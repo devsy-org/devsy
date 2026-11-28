@@ -239,13 +239,67 @@ func (s *ProviderSuite) TestBridgeLockDirectoryAndValidation() {
 	s.FileExists(filepath.Join(dir, "pool-a.lock"))
 	info, err := os.Stat(dir)
 	s.Require().NoError(err)
-	if runtime.GOOS != "windows" {
+	if runtime.GOOS != goosWindows {
 		s.Equal(os.FileMode(0o700), info.Mode().Perm())
 		wide := filepath.Join(s.T().TempDir(), "wide")
 		s.Require().NoError(os.Mkdir(wide, 0o750))
 		weak := New(s.d, WithLockDir(wide))
 		s.ErrorContains(weak.ReleaseShared(ctx, "a"), "private directory with mode 0700")
 	}
+}
+
+func (s *ProviderSuite) TestBridgeLockFileMode() {
+	if runtime.GOOS == goosWindows {
+		s.T().Skip("POSIX modes")
+	}
+	dir := filepath.Join(s.T().TempDir(), "locks")
+	s.Require().NoError(New(s.d, WithLockDir(dir)).ReleaseShared(s.T().Context(), "a"))
+	info, err := os.Stat(filepath.Join(dir, "pool-a.lock"))
+	s.Require().NoError(err)
+	s.Equal(os.FileMode(0o600), info.Mode().Perm())
+}
+
+func (s *ProviderSuite) TestALockDirectoryThatIsASymlinkIsRefused() {
+	if runtime.GOOS == goosWindows {
+		s.T().Skip("symlinks need privileges")
+	}
+	root := s.T().TempDir()
+	s.Require().NoError(os.Mkdir(filepath.Join(root, "real"), 0o700))
+	s.Require().NoError(os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "link")))
+	p := New(s.d, WithLockDir(filepath.Join(root, "link")))
+	s.ErrorContains(p.ReleaseShared(s.T().Context(), "a"), "private directory")
+}
+
+func (s *ProviderSuite) TestAFailedFileLockReleasesTheInProcessLock() {
+	if runtime.GOOS == goosWindows {
+		s.T().Skip("POSIX modes")
+	}
+	ctx := s.T().Context()
+	wide := filepath.Join(s.T().TempDir(), "wide")
+	s.Require().NoError(os.Mkdir(wide, 0o750))
+	p := New(s.d, WithLockDir(wide))
+	_, err := p.lockBridge(ctx, "a")
+	s.Require().Error(err)
+	wait, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	unlock, err := p.bridgeLocks.lock(wait, "a")
+	s.Require().NoError(err)
+	unlock()
+}
+
+func (s *ProviderSuite) TestWithBridgeDoesNotRetryOnceTheContextIsDone() {
+	ctx, cancel := context.WithCancel(s.T().Context())
+	defer cancel()
+	used, commands := 0, 0
+	err := s.p.withBridge(ctx, "a", func(netInfo) error {
+		used++
+		cancel()
+		commands = len(s.d.commands())
+		return &CommandError{Err: errInjected, Stderr: "network is not found"}
+	})
+	s.ErrorIs(err, context.Canceled)
+	s.Equal(1, used)
+	s.Len(s.d.commands(), commands)
 }
 
 func (s *ProviderSuite) TestReclaimWaitsForFileLockBeforeRemovingAnything() {

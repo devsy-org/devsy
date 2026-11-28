@@ -15,6 +15,11 @@ func defaultLockDir() string {
 	return filepath.Join(os.TempDir(), "devsy-pool-locks-"+strconv.Itoa(os.Geteuid()))
 }
 
+func trustedLink(info os.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && (st.Uid == 0 || int(st.Uid) == os.Geteuid())
+}
+
 func ownedByCaller(info os.FileInfo) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	return ok && int(st.Uid) == os.Geteuid()

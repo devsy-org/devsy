@@ -31,6 +31,19 @@ func (s *LockDirOwnerSuite) TestEnsureLockDirRefusesADirectoryTheCallerDoesNotOw
 	s.ErrorContains(ensureLockDir(dir), "owned by the current user")
 }
 
+func (s *LockDirOwnerSuite) TestAnIntermediateSymlinkOfAnotherUserIsRefused() {
+	root := s.T().TempDir()
+	s.Require().NoError(os.Mkdir(filepath.Join(root, "real"), 0o700))
+	s.Require().NoError(os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "link")))
+	dir := filepath.Join(root, "link", "locks")
+
+	s.Require().NoError(ensureLockDir(dir), "a link made by the caller is fine")
+
+	linkTrusted = func(os.FileInfo) bool { return false }
+	s.T().Cleanup(func() { linkTrusted = trustedLink })
+	s.ErrorContains(ensureLockDir(dir), "symlink owned by another user")
+}
+
 func (s *LockDirOwnerSuite) TestADirectoryOwnedByAnotherUserIsRefused() {
 	if os.Geteuid() == 0 {
 		s.T().Skip("root owns the probe directory")

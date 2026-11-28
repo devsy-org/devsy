@@ -115,7 +115,7 @@ func newRealDocker(t *testing.T) *realDocker {
 	}
 	h := &realDocker{owned: map[string]bool{}}
 	h.requireClean(t)
-	h.requireImage(t)
+	h.pull(t)
 	t.Cleanup(func() {
 		h.purge(t)
 		h.requireClean(t)
@@ -195,10 +195,13 @@ func (h *realDocker) must(t *testing.T, args ...string) string {
 	return out
 }
 
-func (h *realDocker) requireImage(t *testing.T) {
+func (h *realDocker) pull(t *testing.T) {
 	t.Helper()
-	if _, err := h.run(t, time.Minute, "image", "inspect", "--", providertest.Image); err != nil {
-		t.Fatalf("Docker test image %s must already be present: %v", providertest.Image, err)
+	if _, err := h.run(t, time.Minute, "image", "inspect", "--", providertest.Image); err == nil {
+		return
+	}
+	if _, err := h.run(t, 5*time.Minute, "pull", "--quiet", providertest.Image); err != nil {
+		t.Fatalf("pull %s: %v", providertest.Image, err)
 	}
 }
 
