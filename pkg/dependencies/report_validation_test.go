@@ -18,6 +18,8 @@ const (
 	reportTestPodman     = "podman"
 	reportTestKubernetes = "kubernetes"
 	reportTestPrivate    = "private-fragment"
+	reportTestArm        = "arm64"
+	reportTestAMD64      = "amd64"
 )
 
 type reportValidationSuite struct {
@@ -317,8 +319,8 @@ func (s *reportValidationSuite) TestRequiredMetadataAndHostFactsRejected() {
 
 func (s *reportValidationSuite) TestNativeArchitectureMayDifferFromTheProcess() {
 	result := s.result(toolDocker)
-	result.Host.NativeArchitecture = "arm64"
-	result.Host.GOARCH = "amd64"
+	result.Host.NativeArchitecture = reportTestArm
+	result.Host.GOARCH = reportTestAMD64
 
 	s.Require().NoError(s.catalog.ValidatePassiveSurvey(result, reportMetadata()))
 }
@@ -372,7 +374,7 @@ func (s *reportValidationSuite) result(bindingID string) SurveyResult {
 			ContextName: "Work context", ProviderName: "Renamed installation",
 			ConfigRevision: "snapshot-one", ProviderConfigRevision: "provider-two",
 		},
-		Host:             SurveyHost{GOOS: "darwin", GOARCH: "arm64"},
+		Host:             SurveyHost{GOOS: "darwin", GOARCH: reportTestArm},
 		CatalogID:        s.catalog.ID(),
 		CatalogHash:      s.catalog.Hash(),
 		BindingID:        binding.ID,
