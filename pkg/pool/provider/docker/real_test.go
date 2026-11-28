@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
 	"github.com/devsy-org/devsy/pkg/pool/session"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -439,7 +441,8 @@ func (s *RealBridgeSuite) TestReleaseKeepsABridgeWithAnActiveEndpoint() {
 	id := s.h.must(s.T(), nounContainer, verbCreate, "--name", s.pool+"-endpoint",
 		"--network", n.ID, "--", testImage, "sleep", "300")
 	s.h.must(s.T(), nounContainer, verbStart, "--", id)
-	s.Require().NoError(s.p.releaseBridge(ctx, s.pool))
+	s.Require().ErrorIs(s.p.releaseBridge(ctx, s.pool), provider.ErrSharedInUse)
+	s.Require().NoError(s.p.ReleaseShared(ctx, s.pool))
 	s.Equal(n.ID, s.inspect().ID)
 	s.h.must(s.T(), removeRealArgs(nounContainer, []string{id})...)
 	s.Require().NoError(s.p.releaseBridge(ctx, s.pool))
@@ -470,6 +473,59 @@ func (s *RealBridgeSuite) TestReleaseSharedRemovesABridgeWithoutSessions() {
 	s.ensure()
 	s.Require().NoError(s.p.ReleaseShared(s.T().Context(), s.pool))
 	s.bridgeIsGone()
+}
+
+func (s *RealBridgeSuite) TestSharedFileLockProtectsEnsureThroughEndpointStart() {
+	t := s.T()
+	dir := filepath.Join(t.TempDir(), "locks")
+	a := New(&onceRunner{h: s.h}, WithLockDir(dir))
+	hook := &onceRunner{h: s.h}
+	b := New(hook, WithLockDir(dir))
+	for range 5 {
+		s.requireFileLockIteration(a, b, hook)
+	}
+}
+
+func (s *RealBridgeSuite) requireFileLockIteration(a, b *Provider, hook *onceRunner) {
+	s.T().Helper()
+	t, ctx := s.T(), s.T().Context()
+	done := make(chan error, 1)
+	var id, bridgeID string
+	err := a.withBridge(ctx, s.pool, func(bridge netInfo) error {
+		assertRealReleaseWaits(t, b, hook, s.pool)
+		started := make(chan struct{})
+		go func() {
+			close(started)
+			done <- b.ReleaseShared(ctx, s.pool)
+		}()
+		<-started
+		bridgeID = bridge.ID
+		id = s.h.must(t, nounContainer, verbCreate, "--name", s.pool+"-endpoint",
+			"--network", bridge.ID, flagPullNever, "--", testImage, "sleep", "300")
+		s.h.must(t, nounContainer, verbStart, "--", id)
+		return nil
+	})
+	s.Require().NoError(err)
+	s.Require().NoError(<-done)
+	s.Equal(bridgeID, s.inspect().ID)
+	s.h.must(t, removeRealArgs(nounContainer, []string{id})...)
+	s.Require().NoError(b.ReleaseShared(ctx, s.pool))
+	s.bridgeIsGone()
+}
+
+func assertRealReleaseWaits(t *testing.T, p *Provider, hook *onceRunner, pool string) {
+	t.Helper()
+	wait, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	called := false
+	hook.set(func() {
+		called = true
+		cancel()
+	})
+	defer hook.set(nil)
+	err := p.ReleaseShared(wait, pool)
+	require.False(t, called, "a second provider reached Docker before the file lock was released")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
 func (s *RealBridgeSuite) sessionID() string {

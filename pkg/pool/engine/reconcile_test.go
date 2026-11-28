@@ -227,6 +227,20 @@ func (s *EngineSuite) TestReconcileReturnsSharedReleaseErrorAsIncomplete() {
 	s.ErrorIs(err, errBoom)
 }
 
+func (s *EngineSuite) TestReconcileAcceptsAnInUseSharedResource() {
+	s.fake.FailNext(
+		providertest.MethodReleaseShared,
+		fmt.Errorf("bridge release: %w", provider.ErrSharedInUse),
+	)
+	report, err := s.eng.Reconcile(s.T().Context())
+	s.Require().NoError(err)
+	s.Equal(Report{}, report)
+	s.Contains(
+		s.fake.Calls(),
+		providertest.Call{Method: providertest.MethodReleaseShared, Pool: testPool},
+	)
+}
+
 func (s *EngineSuite) TestReconcileChangesNothingWhenTheListingFails() {
 	s.seedRestart()
 	before := s.states()

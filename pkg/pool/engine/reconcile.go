@@ -65,7 +65,8 @@ func (e *Engine) Reconcile(ctx context.Context) (Report, error) {
 	if err := e.reclaimOrphans(ctx, plan); err != nil {
 		return plan.report, err
 	}
-	if err := e.provider.ReleaseShared(ctx, e.pool); err != nil {
+	err = e.provider.ReleaseShared(ctx, e.pool)
+	if err != nil && !errors.Is(err, provider.ErrSharedInUse) {
 		return plan.report, errors.Join(ErrReclaimIncomplete, err)
 	}
 	return plan.report, nil

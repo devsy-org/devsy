@@ -57,7 +57,7 @@ func (s *CLISuite) SetupSuite() {
 	s.Require().NoError(err)
 	s.dir = s.T().TempDir()
 	name := "docker"
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == goosWindows {
 		name += ".exe"
 	}
 	dst := filepath.Join(s.dir, name)

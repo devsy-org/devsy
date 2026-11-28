@@ -313,6 +313,9 @@ func (d *daemon) rm(kind string, args []string) ([]byte, error) {
 	if d.rmErr != nil {
 		return nil, d.rmErr
 	}
+	if kind == kindNetwork && d.hasEndpoints(id) {
+		return nil, &CommandError{Err: errInjected, Stderr: "network has active endpoints"}
+	}
 	for i, o := range d.objs {
 		if o.kind == kind && o.id == id {
 			d.objs = slices.Delete(d.objs, i, i+1)
@@ -320,6 +323,12 @@ func (d *daemon) rm(kind string, args []string) ([]byte, error) {
 		}
 	}
 	return nil, errNoSuchObject
+}
+
+func (d *daemon) hasEndpoints(id string) bool {
+	return slices.ContainsFunc(d.objs, func(o object) bool {
+		return o.network == id && o.began != 0
+	})
 }
 
 // start counts starts, because Docker accepts a start of a running container.
