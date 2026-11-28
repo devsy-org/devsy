@@ -21,8 +21,8 @@ import (
 var allowedEffectImports = []string{
 	"bytes", "context", "crypto/sha256", "embed", "encoding/hex", "encoding/json",
 	"errors", "fmt", "github.com/blang/semver/v4", "golang.org/x/sys/windows", "io",
-	"io/fs", "maps", "os", "path", "path/filepath", "reflect", "regexp", "runtime",
-	"slices", "strings", "syscall", "unicode/utf16", "unsafe",
+	"io/fs", "maps", "net/url", "os", "path", "path/filepath", "reflect", "regexp", "runtime",
+	"slices", "strings", "syscall", "time", "unicode", "unicode/utf16", "unicode/utf8", "unsafe",
 }
 
 // For packages that reach the file system, the system call interface or the
