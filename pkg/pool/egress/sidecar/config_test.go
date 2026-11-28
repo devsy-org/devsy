@@ -61,6 +61,41 @@ func (s *ConfigSuite) TestInvalidBindNetworksAreRefused() {
 	}
 }
 
+func (s *ConfigSuite) TestTheSmallestAllowedBindNetworkIsAnIPv4Slash8() {
+	for _, network := range []string{"10.0.0.0/8", "172.30.0.2/32"} {
+		doc := s.valid()
+		doc[keyBindNet] = network
+		_, err := s.parse(doc)
+		s.NoError(err, "bind network %q", network)
+	}
+}
+
+func (s *ConfigSuite) TestSelectBindIPReadsEveryInterfaceAddressType() {
+	prefix := netip.MustParsePrefix(testPoolNet)
+	mapped := net.ParseIP("::ffff:172.30.0.2")
+	for name, addr := range map[string]net.Addr{
+		"ipnet":  &net.IPNet{IP: net.IPv4(172, 30, 0, 2), Mask: net.CIDRMask(16, 32)},
+		"ipaddr": &net.IPAddr{IP: net.IPv4(172, 30, 0, 2)},
+		"mapped": &net.IPAddr{IP: mapped},
+	} {
+		ip, err := selectBindIP(prefix, []net.Addr{addr})
+		s.Require().NoError(err, name)
+		s.Equal("172.30.0.2", ip.String(), name)
+	}
+}
+
+func (s *ConfigSuite) TestSelectBindIPSkipsAddressTypesItCannotRead() {
+	prefix := netip.MustParsePrefix(testPoolNet)
+	for name, addr := range map[string]net.Addr{
+		"unix": &net.UnixAddr{Name: "/run/x.sock", Net: "unix"},
+		"nil":  nil,
+		"none": &net.IPAddr{},
+	} {
+		_, err := selectBindIP(prefix, []net.Addr{addr})
+		s.ErrorContains(err, noBindMatch, name)
+	}
+}
+
 func (s *ConfigSuite) TestInvalidBindPortsAreRefused() {
 	for _, port := range []int{-1, 0, 65536} {
 		doc := s.valid()
