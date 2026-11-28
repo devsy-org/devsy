@@ -46,16 +46,29 @@ var allowedEffectSelectors = map[string][]string{
 		"UTF16ToString",
 	},
 	"io/fs":         {"ErrNotExist", "ErrPermission", "FileInfo"},
+	"io":            {"EOF"},
+	"fmt":           {"Errorf"},
+	"bytes":         {"NewReader"},
+	"reflect":       {"Pointer", "Slice", "Struct", "Type", "TypeFor"},
+	"encoding/json": {"Decoder", "Delim", "Marshal", "NewDecoder"},
 	"path/filepath": {"Clean", "Dir", "IsAbs", "Join", "Separator", "SplitList"},
 	"runtime":       {"GOARCH", "GOOS"},
 	"unsafe":        {"Sizeof"},
 }
 
-// Method names that read or change file content. They are refused on any
+// A reader built over a file would read its content, so the helpers that wrap
+// a reader may appear only in the file that wraps embedded bytes.
+var allowedEffectFiles = map[string][]string{
+	"encoding/json.NewDecoder": {"catalog.go"},
+	"bytes.NewReader":          {"catalog.go"},
+}
+
+// Method names that read or change file content, or that call a method by name. They are refused on any
 // receiver, because a file value carries no package name to match.
 var forbiddenEffectMethods = []string{
 	"Read", "ReadAt", "ReadFrom", "ReadDir", "Readdir", "Readdirnames", "Write",
 	"WriteAt", "WriteString", "WriteTo", "Truncate", "Chmod", "Chown", "Seek", "Sync",
+	"Method", "MethodByName", "Call", "CallSlice",
 }
 
 // The guard is lexical. It sees the imports and selectors written in this
@@ -131,9 +144,14 @@ func TestTheEffectGuardAcceptsTheReviewedSurface(t *testing.T) {
 import (
 	"os"
 	"strings"
+	"syscall"
 	"golang.org/x/sys/windows"
 )
 
+const flags = os.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_NONBLOCK | syscall.O_NOCTTY
+
+var _, _ = os.OpenFile("x", flags, 0)
+var _, _ = os.OpenFile("x", (os.O_RDONLY | syscall.O_NOCTTY), 0)
 var _ = []any{os.Lstat, os.O_RDONLY, strings.ToLower, windows.NtCreateFile}
 `, parser.ParseComments)
 	require.NoError(t, err)
@@ -158,6 +176,7 @@ func effectViolations(name string, file *ast.File) []string {
 		}
 		return true
 	})
+	found = append(found, openFlagViolations(name, file, paths)...)
 	return append(found, linknameViolations(name, file)...)
 }
 
@@ -189,11 +208,24 @@ func selectorViolations(
 		found = append(found, fmt.Sprintf("%s calls method %s", name, selector.Sel.Name))
 	}
 	if pkg, ok := selector.X.(*ast.Ident); ok {
-		importPath := paths[pkg.Name]
-		if allowed, restricted := allowedEffectSelectors[importPath]; restricted &&
-			!slices.Contains(allowed, selector.Sel.Name) {
-			found = append(found, fmt.Sprintf("%s uses %s.%s", name, importPath, selector.Sel.Name))
-		}
+		found = append(
+			found,
+			restrictedSelectorViolations(name, paths[pkg.Name], selector.Sel.Name)...)
+	}
+	return found
+}
+
+func restrictedSelectorViolations(name, importPath, selected string) []string {
+	var found []string
+	if allowed, restricted := allowedEffectSelectors[importPath]; restricted &&
+		!slices.Contains(allowed, selected) {
+		found = append(found, fmt.Sprintf("%s uses %s.%s", name, importPath, selected))
+	}
+	if files, restricted := allowedEffectFiles[importPath+"."+selected]; restricted &&
+		!slices.Contains(files, filepath.Base(name)) {
+		found = append(found, fmt.Sprintf(
+			"%s uses %s.%s outside its reviewed file", name, importPath, selected,
+		))
 	}
 	return found
 }
