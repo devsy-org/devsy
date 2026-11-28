@@ -121,8 +121,15 @@ func (c Config) bindPrefix() (netip.Prefix, error) {
 	if c.BindPort < 1 || c.BindPort > 65535 {
 		return netip.Prefix{}, errors.New("egress config bindPort must be 1 to 65535")
 	}
+	if prefix.Overlaps(linkLocalV4) {
+		return netip.Prefix{}, errors.New(
+			"egress config bindNetwork must not overlap the link-local range",
+		)
+	}
 	return prefix.Masked(), nil
 }
+
+var linkLocalV4 = netip.MustParsePrefix("169.254.0.0/16")
 
 func (c Config) validateLimits() error {
 	switch {

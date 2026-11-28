@@ -53,7 +53,10 @@ func (s *ConfigSuite) TestAValidConfigParses() {
 }
 
 func (s *ConfigSuite) TestInvalidBindNetworksAreRefused() {
-	for _, network := range []string{"", "0.0.0.0/0", "::/0", "fd00::/64", "172.0.0.0/7", "172.30.0.2"} {
+	for _, network := range []string{
+		"", "0.0.0.0/0", "::/0", "fd00::/64", "172.0.0.0/7", "172.30.0.2",
+		"169.254.77.0/24", "169.254.0.0/16", "169.0.0.0/8", "fe80::/10",
+	} {
 		doc := s.valid()
 		doc[keyBindNet] = network
 		_, err := s.parse(doc)
@@ -125,6 +128,20 @@ func (s *ConfigSuite) TestResolveBindRefusesNoUsableMatch() {
 		bind, err := resolveBind(cfg, fakeInterfaceAddrs(ip))
 		s.ErrorContains(err, noBindMatch)
 		s.Empty(bind)
+	}
+}
+
+func (s *ConfigSuite) TestSelectBindIPRefusesLinkLocalAddresses() {
+	for network, ip := range map[string]string{
+		"169.254.77.0/24": "169.254.77.2",
+		"169.0.0.0/8":     "169.254.1.1",
+		"fe80::/10":       "fe80::1",
+	} {
+		addrs, err := fakeInterfaceAddrs(ip)()
+		s.Require().NoError(err)
+		got, err := selectBindIP(netip.MustParsePrefix(network), addrs)
+		s.ErrorContains(err, noBindMatch, "address %s", ip)
+		s.False(got.IsValid())
 	}
 }
 

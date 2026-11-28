@@ -109,13 +109,17 @@ func selectBindIP(prefix netip.Prefix, addrs []net.Addr) (netip.Addr, error) {
 		}
 		selected = ip
 	}
-	if !selected.IsValid() || selected.IsUnspecified() || selected.IsLoopback() ||
-		selected.IsMulticast() {
+	if unusableBindIP(selected) {
 		return netip.Addr{}, errors.New(
 			"egress proxy bind: no usable interface address matches bindNetwork",
 		)
 	}
 	return selected, nil
+}
+
+func unusableBindIP(ip netip.Addr) bool {
+	return !ip.IsValid() || ip.IsUnspecified() || ip.IsLoopback() ||
+		ip.IsMulticast() || ip.IsLinkLocalUnicast()
 }
 
 func interfaceIP(addr net.Addr) netip.Addr {
