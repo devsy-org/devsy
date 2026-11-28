@@ -339,6 +339,85 @@ func (s *SenderSuite) TestADroppedDecisionIsLoggedWithItsKindAndReason() {
 	s.Contains(out.String(), `reason="channel interrupted"`)
 }
 
+func (s *SenderSuite) TestAFailedWriteLogsTheDecisionKind() {
+	var out bytes.Buffer
+	for _, kind := range []string{kindAllow, kindDeny} {
+		s.Run(kind, func() {
+			out.Reset()
+			sender := failingSender(s, true, false)
+			sender.cfg.Logger = slog.New(slog.NewTextHandler(&out, nil))
+			if kind == kindAllow {
+				s.False(sender.Allowed(senderAllow))
+			} else {
+				sender.Denied(senderDeny)
+			}
+			line := out.String()
+			s.Contains(line, `msg="egress channel send failed" decision=`+kind)
+			s.NotContains(line, senderAllow.Host)
+			s.NotContains(line, senderDeny.Host)
+		})
+	}
+}
+
+func (s *SenderSuite) TestReconnectDoesNotDialAfterInterrupt() {
+	sender := s.newSender(filepath.Join(s.dir, "unused.sock"))
+	attempts := make(chan struct{}, 1)
+	sender.dialer = func(context.Context) (net.Conn, error) {
+		attempts <- struct{}{}
+		return nil, net.ErrClosed
+	}
+
+	sender.Interrupt()
+	sender.reconnect(s.T().Context())
+
+	s.Empty(attempts, "reconnect dialed after Interrupt")
+}
+
+func (s *SenderSuite) TestInterruptCancelsAnInFlightSendDial() {
+	sender := s.newSender(filepath.Join(s.dir, "unused.sock"))
+	sender.healthy.Store(true)
+	dialStarted := make(chan struct{})
+	dialErr := make(chan error, 1)
+	sender.dialer = func(ctx context.Context) (net.Conn, error) {
+		close(dialStarted)
+		<-ctx.Done()
+		dialErr <- ctx.Err()
+		return nil, ctx.Err()
+	}
+
+	sent := make(chan bool, 1)
+	go func() { sent <- sender.Allowed(senderAllow) }()
+	s.waitForSignal(dialStarted, "the send never started dialing")
+
+	interrupted := make(chan struct{})
+	go func() {
+		sender.Interrupt()
+		close(interrupted)
+	}()
+	s.waitForSignal(interrupted, "Interrupt did not return")
+	select {
+	case err := <-dialErr:
+		s.ErrorIs(err, context.Canceled)
+	case <-time.After(waitFor):
+		s.FailNow("the dial context did not end")
+	}
+	select {
+	case ok := <-sent:
+		s.False(ok)
+	case <-time.After(waitFor):
+		s.FailNow("the interrupted send did not return")
+	}
+}
+
+func (s *SenderSuite) waitForSignal(done <-chan struct{}, message string) {
+	s.T().Helper()
+	select {
+	case <-done:
+	case <-time.After(waitFor):
+		s.FailNow(message)
+	}
+}
+
 func (s *SenderSuite) newSender(path string) *Sender {
 	sender, err := NewSender(SenderConfig{Path: path, Retry: fastRetry})
 	s.Require().NoError(err)

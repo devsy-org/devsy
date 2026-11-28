@@ -147,6 +147,9 @@ func (s *Sender) Run(ctx context.Context) error {
 // reconnect dials without holding mu, so requests are not held up while the
 // pool is unreachable.
 func (s *Sender) reconnect(ctx context.Context) {
+	if s.stopped.Load() {
+		return
+	}
 	conn, err := s.dial(ctx)
 	if err != nil {
 		s.cfg.Logger.Warn("egress channel not reachable", "error", err.Error())
@@ -187,7 +190,7 @@ func (s *Sender) send(kind string, line []byte, encodeErr error) bool {
 		// failure here is a decision the pool did not get. The proxy must
 		// stop at once; Run brings it back when the pool answers.
 		s.healthy.Store(false)
-		s.cfg.Logger.Warn("egress channel send failed", "error", err.Error())
+		s.cfg.Logger.Warn("egress channel send failed", "decision", kind, "error", err.Error())
 		return false
 	}
 	s.stats.Sent++
