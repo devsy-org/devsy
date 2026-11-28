@@ -21,6 +21,7 @@ const (
 	configTarget     = "/egress.json"
 	flagEnv          = "--env"
 	flagSecurityOpt  = "--security-opt"
+	sidecarRoleLabel = provider.LabelRole + "=" + provider.RoleSidecar
 	envAllProxy      = "ALL_PROXY"
 	envAllProxyLower = "all_proxy"
 )
@@ -41,6 +42,9 @@ func (p *Provider) refuseEgress(spec provider.Spec) error {
 }
 
 func (p *Provider) validateEgressSpec(spec provider.Spec) error {
+	if spec.Egress == nil {
+		return errors.New("egress spec is required")
+	}
 	if err := provider.CheckImage(spec.Egress.Image); err != nil {
 		return err
 	}
@@ -52,12 +56,26 @@ func (p *Provider) validateEgressSpec(spec provider.Spec) error {
 	if !validBindPath(state) || !validBindPath(socket) {
 		return errors.New("egress config and event socket need clean absolute bind paths")
 	}
+	return validateEventsSocket(socket)
+}
+
+func validateEventsSocket(socket string) error {
+	uid, _ := egressIdentity()
+	if uid < 0 {
+		return provider.ErrEgressUnsupported
+	}
+	if err := checkPrivateDir(filepath.Dir(socket)); err != nil {
+		return fmt.Errorf("egress event socket parent: %w", err)
+	}
 	info, err := os.Lstat(socket)
 	if err != nil {
 		return fmt.Errorf("stat egress event socket: %w", err)
 	}
 	if info.Mode()&os.ModeSocket == 0 {
 		return errors.New("egress event path is not a Unix socket")
+	}
+	if !ownedByUID(info, uid) {
+		return errors.New("egress event socket must be owned by the current user")
 	}
 	return nil
 }
@@ -98,6 +116,12 @@ func (p *Provider) sidecarCreateArgs(spec provider.Spec, networkID string) ([]st
 	if err != nil {
 		return nil, err
 	}
+	if !validID(networkID) {
+		return nil, errors.New("egress requires a full Docker network ID")
+	}
+	if err := p.validateEgressSpec(spec); err != nil {
+		return nil, err
+	}
 	args := []string{
 		nounContainer,
 		verbCreate,
@@ -106,20 +130,25 @@ func (p *Provider) sidecarCreateArgs(spec provider.Spec, networkID string) ([]st
 	}
 	args = append(args, labelArgs(spec)...)
 	config := p.configPath(scope{pool: spec.Pool, session: spec.Session})
-	return append(args,
-		"--label", provider.LabelRole+"="+provider.RoleSidecar,
+	args = append(args,
+		"--label", sidecarRoleLabel,
 		"--network", networkID, "--network-alias", "egress",
 		"--read-only", "--cap-drop", "ALL", flagSecurityOpt, noPrivileges,
-		"--user", user,
+		"--ipc", "private", "--privileged=false", "--user", user,
 		"--pids-limit", "64", "--memory", "64m", "--cpus", "0.5",
 		"--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=4m",
 		flagEnv, "DEVSY_DISABLE_TELEMETRY=true", flagEnv, "HOME=/tmp",
 		"--restart", "no", flagPullNever,
 		"--mount", bindMount(config, configTarget),
-		"--mount", bindMount(spec.Egress.EventsSocket, socketTarget),
-		"--entrypoint", sidecarBinary, "--", spec.Egress.Image,
+		"--mount", bindMount(spec.Egress.EventsSocket, socketTarget))
+	for _, key := range sidecarProxyVars {
+		args = append(args, flagEnv, key, flagEnv, strings.ToLower(key))
+	}
+	return append(args, "--entrypoint", sidecarBinary, "--", spec.Egress.Image,
 		"internal", "egress-proxy", "--config", configTarget), nil
 }
+
+var sidecarProxyVars = []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", envAllProxy, "FTP_PROXY"}
 
 func sidecarUser() (string, error) {
 	uid, gid := egressIdentity()
@@ -137,7 +166,14 @@ func bindMount(source, target string) string {
 	return "type=bind,source=" + source + ",target=" + target + ",readonly"
 }
 
-func egressWorkspaceCreateArgs(spec provider.Spec, networkID string, addr netip.Addr) []string {
+func egressWorkspaceCreateArgs(
+	spec provider.Spec,
+	networkID string,
+	addr netip.Addr,
+) ([]string, error) {
+	if !validID(networkID) {
+		return nil, errors.New("egress requires a full Docker network ID")
+	}
 	args := workspaceCreateFlags(spec, networkID)
 	proxy := "http://" + bindAddress(addr)
 	return append(args,
@@ -147,5 +183,5 @@ func egressWorkspaceCreateArgs(spec provider.Spec, networkID string, addr netip.
 		flagEnv, "http_proxy="+proxy, flagEnv, "https_proxy="+proxy,
 		flagEnv, "NO_PROXY=127.0.0.1,localhost,::1", flagEnv, "no_proxy=127.0.0.1,localhost,::1",
 		flagEnv, envAllProxy, flagEnv, envAllProxyLower, "--", spec.Image,
-	)
+	), nil
 }

@@ -158,15 +158,10 @@ func (p *Provider) Reclaim(ctx context.Context, pool, sessionID string) error {
 		return err
 	}
 	defer unlockBridge()
-	if err := p.reclaimSession(ctx, scope{pool: pool, session: sessionID}); err != nil {
+	if _, err := p.reclaim(ctx, pool, sessionID); err != nil {
 		return err
 	}
-	// A refused or busy shared network must not keep the session from being
-	// reclaimed: Reconcile reports it through ReleaseShared.
-	if err := p.releaseUnusedBridge(ctx, pool); err != nil {
-		return ctx.Err()
-	}
-	return nil
+	return p.reclaimSessionState(ctx, scope{pool: pool, session: sessionID})
 }
 
 // Delete removes one listed object when its live pool and session labels match.
@@ -188,11 +183,14 @@ func (p *Provider) Delete(ctx context.Context, pool string, r provider.Resource)
 	return p.remove(ctx, k, r.UID)
 }
 
-func (p *Provider) reclaimSession(ctx context.Context, s scope) error {
-	if _, err := p.reclaim(ctx, s.pool, s.session); err != nil {
-		return err
+func (p *Provider) reclaimSessionState(ctx context.Context, s scope) error {
+	cleanupErr := p.removeEgressConfig(s)
+	// A refused or busy shared network must not keep the session from being
+	// reclaimed: Reconcile reports it through ReleaseShared.
+	if err := p.releaseUnusedBridge(ctx, s.pool); err != nil {
+		return errors.Join(cleanupErr, ctx.Err())
 	}
-	return p.removeEgressConfig(s)
+	return cleanupErr
 }
 
 // unchanged reports whether the live object is still in pool and still has

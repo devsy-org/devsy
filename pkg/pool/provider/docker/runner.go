@@ -99,11 +99,20 @@ func dockerEnv(args []string) []string {
 		return nil
 	}
 	end := slices.Index(args, "--")
-	if end < 0 || !slices.Contains(args[:end], enforcedLabel+"=true") {
+	if end < 0 {
+		return nil
+	}
+	sidecar := slices.Contains(args[:end], sidecarRoleLabel)
+	if !sidecar && !slices.Contains(args[:end], enforcedLabel+"=true") {
 		return nil
 	}
 	return slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		key, _, _ := strings.Cut(entry, "=")
+		if sidecar {
+			return slices.ContainsFunc(sidecarProxyVars, func(name string) bool {
+				return strings.EqualFold(key, name)
+			})
+		}
 		return strings.EqualFold(key, envAllProxy)
 	})
 }

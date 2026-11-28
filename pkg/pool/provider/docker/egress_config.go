@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"syscall"
 
 	"github.com/devsy-org/devsy/pkg/pool/egress/sidecar"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
@@ -46,6 +47,9 @@ type egressConfigPlan struct {
 }
 
 func (p *Provider) writeEgressConfig(spec provider.Spec, plan egressConfigPlan) error {
+	if uid, _ := egressIdentity(); uid < 0 {
+		return provider.ErrEgressUnsupported
+	}
 	if err := checkPool(context.Background(), spec.Pool); err != nil {
 		return err
 	}
@@ -169,6 +173,10 @@ func writePrivateConfig(path string, data []byte) error {
 	if err != nil {
 		return fmt.Errorf("create egress config: %w", err)
 	}
+	return publishPrivateConfig(tmp, path, data)
+}
+
+func publishPrivateConfig(tmp *os.File, path string, data []byte) error {
 	defer func() { _ = os.Remove(tmp.Name()) }()
 	if err := writeConfigFile(tmp, data); err != nil {
 		return fmt.Errorf("write egress config: %w", err)
@@ -176,6 +184,7 @@ func writePrivateConfig(path string, data []byte) error {
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		return fmt.Errorf("publish egress config: %w", err)
 	}
+	syncConfigDir(filepath.Dir(path))
 	return nil
 }
 
@@ -184,19 +193,67 @@ func writeConfigFile(file *os.File, data []byte) error {
 	if err == nil {
 		err = file.Chmod(configMode)
 	}
+	if err == nil {
+		err = file.Sync()
+	}
 	return errors.Join(err, file.Close())
 }
 
+func syncConfigDir(path string) {
+	if runtime.GOOS == goosWindows {
+		return
+	}
+	dir, err := os.Open(filepath.Clean(path))
+	if err == nil {
+		_ = dir.Sync()
+		_ = dir.Close()
+	}
+}
+
 func (p *Provider) removeEgressConfig(s scope) error {
-	for _, dir := range p.configDirs(s) {
-		if err := checkPrivateDir(dir); errors.Is(err, os.ErrNotExist) {
-			return nil
-		} else if err != nil {
+	path := p.configPath(s)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("locate egress config: %w", err)
+	}
+	dirs := p.configDirs(s)
+	if err := validateConfigRemoval(dirs, info); err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove egress config: %w", err)
+	}
+	return pruneConfigDirs(dirs)
+}
+
+func pruneConfigDirs(dirs []string) error {
+	for i := len(dirs) - 1; i > 0; i-- {
+		if err := removeEmptyConfigDir(dirs[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateConfigRemoval(dirs []string, info os.FileInfo) error {
+	for _, dir := range dirs {
+		if err := checkPrivateDir(dir); err != nil {
 			return fmt.Errorf("locate egress config: %w", err)
 		}
 	}
-	if err := os.Remove(p.configPath(s)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove egress config: %w", err)
+	if !info.Mode().IsRegular() {
+		return errors.New("egress config is not a regular file")
+	}
+	return nil
+}
+
+func removeEmptyConfigDir(path string) error {
+	err := syscall.Rmdir(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("remove egress config directory: %w", err)
 	}
 	return nil
 }
