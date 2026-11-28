@@ -212,6 +212,17 @@ type ProxySuite struct {
 	suite.Suite
 }
 
+func TestTheDefaultRecorderAcceptsEveryAllowAndTheConfigFillsItIn(t *testing.T) {
+	var r Recorder = discardRecorder{}
+	if !r.Allowed(Allow{Target: Target{Host: tunnelHost, Port: 443}}) {
+		t.Fatal("the default recorder must not refuse an allow")
+	}
+	r.Denied(Denial{Target: Target{Host: tunnelHost, Port: 443}, Reason: NotAllowed})
+	if _, ok := (Config{}).withDefaults().Recorder.(discardRecorder); !ok {
+		t.Fatal("a Config with no Recorder must use the discard recorder")
+	}
+}
+
 func TestProxySuite(t *testing.T) {
 	suite.Run(t, new(ProxySuite))
 }

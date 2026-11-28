@@ -3,10 +3,13 @@
 package channel
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -225,6 +228,115 @@ func (s *SenderSuite) TestRunEndsAndClosesOnCancel() {
 	s.False(sender.Healthy())
 	sender.Denied(senderDeny)
 	s.Equal(1, sender.Stats().Dropped)
+}
+
+// blockConn is a pool connection whose writes stall once block is set, until
+// the connection is closed.
+type blockConn struct {
+	net.Conn
+	block   *atomic.Bool
+	entered chan struct{}
+	closed  chan struct{}
+	once    sync.Once
+}
+
+func newBlockConn(block *atomic.Bool) *blockConn {
+	return &blockConn{block: block, entered: make(chan struct{}, 1), closed: make(chan struct{})}
+}
+
+func (c *blockConn) Write(p []byte) (int, error) {
+	if !c.block.Load() {
+		return len(p), nil
+	}
+	select {
+	case c.entered <- struct{}{}:
+	default:
+	}
+	<-c.closed
+	return 0, net.ErrClosed
+}
+
+func (*blockConn) SetWriteDeadline(time.Time) error { return nil }
+
+func (c *blockConn) Close() error {
+	c.once.Do(func() { close(c.closed) })
+	return nil
+}
+
+func (s *SenderSuite) TestInterruptEndsAWriteThatTheStalledPoolHolds() {
+	var block atomic.Bool
+	conn := newBlockConn(&block)
+	sender := s.newSender(filepath.Join(s.dir, "unused.sock"))
+	sender.dialer = func(ctx context.Context) (net.Conn, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return conn, nil
+	}
+	sender.reconnect(s.T().Context())
+	s.Require().True(sender.Healthy())
+	block.Store(true)
+
+	result := make(chan bool, 1)
+	go func() { result <- sender.Allowed(senderAllow) }()
+	select {
+	case <-conn.entered:
+	case <-time.After(waitFor):
+		s.FailNow("the write never started")
+	}
+	started := time.Now()
+	sender.Interrupt()
+	select {
+	case ok := <-result:
+		s.False(ok, "a decision the pool never got must be reported")
+	case <-time.After(waitFor):
+		s.FailNow("Interrupt did not end the blocked write")
+	}
+	s.Less(time.Since(started), writeWait, "the wait is not the write deadline")
+	s.False(sender.Healthy())
+	s.Equal(SenderStats{Dropped: 1}, sender.Stats())
+}
+
+func (s *SenderSuite) TestASendAfterInterruptIsDroppedWithoutDialing() {
+	var dials atomic.Int32
+	var block atomic.Bool
+	sender := s.newSender(filepath.Join(s.dir, "unused.sock"))
+	sender.dialer = func(context.Context) (net.Conn, error) {
+		dials.Add(1)
+		return newBlockConn(&block), nil
+	}
+	sender.reconnect(s.T().Context())
+	s.Require().True(sender.Healthy())
+	dials.Store(0)
+
+	sender.Interrupt()
+	sender.Interrupt()
+	s.False(sender.Allowed(senderAllow))
+	sender.Denied(senderDeny)
+	s.Equal(SenderStats{Dropped: 2}, sender.Stats())
+	s.Zero(dials.Load())
+}
+
+func (s *SenderSuite) TestADroppedDecisionIsLoggedWithItsKindAndReason() {
+	var out bytes.Buffer
+	sender, err := NewSender(SenderConfig{
+		Path:   filepath.Join(s.dir, "none.sock"),
+		Logger: slog.New(slog.NewTextHandler(&out, nil)),
+	})
+	s.Require().NoError(err)
+
+	s.False(sender.Allowed(senderAllow))
+	sender.Denied(senderDeny)
+	log := out.String()
+	s.Contains(log, "egress decision dropped")
+	s.Contains(log, "decision=allow")
+	s.Contains(log, "decision=deny")
+	s.Contains(log, `reason="channel unhealthy"`)
+
+	out.Reset()
+	sender.Interrupt()
+	s.False(sender.Allowed(senderAllow))
+	s.Contains(out.String(), `reason="channel interrupted"`)
 }
 
 func (s *SenderSuite) newSender(path string) *Sender {
