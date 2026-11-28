@@ -4,6 +4,8 @@ package provider
 import (
 	"context"
 	"errors"
+
+	"github.com/devsy-org/devsy/pkg/pool/egress/sidecar"
 )
 
 const (
@@ -14,6 +16,9 @@ const (
 	RoleWorkspace = "workspace"
 	RoleSidecar   = "sidecar"
 )
+
+// ErrEgressUnsupported reports that the provider cannot enforce Spec.Egress.
+var ErrEgressUnsupported = errors.New("enforced egress is not supported by this provider")
 
 // ErrExists reports that a session already has resources.
 var ErrExists = errors.New("session resources already exist")
@@ -48,12 +53,20 @@ type Resource struct {
 }
 
 // Spec requests a session spawn. Image is the workspace image reference;
-// CheckImage defines what a provider accepts. Enforcement inputs will be added
-// when an enforcer exists.
+// CheckImage defines what a provider accepts. Egress requests enforced egress.
 type Spec struct {
 	Pool    string
 	Session string
 	Image   string
+	Egress  *EgressSpec
+}
+
+// EgressSpec supplies a sidecar image, policy and limits, and the path of the
+// host event socket. The provider sets Config's runtime fields.
+type EgressSpec struct {
+	Image        string
+	Config       sidecar.Config
+	EventsSocket string
 }
 
 // Provider manages session resources. Every method honors context cancellation
@@ -70,7 +83,9 @@ type Spec struct {
 // seconds more. A canceled Spawn can therefore return up to 60 seconds late.
 type Provider interface {
 	// Spawn creates all resources for a session and labels each with LabelPool
-	// and LabelSession. If the session already exists, it returns ErrExists
+	// and LabelSession. If enforcement was requested but cannot be provided,
+	// Spawn returns ErrEgressUnsupported without creating anything.
+	// If the session already exists, it returns ErrExists
 	// without changing anything. If session.OwnsID rejects the session ID,
 	// Spawn returns ErrInvalidSession, and if CheckImage rejects Spec.Image it
 	// returns ErrInvalidImage, in both cases without changing anything. When

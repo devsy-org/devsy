@@ -58,6 +58,7 @@ type Provider struct {
 	locks       sessionLocks
 	bridgeLocks sessionLocks
 	lockDir     string
+	stateDir    string
 	// settle is the pause between rollback sweeps, bound is how long a
 	// rollback may take in all, createBound how long one create may run.
 	settle      time.Duration
@@ -79,10 +80,17 @@ func WithLockDir(dir string) Option {
 	return func(p *Provider) { p.lockDir = filepath.Clean(dir) }
 }
 
+// WithStateDir sets the private, host-side directory for persistent session
+// files. Its parent must be trusted, like the parent of the lock directory.
+func WithStateDir(dir string) Option {
+	return func(p *Provider) { p.stateDir = filepath.Clean(dir) }
+}
+
 // New returns a Provider that runs docker commands through r.
 func New(r Runner, options ...Option) *Provider {
 	p := &Provider{
 		lockDir:     defaultLockDir(),
+		stateDir:    defaultStateDir(),
 		docker:      r,
 		settle:      settleDelay,
 		bound:       rollbackTimeout,
@@ -150,7 +158,7 @@ func (p *Provider) Reclaim(ctx context.Context, pool, sessionID string) error {
 		return err
 	}
 	defer unlockBridge()
-	if _, err := p.reclaim(ctx, pool, sessionID); err != nil {
+	if err := p.reclaimSession(ctx, scope{pool: pool, session: sessionID}); err != nil {
 		return err
 	}
 	// A refused or busy shared network must not keep the session from being
@@ -178,6 +186,13 @@ func (p *Provider) Delete(ctx context.Context, pool string, r provider.Resource)
 		return err
 	}
 	return p.remove(ctx, k, r.UID)
+}
+
+func (p *Provider) reclaimSession(ctx context.Context, s scope) error {
+	if _, err := p.reclaim(ctx, s.pool, s.session); err != nil {
+		return err
+	}
+	return p.removeEgressConfig(s)
 }
 
 // unchanged reports whether the live object is still in pool and still has

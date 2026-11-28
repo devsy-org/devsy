@@ -141,9 +141,51 @@ func (s *NetplanSuite) TestMasqueradeMayBeExplicitlyOn() {
 	s.NoError(n.checkBridge("a"))
 }
 
-func (s *NetplanSuite) TestASessionNetworkMustBeInternal() {
-	s.NoError(s.parse(sessionNetOK).checkInternal())
-	s.Error(s.parse(inspectOK).checkInternal())
+func (s *NetplanSuite) TestInternalNetworkIdentityAndSettings() {
+	const pool, id = "a", "p-a-abcdefghij"
+	good := func() netInfo {
+		n := s.parse(sessionNetOK)
+		n.Name, n.Scope = resourcePrefix+id, scopeLocal
+		n.Labels = labelsFor(pool, id)
+		return n
+	}
+	s.Require().NoError(good().checkInternal(pool, id))
+	for name, mutate := range internalMutations() {
+		s.Run(name, func() {
+			n := good()
+			mutate(&n)
+			s.Error(n.checkInternal(pool, id))
+		})
+	}
+	s.Run("foreign session", func() {
+		n := good()
+		const foreignID = "p-b-abcdefghij"
+		n.Name, n.Labels[provider.LabelSession] = resourcePrefix+foreignID, foreignID
+		s.Error(n.checkInternal(pool, foreignID))
+	})
+}
+
+func internalMutations() map[string]func(*netInfo) {
+	return map[string]func(*netInfo){
+		"session name":          func(n *netInfo) { n.Name += "-other" },
+		"pool label":            func(n *netInfo) { n.Labels[provider.LabelPool] = "b" },
+		"missing pool label":    func(n *netInfo) { delete(n.Labels, provider.LabelPool) },
+		"session label":         func(n *netInfo) { n.Labels[provider.LabelSession] = "p-a-xxxxxxxxxx" },
+		"missing session label": func(n *netInfo) { delete(n.Labels, provider.LabelSession) },
+		"non-bridge driver":     func(n *netInfo) { n.Driver = "macvlan" },
+		"scope":                 func(n *netInfo) { n.Scope = "swarm" },
+		"attachable":            func(n *netInfo) { n.Attach = true },
+		"ingress":               func(n *netInfo) { n.Ingress = true },
+		"config only":           func(n *netInfo) { n.CfgOnly = true },
+		"config from":           func(n *netInfo) { n.CfgFrom.Network = "other" },
+		"non-internal":          func(n *netInfo) { n.Internal = false },
+		"options":               func(n *netInfo) { n.Options = map[string]string{optICC: "true"} },
+		"ipv6 enabled":          func(n *netInfo) { n.IPv6 = true },
+		"no subnets":            func(n *netInfo) { n.IPAM.Config = nil },
+		"extra subnet":          func(n *netInfo) { n.IPAM.Config = append(n.IPAM.Config, n.IPAM.Config[0]) },
+		"invalid subnet":        func(n *netInfo) { n.IPAM.Config[0].Subnet = "bad" },
+		"wrong gateway":         func(n *netInfo) { n.IPAM.Config[0].Gateway = "1.2.3.4" },
+	}
 }
 
 func (s *NetplanSuite) TestSubnetRefusesWhatTheAddressPlanCannotUse() {
@@ -263,14 +305,6 @@ func (s *NetplanSuite) TestAnExplicitSubnetOverlapIsNotACapacityError() {
 		Err:     errInjected,
 	}
 	s.NotErrorIs(mapCreateError(overlap), ErrNoAddressSpace)
-}
-
-func (s *NetplanSuite) TestASessionNetworkWithIPv6OrNoSubnetIsRefused() {
-	s.Error(
-		s.parse(`{"Internal":true,"EnableIPv6":true,"IPAM":{"Config":[{"Subnet":"10.0.0.0/24","Gateway":"10.0.0.1"}]}}`).
-			checkInternal(),
-	)
-	s.Error(s.parse(`{"Internal":true}`).checkInternal())
 }
 
 func (s *NetplanSuite) TestOtherErrorsAreLeftAlone() {

@@ -293,6 +293,10 @@ func (o object) inspectDoc() any {
 	if o.kind == kindWorkspace {
 		return inspected{ID: o.id, Name: "/" + o.name, Config: inspectedConfig{Labels: o.labels}}
 	}
+	var options map[string]string
+	if o.icc != "" {
+		options = map[string]string{optICC: o.icc}
+	}
 	return netInfo{
 		ID:       o.id,
 		Name:     o.name,
@@ -300,7 +304,7 @@ func (o object) inspectDoc() any {
 		Driver:   driverNet,
 		Internal: o.internal,
 		Scope:    scopeLocal,
-		Options:  map[string]string{optICC: o.icc},
+		Options:  options,
 		IPAM:     ipam{Config: []ipamConfig{{Subnet: simulatedSubnet, Gateway: "172.30.0.1"}}},
 	}
 }

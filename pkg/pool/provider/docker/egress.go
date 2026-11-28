@@ -1,0 +1,129 @@
+package docker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/devsy-org/devsy/pkg/pool/provider"
+)
+
+const (
+	// sidecarBinary is the executable the sidecar image must supply on PATH.
+	sidecarBinary    = "devsy"
+	enforcedLabel    = "devsy.sh/pool-egress"
+	noPrivileges     = "no-new-privileges"
+	socketTarget     = "/events.sock"
+	configTarget     = "/egress.json"
+	flagEnv          = "--env"
+	flagSecurityOpt  = "--security-opt"
+	envAllProxy      = "ALL_PROXY"
+	envAllProxyLower = "all_proxy"
+)
+
+func (p *Provider) validateEgressSpec(spec provider.Spec) error {
+	if err := provider.CheckImage(spec.Egress.Image); err != nil {
+		return err
+	}
+	if err := spec.Egress.Config.ValidateRulesAndLimits(); err != nil {
+		return err
+	}
+	state := p.configPath(scope{pool: spec.Pool, session: spec.Session})
+	socket := spec.Egress.EventsSocket
+	if !validBindPath(state) || !validBindPath(socket) {
+		return errors.New("egress config and event socket need clean absolute bind paths")
+	}
+	info, err := os.Lstat(socket)
+	if err != nil {
+		return fmt.Errorf("stat egress event socket: %w", err)
+	}
+	if info.Mode()&os.ModeSocket == 0 {
+		return errors.New("egress event path is not a Unix socket")
+	}
+	return nil
+}
+
+func validBindPath(path string) bool {
+	return filepath.IsAbs(path) && filepath.Clean(path) == path &&
+		!strings.ContainsAny(path, ",\"\r\n")
+}
+
+func (p *Provider) checkLocalDaemon(ctx context.Context) error {
+	errRemote := errors.New("egress requires a local Docker daemon with a Unix socket")
+	if host := os.Getenv("DOCKER_HOST"); host != "" {
+		if !localHost(host) {
+			return errRemote
+		}
+		if os.Getenv("DOCKER_CONTEXT") == "" {
+			return nil
+		}
+	}
+	raw, err := p.docker.Run(ctx, "context", "inspect",
+		"--format", `{{(index .Endpoints "docker").Host}}`)
+	if err != nil {
+		return fmt.Errorf("inspect Docker context for egress: %w", err)
+	}
+	if !localHost(strings.TrimSpace(string(raw))) {
+		return errRemote
+	}
+	return nil
+}
+
+func localHost(host string) bool {
+	path, ok := strings.CutPrefix(host, "unix://")
+	return ok && strings.HasPrefix(path, "/")
+}
+
+func (p *Provider) sidecarCreateArgs(
+	spec provider.Spec,
+	networkID string,
+	address netip.Addr,
+) []string {
+	args := []string{
+		nounContainer,
+		verbCreate,
+		"--name",
+		resourcePrefix + spec.Session + "-sidecar",
+	}
+	args = append(args, labelArgs(spec)...)
+	config := p.configPath(scope{pool: spec.Pool, session: spec.Session})
+	return append(args,
+		"--label", provider.LabelRole+"="+provider.RoleSidecar,
+		"--network", networkID, "--ip", address.String(), "--network-alias", "egress",
+		"--read-only", "--cap-drop", "ALL", flagSecurityOpt, noPrivileges,
+		"--user", sidecarUser(),
+		"--pids-limit", "64", "--memory", "64m", "--cpus", "0.5",
+		"--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=4m",
+		flagEnv, "DEVSY_DISABLE_TELEMETRY=true", flagEnv, "HOME=/tmp",
+		"--restart", "no", flagPullNever,
+		"--mount", bindMount(config, configTarget),
+		"--mount", bindMount(spec.Egress.EventsSocket, socketTarget),
+		"--entrypoint", sidecarBinary, "--", spec.Egress.Image,
+		"internal", "egress-proxy", "--config", configTarget)
+}
+
+func sidecarUser() string {
+	// The event socket and config are private to the pool's user.
+	return fmt.Sprintf("%d:%d", max(1, os.Geteuid()), max(1, os.Getegid()))
+}
+
+func bindMount(source, target string) string {
+	return "type=bind,source=" + source + ",target=" + target + ",readonly"
+}
+
+func egressWorkspaceCreateArgs(spec provider.Spec, networkID string, addr netip.Addr) []string {
+	args := workspaceCreateFlags(spec, networkID)
+	proxy := "http://" + bindAddress(addr)
+	return append(args,
+		"--label", enforcedLabel+"=true",
+		"--cap-drop", "NET_RAW", flagSecurityOpt, noPrivileges,
+		flagEnv, "HTTP_PROXY="+proxy, flagEnv, "HTTPS_PROXY="+proxy,
+		flagEnv, "http_proxy="+proxy, flagEnv, "https_proxy="+proxy,
+		flagEnv, "NO_PROXY=127.0.0.1,localhost", flagEnv, "no_proxy=127.0.0.1,localhost",
+		flagEnv, envAllProxy, flagEnv, envAllProxyLower, "--", spec.Image,
+	)
+}

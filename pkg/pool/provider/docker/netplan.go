@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
+	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
 const (
@@ -165,13 +167,50 @@ func (n netInfo) checkBridgeIdentity(pool string) error {
 	return nil
 }
 
-// checkInternal verifies a session network has no route out.
-func (n netInfo) checkInternal() error {
-	if !n.Internal {
+func (p *Provider) inspectSessionNet(ctx context.Context, uid string, s scope) (netInfo, error) {
+	raw, err := p.docker.Run(ctx, kindNetwork, "inspect", "--format", "{{json .}}", "--", uid)
+	if err != nil {
+		return netInfo{}, err
+	}
+	n, err := parseNetwork(raw)
+	if err != nil {
+		return netInfo{}, err
+	}
+	if n.ID != uid {
+		return netInfo{}, errors.New("session network identity does not match")
+	}
+	return n, n.checkInternal(s.pool, s.session)
+}
+
+// checkInternal verifies a session network before it is used for egress.
+func (n netInfo) checkInternal(pool, id string) error {
+	if err := n.checkInternalIdentity(pool, id); err != nil {
+		return err
+	}
+	switch {
+	case n.Driver != driverNet || !n.plainLocal():
+		return errors.New("session network is not a plain local bridge")
+	case !n.Internal:
 		return errors.New("session network is not internal")
+	case len(n.Options) != 0:
+		return errors.New("session network has unexpected options")
 	}
 	_, err := n.subnet()
 	return err
+}
+
+func (n netInfo) checkInternalIdentity(pool, id string) error {
+	switch {
+	case !session.OwnsID(pool, id):
+		return errors.New("session network ID is not owned by the pool")
+	case n.Name != resourcePrefix+id:
+		return errors.New("session network name does not match")
+	case n.Labels[provider.LabelPool] != pool:
+		return errors.New("session network pool label does not match")
+	case n.Labels[provider.LabelSession] != id:
+		return errors.New("session network session label does not match")
+	}
+	return nil
 }
 
 // sidecarAddr returns the first host address after the gateway that is not

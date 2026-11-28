@@ -39,6 +39,14 @@ func TestFakeContract(t *testing.T) {
 	})
 }
 
+func (s *FakeSuite) TestUnsupportedEgressNeverSpawnsWorkspace() {
+	f := new(Fake)
+	spec := exampleSpec
+	spec.Egress = &provider.EgressSpec{Image: exampleImage}
+	s.ErrorIs(f.Spawn(s.T().Context(), spec), provider.ErrEgressUnsupported)
+	s.Empty(f.Snapshot())
+}
+
 func (s *FakeSuite) TestErrorsAreScopedToEachMethod() {
 	f := new(Fake)
 	ctx := s.T().Context()

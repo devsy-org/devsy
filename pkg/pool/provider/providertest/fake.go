@@ -126,7 +126,12 @@ func (f *Fake) Snapshot() []provider.Resource {
 // Spawn implements provider.Provider.
 func (f *Fake) Spawn(ctx context.Context, spec provider.Spec) error {
 	call := Call{Method: MethodSpawn, Pool: spec.Pool, Session: spec.Session}
-	return f.run(ctx, call, func() error { return f.spawnLocked(spec) })
+	return f.run(ctx, call, func() error {
+		if spec.Egress != nil {
+			return provider.ErrEgressUnsupported
+		}
+		return f.spawnLocked(spec)
+	})
 }
 
 // Start implements provider.Provider.

@@ -49,6 +49,9 @@ func (p *Provider) Spawn(ctx context.Context, spec provider.Spec) error {
 	if err := provider.CheckImage(spec.Image); err != nil {
 		return err
 	}
+	if spec.Egress != nil {
+		return errors.Join(provider.ErrEgressUnsupported, p.validateEgressSpec(spec))
+	}
 	unlock, err := p.locks.lock(ctx, spec.Session)
 	if err != nil {
 		return err
@@ -172,6 +175,10 @@ func networkCreateArgs(spec provider.Spec) []string {
 }
 
 func containerCreateArgs(spec provider.Spec, networkID string) []string {
+	return append(workspaceCreateFlags(spec, networkID), "--", spec.Image)
+}
+
+func workspaceCreateFlags(spec provider.Spec, networkID string) []string {
 	args := []string{
 		nounContainer,
 		verbCreate,
@@ -180,8 +187,7 @@ func containerCreateArgs(spec provider.Spec, networkID string) []string {
 	}
 	args = append(args, labelArgs(spec)...)
 	args = append(args, "--label", provider.LabelRole+"="+provider.RoleWorkspace)
-	args = append(args, "--network", networkID, flagPullNever)
-	return append(args, "--", spec.Image)
+	return append(args, "--network", networkID, flagPullNever)
 }
 
 func labelArgs(spec provider.Spec) []string {
