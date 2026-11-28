@@ -31,6 +31,9 @@ var ErrInvalidSession = errors.New("session ID does not belong to pool")
 // ErrNotFound reports that Start found no workspace for the session.
 var ErrNotFound = errors.New("session has no workspace")
 
+// ErrSharedInUse reports that a shared resource has active endpoints.
+var ErrSharedInUse = errors.New("shared resource is in use")
+
 // ErrUIDRequired reports that Delete was called without a resource UID.
 var ErrUIDRequired = errors.New("resource UID is required")
 
@@ -93,7 +96,8 @@ type Provider interface {
 	Reclaim(ctx context.Context, pool, session string) error
 
 	// ReleaseShared removes the pool's shared resources when no session
-	// container of the pool remains. It is idempotent; no resources is success.
+	// container of the pool remains. It is idempotent; no resources or shared
+	// resources still in use are success.
 	ReleaseShared(ctx context.Context, pool string) error
 
 	// List returns all and only resources with a LabelPool value exactly

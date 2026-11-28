@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -56,6 +58,7 @@ type Provider struct {
 	// removes what a concurrent Spawn of that session just created.
 	locks       sessionLocks
 	bridgeLocks sessionLocks
+	lockDir     string
 	// settle is the pause between rollback sweeps, bound is how long a
 	// rollback may take in all, createBound how long one create may run.
 	settle      time.Duration
@@ -66,15 +69,29 @@ type Provider struct {
 
 var _ provider.Provider = (*Provider)(nil)
 
+// Option configures the Docker provider.
+type Option func(*Provider)
+
+// WithLockDir sets the private directory shared by providers on the same host.
+// The default is devsy-pool-locks under os.TempDir.
+func WithLockDir(dir string) Option {
+	return func(p *Provider) { p.lockDir = filepath.Clean(dir) }
+}
+
 // New returns a Provider that runs docker commands through r.
-func New(r Runner) *Provider {
-	return &Provider{
+func New(r Runner, options ...Option) *Provider {
+	p := &Provider{
+		lockDir:     filepath.Join(os.TempDir(), "devsy-pool-locks"),
 		docker:      r,
 		settle:      settleDelay,
 		bound:       rollbackTimeout,
 		createBound: createTimeout,
 		pullBound:   pullTimeout,
 	}
+	for _, option := range options {
+		option(p)
+	}
+	return p
 }
 
 // scope narrows a search. Empty fields match anything.
@@ -127,12 +144,17 @@ func (p *Provider) Reclaim(ctx context.Context, pool, sessionID string) error {
 		return err
 	}
 	defer unlock()
+	unlockBridge, err := p.lockBridge(ctx, pool)
+	if err != nil {
+		return err
+	}
+	defer unlockBridge()
 	if _, err := p.reclaim(ctx, pool, sessionID); err != nil {
 		return err
 	}
 	// A refused or busy shared network must not keep the session from being
 	// reclaimed: Reconcile reports it through ReleaseShared.
-	if err := p.ReleaseShared(ctx, pool); err != nil {
+	if err := p.releaseUnusedBridge(ctx, pool); err != nil {
 		return ctx.Err()
 	}
 	return nil

@@ -4,29 +4,56 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 )
 
-// lockBridge must span ensureBridge and sidecar creation so release cannot remove the bridge in between.
-func (p *Provider) lockBridge(ctx context.Context, pool string) (func(), error) {
-	return p.bridgeLocks.lock(ctx, pool)
+func (p *Provider) ensureBridge(ctx context.Context, pool string) (subnet, error) {
+	var sub subnet
+	err := p.withBridge(ctx, pool, func(n netInfo) error {
+		var err error
+		sub, err = n.subnet()
+		return err
+	})
+	return sub, err
 }
 
-func (p *Provider) ensureBridge(ctx context.Context, pool string) (subnet, error) {
+// withBridge holds the lock from verification through use. A caller must only
+// report a missing network when it can safely retry with a replacement.
+func (p *Provider) withBridge(ctx context.Context, pool string, use func(netInfo) error) error {
+	unlock, err := p.lockBridge(ctx, pool)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := p.useBridge(ctx, pool, use); !missingBridge(err) {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return p.useBridge(ctx, pool, use)
+}
+
+func (p *Provider) useBridge(ctx context.Context, pool string, use func(netInfo) error) error {
 	n, err := p.findBridge(ctx, pool)
 	if err != nil {
-		return subnet{}, err
+		return err
 	}
 	if n.ID == "" {
 		n, err = p.createBridge(ctx, pool)
 		if err != nil {
-			return subnet{}, err
+			return err
 		}
 	}
-	return n.subnet()
+	return use(n)
+}
+
+func missingBridge(err error) bool {
+	return dockerReports(err, "network") && dockerReports(err, "not found")
 }
 
 func (p *Provider) createBridge(ctx context.Context, pool string) (netInfo, error) {
@@ -53,19 +80,25 @@ func bridgeCreateRace(err error, name string) bool {
 
 // ReleaseShared implements provider.Provider.
 func (p *Provider) ReleaseShared(ctx context.Context, pool string) error {
-	if err := checkPool(ctx, pool); err != nil {
-		return err
-	}
 	unlock, err := p.lockBridge(ctx, pool)
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	return p.releaseUnusedBridge(ctx, pool)
+}
+
+func (p *Provider) releaseUnusedBridge(ctx context.Context, pool string) error {
 	found, err := p.find(ctx, kinds[:1], scope{pool: pool})
 	if err != nil || len(found) > 0 {
 		return err
 	}
-	return p.releaseBridge(ctx, pool)
+	err = p.releaseBridge(ctx, pool)
+	if errors.Is(err, provider.ErrSharedInUse) {
+		slog.DebugContext(ctx, "outbound bridge still in use", "pool", pool)
+		return nil
+	}
+	return err
 }
 
 func (p *Provider) releaseBridge(ctx context.Context, pool string) error {
@@ -75,7 +108,7 @@ func (p *Provider) releaseBridge(ctx context.Context, pool string) error {
 	}
 	_, err = p.docker.Run(ctx, kindNetwork, "rm", "--", n.ID)
 	if dockerReports(err, "has active endpoints") {
-		return nil
+		return provider.ErrSharedInUse
 	}
 	return err
 }

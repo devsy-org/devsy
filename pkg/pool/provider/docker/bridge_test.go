@@ -1,7 +1,12 @@
 package docker
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -142,4 +147,140 @@ func (s *ProviderSuite) TestReleaseSharedWaitsForTheSamePoolOnly() {
 	short, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
 	defer cancel()
 	s.ErrorIs(s.p.ReleaseShared(short, "a"), context.DeadlineExceeded)
+}
+
+func (s *ProviderSuite) TestActiveEndpointsAtEachReleaseLevel() {
+	ctx := s.T().Context()
+	first := s.sessionID("a")
+	ws, _ := s.spawnLike("a", first)
+	bridge := s.createTestBridge("a")
+	s.startUnlabelledEndpoint(bridge)
+	s.ErrorIs(s.p.releaseBridge(ctx, "a"), provider.ErrSharedInUse)
+
+	var output bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(
+		slog.New(slog.NewTextHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug})),
+	)
+	defer slog.SetDefault(old)
+	s.Require().NoError(s.p.Reclaim(ctx, "a", first))
+	s.False(s.d.has(ws))
+	s.Require().NoError(s.p.ReleaseShared(ctx, "a"))
+	s.True(s.d.has(bridge))
+	s.Contains(output.String(), "level=DEBUG")
+	s.Contains(output.String(), "pool=a")
+	s.NotContains(output.String(), bridge)
+	s.NotContains(output.String(), "has active endpoints")
+}
+
+func (s *ProviderSuite) TestReclaimNeverTriesToRemoveABridgeWithAnotherPoolContainer() {
+	ctx := s.T().Context()
+	first, second := s.sessionID("a"), s.sessionID("a")
+	ws, _ := s.spawnLike("a", first)
+	stillHere, _ := s.spawnLike("a", second)
+	bridge := s.createTestBridge("a")
+	s.Require().NoError(s.p.Reclaim(ctx, "a", first))
+	s.False(s.d.has(ws))
+	s.True(s.d.has(stillHere))
+	s.True(s.d.has(bridge))
+	s.NotContains(s.d.commands(), []string{kindNetwork, "rm", "--", bridge})
+}
+
+func (s *ProviderSuite) TestWithBridgeReEnsuresOnceWhenTheBridgeVanishes() {
+	for _, tc := range []struct {
+		name      string
+		vanishes  int
+		wantError bool
+	}{
+		{"recovers", 1, false},
+		{"stops after one retry", 2, true},
+	} {
+		s.Run(tc.name, func() {
+			ctx := s.T().Context()
+			var ids []string
+			missing := &CommandError{Err: errInjected, Stderr: "network is not found"}
+			err := s.p.withBridge(ctx, "a", func(bridge netInfo) error {
+				ids = append(ids, bridge.ID)
+				if len(ids) > tc.vanishes {
+					return nil
+				}
+				_, rmErr := s.d.Run(ctx, kindNetwork, "rm", "--", bridge.ID)
+				s.Require().NoError(rmErr)
+				return missing
+			})
+			if tc.wantError {
+				s.ErrorIs(err, missing)
+			} else {
+				s.NoError(err)
+			}
+			s.Require().Len(ids, 2)
+			s.NotEqual(ids[0], ids[1])
+		})
+	}
+}
+
+func (s *ProviderSuite) TestWithBridgeDoesNotRetryOtherErrors() {
+	used := 0
+	err := s.p.withBridge(s.T().Context(), "a", func(netInfo) error {
+		used++
+		return &CommandError{Err: errInjected, Stderr: "container is not found"}
+	})
+	s.ErrorIs(err, errInjected)
+	s.Equal(1, used)
+}
+
+func (s *ProviderSuite) TestBridgeLockDirectoryAndValidation() {
+	ctx := s.T().Context()
+	dir := filepath.Join(s.T().TempDir(), "locks")
+	p := New(s.d, WithLockDir(dir))
+	s.ErrorIs(p.ReleaseShared(ctx, "../a"), provider.ErrInvalidPool)
+	s.NoDirExists(dir)
+	s.Require().NoError(p.ReleaseShared(ctx, "a"))
+	s.FileExists(filepath.Join(dir, "pool-a.lock"))
+	info, err := os.Stat(dir)
+	s.Require().NoError(err)
+	if runtime.GOOS != "windows" {
+		s.Equal(os.FileMode(0o700), info.Mode().Perm())
+		wide := filepath.Join(s.T().TempDir(), "wide")
+		s.Require().NoError(os.Mkdir(wide, 0o750))
+		weak := New(s.d, WithLockDir(wide))
+		s.ErrorContains(weak.ReleaseShared(ctx, "a"), "private directory with mode 0700")
+	}
+}
+
+func (s *ProviderSuite) TestReclaimWaitsForFileLockBeforeRemovingAnything() {
+	ctx := s.T().Context()
+	id := s.sessionID("a")
+	ws, net := s.spawnLike("a", id)
+	dir := filepath.Join(s.T().TempDir(), "locks")
+	a, b := New(s.d, WithLockDir(dir)), New(s.d, WithLockDir(dir))
+	unlock, err := a.lockBridge(ctx, "a")
+	s.Require().NoError(err)
+	defer unlock()
+	wait, cancel := context.WithTimeout(ctx, 40*time.Millisecond)
+	defer cancel()
+	s.ErrorIs(b.Reclaim(wait, "a", id), context.DeadlineExceeded)
+	s.True(s.d.has(ws))
+	s.True(s.d.has(net))
+}
+
+func (s *ProviderSuite) createTestBridge(pool string) string {
+	s.T().Helper()
+	ctx := s.T().Context()
+	_, err := s.p.ensureBridge(ctx, pool)
+	s.Require().NoError(err)
+	n, err := s.p.findBridge(ctx, pool)
+	s.Require().NoError(err)
+	s.Require().NotEmpty(n.ID)
+	return n.ID
+}
+
+func (s *ProviderSuite) startUnlabelledEndpoint(bridge string) {
+	s.T().Helper()
+	ctx := s.T().Context()
+	id, err := s.d.Run(ctx, nounContainer, verbCreate, "--name", "endpoint",
+		"--network", bridge, flagPullNever, "--", testImage)
+	s.Require().NoError(err)
+	_, err = s.d.Run(ctx, nounContainer, verbStart, "--", strings.TrimSpace(string(id)))
+	s.Require().NoError(err)
 }
