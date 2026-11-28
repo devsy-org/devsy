@@ -61,5 +61,8 @@ func ensureLockDir(dir string) error {
 	if !info.IsDir() || (runtime.GOOS != "windows" && info.Mode().Perm() != bridgeDirMode) {
 		return errors.New("pool bridge lock directory must be a private directory with mode 0700")
 	}
+	if !ownedByCaller(info) {
+		return errors.New("pool bridge lock directory must be owned by the current user")
+	}
 	return nil
 }

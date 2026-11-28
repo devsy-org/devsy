@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -73,7 +72,7 @@ var _ provider.Provider = (*Provider)(nil)
 type Option func(*Provider)
 
 // WithLockDir sets the private directory shared by providers on the same host.
-// The default is devsy-pool-locks under os.TempDir.
+// The default is a per-user devsy-pool-locks directory under os.TempDir.
 func WithLockDir(dir string) Option {
 	return func(p *Provider) { p.lockDir = filepath.Clean(dir) }
 }
@@ -81,7 +80,7 @@ func WithLockDir(dir string) Option {
 // New returns a Provider that runs docker commands through r.
 func New(r Runner, options ...Option) *Provider {
 	p := &Provider{
-		lockDir:     filepath.Join(os.TempDir(), "devsy-pool-locks"),
+		lockDir:     defaultLockDir(),
 		docker:      r,
 		settle:      settleDelay,
 		bound:       rollbackTimeout,

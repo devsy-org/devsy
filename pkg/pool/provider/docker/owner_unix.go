@@ -1,0 +1,21 @@
+//go:build !windows
+
+package docker
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"syscall"
+)
+
+// The temp directory is shared, so the default is per user and a directory
+// someone else created there is refused.
+func defaultLockDir() string {
+	return filepath.Join(os.TempDir(), "devsy-pool-locks-"+strconv.Itoa(os.Geteuid()))
+}
+
+func ownedByCaller(info os.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) == os.Geteuid()
+}
