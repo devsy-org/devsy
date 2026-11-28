@@ -1,7 +1,6 @@
 package docker
 
 import (
-	"fmt"
 	"net"
 	"net/netip"
 	"os"
@@ -24,6 +23,7 @@ const (
 )
 
 func (s *ProviderSuite) TestSpawnRefusesEvenAValidEgressSpecWithoutDockerCalls() {
+	s.useEgressIdentity(1234, 5678)
 	spec := egressTestSpec()
 	spec.Egress.EventsSocket = listenEgressSocket(s.T())
 	err := s.p.Spawn(s.T().Context(), spec)
@@ -33,6 +33,7 @@ func (s *ProviderSuite) TestSpawnRefusesEvenAValidEgressSpecWithoutDockerCalls()
 }
 
 func (s *ProviderSuite) TestInvalidEgressSpecsNeverCallDocker() {
+	s.useEgressIdentity(1234, 5678)
 	for name, tc := range egressSpecCases() {
 		s.Run(name, func() {
 			spec := egressTestSpec()
@@ -75,19 +76,56 @@ func (s *ProviderSuite) TestSocketBindPathRejectsDockerMountDelimitersAndDotSegm
 }
 
 func (s *ProviderSuite) TestEnforcedDockerArguments() {
+	s.useEgressIdentity(1234, 5678)
 	spec := egressTestSpec()
 	spec.Egress.EventsSocket = filepath.Join(s.T().TempDir(), "events socket.sock")
 	p := New(s.d, WithStateDir(filepath.Join(s.T().TempDir(), "pool state")))
 	addr := netip.MustParseAddr(egressTestIP)
 	network := strings.Repeat("a", 64)
-	user := fmt.Sprintf("%d:%d", max(1, os.Geteuid()), max(1, os.Getegid()))
 	cfg := filepath.Join(p.stateDir, "pool-egress-test", spec.Session, "egress.json")
 	values := strings.NewReplacer("SESSION", spec.Session, "POOL", spec.Pool, "NETWORK", network,
-		"USER", user, "CONFIG", cfg, "SOCKET", spec.Egress.EventsSocket, "IMAGE", spec.Image,
+		"USER", "1234:5678", "CONFIG", cfg, "SOCKET", spec.Egress.EventsSocket, "IMAGE", spec.Image,
 		"SIDECAR", spec.Egress.Image)
-	s.Equal(expandArgv(wantSidecarArgv, values), p.sidecarCreateArgs(spec, network, addr))
+	args, err := p.sidecarCreateArgs(spec, network)
+	s.Require().NoError(err)
+	s.Equal(expandArgv(wantSidecarArgv, values), args)
 	s.Equal(expandArgv(wantWorkspaceArgv, values), egressWorkspaceCreateArgs(spec, network, addr))
 	s.Empty(s.d.commands(), "building args must not create either container")
+}
+
+func (s *ProviderSuite) TestRootCannotEnforceEgress() {
+	s.useEgressIdentity(0, 5678)
+	spec := egressTestSpec()
+
+	args, err := s.p.sidecarCreateArgs(spec, "session-id")
+	s.ErrorIs(err, ErrEgressRootUnsupported)
+	s.Nil(args)
+
+	err = s.p.Spawn(s.T().Context(), spec)
+	s.ErrorIs(err, provider.ErrEgressUnsupported)
+	s.ErrorIs(err, ErrEgressRootUnsupported)
+	s.ErrorContains(err, "the pool must not run as root to enforce egress")
+	s.Empty(s.d.commands())
+}
+
+func (s *ProviderSuite) TestEgressWithoutUnixUIDIsUnsupported() {
+	s.useEgressIdentity(-1, -1)
+	spec := egressTestSpec()
+
+	args, err := s.p.sidecarCreateArgs(spec, "session-id")
+	s.ErrorIs(err, provider.ErrEgressUnsupported)
+	s.Nil(args)
+
+	err = s.p.Spawn(s.T().Context(), spec)
+	s.Equal(provider.ErrEgressUnsupported, err)
+	s.Empty(s.d.commands())
+}
+
+func (s *ProviderSuite) useEgressIdentity(uid, gid int) {
+	s.T().Helper()
+	old := egressIdentity
+	egressIdentity = func() (int, int) { return uid, gid }
+	s.T().Cleanup(func() { egressIdentity = old })
 }
 
 func (s *ProviderSuite) TestWorkspaceDoesNotInheritCatchallProxy() {
@@ -150,7 +188,7 @@ func (s *ProviderSuite) TestInspectSessionNetworkBindsIDAndChecksLiveLabels() {
 const wantSidecarArgv = `
 container create --name devsy-pool-SESSION-sidecar
 --label devsy.sh/pool=POOL --label devsy.sh/pool-session=SESSION --label devsy.sh/pool-role=sidecar
---network NETWORK --ip 172.21.0.2 --network-alias egress
+--network NETWORK --network-alias egress
 --read-only --cap-drop ALL --security-opt no-new-privileges --user USER
 --pids-limit 64 --memory 64m --cpus 0.5 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=4m
 --env DEVSY_DISABLE_TELEMETRY=true --env HOME=/tmp --restart no --pull=never
@@ -165,7 +203,7 @@ container create --name devsy-pool-SESSION-workspace
 --cap-drop NET_RAW --security-opt no-new-privileges
 --env HTTP_PROXY=http://172.21.0.2:3128 --env HTTPS_PROXY=http://172.21.0.2:3128
 --env http_proxy=http://172.21.0.2:3128 --env https_proxy=http://172.21.0.2:3128
---env NO_PROXY=127.0.0.1,localhost --env no_proxy=127.0.0.1,localhost
+--env NO_PROXY=127.0.0.1,localhost,::1 --env no_proxy=127.0.0.1,localhost,::1
 --env ALL_PROXY --env all_proxy -- IMAGE`
 
 func expandArgv(template string, values *strings.Replacer) []string {

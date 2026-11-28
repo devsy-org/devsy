@@ -50,7 +50,7 @@ func (p *Provider) Spawn(ctx context.Context, spec provider.Spec) error {
 		return err
 	}
 	if spec.Egress != nil {
-		return errors.Join(provider.ErrEgressUnsupported, p.validateEgressSpec(spec))
+		return p.refuseEgress(spec)
 	}
 	unlock, err := p.locks.lock(ctx, spec.Session)
 	if err != nil {

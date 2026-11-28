@@ -25,6 +25,21 @@ const (
 	envAllProxyLower = "all_proxy"
 )
 
+// ErrEgressRootUnsupported reports that the pool must not run as root to enforce egress.
+var ErrEgressRootUnsupported = errors.New("the pool must not run as root to enforce egress")
+
+var egressIdentity = func() (uid, gid int) { return os.Geteuid(), os.Getegid() }
+
+func (p *Provider) refuseEgress(spec provider.Spec) error {
+	if _, err := sidecarUser(); err != nil {
+		if errors.Is(err, provider.ErrEgressUnsupported) {
+			return err
+		}
+		return errors.Join(provider.ErrEgressUnsupported, err)
+	}
+	return errors.Join(provider.ErrEgressUnsupported, p.validateEgressSpec(spec))
+}
+
 func (p *Provider) validateEgressSpec(spec provider.Spec) error {
 	if err := provider.CheckImage(spec.Egress.Image); err != nil {
 		return err
@@ -78,11 +93,11 @@ func localHost(host string) bool {
 	return ok && strings.HasPrefix(path, "/")
 }
 
-func (p *Provider) sidecarCreateArgs(
-	spec provider.Spec,
-	networkID string,
-	address netip.Addr,
-) []string {
+func (p *Provider) sidecarCreateArgs(spec provider.Spec, networkID string) ([]string, error) {
+	user, err := sidecarUser()
+	if err != nil {
+		return nil, err
+	}
 	args := []string{
 		nounContainer,
 		verbCreate,
@@ -93,9 +108,9 @@ func (p *Provider) sidecarCreateArgs(
 	config := p.configPath(scope{pool: spec.Pool, session: spec.Session})
 	return append(args,
 		"--label", provider.LabelRole+"="+provider.RoleSidecar,
-		"--network", networkID, "--ip", address.String(), "--network-alias", "egress",
+		"--network", networkID, "--network-alias", "egress",
 		"--read-only", "--cap-drop", "ALL", flagSecurityOpt, noPrivileges,
-		"--user", sidecarUser(),
+		"--user", user,
 		"--pids-limit", "64", "--memory", "64m", "--cpus", "0.5",
 		"--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=4m",
 		flagEnv, "DEVSY_DISABLE_TELEMETRY=true", flagEnv, "HOME=/tmp",
@@ -103,12 +118,19 @@ func (p *Provider) sidecarCreateArgs(
 		"--mount", bindMount(config, configTarget),
 		"--mount", bindMount(spec.Egress.EventsSocket, socketTarget),
 		"--entrypoint", sidecarBinary, "--", spec.Egress.Image,
-		"internal", "egress-proxy", "--config", configTarget)
+		"internal", "egress-proxy", "--config", configTarget), nil
 }
 
-func sidecarUser() string {
-	// The event socket and config are private to the pool's user.
-	return fmt.Sprintf("%d:%d", max(1, os.Geteuid()), max(1, os.Getegid()))
+func sidecarUser() (string, error) {
+	uid, gid := egressIdentity()
+	switch {
+	case uid < 0: // Windows has no Unix uid.
+		return "", provider.ErrEgressUnsupported
+	case uid == 0:
+		return "", ErrEgressRootUnsupported
+	default:
+		return fmt.Sprintf("%d:%d", uid, max(1, gid)), nil
+	}
 }
 
 func bindMount(source, target string) string {
@@ -123,7 +145,7 @@ func egressWorkspaceCreateArgs(spec provider.Spec, networkID string, addr netip.
 		"--cap-drop", "NET_RAW", flagSecurityOpt, noPrivileges,
 		flagEnv, "HTTP_PROXY="+proxy, flagEnv, "HTTPS_PROXY="+proxy,
 		flagEnv, "http_proxy="+proxy, flagEnv, "https_proxy="+proxy,
-		flagEnv, "NO_PROXY=127.0.0.1,localhost", flagEnv, "no_proxy=127.0.0.1,localhost",
+		flagEnv, "NO_PROXY=127.0.0.1,localhost,::1", flagEnv, "no_proxy=127.0.0.1,localhost,::1",
 		flagEnv, envAllProxy, flagEnv, envAllProxyLower, "--", spec.Image,
 	)
 }

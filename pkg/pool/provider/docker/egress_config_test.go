@@ -7,6 +7,10 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
 
 	"github.com/devsy-org/devsy/pkg/pool/egress/sidecar"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
@@ -46,6 +50,30 @@ func (s *ProviderSuite) TestConfigPersistsBySessionAndReclaimRemovesItAfterResta
 	s.Require().NoError(second.Reclaim(s.T().Context(), spec.Pool, spec.Session))
 	s.NoFileExists(path)
 	s.FileExists(filepath.Join(state, "pool-"+spec.Pool, other.Session, "egress.json"))
+}
+
+func (s *ProviderSuite) TestSidecarUserMatchesPrivateConfigOwner() {
+	if os.Geteuid() == 0 {
+		s.T().Skip("root cannot enforce egress")
+	}
+	spec := egressTestSpec()
+	state, _ := s.configTestDirs()
+	p := New(s.d, WithStateDir(state))
+	s.Require().NoError(p.writeEgressConfig(spec, testConfigPlan()))
+
+	info, err := os.Stat(p.configPath(scope{pool: spec.Pool, session: spec.Session}))
+	s.Require().NoError(err)
+	s.Equal(os.FileMode(0o600), info.Mode().Perm())
+	owner, ok := info.Sys().(*syscall.Stat_t)
+	s.Require().True(ok)
+
+	args, err := p.sidecarCreateArgs(spec, "session-id")
+	s.Require().NoError(err)
+	i := slices.Index(args, "--user")
+	s.Require().GreaterOrEqual(i, 0)
+	s.Require().Less(i+1, len(args))
+	uid, _, _ := strings.Cut(args[i+1], ":")
+	s.Equal(strconv.FormatUint(uint64(owner.Uid), 10), uid)
 }
 
 func (s *ProviderSuite) TestReclaimKeepsTheConfigIfDockerCleanupFails() {
