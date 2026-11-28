@@ -216,6 +216,59 @@ func (s *RunSuite) TestStopDrainsADecisionInFlightBeforeTheChannelCloses() {
 		"the in-flight decision was lost")
 }
 
+func (s *RunSuite) TestStopInterruptsTheChannelWhenADecisionOutlastsTheGrace() {
+	p := s.startPool()
+	hold := &holdRecorder{entered: make(chan struct{}), release: make(chan struct{})}
+	opts := Options{
+		StopGrace: 50 * time.Millisecond,
+		WrapRecorder: func(r egress.Recorder) egress.Recorder {
+			hold.Recorder = r
+			return hold
+		},
+	}
+	run := s.startSidecar(s.config(p.path), opts)
+	addr := s.proxyAddr(run)
+	s.waitReady(p)
+
+	go func() {
+		conn, err := net.DialTimeout("tcp", addr, waitFor)
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = conn.Write([]byte("CONNECT 127.0.0.1:9 HTTP/1.1\r\nHost: 127.0.0.1:9\r\n\r\n"))
+		_, _ = bufio.NewReader(conn).ReadByte()
+	}()
+	select {
+	case <-hold.entered:
+	case <-time.After(waitFor):
+		s.FailNow("the decision never reached the recorder")
+	}
+
+	run.cancel()
+	time.Sleep(quiet)
+	close(hold.release)
+	select {
+	case err := <-run.done:
+		s.NoError(err)
+	case <-time.After(waitFor):
+		s.FailNow("Run did not return after the decision finished")
+	}
+	s.Never(func() bool { return len(p.sink.denied()) > 0 }, quiet, waitTick,
+		"the channel was interrupted before the late decision")
+}
+
+func (s *RunSuite) TestTheDefaultStopGraceLeavesRoomForAHealthyPool() {
+	s.Equal(DefaultStopGrace, Options{}.stopGrace())
+	s.Equal(time.Second, Options{StopGrace: time.Second}.stopGrace())
+	s.Greater(
+		DefaultStopGrace,
+		quiet,
+		"a decision held for the quiet period must still be delivered",
+	)
+	s.Less(DefaultStopGrace, 2*time.Second)
+}
+
 func (s *RunSuite) config(socket string) Config {
 	return Config{
 		Version:      ConfigVersion,

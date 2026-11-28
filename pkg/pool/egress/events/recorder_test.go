@@ -235,13 +235,13 @@ func (s *RecorderSuite) TestEveryProxyReasonIsAccepted() {
 func (s *RecorderSuite) TestAllowedConnectionsAreSummarizedPerDestination() {
 	r := newRecorder(s, func(c *Config) { c.ShowAddress = showAll })
 	first := s.clock.Now()
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostB, Port: 443}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostB, Port: 443}}))
 	s.clock.advance(time.Second)
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}}))
 	s.clock.advance(time.Second)
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostB, Port: 443}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostB, Port: 443}}))
 	s.clock.advance(time.Second)
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 8443}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 8443}}))
 	last := s.clock.Now()
 	s.Empty(s.sink.written(), "nothing is written per connection")
 
@@ -279,9 +279,9 @@ func (s *RecorderSuite) TestAllowedConnectionsAreSummarizedPerDestination() {
 
 func (s *RecorderSuite) TestRedactedAllowsShareOneSummaryPerPort() {
 	r := newRecorder(s, nil)
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}})
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostB, Port: 443}})
-	r.Allowed(egress.Allow{Target: egress.Target{Port: 443, AddressRedacted: true}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}}))
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostB, Port: 443}}))
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Port: 443, AddressRedacted: true}}))
 	s.Require().NoError(r.Flush())
 	events := s.sink.written()
 	s.Require().Len(events, 1)
@@ -293,7 +293,7 @@ func (s *RecorderSuite) TestRedactedAllowsShareOneSummaryPerPort() {
 func (s *RecorderSuite) TestNamedDestinationsPastTheCapFoldIntoARedactedBucket() {
 	r := newRecorder(s, func(c *Config) { c.ShowAddress = showAll; c.MaxKeys = 2 })
 	for _, host := range []string{hostA, hostB, hostC, hostC, hostA} {
-		r.Allowed(egress.Allow{Target: egress.Target{Host: host, Port: 443}})
+		s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: host, Port: 443}}))
 	}
 	s.Require().NoError(r.Flush())
 	counts := map[string]int{}
@@ -348,8 +348,8 @@ func (s *RecorderSuite) TestASummaryTheWriterKeepsRefusingDoesNotBlockTheRest() 
 		}
 		return nil
 	}
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}})
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostB, Port: 443}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}}))
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostB, Port: 443}}))
 	for range 3 {
 		s.Require().Error(r.Flush())
 	}
@@ -364,7 +364,7 @@ func (s *RecorderSuite) TestAFailedDenialRetryKeepsTheSummaries() {
 	r := newRecorder(s, func(c *Config) { c.ShowAddress = showAll })
 	s.sink.setFail(errors.New("disk full"))
 	r.Denied(denial(hostA, 443, egress.NotAllowed))
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}}))
 	s.Require().Error(r.Flush())
 
 	s.sink.setFail(nil)
@@ -379,9 +379,9 @@ func (s *RecorderSuite) TestAFailedDenialRetryKeepsTheSummaries() {
 func (s *RecorderSuite) TestNewTrafficDoesNotResetTheAttemptsOfARefusedSummary() {
 	r := newRecorder(s, func(c *Config) { c.ShowAddress = showAll })
 	s.sink.failIf = func(audit.Event) error { return errors.New("refused") }
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}}))
 	for range 3 {
-		s.sink.during = func() { r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}}) }
+		s.sink.during = func() { s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}})) }
 		s.Require().Error(r.Flush())
 	}
 	s.Equal(1, r.Stats().Lost, "traffic during a flush must not keep a refused event alive")
@@ -425,7 +425,7 @@ func (s *RecorderSuite) TestAFlushLogsWhatWasNotRecordedOnce() {
 func (s *RecorderSuite) TestRedactedAllowedBucketsAreBounded() {
 	r := newRecorder(s, func(c *Config) { c.MaxKeys = 2 })
 	for port := 2000; port < 2006; port++ {
-		r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: port}})
+		s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: port}}))
 	}
 	s.Equal(2, r.Stats().Dropped)
 	s.Require().NoError(r.Flush())
@@ -435,14 +435,14 @@ func (s *RecorderSuite) TestRedactedAllowedBucketsAreBounded() {
 func (s *RecorderSuite) TestAFailedFlushKeepsTheCountsForTheNextOne() {
 	r := newRecorder(s, func(c *Config) { c.ShowAddress = showAll })
 	first := s.clock.Now()
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}})
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostB, Port: 443}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}}))
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostB, Port: 443}}))
 	s.sink.setFail(errors.New("disk full"))
 	s.Require().Error(r.Flush())
 	s.Equal(1, s.sink.attempts(), "a failed flush stops at the first failure")
 
 	s.clock.advance(time.Minute)
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}}))
 	s.sink.setFail(nil)
 	s.Require().NoError(r.Flush())
 
@@ -457,11 +457,11 @@ func (s *RecorderSuite) TestAFailedFlushKeepsTheCountsForTheNextOne() {
 func (s *RecorderSuite) TestARestoredCountKeepsTheEarliestAndLatestTimes() {
 	r := newRecorder(s, func(c *Config) { c.ShowAddress = showAll })
 	first := s.clock.Now()
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}}))
 	s.clock.advance(time.Minute)
 	later := s.clock.Now()
 	s.sink.setFail(errors.New("disk full"))
-	s.sink.during = func() { r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}}) }
+	s.sink.during = func() { s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}})) }
 	s.Require().Error(r.Flush())
 
 	s.sink.setFail(nil)
@@ -479,14 +479,14 @@ func (s *RecorderSuite) TestRunFlushesOnTheIntervalAndAtTheEnd() {
 	done := make(chan error, 1)
 	go func() { done <- r.Run(ctx) }()
 
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}}))
 	s.Eventually(
 		func() bool { return len(s.sink.written()) == 1 },
 		5*time.Second,
 		5*time.Millisecond,
 	)
 
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}}))
 	cancel()
 	s.Require().NoError(<-done)
 	events := s.sink.written()
@@ -501,7 +501,7 @@ func (s *RecorderSuite) TestConcurrentUseLosesNoCount() {
 	for range workers {
 		wg.Go(func() {
 			for i := range each {
-				r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}})
+				s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}}))
 				r.Denied(denial(hostB, 443+i%3, egress.NotAllowed))
 				if i%50 == 0 {
 					_ = r.Flush()
@@ -603,10 +603,10 @@ func (s *RecorderSuite) TestASummaryNamesItsRuleAndRulesDoNotShareOne() {
 	allow := func(host string, rule egress.Rule) egress.Allow {
 		return egress.Allow{Target: egress.Target{Host: host, Port: 443}, Rule: rule}
 	}
-	r.Allowed(allow(hostA, egress.RuleAt(2)))
-	r.Allowed(allow(hostA, egress.RuleAt(1)))
-	r.Allowed(allow(hostA, egress.RuleAt(2)))
-	r.Allowed(allow(hostB, egress.Rule{}))
+	s.True(r.Allowed(allow(hostA, egress.RuleAt(2))))
+	s.True(r.Allowed(allow(hostA, egress.RuleAt(1))))
+	s.True(r.Allowed(allow(hostA, egress.RuleAt(2))))
+	s.True(r.Allowed(allow(hostB, egress.Rule{})))
 	s.Require().NoError(r.Flush())
 
 	events := s.sink.written()
@@ -629,8 +629,16 @@ func (s *RecorderSuite) TestASummaryNamesItsRuleAndRulesDoNotShareOne() {
 
 func (s *RecorderSuite) TestARuleSurvivesTheFoldIntoARedactedBucket() {
 	r := newRecorder(s, func(c *Config) { c.ShowAddress = showAll; c.MaxKeys = 1 })
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}, Rule: egress.RuleAt(0)})
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostB, Port: 443}, Rule: egress.RuleAt(3)})
+	s.True(
+		r.Allowed(
+			egress.Allow{Target: egress.Target{Host: hostA, Port: 443}, Rule: egress.RuleAt(0)},
+		),
+	)
+	s.True(
+		r.Allowed(
+			egress.Allow{Target: egress.Target{Host: hostB, Port: 443}, Rule: egress.RuleAt(3)},
+		),
+	)
 	s.Require().NoError(r.Flush())
 	rules := map[any]bool{}
 	for _, e := range s.sink.written() {
@@ -658,7 +666,7 @@ func (s *RecorderSuite) TestAStopWithUnwrittenEventsLogsThem() {
 	})
 	s.sink.setFail(errors.New("disk full"))
 	r.Denied(denial(hostA, 443, egress.NotAllowed))
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}}))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -728,7 +736,7 @@ func (s *RecorderSuite) TestARefusedSummaryDoesNotBlockTheSummariesBehindIt() {
 		return nil
 	}
 	for _, host := range []string{hostA, hostB, hostC} {
-		r.Allowed(egress.Allow{Target: egress.Target{Host: host, Port: 443}})
+		s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: host, Port: 443}}))
 	}
 	s.Require().NoError(r.Flush())
 	s.Len(s.sink.written(), 2)
@@ -741,7 +749,7 @@ func (s *RecorderSuite) TestARefusedDenialDoesNotHoldBackTheSummaries() {
 	r := newRecorder(s, func(c *Config) { c.ShowAddress = showAll })
 	s.sink.setFail(errors.New("disk full"))
 	r.Denied(denial(hostA, 443, egress.NotAllowed))
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostB, Port: 443}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostB, Port: 443}}))
 	s.sink.setFail(nil)
 	s.sink.failIf = func(e audit.Event) error {
 		if e.Type == envelope.AuditEgressDeny {
@@ -771,7 +779,7 @@ func (s *RecorderSuite) TestDecisionsAfterTheFinalFlushAreCountedAndLoggedOnce()
 		c.Interval = time.Hour
 		c.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	})
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}}))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	s.Require().NoError(r.Run(ctx))
@@ -803,7 +811,7 @@ func (s *RecorderSuite) TestADenialStillWritesAfterTheFinalFlushButItsRetryIsCou
 
 func (s *RecorderSuite) TestAFailedFinalFlushKeepsItsCountsForTheLeftoverLog() {
 	r := newRecorder(s, func(c *Config) { c.Interval = time.Hour })
-	r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}})
+	s.True(r.Allowed(egress.Allow{Target: egress.Target{Host: hostA, Port: 443}}))
 	s.sink.setFail(errors.New("disk full"))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

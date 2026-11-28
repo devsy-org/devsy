@@ -53,6 +53,17 @@ type Sender struct {
 	// dialer replaces the socket dial in tests.
 	dialer func(context.Context) (net.Conn, error)
 
+	// stop ends the dials mu is held across, and stopped makes later sends
+	// fail at once. Interrupt sets both.
+	stop    context.Context
+	stopFn  context.CancelFunc
+	stopped atomic.Bool
+
+	// liveMu guards live only, so Interrupt can close the connection a
+	// blocked write holds mu on.
+	liveMu sync.Mutex
+	live   net.Conn
+
 	mu    sync.Mutex
 	conn  net.Conn
 	stats SenderStats
@@ -75,7 +86,23 @@ func NewSender(cfg SenderConfig) (*Sender, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &Sender{cfg: cfg}, nil
+	s := &Sender{cfg: cfg}
+	s.stop, s.stopFn = context.WithCancel(context.Background())
+	return s, nil
+}
+
+// Interrupt makes every send, dial and write that is waiting on the pool
+// return at once, and every later send fail. The proxy calls it when a stop
+// has waited long enough for decisions in flight, so a pool that stopped
+// answering cannot hold the shutdown. It is safe to call more than once.
+func (s *Sender) Interrupt() {
+	s.stopped.Store(true)
+	s.stopFn()
+	s.liveMu.Lock()
+	defer s.liveMu.Unlock()
+	if s.live != nil {
+		_ = s.live.Close()
+	}
 }
 
 // Healthy reports whether decisions are reaching the pool.
@@ -90,13 +117,15 @@ func (s *Sender) Stats() SenderStats {
 
 // Denied sends a refusal to the pool.
 func (s *Sender) Denied(d egress.Denial) {
-	s.send(EncodeDenial(d))
+	line, err := EncodeDenial(d)
+	s.send(kindDeny, line, err)
 }
 
 // Allowed sends an allowed tunnel to the pool and reports whether the pool
 // got it.
 func (s *Sender) Allowed(a egress.Allow) bool {
-	return s.send(EncodeAllow(a))
+	line, err := EncodeAllow(a)
+	return s.send(kindAllow, line, err)
 }
 
 // Run connects, sends the ready line, and reconnects whenever the Sender is
@@ -126,7 +155,7 @@ func (s *Sender) reconnect(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closeLocked()
-	s.conn = conn
+	s.setConnLocked(conn)
 	if err := s.writeConnLocked(encodeReady()); err != nil {
 		s.closeLocked()
 		s.cfg.Logger.Warn("egress channel ready line failed", "error", err.Error())
@@ -144,11 +173,12 @@ func (s *Sender) dial(ctx context.Context) (net.Conn, error) {
 	return (&net.Dialer{}).DialContext(ctx, "unix", s.cfg.Path)
 }
 
-func (s *Sender) send(line []byte, encodeErr error) bool {
+func (s *Sender) send(kind string, line []byte, encodeErr error) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if encodeErr != nil || !s.healthy.Load() {
+	if encodeErr != nil || !s.healthy.Load() || s.stopped.Load() {
 		s.stats.Dropped++
+		s.logDropped(kind, encodeErr)
 		return false
 	}
 	if err := s.writeLocked(line); err != nil {
@@ -162,6 +192,17 @@ func (s *Sender) send(line []byte, encodeErr error) bool {
 	}
 	s.stats.Sent++
 	return true
+}
+
+func (s *Sender) logDropped(kind string, encodeErr error) {
+	reason := "channel unhealthy"
+	switch {
+	case encodeErr != nil:
+		reason = "cannot encode"
+	case s.stopped.Load():
+		reason = "channel interrupted"
+	}
+	s.cfg.Logger.Warn("egress decision dropped", "decision", kind, "reason", reason)
 }
 
 // writeLocked writes one line, connecting first if there is no connection.
@@ -200,11 +241,11 @@ func (s *Sender) resendLocked(line []byte) error {
 // connectLocked is the second chance after a failed send: it dials with mu
 // held, for at most dialWait.
 func (s *Sender) connectLocked() error {
-	conn, err := s.dial(context.Background())
+	conn, err := s.dial(s.stop)
 	if err != nil {
 		return err
 	}
-	s.conn = conn
+	s.setConnLocked(conn)
 	if err := s.writeConnLocked(encodeReady()); err != nil {
 		s.closeLocked()
 		return err
@@ -227,9 +268,25 @@ func (s *Sender) close() {
 	s.closeLocked()
 }
 
+// setConnLocked keeps live in step with conn. A connection that arrives
+// after Interrupt is closed at once, so the write on it fails.
+func (s *Sender) setConnLocked(conn net.Conn) {
+	s.conn = conn
+	s.liveMu.Lock()
+	s.live = conn
+	stopped := s.stopped.Load()
+	s.liveMu.Unlock()
+	if stopped {
+		_ = conn.Close()
+	}
+}
+
 func (s *Sender) closeLocked() {
 	if s.conn != nil {
 		_ = s.conn.Close()
 		s.conn = nil
+		s.liveMu.Lock()
+		s.live = nil
+		s.liveMu.Unlock()
 	}
 }
