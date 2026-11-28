@@ -10,6 +10,8 @@ import (
 )
 
 const (
+	reportTestShim       = "/mise/shims/container"
+	reportTestFreeBSD    = "freebsd"
 	reportTestPath       = "/tools/docker"
 	reportTestOther      = "other"
 	reportTestUnreviewed = "unreviewed secret"
@@ -206,8 +208,8 @@ func (s *reportValidationSuite) TestARedactorThatPanicsIsAnInvalidInput() {
 
 func (s *reportValidationSuite) TestAnIndirectLauncherMustCarryItsReason() {
 	launcher := ExecutableCandidate{
-		Origin: LookupExplicitEnv, LexicalPath: "/mise/shims/container",
-		ResolvedPath: "/mise/shims/container", State: FileExecutable, Launcher: true,
+		Origin: LookupExplicitEnv, LexicalPath: reportTestShim,
+		ResolvedPath: reportTestShim, State: FileExecutable, Launcher: true,
 		ReasonCode: LookupIndirectLauncher,
 	}
 	result := s.result(toolApple)
@@ -279,7 +281,7 @@ func (s *reportValidationSuite) TestRequiredMetadataAndHostFactsRejected() {
 		"config revision":            func(r *SurveyResult) { r.Target.ConfigRevision = "" },
 		"provider revision":          func(r *SurveyResult) { r.Target.ProviderConfigRevision = "" },
 		"empty OS":                   func(r *SurveyResult) { r.Host.GOOS = "" },
-		"unknown OS":                 func(r *SurveyResult) { r.Host.GOOS = "freebsd" },
+		"unknown OS":                 func(r *SurveyResult) { r.Host.GOOS = reportTestFreeBSD },
 		"empty architecture":         func(r *SurveyResult) { r.Host.GOARCH = "" },
 		"unknown architecture":       func(r *SurveyResult) { r.Host.GOARCH = "386" },
 		"unknown native arch":        func(r *SurveyResult) { r.Host.NativeArchitecture = reportTestPrivate },
@@ -325,6 +327,7 @@ func (s *reportValidationSuite) TestUnsafeIdentitiesAreRejectedWithoutRepair() {
 	for _, value := range []string{
 		" ", "name\nsecret", "line\u2028break", "para\u2029break",
 		"https://host/provider", "file:/provider", "user:password@host",
+		"provider@example", "next\u0085line",
 		strings.Repeat("x", 4097), reportTestPrivate, "provider\u202e", string([]byte{0xff}),
 	} {
 		for _, field := range []string{"contextName", "provider", "config", "providerConfig", "osVersion"} {
@@ -375,14 +378,14 @@ func (s *reportValidationSuite) result(bindingID string) SurveyResult {
 		BindingID:        binding.ID,
 		ContractVerified: true,
 		AdapterStatus:    "not_applicable",
-		PolicyReason:     "dependency_recipe_unqualified",
+		PolicyReason:     reportRecipeUnqualified,
 		Requirements: []RequirementSurvey{{
 			Requirement:   requirement,
 			Availability:  surveyMissing,
 			Compatibility: surveyUnknown,
 			Reachability:  surveyNotChecked,
 			Policy:        surveyExternalOnly,
-			PolicyReason:  "dependency_recipe_unqualified",
+			PolicyReason:  reportRecipeUnqualified,
 			ReasonCode:    LookupMissing,
 		}},
 	}

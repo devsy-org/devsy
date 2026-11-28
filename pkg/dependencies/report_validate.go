@@ -11,9 +11,13 @@ import (
 )
 
 const (
-	reportInvalid = "invalid passive dependency report input"
+	reportInvalid           = "invalid passive dependency report input"
+	reportRecipeUnqualified = "dependency_recipe_unqualified"
 	// A lookup lists each distinct path once, so a longer list is not a real survey.
 	maxReportCandidates = 256
+	// Bounds for the paths a report would carry: one path, and all paths together.
+	maxReportPathLength = 4096
+	maxReportPathBytes  = 256 << 10
 )
 
 // The wire contract names these values only. A survey carrying anything else is
@@ -23,6 +27,12 @@ var (
 	reportArchitectures    = []string{"amd64", "arm64"}
 	reportVirtualization   = []string{
 		"kvm_available", "kvm_unavailable", "hypervisor_framework", "not_required", "unsupported",
+	}
+	// Every non-empty reason an item may carry. The frozen schema lists the same set.
+	reportReasonCodes = []string{
+		LookupMissing, LookupInaccessible, LookupInvalidPath, LookupIndirectLauncher,
+		surveyPolicyBlocked, surveyVersionUnknown, surveyPlatformUnsupported,
+		"dependency_incomplete", reportRecipeUnqualified,
 	}
 )
 
@@ -51,7 +61,8 @@ func (c *Catalog) validatedPassiveBinding(
 	if err != nil {
 		return Binding{}, err
 	}
-	if !validReportMetadata(result, metadata) || !validReportSurvey(result, binding) {
+	if !validReportMetadata(result, metadata) ||
+		!validReportSurvey(result, binding, metadata.Redact) {
 		return Binding{}, errors.New(reportInvalid)
 	}
 	return binding, nil
@@ -108,7 +119,8 @@ func validReportHost(host SurveyHost, metadata PassiveReportMetadata) bool {
 }
 
 func safeReportIdentity(value string, redact func(string) string) bool {
-	if strings.TrimSpace(value) == "" || !safeReportText(value, 4096) || redact(value) != value {
+	if strings.TrimSpace(value) == "" || strings.ContainsRune(value, '@') ||
+		!safeReportText(value, maxReportPathLength) || redact(value) != value {
 		return false
 	}
 	parsed, err := url.Parse(value)
@@ -117,21 +129,21 @@ func safeReportIdentity(value string, redact func(string) string) bool {
 }
 
 func safeReportText(value string, limit int) bool {
-	return len(value) <= limit && utf8.ValidString(value) && !strings.ContainsRune(value, '@') &&
+	return len(value) <= limit && utf8.ValidString(value) &&
 		strings.IndexFunc(value, func(character rune) bool {
 			return unicode.IsControl(character) ||
 				unicode.In(character, unicode.Cf, unicode.Zl, unicode.Zp)
 		}) == -1
 }
 
-func validReportSurvey(result SurveyResult, binding Binding) bool {
+func validReportSurvey(result SurveyResult, binding Binding, redact func(string) string) bool {
 	if !validReportPassiveState(result) {
 		return false
 	}
 	item := result.Requirements[0]
 	return validReportPolicy(result, binding) &&
 		sameReportRequirement(item.Requirement, binding.Requirements[0]) &&
-		validReportRequirementState(item) && validReportObservation(item)
+		validReportRequirementState(item) && validReportObservation(item, redact)
 }
 
 func validReportPassiveState(result SurveyResult) bool {
@@ -142,7 +154,7 @@ func validReportPassiveState(result SurveyResult) bool {
 }
 
 func validReportPolicy(result SurveyResult, binding Binding) bool {
-	policyReason := "dependency_recipe_unqualified"
+	policyReason := reportRecipeUnqualified
 	policy := surveyExternalOnly
 	if !slices.Contains(binding.Platforms, result.Host.GOOS+"/"+result.Host.GOARCH) {
 		policyReason, policy = surveyPlatformUnsupported, surveyUnsupported
@@ -154,7 +166,7 @@ func validReportPolicy(result SurveyResult, binding Binding) bool {
 
 func validReportRequirementState(item RequirementSurvey) bool {
 	return !item.Executed && item.Compatibility == surveyUnknown &&
-		item.Reachability == surveyNotChecked
+		item.Reachability == surveyNotChecked && slices.Contains(reportReasonCodes, item.ReasonCode)
 }
 
 func sameReportRequirement(actual, expected Requirement) bool {
@@ -171,7 +183,7 @@ func sameReportGuidance(actual, expected Requirement) bool {
 		actual.WhenImageBackend == expected.WhenImageBackend
 }
 
-func validReportObservation(item RequirementSurvey) bool {
+func validReportObservation(item RequirementSurvey, redact func(string) string) bool {
 	if item.Requirement.ConfigurationOption != "" {
 		return len(item.Candidates) == 0 && item.Availability == surveyUnknown &&
 			item.ReasonCode == surveyPolicyBlocked
@@ -179,7 +191,7 @@ func validReportObservation(item RequirementSurvey) bool {
 	if len(item.Candidates) == 0 {
 		return validReportEmptyLookup(item)
 	}
-	lookup, valid := reportLookupEvidence(item.Candidates)
+	lookup, valid := reportLookupEvidence(item.Candidates, redact)
 	if !valid {
 		return false
 	}
@@ -193,8 +205,11 @@ func validReportEmptyLookup(item RequirementSurvey) bool {
 		(item.Availability == surveyMissing && item.ReasonCode == LookupMissing)
 }
 
-func reportLookupEvidence(candidates []ExecutableCandidate) (LookupResult, bool) {
-	if len(candidates) > maxReportCandidates {
+func reportLookupEvidence(
+	candidates []ExecutableCandidate,
+	redact func(string) string,
+) (LookupResult, bool) {
+	if len(candidates) > maxReportCandidates || !safeReportPaths(candidates, redact) {
 		return LookupResult{}, false
 	}
 	lookup := LookupResult{Candidates: slices.Clone(candidates)}
@@ -211,6 +226,27 @@ func reportLookupEvidence(candidates []ExecutableCandidate) (LookupResult, bool)
 		lookup.Candidates[0].Origin == LookupExplicitEnv
 	lookup.finish(explicit)
 	return lookup, true
+}
+
+// A path is untrusted text that a report would print, so it gets the identity
+// limits except for '@', which real paths contain, such as node@20 under Homebrew.
+// A cleaned path never holds "://", so that text is a URL and not a path.
+func safeReportPaths(candidates []ExecutableCandidate, redact func(string) string) bool {
+	total := 0
+	for _, candidate := range candidates {
+		for _, path := range []string{candidate.LexicalPath, candidate.ResolvedPath} {
+			total += len(path)
+			if total > maxReportPathBytes || !safeReportPath(path, redact) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func safeReportPath(path string, redact func(string) string) bool {
+	return safeReportText(path, maxReportPathLength) && !strings.Contains(path, "://") &&
+		redact(path) == path
 }
 
 func consistentReportOrigin(first, origin LookupOrigin) bool {
