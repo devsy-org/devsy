@@ -17,6 +17,9 @@ const (
 	bridgeDirMode  = 0o700
 )
 
+// callerOwns is a variable so a test can stand in for a directory owned by someone else.
+var callerOwns = ownedByCaller
+
 func (p *Provider) lockBridge(ctx context.Context, pool string) (func(), error) {
 	if err := checkPool(ctx, pool); err != nil {
 		return nil, err
@@ -61,7 +64,7 @@ func ensureLockDir(dir string) error {
 	if !info.IsDir() || (runtime.GOOS != "windows" && info.Mode().Perm() != bridgeDirMode) {
 		return errors.New("pool bridge lock directory must be a private directory with mode 0700")
 	}
-	if !ownedByCaller(info) {
+	if !callerOwns(info) {
 		return errors.New("pool bridge lock directory must be owned by the current user")
 	}
 	return nil

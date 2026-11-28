@@ -22,6 +22,15 @@ func (s *LockDirOwnerSuite) TestDefaultDirIsPerUser() {
 	)
 }
 
+func (s *LockDirOwnerSuite) TestEnsureLockDirRefusesADirectoryTheCallerDoesNotOwn() {
+	dir := filepath.Join(s.T().TempDir(), "locks")
+	s.Require().NoError(ensureLockDir(dir))
+
+	callerOwns = func(os.FileInfo) bool { return false }
+	s.T().Cleanup(func() { callerOwns = ownedByCaller })
+	s.ErrorContains(ensureLockDir(dir), "owned by the current user")
+}
+
 func (s *LockDirOwnerSuite) TestADirectoryOwnedByAnotherUserIsRefused() {
 	if os.Geteuid() == 0 {
 		s.T().Skip("root owns the probe directory")
