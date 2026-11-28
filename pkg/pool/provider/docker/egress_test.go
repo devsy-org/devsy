@@ -16,7 +16,6 @@ import (
 )
 
 const (
-	testWindows       = "windows"
 	egressTestPool    = "egress-test"
 	egressTestSession = "p-egress-test-abcdefghij"
 	egressTestIP      = "172.21.0.2"
@@ -26,6 +25,8 @@ func (s *ProviderSuite) TestSpawnRefusesEvenAValidEgressSpecWithoutDockerCalls()
 	s.useEgressIdentity(1234, 5678)
 	spec := egressTestSpec()
 	spec.Egress.EventsSocket = listenEgressSocket(s.T())
+	spec.Egress.Config.BindNetwork = "not a CIDR"
+	spec.Egress.Config.BindPort = -1
 	err := s.p.Spawn(s.T().Context(), spec)
 	s.Require().ErrorIs(err, provider.ErrEgressUnsupported)
 	s.Equal(provider.ErrEgressUnsupported.Error(), err.Error())
@@ -47,7 +48,7 @@ func (s *ProviderSuite) TestInvalidEgressSpecsNeverCallDocker() {
 }
 
 func (s *ProviderSuite) TestEgressRejectsARegularFileOrSymlinkAsSocket() {
-	if runtime.GOOS == testWindows {
+	if runtime.GOOS == goosWindows {
 		s.T().Skip("Unix socket validation")
 	}
 	path := filepath.Join(s.T().TempDir(), "events.sock")
@@ -230,7 +231,7 @@ func egressTestSpec() provider.Spec {
 
 func listenEgressSocket(t *testing.T) string {
 	t.Helper()
-	if runtime.GOOS == testWindows {
+	if runtime.GOOS == goosWindows {
 		t.Skip("Unix socket validation")
 	}
 	dir, err := os.MkdirTemp("/tmp", "pool-sock-")

@@ -62,7 +62,8 @@ type Spec struct {
 }
 
 // EgressSpec supplies a sidecar image, policy and limits, and the path of the
-// host event socket. The provider sets Config's runtime fields.
+// host event socket. The provider validates Config's rules and limits and sets
+// its runtime fields, including BindNetwork and BindPort.
 type EgressSpec struct {
 	Image        string
 	Config       sidecar.Config

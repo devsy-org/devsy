@@ -3,6 +3,7 @@
 package docker
 
 import (
+	"encoding/json"
 	"io"
 	"net/netip"
 	"os"
@@ -20,7 +21,8 @@ func (s *ProviderSuite) TestConfigPersistsBySessionAndReclaimRemovesItAfterResta
 	spec := egressTestSpec()
 	spec.Egress.Config.AlwaysDeny = []string{"203.0.113.0/24"}
 	spec.Egress.Config.SessionID = "wrong"
-	spec.Egress.Config.Bind = "0.0.0.0:3128"
+	spec.Egress.Config.BindNetwork = "203.0.113.0/24"
+	spec.Egress.Config.BindPort = 8080
 	spec.Egress.Config.EventsSocket = "/wrong"
 	state, locks := s.configTestDirs()
 	p := New(s.d, WithStateDir(state), WithLockDir(locks))
@@ -29,7 +31,7 @@ func (s *ProviderSuite) TestConfigPersistsBySessionAndReclaimRemovesItAfterResta
 	path := filepath.Join(state, "pool-egress-test", "p-egress-test-abcdefghij", "egress.json")
 	cfg, err := sidecar.Load(path)
 	s.Require().NoError(err)
-	s.Equal("172.29.0.2:3128", cfg.Bind)
+	s.assertConfigBind(path, spec, cfg)
 	s.Equal(egressTestSession, cfg.SessionID)
 	s.Equal("/events.sock", cfg.EventsSocket)
 	s.Equal(7, cfg.MaxConns)
@@ -50,6 +52,132 @@ func (s *ProviderSuite) TestConfigPersistsBySessionAndReclaimRemovesItAfterResta
 	s.Require().NoError(second.Reclaim(s.T().Context(), spec.Pool, spec.Session))
 	s.NoFileExists(path)
 	s.FileExists(filepath.Join(state, "pool-"+spec.Pool, other.Session, "egress.json"))
+}
+
+func (s *ProviderSuite) assertConfigBind(path string, spec provider.Spec, cfg sidecar.Config) {
+	s.T().Helper()
+	s.Equal("172.29.0.0/16", cfg.BindNetwork)
+	s.Equal(3128, cfg.BindPort)
+	raw, err := os.ReadFile(filepath.Clean(path))
+	s.Require().NoError(err)
+	var fields map[string]any
+	s.Require().NoError(json.Unmarshal(raw, &fields))
+	s.NotContains(fields, "bind")
+	s.Equal("172.29.0.0/16", fields["bindNetwork"])
+	s.Equal(float64(3128), fields["bindPort"])
+
+	args := egressWorkspaceCreateArgs(spec, "session-id", netip.MustParseAddr("172.29.0.2"))
+	s.Contains(args, "HTTP_PROXY=http://172.29.0.2:"+strconv.Itoa(cfg.BindPort))
+}
+
+const (
+	narrowerSessionSubnet = "172.29.0.0/24"
+	wantDenyOverlap       = "overlaps alwaysDeny"
+)
+
+func (s *ProviderSuite) TestInvalidBindPlansDoNotCreateState() {
+	const (
+		outboundNet = "bridge"
+		otherNet    = "other"
+		sessionNet  = "session"
+	)
+	cases := []struct {
+		name   string
+		target string
+		prefix string
+		want   string
+	}{
+		{"bridge overlap", outboundNet, narrowerSessionSubnet, "overlaps the outbound bridge"},
+		{"other subnet inside bind", otherNet, narrowerSessionSubnet, wantDenyOverlap},
+		{"other subnet contains bind", otherNet, "172.28.0.0/15", wantDenyOverlap},
+		{"other subnet equals bind", otherNet, "172.29.0.0/16", wantDenyOverlap},
+		{"other network reuses gateway", otherNet, "172.29.0.1/32", wantDenyOverlap},
+		{
+			"partial link-local overlap",
+			sessionNet,
+			"169.252.0.0/14",
+			"overlaps the IPv4 link-local range",
+		},
+		{"IPv6 session", sessionNet, "fd00::/64", "canonical IPv4 subnet"},
+		{"noncanonical session", sessionNet, "172.29.0.7/16", "canonical IPv4 subnet"},
+	}
+	for _, tc := range cases {
+		s.Run(tc.name, func() {
+			spec, plan := egressTestSpec(), testConfigPlan()
+			prefix := netip.MustParsePrefix(tc.prefix)
+			network := subnet{prefix, prefix.Addr()}
+			if prefix == plan.session.prefix {
+				network.gateway = plan.session.gateway
+			}
+			switch tc.target {
+			case outboundNet:
+				plan.bridge = network
+			case otherNet:
+				plan.other = append(plan.other, network)
+			case sessionNet:
+				plan.session = network
+			}
+			state, _ := s.configTestDirs()
+			p := New(s.d, WithStateDir(state))
+			s.ErrorContains(p.writeEgressConfig(spec, plan), tc.want)
+			s.NoDirExists(state)
+		})
+	}
+}
+
+func (s *ProviderSuite) TestInvalidCompletedConfigDoesNotCreateState() {
+	for _, tc := range invalidCompletedConfigs() {
+		s.Run(tc.name, func() {
+			spec, plan := egressTestSpec(), testConfigPlan()
+			cfg := plan.config(spec)
+			tc.change(&cfg)
+			state, _ := s.configTestDirs()
+			p := New(s.d, WithStateDir(state))
+			sc := scope{pool: spec.Pool, session: spec.Session}
+			s.ErrorContains(p.persistEgressConfig(sc, cfg, plan), tc.want)
+			s.NoDirExists(state)
+		})
+	}
+}
+
+type invalidCompletedConfig struct {
+	name   string
+	change func(*sidecar.Config)
+	want   string
+}
+
+func invalidCompletedConfigs() []invalidCompletedConfig {
+	const badPort = "bindPort is outside 1..65535"
+	const missingDeny = "alwaysDeny must include the session subnet and gateway"
+	return []invalidCompletedConfig{
+		{
+			"wrong bind subnet",
+			func(c *sidecar.Config) { c.BindNetwork = narrowerSessionSubnet },
+			"session network",
+		},
+		{"zero port", func(c *sidecar.Config) { c.BindPort = 0 }, badPort},
+		{"negative port", func(c *sidecar.Config) { c.BindPort = -1 }, badPort},
+		{"overflow port", func(c *sidecar.Config) { c.BindPort = 65536 }, badPort},
+		{
+			"wrong valid port",
+			func(c *sidecar.Config) { c.BindPort = 3129 },
+			"match the workspace proxy port",
+		},
+		{"missing own subnet", withoutDeny("172.29.0.0/16"), missingDeny},
+		{"missing own gateway", withoutDeny("172.29.0.1/32"), missingDeny},
+		{"extra overlapping deny", func(c *sidecar.Config) {
+			c.AlwaysDeny = append(c.AlwaysDeny, "172.29.1.0/24")
+		}, wantDenyOverlap},
+		{"malformed deny", func(c *sidecar.Config) {
+			c.AlwaysDeny = append(c.AlwaysDeny, "not-a-prefix")
+		}, `alwaysDeny entry "not-a-prefix" is not a CIDR`},
+	}
+}
+
+func withoutDeny(entry string) func(*sidecar.Config) {
+	return func(c *sidecar.Config) {
+		c.AlwaysDeny = slices.DeleteFunc(c.AlwaysDeny, func(s string) bool { return s == entry })
+	}
 }
 
 func (s *ProviderSuite) TestSidecarUserMatchesPrivateConfigOwner() {
@@ -177,7 +305,6 @@ func (s *ProviderSuite) configTestDirs() (string, string) {
 
 func testConfigPlan() egressConfigPlan {
 	return egressConfigPlan{
-		addr:    netip.MustParseAddr("172.29.0.2"),
 		bridge:  subnet{netip.MustParsePrefix("172.28.0.0/16"), netip.MustParseAddr("172.28.0.1")},
 		session: subnet{netip.MustParsePrefix("172.29.0.0/16"), netip.MustParseAddr("172.29.0.1")},
 		other: []subnet{

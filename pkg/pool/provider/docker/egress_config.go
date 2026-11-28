@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 
 	"github.com/devsy-org/devsy/pkg/pool/egress/sidecar"
@@ -39,7 +40,6 @@ func (p *Provider) configPath(s scope) string {
 }
 
 type egressConfigPlan struct {
-	addr    netip.Addr
 	session subnet
 	other   []subnet
 	bridge  subnet
@@ -53,16 +53,28 @@ func (p *Provider) writeEgressConfig(spec provider.Spec, plan egressConfigPlan) 
 		return provider.ErrInvalidSession
 	}
 	s := scope{pool: spec.Pool, session: spec.Session}
+	return p.persistEgressConfig(s, plan.config(spec), plan)
+}
+
+func (plan egressConfigPlan) config(spec provider.Spec) sidecar.Config {
+	cfg := spec.Egress.Config
+	cfg.Version = sidecar.ConfigVersion
+	cfg.SessionID = spec.Session
+	cfg.BindNetwork = plan.session.prefix.String()
+	cfg.BindPort = proxyPort
+	cfg.EventsSocket = socketTarget
+	cfg.AlwaysDeny = alwaysDeny(append(slices.Clone(plan.other), plan.session), plan.bridge)
+	return cfg
+}
+
+func (p *Provider) persistEgressConfig(s scope, cfg sidecar.Config, plan egressConfigPlan) error {
 	path := p.configPath(s)
 	if !validBindPath(path) {
 		return errors.New("egress config needs a clean absolute bind path")
 	}
-	cfg := spec.Egress.Config
-	cfg.Version = sidecar.ConfigVersion
-	cfg.SessionID = spec.Session
-	cfg.Bind = bindAddress(plan.addr)
-	cfg.EventsSocket = socketTarget
-	cfg.AlwaysDeny = alwaysDeny(append(slices.Clone(plan.other), plan.session), plan.bridge)
+	if err := plan.validateBind(cfg); err != nil {
+		return err
+	}
 	data, err := json.Marshal(cfg)
 	if err != nil {
 		return err
@@ -76,6 +88,80 @@ func (p *Provider) writeEgressConfig(spec provider.Spec, plan egressConfigPlan) 
 		}
 	}
 	return writePrivateConfig(path, data)
+}
+
+var egressLinkLocal = netip.MustParsePrefix("169.254.0.0/16")
+
+func (plan egressConfigPlan) validateBind(cfg sidecar.Config) error {
+	bind, err := netip.ParsePrefix(cfg.BindNetwork)
+	switch {
+	case err != nil || !bind.Addr().Is4() || bind != bind.Masked() || bind != plan.session.prefix:
+		return errors.New("bindNetwork must be the canonical IPv4 subnet of the session network")
+	case bind.Overlaps(plan.bridge.prefix):
+		return errors.New("bindNetwork overlaps the outbound bridge")
+	case bind.Overlaps(egressLinkLocal):
+		return errors.New("bindNetwork overlaps the IPv4 link-local range")
+	}
+	if err := validateBindPort(cfg.BindPort); err != nil {
+		return err
+	}
+	return plan.validateDeny(bind, cfg.AlwaysDeny)
+}
+
+func validateBindPort(port int) error {
+	switch {
+	case port < 1 || port > 65535:
+		return errors.New("bindPort is outside 1..65535")
+	case port != proxyPort:
+		return errors.New("bindPort must match the workspace proxy port")
+	}
+	return nil
+}
+
+func (plan egressConfigPlan) validateDeny(bind netip.Prefix, deny []string) error {
+	ownNet := bind.String()
+	ownGateway := netip.PrefixFrom(plan.session.gateway, 32).String()
+	if !slices.Contains(deny, ownNet) || !slices.Contains(deny, ownGateway) {
+		return errors.New("alwaysDeny must include the session subnet and gateway")
+	}
+
+	// Deduplication must not turn a conflicting range from another network into an own entry.
+	own := []string{ownNet, ownGateway}
+	other := alwaysDeny(plan.other, plan.bridge)
+	for _, entry := range deny {
+		if slices.Contains(own, entry) && !slices.Contains(other, entry) {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(entry)
+		if err != nil {
+			return fmt.Errorf("alwaysDeny entry %q is not a CIDR", entry)
+		}
+		if bind.Overlaps(prefix) {
+			return fmt.Errorf("bindNetwork overlaps alwaysDeny entry %s", prefix)
+		}
+	}
+	return nil
+}
+
+func ensurePrivateDir(dir string) error {
+	if err := os.MkdirAll(dir, bridgeDirMode); err != nil {
+		return err
+	}
+	return checkPrivateDir(dir)
+}
+
+func checkPrivateDir(dir string) error {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || (runtime.GOOS != goosWindows && info.Mode().Perm() != bridgeDirMode) {
+		return errors.New("directory must be a private directory with mode 0700")
+	}
+	if !callerOwns(info) {
+		return errors.New("directory must be owned by the current user")
+	}
+	return refuseForeignLinks(dir)
 }
 
 func writePrivateConfig(path string, data []byte) error {
