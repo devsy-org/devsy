@@ -72,7 +72,9 @@ var _ provider.Provider = (*Provider)(nil)
 type Option func(*Provider)
 
 // WithLockDir sets the private directory shared by providers on the same host.
-// The default is a per-user devsy-pool-locks directory under os.TempDir.
+// The default is a per-user devsy-pool-locks directory under os.TempDir. A
+// custom directory must not sit under a parent that other users can write to
+// without the sticky bit, because they could swap a parent after the check.
 func WithLockDir(dir string) Option {
 	return func(p *Provider) { p.lockDir = filepath.Clean(dir) }
 }
