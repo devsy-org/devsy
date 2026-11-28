@@ -7,6 +7,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
@@ -106,6 +107,7 @@ func (s *RunSuite) TestTheProxyRefusesWith503WhileThePoolIsUnreachable() {
 
 func (s *RunSuite) TestTheProxyAcceptsConnectionsBeforeThePoolHearsReady() {
 	p := s.startPool()
+	cfg := s.config(p.path)
 	var readyAtListen, accepted bool
 	run := &sidecarRun{done: make(chan error, 1), addr: make(chan net.Addr, 1)}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -126,7 +128,7 @@ func (s *RunSuite) TestTheProxyAcceptsConnectionsBeforeThePoolHearsReady() {
 		}
 		run.addr <- a
 	}}
-	go func() { run.done <- Run(ctx, s.config(p.path), opts) }()
+	go func() { run.done <- Run(ctx, cfg, opts) }()
 	s.proxyAddr(run)
 	s.waitReady(p)
 	s.False(readyAtListen, "the pool heard ready before the proxy was bound")
@@ -135,14 +137,46 @@ func (s *RunSuite) TestTheProxyAcceptsConnectionsBeforeThePoolHearsReady() {
 
 func (s *RunSuite) TestARunWithAWildcardBindDoesNotStart() {
 	p := s.startPool()
-	cfg := s.config(p.path)
-	cfg.Bind = "0.0.0.0:0"
-	s.ErrorContains(Run(context.Background(), cfg, Options{}), "bind")
+	cfg := runConfig(p.path, "0.0.0.0/32", testPort)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	opts := Options{
+		InterfaceAddrs: fakeInterfaceAddrs("0.0.0.0"),
+		Listening:      func(net.Addr) { s.Fail("wildcard listener started"); cancel() },
+	}
+	s.ErrorContains(Run(ctx, cfg, opts), "no usable interface address")
 	select {
 	case <-p.server.Ready():
 		s.Fail("the pool heard ready from a sidecar that never started")
-	case <-time.After(quiet):
+	default:
 	}
+}
+
+func (s *RunSuite) TestTheSidecarStillUsesTheProxysWildcardCheck() {
+	cfg := runConfig(filepath.Join(s.dir, "absent.sock"), testPoolNet, testPort)
+	_, _, err := assemble(cfg, Options{}, "0.0.0.0:3128")
+	s.ErrorContains(err, "bind must name one interface address")
+}
+
+func (s *RunSuite) TestARunWithoutAMatchingAddressDoesNotStart() {
+	cfg := runConfig(filepath.Join(s.dir, "absent.sock"), testPoolNet, testPort)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	opts := Options{
+		InterfaceAddrs: fakeInterfaceAddrs("10.1.0.2"),
+		Listening:      func(net.Addr) { s.Fail("listener started without a match"); cancel() },
+	}
+	s.ErrorContains(Run(ctx, cfg, opts), "no usable interface address")
+}
+
+func (s *RunSuite) TestTheProxyBindsOnlyTheDiscoveredAddress() {
+	cfg := s.config(filepath.Join(s.dir, "absent.sock"))
+	ip := netip.MustParsePrefix(cfg.BindNetwork).Addr()
+	opts := Options{InterfaceAddrs: fakeInterfaceAddrs("127.0.0.1", ip.String())}
+	run := s.startSidecar(cfg, opts)
+	bound := netip.MustParseAddrPort(s.proxyAddr(run))
+	s.Equal(ip, bound.Addr())
+	s.Equal(cfg.BindPort, int(bound.Port()))
 }
 
 type holdRecorder struct {
@@ -270,10 +304,33 @@ func (s *RunSuite) TestTheDefaultStopGraceLeavesRoomForAHealthyPool() {
 }
 
 func (s *RunSuite) config(socket string) Config {
+	ip := s.localBindIP()
+	ln, err := net.Listen("tcp4", net.JoinHostPort(ip.String(), "0"))
+	s.Require().NoError(err)
+	port := ln.Addr().(*net.TCPAddr).Port
+	s.Require().NoError(ln.Close())
+	return runConfig(socket, netip.PrefixFrom(ip, 32).String(), port)
+}
+
+func (s *RunSuite) localBindIP() netip.Addr {
+	addrs, err := net.InterfaceAddrs()
+	s.Require().NoError(err)
+	for _, addr := range addrs {
+		ip := interfaceIP(addr)
+		if ip.Is4() && ip.IsGlobalUnicast() {
+			return ip
+		}
+	}
+	s.T().Skip("host has no non-loopback global-unicast IPv4 address")
+	return netip.Addr{}
+}
+
+func runConfig(socket, network string, port int) Config {
 	return Config{
 		Version:      ConfigVersion,
 		SessionID:    testSession,
-		Bind:         "127.0.0.1:0",
+		BindNetwork:  network,
+		BindPort:     port,
 		EventsSocket: socket,
 		Egress:       poolconfig.Egress{Default: poolconfig.EgressDeny},
 		AlwaysDeny:   []string{testPoolNet},

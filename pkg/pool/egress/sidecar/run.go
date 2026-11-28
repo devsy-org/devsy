@@ -2,9 +2,12 @@ package sidecar
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
+	"strconv"
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/egress"
@@ -15,6 +18,8 @@ import (
 // the command uses.
 type Options struct {
 	Logger *slog.Logger
+	// InterfaceAddrs defaults to net.InterfaceAddrs.
+	InterfaceAddrs func() ([]net.Addr, error)
 	// Listening is called with the proxy address once it is bound, before
 	// the pool is told the proxy is ready.
 	Listening func(net.Addr)
@@ -45,7 +50,11 @@ func (o Options) stopGrace() time.Duration {
 // it earlier would drop the decisions of requests still in flight, so a stop
 // waits StopGrace for them and then interrupts the channel.
 func Run(ctx context.Context, cfg Config, opts Options) error {
-	proxy, sender, err := assemble(cfg, opts)
+	bind, err := resolveBind(cfg, opts.InterfaceAddrs)
+	if err != nil {
+		return err
+	}
+	proxy, sender, err := assemble(cfg, opts, bind)
 	if err != nil {
 		return err
 	}
@@ -67,6 +76,60 @@ func Run(ctx context.Context, cfg Config, opts Options) error {
 	return serveErr
 }
 
+func resolveBind(cfg Config, interfaceAddrs func() ([]net.Addr, error)) (string, error) {
+	prefix, err := cfg.bindPrefix()
+	if err != nil {
+		return "", err
+	}
+	if interfaceAddrs == nil {
+		interfaceAddrs = net.InterfaceAddrs
+	}
+	addrs, err := interfaceAddrs()
+	if err != nil {
+		return "", errors.New("egress proxy bind: cannot list interface addresses")
+	}
+	ip, err := selectBindIP(prefix, addrs)
+	if err != nil {
+		return "", err
+	}
+	return net.JoinHostPort(ip.String(), strconv.Itoa(cfg.BindPort)), nil
+}
+
+func selectBindIP(prefix netip.Prefix, addrs []net.Addr) (netip.Addr, error) {
+	var selected netip.Addr
+	for _, addr := range addrs {
+		ip := interfaceIP(addr)
+		if !prefix.Contains(ip) {
+			continue
+		}
+		if selected.IsValid() {
+			return netip.Addr{}, errors.New(
+				"egress proxy bind: more than one interface address matches bindNetwork",
+			)
+		}
+		selected = ip
+	}
+	if !selected.IsValid() || selected.IsUnspecified() || selected.IsLoopback() ||
+		selected.IsMulticast() {
+		return netip.Addr{}, errors.New(
+			"egress proxy bind: no usable interface address matches bindNetwork",
+		)
+	}
+	return selected, nil
+}
+
+func interfaceIP(addr net.Addr) netip.Addr {
+	var ip net.IP
+	switch a := addr.(type) {
+	case *net.IPNet:
+		ip = a.IP
+	case *net.IPAddr:
+		ip = a.IP
+	}
+	parsed, _ := netip.AddrFromSlice(ip)
+	return parsed.Unmap()
+}
+
 // interruptAfterStop gives decisions in flight the grace to reach the pool
 // once ctx ends, then interrupts the sender so a pool that stopped answering
 // cannot hold the shutdown. The returned func ends the watch.
@@ -86,7 +149,7 @@ func interruptAfterStop(ctx context.Context, grace time.Duration, s *channel.Sen
 	return func() { close(done) }
 }
 
-func assemble(cfg Config, opts Options) (*egress.Proxy, *channel.Sender, error) {
+func assemble(cfg Config, opts Options, bind string) (*egress.Proxy, *channel.Sender, error) {
 	policy, err := cfg.policy()
 	if err != nil {
 		return nil, nil, err
@@ -102,7 +165,7 @@ func assemble(cfg Config, opts Options) (*egress.Proxy, *channel.Sender, error) 
 	if opts.WrapRecorder != nil {
 		rec = opts.WrapRecorder(sender)
 	}
-	pc := proxyConfig(cfg)
+	pc := proxyConfig(cfg, bind)
 	pc.Dialer = egress.NewDialer(policy)
 	pc.Recorder = rec
 	pc.Logger = opts.Logger
@@ -116,9 +179,9 @@ func assemble(cfg Config, opts Options) (*egress.Proxy, *channel.Sender, error) 
 
 // proxyConfig maps the config fields the proxy reads. Zero limits keep the
 // proxy defaults.
-func proxyConfig(cfg Config) egress.Config {
+func proxyConfig(cfg Config, bind string) egress.Config {
 	return egress.Config{
-		Bind:        cfg.Bind,
+		Bind:        bind,
 		SessionID:   cfg.SessionID,
 		MaxConns:    cfg.MaxConns,
 		IdleTimeout: time.Duration(cfg.IdleSeconds) * time.Second,

@@ -2,6 +2,8 @@ package sidecar
 
 import (
 	"encoding/json"
+	"errors"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -22,6 +24,10 @@ const (
 	keyPorts    = "ports"
 	keyHost     = "host"
 	hostA       = "a.example.com"
+	keyBindNet  = "bindNetwork"
+	keyBindPort = "bindPort"
+	testPort    = 3128
+	noBindMatch = "no usable interface address"
 )
 
 type ConfigSuite struct {
@@ -40,18 +46,74 @@ func (s *ConfigSuite) TestAValidConfigParses() {
 	cfg, err := s.parse(s.valid())
 	s.Require().NoError(err)
 	s.Equal(testSession, cfg.SessionID)
-	s.Equal("172.30.0.2:3128", cfg.Bind)
+	s.Equal(testPoolNet, cfg.BindNetwork)
+	s.Equal(testPort, cfg.BindPort)
 	s.Len(cfg.Egress.Allow, 1)
 	s.Equal([]string{testPoolNet}, cfg.AlwaysDeny)
 }
 
-func (s *ConfigSuite) TestAWildcardOrMissingBindIsRefused() {
-	for _, bind := range []string{"", "0.0.0.0:3128", "[::]:3128", ":3128", "localhost:3128", "172.30.0.2"} {
+func (s *ConfigSuite) TestInvalidBindNetworksAreRefused() {
+	for _, network := range []string{"", "0.0.0.0/0", "::/0", "fd00::/64", "172.0.0.0/7", "172.30.0.2"} {
 		doc := s.valid()
-		doc["bind"] = bind
+		doc[keyBindNet] = network
 		_, err := s.parse(doc)
-		s.Error(err, "bind %q", bind)
+		s.ErrorContains(err, keyBindNet, "bind network %q", network)
 	}
+}
+
+func (s *ConfigSuite) TestInvalidBindPortsAreRefused() {
+	for _, port := range []int{-1, 0, 65536} {
+		doc := s.valid()
+		doc[keyBindPort] = port
+		_, err := s.parse(doc)
+		s.ErrorContains(err, keyBindPort, "bind port %d", port)
+	}
+}
+
+func (s *ConfigSuite) TestResolveBindPicksTheSingleMatch() {
+	cfg := Config{BindNetwork: "172.30.0.99/16", BindPort: testPort}
+	bind, err := resolveBind(cfg, fakeInterfaceAddrs("127.0.0.1", "::1", "10.1.0.2", "172.30.0.2"))
+	s.Require().NoError(err)
+	s.Equal("172.30.0.2:3128", bind)
+}
+
+func (s *ConfigSuite) TestResolveBindRefusesNoMatches() {
+	cfg := Config{BindNetwork: testPoolNet, BindPort: testPort}
+	bind, err := resolveBind(cfg, fakeInterfaceAddrs("10.1.0.2"))
+	s.ErrorContains(err, noBindMatch)
+	s.Empty(bind)
+}
+
+func (s *ConfigSuite) TestResolveBindRefusesNoUsableMatch() {
+	for _, ip := range []string{"0.0.0.0", "127.0.0.1", "224.0.0.1"} {
+		cfg := Config{BindNetwork: ip + "/32", BindPort: testPort}
+		bind, err := resolveBind(cfg, fakeInterfaceAddrs(ip))
+		s.ErrorContains(err, noBindMatch)
+		s.Empty(bind)
+	}
+}
+
+func (s *ConfigSuite) TestResolveBindRefusesTwoMatches() {
+	for network, ips := range map[string][]string{
+		testPoolNet: {"172.30.0.2", "172.30.0.3"},
+		"0.0.0.0/8": {"0.1.0.1", "0.0.0.0"},
+	} {
+		cfg := Config{BindNetwork: network, BindPort: testPort}
+		bind, err := resolveBind(cfg, fakeInterfaceAddrs(ips...))
+		s.Require().ErrorContains(err, "more than one interface address")
+		s.NotContains(err.Error(), ips[0])
+		s.Empty(bind)
+	}
+}
+
+func (s *ConfigSuite) TestResolveBindRefusesEnumerationFailure() {
+	cfg := Config{BindNetwork: testPoolNet, BindPort: testPort}
+	bind, err := resolveBind(cfg, func() ([]net.Addr, error) {
+		return nil, errors.New("interface detail")
+	})
+	s.Require().ErrorContains(err, "cannot list interface addresses")
+	s.NotContains(err.Error(), "interface detail")
+	s.Empty(bind)
 }
 
 func (s *ConfigSuite) TestBadValuesAreRefused() {
@@ -73,6 +135,7 @@ func (s *ConfigSuite) TestBadValuesAreRefused() {
 		"no deny list":   func(d map[string]any) { delete(d, "alwaysDeny") },
 		"empty deny":     func(d map[string]any) { d["alwaysDeny"] = []string{} },
 		"unknown field":  func(d map[string]any) { d["extra"] = true },
+		"legacy bind":    func(d map[string]any) { d["bind"] = "172.30.0.2:3128" },
 		"unknown nested": func(d map[string]any) { d["egress"] = map[string]any{keyDefault: valDeny, "x": 1} },
 	}
 	for name, mutate := range cases {
@@ -139,18 +202,19 @@ func (s *ConfigSuite) TestAMissingDefaultIsRefused() {
 }
 
 func (s *ConfigSuite) TestProxyLimitsReachTheProxyConfig() {
+	const bind = "192.0.2.1:3128"
 	cfg := Config{
-		SessionID: testSession, Bind: "172.30.0.2:3128",
-		MaxConns: 7, IdleSeconds: 11, LifetimeSeconds: 13,
+		SessionID: testSession,
+		MaxConns:  7, IdleSeconds: 11, LifetimeSeconds: 13,
 	}
-	got := proxyConfig(cfg)
+	got := proxyConfig(cfg, bind)
 	s.Equal(7, got.MaxConns)
 	s.Equal(11*time.Second, got.IdleTimeout)
 	s.Equal(13*time.Second, got.MaxLifetime)
 	s.Equal(testSession, got.SessionID)
-	s.Equal(cfg.Bind, got.Bind)
+	s.Equal(bind, got.Bind)
 
-	zero := proxyConfig(Config{})
+	zero := proxyConfig(Config{}, bind)
 	s.Zero(zero.MaxConns)
 	s.Zero(zero.IdleTimeout)
 	s.Zero(zero.MaxLifetime)
@@ -174,13 +238,8 @@ func (s *ConfigSuite) TestAlwaysDenyReachesThePolicy() {
 
 func (s *ConfigSuite) TestTheRefusalNamesTheCause() {
 	doc := s.valid()
-	doc["bind"] = "0.0.0.0:3128"
-	_, err := s.parse(doc)
-	s.ErrorContains(err, "bind")
-
-	doc = s.valid()
 	delete(doc, "alwaysDeny")
-	_, err = s.parse(doc)
+	_, err := s.parse(doc)
 	s.ErrorContains(err, "alwaysDeny")
 }
 
@@ -231,7 +290,8 @@ func (s *ConfigSuite) valid() map[string]any {
 	return map[string]any{
 		"version":      1,
 		"sessionId":    testSession,
-		"bind":         "172.30.0.2:3128",
+		keyBindNet:     testPoolNet,
+		keyBindPort:    testPort,
 		"eventsSocket": absPath("events", "s.sock"),
 		"egress": map[string]any{
 			keyDefault: valDeny,
@@ -245,4 +305,12 @@ func (s *ConfigSuite) parse(doc map[string]any) (Config, error) {
 	raw, err := json.Marshal(doc)
 	s.Require().NoError(err)
 	return Parse(raw)
+}
+
+func fakeInterfaceAddrs(ips ...string) func() ([]net.Addr, error) {
+	addrs := make([]net.Addr, 0, len(ips))
+	for _, ip := range ips {
+		addrs = append(addrs, &net.IPAddr{IP: net.ParseIP(ip)})
+	}
+	return func() ([]net.Addr, error) { return addrs, nil }
 }

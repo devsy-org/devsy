@@ -30,8 +30,10 @@ const (
 type Config struct {
 	Version   int    `json:"version"`
 	SessionID string `json:"sessionId"`
-	// Bind is the one interface address and port the proxy listens on.
-	Bind string `json:"bind"`
+	// BindNetwork is the session's IPv4 CIDR used to find the proxy address.
+	BindNetwork string `json:"bindNetwork"`
+	// BindPort is the TCP port the proxy listens on.
+	BindPort int `json:"bindPort"`
 	// EventsSocket is the absolute path of the pool's event socket.
 	EventsSocket string            `json:"eventsSocket"`
 	Egress       poolconfig.Egress `json:"egress"`
@@ -66,8 +68,7 @@ func Load(path string) (Config, error) {
 }
 
 // Parse decodes egress.json content, refusing unknown fields and trailing
-// data, and checks every part with the code Run uses to build the proxy, so a
-// config that parses is one Run can start.
+// data, and validates it without inspecting the host's interfaces.
 func Parse(data []byte) (Config, error) {
 	if len(data) > maxConfigBytes {
 		return Config{}, fmt.Errorf("egress config is larger than %d bytes", maxConfigBytes)
@@ -99,11 +100,28 @@ func (c Config) validate() error {
 	if err := c.validateLimits(); err != nil {
 		return err
 	}
+	if _, err := c.bindPrefix(); err != nil {
+		return err
+	}
 	if err := poolconfig.ValidateEgress(c.Egress); err != nil {
 		return fmt.Errorf("egress config egress: %w", err)
 	}
-	_, _, err := assemble(c, Options{})
+	// Use a documentation address to check proxy settings without binding.
+	_, _, err := assemble(c, Options{}, "192.0.2.1:1")
 	return err
+}
+
+func (c Config) bindPrefix() (netip.Prefix, error) {
+	prefix, err := netip.ParsePrefix(c.BindNetwork)
+	if err != nil || !prefix.Addr().Is4() || prefix.Bits() < 8 {
+		return netip.Prefix{}, errors.New(
+			"egress config bindNetwork must be an IPv4 prefix of length 8 to 32",
+		)
+	}
+	if c.BindPort < 1 || c.BindPort > 65535 {
+		return netip.Prefix{}, errors.New("egress config bindPort must be 1 to 65535")
+	}
+	return prefix.Masked(), nil
 }
 
 func (c Config) validateLimits() error {
