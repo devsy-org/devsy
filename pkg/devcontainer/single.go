@@ -1358,13 +1358,24 @@ func (r *runner) addExtraEnvVars(env map[string]string) map[string]string {
 	env[RemoteContainersExtraEnvVar] = stringTrue
 	r.addWorkspaceEnvVars(env)
 
-	if os.Getenv(pkgconfig.EnvDisableTelemetry) == pkgconfig.BoolTrue {
-		env[pkgconfig.EnvDisableTelemetry] = pkgconfig.BoolTrue
-	} else {
-		env[pkgconfig.EnvTelemetryDistinctID] = distinctid.Get()
-	}
+	addTelemetryEnv(env)
 
 	return env
+}
+
+// addTelemetryEnv hands the host's analytics opt-out to the workspace, so the
+// agent inside it stays quiet too. Without one it shares the host identity.
+func addTelemetryEnv(env map[string]string) {
+	if !pkgconfig.TelemetryDisabledByEnv() {
+		env[pkgconfig.EnvTelemetryDistinctID] = distinctid.Get()
+		return
+	}
+	if os.Getenv(pkgconfig.EnvDisableTelemetry) == pkgconfig.BoolTrue {
+		env[pkgconfig.EnvDisableTelemetry] = pkgconfig.BoolTrue
+	}
+	if pkgconfig.DoNotTrack() {
+		env[pkgconfig.EnvDoNotTrack] = "1"
+	}
 }
 
 func (r *runner) addWorkspaceEnvVars(env map[string]string) {

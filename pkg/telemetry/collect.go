@@ -38,7 +38,7 @@ func NoTelemetryAnnotation() map[string]string {
 }
 
 func telemetryOff(cmd *cobra.Command) bool {
-	if os.Getenv(config.EnvDisableTelemetry) == config.BoolTrue {
+	if config.TelemetryDisabledByEnv() {
 		return true
 	}
 	return cmd != nil && cmd.Annotations[AnnotationNoTelemetry] == config.BoolTrue
