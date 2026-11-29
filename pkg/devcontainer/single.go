@@ -1366,9 +1366,16 @@ func (r *runner) addExtraEnvVars(env map[string]string) map[string]string {
 // addTelemetryEnv hands the host's analytics opt-out to the workspace, so the
 // agent inside it stays quiet too. Without one it shares the host identity.
 func addTelemetryEnv(env map[string]string) {
-	if !pkgconfig.TelemetryDisabledByEnv() {
+	if !addTelemetryOptOut(env) {
 		env[pkgconfig.EnvTelemetryDistinctID] = distinctid.Get()
-		return
+	}
+}
+
+// addTelemetryOptOut copies the host's analytics opt-out into env and reports
+// whether the host has one. It never adds the distinct ID.
+func addTelemetryOptOut(env map[string]string) bool {
+	if !pkgconfig.TelemetryDisabledByEnv() {
+		return false
 	}
 	if os.Getenv(pkgconfig.EnvDisableTelemetry) == pkgconfig.BoolTrue {
 		env[pkgconfig.EnvDisableTelemetry] = pkgconfig.BoolTrue
@@ -1376,6 +1383,7 @@ func addTelemetryEnv(env map[string]string) {
 	if pkgconfig.DoNotTrack() {
 		env[pkgconfig.EnvDoNotTrack] = "1"
 	}
+	return true
 }
 
 func (r *runner) addWorkspaceEnvVars(env map[string]string) {

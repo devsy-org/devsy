@@ -24,6 +24,10 @@ func TestAddTelemetryEnvPassesTheOptOutToTheWorkspace(t *testing.T) {
 			doNotTrack: pkgconfig.BoolTrue,
 			want:       map[string]string{pkgconfig.EnvDoNotTrack: "1"},
 		},
+		"do not track upper case is passed as one": {
+			doNotTrack: "TRUE",
+			want:       map[string]string{pkgconfig.EnvDoNotTrack: "1"},
+		},
 		"disable flag and do not track": {
 			disable: pkgconfig.BoolTrue, doNotTrack: "1",
 			want: map[string]string{
