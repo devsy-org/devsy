@@ -61,6 +61,7 @@ type Server struct {
 
 	mismatch     chan struct{}
 	mismatchOnce sync.Once
+	mismatchErr  error
 
 	mu       sync.Mutex
 	stats    ServerStats
@@ -162,6 +163,10 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	return acceptErr
 }
 
+// mismatchError is the *MismatchError of the first mismatch. It is set before
+// Mismatch closes, so a reader that saw the close may use it.
+func (s *Server) mismatchError() error { return s.mismatchErr }
+
 func (s *Server) start(conn net.Conn, slots chan struct{}, wg *sync.WaitGroup) {
 	select {
 	case slots <- struct{}{}:
@@ -248,13 +253,18 @@ func skipLine(r *bufio.Reader) {
 	}
 }
 
+func (s *Server) reportMismatch(sidecar uint64) {
+	s.mismatchOnce.Do(func() {
+		s.mismatchErr = &MismatchError{Sidecar: sidecar}
+		s.log.Warn(s.mismatchErr.Error())
+		close(s.mismatch)
+	})
+}
+
 func (s *Server) dispatch(raw []byte, ready *bool) []byte {
 	ev, err := Decode(raw)
-	if errors.Is(err, errVersion) {
-		s.mismatchOnce.Do(func() {
-			s.log.Warn("egress sidecar speaks a different protocol version")
-			close(s.mismatch)
-		})
+	if version, ok := errors.AsType[versionError](err); ok {
+		s.reportMismatch(version.proto)
 	}
 	if err != nil || ev.Kind == KindAck || (ev.Kind != KindReady && !*ready) {
 		s.count(func(st *ServerStats) { st.Invalid++ })

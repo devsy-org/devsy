@@ -186,7 +186,7 @@ func (c *Channel) mismatchResult() error {
 		}
 		return nil
 	default:
-		return ErrProtocolMismatch
+		return c.server.mismatchError()
 	}
 }
 
