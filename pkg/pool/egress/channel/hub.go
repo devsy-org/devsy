@@ -108,6 +108,7 @@ func (h *Hub) Open(session, socketPath string, sink Sink, options ...OpenOption)
 }
 
 // Wait reports when the registered session receives a compatible ready line.
+// It returns ErrProtocolMismatch at once if the sidecar names another version.
 func (h *Hub) Wait(ctx context.Context, session string) error {
 	h.mu.Lock()
 	ch := h.open[session]
@@ -164,11 +165,29 @@ func (c *Channel) wait(ctx context.Context) error {
 		if c.stopped() {
 			return errChannelStopped
 		}
+	case <-c.server.Mismatch():
+		if err := c.mismatchResult(); err != nil {
+			return err
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("wait for egress readiness: %w", err)
 	}
 	return nil
+}
+
+// mismatchResult fails the wait unless a compatible sidecar has since become
+// ready, which a rolling replacement can do.
+func (c *Channel) mismatchResult() error {
+	if c.stopped() {
+		return errChannelStopped
+	}
+	select {
+	case <-c.server.Ready():
+		return nil
+	default:
+		return c.server.mismatchError()
+	}
 }
 
 func (c *Channel) stopped() bool {

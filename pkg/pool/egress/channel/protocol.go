@@ -17,8 +17,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/netip"
+	"strconv"
 
 	"github.com/devsy-org/devsy/pkg/pool/egress"
 	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
@@ -65,6 +67,41 @@ type Event struct {
 	Seq      uint64
 	Accepted bool
 }
+
+// ErrProtocolMismatch reports a sidecar whose ready line names a different
+// protocol version than this pool speaks. It is a deployment error: the
+// sidecar image and the pool come from different builds. A MismatchError names
+// both versions and matches this error.
+var ErrProtocolMismatch = errors.New("egress sidecar speaks a different protocol version")
+
+// MismatchError is the version a sidecar reported. Sidecar is 0 when its ready
+// line named none.
+type MismatchError struct{ Sidecar uint64 }
+
+func (e *MismatchError) Error() string {
+	sidecar := "missing"
+	if e.Sidecar != 0 {
+		sidecar = strconv.FormatUint(e.Sidecar, 10)
+	}
+	return fmt.Sprintf("egress sidecar protocol version is %s but this pool speaks version %d",
+		sidecar, readyProtocol)
+}
+
+func (e *MismatchError) Is(target error) bool { return target == ErrProtocolMismatch }
+
+// versionError is a ready line that is well formed except for its version. It
+// reads as errInvalid, so a caller that logs it still gets the fixed text.
+type versionError struct{ proto uint64 }
+
+func (versionError) Error() string { return errInvalid.Error() }
+
+func (versionError) Is(target error) bool {
+	_, isVersion := target.(versionError)
+	return isVersion || target == errInvalid
+}
+
+// errVersion matches any versionError with errors.Is.
+var errVersion error = versionError{}
 
 var (
 	errInvalid     = errors.New("invalid egress event")
@@ -159,16 +196,16 @@ func Decode(raw []byte) (Event, error) {
 		return Event{}, errInvalid
 	}
 	ev, err := decodeLine(l)
-	if err != nil {
+	if err != nil && !errors.Is(err, errVersion) {
 		return Event{}, err
 	}
 	// Only the exact bytes an encoder writes pass, so a duplicate key, a
 	// differently cased key, a reordered field or an escaped letter is
 	// refused rather than read as something else.
-	if canon, err := json.Marshal(l); err != nil || !bytes.Equal(canon, raw) {
+	if canon, merr := json.Marshal(l); merr != nil || !bytes.Equal(canon, raw) {
 		return Event{}, errInvalid
 	}
-	return ev, nil
+	return ev, err
 }
 
 func decodeLine(l line) (Event, error) {
@@ -180,12 +217,19 @@ func decodeLine(l line) (Event, error) {
 	case kindAck:
 		return decodeAck(l)
 	case kindReady:
-		if l != (line{Kind: kindReady, Proto: readyProtocol}) {
-			return Event{}, errInvalid
-		}
-		return Event{Kind: KindReady}, nil
+		return decodeReady(l)
 	}
 	return Event{}, errInvalid
+}
+
+func decodeReady(l line) (Event, error) {
+	if l != (line{Kind: kindReady, Proto: l.Proto}) {
+		return Event{}, errInvalid
+	}
+	if l.Proto != readyProtocol {
+		return Event{}, versionError{proto: l.Proto}
+	}
+	return Event{Kind: KindReady}, nil
 }
 
 func decodeDeny(l line) (Event, error) {

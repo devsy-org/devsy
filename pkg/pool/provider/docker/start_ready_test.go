@@ -18,9 +18,11 @@ func (s *ProviderSuite) TestEnforcedStartRequiresCompatibleReadyLine() {
 	for _, tt := range []struct {
 		name, line string
 		compatible bool
+		mismatch   bool
 	}{
-		{name: "missing_proto", line: `{"t":"ready"}`},
-		{name: "wrong_proto", line: `{"t":"ready","proto":2}`},
+		{name: "missing_proto", line: `{"t":"ready"}`, mismatch: true},
+		{name: "wrong_proto", line: `{"t":"ready","proto":2}`, mismatch: true},
+		{name: "malformed_ready", line: `{"t":"ready","proto":1,"extra":1}`},
 		{name: "current_proto", line: `{"t":"ready","proto":1}`, compatible: true},
 	} {
 		s.Run(tt.name, func() {
@@ -32,7 +34,17 @@ func (s *ProviderSuite) TestEnforcedStartRequiresCompatibleReadyLine() {
 				s.True(s.d.workspaceState(spec.Pool, spec.Session).Running)
 			} else {
 				s.ErrorIs(err, provider.ErrEnforcerUnavailable)
-				s.ErrorIs(err, context.DeadlineExceeded)
+				if tt.mismatch {
+					s.ErrorIs(err, channel.ErrProtocolMismatch)
+					s.NotErrorIs(
+						err,
+						context.DeadlineExceeded,
+						"a mismatch must not wait out the bound",
+					)
+					s.ErrorContains(err, "sidecar and pool protocol versions differ")
+				} else {
+					s.ErrorIs(err, context.DeadlineExceeded)
+				}
 				s.assertNoWorkspaceCreate(spec.Session)
 				s.assertNetworksAndConfigRemain(spec)
 				s.Eventually(func() bool { return ch.Stats().Invalid == 1 },

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -234,12 +235,38 @@ func (s *ServerSuite) TestReadyRequiresCurrentProtocol() {
 			s.Require().Eventually(func() bool {
 				return env.server.Stats() == (ServerStats{Invalid: 3})
 			}, waitFor, waitTick)
+			select {
+			case <-env.server.Mismatch():
+			default:
+				s.FailNow("a ready line for another version was not reported as a mismatch")
+			}
 			s.waitCounts(env, 0, 0)
 			s.write(conn, string(encodeReady()))
 			s.writeProbeAllow(conn)
 			s.Equal(ServerStats{Events: 1, Invalid: 3}, env.server.Stats())
 			s.waitCounts(env, 0, 1)
 		})
+	}
+}
+
+func (s *ServerSuite) TestMismatchWarningNamesBothVersions() {
+	for raw, want := range map[string]string{
+		readyWithoutVersion: "version is missing but this pool speaks version 1",
+		readyWrongVersion:   "version is 2 but this pool speaks version 1",
+	} {
+		var out strings.Builder
+		srv, err := NewServer(&sinkStub{}, slog.New(slog.NewTextHandler(&out, nil)))
+		s.Require().NoError(err)
+		ready := false
+		s.Nil(srv.dispatch([]byte(raw), &ready))
+		s.False(ready)
+		s.Contains(out.String(), want)
+		s.ErrorContains(srv.mismatchError(), want)
+		select {
+		case <-srv.Mismatch():
+		default:
+			s.FailNow("mismatch not signalled")
+		}
 	}
 }
 

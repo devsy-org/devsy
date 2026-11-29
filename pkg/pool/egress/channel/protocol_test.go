@@ -198,6 +198,48 @@ func (s *ProtocolSuite) TestAckAndSequenceFieldsAreStrict() {
 	}
 }
 
+func (s *ProtocolSuite) TestReadyForAnotherVersionIsAMismatch() {
+	for _, raw := range []string{readyWithoutVersion, readyWrongVersion, `{"t":"ready","proto":18446744073709551615}`} {
+		_, err := Decode([]byte(raw))
+		s.ErrorIs(err, errVersion, raw)
+		s.ErrorIs(err, errInvalid, raw)
+		s.Equal("invalid egress event", err.Error(), raw)
+	}
+}
+
+func (s *ProtocolSuite) TestMismatchCarriesTheSidecarVersion() {
+	for raw, want := range map[string]uint64{
+		readyWithoutVersion:                          0,
+		readyWrongVersion:                            2,
+		`{"t":"ready","proto":18446744073709551615}`: 18446744073709551615,
+	} {
+		_, err := Decode([]byte(raw))
+		var version versionError
+		s.Require().ErrorAs(err, &version, raw)
+		s.Equal(want, version.proto, raw)
+	}
+	s.Equal("egress sidecar protocol version is missing but this pool speaks version 1",
+		(&MismatchError{}).Error())
+	s.Equal("egress sidecar protocol version is 7 but this pool speaks version 1",
+		(&MismatchError{Sidecar: 7}).Error())
+	s.ErrorIs(&MismatchError{Sidecar: 7}, ErrProtocolMismatch)
+}
+
+func (s *ProtocolSuite) TestOnlyACanonicalReadyCanBeAMismatch() {
+	for _, raw := range []string{
+		`{"t":"ready","proto":0}`,
+		`{"t":"ready","proto":2,"proto":2}`,
+		`{"t": "ready","proto":2}`,
+		`{"t":"ready","proto":2,"extra":1}`,
+		`{"t":"ready","port":443,"proto":2}`,
+		`{"T":"ready","proto":2}`,
+		readyV1,
+	} {
+		_, err := Decode([]byte(raw))
+		s.NotErrorIs(err, errVersion, raw)
+	}
+}
+
 func (s *ProtocolSuite) TestReadyVersionFieldIsStrict() {
 	for _, raw := range []string{
 		readyWithoutVersion,

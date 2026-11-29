@@ -34,21 +34,99 @@ func TestHubWaitsForSessionReadiness(t *testing.T) {
 	require.NoError(t, hub.Wait(ctx, "b"))
 }
 
-func TestHubRejectsIncompatibleReady(t *testing.T) {
-	for name, line := range map[string]string{
-		"missing": readyWithoutVersion,
-		"wrong":   readyWrongVersion,
+func TestHubReportsAVersionMismatchAtOnce(t *testing.T) {
+	for name, tt := range map[string]struct {
+		line    string
+		sidecar uint64
+		text    string
+	}{
+		"missing": {readyWithoutVersion, 0, "version is missing but this pool speaks version 1"},
+		"wrong":   {readyWrongVersion, 2, "version is 2 but this pool speaks version 1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			hub := NewHub(nil)
 			ch := openHubChannel(t, hub, name, filepath.Join(shortDir(t), "ready.sock"))
-			sendHubReady(t, ch.Socket(), line)
+			sendHubReady(t, ch.Socket(), tt.line)
 			require.Eventually(t, func() bool { return ch.Stats().Invalid == 1 }, waitFor, waitTick)
-			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+			ctx, cancel := context.WithTimeout(t.Context(), waitFor)
 			defer cancel()
-			require.ErrorIs(t, hub.Wait(ctx, name), context.DeadlineExceeded)
+			err := hub.Wait(ctx, name)
+			require.ErrorIs(t, err, ErrProtocolMismatch)
+			require.NoError(t, ctx.Err(), "the mismatch must not wait for the deadline")
+			var mismatch *MismatchError
+			require.ErrorAs(t, err, &mismatch)
+			require.Equal(t, tt.sidecar, mismatch.Sidecar)
+			require.ErrorContains(t, err, tt.text)
 		})
 	}
+}
+
+func TestHubOtherInvalidReadyOnlyTimesOut(t *testing.T) {
+	hub := NewHub(nil)
+	ch := openHubChannel(t, hub, "bad", filepath.Join(shortDir(t), "ready.sock"))
+	sendHubReady(t, ch.Socket(), `{"t":"ready","proto":1,"extra":1}`)
+	require.Eventually(t, func() bool { return ch.Stats().Invalid == 1 }, waitFor, waitTick)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+	defer cancel()
+	require.ErrorIs(t, hub.Wait(ctx, "bad"), context.DeadlineExceeded)
+}
+
+func TestHubCompatibleReadyAfterAMismatchWins(t *testing.T) {
+	hub := NewHub(nil)
+	ch := openHubChannel(t, hub, "swap", filepath.Join(shortDir(t), "ready.sock"))
+	sendHubReady(t, ch.Socket(), readyWrongVersion)
+	require.Eventually(t, func() bool { return ch.Stats().Invalid == 1 }, waitFor, waitTick)
+	sendHubReady(t, ch.Socket(), hubReadyLine)
+	require.Eventually(t, func() bool {
+		select {
+		case <-ch.server.Ready():
+			return true
+		default:
+			return false
+		}
+	}, waitFor, waitTick)
+	select {
+	case <-ch.server.Mismatch():
+	default:
+		require.FailNow(t, "the mismatch was not reported")
+	}
+	require.NoError(t, ch.mismatchResult(), "a compatible ready after a mismatch wins")
+	ctx, cancel := context.WithTimeout(t.Context(), waitFor)
+	defer cancel()
+	require.NoError(t, hub.Wait(ctx, "swap"))
+}
+
+func TestHubMismatchOnAStoppedChannelReportsTheStop(t *testing.T) {
+	hub := NewHub(nil)
+	ch, err := hub.Open("stopped", filepath.Join(shortDir(t), "ready.sock"), &sinkStub{})
+	require.NoError(t, err)
+	sendHubReady(t, ch.Socket(), readyWrongVersion)
+	require.Eventually(t, func() bool {
+		select {
+		case <-ch.server.Mismatch():
+			return true
+		default:
+			return false
+		}
+	}, waitFor, waitTick)
+	var mismatch *MismatchError
+	require.ErrorAs(t, ch.mismatchResult(), &mismatch)
+	require.NoError(t, ch.Close())
+	require.ErrorIs(t, ch.mismatchResult(), errChannelStopped)
+	require.NotErrorIs(t, ch.mismatchResult(), ErrProtocolMismatch)
+}
+
+func TestMismatchErrorIsAFreshCopyPerWaiter(t *testing.T) {
+	srv, err := NewServer(&sinkStub{}, nil)
+	require.NoError(t, err)
+	ready := false
+	srv.dispatch([]byte(readyWrongVersion), &ready)
+	first, ok := srv.mismatchError().(*MismatchError)
+	require.True(t, ok)
+	first.Sidecar = 99
+	second, ok := srv.mismatchError().(*MismatchError)
+	require.True(t, ok)
+	require.Equal(t, uint64(2), second.Sidecar)
 }
 
 func TestHubRejectsUnknownSession(t *testing.T) {

@@ -59,6 +59,10 @@ type Server struct {
 	once  sync.Once
 	idle  time.Duration
 
+	mismatch     chan struct{}
+	mismatchOnce sync.Once
+	mismatchWire uint64
+
 	mu       sync.Mutex
 	stats    ServerStats
 	conns    map[net.Conn]struct{}
@@ -74,11 +78,12 @@ func NewServer(sink Sink, logger *slog.Logger) (*Server, error) {
 		logger = slog.New(slog.DiscardHandler)
 	}
 	return &Server{
-		sink:  sink,
-		log:   logger,
-		ready: make(chan struct{}),
-		idle:  defaultIdle,
-		conns: map[net.Conn]struct{}{},
+		sink:     sink,
+		log:      logger,
+		ready:    make(chan struct{}),
+		mismatch: make(chan struct{}),
+		idle:     defaultIdle,
+		conns:    map[net.Conn]struct{}{},
 	}, nil
 }
 
@@ -121,6 +126,10 @@ func Listen(path string) (net.Listener, error) {
 // listening.
 func (s *Server) Ready() <-chan struct{} { return s.ready }
 
+// Mismatch is closed when a sidecar reports a ready line for another protocol
+// version. Ready can still close later if a compatible sidecar connects.
+func (s *Server) Mismatch() <-chan struct{} { return s.mismatch }
+
 // Stats returns a copy of the counters.
 func (s *Server) Stats() ServerStats {
 	s.mu.Lock()
@@ -153,6 +162,11 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	wg.Wait()
 	return acceptErr
 }
+
+// mismatchError returns a fresh *MismatchError for the first mismatch, so a
+// caller cannot change what later waiters see. The version is set before
+// Mismatch closes, so a reader that saw the close may use it.
+func (s *Server) mismatchError() error { return &MismatchError{Sidecar: s.mismatchWire} }
 
 func (s *Server) start(conn net.Conn, slots chan struct{}, wg *sync.WaitGroup) {
 	select {
@@ -240,8 +254,19 @@ func skipLine(r *bufio.Reader) {
 	}
 }
 
+func (s *Server) reportMismatch(sidecar uint64) {
+	s.mismatchOnce.Do(func() {
+		s.mismatchWire = sidecar
+		s.log.Warn(s.mismatchError().Error())
+		close(s.mismatch)
+	})
+}
+
 func (s *Server) dispatch(raw []byte, ready *bool) []byte {
 	ev, err := Decode(raw)
+	if version, ok := errors.AsType[versionError](err); ok {
+		s.reportMismatch(version.proto)
+	}
 	if err != nil || ev.Kind == KindAck || (ev.Kind != KindReady && !*ready) {
 		s.count(func(st *ServerStats) { st.Invalid++ })
 		return nil
