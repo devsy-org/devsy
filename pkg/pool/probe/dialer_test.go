@@ -56,6 +56,25 @@ func (s *DialerSuite) TestRunAgainstLoopback() {
 	}, report.Checks)
 }
 
+func (s *DialerSuite) TestCompiledInTargets() {
+	proxy := netip.MustParseAddrPort("10.0.0.1:3128")
+	got := defaultTargets(proxy)
+	want := map[string]string{
+		ProxyTCP:     "10.0.0.1:3128",
+		DNSEmbedded:  "127.0.0.11:53",
+		DirectTCPv4:  "1.1.1.1:443",
+		DirectTCPv6:  "[2606:4700:4700::1111]:443",
+		MetadataTCP:  "169.254.169.254:80",
+		DNSPublicUDP: "1.1.1.1:53",
+	}
+	s.Require().Len(want, len(checkNames))
+	for i, name := range checkNames {
+		s.Equal(want[name], got[i].String(), name)
+	}
+	s.True(got[3].Addr().Is6(), "the IPv6 check must probe an IPv6 address")
+	s.True(got[4].Addr().IsLinkLocalUnicast(), "the metadata check must probe a link-local address")
+}
+
 func (s *DialerSuite) TestClosedUDPPortIsAnError() {
 	conn, err := (&net.ListenConfig{}).ListenPacket(s.T().Context(), "udp4", loopback)
 	s.Require().NoError(err)

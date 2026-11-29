@@ -112,6 +112,31 @@ func (s *ProbeSuite) TestJudgeGoodOrInvalidReport() {
 	s.Equal(Verdict{Status: Failed}, Judge(report, Host{}))
 }
 
+func (s *ProbeSuite) TestReportNeedsExactlyEveryCheck() {
+	good := s.goodReport()
+	for count := 0; count <= len(checkNames)+1; count++ {
+		report := Report{V: version}
+		for i := range count {
+			check := good.Checks[i%len(good.Checks)]
+			if i < len(good.Checks) {
+				check = good.Checks[i]
+			}
+			report.Checks = append(report.Checks, check)
+		}
+		wantValid := count == len(checkNames)
+		s.Equal(wantValid, report.valid(), "%d checks", count)
+		if !wantValid {
+			s.Equal(Verdict{Status: Failed}, Judge(report, Host{}), "%d checks", count)
+			s.Equal(
+				Verdict{Status: Failed},
+				Judge(report, Host{Unverifiable: true}),
+				"%d checks",
+				count,
+			)
+		}
+	}
+}
+
 func (s *ProbeSuite) TestJudgeEveryFailedCheck() {
 	for i, name := range checkNames {
 		s.Run(name, func() {
