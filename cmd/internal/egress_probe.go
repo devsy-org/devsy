@@ -9,6 +9,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/probe"
 	"github.com/devsy-org/devsy/pkg/telemetry"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 var ErrEgressProbeArgs = errors.New(
@@ -44,8 +45,13 @@ func newEgressProbeCmd(run func(context.Context, probe.Config) probe.Report) *co
 	return cmd
 }
 
-func egressProbeArgs(_ *cobra.Command, args []string) error {
-	if len(args) != 0 {
+func egressProbeArgs(cmd *cobra.Command, args []string) error {
+	var inheritedFlagChanged bool
+	// Cobra parses the merged flags, not the inherited flag set itself.
+	cmd.InheritedFlags().VisitAll(func(flag *pflag.Flag) {
+		inheritedFlagChanged = inheritedFlagChanged || flag.Changed
+	})
+	if len(args) != 0 || inheritedFlagChanged {
 		return ErrEgressProbeArgs
 	}
 	return nil

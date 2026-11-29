@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"net"
 	"net/netip"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -74,7 +76,7 @@ func dialCheck(ctx context.Context, name string, target netip.AddrPort) string {
 	default:
 		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", target.String())
 		if err != nil {
-			return Blocked
+			return classifyNetworkError(ctx, err)
 		}
 		_ = conn.Close()
 		return Reached
@@ -94,26 +96,51 @@ func queryDNS(ctx context.Context, target netip.AddrPort, name string) string {
 	if err != nil {
 		return Error
 	}
+	reply, err := exchangeDNS(ctx, target, packet)
+	if err != nil {
+		return classifyNetworkError(ctx, err)
+	}
+	if !validDNSReply(reply, query.ID, name) {
+		return Error
+	}
+	return Reached
+}
+
+func exchangeDNS(ctx context.Context, target netip.AddrPort, packet []byte) ([]byte, error) {
 	conn, err := (&net.Dialer{}).DialContext(ctx, "udp", target.String())
 	if err != nil {
-		return Blocked
+		return nil, err
 	}
 	defer func() { _ = conn.Close() }()
+	deadline, _ := ctx.Deadline()
+	if err := conn.SetDeadline(deadline); err != nil {
+		return nil, err
+	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	if _, err := conn.Write(packet); err != nil {
-		return Blocked
+		return nil, err
 	}
 	// Read a full UDP datagram so oversize replies are not socket errors on Windows.
 	var reply [1 << 16]byte
 	n, err := conn.Read(reply[:])
-	if err != nil {
+	return reply[:n], err
+}
+
+func classifyNetworkError(ctx context.Context, err error) string {
+	switch ctx.Err() {
+	case context.Canceled:
+		return Error
+	case context.DeadlineExceeded:
 		return Blocked
 	}
-	if !validDNSReply(reply[:n], query.ID, name) {
-		return Error
+	if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
+		return Blocked
 	}
-	return Reached
+	if errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH) {
+		return Blocked
+	}
+	return Error
 }
 
 func validDNSReply(packet []byte, id uint16, name string) bool {
