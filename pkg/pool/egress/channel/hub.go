@@ -1,0 +1,176 @@
+package channel
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"sync"
+	"time"
+)
+
+var (
+	errSessionNotOpen = errors.New("egress session channel is not open")
+	errChannelStopped = errors.New("egress session channel stopped")
+)
+
+// Hub keeps one live event channel per session. Open before Spawn and Start,
+// and close after Reclaim.
+type Hub struct {
+	logger *slog.Logger
+	mu     sync.Mutex
+	open   map[string]*Channel
+}
+
+// Channel serves one session's events until Close.
+type Channel struct {
+	hub      *Hub
+	session  string
+	path     string
+	file     os.FileInfo
+	server   *Server
+	cancel   context.CancelFunc
+	closing  chan struct{}
+	done     chan struct{}
+	serveErr error
+	once     sync.Once
+	closeErr error
+}
+
+// NewHub returns a registry for event channels. A nil logger discards.
+func NewHub(logger *slog.Logger) *Hub {
+	return &Hub{logger: logger, open: make(map[string]*Channel)}
+}
+
+// Open starts the event server at socketPath, inside a private directory
+// managed by the caller. The session is only used as a registry key.
+func (h *Hub) Open(session, socketPath string, sink Sink) (*Channel, error) {
+	if session == "" {
+		return nil, errors.New("egress session is empty")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.open[session] != nil {
+		return nil, errors.New("egress session channel is already open")
+	}
+	server, err := NewServer(sink, h.logger)
+	if err != nil {
+		return nil, err
+	}
+	listener, err := Listen(socketPath)
+	if err != nil {
+		return nil, err
+	}
+	file, err := os.Lstat(socketPath)
+	if err != nil {
+		_ = listener.Close()
+		return nil, fmt.Errorf("stat egress channel socket: %w", err)
+	}
+	// Reclaim may unlink the socket first. Do not let the listener unlink a replacement.
+	listener.(*net.UnixListener).SetUnlinkOnClose(false)
+	ctx, cancel := context.WithCancel(context.Background())
+	ch := &Channel{
+		hub: h, session: session, path: socketPath, file: file, server: server,
+		cancel: cancel, closing: make(chan struct{}), done: make(chan struct{}),
+	}
+	h.open[session] = ch
+	go ch.serve(ctx, listener)
+	return ch, nil
+}
+
+// Wait reports when the registered session receives a compatible ready line.
+func (h *Hub) Wait(ctx context.Context, session string) error {
+	h.mu.Lock()
+	ch := h.open[session]
+	h.mu.Unlock()
+	if ch == nil {
+		return errSessionNotOpen
+	}
+	return ch.wait(ctx)
+}
+
+// Socket returns the path to pass as the provider's events socket.
+func (c *Channel) Socket() string { return c.path }
+
+// Stats returns a copy of the server's counters.
+func (c *Channel) Stats() ServerStats { return c.server.Stats() }
+
+// Close unregisters the channel, stops its server, and removes its socket.
+// It does not remove the caller's directory.
+func (c *Channel) Close() error {
+	c.once.Do(func() {
+		c.hub.mu.Lock()
+		delete(c.hub.open, c.session)
+		close(c.closing)
+		c.hub.mu.Unlock()
+		c.cancel()
+		c.closeErr = c.waitForServe()
+		if err := c.removeSocket(); c.closeErr == nil {
+			c.closeErr = err
+		}
+	})
+	return c.closeErr
+}
+
+func (c *Channel) serve(ctx context.Context, listener net.Listener) {
+	c.serveErr = c.server.Serve(ctx, listener)
+	close(c.done)
+}
+
+func (c *Channel) wait(ctx context.Context) error {
+	select {
+	case <-c.closing:
+		return errChannelStopped
+	case <-c.done:
+		return errChannelStopped
+	case <-ctx.Done():
+	case <-c.server.Ready():
+		if c.stopped() {
+			return errChannelStopped
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("wait for egress readiness: %w", err)
+	}
+	return nil
+}
+
+func (c *Channel) stopped() bool {
+	select {
+	case <-c.closing:
+		return true
+	case <-c.done:
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *Channel) waitForServe() error {
+	timer := time.NewTimer(3 * drainWait)
+	defer timer.Stop()
+	select {
+	case <-c.done:
+		return c.serveErr
+	case <-timer.C:
+		return errors.New("egress session channel did not stop after draining")
+	}
+}
+
+func (c *Channel) removeSocket() error {
+	info, err := os.Lstat(c.path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	case err != nil:
+		return fmt.Errorf("stat egress channel socket: %w", err)
+	case !os.SameFile(info, c.file):
+		return nil
+	}
+	if err := os.Remove(c.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove egress channel socket: %w", err)
+	}
+	return nil
+}

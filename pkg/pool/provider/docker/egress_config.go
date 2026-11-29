@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/devsy-org/devsy/pkg/pool/egress/sidecar"
@@ -18,8 +19,9 @@ import (
 )
 
 const (
-	configName = "egress.json"
-	configMode = 0o600
+	configName       = "egress.json"
+	configMode       = 0o600
+	configTempPrefix = ".egress-"
 )
 
 func defaultStateDir() string {
@@ -86,10 +88,8 @@ func (p *Provider) persistEgressConfig(s scope, cfg sidecar.Config, plan egressC
 	if _, err := sidecar.Parse(data); err != nil {
 		return err
 	}
-	for _, dir := range p.configDirs(s) {
-		if err := ensurePrivateDir(dir); err != nil {
-			return fmt.Errorf("prepare egress config directory: %w", err)
-		}
+	if err := p.ensureConfigDirs(s); err != nil {
+		return err
 	}
 	return writePrivateConfig(path, data)
 }
@@ -160,6 +160,15 @@ func (p *Provider) checkConfigDirs(s scope) error {
 	return nil
 }
 
+func (p *Provider) ensureConfigDirs(s scope) error {
+	for _, dir := range p.configDirs(s) {
+		if err := ensurePrivateDir(dir); err != nil {
+			return fmt.Errorf("prepare egress config directory: %w", err)
+		}
+	}
+	return nil
+}
+
 func ensurePrivateDir(dir string) error {
 	if err := os.Mkdir(dir, bridgeDirMode); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
@@ -182,7 +191,7 @@ func checkPrivateDir(dir string) error {
 }
 
 func writePrivateConfig(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".egress-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), configTempPrefix+"*")
 	if err != nil {
 		return fmt.Errorf("create egress config: %w", err)
 	}
@@ -223,7 +232,7 @@ func syncConfigDir(path string) {
 	}
 }
 
-func (p *Provider) removeEgressConfig(s scope, enforced bool) error {
+func (p *Provider) removeEgressState(s scope, enforced bool, clean func(string) error) error {
 	dirs := p.configDirs(s)
 	existing := dirs[:0]
 	for _, dir := range dirs {
@@ -237,13 +246,14 @@ func (p *Provider) removeEgressConfig(s scope, enforced bool) error {
 		}
 		existing = append(existing, dir)
 	}
-	if err := removeConfigFile(p.configPath(s)); err != nil {
+	if err := clean(dirs[len(dirs)-1]); err != nil {
 		return err
 	}
 	return pruneConfigDirs(dirs)
 }
 
-func removeConfigFile(path string) error {
+func removeConfigFile(dir string) error {
+	path := filepath.Join(dir, configName)
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -256,6 +266,52 @@ func removeConfigFile(path string) error {
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove egress config: %w", err)
+	}
+	return nil
+}
+
+func removeSessionEgressFiles(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("list egress session directory: %w", err)
+	}
+	for _, entry := range entries {
+		if err := checkSessionEgressFile(dir, entry.Name()); err != nil {
+			return err
+		}
+	}
+	for _, entry := range entries {
+		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil &&
+			!errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove egress session file: %w", err)
+		}
+	}
+	return nil
+}
+
+func checkSessionEgressFile(dir, name string) error {
+	info, err := os.Lstat(filepath.Join(dir, name))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("locate egress session file: %w", err)
+	}
+	return checkSessionEgressType(name, info.Mode())
+}
+
+func checkSessionEgressType(name string, mode os.FileMode) error {
+	switch {
+	case name == socketName:
+		if mode.Type() != os.ModeSocket {
+			return errors.New("egress event path is not a Unix socket")
+		}
+	case name == configName || strings.HasPrefix(name, configTempPrefix):
+		if !mode.IsRegular() {
+			return errors.New("egress config is not a regular file")
+		}
+	default:
+		return fmt.Errorf("unexpected file in egress session directory: %q", name)
 	}
 	return nil
 }

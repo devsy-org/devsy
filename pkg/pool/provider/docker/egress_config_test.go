@@ -369,7 +369,7 @@ func (s *ProviderSuite) TestEnforcedReclaimRefusesUnsafeStateWithoutConfig() {
 	s.Zero(s.d.count())
 }
 
-func (s *ProviderSuite) TestReclaimLeavesNonEmptySessionDir() {
+func (s *ProviderSuite) TestReclaimRefusesUnexpectedSessionFile() {
 	spec := egressTestSpec()
 	state, locks := s.configTestDirs()
 	p := New(s.d, WithStateDir(state), WithLockDir(locks))
@@ -378,8 +378,8 @@ func (s *ProviderSuite) TestReclaimLeavesNonEmptySessionDir() {
 	keep := filepath.Join(filepath.Dir(path), "keep")
 	s.Require().NoError(os.WriteFile(keep, nil, 0o600))
 
-	s.Require().NoError(p.Reclaim(s.T().Context(), spec.Pool, spec.Session))
-	s.NoFileExists(path)
+	s.ErrorContains(p.Reclaim(s.T().Context(), spec.Pool, spec.Session), "unexpected file")
+	s.FileExists(path)
 	s.FileExists(keep)
 }
 
