@@ -72,9 +72,7 @@ func (l Layout) Lock() (*Lock, error) {
 }
 
 func openPoolRoot(dir string) (*os.Root, error) {
-	_, statErr := os.Lstat(dir)
-	created := errors.Is(statErr, fs.ErrNotExist)
-	if err := os.MkdirAll(dir, dirMode); err != nil {
+	if err := makePoolDir(dir); err != nil {
 		return nil, fmt.Errorf("create pool directory: %w", err)
 	}
 	before, err := os.Lstat(dir)
@@ -92,17 +90,40 @@ func openPoolRoot(dir string) (*os.Root, error) {
 		_ = root.Close()
 		return nil, errForeignLock
 	}
-	if created {
-		if err := setDirMode(root, "."); err != nil {
-			_ = root.Close()
-			return nil, fmt.Errorf("set pool directory mode: %w", err)
-		}
-	}
 	if err := checkRoot(root); err != nil {
 		_ = root.Close()
 		return nil, err
 	}
 	return root, nil
+}
+
+// makePoolDir creates dir and any missing parents at exactly dirMode, so a
+// strict umask cannot leave a new directory unwritable. Existing directories
+// are left as they are.
+func makePoolDir(dir string) error {
+	if _, err := os.Lstat(dir); err == nil {
+		return nil
+	}
+	if parent := filepath.Dir(dir); parent != dir {
+		if err := makePoolDir(parent); err != nil {
+			return err
+		}
+	}
+	if err := os.Mkdir(dir, dirMode); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return nil
+		}
+		return err
+	}
+	parent, err := os.OpenRoot(filepath.Dir(dir))
+	if err != nil {
+		return err
+	}
+	err = setDirMode(parent, filepath.Base(dir))
+	if cerr := parent.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // setDirMode makes a directory the store just created exactly dirMode, because

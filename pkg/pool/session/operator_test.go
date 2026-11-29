@@ -128,12 +128,11 @@ func (s *StoreSuite) TestOpenStoreRequires0600SecretMode() {
 
 func (s *StoreSuite) TestFreshPoolWorksUnderStrictUmask() {
 	layout := s.newLayout("strict")
-	s.Require().NoError(os.MkdirAll(filepath.Dir(layout.Dir()), dirMode))
 	old := syscall.Umask(0o277)
 	s.T().Cleanup(func() { syscall.Umask(old) })
 	s.useFreshPool(layout)
 	syscall.Umask(old)
-	for _, dir := range []string{layout.Dir(), layout.SessionsDir(), layout.KeysDir()} {
+	for _, dir := range []string{filepath.Dir(layout.Dir()), layout.Dir(), layout.SessionsDir(), layout.KeysDir()} {
 		info, err := os.Stat(dir)
 		s.Require().NoError(err)
 		s.Equal(os.FileMode(dirMode), info.Mode().Perm(), dir)
