@@ -2,6 +2,7 @@ package probe
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"net"
 	"net/netip"
@@ -234,12 +235,45 @@ func (s *DialerSuite) checkDatagramOutcomes(name string) {
 			return reply[:len(reply)-1]
 		},
 		"empty datagram": func(dnsmessage.Message) []byte { return []byte{} },
+		"A length too long, body short": func(query dnsmessage.Message) []byte {
+			return withARecordLength(answerDNS(query), 5, 0)
+		},
+		"A length too long, body padded": func(query dnsmessage.Message) []byte {
+			return withARecordLength(answerDNS(query), 5, 1)
+		},
+		"A length too short": func(query dnsmessage.Message) []byte {
+			return withARecordLength(answerDNS(query), 3, 0)
+		},
+		"A length wrong in authority": func(query dnsmessage.Message) []byte {
+			reply := dnsAnswer(query)
+			reply.Authorities = []dnsmessage.Resource{extraRecord(query, &dnsmessage.AResource{})}
+			return withARecordLength(packDNS(reply), 5, 0)
+		},
+		"A length wrong in additional": func(query dnsmessage.Message) []byte {
+			reply := dnsAnswer(query)
+			reply.Additionals = []dnsmessage.Resource{extraRecord(query, &dnsmessage.AResource{})}
+			return withARecordLength(packDNS(reply), 5, 0)
+		},
 	}
 	for label, reply := range tests {
 		s.Run(label, func() { s.Equal(Error, s.queryLoopback(name, reply)) })
 	}
 	s.Equal(Blocked, s.queryLoopback(name, func(dnsmessage.Message) []byte { return nil }))
 	s.Equal(Reached, s.queryLoopback(name, answerDNS))
+	s.Equal(Reached, s.queryLoopback(name, func(query dnsmessage.Message) []byte {
+		reply := dnsAnswer(query)
+		reply.Additionals = []dnsmessage.Resource{extraRecord(query, &dnsmessage.AAAAResource{})}
+		return packDNS(reply)
+	}), "a 16-byte AAAA record is not an A record")
+}
+
+func extraRecord(query dnsmessage.Message, body dnsmessage.ResourceBody) dnsmessage.Resource {
+	return dnsmessage.Resource{
+		Header: dnsmessage.ResourceHeader{
+			Name: query.Questions[0].Name, Class: dnsmessage.ClassINET,
+		},
+		Body: body,
+	}
 }
 
 func (s *DialerSuite) queryLoopback(name string, reply func(dnsmessage.Message) []byte) string {
@@ -302,6 +336,14 @@ func dnsAnswer(query dnsmessage.Message) dnsmessage.Message {
 		},
 	}
 	return query
+}
+
+// withARecordLength rewrites the RDLENGTH of the final A record, which is the
+// last six bytes of a single-answer reply, and appends pad body bytes.
+func withARecordLength(packet []byte, length uint16, pad int) []byte {
+	out := append([]byte{}, packet...)
+	binary.BigEndian.PutUint16(out[len(out)-6:], length)
+	return append(out, make([]byte, pad)...)
 }
 
 func packDNS(message dnsmessage.Message) []byte {

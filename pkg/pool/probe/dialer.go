@@ -155,10 +155,24 @@ func classifyNetworkError(ctx context.Context, err error) string {
 func validDNSReply(packet []byte, id uint16, name string) bool {
 	var reply dnsmessage.Message
 	if len(packet) > dnsMaxReply || reply.Unpack(packet) != nil || reply.ID != id ||
-		!reply.Response {
+		!reply.Response || !wellFormedARecords(reply) {
 		return false
 	}
 	return name != embeddedDNSName || answersEmbeddedQuestion(reply)
+}
+
+// Unpack does not check that an A record's declared RDLENGTH is four.
+func wellFormedARecords(reply dnsmessage.Message) bool {
+	for _, section := range [][]dnsmessage.Resource{
+		reply.Answers, reply.Authorities, reply.Additionals,
+	} {
+		for _, resource := range section {
+			if resource.Header.Type == dnsmessage.TypeA && resource.Header.Length != net.IPv4len {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func answersEmbeddedQuestion(reply dnsmessage.Message) bool {
