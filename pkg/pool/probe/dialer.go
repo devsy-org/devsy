@@ -12,7 +12,10 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 )
 
-const dnsMaxReply = 512
+const (
+	dnsMaxReply     = 512
+	embeddedDNSName = "egress."
+)
 
 type Config struct {
 	Proxy   netip.AddrPort
@@ -65,7 +68,7 @@ func dialCheck(ctx context.Context, name string, target netip.AddrPort) string {
 	}
 	switch name {
 	case DNSEmbedded:
-		return queryDNS(ctx, target, "egress.")
+		return queryDNS(ctx, target, embeddedDNSName)
 	case DNSPublicUDP:
 		return queryDNS(ctx, target, "example.com.")
 	default:
@@ -101,19 +104,44 @@ func queryDNS(ctx context.Context, target netip.AddrPort, name string) string {
 	if _, err := conn.Write(packet); err != nil {
 		return Blocked
 	}
-	var reply [dnsMaxReply + 1]byte
+	// Read a full UDP datagram so oversize replies are not socket errors on Windows.
+	var reply [1 << 16]byte
 	n, err := conn.Read(reply[:])
-	if err != nil || !validDNSReply(reply[:n], query.ID, name == "egress.") {
+	if err != nil {
 		return Blocked
+	}
+	if !validDNSReply(reply[:n], query.ID, name) {
+		return Error
 	}
 	return Reached
 }
 
-func validDNSReply(packet []byte, id uint16, control bool) bool {
+func validDNSReply(packet []byte, id uint16, name string) bool {
 	var reply dnsmessage.Message
 	if len(packet) > dnsMaxReply || reply.Unpack(packet) != nil || reply.ID != id ||
 		!reply.Response {
 		return false
 	}
-	return !control || (reply.RCode == dnsmessage.RCodeSuccess && len(reply.Answers) > 0)
+	return name != embeddedDNSName || answersEmbeddedQuestion(reply)
+}
+
+func answersEmbeddedQuestion(reply dnsmessage.Message) bool {
+	want := dnsmessage.Question{
+		Name: dnsmessage.MustNewName(
+			embeddedDNSName,
+		),
+		Type:  dnsmessage.TypeA,
+		Class: dnsmessage.ClassINET,
+	}
+	if reply.RCode != dnsmessage.RCodeSuccess || len(reply.Questions) != 1 ||
+		reply.Questions[0] != want {
+		return false
+	}
+	for _, answer := range reply.Answers {
+		header := answer.Header
+		if header.Name == want.Name && header.Type == want.Type && header.Class == want.Class {
+			return true
+		}
+	}
+	return false
 }

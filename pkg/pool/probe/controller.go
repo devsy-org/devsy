@@ -22,7 +22,11 @@ const (
 
 var ErrProxyAddress = errors.New("--proxy must be a private IP address with a nonzero port")
 
-type Host struct{ CanVerify bool }
+// ErrRefused classifies an exec refused on locking or ownership grounds.
+var ErrRefused = errors.New("egress probe exec refused")
+
+// Host describes an exception to enforcement verification. The zero value can verify.
+type Host struct{ Unverifiable bool }
 
 type Verdict struct {
 	Status       string
@@ -78,7 +82,7 @@ func Judge(report Report, host Host) Verdict {
 		return Verdict{Status: Failed}
 	}
 	verdict := Verdict{Status: OK}
-	if !host.CanVerify {
+	if host.Unverifiable {
 		verdict.Status = Unverified
 	}
 	for i, check := range report.Checks {
@@ -94,8 +98,9 @@ func Judge(report Report, host Host) Verdict {
 	return verdict
 }
 
-// Run returns errors only for caller cancellation or invalid invocation arguments.
-// Exec and report failures are represented by a failed verdict with no raw output.
+// Run returns errors for caller cancellation, invalid arguments, or exec refusals.
+// Refusals match ErrRefused and the original exec error. Other exec and report
+// failures return a failed verdict with no error or raw output.
 func Run(ctx context.Context, ex Execer, opts RunOptions) (Verdict, error) {
 	failed := Verdict{Status: Failed}
 	if ex == nil {
@@ -116,11 +121,19 @@ func Run(ctx context.Context, ex Execer, opts RunOptions) (Verdict, error) {
 		return failed, ctx.Err()
 	}
 	if err != nil {
-		return failed, nil
+		return failed, classifyExecError(err)
 	}
 	report, err := Parse(result)
 	if err != nil {
 		return failed, nil
 	}
 	return Judge(report, opts.Host), nil
+}
+
+func classifyExecError(err error) error {
+	if errors.Is(err, session.ErrPoolLocked) || errors.Is(err, provider.ErrPoolRoot) ||
+		errors.Is(err, provider.ErrOwnershipUnverified) {
+		return errors.Join(ErrRefused, err)
+	}
+	return nil
 }

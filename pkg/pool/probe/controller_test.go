@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/netip"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
+	"github.com/devsy-org/devsy/pkg/pool/session"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -104,10 +106,10 @@ func (s *ProbeSuite) TestParseFailedExec() {
 
 func (s *ProbeSuite) TestJudgeGoodOrInvalidReport() {
 	report := s.goodReport()
-	s.Equal(Verdict{Status: OK}, Judge(report, Host{CanVerify: true}))
-	s.Equal(Verdict{Status: Unverified}, Judge(report, Host{}))
+	s.Equal(Verdict{Status: OK}, Judge(report, Host{}))
+	s.Equal(Verdict{Status: Unverified}, Judge(report, Host{Unverifiable: true}))
 	report.Checks[0].Name = "not a loggable name"
-	s.Equal(Verdict{Status: Failed}, Judge(report, Host{CanVerify: true}))
+	s.Equal(Verdict{Status: Failed}, Judge(report, Host{}))
 }
 
 func (s *ProbeSuite) TestJudgeEveryFailedCheck() {
@@ -116,10 +118,10 @@ func (s *ProbeSuite) TestJudgeEveryFailedCheck() {
 			report := s.goodReport()
 			want := Verdict{Status: Failed, FailedChecks: []string{name}}
 			report.Checks[i].Result = opposite(report.Checks[i].Result)
-			s.Equal(want, Judge(report, Host{CanVerify: true}))
 			s.Equal(want, Judge(report, Host{}))
+			s.Equal(want, Judge(report, Host{Unverifiable: true}))
 			report.Checks[i].Result = Error
-			s.Equal(want, Judge(report, Host{CanVerify: true}))
+			s.Equal(want, Judge(report, Host{}))
 		})
 	}
 }
@@ -194,6 +196,25 @@ func (s *ProbeSuite) TestRunExecOutcomes() {
 	}
 }
 
+func (s *ProbeSuite) TestRunPreservesRefusals() {
+	for _, refusal := range []error{
+		session.ErrPoolLocked, provider.ErrPoolRoot, provider.ErrOwnershipUnverified,
+	} {
+		s.Run(refusal.Error(), func() {
+			fake, opts := s.runningWorkspace()
+			cause := errors.New("exec detail")
+			wrapped := fmt.Errorf("provider refused exec: %w", errors.Join(cause, refusal))
+			fake.QueueExec(provider.ExecResult{}, wrapped)
+			got, err := Run(s.T().Context(), fake, opts)
+			s.Equal(Verdict{Status: Failed}, got)
+			s.ErrorIs(err, ErrRefused)
+			s.ErrorIs(err, wrapped)
+			s.ErrorIs(err, refusal)
+			s.ErrorIs(err, cause)
+		})
+	}
+}
+
 func (s *ProbeSuite) TestRunReportsCancellationAndBadArguments() {
 	fake, opts := s.runningWorkspace()
 	fake.QueueExec(provider.ExecResult{Stdout: []byte(goodOutput)}, nil)
@@ -227,7 +248,7 @@ func (s *ProbeSuite) runningWorkspace() (*providertest.Fake, RunOptions) {
 	s.Require().NoError(fake.Start(ctx, spec.Pool, spec.Session))
 	return fake, RunOptions{
 		Pool: spec.Pool, Session: spec.Session, BinaryPath: binaryPath,
-		Host: Host{CanVerify: true}, Proxy: netip.MustParseAddrPort("10.0.0.1:3128"),
+		Proxy: netip.MustParseAddrPort("10.0.0.1:3128"),
 	}
 }
 
