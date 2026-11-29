@@ -72,13 +72,16 @@ func (p *Provider) prepareEnforcedStart(
 		return workspaceNetwork{}, err
 	}
 	addr, err := p.runningSidecarAddress(ctx, start.sidecar.UID, nets)
-	return workspaceNetwork{id: network.ID, addr: addr, info: network}, err
+	return workspaceNetwork{
+		id: network.ID, addr: addr, info: network, sidecar: start.sidecar.UID,
+	}, err
 }
 
 type workspaceNetwork struct {
-	id   string
-	addr netip.Addr
-	info netInfo
+	id      string
+	addr    netip.Addr
+	info    netInfo
+	sidecar string
 }
 
 func (p *Provider) existingEnforcedWorkspace(ctx context.Context, start enforcedStart) error {

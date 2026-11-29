@@ -285,3 +285,54 @@ func (s *ProviderSuite) assertMalformedProbeImageID(imageID string) {
 		s.False(isProbeCreate(args), "unexpected probe create: %v", args)
 	}
 }
+
+func (s *ProviderSuite) TestNetworkAttachmentsAreLimitedToTheSidecar() {
+	for _, foreign := range []bool{false, true} {
+		name := "sidecar only"
+		if foreign {
+			name = "foreign container present before start"
+		}
+		s.Run(name, func() { s.assertNetworkAttachments(foreign) })
+	}
+}
+
+func (s *ProviderSuite) assertNetworkAttachments(foreign bool) {
+	s.T().Helper()
+	s.SetupTest()
+	spec := s.policyTestSpec()
+	ctx := s.T().Context()
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	sidecar, ok := s.d.named(kindSidecar, resourcePrefix+spec.Session+"-sidecar")
+	s.Require().True(ok)
+	n, err := s.p.startNetwork(ctx, scope{pool: spec.Pool, session: spec.Session})
+	s.Require().NoError(err)
+	inspect := []string{kindNetwork, verbInspect, flagFormat, inspectJSONFormat, "--", n.ID}
+	s.afterPolicyCommand(func(_ context.Context, args []string, out []byte) ([]byte, error) {
+		if !slices.Equal(args, inspect) {
+			return out, nil
+		}
+		current, err := parseNetwork(out)
+		s.Require().NoError(err)
+		current.Containers = map[string]netEndpoint{sidecar.id: {Name: "sidecar"}}
+		if foreign {
+			current.Containers[strings.Repeat("e", idLength)] = netEndpoint{Name: "intruder"}
+		}
+		return json.Marshal(current)
+	})
+	var verdicts []provider.PolicyVerdict
+	err = s.p.Start(ctx, spec.Pool, spec.Session, capturePolicy(&verdicts))
+	if !foreign {
+		s.Require().NoError(err)
+		s.Equal([]provider.PolicyVerdict{{Result: provider.PolicyOK}}, verdicts)
+		return
+	}
+	s.ErrorIs(err, provider.ErrPolicyFailed)
+	s.Equal(
+		[]provider.PolicyVerdict{
+			{Result: provider.PolicyFailed, Violations: []string{"NetworkIdentity"}},
+		},
+		verdicts,
+	)
+	s.assertNoWorkspaceCreate(spec.Session)
+	s.assertProbeRemoved(spec)
+}

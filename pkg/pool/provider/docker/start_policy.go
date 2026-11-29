@@ -177,10 +177,21 @@ func (p *Provider) recheckWorkspaceNetwork(
 ) error {
 	s := scope{pool: spec.Pool, session: spec.Session}
 	current, err := p.inspectSessionNet(ctx, network.id, s, true)
-	if err != nil || !reflect.DeepEqual(current, network.info) {
+	if err != nil || !reflect.DeepEqual(current, network.info) ||
+		!onlySidecarAttached(current, network.sidecar) {
 		return workspacePolicyError{[]string{"NetworkIdentity"}}
 	}
 	return nil
+}
+
+// The probe container is already removed here, so only the sidecar may remain.
+func onlySidecarAttached(n netInfo, sidecar string) bool {
+	for id := range n.Containers {
+		if id != sidecar {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *Provider) createEgressContainer(ctx context.Context, args []string) (string, error) {

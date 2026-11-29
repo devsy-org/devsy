@@ -287,6 +287,9 @@ func (s *ProviderSuite) TestPolicyRechecksNetworkAfterProbe() {
 		{"IPv6 flag", func(n *netInfo) { n.IPv6 = true }},
 		{"options", func(n *netInfo) { n.Options[optGateway] = "nat" }},
 		{"labels", func(n *netInfo) { n.Labels["test.drift"] = "changed" }},
+		{"attached container", func(n *netInfo) {
+			n.Containers = map[string]netEndpoint{strings.Repeat("e", idLength): {Name: "intruder"}}
+		}},
 		{"subnet", func(n *netInfo) { n.IPAM.Config[0].Subnet = "172.30.0.0/24" }},
 		{"IPv4 gateway", func(n *netInfo) {
 			config := &n.IPAM.Config[0]
