@@ -218,9 +218,11 @@ func (p *Provider) runningSidecarAddress(
 	}
 	attached := state.NetworkSettings.Networks
 	if !state.State.Running || len(attached) != 2 ||
+		attached[nets.session.Name].NetworkID != nets.session.ID ||
 		attached[nets.bridge.Name].NetworkID != nets.bridge.ID {
-		return netip.Addr{}, errors.New(
-			"running sidecar needs only its session network and verified outbound bridge",
+		return netip.Addr{}, fmt.Errorf(
+			"%w: running sidecar needs only its session network and verified outbound bridge",
+			provider.ErrEnforcerUnavailable,
 		)
 	}
 	sub, err := nets.session.ipv4Subnet(true)
