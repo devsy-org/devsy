@@ -307,8 +307,11 @@ func (s *ProviderSuite) assertNetworkAttachments(foreign bool) {
 	n, err := s.p.startNetwork(ctx, scope{pool: spec.Pool, session: spec.Session})
 	s.Require().NoError(err)
 	inspect := []string{kindNetwork, verbInspect, flagFormat, inspectJSONFormat, "--", n.ID}
+	sidecarName := resourcePrefix + spec.Session + "-sidecar"
 	s.afterPolicyCommand(func(_ context.Context, args []string, out []byte) ([]byte, error) {
-		if !slices.Equal(args, inspect) {
+		// Docker lists an endpoint only once its container is running.
+		if started, _ := s.d.named(kindSidecar, sidecarName); !slices.Equal(args, inspect) ||
+			started.began == 0 {
 			return out, nil
 		}
 		current, err := parseNetwork(out)

@@ -179,11 +179,17 @@ func (p *Provider) recheckWorkspaceNetwork(
 ) error {
 	s := scope{pool: spec.Pool, session: spec.Session}
 	current, err := p.inspectSessionNet(ctx, network.id, s, true)
-	if err != nil || !reflect.DeepEqual(current, network.info) ||
+	if err != nil || !sameNetworkConfig(current, network.info) ||
 		!onlySidecarAttached(current, network.sidecar) {
 		return workspacePolicyError{[]string{networkIdentityField}}
 	}
 	return nil
+}
+
+// network.info predates the sidecar start, so attachments are compared apart.
+func sameNetworkConfig(a, b netInfo) bool {
+	a.Containers, b.Containers = nil, nil
+	return reflect.DeepEqual(a, b)
 }
 
 // The probe container is already removed here, so only the sidecar may remain.
