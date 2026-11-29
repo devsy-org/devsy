@@ -23,12 +23,18 @@ import (
 const KeyRetention = 24 * time.Hour
 
 const (
-	keySecretName = "key-secret"
-	keySecretSize = 32
+	keySecretName         = "key-secret"
+	keySecretSize         = 32
+	keySchemaVersion      = 2
+	plainKeySchemaVersion = 1
 )
 
 // ErrInvalidKey means the supplied idempotency key is not valid.
 var ErrInvalidKey = errors.New("invalid idempotency key")
+
+// ErrKeyLayout means a plain-hash record was found or keys exist without their secret.
+var ErrKeyLayout = errors.New("pool store uses the old key layout or is missing key-secret; " +
+	"remove the keys/ directory after confirming no session still needs its idempotency key, then restart the pool")
 
 var (
 	errInvalidKeyRecord = errors.New("invalid idempotency key record")
@@ -42,23 +48,44 @@ type keyRecord struct {
 	Created time.Time `json:"created"`
 }
 
-func openKeySecret(root *os.Root) ([]byte, error) {
-	secret, err := readRegular(root, keySecretName)
+func (s *Store) openKeySecret() ([]byte, error) {
+	secret, err := readRegular(s.lock.root, keySecretName)
 	switch {
 	case errors.Is(err, ErrNotFound):
-		secret = make([]byte, keySecretSize)
-		if _, err := rand.Read(secret); err != nil {
-			return nil, fmt.Errorf("generate pool key secret: %w", err)
-		}
-		if err := publish(root, keySecretName, secret); err != nil {
-			return nil, fmt.Errorf("publish pool key secret: %w", err)
-		}
+		return createKeySecret(s.lock.root, s.keys)
 	case err != nil:
 		return nil, fmt.Errorf("read pool key secret: %w", err)
 	case len(secret) != keySecretSize:
 		return nil, fmt.Errorf("pool key secret must contain exactly %d bytes", keySecretSize)
 	}
+	if _, err := s.keyRecords(); err != nil {
+		return nil, err
+	}
 	return secret, nil
+}
+
+func createKeySecret(pool, keys *os.Root) ([]byte, error) {
+	list, err := entries(keys)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range list {
+		if !isTemp(entry) {
+			return nil, keyLayoutError(entry.Name())
+		}
+	}
+	secret := make([]byte, keySecretSize)
+	if _, err := rand.Read(secret); err != nil {
+		return nil, fmt.Errorf("generate pool key secret: %w", err)
+	}
+	if err := publish(pool, keySecretName, secret); err != nil {
+		return nil, fmt.Errorf("publish pool key secret: %w", err)
+	}
+	return secret, nil
+}
+
+func keyLayoutError(name string) error {
+	return fmt.Errorf("%s: %q: %w", keysName, name, ErrKeyLayout)
 }
 
 func (s *Store) hashKey(key string) (string, error) {
@@ -84,6 +111,13 @@ func decodeKey(data []byte, hash, pool string) (keyRecord, error) {
 	if err := json.Unmarshal(data, &record); err != nil {
 		return keyRecord{}, errInvalidKeyRecord
 	}
+	switch record.V {
+	case plainKeySchemaVersion:
+		return keyRecord{}, keyLayoutError(fileName(hash))
+	case keySchemaVersion:
+	default:
+		return keyRecord{}, errInvalidKeyRecord
+	}
 	if !record.valid(hash, pool) {
 		return keyRecord{}, errInvalidKeyRecord
 	}
@@ -95,7 +129,7 @@ func decodeKey(data []byte, hash, pool string) (keyRecord, error) {
 }
 
 func (r keyRecord) valid(hash, pool string) bool {
-	if r.V != schemaVersion || r.Hash != hash || r.Created.IsZero() ||
+	if r.Hash != hash || r.Created.IsZero() ||
 		!hashPattern.MatchString(r.Hash) {
 		return false
 	}
@@ -105,7 +139,7 @@ func (r keyRecord) valid(hash, pool string) bool {
 }
 
 func (s *Store) writeKey(record keyRecord, overwrite bool) error {
-	if !record.valid(record.Hash, s.pool) {
+	if record.V != keySchemaVersion || !record.valid(record.Hash, s.pool) {
 		return errInvalidKeyRecord
 	}
 	data, err := json.Marshal(record)

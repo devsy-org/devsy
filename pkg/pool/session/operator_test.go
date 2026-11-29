@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func (s *StoreSuite) TestKeyFileNameUsesPersistentPoolSecret() {
@@ -44,18 +45,34 @@ func (s *StoreSuite) TestKeyFileNameUsesPersistentPoolSecret() {
 
 func (s *StoreSuite) TestOpenStoreRefusesInvalidKeySecrets() {
 	root := s.lock.root
+	secret, err := readRegular(root, keySecretName)
+	s.Require().NoError(err)
+	s.Require().Len(secret, keySecretSize)
+	short := secret[:keySecretSize-1]
 	s.Require().NoError(root.Rename(keySecretName, "other"))
 	for label, install := range map[string]func() error{
-		"wrong size": func() error { return root.WriteFile(keySecretName, []byte(canaryKey), fileMode) },
+		"wrong size": func() error { return root.WriteFile(keySecretName, short, fileMode) },
 		"symlink":    func() error { return root.Symlink("other", keySecretName) },
 		"directory":  func() error { return root.Mkdir(keySecretName, dirMode) },
+		"unreadable": func() error { return root.WriteFile(keySecretName, secret, 0) },
 	} {
 		s.Run(label, func() {
+			if label == "unreadable" && os.Geteuid() == 0 {
+				s.T().Skip("root can read files with mode 0000")
+			}
 			s.Require().NoError(install())
 			got, err := OpenStore(s.dir, storePool, s.lock, Limits{MaxConcurrent: 1})
 			s.Require().ErrorContains(err, "pool key secret")
 			s.Nil(got)
-			s.NotContains(err.Error(), canaryKey)
+			s.False(strings.Contains(err.Error(), string(short)), "error leaked raw secret bytes")
+			s.False(
+				strings.Contains(err.Error(), fmt.Sprintf("%x", short)),
+				"error leaked hex secret bytes",
+			)
+			s.False(
+				strings.Contains(err.Error(), fmt.Sprintf("%q", short)),
+				"error leaked quoted secret bytes",
+			)
 			s.Require().NoError(root.Remove(keySecretName))
 		})
 	}
@@ -119,23 +136,88 @@ func (s *StoreSuite) TestPruneSurvivesInterruptedKeyRemoval() {
 	s.Equal(uint64(1), s.admit("new").Session.Seq)
 }
 
-func (s *StoreSuite) TestPlainHashRecordsExpireWithoutMatchingNewAdmissions() {
-	s.store = s.openWith(Limits{MaxConcurrent: 2})
-	legacy := s.create()
-	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(canaryKey)))
-	data := s.keyJSON(hash, legacy.ID, s.clock)
-	s.Require().NoError(s.store.keys.WriteFile(fileName(hash), []byte(data), fileMode))
-	fresh := s.admit(canaryKey)
-	s.False(fresh.Existing)
-	s.NotEqual(legacy.ID, fresh.Session.ID)
+func (s *StoreSuite) TestOldKeyLayoutRefusedOnOpenAndDuringOperations() {
+	s.admit("current")
+	name := s.writePlainHashRecord()
+	s.Require().NoError(s.store.keys.WriteFile(".tmp-9", nil, fileMode))
+	before := s.poolSnapshot()
+	s.assertOpenRefusesKeyLayout(name)
+	_, retryErr := s.store.Admit("current")
+	_, admitErr := s.store.Admit(canaryKey)
+	_, listErr := s.store.List()
+	_, pruneErr := s.store.PruneKeys()
+	for _, err := range []error{retryErr, admitErr, listErr, pruneErr} {
+		s.assertKeyLayoutError(err, name)
+	}
+	s.Equal(before, s.poolSnapshot())
+}
 
-	s.move(legacy.ID, StateQueued, StateReclaiming, StateDeleted)
-	s.clock = s.clock.Add(KeyRetention)
-	removed, err := s.store.PruneKeys()
+func (s *StoreSuite) TestOldKeyLayoutWithoutSecretIsNotModified() {
+	name := s.writePlainHashRecord()
+	s.Require().NoError(s.store.keys.WriteFile(".tmp-9", nil, fileMode))
+	s.Require().NoError(s.lock.root.Remove(keySecretName))
+	s.Require().NoError(s.lock.root.Remove(sessionsName))
+	before := s.poolSnapshot()
+	s.assertOpenRefusesKeyLayout(name)
+	s.Equal(before, s.poolSnapshot())
+	s.NoFileExists(filepath.Join(s.layout.Dir(), keySecretName))
+}
+
+func (s *StoreSuite) TestMissingSecretWithExistingKeysIsRefused() {
+	for label, name := range map[string]string{
+		"current record": s.keyFile("current"),
+		"non-temp entry": ".tmp-foreign",
+	} {
+		s.Run(label, func() {
+			data := s.keyJSON(s.keyDigest("current"), reservedID, s.clock)
+			s.Require().NoError(s.store.keys.WriteFile(name, []byte(data), fileMode))
+			s.Require().NoError(s.lock.root.Remove(keySecretName))
+			defer func() {
+				s.Require().NoError(s.store.keys.Remove(name))
+				s.Require().NoError(s.lock.root.WriteFile(keySecretName, s.store.secret, fileMode))
+			}()
+			before := s.poolSnapshot()
+			s.assertOpenRefusesKeyLayout(name)
+			s.Equal(before, s.poolSnapshot())
+			s.NoFileExists(filepath.Join(s.layout.Dir(), keySecretName))
+		})
+	}
+}
+
+func (s *StoreSuite) TestEmptyKeysWithoutSecretCreatesOwnerOnlySecret() {
+	root := s.lock.root
+	s.Require().NoError(root.Remove(keySecretName))
+	s.Require().NoError(s.store.keys.WriteFile(".tmp-9", nil, fileMode))
+	s.store = s.open()
+	s.Empty(dirNames(s, s.layout.KeysDir()))
+	info, err := root.Stat(keySecretName)
 	s.Require().NoError(err)
-	s.Equal(1, removed)
-	s.Equal([]string{s.keyFile(canaryKey)}, dirNames(s, s.layout.KeysDir()))
-	s.Equal(fresh.Session, s.admit(canaryKey).Session)
+	s.Equal(os.FileMode(0o600), info.Mode().Perm())
+	s.Equal(int64(32), info.Size())
+}
+
+func (s *StoreSuite) writePlainHashRecord() string {
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(canaryKey)))
+	stamp, err := s.clock.MarshalJSON()
+	s.Require().NoError(err)
+	data := fmt.Sprintf(`{"v":1,"hash":%q,"session":%q,"created":%s}`, hash, reservedID, stamp)
+	name := fileName(hash)
+	s.Require().NoError(s.store.keys.WriteFile(name, []byte(data), fileMode))
+	return name
+}
+
+func (s *StoreSuite) assertOpenRefusesKeyLayout(name string) {
+	got, err := OpenStore(s.dir, storePool, s.lock, Limits{MaxConcurrent: 1})
+	s.assertKeyLayoutError(err, name)
+	s.Nil(got)
+}
+
+func (s *StoreSuite) assertKeyLayoutError(err error, name string) {
+	const guidance = "pool store uses the old key layout or is missing key-secret; " +
+		"remove the keys/ directory after confirming no session still needs its idempotency key, then restart the pool"
+	s.Require().ErrorIs(err, ErrKeyLayout)
+	s.EqualError(err, fmt.Sprintf("keys: %q: %s", name, guidance))
+	s.NotContains(err.Error(), canaryKey)
 }
 
 func (s *StoreSuite) TestPruneSessionsKeepsAnyRemainingKeyReference() {

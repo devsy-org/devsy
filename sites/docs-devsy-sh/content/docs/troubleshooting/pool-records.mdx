@@ -7,4 +7,16 @@ The pool store refuses unexpected entries with a message such as `sessions: unex
 
 Inspect the named entry in the corresponding directory under the pool directory. The store never deletes an unexpected entry. Remove it by hand only after confirming it is not a pool record, then restart the pool.
 
-Idempotency key records live in `keys/` under HMAC names. Keep the pool's `key-secret` file private. Do not copy or delete it while the records matter. Deleting the secret orphans the old keys, which then expire under the normal retention rules.
+### Idempotency key secret
+
+Idempotency key records live in `keys/` under HMAC names. The secret is `key-secret` in the pool directory, with mode `0600`. The store creates it when the pool directory is first opened with no key records. Keep it for the life of the pool. The store never rotates it automatically. Keep it private and out of shared backups.
+
+### Old key layout or missing secret
+
+Deleting `key-secret` while key records exist makes the store refuse to open. It also refuses old key records. Only regular `.tmp-<digits>` files are ignored when checking whether `keys/` is empty. The error starts with `keys: "<entry>":` and ends with:
+
+```text
+pool store uses the old key layout or is missing key-secret; remove the keys/ directory after confirming no session still needs its idempotency key, then restart the pool
+```
+
+Stop the pool and confirm no session still needs its idempotency key. Remove `keys/` to reset the key records, then restart the pool. The store recreates `keys/` and creates a new secret only if `key-secret` is missing.

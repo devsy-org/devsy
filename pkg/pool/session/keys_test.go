@@ -123,7 +123,7 @@ func (s *StoreSuite) TestCreateSkipsIDReservedByKey() {
 func (s *StoreSuite) TestNewIDsFailClosedWhenUnrelatedKeyIsInvalid() {
 	s.store = s.openWith(Limits{MaxConcurrent: 2})
 	name := s.keyFile("alpha")
-	s.Require().NoError(s.store.keys.WriteFile(name, []byte(`{"v":1}`), fileMode))
+	s.Require().NoError(s.store.keys.WriteFile(name, []byte(`{"v":2}`), fileMode))
 	before := s.poolSnapshot()
 	created, err := s.store.create()
 	s.Require().ErrorIs(err, errInvalidKeyRecord)
@@ -170,7 +170,7 @@ func (s *StoreSuite) TestAdmitRefusesNoncanonicalKeyRecords() {
 	other := strings.Repeat("0", 64)
 	canonical := s.keyJSON(hash, reservedID, s.clock)
 	for label, data := range map[string]string{
-		"duplicate":  strings.Replace(canonical, `"v":1`, `"v":1,"v":1`, 1),
+		"duplicate":  strings.Replace(canonical, `"v":2`, `"v":2,"v":2`, 1),
 		"case":       strings.Replace(canonical, `"hash"`, `"Hash"`, 1),
 		"wrong hash": s.keyJSON(other, reservedID, s.clock),
 		"foreign ID": s.keyJSON(hash, "p-pool-other-aaaaaaaaaa", s.clock),
@@ -236,13 +236,20 @@ func (s *StoreSuite) TestMovedKeysDirectoryRefusesOperationsAndOpenRefusesSymlin
 }
 
 func (s *StoreSuite) TestOpenStoreRemovesOnlyRegularNumberedTempsFromKeys() {
+	const foreign = ".tmp-abc"
 	root := s.store.keys
 	s.Require().NoError(root.WriteFile(".tmp-1", nil, fileMode))
-	s.Require().NoError(root.WriteFile(".tmp-abc", nil, fileMode))
-	s.Require().NoError(root.Symlink(".tmp-abc", ".tmp-2"))
+	s.Require().NoError(root.WriteFile(foreign, nil, fileMode))
+	s.Require().NoError(root.Symlink(foreign, ".tmp-2"))
 	s.Require().NoError(root.Mkdir(".tmp-3", dirMode))
+	_, err := OpenStore(s.dir, storePool, s.lock, Limits{MaxConcurrent: 1})
+	s.Require().ErrorIs(err, errUnexpectedEntry)
+	s.Equal([]string{".tmp-1", ".tmp-2", ".tmp-3", foreign}, dirNames(s, s.layout.KeysDir()))
+	for _, name := range []string{".tmp-2", ".tmp-3", foreign} {
+		s.Require().NoError(root.Remove(name))
+	}
 	s.open()
-	s.Equal([]string{".tmp-2", ".tmp-3", ".tmp-abc"}, dirNames(s, s.layout.KeysDir()))
+	s.Empty(dirNames(s, s.layout.KeysDir()))
 }
 
 func (s *StoreSuite) keyDigest(key string) string {
@@ -261,5 +268,5 @@ func (s *StoreSuite) writeReservation(key string, created time.Time) {
 func (s *StoreSuite) keyJSON(hash, id string, created time.Time) string {
 	stamp, err := created.MarshalJSON()
 	s.Require().NoError(err)
-	return fmt.Sprintf(`{"v":1,"hash":%q,"session":%q,"created":%s}`, hash, id, stamp)
+	return fmt.Sprintf(`{"v":2,"hash":%q,"session":%q,"created":%s}`, hash, id, stamp)
 }

@@ -61,7 +61,7 @@ type Store struct {
 }
 
 // OpenStore opens or creates the sessions and keys directories of the locked
-// pool, loads the key secret, and indexes capacity under the lock. It removes
+// pool, validates the key layout, and indexes capacity under the lock. It removes
 // regular files named .tmp-<digits> in the pool and record directories. dir
 // must be the locked pool's sessions directory. Neither record directory may
 // be a symlink. The caller closes the Store.
@@ -87,18 +87,16 @@ func OpenStore(dir, pool string, lock *Lock, lim Limits) (*Store, error) {
 }
 
 func openLockedStore(lock *Lock, pool string, lim Limits) (*Store, error) {
-	root, err := openStoreRoot(lock.root, sessionsName)
-	if err != nil {
-		return nil, err
-	}
 	keys, err := openStoreRoot(lock.root, keysName)
 	if err != nil {
-		_ = root.Close()
 		return nil, err
 	}
-	store := &Store{lock: lock, root: root, keys: keys, pool: pool, now: time.Now, limits: lim}
+	store := &Store{lock: lock, keys: keys, pool: pool, now: time.Now, limits: lim}
 	if err := store.prepare(); err != nil {
-		_ = store.Close()
+		_ = keys.Close()
+		if store.root != nil {
+			_ = store.root.Close()
+		}
 		return nil, err
 	}
 	return store, nil
@@ -125,7 +123,7 @@ func (s *Store) List() ([]Session, error) {
 		return nil, err
 	}
 	defer unlock()
-	if _, err := recordNames(s.keys, keysName); err != nil {
+	if _, err := s.keyRecords(); err != nil {
 		return nil, err
 	}
 	return s.list()
@@ -171,14 +169,21 @@ func (s *Store) CountReclaimAttempt(id string) (Session, error) {
 }
 
 func (s *Store) prepare() error {
-	if err := removeStrayTemps(s.lock.root); err != nil {
-		return err
-	}
-	secret, err := openKeySecret(s.lock.root)
+	secret, err := s.openKeySecret()
 	if err != nil {
 		return err
 	}
 	s.secret = secret
+	root, err := openStoreRoot(s.lock.root, sessionsName)
+	if err != nil {
+		return err
+	}
+	s.root = root
+	for _, dir := range []*os.Root{s.lock.root, s.keys, s.root} {
+		if err := removeStrayTemps(dir); err != nil {
+			return err
+		}
+	}
 	if err := syncRoot(s.lock.root); err != nil {
 		return fmt.Errorf("sync pool directory: %w", err)
 	}
@@ -193,7 +198,11 @@ func (s *Store) create() (Session, error) {
 		return Session{}, err
 	}
 	defer unlock()
-	id, err := s.freshID()
+	records, err := s.keyRecords()
+	if err != nil {
+		return Session{}, err
+	}
+	id, err := s.freshID(records)
 	if err != nil {
 		return Session{}, err
 	}
@@ -210,11 +219,11 @@ func (s *Store) create() (Session, error) {
 
 // freshID picks an ID no session file or key record holds. The key directory
 // is synced first, so a record a crash could still restore is never reused.
-func (s *Store) freshID() (string, error) {
-	reserved, err := s.reservedIDs()
-	if err != nil {
+func (s *Store) freshID(records []keyRecord) (string, error) {
+	if err := syncRoot(s.keys); err != nil {
 		return "", err
 	}
+	reserved := reservedIDs(records)
 	for range idAttempts {
 		id, err := NewID(s.pool)
 		if err != nil {
@@ -234,19 +243,12 @@ func (s *Store) freshID() (string, error) {
 	return "", ErrExists
 }
 
-func (s *Store) reservedIDs() (map[string]struct{}, error) {
-	if err := syncRoot(s.keys); err != nil {
-		return nil, err
-	}
-	records, err := s.keyRecords()
-	if err != nil {
-		return nil, err
-	}
+func reservedIDs(records []keyRecord) map[string]struct{} {
 	reserved := make(map[string]struct{}, len(records))
 	for _, record := range records {
 		reserved[record.Session] = struct{}{}
 	}
-	return reserved, nil
+	return reserved
 }
 
 func (s *Store) createQueued(id string, now time.Time, seq uint64) (Session, error) {

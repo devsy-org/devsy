@@ -56,28 +56,31 @@ func (s *Store) Admit(key string) (Admission, error) {
 	if _, err := s.capacity(); err != nil {
 		return Admission{}, err
 	}
-	if _, err := recordNames(s.keys, keysName); err != nil {
-		return Admission{}, err
-	}
-	now := s.now().UTC()
-	record, err := s.loadKey(hash)
-	if errors.Is(err, ErrNotFound) {
-		return s.reserve(keyRecord{Hash: hash}, now)
-	}
+	records, err := s.keyRecords()
 	if err != nil {
 		return Admission{}, err
 	}
-	return s.retryAdmission(record, now)
+	now := s.now().UTC()
+	for _, record := range records {
+		if record.Hash == hash {
+			return s.retryAdmission(record, now, records)
+		}
+	}
+	return s.reserve(keyRecord{Hash: hash}, now, records)
 }
 
-func (s *Store) retryAdmission(record keyRecord, now time.Time) (Admission, error) {
+func (s *Store) retryAdmission(
+	record keyRecord,
+	now time.Time,
+	records []keyRecord,
+) (Admission, error) {
 	sess, expired, err := s.keySession(record, now)
 	var seq uint64
 	switch {
 	case err != nil:
 		return Admission{}, err
 	case expired:
-		return s.reserve(record, now)
+		return s.reserve(record, now, records)
 	case sess.ID == "":
 		seq, err = s.admissionSeq()
 		if err != nil {
@@ -99,17 +102,17 @@ func (s *Store) retryAdmission(record keyRecord, now time.Time) (Admission, erro
 	return Admission{Session: sess, Existing: true}, nil
 }
 
-func (s *Store) reserve(previous keyRecord, now time.Time) (Admission, error) {
+func (s *Store) reserve(previous keyRecord, now time.Time, records []keyRecord) (Admission, error) {
 	seq, err := s.admissionSeq()
 	if err != nil {
 		return Admission{}, err
 	}
-	id, err := s.freshID()
+	id, err := s.freshID(records)
 	if err != nil {
 		return Admission{}, err
 	}
 	// The key must survive a crash before the session is published.
-	record := keyRecord{V: schemaVersion, Hash: previous.Hash, Session: id, Created: now}
+	record := keyRecord{V: keySchemaVersion, Hash: previous.Hash, Session: id, Created: now}
 	if err := s.writeKey(record, previous.Session != ""); err != nil {
 		return Admission{}, err
 	}

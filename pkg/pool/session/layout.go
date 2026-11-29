@@ -111,21 +111,18 @@ func openStoreRoot(pool *os.Root, name string) (*os.Root, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open %s directory: %w", name, err)
 	}
-	if err := prepareStoreRoot(pool, root, name); err != nil {
+	if err := checkStoreRoot(pool, root, name); err != nil {
 		_ = root.Close()
 		return nil, err
 	}
 	return root, nil
 }
 
-func prepareStoreRoot(pool, root *os.Root, name string) error {
+func checkStoreRoot(pool, root *os.Root, name string) error {
 	if !inPool(pool, root, name) {
 		return errStoreMoved
 	}
-	if err := checkRoot(root); err != nil {
-		return err
-	}
-	return removeStrayTemps(root)
+	return checkRoot(root)
 }
 
 func ensureStoreDir(pool *os.Root, name string) error {
