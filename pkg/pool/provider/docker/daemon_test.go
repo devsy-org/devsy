@@ -49,6 +49,7 @@ type object struct {
 	image    string
 	starts   int
 	began    int
+	exited   bool
 }
 
 // daemon is an in-memory Docker that rejects any command or flag the
@@ -341,7 +342,8 @@ func (d *daemon) inspectSidecar(id string) ([]byte, error) {
 		return nil, errNoSuchObject
 	}
 	in := sidecarState{ID: id}
-	in.State.Running = o.began != 0
+	in.State.Running = o.began != 0 && !o.exited
+	in.State.Status = simulatedStatus(o)
 	networks := make(map[string]containerEndpoint)
 	for _, id := range []string{o.network, o.outbound} {
 		if n, ok := d.find(kindNetwork, id); ok {
@@ -349,7 +351,7 @@ func (d *daemon) inspectSidecar(id string) ([]byte, error) {
 			if in.State.Running {
 				endpoint = containerEndpoint{
 					NetworkID: n.id,
-					IPAddress: strings.TrimSuffix(n.subnet, "0.0/16") + "0.2",
+					IPAddress: simulatedEndpointAddress(n.subnet, o.starts),
 				}
 			}
 			networks[n.name] = endpoint
@@ -357,6 +359,21 @@ func (d *daemon) inspectSidecar(id string) ([]byte, error) {
 	}
 	in.NetworkSettings.Networks = networks
 	return json.Marshal([]sidecarState{in})
+}
+
+func simulatedStatus(o object) string {
+	switch {
+	case o.exited:
+		return "exited"
+	case o.began != 0:
+		return "running"
+	default:
+		return "created"
+	}
+}
+
+func simulatedEndpointAddress(subnet string, starts int) string {
+	return strings.TrimSuffix(subnet, "0.0/16") + "0." + strconv.Itoa(starts+1)
 }
 
 func (d *daemon) connect(kind string, args []string) ([]byte, error) {
@@ -410,6 +427,7 @@ func (d *daemon) start(kind string, args []string) ([]byte, error) {
 	for i, o := range d.objs {
 		if o.kind == kind && o.id == args[1] {
 			d.objs[i].starts++
+			d.objs[i].exited = false
 			if o.began == 0 {
 				d.beganSeq++
 				d.objs[i].began = d.beganSeq

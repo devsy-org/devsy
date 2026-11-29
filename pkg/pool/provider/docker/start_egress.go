@@ -114,6 +114,10 @@ func (p *Provider) startSidecar(
 	if state.State.Running {
 		return nil
 	}
+	if state.State.Status != "created" {
+		return fmt.Errorf("%w: sidecar cannot restart from state %q; reclaim the session",
+			provider.ErrEnforcerUnavailable, state.State.Status)
+	}
 	if err := p.prepareSidecarStart(ctx, s, state, nets); err != nil {
 		return err
 	}
@@ -129,7 +133,10 @@ type sidecarState struct {
 	State           containerRunState
 }
 
-type containerRunState struct{ Running bool }
+type containerRunState struct {
+	Running bool
+	Status  string
+}
 
 func (p *Provider) inspectSidecar(ctx context.Context, id string) (sidecarState, []byte, error) {
 	raw, err := p.docker.Run(ctx, nounContainer, "inspect", "--", id)
