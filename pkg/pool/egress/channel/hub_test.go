@@ -82,7 +82,9 @@ func TestHubOpenFailuresLeaveNoRegistrationOrSocket(t *testing.T) {
 		&sinkStub{},
 	)
 	require.ErrorContains(t, err, "longer than")
-	require.ErrorIs(t, hub.Wait(t.Context(), "session"), errSessionNotOpen)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+	defer cancel()
+	require.ErrorIs(t, hub.Wait(ctx, "session"), errSessionNotOpen)
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	require.Empty(t, entries)

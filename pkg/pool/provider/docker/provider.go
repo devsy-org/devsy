@@ -153,6 +153,8 @@ func (p *Provider) List(ctx context.Context, pool string) ([]provider.Resource, 
 }
 
 // Reclaim removes the pool's containers, then its networks, for one session.
+// It removes stale event sockets and leaves live sockets for their channel to
+// close. Close the channel before Reclaim when reusing the session.
 func (p *Provider) Reclaim(ctx context.Context, pool, sessionID string) error {
 	if err := checkPool(ctx, pool); err != nil {
 		return err

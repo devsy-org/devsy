@@ -195,6 +195,49 @@ func (s *ProviderSuite) TestReclaimRemovesStaleEventSocketAndAllowsOpen() {
 	s.openEvents(hub, &spec, make(eventSink, 1))
 }
 
+func (s *ProviderSuite) TestReclaimLeavesLiveEventsChannelForClose() {
+	hub, spec := s.setupEventsHub(), egressTestSpec()
+	ch := s.openEvents(hub, &spec, make(eventSink, 1))
+	ctx, cancel := context.WithTimeout(s.T().Context(), readyTestLimit)
+	defer cancel()
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
+	s.Zero(s.d.count())
+	s.NoFileExists(s.p.configPath(scope{pool: spec.Pool, session: spec.Session}))
+	s.Require().FileExists(ch.Socket())
+
+	unready, stop := context.WithTimeout(ctx, 30*time.Millisecond)
+	defer stop()
+	s.Require().ErrorIs(hub.Wait(unready, spec.Session), context.DeadlineExceeded)
+	s.sendReadyLine(ch.Socket(), hubReadyLine)
+	s.Require().NoError(hub.Wait(ctx, spec.Session))
+	s.Require().NoError(ch.Close())
+	s.Equal(channel.ServerStats{}, ch.Stats())
+	s.NoFileExists(ch.Socket())
+	s.DirExists(filepath.Dir(ch.Socket()))
+	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
+	s.NoDirExists(filepath.Dir(ch.Socket()))
+}
+
+func (s *ProviderSuite) TestReclaimLeavesSocketWhenProbePermissionDenied() {
+	if os.Geteuid() == 0 {
+		s.T().Skip("root can connect regardless of socket mode")
+	}
+	hub, spec := s.setupEventsHub(), egressTestSpec()
+	ch := s.openEvents(hub, &spec, make(eventSink, 1))
+	s.Require().NoError(os.Chmod(ch.Socket(), 0))
+	conn, err := net.DialTimeout("unix", ch.Socket(), socketProbeTimeout)
+	if err == nil {
+		s.Require().NoError(conn.Close())
+		s.T().Skip("this OS permits connecting regardless of socket mode")
+	}
+	s.Require().ErrorIs(err, os.ErrPermission)
+	ctx, cancel := context.WithTimeout(s.T().Context(), readyTestLimit)
+	defer cancel()
+	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
+	s.FileExists(ch.Socket())
+}
+
 func (s *ProviderSuite) TestReclaimRefusesUnexpectedFileInSocketDir() {
 	_, spec := s.setupEventsHub(), egressTestSpec()
 	socket := s.leaveStaleEventSocket(spec)
@@ -216,6 +259,33 @@ func (s *ProviderSuite) TestReclaimRefusesNonSocketAtEventsPath() {
 	s.Require().NoError(os.WriteFile(path, []byte("keep"), 0o600))
 	s.ErrorContains(s.p.Reclaim(s.T().Context(), spec.Pool, spec.Session), "not a Unix socket")
 	s.FileExists(path)
+}
+
+func (s *ProviderSuite) TestReclaimRefusesSymlinkAtEventsPath() {
+	_, spec := s.setupEventsHub(), egressTestSpec()
+	link := s.leaveStaleEventSocket(spec)
+	target := filepath.Join(shortEgressDir(s.T()), "target.sock")
+	s.Require().NoError(os.Rename(link, target))
+	s.Require().NoError(os.Symlink(target, link))
+	s.ErrorContains(s.p.Reclaim(s.T().Context(), spec.Pool, spec.Session), "not a Unix socket")
+	dest, err := os.Readlink(link)
+	s.Require().NoError(err)
+	s.Equal(target, dest)
+	info, err := os.Lstat(target)
+	s.Require().NoError(err)
+	s.Equal(os.ModeSocket, info.Mode().Type())
+}
+
+func (s *ProviderSuite) TestReclaimRefusesDirectoryAtEventsPath() {
+	_, spec := s.setupEventsHub(), egressTestSpec()
+	path, err := s.p.EventsSocketPath(spec.Pool, spec.Session)
+	s.Require().NoError(err)
+	s.Require().NoError(os.MkdirAll(path, 0o700))
+	keep := filepath.Join(path, "keep")
+	s.Require().NoError(os.WriteFile(keep, nil, 0o600))
+	s.ErrorContains(s.p.Reclaim(s.T().Context(), spec.Pool, spec.Session), "not a Unix socket")
+	s.DirExists(path)
+	s.FileExists(keep)
 }
 
 func (s *ProviderSuite) setupEventsHub() *channel.Hub {

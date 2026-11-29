@@ -23,8 +23,7 @@ type Hub struct {
 	open   map[string]*Channel
 }
 
-// Channel serves one session's events until Close, even if Reclaim unlinks
-// its socket. Close before Reclaim when reusing the session.
+// Channel serves one session's events until Close.
 type Channel struct {
 	hub      *Hub
 	session  string
@@ -47,6 +46,7 @@ func NewHub(logger *slog.Logger) *Hub {
 // Open starts the event server at socketPath, inside a private directory
 // managed by the caller. The session is only used as a registry key.
 // Open before Spawn and Start. Close before Reclaim when reusing the session.
+// Reclaim only removes stale sockets and leaves live sockets for Close.
 func (h *Hub) Open(session, socketPath string, sink Sink) (*Channel, error) {
 	if session == "" {
 		return nil, errors.New("egress session is empty")
@@ -69,7 +69,7 @@ func (h *Hub) Open(session, socketPath string, sink Sink) (*Channel, error) {
 		_ = listener.Close()
 		return nil, fmt.Errorf("stat egress channel socket: %w", err)
 	}
-	// Reclaim may unlink the socket first. Do not let the listener unlink a replacement.
+	// The listener must not unlink a replacement socket.
 	listener.(*net.UnixListener).SetUnlinkOnClose(false)
 	ctx, cancel := context.WithCancel(context.Background())
 	ch := &Channel{
@@ -99,7 +99,8 @@ func (c *Channel) Socket() string { return c.path }
 func (c *Channel) Stats() ServerStats { return c.server.Stats() }
 
 // Close unregisters the channel, stops its server, and removes its socket.
-// It does not remove the caller's directory.
+// Reclaim only removes stale sockets and leaves live sockets for Close.
+// Close before Reclaim when reusing the session. Close leaves the caller's directory.
 func (c *Channel) Close() error {
 	c.once.Do(func() {
 		c.hub.mu.Lock()
