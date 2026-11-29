@@ -85,9 +85,9 @@ func (c *collector) hostPath(src, field string) {
 }
 
 func (c *collector) resolved(src, field string) {
-	real, err := c.resolve(src)
+	target, err := c.resolve(src)
 	switch {
-	case err == nil && exposesDaemon(real):
+	case err == nil && exposesDaemon(target):
 		c.add(ReasonDockerSocket, field)
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		c.add(ReasonMount, field)
