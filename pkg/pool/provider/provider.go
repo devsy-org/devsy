@@ -126,6 +126,8 @@ type Provider interface {
 	// shell, stdin or TTY. It requires the pool's lock and refuses foreign or
 	// unlabelled containers. A non-zero exit or command timeout is a result.
 	// A caller cancellation is an error. Invalid requests run nothing.
+	// A timeout or a cancellation can leave the command running in the
+	// workspace, so the caller reclaims the session when that matters.
 	Exec(ctx context.Context, pool, session string, req ExecRequest) (ExecResult, error)
 
 	// Reclaim removes every resource with both LabelPool and LabelSession
