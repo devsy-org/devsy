@@ -2,17 +2,20 @@ package docker
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"fmt"
+	"io"
 	"os/exec"
 	"slices"
-	"sync"
 
 	hostdocker "github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/pkg/stdcopy"
 )
+
+var openExecClient = newExecClient
 
 // StreamRequest holds the engine command, environment and output limits.
 type StreamRequest struct {
@@ -33,16 +36,14 @@ type StreamRunner interface {
 func (CLI) RunStream(
 	ctx context.Context, id string, req StreamRequest,
 ) (result provider.ExecResult, err error) {
-	cli, err := newExecClient(ctx)
+	cli, err := openExecClient(ctx)
 	if err != nil {
 		return provider.ExecResult{}, err
 	}
-	closeClient := sync.OnceValue(cli.Close)
-	// Closing the transport also interrupts an attach that has not yet upgraded.
-	stop := context.AfterFunc(ctx, func() { _ = closeClient() })
+	stop := context.AfterFunc(ctx, func() { _ = cli.Abort() })
+	defer stop()
 	defer func() {
-		stop()
-		closeErr := closeClient()
+		closeErr := closeExecClient(ctx, cli)
 		if closeErr != nil {
 			result.ExitCode = 0
 			err = errors.Join(err, closeErr)
@@ -52,6 +53,13 @@ func (CLI) RunStream(
 		}
 	}()
 	return runEngineExec(ctx, cli, id, req)
+}
+
+func closeExecClient(ctx context.Context, cli *hostdocker.Client) error {
+	if ctx.Err() != nil {
+		return cli.Abort()
+	}
+	return cli.Close()
 }
 
 func newExecClient(ctx context.Context) (*hostdocker.Client, error) {
@@ -121,7 +129,7 @@ func readExecOutput(
 	defer stop()
 	out := &tailBuffer{limit: provider.ClampExecOutputCap(req.MaxStdout)}
 	stderr := &tailBuffer{limit: provider.ClampExecOutputCap(req.MaxStderr)}
-	_, err := stdcopy.StdCopy(out, stderr, attached.Reader)
+	err := copyExecFrames(attached.Reader, out, stderr)
 	result := provider.ExecResult{
 		Stdout: out.bytes(), StdoutTruncated: out.truncated,
 		Stderr: stderr.bytes(), StderrTruncated: stderr.truncated,
@@ -133,6 +141,45 @@ func readExecOutput(
 		return result, &CommandError{Command: "exec stream", Err: err}
 	}
 	return result, nil
+}
+
+const execFrameHeaderSize = 8
+
+func copyExecFrames(src io.Reader, stdout, stderr io.Writer) error {
+	var header [execFrameHeaderSize]byte
+	for {
+		n, err := io.ReadFull(src, header[:])
+		if errors.Is(err, io.EOF) {
+			if n == 0 {
+				return nil
+			}
+			return io.ErrUnexpectedEOF
+		}
+		if err != nil {
+			return err
+		}
+		dst, err := execFrameWriter(header[0], stdout, stderr)
+		if err != nil {
+			return err
+		}
+		if _, err := io.CopyN(dst, src, int64(binary.BigEndian.Uint32(header[4:]))); err != nil {
+			if errors.Is(err, io.EOF) {
+				return io.ErrUnexpectedEOF
+			}
+			return err
+		}
+	}
+}
+
+func execFrameWriter(kind byte, stdout, stderr io.Writer) (io.Writer, error) {
+	switch kind {
+	case 0, 1:
+		return stdout, nil
+	case 2:
+		return stderr, nil
+	default:
+		return nil, fmt.Errorf("unexpected Docker exec stream type %d", kind)
+	}
 }
 
 // tailBuffer uses a ring once full, so a long stream never moves the retained

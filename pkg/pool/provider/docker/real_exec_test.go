@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -73,13 +74,29 @@ func (s *RealExecSuite) TestExitCodeAndStreamTails() {
 }
 
 func (s *RealExecSuite) TestTimeout() {
-	start := time.Now()
+	runner := &timedExecRunner{}
+	s.p = newLocked(runner)
 	result := s.exec(provider.ExecRequest{
 		Argv: []string{"sh", "-c", "printf started; sleep 20"}, Timeout: 3 * time.Second,
 	})
 	s.True(result.TimedOut)
 	s.Equal("started", string(result.Stdout))
-	s.Less(time.Since(start), 10*time.Second)
+	s.T().Logf("timeout-to-return: %s", runner.overrun)
+	s.Less(runner.overrun, 2*time.Second)
+}
+
+type timedExecRunner struct {
+	CLI
+	overrun time.Duration
+}
+
+func (r *timedExecRunner) RunStream(
+	ctx context.Context, id string, req StreamRequest,
+) (provider.ExecResult, error) {
+	deadline, _ := ctx.Deadline()
+	result, err := r.CLI.RunStream(ctx, id, req)
+	r.overrun = time.Since(deadline)
+	return result, err
 }
 
 func (s *RealExecSuite) TestLiteralArgvAndEnvOverrideAndUnset() {

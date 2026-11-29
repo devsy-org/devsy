@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	hostdocker "github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
@@ -63,6 +64,29 @@ func (s *ProviderSuite) TestExecRefusesRemoteDockerContextBeforeDaemonAccess() {
 	s.Require().Len(calls, before+1)
 	s.Equal([]string{nounContext, verbInspect, flagFormat}, calls[before][:3])
 	s.Zero(s.d.execClients)
+}
+
+func (s *ProviderSuite) TestRemoteGuardDoesNotOpenTheRealEngineClient() {
+	spec, _ := s.startExecWorkspace()
+	t := s.T()
+	t.Setenv("DOCKER_HOST", "tcp://127.0.0.1:2375")
+	t.Setenv("DOCKER_CONTEXT", "")
+	original := openExecClient
+	t.Cleanup(func() { openExecClient = original })
+	opens := 0
+	openExecClient = func(context.Context) (*hostdocker.Client, error) {
+		opens++
+		return nil, errInjected
+	}
+	s.p.docker = struct {
+		Runner
+		StreamRunner
+	}{s.d, CLI{}}
+
+	req := provider.ExecRequest{Argv: []string{noopCommand}}
+	_, err := s.p.Exec(t.Context(), spec.Pool, spec.Session, req)
+	s.ErrorIs(err, provider.ErrEgressUnsupported)
+	s.Zero(opens)
 }
 
 func (s *ProviderSuite) TestExecAllowsLocalDockerHostAndContext() {
