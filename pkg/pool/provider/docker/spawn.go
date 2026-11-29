@@ -21,6 +21,8 @@ const (
 	nounImage        = "image"
 	verbImageInspect = "inspect"
 	flagPullNever    = "--pull=never"
+	flagLabel        = "--label"
+	flagNetwork      = "--network"
 	settleDelay      = 250 * time.Millisecond
 )
 
@@ -28,9 +30,8 @@ const (
 // session's objects are gone. A later Reclaim finishes the job.
 var ErrReclaimIncomplete = errors.New("session resources may remain")
 
-// Spawn creates the session's internal network and a workspace container on
-// it. The container is created, not started: it only holds the labels and the
-// network until the enforcer exists. If any step fails or ctx ends after
+// Spawn creates the internal network and either the workspace or its
+// enforcer, without starting it. If any step fails or ctx ends after
 // something was created, every object labelled for the session is removed
 // before Spawn returns, using a context that ignores the cancel.
 //
@@ -49,14 +50,14 @@ func (p *Provider) Spawn(ctx context.Context, spec provider.Spec) error {
 	if err := provider.CheckImage(spec.Image); err != nil {
 		return err
 	}
-	if spec.Egress != nil {
-		return p.refuseEgress(spec)
-	}
 	unlock, err := p.locks.lock(ctx, spec.Session)
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	if spec.Egress != nil {
+		return p.spawnEnforced(ctx, spec)
+	}
 	if err := p.prepare(ctx, spec); err != nil {
 		return err
 	}
@@ -68,6 +69,13 @@ func (p *Provider) Spawn(ctx context.Context, spec provider.Spec) error {
 
 // prepare refuses an existing session and makes sure the image is local.
 func (p *Provider) prepare(ctx context.Context, spec provider.Spec) error {
+	if err := p.refuseExisting(ctx, spec); err != nil {
+		return err
+	}
+	return p.ensureImage(ctx, spec.Image)
+}
+
+func (p *Provider) refuseExisting(ctx context.Context, spec provider.Spec) error {
 	existing, err := p.find(ctx, kinds, scope{pool: spec.Pool, session: spec.Session})
 	if err != nil {
 		return err
@@ -75,7 +83,7 @@ func (p *Provider) prepare(ctx context.Context, spec provider.Spec) error {
 	if len(existing) > 0 {
 		return provider.ErrExists
 	}
-	return p.ensureImage(ctx, spec.Image)
+	return nil
 }
 
 // ensureImage pulls the image when the daemon does not have it, so a cold pull
@@ -126,7 +134,11 @@ func (p *Provider) step(ctx, run context.Context, args []string) ([]byte, error)
 func (p *Provider) rollback(ctx context.Context, spec provider.Spec) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.bound)
 	defer cancel()
-	if err := p.sweepUntilQuiet(ctx, spec.Pool, spec.Session); err != nil {
+	if err := p.sweepUntilQuiet(
+		ctx,
+		scope{pool: spec.Pool, session: spec.Session},
+		kinds,
+	); err != nil {
 		return fmt.Errorf(
 			"rollback of session %s: %w",
 			spec.Session,
@@ -136,14 +148,14 @@ func (p *Provider) rollback(ctx context.Context, spec provider.Spec) error {
 	return nil
 }
 
-func (p *Provider) sweepUntilQuiet(ctx context.Context, pool, session string) error {
+func (p *Provider) sweepUntilQuiet(ctx context.Context, s scope, ks []kind) error {
 	quiet := 0
 	for quiet < 2 {
-		n, err := p.reclaim(ctx, pool, session)
+		removed, err := p.reclaimKinds(ctx, s, ks)
 		if err != nil {
 			return err
 		}
-		if n > 0 {
+		if removed.count > 0 {
 			quiet = 0
 		} else {
 			quiet++
@@ -170,6 +182,9 @@ func sleep(ctx context.Context, d time.Duration) error {
 
 func networkCreateArgs(spec provider.Spec) []string {
 	args := []string{kindNetwork, verbCreate, "--internal"}
+	if spec.Egress != nil {
+		args = append(args, "--opt", optGateway+"="+isolated, flagLabel, enforcedLabel+"=true")
+	}
 	args = append(args, labelArgs(spec)...)
 	return append(args, "--", resourcePrefix+spec.Session)
 }

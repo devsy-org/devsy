@@ -242,13 +242,13 @@ func (r *scriptedRunner) Run(_ context.Context, spec commandSpec) error {
 	return nil
 }
 
-// The six path outputs must all honour the scope step, and that step must fail
+// The path outputs must all honour the scope step, and that step must fail
 // open: if it errors, its light output is empty and every job still runs.
 func (s *scopeSuite) TestWorkflowWiresScopeAndSchedule() {
 	workflow, err := readWorkflow()
 	s.Require().NoError(err)
 
-	s.Equal(6, strings.Count(workflow, "steps.scope.outputs.light != 'true'"))
+	s.Equal(7, strings.Count(workflow, "steps.scope.outputs.light != 'true'"))
 	s.Contains(workflow, "go run ./hack/ci scope")
 	s.Contains(
 		workflow,

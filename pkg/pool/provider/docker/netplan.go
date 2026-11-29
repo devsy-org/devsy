@@ -18,6 +18,8 @@ const (
 	iccDisabled = "false"
 	optICC      = "com.docker.network.bridge.enable_icc"
 	optMasq     = "com.docker.network.bridge.enable_ip_masquerade"
+	optGateway  = "com.docker.network.bridge.gateway_mode_ipv4"
+	isolated    = "isolated"
 	driverNet   = "bridge"
 	proxyPort   = 3128
 )
@@ -32,6 +34,10 @@ func bridgeName(pool string) string {
 // default-address-pools setting in the daemon config.
 var ErrNoAddressSpace = errors.New(
 	"docker has no address pool left for another network; widen default-address-pools in the daemon config",
+)
+
+var errIsolationOptions = errors.New(
+	"enforced session network must have only isolated IPv4 gateway mode",
 )
 
 // netInfo is the part of docker network inspect the network plan reads.
@@ -82,25 +88,37 @@ func parseNetwork(raw []byte) (netInfo, error) {
 // more than one, or with IPv6 is refused, because the address plan assumes a
 // single IPv4 range.
 func (n netInfo) subnet() (subnet, error) {
+	return n.ipv4Subnet(false)
+}
+
+func (n netInfo) ipv4Subnet(allowNoGateway bool) (subnet, error) {
 	if n.IPv6 {
 		return subnet{}, errors.New("network has IPv6 enabled")
 	}
 	if len(n.IPAM.Config) != 1 {
 		return subnet{}, fmt.Errorf("network has %d subnets, want 1", len(n.IPAM.Config))
 	}
-	return n.IPAM.Config[0].parse()
+	return n.IPAM.Config[0].parse(allowNoGateway)
 }
 
-func (c ipamConfig) parse() (subnet, error) {
+func (c ipamConfig) parse(allowNoGateway bool) (subnet, error) {
 	prefix, err := netip.ParsePrefix(c.Subnet)
 	if err != nil || !prefix.Addr().Is4() || prefix != prefix.Masked() {
 		return subnet{}, errors.New("network subnet is not a canonical IPv4 CIDR")
 	}
-	gw, err := netip.ParseAddr(c.Gateway)
-	if err != nil || !gw.Is4() || !prefix.Contains(gw) {
-		return subnet{}, errors.New("network gateway is not inside its subnet")
+	gw, err := parseGateway(c.Gateway, prefix, allowNoGateway)
+	return subnet{prefix: prefix, gateway: gw}, err
+}
+
+func parseGateway(value string, prefix netip.Prefix, allowNoGateway bool) (netip.Addr, error) {
+	if allowNoGateway && value == "" {
+		return netip.Addr{}, nil
 	}
-	return subnet{prefix: prefix, gateway: gw}, nil
+	gw, err := netip.ParseAddr(value)
+	if err != nil || !gw.Is4() || !prefix.Contains(gw) {
+		return netip.Addr{}, errors.New("network gateway is not inside its subnet")
+	}
+	return gw, nil
 }
 
 // checkBridge verifies a network is the pool's shared outbound bridge: it
@@ -167,7 +185,12 @@ func (n netInfo) checkBridgeIdentity(pool string) error {
 	return nil
 }
 
-func (p *Provider) inspectSessionNet(ctx context.Context, uid string, s scope) (netInfo, error) {
+func (p *Provider) inspectSessionNet(
+	ctx context.Context,
+	uid string,
+	s scope,
+	enforced bool,
+) (netInfo, error) {
 	raw, err := p.docker.Run(ctx, kindNetwork, "inspect", "--format", "{{json .}}", "--", uid)
 	if err != nil {
 		return netInfo{}, err
@@ -179,11 +202,11 @@ func (p *Provider) inspectSessionNet(ctx context.Context, uid string, s scope) (
 	if n.ID != uid {
 		return netInfo{}, errors.New("session network identity does not match")
 	}
-	return n, n.checkInternal(s.pool, s.session)
+	return n, n.checkInternal(s.pool, s.session, enforced)
 }
 
 // checkInternal verifies a session network before it is used for egress.
-func (n netInfo) checkInternal(pool, id string) error {
+func (n netInfo) checkInternal(pool, id string, enforced bool) error {
 	if err := n.checkInternalIdentity(pool, id); err != nil {
 		return err
 	}
@@ -192,11 +215,22 @@ func (n netInfo) checkInternal(pool, id string) error {
 		return errors.New("session network is not a plain local bridge")
 	case !n.Internal:
 		return errors.New("session network is not internal")
-	case len(n.Options) != 0:
+	}
+	if err := n.checkInternalOptions(enforced); err != nil {
+		return err
+	}
+	_, err := n.ipv4Subnet(enforced)
+	return err
+}
+
+func (n netInfo) checkInternalOptions(enforced bool) error {
+	switch {
+	case enforced && (len(n.Options) != 1 || n.Options[optGateway] != isolated):
+		return errIsolationOptions
+	case !enforced && len(n.Options) != 0:
 		return errors.New("session network has unexpected options")
 	}
-	_, err := n.subnet()
-	return err
+	return nil
 }
 
 func (n netInfo) checkInternalIdentity(pool, id string) error {
@@ -269,12 +303,11 @@ func bindAddress(a netip.Addr) string {
 // own interface networks. The result is sorted and has no duplicates.
 func alwaysDeny(sessionNets []subnet, bridge subnet) []string {
 	seen := map[netip.Prefix]bool{}
-	add := func(p netip.Prefix) { seen[p] = true }
-	add(bridge.prefix)
-	add(netip.PrefixFrom(bridge.gateway, 32))
-	for _, s := range sessionNets {
-		add(s.prefix)
-		add(netip.PrefixFrom(s.gateway, 32))
+	for _, n := range append(slices.Clone(sessionNets), bridge) {
+		seen[n.prefix] = true
+		if n.gateway.IsValid() {
+			seen[netip.PrefixFrom(n.gateway, 32)] = true
+		}
 	}
 	out := make([]string, 0, len(seen))
 	for p := range seen {

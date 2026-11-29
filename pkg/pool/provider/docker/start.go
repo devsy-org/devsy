@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/session"
@@ -16,10 +17,13 @@ func notWorkspace(r provider.Resource) bool {
 	return labelled && role != provider.RoleWorkspace
 }
 
-// Start starts the session's workspace container. Docker accepts a start of a
-// container that already runs, which is what makes Start idempotent. It takes
-// the session lock, so it never runs against a Spawn or Reclaim of the same
-// session.
+func isEnforced(r provider.Resource) bool {
+	return strings.EqualFold(r.Labels[enforcedLabel], egressEnabled)
+}
+
+func isEnforcer(r provider.Resource) bool { return r.Kind == kindSidecar && isEnforced(r) }
+
+// Start starts the session's workspace after its enforcer, if present.
 func (p *Provider) Start(ctx context.Context, pool, sessionID string) error {
 	if err := checkPool(ctx, pool); err != nil {
 		return err
@@ -32,18 +36,36 @@ func (p *Provider) Start(ctx context.Context, pool, sessionID string) error {
 		return err
 	}
 	defer unlock()
-	found, err := p.find(ctx, kinds[:1], scope{pool: pool, session: sessionID})
+	s := scope{pool: pool, session: sessionID}
+	found, err := p.find(ctx, kinds[:1], s)
 	if err != nil {
 		return err
 	}
+	if i := slices.IndexFunc(found, isEnforcer); i >= 0 {
+		return p.startEnforced(ctx, s, found[i], found)
+	}
+	return p.startWorkspaces(ctx, s, found)
+}
+
+func (p *Provider) startWorkspaces(ctx context.Context, s scope, found []provider.Resource) error {
 	found = slices.DeleteFunc(found, notWorkspace)
 	if len(found) == 0 {
 		return provider.ErrNotFound
 	}
 	for _, r := range found {
-		if _, err := p.docker.Run(ctx, nounContainer, verbStart, "--", r.UID); err != nil {
-			return fmt.Errorf("start workspace of session %s: %w", sessionID, err)
+		if isEnforced(r) {
+			return provider.ErrEnforcerUnavailable
 		}
+		if err := p.startWorkspace(ctx, s, r.UID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *Provider) startWorkspace(ctx context.Context, s scope, id string) error {
+	if _, err := p.docker.Run(ctx, nounContainer, verbStart, "--", id); err != nil {
+		return fmt.Errorf("start workspace of session %s: %w", s.session, err)
 	}
 	return nil
 }

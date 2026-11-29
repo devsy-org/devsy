@@ -149,19 +149,19 @@ func (s *NetplanSuite) TestInternalNetworkIdentityAndSettings() {
 		n.Labels = labelsFor(pool, id)
 		return n
 	}
-	s.Require().NoError(good().checkInternal(pool, id))
+	s.Require().NoError(good().checkInternal(pool, id, false))
 	for name, mutate := range internalMutations() {
 		s.Run(name, func() {
 			n := good()
 			mutate(&n)
-			s.Error(n.checkInternal(pool, id))
+			s.Error(n.checkInternal(pool, id, false))
 		})
 	}
 	s.Run("foreign session", func() {
 		n := good()
 		const foreignID = "p-b-abcdefghij"
 		n.Name, n.Labels[provider.LabelSession] = resourcePrefix+foreignID, foreignID
-		s.Error(n.checkInternal(pool, foreignID))
+		s.Error(n.checkInternal(pool, foreignID, false))
 	})
 }
 
@@ -186,6 +186,36 @@ func internalMutations() map[string]func(*netInfo) {
 		"invalid subnet":        func(n *netInfo) { n.IPAM.Config[0].Subnet = "bad" },
 		"wrong gateway":         func(n *netInfo) { n.IPAM.Config[0].Gateway = "1.2.3.4" },
 	}
+}
+
+func (s *NetplanSuite) TestIsolatedInternalNetworkOptionsAndIPAM() {
+	const pool, id = "a", "p-a-abcdefghij"
+	n := s.parse(sessionNetOK)
+	n.Name, n.Scope, n.Labels = resourcePrefix+id, scopeLocal, labelsFor(pool, id)
+	s.ErrorContains(n.checkInternal(pool, id, true), "only isolated IPv4 gateway mode")
+	n.Options = map[string]string{optGateway: isolated, optICC: "false"}
+	s.ErrorContains(n.checkInternal(pool, id, true), "only isolated IPv4 gateway mode")
+	n.Options = map[string]string{optGateway: "routed"}
+	s.ErrorContains(n.checkInternal(pool, id, true), "only isolated IPv4 gateway mode")
+	n.Options[optGateway] = isolated
+	s.NoError(n.checkInternal(pool, id, true))
+	s.Error(n.checkInternal(pool, id, false))
+	n.IPv6 = true
+	s.ErrorContains(n.checkInternal(pool, id, true), "IPv6 enabled")
+	n.IPv6 = false
+	n.IPAM.Config[0].Gateway = "1.2.3.4"
+	s.ErrorContains(n.checkInternal(pool, id, true), "gateway is not inside")
+	n.IPAM.Config[0].Gateway = ""
+	s.Require().NoError(n.checkInternal(pool, id, true))
+	sub, err := n.ipv4Subnet(true)
+	s.Require().NoError(err)
+	s.False(sub.gateway.IsValid())
+	s.Require().Contains(alwaysDeny([]subnet{sub}, testBridgeSubnet()), sub.prefix.String())
+	s.NotContains(alwaysDeny([]subnet{sub}, testBridgeSubnet()), "invalid Prefix")
+}
+
+func testBridgeSubnet() subnet {
+	return subnet{netip.MustParsePrefix("172.31.0.0/16"), netip.MustParseAddr("172.31.0.1")}
 }
 
 func (s *NetplanSuite) TestSubnetRefusesWhatTheAddressPlanCannotUse() {

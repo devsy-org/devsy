@@ -23,19 +23,24 @@ func (p *Provider) ensureBridge(ctx context.Context, pool string) (subnet, error
 
 // withBridge holds the lock from verification through use. A caller must only
 // report a missing network when it can safely retry with a replacement.
-func (p *Provider) withBridge(ctx context.Context, pool string, use func(netInfo) error) error {
+func (p *Provider) withBridge(
+	ctx context.Context, pool string, use func(netInfo) error, onFailure ...func(error) error,
+) error {
 	unlock, err := p.lockBridge(ctx, pool)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if err := p.useBridge(ctx, pool, use); !missingBridge(err) {
-		return err
+	err = p.useBridge(ctx, pool, use)
+	if missingBridge(err) {
+		if err = ctx.Err(); err == nil {
+			err = p.useBridge(ctx, pool, use)
+		}
 	}
-	if err := ctx.Err(); err != nil {
-		return err
+	if err != nil && len(onFailure) > 0 {
+		return onFailure[0](err)
 	}
-	return p.useBridge(ctx, pool, use)
+	return err
 }
 
 func (p *Provider) useBridge(ctx context.Context, pool string, use func(netInfo) error) error {

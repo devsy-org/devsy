@@ -1,0 +1,229 @@
+//go:build !windows
+
+package docker
+
+import (
+	"net/netip"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/devsy-org/devsy/pkg/pool/provider"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	leakProbeName    = "leak-probe.devsy-pool-dns.test"
+	controlProbeName = "control-probe.devsy-pool-dns.test"
+)
+
+func TestRealInternalGatewayIsolation(t *testing.T) {
+	h := newRealDocker(t)
+	pool := realPool(t)
+	control := provider.Spec{Pool: pool, Session: newRealSession(t, pool), Image: testImage}
+	proof := control
+	proof.Session = newRealSession(t, pool)
+	proof.Egress = &provider.EgressSpec{}
+	normal := realSessionNetwork(t, h, control)
+	isolated := realSessionNetwork(t, h, proof)
+	normalIP, err := normal.subnet()
+	require.NoError(t, err)
+	isolatedIP, err := isolated.ipv4Subnet(true)
+	require.NoError(t, err)
+
+	listener := h.startHTTPProbe(t, "host", "", 48374)
+	h.expectHTTPProbe(t, listener, "127.0.0.1", 48374)
+	normalWS := h.createGatewayWorkspace(t, control, normal.ID)
+	h.expectHTTPProbe(t, normalWS, normalIP.gateway.String(), 48374)
+	t.Logf("default internal gateway %s reaches the host listener", normalIP.gateway)
+
+	peer := h.startHTTPProbe(t, isolated.ID, proof.Session, 48375)
+	isolatedWS := h.createGatewayWorkspace(t, proof, isolated.ID)
+	peerAddr := h.must(t, nounContainer, verbInspect, flagFormat,
+		"{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", "--", peer)
+	h.expectHTTPProbe(t, isolatedWS, peerAddr, 48375)
+	h.assertGatewayUnreachable(t, listener, isolatedWS, isolatedIP)
+	h.assertNoHostNeighbor(t, isolatedWS, isolatedIP.prefix, peerAddr)
+	h.assertNoExternalDNS(t, isolatedWS)
+}
+
+func (h *realDocker) assertNoExternalDNS(t *testing.T, workspace string) {
+	t.Helper()
+	if os.Getenv(requireNative) == "1" {
+		require.True(t, h.nativeLinux(t), "native Linux Docker daemon required")
+	}
+	// The trailing dot stops the host's search domain from being appended.
+	out, err := h.run(t, time.Minute, nounContainer, "exec", "--", workspace, "sh", "-c",
+		`nslookup -type=A -timeout=2 -retry=1 pool-peer. 2>&1; echo "rc=$?"`)
+	require.NoError(t, err, out)
+	require.Contains(t, out, "rc=0", out)
+	h.assertExternalLookupFails(t, workspace)
+	h.assertDNSLeakProbeFails(t, workspace)
+	control := h.startHTTPProbe(t, "bridge", "", 48376)
+	out, err = h.run(t, time.Minute, nounContainer, "exec", "--", control,
+		"nslookup", "-type=A", "-timeout=2", "-retry=1", "example.com")
+	if os.Getenv(requireNative) == "1" {
+		require.NoError(t, err, "a default bridge workspace must resolve external names: %s", out)
+	}
+	t.Logf("external lookup control (default bridge): err=%v", err)
+	t.Logf("default bridge DNS capture probe: %s", h.lookupDNSProbe(t, control, controlProbeName))
+}
+
+func (h *realDocker) assertExternalLookupFails(t *testing.T, workspace string) {
+	t.Helper()
+	out, err := h.run(t, time.Minute, nounContainer, "exec", "--", workspace, "sh", "-c",
+		`nslookup -type=A -timeout=2 -retry=1 example.com 2>&1; echo "rc=$?"`)
+	require.NoError(t, err, out)
+	require.Regexp(t, `SERVFAIL|REFUSED`, out, "the resolver must answer with a failure")
+	require.NotContains(t, out, "rc=0", out)
+	t.Logf("isolated workspace cannot resolve example.com: %s", out)
+}
+
+func (h *realDocker) assertDNSLeakProbeFails(t *testing.T, workspace string) {
+	t.Helper()
+	probe := h.lookupDNSProbe(t, workspace, leakProbeName)
+	require.Regexp(t, `(?m)^rc=[1-9][0-9]*$`, probe, "isolated DNS capture probe must fail")
+	require.Regexp(t, `SERVFAIL|REFUSED|NXDOMAIN`, probe, "the resolver must answer with a failure")
+	t.Logf("isolated workspace DNS capture probe: %s", probe)
+}
+
+func (h *realDocker) lookupDNSProbe(t *testing.T, workspace, name string) string {
+	t.Helper()
+	out, err := h.run(t, time.Minute, nounContainer, "exec", "--", workspace, "sh", "-c",
+		`command -v nslookup >/dev/null || exit 127
+		nslookup -type=A -timeout=2 -retry=1 "$1" 2>&1
+		printf '\nrc=%s\n' "$?"`, "sh", name+".")
+	require.NoError(t, err, out)
+	return out
+}
+
+func (h *realDocker) assertNoHostNeighbor(
+	t *testing.T,
+	workspace string,
+	prefix netip.Prefix,
+	peer string,
+) {
+	t.Helper()
+	wsIP := h.must(t, nounContainer, verbInspect, flagFormat,
+		"{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", "--", workspace)
+	for addr := prefix.Addr().Next(); prefix.Contains(addr); addr = addr.Next() {
+		if addr.String() == wsIP || addr.String() == peer {
+			continue
+		}
+		_, err := h.run(t, 3*time.Second, nounContainer, "exec", "--", workspace, "nc",
+			"-w", "1", "-z", addr.String(), "48374")
+		require.Error(t, err)
+		entry := h.must(
+			t,
+			nounContainer,
+			"exec",
+			"--",
+			workspace,
+			"ip",
+			"neigh",
+			"show",
+			"to",
+			addr.String(),
+		)
+		require.NotContains(t, entry, "lladdr")
+		t.Logf("unused on-link address %s did not resolve a neighbor", addr)
+		return
+	}
+	t.Fatal("no unused address in the session subnet")
+}
+
+func realSessionNetwork(t *testing.T, h *realDocker, spec provider.Spec) netInfo {
+	t.Helper()
+	uid := h.must(t, networkCreateArgs(spec)...)
+	raw := h.must(t, kindNetwork, verbInspect, flagFormat, "{{json .}}", "--", uid)
+	n, err := parseNetwork([]byte(raw))
+	require.NoError(t, err)
+	require.NoError(t, n.checkInternal(spec.Pool, spec.Session, spec.Egress != nil))
+	return n
+}
+
+func (h *realDocker) startHTTPProbe(t *testing.T, network, id string, port int) string {
+	t.Helper()
+	name := "devsy-pool-gateway-listener-" + newRealSession(t, "probe")
+	args := []string{nounContainer, verbCreate, "--name", name, flagNetwork, network}
+	if id != "" {
+		args = append(args, flagLabel, provider.LabelSession+"="+id, "--network-alias", "pool-peer")
+	}
+	args = append(args, "--", testImage, "sh", "-ec",
+		`mkdir /www; echo pool-proof >/www/index.html; exec httpd -f -p "$1" -h /www`,
+		"sh", strconv.Itoa(port))
+	uid := h.must(t, args...)
+	h.must(t, nounContainer, verbStart, "--", uid)
+	return uid
+}
+
+func (h *realDocker) createGatewayWorkspace(
+	t *testing.T,
+	spec provider.Spec,
+	network string,
+) string {
+	t.Helper()
+	args := workspaceCreateFlags(spec, network)
+	args = append(args, "--cap-drop", "NET_RAW", flagSecurityOpt, noPrivileges,
+		"--", spec.Image, "sleep", "90")
+	id := h.must(t, args...)
+	h.must(t, nounContainer, verbStart, "--", id)
+	return id
+}
+
+func (h *realDocker) expectHTTPProbe(t *testing.T, id, address string, port int) {
+	t.Helper()
+	url := "http://" + address + ":" + strconv.Itoa(port) + "/"
+	require.Eventually(t, func() bool {
+		out, err := h.run(
+			t,
+			2*time.Second,
+			nounContainer,
+			"exec",
+			"--",
+			id,
+			"wget",
+			"-T",
+			"1",
+			"-qO-",
+			url,
+		)
+		return err == nil && out == "pool-proof"
+	}, 5*time.Second, 100*time.Millisecond, "TCP control could not reach %s", url)
+}
+
+func (h *realDocker) assertGatewayUnreachable(
+	t *testing.T,
+	listener, workspace string,
+	sub subnet,
+) {
+	t.Helper()
+	hostIPs := h.must(t, nounContainer, "exec", "--", listener, "ip", "-4", "addr")
+	for line := range strings.SplitSeq(hostIPs, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 1 && fields[0] == "inet" {
+			prefix, err := netip.ParsePrefix(fields[1])
+			require.NoError(t, err)
+			require.False(
+				t,
+				sub.prefix.Contains(prefix.Addr()),
+				"host owns address on isolated network",
+			)
+		}
+	}
+	target := sub.prefix.Addr().Next().String()
+	h.must(t, nounContainer, "exec", "--", workspace, "sh", "-ec", `
+		ip route | grep -q '^default' && exit 1
+		for port in 48374 22 80 443 2375 2376; do
+			if nc -z -w 1 "$1" "$port"; then echo "host TCP reachable on $port"; exit 1; fi
+		done
+		ip neigh
+	`, "sh", target)
+	t.Logf(
+		"isolated subnet %s: host has no address; TCP from workspace to %s blocked",
+		sub.prefix,
+		target,
+	)
+}

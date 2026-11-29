@@ -181,8 +181,8 @@ func (s *ServerSuite) TestIdleConnectionsAreClosedAndTheirSlotsReused() {
 	c, err := net.Dial("unix", path)
 	s.Require().NoError(err)
 	s.T().Cleanup(func() { _ = c.Close() })
-	_, err = c.Write([]byte(`{"t":"allow","host":"a.example.com","port":443,"seq":1}` + "\n"))
-	s.Require().NoError(err)
+	s.write(c, string(encodeReady()))
+	s.write(c, testAllowLine)
 	s.Eventually(func() bool {
 		_, a := sink.counts()
 		return a == 1
@@ -222,19 +222,55 @@ func (s *ServerSuite) TestReadyRequiresCurrentProtocol() {
 			env := s.start()
 			conn := s.dial(env)
 			s.write(conn, ready+"\n")
-			s.write(conn, `{"t":"allow","host":"old.example.com","port":443}`+"\n")
+			s.write(conn, testAllowLine)
+			s.write(conn, `{"t":"allow","host":"old.example.com","port":443,"seq":2}`+"\n")
+			s.assertNoDecisionReply(conn)
 
-			// A valid ack proves the server processed both preceding lines.
-			s.writeProbeAllow(conn)
 			select {
 			case <-env.server.Ready():
 				s.FailNow("incompatible ready marked the pool ready")
 			default:
 			}
-			s.Equal(ServerStats{Events: 1, Invalid: 2}, env.server.Stats())
+			s.Require().Eventually(func() bool {
+				return env.server.Stats() == (ServerStats{Invalid: 3})
+			}, waitFor, waitTick)
+			s.waitCounts(env, 0, 0)
+			s.write(conn, string(encodeReady()))
+			s.writeProbeAllow(conn)
+			s.Equal(ServerStats{Events: 1, Invalid: 3}, env.server.Stats())
 			s.waitCounts(env, 0, 1)
 		})
 	}
+}
+
+const testAllowLine = `{"t":"allow","host":"a.example.com","port":443,"seq":1}` + "\n"
+
+func (s *ServerSuite) TestDecisionsBeforeReadyAreDropped() {
+	env := s.start()
+	conn := s.dial(env)
+	s.write(conn, testAllowLine)
+	s.write(conn, `{"t":"deny","host":"a.example.com","port":443,"reason":"not_allowed"}`+"\n")
+	s.assertNoDecisionReply(conn)
+
+	s.write(conn, string(encodeReady()))
+	s.writeProbeAllow(conn)
+	s.Equal(ServerStats{Events: 1, Invalid: 2}, env.server.Stats())
+	s.waitCounts(env, 0, 1)
+}
+
+func (s *ServerSuite) TestReadyDoesNotAuthorizeAnotherConnection() {
+	env := s.start()
+	ready := s.dial(env)
+	s.write(ready, string(encodeReady()))
+	s.writeProbeAllow(ready)
+
+	unready := s.dial(env)
+	s.write(unready, testAllowLine)
+	s.assertNoDecisionReply(unready)
+	s.Require().Eventually(func() bool {
+		return env.server.Stats() == (ServerStats{Events: 1, Invalid: 1})
+	}, waitFor, waitTick)
+	s.waitCounts(env, 0, 1)
 }
 
 func (s *ServerSuite) TestCurrentProtocolReportsReadyOnce() {
@@ -253,6 +289,7 @@ func (s *ServerSuite) TestCurrentProtocolReportsReadyOnce() {
 func (s *ServerSuite) TestBadLinesAreCountedAndTheStreamGoesOn() {
 	env := s.start()
 	conn := s.dial(env)
+	s.write(conn, string(encodeReady()))
 	huge := strings.Repeat("a", 5*MaxLine)
 	s.write(conn, "garbage\n")
 	s.write(conn, `{"t":"allow","host":"a.example.com","port":443,"session":"x","seq":1}`+"\n")
@@ -312,7 +349,7 @@ func probeAllowAck(path string) bool {
 	}
 	defer func() { _ = conn.Close() }()
 	deadline := time.Now().Add(100 * time.Millisecond)
-	raw := []byte(`{"t":"allow","host":"d.example.com","port":443,"seq":1}` + "\n")
+	raw := append(encodeReady(), testAllowLine...)
 	if err := writeLine(conn, raw, deadline); err != nil {
 		return false
 	}
@@ -326,6 +363,7 @@ func probeAllowAck(path string) bool {
 func (s *ServerSuite) TestStopDeliversWhatWasAlreadySentAndEndsIdleReaders() {
 	env := s.start()
 	conn := s.dial(env)
+	s.write(conn, string(encodeReady()))
 	for i := range 50 {
 		s.write(
 			conn,
@@ -395,7 +433,8 @@ func (s *ServerSuite) TestAckWaitsForSinkVerdict() {
 			probe := &ackWriteProbe{Conn: local, attempt: make(chan bool, 1), sink: sink}
 			go server.read(probe)
 
-			s.write(peer, `{"t":"allow","host":"a.example.com","port":443,"seq":1}`+"\n")
+			s.write(peer, string(encodeReady()))
+			s.write(peer, testAllowLine)
 			s.releaseSink(sink, probe.attempt)
 			raw, err := bufio.NewReader(peer).ReadBytes('\n')
 			s.Require().NoError(err)
@@ -493,6 +532,13 @@ func (s *ServerSuite) writeProbeAllow(conn net.Conn) {
 	raw, err := bufio.NewReader(conn).ReadBytes('\n')
 	s.Require().NoError(err)
 	s.Equal(encodeAck(1, true), raw)
+}
+
+func (s *ServerSuite) assertNoDecisionReply(conn net.Conn) {
+	s.T().Helper()
+	s.Require().NoError(conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond)))
+	_, err := conn.Read(make([]byte, 1))
+	s.Require().ErrorIs(err, os.ErrDeadlineExceeded)
 }
 
 func (s *ServerSuite) waitCounts(env *serverEnv, denials, allows int) {
