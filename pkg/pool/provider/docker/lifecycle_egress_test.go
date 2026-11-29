@@ -36,9 +36,9 @@ func (s *ProviderSuite) TestEnforcedLifecycleStartsSidecarBeforeWorkspace() {
 	s.NotEmpty(sidecar.network)
 	s.NotEmpty(sidecar.outbound)
 	s.False(s.workspaceExists(spec.Session))
-	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session))
+	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions))
 	first := s.d.inventory()
-	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session))
+	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions))
 	s.Equal(first, s.d.inventory())
 	s.True(s.workspaceExists(spec.Session))
 	s.assertRuntimeProxy(sidecar.network)
@@ -76,7 +76,7 @@ func (s *ProviderSuite) TestEnforcedStartFailsClosedAndLeavesReclaimableState() 
 	ctx := s.T().Context()
 	s.p.waitReady = func(context.Context, string) error { return errInjected }
 	s.Require().NoError(s.p.Spawn(ctx, spec))
-	err := s.p.Start(ctx, spec.Pool, spec.Session)
+	err := s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions)
 	s.ErrorIs(err, provider.ErrEnforcerUnavailable)
 	s.ErrorIs(err, errInjected)
 	s.ErrorContains(err, "sidecar did not become ready")
@@ -114,15 +114,8 @@ func (s *ProviderSuite) TestFailureToStartWorkspaceRemovesBothContainers() {
 	ctx := s.T().Context()
 	s.p.waitReady = readyImmediately
 	s.Require().NoError(s.p.Spawn(ctx, spec))
-	sidecar, ok := s.d.named(kindSidecar, resourcePrefix+spec.Session+"-sidecar")
-	s.Require().True(ok)
-	s.p.docker = interceptRunner{s.d, func(args []string) error {
-		if args[0] == nounContainer && args[1] == verbStart && args[3] != sidecar.id {
-			return errInjected
-		}
-		return nil
-	}}
-	s.ErrorIs(s.p.Start(ctx, spec.Pool, spec.Session), errInjected)
+	s.p.docker = failingWorkspaceStart{s.d, spec.Session}
+	s.ErrorIs(s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions), errInjected)
 	s.assertNetworksAndConfigRemain(spec)
 }
 
@@ -154,7 +147,7 @@ func (s *ProviderSuite) TestStartRestoresAnExternallyRemovedBridge() {
 	s.Require().NoError(err)
 	_, err = s.d.Run(ctx, kindNetwork, "rm", "--", old.ID)
 	s.Require().NoError(err)
-	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session))
+	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions))
 	replacement, err := s.p.findBridge(ctx, spec.Pool)
 	s.Require().NoError(err)
 	s.NotEqual(old.ID, replacement.ID)
@@ -382,7 +375,7 @@ func (s *ProviderSuite) TestReleaseSharedCannotRaceAnEnforcedStart() {
 		return slices.Equal(args, []string{nounContainer, verbStart, "--", enforcer.id})
 	})
 	started := make(chan error, 1)
-	go func() { started <- s.p.Start(ctx, spec.Pool, spec.Session) }()
+	go func() { started <- s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions) }()
 	<-enter
 	other := s.secondEgressProvider()
 	wait, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
@@ -458,7 +451,7 @@ func (s *ProviderSuite) TestStartUnlocksBridgeWhileWaitingForReadiness() {
 	}
 	ctx := s.T().Context()
 	s.Require().NoError(s.p.Spawn(ctx, spec))
-	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session))
+	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions))
 }
 
 func (s *ProviderSuite) TestStartDoesNotRunAnEnforcedWorkspaceWithoutItsSidecar() {
@@ -466,7 +459,7 @@ func (s *ProviderSuite) TestStartDoesNotRunAnEnforcedWorkspaceWithoutItsSidecar(
 	s.p.waitReady = readyImmediately
 	ctx := s.T().Context()
 	s.Require().NoError(s.p.Spawn(ctx, spec))
-	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session))
+	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions))
 	objs, err := s.p.List(ctx, spec.Pool)
 	s.Require().NoError(err)
 	for _, o := range objs {
@@ -474,5 +467,8 @@ func (s *ProviderSuite) TestStartDoesNotRunAnEnforcedWorkspaceWithoutItsSidecar(
 			s.Require().NoError(s.p.Delete(ctx, spec.Pool, o))
 		}
 	}
-	s.ErrorIs(s.p.Start(ctx, spec.Pool, spec.Session), provider.ErrEnforcerUnavailable)
+	s.ErrorIs(
+		s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions),
+		provider.ErrEnforcerUnavailable,
+	)
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
+	"github.com/docker/docker/api/types/container"
 )
 
 const (
@@ -26,7 +27,6 @@ const (
 	flagForce       = "--force"
 	flagNoTrunc     = "--no-trunc"
 	flagQuiet       = "--quiet"
-	flagFormat      = "--format"
 	flagVolumes     = "--volumes"
 	spaced          = "a b"
 	shellBait       = "$(id)"
@@ -52,6 +52,7 @@ type object struct {
 	starts   int
 	began    int
 	exited   bool
+	args     []string
 }
 
 // daemon is an in-memory Docker that rejects any command or flag the
@@ -80,12 +81,15 @@ type daemon struct {
 	beganSeq  int
 	// absent lists images the daemon does not hold. A pull adds them, unless
 	// pullErr is set.
-	absent      map[string]bool
-	pullErr     error
-	exec        func(context.Context) (provider.ExecResult, error)
-	execFailAt  string
-	execClients int
-	contextHost string
+	absent          map[string]bool
+	pullErr         error
+	exec            func(context.Context) (provider.ExecResult, error)
+	execFailAt      string
+	execClients     int
+	contextHost     string
+	probeRun        func(context.Context) (provider.ExecResult, error)
+	probeInspect    func(*container.InspectResponse)
+	operatingSystem string
 }
 
 type lateCreate struct {
@@ -173,6 +177,8 @@ func (d *daemon) dispatch(args []string) ([]byte, error) {
 	switch args[0] {
 	case nounContext:
 		return []byte(cmp.Or(d.contextHost, "unix:///var/run/docker.sock") + "\n"), nil
+	case "info":
+		return []byte(cmp.Or(d.operatingSystem, "Docker Engine") + "\n"), nil
 	case "version":
 		return []byte("28.0.0\n"), nil
 	}
@@ -199,6 +205,9 @@ func (d *daemon) dispatch(args []string) ([]byte, error) {
 }
 
 func (d *daemon) imageCommand(args []string) ([]byte, error, bool) {
+	if imageConfigInspect(args) {
+		return []byte(`{}`), nil, true
+	}
 	if len(args) != 4 || args[2] != "--" {
 		return nil, nil, false
 	}
@@ -210,6 +219,14 @@ func (d *daemon) imageCommand(args []string) ([]byte, error, bool) {
 		return nil, d.pull(args[3]), true
 	}
 	return nil, nil, false
+}
+
+func imageConfigInspect(args []string) bool {
+	return len(args) == 6 &&
+		slices.Equal(
+			args[:5],
+			[]string{nounImage, verbInspect, flagFormat, "{{json .Config}}", "--"},
+		)
 }
 
 func (d *daemon) imageInspect(ref string) ([]byte, error) {
@@ -309,11 +326,18 @@ func (d *daemon) inspectFormatted(kind string, args []string) ([]byte, error) {
 		if !ok {
 			return nil, errNoSuchObject
 		}
-		line, _ := json.Marshal(o.inspectDoc())
+		line, _ := json.Marshal(d.inspectObject(o))
 		out.Write(line)
 		out.WriteString("\n")
 	}
 	return []byte(out.String()), nil
+}
+
+func (d *daemon) inspectObject(o object) any {
+	if o.kind == kindWorkspace && isEnforced(provider.Resource{Labels: o.labels}) {
+		return d.enforcedInspect(o)
+	}
+	return o.inspectDoc()
 }
 
 func (o object) inspectDoc() any {
@@ -565,8 +589,9 @@ func (d *daemon) inventory() []provider.Resource {
 }
 
 func (o object) resourceKind() string {
-	if o.kind == kindWorkspace && o.labels[provider.LabelRole] == provider.RoleSidecar {
-		return kindSidecar
+	if role := o.labels[provider.LabelRole]; o.kind == kindWorkspace &&
+		(role == kindSidecar || role == kindProbe) {
+		return role
 	}
 	return o.kind
 }
@@ -622,7 +647,7 @@ func (d *daemon) create(kind string, args []string) ([]byte, error) {
 		if _, ok := d.find(kindNetwork, c.network); !ok {
 			return nil, errNoSuchObject
 		}
-		o.network, o.image = c.network, c.operand
+		o.network, o.image, o.args = c.network, c.operand, slices.Clone(args)
 	}
 	if slices.ContainsFunc(
 		d.objs,
@@ -651,7 +676,7 @@ func parseCreate(kind string, args []string) (createArgs, error) {
 		}
 	}
 	if i >= len(args)-1 ||
-		(i != len(args)-2 && c.labels[provider.LabelRole] != provider.RoleSidecar) {
+		(i != len(args)-2 && c.labels[provider.LabelRole] == provider.RoleWorkspace) {
 		return c, fmt.Errorf("create needs one operand after --, got %v", args)
 	}
 	c.operand = args[i+1]
@@ -715,7 +740,7 @@ func (c *createArgs) applyBooleanFlag(kind, flag string) bool {
 
 func hardenedFlagWidth(flag string) int {
 	switch flag {
-	case "--read-only", "--privileged=false":
+	case "--read-only", "--privileged=false", "--no-healthcheck":
 		return 1
 	case "--cap-drop", flagSecurityOpt, "--ipc", "--user", "--pids-limit", "--memory", "--cpus",
 		"--tmpfs", flagEnv, "--restart", "--mount", "--entrypoint", "--network-alias":

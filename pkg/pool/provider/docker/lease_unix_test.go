@@ -47,7 +47,7 @@ func (s *ProviderSuite) TestSharedEventsProbeDoesNotAuthorizeStart() {
 	s.Require().NoError(err)
 	defer l.release()
 
-	err = s.p.Start(ctx, spec.Pool, spec.Session)
+	err = s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions)
 	s.ErrorIs(err, provider.ErrEnforcerUnavailable)
 	s.ErrorContains(err, "events channel was not opened with OpenEventsChannel")
 }
@@ -63,7 +63,7 @@ func (s *ProviderSuite) TestExclusiveEventsOwnerPassesSharedProbe() {
 	defer cancel()
 	s.Require().NoError(s.p.Spawn(ctx, spec))
 	s.sendReadyLine(ch.Socket(), hubReadyLine)
-	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session))
+	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions))
 }
 
 func (s *ProviderSuite) TestSharedEventsProbeBlocksReclaimAndOpen() {

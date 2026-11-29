@@ -395,7 +395,7 @@ container create --name devsy-pool-SESSION-sidecar
 --mount type=bind,source=SOCKET,target=/events.sock,readonly
 --env HTTP_PROXY --env http_proxy --env HTTPS_PROXY --env https_proxy --env NO_PROXY --env no_proxy
 --env ALL_PROXY --env all_proxy --env FTP_PROXY --env ftp_proxy
---entrypoint devsy -- SIDECAR internal egress-proxy --config /egress.json`
+--entrypoint /devsy -- SIDECAR internal egress-proxy --config /egress.json`
 
 const wantWorkspaceArgv = `
 container create --name devsy-pool-SESSION-workspace

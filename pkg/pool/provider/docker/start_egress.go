@@ -13,16 +13,32 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 )
 
-func (p *Provider) startEnforced(
-	ctx context.Context, s scope, enforcer provider.Resource, found []provider.Resource,
-) error {
+type enforcedStart struct {
+	scope   scope
+	sidecar provider.Resource
+	found   []provider.Resource
+	policy  provider.PolicyRecorder
+}
+
+func (p *Provider) startEnforced(ctx context.Context, start enforcedStart) error {
+	s := start.scope
 	if err := p.requireEventsLease(s); err != nil {
 		return err
 	}
-	err := p.startThroughEnforcer(ctx, s, enforcer, found)
-	if err == nil {
-		return nil
+	if start.sidecar.Name != resourcePrefix+s.session+"-sidecar" {
+		return provider.ErrEnforcerUnavailable
 	}
+	if len(start.found) != 1 {
+		return p.existingEnforcedWorkspace(ctx, start)
+	}
+	network, err := p.prepareEnforcedStart(ctx, start)
+	if err != nil {
+		return p.rollbackEnforcedStart(ctx, s, err)
+	}
+	return p.verifyAndStart(ctx, start, network)
+}
+
+func (p *Provider) rollbackEnforcedStart(ctx context.Context, s scope, err error) error {
 	if isPreflight(err) {
 		return err
 	}
@@ -34,58 +50,65 @@ func (p *Provider) startEnforced(
 	return err
 }
 
-func (p *Provider) startThroughEnforcer(
-	ctx context.Context, s scope, enforcer provider.Resource, found []provider.Resource,
-) error {
+func (p *Provider) prepareEnforcedStart(
+	ctx context.Context, start enforcedStart,
+) (workspaceNetwork, error) {
+	if err := p.checkLocalDaemon(ctx); err != nil {
+		return workspaceNetwork{}, preflightError{unsupportedEgress(err)}
+	}
 	if p.waitReady == nil {
-		return provider.ErrEnforcerUnavailable
+		return workspaceNetwork{}, provider.ErrEnforcerUnavailable
 	}
-	if enforcer.Name != resourcePrefix+s.session+"-sidecar" || len(found) > 2 {
-		return fmt.Errorf(
-			"%w: unexpected enforced session containers",
-			provider.ErrEnforcerUnavailable,
-		)
-	}
+	s := start.scope
 	network, err := p.startNetwork(ctx, s)
 	if err != nil {
-		return errors.Join(provider.ErrEnforcerUnavailable, err)
+		return workspaceNetwork{}, errors.Join(provider.ErrEnforcerUnavailable, err)
 	}
-	nets, err := p.startSidecarOnBridge(ctx, s, enforcer.UID, network)
+	nets, err := p.startSidecarOnBridge(ctx, s, start.sidecar.UID, network)
 	if err != nil {
-		return err
+		return workspaceNetwork{}, err
 	}
 	if err := p.awaitReady(ctx, s); err != nil {
-		return err
+		return workspaceNetwork{}, err
 	}
-	addr, err := p.runningSidecarAddress(ctx, enforcer.UID, nets)
-	if err != nil {
-		return err
-	}
-	spec := provider.Spec{Pool: s.pool, Session: s.session, Image: enforcer.Labels[workspaceImage]}
-	return p.startEnforcedWorkspace(ctx, spec, found, workspaceNetwork{network.ID, addr})
+	addr, err := p.runningSidecarAddress(ctx, start.sidecar.UID, nets)
+	return workspaceNetwork{id: network.ID, addr: addr, info: network}, err
 }
 
 type workspaceNetwork struct {
 	id   string
 	addr netip.Addr
+	info netInfo
 }
 
-func (p *Provider) startEnforcedWorkspace(
-	ctx context.Context, spec provider.Spec, found []provider.Resource, network workspaceNetwork,
-) error {
-	i := slices.IndexFunc(found, func(r provider.Resource) bool {
-		return !notWorkspace(r) && r.Labels[enforcedLabel] == egressEnabled
-	})
-	if i >= 0 {
-		return p.startWorkspace(ctx, scope{pool: spec.Pool, session: spec.Session}, found[i].UID)
+func (p *Provider) existingEnforcedWorkspace(ctx context.Context, start enforcedStart) error {
+	state, _, err := p.inspectSidecar(ctx, start.sidecar.UID)
+	if err != nil {
+		return err
 	}
-	if len(found) != 1 {
-		return fmt.Errorf(
-			"%w: unexpected workspace in enforced session",
+	if !state.State.Running {
+		err := fmt.Errorf(
+			"%w: sidecar is stopped; reclaim the session",
 			provider.ErrEnforcerUnavailable,
 		)
+		return p.rollbackEnforcedStart(ctx, start.scope, err)
 	}
-	return p.createAndStartWorkspace(ctx, spec, network.id, network.addr)
+	found := start.found
+	if len(found) == 2 {
+		i := slices.IndexFunc(found, func(r provider.Resource) bool {
+			return r.Kind == kindWorkspace && !notWorkspace(r) && isEnforced(r)
+		})
+		if i >= 0 {
+			err := p.requireRunning(ctx, found[i].UID)
+			if !errors.Is(err, provider.ErrNotRunning) {
+				return err
+			}
+		}
+	}
+	return fmt.Errorf(
+		"%w: reclaim the existing enforced session before retrying",
+		provider.ErrEnforcerUnavailable,
+	)
 }
 
 func (p *Provider) startNetwork(ctx context.Context, s scope) (netInfo, error) {
@@ -270,31 +293,4 @@ func verifiedSidecarAddress(raw []byte, network netInfo) (netip.Addr, error) {
 		return netip.Addr{}, err
 	}
 	return parseSidecarAddress(raw, network.ID, sub)
-}
-
-func (p *Provider) createAndStartWorkspace(
-	ctx context.Context, spec provider.Spec, networkID string, addr netip.Addr,
-) error {
-	if err := provider.CheckImage(spec.Image); err != nil {
-		return err
-	}
-	root, err := p.poolRoot(spec.Pool)
-	if err != nil {
-		return err
-	}
-	args, err := egressWorkspaceCreateArgs(spec, networkID, root, addr)
-	if err != nil {
-		return err
-	}
-	run, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.createBound)
-	defer cancel()
-	out, err := p.step(ctx, run, args)
-	if err != nil {
-		return err
-	}
-	id, err := parseID(out)
-	if err != nil {
-		return err
-	}
-	return p.startWorkspace(ctx, scope{pool: spec.Pool, session: spec.Session}, id)
 }

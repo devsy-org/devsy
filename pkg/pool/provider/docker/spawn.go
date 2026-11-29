@@ -198,14 +198,18 @@ func containerCreateArgs(spec provider.Spec, networkID, root string) []string {
 }
 
 func workspaceCreateFlags(spec provider.Spec, networkID, root string) []string {
+	return roleCreateFlags(spec, networkID, root, provider.RoleWorkspace)
+}
+
+func roleCreateFlags(spec provider.Spec, networkID, root, role string) []string {
 	args := []string{
 		nounContainer,
 		verbCreate,
 		"--name",
-		resourcePrefix + spec.Session + "-workspace",
+		resourcePrefix + spec.Session + "-" + role,
 	}
 	args = append(args, labelArgs(spec, root)...)
-	args = append(args, "--label", provider.LabelRole+"="+provider.RoleWorkspace)
+	args = append(args, "--label", provider.LabelRole+"="+role)
 	return append(args, "--network", networkID, flagPullNever)
 }
 

@@ -59,7 +59,7 @@ func (s *ProviderSuite) startWhileSendingReady(
 	}
 	s.Require().NoError(s.p.Spawn(ctx, spec))
 	result := make(chan error, 1)
-	go func() { result <- s.p.Start(ctx, spec.Pool, spec.Session) }()
+	go func() { result <- s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions) }()
 	select {
 	case deadline := <-waiting:
 		s.Require().False(deadline.IsZero())

@@ -55,7 +55,7 @@ func (s *ProviderSuite) TestStartKeepsTheSessionWhenTheBridgePreflightRefuses() 
 	labels[provider.LabelRoot] = root
 	s.d.add(kindNetwork, "foreign-net", labels)
 	before := s.d.inventory()
-	err = s.p.Start(ctx, spec.Pool, spec.Session)
+	err = s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions)
 	s.Require().ErrorIs(err, provider.ErrPoolRoot)
 	s.NotErrorIs(err, ErrReclaimIncomplete)
 	s.ElementsMatch(before, s.d.inventory(), "a refusal before any change sweeps nothing")
@@ -72,7 +72,7 @@ func (s *ProviderSuite) TestStartThatCannotTakeTheBridgeLockSweepsNothing() {
 	defer unlock()
 	wait, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer cancel()
-	err = s.p.Start(wait, spec.Pool, spec.Session)
+	err = s.p.Start(wait, spec.Pool, spec.Session, testStartOptions)
 	s.Require().ErrorIs(err, context.DeadlineExceeded)
 	s.NotErrorIs(err, ErrReclaimIncomplete)
 	s.ElementsMatch(before, s.d.inventory(), "a lock timeout changes nothing")
@@ -158,7 +158,7 @@ func (s *ProviderSuite) TestAnotherRootsEgressFilesSurviveARefusedReclaimAndStar
 		s.Require().NoError(os.WriteFile(path, []byte("foreign"), 0o600))
 	}
 	s.Require().ErrorIs(s.p.Reclaim(ctx, "a", id), provider.ErrPoolRoot)
-	s.Require().ErrorIs(s.p.Start(ctx, "a", id), provider.ErrPoolRoot)
+	s.Require().ErrorIs(s.p.Start(ctx, "a", id, testStartOptions), provider.ErrPoolRoot)
 	for _, path := range []string{config, socket} {
 		s.FileExists(path)
 	}

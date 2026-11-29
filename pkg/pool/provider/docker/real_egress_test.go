@@ -79,7 +79,7 @@ func TestRealEgressReadinessTimeoutReclaimsContainers(t *testing.T) {
 	ctx := t.Context()
 	require.NoError(t, p.Spawn(ctx, spec))
 	h.assertStoppedSidecar(t, p, spec)
-	err := p.Start(ctx, spec.Pool, spec.Session)
+	err := p.Start(ctx, spec.Pool, spec.Session, testStartOptions)
 	require.ErrorIs(t, err, provider.ErrEnforcerUnavailable)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.ErrorContains(

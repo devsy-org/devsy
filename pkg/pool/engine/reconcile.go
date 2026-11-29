@@ -190,7 +190,8 @@ func (e *Engine) deleteStrays(ctx context.Context, strays []provider.Orphan) (bo
 }
 
 func deleteOrder(r provider.Resource) int {
-	if r.Kind == provider.RoleWorkspace || r.Kind == provider.RoleSidecar {
+	switch r.Kind {
+	case provider.RoleWorkspace, provider.RoleSidecar, provider.RoleProbe:
 		return 0
 	}
 	return 1

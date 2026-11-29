@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,10 +19,12 @@ import (
 const (
 	kindWorkspace = provider.RoleWorkspace
 	kindSidecar   = provider.RoleSidecar
+	kindProbe     = provider.RoleProbe
 	kindNetwork   = "network"
 	nounContainer = "container"
 	idLength      = 64
 	inspectBatch  = 100
+	flagFormat    = "--format"
 )
 
 // kind is one Docker object type the provider manages. Containers go before
@@ -123,6 +126,7 @@ type scope struct {
 	pool    string
 	session string
 	id      string
+	labels  map[string]string
 }
 
 func (s scope) filters() []string {
@@ -137,10 +141,18 @@ func (s scope) filters() []string {
 	if s.id != "" {
 		add("id=" + s.id)
 	}
+	for _, name := range slices.Sorted(maps.Keys(s.labels)) {
+		add("label=" + name + "=" + s.labels[name])
+	}
 	return args
 }
 
 func (s scope) matches(r provider.Resource) bool {
+	for name, value := range s.labels {
+		if r.Labels[name] != value {
+			return false
+		}
+	}
 	return (s.pool == "" || r.Labels[provider.LabelPool] == s.pool) &&
 		(s.session == "" || r.Labels[provider.LabelSession] == s.session) &&
 		(s.id == "" || r.UID == s.id)
@@ -266,7 +278,7 @@ func checkPool(ctx context.Context, pool string) error {
 }
 
 func kindFor(name string) (kind, bool) {
-	if name == kindSidecar {
+	if name == kindSidecar || name == kindProbe {
 		return kinds[0], true
 	}
 	i := slices.IndexFunc(kinds, func(k kind) bool { return k.name == name })
@@ -356,7 +368,7 @@ func (p *Provider) filteredIDs(ctx context.Context, k kind, filters []string) ([
 func (p *Provider) inspect(ctx context.Context, k kind, ids []string) ([]provider.Resource, error) {
 	var out []provider.Resource
 	for batch := range slices.Chunk(ids, inspectBatch) {
-		args := append([]string{k.noun, "inspect", "--format", "{{json .}}", "--"}, batch...)
+		args := append([]string{k.noun, "inspect", flagFormat, "{{json .}}", "--"}, batch...)
 		raw, err := p.docker.Run(ctx, args...)
 		if err != nil {
 			return nil, err
@@ -415,8 +427,9 @@ func (in inspected) resourceKindAndLabels(k kind) (string, map[string]string) {
 		return k.name, in.Labels
 	}
 	labels := in.Config.Labels
-	if labels[provider.LabelRole] == provider.RoleSidecar {
-		return kindSidecar, labels
+	switch role := labels[provider.LabelRole]; role {
+	case kindProbe, kindSidecar:
+		return role, labels
 	}
 	return kindWorkspace, labels
 }

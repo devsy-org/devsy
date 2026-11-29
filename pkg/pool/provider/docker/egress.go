@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	// sidecarBinary is the executable the sidecar image must supply on PATH.
-	sidecarBinary    = "devsy"
+	// sidecarBinary is the executable pinned in the sidecar image.
+	sidecarBinary    = "/devsy"
 	enforcedLabel    = provider.LabelEgress
 	egressEnabled    = "true"
 	noPrivileges     = "no-new-privileges"
@@ -194,18 +194,40 @@ func egressWorkspaceCreateArgs(
 	networkID, root string,
 	addr netip.Addr,
 ) ([]string, error) {
-	if !validID(networkID) {
+	return egressContainerCreateArgs(spec, workspaceNetwork{id: networkID, addr: addr}, root,
+		egressProcess{role: provider.RoleWorkspace})
+}
+
+type egressProcess struct {
+	role string
+	argv []string
+}
+
+func egressContainerCreateArgs(
+	spec provider.Spec, network workspaceNetwork, root string, process egressProcess,
+) ([]string, error) {
+	if !validID(network.id) {
 		return nil, errors.New("egress requires a full Docker network ID")
 	}
-	args := workspaceCreateFlags(spec, networkID, root)
+	args := roleCreateFlags(spec, network.id, root, process.role)
+	args = append(args, flagLabel, enforcedLabel+"=true",
+		"--cap-drop", "NET_RAW", flagSecurityOpt, noPrivileges)
+	for _, env := range workspaceProxyEnv(network.addr) {
+		args = append(args, flagEnv, env)
+	}
+	if len(process.argv) == 0 {
+		return append(args, "--", spec.Image), nil
+	}
+	args = append(args, "--entrypoint", process.argv[0], "--no-healthcheck", "--", spec.Image)
+	return append(args, process.argv[1:]...), nil
+}
+
+func workspaceProxyEnv(addr netip.Addr) []string {
 	proxy := "http://" + bindAddress(addr)
-	return append(args,
-		"--label", enforcedLabel+"=true",
-		"--cap-drop", "NET_RAW", flagSecurityOpt, noPrivileges,
-		flagEnv, "HTTP_PROXY="+proxy, flagEnv, "HTTPS_PROXY="+proxy,
-		flagEnv, "http_proxy="+proxy, flagEnv, "https_proxy="+proxy,
-		flagEnv, "NO_PROXY=127.0.0.1,localhost,::1", flagEnv, "no_proxy=127.0.0.1,localhost,::1",
-		flagEnv, envAllProxy, flagEnv, envAllProxyLower,
-		flagEnv, "FTP_PROXY", flagEnv, "ftp_proxy", "--", spec.Image,
-	), nil
+	return []string{
+		"HTTP_PROXY=" + proxy, "HTTPS_PROXY=" + proxy,
+		"http_proxy=" + proxy, "https_proxy=" + proxy,
+		"NO_PROXY=127.0.0.1,localhost,::1", "no_proxy=127.0.0.1,localhost,::1",
+		envAllProxy, envAllProxyLower, "FTP_PROXY", "ftp_proxy",
+	}
 }
