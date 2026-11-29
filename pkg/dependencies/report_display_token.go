@@ -11,9 +11,16 @@ import (
 // when the rest is not a real secret. There is no entropy rule, because Nix
 // store and overlay hashes look random and are ordinary paths.
 var vendorTokenPrefixes = []string{
-	"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "sk-", "sk_live_", "xapp-",
-	"npm_", "AIza", "hf_",
+	"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "sk-", "sk_live_", "AIza",
 }
+
+// Issued tokens whose prefix is also an ordinary name: Hugging Face and npm
+// tokens end in a fixed run of letters and digits, so hf_transfer and
+// npm_config_cache are paths, not secrets.
+var fixedLengthTokens = []struct {
+	prefix string
+	length int
+}{{"hf_", 34}, {"npm_", 36}}
 
 func tokenShaped(path string) bool {
 	return slices.ContainsFunc(pathSegments(path), segmentCarriesCredential)
@@ -41,7 +48,39 @@ func vendorToken(text string) bool {
 			return true
 		}
 	}
-	return slackToken(text) || webToken(text) || awsKeyID(text)
+	return fixedLengthToken(text) || slackAppToken(text) || slackToken(text) ||
+		webToken(text) || awsKeyID(text)
+}
+
+func fixedLengthToken(text string) bool {
+	for _, token := range fixedLengthTokens {
+		rest, found := strings.CutPrefix(text, token.prefix)
+		if found && alphanumericRun(rest) >= token.length {
+			return true
+		}
+	}
+	return false
+}
+
+func alphanumericRun(text string) int {
+	length := 0
+	for length < len(text) && isASCIIAlphanumeric(text[length]) {
+		length++
+	}
+	return length
+}
+
+// A Slack app token reads xapp-<digits>-, which xapp-defaults does not.
+func slackAppToken(text string) bool {
+	rest, found := strings.CutPrefix(text, "xapp-")
+	if !found {
+		return false
+	}
+	digits := 0
+	for digits < len(rest) && rest[digits] >= '0' && rest[digits] <= '9' {
+		digits++
+	}
+	return digits > 0 && len(rest) > digits+1 && rest[digits] == '-'
 }
 
 // Prefixes of AWS access key and principal IDs.

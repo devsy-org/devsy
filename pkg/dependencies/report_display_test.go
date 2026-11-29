@@ -234,8 +234,8 @@ func (s *reportValidationSuite) TestEachMarkupCharacterAloneIsOmitted() {
 
 func (s *reportValidationSuite) TestVendorCredentialPrefixesAreOmitted() {
 	for _, prefix := range []string{
-		"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "sk-", "sk_live_", "xapp-",
-		"npm_", "AIza", "hf_", "xoxa-", "xoxb-", "xoxp-", "xoxr-", "xoxs-", "eyJa.b.",
+		"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "sk-", "sk_live_",
+		"AIza", "xoxa-", "xoxb-", "xoxp-", "xoxr-", "xoxs-", "eyJa.b.",
 	} {
 		for _, path := range []string{
 			"/tools/" + prefix + "x/docker", "/tools/key=" + prefix + "x/docker",
@@ -245,6 +245,50 @@ func (s *reportValidationSuite) TestVendorCredentialPrefixesAreOmitted() {
 
 			s.Empty(report.Items[0].Candidates, path)
 		}
+	}
+}
+
+func (s *reportValidationSuite) TestTokensWithOrdinaryPrefixesNeedTheirRealShape() {
+	hf := "hf_" + strings.Repeat("a1", 17)
+	npm := "npm_" + strings.Repeat("Z9", 18)
+	for _, name := range []string{hf, hf + "x", npm, npm + "x", "xapp-1-A0123-4567-abcdef", "xapp-9-x", "xapp-12-x"} {
+		for _, path := range []string{"/tools/" + name + "/docker", "/tools/key=" + name + "/docker"} {
+			report := s.formatPaths(path, "", productionReportMetadata())
+
+			s.Empty(report.Items[0].Candidates, path)
+		}
+	}
+	for _, name := range []string{
+		"hf_transfer", "npm_config_cache", "xapp-defaults", "xapp-1", "xapp-1x-", "xapp-", "xapp-a-b-c",
+		hf[:len(hf)-1], npm[:len(npm)-1], "hf_" + strings.Repeat("a", 33) + "-" + "a",
+		"npm_" + strings.Repeat("a", 35) + "_a",
+	} {
+		path := "/tools/" + name + "/docker"
+
+		report := s.formatPaths(path, path, productionReportMetadata())
+
+		s.Require().Len(report.Items[0].Candidates, 1, path)
+	}
+}
+
+func (s *reportValidationSuite) TestAWSPrefixListIsPinned() {
+	s.Equal(
+		[]string{"AKIA", "ASIA", "AIDA", "AROA", "ABIA", "ACCA", "ANPA", "ANVA", "AGPA", "APKA"},
+		awsIDPrefixes,
+	)
+}
+
+func (s *reportValidationSuite) TestNoncharactersAreOmittedAndTheirNeighboursAreNot() {
+	for _, character := range []rune{
+		0xfdd0, 0xfdef, 0xfffe, 0xffff, 0x1fffe, 0x1ffff, 0x2fffe, 0x10fffe, 0x10ffff,
+	} {
+		path := "/tools/do" + string(character) + "cker/docker"
+
+		s.False(displaySafePath(path), "%U", character)
+		s.True(noncharacter(character), "%U", character)
+	}
+	for _, character := range []rune{0xfdcf, 0xfdf0, 0xfffd, 0x10000, 0x1fffd, 0x20000, 0x10fffd} {
+		s.False(noncharacter(character), "%U", character)
 	}
 }
 

@@ -50,6 +50,8 @@ func (s *reportValidationSuite) TestUnsafeCandidatePathsAreRejectedWithoutRepair
 		"latin joiner":   "/tools/doc\u200cker",
 		"math joiner":    "/tools/\U0001d41a\u200c\U0001d428/docker",
 		"unassigned":     "/tools/a\u2065b",
+		"noncharacter":   "/tools/a\ufdd0b",
+		"plane end":      "/tools/a\U0001ffffb",
 		"specials":       "/tools/a\ufff0b",
 		"specials end":   "/tools/a\ufff8b",
 		"tag zero":       "/tools/a\U000e0000b",
