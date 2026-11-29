@@ -72,6 +72,8 @@ func (l Layout) Lock() (*Lock, error) {
 }
 
 func openPoolRoot(dir string) (*os.Root, error) {
+	_, statErr := os.Lstat(dir)
+	created := errors.Is(statErr, fs.ErrNotExist)
 	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return nil, fmt.Errorf("create pool directory: %w", err)
 	}
@@ -90,11 +92,31 @@ func openPoolRoot(dir string) (*os.Root, error) {
 		_ = root.Close()
 		return nil, errForeignLock
 	}
+	if created {
+		if err := setDirMode(root, "."); err != nil {
+			_ = root.Close()
+			return nil, fmt.Errorf("set pool directory mode: %w", err)
+		}
+	}
 	if err := checkRoot(root); err != nil {
 		_ = root.Close()
 		return nil, err
 	}
 	return root, nil
+}
+
+// setDirMode makes a directory the store just created exactly dirMode, because
+// a strict umask would otherwise leave it unwritable.
+func setDirMode(root *os.Root, name string) error {
+	d, err := root.Open(name)
+	if err != nil {
+		return err
+	}
+	err = d.Chmod(dirMode)
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 func samePoolRoot(dir string, root *os.Root, before fs.FileInfo) bool {
@@ -142,6 +164,9 @@ func makeStoreDir(pool *os.Root, name string) error {
 	if err := pool.Mkdir(name, dirMode); err != nil {
 		return fmt.Errorf("create %s directory: %w", name, err)
 	}
+	if err := setDirMode(pool, name); err != nil {
+		return fmt.Errorf("set %s directory mode: %w", name, err)
+	}
 	if err := syncRoot(pool); err != nil {
 		return fmt.Errorf("sync pool directory: %w", err)
 	}
@@ -160,6 +185,10 @@ func acquire(root *os.Root, dir string) (*Lock, error) {
 	f, err := root.OpenFile(lockName, os.O_RDWR|os.O_CREATE, fileMode)
 	if err != nil {
 		return nil, fmt.Errorf("open pool lock file: %w", err)
+	}
+	if err := f.Chmod(fileMode); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("set pool lock file mode: %w", err)
 	}
 	k, err := lockOpenFile(f, root, dir)
 	if err != nil {

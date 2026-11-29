@@ -126,22 +126,35 @@ func (s *StoreSuite) TestOpenStoreRequires0600SecretMode() {
 	s.open()
 }
 
-func (s *StoreSuite) TestKeySecretIsOwnerReadWriteUnderStrictUmask() {
+func (s *StoreSuite) TestFreshPoolWorksUnderStrictUmask() {
 	layout := s.newLayout("strict")
+	s.Require().NoError(os.MkdirAll(filepath.Dir(layout.Dir()), dirMode))
+	old := syscall.Umask(0o277)
+	s.T().Cleanup(func() { syscall.Umask(old) })
+	s.useFreshPool(layout)
+	syscall.Umask(old)
+	for _, dir := range []string{layout.Dir(), layout.SessionsDir(), layout.KeysDir()} {
+		info, err := os.Stat(dir)
+		s.Require().NoError(err)
+		s.Equal(os.FileMode(dirMode), info.Mode().Perm(), dir)
+	}
+	for _, file := range []string{lockName, keySecretName} {
+		info, err := os.Stat(filepath.Join(layout.Dir(), file))
+		s.Require().NoError(err)
+		s.Equal(os.FileMode(fileMode), info.Mode().Perm(), file)
+	}
+	s.useFreshPool(layout)
+}
+
+func (s *StoreSuite) useFreshPool(layout Layout) {
 	lock, err := layout.Lock()
 	s.Require().NoError(err)
-	s.T().Cleanup(func() { _ = lock.Release() })
-	old := syscall.Umask(0o277)
-	first, err := OpenStore(layout.SessionsDir(), "strict", lock, Limits{MaxConcurrent: 1})
-	syscall.Umask(old)
+	defer func() { _ = lock.Release() }()
+	st, err := OpenStore(layout.SessionsDir(), "strict", lock, Limits{MaxConcurrent: 1})
 	s.Require().NoError(err)
-	s.Require().NoError(first.Close())
-	info, err := lock.root.Stat(keySecretName)
+	defer func() { _ = st.Close() }()
+	_, err = st.Admit(canaryKey)
 	s.Require().NoError(err)
-	s.Equal(os.FileMode(fileMode), info.Mode().Perm())
-	again, err := OpenStore(layout.SessionsDir(), "strict", lock, Limits{MaxConcurrent: 1})
-	s.Require().NoError(err)
-	s.Require().NoError(again.Close())
 }
 
 func (s *StoreSuite) TestAdmitRefusesModeChangedAfterOpen() {
