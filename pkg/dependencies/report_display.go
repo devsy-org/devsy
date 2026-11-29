@@ -28,7 +28,8 @@ func displaySafePath(path string) bool {
 func displayRulesHold(form string) bool {
 	return !hasUnreviewedColon(form) && !hasMarkupOrLinkShape(form) &&
 		strings.IndexFunc(form, unsafeDisplayRune) == -1 &&
-		!mixesScripts(form) && !credentialShaped(form) && !tokenShaped(form)
+		!mixesScripts(form) && !misplacedJoiner(form) &&
+		!credentialShaped(form) && !tokenShaped(form)
 }
 
 // These characters build links, tags and entities in Markdown and HTML, where
@@ -94,12 +95,68 @@ func sensitiveAssignment(segment string) bool {
 // space but ASCII space and non-ASCII punctuation or symbols let two different
 // paths look alike: U+FF1A for ':' and U+2215 for '/' turn into the real
 // character under NFKC. A decomposed accent such as e plus U+0301 composes to
-// one letter, so it is not a mark here.
+// one letter, so it is not a mark here. Format characters are invisible or
+// reorder text: bidi overrides, isolates, zero-width space, the byte order
+// mark and the soft hyphen. Only U+200C stays, because Persian words need it.
 func unsafeDisplayRune(character rune) bool {
 	return unicode.In(character, unicode.Mn, unicode.Me, unicode.Co) ||
 		(unicode.Is(unicode.Zs, character) && character != ' ') ||
-		(character > unicode.MaxASCII &&
-			unicode.In(character, unicode.Sm, unicode.Sk, unicode.Po, unicode.Pd))
+		unprintableReportRune(character) ||
+		(character > unicode.MaxASCII && symbolOrFoldsToSeparator(character))
+}
+
+const zeroWidthNonJoiner = '\u200c'
+
+// Control and separator characters, format characters other than the joiner,
+// and the blank fillers that draw nothing although they are letters or
+// symbols: Hangul and Halfwidth Hangul fillers, braille blank and the object
+// replacement character.
+func unprintableReportRune(character rune) bool {
+	switch character {
+	case '\u3164', '\uffa0', '\u115f', '\u1160', '\u2800', '\ufffc':
+		return true
+	}
+	return reportControlRune(character) || unassignedIgnorable(character) ||
+		(unicode.Is(unicode.Cf, character) && character != zeroWidthNonJoiner)
+}
+
+// Default-ignorable code points that have no category of their own: U+2065,
+// U+FFF0 to U+FFF8 and the tag block, which holds U+E0000 and unassigned ones.
+// The variation selectors in between are marks that Japanese names use.
+func unassignedIgnorable(character rune) bool {
+	return character == '\u2065' || character >= '\ufff0' && character <= '\ufff8' ||
+		character >= 0xe0000 && character <= 0xe00ff || character >= 0xe01f0 && character <= 0xe0fff
+}
+
+// Inside a Latin word the joiner would make doc<U+200C>ker read as docker and
+// hide a token prefix from the byte rules, so it must sit between two letters
+// of a script other than Latin, not a mathematical letter.
+func misplacedJoiner(path string) bool {
+	runes := []rune(path)
+	for i, character := range runes {
+		if character != zeroWidthNonJoiner {
+			continue
+		}
+		if i == 0 || i == len(runes)-1 ||
+			!nonLatinLetter(runes[i-1]) || !nonLatinLetter(runes[i+1]) {
+			return true
+		}
+	}
+	return false
+}
+
+// Mathematical letters are in the common script and fold to Latin under NFKC,
+// so a letter counts only when it belongs to a script of its own.
+func nonLatinLetter(character rune) bool {
+	return unicode.IsLetter(character) && !unicode.Is(unicode.Latin, character) &&
+		!unicode.Is(unicode.Common, character) && !unicode.Is(unicode.Inherited, character)
+}
+
+// Some single symbols, such as U+2100, expand to text that holds a separator
+// when folded, so they read as a path of their own.
+func symbolOrFoldsToSeparator(character rune) bool {
+	return unicode.In(character, unicode.Sm, unicode.Sk, unicode.Po, unicode.Pd) ||
+		strings.ContainsAny(norm.NFKC.String(string(character)), "/\\")
 }
 
 // A word that mixes Latin and other letters is how a look-alike letter hides in

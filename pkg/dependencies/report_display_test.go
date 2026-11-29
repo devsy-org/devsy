@@ -234,8 +234,8 @@ func (s *reportValidationSuite) TestEachMarkupCharacterAloneIsOmitted() {
 
 func (s *reportValidationSuite) TestVendorCredentialPrefixesAreOmitted() {
 	for _, prefix := range []string{
-		"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "sk-", "AKIA", "ASIA",
-		"xoxa-", "xoxb-", "xoxp-", "xoxr-", "xoxs-", "eyJa.b.",
+		"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "sk-", "sk_live_", "xapp-",
+		"npm_", "AIza", "hf_", "xoxa-", "xoxb-", "xoxp-", "xoxr-", "xoxs-", "eyJa.b.",
 	} {
 		for _, path := range []string{
 			"/tools/" + prefix + "x/docker", "/tools/key=" + prefix + "x/docker",
@@ -245,5 +245,72 @@ func (s *reportValidationSuite) TestVendorCredentialPrefixesAreOmitted() {
 
 			s.Empty(report.Items[0].Candidates, path)
 		}
+	}
+}
+
+func (s *reportValidationSuite) TestAWSKeyIDsAreOmittedButAsiaDirectoriesStay() {
+	const tail = "ABCDEFGH12345678"
+	for _, prefix := range awsIDPrefixes {
+		for _, path := range []string{
+			"/tools/" + prefix + tail + "/docker", "/tools/key=" + prefix + tail + "x/docker",
+			`C:\tools\` + prefix + tail + `\docker.exe`,
+		} {
+			report := s.formatPaths(path, "", productionReportMetadata())
+
+			s.Empty(report.Items[0].Candidates, path)
+		}
+		for _, name := range []string{
+			prefix, prefix + "N", prefix + "PAC", prefix + tail[:15], prefix + "abcdefgh12345678",
+			prefix + "_" + tail,
+		} {
+			path := "/tools/" + name + "/docker"
+
+			report := s.formatPaths(path, path, productionReportMetadata())
+
+			s.Require().Len(report.Items[0].Candidates, 1, path)
+		}
+	}
+}
+
+// Validation refuses these first; the display rules are the second layer.
+func (s *reportValidationSuite) TestDisplayRulesOmitUnprintableCharacters() {
+	for _, character := range []string{
+		"\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067", "\u2068", "\u2069",
+		"\u200b", "\u200d", "\ufeff", "\u00ad", "\u200e", "\u2060", "\u3164", "\uffa0", "\u115f",
+		"\u1160", "\u2800", "\ufffc", "\u2028", "\u2029", "\n", "\u0085", "\u2065", "\ufff0", "\ufff8",
+		"\U000e0000", "\U000e0041", "\U000e0fff",
+	} {
+		path := "/tools/do" + character + "cker/docker"
+
+		s.False(displaySafePath(path), "%U", []rune(character)[0])
+	}
+}
+
+func (s *reportValidationSuite) TestAJoinerKeepsPersianNamesAndNothingElse() {
+	persian := "/Users/\u0645\u06cc\u200c\u062e\u0648\u0627\u0647/docker"
+
+	report := s.formatPaths(persian, persian, productionReportMetadata())
+
+	s.Require().Len(report.Items[0].Candidates, 1)
+	s.Equal(persian, report.Items[0].Candidates[0].LexicalPath)
+	for _, path := range []string{
+		"/usr/bin/doc\u200cker", "/tools/gh\u200cp_x/docker", "/tools/pass\u200cword=x/docker",
+		"/tools/AKIA\u200cABCDEFGH12345678/docker", "/tools/\u200c\u0645/docker",
+		"/tools/\u0645\u200c/docker", "/tools/\u0645\u200cd/docker", "/tools/d\u200c\u0645/docker",
+		"/tools/\u0645\u200c\u200c\u0645/docker", "/tools/1\u200c2/docker",
+		"\u200c/tools/docker", "/tools/docker\u200c", "/tools/\u0645\u200c",
+		"/tools/\U0001d41a\u200c\U0001d428/docker", "/tools/\u0645\u200c\u0300/docker",
+	} {
+		s.False(displaySafePath(path), path)
+	}
+}
+
+func (s *reportValidationSuite) TestSymbolsThatFoldToASeparatorAreOmitted() {
+	for _, character := range []string{"\u2100", "\u2101", "\u2105", "\u2106"} {
+		path := "/tools/" + character + "/docker"
+
+		report := s.formatPaths(path, "", productionReportMetadata())
+
+		s.Empty(report.Items[0].Candidates, "%U", []rune(character)[0])
 	}
 }

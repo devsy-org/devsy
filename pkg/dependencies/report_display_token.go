@@ -11,7 +11,8 @@ import (
 // when the rest is not a real secret. There is no entropy rule, because Nix
 // store and overlay hashes look random and are ordinary paths.
 var vendorTokenPrefixes = []string{
-	"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "sk-", "AKIA", "ASIA",
+	"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "sk-", "sk_live_", "xapp-",
+	"npm_", "AIza", "hf_",
 }
 
 func tokenShaped(path string) bool {
@@ -40,7 +41,31 @@ func vendorToken(text string) bool {
 			return true
 		}
 	}
-	return slackToken(text) || webToken(text)
+	return slackToken(text) || webToken(text) || awsKeyID(text)
+}
+
+// Prefixes of AWS access key and principal IDs.
+var awsIDPrefixes = []string{
+	"AKIA", "ASIA", "AIDA", "AROA", "ABIA", "ACCA", "ANPA", "ANVA", "AGPA", "APKA",
+}
+
+// An ID is one of those prefixes and 16 more capitals or digits, so a
+// directory named ASIA or ASIAN stays.
+func awsKeyID(text string) bool {
+	const idLength = 16
+	if len(text) < 4+idLength || !slices.Contains(awsIDPrefixes, text[:4]) {
+		return false
+	}
+	for i := 4; i < 4+idLength; i++ {
+		if !isUpperOrDigit(text[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func isUpperOrDigit(character byte) bool {
+	return character >= 'A' && character <= 'Z' || character >= '0' && character <= '9'
 }
 
 func slackToken(text string) bool {
