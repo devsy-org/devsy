@@ -49,13 +49,15 @@ func (h *realDocker) assertNoExternalDNS(t *testing.T, workspace string) {
 	if os.Getenv(requireNative) == "1" {
 		require.True(t, h.nativeLinux(t), "native Linux Docker daemon required")
 	}
-	out := h.must(t, nounContainer, "exec", "--", workspace, "sh", "-ec", `
-		nslookup -type=A -timeout=2 -retry=1 pool-peer >/dev/null
-		if nslookup -type=A -timeout=2 -retry=1 example.com 2>&1; then
-			echo "isolated workspace resolved an external name"
-			exit 1
-		fi
+	out, err := h.run(t, time.Minute, nounContainer, "exec", "--", workspace, "sh", "-c", `
+		nslookup -type=A -timeout=2 -retry=1 pool-peer 2>&1
+		echo "peer_rc=$?"
+		nslookup -type=A -timeout=2 -retry=1 example.com 2>&1
+		echo "external_rc=$?"
 	`)
+	require.NoError(t, err, out)
+	require.Contains(t, out, "peer_rc=0", out)
+	require.NotContains(t, out, "external_rc=0", out)
 	t.Logf("isolated workspace resolved its peer but not example.com: %s", out)
 }
 

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -82,16 +83,17 @@ func (h *realDocker) assertBridgeIsReused(t *testing.T, p *Provider, spec provid
 func (h *realDocker) assertConnectTopology(t *testing.T, p *Provider, spec provider.Spec) string {
 	t.Helper()
 	workspace := resourcePrefix + spec.Session + "-workspace"
-	require.Equal(t, "1 [NET_RAW] [no-new-privileges] 0",
-		h.must(
-			t,
-			nounContainer,
-			verbInspect,
-			flagFormat,
-			"{{len .NetworkSettings.Networks}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}} {{len .Mounts}}",
-			"--",
-			workspace,
-		))
+	posture := h.must(
+		t,
+		nounContainer,
+		verbInspect,
+		flagFormat,
+		"{{len .NetworkSettings.Networks}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}} {{len .Mounts}}",
+		"--",
+		workspace,
+	)
+	// Engines differ on whether the dropped capability carries the CAP_ prefix.
+	require.Equal(t, "1 [NET_RAW] [no-new-privileges] 0", strings.ReplaceAll(posture, "CAP_", ""))
 	require.Equal(t, "2", h.must(t, kindNetwork, verbInspect, flagFormat,
 		"{{len .Containers}}", "--", resourcePrefix+spec.Session))
 	routes := h.must(t, nounContainer, "exec", "--", workspace, "ip", "route")
