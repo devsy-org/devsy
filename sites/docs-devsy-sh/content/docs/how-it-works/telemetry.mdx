@@ -1,0 +1,57 @@
+---
+title: Telemetry
+sidebar_label: Telemetry
+---
+
+The Devsy CLI and the desktop app send anonymous usage data to PostHog (`us.i.posthog.com`). It shows which commands, providers and IDEs people use and which errors they hit. The CLI never sends workspace names, paths, source URLs, secrets or error messages. A test pins its field lists.
+
+### Turn telemetry off
+
+Set one of these in the environment of the CLI:
+
+```sh
+export DO_NOT_TRACK=1
+export DEVSY_DISABLE_TELEMETRY=true
+```
+
+`DO_NOT_TRACK` accepts `1` or `true` in any letter case. To turn it off for one context, set the context option:
+
+```sh
+devsy context set -o TELEMETRY=false
+```
+
+A workspace container gets the choice from the host that created it, so the agent inside stays quiet too. This has two limits:
+
+- Processes that already run inside a container keep their old environment until they restart.
+- The in-container SSH server starts through `env` when you opt out, so the image needs an `env` binary.
+
+The desktop app reads only `DEVSY_DISABLE_TELEMETRY=true` today. `DO_NOT_TRACK` has no effect on it yet.
+
+### What the CLI sends
+
+Each command sends one event named `devsy_cli`. The event carries only these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `type`, `timestamp` | Event name and time. |
+| `machine_id` | A keyed hash of the machine id and your home directory. |
+| `command` | The command path, such as `devsy workspace up`, without arguments. |
+| `version` | The Devsy version. |
+| `desktop` | Whether the desktop app started the command. |
+| `is_ci` | Whether a well-known CI environment variable is set. |
+| `is_interactive` | Whether the command ran in an interactive shell. |
+| `provider`, `source_type`, `ide` | The provider name, the kind of source and the IDE of the workspace. |
+| `error_code` | A short error class when the command failed, never the error text. |
+| `in_container`, `workspace_id` | Set inside a workspace container. `workspace_id` is a keyed hash of the workspace id. |
+
+A `devsy_workspace_count` event carries `count`, `version` and `desktop`. Every event also carries `os_name`, `os_arch` and `timezone` of the machine.
+
+### What the desktop app sends
+
+Every desktop event carries the app version, the OS name and the CPU architecture. The distinct ID is a keyed hash of the machine id and your home directory. PostHog also derives an approximate location from the IP address of the request.
+
+- App events: `app_open`, `app_close`, and the update events, which carry the new version or the error type name.
+- Actions: creating, starting, stopping, rebuilding, resetting, renaming and editing a workspace, setting its IDE, and and changes to providers, secrets and environment variables. These carry the provider name, the IDE and a keyed hash of the workspace ID or source, never the name.
+- Interface events: session start and end with the session length, and engagement events such as opening a terminal or an IDE, changing a setting or switching context.
+
+Unlike the CLI, the desktop app does not pin its fields with a test.
