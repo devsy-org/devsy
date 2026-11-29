@@ -235,19 +235,38 @@ func readyImmediately(context.Context, string) error { return nil }
 
 func (s *ProviderSuite) TestReleaseSharedCannotRaceAnEnforcedSpawn() {
 	spec := s.readyEgressSpec()
+	s.Require().
+		Contains(networkCreateArgs(spec), "com.docker.network.bridge.gateway_mode_ipv4=isolated")
 	s.p.waitReady = readyImmediately
 	enter, release := s.pauseSidecarCreate()
+	defer release()
 	spawned := make(chan error, 1)
 	go func() { spawned <- s.p.Spawn(s.T().Context(), spec) }()
-	<-enter
+	s.awaitPausedSpawn(enter, spawned)
 	other := s.secondEgressProvider()
 	ctx, cancel := context.WithTimeout(s.T().Context(), 50*time.Millisecond)
 	defer cancel()
 	s.ErrorIs(other.ReleaseShared(ctx, spec.Pool), context.DeadlineExceeded)
 	release()
-	s.Require().NoError(<-spawned)
+	select {
+	case err := <-spawned:
+		s.Require().NoError(err)
+	case <-time.After(5 * time.Second):
+		s.Require().FailNow("Spawn did not finish after release")
+	}
 	s.Require().NoError(other.ReleaseShared(s.T().Context(), spec.Pool))
 	s.Equal(3, s.d.count(), "the stopped sidecar must protect the bridge")
+}
+
+func (s *ProviderSuite) awaitPausedSpawn(enter <-chan struct{}, spawned <-chan error) {
+	s.T().Helper()
+	select {
+	case <-enter:
+	case err := <-spawned:
+		s.Require().FailNow("Spawn finished before creating the sidecar", "%v", err)
+	case <-time.After(5 * time.Second):
+		s.Require().FailNow("Spawn did not reach sidecar creation")
+	}
 }
 
 func (s *ProviderSuite) pauseSidecarCreate() (<-chan struct{}, func()) {
