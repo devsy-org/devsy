@@ -105,6 +105,13 @@ func (s *ServerSuite) TestStoppingTheServerBeforeTheRecorderLosesNothing() {
 	run := startRecorder(s.T())
 	env := startServerFor(s.T(), filepath.Join(s.dir, "a.sock"), run.rec)
 	sendAllows(s.T(), env.path)
+	// A connection still in the listen backlog when the server stops is never
+	// accepted. Wait for the hello so the server is reading this one.
+	select {
+	case <-env.server.Ready():
+	case <-time.After(waitFor):
+		s.FailNow("the server did not read the sidecar hello")
+	}
 	env.stop()
 	run.stop(s.T())
 
