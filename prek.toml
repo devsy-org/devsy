@@ -116,6 +116,8 @@ hooks = [
   {
     id = "golangci-lint",
     language_version = "1.26.9",
+    entry = "hack/precommit/golangci-lint-changed.sh",
+    pass_filenames = true,
     args = ["--timeout=10m"]
   },
   {
