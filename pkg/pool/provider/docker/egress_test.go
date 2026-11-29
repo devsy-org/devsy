@@ -53,16 +53,14 @@ func (s *ProviderSuite) TestEgressRejectsARegularFileOrSymlinkAsSocket() {
 	if runtime.GOOS == goosWindows {
 		s.T().Skip("Unix socket validation")
 	}
-	dir := filepath.Join(s.T().TempDir(), "private")
-	s.Require().NoError(os.Mkdir(dir, 0o700))
-	path := filepath.Join(dir, "events.sock")
-	spec := egressTestSpec()
-	spec.Egress.EventsSocket = path
+	spec := s.readyEgressSpec()
+	path := spec.Egress.EventsSocket
+	s.Require().NoError(os.Remove(path))
 	s.ErrorContains(s.p.validateEgressSpec(spec), "stat egress event socket")
 	s.Require().NoError(os.WriteFile(path, nil, 0o600))
 	s.ErrorContains(s.p.validateEgressSpec(spec), "not a Unix socket")
-	spec.Egress.EventsSocket += ".link"
-	s.Require().NoError(os.Symlink(listenEgressSocket(s.T()), spec.Egress.EventsSocket))
+	s.Require().NoError(os.Remove(path))
+	s.Require().NoError(os.Symlink(listenEgressSocket(s.T()), path))
 	s.ErrorContains(s.p.validateEgressSpec(spec), "not a Unix socket")
 	s.Empty(s.d.commands())
 }
@@ -83,7 +81,6 @@ func (s *ProviderSuite) TestSocketBindPathRejectsDockerMountDelimitersAndDotSegm
 func (s *ProviderSuite) TestEnforcedDockerArguments() {
 	spec := s.readyEgressSpec()
 	p := s.p
-	p.stateDir = filepath.Join(s.T().TempDir(), "pool state")
 	addr := netip.MustParseAddr(egressTestIP)
 	network := egressTestNetwork
 	cfg := filepath.Join(p.stateDir, "pool-egress-test", spec.Session, "egress.json")
@@ -122,7 +119,7 @@ func (s *ProviderSuite) assertPrivateNamespaceArgs(args []string) {
 		flag, value, assigned := strings.Cut(arg, "=")
 		s.NotContains([]string{"--pid", "--uts"}, flag)
 		switch flag {
-		case "--ipc", "--pid", "--uts", "--userns", "--cgroupns", "--network":
+		case "--ipc", "--pid", "--uts", "--userns", "--cgroupns", flagNetwork:
 			if !assigned {
 				value = args[i+1]
 			}
@@ -176,7 +173,7 @@ func (s *ProviderSuite) TestSidecarBuilderRevalidatesInputs() {
 	for _, tc := range cases {
 		s.Run(tc.name, func() {
 			spec := s.readyEgressSpec()
-			p := New(s.d)
+			p := New(s.d, WithStateDir(s.p.stateDir))
 			p.egressIdentity = s.p.egressIdentity
 			tc.change(p, &spec)
 			args, err := p.sidecarCreateArgs(spec, egressTestNetwork)
@@ -207,13 +204,11 @@ func (s *ProviderSuite) TestEgressRejectsInsecureSocketParent() {
 func (s *ProviderSuite) TestEgressRejectsSocketBehindForeignSymlink() {
 	spec := s.readyEgressSpec()
 	alias := filepath.Join(s.T().TempDir(), "alias")
-	parent := filepath.Dir(spec.Egress.EventsSocket)
-	s.Require().NoError(os.Symlink(filepath.Dir(parent), alias))
-	spec.Egress.EventsSocket = filepath.Join(
-		alias,
-		filepath.Base(parent),
-		filepath.Base(spec.Egress.EventsSocket),
-	)
+	s.Require().NoError(os.Symlink(filepath.Dir(s.p.stateDir), alias))
+	s.p.stateDir = filepath.Join(alias, filepath.Base(s.p.stateDir))
+	path, err := s.p.EventsSocketPath(spec.Pool, spec.Session)
+	s.Require().NoError(err)
+	spec.Egress.EventsSocket = path
 	old := linkTrusted
 	linkTrusted = func(info os.FileInfo) bool { return info.Name() != filepath.Base(alias) && old(info) }
 	s.T().Cleanup(func() { linkTrusted = old })
@@ -258,6 +253,9 @@ func (s *ProviderSuite) TestRootCannotEnforceEgress() {
 	s.ErrorIs(err, provider.ErrEgressUnsupported)
 	s.ErrorIs(err, ErrEgressRootUnsupported)
 	s.ErrorContains(err, "the pool must not run as root to enforce egress")
+	err = s.p.writeEgressConfig(spec, egressConfigPlan{})
+	s.ErrorIs(err, provider.ErrEgressUnsupported)
+	s.ErrorIs(err, ErrEgressRootUnsupported)
 	s.Empty(s.d.commands())
 }
 
@@ -292,9 +290,11 @@ func (s *ProviderSuite) useEgressIdentity(uid, gid int) {
 	s.p.egressIdentity = func() (int, int) { return uid, gid }
 }
 
-func (s *ProviderSuite) TestWorkspaceDoesNotInheritCatchallProxy() {
-	s.T().Setenv("ALL_PROXY", "http://never.test:9999")
-	s.T().Setenv("all_proxy", "http://never.test:9999")
+func (s *ProviderSuite) TestWorkspaceDoesNotInheritProxyEnvironment() {
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "FTP_PROXY"} {
+		s.T().Setenv(name, "http://never.test:9999")
+		s.T().Setenv(strings.ToLower(name), "http://never.test:9999")
+	}
 	spec := egressTestSpec()
 	addr := netip.MustParseAddr(egressTestIP)
 	args, err := egressWorkspaceCreateArgs(spec, egressTestNetwork, addr)
@@ -302,10 +302,15 @@ func (s *ProviderSuite) TestWorkspaceDoesNotInheritCatchallProxy() {
 	env := dockerEnv(args)
 	s.Require().NotNil(env)
 	for _, entry := range env {
-		key, _, _ := strings.Cut(entry, "=")
-		s.False(strings.EqualFold(key, "ALL_PROXY"))
+		s.NotContains(entry, "http://never.test:9999")
 	}
 	s.Nil(dockerEnv(containerCreateArgs(spec, "ordinary")))
+}
+
+func (s *ProviderSuite) TestSocketCannotBeSuppliedOutsideProviderState() {
+	spec := s.readyEgressSpec()
+	spec.Egress.EventsSocket = listenEgressSocket(s.T())
+	s.ErrorContains(s.p.validateEgressSpec(spec), "provider session path")
 }
 
 func (s *ProviderSuite) TestCheckLocalDaemonRefusesRemoteHostOrContext() {
@@ -354,6 +359,7 @@ func (s *ProviderSuite) TestInspectSessionNetworkBindsIDAndChecksLiveLabels() {
 const wantSidecarArgv = `
 container create --name devsy-pool-SESSION-sidecar
 --label devsy.sh/pool=POOL --label devsy.sh/pool-session=SESSION --label devsy.sh/pool-role=sidecar
+--label devsy.sh/pool-workspace-image=IMAGE
 --network NETWORK --network-alias egress
 --read-only --cap-drop ALL --security-opt no-new-privileges --ipc private --privileged=false --user USER
 --pids-limit 64 --memory 64m --cpus 0.5 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=4m
@@ -372,7 +378,7 @@ container create --name devsy-pool-SESSION-workspace
 --env HTTP_PROXY=http://172.21.0.2:3128 --env HTTPS_PROXY=http://172.21.0.2:3128
 --env http_proxy=http://172.21.0.2:3128 --env https_proxy=http://172.21.0.2:3128
 --env NO_PROXY=127.0.0.1,localhost,::1 --env no_proxy=127.0.0.1,localhost,::1
---env ALL_PROXY --env all_proxy -- IMAGE`
+--env ALL_PROXY --env all_proxy --env FTP_PROXY --env ftp_proxy -- IMAGE`
 
 func expandArgv(template string, values *strings.Replacer) []string {
 	args := strings.Fields(template)
@@ -404,7 +410,8 @@ func (s *ProviderSuite) chmodTestDir(dir string, mode os.FileMode) {
 func (s *ProviderSuite) readyEgressSpec() provider.Spec {
 	s.T().Helper()
 	spec := egressTestSpec()
-	path := listenEgressSocket(s.T())
+	s.p.stateDir = filepath.Join(shortEgressDir(s.T()), "s")
+	path := openEgressSocket(s.T(), s.p, spec)
 	uid := os.Geteuid()
 	if uid == 0 {
 		uid = 1234
@@ -420,14 +427,35 @@ func listenEgressSocket(t *testing.T) string {
 	if runtime.GOOS == goosWindows {
 		t.Skip("Unix socket validation")
 	}
+	dir := shortEgressDir(t)
+	path := filepath.Join(dir, "events socket.sock")
+	listenTestSocket(t, path)
+	return path
+}
+
+func shortEgressDir(t *testing.T) string {
+	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "pool-sock-")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, os.RemoveAll(dir)) })
-	path := filepath.Join(dir, "events socket.sock")
+	return dir
+}
+
+func openEgressSocket(t *testing.T, p *Provider, spec provider.Spec) string {
+	t.Helper()
+	path, err := p.EventsSocketPath(spec.Pool, spec.Session)
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	listenTestSocket(t, path)
+	return path
+}
+
+func listenTestSocket(t *testing.T, path string) {
+	t.Helper()
 	ln, err := net.Listen("unix", path)
 	require.NoError(t, err)
+	require.NoError(t, os.Chmod(path, 0o600))
 	t.Cleanup(func() { require.NoError(t, ln.Close()) })
-	return path
 }
 
 type invalidEgressSpec struct {

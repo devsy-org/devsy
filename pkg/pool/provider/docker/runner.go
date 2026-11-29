@@ -108,12 +108,9 @@ func dockerEnv(args []string) []string {
 	}
 	return slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		key, _, _ := strings.Cut(entry, "=")
-		if sidecar {
-			return slices.ContainsFunc(sidecarProxyVars, func(name string) bool {
-				return strings.EqualFold(key, name)
-			})
-		}
-		return strings.EqualFold(key, envAllProxy)
+		return slices.ContainsFunc(sidecarProxyVars, func(name string) bool {
+			return strings.EqualFold(key, name)
+		})
 	})
 }
 

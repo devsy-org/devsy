@@ -47,8 +47,8 @@ type egressConfigPlan struct {
 }
 
 func (p *Provider) writeEgressConfig(spec provider.Spec, plan egressConfigPlan) error {
-	if uid, _ := p.egressIdentity(); uid < 0 {
-		return provider.ErrEgressUnsupported
+	if _, err := p.sidecarUser(); err != nil {
+		return unsupportedEgress(err)
 	}
 	if err := checkPool(context.Background(), spec.Pool); err != nil {
 		return err
@@ -147,8 +147,17 @@ func (plan egressConfigPlan) validateDeny(bind netip.Prefix, deny []string) erro
 	return nil
 }
 
+func (p *Provider) checkConfigDirs(s scope) error {
+	for _, dir := range p.configDirs(s) {
+		if err := checkPrivateDir(dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func ensurePrivateDir(dir string) error {
-	if err := os.MkdirAll(dir, bridgeDirMode); err != nil {
+	if err := os.Mkdir(dir, bridgeDirMode); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
 	return checkPrivateDir(dir)
@@ -173,12 +182,12 @@ func writePrivateConfig(path string, data []byte) error {
 	if err != nil {
 		return fmt.Errorf("create egress config: %w", err)
 	}
-	return publishPrivateConfig(tmp, path, data)
+	return publishPrivateConfig(tmp, path, data, (*os.File).Sync)
 }
 
-func publishPrivateConfig(tmp *os.File, path string, data []byte) error {
+func publishPrivateConfig(tmp *os.File, path string, data []byte, sync func(*os.File) error) error {
 	defer func() { _ = os.Remove(tmp.Name()) }()
-	if err := writeConfigFile(tmp, data); err != nil {
+	if err := writeConfigFile(tmp, data, sync); err != nil {
 		return fmt.Errorf("write egress config: %w", err)
 	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
@@ -188,13 +197,13 @@ func publishPrivateConfig(tmp *os.File, path string, data []byte) error {
 	return nil
 }
 
-func writeConfigFile(file *os.File, data []byte) error {
+func writeConfigFile(file *os.File, data []byte, sync func(*os.File) error) error {
 	_, err := file.Write(data)
 	if err == nil {
 		err = file.Chmod(configMode)
 	}
 	if err == nil {
-		err = file.Sync()
+		err = sync(file)
 	}
 	return errors.Join(err, file.Close())
 }
@@ -211,22 +220,37 @@ func syncConfigDir(path string) {
 }
 
 func (p *Provider) removeEgressConfig(s scope) error {
-	path := p.configPath(s)
+	dirs := p.configDirs(s)
+	existing := dirs[:0]
+	for _, dir := range dirs {
+		if err := checkPrivateDir(dir); errors.Is(err, os.ErrNotExist) {
+			return pruneConfigDirs(existing)
+		} else if err != nil {
+			return fmt.Errorf("locate egress config: %w", err)
+		}
+		existing = append(existing, dir)
+	}
+	if err := removeConfigFile(p.configPath(s)); err != nil {
+		return err
+	}
+	return pruneConfigDirs(dirs)
+}
+
+func removeConfigFile(path string) error {
 	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("locate egress config: %w", err)
 	}
-	dirs := p.configDirs(s)
-	if err := validateConfigRemoval(dirs, info); err != nil {
-		return err
+	if !info.Mode().IsRegular() {
+		return errors.New("egress config is not a regular file")
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove egress config: %w", err)
 	}
-	return pruneConfigDirs(dirs)
+	return nil
 }
 
 func pruneConfigDirs(dirs []string) error {
@@ -238,21 +262,10 @@ func pruneConfigDirs(dirs []string) error {
 	return nil
 }
 
-func validateConfigRemoval(dirs []string, info os.FileInfo) error {
-	for _, dir := range dirs {
-		if err := checkPrivateDir(dir); err != nil {
-			return fmt.Errorf("locate egress config: %w", err)
-		}
-	}
-	if !info.Mode().IsRegular() {
-		return errors.New("egress config is not a regular file")
-	}
-	return nil
-}
-
 func removeEmptyConfigDir(path string) error {
 	err := syscall.Rmdir(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, os.ErrExist) {
+	if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, os.ErrExist) &&
+		!errors.Is(err, syscall.ENOTEMPTY) {
 		return fmt.Errorf("remove egress config directory: %w", err)
 	}
 	return nil

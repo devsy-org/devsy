@@ -21,6 +21,8 @@ const (
 	nounImage        = "image"
 	verbImageInspect = "inspect"
 	flagPullNever    = "--pull=never"
+	flagLabel        = "--label"
+	flagNetwork      = "--network"
 	settleDelay      = 250 * time.Millisecond
 )
 

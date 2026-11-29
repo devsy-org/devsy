@@ -7,9 +7,11 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
+	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
 const (
@@ -24,12 +26,21 @@ const (
 	sidecarRoleLabel = provider.LabelRole + "=" + provider.RoleSidecar
 	envAllProxy      = "ALL_PROXY"
 	envAllProxyLower = "all_proxy"
+	socketName       = "events.sock"
+	workspaceImage   = "devsy.sh/pool-workspace-image"
 )
 
 // ErrEgressRootUnsupported reports that the pool must not run as root to enforce egress.
 var ErrEgressRootUnsupported = errors.New("the pool must not run as root to enforce egress")
 
 func processEgressIdentity() (uid, gid int) { return os.Geteuid(), os.Getegid() }
+
+func unsupportedEgress(err error) error {
+	if errors.Is(err, provider.ErrEgressUnsupported) {
+		return err
+	}
+	return errors.Join(provider.ErrEgressUnsupported, err)
+}
 
 func (p *Provider) refuseEgress(spec provider.Spec) error {
 	if _, err := p.sidecarUser(); err != nil {
@@ -39,6 +50,22 @@ func (p *Provider) refuseEgress(spec provider.Spec) error {
 		return errors.Join(provider.ErrEgressUnsupported, err)
 	}
 	return errors.Join(provider.ErrEgressUnsupported, p.validateEgressSpec(spec))
+}
+
+// EventsSocketPath returns the path where the pool must listen before Spawn.
+func (p *Provider) EventsSocketPath(pool, id string) (string, error) {
+	if err := checkPool(context.Background(), pool); err != nil {
+		return "", err
+	}
+	if !session.OwnsID(pool, id) {
+		return "", provider.ErrInvalidSession
+	}
+	s := scope{pool: pool, session: id}
+	path := filepath.Join(filepath.Dir(p.configPath(s)), socketName)
+	if !validBindPath(path) {
+		return "", errors.New("egress event socket needs a clean absolute bind path")
+	}
+	return path, nil
 }
 
 func (p *Provider) validateEgressSpec(spec provider.Spec) error {
@@ -56,15 +83,22 @@ func (p *Provider) validateEgressSpec(spec provider.Spec) error {
 	if !validBindPath(state) || !validBindPath(socket) {
 		return errors.New("egress config and event socket need clean absolute bind paths")
 	}
-	return p.validateEventsSocket(socket)
+	want, err := p.EventsSocketPath(spec.Pool, spec.Session)
+	if err != nil {
+		return err
+	}
+	if socket != want {
+		return errors.New("egress event socket must be at the provider session path")
+	}
+	return p.validateEventsSocket(scope{pool: spec.Pool, session: spec.Session}, socket)
 }
 
-func (p *Provider) validateEventsSocket(socket string) error {
+func (p *Provider) validateEventsSocket(s scope, socket string) error {
 	uid, _ := p.egressIdentity()
 	if uid < 0 {
 		return provider.ErrEgressUnsupported
 	}
-	if err := checkPrivateDir(filepath.Dir(socket)); err != nil {
+	if err := p.checkConfigDirs(s); err != nil {
 		return fmt.Errorf("egress event socket parent: %w", err)
 	}
 	info, err := os.Lstat(socket)
@@ -76,6 +110,9 @@ func (p *Provider) validateEventsSocket(socket string) error {
 	}
 	if !ownedByUID(info, uid) {
 		return errors.New("egress event socket must be owned by the current user")
+	}
+	if runtime.GOOS != goosWindows && info.Mode().Perm() != configMode {
+		return errors.New("egress event socket must have mode 0600")
 	}
 	return nil
 }
@@ -131,7 +168,7 @@ func (p *Provider) sidecarCreateArgs(spec provider.Spec, networkID string) ([]st
 	args = append(args, labelArgs(spec)...)
 	config := p.configPath(scope{pool: spec.Pool, session: spec.Session})
 	args = append(args,
-		"--label", sidecarRoleLabel,
+		"--label", sidecarRoleLabel, "--label", workspaceImage+"="+spec.Image,
 		"--network", networkID, "--network-alias", "egress",
 		"--read-only", "--cap-drop", "ALL", flagSecurityOpt, noPrivileges,
 		"--ipc", "private", "--privileged=false", "--user", user,
@@ -182,6 +219,7 @@ func egressWorkspaceCreateArgs(
 		flagEnv, "HTTP_PROXY="+proxy, flagEnv, "HTTPS_PROXY="+proxy,
 		flagEnv, "http_proxy="+proxy, flagEnv, "https_proxy="+proxy,
 		flagEnv, "NO_PROXY=127.0.0.1,localhost,::1", flagEnv, "no_proxy=127.0.0.1,localhost,::1",
-		flagEnv, envAllProxy, flagEnv, envAllProxyLower, "--", spec.Image,
+		flagEnv, envAllProxy, flagEnv, envAllProxyLower,
+		flagEnv, "FTP_PROXY", flagEnv, "ftp_proxy", "--", spec.Image,
 	), nil
 }

@@ -198,9 +198,8 @@ func (s *ProviderSuite) TestSidecarUserMatchesPrivateConfigOwner() {
 		s.T().Skip("root cannot enforce egress")
 	}
 	spec := egressTestSpec()
-	spec.Egress.EventsSocket = listenEgressSocket(s.T())
-	state, _ := s.configTestDirs()
-	p := New(s.d, WithStateDir(state))
+	p := New(s.d, WithStateDir(filepath.Join(shortEgressDir(s.T()), "s")))
+	spec.Egress.EventsSocket = openEgressSocket(s.T(), p, spec)
 	s.Require().NoError(p.writeEgressConfig(spec, testConfigPlan()))
 
 	info, err := os.Stat(p.configPath(scope{pool: spec.Pool, session: spec.Session}))
@@ -271,11 +270,40 @@ func (s *ProviderSuite) TestConfigPublishWriteFailureRemovesTemp() {
 	s.Require().NoError(err)
 	s.Require().NoError(tmp.Close())
 
-	s.ErrorContains(publishPrivateConfig(tmp, path, []byte("new")), "write egress config")
+	s.ErrorContains(
+		publishPrivateConfig(tmp, path, []byte("new"), (*os.File).Sync),
+		"write egress config",
+	)
 	s.NoFileExists(tmp.Name())
 	data, err := os.ReadFile(filepath.Clean(path))
 	s.Require().NoError(err)
 	s.Equal("old", string(data))
+}
+
+func (s *ProviderSuite) TestConfigPublishSyncFailureKeepsOldConfig() {
+	dir := s.T().TempDir()
+	path := filepath.Join(dir, configName)
+	s.Require().NoError(writePrivateConfig(path, []byte("old")))
+	tmp, err := os.CreateTemp(dir, ".egress-*")
+	s.Require().NoError(err)
+	sync := func(*os.File) error { return errInjected }
+	s.ErrorIs(publishPrivateConfig(tmp, path, []byte("new"), sync), errInjected)
+	s.NoFileExists(tmp.Name())
+	data, err := os.ReadFile(filepath.Clean(path))
+	s.Require().NoError(err)
+	s.Equal("old", string(data))
+}
+
+func (s *ProviderSuite) TestReclaimPrunesEmptyDirectoriesWithoutConfig() {
+	spec := egressTestSpec()
+	state, locks := s.configTestDirs()
+	p := New(s.d, WithStateDir(state), WithLockDir(locks))
+	path := p.configPath(scope{pool: spec.Pool, session: spec.Session})
+	s.Require().NoError(os.MkdirAll(filepath.Dir(path), 0o700))
+	s.Require().NoError(p.Reclaim(s.T().Context(), spec.Pool, spec.Session))
+	s.NoDirExists(filepath.Dir(path))
+	s.NoDirExists(filepath.Dir(filepath.Dir(path)))
+	s.DirExists(state)
 }
 
 func (s *ProviderSuite) TestConfigPublishRenameFailureRemovesTemp() {
@@ -289,7 +317,7 @@ func (s *ProviderSuite) TestConfigPublishRenameFailureRemovesTemp() {
 	s.DirExists(path)
 }
 
-func (s *ProviderSuite) TestOrdinaryReclaimIgnoresUnsafeStateWithoutConfig() {
+func (s *ProviderSuite) TestReclaimDoesNotTraverseUnsafeStateWithoutConfig() {
 	for _, shape := range []string{"missing state", "missing pool", "existing session", "state is a file"} {
 		s.Run(shape, func() {
 			spec := egressTestSpec()
@@ -313,7 +341,12 @@ func (s *ProviderSuite) TestOrdinaryReclaimIgnoresUnsafeStateWithoutConfig() {
 			s.Require().NoError(err)
 			s.Require().Equal(3, s.d.count())
 
-			s.Require().NoError(p.Reclaim(ctx, spec.Pool, spec.Session))
+			err = p.Reclaim(ctx, spec.Pool, spec.Session)
+			if shape == "missing state" {
+				s.NoError(err)
+			} else {
+				s.ErrorContains(err, "private directory")
+			}
 			s.Zero(s.d.count())
 		})
 	}
