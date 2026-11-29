@@ -59,7 +59,8 @@ func WithOnClosed(hook func()) OpenOption {
 // Open starts the event server at socketPath, inside a private directory
 // managed by the caller. The session is only used as a registry key.
 // Open before Spawn and Start. If a caller holds a socket lease, use
-// WithOnClosed to release it after cleanup. Close before Reclaim for reuse.
+// WithOnClosed to release it after cleanup. Close after Reclaim, so no sidecar
+// is left sending to a stopped server.
 func (h *Hub) Open(session, socketPath string, sink Sink, options ...OpenOption) (*Channel, error) {
 	if session == "" {
 		return nil, errors.New("egress session is empty")
@@ -125,7 +126,8 @@ func (c *Channel) Stats() ServerStats { return c.server.Stats() }
 
 // Close unregisters the channel, stops its server, and removes its socket.
 // It leaves the caller's directory and runs the close hook last, so the caller
-// can release its lease. Close before Reclaim when reusing the session.
+// can release its lease. Close after Reclaim: decisions the sidecar sends
+// while the server is stopped are lost, because denies are not acknowledged.
 func (c *Channel) Close() error {
 	c.once.Do(func() {
 		c.hub.mu.Lock()

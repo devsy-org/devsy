@@ -40,8 +40,9 @@ func (p *Provider) EventsSocketPath(pool, id string) (string, error) {
 
 // OpenEventsChannel opens the provider's private socket before Spawn and Start.
 // Use hub.Wait with WithEgressReadiness, pass the socket to Spawn in the egress
-// spec, and close the channel before Reclaim when reusing the session. The
-// channel holds a cross-process lease until Close cleans up the socket.
+// spec, and close the channel after Reclaim, so the sidecar is gone before the
+// server stops. The channel holds a cross-process lease until Close cleans up
+// the socket.
 func (p *Provider) OpenEventsChannel(
 	hub *channel.Hub, pool, sessionID string, sink channel.Sink,
 ) (*channel.Channel, error) {

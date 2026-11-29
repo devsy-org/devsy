@@ -11,8 +11,11 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+const controlWait = 30 * time.Second
 
 const (
 	leakProbeName    = "leak-probe.devsy-pool-dns.test"
@@ -196,22 +199,30 @@ func (h *realDocker) createGatewayWorkspace(
 func (h *realDocker) expectHTTPProbe(t *testing.T, id, address string, port int) {
 	t.Helper()
 	url := "http://" + address + ":" + strconv.Itoa(port) + "/"
-	require.Eventually(t, func() bool {
+	// A started container can take a while to bind on a busy runner, so a
+	// control gets a long budget. The blocked checks below do not.
+	reached := assert.Eventually(t, func() bool {
 		out, err := h.run(
 			t,
-			2*time.Second,
+			5*time.Second,
 			nounContainer,
 			"exec",
 			"--",
 			id,
 			"wget",
 			"-T",
-			"1",
+			"2",
 			"-qO-",
 			url,
 		)
 		return err == nil && out == "pool-proof"
-	}, 5*time.Second, 100*time.Millisecond, "TCP control could not reach %s", url)
+	}, controlWait, 200*time.Millisecond, "TCP control could not reach %s", url)
+	if !reached {
+		state, _ := h.run(t, 10*time.Second, nounContainer, verbInspect, flagFormat,
+			"{{.State.Status}} exit={{.State.ExitCode}}", "--", id)
+		logs, _ := h.run(t, 10*time.Second, nounContainer, "logs", "--", id)
+		t.Fatalf("control container %s state: %s\nlogs: %s", id, state, logs)
+	}
 }
 
 func (h *realDocker) assertGatewayUnreachable(
