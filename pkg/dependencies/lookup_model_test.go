@@ -158,6 +158,39 @@ func (s *lookupModelSuite) TestRelativePathsDropCurrentDirectoryComponents() {
 	s.Equal(windowsRoot+`\tools/docker.exe`, got)
 }
 
+func (s *lookupModelSuite) TestRepeatedSeparatorsAfterACurrentDirectoryAreDropped() {
+	sep := string(filepath.Separator)
+	environment := s.environment(nil)
+	for path, want := range map[string]string{
+		"." + sep + sep + "tools" + sep + "docker":        "tools" + sep + "docker",
+		"." + sep + sep + sep + "tools":                   "tools",
+		"tools" + sep + "." + sep + sep + "docker":        "tools" + sep + "docker",
+		"." + sep + "." + sep + sep + "tools" + sep + "d": "tools" + sep + "d",
+		"tools" + sep + sep + "docker":                    "tools" + sep + sep + "docker",
+	} {
+		got, ok := environment.absolute(path)
+		s.True(ok, path)
+		s.Equal(s.root+sep+want, got, path)
+	}
+	windows := s.windowsEnvironment(nil)
+	got, ok := windows.absolute(`.//tools/docker.exe`)
+	s.True(ok)
+	s.Equal(windowsRoot+`\tools/docker.exe`, got)
+	got, ok = windows.absolute(`.\\tools\docker.exe`)
+	s.True(ok)
+	s.Equal(windowsRoot+`\tools\docker.exe`, got)
+}
+
+func (s *lookupModelSuite) TestARepeatedSeparatorAfterADotNeverReachesAnotherDirectory() {
+	windows := s.windowsEnvironment(nil)
+	for _, path := range []string{`.\\host\share\tool.exe`, `.//host/share/tool.exe`, `.\.\\host\share`} {
+		got, ok := windows.absolute(path)
+		s.True(ok, path)
+		s.True(strings.HasPrefix(got, windowsRoot+`\`), path)
+		s.False(strings.HasPrefix(got, `\\`), path)
+	}
+}
+
 func (s *lookupModelSuite) TestBareDotPathsJoinAsTheWorkingDirectory() {
 	separator := string(filepath.Separator)
 	environment := s.environment(nil)
