@@ -1,0 +1,123 @@
+package spawnpolicy
+
+import (
+	"encoding/csv"
+	"errors"
+	"io/fs"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+const varRun = "/var/run"
+
+var (
+	urlScheme   = regexp.MustCompile(`^(unix|npipe|file)://`)
+	daemonPaths = regexp.MustCompile(
+		`^/(run|var/lib|var/snap|proc|dev|sys|boot|root|etc|private)(/|$)`)
+)
+
+func (c *collector) mounts(s Settings) {
+	for i, m := range s.Mounts {
+		tokens := []string{"type=" + m.Type, "source=" + m.Source, "target=" + m.Target}
+		tokens = append(tokens, m.Other...)
+		field := indexed("mounts", i)
+		if slices.ContainsFunc(tokens, hasDelimiter) {
+			c.add(ReasonMount, field)
+		}
+		c.mountTokens(tokens, field)
+	}
+	if strings.TrimSpace(s.WorkspaceMount) != "" {
+		c.mountSpec(s.WorkspaceMount, "workspaceMount")
+	}
+}
+
+// hasDelimiter flags text that would split or add keys once Docker parses the joined mount string.
+func hasDelimiter(t string) bool { return strings.ContainsAny(t, ",\"\r\n\x00") }
+
+// mountSpec reads a --mount value the way Docker does: one CSV record.
+func (c *collector) mountSpec(spec, field string) {
+	r := csv.NewReader(strings.NewReader(spec))
+	r.FieldsPerRecord = -1
+	tokens, err := r.Read()
+	if err != nil || strings.ContainsAny(spec, "\r\n") {
+		c.add(ReasonMount, field)
+		return
+	}
+	c.mountTokens(tokens, field)
+}
+
+// mountTokens refuses every key it does not know, so volume-opt and bind
+// propagation cannot smuggle a host path past the source check.
+func (c *collector) mountTokens(tokens []string, field string) {
+	for _, t := range tokens {
+		key, val, _ := strings.Cut(t, "=")
+		val = strings.TrimSpace(val)
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "type":
+			if !slices.Contains([]string{"", "bind", "volume", "tmpfs"}, strings.ToLower(val)) {
+				c.add(ReasonMount, field)
+			}
+		case "source", "src":
+			c.hostPath(val, field)
+		case "target", "destination", "dst", "readonly", "ro", "rw", "readwrite",
+			"consistency", "tmpfs-size", "tmpfs-mode", "volume-nocopy":
+		default:
+			c.add(ReasonMount, field)
+		}
+	}
+}
+
+func (c *collector) hostPath(src, field string) {
+	src = strings.TrimSpace(src)
+	switch {
+	case src == "":
+	case strings.ContainsAny(src, "$`\x00") || strings.HasPrefix(src, "~"):
+		c.add(ReasonMount, field)
+	case exposesDaemon(src):
+		c.add(ReasonDockerSocket, field)
+	case strings.HasPrefix(src, "."):
+		c.add(ReasonMount, field)
+	case c.resolve != nil && strings.HasPrefix(src, "/"):
+		c.resolved(src, field)
+	}
+}
+
+func (c *collector) resolved(src, field string) {
+	real, err := c.resolve(src)
+	switch {
+	case err == nil && exposesDaemon(real):
+		c.add(ReasonDockerSocket, field)
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		c.add(ReasonMount, field)
+	}
+}
+
+// exposesDaemon reports whether a bind source is a daemon socket, a directory holding one, or /.
+func exposesDaemon(src string) bool {
+	p := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(src), `\`, "/"))
+	p = urlScheme.ReplaceAllString(p, "")
+	if strings.HasPrefix(p, "//./") || strings.HasPrefix(p, "//?/") {
+		return true
+	}
+	p = canonicalHostPath(p)
+	base := path.Base(p)
+	if strings.HasSuffix(base, ".sock") || strings.HasSuffix(base, ".socket") {
+		return true
+	}
+	return p == "/" || p == "/var" || daemonPaths.MatchString(p)
+}
+
+// canonicalHostPath cleans the path, drops the /private prefix, and maps
+// /var/run onto /run, which is a link to it on Linux.
+func canonicalHostPath(p string) string {
+	p = path.Clean(p)
+	if rest, ok := strings.CutPrefix(p, "/private/"); ok {
+		p = "/" + rest
+	}
+	if p == varRun || strings.HasPrefix(p, varRun+"/") {
+		p = "/run" + strings.TrimPrefix(p, varRun)
+	}
+	return path.Clean("/" + strings.TrimPrefix(p, "/"))
+}
