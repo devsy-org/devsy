@@ -26,20 +26,25 @@ func (e LookupEnvironment) withLauncherRoots(ctx context.Context) (LookupEnviron
 			continue
 		}
 		long, err := e.expandLauncherRoot(ctx, root)
-		switch {
-		case lookupCanceled(err):
+		if lookupCanceled(err) {
 			return e, err
-		case errors.Is(err, fs.ErrNotExist):
-		case err != nil:
-			e.rootsDeferred = true
-		default:
-			if e.rootAliases == nil {
-				e.rootAliases = make(map[string]string)
-			}
-			e.rootAliases[key] = long
 		}
+		e.recordLauncherRoot(key, long, err)
 	}
 	return e, nil
+}
+
+func (e *LookupEnvironment) recordLauncherRoot(key, long string, err error) {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		e.rootsDeferred = true
+	default:
+		if e.rootAliases == nil {
+			e.rootAliases = make(map[string]string)
+		}
+		e.rootAliases[key] = long
+	}
 }
 
 func (e LookupEnvironment) expandLauncherRoot(ctx context.Context, root string) (string, error) {
