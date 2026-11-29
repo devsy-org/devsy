@@ -2,7 +2,9 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -269,34 +271,71 @@ func (s *ProviderSuite) TestCanceledProbeIsRemoved() {
 }
 
 func (s *ProviderSuite) TestPolicyRechecksNetworkAfterProbe() {
+	for _, tc := range []struct {
+		name string
+		edit func(*netInfo)
+	}{
+		{"ID", func(n *netInfo) { n.ID = strings.Repeat("f", idLength) }},
+		{"network name", func(n *netInfo) { n.Name += "-changed" }},
+		{"network driver", func(n *netInfo) { n.Driver = "overlay" }},
+		{"internal flag", func(n *netInfo) { n.Internal = false }},
+		{"scope", func(n *netInfo) { n.Scope = "global" }},
+		{"attachable flag", func(n *netInfo) { n.Attach = true }},
+		{"ingress flag", func(n *netInfo) { n.Ingress = true }},
+		{"config-only flag", func(n *netInfo) { n.CfgOnly = true }},
+		{"config source", func(n *netInfo) { n.CfgFrom.Network = "other-config" }},
+		{"IPv6 flag", func(n *netInfo) { n.IPv6 = true }},
+		{"options", func(n *netInfo) { n.Options[optGateway] = "nat" }},
+		{"labels", func(n *netInfo) { n.Labels["test.drift"] = "changed" }},
+		{"subnet", func(n *netInfo) { n.IPAM.Config[0].Subnet = "172.30.0.0/24" }},
+		{"IPv4 gateway", func(n *netInfo) {
+			config := &n.IPAM.Config[0]
+			config.Gateway = netip.MustParsePrefix(config.Subnet).Addr().Next().String()
+		}},
+	} {
+		s.Run(tc.name, func() { s.assertNetworkDriftAfterProbe(tc.edit) })
+	}
+}
+
+func (s *ProviderSuite) assertNetworkDriftAfterProbe(edit func(*netInfo)) {
+	s.T().Helper()
+	s.SetupTest()
 	spec := s.policyTestSpec()
 	ctx := s.T().Context()
 	s.Require().NoError(s.p.Spawn(ctx, spec))
+	scoped := scope{pool: spec.Pool, session: spec.Session}
+	n, err := s.p.startNetwork(ctx, scoped)
+	s.Require().NoError(err)
+	inspect := []string{kindNetwork, verbInspect, flagFormat, inspectJSONFormat, "--", n.ID}
 	s.d.probeRun = func(context.Context) (provider.ExecResult, error) {
-		s.d.mu.Lock()
-		defer s.d.mu.Unlock()
-		for i := range s.d.objs {
-			if s.d.objs[i].name == resourcePrefix+spec.Session {
-				s.d.objs[i].internal = false
+		s.afterPolicyCommand(func(_ context.Context, args []string, out []byte) ([]byte, error) {
+			if !slices.Equal(args, inspect) {
+				return out, nil
 			}
-		}
+			current, err := parseNetwork(out)
+			s.Require().NoError(err)
+			edit(&current)
+			s.NotEqual(n, current)
+			return json.Marshal(current)
+		})
 		return provider.ExecResult{Stdout: []byte(probeOK)}, nil
 	}
-	var got provider.PolicyVerdict
-	opts := provider.StartOptions{Policy: func(_ context.Context, v provider.PolicyVerdict) error {
-		got = v
-		return nil
-	}}
-	s.ErrorIs(s.p.Start(ctx, spec.Pool, spec.Session, opts), provider.ErrPolicyFailed)
+	var verdicts []provider.PolicyVerdict
+	s.ErrorIs(
+		s.p.Start(ctx, spec.Pool, spec.Session, capturePolicy(&verdicts)),
+		provider.ErrPolicyFailed,
+	)
 	s.Equal(
-		provider.PolicyVerdict{
-			Result:     provider.PolicyFailed,
-			Violations: []string{"NetworkIdentity"},
+		[]provider.PolicyVerdict{
+			{Result: provider.PolicyFailed, Violations: []string{"NetworkIdentity"}},
 		},
-		got,
+		verdicts,
 	)
 	s.assertNoWorkspaceCreate(spec.Session)
 	s.assertProbeRemoved(spec)
+	s.Equal(workspacePolicyError{[]string{"NetworkIdentity"}}, s.p.recheckWorkspaceNetwork(
+		ctx, spec, workspaceNetwork{id: n.ID, info: n},
+	))
 }
 
 func (s *ProviderSuite) TestInvalidWorkspaceCannotStart() {
@@ -304,18 +343,16 @@ func (s *ProviderSuite) TestInvalidWorkspaceCannotStart() {
 	ctx := s.T().Context()
 	s.Require().NoError(s.p.Spawn(ctx, spec))
 	s.d.probeInspect = func(in *container.InspectResponse) { in.HostConfig.Privileged = true }
-	var got provider.PolicyVerdict
-	opts := provider.StartOptions{Policy: func(_ context.Context, v provider.PolicyVerdict) error {
-		got = v
-		return nil
-	}}
-	s.ErrorIs(s.p.Start(ctx, spec.Pool, spec.Session, opts), provider.ErrPolicyFailed)
+	var verdicts []provider.PolicyVerdict
+	s.ErrorIs(
+		s.p.Start(ctx, spec.Pool, spec.Session, capturePolicy(&verdicts)),
+		provider.ErrPolicyFailed,
+	)
 	s.Equal(
-		provider.PolicyVerdict{
-			Result:     provider.PolicyFailed,
-			Violations: []string{privilegedField},
+		[]provider.PolicyVerdict{
+			{Result: provider.PolicyFailed, Violations: []string{privilegedField}},
 		},
-		got,
+		verdicts,
 	)
 	s.True(s.workspaceExists(spec.Session))
 	s.False(s.d.workspaceState(spec.Pool, spec.Session).Running)
