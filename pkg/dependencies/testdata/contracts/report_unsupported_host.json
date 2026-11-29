@@ -26,7 +26,7 @@
   "reachability": "not_applicable",
   "policy": "unsupported",
   "reasonCode": "dependency_platform_unsupported",
-  "message": "Managed MicroSandbox runtime is not supported on windows/amd64 hosts; Windows provides framework and fixture coverage only in this rollout.",
+  "message": "Managed MicroSandbox runtime is not supported on windows/amd64 hosts.",
   "hint": "Use a supported Linux or macOS host or switch to a supported Windows provider such as Docker or Podman.",
   "items": [
     {

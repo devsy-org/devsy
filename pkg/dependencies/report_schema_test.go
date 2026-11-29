@@ -93,6 +93,20 @@ func (s *reportValidationSuite) TestLauncherAndSuppressedReportsMatchTheSchema()
 	s.requireSchemaValid(schema, suppressed)
 }
 
+func (s *reportValidationSuite) TestAnEmptyExplicitPathMatchesTheSchema() {
+	schema := s.compileReportSchema()
+	for _, state := range []FileState{FileMissing, FileExecutable} {
+		result := s.result(toolDocker)
+		s.observe(&result, ExecutableCandidate{Origin: LookupExplicit, State: state})
+
+		report := s.format(result, reportMetadata())
+
+		s.Require().Len(report.Items[0].Candidates, 1)
+		s.Empty(report.Items[0].Candidates[0].LexicalPath)
+		s.requireSchemaValid(schema, report)
+	}
+}
+
 func (s *reportValidationSuite) TestEveryHostFactMatchesTheSchema() {
 	schema := s.compileReportSchema()
 	for _, goos := range reportOperatingSystems {

@@ -43,6 +43,7 @@ func (s *reportValidationSuite) refusalReport() Report {
 func (s *reportValidationSuite) TestTheSchemaRefusesAReportMissingAnyField() {
 	schema := s.compileReportSchema()
 	report := s.refusalReport()
+	s.requireSchemaValid(schema, report)
 	for _, scope := range [][]string{
 		nil, {"target"}, {"host"}, {"items"}, {"items", "candidates"},
 	} {
@@ -63,6 +64,7 @@ func (s *reportValidationSuite) TestTheSchemaRefusesAReportMissingAnyField() {
 func (s *reportValidationSuite) TestTheSchemaRefusesUnknownFieldsAndValues() {
 	schema := s.compileReportSchema()
 	report := s.refusalReport()
+	s.requireSchemaValid(schema, report)
 	for name, mutate := range map[string]func(map[string]any){
 		"top field":       func(d map[string]any) { d["extra"] = 1 },
 		"target field":    func(d map[string]any) { nested(d, "target")["extra"] = 1 },

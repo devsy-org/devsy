@@ -358,8 +358,7 @@
           "type": "string"
         },
         "lexicalPath": {
-          "type": "string",
-          "minLength": 1
+          "type": "string"
         },
         "resolvedPath": {
           "type": "string"
