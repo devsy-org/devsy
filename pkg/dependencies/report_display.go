@@ -14,29 +14,36 @@ import (
 // every path.
 //
 // The rules fail closed, so some real paths are omitted: a ':' anywhere but a
-// drive prefix, any of & < > [ ] ` " ' %, a UNC path, Devanagari and other
+// drive prefix, any of & < > [ ] ` " %, a UNC path, Devanagari and other
 // scripts whose vowel signs are combining marks, and a word that mixes Han and
-// Latin letters, such as one named after a project in Chinese followed by "app".
+// Latin letters, such as one named after a project in Chinese followed by "app",
+// and any name that starts like a vendor credential or reads as an email
+// address. The rules run on the canonical and the compatibility form, because
+// compatibility folding turns U+FF1A into ':' and full-width letters into ASCII.
 // The report then says unknown.
 func displaySafePath(path string) bool {
-	composed := norm.NFC.String(path)
-	return !hasUnreviewedColon(path) && !hasMarkupOrLinkShape(path) &&
-		strings.IndexFunc(composed, unsafeDisplayRune) == -1 &&
-		!mixesScripts(composed) && !credentialShaped(path)
+	return displayRulesHold(norm.NFC.String(path)) && displayRulesHold(norm.NFKC.String(path))
+}
+
+func displayRulesHold(form string) bool {
+	return !hasUnreviewedColon(form) && !hasMarkupOrLinkShape(form) &&
+		strings.IndexFunc(form, unsafeDisplayRune) == -1 &&
+		!mixesScripts(form) && !credentialShaped(form) && !tokenShaped(form)
 }
 
 // These characters build links, tags and entities in Markdown and HTML, where
 // an entity such as &#58; decodes to the ':' that the colon rule refuses. A
-// leading // or \\ names a host. A word that starts with www. is linked on its own.
+// leading // or \\ names a host. A www. in any case is linked on its own, also after
+// a space or a parenthesis. The apostrophe is allowed: it breaks out of no context
+// that reads these paths (encoding/json, Markdown), but it would in a single-quoted
+// HTML attribute or a shell word, so a consumer in those contexts must escape.
 func hasMarkupOrLinkShape(path string) bool {
 	rest := strings.TrimPrefix(path, `\\?\`)
-	if strings.ContainsAny(path, "&<>[]`\"'%") || strings.HasPrefix(path, "//") ||
+	if strings.ContainsAny(path, "&<>[]`\"%") || strings.HasPrefix(path, "//") ||
 		strings.HasPrefix(rest, `\\`) {
 		return true
 	}
-	return slices.ContainsFunc(pathSegments(path), func(segment string) bool {
-		return strings.HasPrefix(strings.ToLower(segment), "www.")
-	})
+	return strings.Contains(strings.ToLower(path), "www.")
 }
 
 func pathSegments(path string) []string {

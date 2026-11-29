@@ -57,7 +57,6 @@ var misleadingPaths = map[string]string{
 	"markdown host":    "/tmp/[x](//evil.example/x)/docker",
 	"html tag":         "/tmp/<img src=//evil/x onerror=alert(1)>/docker",
 	"double quote":     `/tools/"quoted"/docker`,
-	"single quote":     "/tools/it's/docker",
 	"backtick":         "/tools/`tick`/docker",
 	"percent":          "/tools/javascript%3Aalert(1)/docker",
 	"ampersand":        "/tools/a&b/docker",
@@ -73,6 +72,22 @@ var misleadingPaths = map[string]string{
 	"fullwidth at":     "/tools/a\uff20b/docker",
 	"fullwidth slash":  "/tools/a\uff0fb/docker",
 	"mark then letter": "/tools/pe\u0301\u0430/docker",
+	"fullwidth token":  "/tools/ｇｈｐ_x/docker",
+	"fullwidth www":    "/tools/ｗｗｗ.example.com/docker",
+	"fullwidth key":    "/tools/ｔｏｋｅｎ=abc/docker",
+	"email":            "/home/user@example.com/docker",
+	"short domain":     "/tools/a@b.io/docker",
+	"www after space":  "/a/x www.evil.com",
+	"www in parens":    "/a/(www.evil.com",
+	"token after _":    "/tools/_ghp_x/docker",
+	"token after (":    "/tools/(ghp_x/docker",
+	"token after -":    "/tools/foo-ghp_x/docker",
+	"token after dot":  "/tools/x.ghp_x/docker",
+	"token after gap":  "/tools/x ghp_x/docker",
+	"email suffix":     "/tools/a@b.com-old/docker",
+	"email in words":   "/tools/John a@b.com x/docker",
+	"nested email":     "/tools/a.b@c.example.org/docker",
+	"windows email":    `C:\tools\user@example.com\docker.exe`,
 	"file scheme":      "file:/etc/passwd",
 	"scheme after gap": "/tools/ JavaScript:x",
 	"upper case":       "DATA:text/html,x",
@@ -111,7 +126,13 @@ func (s *reportValidationSuite) TestOrdinaryPathsAreReportedAsWritten() {
 	for _, path := range []string{
 		"/opt/homebrew/opt/node@20/bin/docker", "/Users/\u0418\u0432\u0430\u043d/bin/docker",
 		"/Users/\u5f20\u4e09/bin/docker", "/Users/caf\u00e9/bin/docker", "/Users/cafe\u0301/bin/docker",
-		"/Users/me/My Tools/docker", `C:\tools\docker.exe`,
+		"/Users/me/My Tools/docker", "/Users/O'Brien/bin/docker",
+		"/opt/homebrew/opt/python@3.12/bin/docker", "/tools/skate/docker", "/tools/xoxz-x/docker",
+		"/nix/store/7h6icyvqv6lqd5ysbyz3pmfwk6ijjjj3-docker-28.0.1/bin/docker", "/tools/eyJx.y/docker",
+		"/tools/xoxb_x/docker", "/tools/task-x/docker", "/tools/py3sk-x/docker", "/tools/disk-sk/docker",
+		"/opt/homebrew/opt/python@3.12-beta/bin/docker", "/tools/@scope.dev/docker",
+		"/tools/a@.com/docker", "/tools/a@b.c/docker",
+		`C:\tools\docker.exe`,
 		"/tools/a=b/docker", "C:/tools/docker.exe", "c:/tools/docker.exe", `\\?\C:\tools\docker.exe`,
 		`C:\tools\auth\a=b\docker.exe`, "/tools/auth/a=b/docker",
 	} {
@@ -202,11 +223,27 @@ func (s *reportValidationSuite) TestSensitiveKeysAreSplitOnBothSeparators() {
 }
 
 func (s *reportValidationSuite) TestEachMarkupCharacterAloneIsOmitted() {
-	for _, character := range []string{"&", "<", ">", "[", "]", "`", "\"", "'", "%", "\u2013", "\u00d7", "\u00b4"} {
+	for _, character := range []string{"&", "<", ">", "[", "]", "`", "\"", "%", "\u2013", "\u00d7", "\u00b4"} {
 		path := "/tools/a" + character + "b/docker"
 
 		report := s.formatPaths(path, "", productionReportMetadata())
 
 		s.Empty(report.Items[0].Candidates, path)
+	}
+}
+
+func (s *reportValidationSuite) TestVendorCredentialPrefixesAreOmitted() {
+	for _, prefix := range []string{
+		"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "sk-", "AKIA", "ASIA",
+		"xoxa-", "xoxb-", "xoxp-", "xoxr-", "xoxs-", "eyJa.b.",
+	} {
+		for _, path := range []string{
+			"/tools/" + prefix + "x/docker", "/tools/key=" + prefix + "x/docker",
+			`C:\tools\` + prefix + `\docker.exe`,
+		} {
+			report := s.formatPaths(path, "", productionReportMetadata())
+
+			s.Empty(report.Items[0].Candidates, path)
+		}
 	}
 }
