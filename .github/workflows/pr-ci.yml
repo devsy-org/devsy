@@ -483,10 +483,12 @@ jobs:
         shell: bash
         timeout-minutes: ${{ matrix.test_timeout_minutes }}
         env:
+          RACE: ${{ matrix.race }}
           RACE_REASON: ${{ matrix.race_reason }}
+          RUNNER: ${{ matrix.runner }}
         run: |
-          echo "::notice title=Unit Tests (${{ matrix.runner }})::$RACE_REASON"
-          go run ./hack/ci unit --race=${{ matrix.race }}
+          echo "::notice title=Unit Tests ($RUNNER)::$RACE_REASON"
+          go run ./hack/ci unit --race="$RACE"
 
       # macOS runners are scarce, so the native credential host tests share
       # this job instead of queueing for a second macOS runner.
