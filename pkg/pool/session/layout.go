@@ -115,15 +115,9 @@ func makePoolDir(dir string) error {
 		}
 		return err
 	}
-	parent, err := os.OpenRoot(filepath.Dir(dir))
-	if err != nil {
-		return err
-	}
-	err = setDirMode(parent, filepath.Base(dir))
-	if cerr := parent.Close(); err == nil {
-		err = cerr
-	}
-	return err
+	// By path, because a strict umask can leave the new directory or its
+	// parent unreadable, so neither can be opened first.
+	return os.Chmod(dir, dirMode)
 }
 
 // setDirMode makes a directory the store just created exactly dirMode, because

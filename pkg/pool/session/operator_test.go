@@ -145,6 +145,24 @@ func (s *StoreSuite) TestFreshPoolWorksUnderStrictUmask() {
 	s.useFreshPool(layout)
 }
 
+const writeOnlyDirMode os.FileMode = 0o300
+
+func (s *StoreSuite) TestFreshPoolUnderAWriteOnlyParent() {
+	parent := filepath.Join(s.T().TempDir(), "parent")
+	s.Require().NoError(os.Mkdir(parent, dirMode))
+	s.Require().NoError(os.Chmod(parent, writeOnlyDirMode))
+	s.T().Cleanup(func() { _ = os.Chmod(parent, dirMode) })
+	layout, err := NewLayout(parent, "p")
+	s.Require().NoError(err)
+	lock, err := layout.Lock()
+	s.Require().NoError(err)
+	s.Require().NoError(lock.Release())
+	s.Require().NoError(os.Chmod(parent, dirMode))
+	info, err := os.Stat(layout.Dir())
+	s.Require().NoError(err)
+	s.Equal(os.FileMode(dirMode), info.Mode().Perm())
+}
+
 func (s *StoreSuite) useFreshPool(layout Layout) {
 	lock, err := layout.Lock()
 	s.Require().NoError(err)
