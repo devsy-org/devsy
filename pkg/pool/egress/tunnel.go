@@ -80,7 +80,7 @@ func (p *Proxy) open(t tunnelConns, req connectRequest) bool {
 		p.recordDenied(Denial{Target: req.target, Reason: reason})
 		return false
 	}
-	// An allow the pool did not get must not carry a byte, the hello included.
+	// An allow the recorder did not accept must not carry a byte, the hello included.
 	// A hello write that fails after this still leaves the allow counted.
 	if !p.rec.Allowed(Allow{Target: req.target, Rule: req.rule}) {
 		return false

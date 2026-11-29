@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -33,8 +34,7 @@ const (
 // Sink.
 type Sink interface {
 	Denied(egress.Denial)
-	// Allowed reports whether the decision was counted. The server does not
-	// act on it.
+	// Allowed reports whether the decision was counted.
 	Allowed(egress.Allow) bool
 }
 
@@ -82,6 +82,14 @@ func NewServer(sink Sink, logger *slog.Logger) (*Server, error) {
 	}, nil
 }
 
+// CheckSocketPathLength checks whether a path fits in a Unix socket address.
+func CheckSocketPathLength(path string) error {
+	if len(path) > maxSocketPath {
+		return fmt.Errorf("egress socket path is longer than %d bytes", maxSocketPath)
+	}
+	return nil
+}
+
 // Listen creates the session's socket at path with mode 0600. path must not
 // exist, so a stale or foreign file is never removed, and its directory must
 // be owned by the pool and closed to others, so no other user can reach the
@@ -89,8 +97,8 @@ func NewServer(sink Sink, logger *slog.Logger) (*Server, error) {
 // with os.MkdirTemp or a 0700 Mkdir, so no ancestor another user can write to
 // lets it be swapped between the check and the bind.
 func Listen(path string) (net.Listener, error) {
-	if len(path) > maxSocketPath {
-		return nil, fmt.Errorf("egress socket path is longer than %d bytes", maxSocketPath)
+	if err := CheckSocketPathLength(path); err != nil {
+		return nil, err
 	}
 	if err := checkPrivateDir(filepath.Dir(path)); err != nil {
 		return nil, err
@@ -191,12 +199,18 @@ func (s *Server) read(conn net.Conn) {
 	defer func() { _ = conn.Close() }()
 	defer s.track(conn, false)
 	r := bufio.NewReaderSize(conn, MaxLine)
+	ready := false
+	canReply := true
 	for {
 		s.arm(conn)
 		raw, err := r.ReadSlice('\n')
 		switch {
 		case err == nil:
-			s.dispatch(raw)
+			reply := s.dispatch(raw, &ready)
+			if canReply && reply != nil {
+				// A closed peer can still have decisions queued for the recorder.
+				canReply = writeLine(conn, reply, time.Now().Add(drainWait)) == nil
+			}
 		case errors.Is(err, bufio.ErrBufferFull):
 			s.count(func(st *ServerStats) { st.Oversized++ })
 			skipLine(r)
@@ -226,20 +240,35 @@ func skipLine(r *bufio.Reader) {
 	}
 }
 
-func (s *Server) dispatch(raw []byte) {
+func (s *Server) dispatch(raw []byte, ready *bool) []byte {
 	ev, err := Decode(raw)
-	if err != nil {
+	if err != nil || ev.Kind == KindAck || (ev.Kind != KindReady && !*ready) {
 		s.count(func(st *ServerStats) { st.Invalid++ })
-		return
+		return nil
 	}
 	switch ev.Kind {
 	case KindReady:
+		*ready = true
 		s.once.Do(func() { close(s.ready) })
-		return
+		return nil
 	case KindDeny:
 		s.sink.Denied(ev.Denial)
 	case KindAllow:
-		_ = s.sink.Allowed(ev.Allow)
+		accepted := s.sink.Allowed(ev.Allow)
+		s.count(func(st *ServerStats) { st.Events++ })
+		return encodeAck(ev.Seq, accepted)
 	}
 	s.count(func(st *ServerStats) { st.Events++ })
+	return nil
+}
+
+func writeLine(conn net.Conn, raw []byte, deadline time.Time) error {
+	if err := conn.SetWriteDeadline(deadline); err != nil {
+		return err
+	}
+	n, err := conn.Write(raw)
+	if n != len(raw) && err == nil {
+		return io.ErrShortWrite
+	}
+	return err
 }

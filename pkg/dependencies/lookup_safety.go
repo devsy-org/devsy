@@ -2,6 +2,7 @@ package dependencies
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"strings"
 	"unicode/utf16"
@@ -19,12 +20,11 @@ type windowsLookupMetadata interface {
 }
 
 // windowsLookupOpen asks for one child of a pinned parent. A zero parent means
-// the volume root. The directory flag is set for every entry that must be a
-// directory so the kernel refuses a file or device there.
+// the volume root. The walk checks that each parent is a directory on the
+// opened handle, so the request does not carry a directory flag.
 type windowsLookupOpen struct {
-	parent    uintptr
-	name      string
-	directory bool
+	parent uintptr
+	name   string
 }
 
 func inspectWindowsLookup(
@@ -47,8 +47,11 @@ func inspectWindowsLookup(
 		return lookupFile{}, errLookupDeferred
 	}
 	handle, err := openWindowsLookup(ctx, windowsLookupOpen{
-		name: target + `\`, directory: true,
+		name: target + `\`,
 	}, metadata)
+	if errors.Is(err, fs.ErrNotExist) {
+		return lookupFile{}, errLookupDeferred
+	}
 	if err != nil {
 		return lookupFile{}, err
 	}
@@ -81,7 +84,7 @@ func walkWindowsLookup(
 			return lookupFile{}, fs.ErrNotExist
 		}
 		next, err := openWindowsLookup(ctx, windowsLookupOpen{
-			parent: handle, name: parts[0], directory: len(parts) > 1,
+			parent: handle, name: parts[0],
 		}, metadata)
 		if err != nil {
 			return lookupFile{}, err

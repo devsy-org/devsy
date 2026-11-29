@@ -131,9 +131,12 @@ func safeReportIdentity(value string, redact func(string) string) bool {
 func safeReportText(value string, limit int) bool {
 	return len(value) <= limit && utf8.ValidString(value) &&
 		strings.IndexFunc(value, func(character rune) bool {
-			return unicode.IsControl(character) ||
-				unicode.In(character, unicode.Cf, unicode.Zl, unicode.Zp)
+			return reportControlRune(character) || unicode.Is(unicode.Cf, character)
 		}) == -1
+}
+
+func reportControlRune(character rune) bool {
+	return unicode.IsControl(character) || unicode.In(character, unicode.Zl, unicode.Zp)
 }
 
 func validReportSurvey(result SurveyResult, binding Binding, redact func(string) string) bool {
@@ -244,9 +247,15 @@ func safeReportPaths(candidates []ExecutableCandidate, redact func(string) strin
 	return true
 }
 
+// Bidi overrides, zero-width characters and blank fillers never reach a log or
+// a report. The one format character a path may hold is the zero-width
+// non-joiner between two letters of a non-Latin script, which Persian names
+// need. Passing validation does not make a path printable: the display rules
+// apply more checks, and a caller that prints a path must apply them.
 func safeReportPath(path string, redact func(string) string) bool {
-	return safeReportText(path, maxReportPathLength) && !strings.Contains(path, "://") &&
-		redact(path) == path
+	return len(path) <= maxReportPathLength && utf8.ValidString(path) &&
+		strings.IndexFunc(path, unprintableReportRune) == -1 && !misplacedJoiner(path) &&
+		!strings.Contains(path, "://") && redact(path) == path
 }
 
 func consistentReportOrigin(first, origin LookupOrigin) bool {

@@ -123,13 +123,43 @@ func (s *lookupModelSuite) TestWindowsWalkDefersWhenTheDriveCannotBeResolved() {
 	s.Equal([]string{"drive C:"}, spy.calls)
 }
 
-func (s *lookupModelSuite) TestWindowsWalkRequiresADirectoryForEveryEntryWithChildren() {
+func (s *lookupModelSuite) TestWindowsWalkRefusesAFileWhereADirectoryIsExpected() {
+	for _, fileAt := range []uintptr{1, 2, 3} {
+		spy := s.walkSpy()
+		spy.fileAt = fileAt
+
+		_, err := inspectWindowsLookup(context.Background(), walkSafeFile, spy)
+
+		s.Require().ErrorIs(err, fs.ErrNotExist, fileAt)
+		s.Require().NotErrorIs(err, errLookupDeferred, fileAt)
+		s.Empty(spy.live, fileAt)
+		s.Len(spy.parents, int(fileAt), fileAt)
+	}
+}
+
+func (s *lookupModelSuite) TestWindowsWalkNeverCallsAMissingVolumeRootMissing() {
 	spy := s.walkSpy()
+	spy.failure, spy.failAt, spy.openFailure = walkOpen, 1, fs.ErrNotExist
 
 	_, err := inspectWindowsLookup(context.Background(), walkSafeFile, spy)
 
-	s.Require().NoError(err)
-	s.Equal([]bool{true, true, true, false}, spy.directories)
+	s.Require().ErrorIs(err, errLookupDeferred)
+	s.Empty(spy.live)
+}
+
+func (s *lookupModelSuite) TestWindowsWalkKeepsDefiniteOpenResultsBelowTheRoot() {
+	for name, failure := range map[string]error{
+		"not found": fs.ErrNotExist, "access denied": fs.ErrPermission,
+	} {
+		spy := s.walkSpy()
+		spy.failure, spy.failAt, spy.openFailure = walkOpen, 2, failure
+
+		_, err := inspectWindowsLookup(context.Background(), walkSafeFile, spy)
+
+		s.Require().ErrorIs(err, failure, name)
+		s.Require().NotErrorIs(err, errLookupDeferred, name)
+		s.Empty(spy.live, name)
+	}
 }
 
 func (s *lookupModelSuite) TestWindowsWalkOpensEachChildFromThePreviousHandle() {
@@ -369,7 +399,7 @@ type lookupMetadataSpy struct {
 	live        map[uintptr]bool
 	failure     string
 	failAt      int
-	directories []bool
+	openFailure error
 	parents     []uintptr
 	onClose     func()
 	afterCall   func()
@@ -397,7 +427,6 @@ func (m *lookupMetadataSpy) driveTarget(drive string) (string, error) {
 
 func (m *lookupMetadataSpy) open(request windowsLookupOpen) (uintptr, error) {
 	m.record("open " + request.name)
-	m.directories = append(m.directories, request.directory)
 	m.parents = append(m.parents, request.parent)
 	if request.parent != 0 {
 		m.expect(m.live[request.parent], "open below a closed handle")
@@ -405,6 +434,9 @@ func (m *lookupMetadataSpy) open(request windowsLookupOpen) (uintptr, error) {
 		m.expect(!strings.Contains(request.name, `\`), "open of more than one component")
 	}
 	if m.failure == walkOpen && m.failAt <= 1 {
+		if m.openFailure != nil {
+			return 0, m.openFailure
+		}
 		return 0, errors.New("synthetic open failure")
 	}
 	if m.failure == walkOpen {

@@ -47,6 +47,7 @@ jobs:
       licenses: ${{ (github.event_name != 'pull_request' && steps.scope.outputs.light != 'true') || steps.filter.outputs.full == 'true' || steps.filter.outputs.licenses == 'true' }}
       gh_credentials: ${{ (github.event_name != 'pull_request' && steps.scope.outputs.light != 'true') || steps.filter.outputs.full == 'true' || steps.filter.outputs.gh_credentials == 'true' }}
       provider_update: ${{ (github.event_name != 'pull_request' && steps.scope.outputs.light != 'true') || steps.filter.outputs.full == 'true' || steps.filter.outputs.provider_update == 'true' }}
+      pool_docker: ${{ (github.event_name != 'pull_request' && steps.scope.outputs.light != 'true') || steps.filter.outputs.full == 'true' || steps.filter.outputs.pool_docker == 'true' }}
       shared_logging: ${{ (github.event_name != 'pull_request' && steps.scope.outputs.light != 'true') || steps.filter.outputs.shared_logging == 'true' }}
       mode: ${{ github.event_name == 'pull_request' && 'pr' || 'full' }}
       changed_files: ${{ steps.filter.outputs.all_files || '[]' }}
@@ -105,6 +106,13 @@ jobs:
               - 'go.mod'
               - '.github/workflows/pr-ci.yml'
               - '.golangci.yaml'
+            pool_docker:
+              - 'main.go'
+              - 'cmd/**'
+              - 'pkg/pool/**'
+              - 'pkg/telemetry/**'
+              - 'hack/ci/**'
+              - '.github/workflows/pr-ci.yml'
             agent_skill:
               - '.agents/skills/devsy/**'
               - 'hack/validate_agent_skill/**'
@@ -523,6 +531,38 @@ jobs:
             ${{ steps.gocache.outputs.build }}
             ${{ steps.gocache.outputs.mod }}
           key: go-unit-partial-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ github.run_id }}
+
+  pool-docker:
+    name: Pool Docker Egress
+    needs: [changes]
+    if: needs.changes.outputs.pool_docker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      DEVSY_POOL_DOCKER: '1'
+      DEVSY_POOL_REQUIRE_NATIVE: '1'
+      DEVSY_POOL_SIDECAR_IMAGE: devsy-pool-sidecar:ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+      - name: Build local sidecar
+        run: |
+          build="$(mktemp -d)"
+          trap 'rm -f "$build/devsy"; rmdir "$build"' EXIT
+          CGO_ENABLED=0 go build -tags netgo,osusergo -ldflags="-s -w" -o "$build/devsy" .
+          printf 'FROM scratch\nCOPY devsy /devsy\nENV PATH=/\n' |
+            docker build --tag "$DEVSY_POOL_SIDECAR_IMAGE" --file - "$build"
+      - name: Start DNS packet capture
+        run: go run ./hack/ci pool-dns start
+      - name: Test Docker isolation and CONNECT
+        run: go test ./pkg/pool/provider/docker -run 'TestRealInternalGatewayIsolation|TestRealEgress' -count=1 -v
+      - name: Verify DNS packet capture
+        if: always()
+        run: go run ./hack/ci pool-dns verify
 
   provider-update-windows:
     name: Provider Update Tests (windows-latest)
@@ -1341,6 +1381,7 @@ jobs:
       - shared-logging
       - agent-skill
       - unit-tests
+      - pool-docker
       - github-credential-host-tests
       - provider-update-windows
       - licenses

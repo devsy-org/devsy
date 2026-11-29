@@ -1,10 +1,12 @@
 package dependencies
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -111,6 +113,65 @@ func (s *lookupModelSuite) TestRelativePathsKeepTraversalText() {
 
 	s.True(ok)
 	s.Equal(s.root+string(filepath.Separator)+link, got)
+}
+
+func (s *lookupModelSuite) TestRelativePathsDropCurrentDirectoryComponents() {
+	separator := string(filepath.Separator)
+	environment := s.environment(nil)
+	for path, want := range map[string]string{
+		"." + separator + "tools" + separator + "docker":       "tools" + separator + "docker",
+		"a" + separator + "." + separator + "b":                "a" + separator + "b",
+		"." + separator + "." + separator + "tool":             "tool",
+		"a" + separator + ".." + separator + "tool":            "a" + separator + ".." + separator + "tool",
+		"tool" + separator:                                     "tool" + separator,
+		".hidden" + separator + "tool":                         ".hidden" + separator + "tool",
+		"a" + separator + separator + "." + separator + "tool": "a" + separator + separator + "tool",
+	} {
+		got, ok := environment.absolute(path)
+		s.True(ok, path)
+		s.Equal(s.root+separator+want, got, path)
+	}
+	windows := s.windowsEnvironment(nil)
+	got, ok := windows.absolute(`.\tools/./docker.exe`)
+	s.True(ok)
+	s.Equal(windowsRoot+`\tools/docker.exe`, got)
+}
+
+func (s *lookupModelSuite) TestBareDotPathsJoinAsTheWorkingDirectory() {
+	separator := string(filepath.Separator)
+	environment := s.environment(nil)
+	for _, path := range []string{".", "." + separator, "." + separator + "." + separator} {
+		got, ok := environment.absolute(path)
+		s.True(ok, path)
+		s.Equal(s.root+separator, got, path)
+		s.False(environment.indirectLauncher(got), path)
+	}
+	windows := s.windowsEnvironment(nil)
+	_, ok := windows.absolute(`.\C:foo`)
+	s.False(ok)
+	got, ok := windows.absolute(`.\.\\host\share`)
+	s.True(ok)
+	s.True(strings.HasPrefix(got, windowsRoot+`\`))
+}
+
+func (s *lookupModelSuite) TestExplicitRelativeDotPathIsNotAnIndirectLauncher() {
+	tools := filepath.Join(s.root, "tools")
+	s.Require().NoError(os.MkdirAll(tools, 0o700))
+	path := filepath.Join(tools, testDocker)
+	s.Require().NoError(os.WriteFile(path, []byte("x"), 0o600))
+	environment, err := NewLookupEnvironment(nil, s.root)
+	s.Require().NoError(err)
+	for _, command := range []string{
+		filepath.Join("tools", testDocker), "." + string(filepath.Separator) + filepath.Join("tools", testDocker),
+	} {
+		result, lookupErr := environment.Lookup(context.Background(), LookupRequest{
+			Command: command, Explicit: true,
+		})
+		s.Require().NoError(lookupErr, command)
+		s.Require().Len(result.Candidates, 1, command)
+		s.False(result.Candidates[0].Launcher, command)
+		s.Equal(path, result.Candidates[0].LexicalPath, command)
+	}
 }
 
 func (s *lookupModelSuite) TestAbsoluteRefusesEmptyAndZeroValue() {

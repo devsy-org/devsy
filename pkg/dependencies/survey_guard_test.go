@@ -58,11 +58,12 @@ var allowedEffectSelectors = map[string][]string{
 		"OpenFile", "PathError", "Readlink", "SameFile",
 	},
 	"syscall": {
-		"EINVAL", "ELOOP", "ENOENT", "ENOTDIR", "O_NOCTTY", "O_NOFOLLOW",
+		"EINVAL", "ELOOP", "ENOENT", "ENOTDIR", "Errno", "O_NOCTTY", "O_NOFOLLOW",
 		"O_NONBLOCK", "Win32FileAttributeData",
 	},
 	"golang.org/x/sys/windows": {
-		"CloseHandle", "FILE_ATTRIBUTE_REPARSE_POINT", "FILE_DIRECTORY_FILE", "FILE_OPEN",
+		"CloseHandle", "ERROR_ACCESS_DENIED", "ERROR_FILE_NOT_FOUND", "ERROR_PATH_NOT_FOUND",
+		"FILE_ATTRIBUTE_REPARSE_POINT", "FILE_OPEN",
 		"FILE_OPEN_NO_RECALL", "FILE_OPEN_REPARSE_POINT", "FILE_READ_ATTRIBUTES",
 		"FILE_SHARE_DELETE", "FILE_SHARE_READ", "FILE_SHARE_WRITE",
 		"FILE_SYNCHRONOUS_IO_NONALERT", "Handle", "IO_STATUS_BLOCK", "NTStatus",
@@ -71,7 +72,7 @@ var allowedEffectSelectors = map[string][]string{
 		"UTF16ToString",
 	},
 	"io/fs":                          {"ErrNotExist", "ErrPermission", "FileInfo"},
-	"golang.org/x/text/unicode/norm": {"NFC"},
+	"golang.org/x/text/unicode/norm": {"NFC", "NFKC"},
 	"io":                             {"EOF"},
 	"fmt":                            {"Errorf"},
 	"bytes":                          {"NewReader"},

@@ -25,6 +25,20 @@ func (s *ProviderSuite) TestStartStartsOnlyTheSessionsWorkspace() {
 	s.Equal(1, started)
 }
 
+func (s *ProviderSuite) TestOrdinaryWorkspaceIgnoresUnmarkedSidecarWithEnforcerName() {
+	ctx, spec := s.T().Context(), s.spec()
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	s.p.waitReady = func(context.Context, string) error { return errInjected }
+	id := s.d.add(
+		kindSidecar,
+		resourcePrefix+spec.Session+"-sidecar",
+		labelsFor(spec.Pool, spec.Session),
+	)
+	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session))
+	s.True(s.d.has(id))
+	s.True(s.d.workspaceState(spec.Pool, spec.Session).Running)
+}
+
 func (s *ProviderSuite) TestStartIsIdempotent() {
 	spec := s.spec()
 	s.Require().NoError(s.p.Spawn(s.T().Context(), spec))

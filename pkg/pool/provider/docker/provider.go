@@ -53,6 +53,8 @@ var kinds = []kind{
 // relabelled or replaced object. That is why Delete needs no other guard.
 type Provider struct {
 	egressIdentity func() (uid, gid int)
+	waitReady      func(context.Context, string) error
+	readyBound     time.Duration
 
 	docker Runner
 	// locks orders Spawn and Reclaim of one session, so a rollback never
@@ -88,6 +90,12 @@ func WithStateDir(dir string) Option {
 	return func(p *Provider) { p.stateDir = filepath.Clean(dir) }
 }
 
+// WithEgressReadiness waits for the pool's event server to hear from a sidecar.
+// The waiter must honor context cancellation.
+func WithEgressReadiness(wait func(context.Context, string) error) Option {
+	return func(p *Provider) { p.waitReady = wait }
+}
+
 // New returns a Provider that runs docker commands through r.
 func New(r Runner, options ...Option) *Provider {
 	p := &Provider{
@@ -98,6 +106,7 @@ func New(r Runner, options ...Option) *Provider {
 		bound:       rollbackTimeout,
 		createBound: createTimeout,
 		pullBound:   pullTimeout,
+		readyBound:  10 * time.Second,
 	}
 	p.egressIdentity = processEgressIdentity
 	for _, option := range options {
@@ -144,6 +153,8 @@ func (p *Provider) List(ctx context.Context, pool string) ([]provider.Resource, 
 }
 
 // Reclaim removes the pool's containers, then its networks, for one session.
+// It removes an event socket only if it can acquire the directory lease.
+// Close the channel before Reclaim when reusing the session.
 func (p *Provider) Reclaim(ctx context.Context, pool, sessionID string) error {
 	if err := checkPool(ctx, pool); err != nil {
 		return err
@@ -156,15 +167,18 @@ func (p *Provider) Reclaim(ctx context.Context, pool, sessionID string) error {
 		return err
 	}
 	defer unlock()
+	// Take the session lock before the bridge lock, as Spawn and Start do.
 	unlockBridge, err := p.lockBridge(ctx, pool)
 	if err != nil {
 		return err
 	}
 	defer unlockBridge()
-	if _, err := p.reclaim(ctx, pool, sessionID); err != nil {
+	s := scope{pool: pool, session: sessionID}
+	removed, err := p.reclaimKinds(ctx, s, kinds)
+	if err != nil {
 		return err
 	}
-	return p.reclaimSessionState(ctx, scope{pool: pool, session: sessionID})
+	return p.reclaimSessionState(ctx, s, removed.enforced)
 }
 
 // Delete removes one listed object when its live pool and session labels match.
@@ -186,8 +200,8 @@ func (p *Provider) Delete(ctx context.Context, pool string, r provider.Resource)
 	return p.remove(ctx, k, r.UID)
 }
 
-func (p *Provider) reclaimSessionState(ctx context.Context, s scope) error {
-	cleanupErr := p.removeEgressConfig(s)
+func (p *Provider) reclaimSessionState(ctx context.Context, s scope, enforced bool) error {
+	cleanupErr := errors.Join(p.removeEgressConfig(s, enforced), p.removeEgressSocket(s, enforced))
 	// A refused or busy shared network must not keep the session from being
 	// reclaimed: Reconcile reports it through ReleaseShared.
 	if err := p.releaseUnusedBridge(ctx, s.pool); err != nil {
@@ -202,21 +216,26 @@ func unchanged(live provider.Resource, pool string, listed provider.Resource) bo
 	return live.Labels[provider.LabelPool] == pool && sameSession(live.Labels, listed.Labels)
 }
 
-// reclaim makes one pass and returns how many objects it found.
-func (p *Provider) reclaim(ctx context.Context, pool, sessionID string) (int, error) {
+type reclaimInventory struct {
+	count    int
+	enforced bool
+}
+
+func (p *Provider) reclaimKinds(ctx context.Context, s scope, ks []kind) (reclaimInventory, error) {
 	var errs []error
-	n := 0
-	for _, k := range kinds {
-		found, err := p.find(ctx, []kind{k}, scope{pool: pool, session: sessionID})
+	var removed reclaimInventory
+	for _, k := range ks {
+		found, err := p.find(ctx, []kind{k}, s)
 		if err != nil {
-			return n, errors.Join(append(errs, err)...)
+			return removed, errors.Join(append(errs, err)...)
 		}
-		n += len(found)
+		removed.count += len(found)
 		for _, r := range found {
+			removed.enforced = removed.enforced || isEnforced(r)
 			errs = append(errs, p.remove(ctx, k, r.UID))
 		}
 	}
-	return n, errors.Join(errs...)
+	return removed, errors.Join(errs...)
 }
 
 func checkPool(ctx context.Context, pool string) error {
