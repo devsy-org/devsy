@@ -99,6 +99,8 @@ func (c *Cmd) Run(ctx context.Context, gatewayURL string) error {
 		err = c.save(baseURL, session, choice.selected)
 	}
 	if err != nil {
+		// Without the handler a second Ctrl-C ends the process while the session is revoked.
+		stop()
 		c.endSession(ctx, client, session)
 		return err
 	}

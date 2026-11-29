@@ -23,6 +23,7 @@ const (
 	orgPageSize      = 100
 	maxOrgPages      = 20
 	maxRetryAfter    = 365 * 24 * time.Hour
+	maxRetryDigits   = 20
 	maxErrorText     = 200
 )
 
@@ -43,6 +44,9 @@ type APIError struct {
 	// RetryAfter is the wait the gateway asked for, or zero. A wait over one
 	// year is reported as one year.
 	RetryAfter time.Duration
+	// RetryAfterSeconds is the same wait in whole seconds as a decimal string,
+	// without the limit on RetryAfter, or empty when there is no usable wait.
+	RetryAfterSeconds string
 }
 
 // IsUnauthorized reports whether err is a 401 from the gateway.
@@ -219,8 +223,7 @@ func (c *Client) do(ctx context.Context, r request, out any) error {
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		// url.Error embeds only the method and URL, never the body or headers.
-		return fmt.Errorf("calling gateway: %w", err)
+		return transportError(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -230,14 +233,16 @@ func (c *Client) do(ctx context.Context, r request, out any) error {
 func decodeResponse(resp *http.Response, out any) error {
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
-		return fmt.Errorf("reading gateway response: %w", err)
+		return transportError(err)
 	}
 	if len(data) > maxResponseBytes {
 		return errResponseTooBig
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		apiErr := parseAPIError(resp.StatusCode, data)
-		apiErr.RetryAfter = retryAfter(resp.Header.Get("Retry-After"))
+		header := resp.Header.Get("Retry-After")
+		apiErr.RetryAfter = retryAfter(header)
+		apiErr.RetryAfterSeconds = retryAfterSeconds(header)
 		return apiErr
 	}
 	if out == nil || len(data) == 0 {
@@ -290,18 +295,65 @@ func parseAPIError(status int, data []byte) *APIError {
 	return apiErr
 }
 
-// retryAfter reads a Retry-After header in delta-seconds or HTTP-date form. The
-// cap only guards against overflow, so the CLI shows the wait the gateway asked
-// for.
-func retryAfter(value string) time.Duration {
+// opaqueError has a fixed message and keeps its cause for errors.Is and
+// errors.As. The cause can quote bytes the gateway sent, such as a malformed
+// status line, so it is never rendered.
+type opaqueError struct {
+	msg   string
+	cause error
+}
+
+func (e *opaqueError) Error() string { return e.msg }
+
+func (e *opaqueError) Unwrap() error { return e.cause }
+
+func transportError(err error) error {
+	var netErr net.Error
+	var opErr *net.OpError
+	msg := "could not complete the request"
+	switch {
+	case errors.Is(err, context.Canceled):
+		msg = "request canceled"
+	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()):
+		msg = "gateway did not answer in time"
+	case errors.As(err, &opErr):
+		msg = "could not reach the gateway"
+	}
+	return &opaqueError{msg: "calling gateway: " + msg, cause: err}
+}
+
+// retryAfterSeconds reads a Retry-After header in delta-seconds or HTTP-date
+// form and returns the wait as decimal seconds. It is empty when the header
+// gives no wait. Digits are kept as sent, so a large wait is shown in full.
+func retryAfterSeconds(value string) string {
 	value = strings.TrimSpace(value)
-	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil {
-		return waitFromSeconds(seconds)
+	if isDigits(value) {
+		digits := strings.TrimLeft(value, "0")
+		if len(digits) > maxRetryDigits {
+			return ""
+		}
+		return digits
 	}
 	if at, err := http.ParseTime(value); err == nil {
-		return waitFromSeconds(int64(time.Until(at) / time.Second))
+		if seconds := int64(time.Until(at) / time.Second); seconds > 0 {
+			return strconv.FormatInt(seconds, 10)
+		}
 	}
-	return 0
+	return ""
+}
+
+func isDigits(value string) bool {
+	return value != "" && strings.Trim(value, "0123456789") == ""
+}
+
+// retryAfter is the wait from retryAfterSeconds as a Duration, limited to
+// maxRetryAfter so it cannot overflow.
+func retryAfter(value string) time.Duration {
+	seconds, err := strconv.ParseInt(retryAfterSeconds(value), 10, 64)
+	if errors.Is(err, strconv.ErrRange) {
+		return maxRetryAfter
+	}
+	return waitFromSeconds(seconds)
 }
 
 func waitFromSeconds(seconds int64) time.Duration {

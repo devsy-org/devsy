@@ -45,6 +45,7 @@ type fakeGateway struct {
 	loginBody    string
 	retryAfter   string
 	orgsStatus   int
+	onOrgs       func(*http.Request)
 	orgs         string
 	loginBodies  []map[string]string
 	logoutTokens []string
@@ -57,6 +58,9 @@ func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.serveLogin(w, r)
 	case "/v1/orgs":
 		g.orgsTokens = append(g.orgsTokens, r.Header.Get("Authorization"))
+		if g.onOrgs != nil {
+			g.onOrgs(r)
+		}
 		if g.orgsStatus != 0 {
 			w.WriteHeader(g.orgsStatus)
 			_, _ = w.Write([]byte(echoBody))
@@ -275,6 +279,18 @@ func (s *LoginSuite) TestRateLimitShowsTheFullWaitTheGatewayAsked() {
 	err := s.run()
 
 	s.Require().ErrorContains(err, "retry after 900s")
+}
+
+func (s *LoginSuite) TestRateLimitShowsLargeWaitsInFull() {
+	for _, wait := range []string{"999999999", "99999999999999999999"} {
+		s.gateway.loginStatus = http.StatusTooManyRequests
+		s.gateway.retryAfter = wait
+		s.cmd.In = strings.NewReader(userEmail + "\n" + probeSecret + "\n")
+
+		err := s.run()
+
+		s.Require().ErrorContains(err, "retry after "+wait+"s", wait)
+	}
 }
 
 func (s *LoginSuite) TestRateLimitAcceptsAnHTTPDateWait() {

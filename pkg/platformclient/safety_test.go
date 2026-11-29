@@ -3,8 +3,10 @@ package platformclient
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -24,11 +26,57 @@ func TestSafetySuite(t *testing.T) {
 func (s *SafetySuite) TestRetryAfterIsReportedInFullUpToTheCap() {
 	s.Equal(maxRetryAfter, retryAfter("9223372037"))
 	s.Equal(maxRetryAfter, retryAfter("999999999"))
-	s.Equal(time.Duration(0), retryAfter("99999999999999999999"))
+	s.Equal(maxRetryAfter, retryAfter("99999999999999999999"))
+	s.Equal(time.Duration(0), retryAfter("999999999999999999999"))
 	s.Equal(time.Duration(0), retryAfter("-5"))
 	s.Equal(time.Duration(0), retryAfter("soon"))
 	s.Equal(7*time.Second, retryAfter(" 7 "))
 	s.Equal(time.Hour, retryAfter("3600"))
+}
+
+func (s *SafetySuite) TestRetryAfterSecondsKeepsLargeWaitsInFull() {
+	s.Equal("900", retryAfterSeconds("900"))
+	s.Equal("999999999", retryAfterSeconds(" 999999999 "))
+	s.Equal("99999999999999999999", retryAfterSeconds("99999999999999999999"))
+	s.Equal("7", retryAfterSeconds("0007"))
+	s.Empty(retryAfterSeconds("0"))
+	s.Empty(retryAfterSeconds("-5"))
+	s.Empty(retryAfterSeconds("1e3"))
+	s.Empty(retryAfterSeconds("999999999999999999999"))
+	s.Empty(retryAfterSeconds(""))
+}
+
+func (s *SafetySuite) TestTransportErrorsDoNotQuoteTheGateway() {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	s.Require().NoError(err)
+	s.T().Cleanup(func() { _ = listener.Close() })
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = conn.Write([]byte("HTTP/1.1 synthetic-gateway-marker OK\r\n\r\n"))
+	}()
+	client := New("http://"+listener.Addr().String(), nil)
+
+	_, err = client.Login(context.Background(), "a@example.test", "pw")
+
+	s.Require().Error(err)
+	s.NotContains(err.Error(), "synthetic-gateway-marker")
+	var urlErr *url.Error
+	s.Require().ErrorAs(err, &urlErr)
+}
+
+func (s *SafetySuite) TestCanceledAndSlowRequestsKeepTheirCause() {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	client := New("http://127.0.0.1:1", nil)
+
+	_, err := client.Login(ctx, "a@example.test", "pw")
+
+	s.Require().ErrorIs(err, context.Canceled)
+	s.Contains(err.Error(), "request canceled")
 }
 
 func (s *SafetySuite) TestRetryAfterReadsAnHTTPDate() {
