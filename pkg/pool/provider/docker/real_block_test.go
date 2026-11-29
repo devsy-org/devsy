@@ -44,7 +44,7 @@ func (w realBlockWorkspace) directHTTP(t *testing.T, host string, port int) (str
 		unset HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY FTP_PROXY
 		unset http_proxy https_proxy all_proxy no_proxy ftp_proxy
 		exec curl -q --silent --show-error --verbose --fail --connect-timeout 2 --max-time 4 \
-			--write-out 'connected=%{num_connects}' "$1"
+			--write-out 'connected=%{num_connects}%{stderr}connected=%{num_connects}' "$1"
 	`, "sh", "http://"+host+":"+strconv.Itoa(port)+"/")
 }
 
@@ -105,10 +105,10 @@ func (w realBlockWorkspace) assertHostBoundary(t *testing.T, control realBlockWo
 
 func (w realBlockWorkspace) assertDirectBlock(t *testing.T, target blockTarget, hostIP netip.Addr) {
 	t.Helper()
-	out, err := w.directHTTP(t, target.host, target.port)
+	_, err := w.directHTTP(t, target.host, target.port)
 	require.Error(t, err)
 	require.Regexp(t, `curl: \((7|28)\)`, err.Error(), target.host)
-	require.Equal(t, "connected=0", out, target.host)
+	require.ErrorContains(t, err, "connected=0", target.host)
 	if target.host == blockHost {
 		require.ErrorContains(t, err, "Trying "+hostIP.String()+":"+strconv.Itoa(target.port))
 	}
@@ -116,10 +116,9 @@ func (w realBlockWorkspace) assertDirectBlock(t *testing.T, target blockTarget, 
 
 func (w realBlockWorkspace) assertProxyBlock(t *testing.T, ev *realEvents, target blockTarget) {
 	t.Helper()
-	out, err := w.run(t, "curl", "-q", "--silent", "--show-error", "--insecure", "--max-time", "5",
-		"--write-out", "%{http_connect}", "https://"+target.host+":"+strconv.Itoa(target.port)+"/")
-	require.ErrorContains(t, err, "CONNECT tunnel failed")
-	require.Equal(t, "403", out, target.host)
+	_, err := w.run(t, "curl", "-q", "--silent", "--show-error", "--insecure", "--max-time", "5",
+		"https://"+target.host+":"+strconv.Itoa(target.port)+"/")
+	require.ErrorContains(t, err, "CONNECT tunnel failed, response 403", target.host)
 	select {
 	case d := <-ev.denied:
 		require.Equal(t, egress.Target{Host: target.host, Port: target.port}, d.Target)
@@ -136,6 +135,7 @@ func (w realBlockWorkspace) assertAddresses(t *testing.T, opts realBlockChecks) 
 		"sh", opts.hostIP.String(), blockHost)
 	require.NoError(t, err, out)
 	w.assertHostBoundary(t, opts.control)
+	baseline := opts.events.server.Stats().Events
 	targets := []blockTarget{
 		{metadataHost, 80, egress.IPLiteral},
 		{w.sessionGateway(t, opts.session), blockHostPort, egress.IPLiteral},
@@ -147,7 +147,7 @@ func (w realBlockWorkspace) assertAddresses(t *testing.T, opts realBlockChecks) 
 	}
 	require.Eventually(
 		t,
-		func() bool { return opts.events.server.Stats().Events == 2+len(targets) },
+		func() bool { return opts.events.server.Stats().Events == baseline+len(targets) },
 		5*time.Second,
 		20*time.Millisecond,
 	)
