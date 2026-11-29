@@ -95,6 +95,9 @@ unit:
         - "**/*darwin*.go"
         - go.mod
         - go.sum
+        - hack/ci/**
+        - .github/workflows/pr-ci.yml
+        - .github/actions/**
         - cmd/internal/agentworkspace/*.go
         - e2e/*.go
         - e2e/tests/up/*.go
