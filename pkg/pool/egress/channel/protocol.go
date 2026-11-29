@@ -30,6 +30,9 @@ const (
 	MaxRule = 1<<16 - 1
 	maxPort = 65535
 
+	// readyProtocol is the first version that acknowledges allows.
+	readyProtocol = 1
+
 	kindDeny  = "deny"
 	kindAllow = "allow"
 	kindReady = "ready"
@@ -77,6 +80,7 @@ type line struct {
 	Rule     *int   `json:"rule,omitempty"`
 	Seq      uint64 `json:"seq,omitempty"`
 	Verdict  string `json:"verdict,omitempty"`
+	Proto    uint64 `json:"proto,omitempty"`
 }
 
 // EncodeDenial returns the line for a refusal, newline included. A host the
@@ -114,7 +118,7 @@ func encodeAck(seq uint64, accepted bool) []byte {
 }
 
 func encodeReady() []byte {
-	out, _ := marshal(line{Kind: kindReady})
+	out, _ := marshal(line{Kind: kindReady, Proto: readyProtocol})
 	return out
 }
 
@@ -175,7 +179,7 @@ func decodeLine(l line) (Event, error) {
 	case kindAck:
 		return decodeAck(l)
 	case kindReady:
-		if l != (line{Kind: kindReady}) {
+		if l != (line{Kind: kindReady, Proto: readyProtocol}) {
 			return Event{}, errInvalid
 		}
 		return Event{Kind: KindReady}, nil
@@ -226,7 +230,7 @@ func decodeAck(l line) (Event, error) {
 }
 
 func decodeTarget(l line, minPort int) (egress.Target, bool) {
-	if l.Port < minPort || l.Port > maxPort || l.Verdict != "" {
+	if l.Port < minPort || l.Port > maxPort || l.Verdict != "" || l.Proto != 0 {
 		return egress.Target{}, false
 	}
 	if l.Redacted {

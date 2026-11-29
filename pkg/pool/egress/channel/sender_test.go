@@ -3,6 +3,7 @@
 package channel
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -12,9 +13,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/egress"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -183,6 +186,63 @@ func (s *SenderSuite) TestAResentDenialOnANewConnectionKeepsItHealthy() {
 	sender.Denied(senderDeny)
 	s.True(sender.Healthy())
 	s.Equal(SenderStats{Sent: 1}, sender.Stats())
+}
+
+func (s *SenderSuite) TestWriterWaitTimeoutKeepsDenialReplacement() {
+	synctest.Test(s.T(), func(t *testing.T) {
+		sender, err := NewSender(SenderConfig{Path: "unused"})
+		require.NoError(t, err)
+		defer sender.Interrupt()
+		old, closedPeer := net.Pipe()
+		require.NoError(t, closedPeer.Close())
+		require.True(t, sender.install(&senderConn{Conn: old, done: make(chan struct{})}))
+		sender.healthy.Store(true)
+
+		next, peer := net.Pipe()
+		defer func() { _ = peer.Close() }()
+		require.NoError(t, peer.SetReadDeadline(time.Now().Add(waitFor)))
+		reader := bufio.NewReader(peer)
+		dialing, releaseDial := make(chan struct{}), make(chan struct{})
+		sender.dialer = func(ctx context.Context) (net.Conn, error) {
+			close(dialing)
+			select {
+			case <-releaseDial:
+				return next, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		sent := make(chan struct{})
+		go func() {
+			sender.Denied(senderDeny)
+			close(sent)
+		}()
+		<-dialing
+		allow := startAllow(sender, senderAllow)
+		synctest.Wait()
+		close(releaseDial)
+		require.Equal(t, Event{Kind: KindReady}, readPipeEvent(t, reader))
+		synctest.Wait()
+		replacement := sender.current()
+		require.NotNil(t, replacement)
+		require.Same(t, next, replacement.Conn)
+
+		require.False(t, <-allow)
+		require.Same(t, replacement, sender.current())
+		require.Equal(t, Event{Kind: KindDeny, Denial: senderDeny}, readPipeEvent(t, reader))
+		<-sent
+		require.True(t, sender.Healthy())
+		require.Equal(t, SenderStats{Sent: 1, Dropped: 1}, sender.Stats())
+	})
+}
+
+func readPipeEvent(t *testing.T, reader *bufio.Reader) Event {
+	t.Helper()
+	raw, err := reader.ReadBytes('\n')
+	require.NoError(t, err)
+	ev, err := Decode(raw)
+	require.NoError(t, err)
+	return ev
 }
 
 func (s *SenderSuite) TestRunBringsItBackWhenThePoolReturns() {

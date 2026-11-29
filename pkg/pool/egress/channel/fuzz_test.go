@@ -1,6 +1,7 @@
 package channel
 
 import (
+	"bytes"
 	"net/netip"
 	"testing"
 	"unicode"
@@ -12,8 +13,10 @@ import (
 // Whatever Decode accepts must be a value a channel endpoint could have produced, and
 // must encode back to a line that decodes to the same value.
 func FuzzDecode(f *testing.F) {
+	f.Add(encodeReady())
 	for _, seed := range []string{
-		`{"t":"ready"}`,
+		readyWithoutVersion,
+		readyWrongVersion,
 		`{"t":"ack","seq":1,"verdict":"accept"}`,
 		`{"t":"ack","seq":2,"verdict":"reject"}`,
 		`{"t":"ack","seq":3,"seq":4,"verdict":"accept"}`,
@@ -23,7 +26,7 @@ func FuzzDecode(f *testing.F) {
 		`{"t":"allow","host":"::ffff:10.0.0.1","port":443,"seq":2}`,
 		`{"t":"allow","host":"a.example.com","port":443,"session":"x"}`,
 		`{"t":"deny","host":"a.example.com","port":443,"reason":"x"}`,
-		`{"t":"ready"}{"t":"ready"}`,
+		readyV1 + readyV1,
 	} {
 		f.Add([]byte(seed))
 	}
@@ -56,6 +59,11 @@ func FuzzDecode(f *testing.F) {
 			require.NoError(t, err)
 			require.Equal(t, ev, back)
 		case KindReady:
+			require.Equal(
+				t,
+				bytes.TrimSuffix(encodeReady(), []byte("\n")),
+				bytes.TrimSuffix(raw, []byte("\n")),
+			)
 		default:
 			t.Fatalf("unknown kind %d", ev.Kind)
 		}

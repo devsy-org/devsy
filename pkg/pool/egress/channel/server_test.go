@@ -132,7 +132,7 @@ func (s *ServerSuite) TestManyRefusedConnectionsAreClosedAndLeaveNothingTracked(
 		held = append(held, s.dial(env))
 	}
 	for _, c := range held {
-		s.write(c, `{"t":"ready"}`+"\n")
+		s.write(c, string(encodeReady()))
 	}
 	const extra = 40
 	for range extra {
@@ -198,7 +198,7 @@ func (s *ServerSuite) TestEventsReachTheSinkAndReadyIsReported() {
 		s.Fail("ready before the sidecar said so")
 	default:
 	}
-	s.write(conn, `{"t":"ready"}`+"\n")
+	s.write(conn, string(encodeReady()))
 	s.write(conn, `{"t":"deny","host":"a.example.com","port":443,"reason":"not_allowed"}`+"\n")
 	s.write(conn, `{"t":"allow","host":"b.example.com","port":443,"rule":1,"seq":1}`+"\n")
 	s.waitCounts(env, 1, 1)
@@ -211,6 +211,43 @@ func (s *ServerSuite) TestEventsReachTheSinkAndReadyIsReported() {
 	s.Equal(egress.NotAllowed, env.sink.denials[0].Reason)
 	s.Equal(egress.RuleAt(1), env.sink.allows[0].Rule)
 	s.Equal(ServerStats{Events: 2}, env.server.Stats())
+}
+
+func (s *ServerSuite) TestReadyRequiresCurrentProtocol() {
+	for name, ready := range map[string]string{
+		"missing_version":   readyWithoutVersion,
+		"different_version": readyWrongVersion,
+	} {
+		s.Run(name, func() {
+			env := s.start()
+			conn := s.dial(env)
+			s.write(conn, ready+"\n")
+			s.write(conn, `{"t":"allow","host":"old.example.com","port":443}`+"\n")
+
+			// A valid ack proves the server processed both preceding lines.
+			s.writeProbeAllow(conn)
+			select {
+			case <-env.server.Ready():
+				s.FailNow("incompatible ready marked the pool ready")
+			default:
+			}
+			s.Equal(ServerStats{Events: 1, Invalid: 2}, env.server.Stats())
+			s.waitCounts(env, 0, 1)
+		})
+	}
+}
+
+func (s *ServerSuite) TestCurrentProtocolReportsReadyOnce() {
+	env := s.start()
+	conn := s.dial(env)
+	s.write(conn, string(encodeReady())+string(encodeReady()))
+	s.writeProbeAllow(conn)
+	select {
+	case <-env.server.Ready():
+	default:
+		s.FailNow("compatible ready did not mark the pool ready")
+	}
+	s.Equal(ServerStats{Events: 1}, env.server.Stats())
 }
 
 func (s *ServerSuite) TestBadLinesAreCountedAndTheStreamGoesOn() {
@@ -256,7 +293,7 @@ func (s *ServerSuite) TestOnlyMaxConnsReadersRunAtOnce() {
 		conns = append(conns, s.dial(env))
 	}
 	for _, c := range conns {
-		s.write(c, `{"t":"ready"}`+"\n")
+		s.write(c, string(encodeReady()))
 	}
 	extra := s.dial(env)
 	s.Eventually(func() bool { return env.server.Stats().Refused == 1 }, waitFor, waitTick)
@@ -447,6 +484,15 @@ func (s *ServerSuite) dial(env *serverEnv) net.Conn {
 func (s *ServerSuite) write(conn net.Conn, line string) {
 	_, err := conn.Write([]byte(line))
 	s.Require().NoError(err)
+}
+
+func (s *ServerSuite) writeProbeAllow(conn net.Conn) {
+	s.T().Helper()
+	s.Require().NoError(conn.SetDeadline(time.Now().Add(waitFor)))
+	s.write(conn, `{"t":"allow","host":"probe.example.com","port":443,"seq":1}`+"\n")
+	raw, err := bufio.NewReader(conn).ReadBytes('\n')
+	s.Require().NoError(err)
+	s.Equal(encodeAck(1, true), raw)
 }
 
 func (s *ServerSuite) waitCounts(env *serverEnv, denials, allows int) {

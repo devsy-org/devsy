@@ -15,6 +15,10 @@ const (
 	peerV6  = "2001:db8::1"
 	okHost  = `"host":"a.example.com"`
 	denyHdr = `{"t":"deny",` + okHost + `,"port":443,"reason":"not_allowed"`
+	readyV1 = `{"t":"ready","proto":1}`
+
+	readyWithoutVersion = `{"t":"ready"}`
+	readyWrongVersion   = `{"t":"ready","proto":2}`
 )
 
 type ProtocolSuite struct {
@@ -51,7 +55,7 @@ func (s *ProtocolSuite) TestGoldenLines() {
 	s.Require().NoError(err)
 	s.Equal(`{"t":"allow","host":"a.example.com","port":443,"rule":2,"seq":1}`+"\n", string(allow))
 
-	s.Equal(`{"t":"ready"}`+"\n", string(encodeReady()))
+	s.Equal(readyV1+"\n", string(encodeReady()))
 }
 
 func (s *ProtocolSuite) TestEveryLineRoundTrips() {
@@ -91,7 +95,7 @@ func (s *ProtocolSuite) TestEveryLineRoundTrips() {
 }
 
 func (s *ProtocolSuite) TestDecodeAcceptsALineWithoutItsNewline() {
-	_, err := Decode([]byte(`{"t":"ready"}`))
+	_, err := Decode([]byte(readyV1))
 	s.NoError(err)
 }
 
@@ -102,25 +106,25 @@ func (s *ProtocolSuite) TestDecodeRefusesAnythingElse() {
 		"only a newline":       "\n",
 		"empty object":         `{}`,
 		"unknown kind":         `{"t":"nope"}`,
-		"unknown field":        `{"t":"ready","extra":1}`,
+		"unknown field":        `{"t":"ready","proto":1,"extra":1}`,
 		"session field":        `{"t":"allow",` + okHost + `,"port":443,"session":"p-other-aaaaaaaaaa","seq":1}`,
 		"not json":             `deny a.example.com`,
 		"array":                `[]`,
 		"null":                 `null`,
 		"string port":          `{"t":"allow",` + okHost + `,"port":"443","seq":1}`,
-		"trailing object":      `{"t":"ready"}{"t":"ready"}`,
-		"duplicate key":        `{"t":"ready","t":"ready"}`,
+		"trailing object":      readyV1 + readyV1,
+		"duplicate key":        `{"t":"ready","t":"ready","proto":1}`,
 		"duplicate host":       `{"t":"allow","host":"a.example.com","host":"b.example.com","port":443,"seq":1}`,
-		"cased key":            `{"T":"ready"}`,
+		"cased key":            `{"T":"ready","proto":1}`,
 		"cased field":          `{"t":"allow","HOST":"a.example.com","port":443,"seq":1}`,
 		"reordered fields":     `{"t":"allow","port":443,"host":"a.example.com","seq":1}`,
-		"spaced":               `{"t": "ready"}`,
-		"escaped letter":       `{"t":"rea\u0064y"}`,
+		"spaced":               `{"t": "ready","proto":1}`,
+		"escaped letter":       `{"t":"rea\u0064y","proto":1}`,
 		"explicit zero rule":   `{"t":"allow","host":"a.example.com","port":443,"rule":null,"seq":1}`,
 		"false flag":           `{"t":"allow","host":"a.example.com","port":443,"redacted":false,"seq":1}`,
-		"trailing text":        `{"t":"ready"} x`,
-		"two lines":            "{\"t\":\"ready\"}\n{\"t\":\"ready\"}",
-		"ready with port":      `{"t":"ready","port":443}`,
+		"trailing text":        readyV1 + " x",
+		"two lines":            readyV1 + "\n" + readyV1,
+		"ready with port":      `{"t":"ready","port":443,"proto":1}`,
 		"unknown reason":       `{"t":"deny",` + okHost + `,"port":443,"reason":"made_up"}`,
 		"no reason":            `{"t":"deny",` + okHost + `,"port":443}`,
 		"upper case host":      `{"t":"allow","host":"A.example.com","port":443,"seq":1}`,
@@ -182,12 +186,29 @@ func (s *ProtocolSuite) TestAckAndSequenceFieldsAreStrict() {
 		`{"t":"ack","seq":1,"verdict":"yes"}`,
 		`{"t":"ack","seq":1,"verdict":"accept","extra":true}`,
 		`{"t":"ack","seq":1,"verdict":"accept","extra":"` + strings.Repeat("a", MaxLine) + `"}`,
-		`{"t":"ready","seq":1}`,
-		`{"t":"ready","verdict":"accept"}`,
+		`{"t":"ready","seq":1,"proto":1}`,
+		`{"t":"ready","verdict":"accept","proto":1}`,
 		`{"t":"allow",` + okHost + `,"port":443}`,
 		`{"t":"allow",` + okHost + `,"port":443,"seq":1,"verdict":"accept"}`,
 		denyHdr + `,"seq":1}`,
 		denyHdr + `,"verdict":"accept"}`,
+	} {
+		_, err := Decode([]byte(raw))
+		s.ErrorIs(err, errInvalid, raw)
+	}
+}
+
+func (s *ProtocolSuite) TestReadyVersionFieldIsStrict() {
+	for _, raw := range []string{
+		readyWithoutVersion,
+		readyWrongVersion,
+		`{"t":"ready","proto":0}`,
+		`{"t":"ready","proto":null}`,
+		`{"t":"ready","proto":"1"}`,
+		`{"t":"ready","proto":1,"proto":1}`,
+		`{"t":"ack","seq":1,"verdict":"accept","proto":1}`,
+		`{"t":"allow",` + okHost + `,"port":443,"seq":1,"proto":1}`,
+		denyHdr + `,"proto":1}`,
 	} {
 		_, err := Decode([]byte(raw))
 		s.ErrorIs(err, errInvalid, raw)
