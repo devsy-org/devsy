@@ -73,18 +73,28 @@ func (s *ProviderSuite) workspaceExists(id string) bool {
 func (s *ProviderSuite) TestEnforcedStartFailsClosedAndLeavesReclaimableState() {
 	spec := s.readyEgressSpec()
 	ctx := s.T().Context()
-	s.p.waitReady = func(context.Context, string) error { return context.DeadlineExceeded }
+	s.p.waitReady = func(context.Context, string) error { return errInjected }
 	s.Require().NoError(s.p.Spawn(ctx, spec))
 	err := s.p.Start(ctx, spec.Pool, spec.Session)
 	s.ErrorIs(err, provider.ErrEnforcerUnavailable)
-	s.ErrorIs(err, context.DeadlineExceeded)
+	s.ErrorIs(err, errInjected)
 	s.ErrorContains(err, "sidecar did not become ready")
 	s.ErrorContains(err, "a native Linux Docker daemon is required")
+	s.assertNoWorkspaceCreate(spec.Session)
 	s.assertNetworksAndConfigRemain(spec)
 	s.Require().NoError(os.Remove(spec.Egress.EventsSocket))
 	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
 	s.Zero(s.d.count())
 	s.NoDirExists(filepath.Dir(spec.Egress.EventsSocket))
+}
+
+func (s *ProviderSuite) assertNoWorkspaceCreate(id string) {
+	s.T().Helper()
+	for _, args := range s.d.commands() {
+		if args[0] == nounContainer && args[1] == verbCreate {
+			s.NotContains(args, resourcePrefix+id+"-workspace")
+		}
+	}
 }
 
 func (s *ProviderSuite) assertNetworksAndConfigRemain(spec provider.Spec) {
