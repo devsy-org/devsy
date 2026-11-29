@@ -144,16 +144,21 @@ func (s *Sender) Denied(d egress.Denial) {
 
 // Allowed returns true only after the pool accepts the decision.
 func (s *Sender) Allowed(a egress.Allow) bool {
-	conn := s.current()
-	if conn == nil {
-		s.drop(kindAllow, nil)
-		return false
-	}
 	ctx, cancel := context.WithTimeout(s.stop, ackWait)
 	defer cancel()
 	if !s.takeWriter(ctx) {
-		s.fail(conn)
-		s.sendFailed(kindAllow, ackFailure(ctx, conn))
+		if conn := s.current(); conn != nil {
+			s.fail(conn)
+			s.sendFailed(kindAllow, ackFailure(ctx, conn))
+		} else {
+			s.drop(kindAllow, nil)
+		}
+		return false
+	}
+	conn := s.current()
+	if conn == nil {
+		s.releaseWriter()
+		s.drop(kindAllow, nil)
 		return false
 	}
 	conn, reply := s.sendAllow(ctx, conn, a)

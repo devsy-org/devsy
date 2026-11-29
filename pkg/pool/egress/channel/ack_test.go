@@ -156,6 +156,32 @@ func (s *SenderSuite) TestReconnectRefusesAnOldWaiter() {
 	s.True(s.allowResult(result))
 }
 
+func (s *SenderSuite) TestWaitAckRefusesAcceptanceFromReplacedConnection() {
+	sender, peer := s.startAckPeer()
+	old := sender.current()
+	reply, stale := sender.queue(old, 1)
+	s.Require().NotNil(reply)
+	s.Require().False(stale)
+	_, err := peer.conn.Write(encodeAck(1, true))
+	s.Require().NoError(err)
+
+	ctx, cancel := context.WithTimeout(s.T().Context(), waitFor)
+	defer cancel()
+	pause := &ackPauseContext{
+		Context: ctx,
+		chosen:  make(chan struct{}),
+		resume:  make(chan struct{}),
+	}
+	result := make(chan bool, 1)
+	go func() { result <- sender.waitAck(pause, old, reply) }()
+	s.waitForSignal(pause.chosen, "waitAck did not select the accept reply")
+	s.connectAckPeer(sender)
+	close(pause.resume)
+
+	s.False(s.allowResult(result))
+	s.True(sender.Healthy(), "the old waiter must leave the replacement open")
+}
+
 func (s *SenderSuite) TestPeerCloseRefusesPendingAllow() {
 	sender, peer := s.startAckPeer()
 	var log bytes.Buffer
@@ -235,4 +261,24 @@ func startAllow(sender *Sender, allow egress.Allow) <-chan bool {
 	result := make(chan bool, 1)
 	go func() { result <- sender.Allowed(allow) }()
 	return result
+}
+
+type ackPauseContext struct {
+	context.Context
+	chosen chan struct{}
+	resume chan struct{}
+}
+
+func (c *ackPauseContext) Deadline() (time.Time, bool) {
+	// This is first called after waitAck has selected the buffered reply.
+	select {
+	case <-c.chosen:
+	default:
+		close(c.chosen)
+	}
+	select {
+	case <-c.resume:
+	case <-c.Done():
+	}
+	return c.Context.Deadline()
 }
