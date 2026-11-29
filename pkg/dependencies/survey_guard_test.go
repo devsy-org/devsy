@@ -57,10 +57,11 @@ var allowedEffectSelectors = map[string][]string{
 }
 
 // A reader built over a file would read its content, so the helpers that wrap
-// a reader may appear only in the file that wraps embedded bytes.
-var allowedEffectFiles = map[string][]string{
-	"encoding/json.NewDecoder": {"catalog.go"},
-	"bytes.NewReader":          {"catalog.go"},
+// a reader may appear only in the function that decodes the embedded catalog.
+// A scope is the file name and the declaration that holds the call.
+var allowedEffectScopes = map[string][]string{
+	"encoding/json.NewDecoder": {"catalog.go:decodeCatalog"},
+	"bytes.NewReader":          {"catalog.go:decodeCatalog"},
 }
 
 // Method names that read or change file content, or that call a method by name. They are refused on any
@@ -170,12 +171,15 @@ func effectViolations(name string, file *ast.File) []string {
 		paths[importLocalName(imported, importPath)] = importPath
 		found = append(found, importViolations(name, imported, importPath)...)
 	}
-	ast.Inspect(file, func(node ast.Node) bool {
-		if selector, ok := node.(*ast.SelectorExpr); ok {
-			found = append(found, selectorViolations(name, selector, paths)...)
-		}
-		return true
-	})
+	for _, declaration := range file.Decls {
+		scope := declarationScope(name, declaration)
+		ast.Inspect(declaration, func(node ast.Node) bool {
+			if selector, ok := node.(*ast.SelectorExpr); ok {
+				found = append(found, selectorViolations(name, scope, selector, paths)...)
+			}
+			return true
+		})
+	}
 	found = append(found, openFlagViolations(name, file, paths)...)
 	return append(found, linknameViolations(name, file)...)
 }
@@ -198,8 +202,19 @@ func importViolations(name string, imported *ast.ImportSpec, importPath string) 
 	return found
 }
 
+func declarationScope(name string, declaration ast.Decl) string {
+	scope := filepath.Base(name) + ":"
+	if function, ok := declaration.(*ast.FuncDecl); ok {
+		if function.Recv != nil {
+			scope += "(method)"
+		}
+		scope += function.Name.Name
+	}
+	return scope
+}
+
 func selectorViolations(
-	name string,
+	name, scope string,
 	selector *ast.SelectorExpr,
 	paths map[string]string,
 ) []string {
@@ -210,21 +225,21 @@ func selectorViolations(
 	if pkg, ok := selector.X.(*ast.Ident); ok {
 		found = append(
 			found,
-			restrictedSelectorViolations(name, paths[pkg.Name], selector.Sel.Name)...)
+			restrictedSelectorViolations(name, scope, paths[pkg.Name], selector.Sel.Name)...)
 	}
 	return found
 }
 
-func restrictedSelectorViolations(name, importPath, selected string) []string {
+func restrictedSelectorViolations(name, scope, importPath, selected string) []string {
 	var found []string
 	if allowed, restricted := allowedEffectSelectors[importPath]; restricted &&
 		!slices.Contains(allowed, selected) {
 		found = append(found, fmt.Sprintf("%s uses %s.%s", name, importPath, selected))
 	}
-	if files, restricted := allowedEffectFiles[importPath+"."+selected]; restricted &&
-		!slices.Contains(files, filepath.Base(name)) {
+	if scopes, restricted := allowedEffectScopes[importPath+"."+selected]; restricted &&
+		!slices.Contains(scopes, scope) {
 		found = append(found, fmt.Sprintf(
-			"%s uses %s.%s outside its reviewed file", name, importPath, selected,
+			"%s uses %s.%s outside its reviewed function", name, importPath, selected,
 		))
 	}
 	return found
