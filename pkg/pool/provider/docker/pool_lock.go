@@ -104,6 +104,11 @@ func (p *Provider) visibleRoot(pool string) (string, bool, error) {
 	return root, err == nil, err
 }
 
+// unverified marks an error that ended Reclaim before it checked ownership.
+func unverified(err error) error {
+	return errors.Join(provider.ErrOwnershipUnverified, err)
+}
+
 func (p *Provider) refuseForeignObject(pool string, r provider.Resource) error {
 	root, err := p.poolRoot(pool)
 	if err != nil {
@@ -123,7 +128,7 @@ func (p *Provider) refuseOtherRoot(ctx context.Context, s scope) error {
 	}
 	found, err := p.findAll(ctx, kinds, s)
 	if err != nil {
-		return err
+		return unverified(err)
 	}
 	for _, r := range found {
 		if foreignRoot(r, root) {

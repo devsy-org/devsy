@@ -250,11 +250,23 @@ func (s *EngineSuite) TestReclaimDeletesOnlyTheSessionsResources() {
 	s.NotContains(ev.Data, "devsy.reclaim.remaining")
 }
 
+// refusalShapes are the error shapes the Docker provider returns: a wrapped
+// sentinel for another root, a joined one for a lost lock, and a joined cause
+// when the ownership check itself failed.
+func refusalShapes() map[string]error {
+	return map[string]error{
+		"another root": fmt.Errorf(
+			"%w: pool %q objects carry root %s, this provider's root is %s",
+			provider.ErrPoolRoot, testPool, "00112233445566ff", "0123456789abcdef"),
+		"pool lock not held": errors.Join(session.ErrPoolLocked, errors.New("lock lost")),
+		"invalid session":    provider.ErrInvalidSession,
+		"ownership unverified": errors.Join(
+			provider.ErrOwnershipUnverified, errors.New("docker unreachable")),
+	}
+}
+
 func (s *EngineSuite) TestReclaimRefusedForOwnershipIsFailedNotDeleted() {
-	for name, refusal := range map[string]error{
-		"another root":       fmt.Errorf("pool objects carry another root: %w", provider.ErrPoolRoot),
-		"pool lock not held": fmt.Errorf("no lock: %w", session.ErrPoolLocked),
-	} {
+	for name, refusal := range refusalShapes() {
 		s.Run(name, func() {
 			s.SetupTest()
 			cur := s.sessionIn(session.StateReclaiming)

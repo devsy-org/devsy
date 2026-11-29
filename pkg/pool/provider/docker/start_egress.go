@@ -23,6 +23,9 @@ func (p *Provider) startEnforced(
 	if err == nil {
 		return nil
 	}
+	if isPreflight(err) {
+		return err
+	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.bound)
 	defer cancel()
 	if rollbackErr := p.sweepUntilQuiet(cleanup, s, kinds[:1]); rollbackErr != nil {
