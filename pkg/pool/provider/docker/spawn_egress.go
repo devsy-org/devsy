@@ -213,5 +213,5 @@ func (p *Provider) rollbackEgress(ctx context.Context, s scope, started bool) er
 			errors.Join(ErrReclaimIncomplete, err),
 		)
 	}
-	return errors.Join(p.removeEgressConfig(s), p.releaseUnusedBridge(ctx, s.pool))
+	return errors.Join(p.removeEgressConfig(s, true), p.releaseUnusedBridge(ctx, s.pool))
 }

@@ -171,10 +171,12 @@ func (p *Provider) Reclaim(ctx context.Context, pool, sessionID string) error {
 		return err
 	}
 	defer unlockBridge()
-	if _, err := p.reclaim(ctx, pool, sessionID); err != nil {
+	s := scope{pool: pool, session: sessionID}
+	removed, err := p.reclaimKinds(ctx, s, kinds)
+	if err != nil {
 		return err
 	}
-	return p.reclaimSessionState(ctx, scope{pool: pool, session: sessionID})
+	return p.reclaimSessionState(ctx, s, removed.enforced)
 }
 
 // Delete removes one listed object when its live pool and session labels match.
@@ -196,8 +198,8 @@ func (p *Provider) Delete(ctx context.Context, pool string, r provider.Resource)
 	return p.remove(ctx, k, r.UID)
 }
 
-func (p *Provider) reclaimSessionState(ctx context.Context, s scope) error {
-	cleanupErr := p.removeEgressConfig(s)
+func (p *Provider) reclaimSessionState(ctx context.Context, s scope, enforced bool) error {
+	cleanupErr := p.removeEgressConfig(s, enforced)
 	// A refused or busy shared network must not keep the session from being
 	// reclaimed: Reconcile reports it through ReleaseShared.
 	if err := p.releaseUnusedBridge(ctx, s.pool); err != nil {
@@ -212,25 +214,26 @@ func unchanged(live provider.Resource, pool string, listed provider.Resource) bo
 	return live.Labels[provider.LabelPool] == pool && sameSession(live.Labels, listed.Labels)
 }
 
-// reclaim makes one pass and returns how many objects it found.
-func (p *Provider) reclaim(ctx context.Context, pool, sessionID string) (int, error) {
-	return p.reclaimKinds(ctx, scope{pool: pool, session: sessionID}, kinds)
+type reclaimInventory struct {
+	count    int
+	enforced bool
 }
 
-func (p *Provider) reclaimKinds(ctx context.Context, s scope, ks []kind) (int, error) {
+func (p *Provider) reclaimKinds(ctx context.Context, s scope, ks []kind) (reclaimInventory, error) {
 	var errs []error
-	n := 0
+	var removed reclaimInventory
 	for _, k := range ks {
 		found, err := p.find(ctx, []kind{k}, s)
 		if err != nil {
-			return n, errors.Join(append(errs, err)...)
+			return removed, errors.Join(append(errs, err)...)
 		}
-		n += len(found)
+		removed.count += len(found)
 		for _, r := range found {
+			removed.enforced = removed.enforced || isEnforced(r)
 			errs = append(errs, p.remove(ctx, k, r.UID))
 		}
 	}
-	return n, errors.Join(errs...)
+	return removed, errors.Join(errs...)
 }
 
 func checkPool(ctx context.Context, pool string) error {

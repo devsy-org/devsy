@@ -223,13 +223,16 @@ func syncConfigDir(path string) {
 	}
 }
 
-func (p *Provider) removeEgressConfig(s scope) error {
+func (p *Provider) removeEgressConfig(s scope, enforced bool) error {
 	dirs := p.configDirs(s)
 	existing := dirs[:0]
 	for _, dir := range dirs {
 		if err := checkPrivateDir(dir); errors.Is(err, os.ErrNotExist) {
 			return pruneConfigDirs(existing)
 		} else if err != nil {
+			if !enforced {
+				return nil
+			}
 			return fmt.Errorf("locate egress config: %w", err)
 		}
 		existing = append(existing, dir)

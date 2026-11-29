@@ -151,11 +151,11 @@ func (p *Provider) rollback(ctx context.Context, spec provider.Spec) error {
 func (p *Provider) sweepUntilQuiet(ctx context.Context, s scope, ks []kind) error {
 	quiet := 0
 	for quiet < 2 {
-		n, err := p.reclaimKinds(ctx, s, ks)
+		removed, err := p.reclaimKinds(ctx, s, ks)
 		if err != nil {
 			return err
 		}
-		if n > 0 {
+		if removed.count > 0 {
 			quiet = 0
 		} else {
 			quiet++

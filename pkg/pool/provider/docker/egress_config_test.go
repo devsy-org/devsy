@@ -327,7 +327,7 @@ func (s *ProviderSuite) TestConfigPublishRenameFailureRemovesTemp() {
 	s.DirExists(path)
 }
 
-func (s *ProviderSuite) TestReclaimDoesNotTraverseUnsafeStateWithoutConfig() {
+func (s *ProviderSuite) TestOrdinaryReclaimIgnoresUnsafeStateWithoutConfig() {
 	for _, shape := range []string{"missing state", "missing pool", "existing session", "state is a file"} {
 		s.Run(shape, func() {
 			spec := egressTestSpec()
@@ -351,15 +351,22 @@ func (s *ProviderSuite) TestReclaimDoesNotTraverseUnsafeStateWithoutConfig() {
 			s.Require().NoError(err)
 			s.Require().Equal(3, s.d.count())
 
-			err = p.Reclaim(ctx, spec.Pool, spec.Session)
-			if shape == "missing state" {
-				s.NoError(err)
-			} else {
-				s.ErrorContains(err, "private directory")
-			}
+			s.Require().NoError(p.Reclaim(ctx, spec.Pool, spec.Session))
 			s.Zero(s.d.count())
 		})
 	}
+}
+
+func (s *ProviderSuite) TestEnforcedReclaimRefusesUnsafeStateWithoutConfig() {
+	spec := egressTestSpec()
+	state, locks := s.configTestDirs()
+	p := New(s.d, WithStateDir(state), WithLockDir(locks))
+	s.Require().NoError(os.Mkdir(state, 0o700))
+	s.chmodTestDir(state, 0o755)
+	_, n := s.spawnLike(spec.Pool, spec.Session)
+	s.d.relabel(n, enforcedLabel, egressEnabled)
+	s.ErrorContains(p.Reclaim(s.T().Context(), spec.Pool, spec.Session), "private directory")
+	s.Zero(s.d.count())
 }
 
 func (s *ProviderSuite) TestReclaimLeavesNonEmptySessionDir() {
@@ -399,6 +406,8 @@ func (s *ProviderSuite) TestReclaimJoinsConfigErrorWithCancellationDuringBridgeR
 	p := New(s.d, WithStateDir(state), WithLockDir(locks))
 	s.Require().NoError(p.writeEgressConfig(spec, testConfigPlan()))
 	s.chmodTestDir(state, 0o755)
+	_, n := s.spawnLike(spec.Pool, spec.Session)
+	s.d.relabel(n, enforcedLabel, egressEnabled)
 	ctx, cancel := context.WithCancel(s.T().Context())
 	defer cancel()
 	poolFilter := "label=" + provider.LabelPool + "=" + spec.Pool
@@ -428,7 +437,8 @@ func (s *ProviderSuite) TestConfigWriteAndReclaimRefuseUnsafeStateParents() {
 			s.Require().NoError(os.Mkdir(filepath.Dir(path), 0o700))
 			s.Require().NoError(os.WriteFile(path, nil, 0o600))
 			ctx := s.T().Context()
-			s.spawnLike(spec.Pool, spec.Session)
+			_, n := s.spawnLike(spec.Pool, spec.Session)
+			s.d.relabel(n, enforcedLabel, egressEnabled)
 			_, err := p.ensureBridge(ctx, spec.Pool)
 			s.Require().NoError(err)
 			s.Require().Equal(3, s.d.count())
