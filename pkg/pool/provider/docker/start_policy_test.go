@@ -44,6 +44,28 @@ func (s *ProviderSuite) TestPolicyIsRecordedOnceBeforeWorkspaceStarts() {
 	s.assertSharedProbeArgs()
 }
 
+func (s *ProviderSuite) TestEnforcedStartOverridesImageProxyVariants() {
+	spec := s.policyTestSpec()
+	ctx := s.T().Context()
+	s.d.workspaceImageEnv = []string{
+		"Http_Proxy=http://first.test:9", "Http_Proxy=http://repeat.test:9",
+		"HtTpS_PrOxY=http://image.test:9", "HTTPS_PROXY=http://canonical.test:9",
+	}
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	var verdicts []provider.PolicyVerdict
+	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session, provider.StartOptions{
+		Policy: func(_ context.Context, v provider.PolicyVerdict) error {
+			verdicts = append(verdicts, v)
+			return nil
+		},
+	}))
+	s.Equal([]provider.PolicyVerdict{{Result: provider.PolicyOK}}, verdicts)
+	ws, ok := s.d.named(kindWorkspace, resourcePrefix+spec.Session+"-workspace")
+	s.Require().True(ok)
+	s.Equal(simulatedImageID(spec.Image), ws.image)
+	s.True(s.d.workspaceState(spec.Pool, spec.Session).Running)
+}
+
 func (s *ProviderSuite) TestWorkspaceStartFailureRecordsFailedPolicyAfterRollback() {
 	auditErr := errors.New("audit unavailable")
 	for _, tc := range []struct {

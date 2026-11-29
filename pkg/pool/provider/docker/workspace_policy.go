@@ -35,10 +35,6 @@ func (p *Provider) verifyWorkspace(
 	if err != nil {
 		return verifiedWorkspace{}, inspectPolicyError(ctx, "ContainerInspect")
 	}
-	want, err = p.loadWorkspacePolicy(ctx, got.Image, want)
-	if err != nil {
-		return verifiedWorkspace{}, err
-	}
 	if fields := workspaceViolations(got, want); len(fields) != 0 {
 		return verifiedWorkspace{}, workspacePolicyError{fields}
 	}
@@ -46,13 +42,33 @@ func (p *Provider) verifyWorkspace(
 }
 
 func (p *Provider) loadWorkspacePolicy(
-	ctx context.Context, imageID string, want workspacePolicy,
+	ctx context.Context, want workspacePolicy,
 ) (workspacePolicy, error) {
-	if !validImageID(imageID) {
+	rawID, err := p.docker.Run(
+		ctx,
+		nounImage,
+		verbImageInspect,
+		flagFormat,
+		"{{.Id}}",
+		"--",
+		want.spec.Image,
+	)
+	if err != nil {
+		return want, inspectPolicyError(ctx, "Image")
+	}
+	want.imageID = strings.TrimSpace(string(rawID))
+	if !validImageID(want.imageID) {
 		return want, workspacePolicyError{[]string{"Image"}}
 	}
-	args := []string{nounImage, verbImageInspect, flagFormat, "{{json .Config}}", "--", imageID}
-	if err := p.inspectJSON(ctx, args, &want.image); err != nil {
+	args := []string{
+		nounImage,
+		verbImageInspect,
+		flagFormat,
+		"{{json .Config}}",
+		"--",
+		want.imageID,
+	}
+	if err := p.inspectJSON(ctx, args, &want.image); err != nil || want.image == nil {
 		return want, inspectPolicyError(ctx, "ImageConfig")
 	}
 	raw, err := p.docker.Run(ctx, "info", flagFormat, "{{.DefaultRuntime}}")
@@ -60,7 +76,6 @@ func (p *Provider) loadWorkspacePolicy(
 		return want, inspectPolicyError(ctx, "Runtime")
 	}
 	want.defaultRuntime = strings.TrimSpace(string(raw))
-	want.imageID = imageID
 	return want, nil
 }
 
@@ -203,7 +218,10 @@ func configChecks(got *container.Config, want workspacePolicy) []fieldCheck {
 		{"Labels", maps.Equal(got.Labels, labels)},
 		{"Volumes", maps.Equal(got.Volumes, want.image.Volumes)},
 		{"User", got.User == want.image.User},
-		{"Env", expectedProxyEnv(got.Env, workspaceProxyEnv(want.network.addr))},
+		{
+			"Env",
+			expectedProxyEnv(got.Env, workspaceImageProxyEnv(want.network.addr, want.image.Env)),
+		},
 		{"Healthcheck", reflect.DeepEqual(got.Healthcheck, want.image.Healthcheck)},
 		{"Entrypoint", slices.Equal(got.Entrypoint, want.image.Entrypoint)},
 		{"Cmd", slices.Equal(got.Cmd, want.image.Cmd)},
@@ -211,30 +229,29 @@ func configChecks(got *container.Config, want workspacePolicy) []fieldCheck {
 }
 
 func expectedProxyEnv(got, expected []string) bool {
-	seen := make(map[string]string, len(got))
+	pending := make(map[string]string, len(expected))
+	for _, env := range expected {
+		key, _, _ := strings.Cut(env, "=")
+		pending[key] = env
+	}
+	// Only image-declared variants are allowed, with the same value as their canonical key.
 	for _, env := range got {
 		key, _, _ := strings.Cut(env, "=")
 		if !isProxyEnv(key) {
 			continue
 		}
-		if _, exists := seen[key]; exists || !canonicalProxyKey(key) {
+		want, ok := pending[key]
+		if !ok || !proxyValueMatches(env, want, strings.Contains(want, "=")) {
 			return false
 		}
-		seen[key] = env
+		delete(pending, key)
 	}
-	for _, env := range expected {
-		key, _, required := strings.Cut(env, "=")
-		if !proxyValueMatches(seen[key], env, required) {
+	for _, env := range pending {
+		if strings.Contains(env, "=") {
 			return false
 		}
 	}
 	return true
-}
-
-func canonicalProxyKey(key string) bool {
-	return slices.ContainsFunc(sidecarProxyVars, func(name string) bool {
-		return key == name || key == strings.ToLower(name)
-	})
 }
 
 func proxyValueMatches(got, want string, required bool) bool {

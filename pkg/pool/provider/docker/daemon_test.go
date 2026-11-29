@@ -81,15 +81,16 @@ type daemon struct {
 	beganSeq  int
 	// absent lists images the daemon does not hold. A pull adds them, unless
 	// pullErr is set.
-	absent          map[string]bool
-	pullErr         error
-	exec            func(context.Context) (provider.ExecResult, error)
-	execFailAt      string
-	execClients     int
-	contextHost     string
-	probeRun        func(context.Context) (provider.ExecResult, error)
-	probeInspect    func(*container.InspectResponse)
-	operatingSystem string
+	absent            map[string]bool
+	pullErr           error
+	exec              func(context.Context) (provider.ExecResult, error)
+	execFailAt        string
+	execClients       int
+	contextHost       string
+	probeRun          func(context.Context) (provider.ExecResult, error)
+	probeInspect      func(*container.InspectResponse)
+	operatingSystem   string
+	workspaceImageEnv []string
 }
 
 type lateCreate struct {
@@ -216,8 +217,9 @@ func (d *daemon) info(args []string) ([]byte, error) {
 }
 
 func (d *daemon) imageCommand(args []string) ([]byte, error, bool) {
-	if imageConfigInspect(args) {
-		return []byte(`{}`), nil, true
+	if isFormattedImageInspect(args) {
+		out, err := d.formattedImageInspect(args[5], args[3])
+		return out, err, true
 	}
 	if len(args) != 4 || args[2] != "--" {
 		return nil, nil, false
@@ -232,12 +234,22 @@ func (d *daemon) imageCommand(args []string) ([]byte, error, bool) {
 	return nil, nil, false
 }
 
-func imageConfigInspect(args []string) bool {
-	return len(args) == 6 &&
-		slices.Equal(
-			args[:5],
-			[]string{nounImage, verbInspect, flagFormat, "{{json .Config}}", "--"},
-		)
+func isFormattedImageInspect(args []string) bool {
+	return len(args) == 6 && args[4] == "--" &&
+		slices.Equal(args[:3], []string{nounImage, verbInspect, flagFormat})
+}
+
+func (d *daemon) formattedImageInspect(ref, format string) ([]byte, error) {
+	switch {
+	case d.absent[ref]:
+		return nil, errNoSuchObject
+	case format == "{{.Id}}":
+		return []byte(simulatedImageID(ref)), nil
+	case format == "{{json .Config}}" && validImageID(ref):
+		return json.Marshal(container.Config{Env: d.workspaceImageEnv})
+	default:
+		return nil, errInjected
+	}
 }
 
 func (d *daemon) imageInspect(ref string) ([]byte, error) {

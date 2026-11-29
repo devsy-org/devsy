@@ -76,9 +76,9 @@ func (s *ProviderSuite) assertConfigBind(path string, spec provider.Spec, cfg si
 
 	args, err := egressWorkspaceCreateArgs(
 		spec,
-		egressTestNetwork,
+		workspaceNetwork{id: egressTestNetwork, addr: netip.MustParseAddr("172.29.0.2")},
 		testRoot,
-		netip.MustParseAddr("172.29.0.2"),
+		nil,
 	)
 	s.Require().NoError(err)
 	s.Contains(args, "HTTP_PROXY=http://172.29.0.2:"+strconv.Itoa(cfg.BindPort))

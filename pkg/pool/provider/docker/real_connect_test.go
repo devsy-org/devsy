@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -43,7 +42,8 @@ func TestRealEgressConnect(t *testing.T) {
 	p := h.egressProvider(t, events.waitReady)
 	p.docker = connectRunner{Runner: p.docker, origin: origin.address.Addr()}
 	spec := h.egressSession(t, p, realPool(t), image)
-	spec.Image = curlImage
+	spec.Image = h.buildWorkspaceImage(t, "devsy-pool-connect-test:"+spec.Session,
+		"FROM "+curlImage+"\nENTRYPOINT [\"/bin/sleep\"]\nCMD [\"300\"]\n")
 	spec.Egress.Config.Egress.Allow = origin.allowRules()
 	ln, release := realEgressSocket(t, spec)
 	stop := events.serve(t, ln)
@@ -247,8 +247,7 @@ func (r connectRunner) Run(ctx context.Context, args ...string) ([]byte, error) 
 	if end < 0 {
 		return r.Runner.Run(ctx, args...)
 	}
-	switch {
-	case slices.Contains(args[:end], sidecarRoleLabel):
+	if slices.Contains(args[:end], sidecarRoleLabel) {
 		args = slices.Insert(
 			args,
 			end,
@@ -257,8 +256,6 @@ func (r connectRunner) Run(ctx context.Context, args ...string) ([]byte, error) 
 			"--add-host",
 			refusedHost+":"+r.origin.String(),
 		)
-	case args[end+1] == curlImage:
-		args = append(slices.Insert(args, end, "--entrypoint", "/bin/sleep"), strconv.Itoa(300))
 	}
 	return r.Runner.Run(ctx, args...)
 }

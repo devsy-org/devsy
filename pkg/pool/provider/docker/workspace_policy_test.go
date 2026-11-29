@@ -20,6 +20,7 @@ const (
 	mountPath       = "/cache"
 	mountsField     = "Mounts"
 	privilegedField = "Privileged"
+	envField        = "Env"
 )
 
 func TestWorkspacePolicyAllowlist(t *testing.T) {
@@ -143,7 +144,7 @@ func workspaceConfigCases() []workspaceCase {
 			func(c *container.InspectResponse) { delete(c.Config.Labels, provider.LabelRoot) },
 		},
 		{
-			"Env",
+			envField,
 			func(c *container.InspectResponse) { c.Config.Env[0] = "HTTP_PROXY=http://wrong:3128" },
 		},
 		{"Healthcheck", func(c *container.InspectResponse) { c.Config.Healthcheck = nil }},
@@ -296,7 +297,36 @@ func TestWorkspacePolicyRejectsProxyOverride(t *testing.T) {
 	for _, extra := range []string{"HTTP_PROXY=http://duplicate", "ALL_PROXY=http://override", "Http_Proxy=http://mixed"} {
 		got, want := goodWorkspacePolicy()
 		got.Config.Env = append(got.Config.Env, extra)
-		require.Equal(t, []string{"Env"}, workspaceViolations(got, want))
+		require.Equal(t, []string{envField}, workspaceViolations(got, want))
+	}
+}
+
+func TestWorkspacePolicyChecksDeclaredProxyVariants(t *testing.T) {
+	const proxy = "Http_Proxy=http://10.0.0.2:3128"
+	for _, tc := range []struct {
+		name  string
+		env   []string
+		valid bool
+	}{
+		{name: "correct", env: []string{proxy}, valid: true},
+		{name: "missing"},
+		{name: "wrong value", env: []string{"Http_Proxy=http://image.test:9"}},
+		{name: "duplicate", env: []string{proxy, proxy}},
+		{name: "disabled with value", env: []string{proxy, "Ftp_Proxy=http://image.test:9"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, want := goodWorkspacePolicy()
+			want.image.Env = []string{
+				"Http_Proxy=http://image.test:9",
+				"Ftp_Proxy=http://image.test:9",
+			}
+			got.Config.Env = append(got.Config.Env, tc.env...)
+			if tc.valid {
+				require.Empty(t, workspaceViolations(got, want))
+			} else {
+				require.Equal(t, []string{envField}, workspaceViolations(got, want))
+			}
+		})
 	}
 }
 

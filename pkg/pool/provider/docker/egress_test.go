@@ -110,7 +110,12 @@ func (s *ProviderSuite) TestEnforcedDockerArguments() {
 	s.Require().NoError(err)
 	s.Equal(expandArgv(wantSidecarArgv, values), args)
 	s.assertPrivateNamespaceArgs(args)
-	workspace, err := egressWorkspaceCreateArgs(spec, network, testRoot, addr)
+	workspace, err := egressWorkspaceCreateArgs(
+		spec,
+		workspaceNetwork{id: network, addr: addr},
+		testRoot,
+		nil,
+	)
 	s.Require().NoError(err)
 	s.Equal(expandArgv(wantWorkspaceArgv, values), workspace)
 	s.Empty(s.d.commands(), "building args must not create either container")
@@ -139,7 +144,12 @@ func (s *ProviderSuite) TestEgressBuildersRejectInvalidNetworkIDs() {
 		sidecar, err := s.p.sidecarCreateArgs(spec, id, testRoot)
 		s.ErrorContains(err, "Docker network ID")
 		s.Nil(sidecar)
-		workspace, err := egressWorkspaceCreateArgs(spec, id, testRoot, addr)
+		workspace, err := egressWorkspaceCreateArgs(
+			spec,
+			workspaceNetwork{id: id, addr: addr},
+			testRoot,
+			nil,
+		)
 		s.ErrorContains(err, "Docker network ID")
 		s.Nil(workspace)
 	}
@@ -300,7 +310,12 @@ func (s *ProviderSuite) TestWorkspaceDoesNotInheritProxyEnvironment() {
 	}
 	spec := egressTestSpec()
 	addr := netip.MustParseAddr(egressTestIP)
-	args, err := egressWorkspaceCreateArgs(spec, egressTestNetwork, testRoot, addr)
+	args, err := egressWorkspaceCreateArgs(
+		spec,
+		workspaceNetwork{id: egressTestNetwork, addr: addr},
+		testRoot,
+		nil,
+	)
 	s.Require().NoError(err)
 	env := dockerEnv(args)
 	s.Require().NotNil(env)
@@ -308,6 +323,22 @@ func (s *ProviderSuite) TestWorkspaceDoesNotInheritProxyEnvironment() {
 		s.NotContains(entry, "http://never.test:9999")
 	}
 	s.Nil(dockerEnv(containerCreateArgs(spec, "ordinary", testRoot)))
+}
+
+func (s *ProviderSuite) TestWorkspaceCreateArgsOverrideProxyVariants() {
+	spec := egressTestSpec()
+	network := workspaceNetwork{id: egressTestNetwork, addr: netip.MustParseAddr(egressTestIP)}
+	imageEnv := []string{
+		"Http_Proxy=http://first.test:9", "Http_Proxy=http://repeat.test:9",
+		"Https_Proxy=http://image-default.test:9", "No_Proxy=example.test",
+		"All_Proxy=http://image-default.test:9", "Ftp_Proxy", "http_proxy=canonical", "OTHER=value",
+	}
+	args, err := egressWorkspaceCreateArgs(spec, network, testRoot, imageEnv)
+	s.Require().NoError(err)
+	s.Equal(append(workspaceProxyEnv(network.addr),
+		"Http_Proxy=http://172.21.0.2:3128", "Https_Proxy=http://172.21.0.2:3128",
+		"No_Proxy=127.0.0.1,localhost,::1", "All_Proxy", "Ftp_Proxy",
+	), createValues(args, flagEnv))
 }
 
 func (s *ProviderSuite) TestSocketCannotBeSuppliedOutsideProviderState() {

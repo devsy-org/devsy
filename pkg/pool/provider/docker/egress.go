@@ -190,17 +190,16 @@ func bindMount(source, target string) string {
 }
 
 func egressWorkspaceCreateArgs(
-	spec provider.Spec,
-	networkID, root string,
-	addr netip.Addr,
+	spec provider.Spec, network workspaceNetwork, root string, imageEnv []string,
 ) ([]string, error) {
-	return egressContainerCreateArgs(spec, workspaceNetwork{id: networkID, addr: addr}, root,
-		egressProcess{role: provider.RoleWorkspace})
+	return egressContainerCreateArgs(spec, network, root,
+		egressProcess{role: provider.RoleWorkspace, imageEnv: imageEnv})
 }
 
 type egressProcess struct {
-	role string
-	argv []string
+	role     string
+	argv     []string
+	imageEnv []string
 }
 
 func egressContainerCreateArgs(
@@ -212,7 +211,7 @@ func egressContainerCreateArgs(
 	args := roleCreateFlags(spec, network.id, root, process.role)
 	args = append(args, flagLabel, enforcedLabel+"=true",
 		"--cap-drop", "NET_RAW", flagSecurityOpt, noPrivileges)
-	for _, env := range workspaceProxyEnv(network.addr) {
+	for _, env := range workspaceImageProxyEnv(network.addr, process.imageEnv) {
 		args = append(args, flagEnv, env)
 	}
 	if len(process.argv) == 0 {
@@ -230,4 +229,43 @@ func workspaceProxyEnv(addr netip.Addr) []string {
 		"NO_PROXY=127.0.0.1,localhost,::1", "no_proxy=127.0.0.1,localhost,::1",
 		envAllProxy, envAllProxyLower, "FTP_PROXY", "ftp_proxy",
 	}
+}
+
+// workspaceImageProxyEnv adds overrides by exact spelling because Docker merges env case-sensitively.
+func workspaceImageProxyEnv(addr netip.Addr, imageEnv []string) []string {
+	env := workspaceProxyEnv(addr)
+	return append(env, proxyVariantOverrides(env, imageEnv)...)
+}
+
+func proxyVariantOverrides(canonical, imageEnv []string) []string {
+	var overrides []string
+	seen := make(map[string]bool)
+	for _, entry := range imageEnv {
+		key, _, _ := strings.Cut(entry, "=")
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if override, ok := proxyVariantOverride(canonical, key); ok {
+			overrides = append(overrides, override)
+		}
+	}
+	return overrides
+}
+
+func proxyVariantOverride(canonical []string, key string) (string, bool) {
+	for _, env := range canonical {
+		name, value, assigned := strings.Cut(env, "=")
+		if !strings.EqualFold(key, name) {
+			continue
+		}
+		if key == name || key == strings.ToLower(name) || key == strings.ToUpper(name) {
+			return "", false
+		}
+		if !assigned {
+			return key, true
+		}
+		return key + "=" + value, true
+	}
+	return "", false
 }

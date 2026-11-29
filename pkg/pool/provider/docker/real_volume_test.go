@@ -47,6 +47,7 @@ func TestRealEgressWorkspaceImageVolumes(t *testing.T) {
 	require.Equal(t, []provider.PolicyVerdict{{Result: provider.PolicyOK}}, verdicts)
 	require.True(t, h.workspaceState(t, spec.Session).Running)
 	t.Log("workspace running")
+	h.assertWorkspaceProxyVariant(t, spec.Session)
 	volumes := h.workspaceVolumes(t, spec.Session)
 
 	stop()
@@ -62,9 +63,14 @@ func TestRealEgressWorkspaceImageVolumes(t *testing.T) {
 
 func (h *realDocker) buildVolumeImage(t *testing.T, session string) string {
 	t.Helper()
-	tag := "devsy-pool-volume-test:" + session
+	dockerfile := "FROM " + testImage + "\nVOLUME /cache\nVOLUME /data\n" +
+		"ENV Http_Proxy=http://image-default.test:9\nCMD [\"sleep\", \"300\"]\n"
+	return h.buildWorkspaceImage(t, "devsy-pool-volume-test:"+session, dockerfile)
+}
+
+func (h *realDocker) buildWorkspaceImage(t *testing.T, tag, dockerfile string) string {
+	t.Helper()
 	dir := t.TempDir()
-	dockerfile := "FROM " + testImage + "\nVOLUME /cache\nVOLUME /data\nCMD [\"sleep\", \"300\"]\n"
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(dockerfile), 0o600))
 	_, err := h.run(t, 2*time.Minute, "build", "--tag", tag, dir)
 	require.NoError(t, err)
@@ -78,6 +84,26 @@ func (h *realDocker) buildVolumeImage(t *testing.T, session string) string {
 		}
 	})
 	return tag
+}
+
+func (h *realDocker) assertWorkspaceProxyVariant(t *testing.T, session string) {
+	t.Helper()
+	format := "{{range .Config.Env}}{{println .}}{{end}}"
+	env := strings.Fields(h.must(t, nounContainer, verbInspect, flagFormat, format, "--",
+		resourcePrefix+session+"-workspace"))
+	var canonical, variant string
+	for _, entry := range env {
+		if value, ok := strings.CutPrefix(entry, "HTTP_PROXY="); ok {
+			canonical = value
+		}
+		if value, ok := strings.CutPrefix(entry, "Http_Proxy="); ok {
+			variant = value
+		}
+	}
+	require.NotEmpty(t, canonical)
+	require.NotEqual(t, "http://image-default.test:9", variant)
+	require.Equal(t, canonical, variant)
+	t.Logf("workspace Http_Proxy=%s", variant)
 }
 
 func (h *realDocker) workspaceVolumes(t *testing.T, session string) []string {

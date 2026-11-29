@@ -148,7 +148,15 @@ func (p *Provider) createVerifiedWorkspace(
 	if err != nil {
 		return verifiedWorkspace{}, err
 	}
-	args, err := egressWorkspaceCreateArgs(spec, network.id, root, network.addr)
+	want, err := p.loadWorkspacePolicy(
+		ctx,
+		workspacePolicy{spec: spec, network: network, root: root},
+	)
+	if err != nil {
+		return verifiedWorkspace{}, err
+	}
+	spec.Image = want.imageID
+	args, err := egressWorkspaceCreateArgs(spec, network, root, want.image.Env)
 	if err != nil {
 		return verifiedWorkspace{}, err
 	}
@@ -159,7 +167,7 @@ func (p *Provider) createVerifiedWorkspace(
 	if err != nil {
 		return verifiedWorkspace{}, err
 	}
-	return p.verifyWorkspace(ctx, id, workspacePolicy{spec: spec, network: network, root: root})
+	return p.verifyWorkspace(ctx, id, want)
 }
 
 func (p *Provider) recheckWorkspaceNetwork(

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/docker/docker/api/types/container"
@@ -44,7 +45,7 @@ func (d *daemon) enforcedInspect(o object) container.InspectResponse {
 		ContainerJSONBase: &container.ContainerJSONBase{
 			ID:    o.id,
 			Name:  "/" + o.name,
-			Image: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(o.image))),
+			Image: simulatedImageID(o.image),
 			State: &container.State{
 				Status:  container.ContainerState(simulatedStatus(o)),
 				Running: o.began != 0 && !o.exited,
@@ -58,7 +59,7 @@ func (d *daemon) enforcedInspect(o object) container.InspectResponse {
 				SecurityOpt: createValues(o.args, flagSecurityOpt),
 			},
 		},
-		Config: &container.Config{Labels: o.labels, Env: createValues(o.args, flagEnv)},
+		Config: &container.Config{Labels: o.labels, Env: d.simulatedEnv(o)},
 		NetworkSettings: &container.NetworkSettings{
 			Networks: map[string]*network.EndpointSettings{n.name: {}},
 		},
@@ -67,6 +68,32 @@ func (d *daemon) enforcedInspect(o object) container.InspectResponse {
 		d.probeInspect(&in)
 	}
 	return in
+}
+
+func simulatedImageID(ref string) string {
+	if validImageID(ref) {
+		return ref
+	}
+	return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(ref)))
+}
+
+func (d *daemon) simulatedEnv(o object) []string {
+	env := createValues(o.args, flagEnv)
+	if o.resourceKind() != kindWorkspace {
+		return env
+	}
+	overridden := make(map[string]bool, len(env))
+	for _, entry := range env {
+		key, _, _ := strings.Cut(entry, "=")
+		overridden[key] = true
+	}
+	for _, entry := range d.workspaceImageEnv {
+		key, _, _ := strings.Cut(entry, "=")
+		if !overridden[key] {
+			env = append(env, entry)
+		}
+	}
+	return env
 }
 
 func createValues(args []string, flag string) []string {
