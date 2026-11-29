@@ -15,6 +15,9 @@ type LookupEnvironment struct {
 	cwd     string
 	windows bool
 	inspect func(context.Context, string) (lookupFile, error)
+	// rootAliases and rootsDeferred are set per lookup by withLauncherRoots.
+	rootAliases   map[string]string
+	rootsDeferred bool
 }
 
 func NewLookupEnvironment(values map[string]string, cwd string) (LookupEnvironment, error) {

@@ -148,7 +148,7 @@ func TestAppendRollsSegmentsAndReadsAcrossThem(t *testing.T) {
 }
 
 func TestAppendRepairsPartialFinalRecord(t *testing.T) {
-	s, _ := newTestStore(t)
+	s, clock := newTestStore(t)
 	runID := newRun(t, s, "u")
 	pid := newProducer(t, s, runID)
 	seq := newSeq(runID, pid)
@@ -170,7 +170,7 @@ func TestAppendRepairsPartialFinalRecord(t *testing.T) {
 		"an uncommitted final line is not shown")
 
 	// A fresh store instance models another process taking over the producer.
-	other, err := Open(Options{Root: s.root})
+	other, err := Open(Options{Root: s.root, Now: clock.Now})
 	require.NoError(t, err)
 	mustAppend(t, other, seq.output(inv, StreamStdout, "after\n"))
 	assert.Equal(t, "kept\nafter\n", texts(readAll(t, other, ReadRequest{RunID: runID})))

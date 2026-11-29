@@ -17,6 +17,7 @@ func NewInternalCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd.AddCommand(NewAgentCmd(globalFlags))
 	cmd.AddCommand(NewRuntimeSupervisorCmd())
 	cmd.AddCommand(NewEgressProxyCmd())
+	cmd.AddCommand(NewEgressProbeCmd())
 	cmd.AddCommand(NewProviderShellCmd())
 	cmd.AddCommand(NewGHCmd())
 	cmd.AddCommand(NewGHBackendCmd())
