@@ -89,7 +89,10 @@ func assertRealForeignContainerRefused(t *testing.T, afterProbe bool) {
 		Result: provider.PolicyFailed, Violations: []string{networkIdentityField},
 	})
 	workspace := resourcePrefix + spec.Session + "-workspace"
-	require.Empty(t, h.must(t, nounContainer, "ls", "--all", "--quiet", "--filter", "name="+workspace))
+	require.Empty(
+		t,
+		h.must(t, nounContainer, "ls", "--all", "--quiet", "--filter", "name="+workspace),
+	)
 
 	h.must(t, nounContainer, "rm", flagForce, "--", foreign)
 	foreign = ""
