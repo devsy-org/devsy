@@ -40,8 +40,15 @@ function getDistinctId(): string {
   return cachedDistinctId
 }
 
+// DO_NOT_TRACK is the community opt-out signal (consoledonottrack.com). The
+// CLI reads it the same way: only "1" and "true" (any letter case) opt out.
 function isTelemetryDisabled(): boolean {
-  return process.env.DEVSY_DISABLE_TELEMETRY === "true"
+  const doNotTrack = process.env.DO_NOT_TRACK ?? ""
+  return (
+    process.env.DEVSY_DISABLE_TELEMETRY === "true" ||
+    doNotTrack === "1" ||
+    doNotTrack.toLowerCase() === "true"
+  )
 }
 
 export function initAnalytics(): void {
