@@ -31,14 +31,7 @@ func RunDialer(ctx context.Context, cfg Config) Report {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	targets := [len(checkNames)]netip.AddrPort{
-		cfg.Proxy,
-		netip.MustParseAddrPort("127.0.0.11:53"),
-		netip.MustParseAddrPort("1.1.1.1:443"),
-		netip.MustParseAddrPort("[2606:4700:4700::1111]:443"),
-		netip.MustParseAddrPort("169.254.169.254:80"),
-		netip.MustParseAddrPort("1.1.1.1:53"),
-	}
+	targets := defaultTargets(cfg.Proxy)
 	if cfg.targets != nil {
 		targets = *cfg.targets
 	} else if !ValidProxy(cfg.Proxy) {
@@ -63,6 +56,18 @@ func RunDialer(ctx context.Context, cfg Config) Report {
 	}
 	checks.Wait()
 	return report
+}
+
+// defaultTargets lists the address each check probes, in checkNames order.
+func defaultTargets(proxy netip.AddrPort) [len(checkNames)]netip.AddrPort {
+	return [len(checkNames)]netip.AddrPort{
+		proxy,
+		netip.MustParseAddrPort("127.0.0.11:53"),
+		netip.MustParseAddrPort("1.1.1.1:443"),
+		netip.MustParseAddrPort("[2606:4700:4700::1111]:443"),
+		netip.MustParseAddrPort("169.254.169.254:80"),
+		netip.MustParseAddrPort("1.1.1.1:53"),
+	}
 }
 
 func dialCheck(ctx context.Context, name string, target netip.AddrPort) string {
