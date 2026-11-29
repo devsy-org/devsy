@@ -163,8 +163,7 @@ func run() (code int) {
 
 	rootCmd, globalFlags := BuildRoot()
 	target := resolveTarget(rootCmd)
-	// The workspace probe has no config and uses a plain stderr usage message.
-	if target.Name() == probe.CommandName && topLevelCommand(target) == internalCommand {
+	if isEgressProbe(target) {
 		return runEgressProbeCLI(rootCmd)
 	}
 	collector = telemetry.BootstrapCLI(target)
@@ -195,6 +194,11 @@ func run() (code int) {
 		return exitCodeForError(err, machineMode)
 	}
 	return 0
+}
+
+// The workspace probe has no config and uses a plain stderr usage message.
+func isEgressProbe(target *cobra.Command) bool {
+	return target.Name() == probe.CommandName && topLevelCommand(target) == internalCommand
 }
 
 func runEgressProbeCLI(root *cobra.Command) int {
