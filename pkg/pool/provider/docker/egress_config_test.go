@@ -26,7 +26,7 @@ func (s *ProviderSuite) TestConfigPersistsBySessionAndReclaimRemovesItAfterResta
 	spec.Egress.Config.BindPort = 8080
 	spec.Egress.Config.EventsSocket = "/wrong"
 	state, locks := s.configTestDirs()
-	p := New(s.d, WithStateDir(state), WithLockDir(locks))
+	p := newLocked(s.d, WithStateDir(state), WithLockDir(locks))
 	plan := testConfigPlan()
 	s.Require().NoError(p.writeEgressConfig(spec, plan))
 	path := filepath.Join(state, "pool-egress-test", "p-egress-test-abcdefghij", "egress.json")
@@ -49,7 +49,7 @@ func (s *ProviderSuite) TestConfigPersistsBySessionAndReclaimRemovesItAfterResta
 	other := spec
 	other.Session = s.sessionID(spec.Pool)
 	s.Require().NoError(p.writeEgressConfig(other, plan))
-	second := New(s.d, WithStateDir(state), WithLockDir(locks))
+	second := newLocked(s.d, WithStateDir(state), WithLockDir(locks))
 	s.Require().NoError(second.Reclaim(s.T().Context(), spec.Pool, spec.Session))
 	s.NoFileExists(path)
 	s.NoDirExists(filepath.Dir(path))
@@ -77,6 +77,7 @@ func (s *ProviderSuite) assertConfigBind(path string, spec provider.Spec, cfg si
 	args, err := egressWorkspaceCreateArgs(
 		spec,
 		egressTestNetwork,
+		testRoot,
 		netip.MustParseAddr("172.29.0.2"),
 	)
 	s.Require().NoError(err)
@@ -131,7 +132,7 @@ func (s *ProviderSuite) TestInvalidBindPlansDoNotCreateState() {
 				plan.session = network
 			}
 			state, _ := s.configTestDirs()
-			p := New(s.d, WithStateDir(state))
+			p := newLocked(s.d, WithStateDir(state))
 			s.ErrorContains(p.writeEgressConfig(spec, plan), tc.want)
 			s.NoDirExists(state)
 		})
@@ -145,7 +146,7 @@ func (s *ProviderSuite) TestInvalidCompletedConfigDoesNotCreateState() {
 			cfg := plan.config(spec)
 			tc.change(&cfg)
 			state, _ := s.configTestDirs()
-			p := New(s.d, WithStateDir(state))
+			p := newLocked(s.d, WithStateDir(state))
 			sc := scope{pool: spec.Pool, session: spec.Session}
 			s.ErrorContains(p.persistEgressConfig(sc, cfg, plan), tc.want)
 			s.NoDirExists(state)
@@ -198,7 +199,7 @@ func (s *ProviderSuite) TestSidecarUserMatchesPrivateConfigOwner() {
 		s.T().Skip("root cannot enforce egress")
 	}
 	spec := egressTestSpec()
-	p := New(s.d, WithStateDir(filepath.Join(shortEgressDir(s.T()), "s")))
+	p := newLocked(s.d, WithStateDir(filepath.Join(shortEgressDir(s.T()), "s")))
 	spec.Egress.EventsSocket = openEgressSocket(s.T(), p, spec)
 	s.Require().NoError(p.writeEgressConfig(spec, testConfigPlan()))
 
@@ -208,7 +209,7 @@ func (s *ProviderSuite) TestSidecarUserMatchesPrivateConfigOwner() {
 	owner, ok := info.Sys().(*syscall.Stat_t)
 	s.Require().True(ok)
 
-	args, err := p.sidecarCreateArgs(spec, egressTestNetwork)
+	args, err := p.sidecarCreateArgs(spec, egressTestNetwork, testRoot)
 	s.Require().NoError(err)
 	i := slices.Index(args, "--user")
 	s.Require().GreaterOrEqual(i, 0)
@@ -220,7 +221,7 @@ func (s *ProviderSuite) TestSidecarUserMatchesPrivateConfigOwner() {
 func (s *ProviderSuite) TestReclaimKeepsTheConfigIfDockerCleanupFails() {
 	ctx, spec := s.T().Context(), egressTestSpec()
 	state, locks := s.configTestDirs()
-	p := New(s.d, WithStateDir(state), WithLockDir(locks))
+	p := newLocked(s.d, WithStateDir(state), WithLockDir(locks))
 	s.spawnLike(spec.Pool, spec.Session)
 	s.Require().NoError(p.writeEgressConfig(spec, testConfigPlan()))
 	s.d.rmErr = errInjected
@@ -231,7 +232,7 @@ func (s *ProviderSuite) TestReclaimKeepsTheConfigIfDockerCleanupFails() {
 func (s *ProviderSuite) TestConfigWriterValidatesBeforeCreatingState() {
 	spec := egressTestSpec()
 	state, _ := s.configTestDirs()
-	p := New(s.d, WithStateDir(state))
+	p := newLocked(s.d, WithStateDir(state))
 	spec.Session = "p-other-abcdefghij"
 	s.ErrorIs(p.writeEgressConfig(spec, testConfigPlan()), provider.ErrInvalidSession)
 	spec = egressTestSpec()
@@ -297,7 +298,7 @@ func (s *ProviderSuite) TestConfigPublishSyncFailureKeepsOldConfig() {
 func (s *ProviderSuite) TestReclaimPrunesEmptyDirectoriesWithoutConfig() {
 	spec := egressTestSpec()
 	state, locks := s.configTestDirs()
-	p := New(s.d, WithStateDir(state), WithLockDir(locks))
+	p := newLocked(s.d, WithStateDir(state), WithLockDir(locks))
 	path := p.configPath(scope{pool: spec.Pool, session: spec.Session})
 	s.Require().NoError(os.MkdirAll(filepath.Dir(path), 0o700))
 	s.Require().NoError(p.Reclaim(s.T().Context(), spec.Pool, spec.Session))
@@ -332,7 +333,7 @@ func (s *ProviderSuite) TestOrdinaryReclaimIgnoresUnsafeStateWithoutConfig() {
 		s.Run(shape, func() {
 			spec := egressTestSpec()
 			state, locks := s.configTestDirs()
-			p := New(s.d, WithStateDir(state), WithLockDir(locks))
+			p := newLocked(s.d, WithStateDir(state), WithLockDir(locks))
 			switch shape {
 			case "missing pool":
 				s.Require().NoError(os.Mkdir(state, 0o700))
@@ -360,7 +361,7 @@ func (s *ProviderSuite) TestOrdinaryReclaimIgnoresUnsafeStateWithoutConfig() {
 func (s *ProviderSuite) TestEnforcedReclaimRefusesUnsafeStateWithoutConfig() {
 	spec := egressTestSpec()
 	state, locks := s.configTestDirs()
-	p := New(s.d, WithStateDir(state), WithLockDir(locks))
+	p := newLocked(s.d, WithStateDir(state), WithLockDir(locks))
 	s.Require().NoError(os.Mkdir(state, 0o700))
 	s.chmodTestDir(state, 0o755)
 	_, n := s.spawnLike(spec.Pool, spec.Session)
@@ -372,7 +373,7 @@ func (s *ProviderSuite) TestEnforcedReclaimRefusesUnsafeStateWithoutConfig() {
 func (s *ProviderSuite) TestReclaimLeavesUnrelatedConfigDirectoryFiles() {
 	spec := egressTestSpec()
 	state, locks := s.configTestDirs()
-	p := New(s.d, WithStateDir(state), WithLockDir(locks))
+	p := newLocked(s.d, WithStateDir(state), WithLockDir(locks))
 	s.Require().NoError(p.writeEgressConfig(spec, testConfigPlan()))
 	path := p.configPath(scope{pool: spec.Pool, session: spec.Session})
 	keep := filepath.Join(filepath.Dir(path), ".egress-not-a-config-temp")
@@ -386,7 +387,7 @@ func (s *ProviderSuite) TestReclaimLeavesUnrelatedConfigDirectoryFiles() {
 func (s *ProviderSuite) TestReclaimRefusesConfigSymlink() {
 	spec := egressTestSpec()
 	state, locks := s.configTestDirs()
-	p := New(s.d, WithStateDir(state), WithLockDir(locks))
+	p := newLocked(s.d, WithStateDir(state), WithLockDir(locks))
 	path := p.configPath(scope{pool: spec.Pool, session: spec.Session})
 	s.Require().NoError(os.MkdirAll(filepath.Dir(path), 0o700))
 	target := filepath.Join(s.T().TempDir(), "keep")
@@ -403,7 +404,7 @@ func (s *ProviderSuite) TestReclaimRefusesConfigSymlink() {
 func (s *ProviderSuite) TestReclaimJoinsConfigErrorWithCancellationDuringBridgeRelease() {
 	spec := egressTestSpec()
 	state, locks := s.configTestDirs()
-	p := New(s.d, WithStateDir(state), WithLockDir(locks))
+	p := newLocked(s.d, WithStateDir(state), WithLockDir(locks))
 	s.Require().NoError(p.writeEgressConfig(spec, testConfigPlan()))
 	s.chmodTestDir(state, 0o755)
 	_, n := s.spawnLike(spec.Pool, spec.Session)
@@ -428,7 +429,7 @@ func (s *ProviderSuite) TestConfigWriteAndReclaimRefuseUnsafeStateParents() {
 		s.Run(name, func() {
 			spec := egressTestSpec()
 			state, locks := s.configTestDirs()
-			p := New(s.d, WithStateDir(state), WithLockDir(locks))
+			p := newLocked(s.d, WithStateDir(state), WithLockDir(locks))
 			poolDir := filepath.Join(state, "pool-"+spec.Pool)
 			message := s.makeUnsafeConfigDir(name, poolDir)
 			s.ErrorContains(p.writeEgressConfig(spec, testConfigPlan()), message)
@@ -486,8 +487,8 @@ func (s *ProviderSuite) checkConfigPermissions(path, state string) {
 
 func (s *ProviderSuite) configTestDirs() (string, string) {
 	s.T().Helper()
-	testRoot := s.T().TempDir()
-	return filepath.Join(testRoot, "state"), filepath.Join(testRoot, "locks")
+	base := s.T().TempDir()
+	return filepath.Join(base, "state"), filepath.Join(base, "locks")
 }
 
 func testConfigPlan() egressConfigPlan {

@@ -466,7 +466,7 @@ func (d *daemon) find(kind, id string) (object, bool) {
 }
 
 func labelsFor(pool, session string) map[string]string {
-	labels := map[string]string{provider.LabelPool: pool}
+	labels := map[string]string{provider.LabelPool: pool, provider.LabelRoot: testRootFor(pool)}
 	if session != "" {
 		labels[provider.LabelSession] = session
 	}
@@ -665,7 +665,8 @@ func (c *createArgs) validate(kind string, args []string) error {
 
 func (c *createArgs) validateNetwork(args []string) error {
 	if _, shared := c.labels[provider.LabelShared]; shared {
-		if c.internal || c.icc != iccDisabled || len(c.labels) != 1 {
+		if c.internal || c.icc != iccDisabled || len(c.labels) != 2 ||
+			c.labels[provider.LabelRoot] == "" {
 			return fmt.Errorf("unexpected shared bridge arguments: %v", args)
 		}
 		return nil

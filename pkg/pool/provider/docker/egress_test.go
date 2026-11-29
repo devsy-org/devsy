@@ -103,12 +103,14 @@ func (s *ProviderSuite) TestEnforcedDockerArguments() {
 		spec.Image,
 		"SIDECAR",
 		spec.Egress.Image,
+		"ROOT",
+		testRoot,
 	)
-	args, err := p.sidecarCreateArgs(spec, network)
+	args, err := p.sidecarCreateArgs(spec, network, testRoot)
 	s.Require().NoError(err)
 	s.Equal(expandArgv(wantSidecarArgv, values), args)
 	s.assertPrivateNamespaceArgs(args)
-	workspace, err := egressWorkspaceCreateArgs(spec, network, addr)
+	workspace, err := egressWorkspaceCreateArgs(spec, network, testRoot, addr)
 	s.Require().NoError(err)
 	s.Equal(expandArgv(wantWorkspaceArgv, values), workspace)
 	s.Empty(s.d.commands(), "building args must not create either container")
@@ -134,10 +136,10 @@ func (s *ProviderSuite) TestEgressBuildersRejectInvalidNetworkIDs() {
 	addr := netip.MustParseAddr(egressTestIP)
 	const noneMode = "none"
 	for _, id := range []string{"host", noneMode, "aabbcc", strings.Repeat("g", 64)} {
-		sidecar, err := s.p.sidecarCreateArgs(spec, id)
+		sidecar, err := s.p.sidecarCreateArgs(spec, id, testRoot)
 		s.ErrorContains(err, "Docker network ID")
 		s.Nil(sidecar)
-		workspace, err := egressWorkspaceCreateArgs(spec, id, addr)
+		workspace, err := egressWorkspaceCreateArgs(spec, id, testRoot, addr)
 		s.ErrorContains(err, "Docker network ID")
 		s.Nil(workspace)
 	}
@@ -174,10 +176,10 @@ func (s *ProviderSuite) TestSidecarBuilderRevalidatesInputs() {
 	for _, tc := range cases {
 		s.Run(tc.name, func() {
 			spec := s.readyEgressSpec()
-			p := New(s.d, WithStateDir(s.p.stateDir))
+			p := newLocked(s.d, WithStateDir(s.p.stateDir))
 			p.egressIdentity = s.p.egressIdentity
 			tc.change(p, &spec)
-			args, err := p.sidecarCreateArgs(spec, egressTestNetwork)
+			args, err := p.sidecarCreateArgs(spec, egressTestNetwork, testRoot)
 			s.ErrorContains(err, tc.want)
 			s.Nil(args)
 			s.Empty(s.d.commands())
@@ -190,7 +192,7 @@ func (s *ProviderSuite) TestEgressRejectsInsecureSocketParent() {
 	parent := filepath.Dir(spec.Egress.EventsSocket)
 	s.chmodTestDir(parent, 0o755)
 	s.ErrorContains(s.p.validateEgressSpec(spec), "event socket parent")
-	args, err := s.p.sidecarCreateArgs(spec, egressTestNetwork)
+	args, err := s.p.sidecarCreateArgs(spec, egressTestNetwork, testRoot)
 	s.ErrorContains(err, "event socket parent")
 	s.Nil(args)
 
@@ -233,7 +235,7 @@ func (s *ProviderSuite) TestSidecarDoesNotInheritProxyEnvironment() {
 		s.T().Setenv(name, "http://never.test:9999")
 	}
 	s.T().Setenv("POOL_TEST_KEEP", "kept")
-	args, err := s.p.sidecarCreateArgs(s.readyEgressSpec(), egressTestNetwork)
+	args, err := s.p.sidecarCreateArgs(s.readyEgressSpec(), egressTestNetwork, testRoot)
 	s.Require().NoError(err)
 	env := dockerEnv(args)
 	s.Contains(env, "POOL_TEST_KEEP=kept")
@@ -246,7 +248,7 @@ func (s *ProviderSuite) TestRootCannotEnforceEgress() {
 	s.useEgressIdentity(0, 5678)
 	spec := egressTestSpec()
 
-	args, err := s.p.sidecarCreateArgs(spec, egressTestNetwork)
+	args, err := s.p.sidecarCreateArgs(spec, egressTestNetwork, testRoot)
 	s.ErrorIs(err, ErrEgressRootUnsupported)
 	s.Nil(args)
 
@@ -262,11 +264,11 @@ func (s *ProviderSuite) TestRootCannotEnforceEgress() {
 
 func (s *ProviderSuite) TestEgressWithoutUnixUIDIsUnsupported() {
 	s.useEgressIdentity(-1, -1)
-	uid, _ := New(s.d).egressIdentity()
+	uid, _ := newLocked(s.d).egressIdentity()
 	s.Equal(os.Geteuid(), uid)
 	spec := egressTestSpec()
 
-	args, err := s.p.sidecarCreateArgs(spec, egressTestNetwork)
+	args, err := s.p.sidecarCreateArgs(spec, egressTestNetwork, testRoot)
 	s.ErrorIs(err, provider.ErrEgressUnsupported)
 	s.Nil(args)
 
@@ -298,14 +300,14 @@ func (s *ProviderSuite) TestWorkspaceDoesNotInheritProxyEnvironment() {
 	}
 	spec := egressTestSpec()
 	addr := netip.MustParseAddr(egressTestIP)
-	args, err := egressWorkspaceCreateArgs(spec, egressTestNetwork, addr)
+	args, err := egressWorkspaceCreateArgs(spec, egressTestNetwork, testRoot, addr)
 	s.Require().NoError(err)
 	env := dockerEnv(args)
 	s.Require().NotNil(env)
 	for _, entry := range env {
 		s.NotContains(entry, "http://never.test:9999")
 	}
-	s.Nil(dockerEnv(containerCreateArgs(spec, "ordinary")))
+	s.Nil(dockerEnv(containerCreateArgs(spec, "ordinary", testRoot)))
 }
 
 func (s *ProviderSuite) TestSocketCannotBeSuppliedOutsideProviderState() {
@@ -328,9 +330,11 @@ func (s *ProviderSuite) TestEnforcedNetworkCreateArguments() {
 		"devsy.sh/pool=" + spec.Pool,
 		flagLabel,
 		"devsy.sh/pool-session=" + spec.Session,
+		flagLabel,
+		"devsy.sh/pool-root=" + testRoot,
 		"--",
 		"devsy-pool-" + spec.Session,
-	}, networkCreateArgs(spec))
+	}, networkCreateArgs(spec, testRoot))
 }
 
 func (s *ProviderSuite) TestCheckLocalDaemonRefusesRemoteHostOrContext() {
@@ -345,7 +349,7 @@ func (s *ProviderSuite) TestCheckLocalDaemonRefusesRemoteHostOrContext() {
 	s.Empty(s.d.commands())
 
 	t.Setenv("DOCKER_CONTEXT", "remote")
-	p := New(runnerFunc(func(args []string) (string, error) {
+	p := newLocked(runnerFunc(func(args []string) (string, error) {
 		s.Equal(strings.Fields(`context inspect --format`), args[:3])
 		return "tcp://example.test:2376\n", nil
 	}))
@@ -356,7 +360,7 @@ func (s *ProviderSuite) TestInspectSessionNetworkBindsIDAndChecksLiveLabels() {
 	ctx, spec := s.T().Context(), egressTestSpec()
 	sc := scope{pool: spec.Pool, session: spec.Session}
 	spec.Egress = nil
-	out, err := s.d.Run(ctx, networkCreateArgs(spec)...)
+	out, err := s.d.Run(ctx, networkCreateArgs(spec, testRootFor(spec.Pool))...)
 	s.Require().NoError(err)
 	uid, err := parseID(out)
 	s.Require().NoError(err)
@@ -366,7 +370,7 @@ func (s *ProviderSuite) TestInspectSessionNetworkBindsIDAndChecksLiveLabels() {
 
 	raw, err := s.d.Run(ctx, kindNetwork, verbInspect, flagFormat, "{{json .}}", "--", uid)
 	s.Require().NoError(err)
-	wrong := New(runnerFunc(func([]string) (string, error) {
+	wrong := newLocked(runnerFunc(func([]string) (string, error) {
 		return strings.Replace(string(raw), uid, strings.Repeat("b", 64), 1), nil
 	}))
 	_, err = wrong.inspectSessionNet(ctx, uid, sc, false)
@@ -379,7 +383,8 @@ func (s *ProviderSuite) TestInspectSessionNetworkBindsIDAndChecksLiveLabels() {
 
 const wantSidecarArgv = `
 container create --name devsy-pool-SESSION-sidecar
---label devsy.sh/pool=POOL --label devsy.sh/pool-session=SESSION --label devsy.sh/pool-role=sidecar
+--label devsy.sh/pool=POOL --label devsy.sh/pool-session=SESSION
+--label devsy.sh/pool-root=ROOT --label devsy.sh/pool-role=sidecar
 --label devsy.sh/pool-egress=true
 --label devsy.sh/pool-workspace-image=IMAGE
 --network NETWORK --network-alias egress
@@ -394,7 +399,8 @@ container create --name devsy-pool-SESSION-sidecar
 
 const wantWorkspaceArgv = `
 container create --name devsy-pool-SESSION-workspace
---label devsy.sh/pool=POOL --label devsy.sh/pool-session=SESSION --label devsy.sh/pool-role=workspace
+--label devsy.sh/pool=POOL --label devsy.sh/pool-session=SESSION
+--label devsy.sh/pool-root=ROOT --label devsy.sh/pool-role=workspace
 --network NETWORK --pull=never --label devsy.sh/pool-egress=true
 --cap-drop NET_RAW --security-opt no-new-privileges
 --env HTTP_PROXY=http://172.21.0.2:3128 --env HTTPS_PROXY=http://172.21.0.2:3128

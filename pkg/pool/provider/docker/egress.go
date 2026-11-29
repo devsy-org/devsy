@@ -131,7 +131,9 @@ func localHost(host string) bool {
 	return ok && strings.HasPrefix(path, "/")
 }
 
-func (p *Provider) sidecarCreateArgs(spec provider.Spec, networkID string) ([]string, error) {
+func (p *Provider) sidecarCreateArgs(
+	spec provider.Spec, networkID, root string,
+) ([]string, error) {
 	user, err := p.sidecarUser()
 	if err != nil {
 		return nil, err
@@ -148,7 +150,7 @@ func (p *Provider) sidecarCreateArgs(spec provider.Spec, networkID string) ([]st
 		"--name",
 		resourcePrefix + spec.Session + "-sidecar",
 	}
-	args = append(args, labelArgs(spec)...)
+	args = append(args, labelArgs(spec, root)...)
 	config := p.configPath(scope{pool: spec.Pool, session: spec.Session})
 	args = append(args,
 		"--label", sidecarRoleLabel, "--label", enforcedLabel+"="+egressEnabled,
@@ -189,13 +191,13 @@ func bindMount(source, target string) string {
 
 func egressWorkspaceCreateArgs(
 	spec provider.Spec,
-	networkID string,
+	networkID, root string,
 	addr netip.Addr,
 ) ([]string, error) {
 	if !validID(networkID) {
 		return nil, errors.New("egress requires a full Docker network ID")
 	}
-	args := workspaceCreateFlags(spec, networkID)
+	args := workspaceCreateFlags(spec, networkID, root)
 	proxy := "http://" + bindAddress(addr)
 	return append(args,
 		"--label", enforcedLabel+"=true",

@@ -25,7 +25,7 @@ func isEnforcer(r provider.Resource) bool { return r.Kind == kindSidecar && isEn
 
 // Start starts the session's workspace after its enforcer, if present.
 func (p *Provider) Start(ctx context.Context, pool, sessionID string) error {
-	if err := checkPool(ctx, pool); err != nil {
+	if err := p.checkPoolLocked(ctx, pool); err != nil {
 		return err
 	}
 	if !session.OwnsID(pool, sessionID) {
@@ -37,6 +37,9 @@ func (p *Provider) Start(ctx context.Context, pool, sessionID string) error {
 	}
 	defer unlock()
 	s := scope{pool: pool, session: sessionID}
+	if err := p.refuseOtherRoot(ctx, s); err != nil {
+		return err
+	}
 	found, err := p.find(ctx, kinds[:1], s)
 	if err != nil {
 		return err

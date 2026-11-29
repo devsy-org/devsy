@@ -318,7 +318,7 @@ func readyImmediately(context.Context, string) error { return nil }
 func (s *ProviderSuite) TestReleaseSharedCannotRaceAnEnforcedSpawn() {
 	spec := s.readyEgressSpec()
 	s.Require().
-		Contains(networkCreateArgs(spec), "com.docker.network.bridge.gateway_mode_ipv4=isolated")
+		Contains(networkCreateArgs(spec, testRoot), "com.docker.network.bridge.gateway_mode_ipv4=isolated")
 	s.p.waitReady = readyImmediately
 	enter, release := s.pauseSidecarCreate()
 	defer release()

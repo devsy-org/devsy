@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -114,7 +115,11 @@ func (e *Engine) dueSession(id string) (session.Session, error) {
 }
 
 func (e *Engine) removeResources(ctx context.Context, id string) outcome {
-	_ = e.provider.Reclaim(ctx, e.pool, id)
+	if err := e.provider.Reclaim(ctx, e.pool, id); refusedOwnership(err) {
+		// List hides what the provider refused to touch, so an empty listing
+		// proves nothing here.
+		return outcome{result: resultFailed}
+	}
 	listed, err := e.provider.List(ctx, e.pool)
 	if err != nil {
 		return outcome{result: resultFailed}
@@ -128,6 +133,10 @@ func (e *Engine) removeResources(ctx context.Context, id string) outcome {
 		return outcome{result: resultDeleted}
 	}
 	return outcome{result: resultPartial, remaining: kindsOf(left)}
+}
+
+func refusedOwnership(err error) bool {
+	return errors.Is(err, provider.ErrPoolRoot) || errors.Is(err, session.ErrPoolLocked)
 }
 
 func kindsOf(resources []provider.Resource) []string {

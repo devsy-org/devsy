@@ -41,7 +41,7 @@ var ErrReclaimIncomplete = errors.New("session resources may remain")
 // steps. The rollback also repeats until two sweeps in a row find nothing, for
 // the case where the timeout kills a create anyway.
 func (p *Provider) Spawn(ctx context.Context, spec provider.Spec) error {
-	if err := checkPool(ctx, spec.Pool); err != nil {
+	if err := p.checkPoolLocked(ctx, spec.Pool); err != nil {
 		return err
 	}
 	if !session.OwnsID(spec.Pool, spec.Session) {
@@ -76,7 +76,7 @@ func (p *Provider) prepare(ctx context.Context, spec provider.Spec) error {
 }
 
 func (p *Provider) refuseExisting(ctx context.Context, spec provider.Spec) error {
-	existing, err := p.find(ctx, kinds, scope{pool: spec.Pool, session: spec.Session})
+	existing, err := p.findAll(ctx, kinds, scope{pool: spec.Pool, session: spec.Session})
 	if err != nil {
 		return err
 	}
@@ -105,9 +105,13 @@ func (p *Provider) ensureImage(ctx context.Context, image string) error {
 }
 
 func (p *Provider) create(ctx context.Context, spec provider.Spec) error {
+	root, err := p.poolRoot(spec.Pool)
+	if err != nil {
+		return err
+	}
 	run, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.createBound)
 	defer cancel()
-	out, err := p.step(ctx, run, networkCreateArgs(spec))
+	out, err := p.step(ctx, run, networkCreateArgs(spec, root))
 	if err != nil {
 		return mapCreateError(err)
 	}
@@ -115,7 +119,7 @@ func (p *Provider) create(ctx context.Context, spec provider.Spec) error {
 	if err != nil {
 		return err
 	}
-	_, err = p.step(ctx, run, containerCreateArgs(spec, networkID))
+	_, err = p.step(ctx, run, containerCreateArgs(spec, networkID, root))
 	return err
 }
 
@@ -180,35 +184,36 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func networkCreateArgs(spec provider.Spec) []string {
+func networkCreateArgs(spec provider.Spec, root string) []string {
 	args := []string{kindNetwork, verbCreate, "--internal"}
 	if spec.Egress != nil {
 		args = append(args, "--opt", optGateway+"="+isolated, flagLabel, enforcedLabel+"=true")
 	}
-	args = append(args, labelArgs(spec)...)
+	args = append(args, labelArgs(spec, root)...)
 	return append(args, "--", resourcePrefix+spec.Session)
 }
 
-func containerCreateArgs(spec provider.Spec, networkID string) []string {
-	return append(workspaceCreateFlags(spec, networkID), "--", spec.Image)
+func containerCreateArgs(spec provider.Spec, networkID, root string) []string {
+	return append(workspaceCreateFlags(spec, networkID, root), "--", spec.Image)
 }
 
-func workspaceCreateFlags(spec provider.Spec, networkID string) []string {
+func workspaceCreateFlags(spec provider.Spec, networkID, root string) []string {
 	args := []string{
 		nounContainer,
 		verbCreate,
 		"--name",
 		resourcePrefix + spec.Session + "-workspace",
 	}
-	args = append(args, labelArgs(spec)...)
+	args = append(args, labelArgs(spec, root)...)
 	args = append(args, "--label", provider.LabelRole+"="+provider.RoleWorkspace)
 	return append(args, "--network", networkID, flagPullNever)
 }
 
-func labelArgs(spec provider.Spec) []string {
+func labelArgs(spec provider.Spec, root string) []string {
 	return []string{
-		"--label", provider.LabelPool + "=" + spec.Pool,
-		"--label", provider.LabelSession + "=" + spec.Session,
+		flagLabel, provider.LabelPool + "=" + spec.Pool,
+		flagLabel, provider.LabelSession + "=" + spec.Session,
+		flagLabel, provider.LabelRoot + "=" + root,
 	}
 }
 

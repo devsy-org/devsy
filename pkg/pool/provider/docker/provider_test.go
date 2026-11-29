@@ -65,7 +65,7 @@ func (s *ProviderSuite) TestListReturnsLabelCopies() {
 	s.spawnLike("a", s.sessionID("a"))
 	first := s.list()
 	delete(first[0].Labels, provider.LabelPool)
-	s.Len(s.list()[0].Labels, 2)
+	s.Contains(s.list()[0].Labels, provider.LabelPool)
 }
 
 func (s *ProviderSuite) TestListInspectsInBatches() {
@@ -92,7 +92,7 @@ func (s *ProviderSuite) TestListFailsOnOutputItDoesNotUnderstand() {
 		"command": func([]string) (string, error) { return "", errNoSuchObject },
 	} {
 		s.Run(name, func() {
-			_, err := New(run).List(s.T().Context(), "a")
+			_, err := newLocked(run).List(s.T().Context(), "a")
 			s.Error(err)
 		})
 	}

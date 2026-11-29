@@ -37,16 +37,30 @@ func (p *Provider) withBridge(
 			err = p.useBridge(ctx, pool, use)
 		}
 	}
-	if err != nil && len(onFailure) > 0 {
+	var refused preflightError
+	if err != nil && len(onFailure) > 0 && !errors.As(err, &refused) {
 		return onFailure[0](err)
 	}
 	return err
 }
 
+// preflightError marks a refusal that came before anything was created, so a
+// caller's rollback must not remove what was already there.
+type preflightError struct{ error }
+
+func (e preflightError) Unwrap() error { return e.error }
+
 func (p *Provider) useBridge(ctx context.Context, pool string, use func(netInfo) error) error {
+	root, err := p.poolRoot(pool)
+	if err != nil {
+		return preflightError{err}
+	}
+	if err := p.verifyRoot(ctx, pool, root); err != nil {
+		return preflightError{err}
+	}
 	n, err := p.findBridge(ctx, pool)
 	if err != nil {
-		return err
+		return preflightError{err}
 	}
 	if n.ID == "" {
 		n, err = p.createBridge(ctx, pool)
@@ -63,8 +77,13 @@ func missingBridge(err error) bool {
 
 func (p *Provider) createBridge(ctx context.Context, pool string) (netInfo, error) {
 	name := bridgeName(pool)
+	root, err := p.poolRoot(pool)
+	if err != nil {
+		return netInfo{}, err
+	}
 	_, createErr := p.docker.Run(ctx, kindNetwork, verbCreate, "--opt", optICC+"="+iccDisabled,
-		"--label", provider.LabelShared+"="+pool, "--", name)
+		"--label", provider.LabelShared+"="+pool, "--label", provider.LabelRoot+"="+root,
+		"--", name)
 	if createErr != nil && !bridgeCreateRace(createErr, name) {
 		return netInfo{}, mapCreateError(createErr)
 	}
@@ -85,6 +104,9 @@ func bridgeCreateRace(err error, name string) bool {
 
 // ReleaseShared implements provider.Provider.
 func (p *Provider) ReleaseShared(ctx context.Context, pool string) error {
+	if err := p.checkPoolLocked(ctx, pool); err != nil {
+		return err
+	}
 	unlock, err := p.lockBridge(ctx, pool)
 	if err != nil {
 		return err
@@ -106,8 +128,11 @@ func (p *Provider) releaseUnusedBridge(ctx context.Context, pool string) error {
 	return err
 }
 
+// releaseBridge also removes an idle bridge from an older build that has no
+// root label, so reclaiming its sessions clears the pool for enforced use. A
+// bridge of another root is never removed.
 func (p *Provider) releaseBridge(ctx context.Context, pool string) error {
-	n, err := p.findBridge(ctx, pool)
+	n, err := p.findBridgeFor(ctx, pool, true)
 	if err != nil || n.ID == "" {
 		return err
 	}
@@ -119,6 +144,12 @@ func (p *Provider) releaseBridge(ctx context.Context, pool string) error {
 }
 
 func (p *Provider) findBridge(ctx context.Context, pool string) (netInfo, error) {
+	return p.findBridgeFor(ctx, pool, false)
+}
+
+func (p *Provider) findBridgeFor(
+	ctx context.Context, pool string, legacyOK bool,
+) (netInfo, error) {
 	name := bridgeName(pool)
 	ids, err := p.bridgeIDs(ctx, pool)
 	if err != nil || len(ids) == 0 {
@@ -138,7 +169,27 @@ func (p *Provider) findBridge(ctx context.Context, pool string) (netInfo, error)
 	if err := n.verifyBridge(pool, ids[0]); err != nil {
 		return netInfo{}, fmt.Errorf("refusing outbound bridge %q: %w", name, err)
 	}
+	if err := p.checkBridgeRoot(n, pool, legacyOK); err != nil {
+		return netInfo{}, err
+	}
 	return n, nil
+}
+
+func (p *Provider) checkBridgeRoot(n netInfo, pool string, legacyOK bool) error {
+	root, err := p.poolRoot(pool)
+	if err != nil {
+		return err
+	}
+	got := n.Labels[provider.LabelRoot]
+	if legacyOK && got == "" {
+		return nil
+	}
+	if got != root {
+		return fmt.Errorf(
+			"refusing outbound bridge %q: %w", n.Name, rootMismatch(pool, root, got),
+		)
+	}
+	return nil
 }
 
 func (p *Provider) bridgeIDs(ctx context.Context, pool string) ([]string, error) {

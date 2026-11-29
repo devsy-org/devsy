@@ -46,6 +46,33 @@ func (s *LayoutSuite) TestSecondOwnerIsRefusedUntilTheFirstReleases() {
 	s.Require().NoError(again.Release())
 }
 
+func (s *LayoutSuite) TestLockNamesItsPoolAndVerifiesWhileHeld() {
+	l := s.layout()
+	k, err := l.Lock()
+	s.Require().NoError(err)
+	s.Equal(l.Dir(), k.Dir())
+	s.Equal(filepath.Base(l.Dir()), k.Pool())
+	s.Require().NoError(k.Verify())
+	s.Require().NoError(k.Release())
+	s.Require().ErrorIs(k.Verify(), errLockNotHeld)
+}
+
+func (s *LayoutSuite) TestNilLockHasNoPoolAndFailsVerify() {
+	var k *Lock
+	s.Empty(k.Dir())
+	s.Empty(k.Pool())
+	s.Require().ErrorIs(k.Verify(), errLockNotHeld)
+}
+
+func (s *LayoutSuite) TestVerifyFailsWhenThePoolPathNoLongerLeadsToTheLockFile() {
+	l := s.layout()
+	k, err := l.Lock()
+	s.Require().NoError(err)
+	defer func() { _ = k.Release() }()
+	s.Require().NoError(os.Remove(filepath.Join(l.Dir(), lockName)))
+	s.Require().ErrorIs(k.Verify(), errLockNotHeld)
+}
+
 func (s *LayoutSuite) TestDifferentPoolsDoNotShareALock() {
 	root := filepath.Join(s.T().TempDir(), "pools")
 	a, err := NewLayout(root, "a")

@@ -250,6 +250,34 @@ func (s *EngineSuite) TestReclaimDeletesOnlyTheSessionsResources() {
 	s.NotContains(ev.Data, "devsy.reclaim.remaining")
 }
 
+func (s *EngineSuite) TestReclaimRefusedForOwnershipIsFailedNotDeleted() {
+	for name, refusal := range map[string]error{
+		"another root":       fmt.Errorf("pool objects carry another root: %w", provider.ErrPoolRoot),
+		"pool lock not held": fmt.Errorf("no lock: %w", session.ErrPoolLocked),
+	} {
+		s.Run(name, func() {
+			s.SetupTest()
+			cur := s.sessionIn(session.StateReclaiming)
+			labels := map[string]string{
+				provider.LabelPool: otherPool, provider.LabelSession: cur.ID,
+			}
+			s.fake.Add(provider.Resource{Kind: kindWorkspace, Name: "foreign", Labels: labels})
+			s.fake.SetError(providertest.MethodReclaim, refusal)
+			before := s.fake.Snapshot()
+			s.now = cur.Updated
+			got, err := s.eng.Reclaim(context.Background(), cur.ID)
+			s.Require().ErrorIs(err, ErrReclaimIncomplete)
+			s.Equal(session.StateReclaiming, got.State)
+			s.Equal(session.StateReclaiming, s.load(cur.ID).State)
+			s.Equal(1, got.Attempts)
+			ev := s.events()[0]
+			s.Equal("failed", ev.Data["devsy.reclaim.result"])
+			s.Equal(false, ev.Data["devsy.reclaim.orphaned"])
+			s.ElementsMatch(before, s.fake.Snapshot(), "nothing is removed")
+		})
+	}
+}
+
 func (s *EngineSuite) TestReclaimBacksOffAndPersistsEachAttempt() {
 	cur := s.sessionIn(session.StateReclaiming)
 	s.spawn(cur.ID)
