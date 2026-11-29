@@ -218,6 +218,10 @@ func (h *realDocker) assertStoppedSidecar(t *testing.T, p *Provider, spec provid
 		))
 	require.Equal(t, "true", h.must(t, nounContainer, verbInspect, flagFormat,
 		`{{ne .Config.User ""}}`, "--", sidecar))
+	env := h.must(t, nounContainer, verbInspect, flagFormat,
+		`{{range .Config.Env}}{{println .}}{{end}}`, "--", sidecar)
+	require.Contains(t, strings.Split(env, "\n"), "DEVSY_DISABLE_TELEMETRY=true")
+	require.Contains(t, strings.Split(env, "\n"), "HOME=/tmp")
 	config := p.configPath(scope{pool: spec.Pool, session: spec.Session})
 	h.assertSidecarMounts(t, sidecar, spec.Egress.EventsSocket, config)
 }

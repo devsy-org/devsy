@@ -31,15 +31,35 @@ func (p *Provider) withBridge(
 		return err
 	}
 	defer unlock()
-	err = p.useBridge(ctx, pool, use)
+	ran := false
+	err = p.useBridge(ctx, pool, func(n netInfo) error {
+		ran = true
+		return use(n)
+	})
 	if missingBridge(err) {
 		if err = ctx.Err(); err == nil {
 			err = p.useBridge(ctx, pool, use)
 		}
 	}
-	var refused preflightError
-	if err != nil && len(onFailure) > 0 && !errors.As(err, &refused) {
+	if ran {
+		err = unwrapPreflight(err)
+	}
+	if err != nil && len(onFailure) > 0 && !isPreflight(err) {
 		return onFailure[0](err)
+	}
+	return err
+}
+
+func isPreflight(err error) bool {
+	_, ok := errors.AsType[preflightError](err)
+	return ok
+}
+
+// unwrapPreflight drops the marker once use has run, because the caller's
+// rollback is then needed for what use created.
+func unwrapPreflight(err error) error {
+	if refused, ok := errors.AsType[preflightError](err); ok {
+		return refused.error
 	}
 	return err
 }

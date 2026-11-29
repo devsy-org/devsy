@@ -167,13 +167,13 @@ func (p *Provider) Reclaim(ctx context.Context, pool, sessionID string) error {
 	}
 	unlock, err := p.locks.lock(ctx, sessionID)
 	if err != nil {
-		return err
+		return unverified(err)
 	}
 	defer unlock()
 	// Take the session lock before the bridge lock, as Spawn and Start do.
 	unlockBridge, err := p.lockBridge(ctx, pool)
 	if err != nil {
-		return err
+		return unverified(err)
 	}
 	defer unlockBridge()
 	s := scope{pool: pool, session: sessionID}

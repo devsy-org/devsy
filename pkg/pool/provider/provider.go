@@ -46,6 +46,11 @@ var ErrNotFound = errors.New("session has no workspace")
 // share the outbound bridge without sharing a lock.
 var ErrPoolRoot = errors.New("pool objects belong to another pool directory")
 
+// ErrOwnershipUnverified reports that Reclaim stopped before it could show the
+// session's objects belong to this pool directory. List hides objects of other
+// directories, so an empty listing after this error proves nothing.
+var ErrOwnershipUnverified = errors.New("could not verify who owns the session's objects")
+
 // ErrSharedInUse reports that a shared resource has active endpoints.
 var ErrSharedInUse = errors.New("shared resource is in use")
 
@@ -129,7 +134,10 @@ type Provider interface {
 	ReleaseShared(ctx context.Context, pool string) error
 
 	// List returns all and only resources with a LabelPool value exactly
-	// equal to pool, each with its live UID and a copy of its labels.
+	// equal to pool, each with its live UID and a copy of its labels. A
+	// provider bound to a pool directory leaves out resources whose LabelRoot
+	// names another directory. It keeps resources with no LabelRoot, which an
+	// older build made.
 	List(ctx context.Context, pool string) ([]Resource, error)
 
 	// Delete removes exactly one listed resource. An empty UID returns
