@@ -313,6 +313,25 @@ func (s *ProviderSuite) TestSocketCannotBeSuppliedOutsideProviderState() {
 	s.ErrorContains(s.p.validateEgressSpec(spec), "provider session path")
 }
 
+func (s *ProviderSuite) TestEnforcedNetworkCreateArguments() {
+	spec := egressTestSpec()
+	s.Equal([]string{
+		"network",
+		"create",
+		"--internal",
+		"--opt",
+		"com.docker.network.bridge.gateway_mode_ipv4=isolated",
+		flagLabel,
+		"devsy.sh/pool-egress=true",
+		flagLabel,
+		"devsy.sh/pool=" + spec.Pool,
+		flagLabel,
+		"devsy.sh/pool-session=" + spec.Session,
+		"--",
+		"devsy-pool-" + spec.Session,
+	}, networkCreateArgs(spec))
+}
+
 func (s *ProviderSuite) TestCheckLocalDaemonRefusesRemoteHostOrContext() {
 	t := s.T()
 	t.Setenv("DOCKER_HOST", "ssh://example.test")
@@ -335,11 +354,12 @@ func (s *ProviderSuite) TestCheckLocalDaemonRefusesRemoteHostOrContext() {
 func (s *ProviderSuite) TestInspectSessionNetworkBindsIDAndChecksLiveLabels() {
 	ctx, spec := s.T().Context(), egressTestSpec()
 	sc := scope{pool: spec.Pool, session: spec.Session}
+	spec.Egress = nil
 	out, err := s.d.Run(ctx, networkCreateArgs(spec)...)
 	s.Require().NoError(err)
 	uid, err := parseID(out)
 	s.Require().NoError(err)
-	n, err := s.p.inspectSessionNet(ctx, uid, sc)
+	n, err := s.p.inspectSessionNet(ctx, uid, sc, false)
 	s.Require().NoError(err)
 	s.Equal(uid, n.ID)
 
@@ -348,11 +368,11 @@ func (s *ProviderSuite) TestInspectSessionNetworkBindsIDAndChecksLiveLabels() {
 	wrong := New(runnerFunc(func([]string) (string, error) {
 		return strings.Replace(string(raw), uid, strings.Repeat("b", 64), 1), nil
 	}))
-	_, err = wrong.inspectSessionNet(ctx, uid, sc)
+	_, err = wrong.inspectSessionNet(ctx, uid, sc, false)
 	s.ErrorContains(err, "identity does not match")
 
 	s.d.relabel(uid, provider.LabelPool, "foreign")
-	_, err = s.p.inspectSessionNet(ctx, uid, sc)
+	_, err = s.p.inspectSessionNet(ctx, uid, sc, false)
 	s.ErrorContains(err, "pool label does not match")
 }
 

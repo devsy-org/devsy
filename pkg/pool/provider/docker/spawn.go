@@ -172,6 +172,9 @@ func sleep(ctx context.Context, d time.Duration) error {
 
 func networkCreateArgs(spec provider.Spec) []string {
 	args := []string{kindNetwork, verbCreate, "--internal"}
+	if spec.Egress != nil {
+		args = append(args, "--opt", optGateway+"="+isolated, flagLabel, enforcedLabel+"=true")
+	}
 	args = append(args, labelArgs(spec)...)
 	return append(args, "--", resourcePrefix+spec.Session)
 }

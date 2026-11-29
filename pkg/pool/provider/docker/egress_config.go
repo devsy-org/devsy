@@ -123,14 +123,18 @@ func validateBindPort(port int) error {
 }
 
 func (plan egressConfigPlan) validateDeny(bind netip.Prefix, deny []string) error {
-	ownNet := bind.String()
-	ownGateway := netip.PrefixFrom(plan.session.gateway, 32).String()
-	if !slices.Contains(deny, ownNet) || !slices.Contains(deny, ownGateway) {
-		return errors.New("alwaysDeny must include the session subnet and gateway")
-	}
-
 	// Deduplication must not turn a conflicting range from another network into an own entry.
-	own := []string{ownNet, ownGateway}
+	own := []string{bind.String()}
+	if plan.session.gateway.IsValid() {
+		own = append(own, netip.PrefixFrom(plan.session.gateway, 32).String())
+	}
+	missing := slices.ContainsFunc(
+		own,
+		func(entry string) bool { return !slices.Contains(deny, entry) },
+	)
+	if missing {
+		return errors.New("alwaysDeny must include the session subnet and gateway, if present")
+	}
 	other := alwaysDeny(plan.other, plan.bridge)
 	for _, entry := range deny {
 		if slices.Contains(own, entry) && !slices.Contains(other, entry) {

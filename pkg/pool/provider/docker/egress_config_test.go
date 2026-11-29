@@ -306,6 +306,16 @@ func (s *ProviderSuite) TestReclaimPrunesEmptyDirectoriesWithoutConfig() {
 	s.DirExists(state)
 }
 
+func (s *ProviderSuite) TestIsolatedConfigStillRequiresWholeSessionSubnet() {
+	spec, plan := egressTestSpec(), testConfigPlan()
+	plan.session.gateway = netip.Addr{}
+	cfg := plan.config(spec)
+	s.Contains(cfg.AlwaysDeny, plan.session.prefix.String())
+	s.Require().NoError(plan.validateBind(cfg))
+	withoutDeny(plan.session.prefix.String())(&cfg)
+	s.ErrorContains(plan.validateBind(cfg), "must include the session subnet")
+}
+
 func (s *ProviderSuite) TestConfigPublishRenameFailureRemovesTemp() {
 	dir := s.T().TempDir()
 	path := filepath.Join(dir, configName)
