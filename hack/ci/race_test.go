@@ -1,11 +1,10 @@
 package main
 
 import (
-	"bufio"
+	"go/build"
 	"io/fs"
-	"os"
+	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -19,7 +18,10 @@ const (
 	racePlainSource  = "pkg/workspace/up.go"
 )
 
-var raceDarwinConstraint = regexp.MustCompile(`(^|[^!\w])darwin\b`)
+var (
+	raceDarwinContext = raceContext("darwin", "arm64")
+	raceLinuxContext  = raceContext("linux", "amd64")
+)
 
 type raceSuite struct {
 	suite.Suite
@@ -88,7 +90,9 @@ func (s *raceSuite) TestOnlyMacOSDropsRace() {
 }
 
 // Footgun: a new darwin-only file in a directory missing from race_pr_paths
-// would make PRs skip the race detector on exactly the code it exists for.
+// would make PRs skip the race detector on exactly the code it exists for. A
+// change to a shared file next to probe_darwin.go must run it too, so the
+// directory needs its own entry; the generic darwin file name entry is not enough.
 func (s *raceSuite) TestMacOSRacePathsCoverDarwinFiles() {
 	patterns := s.macRunner().RacePRPaths
 	var missed []string
@@ -104,7 +108,7 @@ func (s *raceSuite) TestMacOSRacePathsCoverDarwinFiles() {
 			return relErr
 		}
 		rel = filepath.ToSlash(rel)
-		if isDarwinSource(p) && !matchesAny([]string{rel}, patterns) {
+		if isDarwinSource(p) && !racePathsCoverSiblings(patterns, rel) {
 			missed = append(missed, rel)
 		}
 		return nil
@@ -114,6 +118,23 @@ func (s *raceSuite) TestMacOSRacePathsCoverDarwinFiles() {
 		missed,
 		"add the directory of each file to race_pr_paths for macos-latest in hack/ci/suites.yaml",
 	)
+}
+
+// racePathsCoverSiblings reports whether the patterns match a Go file with an
+// ordinary name in the directory of rel.
+func racePathsCoverSiblings(patterns []string, rel string) bool {
+	sibling := path.Join(path.Dir(rel), "shared_sibling.go")
+	return matchesAny([]string{sibling}, patterns)
+}
+
+func (s *raceSuite) TestRacePathsCoverSiblingsNeedsADirectoryEntry() {
+	generic := []string{"**/*darwin*.go", selectionGoMod}
+	withDir := append([]string{"pkg/probe/*.go"}, generic...)
+
+	s.False(racePathsCoverSiblings(generic, "pkg/probe/probe_darwin.go"))
+	s.True(racePathsCoverSiblings(withDir, "pkg/probe/probe_darwin.go"))
+	s.False(racePathsCoverSiblings(withDir, "pkg/other/other_darwin.go"))
+	s.True(racePathsCoverSiblings([]string{"pkg/probe/**"}, "pkg/probe/probe_darwin.go"))
 }
 
 func (s *raceSuite) macRunner() UnitRunner {
@@ -136,23 +157,29 @@ func skipRaceWalkDir(name string) error {
 	return nil
 }
 
+// isDarwinSource reports whether the file is compiled on the macOS runner but
+// not on the Linux runner, by evaluating its file name and build constraint
+// for each platform. Matching names or constraint text would miss files that
+// only say !linux.
 func isDarwinSource(p string) bool {
 	if !strings.HasSuffix(p, ".go") {
 		return false
 	}
-	if strings.Contains(filepath.Base(p), "darwin") {
-		return true
-	}
-	f, err := os.Open(p)
-	if err != nil {
+	dir, name := filepath.Split(p)
+	onDarwin, err := raceDarwinContext.MatchFile(dir, name)
+	if err != nil || !onDarwin {
 		return false
 	}
-	defer func() { _ = f.Close() }()
-	sc := bufio.NewScanner(f)
-	for i := 0; i < 20 && sc.Scan(); i++ {
-		if line := sc.Text(); strings.HasPrefix(line, "//go:build ") {
-			return raceDarwinConstraint.MatchString(line)
-		}
+	onLinux, err := raceLinuxContext.MatchFile(dir, name)
+	return err == nil && !onLinux
+}
+
+func raceContext(goos, goarch string) build.Context {
+	return build.Context{
+		GOOS:        goos,
+		GOARCH:      goarch,
+		Compiler:    build.Default.Compiler,
+		CgoEnabled:  true,
+		ReleaseTags: build.Default.ReleaseTags,
 	}
-	return false
 }

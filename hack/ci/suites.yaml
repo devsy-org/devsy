@@ -129,7 +129,8 @@ unit:
     # The macOS reserve also covers the native credential steps in pr-ci.yml.
     # PRs run macOS tests without -race unless they change a path in race_pr_paths.
     # Main, the nightly and manual runs keep -race. Every directory holding a
-    # darwin file is listed; TestMacOSRacePathsCoverDarwinFiles checks it.
+    # file that builds on macOS but not on Linux is listed;
+    # TestMacOSRacePathsCoverDarwinFiles checks it.
     # Two shards split the packages by weight; the first also runs the steps
     # with fixed package lists.
     - runner: macos-latest
@@ -148,10 +149,14 @@ unit:
         - e2e/tests/up/*.go
         - e2e/tests/up-docker-compose/*.go
         - e2e/tests/up-features/*.go
+        - hack/microsandbox/*.go
+        - hack/podman_ci/*.go
+        - pkg/agent/*.go
         - pkg/agent/delivery/*.go
         - pkg/command/*.go
         - pkg/config/*.go
         - pkg/copy/*.go
+        - pkg/daemon/agent/*.go
         - pkg/daemon/platform/*.go
         - pkg/devcontainer/setup/*.go
         - pkg/driver/microsandbox/*.go
@@ -159,7 +164,9 @@ unit:
         - pkg/ghcredentials/*.go
         - pkg/gpg/*.go
         - pkg/ide/opener/*.go
+        - pkg/ide/zed/*.go
         - pkg/machineid/*.go
+        - pkg/open/*.go
         - pkg/pool/audit/*.go
         - pkg/provider/*.go
         - pkg/sharedfile/*.go
