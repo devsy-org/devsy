@@ -22,7 +22,7 @@ const (
 	maxResponseBytes = 1 << 20
 	orgPageSize      = 100
 	maxOrgPages      = 20
-	maxRetryAfter    = 5 * time.Minute
+	maxRetryAfter    = 365 * 24 * time.Hour
 	maxErrorText     = 200
 )
 
@@ -30,6 +30,7 @@ var (
 	errTokenRequired   = errors.New("session token is required")
 	errResponseTooBig  = errors.New("gateway response is too large")
 	errUnexpectedPages = errors.New("gateway returned too many organization pages")
+	errUndecodable     = errors.New("gateway returned a response that could not be decoded")
 )
 
 // APIError is an error response from the gateway. It never carries request
@@ -39,7 +40,8 @@ type APIError struct {
 	Status  int
 	Code    string
 	Message string
-	// RetryAfter is the wait the gateway asked for, or zero.
+	// RetryAfter is the wait the gateway asked for, or zero. A wait over one
+	// year is reported as one year.
 	RetryAfter time.Duration
 }
 
@@ -242,7 +244,8 @@ func decodeResponse(resp *http.Response, out any) error {
 		return nil
 	}
 	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("decoding gateway response: %w", err)
+		// The decoder's message can quote the value it rejected, which is gateway text.
+		return errUndecodable
 	}
 	return nil
 }
@@ -287,12 +290,25 @@ func parseAPIError(status int, data []byte) *APIError {
 	return apiErr
 }
 
+// retryAfter reads a Retry-After header in delta-seconds or HTTP-date form. The
+// cap only guards against overflow, so the CLI shows the wait the gateway asked
+// for.
 func retryAfter(value string) time.Duration {
-	seconds, err := strconv.Atoi(strings.TrimSpace(value))
-	if err != nil || seconds < 0 {
+	value = strings.TrimSpace(value)
+	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil {
+		return waitFromSeconds(seconds)
+	}
+	if at, err := http.ParseTime(value); err == nil {
+		return waitFromSeconds(int64(time.Until(at) / time.Second))
+	}
+	return 0
+}
+
+func waitFromSeconds(seconds int64) time.Duration {
+	if seconds <= 0 {
 		return 0
 	}
-	if seconds > int(maxRetryAfter/time.Second) {
+	if seconds > int64(maxRetryAfter/time.Second) {
 		return maxRetryAfter
 	}
 	return time.Duration(seconds) * time.Second
@@ -302,12 +318,16 @@ func retryAfter(value string) time.Duration {
 // replaces control characters, collapses whitespace and shortens the text.
 func Printable(text string) string { return printable(text) }
 
-// printable replaces control characters, collapses whitespace and shortens
+// printable replaces control characters, drops invisible format characters such
+// as bidi overrides, collapses whitespace and shortens
 // text from the gateway.
 func printable(text string) string {
 	text = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '
+		}
+		if unicode.Is(unicode.Cf, r) {
+			return -1
 		}
 		return r
 	}, text)

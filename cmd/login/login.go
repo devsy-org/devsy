@@ -10,14 +10,15 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/internal/gatewayerr"
 	"github.com/devsy-org/devsy/pkg/platformclient"
 	"github.com/devsy-org/devsy/pkg/platformclient/credstore"
 	"github.com/spf13/cobra"
-	"golang.org/x/term"
 )
 
 const revokeTimeout = 5 * time.Second
@@ -85,6 +86,10 @@ func (c *Cmd) Run(ctx context.Context, gatewayURL string) error {
 		return err
 	}
 	client := platformclient.New(baseURL, c.HTTPClient)
+	// Installed after the prompts so Ctrl-C at a prompt still ends the process.
+	// From here a signal cancels the requests and the new session is ended.
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	session, err := client.Login(ctx, email, password)
 	if err != nil {
 		return loginError(err)
@@ -174,22 +179,6 @@ func (c *Cmd) listOrgs(orgs []platformclient.Org) {
 		_, _ = fmt.Fprintf(c.Out, "  %s (id %s, role %s)\n",
 			platformclient.Printable(org.Name), platformclient.Printable(org.ID),
 			platformclient.Printable(org.Role))
-	}
-}
-
-// useTerminalInput reads the password without echo when stdin is a terminal.
-func (c *Cmd) useTerminalInput() {
-	file, ok := c.In.(*os.File)
-	if !ok {
-		return
-	}
-	fd := int(file.Fd())
-	if !term.IsTerminal(fd) {
-		return
-	}
-	c.readSecret = func() (string, error) {
-		secret, err := term.ReadPassword(fd)
-		return string(secret), err
 	}
 }
 

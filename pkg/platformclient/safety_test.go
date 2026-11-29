@@ -21,12 +21,39 @@ func TestSafetySuite(t *testing.T) {
 	suite.Run(t, new(SafetySuite))
 }
 
-func (s *SafetySuite) TestRetryAfterIsCapped() {
+func (s *SafetySuite) TestRetryAfterIsReportedInFullUpToTheCap() {
 	s.Equal(maxRetryAfter, retryAfter("9223372037"))
-	s.Equal(maxRetryAfter, retryAfter("3600"))
+	s.Equal(maxRetryAfter, retryAfter("999999999"))
 	s.Equal(time.Duration(0), retryAfter("99999999999999999999"))
 	s.Equal(time.Duration(0), retryAfter("-5"))
+	s.Equal(time.Duration(0), retryAfter("soon"))
 	s.Equal(7*time.Second, retryAfter(" 7 "))
+	s.Equal(time.Hour, retryAfter("3600"))
+}
+
+func (s *SafetySuite) TestRetryAfterReadsAnHTTPDate() {
+	at := time.Now().Add(2 * time.Minute).UTC().Format(http.TimeFormat)
+	got := retryAfter(at)
+	s.Greater(got, 110*time.Second)
+	s.LessOrEqual(got, 120*time.Second)
+	s.Equal(time.Duration(0), retryAfter(time.Now().Add(-time.Hour).UTC().Format(http.TimeFormat)))
+}
+
+func (s *SafetySuite) TestUndecodableResponsesDoNotQuoteTheGateway() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"expires_at":"canary-9f3"}`))
+	}))
+	s.T().Cleanup(srv.Close)
+	client := New(srv.URL, nil)
+
+	_, err := client.Login(context.Background(), "a@example.test", "pw")
+
+	s.Require().Error(err)
+	s.NotContains(err.Error(), "canary-9f3")
+}
+
+func (s *SafetySuite) TestInvisibleFormatCharactersAreDropped() {
+	s.Equal("abc", printable("a\u202eb\u200bc"))
 }
 
 func (s *SafetySuite) TestErrorTextIsPrintable() {

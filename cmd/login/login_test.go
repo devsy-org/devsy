@@ -17,7 +17,7 @@ import (
 
 const (
 	probeSession = "sess_canary-token-91d2"
-	probeSecret  = "********************"
+	probeSecret  = "canary-canary-canary"
 	userEmail    = "ada@example.test"
 )
 
@@ -42,6 +42,8 @@ const echoBody = `{"error":{"code":"` + probeSession + `","message":"bad request
 
 type fakeGateway struct {
 	loginStatus  int
+	loginBody    string
+	retryAfter   string
 	orgsStatus   int
 	orgs         string
 	loginBodies  []map[string]string
@@ -75,10 +77,14 @@ func (g *fakeGateway) serveLogin(w http.ResponseWriter, r *http.Request) {
 	g.loginBodies = append(g.loginBodies, body)
 	if g.loginStatus != 0 {
 		if g.loginStatus == http.StatusTooManyRequests {
-			w.Header().Set("Retry-After", "42")
+			w.Header().Set("Retry-After", g.retryAfter)
 		}
 		w.WriteHeader(g.loginStatus)
 		_, _ = w.Write([]byte(echoBody))
+		return
+	}
+	if g.loginBody != "" {
+		_, _ = w.Write([]byte(g.loginBody))
 		return
 	}
 	_, _ = w.Write([]byte(`{"token":"` + probeSession +
@@ -100,7 +106,10 @@ func TestLoginSuite(t *testing.T) {
 }
 
 func (s *LoginSuite) SetupTest() {
-	s.gateway = &fakeGateway{orgs: `{"orgs":[{"id":"o1","name":"Acme","role":"admin"}]}`}
+	s.gateway = &fakeGateway{
+		orgs:       `{"orgs":[{"id":"o1","name":"Acme","role":"admin"}]}`,
+		retryAfter: "42",
+	}
 	s.server = httptest.NewServer(s.gateway)
 	s.T().Cleanup(s.server.Close)
 	s.store = &fakeStore{}
@@ -257,6 +266,55 @@ func (s *LoginSuite) TestRateLimitedLoginShowsRetryAfter() {
 	s.Require().ErrorContains(err, "retry after 42s")
 	s.Empty(s.store.saved)
 	s.requireNoSecrets(err)
+}
+
+func (s *LoginSuite) TestRateLimitShowsTheFullWaitTheGatewayAsked() {
+	s.gateway.loginStatus = http.StatusTooManyRequests
+	s.gateway.retryAfter = "900"
+
+	err := s.run()
+
+	s.Require().ErrorContains(err, "retry after 900s")
+}
+
+func (s *LoginSuite) TestRateLimitAcceptsAnHTTPDateWait() {
+	s.gateway.loginStatus = http.StatusTooManyRequests
+	s.gateway.retryAfter = time.Now().Add(10 * time.Minute).UTC().Format(http.TimeFormat)
+
+	err := s.run()
+
+	s.Require().ErrorContains(err, "retry after ")
+	s.Regexp(`retry after (59\d|60\d)s`, err.Error())
+}
+
+func (s *LoginSuite) TestMalformedLoginResponseIsNotRepeated() {
+	s.gateway.loginBody = `{"token":"t","expires_at":"` + probeSession + `","user_id":"u1"}`
+
+	err := s.run()
+
+	s.Require().ErrorContains(err, "could not be decoded")
+	s.Empty(s.store.saved)
+	s.requireNoSecrets(err)
+}
+
+func (s *LoginSuite) TestOrgListsWithAnUnusableIDAreRefusedAndEndTheNewSession() {
+	long := strings.Repeat("x", 200)
+	for name, orgs := range map[string]string{
+		"duplicate": `{"orgs":[{"id":"o1","name":"A","role":"r"},{"id":"o1","name":"B","role":"r"}]}`,
+		"long":      `{"orgs":[{"id":"` + long + `","name":"A","role":"r"}]}`,
+		"empty":     `{"orgs":[{"id":"","name":"A","role":"r"}]}`,
+		"control":   `{"orgs":[{"id":"o\u001b[2J","name":"A","role":"r"}]}`,
+	} {
+		s.store.saved, s.gateway.logoutTokens = nil, nil
+		s.gateway.orgs = orgs
+		s.cmd.In = strings.NewReader(userEmail + "\n" + probeSecret + "\n")
+
+		err := s.run()
+
+		s.Require().ErrorContains(err, "invalid organization list", name)
+		s.Empty(s.store.saved, name)
+		s.Equal([]string{"Bearer " + probeSession}, s.gateway.logoutTokens, name)
+	}
 }
 
 func (s *LoginSuite) TestPasswordIsReadWithoutEchoWhenInputIsATerminal() {
