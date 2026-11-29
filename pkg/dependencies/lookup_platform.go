@@ -284,8 +284,9 @@ var (
 // launcher. The match is textual: callers must resolve symlinks before asking,
 // or a shim can look direct. The Windows walk reads the long spelling of a path
 // with an 8.3 short name such as PROGRA~1 from the opened file, and observe asks
-// this check about both spellings. Case-insensitive matching on darwin can only
-// add matches, which fails closed.
+// this check about both spellings. A launcher root that a variable spells with a
+// short name is matched under both of its spellings as well. Case-insensitive
+// matching on darwin can only add matches, which fails closed.
 func (e LookupEnvironment) indirectLauncher(path string) bool {
 	if slices.ContainsFunc(
 		slices.Collect(strings.FieldsFuncSeq(path, e.separatorRune)), dotComponent,
@@ -298,11 +299,15 @@ func (e LookupEnvironment) indirectLauncher(path string) bool {
 
 func (e LookupEnvironment) underLauncherRoot(directory string) bool {
 	for _, launcher := range launcherRoots {
-		root, _ := e.Value(launcher.key)
-		root = strings.TrimRight(root, e.separators())
-		if e.localAbsolute(root) &&
-			e.sameDirectory(directory, root+e.separator()+launcher.child) {
-			return true
+		root := e.launcherRoot(launcher.key)
+		if root == "" {
+			continue
+		}
+		for _, spelling := range []string{root, e.rootAliases[launcher.key]} {
+			if spelling != "" &&
+				e.sameDirectory(directory, spelling+e.separator()+launcher.child) {
+				return true
+			}
 		}
 	}
 	return false

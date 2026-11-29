@@ -294,6 +294,38 @@ func (s *lookupNativeSuite) TestAShortNameThatDoesNotExistIsMissing() {
 	}
 }
 
+func (s *lookupNativeSuite) TestAShortSpelledLauncherRootMatchesTheRealLongPath() {
+	shim := s.write(filepath.Join(s.root, "Long Scoop Root", "shims", "docker.exe"))
+	short := s.shortFile(filepath.Dir(filepath.Dir(shim)))
+	environment, err := NewLookupEnvironment(map[string]string{"SCOOP": short}, s.root)
+	s.Require().NoError(err)
+
+	result, err := environment.Lookup(context.Background(), LookupRequest{
+		Command: testDocker, ReviewedLocations: []string{shim},
+	})
+
+	s.Require().NoError(err)
+	s.Require().Len(result.Candidates, 1)
+	s.Equal(FileExecutable, result.Candidates[0].State)
+	s.True(result.Candidates[0].Launcher)
+}
+
+func (s *lookupNativeSuite) TestAShortSpelledLauncherRootThatIsNotThereIsIgnored() {
+	shim := s.write(filepath.Join(s.root, "Long Scoop Root", "shims", "docker.exe"))
+	short := filepath.Join(filepath.VolumeName(s.root)+`\`, "ZZZZZZ~1", "scoop")
+	environment, err := NewLookupEnvironment(map[string]string{"SCOOP": short}, s.root)
+	s.Require().NoError(err)
+
+	result, err := environment.Lookup(context.Background(), LookupRequest{
+		Command: testDocker, ReviewedLocations: []string{shim},
+	})
+
+	s.Require().NoError(err)
+	s.Require().Len(result.Candidates, 1)
+	s.Equal(FileExecutable, result.Candidates[0].State)
+	s.False(result.Candidates[0].Launcher)
+}
+
 func (s *lookupNativeSuite) TestAFileInTheMiddleOfThePathIsMissing() {
 	file := s.write(filepath.Join(s.root, "plain", "file"))
 

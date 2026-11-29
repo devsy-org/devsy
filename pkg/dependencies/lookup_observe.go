@@ -65,6 +65,9 @@ func (e LookupEnvironment) observe(
 		candidate.State, candidate.ReasonCode = FileInaccessible, LookupInvalidPath
 		return candidate, nil
 	}
+	if e.rootsDeferred {
+		return e.deferredCandidate(path, origin), nil
+	}
 	candidate.Launcher, candidate.Script = e.indirectLauncher(path), e.scriptPath(path)
 	observation, err := e.inspectFile(ctx, path)
 	if lookupCanceled(err) {
