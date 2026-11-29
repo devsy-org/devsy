@@ -35,17 +35,16 @@ func (p *Provider) startThroughEnforcer(
 		return provider.ErrEnforcerUnavailable
 	}
 	if enforcer.Name != resourcePrefix+s.session+"-sidecar" || len(found) > 2 {
-		return errors.New("unexpected enforced session containers")
+		return fmt.Errorf(
+			"%w: unexpected enforced session containers",
+			provider.ErrEnforcerUnavailable,
+		)
 	}
 	network, err := p.startNetwork(ctx, s)
 	if err != nil {
-		return err
+		return errors.Join(provider.ErrEnforcerUnavailable, err)
 	}
-	var nets sidecarNetworks
-	err = p.withBridge(ctx, s.pool, func(bridge netInfo) error {
-		nets = sidecarNetworks{network, bridge}
-		return p.startSidecar(ctx, s, enforcer.UID, nets)
-	})
+	nets, err := p.startSidecarOnBridge(ctx, s, enforcer.UID, network)
 	if err != nil {
 		return err
 	}
@@ -75,7 +74,10 @@ func (p *Provider) startEnforcedWorkspace(
 		return p.startWorkspace(ctx, scope{pool: spec.Pool, session: spec.Session}, found[i].UID)
 	}
 	if len(found) != 1 {
-		return errors.New("unexpected workspace in enforced session")
+		return fmt.Errorf(
+			"%w: unexpected workspace in enforced session",
+			provider.ErrEnforcerUnavailable,
+		)
 	}
 	return p.createAndStartWorkspace(ctx, spec, network.id, network.addr)
 }
@@ -103,6 +105,22 @@ func (p *Provider) awaitReady(ctx context.Context, s scope) error {
 }
 
 type sidecarNetworks struct{ session, bridge netInfo }
+
+func (p *Provider) startSidecarOnBridge(
+	ctx context.Context, s scope, id string, network netInfo,
+) (sidecarNetworks, error) {
+	var nets sidecarNetworks
+	var startErr error
+	err := p.withBridge(ctx, s.pool, func(bridge netInfo) error {
+		nets = sidecarNetworks{network, bridge}
+		startErr = p.startSidecar(ctx, s, id, nets)
+		return startErr
+	})
+	if err != nil && !errors.Is(err, startErr) {
+		return sidecarNetworks{}, errors.Join(provider.ErrEnforcerUnavailable, err)
+	}
+	return nets, err
+}
 
 func (p *Provider) startSidecar(
 	ctx context.Context, s scope, id string, nets sidecarNetworks,
@@ -148,7 +166,9 @@ func (p *Provider) inspectSidecar(ctx context.Context, id string) (sidecarState,
 		return sidecarState{}, nil, fmt.Errorf("inspect egress sidecar: %w", err)
 	}
 	if len(inspected) != 1 || inspected[0].ID != id {
-		return sidecarState{}, nil, errors.New("sidecar inspect identity does not match")
+		return sidecarState{}, nil, fmt.Errorf(
+			"%w: sidecar inspect identity does not match", provider.ErrEnforcerUnavailable,
+		)
 	}
 	return inspected[0], raw, nil
 }
@@ -159,15 +179,21 @@ func (p *Provider) prepareSidecarStart(
 	attached := state.NetworkSettings.Networks
 	if endpoint, ok := attached[nets.session.Name]; !ok ||
 		(endpoint.NetworkID != "" && endpoint.NetworkID != nets.session.ID) {
-		return errors.New("sidecar is not attached to its verified session network")
-	}
-	if err := p.refreshEgressPlan(ctx, s, nets); err != nil {
-		return err
+		return fmt.Errorf(
+			"%w: sidecar is not attached to its verified session network",
+			provider.ErrEnforcerUnavailable,
+		)
 	}
 	for name := range attached {
 		if name != nets.session.Name && name != nets.bridge.Name {
-			return errors.New("sidecar has an unexpected network attachment")
+			return fmt.Errorf(
+				"%w: sidecar has an unexpected network attachment",
+				provider.ErrEnforcerUnavailable,
+			)
 		}
+	}
+	if err := p.refreshEgressPlan(ctx, s, nets); err != nil {
+		return errors.Join(provider.ErrEnforcerUnavailable, err)
 	}
 	_, err := p.docker.Run(ctx, kindNetwork, verbConnect, "--", nets.bridge.ID, state.ID)
 	return err
@@ -218,16 +244,26 @@ func (p *Provider) runningSidecarAddress(
 	}
 	attached := state.NetworkSettings.Networks
 	if !state.State.Running || len(attached) != 2 ||
+		attached[nets.session.Name].NetworkID != nets.session.ID ||
 		attached[nets.bridge.Name].NetworkID != nets.bridge.ID {
-		return netip.Addr{}, errors.New(
-			"running sidecar needs only its session network and verified outbound bridge",
+		return netip.Addr{}, fmt.Errorf(
+			"%w: running sidecar needs only its session network and verified outbound bridge",
+			provider.ErrEnforcerUnavailable,
 		)
 	}
-	sub, err := nets.session.ipv4Subnet(true)
+	addr, err := verifiedSidecarAddress(raw, nets.session)
+	if err != nil {
+		return netip.Addr{}, errors.Join(provider.ErrEnforcerUnavailable, err)
+	}
+	return addr, nil
+}
+
+func verifiedSidecarAddress(raw []byte, network netInfo) (netip.Addr, error) {
+	sub, err := network.ipv4Subnet(true)
 	if err != nil {
 		return netip.Addr{}, err
 	}
-	return parseSidecarAddress(raw, nets.session.ID, sub)
+	return parseSidecarAddress(raw, network.ID, sub)
 }
 
 func (p *Provider) createAndStartWorkspace(
