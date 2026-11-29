@@ -214,6 +214,7 @@ func (s *ProviderSuite) TestEnforcedSpawnPreservesRollbackSweepFailure() {
 }
 
 func (s *ProviderSuite) TestEnforcedSpawnRequiresLocalDaemon() {
+	const unixSocket = "unix:///var/run/docker.sock"
 	for _, tc := range []struct {
 		name, host, contextHost string
 		local                   bool
@@ -222,9 +223,9 @@ func (s *ProviderSuite) TestEnforcedSpawnRequiresLocalDaemon() {
 		{name: "SSH", host: "ssh://example.test"},
 		{name: "named pipe", host: "npipe:////./pipe/docker_engine"},
 		{name: "relative Unix socket", host: "unix://docker.sock"},
-		{name: "remote context overrides local host", host: "unix:///var/run/docker.sock", contextHost: "tcp://example.test:2376"},
-		{name: "local Unix socket", host: "unix:///var/run/docker.sock", local: true},
-		{name: "local context", contextHost: "unix:///var/run/docker.sock", local: true},
+		{name: "remote context overrides local host", host: unixSocket, contextHost: "tcp://example.test:2376"},
+		{name: "local Unix socket", host: unixSocket, local: true},
+		{name: "local context", contextHost: unixSocket, local: true},
 	} {
 		s.Run(tc.name, func() {
 			s.SetupTest()
