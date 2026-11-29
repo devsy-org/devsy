@@ -16,6 +16,16 @@ func inspectLookupFile(ctx context.Context, path string) (lookupFile, error) {
 	return inspectWindowsLookup(ctx, path, metadata)
 }
 
+const (
+	// Metadata only: the open never asks to read or write file data.
+	windowsLookupAccess = windows.FILE_READ_ATTRIBUTES | windows.SYNCHRONIZE
+	// REPARSE_POINT keeps a link from being followed, and NO_RECALL keeps a cloud
+	// placeholder from being downloaded by an inspection.
+	windowsLookupOptions = windows.FILE_OPEN_REPARSE_POINT |
+		windows.FILE_OPEN_NO_RECALL |
+		windows.FILE_SYNCHRONOUS_IO_NONALERT
+)
+
 type nativeWindowsLookup struct {
 	files map[uintptr]*os.File
 }
@@ -47,20 +57,17 @@ func (m *nativeWindowsLookup) open(request windowsLookupOpen) (uintptr, error) {
 	// FILE_DIRECTORY_FILE is left out on purpose: next to FILE_OPEN_NO_RECALL it
 	// fails with an invalid parameter status on a volume root. The walk refuses
 	// a parent that its own handle does not report as a directory instead.
-	options := uint32(
-		windows.FILE_OPEN_REPARSE_POINT | windows.FILE_OPEN_NO_RECALL | windows.FILE_SYNCHRONOUS_IO_NONALERT,
-	)
 	var handle windows.Handle
 	err = windows.NtCreateFile(
 		&handle,
-		windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE,
+		windowsLookupAccess,
 		&attributes,
 		&windows.IO_STATUS_BLOCK{},
 		nil,
 		0,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
 		windows.FILE_OPEN,
-		options,
+		windowsLookupOptions,
 		0,
 		0,
 	)

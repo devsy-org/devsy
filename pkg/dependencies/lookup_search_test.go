@@ -37,23 +37,23 @@ func (s *lookupModelSuite) recordingEnvironment(
 
 func (s *lookupModelSuite) TestSearchUsesPathOrderThenReviewedLocations() {
 	first, second := filepath.Join(s.root, "one"), filepath.Join(s.root, "two")
-	reviewed := filepath.Join(s.root, "reviewed", testDocker)
+	reviewed := filepath.Join(s.root, "reviewed", nativeDocker)
 	present := map[string]bool{
-		filepath.Join(first, testDocker):  true,
-		filepath.Join(second, testDocker): true,
-		reviewed:                          true,
+		filepath.Join(first, nativeDocker):  true,
+		filepath.Join(second, nativeDocker): true,
+		reviewed:                            true,
 	}
 	environment, seen := s.recordingEnvironment(s.environment(map[string]string{
 		envPath: strings.Join([]string{second, first}, string(os.PathListSeparator)),
 	}), present)
 
 	result, err := environment.Lookup(context.Background(), LookupRequest{
-		Command: testDocker, ReviewedLocations: []string{reviewed},
+		Command: nativeDocker, ReviewedLocations: []string{reviewed},
 	})
 
 	s.Require().NoError(err)
 	s.Equal([]string{
-		filepath.Join(second, testDocker), filepath.Join(first, testDocker), reviewed,
+		filepath.Join(second, nativeDocker), filepath.Join(first, nativeDocker), reviewed,
 	}, *seen)
 	s.Require().Len(result.Candidates, 3)
 	s.Equal(LookupPATH, result.Candidates[0].Origin)
@@ -76,10 +76,10 @@ func (s *lookupModelSuite) TestSearchSkipsEmptyDotAndRelativeEntries() {
 		envPath: strings.Join(entries, string(os.PathListSeparator)),
 	}), nil)
 
-	result, err := environment.Lookup(context.Background(), LookupRequest{Command: testDocker})
+	result, err := environment.Lookup(context.Background(), LookupRequest{Command: nativeDocker})
 
 	s.Require().NoError(err)
-	s.Equal([]string{filepath.Join(s.root, testDocker)}, *seen)
+	s.Equal([]string{filepath.Join(s.root, nativeDocker)}, *seen)
 	s.Empty(result.Candidates)
 	s.Equal(LookupMissing, result.ReasonCode)
 }
@@ -90,17 +90,20 @@ func (s *lookupModelSuite) TestSearchKeepsDotDotTextAfterASymlink() {
 	environment, seen := s.recordingEnvironment(
 		s.environment(map[string]string{envPath: entry}), nil)
 
-	_, err := environment.Lookup(context.Background(), LookupRequest{Command: testDocker})
+	_, err := environment.Lookup(context.Background(), LookupRequest{Command: nativeDocker})
 
 	s.Require().NoError(err)
-	s.Equal([]string{entry + string(filepath.Separator) + testDocker}, *seen)
+	s.Equal([]string{entry + string(filepath.Separator) + nativeDocker}, *seen)
 }
 
 func (s *lookupModelSuite) TestSearchWithoutPathSearchesNothing() {
 	for _, values := range []map[string]string{nil, {envPath: ""}} {
 		environment, seen := s.recordingEnvironment(s.environment(values), nil)
 
-		result, err := environment.Lookup(context.Background(), LookupRequest{Command: testDocker})
+		result, err := environment.Lookup(
+			context.Background(),
+			LookupRequest{Command: nativeDocker},
+		)
 
 		s.Require().NoError(err)
 		s.Empty(*seen)
@@ -114,7 +117,7 @@ func (s *lookupModelSuite) TestSearchReportsInaccessibleNotMissing() {
 		return lookupFile{}, fs.ErrPermission
 	}
 
-	result, err := environment.Lookup(context.Background(), LookupRequest{Command: testDocker})
+	result, err := environment.Lookup(context.Background(), LookupRequest{Command: nativeDocker})
 
 	s.Require().NoError(err)
 	s.Require().Len(result.Candidates, 1)
@@ -131,7 +134,7 @@ func (s *lookupModelSuite) TestSearchRefusesAHugePathInsteadOfSearchingPartOfIt(
 		envPath: strings.Join(entries, string(os.PathListSeparator)),
 	}), nil)
 
-	_, err := environment.Lookup(context.Background(), LookupRequest{Command: testDocker})
+	_, err := environment.Lookup(context.Background(), LookupRequest{Command: nativeDocker})
 
 	s.Require().Error(err)
 	s.Empty(*seen)
@@ -146,7 +149,7 @@ func (s *lookupModelSuite) TestSearchAcceptsExactlyTheMaximumPathEntries() {
 		envPath: strings.Join(entries, string(os.PathListSeparator)),
 	}), nil)
 
-	_, err := environment.Lookup(context.Background(), LookupRequest{Command: testDocker})
+	_, err := environment.Lookup(context.Background(), LookupRequest{Command: nativeDocker})
 
 	s.Require().NoError(err)
 	s.Len(*seen, maxPathEntries)
@@ -159,7 +162,7 @@ func (s *lookupModelSuite) TestResultAppendScalesLinearly() {
 
 	start := time.Now()
 	for i := range 20000 {
-		path := filepath.Join(s.root, "d"+strconv.Itoa(i), testDocker)
+		path := filepath.Join(s.root, "d"+strconv.Itoa(i), nativeDocker)
 		result.append(environment, ExecutableCandidate{LexicalPath: path, State: FileDeferred})
 		result.append(environment, ExecutableCandidate{LexicalPath: path, State: FileDeferred})
 	}
@@ -296,11 +299,11 @@ func (s *lookupModelSuite) TestWindowsReviewedLocationsAreNotSuffixExpanded() {
 }
 
 func (s *lookupModelSuite) TestExplicitLookupResolvesAgainstTheSnapshotDirectory() {
-	path := filepath.Join(s.root, testDocker)
+	path := filepath.Join(s.root, nativeDocker)
 	environment, seen := s.recordingEnvironment(s.environment(nil), map[string]bool{path: true})
 
 	result, err := environment.Lookup(context.Background(), LookupRequest{
-		Command: testDocker, Explicit: true, ExplicitOrigin: LookupExplicitEnv,
+		Command: nativeDocker, Explicit: true, ExplicitOrigin: LookupExplicitEnv,
 	})
 
 	s.Require().NoError(err)
@@ -311,11 +314,11 @@ func (s *lookupModelSuite) TestExplicitLookupResolvesAgainstTheSnapshotDirectory
 }
 
 func (s *lookupModelSuite) TestExplicitLookupDefaultsToTheExplicitOptionOrigin() {
-	path := filepath.Join(s.root, testDocker)
+	path := filepath.Join(s.root, nativeDocker)
 	environment, _ := s.recordingEnvironment(s.environment(nil), map[string]bool{path: true})
 
 	result, err := environment.Lookup(context.Background(), LookupRequest{
-		Command: testDocker, Explicit: true,
+		Command: nativeDocker, Explicit: true,
 	})
 
 	s.Require().NoError(err)
@@ -326,23 +329,23 @@ func (s *lookupModelSuite) TestExplicitLookupDefaultsToTheExplicitOptionOrigin()
 
 func (s *lookupModelSuite) TestExplicitLookupNeverFallsBackToPath() {
 	directory := filepath.Join(s.root, "bin")
-	onPath := filepath.Join(directory, testDocker)
+	onPath := filepath.Join(directory, nativeDocker)
 	environment, seen := s.recordingEnvironment(
 		s.environment(map[string]string{envPath: directory}), map[string]bool{onPath: true})
 
 	result, err := environment.Lookup(context.Background(), LookupRequest{
-		Command: testDocker, Explicit: true,
+		Command: nativeDocker, Explicit: true,
 	})
 
 	s.Require().NoError(err)
 	s.Empty(result.Candidates)
 	s.Equal(LookupInvalidPath, result.ReasonCode)
-	s.Equal([]string{filepath.Join(s.root, testDocker)}, *seen)
+	s.Equal([]string{filepath.Join(s.root, nativeDocker)}, *seen)
 }
 
 func (s *lookupModelSuite) TestExplicitLookupKeepsIntentWhenEmptyOrMissing() {
 	environment, seen := s.recordingEnvironment(s.environment(nil), nil)
-	for _, command := range []string{"", testDocker} {
+	for _, command := range []string{"", nativeDocker} {
 		result, err := environment.Lookup(context.Background(), LookupRequest{
 			Command: command, Explicit: true,
 		})
@@ -351,7 +354,7 @@ func (s *lookupModelSuite) TestExplicitLookupKeepsIntentWhenEmptyOrMissing() {
 		s.Empty(result.Candidates)
 		s.Equal(LookupInvalidPath, result.ReasonCode)
 	}
-	s.Equal([]string{filepath.Join(s.root, testDocker)}, *seen)
+	s.Equal([]string{filepath.Join(s.root, nativeDocker)}, *seen)
 }
 
 func (s *lookupModelSuite) TestExplicitLookupWithAnUnusablePathNeverInspectsPath() {

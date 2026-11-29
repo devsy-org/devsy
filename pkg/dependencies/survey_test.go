@@ -32,7 +32,7 @@ type surveySuite struct {
 func TestSurvey(t *testing.T) { suite.Run(t, new(surveySuite)) }
 
 func (s *surveySuite) SetupTest() {
-	s.root = s.T().TempDir()
+	s.root = physicalTempDir(s.T())
 	var err error
 	s.catalog, err = LoadCatalog()
 	s.Require().NoError(err)
