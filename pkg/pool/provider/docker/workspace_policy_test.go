@@ -1,8 +1,10 @@
 package docker
 
 import (
+	"maps"
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
@@ -14,12 +16,16 @@ import (
 )
 
 const (
-	namespaceHost = "host"
-	mountPath     = "/cache"
+	namespaceHost   = "host"
+	mountPath       = "/cache"
+	mountsField     = "Mounts"
+	privilegedField = "Privileged"
 )
 
 func TestWorkspacePolicyAllowlist(t *testing.T) {
-	for _, tc := range slices.Concat(workspaceSecurityCases(), workspaceAttachmentCases(), workspaceConfigCases()) {
+	for _, tc := range slices.Concat(
+		workspaceSecurityCases(), workspaceAttachmentCases(), workspaceConfigCases(), workspaceRuntimeCases(),
+	) {
 		t.Run(tc.name, func(t *testing.T) {
 			got, want := goodWorkspacePolicy()
 			require.Empty(t, workspaceViolations(got, want))
@@ -45,10 +51,10 @@ func workspaceSecurityCases() []workspaceCase {
 			c.NetworkSettings.Networks["bridge"] = &network.EndpointSettings{}
 		}},
 		{
-			"Mounts",
+			mountsField,
 			func(c *container.InspectResponse) { c.Mounts = []container.MountPoint{{Destination: mountPath}} },
 		},
-		{"Privileged", func(c *container.InspectResponse) { c.HostConfig.Privileged = true }},
+		{privilegedField, func(c *container.InspectResponse) { c.HostConfig.Privileged = true }},
 		{
 			"CapAdd",
 			func(c *container.InspectResponse) { c.HostConfig.CapAdd = []string{"NET_ADMIN"} },
@@ -143,6 +149,132 @@ func workspaceConfigCases() []workspaceCase {
 		{"Healthcheck", func(c *container.InspectResponse) { c.Config.Healthcheck = nil }},
 		{"Entrypoint", func(c *container.InspectResponse) { c.Config.Entrypoint = nil }},
 		{"Cmd", func(c *container.InspectResponse) { c.Config.Cmd = nil }},
+		{"User", func(c *container.InspectResponse) { c.Config.User = "1234" }},
+	}
+}
+
+func workspaceRuntimeCases() []workspaceCase {
+	return []workspaceCase{
+		{"RestartPolicy", func(c *container.InspectResponse) {
+			c.HostConfig.RestartPolicy.Name = container.RestartPolicyAlways
+		}},
+		{"RestartPolicy", func(c *container.InspectResponse) {
+			c.HostConfig.RestartPolicy.MaximumRetryCount = 1
+		}},
+		{
+			"Runtime",
+			func(c *container.InspectResponse) { c.HostConfig.Runtime = "another-runtime" },
+		},
+		{
+			"Links",
+			func(c *container.InspectResponse) { c.HostConfig.Links = []string{"other:alias"} },
+		},
+		{
+			"Ulimits",
+			func(c *container.InspectResponse) { c.HostConfig.Ulimits = []*container.Ulimit{{}} },
+		},
+		{
+			"CgroupParent",
+			func(c *container.InspectResponse) { c.HostConfig.CgroupParent = "custom-parent" },
+		},
+		{"GroupAdd", func(c *container.InspectResponse) { c.HostConfig.GroupAdd = []string{"27"} }},
+		{"Init", func(c *container.InspectResponse) { c.HostConfig.Init = new(true) }},
+	}
+}
+
+func TestWorkspacePolicyAllowsExplicitSafeRuntimeDefaults(t *testing.T) {
+	got, want := goodWorkspacePolicy()
+	want.defaultRuntime = "runc"
+	got.HostConfig.Runtime = want.defaultRuntime
+	got.HostConfig.RestartPolicy.Name = container.RestartPolicyDisabled
+	got.HostConfig.Init = new(false)
+	require.Empty(t, workspaceViolations(got, want))
+}
+
+func TestWorkspacePolicyImageVolumes(t *testing.T) {
+	for _, tc := range imageVolumeCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			got, want := goodWorkspacePolicy()
+			want.image.Volumes = map[string]struct{}{mountPath: {}}
+			got.Config.Volumes = maps.Clone(want.image.Volumes)
+			got.Mounts = []container.MountPoint{anonymousTestVolume(mountPath, "a")}
+			if tc.edit != nil {
+				tc.edit(&got, &want)
+			}
+			require.Equal(t, tc.violations, workspaceViolations(got, want))
+		})
+	}
+}
+
+type imageVolumeCase struct {
+	name       string
+	edit       func(*container.InspectResponse, *workspacePolicy)
+	violations []string
+}
+
+func imageVolumeCases() []imageVolumeCase {
+	return []imageVolumeCase{
+		{name: "one declared volume"},
+		{
+			name: "two declared volumes",
+			edit: func(c *container.InspectResponse, w *workspacePolicy) {
+				addTestVolume(c, w)
+				c.Mounts[1].Driver = ""
+			},
+		},
+		{name: "named volume", edit: func(c *container.InspectResponse, _ *workspacePolicy) {
+			c.Mounts[0].Name = "named-volume"
+		}, violations: []string{mountsField}},
+		{name: "different driver", edit: func(c *container.InspectResponse, _ *workspacePolicy) {
+			c.Mounts[0].Driver = "custom"
+		}, violations: []string{mountsField}},
+		{name: "bind", edit: func(c *container.InspectResponse, _ *workspacePolicy) {
+			c.Mounts[0].Type = mount.TypeBind
+		}, violations: []string{mountsField}},
+		{name: "wrong target", edit: func(c *container.InspectResponse, _ *workspacePolicy) {
+			c.Mounts[0].Destination = "/extra"
+		}, violations: []string{mountsField}},
+		{name: "missing", edit: func(c *container.InspectResponse, _ *workspacePolicy) {
+			c.Mounts = nil
+		}, violations: []string{mountsField}},
+		{name: "duplicate target", edit: func(c *container.InspectResponse, w *workspacePolicy) {
+			addTestVolume(c, w)
+			c.Mounts[1].Destination = mountPath
+		}, violations: []string{mountsField}},
+		{
+			name: "nondefault propagation",
+			edit: func(c *container.InspectResponse, _ *workspacePolicy) {
+				c.Mounts[0].Propagation = mount.PropagationShared
+			},
+			violations: []string{mountsField},
+		},
+		{name: "readonly", edit: func(c *container.InspectResponse, _ *workspacePolicy) {
+			c.Mounts[0].RW = false
+		}, violations: []string{mountsField}},
+		{
+			name: "undeclared config volume",
+			edit: func(c *container.InspectResponse, _ *workspacePolicy) {
+				c.Config.Volumes["/extra"] = struct{}{}
+			},
+			violations: []string{"Volumes"},
+		},
+	}
+}
+
+func addTestVolume(c *container.InspectResponse, w *workspacePolicy) {
+	const secondTarget = "/second"
+	w.image.Volumes[secondTarget] = struct{}{}
+	c.Config.Volumes[secondTarget] = struct{}{}
+	c.Mounts = append(c.Mounts, anonymousTestVolume(secondTarget, "b"))
+}
+
+func anonymousTestVolume(target, digit string) container.MountPoint {
+	return container.MountPoint{
+		Type:        mount.TypeVolume,
+		Driver:      "local",
+		Name:        strings.Repeat(digit, 64),
+		Destination: target,
+		RW:          true,
 	}
 }
 
@@ -161,7 +293,7 @@ func TestWorkspacePolicyRejectsDifferentEndpointID(t *testing.T) {
 }
 
 func TestWorkspacePolicyRejectsProxyOverride(t *testing.T) {
-	for _, extra := range []string{"HTTP_PROXY=http://duplicate", "ALL_PROXY=http://override"} {
+	for _, extra := range []string{"HTTP_PROXY=http://duplicate", "ALL_PROXY=http://override", "Http_Proxy=http://mixed"} {
 		got, want := goodWorkspacePolicy()
 		got.Config.Env = append(got.Config.Env, extra)
 		require.Equal(t, []string{"Env"}, workspaceViolations(got, want))

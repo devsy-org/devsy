@@ -39,6 +39,9 @@ func TestFakeContract(t *testing.T) {
 		ScriptExec: func(p provider.Provider, result provider.ExecResult, err error) {
 			p.(*Fake).QueueExec(result, err)
 		},
+		PrepareEgress: func(_ *testing.T, _ provider.Provider, spec *provider.Spec) {
+			spec.Egress = &provider.EgressSpec{Image: exampleImage}
+		},
 	})
 }
 

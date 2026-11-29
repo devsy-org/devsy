@@ -178,7 +178,7 @@ func (d *daemon) dispatch(args []string) ([]byte, error) {
 	case nounContext:
 		return []byte(cmp.Or(d.contextHost, "unix:///var/run/docker.sock") + "\n"), nil
 	case "info":
-		return []byte(cmp.Or(d.operatingSystem, "Docker Engine") + "\n"), nil
+		return d.info(args)
 	case "version":
 		return []byte("28.0.0\n"), nil
 	}
@@ -202,6 +202,17 @@ func (d *daemon) dispatch(args []string) ([]byte, error) {
 		return nil, fmt.Errorf("unexpected verb %v", args)
 	}
 	return handle(kind, args[2:])
+}
+
+func (d *daemon) info(args []string) ([]byte, error) {
+	switch args[len(args)-1] {
+	case "{{.OperatingSystem}}":
+		return []byte(cmp.Or(d.operatingSystem, "Docker Engine") + "\n"), nil
+	case "{{.DefaultRuntime}}":
+		return []byte("runc\n"), nil
+	default:
+		return nil, errInjected
+	}
 }
 
 func (d *daemon) imageCommand(args []string) ([]byte, error, bool) {

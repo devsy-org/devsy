@@ -9,34 +9,66 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/mount"
 )
 
 type workspacePolicy struct {
-	spec    provider.Spec
-	network workspaceNetwork
-	root    string
-	image   *container.Config
+	spec           provider.Spec
+	network        workspaceNetwork
+	root           string
+	image          *container.Config
+	imageID        string
+	defaultRuntime string
 }
 
-func (p *Provider) inspectWorkspacePolicy(
+type verifiedWorkspace struct {
+	id     string
+	policy workspacePolicy
+}
+
+func (p *Provider) verifyWorkspace(
 	ctx context.Context,
 	id string,
 	want workspacePolicy,
-) ([]string, error) {
+) (verifiedWorkspace, error) {
 	got, err := p.inspectContainer(ctx, id)
 	if err != nil {
-		return []string{"ContainerInspect"}, ctx.Err()
+		return verifiedWorkspace{}, inspectPolicyError(ctx, "ContainerInspect")
 	}
-	if !validImageID(got.Image) {
-		return []string{"Image"}, nil
+	want, err = p.loadWorkspacePolicy(ctx, got.Image, want)
+	if err != nil {
+		return verifiedWorkspace{}, err
 	}
-	var config *container.Config
-	args := []string{nounImage, verbImageInspect, flagFormat, "{{json .Config}}", "--", got.Image}
-	if err := p.inspectJSON(ctx, args, &config); err != nil {
-		return []string{"ImageConfig"}, ctx.Err()
+	if fields := workspaceViolations(got, want); len(fields) != 0 {
+		return verifiedWorkspace{}, workspacePolicyError{fields}
 	}
-	want.image = config
-	return workspaceViolations(got, want), nil
+	return verifiedWorkspace{id: id, policy: want}, nil
+}
+
+func (p *Provider) loadWorkspacePolicy(
+	ctx context.Context, imageID string, want workspacePolicy,
+) (workspacePolicy, error) {
+	if !validImageID(imageID) {
+		return want, workspacePolicyError{[]string{"Image"}}
+	}
+	args := []string{nounImage, verbImageInspect, flagFormat, "{{json .Config}}", "--", imageID}
+	if err := p.inspectJSON(ctx, args, &want.image); err != nil {
+		return want, inspectPolicyError(ctx, "ImageConfig")
+	}
+	raw, err := p.docker.Run(ctx, "info", flagFormat, "{{.DefaultRuntime}}")
+	if err != nil {
+		return want, inspectPolicyError(ctx, "Runtime")
+	}
+	want.defaultRuntime = strings.TrimSpace(string(raw))
+	want.imageID = imageID
+	return want, nil
+}
+
+func inspectPolicyError(ctx context.Context, field string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return workspacePolicyError{[]string{field}}
 }
 
 type fieldCheck struct {
@@ -54,10 +86,12 @@ func workspaceViolations(got container.InspectResponse, want workspacePolicy) []
 		{"State", notStarted(got.State)},
 		{"NetworkMode", string(got.HostConfig.NetworkMode) == want.network.id},
 		{"Networks", onlySessionNetwork(got.NetworkSettings, want.network.info)},
-		{"Mounts", len(got.Mounts) == 0},
+		{"Mounts", imageVolumeMounts(got.Mounts, want.image.Volumes)},
+		{"Image", got.Image == want.imageID},
 	}
 	checks = append(checks, securityChecks(got.HostConfig)...)
 	checks = append(checks, attachmentChecks(got.HostConfig)...)
+	checks = append(checks, runtimeChecks(got.HostConfig, want.defaultRuntime)...)
 	checks = append(checks, configChecks(got.Config, want)...)
 	for _, field := range checks {
 		if !field.valid {
@@ -65,6 +99,27 @@ func workspaceViolations(got container.InspectResponse, want workspacePolicy) []
 		}
 	}
 	return violations
+}
+
+func imageVolumeMounts(mounts []container.MountPoint, declared map[string]struct{}) bool {
+	if len(mounts) != len(declared) {
+		return false
+	}
+	seen := make(map[string]bool, len(mounts))
+	for _, m := range mounts {
+		if _, expected := declared[m.Destination]; !expected || seen[m.Destination] ||
+			!anonymousVolume(m) {
+			return false
+		}
+		seen[m.Destination] = true
+	}
+	return true
+}
+
+func anonymousVolume(m container.MountPoint) bool {
+	return m.Type == mount.TypeVolume && validID(m.Name) &&
+		(m.Driver == "" || m.Driver == "local") && m.RW &&
+		(m.Mode == "" || m.Mode == "rw") && m.Propagation == ""
 }
 
 func notStarted(state *container.State) bool {
@@ -117,6 +172,22 @@ func attachmentChecks(h *container.HostConfig) []fieldCheck {
 	}
 }
 
+func runtimeChecks(h *container.HostConfig, defaultRuntime string) []fieldCheck {
+	return []fieldCheck{
+		{"RestartPolicy", restartDisabled(h.RestartPolicy)},
+		{"Runtime", h.Runtime == "" || h.Runtime == defaultRuntime},
+		{"Links", len(h.Links) == 0},
+		{"Ulimits", len(h.Ulimits) == 0},
+		{"CgroupParent", h.CgroupParent == ""},
+		{"GroupAdd", len(h.GroupAdd) == 0},
+		{"Init", h.Init == nil || !*h.Init},
+	}
+}
+
+func restartDisabled(r container.RestartPolicy) bool {
+	return (r.Name == "" || r.Name == "no") && r.MaximumRetryCount == 0
+}
+
 func configChecks(got *container.Config, want workspacePolicy) []fieldCheck {
 	labels := make(map[string]string)
 	maps.Copy(labels, want.image.Labels)
@@ -130,7 +201,8 @@ func configChecks(got *container.Config, want workspacePolicy) []fieldCheck {
 	labels[enforcedLabel] = egressEnabled
 	return []fieldCheck{
 		{"Labels", maps.Equal(got.Labels, labels)},
-		{"Volumes", len(got.Volumes) == 0},
+		{"Volumes", maps.Equal(got.Volumes, want.image.Volumes)},
+		{"User", got.User == want.image.User},
 		{"Env", expectedProxyEnv(got.Env, workspaceProxyEnv(want.network.addr))},
 		{"Healthcheck", reflect.DeepEqual(got.Healthcheck, want.image.Healthcheck)},
 		{"Entrypoint", slices.Equal(got.Entrypoint, want.image.Entrypoint)},
@@ -142,7 +214,10 @@ func expectedProxyEnv(got, expected []string) bool {
 	seen := make(map[string]string, len(got))
 	for _, env := range got {
 		key, _, _ := strings.Cut(env, "=")
-		if _, exists := seen[key]; exists && isProxyEnv(key) {
+		if !isProxyEnv(key) {
+			continue
+		}
+		if _, exists := seen[key]; exists || !canonicalProxyKey(key) {
 			return false
 		}
 		seen[key] = env
@@ -154,6 +229,12 @@ func expectedProxyEnv(got, expected []string) bool {
 		}
 	}
 	return true
+}
+
+func canonicalProxyKey(key string) bool {
+	return slices.ContainsFunc(sidecarProxyVars, func(name string) bool {
+		return key == name || key == strings.ToLower(name)
+	})
 }
 
 func proxyValueMatches(got, want string, required bool) bool {

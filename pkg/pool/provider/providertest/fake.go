@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
@@ -181,7 +182,19 @@ func (f *Fake) Start(ctx context.Context, pool, id string, opts provider.StartOp
 			return provider.ErrPolicyFailed
 		}
 	}
-	return f.markStarted(ctx, call, workspace)
+	err = f.markStarted(ctx, call, workspace)
+	if err == nil || verdict.Result == "" {
+		return err
+	}
+	return errors.Join(err, recordUnstartedPolicy(ctx, opts.Policy))
+}
+
+func recordUnstartedPolicy(ctx context.Context, record provider.PolicyRecorder) error {
+	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	return record(auditCtx, provider.PolicyVerdict{
+		Result: provider.PolicyFailed, Violations: []string{"workspace_start"},
+	})
 }
 
 // Started reports whether Start succeeded for the session and its workspace

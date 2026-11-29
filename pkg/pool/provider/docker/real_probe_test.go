@@ -38,9 +38,9 @@ func TestRealEgressProbeContainerAndWorkspacePolicy(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	require.Equal(t, kindNetwork, listed[0].Kind)
-	id, err := p.createVerifiedWorkspace(ctx, spec, net)
+	workspace, err := p.createVerifiedWorkspace(ctx, spec, net)
 	require.NoError(t, err)
-	require.ErrorIs(t, p.requireRunning(ctx, id), provider.ErrNotRunning)
+	require.ErrorIs(t, p.requireRunning(ctx, workspace.id), provider.ErrNotRunning)
 	require.NoError(t, p.Reclaim(ctx, spec.Pool, spec.Session))
 	h.requireClean(t)
 }

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"runtime"
 	"strings"
 
 	"github.com/devsy-org/devsy/pkg/pool/probe"
@@ -31,7 +30,7 @@ func (p *Provider) verifyAndStart(
 		Session: start.scope.session,
 		Image:   start.sidecar.Labels[workspaceImage],
 	}
-	id, err := p.createVerifiedWorkspace(ctx, spec, network)
+	workspace, err := p.createVerifiedWorkspace(ctx, spec, network)
 	if failure, ok := errors.AsType[workspacePolicyError](err); ok {
 		fields := failure.fields
 		return recordPolicy(
@@ -46,18 +45,25 @@ func (p *Provider) verifyAndStart(
 	if err := recordPolicy(ctx, start.policy, verdict); err != nil {
 		return err
 	}
-	return p.startVerifiedWorkspace(ctx, start, id)
+	return p.startVerifiedWorkspace(ctx, start, workspace)
 }
 
 func (p *Provider) startVerifiedWorkspace(
 	ctx context.Context,
 	start enforcedStart,
-	id string,
+	workspace verifiedWorkspace,
 ) error {
 	if err := ctx.Err(); err != nil {
 		return p.recordWorkspaceStartFailure(ctx, start, err)
 	}
-	if err := p.startWorkspace(ctx, start.scope, id); err != nil {
+	fields := p.reinspectWorkspace(ctx, workspace)
+	if err := ctx.Err(); err != nil {
+		return p.recordWorkspaceStartFailure(ctx, start, err)
+	}
+	if len(fields) != 0 {
+		return errors.Join(policyFailure(fields), p.recordFailedPolicy(ctx, start.policy, fields))
+	}
+	if err := p.startWorkspace(ctx, start.scope, workspace.id); err != nil {
 		return p.recordWorkspaceStartFailure(ctx, start, err)
 	}
 	return nil
@@ -69,12 +75,28 @@ func (p *Provider) recordWorkspaceStartFailure(
 	cause error,
 ) error {
 	err := p.rollbackEnforcedStart(ctx, start.scope, cause)
+	return errors.Join(err, p.recordFailedPolicy(ctx, start.policy, []string{"workspace_start"}))
+}
+
+func (p *Provider) reinspectWorkspace(ctx context.Context, workspace verifiedWorkspace) []string {
+	got, err := p.inspectContainer(ctx, workspace.id)
+	if err != nil {
+		return []string{"ContainerInspect"}
+	}
+	return workspaceViolations(got, workspace.policy)
+}
+
+func (p *Provider) recordFailedPolicy(
+	ctx context.Context,
+	record provider.PolicyRecorder,
+	fields []string,
+) error {
 	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.bound)
 	defer cancel()
-	auditErr := start.policy(auditCtx, provider.PolicyVerdict{
-		Result: provider.PolicyFailed, Violations: []string{"workspace_start"},
-	})
-	return errors.Join(err, auditErr)
+	return record(
+		auditCtx,
+		provider.PolicyVerdict{Result: provider.PolicyFailed, Violations: fields},
+	)
 }
 
 func recordProbeError(
@@ -118,37 +140,26 @@ func policyFailure(fields []string) error {
 
 func (p *Provider) createVerifiedWorkspace(
 	ctx context.Context, spec provider.Spec, network workspaceNetwork,
-) (string, error) {
+) (verifiedWorkspace, error) {
 	if err := provider.CheckImage(spec.Image); err != nil {
-		return "", err
+		return verifiedWorkspace{}, err
 	}
 	root, err := p.poolRoot(spec.Pool)
 	if err != nil {
-		return "", err
+		return verifiedWorkspace{}, err
 	}
 	args, err := egressWorkspaceCreateArgs(spec, network.id, root, network.addr)
 	if err != nil {
-		return "", err
+		return verifiedWorkspace{}, err
 	}
 	if err := p.recheckWorkspaceNetwork(ctx, spec, network); err != nil {
-		return "", err
+		return verifiedWorkspace{}, err
 	}
 	id, err := p.createEgressContainer(ctx, args)
 	if err != nil {
-		return "", err
+		return verifiedWorkspace{}, err
 	}
-	violations, err := p.inspectWorkspacePolicy(
-		ctx,
-		id,
-		workspacePolicy{spec: spec, network: network, root: root},
-	)
-	if err != nil {
-		return "", err
-	}
-	if len(violations) != 0 {
-		return "", workspacePolicyError{violations}
-	}
-	return id, nil
+	return p.verifyWorkspace(ctx, id, workspacePolicy{spec: spec, network: network, root: root})
 }
 
 func (p *Provider) recheckWorkspaceNetwork(
@@ -206,9 +217,6 @@ func (p *Provider) inspectJSON(ctx context.Context, args []string, dst any) erro
 }
 
 func (p *Provider) probeHost(ctx context.Context) (probe.Host, error) {
-	if runtime.GOOS != "darwin" {
-		return probe.Host{}, nil
-	}
 	raw, err := p.docker.Run(ctx, "info", flagFormat, "{{.OperatingSystem}}")
 	if err != nil {
 		return probe.Host{}, err

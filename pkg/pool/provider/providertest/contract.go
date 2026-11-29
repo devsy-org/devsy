@@ -3,6 +3,7 @@ package providertest
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -42,15 +43,17 @@ const (
 // seeds, for backends where an object is costly, and 0 keeps the default of
 // 1000. Workspace reports the state of a session's workspace straight from
 // the backend. ScriptExec optionally scripts the next command's uncapped
-// outcome. New, Seed, OnNextCall, Inventory and Workspace are required.
+// outcome. PrepareEgress optionally configures a spec for enforced Spawn.
+// New, Seed, OnNextCall, Inventory and Workspace are required.
 type Harness struct {
-	MaxSeeded  int
-	New        func(t *testing.T) provider.Provider
-	Seed       func(t *testing.T, p provider.Provider, r provider.Resource)
-	OnNextCall func(t *testing.T, p provider.Provider, fn func())
-	Inventory  func(t *testing.T, p provider.Provider) []provider.Resource
-	Workspace  func(t *testing.T, p provider.Provider, pool, session string) WorkspaceState
-	ScriptExec func(p provider.Provider, result provider.ExecResult, err error)
+	MaxSeeded     int
+	New           func(t *testing.T) provider.Provider
+	Seed          func(t *testing.T, p provider.Provider, r provider.Resource)
+	OnNextCall    func(t *testing.T, p provider.Provider, fn func())
+	Inventory     func(t *testing.T, p provider.Provider) []provider.Resource
+	Workspace     func(t *testing.T, p provider.Provider, pool, session string) WorkspaceState
+	ScriptExec    func(p provider.Provider, result provider.ExecResult, err error)
+	PrepareEgress func(t *testing.T, p provider.Provider, spec *provider.Spec)
 }
 
 // WorkspaceState is what a backend says about one session's workspace. Began
@@ -80,6 +83,40 @@ func RunContract(t *testing.T, harness Harness) {
 
 func (s *contractSuite) SetupTest() {
 	s.p = s.harness.New(s.T())
+}
+
+func (s *contractSuite) TestEnforcedStartCancellationCorrectsPolicy() {
+	if s.harness.PrepareEgress == nil {
+		s.T().Skip("harness does not configure enforced egress")
+	}
+	spec := s.spec(contractPool)
+	s.harness.PrepareEgress(s.T(), s.p, &spec)
+	ctx, cancel := context.WithCancel(s.T().Context())
+	defer cancel()
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	auditErr := errors.New("follow-up audit rejected")
+	var recorded []provider.PolicyVerdict
+	opts := provider.StartOptions{
+		Policy: func(auditCtx context.Context, v provider.PolicyVerdict) error {
+			recorded = append(recorded, v)
+			if len(recorded) == 1 {
+				cancel()
+				return nil
+			}
+			s.NoError(auditCtx.Err())
+			_, bounded := auditCtx.Deadline()
+			s.True(bounded)
+			return auditErr
+		},
+	}
+	err := s.p.Start(ctx, spec.Pool, spec.Session, opts)
+	s.ErrorIs(err, context.Canceled)
+	s.ErrorIs(err, auditErr)
+	s.Equal([]provider.PolicyVerdict{
+		{Result: provider.PolicyOK},
+		{Result: provider.PolicyFailed, Violations: []string{"workspace_start"}},
+	}, recorded)
+	s.False(s.harness.Workspace(s.T(), s.p, spec.Pool, spec.Session).Running)
 }
 
 func (s *contractSuite) TestSpawnAndList() {

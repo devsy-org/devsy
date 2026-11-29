@@ -3,7 +3,6 @@ package docker
 import (
 	"context"
 	"errors"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -116,9 +115,6 @@ func workspaceStartVerdicts() []provider.PolicyVerdict {
 }
 
 func (s *ProviderSuite) TestDockerDesktopPolicyIsUnverified() {
-	if runtime.GOOS != "darwin" {
-		s.T().Skip("Docker Desktop trial exception applies on macOS")
-	}
 	spec := s.policyTestSpec()
 	ctx := s.T().Context()
 	s.d.operatingSystem = "Docker Desktop"
@@ -130,6 +126,29 @@ func (s *ProviderSuite) TestDockerDesktopPolicyIsUnverified() {
 	}}
 	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session, opts))
 	s.Equal(provider.PolicyVerdict{Result: provider.PolicyUnverified}, got)
+}
+
+func (s *ProviderSuite) TestWorkspacePolicyChangesAfterInitialRecord() {
+	spec := s.policyTestSpec()
+	ctx := s.T().Context()
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	var recorded []provider.PolicyVerdict
+	s.d.probeInspect = func(in *container.InspectResponse) {
+		if len(recorded) != 0 {
+			in.HostConfig.Privileged = true
+		}
+	}
+	opts := provider.StartOptions{Policy: func(_ context.Context, v provider.PolicyVerdict) error {
+		recorded = append(recorded, v)
+		return nil
+	}}
+	s.ErrorIs(s.p.Start(ctx, spec.Pool, spec.Session, opts), provider.ErrPolicyFailed)
+	s.Equal([]provider.PolicyVerdict{
+		{Result: provider.PolicyOK},
+		{Result: provider.PolicyFailed, Violations: []string{privilegedField}},
+	}, recorded)
+	s.True(s.workspaceExists(spec.Session))
+	s.False(s.d.workspaceState(spec.Pool, spec.Session).Running)
 }
 
 func (s *ProviderSuite) TestFailedProbeDoesNotCreateWorkspace() {
@@ -270,7 +289,10 @@ func (s *ProviderSuite) TestInvalidWorkspaceCannotStart() {
 	}}
 	s.ErrorIs(s.p.Start(ctx, spec.Pool, spec.Session, opts), provider.ErrPolicyFailed)
 	s.Equal(
-		provider.PolicyVerdict{Result: provider.PolicyFailed, Violations: []string{"Privileged"}},
+		provider.PolicyVerdict{
+			Result:     provider.PolicyFailed,
+			Violations: []string{privilegedField},
+		},
 		got,
 	)
 	s.True(s.workspaceExists(spec.Session))
