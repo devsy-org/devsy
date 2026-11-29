@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -192,6 +193,74 @@ func (s *ProviderSuite) TestSpawnRollsBackAConnectFailure() {
 	s.ErrorIs(s.p.Spawn(s.T().Context(), spec), errInjected)
 	s.Zero(s.d.count())
 	s.NoFileExists(filepath.Join(filepath.Dir(spec.Egress.EventsSocket), configName))
+}
+
+func (s *ProviderSuite) TestEnforcedSpawnPreservesRollbackSweepFailure() {
+	spec := s.readyEgressSpec()
+	s.p.waitReady = readyImmediately
+	sweepErr := errors.New("injected rollback removal failure")
+	s.d.rmErr = sweepErr
+	s.p.docker = interceptRunner{s.d, func(args []string) error {
+		if args[1] == verbConnect {
+			return errInjected
+		}
+		return nil
+	}}
+	err := s.p.Spawn(s.T().Context(), spec)
+	s.ErrorIs(err, errInjected)
+	s.ErrorIs(err, sweepErr)
+	s.ErrorIs(err, ErrReclaimIncomplete)
+	s.NotZero(s.d.count())
+}
+
+func (s *ProviderSuite) TestEnforcedSpawnRequiresLocalDaemon() {
+	for _, tc := range []struct {
+		name, host, contextHost string
+		local                   bool
+	}{
+		{name: "TCP", host: "tcp://example.test:2376"},
+		{name: "SSH", host: "ssh://example.test"},
+		{name: "named pipe", host: "npipe:////./pipe/docker_engine"},
+		{name: "relative Unix socket", host: "unix://docker.sock"},
+		{name: "remote context overrides local host", host: "unix:///var/run/docker.sock", contextHost: "tcp://example.test:2376"},
+		{name: "local Unix socket", host: "unix:///var/run/docker.sock", local: true},
+		{name: "local context", contextHost: "unix:///var/run/docker.sock", local: true},
+	} {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			s.assertEnforcedSpawnForDaemon(tc.host, tc.contextHost, tc.local)
+		})
+	}
+}
+
+func (s *ProviderSuite) assertEnforcedSpawnForDaemon(host, contextHost string, local bool) {
+	t := s.T()
+	t.Helper()
+	t.Setenv("DOCKER_HOST", host)
+	t.Setenv("DOCKER_CONTEXT", "")
+	if contextHost != "" {
+		t.Setenv("DOCKER_CONTEXT", "test-context")
+		s.p.docker = runnerFunc(func(args []string) (string, error) {
+			if args[0] == "context" {
+				return contextHost + "\n", nil
+			}
+			raw, err := s.d.Run(t.Context(), args...)
+			return string(raw), err
+		})
+	}
+	spec := s.readyEgressSpec()
+	s.p.waitReady = readyImmediately
+	err := s.p.Spawn(t.Context(), spec)
+	if local {
+		s.Require().NoError(err)
+		s.Len(s.d.inventory(), 3)
+		return
+	}
+	s.ErrorIs(err, provider.ErrEgressUnsupported)
+	s.ErrorContains(err, "requires a local Docker daemon with a Unix socket")
+	s.Empty(s.d.commands(), "remote refusal must precede any daemon resource operation")
+	s.Zero(s.d.count())
+	s.NoFileExists(s.p.configPath(scope{pool: spec.Pool, session: spec.Session}))
 }
 
 func (s *ProviderSuite) TestEnforcedSpawnRejectsOldOrUnsupportedDaemons() {
