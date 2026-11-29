@@ -279,8 +279,10 @@ func (s *matrixSuite) TestUnitEntriesCarryOS() {
 	s.Require().NoError(err)
 
 	s.Equal(`{"include":[`+
-		`{"runner":"ubuntu-latest","timeout_minutes":30,"os":"linux","test_timeout_minutes":27},`+
-		`{"runner":"windows-latest","timeout_minutes":40,"os":"windows","test_timeout_minutes":30}]}`+"\n", out)
+		`{"runner":"ubuntu-latest","timeout_minutes":30,"os":"linux","test_timeout_minutes":27,`+
+		`"race":true,"race_reason":"`+raceReasonAlways+`"},`+
+		`{"runner":"windows-latest","timeout_minutes":40,"os":"windows","test_timeout_minutes":30,`+
+		`"race":true,"race_reason":"`+raceReasonAlways+`"}]}`+"\n", out)
 }
 
 func (s *matrixSuite) TestCompactJSONDoesNotEscapeHTML() {

@@ -78,29 +78,13 @@ func (pb *PipeBridge) RunPair(
 	pairCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
-	var stopOnce sync.Once
-	stop := func() {
-		stopOnce.Do(func() {
-			cancel(nil)
-			_ = pb.StdoutWriter.Close()
-			_ = pb.StdinWriter.Close()
-		})
-	}
+	stop := sync.OnceFunc(func() {
+		cancel(nil)
+		_ = pb.StdoutWriter.Close()
+		_ = pb.StdinWriter.Close()
+	})
 	defer stop()
-
-	// If the parent ctx is cancelled before either side returns (e.g. both
-	// are blocked in a raw file Read that doesn't itself watch ctx), stop
-	// them directly instead of waiting on iojoin.Join's onFirst, which never
-	// fires unless one side already completed.
-	stopped := make(chan struct{})
-	defer close(stopped)
-	go func() {
-		select {
-		case <-ctx.Done():
-			stop()
-		case <-stopped:
-		}
-	}()
+	defer stopOnParentCancel(ctx, stop)()
 
 	tunnelSide := func() error {
 		err := tunnelFn(pairCtx, pb.StdinReader, pb.StdoutWriter)
@@ -116,30 +100,78 @@ func (pb *PipeBridge) RunPair(
 	// Run the two sides concurrently and wait for both to finish (or the slower
 	// side to be abandoned after joinTimeout).
 	tunnelErr, handlerErr := iojoin.Join(tunnelSide, handlerSide, joinTimeout, stop)
-	classifiedErr := ClassifyTunnelErrors(tunnelErr, handlerErr)
-	var first *pairCompletion
-	if ctx.Err() != nil {
-		classifiedErr = ctx.Err()
-	} else if errors.As(context.Cause(pairCtx), &first) && first.tunnel && !IsEOF(handlerErr) {
-		if first.err == nil && errors.Is(handlerErr, context.Canceled) {
-			classifiedErr = errors.New("tunnel closed before handler completed")
-		} else if first.err != nil && !errors.Is(first.err, context.Canceled) &&
-			!errors.Is(first.err, context.DeadlineExceeded) && handlerErr != nil {
-			classifiedErr = first.err
-		}
-	}
+	result := pairResult{parent: ctx, pair: pairCtx, tunnelErr: tunnelErr, handlerErr: handlerErr}
+	classifiedErr := result.classify()
+	result.log(classifiedErr)
+	return classifiedErr
+}
 
-	internalTunnelCancel := errors.Is(tunnelErr, context.Canceled) && ctx.Err() == nil
-	if classifiedErr == nil && ctx.Err() == nil && (tunnelErr == nil || internalTunnelCancel) {
-		log.Debug("pipe bridge completed successfully")
-	} else {
-		log.Debugf(
-			"pipe bridge completed: tunnel_err=%v handler_err=%v parent_err=%v pair_err=%v",
-			tunnelErr,
-			handlerErr,
-			ctx.Err(),
-			pairCtx.Err(),
-		)
+// stopOnParentCancel stops both sides directly when the parent ctx is
+// cancelled before either returns (e.g. both are blocked in a raw file Read
+// that doesn't itself watch ctx), instead of waiting on iojoin.Join's onFirst,
+// which never fires unless one side already completed. The returned func ends
+// the watcher.
+func stopOnParentCancel(ctx context.Context, stop func()) (end func()) {
+	stopped := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			stop()
+		case <-stopped:
+		}
+	}()
+	return func() { close(stopped) }
+}
+
+type pairResult struct {
+	parent     context.Context
+	pair       context.Context
+	tunnelErr  error
+	handlerErr error
+}
+
+func (r pairResult) classify() error {
+	classifiedErr := ClassifyTunnelErrors(r.tunnelErr, r.handlerErr)
+	if r.parent.Err() != nil {
+		return r.parent.Err()
+	}
+	var first *pairCompletion
+	if errors.As(context.Cause(r.pair), &first) && first.tunnel && !IsEOF(r.handlerErr) {
+		return tunnelFirstError(first, classifiedErr, r.handlerErr)
 	}
 	return classifiedErr
+}
+
+func tunnelFirstError(first *pairCompletion, classifiedErr, handlerErr error) error {
+	switch {
+	case first.err == nil && errors.Is(handlerErr, context.Canceled):
+		return errors.New("tunnel closed before handler completed")
+	case isRealFailure(first.err) && handlerErr != nil:
+		return first.err
+	}
+	return classifiedErr
+}
+
+func isRealFailure(err error) bool {
+	return err != nil && !errors.Is(err, context.Canceled) &&
+		!errors.Is(err, context.DeadlineExceeded)
+}
+
+func (r pairResult) succeeded(classifiedErr error) bool {
+	tunnelOK := r.tunnelErr == nil || errors.Is(r.tunnelErr, context.Canceled)
+	return classifiedErr == nil && tunnelOK && r.parent.Err() == nil
+}
+
+func (r pairResult) log(classifiedErr error) {
+	if r.succeeded(classifiedErr) {
+		log.Debug("pipe bridge completed successfully")
+		return
+	}
+	log.Debugf(
+		"pipe bridge completed: tunnel_err=%v handler_err=%v parent_err=%v pair_err=%v",
+		r.tunnelErr,
+		r.handlerErr,
+		r.parent.Err(),
+		r.pair.Err(),
+	)
 }
