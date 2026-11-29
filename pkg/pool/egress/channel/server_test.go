@@ -217,11 +217,12 @@ func (s *ServerSuite) TestBadLinesAreCountedAndTheStreamGoesOn() {
 	huge := strings.Repeat("a", 5*MaxLine)
 	s.write(conn, "garbage\n")
 	s.write(conn, `{"t":"allow","host":"a.example.com","port":443,"session":"x","seq":1}`+"\n")
+	s.write(conn, string(encodeAck(1, true)))
 	s.write(conn, huge+"\n")
 	s.write(conn, `{"t":"allow","host":"c.example.com","port":443,"seq":1}`+"\n")
 	s.waitCounts(env, 0, 1)
 	st := env.server.Stats()
-	s.Equal(2, st.Invalid)
+	s.Equal(3, st.Invalid)
 	s.Equal(1, st.Oversized)
 	s.Equal(1, st.Events)
 }

@@ -157,6 +157,43 @@ func (s *ProtocolSuite) TestDecodeRefusesAnythingElse() {
 	}
 }
 
+func (s *ProtocolSuite) TestAckGoldenLines() {
+	s.Equal("{\"t\":\"ack\",\"seq\":1,\"verdict\":\"accept\"}\n", string(encodeAck(1, true)))
+	s.Equal("{\"t\":\"ack\",\"seq\":2,\"verdict\":\"reject\"}\n", string(encodeAck(2, false)))
+	for _, accepted := range []bool{true, false} {
+		seq := ^uint64(0)
+		raw := encodeAck(seq, accepted)
+		s.LessOrEqual(len(raw), MaxLine)
+		ev, err := Decode(raw)
+		s.Require().NoError(err)
+		s.Equal(Event{Kind: KindAck, Seq: seq, Accepted: accepted}, ev)
+	}
+}
+
+func (s *ProtocolSuite) TestAckAndSequenceFieldsAreStrict() {
+	for _, raw := range []string{
+		`{"t":"ack","seq":1}`,
+		`{"t":"ack","verdict":"accept"}`,
+		`{"t":"ack","seq":0,"verdict":"accept"}`,
+		`{"t":"ack","seq":-1,"verdict":"accept"}`,
+		`{"t":"ack","seq":18446744073709551616,"verdict":"accept"}`,
+		`{"t":"ack","seq":1,"seq":2,"verdict":"accept"}`,
+		`{"t":"ack","host":"a.example.com","seq":1,"verdict":"accept"}`,
+		`{"t":"ack","seq":1,"verdict":"yes"}`,
+		`{"t":"ack","seq":1,"verdict":"accept","extra":true}`,
+		`{"t":"ack","seq":1,"verdict":"accept","extra":"` + strings.Repeat("a", MaxLine) + `"}`,
+		`{"t":"ready","seq":1}`,
+		`{"t":"ready","verdict":"accept"}`,
+		`{"t":"allow",` + okHost + `,"port":443}`,
+		`{"t":"allow",` + okHost + `,"port":443,"seq":1,"verdict":"accept"}`,
+		denyHdr + `,"seq":1}`,
+		denyHdr + `,"verdict":"accept"}`,
+	} {
+		_, err := Decode([]byte(raw))
+		s.ErrorIs(err, errInvalid, raw)
+	}
+}
+
 func (s *ProtocolSuite) TestTheWorstCaseLineFits() {
 	host := strings.Repeat("a", 63) + "." + strings.Repeat("b", 63) + "." +
 		strings.Repeat("c", 63) + "." + strings.Repeat("d", 61)

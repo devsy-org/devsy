@@ -9,11 +9,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Whatever Decode accepts must be a value the proxy could have produced, and
+// Whatever Decode accepts must be a value a channel endpoint could have produced, and
 // must encode back to a line that decodes to the same value.
 func FuzzDecode(f *testing.F) {
 	for _, seed := range []string{
 		`{"t":"ready"}`,
+		`{"t":"ack","seq":1,"verdict":"accept"}`,
+		`{"t":"ack","seq":2,"verdict":"reject"}`,
+		`{"t":"ack","seq":3,"seq":4,"verdict":"accept"}`,
 		`{"t":"deny","host":"a.example.com","port":443,"reason":"pool_network","peer":"172.17.0.9"}`,
 		`{"t":"deny","redacted":true,"port":0,"reason":"bad_request"}`,
 		`{"t":"allow","host":"203.0.113.7","port":443,"rule":3,"seq":1}`,
@@ -46,6 +49,10 @@ func FuzzDecode(f *testing.F) {
 			again, err := EncodeAllow(ev.Allow, ev.Seq)
 			require.NoError(t, err)
 			back, err := Decode(again)
+			require.NoError(t, err)
+			require.Equal(t, ev, back)
+		case KindAck:
+			back, err := Decode(encodeAck(ev.Seq, ev.Accepted))
 			require.NoError(t, err)
 			require.Equal(t, ev, back)
 		case KindReady:
