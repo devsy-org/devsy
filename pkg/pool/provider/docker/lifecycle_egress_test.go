@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
 	"github.com/devsy-org/devsy/pkg/pool/egress/sidecar"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 )
@@ -88,6 +89,22 @@ func (s *ProviderSuite) TestEnforcedStartFailsClosedAndLeavesReclaimableState() 
 	s.Zero(s.d.count())
 	s.NoDirExists(filepath.Dir(spec.Egress.EventsSocket))
 	s.NoFileExists(s.p.configPath(scope{pool: spec.Pool, session: spec.Session}))
+}
+
+func (s *ProviderSuite) TestEnforcedStartNamesAProtocolMismatch() {
+	spec, ch := s.readyEgressChannelSpec()
+	ctx := s.T().Context()
+	s.p.waitReady = func(context.Context, string) error { return channel.ErrProtocolMismatch }
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	err := s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions)
+	s.ErrorIs(err, provider.ErrEnforcerUnavailable)
+	s.ErrorIs(err, channel.ErrProtocolMismatch)
+	s.ErrorContains(err, "sidecar and pool protocol versions differ")
+	s.NotContains(err.Error(), "native Linux Docker daemon")
+	s.assertNoWorkspaceCreate(spec.Session)
+	s.Require().NoError(ch.Close())
+	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
+	s.Zero(s.d.count())
 }
 
 func (s *ProviderSuite) assertNoWorkspaceCreate(id string) {

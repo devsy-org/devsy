@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
 	"github.com/devsy-org/devsy/pkg/pool/egress/sidecar"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 )
@@ -130,10 +131,20 @@ func (p *Provider) awaitReady(ctx context.Context, s scope) error {
 	defer cancel()
 	err := p.waitReady(ctx, s.session)
 	if err = errors.Join(err, ctx.Err()); err != nil {
-		return errors.Join(provider.ErrEnforcerUnavailable, fmt.Errorf(
-			"sidecar did not become ready; a native Linux Docker daemon is required: %w", err))
+		return errors.Join(provider.ErrEnforcerUnavailable, readyFailure(err))
 	}
 	return nil
+}
+
+func readyFailure(err error) error {
+	if errors.Is(err, channel.ErrProtocolMismatch) {
+		return fmt.Errorf(
+			"sidecar and pool protocol versions differ; use the sidecar image built with this pool: %w",
+			err,
+		)
+	}
+	return fmt.Errorf(
+		"sidecar did not become ready; a native Linux Docker daemon is required: %w", err)
 }
 
 type sidecarNetworks struct{ session, bridge netInfo }

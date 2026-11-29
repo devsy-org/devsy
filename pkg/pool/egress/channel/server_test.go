@@ -234,6 +234,11 @@ func (s *ServerSuite) TestReadyRequiresCurrentProtocol() {
 			s.Require().Eventually(func() bool {
 				return env.server.Stats() == (ServerStats{Invalid: 3})
 			}, waitFor, waitTick)
+			select {
+			case <-env.server.Mismatch():
+			default:
+				s.FailNow("a ready line for another version was not reported as a mismatch")
+			}
 			s.waitCounts(env, 0, 0)
 			s.write(conn, string(encodeReady()))
 			s.writeProbeAllow(conn)

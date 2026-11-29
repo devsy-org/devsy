@@ -66,6 +66,20 @@ type Event struct {
 	Accepted bool
 }
 
+// ErrProtocolMismatch reports a sidecar whose ready line names a different
+// protocol version than this pool speaks. It is a deployment error: the
+// sidecar image and the pool come from different builds.
+var ErrProtocolMismatch = errors.New("egress sidecar speaks a different protocol version")
+
+// versionError is a ready line that is well formed except for its version. It
+// reads as errInvalid, so a caller that logs it still gets the fixed text.
+type versionError struct{}
+
+func (versionError) Error() string        { return errInvalid.Error() }
+func (versionError) Is(target error) bool { return target == errInvalid }
+
+var errVersion error = versionError{}
+
 var (
 	errInvalid     = errors.New("invalid egress event")
 	errUnencodable = errors.New("egress decision cannot be sent")
@@ -159,16 +173,16 @@ func Decode(raw []byte) (Event, error) {
 		return Event{}, errInvalid
 	}
 	ev, err := decodeLine(l)
-	if err != nil {
+	if err != nil && err != errVersion {
 		return Event{}, err
 	}
 	// Only the exact bytes an encoder writes pass, so a duplicate key, a
 	// differently cased key, a reordered field or an escaped letter is
 	// refused rather than read as something else.
-	if canon, err := json.Marshal(l); err != nil || !bytes.Equal(canon, raw) {
+	if canon, merr := json.Marshal(l); merr != nil || !bytes.Equal(canon, raw) {
 		return Event{}, errInvalid
 	}
-	return ev, nil
+	return ev, err
 }
 
 func decodeLine(l line) (Event, error) {
@@ -180,10 +194,17 @@ func decodeLine(l line) (Event, error) {
 	case kindAck:
 		return decodeAck(l)
 	case kindReady:
-		if l != (line{Kind: kindReady, Proto: readyProtocol}) {
-			return Event{}, errInvalid
-		}
+		return decodeReady(l)
+	}
+	return Event{}, errInvalid
+}
+
+func decodeReady(l line) (Event, error) {
+	switch {
+	case l == (line{Kind: kindReady, Proto: readyProtocol}):
 		return Event{Kind: KindReady}, nil
+	case l == (line{Kind: kindReady, Proto: l.Proto}):
+		return Event{}, errVersion
 	}
 	return Event{}, errInvalid
 }

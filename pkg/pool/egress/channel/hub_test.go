@@ -34,7 +34,7 @@ func TestHubWaitsForSessionReadiness(t *testing.T) {
 	require.NoError(t, hub.Wait(ctx, "b"))
 }
 
-func TestHubRejectsIncompatibleReady(t *testing.T) {
+func TestHubReportsAVersionMismatchAtOnce(t *testing.T) {
 	for name, line := range map[string]string{
 		"missing": readyWithoutVersion,
 		"wrong":   readyWrongVersion,
@@ -44,11 +44,41 @@ func TestHubRejectsIncompatibleReady(t *testing.T) {
 			ch := openHubChannel(t, hub, name, filepath.Join(shortDir(t), "ready.sock"))
 			sendHubReady(t, ch.Socket(), line)
 			require.Eventually(t, func() bool { return ch.Stats().Invalid == 1 }, waitFor, waitTick)
-			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+			ctx, cancel := context.WithTimeout(t.Context(), waitFor)
 			defer cancel()
-			require.ErrorIs(t, hub.Wait(ctx, name), context.DeadlineExceeded)
+			require.ErrorIs(t, hub.Wait(ctx, name), ErrProtocolMismatch)
+			require.NoError(t, ctx.Err(), "the mismatch must not wait for the deadline")
 		})
 	}
+}
+
+func TestHubOtherInvalidReadyOnlyTimesOut(t *testing.T) {
+	hub := NewHub(nil)
+	ch := openHubChannel(t, hub, "bad", filepath.Join(shortDir(t), "ready.sock"))
+	sendHubReady(t, ch.Socket(), `{"t":"ready","proto":1,"extra":1}`)
+	require.Eventually(t, func() bool { return ch.Stats().Invalid == 1 }, waitFor, waitTick)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+	defer cancel()
+	require.ErrorIs(t, hub.Wait(ctx, "bad"), context.DeadlineExceeded)
+}
+
+func TestHubCompatibleReadyAfterAMismatchWins(t *testing.T) {
+	hub := NewHub(nil)
+	ch := openHubChannel(t, hub, "swap", filepath.Join(shortDir(t), "ready.sock"))
+	sendHubReady(t, ch.Socket(), readyWrongVersion)
+	require.Eventually(t, func() bool { return ch.Stats().Invalid == 1 }, waitFor, waitTick)
+	sendHubReady(t, ch.Socket(), hubReadyLine)
+	require.Eventually(t, func() bool {
+		select {
+		case <-ch.server.Ready():
+			return true
+		default:
+			return false
+		}
+	}, waitFor, waitTick)
+	ctx, cancel := context.WithTimeout(t.Context(), waitFor)
+	defer cancel()
+	require.NoError(t, hub.Wait(ctx, "swap"))
 }
 
 func TestHubRejectsUnknownSession(t *testing.T) {

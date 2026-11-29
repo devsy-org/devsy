@@ -198,6 +198,30 @@ func (s *ProtocolSuite) TestAckAndSequenceFieldsAreStrict() {
 	}
 }
 
+func (s *ProtocolSuite) TestReadyForAnotherVersionIsAMismatch() {
+	for _, raw := range []string{readyWithoutVersion, readyWrongVersion, `{"t":"ready","proto":18446744073709551615}`} {
+		_, err := Decode([]byte(raw))
+		s.ErrorIs(err, errVersion, raw)
+		s.ErrorIs(err, errInvalid, raw)
+		s.Equal("invalid egress event", err.Error(), raw)
+	}
+}
+
+func (s *ProtocolSuite) TestOnlyACanonicalReadyCanBeAMismatch() {
+	for _, raw := range []string{
+		`{"t":"ready","proto":0}`,
+		`{"t":"ready","proto":2,"proto":2}`,
+		`{"t": "ready","proto":2}`,
+		`{"t":"ready","proto":2,"extra":1}`,
+		`{"t":"ready","port":443,"proto":2}`,
+		`{"T":"ready","proto":2}`,
+		readyV1,
+	} {
+		_, err := Decode([]byte(raw))
+		s.NotErrorIs(err, errVersion, raw)
+	}
+}
+
 func (s *ProtocolSuite) TestReadyVersionFieldIsStrict() {
 	for _, raw := range []string{
 		readyWithoutVersion,
