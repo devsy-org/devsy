@@ -33,6 +33,7 @@ func (f *fakeStore) Delete() error {
 type LogoutSuite struct {
 	suite.Suite
 	status  int
+	body    string
 	header  http.Header
 	calls   []string
 	paths   []string
@@ -49,14 +50,18 @@ func TestLogoutSuite(t *testing.T) {
 }
 
 func (s *LogoutSuite) SetupTest() {
-	s.status, s.header, s.calls, s.paths = http.StatusNoContent, nil, nil, nil
+	s.status, s.body, s.header, s.calls, s.paths = http.StatusNoContent, "", nil, nil, nil
 	s.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.calls = append(s.calls, r.Header.Get("Authorization"))
 		s.paths = append(s.paths, r.Method+" "+r.URL.Path)
 		maps.Copy(w.Header(), s.header)
 		w.WriteHeader(s.status)
 		if s.status >= 400 {
-			_, _ = w.Write([]byte(`{"error":{"code":"unauthorized","message":"invalid session"}}`))
+			body := s.body
+			if body == "" {
+				body = `{"error":{"code":"unauthorized","message":"invalid session"}}`
+			}
+			_, _ = w.Write([]byte(body))
 		}
 	}))
 	s.T().Cleanup(s.server.Close)
@@ -104,6 +109,19 @@ func (s *LogoutSuite) TestRateLimitShowsRetryAfterAndKeepsTheLogin() {
 	s.Require().ErrorContains(err, "retry after 30s")
 	s.Zero(s.store.deleteCall)
 	s.requireNoSecrets(err)
+}
+
+func (s *LogoutSuite) TestGatewayTextThatEchoesTheTokenIsNeverShown() {
+	s.body = `{"error":{"code":"` + leakProbe + `","message":"bad token ` + leakProbe + `"}}`
+	for _, status := range []int{http.StatusInternalServerError, http.StatusTooManyRequests} {
+		s.status = status
+		s.header = http.Header{"Retry-After": {"7"}}
+
+		err := s.cmd.Run(context.Background())
+
+		s.Require().Error(err, status)
+		s.requireNoSecrets(err)
+	}
 }
 
 func (s *LogoutSuite) TestGatewayFailureKeepsTheLogin() {

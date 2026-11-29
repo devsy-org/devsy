@@ -82,18 +82,20 @@ func (c *Cmd) endSession(
 	case errors.Is(loadErr, credstore.ErrNotLoggedIn):
 		return "Not logged in.", nil
 	default:
-		c.warn("the stored login is unreadable and will be removed")
+		c.warn("the stored login is unreadable and will be removed; the session may stay " +
+			"active at the gateway until it expires")
 		return "Removed the unreadable stored login.", nil
 	}
 }
 
 func (c *Cmd) revoke(ctx context.Context, cred credstore.Credential) (string, error) {
 	if cred.Expired(c.Now()) {
-		return "Already logged out: the session has expired.", nil
+		return "Removed the stored login; it looks expired, so the gateway was not contacted.", nil
 	}
 	baseURL, err := platformclient.NormalizeURL(cred.GatewayURL)
 	if err != nil {
-		c.warn("the stored gateway URL is not valid, so the gateway was not contacted")
+		c.warn("the stored gateway URL is not valid, so the gateway was not contacted; the " +
+			"session may stay active there until it expires")
 		return "Removed the stored login.", nil
 	}
 	err = platformclient.New(baseURL, c.HTTPClient).Logout(ctx, cred.Token)
