@@ -10,6 +10,7 @@ const (
 	testRepoURL         = "https://github.com/devsy-org/devsy"
 	testSchemeHTTPS     = "https"
 	testProviderSnapRef = "ghcr.io/acme/s:my-ws-20260731150405"
+	testImageRef        = "ghcr.io/acme/img:1.0"
 )
 
 func TestParseWorkspaceSource_GitURLs(t *testing.T) {
@@ -124,14 +125,14 @@ func TestWorkspaceSource_TypeAndStringAgreeOnKindPrecedence(t *testing.T) {
 	// checked first), and both Type() and String() must agree with that
 	// choice and with each other.
 	src := WorkspaceSource{
-		Image:    "ghcr.io/acme/img:1.0",
+		Image:    testImageRef,
 		Snapshot: testProviderSnapRef,
 	}
 
 	if src.Type() != WorkspaceSourceImage {
 		t.Fatalf("got type %q, want %q", src.Type(), WorkspaceSourceImage)
 	}
-	if src.String() != WorkspaceSourceImage+"ghcr.io/acme/img:1.0" {
+	if src.String() != WorkspaceSourceImage+testImageRef {
 		t.Fatalf("got string %q", src.String())
 	}
 }
@@ -140,7 +141,7 @@ func TestWorkspaceSource_KindPrecedenceOrder(t *testing.T) {
 	all := WorkspaceSource{
 		GitRepository: "https://github.com/acme/repo",
 		LocalFolder:   "/home/me/project",
-		Image:         "ghcr.io/acme/img:1.0",
+		Image:         testImageRef,
 		Container:     "my-container",
 		Snapshot:      testProviderSnapRef,
 	}
@@ -205,8 +206,8 @@ func TestParseWorkspaceSource_Prefixes(t *testing.T) {
 		},
 		{
 			name: "image",
-			in:   WorkspaceSourceImage + "ghcr.io/acme/img:1.0",
-			want: &WorkspaceSource{Image: "ghcr.io/acme/img:1.0"},
+			in:   WorkspaceSourceImage + testImageRef,
+			want: &WorkspaceSource{Image: testImageRef},
 		},
 		{
 			name: "container",
@@ -214,8 +215,8 @@ func TestParseWorkspaceSource_Prefixes(t *testing.T) {
 			want: &WorkspaceSource{Container: "0123456789ab"},
 		},
 		{name: "unknown prefix", in: "volume:data", want: nil},
-		{name: "no prefix", in: "ghcr.io/acme/img:1.0", want: nil},
-		{name: "empty", in: "", want: nil},
+		{name: "no prefix", in: "ghcr.io/acme/img", want: nil},
+		{name: "empty input", in: "", want: nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
