@@ -153,6 +153,20 @@ type onceRunner struct {
 }
 
 func (r *onceRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
+	r.beforeCall()
+	out, err := CLI{}.Run(ctx, args...)
+	r.h.trackCreate(args, string(out), err)
+	return out, err
+}
+
+func (r *onceRunner) RunStream(
+	ctx context.Context, id string, req StreamRequest,
+) (provider.ExecResult, error) {
+	r.beforeCall()
+	return CLI{}.RunStream(ctx, id, req)
+}
+
+func (r *onceRunner) beforeCall() {
 	r.mu.Lock()
 	fn := r.fn
 	r.fn = nil
@@ -160,9 +174,6 @@ func (r *onceRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	if fn != nil {
 		fn()
 	}
-	out, err := CLI{}.Run(ctx, args...)
-	r.h.trackCreate(args, string(out), err)
-	return out, err
 }
 
 func (r *onceRunner) set(fn func()) {

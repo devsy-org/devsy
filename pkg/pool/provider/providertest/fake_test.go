@@ -36,6 +36,9 @@ func TestFakeContract(t *testing.T) {
 				fn()
 			})
 		},
+		ScriptExec: func(p provider.Provider, result provider.ExecResult, err error) {
+			p.(*Fake).QueueExec(result, err)
+		},
 	})
 }
 

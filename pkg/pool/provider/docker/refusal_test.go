@@ -28,6 +28,22 @@ func (s *ProviderSuite) TestReclaimThatCannotCheckOwnershipSaysSoAndRemovesNothi
 	s.True(s.d.has(foreignWS))
 }
 
+func (s *ProviderSuite) TestReclaimThatCannotTakeTheSessionLockSaysSoAndRemovesNothing() {
+	ctx := s.T().Context()
+	id := s.sessionID("a")
+	s.spawnLike("a", id)
+	before := s.d.inventory()
+	unlock, err := s.p.locks.lock(ctx, id)
+	s.Require().NoError(err)
+	defer unlock()
+	wait, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	err = s.p.Reclaim(wait, "a", id)
+	s.Require().ErrorIs(err, provider.ErrOwnershipUnverified)
+	s.ErrorIs(err, context.DeadlineExceeded)
+	s.ElementsMatch(before, s.d.inventory())
+}
+
 func (s *ProviderSuite) TestStartKeepsTheSessionWhenTheBridgePreflightRefuses() {
 	ctx := s.T().Context()
 	spec := s.readyEgressSpec()

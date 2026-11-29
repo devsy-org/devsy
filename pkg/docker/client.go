@@ -53,8 +53,15 @@ func NewClientWithInvocation(ctx context.Context, invocation *DockerInvocation) 
 		return nil, fmt.Errorf("create docker client over dial-stdio: %w", err)
 	}
 
+	client := &Client{CommonAPIClient: cli, stdio: transport}
+	stop := context.AfterFunc(ctx, func() { _ = transport.Abort() })
 	cli.NegotiateAPIVersion(ctx)
-	return &Client{CommonAPIClient: cli, stdio: transport}, nil
+	stop()
+	if err := ctx.Err(); err != nil {
+		_ = client.Abort()
+		return nil, err
+	}
+	return client, nil
 }
 
 // DialHijack aborts only its own pending upgrade when ctx is cancelled; once the
@@ -98,6 +105,15 @@ func (c *Client) Close() error {
 		err = errors.Join(err, c.stdio.Close())
 	}
 	return err
+}
+
+// Abort closes the client without waiting for its dial-stdio processes to exit
+// gracefully. It can interrupt an in-progress Close.
+func (c *Client) Abort() error {
+	if c.stdio == nil {
+		return c.Close()
+	}
+	return errors.Join(c.stdio.Abort(), c.CommonAPIClient.Close())
 }
 
 func newDockerClient() (*Client, error) {
