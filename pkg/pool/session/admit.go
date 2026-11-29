@@ -2,7 +2,12 @@ package session
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
 	"math"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
@@ -160,23 +165,50 @@ func (c capacity) nextSeq() (uint64, error) {
 }
 
 func (s *Store) capacity() (capacity, error) {
-	if s.lock.capacity.dirty {
-		if err := s.rebuildCapacity(); err != nil {
-			return capacity{}, err
-		}
-	} else if _, err := recordNames(s.root, sessionsName); err != nil {
+	files, err := s.sessionFiles()
+	if err != nil {
 		return capacity{}, err
 	}
-	return s.lock.capacity.stats, nil
+	index := &s.lock.capacity
+	if index.dirty || !maps.EqualFunc(index.files, files, sameSessionFile) {
+		if err := s.rebuildCapacity(files); err != nil {
+			return capacity{}, err
+		}
+	}
+	return index.stats, nil
 }
 
-func (s *Store) rebuildCapacity() error {
-	list, err := s.list()
+func (s *Store) sessionFiles() (map[string]fs.FileInfo, error) {
+	entries, err := recordEntries(s.root, sessionsName)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	index := capacityIndex{queued: make(map[string]Session)}
-	for _, sess := range list {
+	files := make(map[string]fs.FileInfo, len(entries))
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil {
+			return nil, fmt.Errorf("stat session %q: %w", entry.Name(), err)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, unexpectedEntry(sessionsName, entry.Name())
+		}
+		files[entry.Name()] = info
+	}
+	return files, nil
+}
+
+func sameSessionFile(a, b fs.FileInfo) bool {
+	return a != nil && b != nil && os.SameFile(a, b) && a.Size() == b.Size() &&
+		a.Mode() == b.Mode() && a.ModTime().Equal(b.ModTime())
+}
+
+func (s *Store) rebuildCapacity(files map[string]fs.FileInfo) error {
+	index := capacityIndex{queued: make(map[string]Session), files: files}
+	for name := range files {
+		sess, err := s.read(strings.TrimSuffix(name, fileExt))
+		if err != nil {
+			return err
+		}
 		index.add(sess)
 	}
 	s.lock.capacity = index
@@ -186,7 +218,32 @@ func (s *Store) rebuildCapacity() error {
 type capacityIndex struct {
 	stats  capacity
 	queued map[string]Session
+	files  map[string]fs.FileInfo
 	dirty  bool
+}
+
+func (s *Store) checkIndexedSession(name string) {
+	index := &s.lock.capacity
+	if index.dirty {
+		return
+	}
+	info, err := s.root.Lstat(name)
+	if err != nil || !sameSessionFile(index.files[name], info) {
+		index.dirty = true
+	}
+}
+
+func (s *Store) recordSessionWrite(name string) {
+	index := &s.lock.capacity
+	if index.dirty {
+		return
+	}
+	info, err := s.root.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() {
+		index.dirty = true
+		return
+	}
+	index.files[name] = info
 }
 
 func (c *capacityIndex) add(sess Session) {

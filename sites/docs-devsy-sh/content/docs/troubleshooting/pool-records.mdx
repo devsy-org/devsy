@@ -20,3 +20,5 @@ pool store uses the old key layout or is missing key-secret; remove the keys/ di
 ```
 
 Stop the pool and confirm no session still needs its idempotency key. Remove `keys/` to reset the key records, then restart the pool. The store recreates `keys/` and creates a new secret only if `key-secret` is missing.
+
+Pruning removes a deleted session as soon as no key record references it, regardless of the session's age.

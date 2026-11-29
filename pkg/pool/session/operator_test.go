@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 func (s *StoreSuite) TestKeyFileNameUsesPersistentPoolSecret() {
@@ -75,6 +76,78 @@ func (s *StoreSuite) TestOpenStoreRefusesInvalidKeySecrets() {
 			)
 			s.Require().NoError(root.Remove(keySecretName))
 		})
+	}
+}
+
+func (s *StoreSuite) TestKeyOperationsRefuseMissingOrChangedSecret() {
+	s.store = s.openWith(Limits{MaxConcurrent: 3})
+	queued := s.admit("initial").Session
+	deleted := s.move(queued.ID, StateQueued, StateReclaiming, StateDeleted)
+	s.clock = s.clock.Add(KeyRetention)
+	root := s.lock.root
+	secret := s.store.secret
+	other := append([]byte(nil), secret...)
+	other[0] ^= 1
+	for label, install := range map[string]func() error{
+		"missing": func() error { return root.Remove(keySecretName) },
+		"changed": func() error { return root.WriteFile(keySecretName, other, fileMode) },
+	} {
+		s.Run(label, func() {
+			s.Require().NoError(install())
+			defer func() { s.Require().NoError(root.WriteFile(keySecretName, secret, fileMode)) }()
+			before := s.poolSnapshot()
+			_, admitErr := s.store.Admit(canaryKey)
+			_, createErr := s.store.create()
+			_, listErr := s.store.List()
+			_, pruneErr := s.store.PruneKeys()
+			for _, err := range []error{admitErr, createErr, listErr, pruneErr} {
+				s.Require().ErrorIs(err, ErrKeyLayout)
+				s.assertNoSecretBytes(err, secret, other)
+			}
+			s.Equal(before, s.poolSnapshot())
+			s.FileExists(filepath.Join(s.dir, fileName(deleted.ID)))
+		})
+	}
+}
+
+func (s *StoreSuite) TestOpenStoreRequires0600SecretMode() {
+	for _, mode := range []os.FileMode{0o644, 0o640, 0o400} {
+		s.changeKeySecretMode(mode)
+		got, err := OpenStore(s.dir, storePool, s.lock, Limits{MaxConcurrent: 1})
+		if got != nil {
+			s.Require().NoError(got.Close())
+		}
+		s.Require().ErrorContains(err, "key-secret")
+		s.ErrorContains(err, "0600")
+		s.assertNoSecretBytes(err, s.store.secret)
+	}
+	s.changeKeySecretMode(fileMode)
+	s.open()
+}
+
+func (s *StoreSuite) TestAdmitRefusesModeChangedAfterOpen() {
+	s.changeKeySecretMode(0o644)
+	before := s.poolSnapshot()
+	_, err := s.store.Admit(canaryKey)
+	s.Require().ErrorIs(err, ErrKeyLayout)
+	s.ErrorContains(err, "0600")
+	s.assertNoSecretBytes(err, s.store.secret)
+	s.Equal(before, s.poolSnapshot())
+}
+
+func (s *StoreSuite) changeKeySecretMode(mode os.FileMode) {
+	s.Require().NoError(s.lock.root.Chmod(keySecretName, mode))
+}
+
+func (s *StoreSuite) assertNoSecretBytes(err error, secrets ...[]byte) {
+	for _, secret := range secrets {
+		text := err.Error()
+		s.False(strings.Contains(text, string(secret)), "error leaked raw secret bytes")
+		s.False(strings.Contains(text, fmt.Sprintf("%x", secret)), "error leaked hex secret bytes")
+		s.False(
+			strings.Contains(text, fmt.Sprintf("%q", secret)),
+			"error leaked quoted secret bytes",
+		)
 	}
 }
 
@@ -225,8 +298,41 @@ func (s *StoreSuite) TestPruneSessionsKeepsAnyRemainingKeyReference() {
 	deleted = s.move(deleted.ID, StateQueued, StateReclaiming, StateDeleted)
 	s.clock = s.clock.Add(KeyRetention)
 
-	s.Require().NoError(s.store.pruneSessions([]Session{deleted}, s.clock))
+	s.Require().NoError(s.store.pruneSessions([]Session{deleted}))
 	got, err := s.store.Load(deleted.ID)
 	s.Require().NoError(err)
 	s.Equal(deleted, got)
+}
+
+func (s *StoreSuite) TestPruneAfterKeysResetRemovesYoungDeletedSession() {
+	queued := s.admit("reset").Session
+	deleted := s.move(queued.ID, StateQueued, StateReclaiming, StateDeleted)
+	s.Require().NoError(s.store.Close())
+	s.Require().NoError(os.Remove(filepath.Join(s.layout.KeysDir(), s.keyFile("reset"))))
+	s.Require().NoError(os.Remove(s.layout.KeysDir()))
+	s.store = s.open()
+	removed, err := s.store.PruneKeys()
+	s.Require().NoError(err)
+	s.Zero(removed)
+	_, err = s.store.Load(deleted.ID)
+	s.ErrorIs(err, ErrNotFound)
+}
+
+func (s *StoreSuite) TestPruneKeepsDeletedSessionUntilItsKeyExpires() {
+	queued := s.admit("retained").Session
+	deleted := s.move(queued.ID, StateQueued, StateReclaiming, StateDeleted)
+	s.clock = deleted.Updated.Add(KeyRetention - time.Nanosecond)
+	removed, err := s.store.PruneKeys()
+	s.Require().NoError(err)
+	s.Zero(removed)
+	got, err := s.store.Load(deleted.ID)
+	s.Require().NoError(err)
+	s.Equal(deleted, got)
+
+	s.clock = s.clock.Add(time.Nanosecond)
+	removed, err = s.store.PruneKeys()
+	s.Require().NoError(err)
+	s.Equal(1, removed)
+	_, err = s.store.Load(deleted.ID)
+	s.ErrorIs(err, ErrNotFound)
 }

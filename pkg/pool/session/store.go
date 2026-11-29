@@ -174,6 +174,9 @@ func (s *Store) prepare() error {
 		return err
 	}
 	s.secret = secret
+	if _, err := s.keyRecords(); err != nil {
+		return err
+	}
 	root, err := openStoreRoot(s.lock.root, sessionsName)
 	if err != nil {
 		return err
@@ -187,7 +190,9 @@ func (s *Store) prepare() error {
 	if err := syncRoot(s.lock.root); err != nil {
 		return fmt.Errorf("sync pool directory: %w", err)
 	}
-	return s.rebuildCapacity()
+	s.lock.capacity.dirty = true
+	_, err = s.capacity()
+	return err
 }
 
 // create writes a queued session without reserving an idempotency key or checking capacity.
@@ -220,6 +225,9 @@ func (s *Store) create() (Session, error) {
 // freshID picks an ID no session file or key record holds. The key directory
 // is synced first, so a record a crash could still restore is never reused.
 func (s *Store) freshID(records []keyRecord) (string, error) {
+	if err := s.verifyKeySecret(); err != nil {
+		return "", err
+	}
 	if err := syncRoot(s.keys); err != nil {
 		return "", err
 	}
@@ -265,6 +273,7 @@ func (s *Store) createQueued(id string, now time.Time, seq uint64) (Session, err
 		return Session{}, err
 	}
 	s.lock.capacity.add(sess)
+	s.recordSessionWrite(fileName(id))
 	return sess, nil
 }
 
@@ -309,11 +318,15 @@ func (s *Store) replaceSession(cur, next Session) (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
-	if err := replace(s.root, fileName(next.ID), data); err != nil {
-		s.lock.capacity.dirty = true
+	name := fileName(next.ID)
+	index := &s.lock.capacity
+	s.checkIndexedSession(name)
+	if err := replace(s.root, name, data); err != nil {
+		index.dirty = true
 		return Session{}, err
 	}
-	s.lock.capacity.replace(cur, next)
+	index.replace(cur, next)
+	s.recordSessionWrite(name)
 	return next, nil
 }
 

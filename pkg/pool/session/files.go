@@ -45,6 +45,18 @@ func isTemp(entry fs.DirEntry) bool {
 }
 
 func recordNames(root *os.Root, kind string) ([]string, error) {
+	records, err := recordEntries(root, kind)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(records))
+	for _, entry := range records {
+		names = append(names, entry.Name())
+	}
+	return names, nil
+}
+
+func recordEntries(root *os.Root, kind string) ([]fs.DirEntry, error) {
 	list, err := entries(root)
 	if err != nil {
 		return nil, err
@@ -53,7 +65,7 @@ func recordNames(root *os.Root, kind string) ([]string, error) {
 	if kind == keysName {
 		valid = hashPattern.MatchString
 	}
-	names := make([]string, 0, len(list))
+	records := list[:0]
 	for _, entry := range list {
 		if isTemp(entry) {
 			continue
@@ -62,9 +74,9 @@ func recordNames(root *os.Root, kind string) ([]string, error) {
 		if !ok || !valid(stem) || !entry.Type().IsRegular() {
 			return nil, unexpectedEntry(kind, entry.Name())
 		}
-		names = append(names, entry.Name())
+		records = append(records, entry)
 	}
-	return names, nil
+	return records, nil
 }
 
 func unexpectedEntry(kind, name string) error {
@@ -169,6 +181,10 @@ func isRegularFile(root *os.Root, name string, opened fs.FileInfo) bool {
 // readRegular refuses a link, which Root follows inside the directory, and
 // anything else that is not a regular file within the size cap.
 func readRegular(root *os.Root, name string) ([]byte, error) {
+	return readRegularMode(root, name, 0)
+}
+
+func readRegularMode(root *os.Root, name string, required fs.FileMode) ([]byte, error) {
 	f, err := root.OpenFile(name, os.O_RDONLY|nonBlock, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, missingFile(root, name)
@@ -184,6 +200,13 @@ func readRegular(root *os.Root, name string) ([]byte, error) {
 	if !isRegularFile(root, name, info) {
 		return nil, errNotRegular
 	}
+	if required != 0 && info.Mode().Perm() != required {
+		return nil, fmt.Errorf("%q must have mode %04o", name, required)
+	}
+	return readBounded(f)
+}
+
+func readBounded(f *os.File) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(f, maxFileBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("read record file: %w", err)

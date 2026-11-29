@@ -5,6 +5,7 @@ package session
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -35,6 +36,40 @@ func (s *StoreSuite) TestAdmitAndPromoteOnlyReadTargetSessions() {
 	reads = nil
 	s.Equal(waiting.ID, s.promote().ID)
 	s.Equal([]string{waiting.ID}, reads)
+	reads = nil
+	s.False(s.admit("last available slot").Existing)
+	s.Empty(reads)
+}
+
+func (s *StoreSuite) TestAdmitRejectsExternallyAddedCorruptSession() {
+	s.writeFile(fileName(reservedID), "corrupt session")
+	before := s.poolSnapshot()
+	_, err := s.store.Admit(canaryKey)
+	s.Require().ErrorIs(err, errInvalidSession)
+	s.Equal(before, s.poolSnapshot())
+}
+
+func (s *StoreSuite) TestAdmitCountsExternallyAddedQueuedSession() {
+	s.writeSession(validSession())
+	s.assertPoolFull()
+}
+
+func (s *StoreSuite) TestAdmitNoticesExternallyRemovedSession() {
+	queued := s.admit("initial").Session
+	s.Require().NoError(os.Remove(filepath.Join(s.dir, fileName(queued.ID))))
+	s.False(s.admit(canaryKey).Existing)
+}
+
+func (s *StoreSuite) TestAdmitNoticesInPlaceSessionChange() {
+	queued := s.admit("initial").Session
+	path := filepath.Join(s.dir, fileName(queued.ID))
+	info, err := os.Stat(path)
+	s.Require().NoError(err)
+	s.writeFile(fileName(queued.ID), strings.Repeat("x", int(info.Size())))
+	changed := info.ModTime().Add(time.Minute)
+	s.Require().NoError(os.Chtimes(path, changed, changed))
+	_, err = s.store.Admit(canaryKey)
+	s.Require().ErrorIs(err, errInvalidSession)
 }
 
 func (s *StoreSuite) TestCapacityIndexMatchesScanAcrossSessionStates() {

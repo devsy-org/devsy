@@ -32,7 +32,7 @@ const (
 // ErrInvalidKey means the supplied idempotency key is not valid.
 var ErrInvalidKey = errors.New("invalid idempotency key")
 
-// ErrKeyLayout means a plain-hash record was found or keys exist without their secret.
+// ErrKeyLayout means a plain-hash record was found or the pool secret is unavailable or changed.
 var ErrKeyLayout = errors.New("pool store uses the old key layout or is missing key-secret; " +
 	"remove the keys/ directory after confirming no session still needs its idempotency key, then restart the pool")
 
@@ -49,19 +49,37 @@ type keyRecord struct {
 }
 
 func (s *Store) openKeySecret() ([]byte, error) {
-	secret, err := readRegular(s.lock.root, keySecretName)
-	switch {
-	case errors.Is(err, ErrNotFound):
+	secret, err := s.readKeySecret()
+	if errors.Is(err, ErrNotFound) {
 		return createKeySecret(s.lock.root, s.keys)
-	case err != nil:
-		return nil, fmt.Errorf("read pool key secret: %w", err)
-	case len(secret) != keySecretSize:
-		return nil, fmt.Errorf("pool key secret must contain exactly %d bytes", keySecretSize)
 	}
-	if _, err := s.keyRecords(); err != nil {
-		return nil, err
+	return secret, err
+}
+
+func (s *Store) readKeySecret() ([]byte, error) {
+	secret, err := readRegularMode(s.lock.root, keySecretName, fileMode)
+	if err != nil {
+		return nil, fmt.Errorf("read pool key secret %q: %w", keySecretName, err)
+	}
+	if len(secret) != keySecretSize {
+		return nil, fmt.Errorf(
+			"pool key secret %q must contain exactly %d bytes",
+			keySecretName,
+			keySecretSize,
+		)
 	}
 	return secret, nil
+}
+
+func (s *Store) verifyKeySecret() error {
+	secret, err := s.readKeySecret()
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrKeyLayout, err)
+	}
+	if !hmac.Equal(secret, s.secret) {
+		return fmt.Errorf("%q changed while the pool was open: %w", keySecretName, ErrKeyLayout)
+	}
+	return nil
 }
 
 func createKeySecret(pool, keys *os.Root) ([]byte, error) {
@@ -92,6 +110,9 @@ func (s *Store) hashKey(key string) (string, error) {
 	if key == "" || len(key) > 256 || !utf8.ValidString(key) ||
 		strings.ContainsFunc(key, unicode.IsControl) {
 		return "", ErrInvalidKey
+	}
+	if err := s.verifyKeySecret(); err != nil {
+		return "", err
 	}
 	mac := hmac.New(sha256.New, s.secret)
 	_, _ = mac.Write([]byte(key))
@@ -139,6 +160,9 @@ func (r keyRecord) valid(hash, pool string) bool {
 }
 
 func (s *Store) writeKey(record keyRecord, overwrite bool) error {
+	if err := s.verifyKeySecret(); err != nil {
+		return err
+	}
 	if record.V != keySchemaVersion || !record.valid(record.Hash, s.pool) {
 		return errInvalidKeyRecord
 	}
@@ -163,7 +187,7 @@ func (s *Store) keySession(record keyRecord, now time.Time) (Session, bool, erro
 	return sess, sess.State == StateDeleted && now.Sub(sess.Updated) >= KeyRetention, nil
 }
 
-// PruneKeys removes expired keys and then old, unreferenced deleted sessions.
+// PruneKeys removes expired keys and then unreferenced deleted sessions.
 // It returns the number of keys removed.
 func (s *Store) PruneKeys() (int, error) {
 	unlock, err := s.hold()
@@ -184,7 +208,7 @@ func (s *Store) PruneKeys() (int, error) {
 	if err != nil {
 		return removed, err
 	}
-	return removed, s.pruneSessions(sessions, now)
+	return removed, s.pruneSessions(sessions)
 }
 
 func (s *Store) removeKeys(names []string) (int, error) {
@@ -196,7 +220,7 @@ func (s *Store) removeKeys(names []string) (int, error) {
 	return len(names), syncRoot(s.keys)
 }
 
-func (s *Store) pruneSessions(sessions []Session, now time.Time) error {
+func (s *Store) pruneSessions(sessions []Session) error {
 	remaining, err := s.keyRecords()
 	if err != nil {
 		return err
@@ -205,25 +229,26 @@ func (s *Store) pruneSessions(sessions []Session, now time.Time) error {
 	for _, record := range remaining {
 		referenced[record.Session] = true
 	}
-	return s.removeDeletedSessions(sessions, referenced, now)
+	return s.removeDeletedSessions(sessions, referenced)
 }
 
 func (s *Store) removeDeletedSessions(
 	sessions []Session,
 	referenced map[string]bool,
-	now time.Time,
 ) error {
 	var maxSeq uint64
 	for _, sess := range sessions {
-		if sess.State != StateDeleted || now.Sub(sess.Updated) < KeyRetention ||
-			referenced[sess.ID] {
+		if sess.State != StateDeleted || referenced[sess.ID] {
 			maxSeq = max(maxSeq, sess.Seq)
 			continue
 		}
-		if err := s.root.Remove(fileName(sess.ID)); err != nil {
+		name := fileName(sess.ID)
+		s.checkIndexedSession(name)
+		if err := s.root.Remove(name); err != nil {
 			s.lock.capacity.dirty = true
 			return errors.Join(fmt.Errorf("remove deleted session: %w", err), syncRoot(s.root))
 		}
+		delete(s.lock.capacity.files, name)
 	}
 	if err := syncRoot(s.root); err != nil {
 		s.lock.capacity.dirty = true
@@ -253,6 +278,9 @@ func (s *Store) expiredKeys(now time.Time) ([]string, error) {
 }
 
 func (s *Store) keyRecords() ([]keyRecord, error) {
+	if err := s.verifyKeySecret(); err != nil {
+		return nil, err
+	}
 	names, err := recordNames(s.keys, keysName)
 	if err != nil {
 		return nil, err
