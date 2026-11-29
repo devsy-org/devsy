@@ -26,9 +26,14 @@ func (s eventSink) Denied(d egress.Denial) { s <- d }
 func (eventSink) Allowed(egress.Allow) bool { return true }
 
 func (s *ProviderSuite) TestEnforcedStartWithEventsHub() {
-	hub := s.setupEventsHub()
+	root := shortEgressDir(s.T())
+	state := filepath.Join(root, strings.Repeat("s", 60-len(root)-1))
+	hub := s.setupEventsHubAt(root, state)
 	spec := egressTestSpec()
+	spec.Pool = strings.Repeat("p", 32)
+	spec.Session = "p-" + spec.Pool + "-abcdefghij"
 	ch := s.openEvents(hub, &spec, make(eventSink, 1))
+	s.assertCompactEventsPath(ch.Socket(), spec)
 	ctx, cancel := context.WithTimeout(s.T().Context(), readyTestLimit)
 	defer cancel()
 	s.Require().NoError(s.p.Spawn(ctx, spec))
@@ -49,9 +54,32 @@ func (s *ProviderSuite) TestEnforcedStartWithEventsHub() {
 	}
 	s.True(s.d.workspaceState(spec.Pool, spec.Session).Running)
 	s.assertEventsMounts(spec)
-	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
 	s.Require().NoError(ch.Close())
+	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
 	s.NoDirExists(filepath.Dir(ch.Socket()))
+}
+
+func (s *ProviderSuite) assertCompactEventsPath(path string, spec provider.Spec) {
+	s.T().Helper()
+	s.Equal(filepath.Join(s.p.stateDir, "ev", "011bf3ed603229b8", socketName), path)
+	s.LessOrEqual(len(path), 100)
+	s.NotContains(path, spec.Pool)
+	s.NotContains(path, spec.Session)
+	again, err := s.p.EventsSocketPath(spec.Pool, spec.Session)
+	s.Require().NoError(err)
+	s.Equal(path, again)
+}
+
+func (s *ProviderSuite) TestOpenEventsChannelRejectsOverlongStatePathWithoutCreatingDirs() {
+	root := shortEgressDir(s.T())
+	state := filepath.Join(root, strings.Repeat("s", 80-len(root)-1))
+	hub := s.setupEventsHubAt(root, state)
+	spec := egressTestSpec()
+	_, err := s.p.OpenEventsChannel(hub, spec.Pool, spec.Session, make(eventSink, 1))
+	s.ErrorContains(err, "egress socket path is longer than 100 bytes")
+	entries, err := os.ReadDir(root)
+	s.Require().NoError(err)
+	s.Empty(entries)
 }
 
 func (s *ProviderSuite) TestEnforcedStartFailsWithoutHubReadiness() {
@@ -93,6 +121,7 @@ func (s *ProviderSuite) TestEventsHubSeparatesSessionSinks() {
 	sinkA, sinkB := make(eventSink, 2), make(eventSink, 2)
 	aChannel := s.openEvents(hub, &a, sinkA)
 	bChannel := s.openEvents(hub, &b, sinkB)
+	s.NotEqual(filepath.Dir(aChannel.Socket()), filepath.Dir(bChannel.Socket()))
 	s.sendDenial(aChannel.Socket(), "a.example.com")
 	s.sendDenial(bChannel.Socket(), "b.example.com")
 	ctx, cancel := context.WithTimeout(s.T().Context(), readyTestLimit)
@@ -106,14 +135,14 @@ func (s *ProviderSuite) TestEventsHubSeparatesSessionSinks() {
 }
 
 func (s *ProviderSuite) TestOpenEventsChannelRefusesUnsafeDirectories() {
-	for _, name := range []string{"session symlink", "pool symlink", "session mode"} {
+	for _, name := range []string{"session symlink", "events symlink", "session mode"} {
 		s.Run(name, func() {
 			hub, spec := s.setupEventsHub(), egressTestSpec()
 			path, err := s.p.EventsSocketPath(spec.Pool, spec.Session)
 			s.Require().NoError(err)
 			dir := filepath.Dir(path)
 			switch name {
-			case "pool symlink":
+			case "events symlink":
 				s.makeUnsafeConfigDir("symlink", filepath.Dir(dir))
 				s.Require().NoError(os.Mkdir(dir, 0o700))
 			case "session symlink":
@@ -155,12 +184,7 @@ func (s *ProviderSuite) TestReclaimRemovesStaleEventSocketAndAllowsOpen() {
 	hub, spec := s.setupEventsHub(), egressTestSpec()
 	path := s.leaveStaleEventSocket(spec)
 	dir := filepath.Dir(path)
-	s.Require().NoError(s.p.writeEgressConfig(spec, testConfigPlan()))
-	tmp, err := os.CreateTemp(dir, ".egress-*")
-	s.Require().NoError(err)
-	s.Require().NoError(tmp.Close())
-
-	_, err = s.p.OpenEventsChannel(hub, spec.Pool, spec.Session, make(eventSink, 1))
+	_, err := s.p.OpenEventsChannel(hub, spec.Pool, spec.Session, make(eventSink, 1))
 	s.Require().ErrorContains(err, "Reclaim removes stale sockets")
 	s.Require().ErrorContains(err, "path already exists")
 	s.Require().NoError(s.p.Reclaim(s.T().Context(), spec.Pool, spec.Session))
@@ -169,6 +193,19 @@ func (s *ProviderSuite) TestReclaimRemovesStaleEventSocketAndAllowsOpen() {
 	s.NoDirExists(dir)
 	s.Require().NoError(s.p.Reclaim(s.T().Context(), spec.Pool, spec.Session))
 	s.openEvents(hub, &spec, make(eventSink, 1))
+}
+
+func (s *ProviderSuite) TestReclaimRefusesUnexpectedFileInSocketDir() {
+	_, spec := s.setupEventsHub(), egressTestSpec()
+	socket := s.leaveStaleEventSocket(spec)
+	dir := filepath.Dir(socket)
+	extra := filepath.Join(dir, "keep")
+	s.Require().NoError(os.WriteFile(extra, []byte("keep"), 0o600))
+	s.ErrorContains(s.p.Reclaim(s.T().Context(), spec.Pool, spec.Session),
+		"unexpected file in egress socket directory")
+	s.DirExists(dir)
+	s.FileExists(extra)
+	s.FileExists(socket)
 }
 
 func (s *ProviderSuite) TestReclaimRefusesNonSocketAtEventsPath() {
@@ -183,9 +220,13 @@ func (s *ProviderSuite) TestReclaimRefusesNonSocketAtEventsPath() {
 
 func (s *ProviderSuite) setupEventsHub() *channel.Hub {
 	s.T().Helper()
-	hub := channel.NewHub(nil)
 	root := shortEgressDir(s.T())
-	s.p = New(s.d, WithStateDir(filepath.Join(root, "s")),
+	return s.setupEventsHubAt(root, filepath.Join(root, "s"))
+}
+
+func (s *ProviderSuite) setupEventsHubAt(root, state string) *channel.Hub {
+	hub := channel.NewHub(nil)
+	s.p = New(s.d, WithStateDir(state),
 		WithLockDir(filepath.Join(root, "l")), WithEgressReadiness(hub.Wait))
 	s.p.settle = time.Millisecond
 	return hub

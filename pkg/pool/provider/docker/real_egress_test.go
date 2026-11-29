@@ -213,20 +213,17 @@ func (h *realDocker) assertStoppedSidecar(t *testing.T, p *Provider, spec provid
 		))
 	require.Equal(t, "true", h.must(t, nounContainer, verbInspect, flagFormat,
 		`{{ne .Config.User ""}}`, "--", sidecar))
-	h.assertSidecarMounts(t, spec, sidecar)
+	config := p.configPath(scope{pool: spec.Pool, session: spec.Session})
+	h.assertSidecarMounts(t, sidecar, spec.Egress.EventsSocket, config)
 }
 
-func (h *realDocker) assertSidecarMounts(t *testing.T, spec provider.Spec, sidecar string) {
+func (h *realDocker) assertSidecarMounts(t *testing.T, sidecar, socket, config string) {
 	t.Helper()
 	format := "{{range .Mounts}}{{.Destination}}={{.RW}};{{end}}"
 	mounts := h.must(t, nounContainer, verbInspect, flagFormat, format, "--", sidecar)
 	require.ElementsMatch(t, []string{"/events.sock=false", "/egress.json=false"},
 		strings.Split(strings.TrimSuffix(mounts, ";"), ";"))
-	paths := []string{
-		spec.Egress.EventsSocket,
-		filepath.Join(filepath.Dir(spec.Egress.EventsSocket), configName),
-	}
-	for _, path := range paths {
+	for _, path := range []string{socket, config} {
 		info, err := os.Lstat(path)
 		require.NoError(t, err)
 		require.Equal(t, os.FileMode(0o600), info.Mode().Perm())

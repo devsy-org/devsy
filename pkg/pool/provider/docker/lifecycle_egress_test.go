@@ -103,7 +103,7 @@ func (s *ProviderSuite) assertNetworksAndConfigRemain(spec provider.Spec) {
 	for _, r := range resources {
 		s.Equal(kindNetwork, r.Kind)
 	}
-	s.FileExists(filepath.Join(filepath.Dir(spec.Egress.EventsSocket), configName))
+	s.FileExists(s.p.configPath(scope{pool: spec.Pool, session: spec.Session}))
 }
 
 func (s *ProviderSuite) TestFailureToStartWorkspaceRemovesBothContainers() {
@@ -190,7 +190,8 @@ func (s *ProviderSuite) TestSpawnRollsBackAConnectFailure() {
 	}}
 	s.ErrorIs(s.p.Spawn(s.T().Context(), spec), errInjected)
 	s.Zero(s.d.count())
-	s.NoFileExists(filepath.Join(filepath.Dir(spec.Egress.EventsSocket), configName))
+	s.NoFileExists(s.p.configPath(scope{pool: spec.Pool, session: spec.Session}))
+	s.FileExists(spec.Egress.EventsSocket)
 }
 
 func (s *ProviderSuite) TestEnforcedSpawnRejectsOldOrUnsupportedDaemons() {
@@ -340,7 +341,7 @@ func (s *ProviderSuite) TestConcurrentEnforcedSpawnAndReclaimPreserveSiblingStat
 	ctx, cancel := context.WithTimeout(s.T().Context(), 5*time.Second)
 	defer cancel()
 	s.Require().NoError(s.p.Spawn(ctx, sibling))
-	siblingPath := filepath.Join(filepath.Dir(sibling.Egress.EventsSocket), configName)
+	siblingPath := s.p.configPath(scope{pool: sibling.Pool, session: sibling.Session})
 	before, err := os.ReadFile(filepath.Clean(siblingPath))
 	s.Require().NoError(err)
 	enter, release := s.pauseSidecarCreate()

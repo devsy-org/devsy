@@ -202,7 +202,7 @@ func (s *ProviderSuite) TestEgressRejectsInsecureSocketParent() {
 
 func (s *ProviderSuite) TestEgressRejectsSocketBehindForeignSymlink() {
 	spec := s.readyEgressSpec()
-	alias := filepath.Join(s.T().TempDir(), "alias")
+	alias := filepath.Join(shortEgressDir(s.T()), "alias")
 	s.Require().NoError(os.Symlink(filepath.Dir(s.p.stateDir), alias))
 	s.p.stateDir = filepath.Join(alias, filepath.Base(s.p.stateDir))
 	path, err := s.p.EventsSocketPath(spec.Pool, spec.Session)

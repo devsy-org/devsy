@@ -199,7 +199,7 @@ func (p *Provider) Delete(ctx context.Context, pool string, r provider.Resource)
 }
 
 func (p *Provider) reclaimSessionState(ctx context.Context, s scope, enforced bool) error {
-	cleanupErr := p.removeEgressState(s, enforced, removeSessionEgressFiles)
+	cleanupErr := errors.Join(p.removeEgressConfig(s, enforced), p.removeEgressSocket(s, enforced))
 	// A refused or busy shared network must not keep the session from being
 	// reclaimed: Reconcile reports it through ReleaseShared.
 	if err := p.releaseUnusedBridge(ctx, s.pool); err != nil {

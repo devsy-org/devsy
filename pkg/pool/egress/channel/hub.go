@@ -16,15 +16,15 @@ var (
 	errChannelStopped = errors.New("egress session channel stopped")
 )
 
-// Hub keeps one live event channel per session. Open before Spawn and Start,
-// and close after Reclaim.
+// Hub keeps one live event channel per session.
 type Hub struct {
 	logger *slog.Logger
 	mu     sync.Mutex
 	open   map[string]*Channel
 }
 
-// Channel serves one session's events until Close.
+// Channel serves one session's events until Close, even if Reclaim unlinks
+// its socket. Close before Reclaim when reusing the session.
 type Channel struct {
 	hub      *Hub
 	session  string
@@ -46,6 +46,7 @@ func NewHub(logger *slog.Logger) *Hub {
 
 // Open starts the event server at socketPath, inside a private directory
 // managed by the caller. The session is only used as a registry key.
+// Open before Spawn and Start. Close before Reclaim when reusing the session.
 func (h *Hub) Open(session, socketPath string, sink Sink) (*Channel, error) {
 	if session == "" {
 		return nil, errors.New("egress session is empty")
