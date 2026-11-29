@@ -52,6 +52,9 @@ type Credential struct {
 	Token      string    `json:"token"`
 	ExpiresAt  time.Time `json:"expiresAt"`
 	UserID     string    `json:"userId,omitempty"`
+	// OrgID is the organization chosen at login. Logins saved before it existed
+	// have none.
+	OrgID string `json:"orgId,omitempty"`
 	// SavedAt is set by Save. Load uses it to pick the newest of a keychain and
 	// a file login.
 	SavedAt time.Time `json:"savedAt"`
@@ -60,8 +63,8 @@ type Credential struct {
 // String hides the token, so a credential printed by mistake stays safe.
 func (c Credential) String() string {
 	return fmt.Sprintf(
-		"Credential{GatewayURL:%s UserID:%s ExpiresAt:%s Token:[redacted]}",
-		c.GatewayURL, c.UserID, c.ExpiresAt.Format(time.RFC3339),
+		"Credential{GatewayURL:%s UserID:%s OrgID:%s ExpiresAt:%s Token:[redacted]}",
+		c.GatewayURL, c.UserID, c.OrgID, c.ExpiresAt.Format(time.RFC3339),
 	)
 }
 
@@ -73,6 +76,7 @@ func (c Credential) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("gatewayUrl", c.GatewayURL),
 		slog.String("userId", c.UserID),
+		slog.String("orgId", c.OrgID),
 		slog.Time("expiresAt", c.ExpiresAt),
 	)
 }

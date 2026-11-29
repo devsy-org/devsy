@@ -298,6 +298,10 @@ func retryAfter(value string) time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
+// Printable makes text from the gateway safe to print to a terminal. It
+// replaces control characters, collapses whitespace and shortens the text.
+func Printable(text string) string { return printable(text) }
+
 // printable replaces control characters, collapses whitespace and shortens
 // text from the gateway.
 func printable(text string) string {

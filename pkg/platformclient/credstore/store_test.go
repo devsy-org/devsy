@@ -289,6 +289,57 @@ func (s *StoreSuite) TestLoadWithNothingStored() {
 	s.NotErrorIs(err, ErrKeychainUnreadable)
 }
 
+func (s *StoreSuite) TestOrgIDRoundTripsThroughKeychainAndFile() {
+	s.cred.OrgID = "org-1"
+	_, err := s.store().Save(s.cred)
+	s.Require().NoError(err)
+	got, err := s.store().Load()
+	s.Require().NoError(err)
+	s.Equal("org-1", got.OrgID)
+
+	s.fake.setErr = errors.New("no secret service")
+	s.cred.OrgID = "org-2"
+	_, err = s.store().Save(s.cred)
+	s.Require().NoError(err)
+	s.fake.getErr = errors.New("no secret service")
+	got, err = s.store().Load()
+	s.Require().NoError(err)
+	s.Equal("org-2", got.OrgID)
+}
+
+func (s *StoreSuite) TestSaveOmitsAnEmptyOrgID() {
+	s.fake.setErr = errors.New("no secret service")
+	_, err := s.store().Save(s.cred)
+	s.Require().NoError(err)
+
+	data, err := os.ReadFile(s.file())
+	s.Require().NoError(err)
+	s.NotContains(string(data), "orgId")
+}
+
+func (s *StoreSuite) TestLoginSavedBeforeOrgIDExistedStillLoads() {
+	s.fake.getErr = errors.New("no secret service")
+	s.writeCredentialFile(0o600)
+
+	got, err := s.store().Load()
+
+	s.Require().NoError(err)
+	s.Equal(canary, got.Token)
+	s.Empty(got.OrgID)
+}
+
+func (s *StoreSuite) TestKeychainEntryWithoutOrgIDStillLoads() {
+	s.fake.value = `{"gatewayUrl":"` + testGateway + `","token":"` + canary +
+		`","expiresAt":"2030-01-02T03:04:05Z","savedAt":"2029-01-01T00:00:00Z"}`
+	s.fake.has = true
+
+	got, err := s.store().Load()
+
+	s.Require().NoError(err)
+	s.Equal(canary, got.Token)
+	s.Empty(got.OrgID)
+}
+
 func (s *StoreSuite) TestDeleteErrorsAreJoinedSoCallersUseErrorsIs() {
 	s.fake.delErr = errors.New("locked")
 	s.fake.getErr = errors.New("locked")
