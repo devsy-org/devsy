@@ -38,7 +38,7 @@ var ErrInvalidImage = errors.New("image reference is not valid")
 // ErrInvalidSession reports that a session ID is not owned by the pool.
 var ErrInvalidSession = errors.New("session ID does not belong to pool")
 
-// ErrNotFound reports that Start found no workspace for the session.
+// ErrNotFound reports that no workspace was found for the session.
 var ErrNotFound = errors.New("session has no workspace")
 
 // ErrPoolRoot reports pool objects that carry another pool directory's LabelRoot,
@@ -121,6 +121,12 @@ type Provider interface {
 	// A canceled Start may leave the workspace started or not; the caller
 	// decides by listing or by Reclaim.
 	Start(ctx context.Context, pool, session string) error
+
+	// Exec runs a command in the session's own running workspace without a
+	// shell, stdin or TTY. It requires the pool's lock and refuses foreign or
+	// unlabelled containers. A non-zero exit or command timeout is a result.
+	// A caller cancellation is an error. Invalid requests run nothing.
+	Exec(ctx context.Context, pool, session string, req ExecRequest) (ExecResult, error)
 
 	// Reclaim removes every resource with both LabelPool and LabelSession
 	// exactly matching the pool and session ID. No resources is success.

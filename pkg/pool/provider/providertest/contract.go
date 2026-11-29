@@ -41,7 +41,8 @@ const (
 // outside a pool are never touched. MaxSeeded caps the objects the list spec
 // seeds, for backends where an object is costly, and 0 keeps the default of
 // 1000. Workspace reports the state of a session's workspace straight from
-// the backend. The other fields are required.
+// the backend. ScriptExec optionally scripts the next command's uncapped
+// outcome. New, Seed, OnNextCall, Inventory and Workspace are required.
 type Harness struct {
 	MaxSeeded  int
 	New        func(t *testing.T) provider.Provider
@@ -49,6 +50,7 @@ type Harness struct {
 	OnNextCall func(t *testing.T, p provider.Provider, fn func())
 	Inventory  func(t *testing.T, p provider.Provider) []provider.Resource
 	Workspace  func(t *testing.T, p provider.Provider, pool, session string) WorkspaceState
+	ScriptExec func(p provider.Provider, result provider.ExecResult, err error)
 }
 
 // WorkspaceState is what a backend says about one session's workspace. Began

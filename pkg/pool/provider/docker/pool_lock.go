@@ -23,7 +23,7 @@ type PoolLock interface {
 	Verify() error
 }
 
-// WithPoolLock gives the provider the held lock of one pool. Spawn, Start,
+// WithPoolLock gives the provider the held lock of one pool. Spawn, Start, Exec,
 // Reclaim, ReleaseShared, Delete and OpenEventsChannel for a pool refuse with
 // session.ErrPoolLocked unless the provider holds that pool's lock, so a
 // second provider cannot act on a live session. Pass one lock per pool; if a

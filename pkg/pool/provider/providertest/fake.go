@@ -22,6 +22,7 @@ type Method string
 const (
 	MethodSpawn         Method = "Spawn"
 	MethodStart         Method = "Start"
+	MethodExec          Method = "Exec"
 	MethodReclaim       Method = "Reclaim"
 	MethodReleaseShared Method = "ReleaseShared"
 	MethodList          Method = "List"
@@ -52,6 +53,7 @@ type Fake struct {
 	hook      func(context.Context, Call)
 	started   map[string]int
 	starts    int
+	execs     []execOutcome
 }
 
 type resourceKey struct{ kind, name string }
@@ -150,7 +152,7 @@ func (f *Fake) Start(ctx context.Context, pool, id string) error {
 		if !session.OwnsID(pool, id) {
 			return provider.ErrInvalidSession
 		}
-		workspace, ok := f.workspace(pool, id)
+		workspace, ok := f.workspace(pool, id, false)
 		if !ok {
 			return provider.ErrNotFound
 		}
@@ -160,9 +162,9 @@ func (f *Fake) Start(ctx context.Context, pool, id string) error {
 		if f.started == nil {
 			f.started = make(map[string]int)
 		}
-		if f.started[id] == 0 {
+		if f.started[workspace.UID] == 0 {
 			f.starts++
-			f.started[id] = f.starts
+			f.started[workspace.UID] = f.starts
 		}
 		return nil
 	})
@@ -171,9 +173,7 @@ func (f *Fake) Start(ctx context.Context, pool, id string) error {
 // Started reports whether Start succeeded for the session and its workspace
 // has not been removed or replaced since.
 func (f *Fake) Started(pool, id string) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.started[id] != 0 && f.hasWorkspace(pool, id)
+	return f.State(pool, id).Running
 }
 
 // State reports a session's workspace as the contract harness sees it. The
@@ -181,10 +181,12 @@ func (f *Fake) Started(pool, id string) bool {
 func (f *Fake) State(pool, id string) WorkspaceState {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.started[id] == 0 || !f.hasWorkspace(pool, id) {
+	r, ok := f.workspace(pool, id, false)
+	began := f.started[r.UID]
+	if !ok || began == 0 {
 		return WorkspaceState{}
 	}
-	return WorkspaceState{Running: true, Began: strconv.Itoa(f.started[id])}
+	return WorkspaceState{Running: true, Began: strconv.Itoa(began)}
 }
 
 // Reclaim implements provider.Provider.
@@ -197,6 +199,7 @@ func (f *Fake) Reclaim(ctx context.Context, pool, id string) error {
 		for key, r := range f.resources {
 			if belongsTo(r, pool, id) {
 				delete(f.resources, key)
+				delete(f.started, r.UID)
 			}
 		}
 		return nil
@@ -234,20 +237,17 @@ func (f *Fake) Delete(ctx context.Context, pool string, resource provider.Resour
 		if live, ok := f.resources[key]; ok && live.UID == resource.UID &&
 			inPool(live, pool) && sameSession(live, resource) {
 			delete(f.resources, key)
+			delete(f.started, live.UID)
 		}
 		return nil
 	})
 }
 
-func (f *Fake) hasWorkspace(pool, id string) bool {
-	_, ok := f.workspace(pool, id)
-	return ok
-}
-
-func (f *Fake) workspace(pool, id string) (provider.Resource, bool) {
+func (f *Fake) workspace(pool, id string, requireRole bool) (provider.Resource, bool) {
 	for _, r := range f.resources {
 		role, labelled := r.Labels[provider.LabelRole]
-		if r.Kind == workspaceKind && (!labelled || role == provider.RoleWorkspace) &&
+		if r.Kind == workspaceKind &&
+			(role == provider.RoleWorkspace || !requireRole && !labelled) &&
 			belongsTo(r, pool, id) {
 			return r, true
 		}
@@ -329,7 +329,6 @@ func (f *Fake) spawnLocked(spec provider.Spec) error {
 	if f.spawnNamesTaken(spec, workspace, network, sidecar) {
 		return errNameUnavailable
 	}
-	delete(f.started, spec.Session)
 	f.addLocked(workspace)
 	if err := f.partial; err != nil {
 		f.partial = nil
@@ -365,7 +364,11 @@ func (f *Fake) addLocked(r provider.Resource) {
 	if r.UID == "" {
 		r.UID = uuid.NewString()
 	}
-	f.resources[keyFor(r)] = r
+	key := keyFor(r)
+	if previous, ok := f.resources[key]; ok && previous.UID != r.UID {
+		delete(f.started, previous.UID)
+	}
+	f.resources[key] = r
 }
 
 func (f *Fake) collect(keep func(provider.Resource) bool) []provider.Resource {
