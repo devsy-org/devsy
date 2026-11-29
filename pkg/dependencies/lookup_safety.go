@@ -2,6 +2,7 @@ package dependencies
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"strings"
 	"unicode/utf16"
@@ -49,6 +50,9 @@ func inspectWindowsLookup(
 	handle, err := openWindowsLookup(ctx, windowsLookupOpen{
 		name: target + `\`, directory: true,
 	}, metadata)
+	if errors.Is(err, fs.ErrNotExist) {
+		return lookupFile{}, errLookupDeferred
+	}
 	if err != nil {
 		return lookupFile{}, err
 	}

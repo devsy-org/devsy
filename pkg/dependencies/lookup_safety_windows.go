@@ -44,12 +44,12 @@ func (m *nativeWindowsLookup) open(request windowsLookupOpen) (uintptr, error) {
 	attributes.Length = uint32(unsafe.Sizeof(attributes))
 	// FILE_OPEN_REPARSE_POINT protects only the last component. The caller
 	// supplies one child at a time, anchored to a previously inspected handle.
+	// FILE_DIRECTORY_FILE is left out on purpose: next to FILE_OPEN_NO_RECALL it
+	// fails with an invalid parameter status on a volume root, and the walk
+	// already refuses a parent that its handle does not report as a directory.
 	options := uint32(
 		windows.FILE_OPEN_REPARSE_POINT | windows.FILE_OPEN_NO_RECALL | windows.FILE_SYNCHRONOUS_IO_NONALERT,
 	)
-	if request.directory {
-		options |= windows.FILE_DIRECTORY_FILE
-	}
 	var handle windows.Handle
 	err = windows.NtCreateFile(
 		&handle,
@@ -75,16 +75,24 @@ func (m *nativeWindowsLookup) open(request windowsLookupOpen) (uintptr, error) {
 	return key, nil
 }
 
+// openError reports a file as missing only for a definite not-found code, and
+// as inaccessible only for access denied. Go also treats a bad network path as
+// not existing, and a sharing violation or any status not listed here says
+// nothing about the file, so those defer.
 func openError(err error) error {
-	status, ok := errors.AsType[windows.NTStatus](err)
-	if ok && status == windows.STATUS_NOT_A_DIRECTORY {
-		return fs.ErrNotExist
-	}
-	if ok {
+	if status, ok := errors.AsType[windows.NTStatus](err); ok {
+		if status == windows.STATUS_NOT_A_DIRECTORY {
+			return fs.ErrNotExist
+		}
 		err = status.Errno()
 	}
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
-		return err
+	if errno, ok := errors.AsType[syscall.Errno](err); ok {
+		switch errno {
+		case windows.ERROR_FILE_NOT_FOUND,
+			windows.ERROR_PATH_NOT_FOUND,
+			windows.ERROR_ACCESS_DENIED:
+			return errno
+		}
 	}
 	return errors.Join(errLookupDeferred, err)
 }
