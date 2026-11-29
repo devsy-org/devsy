@@ -85,10 +85,14 @@ func (e *Engine) Reclaim(ctx context.Context, id string) (session.Session, error
 	if err != nil {
 		return cur, err
 	}
+	return e.attemptReclaim(ctx, cur)
+}
+
+func (e *Engine) attemptReclaim(ctx context.Context, cur session.Session) (session.Session, error) {
 	if err := ctx.Err(); err != nil {
 		return cur, err
 	}
-	cur, err = e.store.CountReclaimAttempt(id)
+	cur, err := e.store.CountReclaimAttempt(cur.ID)
 	if err != nil {
 		return session.Session{}, err
 	}

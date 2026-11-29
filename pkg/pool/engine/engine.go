@@ -1,7 +1,7 @@
 // Package engine moves pool sessions through their states. Each state change
 // writes its audit event first, so a failed audit write leaves the session
 // where it was. The engine is the only writer of session state and serializes
-// its own calls. Neither a fake nor a real provider is started here.
+// its own state changes.
 //
 // Run one Engine per pool. The mutex only orders calls on one Engine, so two
 // Engines on one store both write the audit event for the same change. The
@@ -64,6 +64,8 @@ type Auditor interface {
 
 // Store is the part of *session.Store the engine uses.
 type Store interface {
+	Admit(key string) (session.Admission, error)
+	Promote() (session.Session, bool, error)
 	Load(id string) (session.Session, error)
 	List() ([]session.Session, error)
 	Transition(id string, from, to session.State, reason string) (session.Session, error)
@@ -71,25 +73,28 @@ type Store interface {
 }
 
 // Config wires an Engine. Now defaults to time.Now. The engine holds its mutex
-// across store, provider and audit calls, so none of them may call back into
-// the same Engine, and a provider must return promptly once its context is
-// canceled or every other call on the Engine waits behind it.
+// across store, channel, spec builder, provider and audit calls, so none of
+// them may call back into the same Engine. Run requires Channels and SpawnSpec.
 type Config struct {
-	Pool     string
-	Store    Store
-	Audit    Auditor
-	Provider provider.Provider
-	Now      func() time.Time
+	Pool      string
+	Store     Store
+	Audit     Auditor
+	Provider  provider.Provider
+	Now       func() time.Time
+	Channels  ChannelOpener
+	SpawnSpec func(session.Session) provider.Spec
 }
 
 // Engine applies state changes to the sessions of one pool.
 type Engine struct {
-	mu       sync.Mutex
-	pool     string
-	store    Store
-	auditor  Auditor
-	provider provider.Provider
-	now      func() time.Time
+	mu        sync.Mutex
+	pool      string
+	store     Store
+	auditor   Auditor
+	provider  provider.Provider
+	now       func() time.Time
+	channels  ChannelOpener
+	spawnSpec func(session.Session) provider.Spec
 }
 
 // New checks cfg and returns an Engine.
@@ -105,7 +110,7 @@ func New(cfg Config) (*Engine, error) {
 	}
 	return &Engine{
 		pool: cfg.Pool, store: cfg.Store, auditor: cfg.Audit,
-		provider: cfg.Provider, now: cfg.Now,
+		provider: cfg.Provider, now: cfg.Now, channels: cfg.Channels, spawnSpec: cfg.SpawnSpec,
 	}, nil
 }
 

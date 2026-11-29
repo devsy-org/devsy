@@ -7,6 +7,10 @@ import (
 
 type nilStore struct{}
 
+func (nilStore) Admit(string) (session.Admission, error) { return session.Admission{}, nil }
+
+func (nilStore) Promote() (session.Session, bool, error) { return session.Session{}, false, nil }
+
 func (nilStore) Load(string) (session.Session, error) { return session.Session{}, nil }
 
 func (nilStore) List() ([]session.Session, error) { return nil, nil }
