@@ -251,7 +251,7 @@ func (s *ProviderSuite) TestStartRefusesUnleasedEventsSocket() {
 	s.ErrorContains(err, "events channel was not opened with OpenEventsChannel")
 	s.Equal(inventory, s.d.inventory())
 	for _, args := range s.d.commands()[commands:] {
-		s.Equal(nounContainer, args[0])
+		s.Contains([]string{nounContainer, kindNetwork}, args[0])
 		s.Contains([]string{"ls", verbInspect}, args[1])
 	}
 	after, err := os.Stat(path)

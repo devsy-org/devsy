@@ -52,7 +52,11 @@ func testRootFor(pool string) string {
 	if err != nil {
 		panic(err)
 	}
-	return rootID(l.Dir())
+	id, err := rootID(l.Dir())
+	if err != nil {
+		panic(err)
+	}
+	return id
 }
 
 var sharedLocks *poolLockSet

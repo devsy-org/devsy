@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/session"
@@ -25,7 +26,8 @@ type PoolLock interface {
 // WithPoolLock gives the provider the held lock of one pool. Spawn, Start,
 // Reclaim, ReleaseShared, Delete and OpenEventsChannel for a pool refuse with
 // session.ErrPoolLocked unless the provider holds that pool's lock, so a
-// second provider cannot act on a live session. Pass one lock per pool.
+// second provider cannot act on a live session. Pass one lock per pool; if a
+// pool name appears twice, the first lock for it is used.
 func WithPoolLock(l PoolLock) Option {
 	return func(p *Provider) { p.poolLocks = append(p.poolLocks, l) }
 }
@@ -66,22 +68,75 @@ func (p *Provider) poolRoot(pool string) (string, error) {
 	if err := l.Verify(); err != nil {
 		return "", errors.Join(session.ErrPoolLocked, err)
 	}
-	return rootID(l.Dir()), nil
+	id, err := rootID(l.Dir())
+	if err != nil {
+		return "", errors.Join(session.ErrPoolLocked, err)
+	}
+	return id, nil
 }
 
 // rootID hashes the resolved pool directory so no path text reaches a label.
-func rootID(dir string) string {
-	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = resolved
+func rootID(dir string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", fmt.Errorf("resolve pool directory: %w", err)
 	}
-	sum := sha256.Sum256([]byte(filepath.Clean(dir)))
-	return hex.EncodeToString(sum[:rootIDBytes])
+	sum := sha256.Sum256([]byte(filepath.Clean(resolved)))
+	return hex.EncodeToString(sum[:rootIDBytes]), nil
+}
+
+var rootLabelPattern = regexp.MustCompile("^[0-9a-f]{16}$")
+
+// foreignRoot reports a root label that is set and is not this provider's.
+// Objects without one come from an older build and stay reclaimable.
+func foreignRoot(r provider.Resource, root string) bool {
+	got := r.Labels[provider.LabelRoot]
+	return got != "" && got != root
+}
+
+// visibleRoot returns the root a pool-scoped lookup must stay inside. A
+// provider with no lock for the pool gets the raw view, as List always has.
+func (p *Provider) visibleRoot(pool string) (string, bool, error) {
+	if l, _ := p.lockForPool(pool); l == nil {
+		return "", false, nil
+	}
+	root, err := p.poolRoot(pool)
+	return root, err == nil, err
+}
+
+func (p *Provider) refuseForeignObject(pool string, r provider.Resource) error {
+	root, err := p.poolRoot(pool)
+	if err != nil {
+		return err
+	}
+	if foreignRoot(r, root) {
+		return rootMismatch(pool, root, r.Labels[provider.LabelRoot])
+	}
+	return nil
+}
+
+// refuseOtherRoot refuses to act on a session whose objects carry another root.
+func (p *Provider) refuseOtherRoot(ctx context.Context, s scope) error {
+	root, err := p.poolRoot(s.pool)
+	if err != nil {
+		return err
+	}
+	found, err := p.findAll(ctx, kinds, s)
+	if err != nil {
+		return err
+	}
+	for _, r := range found {
+		if foreignRoot(r, root) {
+			return rootMismatch(s.pool, root, r.Labels[provider.LabelRoot])
+		}
+	}
+	return nil
 }
 
 // verifyRoot refuses a pool with any container or network that carries another
 // root, or none, before the provider creates or adopts anything.
 func (p *Provider) verifyRoot(ctx context.Context, pool, root string) error {
-	found, err := p.find(ctx, kinds, scope{pool: pool})
+	found, err := p.findAll(ctx, kinds, scope{pool: pool})
 	if err != nil {
 		return err
 	}
@@ -94,8 +149,11 @@ func (p *Provider) verifyRoot(ctx context.Context, pool, root string) error {
 }
 
 func rootMismatch(pool, want, got string) error {
-	if got == "" {
+	switch {
+	case got == "":
 		got = "none"
+	case !rootLabelPattern.MatchString(got):
+		got = "invalid"
 	}
 	return fmt.Errorf("%w: pool %q objects carry root %s, this provider's root is %s",
 		provider.ErrPoolRoot, pool, got, want)

@@ -177,6 +177,9 @@ func (p *Provider) Reclaim(ctx context.Context, pool, sessionID string) error {
 	}
 	defer unlockBridge()
 	s := scope{pool: pool, session: sessionID}
+	if err := p.refuseOtherRoot(ctx, s); err != nil {
+		return err
+	}
 	removed, err := p.reclaimKinds(ctx, s, kinds)
 	if err != nil {
 		return err
@@ -196,11 +199,22 @@ func (p *Provider) Delete(ctx context.Context, pool string, r provider.Resource)
 	if !ok || !validID(r.UID) {
 		return nil
 	}
-	found, err := p.find(ctx, []kind{k}, scope{id: r.UID})
-	if err != nil || len(found) == 0 || !unchanged(found[0], pool, r) {
+	if ok, err := p.deletable(ctx, pool, k, r); !ok || err != nil {
 		return err
 	}
 	return p.remove(ctx, k, r.UID)
+}
+
+// deletable reports whether the listed object is still live, unchanged and
+// owned by this provider's pool directory.
+func (p *Provider) deletable(
+	ctx context.Context, pool string, k kind, r provider.Resource,
+) (bool, error) {
+	found, err := p.findAll(ctx, []kind{k}, scope{id: r.UID})
+	if err != nil || len(found) == 0 || !unchanged(found[0], pool, r) {
+		return false, err
+	}
+	return true, p.refuseForeignObject(pool, found[0])
 }
 
 func (p *Provider) reclaimSessionState(ctx context.Context, s scope, enforced bool) error {
@@ -281,7 +295,27 @@ func (p *Provider) remove(ctx context.Context, k kind, id string) error {
 	return err
 }
 
+// find returns the objects in scope. When the provider holds the pool's lock it
+// leaves out objects that carry another pool directory's root, so no caller
+// discovers, reclaims or restarts another directory's session.
 func (p *Provider) find(ctx context.Context, ks []kind, s scope) ([]provider.Resource, error) {
+	found, err := p.findAll(ctx, ks, s)
+	if err != nil || s.pool == "" {
+		return found, err
+	}
+	root, locked, err := p.visibleRoot(s.pool)
+	if err != nil {
+		return nil, err
+	}
+	if !locked {
+		return found, nil
+	}
+	return slices.DeleteFunc(found, func(r provider.Resource) bool {
+		return foreignRoot(r, root)
+	}), nil
+}
+
+func (p *Provider) findAll(ctx context.Context, ks []kind, s scope) ([]provider.Resource, error) {
 	var out []provider.Resource
 	for _, k := range ks {
 		ids, err := p.listIDs(ctx, k, s)

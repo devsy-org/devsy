@@ -1,6 +1,8 @@
 package docker
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
@@ -54,10 +56,99 @@ func (s *ProviderSuite) otherRootProvider() *Provider {
 }
 
 func (s *ProviderSuite) TestRootIDDiffersPerDirectoryAndKeepsPathOutOfTheLabel() {
-	a, b := rootID("/pools/one/a"), rootID("/pools/two/a")
+	base := s.T().TempDir()
+	one, two := filepath.Join(base, "pools-one"), filepath.Join(base, "pools-two")
+	s.Require().NoError(os.Mkdir(one, 0o700))
+	s.Require().NoError(os.Mkdir(two, 0o700))
+	a, b := s.rootOf(one), s.rootOf(two)
 	s.NotEqual(a, b)
 	s.Len(a, 2*rootIDBytes)
 	s.NotContains(a, "pools")
+}
+
+func (s *ProviderSuite) TestRootIDFailsForAMissingDirectoryInsteadOfHashingItsName() {
+	_, err := rootID(filepath.Join(s.T().TempDir(), "gone"))
+	s.Require().Error(err)
+}
+
+func (s *ProviderSuite) rootOf(dir string) string {
+	s.T().Helper()
+	id, err := rootID(dir)
+	s.Require().NoError(err)
+	return id
+}
+
+func (s *ProviderSuite) TestRootMismatchNeverPrintsAForeignLabelVerbatim() {
+	err := rootMismatch("a", testRoot, "evil\nINJECTED")
+	s.NotContains(err.Error(), "INJECTED")
+	s.ErrorContains(err, "root invalid")
+	s.ErrorContains(rootMismatch("a", testRoot, "00112233445566ff"), "root 00112233445566ff")
+}
+
+// foreignSession adds a live session of pool "a" that belongs to another
+// pool directory and returns its id and objects.
+func (s *ProviderSuite) foreignSession() (id, container, network string) {
+	s.T().Helper()
+	root, err := s.otherRootProvider().poolRoot("a")
+	s.Require().NoError(err)
+	id = s.sessionID("a")
+	labels := labelsFor("a", id)
+	labels[provider.LabelRoot] = root
+	container = s.d.add(kindWorkspace, "foreign-ws-"+id, labels)
+	network = s.d.add(kindNetwork, "foreign-net-"+id, labels)
+	return id, container, network
+}
+
+func (s *ProviderSuite) TestAProviderNeverReclaimsStartsOrDeletesAnotherRootsSession() {
+	ctx := s.T().Context()
+	id, ws, net := s.foreignSession()
+	obj, ok := s.d.named(kindWorkspace, "foreign-ws-"+id)
+	s.Require().True(ok)
+	listed := provider.Resource{Kind: kindWorkspace, UID: ws, Labels: obj.labels}
+	s.Require().ErrorIs(s.p.Reclaim(ctx, "a", id), provider.ErrPoolRoot)
+	s.Require().ErrorIs(s.p.Start(ctx, "a", id), provider.ErrPoolRoot)
+	s.Require().ErrorIs(s.p.Delete(ctx, "a", listed), provider.ErrPoolRoot)
+	s.True(s.d.has(ws))
+	s.True(s.d.has(net))
+}
+
+func (s *ProviderSuite) TestListLeavesOutAnotherRootsObjectsAndKeepsUnlabelledOnes() {
+	id := s.sessionID("a")
+	own, _ := s.spawnLike("a", id)
+	_, foreignWS, foreignNet := s.foreignSession()
+	old := s.d.add(kindWorkspace, "older-build", map[string]string{
+		provider.LabelPool: "a", provider.LabelSession: s.sessionID("a"),
+	})
+	got := s.list()
+	var uids []string
+	for _, r := range got {
+		uids = append(uids, r.UID)
+	}
+	s.Contains(uids, own)
+	s.Contains(uids, old)
+	s.NotContains(uids, foreignWS)
+	s.NotContains(uids, foreignNet)
+}
+
+func (s *ProviderSuite) TestReclaimOfASessionLeavesAnotherRootsSession() {
+	ctx := s.T().Context()
+	id, ws, net := s.foreignSession()
+	own := s.sessionID("a")
+	ownWS, ownNet := s.spawnLike("a", own)
+	s.Require().NoError(s.p.Reclaim(ctx, "a", own))
+	s.False(s.d.has(ownWS))
+	s.False(s.d.has(ownNet))
+	s.True(s.d.has(ws), "session %s of another root survives", id)
+	s.True(s.d.has(net))
+}
+
+func (s *ProviderSuite) TestReclaimOfAnUnlabelledOlderSessionStillWorks() {
+	id := s.sessionID("a")
+	old := s.d.add(kindWorkspace, "older-build", map[string]string{
+		provider.LabelPool: "a", provider.LabelSession: id,
+	})
+	s.Require().NoError(s.p.Reclaim(s.T().Context(), "a", id))
+	s.False(s.d.has(old))
 }
 
 func (s *ProviderSuite) TestEnsureBridgeStampsTheRootAndReusesItForTheSameRoot() {
@@ -121,15 +212,4 @@ func (s *ProviderSuite) TestReleaseSharedKeepsABridgeOfAnotherRoot() {
 	err := s.otherRootProvider().ReleaseShared(ctx, "a")
 	s.Require().ErrorIs(err, provider.ErrPoolRoot)
 	s.True(s.d.has(bridge))
-}
-
-func (s *ProviderSuite) TestReclaimOfASessionLeavesAnotherRootsBridge() {
-	ctx := s.T().Context()
-	bridge := s.createTestBridge()
-	other := s.otherRootProvider()
-	id := s.sessionID("a")
-	ws, _ := s.spawnLike("a", id)
-	s.Require().NoError(other.Reclaim(ctx, "a", id))
-	s.False(s.d.has(ws))
-	s.True(s.d.has(bridge), "a bridge of another root is never removed")
 }

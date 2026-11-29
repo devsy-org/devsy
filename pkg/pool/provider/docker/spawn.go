@@ -76,7 +76,7 @@ func (p *Provider) prepare(ctx context.Context, spec provider.Spec) error {
 }
 
 func (p *Provider) refuseExisting(ctx context.Context, spec provider.Spec) error {
-	existing, err := p.find(ctx, kinds, scope{pool: spec.Pool, session: spec.Session})
+	existing, err := p.findAll(ctx, kinds, scope{pool: spec.Pool, session: spec.Session})
 	if err != nil {
 		return err
 	}

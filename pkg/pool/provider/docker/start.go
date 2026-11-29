@@ -37,6 +37,9 @@ func (p *Provider) Start(ctx context.Context, pool, sessionID string) error {
 	}
 	defer unlock()
 	s := scope{pool: pool, session: sessionID}
+	if err := p.refuseOtherRoot(ctx, s); err != nil {
+		return err
+	}
 	found, err := p.find(ctx, kinds[:1], s)
 	if err != nil {
 		return err

@@ -26,7 +26,7 @@ func (s *ProviderSuite) TestProviderActsOnAPoolThroughTheHeldSessionLock() {
 	spec := s.spec()
 	s.Require().NoError(p.Spawn(ctx, spec))
 	for _, r := range s.d.inventory() {
-		s.Equal(rootID(layout.Dir()), r.Labels[provider.LabelRoot], r.Name)
+		s.Equal(s.rootOf(layout.Dir()), r.Labels[provider.LabelRoot], r.Name)
 	}
 	s.Require().NoError(p.Reclaim(ctx, "a", spec.Session))
 	s.Zero(s.d.count())
@@ -72,5 +72,5 @@ func (s *ProviderSuite) TestTheSameDirectoryHasOneRootEvenThroughASymlink() {
 	_, layout := s.heldLock("a")
 	link := s.T().TempDir() + "/link"
 	s.Require().NoError(os.Symlink(layout.Dir(), link))
-	s.Equal(rootID(layout.Dir()), rootID(link))
+	s.Equal(s.rootOf(layout.Dir()), s.rootOf(link))
 }
