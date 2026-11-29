@@ -15,10 +15,80 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
+	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/stretchr/testify/require"
 )
 
 const leaseChildStateDir = "DEVSY_TEST_EVENT_LEASE_CHILD_STATE"
+
+func (s *ProviderSuite) TestSharedEventsProbeDoesNotAuthorizeSpawn() {
+	_, spec := s.setupEventsHub(), egressTestSpec()
+	s.serveUnleasedEvents(&spec)
+	l, err := probeLease(filepath.Dir(spec.Egress.EventsSocket))
+	s.Require().NoError(err)
+	defer l.release()
+
+	second := s.secondEgressProvider()
+	err = second.requireEventsLease(scope{pool: spec.Pool, session: spec.Session})
+	s.ErrorIs(err, provider.ErrEnforcerUnavailable)
+	s.assertSpawnRefusesEventsLease(spec)
+}
+
+func (s *ProviderSuite) TestSharedEventsProbeDoesNotAuthorizeStart() {
+	hub, spec := s.setupEventsHub(), egressTestSpec()
+	ch := s.openEvents(hub, &spec, discardEvents{})
+	s.p.waitReady = readyImmediately
+	ctx, cancel := context.WithTimeout(s.T().Context(), readyTestLimit)
+	defer cancel()
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	s.Require().NoError(ch.Close())
+	s.serveUnleasedEvents(&spec)
+	l, err := probeLease(filepath.Dir(spec.Egress.EventsSocket))
+	s.Require().NoError(err)
+	defer l.release()
+
+	err = s.p.Start(ctx, spec.Pool, spec.Session)
+	s.ErrorIs(err, provider.ErrEnforcerUnavailable)
+	s.ErrorContains(err, "events channel was not opened with OpenEventsChannel")
+}
+
+func (s *ProviderSuite) TestExclusiveEventsOwnerPassesSharedProbe() {
+	hub, spec := s.setupEventsHub(), egressTestSpec()
+	ch := s.openEvents(hub, &spec, discardEvents{})
+	l, err := probeLease(filepath.Dir(ch.Socket()))
+	s.ErrorIs(err, errLeaseHeld)
+	s.Nil(l)
+
+	ctx, cancel := context.WithTimeout(s.T().Context(), readyTestLimit)
+	defer cancel()
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	s.sendReadyLine(ch.Socket(), hubReadyLine)
+	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session))
+}
+
+func (s *ProviderSuite) TestSharedEventsProbeBlocksReclaimAndOpen() {
+	hub, spec := s.setupEventsHub(), egressTestSpec()
+	path := s.leaveStaleEventSocket(spec)
+	dir := filepath.Dir(path)
+	l, err := probeLease(dir)
+	s.Require().NoError(err)
+	s.T().Cleanup(l.release)
+
+	ctx, cancel := context.WithTimeout(s.T().Context(), readyTestLimit)
+	defer cancel()
+	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
+	s.FileExists(path)
+	s.DirExists(dir)
+
+	s.Require().NoError(os.Remove(path))
+	_, err = s.p.OpenEventsChannel(hub, spec.Pool, spec.Session, discardEvents{})
+	s.ErrorIs(err, errLeaseHeld)
+	_, err = os.Lstat(path)
+	s.ErrorIs(err, os.ErrNotExist)
+
+	l.release()
+	s.openEvents(hub, &spec, discardEvents{})
+}
 
 func TestEventsChannelLeaseChild(t *testing.T) {
 	state := os.Getenv(leaseChildStateDir)

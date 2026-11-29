@@ -13,6 +13,14 @@ import (
 type lease struct{ dir *os.File }
 
 func acquireLease(dir string) (*lease, error) {
+	return openLease(dir, syscall.LOCK_EX)
+}
+
+func probeLease(dir string) (*lease, error) {
+	return openLease(dir, syscall.LOCK_SH)
+}
+
+func openLease(dir string, mode int) (*lease, error) {
 	file, err := os.OpenFile(
 		filepath.Clean(dir),
 		syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW,
@@ -22,15 +30,15 @@ func acquireLease(dir string) (*lease, error) {
 		return nil, fmt.Errorf("open egress socket directory: %w", err)
 	}
 	l := &lease{dir: file}
-	if err := l.lock(dir); err != nil {
+	if err := l.lock(dir, mode); err != nil {
 		l.release()
 		return nil, err
 	}
 	return l, nil
 }
 
-func (l *lease) lock(path string) error {
-	err := syscall.Flock(int(l.dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+func (l *lease) lock(path string, mode int) error {
+	err := syscall.Flock(int(l.dir.Fd()), mode|syscall.LOCK_NB)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
 		return errLeaseHeld
 	}

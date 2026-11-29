@@ -14,4 +14,6 @@ func acquireLease(string) (*lease, error) {
 	return nil, fmt.Errorf("lease egress socket directory: %w", provider.ErrEgressUnsupported)
 }
 
+func probeLease(dir string) (*lease, error) { return acquireLease(dir) }
+
 func (*lease) release() {}

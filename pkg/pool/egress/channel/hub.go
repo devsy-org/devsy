@@ -25,18 +25,19 @@ type Hub struct {
 
 // Channel serves one session's events until Close.
 type Channel struct {
-	hub      *Hub
-	session  string
-	path     string
-	file     os.FileInfo
-	server   *Server
-	cancel   context.CancelFunc
-	closing  chan struct{}
-	done     chan struct{}
-	serveErr error
-	onClosed func()
-	once     sync.Once
-	closeErr error
+	hub          *Hub
+	session      string
+	path         string
+	file         os.FileInfo
+	unlinkSocket func(string) error
+	server       *Server
+	cancel       context.CancelFunc
+	closing      chan struct{}
+	done         chan struct{}
+	serveErr     error
+	onClosed     func()
+	once         sync.Once
+	closeErr     error
 }
 
 // NewHub returns a registry for event channels. A nil logger discards.
@@ -89,9 +90,16 @@ func (h *Hub) Open(session, socketPath string, sink Sink, options ...OpenOption)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	ch := &Channel{
-		hub: h, session: session, path: socketPath, file: file, server: server,
-		cancel: cancel, closing: make(chan struct{}), done: make(chan struct{}),
-		onClosed: opts.onClosed,
+		hub:          h,
+		session:      session,
+		path:         socketPath,
+		file:         file,
+		unlinkSocket: os.Remove,
+		server:       server,
+		cancel:       cancel,
+		closing:      make(chan struct{}),
+		done:         make(chan struct{}),
+		onClosed:     opts.onClosed,
 	}
 	h.open[session] = ch
 	go ch.serve(ctx, listener)
@@ -126,9 +134,11 @@ func (c *Channel) Close() error {
 		c.hub.mu.Unlock()
 		c.cancel()
 		c.closeErr = c.waitForServe()
+		c.hub.mu.Lock()
 		if err := c.removeSocket(); c.closeErr == nil {
 			c.closeErr = err
 		}
+		c.hub.mu.Unlock()
 		if c.onClosed != nil {
 			c.onClosed()
 		}
@@ -191,7 +201,7 @@ func (c *Channel) removeSocket() error {
 	case !os.SameFile(info, c.file):
 		return nil
 	}
-	if err := os.Remove(c.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := c.unlinkSocket(c.path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove egress channel socket: %w", err)
 	}
 	return nil

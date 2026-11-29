@@ -174,6 +174,53 @@ func TestHubClosePreservesReplacementSocket(t *testing.T) {
 	require.NoError(t, hub.Wait(ctx, "new"))
 }
 
+func TestHubCloseLocksOnlySocketCleanup(t *testing.T) {
+	hub, dir := NewHub(nil), shortDir(t)
+	ch := openHubChannel(t, hub, "old", filepath.Join(dir, "old.sock"))
+	ch.cancel()
+	waitForHubSignal(t, ch.done)
+
+	canceled, drained := make(chan struct{}), make(chan struct{})
+	ch.cancel = func() { close(canceled) }
+	ch.done = drained
+	socketCleanupLocked := false
+	ch.unlinkSocket = func(path string) error {
+		if hub.mu.TryLock() {
+			hub.mu.Unlock()
+		} else {
+			socketCleanupLocked = true
+		}
+		return os.Remove(path)
+	}
+	result := make(chan error, 1)
+	go func() { result <- ch.Close() }()
+	func() {
+		defer close(drained)
+		waitForHubSignal(t, canceled)
+		require.True(t, hub.mu.TryLock(), "Close holds the hub lock during drain")
+		hub.mu.Unlock()
+		openHubChannel(t, hub, "other", filepath.Join(dir, "other.sock"))
+	}()
+	select {
+	case err := <-result:
+		require.NoError(t, err)
+	case <-time.After(waitFor):
+		t.Fatal("Close did not finish")
+	}
+	require.True(t, socketCleanupLocked, "Close unlinked its socket without the hub lock")
+	_, err := os.Lstat(ch.Socket())
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func waitForHubSignal(t *testing.T, signal <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-signal:
+	case <-time.After(waitFor):
+		t.Fatal("timed out waiting for channel signal")
+	}
+}
+
 func (c *observedWait) Done() <-chan struct{} {
 	c.entered <- struct{}{}
 	return c.Context.Done()

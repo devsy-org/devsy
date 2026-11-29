@@ -84,7 +84,9 @@ func (p *Provider) eventDirs(s scope) []string {
 
 func (p *Provider) requireEventsLease(s scope) error {
 	dirs := p.eventDirs(s)
-	l, err := acquireLease(dirs[len(dirs)-1])
+	l, err := probeLease(dirs[len(dirs)-1])
+	// Reclaim also takes an exclusive lease. Reclaim and Spawn of the same
+	// session must not run concurrently; a Provider serializes them.
 	if errors.Is(err, errLeaseHeld) {
 		return nil
 	}
