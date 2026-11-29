@@ -123,15 +123,6 @@ func (s *lookupModelSuite) TestWindowsWalkDefersWhenTheDriveCannotBeResolved() {
 	s.Equal([]string{"drive C:"}, spy.calls)
 }
 
-func (s *lookupModelSuite) TestWindowsWalkRequiresADirectoryForEveryEntryWithChildren() {
-	spy := s.walkSpy()
-
-	_, err := inspectWindowsLookup(context.Background(), walkSafeFile, spy)
-
-	s.Require().NoError(err)
-	s.Equal([]bool{true, true, true, false}, spy.directories)
-}
-
 func (s *lookupModelSuite) TestWindowsWalkRefusesAFileWhereADirectoryIsExpected() {
 	for _, fileAt := range []uintptr{1, 2, 3} {
 		spy := s.walkSpy()
@@ -408,7 +399,6 @@ type lookupMetadataSpy struct {
 	live        map[uintptr]bool
 	failure     string
 	failAt      int
-	directories []bool
 	openFailure error
 	parents     []uintptr
 	onClose     func()
@@ -437,7 +427,6 @@ func (m *lookupMetadataSpy) driveTarget(drive string) (string, error) {
 
 func (m *lookupMetadataSpy) open(request windowsLookupOpen) (uintptr, error) {
 	m.record("open " + request.name)
-	m.directories = append(m.directories, request.directory)
 	m.parents = append(m.parents, request.parent)
 	if request.parent != 0 {
 		m.expect(m.live[request.parent], "open below a closed handle")

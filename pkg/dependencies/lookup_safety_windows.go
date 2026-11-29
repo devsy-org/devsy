@@ -45,8 +45,8 @@ func (m *nativeWindowsLookup) open(request windowsLookupOpen) (uintptr, error) {
 	// FILE_OPEN_REPARSE_POINT protects only the last component. The caller
 	// supplies one child at a time, anchored to a previously inspected handle.
 	// FILE_DIRECTORY_FILE is left out on purpose: next to FILE_OPEN_NO_RECALL it
-	// fails with an invalid parameter status on a volume root, and the walk
-	// already refuses a parent that its handle does not report as a directory.
+	// fails with an invalid parameter status on a volume root. The walk refuses
+	// a parent that its own handle does not report as a directory instead.
 	options := uint32(
 		windows.FILE_OPEN_REPARSE_POINT | windows.FILE_OPEN_NO_RECALL | windows.FILE_SYNCHRONOUS_IO_NONALERT,
 	)

@@ -82,6 +82,18 @@ func (s *lookupNativeSuite) TestAMissingDirectoryInThePathIsMissing() {
 	s.Equal(LookupMissing, result.ReasonCode)
 }
 
+func (s *lookupNativeSuite) TestTheVolumeRootItselfIsInspectedNotDeferred() {
+	volume := filepath.VolumeName(s.root) + `\`
+
+	result, err := s.environment("").Lookup(context.Background(), LookupRequest{
+		Command: testDocker, ReviewedLocations: []string{volume},
+	})
+
+	s.Require().NoError(err)
+	s.Require().Len(result.Candidates, 1)
+	s.Equal(FileNonregular, result.Candidates[0].State)
+}
+
 func (s *lookupNativeSuite) TestOnlyDefiniteOpenStatusesAreMissingOrInaccessible() {
 	for name, want := range map[string]struct {
 		err   error
