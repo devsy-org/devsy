@@ -198,6 +198,89 @@ func (s *lookupNativeSuite) TestALinkedFinalFileIsDeferredNotFollowed() {
 	s.Nil(result.Candidates[0].Identity)
 }
 
+func (s *lookupNativeSuite) TestAShortProgramFilesNameResolvesToTheLongSpelling() {
+	programFiles := os.Getenv("ProgramFiles")
+	if programFiles == "" {
+		s.T().Skip("ProgramFiles is not set")
+	}
+	short := s.shortPath(programFiles)
+	if !strings.EqualFold(filepath.Base(short), "PROGRA~1") {
+		s.T().Skipf("no PROGRA~1 short name here: %s", short)
+	}
+	lexical := filepath.Join(short, "Common Files")
+
+	result, err := s.environment("").Lookup(context.Background(), LookupRequest{
+		Command: testDocker, ReviewedLocations: []string{lexical},
+	})
+
+	s.Require().NoError(err)
+	s.Require().Len(result.Candidates, 1)
+	candidate := result.Candidates[0]
+	s.Equal(lexical, candidate.LexicalPath)
+	s.Equal(FileNonregular, candidate.State)
+	s.True(
+		strings.EqualFold(filepath.Join(programFiles, "Common Files"), candidate.ResolvedPath),
+		candidate.ResolvedPath,
+	)
+}
+
+func (s *lookupNativeSuite) TestAShortTemporaryPathIsInspectedAndResolved() {
+	long := s.write(filepath.Join(s.root, "Long Directory Name", "docker.exe"))
+	short := s.shortFile(long)
+	environment := s.environment("")
+
+	result, err := environment.Lookup(context.Background(), LookupRequest{
+		Command: testDocker, ReviewedLocations: []string{short},
+	})
+
+	s.Require().NoError(err)
+	s.Require().Len(result.Candidates, 1)
+	candidate := result.Candidates[0]
+	s.Equal(short, candidate.LexicalPath)
+	s.Equal(FileExecutable, candidate.State)
+	s.True(strings.EqualFold(long, candidate.ResolvedPath), candidate.ResolvedPath)
+	s.Require().NotNil(candidate.Identity)
+}
+
+func (s *lookupNativeSuite) TestAReparsePointUnderAShortNameIsDeferred() {
+	target := filepath.Dir(s.write(filepath.Join(s.root, "real", "docker.exe")))
+	junction := filepath.Join(s.root, "Long Junction Name")
+	out, err := exec.Command("cmd", "/c", "mklink", "/J", junction, target).CombinedOutput()
+	if err != nil {
+		s.T().Skipf("junctions are not available here: %v: %s", err, out)
+	}
+	short := s.shortFile(filepath.Join(junction, "docker.exe"))
+
+	result, err := s.environment("").Lookup(context.Background(), LookupRequest{
+		Command: testDocker, ReviewedLocations: []string{short},
+	})
+
+	s.Require().NoError(err)
+	s.Require().Len(result.Candidates, 1)
+	s.Equal(FileDeferred, result.Candidates[0].State)
+	s.True(result.Candidates[0].IsSymlink)
+	s.Nil(result.Candidates[0].Identity)
+}
+
+func (s *lookupNativeSuite) TestAShortNameThatDoesNotExistIsMissing() {
+	long := s.write(filepath.Join(s.root, "Long Directory Name", "docker.exe"))
+	short := s.shortFile(long)
+	volume := filepath.VolumeName(s.root) + `\`
+
+	for name, path := range map[string]string{
+		"absent short name in a real directory": filepath.Join(filepath.Dir(short), "ZZZZZZ~1.EXE"),
+		"absent short directory":                filepath.Join(volume, "ZZZZZZ~1", "docker.exe"),
+	} {
+		result, err := s.environment("").Lookup(context.Background(), LookupRequest{
+			Command: testDocker, ReviewedLocations: []string{path},
+		})
+
+		s.Require().NoError(err, name)
+		s.Empty(result.Candidates, name)
+		s.Equal(LookupMissing, result.ReasonCode, name)
+	}
+}
+
 func (s *lookupNativeSuite) TestAFileInTheMiddleOfThePathIsMissing() {
 	file := s.write(filepath.Join(s.root, "plain", "file"))
 
@@ -264,6 +347,27 @@ func (s *lookupNativeSuite) TestACanceledContextStopsBeforeAnyMetadata() {
 	_, err := s.environment(s.root).Lookup(ctx, LookupRequest{Command: testDocker})
 
 	s.Require().ErrorIs(err, context.Canceled)
+}
+
+// shortFile returns the 8.3 spelling of an existing path, and skips the test
+// on a volume that does not make short names.
+func (s *lookupNativeSuite) shortFile(path string) string {
+	short := s.shortPath(path)
+	if !strings.Contains(short, "~") {
+		s.T().Skipf("this volume has no short names: %s", short)
+	}
+	return short
+}
+
+func (s *lookupNativeSuite) shortPath(path string) string {
+	pointer, err := windows.UTF16PtrFromString(path)
+	s.Require().NoError(err)
+	size, err := windows.GetShortPathName(pointer, nil, 0)
+	s.Require().NoError(err)
+	buffer := make([]uint16, size)
+	size, err = windows.GetShortPathName(pointer, &buffer[0], size)
+	s.Require().NoError(err)
+	return windows.UTF16ToString(buffer[:size])
 }
 
 func (s *lookupNativeSuite) write(path string) string {
