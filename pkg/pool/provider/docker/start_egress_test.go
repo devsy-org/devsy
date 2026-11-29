@@ -14,36 +14,52 @@ func (s *ProviderSuite) TestStartVerifiesRunningSidecarNetworkSet() {
 		name           string
 		alreadyRunning bool
 		alter          endpointEdit
+		alterBridge    bool
 	}{
 		{name: "expected set", alreadyRunning: true},
 		{name: "extra network on running sidecar", alreadyRunning: true, alter: addForeignEndpoint},
 		{name: "extra network after start", alter: addForeignEndpoint},
 		{name: "missing session network", alreadyRunning: true, alter: removeSessionEndpoint},
-		{name: "foreign name with session ID", alreadyRunning: true, alter: renameSessionEndpoint},
+		{name: "foreign name with session ID", alreadyRunning: true, alter: renameEndpoint},
+		{name: "wrong bridge ID", alreadyRunning: true, alter: replaceEndpointID, alterBridge: true},
+		{name: "missing bridge name with bridge ID", alreadyRunning: true, alter: renameEndpoint, alterBridge: true},
+		{name: "wrong session ID", alreadyRunning: true, alter: replaceEndpointID},
 	} {
 		s.Run(tc.name, func() {
 			s.SetupTest()
-			s.assertStartWithSidecarNetworks(tc.alreadyRunning, tc.alter)
+			s.assertStartWithSidecarNetworks(tc.alreadyRunning, tc.alter, tc.alterBridge)
 		})
 	}
 }
 
 type endpointEdit func(map[string]containerEndpoint, string)
 
+const foreignEndpointName = "foreign-network"
+
 func addForeignEndpoint(nets map[string]containerEndpoint, _ string) {
-	nets["foreign-network"] = containerEndpoint{NetworkID: strings.Repeat("f", idLength)}
+	replaceEndpointID(nets, foreignEndpointName)
 }
 
 func removeSessionEndpoint(nets map[string]containerEndpoint, name string) {
 	delete(nets, name)
 }
 
-func renameSessionEndpoint(nets map[string]containerEndpoint, name string) {
-	nets["foreign-network"] = nets[name]
+func renameEndpoint(nets map[string]containerEndpoint, name string) {
+	nets[foreignEndpointName] = nets[name]
 	delete(nets, name)
 }
 
-func (s *ProviderSuite) assertStartWithSidecarNetworks(alreadyRunning bool, alter endpointEdit) {
+func replaceEndpointID(nets map[string]containerEndpoint, name string) {
+	endpoint := nets[name]
+	endpoint.NetworkID = strings.Repeat("f", idLength)
+	nets[name] = endpoint
+}
+
+func (s *ProviderSuite) assertStartWithSidecarNetworks(
+	alreadyRunning bool,
+	alter endpointEdit,
+	alterBridge bool,
+) {
 	s.T().Helper()
 	ctx, spec := s.T().Context(), s.readyEgressSpec()
 	s.p.waitReady = readyImmediately
@@ -54,6 +70,9 @@ func (s *ProviderSuite) assertStartWithSidecarNetworks(alreadyRunning bool, alte
 	if alreadyRunning {
 		_, err := s.d.Run(ctx, nounContainer, verbStart, "--", enforcer.id)
 		s.Require().NoError(err)
+	}
+	if alterBridge {
+		name = bridgeName(spec.Pool)
 	}
 	if alter != nil {
 		s.p.docker = s.editedSidecarInspect(enforcer.id, name, alter)
@@ -66,8 +85,9 @@ func (s *ProviderSuite) assertStartWithSidecarNetworks(alreadyRunning bool, alte
 		return
 	}
 	s.Require().ErrorIs(err, provider.ErrEnforcerUnavailable)
-	s.NotContains(err.Error(), "foreign-network")
+	s.NotContains(err.Error(), foreignEndpointName)
 	s.NotContains(err.Error(), strings.Repeat("f", idLength))
+	s.NotContains(err.Error(), enforcer.outbound)
 	s.assertNoWorkspaceCreate(spec.Session)
 	for _, args := range s.d.commands()[before:] {
 		if args[0] == nounContainer && args[1] == verbStart {
