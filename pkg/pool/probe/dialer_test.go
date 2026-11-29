@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
 	"syscall"
 	"testing"
 	"time"
@@ -16,6 +17,8 @@ import (
 )
 
 const (
+	dialOp            = "dial"
+	readOp            = "read"
 	loopback          = "127.0.0.1:0"
 	publicDNSQuestion = "example.com."
 )
@@ -86,8 +89,8 @@ func (s *DialerSuite) TestNetworkErrorClassification() {
 		"socket deadline":     {os.ErrDeadlineExceeded, Blocked},
 		"canceled":            {context.Canceled, Error},
 		"unknown":             {errors.New("network error"), Error},
-		"wrapped host":        {&net.OpError{Op: "dial", Err: syscall.EHOSTUNREACH}, Blocked},
-		"wrapped refusal":     {&net.OpError{Op: "read", Err: syscall.ECONNREFUSED}, Error},
+		"wrapped host":        {&net.OpError{Op: dialOp, Err: syscall.EHOSTUNREACH}, Blocked},
+		"wrapped refusal":     {&net.OpError{Op: readOp, Err: syscall.ECONNREFUSED}, Error},
 	}
 	for name, tt := range tests {
 		s.Run(name, func() {
@@ -96,14 +99,61 @@ func (s *DialerSuite) TestNetworkErrorClassification() {
 	}
 }
 
-func (s *DialerSuite) TestSocketCloseUsesContextOutcome() {
+func (s *DialerSuite) TestClassifiesErrorsAfterDeadline() {
+	expired, stop := context.WithDeadline(s.T().Context(), time.Now().Add(-time.Second))
+	defer stop()
+	tests := map[string]struct {
+		err  error
+		want string
+	}{
+		"tcp refusal":     {&net.OpError{Op: dialOp, Net: "tcp", Err: syscall.ECONNREFUSED}, Error},
+		"udp refusal":     {&net.OpError{Op: readOp, Net: "udp", Err: syscall.ECONNREFUSED}, Error},
+		"reset":           {syscall.ECONNRESET, Error},
+		"permission":      {syscall.EPERM, Error},
+		"open file limit": {syscall.EMFILE, Error},
+		"unexpected":      {errors.New("unexpected socket failure"), Error},
+		"no route":        {&net.OpError{Op: dialOp, Err: syscall.ENETUNREACH}, Blocked},
+		"closed socket":   {&net.OpError{Op: readOp, Err: net.ErrClosed}, Blocked},
+		"closed file":     {os.ErrClosed, Blocked},
+	}
+	for name, tt := range tests {
+		s.Run(name, func() {
+			s.Equal(tt.want, classifyNetworkError(expired, tt.err))
+		})
+	}
+}
+
+func (s *DialerSuite) TestCanceledContextDoesNotOverrideOperationError() {
 	ctx, cancel := context.WithCancel(s.T().Context())
 	cancel()
 	s.Equal(Error, classifyNetworkError(ctx, net.ErrClosed))
+	s.Equal(Error, classifyNetworkError(ctx, os.ErrClosed))
+	s.Equal(Blocked, classifyNetworkError(ctx, os.ErrDeadlineExceeded))
+	s.Equal(Blocked, classifyNetworkError(ctx, context.DeadlineExceeded))
+}
 
-	expired, stop := context.WithDeadline(s.T().Context(), time.Now().Add(-time.Second))
+func (s *DialerSuite) TestLoopbackRefusalSurvivesDeadline() {
+	listener, err := (&net.ListenConfig{}).Listen(s.T().Context(), "tcp4", loopback)
+	s.Require().NoError(err)
+	target := listener.Addr().String()
+	s.Require().NoError(listener.Close())
+
+	ctx, stop := context.WithTimeout(s.T().Context(), 250*time.Millisecond)
 	defer stop()
-	s.Equal(Blocked, classifyNetworkError(expired, net.ErrClosed))
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp4", target)
+	if conn != nil {
+		_ = conn.Close()
+	}
+	var socketError *net.OpError
+	s.Require().ErrorAs(err, &socketError)
+	s.Require().False(socketError.Timeout())
+	if runtime.GOOS != "windows" {
+		s.Require().ErrorIs(err, syscall.ECONNREFUSED)
+	}
+	s.Require().NoError(ctx.Err(), "capture the refusal before the deadline")
+	<-ctx.Done()
+	s.Require().ErrorIs(ctx.Err(), context.DeadlineExceeded)
+	s.Equal(Error, classifyNetworkError(ctx, err))
 }
 
 func (s *DialerSuite) TestDNSDistinguishesNoReplyFromInvalidDatagrams() {

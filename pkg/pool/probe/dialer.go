@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
 	"sync"
 	"syscall"
 	"time"
@@ -128,17 +129,20 @@ func exchangeDNS(ctx context.Context, target netip.AddrPort, packet []byte) ([]b
 }
 
 func classifyNetworkError(ctx context.Context, err error) string {
-	switch ctx.Err() {
-	case context.Canceled:
-		return Error
-	case context.DeadlineExceeded:
+	switch {
+	case errors.Is(err, syscall.ENETUNREACH),
+		errors.Is(err, syscall.EHOSTUNREACH),
+		errors.Is(err, context.DeadlineExceeded):
 		return Blocked
 	}
 	if timeout, ok := errors.AsType[net.Error](err); ok && timeout.Timeout() {
 		return Blocked
 	}
-	if errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH) {
-		return Blocked
+	// The callback can close the socket before its I/O deadline error surfaces.
+	if errors.Is(err, net.ErrClosed) || errors.Is(err, os.ErrClosed) {
+		if ctx.Err() == context.DeadlineExceeded {
+			return Blocked
+		}
 	}
 	return Error
 }
