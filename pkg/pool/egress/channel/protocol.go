@@ -200,13 +200,13 @@ func decodeLine(l line) (Event, error) {
 }
 
 func decodeReady(l line) (Event, error) {
-	switch {
-	case l == (line{Kind: kindReady, Proto: readyProtocol}):
-		return Event{Kind: KindReady}, nil
-	case l == (line{Kind: kindReady, Proto: l.Proto}):
+	if l != (line{Kind: kindReady, Proto: l.Proto}) {
+		return Event{}, errInvalid
+	}
+	if l.Proto != readyProtocol {
 		return Event{}, errVersion
 	}
-	return Event{}, errInvalid
+	return Event{Kind: KindReady}, nil
 }
 
 func decodeDeny(l line) (Event, error) {
