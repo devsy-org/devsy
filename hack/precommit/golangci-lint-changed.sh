@@ -51,23 +51,31 @@ if ! go list -test -export -f '{{.ImportPath}}' ./... >/dev/null; then
     exit 1
 fi
 
+# golangci-lint exits 7 when a staged package has no Go files for this platform,
+# for example when every file is excluded by a build tag, and then reports
+# "0 issues" for the other staged packages too. Lint only the staged directories
+# that go list returns for this platform.
+buildable=$(go list -f '{{.Dir}}' ./...)
 packages=()
 while IFS= read -r dir; do
-    packages+=("$dir")
+    rel=${dir#./}
+    abs=$PWD/$rel
+    [[ $rel == . ]] && abs=$PWD
+    if grep -Fxq -- "$abs" <<<"$buildable"; then
+        packages+=("$dir")
+    else
+        echo "skipping $dir: no Go files for this platform" >&2
+    fi
 done < <(printf '%s\n' "${dirs[@]}" | sort -u)
 
-# golangci-lint exits 7 when the packages have no Go files for this platform,
-# for example when every file in a directory is excluded by a build tag.
-status=0
-golangci-lint run \
+if [[ ${#packages[@]} -eq 0 ]]; then
+    exit 0
+fi
+
+exec golangci-lint run \
     --allow-parallel-runners \
     --concurrency "$workers" \
     --new-from-rev HEAD \
     --fix \
     ${flags[@]+"${flags[@]}"} \
-    "${packages[@]}" || status=$?
-if [[ $status -eq 7 ]]; then
-    echo "golangci-lint found no Go files to analyze in the staged packages" >&2
-    status=0
-fi
-exit "$status"
+    "${packages[@]}"

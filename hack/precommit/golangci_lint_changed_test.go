@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -30,6 +31,7 @@ type fixture struct {
 	t    *testing.T
 	real string
 	link string
+	env  []string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -51,8 +53,7 @@ func newFixture(t *testing.T) *fixture {
 	f.write(userFile, userSource)
 	f.write(taggedFile, taggedSrc)
 	f.git("init", "-q")
-	f.git("add", "-A")
-	f.git("commit", "-q", "-m", "base")
+	f.commit("base")
 	return f
 }
 
@@ -79,11 +80,23 @@ func (f *fixture) git(args ...string) {
 // runHook runs the hook from the symlinked path and returns its exit code and output.
 func (f *fixture) runHook(files ...string) (int, string) {
 	f.t.Helper()
+	return f.runHookIn(f.link, files...)
+}
+
+// runHookIn runs the hook with dir as the working directory and as PWD.
+func (f *fixture) runHookIn(dir string, files ...string) (int, string) {
+	f.t.Helper()
 	script, err := filepath.Abs(hookScript)
 	require.NoError(f.t, err)
 	cmd := exec.Command("bash", append([]string{script}, files...)...)
-	cmd.Dir = f.link
-	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOTOOLCHAIN=local")
+	cmd.Dir = dir
+	cmd.Env = append(
+		withoutPWD(os.Environ()),
+		"PWD="+dir,
+		"GOFLAGS=-mod=mod",
+		"GOTOOLCHAIN=local",
+	)
+	cmd.Env = append(cmd.Env, f.env...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err = cmd.Run()
@@ -93,6 +106,36 @@ func (f *fixture) runHook(files ...string) (int, string) {
 	exit, ok := err.(*exec.ExitError)
 	require.True(f.t, ok, err)
 	return exit.ExitCode(), out.String()
+}
+
+// withoutPWD drops the inherited PWD. A PWD that does not name the working
+// directory is ignored by the shell, which would hide the symlinked path.
+func withoutPWD(env []string) []string {
+	kept := make([]string, 0, len(env))
+	for _, entry := range env {
+		if !strings.HasPrefix(entry, "PWD=") {
+			kept = append(kept, entry)
+		}
+	}
+	return kept
+}
+
+// useFakeLinter puts a golangci-lint on PATH that records its arguments, and
+// returns the file they are written to.
+func (f *fixture) useFakeLinter() string {
+	f.t.Helper()
+	bin := f.t.TempDir()
+	argsFile := filepath.Join(bin, "args")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + argsFile + "'\n"
+	require.NoError(f.t, os.WriteFile(filepath.Join(bin, "golangci-lint"), []byte(script), 0o700))
+	f.env = append(f.env, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return argsFile
+}
+
+func (f *fixture) commit(message string) {
+	f.t.Helper()
+	f.git("add", "-A")
+	f.git("commit", "-q", "-m", message)
 }
 
 func requireLinter(t *testing.T) {
@@ -132,8 +175,7 @@ func TestHookFailsWhenADependentTestFileBreaks(t *testing.T) {
 		"user/user_test.go",
 		userTestSource,
 	)
-	f.git("add", "-A")
-	f.git("commit", "-q", "-m", "test")
+	f.commit("test")
 	f.write(libFile, "package lib\n")
 	f.write(userFile, "package user\n")
 
@@ -161,6 +203,64 @@ func TestHookIgnoresADirectoryExcludedByBuildTags(t *testing.T) {
 	code, out := f.runHook(taggedFile)
 
 	require.Zero(t, code, out)
+}
+
+func TestHookStillLintsOtherPackagesWhenAStagedDirectoryIsExcludedByBuildTags(t *testing.T) {
+	requireLinter(t)
+	f := newFixture(t)
+	f.write(libFile, errcheckSrc)
+	f.write(taggedFile, taggedSrc+"\n// touched\n")
+
+	code, out := f.runHookIn(f.real, libFile, taggedFile)
+
+	require.NotZero(t, code, "the excluded directory must not hide the issue in lib: %s", out)
+	require.Contains(t, out, "errcheck")
+}
+
+func TestHookPassesOnlyBuildablePackagesToTheLinter(t *testing.T) {
+	f := newFixture(t)
+	argsFile := f.useFakeLinter()
+	f.write(libFile, libSource+"\n// touched\n")
+	f.write(taggedFile, taggedSrc+"\n// touched\n")
+
+	code, out := f.runHook(libFile, taggedFile)
+
+	require.Zero(t, code, out)
+	args, err := os.ReadFile(argsFile)
+	require.NoError(t, err)
+	require.Contains(t, string(args), "./lib\n")
+	require.NotContains(
+		t,
+		string(args),
+		"tagged",
+		"a directory with no Go files for this platform must not reach the linter",
+	)
+}
+
+func TestHookSkipsTheLinterWhenNoStagedPackageBuilds(t *testing.T) {
+	f := newFixture(t)
+	argsFile := f.useFakeLinter()
+	f.write(taggedFile, taggedSrc+"\n// touched\n")
+
+	code, out := f.runHook(taggedFile)
+
+	require.Zero(t, code, out)
+	require.NoFileExists(t, argsFile)
+}
+
+func TestHookIgnoresIssuesOnLinesThatDidNotChange(t *testing.T) {
+	requireLinter(t)
+	f := newFixture(t)
+	f.write(libFile, errcheckSrc)
+	f.commit("an old issue")
+	f.write(
+		libFile,
+		errcheckSrc+"\n// Another is a new, correct function.\nfunc Another() int { return 2 }\n",
+	)
+
+	code, out := f.runHook(libFile)
+
+	require.Zero(t, code, "only issues on changed lines count: %s", out)
 }
 
 func TestHookSkipsFilesOutsideTheRootModule(t *testing.T) {
