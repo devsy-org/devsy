@@ -71,7 +71,7 @@ var allowedEffectSelectors = map[string][]string{
 		"UTF16ToString",
 	},
 	"io/fs":                          {"ErrNotExist", "ErrPermission", "FileInfo"},
-	"golang.org/x/text/unicode/norm": {"NFC"},
+	"golang.org/x/text/unicode/norm": {"NFC", "NFKC"},
 	"io":                             {"EOF"},
 	"fmt":                            {"Errorf"},
 	"bytes":                          {"NewReader"},

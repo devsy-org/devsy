@@ -3,6 +3,7 @@
 package channel
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -130,7 +132,7 @@ func (s *ServerSuite) TestManyRefusedConnectionsAreClosedAndLeaveNothingTracked(
 		held = append(held, s.dial(env))
 	}
 	for _, c := range held {
-		s.write(c, `{"t":"ready"}`+"\n")
+		s.write(c, string(encodeReady()))
 	}
 	const extra = 40
 	for range extra {
@@ -179,7 +181,7 @@ func (s *ServerSuite) TestIdleConnectionsAreClosedAndTheirSlotsReused() {
 	c, err := net.Dial("unix", path)
 	s.Require().NoError(err)
 	s.T().Cleanup(func() { _ = c.Close() })
-	_, err = c.Write([]byte(`{"t":"allow","host":"a.example.com","port":443}` + "\n"))
+	_, err = c.Write([]byte(`{"t":"allow","host":"a.example.com","port":443,"seq":1}` + "\n"))
 	s.Require().NoError(err)
 	s.Eventually(func() bool {
 		_, a := sink.counts()
@@ -196,9 +198,9 @@ func (s *ServerSuite) TestEventsReachTheSinkAndReadyIsReported() {
 		s.Fail("ready before the sidecar said so")
 	default:
 	}
-	s.write(conn, `{"t":"ready"}`+"\n")
+	s.write(conn, string(encodeReady()))
 	s.write(conn, `{"t":"deny","host":"a.example.com","port":443,"reason":"not_allowed"}`+"\n")
-	s.write(conn, `{"t":"allow","host":"b.example.com","port":443,"rule":1}`+"\n")
+	s.write(conn, `{"t":"allow","host":"b.example.com","port":443,"rule":1,"seq":1}`+"\n")
 	s.waitCounts(env, 1, 1)
 	select {
 	case <-env.server.Ready():
@@ -211,17 +213,55 @@ func (s *ServerSuite) TestEventsReachTheSinkAndReadyIsReported() {
 	s.Equal(ServerStats{Events: 2}, env.server.Stats())
 }
 
+func (s *ServerSuite) TestReadyRequiresCurrentProtocol() {
+	for name, ready := range map[string]string{
+		"missing_version":   readyWithoutVersion,
+		"different_version": readyWrongVersion,
+	} {
+		s.Run(name, func() {
+			env := s.start()
+			conn := s.dial(env)
+			s.write(conn, ready+"\n")
+			s.write(conn, `{"t":"allow","host":"old.example.com","port":443}`+"\n")
+
+			// A valid ack proves the server processed both preceding lines.
+			s.writeProbeAllow(conn)
+			select {
+			case <-env.server.Ready():
+				s.FailNow("incompatible ready marked the pool ready")
+			default:
+			}
+			s.Equal(ServerStats{Events: 1, Invalid: 2}, env.server.Stats())
+			s.waitCounts(env, 0, 1)
+		})
+	}
+}
+
+func (s *ServerSuite) TestCurrentProtocolReportsReadyOnce() {
+	env := s.start()
+	conn := s.dial(env)
+	s.write(conn, string(encodeReady())+string(encodeReady()))
+	s.writeProbeAllow(conn)
+	select {
+	case <-env.server.Ready():
+	default:
+		s.FailNow("compatible ready did not mark the pool ready")
+	}
+	s.Equal(ServerStats{Events: 1}, env.server.Stats())
+}
+
 func (s *ServerSuite) TestBadLinesAreCountedAndTheStreamGoesOn() {
 	env := s.start()
 	conn := s.dial(env)
 	huge := strings.Repeat("a", 5*MaxLine)
 	s.write(conn, "garbage\n")
-	s.write(conn, `{"t":"allow","host":"a.example.com","port":443,"session":"x"}`+"\n")
+	s.write(conn, `{"t":"allow","host":"a.example.com","port":443,"session":"x","seq":1}`+"\n")
+	s.write(conn, string(encodeAck(1, true)))
 	s.write(conn, huge+"\n")
-	s.write(conn, `{"t":"allow","host":"c.example.com","port":443}`+"\n")
+	s.write(conn, `{"t":"allow","host":"c.example.com","port":443,"seq":1}`+"\n")
 	s.waitCounts(env, 0, 1)
 	st := env.server.Stats()
-	s.Equal(2, st.Invalid)
+	s.Equal(3, st.Invalid)
 	s.Equal(1, st.Oversized)
 	s.Equal(1, st.Events)
 }
@@ -229,9 +269,19 @@ func (s *ServerSuite) TestBadLinesAreCountedAndTheStreamGoesOn() {
 func (s *ServerSuite) TestALineWithoutANewlineIsNeverDelivered() {
 	env := s.start()
 	conn := s.dial(env)
-	s.write(conn, `{"t":"allow","host":"a.example.com","port":443}`)
+	s.write(conn, string(encodeReady()))
+	select {
+	case <-env.server.Ready():
+	case <-time.After(waitFor):
+		s.FailNow("ready was not reported")
+	}
+	s.write(conn, `{"t":"allow","host":"a.example.com","port":443,"seq":1}`)
 	s.Require().NoError(conn.Close())
-	time.Sleep(50 * time.Millisecond)
+	s.Eventually(func() bool {
+		env.server.mu.Lock()
+		defer env.server.mu.Unlock()
+		return len(env.server.conns) == 0
+	}, waitFor, waitTick)
 	d, a := env.sink.counts()
 	s.Zero(d + a)
 }
@@ -243,7 +293,7 @@ func (s *ServerSuite) TestOnlyMaxConnsReadersRunAtOnce() {
 		conns = append(conns, s.dial(env))
 	}
 	for _, c := range conns {
-		s.write(c, `{"t":"ready"}`+"\n")
+		s.write(c, string(encodeReady()))
 	}
 	extra := s.dial(env)
 	s.Eventually(func() bool { return env.server.Stats().Refused == 1 }, waitFor, waitTick)
@@ -252,26 +302,35 @@ func (s *ServerSuite) TestOnlyMaxConnsReadersRunAtOnce() {
 	s.Error(err, "the refused connection is closed")
 
 	s.Require().NoError(conns[0].Close())
-	s.Eventually(func() bool {
-		c, err := net.Dial("unix", env.path)
-		if err != nil {
-			return false
-		}
-		defer func() { _ = c.Close() }()
-		_, err = c.Write([]byte(`{"t":"allow","host":"d.example.com","port":443}` + "\n"))
-		return err == nil && func() bool {
-			time.Sleep(20 * time.Millisecond)
-			_, a := env.sink.counts()
-			return a == 1
-		}()
-	}, waitFor, 50*time.Millisecond, "a freed slot is reused")
+	s.Require().Eventually(func() bool { return probeAllowAck(env.path) }, waitFor, waitTick)
+}
+
+func probeAllowAck(path string) bool {
+	conn, err := net.DialTimeout("unix", path, 100*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = conn.Close() }()
+	deadline := time.Now().Add(100 * time.Millisecond)
+	raw := []byte(`{"t":"allow","host":"d.example.com","port":443,"seq":1}` + "\n")
+	if err := writeLine(conn, raw, deadline); err != nil {
+		return false
+	}
+	if err := conn.SetReadDeadline(deadline); err != nil {
+		return false
+	}
+	reply, err := bufio.NewReader(conn).ReadSlice('\n')
+	return err == nil && string(reply) == string(encodeAck(1, true))
 }
 
 func (s *ServerSuite) TestStopDeliversWhatWasAlreadySentAndEndsIdleReaders() {
 	env := s.start()
 	conn := s.dial(env)
-	for range 50 {
-		s.write(conn, `{"t":"allow","host":"a.example.com","port":443}`+"\n")
+	for i := range 50 {
+		s.write(
+			conn,
+			fmt.Sprintf(`{"t":"allow","host":"a.example.com","port":443,"seq":%d}`+"\n", i+1),
+		)
 	}
 	start := time.Now()
 	stopped := make(chan struct{})
@@ -287,6 +346,82 @@ func (s *ServerSuite) TestStopDeliversWhatWasAlreadySentAndEndsIdleReaders() {
 	s.Less(time.Since(start), drainWait+time.Second)
 	_, a := env.sink.counts()
 	s.Equal(50, a)
+}
+
+type gatedSink struct {
+	entered chan struct{}
+	release chan struct{}
+	decided atomic.Bool
+	accept  bool
+	ctx     context.Context
+}
+
+func (*gatedSink) Denied(egress.Denial) {}
+
+func (g *gatedSink) Allowed(egress.Allow) bool {
+	close(g.entered)
+	select {
+	case <-g.release:
+		g.decided.Store(true)
+		return g.accept
+	case <-g.ctx.Done():
+		return false
+	}
+}
+
+type ackWriteProbe struct {
+	net.Conn
+	attempt chan bool
+	sink    *gatedSink
+}
+
+func (c *ackWriteProbe) Write(raw []byte) (int, error) {
+	c.attempt <- c.sink.decided.Load()
+	return c.Conn.Write(raw)
+}
+
+func (s *ServerSuite) TestAckWaitsForSinkVerdict() {
+	for _, accept := range []bool{true, false} {
+		s.Run(fmt.Sprintf("accepted=%t", accept), func() {
+			sink := &gatedSink{
+				entered: make(chan struct{}), release: make(chan struct{}),
+				ctx: s.T().Context(), accept: accept,
+			}
+			server, err := NewServer(sink, nil)
+			s.Require().NoError(err)
+			local, peer := net.Pipe()
+			s.T().Cleanup(func() { _ = peer.Close() })
+			s.Require().NoError(peer.SetDeadline(time.Now().Add(waitFor)))
+			probe := &ackWriteProbe{Conn: local, attempt: make(chan bool, 1), sink: sink}
+			go server.read(probe)
+
+			s.write(peer, `{"t":"allow","host":"a.example.com","port":443,"seq":1}`+"\n")
+			s.releaseSink(sink, probe.attempt)
+			raw, err := bufio.NewReader(peer).ReadBytes('\n')
+			s.Require().NoError(err)
+			s.True(<-probe.attempt, "ack was written before the verdict")
+			ev, err := Decode(raw)
+			s.Require().NoError(err)
+			s.Equal(Event{Kind: KindAck, Seq: 1, Accepted: accept}, ev)
+		})
+	}
+}
+
+func (s *ServerSuite) releaseSink(sink *gatedSink, attempt <-chan bool) {
+	s.T().Helper()
+	select {
+	case <-sink.entered:
+	case <-attempt:
+		s.FailNow("ack was written before the sink ran")
+	case <-time.After(waitFor):
+		s.FailNow("the sink was not called")
+	}
+	select {
+	case <-attempt:
+		s.FailNow("ack was written while the sink was blocked")
+	default:
+		close(sink.release)
+	}
 }
 
 func (s *ServerSuite) start() *serverEnv {
@@ -311,8 +446,14 @@ func startServer(t *testing.T, path string) *serverEnv {
 
 func startServerFor(t *testing.T, path string, sink Sink) *serverEnv {
 	t.Helper()
+	return startServerWithIdle(t, path, sink, defaultIdle)
+}
+
+func startServerWithIdle(t *testing.T, path string, sink Sink, idle time.Duration) *serverEnv {
+	t.Helper()
 	srv, err := NewServer(sink, nil)
 	require.NoError(t, err)
+	srv.idle = idle
 	ln, err := Listen(path)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -343,6 +484,15 @@ func (s *ServerSuite) dial(env *serverEnv) net.Conn {
 func (s *ServerSuite) write(conn net.Conn, line string) {
 	_, err := conn.Write([]byte(line))
 	s.Require().NoError(err)
+}
+
+func (s *ServerSuite) writeProbeAllow(conn net.Conn) {
+	s.T().Helper()
+	s.Require().NoError(conn.SetDeadline(time.Now().Add(waitFor)))
+	s.write(conn, `{"t":"allow","host":"probe.example.com","port":443,"seq":1}`+"\n")
+	raw, err := bufio.NewReader(conn).ReadBytes('\n')
+	s.Require().NoError(err)
+	s.Equal(encodeAck(1, true), raw)
 }
 
 func (s *ServerSuite) waitCounts(env *serverEnv, denials, allows int) {
