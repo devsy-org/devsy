@@ -96,6 +96,39 @@ func TestHubCompatibleReadyAfterAMismatchWins(t *testing.T) {
 	require.NoError(t, hub.Wait(ctx, "swap"))
 }
 
+func TestHubMismatchOnAStoppedChannelReportsTheStop(t *testing.T) {
+	hub := NewHub(nil)
+	ch, err := hub.Open("stopped", filepath.Join(shortDir(t), "ready.sock"), &sinkStub{})
+	require.NoError(t, err)
+	sendHubReady(t, ch.Socket(), readyWrongVersion)
+	require.Eventually(t, func() bool {
+		select {
+		case <-ch.server.Mismatch():
+			return true
+		default:
+			return false
+		}
+	}, waitFor, waitTick)
+	var mismatch *MismatchError
+	require.ErrorAs(t, ch.mismatchResult(), &mismatch)
+	require.NoError(t, ch.Close())
+	require.ErrorIs(t, ch.mismatchResult(), errChannelStopped)
+	require.NotErrorIs(t, ch.mismatchResult(), ErrProtocolMismatch)
+}
+
+func TestMismatchErrorIsAFreshCopyPerWaiter(t *testing.T) {
+	srv, err := NewServer(&sinkStub{}, nil)
+	require.NoError(t, err)
+	ready := false
+	srv.dispatch([]byte(readyWrongVersion), &ready)
+	first, ok := srv.mismatchError().(*MismatchError)
+	require.True(t, ok)
+	first.Sidecar = 99
+	second, ok := srv.mismatchError().(*MismatchError)
+	require.True(t, ok)
+	require.Equal(t, uint64(2), second.Sidecar)
+}
+
 func TestHubRejectsUnknownSession(t *testing.T) {
 	hub := NewHub(nil)
 	ctx, cancel := context.WithTimeout(t.Context(), waitFor)

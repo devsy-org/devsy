@@ -61,7 +61,7 @@ type Server struct {
 
 	mismatch     chan struct{}
 	mismatchOnce sync.Once
-	mismatchErr  error
+	mismatchWire uint64
 
 	mu       sync.Mutex
 	stats    ServerStats
@@ -163,9 +163,10 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	return acceptErr
 }
 
-// mismatchError is the *MismatchError of the first mismatch. It is set before
+// mismatchError returns a fresh *MismatchError for the first mismatch, so a
+// caller cannot change what later waiters see. The version is set before
 // Mismatch closes, so a reader that saw the close may use it.
-func (s *Server) mismatchError() error { return s.mismatchErr }
+func (s *Server) mismatchError() error { return &MismatchError{Sidecar: s.mismatchWire} }
 
 func (s *Server) start(conn net.Conn, slots chan struct{}, wg *sync.WaitGroup) {
 	select {
@@ -255,8 +256,8 @@ func skipLine(r *bufio.Reader) {
 
 func (s *Server) reportMismatch(sidecar uint64) {
 	s.mismatchOnce.Do(func() {
-		s.mismatchErr = &MismatchError{Sidecar: sidecar}
-		s.log.Warn(s.mismatchErr.Error())
+		s.mismatchWire = sidecar
+		s.log.Warn(s.mismatchError().Error())
 		close(s.mismatch)
 	})
 }

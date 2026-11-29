@@ -179,11 +179,11 @@ func (c *Channel) wait(ctx context.Context) error {
 // mismatchResult fails the wait unless a compatible sidecar has since become
 // ready, which a rolling replacement can do.
 func (c *Channel) mismatchResult() error {
+	if c.stopped() {
+		return errChannelStopped
+	}
 	select {
 	case <-c.server.Ready():
-		if c.stopped() {
-			return errChannelStopped
-		}
 		return nil
 	default:
 		return c.server.mismatchError()
