@@ -206,6 +206,34 @@ func (k *Lock) Release() error {
 	return errors.Join(k.file.Close(), k.root.Close())
 }
 
+// Dir returns the pool directory this lock owns, or "" for a nil Lock.
+func (k *Lock) Dir() string {
+	if k == nil {
+		return ""
+	}
+	return k.dir
+}
+
+// Pool returns the pool name, which is the pool directory's name, or "" for a
+// nil Lock.
+func (k *Lock) Pool() string {
+	if k == nil {
+		return ""
+	}
+	return filepath.Base(k.dir)
+}
+
+// Verify reports whether the lock is still held and the pool path still leads
+// to the locked file. A caller that acts outside the store checks it first.
+func (k *Lock) Verify() error {
+	unlock, err := k.hold()
+	if err != nil {
+		return err
+	}
+	unlock()
+	return nil
+}
+
 // hold takes the write mutex and refuses once the lock is released or the
 // pool path no longer leads to the lock file this Lock took. The caller runs
 // the returned function when its write is done.

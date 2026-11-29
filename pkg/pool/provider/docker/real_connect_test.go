@@ -56,7 +56,7 @@ func TestRealEgressConnect(t *testing.T) {
 	h.assertConnectTraffic(t, workspace, events, origin)
 	stop()
 	release()
-	restarted := New(&onceRunner{h: h}, WithStateDir(p.stateDir), WithLockDir(p.lockDir))
+	restarted := newLocked(&onceRunner{h: h}, WithStateDir(p.stateDir), WithLockDir(p.lockDir))
 	require.NoError(t, restarted.Reclaim(ctx, spec.Pool, spec.Session))
 	require.NoDirExists(t, filepath.Dir(spec.Egress.EventsSocket))
 	h.requireClean(t)

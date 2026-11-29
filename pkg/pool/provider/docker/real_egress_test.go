@@ -93,7 +93,7 @@ func TestRealEgressReadinessTimeoutReclaimsContainers(t *testing.T) {
 	require.Equal(t, kindNetwork, found[0].Kind)
 	stop()
 	release()
-	restarted := New(&onceRunner{h: h}, WithStateDir(p.stateDir), WithLockDir(p.lockDir))
+	restarted := newLocked(&onceRunner{h: h}, WithStateDir(p.stateDir), WithLockDir(p.lockDir))
 	require.NoError(t, restarted.Reclaim(ctx, spec.Pool, spec.Session))
 	require.NoDirExists(t, filepath.Dir(spec.Egress.EventsSocket))
 	h.requireClean(t)
@@ -132,7 +132,7 @@ func TestRealEgressWorkspaceIgnoresClientProxyConfig(t *testing.T) {
 	}
 	n := realSessionNetwork(t, h, spec)
 	addr := netip.MustParseAddr("172.21.0.2")
-	ordinary := h.must(t, containerCreateArgs(spec, n.ID)...)
+	ordinary := h.must(t, containerCreateArgs(spec, n.ID, testRootFor(spec.Pool))...)
 	format := "{{range .Config.Env}}{{println .}}{{end}}"
 	require.Contains(
 		t,
@@ -140,7 +140,7 @@ func TestRealEgressWorkspaceIgnoresClientProxyConfig(t *testing.T) {
 		"client-injected.test",
 	)
 	h.must(t, nounContainer, "rm", "--", ordinary)
-	args, err := egressWorkspaceCreateArgs(spec, n.ID, addr)
+	args, err := egressWorkspaceCreateArgs(spec, n.ID, testRootFor(spec.Pool), addr)
 	require.NoError(t, err)
 	workspace := h.must(t, args...)
 	env := h.must(t, nounContainer, verbInspect, flagFormat, format, "--", workspace)
@@ -156,7 +156,7 @@ func (h *realDocker) egressProvider(
 ) *Provider {
 	t.Helper()
 	root := shortEgressDir(t)
-	p := New(&onceRunner{h: h}, WithStateDir(filepath.Join(root, "s")),
+	p := newLocked(&onceRunner{h: h}, WithStateDir(filepath.Join(root, "s")),
 		WithLockDir(filepath.Join(root, "locks")), WithEgressReadiness(wait))
 	return p
 }

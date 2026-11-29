@@ -21,7 +21,10 @@ func TestMain(m *testing.M) {
 	if os.Getenv(helperEnv) != "" {
 		os.Exit(fakeDocker(os.Args[1:]))
 	}
-	os.Exit(m.Run())
+	setupSharedLocks()
+	code := m.Run()
+	teardownSharedLocks()
+	os.Exit(code)
 }
 
 func write(f *os.File, s string) {

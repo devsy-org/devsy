@@ -34,7 +34,7 @@ func TestContractAgainstRealDocker(t *testing.T) {
 		New: func(t *testing.T) provider.Provider {
 			hook := &onceRunner{h: h}
 			t.Cleanup(func() { h.purge(t) })
-			return &realProvider{Provider: New(hook), hook: hook}
+			return &realProvider{Provider: newLocked(hook), hook: hook}
 		},
 		Seed: func(t *testing.T, _ provider.Provider, r provider.Resource) { h.seed(t, r) },
 		OnNextCall: func(_ *testing.T, p provider.Provider, fn func()) {
@@ -62,7 +62,7 @@ func TestRepeatStartLeavesARunningContainerAloneOnRealDocker(t *testing.T) {
 	h.must(t, nounContainer, verbCreate, "--name", resourcePrefix+id+"-workspace",
 		"--label", provider.LabelPool+"="+pool, "--label", provider.LabelSession+"="+id,
 		"--network", "none", "--", providertest.Image, "sleep", "300")
-	p := New(&onceRunner{h: h})
+	p := newLocked(&onceRunner{h: h})
 	if err := p.Start(t.Context(), pool, id); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestRepeatStartLeavesARunningContainerAloneOnRealDocker(t *testing.T) {
 // the container has run after Start, and not before.
 func TestStartRunsTheWorkspaceOnRealDocker(t *testing.T) {
 	h := newRealDocker(t)
-	p := New(&onceRunner{h: h})
+	p := newLocked(&onceRunner{h: h})
 	pool := realPool(t)
 	id, err := session.NewID(pool)
 	if err != nil {
@@ -390,7 +390,7 @@ func TestRealBridgeSuite(t *testing.T) { suite.Run(t, new(RealBridgeSuite)) }
 
 func (s *RealBridgeSuite) SetupTest() {
 	s.h = newRealDocker(s.T())
-	s.p = New(&onceRunner{h: s.h})
+	s.p = newLocked(&onceRunner{h: s.h})
 	s.pool = realPool(s.T())
 }
 
@@ -404,7 +404,10 @@ func (s *RealBridgeSuite) TestEnsureCreatesAndReusesAnIsolatedOutboundBridge() {
 	s.False(first.Internal)
 	s.False(first.IPv6)
 	s.Equal(iccDisabled, first.Options[optICC])
-	s.Equal(map[string]string{provider.LabelShared: s.pool}, first.Labels)
+	s.Equal(map[string]string{
+		provider.LabelShared: s.pool,
+		provider.LabelRoot:   testRootFor(s.pool),
+	}, first.Labels)
 	second := s.ensure()
 	s.Equal(first.ID, second.ID)
 	list, err := s.p.List(ctx, s.pool)
@@ -430,7 +433,8 @@ func (s *RealBridgeSuite) TestEnsureAndReleaseRefuseAnUnlabelledSquatter() {
 
 func (s *RealBridgeSuite) TestEnsureAndReleaseRefuseWrongBridgeOptions() {
 	id := s.h.must(s.T(), kindNetwork, verbCreate, "--opt", optICC+"=true",
-		"--label", provider.LabelShared+"="+s.pool, "--", bridgeName(s.pool))
+		"--label", provider.LabelShared+"="+s.pool,
+		"--label", provider.LabelRoot+"="+testRootFor(s.pool), "--", bridgeName(s.pool))
 	s.refusesUnchanged(id)
 	s.h.must(s.T(), kindNetwork, "rm", "--", id)
 }
@@ -478,9 +482,9 @@ func (s *RealBridgeSuite) TestReleaseSharedRemovesABridgeWithoutSessions() {
 func (s *RealBridgeSuite) TestSharedFileLockProtectsEnsureThroughEndpointStart() {
 	t := s.T()
 	dir := filepath.Join(t.TempDir(), "locks")
-	a := New(&onceRunner{h: s.h}, WithLockDir(dir))
+	a := newLocked(&onceRunner{h: s.h}, WithLockDir(dir))
 	hook := &onceRunner{h: s.h}
-	b := New(hook, WithLockDir(dir))
+	b := newLocked(hook, WithLockDir(dir))
 	for range 5 {
 		s.requireFileLockIteration(a, b, hook)
 	}

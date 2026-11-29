@@ -56,6 +56,9 @@ type Provider struct {
 	waitReady      func(context.Context, string) error
 	readyBound     time.Duration
 
+	poolLocks  []PoolLock
+	lockSource func(pool string) (PoolLock, error)
+
 	docker Runner
 	// locks orders Spawn and Reclaim of one session, so a rollback never
 	// removes what a concurrent Spawn of that session just created.
@@ -156,7 +159,7 @@ func (p *Provider) List(ctx context.Context, pool string) ([]provider.Resource, 
 // It removes an event socket only if it can acquire the directory lease.
 // Close the channel before Reclaim when reusing the session.
 func (p *Provider) Reclaim(ctx context.Context, pool, sessionID string) error {
-	if err := checkPool(ctx, pool); err != nil {
+	if err := p.checkPoolLocked(ctx, pool); err != nil {
 		return err
 	}
 	if !session.OwnsID(pool, sessionID) {
@@ -183,7 +186,7 @@ func (p *Provider) Reclaim(ctx context.Context, pool, sessionID string) error {
 
 // Delete removes one listed object when its live pool and session labels match.
 func (p *Provider) Delete(ctx context.Context, pool string, r provider.Resource) error {
-	if err := checkPool(ctx, pool); err != nil {
+	if err := p.checkPoolLocked(ctx, pool); err != nil {
 		return err
 	}
 	if r.UID == "" {

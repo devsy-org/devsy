@@ -67,7 +67,10 @@ func (s *ProviderSuite) TestEnsureBridgeVerifiesTheWinnerOfACreateRace() {
 					d.add(
 						kindNetwork,
 						bridgeName("a"),
-						map[string]string{provider.LabelShared: owner},
+						map[string]string{
+							provider.LabelShared: owner,
+							provider.LabelRoot:   testRootFor("a"),
+						},
 					)
 					d.objs[0].icc = iccDisabled
 				}
@@ -153,7 +156,7 @@ func (s *ProviderSuite) TestActiveEndpointsAtEachReleaseLevel() {
 	ctx := s.T().Context()
 	first := s.sessionID("a")
 	ws, _ := s.spawnLike("a", first)
-	bridge := s.createTestBridge("a")
+	bridge := s.createTestBridge()
 	s.startUnlabelledEndpoint(bridge)
 	s.ErrorIs(s.p.releaseBridge(ctx, "a"), provider.ErrSharedInUse)
 
@@ -178,7 +181,7 @@ func (s *ProviderSuite) TestReclaimNeverTriesToRemoveABridgeWithAnotherPoolConta
 	first, second := s.sessionID("a"), s.sessionID("a")
 	ws, _ := s.spawnLike("a", first)
 	stillHere, _ := s.spawnLike("a", second)
-	bridge := s.createTestBridge("a")
+	bridge := s.createTestBridge()
 	s.Require().NoError(s.p.Reclaim(ctx, "a", first))
 	s.False(s.d.has(ws))
 	s.True(s.d.has(stillHere))
@@ -232,7 +235,7 @@ func (s *ProviderSuite) TestWithBridgeDoesNotRetryOtherErrors() {
 func (s *ProviderSuite) TestBridgeLockDirectoryAndValidation() {
 	ctx := s.T().Context()
 	dir := filepath.Join(s.T().TempDir(), "locks")
-	p := New(s.d, WithLockDir(dir))
+	p := newLocked(s.d, WithLockDir(dir))
 	s.ErrorIs(p.ReleaseShared(ctx, "../a"), provider.ErrInvalidPool)
 	s.NoDirExists(dir)
 	s.Require().NoError(p.ReleaseShared(ctx, "a"))
@@ -243,7 +246,7 @@ func (s *ProviderSuite) TestBridgeLockDirectoryAndValidation() {
 		s.Equal(os.FileMode(0o700), info.Mode().Perm())
 		wide := filepath.Join(s.T().TempDir(), "wide")
 		s.Require().NoError(os.Mkdir(wide, 0o750))
-		weak := New(s.d, WithLockDir(wide))
+		weak := newLocked(s.d, WithLockDir(wide))
 		s.ErrorContains(weak.ReleaseShared(ctx, "a"), "private directory with mode 0700")
 	}
 }
@@ -253,7 +256,7 @@ func (s *ProviderSuite) TestBridgeLockFileMode() {
 		s.T().Skip("POSIX modes")
 	}
 	dir := filepath.Join(s.T().TempDir(), "locks")
-	s.Require().NoError(New(s.d, WithLockDir(dir)).ReleaseShared(s.T().Context(), "a"))
+	s.Require().NoError(newLocked(s.d, WithLockDir(dir)).ReleaseShared(s.T().Context(), "a"))
 	info, err := os.Stat(filepath.Join(dir, "pool-a.lock"))
 	s.Require().NoError(err)
 	s.Equal(os.FileMode(0o600), info.Mode().Perm())
@@ -266,7 +269,7 @@ func (s *ProviderSuite) TestALockDirectoryThatIsASymlinkIsRefused() {
 	root := s.T().TempDir()
 	s.Require().NoError(os.Mkdir(filepath.Join(root, "real"), 0o700))
 	s.Require().NoError(os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "link")))
-	p := New(s.d, WithLockDir(filepath.Join(root, "link")))
+	p := newLocked(s.d, WithLockDir(filepath.Join(root, "link")))
 	s.ErrorContains(p.ReleaseShared(s.T().Context(), "a"), "private directory")
 }
 
@@ -277,7 +280,7 @@ func (s *ProviderSuite) TestAFailedFileLockReleasesTheInProcessLock() {
 	ctx := s.T().Context()
 	wide := filepath.Join(s.T().TempDir(), "wide")
 	s.Require().NoError(os.Mkdir(wide, 0o750))
-	p := New(s.d, WithLockDir(wide))
+	p := newLocked(s.d, WithLockDir(wide))
 	_, err := p.lockBridge(ctx, "a")
 	s.Require().Error(err)
 	wait, cancel := context.WithTimeout(ctx, time.Second)
@@ -307,7 +310,7 @@ func (s *ProviderSuite) TestReclaimWaitsForFileLockBeforeRemovingAnything() {
 	id := s.sessionID("a")
 	ws, net := s.spawnLike("a", id)
 	dir := filepath.Join(s.T().TempDir(), "locks")
-	a, b := New(s.d, WithLockDir(dir)), New(s.d, WithLockDir(dir))
+	a, b := newLocked(s.d, WithLockDir(dir)), newLocked(s.d, WithLockDir(dir))
 	unlock, err := a.lockBridge(ctx, "a")
 	s.Require().NoError(err)
 	defer unlock()
@@ -318,7 +321,8 @@ func (s *ProviderSuite) TestReclaimWaitsForFileLockBeforeRemovingAnything() {
 	s.True(s.d.has(net))
 }
 
-func (s *ProviderSuite) createTestBridge(pool string) string {
+func (s *ProviderSuite) createTestBridge() string {
+	const pool = "a"
 	s.T().Helper()
 	ctx := s.T().Context()
 	_, err := s.p.ensureBridge(ctx, pool)

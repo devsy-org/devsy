@@ -12,7 +12,7 @@ import (
 )
 
 func fast(r Runner) *Provider {
-	p := New(r)
+	p := newLocked(r)
 	p.settle = time.Millisecond
 	return p
 }
@@ -81,7 +81,7 @@ func (s *ProviderSuite) TestRollbackSweepsTwiceCleanAfterTheLastRemoval() {
 func (s *ProviderSuite) TestRollbackPausesBetweenSweeps() {
 	spec := s.spec()
 	d := &daemon{failAt: 5}
-	p := New(d)
+	p := newLocked(d)
 	p.settle = 80 * time.Millisecond
 	start := time.Now()
 	s.Require().ErrorIs(p.Spawn(s.T().Context(), spec), errInjected)

@@ -95,7 +95,7 @@ func TestEventsChannelLeaseChild(t *testing.T) {
 	if state == "" {
 		t.Skip("only run by the lease crash test")
 	}
-	p := New(&daemon{}, WithStateDir(state))
+	p := newLocked(&daemon{}, WithStateDir(state))
 	spec := egressTestSpec()
 	ch, err := p.OpenEventsChannel(channel.NewHub(nil), spec.Pool, spec.Session, make(eventSink, 1))
 	require.NoError(t, err)

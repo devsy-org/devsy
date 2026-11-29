@@ -144,7 +144,11 @@ func (p *Provider) createSidecar(
 	spec provider.Spec,
 	networkID string,
 ) (string, error) {
-	args, err := p.sidecarCreateArgs(spec, networkID)
+	root, err := p.poolRoot(spec.Pool)
+	if err != nil {
+		return "", err
+	}
+	args, err := p.sidecarCreateArgs(spec, networkID, root)
 	if err != nil {
 		return "", err
 	}
@@ -156,7 +160,11 @@ func (p *Provider) createSidecar(
 }
 
 func (p *Provider) createIsolatedNetwork(r createRun, spec provider.Spec) (netInfo, error) {
-	out, err := p.step(r.ctx, r.run, networkCreateArgs(spec))
+	root, err := p.poolRoot(spec.Pool)
+	if err != nil {
+		return netInfo{}, err
+	}
+	out, err := p.step(r.ctx, r.run, networkCreateArgs(spec, root))
 	if dockerReports(err, "gateway mode") || dockerReports(err, optGateway) {
 		return netInfo{}, isolationUnsupported(err)
 	}

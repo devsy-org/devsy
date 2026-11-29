@@ -383,7 +383,7 @@ func (s *ProviderSuite) setupEventsHub() *channel.Hub {
 
 func (s *ProviderSuite) setupEventsHubAt(root, state string) *channel.Hub {
 	hub := channel.NewHub(nil)
-	s.p = New(s.d, WithStateDir(state),
+	s.p = newLocked(s.d, WithStateDir(state),
 		WithLockDir(filepath.Join(root, "l")), WithEgressReadiness(hub.Wait))
 	s.p.settle = time.Millisecond
 	return hub

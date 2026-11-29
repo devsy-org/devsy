@@ -49,6 +49,9 @@ func (p *Provider) OpenEventsChannel(
 	if err != nil {
 		return nil, err
 	}
+	if _, err := p.poolRoot(pool); err != nil {
+		return nil, err
+	}
 	unlock, err := p.locks.lock(context.Background(), sessionID)
 	if err != nil {
 		return nil, err

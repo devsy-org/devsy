@@ -44,6 +44,13 @@ func (p *Provider) withBridge(
 }
 
 func (p *Provider) useBridge(ctx context.Context, pool string, use func(netInfo) error) error {
+	root, err := p.poolRoot(pool)
+	if err != nil {
+		return err
+	}
+	if err := p.verifyRoot(ctx, pool, root); err != nil {
+		return err
+	}
 	n, err := p.findBridge(ctx, pool)
 	if err != nil {
 		return err
@@ -63,8 +70,13 @@ func missingBridge(err error) bool {
 
 func (p *Provider) createBridge(ctx context.Context, pool string) (netInfo, error) {
 	name := bridgeName(pool)
+	root, err := p.poolRoot(pool)
+	if err != nil {
+		return netInfo{}, err
+	}
 	_, createErr := p.docker.Run(ctx, kindNetwork, verbCreate, "--opt", optICC+"="+iccDisabled,
-		"--label", provider.LabelShared+"="+pool, "--", name)
+		"--label", provider.LabelShared+"="+pool, "--label", provider.LabelRoot+"="+root,
+		"--", name)
 	if createErr != nil && !bridgeCreateRace(createErr, name) {
 		return netInfo{}, mapCreateError(createErr)
 	}
@@ -85,6 +97,9 @@ func bridgeCreateRace(err error, name string) bool {
 
 // ReleaseShared implements provider.Provider.
 func (p *Provider) ReleaseShared(ctx context.Context, pool string) error {
+	if err := p.checkPoolLocked(ctx, pool); err != nil {
+		return err
+	}
 	unlock, err := p.lockBridge(ctx, pool)
 	if err != nil {
 		return err
@@ -138,7 +153,23 @@ func (p *Provider) findBridge(ctx context.Context, pool string) (netInfo, error)
 	if err := n.verifyBridge(pool, ids[0]); err != nil {
 		return netInfo{}, fmt.Errorf("refusing outbound bridge %q: %w", name, err)
 	}
+	if err := p.checkBridgeRoot(n, pool); err != nil {
+		return netInfo{}, err
+	}
 	return n, nil
+}
+
+func (p *Provider) checkBridgeRoot(n netInfo, pool string) error {
+	root, err := p.poolRoot(pool)
+	if err != nil {
+		return err
+	}
+	if got := n.Labels[provider.LabelRoot]; got != root {
+		return fmt.Errorf(
+			"refusing outbound bridge %q: %w", n.Name, rootMismatch(pool, root, got),
+		)
+	}
+	return nil
 }
 
 func (p *Provider) bridgeIDs(ctx context.Context, pool string) ([]string, error) {

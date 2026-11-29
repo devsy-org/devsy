@@ -154,7 +154,7 @@ func (h *realDocker) assertNoHostNeighbor(
 
 func realSessionNetwork(t *testing.T, h *realDocker, spec provider.Spec) netInfo {
 	t.Helper()
-	uid := h.must(t, networkCreateArgs(spec)...)
+	uid := h.must(t, networkCreateArgs(spec, testRootFor(spec.Pool))...)
 	raw := h.must(t, kindNetwork, verbInspect, flagFormat, "{{json .}}", "--", uid)
 	n, err := parseNetwork([]byte(raw))
 	require.NoError(t, err)
@@ -183,7 +183,7 @@ func (h *realDocker) createGatewayWorkspace(
 	network string,
 ) string {
 	t.Helper()
-	args := workspaceCreateFlags(spec, network)
+	args := workspaceCreateFlags(spec, network, testRootFor(spec.Pool))
 	args = append(args, "--cap-drop", "NET_RAW", flagSecurityOpt, noPrivileges,
 		"--", spec.Image, "sleep", "90")
 	id := h.must(t, args...)

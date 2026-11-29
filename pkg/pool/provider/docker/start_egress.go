@@ -275,7 +275,11 @@ func (p *Provider) createAndStartWorkspace(
 	if err := provider.CheckImage(spec.Image); err != nil {
 		return err
 	}
-	args, err := egressWorkspaceCreateArgs(spec, networkID, addr)
+	root, err := p.poolRoot(spec.Pool)
+	if err != nil {
+		return err
+	}
+	args, err := egressWorkspaceCreateArgs(spec, networkID, root, addr)
 	if err != nil {
 		return err
 	}

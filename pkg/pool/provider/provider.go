@@ -14,6 +14,7 @@ const (
 	LabelShared   = "devsy.sh/pool-shared"
 	LabelRole     = "devsy.sh/pool-role"
 	LabelEgress   = "devsy.sh/pool-egress"
+	LabelRoot     = "devsy.sh/pool-root"
 	RoleWorkspace = "workspace"
 	RoleSidecar   = "sidecar"
 )
@@ -39,6 +40,11 @@ var ErrInvalidSession = errors.New("session ID does not belong to pool")
 
 // ErrNotFound reports that Start found no workspace for the session.
 var ErrNotFound = errors.New("session has no workspace")
+
+// ErrPoolRoot reports pool objects that carry another pool directory's LabelRoot,
+// or none. A provider never adopts them: two directories for one pool name would
+// share the outbound bridge without sharing a lock.
+var ErrPoolRoot = errors.New("pool objects belong to another pool directory")
 
 // ErrSharedInUse reports that a shared resource has active endpoints.
 var ErrSharedInUse = errors.New("shared resource is in use")
