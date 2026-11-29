@@ -33,18 +33,18 @@ func (f *Fake) Exec(
 	if err := checkExec(ctx, pool, id, req); err != nil {
 		return result, err
 	}
-	runCtx, cancel := context.WithTimeout(ctx, provider.ClampExecTimeout(req.Timeout))
-	defer cancel()
-	err := f.run(runCtx, Call{Method: MethodExec, Pool: pool, Session: id}, func() error {
+	err := f.run(ctx, Call{Method: MethodExec, Pool: pool, Session: id}, func() error {
+		if err := f.checkExecWorkspace(pool, id); err != nil {
+			return err
+		}
+		runCtx, cancel := context.WithTimeout(ctx, provider.ClampExecTimeout(req.Timeout))
+		defer cancel()
 		var err error
-		result, err = f.execLocked(pool, id)
+		result, err = f.nextExec(runCtx)
 		return err
 	})
 	if err := ctx.Err(); err != nil {
 		return provider.ExecResult{}, err
-	}
-	if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-		result.TimedOut, err = true, nil
 	}
 	result.Stdout, result.StdoutTruncated = tail(
 		result.Stdout, req.MaxStdout, result.StdoutTruncated,
@@ -70,13 +70,20 @@ func checkExec(ctx context.Context, pool, id string, req provider.ExecRequest) e
 	return provider.CheckExec(req)
 }
 
-func (f *Fake) execLocked(pool, id string) (provider.ExecResult, error) {
+func (f *Fake) checkExecWorkspace(pool, id string) error {
 	r, ok := f.workspace(pool, id, true)
 	if !ok {
-		return provider.ExecResult{}, provider.ErrNotFound
+		return provider.ErrNotFound
 	}
 	if f.started[r.UID] == 0 {
-		return provider.ExecResult{}, provider.ErrNotRunning
+		return provider.ErrNotRunning
+	}
+	return nil
+}
+
+func (f *Fake) nextExec(ctx context.Context) (provider.ExecResult, error) {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return provider.ExecResult{TimedOut: true}, nil
 	}
 	if len(f.execs) == 0 {
 		return provider.ExecResult{}, nil

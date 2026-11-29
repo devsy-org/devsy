@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -18,6 +19,7 @@ import (
 )
 
 const (
+	nounContext     = "context"
 	verbInspect     = "inspect"
 	simulatedSubnet = "172.30.0.0/16"
 	flagAll         = "--all"
@@ -78,9 +80,12 @@ type daemon struct {
 	beganSeq  int
 	// absent lists images the daemon does not hold. A pull adds them, unless
 	// pullErr is set.
-	absent  map[string]bool
-	pullErr error
-	exec    func(context.Context) (provider.ExecResult, error)
+	absent      map[string]bool
+	pullErr     error
+	exec        func(context.Context) (provider.ExecResult, error)
+	execFailAt  string
+	execClients int
+	contextHost string
 }
 
 type lateCreate struct {
@@ -166,8 +171,8 @@ func (d *daemon) delayCreate(args []string) {
 
 func (d *daemon) dispatch(args []string) ([]byte, error) {
 	switch args[0] {
-	case "context":
-		return []byte("unix:///var/run/docker.sock\n"), nil
+	case nounContext:
+		return []byte(cmp.Or(d.contextHost, "unix:///var/run/docker.sock") + "\n"), nil
 	case "version":
 		return []byte("28.0.0\n"), nil
 	}

@@ -29,6 +29,62 @@ func (s *ProviderSuite) TestExecRefusesBeforeCallingDocker() {
 	s.Empty(s.d.commands())
 }
 
+func (s *ProviderSuite) TestExecRefusesRemoteDockerHostLikeEnforcedSpawn() {
+	spec, _ := s.startExecWorkspace()
+	t := s.T()
+	t.Setenv("DOCKER_HOST", "tcp://127.0.0.1:2375")
+	t.Setenv("DOCKER_CONTEXT", "")
+	enforced := s.readyEgressSpec()
+	s.p.waitReady = readyImmediately
+	before := s.d.commands()
+	spawnErr := s.p.Spawn(t.Context(), enforced)
+	s.Require().ErrorIs(spawnErr, provider.ErrEgressUnsupported)
+
+	req := provider.ExecRequest{Argv: []string{noopCommand}}
+	_, err := s.p.Exec(t.Context(), spec.Pool, spec.Session, req)
+	s.EqualError(err, spawnErr.Error())
+	s.ErrorIs(err, provider.ErrEgressUnsupported)
+	s.Equal(before, s.d.commands())
+	s.Zero(s.d.execClients)
+}
+
+func (s *ProviderSuite) TestExecRefusesRemoteDockerContextBeforeDaemonAccess() {
+	spec, _ := s.startExecWorkspace()
+	t := s.T()
+	t.Setenv("DOCKER_HOST", "")
+	t.Setenv("DOCKER_CONTEXT", "test-remote-context")
+	s.d.contextHost = "ssh://exec-remote.test"
+	before := len(s.d.commands())
+	_, err := s.p.Exec(t.Context(), spec.Pool, spec.Session,
+		provider.ExecRequest{Argv: []string{noopCommand}})
+	s.ErrorIs(err, provider.ErrEgressUnsupported)
+	s.ErrorContains(err, "requires a local Docker daemon with a Unix socket")
+	calls := s.d.commands()
+	s.Require().Len(calls, before+1)
+	s.Equal([]string{nounContext, verbInspect, flagFormat}, calls[before][:3])
+	s.Zero(s.d.execClients)
+}
+
+func (s *ProviderSuite) TestExecAllowsLocalDockerHostAndContext() {
+	for _, selection := range []struct{ name, host, context string }{
+		{name: "host", host: "unix:///tmp/test-exec-docker.sock"},
+		{name: "local context", context: "test-local-context"},
+	} {
+		s.Run(selection.name, func() {
+			s.SetupTest()
+			t := s.T()
+			t.Setenv("DOCKER_HOST", selection.host)
+			t.Setenv("DOCKER_CONTEXT", selection.context)
+			spec, _ := s.startExecWorkspace()
+			result, err := s.p.Exec(t.Context(), spec.Pool, spec.Session,
+				provider.ExecRequest{Argv: []string{noopCommand}})
+			s.Require().NoError(err)
+			s.Zero(result.ExitCode)
+			s.Equal(1, s.d.execClients)
+		})
+	}
+}
+
 func (s *ProviderSuite) TestExecRefusesForeignAndUnlabelledContainers() {
 	ctx := s.T().Context()
 	req := provider.ExecRequest{Argv: []string{noopCommand}}
@@ -72,9 +128,44 @@ func (s *ProviderSuite) TestExecPassesArgumentsAndEnvToTheWorkspace() {
 	s.Require().NoError(err)
 	calls := s.d.commands()
 	s.Equal(append([]string{
-		"exec", "-e", "A=" + spaced, "-e", unsetVar + "=", "--", uid,
+		"exec", uid, "A=" + spaced, unsetVar + "=", "--",
 		"env", "-u", unsetVar, "-u", "PROXY", "--",
 	}, req.Argv...), calls[len(calls)-1])
+}
+
+func (s *ProviderSuite) TestExecReportsEngineErrorsInsteadOfExitCodes() {
+	spec, _ := s.startExecWorkspace()
+	req := provider.ExecRequest{Argv: []string{noopCommand}}
+	for _, stage := range []string{verbCreate, "attach", verbInspect} {
+		s.Run(stage, func() {
+			s.d.execFailAt = stage
+			result, err := s.p.Exec(s.T().Context(), spec.Pool, spec.Session, req)
+			s.ErrorIs(err, errInjected)
+			s.ErrorContains(err, "docker exec "+stage)
+			s.Zero(result.ExitCode)
+			s.False(result.TimedOut)
+		})
+	}
+}
+
+func (s *ProviderSuite) TestExecDoesNotReportAnExitCodeForAProcessThatNeverStarted() {
+	spec, _ := s.startExecWorkspace()
+	s.d.execFailAt = "not started"
+	req := provider.ExecRequest{Argv: []string{noopCommand}}
+	result, err := s.p.Exec(s.T().Context(), spec.Pool, spec.Session, req)
+	s.ErrorContains(err, "did not report a completed process")
+	s.Zero(result.ExitCode)
+}
+
+func (s *ProviderSuite) TestExecReturnsExitOneForACompletedProcess() {
+	spec, _ := s.startExecWorkspace()
+	s.d.exec = func(context.Context) (provider.ExecResult, error) {
+		return provider.ExecResult{ExitCode: 1}, nil
+	}
+	req := provider.ExecRequest{Argv: []string{noopCommand}}
+	result, err := s.p.Exec(s.T().Context(), spec.Pool, spec.Session, req)
+	s.Require().NoError(err)
+	s.Equal(1, result.ExitCode)
 }
 
 func (s *ProviderSuite) TestExecTimesOutWithPartialOutput() {

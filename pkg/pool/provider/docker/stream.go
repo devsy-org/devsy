@@ -5,57 +5,132 @@ import (
 	"errors"
 	"os/exec"
 	"slices"
+	"sync"
 
+	hostdocker "github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
+	"github.com/docker/docker/api/types"
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/pkg/stdcopy"
 )
 
-// StreamLimits sets byte caps for the two output streams.
-type StreamLimits struct {
-	Stdout int
-	Stderr int
+// StreamRequest holds the engine command, environment and output limits.
+type StreamRequest struct {
+	Argv      []string
+	Env       []string
+	MaxStdout int
+	MaxStderr int
 }
 
 // StreamRunner is the optional Runner extension needed by Provider.Exec.
-// Like Runner, it must stop the client on context cancellation and return
+// Like Runner, it must close the client on context cancellation and return
 // ctx.Err(). Its result can include partial output in that case.
 type StreamRunner interface {
-	RunStream(ctx context.Context, limits StreamLimits, args ...string) (provider.ExecResult, error)
+	RunStream(ctx context.Context, id string, req StreamRequest) (provider.ExecResult, error)
 }
 
-// RunStream runs docker and captures the tail of each stream separately.
+// RunStream uses the Docker Engine to run the command and read its exit code.
 func (CLI) RunStream(
-	ctx context.Context, limits StreamLimits, args ...string,
-) (provider.ExecResult, error) {
-	if err := ctx.Err(); err != nil {
-		return provider.ExecResult{}, err
-	}
-	path, err := exec.LookPath("docker")
+	ctx context.Context, id string, req StreamRequest,
+) (result provider.ExecResult, err error) {
+	cli, err := newExecClient(ctx)
 	if err != nil {
 		return provider.ExecResult{}, err
 	}
-	out := &tailBuffer{limit: provider.ClampExecOutputCap(limits.Stdout)}
-	stderr := &tailBuffer{limit: provider.ClampExecOutputCap(limits.Stderr)}
-	cmd := &exec.Cmd{
-		Path:      path,
-		Args:      append([]string{"docker"}, args...),
-		Stdout:    out,
-		Stderr:    stderr,
-		WaitDelay: killWaitDelay,
+	closeClient := sync.OnceValue(cli.Close)
+	// Closing the transport also interrupts an attach that has not yet upgraded.
+	stop := context.AfterFunc(ctx, func() { _ = closeClient() })
+	defer func() {
+		stop()
+		closeErr := closeClient()
+		if closeErr != nil {
+			result.ExitCode = 0
+			err = errors.Join(err, closeErr)
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			result.ExitCode, err = 0, ctxErr
+		}
+	}()
+	return runEngineExec(ctx, cli, id, req)
+}
+
+func newExecClient(ctx context.Context) (*hostdocker.Client, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	runErr := runKilledOnDone(ctx, cmd)
+	path, err := exec.LookPath("docker")
+	if err != nil {
+		return nil, err
+	}
+	invocation, err := hostdocker.NewDockerInvocation(&hostdocker.DockerHelper{DockerCommand: path})
+	if err != nil {
+		return nil, err
+	}
+	return hostdocker.NewClientWithInvocation(ctx, invocation)
+}
+
+type execClient interface {
+	ContainerExecCreate(
+		context.Context,
+		string,
+		container.ExecOptions,
+	) (container.ExecCreateResponse, error)
+	ContainerExecAttach(
+		context.Context,
+		string,
+		container.ExecAttachOptions,
+	) (types.HijackedResponse, error)
+	ContainerExecInspect(context.Context, string) (container.ExecInspect, error)
+}
+
+func runEngineExec(
+	ctx context.Context, cli execClient, id string, req StreamRequest,
+) (provider.ExecResult, error) {
+	created, err := cli.ContainerExecCreate(ctx, id, container.ExecOptions{
+		Cmd: req.Argv, Env: req.Env, AttachStdout: true, AttachStderr: true,
+	})
+	if err != nil {
+		return provider.ExecResult{}, &CommandError{Command: "exec create", Err: err}
+	}
+	attached, err := cli.ContainerExecAttach(ctx, created.ID, container.ExecAttachOptions{})
+	if err != nil {
+		return provider.ExecResult{}, &CommandError{Command: "exec attach", Err: err}
+	}
+	result, err := readExecOutput(ctx, attached, req)
+	if err != nil {
+		return result, err
+	}
+	state, err := cli.ContainerExecInspect(ctx, created.ID)
+	if err != nil {
+		return result, &CommandError{Command: "exec inspect", Err: err}
+	}
+	// Some engines report a start failure in the upgraded stream, then
+	// expose an inspect record without ever assigning a process ID.
+	if state.Running || state.Pid <= 0 {
+		return result, errors.New("docker exec inspect did not report a completed process")
+	}
+	result.ExitCode = state.ExitCode
+	return result, nil
+}
+
+func readExecOutput(
+	ctx context.Context, attached types.HijackedResponse, req StreamRequest,
+) (provider.ExecResult, error) {
+	defer attached.Close()
+	stop := context.AfterFunc(ctx, attached.Close)
+	defer stop()
+	out := &tailBuffer{limit: provider.ClampExecOutputCap(req.MaxStdout)}
+	stderr := &tailBuffer{limit: provider.ClampExecOutputCap(req.MaxStderr)}
+	_, err := stdcopy.StdCopy(out, stderr, attached.Reader)
 	result := provider.ExecResult{
 		Stdout: out.bytes(), StdoutTruncated: out.truncated,
 		Stderr: stderr.bytes(), StderrTruncated: stderr.truncated,
 	}
-	if err := ctx.Err(); err != nil {
-		return result, err
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return result, ctxErr
 	}
-	if exit, ok := errors.AsType[*exec.ExitError](runErr); ok {
-		result.ExitCode = exit.ExitCode()
-		return result, nil
-	}
-	if runErr != nil {
-		return result, &CommandError{Command: "exec", Err: runErr}
+	if err != nil {
+		return result, &CommandError{Command: "exec stream", Err: err}
 	}
 	return result, nil
 }

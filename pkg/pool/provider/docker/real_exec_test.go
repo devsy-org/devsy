@@ -14,26 +14,51 @@ const execSleep = "sleep"
 
 type RealExecSuite struct {
 	suite.Suite
-	p        *Provider
-	pool, id string
+	h             *realDocker
+	p             *Provider
+	pool, id, uid string
 }
 
 func TestRealExecSuite(t *testing.T) { suite.Run(t, new(RealExecSuite)) }
 
 func (s *RealExecSuite) SetupTest() {
-	h := newRealDocker(s.T())
+	s.h = newRealDocker(s.T())
 	s.p = newLocked(CLI{})
 	s.pool = realPool(s.T())
 	var err error
 	s.id, err = session.NewID(s.pool)
 	s.Require().NoError(err)
-	uid := h.must(s.T(), nounContainer, verbCreate, "--name", resourcePrefix+s.id+"-workspace",
+	s.uid = s.h.must(s.T(), nounContainer, verbCreate, "--name", resourcePrefix+s.id+"-workspace",
 		"--label", provider.LabelPool+"="+s.pool, "--label", provider.LabelSession+"="+s.id,
 		"--label", provider.LabelRole+"="+provider.RoleWorkspace,
 		"--label", provider.LabelRoot+"="+testRootFor(s.pool),
 		"-e", "KEEP=original", "-e", "REMOVE=original", "-e", "ALSO_REMOVE=original",
 		"--network", "none", "--", providertest.Image, execSleep, "300")
-	h.must(s.T(), nounContainer, verbStart, "--", uid)
+	s.h.must(s.T(), nounContainer, verbStart, "--", s.uid)
+}
+
+func (s *RealExecSuite) TestExitOneIsACommandResult() {
+	result := s.exec(provider.ExecRequest{Argv: []string{"sh", "-c", "exit 1"}})
+	s.Equal(1, result.ExitCode)
+}
+
+func (s *RealExecSuite) TestStoppedContainerIsAnEngineError() {
+	s.h.must(s.T(), nounContainer, "kill", "--", s.uid)
+	result, err := (CLI{}).RunStream(
+		s.T().Context(),
+		s.uid,
+		StreamRequest{Argv: []string{"/bin/false"}},
+	)
+	s.ErrorContains(err, "docker exec create")
+	s.Zero(result.ExitCode)
+	s.False(result.TimedOut)
+}
+
+func (s *RealExecSuite) TestMissingExecutableIsAnEngineError() {
+	req := provider.ExecRequest{Argv: []string{"/no-such-executable"}}
+	result, err := s.p.Exec(s.T().Context(), s.pool, s.id, req)
+	s.Error(err)
+	s.Zero(result.ExitCode)
 }
 
 func (s *RealExecSuite) TestExitCodeAndStreamTails() {
@@ -50,9 +75,10 @@ func (s *RealExecSuite) TestExitCodeAndStreamTails() {
 func (s *RealExecSuite) TestTimeout() {
 	start := time.Now()
 	result := s.exec(provider.ExecRequest{
-		Argv: []string{execSleep, "20"}, Timeout: 250 * time.Millisecond,
+		Argv: []string{"sh", "-c", "printf started; sleep 20"}, Timeout: 3 * time.Second,
 	})
 	s.True(result.TimedOut)
+	s.Equal("started", string(result.Stdout))
 	s.Less(time.Since(start), 10*time.Second)
 }
 

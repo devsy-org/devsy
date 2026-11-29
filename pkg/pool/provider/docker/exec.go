@@ -11,11 +11,12 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
-// Exec runs a command in the session's running workspace. A timeout kills the
-// docker exec client only. The process can keep running inside the container,
-// so callers must reclaim the session after a timeout. Exit codes 125, 126
-// and 127 can come from Docker itself; treat them as "could not run" where
-// that distinction matters.
+// Exec runs a command in the session's running workspace and requires a local
+// Docker daemon with a Unix socket. An exit code comes from the engine's
+// inspect of the completed process, not the Docker CLI.
+// Timeout and caller cancellation close the client, not the in-container
+// process. Callers must reclaim the session in either case to stop any process
+// still running.
 func (p *Provider) Exec(
 	ctx context.Context, pool, sessionID string, req provider.ExecRequest,
 ) (provider.ExecResult, error) {
@@ -31,6 +32,12 @@ func (p *Provider) Exec(
 	}
 	if err := provider.CheckExec(req); err != nil {
 		return provider.ExecResult{}, err
+	}
+	if err := p.checkLocalDaemon(ctx); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return provider.ExecResult{}, ctxErr
+		}
+		return provider.ExecResult{}, unsupportedEgress(err)
 	}
 	id, err := p.execWorkspace(ctx, scope{pool: pool, session: sessionID}, root)
 	if err != nil {
@@ -90,33 +97,35 @@ func (p *Provider) runExec(
 	}
 	runCtx, cancel := context.WithTimeout(ctx, provider.ClampExecTimeout(req.Timeout))
 	defer cancel()
-	limits := StreamLimits{
-		Stdout: provider.ClampExecOutputCap(req.MaxStdout),
-		Stderr: provider.ClampExecOutputCap(req.MaxStderr),
-	}
-	result, err := runner.RunStream(runCtx, limits, execArgs(id, req)...)
+	result, err := runner.RunStream(runCtx, id, execStreamRequest(req))
 	if err := ctx.Err(); err != nil {
 		return provider.ExecResult{}, err
 	}
 	if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-		result.TimedOut = true
+		result.TimedOut, result.ExitCode = true, 0
 		return result, nil
 	}
 	return result, err
 }
 
-func execArgs(id string, req provider.ExecRequest) []string {
-	args := []string{"exec"}
+func execStreamRequest(req provider.ExecRequest) StreamRequest {
+	out := StreamRequest{
+		Argv: req.Argv, MaxStdout: provider.ClampExecOutputCap(req.MaxStdout),
+		MaxStderr: provider.ClampExecOutputCap(req.MaxStderr),
+	}
 	for _, name := range slices.Sorted(maps.Keys(req.Env)) {
-		args = append(args, "-e", name+"="+req.Env[name])
+		out.Env = append(out.Env, name+"="+req.Env[name])
 	}
-	args = append(args, "--", id)
 	if len(req.Unset) != 0 {
-		args = append(args, "env")
-		for _, name := range req.Unset {
-			args = append(args, "-u", name)
-		}
-		args = append(args, "--")
+		out.Argv = withUnsets(req)
 	}
-	return append(args, req.Argv...)
+	return out
+}
+
+func withUnsets(req provider.ExecRequest) []string {
+	args := []string{"env"}
+	for _, name := range req.Unset {
+		args = append(args, "-u", name)
+	}
+	return append(append(args, "--"), req.Argv...)
 }

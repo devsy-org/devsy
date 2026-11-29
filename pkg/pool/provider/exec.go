@@ -35,7 +35,7 @@ type ExecRequest struct {
 }
 
 // ExecResult contains the last bytes of each stream, up to the requested cap.
-// ExitCode is meaningful only when the command did not time out.
+// ExitCode is meaningful only on a nil error and when TimedOut is false.
 type ExecResult struct {
 	ExitCode        int
 	Stdout          []byte

@@ -160,10 +160,10 @@ func (r *onceRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 func (r *onceRunner) RunStream(
-	ctx context.Context, limits StreamLimits, args ...string,
+	ctx context.Context, id string, req StreamRequest,
 ) (provider.ExecResult, error) {
 	r.beforeCall()
-	return CLI{}.RunStream(ctx, limits, args...)
+	return CLI{}.RunStream(ctx, id, req)
 }
 
 func (r *onceRunner) beforeCall() {

@@ -1,17 +1,44 @@
 package docker
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"errors"
+	"net"
 	"slices"
 	"strconv"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
+	"github.com/docker/docker/api/types"
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/pkg/stdcopy"
 )
 
 func (d *daemon) RunStream(
-	ctx context.Context, limits StreamLimits, args ...string,
+	ctx context.Context, id string, req StreamRequest,
 ) (provider.ExecResult, error) {
+	return runEngineExec(ctx, d.newExecClient(), id, req)
+}
+
+func (d *daemon) newExecClient() *simExec {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.execClients++
+	return &simExec{d: d}
+}
+
+type simExec struct {
+	d      *daemon
+	result provider.ExecResult
+}
+
+func (s *simExec) ContainerExecCreate(
+	ctx context.Context, id string, opts container.ExecOptions,
+) (container.ExecCreateResponse, error) {
+	d := s.d
+	args := append([]string{"exec", id}, opts.Env...)
+	args = append(append(args, "--"), opts.Cmd...)
 	_, before, once := d.enter(args)
 	if before != nil {
 		before(args)
@@ -20,24 +47,53 @@ func (d *daemon) RunStream(
 		once()
 	}
 	if err := ctx.Err(); err != nil {
-		return provider.ExecResult{}, err
+		return container.ExecCreateResponse{}, err
 	}
-	if err := d.checkExecArgs(args); err != nil {
-		return provider.ExecResult{}, err
+	if d.execFailAt == verbCreate {
+		return container.ExecCreateResponse{}, errInjected
 	}
-	var result provider.ExecResult
-	var err error
-	if run := d.takeExec(); run != nil {
-		result, err = run(ctx)
+	if err := d.checkExecTarget(id); err != nil {
+		return container.ExecCreateResponse{}, err
 	}
-	out := tailBuffer{limit: limits.Stdout}
-	stderr := tailBuffer{limit: limits.Stderr}
-	_, _ = out.Write(result.Stdout)
-	_, _ = stderr.Write(result.Stderr)
-	result.Stdout, result.StdoutTruncated = out.bytes(), result.StdoutTruncated || out.truncated
-	result.Stderr = stderr.bytes()
-	result.StderrTruncated = result.StderrTruncated || stderr.truncated
-	return result, err
+	if !validExecStreams(opts) {
+		return container.ExecCreateResponse{}, errors.New("incorrect exec stream options")
+	}
+	return container.ExecCreateResponse{ID: "simulated-exec"}, nil
+}
+
+func validExecStreams(opts container.ExecOptions) bool {
+	return !opts.Tty && !opts.AttachStdin && opts.AttachStdout && opts.AttachStderr
+}
+
+func (s *simExec) ContainerExecAttach(
+	ctx context.Context, _ string, _ container.ExecAttachOptions,
+) (types.HijackedResponse, error) {
+	if s.d.execFailAt == "attach" {
+		return types.HijackedResponse{}, errInjected
+	}
+	if run := s.d.takeExec(); run != nil {
+		result, err := run(ctx)
+		if err != nil && ctx.Err() == nil {
+			return types.HijackedResponse{}, err
+		}
+		s.result = result
+	}
+	var frames bytes.Buffer
+	_, _ = stdcopy.NewStdWriter(&frames, stdcopy.Stdout).Write(s.result.Stdout)
+	_, _ = stdcopy.NewStdWriter(&frames, stdcopy.Stderr).Write(s.result.Stderr)
+	conn, peer := net.Pipe()
+	_ = peer.Close()
+	return types.HijackedResponse{Conn: conn, Reader: bufio.NewReader(&frames)}, nil
+}
+
+func (s *simExec) ContainerExecInspect(context.Context, string) (container.ExecInspect, error) {
+	if s.d.execFailAt == verbInspect {
+		return container.ExecInspect{}, errInjected
+	}
+	if s.d.execFailAt == "not started" {
+		return container.ExecInspect{ExitCode: 126}, nil
+	}
+	return container.ExecInspect{ExitCode: s.result.ExitCode, Pid: 42}, nil
 }
 
 func (d *daemon) takeExec() func(context.Context) (provider.ExecResult, error) {
@@ -60,14 +116,10 @@ func (d *daemon) inspectRunning(id string) ([]byte, error) {
 	return strconv.AppendBool(nil, o.began != 0 && !o.exited), nil
 }
 
-func (d *daemon) checkExecArgs(args []string) error {
-	i := slices.Index(args, "--")
-	if i < 1 || i+2 >= len(args) || args[0] != "exec" {
-		return errors.New("unexpected exec command")
-	}
+func (d *daemon) checkExecTarget(id string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	o, ok := d.find(kindWorkspace, args[i+1])
+	o, ok := d.find(kindWorkspace, id)
 	if !ok || o.labels[provider.LabelRole] != provider.RoleWorkspace || o.began == 0 || o.exited {
 		return errors.New("exec target is not a running workspace")
 	}

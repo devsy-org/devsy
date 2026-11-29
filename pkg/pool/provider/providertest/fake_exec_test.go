@@ -1,6 +1,22 @@
 package providertest
 
-import "github.com/devsy-org/devsy/pkg/pool/provider"
+import (
+	"context"
+	"time"
+
+	"github.com/devsy-org/devsy/pkg/pool/provider"
+)
+
+func (s *FakeSuite) TestExecLookupIsOutsideTheCommandTimeout() {
+	f := new(Fake)
+	req := provider.ExecRequest{Argv: []string{execCommand}, Timeout: time.Millisecond}
+	f.SetHook(func(context.Context, Call) {
+		<-time.After(2 * req.Timeout)
+	})
+	result, err := f.Exec(s.T().Context(), exampleSpec.Pool, exampleSpec.Session, req)
+	s.ErrorIs(err, provider.ErrNotFound)
+	s.False(result.TimedOut)
+}
 
 func (s *FakeSuite) TestExecDoesNotConsumeScriptUntilTheWorkspaceIsRunning() {
 	f := new(Fake)
