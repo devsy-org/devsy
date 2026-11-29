@@ -34,6 +34,7 @@ type Channel struct {
 	closing  chan struct{}
 	done     chan struct{}
 	serveErr error
+	onClosed func()
 	once     sync.Once
 	closeErr error
 }
@@ -43,11 +44,22 @@ func NewHub(logger *slog.Logger) *Hub {
 	return &Hub{logger: logger, open: make(map[string]*Channel)}
 }
 
+type openOptions struct{ onClosed func() }
+
+// OpenOption configures a channel opened by a Hub.
+type OpenOption func(*openOptions)
+
+// WithOnClosed sets a hook called once at the end of Close, after unregistering
+// the channel and cleaning up the socket. It is not called if Open fails.
+func WithOnClosed(hook func()) OpenOption {
+	return func(o *openOptions) { o.onClosed = hook }
+}
+
 // Open starts the event server at socketPath, inside a private directory
 // managed by the caller. The session is only used as a registry key.
-// Open before Spawn and Start. Close before Reclaim when reusing the session.
-// Reclaim only removes stale sockets and leaves live sockets for Close.
-func (h *Hub) Open(session, socketPath string, sink Sink) (*Channel, error) {
+// Open before Spawn and Start. If a caller holds a socket lease, use
+// WithOnClosed to release it after cleanup. Close before Reclaim for reuse.
+func (h *Hub) Open(session, socketPath string, sink Sink, options ...OpenOption) (*Channel, error) {
 	if session == "" {
 		return nil, errors.New("egress session is empty")
 	}
@@ -71,10 +83,15 @@ func (h *Hub) Open(session, socketPath string, sink Sink) (*Channel, error) {
 	}
 	// The listener must not unlink a replacement socket.
 	listener.(*net.UnixListener).SetUnlinkOnClose(false)
+	var opts openOptions
+	for _, option := range options {
+		option(&opts)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	ch := &Channel{
 		hub: h, session: session, path: socketPath, file: file, server: server,
 		cancel: cancel, closing: make(chan struct{}), done: make(chan struct{}),
+		onClosed: opts.onClosed,
 	}
 	h.open[session] = ch
 	go ch.serve(ctx, listener)
@@ -99,8 +116,8 @@ func (c *Channel) Socket() string { return c.path }
 func (c *Channel) Stats() ServerStats { return c.server.Stats() }
 
 // Close unregisters the channel, stops its server, and removes its socket.
-// Reclaim only removes stale sockets and leaves live sockets for Close.
-// Close before Reclaim when reusing the session. Close leaves the caller's directory.
+// It leaves the caller's directory and runs the close hook last, so the caller
+// can release its lease. Close before Reclaim when reusing the session.
 func (c *Channel) Close() error {
 	c.once.Do(func() {
 		c.hub.mu.Lock()
@@ -111,6 +128,9 @@ func (c *Channel) Close() error {
 		c.closeErr = c.waitForServe()
 		if err := c.removeSocket(); c.closeErr == nil {
 			c.closeErr = err
+		}
+		if c.onClosed != nil {
+			c.onClosed()
 		}
 	})
 	return c.closeErr

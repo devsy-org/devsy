@@ -6,21 +6,17 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
-	"syscall"
-	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
-const (
-	socketName         = "events.sock"
-	socketProbeTimeout = 200 * time.Millisecond
-)
+const socketName = "events.sock"
+
+var errLeaseHeld = errors.New("the session event channel is open elsewhere")
 
 // EventsSocketPath returns the path where the pool must listen before Spawn.
 func (p *Provider) EventsSocketPath(pool, id string) (string, error) {
@@ -43,8 +39,8 @@ func (p *Provider) EventsSocketPath(pool, id string) (string, error) {
 
 // OpenEventsChannel opens the provider's private socket before Spawn and Start.
 // Use hub.Wait with WithEgressReadiness, pass the socket to Spawn in the egress
-// spec, and close the channel before Reclaim when reusing the session. Reclaim
-// only removes stale sockets and leaves live sockets for the channel to close.
+// spec, and close the channel before Reclaim when reusing the session. The
+// channel holds a cross-process lease until Close cleans up the socket.
 func (p *Provider) OpenEventsChannel(
 	hub *channel.Hub, pool, sessionID string, sink channel.Sink,
 ) (*channel.Channel, error) {
@@ -61,8 +57,19 @@ func (p *Provider) OpenEventsChannel(
 	if err := applyPrivateDirs(p.eventDirs(s), ensurePrivateDir); err != nil {
 		return nil, fmt.Errorf("prepare egress socket directory: %w", err)
 	}
-	ch, err := hub.Open(sessionID, path, sink)
+	return openLeasedEventsChannel(hub, sessionID, path, sink)
+}
+
+func openLeasedEventsChannel(
+	hub *channel.Hub, sessionID, path string, sink channel.Sink,
+) (*channel.Channel, error) {
+	l, err := acquireLease(filepath.Dir(path))
 	if err != nil {
+		return nil, err
+	}
+	ch, err := hub.Open(sessionID, path, sink, channel.WithOnClosed(l.release))
+	if err != nil {
+		l.release()
 		return nil, fmt.Errorf("open egress channel (Reclaim removes stale sockets): %w", err)
 	}
 	return ch, nil
@@ -92,6 +99,18 @@ func (p *Provider) removeEgressSocket(s scope, enforced bool) error {
 }
 
 func removeSocketDir(dir string) error {
+	l, err := acquireLease(dir)
+	if errors.Is(err, errLeaseHeld) || errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer l.release()
+	return removeLeasedSocketDir(dir)
+}
+
+func removeLeasedSocketDir(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -104,36 +123,24 @@ func removeSocketDir(dir string) error {
 			return errors.New("unexpected file in egress socket directory")
 		}
 	}
-	if gone, err := removeStaleEventsSocket(filepath.Join(dir, socketName)); err != nil || !gone {
+	if err := removeStaleEventsSocket(filepath.Join(dir, socketName)); err != nil {
 		return err
 	}
 	return removeSocketPath(dir, "egress socket directory")
 }
 
-func removeStaleEventsSocket(path string) (bool, error) {
+func removeStaleEventsSocket(path string) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return true, nil
+		return nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("locate egress socket: %w", err)
+		return fmt.Errorf("locate egress socket: %w", err)
 	}
 	if info.Mode().Type() != os.ModeSocket {
-		return false, errors.New("egress event path is not a Unix socket")
+		return errors.New("egress event path is not a Unix socket")
 	}
-	if !socketRefusesConnections(path) {
-		return false, nil
-	}
-	err = removeSocketPath(path, "egress socket")
-	return err == nil, err
-}
-
-func socketRefusesConnections(path string) bool {
-	conn, err := net.DialTimeout("unix", path, socketProbeTimeout)
-	if err == nil {
-		_ = conn.Close()
-	}
-	return errors.Is(err, syscall.ECONNREFUSED)
+	return removeSocketPath(path, "egress socket")
 }
 
 func removeSocketPath(path, description string) error {

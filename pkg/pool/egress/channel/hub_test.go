@@ -135,6 +135,27 @@ func TestHubWaitRejectsReadyChannelAfterClose(t *testing.T) {
 	}
 }
 
+func TestHubCloseHookRunsOnceAfterCleanup(t *testing.T) {
+	hub := NewHub(nil)
+	path := filepath.Join(shortDir(t), "hook.sock")
+	ctx, cancel := context.WithTimeout(t.Context(), waitFor)
+	defer cancel()
+	calls := 0
+	hook := WithOnClosed(func() {
+		calls++
+		require.ErrorIs(t, hub.Wait(ctx, "session"), errSessionNotOpen)
+		_, err := os.Lstat(path)
+		require.ErrorIs(t, err, os.ErrNotExist)
+	})
+	ch, err := hub.Open("session", path, &sinkStub{}, hook)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, ch.Close()) })
+	require.Zero(t, calls)
+	require.NoError(t, ch.Close())
+	require.NoError(t, ch.Close())
+	require.Equal(t, 1, calls)
+}
+
 type observedWait struct {
 	context.Context
 	entered chan struct{}

@@ -84,7 +84,7 @@ func (s *ProviderSuite) TestEnforcedStartFailsClosedAndLeavesReclaimableState() 
 	s.assertNetworksAndConfigRemain(spec)
 	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
 	s.Zero(s.d.count())
-	s.FileExists(spec.Egress.EventsSocket)
+	s.NoDirExists(filepath.Dir(spec.Egress.EventsSocket))
 	s.NoFileExists(s.p.configPath(scope{pool: spec.Pool, session: spec.Session}))
 }
 
@@ -361,7 +361,7 @@ func (s *ProviderSuite) TestConcurrentEnforcedSpawnAndReclaimPreserveSiblingStat
 	s.Require().NoError(<-reclaimed)
 	s.Require().NoError(<-checked)
 	s.Require().NoError(other.Reclaim(ctx, spec.Pool, spec.Session))
-	s.FileExists(spec.Egress.EventsSocket)
+	s.NoDirExists(filepath.Dir(spec.Egress.EventsSocket))
 	s.NoFileExists(s.p.configPath(scope{pool: spec.Pool, session: spec.Session}))
 	s.NoDirExists(retiredPath)
 	s.FileExists(sibling.Egress.EventsSocket)

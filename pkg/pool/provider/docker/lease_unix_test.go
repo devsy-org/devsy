@@ -1,0 +1,142 @@
+//go:build !windows
+
+package docker
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
+	"github.com/stretchr/testify/require"
+)
+
+const leaseChildStateDir = "DEVSY_TEST_EVENT_LEASE_CHILD_STATE"
+
+func TestEventsChannelLeaseChild(t *testing.T) {
+	state := os.Getenv(leaseChildStateDir)
+	if state == "" {
+		t.Skip("only run by the lease crash test")
+	}
+	p := New(&daemon{}, WithStateDir(state))
+	spec := egressTestSpec()
+	ch, err := p.OpenEventsChannel(channel.NewHub(nil), spec.Pool, spec.Session, make(eventSink, 1))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, ch.Close()) })
+	_, err = os.Stdout.Write([]byte{1})
+	require.NoError(t, err)
+	_, err = io.Copy(io.Discard, os.Stdin)
+	require.NoError(t, err)
+}
+
+func (s *ProviderSuite) TestReclaimAfterEventsChannelOwnerIsKilled() {
+	hub, spec := s.setupEventsHub(), egressTestSpec()
+	ctx, cancel := context.WithTimeout(s.T().Context(), readyTestLimit)
+	defer cancel()
+	child := startEventsLeaseChild(s.T(), ctx, s.p.stateDir)
+	path, err := s.p.EventsSocketPath(spec.Pool, spec.Session)
+	s.Require().NoError(err)
+	_, err = s.p.OpenEventsChannel(hub, spec.Pool, spec.Session, make(eventSink, 1))
+	s.ErrorIs(err, errLeaseHeld)
+	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
+	s.Require().FileExists(path)
+
+	s.Require().NoError(child.Process.Kill())
+	s.Require().IsType(&exec.ExitError{}, child.Wait())
+	s.Require().FileExists(path)
+	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
+	s.NoDirExists(filepath.Dir(path))
+	s.openEvents(hub, &spec, make(eventSink, 1))
+}
+
+func startEventsLeaseChild(t *testing.T, ctx context.Context, state string) *exec.Cmd {
+	t.Helper()
+	executable, err := os.Executable()
+	require.NoError(t, err)
+	child := &exec.Cmd{
+		Path:   executable,
+		Args:   []string{executable, "-test.run=^TestEventsChannelLeaseChild$"},
+		Env:    append(os.Environ(), leaseChildStateDir+"="+state),
+		Stderr: os.Stderr,
+	}
+	in, err := child.StdinPipe()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = in.Close() })
+	out, err := child.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, child.Start())
+	stop := context.AfterFunc(ctx, func() { _ = child.Process.Kill() })
+	t.Cleanup(func() {
+		stop()
+		if child.ProcessState == nil {
+			_ = child.Process.Kill()
+			_ = child.Wait()
+		}
+	})
+	var ready [1]byte
+	_, err = io.ReadFull(out, ready[:])
+	require.NoError(t, err)
+	require.Equal(t, byte(1), ready[0])
+	return child
+}
+
+func (s *ProviderSuite) TestReclaimLeavesLeasedEventSocketWithFullBacklog() {
+	_, spec := s.setupEventsHub(), egressTestSpec()
+	path := s.prepareTestSocketPath(spec)
+	l, err := acquireLease(filepath.Dir(path))
+	s.Require().NoError(err)
+	defer l.release()
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	s.Require().NoError(err)
+	defer func() { s.NoError(listener.Close()) }()
+	fillTestSocketBacklog(s.T(), listener, path)
+
+	ctx, cancel := context.WithTimeout(s.T().Context(), readyTestLimit)
+	defer cancel()
+	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
+	s.FileExists(path)
+}
+
+func fillTestSocketBacklog(t *testing.T, listener *net.UnixListener, path string) {
+	t.Helper()
+	raw, err := listener.SyscallConn()
+	require.NoError(t, err)
+	var listenErr error
+	require.NoError(t, raw.Control(func(fd uintptr) { listenErr = syscall.Listen(int(fd), 1) }))
+	if listenErr != nil {
+		t.Skipf("cannot shrink the backlog: %v", listenErr)
+	}
+	for range 8 {
+		conn, err := net.DialTimeout("unix", path, 100*time.Millisecond)
+		if err != nil {
+			require.True(
+				t,
+				errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EAGAIN) ||
+					errors.Is(err, os.ErrDeadlineExceeded),
+				"dial with full backlog: %v",
+				err,
+			)
+			return
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+	}
+	t.Skip("could not fill the backlog")
+}
+
+func TestEventsLeaseRefusesReplacedDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "lease")
+	require.NoError(t, os.Mkdir(dir, 0o700))
+	l, err := acquireLease(dir)
+	require.NoError(t, err)
+	defer l.release()
+	require.NoError(t, os.Rename(dir, dir+".old"))
+	require.NoError(t, os.Mkdir(dir, 0o700))
+	require.ErrorContains(t, l.checkPath(dir), "replaced while acquiring lease")
+}
