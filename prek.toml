@@ -122,7 +122,8 @@ hooks = [
   },
   {
     id = "golangci-lint-fmt",
-    language_version = "1.26.9"
+    language_version = "1.26.9",
+    pass_filenames = true
   }
 ]
 
