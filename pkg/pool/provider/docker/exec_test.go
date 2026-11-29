@@ -229,7 +229,7 @@ func (s *ProviderSuite) startExecWorkspace() (provider.Spec, string) {
 	spec := s.spec()
 	ctx := s.T().Context()
 	s.Require().NoError(s.p.Spawn(ctx, spec))
-	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session))
+	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions))
 	ws, ok := s.d.named(kindWorkspace, resourcePrefix+spec.Session+"-workspace")
 	s.Require().True(ok)
 	return spec, ws.id

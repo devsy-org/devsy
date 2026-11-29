@@ -17,6 +17,7 @@ const (
 	LabelRoot     = "devsy.sh/pool-root"
 	RoleWorkspace = "workspace"
 	RoleSidecar   = "sidecar"
+	RoleProbe     = "probe"
 )
 
 // ErrEgressUnsupported reports that the provider cannot enforce Spec.Egress.
@@ -85,6 +86,31 @@ type EgressSpec struct {
 	EventsSocket string
 }
 
+// StartOptions supplies the audit callback for an enforced start.
+type StartOptions struct {
+	Policy PolicyRecorder
+}
+
+// PolicyRecorder durably records policy.apply and honors context cancellation.
+type PolicyRecorder func(context.Context, PolicyVerdict) error
+
+// PolicyVerdict contains a verify_result and a bounded list of check or field names.
+type PolicyVerdict struct {
+	Result     string
+	Violations []string
+}
+
+const (
+	PolicyOK         = "ok"
+	PolicyFailed     = "failed"
+	PolicyUnverified = "unverified"
+)
+
+var (
+	ErrPolicyRecorderRequired = errors.New("enforced start requires a policy recorder")
+	ErrPolicyFailed           = errors.New("egress policy verification failed")
+)
+
 // Provider manages session resources. Every method honors context cancellation
 // and rejects pool names that fail poolconfig.ValidPoolName with ErrInvalidPool
 // without changing resources. A real provider must also return promptly once
@@ -117,10 +143,15 @@ type Provider interface {
 	// session.OwnsID rejects the session ID, Start returns ErrInvalidSession,
 	// and if the session has no workspace or enforcer it returns ErrNotFound,
 	// in both cases without changing anything. For an enforced session, Start
-	// waits for the enforcer before creating or starting the workspace.
-	// A canceled Start may leave the workspace started or not; the caller
-	// decides by listing or by Reclaim.
-	Start(ctx context.Context, pool, session string) error
+	// requires opts.Policy. The engine binds the recorder to the session's
+	// grant names and allow-rule count. If the initial write fails, Start
+	// leaves the workspace stopped for Reclaim. If starting fails after the
+	// initial write, Start rolls back and records a failed verdict with a
+	// separate bounded context. A running enforced workspace is not
+	// probed or recorded again. A stopped enforced workspace must be reclaimed.
+	// Non-enforced Start ignores opts.Policy. A canceled Start may leave the
+	// workspace started or not; the caller decides by listing or by Reclaim.
+	Start(ctx context.Context, pool, session string, opts StartOptions) error
 
 	// Exec runs a command in the session's own running workspace without a
 	// shell, stdin or TTY. It requires the pool's lock and refuses foreign or

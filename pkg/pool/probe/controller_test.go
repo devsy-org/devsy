@@ -270,7 +270,7 @@ func (s *ProbeSuite) runningWorkspace() (*providertest.Fake, RunOptions) {
 	spec := provider.Spec{Pool: "a", Session: "p-a-xxxxxxxxxx", Image: "busybox"}
 	fake := new(providertest.Fake)
 	s.Require().NoError(fake.Spawn(ctx, spec))
-	s.Require().NoError(fake.Start(ctx, spec.Pool, spec.Session))
+	s.Require().NoError(fake.Start(ctx, spec.Pool, spec.Session, provider.StartOptions{}))
 	return fake, RunOptions{
 		Pool: spec.Pool, Session: spec.Session, BinaryPath: binaryPath,
 		Proxy: netip.MustParseAddrPort("10.0.0.1:3128"),

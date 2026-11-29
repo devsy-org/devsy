@@ -39,7 +39,7 @@ func (s *ProviderSuite) TestEnforcedStartWithEventsHub() {
 	s.Require().NoError(s.p.Spawn(ctx, spec))
 
 	done := make(chan error, 1)
-	go func() { done <- s.p.Start(ctx, spec.Pool, spec.Session) }()
+	go func() { done <- s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions) }()
 	s.Require().Eventually(func() bool {
 		sidecar, ok := s.d.named(kindSidecar, resourcePrefix+spec.Session+"-sidecar")
 		return ok && sidecar.began != 0
@@ -99,7 +99,7 @@ func (s *ProviderSuite) TestEnforcedStartFailsWithoutHubReadiness() {
 			ctx, cancel := context.WithTimeout(s.T().Context(), readyTestLimit)
 			defer cancel()
 			s.Require().NoError(s.p.Spawn(ctx, spec))
-			err := s.p.Start(ctx, spec.Pool, spec.Session)
+			err := s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions)
 			s.ErrorIs(err, provider.ErrEnforcerUnavailable)
 			if registered {
 				s.ErrorIs(err, context.DeadlineExceeded)
@@ -246,7 +246,7 @@ func (s *ProviderSuite) TestStartRefusesUnleasedEventsSocket() {
 	config, err := os.Stat(path)
 	s.Require().NoError(err)
 	commands, inventory := len(s.d.commands()), s.d.inventory()
-	err = s.p.Start(ctx, spec.Pool, spec.Session)
+	err = s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions)
 	s.ErrorIs(err, provider.ErrEnforcerUnavailable)
 	s.ErrorContains(err, "events channel was not opened with OpenEventsChannel")
 	s.Equal(inventory, s.d.inventory())

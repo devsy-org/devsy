@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,10 +19,12 @@ import (
 const (
 	kindWorkspace = provider.RoleWorkspace
 	kindSidecar   = provider.RoleSidecar
+	kindProbe     = provider.RoleProbe
 	kindNetwork   = "network"
 	nounContainer = "container"
 	idLength      = 64
 	inspectBatch  = 100
+	flagFormat    = "--format"
 )
 
 // kind is one Docker object type the provider manages. Containers go before
@@ -123,6 +126,7 @@ type scope struct {
 	pool    string
 	session string
 	id      string
+	labels  map[string]string
 }
 
 func (s scope) filters() []string {
@@ -137,17 +141,25 @@ func (s scope) filters() []string {
 	if s.id != "" {
 		add("id=" + s.id)
 	}
+	for _, name := range slices.Sorted(maps.Keys(s.labels)) {
+		add("label=" + name + "=" + s.labels[name])
+	}
 	return args
 }
 
 func (s scope) matches(r provider.Resource) bool {
+	for name, value := range s.labels {
+		if r.Labels[name] != value {
+			return false
+		}
+	}
 	return (s.pool == "" || r.Labels[provider.LabelPool] == s.pool) &&
 		(s.session == "" || r.Labels[provider.LabelSession] == s.session) &&
 		(s.id == "" || r.UID == s.id)
 }
 
-// List returns every container and network whose pool label equals pool. It
-// fails if an object disappears between the listing and the inspect.
+// List returns inspected containers and networks whose pool label equals pool.
+// It skips objects confirmed gone during inspection and returns other errors.
 func (p *Provider) List(ctx context.Context, pool string) ([]provider.Resource, error) {
 	if err := checkPool(ctx, pool); err != nil {
 		return nil, err
@@ -266,7 +278,7 @@ func checkPool(ctx context.Context, pool string) error {
 }
 
 func kindFor(name string) (kind, bool) {
-	if name == kindSidecar {
+	if name == kindSidecar || name == kindProbe {
 		return kinds[0], true
 	}
 	i := slices.IndexFunc(kinds, func(k kind) bool { return k.name == name })
@@ -356,18 +368,96 @@ func (p *Provider) filteredIDs(ctx context.Context, k kind, filters []string) ([
 func (p *Provider) inspect(ctx context.Context, k kind, ids []string) ([]provider.Resource, error) {
 	var out []provider.Resource
 	for batch := range slices.Chunk(ids, inspectBatch) {
-		args := append([]string{k.noun, "inspect", "--format", "{{json .}}", "--"}, batch...)
-		raw, err := p.docker.Run(ctx, args...)
-		if err != nil {
-			return nil, err
-		}
-		found, err := decode(k, raw)
+		found, err := p.inspectBatch(ctx, k, batch)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, found...)
 	}
 	return out, nil
+}
+
+func (p *Provider) inspectBatch(
+	ctx context.Context,
+	k kind,
+	batch []string,
+) ([]provider.Resource, error) {
+	raw, err := p.runInventoryInspect(ctx, k, batch)
+	if err == nil {
+		return decodeInventory(k, raw, batch)
+	}
+	if len(batch) == 1 {
+		if inspectMissing(k, batch[0], err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var found []provider.Resource
+	for _, id := range batch {
+		one := []string{id}
+		raw, err := p.runInventoryInspect(ctx, k, one)
+		if inspectMissing(k, id, err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		items, err := decodeInventory(k, raw, one)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, items...)
+	}
+	return found, nil
+}
+
+func (p *Provider) runInventoryInspect(ctx context.Context, k kind, ids []string) ([]byte, error) {
+	args := append([]string{k.noun, "inspect", flagFormat, "{{json .}}", "--"}, ids...)
+	return p.docker.Run(ctx, args...)
+}
+
+func inspectMissing(k kind, id string, err error) bool {
+	failure, ok := errors.AsType[*CommandError](err)
+	if !ok || failure.Command != k.noun+" inspect" {
+		return false
+	}
+	msg := inspectDiagnostic(failure.Stderr)
+	switch k.noun {
+	case nounContainer:
+		return msg == "No such container: "+id || msg == "No such object: "+id
+	case kindNetwork:
+		return msg == "No such network: "+id || msg == "network "+id+" not found"
+	default:
+		return false
+	}
+}
+
+func inspectDiagnostic(stderr string) string {
+	if msg, ok := strings.CutPrefix(stderr, "Error response from daemon: "); ok {
+		return msg
+	}
+	return strings.TrimPrefix(stderr, "Error: ")
+}
+
+func decodeInventory(k kind, raw []byte, ids []string) ([]provider.Resource, error) {
+	found, err := decode(k, raw)
+	if err != nil {
+		return nil, err
+	}
+	expected := make(map[string]int, len(ids))
+	for _, id := range ids {
+		expected[id]++
+	}
+	for _, r := range found {
+		expected[r.UID]--
+		if expected[r.UID] < 0 {
+			return nil, fmt.Errorf("docker %s inspect returned an unexpected ID", k.noun)
+		}
+	}
+	if len(found) != len(ids) {
+		return nil, fmt.Errorf("docker %s inspect did not return every requested ID", k.noun)
+	}
+	return found, nil
 }
 
 // inspected is the part of docker inspect output the provider reads. A
@@ -415,8 +505,9 @@ func (in inspected) resourceKindAndLabels(k kind) (string, map[string]string) {
 		return k.name, in.Labels
 	}
 	labels := in.Config.Labels
-	if labels[provider.LabelRole] == provider.RoleSidecar {
-		return kindSidecar, labels
+	switch role := labels[provider.LabelRole]; role {
+	case kindProbe, kindSidecar:
+		return role, labels
 	}
 	return kindWorkspace, labels
 }

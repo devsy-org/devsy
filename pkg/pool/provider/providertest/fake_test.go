@@ -39,6 +39,9 @@ func TestFakeContract(t *testing.T) {
 		ScriptExec: func(p provider.Provider, result provider.ExecResult, err error) {
 			p.(*Fake).QueueExec(result, err)
 		},
+		PrepareEgress: func(_ *testing.T, _ provider.Provider, spec *provider.Spec) {
+			spec.Egress = &provider.EgressSpec{Image: exampleImage}
+		},
 	})
 }
 
@@ -49,10 +52,35 @@ func (s *FakeSuite) TestSpawnAndStartWithEgress() {
 	ctx := s.T().Context()
 	s.Require().NoError(f.Spawn(ctx, spec))
 	s.Len(f.Snapshot(), 3)
-	s.Require().NoError(f.Start(ctx, spec.Pool, spec.Session))
+	opts := provider.StartOptions{
+		Policy: func(context.Context, provider.PolicyVerdict) error { return nil },
+	}
+	s.Require().NoError(f.Start(ctx, spec.Pool, spec.Session, opts))
 	s.True(f.Started(spec.Pool, spec.Session))
 	s.Require().NoError(f.Reclaim(ctx, spec.Pool, spec.Session))
 	s.Empty(f.Snapshot())
+}
+
+func (s *FakeSuite) TestScriptedPolicyFailedBeforeStart() {
+	f := new(Fake)
+	spec := exampleSpec
+	spec.Egress = &provider.EgressSpec{Image: exampleImage}
+	ctx := s.T().Context()
+	s.Require().NoError(f.Spawn(ctx, spec))
+	want := provider.PolicyVerdict{
+		Result:     provider.PolicyFailed,
+		Violations: []string{"metadata_tcp"},
+	}
+	f.SetStartPolicy(spec.Session, want)
+	var actual []provider.PolicyVerdict
+	opts := provider.StartOptions{Policy: func(_ context.Context, v provider.PolicyVerdict) error {
+		s.False(f.Started(spec.Pool, spec.Session))
+		actual = append(actual, v)
+		return nil
+	}}
+	s.ErrorIs(f.Start(ctx, spec.Pool, spec.Session, opts), provider.ErrPolicyFailed)
+	s.Equal([]provider.PolicyVerdict{want}, actual)
+	s.False(f.Started(spec.Pool, spec.Session))
 }
 
 func (s *FakeSuite) TestEnforcedWorkspaceDoesNotStartWithoutEnforcer() {
@@ -67,7 +95,10 @@ func (s *FakeSuite) TestEnforcedWorkspaceDoesNotStartWithoutEnforcer() {
 		}
 	}
 	s.Require().Len(f.Snapshot(), 2)
-	s.ErrorIs(f.Start(ctx, spec.Pool, spec.Session), provider.ErrEnforcerUnavailable)
+	s.ErrorIs(
+		f.Start(ctx, spec.Pool, spec.Session, provider.StartOptions{}),
+		provider.ErrEnforcerUnavailable,
+	)
 	s.False(f.Started(spec.Pool, spec.Session))
 }
 
@@ -116,8 +147,10 @@ func (s *FakeSuite) TestStartMarksOnlyAnExistingWorkspace() {
 	s.False(f.Started(exampleSpec.Pool, exampleSpec.Session))
 	s.Require().NoError(f.Spawn(ctx, exampleSpec))
 	s.False(f.Started(exampleSpec.Pool, exampleSpec.Session))
-	s.Require().NoError(f.Start(ctx, exampleSpec.Pool, exampleSpec.Session))
-	s.Require().NoError(f.Start(ctx, exampleSpec.Pool, exampleSpec.Session))
+	s.Require().
+		NoError(f.Start(ctx, exampleSpec.Pool, exampleSpec.Session, provider.StartOptions{}))
+	s.Require().
+		NoError(f.Start(ctx, exampleSpec.Pool, exampleSpec.Session, provider.StartOptions{}))
 	s.True(f.Started(exampleSpec.Pool, exampleSpec.Session))
 	s.Equal([]Call{
 		{Method: MethodSpawn, Pool: exampleSpec.Pool, Session: exampleSpec.Session},
@@ -136,9 +169,11 @@ func (s *FakeSuite) TestStartFailureLeavesTheWorkspaceNotStarted() {
 	injected := errors.New("injected")
 	s.Require().NoError(f.Spawn(ctx, exampleSpec))
 	f.FailNext(MethodStart, injected)
-	s.Require().ErrorIs(f.Start(ctx, exampleSpec.Pool, exampleSpec.Session), injected)
+	s.Require().
+		ErrorIs(f.Start(ctx, exampleSpec.Pool, exampleSpec.Session, provider.StartOptions{}), injected)
 	s.False(f.Started(exampleSpec.Pool, exampleSpec.Session))
-	s.Require().NoError(f.Start(ctx, exampleSpec.Pool, exampleSpec.Session))
+	s.Require().
+		NoError(f.Start(ctx, exampleSpec.Pool, exampleSpec.Session, provider.StartOptions{}))
 	s.True(f.Started(exampleSpec.Pool, exampleSpec.Session))
 }
 

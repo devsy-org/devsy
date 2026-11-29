@@ -55,6 +55,16 @@ type netInfo struct {
 	Options  map[string]string `json:"Options"`
 	Labels   map[string]string `json:"Labels"`
 	IPAM     ipam              `json:"IPAM"`
+	// Containers lists the endpoints attached right now, keyed by container ID.
+	Containers map[string]netEndpoint `json:"Containers"`
+}
+
+type netEndpoint struct {
+	Name        string `json:"Name"`
+	EndpointID  string `json:"EndpointID"`
+	MacAddress  string `json:"MacAddress"`
+	IPv4Address string `json:"IPv4Address"`
+	IPv6Address string `json:"IPv6Address"`
 }
 
 type configFrom struct {

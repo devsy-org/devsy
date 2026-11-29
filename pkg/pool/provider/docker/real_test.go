@@ -63,14 +63,14 @@ func TestRepeatStartLeavesARunningContainerAloneOnRealDocker(t *testing.T) {
 		"--label", provider.LabelPool+"="+pool, "--label", provider.LabelSession+"="+id,
 		"--network", "none", "--", providertest.Image, "sleep", "300")
 	p := newLocked(&onceRunner{h: h})
-	if err := p.Start(t.Context(), pool, id); err != nil {
+	if err := p.Start(t.Context(), pool, id, testStartOptions); err != nil {
 		t.Fatal(err)
 	}
 	first := h.workspaceState(t, id)
 	if !first.Running {
 		t.Fatal("container is not running after Start")
 	}
-	if err := p.Start(t.Context(), pool, id); err != nil {
+	if err := p.Start(t.Context(), pool, id, testStartOptions); err != nil {
 		t.Fatal(err)
 	}
 	if got := h.workspaceState(t, id); got != first {
@@ -97,7 +97,7 @@ func TestStartRunsTheWorkspaceOnRealDocker(t *testing.T) {
 		t.Fatalf("container started by Spawn: %s", got)
 	}
 	for range 2 {
-		if err := p.Start(t.Context(), pool, id); err != nil {
+		if err := p.Start(t.Context(), pool, id, testStartOptions); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -164,6 +164,14 @@ func (r *onceRunner) RunStream(
 ) (provider.ExecResult, error) {
 	r.beforeCall()
 	return CLI{}.RunStream(ctx, id, req)
+}
+
+func (r *onceRunner) RunProbe(
+	ctx context.Context,
+	id string,
+	req StreamRequest,
+) (provider.ExecResult, error) {
+	return CLI{}.RunProbe(ctx, id, req)
 }
 
 func (r *onceRunner) beforeCall() {

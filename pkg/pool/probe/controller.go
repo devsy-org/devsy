@@ -15,14 +15,14 @@ import (
 const (
 	CommandName = "egress-probe"
 
-	OK         = "ok"
-	Failed     = "failed"
-	Unverified = "unverified"
+	OK         = provider.PolicyOK
+	Failed     = provider.PolicyFailed
+	Unverified = provider.PolicyUnverified
 )
 
 var ErrProxyAddress = errors.New("--proxy must be a private IP address with a nonzero port")
 
-// ErrRefused classifies an exec refused on locking or ownership grounds.
+// ErrRefused classifies a probe refused on locking or ownership grounds.
 var ErrRefused = errors.New("egress probe exec refused")
 
 // Host describes an exception to enforcement verification. The zero value can verify.
@@ -40,6 +40,9 @@ type Execer interface {
 		req provider.ExecRequest,
 	) (provider.ExecResult, error)
 }
+
+// Runner runs a probe request and returns the bounded result of the process.
+type Runner func(context.Context, provider.ExecRequest) (provider.ExecResult, error)
 
 type RunOptions struct {
 	Pool       string
@@ -102,8 +105,19 @@ func Judge(report Report, host Host) Verdict {
 // Refusals match ErrRefused and the original exec error. Other exec and report
 // failures return a failed verdict with no error or raw output.
 func Run(ctx context.Context, ex Execer, opts RunOptions) (Verdict, error) {
-	failed := Verdict{Status: Failed}
 	if ex == nil {
+		return Verdict{Status: Failed}, provider.ErrInvalidExec
+	}
+	run := func(ctx context.Context, req provider.ExecRequest) (provider.ExecResult, error) {
+		return ex.Exec(ctx, opts.Pool, opts.Session, req)
+	}
+	return RunWith(ctx, run, opts)
+}
+
+// RunWith verifies egress using a runner already bound to the session.
+func RunWith(ctx context.Context, run Runner, opts RunOptions) (Verdict, error) {
+	failed := Verdict{Status: Failed}
+	if run == nil {
 		return failed, provider.ErrInvalidExec
 	}
 	if !poolconfig.ValidPoolName(opts.Pool) {
@@ -116,7 +130,7 @@ func Run(ctx context.Context, ex Execer, opts RunOptions) (Verdict, error) {
 	if err != nil {
 		return failed, err
 	}
-	result, err := ex.Exec(ctx, opts.Pool, opts.Session, req)
+	result, err := run(ctx, req)
 	if ctx.Err() != nil {
 		return failed, ctx.Err()
 	}
@@ -131,6 +145,9 @@ func Run(ctx context.Context, ex Execer, opts RunOptions) (Verdict, error) {
 }
 
 func classifyExecError(err error) error {
+	if errors.Is(err, ErrRefused) {
+		return err
+	}
 	if errors.Is(err, session.ErrPoolLocked) || errors.Is(err, provider.ErrPoolRoot) ||
 		errors.Is(err, provider.ErrOwnershipUnverified) {
 		return errors.Join(ErrRefused, err)

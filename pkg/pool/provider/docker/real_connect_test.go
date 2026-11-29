@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -43,7 +42,8 @@ func TestRealEgressConnect(t *testing.T) {
 	p := h.egressProvider(t, events.waitReady)
 	p.docker = connectRunner{Runner: p.docker, origin: origin.address.Addr()}
 	spec := h.egressSession(t, p, realPool(t), image)
-	spec.Image = curlImage
+	spec.Image = h.buildWorkspaceImage(t, "devsy-pool-connect-test:"+spec.Session,
+		"FROM "+curlImage+"\nENTRYPOINT [\"/bin/sleep\"]\nCMD [\"300\"]\n")
 	spec.Egress.Config.Egress.Allow = origin.allowRules()
 	ln, release := realEgressSocket(t, spec)
 	stop := events.serve(t, ln)
@@ -51,7 +51,14 @@ func TestRealEgressConnect(t *testing.T) {
 	require.NoError(t, p.Spawn(ctx, spec))
 	h.assertStoppedSidecar(t, p, spec)
 	h.assertBridgeIsReused(t, p, spec)
-	require.NoError(t, p.Start(ctx, spec.Pool, spec.Session))
+	var verdicts []provider.PolicyVerdict
+	require.NoError(t, p.Start(ctx, spec.Pool, spec.Session, provider.StartOptions{
+		Policy: func(_ context.Context, v provider.PolicyVerdict) error {
+			verdicts = append(verdicts, v)
+			return nil
+		},
+	}))
+	require.Equal(t, []provider.PolicyVerdict{{Result: provider.PolicyOK}}, verdicts)
 	workspace := h.assertConnectTopology(t, p, spec)
 	h.assertConnectTraffic(t, workspace, events, origin)
 	stop()
@@ -104,7 +111,7 @@ func (h *realDocker) assertConnectTopology(t *testing.T, p *Provider, spec provi
 	h.assertDNSLeakProbeFails(t, workspace)
 	state := h.workspaceState(t, spec.Session)
 	require.True(t, state.Running)
-	require.NoError(t, p.Start(t.Context(), spec.Pool, spec.Session))
+	require.NoError(t, p.Start(t.Context(), spec.Pool, spec.Session, testStartOptions))
 	require.Equal(t, state, h.workspaceState(t, spec.Session))
 	return workspace
 }
@@ -224,6 +231,14 @@ type connectRunner struct {
 	origin netip.Addr
 }
 
+func (r connectRunner) RunProbe(
+	ctx context.Context,
+	id string,
+	req StreamRequest,
+) (provider.ExecResult, error) {
+	return CLI{}.RunProbe(ctx, id, req)
+}
+
 func (r connectRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	if len(args) < 2 || args[0] != nounContainer || args[1] != verbCreate {
 		return r.Runner.Run(ctx, args...)
@@ -232,8 +247,7 @@ func (r connectRunner) Run(ctx context.Context, args ...string) ([]byte, error) 
 	if end < 0 {
 		return r.Runner.Run(ctx, args...)
 	}
-	switch {
-	case slices.Contains(args[:end], sidecarRoleLabel):
+	if slices.Contains(args[:end], sidecarRoleLabel) {
 		args = slices.Insert(
 			args,
 			end,
@@ -242,8 +256,6 @@ func (r connectRunner) Run(ctx context.Context, args ...string) ([]byte, error) 
 			"--add-host",
 			refusedHost+":"+r.origin.String(),
 		)
-	case args[end+1] == curlImage:
-		args = append(slices.Insert(args, end, "--entrypoint", "/bin/sleep"), strconv.Itoa(300))
 	}
 	return r.Runner.Run(ctx, args...)
 }
