@@ -1,0 +1,94 @@
+package provider
+
+import (
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const (
+	DefaultExecTimeout   = 30 * time.Second
+	MaxExecTimeout       = time.Hour
+	DefaultExecOutputCap = 64 << 10
+	MaxExecOutputCap     = 1 << 20
+)
+
+// ErrInvalidExec reports an invalid command or environment.
+var ErrInvalidExec = errors.New("exec request is not valid")
+
+// ErrNotRunning reports that the session's workspace exists but is not running.
+var ErrNotRunning = errors.New("session workspace is not running")
+
+// ExecRequest describes an argv-based command. Unset takes precedence over Env.
+// With Unset, the executable cannot contain "=" because env parses it as an
+// assignment.
+// Timeout defaults to 30 seconds and is capped at one hour. MaxStdout and
+// MaxStderr are byte limits per stream, defaulting to 64 KiB and capped at 1 MiB.
+type ExecRequest struct {
+	Argv      []string
+	Env       map[string]string
+	Unset     []string
+	Timeout   time.Duration
+	MaxStdout int
+	MaxStderr int
+}
+
+// ExecResult contains the last bytes of each stream, up to the requested cap.
+// ExitCode is meaningful only when the command did not time out.
+type ExecResult struct {
+	ExitCode        int
+	Stdout          []byte
+	Stderr          []byte
+	StdoutTruncated bool
+	StderrTruncated bool
+	TimedOut        bool
+}
+
+var execEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// CheckExec validates a request without including its arguments or env in errors.
+func CheckExec(req ExecRequest) error {
+	if len(req.Argv) == 0 || req.Argv[0] == "" || strings.HasPrefix(req.Argv[0], "-") {
+		return ErrInvalidExec
+	}
+	for _, arg := range req.Argv {
+		if strings.ContainsRune(arg, 0) {
+			return ErrInvalidExec
+		}
+	}
+	return checkExecEnv(req)
+}
+
+func checkExecEnv(req ExecRequest) error {
+	if len(req.Unset) != 0 && strings.ContainsRune(req.Argv[0], '=') {
+		return ErrInvalidExec
+	}
+	for name, value := range req.Env {
+		if !execEnvName.MatchString(name) || strings.ContainsRune(value, 0) {
+			return ErrInvalidExec
+		}
+	}
+	for _, name := range req.Unset {
+		if !execEnvName.MatchString(name) {
+			return ErrInvalidExec
+		}
+	}
+	return nil
+}
+
+// ClampExecTimeout uses the default for non-positive values.
+func ClampExecTimeout(timeout time.Duration) time.Duration {
+	if timeout <= 0 {
+		return DefaultExecTimeout
+	}
+	return min(timeout, MaxExecTimeout)
+}
+
+// ClampExecOutputCap uses the default for non-positive byte limits.
+func ClampExecOutputCap(capacity int) int {
+	if capacity <= 0 {
+		return DefaultExecOutputCap
+	}
+	return min(capacity, MaxExecOutputCap)
+}

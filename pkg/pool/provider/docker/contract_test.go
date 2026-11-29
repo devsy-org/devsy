@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"context"
 	"testing"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
@@ -34,6 +35,11 @@ func TestContractAgainstTheSimulatedDaemon(t *testing.T) {
 		},
 		Workspace: func(_ *testing.T, p provider.Provider, pool, id string) providertest.WorkspaceState {
 			return p.(*simProvider).d.workspaceState(pool, id)
+		},
+		ScriptExec: func(p provider.Provider, result provider.ExecResult, err error) {
+			p.(*simProvider).d.exec = func(context.Context) (provider.ExecResult, error) {
+				return result, err
+			}
 		},
 	})
 }

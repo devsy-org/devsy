@@ -80,6 +80,7 @@ type daemon struct {
 	// pullErr is set.
 	absent  map[string]bool
 	pullErr error
+	exec    func(context.Context) (provider.ExecResult, error)
 }
 
 type lateCreate struct {
@@ -286,6 +287,9 @@ func (o object) matches(filters map[string]string) bool {
 func (d *daemon) inspect(kind string, args []string) ([]byte, error) {
 	if kind == kindWorkspace && len(args) == 2 && args[0] == "--" {
 		return d.inspectSidecar(args[1])
+	}
+	if kind == kindWorkspace && isRunningInspect(args) {
+		return d.inspectRunning(args[3])
 	}
 	return d.inspectFormatted(kind, args)
 }
