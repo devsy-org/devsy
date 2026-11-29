@@ -35,11 +35,23 @@ func (s *reportValidationSuite) TestPathsThatCouldMisleadAreOmittedNotRepaired()
 		"no-break space":   "/tools/\u00a0docker",
 		"ideographic":      "/tools/\u3000docker",
 		"private use":      "/tools/\ue000docker",
-		"combining mark":   "/tools/e\u0301docker",
+		"combining mark":   "/tools/d\u0301docker",
+		"stacked marks":    "/tools/e\u0301\u0302\u0303docker",
 		"enclosing mark":   "/tools/d\u20ddocker",
 		"cyrillic letter":  "/tools/d\u043ecker",
 		"greek letter":     "/tools/\u03bfdocker",
 		"script scheme":    "javascript:alert(1)",
+		"markdown link":    "/tmp/[x](javascript:alert(1))/docker",
+		"angle brackets":   "/tmp/<javascript:alert(1)>/docker",
+		"parentheses":      "/tmp/(javascript:alert(1))/docker",
+		"assignment":       "/tmp/x=javascript:alert(1)/docker",
+		"markdown data":    "/tmp/[x](data:text/html,x)/docker",
+		"app scheme":       "/tmp/vscode:x/docker",
+		"devanagari":       "/Users/\u0915\u094d\u0937/bin/docker",
+		"han with latin":   "/Users/\u9879\u76eeapp/docker",
+		"stream name":      "/tools/docker.exe:stream",
+		"inner drive":      "/tools/C:/docker",
+		"double drive":     "C:C:\\docker.exe",
 		"file scheme":      "file:/etc/passwd",
 		"scheme after gap": "/tools/ JavaScript:x",
 		"upper case":       "DATA:text/html,x",
@@ -74,9 +86,10 @@ func (s *reportValidationSuite) TestPathsThatCouldMisleadAreOmittedNotRepaired()
 func (s *reportValidationSuite) TestOrdinaryPathsAreReportedAsWritten() {
 	for _, path := range []string{
 		"/opt/homebrew/opt/node@20/bin/docker", "/Users/\u0418\u0432\u0430\u043d/bin/docker",
-		"/Users/\u5f20\u4e09/bin/docker", "/Users/caf\u00e9/bin/docker", "/tools/docker:v1/docker",
+		"/Users/\u5f20\u4e09/bin/docker", "/Users/caf\u00e9/bin/docker", "/Users/cafe\u0301/bin/docker",
 		"/Users/me/My Tools/docker", `C:\tools\docker.exe`, `\\server\tools\docker.exe`,
-		"/tools/a=b/docker", "/tools/node@20:beta/docker",
+		"/tools/a=b/docker", "C:/tools/docker.exe", "c:/tools/docker.exe", `\\?\C:\tools\docker.exe`,
+		`C:\tools\auth\a=b\docker.exe`, "/tools/auth/a=b/docker",
 	} {
 		report := s.formatPaths(path, path, productionReportMetadata())
 
@@ -124,15 +137,49 @@ func (s *reportValidationSuite) TestAnEncodedReportEscapesHostilePaths() {
 	}
 }
 
-func (s *reportValidationSuite) TestEveryLinkableSchemeIsOmitted() {
+func (s *reportValidationSuite) TestAnyColonOutsideADrivePrefixIsOmitted() {
 	for _, scheme := range []string{
-		"javascript:", "data:", "vbscript:", "file:", "http:", "https:", "ftp:", "mailto:",
-		"ssh:", "tel:", "blob:", "about:",
+		"javascript", "data", "vbscript", "file", "http", "https", "ftp", "mailto", "ssh", "tel",
+		"blob", "about", "vscode", "slack", "intent", "sms", "ms-msdt", "search-ms", "view-source",
 	} {
-		for _, path := range []string{scheme + "x", "/tools/" + strings.ToUpper(scheme) + "x"} {
+		for _, path := range []string{
+			scheme + ":x", "/tools/" + scheme + ":x/docker", "/tools/[x](" + scheme + ":x)/docker",
+			"/tools/<" + strings.ToUpper(scheme) + ":x>/docker",
+		} {
 			report := s.formatPaths(path, "", productionReportMetadata())
 
 			s.Empty(report.Items[0].Candidates, path)
 		}
+	}
+}
+
+func (s *reportValidationSuite) TestASuppressedLauncherNeverNamesItsReasonOnTheItem() {
+	result := s.result(toolApple)
+	s.observe(&result, ExecutableCandidate{
+		Origin: LookupExplicitEnv, LexicalPath: "/mise/shims/a:b", State: FileExecutable,
+		Launcher: true, ReasonCode: LookupIndirectLauncher,
+	})
+	s.Require().Equal(LookupIndirectLauncher, result.Requirements[0].ReasonCode)
+
+	report := s.format(result, productionReportMetadata())
+
+	s.Empty(report.Items[0].Candidates)
+	s.Equal(surveyUnknown, report.Availability)
+	s.Equal(surveyPolicyBlocked, report.ReasonCode)
+	s.Equal(surveyPolicyBlocked, report.Items[0].ReasonCode)
+}
+
+func (s *reportValidationSuite) TestSensitiveKeysAreSplitOnBothSeparators() {
+	for path, kept := range map[string]bool{
+		`C:\tools\token=abc\docker.exe`:  false,
+		"/tools/token=abc/docker":        false,
+		`C:\tools\auth\a=b\docker.exe`:   true,
+		"/tools/auth/a=b/docker":         true,
+		`C:\tools\a=b\auth\docker.exe`:   true,
+		`C:\tools\a=b\password=x\docker`: false,
+	} {
+		report := s.formatPaths(path, "", productionReportMetadata())
+
+		s.Equal(kept, len(report.Items[0].Candidates) == 1, path)
 	}
 }
