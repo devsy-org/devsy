@@ -6,13 +6,16 @@
 /devsy
 /devsy.exe
 /ci
-/devsy
 /dist
 # Unit test targets
 /main
 /sign_commit
 /profile.out
-/tagsvendor/
+/tags
+/vendor/
+*.exe
+*.test
+*.out
 node_modules/
 desktop/dist/
 desktop/release/
