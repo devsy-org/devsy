@@ -61,6 +61,13 @@ func assertRealForeignContainerRefused(t *testing.T, afterProbe bool) {
 	ln, release := realEgressSocket(t, spec)
 	stop := events.serve(t, ln)
 	ctx := t.Context()
+	// A Spawn that times out can still land a container; the harness only
+	// tracks creates that returned an ID.
+	t.Cleanup(func() {
+		bound, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		_ = p.Reclaim(bound, spec.Pool, spec.Session)
+	})
 	require.NoError(t, p.Spawn(ctx, spec))
 
 	network := realNetworkID(t, h, p, spec)

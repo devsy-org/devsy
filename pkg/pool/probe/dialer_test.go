@@ -83,7 +83,7 @@ func (s *DialerSuite) TestInvalidProxyIsNeverDialed() {
 		"link local":   netip.MustParseAddrPort("169.254.169.254:3128"),
 		"zero port":    netip.MustParseAddrPort("10.0.0.1:0"),
 		"mapped":       netip.MustParseAddrPort("[::ffff:10.0.0.1]:3128"),
-		"zoned":        netip.MustParseAddrPort("[fe80::1%eth0]:3128"),
+		"zoned":        netip.MustParseAddrPort("[fd00::1%eth0]:3128"),
 		"unspecified":  {},
 		"private zero": netip.AddrPortFrom(netip.MustParseAddr("10.0.0.1"), 0),
 	}
