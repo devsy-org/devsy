@@ -1,10 +1,20 @@
 #!/usr/bin/env bash
-# Pre-commit golangci-lint for the packages of the staged Go files only.
-# The stock hook lints ./... on every commit; this one loads and lints just the
-# changed packages, reports only lines changed since HEAD, and caps the worker
-# count so a commit does not take the whole machine. Set LINT_CONCURRENCY to
-# change the cap. Several agents commit at once, so parallel runs are allowed. Flags (arguments that are not .go files) pass through.
+# Pre-commit check for the Go files in a commit. The stock hook lints ./... on
+# every commit. This one runs two cheaper steps:
+#   1. A compile-only typecheck of the whole root module, tests included, so a
+#      change that breaks a package that depends on a staged one still fails.
+#      It does not link, and a warm build cache makes it take seconds.
+#   2. golangci-lint on the packages of the staged files only, reporting just
+#      lines changed since HEAD.
+# Both steps cap their workers so a commit does not take the whole machine; set
+# LINT_CONCURRENCY to change the cap (default 3). Several agents commit at
+# once, so parallel lint runs are allowed. Flags (arguments that are not .go
+# files) pass through to golangci-lint.
 set -euo pipefail
+
+# Run from the physical repository root. A path through a symlink such as
+# /tmp makes --new-from-rev compare mismatched paths and drop every issue.
+cd -P "$(git rev-parse --show-toplevel)"
 
 in_root_module() {
     local dir=$1
@@ -33,15 +43,31 @@ if [[ ${#dirs[@]} -eq 0 ]]; then
     exit 0
 fi
 
+workers=${LINT_CONCURRENCY:-3}
+
+export GOMAXPROCS=$workers
+if ! go list -test -export -f '{{.ImportPath}}' ./... >/dev/null; then
+    echo "typecheck failed: a staged change breaks a package that builds it" >&2
+    exit 1
+fi
+
 packages=()
 while IFS= read -r dir; do
     packages+=("$dir")
 done < <(printf '%s\n' "${dirs[@]}" | sort -u)
 
-exec golangci-lint run \
+# golangci-lint exits 7 when the packages have no Go files for this platform,
+# for example when every file in a directory is excluded by a build tag.
+status=0
+golangci-lint run \
     --allow-parallel-runners \
-    --concurrency "${LINT_CONCURRENCY:-3}" \
+    --concurrency "$workers" \
     --new-from-rev HEAD \
     --fix \
     ${flags[@]+"${flags[@]}"} \
-    "${packages[@]}"
+    "${packages[@]}" || status=$?
+if [[ $status -eq 7 ]]; then
+    echo "golangci-lint found no Go files to analyze in the staged packages" >&2
+    status=0
+fi
+exit "$status"
