@@ -121,11 +121,20 @@ func unprintableReportRune(character rune) bool {
 }
 
 // Default-ignorable code points that have no category of their own: U+2065,
-// U+FFF0 to U+FFF8 and the tag block, which holds U+E0000 and unassigned ones.
-// The variation selectors in between are marks that Japanese names use.
+// U+FFF0 to U+FFF8 and the tag block, which holds U+E0000 and unassigned ones,
+// plus the noncharacters. The variation selectors in between are marks that
+// Japanese names use.
 func unassignedIgnorable(character rune) bool {
+	inTagBlock := character >= 0xe0000 && character <= 0xe00ff ||
+		character >= 0xe01f0 && character <= 0xe0fff
 	return character == '\u2065' || character >= '\ufff0' && character <= '\ufff8' ||
-		character >= 0xe0000 && character <= 0xe00ff || character >= 0xe01f0 && character <= 0xe0fff
+		inTagBlock || noncharacter(character)
+}
+
+// Noncharacters are never assigned: U+FDD0 to U+FDEF and the last two code
+// points of every plane.
+func noncharacter(character rune) bool {
+	return character >= 0xfdd0 && character <= 0xfdef || character&0xfffe == 0xfffe
 }
 
 // Inside a Latin word the joiner would make doc<U+200C>ker read as docker and
