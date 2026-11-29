@@ -111,6 +111,33 @@ func (m *nativeWindowsLookup) stat(handle uintptr) (fs.FileInfo, bool, error) {
 	return info, data.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0, nil
 }
 
+// Both flags are zero; they are named to say which form of path is asked for.
+const (
+	fileNameNormalized = 0x0
+	volumeNameDOS      = 0x0
+	// A path longer than a Windows path can be is never read back.
+	maxFinalPathChars     = maxWindowsLookupPath + 8
+	initialFinalPathChars = 260
+)
+
+func (m *nativeWindowsLookup) finalPath(handle uintptr) (string, error) {
+	size := uint32(initialFinalPathChars)
+	for size <= maxFinalPathChars {
+		buffer := make([]uint16, size)
+		n, err := windows.GetFinalPathNameByHandle(
+			windows.Handle(handle), &buffer[0], size, fileNameNormalized|volumeNameDOS,
+		)
+		if err != nil {
+			return "", err
+		}
+		if n < size {
+			return windows.UTF16ToString(buffer[:n]), nil
+		}
+		size = max(n, size+1)
+	}
+	return "", errLookupDeferred
+}
+
 func (m *nativeWindowsLookup) close(handle uintptr) {
 	_ = m.files[handle].Close()
 	delete(m.files, handle)

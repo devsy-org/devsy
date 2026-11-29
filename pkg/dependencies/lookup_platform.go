@@ -282,9 +282,10 @@ var (
 // indirectLauncher reports whether path may be a version-manager shim. Dot
 // components hide the real location, so a path containing one counts as a
 // launcher. The match is textual: callers must resolve symlinks before asking,
-// or a shim can look direct. The Windows walk refuses 8.3 short names such as
-// PROGRA~1, so no short spelling reaches this check. Case-insensitive matching
-// on darwin can only add matches, which fails closed.
+// or a shim can look direct. The Windows walk reads the long spelling of a path
+// with an 8.3 short name such as PROGRA~1 from the opened file, and observe asks
+// this check about both spellings. Case-insensitive matching on darwin can only
+// add matches, which fails closed.
 func (e LookupEnvironment) indirectLauncher(path string) bool {
 	if slices.ContainsFunc(
 		slices.Collect(strings.FieldsFuncSeq(path, e.separatorRune)), dotComponent,

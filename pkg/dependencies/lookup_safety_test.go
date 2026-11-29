@@ -207,30 +207,163 @@ func (s *lookupModelSuite) TestWindowsWalkStepsRefuseACanceledContextBeforeCalli
 	s.Empty(spy.calls)
 }
 
-func (s *lookupModelSuite) TestWindowsWalkRefusesShortNamesBeforeAnyMetadata() {
+const (
+	walkShortFile = `C:\PROGRA~1\Volta\volta.exe`
+	walkLongFile  = `C:\Program Files\Volta\volta.exe`
+	walkFinalLong = `\\?\C:\Program Files\Volta\volta.exe`
+)
+
+func (s *lookupModelSuite) TestWindowsWalkOpensAShortNameAndReadsTheLongPathFromTheLastHandle() {
 	for _, path := range []string{
-		`C:\PROGRA~1\Volta\volta.exe`,
-		`C:\Users\x\APPDAT~1\Local\Volta\bin\node.exe`,
-		`C:\safe\a~1b\docker.exe`,
-		`C:\safe\docker~2.exe`,
-		`C:\safe\~0`,
-		`C:/PROGRA~1/Volta/volta.exe`,
+		walkShortFile, `c:/progra~1/Volta/volta.exe`, `C:\Program Files\VOLTA~1\volta.exe`,
+		`C:\Program Files\Volta\VOLTA~1.EXE`,
 	} {
-		spy := &lookupMetadataSpy{t: s.T(), forbidCalls: true}
+		spy := s.walkSpy()
+		spy.final = walkFinalLong
 
-		_, err := inspectWindowsLookup(context.Background(), path, spy)
+		observed, err := inspectWindowsLookup(context.Background(), path, spy)
 
-		s.Require().ErrorIs(err, errLookupDeferred, path)
-		s.Empty(spy.calls, path)
+		s.Require().NoError(err, path)
+		s.Equal(walkLongFile, observed.resolved, path)
+		s.Same(spy.lastInfo, observed.info, path)
+		s.Equal("final", spy.calls[len(spy.calls)-1], path)
+		s.Equal(uintptr(4), spy.opens, path)
+		s.Empty(spy.live, path)
 	}
 }
 
-func (s *lookupModelSuite) TestWindowsWalkKeepsNamesWithATildeThatIsNotAShortName() {
-	for _, part := range []string{"a~b", "~", "tilde~", "~x1", "docker~.exe"} {
+func (s *lookupModelSuite) TestWindowsWalkNeverAsksForALongPathWithoutAShortName() {
+	spy := s.walkSpy()
+	spy.final = walkFinalLong
+
+	_, err := inspectWindowsLookup(context.Background(), walkSafeFile, spy)
+
+	s.Require().NoError(err)
+	s.NotContains(spy.calls, "final")
+}
+
+func (s *lookupModelSuite) TestWindowsWalkDefersWhenTheLongPathDoesNotMatchTheGivenPath() {
+	for name, final := range map[string]string{
+		"no final path":     "",
+		"no verbatim":       `C:\Program Files\Volta\volta.exe`,
+		"other drive":       `\\?\D:\Program Files\Volta\volta.exe`,
+		"unc":               `\\?\UNC\server\share\Volta\volta.exe`,
+		"volume guid":       `\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\Program Files\Volta\volta.exe`,
+		"device namespace":  `\\.\C:\Program Files\Volta\volta.exe`,
+		"one component up":  `\\?\C:\Volta\volta.exe`,
+		"one component add": `\\?\C:\a\Program Files\Volta\volta.exe`,
+		"plain name moved":  `\\?\C:\Program Files\Other\volta.exe`,
+		"root":              `\\?\C:\`,
+		"trailing":          `\\?\C:\Program Files\Volta\volta.exe\`,
+		"stream":            `\\?\C:\Program Files\Volta\volta.exe:x`,
+	} {
+		spy := s.walkSpy()
+		spy.final = final
+
+		observed, err := inspectWindowsLookup(context.Background(), walkShortFile, spy)
+
+		s.Require().ErrorIs(err, errLookupDeferred, name)
+		s.Nil(observed.info, name)
+		s.Empty(observed.resolved, name)
+		s.Empty(spy.live, name)
+	}
+}
+
+func (s *lookupModelSuite) TestWindowsWalkDefersWhenTheLongPathCannotBeRead() {
+	spy := s.walkSpy()
+	spy.finalErr = errors.New("synthetic final path failure")
+
+	_, err := inspectWindowsLookup(context.Background(), walkShortFile, spy)
+
+	s.Require().ErrorIs(err, errLookupDeferred)
+	s.Empty(spy.live)
+}
+
+func (s *lookupModelSuite) TestWindowsWalkStopsOnCancellationAroundTheLongPath() {
+	ctx, cancel := context.WithCancel(context.Background())
+	spy := s.walkSpy()
+	spy.final = walkFinalLong
+	spy.afterCall = func() {
+		if len(spy.calls) > 0 && spy.calls[len(spy.calls)-1] == "final" {
+			cancel()
+		}
+	}
+
+	_, err := inspectWindowsLookup(ctx, walkShortFile, spy)
+
+	s.Require().ErrorIs(err, context.Canceled)
+	s.Empty(spy.live)
+}
+
+func (s *lookupModelSuite) TestWindowsWalkStillStopsAtAReparsePointUnderAShortName() {
+	spy := s.walkSpy()
+	spy.reparseAt = 2
+	spy.final = walkFinalLong
+
+	observed, err := inspectWindowsLookup(context.Background(), walkShortFile, spy)
+
+	s.Require().ErrorIs(err, errLookupDeferred)
+	s.True(observed.symlink)
+	s.NotContains(spy.calls, "final")
+	s.Equal(uintptr(2), spy.opens)
+	s.Empty(spy.live)
+}
+
+func (s *lookupModelSuite) TestWindowsWalkKeepsLookingAtANameWithATildeThatIsNotAShortName() {
+	for _, part := range []string{"a~b", "~", "tilde~", "~x1", "docker~.exe", "PROGRA~1", "a~1b", "x~9", "~0"} {
 		s.True(windowsLookupComponent(part), part)
 	}
+	for _, part := range []string{"a~b", "~", "tilde~", "~x1", "docker~.exe"} {
+		s.False(shortNameComponent(part), part)
+	}
 	for _, part := range []string{"PROGRA~1", "a~1b", "x~9", "~0"} {
-		s.False(windowsLookupComponent(part), part)
+		s.True(shortNameComponent(part), part)
+	}
+}
+
+func (s *lookupModelSuite) TestAShortNameCannotHideANonexecutableLongSuffix() {
+	spy := s.walkSpy()
+	spy.directories = 3
+	spy.final = `\\?\C:\bin\docker.exec`
+	environment := s.windowsEnvironment(nil)
+	environment.inspect = func(ctx context.Context, path string) (lookupFile, error) {
+		return inspectWindowsLookup(ctx, path, spy)
+	}
+
+	result, err := environment.Lookup(context.Background(), LookupRequest{
+		Command: testDocker, ReviewedLocations: []string{`C:\bin\DOCKER~1.EXE`},
+	})
+
+	s.Require().NoError(err)
+	s.Require().Len(result.Candidates, 1)
+	s.Equal(FileNonexecutable, result.Candidates[0].State)
+}
+
+func (s *lookupModelSuite) TestAShortPathIsClassifiedWithItsLongSpellingAndItsOwn() {
+	const shim = `C:\Users\Someone Long\mise\shims\docker.exe`
+	for name, root := range map[string]string{
+		"long root":  `C:\Users\Someone Long\mise`,
+		"short root": `C:\Users\SOMEON~1\mise`,
+	} {
+		spy := s.walkSpy()
+		spy.directories = 6
+		spy.final = `\\?\` + shim
+		environment := s.windowsEnvironment(map[string]string{testMiseDir: root})
+		environment.inspect = func(ctx context.Context, path string) (lookupFile, error) {
+			return inspectWindowsLookup(ctx, path, spy)
+		}
+
+		result, err := environment.Lookup(context.Background(), LookupRequest{
+			Command:           testDocker,
+			ReviewedLocations: []string{`C:\Users\SOMEON~1\mise\shims\docker.exe`},
+		})
+
+		s.Require().NoError(err, name)
+		s.Require().Len(result.Candidates, 1, name)
+		candidate := result.Candidates[0]
+		s.Equal(`C:\Users\SOMEON~1\mise\shims\docker.exe`, candidate.LexicalPath, name)
+		s.Equal(shim, candidate.ResolvedPath, name)
+		s.True(candidate.Launcher, name)
 	}
 }
 
@@ -404,6 +537,16 @@ type lookupMetadataSpy struct {
 	onClose     func()
 	afterCall   func()
 	lastInfo    fs.FileInfo
+	final       string
+	finalErr    error
+	directories uintptr
+}
+
+func (m *lookupMetadataSpy) finalPath(handle uintptr) (string, error) {
+	m.record("final")
+	m.expect(m.live[handle], "final path of a closed handle")
+	m.expect(handle == m.opens, "final path of a handle other than the last one")
+	return m.final, m.finalErr
 }
 
 func (m *lookupMetadataSpy) record(call string) {
@@ -459,7 +602,11 @@ func (m *lookupMetadataSpy) stat(handle uintptr) (fs.FileInfo, bool, error) {
 	if m.failure == walkStat {
 		m.failAt--
 	}
-	m.lastInfo = &walkInfo{directory: handle < 4 && handle != m.fileAt}
+	directories := m.directories
+	if directories == 0 {
+		directories = 4
+	}
+	m.lastInfo = &walkInfo{directory: handle < directories && handle != m.fileAt}
 	return m.lastInfo, handle == m.reparseAt, nil
 }
 

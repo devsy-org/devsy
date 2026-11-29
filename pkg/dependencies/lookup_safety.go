@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"slices"
 	"strings"
 	"unicode/utf16"
 )
@@ -16,7 +17,18 @@ type windowsLookupMetadata interface {
 	driveTarget(drive string) (string, error)
 	open(request windowsLookupOpen) (uintptr, error)
 	stat(handle uintptr) (info fs.FileInfo, reparse bool, err error)
+	// finalPath names the object behind a handle in the DOS drive form, as the
+	// volume spells it. It reads the handle, never a path.
+	finalPath(handle uintptr) (string, error)
 	close(handle uintptr)
+}
+
+// windowsWalk is the path to inspect. A path that contains an 8.3 short name
+// also asks for the long spelling of the file that the last handle names.
+type windowsWalk struct {
+	drive     string
+	parts     []string
+	finalPath bool
 }
 
 // windowsLookupOpen asks for one child of a pinned parent. A zero parent means
@@ -55,8 +67,11 @@ func inspectWindowsLookup(
 	if err != nil {
 		return lookupFile{}, err
 	}
-	observed, err := walkWindowsLookup(ctx, handle, parts, metadata)
-	if err == nil {
+	walk := windowsWalk{
+		drive: drive, parts: parts, finalPath: slices.ContainsFunc(parts, shortNameComponent),
+	}
+	observed, err := walkWindowsLookup(ctx, handle, walk, metadata)
+	if err == nil && observed.resolved == "" {
 		observed.resolved = drive + `\` + strings.Join(parts, `\`)
 	}
 	return observed, err
@@ -65,10 +80,11 @@ func inspectWindowsLookup(
 func walkWindowsLookup(
 	ctx context.Context,
 	handle uintptr,
-	parts []string,
+	walk windowsWalk,
 	metadata windowsLookupMetadata,
 ) (lookupFile, error) {
 	defer func() { metadata.close(handle) }()
+	parts := walk.parts
 	for {
 		info, reparse, err := statWindowsLookup(ctx, handle, metadata)
 		if err != nil {
@@ -78,7 +94,11 @@ func walkWindowsLookup(
 			return lookupFile{symlink: true}, errLookupDeferred
 		}
 		if len(parts) == 0 {
-			return lookupFile{info: info}, nil
+			long, err := longWindowsPath(ctx, handle, walk, metadata)
+			if err != nil {
+				return lookupFile{}, err
+			}
+			return lookupFile{info: info, resolved: long}, nil
 		}
 		if !info.IsDir() {
 			return lookupFile{}, fs.ErrNotExist
@@ -92,6 +112,56 @@ func walkWindowsLookup(
 		metadata.close(handle)
 		handle, parts = next, parts[1:]
 	}
+}
+
+// longWindowsPath returns the long spelling of the file behind the last handle,
+// or "" for a path without a short name. It reads the spelling from that
+// same handle, so that the
+// launcher rules run on the real directory names. The long path has to be a
+// drive path of the same drive with as many components as the given path, and
+// every component that was not written as a short name has to match. Anything
+// else, such as a hard link under another name, defers.
+func longWindowsPath(
+	ctx context.Context,
+	handle uintptr,
+	walk windowsWalk,
+	metadata windowsLookupMetadata,
+) (string, error) {
+	if !walk.finalPath {
+		return "", nil
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	final, err := metadata.finalPath(handle)
+	if canceled := ctx.Err(); canceled != nil {
+		return "", canceled
+	}
+	if err != nil {
+		return "", errLookupDeferred
+	}
+	long, ok := verifiedLongWindowsPath(final, walk)
+	if !ok {
+		return "", errLookupDeferred
+	}
+	return long, nil
+}
+
+func verifiedLongWindowsPath(final string, walk windowsWalk) (string, bool) {
+	path, found := strings.CutPrefix(final, `\\?\`)
+	if !found {
+		return "", false
+	}
+	drive, parts, valid := windowsLookupPath(path)
+	if !valid || !strings.EqualFold(drive, walk.drive) || len(parts) != len(walk.parts) {
+		return "", false
+	}
+	for i, part := range walk.parts {
+		if !shortNameComponent(part) && !strings.EqualFold(part, parts[i]) {
+			return "", false
+		}
+	}
+	return drive + `\` + strings.Join(parts, `\`), true
 }
 
 func openWindowsLookup(
@@ -162,17 +232,16 @@ func windowsLookupComponents(rest string) ([]string, bool) {
 }
 
 // windowsLookupComponent applies the platform path rules to one component. A
-// colon would name an alternate data stream, so it is refused as well, and so
-// is an 8.3 short name: the classification of a launcher directory works on the
-// long spelling, which a short name hides.
+// colon would name an alternate data stream, so it is refused as well. An 8.3
+// short name is allowed: the walk opens it like any other name, and the long
+// spelling is read back from the final handle.
 func windowsLookupComponent(part string) bool {
 	return len(utf16.Encode([]rune(part))) <= maxWindowsLookupComponent &&
-		!dotComponent(part) && !strings.Contains(part, ":") && !unsafeWindowsComponent(part) &&
-		!shortNameComponent(part)
+		!dotComponent(part) && !strings.Contains(part, ":") && !unsafeWindowsComponent(part)
 }
 
 // shortNameComponent reports a tilde followed by a digit, the form of every
-// generated 8.3 name. It also refuses a long name that merely looks like one.
+// generated 8.3 name. A long name that merely looks like one takes the same path.
 func shortNameComponent(part string) bool {
 	for i := 0; i+1 < len(part); i++ {
 		if part[i] == '~' && part[i+1] >= '0' && part[i+1] <= '9' {
