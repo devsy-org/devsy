@@ -142,6 +142,45 @@ func (s *ProviderSuite) TestReclaimOfASessionLeavesAnotherRootsSession() {
 	s.True(s.d.has(net))
 }
 
+func (s *ProviderSuite) TestReleaseSharedRemovesAnIdleLegacyBridgeButReuseStaysStrict() {
+	ctx := s.T().Context()
+	d := &daemon{}
+	d.add(kindNetwork, bridgeName("a"), map[string]string{provider.LabelShared: "a"})
+	d.objs[0].icc = iccDisabled
+	p := fast(d)
+	_, err := p.ensureBridge(ctx, "a")
+	s.Require().ErrorIs(err, provider.ErrPoolRoot)
+	s.Require().NoError(p.ReleaseShared(ctx, "a"))
+	s.Zero(d.count(), "the idle legacy bridge is cleared")
+	_, err = p.ensureBridge(ctx, "a")
+	s.Require().NoError(err)
+	bridge, ok := d.named(kindNetwork, bridgeName("a"))
+	s.Require().True(ok)
+	s.Equal(testRootFor("a"), bridge.labels[provider.LabelRoot])
+}
+
+func (s *ProviderSuite) TestARefusedEnforcedSpawnKeepsTheIdleBridge() {
+	ctx := s.T().Context()
+	spec := s.readyEgressSpec()
+	s.p.waitReady = readyImmediately
+	_, err := s.p.ensureBridge(ctx, spec.Pool)
+	s.Require().NoError(err)
+	n, err := s.p.findBridge(ctx, spec.Pool)
+	s.Require().NoError(err)
+	bridge := n.ID
+	root, err := s.otherRootProvider().poolRoot(spec.Pool)
+	s.Require().NoError(err)
+	labels := labelsFor(spec.Pool, s.sessionID(spec.Pool))
+	labels[provider.LabelRoot] = root
+	net := s.d.add(kindNetwork, "foreign-net", labels)
+	before := s.d.inventory()
+	err = s.p.Spawn(ctx, spec)
+	s.Require().ErrorIs(err, provider.ErrPoolRoot)
+	s.True(s.d.has(bridge), "a refusal before any creation removes nothing")
+	s.True(s.d.has(net))
+	s.ElementsMatch(before, s.d.inventory())
+}
+
 func (s *ProviderSuite) TestReclaimOfAnUnlabelledOlderSessionStillWorks() {
 	id := s.sessionID("a")
 	old := s.d.add(kindWorkspace, "older-build", map[string]string{
