@@ -22,7 +22,8 @@ var ErrNotRunning = errors.New("session workspace is not running")
 
 // ExecRequest describes an argv-based command. Unset takes precedence over Env.
 // With Unset, the executable cannot contain "=" because env parses it as an
-// assignment.
+// assignment, and Env cannot set PATH because the env helper is found through
+// the request's PATH.
 // Timeout defaults to 30 seconds and is capped at one hour. MaxStdout and
 // MaxStderr are byte limits per stream, defaulting to 64 KiB and capped at 1 MiB.
 type ExecRequest struct {
@@ -61,7 +62,7 @@ func CheckExec(req ExecRequest) error {
 }
 
 func checkExecEnv(req ExecRequest) error {
-	if len(req.Unset) != 0 && strings.ContainsRune(req.Argv[0], '=') {
+	if len(req.Unset) != 0 && (strings.ContainsRune(req.Argv[0], '=') || hasPathEnv(req)) {
 		return ErrInvalidExec
 	}
 	for name, value := range req.Env {
@@ -75,6 +76,11 @@ func checkExecEnv(req ExecRequest) error {
 		}
 	}
 	return nil
+}
+
+func hasPathEnv(req ExecRequest) bool {
+	_, ok := req.Env["PATH"]
+	return ok
 }
 
 // ClampExecTimeout uses the default for non-positive values.

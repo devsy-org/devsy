@@ -21,6 +21,10 @@ func (s *contractSuite) TestExecRejectsInvalidRequests() {
 		"env value":       {Argv: []string{execCommand}, Env: map[string]string{"a": "b\x00c"}},
 		"unset name":      {Argv: []string{execCommand}, Unset: []string{"-i"}},
 		"ambiguous unset": {Argv: []string{"a=b", execCommand}, Unset: []string{"VAR"}},
+		"path and unset": {
+			Argv: []string{execCommand}, Unset: []string{"VAR"},
+			Env: map[string]string{"PATH": "/nonexistent"},
+		},
 	} {
 		s.Run(name, func() {
 			_, err := s.p.Exec(s.T().Context(), spec.Pool, spec.Session, req)
