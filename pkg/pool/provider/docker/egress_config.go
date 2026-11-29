@@ -227,7 +227,7 @@ func syncConfigDir(path string) {
 
 func (p *Provider) removeEgressConfig(s scope, enforced bool) error {
 	dirs := p.configDirs(s)
-	existing := dirs[:0]
+	existing := make([]string, 0, len(dirs))
 	for _, dir := range dirs {
 		if err := checkPrivateDir(dir); errors.Is(err, os.ErrNotExist) {
 			return pruneConfigDirs(existing)

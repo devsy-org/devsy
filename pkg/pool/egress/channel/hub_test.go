@@ -118,6 +118,21 @@ func TestHubCloseUnregistersAndUnblocksWait(t *testing.T) {
 	openHubChannel(t, hub, "session", path)
 }
 
+func TestHubWaitRejectsReadyChannelAfterClose(t *testing.T) {
+	hub := NewHub(nil)
+	ch := openHubChannel(t, hub, "session", filepath.Join(shortDir(t), "ready.sock"))
+	ctx, cancel := context.WithTimeout(t.Context(), waitFor)
+	defer cancel()
+	sendHubReady(t, ch.Socket(), hubReadyLine)
+	require.NoError(t, hub.Wait(ctx, "session"))
+	require.NoError(t, ch.Close())
+
+	// A waiter that already looked up the channel can reach wait after Close.
+	for i := range 200 {
+		require.ErrorIs(t, ch.wait(ctx), errChannelStopped, "attempt %d", i)
+	}
+}
+
 type observedWait struct {
 	context.Context
 	entered chan struct{}
