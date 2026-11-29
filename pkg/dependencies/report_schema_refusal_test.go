@@ -6,9 +6,38 @@ import (
 	"slices"
 )
 
-const reportKeyOSVersion = "osVersion"
+const (
+	reportKeyOSVersion                = "osVersion"
+	reportKeyDetail                   = "detail"
+	reportKeyHost                     = "host"
+	reportKeyAvailability             = "availability"
+	reportKeyStaleAgainstRevision     = "staleAgainstRevision"
+	reportValueCompatible             = "compatible"
+	reportValueLinux                  = "linux"
+	reportKeyPolicy                   = "policy"
+	reportKeyManagedRecipe            = "managedRecipe"
+	reportKeyAdapterVersion           = "adapterVersion"
+	reportKeyOptionName               = "optionName"
+	reportKeySurveyMode               = "surveyMode"
+	reportKeyCompatibility            = "compatibility"
+	reportKeyReachability             = "reachability"
+	reportKeyReasonCode               = "reasonCode"
+	reportKeyProviderSourceKind       = "providerSourceKind"
+	reportKeyCandidateSourceKind      = "candidateSourceKind"
+	reportKeyActionKind               = "actionKind"
+	reportKeyCheckId                  = "checkId"
+	reportKeyGoos                     = "goos"
+	reportKeyGoarch                   = "goarch"
+	reportKeyVirtualizationCapability = "virtualizationCapability"
+	reportKeyItems                    = "items"
+)
 
-var optionalReportKeys = []string{reportKeyOSVersion, "optionName", "detail", "isSymlink"}
+var optionalReportKeys = []string{
+	reportKeyOSVersion,
+	reportKeyOptionName,
+	reportKeyDetail,
+	"isSymlink",
+}
 
 func reportDocument(s *reportValidationSuite, report Report) map[string]any {
 	s.T().Helper()
@@ -32,6 +61,10 @@ func nested(document map[string]any, path ...string) map[string]any {
 	return current
 }
 
+func candidateOf(document map[string]any) map[string]any {
+	return nested(document, reportKeyItems, "candidates")
+}
+
 func (s *reportValidationSuite) refusalReport() Report {
 	result := s.result(toolDocker)
 	s.observe(&result, ExecutableCandidate{
@@ -45,7 +78,7 @@ func (s *reportValidationSuite) TestTheSchemaRefusesAReportMissingAnyField() {
 	report := s.refusalReport()
 	s.requireSchemaValid(schema, report)
 	for _, scope := range [][]string{
-		nil, {"target"}, {"host"}, {"items"}, {"items", "candidates"},
+		nil, {"target"}, {reportKeyHost}, {reportKeyItems}, {reportKeyItems, "candidates"},
 	} {
 		for key := range nested(reportDocument(s, report), scope...) {
 			if slices.Contains(optionalReportKeys, key) {
@@ -66,20 +99,20 @@ func (s *reportValidationSuite) TestTheSchemaRefusesUnknownFieldsAndValues() {
 	report := s.refusalReport()
 	s.requireSchemaValid(schema, report)
 	for name, mutate := range map[string]func(map[string]any){
-		"top field":       func(d map[string]any) { d["extra"] = 1 },
-		"target field":    func(d map[string]any) { nested(d, "target")["extra"] = 1 },
-		"host field":      func(d map[string]any) { nested(d, "host")["extra"] = 1 },
-		"item field":      func(d map[string]any) { nested(d, "items")["extra"] = 1 },
-		"candidate field": func(d map[string]any) { nested(d, "items", "candidates")["extra"] = 1 },
-		"availability":    func(d map[string]any) { d["availability"] = "ready" },
-		"reason":          func(d map[string]any) { d["reasonCode"] = "dependency_unknown" },
-		"policy":          func(d map[string]any) { d["policy"] = "managed" },
-		"version":         func(d map[string]any) { d["schemaVersion"] = 2 },
-		"system":          func(d map[string]any) { nested(d, "host")["goos"] = reportTestFreeBSD },
-		"source kind":     func(d map[string]any) { nested(d, "target")["providerSourceKind"] = reportTestOther },
-		"candidate kind":  func(d map[string]any) { nested(d, "items", "candidates")["sourceKind"] = reportTestOther },
-		"no items":        func(d map[string]any) { d["items"] = []any{} },
-		"empty message":   func(d map[string]any) { d["message"] = "" },
+		"top field":           func(d map[string]any) { d["extra"] = 1 },
+		"target field":        func(d map[string]any) { nested(d, "target")["extra"] = 1 },
+		"host field":          func(d map[string]any) { nested(d, reportKeyHost)["extra"] = 1 },
+		"item field":          func(d map[string]any) { nested(d, reportKeyItems)["extra"] = 1 },
+		"candidate field":     func(d map[string]any) { candidateOf(d)["extra"] = 1 },
+		reportKeyAvailability: func(d map[string]any) { d[reportKeyAvailability] = "ready" },
+		"reason":              func(d map[string]any) { d[reportKeyReasonCode] = "dependency_unknown" },
+		reportKeyPolicy:       func(d map[string]any) { d[reportKeyPolicy] = "managed" },
+		"version":             func(d map[string]any) { d["schemaVersion"] = 2 },
+		"system":              func(d map[string]any) { nested(d, reportKeyHost)[reportKeyGoos] = reportTestFreeBSD },
+		"source kind":         func(d map[string]any) { nested(d, "target")[reportKeyProviderSourceKind] = reportTestOther },
+		"candidate kind":      func(d map[string]any) { candidateOf(d)["sourceKind"] = reportTestOther },
+		"no items":            func(d map[string]any) { d[reportKeyItems] = []any{} },
+		"empty message":       func(d map[string]any) { d["message"] = "" },
 	} {
 		s.Run(name, func() {
 			document := reportDocument(s, report)
@@ -100,7 +133,7 @@ func (s *reportValidationSuite) TestTheSchemaRefusesAnObservationWithoutAnIdenti
 	s.Require().NoError(json.Unmarshal(raw, &document))
 	s.Require().NoError(s.schemaError(schema, raw))
 
-	delete(nested(document, "items", "candidates", "observation"), "fileIdentity")
+	delete(nested(document, reportKeyItems, "candidates", "observation"), "fileIdentity")
 	changed, err := json.Marshal(document)
 	s.Require().NoError(err)
 

@@ -13,7 +13,7 @@ const (
 	reportSchemaFile = "testdata/contracts/schema.json"
 	reportSchemaID   = "https://devsy.sh/schemas/dependencies/report-v1.json"
 	reportFixtureSet = "testdata/contracts/report_*.json"
-	reportFixtureNum = 10
+	reportFixtureNum = 11
 
 	reportSchemaColonShim = "/mise/shims/a:b"
 )
