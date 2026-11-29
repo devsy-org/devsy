@@ -87,6 +87,17 @@ type blockTarget struct {
 	reason egress.Reason
 }
 
+// The proxy never records an internal name. It refuses the request as bad and
+// redacts the address, so the name is absent from the event and the audit.
+func (t blockTarget) redacted() bool { return t.reason == egress.BadRequest }
+
+func (t blockTarget) recorded() egress.Target {
+	if t.redacted() {
+		return egress.Target{Port: t.port, AddressRedacted: true}
+	}
+	return egress.Target{Host: t.host, Port: t.port}
+}
+
 func (w realBlockWorkspace) assertHostBoundary(t *testing.T, control realBlockWorkspace) {
 	t.Helper()
 	listener := w.h.startHTTPProbe(t, "host", "", blockHostPort)
@@ -121,7 +132,7 @@ func (w realBlockWorkspace) assertProxyBlock(t *testing.T, ev *realEvents, targe
 	require.ErrorContains(t, err, "CONNECT tunnel failed, response 403", target.host)
 	select {
 	case d := <-ev.denied:
-		require.Equal(t, egress.Target{Host: target.host, Port: target.port}, d.Target)
+		require.Equal(t, target.recorded(), d.Target)
 		require.Equal(t, target.reason, d.Reason)
 	case <-time.After(5 * time.Second):
 		t.Fatalf("no proxy denial for %s:%d", target.host, target.port)
@@ -139,7 +150,7 @@ func (w realBlockWorkspace) assertAddresses(t *testing.T, opts realBlockChecks) 
 	targets := []blockTarget{
 		{metadataHost, 80, egress.IPLiteral},
 		{w.sessionGateway(t, opts.session), blockHostPort, egress.IPLiteral},
-		{blockHost, blockHostPort, egress.NotAllowed},
+		{blockHost, blockHostPort, egress.BadRequest},
 	}
 	for _, target := range targets {
 		w.assertDirectBlock(t, target, opts.hostIP)
@@ -276,7 +287,12 @@ func assertBlockDenial(t *testing.T, record envelope.Envelope, session string, t
 	t.Helper()
 	require.Equal(t, session, record.Session)
 	require.Equal(t, envelope.AuditEgressDeny, record.Type)
-	require.Equal(t, target.host, record.Data[attrkey.ServerAddress])
+	if target.redacted() {
+		require.Equal(t, true, record.Data[attrkey.EgressAddressRedacted])
+		require.NotContains(t, record.Data, attrkey.ServerAddress)
+	} else {
+		require.Equal(t, target.host, record.Data[attrkey.ServerAddress])
+	}
 	require.Equal(t, string(target.reason), record.Data[attrkey.EgressReason])
 	require.Equal(t, json.Number(strconv.Itoa(target.port)), record.Data[attrkey.ServerPort])
 }
