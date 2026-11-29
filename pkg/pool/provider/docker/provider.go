@@ -52,6 +52,8 @@ var kinds = []kind{
 // never reused, so an inspect followed by a remove by full ID cannot act on a
 // relabelled or replaced object. That is why Delete needs no other guard.
 type Provider struct {
+	egressIdentity func() (uid, gid int)
+
 	docker Runner
 	// locks orders Spawn and Reclaim of one session, so a rollback never
 	// removes what a concurrent Spawn of that session just created.
@@ -97,6 +99,7 @@ func New(r Runner, options ...Option) *Provider {
 		createBound: createTimeout,
 		pullBound:   pullTimeout,
 	}
+	p.egressIdentity = processEgressIdentity
 	for _, option := range options {
 		option(p)
 	}

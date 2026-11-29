@@ -29,10 +29,10 @@ const (
 // ErrEgressRootUnsupported reports that the pool must not run as root to enforce egress.
 var ErrEgressRootUnsupported = errors.New("the pool must not run as root to enforce egress")
 
-var egressIdentity = func() (uid, gid int) { return os.Geteuid(), os.Getegid() }
+func processEgressIdentity() (uid, gid int) { return os.Geteuid(), os.Getegid() }
 
 func (p *Provider) refuseEgress(spec provider.Spec) error {
-	if _, err := sidecarUser(); err != nil {
+	if _, err := p.sidecarUser(); err != nil {
 		if errors.Is(err, provider.ErrEgressUnsupported) {
 			return err
 		}
@@ -56,11 +56,11 @@ func (p *Provider) validateEgressSpec(spec provider.Spec) error {
 	if !validBindPath(state) || !validBindPath(socket) {
 		return errors.New("egress config and event socket need clean absolute bind paths")
 	}
-	return validateEventsSocket(socket)
+	return p.validateEventsSocket(socket)
 }
 
-func validateEventsSocket(socket string) error {
-	uid, _ := egressIdentity()
+func (p *Provider) validateEventsSocket(socket string) error {
+	uid, _ := p.egressIdentity()
 	if uid < 0 {
 		return provider.ErrEgressUnsupported
 	}
@@ -112,7 +112,7 @@ func localHost(host string) bool {
 }
 
 func (p *Provider) sidecarCreateArgs(spec provider.Spec, networkID string) ([]string, error) {
-	user, err := sidecarUser()
+	user, err := p.sidecarUser()
 	if err != nil {
 		return nil, err
 	}
@@ -150,8 +150,8 @@ func (p *Provider) sidecarCreateArgs(spec provider.Spec, networkID string) ([]st
 
 var sidecarProxyVars = []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", envAllProxy, "FTP_PROXY"}
 
-func sidecarUser() (string, error) {
-	uid, gid := egressIdentity()
+func (p *Provider) sidecarUser() (string, error) {
+	uid, gid := p.egressIdentity()
 	switch {
 	case uid < 0: // Windows has no Unix uid.
 		return "", provider.ErrEgressUnsupported

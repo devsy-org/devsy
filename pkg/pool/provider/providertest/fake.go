@@ -127,6 +127,12 @@ func (f *Fake) Snapshot() []provider.Resource {
 func (f *Fake) Spawn(ctx context.Context, spec provider.Spec) error {
 	call := Call{Method: MethodSpawn, Pool: spec.Pool, Session: spec.Session}
 	return f.run(ctx, call, func() error {
+		if !session.OwnsID(spec.Pool, spec.Session) {
+			return provider.ErrInvalidSession
+		}
+		if err := provider.CheckImage(spec.Image); err != nil {
+			return err
+		}
 		if spec.Egress != nil {
 			return provider.ErrEgressUnsupported
 		}
@@ -276,12 +282,6 @@ func (f *Fake) failure(method Method) error {
 }
 
 func (f *Fake) spawnLocked(spec provider.Spec) error {
-	if !session.OwnsID(spec.Pool, spec.Session) {
-		return provider.ErrInvalidSession
-	}
-	if err := provider.CheckImage(spec.Image); err != nil {
-		return err
-	}
 	for _, r := range f.resources {
 		if belongsTo(r, spec.Pool, spec.Session) {
 			return provider.ErrExists

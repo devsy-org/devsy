@@ -82,11 +82,12 @@ func (s *ProviderSuite) TestSocketBindPathRejectsDockerMountDelimitersAndDotSegm
 
 func (s *ProviderSuite) TestEnforcedDockerArguments() {
 	spec := s.readyEgressSpec()
-	p := New(s.d, WithStateDir(filepath.Join(s.T().TempDir(), "pool state")))
+	p := s.p
+	p.stateDir = filepath.Join(s.T().TempDir(), "pool state")
 	addr := netip.MustParseAddr(egressTestIP)
 	network := egressTestNetwork
 	cfg := filepath.Join(p.stateDir, "pool-egress-test", spec.Session, "egress.json")
-	uid, _ := egressIdentity()
+	uid, _ := p.egressIdentity()
 	values := strings.NewReplacer(
 		"SESSION",
 		spec.Session,
@@ -176,6 +177,7 @@ func (s *ProviderSuite) TestSidecarBuilderRevalidatesInputs() {
 		s.Run(tc.name, func() {
 			spec := s.readyEgressSpec()
 			p := New(s.d)
+			p.egressIdentity = s.p.egressIdentity
 			tc.change(p, &spec)
 			args, err := p.sidecarCreateArgs(spec, egressTestNetwork)
 			s.ErrorContains(err, tc.want)
@@ -220,7 +222,7 @@ func (s *ProviderSuite) TestEgressRejectsSocketBehindForeignSymlink() {
 
 func (s *ProviderSuite) TestEgressRejectsSocketOwnedByAnotherUID() {
 	spec := s.readyEgressSpec()
-	uid, gid := egressIdentity()
+	uid, gid := s.p.egressIdentity()
 	s.useEgressIdentity(uid+1, gid)
 	s.ErrorContains(s.p.validateEgressSpec(spec), "event socket must be owned by the current user")
 	s.Empty(s.d.commands())
@@ -261,6 +263,8 @@ func (s *ProviderSuite) TestRootCannotEnforceEgress() {
 
 func (s *ProviderSuite) TestEgressWithoutUnixUIDIsUnsupported() {
 	s.useEgressIdentity(-1, -1)
+	uid, _ := New(s.d).egressIdentity()
+	s.Equal(os.Geteuid(), uid)
 	spec := egressTestSpec()
 
 	args, err := s.p.sidecarCreateArgs(spec, egressTestNetwork)
@@ -275,20 +279,17 @@ func (s *ProviderSuite) TestEgressWithoutUnixUIDIsUnsupported() {
 func (s *ProviderSuite) TestConfigWriterRefusesWithoutUnixUID() {
 	s.useEgressIdentity(-1, -1)
 	state := filepath.Join(s.T().TempDir(), "state")
-	p := New(s.d, WithStateDir(state))
+	s.p.stateDir = state
 
 	s.ErrorIs(
-		p.writeEgressConfig(egressTestSpec(), egressConfigPlan{}),
+		s.p.writeEgressConfig(egressTestSpec(), egressConfigPlan{}),
 		provider.ErrEgressUnsupported,
 	)
 	s.NoDirExists(state)
 }
 
 func (s *ProviderSuite) useEgressIdentity(uid, gid int) {
-	s.T().Helper()
-	old := egressIdentity
-	egressIdentity = func() (int, int) { return uid, gid }
-	s.T().Cleanup(func() { egressIdentity = old })
+	s.p.egressIdentity = func() (int, int) { return uid, gid }
 }
 
 func (s *ProviderSuite) TestWorkspaceDoesNotInheritCatchallProxy() {

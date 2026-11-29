@@ -47,7 +47,7 @@ type egressConfigPlan struct {
 }
 
 func (p *Provider) writeEgressConfig(spec provider.Spec, plan egressConfigPlan) error {
-	if uid, _ := egressIdentity(); uid < 0 {
+	if uid, _ := p.egressIdentity(); uid < 0 {
 		return provider.ErrEgressUnsupported
 	}
 	if err := checkPool(context.Background(), spec.Pool); err != nil {

@@ -415,6 +415,7 @@ func (s *ProviderSuite) makeUnsafeConfigDir(name, path string) string {
 	default:
 		s.Require().NoError(os.MkdirAll(filepath.Dir(path), 0o700))
 		s.Require().NoError(os.Mkdir(path, 0o750))
+		s.chmodTestDir(path, 0o750)
 		return "private directory with mode 0700"
 	}
 }
