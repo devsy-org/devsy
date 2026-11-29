@@ -157,7 +157,9 @@ func (p *Provider) List(ctx context.Context, pool string) ([]provider.Resource, 
 
 // Reclaim removes the pool's containers, then its networks, for one session.
 // It removes an event socket only if it can acquire the directory lease.
-// Close the channel before Reclaim when reusing the session.
+// Call Reclaim before closing the session's channel: it removes the sidecar,
+// and Close then reads what the sidecar had already sent. A channel left open
+// keeps its socket until Close removes it.
 func (p *Provider) Reclaim(ctx context.Context, pool, sessionID string) error {
 	if err := p.checkPoolLocked(ctx, pool); err != nil {
 		return err
