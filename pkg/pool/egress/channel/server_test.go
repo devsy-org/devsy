@@ -179,7 +179,7 @@ func (s *ServerSuite) TestIdleConnectionsAreClosedAndTheirSlotsReused() {
 	c, err := net.Dial("unix", path)
 	s.Require().NoError(err)
 	s.T().Cleanup(func() { _ = c.Close() })
-	_, err = c.Write([]byte(`{"t":"allow","host":"a.example.com","port":443}` + "\n"))
+	_, err = c.Write([]byte(`{"t":"allow","host":"a.example.com","port":443,"seq":1}` + "\n"))
 	s.Require().NoError(err)
 	s.Eventually(func() bool {
 		_, a := sink.counts()
@@ -198,7 +198,7 @@ func (s *ServerSuite) TestEventsReachTheSinkAndReadyIsReported() {
 	}
 	s.write(conn, `{"t":"ready"}`+"\n")
 	s.write(conn, `{"t":"deny","host":"a.example.com","port":443,"reason":"not_allowed"}`+"\n")
-	s.write(conn, `{"t":"allow","host":"b.example.com","port":443,"rule":1}`+"\n")
+	s.write(conn, `{"t":"allow","host":"b.example.com","port":443,"rule":1,"seq":1}`+"\n")
 	s.waitCounts(env, 1, 1)
 	select {
 	case <-env.server.Ready():
@@ -216,9 +216,9 @@ func (s *ServerSuite) TestBadLinesAreCountedAndTheStreamGoesOn() {
 	conn := s.dial(env)
 	huge := strings.Repeat("a", 5*MaxLine)
 	s.write(conn, "garbage\n")
-	s.write(conn, `{"t":"allow","host":"a.example.com","port":443,"session":"x"}`+"\n")
+	s.write(conn, `{"t":"allow","host":"a.example.com","port":443,"session":"x","seq":1}`+"\n")
 	s.write(conn, huge+"\n")
-	s.write(conn, `{"t":"allow","host":"c.example.com","port":443}`+"\n")
+	s.write(conn, `{"t":"allow","host":"c.example.com","port":443,"seq":1}`+"\n")
 	s.waitCounts(env, 0, 1)
 	st := env.server.Stats()
 	s.Equal(2, st.Invalid)
@@ -229,9 +229,19 @@ func (s *ServerSuite) TestBadLinesAreCountedAndTheStreamGoesOn() {
 func (s *ServerSuite) TestALineWithoutANewlineIsNeverDelivered() {
 	env := s.start()
 	conn := s.dial(env)
-	s.write(conn, `{"t":"allow","host":"a.example.com","port":443}`)
+	s.write(conn, string(encodeReady()))
+	select {
+	case <-env.server.Ready():
+	case <-time.After(waitFor):
+		s.FailNow("ready was not reported")
+	}
+	s.write(conn, `{"t":"allow","host":"a.example.com","port":443,"seq":1}`)
 	s.Require().NoError(conn.Close())
-	time.Sleep(50 * time.Millisecond)
+	s.Eventually(func() bool {
+		env.server.mu.Lock()
+		defer env.server.mu.Unlock()
+		return len(env.server.conns) == 0
+	}, waitFor, waitTick)
 	d, a := env.sink.counts()
 	s.Zero(d + a)
 }
@@ -253,25 +263,23 @@ func (s *ServerSuite) TestOnlyMaxConnsReadersRunAtOnce() {
 
 	s.Require().NoError(conns[0].Close())
 	s.Eventually(func() bool {
-		c, err := net.Dial("unix", env.path)
-		if err != nil {
-			return false
-		}
-		defer func() { _ = c.Close() }()
-		_, err = c.Write([]byte(`{"t":"allow","host":"d.example.com","port":443}` + "\n"))
-		return err == nil && func() bool {
-			time.Sleep(20 * time.Millisecond)
-			_, a := env.sink.counts()
-			return a == 1
-		}()
-	}, waitFor, 50*time.Millisecond, "a freed slot is reused")
+		env.server.mu.Lock()
+		defer env.server.mu.Unlock()
+		return len(env.server.conns) == maxConns-1
+	}, waitFor, waitTick)
+	c := s.dial(env)
+	s.write(c, `{"t":"allow","host":"d.example.com","port":443,"seq":1}`+"\n")
+	s.waitCounts(env, 0, 1)
 }
 
 func (s *ServerSuite) TestStopDeliversWhatWasAlreadySentAndEndsIdleReaders() {
 	env := s.start()
 	conn := s.dial(env)
-	for range 50 {
-		s.write(conn, `{"t":"allow","host":"a.example.com","port":443}`+"\n")
+	for i := range 50 {
+		s.write(
+			conn,
+			fmt.Sprintf(`{"t":"allow","host":"a.example.com","port":443,"seq":%d}`+"\n", i+1),
+		)
 	}
 	start := time.Now()
 	stopped := make(chan struct{})

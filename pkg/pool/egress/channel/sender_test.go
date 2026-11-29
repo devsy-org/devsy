@@ -144,42 +144,34 @@ func (c failConn) Write(p []byte) (int, error) {
 }
 
 func (failConn) SetWriteDeadline(time.Time) error { return nil }
-func (failConn) Close() error                     { return nil }
 
-func failingSender(s *SenderSuite, connected, redialWorks bool) *Sender {
+func failingSender(s *SenderSuite, redialWorks bool) *Sender {
 	var broken, working atomic.Bool
 	broken.Store(true)
 	sender := s.newSender(filepath.Join(s.dir, "unused.sock"))
 	sender.dialer = func(context.Context) (net.Conn, error) {
 		if redialWorks {
-			return failConn{fail: &working}, nil
+			return failConn{Conn: s.pipe(), fail: &working}, nil
 		}
-		return failConn{fail: &broken}, nil
+		return nil, errors.New("dial failed")
 	}
-	if connected {
-		sender.conn = failConn{fail: &broken}
-	}
+	conn := failConn{Conn: s.pipe(), fail: &broken}
+	s.Require().
+		True(sender.install(&senderConn{Conn: conn, done: make(chan struct{}), pending: make(map[uint64]chan bool)}))
 	sender.healthy.Store(true)
 	return sender
 }
 
-func (s *SenderSuite) TestOneWriteFailureOnAFreshConnectionMakesItUnhealthy() {
-	sender := failingSender(s, false, false)
-	sender.Denied(senderDeny)
-	s.False(sender.Healthy(), "a dropped decision must stop the proxy serving at once")
-	s.Equal(SenderStats{Dropped: 1}, sender.Stats())
-}
-
 func (s *SenderSuite) TestAFailedResendMakesItUnhealthy() {
-	sender := failingSender(s, true, false)
-	s.False(sender.Allowed(senderAllow))
+	sender := failingSender(s, false)
+	sender.Denied(senderDeny)
 	s.False(sender.Healthy())
 	s.Equal(SenderStats{Dropped: 1}, sender.Stats())
 }
 
-func (s *SenderSuite) TestAResendOnANewConnectionKeepsItHealthy() {
-	sender := failingSender(s, true, true)
-	s.True(sender.Allowed(senderAllow), "the resend delivered it")
+func (s *SenderSuite) TestAResentDenialOnANewConnectionKeepsItHealthy() {
+	sender := failingSender(s, true)
+	sender.Denied(senderDeny)
 	s.True(sender.Healthy())
 	s.Equal(SenderStats{Sent: 1}, sender.Stats())
 }
@@ -187,7 +179,6 @@ func (s *SenderSuite) TestAResendOnANewConnectionKeepsItHealthy() {
 func (s *SenderSuite) TestRunBringsItBackWhenThePoolReturns() {
 	path := filepath.Join(s.dir, "a.sock")
 	sender := s.runSender(path)
-	time.Sleep(3 * fastRetry)
 	s.False(sender.Healthy(), "no pool yet")
 
 	env := startServer(s.T(), path)
@@ -252,6 +243,11 @@ func (c *blockConn) Write(p []byte) (int, error) {
 	case c.entered <- struct{}{}:
 	default:
 	}
+	<-c.closed
+	return 0, net.ErrClosed
+}
+
+func (c *blockConn) Read([]byte) (int, error) {
 	<-c.closed
 	return 0, net.ErrClosed
 }
@@ -344,7 +340,7 @@ func (s *SenderSuite) TestAFailedWriteLogsTheDecisionKind() {
 	for _, kind := range []string{kindAllow, kindDeny} {
 		s.Run(kind, func() {
 			out.Reset()
-			sender := failingSender(s, true, false)
+			sender := failingSender(s, false)
 			sender.cfg.Logger = slog.New(slog.NewTextHandler(&out, nil))
 			if kind == kindAllow {
 				s.False(sender.Allowed(senderAllow))
@@ -374,8 +370,7 @@ func (s *SenderSuite) TestReconnectDoesNotDialAfterInterrupt() {
 }
 
 func (s *SenderSuite) TestInterruptCancelsAnInFlightSendDial() {
-	sender := s.newSender(filepath.Join(s.dir, "unused.sock"))
-	sender.healthy.Store(true)
+	sender := failingSender(s, false)
 	dialStarted := make(chan struct{})
 	dialErr := make(chan error, 1)
 	sender.dialer = func(ctx context.Context) (net.Conn, error) {
@@ -385,8 +380,11 @@ func (s *SenderSuite) TestInterruptCancelsAnInFlightSendDial() {
 		return nil, ctx.Err()
 	}
 
-	sent := make(chan bool, 1)
-	go func() { sent <- sender.Allowed(senderAllow) }()
+	sent := make(chan struct{})
+	go func() {
+		sender.Denied(senderDeny)
+		close(sent)
+	}()
 	s.waitForSignal(dialStarted, "the send never started dialing")
 
 	interrupted := make(chan struct{})
@@ -401,12 +399,17 @@ func (s *SenderSuite) TestInterruptCancelsAnInFlightSendDial() {
 	case <-time.After(waitFor):
 		s.FailNow("the dial context did not end")
 	}
-	select {
-	case ok := <-sent:
-		s.False(ok)
-	case <-time.After(waitFor):
-		s.FailNow("the interrupted send did not return")
-	}
+	s.waitForSignal(sent, "the interrupted send did not return")
+	s.Equal(SenderStats{Dropped: 1}, sender.Stats())
+}
+
+func (s *SenderSuite) pipe() net.Conn {
+	local, remote := net.Pipe()
+	s.T().Cleanup(func() {
+		_ = local.Close()
+		_ = remote.Close()
+	})
+	return local
 }
 
 func (s *SenderSuite) waitForSignal(done <-chan struct{}, message string) {

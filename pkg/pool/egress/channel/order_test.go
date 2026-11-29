@@ -87,7 +87,11 @@ func sendAllows(t *testing.T, path string) {
 	require.NoError(t, err)
 	defer func() { _ = conn.Close() }()
 	for i := range orderEvents {
-		line := fmt.Sprintf(`{"t":"allow","host":"h%d.example.com","port":443}`+"\n", i)
+		line := fmt.Sprintf(
+			`{"t":"allow","host":"h%d.example.com","port":443,"seq":%d}`+"\n",
+			i,
+			i+1,
+		)
 		_, err := conn.Write([]byte(line))
 		require.NoError(t, err)
 	}

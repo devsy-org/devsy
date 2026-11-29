@@ -92,12 +92,8 @@ func EncodeDenial(d egress.Denial) ([]byte, error) {
 }
 
 // EncodeAllow returns the line for an allowed tunnel, newline included.
-func EncodeAllow(a egress.Allow) ([]byte, error) {
-	return encodeAllow(a, 0)
-}
-
-func encodeAllow(a egress.Allow, seq uint64) ([]byte, error) {
-	if a.Port < 1 || a.Port > maxPort {
+func EncodeAllow(a egress.Allow, seq uint64) ([]byte, error) {
+	if seq == 0 || a.Port < 1 || a.Port > maxPort {
 		return nil, errUnencodable
 	}
 	l := line{Kind: kindAllow, Port: a.Port, Seq: seq}
@@ -190,13 +186,13 @@ func decodeLine(l line) (Event, error) {
 func decodeDeny(l line) (Event, error) {
 	target, ok := decodeTarget(l, 0)
 	reason := egress.Reason(l.Reason)
-	if !ok || l.Rule != nil || !reason.Valid() || l.Seq != 0 || l.Verdict != "" {
+	if !ok || l.Rule != nil || !reason.Valid() || l.Seq != 0 {
 		return Event{}, errInvalid
 	}
 	d := egress.Denial{Target: target, Reason: reason}
 	if l.Peer != "" {
 		peer, err := netip.ParseAddr(l.Peer)
-		if err != nil || !validPeer(peer) || peer.String() != l.Peer {
+		if err != nil || !canonicalPeer(peer, l.Peer) {
 			return Event{}, errInvalid
 		}
 		d.Peer = peer
@@ -206,7 +202,7 @@ func decodeDeny(l line) (Event, error) {
 
 func decodeAllow(l line) (Event, error) {
 	target, ok := decodeTarget(l, 1)
-	if !ok || l.Reason != "" || l.Peer != "" || l.Verdict != "" {
+	if !ok || l.Seq == 0 || l.Reason != "" || l.Peer != "" {
 		return Event{}, errInvalid
 	}
 	a := egress.Allow{Target: target}
@@ -230,7 +226,7 @@ func decodeAck(l line) (Event, error) {
 }
 
 func decodeTarget(l line, minPort int) (egress.Target, bool) {
-	if l.Port < minPort || l.Port > maxPort {
+	if l.Port < minPort || l.Port > maxPort || l.Verdict != "" {
 		return egress.Target{}, false
 	}
 	if l.Redacted {
@@ -247,6 +243,10 @@ func validHost(host string) bool {
 	}
 	name, ok := poolconfig.NormalizeHost(host)
 	return ok && name == host
+}
+
+func canonicalPeer(peer netip.Addr, text string) bool {
+	return validPeer(peer) && peer.String() == text
 }
 
 func validPeer(addr netip.Addr) bool {

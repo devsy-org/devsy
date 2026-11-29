@@ -16,8 +16,8 @@ func FuzzDecode(f *testing.F) {
 		`{"t":"ready"}`,
 		`{"t":"deny","host":"a.example.com","port":443,"reason":"pool_network","peer":"172.17.0.9"}`,
 		`{"t":"deny","redacted":true,"port":0,"reason":"bad_request"}`,
-		`{"t":"allow","host":"203.0.113.7","port":443,"rule":3}`,
-		`{"t":"allow","host":"::ffff:10.0.0.1","port":443}`,
+		`{"t":"allow","host":"203.0.113.7","port":443,"rule":3,"seq":1}`,
+		`{"t":"allow","host":"::ffff:10.0.0.1","port":443,"seq":2}`,
 		`{"t":"allow","host":"a.example.com","port":443,"session":"x"}`,
 		`{"t":"deny","host":"a.example.com","port":443,"reason":"x"}`,
 		`{"t":"ready"}{"t":"ready"}`,
@@ -43,7 +43,7 @@ func FuzzDecode(f *testing.F) {
 		case KindAllow:
 			checkTarget(t, ev.Allow.Target)
 			require.GreaterOrEqual(t, ev.Allow.Port, 1)
-			again, err := EncodeAllow(ev.Allow)
+			again, err := EncodeAllow(ev.Allow, ev.Seq)
 			require.NoError(t, err)
 			back, err := Decode(again)
 			require.NoError(t, err)
