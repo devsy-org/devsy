@@ -4,6 +4,7 @@
 // set of fields, and the pool checks every value again, so a bad sidecar can
 // send the pool nothing but well-formed decisions.
 //
+// Each connection must report a compatible ready before sending decisions.
 // The pool replies to each allow with an acknowledgement after the sink
 // decides. Replies echo the allow's sequence number in wire order and
 // carry an accept or reject verdict. Deny and ready have no reply.

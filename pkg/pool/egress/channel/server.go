@@ -191,13 +191,14 @@ func (s *Server) read(conn net.Conn) {
 	defer func() { _ = conn.Close() }()
 	defer s.track(conn, false)
 	r := bufio.NewReaderSize(conn, MaxLine)
+	ready := false
 	canReply := true
 	for {
 		s.arm(conn)
 		raw, err := r.ReadSlice('\n')
 		switch {
 		case err == nil:
-			reply := s.dispatch(raw)
+			reply := s.dispatch(raw, &ready)
 			if canReply && reply != nil {
 				// A closed peer can still have decisions queued for the recorder.
 				canReply = writeLine(conn, reply, time.Now().Add(drainWait)) == nil
@@ -231,14 +232,15 @@ func skipLine(r *bufio.Reader) {
 	}
 }
 
-func (s *Server) dispatch(raw []byte) []byte {
+func (s *Server) dispatch(raw []byte, ready *bool) []byte {
 	ev, err := Decode(raw)
-	if err != nil || ev.Kind == KindAck {
+	if err != nil || ev.Kind == KindAck || (ev.Kind != KindReady && !*ready) {
 		s.count(func(st *ServerStats) { st.Invalid++ })
 		return nil
 	}
 	switch ev.Kind {
 	case KindReady:
+		*ready = true
 		s.once.Do(func() { close(s.ready) })
 		return nil
 	case KindDeny:
