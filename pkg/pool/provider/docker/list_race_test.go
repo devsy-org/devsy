@@ -77,6 +77,44 @@ func (s *ProviderSuite) TestListReturnsIndividualInspectError() {
 	s.True(s.d.has(live))
 }
 
+func (s *ProviderSuite) TestListSingleObjectInspectIsNotRetried() {
+	ctx := s.T().Context()
+	denied := &CommandError{
+		Command: containerInspectCommand,
+		Stderr:  "permission denied",
+		Err:     errInjected,
+	}
+	live := s.d.add(kindWorkspace, "live", labelsFor("a", ""))
+	inspects := 0
+	s.p.docker = runnerFunc(func(args []string) (string, error) {
+		if command(args) == containerInspectCommand {
+			inspects++
+			return "", denied
+		}
+		out, err := s.d.Run(ctx, args...)
+		return string(out), err
+	})
+	listed, err := s.p.List(ctx, "a")
+	s.ErrorIs(err, denied)
+	s.Nil(listed)
+	s.Equal(1, inspects)
+	s.True(s.d.has(live))
+}
+
+func (s *ProviderSuite) TestListSingleObjectVanishingIsGone() {
+	gone := s.d.add(kindWorkspace, "gone", labelsFor("a", ""))
+	s.d.vanishBeforeInspect(nounContainer, 0, gone)
+
+	s.Empty(s.list())
+	inspects := 0
+	for _, cmd := range s.d.commands() {
+		if cmd[0] == nounContainer && cmd[1] == verbInspect {
+			inspects++
+		}
+	}
+	s.Equal(1, inspects)
+}
+
 func (s *ProviderSuite) TestReclaimRemovesSurvivorAfterInspectRace() {
 	for _, k := range kinds {
 		s.Run(k.noun, func() {

@@ -386,6 +386,12 @@ func (p *Provider) inspectBatch(
 	if err == nil {
 		return decodeInventory(k, raw, batch)
 	}
+	if len(batch) == 1 {
+		if inspectMissing(k, batch[0], err) {
+			return nil, nil
+		}
+		return nil, err
+	}
 	var found []provider.Resource
 	for _, id := range batch {
 		one := []string{id}
