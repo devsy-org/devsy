@@ -164,6 +164,10 @@ func (c capacity) nextSeq() (uint64, error) {
 	return c.maxSeq + 1, nil
 }
 
+// capacity trusts the index only while the session directory metadata matches
+// it. That catches out-of-band adds, removals and replacements as best-effort
+// defence in depth. It is not a boundary against a same-user writer that
+// ignores the pool lock, which can edit pool state directly anyway.
 func (s *Store) capacity() (capacity, error) {
 	files, err := s.sessionFiles()
 	if err != nil {

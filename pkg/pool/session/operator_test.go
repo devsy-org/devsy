@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -123,6 +124,24 @@ func (s *StoreSuite) TestOpenStoreRequires0600SecretMode() {
 	}
 	s.changeKeySecretMode(fileMode)
 	s.open()
+}
+
+func (s *StoreSuite) TestKeySecretIsOwnerReadWriteUnderStrictUmask() {
+	layout := s.newLayout("strict")
+	lock, err := layout.Lock()
+	s.Require().NoError(err)
+	s.T().Cleanup(func() { _ = lock.Release() })
+	old := syscall.Umask(0o277)
+	first, err := OpenStore(layout.SessionsDir(), "strict", lock, Limits{MaxConcurrent: 1})
+	syscall.Umask(old)
+	s.Require().NoError(err)
+	s.Require().NoError(first.Close())
+	info, err := lock.root.Stat(keySecretName)
+	s.Require().NoError(err)
+	s.Equal(os.FileMode(fileMode), info.Mode().Perm())
+	again, err := OpenStore(layout.SessionsDir(), "strict", lock, Limits{MaxConcurrent: 1})
+	s.Require().NoError(err)
+	s.Require().NoError(again.Close())
 }
 
 func (s *StoreSuite) TestAdmitRefusesModeChangedAfterOpen() {

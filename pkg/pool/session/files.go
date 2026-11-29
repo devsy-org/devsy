@@ -165,6 +165,12 @@ func createTemp(root *os.Root) (*os.File, string, error) {
 		if err != nil {
 			return nil, "", fmt.Errorf("create record temp file: %w", err)
 		}
+		// A strict umask can strip owner bits, and the key secret needs exactly fileMode.
+		if err := f.Chmod(fileMode); err != nil {
+			_ = f.Close()
+			_ = root.Remove(name)
+			return nil, "", fmt.Errorf("set record temp file mode: %w", err)
+		}
 		return f, name, nil
 	}
 	return nil, "", fmt.Errorf("create record temp file: %w", fs.ErrExist)
