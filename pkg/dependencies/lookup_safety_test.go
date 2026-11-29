@@ -244,18 +244,19 @@ func (s *lookupModelSuite) TestWindowsWalkNeverAsksForALongPathWithoutAShortName
 
 func (s *lookupModelSuite) TestWindowsWalkDefersWhenTheLongPathDoesNotMatchTheGivenPath() {
 	for name, final := range map[string]string{
-		"no final path":     "",
-		"no verbatim":       `C:\Program Files\Volta\volta.exe`,
-		"other drive":       `\\?\D:\Program Files\Volta\volta.exe`,
-		"unc":               `\\?\UNC\server\share\Volta\volta.exe`,
-		"volume guid":       `\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\Program Files\Volta\volta.exe`,
-		"device namespace":  `\\.\C:\Program Files\Volta\volta.exe`,
-		"one component up":  `\\?\C:\Volta\volta.exe`,
-		"one component add": `\\?\C:\a\Program Files\Volta\volta.exe`,
-		"plain name moved":  `\\?\C:\Program Files\Other\volta.exe`,
-		"root":              `\\?\C:\`,
-		"trailing":          `\\?\C:\Program Files\Volta\volta.exe\`,
-		"stream":            `\\?\C:\Program Files\Volta\volta.exe:x`,
+		"no final path":      "",
+		"short not expanded": `\\?\C:\PROGRA~1\Volta\volta.exe`,
+		"no verbatim":        `C:\Program Files\Volta\volta.exe`,
+		"other drive":        `\\?\D:\Program Files\Volta\volta.exe`,
+		"unc":                `\\?\UNC\server\share\Volta\volta.exe`,
+		"volume guid":        `\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\Program Files\Volta\volta.exe`,
+		"device namespace":   `\\.\C:\Program Files\Volta\volta.exe`,
+		"one component up":   `\\?\C:\Volta\volta.exe`,
+		"one component add":  `\\?\C:\a\Program Files\Volta\volta.exe`,
+		"plain name moved":   `\\?\C:\Program Files\Other\volta.exe`,
+		"root":               `\\?\C:\`,
+		"trailing":           `\\?\C:\Program Files\Volta\volta.exe\`,
+		"stream":             `\\?\C:\Program Files\Volta\volta.exe:x`,
 	} {
 		spy := s.walkSpy()
 		spy.final = final
@@ -337,6 +338,27 @@ func (s *lookupModelSuite) TestAShortNameCannotHideANonexecutableLongSuffix() {
 	s.Require().NoError(err)
 	s.Require().Len(result.Candidates, 1)
 	s.Equal(FileNonexecutable, result.Candidates[0].State)
+}
+
+// A launcher root that an environment variable spells with a short name is
+// compared as text, so a long path under it is not classified. This pins the
+// current behavior until the root is expanded as well.
+func (s *lookupModelSuite) TestAShortSpelledLauncherRootDoesNotMatchALongPathYet() {
+	spy := s.walkSpy()
+	spy.directories = 6
+	environment := s.windowsEnvironment(map[string]string{testMiseDir: `C:\Users\SOMEON~1\mise`})
+	environment.inspect = func(ctx context.Context, path string) (lookupFile, error) {
+		return inspectWindowsLookup(ctx, path, spy)
+	}
+
+	result, err := environment.Lookup(context.Background(), LookupRequest{
+		Command:           testDocker,
+		ReviewedLocations: []string{`C:\Users\Someone Long\mise\shims\docker.exe`},
+	})
+
+	s.Require().NoError(err)
+	s.Require().Len(result.Candidates, 1)
+	s.False(result.Candidates[0].Launcher)
 }
 
 func (s *lookupModelSuite) TestAShortPathIsClassifiedWithItsLongSpellingAndItsOwn() {

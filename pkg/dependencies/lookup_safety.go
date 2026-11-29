@@ -156,12 +156,22 @@ func verifiedLongWindowsPath(final string, walk windowsWalk) (string, bool) {
 	if !valid || !strings.EqualFold(drive, walk.drive) || len(parts) != len(walk.parts) {
 		return "", false
 	}
-	for i, part := range walk.parts {
-		if !shortNameComponent(part) && !strings.EqualFold(part, parts[i]) {
-			return "", false
-		}
+	if !longComponentsMatch(walk.parts, parts) {
+		return "", false
 	}
 	return drive + `\` + strings.Join(parts, `\`), true
+}
+
+// longComponentsMatch needs each given name to keep its spelling, and each
+// short name to be replaced. A volume that cannot expand short names returns
+// them as given, which would leave the short spelling hiding the directory.
+func longComponentsMatch(given, long []string) bool {
+	for i, part := range given {
+		if shortNameComponent(part) == strings.EqualFold(part, long[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func openWindowsLookup(
