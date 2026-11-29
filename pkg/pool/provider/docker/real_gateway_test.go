@@ -44,9 +44,29 @@ func TestRealInternalGatewayIsolation(t *testing.T) {
 	peerAddr := h.must(t, nounContainer, verbInspect, flagFormat,
 		"{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", "--", peer)
 	h.expectHTTPProbe(t, isolatedWS, peerAddr, 48375)
+	h.assertGatewayProbeTools(t, isolatedWS, peerAddr)
 	h.assertGatewayUnreachable(t, listener, isolatedWS, isolatedIP)
 	h.assertNoHostNeighbor(t, isolatedWS, isolatedIP.prefix, peerAddr)
 	h.assertNoExternalDNS(t, isolatedWS)
+}
+
+func (h *realDocker) assertGatewayProbeTools(t *testing.T, workspace, peer string) {
+	t.Helper()
+	h.must(t, nounContainer, "exec", "--", workspace, "nc", "-z", "-w", "1", peer, "48375")
+	addrs := h.must(
+		t,
+		nounContainer,
+		"exec",
+		"--",
+		workspace,
+		"ip",
+		"-4",
+		"addr",
+		"show",
+		"dev",
+		"lo",
+	)
+	require.Contains(t, addrs, "inet 127.0.0.1/8", "workspace loopback address")
 }
 
 func (h *realDocker) assertNoExternalDNS(t *testing.T, workspace string) {
@@ -112,9 +132,7 @@ func (h *realDocker) assertNoHostNeighbor(
 		if addr.String() == wsIP || addr.String() == peer {
 			continue
 		}
-		_, err := h.run(t, 3*time.Second, nounContainer, "exec", "--", workspace, "nc",
-			"-w", "1", "-z", addr.String(), "48374")
-		require.Error(t, err)
+		h.assertTCPBlocked(t, workspace, addr.String(), 48374)
 		entry := h.must(
 			t,
 			nounContainer,
@@ -214,16 +232,21 @@ func (h *realDocker) assertGatewayUnreachable(
 		}
 	}
 	target := sub.prefix.Addr().Next().String()
-	h.must(t, nounContainer, "exec", "--", workspace, "sh", "-ec", `
-		ip route | grep -q '^default' && exit 1
-		for port in 48374 22 80 443 2375 2376; do
-			if nc -z -w 1 "$1" "$port"; then echo "host TCP reachable on $port"; exit 1; fi
-		done
-		ip neigh
-	`, "sh", target)
+	routes := h.must(t, nounContainer, "exec", "--", workspace, "ip", "route")
+	require.NotRegexp(t, `(?m)^default\b`, routes)
+	for _, port := range []int{48374, 22, 80, 443, 2375, 2376} {
+		h.assertTCPBlocked(t, workspace, target, port)
+	}
 	t.Logf(
 		"isolated subnet %s: host has no address; TCP from workspace to %s blocked",
 		sub.prefix,
 		target,
 	)
+}
+
+func (h *realDocker) assertTCPBlocked(t *testing.T, workspace, address string, port int) {
+	t.Helper()
+	_, err := h.run(t, 3*time.Second, nounContainer, "exec", "--", workspace, "sh", "-c",
+		`nc -z -w 1 "$1" "$2"; test "$?" -eq 1`, "sh", address, strconv.Itoa(port))
+	require.NoError(t, err, "TCP probe to %s:%d must return a connection failure", address, port)
 }
