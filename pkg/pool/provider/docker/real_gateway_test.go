@@ -14,6 +14,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	leakProbeName    = "leak-probe.devsy-pool-dns.test"
+	controlProbeName = "control-probe.devsy-pool-dns.test"
+)
+
 func TestRealInternalGatewayIsolation(t *testing.T) {
 	h := newRealDocker(t)
 	pool := realPool(t)
@@ -55,6 +60,7 @@ func (h *realDocker) assertNoExternalDNS(t *testing.T, workspace string) {
 	require.NoError(t, err, out)
 	require.Contains(t, out, "rc=0", out)
 	h.assertExternalLookupFails(t, workspace)
+	h.assertDNSLeakProbeFails(t, workspace)
 	control := h.startHTTPProbe(t, "bridge", "", 48376)
 	out, err = h.run(t, time.Minute, nounContainer, "exec", "--", control,
 		"nslookup", "-type=A", "-timeout=2", "-retry=1", "example.com")
@@ -62,6 +68,7 @@ func (h *realDocker) assertNoExternalDNS(t *testing.T, workspace string) {
 		require.NoError(t, err, "a default bridge workspace must resolve external names: %s", out)
 	}
 	t.Logf("external lookup control (default bridge): err=%v", err)
+	t.Logf("default bridge DNS capture probe: %s", h.lookupDNSProbe(t, control, controlProbeName))
 }
 
 func (h *realDocker) assertExternalLookupFails(t *testing.T, workspace string) {
@@ -72,6 +79,23 @@ func (h *realDocker) assertExternalLookupFails(t *testing.T, workspace string) {
 	require.Regexp(t, `SERVFAIL|REFUSED`, out, "the resolver must answer with a failure")
 	require.NotContains(t, out, "rc=0", out)
 	t.Logf("isolated workspace cannot resolve example.com: %s", out)
+}
+
+func (h *realDocker) assertDNSLeakProbeFails(t *testing.T, workspace string) {
+	t.Helper()
+	probe := h.lookupDNSProbe(t, workspace, leakProbeName)
+	require.Regexp(t, `(?m)^rc=[1-9][0-9]*$`, probe, "isolated DNS capture probe must fail")
+	t.Logf("isolated workspace DNS capture probe: %s", probe)
+}
+
+func (h *realDocker) lookupDNSProbe(t *testing.T, workspace, name string) string {
+	t.Helper()
+	out, err := h.run(t, time.Minute, nounContainer, "exec", "--", workspace, "sh", "-c",
+		`command -v nslookup >/dev/null || exit 127
+		nslookup -type=A -timeout=2 -retry=1 "$1" 2>&1
+		printf '\nrc=%s\n' "$?"`, "sh", name+".")
+	require.NoError(t, err, out)
+	return out
 }
 
 func (h *realDocker) assertNoHostNeighbor(

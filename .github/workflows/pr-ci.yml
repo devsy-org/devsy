@@ -111,6 +111,8 @@ jobs:
               - 'cmd/**'
               - 'pkg/pool/**'
               - 'pkg/telemetry/**'
+              - 'hack/ci/**'
+              - '.github/workflows/pr-ci.yml'
             agent_skill:
               - '.agents/skills/devsy/**'
               - 'hack/validate_agent_skill/**'
@@ -554,8 +556,13 @@ jobs:
           CGO_ENABLED=0 go build -tags netgo,osusergo -ldflags="-s -w" -o "$build/devsy" .
           printf 'FROM scratch\nCOPY devsy /devsy\nENV PATH=/\n' |
             docker build --tag "$DEVSY_POOL_SIDECAR_IMAGE" --file - "$build"
+      - name: Start DNS packet capture
+        run: go run ./hack/ci pool-dns start
       - name: Test Docker isolation and CONNECT
         run: go test ./pkg/pool/provider/docker -run 'TestRealInternalGatewayIsolation|TestRealEgress' -count=1 -v
+      - name: Verify DNS packet capture
+        if: always()
+        run: go run ./hack/ci pool-dns verify
 
   provider-update-windows:
     name: Provider Update Tests (windows-latest)
