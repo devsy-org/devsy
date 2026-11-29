@@ -81,6 +81,48 @@ selection:
     - providers/providers.go
 
 unit:
+  # Sharded runners split the discovered packages with these weights: each
+  # package costs package_base_seconds for build and link plus its measured
+  # test time. Unlisted packages get the base only. Refresh the list from the
+  # package times in a unit job summary; a stale entry only unbalances shards.
+  package_base_seconds: 4
+  package_seconds:
+    cmd/workspace: 41.5
+    pkg/agent/tunnelserver: 34.3
+    pkg/driver/external: 30
+    cmd/workspace/up: 20.7
+    pkg/driver/docker: 17.1
+    pkg/workspace: 16.4
+    pkg/devcontainer/feature: 15.3
+    pkg/secrets: 14.1
+    pkg/daemon/agent: 12.6
+    pkg/pool/egress/sidecar: 11.3
+    pkg/pool/egress/channel: 11.1
+    cmd/context: 10.4
+    pkg/docker: 10.2
+    pkg/ghcredentials: 8.8
+    pkg/devcontainer: 8.4
+    pkg/client/clientimplementation: 7.8
+    pkg/tunnel: 7.7
+    pkg/inject: 7.4
+    pkg/provider: 7.4
+    pkg/util/hash: 6.1
+    pkg/pool/egress: 5.6
+    hack/ci: 5.4
+    pkg/gpg: 5.2
+    pkg/task: 5
+    pkg/pool/provider/docker: 4.8
+    pkg/workspacelogs: 4.4
+    pkg/pool/session: 4.4
+    cmd/internal/agentcontainer: 4.2
+    pkg/agent/delivery: 4
+    pkg/ssh: 3.9
+    pkg/platform/client: 3.6
+    pkg/pool/engine: 3.5
+    pkg/agent/tunnel: 3.3
+    hack/release_artifacts: 3.2
+    pkg/platform: 3.2
+
   # One job per runner; every runner executes the steps whose `os` matches.
   runners:
     - { runner: ubuntu-latest, timeout_minutes: 30, save_reserve_minutes: 3 }
@@ -88,7 +130,10 @@ unit:
     # PRs run macOS tests without -race unless they change a path in race_pr_paths.
     # Main, the nightly and manual runs keep -race. Every directory holding a
     # darwin file is listed; TestMacOSRacePathsCoverDarwinFiles checks it.
+    # Two shards split the packages by weight; the first also runs the steps
+    # with fixed package lists.
     - runner: macos-latest
+      shards: 2
       timeout_minutes: 61
       save_reserve_minutes: 24
       race_pr_paths:
