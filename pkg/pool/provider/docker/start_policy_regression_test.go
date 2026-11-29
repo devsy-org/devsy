@@ -290,7 +290,7 @@ func (s *ProviderSuite) TestNetworkAttachmentsAreLimitedToTheSidecar() {
 	for _, foreign := range []bool{false, true} {
 		name := "sidecar only"
 		if foreign {
-			name = "foreign container present before start"
+			name = "foreign container attached after the sidecar starts"
 		}
 		s.Run(name, func() { s.assertNetworkAttachments(foreign) })
 	}

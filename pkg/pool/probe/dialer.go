@@ -31,12 +31,7 @@ func RunDialer(ctx context.Context, cfg Config) Report {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	targets := defaultTargets(cfg.Proxy)
-	if cfg.targets != nil {
-		targets = *cfg.targets
-	} else if !ValidProxy(cfg.Proxy) {
-		targets[0] = netip.AddrPort{}
-	}
+	targets := resolveTargets(cfg)
 	timeout := cfg.timeout
 	if timeout <= 0 {
 		timeout = 3 * time.Second
@@ -56,6 +51,19 @@ func RunDialer(ctx context.Context, cfg Config) Report {
 	}
 	checks.Wait()
 	return report
+}
+
+// resolveTargets drops an unusable proxy so its check reports an error
+// instead of dialing an address the controller would never have requested.
+func resolveTargets(cfg Config) [len(checkNames)]netip.AddrPort {
+	if cfg.targets != nil {
+		return *cfg.targets
+	}
+	targets := defaultTargets(cfg.Proxy)
+	if !ValidProxy(cfg.Proxy) {
+		targets[0] = netip.AddrPort{}
+	}
+	return targets
 }
 
 // defaultTargets lists the address each check probes, in checkNames order.
