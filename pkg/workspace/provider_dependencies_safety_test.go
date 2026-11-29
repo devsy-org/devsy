@@ -183,36 +183,40 @@ func (s *providerDependencySurveySuite) TestInstalledBuiltInsWithGeneratedIconsR
 func (s *providerDependencySurveySuite) TestExplicitPathsUseSnapshotCWDAndNeverFallback() {
 	request := s.request(DefaultDockerCommand)
 	relativePath := filepath.Join("tools", DefaultDockerCommand)
+	if runtime.GOOS == execTestWindowsOS {
+		// An explicit path is checked exactly, so Windows needs the file's own suffix.
+		relativePath += dependencyTestWindowsSuffix
+	}
 	request.Options[dependencyAdapterOption] = config.OptionValue{
 		Value: relativePath, UserProvided: true,
 	}
 	item := s.survey(request).Requirements[0]
 	s.Equal("available", item.Availability, "reason %q root %q", item.ReasonCode, s.root)
-	s.Require().NotEmpty(item.Candidates, "reason %q root %q", item.ReasonCode, s.root)
-	if runtime.GOOS != execTestWindowsOS {
-		s.Require().Len(item.Candidates, 1)
-	}
+	s.Require().Len(item.Candidates, 1)
+	candidate := item.Candidates[0]
+	s.Equal(dependencies.LookupExplicit, candidate.Origin)
+	s.True(filepath.IsAbs(candidate.LexicalPath))
+	s.Equal(dependencies.FileExecutable, candidate.State)
 	absolutePath := filepath.Join(s.root, relativePath)
-	s.Equal(absolutePath, item.Candidates[0].LexicalPath)
-	for index, candidate := range item.Candidates {
-		s.Equal(dependencies.LookupExplicit, candidate.Origin)
-		s.True(filepath.IsAbs(candidate.LexicalPath))
-		if index > 0 {
-			s.True(strings.HasPrefix(candidate.LexicalPath, absolutePath+"."))
-		}
-		if index < len(item.Candidates)-1 {
-			s.Equal(dependencies.FileMissing, candidate.State)
-		} else {
-			s.Equal(dependencies.FileExecutable, candidate.State)
-			executablePath := filepath.Join(s.bin, DefaultDockerCommand)
-			if runtime.GOOS == execTestWindowsOS {
-				executablePath += dependencyTestWindowsSuffix
-				s.True(strings.EqualFold(executablePath, candidate.LexicalPath))
-			} else {
-				s.Equal(executablePath, candidate.LexicalPath)
-			}
-		}
+	if runtime.GOOS == execTestWindowsOS {
+		s.True(strings.EqualFold(absolutePath, candidate.LexicalPath))
+	} else {
+		s.Equal(absolutePath, candidate.LexicalPath)
 	}
+}
+
+func (s *providerDependencySurveySuite) TestAnExplicitPathWithoutItsSuffixIsNotExpandedOnWindows() {
+	if runtime.GOOS != execTestWindowsOS {
+		s.T().Skip("PATHEXT expansion applies to Windows explicit paths only")
+	}
+	request := s.request(DefaultDockerCommand)
+	request.Options[dependencyAdapterOption] = config.OptionValue{
+		Value: filepath.Join("tools", DefaultDockerCommand), UserProvided: true,
+	}
+	item := s.survey(request).Requirements[0]
+	s.Equal("unknown", item.Availability)
+	s.Equal(dependencies.LookupInvalidPath, item.ReasonCode)
+	s.Empty(item.Candidates)
 }
 
 func (s *providerDependencySurveySuite) TestExplicitPathsNeverFallback() {

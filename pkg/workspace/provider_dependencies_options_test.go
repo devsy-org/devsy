@@ -230,7 +230,10 @@ func (s *providerDependencySurveySuite) TestPreparationCanonicalAssignmentsAndBa
 		input.Basis = basis
 		s.preparationIssue(input, "", "invalid_basis")
 	}
-	for _, key := range []string{"", "docker_path", " DOCKER_PATH", "DOCKER_PATH ", "DOCKER_PATH=x", "X\x00"} {
+	for _, key := range []string{
+		"", "docker_path", " DOCKER_PATH", "DOCKER_PATH ", "DOCKER_PATH=x", "X\x00",
+		"=", "=X", "X=", "A=B=C", "\x00X",
+	} {
 		input := s.preparationInput(DefaultDockerCommand)
 		input.Basis = ProviderDependencyPreview
 		input.ExplicitAssignments = map[string]string{key: dependencyAdapterSecret}
