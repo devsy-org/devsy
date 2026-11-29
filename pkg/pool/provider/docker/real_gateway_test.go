@@ -88,7 +88,9 @@ func (h *realDocker) assertNoExternalDNS(t *testing.T, workspace string) {
 		require.NoError(t, err, "a default bridge workspace must resolve external names: %s", out)
 	}
 	t.Logf("external lookup control (default bridge): err=%v", err)
-	t.Logf("default bridge DNS capture probe: %s", h.lookupDNSProbe(t, control, controlProbeName))
+	out, err = h.run(t, 5*time.Second, nounContainer, "exec", "--", control,
+		"nslookup", "-type=A", "-timeout=1", "-retry=1", controlProbeName+".", "192.0.2.53")
+	t.Logf("default bridge DNS capture probe: err=%v output=%s", err, out)
 }
 
 func (h *realDocker) assertExternalLookupFails(t *testing.T, workspace string) {
