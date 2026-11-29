@@ -39,6 +39,34 @@ func TestFakeContract(t *testing.T) {
 	})
 }
 
+func (s *FakeSuite) TestUnsupportedEgressNeverSpawnsWorkspace() {
+	f := new(Fake)
+	spec := exampleSpec
+	spec.Egress = &provider.EgressSpec{Image: exampleImage}
+	s.ErrorIs(f.Spawn(s.T().Context(), spec), provider.ErrEgressUnsupported)
+	s.Empty(f.Snapshot())
+}
+
+func (s *FakeSuite) TestSpawnValidatesBeforeRefusingEgress() {
+	for _, tc := range []struct {
+		name   string
+		change func(*provider.Spec)
+		want   error
+	}{
+		{"foreign session", func(spec *provider.Spec) { spec.Session = "p-b-xxxxxxxxxx" }, provider.ErrInvalidSession},
+		{"invalid image", func(spec *provider.Spec) { spec.Image = "-bad-image" }, provider.ErrInvalidImage},
+	} {
+		s.Run(tc.name, func() {
+			f := new(Fake)
+			spec := exampleSpec
+			spec.Egress = &provider.EgressSpec{Image: exampleImage}
+			tc.change(&spec)
+			s.ErrorIs(f.Spawn(s.T().Context(), spec), tc.want)
+			s.Empty(f.Snapshot())
+		})
+	}
+}
+
 func (s *FakeSuite) TestErrorsAreScopedToEachMethod() {
 	f := new(Fake)
 	ctx := s.T().Context()

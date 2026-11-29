@@ -13,4 +13,6 @@ func defaultLockDir() string {
 
 func ownedByCaller(os.FileInfo) bool { return true }
 
+func ownedByUID(os.FileInfo, int) bool { return false }
+
 func trustedLink(os.FileInfo) bool { return true }

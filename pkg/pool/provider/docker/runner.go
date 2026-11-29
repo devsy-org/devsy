@@ -8,7 +8,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 )
@@ -71,6 +73,7 @@ func (c CLI) Run(ctx context.Context, args ...string) ([]byte, error) {
 		Stdout:    out,
 		Stderr:    errOut,
 		WaitDelay: killWaitDelay,
+		Env:       dockerEnv(args),
 	}
 	runErr := runKilledOnDone(ctx, cmd)
 	if err := ctx.Err(); err != nil {
@@ -87,6 +90,31 @@ func (c CLI) Run(ctx context.Context, args ...string) ([]byte, error) {
 		return nil, fmt.Errorf("docker %s: %w", command(args), ErrOutputTooLarge)
 	}
 	return out.Bytes(), nil
+}
+
+// Bare --env names mask Docker's proxy config but inherit host values unless
+// the Docker client itself runs without those variables.
+func dockerEnv(args []string) []string {
+	if len(args) < 2 || args[0] != nounContainer || args[1] != verbCreate {
+		return nil
+	}
+	end := slices.Index(args, "--")
+	if end < 0 {
+		return nil
+	}
+	sidecar := slices.Contains(args[:end], sidecarRoleLabel)
+	if !sidecar && !slices.Contains(args[:end], enforcedLabel+"=true") {
+		return nil
+	}
+	return slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		if sidecar {
+			return slices.ContainsFunc(sidecarProxyVars, func(name string) bool {
+				return strings.EqualFold(key, name)
+			})
+		}
+		return strings.EqualFold(key, envAllProxy)
+	})
 }
 
 func runKilledOnDone(ctx context.Context, cmd *exec.Cmd) error {

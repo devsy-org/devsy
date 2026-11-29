@@ -52,12 +52,15 @@ var kinds = []kind{
 // never reused, so an inspect followed by a remove by full ID cannot act on a
 // relabelled or replaced object. That is why Delete needs no other guard.
 type Provider struct {
+	egressIdentity func() (uid, gid int)
+
 	docker Runner
 	// locks orders Spawn and Reclaim of one session, so a rollback never
 	// removes what a concurrent Spawn of that session just created.
 	locks       sessionLocks
 	bridgeLocks sessionLocks
 	lockDir     string
+	stateDir    string
 	// settle is the pause between rollback sweeps, bound is how long a
 	// rollback may take in all, createBound how long one create may run.
 	settle      time.Duration
@@ -79,16 +82,24 @@ func WithLockDir(dir string) Option {
 	return func(p *Provider) { p.lockDir = filepath.Clean(dir) }
 }
 
+// WithStateDir sets the private, host-side directory for persistent session
+// files. Its parent must be trusted, like the parent of the lock directory.
+func WithStateDir(dir string) Option {
+	return func(p *Provider) { p.stateDir = filepath.Clean(dir) }
+}
+
 // New returns a Provider that runs docker commands through r.
 func New(r Runner, options ...Option) *Provider {
 	p := &Provider{
 		lockDir:     defaultLockDir(),
+		stateDir:    defaultStateDir(),
 		docker:      r,
 		settle:      settleDelay,
 		bound:       rollbackTimeout,
 		createBound: createTimeout,
 		pullBound:   pullTimeout,
 	}
+	p.egressIdentity = processEgressIdentity
 	for _, option := range options {
 		option(p)
 	}
@@ -153,12 +164,7 @@ func (p *Provider) Reclaim(ctx context.Context, pool, sessionID string) error {
 	if _, err := p.reclaim(ctx, pool, sessionID); err != nil {
 		return err
 	}
-	// A refused or busy shared network must not keep the session from being
-	// reclaimed: Reconcile reports it through ReleaseShared.
-	if err := p.releaseUnusedBridge(ctx, pool); err != nil {
-		return ctx.Err()
-	}
-	return nil
+	return p.reclaimSessionState(ctx, scope{pool: pool, session: sessionID})
 }
 
 // Delete removes one listed object when its live pool and session labels match.
@@ -178,6 +184,16 @@ func (p *Provider) Delete(ctx context.Context, pool string, r provider.Resource)
 		return err
 	}
 	return p.remove(ctx, k, r.UID)
+}
+
+func (p *Provider) reclaimSessionState(ctx context.Context, s scope) error {
+	cleanupErr := p.removeEgressConfig(s)
+	// A refused or busy shared network must not keep the session from being
+	// reclaimed: Reconcile reports it through ReleaseShared.
+	if err := p.releaseUnusedBridge(ctx, s.pool); err != nil {
+		return errors.Join(cleanupErr, ctx.Err())
+	}
+	return cleanupErr
 }
 
 // unchanged reports whether the live object is still in pool and still has

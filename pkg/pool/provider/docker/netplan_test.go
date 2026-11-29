@@ -141,9 +141,51 @@ func (s *NetplanSuite) TestMasqueradeMayBeExplicitlyOn() {
 	s.NoError(n.checkBridge("a"))
 }
 
-func (s *NetplanSuite) TestASessionNetworkMustBeInternal() {
-	s.NoError(s.parse(sessionNetOK).checkInternal())
-	s.Error(s.parse(inspectOK).checkInternal())
+func (s *NetplanSuite) TestInternalNetworkIdentityAndSettings() {
+	const pool, id = "a", "p-a-abcdefghij"
+	good := func() netInfo {
+		n := s.parse(sessionNetOK)
+		n.Name, n.Scope = resourcePrefix+id, scopeLocal
+		n.Labels = labelsFor(pool, id)
+		return n
+	}
+	s.Require().NoError(good().checkInternal(pool, id))
+	for name, mutate := range internalMutations() {
+		s.Run(name, func() {
+			n := good()
+			mutate(&n)
+			s.Error(n.checkInternal(pool, id))
+		})
+	}
+	s.Run("foreign session", func() {
+		n := good()
+		const foreignID = "p-b-abcdefghij"
+		n.Name, n.Labels[provider.LabelSession] = resourcePrefix+foreignID, foreignID
+		s.Error(n.checkInternal(pool, foreignID))
+	})
+}
+
+func internalMutations() map[string]func(*netInfo) {
+	return map[string]func(*netInfo){
+		"session name":          func(n *netInfo) { n.Name += "-other" },
+		"pool label":            func(n *netInfo) { n.Labels[provider.LabelPool] = "b" },
+		"missing pool label":    func(n *netInfo) { delete(n.Labels, provider.LabelPool) },
+		"session label":         func(n *netInfo) { n.Labels[provider.LabelSession] = "p-a-xxxxxxxxxx" },
+		"missing session label": func(n *netInfo) { delete(n.Labels, provider.LabelSession) },
+		"non-bridge driver":     func(n *netInfo) { n.Driver = "macvlan" },
+		"scope":                 func(n *netInfo) { n.Scope = "swarm" },
+		"attachable":            func(n *netInfo) { n.Attach = true },
+		"ingress":               func(n *netInfo) { n.Ingress = true },
+		"config only":           func(n *netInfo) { n.CfgOnly = true },
+		"config from":           func(n *netInfo) { n.CfgFrom.Network = "other" },
+		"non-internal":          func(n *netInfo) { n.Internal = false },
+		"options":               func(n *netInfo) { n.Options = map[string]string{optICC: "true"} },
+		"ipv6 enabled":          func(n *netInfo) { n.IPv6 = true },
+		"no subnets":            func(n *netInfo) { n.IPAM.Config = nil },
+		"extra subnet":          func(n *netInfo) { n.IPAM.Config = append(n.IPAM.Config, n.IPAM.Config[0]) },
+		"invalid subnet":        func(n *netInfo) { n.IPAM.Config[0].Subnet = "bad" },
+		"wrong gateway":         func(n *netInfo) { n.IPAM.Config[0].Gateway = "1.2.3.4" },
+	}
 }
 
 func (s *NetplanSuite) TestSubnetRefusesWhatTheAddressPlanCannotUse() {
@@ -168,59 +210,43 @@ func (s *NetplanSuite) TestParseNetworkRefusesBadJSON() {
 	s.Error(err)
 }
 
-func (s *NetplanSuite) TestTheSidecarGetsTheFirstFreeHostAfterTheGateway() {
+func (s *NetplanSuite) TestParseSidecarAddress() {
 	sub := subnet{netip.MustParsePrefix("172.21.0.0/16"), netip.MustParseAddr("172.21.0.1")}
-	got, err := sidecarAddr(sub, nil)
-	s.Require().NoError(err)
-	s.Equal(netip.MustParseAddr("172.21.0.2"), got)
-
-	got, err = sidecarAddr(sub, []netip.Addr{netip.MustParseAddr("172.21.0.2")})
-	s.Require().NoError(err)
-	s.Equal(netip.MustParseAddr("172.21.0.3"), got)
-}
-
-func (s *NetplanSuite) TestTheSidecarAddressNeverIsTheBroadcastOrOutsideTheSubnet() {
-	sub := subnet{netip.MustParsePrefix("10.0.0.0/30"), netip.MustParseAddr("10.0.0.1")}
-	got, err := sidecarAddr(sub, nil)
-	s.Require().NoError(err)
-	s.Equal(netip.MustParseAddr("10.0.0.2"), got)
-
-	_, err = sidecarAddr(sub, []netip.Addr{got})
-	s.Error(err, "10.0.0.3 is the broadcast address")
-
-	last := subnet{netip.MustParsePrefix("10.0.0.0/30"), netip.MustParseAddr("10.0.0.2")}
-	_, err = sidecarAddr(last, nil)
-	s.Error(err)
-}
-
-func (s *NetplanSuite) TestTinySubnetsHaveNoSidecarAddress() {
-	for _, in := range [][2]string{
-		{"10.0.0.0/31", "10.0.0.0"},
-		{"10.0.0.4/32", "10.0.0.4"},
-		{"255.255.255.252/30", "255.255.255.253"},
-	} {
-		sub := subnet{netip.MustParsePrefix(in[0]), netip.MustParseAddr(in[1])}
-		got, err := sidecarAddr(sub, nil)
-		if in[0] == "255.255.255.252/30" {
-			s.Require().NoError(err)
-			s.Equal(netip.MustParseAddr("255.255.255.254"), got)
-			continue
-		}
-		s.Error(err, in[0])
+	const good = `"internal":{"NetworkID":"session-id","IPAddress":"172.21.0.9"}`
+	const bridge = `"outbound":{"NetworkID":"bridge-id","IPAddress":"172.28.0.2"}`
+	container := func(networks string) string {
+		return `{"NetworkSettings":{"Networks":{` + networks + `}}}`
 	}
-}
+	inspect := func(networks string) string { return "[" + container(networks) + "]" }
 
-func (s *NetplanSuite) TestLastAddrIsTheBroadcastAddress() {
-	for in, want := range map[string]string{
-		"172.21.0.0/16":  "172.21.255.255",
-		"10.0.0.0/30":    "10.0.0.3",
-		"192.168.1.0/24": "192.168.1.255",
-		"10.0.0.4/32":    "10.0.0.4",
-		"10.0.0.0/8":     "10.255.255.255",
-		"0.0.0.0/0":      "255.255.255.255",
+	got, err := parseSidecarAddress([]byte(inspect(good+","+bridge)), "session-id", sub)
+	s.Require().NoError(err)
+	s.Equal(netip.MustParseAddr("172.21.0.9"), got)
+
+	for name, raw := range map[string]string{
+		"bad JSON":         "[{",
+		"bad endpoint":     inspect(good + `,"outbound":[]`),
+		"no container":     "[]",
+		"two containers":   "[" + container(good) + "," + container(bridge) + "]",
+		"no session":       inspect(bridge),
+		"no IP":            inspect(`"internal":{"NetworkID":"session-id"}`),
+		"no network ID":    inspect(`"internal":{"IPAddress":"172.21.0.9"}`),
+		"extra endpoint":   inspect(good + `,"duplicate":{"NetworkID":"session-id","IPAddress":"172.21.0.10"}`),
+		"extra IP":         inspect(`"internal":{"NetworkID":"session-id","IPAddress":"172.21.0.9,172.21.0.10"}`),
+		"IPv6":             inspect(`"internal":{"NetworkID":"session-id","IPAddress":"fd00::9"}`),
+		"IPv4-mapped IPv6": inspect(`"internal":{"NetworkID":"session-id","IPAddress":"::ffff:172.21.0.9"}`),
+		"outside subnet":   inspect(`"internal":{"NetworkID":"session-id","IPAddress":"172.28.0.2"}`),
+		"gateway":          inspect(`"internal":{"NetworkID":"session-id","IPAddress":"172.21.0.1"}`),
 	} {
-		s.Equal(netip.MustParseAddr(want), lastAddr(netip.MustParsePrefix(in)), in)
+		s.Run(name, func() {
+			got, err := parseSidecarAddress([]byte(raw), "session-id", sub)
+			s.Error(err)
+			s.False(got.IsValid())
+		})
 	}
+
+	_, err = parseSidecarAddress([]byte(inspect(`"internal":{"IPAddress":"172.21.0.9"}`)), "", sub)
+	s.Error(err, "an empty network ID cannot identify a session")
 }
 
 func (s *NetplanSuite) TestTheBindAddressUsesTheProxyPort() {
@@ -263,14 +289,6 @@ func (s *NetplanSuite) TestAnExplicitSubnetOverlapIsNotACapacityError() {
 		Err:     errInjected,
 	}
 	s.NotErrorIs(mapCreateError(overlap), ErrNoAddressSpace)
-}
-
-func (s *NetplanSuite) TestASessionNetworkWithIPv6OrNoSubnetIsRefused() {
-	s.Error(
-		s.parse(`{"Internal":true,"EnableIPv6":true,"IPAM":{"Config":[{"Subnet":"10.0.0.0/24","Gateway":"10.0.0.1"}]}}`).
-			checkInternal(),
-	)
-	s.Error(s.parse(`{"Internal":true}`).checkInternal())
 }
 
 func (s *NetplanSuite) TestOtherErrorsAreLeftAlone() {

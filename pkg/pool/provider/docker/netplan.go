@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
+	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
 const (
@@ -165,37 +167,96 @@ func (n netInfo) checkBridgeIdentity(pool string) error {
 	return nil
 }
 
-// checkInternal verifies a session network has no route out.
-func (n netInfo) checkInternal() error {
-	if !n.Internal {
+func (p *Provider) inspectSessionNet(ctx context.Context, uid string, s scope) (netInfo, error) {
+	raw, err := p.docker.Run(ctx, kindNetwork, "inspect", "--format", "{{json .}}", "--", uid)
+	if err != nil {
+		return netInfo{}, err
+	}
+	n, err := parseNetwork(raw)
+	if err != nil {
+		return netInfo{}, err
+	}
+	if n.ID != uid {
+		return netInfo{}, errors.New("session network identity does not match")
+	}
+	return n, n.checkInternal(s.pool, s.session)
+}
+
+// checkInternal verifies a session network before it is used for egress.
+func (n netInfo) checkInternal(pool, id string) error {
+	if err := n.checkInternalIdentity(pool, id); err != nil {
+		return err
+	}
+	switch {
+	case n.Driver != driverNet || !n.plainLocal():
+		return errors.New("session network is not a plain local bridge")
+	case !n.Internal:
 		return errors.New("session network is not internal")
+	case len(n.Options) != 0:
+		return errors.New("session network has unexpected options")
 	}
 	_, err := n.subnet()
 	return err
 }
 
-// sidecarAddr returns the first host address after the gateway that is not
-// taken. It never returns the network or broadcast address.
-func sidecarAddr(s subnet, taken []netip.Addr) (netip.Addr, error) {
-	last := lastAddr(s.prefix)
-	for a := s.gateway.Next(); a.IsValid() && a.Less(last) && s.prefix.Contains(a); a = a.Next() {
-		if !slices.Contains(taken, a) {
-			return a, nil
-		}
+func (n netInfo) checkInternalIdentity(pool, id string) error {
+	switch {
+	case !session.OwnsID(pool, id):
+		return errors.New("session network ID is not owned by the pool")
+	case n.Name != resourcePrefix+id:
+		return errors.New("session network name does not match")
+	case n.Labels[provider.LabelPool] != pool:
+		return errors.New("session network pool label does not match")
+	case n.Labels[provider.LabelSession] != id:
+		return errors.New("session network session label does not match")
 	}
-	return netip.Addr{}, errors.New("network has no free address for the sidecar")
+	return nil
 }
 
-// lastAddr is the broadcast address of an IPv4 prefix.
-func lastAddr(p netip.Prefix) netip.Addr {
-	a := p.Masked().Addr().As4()
-	host := 32 - p.Bits()
-	for i := 3; i >= 0 && host > 0; i-- {
-		n := min(host, 8)
-		a[i] |= byte(1<<n - 1)
-		host -= n
+type containerEndpoint struct {
+	NetworkID string
+	IPAddress string
+}
+
+type containerNetworkSettings struct {
+	Networks map[string]containerEndpoint
+}
+
+// parseSidecarAddress reads Docker's assigned address from a single container
+// inspect result. The sidecar may also be attached to the outbound bridge.
+func parseSidecarAddress(raw []byte, networkID string, s subnet) (netip.Addr, error) {
+	var inspected []struct {
+		NetworkSettings containerNetworkSettings
 	}
-	return netip.AddrFrom4(a)
+	if err := json.Unmarshal(raw, &inspected); err != nil {
+		return netip.Addr{}, fmt.Errorf("docker container inspect: %w", err)
+	}
+	if len(inspected) != 1 || networkID == "" {
+		return netip.Addr{}, errors.New("sidecar inspect needs one container and a network ID")
+	}
+
+	var ip string
+	var matches int
+	for _, endpoint := range inspected[0].NetworkSettings.Networks {
+		if endpoint.NetworkID == networkID {
+			ip = endpoint.IPAddress
+			matches++
+		}
+	}
+	if matches != 1 {
+		return netip.Addr{}, errors.New("sidecar must have one session network endpoint")
+	}
+	return s.parseSidecarIPv4(ip)
+}
+
+func (s subnet) parseSidecarIPv4(ip string) (netip.Addr, error) {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || !addr.Is4() || !s.prefix.Contains(addr) || addr == s.gateway {
+		return netip.Addr{}, errors.New(
+			"sidecar needs a non-gateway IPv4 address in the session subnet",
+		)
+	}
+	return addr, nil
 }
 
 // bindAddress is the proxy's listen address inside the sidecar.

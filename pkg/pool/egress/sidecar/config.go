@@ -88,6 +88,21 @@ func Parse(data []byte) (Config, error) {
 	return cfg, nil
 }
 
+// ValidateRulesAndLimits checks caller inputs without provider-owned bind fields.
+func (c Config) ValidateRulesAndLimits() error {
+	if err := c.validateLimits(); err != nil {
+		return err
+	}
+	return c.validateRules()
+}
+
+func (c Config) validateRules() error {
+	if err := poolconfig.ValidateEgress(c.Egress); err != nil {
+		return fmt.Errorf("egress config egress: %w", err)
+	}
+	return nil
+}
+
 func (c Config) validate() error {
 	switch {
 	case c.Version != ConfigVersion:
@@ -103,8 +118,8 @@ func (c Config) validate() error {
 	if _, err := c.bindPrefix(); err != nil {
 		return err
 	}
-	if err := poolconfig.ValidateEgress(c.Egress); err != nil {
-		return fmt.Errorf("egress config egress: %w", err)
+	if err := c.validateRules(); err != nil {
+		return err
 	}
 	// Use a documentation address to check proxy settings without binding.
 	_, _, err := assemble(c, Options{}, "192.0.2.1:1")
