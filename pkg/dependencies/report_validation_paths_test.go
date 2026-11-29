@@ -84,11 +84,11 @@ func (s *reportValidationSuite) TestAllPathsOfAReportShareOneBudget() {
 }
 
 func (s *reportValidationSuite) TestAnUnknownHostIsRejectedEvenWhenItsPolicyAgrees() {
-	supported := s.unsupportedHost(toolApple, "linux", "amd64")
+	supported := s.unsupportedHost(toolApple, "linux", reportTestAMD64)
 	s.Require().NoError(s.catalog.ValidatePassiveSurvey(supported, reportMetadata()))
 
 	for name, host := range map[string][2]string{
-		"unknown OS":           {reportTestFreeBSD, "amd64"},
+		"unknown OS":           {reportTestFreeBSD, reportTestAMD64},
 		"unknown architecture": {"linux", "386"},
 		"both unknown":         {reportTestFreeBSD, "386"},
 	} {
@@ -131,4 +131,59 @@ func (s *reportValidationSuite) TestAnItemReasonOutsideTheClosedListIsRefused() 
 		s.False(validReportRequirementState(item(reason)), reason)
 	}
 	s.Contains(reportReasonCodes, LookupInaccessible)
+}
+
+func (s *reportValidationSuite) missingCandidates(count int, path func(int) string) SurveyResult {
+	candidates := make([]ExecutableCandidate, count)
+	for i := range candidates {
+		candidates[i] = ExecutableCandidate{
+			Origin:      LookupPATH,
+			State:       FileMissing,
+			LexicalPath: path(i),
+		}
+	}
+	result := s.result(toolDocker)
+	s.observe(&result, candidates...)
+	return result
+}
+
+func (s *reportValidationSuite) TestCandidateCountBoundary() {
+	short := func(i int) string { return fmt.Sprintf("/c/%03d", i) }
+
+	at := s.missingCandidates(maxReportCandidates, short)
+	s.Require().NoError(s.catalog.ValidatePassiveSurvey(at, reportMetadata()))
+	report := s.format(at, reportMetadata())
+	s.Len(report.Items[0].Candidates, maxReportCandidates)
+	s.reject(s.missingCandidates(maxReportCandidates+1, short), reportMetadata())
+}
+
+func (s *reportValidationSuite) TestPathByteBudgetBoundary() {
+	long := func(i int) string {
+		return fmt.Sprintf("/%04d", i) + strings.Repeat("x", maxReportPathLength-5)
+	}
+	full := maxReportPathBytes / maxReportPathLength
+
+	s.Require().NoError(s.catalog.ValidatePassiveSurvey(
+		s.missingCandidates(full, long), reportMetadata(),
+	))
+	over := s.missingCandidates(full+1, func(i int) string {
+		if i == full {
+			return "/"
+		}
+		return long(i)
+	})
+	s.reject(over, reportMetadata())
+
+	paired := s.missingCandidates(full/2, long)
+	for i := range paired.Requirements[0].Candidates {
+		paired.Requirements[0].Candidates[i].ResolvedPath = long(i + 1000)
+	}
+	s.Require().NoError(s.catalog.ValidatePassiveSurvey(paired, reportMetadata()))
+	extra := s.missingCandidates(full/2+1, long)
+	for i := range extra.Requirements[0].Candidates {
+		extra.Requirements[0].Candidates[i].ResolvedPath = long(i + 1000)
+	}
+	extra.Requirements[0].Candidates[full/2].ResolvedPath = ""
+	extra.Requirements[0].Candidates[full/2].LexicalPath = "/"
+	s.reject(extra, reportMetadata())
 }
