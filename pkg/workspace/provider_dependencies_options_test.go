@@ -259,6 +259,28 @@ func (s *providerDependencySurveySuite) TestPreparationCanonicalAssignmentsAndBa
 	)
 }
 
+func (s *providerDependencySurveySuite) TestPreparationCopiesStoredChildrenAndFilled() {
+	input := s.preparationInput(DefaultDockerCommand)
+	children := make([]string, 0, 1)
+	filled := types.Unix(123, 0)
+	input.StoredOptions[dependencyAdapterOption] = config.OptionValue{
+		Value: DefaultDockerCommand, UserProvided: true, Children: children, Filled: &filled,
+	}
+
+	result := s.prepare(input)
+
+	s.Require().NotNil(result.Request)
+	got := result.Request.Options[dependencyAdapterOption]
+	s.NotNil(got.Children)
+	s.Empty(got.Children)
+	_ = append(got.Children, "changed")
+	s.Empty(children[:1][0], "the request shares no backing array with the stored options")
+	s.Require().NotNil(got.Filled)
+	s.NotSame(&filled, got.Filled)
+	*got.Filled = types.Unix(456, 0)
+	s.Equal(types.Unix(123, 0), filled)
+}
+
 func (s *providerDependencySurveySuite) TestPreparationStoredHistoryAndLiteralValues() {
 	for _, basis := range []ProviderDependencyBasis{ProviderDependencySaved, ProviderDependencyPreview} {
 		for _, value := range []string{DefaultDockerCommand, "$HOME/${DOCKER_PATH}", "~/docker", "${X:-fallback}"} {

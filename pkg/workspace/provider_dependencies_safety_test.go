@@ -293,6 +293,34 @@ func (s *providerDependencySurveySuite) TestCanceledSurveyHasNoPartialResult() {
 	s.Equal(dependencies.SurveyResult{}, result)
 }
 
+func (s *providerDependencySurveySuite) TestCancellationIsCheckedBeforeAnyInputIsRead() {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	request := s.request(DefaultDockerCommand)
+	request.WorkingDirectory = ""
+	result, err := SurveyProviderDependencies(ctx, request)
+	s.ErrorIs(err, context.Canceled)
+	s.Equal(dependencies.SurveyResult{}, result)
+}
+
+func (s *providerDependencySurveySuite) TestAnOptionWithoutAnOriginKeepsItsIntent() {
+	request := s.request(DefaultDockerCommand)
+	request.OptionOrigins = map[string]dependencies.LookupOrigin{
+		providerDependencyTestUnrelated: dependencies.LookupExplicitEnv,
+	}
+	request.Options[dependencyAdapterOption] = config.OptionValue{Value: DefaultDockerCommand}
+	item := s.survey(request).Requirements[0]
+	s.Require().NotEmpty(item.Candidates)
+	s.Equal(dependencies.LookupPATH, item.Candidates[0].Origin)
+
+	request.Options[dependencyAdapterOption] = config.OptionValue{
+		Value: DefaultDockerCommand, UserProvided: true,
+	}
+	item = s.survey(request).Requirements[0]
+	s.Empty(item.Candidates, "a user-provided bare name is never searched on PATH")
+	s.Equal(dependencies.LookupInvalidPath, item.ReasonCode)
+}
+
 func (s *providerDependencySurveySuite) TestConfiguredEndpointIsNotContacted() {
 	var requests atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
