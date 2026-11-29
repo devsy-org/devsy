@@ -37,7 +37,7 @@ func (s *FakeSuite) TestExecDoesNotConsumeScriptUntilTheWorkspaceIsRunning() {
 	}})
 	_, err = f.Exec(ctx, pool, id, req)
 	s.ErrorIs(err, provider.ErrNotRunning)
-	s.Require().NoError(f.Start(ctx, pool, id))
+	s.Require().NoError(f.Start(ctx, pool, id, provider.StartOptions{}))
 	result, err := f.Exec(ctx, pool, id, req)
 	s.Require().NoError(err)
 	s.Equal(7, result.ExitCode)
@@ -52,7 +52,7 @@ func (s *FakeSuite) TestExecRefusesStoppedReplacement() {
 	ctx := s.T().Context()
 	pool, id := exampleSpec.Pool, exampleSpec.Session
 	s.Require().NoError(f.Spawn(ctx, exampleSpec))
-	s.Require().NoError(f.Start(ctx, pool, id))
+	s.Require().NoError(f.Start(ctx, pool, id, provider.StartOptions{}))
 	for _, r := range f.Snapshot() {
 		if r.Kind == workspaceKind {
 			r.UID = ""

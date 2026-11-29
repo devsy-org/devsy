@@ -82,13 +82,16 @@ func (e LookupEnvironment) absolute(path string) (string, bool) {
 
 // withoutCurrentDirectory drops "." components from a relative path so that
 // ./tools/docker and tools/docker name the same file. ".." stays, because
-// removing it would change which symlink is followed. A verbatim Windows
-// directory takes every component literally, so nothing is dropped there.
+// removing it would change which symlink is followed. Separators repeated right
+// after a dropped "." go with it, so .//tools/docker reads as ./tools/docker.
+// A verbatim Windows directory takes every component literally, so nothing is
+// dropped there.
 func (e LookupEnvironment) withoutCurrentDirectory(path string) string {
 	if e.windows && strings.HasPrefix(e.cwd, `\\?\`) {
 		return path
 	}
 	var kept []string
+	dropped := false
 	for rest, done := path, false; !done; {
 		part, separator := rest, ""
 		if cut := strings.IndexFunc(rest, e.separatorRune); cut >= 0 {
@@ -96,8 +99,13 @@ func (e LookupEnvironment) withoutCurrentDirectory(path string) string {
 		} else {
 			done = true
 		}
-		if part != "." {
+		switch {
+		case part == ".":
+			dropped = true
+		case part == "" && dropped:
+		default:
 			kept = append(kept, part, separator)
+			dropped = false
 		}
 	}
 	return strings.Join(kept, "")

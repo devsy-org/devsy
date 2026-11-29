@@ -22,7 +22,7 @@ func (s *ProviderSuite) TestProviderWithoutThePoolLockRefusesBeforeAnyDockerCall
 		call func() error
 	}{
 		{"spawn", func() error { return bare.Spawn(ctx, spec) }},
-		{"start", func() error { return bare.Start(ctx, "a", id) }},
+		{"start", func() error { return bare.Start(ctx, "a", id, testStartOptions) }},
 		{"reclaim", func() error { return bare.Reclaim(ctx, "a", id) }},
 		{"release shared", func() error { return bare.ReleaseShared(ctx, "a") }},
 		{"delete", func() error { return bare.Delete(ctx, "a", listed) }},
@@ -106,7 +106,7 @@ func (s *ProviderSuite) TestAProviderNeverReclaimsStartsOrDeletesAnotherRootsSes
 	s.Require().True(ok)
 	listed := provider.Resource{Kind: kindWorkspace, UID: ws, Labels: obj.labels}
 	s.Require().ErrorIs(s.p.Reclaim(ctx, "a", id), provider.ErrPoolRoot)
-	s.Require().ErrorIs(s.p.Start(ctx, "a", id), provider.ErrPoolRoot)
+	s.Require().ErrorIs(s.p.Start(ctx, "a", id, testStartOptions), provider.ErrPoolRoot)
 	s.Require().ErrorIs(s.p.Delete(ctx, "a", listed), provider.ErrPoolRoot)
 	s.True(s.d.has(ws))
 	s.True(s.d.has(net))

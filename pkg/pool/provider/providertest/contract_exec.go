@@ -72,7 +72,7 @@ func (s *contractSuite) TestExecScriptedResultsAndErrors() {
 	ctx := s.T().Context()
 	spec := s.spec(contractPool)
 	s.Require().NoError(s.p.Spawn(ctx, spec))
-	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session))
+	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session, provider.StartOptions{}))
 	req := provider.ExecRequest{Argv: []string{execCommand}, MaxStdout: 3, MaxStderr: 4}
 	s.harness.ScriptExec(s.p, provider.ExecResult{
 		ExitCode: 7, Stdout: []byte("oldout"), Stderr: []byte("olderr!"),

@@ -49,7 +49,8 @@ func (s *ProviderSuite) TestSecondProviderWithoutTheLockCannotReclaimALiveSessio
 	} {
 		s.Run(name, func() {
 			s.Require().ErrorIs(second.Reclaim(ctx, "a", spec.Session), session.ErrPoolLocked)
-			s.Require().ErrorIs(second.Start(ctx, "a", spec.Session), session.ErrPoolLocked)
+			s.Require().
+				ErrorIs(second.Start(ctx, "a", spec.Session, testStartOptions), session.ErrPoolLocked)
 		})
 	}
 	s.Len(s.d.commands(), calls, "the refused providers made no docker call")

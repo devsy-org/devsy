@@ -198,6 +198,9 @@ func (s *EngineSuite) TestReconcileReportsAnOrphanThatCannotBeRemoved() {
 func (s *EngineSuite) TestReconcileReleasesSharedOnceAfterRemovingOrphans() {
 	s.fake.Add(s.workspace("stray", s.poolLabels("")))
 	s.fake.Add(
+		provider.Resource{Kind: provider.RoleProbe, Name: "stray-probe", Labels: s.poolLabels("")},
+	)
+	s.fake.Add(
 		provider.Resource{
 			Kind:   provider.RoleSidecar,
 			Name:   "stray-sidecar",
@@ -209,15 +212,15 @@ func (s *EngineSuite) TestReconcileReleasesSharedOnceAfterRemovingOrphans() {
 	)
 	report, err := s.eng.Reconcile(s.T().Context())
 	s.Require().NoError(err)
-	s.Equal(Report{Orphans: 3}, report)
+	s.Equal(Report{Orphans: 4}, report)
 	calls := s.fake.Calls()
-	s.Require().Len(calls, 5)
+	s.Require().Len(calls, 6)
 	s.Equal(providertest.MethodList, calls[0].Method)
-	for _, call := range calls[1:4] {
+	for _, call := range calls[1:5] {
 		s.Equal(providertest.MethodDelete, call.Method)
 	}
-	s.Equal(kindNetwork, calls[3].Resource.Kind)
-	s.Equal(providertest.Call{Method: providertest.MethodReleaseShared, Pool: testPool}, calls[4])
+	s.Equal(kindNetwork, calls[4].Resource.Kind)
+	s.Equal(providertest.Call{Method: providertest.MethodReleaseShared, Pool: testPool}, calls[5])
 }
 
 func (s *EngineSuite) TestReconcileReturnsSharedReleaseErrorAsIncomplete() {
