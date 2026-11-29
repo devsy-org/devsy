@@ -66,18 +66,8 @@ func (cmd *UpCmd) prepareClient(
 	devsyConfig *config.Config,
 	args []string,
 ) (client2.BaseWorkspaceClient, error) {
-	if err := cmd.validateInteractiveRoute(nil); err != nil {
-		return nil, err
-	}
-	if err := cmd.prepareClientEnvironment(devsyConfig, args, ctx); err != nil {
-		return nil, err
-	}
-
-	source, err := cmd.parseWorkspaceSource()
+	source, err := cmd.prepareSource(ctx, devsyConfig, args)
 	if err != nil {
-		return nil, err
-	}
-	if err := cmd.prepareBootstrapGitToken(ctx, devsyConfig, source); err != nil {
 		return nil, err
 	}
 
@@ -111,6 +101,28 @@ func (cmd *UpCmd) prepareClient(
 		return nil, err
 	}
 	return client, nil
+}
+
+func (cmd *UpCmd) prepareSource(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	args []string,
+) (*provider2.WorkspaceSource, error) {
+	if err := cmd.validateInteractiveRoute(nil); err != nil {
+		return nil, err
+	}
+	if err := cmd.prepareClientEnvironment(devsyConfig, args, ctx); err != nil {
+		return nil, err
+	}
+
+	source, err := cmd.parseWorkspaceSource()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.prepareBootstrapGitToken(ctx, devsyConfig, source); err != nil {
+		return nil, err
+	}
+	return source, nil
 }
 
 func (cmd *UpCmd) targetWorkspaceID(args []string) string {
