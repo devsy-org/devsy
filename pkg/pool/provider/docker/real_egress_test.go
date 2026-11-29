@@ -70,7 +70,7 @@ func TestRealEgressReadinessTimeoutReclaimsContainers(t *testing.T) {
 	p := h.egressProvider(t, ev.waitReady)
 	p.readyBound = 3 * time.Second
 	spec := h.egressSession(t, p, realPool(t), image)
-	ln := realEgressSocket(t, spec)
+	ln, release := realEgressSocket(t, spec)
 	stop := func() { closeTestSocket(t, ln) }
 	if !h.nativeLinux(t) {
 		stop = ev.serve(t, ln)
@@ -92,6 +92,7 @@ func TestRealEgressReadinessTimeoutReclaimsContainers(t *testing.T) {
 	require.Len(t, found, 1)
 	require.Equal(t, kindNetwork, found[0].Kind)
 	stop()
+	release()
 	restarted := New(&onceRunner{h: h}, WithStateDir(p.stateDir), WithLockDir(p.lockDir))
 	require.NoError(t, restarted.Reclaim(ctx, spec.Pool, spec.Session))
 	require.NoDirExists(t, filepath.Dir(spec.Egress.EventsSocket))
@@ -172,14 +173,18 @@ func (h *realDocker) egressSession(t *testing.T, p *Provider, pool, image string
 	return spec
 }
 
-func realEgressSocket(t *testing.T, spec provider.Spec) net.Listener {
+func realEgressSocket(t *testing.T, spec provider.Spec) (net.Listener, func()) {
 	t.Helper()
 	socket := spec.Egress.EventsSocket
 	require.NoError(t, os.MkdirAll(filepath.Dir(socket), 0o700))
+	l, err := acquireLease(filepath.Dir(socket))
+	require.NoError(t, err)
+	release := sync.OnceFunc(l.release)
+	t.Cleanup(release)
 	ln, err := channel.Listen(socket)
 	require.NoError(t, err)
 	t.Cleanup(func() { closeTestSocket(t, ln) })
-	return ln
+	return ln, release
 }
 
 func closeTestSocket(t *testing.T, ln net.Listener) {

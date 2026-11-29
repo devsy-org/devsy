@@ -71,7 +71,7 @@ func (s *ProviderSuite) workspaceExists(id string) bool {
 }
 
 func (s *ProviderSuite) TestEnforcedStartFailsClosedAndLeavesReclaimableState() {
-	spec := s.readyEgressSpec()
+	spec, ch := s.readyEgressChannelSpec()
 	ctx := s.T().Context()
 	s.p.waitReady = func(context.Context, string) error { return errInjected }
 	s.Require().NoError(s.p.Spawn(ctx, spec))
@@ -82,6 +82,7 @@ func (s *ProviderSuite) TestEnforcedStartFailsClosedAndLeavesReclaimableState() 
 	s.ErrorContains(err, "a native Linux Docker daemon is required")
 	s.assertNoWorkspaceCreate(spec.Session)
 	s.assertNetworksAndConfigRemain(spec)
+	s.Require().NoError(ch.Close())
 	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
 	s.Zero(s.d.count())
 	s.NoDirExists(filepath.Dir(spec.Egress.EventsSocket))
@@ -332,13 +333,9 @@ func (s *ProviderSuite) secondEgressProvider() *Provider {
 }
 
 func (s *ProviderSuite) TestConcurrentEnforcedSpawnAndReclaimPreserveSiblingState() {
-	spec := s.readyEgressSpec()
+	spec, ch := s.readyEgressChannelSpec()
 	s.p.waitReady = readyImmediately
-	sibling := spec
-	rules := *spec.Egress
-	sibling.Egress = &rules
-	sibling.Session = s.sessionID(spec.Pool)
-	sibling.Egress.EventsSocket = openEgressSocket(s.T(), s.p, sibling)
+	sibling := s.readyEgressSibling(spec)
 	ctx, cancel := context.WithTimeout(s.T().Context(), 5*time.Second)
 	defer cancel()
 	s.Require().NoError(s.p.Spawn(ctx, sibling))
@@ -360,6 +357,7 @@ func (s *ProviderSuite) TestConcurrentEnforcedSpawnAndReclaimPreserveSiblingStat
 	s.Require().NoError(<-spawned)
 	s.Require().NoError(<-reclaimed)
 	s.Require().NoError(<-checked)
+	s.Require().NoError(ch.Close())
 	s.Require().NoError(other.Reclaim(ctx, spec.Pool, spec.Session))
 	s.NoDirExists(filepath.Dir(spec.Egress.EventsSocket))
 	s.NoFileExists(s.p.configPath(scope{pool: spec.Pool, session: spec.Session}))
@@ -369,6 +367,15 @@ func (s *ProviderSuite) TestConcurrentEnforcedSpawnAndReclaimPreserveSiblingStat
 	s.Require().NoError(err)
 	s.Equal(before, after)
 	s.Equal(3, s.d.count())
+}
+
+func (s *ProviderSuite) readyEgressSibling(spec provider.Spec) provider.Spec {
+	s.T().Helper()
+	rules := *spec.Egress
+	spec.Egress = &rules
+	spec.Session = s.sessionID(spec.Pool)
+	s.openReadyTestChannel(&spec)
+	return spec
 }
 
 func (s *ProviderSuite) TestStartUnlocksBridgeWhileWaitingForReadiness() {

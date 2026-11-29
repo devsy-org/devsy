@@ -18,7 +18,8 @@ const socketName = "events.sock"
 
 var errLeaseHeld = errors.New("the session event channel is open elsewhere")
 
-// EventsSocketPath returns the path where the pool must listen before Spawn.
+// EventsSocketPath returns the socket path used by OpenEventsChannel.
+// Enforced Spawn and Start require a channel opened through OpenEventsChannel.
 func (p *Provider) EventsSocketPath(pool, id string) (string, error) {
 	if err := checkPool(context.Background(), pool); err != nil {
 		return "", err
@@ -79,6 +80,24 @@ func (p *Provider) eventDirs(s scope) []string {
 	sum := sha256.Sum256([]byte(s.pool + "\x00" + s.session))
 	events := filepath.Join(p.stateDir, "ev")
 	return []string{p.stateDir, events, filepath.Join(events, hex.EncodeToString(sum[:8]))}
+}
+
+func (p *Provider) requireEventsLease(s scope) error {
+	dirs := p.eventDirs(s)
+	l, err := acquireLease(dirs[len(dirs)-1])
+	if errors.Is(err, errLeaseHeld) {
+		return nil
+	}
+	if err == nil {
+		l.release()
+	}
+	return errors.Join(
+		fmt.Errorf(
+			"%w: events channel was not opened with OpenEventsChannel",
+			provider.ErrEnforcerUnavailable,
+		),
+		err,
+	)
 }
 
 func (p *Provider) removeEgressSocket(s scope, enforced bool) error {

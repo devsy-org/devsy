@@ -6,10 +6,9 @@ import (
 	"context"
 	"io"
 	"net"
-	"os"
-	"path/filepath"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 )
 
@@ -25,8 +24,9 @@ func (s *ProviderSuite) TestEnforcedStartRequiresCompatibleReadyLine() {
 		{name: "current_proto", line: `{"t":"ready","proto":1}`, compatible: true},
 	} {
 		s.Run(tt.name, func() {
-			spec, events := s.listenForStartReady()
-			err := s.startWhileSendingReady(spec, events, tt.line)
+			hub, spec := s.setupEventsHub(), egressTestSpec()
+			ch := s.openEvents(hub, &spec, discardEvents{})
+			err := s.startWhileSendingReady(spec, hub, tt.line)
 			if tt.compatible {
 				s.Require().NoError(err)
 				s.True(s.d.workspaceState(spec.Pool, spec.Session).Running)
@@ -35,7 +35,7 @@ func (s *ProviderSuite) TestEnforcedStartRequiresCompatibleReadyLine() {
 				s.ErrorIs(err, context.DeadlineExceeded)
 				s.assertNoWorkspaceCreate(spec.Session)
 				s.assertNetworksAndConfigRemain(spec)
-				s.Eventually(func() bool { return events.server.Stats().Invalid == 1 },
+				s.Eventually(func() bool { return ch.Stats().Invalid == 1 },
 					readyTestLimit, 5*time.Millisecond)
 			}
 			s.Require().NoError(s.p.Reclaim(s.T().Context(), spec.Pool, spec.Session))
@@ -44,27 +44,8 @@ func (s *ProviderSuite) TestEnforcedStartRequiresCompatibleReadyLine() {
 	}
 }
 
-func (s *ProviderSuite) listenForStartReady() (provider.Spec, *realEvents) {
-	s.T().Helper()
-	spec := egressTestSpec()
-	s.p.stateDir = filepath.Join(shortEgressDir(s.T()), "s")
-	socket, err := s.p.EventsSocketPath(spec.Pool, spec.Session)
-	s.Require().NoError(err)
-	spec.Egress.EventsSocket = socket
-	ln := realEgressSocket(s.T(), spec)
-	uid := os.Geteuid()
-	if uid == 0 {
-		uid = 1234
-		s.Require().NoError(os.Chown(socket, uid, -1))
-	}
-	s.useEgressIdentity(uid, 5678)
-	events := newRealEventServer(s.T())
-	events.serve(s.T(), ln)
-	return spec, events
-}
-
 func (s *ProviderSuite) startWhileSendingReady(
-	spec provider.Spec, events *realEvents, line string,
+	spec provider.Spec, hub *channel.Hub, line string,
 ) error {
 	s.T().Helper()
 	ctx, cancel := context.WithTimeout(s.T().Context(), readyTestLimit)
@@ -74,7 +55,7 @@ func (s *ProviderSuite) startWhileSendingReady(
 	s.p.waitReady = func(ctx context.Context, id string) error {
 		deadline, _ := ctx.Deadline()
 		waiting <- deadline
-		return events.waitReady(ctx, id)
+		return hub.Wait(ctx, id)
 	}
 	s.Require().NoError(s.p.Spawn(ctx, spec))
 	result := make(chan error, 1)

@@ -42,6 +42,16 @@ func unsupportedEgress(err error) error {
 }
 
 func (p *Provider) validateEgressSpec(spec provider.Spec) error {
+	if err := p.validateEgressSpecPath(spec); err != nil {
+		return err
+	}
+	return p.validateEventsSocket(
+		scope{pool: spec.Pool, session: spec.Session},
+		spec.Egress.EventsSocket,
+	)
+}
+
+func (p *Provider) validateEgressSpecPath(spec provider.Spec) error {
 	if spec.Egress == nil {
 		return errors.New("egress spec is required")
 	}
@@ -63,7 +73,7 @@ func (p *Provider) validateEgressSpec(spec provider.Spec) error {
 	if socket != want {
 		return errors.New("egress event socket must be at the provider session path")
 	}
-	return p.validateEventsSocket(scope{pool: spec.Pool, session: spec.Session}, socket)
+	return nil
 }
 
 func (p *Provider) validateEventsSocket(s scope, socket string) error {

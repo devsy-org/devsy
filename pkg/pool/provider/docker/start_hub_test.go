@@ -94,8 +94,7 @@ func (s *ProviderSuite) TestEnforcedStartFailsWithoutHubReadiness() {
 				s.openEvents(hub, &spec, make(eventSink, 1))
 				s.p.readyBound = 30 * time.Millisecond
 			} else {
-				spec.Egress.EventsSocket = openEgressSocket(s.T(), s.p, spec)
-				s.setSocketIdentity(spec.Egress.EventsSocket)
+				s.openEvents(channel.NewHub(nil), &spec, make(eventSink, 1))
 			}
 			ctx, cancel := context.WithTimeout(s.T().Context(), readyTestLimit)
 			defer cancel()
@@ -213,6 +212,81 @@ func (s *ProviderSuite) TestReclaimRemovesStaleEventSocketAndAllowsOpen() {
 	s.openEvents(hub, &spec, make(eventSink, 1))
 }
 
+func (s *ProviderSuite) TestSpawnRefusesUnleasedEventsSocketAndReclaimRemovesIt() {
+	_, spec := s.setupEventsHub(), egressTestSpec()
+	s.serveUnleasedEvents(&spec)
+	s.assertSpawnRefusesEventsLease(spec)
+	s.Zero(s.d.count())
+	s.Require().FileExists(spec.Egress.EventsSocket)
+	s.Require().NoError(s.p.Reclaim(s.T().Context(), spec.Pool, spec.Session))
+	s.NoFileExists(spec.Egress.EventsSocket)
+	s.NoDirExists(filepath.Dir(spec.Egress.EventsSocket))
+}
+
+func (s *ProviderSuite) TestSpawnRefusesMissingEventsLeaseDirectory() {
+	_, spec := s.setupEventsHub(), egressTestSpec()
+	path, err := s.p.EventsSocketPath(spec.Pool, spec.Session)
+	s.Require().NoError(err)
+	spec.Egress.EventsSocket = path
+	s.useEgressIdentity(1234, 5678)
+	s.NoDirExists(filepath.Dir(path))
+	s.assertSpawnRefusesEventsLease(spec)
+}
+
+func (s *ProviderSuite) TestStartRefusesUnleasedEventsSocket() {
+	hub, spec := s.setupEventsHub(), egressTestSpec()
+	ch := s.openEvents(hub, &spec, discardEvents{})
+	s.p.waitReady = readyImmediately
+	ctx := s.T().Context()
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	s.Require().NoError(ch.Close())
+	s.serveUnleasedEvents(&spec)
+
+	path := s.p.configPath(scope{pool: spec.Pool, session: spec.Session})
+	config, err := os.Stat(path)
+	s.Require().NoError(err)
+	commands, inventory := len(s.d.commands()), s.d.inventory()
+	err = s.p.Start(ctx, spec.Pool, spec.Session)
+	s.ErrorIs(err, provider.ErrEnforcerUnavailable)
+	s.ErrorContains(err, "events channel was not opened with OpenEventsChannel")
+	s.Equal(inventory, s.d.inventory())
+	for _, args := range s.d.commands()[commands:] {
+		s.Equal(nounContainer, args[0])
+		s.Contains([]string{"ls", verbInspect}, args[1])
+	}
+	after, err := os.Stat(path)
+	s.Require().NoError(err)
+	s.True(os.SameFile(config, after))
+	s.Equal(config.ModTime(), after.ModTime())
+}
+
+func (s *ProviderSuite) assertSpawnRefusesEventsLease(spec provider.Spec) {
+	s.T().Helper()
+	before := len(s.d.commands())
+	err := s.p.Spawn(s.T().Context(), spec)
+	s.ErrorIs(err, provider.ErrEnforcerUnavailable)
+	s.ErrorContains(err, "events channel was not opened with OpenEventsChannel")
+	s.Len(s.d.commands(), before)
+	s.NoFileExists(s.p.configPath(scope{pool: spec.Pool, session: spec.Session}))
+}
+
+func (s *ProviderSuite) serveUnleasedEvents(spec *provider.Spec) {
+	s.T().Helper()
+	path := s.prepareTestSocketPath(*spec)
+	ln, err := channel.Listen(path)
+	s.Require().NoError(err)
+	t := s.T()
+	t.Cleanup(func() { closeTestSocket(t, ln) })
+	spec.Egress.EventsSocket = path
+	s.setSocketIdentity(path)
+	events := newRealEventServer(t)
+	events.serve(t, ln)
+	s.sendReadyLine(path, hubReadyLine)
+	ctx, cancel := context.WithTimeout(t.Context(), readyTestLimit)
+	defer cancel()
+	s.Require().NoError(events.waitReady(ctx, spec.Session))
+}
+
 func (s *ProviderSuite) TestReclaimLeavesLiveEventsChannelForClose() {
 	hub, spec := s.setupEventsHub(), egressTestSpec()
 	ch := s.openEvents(hub, &spec, make(eventSink, 1))
@@ -230,6 +304,7 @@ func (s *ProviderSuite) TestReclaimLeavesLiveEventsChannelForClose() {
 	s.Equal(channel.ServerStats{}, ch.Stats())
 	s.NoFileExists(ch.Socket())
 	s.DirExists(filepath.Dir(ch.Socket()))
+	s.assertSpawnRefusesEventsLease(spec)
 	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
 	s.NoDirExists(filepath.Dir(ch.Socket()))
 }
@@ -328,16 +403,6 @@ func (s *ProviderSuite) openEvents(
 	spec.Egress.EventsSocket = path
 	s.setSocketIdentity(path)
 	return ch
-}
-
-func (s *ProviderSuite) setSocketIdentity(path string) {
-	s.T().Helper()
-	uid := os.Geteuid()
-	if uid == 0 {
-		uid = 1234
-		s.Require().NoError(os.Chown(path, uid, -1))
-	}
-	s.useEgressIdentity(uid, 5678)
 }
 
 func (s *ProviderSuite) assertEventsMounts(spec provider.Spec) {

@@ -41,11 +41,8 @@ func (p *Provider) spawnEnforced(ctx context.Context, spec provider.Spec) error 
 }
 
 func (p *Provider) prepareEgress(ctx context.Context, spec provider.Spec) error {
-	if _, err := p.sidecarUser(); err != nil {
-		return unsupportedEgress(err)
-	}
-	if err := p.validateEgressSpec(spec); err != nil {
-		return unsupportedEgress(err)
+	if err := p.validateSpawnEgress(spec); err != nil {
+		return err
 	}
 	if p.waitReady == nil {
 		return provider.ErrEnforcerUnavailable
@@ -60,6 +57,23 @@ func (p *Provider) prepareEgress(ctx context.Context, spec provider.Spec) error 
 		return err
 	}
 	return p.ensureImage(ctx, spec.Egress.Image)
+}
+
+func (p *Provider) validateSpawnEgress(spec provider.Spec) error {
+	if _, err := p.sidecarUser(); err != nil {
+		return unsupportedEgress(err)
+	}
+	if err := p.validateEgressSpecPath(spec); err != nil {
+		return unsupportedEgress(err)
+	}
+	s := scope{pool: spec.Pool, session: spec.Session}
+	if err := p.requireEventsLease(s); err != nil {
+		return err
+	}
+	if err := p.validateEventsSocket(s, spec.Egress.EventsSocket); err != nil {
+		return unsupportedEgress(err)
+	}
+	return nil
 }
 
 func (p *Provider) requireIsolatedMode(ctx context.Context) error {
