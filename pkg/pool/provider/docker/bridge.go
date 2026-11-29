@@ -28,7 +28,7 @@ func (p *Provider) withBridge(
 ) error {
 	unlock, err := p.lockBridge(ctx, pool)
 	if err != nil {
-		return err
+		return preflightError{err}
 	}
 	defer unlock()
 	ran := false

@@ -3,9 +3,11 @@
 package docker
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/session"
@@ -41,6 +43,23 @@ func (s *ProviderSuite) TestStartKeepsTheSessionWhenTheBridgePreflightRefuses() 
 	s.Require().ErrorIs(err, provider.ErrPoolRoot)
 	s.NotErrorIs(err, ErrReclaimIncomplete)
 	s.ElementsMatch(before, s.d.inventory(), "a refusal before any change sweeps nothing")
+}
+
+func (s *ProviderSuite) TestStartThatCannotTakeTheBridgeLockSweepsNothing() {
+	ctx := s.T().Context()
+	spec := s.readyEgressSpec()
+	s.p.waitReady = readyImmediately
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	before := s.d.inventory()
+	unlock, err := s.p.lockBridge(ctx, spec.Pool)
+	s.Require().NoError(err)
+	defer unlock()
+	wait, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	err = s.p.Start(wait, spec.Pool, spec.Session)
+	s.Require().ErrorIs(err, context.DeadlineExceeded)
+	s.NotErrorIs(err, ErrReclaimIncomplete)
+	s.ElementsMatch(before, s.d.inventory(), "a lock timeout changes nothing")
 }
 
 // flakyLock passes Verify until fail is set, as a lock lost mid-operation.

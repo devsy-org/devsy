@@ -259,6 +259,7 @@ func refusalShapes() map[string]error {
 			"%w: pool %q objects carry root %s, this provider's root is %s",
 			provider.ErrPoolRoot, testPool, "00112233445566ff", "0123456789abcdef"),
 		"pool lock not held": errors.Join(session.ErrPoolLocked, errors.New("lock lost")),
+		"invalid session":    provider.ErrInvalidSession,
 		"ownership unverified": errors.Join(
 			provider.ErrOwnershipUnverified, errors.New("docker unreachable")),
 	}

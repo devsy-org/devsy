@@ -138,7 +138,8 @@ func (e *Engine) removeResources(ctx context.Context, id string) outcome {
 func refusedOwnership(err error) bool {
 	return errors.Is(err, provider.ErrPoolRoot) ||
 		errors.Is(err, session.ErrPoolLocked) ||
-		errors.Is(err, provider.ErrOwnershipUnverified)
+		errors.Is(err, provider.ErrOwnershipUnverified) ||
+		errors.Is(err, provider.ErrInvalidSession)
 }
 
 func kindsOf(resources []provider.Resource) []string {

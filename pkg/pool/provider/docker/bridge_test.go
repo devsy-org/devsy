@@ -316,7 +316,9 @@ func (s *ProviderSuite) TestReclaimWaitsForFileLockBeforeRemovingAnything() {
 	defer unlock()
 	wait, cancel := context.WithTimeout(ctx, 40*time.Millisecond)
 	defer cancel()
-	s.ErrorIs(b.Reclaim(wait, "a", id), context.DeadlineExceeded)
+	err = b.Reclaim(wait, "a", id)
+	s.ErrorIs(err, context.DeadlineExceeded)
+	s.ErrorIs(err, provider.ErrOwnershipUnverified)
 	s.True(s.d.has(ws))
 	s.True(s.d.has(net))
 }
