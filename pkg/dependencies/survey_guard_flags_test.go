@@ -61,7 +61,10 @@ func isPackageSelector(
 	return ok && paths[ident.Name] == pkg && selector.Sel.Name == selected
 }
 
+// A constant counts only while nothing in the file declares the same name as a
+// parameter, result, receiver or local, because that name could hide it.
 func fileConstants(file *ast.File) map[string]ast.Expr {
+	hidden := localNames(file)
 	constants := map[string]ast.Expr{}
 	for _, declaration := range file.Decls {
 		general, ok := declaration.(*ast.GenDecl)
@@ -74,7 +77,9 @@ func fileConstants(file *ast.File) map[string]ast.Expr {
 				continue
 			}
 			for i, constant := range value.Names {
-				constants[constant.Name] = value.Values[i]
+				if !hidden[constant.Name] {
+					constants[constant.Name] = value.Values[i]
+				}
 			}
 		}
 	}
@@ -116,4 +121,65 @@ func allowedFlagConstant(
 func allowedFlagSelector(selector *ast.SelectorExpr, paths map[string]string) bool {
 	pkg, ok := selector.X.(*ast.Ident)
 	return ok && slices.Contains(allowedOpenFlags, paths[pkg.Name]+"."+selector.Sel.Name)
+}
+
+func localNames(file *ast.File) map[string]bool {
+	names := map[string]bool{}
+	ast.Inspect(file, func(node ast.Node) bool {
+		collectLocalNames(names, node)
+		return true
+	})
+	return names
+}
+
+func collectLocalNames(names map[string]bool, node ast.Node) {
+	switch node := node.(type) {
+	case *ast.FuncDecl:
+		addFieldNames(names, node.Recv)
+	case *ast.FuncType:
+		addFieldNames(names, node.Params)
+		addFieldNames(names, node.Results)
+	case *ast.AssignStmt:
+		addDefinedNames(names, node.Tok, node.Lhs)
+	case *ast.RangeStmt:
+		addDefinedNames(names, node.Tok, []ast.Expr{node.Key, node.Value})
+	case *ast.DeclStmt:
+		addDeclaredNames(names, node.Decl)
+	}
+}
+
+func addFieldNames(names map[string]bool, list *ast.FieldList) {
+	if list == nil {
+		return
+	}
+	for _, field := range list.List {
+		for _, name := range field.Names {
+			names[name.Name] = true
+		}
+	}
+}
+
+func addDefinedNames(names map[string]bool, tok token.Token, targets []ast.Expr) {
+	if tok != token.DEFINE {
+		return
+	}
+	for _, target := range targets {
+		if ident, ok := target.(*ast.Ident); ok {
+			names[ident.Name] = true
+		}
+	}
+}
+
+func addDeclaredNames(names map[string]bool, declaration ast.Decl) {
+	general, ok := declaration.(*ast.GenDecl)
+	if !ok {
+		return
+	}
+	for _, spec := range general.Specs {
+		if value, ok := spec.(*ast.ValueSpec); ok {
+			for _, name := range value.Names {
+				names[name.Name] = true
+			}
+		}
+	}
 }
