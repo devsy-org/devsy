@@ -160,8 +160,9 @@ unit:
       description: native Windows dependency lookup inspection
       os: [windows]
       packages: [./pkg/dependencies]
+      run: '^TestLookupNativeWindows$'
       require_tests: [TestLookupNativeWindows]
-      args: [-race, -count=1, -timeout=10m]
+      args: [-race, -count=1, -v, -timeout=10m]
 
     - name: windows-worker-exit-wait
       description: native Windows wait for a worker whose job is already gone

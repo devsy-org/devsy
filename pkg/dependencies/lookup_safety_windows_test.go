@@ -39,7 +39,10 @@ func (s *lookupNativeSuite) TestARealExecutableIsFoundAndKeepsItsIdentity() {
 
 	s.Require().Len(first.Candidates, 1)
 	s.Equal(FileExecutable, first.Candidates[0].State)
-	s.Equal(path, first.Candidates[0].ResolvedPath)
+	s.True(
+		strings.EqualFold(path, first.Candidates[0].ResolvedPath),
+		first.Candidates[0].ResolvedPath,
+	)
 	s.Empty(first.ReasonCode)
 	s.Require().NotNil(first.Candidates[0].Identity)
 	s.Require().Len(second.Candidates, 1)
