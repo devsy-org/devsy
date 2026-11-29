@@ -28,6 +28,19 @@ func (s *lookupNativeSuite) SetupTest() {
 	s.root = root
 }
 
+func (s *lookupNativeSuite) TestTheOpenKeepsItsMetadataOnlyFlags() {
+	const options uint32 = windowsLookupOptions
+	s.NotZero(options&windows.FILE_OPEN_REPARSE_POINT, "a link must be opened, not followed")
+	s.NotZero(options&windows.FILE_OPEN_NO_RECALL, "inspection must not download a placeholder")
+	s.NotZero(options & windows.FILE_SYNCHRONOUS_IO_NONALERT)
+	s.Zero(options&windows.FILE_DIRECTORY_FILE, "the flag fails on a volume root with NO_RECALL")
+	s.Equal(
+		uint32(windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE),
+		uint32(windowsLookupAccess),
+		"the open must not ask for data or write access",
+	)
+}
+
 func (s *lookupNativeSuite) TestARealExecutableIsFoundAndKeepsItsIdentity() {
 	path := s.write(filepath.Join(s.root, "bin", "docker.exe"))
 	environment := s.environment(filepath.Dir(path))

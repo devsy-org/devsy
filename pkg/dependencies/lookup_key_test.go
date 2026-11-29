@@ -1,5 +1,7 @@
 package dependencies
 
+import "runtime"
+
 const (
 	deviceName         = `C:\w\CON.exe`
 	verbatimDeviceName = `\\?\C:\w\CON.exe`
@@ -89,6 +91,9 @@ func (s *lookupModelSuite) TestRefusedWindowsPathDoesNotHideAVerbatimFile() {
 }
 
 func (s *lookupModelSuite) TestLexicalKeyUnixTreatsBackslashAsAnOrdinaryCharacter() {
+	if runtime.GOOS == lookupWindows {
+		s.T().Skip("a Windows host reads a backslash as a separator")
+	}
 	environment := s.environment(nil)
 	s.Equal(
 		environment.lexicalKey(`/t/a\..\b`), environment.lexicalKey(`/t//a\..\b`),

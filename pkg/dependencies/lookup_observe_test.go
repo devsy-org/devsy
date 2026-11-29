@@ -113,7 +113,11 @@ func (s *lookupModelSuite) TestObserveClassifiesErrors() {
 				return test.file, test.err
 			})
 
-			candidate, err := environment.observe(context.Background(), "/x/tool", LookupPATH)
+			candidate, err := environment.observe(
+				context.Background(),
+				filepath.Join(s.root, nativeDocker),
+				LookupPATH,
+			)
 
 			s.Require().NoError(err)
 			s.Equal(test.state, candidate.State)
@@ -133,7 +137,7 @@ func (s *lookupModelSuite) TestObserveStopsOnCancellation() {
 		return lookupFile{}, nil
 	})
 
-	candidate, err := environment.observe(ctx, "/x/tool", LookupPATH)
+	candidate, err := environment.observe(ctx, filepath.Join(s.root, nativeDocker), LookupPATH)
 
 	s.Require().ErrorIs(err, context.Canceled)
 	s.Empty(candidate.LexicalPath)
@@ -146,7 +150,7 @@ func (s *lookupModelSuite) TestObserveCancellationDuringInspectionWins() {
 		return lookupFile{}, nil
 	})
 
-	_, err := environment.observe(ctx, "/x/tool", LookupPATH)
+	_, err := environment.observe(ctx, filepath.Join(s.root, nativeDocker), LookupPATH)
 
 	s.Require().ErrorIs(err, context.Canceled)
 }
