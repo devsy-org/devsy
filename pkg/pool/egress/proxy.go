@@ -23,8 +23,9 @@ const (
 	defaultIdleTimeout = 5 * time.Minute
 	defaultMaxLifetime = time.Hour
 	headerTimeout      = 10 * time.Second
-	helloTimeout       = 10 * time.Second
-	maxHeaderBytes     = 8 << 10
+	// HelloTimeout bounds reading and forwarding the ClientHello.
+	HelloTimeout   = 10 * time.Second
+	maxHeaderBytes = 8 << 10
 	// maxAuthorityLen is a 253 byte name, a colon and a five digit port.
 	maxAuthorityLen    = 253 + 1 + 5
 	connectEstablished = "HTTP/1.1 200 Connection Established\r\n\r\n"
@@ -67,7 +68,7 @@ type Recorder interface {
 	Denied(Denial)
 	// Allowed is called once for every tunnel that passed every check, before
 	// the proxy forwards a byte upstream. It reports whether the decision was
-	// delivered. On false the proxy closes the tunnel without forwarding.
+	// accepted by the recorder. On false the proxy closes the tunnel without forwarding.
 	Allowed(Allow) bool
 }
 
@@ -149,7 +150,7 @@ func NewProxy(cfg Config) (*Proxy, error) {
 		idle:          cfg.IdleTimeout,
 		lifetime:      cfg.MaxLifetime,
 		headerTimeout: headerTimeout,
-		helloTimeout:  helloTimeout,
+		helloTimeout:  HelloTimeout,
 	}, nil
 }
 

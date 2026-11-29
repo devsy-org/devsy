@@ -15,6 +15,10 @@ const (
 	peerV6  = "2001:db8::1"
 	okHost  = `"host":"a.example.com"`
 	denyHdr = `{"t":"deny",` + okHost + `,"port":443,"reason":"not_allowed"`
+	readyV1 = `{"t":"ready","proto":1}`
+
+	readyWithoutVersion = `{"t":"ready"}`
+	readyWrongVersion   = `{"t":"ready","proto":2}`
 )
 
 type ProtocolSuite struct {
@@ -47,11 +51,11 @@ func (s *ProtocolSuite) TestGoldenLines() {
 	allow, err := EncodeAllow(egress.Allow{
 		Target: egress.Target{Host: hostA, Port: 443},
 		Rule:   egress.RuleAt(2),
-	})
+	}, 1)
 	s.Require().NoError(err)
-	s.Equal(`{"t":"allow","host":"a.example.com","port":443,"rule":2}`+"\n", string(allow))
+	s.Equal(`{"t":"allow","host":"a.example.com","port":443,"rule":2,"seq":1}`+"\n", string(allow))
 
-	s.Equal(`{"t":"ready"}`+"\n", string(encodeReady()))
+	s.Equal(readyV1+"\n", string(encodeReady()))
 }
 
 func (s *ProtocolSuite) TestEveryLineRoundTrips() {
@@ -78,7 +82,7 @@ func (s *ProtocolSuite) TestEveryLineRoundTrips() {
 		{Target: egress.Target{Host: hostA, Port: 65535}, Rule: egress.RuleAt(0)},
 		{Target: egress.Target{Port: 443, AddressRedacted: true}, Rule: egress.RuleAt(MaxRule)},
 	} {
-		raw, err := EncodeAllow(a)
+		raw, err := EncodeAllow(a, 1)
 		s.Require().NoError(err)
 		ev, err := Decode(raw)
 		s.Require().NoError(err, string(raw))
@@ -91,7 +95,7 @@ func (s *ProtocolSuite) TestEveryLineRoundTrips() {
 }
 
 func (s *ProtocolSuite) TestDecodeAcceptsALineWithoutItsNewline() {
-	_, err := Decode([]byte(`{"t":"ready"}`))
+	_, err := Decode([]byte(readyV1))
 	s.NoError(err)
 }
 
@@ -102,47 +106,47 @@ func (s *ProtocolSuite) TestDecodeRefusesAnythingElse() {
 		"only a newline":       "\n",
 		"empty object":         `{}`,
 		"unknown kind":         `{"t":"nope"}`,
-		"unknown field":        `{"t":"ready","extra":1}`,
-		"session field":        `{"t":"allow",` + okHost + `,"port":443,"session":"p-other-aaaaaaaaaa"}`,
+		"unknown field":        `{"t":"ready","proto":1,"extra":1}`,
+		"session field":        `{"t":"allow",` + okHost + `,"port":443,"session":"p-other-aaaaaaaaaa","seq":1}`,
 		"not json":             `deny a.example.com`,
 		"array":                `[]`,
 		"null":                 `null`,
-		"string port":          `{"t":"allow",` + okHost + `,"port":"443"}`,
-		"trailing object":      `{"t":"ready"}{"t":"ready"}`,
-		"duplicate key":        `{"t":"ready","t":"ready"}`,
-		"duplicate host":       `{"t":"allow","host":"a.example.com","host":"b.example.com","port":443}`,
-		"cased key":            `{"T":"ready"}`,
-		"cased field":          `{"t":"allow","HOST":"a.example.com","port":443}`,
-		"reordered fields":     `{"t":"allow","port":443,"host":"a.example.com"}`,
-		"spaced":               `{"t": "ready"}`,
-		"escaped letter":       `{"t":"rea\u0064y"}`,
-		"explicit zero rule":   `{"t":"allow","host":"a.example.com","port":443,"rule":null}`,
-		"false flag":           `{"t":"allow","host":"a.example.com","port":443,"redacted":false}`,
-		"trailing text":        `{"t":"ready"} x`,
-		"two lines":            "{\"t\":\"ready\"}\n{\"t\":\"ready\"}",
-		"ready with port":      `{"t":"ready","port":443}`,
+		"string port":          `{"t":"allow",` + okHost + `,"port":"443","seq":1}`,
+		"trailing object":      readyV1 + readyV1,
+		"duplicate key":        `{"t":"ready","t":"ready","proto":1}`,
+		"duplicate host":       `{"t":"allow","host":"a.example.com","host":"b.example.com","port":443,"seq":1}`,
+		"cased key":            `{"T":"ready","proto":1}`,
+		"cased field":          `{"t":"allow","HOST":"a.example.com","port":443,"seq":1}`,
+		"reordered fields":     `{"t":"allow","port":443,"host":"a.example.com","seq":1}`,
+		"spaced":               `{"t": "ready","proto":1}`,
+		"escaped letter":       `{"t":"rea\u0064y","proto":1}`,
+		"explicit zero rule":   `{"t":"allow","host":"a.example.com","port":443,"rule":null,"seq":1}`,
+		"false flag":           `{"t":"allow","host":"a.example.com","port":443,"redacted":false,"seq":1}`,
+		"trailing text":        readyV1 + " x",
+		"two lines":            readyV1 + "\n" + readyV1,
+		"ready with port":      `{"t":"ready","port":443,"proto":1}`,
 		"unknown reason":       `{"t":"deny",` + okHost + `,"port":443,"reason":"made_up"}`,
 		"no reason":            `{"t":"deny",` + okHost + `,"port":443}`,
-		"upper case host":      `{"t":"allow","host":"A.example.com","port":443}`,
-		"trailing dot":         `{"t":"allow","host":"a.example.com.","port":443}`,
-		"space in host":        `{"t":"allow","host":"a b.com","port":443}`,
-		"underscore host":      `{"t":"allow","host":"a_b.example.com","port":443}`,
-		"internal host":        `{"t":"allow","host":"db.internal","port":443}`,
-		"no dot host":          `{"t":"allow","host":"localhost","port":443}`,
-		"unicode host":         `{"t":"allow","host":"a.exämple.com","port":443}`,
-		"zoned literal":        `{"t":"allow","host":"fe80::1%eth0","port":443}`,
-		"upper case literal":   `{"t":"allow","host":"2001:DB8::1","port":443}`,
-		"padded literal":       `{"t":"allow","host":"2001:0db8::1","port":443}`,
-		"redacted and host":    `{"t":"allow","redacted":true,` + okHost + `,"port":443}`,
-		"no host":              `{"t":"allow","port":443}`,
-		"port too big":         `{"t":"allow",` + okHost + `,"port":65536}`,
+		"upper case host":      `{"t":"allow","host":"A.example.com","port":443,"seq":1}`,
+		"trailing dot":         `{"t":"allow","host":"a.example.com.","port":443,"seq":1}`,
+		"space in host":        `{"t":"allow","host":"a b.com","port":443,"seq":1}`,
+		"underscore host":      `{"t":"allow","host":"a_b.example.com","port":443,"seq":1}`,
+		"internal host":        `{"t":"allow","host":"db.internal","port":443,"seq":1}`,
+		"no dot host":          `{"t":"allow","host":"localhost","port":443,"seq":1}`,
+		"unicode host":         `{"t":"allow","host":"a.exämple.com","port":443,"seq":1}`,
+		"zoned literal":        `{"t":"allow","host":"fe80::1%eth0","port":443,"seq":1}`,
+		"upper case literal":   `{"t":"allow","host":"2001:DB8::1","port":443,"seq":1}`,
+		"padded literal":       `{"t":"allow","host":"2001:0db8::1","port":443,"seq":1}`,
+		"redacted and host":    `{"t":"allow","redacted":true,` + okHost + `,"port":443,"seq":1}`,
+		"no host":              `{"t":"allow","port":443,"seq":1}`,
+		"port too big":         `{"t":"allow",` + okHost + `,"port":65536,"seq":1}`,
 		"negative port":        `{"t":"deny",` + okHost + `,"port":-1,"reason":"not_allowed"}`,
-		"allow port zero":      `{"t":"allow",` + okHost + `}`,
-		"allow with reason":    `{"t":"allow",` + okHost + `,"port":443,"reason":"not_allowed"}`,
-		"allow with peer":      `{"t":"allow",` + okHost + `,"port":443,"peer":"` + peerV4 + `"}`,
+		"allow port zero":      `{"t":"allow",` + okHost + `,"seq":1}`,
+		"allow with reason":    `{"t":"allow",` + okHost + `,"port":443,"reason":"not_allowed","seq":1}`,
+		"allow with peer":      `{"t":"allow",` + okHost + `,"port":443,"peer":"` + peerV4 + `","seq":1}`,
 		"deny with rule":       denyHdr + `,"rule":1}`,
-		"negative rule":        `{"t":"allow",` + okHost + `,"port":443,"rule":-1}`,
-		"rule too big":         `{"t":"allow",` + okHost + `,"port":443,"rule":65536}`,
+		"negative rule":        `{"t":"allow",` + okHost + `,"port":443,"rule":-1,"seq":1}`,
+		"rule too big":         `{"t":"allow",` + okHost + `,"port":443,"rule":65536,"seq":1}`,
 		"zoned peer":           denyHdr + `,"peer":"fe80::1%eth0"}`,
 		"mapped peer":          denyHdr + `,"peer":"::ffff:1.2.3.4"}`,
 		"upper case peer":      denyHdr + `,"peer":"2001:DB8::1"}`,
@@ -154,6 +158,60 @@ func (s *ProtocolSuite) TestDecodeRefusesAnythingElse() {
 		_, err := Decode([]byte(raw))
 		s.Require().Error(err, name)
 		s.Equal("invalid egress event", err.Error(), name)
+	}
+}
+
+func (s *ProtocolSuite) TestAckGoldenLines() {
+	s.Equal("{\"t\":\"ack\",\"seq\":1,\"verdict\":\"accept\"}\n", string(encodeAck(1, true)))
+	s.Equal("{\"t\":\"ack\",\"seq\":2,\"verdict\":\"reject\"}\n", string(encodeAck(2, false)))
+	for _, accepted := range []bool{true, false} {
+		seq := ^uint64(0)
+		raw := encodeAck(seq, accepted)
+		s.LessOrEqual(len(raw), MaxLine)
+		ev, err := Decode(raw)
+		s.Require().NoError(err)
+		s.Equal(Event{Kind: KindAck, Seq: seq, Accepted: accepted}, ev)
+	}
+}
+
+func (s *ProtocolSuite) TestAckAndSequenceFieldsAreStrict() {
+	for _, raw := range []string{
+		`{"t":"ack","seq":1}`,
+		`{"t":"ack","verdict":"accept"}`,
+		`{"t":"ack","seq":0,"verdict":"accept"}`,
+		`{"t":"ack","seq":-1,"verdict":"accept"}`,
+		`{"t":"ack","seq":18446744073709551616,"verdict":"accept"}`,
+		`{"t":"ack","seq":1,"seq":2,"verdict":"accept"}`,
+		`{"t":"ack","host":"a.example.com","seq":1,"verdict":"accept"}`,
+		`{"t":"ack","seq":1,"verdict":"yes"}`,
+		`{"t":"ack","seq":1,"verdict":"accept","extra":true}`,
+		`{"t":"ack","seq":1,"verdict":"accept","extra":"` + strings.Repeat("a", MaxLine) + `"}`,
+		`{"t":"ready","seq":1,"proto":1}`,
+		`{"t":"ready","verdict":"accept","proto":1}`,
+		`{"t":"allow",` + okHost + `,"port":443}`,
+		`{"t":"allow",` + okHost + `,"port":443,"seq":1,"verdict":"accept"}`,
+		denyHdr + `,"seq":1}`,
+		denyHdr + `,"verdict":"accept"}`,
+	} {
+		_, err := Decode([]byte(raw))
+		s.ErrorIs(err, errInvalid, raw)
+	}
+}
+
+func (s *ProtocolSuite) TestReadyVersionFieldIsStrict() {
+	for _, raw := range []string{
+		readyWithoutVersion,
+		readyWrongVersion,
+		`{"t":"ready","proto":0}`,
+		`{"t":"ready","proto":null}`,
+		`{"t":"ready","proto":"1"}`,
+		`{"t":"ready","proto":1,"proto":1}`,
+		`{"t":"ack","seq":1,"verdict":"accept","proto":1}`,
+		`{"t":"allow",` + okHost + `,"port":443,"seq":1,"proto":1}`,
+		denyHdr + `,"proto":1}`,
+	} {
+		_, err := Decode([]byte(raw))
+		s.ErrorIs(err, errInvalid, raw)
 	}
 }
 
@@ -191,7 +249,7 @@ func (s *ProtocolSuite) TestEncodeKeepsOnlyWhatThePoolWouldAccept() {
 
 	raw, err = EncodeAllow(egress.Allow{
 		Target: egress.Target{Host: hostA, Port: 443}, Rule: egress.RuleAt(MaxRule + 1),
-	})
+	}, 1)
 	s.Require().NoError(err)
 	s.NotContains(string(raw), "rule")
 
@@ -213,7 +271,7 @@ func (s *ProtocolSuite) TestEncodeRefusesWhatCannotBeRecorded() {
 		s.Error(err, name)
 	}
 	for _, port := range []int{0, -1, 65536} {
-		_, err := EncodeAllow(egress.Allow{Target: egress.Target{Host: hostA, Port: port}})
+		_, err := EncodeAllow(egress.Allow{Target: egress.Target{Host: hostA, Port: port}}, 1)
 		s.Error(err, port)
 	}
 }
