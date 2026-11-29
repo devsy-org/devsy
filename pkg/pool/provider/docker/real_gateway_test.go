@@ -4,6 +4,7 @@ package docker
 
 import (
 	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -40,6 +41,22 @@ func TestRealInternalGatewayIsolation(t *testing.T) {
 	h.expectHTTPProbe(t, isolatedWS, peerAddr, 48375)
 	h.assertGatewayUnreachable(t, listener, isolatedWS, isolatedIP)
 	h.assertNoHostNeighbor(t, isolatedWS, isolatedIP.prefix, peerAddr)
+	h.assertNoExternalDNS(t, isolatedWS)
+}
+
+func (h *realDocker) assertNoExternalDNS(t *testing.T, workspace string) {
+	t.Helper()
+	if os.Getenv(requireNative) == "1" {
+		require.True(t, h.nativeLinux(t), "native Linux Docker daemon required")
+	}
+	out := h.must(t, nounContainer, "exec", "--", workspace, "sh", "-ec", `
+		nslookup -type=A -timeout=2 -retry=1 pool-peer >/dev/null
+		if nslookup -type=A -timeout=2 -retry=1 example.com 2>&1; then
+			echo "isolated workspace resolved an external name"
+			exit 1
+		fi
+	`)
+	t.Logf("isolated workspace resolved its peer but not example.com: %s", out)
 }
 
 func (h *realDocker) assertNoHostNeighbor(
@@ -92,7 +109,7 @@ func (h *realDocker) startHTTPProbe(t *testing.T, network, id string, port int) 
 	name := "devsy-pool-gateway-listener-" + newRealSession(t, "probe")
 	args := []string{nounContainer, verbCreate, "--name", name, flagNetwork, network}
 	if id != "" {
-		args = append(args, flagLabel, provider.LabelSession+"="+id)
+		args = append(args, flagLabel, provider.LabelSession+"="+id, "--network-alias", "pool-peer")
 	}
 	args = append(args, "--", testImage, "sh", "-ec",
 		`mkdir /www; echo pool-proof >/www/index.html; exec httpd -f -p "$1" -h /www`,
