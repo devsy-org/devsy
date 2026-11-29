@@ -30,6 +30,7 @@ const (
 	networkKind   = "network"
 	workspaceKind = provider.RoleWorkspace
 	sidecarKind   = provider.RoleSidecar
+	egressEnabled = "true"
 )
 
 // Call records one invocation. Delete records the resource and its label values.
@@ -149,8 +150,12 @@ func (f *Fake) Start(ctx context.Context, pool, id string) error {
 		if !session.OwnsID(pool, id) {
 			return provider.ErrInvalidSession
 		}
-		if !f.hasWorkspace(pool, id) {
+		workspace, ok := f.workspace(pool, id)
+		if !ok {
 			return provider.ErrNotFound
+		}
+		if workspace.Labels[provider.LabelEgress] == egressEnabled && !f.hasEnforcer(pool, id) {
+			return provider.ErrEnforcerUnavailable
 		}
 		if f.started == nil {
 			f.started = make(map[string]int)
@@ -235,9 +240,24 @@ func (f *Fake) Delete(ctx context.Context, pool string, resource provider.Resour
 }
 
 func (f *Fake) hasWorkspace(pool, id string) bool {
+	_, ok := f.workspace(pool, id)
+	return ok
+}
+
+func (f *Fake) workspace(pool, id string) (provider.Resource, bool) {
 	for _, r := range f.resources {
 		role, labelled := r.Labels[provider.LabelRole]
 		if r.Kind == workspaceKind && (!labelled || role == provider.RoleWorkspace) &&
+			belongsTo(r, pool, id) {
+			return r, true
+		}
+	}
+	return provider.Resource{}, false
+}
+
+func (f *Fake) hasEnforcer(pool, id string) bool {
+	for _, r := range f.resources {
+		if r.Kind == sidecarKind && r.Labels[provider.LabelEgress] == egressEnabled &&
 			belongsTo(r, pool, id) {
 			return true
 		}
@@ -300,6 +320,9 @@ func (f *Fake) spawnLocked(spec provider.Spec) error {
 	network := copyResource(workspace)
 	network.Kind = networkKind
 	workspace.Labels[provider.LabelRole] = provider.RoleWorkspace
+	if spec.Egress != nil {
+		workspace.Labels[provider.LabelEgress] = egressEnabled
+	}
 	sidecar := copyResource(workspace)
 	sidecar.Kind = sidecarKind
 	sidecar.Labels[provider.LabelRole] = provider.RoleSidecar

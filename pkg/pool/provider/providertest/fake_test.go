@@ -52,6 +52,22 @@ func (s *FakeSuite) TestSpawnAndStartWithEgress() {
 	s.Empty(f.Snapshot())
 }
 
+func (s *FakeSuite) TestEnforcedWorkspaceDoesNotStartWithoutEnforcer() {
+	f := new(Fake)
+	spec := exampleSpec
+	spec.Egress = &provider.EgressSpec{Image: exampleImage}
+	ctx := s.T().Context()
+	s.Require().NoError(f.Spawn(ctx, spec))
+	for _, r := range f.Snapshot() {
+		if r.Kind == sidecarKind {
+			s.Require().NoError(f.Delete(ctx, spec.Pool, r))
+		}
+	}
+	s.Require().Len(f.Snapshot(), 2)
+	s.ErrorIs(f.Start(ctx, spec.Pool, spec.Session), provider.ErrEnforcerUnavailable)
+	s.False(f.Started(spec.Pool, spec.Session))
+}
+
 func (s *FakeSuite) TestSpawnValidatesEnforcedSpecs() {
 	for _, tc := range []struct {
 		name   string
