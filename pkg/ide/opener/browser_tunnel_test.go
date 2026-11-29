@@ -17,7 +17,8 @@ import (
 )
 
 const (
-	httpLocalhost1234 = "http://localhost:1234"
+	httpLocalhost1234  = "http://localhost:1234"
+	httpLocalhost10800 = "http://localhost:10800"
 )
 
 // containsAdjacent reports whether flag appears immediately followed by
