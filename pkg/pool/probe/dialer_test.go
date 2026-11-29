@@ -76,6 +76,35 @@ func (s *DialerSuite) TestCompiledInTargets() {
 	s.True(got[4].Addr().IsLinkLocalUnicast(), "the metadata check must probe a link-local address")
 }
 
+func (s *DialerSuite) TestInvalidProxyIsNeverDialed() {
+	invalid := map[string]netip.AddrPort{
+		"loopback":     netip.MustParseAddrPort("127.0.0.1:3128"),
+		"public":       netip.MustParseAddrPort("1.1.1.1:3128"),
+		"link local":   netip.MustParseAddrPort("169.254.169.254:3128"),
+		"zero port":    netip.MustParseAddrPort("10.0.0.1:0"),
+		"mapped":       netip.MustParseAddrPort("[::ffff:10.0.0.1]:3128"),
+		"zoned":        netip.MustParseAddrPort("[fd00::1%eth0]:3128"),
+		"unspecified":  {},
+		"private zero": netip.AddrPortFrom(netip.MustParseAddr("10.0.0.1"), 0),
+	}
+	for name, proxy := range invalid {
+		s.Run(name, func() {
+			got := resolveTargets(Config{Proxy: proxy})
+			fixed := defaultTargets(proxy)
+			s.False(got[0].IsValid(), "an invalid proxy must not be a probe target")
+			s.Equal(fixed[1:], got[1:], "other checks keep their fixed targets")
+			s.Equal(Error, dialCheck(s.T().Context(), ProxyTCP, got[0]))
+		})
+	}
+}
+
+func (s *DialerSuite) TestValidProxyAndTestTargetsAreKept() {
+	proxy := netip.MustParseAddrPort("10.0.0.1:3128")
+	s.Equal(defaultTargets(proxy), resolveTargets(Config{Proxy: proxy}))
+	override := defaultTargets(netip.MustParseAddrPort("127.0.0.1:1"))
+	s.Equal(override, resolveTargets(Config{Proxy: proxy, targets: &override}))
+}
+
 func (s *DialerSuite) TestClosedUDPPortIsAnError() {
 	conn, err := (&net.ListenConfig{}).ListenPacket(s.T().Context(), "udp4", loopback)
 	s.Require().NoError(err)
