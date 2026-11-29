@@ -286,6 +286,17 @@ func (s *StoreSuite) TestLoadWithNothingStored() {
 	_, err := s.store().Load()
 
 	s.Require().ErrorIs(err, ErrNotLoggedIn)
+	s.NotErrorIs(err, ErrKeychainUnreadable)
+}
+
+func (s *StoreSuite) TestDeleteErrorsAreJoinedSoCallersUseErrorsIs() {
+	s.fake.delErr = errors.New("locked")
+	s.fake.getErr = errors.New("locked")
+
+	err := s.store().Delete()
+
+	s.Require().ErrorIs(err, ErrUnconfirmed)
+	s.NotEqual(ErrUnconfirmed, err)
 }
 
 func (s *StoreSuite) TestLoadRejectsFileReadableByOthers() {

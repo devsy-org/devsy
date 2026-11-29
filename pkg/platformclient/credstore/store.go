@@ -146,7 +146,8 @@ func (s *Store) Load() (Credential, error) {
 // keychain is clear, even if a file existed, because an entry saved before the
 // keychain locked may remain. Once the keychain is readable again, Load returns
 // that entry, so the caller should show the error as a warning and offer a
-// retry.
+// retry. The result joins the keychain and file errors, so callers test it with
+// errors.Is and never compare it with ==.
 func (s *Store) Delete() error {
 	return errors.Join(s.clearKeychain(), s.removeFile())
 }
