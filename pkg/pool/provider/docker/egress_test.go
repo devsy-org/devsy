@@ -25,13 +25,12 @@ const (
 	egressTestNetwork  = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 )
 
-func (s *ProviderSuite) TestSpawnRefusesEvenAValidEgressSpecWithoutDockerCalls() {
+func (s *ProviderSuite) TestSpawnRequiresReadinessBeforeDockerCalls() {
 	spec := s.readyEgressSpec()
 	spec.Egress.Config.BindNetwork = "not a CIDR"
 	spec.Egress.Config.BindPort = -1
 	err := s.p.Spawn(s.T().Context(), spec)
-	s.Require().ErrorIs(err, provider.ErrEgressUnsupported)
-	s.Equal(provider.ErrEgressUnsupported.Error(), err.Error())
+	s.Require().ErrorIs(err, provider.ErrEnforcerUnavailable)
 	s.Empty(s.d.commands())
 }
 

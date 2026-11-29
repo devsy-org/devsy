@@ -134,7 +134,9 @@ func (f *Fake) Spawn(ctx context.Context, spec provider.Spec) error {
 			return err
 		}
 		if spec.Egress != nil {
-			return provider.ErrEgressUnsupported
+			if err := provider.CheckImage(spec.Egress.Image); err != nil {
+				return err
+			}
 		}
 		return f.spawnLocked(spec)
 	})
@@ -298,7 +300,10 @@ func (f *Fake) spawnLocked(spec provider.Spec) error {
 	network := copyResource(workspace)
 	network.Kind = networkKind
 	workspace.Labels[provider.LabelRole] = provider.RoleWorkspace
-	if f.nameTaken(workspace) || f.nameTaken(network) {
+	sidecar := copyResource(workspace)
+	sidecar.Kind = sidecarKind
+	sidecar.Labels[provider.LabelRole] = provider.RoleSidecar
+	if f.spawnNamesTaken(spec, workspace, network, sidecar) {
 		return errNameUnavailable
 	}
 	delete(f.started, spec.Session)
@@ -308,7 +313,18 @@ func (f *Fake) spawnLocked(spec provider.Spec) error {
 		return err
 	}
 	f.addLocked(network)
+	if spec.Egress != nil {
+		f.addLocked(sidecar)
+	}
 	return nil
+}
+
+func (f *Fake) spawnNamesTaken(
+	spec provider.Spec,
+	workspace, network, sidecar provider.Resource,
+) bool {
+	return f.nameTaken(workspace) || f.nameTaken(network) ||
+		(spec.Egress != nil && f.nameTaken(sidecar))
 }
 
 func (f *Fake) nameTaken(r provider.Resource) bool {

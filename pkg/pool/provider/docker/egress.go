@@ -18,6 +18,7 @@ const (
 	// sidecarBinary is the executable the sidecar image must supply on PATH.
 	sidecarBinary    = "devsy"
 	enforcedLabel    = "devsy.sh/pool-egress"
+	egressEnabled    = "true"
 	noPrivileges     = "no-new-privileges"
 	socketTarget     = "/events.sock"
 	configTarget     = "/egress.json"
@@ -40,16 +41,6 @@ func unsupportedEgress(err error) error {
 		return err
 	}
 	return errors.Join(provider.ErrEgressUnsupported, err)
-}
-
-func (p *Provider) refuseEgress(spec provider.Spec) error {
-	if _, err := p.sidecarUser(); err != nil {
-		if errors.Is(err, provider.ErrEgressUnsupported) {
-			return err
-		}
-		return errors.Join(provider.ErrEgressUnsupported, err)
-	}
-	return errors.Join(provider.ErrEgressUnsupported, p.validateEgressSpec(spec))
 }
 
 // EventsSocketPath returns the path where the pool must listen before Spawn.

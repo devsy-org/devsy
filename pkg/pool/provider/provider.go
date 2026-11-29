@@ -20,6 +20,9 @@ const (
 // ErrEgressUnsupported reports that the provider cannot enforce Spec.Egress.
 var ErrEgressUnsupported = errors.New("enforced egress is not supported by this provider")
 
+// ErrEnforcerUnavailable reports that the egress sidecar cannot be confirmed ready.
+var ErrEnforcerUnavailable = errors.New("egress enforcer is unavailable")
+
 // ErrExists reports that a session already has resources.
 var ErrExists = errors.New("session resources already exist")
 
@@ -83,9 +86,10 @@ type EgressSpec struct {
 // a pull creates nothing, so a cancel stops it at once. The rollback after a failure or cancel can take up to 30
 // seconds more. A canceled Spawn can therefore return up to 60 seconds late.
 type Provider interface {
-	// Spawn creates all resources for a session and labels each with LabelPool
-	// and LabelSession. If enforcement was requested but cannot be provided,
-	// Spawn returns ErrEgressUnsupported without creating anything.
+	// Spawn creates the session resources and labels each with LabelPool and
+	// LabelSession. It may defer creating an enforced workspace until Start.
+	// If enforcement was requested but cannot be provided, Spawn returns
+	// ErrEgressUnsupported or ErrEnforcerUnavailable without leaving resources.
 	// If the session already exists, it returns ErrExists
 	// without changing anything. If session.OwnsID rejects the session ID,
 	// Spawn returns ErrInvalidSession, and if CheckImage rejects Spec.Image it
@@ -99,8 +103,9 @@ type Provider interface {
 	// Start starts the session's workspace. It is idempotent: a workspace
 	// that is already started stays started and Start returns nil. If
 	// session.OwnsID rejects the session ID, Start returns ErrInvalidSession,
-	// and if the session has no workspace it returns ErrNotFound, in both
-	// cases without changing anything. Start creates and removes no resource.
+	// and if the session has no workspace or enforcer it returns ErrNotFound,
+	// in both cases without changing anything. For an enforced session, Start
+	// waits for the enforcer before creating or starting the workspace.
 	// A canceled Start may leave the workspace started or not; the caller
 	// decides by listing or by Reclaim.
 	Start(ctx context.Context, pool, session string) error

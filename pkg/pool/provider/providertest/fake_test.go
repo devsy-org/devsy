@@ -39,15 +39,20 @@ func TestFakeContract(t *testing.T) {
 	})
 }
 
-func (s *FakeSuite) TestUnsupportedEgressNeverSpawnsWorkspace() {
+func (s *FakeSuite) TestSpawnAndStartWithEgress() {
 	f := new(Fake)
 	spec := exampleSpec
 	spec.Egress = &provider.EgressSpec{Image: exampleImage}
-	s.ErrorIs(f.Spawn(s.T().Context(), spec), provider.ErrEgressUnsupported)
+	ctx := s.T().Context()
+	s.Require().NoError(f.Spawn(ctx, spec))
+	s.Len(f.Snapshot(), 3)
+	s.Require().NoError(f.Start(ctx, spec.Pool, spec.Session))
+	s.True(f.Started(spec.Pool, spec.Session))
+	s.Require().NoError(f.Reclaim(ctx, spec.Pool, spec.Session))
 	s.Empty(f.Snapshot())
 }
 
-func (s *FakeSuite) TestSpawnValidatesBeforeRefusingEgress() {
+func (s *FakeSuite) TestSpawnValidatesEnforcedSpecs() {
 	for _, tc := range []struct {
 		name   string
 		change func(*provider.Spec)

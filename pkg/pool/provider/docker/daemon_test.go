@@ -42,7 +42,10 @@ type object struct {
 	labels   map[string]string
 	internal bool
 	icc      string
+	gateway  string
 	network  string
+	outbound string
+	subnet   string
 	image    string
 	starts   int
 	began    int
@@ -160,6 +163,12 @@ func (d *daemon) delayCreate(args []string) {
 }
 
 func (d *daemon) dispatch(args []string) ([]byte, error) {
+	switch args[0] {
+	case "context":
+		return []byte("unix:///var/run/docker.sock\n"), nil
+	case "version":
+		return []byte("28.0.0\n"), nil
+	}
 	if out, err, ok := d.imageCommand(args); ok {
 		return out, err
 	}
@@ -173,6 +182,7 @@ func (d *daemon) dispatch(args []string) ([]byte, error) {
 		"rm":        d.rm,
 		verbCreate:  d.create,
 		verbStart:   d.start,
+		verbConnect: d.connect,
 	}
 	handle, ok := verbs[args[1]]
 	if !ok {
@@ -273,6 +283,13 @@ func (o object) matches(filters map[string]string) bool {
 }
 
 func (d *daemon) inspect(kind string, args []string) ([]byte, error) {
+	if kind == kindWorkspace && len(args) == 2 && args[0] == "--" {
+		return d.inspectSidecar(args[1])
+	}
+	return d.inspectFormatted(kind, args)
+}
+
+func (d *daemon) inspectFormatted(kind string, args []string) ([]byte, error) {
 	if len(args) < 4 || args[0] != flagFormat || args[1] != "{{json .}}" || args[2] != "--" {
 		return nil, fmt.Errorf("unexpected inspect arguments %v", args)
 	}
@@ -293,9 +310,18 @@ func (o object) inspectDoc() any {
 	if o.kind == kindWorkspace {
 		return inspected{ID: o.id, Name: "/" + o.name, Config: inspectedConfig{Labels: o.labels}}
 	}
-	var options map[string]string
+	options := map[string]string{}
+	gateway := strings.TrimSuffix(o.subnet, "0.0/16") + "0.1"
 	if o.icc != "" {
-		options = map[string]string{optICC: o.icc}
+		options[optICC] = o.icc
+	}
+	if o.gateway != "" {
+		options[optGateway] = o.gateway
+		gateway = ""
+	}
+	if o.subnet == "" {
+		o.subnet = simulatedSubnet
+		gateway = "172.30.0.1"
 	}
 	return netInfo{
 		ID:       o.id,
@@ -305,8 +331,48 @@ func (o object) inspectDoc() any {
 		Internal: o.internal,
 		Scope:    scopeLocal,
 		Options:  options,
-		IPAM:     ipam{Config: []ipamConfig{{Subnet: simulatedSubnet, Gateway: "172.30.0.1"}}},
+		IPAM:     ipam{Config: []ipamConfig{{Subnet: o.subnet, Gateway: gateway}}},
 	}
+}
+
+func (d *daemon) inspectSidecar(id string) ([]byte, error) {
+	o, ok := d.find(kindWorkspace, id)
+	if !ok {
+		return nil, errNoSuchObject
+	}
+	in := sidecarState{ID: id}
+	in.State.Running = o.began != 0
+	networks := make(map[string]containerEndpoint)
+	for _, id := range []string{o.network, o.outbound} {
+		if n, ok := d.find(kindNetwork, id); ok {
+			endpoint := containerEndpoint{}
+			if in.State.Running {
+				endpoint = containerEndpoint{
+					NetworkID: n.id,
+					IPAddress: strings.TrimSuffix(n.subnet, "0.0/16") + "0.2",
+				}
+			}
+			networks[n.name] = endpoint
+		}
+	}
+	in.NetworkSettings.Networks = networks
+	return json.Marshal([]sidecarState{in})
+}
+
+func (d *daemon) connect(kind string, args []string) ([]byte, error) {
+	if kind != kindNetwork || len(args) != 3 || args[0] != "--" {
+		return nil, fmt.Errorf("unexpected connect arguments %v", args)
+	}
+	if _, ok := d.find(kindNetwork, args[1]); !ok {
+		return nil, &CommandError{Err: errNoSuchObject, Stderr: "network not found"}
+	}
+	for i, o := range d.objs {
+		if o.kind == kindWorkspace && o.id == args[2] {
+			d.objs[i].outbound = args[1]
+			return nil, nil
+		}
+	}
+	return nil, errNoSuchObject
 }
 
 func (d *daemon) rm(kind string, args []string) ([]byte, error) {
@@ -331,7 +397,7 @@ func (d *daemon) rm(kind string, args []string) ([]byte, error) {
 
 func (d *daemon) hasEndpoints(id string) bool {
 	return slices.ContainsFunc(d.objs, func(o object) bool {
-		return o.network == id && o.began != 0
+		return (o.network == id || o.outbound == id) && o.began != 0
 	})
 }
 
@@ -494,7 +560,7 @@ func (d *daemon) named(kind, name string) (object, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, o := range d.objs {
-		if o.kind == kind && o.name == name {
+		if o.resourceKind() == kind && o.name == name {
 			return o, true
 		}
 	}
@@ -508,6 +574,7 @@ type createArgs struct {
 	operand  string
 	internal bool
 	icc      string
+	gateway  string
 	noPull   bool
 }
 
@@ -516,7 +583,14 @@ func (d *daemon) create(kind string, args []string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	o := object{kind: kind, name: c.name, labels: c.labels, internal: c.internal, icc: c.icc}
+	o := object{
+		kind:     kind,
+		name:     c.name,
+		labels:   c.labels,
+		internal: c.internal,
+		icc:      c.icc,
+		gateway:  c.gateway,
+	}
 	if kind == kindWorkspace {
 		if _, ok := d.find(kindNetwork, c.network); !ok {
 			return nil, errNoSuchObject
@@ -533,6 +607,7 @@ func (d *daemon) create(kind string, args []string) ([]byte, error) {
 		}
 	}
 	d.seq++
+	o.subnet = fmt.Sprintf("172.%d.0.0/16", 16+d.seq%128)
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s/%d", c.name, d.seq))
 	o.id = hex.EncodeToString(sum[:])
 	d.objs = append(d.objs, o)
@@ -548,10 +623,11 @@ func parseCreate(kind string, args []string) (createArgs, error) {
 			return c, err
 		}
 	}
-	if i != len(args)-2 {
+	if i >= len(args)-1 ||
+		(i != len(args)-2 && c.labels[provider.LabelRole] != provider.RoleSidecar) {
 		return c, fmt.Errorf("create needs one operand after --, got %v", args)
 	}
-	c.operand = args[len(args)-1]
+	c.operand = args[i+1]
 	return c, c.validate(kind, args)
 }
 
@@ -583,13 +659,11 @@ func (c *createArgs) validateNetwork(args []string) error {
 }
 
 func (c *createArgs) flag(kind string, args []string, i int) (int, error) {
-	if args[i] == "--internal" && kind == kindNetwork {
-		c.internal = true
+	if c.applyBooleanFlag(kind, args[i]) {
 		return i, nil
 	}
-	if args[i] == flagPullNever && kind == kindWorkspace {
-		c.noPull = true
-		return i, nil
+	if width := hardenedFlagWidth(args[i]); kind == kindWorkspace && width > 0 {
+		return i + width - 1, nil
 	}
 	set := c.setters(kind)[args[i]]
 	if set == nil || i+1 >= len(args) {
@@ -599,20 +673,47 @@ func (c *createArgs) flag(kind string, args []string, i int) (int, error) {
 	return i + 1, nil
 }
 
+func (c *createArgs) applyBooleanFlag(kind, flag string) bool {
+	switch {
+	case kind == kindNetwork && flag == "--internal":
+		c.internal = true
+	case kind == kindWorkspace && flag == flagPullNever:
+		c.noPull = true
+	default:
+		return false
+	}
+	return true
+}
+
+func hardenedFlagWidth(flag string) int {
+	switch flag {
+	case "--read-only", "--privileged=false":
+		return 1
+	case "--cap-drop", flagSecurityOpt, "--ipc", "--user", "--pids-limit", "--memory", "--cpus",
+		"--tmpfs", flagEnv, "--restart", "--mount", "--entrypoint", "--network-alias":
+		return 2
+	default:
+		return 0
+	}
+}
+
 func (c *createArgs) setters(kind string) map[string]func(string) {
 	setters := map[string]func(string){
-		"--label": func(v string) {
+		flagLabel: func(v string) {
 			key, value, _ := strings.Cut(v, "=")
 			c.labels[key] = value
 		},
 	}
 	if kind == kindWorkspace {
 		setters["--name"] = func(v string) { c.name = v }
-		setters["--network"] = func(v string) { c.network = v }
+		setters[flagNetwork] = func(v string) { c.network = v }
 	} else {
 		setters["--opt"] = func(v string) {
 			if option, ok := strings.CutPrefix(v, optICC+"="); ok {
 				c.icc = option
+			}
+			if option, ok := strings.CutPrefix(v, optGateway+"="); ok {
+				c.gateway = option
 			}
 		}
 	}

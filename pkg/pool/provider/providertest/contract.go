@@ -266,7 +266,6 @@ func (s *contractSuite) TestSidecarCanBeListedDeletedAndReclaimedWithoutStarting
 	only := s.list(spec.Pool)
 	s.Require().Len(only, 1)
 	s.Equal([]provider.Resource{sidecar}, s.withoutUIDs(only))
-	s.Require().ErrorIs(s.p.Start(ctx, spec.Pool, spec.Session), provider.ErrNotFound)
 	s.Require().NoError(s.p.Delete(ctx, spec.Pool, only[0]))
 	s.Empty(s.list(spec.Pool))
 	s.seed(sidecar)
