@@ -38,7 +38,7 @@ func TestProviderDependencySurveySuite(t *testing.T) {
 }
 
 func (s *providerDependencySurveySuite) SetupTest() {
-	s.root = s.T().TempDir()
+	s.root = physicalTempDir(s.T())
 	s.bin = filepath.Join(s.root, "tools")
 	s.Require().NoError(os.Mkdir(s.bin, 0o700))
 	for _, name := range []string{

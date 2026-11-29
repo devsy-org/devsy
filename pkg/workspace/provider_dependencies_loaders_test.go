@@ -18,7 +18,7 @@ import (
 )
 
 func TestProviderDependencyReadOnlyLoaders(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTempDir(t)
 	t.Setenv(config.EnvHome, root)
 	t.Setenv(config.EnvConfig, "")
 	tool := writeProviderDependencyLoaderFixtures(t, root)
@@ -98,4 +98,13 @@ func writeProviderDependencyLoaderFixtures(t *testing.T, root string) string {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(configPath, configBytes, 0o600))
 	return tool
+}
+
+// Windows temp directories can be spelled with 8.3 short names, which the
+// lookup inspector refuses to read, so tests resolve them to the long form.
+func physicalTempDir(t testing.TB) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	return root
 }
