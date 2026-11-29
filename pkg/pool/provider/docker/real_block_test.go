@@ -99,7 +99,8 @@ func (w realBlockWorkspace) assertHostBoundary(t *testing.T, control realBlockWo
 		require.Equal(t, "pool-proof\nconnected=1", out, host)
 	}
 	_, err := w.run(t, "ip", "-4", "route", "get", metadataHost)
-	require.ErrorContains(t, err, "Network is unreachable")
+	require.Error(t, err)
+	require.Regexp(t, `Network (is )?unreachable`, err.Error())
 }
 
 func (w realBlockWorkspace) assertDirectBlock(t *testing.T, target blockTarget, hostIP netip.Addr) {
