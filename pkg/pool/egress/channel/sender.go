@@ -143,13 +143,13 @@ func (s *Sender) Denied(d egress.Denial) {
 }
 
 // Allowed returns true only after the pool accepts the decision.
+// A failed or timed-out ack can leave an audit allow for a tunnel that carried no traffic.
 func (s *Sender) Allowed(a egress.Allow) bool {
 	ctx, cancel := context.WithTimeout(s.stop, ackWait)
 	defer cancel()
 	if !s.takeWriter(ctx) {
-		if conn := s.current(); conn != nil {
-			s.fail(conn)
-			s.sendFailed(kindAllow, ackFailure(ctx, conn))
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			s.sendFailed(kindAllow, "writer_wait_timeout")
 		} else {
 			s.drop(kindAllow, nil)
 		}

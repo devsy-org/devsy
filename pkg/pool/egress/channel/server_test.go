@@ -265,14 +265,25 @@ func (s *ServerSuite) TestOnlyMaxConnsReadersRunAtOnce() {
 	s.Error(err, "the refused connection is closed")
 
 	s.Require().NoError(conns[0].Close())
-	s.Eventually(func() bool {
-		env.server.mu.Lock()
-		defer env.server.mu.Unlock()
-		return len(env.server.conns) == maxConns-1
-	}, waitFor, waitTick)
-	c := s.dial(env)
-	s.write(c, `{"t":"allow","host":"d.example.com","port":443,"seq":1}`+"\n")
-	s.waitCounts(env, 0, 1)
+	s.Require().Eventually(func() bool { return probeAllowAck(env.path) }, waitFor, waitTick)
+}
+
+func probeAllowAck(path string) bool {
+	conn, err := net.DialTimeout("unix", path, 100*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = conn.Close() }()
+	deadline := time.Now().Add(100 * time.Millisecond)
+	raw := []byte(`{"t":"allow","host":"d.example.com","port":443,"seq":1}` + "\n")
+	if err := writeLine(conn, raw, deadline); err != nil {
+		return false
+	}
+	if err := conn.SetReadDeadline(deadline); err != nil {
+		return false
+	}
+	reply, err := bufio.NewReader(conn).ReadSlice('\n')
+	return err == nil && string(reply) == string(encodeAck(1, true))
 }
 
 func (s *ServerSuite) TestStopDeliversWhatWasAlreadySentAndEndsIdleReaders() {

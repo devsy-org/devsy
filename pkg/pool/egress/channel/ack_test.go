@@ -129,6 +129,41 @@ func (s *SenderSuite) TestAckTimeoutRefusesAndClearsPending() {
 	s.Error(err, "a reply after timeout cannot reach any waiter")
 }
 
+func (s *SenderSuite) TestWriterWaitTimeoutKeepsPendingAllow() {
+	sender, peer := s.startAckPeer()
+	var log bytes.Buffer
+	sender.cfg.Logger = slog.New(slog.NewTextHandler(&log, nil))
+	conn := sender.current()
+
+	// Keep both in-flight allows alive past the waiting allow's deadline.
+	ctx, cancel := context.WithTimeout(s.T().Context(), waitFor)
+	defer cancel()
+	pending, _ := startBudgetedAllow(ctx, sender)
+	pendingEvent := s.readPeer(peer)
+	writer, writing := startBudgetedAllow(ctx, sender)
+	s.waitForSignal(writing, "allow did not take the writer slot")
+
+	s.False(sender.Allowed(senderAllow))
+	s.Require().Same(conn, sender.current())
+	s.True(sender.Healthy())
+	select {
+	case <-conn.done:
+		s.FailNow("writer wait timeout closed a connection that it never used")
+	default:
+	}
+
+	_, err := peer.conn.Write(encodeAck(pendingEvent.Seq, true))
+	s.Require().NoError(err)
+	s.True(s.allowResult(pending))
+	writerEvent := s.readPeer(peer)
+	_, err = peer.conn.Write(encodeAck(writerEvent.Seq, true))
+	s.Require().NoError(err)
+	s.True(s.allowResult(writer))
+	s.Contains(log.String(), "decision=allow reason=writer_wait_timeout")
+	s.Contains(log.String(), "level=WARN")
+	s.Equal(SenderStats{Sent: 2, Dropped: 1}, sender.Stats())
+}
+
 func (s *SenderSuite) TestInterruptRefusesWhileWaitingForAck() {
 	sender, peer := s.startAckPeer()
 	result := startAllow(sender, senderAllow)
@@ -261,6 +296,22 @@ func startAllow(sender *Sender, allow egress.Allow) <-chan bool {
 	result := make(chan bool, 1)
 	go func() { result <- sender.Allowed(allow) }()
 	return result
+}
+
+func startBudgetedAllow(ctx context.Context, sender *Sender) (<-chan bool, <-chan struct{}) {
+	result := make(chan bool, 1)
+	writing := make(chan struct{})
+	go func() {
+		if !sender.takeWriter(ctx) {
+			result <- false
+			return
+		}
+		close(writing)
+		conn, reply := sender.sendAllow(ctx, sender.current(), senderAllow)
+		sender.releaseWriter()
+		result <- reply != nil && sender.waitAck(ctx, conn, reply)
+	}()
+	return result, writing
 }
 
 type ackPauseContext struct {
