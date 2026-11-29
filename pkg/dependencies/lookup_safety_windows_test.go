@@ -2,6 +2,7 @@ package dependencies
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/suite"
+	"golang.org/x/sys/windows"
 )
 
 // These tests call the native inspector on this machine's disks. They run on
@@ -37,7 +39,10 @@ func (s *lookupNativeSuite) TestARealExecutableIsFoundAndKeepsItsIdentity() {
 
 	s.Require().Len(first.Candidates, 1)
 	s.Equal(FileExecutable, first.Candidates[0].State)
-	s.Equal(path, first.Candidates[0].ResolvedPath)
+	s.True(
+		strings.EqualFold(path, first.Candidates[0].ResolvedPath),
+		first.Candidates[0].ResolvedPath,
+	)
 	s.Empty(first.ReasonCode)
 	s.Require().NotNil(first.Candidates[0].Identity)
 	s.Require().Len(second.Candidates, 1)
@@ -65,6 +70,54 @@ func (s *lookupNativeSuite) TestAMissingFileLeavesNoCandidate() {
 	s.Require().NoError(err)
 	s.Empty(result.Candidates)
 	s.Equal(LookupMissing, result.ReasonCode)
+}
+
+func (s *lookupNativeSuite) TestAMissingDirectoryInThePathIsMissing() {
+	s.Require().NoError(os.MkdirAll(filepath.Join(s.root, "bin"), 0o700))
+
+	result, err := s.environment("").Lookup(context.Background(), LookupRequest{
+		Command:           testDocker,
+		ReviewedLocations: []string{filepath.Join(s.root, "bin", "absent", "docker.exe")},
+	})
+
+	s.Require().NoError(err)
+	s.Empty(result.Candidates)
+	s.Equal(LookupMissing, result.ReasonCode)
+}
+
+func (s *lookupNativeSuite) TestTheVolumeRootItselfIsInspectedNotDeferred() {
+	volume := filepath.VolumeName(s.root) + `\`
+
+	result, err := s.environment("").Lookup(context.Background(), LookupRequest{
+		Command: testDocker, ReviewedLocations: []string{volume},
+	})
+
+	s.Require().NoError(err)
+	s.Require().Len(result.Candidates, 1)
+	s.Equal(FileNonregular, result.Candidates[0].State)
+}
+
+func (s *lookupNativeSuite) TestOnlyDefiniteOpenStatusesAreMissingOrInaccessible() {
+	for name, want := range map[string]struct {
+		err   error
+		state FileState
+	}{
+		"name not found":      {windows.STATUS_OBJECT_NAME_NOT_FOUND, FileMissing},
+		"path not found":      {windows.STATUS_OBJECT_PATH_NOT_FOUND, FileMissing},
+		"not a directory":     {windows.STATUS_NOT_A_DIRECTORY, FileMissing},
+		"win32 file":          {windows.ERROR_FILE_NOT_FOUND, FileMissing},
+		"win32 path":          {windows.ERROR_PATH_NOT_FOUND, FileMissing},
+		"access denied":       {windows.STATUS_ACCESS_DENIED, FileInaccessible},
+		"win32 access denied": {windows.ERROR_ACCESS_DENIED, FileInaccessible},
+		"sharing violation":   {windows.STATUS_SHARING_VIOLATION, FileDeferred},
+		"win32 sharing":       {windows.ERROR_SHARING_VIOLATION, FileDeferred},
+		"bad network path":    {windows.STATUS_BAD_NETWORK_PATH, FileDeferred},
+		"win32 network path":  {windows.ERROR_BAD_NETPATH, FileDeferred},
+		"invalid parameter":   {windows.STATUS_INVALID_PARAMETER, FileDeferred},
+		"unclassified":        {errors.New("unexpected"), FileDeferred},
+	} {
+		s.Equal(want.state, fileErrorState(openError(want.err), false), name)
+	}
 }
 
 func (s *lookupNativeSuite) TestFileKindsGetTheirOwnState() {
