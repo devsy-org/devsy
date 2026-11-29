@@ -223,12 +223,9 @@ See [the docs](https://devsy.sh/docs/developing-providers/quickstart) to learn h
 
 ### Publishing your provider
 
-When your provider is ready:
+When your provider is ready, document it in `sites/docs-devsy-sh/content/docs/managing-providers/manage-providers.mdx`.
 
-1. Add your provider to `community.yaml`.
-2. Document it in `sites/docs-devsy-sh/content/docs/managing-providers/manage-providers.mdx`.
-
-The Desktop provider wizard does not read `community.yaml`. Its additional provider list comes from `devsy-org` repositories whose names start with `devsy-provider-`.
+The Desktop provider wizard lists additional providers from `devsy-org` repositories whose names start with `devsy-provider-`.
 
 ## Desktop deep links
 
