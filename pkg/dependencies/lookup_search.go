@@ -26,6 +26,10 @@ func (e LookupEnvironment) Lookup(
 	if err := ctx.Err(); err != nil {
 		return LookupResult{}, err
 	}
+	e, err := e.withLauncherRoots(ctx)
+	if err != nil {
+		return LookupResult{}, err
+	}
 	if request.Explicit {
 		return e.lookupExplicit(ctx, request)
 	}

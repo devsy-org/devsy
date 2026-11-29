@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -208,6 +209,7 @@ func (s *lookupModelSuite) TestWindowsWalkStepsRefuseACanceledContextBeforeCalli
 }
 
 const (
+	walkShortName = "PROGRA~1"
 	walkShortFile = `C:\PROGRA~1\Volta\volta.exe`
 	walkLongFile  = `C:\Program Files\Volta\volta.exe`
 	walkFinalLong = `\\?\C:\Program Files\Volta\volta.exe`
@@ -311,7 +313,7 @@ func (s *lookupModelSuite) TestWindowsWalkStillStopsAtAReparsePointUnderAShortNa
 }
 
 func (s *lookupModelSuite) TestWindowsWalkKeepsLookingAtANameWithATildeThatIsNotAShortName() {
-	for _, part := range []string{"a~b", "~", "tilde~", "~x1", "docker~.exe", "PROGRA~1", "a~1b", "x~9", "~0"} {
+	for _, part := range []string{"a~b", "~", "tilde~", "~x1", "docker~.exe", walkShortName, "a~1b", "x~9", "~0"} {
 		s.True(windowsLookupComponent(part), part)
 	}
 	for _, part := range []string{"a~b", "~", "tilde~", "~x1", "docker~.exe"} {
@@ -340,51 +342,162 @@ func (s *lookupModelSuite) TestAShortNameCannotHideANonexecutableLongSuffix() {
 	s.Equal(FileNonexecutable, result.Candidates[0].State)
 }
 
-// A launcher root that an environment variable spells with a short name is
-// compared as text, so a long path under it is not classified. This pins the
-// current behavior until the root is expanded as well.
-func (s *lookupModelSuite) TestAShortSpelledLauncherRootDoesNotMatchALongPathYet() {
-	spy := s.walkSpy()
-	spy.directories = 6
-	environment := s.windowsEnvironment(map[string]string{testMiseDir: `C:\Users\SOMEON~1\mise`})
-	environment.inspect = func(ctx context.Context, path string) (lookupFile, error) {
-		return inspectWindowsLookup(ctx, path, spy)
-	}
+const (
+	rootShort = `C:\Users\SOMEON~1\mise`
+	rootLong  = `C:\Users\Someone Long\mise`
+	rootShim  = rootLong + `\shims\docker.exe`
+)
 
-	result, err := environment.Lookup(context.Background(), LookupRequest{
-		Command:           testDocker,
-		ReviewedLocations: []string{`C:\Users\Someone Long\mise\shims\docker.exe`},
+// launcherRootEnvironment answers the walk of the launcher root and of a
+// candidate with separate spies, so a test can set what each one reads.
+func (s *lookupModelSuite) launcherRootEnvironment(
+	root string,
+) (environment LookupEnvironment, rootSpy, fileSpy *lookupMetadataSpy) {
+	rootSpy, fileSpy = s.walkSpy(), s.walkSpy()
+	rootSpy.directories, fileSpy.directories = 20, 6
+	rootSpy.final = `\\?\` + rootLong
+	environment = s.windowsEnvironment(map[string]string{testMiseDir: root})
+	environment.inspect = func(ctx context.Context, path string) (lookupFile, error) {
+		if path == root {
+			return inspectWindowsLookup(ctx, path, rootSpy)
+		}
+		return inspectWindowsLookup(ctx, path, fileSpy)
+	}
+	return environment, rootSpy, fileSpy
+}
+
+func (s *lookupModelSuite) lookupShim(
+	ctx context.Context,
+	environment LookupEnvironment,
+	path string,
+) (LookupResult, error) {
+	return environment.Lookup(ctx, LookupRequest{
+		Command: testDocker, ReviewedLocations: []string{path},
 	})
+}
+
+func (s *lookupModelSuite) TestAShortSpelledLauncherRootMatchesTheLongPathUnderIt() {
+	environment, rootSpy, _ := s.launcherRootEnvironment(rootShort)
+
+	result, err := s.lookupShim(context.Background(), environment, rootShim)
 
 	s.Require().NoError(err)
 	s.Require().Len(result.Candidates, 1)
+	s.Equal(FileExecutable, result.Candidates[0].State)
+	s.True(result.Candidates[0].Launcher)
+	s.Equal("final", rootSpy.calls[len(rootSpy.calls)-1])
+	s.Empty(rootSpy.live)
+}
+
+func (s *lookupModelSuite) TestALongSpelledLauncherRootIsNeverWalked() {
+	environment, rootSpy, _ := s.launcherRootEnvironment(rootLong)
+
+	result, err := s.lookupShim(context.Background(), environment, rootShim)
+
+	s.Require().NoError(err)
+	s.Require().Len(result.Candidates, 1)
+	s.True(result.Candidates[0].Launcher)
+	s.Empty(rootSpy.calls)
+}
+
+func (s *lookupModelSuite) TestARootThatDoesNotExpandDefersEveryCandidate() {
+	for name, change := range map[string]func(*lookupMetadataSpy){
+		"final path error": func(spy *lookupMetadataSpy) { spy.finalErr = errors.New("synthetic") },
+		"other drive":      func(spy *lookupMetadataSpy) { spy.final = `\\?\D:\Users\Someone Long\mise` },
+		"not expanded":     func(spy *lookupMetadataSpy) { spy.final = `\\?` + rootShort },
+		"reparse point":    func(spy *lookupMetadataSpy) { spy.reparseAt = 3 },
+		"no long path":     func(spy *lookupMetadataSpy) { spy.final = "" },
+	} {
+		environment, rootSpy, _ := s.launcherRootEnvironment(rootShort)
+		change(rootSpy)
+
+		result, err := s.lookupShim(context.Background(), environment, rootShim)
+
+		s.Require().NoError(err, name)
+		s.Require().Len(result.Candidates, 1, name)
+		s.Equal(FileDeferred, result.Candidates[0].State, name)
+		s.Equal(LookupInspectionDeferred, result.Candidates[0].ReasonCode, name)
+		s.Empty(rootSpy.live, name)
+	}
+}
+
+func (s *lookupModelSuite) TestARootThatIsNotThereLeavesTheCandidateAlone() {
+	environment, rootSpy, _ := s.launcherRootEnvironment(rootShort)
+	rootSpy.fileAt = 2
+
+	result, err := s.lookupShim(context.Background(), environment, rootShim)
+
+	s.Require().NoError(err)
+	s.Require().Len(result.Candidates, 1)
+	s.Equal(FileExecutable, result.Candidates[0].State)
 	s.False(result.Candidates[0].Launcher)
 }
 
-func (s *lookupModelSuite) TestAShortPathIsClassifiedWithItsLongSpellingAndItsOwn() {
-	const shim = `C:\Users\Someone Long\mise\shims\docker.exe`
-	for name, root := range map[string]string{
-		"long root":  `C:\Users\Someone Long\mise`,
-		"short root": `C:\Users\SOMEON~1\mise`,
-	} {
-		spy := s.walkSpy()
-		spy.directories = 6
-		spy.final = `\\?\` + shim
-		environment := s.windowsEnvironment(map[string]string{testMiseDir: root})
-		environment.inspect = func(ctx context.Context, path string) (lookupFile, error) {
-			return inspectWindowsLookup(ctx, path, spy)
+func (s *lookupModelSuite) TestACanceledRootWalkStopsTheLookup() {
+	ctx, cancel := context.WithCancel(context.Background())
+	environment, rootSpy, fileSpy := s.launcherRootEnvironment(rootShort)
+	rootSpy.afterCall = func() {
+		if rootSpy.calls[len(rootSpy.calls)-1] == "final" {
+			cancel()
 		}
+	}
 
-		result, err := environment.Lookup(context.Background(), LookupRequest{
-			Command:           testDocker,
-			ReviewedLocations: []string{`C:\Users\SOMEON~1\mise\shims\docker.exe`},
-		})
+	_, err := s.lookupShim(ctx, environment, rootShim)
+
+	s.Require().ErrorIs(err, context.Canceled)
+	s.Empty(fileSpy.calls)
+	s.Empty(rootSpy.live)
+}
+
+func (s *lookupModelSuite) TestAShortLauncherRootIsNotWalkedOffWindows() {
+	var inspected []string
+	cwd := s.T().TempDir()
+	environment, err := newLookupEnvironment(
+		map[string]string{testMiseDir: filepath.Join(cwd, "SOMEON~1", "mise")}, cwd, false,
+	)
+	s.Require().NoError(err)
+	environment.inspect = func(_ context.Context, path string) (lookupFile, error) {
+		inspected = append(inspected, path)
+		return lookupFile{}, fs.ErrNotExist
+	}
+	path := filepath.Join(cwd, "bin", testDocker)
+
+	_, err = s.lookupShim(context.Background(), environment, path)
+
+	s.Require().NoError(err)
+	s.Equal([]string{path}, inspected)
+}
+
+func (s *lookupModelSuite) TestTheLongPathReadChecksTheContextFirst() {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	spy := s.walkSpy()
+	spy.final = walkFinalLong
+	walk := windowsWalk{
+		drive:     "C:",
+		parts:     []string{walkShortName, "Volta", "volta.exe"},
+		finalPath: true,
+	}
+
+	_, err := longWindowsPath(ctx, 1, walk, spy)
+
+	s.Require().ErrorIs(err, context.Canceled)
+	s.Empty(spy.calls)
+}
+
+func (s *lookupModelSuite) TestAShortPathIsClassifiedWithItsLongSpellingAndItsOwn() {
+	for name, root := range map[string]string{"long root": rootLong, "short root": rootShort} {
+		environment, _, fileSpy := s.launcherRootEnvironment(root)
+		fileSpy.final = `\\?\` + rootShim
+		lexical := `C:\Users\SOMEON~1\mise\shims\docker.exe`
+
+		result, err := s.lookupShim(context.Background(), environment, lexical)
 
 		s.Require().NoError(err, name)
 		s.Require().Len(result.Candidates, 1, name)
 		candidate := result.Candidates[0]
-		s.Equal(`C:\Users\SOMEON~1\mise\shims\docker.exe`, candidate.LexicalPath, name)
-		s.Equal(shim, candidate.ResolvedPath, name)
+		s.Equal(lexical, candidate.LexicalPath, name)
+		s.Equal(rootShim, candidate.ResolvedPath, name)
 		s.True(candidate.Launcher, name)
 	}
 }

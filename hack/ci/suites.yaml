@@ -161,7 +161,7 @@ unit:
       os: [windows]
       packages: [./pkg/dependencies]
       require_tests: [TestLookupNativeWindows, TestLookupModel, TestSurvey]
-      args: [-race, -count=1, -timeout=10m]
+      args: [-race, -v, -count=1, -timeout=10m]
 
     - name: windows-worker-exit-wait
       description: native Windows wait for a worker whose job is already gone
