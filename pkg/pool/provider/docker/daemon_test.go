@@ -347,13 +347,42 @@ func (d *daemon) inspectFormatted(kind string, args []string) ([]byte, error) {
 	for _, id := range args[3:] {
 		o, ok := d.find(kind, id)
 		if !ok {
-			return nil, errNoSuchObject
+			return nil, missingInspectError(kind, id)
 		}
 		line, _ := json.Marshal(d.inspectObject(o))
 		out.Write(line)
 		out.WriteString("\n")
 	}
 	return []byte(out.String()), nil
+}
+
+func missingInspectError(kind, id string) error {
+	noun, message := nounContainer, "No such container: "+id
+	if kind == kindNetwork {
+		noun, message = kindNetwork, "network "+id+" not found"
+	}
+	return &CommandError{
+		Command: noun + " inspect",
+		Stderr:  "Error response from daemon: " + message,
+		Err:     errNoSuchObject,
+	}
+}
+
+func (d *daemon) vanishBeforeInspect(noun string, skip int, ids ...string) {
+	d.before = func(args []string) {
+		if len(args) < 6 || args[0] != noun || args[1] != verbInspect {
+			return
+		}
+		if skip > 0 {
+			skip--
+			return
+		}
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		d.objs = slices.DeleteFunc(d.objs, func(o object) bool {
+			return slices.Contains(ids, o.id) && slices.Contains(args[5:], o.id)
+		})
+	}
 }
 
 func (d *daemon) inspectObject(o object) any {
