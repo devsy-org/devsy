@@ -70,7 +70,7 @@ func assertRealForeignContainerRefused(t *testing.T, afterProbe bool) {
 	})
 	require.NoError(t, p.Spawn(ctx, spec))
 
-	network := realNetworkID(t, h, p, spec)
+	network := realNetworkID(t, p, spec)
 	var foreign string
 	attach := func() {
 		foreign = h.must(t, nounContainer, verbCreate, flagNetwork, network,
@@ -109,7 +109,7 @@ func assertRealForeignContainerRefused(t *testing.T, afterProbe bool) {
 	h.requireClean(t)
 }
 
-func realNetworkID(t *testing.T, h *realDocker, p *Provider, spec provider.Spec) string {
+func realNetworkID(t *testing.T, p *Provider, spec provider.Spec) string {
 	t.Helper()
 	found, err := p.find(t.Context(), kinds[1:], scope{pool: spec.Pool, session: spec.Session})
 	require.NoError(t, err)
