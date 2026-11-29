@@ -85,6 +85,7 @@ func (h *realDocker) assertDNSLeakProbeFails(t *testing.T, workspace string) {
 	t.Helper()
 	probe := h.lookupDNSProbe(t, workspace, leakProbeName)
 	require.Regexp(t, `(?m)^rc=[1-9][0-9]*$`, probe, "isolated DNS capture probe must fail")
+	require.Regexp(t, `SERVFAIL|REFUSED|NXDOMAIN`, probe, "the resolver must answer with a failure")
 	t.Logf("isolated workspace DNS capture probe: %s", probe)
 }
 
