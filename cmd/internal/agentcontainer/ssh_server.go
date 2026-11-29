@@ -12,8 +12,8 @@ import (
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/port"
 	sshserver "github.com/devsy-org/devsy/pkg/ssh/server"
-	"github.com/devsy-org/devsy/pkg/ssh/server/port"
 	"github.com/spf13/cobra"
 )
 
