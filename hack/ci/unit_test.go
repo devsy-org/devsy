@@ -419,6 +419,35 @@ func (s *unitSuite) TestGoTestArgs() {
 		h.runner.goTestArgs(UnitStep{Args: []string{"-race"}, Discover: true}, []string{unitPkgA}))
 }
 
+const (
+	unitGoTest    = "test"
+	unitRaceFlag  = "-race"
+	unitShortFlag = "-short"
+)
+
+func (s *unitSuite) TestGoTestArgsDropsRaceOnlyWhenAsked() {
+	h := s.harness(osDarwin, nil)
+	h.runner.noRace = true
+
+	step := UnitStep{Args: []string{unitRaceFlag, unitShortFlag}}
+	s.Equal(
+		[]string{unitGoTest, unitShortFlag, unitPkgA},
+		h.runner.goTestArgs(step, []string{unitPkgA}),
+	)
+	s.Equal([]string{unitRaceFlag, unitShortFlag}, step.Args)
+}
+
+func (s *unitSuite) TestParseUnitFlagsRace() {
+	var stderr bytes.Buffer
+	f, err := parseUnitFlags(nil, &stderr)
+	s.Require().NoError(err)
+	s.False(f.noRace)
+
+	f, err = parseUnitFlags([]string{"--race=false"}, &stderr)
+	s.Require().NoError(err)
+	s.True(f.noRace)
+}
+
 func (s *unitSuite) TestParseUnitFlags() {
 	var stderr bytes.Buffer
 	f, err := parseUnitFlags([]string{

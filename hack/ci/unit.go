@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -50,6 +51,7 @@ type unitFlags struct {
 	step         string
 	coverprofile string
 	list         bool
+	noRace       bool
 }
 
 // unitRunner runs the selected unit steps through an injected command runner.
@@ -59,6 +61,7 @@ type unitRunner struct {
 	root         string
 	env          func(string) string
 	coverprofile string
+	noRace       bool
 	stdout       io.Writer
 	stderr       io.Writer
 }
@@ -89,6 +92,7 @@ func unitCLI(args []string, stdout, stderr io.Writer) int {
 		root:         root,
 		env:          os.Getenv,
 		coverprofile: f.coverprofile,
+		noRace:       f.noRace,
 		stdout:       stdout,
 		stderr:       stderr,
 	}
@@ -108,9 +112,11 @@ func parseUnitFlags(args []string, stderr io.Writer) (unitFlags, error) {
 	fs.StringVar(&f.step, "step", "", "run only the step with this name")
 	fs.StringVar(&f.coverprofile, "coverprofile", "", "coverage profile for discovered packages")
 	fs.BoolVar(&f.list, "list", false, "print the selected step names and exit")
+	race := fs.Bool("race", true, "keep -race in the test arguments; --race=false drops it")
 	if err := fs.Parse(args); err != nil {
 		return unitFlags{}, err
 	}
+	f.noRace = !*race
 	if fs.NArg() != 0 {
 		_, _ = fmt.Fprintf(stderr, "unit: unexpected arguments: %s\n", strings.Join(fs.Args(), " "))
 		return unitFlags{}, errUnexpectedUnitArgs
@@ -145,6 +151,9 @@ func (u unitRunner) runSelected(steps []UnitStep, list bool) int {
 
 // runAll runs every step, even after a failure, and reports each failed step.
 func (u unitRunner) runAll(steps []UnitStep) int {
+	if u.noRace {
+		_, _ = fmt.Fprintln(u.stdout, "race detector off: --race=false drops -race from every step")
+	}
 	var failures []error
 	for _, step := range steps {
 		if err := u.runStep(step); err != nil {
@@ -317,8 +326,18 @@ func (u unitRunner) goTest(step UnitStep, packages []string) error {
 	return u.run(cmdGo, u.goTestArgs(step, packages)...)
 }
 
+func (u unitRunner) stepArgs(step UnitStep) []string {
+	if !u.noRace {
+		return step.Args
+	}
+	return slices.DeleteFunc(
+		slices.Clone(step.Args),
+		func(arg string) bool { return arg == "-race" },
+	)
+}
+
 func (u unitRunner) goTestArgs(step UnitStep, packages []string) []string {
-	args := append([]string{"test"}, step.Args...)
+	args := append([]string{"test"}, u.stepArgs(step)...)
 	if step.Run != "" {
 		args = append(args, "-run", step.Run)
 	}

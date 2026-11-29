@@ -43,6 +43,32 @@ type matrixUnitEntry struct {
 	UnitRunner
 	OS                 string `json:"os"`
 	TestTimeoutMinutes int    `json:"test_timeout_minutes"`
+	Race               bool   `json:"race"`
+	RaceReason         string `json:"race_reason"`
+}
+
+const (
+	raceReasonAlways = "race detector on for every run of this runner"
+	raceReasonFull   = "race detector on: not a pull request run, or the changed files are unknown"
+	raceReasonPaths  = "race detector on: the pull request changes a path listed in race_pr_paths"
+	raceReasonSkip   = "race detector off: this pull request changes no path listed in " +
+		"race_pr_paths (hack/ci/suites.yaml). Tests still run in full. The race detector " +
+		"runs on every main push and nightly run, and on a pull request that changes a " +
+		"darwin file, go.mod, hack/ci or the workflow"
+)
+
+// unitRace decides whether a unit runner uses the race detector and says why.
+func unitRace(r UnitRunner, opts selectionOptions) (bool, string) {
+	switch {
+	case len(r.RacePRPaths) == 0:
+		return true, raceReasonAlways
+	case opts.mode != selectionModePR || len(opts.changedFiles) == 0:
+		return true, raceReasonFull
+	case matchesAny(opts.changedFiles, r.RacePRPaths):
+		return true, raceReasonPaths
+	default:
+		return false, raceReasonSkip
+	}
 }
 
 // matrixBuildEntry is one CLI build job. Every build runs on Linux and cross
@@ -225,7 +251,7 @@ func matrixGroupJSON(m *Manifest, group string, opts selectionOptions) (string, 
 func matrixInclude(m *Manifest, group string, opts selectionOptions) (any, error) {
 	switch group {
 	case matrixUnitGroup:
-		return unitMatrixEntries(m), nil
+		return unitMatrixEntries(m, opts), nil
 	case matrixBuildGroup:
 		return buildMatrixEntries(m, opts), nil
 	case groupUnprivileged, groupIntegration, groupMicrosandbox:
@@ -235,13 +261,16 @@ func matrixInclude(m *Manifest, group string, opts selectionOptions) (any, error
 	}
 }
 
-func unitMatrixEntries(m *Manifest) []matrixUnitEntry {
+func unitMatrixEntries(m *Manifest, opts selectionOptions) []matrixUnitEntry {
 	entries := make([]matrixUnitEntry, 0, len(m.Unit.Runners))
 	for _, r := range m.Unit.Runners {
+		race, reason := unitRace(r, opts)
 		entries = append(entries, matrixUnitEntry{
 			UnitRunner:         r,
 			OS:                 Suite{Runner: r.Runner}.OS(),
 			TestTimeoutMinutes: r.TimeoutMinutes - r.SaveReserveMinutes,
+			Race:               race,
+			RaceReason:         reason,
 		})
 	}
 	return entries
