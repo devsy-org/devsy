@@ -12,16 +12,15 @@ type ExecLimitsSuite struct{ suite.Suite }
 func TestExecLimitsSuite(t *testing.T) { suite.Run(t, new(ExecLimitsSuite)) }
 
 func (s *ExecLimitsSuite) TestPathOverrideNeedsNoUnset() {
+	argv := []string{"true"}
+	unset := []string{"VAR"}
 	path := map[string]string{"PATH": "/nonexistent"}
-	s.NoError(CheckExec(ExecRequest{Argv: []string{"true"}, Env: path}))
-	s.NoError(CheckExec(ExecRequest{Argv: []string{"true"}, Unset: []string{"VAR"}}))
+	s.NoError(CheckExec(ExecRequest{Argv: argv, Env: path}))
+	s.NoError(CheckExec(ExecRequest{Argv: argv, Unset: unset}))
 	s.NoError(CheckExec(ExecRequest{
-		Argv: []string{"true"}, Env: map[string]string{"Path": "x"}, Unset: []string{"VAR"},
+		Argv: argv, Env: map[string]string{"Path": "x"}, Unset: unset,
 	}))
-	s.ErrorIs(
-		CheckExec(ExecRequest{Argv: []string{"true"}, Env: path, Unset: []string{"VAR"}}),
-		ErrInvalidExec,
-	)
+	s.ErrorIs(CheckExec(ExecRequest{Argv: argv, Env: path, Unset: unset}), ErrInvalidExec)
 }
 
 func (s *ExecLimitsSuite) TestTimeout() {

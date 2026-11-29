@@ -3,6 +3,7 @@ package provider
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -65,17 +66,25 @@ func checkExecEnv(req ExecRequest) error {
 	if len(req.Unset) != 0 && (strings.ContainsRune(req.Argv[0], '=') || hasPathEnv(req)) {
 		return ErrInvalidExec
 	}
-	for name, value := range req.Env {
-		if !execEnvName.MatchString(name) || strings.ContainsRune(value, 0) {
-			return ErrInvalidExec
-		}
-	}
-	for _, name := range req.Unset {
-		if !execEnvName.MatchString(name) {
-			return ErrInvalidExec
-		}
+	if !validExecEnv(req.Env) || !validExecUnset(req.Unset) {
+		return ErrInvalidExec
 	}
 	return nil
+}
+
+func validExecEnv(env map[string]string) bool {
+	for name, value := range env {
+		if !execEnvName.MatchString(name) || strings.ContainsRune(value, 0) {
+			return false
+		}
+	}
+	return true
+}
+
+func validExecUnset(names []string) bool {
+	return !slices.ContainsFunc(names, func(name string) bool {
+		return !execEnvName.MatchString(name)
+	})
 }
 
 func hasPathEnv(req ExecRequest) bool {
