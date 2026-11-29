@@ -3,6 +3,7 @@
 package channel
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -298,6 +300,82 @@ func (s *ServerSuite) TestStopDeliversWhatWasAlreadySentAndEndsIdleReaders() {
 	s.Equal(50, a)
 }
 
+type gatedSink struct {
+	entered chan struct{}
+	release chan struct{}
+	decided atomic.Bool
+	accept  bool
+	ctx     context.Context
+}
+
+func (*gatedSink) Denied(egress.Denial) {}
+
+func (g *gatedSink) Allowed(egress.Allow) bool {
+	close(g.entered)
+	select {
+	case <-g.release:
+		g.decided.Store(true)
+		return g.accept
+	case <-g.ctx.Done():
+		return false
+	}
+}
+
+type ackWriteProbe struct {
+	net.Conn
+	attempt chan bool
+	sink    *gatedSink
+}
+
+func (c *ackWriteProbe) Write(raw []byte) (int, error) {
+	c.attempt <- c.sink.decided.Load()
+	return c.Conn.Write(raw)
+}
+
+func (s *ServerSuite) TestAckWaitsForSinkVerdict() {
+	for _, accept := range []bool{true, false} {
+		s.Run(fmt.Sprintf("accepted=%t", accept), func() {
+			sink := &gatedSink{
+				entered: make(chan struct{}), release: make(chan struct{}),
+				ctx: s.T().Context(), accept: accept,
+			}
+			server, err := NewServer(sink, nil)
+			s.Require().NoError(err)
+			local, peer := net.Pipe()
+			s.T().Cleanup(func() { _ = peer.Close() })
+			s.Require().NoError(peer.SetDeadline(time.Now().Add(waitFor)))
+			probe := &ackWriteProbe{Conn: local, attempt: make(chan bool, 1), sink: sink}
+			go server.read(probe)
+
+			s.write(peer, `{"t":"allow","host":"a.example.com","port":443,"seq":1}`+"\n")
+			s.releaseSink(sink, probe.attempt)
+			raw, err := bufio.NewReader(peer).ReadBytes('\n')
+			s.Require().NoError(err)
+			s.True(<-probe.attempt, "ack was written before the verdict")
+			ev, err := Decode(raw)
+			s.Require().NoError(err)
+			s.Equal(Event{Kind: KindAck, Seq: 1, Accepted: accept}, ev)
+		})
+	}
+}
+
+func (s *ServerSuite) releaseSink(sink *gatedSink, attempt <-chan bool) {
+	s.T().Helper()
+	select {
+	case <-sink.entered:
+	case <-attempt:
+		s.FailNow("ack was written before the sink ran")
+	case <-time.After(waitFor):
+		s.FailNow("the sink was not called")
+	}
+	select {
+	case <-attempt:
+		s.FailNow("ack was written while the sink was blocked")
+	default:
+		close(sink.release)
+	}
+}
+
 func (s *ServerSuite) start() *serverEnv {
 	return startServer(s.T(), filepath.Join(s.dir, "a.sock"))
 }
@@ -320,8 +398,14 @@ func startServer(t *testing.T, path string) *serverEnv {
 
 func startServerFor(t *testing.T, path string, sink Sink) *serverEnv {
 	t.Helper()
+	return startServerWithIdle(t, path, sink, defaultIdle)
+}
+
+func startServerWithIdle(t *testing.T, path string, sink Sink, idle time.Duration) *serverEnv {
+	t.Helper()
 	srv, err := NewServer(sink, nil)
 	require.NoError(t, err)
+	srv.idle = idle
 	ln, err := Listen(path)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())

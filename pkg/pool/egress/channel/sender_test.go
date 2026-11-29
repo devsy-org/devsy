@@ -18,7 +18,10 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
-const fastRetry = 20 * time.Millisecond
+const (
+	fastRetry   = 20 * time.Millisecond
+	testNetwork = "unix"
+)
 
 var (
 	senderDeny = egress.Denial{
@@ -134,11 +137,12 @@ func (s *SenderSuite) TestAStaleConnectionIsReplacedAndTheLineIsResent() {
 type failConn struct {
 	net.Conn
 	fail *atomic.Bool
+	err  error
 }
 
 func (c failConn) Write(p []byte) (int, error) {
 	if c.fail.Load() {
-		return 0, errors.New("write failed")
+		return len(p), c.err
 	}
 	return len(p), nil
 }
@@ -155,7 +159,12 @@ func failingSender(s *SenderSuite, redialWorks bool) *Sender {
 		}
 		return nil, errors.New("dial failed")
 	}
-	conn := failConn{Conn: s.pipe(), fail: &broken}
+	writeErr := &net.OpError{
+		Op: "write", Net: testNetwork,
+		Addr: &net.UnixAddr{Name: sender.cfg.Path, Net: testNetwork},
+		Err:  errors.New(senderAllow.Host + " " + senderDeny.Host),
+	}
+	conn := failConn{Conn: s.pipe(), fail: &broken, err: writeErr}
 	s.Require().
 		True(sender.install(&senderConn{Conn: conn, done: make(chan struct{}), pending: make(map[uint64]chan bool)}))
 	sender.healthy.Store(true)
@@ -342,13 +351,31 @@ func (s *SenderSuite) TestAFailedWriteLogsTheDecisionKind() {
 			out.Reset()
 			sender := failingSender(s, false)
 			sender.cfg.Logger = slog.New(slog.NewTextHandler(&out, nil))
+			reason := connectFailed
 			if kind == kindAllow {
+				reason = writeFailed
+				sender.dialer = func(context.Context) (net.Conn, error) {
+					s.Fail("allow must never redial after attempting a write")
+					return nil, net.ErrClosed
+				}
 				s.False(sender.Allowed(senderAllow))
 			} else {
+				sender.dialer = func(context.Context) (net.Conn, error) {
+					return nil, &net.OpError{
+						Op:  "dial",
+						Net: testNetwork,
+						Addr: &net.UnixAddr{
+							Name: sender.cfg.Path,
+							Net:  testNetwork,
+						},
+						Err: net.ErrClosed,
+					}
+				}
 				sender.Denied(senderDeny)
 			}
 			line := out.String()
-			s.Contains(line, `msg="egress channel send failed" decision=`+kind)
+			s.Contains(line, `msg="egress channel send failed" decision=`+kind+` reason=`+reason)
+			s.NotContains(line, sender.cfg.Path)
 			s.NotContains(line, senderAllow.Host)
 			s.NotContains(line, senderDeny.Host)
 		})

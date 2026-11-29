@@ -4,7 +4,10 @@ package channel
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"io"
+	"log/slog"
 	"net"
 	"strings"
 	"time"
@@ -45,6 +48,7 @@ func (s *SenderSuite) TestConcurrentAllowsReceiveTheirOwnVerdicts() {
 		s.Equal(port%2 == 0, s.allowResult(result), "port %d", port)
 	}
 	s.True(sender.Healthy(), "a recorder refusal must not break the channel")
+	s.Equal(SenderStats{Sent: allows, Rejected: allows / 2}, sender.Stats())
 }
 
 func (s *SenderSuite) TestAnOutOfOrderAckFailsBothWaiters() {
@@ -85,18 +89,30 @@ func (s *SenderSuite) TestInvalidAcksFailClosed() {
 	} {
 		s.Run(name, func() {
 			sender, peer := s.startAckPeer()
+			var log bytes.Buffer
+			sender.cfg.Logger = slog.New(slog.NewTextHandler(&log, nil))
+			started := time.Now()
 			result := startAllow(sender, senderAllow)
 			s.readPeer(peer)
+			deadline := started.Add(3 * ackWait / 4)
+			s.Require().NoError(peer.conn.SetDeadline(deadline))
 			// The final byte can meet the close on an oversized frame.
 			_, _ = peer.conn.Write([]byte(raw))
+			_, err := peer.conn.Read(make([]byte, 1))
+			s.ErrorIs(err, io.EOF, "the peer must close before the ack timeout")
 			s.False(s.allowResult(result))
+			s.Less(time.Since(started), ackWait)
 			s.False(sender.Healthy())
+			s.Contains(log.String(), "level=WARN")
+			s.Contains(log.String(), "decision=allow reason=ack_protocol")
 		})
 	}
 }
 
 func (s *SenderSuite) TestAckTimeoutRefusesAndClearsPending() {
 	sender, peer := s.startAckPeer()
+	var log bytes.Buffer
+	sender.cfg.Logger = slog.New(slog.NewTextHandler(&log, nil))
 	conn := sender.current()
 	result := startAllow(sender, senderAllow)
 	ev := s.readPeer(peer)
@@ -108,6 +124,7 @@ func (s *SenderSuite) TestAckTimeoutRefusesAndClearsPending() {
 	}
 	s.False(sender.Healthy())
 	s.Empty(conn.pending)
+	s.Contains(log.String(), "decision=allow reason=ack_timeout")
 	_, err := peer.conn.Write(encodeAck(ev.Seq, true))
 	s.Error(err, "a reply after timeout cannot reach any waiter")
 }
@@ -141,11 +158,14 @@ func (s *SenderSuite) TestReconnectRefusesAnOldWaiter() {
 
 func (s *SenderSuite) TestPeerCloseRefusesPendingAllow() {
 	sender, peer := s.startAckPeer()
+	var log bytes.Buffer
+	sender.cfg.Logger = slog.New(slog.NewTextHandler(&log, nil))
 	result := startAllow(sender, senderAllow)
 	s.readPeer(peer)
 	s.Require().NoError(peer.conn.Close())
 	s.False(s.allowResult(result))
 	s.False(sender.Healthy())
+	s.Contains(log.String(), "decision=allow reason=ack_connection_lost")
 }
 
 func (s *SenderSuite) TestPendingAllowLimitRefusesWithoutSending() {

@@ -21,6 +21,12 @@ const (
 	defaultRetry = retryEvery
 	ackWait      = time.Second
 	maxPending   = 4096
+
+	connectFailed     = "connect_failed"
+	writeFailed       = "write_failed"
+	ackTimeout        = "ack_timeout"
+	ackConnectionLost = "ack_connection_lost"
+	ackProtocol       = "ack_protocol"
 )
 
 // SenderStats counts what a Sender did with decisions.
@@ -30,6 +36,8 @@ type SenderStats struct {
 	// Dropped counts decisions not delivered: a failed send, a send while
 	// unhealthy, or a decision that cannot be encoded.
 	Dropped int
+	// Rejected counts explicit refusals from the pool recorder.
+	Rejected int
 }
 
 // SenderConfig sets a Sender.
@@ -68,6 +76,7 @@ type senderConn struct {
 	sent    uint64
 	replied uint64
 	readEOF bool
+	badAck  bool
 }
 
 var _ egress.Recorder = (*Sender)(nil)
@@ -126,8 +135,8 @@ func (s *Sender) Denied(d egress.Denial) {
 		s.drop(kindDeny, nil)
 		return
 	}
-	if err := s.writeDenial(conn, raw); err != nil {
-		s.sendFailed(kindDeny, err)
+	if reason := s.writeDenial(conn, raw); reason != "" {
+		s.sendFailed(kindDeny, reason)
 		return
 	}
 	s.countSent()
@@ -144,10 +153,10 @@ func (s *Sender) Allowed(a egress.Allow) bool {
 	defer cancel()
 	if !s.takeWriter(ctx) {
 		s.fail(conn)
-		s.drop(kindAllow, nil)
+		s.sendFailed(kindAllow, ackFailure(ctx, conn))
 		return false
 	}
-	reply := s.sendAllow(ctx, conn, a)
+	conn, reply := s.sendAllow(ctx, conn, a)
 	s.releaseWriter()
 	return reply != nil && s.waitAck(ctx, conn, reply)
 }
@@ -172,59 +181,88 @@ func (s *Sender) Run(ctx context.Context) error {
 	return nil
 }
 
-func (s *Sender) writeDenial(conn *senderConn, raw []byte) error {
+func (s *Sender) writeDenial(conn *senderConn, raw []byte) string {
 	if err := writeLine(conn, raw, time.Now().Add(writeWait)); err == nil {
-		return nil
+		return ""
 	}
 	s.fail(conn)
-	// Denials retain the retry on a stale connection. An allow is never
-	// resent because the recorder may have counted it before the write failed.
 	conn, err := s.connect(s.stop)
 	if err != nil {
-		return err
+		return connectFailed
 	}
-	if err = writeLine(conn, raw, time.Now().Add(writeWait)); err != nil {
+	if err := writeLine(conn, raw, time.Now().Add(writeWait)); err != nil {
 		s.fail(conn)
+		return writeFailed
 	}
-	return err
+	return ""
 }
 
-func (s *Sender) sendAllow(ctx context.Context, conn *senderConn, a egress.Allow) <-chan bool {
+type allowWrite struct {
+	raw   []byte
+	reply <-chan bool
+}
+
+func (s *Sender) sendAllow(
+	ctx context.Context,
+	conn *senderConn,
+	a egress.Allow,
+) (*senderConn, <-chan bool) {
+	write, stale := s.prepareAllow(conn, a)
+	if stale {
+		replacement, err := s.connect(ctx)
+		if err != nil {
+			s.sendFailed(kindAllow, connectFailed)
+			return nil, nil
+		}
+		conn = replacement
+		write, stale = s.prepareAllow(conn, a)
+		if stale {
+			s.sendFailed(kindAllow, ackConnectionLost)
+			return nil, nil
+		}
+	}
+	if write.reply == nil {
+		return nil, nil
+	}
+	deadline, _ := ctx.Deadline()
+	// A failed write can already have reached the recorder. Never resend it.
+	if err := writeLine(conn, write.raw, deadline); err != nil {
+		s.fail(conn)
+		s.sendFailed(kindAllow, writeFailed)
+		return nil, nil
+	}
+	s.countSent()
+	return conn, write.reply
+}
+
+func (s *Sender) prepareAllow(conn *senderConn, a egress.Allow) (allowWrite, bool) {
 	seq := conn.sent + 1
 	raw, err := EncodeAllow(a, seq)
 	if err != nil {
 		s.drop(kindAllow, err)
-		return nil
+		return allowWrite{}, false
 	}
-	reply := s.queue(conn, seq)
-	if reply == nil {
+	reply, stale := s.queue(conn, seq)
+	if reply == nil && !stale {
 		s.drop(kindAllow, nil)
-		return nil
 	}
-	deadline, _ := ctx.Deadline()
-	if err := writeLine(conn, raw, deadline); err != nil {
-		s.fail(conn)
-		s.sendFailed(kindAllow, err)
-		return nil
-	}
-	s.countSent()
-	return reply
+	return allowWrite{raw: raw, reply: reply}, stale
 }
 
-func (s *Sender) queue(conn *senderConn, seq uint64) <-chan bool {
+func (s *Sender) queue(conn *senderConn, seq uint64) (<-chan bool, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.conn != conn || len(conn.pending) >= maxPending {
-		return nil
+		return nil, false
 	}
 	if conn.readEOF {
 		s.closeLocked()
-		return nil
+		return nil, true
 	}
 	reply := make(chan bool, 1)
 	conn.sent = seq
 	conn.pending[seq] = reply
-	return reply
+	return reply, false
 }
 
 func (s *Sender) waitAck(ctx context.Context, conn *senderConn, reply <-chan bool) bool {
@@ -238,8 +276,22 @@ func (s *Sender) waitAck(ctx context.Context, conn *senderConn, reply <-chan boo
 	case <-ctx.Done():
 	}
 	s.fail(conn)
-	s.bumpDropped()
+	s.sendFailed(kindAllow, ackFailure(ctx, conn))
 	return false
+}
+
+func ackFailure(ctx context.Context, conn *senderConn) string {
+	select {
+	case <-conn.done:
+		if conn.badAck {
+			return ackProtocol
+		}
+	default:
+	}
+	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		return ackTimeout
+	}
+	return ackConnectionLost
 }
 
 func (s *Sender) reconnect(ctx context.Context) {
@@ -265,18 +317,30 @@ func (s *Sender) connect(ctx context.Context) (*senderConn, error) {
 		_ = conn.Close()
 		return nil, net.ErrClosed
 	}
-	if err := writeLine(conn, encodeReady(), time.Now().Add(writeWait)); err != nil {
+	if err := writeLine(conn, encodeReady(), readyDeadline(ctx)); err != nil {
 		s.fail(conn)
 		return nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.conn != conn || s.stop.Err() != nil {
+	if s.conn != conn {
+		return nil, net.ErrClosed
+	}
+	if ctx.Err() != nil || s.stop.Err() != nil {
+		s.closeLocked()
 		return nil, net.ErrClosed
 	}
 	s.healthy.Store(true)
 	go s.readAcks(conn)
 	return conn, nil
+}
+
+func readyDeadline(ctx context.Context) time.Time {
+	deadline := time.Now().Add(writeWait)
+	if limit, ok := ctx.Deadline(); ok && limit.Before(deadline) {
+		return limit
+	}
+	return deadline
 }
 
 func (s *Sender) install(conn *senderConn) bool {
@@ -293,6 +357,9 @@ func (s *Sender) install(conn *senderConn) bool {
 func (s *Sender) dial(ctx context.Context) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, dialWait)
 	defer cancel()
+	if s.stop.Err() != nil || ctx.Err() != nil {
+		return nil, net.ErrClosed
+	}
 	if s.dialer != nil {
 		return s.dialer(ctx)
 	}
@@ -328,16 +395,12 @@ func (s *Sender) readAcks(conn *senderConn) {
 	for {
 		raw, err := r.ReadSlice('\n')
 		if err != nil {
-			if len(raw) == 0 && errors.Is(err, io.EOF) {
-				s.readEOF(conn)
-			} else {
-				s.fail(conn)
-			}
+			s.readFailed(conn, raw, err)
 			return
 		}
 		ev, err := Decode(raw)
 		if err != nil || !s.deliverAck(conn, ev) {
-			s.fail(conn)
+			s.failProtocol(conn)
 			return
 		}
 	}
@@ -355,15 +418,38 @@ func (s *Sender) deliverAck(conn *senderConn, ev Event) bool {
 	}
 	delete(conn.pending, ev.Seq)
 	conn.replied = ev.Seq
+	if !ev.Accepted {
+		s.stats.Rejected++
+	}
 	reply <- ev.Accepted
 	return true
+}
+
+func (s *Sender) readFailed(conn *senderConn, raw []byte, err error) {
+	switch {
+	case errors.Is(err, bufio.ErrBufferFull), len(raw) != 0:
+		s.failProtocol(conn)
+	case errors.Is(err, io.EOF):
+		s.readEOF(conn)
+	default:
+		s.fail(conn)
+	}
+}
+
+func (s *Sender) failProtocol(conn *senderConn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conn == conn {
+		conn.badAck = true
+		s.closeLocked()
+	}
 }
 
 func (s *Sender) readEOF(conn *senderConn) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	conn.readEOF = true
-	// Keep an idle socket around for the denial path's stale-write retry.
+	// A normal idle close can be recovered before the next decision.
 	if s.conn == conn && len(conn.pending) != 0 {
 		s.closeLocked()
 	}
@@ -399,9 +485,9 @@ func (s *Sender) bumpDropped() {
 	s.stats.Dropped++
 }
 
-func (s *Sender) sendFailed(kind string, err error) {
+func (s *Sender) sendFailed(kind, reason string) {
 	s.bumpDropped()
-	s.cfg.Logger.Warn("egress channel send failed", "decision", kind, "error", err.Error())
+	s.cfg.Logger.Warn("egress channel send failed", "decision", kind, "reason", reason)
 }
 
 func (s *Sender) drop(kind string, encodeErr error) {
