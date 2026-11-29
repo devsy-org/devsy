@@ -27,8 +27,11 @@ type SessionChannel interface {
 }
 
 // Run starts an enforced session and runs job after the ready event is
-// committed. A repeat key only returns its admission. When a new admission
-// cannot be promoted immediately, Run ends it and returns session.ErrPoolFull.
+// committed. Run promotes a queued admission even if it is Existing. It
+// returns other Existing admissions without running the job; callers must
+// inspect Session.State, which can include failed or deleted.
+// When a queued admission cannot be promoted immediately, Run ends it and
+// returns session.ErrPoolFull.
 // The spawn spec must supply the immutable workspace image ID in Image.
 func (e *Engine) Run(
 	ctx context.Context, key string, job func(context.Context, string) error,
@@ -38,15 +41,16 @@ func (e *Engine) Run(
 			"run requires channels, a spawn spec builder and a job",
 		)
 	}
-	adm, ch, runErr := e.startRun(ctx, key)
-	if adm.Session.ID == "" || adm.Existing {
+	start, runErr := e.startRun(ctx, key)
+	adm := start.admission
+	if !start.shouldEnd {
 		return adm, runErr
 	}
 	if runErr == nil && ctx.Err() == nil {
 		runErr = job(ctx, adm.Session.ID)
 	}
 	reason, runErr := runOutcome(ctx, runErr)
-	cur, endErr := e.endSession(ctx, adm.Session.ID, reason, ch)
+	cur, endErr := e.endSession(ctx, adm.Session.ID, reason, start.channel)
 	if cur.ID != "" {
 		adm.Session = cur
 	}
@@ -67,36 +71,41 @@ func runOutcome(ctx context.Context, err error) (EndReason, error) {
 	return EndCompleted, nil
 }
 
-func (e *Engine) startRun(
-	ctx context.Context,
-	key string,
-) (session.Admission, SessionChannel, error) {
+type runStart struct {
+	admission session.Admission
+	channel   SessionChannel
+	shouldEnd bool
+}
+
+func (e *Engine) startRun(ctx context.Context, key string) (runStart, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	adm, err := e.store.Admit(key)
 	if err != nil {
-		return session.Admission{}, nil, err
+		return runStart{}, err
 	}
 	if adm.Session.Pool != e.pool {
-		return session.Admission{}, nil, ErrForeignPool
+		return runStart{}, ErrForeignPool
 	}
-	if adm.Existing {
-		return adm, nil, nil
+	start := runStart{admission: adm}
+	if adm.Existing && adm.Session.State != session.StateQueued {
+		return start, nil
 	}
+	start.shouldEnd = true
 	if err := ctx.Err(); err != nil {
-		return adm, nil, err
+		return start, err
 	}
 	cur, err := e.promoteRun(adm.Session)
 	if err != nil {
-		return adm, nil, err
+		return start, err
 	}
-	adm.Session = cur
-	ch, err := e.channels.Open(cur)
+	start.admission.Session = cur
+	start.channel, err = e.channels.Open(cur)
 	if err != nil {
-		return adm, ch, err
+		return start, err
 	}
-	adm.Session, err = e.startWorkspace(ctx, cur, ch)
-	return adm, ch, err
+	start.admission.Session, err = e.startWorkspace(ctx, cur, start.channel)
+	return start, err
 }
 
 func (e *Engine) promoteRun(admitted session.Session) (session.Session, error) {
@@ -196,9 +205,8 @@ func (e *Engine) endSession(
 	defer cancel()
 	if err == nil {
 		cur, err = e.attemptReclaim(cleanup, cur)
-	}
-	if cur.ID == "" && !errors.Is(err, ErrForeignPool) {
-		// Even when the end cannot be committed, the workspace must stop.
+	} else if errors.Is(err, ErrAuditFailed) {
+		// An audit outage must not leave the workspace running.
 		if out := e.removeResources(cleanup, id); out.result != resultDeleted {
 			err = errors.Join(err, ErrReclaimIncomplete)
 		}

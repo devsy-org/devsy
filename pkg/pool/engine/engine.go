@@ -74,7 +74,9 @@ type Store interface {
 
 // Config wires an Engine. Now defaults to time.Now. The engine holds its mutex
 // across store, channel, spec builder, provider and audit calls, so none of
-// them may call back into the same Engine. Run requires Channels and SpawnSpec.
+// them may call back into the same Engine. A provider must return promptly
+// once its context is canceled or every other call on the Engine waits behind
+// it. Run requires Channels and SpawnSpec.
 type Config struct {
 	Pool      string
 	Store     Store

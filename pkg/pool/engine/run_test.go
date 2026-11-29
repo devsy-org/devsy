@@ -22,6 +22,7 @@ const (
 
 	stepOpen     = "Open"
 	stepClose    = "Close"
+	stepJob      = "Job"
 	stepReclaim  = "Reclaim"
 	stepSpawn    = "Spawn"
 	stepStart    = "Start"
@@ -118,6 +119,40 @@ type runFixture struct {
 	auditor  *runAuditor
 }
 
+func (s *EngineSuite) TestRunPromotesExistingQueuedAdmission() {
+	f := s.setupRun()
+	queued, err := s.store.Admit(runKey)
+	s.Require().NoError(err)
+	s.Require().Equal(session.StateQueued, queued.Session.State)
+	jobs := 0
+	adm, err := f.eng.Run(s.T().Context(), runKey, func(_ context.Context, id string) error {
+		jobs++
+		s.Equal(queued.Session.ID, id)
+		s.Equal(session.StateBusy, s.load(id).State)
+		return nil
+	})
+	s.Require().NoError(err)
+	s.True(adm.Existing)
+	s.Equal(queued.Session.ID, adm.Session.ID)
+	s.Equal(session.StateDeleted, adm.Session.State)
+	s.Equal(1, jobs)
+	s.Equal(newRunOrders().started, f.channels.log)
+}
+
+func (s *EngineSuite) TestRunDoesNotReclaimWhenSessionCannotEnd() {
+	f := s.setupRun()
+	adm, err := f.eng.Run(s.T().Context(), runKey, func(_ context.Context, id string) error {
+		_, err := f.eng.BeginReclaim(id, EndTTL)
+		s.Require().NoError(err)
+		return nil
+	})
+	s.Require().ErrorIs(err, ErrNotEndable)
+	s.Equal(session.StateReclaiming, s.load(adm.Session.ID).State)
+	s.NotEmpty(s.fake.Snapshot())
+	s.Equal([]string{stepOpen, stepSpawn, stepStart, stepWait, stepClose}, f.channels.log)
+	s.Equal(1, f.auditor.endWrites)
+}
+
 func (s *EngineSuite) setupRun() runFixture {
 	ch := new(runChannels)
 	p := &runProvider{Fake: s.fake, wait: ch.Wait, channels: ch}
@@ -141,6 +176,7 @@ type runCase struct {
 	configure  func(runFixture)
 	jobErr     error
 	cancelJob  bool
+	cancelAt   providertest.Method
 	wantErr    error
 	reason     EndReason
 	order      []string
@@ -167,20 +203,34 @@ func newRunOrders() runOrders {
 			stepSpawn,
 			stepStart,
 			stepWait,
-			"Job",
+			stepJob,
 			stepReclaim,
 			stepClose,
 		},
 		started:    []string{stepOpen, stepSpawn, stepStart, stepWait, stepReclaim, stepClose},
 		end:        end,
 		withPolicy: append([]string{auditPolicy}, end...),
-		ready:      append([]string{auditPolicy, "session.ready"}, end...),
+		ready:      append([]string{auditPolicy, envelope.AuditSessionReady}, end...),
 	}
 }
 
 func runEndCases() []runCase {
 	o := newRunOrders()
-	return slices.Concat(runJobCases(o), runStartCases(o), runAuditCases(o))
+	return slices.Concat(runJobCases(o), runStartCases(o), runAuditCases(o), runCancelCases(o))
+}
+
+func runCancelCases(o runOrders) []runCase {
+	return []runCase{
+		{
+			name: "cancel during spawn", cancelAt: providertest.MethodSpawn,
+			wantErr: context.Canceled, reason: EndInterrupted,
+			order: []string{stepOpen, stepSpawn, stepReclaim, stepClose}, audit: o.end,
+		},
+		{
+			name: "cancel during start", cancelAt: providertest.MethodStart,
+			wantErr: context.Canceled, reason: EndInterrupted, order: o.started, audit: o.end,
+		},
+	}
 }
 
 func runJobCases(o runOrders) []runCase {
@@ -284,8 +334,13 @@ func (s *EngineSuite) checkRunCase(tc runCase) {
 	}
 	ctx, cancel := context.WithCancel(s.T().Context())
 	defer cancel()
+	f.provider.SetHook(func(_ context.Context, call providertest.Call) {
+		if call.Method == tc.cancelAt {
+			cancel()
+		}
+	})
 	adm, err := f.eng.Run(ctx, runKey, func(jobCtx context.Context, id string) error {
-		f.channels.log = append(f.channels.log, "Job")
+		f.channels.log = append(f.channels.log, stepJob)
 		s.Equal(ctx, jobCtx)
 		s.Equal(session.StateBusy, s.load(id).State)
 		s.True(s.fake.Started(testPool, id))
@@ -344,6 +399,7 @@ func (s *EngineSuite) TestRunReclaimRetryDoesNotWriteAnotherEnd() {
 	adm, err := f.eng.Run(ctx, runKey, func(context.Context, string) error { return nil })
 	s.Require().ErrorIs(err, ErrReclaimIncomplete)
 	s.Equal(session.StateReclaiming, adm.Session.State)
+	s.Equal(1, f.auditor.endWrites)
 	s.NotEmpty(s.fake.Snapshot())
 	s.Equal(
 		[]string{stepOpen, stepSpawn, stepStart, stepWait, stepReclaim, stepClose},
@@ -354,12 +410,14 @@ func (s *EngineSuite) TestRunReclaimRetryDoesNotWriteAnotherEnd() {
 	s.Require().NoError(err)
 	s.Equal(session.StateDeleted, got.State)
 	s.Equal(2, got.Attempts)
+	s.Equal(1, f.auditor.endWrites)
+	s.Equal(append(newRunOrders().started, stepReclaim), f.channels.log)
 	s.Empty(s.fake.Snapshot())
 	s.checkRunAudit(got.ID, runCase{
 		reason: EndCompleted,
 		audit: []string{
 			auditPolicy,
-			"session.ready",
+			envelope.AuditSessionReady,
 			auditEnd,
 			eventReclaim,
 			eventReclaim,

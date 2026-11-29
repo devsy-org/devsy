@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -35,9 +36,7 @@ func TestRealEgressEngineStopOrder(t *testing.T) {
 	t.Run("denials survive stop", func(t *testing.T) {
 		h := newRealDocker(t)
 		f := newRealEngine(t, h, image)
-		tag := h.buildWorkspaceImage(t, "devsy-pool-stop-test:"+f.pool,
-			"FROM "+curlImage+"\nENTRYPOINT [\"/bin/sleep\"]\nCMD [\"300\"]\n")
-		f.spec.Image = h.must(t, nounImage, verbImageInspect, flagFormat, "{{.Id}}", "--", tag)
+		f.useWorkspaceImage(t, h)
 		traffic := newRealDenyTraffic()
 		adm, err := f.run(t, func(ctx context.Context, id string) error {
 			f.beforeReclaim = func(_ context.Context, sessionID string) error {
@@ -54,14 +53,14 @@ func TestRealEgressEngineStopOrder(t *testing.T) {
 	t.Run("refused start is clean", func(t *testing.T) {
 		h := newRealDocker(t)
 		f := newRealEngine(t, h, image)
-		f.spec.Image = "sha256:" + strings.Repeat("0", 64)
+		f.useWorkspaceImage(t, h)
+		f.joinForeignContainer(t, h)
 		called := false
 		adm, err := f.run(t, func(context.Context, string) error {
 			called = true
 			return nil
 		})
 		require.ErrorIs(t, err, provider.ErrPolicyFailed)
-		require.ErrorContains(t, err, "Image")
 		require.False(t, called)
 		f.requireClean(t, h, adm)
 	})
@@ -78,6 +77,7 @@ type realEngine struct {
 	channel       *channel.Channel
 	recorder      *events.Recorder
 	beforeReclaim func(context.Context, string) error
+	afterSpawn    func(provider.Spec)
 	trafficErr    error
 	reclaimed     bool
 }
@@ -150,6 +150,16 @@ func (f *realEngine) Close() error {
 	return err
 }
 
+func (f *realEngine) Spawn(ctx context.Context, spec provider.Spec) error {
+	if err := f.Provider.Spawn(ctx, spec); err != nil {
+		return err
+	}
+	if f.afterSpawn != nil {
+		f.afterSpawn(spec)
+	}
+	return nil
+}
+
 func (f *realEngine) Reclaim(ctx context.Context, pool, id string) error {
 	if f.beforeReclaim != nil {
 		f.trafficErr = f.beforeReclaim(ctx, id)
@@ -174,6 +184,35 @@ func (f *realEngine) run(
 		t.Cleanup(func() { require.NoError(t, f.channel.Close()) })
 	}
 	return adm, err
+}
+
+func (f *realEngine) useWorkspaceImage(t *testing.T, h *realDocker) {
+	t.Helper()
+	tag := h.buildWorkspaceImage(t, "devsy-pool-stop-test:"+f.pool,
+		"FROM "+curlImage+"\nENTRYPOINT [\"/bin/sleep\"]\nCMD [\"300\"]\n")
+	f.spec.Image = h.must(t, nounImage, verbImageInspect, flagFormat, "{{.Id}}", "--", tag)
+}
+
+// joinForeignContainer attaches a container the provider did not create to the
+// session network between Spawn and Start, so Start refuses the session. The
+// container is removed just before Reclaim because Docker cannot remove a
+// network that still has an endpoint.
+func (f *realEngine) joinForeignContainer(t *testing.T, h *realDocker) {
+	t.Helper()
+	f.afterSpawn = func(spec provider.Spec) {
+		network := realNetworkID(t, f.Provider, spec)
+		foreign := h.must(t, nounContainer, verbCreate, flagNetwork, network,
+			"--", testImage, "sleep", "300")
+		remove := func() {
+			_, _ = h.run(t, time.Minute, nounContainer, "rm", flagForce, "--", foreign)
+		}
+		t.Cleanup(remove)
+		h.must(t, nounContainer, verbStart, "--", foreign)
+		f.beforeReclaim = func(context.Context, string) error {
+			remove()
+			return nil
+		}
+	}
 }
 
 func (f *realEngine) requireClean(t *testing.T, h *realDocker, adm session.Admission) {
@@ -209,11 +248,12 @@ func (f *realEngine) requireDenials(t *testing.T, id string, want []json.Number)
 const realDenyMinimum = 8
 
 type realDenyTraffic struct {
-	ready chan struct{}
-	stop  chan struct{}
-	done  chan struct{}
-	ports []json.Number
-	err   error
+	ready    chan struct{}
+	stop     chan struct{}
+	stopOnce sync.Once
+	done     chan struct{}
+	ports    []json.Number
+	err      error
 }
 
 func newRealDenyTraffic() *realDenyTraffic {
@@ -280,7 +320,7 @@ func realEngineCurlDeny(ctx context.Context, workspace, port string) error {
 
 func (d *realDenyTraffic) stopBeforeReclaim(h *realDocker, t *testing.T, id string) error {
 	// Count only sends before Docker Reclaim starts, including the last in-flight curl.
-	close(d.stop)
+	d.stopOnce.Do(func() { close(d.stop) })
 	<-d.done
 	// A 403 follows the send attempt. Check the sidecar did not report a failed send.
 	logs, err := h.run(t, 10*time.Second, nounContainer, "logs", "--", resourcePrefix+id+"-sidecar")
