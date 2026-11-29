@@ -98,6 +98,7 @@ func (h *realDocker) assertConnectTopology(t *testing.T, p *Provider, spec provi
 		"{{len .Containers}}", "--", resourcePrefix+spec.Session))
 	routes := h.must(t, nounContainer, "exec", "--", workspace, "ip", "route")
 	require.NotContains(t, routes, "default", "workspace must have no default route")
+	h.assertExternalLookupFails(t, workspace)
 	state := h.workspaceState(t, spec.Session)
 	require.True(t, state.Running)
 	require.NoError(t, p.Start(t.Context(), spec.Pool, spec.Session))

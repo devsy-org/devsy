@@ -49,16 +49,29 @@ func (h *realDocker) assertNoExternalDNS(t *testing.T, workspace string) {
 	if os.Getenv(requireNative) == "1" {
 		require.True(t, h.nativeLinux(t), "native Linux Docker daemon required")
 	}
-	out, err := h.run(t, time.Minute, nounContainer, "exec", "--", workspace, "sh", "-c", `
-		nslookup -type=A -timeout=2 -retry=1 pool-peer 2>&1
-		echo "peer_rc=$?"
-		nslookup -type=A -timeout=2 -retry=1 example.com 2>&1
-		echo "external_rc=$?"
-	`)
+	// The trailing dot stops the host's search domain from being appended.
+	out, err := h.run(t, time.Minute, nounContainer, "exec", "--", workspace, "sh", "-c",
+		`nslookup -type=A -timeout=2 -retry=1 pool-peer. 2>&1; echo "rc=$?"`)
 	require.NoError(t, err, out)
-	require.Contains(t, out, "peer_rc=0", out)
-	require.NotContains(t, out, "external_rc=0", out)
-	t.Logf("isolated workspace resolved its peer but not example.com: %s", out)
+	require.Contains(t, out, "rc=0", out)
+	h.assertExternalLookupFails(t, workspace)
+	control := h.startHTTPProbe(t, "bridge", "", 48376)
+	out, err = h.run(t, time.Minute, nounContainer, "exec", "--", control,
+		"nslookup", "-type=A", "-timeout=2", "-retry=1", "example.com")
+	if os.Getenv(requireNative) == "1" {
+		require.NoError(t, err, "a default bridge workspace must resolve external names: %s", out)
+	}
+	t.Logf("external lookup control (default bridge): err=%v", err)
+}
+
+func (h *realDocker) assertExternalLookupFails(t *testing.T, workspace string) {
+	t.Helper()
+	out, err := h.run(t, time.Minute, nounContainer, "exec", "--", workspace, "sh", "-c",
+		`nslookup -type=A -timeout=2 -retry=1 example.com 2>&1; echo "rc=$?"`)
+	require.NoError(t, err, out)
+	require.Regexp(t, `SERVFAIL|REFUSED`, out, "the resolver must answer with a failure")
+	require.NotContains(t, out, "rc=0", out)
+	t.Logf("isolated workspace cannot resolve example.com: %s", out)
 }
 
 func (h *realDocker) assertNoHostNeighbor(
