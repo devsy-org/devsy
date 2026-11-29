@@ -70,10 +70,17 @@ func alphanumericRun(text string) int {
 	return length
 }
 
-// A Slack app token reads xapp-<digit>-, which xapp-defaults does not.
+// A Slack app token reads xapp-<digits>-, which xapp-defaults does not.
 func slackAppToken(text string) bool {
-	return len(text) > 7 && strings.HasPrefix(text, "xapp-") &&
-		text[5] >= '0' && text[5] <= '9' && text[6] == '-'
+	rest, found := strings.CutPrefix(text, "xapp-")
+	if !found {
+		return false
+	}
+	digits := 0
+	for digits < len(rest) && rest[digits] >= '0' && rest[digits] <= '9' {
+		digits++
+	}
+	return digits > 0 && len(rest) > digits+1 && rest[digits] == '-'
 }
 
 // Prefixes of AWS access key and principal IDs.

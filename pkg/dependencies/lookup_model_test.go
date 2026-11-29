@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -134,6 +135,23 @@ func (s *lookupModelSuite) TestRelativePathsDropCurrentDirectoryComponents() {
 	got, ok := windows.absolute(`.\tools/./docker.exe`)
 	s.True(ok)
 	s.Equal(windowsRoot+`\tools/docker.exe`, got)
+}
+
+func (s *lookupModelSuite) TestBareDotPathsJoinAsTheWorkingDirectory() {
+	separator := string(filepath.Separator)
+	environment := s.environment(nil)
+	for _, path := range []string{".", "." + separator, "." + separator + "." + separator} {
+		got, ok := environment.absolute(path)
+		s.True(ok, path)
+		s.Equal(s.root+separator, got, path)
+		s.False(environment.indirectLauncher(got), path)
+	}
+	windows := s.windowsEnvironment(nil)
+	_, ok := windows.absolute(`.\C:foo`)
+	s.False(ok)
+	got, ok := windows.absolute(`.\.\\host\share`)
+	s.True(ok)
+	s.True(strings.HasPrefix(got, windowsRoot+`\`))
 }
 
 func (s *lookupModelSuite) TestExplicitRelativeDotPathIsNotAnIndirectLauncher() {
