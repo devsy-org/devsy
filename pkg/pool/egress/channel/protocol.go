@@ -4,6 +4,10 @@
 // set of fields, and the pool checks every value again, so a bad sidecar can
 // send the pool nothing but well-formed decisions.
 //
+// The pool replies to each allow with an acknowledgement after the sink
+// decides. Replies echo the allow's sequence number in wire order and
+// carry an accept or reject verdict. Deny and ready have no reply.
+//
 // The socket is for the sidecar only. Never mount it into the agent's
 // container: whoever can connect can send decisions for the session.
 package channel
@@ -29,6 +33,9 @@ const (
 	kindDeny  = "deny"
 	kindAllow = "allow"
 	kindReady = "ready"
+	kindAck   = "ack"
+	accept    = "accept"
+	reject    = "reject"
 )
 
 // Kind says what a line reports.
@@ -41,14 +48,18 @@ const (
 	KindAllow
 	// KindReady says the sidecar's proxy is listening.
 	KindReady
+	// KindAck is the pool's verdict on an allow.
+	KindAck
 )
 
-// Event is one decoded line. Denial is set for KindDeny and Allow for
-// KindAllow.
+// Event is one decoded line. Allow and ack carry Seq, and only ack carries
+// Accepted.
 type Event struct {
-	Kind   Kind
-	Denial egress.Denial
-	Allow  egress.Allow
+	Kind     Kind
+	Denial   egress.Denial
+	Allow    egress.Allow
+	Seq      uint64
+	Accepted bool
 }
 
 var (
@@ -64,6 +75,8 @@ type line struct {
 	Reason   string `json:"reason,omitempty"`
 	Peer     string `json:"peer,omitempty"`
 	Rule     *int   `json:"rule,omitempty"`
+	Seq      uint64 `json:"seq,omitempty"`
+	Verdict  string `json:"verdict,omitempty"`
 }
 
 // EncodeDenial returns the line for a refusal, newline included. A host the
@@ -80,15 +93,28 @@ func EncodeDenial(d egress.Denial) ([]byte, error) {
 
 // EncodeAllow returns the line for an allowed tunnel, newline included.
 func EncodeAllow(a egress.Allow) ([]byte, error) {
+	return encodeAllow(a, 0)
+}
+
+func encodeAllow(a egress.Allow, seq uint64) ([]byte, error) {
 	if a.Port < 1 || a.Port > maxPort {
 		return nil, errUnencodable
 	}
-	l := line{Kind: kindAllow, Port: a.Port}
+	l := line{Kind: kindAllow, Port: a.Port, Seq: seq}
 	l.Host, l.Redacted = hostFields(a.Target)
 	if index, ok := a.Rule.Index(); ok && index >= 0 && index <= MaxRule {
 		l.Rule = &index
 	}
 	return marshal(l)
+}
+
+func encodeAck(seq uint64, accepted bool) []byte {
+	verdict := reject
+	if accepted {
+		verdict = accept
+	}
+	out, _ := marshal(line{Kind: kindAck, Seq: seq, Verdict: verdict})
+	return out
 }
 
 func encodeReady() []byte {
@@ -150,6 +176,8 @@ func decodeLine(l line) (Event, error) {
 		return decodeDeny(l)
 	case kindAllow:
 		return decodeAllow(l)
+	case kindAck:
+		return decodeAck(l)
 	case kindReady:
 		if l != (line{Kind: kindReady}) {
 			return Event{}, errInvalid
@@ -162,7 +190,7 @@ func decodeLine(l line) (Event, error) {
 func decodeDeny(l line) (Event, error) {
 	target, ok := decodeTarget(l, 0)
 	reason := egress.Reason(l.Reason)
-	if !ok || l.Rule != nil || !reason.Valid() {
+	if !ok || l.Rule != nil || !reason.Valid() || l.Seq != 0 || l.Verdict != "" {
 		return Event{}, errInvalid
 	}
 	d := egress.Denial{Target: target, Reason: reason}
@@ -178,7 +206,7 @@ func decodeDeny(l line) (Event, error) {
 
 func decodeAllow(l line) (Event, error) {
 	target, ok := decodeTarget(l, 1)
-	if !ok || l.Reason != "" || l.Peer != "" {
+	if !ok || l.Reason != "" || l.Peer != "" || l.Verdict != "" {
 		return Event{}, errInvalid
 	}
 	a := egress.Allow{Target: target}
@@ -188,7 +216,17 @@ func decodeAllow(l line) (Event, error) {
 		}
 		a.Rule = egress.RuleAt(*l.Rule)
 	}
-	return Event{Kind: KindAllow, Allow: a}, nil
+	return Event{Kind: KindAllow, Allow: a, Seq: l.Seq}, nil
+}
+
+func decodeAck(l line) (Event, error) {
+	if l.Seq == 0 || (l.Verdict != accept && l.Verdict != reject) {
+		return Event{}, errInvalid
+	}
+	if l != (line{Kind: kindAck, Seq: l.Seq, Verdict: l.Verdict}) {
+		return Event{}, errInvalid
+	}
+	return Event{Kind: KindAck, Seq: l.Seq, Accepted: l.Verdict == accept}, nil
 }
 
 func decodeTarget(l line, minPort int) (egress.Target, bool) {

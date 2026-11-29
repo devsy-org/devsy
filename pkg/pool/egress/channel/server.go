@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -33,8 +34,7 @@ const (
 // Sink.
 type Sink interface {
 	Denied(egress.Denial)
-	// Allowed reports whether the decision was counted. The server does not
-	// act on it.
+	// Allowed reports whether the decision was counted.
 	Allowed(egress.Allow) bool
 }
 
@@ -196,7 +196,9 @@ func (s *Server) read(conn net.Conn) {
 		raw, err := r.ReadSlice('\n')
 		switch {
 		case err == nil:
-			s.dispatch(raw)
+			if err := s.dispatch(conn, raw); err != nil {
+				return
+			}
 		case errors.Is(err, bufio.ErrBufferFull):
 			s.count(func(st *ServerStats) { st.Oversized++ })
 			skipLine(r)
@@ -226,20 +228,37 @@ func skipLine(r *bufio.Reader) {
 	}
 }
 
-func (s *Server) dispatch(raw []byte) {
+func (s *Server) dispatch(conn net.Conn, raw []byte) error {
 	ev, err := Decode(raw)
-	if err != nil {
+	if err != nil || ev.Kind == KindAck {
 		s.count(func(st *ServerStats) { st.Invalid++ })
-		return
+		return nil
 	}
 	switch ev.Kind {
 	case KindReady:
 		s.once.Do(func() { close(s.ready) })
-		return
+		return nil
 	case KindDeny:
 		s.sink.Denied(ev.Denial)
 	case KindAllow:
-		_ = s.sink.Allowed(ev.Allow)
+		accepted := s.sink.Allowed(ev.Allow)
+		s.count(func(st *ServerStats) { st.Events++ })
+		if ev.Seq != 0 {
+			return writeLine(conn, encodeAck(ev.Seq, accepted), time.Now().Add(drainWait))
+		}
+		return nil
 	}
 	s.count(func(st *ServerStats) { st.Events++ })
+	return nil
+}
+
+func writeLine(conn net.Conn, raw []byte, deadline time.Time) error {
+	if err := conn.SetWriteDeadline(deadline); err != nil {
+		return err
+	}
+	n, err := conn.Write(raw)
+	if n != len(raw) && err == nil {
+		return io.ErrShortWrite
+	}
+	return err
 }
