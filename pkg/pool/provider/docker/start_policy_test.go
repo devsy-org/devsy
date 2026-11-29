@@ -330,13 +330,13 @@ func (s *ProviderSuite) assertNetworkDriftAfterProbe(edit func(*netInfo)) {
 	)
 	s.Equal(
 		[]provider.PolicyVerdict{
-			{Result: provider.PolicyFailed, Violations: []string{"NetworkIdentity"}},
+			{Result: provider.PolicyFailed, Violations: []string{networkIdentityField}},
 		},
 		verdicts,
 	)
 	s.assertNoWorkspaceCreate(spec.Session)
 	s.assertProbeRemoved(spec)
-	s.Equal(workspacePolicyError{[]string{"NetworkIdentity"}}, s.p.recheckWorkspaceNetwork(
+	s.Equal(workspacePolicyError{[]string{networkIdentityField}}, s.p.recheckWorkspaceNetwork(
 		ctx, spec, workspaceNetwork{id: n.ID, info: n},
 	))
 }

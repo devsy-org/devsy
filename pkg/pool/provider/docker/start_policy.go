@@ -13,6 +13,8 @@ import (
 	"github.com/docker/docker/api/types/container"
 )
 
+const networkIdentityField = "NetworkIdentity"
+
 func (p *Provider) verifyAndStart(
 	ctx context.Context,
 	start enforcedStart,
@@ -179,7 +181,7 @@ func (p *Provider) recheckWorkspaceNetwork(
 	current, err := p.inspectSessionNet(ctx, network.id, s, true)
 	if err != nil || !reflect.DeepEqual(current, network.info) ||
 		!onlySidecarAttached(current, network.sidecar) {
-		return workspacePolicyError{[]string{"NetworkIdentity"}}
+		return workspacePolicyError{[]string{networkIdentityField}}
 	}
 	return nil
 }

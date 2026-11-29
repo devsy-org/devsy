@@ -329,7 +329,7 @@ func (s *ProviderSuite) assertNetworkAttachments(foreign bool) {
 	s.ErrorIs(err, provider.ErrPolicyFailed)
 	s.Equal(
 		[]provider.PolicyVerdict{
-			{Result: provider.PolicyFailed, Violations: []string{"NetworkIdentity"}},
+			{Result: provider.PolicyFailed, Violations: []string{networkIdentityField}},
 		},
 		verdicts,
 	)
