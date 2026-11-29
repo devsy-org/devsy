@@ -1,0 +1,10 @@
+---
+title: Pool records
+sidebar_label: Pool records
+---
+
+The pool store refuses unexpected entries with a message such as `sessions: unexpected entry in the record directory: "notes.txt"`. The message names `sessions` or `keys` and quotes the entry's name relative to that directory.
+
+Inspect the named entry in the corresponding directory under the pool directory. The store never deletes an unexpected entry. Remove it by hand only after confirming it is not a pool record, then restart the pool.
+
+Idempotency key records live in `keys/` under HMAC names. Keep the pool's `key-secret` file private. Do not copy or delete it while the records matter. Deleting the secret orphans the old keys, which then expire under the normal retention rules.

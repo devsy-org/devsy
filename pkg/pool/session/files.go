@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -28,7 +27,6 @@ var (
 // tempPattern matches the names stage gives its temp files.
 var tempPattern = regexp.MustCompile(`^\.tmp-[0-9]+$`)
 
-// entries lists the directory in name order.
 func entries(root *os.Root) ([]fs.DirEntry, error) {
 	dir, err := root.Open(".")
 	if err != nil {
@@ -39,15 +37,38 @@ func entries(root *os.Root) ([]fs.DirEntry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read record directory: %w", err)
 	}
-	slices.SortFunc(
-		entries,
-		func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) },
-	)
 	return entries, nil
 }
 
 func isTemp(entry fs.DirEntry) bool {
 	return tempPattern.MatchString(entry.Name()) && entry.Type().IsRegular()
+}
+
+func recordNames(root *os.Root, kind string) ([]string, error) {
+	list, err := entries(root)
+	if err != nil {
+		return nil, err
+	}
+	valid := ValidID
+	if kind == keysName {
+		valid = hashPattern.MatchString
+	}
+	names := make([]string, 0, len(list))
+	for _, entry := range list {
+		if isTemp(entry) {
+			continue
+		}
+		stem, ok := strings.CutSuffix(entry.Name(), fileExt)
+		if !ok || !valid(stem) || !entry.Type().IsRegular() {
+			return nil, unexpectedEntry(kind, entry.Name())
+		}
+		names = append(names, entry.Name())
+	}
+	return names, nil
+}
+
+func unexpectedEntry(kind, name string) error {
+	return fmt.Errorf("%s: %w: %q", kind, errUnexpectedEntry, name)
 }
 
 func removeStrayTemps(root *os.Root) error {

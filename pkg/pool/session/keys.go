@@ -2,12 +2,16 @@ package session
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -17,6 +21,11 @@ import (
 // KeyRetention is how long a key remains usable after deletion or an
 // incomplete reservation.
 const KeyRetention = 24 * time.Hour
+
+const (
+	keySecretName = "key-secret"
+	keySecretSize = 32
+)
 
 // ErrInvalidKey means the supplied idempotency key is not valid.
 var ErrInvalidKey = errors.New("invalid idempotency key")
@@ -33,13 +42,33 @@ type keyRecord struct {
 	Created time.Time `json:"created"`
 }
 
-func hashKey(key string) (string, error) {
+func openKeySecret(root *os.Root) ([]byte, error) {
+	secret, err := readRegular(root, keySecretName)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		secret = make([]byte, keySecretSize)
+		if _, err := rand.Read(secret); err != nil {
+			return nil, fmt.Errorf("generate pool key secret: %w", err)
+		}
+		if err := publish(root, keySecretName, secret); err != nil {
+			return nil, fmt.Errorf("publish pool key secret: %w", err)
+		}
+	case err != nil:
+		return nil, fmt.Errorf("read pool key secret: %w", err)
+	case len(secret) != keySecretSize:
+		return nil, fmt.Errorf("pool key secret must contain exactly %d bytes", keySecretSize)
+	}
+	return secret, nil
+}
+
+func (s *Store) hashKey(key string) (string, error) {
 	if key == "" || len(key) > 256 || !utf8.ValidString(key) ||
 		strings.ContainsFunc(key, unicode.IsControl) {
 		return "", ErrInvalidKey
 	}
-	sum := sha256.Sum256([]byte(key))
-	return hex.EncodeToString(sum[:]), nil
+	mac := hmac.New(sha256.New, s.secret)
+	_, _ = mac.Write([]byte(key))
+	return hex.EncodeToString(mac.Sum(nil)), nil
 }
 
 func (s *Store) loadKey(hash string) (keyRecord, error) {
@@ -100,24 +129,75 @@ func (s *Store) keySession(record keyRecord, now time.Time) (Session, bool, erro
 	return sess, sess.State == StateDeleted && now.Sub(sess.Updated) >= KeyRetention, nil
 }
 
-// PruneKeys removes expired key records. A session file must outlive its key
-// record, so future session pruning must remove the key first.
+// PruneKeys removes expired keys and then old, unreferenced deleted sessions.
+// It returns the number of keys removed.
 func (s *Store) PruneKeys() (int, error) {
 	unlock, err := s.hold()
 	if err != nil {
 		return 0, err
 	}
 	defer unlock()
-	names, err := s.expiredKeys(s.now())
-	if err != nil || len(names) == 0 {
+	now := s.now()
+	sessions, err := s.list()
+	if err != nil {
 		return 0, err
 	}
+	names, err := s.expiredKeys(now)
+	if err != nil {
+		return 0, err
+	}
+	removed, err := s.removeKeys(names)
+	if err != nil {
+		return removed, err
+	}
+	return removed, s.pruneSessions(sessions, now)
+}
+
+func (s *Store) removeKeys(names []string) (int, error) {
 	for i, name := range names {
 		if err := s.keys.Remove(name); err != nil {
 			return i, errors.Join(fmt.Errorf("remove key record: %w", err), syncRoot(s.keys))
 		}
 	}
 	return len(names), syncRoot(s.keys)
+}
+
+func (s *Store) pruneSessions(sessions []Session, now time.Time) error {
+	remaining, err := s.keyRecords()
+	if err != nil {
+		return err
+	}
+	referenced := make(map[string]bool, len(remaining))
+	for _, record := range remaining {
+		referenced[record.Session] = true
+	}
+	return s.removeDeletedSessions(sessions, referenced, now)
+}
+
+func (s *Store) removeDeletedSessions(
+	sessions []Session,
+	referenced map[string]bool,
+	now time.Time,
+) error {
+	var maxSeq uint64
+	for _, sess := range sessions {
+		if sess.State != StateDeleted || now.Sub(sess.Updated) < KeyRetention ||
+			referenced[sess.ID] {
+			maxSeq = max(maxSeq, sess.Seq)
+			continue
+		}
+		if err := s.root.Remove(fileName(sess.ID)); err != nil {
+			s.lock.capacity.dirty = true
+			return errors.Join(fmt.Errorf("remove deleted session: %w", err), syncRoot(s.root))
+		}
+	}
+	if err := syncRoot(s.root); err != nil {
+		s.lock.capacity.dirty = true
+		return err
+	}
+	// Dropping a deleted session's sequence cannot change the queue order.
+	s.lock.capacity.stats.maxSeq = maxSeq
+	return nil
 }
 
 func (s *Store) expiredKeys(now time.Time) ([]string, error) {
@@ -139,19 +219,14 @@ func (s *Store) expiredKeys(now time.Time) ([]string, error) {
 }
 
 func (s *Store) keyRecords() ([]keyRecord, error) {
-	list, err := entries(s.keys)
+	names, err := recordNames(s.keys, keysName)
 	if err != nil {
 		return nil, err
 	}
-	records := make([]keyRecord, 0, len(list))
-	for _, entry := range list {
-		if isTemp(entry) {
-			continue
-		}
-		if !entry.Type().IsRegular() {
-			return nil, errUnexpectedEntry
-		}
-		record, err := s.loadNamedKey(entry.Name())
+	slices.Sort(names)
+	records := make([]keyRecord, 0, len(names))
+	for _, name := range names {
+		record, err := s.loadNamedKey(name)
 		if err != nil {
 			return nil, err
 		}
@@ -163,7 +238,11 @@ func (s *Store) keyRecords() ([]keyRecord, error) {
 func (s *Store) loadNamedKey(name string) (keyRecord, error) {
 	hash, ok := strings.CutSuffix(name, fileExt)
 	if !ok || !hashPattern.MatchString(hash) {
-		return keyRecord{}, errUnexpectedEntry
+		return keyRecord{}, unexpectedEntry(keysName, name)
 	}
-	return s.loadKey(hash)
+	record, err := s.loadKey(hash)
+	if errors.Is(err, errNotRegular) {
+		return keyRecord{}, unexpectedEntry(keysName, name)
+	}
+	return record, err
 }

@@ -308,7 +308,7 @@ func (s *StoreSuite) TestOpenStoreRefusesALockThatDoesNotCoverTheDirectory() {
 			s.NoDirExists(tc.dir, name)
 		}
 	}
-	s.Equal([]string{lockName}, s.poolNames(), "a refusal changes nothing in the pool directory")
+	s.Equal([]string{keySecretName, lockName}, s.poolNames(), "a refusal changes nothing")
 }
 
 func (s *StoreSuite) TestOpenStoreRefusesASessionsLinkToAnotherPool() {
@@ -553,13 +553,14 @@ func (s *StoreSuite) TestOpenStoreRemovesStrayTempFilesOnly() {
 	s.Require().NoError(os.Symlink(target, filepath.Join(s.dir, ".tmp-7")))
 	s.Require().NoError(os.Mkdir(filepath.Join(s.dir, ".tmp-8"), dirMode))
 
-	s.open()
+	_, err := OpenStore(s.dir, storePool, s.lock, Limits{MaxConcurrent: 1})
+	s.Require().ErrorIs(err, errUnexpectedEntry)
 
 	s.ElementsMatch(
 		[]string{keep.ID + fileExt, ".tmp-abc", ".tmp-12a", ".tmp-7", ".tmp-8"},
 		s.names(),
 	)
-	_, err := s.store.List()
+	_, err = s.store.List()
 	s.Require().ErrorIs(err, errUnexpectedEntry, "foreign names are refused")
 }
 

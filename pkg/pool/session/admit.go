@@ -49,8 +49,14 @@ func (s *Store) Admit(key string) (Admission, error) {
 		return Admission{}, err
 	}
 	defer unlock()
-	hash, err := hashKey(key)
+	hash, err := s.hashKey(key)
 	if err != nil {
+		return Admission{}, err
+	}
+	if _, err := s.capacity(); err != nil {
+		return Admission{}, err
+	}
+	if _, err := recordNames(s.keys, keysName); err != nil {
 		return Admission{}, err
 	}
 	now := s.now().UTC()
@@ -112,10 +118,7 @@ func (s *Store) reserve(previous keyRecord, now time.Time) (Admission, error) {
 }
 
 func (s *Store) admissionSeq() (uint64, error) {
-	stats, err := s.capacity()
-	if err != nil {
-		return 0, err
-	}
+	stats := s.lock.capacity.stats
 	if uint(stats.active+stats.queued) >= uint(s.limits.MaxConcurrent)+uint(s.limits.MaxQueued) {
 		return 0, ErrPoolFull
 	}
@@ -154,15 +157,69 @@ func (c capacity) nextSeq() (uint64, error) {
 }
 
 func (s *Store) capacity() (capacity, error) {
-	list, err := s.list()
-	if err != nil {
+	if s.lock.capacity.dirty {
+		if err := s.rebuildCapacity(); err != nil {
+			return capacity{}, err
+		}
+	} else if _, err := recordNames(s.root, sessionsName); err != nil {
 		return capacity{}, err
 	}
-	var stats capacity
-	for _, sess := range list {
-		stats.add(sess)
+	return s.lock.capacity.stats, nil
+}
+
+func (s *Store) rebuildCapacity() error {
+	list, err := s.list()
+	if err != nil {
+		return err
 	}
-	return stats, nil
+	index := capacityIndex{queued: make(map[string]Session)}
+	for _, sess := range list {
+		index.add(sess)
+	}
+	s.lock.capacity = index
+	return nil
+}
+
+type capacityIndex struct {
+	stats  capacity
+	queued map[string]Session
+	dirty  bool
+}
+
+func (c *capacityIndex) add(sess Session) {
+	if c.dirty {
+		return
+	}
+	c.stats.add(sess)
+	if sess.State == StateQueued {
+		c.queued[sess.ID] = sess
+	}
+}
+
+func (c *capacityIndex) replace(cur, next Session) {
+	if c.dirty {
+		return
+	}
+	var old capacity
+	old.add(cur)
+	c.stats.active -= old.active
+	if cur.State == StateQueued {
+		delete(c.queued, cur.ID)
+		c.stats.queued--
+		if cur.ID == c.stats.oldest.ID {
+			c.findOldest()
+		}
+	}
+	c.add(next)
+}
+
+func (c *capacityIndex) findOldest() {
+	c.stats.oldest = Session{}
+	for _, sess := range c.queued {
+		if c.stats.oldest.ID == "" || queuedBefore(sess, c.stats.oldest) {
+			c.stats.oldest = sess
+		}
+	}
 }
 
 func (c *capacity) add(sess Session) {

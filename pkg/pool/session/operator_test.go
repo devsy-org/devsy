@@ -1,0 +1,150 @@
+//go:build !windows
+
+package session
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+func (s *StoreSuite) TestKeyFileNameUsesPersistentPoolSecret() {
+	first := s.admit(canaryKey)
+	want := s.keyFile(canaryKey)
+	s.Equal([]string{want}, dirNames(s, s.layout.KeysDir()))
+	s.NotEqual(fmt.Sprintf("%x.json", sha256.Sum256([]byte(canaryKey))), want)
+	file, err := s.lock.root.Stat(keySecretName)
+	s.Require().NoError(err)
+	s.Equal(os.FileMode(fileMode), file.Mode().Perm())
+	secret, err := readRegular(s.lock.root, keySecretName)
+	s.Require().NoError(err)
+	s.Require().Len(secret, keySecretSize)
+	mac := hmac.New(sha256.New, secret)
+	_, _ = mac.Write([]byte(canaryKey))
+	s.Equal(fmt.Sprintf("%x.json", mac.Sum(nil)), want)
+
+	s.store = s.open()
+	s.Equal(want, s.keyFile(canaryKey))
+	s.Equal(first.Session, s.admit(canaryKey).Session)
+	s.Equal([]string{want}, dirNames(s, s.layout.KeysDir()))
+
+	other := s.newLayout(storePool)
+	lock, err := other.Lock()
+	s.Require().NoError(err)
+	defer func() { _ = lock.Release() }()
+	st, err := OpenStore(other.SessionsDir(), storePool, lock, Limits{MaxConcurrent: 1})
+	s.Require().NoError(err)
+	defer func() { _ = st.Close() }()
+	_, err = st.Admit(canaryKey)
+	s.Require().NoError(err)
+	s.NotContains(dirNames(s, other.KeysDir()), want)
+}
+
+func (s *StoreSuite) TestOpenStoreRefusesInvalidKeySecrets() {
+	root := s.lock.root
+	s.Require().NoError(root.Rename(keySecretName, "other"))
+	for label, install := range map[string]func() error{
+		"wrong size": func() error { return root.WriteFile(keySecretName, []byte(canaryKey), fileMode) },
+		"symlink":    func() error { return root.Symlink("other", keySecretName) },
+		"directory":  func() error { return root.Mkdir(keySecretName, dirMode) },
+	} {
+		s.Run(label, func() {
+			s.Require().NoError(install())
+			got, err := OpenStore(s.dir, storePool, s.lock, Limits{MaxConcurrent: 1})
+			s.Require().ErrorContains(err, "pool key secret")
+			s.Nil(got)
+			s.NotContains(err.Error(), canaryKey)
+			s.Require().NoError(root.Remove(keySecretName))
+		})
+	}
+}
+
+func (s *StoreSuite) TestUnexpectedEntriesBlockAdmitListAndPrune() {
+	session := s.admit("existing").Session
+	s.move(session.ID, StateQueued, StateReclaiming, StateDeleted)
+	s.clock = s.clock.Add(KeyRetention)
+	const name = ".tmp-foreign\nnotes"
+	for dir, path := range map[string]string{
+		keysName: s.layout.KeysDir(), sessionsName: s.layout.SessionsDir(),
+	} {
+		s.Run(dir, func() {
+			entry := filepath.Join(path, name)
+			s.Require().NoError(os.WriteFile(entry, []byte(canaryKey), fileMode))
+			defer func() { s.Require().NoError(os.Remove(entry)) }()
+			before := s.poolSnapshot()
+			_, admitErr := s.store.Admit("existing")
+			_, freshErr := s.store.Admit("fresh")
+			_, listErr := s.store.List()
+			_, pruneErr := s.store.PruneKeys()
+			for _, err := range []error{admitErr, freshErr, listErr, pruneErr} {
+				s.Require().ErrorIs(err, errUnexpectedEntry)
+				s.Contains(err.Error(), dir+":")
+				s.Contains(err.Error(), fmt.Sprintf("%q", name))
+				s.NotContains(err.Error(), path)
+				s.NotContains(err.Error(), canaryKey)
+			}
+			s.Equal(before, s.poolSnapshot())
+		})
+	}
+}
+
+func (s *StoreSuite) TestPruneSurvivesInterruptedKeyRemoval() {
+	deleted := s.admit("deleted").Session
+	s.move(deleted.ID, StateQueued, StateReclaiming, StateDeleted)
+	keyless := s.create()
+	s.move(keyless.ID, StateQueued, StateReclaiming, StateDeleted)
+	s.clock = s.clock.Add(KeyRetention)
+
+	fail := true
+	s.stubSync(func(root *os.Root) error {
+		if root == s.store.keys && fail {
+			return errInjectedIO
+		}
+		return syncDirectory(root)
+	})
+	removed, err := s.store.PruneKeys()
+	s.Require().ErrorIs(err, errInjectedIO)
+	s.Equal(1, removed)
+	s.Empty(dirNames(s, s.layout.KeysDir()))
+	s.Len(s.names(), 2)
+
+	fail = false
+	s.store = s.open()
+	removed, err = s.store.PruneKeys()
+	s.Require().NoError(err)
+	s.Zero(removed)
+	s.Empty(s.names())
+	s.Equal(uint64(1), s.admit("new").Session.Seq)
+}
+
+func (s *StoreSuite) TestPlainHashRecordsExpireWithoutMatchingNewAdmissions() {
+	s.store = s.openWith(Limits{MaxConcurrent: 2})
+	legacy := s.create()
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(canaryKey)))
+	data := s.keyJSON(hash, legacy.ID, s.clock)
+	s.Require().NoError(s.store.keys.WriteFile(fileName(hash), []byte(data), fileMode))
+	fresh := s.admit(canaryKey)
+	s.False(fresh.Existing)
+	s.NotEqual(legacy.ID, fresh.Session.ID)
+
+	s.move(legacy.ID, StateQueued, StateReclaiming, StateDeleted)
+	s.clock = s.clock.Add(KeyRetention)
+	removed, err := s.store.PruneKeys()
+	s.Require().NoError(err)
+	s.Equal(1, removed)
+	s.Equal([]string{s.keyFile(canaryKey)}, dirNames(s, s.layout.KeysDir()))
+	s.Equal(fresh.Session, s.admit(canaryKey).Session)
+}
+
+func (s *StoreSuite) TestPruneSessionsKeepsAnyRemainingKeyReference() {
+	deleted := s.admit("still referenced").Session
+	deleted = s.move(deleted.ID, StateQueued, StateReclaiming, StateDeleted)
+	s.clock = s.clock.Add(KeyRetention)
+
+	s.Require().NoError(s.store.pruneSessions([]Session{deleted}, s.clock))
+	got, err := s.store.Load(deleted.ID)
+	s.Require().NoError(err)
+	s.Equal(deleted, got)
+}

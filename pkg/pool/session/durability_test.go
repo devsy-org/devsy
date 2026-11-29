@@ -26,7 +26,7 @@ func (s *StoreSuite) TestAdmitRetriesSyncAfterExpiredKeyRename() {
 	var written bool
 	s.stubRename(func(root *os.Root, from, to string) error {
 		s.Same(s.store.keys, root)
-		s.Equal(keyFile(canaryKey), to)
+		s.Equal(s.keyFile(canaryKey), to)
 		renames++
 		written = true
 		return root.Rename(from, to)
@@ -60,7 +60,7 @@ func (s *StoreSuite) checkKeySyncRetries(written *bool) {
 		s.Empty(s.names())
 		synced = nil
 	}
-	record, err := s.store.loadKey(keyDigest(canaryKey))
+	record, err := s.store.loadKey(s.keyDigest(canaryKey))
 	s.Require().NoError(err)
 	s.NotEqual(reservedID, record.Session)
 	s.Equal(s.clock, record.Created)
@@ -145,7 +145,7 @@ func (s *StoreSuite) TestAdmitDoesNotPublishSessionWhenFreshKeyLinkFails() {
 	got = s.admit(canaryKey)
 	s.False(got.Existing)
 	s.Equal([]string{fileName(got.Session.ID)}, s.names())
-	s.Equal([]string{keyFile(canaryKey)}, dirNames(s, s.layout.KeysDir()))
+	s.Equal([]string{s.keyFile(canaryKey)}, dirNames(s, s.layout.KeysDir()))
 }
 
 func (s *StoreSuite) TestRepairAssignsNextSequenceAfterCreateAndFreshAdmit() {
@@ -168,7 +168,7 @@ func (s *StoreSuite) TestRepairAssignsNextSequenceAfterCreateAndFreshAdmit() {
 	s.Empty(s.names())
 	s.Require().NoError(s.store.Close())
 	s.store = s.openWith(lim)
-	record, err := s.store.loadKey(keyDigest(canaryKey))
+	record, err := s.store.loadKey(s.keyDigest(canaryKey))
 	s.Require().NoError(err)
 
 	useSource(s.T(), fixedReader{0x40})

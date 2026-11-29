@@ -37,8 +37,8 @@ func (l Layout) SocketPath() string  { return filepath.Join(l.dir, "pool.sock") 
 // locks the lock file opened inside it, so what a Store works on is the
 // directory that was locked, and it remembers that file so a Store can tell
 // when the pool path no longer leads to it. The lock file must stay in place
-// while the pool is active. Stores opened on a Lock share its mutex, and stop
-// reading and writing once it is released.
+// while the pool is active. Stores opened on a Lock share its mutex and
+// capacity index, and stop reading and writing once it is released.
 type Lock struct {
 	mu       sync.Mutex
 	file     *os.File
@@ -46,6 +46,7 @@ type Lock struct {
 	root     *os.Root
 	lockInfo fs.FileInfo
 	released bool
+	capacity capacityIndex
 }
 
 // Lock takes the pool lock without waiting. It creates the pool directory
