@@ -82,6 +82,14 @@ func NewServer(sink Sink, logger *slog.Logger) (*Server, error) {
 	}, nil
 }
 
+// CheckSocketPathLength checks whether a path fits in a Unix socket address.
+func CheckSocketPathLength(path string) error {
+	if len(path) > maxSocketPath {
+		return fmt.Errorf("egress socket path is longer than %d bytes", maxSocketPath)
+	}
+	return nil
+}
+
 // Listen creates the session's socket at path with mode 0600. path must not
 // exist, so a stale or foreign file is never removed, and its directory must
 // be owned by the pool and closed to others, so no other user can reach the
@@ -89,8 +97,8 @@ func NewServer(sink Sink, logger *slog.Logger) (*Server, error) {
 // with os.MkdirTemp or a 0700 Mkdir, so no ancestor another user can write to
 // lets it be swapped between the check and the bind.
 func Listen(path string) (net.Listener, error) {
-	if len(path) > maxSocketPath {
-		return nil, fmt.Errorf("egress socket path is longer than %d bytes", maxSocketPath)
+	if err := CheckSocketPathLength(path); err != nil {
+		return nil, err
 	}
 	if err := checkPrivateDir(filepath.Dir(path)); err != nil {
 		return nil, err

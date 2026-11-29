@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/pkg/pool/egress"
+	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
 	"github.com/devsy-org/devsy/pkg/pool/egress/sidecar"
 	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
@@ -202,7 +204,7 @@ func (s *ProviderSuite) TestEgressRejectsInsecureSocketParent() {
 
 func (s *ProviderSuite) TestEgressRejectsSocketBehindForeignSymlink() {
 	spec := s.readyEgressSpec()
-	alias := filepath.Join(s.T().TempDir(), "alias")
+	alias := filepath.Join(shortEgressDir(s.T()), "alias")
 	s.Require().NoError(os.Symlink(filepath.Dir(s.p.stateDir), alias))
 	s.p.stateDir = filepath.Join(alias, filepath.Base(s.p.stateDir))
 	path, err := s.p.EventsSocketPath(spec.Pool, spec.Session)
@@ -429,18 +431,47 @@ func (s *ProviderSuite) chmodTestDir(dir string, mode os.FileMode) {
 
 func (s *ProviderSuite) readyEgressSpec() provider.Spec {
 	s.T().Helper()
+	spec, _ := s.readyEgressChannelSpec()
+	return spec
+}
+
+func (s *ProviderSuite) readyEgressChannelSpec() (provider.Spec, *channel.Channel) {
+	s.T().Helper()
 	spec := egressTestSpec()
 	s.p.stateDir = filepath.Join(shortEgressDir(s.T()), "s")
-	path := openEgressSocket(s.T(), s.p, spec)
+	ch := s.openReadyTestChannel(&spec)
+	return spec, ch
+}
+
+func (s *ProviderSuite) openReadyTestChannel(spec *provider.Spec) *channel.Channel {
+	s.T().Helper()
+	if runtime.GOOS == goosWindows {
+		s.T().Skip("Unix socket validation")
+	}
+	ch, err := s.p.OpenEventsChannel(channel.NewHub(nil), spec.Pool, spec.Session, discardEvents{})
+	s.Require().NoError(err)
+	t := s.T()
+	t.Cleanup(func() { require.NoError(t, ch.Close()) })
+	spec.Egress.EventsSocket = ch.Socket()
+	s.setSocketIdentity(ch.Socket())
+	return ch
+}
+
+func (s *ProviderSuite) setSocketIdentity(path string) {
+	s.T().Helper()
 	uid := os.Geteuid()
 	if uid == 0 {
 		uid = 1234
 		s.Require().NoError(os.Chown(path, uid, -1))
 	}
 	s.useEgressIdentity(uid, 5678)
-	spec.Egress.EventsSocket = path
-	return spec
 }
+
+type discardEvents struct{}
+
+func (discardEvents) Denied(egress.Denial) {}
+
+func (discardEvents) Allowed(egress.Allow) bool { return true }
 
 func listenEgressSocket(t *testing.T) string {
 	t.Helper()

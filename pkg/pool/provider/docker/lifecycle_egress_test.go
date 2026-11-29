@@ -72,7 +72,7 @@ func (s *ProviderSuite) workspaceExists(id string) bool {
 }
 
 func (s *ProviderSuite) TestEnforcedStartFailsClosedAndLeavesReclaimableState() {
-	spec := s.readyEgressSpec()
+	spec, ch := s.readyEgressChannelSpec()
 	ctx := s.T().Context()
 	s.p.waitReady = func(context.Context, string) error { return errInjected }
 	s.Require().NoError(s.p.Spawn(ctx, spec))
@@ -83,10 +83,11 @@ func (s *ProviderSuite) TestEnforcedStartFailsClosedAndLeavesReclaimableState() 
 	s.ErrorContains(err, "a native Linux Docker daemon is required")
 	s.assertNoWorkspaceCreate(spec.Session)
 	s.assertNetworksAndConfigRemain(spec)
-	s.Require().NoError(os.Remove(spec.Egress.EventsSocket))
+	s.Require().NoError(ch.Close())
 	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
 	s.Zero(s.d.count())
 	s.NoDirExists(filepath.Dir(spec.Egress.EventsSocket))
+	s.NoFileExists(s.p.configPath(scope{pool: spec.Pool, session: spec.Session}))
 }
 
 func (s *ProviderSuite) assertNoWorkspaceCreate(id string) {
@@ -105,7 +106,7 @@ func (s *ProviderSuite) assertNetworksAndConfigRemain(spec provider.Spec) {
 	for _, r := range resources {
 		s.Equal(kindNetwork, r.Kind)
 	}
-	s.FileExists(filepath.Join(filepath.Dir(spec.Egress.EventsSocket), configName))
+	s.FileExists(s.p.configPath(scope{pool: spec.Pool, session: spec.Session}))
 }
 
 func (s *ProviderSuite) TestFailureToStartWorkspaceRemovesBothContainers() {
@@ -192,7 +193,8 @@ func (s *ProviderSuite) TestSpawnRollsBackAConnectFailure() {
 	}}
 	s.ErrorIs(s.p.Spawn(s.T().Context(), spec), errInjected)
 	s.Zero(s.d.count())
-	s.NoFileExists(filepath.Join(filepath.Dir(spec.Egress.EventsSocket), configName))
+	s.NoFileExists(s.p.configPath(scope{pool: spec.Pool, session: spec.Session}))
+	s.FileExists(spec.Egress.EventsSocket)
 }
 
 func (s *ProviderSuite) TestEnforcedSpawnPreservesRollbackSweepFailure() {
@@ -401,17 +403,13 @@ func (s *ProviderSuite) secondEgressProvider() *Provider {
 }
 
 func (s *ProviderSuite) TestConcurrentEnforcedSpawnAndReclaimPreserveSiblingState() {
-	spec := s.readyEgressSpec()
+	spec, ch := s.readyEgressChannelSpec()
 	s.p.waitReady = readyImmediately
-	sibling := spec
-	rules := *spec.Egress
-	sibling.Egress = &rules
-	sibling.Session = s.sessionID(spec.Pool)
-	sibling.Egress.EventsSocket = openEgressSocket(s.T(), s.p, sibling)
+	sibling := s.readyEgressSibling(spec)
 	ctx, cancel := context.WithTimeout(s.T().Context(), 5*time.Second)
 	defer cancel()
 	s.Require().NoError(s.p.Spawn(ctx, sibling))
-	siblingPath := filepath.Join(filepath.Dir(sibling.Egress.EventsSocket), configName)
+	siblingPath := s.p.configPath(scope{pool: sibling.Pool, session: sibling.Session})
 	before, err := os.ReadFile(filepath.Clean(siblingPath))
 	s.Require().NoError(err)
 	enter, release := s.pauseSidecarCreate()
@@ -429,15 +427,25 @@ func (s *ProviderSuite) TestConcurrentEnforcedSpawnAndReclaimPreserveSiblingStat
 	s.Require().NoError(<-spawned)
 	s.Require().NoError(<-reclaimed)
 	s.Require().NoError(<-checked)
-	s.Require().NoError(os.Remove(spec.Egress.EventsSocket))
+	s.Require().NoError(ch.Close())
 	s.Require().NoError(other.Reclaim(ctx, spec.Pool, spec.Session))
 	s.NoDirExists(filepath.Dir(spec.Egress.EventsSocket))
+	s.NoFileExists(s.p.configPath(scope{pool: spec.Pool, session: spec.Session}))
 	s.NoDirExists(retiredPath)
 	s.FileExists(sibling.Egress.EventsSocket)
 	after, err := os.ReadFile(filepath.Clean(siblingPath))
 	s.Require().NoError(err)
 	s.Equal(before, after)
 	s.Equal(3, s.d.count())
+}
+
+func (s *ProviderSuite) readyEgressSibling(spec provider.Spec) provider.Spec {
+	s.T().Helper()
+	rules := *spec.Egress
+	spec.Egress = &rules
+	spec.Session = s.sessionID(spec.Pool)
+	s.openReadyTestChannel(&spec)
+	return spec
 }
 
 func (s *ProviderSuite) TestStartUnlocksBridgeWhileWaitingForReadiness() {

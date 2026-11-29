@@ -153,6 +153,8 @@ func (p *Provider) List(ctx context.Context, pool string) ([]provider.Resource, 
 }
 
 // Reclaim removes the pool's containers, then its networks, for one session.
+// It removes an event socket only if it can acquire the directory lease.
+// Close the channel before Reclaim when reusing the session.
 func (p *Provider) Reclaim(ctx context.Context, pool, sessionID string) error {
 	if err := checkPool(ctx, pool); err != nil {
 		return err
@@ -199,7 +201,7 @@ func (p *Provider) Delete(ctx context.Context, pool string, r provider.Resource)
 }
 
 func (p *Provider) reclaimSessionState(ctx context.Context, s scope, enforced bool) error {
-	cleanupErr := p.removeEgressConfig(s, enforced)
+	cleanupErr := errors.Join(p.removeEgressConfig(s, enforced), p.removeEgressSocket(s, enforced))
 	// A refused or busy shared network must not keep the session from being
 	// reclaimed: Reconcile reports it through ReleaseShared.
 	if err := p.releaseUnusedBridge(ctx, s.pool); err != nil {

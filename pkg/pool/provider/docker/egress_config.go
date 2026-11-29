@@ -86,10 +86,8 @@ func (p *Provider) persistEgressConfig(s scope, cfg sidecar.Config, plan egressC
 	if _, err := sidecar.Parse(data); err != nil {
 		return err
 	}
-	for _, dir := range p.configDirs(s) {
-		if err := ensurePrivateDir(dir); err != nil {
-			return fmt.Errorf("prepare egress config directory: %w", err)
-		}
+	if err := applyPrivateDirs(p.configDirs(s), ensurePrivateDir); err != nil {
+		return fmt.Errorf("prepare egress config directory: %w", err)
 	}
 	return writePrivateConfig(path, data)
 }
@@ -152,8 +150,12 @@ func (plan egressConfigPlan) validateDeny(bind netip.Prefix, deny []string) erro
 }
 
 func (p *Provider) checkConfigDirs(s scope) error {
-	for _, dir := range p.configDirs(s) {
-		if err := checkPrivateDir(dir); err != nil {
+	return applyPrivateDirs(p.configDirs(s), checkPrivateDir)
+}
+
+func applyPrivateDirs(dirs []string, apply func(string) error) error {
+	for _, dir := range dirs {
+		if err := apply(dir); err != nil {
 			return err
 		}
 	}
@@ -225,7 +227,7 @@ func syncConfigDir(path string) {
 
 func (p *Provider) removeEgressConfig(s scope, enforced bool) error {
 	dirs := p.configDirs(s)
-	existing := dirs[:0]
+	existing := make([]string, 0, len(dirs))
 	for _, dir := range dirs {
 		if err := checkPrivateDir(dir); errors.Is(err, os.ErrNotExist) {
 			return pruneConfigDirs(existing)

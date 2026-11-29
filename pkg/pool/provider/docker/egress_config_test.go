@@ -369,13 +369,13 @@ func (s *ProviderSuite) TestEnforcedReclaimRefusesUnsafeStateWithoutConfig() {
 	s.Zero(s.d.count())
 }
 
-func (s *ProviderSuite) TestReclaimLeavesNonEmptySessionDir() {
+func (s *ProviderSuite) TestReclaimLeavesUnrelatedConfigDirectoryFiles() {
 	spec := egressTestSpec()
 	state, locks := s.configTestDirs()
 	p := New(s.d, WithStateDir(state), WithLockDir(locks))
 	s.Require().NoError(p.writeEgressConfig(spec, testConfigPlan()))
 	path := p.configPath(scope{pool: spec.Pool, session: spec.Session})
-	keep := filepath.Join(filepath.Dir(path), "keep")
+	keep := filepath.Join(filepath.Dir(path), ".egress-not-a-config-temp")
 	s.Require().NoError(os.WriteFile(keep, nil, 0o600))
 
 	s.Require().NoError(p.Reclaim(s.T().Context(), spec.Pool, spec.Session))

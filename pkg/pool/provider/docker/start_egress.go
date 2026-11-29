@@ -16,6 +16,9 @@ import (
 func (p *Provider) startEnforced(
 	ctx context.Context, s scope, enforcer provider.Resource, found []provider.Resource,
 ) error {
+	if err := p.requireEventsLease(s); err != nil {
+		return err
+	}
 	err := p.startThroughEnforcer(ctx, s, enforcer, found)
 	if err == nil {
 		return nil

@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
-	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
 const (
@@ -27,7 +26,6 @@ const (
 	sidecarRoleLabel = provider.LabelRole + "=" + provider.RoleSidecar
 	envAllProxy      = "ALL_PROXY"
 	envAllProxyLower = "all_proxy"
-	socketName       = "events.sock"
 	workspaceImage   = "devsy.sh/pool-workspace-image"
 )
 
@@ -43,23 +41,17 @@ func unsupportedEgress(err error) error {
 	return errors.Join(provider.ErrEgressUnsupported, err)
 }
 
-// EventsSocketPath returns the path where the pool must listen before Spawn.
-func (p *Provider) EventsSocketPath(pool, id string) (string, error) {
-	if err := checkPool(context.Background(), pool); err != nil {
-		return "", err
+func (p *Provider) validateEgressSpec(spec provider.Spec) error {
+	if err := p.validateEgressSpecPath(spec); err != nil {
+		return err
 	}
-	if !session.OwnsID(pool, id) {
-		return "", provider.ErrInvalidSession
-	}
-	s := scope{pool: pool, session: id}
-	path := filepath.Join(filepath.Dir(p.configPath(s)), socketName)
-	if !validBindPath(path) {
-		return "", errors.New("egress event socket needs a clean absolute bind path")
-	}
-	return path, nil
+	return p.validateEventsSocket(
+		scope{pool: spec.Pool, session: spec.Session},
+		spec.Egress.EventsSocket,
+	)
 }
 
-func (p *Provider) validateEgressSpec(spec provider.Spec) error {
+func (p *Provider) validateEgressSpecPath(spec provider.Spec) error {
 	if spec.Egress == nil {
 		return errors.New("egress spec is required")
 	}
@@ -81,7 +73,7 @@ func (p *Provider) validateEgressSpec(spec provider.Spec) error {
 	if socket != want {
 		return errors.New("egress event socket must be at the provider session path")
 	}
-	return p.validateEventsSocket(scope{pool: spec.Pool, session: spec.Session}, socket)
+	return nil
 }
 
 func (p *Provider) validateEventsSocket(s scope, socket string) error {
@@ -89,7 +81,7 @@ func (p *Provider) validateEventsSocket(s scope, socket string) error {
 	if uid < 0 {
 		return provider.ErrEgressUnsupported
 	}
-	if err := p.checkConfigDirs(s); err != nil {
+	if err := applyPrivateDirs(p.eventDirs(s), checkPrivateDir); err != nil {
 		return fmt.Errorf("egress event socket parent: %w", err)
 	}
 	info, err := os.Lstat(socket)
