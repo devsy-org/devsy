@@ -1,0 +1,126 @@
+package probe
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"path"
+	"time"
+
+	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
+	"github.com/devsy-org/devsy/pkg/pool/provider"
+	"github.com/devsy-org/devsy/pkg/pool/session"
+)
+
+const (
+	CommandName = "egress-probe"
+
+	OK         = "ok"
+	Failed     = "failed"
+	Unverified = "unverified"
+)
+
+var ErrProxyAddress = errors.New("--proxy must be a private IP address with a nonzero port")
+
+type Host struct{ CanVerify bool }
+
+type Verdict struct {
+	Status       string
+	FailedChecks []string
+}
+
+type Execer interface {
+	Exec(
+		ctx context.Context,
+		pool, session string,
+		req provider.ExecRequest,
+	) (provider.ExecResult, error)
+}
+
+type RunOptions struct {
+	Pool       string
+	Session    string
+	BinaryPath string
+	Proxy      netip.AddrPort
+	Host       Host
+}
+
+// ValidProxy accepts only RFC 1918 or ULA addresses with a nonzero port.
+func ValidProxy(proxy netip.AddrPort) bool {
+	addr := proxy.Addr()
+	return proxy.Port() != 0 && addr.Zone() == "" && !addr.Is4In6() && addr.IsPrivate()
+}
+
+// Request builds the argv for the Linux workspace, regardless of the controller OS.
+func Request(binaryPath string, proxy netip.AddrPort) (provider.ExecRequest, error) {
+	if !path.IsAbs(binaryPath) || binaryPath == "/" || path.Clean(binaryPath) != binaryPath {
+		return provider.ExecRequest{}, provider.ErrInvalidExec
+	}
+	if !ValidProxy(proxy) {
+		return provider.ExecRequest{}, ErrProxyAddress
+	}
+	req := provider.ExecRequest{
+		Argv: []string{binaryPath, "internal", CommandName, "--proxy", proxy.String()},
+		Unset: []string{
+			"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY", "NO_PROXY",
+			"http_proxy", "https_proxy", "all_proxy", "ftp_proxy", "no_proxy",
+		},
+		Timeout:   20 * time.Second,
+		MaxStdout: outputCap,
+		MaxStderr: outputCap,
+	}
+	return req, provider.CheckExec(req)
+}
+
+// Judge fails closed even if called with a report that did not go through Parse.
+func Judge(report Report, host Host) Verdict {
+	if !report.valid() {
+		return Verdict{Status: Failed}
+	}
+	verdict := Verdict{Status: OK}
+	if !host.CanVerify {
+		verdict.Status = Unverified
+	}
+	for i, check := range report.Checks {
+		expected := Blocked
+		if i < 2 {
+			expected = Reached
+		}
+		if check.Result != expected {
+			verdict.Status = Failed
+			verdict.FailedChecks = append(verdict.FailedChecks, check.Name)
+		}
+	}
+	return verdict
+}
+
+// Run returns errors only for caller cancellation or invalid invocation arguments.
+// Exec and report failures are represented by a failed verdict with no raw output.
+func Run(ctx context.Context, ex Execer, opts RunOptions) (Verdict, error) {
+	failed := Verdict{Status: Failed}
+	if ex == nil {
+		return failed, provider.ErrInvalidExec
+	}
+	if !poolconfig.ValidPoolName(opts.Pool) {
+		return failed, provider.ErrInvalidPool
+	}
+	if !session.OwnsID(opts.Pool, opts.Session) {
+		return failed, provider.ErrInvalidSession
+	}
+	req, err := Request(opts.BinaryPath, opts.Proxy)
+	if err != nil {
+		return failed, err
+	}
+	result, err := ex.Exec(ctx, opts.Pool, opts.Session, req)
+	if ctx.Err() != nil {
+		return failed, ctx.Err()
+	}
+	if err != nil {
+		return failed, nil
+	}
+	report, err := Parse(result)
+	if err != nil {
+		return failed, nil
+	}
+	return Judge(report, opts.Host), nil
+}

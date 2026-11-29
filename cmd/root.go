@@ -39,6 +39,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/flatpak"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/pool/probe"
 	"github.com/devsy-org/devsy/pkg/secrets"
 	"github.com/devsy-org/devsy/pkg/telemetry"
 	"github.com/devsy-org/devsy/pkg/version"
@@ -162,6 +163,10 @@ func run() (code int) {
 
 	rootCmd, globalFlags := BuildRoot()
 	target := resolveTarget(rootCmd)
+	// The workspace probe has no config and uses a plain stderr usage message.
+	if target.Name() == probe.CommandName && topLevelCommand(target) == internalCommand {
+		return runEgressProbeCLI(rootCmd)
+	}
 	collector = telemetry.BootstrapCLI(target)
 	rootCmd.SetContext(telemetry.WithCollector(gocontext.Background(), collector))
 
@@ -190,6 +195,19 @@ func run() (code int) {
 		return exitCodeForError(err, machineMode)
 	}
 	return 0
+}
+
+func runEgressProbeCLI(root *cobra.Command) int {
+	switch err := root.Execute(); {
+	case err == nil:
+		return exitcode.Success
+	case errors.Is(err, cmdinternal.ErrEgressProbeArgs):
+		_, _ = fmt.Fprintln(root.ErrOrStderr(), cmdinternal.ErrEgressProbeArgs)
+		return 2
+	default:
+		_, _ = fmt.Fprintln(root.ErrOrStderr(), "egress probe could not write a report")
+		return exitcode.Failure
+	}
 }
 
 func resolveTarget(rootCmd *cobra.Command) *cobra.Command {
