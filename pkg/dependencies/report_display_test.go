@@ -30,37 +30,61 @@ func (s *reportValidationSuite) formatPaths(
 	return s.format(s.candidateWithPaths(lexical, resolved), metadata)
 }
 
+// Each path is omitted whole; none is repaired or partly shown.
+var misleadingPaths = map[string]string{
+	"no-break space":   "/tools/\u00a0docker",
+	"ideographic":      "/tools/\u3000docker",
+	"private use":      "/tools/\ue000docker",
+	"combining mark":   "/tools/d\u0301docker",
+	"stacked marks":    "/tools/e\u0301\u0302\u0303docker",
+	"enclosing mark":   "/tools/d\u20ddocker",
+	"cyrillic letter":  "/tools/d\u043ecker",
+	"greek letter":     "/tools/\u03bfdocker",
+	"script scheme":    "javascript:alert(1)",
+	"markdown link":    "/tmp/[x](javascript:alert(1))/docker",
+	"angle brackets":   "/tmp/<javascript:alert(1)>/docker",
+	"parentheses":      "/tmp/(javascript:alert(1))/docker",
+	"assignment":       "/tmp/x=javascript:alert(1)/docker",
+	"markdown data":    "/tmp/[x](data:text/html,x)/docker",
+	"app scheme":       "/tmp/vscode:x/docker",
+	"devanagari":       "/Users/\u0915\u094d\u0937/bin/docker",
+	"han with latin":   "/Users/\u9879\u76eeapp/docker",
+	"stream name":      "/tools/docker.exe:stream",
+	"inner drive":      "/tools/C:/docker",
+	"double drive":     "C:C:\\docker.exe",
+	"entity colon":     "/tmp/[x](javascript&#58;alert(1))/docker",
+	"named entity":     "/tmp/[x](javascript&colon;alert(1))/docker",
+	"markdown host":    "/tmp/[x](//evil.example/x)/docker",
+	"html tag":         "/tmp/<img src=//evil/x onerror=alert(1)>/docker",
+	"double quote":     `/tools/"quoted"/docker`,
+	"single quote":     "/tools/it's/docker",
+	"backtick":         "/tools/`tick`/docker",
+	"percent":          "/tools/javascript%3Aalert(1)/docker",
+	"ampersand":        "/tools/a&b/docker",
+	"leading slashes":  "//host/share/docker",
+	"unc":              `\\host\share\docker.exe`,
+	"device":           walkPipeDocker,
+	"www":              "/tools/WWW.example.com/docker",
+	"fullwidth colon":  "/tools/https\uff1a//evil/docker",
+	"division slash":   "/tools/a\u2215b/docker",
+	"modifier colon":   "/tools/https\ua789x/docker",
+	"ratio":            "/tools/a\u2236b/docker",
+	"small colon":      "/tools/a\ufe55b/docker",
+	"fullwidth at":     "/tools/a\uff20b/docker",
+	"fullwidth slash":  "/tools/a\uff0fb/docker",
+	"mark then letter": "/tools/pe\u0301\u0430/docker",
+	"file scheme":      "file:/etc/passwd",
+	"scheme after gap": "/tools/ JavaScript:x",
+	"upper case":       "DATA:text/html,x",
+	"mail scheme":      "/tools/mailto:ops/docker",
+	"user info":        "user:pw@host/x",
+	"windows user":     `C:\tools\user:pw@host\docker.exe`,
+	"token":            "/tools/token=abc123/bin",
+	"mixed case key":   "/tools/API_Password=hunter2/docker",
+}
+
 func (s *reportValidationSuite) TestPathsThatCouldMisleadAreOmittedNotRepaired() {
-	for name, path := range map[string]string{
-		"no-break space":   "/tools/\u00a0docker",
-		"ideographic":      "/tools/\u3000docker",
-		"private use":      "/tools/\ue000docker",
-		"combining mark":   "/tools/d\u0301docker",
-		"stacked marks":    "/tools/e\u0301\u0302\u0303docker",
-		"enclosing mark":   "/tools/d\u20ddocker",
-		"cyrillic letter":  "/tools/d\u043ecker",
-		"greek letter":     "/tools/\u03bfdocker",
-		"script scheme":    "javascript:alert(1)",
-		"markdown link":    "/tmp/[x](javascript:alert(1))/docker",
-		"angle brackets":   "/tmp/<javascript:alert(1)>/docker",
-		"parentheses":      "/tmp/(javascript:alert(1))/docker",
-		"assignment":       "/tmp/x=javascript:alert(1)/docker",
-		"markdown data":    "/tmp/[x](data:text/html,x)/docker",
-		"app scheme":       "/tmp/vscode:x/docker",
-		"devanagari":       "/Users/\u0915\u094d\u0937/bin/docker",
-		"han with latin":   "/Users/\u9879\u76eeapp/docker",
-		"stream name":      "/tools/docker.exe:stream",
-		"inner drive":      "/tools/C:/docker",
-		"double drive":     "C:C:\\docker.exe",
-		"file scheme":      "file:/etc/passwd",
-		"scheme after gap": "/tools/ JavaScript:x",
-		"upper case":       "DATA:text/html,x",
-		"mail scheme":      "/tools/mailto:ops/docker",
-		"user info":        "user:pw@host/x",
-		"windows user":     `C:\tools\user:pw@host\docker.exe`,
-		"token":            "/tools/token=abc123/bin",
-		"mixed case key":   "/tools/API_Password=hunter2/docker",
-	} {
+	for name, path := range misleadingPaths {
 		for _, resolved := range []bool{false, true} {
 			s.Run(fmt.Sprintf("%s resolved=%t", name, resolved), func() {
 				lexical, other := path, ""
@@ -87,7 +111,7 @@ func (s *reportValidationSuite) TestOrdinaryPathsAreReportedAsWritten() {
 	for _, path := range []string{
 		"/opt/homebrew/opt/node@20/bin/docker", "/Users/\u0418\u0432\u0430\u043d/bin/docker",
 		"/Users/\u5f20\u4e09/bin/docker", "/Users/caf\u00e9/bin/docker", "/Users/cafe\u0301/bin/docker",
-		"/Users/me/My Tools/docker", `C:\tools\docker.exe`, `\\server\tools\docker.exe`,
+		"/Users/me/My Tools/docker", `C:\tools\docker.exe`,
 		"/tools/a=b/docker", "C:/tools/docker.exe", "c:/tools/docker.exe", `\\?\C:\tools\docker.exe`,
 		`C:\tools\auth\a=b\docker.exe`, "/tools/auth/a=b/docker",
 	} {
@@ -116,25 +140,18 @@ func (s *reportValidationSuite) TestTheProductionRedactorRefusesWhatItChanges() 
 	))
 }
 
-func (s *reportValidationSuite) TestAnEncodedReportEscapesHostilePaths() {
-	for _, path := range []string{
-		"/tools/<img src=x onerror=alert(1)>/docker", `/tools/"quoted"/docker`, "/tools/a&b/docker",
-		"/tools/`tick`/docker", "/tools/[x](y)/docker", `C:\tools\"q"\docker.exe`,
-		"/tools/*bold*/docker",
-	} {
-		report := s.formatPaths(path, path, productionReportMetadata())
-		s.Require().Len(report.Items[0].Candidates, 1, path)
+func (s *reportValidationSuite) TestAnEncodedReportKeepsABackslashPathExactly() {
+	path := `C:\tools\docker.exe`
+	report := s.formatPaths(path, path, productionReportMetadata())
+	s.Require().Len(report.Items[0].Candidates, 1)
 
-		encoded, err := json.Marshal(report)
-		s.Require().NoError(err)
+	encoded, err := json.Marshal(report)
+	s.Require().NoError(err)
 
-		s.NotContains(string(encoded), "<", path)
-		s.NotContains(string(encoded), ">", path)
-		s.NotContains(string(encoded), "&", path)
-		var decoded Report
-		s.Require().NoError(json.Unmarshal(encoded, &decoded))
-		s.Equal(path, decoded.Items[0].Candidates[0].LexicalPath)
-	}
+	s.Contains(string(encoded), `C:\\tools\\docker.exe`)
+	var decoded Report
+	s.Require().NoError(json.Unmarshal(encoded, &decoded))
+	s.Equal(path, decoded.Items[0].Candidates[0].LexicalPath)
 }
 
 func (s *reportValidationSuite) TestAnyColonOutsideADrivePrefixIsOmitted() {
@@ -181,5 +198,15 @@ func (s *reportValidationSuite) TestSensitiveKeysAreSplitOnBothSeparators() {
 		report := s.formatPaths(path, "", productionReportMetadata())
 
 		s.Equal(kept, len(report.Items[0].Candidates) == 1, path)
+	}
+}
+
+func (s *reportValidationSuite) TestEachMarkupCharacterAloneIsOmitted() {
+	for _, character := range []string{"&", "<", ">", "[", "]", "`", "\"", "'", "%", "\u2013", "\u00d7", "\u00b4"} {
+		path := "/tools/a" + character + "b/docker"
+
+		report := s.formatPaths(path, "", productionReportMetadata())
+
+		s.Empty(report.Items[0].Candidates, path)
 	}
 }

@@ -14,13 +14,35 @@ import (
 // every path.
 //
 // The rules fail closed, so some real paths are omitted: a ':' anywhere but a
-// drive prefix, Devanagari and other scripts whose vowel signs are combining
-// marks, and a word that mixes Han and Latin letters, such as one named after a
-// project in Chinese followed by "app". The report then says unknown.
+// drive prefix, any of & < > [ ] ` " ' %, a UNC path, Devanagari and other
+// scripts whose vowel signs are combining marks, and a word that mixes Han and
+// Latin letters, such as one named after a project in Chinese followed by "app".
+// The report then says unknown.
 func displaySafePath(path string) bool {
 	composed := norm.NFC.String(path)
-	return !hasUnreviewedColon(path) && strings.IndexFunc(composed, unsafeDisplayRune) == -1 &&
-		!mixesScripts(path) && !credentialShaped(path)
+	return !hasUnreviewedColon(path) && !hasMarkupOrLinkShape(path) &&
+		strings.IndexFunc(composed, unsafeDisplayRune) == -1 &&
+		!mixesScripts(composed) && !credentialShaped(path)
+}
+
+// These characters build links, tags and entities in Markdown and HTML, where
+// an entity such as &#58; decodes to the ':' that the colon rule refuses. A
+// leading // or \\ names a host. A word that starts with www. is linked on its own.
+func hasMarkupOrLinkShape(path string) bool {
+	rest := strings.TrimPrefix(path, `\\?\`)
+	if strings.ContainsAny(path, "&<>[]`\"'%") || strings.HasPrefix(path, "//") ||
+		strings.HasPrefix(rest, `\\`) {
+		return true
+	}
+	return slices.ContainsFunc(pathSegments(path), func(segment string) bool {
+		return strings.HasPrefix(strings.ToLower(segment), "www.")
+	})
+}
+
+func pathSegments(path string) []string {
+	return strings.FieldsFunc(path, func(character rune) bool {
+		return character == '/' || character == '\\'
+	})
 }
 
 // A ':' starts a URL scheme, user info or a stream name, so only the drive
@@ -44,10 +66,7 @@ var sensitiveKeys = []string{
 }
 
 func credentialShaped(path string) bool {
-	segments := strings.FieldsFunc(path, func(character rune) bool {
-		return character == '/' || character == '\\'
-	})
-	return slices.ContainsFunc(segments, sensitiveAssignment)
+	return slices.ContainsFunc(pathSegments(path), sensitiveAssignment)
 }
 
 func sensitiveAssignment(segment string) bool {
@@ -64,12 +83,16 @@ func sensitiveAssignment(segment string) bool {
 	return false
 }
 
-// Combining marks that stay after composition, private-use characters and every
-// space but ASCII space let two different paths look alike. A decomposed accent
-// such as e plus U+0301 composes to one letter, so it is not a mark here.
+// Combining marks that stay after composition, private-use characters, every
+// space but ASCII space and non-ASCII punctuation or symbols let two different
+// paths look alike: U+FF1A for ':' and U+2215 for '/' turn into the real
+// character under NFKC. A decomposed accent such as e plus U+0301 composes to
+// one letter, so it is not a mark here.
 func unsafeDisplayRune(character rune) bool {
 	return unicode.In(character, unicode.Mn, unicode.Me, unicode.Co) ||
-		(unicode.Is(unicode.Zs, character) && character != ' ')
+		(unicode.Is(unicode.Zs, character) && character != ' ') ||
+		(character > unicode.MaxASCII &&
+			unicode.In(character, unicode.Sm, unicode.Sk, unicode.Po, unicode.Pd))
 }
 
 // A word that mixes Latin and other letters is how a look-alike letter hides in
