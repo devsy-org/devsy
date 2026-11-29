@@ -54,7 +54,10 @@ func (s *ProviderSuite) assertRuntimeProxy(networkID string) {
 	want := "HTTPS_PROXY=http://" + addr.String() + ":3128"
 	for _, args := range d.commands() {
 		if args[0] == nounContainer && args[1] == verbCreate &&
-			slices.Contains(args, enforcedLabel+"=true") {
+			slices.Contains(
+				args,
+				enforcedLabel+"=true",
+			) && !slices.Contains(args, sidecarRoleLabel) {
 			s.Contains(args, want)
 			return
 		}

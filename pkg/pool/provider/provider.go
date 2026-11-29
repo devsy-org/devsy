@@ -13,6 +13,7 @@ const (
 	LabelSession  = "devsy.sh/pool-session"
 	LabelShared   = "devsy.sh/pool-shared"
 	LabelRole     = "devsy.sh/pool-role"
+	LabelEgress   = "devsy.sh/pool-egress"
 	RoleWorkspace = "workspace"
 	RoleSidecar   = "sidecar"
 )

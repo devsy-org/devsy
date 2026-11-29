@@ -378,6 +378,7 @@ func (s *ProviderSuite) TestInspectSessionNetworkBindsIDAndChecksLiveLabels() {
 const wantSidecarArgv = `
 container create --name devsy-pool-SESSION-sidecar
 --label devsy.sh/pool=POOL --label devsy.sh/pool-session=SESSION --label devsy.sh/pool-role=sidecar
+--label devsy.sh/pool-egress=true
 --label devsy.sh/pool-workspace-image=IMAGE
 --network NETWORK --network-alias egress
 --read-only --cap-drop ALL --security-opt no-new-privileges --ipc private --privileged=false --user USER

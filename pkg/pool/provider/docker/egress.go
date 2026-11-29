@@ -17,7 +17,7 @@ import (
 const (
 	// sidecarBinary is the executable the sidecar image must supply on PATH.
 	sidecarBinary    = "devsy"
-	enforcedLabel    = "devsy.sh/pool-egress"
+	enforcedLabel    = provider.LabelEgress
 	egressEnabled    = "true"
 	noPrivileges     = "no-new-privileges"
 	socketTarget     = "/events.sock"
@@ -159,7 +159,8 @@ func (p *Provider) sidecarCreateArgs(spec provider.Spec, networkID string) ([]st
 	args = append(args, labelArgs(spec)...)
 	config := p.configPath(scope{pool: spec.Pool, session: spec.Session})
 	args = append(args,
-		"--label", sidecarRoleLabel, "--label", workspaceImage+"="+spec.Image,
+		"--label", sidecarRoleLabel, "--label", enforcedLabel+"="+egressEnabled,
+		"--label", workspaceImage+"="+spec.Image,
 		"--network", networkID, "--network-alias", "egress",
 		"--read-only", "--cap-drop", "ALL", flagSecurityOpt, noPrivileges,
 		"--ipc", "private", "--privileged=false", "--user", user,

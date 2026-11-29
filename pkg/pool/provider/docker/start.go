@@ -17,6 +17,12 @@ func notWorkspace(r provider.Resource) bool {
 	return labelled && role != provider.RoleWorkspace
 }
 
+func isEnforced(r provider.Resource) bool {
+	return strings.EqualFold(r.Labels[enforcedLabel], egressEnabled)
+}
+
+func isEnforcer(r provider.Resource) bool { return r.Kind == kindSidecar && isEnforced(r) }
+
 // Start starts the session's workspace after its enforcer, if present.
 func (p *Provider) Start(ctx context.Context, pool, sessionID string) error {
 	if err := checkPool(ctx, pool); err != nil {
@@ -35,10 +41,7 @@ func (p *Provider) Start(ctx context.Context, pool, sessionID string) error {
 	if err != nil {
 		return err
 	}
-	if i := slices.IndexFunc(
-		found,
-		func(r provider.Resource) bool { return r.Kind == kindSidecar },
-	); i >= 0 {
+	if i := slices.IndexFunc(found, isEnforcer); i >= 0 {
 		return p.startEnforced(ctx, s, found[i], found)
 	}
 	return p.startWorkspaces(ctx, s, found)
@@ -50,7 +53,7 @@ func (p *Provider) startWorkspaces(ctx context.Context, s scope, found []provide
 		return provider.ErrNotFound
 	}
 	for _, r := range found {
-		if strings.EqualFold(r.Labels[enforcedLabel], "true") {
+		if isEnforced(r) {
 			return provider.ErrEnforcerUnavailable
 		}
 		if err := p.startWorkspace(ctx, s, r.UID); err != nil {
