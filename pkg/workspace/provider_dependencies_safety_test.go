@@ -187,8 +187,8 @@ func (s *providerDependencySurveySuite) TestExplicitPathsUseSnapshotCWDAndNeverF
 		Value: relativePath, UserProvided: true,
 	}
 	item := s.survey(request).Requirements[0]
-	s.Equal("available", item.Availability)
-	s.Require().NotEmpty(item.Candidates)
+	s.Equal("available", item.Availability, "reason %q root %q", item.ReasonCode, s.root)
+	s.Require().NotEmpty(item.Candidates, "reason %q root %q", item.ReasonCode, s.root)
 	if runtime.GOOS != execTestWindowsOS {
 		s.Require().Len(item.Candidates, 1)
 	}
