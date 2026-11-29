@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"os"
 
-	managementv1 "github.com/devsy-org/api/pkg/apis/management/v1"
 	"github.com/devsy-org/devsy/cmd/platform/flags"
+	"github.com/devsy-org/devsy/internal/platformlist"
 	"github.com/devsy-org/devsy/pkg/platform/client"
 	"github.com/spf13/cobra"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // ProjectsCmd holds the cmd flags.
@@ -41,7 +40,7 @@ func (cmd *ProjectsCmd) Run(ctx context.Context) error {
 		return err
 	}
 
-	projectList, err := Projects(ctx, baseClient)
+	projectList, err := platformlist.Projects(ctx, baseClient)
 	if err != nil {
 		return err
 	}
@@ -54,25 +53,4 @@ func (cmd *ProjectsCmd) Run(ctx context.Context) error {
 	_, _ = fmt.Fprintln(os.Stdout, string(out))
 
 	return nil
-}
-
-func Projects(ctx context.Context, client client.Client) (*managementv1.ProjectList, error) {
-	managementClient, err := client.Management()
-	if err != nil {
-		return nil, err
-	}
-
-	projectList, err := managementClient.Devsy().
-		ManagementV1().
-		Projects().
-		List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return projectList, fmt.Errorf("list projects: %w", err)
-	} else if len(projectList.Items) == 0 {
-		return projectList, fmt.Errorf(
-			"you don't have access to any projects, make sure you have at least access to 1 project",
-		)
-	}
-
-	return projectList, nil
 }
