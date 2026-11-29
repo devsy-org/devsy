@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -182,9 +185,13 @@ func (c dnsCapture) verify(ctx context.Context, stdout, stderr io.Writer) error 
 	if err != nil {
 		return err
 	}
-	summary, err := evaluateDNSCapture(decoded.String())
+	packets := decoded.String()
+	summary, err := evaluateDNSCapture(packets)
 	_, _ = fmt.Fprintf(stdout, "DNS capture: packets=%d control_seen=%t leak_seen=%t\n",
 		summary.packets, summary.controlSeen, summary.leakSeen)
+	if err != nil {
+		writeDNSCaptureDiagnostic(stderr, packets, summary.packets)
+	}
 	return err
 }
 
@@ -192,7 +199,59 @@ var (
 	noDNSCaptureDrops = regexp.MustCompile(`(?m)^0 packets? dropped by kernel$`)
 	controlProbeRE    = dnsProbeRE(controlProbe)
 	leakProbeRE       = dnsProbeRE(leakProbe)
+	dnsPacketRE       = regexp.MustCompile(
+		`^\S+\s+(?:(\S+)\s+(?:In|Out|B|M|P)\s+)?IP6?\s+(\S+) > (\S+):(?:\s|$)`,
+	)
 )
+
+func writeDNSCaptureDiagnostic(stderr io.Writer, decoded string, packets int) {
+	const maxPairs = 10
+	var queries int
+	pairs := make([]string, 0, maxPairs)
+	interfaces := make(map[string]struct{})
+	for line := range strings.Lines(decoded) {
+		if strings.Contains(line, " A? ") || strings.Contains(line, " AAAA? ") {
+			queries++
+		}
+		match := dnsPacketRE.FindStringSubmatch(line)
+		if match == nil {
+			continue
+		}
+		interfaces[match[1]] = struct{}{}
+		if len(pairs) == maxPairs || !isDNSDestinationPair(match[2], match[3]) {
+			continue
+		}
+		pair := match[2] + " > " + match[3]
+		if !slices.Contains(pairs, pair) {
+			pairs = append(pairs, pair)
+		}
+	}
+	delete(interfaces, "")
+	_, _ = fmt.Fprintf(
+		stderr,
+		"DNS capture diagnostic: packets=%d query_lines=%d interfaces=%d pairs=[%s]\n",
+		packets,
+		queries,
+		len(interfaces),
+		strings.Join(pairs, ", "),
+	)
+}
+
+func isDNSDestinationPair(src, dst string) bool {
+	dstAddr, ok := strings.CutSuffix(dst, ".53")
+	if !ok {
+		return false
+	}
+	i := strings.LastIndexByte(src, '.')
+	if i < 0 || len(src)-i-1 > 5 {
+		return false
+	}
+	srcIP, srcErr := netip.ParseAddr(src[:i])
+	dstIP, dstErr := netip.ParseAddr(dstAddr)
+	_, portErr := strconv.ParseUint(src[i+1:], 10, 16)
+	return srcErr == nil && dstErr == nil && portErr == nil && srcIP.Zone() == "" &&
+		dstIP.Zone() == ""
+}
 
 func dnsProbeRE(name string) *regexp.Regexp {
 	return regexp.MustCompile(`(?i)(^|[[:space:].])` + regexp.QuoteMeta(name) + `([[:space:].]|$)`)
