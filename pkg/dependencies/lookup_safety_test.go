@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -450,19 +451,21 @@ func (s *lookupModelSuite) TestACanceledRootWalkStopsTheLookup() {
 
 func (s *lookupModelSuite) TestAShortLauncherRootIsNotWalkedOffWindows() {
 	var inspected []string
+	cwd := s.T().TempDir()
 	environment, err := newLookupEnvironment(
-		map[string]string{testMiseDir: "/home/SOMEON~1/mise"}, "/work", false,
+		map[string]string{testMiseDir: filepath.Join(cwd, "SOMEON~1", "mise")}, cwd, false,
 	)
 	s.Require().NoError(err)
 	environment.inspect = func(_ context.Context, path string) (lookupFile, error) {
 		inspected = append(inspected, path)
 		return lookupFile{}, fs.ErrNotExist
 	}
+	path := filepath.Join(cwd, "bin", testDocker)
 
-	_, err = s.lookupShim(context.Background(), environment, "/usr/local/bin/docker")
+	_, err = s.lookupShim(context.Background(), environment, path)
 
 	s.Require().NoError(err)
-	s.Equal([]string{"/usr/local/bin/docker"}, inspected)
+	s.Equal([]string{path}, inspected)
 }
 
 func (s *lookupModelSuite) TestTheLongPathReadChecksTheContextFirst() {
