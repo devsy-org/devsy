@@ -62,13 +62,14 @@ var (
 	headerStartPattern  = regexp.MustCompile(headerStart)
 	nextMemberKey       = regexp.MustCompile(
 		`^(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*'|` +
-			`\\"(?:[^\\\r\n]|\\[^"\r\n])*\\")[ \t]*[:=]`,
+			`\\"(?:[^\\\r\n]|\\\\\\"|\\\\|\\[^"\\\r\n])*\\")[ \t]*[:=]`,
 	)
 	foldTailPattern = regexp.MustCompile(
 		`(?i)^` + lineBreak + `[ \t]*` + authorizationScheme + `[^\r\n]*(?:` + lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
 	)
 	emptyHeaderAtEnd = regexp.MustCompile(headerStart + `$`)
 	emptyMemberAtEnd = regexp.MustCompile(memberStart + `(?:""|''|\\"\\")?[ \t]*$`)
+	indentedFoldTail = regexp.MustCompile(`^(?:` + lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`)
 	memberFoldTail   = regexp.MustCompile(
 		`(?i)^(?:` + lineBreak + `[ \t]*` + authorizationScheme + `)?[^\r\n]*(?:` +
 			lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
@@ -396,16 +397,21 @@ func memberValueEnd(value, mask string, match []int) bool {
 }
 
 // foldMember extends a member whose value is empty or not closed, such as a
-// bare or truncated one, over the indented lines that follow it and over a
-// Basic or Bearer line, as a header folds.
+// bare or truncated one, over the indented lines that follow it. An empty
+// member also takes a Basic or Bearer line, as an empty header does.
 func foldMember(value string, match []int) {
 	end := match[1]
 	for end < len(value) && (value[end] == ' ' || value[end] == '\t') {
 		end++
 	}
-	if atLineEnd(value, end) {
-		match[1] = end + memberFoldTail.FindStringIndex(value[end:])[1]
+	if !atLineEnd(value, end) {
+		return
 	}
+	tail := indentedFoldTail
+	if emptyMemberValue(value, match) {
+		tail = memberFoldTail
+	}
+	match[1] = end + tail.FindStringIndex(value[end:])[1]
 }
 
 func emptyMemberValue(value string, match []int) bool {

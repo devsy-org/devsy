@@ -400,3 +400,27 @@ func TestMaskedMemberBeforeAnEscapedSiblingKeyStaysStable(t *testing.T) {
 		t.Errorf("%q gave %q, then %q", input, first, again)
 	}
 }
+
+func TestMaskedMemberBeforeAnEscapedKeyWithAnEmbeddedQuoteStaysStable(t *testing.T) {
+	r := New(Options{})
+	input := `note {"Cookie":"x", \"pub\\\"lic\": 1}\n  public line`
+	first := r.RedactDiagnostic(input)
+	again := r.RedactDiagnostic(first)
+	if again != first || !strings.Contains(first, `\"pub\\\"lic\": 1`) ||
+		!strings.Contains(first, "public line") {
+		t.Errorf("%q gave %q, then %q", input, first, again)
+	}
+}
+
+func TestUnindentedSchemeLineAfterANonEmptyMemberIsKept(t *testing.T) {
+	r := New(Options{})
+	input := "x \"Cookie\": session=scratch\nBearer PUBLIC"
+	one := r.RedactDiagnostic(input)
+	stream := NewDiagnosticStream(r)
+	two := stream.RedactChunk(input) + stream.Flush()
+	for _, got := range []string{one, two} {
+		if strings.Contains(got, "scratch") || !strings.Contains(got, "Bearer PUBLIC") {
+			t.Errorf("%q gave %q", input, got)
+		}
+	}
+}
