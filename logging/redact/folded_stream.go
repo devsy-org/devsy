@@ -47,7 +47,13 @@ func (s *Stream) foldedRecord(record streamRecord) bool {
 }
 
 func authorizationAtEnd(line []byte) authorizationFold {
-	if !headerPattern.Match(line) || json.Valid(line) {
+	if json.Valid(line) {
+		return noAuthorizationFold
+	}
+	if !headerPattern.Match(line) {
+		if emptyMemberAtEnd.Match(line) {
+			return emptyAuthorizationFold
+		}
 		return noAuthorizationFold
 	}
 	if emptyAuthorizationAtEnd.Match(line) {

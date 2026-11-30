@@ -20,12 +20,13 @@ var credentialFields = []string{
 
 var headerStart = `(?i)\b((?:` + credentialFieldPattern() + `)[ \t]*[:=][ \t]*)`
 
-// memberStart matches a quoted or escaped credential name and its colon, as in
-// logged JSON and map dumps. Its value is one quoted string or the rest of the line.
-var memberStart = `(?i)((?:["']|\\")(?:` + credentialFieldPattern() + `)(?:["']|\\")[ \t]*:[ \t]*)`
+// memberStart matches a quoted or escaped credential name and its colon or
+// equals sign, as in logged JSON and map dumps. A quoted value is masked alone.
+// Any other value, including one after an escaped name, is masked through the
+// end of the line because its framing is not known.
+var memberStart = `(?i)((?:["']|\\")(?:` + credentialFieldPattern() + `)(?:["']|\\")[ \t]*[:=][ \t]*)`
 
-const memberValue = `(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*'|` +
-	`\\"(?:[^\\\r\n]|\\[^"\r\n])*\\"|[^\r\n]*)`
+const memberValue = `(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*'|[^\r\n]*)`
 
 func credentialFieldPattern() string {
 	names := make([]string, len(credentialFields))
@@ -62,7 +63,12 @@ var (
 	foldTailPattern     = regexp.MustCompile(
 		`(?i)^` + lineBreak + `[ \t]*` + authorizationScheme + `[^\r\n]*(?:` + lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
 	)
-	emptyHeaderAtEnd    = regexp.MustCompile(headerStart + `$`)
+	emptyHeaderAtEnd = regexp.MustCompile(headerStart + `$`)
+	emptyMemberAtEnd = regexp.MustCompile(memberStart + `$`)
+	memberFoldTail   = regexp.MustCompile(
+		`(?i)^(?:` + lineBreak + `[ \t]*` + authorizationScheme + `)?[^\r\n]*(?:` +
+			lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
+	)
 	foldedHeaderPattern = regexp.MustCompile(
 		headerStart + `(?:` + lineBreak + `[ \t]*` + authorizationScheme + `)?[^\r\n]*` +
 			`(?:` + lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
@@ -253,26 +259,30 @@ func (r *Redactor) textPatterns(value string) (urls, headers textMatches) {
 	if r != nil && r.foldedHeaders {
 		header = foldedHeaderPattern
 	}
-	found := header.FindAllStringSubmatchIndex(value, -1)
+	found := mergeMatches(header.FindAllStringSubmatchIndex(value, -1), r.unmaskedMembers(value))
 	if r != nil && r.foldedHeaders {
 		found = extendEmptyFolds(value, found)
 	}
-	headers = textMatches{matches: mergeMatches(found, r.unmaskedMembers(value))}
-	return textMatches{matches: url.FindAllStringSubmatchIndex(value, -1), trim: 1}, headers
+	return textMatches{matches: url.FindAllStringSubmatchIndex(value, -1), trim: 1},
+		textMatches{matches: found}
 }
 
-// extendEmptyFolds covers the Basic or Bearer value after an empty credential
-// assignment that ends a fold, such as an indented one inside a Cookie value.
+// extendEmptyFolds merges overlapping matches and covers the Basic or Bearer
+// value after an empty credential assignment that ends a fold, such as an
+// indented one inside a Cookie value.
 func extendEmptyFolds(value string, matches [][]int) [][]int {
 	merged := matches[:0]
 	for _, match := range matches {
 		if last := len(merged) - 1; last >= 0 && match[0] < merged[last][1] {
-			merged[last][1] = max(merged[last][1], match[1])
+			if match[1] <= merged[last][1] {
+				continue
+			}
+			merged[last][1] = match[1]
 		} else {
 			merged = append(merged, match)
 		}
 		current := merged[len(merged)-1]
-		for endsWithEmptyHeader(value[current[0]:current[1]]) {
+		for endsWithEmptyField(value[current[0]:current[1]]) {
 			tail := foldTailPattern.FindStringIndex(value[current[1]:])
 			if tail == nil {
 				break
@@ -283,22 +293,65 @@ func extendEmptyFolds(value string, matches [][]int) [][]int {
 	return merged
 }
 
-func endsWithEmptyHeader(match string) bool {
-	return emptyHeaderAtEnd.MatchString(match[strings.LastIndexAny(match, "\r\n")+1:])
+func endsWithEmptyField(match string) bool {
+	last := match[strings.LastIndexAny(match, "\r\n")+1:]
+	return emptyHeaderAtEnd.MatchString(last) || emptyMemberAtEnd.MatchString(last)
 }
 
-// unmaskedMembers skips members whose value is already the mask, so masking
-// a record twice leaves it as it was.
+// unmaskedMembers returns the quoted credential members to mask. It extends a
+// quoted value that is followed by more text that is not a delimiter, such as an
+// unescaped inner quote, to the end of the line, and in diagnostics it folds the
+// indented lines after an empty member. It skips members whose value is already
+// the mask, so masking a record twice leaves it as it was.
 func (r *Redactor) unmaskedMembers(value string) [][]int {
 	matches := memberPattern.FindAllStringSubmatchIndex(value, -1)
 	mask := r.Mask()
 	kept := matches[:0]
+	covered := 0
 	for _, match := range matches {
-		if text := value[match[3]:match[1]]; text != mask && text != `"`+mask+`"` {
-			kept = append(kept, match)
+		if match[0] < covered {
+			continue
 		}
+		match[1] = memberEnd(value, match[1])
+		if alreadyMasked(value[match[3]:match[1]], mask) {
+			continue
+		}
+		if r != nil && r.foldedHeaders && match[1] == match[3] && atLineEnd(value, match[1]) {
+			match[1] += memberFoldTail.FindStringIndex(value[match[1]:])[1]
+		}
+		kept = append(kept, match)
+		covered = match[1]
 	}
 	return kept
+}
+
+// alreadyMasked reports a member value that is the mask, quoted or not, alone
+// or followed by a delimiter that ends a bare value.
+func alreadyMasked(text, mask string) bool {
+	if text == `"`+mask+`"` {
+		return true
+	}
+	rest, found := strings.CutPrefix(text, mask)
+	rest = strings.TrimLeft(rest, " \t")
+	return found && (rest == "" || strings.IndexByte(",}]", rest[0]) >= 0)
+}
+
+func atLineEnd(value string, index int) bool {
+	return index == len(value) || value[index] == '\r' || value[index] == '\n'
+}
+
+func memberEnd(value string, end int) int {
+	next := end
+	for next < len(value) && (value[next] == ' ' || value[next] == '\t') {
+		next++
+	}
+	if next == len(value) || strings.IndexByte(",}]\r\n", value[next]) >= 0 {
+		return end
+	}
+	if line := strings.IndexAny(value[next:], "\r\n"); line >= 0 {
+		return next + line
+	}
+	return len(value)
 }
 
 func mergeMatches(left, right [][]int) [][]int {

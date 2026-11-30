@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	canary      = "canary-value-7c1f"
-	cookieField = "Cookie"
+	canary       = "canary-value-7c1f"
+	cookieField  = "Cookie"
+	maskedCookie = `{"Cookie":***`
 )
 
 var pinnedCredentialFields = []string{
@@ -123,15 +124,18 @@ func TestQuotedMembersMaskOnlyTheirValueAndStayStable(t *testing.T) {
 		`x {'X-Api-Key': '` + canary + `', 'public': 'keep'`:        `x {'X-Api-Key': ***, 'public': 'keep'`,
 		`{"Cookie": "a\"b` + canary + `", "public": 1 !`:            `{"Cookie": ***, "public": 1 !`,
 		`{"Cookie": ` + canary + `, "public": 1`:                    `{"Cookie": ***`,
+		`{"Cookie": "a" ` + canary + ` b`:                           `{"Cookie": ***`,
+		`{"Cookie":"***"` + canary:                                  maskedCookie,
+		`{"Cookie":"x" , "public": 1 !`:                             `{"Cookie":*** , "public": 1 !`,
 		`{"Cookie":"***","public":"keep" !`:                         `{"Cookie":"***","public":"keep" !`,
-		`{"Cookie":***`:                                             `{"Cookie":***`,
+		maskedCookie:                                                maskedCookie,
 	} {
 		got := r.Redact(input)
 		if got != want {
 			t.Errorf("Redact(%q) = %q, want %q", input, got, want)
 		}
 		again := r.Redact(got)
-		if strings.Contains(again, canary) || (strings.Contains(got, `"***"`) && again != got) {
+		if again != got {
 			t.Errorf("second pass over %q gave %q", got, again)
 		}
 	}
@@ -171,5 +175,52 @@ func TestChainsOfEmptyCredentialHeadersInsideFoldsStayLinear(t *testing.T) {
 		if strings.Contains(got, "Bearer") {
 			t.Errorf("%q left a Bearer value in the output", unit)
 		}
+	}
+}
+
+func TestQuotedMembersWithEscapedOrUnframedValuesAreMasked(t *testing.T) {
+	r := New(Options{})
+	for _, input := range []string{
+		`log {\"Cookie\": \"a\\\"b` + canary + `\", \"public\": 1} end`,
+		`log {\"Cookie\":\"` + canary + `\"} end`,
+		`{"Cookie"=` + canary + `}`,
+		`{"Cookie" = "` + canary + `", "public": 1}`,
+		`{'X-Api-Key'=\"` + canary + `\"}`,
+		`{"Cookie":"x" ` + canary,
+		`{"Cookie":*** ` + canary,
+		`{"Cookie":***` + canary,
+	} {
+		plain, diagnostic := NewStream(r), NewDiagnosticStream(r)
+		streamed := plain.RedactChunk(input) + plain.Flush()
+		streamedDiagnostic := diagnostic.RedactChunk(input) + diagnostic.Flush()
+		assertNoCanary(t, input, r.Redact(input), r.RedactDiagnostic(input))
+		assertNoCanary(t, input, streamed, streamedDiagnostic)
+	}
+}
+
+func TestQuotedMembersWithValuesOnTheNextLineAreMaskedInDiagnostics(t *testing.T) {
+	r := New(Options{})
+	for _, name := range pinnedCredentialFields {
+		input := "before\n{\"" + name + "\":\n  \"" + canary + "\"\n  " + canary + "-more\nafter\n"
+		stream := NewDiagnosticStream(r)
+		got := stream.RedactChunk(input) + stream.Flush()
+		assertNoCanary(t, name, got, r.RedactDiagnostic(input))
+		if !strings.HasSuffix(got, "after\n") {
+			t.Errorf("%s hid the public tail: %q", name, got)
+		}
+	}
+}
+
+func TestLongFinalContinuationAfterEnclosedMembersStaysLinear(t *testing.T) {
+	r := New(Options{})
+	for _, unit := range []string{`"Cookie":"x" `, "Cookie: x ", "Cookie:\n  "} {
+		body := strings.Repeat(unit, (1<<20)/len(unit))
+		input := "Authorization:\n  " + body + "Cookie:\nBearer " + canary + "\n"
+		start := time.Now()
+		got := r.RedactDiagnostic(input)
+		if elapsed := time.Since(start); elapsed > 10*time.Second {
+			t.Errorf("%q took %v", unit, elapsed)
+		}
+		assertNoCanary(t, unit, got)
 	}
 }
