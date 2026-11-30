@@ -225,7 +225,7 @@ func (r *runner) Command(ctx context.Context, params CommandParams) error {
 	return r.driver.CommandDevContainer(ctx, &driver.CommandParams{
 		WorkspaceID:    r.id,
 		User:           params.User,
-		Command:        params.Command,
+		Command:        withOptOutShell(params.Command),
 		Stdin:          params.Stdin,
 		Stdout:         params.Stdout,
 		Stderr:         params.Stderr,
