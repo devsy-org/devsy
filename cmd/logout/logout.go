@@ -23,6 +23,9 @@ type credentialStore interface {
 
 // Cmd holds the state of one `devsy logout` run.
 type Cmd struct {
+	// Local removes the stored logins without calling the gateway.
+	Local bool
+
 	Out    io.Writer
 	ErrOut io.Writer
 
@@ -41,15 +44,23 @@ type outcome struct {
 
 // NewLogoutCmd creates the `devsy logout` command.
 func NewLogoutCmd() *cobra.Command {
-	c := &Cmd{Store: credstore.New(), Now: time.Now}
-	return &cobra.Command{
+	return newLogoutCmd(&Cmd{Store: credstore.New(), Now: time.Now})
+}
+
+func newLogoutCmd(c *Cmd) *cobra.Command {
+	logoutCmd := &cobra.Command{
 		Use:   "logout",
 		Short: "Log out of the Devsy platform gateway",
 		Long: "End every gateway session the credential store holds and remove the " +
 			"stored logins.\n\n" +
 			"A login that the gateway already ended or that has expired is removed " +
 			"without an error. If the gateway cannot be reached or asks you to wait, " +
-			"the stored logins are kept so you can run the command again.",
+			"the stored logins are kept so you can run the command again.\n\n" +
+			"With --local the stored logins are removed without contacting the gateway. " +
+			"The server sessions are not ended and may stay valid until they expire, up to " +
+			"24 hours. Use it when the gateway is unreachable or gone.",
+		Example: `  devsy logout
+  devsy logout --local`,
 		Args: cobra.NoArgs,
 		RunE: func(cobraCmd *cobra.Command, _ []string) error {
 			c.Out = cobraCmd.OutOrStdout()
@@ -57,6 +68,9 @@ func NewLogoutCmd() *cobra.Command {
 			return c.Run(cobraCmd.Context())
 		},
 	}
+	logoutCmd.Flags().BoolVar(&c.Local, "local", false,
+		"Remove the stored logins without contacting the gateway")
+	return logoutCmd
 }
 
 // Run ends every stored session and then deletes the stored logins. Every
@@ -64,6 +78,9 @@ func NewLogoutCmd() *cobra.Command {
 // all of them are settled. Delete runs even when no login can be read, because
 // a token may sit in a keychain that is locked.
 func (c *Cmd) Run(ctx context.Context) error {
+	if c.Local {
+		return c.runLocal()
+	}
 	stored := c.Store.LoadAll()
 	c.warnAboutStore(stored)
 	results := c.revokeAll(ctx, stored.Logins)
@@ -75,6 +92,33 @@ func (c *Cmd) Run(ctx context.Context) error {
 	}
 	c.report(stored, results)
 	return nil
+}
+
+// runLocal removes the stored logins and never contacts the gateway, so it
+// works with no network and with a gateway that is gone.
+func (c *Cmd) runLocal() error {
+	stored := c.Store.LoadAll()
+	c.warnAboutStore(stored)
+	if err := c.deleteLocal(); err != nil {
+		return err
+	}
+	if len(stored.Logins) == 0 && !stored.Unreadable {
+		_, _ = fmt.Fprintln(c.Out, "Not logged in.")
+		return nil
+	}
+	_, _ = fmt.Fprintln(c.Out, localMessage(len(stored.Logins)))
+	return nil
+}
+
+func localMessage(logins int) string {
+	if logins > 1 {
+		return "Removed the stored logins without contacting the gateway.\n" +
+			"The server sessions were not ended and may stay valid until they expire " +
+			"(up to 24 hours)."
+	}
+	return "Removed the stored login without contacting the gateway.\n" +
+		"The server session was not ended and may stay valid until it expires " +
+		"(up to 24 hours)."
 }
 
 func (c *Cmd) warnAboutStore(stored credstore.Stored) {
