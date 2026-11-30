@@ -81,12 +81,14 @@ type Store interface {
 // it. Run requires Channels and SpawnSpec. The engine owns each opened
 // channel until the provider confirms the session's resources are gone.
 type Config struct {
-	Pool      string
-	Store     Store
-	Audit     Auditor
-	Provider  provider.Provider
-	Now       func() time.Time
-	Channels  ChannelOpener
+	Pool     string
+	Store    Store
+	Audit    Auditor
+	Provider provider.Provider
+	Now      func() time.Time
+	Channels ChannelOpener
+	// SpawnSpec is the legacy Run fallback and bypasses preparation.
+	// Production callers must use RunWithSpec with a specbuild.Built.
 	SpawnSpec func(session.Session) provider.Spec
 	// Stopping hands canceled runs to Shutdown before they start their own cleanup.
 	Stopping func() bool
