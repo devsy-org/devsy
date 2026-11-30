@@ -409,21 +409,26 @@ func TestConfirmGroupEPERMKeepsLiveOrUnverifiedGroupErrors(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			err := confirmGroupEPERM(1234, tc.identity, syscall.EPERM, tc.matcher)
-			if tc.wantNil {
-				if err != nil {
-					t.Fatalf("confirmGroupEPERM = %v, want nil", err)
-				}
-				return
-			}
-			if err == nil {
-				t.Fatal("confirmGroupEPERM = nil, want error")
-			}
-			for _, want := range tc.wantErrs {
-				if !errors.Is(err, want) {
-					t.Fatalf("confirmGroupEPERM = %v, want errors.Is %v", err, want)
-				}
-			}
+			requireConfirmGroupEPERMResult(t, err, tc.wantNil, tc.wantErrs)
 		})
+	}
+}
+
+func requireConfirmGroupEPERMResult(t *testing.T, err error, wantNil bool, wantErrs []error) {
+	t.Helper()
+	if wantNil {
+		if err != nil {
+			t.Fatalf("confirmGroupEPERM = %v, want nil", err)
+		}
+		return
+	}
+	if err == nil {
+		t.Fatal("confirmGroupEPERM = nil, want error")
+	}
+	for _, want := range wantErrs {
+		if !errors.Is(err, want) {
+			t.Fatalf("confirmGroupEPERM = %v, want errors.Is %v", err, want)
+		}
 	}
 }
 
