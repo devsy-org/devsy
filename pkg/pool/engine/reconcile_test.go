@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/pool/audit"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
 	"github.com/devsy-org/devsy/pkg/pool/session"
@@ -312,6 +313,39 @@ func (s *EngineSuite) TestSweepStopsOnAnAuditFailure() {
 	_, err := s.eng.Sweep(context.Background())
 	s.Require().ErrorIs(err, ErrAuditFailed)
 	s.Equal(session.StateReclaiming, s.load(cur.ID).State)
+}
+
+func (s *EngineSuite) TestSweepResumesQueuedEndAfterAuditOutage() {
+	head := s.sessionIn(session.StateQueued)
+	waiting := s.sessionIn(session.StateQueued)
+	outage := true
+	s.eng.auditor = auditFunc(func(ev audit.Event) error {
+		if outage {
+			return errBoom
+		}
+		return s.spy.next.Write(ev)
+	})
+	_, err := s.eng.BeginReclaim(head.ID, EndInterrupted)
+	s.Require().ErrorIs(err, ErrAuditFailed)
+	_, promoted, err := s.store.Promote()
+	s.Require().ErrorIs(err, session.ErrStateConflict)
+	s.False(promoted)
+
+	_, err = s.eng.Sweep(context.Background())
+	s.Require().ErrorIs(err, ErrAuditFailed)
+	s.Empty(s.events())
+
+	outage = false
+	wake, err := s.eng.Sweep(context.Background())
+	s.Require().NoError(err)
+	got := s.load(head.ID)
+	s.Require().Equal(session.StateReclaiming, got.State)
+	s.Equal(Due(got), wake)
+	s.assertSingleEnd(got, EndInterrupted)
+	next, promoted, err := s.store.Promote()
+	s.Require().NoError(err)
+	s.True(promoted)
+	s.Equal(waiting.ID, next.ID)
 }
 
 func (s *EngineSuite) TestAnInterruptedPoolEndsWithNoSessionLeftBehind() {

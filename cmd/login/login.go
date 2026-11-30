@@ -23,7 +23,8 @@ import (
 
 const revokeTimeout = 5 * time.Second
 
-type credentialSaver interface {
+type credentialStore interface {
+	Load() (credstore.Credential, error)
 	Save(credstore.Credential) (string, error)
 }
 
@@ -39,7 +40,7 @@ type Cmd struct {
 
 	// HTTPClient is optional. Nil selects the platform client default.
 	HTTPClient *http.Client
-	Store      credentialSaver
+	Store      credentialStore
 
 	// readSecret reads one line without echo. Nil reads a plain line from In.
 	readSecret func() (string, error)
@@ -56,7 +57,8 @@ func NewLoginCmd() *cobra.Command {
 			"Accounts come by invite. This command does not create an account.\n\n" +
 			"The session token is kept in the OS keychain, or in a file with mode 0600 " +
 			"when no keychain works. The session lasts 24 hours. Your password is " +
-			"never stored. Run devsy logout to end the session.",
+			"never stored. Logging in again ends the session of the previous login. " +
+			"Run devsy logout to end the session.",
 		Example: `  devsy login https://gateway.example.com
   devsy login https://gateway.example.com --org "Acme Labs"`,
 		Args:         cobra.ExactArgs(1),
@@ -75,7 +77,9 @@ func NewLoginCmd() *cobra.Command {
 
 // Run signs in and saves the login. Nothing is saved unless the organization
 // resolves. When anything after the sign-in fails, the new session is ended, so
-// no session is left that nothing holds a token for.
+// no session is left that nothing holds a token for. Once the new login is
+// settled, the session of the stored login it replaces is ended before it is
+// overwritten.
 func (c *Cmd) Run(ctx context.Context, gatewayURL string) error {
 	baseURL, err := platformclient.NormalizeURL(gatewayURL)
 	if err != nil {
@@ -97,6 +101,7 @@ func (c *Cmd) Run(ctx context.Context, gatewayURL string) error {
 	}
 	choice, err := c.chooseOrg(ctx, client, session.Token)
 	if err == nil {
+		c.endPreviousSession(ctx, session)
 		err = c.save(baseURL, session, choice.selected)
 	}
 	if err != nil {
@@ -153,6 +158,33 @@ func (c *Cmd) endSession(
 			"warning: could not end the new gateway session; it expires at %s\n",
 			s.ExpiresAt.UTC().Format(time.RFC3339))
 	}
+}
+
+// endPreviousSession ends the session of the login that the new one replaces.
+// It runs only after the new login and its organization are settled, so a
+// failed login leaves the old one alone. A failure is only a warning, because
+// that session expires by itself. The warning never carries the old token.
+func (c *Cmd) endPreviousSession(ctx context.Context, current platformclient.Session) {
+	previous, err := c.Store.Load()
+	if err != nil || previous.Token == current.Token || previous.Expired(time.Now()) {
+		return
+	}
+	err = c.revokePrevious(ctx, previous)
+	if err != nil && !platformclient.IsUnauthorized(err) {
+		_, _ = fmt.Fprintf(c.ErrOut,
+			"warning: could not end the previous gateway session; it expires at %s\n",
+			previous.ExpiresAt.UTC().Format(time.RFC3339))
+	}
+}
+
+func (c *Cmd) revokePrevious(ctx context.Context, previous credstore.Credential) error {
+	baseURL, err := platformclient.NormalizeURL(previous.GatewayURL)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)
+	defer cancel()
+	return platformclient.New(baseURL, c.HTTPClient).Logout(ctx, previous.Token)
 }
 
 func (c *Cmd) report(email string, session platformclient.Session, choice orgChoice) {

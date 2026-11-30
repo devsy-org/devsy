@@ -6,29 +6,29 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 )
 
-// ThrottledLogger is a logger that throttles the output,
+// rateLimitedLogger is a logger that throttles the output,
 // i.e. it only logs a message if a certain amount of time has passed since the last log message.
-type ThrottledLogger struct {
-	timer *Timer
+type rateLimitedLogger struct {
+	timer *intervalTimer
 }
 
-func NewThrottledLogger(throttlingInterval time.Duration) *ThrottledLogger {
-	return &ThrottledLogger{
-		timer: NewTimer(throttlingInterval),
+func newRateLimitedLogger(throttlingInterval time.Duration) *rateLimitedLogger {
+	return &rateLimitedLogger{
+		timer: newIntervalTimer(throttlingInterval),
 	}
 }
 
-func (t *ThrottledLogger) Infof(format string, args ...any) {
+func (t *rateLimitedLogger) Infof(format string, args ...any) {
 	t.logf(log.Infof, format, args...)
 }
 
-func (t *ThrottledLogger) Debugf(format string, args ...any) {
+func (t *rateLimitedLogger) Debugf(format string, args ...any) {
 	t.logf(log.Debugf, format, args...)
 }
 
 type loggingFunc func(string, ...any)
 
-func (t *ThrottledLogger) logf(fn loggingFunc, format string, args ...any) {
+func (t *rateLimitedLogger) logf(fn loggingFunc, format string, args ...any) {
 	now := time.Now()
 	if t.timer.IntervalPassed(now) {
 		fn(format, args...)

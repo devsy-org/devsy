@@ -81,9 +81,6 @@ func appendPtyEnv(cmd *Cmd, opty *otherPty) {
 	if opty.opts.sshReq != nil {
 		cmd.Env = append(cmd.Env, fmt.Sprintf("SSH_TTY=%s", opty.Name()))
 	}
-	if opty.opts.setGPGTTY {
-		cmd.Env = append(cmd.Env, fmt.Sprintf("GPG_TTY=%s", opty.Name()))
-	}
 }
 
 // closeTTYAfterStart closes the TTY on Linux so the child process holds the

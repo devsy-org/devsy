@@ -85,23 +85,15 @@ func (cmd *UpCmd) dispatchClient(
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
 ) (*config2.Result, error) {
-	if cmd.InteractivePostStart && cmd.Platform.Enabled {
-		return nil, fmt.Errorf(
-			"--interactive-post-start is unsupported with platform-managed workspaces",
-		)
+	if err := cmd.validateInteractiveRoute(client); err != nil {
+		return nil, err
 	}
 	switch client := client.(type) {
 	case client2.WorkspaceClient:
 		return cmd.devsyUpMachine(ctx, devsyConfig, client)
 	case client2.ProxyClient:
-		if cmd.InteractivePostStart {
-			return nil, fmt.Errorf("--interactive-post-start is unsupported with proxy workspaces")
-		}
 		return cmd.devsyUpProxy(ctx, client)
 	case client2.DaemonClient:
-		if cmd.InteractivePostStart {
-			return nil, fmt.Errorf("--interactive-post-start is unsupported with daemon workspaces")
-		}
 		return cmd.devsyUpDaemon(ctx, client)
 	default:
 		return nil, fmt.Errorf("unsupported client type: %T", client)
@@ -245,17 +237,9 @@ func (cmd *UpCmd) devsyUpMachineSSH(
 	devsyConfig *config.Config,
 	client client2.WorkspaceClient,
 ) (*config2.Result, error) {
-	var owner *interactivePostStart
-	var lifecycleOption tunnelserver.Option
-	if request := cmd.LifecycleTerminal; request != nil {
-		gate := terminalStatusGate(cmd.reporter())
-		owner = newInteractivePostStart(interactivePostStartOptions{
-			stdin: os.Stdin, stdout: os.Stdout, rows: cmd.TerminalRows,
-			columns: cmd.TerminalColumns, term: os.Getenv("TERM"),
-			status: gate, output: cmd.stdout(),
-		})
+	owner, lifecycleOption := cmd.newLifecycleTerminalOwner()
+	if owner != nil {
 		defer owner.Close()
-		lifecycleOption = tunnelserver.WithLifecycleTerminalOwner(owner, *request)
 	}
 	workspaceInfo, wInfo, err := client.AgentInfo(withoutSecretValues(cmd.CLIOptions))
 	if err != nil {
@@ -306,6 +290,20 @@ func (cmd *UpCmd) devsyUpMachineSSH(
 			})
 		},
 	})
+}
+
+func (cmd *UpCmd) newLifecycleTerminalOwner() (*interactivePostStart, tunnelserver.Option) {
+	request := cmd.LifecycleTerminal
+	if request == nil {
+		return nil, nil
+	}
+	gate := terminalStatusGate(cmd.reporter())
+	owner := newInteractivePostStart(interactivePostStartOptions{
+		stdin: os.Stdin, stdout: os.Stdout, rows: cmd.TerminalRows,
+		columns: cmd.TerminalColumns, term: os.Getenv("TERM"),
+		status: gate, output: cmd.stdout(),
+	})
+	return owner, tunnelserver.WithLifecycleTerminalOwner(owner, *request)
 }
 
 func workspaceAgentCommand(agentPath, workspaceInfo string, debug, lifecycleTerminal bool) string {

@@ -45,6 +45,19 @@ func (s State) canCountReclaimAttempt() bool {
 	return s == StateReclaiming || s == StateOrphaned
 }
 
+func (s State) canRecordEnd() bool {
+	return s == StateQueued || s.requiresStarted()
+}
+
+func (s State) afterEnd() bool {
+	switch s {
+	case StateFailed, StateReclaiming, StateOrphaned, StateDeleted:
+		return true
+	default:
+		return false
+	}
+}
+
 func (s State) requiresStarted() bool {
 	switch s {
 	case StateSpawning, StateReady, StateBusy, StateIdle, StateFailed:

@@ -235,15 +235,12 @@ func decodeResponse(resp *http.Response, out any) error {
 	if err != nil {
 		return transportError(err)
 	}
-	if len(data) > maxResponseBytes {
-		return errResponseTooBig
-	}
+	oversized := len(data) > maxResponseBytes
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		apiErr := parseAPIError(resp.StatusCode, data)
-		header := resp.Header.Get("Retry-After")
-		apiErr.RetryAfter = retryAfter(header)
-		apiErr.RetryAfterSeconds = retryAfterSeconds(header)
-		return apiErr
+		return gatewayError(resp, data, oversized)
+	}
+	if oversized {
+		return errResponseTooBig
 	}
 	if out == nil || len(data) == 0 {
 		return nil
@@ -253,6 +250,19 @@ func decodeResponse(resp *http.Response, out any) error {
 		return errUndecodable
 	}
 	return nil
+}
+
+// gatewayError describes a failed response. The status still says what
+// happened, so a body over the size limit is dropped instead of hiding it.
+func gatewayError(resp *http.Response, data []byte, oversized bool) *APIError {
+	if oversized {
+		data = nil
+	}
+	apiErr := parseAPIError(resp.StatusCode, data)
+	header := resp.Header.Get("Retry-After")
+	apiErr.RetryAfter = retryAfter(header)
+	apiErr.RetryAfterSeconds = retryAfterSeconds(header)
+	return apiErr
 }
 
 func (c *Client) newRequest(ctx context.Context, r request) (*http.Request, error) {

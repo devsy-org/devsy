@@ -46,6 +46,7 @@ unit:
 `
 
 const (
+	unitPackagesStep  = "packages"
 	unitSharedStep    = "shared"
 	unitGoListCommand = "go list -f {{.ImportPath}}|{{.Dir}} ./..."
 	unitRequiredTest  = "TestA"
@@ -163,8 +164,11 @@ func (s *unitSuite) TestSelectUnitStepsByOS() {
 		goos string
 		want []string
 	}{
-		{goos: osLinux, want: []string{"packages", "linux-busybox", unitSharedStep, "compose"}},
-		{goos: osDarwin, want: []string{"packages", unitSharedStep, "compose"}},
+		{
+			goos: osLinux,
+			want: []string{unitPackagesStep, "linux-busybox", unitSharedStep, "compose"},
+		},
+		{goos: osDarwin, want: []string{unitPackagesStep, unitSharedStep, "compose"}},
 		{goos: osWindows, want: []string{"windows-transport", unitSharedStep}},
 	}
 	for _, tc := range tests {
@@ -191,7 +195,7 @@ func (s *unitSuite) TestDiscoverRunsFilteredPackages() {
 		"example.com/devsy/pkg/test|" + s.at("pkg/test"),
 	}, "\n")+"\n"))
 
-	s.Equal(unitSuccessExitCode, h.runner.runAll([]UnitStep{s.step("packages")}))
+	s.Equal(unitSuccessExitCode, h.runner.runAll([]UnitStep{s.step(unitPackagesStep)}))
 	s.Equal([]string{
 		unitGoListCommand,
 		"go test -race -short example.com/devsy/pkg/foo",
@@ -204,7 +208,7 @@ func (s *unitSuite) TestCoverageOnlyForDiscoverSteps() {
 
 	s.Equal(
 		unitSuccessExitCode,
-		h.runner.runAll([]UnitStep{s.step("packages"), s.step(unitSharedStep)}),
+		h.runner.runAll([]UnitStep{s.step(unitPackagesStep), s.step(unitSharedStep)}),
 	)
 	s.Equal([]string{
 		unitGoListCommand,
@@ -216,7 +220,7 @@ func (s *unitSuite) TestCoverageOnlyForDiscoverSteps() {
 func (s *unitSuite) TestDiscoverFailureFailsStep() {
 	h := s.harness(osLinux, unitFailOn("go list"))
 
-	err := h.runner.runStep(s.step("packages"))
+	err := h.runner.runStep(s.step(unitPackagesStep))
 	s.ErrorIs(err, errUnitFake)
 	s.Equal([]string{unitGoListCommand}, h.fake.calls)
 }
@@ -500,7 +504,7 @@ func (s *unitSuite) TestFilterUnitTestPackagesKeepsPackages() {
 		{
 			name:   "keeps root package",
 			goList: "example.com/devsy|" + root + "\n",
-			want:   []string{"example.com/devsy"},
+			want:   []string{shardModule},
 		},
 		{
 			name: "excludes test and e2e directories",

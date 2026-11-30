@@ -9,7 +9,7 @@ import (
 	"charm.land/huh/v2"
 	managementv1 "github.com/devsy-org/api/pkg/apis/management/v1"
 	storagev1 "github.com/devsy-org/api/pkg/apis/storage/v1"
-	"github.com/devsy-org/devsy/cmd/platform/provider/list"
+	"github.com/devsy-org/devsy/internal/platformlist"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/encoding"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -207,7 +207,10 @@ func resolveTemplateParameters(
 	parameters := selectedTemplate.Spec.Parameters
 	if len(selectedTemplate.GetVersions()) > 0 {
 		var err error
-		parameters, err = list.GetTemplateParameters(selectedTemplate, selectedTemplateVersion)
+		parameters, err = platformlist.GetTemplateParameters(
+			selectedTemplate,
+			selectedTemplateVersion,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -269,7 +272,7 @@ func selectUpdateTemplate(
 	instance *managementv1.DevsyWorkspaceInstance,
 ) (*managementv1.DevsyWorkspaceTemplate, string, error) {
 	projectName := project.ProjectFromNamespace(instance.GetNamespace())
-	projectTemplates, err := list.Templates(ctx, baseClient, projectName)
+	projectTemplates, err := platformlist.Templates(ctx, baseClient, projectName)
 	if err != nil {
 		return nil, "", err
 	}
@@ -455,7 +458,7 @@ var latestTemplateVersion = huh.Option[string]{
 
 // ProjectOptions lists projects as huh options.
 func ProjectOptions(ctx context.Context, client client.Client) ([]ProjectOption, error) {
-	projects, err := list.Projects(ctx, client)
+	projects, err := platformlist.Projects(ctx, client)
 	if err != nil {
 		return nil, err
 	}
@@ -483,7 +486,7 @@ func ClusterOptions(
 		return opts
 	}
 
-	clusters, err := list.Clusters(ctx, client, project.GetName())
+	clusters, err := platformlist.Clusters(ctx, client, project.GetName())
 	if err != nil {
 		log.Error(err)
 		cancel()
@@ -513,7 +516,7 @@ func TemplateOptions(
 		return opts
 	}
 
-	templates, err := list.Templates(ctx, client, project.GetName())
+	templates, err := platformlist.Templates(ctx, client, project.GetName())
 	if err != nil {
 		log.Error(err)
 		cancel()

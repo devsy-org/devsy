@@ -294,7 +294,7 @@ func (s *lookupModelSuite) TestWindowsCommandNames() {
 	} {
 		s.False(commandName(command, true), command)
 	}
-	for _, command := range []string{"docker", testDockerExe, "python3.12", "CONSOLE", "COMX", "com10", "my tool"} {
+	for _, command := range []string{testDocker, testDockerExe, "python3.12", "CONSOLE", "COMX", "com10", "my tool"} {
 		s.True(commandName(command, true), command)
 	}
 }

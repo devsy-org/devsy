@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/devsy-org/devsy-signals/attrkey"
@@ -158,7 +160,7 @@ func (s *EngineSuite) TestRunDoesNotReclaimWhenSessionCannotEnd() {
 func (s *EngineSuite) setupRun() runFixture {
 	ch := new(runChannels)
 	p := &runProvider{Fake: s.fake, wait: ch.Wait, channels: ch}
-	a := &runAuditor{next: s.spy}
+	a := &runAuditor{next: s.spy.next}
 	e, err := New(Config{
 		Pool: testPool, Store: s.store, Audit: a, Provider: p,
 		Now: func() time.Time { return s.now }, Channels: ch,
@@ -181,6 +183,7 @@ type runCase struct {
 	cancelAt   providertest.Method
 	wantErr    error
 	reason     EndReason
+	pendingEnd EndReason
 	order      []string
 	audit      []string
 	finalState session.State
@@ -316,6 +319,7 @@ func runAuditCases(o runOrders) []runCase {
 		{
 			name: "audit unavailable", configure: func(f runFixture) { f.auditor.reject = "*" },
 			wantErr: ErrAuditFailed, order: o.started, finalState: session.StateSpawning,
+			pendingEnd: EndFailed,
 		},
 		{
 			name:       "o.end audit fails",
@@ -324,6 +328,7 @@ func runAuditCases(o runOrders) []runCase {
 			order:      o.withJob,
 			audit:      o.ready[:2],
 			finalState: session.StateBusy,
+			pendingEnd: EndCompleted,
 		},
 		{
 			name:       "reclaim audit fails",
@@ -375,7 +380,7 @@ func (s *EngineSuite) checkRunCase(tc runCase) {
 	}
 	s.Equal(tc.finalState, cur.State)
 	s.Equal(string(tc.reason), cur.Reason)
-	s.Equal(cur, adm.Session)
+	s.checkRunAdmission(cur, adm.Session, tc.pendingEnd)
 	s.checkRunAudit(cur.ID, tc)
 	s.Equal(1, f.auditor.endWrites, "session.end was attempted once")
 	if slices.Contains(tc.order, stepSpawn) {
@@ -487,4 +492,85 @@ func (s *EngineSuite) TestStartRunEndsFailedPromotionBeforeReturning() {
 	s.Equal(ended, repeat.admission.Session)
 	s.False(repeat.shouldEnd)
 	s.Equal([]string{stepReclaim}, f.channels.log)
+}
+
+func (s *EngineSuite) TestRunCanceledBeforePromotionEndsFreshAdmission() {
+	f := s.setupRun()
+	adm := s.runCanceledBeforePromotion(f)
+	s.False(adm.Existing)
+}
+
+func (s *EngineSuite) TestRunCanceledBeforePromotionEndsExistingAdmission() {
+	parent := s.T()
+	synctest.Test(parent, func(t *testing.T) {
+		s.SetT(t)
+		defer s.SetT(parent)
+		s.checkCanceledExistingAdmission()
+	})
+}
+
+func (s *EngineSuite) checkCanceledExistingAdmission() {
+	f := s.setupRun()
+	queued, err := s.store.Admit(runKey)
+	s.Require().NoError(err)
+	s.Require().Equal(session.StateQueued, queued.Session.State)
+
+	canceled := s.runCanceledBeforePromotion(f)
+	s.True(canceled.Existing)
+	s.Equal(queued.Session.ID, canceled.Session.ID)
+
+	// Advance the fake clock past the deleted admission's retention period.
+	time.Sleep(session.KeyRetention)
+	var jobID string
+	next, err := f.eng.Run(s.T().Context(), runKey, func(_ context.Context, id string) error {
+		jobID = id
+		return nil
+	})
+	s.Require().NoError(err)
+	s.False(next.Existing)
+	s.NotEqual(canceled.Session.ID, next.Session.ID)
+	s.Equal(next.Session.ID, jobID)
+	s.Equal(session.StateDeleted, next.Session.State)
+	s.Equal(string(EndCompleted), next.Session.Reason)
+	s.Empty(f.provider.Snapshot())
+}
+
+func (s *EngineSuite) runCanceledBeforePromotion(f runFixture) session.Admission {
+	s.T().Helper()
+	// The provider wrapper logs reclaim alongside channel calls.
+	f.eng.provider = f.provider.Fake
+	defer func() { f.eng.provider = f.provider }()
+	ctx, cancel := context.WithCancel(s.T().Context())
+	cancel()
+	jobCalled := false
+	adm, err := f.eng.Run(ctx, runKey, func(context.Context, string) error {
+		jobCalled = true
+		return nil
+	})
+	s.Require().ErrorIs(err, context.Canceled)
+	s.False(jobCalled)
+	s.Empty(f.channels.log)
+	s.Empty(f.eng.openChannels)
+	s.False(slices.ContainsFunc(f.provider.Calls(), func(call providertest.Call) bool {
+		return call.Method == providertest.MethodSpawn || call.Method == providertest.MethodStart
+	}))
+	s.Empty(f.provider.Snapshot())
+	cur := s.load(adm.Session.ID)
+	s.Equal(adm.Session, cur)
+	s.Equal(session.StateDeleted, cur.State)
+	s.False(cur.Started, "the queued session must never be promoted")
+	s.Equal(string(EndInterrupted), cur.Reason)
+	s.Equal(1, f.auditor.endWrites)
+	s.checkRunAudit(cur.ID, runCase{reason: EndInterrupted, audit: newRunOrders().end})
+	return adm
+}
+
+func (s *EngineSuite) checkRunAdmission(stored, returned session.Session, pending EndReason) {
+	s.T().Helper()
+	if pending != "" {
+		s.Equal(string(pending), stored.EndReason)
+		s.False(stored.EndedAt.IsZero())
+		stored.EndReason, stored.EndedAt = "", time.Time{}
+	}
+	s.Equal(stored, returned)
 }

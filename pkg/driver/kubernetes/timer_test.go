@@ -7,7 +7,7 @@ import (
 
 func TestTimer_TickAndIntervalPassed(t *testing.T) {
 	interval := time.Millisecond * 100
-	timer := NewTimer(interval)
+	timer := newIntervalTimer(interval)
 
 	// Ensure initially the interval has not passed
 	now := time.Now()

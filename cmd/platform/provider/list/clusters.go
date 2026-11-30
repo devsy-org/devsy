@@ -6,12 +6,11 @@ import (
 	"fmt"
 	"os"
 
-	managementv1 "github.com/devsy-org/api/pkg/apis/management/v1"
 	"github.com/devsy-org/devsy/cmd/platform/flags"
+	"github.com/devsy-org/devsy/internal/platformlist"
 	"github.com/devsy-org/devsy/pkg/platform"
 	"github.com/devsy-org/devsy/pkg/platform/client"
 	"github.com/spf13/cobra"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // ClustersCmd holds the cmd flags.
@@ -47,7 +46,7 @@ func (cmd *ClustersCmd) Run(ctx context.Context) error {
 		return err
 	}
 
-	clustersList, err := Clusters(ctx, baseClient, projectName)
+	clustersList, err := platformlist.Clusters(ctx, baseClient, projectName)
 	if err != nil {
 		return err
 	}
@@ -59,25 +58,4 @@ func (cmd *ClustersCmd) Run(ctx context.Context) error {
 	_, _ = fmt.Fprintln(os.Stdout, string(out))
 
 	return nil
-}
-
-func Clusters(
-	ctx context.Context,
-	client client.Client,
-	projectName string,
-) (*managementv1.ProjectClusters, error) {
-	managementClient, err := client.Management()
-	if err != nil {
-		return nil, err
-	}
-
-	clustersList, err := managementClient.Devsy().
-		ManagementV1().
-		Projects().
-		ListClusters(ctx, projectName, metav1.GetOptions{})
-	if err != nil {
-		return clustersList, fmt.Errorf("list clusters: %w", err)
-	}
-
-	return clustersList, nil
 }

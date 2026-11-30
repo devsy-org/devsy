@@ -10,12 +10,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/blang/semver/v4"
 	managementv1 "github.com/devsy-org/api/pkg/apis/management/v1"
 	storagev1 "github.com/devsy-org/api/pkg/apis/storage/v1"
 	"github.com/devsy-org/api/pkg/auth"
@@ -473,60 +471,6 @@ func (c *client) verifyConnection() error {
 	}
 
 	return fmt.Errorf("error logging in: %w", err)
-}
-
-// VerifyVersion checks if the Devsy version is compatible with this CLI version.
-func VerifyVersion(baseClient Client) error {
-	v, err := baseClient.Version()
-	if err != nil {
-		return err
-	} else if v.Version == "v0.0.0" {
-		return nil
-	}
-
-	backendMajor, err := strconv.Atoi(v.Major)
-	if err != nil {
-		return fmt.Errorf("parse major version string: %w", err)
-	}
-
-	cliVersionStr := version.GetVersion()
-	cliVersionStr = strings.TrimPrefix(cliVersionStr, "v")
-	if cliVersionStr == "" {
-		return nil
-	}
-
-	cliVersion, err := semver.Parse(cliVersionStr)
-	if err != nil {
-		return err
-	}
-
-	//nolint:gosec // value is a config field or a version number, not a secret or overflow risk
-	if int(
-		cliVersion.Major,
-	) > backendMajor { //nolint:gosec // major versions are small non-negative numbers
-		return fmt.Errorf(
-			"unsupported %[1]s version %[2]s. Downgrade your CLI to below v%[3]d.0.0 to support this version, "+
-				"as %[1]s v%[3]d.0.0 and newer versions are incompatible with v%[4]d.x.x",
-			pkgconfig.ProductNamePlatform,
-			v.Version,
-			cliVersion.Major,
-			backendMajor,
-		)
-		//nolint:gosec // value is a config field or a version number, not a secret or overflow risk
-	} else if int(
-		cliVersion.Major,
-	) < backendMajor { //nolint:gosec // major versions are small non-negative numbers
-		return fmt.Errorf(
-			"unsupported %[1]s version %[2]s. Upgrade your CLI to v%[3]d.0.0 or above to support this version, "+
-				"as %[1]s v%[3]d.0.0 and newer versions are incompatible with v%[4]d.x.x",
-			pkgconfig.ProductNamePlatform,
-			v.Version,
-			backendMajor,
-			cliVersion.Major,
-		)
-	}
-
-	return nil
 }
 
 func (c *client) restConfig(hostSuffix string) (*rest.Config, error) {
