@@ -222,11 +222,15 @@ func egressContainerCreateArgs(
 	for _, env := range workspaceImageProxyEnv(network.addr, process.imageEnv) {
 		args = append(args, flagEnv, env)
 	}
-	if len(process.argv) == 0 {
-		return append(args, "--", spec.Image), nil
+	argv := process.argv
+	if len(argv) > 0 {
+		args = append(args, "--entrypoint", argv[0], "--no-healthcheck")
+		argv = argv[1:]
 	}
-	args = append(args, "--entrypoint", process.argv[0], "--no-healthcheck", "--", spec.Image)
-	return append(args, process.argv[1:]...), nil
+	if process.role == provider.RoleWorkspace {
+		args = appendWorkspaceLimits(args, spec.Limits)
+	}
+	return append(append(args, "--", spec.Image), argv...), nil
 }
 
 func workspaceProxyEnv(addr netip.Addr) []string {

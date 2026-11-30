@@ -29,6 +29,7 @@ var (
 		"false": false, "False": false, "FALSE": false,
 	}
 	decimalPattern = regexp.MustCompile(`^(0|-?[1-9][0-9]*)$`)
+	cpuDecimal     = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?$`)
 )
 
 // fieldPath locates a node. key holds map keys as written, for the line
@@ -65,9 +66,16 @@ func (d *decoder) value(n *yamlv3.Node, t reflect.Type, path fieldPath) (any, er
 		return nil, errNoAnchors(n, path)
 	}
 	d.record(n, path)
+	if field, ok := strings.CutPrefix(path.shown, "."+workspaceLimitPrefix); ok {
+		return workspaceLimitValue(n, field)
+	}
 	if isNull(n) {
 		return nil, nil
 	}
+	return d.nonNullValue(n, t, path)
+}
+
+func (d *decoder) nonNullValue(n *yamlv3.Node, t reflect.Type, path fieldPath) (any, error) {
 	switch {
 	case t == durationType:
 		return durationValue(n, path)
@@ -79,6 +87,30 @@ func (d *decoder) value(n *yamlv3.Node, t reflect.Type, path fieldPath) (any, er
 		return d.list(n, t.Elem(), path)
 	}
 	return scalarValue(n, t.Kind(), path)
+}
+
+func workspaceLimitValue(n *yamlv3.Node, field string) (any, error) {
+	if n.Kind == yamlv3.ScalarNode {
+		switch field {
+		case "memory":
+			if n.Tag == strTag {
+				return n.Value, nil
+			}
+		case "pids":
+			if isDecimal(n) {
+				return json.Number(n.Value), nil
+			}
+		case "cpus":
+			if isCPUDecimal(n) {
+				return json.Number(n.Value), nil
+			}
+		}
+	}
+	return nil, InvalidWorkspaceLimitError{workspaceLimitPrefix + field, n.Line}
+}
+
+func isCPUDecimal(n *yamlv3.Node) bool {
+	return (n.Tag == "!!int" || n.Tag == "!!float") && cpuDecimal.MatchString(n.Value)
 }
 
 func (d *decoder) record(n *yamlv3.Node, path fieldPath) {

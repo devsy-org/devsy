@@ -20,6 +20,7 @@ type policy struct {
 	Kind        string           `json:"kind"`
 	Source      Source           `json:"source"`
 	Provider    Provider         `json:"provider"`
+	Workspace   Workspace        `json:"workspace,omitzero"`
 	Lifecycle   Lifecycle        `json:"lifecycle"`
 	Egress      Egress           `json:"egress"`
 	Credentials []Credential     `json:"credentials,omitempty"`
@@ -36,6 +37,7 @@ func (p *Pool) PolicyVersion() (string, error) {
 		Kind:        n.Kind,
 		Source:      n.Spec.Source,
 		Provider:    n.Spec.Provider,
+		Workspace:   n.Spec.Workspace,
 		Lifecycle:   n.Spec.Lifecycle,
 		Egress:      n.Spec.Egress,
 		Credentials: n.Spec.Credentials,
@@ -65,6 +67,9 @@ func hashJSON(v any) (string, error) {
 // arguments and allow rules keep their order.
 func (p *Pool) normalized() Pool {
 	n := *p
+	if limits, err := LimitsFrom(n.Spec.Workspace.Limits); err == nil {
+		n.Spec.Workspace.Limits = limits.canonicalSettings()
+	}
 	n.Spec.Egress.Allow = slices.Clone(p.Spec.Egress.Allow)
 	for i := range n.Spec.Egress.Allow {
 		rule := &n.Spec.Egress.Allow[i]

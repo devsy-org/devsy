@@ -194,7 +194,7 @@ func (s *PoolConfigSuite) TestSecretDecodeErrorsDoNotEchoValues() {
 func (s *PoolConfigSuite) TestPolicyVersionGolden() {
 	v, err := s.loadExample().PolicyVersion()
 	s.Require().NoError(err)
-	s.Equal("sha256:6e50a9585c2b974c9e766c3a54ddeed33c4d4edf1a51acc2f74236a2aab18cb2", v)
+	s.Equal("sha256:5453d9676a06eb2ad7e4ca6b79d640574f7ce62c551e1d879d2c8d92bc81a9a1", v)
 }
 
 func (s *PoolConfigSuite) TestCredentialErrorsDoNotEchoValues() {

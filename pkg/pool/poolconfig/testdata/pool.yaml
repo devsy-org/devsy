@@ -51,3 +51,5 @@ spec:
       command: [codex, exec]
       env: {OPENAI_BASE_URL: "{{route.openai}}/v1"}
       credentials: [github, openai]
+  workspace:
+    limits: {memory: 6g, pids: 1536, cpus: 2.5}

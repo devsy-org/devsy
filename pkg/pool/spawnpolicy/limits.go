@@ -8,16 +8,18 @@ import (
 )
 
 const (
-	gib        = 1 << 30
-	maxPids    = 4096
-	maxCPUs    = 16
-	nanoPerCPU = 1e9
+	gib = 1 << 30
+
+	MaxMemoryBytes = 16 * gib
+	MaxPids        = 4096
+	NanoPerCPU     = 1_000_000_000
+	MaxNanoCPUs    = 16 * NanoPerCPU
 
 	flagMemory = "memory"
 )
 
 var byteLimits = map[string]int64{
-	flagMemory:           16 * gib,
+	flagMemory:           MaxMemoryBytes,
 	"memory-swap":        32 * gib,
 	"memory-reservation": 16 * gib,
 	"shm-size":           4 * gib,
@@ -38,9 +40,9 @@ func withinLimit(f flag) (ok, limited bool) {
 	switch f.name {
 	case "pids-limit":
 		n, err := strconv.ParseInt(f.value, 0, 64)
-		return err == nil && n >= 1 && n <= maxPids, true
+		return err == nil && n >= 1 && n <= MaxPids, true
 	case "cpus":
-		return withinCPUs(f.value), true
+		return ParseNanoCPUs(f.value) != 0, true
 	}
 	return false, false
 }
@@ -52,12 +54,15 @@ func withinBytes(value string, maxBytes int64) bool {
 	return err == nil && n >= 1 && n <= maxBytes
 }
 
-// withinCPUs mirrors Docker: the value must be a whole number of nanoCPUs.
-func withinCPUs(value string) bool {
+// ParseNanoCPUs mirrors Docker's precision and returns zero outside the pool's cap.
+func ParseNanoCPUs(value string) int64 {
 	r, ok := new(big.Rat).SetString(value)
 	if !ok {
-		return false
+		return 0
 	}
-	nano := r.Mul(r, big.NewRat(nanoPerCPU, 1))
-	return nano.IsInt() && nano.Sign() > 0 && nano.Cmp(big.NewRat(maxCPUs*nanoPerCPU, 1)) <= 0
+	nano := r.Mul(r, big.NewRat(NanoPerCPU, 1))
+	if !nano.IsInt() || nano.Sign() <= 0 || nano.Cmp(big.NewRat(MaxNanoCPUs, 1)) > 0 {
+		return 0
+	}
+	return nano.Num().Int64()
 }
