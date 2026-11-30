@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 )
 
 const darwin = "darwin"
@@ -34,22 +35,25 @@ func processHost() HostEnv {
 	}
 }
 
-// isDarwin falls back to the process OS when the field is empty, so a Host
-// built without OS cannot switch the macOS rules off.
+// isDarwin falls back to the process OS when the field is empty, and treats
+// any name other than linux or windows as macOS, so a misspelled Host.OS
+// cannot switch the macOS rules off.
 func (h HostEnv) isDarwin() bool {
-	name := strings.ToLower(h.OS)
-	if name == "" {
-		name = hostOS
+	switch strings.ToLower(strings.TrimSpace(h.OS)) {
+	case "":
+		return hostOS == darwin
+	case "linux", "windows":
+		return false
 	}
-	return name == darwin || name == "macos"
+	return true
 }
 
 // fold lower-cases a path. APFS also folds characters such as the long s and
 // the st ligature onto ASCII letters, so on macOS the full Unicode fold is
-// used or /Sy\u017Fem would name /System.
+// used, between two decompositions as canonical caseless matching requires.
 func (h HostEnv) fold(p string) string {
 	if h.isDarwin() {
-		return cases.Fold().String(p)
+		return norm.NFD.String(cases.Fold().String(norm.NFD.String(p)))
 	}
 	return strings.ToLower(p)
 }

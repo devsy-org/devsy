@@ -100,14 +100,24 @@ func TestMacFoldedSpellingsAreRefused(t *testing.T) {
 		"/\u017Fystem",
 		"/Volume\u017F/x",
 	))
-	runCases(t, hostCases(darwinHost(), ReasonDockerSocket, "/opt/work/a.soc\u212a"))
+	runCases(t, hostCases(darwinHost(), ReasonDockerSocket,
+		"/opt/work/a.soc\u212a", "/opt/work/a.\u017fock"))
+	nfc := &HostEnv{OS: darwin, Home: "/opt/jos\u00e9"}
+	runCases(t, hostCases(nfc, ReasonDockerSocket,
+		"/opt/jose\u0301", "/opt/Jose\u0301/.local/share/containers"))
 	runCases(t, hostCases(darwinHost(), "",
 		"/Libr\u00e4ry/x", "/Users/Jos\u00e9/work", "/opt/stra\u00dfe"))
 }
 
 func TestHostWithoutAKnownOSStillGetsTheMacRules(t *testing.T) {
-	macos := &HostEnv{OS: "macOS", Home: macHome}
-	runCases(t, hostCases(macos, ReasonSystemPath, "/System/Library", "/var/root"))
+	for _, name := range []string{"macOS", "Darwin ", "osx", "mac"} {
+		host := &HostEnv{OS: name, Home: macHome}
+		runCases(t, hostCases(host, ReasonSystemPath, "/System/Library", "/var/root"))
+	}
+	for _, name := range []string{"linux", "Windows"} {
+		host := &HostEnv{OS: name, Home: macHome}
+		runCases(t, hostCases(host, "", "/System/Library", "/var/root"))
+	}
 	saved := hostOS
 	hostOS = darwin
 	t.Cleanup(func() { hostOS = saved })
