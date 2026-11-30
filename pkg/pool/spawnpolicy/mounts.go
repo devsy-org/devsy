@@ -92,7 +92,7 @@ func (c *collector) hostPath(src, field string) {
 	case src == "":
 	case unsafeSourceText(src):
 		c.add(ReasonMount, field)
-	case exposesDaemon(src):
+	case c.exposesDaemon(src):
 		c.add(ReasonDockerSocket, field)
 	case strings.HasPrefix(src, ".") || hasParentSegment(src):
 		c.add(ReasonMount, field)
@@ -115,7 +115,7 @@ func hasParentSegment(src string) bool {
 func (c *collector) resolved(src, field string) {
 	target, err := c.resolve(src)
 	switch {
-	case err == nil && exposesDaemon(target):
+	case err == nil && c.exposesDaemon(target):
 		c.add(ReasonDockerSocket, field)
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		c.add(ReasonMount, field)
@@ -123,7 +123,7 @@ func (c *collector) resolved(src, field string) {
 }
 
 // exposesDaemon reports whether a bind source is a daemon socket, a directory holding one, or /.
-func exposesDaemon(src string) bool {
+func (c *collector) exposesDaemon(src string) bool {
 	p := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(src), `\`, "/"))
 	p = urlScheme.ReplaceAllString(p, "")
 	if strings.HasPrefix(p, "//./") || strings.HasPrefix(p, "//?/") {
@@ -136,7 +136,7 @@ func exposesDaemon(src string) bool {
 	}
 	return slices.ContainsFunc(daemonPaths[:], func(root string) bool {
 		return pathsOverlap(p, root)
-	}) || exposesUserDaemon(p)
+	}) || c.exposesUserDaemon(p)
 }
 
 func pathsOverlap(a, b string) bool {
@@ -147,19 +147,25 @@ func pathWithin(p, root string) bool {
 	return root == "/" || p == root || strings.HasPrefix(p, root+"/")
 }
 
-func exposesUserDaemon(p string) bool {
+func (c *collector) exposesUserDaemon(p string) bool {
 	if isHomeRoot(p) || hasDaemonDirectory(p) {
 		return true
 	}
-	xdg := absoluteHostPath(os.Getenv("XDG_RUNTIME_DIR"))
+	host := c.host
+	tmp := "/tmp"
+	if host == nil {
+		home, _ := os.UserHomeDir()
+		host = &HostPaths{Home: home, RuntimeDir: os.Getenv("XDG_RUNTIME_DIR")}
+		tmp = podmanTempBase()
+	}
+	xdg := absoluteHostPath(host.RuntimeDir)
 	if xdg != "" && pathsOverlap(p, xdg) {
 		return true
 	}
-	if pathsOverlap(p, path.Join(podmanTempBase(), "podman")) {
+	if pathsOverlap(p, path.Join(tmp, "podman")) {
 		return true
 	}
-	home, _ := os.UserHomeDir()
-	return overlapsHomeDaemon(p, absoluteHostPath(home)) || overlapsOtherUserDaemon(p)
+	return overlapsHomeDaemon(p, absoluteHostPath(host.Home)) || overlapsOtherUserDaemon(p)
 }
 
 func podmanTempBase() string {
