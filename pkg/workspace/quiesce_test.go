@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/task"
@@ -161,6 +162,42 @@ func TestQuiesceUpTasksBoundsEachCancellation(t *testing.T) {
 		},
 	)
 	require.NoError(t, err)
+}
+
+func TestQuiesceUpTasksSucceedsWhenCancelFinishesAfterDeadline(t *testing.T) {
+	store := newTaskStore(t)
+	tk := createUpTask(t, store, "ws-1")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+
+	err := quiesceUpTasks(ctx, store, "ws-1", func(taskCtx context.Context, id string) error {
+		<-taskCtx.Done()
+		return store.Open(id).Cancel()
+	})
+
+	require.NoError(t, err)
+	state := taskState(t, store, tk.ID())
+	assert.Equal(t, task.StatusFailed, state.Status)
+	assert.Equal(t, task.ErrCanceled.Error(), state.Error)
+}
+
+func TestQuiesceUpTasksReportsDeadlineWhenCleanupStillNeeded(t *testing.T) {
+	store := newTaskStore(t)
+	tk := createUpTask(t, store, "ws-1")
+	require.NoError(t, tk.SetProcess(command.ProcessRef{
+		PID: unusedProcessGroupPID, TreeKind: command.ProcessTreeUnixGroup, TreeID: "99999999",
+	}))
+	require.NoError(t, tk.Fail(task.ErrCanceled))
+	require.True(t, taskState(t, store, tk.ID()).NeedsCanceledWorkerCleanup())
+	ctx, cancel := context.WithTimeout(context.Background(), -time.Second)
+	defer cancel()
+
+	err := quiesceUpTasks(ctx, store, "ws-1", func(context.Context, string) error {
+		return errors.New("a terminal task must not be cancelled again")
+	})
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.False(t, taskState(t, store, tk.ID()).ProcessCleanupComplete)
 }
 
 func TestQuiesceUpTasksRejectsUnverifiedTerminalLaunch(t *testing.T) {
