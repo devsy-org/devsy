@@ -45,6 +45,8 @@ type matrixUnitEntry struct {
 	TestTimeoutMinutes int    `json:"test_timeout_minutes"`
 	Race               bool   `json:"race"`
 	RaceReason         string `json:"race_reason"`
+	Shard              int    `json:"shard"`
+	Shards             int    `json:"shards"`
 }
 
 const (
@@ -265,13 +267,18 @@ func unitMatrixEntries(m *Manifest, opts selectionOptions) []matrixUnitEntry {
 	entries := make([]matrixUnitEntry, 0, len(m.Unit.Runners))
 	for _, r := range m.Unit.Runners {
 		race, reason := unitRace(r, opts)
-		entries = append(entries, matrixUnitEntry{
-			UnitRunner:         r,
-			OS:                 Suite{Runner: r.Runner}.OS(),
-			TestTimeoutMinutes: r.TimeoutMinutes - r.SaveReserveMinutes,
-			Race:               race,
-			RaceReason:         reason,
-		})
+		shards := max(r.Shards, 1)
+		for shard := 1; shard <= shards; shard++ {
+			entries = append(entries, matrixUnitEntry{
+				UnitRunner:         r,
+				OS:                 Suite{Runner: r.Runner}.OS(),
+				TestTimeoutMinutes: r.TimeoutMinutes - r.SaveReserveMinutes,
+				Race:               race,
+				RaceReason:         reason,
+				Shard:              shard,
+				Shards:             shards,
+			})
+		}
 	}
 	return entries
 }

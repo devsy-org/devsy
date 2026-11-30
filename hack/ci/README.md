@@ -19,6 +19,16 @@ and subcommands here decide which tests exist, where they run, and how.
 runs it on each runner in `unit.runners`. The workflow builds one job matrix per
 e2e group from `e2e.suites`.
 
+A runner with `shards: N` becomes N parallel jobs. Each runs `ci unit --shard
+I/N`: the discovered packages are split by weight (`unit.package_base_seconds`
+plus `unit.package_seconds`), and steps with fixed package lists run on shard 1.
+Every unit job adds its slowest packages to the job summary. Copy those times
+into `unit.package_seconds` when the split drifts; a stale entry only
+unbalances the shards. When a package directory is removed or renamed, remove
+its entry too: `TestRealManifestWeightsNameRealPackages` fails on an entry for
+a directory that is gone. A shard with no discovered packages skips the step
+and runs no tests. Sharded jobs keep one Go cache per shard.
+
 ## Change selection
 
 Pushes to main and manual workflow runs use `--mode=full`. They run every
@@ -96,7 +106,7 @@ workflow edits.
 | Command | Purpose |
 | --- | --- |
 | `ci matrix [--group G] [--secret-available] [--mode full\|pr] [--changed-files FILE]` | Print unit, build, and E2E job matrices as GitHub outputs. Apply change selection and secret availability. |
-| `ci unit [--os GOOS] [--step NAME] [--list] [--coverprofile P]` | Run the unit tier on this machine. |
+| `ci unit [--os GOOS] [--step NAME] [--shard I/N] [--list] [--coverprofile P]` | Run the unit tier on this machine. |
 | `ci e2e prepare --bin-src DIR --e2e-dir DIR` | Put the CLI binaries next to `e2e.test`. |
 | `ci e2e run --label L --runner R` | Run a suite, with its focused checks, sudo and environment setup, and post checks. |
 | `ci setup host --label L --runner R` | Run the suite's `host_setup` actions: `remove-docker` and `insecure-registry`. |

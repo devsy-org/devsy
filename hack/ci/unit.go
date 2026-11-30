@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 )
@@ -50,6 +51,7 @@ type unitFlags struct {
 	goos         string
 	step         string
 	coverprofile string
+	shard        string
 	list         bool
 	noRace       bool
 }
@@ -62,6 +64,7 @@ type unitRunner struct {
 	env          func(string) string
 	coverprofile string
 	noRace       bool
+	shard        shardPlan
 	stdout       io.Writer
 	stderr       io.Writer
 }
@@ -82,21 +85,49 @@ func unitCLI(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return reportUnitError(stderr, err)
 	}
-	root, err := os.Getwd()
+	u, err := newUnitRunner(f, m, stdout, stderr)
 	if err != nil {
 		return reportUnitError(stderr, err)
 	}
-	u := unitRunner{
+	timing := newTimingWriter(stdout)
+	u.stdout = timing
+	code := u.runSelected(steps, f.list)
+	if !f.list {
+		timing.writeSummary(u)
+	}
+	return code
+}
+
+func newUnitRunner(f unitFlags, m *Manifest, stdout, stderr io.Writer) (unitRunner, error) {
+	shard, err := parseShard(f.shard)
+	if err != nil {
+		return unitRunner{}, err
+	}
+	root, err := os.Getwd()
+	if err != nil {
+		return unitRunner{}, err
+	}
+	shard.module = mainModulePath()
+	shard.base = m.Unit.PackageBaseSeconds
+	shard.seconds = m.Unit.PackageSeconds
+	return unitRunner{
 		runner:       execRunner{},
 		goos:         f.goos,
 		root:         root,
 		env:          os.Getenv,
 		coverprofile: f.coverprofile,
 		noRace:       f.noRace,
+		shard:        shard,
 		stdout:       stdout,
 		stderr:       stderr,
+	}, nil
+}
+
+func mainModulePath() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		return info.Main.Path
 	}
-	return u.runSelected(steps, f.list)
+	return ""
 }
 
 func reportUnitError(stderr io.Writer, err error) int {
@@ -111,6 +142,10 @@ func parseUnitFlags(args []string, stderr io.Writer) (unitFlags, error) {
 	fs.StringVar(&f.goos, "os", runtime.GOOS, "GOOS whose steps are selected")
 	fs.StringVar(&f.step, "step", "", "run only the step with this name")
 	fs.StringVar(&f.coverprofile, "coverprofile", "", "coverage profile for discovered packages")
+	fs.StringVar(
+		&f.shard, "shard", "",
+		"run shard INDEX of COUNT of the discovered packages, for example 1/2",
+	)
 	fs.BoolVar(&f.list, "list", false, "print the selected step names and exit")
 	race := fs.Bool("race", true, "keep -race in the test arguments; --race=false drops it")
 	if err := fs.Parse(args); err != nil {
@@ -172,6 +207,15 @@ func (u unitRunner) runAll(steps []UnitStep) int {
 func (u unitRunner) runStep(step UnitStep) error {
 	u.begin(step)
 	defer u.end()
+	if !u.shard.runsStep(step) {
+		_, _ = fmt.Fprintf(
+			u.stdout,
+			"skipped: shard %d/%d runs the fixed-package steps on shard 1\n",
+			u.shard.index,
+			u.shard.count,
+		)
+		return nil
+	}
 	if err := u.checkHostShell(step); err != nil {
 		return err
 	}
@@ -179,10 +223,29 @@ func (u unitRunner) runStep(step UnitStep) error {
 	if err != nil {
 		return err
 	}
+	if u.skipEmptyShard(step, packages) {
+		return nil
+	}
 	if err = u.checkRequiredTests(step, packages); err != nil {
 		return err
 	}
 	return u.withHostShell(step, func() error { return u.goTest(step, packages) })
+}
+
+// skipEmptyShard reports whether a sharded discovery step has no packages
+// here. Without package arguments go test would run the current directory,
+// which belongs to another shard.
+func (u unitRunner) skipEmptyShard(step UnitStep, packages []string) bool {
+	if !step.Discover || !u.shard.active() || len(packages) > 0 {
+		return false
+	}
+	_, _ = fmt.Fprintf(
+		u.stdout,
+		"skipped: shard %d/%d has no discovered packages\n",
+		u.shard.index,
+		u.shard.count,
+	)
+	return true
 }
 
 func (u unitRunner) inActions() bool {
@@ -279,7 +342,11 @@ func (u unitRunner) packagesFor(step UnitStep) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("go list: %w", err)
 	}
-	return filterUnitTestPackages(goList, u.root)
+	packages, err := filterUnitTestPackages(goList, u.root)
+	if err != nil {
+		return nil, err
+	}
+	return u.shard.pick(packages), nil
 }
 
 // checkRequiredTests fails the step when a required test name is not an exact

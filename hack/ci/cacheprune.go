@@ -19,7 +19,7 @@ import (
 var (
 	pullRefPattern = regexp.MustCompile(`^refs/pull/(\d+)/(?:merge|head)$`)
 	unitKeyPattern = regexp.MustCompile(
-		`^go-unit-([A-Za-z]+-[A-Za-z0-9]+-[^-]+)-[0-9a-f]+-(\d{4}-W\d{2})$`,
+		`^go-unit-([A-Za-z]+-[A-Za-z0-9]+-[^-]+)-[0-9a-f]+-(\d{4}-W\d{2})(-shard\d+)?$`,
 	)
 	errBadWeek      = errors.New("week must look like 2026-W48")
 	isoWeekPattern  = regexp.MustCompile(`^\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$`)
@@ -184,7 +184,8 @@ func pruneReason(cache ghCache, closed map[int]bool, current map[string]bool, we
 
 // unitCacheWeek reads the restore group and week of a full go-unit cache on
 // main. The group is everything a restore prefix must match: runner OS and
-// architecture, Go version, and GitHub's cache version.
+// architecture, Go version, and GitHub's cache version, plus the shard of a
+// sharded runner so each shard keeps its own current cache.
 func unitCacheWeek(cache ghCache) (string, string, bool) {
 	if cache.Ref != mainRef || strings.HasPrefix(cache.Key, unitPartialPart) {
 		return "", "", false
@@ -193,7 +194,7 @@ func unitCacheWeek(cache ghCache) (string, string, bool) {
 	if match == nil {
 		return "", "", false
 	}
-	return match[1] + " " + cache.Version, match[2], true
+	return match[1] + match[3] + " " + cache.Version, match[2], true
 }
 
 func pullNumber(ref string) (int, bool) {

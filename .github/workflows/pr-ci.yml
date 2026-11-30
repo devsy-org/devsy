@@ -430,7 +430,10 @@ jobs:
   # Unit tier: every Go test that needs no running workspace. The steps per
   # runner are defined under `unit` in hack/ci/suites.yaml.
   unit-tests:
-    name: Unit Tests (${{ matrix.runner }})
+    name: >-
+      ${{ matrix.shards > 1
+      && format('Unit Tests ({0}, shard {1}/{2})', matrix.runner, matrix.shard, matrix.shards)
+      || format('Unit Tests ({0})', matrix.runner) }}
     needs: [changes, plan]
     if: needs.changes.outputs.go == 'true'
     strategy:
@@ -441,7 +444,7 @@ jobs:
     permissions:
       contents: read
     env:
-      NATIVE_CREDENTIAL_TESTS: ${{ matrix.os == 'darwin' && needs.changes.outputs.gh_credentials == 'true' }}
+      NATIVE_CREDENTIAL_TESTS: ${{ matrix.os == 'darwin' && matrix.shard == matrix.shards && needs.changes.outputs.gh_credentials == 'true' }}
       DEVSY_POOL_DOCKER: ${{ matrix.os == 'linux' && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -473,7 +476,7 @@ jobs:
           path: |
             ${{ steps.gocache.outputs.build }}
             ${{ steps.gocache.outputs.mod }}
-          key: go-unit-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ steps.gocache.outputs.week }}
+          key: go-unit-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ steps.gocache.outputs.week }}${{ matrix.shards > 1 && format('-shard{0}', matrix.shard) || '' }}
           restore-keys: |
             go-unit-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
             go-unit-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
@@ -486,9 +489,10 @@ jobs:
           RACE: ${{ matrix.race }}
           RACE_REASON: ${{ matrix.race_reason }}
           RUNNER: ${{ matrix.runner }}
+          SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
         run: |
-          echo "::notice title=Unit Tests ($RUNNER)::$RACE_REASON"
-          go run ./hack/ci unit --race="$RACE"
+          echo "::notice title=Unit Tests ($RUNNER, shard $SHARD)::$RACE_REASON"
+          go run ./hack/ci unit --race="$RACE" --shard="$SHARD"
 
       # macOS runners are scarce, so the native credential host tests share
       # this job instead of queueing for a second macOS runner.
@@ -536,7 +540,7 @@ jobs:
           path: |
             ${{ steps.gocache.outputs.build }}
             ${{ steps.gocache.outputs.mod }}
-          key: go-unit-partial-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ github.run_id }}
+          key: go-unit-partial-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ github.run_id }}${{ matrix.shards > 1 && format('-shard{0}', matrix.shard) || '' }}
 
   pool-docker:
     name: Pool Docker Egress
