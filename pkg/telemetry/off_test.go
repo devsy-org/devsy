@@ -24,6 +24,19 @@ func TestTelemetryOffFollowsTheAnnotationAndTheEnvironment(t *testing.T) {
 	assert.True(t, telemetryOff(nil))
 }
 
+const plainCommand = "plain"
+
+func TestTelemetryOffHonorsDoNotTrack(t *testing.T) {
+	t.Setenv(config.EnvDisableTelemetry, "")
+	plain := &cobra.Command{Use: plainCommand}
+
+	for value, want := range map[string]bool{"1": true, "true": true, "0": false, "": false, "no": false} {
+		t.Setenv(config.EnvDoNotTrack, value)
+		assert.Equal(t, want, telemetryOff(plain), "DO_NOT_TRACK=%q", value)
+		assert.Equal(t, want, telemetryOff(nil), "DO_NOT_TRACK=%q", value)
+	}
+}
+
 type BootstrapSuite struct {
 	suite.Suite
 }
@@ -45,5 +58,20 @@ func (s *BootstrapSuite) TestBootstrapCLIHonorsTelemetryOptOut() {
 	s.IsType(&noopCollector{}, BootstrapCLI(marked))
 
 	s.T().Setenv(config.EnvDisableTelemetry, config.BoolTrue)
+	s.IsType(&noopCollector{}, BootstrapCLI(plain))
+}
+
+func (s *BootstrapSuite) TestBootstrapCLIHonorsDoNotTrack() {
+	devVersion := version.DevVersion
+	s.T().Cleanup(func() { version.DevVersion = devVersion })
+	version.DevVersion = version.GetVersion() + "-dev-test"
+	s.T().Setenv(config.EnvUI, config.BoolTrue)
+	s.T().Setenv(config.EnvDisableTelemetry, "")
+	plain := &cobra.Command{Use: plainCommand}
+
+	s.T().Setenv(config.EnvDoNotTrack, "0")
+	s.IsType(&cliCollector{}, BootstrapCLI(plain))
+
+	s.T().Setenv(config.EnvDoNotTrack, "1")
 	s.IsType(&noopCollector{}, BootstrapCLI(plain))
 }

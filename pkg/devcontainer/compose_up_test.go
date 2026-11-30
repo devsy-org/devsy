@@ -80,6 +80,52 @@ func TestGenerateDockerComposeUpProjectWorkspaceIdentityWinsOverUserEnv(t *testi
 	requireEnvValue(t, env, pkgconfig.EnvWorkspaceUID, composeUpTestWorkspaceUID)
 }
 
+func TestGenerateDockerComposeUpProjectPassesTheTelemetryOptOut(t *testing.T) {
+	tests := map[string]struct {
+		disable, doNotTrack string
+		want                map[string]string
+	}{
+		"do not track": {
+			doNotTrack: "1",
+			want:       map[string]string{pkgconfig.EnvDoNotTrack: "1"},
+		},
+		"do not track true in any case": {
+			doNotTrack: "True",
+			want:       map[string]string{pkgconfig.EnvDoNotTrack: "1"},
+		},
+		"disable flag": {
+			disable: pkgconfig.BoolTrue,
+			want:    map[string]string{pkgconfig.EnvDisableTelemetry: pkgconfig.BoolTrue},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(pkgconfig.EnvDisableTelemetry, tt.disable)
+			t.Setenv(pkgconfig.EnvDoNotTrack, tt.doNotTrack)
+			t.Setenv(pkgconfig.EnvTelemetryDistinctID, "host-distinct-id")
+			env := generateComposeTestEnvironment(t, testWorkspaceInfo(), map[string]string{
+				pkgconfig.EnvDoNotTrack: "0",
+			})
+			for key, value := range tt.want {
+				requireEnvValue(t, env, key, value)
+			}
+			require.NotContains(t, env, pkgconfig.EnvTelemetryDistinctID)
+		})
+	}
+}
+
+func TestGenerateDockerComposeUpProjectLeavesTelemetryEnvAloneWithoutAnOptOut(t *testing.T) {
+	t.Setenv(pkgconfig.EnvDisableTelemetry, "")
+	t.Setenv(pkgconfig.EnvDoNotTrack, "0")
+	t.Setenv(pkgconfig.EnvTelemetryDistinctID, "host-distinct-id")
+	env := generateComposeTestEnvironment(t, testWorkspaceInfo(), map[string]string{
+		pkgconfig.EnvDoNotTrack: "0",
+	})
+	requireEnvValue(t, env, pkgconfig.EnvDoNotTrack, "0")
+	require.NotContains(t, env, pkgconfig.EnvDisableTelemetry)
+	require.NotContains(t, env, pkgconfig.EnvTelemetryDistinctID)
+}
+
 func TestGenerateDockerComposeUpProjectDoesNotMutateMergedContainerEnv(t *testing.T) {
 	containerEnv := userContainerEnv()
 	generateComposeTestEnvironment(t, testWorkspaceInfo(), containerEnv)
