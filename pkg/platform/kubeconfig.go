@@ -9,7 +9,6 @@ import (
 	managementv1 "github.com/devsy-org/api/pkg/apis/management/v1"
 	storagev1 "github.com/devsy-org/api/pkg/apis/storage/v1"
 	"github.com/devsy-org/api/pkg/devsy"
-	"github.com/devsy-org/devsy/pkg/platform/annotations"
 	"github.com/devsy-org/devsy/pkg/platform/client"
 	"github.com/devsy-org/devsy/pkg/platform/kube"
 	"github.com/devsy-org/devsy/pkg/platform/project"
@@ -131,7 +130,7 @@ func kubeConfigForSpaceInstance(
 	ttl := int64(configTTL.Seconds())
 
 	// direct cluster access?
-	if hostCluster.GetAnnotations()[annotations.DirectClusterEndpoint] != "" {
+	if hostCluster.GetAnnotations()[DirectClusterEndpoint] != "" {
 		return directClusterEndpointKubeConfigForSpace(directClusterEndpointForSpaceParams{
 			ctx:              ctx,
 			managementClient: managementClient,
@@ -180,7 +179,7 @@ func directClusterEndpointKubeConfigForSpace(
 		return nil, err
 	}
 
-	directClusterEndpoint := p.hostCluster.GetAnnotations()[annotations.DirectClusterEndpoint]
+	directClusterEndpoint := p.hostCluster.GetAnnotations()[DirectClusterEndpoint]
 	host := fmt.Sprintf(
 		"https://%s/kubernetes/project/%s/space/%s",
 		directClusterEndpoint,
@@ -365,7 +364,7 @@ func directVirtualClusterKubeConfig(
 	}
 
 	// direct cluster access?
-	if hostCluster.GetAnnotations()[annotations.DirectClusterEndpoint] != "" {
+	if hostCluster.GetAnnotations()[DirectClusterEndpoint] != "" {
 		cfg, err = directClusterEndpointKubeConfig(p.req, hostCluster)
 		return cfg, true, err
 	}
@@ -420,7 +419,7 @@ func directClusterEndpointKubeConfig(
 		return nil, err
 	}
 
-	directClusterEndpoint := hostCluster.GetAnnotations()[annotations.DirectClusterEndpoint]
+	directClusterEndpoint := hostCluster.GetAnnotations()[DirectClusterEndpoint]
 	host := fmt.Sprintf(
 		"https://%s/kubernetes/project/%s/virtualcluster/%s",
 		directClusterEndpoint,

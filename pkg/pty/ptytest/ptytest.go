@@ -273,22 +273,7 @@ func (e *outExpecter) ReadLine(ctx context.Context) string {
 
 	var buffer bytes.Buffer
 	err := e.doMatchWithDeadline(ctx, "ReadLine", func(rd *bufio.Reader) error {
-		for {
-			r, _, err := rd.ReadRune()
-			if err != nil {
-				return err
-			}
-			if r == '\n' || r == '\r' {
-				if r == '\r' {
-					consumeOptionalLF(rd)
-				}
-				return nil
-			}
-			_, err = buffer.WriteRune(r)
-			if err != nil {
-				return err
-			}
-		}
+		return readLineInto(rd, &buffer)
 	})
 	if err != nil {
 		e.fatalf("read error", "%v (wanted newline; got %q)", err, buffer.String())
@@ -296,6 +281,25 @@ func (e *outExpecter) ReadLine(ctx context.Context) string {
 	}
 	e.logf("matched newline = %q", buffer.String())
 	return buffer.String()
+}
+
+// readLineInto appends runes to buffer until a '\n', '\r' or '\r\n' ends the line.
+func readLineInto(rd *bufio.Reader, buffer *bytes.Buffer) error {
+	for {
+		r, _, err := rd.ReadRune()
+		if err != nil {
+			return err
+		}
+		if r == '\n' || r == '\r' {
+			if r == '\r' {
+				consumeOptionalLF(rd)
+			}
+			return nil
+		}
+		if _, err := buffer.WriteRune(r); err != nil {
+			return err
+		}
+	}
 }
 
 // consumeOptionalLF reads and discards a '\n' if it immediately follows a '\r'.

@@ -11,7 +11,6 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/theme"
 	"github.com/spf13/cobra"
 	pflag "github.com/spf13/pflag"
 	"golang.org/x/term"
@@ -158,9 +157,9 @@ type commandRow struct {
 
 func writeCommandRow(b *strings.Builder, row commandRow) {
 	b.WriteString(indent)
-	b.WriteString(theme.Command.Render(row.sub.Name()))
+	b.WriteString(commandStyle.Render(row.sub.Name()))
 	if names := aliasNames(row.sub); len(names) > 0 {
-		b.WriteString(theme.Muted.Render(" (" + strings.Join(names, ", ") + ")"))
+		b.WriteString(mutedStyle.Render(" (" + strings.Join(names, ", ") + ")"))
 	}
 	if row.sub.Short == "" {
 		b.WriteString("\n")
@@ -205,7 +204,7 @@ func writeAliases(b *strings.Builder, cmd *cobra.Command) {
 	parent := cmd.Parent().CommandPath()
 	for _, name := range names {
 		b.WriteString(indent)
-		b.WriteString(parent + " " + theme.Command.Render(name))
+		b.WriteString(parent + " " + commandStyle.Render(name))
 		b.WriteString("\n")
 	}
 	b.WriteString("\n")
@@ -265,20 +264,20 @@ func writeFlagList(b *strings.Builder, list []*pflag.Flag, width int) {
 func flagSignature(f *pflag.Flag) string {
 	var parts []string
 	if f.Shorthand != "" {
-		parts = append(parts, theme.Flag.Render("-"+f.Shorthand))
+		parts = append(parts, flagStyle.Render("-"+f.Shorthand))
 	}
-	name := theme.Flag.Render("--" + f.Name)
+	name := flagStyle.Render("--" + f.Name)
 	if valueType, _ := pflag.UnquoteUsage(f); valueType != "" {
-		name += " " + theme.Muted.Render(valueType)
+		name += " " + mutedStyle.Render(valueType)
 	}
 	parts = append(parts, name)
 
 	sig := strings.Join(parts, ", ")
 	if env := f.Annotations[flags.EnvAnnotation]; len(env) > 0 {
-		sig += theme.Muted.Render(", ") + theme.EnvVar.Render("$"+env[0])
+		sig += mutedStyle.Render(", ") + envVarStyle.Render("$"+env[0])
 	}
 	if def := defaultText(f); def != "" {
-		sig += " " + theme.Muted.Render(def)
+		sig += " " + mutedStyle.Render(def)
 	}
 	return sig
 }
@@ -302,7 +301,7 @@ func writeFooter(b *strings.Builder, cmd *cobra.Command) {
 	if !cmd.HasAvailableSubCommands() {
 		return
 	}
-	b.WriteString(theme.Muted.Render(fmt.Sprintf(
+	b.WriteString(mutedStyle.Render(fmt.Sprintf(
 		"Run %q for more information about a subcommand.",
 		cmd.CommandPath()+" <subcommand> --help",
 	)))
@@ -310,7 +309,7 @@ func writeFooter(b *strings.Builder, cmd *cobra.Command) {
 }
 
 func section(b *strings.Builder, title string) {
-	b.WriteString(theme.Heading.Render(title + ":"))
+	b.WriteString(headingStyle.Render(title + ":"))
 	b.WriteString("\n")
 }
 

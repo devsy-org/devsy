@@ -8,7 +8,7 @@ import (
 	managementv1 "github.com/devsy-org/api/pkg/apis/management/v1"
 	storagev1 "github.com/devsy-org/api/pkg/apis/storage/v1"
 	platformflags "github.com/devsy-org/devsy/cmd/platform/flags"
-	"github.com/devsy-org/devsy/cmd/platform/provider/list"
+	"github.com/devsy-org/devsy/internal/platformlist"
 	"github.com/devsy-org/devsy/pkg/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
@@ -333,7 +333,7 @@ func resolveTemplateParameters(
 	if err != nil {
 		return fmt.Errorf("get management client: %w", err)
 	}
-	template, err := list.FindTemplate(
+	template, err := platformlist.FindTemplate(
 		ctx,
 		managementClient,
 		params.projectName,
@@ -344,7 +344,7 @@ func resolveTemplateParameters(
 	}
 	templateParameters := template.Spec.Parameters
 	if len(template.Spec.Versions) > 0 {
-		templateParameters, err = list.GetTemplateParameters(
+		templateParameters, err = platformlist.GetTemplateParameters(
 			template,
 			params.instance.Spec.TemplateRef.Version,
 		)
@@ -383,7 +383,7 @@ func fillParameterOptions(
 			return err
 		}
 
-		optionName := list.VariableToEnvironmentVariable(parameter.Variable)
+		optionName := platformlist.VariableToEnvironmentVariable(parameter.Variable)
 		opts[optionName] = strVal
 	}
 

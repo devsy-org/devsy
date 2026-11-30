@@ -289,6 +289,117 @@ func (s *StoreSuite) TestLoadWithNothingStored() {
 	s.NotErrorIs(err, ErrKeychainUnreadable)
 }
 
+func (s *StoreSuite) TestOrgIDRoundTripsThroughKeychainAndFile() {
+	s.cred.OrgID = "org-1"
+	_, err := s.store().Save(s.cred)
+	s.Require().NoError(err)
+	got, err := s.store().Load()
+	s.Require().NoError(err)
+	s.Equal("org-1", got.OrgID)
+
+	s.fake.setErr = errors.New("no secret service")
+	s.cred.OrgID = "org-2"
+	_, err = s.store().Save(s.cred)
+	s.Require().NoError(err)
+	s.fake.getErr = errors.New("no secret service")
+	got, err = s.store().Load()
+	s.Require().NoError(err)
+	s.Equal("org-2", got.OrgID)
+}
+
+var badOrgIDs = []string{
+	".", "..", "../admin", "a/b", "x?y=1#z", "%2e%2e%2f", "a b", `a\b`,
+	"https://evil.test/", "o\x1b[2J", "caf\u00e9", "a\n", strings.Repeat("x", 129),
+	"a\x00b", "\u0430dmin", "\uff0e\uff0e", "a\u2215b",
+}
+
+func TestValidOrgIDFollowsTheAllowlist(t *testing.T) {
+	for _, id := range []string{
+		"0b6c9a5e-2f4d-4c3a-9d1e-7a8b9c0d1e2f", "acme-labs_1.x", "A", "..a", "a..",
+		strings.Repeat("x", 128),
+	} {
+		if !ValidOrgID(id) {
+			t.Errorf("ValidOrgID(%q) = false, want true", id)
+		}
+	}
+	for _, id := range append([]string{""}, badOrgIDs...) {
+		if ValidOrgID(id) {
+			t.Errorf("ValidOrgID(%q) = true, want false", id)
+		}
+	}
+}
+
+func (s *StoreSuite) TestSaveRefusesAnOrgIDOutsideTheAllowlist() {
+	for _, id := range badOrgIDs {
+		s.cred.OrgID = id
+
+		_, err := s.store().Save(s.cred)
+
+		s.Require().ErrorIs(err, errInvalidOrgID, id)
+		s.NotContains(err.Error(), id)
+		s.False(s.fake.has, id)
+		s.NoFileExists(s.file(), id)
+	}
+}
+
+func (s *StoreSuite) TestLoadRefusesAStoredOrgIDOutsideTheAllowlist() {
+	for _, id := range badOrgIDs {
+		data, err := json.Marshal(map[string]string{
+			"gatewayUrl": testGateway, "token": canary, "orgId": id,
+			"expiresAt": "2030-01-02T03:04:05Z", "savedAt": "2029-01-01T00:00:00Z",
+		})
+		s.Require().NoError(err)
+		s.fake.value, s.fake.has, s.fake.getErr = string(data), true, nil
+
+		_, fromKeychain := s.store().Load()
+
+		s.Require().ErrorIs(fromKeychain, errUnreadable, id)
+		s.NotContains(fromKeychain.Error(), id)
+
+		s.fake.has, s.fake.getErr = false, errors.New("no secret service")
+		_ = os.Remove(s.file())
+		s.Require().NoError(os.WriteFile(s.file(), data, 0o600))
+
+		_, fromFile := s.store().Load()
+
+		s.Require().ErrorIs(fromFile, errUnreadable, id)
+		s.NotContains(fromFile.Error(), id)
+	}
+}
+
+func (s *StoreSuite) TestSaveOmitsAnEmptyOrgID() {
+	s.fake.setErr = errors.New("no secret service")
+	_, err := s.store().Save(s.cred)
+	s.Require().NoError(err)
+
+	data, err := os.ReadFile(s.file())
+	s.Require().NoError(err)
+	s.NotContains(string(data), "orgId")
+}
+
+func (s *StoreSuite) TestLoginSavedBeforeOrgIDExistedStillLoads() {
+	s.fake.getErr = errors.New("no secret service")
+	s.writeCredentialFile(0o600)
+
+	got, err := s.store().Load()
+
+	s.Require().NoError(err)
+	s.Equal(canary, got.Token)
+	s.Empty(got.OrgID)
+}
+
+func (s *StoreSuite) TestKeychainEntryWithoutOrgIDStillLoads() {
+	s.fake.value = `{"gatewayUrl":"` + testGateway + `","token":"` + canary +
+		`","expiresAt":"2030-01-02T03:04:05Z","savedAt":"2029-01-01T00:00:00Z"}`
+	s.fake.has = true
+
+	got, err := s.store().Load()
+
+	s.Require().NoError(err)
+	s.Equal(canary, got.Token)
+	s.Empty(got.OrgID)
+}
+
 func (s *StoreSuite) TestDeleteErrorsAreJoinedSoCallersUseErrorsIs() {
 	s.fake.delErr = errors.New("locked")
 	s.fake.getErr = errors.New("locked")
@@ -488,6 +599,38 @@ func (s *StoreSuite) TestLoadPrefersNewerFileOverStaleKeychainEntry() {
 	s.Equal(canary, got.Token)
 }
 
+func (s *StoreSuite) TestLoadPrefersNewerFileOverAKeychainEntryWithABadOrgID() {
+	s.fake.value, s.fake.has = s.badOrgEntry("2020-01-01T00:00:00Z"), true
+	s.Require().
+		NoError(os.WriteFile(s.file(), []byte(s.entry("file-token", "2021-01-01T00:00:00Z")), 0o600))
+
+	got, err := s.store().Load()
+
+	s.Require().NoError(err)
+	s.Equal("file-token", got.Token)
+}
+
+func (s *StoreSuite) TestLoadRefusesAKeychainEntryWithABadOrgIDWhenTheFileIsNotNewer() {
+	s.fake.value, s.fake.has = s.badOrgEntry("2022-01-01T00:00:00Z"), true
+	s.Require().
+		NoError(os.WriteFile(s.file(), []byte(s.entry("file-token", "2021-01-01T00:00:00Z")), 0o600))
+
+	_, err := s.store().Load()
+
+	s.Require().ErrorIs(err, errUnreadable)
+	s.NotContains(err.Error(), "a/b")
+}
+
+func (s *StoreSuite) TestLoadKeepsRefusingAnUnparsableKeychainEntry() {
+	s.fake.value, s.fake.has = "not json", true
+	s.Require().
+		NoError(os.WriteFile(s.file(), []byte(s.entry("file-token", "2021-01-01T00:00:00Z")), 0o600))
+
+	_, err := s.store().Load()
+
+	s.Require().ErrorIs(err, errUnreadable)
+}
+
 func (s *StoreSuite) TestLoadKeepsKeychainEntryWhenFileIsNotNewer() {
 	older := []byte(s.entry("file-token", "2019-01-01T00:00:00Z"))
 	s.Require().NoError(os.WriteFile(s.file(), older, 0o600))
@@ -633,6 +776,15 @@ func (s *StoreSuite) store() *Store {
 }
 
 func (s *StoreSuite) file() string { return filepath.Join(s.dir, fileName) }
+
+func (s *StoreSuite) badOrgEntry(savedAt string) string {
+	data, err := json.Marshal(map[string]string{
+		"gatewayUrl": testGateway, "token": "stale-token", "orgId": "a/b",
+		"expiresAt": "2030-01-02T03:04:05Z", "savedAt": savedAt,
+	})
+	s.Require().NoError(err)
+	return string(data)
+}
 
 func (s *StoreSuite) writeTemp(dir string, age time.Duration) string {
 	path := filepath.Join(dir, ".gateway-credentials-123")
