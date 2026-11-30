@@ -52,6 +52,9 @@ func (Secret) LogValue() slog.Value { return slog.StringValue(secretPlaceholder)
 // written from plain strings in the store, never from this type.
 func (Secret) MarshalText() ([]byte, error) { return []byte(secretPlaceholder), nil }
 
+// isPlaceholder reports whether the value is the text that printing a Secret gives.
+func (s Secret) isPlaceholder() bool { return s.Equal(NewSecret(secretPlaceholder)) }
+
 // GatewayURL is the address of a gateway as it was stored. It can hold a user
 // name, a password, a path, a query and a fragment, so every way of printing or
 // encoding it gives GatewayLabel, which is a checked scheme, host and port only.

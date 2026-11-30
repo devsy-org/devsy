@@ -62,6 +62,8 @@ func (s *StoreSuite) TestSavedLoginKeepsItsBytesInTheFileFallback() {
 const savedWithExtraField = `{"gatewayUrl":"https://gateway.example:8443","token":"fixture-token-abc",` +
 	`"expiresAt":"2030-01-02T03:04:05Z","extra":"x","savedAt":"2029-12-31T00:00:00Z"}`
 
+// The fixtures are fake. A failing Equal on wire structs prints them in full, so
+// never point these tests at a real login.
 func (s *StoreSuite) TestEveryEarlierSavedLoginReadsThroughTheWireForm() {
 	for _, fixture := range []string{savedFull, savedMinimal, savedWithPath, savedWithExtraField} {
 		var want wireCredential
@@ -113,4 +115,31 @@ func TestDecodeRejectsABadSavedLogin(t *testing.T) {
 		_, err := decode([]byte(data))
 		require.ErrorIs(t, err, errUnreadable, data)
 	}
+}
+
+const savedRedacted = `{"gatewayUrl":"https://gateway.example:8443","token":"[redacted]",` +
+	`"expiresAt":"2030-01-02T03:04:05Z","savedAt":"2029-12-31T00:00:00Z"}`
+
+func TestDecodeRejectsASavedTokenThatIsThePlaceholder(t *testing.T) {
+	_, err := decode([]byte(savedRedacted))
+
+	require.ErrorIs(t, err, errUnreadable)
+	require.ErrorIs(t, err, errRedactedToken)
+	require.ErrorContains(t, err, "redaction placeholder")
+}
+
+func (s *StoreSuite) TestAPlaceholderTokenIsNeverSavedOrLoaded() {
+	cred := s.cred
+	cred.Token = NewSecret(secretPlaceholder)
+	_, err := s.store().Save(cred)
+	s.Require().ErrorIs(err, errRedactedToken)
+	s.False(s.fake.has)
+	s.NoFileExists(s.file())
+
+	s.fake.value, s.fake.has = savedRedacted, true
+	_, err = s.store().Load()
+	s.Require().ErrorIs(err, errUnreadable)
+	stored := s.store().LoadAll()
+	s.Empty(stored.Logins)
+	s.True(stored.Unreadable)
 }

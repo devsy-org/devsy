@@ -60,6 +60,9 @@ var (
 	errUnreadable   = errors.New("stored gateway credential is unreadable")
 	errStale        = errors.New("could not replace the session token held in the OS keychain")
 	errStillStored  = errors.New("could not remove the session token from the OS keychain")
+	// errRedactedToken means the token is the placeholder that printing a
+	// Secret gives, so it came from printed output and is no session token.
+	errRedactedToken = errors.New("the saved token is the redaction placeholder")
 )
 
 // Credential is the login for one gateway.
@@ -119,6 +122,9 @@ func (c Credential) Expired(now time.Time) bool { return !now.Before(c.ExpiresAt
 func (c Credential) validate() error {
 	if c.GatewayURL.IsZero() || c.Token.IsZero() || c.ExpiresAt.IsZero() {
 		return errors.New("incomplete gateway credential")
+	}
+	if c.Token.isPlaceholder() {
+		return errRedactedToken
 	}
 	if c.OrgID != "" && !ValidOrgID(c.OrgID) {
 		return errInvalidOrgID
@@ -258,7 +264,10 @@ func decode(data []byte) (Credential, error) {
 		return Credential{}, errUnreadable
 	}
 	cred := w.credential()
-	if cred.validate() != nil {
+	switch err := cred.validate(); {
+	case errors.Is(err, errRedactedToken):
+		return Credential{}, fmt.Errorf("%w: %w", errUnreadable, err)
+	case err != nil:
 		return Credential{}, errUnreadable
 	}
 	return cred, nil
