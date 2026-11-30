@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"regexp"
 	"time"
@@ -75,13 +76,19 @@ type Credential struct {
 	SavedAt time.Time `json:"savedAt"`
 }
 
-// String hides the token, so a credential printed by mistake stays safe.
+// String hides the token and shows the gateway as a scheme and host only, so a
+// credential printed by mistake stays safe.
 func (c Credential) String() string {
 	return fmt.Sprintf(
 		"Credential{GatewayURL:%s UserID:%s OrgID:%s ExpiresAt:%s Token:[redacted]}",
-		c.GatewayURL, c.UserID, c.OrgID, c.ExpiresAt.Format(time.RFC3339),
+		GatewayLabel(c.GatewayURL), c.UserID, c.OrgID, c.ExpiresAt.Format(time.RFC3339),
 	)
 }
+
+// Format prints String for every verb that fmt hands to a Formatter. Without it
+// fmt calls String only for verbs that suit a string and prints the fields raw
+// for %d. A %p on a value never reaches it.
+func (c Credential) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, c.String()) }
 
 // GoString matches String for the %#v verb.
 func (c Credential) GoString() string { return c.String() }
@@ -89,7 +96,7 @@ func (c Credential) GoString() string { return c.String() }
 // LogValue hides the token in structured logs.
 func (c Credential) LogValue() slog.Value {
 	return slog.GroupValue(
-		slog.String("gatewayUrl", c.GatewayURL),
+		slog.String("gatewayUrl", GatewayLabel(c.GatewayURL)),
 		slog.String("userId", c.UserID),
 		slog.String("orgId", c.OrgID),
 		slog.Time("expiresAt", c.ExpiresAt),
