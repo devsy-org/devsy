@@ -60,15 +60,3 @@ func TCPSocks(accept AcceptFn) ([]SockTabEntry, error) {
 func TCP6Socks(accept AcceptFn) ([]SockTabEntry, error) {
 	return osTCP6Socks(accept)
 }
-
-// UDPSocks returns a slice of active UDP sockets containing only those
-// elements that satisfy the accept function.
-func UDPSocks(accept AcceptFn) ([]SockTabEntry, error) {
-	return osUDPSocks(accept)
-}
-
-// UDP6Socks returns a slice of active UDP IPv6 sockets containing only those
-// elements that satisfy the accept function.
-func UDP6Socks(accept AcceptFn) ([]SockTabEntry, error) {
-	return osUDP6Socks(accept)
-}

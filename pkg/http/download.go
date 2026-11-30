@@ -63,11 +63,6 @@ func WithBackoff(backoff wait.Backoff) DownloadOption {
 	return func(c *downloadConfig) { c.backoff = backoff }
 }
 
-// WithClient overrides the HTTP client used for the download.
-func WithClient(client *http.Client) DownloadOption {
-	return func(c *downloadConfig) { c.client = client }
-}
-
 // WithMode sets the permission bits for the destination file (default 0o600),
 // for downloads that must be executable.
 func WithMode(mode os.FileMode) DownloadOption {

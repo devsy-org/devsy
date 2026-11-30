@@ -13,7 +13,7 @@ import (
 )
 
 func (k *KubernetesDriver) waitPodRunning(ctx context.Context, id string) error {
-	throttledLogger := NewThrottledLogger(time.Second * 5)
+	throttledLogger := newRateLimitedLogger(time.Second * 5)
 
 	timeoutDuration, err := time.ParseDuration(k.options.PodTimeout)
 	if err != nil {
@@ -50,7 +50,7 @@ func (k *KubernetesDriver) waitPodRunning(ctx context.Context, id string) error 
 type podStatusParams struct {
 	id              string
 	started         time.Time
-	throttledLogger *ThrottledLogger
+	throttledLogger *rateLimitedLogger
 }
 
 func (k *KubernetesDriver) evaluatePodStatus(
@@ -109,7 +109,7 @@ func podConditionMessage(pod *corev1.Pod, started time.Time) string {
 func checkInitContainerStatuses(
 	pod *corev1.Pod,
 	id string,
-	throttledLogger *ThrottledLogger,
+	throttledLogger *rateLimitedLogger,
 ) (bool, error) {
 	for _, c := range pod.Status.InitContainerStatuses {
 		proceed, err := checkInitContainerStatus(pod, id, &c, throttledLogger)
@@ -125,7 +125,7 @@ func checkInitContainerStatus(
 	pod *corev1.Pod,
 	id string,
 	c *corev1.ContainerStatus,
-	throttledLogger *ThrottledLogger,
+	throttledLogger *rateLimitedLogger,
 ) (bool, error) {
 	if IsWaiting(c) {
 		return handleInitContainerWaiting(id, c, throttledLogger)
@@ -153,7 +153,7 @@ func checkInitContainerStatus(
 func handleInitContainerWaiting(
 	id string,
 	c *corev1.ContainerStatus,
-	throttledLogger *ThrottledLogger,
+	throttledLogger *rateLimitedLogger,
 ) (bool, error) {
 	if IsCritical(c) {
 		return false, fmt.Errorf(
@@ -173,7 +173,7 @@ func initContainerReady(
 	container *corev1.Container,
 	c *corev1.ContainerStatus,
 	id string,
-	throttledLogger *ThrottledLogger,
+	throttledLogger *rateLimitedLogger,
 ) bool {
 	if restartableInitContainer(container.RestartPolicy) {
 		if !IsStarted(c) || !IsReady(c) {
@@ -202,7 +202,7 @@ func initContainerReady(
 func (k *KubernetesDriver) checkContainerStatuses(
 	pod *corev1.Pod,
 	id string,
-	throttledLogger *ThrottledLogger,
+	throttledLogger *rateLimitedLogger,
 ) (bool, error) {
 	for _, c := range pod.Status.ContainerStatuses {
 		proceed, err := k.checkContainerStatus(id, &c, throttledLogger)
@@ -217,7 +217,7 @@ func (k *KubernetesDriver) checkContainerStatuses(
 func (k *KubernetesDriver) checkContainerStatus(
 	id string,
 	c *corev1.ContainerStatus,
-	throttledLogger *ThrottledLogger,
+	throttledLogger *rateLimitedLogger,
 ) (bool, error) {
 	if IsWaiting(c) {
 		return handleContainerWaiting(id, c, throttledLogger)
@@ -248,7 +248,7 @@ func (k *KubernetesDriver) checkContainerStatus(
 func handleContainerWaiting(
 	id string,
 	c *corev1.ContainerStatus,
-	throttledLogger *ThrottledLogger,
+	throttledLogger *rateLimitedLogger,
 ) (bool, error) {
 	if IsCritical(c) {
 		return false, fmt.Errorf(
@@ -265,7 +265,7 @@ func handleContainerWaiting(
 }
 
 func logWaiting(
-	throttledLogger *ThrottledLogger,
+	throttledLogger *rateLimitedLogger,
 	kind, id string,
 	c *corev1.ContainerStatus,
 ) {

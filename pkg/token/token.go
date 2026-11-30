@@ -3,42 +3,11 @@ package token
 import (
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
-
-	"github.com/devsy-org/devsy/pkg/ssh"
 )
 
 type Token struct {
 	HostKey        string `json:"hostKey,omitempty"`
 	AuthorizedKeys string `json:"authorizedKeys,omitempty"`
-}
-
-func GetDevsyToken() (string, error) {
-	// get host key
-	hostKey, err := ssh.GetDevsyHostKey()
-	if err != nil {
-		return "", fmt.Errorf("generate host key: %w", err)
-	}
-
-	// get public key
-	publicKey, err := ssh.GetDevsyPublicKey()
-	if err != nil {
-		return "", fmt.Errorf("generate key pair: %w", err)
-	}
-
-	return buildToken(hostKey, publicKey)
-}
-
-func buildToken(hostKey string, publicKey string) (string, error) {
-	out, err := json.Marshal(&Token{
-		HostKey:        hostKey,
-		AuthorizedKeys: publicKey,
-	})
-	if err != nil {
-		return "", err
-	}
-
-	return base64.StdEncoding.EncodeToString(out), nil
 }
 
 func ParseToken(token string) (*Token, error) {

@@ -46,15 +46,6 @@ type IDEParams struct {
 	Launch             IDELaunchMode
 }
 
-// IsBrowserIDE reports whether the given IDE name uses a browser-based
-// tunnel (openvscode, jupyter, rstudio). These IDEs spawn a detached
-// helper process for the tunnel; the CLI does not block on the IDE
-// session lifetime.
-func IsBrowserIDE(ideName string) bool {
-	_, ok := browserIDEOpener(ideName)
-	return ok
-}
-
 // Open dispatches to the correct IDE opener based on ideName. It returns the
 // IDE URL (when meaningful - see per-IDE openers) along with any error.
 func Open(

@@ -103,21 +103,6 @@ func WithSSHRequest(req ssh.Pty) Option {
 	}
 }
 
-// WithLogger sets a logger for logging errors.
-func WithLogger(logger *log.Logger) Option {
-	return func(opts *ptyOptions) {
-		opts.logger = logger
-	}
-}
-
-// WithGPGTTY sets the GPG_TTY environment variable to the PTY name. This only
-// applies to non-Windows platforms.
-func WithGPGTTY() Option {
-	return func(opts *ptyOptions) {
-		opts.setGPGTTY = true
-	}
-}
-
 func WithTTYOwner(uid, gid int) Option {
 	return func(opts *ptyOptions) {
 		opts.ttyOwner = &ttyOwner{uid: uid, gid: gid}

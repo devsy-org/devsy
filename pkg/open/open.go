@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"time"
 
 	devsyhttp "github.com/devsy-org/devsy/pkg/http"
@@ -27,11 +26,6 @@ func Open(ctx context.Context, url string) error {
 	return openWithRetry(ctx, url, Run)
 }
 
-// JLabDesktop opens the given url in the JLab desktop application, retrying every second until the context is done.
-func JLabDesktop(ctx context.Context, url string) error {
-	return openWithRetry(ctx, url, jlabOpen)
-}
-
 func openWithRetry(ctx context.Context, url string, fn func(string) error) error {
 	for {
 		select {
@@ -44,13 +38,6 @@ func openWithRetry(ctx context.Context, url string, fn func(string) error) error
 			}
 		}
 	}
-}
-
-func jlabOpen(url string) error {
-	//nolint:gosec // fixed jlab binary; url is passed as one argument
-	return exec.Command("jlab", url).
-		Run()
-	//nolint:gosec // fixed jlab binary; url is passed as one argument
 }
 
 func tryOpen(ctx context.Context, url string, fn func(string) error) error {

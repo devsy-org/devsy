@@ -309,15 +309,3 @@ func osTCPSocks(accept AcceptFn) ([]SockTabEntry, error) {
 func osTCP6Socks(accept AcceptFn) ([]SockTabEntry, error) {
 	return doNetstat(pathTCP6Tab, accept)
 }
-
-// UDPSocks returns a slice of active UDP sockets containing only those
-// elements that satisfy the accept function.
-func osUDPSocks(accept AcceptFn) ([]SockTabEntry, error) {
-	return doNetstat(pathUDPTab, accept)
-}
-
-// UDP6Socks returns a slice of active UDP IPv6 sockets containing only those
-// elements that satisfy the accept function.
-func osUDP6Socks(accept AcceptFn) ([]SockTabEntry, error) {
-	return doNetstat(pathUDP6Tab, accept)
-}
