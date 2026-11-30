@@ -9,8 +9,8 @@ import (
 	"runtime"
 	"strconv"
 
+	"github.com/devsy-org/devsy/internal/homedir"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/util"
 	"github.com/tailscale/hujson"
 )
 
@@ -100,7 +100,7 @@ func userSettingsPath(flavor Flavor) (string, error) {
 		dirName = userSettingsDirNames[FlavorStable]
 	}
 
-	homeDir, err := util.UserHomeDir()
+	homeDir, err := homedir.UserHomeDir()
 	if err != nil {
 		return "", err
 	}

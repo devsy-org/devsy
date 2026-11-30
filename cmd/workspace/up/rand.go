@@ -1,4 +1,4 @@
-package util
+package up
 
 import (
 	"crypto/rand"
@@ -7,7 +7,7 @@ import (
 
 const letterBytes = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
-func RandStringBytes(n int) string {
+func randStringBytes(n int) string {
 	b := make([]byte, n)
 	for i := range b {
 		// rand.Int never fails with the default reader since Go 1.24.

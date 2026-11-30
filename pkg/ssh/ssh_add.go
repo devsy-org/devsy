@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/homedir"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/log"
 	devsshagent "github.com/devsy-org/devsy/pkg/ssh/agent"
-	"github.com/devsy-org/devsy/pkg/util"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -48,7 +48,7 @@ func AddPrivateKeysToAgent(ctx context.Context) error {
 }
 
 func FindPrivateKeys() ([]string, error) {
-	homeDir, err := util.UserHomeDir()
+	homeDir, err := homedir.UserHomeDir()
 	if err != nil {
 		return nil, err
 	}

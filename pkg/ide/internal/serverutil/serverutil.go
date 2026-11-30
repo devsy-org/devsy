@@ -8,12 +8,12 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/devsy-org/devsy/internal/homedir"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
 	copy2 "github.com/devsy-org/devsy/pkg/copy"
 	"github.com/devsy-org/devsy/pkg/ide"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/util"
 )
 
 // SuOrSh builds an *exec.Cmd that runs runCommand either as the unprivileged
@@ -41,7 +41,7 @@ func UserHome(userName string) (string, error) {
 	if userName != "" {
 		return command.GetHome(userName)
 	}
-	return util.UserHomeDir()
+	return homedir.UserHomeDir()
 }
 
 // PrepareLocation returns <home>/<dirName> for userName, creating it if needed.

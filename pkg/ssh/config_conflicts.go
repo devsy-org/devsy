@@ -9,8 +9,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/devsy-org/devsy/internal/homedir"
 	"github.com/devsy-org/devsy/pkg/scanner"
-	"github.com/devsy-org/devsy/pkg/util"
 )
 
 const (
@@ -70,7 +70,7 @@ func FindHostConflictsForOwner(query HostConflictQuery) ([]HostConflict, error) 
 }
 
 func findHostConflicts(query HostConflictQuery, policy *blockPolicy) ([]HostConflict, error) {
-	homeDir, err := util.UserHomeDir()
+	homeDir, err := homedir.UserHomeDir()
 	if err != nil {
 		return nil, fmt.Errorf("get home dir: %w", err)
 	}
