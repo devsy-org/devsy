@@ -23,7 +23,6 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
-	"github.com/tailscale/hujson"
 	"k8s.io/apimachinery/pkg/util/wait"
 )
 
@@ -72,7 +71,7 @@ func resolveOCIExtends(
 	}
 
 	devContainer := &DevContainerConfig{}
-	normalized, err := hujson.Standardize(data)
+	normalized, err := standardizeJSONC(data)
 	if err != nil {
 		return nil, fmt.Errorf("extends: parse jsonc from OCI %q: %w", bare, err)
 	}

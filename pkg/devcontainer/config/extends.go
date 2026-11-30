@@ -7,8 +7,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-
-	"github.com/tailscale/hujson"
 )
 
 // ExtendsRef holds one or more paths to parent devcontainer.json files.
@@ -112,7 +110,7 @@ func parseDevContainerJSONFileWithVisited(
 	}
 
 	devContainer := &DevContainerConfig{}
-	normalized, err := hujson.Standardize(bytes)
+	normalized, err := standardizeJSONC(bytes)
 	if err != nil {
 		return nil, fmt.Errorf("extends: parse jsonc %q: %w", absPath, err)
 	}

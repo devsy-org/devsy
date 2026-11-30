@@ -4,8 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/pkg/devcontainer/jsoncdepth"
 	"github.com/stretchr/testify/require"
 )
 
@@ -142,4 +144,16 @@ func TestResolveProjectSourcePathRejectsSymlinkEscape(t *testing.T) {
 
 	_, err := ResolveProjectSourcePath(root, "config/secret.yaml")
 	require.ErrorContains(t, err, "escapes the repository root")
+}
+
+func TestParseProjectConfigRefusesDeeplyNestedJSONC(t *testing.T) {
+	hostile := []byte(strings.Repeat("[", 1048574))
+	cfg, err := ParseProjectConfig(hostile)
+	require.ErrorIs(t, err, jsoncdepth.ErrTooDeep)
+	require.Nil(t, cfg)
+
+	wrapped := []byte(`{"customizations": {"devsy": ` + strings.Repeat("{\"a\":", 100000))
+	cfg, err = ParseProjectConfig(wrapped)
+	require.ErrorIs(t, err, jsoncdepth.ErrTooDeep)
+	require.Nil(t, cfg)
 }

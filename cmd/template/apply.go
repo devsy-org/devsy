@@ -9,6 +9,7 @@ import (
 
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/pkg/devcontainer/jsoncdepth"
 	"github.com/devsy-org/devsy/pkg/extract"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
@@ -384,6 +385,9 @@ func addFeaturesToDevcontainer(workspaceFolder string, features []string) error 
 		return fmt.Errorf("read devcontainer.json: %w", err)
 	}
 
+	if err := jsoncdepth.Check(data, jsoncdepth.DefaultMaxDepth); err != nil {
+		return fmt.Errorf("parse devcontainer.json: %w", err)
+	}
 	normalized, err := hujson.Standardize(data)
 	if err != nil {
 		return fmt.Errorf("parse devcontainer.json: %w", err)
