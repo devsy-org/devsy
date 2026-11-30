@@ -268,3 +268,62 @@ func TestHeaderTextInsideAQuotedCredentialKeepsTheFollowingMembers(t *testing.T)
 		}
 	}
 }
+
+func TestRealHeaderAfterAQuotedCredentialWithHeaderTextIsMasked(t *testing.T) {
+	r := New(Options{})
+	input := `note {"Cookie":"Cookie: dummy"} Authorization: ` + canary
+	for label, got := range map[string]string{"Redact": r.Redact(input), "RedactDiagnostic": r.RedactDiagnostic(input)} {
+		assertNoCanary(t, label, got)
+		if !strings.HasPrefix(got, `note {"Cookie":***} Authorization:`) {
+			t.Errorf("%s = %q", label, got)
+		}
+	}
+}
+
+func TestMaskFollowedByAQuoteWithoutAKeyIsPartOfTheSecret(t *testing.T) {
+	r := New(Options{})
+	for _, input := range []string{
+		`note {"Cookie":***,"` + canary + `"}`,
+		`note {"Cookie":***,'` + canary + `'}`,
+		`note {"Cookie":***, "` + canary + `" , "x"}`,
+	} {
+		stream := NewStream(r)
+		assertNoCanary(
+			t,
+			input,
+			r.Redact(input),
+			r.RedactDiagnostic(input),
+			stream.RedactChunk(input)+stream.Flush(),
+		)
+	}
+	keep := `note {"Cookie":***, "public": 1 !`
+	if got := r.Redact(keep); got != keep {
+		t.Errorf("%q changed to %q", keep, got)
+	}
+}
+
+func TestBlanksAfterAnEmptyQuotedMemberDoNotHideItsFold(t *testing.T) {
+	r := New(Options{})
+	for _, input := range []string{
+		"note {\"Cookie\": \"\" \n  " + canary + "\npublic",
+		"note {'Cookie': '' \t\nBearer " + canary + "\npublic",
+	} {
+		stream := NewDiagnosticStream(r)
+		got := r.RedactDiagnostic(input)
+		assertNoCanary(t, input, got, stream.RedactChunk(input)+stream.Flush())
+		if !strings.HasSuffix(got, "public") {
+			t.Errorf("%q hid the public tail: %q", input, got)
+		}
+	}
+}
+
+func TestHeaderTextInsideAClosedQuotedValueDoesNotStartAStreamFold(t *testing.T) {
+	r := New(Options{})
+	input := "note {\"Cookie\":\"Cookie: " + canary + "\"}\n  public\n"
+	stream := NewDiagnosticStream(r)
+	got := stream.RedactChunk(input) + stream.Flush()
+	assertNoCanary(t, "stream", got)
+	if want := "note {\"Cookie\":***}\n  public\n"; got != want {
+		t.Errorf("stream = %q, want %q", got, want)
+	}
+}

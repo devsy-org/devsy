@@ -59,8 +59,11 @@ var (
 	urlPattern          = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\r\n]*@`)
 	authorityURLPattern = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^/\s\x0b\x85\pZ?#"<>]*@`)
 	memberPattern       = regexp.MustCompile(memberStart + memberQuotedValue)
-	headerPattern       = regexp.MustCompile(headerStart + `[^\r\n]*`)
-	foldTailPattern     = regexp.MustCompile(
+	headerStartPattern  = regexp.MustCompile(headerStart)
+	nextMemberKey       = regexp.MustCompile(
+		`^(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*')[ \t]*[:=]`,
+	)
+	foldTailPattern = regexp.MustCompile(
 		`(?i)^` + lineBreak + `[ \t]*` + authorizationScheme + `[^\r\n]*(?:` + lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
 	)
 	emptyHeaderAtEnd = regexp.MustCompile(headerStart + `$`)
@@ -68,10 +71,6 @@ var (
 	memberFoldTail   = regexp.MustCompile(
 		`(?i)^(?:` + lineBreak + `[ \t]*` + authorizationScheme + `)?[^\r\n]*(?:` +
 			lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
-	)
-	foldedHeaderPattern = regexp.MustCompile(
-		headerStart + `(?:` + lineBreak + `[ \t]*` + authorizationScheme + `)?[^\r\n]*` +
-			`(?:` + lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
 	)
 )
 
@@ -252,23 +251,53 @@ func (m *textMatches) lengthAt(index int) int {
 }
 
 func (r *Redactor) textPatterns(value string) (urls, headers textMatches) {
-	url, header := urlPattern, headerPattern
+	url := urlPattern
 	if r != nil && r.authorityURLs {
 		url = authorityURLPattern
 	}
-	if r != nil && r.foldedHeaders {
-		header = foldedHeaderPattern
-	}
+	return textMatches{matches: url.FindAllStringSubmatchIndex(value, -1), trim: 1},
+		textMatches{matches: r.headerMatches(value)}
+}
+
+// headerMatches finds the credential headers and members of a text, in order
+// of their capture ends.
+func (r *Redactor) headerMatches(value string) [][]int {
 	members := r.unmaskedMembers(value)
-	found := mergeMatches(
-		dropNested(header.FindAllStringSubmatchIndex(value, -1), members),
-		members,
-	)
-	if r != nil && r.foldedHeaders {
+	folded := r != nil && r.foldedHeaders
+	found := mergeMatches(scanHeaders(value, members, folded), members)
+	if folded {
 		found = extendEmptyFolds(value, found)
 	}
-	return textMatches{matches: url.FindAllStringSubmatchIndex(value, -1), trim: 1},
-		textMatches{matches: found}
+	return found
+}
+
+// scanHeaders finds header labels and extends each to the end of its line, or
+// of its fold. A label inside a member is part of that member's value, so the
+// scan goes on after the member rather than letting the label start a match
+// that runs past the value's closing quote.
+func scanHeaders(value string, members [][]int, folded bool) [][]int {
+	starts := headerStartPattern.FindAllStringSubmatchIndex(value, -1)
+	headers := starts[:0]
+	covered, next := 0, 0
+	for _, start := range starts {
+		if start[0] < covered {
+			continue
+		}
+		for next < len(members) && members[next][1] <= start[0] {
+			next++
+		}
+		if next < len(members) && members[next][0] <= start[0] {
+			continue
+		}
+		if folded {
+			start[1] += memberFoldTail.FindStringIndex(value[start[1]:])[1]
+		} else {
+			start[1] = lineEnd(value, start[1])
+		}
+		headers = append(headers, start)
+		covered = start[1]
+	}
+	return headers
 }
 
 // extendEmptyFolds merges overlapping matches and covers the Basic or Bearer
@@ -318,9 +347,8 @@ func (r *Redactor) unmaskedMembers(value string) [][]int {
 		if match[0] < covered || !memberValueEnd(value, mask, match) {
 			continue
 		}
-		if r != nil && r.foldedHeaders && emptyMemberValue(value, match) &&
-			atLineEnd(value, match[1]) {
-			match[1] += memberFoldTail.FindStringIndex(value[match[1]:])[1]
+		if r != nil && r.foldedHeaders && emptyMemberValue(value, match) {
+			foldEmptyMember(value, match)
 		}
 		kept = append(kept, match)
 		covered = match[1]
@@ -340,6 +368,18 @@ func memberValueEnd(value, mask string, match []int) bool {
 	}
 	match[1] = lineEnd(value, match[3])
 	return true
+}
+
+// foldEmptyMember extends an empty member that ends its line over the indented
+// lines that follow, and over a Basic or Bearer line.
+func foldEmptyMember(value string, match []int) {
+	end := match[1]
+	for end < len(value) && (value[end] == ' ' || value[end] == '\t') {
+		end++
+	}
+	if atLineEnd(value, end) {
+		match[1] = end + memberFoldTail.FindStringIndex(value[end:])[1]
+	}
 }
 
 func emptyMemberValue(value string, match []int) bool {
@@ -363,7 +403,7 @@ func maskedBare(text, mask string) bool {
 		return false
 	}
 	rest = strings.TrimLeft(rest[1:], " \t")
-	return rest == "" || strings.IndexByte("\"'\r\n", rest[0]) >= 0
+	return rest == "" || strings.IndexByte("\r\n", rest[0]) >= 0 || nextMemberKey.MatchString(rest)
 }
 
 func lineEnd(value string, from int) int {
@@ -386,24 +426,6 @@ func memberEnd(value string, end int) int {
 		return end
 	}
 	return lineEnd(value, next)
-}
-
-// dropNested removes header matches that start inside a member match. The
-// member already masks its value, and a header label inside a quoted value
-// must not carry the match past the value's closing quote.
-func dropNested(headers, members [][]int) [][]int {
-	kept := headers[:0]
-	next := 0
-	for _, header := range headers {
-		for next < len(members) && members[next][1] <= header[0] {
-			next++
-		}
-		if next < len(members) && members[next][0] <= header[0] {
-			continue
-		}
-		kept = append(kept, header)
-	}
-	return kept
 }
 
 func mergeMatches(left, right [][]int) [][]int {

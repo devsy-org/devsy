@@ -16,7 +16,7 @@ const (
 
 var (
 	authorizationSchemeStart = regexp.MustCompile(`(?i)^` + authorizationScheme)
-	emptyAuthorizationAtEnd  = regexp.MustCompile(headerStart + `$`)
+	streamRedactor           = &Redactor{foldedHeaders: true}
 )
 
 func (f authorizationFold) masks(line string) bool {
@@ -50,13 +50,19 @@ func authorizationAtEnd(line []byte) authorizationFold {
 	if json.Valid(line) {
 		return noAuthorizationFold
 	}
-	if emptyAuthorizationAtEnd.Match(line) || emptyMemberAtEnd.Match(line) {
+	text := string(line)
+	matches := streamRedactor.headerMatches(text)
+	if len(matches) == 0 {
+		return noAuthorizationFold
+	}
+	last := matches[len(matches)-1]
+	if last[1] < len(text) {
+		return noAuthorizationFold
+	}
+	if endsWithEmptyField(text[last[0]:]) {
 		return emptyAuthorizationFold
 	}
-	if headerPattern.Match(line) {
-		return activeAuthorizationFold
-	}
-	return noAuthorizationFold
+	return activeAuthorizationFold
 }
 
 func (s *Stream) maskFoldedRecord(line []byte) string {
