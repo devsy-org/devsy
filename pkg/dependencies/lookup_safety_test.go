@@ -541,6 +541,28 @@ func (s *lookupModelSuite) TestWindowsWalkStopsAtEveryMetadataBoundaryOnCancella
 	}
 }
 
+func (s *lookupModelSuite) TestWindowsWalkReportsCancellationBeforeDeferringADriveLookup() {
+	cases := map[string]func(*lookupMetadataSpy){
+		"non-local volume": func(spy *lookupMetadataSpy) { spy.target = strings.Repeat("x", 30) },
+		"drive failure":    func(spy *lookupMetadataSpy) { spy.failure = walkDrive },
+	}
+	for name, configure := range cases {
+		ctx, cancel := context.WithCancel(context.Background())
+		spy := s.walkSpy()
+		configure(spy)
+		spy.afterCall = cancel
+
+		observed, err := inspectWindowsLookup(ctx, walkSafeFile, spy)
+		cancel()
+
+		s.Require().ErrorIs(err, context.Canceled, name)
+		s.NotErrorIs(err, errLookupDeferred, name)
+		s.Equal(lookupFile{}, observed, name)
+		s.Len(spy.calls, 1, name)
+		s.Zero(spy.opens, name)
+	}
+}
+
 func (s *lookupModelSuite) TestWindowsWalkComponentAndVolumePolicy() {
 	for _, part := range []string{
 		".", "..", "COM1.exe", "LPT9", "con", "trailing ", "trailing.", "bad\x00name", "a:b", "a*b",
