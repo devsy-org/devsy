@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
 	"syscall"
 	"testing"
@@ -68,6 +69,11 @@ func serveHeldRequests(w http.ResponseWriter, r *http.Request) {
 }
 
 func TestSecondInterruptEndsTheProcessWhileTheNewSessionIsBeingEnded(t *testing.T) {
+	if signal.Ignored(os.Interrupt) {
+		t.Skip(
+			"SIGINT is ignored here, as in a shell background job, so the child cannot be ended by it",
+		)
+	}
 	exe, err := os.Executable()
 	require.NoError(t, err)
 	child := exec.Command(
