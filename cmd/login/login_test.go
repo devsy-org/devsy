@@ -329,6 +329,7 @@ func (s *LoginSuite) TestOrgIDsOutsideTheAllowlistAreRefusedAndEndTheNewSession(
 	bad := []string{
 		"", ".", "..", "../admin", "a/b", "x?y=1#z", "%2e%2e%2f", "a b", `a\b`,
 		"https://evil.test/", "o\x1b[2J", "caf\u00e9", "a\n", strings.Repeat("x", 129),
+		"a\x00b", "\u0430dmin", "\uff0e\uff0e", "a\u2215b",
 	}
 	for _, id := range bad {
 		s.store.saved, s.gateway.logoutTokens = nil, nil

@@ -150,13 +150,24 @@ func (s *Store) Load() (Credential, error) {
 	}
 	cred, err := decode([]byte(value))
 	if err != nil {
-		return Credential{}, err
+		return s.newerFileOr(err, rejectedSavedAt([]byte(value)))
 	}
 	fromFile, fileErr := s.loadFile()
 	if fileErr == nil && fromFile.SavedAt.After(cred.SavedAt) {
 		return fromFile, nil
 	}
 	return cred, nil
+}
+
+// rejectedSavedAt reads only the save time of an entry that decode refused.
+func rejectedSavedAt(data []byte) time.Time {
+	var entry struct {
+		SavedAt time.Time `json:"savedAt"`
+	}
+	if json.Unmarshal(data, &entry) != nil {
+		return time.Time{}
+	}
+	return entry.SavedAt
 }
 
 // Delete removes the credential from the keychain and the file. It always
@@ -168,6 +179,21 @@ func (s *Store) Load() (Credential, error) {
 // errors.Is and never compare it with ==.
 func (s *Store) Delete() error {
 	return errors.Join(s.clearKeychain(), s.removeFile())
+}
+
+// newerFileOr returns the file login when it was saved after a keychain entry
+// that was refused, so a refused leftover never hides a newer valid login.
+// Otherwise it returns the refusal. savedAt is zero when the entry did not
+// parse, and then the refusal stands.
+func (s *Store) newerFileOr(refused error, savedAt time.Time) (Credential, error) {
+	if savedAt.IsZero() {
+		return Credential{}, refused
+	}
+	fromFile, err := s.loadFile()
+	if err == nil && fromFile.SavedAt.After(savedAt) {
+		return fromFile, nil
+	}
+	return Credential{}, refused
 }
 
 // removeOldFile drops a fallback file that the keychain write replaced. A

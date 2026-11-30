@@ -310,6 +310,7 @@ func (s *StoreSuite) TestOrgIDRoundTripsThroughKeychainAndFile() {
 var badOrgIDs = []string{
 	".", "..", "../admin", "a/b", "x?y=1#z", "%2e%2e%2f", "a b", `a\b`,
 	"https://evil.test/", "o\x1b[2J", "caf\u00e9", "a\n", strings.Repeat("x", 129),
+	"a\x00b", "\u0430dmin", "\uff0e\uff0e", "a\u2215b",
 }
 
 func TestValidOrgIDFollowsTheAllowlist(t *testing.T) {
@@ -598,6 +599,38 @@ func (s *StoreSuite) TestLoadPrefersNewerFileOverStaleKeychainEntry() {
 	s.Equal(canary, got.Token)
 }
 
+func (s *StoreSuite) TestLoadPrefersNewerFileOverAKeychainEntryWithABadOrgID() {
+	s.fake.value, s.fake.has = s.badOrgEntry("2020-01-01T00:00:00Z"), true
+	s.Require().
+		NoError(os.WriteFile(s.file(), []byte(s.entry("file-token", "2021-01-01T00:00:00Z")), 0o600))
+
+	got, err := s.store().Load()
+
+	s.Require().NoError(err)
+	s.Equal("file-token", got.Token)
+}
+
+func (s *StoreSuite) TestLoadRefusesAKeychainEntryWithABadOrgIDWhenTheFileIsNotNewer() {
+	s.fake.value, s.fake.has = s.badOrgEntry("2022-01-01T00:00:00Z"), true
+	s.Require().
+		NoError(os.WriteFile(s.file(), []byte(s.entry("file-token", "2021-01-01T00:00:00Z")), 0o600))
+
+	_, err := s.store().Load()
+
+	s.Require().ErrorIs(err, errUnreadable)
+	s.NotContains(err.Error(), "a/b")
+}
+
+func (s *StoreSuite) TestLoadKeepsRefusingAnUnparsableKeychainEntry() {
+	s.fake.value, s.fake.has = "not json", true
+	s.Require().
+		NoError(os.WriteFile(s.file(), []byte(s.entry("file-token", "2021-01-01T00:00:00Z")), 0o600))
+
+	_, err := s.store().Load()
+
+	s.Require().ErrorIs(err, errUnreadable)
+}
+
 func (s *StoreSuite) TestLoadKeepsKeychainEntryWhenFileIsNotNewer() {
 	older := []byte(s.entry("file-token", "2019-01-01T00:00:00Z"))
 	s.Require().NoError(os.WriteFile(s.file(), older, 0o600))
@@ -743,6 +776,15 @@ func (s *StoreSuite) store() *Store {
 }
 
 func (s *StoreSuite) file() string { return filepath.Join(s.dir, fileName) }
+
+func (s *StoreSuite) badOrgEntry(savedAt string) string {
+	data, err := json.Marshal(map[string]string{
+		"gatewayUrl": testGateway, "token": "stale-token", "orgId": "a/b",
+		"expiresAt": "2030-01-02T03:04:05Z", "savedAt": savedAt,
+	})
+	s.Require().NoError(err)
+	return string(data)
+}
 
 func (s *StoreSuite) writeTemp(dir string, age time.Duration) string {
 	path := filepath.Join(dir, ".gateway-credentials-123")
