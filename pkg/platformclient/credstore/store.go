@@ -41,6 +41,10 @@ var ErrKeychainUnreadable = fmt.Errorf(
 	"%w: could not read the OS keychain; unlock it or log in again", ErrNotLoggedIn,
 )
 
+// KeychainUnreadableWarning is the one line commands print for
+// ErrKeychainUnreadable. It never carries the keychain or OS error text.
+const KeychainUnreadableWarning = "could not read the OS keychain; a login may still be stored there"
+
 // orgIDPattern is the set of characters an organization ID may have. The ID is
 // meant for request paths, so slashes, dots alone, escapes and whitespace stay out.
 var orgIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)

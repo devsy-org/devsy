@@ -84,7 +84,7 @@ func (c *Cmd) Run(ctx context.Context) error {
 
 func (c *Cmd) warnAboutStore(stored credstore.Stored) {
 	if stored.KeychainUnreadable {
-		c.warn("could not read the OS keychain; a login may still be stored there")
+		c.warn(credstore.KeychainUnreadableWarning)
 	}
 	if stored.Unreadable {
 		c.warn("a stored login is unreadable, so its session cannot be ended; it may stay " +
