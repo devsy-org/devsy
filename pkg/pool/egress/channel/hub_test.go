@@ -251,6 +251,24 @@ func TestHubCloseHookRunsOnceAfterCleanup(t *testing.T) {
 	require.Equal(t, 1, calls)
 }
 
+func TestHubCloseRetriesOnlySocketRemoval(t *testing.T) {
+	hub := NewHub(nil)
+	path := filepath.Join(shortDir(t), "retry.sock")
+	ch := openHubChannel(t, hub, "session", path)
+	calls := 0
+	ch.unlinkSocket = func(path string) error {
+		calls++
+		if calls == 1 {
+			return os.ErrPermission
+		}
+		return os.Remove(path)
+	}
+	require.NoError(t, ch.Close())
+	require.NoError(t, ch.Close())
+	require.Equal(t, 2, calls)
+	require.NoFileExists(t, path)
+}
+
 type observedWait struct {
 	context.Context
 	entered chan struct{}

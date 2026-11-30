@@ -28,15 +28,17 @@ var ErrNotRunning = errors.New("session workspace is not running")
 // the request's PATH.
 // Timeout defaults to 30 seconds and is capped at one hour. MaxStdout and
 // MaxStderr are byte limits per stream, defaulting to 64 KiB and capped at 1 MiB.
+// UseContextDeadline leaves timeout enforcement to the caller.
 // Stdin is limited to 1 MiB. Empty input leaves stdin disconnected.
 type ExecRequest struct {
-	Argv      []string
-	Env       map[string]string
-	Unset     []string
-	Timeout   time.Duration
-	MaxStdout int
-	MaxStderr int
-	Stdin     []byte
+	Argv               []string
+	Env                map[string]string
+	Unset              []string
+	Timeout            time.Duration
+	UseContextDeadline bool
+	MaxStdout          int
+	MaxStderr          int
+	Stdin              []byte
 }
 
 // ExecResult contains the last bytes of each stream, up to the requested cap.

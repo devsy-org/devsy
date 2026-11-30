@@ -164,18 +164,20 @@ func (c *Channel) Close() error {
 		delete(c.hub.open, c.session)
 		close(c.closing)
 		c.hub.mu.Unlock()
+		if c.onClosed != nil {
+			defer c.onClosed()
+		}
+		defer func() {
+			c.hub.mu.Lock()
+			defer c.hub.mu.Unlock()
+			if c.removeSocket() != nil {
+				c.closeErr = errors.Join(c.closeErr, c.removeSocket())
+			}
+		}()
 		c.cancel()
 		c.closeErr = c.waitForServe()
 		if sink, ok := c.server.sink.(io.Closer); ok {
 			c.closeErr = errors.Join(c.closeErr, sink.Close())
-		}
-		c.hub.mu.Lock()
-		if err := c.removeSocket(); c.closeErr == nil {
-			c.closeErr = err
-		}
-		c.hub.mu.Unlock()
-		if c.onClosed != nil {
-			c.onClosed()
 		}
 	})
 	return c.closeErr
