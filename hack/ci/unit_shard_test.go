@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/suite"
 )
@@ -153,7 +154,7 @@ func (s *shardSuite) TestValidateWeights() {
 	)
 }
 
-func (s *shardSuite) TestRealManifestShardsMacOS() {
+func (s *shardSuite) TestRealManifestShardsLinuxAndMacOS() {
 	m, err := LoadManifest()
 	s.Require().NoError(err)
 
@@ -165,9 +166,9 @@ func (s *shardSuite) TestRealManifestShardsMacOS() {
 		s.LessOrEqual(e.Shard, e.Shards, e.Runner)
 	}
 	s.Equal(2, shards[raceRunnerMacOS])
-	s.Equal(1, shards[raceRunnerLinux])
+	s.Equal(2, shards[raceRunnerLinux])
 	s.Equal([]int{1, 2}, indexes[raceRunnerMacOS])
-	s.Equal([]int{1}, indexes[raceRunnerLinux])
+	s.Equal([]int{1, 2}, indexes[raceRunnerLinux])
 }
 
 func (s *shardSuite) TestRealManifestWeightsNameRealPackages() {
@@ -226,4 +227,34 @@ func (s *unitSuite) TestShardedRunSplitsDiscoveredAndRunsFixedStepsOnce() {
 		"go test -race -short example.com/devsy/pkg/small example.com/devsy/pkg/tiny",
 	}, second.fake.calls)
 	s.Contains(second.stdout.String(), "skipped: shard 2/2")
+}
+
+func (s *unitSuite) TestSkippedStepsAreNotTimed() {
+	second := s.shardedHarness(2)
+	second.runner.timing = &timingWriter{}
+	clock := time.Unix(0, 0)
+	second.runner.now = func() time.Time {
+		clock = clock.Add(3 * time.Second)
+		return clock
+	}
+
+	s.Equal(
+		unitSuccessExitCode,
+		second.runner.runAll([]UnitStep{s.step(unitPackagesStep), s.step(unitSharedStep)}),
+	)
+
+	s.Contains(second.stdout.String(), "step "+unitPackagesStep+" took 3.0 s\n")
+	s.NotContains(second.stdout.String(), "step "+unitSharedStep+" took")
+	s.Equal([]packageTime{{name: unitPackagesStep, seconds: 3}}, second.runner.timing.steps)
+
+	empty := s.harness(osDarwin, listing("example.com/devsy/pkg/big|"+s.at("pkg/big")+"\n"))
+	plan := shardTestPlan(2, 2)
+	plan.module = shardModule
+	empty.runner.shard = plan
+	empty.runner.timing = &timingWriter{}
+	empty.runner.now = second.runner.now
+
+	s.Equal(unitSuccessExitCode, empty.runner.runAll([]UnitStep{s.step(unitPackagesStep)}))
+	s.NotContains(empty.stdout.String(), " took ")
+	s.Empty(empty.runner.timing.steps)
 }
