@@ -28,6 +28,12 @@ func ownedByCurrentUser(path string) bool {
 	return ok && int(st.Uid) == os.Geteuid()
 }
 
+// trustedFile reports whether only the current user can write the file.
+func trustedFile(info os.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) == os.Geteuid() && info.Mode().Perm()&0o022 == 0
+}
+
 func checkDirMode(dir string) error {
 	info, err := os.Stat(dir)
 	if err != nil {

@@ -95,7 +95,10 @@ func endMatch(id, session string) func([]byte) bool {
 // append-only, so a rewrite in place that keeps the last 4 KiB is outside what
 // the writers do. It is only noticed when nothing was appended since and the
 // modification time moved; whoever can make such a rewrite can already edit
-// the log directly.
+// the log directly. Dedupe assumes only the pool writes these files: a
+// session.end removed by such a rewrite is not appended again until a restart
+// rebuilds the index from the file. A day file that is not owned by the
+// current user, or that group or others can write, is never indexed.
 type dayIndex struct {
 	info os.FileInfo
 	off  int64
@@ -107,7 +110,8 @@ func (d *dayIndex) covers(snap *snapshot) bool {
 	if !os.SameFile(d.info, snap.info) || snap.end < d.off {
 		return false
 	}
-	if snap.end == d.off && !d.info.ModTime().Equal(snap.info.ModTime()) {
+	mtime, was := snap.info.ModTime(), d.info.ModTime()
+	if mtime.Before(was) || (snap.end == d.off && !mtime.Equal(was)) {
 		return false
 	}
 	p, err := tailPrint(snap.f, d.off)
@@ -242,6 +246,10 @@ func (x *endIndex) prune(days []string) {
 // before, and the whole file otherwise. It reports false on any read error,
 // which sends the caller to the full scan.
 func (x *endIndex) catchUp(day string, snap *snapshot, run *indexRun) (*dayIndex, bool) {
+	if !trustedFile(snap.info) {
+		delete(x.days, day)
+		return nil, false
+	}
 	old := x.days[day]
 	d, rebuilt := old, old == nil || !old.covers(snap)
 	if rebuilt {

@@ -324,6 +324,65 @@ func (s *EndIndexSuite) TestSameSizeRewriteInPlaceIsRebuilt() {
 	s.Equal(1, s.countIn(dayOne, endFirstID))
 }
 
+func (s *EndIndexSuite) TestFileOthersCanWriteIsNeverIndexed() {
+	a := s.open()
+	s.Require().NoError(end(a, endFirstID, endSession))
+	root := s.openRoot()
+	s.Require().NoError(root.Chmod(dayOne+fileExt, 0o660))
+
+	s.Require().NoError(end(a, endFirstID, endSession))
+	b := s.open()
+	s.Require().NoError(end(b, endFirstID, endSession))
+
+	s.Equal(1, s.countIn(dayOne, endFirstID))
+	s.Zero(a.EndIndexStats().Keys)
+	s.Zero(b.EndIndexStats().Keys)
+}
+
+func (s *EndIndexSuite) TestModificationTimeMovingBackwardsRebuildsTheDay() {
+	a := s.open()
+	s.Require().NoError(end(a, endFirstID, endSession))
+	before := a.EndIndexStats().Rebuilds
+	f, err := os.OpenFile(s.dayPath(dayOne), os.O_APPEND|os.O_WRONLY, fileMode)
+	s.Require().NoError(err)
+	_, err = f.Write(append(endRecord(endSecondID, endSession), '\n'))
+	s.Require().NoError(err)
+	s.Require().NoError(f.Close())
+	past := time.Now().Add(-time.Hour)
+	s.Require().NoError(os.Chtimes(s.dayPath(dayOne), past, past))
+
+	s.Require().NoError(end(a, endSecondID, endSession))
+
+	s.Equal(1, s.countIn(dayOne, endSecondID))
+	s.Greater(a.EndIndexStats().Rebuilds, before)
+}
+
+// An in-place rewrite that keeps the tail and the modification time is not
+// noticed by a running store. A new store rebuilds from the file at open.
+func (s *EndIndexSuite) TestRestartRebuildsWhatARunningStoreCannotSee() {
+	a := s.open()
+	s.Require().NoError(end(a, endFirstID, endSession))
+	s.Require().NoError(a.Append([]byte(`{"pad":"` + strings.Repeat("p", 5000) + `"}`)))
+	s.Require().NoError(end(a, endSecondID, endSession))
+	const otherID = "01ARZ3NDEKTSV4RRFFQ69G5FA9"
+	s.Require().Len(otherID, len(endFirstID))
+	info, err := os.Stat(s.dayPath(dayOne))
+	s.Require().NoError(err)
+	data, err := os.ReadFile(s.dayPath(dayOne))
+	s.Require().NoError(err)
+	rewritten := bytes.Replace(data, []byte(endFirstID), []byte(otherID), 1)
+	root := s.openRoot()
+	s.Require().NoError(root.WriteFile(dayOne+fileExt, rewritten, fileMode))
+	s.Require().NoError(root.Chtimes(dayOne+fileExt, info.ModTime(), info.ModTime()))
+
+	s.Require().NoError(end(a, endFirstID, endSession))
+	s.Zero(s.countIn(dayOne, endFirstID))
+
+	b := s.open()
+	s.Require().NoError(end(b, endFirstID, endSession))
+	s.Equal(1, s.countIn(dayOne, endFirstID))
+}
+
 func (s *EndIndexSuite) TestKeyCapReachedWhileCatchingUpDropsTheIndex() {
 	a := s.open()
 	s.Require().NoError(end(a, endFirstID, endSession))
@@ -517,6 +576,13 @@ func (s *EndIndexSuite) open(opts ...Option) *Store {
 	st, err := Open(s.dir, append([]Option{clock}, opts...)...)
 	s.Require().NoError(err)
 	return st
+}
+
+func (s *EndIndexSuite) openRoot() *os.Root {
+	root, err := os.OpenRoot(s.dir)
+	s.Require().NoError(err)
+	s.T().Cleanup(func() { _ = root.Close() })
+	return root
 }
 
 func (s *EndIndexSuite) dayPath(day string) string {
