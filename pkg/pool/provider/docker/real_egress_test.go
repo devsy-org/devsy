@@ -248,6 +248,7 @@ type realEvents struct {
 	server  *channel.Server
 	allowed chan egress.Allow
 	denied  chan egress.Denial
+	audit   channel.Sink
 }
 
 func newRealEventServer(t *testing.T) *realEvents {
@@ -261,10 +262,15 @@ func newRealEventServer(t *testing.T) *realEvents {
 
 func (r *realEvents) Allowed(a egress.Allow) bool {
 	r.allowed <- a
-	return true
+	return r.audit == nil || r.audit.Allowed(a)
 }
 
-func (r *realEvents) Denied(d egress.Denial) { r.denied <- d }
+func (r *realEvents) Denied(d egress.Denial) {
+	r.denied <- d
+	if r.audit != nil {
+		r.audit.Denied(d)
+	}
+}
 
 func (r *realEvents) serve(t *testing.T, ln net.Listener) func() {
 	t.Helper()

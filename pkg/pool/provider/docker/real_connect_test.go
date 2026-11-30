@@ -42,8 +42,9 @@ func TestRealEgressConnect(t *testing.T) {
 	p := h.egressProvider(t, events.waitReady)
 	p.docker = connectRunner{Runner: p.docker, origin: origin.address.Addr()}
 	spec := h.egressSession(t, p, realPool(t), image)
-	spec.Image = h.buildWorkspaceImage(t, "devsy-pool-connect-test:"+spec.Session,
-		"FROM "+curlImage+"\nENTRYPOINT [\"/bin/sleep\"]\nCMD [\"300\"]\n")
+	persisted := newRealBlockAudit(t, spec)
+	events.audit = persisted.rec
+	spec.Image = h.buildBlockWorkspace(t, spec.Session)
 	spec.Egress.Config.Egress.Allow = origin.allowRules()
 	ln, release := realEgressSocket(t, spec)
 	stop := events.serve(t, ln)
@@ -61,6 +62,15 @@ func TestRealEgressConnect(t *testing.T) {
 	require.Equal(t, []provider.PolicyVerdict{{Result: provider.PolicyOK}}, verdicts)
 	workspace := h.assertConnectTopology(t, p, spec)
 	h.assertConnectTraffic(t, workspace, events, origin)
+	persisted.assertConnect(t, spec.Session, int(origin.address.Port()))
+	proof := realBlockWorkspace{h: h, name: workspace}
+	proof.assertBlocks(t, realBlockChecks{
+		control: h.blockControl(t, spec.Image, origin.address.Addr()),
+		hostIP:  origin.address.Addr(),
+		events:  events,
+		audit:   persisted,
+		session: spec.Session,
+	})
 	stop()
 	release()
 	restarted := newLocked(&onceRunner{h: h}, WithStateDir(p.stateDir), WithLockDir(p.lockDir))
