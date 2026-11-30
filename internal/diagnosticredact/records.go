@@ -20,13 +20,24 @@ func Records(redactor *redact.Redactor, value string) string {
 	return maskRecords(redactor, value)
 }
 
+// recordMasker bounds the bracket scans that look for the end of a record that
+// stopped decoding, so repeated malformed openers cannot make framing quadratic.
+type recordMasker struct {
+	redactor   *redact.Redactor
+	output     strings.Builder
+	scanBudget int
+}
+
 func maskRecords(redactor *redact.Redactor, value string) string {
-	var output strings.Builder
+	masker := &recordMasker{
+		redactor:   redactor,
+		scanBudget: maxStructuredRecordBytes*16 + len(value)*scanBudgetPerByte,
+	}
 	for value != "" {
 		candidate := strings.TrimLeft(value, " \t")
 		if LooksLikeStructuredJSON(candidate[:min(len(candidate), maxStructuredRecordBytes)]) {
 			indent := value[:len(value)-len(candidate)]
-			consumed := maskStructuredRecord(redactor, indent, candidate, &output)
+			consumed := masker.maskStructuredRecord(indent, candidate)
 			if consumed > 0 {
 				value = candidate[consumed:]
 				continue
@@ -36,11 +47,11 @@ func maskRecords(redactor *redact.Redactor, value string) string {
 		if json.Valid([]byte(record)) {
 			record = wholeRecord(redactor, record)
 		}
-		output.WriteString(record)
-		output.WriteString(separator)
+		masker.output.WriteString(record)
+		masker.output.WriteString(separator)
 		value = rest
 	}
-	return output.String()
+	return masker.output.String()
 }
 
 func splitDiagnosticRecord(value string) (record, separator, rest string) {
@@ -92,6 +103,7 @@ func looksLikeJSONList(rest string) bool {
 const (
 	maxStructuredRecordBytes = 64 << 10
 	maxStructuredRecordDepth = 10_000
+	scanBudgetPerByte        = 64
 )
 
 func bracketedProse(line string) bool {
@@ -122,6 +134,13 @@ func bytesThroughClosingQuote(value string) int {
 }
 
 func bytesThroughClosingBracket(value string) int {
+	if end, ok := closingBracketEnd(value); ok {
+		return end
+	}
+	return len(value)
+}
+
+func closingBracketEnd(value string) (int, bool) {
 	var opening [maxStructuredRecordDepth]byte
 	opening[0] = value[0]
 	depth := 1
@@ -131,28 +150,28 @@ func bytesThroughClosingBracket(value string) int {
 			i += bytesThroughClosingQuote(value[i+1:])
 		case '[', '{':
 			if depth == len(opening) {
-				return len(value)
+				return 0, false
 			}
 			opening[depth] = c
 			depth++
 		case ']', '}':
 			depth--
 			if !matchingBrackets(opening[depth], c) {
-				return len(value)
+				return 0, false
 			}
 			if depth == 0 {
-				return i + 1
+				return i + 1, true
 			}
 		}
 	}
-	return len(value)
+	return 0, false
 }
 
 func matchingBrackets(opening, closing byte) bool {
 	return opening == '[' && closing == ']' || opening == '{' && closing == '}'
 }
 
-func malformedRecordLength(value, prefix string, err error) int {
+func (m *recordMasker) malformedRecordLength(value, prefix string, err error) int {
 	if errors.Is(err, io.ErrUnexpectedEOF) {
 		return structuredRecordEnd(value)
 	}
@@ -160,46 +179,62 @@ func malformedRecordLength(value, prefix string, err error) int {
 	if strings.HasPrefix(line, `"`) || bracketedProse(line) {
 		return 0
 	}
-	return malformedObjectLength(value, prefix, err)
-}
-
-func malformedObjectLength(value, prefix string, err error) int {
-	line, _, _ := splitDiagnosticRecord(prefix)
-	var syntax *json.SyntaxError
-	if len(line) == len(prefix) && len(prefix) < len(value) ||
-		(errors.As(err, &syntax) && syntax.Offset > int64(len(line))) {
+	if m.reachesPastLine(value, prefix, err) {
 		return structuredRecordEnd(value)
 	}
-	if end := structuredRecordEnd(value); end > len(line) && closesBracket(value, end) {
+	return m.closedRecordLength(value, len(line))
+}
+
+func (m *recordMasker) reachesPastLine(value, prefix string, err error) bool {
+	line, _, _ := splitDiagnosticRecord(prefix)
+	if len(line) == len(prefix) && len(prefix) < len(value) {
+		return true
+	}
+	var syntax *json.SyntaxError
+	if !errors.As(err, &syntax) {
+		return false
+	}
+	return syntax.Offset > int64(len(line)) || m.failedAtMask(prefix, syntax)
+}
+
+// failedAtMask reports a record that decoded fine before a registered value in
+// it was masked, so its true extent is unknown and it is hidden through its end.
+func (m *recordMasker) failedAtMask(prefix string, syntax *json.SyntaxError) bool {
+	if syntax == nil || syntax.Offset < 1 || syntax.Offset > int64(len(prefix)) {
+		return false
+	}
+	return strings.HasPrefix(prefix[syntax.Offset-1:], m.redactor.Mask())
+}
+
+// closedRecordLength hides a record that stopped decoding through its matching
+// closing bracket, which can lie past the first line once a registered value
+// was masked inside it. When the scan budget runs out it hides the rest.
+func (m *recordMasker) closedRecordLength(value string, lineLength int) int {
+	if m.scanBudget < len(value) {
+		m.scanBudget = 0
+		return len(value)
+	}
+	m.scanBudget -= len(value)
+	if end, ok := closingBracketEnd(value); ok && end > lineLength {
 		return end
 	}
-	return len(line)
+	return lineLength
 }
 
-// closesBracket reports whether the scan found the matching closing bracket,
-// so a record that stopped decoding after masking is still hidden through its end.
-func closesBracket(value string, end int) bool {
-	return end <= len(value) && matchingBrackets(value[0], value[end-1])
-}
-
-func maskStructuredRecord(
-	redactor *redact.Redactor,
-	indent, value string,
-	output *strings.Builder,
-) int {
+func (m *recordMasker) maskStructuredRecord(indent, value string) int {
 	limit := min(len(value), maxStructuredRecordBytes)
 	prefix := value[:limit]
 	decoder := json.NewDecoder(strings.NewReader(prefix))
 	var record json.RawMessage
 	if err := decoder.Decode(&record); err != nil {
-		consumed := malformedRecordLength(value, prefix, err)
+		consumed := m.malformedRecordLength(value, prefix, err)
 		if consumed > 0 {
-			output.WriteString(redactor.Mask())
+			m.output.WriteString(m.redactor.Mask())
 		}
 		return consumed
 	}
 	end := int(decoder.InputOffset())
-	output.WriteString(indent)
-	output.WriteString(wholeRecord(redactor, string(record)))
+	m.output.WriteString(indent)
+	m.output.WriteString(wholeRecord(m.redactor, string(record)))
 	return end
 }

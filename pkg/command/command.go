@@ -38,7 +38,7 @@ func WrapCombinedOutputError(output string, err error, environment []string) err
 		return nil
 	}
 	redactor := redact.New(redact.Options{Environment: environment})
-	cause := diagnosticredact.Records(redactor, err.Error())
+	cause := diagnosticredact.Record(redactor, err.Error())
 	masked := strings.TrimSpace(diagnosticredact.Record(redactor, output))
 	if masked == "" {
 		if cause == err.Error() {

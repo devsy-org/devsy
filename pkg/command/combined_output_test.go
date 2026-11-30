@@ -35,6 +35,17 @@ func TestCombinedOutputErrorMasksTheCauseWithoutOutput(t *testing.T) {
 	}
 }
 
+func TestCombinedOutputErrorMasksAFoldedHeaderInTheCause(t *testing.T) {
+	const folded = "synthetic-folded-cause-value"
+	cause := errors.New("request failed\nAuthorization: Bearer\n " + folded)
+	for _, output := range []string{"", "public output"} {
+		err := WrapCombinedOutputError(output, cause, nil)
+		require.ErrorIs(t, err, cause)
+		assert.NotContains(t, err.Error(), folded)
+		assert.Contains(t, err.Error(), "request failed")
+	}
+}
+
 func TestCombinedOutputErrorKeepsAPublicCauseUnwrapped(t *testing.T) {
 	cause := errors.New("exit failed")
 	assert.Same(t, cause, WrapCombinedOutputError("", cause, combinedOutputEnvironment()))
