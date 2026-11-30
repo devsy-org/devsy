@@ -28,6 +28,13 @@ const (
 	ReasonMount          Reason = "mount"
 	ReasonPublish        Reason = "publish"
 	ReasonRunArg         Reason = "run_arg"
+	ReasonInitializeCmd  Reason = "initialize_command"
+	ReasonCompose        Reason = "compose"
+	ReasonBuild          Reason = "build"
+	ReasonEnv            Reason = "env"
+	ReasonCapDrop        Reason = "cap_drop"
+	ReasonResourceLimit  Reason = "resource_limit"
+	ReasonHostEnvRef     Reason = "host_env_reference"
 )
 
 // Refusal names the first refused rule and the field that broke it, with a
@@ -58,6 +65,25 @@ type Settings struct {
 	Mounts         []Mount
 	WorkspaceMount string
 	Features       []string // feature IDs
+	// InitializeCommand and DockerComposeFile take any decoded form; a non-empty value is refused.
+	InitializeCommand any
+	DockerComposeFile any
+	Service           string
+	BuildOptions      []string
+	BuildCacheFrom    []string
+	BuildContext      string
+	BuildDockerfile   string
+	// LegacyContext and LegacyDockerfile are the top-level context and dockerFile, which
+	// the build reads in place of build.context and build.dockerfile.
+	LegacyContext    string
+	LegacyDockerfile string
+	ContainerEnv     map[string]string
+	RemoteEnv        map[string]string
+	CapDrop          []string
+	// AppPort and ForwardPorts hold decoded JSON entries. Only whole numbers pass, so a
+	// "host:port" string must reach here as a string, not be converted to a number.
+	AppPort      []any
+	ForwardPorts []any
 	// ResolvePath, when set, catches symlinks to the daemon socket. Pass filepath.EvalSymlinks.
 	ResolvePath func(string) (string, error)
 }
@@ -66,6 +92,7 @@ type Settings struct {
 func Check(s Settings) error {
 	c := collector{resolve: s.ResolvePath}
 	c.fields(s)
+	c.hostSide(s)
 	c.mounts(s)
 	for i, id := range s.Features {
 		if dockerInDocker(id) {
@@ -73,6 +100,7 @@ func Check(s Settings) error {
 		}
 	}
 	c.runArgs(s.RunArgs)
+	c.hostEnvRefs(s)
 	if len(c.found) == 0 {
 		return nil
 	}
@@ -108,10 +136,18 @@ func (c *collector) securityOpt(opt, field string) {
 	}
 }
 
+// dockerInDocker matches any path segment, so a registry path, a local directory and a
+// tag or digest suffix all name the same feature.
 func dockerInDocker(id string) bool {
-	id = strings.ToLower(id)
-	markers := []string{"docker-in-docker", "outside-of-docker", "from-docker", "dind"}
-	return slices.ContainsFunc(markers, func(m string) bool { return strings.Contains(id, m) })
+	markers := []string{"in-docker", "outside-of-docker", "from-docker", "dind"}
+	for seg := range strings.SplitSeq(strings.ReplaceAll(strings.ToLower(id), `\`, "/"), "/") {
+		seg, _, _ = strings.Cut(seg, "@")
+		seg, _, _ = strings.Cut(seg, ":")
+		if slices.ContainsFunc(markers, func(m string) bool { return strings.Contains(seg, m) }) {
+			return true
+		}
+	}
+	return false
 }
 
 func indexed(name string, i int) string {

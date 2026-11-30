@@ -1,5 +1,4 @@
-// Package docker is a pool provider backed by the Docker CLI. Nothing in the
-// product registers it yet, so no command or config reaches it.
+// Package docker is a pool provider backed by the Docker CLI.
 package docker
 
 import (
