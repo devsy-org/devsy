@@ -293,3 +293,48 @@ func TestQuiesceUpTasksRejectsMalformedTaskRecord(t *testing.T) {
 	require.ErrorContains(t, err, "list up tasks for workspace ws-1")
 	require.False(t, called)
 }
+
+func deadWorkerTreeRef() command.ProcessRef {
+	ref := command.ProcessRef{
+		PID: unusedProcessGroupPID, TreeKind: command.ProcessTreeUnixGroup, TreeID: "99999999",
+	}
+	if runtime.GOOS == "windows" {
+		ref.TreeKind = command.ProcessTreeWindowsJob
+		ref.TreeID = "devsy-test-missing-job"
+	}
+	return ref
+}
+
+func neverCancelTerminalTask(context.Context, string) error {
+	return errors.New("a terminal task must not be cancelled again")
+}
+
+func TestQuiesceUpTasksRunsCanceledWorkerCleanupUnderALiveContext(t *testing.T) {
+	store := newTaskStore(t)
+	tk := createUpTask(t, store, "ws-1")
+	require.NoError(t, tk.SetProcess(deadWorkerTreeRef()))
+	require.NoError(t, tk.Fail(task.ErrCanceled))
+	require.True(t, taskState(t, store, tk.ID()).NeedsCanceledWorkerCleanup())
+
+	require.NoError(t, quiesceUpTasks(
+		context.Background(), store, "ws-1", neverCancelTerminalTask,
+	))
+
+	assert.True(t, taskState(t, store, tk.ID()).ProcessCleanupComplete)
+}
+
+func TestQuiesceUpTasksRunsExitedWorkerCleanupUnderALiveContext(t *testing.T) {
+	store := newTaskStore(t)
+	tk := createUpTask(t, store, "ws-1")
+	require.NoError(t, tk.SetProcess(deadWorkerTreeRef()))
+	require.NoError(t, tk.HoldWorkerLock())
+	require.NoError(t, tk.ReleaseWorkerLock())
+	require.NoError(t, tk.Fail(task.ErrAbandoned))
+	require.True(t, taskState(t, store, tk.ID()).NeedsExitedWorkerCleanup())
+
+	require.NoError(t, quiesceUpTasks(
+		context.Background(), store, "ws-1", neverCancelTerminalTask,
+	))
+
+	assert.True(t, taskState(t, store, tk.ID()).ProcessCleanupComplete)
+}
