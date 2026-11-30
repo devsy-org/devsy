@@ -58,6 +58,10 @@ type CLI struct {
 // Run starts the command, kills it when ctx ends and returns ctx.Err() then.
 // It builds the exec.Cmd directly so the arguments are never a shell string.
 func (c CLI) Run(ctx context.Context, args ...string) ([]byte, error) {
+	return c.run(ctx, false, args...)
+}
+
+func (c CLI) run(ctx context.Context, combined bool, args ...string) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -67,6 +71,9 @@ func (c CLI) Run(ctx context.Context, args ...string) ([]byte, error) {
 	}
 	out := &capped{max: cmp.Or(c.MaxOutput, defaultMaxOutput)}
 	errOut := &capped{max: maxStderr}
+	if combined {
+		errOut = out
+	}
 	cmd := &exec.Cmd{
 		Path:      path,
 		Args:      append([]string{"docker"}, args...),
@@ -80,9 +87,10 @@ func (c CLI) Run(ctx context.Context, args ...string) ([]byte, error) {
 		return nil, err
 	}
 	if runErr != nil {
+		stderr := errOut.Bytes()
 		return nil, &CommandError{
 			Command: command(args),
-			Stderr:  strings.TrimSpace(errOut.String()),
+			Stderr:  strings.TrimSpace(string(stderr[:min(len(stderr), maxStderr)])),
 			Err:     runErr,
 		}
 	}
@@ -146,5 +154,4 @@ func (c *capped) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-func (c *capped) Bytes() []byte  { return c.buf.Bytes() }
-func (c *capped) String() string { return c.buf.String() }
+func (c *capped) Bytes() []byte { return c.buf.Bytes() }
