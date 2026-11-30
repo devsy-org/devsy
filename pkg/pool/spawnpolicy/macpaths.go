@@ -16,22 +16,24 @@ const darwin = "darwin"
 // hostOS is the OS the policy assumes when Settings.HostPaths is nil. Tests pin it.
 var hostOS = runtime.GOOS
 
-// hostPaths is the host the checks run against: Settings.HostPaths, or the process.
+// hostPaths is the host the checks run against: Settings.HostPaths, or the
+// process. The process values are read once, on first use, so one check never
+// sees two different hosts.
 func (c *collector) hostPaths() HostPaths {
-	if c.host != nil {
-		return *c.host
+	if c.host == nil {
+		home, _ := os.UserHomeDir()
+		c.host = &HostPaths{
+			OS:         hostOS,
+			Home:       home,
+			RuntimeDir: os.Getenv("XDG_RUNTIME_DIR"),
+			TmpDir:     os.Getenv("TMPDIR"),
+		}
 	}
-	home, _ := os.UserHomeDir()
-	return HostPaths{
-		OS:         hostOS,
-		Home:       home,
-		RuntimeDir: os.Getenv("XDG_RUNTIME_DIR"),
-		TmpDir:     os.Getenv("TMPDIR"),
-	}
+	return *c.host
 }
 
 // isDarwin falls back to the process OS when the field is empty, and treats
-// any name other than linux or windows as macOS, so a misspelled Host.OS
+// any name other than linux or windows as macOS, so a misspelled HostPaths.OS
 // cannot switch the macOS rules off.
 func (h HostPaths) isDarwin() bool {
 	switch strings.ToLower(strings.TrimSpace(h.OS)) {

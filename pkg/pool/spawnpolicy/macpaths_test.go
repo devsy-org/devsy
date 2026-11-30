@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -214,7 +215,7 @@ func TestMacSymlinkIntoADeniedPath(t *testing.T) {
 	runCases(t, cases)
 }
 
-func TestAliasedTempDirIsResolvedOnMacOnly(t *testing.T) {
+func TestAliasedTempDirIsResolved(t *testing.T) {
 	t.Parallel()
 	links := map[string]string{
 		aliasTmp:        "/opt/real",
@@ -230,7 +231,12 @@ func TestAliasedTempDirIsResolvedOnMacOnly(t *testing.T) {
 			reason: ReasonDockerSocket,
 			field:  fieldMount0,
 		},
-		{name: "linux", s: onHost("/srv/w", lin, resolveTo(links)), field: fieldMount0},
+		{
+			name:   "linux",
+			s:      onHost("/srv/w", lin, resolveTo(links)),
+			reason: ReasonDockerSocket,
+			field:  fieldMount0,
+		},
 	})
 }
 
@@ -270,7 +276,42 @@ func TestSymlinkOnDiskIntoTheHomeLibrary(t *testing.T) {
 	})
 }
 
-func TestMissingSourceIsRefusedOnMacOnly(t *testing.T) {
+func TestSymlinkedHomeOnLinux(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	home := filepath.Join(root, "home")
+	podman := filepath.Join(home, ".local", "share", "containers")
+	require.NoError(t, os.MkdirAll(podman, 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(home, "work"), 0o700))
+	homeLink := filepath.Join(root, "homelink")
+	require.NoError(t, os.Symlink(home, homeLink))
+	host := &HostPaths{OS: linux, Home: homeLink}
+
+	runCases(t, []checkCase{
+		{
+			name:   "podman store by real path",
+			s:      onHost(podman, host, filepath.EvalSymlinks),
+			reason: ReasonDockerSocket,
+			field:  fieldMount0,
+		},
+		{
+			name:  "workspace",
+			s:     onHost(filepath.Join(home, "work"), host, filepath.EvalSymlinks),
+			field: fieldMount0,
+		},
+	})
+}
+
+func TestHostIsReadOnceFromTheProcess(t *testing.T) {
+	c := &collector{}
+	first := c.hostPaths()
+	t.Setenv("XDG_RUNTIME_DIR", "/changed/after/first/read")
+	t.Setenv("TMPDIR", "/changed/tmp")
+	assert.Equal(t, first, c.hostPaths())
+}
+
+func TestMissingSourceIsRefused(t *testing.T) {
 	t.Parallel()
 	missing := func(string) (string, error) { return "", fs.ErrNotExist }
 	broken := func(string) (string, error) { return "", errors.New("permission denied") }
@@ -293,8 +334,14 @@ func TestMissingSourceIsRefusedOnMacOnly(t *testing.T) {
 			field: fieldMount0,
 		},
 		{
-			name:  "linux missing",
-			s:     onHost("/home/pool/new", linuxHost(), missing),
+			name:   "linux missing",
+			s:      onHost("/home/pool/new", linuxHost(), missing),
+			reason: ReasonMount,
+			field:  fieldMount0,
+		},
+		{
+			name:  "linux no resolver",
+			s:     onHost("/home/pool/new", linuxHost(), nil),
 			field: fieldMount0,
 		},
 		{
