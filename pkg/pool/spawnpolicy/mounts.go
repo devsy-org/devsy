@@ -13,7 +13,12 @@ import (
 	"unicode"
 )
 
-const varRun = "/var/run"
+const (
+	varRun             = "/var/run"
+	dockerDesktop      = "library/containers/com.docker.docker"
+	dockerDesktopGroup = "library/group containers/group.com.docker"
+	podmanHome         = ".local/share/containers"
+)
 
 var (
 	urlScheme   = regexp.MustCompile(`^(unix|npipe|file)://`)
@@ -150,9 +155,43 @@ func exposesUserDaemon(p string) bool {
 	if xdg != "" && pathsOverlap(p, xdg) {
 		return true
 	}
+	tmp := absoluteHostPath(os.Getenv("TMPDIR"))
+	if tmp != "" && pathWithin(p, path.Join(tmp, "podman")) {
+		return true
+	}
 	home, _ := os.UserHomeDir()
-	root := absoluteHostPath(home)
-	return root != "" && pathWithin(root, p)
+	return overlapsHomeDaemon(p, absoluteHostPath(home)) || overlapsOtherUserDaemon(p)
+}
+
+func overlapsHomeDaemon(p, home string) bool {
+	if home == "" {
+		return false
+	}
+	if pathWithin(home, p) {
+		return true
+	}
+	return slices.ContainsFunc(
+		[]string{dockerDesktop, dockerDesktopGroup, podmanHome},
+		func(dir string) bool {
+			return pathsOverlap(p, path.Join(home, dir))
+		},
+	)
+}
+
+func overlapsOtherUserDaemon(p string) bool {
+	parent, rest, _ := strings.Cut(strings.TrimPrefix(p, "/"), "/")
+	_, suffix, ok := strings.Cut(rest, "/")
+	if !ok {
+		return false
+	}
+	switch parent {
+	case "users":
+		return pathsOverlap("/"+suffix, "/"+dockerDesktop)
+	case "home":
+		return pathsOverlap("/"+suffix, "/"+podmanHome)
+	default:
+		return false
+	}
 }
 
 func isHomeRoot(p string) bool {

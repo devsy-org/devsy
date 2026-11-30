@@ -15,6 +15,7 @@ const (
 	projectPath = "/home/u/project"
 	userDaemon  = "/home/u/.docker/run"
 	xdgEnv      = "XDG_RUNTIME_DIR"
+	tmpDirEnv   = "TMPDIR"
 	testHome    = "/home/tester"
 )
 
@@ -191,6 +192,76 @@ func TestUnrelatedDaemonPaths(t *testing.T) {
 	t.Setenv(xdgEnv, "")
 	setTestHome(t, testHome)
 	for _, src := range []string{projectPath, "/srv/work/repo", "/tmp/x"} {
+		t.Run(src, func(t *testing.T) {
+			require.NoError(t, Check(bind(src)))
+		})
+	}
+}
+
+func TestHomeDaemonDirectories(t *testing.T) {
+	const (
+		home    = "/srv/accounts/operator"
+		library = home + "/Library"
+		desktop = library + "/Containers/com.docker.docker"
+		group   = library + "/Group Containers/group.com.docker"
+		local   = home + "/.local"
+		podman  = local + "/share/containers"
+	)
+	setTestHome(t, home)
+	t.Setenv(xdgEnv, "")
+	t.Setenv(tmpDirEnv, "")
+	assertDeniedDaemonSources(t, []string{
+		desktop, desktop + "/Data", library, library + "/Containers",
+		group, group + "/run", library + "/Group Containers",
+		podman, podman + "/podman", local, local + "/share",
+		`\PRIVATE\srv\accounts\operator\LiBrArY\CoNtAiNeRs\COM.DOCKER.DOCKER\Data`,
+	})
+	assertAllowedDaemonSources(t, []string{
+		library + "/Preferences", library + "/Containers/com.other.app",
+		library + "/Group Containers/group.other.app", local + "/share/other", home + "/project",
+	})
+}
+
+func TestOtherUserDaemonDirectories(t *testing.T) {
+	setTestHome(t, testHome)
+	t.Setenv(xdgEnv, "")
+	t.Setenv(tmpDirEnv, "")
+	const (
+		library = "/Users/u/Library"
+		desktop = library + "/Containers/com.docker.docker"
+		local   = "/home/u/.local"
+		podman  = local + "/share/containers"
+	)
+	assertDeniedDaemonSources(t, []string{
+		desktop, desktop + "/Data", library, library + "/Containers",
+		podman, podman + "/podman", local, local + "/share",
+	})
+	assertAllowedDaemonSources(t, []string{
+		library + "/Containers/com.other.app",
+		library + "/Preferences",
+		local + "/share/other",
+		projectPath,
+	})
+}
+
+func TestTmpPodmanDaemonDirectory(t *testing.T) {
+	setTestHome(t, testHome)
+	t.Setenv(xdgEnv, "")
+	const tmp = "/tmp/unique/work"
+	t.Setenv(tmpDirEnv, "/private"+tmp)
+	assertDeniedDaemonSources(t, []string{tmp + "/podman", tmp + "/PODMAN/machine"})
+	assertAllowedDaemonSources(
+		t,
+		[]string{tmp, "/tmp/unique", "/tmp", tmp + "/repo", tmp + "/podman-other"},
+	)
+
+	t.Setenv(tmpDirEnv, "relative/tmp")
+	require.NoError(t, Check(bind("/relative/tmp/podman")))
+}
+
+func assertAllowedDaemonSources(t *testing.T, sources []string) {
+	t.Helper()
+	for _, src := range sources {
 		t.Run(src, func(t *testing.T) {
 			require.NoError(t, Check(bind(src)))
 		})
