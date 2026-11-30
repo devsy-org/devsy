@@ -62,7 +62,7 @@
       "matchFileNames": ["prek.toml"],
       "allowedVersions": "v2.13.2",
       "automerge": false,
-      "description": "keep golangci-lint aligned with the pinned Go 1.26.8 toolchain"
+      "description": "hold the prek golangci-lint hook at v2.13.2 until it is moved on purpose"
     },
     {
       "matchManagers": ["mise"],
