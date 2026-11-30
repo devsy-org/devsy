@@ -285,7 +285,7 @@ func scanHeaders(value string, members [][]int, folded bool) [][]int {
 	headers := starts[:0]
 	covered, next := 0, 0
 	for _, start := range starts {
-		if start[0] < covered || startsInsideName(value, start[0]) {
+		if start[0] < covered {
 			continue
 		}
 		if insideMember(members, &next, start[0]) {
@@ -309,12 +309,6 @@ func insideMember(members [][]int, next *int, at int) bool {
 		*next++
 	}
 	return *next < len(members) && members[*next][0] <= at
-}
-
-// startsInsideName reports a match that follows a hyphen, so it ends a longer
-// header name such as Previous-X-Api-Key and is not a credential header.
-func startsInsideName(value string, at int) bool {
-	return at > 0 && value[at-1] == '-'
 }
 
 // extendEmptyFolds merges overlapping matches and covers the Basic or Bearer

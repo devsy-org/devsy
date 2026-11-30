@@ -39,32 +39,35 @@ func TestStreamClassifiesContinuationsWithTheConfiguredMask(t *testing.T) {
 	}
 }
 
-func TestHeaderNameMustMatchWhole(t *testing.T) {
+func TestHyphenJoinedCredentialHeaderNamesStayMasked(t *testing.T) {
 	r := New(Options{})
-	for _, name := range []string{"Previous-X-Api-Key", "Old-Authorization", "X-Set-Cookie", "Not-Proxy-Authorization"} {
-		input := name + ": available"
-		if got := r.Redact(input); got != input {
-			t.Errorf("Redact changed %q to %q", input, got)
-		}
-		if got := r.RedactDiagnostic(input); got != input {
-			t.Errorf("RedactDiagnostic changed %q to %q", input, got)
-		}
-		if got := diagnosticStreamOutput(r, input, 1); got != input {
-			t.Errorf("stream changed %q to %q", input, got)
-		}
-	}
 	for _, input := range []string{
-		"X-Api-Key: " + canary,
-		"x-api-key=" + canary,
-		"log line X-Api-Key: " + canary,
+		"Previous-X-Api-Key: " + canary,
+		"--X-Api-Key: " + canary,
+		"req-X-Api-Key: " + canary,
+		"a-Authorization: Bearer " + canary,
+		"X-Original-Authorization: Bearer " + canary,
+		"xProxy-Authorization: Basic " + canary,
+		"http_Set-Cookie: sid=" + canary,
+		"user-Cookie: " + canary,
+		"-Authorization=Bearer " + canary,
+		"a-b-c-X-Auth-Token: " + canary,
+		"x-X-Amz-Security-Token: " + canary,
+		"foo -Authorization: Bearer " + canary,
+		"Authorization: Bearer " + canary + "\n-Authorization: Bearer " + canary,
+		"curl -H X-Api-Key: " + canary,
 		"[Proxy-Authorization: Basic " + canary + "]",
-		"Previous-X-Api-Key: available X-Api-Key: " + canary,
 	} {
 		if got := r.Redact(input); strings.Contains(got, canary) {
 			t.Errorf("Redact %q gave %q", input, got)
 		}
 		if got := r.RedactDiagnostic(input); strings.Contains(got, canary) {
 			t.Errorf("RedactDiagnostic %q gave %q", input, got)
+		}
+		for _, size := range []int{len(input), 3, 1} {
+			if got := diagnosticStreamOutput(r, input, size); strings.Contains(got, canary) {
+				t.Errorf("stream %q in chunks of %d gave %q", input, size, got)
+			}
 		}
 	}
 }
@@ -112,8 +115,8 @@ func TestEscapedMemberFollowedByPublicTextMasksToTheLineEnd(t *testing.T) {
 	for name, got := range map[string]string{
 		redactLabel: r.Redact(input), diagnosticLabel: r.RedactDiagnostic(input),
 	} {
-		if strings.Contains(got, canary) {
-			t.Errorf("%s leaked: %q", name, got)
+		if want := `note {\"Cookie\":***`; got != want {
+			t.Errorf("%s gave %q, want %q", name, got, want)
 		}
 	}
 }
