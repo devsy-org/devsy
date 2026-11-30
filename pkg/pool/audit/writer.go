@@ -114,6 +114,9 @@ func (w *Writer) append(e Event, line []byte) error {
 	if !e.Time.IsZero() {
 		fromDay = e.Time.UTC().AddDate(0, 0, -1).Format(dayLayout)
 	}
+	if e.Type == envelope.AuditSessionEnd {
+		return w.store.AppendUniqueEnd(line, e.ID, e.Session, fromDay)
+	}
 	id := []byte(e.ID)
 	return w.store.AppendUnique(line, func(record []byte) bool {
 		if !bytes.Contains(record, id) {
