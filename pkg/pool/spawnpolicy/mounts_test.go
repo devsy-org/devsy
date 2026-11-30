@@ -811,7 +811,7 @@ func TestResolvePath(t *testing.T) {
 	}{
 		{"symlink to socket", linkPath, resolver(link, fs.ErrNotExist), ReasonDockerSocket},
 		{"symlink to directory", "/home/u/dir", resolver(link, fs.ErrNotExist), ""},
-		{"missing path", "/home/u/new", resolver(link, fs.ErrNotExist), ""},
+		{"missing path", "/home/u/new", resolver(link, fs.ErrNotExist), ReasonMount},
 		{
 			"unreadable path",
 			"/home/u/secret",

@@ -2,8 +2,6 @@ package spawnpolicy
 
 import (
 	"encoding/csv"
-	"errors"
-	"io/fs"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -128,22 +126,17 @@ func hasParentSegment(src string) bool {
 
 // resolved checks where the source really points, against the host paths as
 // written and as they resolve, so a symlinked home cannot hide its daemon
-// directories. A source that does not exist is refused on macOS: -v would
-// create it as root, and a link planted there later cannot be rechecked at
-// mount time.
+// directories. A source that cannot be resolved is refused, including one that
+// does not exist: -v would create it as root, and a link planted there later
+// cannot be rechecked at mount time.
 func (c *collector) resolved(src, field string) {
 	host := c.hostPaths()
 	target, err := c.resolve(src)
 	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) || host.isDarwin() {
-			c.add(ReasonMount, field)
-		}
+		c.add(ReasonMount, field)
 		return
 	}
-	hosts := []HostPaths{host}
-	if host.isDarwin() {
-		hosts = append(hosts, c.resolvedHost(host))
-	}
+	hosts := []HostPaths{host, c.resolvedHost(host)}
 	switch {
 	case slices.ContainsFunc(hosts, func(h HostPaths) bool { return exposesDaemonOn(target, h) }):
 		c.add(ReasonDockerSocket, field)
