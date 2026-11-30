@@ -239,3 +239,32 @@ func TestEmptyQuotedMemberFoldsItsIndentedLinesInDiagnostics(t *testing.T) {
 		stream.RedactChunk(input)+stream.Flush(),
 	)
 }
+
+func TestEmptyQuotedMemberAfterABareHeaderStillFoldsInTheStream(t *testing.T) {
+	r := New(Options{})
+	input := "Cookie: old, \"X-Api-Key\":\nBearer " + canary + "\npublic"
+	for _, size := range []int{len(input), 7, 1} {
+		stream := NewDiagnosticStream(r)
+		var got strings.Builder
+		for start := 0; start < len(input); start += size {
+			got.WriteString(stream.RedactChunk(input[start:min(start+size, len(input))]))
+		}
+		got.WriteString(stream.Flush())
+		assertNoCanary(t, "chunk size", got.String())
+		if !strings.HasSuffix(got.String(), "public") {
+			t.Errorf("chunk size %d hid the public tail: %q", size, got.String())
+		}
+	}
+	assertNoCanary(t, "one shot", r.RedactDiagnostic(input))
+}
+
+func TestHeaderTextInsideAQuotedCredentialKeepsTheFollowingMembers(t *testing.T) {
+	r := New(Options{})
+	input := `note {"Cookie":"tag Cookie: ` + canary + `","public":"keep"} !`
+	want := `note {"Cookie":***,"public":"keep"} !`
+	for label, got := range map[string]string{"Redact": r.Redact(input), "RedactDiagnostic": r.RedactDiagnostic(input)} {
+		if got != want {
+			t.Errorf("%s = %q, want %q", label, got, want)
+		}
+	}
+}

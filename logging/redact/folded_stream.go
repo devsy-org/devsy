@@ -50,16 +50,13 @@ func authorizationAtEnd(line []byte) authorizationFold {
 	if json.Valid(line) {
 		return noAuthorizationFold
 	}
-	if !headerPattern.Match(line) {
-		if emptyMemberAtEnd.Match(line) {
-			return emptyAuthorizationFold
-		}
-		return noAuthorizationFold
-	}
-	if emptyAuthorizationAtEnd.Match(line) {
+	if emptyAuthorizationAtEnd.Match(line) || emptyMemberAtEnd.Match(line) {
 		return emptyAuthorizationFold
 	}
-	return activeAuthorizationFold
+	if headerPattern.Match(line) {
+		return activeAuthorizationFold
+	}
+	return noAuthorizationFold
 }
 
 func (s *Stream) maskFoldedRecord(line []byte) string {

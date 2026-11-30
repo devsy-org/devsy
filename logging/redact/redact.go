@@ -259,7 +259,11 @@ func (r *Redactor) textPatterns(value string) (urls, headers textMatches) {
 	if r != nil && r.foldedHeaders {
 		header = foldedHeaderPattern
 	}
-	found := mergeMatches(header.FindAllStringSubmatchIndex(value, -1), r.unmaskedMembers(value))
+	members := r.unmaskedMembers(value)
+	found := mergeMatches(
+		dropNested(header.FindAllStringSubmatchIndex(value, -1), members),
+		members,
+	)
 	if r != nil && r.foldedHeaders {
 		found = extendEmptyFolds(value, found)
 	}
@@ -382,6 +386,24 @@ func memberEnd(value string, end int) int {
 		return end
 	}
 	return lineEnd(value, next)
+}
+
+// dropNested removes header matches that start inside a member match. The
+// member already masks its value, and a header label inside a quoted value
+// must not carry the match past the value's closing quote.
+func dropNested(headers, members [][]int) [][]int {
+	kept := headers[:0]
+	next := 0
+	for _, header := range headers {
+		for next < len(members) && members[next][1] <= header[0] {
+			next++
+		}
+		if next < len(members) && members[next][0] <= header[0] {
+			continue
+		}
+		kept = append(kept, header)
+	}
+	return kept
 }
 
 func mergeMatches(left, right [][]int) [][]int {
