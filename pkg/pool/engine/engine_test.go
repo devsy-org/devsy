@@ -615,6 +615,7 @@ func waitForEndEvent(t *testing.T, events <-chan audit.Event) audit.Event {
 
 func (s *EngineSuite) TestConcurrentFailAndBeginReclaimWriteOneEnd() {
 	cur := s.sessionIn(session.StateBusy)
+	s.eng.auditor = s.spy.next
 	failed := make(chan error, 1)
 	go func() {
 		_, err := s.eng.Fail(cur.ID, EndFailed)

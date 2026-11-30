@@ -153,6 +153,32 @@ func (s *WriterSuite) TestExplicitIDFindsARecordFromThePreviousUTCDay() {
 	s.Equal(envelope.FormatTime(event.Time), got.TS)
 }
 
+func (s *WriterSuite) TestExplicitIDAppendsOnceAfterTwoDayClockRollback() {
+	event := writerTestEvent(envelope.AuditSessionEnd)
+	event.ID = writerTestID
+	event.Time = s.cfg.Now().UTC().AddDate(0, 0, 1)
+	s.cfg.Now = func() time.Time { return event.Time.AddDate(0, 0, -2) }
+	s.store.now = s.cfg.Now
+	w := s.writer()
+	s.Require().NoError(w.Write(event))
+	s.Require().NoError(w.Write(event))
+
+	var ids []string
+	err := s.store.Scan("", "", func(_ string, line []byte) error {
+		got, err := envelope.DecodeStrict(line)
+		if err != nil {
+			return err
+		}
+		ids = append(ids, got.ID)
+		return nil
+	})
+	s.Require().NoError(err)
+	s.Require().Equal([]string{event.ID}, ids)
+	days, err := s.store.Days()
+	s.Require().NoError(err)
+	s.Equal([]string{dayOne}, days)
+}
+
 func (s *WriterSuite) TestRetryAfterSyncErrorKeepsOneEnd() {
 	w := s.writer()
 	event := writerTestEvent(envelope.AuditSessionEnd)

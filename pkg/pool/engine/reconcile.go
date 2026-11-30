@@ -38,10 +38,11 @@ type restartPlan struct {
 // idle session goes to failed with its recorded end reason or pool_restart,
 // then to reclaiming.
 // A ready session goes to reclaiming, because no egress probe exists yet to
-// keep it warm. Queued sessions stay queued unless an end is pending.
-// Reclaiming and orphaned sessions
-// are left to Sweep. A resource whose session ID has no live record, or whose
-// session label is missing or invalid, is an orphan. The first is reclaimed by
+// keep it warm. A queued session with a recorded end goes to reclaiming
+// without counting toward Report.Failed. Other queued sessions stay queued.
+// Reclaiming and orphaned sessions are left to Sweep. A resource whose session
+// ID has no live record, or whose session label is missing or invalid, is an
+// orphan. The first is reclaimed by
 // its exact session ID. Its session.reclaim event is written first, with
 // result partial and what is about to go, then a final one with the outcome,
 // so a failed or canceled removal never loses the record and the next

@@ -46,6 +46,7 @@ var (
 	errTornTail    = errors.New("audit file ends in an unterminated record longer than one record")
 	errLockTimeout = errors.New("timed out waiting for the audit lock, another process holds it")
 	errMatched     = errors.New("matching audit record found")
+	errInvalidDay  = errors.New("audit day must be in YYYY-MM-DD format")
 )
 
 // Store appends records to <dir>/<YYYY-MM-DD>.jsonl, one file per UTC day.
@@ -117,8 +118,12 @@ func (s *Store) Append(record []byte) error {
 }
 
 // AppendUnique appends only if no complete record from fromDay onward matches.
+// It writes no earlier than fromDay so the next scan can find the append.
 // The predicate runs under the exclusive lock and must not call the store.
 func (s *Store) AppendUnique(record []byte, match func([]byte) bool, fromDay string) error {
+	if fromDay != "" && !dayFilePattern.MatchString(fromDay+fileExt) {
+		return errInvalidDay
+	}
 	return s.withAppendLock(record, func() error {
 		days, err := s.Days()
 		if err != nil {
@@ -136,7 +141,7 @@ func (s *Store) AppendUnique(record []byte, match func([]byte) bool, fromDay str
 				return s.syncAppendDir()
 			}
 		}
-		return s.appendDay(s.now().UTC().Format(dayLayout), record)
+		return s.appendDay(max(s.now().UTC().Format(dayLayout), fromDay), record)
 	})
 }
 
