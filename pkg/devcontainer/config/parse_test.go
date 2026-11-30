@@ -12,10 +12,9 @@ const (
 	parseTestName = "test"
 )
 
-//nolint:cyclop // test function with multiple assertions
-func TestParseSecrets(t *testing.T) {
-	tmpDir := t.TempDir()
-	configPath := filepath.Join(tmpDir, "devcontainer.json")
+func writeSecretsConfig(t *testing.T) string {
+	t.Helper()
+	configPath := filepath.Join(t.TempDir(), "devcontainer.json")
 	raw := `{
 		"name": "test-secrets",
 		"secrets": {
@@ -30,16 +29,12 @@ func TestParseSecrets(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	return configPath
+}
 
-	cfg, err := ParseDevContainerJSONFile(context.Background(), configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(cfg.Secrets) != 2 {
-		t.Fatalf("expected 2 secrets, got %d", len(cfg.Secrets))
-	}
-	myToken, ok := cfg.Secrets["MY_TOKEN"]
+func assertMyTokenSecret(t *testing.T, secrets map[string]SecretConfig) {
+	t.Helper()
+	myToken, ok := secrets["MY_TOKEN"]
 	if !ok {
 		t.Fatal("expected MY_TOKEN secret")
 	}
@@ -52,13 +47,32 @@ func TestParseSecrets(t *testing.T) {
 			myToken.DocumentationUrl,
 		)
 	}
-	empty, ok := cfg.Secrets["EMPTY_SECRET"]
+}
+
+func assertEmptySecret(t *testing.T, secrets map[string]SecretConfig) {
+	t.Helper()
+	empty, ok := secrets["EMPTY_SECRET"]
 	if !ok {
 		t.Fatal("expected EMPTY_SECRET secret")
 	}
 	if empty.Description != "" || empty.DocumentationUrl != "" {
 		t.Errorf("expected empty SecretConfig, got %+v", empty)
 	}
+}
+
+func TestParseSecrets(t *testing.T) {
+	configPath := writeSecretsConfig(t)
+
+	cfg, err := ParseDevContainerJSONFile(context.Background(), configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(cfg.Secrets) != 2 {
+		t.Fatalf("expected 2 secrets, got %d", len(cfg.Secrets))
+	}
+	assertMyTokenSecret(t, cfg.Secrets)
+	assertEmptySecret(t, cfg.Secrets)
 }
 
 func TestSecretsRoundTrip(t *testing.T) {
