@@ -26,11 +26,28 @@ type fakeStore struct {
 	saved   []credstore.Credential
 	saveErr error
 	warning string
+	// previous is what Load returns. Nil means no stored login.
+	previous *credstore.Credential
+	loadErr  error
+	events   *[]string
+}
+
+func (f *fakeStore) Load() (credstore.Credential, error) {
+	switch {
+	case f.loadErr != nil:
+		return credstore.Credential{}, f.loadErr
+	case f.previous == nil:
+		return credstore.Credential{}, credstore.ErrNotLoggedIn
+	}
+	return *f.previous, nil
 }
 
 func (f *fakeStore) Save(cred credstore.Credential) (string, error) {
 	if f.saveErr != nil {
 		return "", f.saveErr
+	}
+	if f.events != nil {
+		*f.events = append(*f.events, "save")
 	}
 	f.saved = append(f.saved, cred)
 	return f.warning, nil
@@ -51,6 +68,9 @@ type fakeGateway struct {
 	loginBodies  []map[string]string
 	logoutTokens []string
 	orgsTokens   []string
+	// logoutStatus maps an Authorization header to the logout status to answer.
+	logoutStatus map[string]int
+	events       []string
 }
 
 func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +89,13 @@ func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = w.Write([]byte(g.orgs))
 	case "/v1/auth/logout":
-		g.logoutTokens = append(g.logoutTokens, r.Header.Get("Authorization"))
+		bearer := r.Header.Get("Authorization")
+		g.logoutTokens = append(g.logoutTokens, bearer)
+		g.events = append(g.events, "logout "+bearer)
+		if status := g.logoutStatus[bearer]; status != 0 {
+			w.WriteHeader(status)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		w.WriteHeader(http.StatusNotFound)
@@ -80,6 +106,7 @@ func (g *fakeGateway) serveLogin(w http.ResponseWriter, r *http.Request) {
 	var body map[string]string
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	g.loginBodies = append(g.loginBodies, body)
+	g.events = append(g.events, "login")
 	if g.loginStatus != 0 {
 		if g.loginStatus == http.StatusTooManyRequests {
 			w.Header().Set("Retry-After", g.retryAfter)
@@ -117,7 +144,7 @@ func (s *LoginSuite) SetupTest() {
 	}
 	s.server = httptest.NewServer(s.gateway)
 	s.T().Cleanup(s.server.Close)
-	s.store = &fakeStore{}
+	s.store = &fakeStore{events: &s.gateway.events}
 	s.out, s.errOut = &bytes.Buffer{}, &bytes.Buffer{}
 	s.cmd = &Cmd{
 		In:     strings.NewReader(userEmail + "\n" + probeSecret + "\n"),
