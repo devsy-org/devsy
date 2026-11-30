@@ -69,17 +69,24 @@ func revealingFuncs(t *testing.T, path, rel string) []string {
 	}
 	var funcs []string
 	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if ok && callsReveal(fn, inScope) {
-			funcs = append(funcs, fn.Name.Name)
+		if callsReveal(decl, inScope) {
+			funcs = append(funcs, declName(decl))
 		}
 	}
 	return funcs
 }
 
-func callsReveal(fn *ast.FuncDecl, inScope bool) bool {
+// declName names a function, or stands for every package level variable.
+func declName(decl ast.Decl) string {
+	if fn, ok := decl.(*ast.FuncDecl); ok {
+		return fn.Name.Name
+	}
+	return "<package level>"
+}
+
+func callsReveal(decl ast.Decl, inScope bool) bool {
 	called := false
-	ast.Inspect(fn, func(n ast.Node) bool {
+	ast.Inspect(decl, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
 			return true
