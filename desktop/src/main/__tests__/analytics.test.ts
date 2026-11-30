@@ -28,7 +28,7 @@ describe("analytics opt-out", () => {
   beforeEach(() => {
     capture.mockClear()
     postHogCtor.mockClear()
-    for (const name of OPT_OUT_VARS) vi.stubEnv(name, "")
+    for (const name of OPT_OUT_VARS) vi.stubEnv(name, undefined)
   })
 
   afterEach(() => {
