@@ -3,6 +3,7 @@ package spawnpolicy
 import (
 	"errors"
 	"io/fs"
+	"os"
 	"path"
 	"testing"
 
@@ -278,12 +279,17 @@ func TestDefaultPodmanDaemonDirectory(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		tmpDir string
+		unset  bool
 	}{
-		{"unset", ""},
-		{"relative", "relative/tmp"},
+		{name: "empty", tmpDir: ""},
+		{name: "unset", unset: true},
+		{name: "relative", tmpDir: "relative/tmp"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(tmpDirEnv, tc.tmpDir)
+			if tc.unset {
+				require.NoError(t, os.Unsetenv(tmpDirEnv))
+			}
 			assertDeniedDaemonSources(t, []string{podman, podman + "/x", tmp})
 			assertAllowedDaemonSources(
 				t,

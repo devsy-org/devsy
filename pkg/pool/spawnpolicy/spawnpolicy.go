@@ -26,6 +26,7 @@ const (
 	ReasonDevice         Reason = "device"
 	ReasonSecurityOpt    Reason = "security_opt"
 	ReasonMount          Reason = "mount"
+	ReasonSystemPath     Reason = "system_path"
 	ReasonPublish        Reason = "publish"
 	ReasonRunArg         Reason = "run_arg"
 	ReasonInitializeCmd  Reason = "initialize_command"
@@ -59,10 +60,14 @@ type Mount struct {
 	Other  []string
 }
 
-// HostPaths identifies the pool user. An empty RuntimeDir means no XDG runtime directory.
+// HostPaths identifies the pool user and the machine the bind sources live on. A
+// non-nil Settings.HostPaths replaces the process values in full: an empty RuntimeDir means
+// no XDG runtime directory, and an empty OS follows the process OS.
 type HostPaths struct {
+	OS         string
 	Home       string
 	RuntimeDir string
+	TmpDir     string
 }
 
 // Settings holds the parsed devcontainer fields the policy reads.
@@ -95,7 +100,9 @@ type Settings struct {
 	ForwardPorts []any
 	// ResolvePath, when set, catches symlinks to the daemon socket. Pass filepath.EvalSymlinks.
 	ResolvePath func(string) (string, error)
-	HostPaths   *HostPaths
+	// HostPaths describes the machine the bind sources live on: its OS and the pool
+	// user's home, XDG runtime directory and temp directory. Nil reads the process.
+	HostPaths *HostPaths
 }
 
 // Check returns a *Refusal for the first forbidden setting, or nil.
