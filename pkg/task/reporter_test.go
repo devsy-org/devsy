@@ -1,8 +1,10 @@
 package task
 
 import (
+	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,6 +47,14 @@ func withStatus(s Status) func(*State) {
 		state.Status = s
 		state.Phase = "old-phase"
 		state.Error = "earlier error"
+	}
+}
+
+func withEarlierError(s Status) func(*State) {
+	return func(state *State) {
+		withStatus(s)(state)
+		state.ErrorCode, state.ErrorHint = "earlier-code", "earlier-hint"
+		state.ErrorContext = map[string]string{"earlier": "context"}
 	}
 }
 
@@ -174,7 +184,7 @@ func reporterPartialFailureCases() []reporterCase {
 	return []reporterCase{
 		{
 			name:  "failure without error info keeps the earlier error fields",
-			start: withStatus(StatusRunning),
+			start: withEarlierError(StatusRunning),
 			event: status.Event{
 				Phase:    status.PhaseBuildingImage,
 				State:    status.StateFailed,
@@ -244,7 +254,7 @@ func reporterRecoverableCases() []reporterCase {
 	}
 	return append(cases, reporterCase{
 		name:  "recoverable failure without error info keeps the earlier error",
-		start: withStatus(StatusRunning),
+		start: withEarlierError(StatusRunning),
 		event: status.Event{
 			Phase:    status.PhaseConfiguringSSH,
 			State:    status.StateFailed,
@@ -323,6 +333,7 @@ func TestReporterAppliesEvents(t *testing.T) {
 
 func runReporterCase(t *testing.T, tc reporterCase) {
 	t.Helper()
+	isolateCredentialEnv(t)
 	t.Setenv("DEVSY_TASK_SECRET", reporterSecret)
 	store := newTestStore(t)
 	tk, err := store.Create(CreateOptions{})
@@ -344,6 +355,34 @@ func runReporterCase(t *testing.T, tc reporterCase) {
 	got.UpdatedAt = want.UpdatedAt
 	if !reflect.DeepEqual(*got, want) {
 		t.Fatalf("state after %+v\n got:  %+v\n want: %+v", tc.event, *got, want)
+	}
+}
+
+// The reporter masks the value of every credential-like variable in the host
+// environment, so one that collides with a fixture string would change the
+// expected output.
+func isolateCredentialEnv(t *testing.T) {
+	t.Helper()
+	markers := []string{
+		"PASSWORD",
+		"PASSWD",
+		"TOKEN",
+		"SECRET",
+		"API_KEY",
+		"APIKEY",
+		"AUTH",
+		"CREDENTIAL",
+		"PRIVATE_KEY",
+		"ACCESS_KEY",
+	}
+	for _, entry := range os.Environ() {
+		key, _, _ := strings.Cut(entry, "=")
+		for _, marker := range markers {
+			if strings.Contains(strings.ToUpper(key), marker) {
+				t.Setenv(key, "")
+				break
+			}
+		}
 	}
 }
 
