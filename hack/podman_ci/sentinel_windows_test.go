@@ -45,7 +45,7 @@ func TestSentinelStopsTheHungTreeAndNothingElse(t *testing.T) {
 	bystander := startFixture(t, "child")
 	childPID := waitForChildPID(t, pidFile)
 
-	host := windowsSentinelHost{}
+	host := newWindowsSentinelHost()
 	watcher := &sentinel{
 		host:   host,
 		runner: &sentinelRunnerFake{result: sentinelOK("")},
@@ -76,7 +76,7 @@ func TestSentinelWaitForExitSeesAnExitedProcess(t *testing.T) {
 	if err := cmd.Run(); err != nil {
 		t.Fatal(err)
 	}
-	if gone, err := (windowsSentinelHost{}).WaitForExit(
+	if gone, err := newWindowsSentinelHost().WaitForExit(
 		cmd.Process.Pid,
 		time.Second,
 	); err != nil ||

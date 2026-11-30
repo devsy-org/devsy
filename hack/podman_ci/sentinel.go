@@ -16,8 +16,10 @@ const (
 	sentinelMachine        = "podman-machine-default"
 	sentinelWSL            = "wsl.exe"
 	sentinelCommandTimeout = 5 * time.Second
-	sentinelStopTimeout    = 10 * time.Second
-	sentinelMargin         = 25 * time.Second
+	sentinelStopTimeout    = 4 * time.Second
+	sentinelEvidenceBudget = 8 * time.Second
+	sentinelMargin         = 15 * time.Second
+	lowestUserPID          = 5
 	sentinelTitle          = "Windows podman start sentinel"
 	sentinelEvidenceDir    = "devsy-ci"
 	sentinelEvidenceFile   = "podman-sentinel.log"
@@ -58,6 +60,7 @@ type sentinel struct {
 	files  FileSystem
 	log    *Logger
 	cfg    sentinelConfig
+	now    func() time.Time
 }
 
 // sentinelEnabled limits the sentinel to Windows jobs on GitHub Actions, so
@@ -73,6 +76,10 @@ func sentinelEvidencePath(runnerTemp string) string {
 // run waits for the setup process. It returns 0 when that process exits first
 // and sentinelExitCode after it stopped a process that outlived the deadline.
 func (s *sentinel) run() int {
+	if s.cfg.ParentPID < lowestUserPID {
+		s.log.Printf("[podman-sentinel] refusing to watch pid %d", s.cfg.ParentPID)
+		return 0
+	}
 	exited, err := s.host.WaitForExit(s.cfg.ParentPID, s.cfg.Deadline)
 	if err != nil {
 		s.log.Printf(
@@ -120,10 +127,33 @@ func (s *sentinel) collectEvidence(tree []procEntry) string {
 	for _, p := range tree {
 		fmt.Fprintf(&out, "  pid=%d name=%s\n", p.PID, p.Name)
 	}
+	s.runEvidenceCommands(&out)
+	return out.String()
+}
+
+// runEvidenceCommands runs the probes one after another inside one shared
+// budget, so slow probes cannot push the kill past the step timeout.
+func (s *sentinel) runEvidenceCommands(out *strings.Builder) {
+	clock := s.now
+	if clock == nil {
+		clock = time.Now
+	}
+	start := clock()
 	for _, c := range s.evidenceCommands() {
+		remaining := sentinelEvidenceBudget - clock().Sub(start)
+		if remaining <= 0 {
+			fmt.Fprintf(
+				out,
+				"\n$ %s %s\nskipped: evidence budget exhausted\n",
+				c.Path,
+				strings.Join(c.Args, " "),
+			)
+			continue
+		}
+		c.Timeout = min(c.Timeout, remaining)
 		result := s.runner.Run(context.Background(), c)
 		fmt.Fprintf(
-			&out,
+			out,
 			"\n$ %s %s\nexit=%s timed_out=%t\n%s\n",
 			c.Path,
 			strings.Join(c.Args, " "),
@@ -132,7 +162,6 @@ func (s *sentinel) collectEvidence(tree []procEntry) string {
 			result.Output(),
 		)
 	}
-	return out.String()
 }
 
 func (s *sentinel) evidenceCommands() []CommandSpec {

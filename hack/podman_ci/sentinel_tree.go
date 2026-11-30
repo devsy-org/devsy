@@ -33,8 +33,7 @@ func collectDescendants(
 			continue
 		}
 		for _, child := range children[parent] {
-			childStart, known := started(child.PID)
-			if seen[child.PID] || !known || childStart.Before(parentStart) {
+			if seen[child.PID] || !belongsTo(child, parentStart, started) {
 				continue
 			}
 			seen[child.PID] = true
@@ -42,4 +41,18 @@ func collectDescendants(
 		}
 	}
 	return found
+}
+
+// belongsTo reports whether child is a real descendant: not a system process
+// and not started before its parent, which would mean the parent id was reused.
+func belongsTo(
+	child snapProc,
+	parentStart time.Time,
+	started func(pid int) (time.Time, bool),
+) bool {
+	if child.PID < lowestUserPID {
+		return false
+	}
+	childStart, known := started(child.PID)
+	return known && !childStart.Before(parentStart)
 }

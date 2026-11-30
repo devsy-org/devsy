@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"syscall"
@@ -13,19 +14,43 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-type windowsSentinelHost struct{}
+const sentinelAccess = windows.SYNCHRONIZE |
+	windows.PROCESS_TERMINATE |
+	windows.PROCESS_QUERY_LIMITED_INFORMATION
 
-func newSentinelHost() (sentinelHost, error) { return windowsSentinelHost{}, nil }
+// windowsSentinelHost keeps every process handle it opens until the sentinel
+// exits. An open handle pins the process identity, so a pid that Windows
+// reuses afterwards can never be the one that gets terminated.
+type windowsSentinelHost struct {
+	handles map[int]windows.Handle
+}
 
-func (windowsSentinelHost) WaitForExit(pid int, timeout time.Duration) (bool, error) {
-	handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+func newWindowsSentinelHost() *windowsSentinelHost {
+	return &windowsSentinelHost{handles: map[int]windows.Handle{}}
+}
+
+func newSentinelHost() (sentinelHost, error) { return newWindowsSentinelHost(), nil }
+
+func (h *windowsSentinelHost) open(pid int) (windows.Handle, error) {
+	if handle, ok := h.handles[pid]; ok {
+		return handle, nil
+	}
+	handle, err := windows.OpenProcess(sentinelAccess, false, uint32(pid))
+	if err != nil {
+		return 0, err
+	}
+	h.handles[pid] = handle
+	return handle, nil
+}
+
+func (h *windowsSentinelHost) WaitForExit(pid int, timeout time.Duration) (bool, error) {
+	handle, err := h.open(pid)
 	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
 		return true, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = windows.CloseHandle(handle) }()
 	event, err := windows.WaitForSingleObject(handle, uint32(timeout.Milliseconds()))
 	switch event {
 	case windows.WAIT_OBJECT_0:
@@ -36,16 +61,17 @@ func (windowsSentinelHost) WaitForExit(pid int, timeout time.Duration) (bool, er
 	return false, err
 }
 
-func (windowsSentinelHost) Descendants(root int) []procEntry {
-	return collectDescendants(root, snapshotProcesses(), processStartTime)
+func (h *windowsSentinelHost) Descendants(root int) []procEntry {
+	return collectDescendants(root, snapshotProcesses(), h.startTime)
 }
 
-func (windowsSentinelHost) Kill(pid int) error {
-	handle, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, uint32(pid))
-	if err != nil {
-		return err
+// Kill terminates through the handle opened while the tree was collected, so
+// it never reopens a bare pid.
+func (h *windowsSentinelHost) Kill(pid int) error {
+	handle, ok := h.handles[pid]
+	if !ok {
+		return fmt.Errorf("pid %d was not captured with the tree", pid)
 	}
-	defer func() { _ = windows.CloseHandle(handle) }()
 	return windows.TerminateProcess(handle, sentinelExitCode)
 }
 
@@ -67,16 +93,11 @@ func snapshotProcesses() []snapProc {
 	return rows
 }
 
-func processStartTime(pid int) (time.Time, bool) {
-	handle, err := windows.OpenProcess(
-		windows.PROCESS_QUERY_LIMITED_INFORMATION,
-		false,
-		uint32(pid),
-	)
+func (h *windowsSentinelHost) startTime(pid int) (time.Time, bool) {
+	handle, err := h.open(pid)
 	if err != nil {
 		return time.Time{}, false
 	}
-	defer func() { _ = windows.CloseHandle(handle) }()
 	var created, exited, kernel, user windows.Filetime
 	if err := windows.GetProcessTimes(handle, &created, &exited, &kernel, &user); err != nil {
 		return time.Time{}, false

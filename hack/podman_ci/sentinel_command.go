@@ -1,10 +1,15 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"strconv"
 
 	"github.com/spf13/cobra"
+)
+
+var errSentinelDisabled = errors.New(
+	"the sentinel runs only on GitHub Actions Windows runners",
 )
 
 // sentinelArgs builds the command line that startSentinel runs detached.
@@ -28,6 +33,9 @@ func newSentinelCommand() *cobra.Command {
 		Hidden: true,
 		Args:   cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
+			if !sentinelEnabled(os.Getenv) {
+				return errSentinelDisabled
+			}
 			host, err := newSentinelHost()
 			if err != nil {
 				return err

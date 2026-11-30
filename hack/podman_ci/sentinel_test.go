@@ -47,12 +47,18 @@ func sentinelOK(output string) CommandResult {
 }
 
 type sentinelRunnerFake struct {
-	calls  []string
-	result CommandResult
+	calls    []string
+	timeouts []time.Duration
+	result   CommandResult
+	onRun    func()
 }
 
 func (r *sentinelRunnerFake) Run(_ context.Context, spec CommandSpec) CommandResult {
 	r.calls = append(r.calls, spec.Path+" "+strings.Join(spec.Args, " "))
+	r.timeouts = append(r.timeouts, spec.Timeout)
+	if r.onRun != nil {
+		r.onRun()
+	}
 	return r.result
 }
 
@@ -240,7 +246,7 @@ func TestSentinelArgsFireBeforeTheStepTimeout(t *testing.T) {
 	args := sentinelArgs(cfg, 42, "runner-temp")
 
 	joined := strings.Join(args, " ")
-	for _, want := range []string{"sentinel", "--parent-pid 42", "--deadline 4m55s", "--podman-path podman.exe"} {
+	for _, want := range []string{"sentinel", "--parent-pid 42", "--deadline 4m45s", "--podman-path podman.exe"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("args lack %q: %s", want, joined)
 		}
@@ -248,8 +254,13 @@ func TestSentinelArgsFireBeforeTheStepTimeout(t *testing.T) {
 	if !strings.Contains(joined, filepath.Join("runner-temp", "devsy-ci", "podman-sentinel.log")) {
 		t.Errorf("evidence path not under the runner temp directory: %s", joined)
 	}
-	if deadline := cfg.BootstrapTimeout + sentinelMargin; deadline >= 5*time.Minute {
-		t.Errorf("deadline %s is not before the 5 minute step timeout", deadline)
+	worst := cfg.BootstrapTimeout + sentinelMargin + sentinelEvidenceBudget
+	if worst >= 5*time.Minute {
+		t.Errorf("evidence ends at %s, not before the 5 minute step timeout", worst)
+	}
+	const watchdogPadding = 10 * time.Second // windowsHardDeadlinePadding, Windows-only
+	if sentinelMargin <= watchdogPadding {
+		t.Error("the sentinel must fire after the in-process watchdog")
 	}
 }
 
@@ -283,6 +294,86 @@ func TestCollectDescendantsSkipsReusedAndUnknownParents(t *testing.T) {
 		pids = append(pids, p.PID)
 	}
 	if want := []int{100, 101, 102}; !slices.Equal(pids, want) {
+		t.Fatalf("descendants = %v, want %v", pids, want)
+	}
+}
+
+func TestSentinelEvidenceStaysInsideItsBudget(t *testing.T) {
+	f := newSentinelFixture(t)
+	clock := time.Unix(0, 0)
+	f.watcher.now = func() time.Time { return clock }
+	f.runner.onRun = func() { clock = clock.Add(5 * time.Second) }
+
+	f.watcher.run()
+
+	evidenceCalls := len(f.runner.calls) - 2
+	if evidenceCalls != 2 {
+		t.Fatalf(
+			"ran %d evidence probes, want 2 before the budget ran out: %v",
+			evidenceCalls,
+			f.runner.calls,
+		)
+	}
+	if f.runner.timeouts[0] != sentinelCommandTimeout || f.runner.timeouts[1] != 3*time.Second {
+		t.Fatalf("probe timeouts = %v, want 5s then the 3s that remained", f.runner.timeouts[:2])
+	}
+	data, _ := os.ReadFile(f.evidence)
+	if strings.Count(string(data), "skipped: evidence budget exhausted") != 2 {
+		t.Fatalf("skipped probes not recorded:\n%s", data)
+	}
+	if len(f.host.killed) != 3 {
+		t.Fatalf("budget exhaustion must not stop the kill: %v", f.host.killed)
+	}
+}
+
+func TestSentinelRefusesSystemPIDs(t *testing.T) {
+	for _, pid := range []int{0, 4} {
+		f := newSentinelFixture(t)
+		f.watcher.cfg.ParentPID = pid
+
+		if code := f.watcher.run(); code != 0 {
+			t.Fatalf("pid %d: run() = %d, want 0", pid, code)
+		}
+		if f.host.waitedPID != 0 || len(f.host.killed) != 0 || len(f.runner.calls) != 0 {
+			t.Fatalf(
+				"pid %d: sentinel acted: waited=%d kills=%v",
+				pid,
+				f.host.waitedPID,
+				f.host.killed,
+			)
+		}
+	}
+}
+
+func TestSentinelCommandRefusesToRunOutsideWindowsActions(t *testing.T) {
+	t.Setenv(envGitHubActions, "")
+	t.Setenv(envRunnerOS, "")
+	cmd := newSentinelCommand()
+	cmd.SetArgs([]string{"--parent-pid", "1234", "--deadline", "1s"})
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+
+	if err := cmd.Execute(); !errors.Is(err, errSentinelDisabled) {
+		t.Fatalf("Execute() = %v, want %v", err, errSentinelDisabled)
+	}
+}
+
+func TestCollectDescendantsSkipsSystemPIDs(t *testing.T) {
+	base := time.Unix(1000, 0)
+	started := func(int) (time.Time, bool) { return base, true }
+	snapshot := []snapProc{
+		{PID: 100, ParentPID: 50, Name: "root.exe"},
+		{PID: 4, ParentPID: 100, Name: "System"},
+		{PID: 0, ParentPID: 100, Name: "Idle"},
+		{PID: 101, ParentPID: 100, Name: "child.exe"},
+	}
+
+	got := collectDescendants(100, snapshot, started)
+
+	var pids []int
+	for _, p := range got {
+		pids = append(pids, p.PID)
+	}
+	if want := []int{100, 101}; !slices.Equal(pids, want) {
 		t.Fatalf("descendants = %v, want %v", pids, want)
 	}
 }

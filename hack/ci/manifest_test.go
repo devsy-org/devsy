@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/suite"
 )
@@ -116,6 +117,10 @@ func (s *manifestSuite) TestWindowsSuiteKeepsItsOverride() {
 	s.True(win.Resolved)
 }
 
+// latestWedgeSetupStart rounds up the latest start of a WSL2 setup step seen in
+// 60 PR runs: 2.7 minutes into the job.
+const latestWedgeSetupStart = 3 * time.Minute
+
 // Footgun: a hung Windows runner ends only at the job limit, so the limit sits
 // just above the slowest healthy run (8.6 minutes for up-docker-wsl, under 7
 // for the rest) instead of the 20 minute default.
@@ -130,6 +135,12 @@ func (s *manifestSuite) TestWindowsPodmanSuiteTimeouts() {
 	}
 	for label, minutes := range want {
 		s.Equal(minutes, s.mustFind(label, "windows-latest").JobTimeoutMinutes, label)
+		s.Greater(
+			time.Duration(minutes)*time.Minute-latestWedgeSetupStart,
+			wedgeStepOverrun,
+			"%s: a setup step that hangs at its latest start must still look wedged when the job limit cancels it",
+			label,
+		)
 	}
 }
 
