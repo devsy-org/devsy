@@ -62,7 +62,8 @@ func authorizationAtEnd(line []byte) authorizationFold {
 	if last[1] < len(text) {
 		return noAuthorizationFold
 	}
-	if endsWithEmptyField(text[last[0]:]) || openQuotedMember(text, last) {
+	if endsWithEmptyField(text[last[0]:]) || openQuotedMember(text, last) ||
+		schemeMemberIn(text[last[0]:]) {
 		return emptyAuthorizationFold
 	}
 	if closedQuotedMember(text, last) {

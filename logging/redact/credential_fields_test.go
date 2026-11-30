@@ -492,3 +492,18 @@ func TestFoldCoveringACredentialMemberStillFoldsItsOwnContinuation(t *testing.T)
 		}
 	}
 }
+
+func TestFoldFindsAnOpenMemberAfterAClosedOrBareOneOnTheLastCoveredLine(t *testing.T) {
+	r := New(Options{})
+	for _, middle := range []string{`"Cookie":"x"`, `"Cookie":x`} {
+		input := "\"Cookie\":\"\nBearer " + middle + `, "Cookie":"` + "\nBearer " + canary + "\npublic"
+		one := r.RedactDiagnostic(input)
+		stream := NewDiagnosticStream(r)
+		two := stream.RedactChunk(input) + stream.Flush()
+		for name, got := range map[string]string{oneShotName: one, streamName: two} {
+			if strings.Contains(got, canary) || !strings.HasSuffix(got, "public") {
+				t.Errorf("%s: %q gave %q", name, input, got)
+			}
+		}
+	}
+}

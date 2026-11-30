@@ -368,32 +368,97 @@ func (r *Redactor) unmaskedMembers(value string) [][]int {
 	return kept
 }
 
-// coveredRun is the text a kept member already covers. Another member that
-// starts inside it only matters when it sits on the last covered line and its
-// own fold reaches past the end, so it is tried once per covered end.
+// foldKind tells what a member that is not closed takes from the lines after
+// it: nothing, the indented lines, or also a Basic or Bearer line.
+type foldKind uint8
+
+const (
+	foldNone foldKind = iota
+	foldIndented
+	foldScheme
+)
+
+// coveredRun is the text a kept member already covers. A member that starts
+// inside it on the last covered line may still fold lines past the end, so one
+// member of each kind is tried per covered end. The kind is read from the
+// start of the value, which keeps a line of many members linear.
 type coveredRun struct {
 	end       int
 	lineStart int
-	tried     bool
+	tried     [foldScheme + 1]bool
 }
 
 func (c *coveredRun) set(end int) {
-	c.end, c.lineStart, c.tried = end, -2, false
+	c.end, c.lineStart, c.tried = end, -2, [foldScheme + 1]bool{}
 }
 
 // reach returns how far a member that starts inside the run extends it.
 func (c *coveredRun) reach(value, mask string, match []int) int {
-	if c.tried {
-		return c.end
-	}
 	if c.lineStart == -2 {
 		c.lineStart = strings.LastIndexAny(value[:c.end], "\r\n")
 	}
-	if match[0] < c.lineStart || !memberToMask(value, mask, match, true) {
+	if match[0] < c.lineStart || c.tried[foldScheme] {
 		return c.end
 	}
-	c.tried = true
+	kind := coveredFold(value, match)
+	if kind == foldNone || c.tried[kind] {
+		return c.end
+	}
+	c.tried[kind] = true
+	if !memberToMask(value, mask, match, true) {
+		return c.end
+	}
 	return match[1]
+}
+
+// coveredFold classifies a member from its first bytes, without looking for
+// the end of the line.
+func coveredFold(value string, match []int) foldKind {
+	if match[1] > match[3] {
+		return closedValueFold(value, match)
+	}
+	start := match[3]
+	if atLineEnd(value, start) || openQuotedValue(value[start:]) || emptyEscapedAt(value, start) {
+		return foldScheme
+	}
+	return foldIndented
+}
+
+// closedValueFold classifies a member whose quoted value closes on the line.
+func closedValueFold(value string, match []int) foldKind {
+	next := match[1]
+	for next < len(value) && (value[next] == ' ' || value[next] == '\t') {
+		next++
+	}
+	switch text := value[match[3]:match[1]]; {
+	case next < len(value) && strings.IndexByte(",}]\r\n", value[next]) < 0:
+		return foldIndented
+	case text == `""` || text == "''":
+		return foldScheme
+	}
+	return foldNone
+}
+
+func emptyEscapedAt(value string, start int) bool {
+	rest, found := strings.CutPrefix(value[start:], escapedEmpty)
+	if !found {
+		return false
+	}
+	for len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
+		rest = rest[1:]
+	}
+	return rest == "" || rest[0] == '\r' || rest[0] == '\n'
+}
+
+// schemeMemberIn reports a member in text that is empty or not closed, whose
+// next line may be a Basic or Bearer line.
+func schemeMemberIn(text string) bool {
+	for _, match := range memberPattern.FindAllStringSubmatchIndex(text, -1) {
+		if coveredFold(text, match) == foldScheme {
+			return true
+		}
+	}
+	return false
 }
 
 // memberToMask sets the end of a member match, folding it in diagnostics when
