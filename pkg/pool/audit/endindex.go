@@ -392,7 +392,9 @@ func (x *endIndex) followDay(day string, m writeMark) (*dayIndex, bool) {
 func (s *Store) EndIndexStats() EndIndexStats {
 	s.ended.mu.Lock()
 	defer s.ended.mu.Unlock()
-	return s.ended.stats
+	st := s.ended.stats
+	st.Keys = s.ended.total()
+	return st
 }
 
 // AppendUniqueEnd is AppendUnique for a session.end record identified by its

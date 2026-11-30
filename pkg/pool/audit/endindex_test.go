@@ -350,6 +350,7 @@ func (s *EndIndexSuite) TestLocalAppendsNeverHoldMoreKeysThanTheCap() {
 
 	s.True(a.ended.disabled)
 	s.LessOrEqual(a.ended.total(), 1)
+	s.Zero(a.EndIndexStats().Keys)
 	s.Require().NoError(end(a, endSecondID, endSession))
 	s.Equal(1, s.countIn(dayOne, endSecondID))
 }
