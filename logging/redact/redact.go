@@ -2,7 +2,6 @@ package redact
 
 import (
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -19,14 +18,14 @@ var credentialFields = []string{
 	"X-Api-Key", "X-Auth-Token", "X-Amz-Security-Token",
 }
 
-// CredentialFields returns the names whose values are always masked.
-func CredentialFields() []string {
-	return slices.Clone(credentialFields)
-}
+var headerStart = `(?i)\b((?:` + credentialFieldPattern() + `)[ \t]*[:=][ \t]*)`
 
-// headerStart matches a credential name, optionally quoted or escaped as in
-// logged JSON and map dumps, followed by a colon or equals sign.
-var headerStart = `(?i)\b((?:` + credentialFieldPattern() + `)(?:\\*["'])?[ \t]*[:=][ \t]*)`
+// memberStart matches a quoted or escaped credential name and its colon, as in
+// logged JSON and map dumps. Its value is one quoted string or the rest of the line.
+var memberStart = `(?i)((?:["']|\\")(?:` + credentialFieldPattern() + `)(?:["']|\\")[ \t]*:[ \t]*)`
+
+const memberValue = `(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*'|` +
+	`\\"(?:[^\\\r\n]|\\[^"\r\n])*\\"|[^\r\n]*)`
 
 func credentialFieldPattern() string {
 	names := make([]string, len(credentialFields))
@@ -58,7 +57,12 @@ type Redactor struct {
 var (
 	urlPattern          = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\r\n]*@`)
 	authorityURLPattern = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^/\s\x0b\x85\pZ?#"<>]*@`)
+	memberPattern       = regexp.MustCompile(memberStart + memberValue)
 	headerPattern       = regexp.MustCompile(headerStart + `[^\r\n]*`)
+	foldTailPattern     = regexp.MustCompile(
+		`(?i)^` + lineBreak + `[ \t]*` + authorizationScheme + `[^\r\n]*(?:` + lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
+	)
+	emptyHeaderAtEnd    = regexp.MustCompile(headerStart + `$`)
 	foldedHeaderPattern = regexp.MustCompile(
 		headerStart + `(?:` + lineBreak + `[ \t]*` + authorizationScheme + `)?[^\r\n]*` +
 			`(?:` + lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
@@ -249,8 +253,67 @@ func (r *Redactor) textPatterns(value string) (urls, headers textMatches) {
 	if r != nil && r.foldedHeaders {
 		header = foldedHeaderPattern
 	}
-	return textMatches{matches: url.FindAllStringSubmatchIndex(value, -1), trim: 1},
-		textMatches{matches: header.FindAllStringSubmatchIndex(value, -1)}
+	found := header.FindAllStringSubmatchIndex(value, -1)
+	if r != nil && r.foldedHeaders {
+		found = extendEmptyFolds(value, found)
+	}
+	headers = textMatches{matches: mergeMatches(found, r.unmaskedMembers(value))}
+	return textMatches{matches: url.FindAllStringSubmatchIndex(value, -1), trim: 1}, headers
+}
+
+// extendEmptyFolds covers the Basic or Bearer value after an empty credential
+// assignment that ends a fold, such as an indented one inside a Cookie value.
+func extendEmptyFolds(value string, matches [][]int) [][]int {
+	merged := matches[:0]
+	for _, match := range matches {
+		if last := len(merged) - 1; last >= 0 && match[0] < merged[last][1] {
+			merged[last][1] = max(merged[last][1], match[1])
+		} else {
+			merged = append(merged, match)
+		}
+		current := merged[len(merged)-1]
+		for endsWithEmptyHeader(value[current[0]:current[1]]) {
+			tail := foldTailPattern.FindStringIndex(value[current[1]:])
+			if tail == nil {
+				break
+			}
+			current[1] += tail[1]
+		}
+	}
+	return merged
+}
+
+func endsWithEmptyHeader(match string) bool {
+	return emptyHeaderAtEnd.MatchString(match[strings.LastIndexAny(match, "\r\n")+1:])
+}
+
+// unmaskedMembers skips members whose value is already the mask, so masking
+// a record twice leaves it as it was.
+func (r *Redactor) unmaskedMembers(value string) [][]int {
+	matches := memberPattern.FindAllStringSubmatchIndex(value, -1)
+	mask := r.Mask()
+	kept := matches[:0]
+	for _, match := range matches {
+		if text := value[match[3]:match[1]]; text != mask && text != `"`+mask+`"` {
+			kept = append(kept, match)
+		}
+	}
+	return kept
+}
+
+func mergeMatches(left, right [][]int) [][]int {
+	if len(right) == 0 {
+		return left
+	}
+	merged := make([][]int, 0, len(left)+len(right))
+	for len(left) > 0 && len(right) > 0 {
+		if left[0][3] <= right[0][3] {
+			merged, left = append(merged, left[0]), left[1:]
+		} else {
+			merged, right = append(merged, right[0]), right[1:]
+		}
+	}
+	return append(append(merged, left...), right...)
 }
 
 func (r *Redactor) redactText(value string) string {

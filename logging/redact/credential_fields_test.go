@@ -1,14 +1,26 @@
 package redact
 
 import (
-	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
-const canary = "canary-value-7c1f"
+const (
+	canary      = "canary-value-7c1f"
+	cookieField = "Cookie"
+)
 
-func credentialFieldCases(name string) map[string]string {
+var pinnedCredentialFields = []string{
+	"Authorization", "Proxy-Authorization", cookieField, "Set-Cookie", "Cookie2", "Set-Cookie2",
+	"X-Api-Key", "X-Auth-Token", "X-Amz-Security-Token",
+}
+
+func nameVariants(name string) []string {
+	return []string{name, strings.ToUpper(name), strings.ToLower(name)}
+}
+
+func credentialFieldForms(name string) map[string]string {
 	return map[string]string{
 		"header":        name + ": " + canary,
 		"header equals": name + "=" + canary,
@@ -21,65 +33,106 @@ func credentialFieldCases(name string) map[string]string {
 	}
 }
 
+func TestCredentialFieldListMatchesThePinnedNames(t *testing.T) {
+	if len(credentialFields) != len(pinnedCredentialFields) {
+		t.Fatalf("credentialFields = %v, want %v", credentialFields, pinnedCredentialFields)
+	}
+	for i, name := range pinnedCredentialFields {
+		if credentialFields[i] != name {
+			t.Errorf("credentialFields[%d] = %q, want %q", i, credentialFields[i], name)
+		}
+	}
+}
+
 func TestEveryCredentialFieldIsMaskedInEveryForm(t *testing.T) {
 	r := New(Options{})
-	for _, name := range CredentialFields() {
-		for _, variant := range []string{name, strings.ToUpper(name), strings.ToLower(name)} {
-			for form, input := range credentialFieldCases(variant) {
-				for _, got := range []string{r.Redact(input), r.RedactDiagnostic(input)} {
-					if strings.Contains(got, canary) {
-						t.Errorf("%s %q leaked: %q", form, variant, got)
-					}
+	for _, name := range pinnedCredentialFields {
+		t.Run(name, func(t *testing.T) {
+			for _, variant := range nameVariants(name) {
+				for form, input := range credentialFieldForms(variant) {
+					assertNoCanary(t, form+" "+variant, r.Redact(input), r.RedactDiagnostic(input))
 				}
 			}
+		})
+	}
+}
+
+func assertNoCanary(t *testing.T, label string, outputs ...string) {
+	t.Helper()
+	for _, output := range outputs {
+		if strings.Contains(output, canary) {
+			t.Errorf("%s leaked: %q", label, output)
 		}
 	}
 }
 
 func TestCredentialFieldsAgreeAcrossTextAndStructuredPaths(t *testing.T) {
 	r := New(Options{Mask: "HIDDEN"})
-	for _, name := range CredentialFields() {
-		if mask, ok := r.MaskCredentialField(strings.ToUpper(name)); !ok || mask != "HIDDEN" {
-			t.Errorf("MaskCredentialField(%q) = %q, %v", name, mask, ok)
-		}
-		json := `{"outer":{"` + name + `":"` + canary + `"},"list":[{"` + name + `":"` + canary + `"}]}`
-		got := r.Redact(json)
-		if strings.Contains(got, canary) || !strings.Contains(got, "HIDDEN") {
-			t.Errorf("JSON key %q: %q", name, got)
-		}
-		if got := r.Redact(name + ": " + canary); got != name+": HIDDEN" {
-			t.Errorf("header %q: %q", name, got)
-		}
-	}
-}
-
-func TestRequiredCredentialFieldsStayListed(t *testing.T) {
-	fields := CredentialFields()
-	for _, want := range []string{
-		"Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie", "Cookie2", "Set-Cookie2",
-		"X-Api-Key", "X-Auth-Token",
-	} {
-		if !slices.Contains(fields, want) {
-			t.Errorf("%q is not a credential field", want)
-		}
-	}
-	fields[0] = "changed"
-	if CredentialFields()[0] == "changed" {
-		t.Fatal("CredentialFields returned the shared slice")
+	for _, name := range pinnedCredentialFields {
+		t.Run(name, func(t *testing.T) {
+			if mask, ok := r.MaskCredentialField(strings.ToUpper(name)); !ok || mask != "HIDDEN" {
+				t.Errorf("MaskCredentialField(%q) = %q, %v", name, mask, ok)
+			}
+			document := `{"outer":{"` + name + `":"` + canary + `"},"list":[{"` + name + `":"` + canary + `"}]}`
+			got := r.Redact(document)
+			if strings.Contains(got, canary) || !strings.Contains(got, "HIDDEN") {
+				t.Errorf("JSON key %q: %q", name, got)
+			}
+			if got := r.Redact(name + ": " + canary); got != name+": HIDDEN" {
+				t.Errorf("header %q: %q", name, got)
+			}
+		})
 	}
 }
 
 func TestFoldedCredentialHeadersAreMaskedInDiagnostics(t *testing.T) {
 	r := New(Options{})
-	for _, name := range CredentialFields() {
-		input := "before\n" + name + ":\n  " + canary + "\n  " + canary + "-more\nafter\n"
-		stream := NewDiagnosticStream(r)
-		got := stream.RedactChunk(input) + stream.Flush()
-		if strings.Contains(got, canary) || !strings.HasSuffix(got, "after\n") {
-			t.Errorf("folded %q: %q", name, got)
+	for _, name := range pinnedCredentialFields {
+		t.Run(name, func(t *testing.T) {
+			input := "before\n" + name + ":\n  " + canary + "\n  " + canary + "-more\nafter\n"
+			stream := NewDiagnosticStream(r)
+			got := stream.RedactChunk(input) + stream.Flush()
+			if strings.Contains(got, canary) || !strings.HasSuffix(got, "after\n") {
+				t.Errorf("folded stream: %q", got)
+			}
+			assertNoCanary(t, "folded one shot", r.RedactDiagnostic(input))
+		})
+	}
+}
+
+func TestEmptyCredentialHeaderInsideAFoldKeepsItsBearerValue(t *testing.T) {
+	r := New(Options{})
+	for _, outer := range []string{cookieField, "Authorization", "X-Api-Key"} {
+		for _, inner := range pinnedCredentialFields {
+			input := outer + ": session=fixture\n  " + inner + ":\nBearer " + canary +
+				"\n  more\n" + inner + ":\r\nBasic " + canary + "\npublic\n"
+			stream := NewDiagnosticStream(r)
+			streamed := stream.RedactChunk(input) + stream.Flush()
+			assertNoCanary(t, outer+" then "+inner, r.RedactDiagnostic(input), streamed)
+			if !strings.HasSuffix(r.RedactDiagnostic(input), "public\n") {
+				t.Errorf("%s then %s hid the public tail", outer, inner)
+			}
 		}
-		if got := r.RedactDiagnostic(input); strings.Contains(got, canary) {
-			t.Errorf("folded %q one shot: %q", name, got)
+	}
+}
+
+func TestQuotedMembersMaskOnlyTheirValueAndStayStable(t *testing.T) {
+	r := New(Options{})
+	for input, want := range map[string]string{
+		`{"a":1,"Cookie":"` + canary + `","public":"keep" trailing`: `{"a":1,"Cookie":***,"public":"keep" trailing`,
+		`x {'X-Api-Key': '` + canary + `', 'public': 'keep'`:        `x {'X-Api-Key': ***, 'public': 'keep'`,
+		`{"Cookie": "a\"b` + canary + `", "public": 1 !`:            `{"Cookie": ***, "public": 1 !`,
+		`{"Cookie": ` + canary + `, "public": 1`:                    `{"Cookie": ***`,
+		`{"Cookie":"***","public":"keep" !`:                         `{"Cookie":"***","public":"keep" !`,
+		`{"Cookie":***`:                                             `{"Cookie":***`,
+	} {
+		got := r.Redact(input)
+		if got != want {
+			t.Errorf("Redact(%q) = %q, want %q", input, got, want)
+		}
+		again := r.Redact(got)
+		if strings.Contains(again, canary) || (strings.Contains(got, `"***"`) && again != got) {
+			t.Errorf("second pass over %q gave %q", got, again)
 		}
 	}
 }
@@ -92,11 +145,31 @@ func TestOrdinaryLinesWithCredentialWordsAreUnchanged(t *testing.T) {
 		"x-api-key-name: public",
 		"X-Request-Id: abc123",
 		"{\"x-api-keyring\": \"public\"}",
+		"{\"Previous-Cookie\": \"public status\", \"count\": 1}",
 		"Authorizations pending: 3",
 		"prefix {\"public\":\"value\"} suffix",
 	} {
 		if got := r.Redact(line); got != line {
 			t.Errorf("%q changed to %q", line, got)
+		}
+	}
+}
+
+func TestChainsOfEmptyCredentialHeadersInsideFoldsStayLinear(t *testing.T) {
+	r := New(Options{})
+	for _, unit := range []string{
+		"Cookie:\n  X-Api-Key:\nBearer x\n  ",
+		"Authorization: a\n  Authorization:\nBearer b\n  ",
+		"X-Api-Key:\n  Cookie:\n  Cookie:\nBearer z\n",
+	} {
+		input := strings.Repeat(unit, (1<<20)/len(unit))
+		start := time.Now()
+		got := r.RedactDiagnostic(input)
+		if elapsed := time.Since(start); elapsed > 10*time.Second {
+			t.Errorf("%q took %v", unit, elapsed)
+		}
+		if strings.Contains(got, "Bearer") {
+			t.Errorf("%q left a Bearer value in the output", unit)
 		}
 	}
 }
