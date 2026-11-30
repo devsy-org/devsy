@@ -35,6 +35,9 @@ const (
 	ReasonCapDrop        Reason = "cap_drop"
 	ReasonResourceLimit  Reason = "resource_limit"
 	ReasonHostEnvRef     Reason = "host_env_reference"
+	ReasonConfig         Reason = "config"
+	ReasonConfigDepth    Reason = "config_depth"
+	ReasonDuplicateKey   Reason = "duplicate_key"
 )
 
 // Refusal names the first refused rule and the field that broke it, with a
@@ -54,6 +57,12 @@ type Mount struct {
 	Source string
 	Target string
 	Other  []string
+}
+
+// HostPaths identifies the pool user. An empty RuntimeDir means no XDG runtime directory.
+type HostPaths struct {
+	Home       string
+	RuntimeDir string
 }
 
 // Settings holds the parsed devcontainer fields the policy reads.
@@ -86,11 +95,12 @@ type Settings struct {
 	ForwardPorts []any
 	// ResolvePath, when set, catches symlinks to the daemon socket. Pass filepath.EvalSymlinks.
 	ResolvePath func(string) (string, error)
+	HostPaths   *HostPaths
 }
 
 // Check returns a *Refusal for the first forbidden setting, or nil.
 func Check(s Settings) error {
-	c := collector{resolve: s.ResolvePath}
+	c := collector{resolve: s.ResolvePath, host: s.HostPaths}
 	c.fields(s)
 	c.hostSide(s)
 	c.mounts(s)
@@ -110,6 +120,7 @@ func Check(s Settings) error {
 type collector struct {
 	found   []Refusal
 	resolve func(string) (string, error)
+	host    *HostPaths
 }
 
 func (c *collector) add(reason Reason, field string) {

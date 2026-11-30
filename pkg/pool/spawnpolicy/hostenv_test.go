@@ -163,3 +163,11 @@ func TestHostEnvRefusalNeverEchoesValues(t *testing.T) {
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), leakProbe)
 }
+
+func TestCheckRawRefusesCyclicValues(t *testing.T) {
+	doc := make(map[string]any)
+	doc["cycle"] = []any{doc}
+	var refusal *Refusal
+	require.ErrorAs(t, CheckRaw(doc), &refusal)
+	assert.Equal(t, ReasonConfigDepth, refusal.Reason)
+}
