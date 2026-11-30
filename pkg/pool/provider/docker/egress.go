@@ -24,8 +24,6 @@ const (
 	flagEnv          = "--env"
 	flagSecurityOpt  = "--security-opt"
 	sidecarRoleLabel = provider.LabelRole + "=" + provider.RoleSidecar
-	envAllProxy      = "ALL_PROXY"
-	envAllProxyLower = "all_proxy"
 	workspaceImage   = "devsy.sh/pool-workspace-image"
 )
 
@@ -179,7 +177,7 @@ func (p *Provider) sidecarCreateArgs(
 		"internal", "egress-proxy", "--config", configTarget), nil
 }
 
-var sidecarProxyVars = []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", envAllProxy, "FTP_PROXY"}
+var sidecarProxyVars = provider.WorkspaceProxyNames()
 
 func (p *Provider) sidecarUser() (string, error) {
 	uid, gid := p.egressIdentity()
@@ -234,12 +232,22 @@ func egressContainerCreateArgs(
 }
 
 func workspaceProxyEnv(addr netip.Addr) []string {
-	proxy := "http://" + bindAddress(addr)
-	return []string{
-		"HTTP_PROXY=" + proxy, "HTTPS_PROXY=" + proxy,
-		"http_proxy=" + proxy, "https_proxy=" + proxy,
-		"NO_PROXY=127.0.0.1,localhost,::1", "no_proxy=127.0.0.1,localhost,::1",
-		envAllProxy, envAllProxyLower, "FTP_PROXY", "ftp_proxy",
+	var env []string
+	for _, name := range provider.WorkspaceProxyNames() {
+		suffix := proxyEnvValue(name, addr)
+		env = append(env, name+suffix, strings.ToLower(name)+suffix)
+	}
+	return env
+}
+
+func proxyEnvValue(name string, addr netip.Addr) string {
+	switch name {
+	case provider.HTTPProxy, provider.HTTPSProxy:
+		return "=http://" + bindAddress(addr)
+	case provider.NoProxy:
+		return "=127.0.0.1,localhost,::1"
+	default:
+		return ""
 	}
 }
 

@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -146,8 +147,12 @@ func TestPoolLockAndSocket(t *testing.T) {
 	stop, result := f.start(t, ShutdownGrace)
 	conn := f.connect(t)
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(testWait)))
-	_, err = conn.Read(make([]byte, 1))
-	require.ErrorIs(t, err, io.EOF)
+	_, err = io.WriteString(conn, pingJSON+"\n"+pingJSON+"\n")
+	require.NoError(t, err)
+	reply, err := io.ReadAll(conn)
+	require.NoError(t, err)
+	require.Equal(t, 1, bytes.Count(reply, []byte("\n")))
+	require.True(t, bytes.HasSuffix(reply, []byte("\n")))
 	requireMode(t, f.layout.SocketPath(), 0o600)
 	requireMode(t, f.layout.Dir(), 0o700)
 	calls := f.b.Calls()

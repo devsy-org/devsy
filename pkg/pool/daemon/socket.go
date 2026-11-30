@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"syscall"
+	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
 	"github.com/devsy-org/devsy/pkg/pool/engine"
@@ -34,12 +36,28 @@ func listen(lock *session.Lock, path string) (net.Listener, error) {
 	return channel.Listen(path)
 }
 
-func dispatch(ctx context.Context, conn net.Conn, eng *engine.Engine, handle Handler) {
-	if handle == nil || ctx.Err() != nil {
+const maxConnections = 64
+
+type connectionSlots chan struct{}
+
+func (slots connectionSlots) dispatch(
+	ctx context.Context,
+	conn net.Conn,
+	eng *engine.Engine,
+	handle Handler,
+) {
+	select {
+	case slots <- struct{}{}:
+		go func() {
+			defer func() { <-slots }()
+			defer func() { _ = conn.Close() }()
+			if ctx.Err() == nil && handle != nil {
+				handle(ctx, conn, eng)
+			}
+		}()
+	default:
 		_ = conn.Close()
-		return
 	}
-	handle(ctx, conn, eng)
 }
 
 func accept(ctx context.Context, ln net.Listener, eng *engine.Engine, handle Handler) error {
@@ -48,15 +66,45 @@ func accept(ctx context.Context, ln net.Listener, eng *engine.Engine, handle Han
 	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
 	defer stop()
 	defer func() { _ = ln.Close() }()
+	slots := make(connectionSlots, maxConnections)
+	var delay time.Duration
 	for ctx.Err() == nil {
 		conn, err := ln.Accept()
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
+		if err == nil {
+			delay = 0
+			slots.dispatch(ctx, conn, eng, handle)
+			continue
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		if !retryAccept(err) {
 			return fmt.Errorf("accept pool connection: %w", err)
 		}
-		go dispatch(ctx, conn, eng, handle)
+		delay = min(max(2*delay, 5*time.Millisecond), 100*time.Millisecond)
+		waitAccept(ctx, delay)
 	}
 	return nil
+}
+
+func retryAccept(err error) bool {
+	if errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) ||
+		errors.Is(err, syscall.ECONNABORTED) {
+		return true
+	}
+	var network interface {
+		error
+		Timeout() bool
+		Temporary() bool
+	}
+	return errors.As(err, &network) && (network.Timeout() || network.Temporary())
+}
+
+func waitAccept(ctx context.Context, delay time.Duration) {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	}
 }
