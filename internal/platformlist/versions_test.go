@@ -13,6 +13,7 @@ const (
 	v1210      = "1.2.10"
 	v123       = "1.2.3"
 	v201       = "2.0.1"
+	v200Prefix = "v2.0.0"
 )
 
 type fakeVersion string
@@ -55,7 +56,7 @@ func (s *versionsSuite) TestGetLatestVersion() {
 		{name: "empty", versions: nil, want: ""},
 		{name: "single", versions: fakeVersions{v100}, want: v100},
 		{name: "highest wins", versions: fakeVersions{"1.2.0", "1.10.0", "1.9.9"}, want: "1.10.0"},
-		{name: "v prefix", versions: fakeVersions{v100Prefix, "v2.0.0"}, want: "v2.0.0"},
+		{name: "v prefix", versions: fakeVersions{v100Prefix, v200Prefix}, want: v200Prefix},
 		{name: "invalid skipped", versions: fakeVersions{"nope", v100, ""}, want: v100},
 		{name: "all invalid", versions: fakeVersions{"nope", "1.0"}, want: ""},
 		{
@@ -95,6 +96,14 @@ func (s *versionsSuite) TestGetLatestMatchedVersion() {
 			s.Equal(tt.wantMatched, versionOf(matched))
 		})
 	}
+}
+
+func (s *versionsSuite) TestGetLatestMatchedVersionTrimsCandidatePrefix() {
+	versions := fakeVersions{"v1.2.3", "v1.2.10", v200Prefix}
+	latest, matched, err := GetLatestMatchedVersion(versions, "1.2.x")
+	s.Require().NoError(err)
+	s.Equal(v200Prefix, versionOf(latest))
+	s.Equal("v1.2.10", versionOf(matched))
 }
 
 func (s *versionsSuite) TestGetLatestMatchedVersionRejectsBadPatterns() {
