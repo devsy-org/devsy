@@ -16,6 +16,7 @@ const (
 	defaultNeedsEnv = "NEEDS_JSON"
 	changesJob      = "changes"
 	goOutput        = "go"
+	modeOutput      = "mode"
 	resultSuccess   = "success"
 	resultSkipped   = "skipped"
 	outputTrue      = "true"
@@ -230,7 +231,12 @@ func matrixSkipAllowed(needs map[string]neededJob, name string, goChanged bool) 
 	if !valid {
 		return false
 	}
-	return !goChanged || empty
+	if empty {
+		return true
+	}
+	// A pull request runs the suites its pinned plan selected, whatever the
+	// live Go filter says now, so a skip of a non-empty matrix is a failure.
+	return !goChanged && needs[changesJob].Outputs[modeOutput] != selectionModePR
 }
 
 func emptyMatrixOutput(value string) (bool, bool) {
