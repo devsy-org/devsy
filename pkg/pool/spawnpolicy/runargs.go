@@ -60,7 +60,7 @@ func parseShort(t string) (name, value string) {
 }
 
 var shortNames = map[byte]string{
-	'v': flagVolume, 'p': "publish", 'm': "memory", 'u': "user", 'w': "workdir",
+	'v': flagVolume, 'p': "publish", 'm': flagMemory, 'u': "user", 'w': "workdir",
 }
 
 // kind is the explicit allow list. Anything not named here is refused.
@@ -73,9 +73,8 @@ func (f flag) kind() kind {
 		return kindBool
 	case flagVolume, flagMount, flagSecurityOpt:
 		return kindChecked
-	case "shm-size", "memory", "memory-swap", "memory-reservation", "cpus", "cpu-shares",
-		"cpuset-cpus", "pids-limit", "ulimit", "user", "workdir", "hostname",
-		"stop-timeout", "stop-signal", "platform":
+	case "shm-size", flagMemory, "memory-swap", "memory-reservation", "cpus", "pids-limit",
+		"user", "workdir", "hostname", "stop-signal", "platform":
 		return kindValue
 	}
 	return kindDeny
@@ -127,6 +126,8 @@ func (c *collector) runArgs(args []string) {
 		case kindValue:
 			if f.fill(args, &i); !f.hasValue {
 				c.add(ReasonRunArg, field)
+			} else {
+				c.limit(f, field)
 			}
 		case kindChecked:
 			f.fill(args, &i)
