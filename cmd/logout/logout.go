@@ -56,7 +56,7 @@ func newLogoutCmd(c *Cmd) *cobra.Command {
 			"A login that the gateway already ended or that has expired is removed " +
 			"without an error. If the gateway cannot be reached or asks you to wait, " +
 			"the stored logins are kept so you can run the command again.\n\n" +
-			"With --local the stored logins are removed without contacting the gateway. " +
+			"--local removes the stored credential without contacting the gateway. " +
 			"The server sessions are not ended and may stay valid until they expire, up to " +
 			"24 hours. Use it when the gateway is unreachable or gone.",
 		Example: `  devsy logout
@@ -102,11 +102,14 @@ func (c *Cmd) runLocal() error {
 	if err := c.deleteLocal(); err != nil {
 		return err
 	}
-	if len(stored.Logins) == 0 && !stored.Unreadable {
+	switch {
+	case len(stored.Logins) > 0 || stored.Unreadable:
+		_, _ = fmt.Fprintln(c.Out, localMessage(len(stored.Logins)))
+	case stored.KeychainUnreadable:
+		_, _ = fmt.Fprintln(c.Out, "No stored login found. The OS keychain could not be read.")
+	default:
 		_, _ = fmt.Fprintln(c.Out, "Not logged in.")
-		return nil
 	}
-	_, _ = fmt.Fprintln(c.Out, localMessage(len(stored.Logins)))
 	return nil
 }
 

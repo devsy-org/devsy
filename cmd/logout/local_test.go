@@ -73,6 +73,7 @@ func (s *LogoutSuite) TestLocalRemovesEveryStoredLogin() {
 	s.Equal(1, s.store.deleteCall)
 	s.Contains(s.out.String(), "Removed the stored logins without contacting the gateway.")
 	s.Contains(s.out.String(), "server sessions were not ended")
+	s.Contains(s.out.String(), "(up to 24 hours)")
 }
 
 func (s *LogoutSuite) TestLocalWithNothingStoredSaysNotLoggedIn() {
@@ -132,7 +133,7 @@ func (s *LogoutSuite) TestCommandNamesTheLocalFlag() {
 	flag := cmd.Flags().Lookup("local")
 	s.Require().NotNil(flag)
 	s.Equal("false", flag.DefValue)
-	s.Contains(cmd.Long, "--local")
+	s.Contains(cmd.Long, "--local removes the stored credential without contacting the gateway.")
 	s.Contains(cmd.Long, "24 hours")
 	s.Contains(cmd.Example, "devsy logout --local")
 }
@@ -154,6 +155,62 @@ func (s *LogoutSuite) TestLocalFlagOnTheCommandRemovesTheLoginWithoutAnyRequest(
 
 // requireKeychainWarningOnce checks the exact line and that it prints once.
 func (s *LogoutSuite) requireKeychainWarningOnce() {
-	line := "warning: " + credstore.KeychainUnreadableWarning + "\n"
-	s.Equal(1, strings.Count(s.errOut.String(), line))
+	want := "warning: " + credstore.KeychainUnreadableWarning
+	count := 0
+	for line := range strings.SplitSeq(s.errOut.String(), "\n") {
+		if line == want {
+			count++
+		}
+	}
+	s.Equal(1, count)
+}
+
+func (s *LogoutSuite) TestLocalWithAnUnreadableKeychainAndNoLoginDoesNotClaimNotLoggedIn() {
+	s.store.stored = credstore.Stored{KeychainUnreadable: true}
+	s.store.deleteErr = credstore.ErrUnconfirmed
+	s.localCmd()
+
+	s.Require().NoError(s.cmd.Run(context.Background()))
+
+	s.Equal("No stored login found. The OS keychain could not be read.\n", s.out.String())
+	s.requireKeychainWarningOnce()
+	s.Contains(s.errOut.String(), "could not confirm removal from the OS keychain")
+}
+
+func (s *LogoutSuite) TestLocalRemovesAnUnreadableEntryAndSaysSo() {
+	s.store.stored = credstore.Stored{Unreadable: true}
+	s.localCmd()
+
+	s.Require().NoError(s.cmd.Run(context.Background()))
+
+	s.Equal(1, s.store.deleteCall)
+	s.Contains(s.errOut.String(), "a stored login is unreadable")
+	s.Contains(s.out.String(), "Removed the stored login without contacting the gateway.")
+	s.NotContains(s.out.String(), "Not logged in.")
+}
+
+func (s *LogoutSuite) TestLocalOutputNeverShowsTheStoredURL() {
+	const nameCanary, wordCanary = "canary-user-7c", "canary-pass-8d"
+	s.login().GatewayURL = "https://" + nameCanary + ":" + wordCanary + "@gateway.example:8443/" +
+		urlProbe + "?token=" + urlProbe + "#" + urlProbe
+	s.localCmd()
+
+	s.Require().NoError(s.cmd.Run(context.Background()))
+
+	for _, canary := range []string{nameCanary, wordCanary, urlProbe, leakProbe} {
+		s.NotContains(s.out.String(), canary)
+		s.NotContains(s.errOut.String(), canary)
+	}
+}
+
+func (s *LogoutSuite) TestLocalWithALoginAndAnUnreadableKeychainReportsTheRemoval() {
+	s.store.stored.KeychainUnreadable = true
+	s.localCmd()
+
+	s.Require().NoError(s.cmd.Run(context.Background()))
+
+	s.Equal(1, s.store.deleteCall)
+	s.Contains(s.out.String(), "Removed the stored login without contacting the gateway.")
+	s.NotContains(s.out.String(), "No stored login found")
+	s.requireKeychainWarningOnce()
 }
