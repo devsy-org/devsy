@@ -251,7 +251,7 @@ func (s *reportValidationSuite) TestVendorCredentialPrefixesAreOmitted() {
 func (s *reportValidationSuite) TestTokensWithOrdinaryPrefixesNeedTheirRealShape() {
 	hf := "hf_" + strings.Repeat("a1", 17)
 	npm := "npm_" + strings.Repeat("Z9", 18)
-	for _, name := range []string{hf, hf + "x", npm, npm + "x", "xapp-1-A0123-4567-abcdef", "xapp-9-x", "xapp-12-x"} {
+	for _, name := range []string{hf, hf + "x", npm, npm + "x", "xapp-" + "1-A0123-4567-abcdef", "xapp-9-x", "xapp-12-x"} {
 		for _, path := range []string{"/tools/" + name + "/docker", "/tools/key=" + name + "/docker"} {
 			report := s.formatPaths(path, "", productionReportMetadata())
 

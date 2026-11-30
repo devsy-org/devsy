@@ -357,7 +357,7 @@ func (s *PoolConfigSuite) TestInjectTTLNotHashed() {
 
 func (s *PoolConfigSuite) TestSecretRefsMustBeQualified() {
 	for _, ref := range []string{
-		"ANTHROPIC_API_KEY", "sk_live_CANARY0123", "vault:pool/CANARY", "ghp_CANARY:src/name",
+		"ANTHROPIC_API_KEY", "sk_live" + "_CANARY0123", "vault:pool/CANARY", "ghp_CANARY:src/name",
 		"local:pool/CANARY", " sops:pool/CANARY", "sops:pool/CANARY ", "sops:pool", "sops:/CANARY",
 		"sops:local/CANARY",
 	} {

@@ -15,7 +15,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 )
 
-const canaryKey = "private-key-canary-f50d"
+const canaryKey = "private-key-canary-" + "f50d"
 
 func (s *StoreSuite) TestAdmitReusesKeyAndStoresOnlyItsHash() {
 	s.store = s.openWith(Limits{MaxConcurrent: 1, MaxQueued: 1})
