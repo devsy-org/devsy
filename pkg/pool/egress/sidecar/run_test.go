@@ -77,9 +77,10 @@ type pool struct {
 }
 
 type sidecarRun struct {
-	cancel context.CancelFunc
-	done   chan error
-	addr   chan net.Addr
+	cancel   context.CancelFunc
+	done     chan error
+	addr     chan net.Addr
+	recorder egress.Recorder
 }
 
 func (s *RunSuite) TestADecisionReachesThePoolAfterTheReadyLine() {
@@ -87,6 +88,7 @@ func (s *RunSuite) TestADecisionReachesThePoolAfterTheReadyLine() {
 	run := s.startSidecar(s.config(p.path), Options{})
 	addr := s.proxyAddr(run)
 	s.waitReady(p)
+	s.waitSenderHealthy(run.recorder)
 
 	resp := s.connect(addr, "127.0.0.1:9")
 	s.Equal(http.StatusForbidden, resp.StatusCode)
@@ -217,6 +219,7 @@ func (s *RunSuite) TestStopDrainsADecisionInFlightBeforeTheChannelCloses() {
 	run := s.startSidecar(s.config(p.path), opts)
 	addr := s.proxyAddr(run)
 	s.waitReady(p)
+	s.waitSenderHealthy(run.recorder)
 
 	go func() {
 		conn, err := net.DialTimeout("tcp", addr, waitFor)
@@ -263,6 +266,7 @@ func (s *RunSuite) TestStopInterruptsTheChannelWhenADecisionOutlastsTheGrace() {
 	run := s.startSidecar(s.config(p.path), opts)
 	addr := s.proxyAddr(run)
 	s.waitReady(p)
+	s.waitSenderHealthy(run.recorder)
 
 	go func() {
 		conn, err := net.DialTimeout("tcp", addr, waitFor)
@@ -356,6 +360,14 @@ func (s *RunSuite) startPool() *pool {
 
 func (s *RunSuite) startSidecar(cfg Config, opts Options) *sidecarRun {
 	run := &sidecarRun{done: make(chan error, 1), addr: make(chan net.Addr, 1)}
+	wrap := opts.WrapRecorder
+	opts.WrapRecorder = func(r egress.Recorder) egress.Recorder {
+		run.recorder = r // Published by Listening's send after assembly.
+		if wrap != nil {
+			return wrap(r)
+		}
+		return r
+	}
 	opts.Listening = func(a net.Addr) { run.addr <- a }
 	ctx, cancel := context.WithCancel(context.Background())
 	run.cancel = cancel
@@ -399,4 +411,12 @@ func (s *RunSuite) waitReady(p *pool) {
 	case <-time.After(waitFor):
 		s.FailNow("pool never got the ready line")
 	}
+}
+
+func (s *RunSuite) waitSenderHealthy(recorder egress.Recorder) {
+	s.T().Helper()
+	sender, ok := recorder.(*channel.Sender)
+	s.Require().True(ok, "expected the sidecar's event sender")
+	// The pool can read the ready line before the sender marks itself healthy.
+	s.Require().Eventually(sender.Healthy, waitFor, waitTick, "sender never became healthy")
 }

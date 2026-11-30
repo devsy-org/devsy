@@ -875,11 +875,13 @@ func (s *ProxySuite) TestAnAllowedTunnelNamesItsRule() {
 const unavailableBody = "egress audit unavailable for session " + testSession + "\n"
 
 func (s *ProxySuite) TestAnUnhealthyProxyRefusesEveryNewRequestWithAFixed503() {
+	const ipAuthority = "127.0.0.1:443"
 	var healthy atomic.Bool
 	env := startProxy(s, envCfg{healthy: healthy.Load})
 	for _, raw := range []string{
 		connectLine(tunnelAuth),
 		connectLine("evil.example.org:443"),
+		connectLine(ipAuthority),
 		connectLine("bad..host:443"),
 		"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n",
 	} {
@@ -894,10 +896,13 @@ func (s *ProxySuite) TestAnUnhealthyProxyRefusesEveryNewRequestWithAFixed503() {
 	s.Empty(allowed)
 
 	healthy.Store(true)
-	resp, body := doRequest(s, env, connectLine("evil.example.org:443"))
-	s.Equal(http.StatusForbidden, resp.StatusCode)
-	s.Equal(denyBody, body)
-	expectDenials(s, env, NotAllowed)
+	for _, authority := range []string{"evil.example.org:443", ipAuthority} {
+		resp, body := doRequest(s, env, connectLine(authority))
+		s.Equal(http.StatusForbidden, resp.StatusCode, authority)
+		s.Equal(denyBody, body, authority)
+	}
+	expectDenials(s, env, NotAllowed, IPLiteral)
+	s.Empty(env.dialed.all(), "refused CONNECTs must not dial")
 }
 
 // countingUpstream accepts connections and counts every byte they send. The

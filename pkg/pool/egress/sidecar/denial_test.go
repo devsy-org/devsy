@@ -28,6 +28,7 @@ func (s *RunSuite) TestRunReportsRefusedCONNECTsToTheSessionSocket() {
 	run := s.startSidecar(cfg, Options{})
 	addr := s.proxyAddr(run)
 	s.waitReady(p)
+	s.waitSenderHealthy(run.recorder)
 
 	s.assertRefusedConnect(addr, loopback.Addr().String(), cfg.SessionID)
 	const unlisted = "unlisted.example.com"
