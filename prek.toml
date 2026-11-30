@@ -115,14 +115,14 @@ rev = "v2.13.2"
 hooks = [
   {
     id = "golangci-lint",
-    language_version = "1.26.9",
+    language_version = "1.27.4",
     entry = "hack/precommit/golangci-lint-changed.sh",
     pass_filenames = true,
     args = ["--timeout=10m"]
   },
   {
     id = "golangci-lint-fmt",
-    language_version = "1.26.9",
+    language_version = "1.27.4",
     pass_filenames = true
   }
 ]

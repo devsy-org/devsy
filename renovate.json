@@ -69,17 +69,9 @@
       "matchDatasources": ["github-tags"],
       "matchPackageNames": ["golang/go"],
       "matchFileNames": ["mise.toml"],
-      "allowedVersions": "<1.27.0",
+      "allowedVersions": "<1.28.0",
       "automerge": false,
-      "description": "keep the mise Go toolchain on the Go 1.26 major line"
-    },
-    {
-      "matchManagers": ["gomod"],
-      "matchPackageNames": ["github.com/goreleaser/goreleaser/v2"],
-      "matchFileNames": ["go.mod"],
-      "allowedVersions": "<2.18.0",
-      "automerge": false,
-      "description": "keep GoReleaser compatible with the pinned Go 1.26 toolchain"
+      "description": "keep the mise Go toolchain on the Go 1.27 major line"
     },
 
     {
