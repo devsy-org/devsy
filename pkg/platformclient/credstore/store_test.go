@@ -90,8 +90,8 @@ func (s *StoreSuite) TestSaveUsesKeychain() {
 	s.NoFileExists(s.file())
 	got, err := s.store().Load()
 	s.Require().NoError(err)
-	s.Equal(s.cred.Token, got.Token)
-	s.Equal(s.cred.GatewayURL, got.GatewayURL)
+	s.True(s.cred.Token.Equal(got.Token))
+	s.True(s.cred.GatewayURL.Equal(got.GatewayURL))
 	s.Equal(s.cred.UserID, got.UserID)
 	s.True(got.ExpiresAt.Equal(s.cred.ExpiresAt))
 }
@@ -529,7 +529,7 @@ func (s *StoreSuite) TestSaveFallsBackWhenValueIsTooLargeForKeychain() {
 	s.False(s.fake.has)
 	got, err := s.store().Load()
 	s.Require().NoError(err)
-	s.Equal(s.cred.Token, got.Token)
+	s.True(s.cred.Token.Equal(got.Token))
 }
 
 func (s *StoreSuite) TestDeleteRemovesStaleTemporaryFiles() {

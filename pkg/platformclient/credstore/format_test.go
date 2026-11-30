@@ -43,16 +43,15 @@ func formattedOutputs(value any) map[string]string {
 	var text, jsonOut bytes.Buffer
 	slog.New(slog.NewTextHandler(&text, nil)).Info("login", "credential", value)
 	slog.New(slog.NewJSONHandler(&jsonOut, nil)).Info("login", "credential", value)
-	return map[string]string{
-		"%v":     fmt.Sprintf("%v", value),
+	outputs := map[string]string{
 		"Sprint": fmt.Sprint(value),
-		"%+v":    fmt.Sprintf("%+v", value),
-		"%#v":    fmt.Sprintf("%#v", value),
-		"%s":     fmt.Sprintf("%s", value), //nolint:gocritic // the verb is the case under test
-		"%q":     fmt.Sprintf("%q", value),
 		"slog":   text.String(),
 		"json":   jsonOut.String(),
 	}
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q"} {
+		outputs[verb] = fmt.Sprintf(verb, value)
+	}
+	return outputs
 }
 
 func requireNoSecrets(t *testing.T, outputs map[string]string, label string) {
@@ -217,4 +216,26 @@ func TestEncodingACredentialNeverCarriesTheRawValues(t *testing.T) {
 	text, err = NewGatewayURL(canaryURL()).MarshalText()
 	require.NoError(t, err)
 	require.Equal(t, "https://gateway.example:8443", string(text))
+}
+
+func TestDirectStringCallsHideTheValues(t *testing.T) {
+	secret, url := NewSecret(formatToken), NewGatewayURL(canaryURL())
+
+	require.Equal(t, secretPlaceholder, secret.String())
+	require.Equal(t, secretPlaceholder, secret.GoString())
+	require.Equal(t, "https://gateway.example:8443", url.String())
+	require.Equal(t, "https://gateway.example:8443", url.GoString())
+	require.Equal(t, slog.StringValue(secretPlaceholder), secret.LogValue())
+	require.Equal(t, slog.StringValue("https://gateway.example:8443"), url.LogValue())
+}
+
+func TestCredentialLogValueOfAPointerHasNoToken(t *testing.T) {
+	cred := formatCredential(canaryURL())
+	value := cred.LogValue()
+
+	require.Equal(t, slog.KindGroup, value.Kind())
+	for _, attr := range value.Group() {
+		require.NotContains(t, attr.Key, "token")
+		require.NotContains(t, attr.Value.Resolve().String(), formatToken)
+	}
 }
