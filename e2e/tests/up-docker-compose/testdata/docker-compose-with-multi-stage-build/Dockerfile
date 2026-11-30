@@ -1,6 +1,8 @@
 FROM ghcr.io/devsy-org/test-images/go:1 AS base
 
-RUN apt-get update && apt-get install -y vim
+RUN apt_opts='-o Acquire::Retries=1 -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10' \
+    && apt-get $apt_opts update \
+    && apt-get $apt_opts install -y vim
 
 FROM base
 
