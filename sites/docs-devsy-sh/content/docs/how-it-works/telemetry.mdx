@@ -72,6 +72,6 @@ Every desktop event carries the app version, the OS name and the CPU architectur
 - Update events: `update_check`, update availability and download events, which include the new version, and update errors, which include the error type.
 - Workspace actions: create, start, stop, rebuild, reset, rename, edit, delete and set IDE. Depending on the action, they carry the provider name, the IDE, a keyed hash of the workspace ID or source, and where the action started. They never carry the workspace name.
 - Provider, secret and environment variable actions: no action-specific properties.
-- Interface events: session start and end, and engagement events such as opening a terminal or an IDE, changing a setting or switching context. Only session end carries the session length.
+- Interface events: `session_start`, `session_end`, `page_view` and `engagement`. `page_view` is sent on every route change with the route, where IDs are replaced (such as `/workspaces/:id`), and the name of the screen. Engagement events name a feature: opening a terminal, opening an IDE, changing a setting or switching context. They carry the terminal type (`shell` or `ssh`), the IDE name or the key of the setting that changed. Only `session_end` carries the session length.
 
 The desktop app does not pin its fields with a test. Interface event names can be 1 to 64 characters long. The app considers the first 20 extra properties, keeps keys 1 to 64 characters long, and cuts string values to 256 characters. Treat this list as what the app sends today, not as a limit.
