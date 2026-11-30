@@ -4,11 +4,13 @@ package engine
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
+	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
@@ -57,4 +59,57 @@ func (s *EngineSuite) TestSpawnDeadlineEndsAndReclaimsWithoutRunningJob() {
 		s.Equal(session.StateDeleted, adm.Session.State)
 		s.Empty(f.provider.Snapshot())
 	})
+}
+
+const runInterruptCase = "interrupt"
+
+func (s *EngineSuite) TestPoolReclaimsAfterExecStopsWaiting() {
+	for _, label := range []string{"cancel", "timeout", runInterruptCase} {
+		s.Run(label, func() {
+			s.SetupTest()
+			s.checkExecReclaim(label)
+		})
+	}
+}
+
+func (s *EngineSuite) checkExecReclaim(mode string) {
+	f := s.setupRun()
+	ctx, cancel := context.WithCancel(s.T().Context())
+	defer cancel()
+	var states []session.State
+	f.provider.SetHook(func(_ context.Context, call providertest.Call) {
+		if call.Method == providertest.MethodReclaim {
+			s.True(f.provider.Started(testPool, call.Session))
+			s.Equal(session.StateReclaiming, s.load(call.Session).State)
+		}
+	})
+	adm, err := f.eng.RunObserved(
+		ctx,
+		runKey,
+		func(_ context.Context, id string) (JobResult, error) {
+			switch mode {
+			case "timeout":
+				return JobResult{TimedOut: true}, nil
+			case runInterruptCase:
+				_, err := f.eng.Interrupt(ctx, id)
+				s.Require().NoError(err)
+			default:
+				cancel()
+			}
+			return JobResult{}, ctx.Err()
+		},
+		func(adm session.Admission, _ bool) { states = append(states, adm.Session.State) },
+	)
+	if mode == runInterruptCase {
+		s.ErrorIs(err, ErrNotEndable)
+		adm.Session = s.load(adm.Session.ID)
+	} else {
+		s.Contains(states, session.StateReclaiming)
+	}
+	s.Equal(session.StateDeleted, adm.Session.State)
+	s.False(f.provider.Started(testPool, adm.Session.ID))
+	s.Empty(f.provider.Snapshot())
+	s.True(slices.ContainsFunc(f.provider.Calls(), func(call providertest.Call) bool {
+		return call.Method == providertest.MethodReclaim
+	}))
 }
