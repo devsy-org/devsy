@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"time"
 )
 
@@ -40,10 +41,20 @@ var ErrKeychainUnreadable = fmt.Errorf(
 	"%w: could not read the OS keychain; unlock it or log in again", ErrNotLoggedIn,
 )
 
+// orgIDPattern is the set of characters an organization ID may have. The ID is
+// meant for request paths, so slashes, dots alone, escapes and whitespace stay out.
+var orgIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+
+// ValidOrgID reports whether id is safe to store and to place in a request path.
+func ValidOrgID(id string) bool {
+	return id != "." && id != ".." && orgIDPattern.MatchString(id)
+}
+
 var (
-	errUnreadable  = errors.New("stored gateway credential is unreadable")
-	errStale       = errors.New("could not replace the session token held in the OS keychain")
-	errStillStored = errors.New("could not remove the session token from the OS keychain")
+	errInvalidOrgID = errors.New("organization ID is not valid")
+	errUnreadable   = errors.New("stored gateway credential is unreadable")
+	errStale        = errors.New("could not replace the session token held in the OS keychain")
+	errStillStored  = errors.New("could not remove the session token from the OS keychain")
 )
 
 // Credential is the login for one gateway.
@@ -87,6 +98,9 @@ func (c Credential) Expired(now time.Time) bool { return !now.Before(c.ExpiresAt
 func (c Credential) validate() error {
 	if c.GatewayURL == "" || c.Token == "" || c.ExpiresAt.IsZero() {
 		return errors.New("incomplete gateway credential")
+	}
+	if c.OrgID != "" && !ValidOrgID(c.OrgID) {
+		return errInvalidOrgID
 	}
 	return nil
 }

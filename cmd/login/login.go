@@ -59,7 +59,8 @@ func NewLoginCmd() *cobra.Command {
 			"never stored. Run devsy logout to end the session.",
 		Example: `  devsy login https://gateway.example.com
   devsy login https://gateway.example.com --org "Acme Labs"`,
-		Args: cobra.ExactArgs(1),
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
 		RunE: func(cobraCmd *cobra.Command, args []string) error {
 			c.In = cobraCmd.InOrStdin()
 			c.Out = cobraCmd.OutOrStdout()

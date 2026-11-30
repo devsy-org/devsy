@@ -307,6 +307,65 @@ func (s *StoreSuite) TestOrgIDRoundTripsThroughKeychainAndFile() {
 	s.Equal("org-2", got.OrgID)
 }
 
+var badOrgIDs = []string{
+	".", "..", "../admin", "a/b", "x?y=1#z", "%2e%2e%2f", "a b", `a\b`,
+	"https://evil.test/", "o\x1b[2J", "caf\u00e9", "a\n", strings.Repeat("x", 129),
+}
+
+func TestValidOrgIDFollowsTheAllowlist(t *testing.T) {
+	for _, id := range []string{
+		"0b6c9a5e-2f4d-4c3a-9d1e-7a8b9c0d1e2f", "acme-labs_1.x", "A", "..a", "a..",
+		strings.Repeat("x", 128),
+	} {
+		if !ValidOrgID(id) {
+			t.Errorf("ValidOrgID(%q) = false, want true", id)
+		}
+	}
+	for _, id := range append([]string{""}, badOrgIDs...) {
+		if ValidOrgID(id) {
+			t.Errorf("ValidOrgID(%q) = true, want false", id)
+		}
+	}
+}
+
+func (s *StoreSuite) TestSaveRefusesAnOrgIDOutsideTheAllowlist() {
+	for _, id := range badOrgIDs {
+		s.cred.OrgID = id
+
+		_, err := s.store().Save(s.cred)
+
+		s.Require().ErrorIs(err, errInvalidOrgID, id)
+		s.NotContains(err.Error(), id)
+		s.False(s.fake.has, id)
+		s.NoFileExists(s.file(), id)
+	}
+}
+
+func (s *StoreSuite) TestLoadRefusesAStoredOrgIDOutsideTheAllowlist() {
+	for _, id := range badOrgIDs {
+		data, err := json.Marshal(map[string]string{
+			"gatewayUrl": testGateway, "token": canary, "orgId": id,
+			"expiresAt": "2030-01-02T03:04:05Z", "savedAt": "2029-01-01T00:00:00Z",
+		})
+		s.Require().NoError(err)
+		s.fake.value, s.fake.has, s.fake.getErr = string(data), true, nil
+
+		_, fromKeychain := s.store().Load()
+
+		s.Require().ErrorIs(fromKeychain, errUnreadable, id)
+		s.NotContains(fromKeychain.Error(), id)
+
+		s.fake.has, s.fake.getErr = false, errors.New("no secret service")
+		_ = os.Remove(s.file())
+		s.Require().NoError(os.WriteFile(s.file(), data, 0o600))
+
+		_, fromFile := s.store().Load()
+
+		s.Require().ErrorIs(fromFile, errUnreadable, id)
+		s.NotContains(fromFile.Error(), id)
+	}
+}
+
 func (s *StoreSuite) TestSaveOmitsAnEmptyOrgID() {
 	s.fake.setErr = errors.New("no secret service")
 	_, err := s.store().Save(s.cred)

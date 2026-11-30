@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/platformclient/credstore"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -313,24 +314,77 @@ func (s *LoginSuite) TestMalformedLoginResponseIsNotRepeated() {
 	s.requireNoSecrets(err)
 }
 
-func (s *LoginSuite) TestOrgListsWithAnUnusableIDAreRefusedAndEndTheNewSession() {
-	long := strings.Repeat("x", 200)
-	for name, orgs := range map[string]string{
-		"duplicate": `{"orgs":[{"id":"o1","name":"A","role":"r"},{"id":"o1","name":"B","role":"r"}]}`,
-		"long":      `{"orgs":[{"id":"` + long + `","name":"A","role":"r"}]}`,
-		"empty":     `{"orgs":[{"id":"","name":"A","role":"r"}]}`,
-		"control":   `{"orgs":[{"id":"o\u001b[2J","name":"A","role":"r"}]}`,
-	} {
+func orgsBody(t *testing.T, ids ...string) string {
+	t.Helper()
+	orgs := make([]map[string]string, 0, len(ids))
+	for _, id := range ids {
+		orgs = append(orgs, map[string]string{"id": id, "name": "Acme", "role": "r"})
+	}
+	body, err := json.Marshal(map[string]any{"orgs": orgs})
+	require.NoError(t, err)
+	return string(body)
+}
+
+func (s *LoginSuite) TestOrgIDsOutsideTheAllowlistAreRefusedAndEndTheNewSession() {
+	bad := []string{
+		"", ".", "..", "../admin", "a/b", "x?y=1#z", "%2e%2e%2f", "a b", `a\b`,
+		"https://evil.test/", "o\x1b[2J", "caf\u00e9", "a\n", strings.Repeat("x", 129),
+	}
+	for _, id := range bad {
 		s.store.saved, s.gateway.logoutTokens = nil, nil
-		s.gateway.orgs = orgs
+		s.gateway.orgs = orgsBody(s.T(), id)
 		s.cmd.In = strings.NewReader(userEmail + "\n" + probeSecret + "\n")
 
 		err := s.run()
 
-		s.Require().ErrorContains(err, "invalid organization list", name)
-		s.Empty(s.store.saved, name)
-		s.Equal([]string{"Bearer " + probeSession}, s.gateway.logoutTokens, name)
+		s.Require().ErrorContains(err, "invalid organization list", id)
+		if id != "" {
+			s.NotContains(err.Error(), id)
+		}
+		s.Empty(s.store.saved, id)
+		s.Equal([]string{"Bearer " + probeSession}, s.gateway.logoutTokens, id)
 	}
+}
+
+func (s *LoginSuite) TestRepeatedOrgIDsAreRefusedAndEndTheNewSession() {
+	s.gateway.orgs = orgsBody(s.T(), "o1", "o1")
+
+	err := s.run()
+
+	s.Require().ErrorContains(err, "invalid organization list")
+	s.Empty(s.store.saved)
+	s.Equal([]string{"Bearer " + probeSession}, s.gateway.logoutTokens)
+}
+
+func (s *LoginSuite) TestOrgIDsInsideTheAllowlistAreStored() {
+	good := []string{
+		"0b6c9a5e-2f4d-4c3a-9d1e-7a8b9c0d1e2f", "acme-labs_1.x", "A", "..a", "a..", "x.y",
+		strings.Repeat("x", 128),
+	}
+	for _, id := range good {
+		s.store.saved = nil
+		s.gateway.orgs = orgsBody(s.T(), id)
+		s.cmd.In = strings.NewReader(userEmail + "\n" + probeSecret + "\n")
+
+		s.Require().NoError(s.run(), id)
+
+		s.Require().Len(s.store.saved, 1, id)
+		s.Equal(id, s.store.saved[0].OrgID)
+	}
+}
+
+func (s *LoginSuite) TestFailuresDoNotPrintTheUsageBlock() {
+	var out, errOut bytes.Buffer
+	loginCmd := NewLoginCmd()
+	loginCmd.SetIn(strings.NewReader(""))
+	loginCmd.SetOut(&out)
+	loginCmd.SetErr(&errOut)
+	loginCmd.SetArgs([]string{s.server.URL})
+
+	err := loginCmd.Execute()
+
+	s.Require().Error(err)
+	s.NotContains(out.String()+errOut.String(), "Usage:")
 }
 
 func (s *LoginSuite) TestPasswordIsReadWithoutEchoWhenInputIsATerminal() {

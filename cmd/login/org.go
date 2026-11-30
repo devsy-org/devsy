@@ -4,14 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
-	"unicode"
 
 	"github.com/devsy-org/devsy/cmd/internal/gatewayerr"
 	"github.com/devsy-org/devsy/pkg/platformclient"
+	"github.com/devsy-org/devsy/pkg/platformclient/credstore"
 )
-
-const maxOrgIDLength = 128
 
 // orgChoice is the result of resolving the organization at login. selected is
 // nil when none was chosen.
@@ -47,13 +44,12 @@ func (c *Cmd) chooseOrg(
 	return choice, nil
 }
 
-// validateOrgs refuses IDs that cannot be stored or told apart. The text of a
-// bad ID is not repeated.
+// validateOrgs refuses IDs that cannot be stored or told apart. An ID is kept
+// only if it passes credstore.ValidOrgID. The text of a bad ID is not repeated.
 func validateOrgs(orgs []platformclient.Org) error {
 	seen := make(map[string]bool, len(orgs))
 	for _, org := range orgs {
-		if org.ID == "" || len(org.ID) > maxOrgIDLength || seen[org.ID] ||
-			strings.ContainsFunc(org.ID, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		if !credstore.ValidOrgID(org.ID) || seen[org.ID] {
 			return errors.New("the gateway returned an invalid organization list")
 		}
 		seen[org.ID] = true
