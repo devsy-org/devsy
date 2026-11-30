@@ -147,6 +147,7 @@ func (s *LoginSuite) TestTypedPasswordNeverAppearsOnTheTerminalOrInOutputOrLogs(
 		s.T().Fatal("login did not finish")
 	}
 	s.flushScreen(lt)
+	s.server.Close()
 	s.Equal(probeSecret, s.gateway.loginBodies[0]["password"])
 	s.Contains(lt.screen.String(), "Password: ")
 	s.NotContains(lt.screen.String(), probeSecret)
