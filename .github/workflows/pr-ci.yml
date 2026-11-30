@@ -13,29 +13,67 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * *'
   pull_request:
 
+# Pull requests cancel superseded runs of the same PR. Pushes to main share one
+# group without cancelling: a run that has started always finishes, and a newer
+# push replaces a run that is still waiting. The next run after a replaced one
+# tests in full (`changes`), and `ensure-tip` covers a replaced newest commit.
+# Reruns, scheduled and manual runs get their own group so they are never
+# replaced. The pr-, main- and run- prefixes keep a numeric branch name from
+# matching a run ID.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.run_attempt == 1 && github.event_name == 'pull_request' && format('pr-{0}', github.head_ref) || github.run_attempt == 1 && github.event_name == 'push' && format('main-{0}', github.ref_name) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The pipe makes the go command fall back to a direct fetch on any proxy error.
+# With a comma it only falls back on 404 or 410, so a proxy.golang.org stream
+# error (INTERNAL_ERROR) fails the job.
+env:
+  GOPROXY: https://proxy.golang.org|direct
 
 jobs:
   changes:
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
-      go: ${{ github.event_name != 'pull_request' || steps.filter.outputs.full == 'true' || steps.filter.outputs.go == 'true' }}
-      agent_skill: ${{ github.event_name != 'pull_request' || steps.filter.outputs.full == 'true' || steps.filter.outputs.agent_skill == 'true' }}
-      licenses: ${{ github.event_name != 'pull_request' || steps.filter.outputs.full == 'true' || steps.filter.outputs.licenses == 'true' }}
-      gh_credentials: ${{ github.event_name != 'pull_request' || steps.filter.outputs.full == 'true' || steps.filter.outputs.gh_credentials == 'true' }}
-      provider_update: ${{ github.event_name != 'pull_request' || steps.filter.outputs.full == 'true' || steps.filter.outputs.provider_update == 'true' }}
-      shared_logging: ${{ github.event_name != 'pull_request' || steps.filter.outputs.shared_logging == 'true' }}
+      go: ${{ (github.event_name != 'pull_request' && steps.scope.outputs.light != 'true') || steps.filter.outputs.full == 'true' || steps.filter.outputs.go == 'true' }}
+      agent_skill: ${{ (github.event_name != 'pull_request' && steps.scope.outputs.light != 'true') || steps.filter.outputs.full == 'true' || steps.filter.outputs.agent_skill == 'true' }}
+      licenses: ${{ (github.event_name != 'pull_request' && steps.scope.outputs.light != 'true') || steps.filter.outputs.full == 'true' || steps.filter.outputs.licenses == 'true' }}
+      gh_credentials: ${{ (github.event_name != 'pull_request' && steps.scope.outputs.light != 'true') || steps.filter.outputs.full == 'true' || steps.filter.outputs.gh_credentials == 'true' }}
+      provider_update: ${{ (github.event_name != 'pull_request' && steps.scope.outputs.light != 'true') || steps.filter.outputs.full == 'true' || steps.filter.outputs.provider_update == 'true' }}
+      pool_docker: ${{ (github.event_name != 'pull_request' && steps.scope.outputs.light != 'true') || steps.filter.outputs.full == 'true' || steps.filter.outputs.pool_docker == 'true' }}
+      shared_logging: ${{ (github.event_name != 'pull_request' && steps.scope.outputs.light != 'true') || steps.filter.outputs.shared_logging == 'true' }}
       mode: ${{ github.event_name == 'pull_request' && 'pr' || 'full' }}
       changed_files: ${{ steps.filter.outputs.all_files || '[]' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # Only a push to main can skip the heavy jobs, and only when the previous
+      # main commit had a finished run. Scheduled and manual runs never skip,
+      # and a failed or missing result here means a full run.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        id: scope_go
+        if: github.event_name == 'push' && !github.event.forced
+        continue-on-error: true
+        with:
+          go-version-file: go.mod
+
+      - name: decide whether this push needs the Go, e2e and microsandbox jobs
+        id: scope
+        if: github.event_name == 'push' && !github.event.forced && steps.scope_go.outcome == 'success'
+        continue-on-error: true
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: go run ./hack/ci scope --before "$BEFORE_SHA" --sha "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
         if: github.event_name == 'pull_request'
@@ -68,6 +106,13 @@ jobs:
               - 'go.mod'
               - '.github/workflows/pr-ci.yml'
               - '.golangci.yaml'
+            pool_docker:
+              - 'main.go'
+              - 'cmd/**'
+              - 'pkg/pool/**'
+              - 'pkg/telemetry/**'
+              - 'hack/ci/**'
+              - '.github/workflows/pr-ci.yml'
             agent_skill:
               - '.agents/skills/devsy/**'
               - 'hack/validate_agent_skill/**'
@@ -112,6 +157,33 @@ jobs:
             all:
               - '**'
 
+  # GitHub does not promise that a waiting main run is replaced in push order,
+  # so an older push can replace the newest commit's run. Every main run that
+  # starts makes sure the tip has one. A failure here leaves things as they were.
+  ensure-tip:
+    name: Main Tip Run
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+
+      - name: start a run for main's tip when this push's run replaced it
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.sha }}
+        run: go run ./hack/ci ensure-tip --sha "$HEAD_SHA"
+
   plan:
     name: Plan
     needs: [changes]
@@ -151,8 +223,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+        with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
 
       - run: SKIP=golangci-lint prek run --all-files
+
+  # Left out of ci-success needs until it has run for a week without false positives.
+  mask-scan:
+    name: Mask Scan
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: devsy-org/ci/mask-scan@1225bd8960ff7eac8e7d6eafbb55073551c853c7
 
   agent-skill:
     name: Agent Skill
@@ -225,30 +315,57 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || '' }}
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}
           persist-credentials: ${{ github.event_name != 'pull_request' }}
 
       - uses: ./.github/actions/relocate-tmp
 
       - name: setup Go
+        id: go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version-file: go.mod
+          cache: false
+
+      - name: locate Go caches
+        id: gocache
+        run: |
+          {
+            echo "build=$(go env GOCACHE)"
+            echo "mod=$(go env GOMODCACHE)"
+            echo "week=$(date -u +%G-W%V)"
+          } >> "$GITHUB_OUTPUT"
+
+      # The shared setup-go key is saved first by small jobs, so it holds almost
+      # nothing. The Linux unit cache has every module lint loads.
+      - name: restore unit test Go caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.gocache.outputs.build }}
+            ${{ steps.gocache.outputs.mod }}
+          key: go-unit-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ steps.gocache.outputs.week }}
+          restore-keys: |
+            go-unit-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            go-unit-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
 
       - name: Generate complete pull request lint patch
         id: lint-patch
         if: github.event_name == 'pull_request'
         run: go run ./hack/ci lint-patch >> "$GITHUB_OUTPUT"
 
+      # The action only builds a diff for pull requests and pushes, so scheduled
+      # and manual runs would report the whole baseline. Every other event lints
+      # what the checked-out commit changed.
       - name: golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           version: v2.14.0
-          only-new-issues: ${{ github.event_name != 'pull_request' }}
-          args: ${{ steps.lint-patch.outputs.args }}
+          only-new-issues: false
+          args: ${{ github.event_name == 'pull_request' && steps.lint-patch.outputs.args || '--new-from-rev=HEAD~1' }}
 
-  # Native host tests: they execute the real `gh` CLI and, on macOS, the native
-  # keyring, so they run per host OS outside the unit tier's package list.
+  # Native host tests: they execute the real `gh` CLI, so they run per host OS
+  # outside the unit tier's package list. macOS runs them in its unit job.
   github-credential-host-tests:
     name: GitHub Credential Host Tests (${{ matrix.runner }})
     needs: [changes]
@@ -256,7 +373,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-latest, macos-latest, windows-latest]
+        runner: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.runner }}
     # Cold Windows runs compile with -race and download modules before the
     # post-job cache save, which alone can exceed 4 minutes.
@@ -265,10 +382,33 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/host-features
       - uses: ./.github/actions/relocate-tmp
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - name: setup Go
+        id: go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version-file: go.mod
+          cache: false
+      - name: locate Go caches
+        id: gocache
+        shell: bash
+        run: |
+          {
+            echo "build=$(go env GOCACHE)"
+            echo "mod=$(go env GOMODCACHE)"
+            echo "week=$(date -u +%G-W%V)"
+          } >> "$GITHUB_OUTPUT"
+      - name: restore unit test Go caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.gocache.outputs.build }}
+            ${{ steps.gocache.outputs.mod }}
+          key: go-unit-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ steps.gocache.outputs.week }}
+          restore-keys: |
+            go-unit-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            go-unit-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
       - name: record native host and available CLI versions
         run: |
           go env GOOS GOARCH
@@ -276,7 +416,7 @@ jobs:
       - name: execute native credential discovery and process-bound regressions
         env:
           DEVSY_TEST_REAL_GH: "1"
-          DEVSY_TEST_NATIVE_KEYRING: ${{ runner.os == 'macOS' && '1' || '0' }}
+          DEVSY_TEST_NATIVE_KEYRING: "0"
         run: >-
           go test -race -count=1 -v -timeout 5m ./pkg/ghcredentials
           -run '^(TestNative.*|TestHostLookupEnvironmentAndGuestEnvironmentAreIndependent|TestRegisteredGuestDeclinesAmbiguousKeyringResult)$'
@@ -300,19 +440,135 @@ jobs:
     timeout-minutes: ${{ matrix.timeout_minutes }}
     permissions:
       contents: read
+    env:
+      NATIVE_CREDENTIAL_TESTS: ${{ matrix.os == 'darwin' && needs.changes.outputs.gh_credentials == 'true' }}
+      DEVSY_POOL_DOCKER: ${{ matrix.os == 'linux' && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/host-features
 
       - uses: ./.github/actions/relocate-tmp
 
       - name: setup Go
+        id: go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version-file: go.mod
+          cache: false
 
-      - name: run unit tests
+      - name: locate Go caches
+        id: gocache
         shell: bash
-        run: go run ./hack/ci unit
+        run: |
+          {
+            echo "build=$(go env GOCACHE)"
+            echo "mod=$(go env GOMODCACHE)"
+            echo "week=$(date -u +%G-W%V)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: restore Go caches
+        id: gocache-restore
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.gocache.outputs.build }}
+            ${{ steps.gocache.outputs.mod }}
+          key: go-unit-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ steps.gocache.outputs.week }}
+          restore-keys: |
+            go-unit-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            go-unit-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
+            go-unit-partial-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
+
+      - name: run unit tests (race detector ${{ matrix.race && 'on' || 'off' }})
+        shell: bash
+        timeout-minutes: ${{ matrix.test_timeout_minutes }}
+        env:
+          RACE: ${{ matrix.race }}
+          RACE_REASON: ${{ matrix.race_reason }}
+          RUNNER: ${{ matrix.runner }}
+        run: |
+          echo "::notice title=Unit Tests ($RUNNER)::$RACE_REASON"
+          go run ./hack/ci unit --race="$RACE"
+
+      # macOS runners are scarce, so the native credential host tests share
+      # this job instead of queueing for a second macOS runner.
+      - name: record native host and available CLI versions
+        if: ${{ !cancelled() && steps.gocache.outcome == 'success' && env.NATIVE_CREDENTIAL_TESTS == 'true' }}
+        run: |
+          go env GOOS GOARCH
+          gh --version
+
+      - name: execute native credential discovery and process-bound regressions
+        if: ${{ !cancelled() && steps.gocache.outcome == 'success' && env.NATIVE_CREDENTIAL_TESTS == 'true' }}
+        timeout-minutes: 8
+        env:
+          DEVSY_TEST_REAL_GH: "1"
+          DEVSY_TEST_NATIVE_KEYRING: "1"
+        run: >-
+          go test -race -count=1 -v -timeout 5m ./pkg/ghcredentials
+          -run '^(TestNative.*|TestHostLookupEnvironmentAndGuestEnvironmentAreIndependent|TestRegisteredGuestDeclinesAmbiguousKeyringResult)$'
+
+      - name: test strict fixture report validation
+        if: ${{ !cancelled() && steps.gocache.outcome == 'success' && env.NATIVE_CREDENTIAL_TESTS == 'true' }}
+        timeout-minutes: 3
+        run: go test -race -count=1 -v ./e2e/framework/ghfixture
+
+      - name: test native credential service boundaries
+        if: ${{ !cancelled() && steps.gocache.outcome == 'success' && env.NATIVE_CREDENTIAL_TESTS == 'true' }}
+        timeout-minutes: 5
+        run: >-
+          go test -race -count=1 -v -timeout 2m ./pkg/tunnel ./pkg/credentials
+          -run '^(TestCredentials.*Host.*|TestOptionalGitHubService.*|TestServicesStartup.*)$'
+
+      - name: save Go caches
+        if: success() && github.ref == 'refs/heads/main' && steps.gocache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.gocache.outputs.build }}
+            ${{ steps.gocache.outputs.mod }}
+          key: ${{ steps.gocache-restore.outputs.cache-primary-key }}
+
+      - name: save partial Go caches
+        if: (failure() || cancelled()) && github.ref == 'refs/heads/main' && steps.gocache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.gocache.outputs.build }}
+            ${{ steps.gocache.outputs.mod }}
+          key: go-unit-partial-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ github.run_id }}
+
+  pool-docker:
+    name: Pool Docker Egress
+    needs: [changes]
+    if: needs.changes.outputs.pool_docker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      DEVSY_POOL_DOCKER: '1'
+      DEVSY_POOL_REQUIRE_NATIVE: '1'
+      DEVSY_POOL_SIDECAR_IMAGE: devsy-pool-sidecar:ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+      - name: Build local sidecar
+        run: |
+          build="$(mktemp -d)"
+          trap 'rm -f "$build/devsy"; rmdir "$build"' EXIT
+          CGO_ENABLED=0 go build -tags netgo,osusergo -ldflags="-s -w" -o "$build/devsy" .
+          printf 'FROM scratch\nCOPY devsy /devsy\nENV PATH=/\n' |
+            docker build --tag "$DEVSY_POOL_SIDECAR_IMAGE" --file - "$build"
+      - name: Start DNS packet capture
+        run: go run ./hack/ci pool-dns start
+      - name: Test Docker isolation and CONNECT
+        run: go test ./pkg/pool/provider/docker -run 'TestRealInternalGatewayIsolation|TestRealEgress' -count=1 -v
+      - name: Verify DNS packet capture
+        if: always()
+        run: go run ./hack/ci pool-dns verify
 
   provider-update-windows:
     name: Provider Update Tests (windows-latest)
@@ -321,17 +577,77 @@ jobs:
     runs-on: windows-latest
     # Allow cold Go compilation and the post-job cache save to complete.
     timeout-minutes: 30
+    env:
+      GOTRACEBACK: wer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: setup Go
+        id: go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version-file: go.mod
+          cache: false
+
+      - name: locate Go caches
+        id: gocache
+        shell: bash
+        run: |
+          {
+            echo "build=$(go env GOCACHE)"
+            echo "mod=$(go env GOMODCACHE)"
+            echo "week=$(date -u +%G-W%V)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: restore unit test Go caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.gocache.outputs.build }}
+            ${{ steps.gocache.outputs.mod }}
+          key: go-unit-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ steps.gocache.outputs.week }}
+          restore-keys: |
+            go-unit-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            go-unit-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
+
+      - uses: ./.github/actions/host-features
+
+      - name: record Go version
+        shell: pwsh
+        run: go version
+
+      - name: enable Windows Error Reporting dumps for test binaries
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'provider-update-dumps'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $wer = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting'
+          New-ItemProperty -Force -Path $wer -Name Disabled -PropertyType DWord -Value 0 | Out-Null
+          New-ItemProperty -Force -Path $wer -Name DontShowUI -PropertyType DWord -Value 1 | Out-Null
+          $key = "$wer\LocalDumps"
+          New-Item -Force -Path $key | Out-Null
+          New-ItemProperty -Force -Path $key -Name DumpFolder -PropertyType ExpandString -Value $dir | Out-Null
+          New-ItemProperty -Force -Path $key -Name DumpType -PropertyType DWord -Value 2 | Out-Null
+          New-ItemProperty -Force -Path $key -Name DumpCount -PropertyType DWord -Value 5 | Out-Null
 
       - name: run provider update tests and require Windows coverage
         shell: pwsh
+        # Keeps the exact test executables that ran so dumps can be symbolized.
+        env:
+          GOFLAGS: -o=${{ runner.temp }}/provider-update-dumps/
         run: go run ./hack/provider_update_ci --artifacts-dir "$env:RUNNER_TEMP"
+
+      # A crash followed by a passing retry still leaves its dump, so the
+      # upload depends on dumps existing, not on the job result.
+      - name: check for crash dumps
+        id: dumps
+        if: always()
+        shell: pwsh
+        run: |
+          $dumps = @(Get-ChildItem -Path (Join-Path $env:RUNNER_TEMP 'provider-update-dumps') -Filter *.dmp -ErrorAction SilentlyContinue)
+          "Crash dumps: $($dumps.Count)"
+          $dumps | ForEach-Object { "$($_.Name) $($_.Length)" }
+          "found=$($dumps.Count -gt 0)".ToLower() >> $env:GITHUB_OUTPUT
 
       - name: upload provider update test JSON on failure
         if: failure()
@@ -343,8 +659,19 @@ jobs:
             ${{ runner.temp }}/provider-update-windows.exitcode
           if-no-files-found: ignore
 
+      - name: upload crash dumps, test binaries and test JSON
+        if: always() && steps.dumps.outputs.found == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: provider-update-windows-crash-dumps-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/provider-update-dumps
+            ${{ runner.temp }}/provider-update-windows.jsonl
+          retention-days: 7
+          if-no-files-found: ignore
+
   build-cli:
-    name: Build CLI Binary on ${{ matrix.runner }}
+    name: Build CLI Binary for ${{ matrix.os }}
     needs: [changes, plan]
     if: needs.changes.outputs.go == 'true' && needs.plan.outputs.build != '{"include":[]}'
     strategy:
@@ -354,62 +681,55 @@ jobs:
     timeout-minutes: ${{ matrix.job_timeout_minutes || 20 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/host-features
 
       - uses: ./.github/actions/relocate-tmp
 
+      # A restored cache costs more than it saves here: Windows restore takes
+      # about 3 min and goreleaser builds are no faster with it.
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version-file: go.mod
-
-      - name: get operating system lowercase
-        id: os
-        shell: bash
-        run: |
-          OS=$(echo "${{ runner.os }}" | tr '[:upper:]' '[:lower:]')
-          if [ "$OS" == "macos" ]; then
-            OS="darwin"
-          fi
-          echo "runner_os=$OS" >> "$GITHUB_OUTPUT"
+          cache: false
 
       - name: build CI helpers
-        if: runner.os == 'Linux' || runner.os == 'Windows'
+        if: matrix.os != 'darwin'
         shell: bash
         env:
           CGO_ENABLED: 0
+          GOOS: ${{ matrix.os }}
         run: |
-          OUT_DIR="${{ runner.temp }}"
           SUFFIX=""
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            OUT_DIR="${OUT_DIR//\\//}"
+          if [ "$GOOS" = "windows" ]; then
             SUFFIX=".exe"
           fi
-          go build -trimpath -o "$OUT_DIR/devsy-ci-podman$SUFFIX" ./hack/podman_ci
-          go build -trimpath -o "$OUT_DIR/devsy-ci-tool$SUFFIX" ./hack/ci
-          go build -trimpath -o "$OUT_DIR/devsy-ci-e2e$SUFFIX" ./e2e/cmd/devsy-ci
+          go build -trimpath -o "$RUNNER_TEMP/devsy-ci-podman$SUFFIX" ./hack/podman_ci
+          go build -trimpath -o "$RUNNER_TEMP/devsy-ci-tool$SUFFIX" ./hack/ci
+          go build -trimpath -o "$RUNNER_TEMP/devsy-ci-e2e$SUFFIX" ./e2e/cmd/devsy-ci
 
       - name: upload Podman CI helper
-        if: runner.os == 'Linux' || runner.os == 'Windows'
+        if: matrix.os != 'darwin'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: devsy-ci-podman-${{ steps.os.outputs.runner_os }}
+          name: devsy-ci-podman-${{ matrix.os }}
           path: ${{ runner.temp }}/devsy-ci-podman*
 
       - name: upload E2E runtime helper
-        if: runner.os == 'Windows'
+        if: matrix.os == 'windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: devsy-ci-e2e-${{ steps.os.outputs.runner_os }}
+          name: devsy-ci-e2e-${{ matrix.os }}
           path: ${{ runner.temp }}/devsy-ci-e2e*
 
       - name: upload CI tool
-        if: runner.os == 'Linux' || runner.os == 'Windows'
+        if: matrix.os != 'darwin'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: devsy-ci-tool-${{ steps.os.outputs.runner_os }}
+          name: devsy-ci-tool-${{ matrix.os }}
           path: ${{ runner.temp }}/devsy-ci-tool*
 
       - name: disk usage before Linux snapshot
-        if: runner.os == 'Linux'
+        if: matrix.os == 'linux'
         run: |
           df -h /tmp "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
           du -sh "$(go env GOCACHE)" "$(go env GOMODCACHE)"
@@ -419,48 +739,48 @@ jobs:
           distribution: goreleaser
           version: "~> v2"
           args: >-
-            build --id devsy-${{ steps.os.outputs.runner_os }} --snapshot
-            ${{ runner.os == 'Linux' && '--parallelism=1' || '' }}
+            build --id devsy-${{ matrix.os }} --snapshot
+            ${{ matrix.os == 'linux' && '--parallelism=1' || '' }}
         env:
           DEVSY_CLI_VERSION: v0.0.0
 
       - name: disk usage after Linux snapshot
-        if: always() && runner.os == 'Linux'
+        if: always() && matrix.os == 'linux'
         run: |
           df -h /tmp "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
           du -sh "$(go env GOCACHE)" "$(go env GOMODCACHE)"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: devsy-${{ steps.os.outputs.runner_os }}
-          path: dist/devsy-${{ steps.os.outputs.runner_os }}_*/devsy-${{ steps.os.outputs.runner_os }}-*
+          name: devsy-${{ matrix.os }}
+          path: dist/devsy-${{ matrix.os }}_*/devsy-${{ matrix.os }}-*
 
       - name: build MicroSandbox CI helper
-        if: runner.os == 'Linux' && matrix.build_microsandbox
+        if: matrix.os == 'linux' && matrix.build_microsandbox
         env:
           CGO_ENABLED: 0
         run: go build -trimpath -o "${RUNNER_TEMP}/devsy-ci-microsandbox" ./hack/microsandbox
 
       - name: build pinned runtime performance tools
-        if: runner.os == 'Linux' && matrix.build_microsandbox
+        if: matrix.os == 'linux' && matrix.build_microsandbox
         run: '"${RUNNER_TEMP}/devsy-ci-microsandbox" build-performance-tools --output-dir "${RUNNER_TEMP}/runtime-performance-tools"'
 
       - name: upload runtime performance tools
-        if: runner.os == 'Linux' && matrix.build_microsandbox
+        if: matrix.os == 'linux' && matrix.build_microsandbox
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: runtime-performance-tools-linux
           path: ${{ runner.temp }}/runtime-performance-tools/
 
       - name: upload MicroSandbox CI helper
-        if: runner.os == 'Linux' && matrix.build_microsandbox
+        if: matrix.os == 'linux' && matrix.build_microsandbox
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: devsy-ci-microsandbox-linux
           path: ${{ runner.temp }}/devsy-ci-microsandbox
 
       - name: build Linux GitHub credential fixtures
-        if: runner.os == 'Linux'
+        if: matrix.os == 'linux'
         shell: bash
         env:
           CGO_ENABLED: 0
@@ -470,30 +790,31 @@ jobs:
           done
 
       - name: upload Linux GitHub credential fixtures
-        if: runner.os == 'Linux'
+        if: matrix.os == 'linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ghfixture-linux
           path: ${{ runner.temp }}/ghfixture-linux-*
 
       - name: build e2e test binary
-        if: matrix.runner == 'ubuntu-latest' || matrix.runner == 'windows-latest'
+        if: matrix.os != 'darwin'
         shell: bash
         working-directory: ./e2e
         env:
           CGO_ENABLED: 0
+          GOOS: ${{ matrix.os }}
         run: |
           OUT="e2e.test"
-          if [ "${{ runner.os }}" == "Windows" ]; then
+          if [ "$GOOS" = "windows" ]; then
             OUT="e2e.test.exe"
           fi
           go test -c -o "$OUT" ./
 
       - name: upload e2e test binary
-        if: matrix.runner == 'ubuntu-latest' || matrix.runner == 'windows-latest'
+        if: matrix.os != 'darwin'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: e2e-test-${{ steps.os.outputs.runner_os }}
+          name: e2e-test-${{ matrix.os }}
           path: ./e2e/e2e.test*
 
   licenses:
@@ -560,7 +881,15 @@ jobs:
           GH_USERNAME: ${{ github.repository_owner }}
           GH_ACCESS_TOKEN: ${{ github.token }}
           GH_CREDENTIAL_USERNAME: x-access-token
-        run: '"$CI_TOOL" e2e run --label "${{ matrix.name }}" --runner "${{ matrix.runner }}" --e2e-dir ./e2e'
+        run: |
+          export DEVSY_E2E_SENTINEL_FILE="${RUNNER_TEMP}/e2e-sentinels.jsonl"
+          (umask 077; : > "$DEVSY_E2E_SENTINEL_FILE")
+          set +e
+          "$CI_TOOL" e2e run --label "${{ matrix.name }}" --runner "${{ matrix.runner }}" --e2e-dir ./e2e 2>&1 | tee "${RUNNER_TEMP}/e2e-output.log"
+          status=("${PIPESTATUS[@]}")
+          "$CI_TOOL" e2e sentinel-check "$DEVSY_E2E_SENTINEL_FILE" "${RUNNER_TEMP}/e2e-output.log"
+          check=$?
+          (( status[0] == 0 && status[1] == 0 && check == 0 ))
 
   prepare-microsandbox-provider:
     name: Prepare MicroSandbox provider assets
@@ -617,6 +946,7 @@ jobs:
     if: needs.changes.outputs.go == 'true' && needs.plan.outputs.microsandbox != '{"include":[]}'
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.plan.outputs.microsandbox) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.job_timeout_minutes }}
@@ -712,7 +1042,15 @@ jobs:
           TEST_TIMEOUT: ${{ matrix.test_timeout }}
           DEVSY_REQUIRE_MICROSANDBOX: "true"
           DEVSY_E2E_PROVIDER_DOWNLOAD_CACHE: ${{ runner.temp }}/microsandbox-provider/cache
-        run: '"${RUNNER_TEMP}/devsy-ci-microsandbox" run --label "${{ matrix.name }}" --expected-count "${{ matrix.expected_spec_count }}" --provider-mode "${{ matrix.provider_mode }}"'
+        run: |
+          export DEVSY_E2E_SENTINEL_FILE="${RUNNER_TEMP}/e2e-sentinels.jsonl"
+          (umask 077; : > "$DEVSY_E2E_SENTINEL_FILE")
+          set +e
+          "${RUNNER_TEMP}/devsy-ci-microsandbox" run --label "${{ matrix.name }}" --expected-count "${{ matrix.expected_spec_count }}" --provider-mode "${{ matrix.provider_mode }}" 2>&1 | tee "${RUNNER_TEMP}/e2e-output.log"
+          status=("${PIPESTATUS[@]}")
+          "$CI_TOOL" e2e sentinel-check "$DEVSY_E2E_SENTINEL_FILE" "${RUNNER_TEMP}/e2e-output.log"
+          check=$?
+          (( status[0] == 0 && status[1] == 0 && check == 0 ))
 
       - name: upload MicroSandbox test evidence
         if: always()
@@ -754,6 +1092,7 @@ jobs:
           large-packages: false
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/host-features
 
       - name: install gnupg2
         if: matrix.os == 'linux'
@@ -962,7 +1301,10 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version-file: go.mod
+          cache: false
 
+      # Restoring the 2 GB unit cache takes about 5 min on Windows, longer
+      # than compiling the two WSLg test packages cold.
       - name: test real noninteractive WSLg discovery and Compose parity
         if: matrix.setup_docker_wsl
         shell: pwsh
@@ -1000,7 +1342,15 @@ jobs:
           GH_USERNAME: ${{ github.repository_owner }}
           GH_ACCESS_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           GH_CREDENTIAL_USERNAME: x-access-token
-        run: '"$CI_TOOL" e2e run --label "${{ matrix.name }}" --runner "${{ matrix.runner }}" --e2e-dir ./e2e'
+        run: |
+          export DEVSY_E2E_SENTINEL_FILE="${RUNNER_TEMP}/e2e-sentinels.jsonl"
+          (umask 077; : > "$DEVSY_E2E_SENTINEL_FILE")
+          set +e
+          "$CI_TOOL" e2e run --label "${{ matrix.name }}" --runner "${{ matrix.runner }}" --e2e-dir ./e2e 2>&1 | tee "${RUNNER_TEMP}/e2e-output.log"
+          status=("${PIPESTATUS[@]}")
+          "$CI_TOOL" e2e sentinel-check "$DEVSY_E2E_SENTINEL_FILE" "${RUNNER_TEMP}/e2e-output.log"
+          check=$?
+          (( status[0] == 0 && status[1] == 0 && check == 0 ))
 
       - name: tear down Docker WSL SSH fixture
         if: always() && matrix.setup_docker_wsl
@@ -1037,6 +1387,7 @@ jobs:
       - shared-logging
       - agent-skill
       - unit-tests
+      - pool-docker
       - github-credential-host-tests
       - provider-update-windows
       - licenses

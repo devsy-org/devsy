@@ -20,9 +20,12 @@ import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/ide"
 	cmdinternal "github.com/devsy-org/devsy/cmd/internal"
+	"github.com/devsy-org/devsy/cmd/login"
+	"github.com/devsy-org/devsy/cmd/logout"
 	"github.com/devsy-org/devsy/cmd/machine"
 	"github.com/devsy-org/devsy/cmd/mcp"
 	"github.com/devsy-org/devsy/cmd/platform"
+	poolcmd "github.com/devsy-org/devsy/cmd/pool"
 	"github.com/devsy-org/devsy/cmd/provider"
 	secretscmd "github.com/devsy-org/devsy/cmd/secrets"
 	snapshotcmd "github.com/devsy-org/devsy/cmd/snapshot"
@@ -38,6 +41,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/flatpak"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/pool/probe"
 	"github.com/devsy-org/devsy/pkg/secrets"
 	"github.com/devsy-org/devsy/pkg/telemetry"
 	"github.com/devsy-org/devsy/pkg/version"
@@ -161,6 +165,9 @@ func run() (code int) {
 
 	rootCmd, globalFlags := BuildRoot()
 	target := resolveTarget(rootCmd)
+	if isEgressProbe(target) {
+		return runEgressProbeCLI(rootCmd)
+	}
 	collector = telemetry.BootstrapCLI(target)
 	rootCmd.SetContext(telemetry.WithCollector(gocontext.Background(), collector))
 
@@ -189,6 +196,24 @@ func run() (code int) {
 		return exitCodeForError(err, machineMode)
 	}
 	return 0
+}
+
+// The workspace probe has no config and uses a plain stderr usage message.
+func isEgressProbe(target *cobra.Command) bool {
+	return target.Name() == probe.CommandName && topLevelCommand(target) == internalCommand
+}
+
+func runEgressProbeCLI(root *cobra.Command) int {
+	switch err := root.Execute(); {
+	case err == nil:
+		return exitcode.Success
+	case errors.Is(err, cmdinternal.ErrEgressProbeArgs):
+		_, _ = fmt.Fprintln(root.ErrOrStderr(), cmdinternal.ErrEgressProbeArgs)
+		return 2
+	default:
+		_, _ = fmt.Fprintln(root.ErrOrStderr(), "egress probe could not write a report")
+		return exitcode.Failure
+	}
 }
 
 func resolveTarget(rootCmd *cobra.Command) *cobra.Command {
@@ -410,8 +435,11 @@ func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags)
 		envcmd.NewEnvCmd(globalFlags),
 		feature.NewFeatureCmd(globalFlags),
 		ide.NewIDECmd(globalFlags),
+		login.NewLoginCmd(),
+		logout.NewLogoutCmd(),
 		machine.NewMachineCmd(globalFlags),
 		mcp.NewMCPCmd(globalFlags),
+		poolcmd.NewPoolCmd(globalFlags),
 		provider.NewProviderCmd(globalFlags),
 		secretscmd.NewSecretsCmd(globalFlags),
 		snapshotcmd.NewSnapshotCmd(globalFlags),

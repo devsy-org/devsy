@@ -28,11 +28,29 @@ import (
 	"mvdan.cc/sh/v3/interp"
 )
 
+const providerExecutableHelperEnv = "DEVSY_CLIENT_TEST_HELPER_PROCESS"
+
 func TestMain(m *testing.M) {
-	if len(os.Args) == 11 && os.Args[1] == "internal" && os.Args[2] == "provider-shell" {
+	if len(os.Args) >= 11 && os.Args[1] == "internal" && os.Args[2] == "provider-shell" {
 		os.Exit(runProviderShellTestHelper(os.Args))
 	}
+	if os.Getenv(providerExecutableHelperEnv) == "1" {
+		_, _ = os.Stdout.WriteString("helper ran with " + os.Args[len(os.Args)-1])
+		os.Exit(0)
+	}
 	os.Exit(m.Run())
+}
+
+func providerShellTestExecutablePaths(extra []string) map[string]string {
+	paths := map[string]string{}
+	for i := 0; i+1 < len(extra); i += 2 {
+		if extra[i] != providerShellExecutablePathFlag {
+			return nil
+		}
+		name, path, _ := strings.Cut(extra[i+1], "=")
+		paths[name] = path
+	}
+	return paths
 }
 
 func runProviderShellTestHelper(args []string) int {
@@ -50,6 +68,7 @@ func runProviderShellTestHelper(args []string) int {
 	defer cleanup()
 	err = shell.RunProviderShell(context.Background(), shell.ProviderShellInvocation{
 		ScriptPath: args[4], ForcePath: args[6], AckPath: args[8], ParentPID: parentPID,
+		ExecutablePaths: providerShellTestExecutablePaths(args[11:]),
 	})
 	if err == nil {
 		return 0
@@ -298,6 +317,11 @@ func testTransportCancellationHelper(behavior, marker string) {
 	}
 }
 
+var testProviderCancelTiming = providerCancelTiming{
+	grace:        300 * time.Millisecond,
+	forceAckWait: 3 * time.Second,
+}
+
 func cancelHelperOptions(behavior string) RunCommandOptions {
 	binary, err := os.Executable()
 	if err != nil {
@@ -319,16 +343,13 @@ func TestProviderCancellationCooperatesAndCleansUp(t *testing.T) {
 	opts := cancelHelperOptions("acknowledge")
 	opts.Environ = append(opts.Environ, "DEVSY_CANCEL_ACK_PATH="+ack)
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	ready := make(chan struct{})
 	opts.Stdout = &readyWriter{ready: ready}
 	opts.RawStdout = true
 	finished := make(chan error, 1)
 	go func() { finished <- RunCommand(ctx, opts) }()
-	select {
-	case <-ready:
-	case <-time.After(5 * time.Second):
-		t.Fatal("provider did not start")
-	}
+	requireProviderStarted(t, ready, finished, "provider")
 	cancel()
 	select {
 	case err := <-finished:
@@ -337,6 +358,26 @@ func TestProviderCancellationCooperatesAndCleansUp(t *testing.T) {
 		t.Fatal("provider did not acknowledge cancellation")
 	}
 	requireTestAcknowledgement(t, ack)
+}
+
+const helperStartGuard = time.Minute
+
+func requireProviderStarted(
+	t *testing.T,
+	ready <-chan struct{},
+	finished <-chan error,
+	what string,
+) {
+	t.Helper()
+	guard := time.NewTimer(helperStartGuard)
+	defer guard.Stop()
+	select {
+	case <-ready:
+	case err := <-finished:
+		t.Fatalf("%s exited before it started: %v", what, err)
+	case <-guard.C:
+		t.Fatalf("%s sent no start signal within %s", what, helperStartGuard)
+	}
 }
 
 func requireTestAcknowledgement(t *testing.T, path string) {
@@ -361,26 +402,24 @@ func (w *readyWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func TestProviderCancellationForcedAfterProductionGrace(t *testing.T) {
+func TestProviderCancellationForcedAfterGrace(t *testing.T) {
 	opts := cancelHelperOptions("ignore")
+	opts.cancelTiming = testProviderCancelTiming
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	ready := make(chan struct{})
 	opts.Stdout = &readyWriter{ready: ready}
 	opts.RawStdout = true
 	finished := make(chan error, 1)
 	go func() { finished <- RunCommand(ctx, opts) }()
-	select {
-	case <-ready:
-	case <-time.After(5 * time.Second):
-		t.Fatal("provider did not start")
-	}
+	requireProviderStarted(t, ready, finished, "provider")
 	start := time.Now()
 	cancel()
 	select {
 	case err := <-finished:
 		require.ErrorIs(t, err, context.Canceled)
-		require.GreaterOrEqual(t, time.Since(start), providerCancellationGrace)
-	case <-time.After(providerCancellationGrace + 8*time.Second):
+		require.GreaterOrEqual(t, time.Since(start), testProviderCancelTiming.grace)
+	case <-time.After(testProviderCancelTiming.grace + 8*time.Second):
 		t.Fatal("owned provider process was not reaped")
 	}
 }
@@ -427,16 +466,13 @@ func TestProviderCancellationBlockedShellStdin(t *testing.T) {
 		Stdout:       output,
 		RawStdout:    true,
 		Cancellation: provider.ProviderCancellationFile,
+		cancelTiming: testProviderCancelTiming,
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	finished := make(chan error, 1)
 	go func() { finished <- RunCommand(ctx, opts) }()
-	select {
-	case <-output.ready:
-	case <-time.After(5 * time.Second):
-		t.Fatal("provider shell did not start")
-	}
+	requireProviderStarted(t, output.ready, finished, "provider shell")
 	marker := output.marker()
 	requirePrivateProviderScript(t, marker, privateCommand)
 
@@ -445,10 +481,10 @@ func TestProviderCancellationBlockedShellStdin(t *testing.T) {
 	select {
 	case err := <-finished:
 		require.ErrorIs(t, err, context.Canceled)
-		require.GreaterOrEqual(t, time.Since(start), providerCancellationGrace)
+		require.GreaterOrEqual(t, time.Since(start), testProviderCancelTiming.grace)
 		require.NotContains(t, err.Error(), privateCommand)
 		require.NotContains(t, err.Error(), marker)
-	case <-time.After(providerCancellationGrace + providerForceAckWait + 3*time.Second):
+	case <-time.After(testProviderCancelTiming.grace + testProviderCancelTiming.forceAckWait + 3*time.Second):
 		t.Fatal("provider shell remained blocked on stdin")
 	}
 	_, err = os.Stdin.Stat()
@@ -492,11 +528,12 @@ func TestProviderCancellationMissingForceAck(t *testing.T) {
 			ack:      filepath.Join(dir, "ack"),
 			ackToken: strings.Repeat("a", 64),
 		},
+		timing: providerCancelTiming{forceAckWait: 300 * time.Millisecond},
 	}
 	start := time.Now()
 	err := forceProviderExecution(context.Canceled, process)
 	require.ErrorContains(t, err, "provider force acknowledgement timed out")
-	require.GreaterOrEqual(t, time.Since(start), providerForceAckWait)
+	require.GreaterOrEqual(t, time.Since(start), process.timing.forceAckWait)
 	select {
 	case <-cancelled:
 	default:
@@ -640,11 +677,7 @@ func TestProviderCancellationPublicationFailureReapsProvider(t *testing.T) {
 			return &os.PathError{Op: "open", Path: marker, Err: os.ErrPermission}
 		})
 	}()
-	select {
-	case <-ready:
-	case <-time.After(5 * time.Second):
-		t.Fatal("provider did not start")
-	}
+	requireProviderStarted(t, ready, finished, "provider")
 	cancel()
 	select {
 	case err := <-finished:
@@ -758,6 +791,7 @@ func TestProviderCancellationShellCannotForgeAck(t *testing.T) {
 		Environ:      append(os.Environ(), "DEVSY_CANCEL_CHILD_PID_PATH="+pidPath),
 		Cancellation: provider.ProviderCancellationFile,
 		RawStdout:    true,
+		cancelTiming: testProviderCancelTiming,
 	}
 	ready := make(chan struct{})
 	opts.Stdout = &readyWriter{ready: ready}
@@ -765,17 +799,13 @@ func TestProviderCancellationShellCannotForgeAck(t *testing.T) {
 	defer cancel()
 	finished := make(chan error, 1)
 	go func() { finished <- RunCommand(ctx, opts) }()
-	select {
-	case <-ready:
-	case <-time.After(5 * time.Second):
-		t.Fatal("provider direct child did not start")
-	}
+	requireProviderStarted(t, ready, finished, "provider direct child")
 	start := time.Now()
 	cancel()
 	select {
 	case err := <-finished:
 		require.ErrorIs(t, err, context.Canceled)
-		require.GreaterOrEqual(t, time.Since(start), providerCancellationGrace)
+		require.GreaterOrEqual(t, time.Since(start), testProviderCancelTiming.grace)
 		require.NotContains(t, err.Error(), command)
 		require.NotContains(t, err.Error(), forged)
 		if err.Error() != context.Canceled.Error() {
@@ -793,7 +823,7 @@ func TestProviderCancellationShellCannotForgeAck(t *testing.T) {
 			require.NoError(t, findErr)
 			require.Error(t, child.Signal(syscall.Signal(0)))
 		}
-	case <-time.After(providerCancellationGrace + providerForceAckWait + 3*time.Second):
+	case <-time.After(testProviderCancelTiming.grace + testProviderCancelTiming.forceAckWait + 3*time.Second):
 		t.Fatal("provider helper did not reap its direct child or report unclean shutdown")
 	}
 }
@@ -1039,6 +1069,7 @@ func TestProviderCancellationOwnedOutputStopsAfterForcedCancellation(t *testing.
 	t.Setenv("DEVSY_CANCEL_HOLDER_PID_PATH", holderPath)
 	t.Cleanup(func() { cleanupTestCancellationOutputHolder(holderPath) })
 	opts := cancelHelperOptions("orphan-output")
+	opts.cancelTiming = testProviderCancelTiming
 	opts.Command = types.StrArray{
 		fmt.Sprintf("'%s' -test.run=^TestProviderCancellationHelper$", binary),
 	}
@@ -1051,16 +1082,12 @@ func TestProviderCancellationOwnedOutputStopsAfterForcedCancellation(t *testing.
 	defer cancel()
 	finished := make(chan error, 1)
 	go func() { finished <- RunCommand(ctx, opts) }()
-	select {
-	case <-ready:
-	case <-time.After(5 * time.Second):
-		t.Fatal("provider output holder did not start")
-	}
+	requireProviderStarted(t, ready, finished, "provider output holder")
 	cancel()
 	select {
 	case err := <-finished:
 		require.ErrorIs(t, err, context.Canceled)
-	case <-time.After(providerCancellationGrace + providerForceAckWait + 3*time.Second):
+	case <-time.After(testProviderCancelTiming.grace + testProviderCancelTiming.forceAckWait + 3*time.Second):
 		t.Fatal("forced provider completion waited for descendant output pipe")
 	}
 }
@@ -1141,19 +1168,27 @@ func TestMachineCommandTransportCancellationJoinsCallback(t *testing.T) {
 			)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, conn.Close()) })
-			deadline := time.Now().Add(5 * time.Second)
-			for {
-				if _, err := os.Stat(ready); err == nil {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatal("transport provider did not start")
-				}
-				time.Sleep(10 * time.Millisecond)
-			}
-			cancel()
 			completed := make(chan error, 1)
 			go func() { completed <- conn.Wait() }()
+			ticker := time.NewTicker(10 * time.Millisecond)
+			defer ticker.Stop()
+			guard := time.NewTimer(helperStartGuard)
+			defer guard.Stop()
+			for started := false; !started; {
+				select {
+				case err := <-completed:
+					t.Fatalf("transport provider exited before it started: %v", err)
+				case <-guard.C:
+					t.Fatalf("transport provider sent no start signal within %s", helperStartGuard)
+				case <-ticker.C:
+					_, statErr := os.Stat(ready)
+					if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+						t.Fatalf("stat transport ready file: %v", statErr)
+					}
+					started = statErr == nil
+				}
+			}
+			cancel()
 			select {
 			case err := <-completed:
 				require.ErrorIs(t, err, context.Canceled)
@@ -1194,9 +1229,9 @@ func TestWorkspaceTransportCompletesWithoutClosingInput(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 	ready := make([]byte, 5)
-	require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(helperStartGuard)))
 	_, err = io.ReadFull(conn, ready)
-	require.NoError(t, err)
+	require.NoError(t, err, "workspace provider sent no ready bytes")
 	require.Equal(t, "ready", string(ready))
 	finished := make(chan error, 1)
 	go func() { finished <- conn.Wait() }()
@@ -1242,9 +1277,9 @@ func requireWorkspaceTransportCancellation(
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 	ready := make([]byte, 5)
-	require.NoError(t, conn.SetReadDeadline(time.Now().Add(5*time.Second)))
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(helperStartGuard)))
 	_, err = io.ReadFull(conn, ready)
-	require.NoError(t, err)
+	require.NoError(t, err, "workspace provider sent no ready bytes")
 	require.Equal(t, "ready", string(ready))
 	cancel()
 	require.ErrorIs(t, conn.Wait(), context.Canceled)
@@ -1266,11 +1301,7 @@ func requireWorkspaceDirectCancellation(
 			RawStdout: true,
 		})
 	}()
-	select {
-	case <-ready:
-	case <-time.After(5 * time.Second):
-		t.Fatal("workspace provider did not start")
-	}
+	requireProviderStarted(t, ready, finished, "workspace provider")
 	cancel()
 	select {
 	case err := <-finished:

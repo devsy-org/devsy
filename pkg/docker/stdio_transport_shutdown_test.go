@@ -61,3 +61,23 @@ func (s *StdioTransportSuite) TestCloseKillsChildBeforeClosingPendingRead() {
 	s.Require().NoError(s.receive(closed))
 	rec.requireAllReaped(s, 1)
 }
+
+func (s *StdioTransportSuite) TestAbortInterruptsGracefulCloseAndReapsChild() {
+	ctx := s.T().Context()
+	transport, rec := recordedTransport(s, helperHangMode)
+	transport.ShutdownTimeout = defaultShutdownTimeout
+	conn, err := transport.Dial(ctx)
+	s.Require().NoError(err)
+
+	closed := make(chan error, 1)
+	go func() { closed <- conn.Close() }()
+	s.waitUntil(func() bool { return conn.(*stdioConn).closed.Load() })
+	s.requireNotDone(closed, "child should not exit on stdin EOF")
+
+	start := time.Now()
+	s.Require().NoError(transport.Abort())
+	s.Less(time.Since(start), 2*time.Second)
+	s.Require().NoError(s.receive(closed))
+	rec.requireAllReaped(s, 1)
+	s.requireIdle(transport)
+}

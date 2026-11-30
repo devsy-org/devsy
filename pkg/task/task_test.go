@@ -647,31 +647,34 @@ func TestTerminalStateSurvivesLateWorkerReports(t *testing.T) {
 			return nil
 		}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			store := newTestStore(t)
-			tsk, err := store.Create(CreateOptions{})
-			if err != nil {
-				t.Fatalf("Create: %v", err)
-			}
-			if err := tsk.Cancel(); err != nil {
-				t.Fatalf("Cancel: %v", err)
-			}
+		t.Run(tc.name, func(t *testing.T) { requireCancelOutcomeSurvives(t, tc.late) })
+	}
+}
 
-			if err := tc.late(tsk); err != nil {
-				t.Fatalf("late report: %v", err)
-			}
+func requireCancelOutcomeSurvives(t *testing.T, late func(*Task) error) {
+	t.Helper()
+	store := newTestStore(t)
+	tsk, err := store.Create(CreateOptions{})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := tsk.Cancel(); err != nil {
+		t.Fatalf("Cancel: %v", err)
+	}
 
-			state, err := store.Get(tsk.ID())
-			if err != nil {
-				t.Fatalf("Get: %v", err)
-			}
-			if state.Status != StatusFailed {
-				t.Errorf("status = %q, want %q", state.Status, StatusFailed)
-			}
-			if state.Error != ErrCanceled.Error() {
-				t.Errorf("error = %q, want %q", state.Error, ErrCanceled.Error())
-			}
-		})
+	if err := late(tsk); err != nil {
+		t.Fatalf("late report: %v", err)
+	}
+
+	state, err := store.Get(tsk.ID())
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if state.Status != StatusFailed {
+		t.Errorf("status = %q, want %q", state.Status, StatusFailed)
+	}
+	if state.Error != ErrCanceled.Error() {
+		t.Errorf("error = %q, want %q", state.Error, ErrCanceled.Error())
 	}
 }
 
@@ -1085,8 +1088,9 @@ func setPIDForTest(tk *Task) error {
 }
 
 type fakeProcessController struct {
-	terminate func(command.ProcessRef) error
-	cleanup   func(command.ProcessRef) error
+	terminate  func(command.ProcessRef) error
+	cleanup    func(command.ProcessRef) error
+	cleanupCtx func(context.Context, command.ProcessRef) error
 }
 
 func (f fakeProcessController) Terminate(ref command.ProcessRef) error {
@@ -1096,7 +1100,10 @@ func (f fakeProcessController) Terminate(ref command.ProcessRef) error {
 	return f.terminate(ref)
 }
 
-func (f fakeProcessController) CleanupAfterExit(ref command.ProcessRef) error {
+func (f fakeProcessController) CleanupAfterExit(ctx context.Context, ref command.ProcessRef) error {
+	if f.cleanupCtx != nil {
+		return f.cleanupCtx(ctx, ref)
+	}
 	if f.cleanup == nil {
 		return nil
 	}
@@ -1440,5 +1447,31 @@ func TestCancelRacingLateSuccessStillWinsAfterSuccessfulTermination(t *testing.T
 	}
 	if state.Status != StatusFailed || state.Error != ErrCanceled.Error() {
 		t.Errorf("late worker success overwrote the accepted cancellation: %+v", state)
+	}
+}
+
+func TestCancelContextReturnsTheContextErrorFromFallbackCleanup(t *testing.T) {
+	store := newTestStore(t)
+	tk := newLiveWorkerTask(t, store)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	store.processController = fakeProcessController{
+		terminate: func(command.ProcessRef) error {
+			_ = tk.ReleaseWorkerLock()
+			return errors.New("worker job is unavailable while the process is running")
+		},
+		cleanupCtx: func(ctx context.Context, _ command.ProcessRef) error {
+			cancel()
+			return ctx.Err()
+		},
+	}
+
+	err := tk.CancelContext(ctx)
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("CancelContext = %v, want context.Canceled", err)
+	}
+	if strings.Contains(err.Error(), "is unavailable") {
+		t.Fatalf("CancelContext kept the worker job error: %v", err)
 	}
 }

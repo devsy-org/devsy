@@ -38,6 +38,7 @@ var (
 	errDuplicateSuite = errors.New("duplicate suite")
 	errInvalidSuite   = errors.New("invalid suite")
 	errInvalidStep    = errors.New("invalid unit step")
+	errInvalidRunner  = errors.New("invalid unit runner")
 	errInvalidGlob    = errors.New("invalid selection glob")
 )
 
@@ -49,8 +50,10 @@ type Manifest struct {
 }
 
 type SelectionConfig struct {
-	FullRunPaths []string `yaml:"full_run_paths"`
-	CorePaths    []string `yaml:"core_paths"`
+	FullRunPaths     []string `yaml:"full_run_paths"`
+	CorePaths        []string `yaml:"core_paths"`
+	LightRunPaths    []string `yaml:"light_run_paths"`
+	LightRunExcludes []string `yaml:"light_run_excludes"`
 }
 
 // UnitTier describes how Go unit tests run.
@@ -60,10 +63,27 @@ type UnitTier struct {
 	Excluded []Exclusion  `yaml:"excluded"`
 }
 
-// UnitRunner is one runner of the unit-test job matrix.
+// UnitRunner is one runner of the unit-test job matrix. SaveReserveMinutes is
+// the part of the job limit kept for the cache upload after the tests.
+// RacePRPaths, when set, limits the race detector on pull requests to changes
+// that touch one of the patterns; main, nightly and manual runs always use it.
 type UnitRunner struct {
-	Runner         string `yaml:"runner"          json:"runner"`
-	TimeoutMinutes int    `yaml:"timeout_minutes" json:"timeout_minutes"`
+	Runner             string   `yaml:"runner"               json:"runner"`
+	TimeoutMinutes     int      `yaml:"timeout_minutes"      json:"timeout_minutes"`
+	SaveReserveMinutes int      `yaml:"save_reserve_minutes" json:"-"`
+	RacePRPaths        []string `yaml:"race_pr_paths"        json:"-"`
+}
+
+func (r UnitRunner) validate() error {
+	if r.Runner == "" || r.TimeoutMinutes <= 0 ||
+		r.SaveReserveMinutes < 0 || r.SaveReserveMinutes >= r.TimeoutMinutes {
+		return fmt.Errorf(
+			"%w: %q needs a timeout above its save reserve",
+			errInvalidRunner,
+			r.Runner,
+		)
+	}
+	return validateGlobs(r.RacePRPaths)
 }
 
 // UnitStep is one `go test` invocation. Steps run in manifest order.
@@ -323,15 +343,40 @@ func (m *Manifest) resolve() error {
 	return nil
 }
 
+func (s SelectionConfig) validate() error {
+	lists := []struct {
+		name  string
+		globs []string
+	}{
+		{"full_run_paths", s.FullRunPaths},
+		{"core_paths", s.CorePaths},
+		{"light_run_paths", s.LightRunPaths},
+		{"light_run_excludes", s.LightRunExcludes},
+	}
+	for _, list := range lists {
+		if err := validateGlobs(list.globs); err != nil {
+			return fmt.Errorf("%s: %w", list.name, err)
+		}
+	}
+	return nil
+}
+
 func (m *Manifest) validate() error {
-	if err := validateGlobs(m.Selection.FullRunPaths); err != nil {
-		return fmt.Errorf("full_run_paths: %w", err)
+	if err := m.Selection.validate(); err != nil {
+		return err
 	}
-	if err := validateGlobs(m.Selection.CorePaths); err != nil {
-		return fmt.Errorf("core_paths: %w", err)
+	if err := validateSuites(m.E2E.Suites); err != nil {
+		return err
 	}
+	if err := validateRunners(m.Unit.Runners); err != nil {
+		return err
+	}
+	return validateSteps(m.Unit.Steps)
+}
+
+func validateSuites(suites []Suite) error {
 	seen := map[string]bool{}
-	for _, s := range m.E2E.Suites {
+	for _, s := range suites {
 		key := s.Runner + "/" + s.Label
 		if seen[key] {
 			return fmt.Errorf("%w: %s", errDuplicateSuite, key)
@@ -341,7 +386,20 @@ func (m *Manifest) validate() error {
 			return err
 		}
 	}
-	for _, step := range m.Unit.Steps {
+	return nil
+}
+
+func validateRunners(runners []UnitRunner) error {
+	for _, runner := range runners {
+		if err := runner.validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateSteps(steps []UnitStep) error {
+	for _, step := range steps {
 		if err := step.validate(); err != nil {
 			return err
 		}

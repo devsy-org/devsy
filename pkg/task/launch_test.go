@@ -344,8 +344,23 @@ func advanceCrashWorker(t *testing.T, tk *Task, state *State) bool {
 	if !alive {
 		return false
 	}
-	if state.PID != 0 {
+	// Report readiness once, as the real worker does. Every write holds the
+	// exclusive state lock through an fsync, so rewriting it on each tick
+	// starved the launcher's and the parent's reads on slow Windows disks.
+	if state.PID != 0 && !state.WorkerReady {
 		require.NoError(t, tk.WorkerLaunchReady(os.Getpid()))
 	}
 	return true
+}
+
+func TestCleanupExitedWorkerTreePassesTheCallerContextToLaunchCleanup(t *testing.T) {
+	store := newTestStore(t)
+	tk, err := store.CreateLaunch(CreateOptions{})
+	require.NoError(t, err)
+	require.NoError(t, tk.PublishProcess(command.ProcessRef{PID: 123, Identity: "fixture"}))
+	require.NoError(t, releaseLauncherLock(tk))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	require.ErrorIs(t, store.CleanupExitedWorkerTree(ctx, tk.ID()), context.Canceled)
 }

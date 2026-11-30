@@ -38,10 +38,7 @@ func (cmd *UpCmd) validate() error {
 	if err := validatePodmanFlags(cmd); err != nil {
 		return err
 	}
-	if err := config.ValidateUserLabels(cmd.IDLabels); err != nil {
-		return err
-	}
-	if err := config2.ValidateIDLabels(cmd.IDLabels); err != nil {
+	if err := cmd.validateLabels(); err != nil {
 		return err
 	}
 	if err := cmd.validateUserEnvProbe(); err != nil {
@@ -50,6 +47,18 @@ func (cmd *UpCmd) validate() error {
 	if err := cmd.resolveExtraDevContainerPath(); err != nil {
 		return err
 	}
+
+	return cmd.validateMountOptions()
+}
+
+func (cmd *UpCmd) validateLabels() error {
+	if err := config.ValidateUserLabels(cmd.IDLabels); err != nil {
+		return err
+	}
+	return config2.ValidateIDLabels(cmd.IDLabels)
+}
+
+func (cmd *UpCmd) validateMountOptions() error {
 	if err := validateWorkspaceMountConsistency(cmd.WorkspaceMountConsistency); err != nil {
 		return err
 	}

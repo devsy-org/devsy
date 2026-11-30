@@ -31,15 +31,16 @@ import { hashWorkspaceRef, trackEvent } from "./analytics.js"
 import type { AppNavigationController } from "./app-navigation.js"
 import { sanitizeAppSettingsPatch } from "./app-settings.js"
 import type { CliInvocationOptions, CliRunner, StreamLine } from "./cli.js"
-import { loadCatalog } from "./image-catalog.js"
+import { loadCatalog, resolveCatalogUrl } from "./image-catalog.js"
 import type { LinuxDesktopIntegration } from "./linux-desktop-integration.js"
 import type { LogStore } from "./log-store.js"
-import { mainLog } from "./logging.js"
+import { mainLog, registeredSecretValues } from "./logging.js"
 import type { MachineDiagnosticsManager } from "./machine-diagnostics-manager.js"
 import type { MachineDiagnosticsStore } from "./machine-diagnostics-store.js"
 import { ProviderIconReader } from "./provider-icons.js"
 import type { ProviderActivity, ProviderJobs } from "./provider-jobs.js"
 import type { PtyManager } from "./pty.js"
+import { createRendererErrorHandler } from "./renderer-error.js"
 import { sendRendererEvent } from "./renderer-events.js"
 import { isTrustedSecretIpcSender } from "./secret-ipc-policy.js"
 import { SecretSession } from "./secret-session.js"
@@ -190,9 +191,7 @@ type UpdateInfo = {
 let providerUpdateCache: Record<string, UpdateInfo> = {}
 let providerUpdateCacheCheckedAt: string | null = null
 
-const IMAGE_CATALOG_URL =
-  process.env.DEVSY_IMAGE_CATALOG_URL ??
-  "https://raw.githubusercontent.com/devsy-org/devsy/main/desktop/resources/image-catalog-seed.json"
+const IMAGE_CATALOG_URL = resolveCatalogUrl()
 const IMAGE_CATALOG_TTL_MS = 24 * 60 * 60 * 1000
 
 function imageCatalogPaths(): { cachePath: string; seedPath: string } {
@@ -479,6 +478,15 @@ export function registerIpcHandlers(deps: IpcDependencies): {
     !app.isPackaged && process.env.ELECTRON_RENDERER_URL
       ? process.env.ELECTRON_RENDERER_URL
       : pathToFileURL(join(__dirname, "../renderer/index.html")).href
+  ipcMain.on(
+    "renderer-error",
+    createRendererErrorHandler({
+      getWindow: getMainWindow,
+      expectedDocumentURL: secretDocumentURL,
+      log: (summary) => mainLog.error("Renderer error", summary),
+      registeredValues: registeredSecretValues,
+    }),
+  )
   const secretRequestDenied: SecretIpcFailure = {
     ok: false,
     message: "Secret operations require the main application window.",

@@ -1,0 +1,510 @@
+package channel
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/devsy-org/devsy/pkg/pool/egress"
+)
+
+const (
+	dialWait     = 2 * time.Second
+	writeWait    = 2 * time.Second
+	retryEvery   = time.Second
+	defaultRetry = retryEvery
+	ackWait      = time.Second
+	maxPending   = 4096
+
+	connectFailed     = "connect_failed"
+	writeFailed       = "write_failed"
+	ackTimeout        = "ack_timeout"
+	ackConnectionLost = "ack_connection_lost"
+	ackProtocol       = "ack_protocol"
+)
+
+// SenderStats counts what a Sender did with decisions.
+type SenderStats struct {
+	// Sent counts lines written to the socket.
+	Sent int
+	// Dropped counts decisions not delivered: a failed send, a send while
+	// unhealthy, or a decision that cannot be encoded.
+	Dropped int
+	// Rejected counts explicit refusals from the pool recorder.
+	Rejected int
+}
+
+// SenderConfig sets a Sender.
+type SenderConfig struct {
+	// Path is the session socket the pool listens on.
+	Path string
+	// Retry is the wait between reconnect attempts. Zero means one second.
+	Retry  time.Duration
+	Logger *slog.Logger
+}
+
+// Sender is the sidecar's egress.Recorder. It writes each decision to the
+// pool and waits for the recorder's verdict on allows. A transport failure
+// makes it unhealthy until Run reconnects. A recorder rejection only refuses
+// that tunnel.
+type Sender struct {
+	cfg SenderConfig
+
+	healthy atomic.Bool
+	dialer  func(context.Context) (net.Conn, error)
+	stop    context.Context
+	stopFn  context.CancelFunc
+	writer  chan struct{}
+
+	mu    sync.Mutex
+	conn  *senderConn
+	stats SenderStats
+}
+
+// senderConn's acknowledgement state is guarded by Sender.mu, never by the
+// writer slot: a blocked socket write must not delay a reply or interruption.
+type senderConn struct {
+	net.Conn
+	done    chan struct{}
+	pending map[uint64]chan bool
+	sent    uint64
+	replied uint64
+	readEOF bool
+	badAck  bool
+}
+
+var _ egress.Recorder = (*Sender)(nil)
+
+// NewSender checks the config. The Sender is not healthy until Run has
+// connected.
+func NewSender(cfg SenderConfig) (*Sender, error) {
+	if cfg.Path == "" {
+		return nil, errors.New("egress channel sender needs a socket path")
+	}
+	if cfg.Retry < 0 {
+		return nil, errors.New("egress channel retry must not be negative")
+	}
+	if cfg.Retry == 0 {
+		cfg.Retry = defaultRetry
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+	s := &Sender{cfg: cfg, writer: make(chan struct{}, 1)}
+	s.stop, s.stopFn = context.WithCancel(context.Background())
+	return s, nil
+}
+
+// Interrupt makes every send, dial and write that is waiting on the pool
+// return at once, and every later send fail. The proxy calls it when a stop
+// has waited long enough for decisions in flight, so a pool that stopped
+// answering cannot hold the shutdown. It is safe to call more than once.
+func (s *Sender) Interrupt() {
+	s.stopFn()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closeLocked()
+}
+
+// Healthy reports whether decisions are reaching the pool.
+func (s *Sender) Healthy() bool { return s.healthy.Load() }
+
+// Stats returns a copy of the counters.
+func (s *Sender) Stats() SenderStats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stats
+}
+
+// Denied sends a refusal without waiting for a reply.
+func (s *Sender) Denied(d egress.Denial) {
+	raw, err := EncodeDenial(d)
+	if err != nil || !s.takeWriter(s.stop) {
+		s.drop(kindDeny, err)
+		return
+	}
+	defer s.releaseWriter()
+	conn := s.current()
+	if conn == nil {
+		s.drop(kindDeny, nil)
+		return
+	}
+	if reason := s.writeDenial(conn, raw); reason != "" {
+		s.sendFailed(kindDeny, reason)
+		return
+	}
+	s.countSent()
+}
+
+// Allowed returns true only after the pool accepts the decision.
+// A failed or timed-out ack can leave an audit allow for a tunnel that carried no traffic.
+func (s *Sender) Allowed(a egress.Allow) bool {
+	ctx, cancel := context.WithTimeout(s.stop, ackWait)
+	defer cancel()
+	if !s.takeWriter(ctx) {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			s.sendFailed(kindAllow, "writer_wait_timeout")
+		} else {
+			s.drop(kindAllow, nil)
+		}
+		return false
+	}
+	conn := s.current()
+	if conn == nil {
+		s.releaseWriter()
+		s.drop(kindAllow, nil)
+		return false
+	}
+	conn, reply := s.sendAllow(ctx, conn, a)
+	s.releaseWriter()
+	return reply != nil && s.waitAck(ctx, conn, reply)
+}
+
+// Run connects, sends the ready line, and reconnects whenever the Sender is
+// unhealthy, until ctx ends. It closes the connection on return.
+func (s *Sender) Run(ctx context.Context) error {
+	defer s.Interrupt()
+	stop := context.AfterFunc(ctx, s.Interrupt)
+	defer stop()
+	for ctx.Err() == nil {
+		if !s.Healthy() {
+			s.reconnect(ctx)
+		}
+		select {
+		case <-ctx.Done():
+		case <-s.stop.Done():
+			return nil
+		case <-time.After(s.cfg.Retry):
+		}
+	}
+	return nil
+}
+
+func (s *Sender) writeDenial(conn *senderConn, raw []byte) string {
+	if err := writeLine(conn, raw, time.Now().Add(writeWait)); err == nil {
+		return ""
+	}
+	s.fail(conn)
+	conn, err := s.connect(s.stop)
+	if err != nil {
+		return connectFailed
+	}
+	if err := writeLine(conn, raw, time.Now().Add(writeWait)); err != nil {
+		s.fail(conn)
+		return writeFailed
+	}
+	return ""
+}
+
+type allowWrite struct {
+	raw   []byte
+	reply <-chan bool
+}
+
+func (s *Sender) sendAllow(
+	ctx context.Context,
+	conn *senderConn,
+	a egress.Allow,
+) (*senderConn, <-chan bool) {
+	write, stale := s.prepareAllow(conn, a)
+	if stale {
+		replacement, err := s.connect(ctx)
+		if err != nil {
+			s.sendFailed(kindAllow, connectFailed)
+			return nil, nil
+		}
+		conn = replacement
+		write, stale = s.prepareAllow(conn, a)
+		if stale {
+			s.sendFailed(kindAllow, ackConnectionLost)
+			return nil, nil
+		}
+	}
+	if write.reply == nil {
+		return nil, nil
+	}
+	deadline, _ := ctx.Deadline()
+	// A failed write can already have reached the recorder. Never resend it.
+	if err := writeLine(conn, write.raw, deadline); err != nil {
+		s.fail(conn)
+		s.sendFailed(kindAllow, writeFailed)
+		return nil, nil
+	}
+	s.countSent()
+	return conn, write.reply
+}
+
+func (s *Sender) prepareAllow(conn *senderConn, a egress.Allow) (allowWrite, bool) {
+	seq := conn.sent + 1
+	raw, err := EncodeAllow(a, seq)
+	if err != nil {
+		s.drop(kindAllow, err)
+		return allowWrite{}, false
+	}
+	reply, stale := s.queue(conn, seq)
+	if reply == nil && !stale {
+		s.drop(kindAllow, nil)
+	}
+	return allowWrite{raw: raw, reply: reply}, stale
+}
+
+func (s *Sender) queue(conn *senderConn, seq uint64) (<-chan bool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conn != conn || len(conn.pending) >= maxPending {
+		return nil, false
+	}
+	if conn.readEOF {
+		s.closeLocked()
+		return nil, true
+	}
+	reply := make(chan bool, 1)
+	conn.sent = seq
+	conn.pending[seq] = reply
+	return reply, false
+}
+
+func (s *Sender) waitAck(ctx context.Context, conn *senderConn, reply <-chan bool) bool {
+	select {
+	case accepted := <-reply:
+		deadline, _ := ctx.Deadline()
+		if time.Now().Before(deadline) && ctx.Err() == nil && s.current() == conn {
+			return accepted
+		}
+	case <-conn.done:
+	case <-ctx.Done():
+	}
+	s.fail(conn)
+	s.sendFailed(kindAllow, ackFailure(ctx, conn))
+	return false
+}
+
+func ackFailure(ctx context.Context, conn *senderConn) string {
+	select {
+	case <-conn.done:
+		if conn.badAck {
+			return ackProtocol
+		}
+	default:
+	}
+	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		return ackTimeout
+	}
+	return ackConnectionLost
+}
+
+func (s *Sender) reconnect(ctx context.Context) {
+	if !s.takeWriter(ctx) {
+		return
+	}
+	defer s.releaseWriter()
+	if s.Healthy() {
+		return
+	}
+	if _, err := s.connect(ctx); err != nil {
+		s.cfg.Logger.Warn("egress channel reconnect failed")
+	}
+}
+
+func (s *Sender) connect(ctx context.Context) (*senderConn, error) {
+	raw, err := s.dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	conn := &senderConn{Conn: raw, done: make(chan struct{}), pending: make(map[uint64]chan bool)}
+	if !s.install(conn) {
+		_ = conn.Close()
+		return nil, net.ErrClosed
+	}
+	if err := writeLine(conn, encodeReady(), readyDeadline(ctx)); err != nil {
+		s.fail(conn)
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conn != conn {
+		return nil, net.ErrClosed
+	}
+	if ctx.Err() != nil || s.stop.Err() != nil {
+		s.closeLocked()
+		return nil, net.ErrClosed
+	}
+	s.healthy.Store(true)
+	go s.readAcks(conn)
+	return conn, nil
+}
+
+func readyDeadline(ctx context.Context) time.Time {
+	deadline := time.Now().Add(writeWait)
+	if limit, ok := ctx.Deadline(); ok && limit.Before(deadline) {
+		return limit
+	}
+	return deadline
+}
+
+func (s *Sender) install(conn *senderConn) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stop.Err() != nil {
+		return false
+	}
+	s.closeLocked()
+	s.conn = conn
+	return true
+}
+
+func (s *Sender) dial(ctx context.Context) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, dialWait)
+	defer cancel()
+	if s.stop.Err() != nil || ctx.Err() != nil {
+		return nil, net.ErrClosed
+	}
+	if s.dialer != nil {
+		return s.dialer(ctx)
+	}
+	return (&net.Dialer{}).DialContext(ctx, "unix", s.cfg.Path)
+}
+
+func (s *Sender) takeWriter(ctx context.Context) bool {
+	select {
+	case s.writer <- struct{}{}:
+		if ctx.Err() == nil && s.stop.Err() == nil {
+			return true
+		}
+		s.releaseWriter()
+	case <-ctx.Done():
+	case <-s.stop.Done():
+	}
+	return false
+}
+
+func (s *Sender) releaseWriter() { <-s.writer }
+
+func (s *Sender) current() *senderConn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.healthy.Load() && s.stop.Err() == nil {
+		return s.conn
+	}
+	return nil
+}
+
+func (s *Sender) readAcks(conn *senderConn) {
+	r := bufio.NewReaderSize(conn, MaxLine)
+	for {
+		raw, err := r.ReadSlice('\n')
+		if err != nil {
+			s.readFailed(conn, raw, err)
+			return
+		}
+		ev, err := Decode(raw)
+		if err != nil || !s.deliverAck(conn, ev) {
+			s.failProtocol(conn)
+			return
+		}
+	}
+}
+
+func (s *Sender) deliverAck(conn *senderConn, ev Event) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conn != conn || ev.Kind != KindAck || ev.Seq != conn.replied+1 {
+		return false
+	}
+	reply, ok := conn.pending[ev.Seq]
+	if !ok {
+		return false
+	}
+	delete(conn.pending, ev.Seq)
+	conn.replied = ev.Seq
+	if !ev.Accepted {
+		s.stats.Rejected++
+	}
+	reply <- ev.Accepted
+	return true
+}
+
+func (s *Sender) readFailed(conn *senderConn, raw []byte, err error) {
+	switch {
+	case errors.Is(err, bufio.ErrBufferFull), len(raw) != 0:
+		s.failProtocol(conn)
+	case errors.Is(err, io.EOF):
+		s.readEOF(conn)
+	default:
+		s.fail(conn)
+	}
+}
+
+func (s *Sender) failProtocol(conn *senderConn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conn == conn {
+		conn.badAck = true
+		s.closeLocked()
+	}
+}
+
+func (s *Sender) readEOF(conn *senderConn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	conn.readEOF = true
+	// A normal idle close can be recovered before the next decision.
+	if s.conn == conn && len(conn.pending) != 0 {
+		s.closeLocked()
+	}
+}
+
+func (s *Sender) fail(conn *senderConn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conn == conn {
+		s.closeLocked()
+	}
+}
+
+func (s *Sender) closeLocked() {
+	s.healthy.Store(false)
+	if s.conn != nil {
+		_ = s.conn.Close()
+		clear(s.conn.pending)
+		close(s.conn.done)
+		s.conn = nil
+	}
+}
+
+func (s *Sender) countSent() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stats.Sent++
+}
+
+func (s *Sender) bumpDropped() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stats.Dropped++
+}
+
+func (s *Sender) sendFailed(kind, reason string) {
+	s.bumpDropped()
+	s.cfg.Logger.Warn("egress channel send failed", "decision", kind, "reason", reason)
+}
+
+func (s *Sender) drop(kind string, encodeErr error) {
+	s.bumpDropped()
+	reason := "channel unavailable"
+	switch {
+	case encodeErr != nil:
+		reason = "cannot encode"
+	case s.stop.Err() != nil:
+		reason = "channel interrupted"
+	case !s.Healthy():
+		reason = "channel unhealthy"
+	}
+	s.cfg.Logger.Warn("egress decision dropped", "decision", kind, "reason", reason)
+}

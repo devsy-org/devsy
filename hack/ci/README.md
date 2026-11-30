@@ -25,6 +25,26 @@ Pushes to main and manual workflow runs use `--mode=full`. They run every
 suite whose required secret is available and build Linux, macOS, and Windows
 binaries.
 
+A push to main can skip the Go, e2e, and microsandbox jobs. `ci scope` compares
+the pushed commit with the previous main commit. When that diff is one commit
+and every changed file matches `selection.light_run_paths` and none matches
+`selection.light_run_excludes`, the `changes` job reports every path output
+as false. The previous main commit must also have a finished, uncancelled run
+(`success` or `failure`), because pushes to main share one concurrency group
+and a newer push replaces an older run that is still waiting. Anything else,
+including a force push, a push of several commits, a missing previous SHA, a
+cancelled previous run, a git or API error, runs in full. The excludes list
+files a Go test or a CI job reads (`install.sh`, the microsandbox docs page, `AGENTS.md`,
+the licenses file) and Markdown inside the Go trees. Scheduled runs (nightly)
+and manual runs always run in full. Pre-commit still runs on every push.
+
+GitHub does not promise that a waiting main run is replaced in push order, so
+an older push's run can replace the run of the newest commit. `ci ensure-tip
+--sha SHA` runs in the `Main Tip Run` job of every push run. When SHA is not
+main's tip and the tip has no run that was not cancelled, it starts a manual
+run for the tip, which always runs in full. Any run that does start repeats the
+check, so the tip is covered whatever the order was.
+
 Pull requests use `--mode=pr --changed-files FILE`. The file contains one
 repository-relative path per line. Paths in `selection.full_run_paths` select
 every suite. Paths in `selection.core_paths` select the 13 suites marked
@@ -82,6 +102,8 @@ workflow edits.
 | `ci setup host --label L --runner R` | Run the suite's `host_setup` actions: `remove-docker` and `insecure-registry`. |
 | `ci setup podman-linux ...` | Download, verify, and install the pinned static Podman build. |
 | `ci success --always-run JOBS` | Fold the `needs` results into the required `CI Success` check. |
+| `ci rerun-no-runner --run-id ID [--ignore JOBS] [--dry-run]` | Rerun the failed jobs of a run's first attempt once when every failure is a macOS job GitHub cancelled before assigning a runner, or a Windows job whose log shows a Go runtime fatal error (`fatal error:` or `0xc0000005`) and `XTILEDATA=True`. |
+| `ci cache-prune [--week YYYY-Www] [--dry-run]` | Delete the caches of closed pull requests, and main's `go-unit` caches from earlier weeks once a compatible cache exists for the current week: same OS, architecture, Go version and GitHub cache version. |
 
 The Podman and MicroSandbox runtime helpers live in `hack/podman_ci` and
 `hack/microsandbox`.

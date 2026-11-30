@@ -16,7 +16,6 @@ const (
 	matrixUnitGroup     = "unit"
 	matrixBuildGroup    = "build"
 	matrixUbuntuRunner  = "ubuntu-latest"
-	matrixMacOSRunner   = "macos-latest"
 	matrixWindowsRunner = "windows-latest"
 )
 
@@ -42,13 +41,52 @@ type matrixDoc struct {
 // matrixUnitEntry is one unit-test runner with the GOOS its steps run as.
 type matrixUnitEntry struct {
 	UnitRunner
-	OS string `json:"os"`
+	OS                 string `json:"os"`
+	TestTimeoutMinutes int    `json:"test_timeout_minutes"`
+	Race               bool   `json:"race"`
+	RaceReason         string `json:"race_reason"`
 }
 
+const (
+	raceReasonAlways = "race detector on for every run of this runner"
+	raceReasonFull   = "race detector on: not a pull request run, or the changed files are unknown"
+	raceReasonPaths  = "race detector on: the pull request changes a path listed in race_pr_paths"
+	raceReasonSkip   = "race detector off: this pull request changes no path listed in " +
+		"race_pr_paths (hack/ci/suites.yaml). Tests still run in full. The race detector " +
+		"runs on every main push and nightly run, and on a pull request that changes a " +
+		"darwin file, go.mod, hack/ci or the workflow"
+)
+
+// unitRace decides whether a unit runner uses the race detector and says why.
+func unitRace(r UnitRunner, opts selectionOptions) (bool, string) {
+	switch {
+	case len(r.RacePRPaths) == 0:
+		return true, raceReasonAlways
+	case opts.mode != selectionModePR || len(opts.changedFiles) == 0:
+		return true, raceReasonFull
+	case matchesAny(opts.changedFiles, r.RacePRPaths):
+		return true, raceReasonPaths
+	default:
+		return false, raceReasonSkip
+	}
+}
+
+// matrixBuildEntry is one CLI build job. Every build runs on Linux and cross
+// compiles for OS, since all targets build with CGO disabled.
 type matrixBuildEntry struct {
 	Runner            string `json:"runner"`
+	OS                string `json:"os"`
 	JobTimeoutMinutes int    `json:"job_timeout_minutes,omitempty"`
 	BuildMicrosandbox bool   `json:"build_microsandbox"`
+}
+
+func newBuildEntry(osName string, timeoutMinutes int, microsandbox bool) matrixBuildEntry {
+	return matrixBuildEntry{
+		Runner:            matrixUbuntuRunner,
+		OS:                osName,
+		JobTimeoutMinutes: timeoutMinutes,
+		BuildMicrosandbox: microsandbox,
+	}
 }
 
 // matrixEntry is one e2e suite as a job of the workflow matrix.
@@ -213,7 +251,7 @@ func matrixGroupJSON(m *Manifest, group string, opts selectionOptions) (string, 
 func matrixInclude(m *Manifest, group string, opts selectionOptions) (any, error) {
 	switch group {
 	case matrixUnitGroup:
-		return unitMatrixEntries(m), nil
+		return unitMatrixEntries(m, opts), nil
 	case matrixBuildGroup:
 		return buildMatrixEntries(m, opts), nil
 	case groupUnprivileged, groupIntegration, groupMicrosandbox:
@@ -223,10 +261,17 @@ func matrixInclude(m *Manifest, group string, opts selectionOptions) (any, error
 	}
 }
 
-func unitMatrixEntries(m *Manifest) []matrixUnitEntry {
+func unitMatrixEntries(m *Manifest, opts selectionOptions) []matrixUnitEntry {
 	entries := make([]matrixUnitEntry, 0, len(m.Unit.Runners))
 	for _, r := range m.Unit.Runners {
-		entries = append(entries, matrixUnitEntry{UnitRunner: r, OS: Suite{Runner: r.Runner}.OS()})
+		race, reason := unitRace(r, opts)
+		entries = append(entries, matrixUnitEntry{
+			UnitRunner:         r,
+			OS:                 Suite{Runner: r.Runner}.OS(),
+			TestTimeoutMinutes: r.TimeoutMinutes - r.SaveReserveMinutes,
+			Race:               race,
+			RaceReason:         reason,
+		})
 	}
 	return entries
 }
@@ -241,19 +286,13 @@ func e2eMatrixEntries(m *Manifest, group string, opts selectionOptions) []matrix
 }
 
 func buildMatrixEntries(m *Manifest, opts selectionOptions) []matrixBuildEntry {
-	if opts.mode == "" || opts.mode == selectionModeFull {
-		return []matrixBuildEntry{
-			{Runner: matrixUbuntuRunner, JobTimeoutMinutes: 45, BuildMicrosandbox: true},
-			{Runner: matrixMacOSRunner, JobTimeoutMinutes: 20},
-			{Runner: matrixWindowsRunner, JobTimeoutMinutes: 45},
-		}
-	}
-	if matchesAny(opts.changedFiles, m.Selection.FullRunPaths) ||
+	if opts.mode == "" || opts.mode == selectionModeFull ||
+		matchesAny(opts.changedFiles, m.Selection.FullRunPaths) ||
 		slices.Contains(opts.changedFiles, ".goreleaser.yml") {
 		return []matrixBuildEntry{
-			{Runner: matrixUbuntuRunner, JobTimeoutMinutes: 45, BuildMicrosandbox: true},
-			{Runner: matrixMacOSRunner, JobTimeoutMinutes: 20, BuildMicrosandbox: true},
-			{Runner: matrixWindowsRunner, JobTimeoutMinutes: 45, BuildMicrosandbox: true},
+			newBuildEntry(osLinux, 45, true),
+			newBuildEntry(osDarwin, 20, false),
+			newBuildEntry(osWindows, 45, false),
 		}
 	}
 	unprivileged := selectSuites(m, groupUnprivileged, opts)
@@ -261,21 +300,11 @@ func buildMatrixEntries(m *Manifest, opts selectionOptions) []matrixBuildEntry {
 	microsandbox := selectSuites(m, groupMicrosandbox, opts)
 	entries := make([]matrixBuildEntry, 0, 2)
 	if len(unprivileged)+len(integration)+len(microsandbox) > 0 {
-		entries = append(
-			entries,
-			matrixBuildEntry{
-				Runner:            matrixUbuntuRunner,
-				JobTimeoutMinutes: 45,
-				BuildMicrosandbox: len(microsandbox) > 0,
-			},
-		)
+		entries = append(entries, newBuildEntry(osLinux, 45, len(microsandbox) > 0))
 	}
 	for _, s := range integration {
 		if s.OS() == osWindows {
-			entries = append(
-				entries,
-				matrixBuildEntry{Runner: matrixWindowsRunner, JobTimeoutMinutes: 45},
-			)
+			entries = append(entries, newBuildEntry(osWindows, 45, false))
 			break
 		}
 	}

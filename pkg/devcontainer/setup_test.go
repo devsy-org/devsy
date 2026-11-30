@@ -572,6 +572,7 @@ func setupSSHArgvRunner(d driver.Driver) *runner {
 }
 
 func TestBuildSSHTunnelArgvPreservesLiteralArguments(t *testing.T) {
+	setHostOptOut(t, "", "")
 	for _, debug := range []bool{false, true} {
 		level := zapcore.InfoLevel
 		if debug {

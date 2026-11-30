@@ -10,10 +10,6 @@ import (
 	"time"
 )
 
-const (
-	httpLocalhost10800 = "http://localhost:10800"
-)
-
 // spawnSleepHelper starts a long-running child process and registers cleanup
 // that kills + reaps it. Returns the spawned cmd.
 func spawnSleepHelper(t *testing.T) *exec.Cmd {

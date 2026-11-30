@@ -3,6 +3,7 @@
 package command
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -58,21 +59,29 @@ func TestKillTreeTerminatesGroupAfterWorkerExits(t *testing.T) {
 	cmd := exec.Command(
 		"sh",
 		"-c",
-		`trap '' TERM; sleep 60 >/dev/null 2>&1 & echo $! > "$1"; exit 0`,
+		`trap '' TERM; sleep 60 >/dev/null 2>&1 & echo $! > "$1"; read _; exit 0`,
 		"sh",
 		childPIDFile,
 	)
 	prepareBackgroundTree(cmd)
+	release, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatalf("worker stdin: %v", err)
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start worker: %v", err)
 	}
 	workerPID := strconv.Itoa(cmd.Process.Pid)
+	// The worker stays alive until released so its identity is read before it exits.
 	identity, err := ProcessTreeIdentity(cmd.Process.Pid)
 	if err != nil {
 		t.Fatalf("process tree identity: %v", err)
 	}
 	t.Cleanup(func() { _ = killTreeAfterWorkerExit(workerPID, "detached-task", identity) })
 
+	if err := release.Close(); err != nil {
+		t.Fatalf("release worker: %v", err)
+	}
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("wait for worker exit: %v", err)
 	}
@@ -288,7 +297,7 @@ func TestCleanupExitedIdentitylessGroupReportsSurvivingDescendants(t *testing.T)
 		TreeID:   strconv.Itoa(pid),
 	}
 
-	err := cleanupExitedProcessRef(ref)
+	err := cleanupExitedProcessRef(context.Background(), ref)
 	if err == nil {
 		t.Fatal("cleanupExitedProcessRef = nil for an identityless group with survivors")
 	}
@@ -400,21 +409,26 @@ func TestConfirmGroupEPERMKeepsLiveOrUnverifiedGroupErrors(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			err := confirmGroupEPERM(1234, tc.identity, syscall.EPERM, tc.matcher)
-			if tc.wantNil {
-				if err != nil {
-					t.Fatalf("confirmGroupEPERM = %v, want nil", err)
-				}
-				return
-			}
-			if err == nil {
-				t.Fatal("confirmGroupEPERM = nil, want error")
-			}
-			for _, want := range tc.wantErrs {
-				if !errors.Is(err, want) {
-					t.Fatalf("confirmGroupEPERM = %v, want errors.Is %v", err, want)
-				}
-			}
+			requireConfirmGroupEPERMResult(t, err, tc.wantNil, tc.wantErrs)
 		})
+	}
+}
+
+func requireConfirmGroupEPERMResult(t *testing.T, err error, wantNil bool, wantErrs []error) {
+	t.Helper()
+	if wantNil {
+		if err != nil {
+			t.Fatalf("confirmGroupEPERM = %v, want nil", err)
+		}
+		return
+	}
+	if err == nil {
+		t.Fatal("confirmGroupEPERM = nil, want error")
+	}
+	for _, want := range wantErrs {
+		if !errors.Is(err, want) {
+			t.Fatalf("confirmGroupEPERM = %v, want errors.Is %v", err, want)
+		}
 	}
 }
 

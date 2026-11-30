@@ -1,0 +1,88 @@
+//go:build !windows
+
+package login
+
+import (
+	"os"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/creack/pty"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/term"
+)
+
+type passwordResult struct {
+	secret string
+	err    error
+}
+
+func openTerminal(t *testing.T) (master, slave *os.File, before *term.State) {
+	t.Helper()
+	master, slave, err := pty.Open()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = master.Close()
+		_ = slave.Close()
+	})
+	before, err = term.GetState(int(slave.Fd()))
+	require.NoError(t, err)
+	return master, slave, before
+}
+
+func waitForRawMode(t *testing.T, fd int, before *term.State) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		now, err := term.GetState(fd)
+		return err == nil && *now != *before
+	}, 3*time.Second, 5*time.Millisecond, "terminal never went raw")
+}
+
+func TestReadPasswordRestoresTheTerminalAfterAnInterrupt(t *testing.T) {
+	_, slave, before := openTerminal(t)
+	fd := int(slave.Fd())
+	done := make(chan passwordResult, 1)
+	go func() {
+		secret, err := readPassword(fd)
+		done <- passwordResult{secret, err}
+	}()
+	waitForRawMode(t, fd, before)
+
+	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGINT))
+
+	select {
+	case got := <-done:
+		require.ErrorIs(t, got.err, errInterrupted)
+		after, err := term.GetState(fd)
+		require.NoError(t, err)
+		require.True(t, *after == *before, "terminal state was not restored")
+	case <-time.After(3 * time.Second):
+		t.Fatal("readPassword did not return after SIGINT")
+	}
+}
+
+func TestReadPasswordReturnsTheLineAndRestoresTheTerminal(t *testing.T) {
+	master, slave, before := openTerminal(t)
+	fd := int(slave.Fd())
+	done := make(chan passwordResult, 1)
+	go func() {
+		secret, err := readPassword(fd)
+		done <- passwordResult{secret, err}
+	}()
+	waitForRawMode(t, fd, before)
+
+	_, err := master.WriteString("hunter2\n")
+	require.NoError(t, err)
+
+	select {
+	case got := <-done:
+		require.NoError(t, got.err)
+		require.Equal(t, "hunter2", got.secret)
+		after, err := term.GetState(fd)
+		require.NoError(t, err)
+		require.True(t, *after == *before, "terminal state was not restored")
+	case <-time.After(3 * time.Second):
+		t.Fatal("readPassword did not return the line")
+	}
+}

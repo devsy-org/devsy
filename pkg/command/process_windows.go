@@ -3,6 +3,7 @@
 package command
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -186,27 +187,63 @@ func savedWorkerRunning(ref ProcessRef) (bool, error) {
 	return isRunning(strconv.Itoa(ref.PID))
 }
 
-func cleanupExitedProcessRef(ref ProcessRef) error {
+// waitForWorkerExit blocks until the worker's process object signals, the
+// timeout passes or the context ends. The caller decides from savedWorkerRunning
+// whether the worker is still alive, so a timeout is not an error here. Each
+// blocking wait is one short slice, so the context is checked between slices
+// and the wait can never be INFINITE.
+func waitForWorkerExit(ctx context.Context, ref ProcessRef, timeout time.Duration) error {
+	handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(ref.PID))
+	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("open worker %d: %w", ref.PID, err)
+	}
+	defer func() { _ = windows.CloseHandle(handle) }()
+	deadline := time.Now().Add(timeout)
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return nil
+		}
+		signaled, err := waitSlice(handle, ref.PID, remaining)
+		if err != nil || signaled {
+			return err
+		}
+	}
+}
+
+// waitSlice blocks for one bounded slice and reports whether the process
+// signaled.
+func waitSlice(handle windows.Handle, pid int, remaining time.Duration) (bool, error) {
+	event, err := windows.WaitForSingleObject(handle, waitSliceMillis(remaining))
+	if err != nil {
+		return false, fmt.Errorf("wait for worker %d: %w", pid, err)
+	}
+	switch event {
+	case windows.WAIT_OBJECT_0:
+		return true, nil
+	case uint32(windows.WAIT_TIMEOUT):
+		return false, nil
+	default:
+		return false, fmt.Errorf("wait for worker %d returned unexpected result %#x", pid, event)
+	}
+}
+
+func cleanupExitedProcessRef(ctx context.Context, ref ProcessRef) error {
 	if ref.PID <= 0 {
 		return fmt.Errorf("invalid worker PID %d", ref.PID)
 	}
 	if ref.TreeKind == ProcessTreeWindowsJob {
-		terminated, err := terminateNamedJob(ref.TreeID)
-		if err != nil || terminated {
-			return err
-		}
-		running, err := savedWorkerRunning(ref)
-		if err != nil {
-			return err
-		}
-		if running {
-			return fmt.Errorf(
-				"worker job %s is unavailable while process %d is running",
-				ref.TreeID,
-				ref.PID,
-			)
-		}
-		return nil
+		return cleanupExitedJob(ctx, ref, exitedJobProbes{
+			terminateJob:  terminateNamedJob,
+			workerRunning: savedWorkerRunning,
+			waitForExit:   waitForWorkerExit,
+		})
 	}
 	if ref.TreeKind == ProcessTreeLegacyPID && ref.Identity != "" {
 		return killTreeAfterWorkerExit(strconv.Itoa(ref.PID), ref.TreeID, ref.Identity)

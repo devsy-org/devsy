@@ -690,7 +690,7 @@ func (r *runner) buildSSHTunnelArgv() []string {
 	if r.isDebugMode() {
 		args = append(args, names.Flag(names.Debug))
 	}
-	return args
+	return withOptOutArgv(args)
 }
 
 func getRelativeDevContainerJson(origin, localWorkspaceFolder string) string {

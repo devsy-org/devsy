@@ -9,6 +9,32 @@ selection:
     - e2e/framework/**
     - e2e/cmd/**
     - e2e/*.go
+  # A push to main whose changed files all match light_run_paths, and none match
+  # light_run_excludes, skips the Go, e2e and microsandbox jobs. Everything else
+  # runs in full, so a path missing here fails open. The excludes are files a Go
+  # test or a CI job reads, and Markdown that lives inside the Go trees.
+  light_run_paths:
+    - sites/**
+    - design/**
+    - docs/**
+    - '**/*.md'
+    - '**/*.mdx'
+    - renovate.json
+  light_run_excludes:
+    - '**/*.go'
+    - sites/docs-devsy-sh/public/install.sh
+    - sites/docs-devsy-sh/content/docs/managing-providers/microsandbox.mdx
+    - AGENTS.md
+    - THIRD_PARTY_LICENSES.md
+    - .agents/**
+    - .github/**
+    - cmd/**
+    - e2e/**
+    - hack/**
+    - internal/**
+    - logging/**
+    - pkg/**
+    - providers/**
   core_paths:
     - main.go
     - cmd/root.go
@@ -57,9 +83,43 @@ selection:
 unit:
   # One job per runner; every runner executes the steps whose `os` matches.
   runners:
-    - { runner: ubuntu-latest, timeout_minutes: 30 }
-    - { runner: macos-latest, timeout_minutes: 45 }
-    - { runner: windows-latest, timeout_minutes: 30 }
+    - { runner: ubuntu-latest, timeout_minutes: 30, save_reserve_minutes: 3 }
+    # The macOS reserve also covers the native credential steps in pr-ci.yml.
+    # PRs run macOS tests without -race unless they change a path in race_pr_paths.
+    # Main, the nightly and manual runs keep -race. Every directory holding a
+    # darwin file is listed; TestMacOSRacePathsCoverDarwinFiles checks it.
+    - runner: macos-latest
+      timeout_minutes: 61
+      save_reserve_minutes: 24
+      race_pr_paths:
+        - "**/*darwin*.go"
+        - go.mod
+        - go.sum
+        - hack/ci/**
+        - .github/workflows/pr-ci.yml
+        - .github/actions/**
+        - cmd/internal/agentworkspace/*.go
+        - e2e/*.go
+        - e2e/tests/up/*.go
+        - e2e/tests/up-docker-compose/*.go
+        - e2e/tests/up-features/*.go
+        - pkg/agent/delivery/*.go
+        - pkg/command/*.go
+        - pkg/config/*.go
+        - pkg/copy/*.go
+        - pkg/daemon/platform/*.go
+        - pkg/devcontainer/setup/*.go
+        - pkg/driver/microsandbox/*.go
+        - pkg/file/*.go
+        - pkg/ghcredentials/*.go
+        - pkg/gpg/*.go
+        - pkg/ide/opener/*.go
+        - pkg/machineid/*.go
+        - pkg/pool/audit/*.go
+        - pkg/provider/*.go
+        - pkg/sharedfile/*.go
+        - pkg/task/*.go
+    - { runner: windows-latest, timeout_minutes: 40, save_reserve_minutes: 10 }
 
   # Steps run in order on each runner. `os` uses GOOS values; empty means all.
   steps:
@@ -84,6 +144,7 @@ unit:
         - ./pkg/livetee
         - ./e2e/framework/dockerwsl
         - ./e2e/framework/ginkgoreport
+        - ./e2e/framework/recordmask
         - ./e2e/cmd/devsy-ci
         - ./e2e/tests/ssh
       require_tests: [TestProxyCommandExcerptProtectsFailureReport]
@@ -128,6 +189,21 @@ unit:
       require_tests: [TestTaskQueriesRejectUncertainRecords, TestGetWaitsForWriterHoldingExclusiveFileHandle]
       args: [-race, -count=1, -timeout=10m]
 
+    - name: windows-dependency-lookup
+      description: native Windows dependency lookup inspection
+      os: [windows]
+      packages: [./pkg/dependencies]
+      require_tests: [TestLookupNativeWindows, TestLookupModel, TestSurvey]
+      args: [-race, -v, -count=1, -timeout=10m]
+
+    - name: windows-worker-exit-wait
+      description: native Windows wait for a worker whose job is already gone
+      os: [windows]
+      packages: [./pkg/command]
+      run: '^TestWaitForWorkerExit.*$'
+      require_tests: [TestWaitForWorkerExitReturnsWhenWorkerExits, TestWaitForWorkerExitTimesOutWhileWorkerRuns, TestWaitForWorkerExitStopsWhenContextIsCancelled]
+      args: [-race, -count=1, -v, -timeout=5m]
+
     - name: windows-pty
       description: native Windows pseudoconsole and PTY test helpers
       os: [windows]
@@ -150,6 +226,19 @@ unit:
       run: '^(TestInvocationSuite|TestProviderDaemonOverrides.*|TestStdioTransportSuite|TestLaunch.*|TestEnvBlock.*)$'
       args: [-race, -count=1, -v, -timeout=5m]
 
+    - name: windows-provider-launch
+      description: native Windows provider executable launch and launch failure reporting
+      os: [windows]
+      packages: [./pkg/shell, ./pkg/client/clientimplementation]
+      run: '^(TestExecutablePathTestSuite|TestProviderCommandErrorTestSuite|TestWithLaunchHint.*|TestProviderShellKeepsSpaced.*|TestSupervisedProviderShellKeepsSpaced.*)$'
+      require_tests:
+        - TestExecutablePathTestSuite
+        - TestProviderCommandErrorTestSuite
+        - TestWithLaunchHintAddsHintToRealInvalidParameterStartFailure
+        - TestProviderShellKeepsSpacedExecutablePathIntact
+        - TestSupervisedProviderShellKeepsSpacedExecutablePathIntact
+      args: [-race, -count=1, -v, -timeout=5m]
+
     - name: windows-wslg-boundaries
       description: WSLg preflight, discovery and Compose environment boundaries on native Windows
       os: [windows]
@@ -157,6 +246,13 @@ unit:
       run: '^TestWSLg'
       require_tests: [TestWSLgSuite, TestWSLgPreflightBeforeWorkspaceProvisioning]
       args: [-race, -count=1, -timeout=5m]
+
+    - name: windows-pool-audit
+      description: native Windows refusal of the pool audit store, reader and writer, and of the session store and lock
+      os: [windows]
+      packages: [./pkg/pool/audit, ./pkg/pool/session]
+      require_tests: [TestOpenRefusesOnWindows, TestOpenReaderRefusesWindows, TestWriterCannotBeBuiltOnWindows, TestStoreAndLockRefuseOnWindows]
+      args: [-race, -count=1, -timeout=5m, -v]
 
     - name: ci-tooling-windows
       description: Go CI helpers that also run on Windows
@@ -337,7 +433,7 @@ e2e:
       runtime: docker-wsl
       expected_spec_count: 2
       test_timeout: 600s
-      job_timeout_minutes: 40
+      job_timeout_minutes: 25
 
     # --- microsandbox ---
     - { group: microsandbox, label: up-provider-microsandbox, expected_spec_count: 2, performance_capture: true, pr_smoke: true, paths: ["e2e/tests/up/*microsandbox*", "e2e/tests/up/managed_policy_fixture_linux.go", "pkg/driver/microsandbox/**", "pkg/driver/external/**", "pkg/driver/drivercreate/microsandbox_images.go", "providers/microsandbox/**", "hack/microsandbox/**", "cmd/internal/runtime_supervisor.go", "cmd/internal/managedvalue/**"] }

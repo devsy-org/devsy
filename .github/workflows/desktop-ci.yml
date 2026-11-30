@@ -26,6 +26,7 @@ jobs:
           filters: |
             desktop:
               - 'desktop/**'
+              - 'logging/desktop/**'
               - '.github/workflows/desktop-ci.yml'
 
   lint-and-test:
@@ -68,6 +69,10 @@ jobs:
         working-directory: desktop
         run: npm run test
 
+      - name: Shared scanner tests
+        if: needs.changes.outputs.desktop == 'true'
+        run: node --test logging/desktop/*.test.ts
+
   build-desktop:
     needs: [changes, lint-and-test]
     if: needs.changes.outputs.desktop == 'true'
@@ -93,6 +98,7 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/host-features
 
       - uses: ./.github/actions/relocate-tmp
 
