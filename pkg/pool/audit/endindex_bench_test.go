@@ -154,10 +154,8 @@ func BenchmarkEndAppendConcurrent12(b *testing.B) {
 						if err := benchEnd(st, mode.indexed, i*12+g); err != nil {
 							refused.Add(1)
 						}
-						for d := time.Since(began).Nanoseconds(); d > slowest.Load(); {
-							if slowest.CompareAndSwap(slowest.Load(), d) {
-								break
-							}
+						d := time.Since(began).Nanoseconds()
+						for cur := slowest.Load(); d > cur && !slowest.CompareAndSwap(cur, d); cur = slowest.Load() {
 						}
 					})
 				}

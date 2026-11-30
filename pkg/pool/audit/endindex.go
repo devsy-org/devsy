@@ -30,7 +30,10 @@ const (
 	maxIndexDays = 4
 )
 
-var endMarker = []byte(`"` + envelope.AuditSessionEnd + `"`)
+var (
+	endMarker = []byte(`"` + envelope.AuditSessionEnd + `"`)
+	backslash = []byte(`\`)
+)
 
 // endKey identifies a session.end record by its event ID and session.
 type endKey [sha256.Size]byte
@@ -40,42 +43,58 @@ func keyOfEnd(id, session string) endKey {
 }
 
 // endKeyOf returns the key of a session.end record. It is the same identity
-// the full scan matches on: a string id, the session.end type, and a session
-// that is a string or absent.
+// the full scan matches on: a string id that appears in the record as written,
+// the session.end type, and a session that is a string or absent. A record
+// without the type spelled out can still carry it through a JSON escape, so
+// only a record with neither the type nor a backslash is skipped unparsed.
 func endKeyOf(record []byte) (endKey, bool) {
-	if !bytes.Contains(record, endMarker) {
+	if !bytes.Contains(record, endMarker) && !bytes.Contains(record, backslash) {
 		return endKey{}, false
 	}
 	var fields map[string]any
 	if json.Unmarshal(record, &fields) != nil {
 		return endKey{}, false
 	}
-	id, ok := fields["id"].(string)
-	if !ok {
+	id, session, ok := endIdentity(fields)
+	if !ok || !bytes.Contains(record, []byte(id)) {
 		return endKey{}, false
-	}
-	if typ, _ := fields["type"].(string); typ != envelope.AuditSessionEnd {
-		return endKey{}, false
-	}
-	session := ""
-	if v, present := fields["session"]; present {
-		if session, ok = v.(string); !ok {
-			return endKey{}, false
-		}
 	}
 	return keyOfEnd(id, session), true
 }
 
-func endMatch(want endKey) func([]byte) bool {
+func endIdentity(fields map[string]any) (id, session string, ok bool) {
+	id, ok = fields["id"].(string)
+	if !ok {
+		return "", "", false
+	}
+	if typ, _ := fields["type"].(string); typ != envelope.AuditSessionEnd {
+		return "", "", false
+	}
+	if v, present := fields["session"]; present {
+		if session, ok = v.(string); !ok {
+			return "", "", false
+		}
+	}
+	return id, session, true
+}
+
+// endMatch is the predicate AppendUnique has always used for an end record,
+// kept as it was for the full scan the index falls back to.
+func endMatch(id, session string) func([]byte) bool {
+	raw := []byte(id)
+	e := Event{ID: id, Type: envelope.AuditSessionEnd, Session: session}
 	return func(record []byte) bool {
-		got, ok := endKeyOf(record)
-		return ok && got == want
+		return bytes.Contains(record, raw) && matchesEvent(record, e)
 	}
 }
 
 // dayIndex is the set of end keys of one day file up to off, the end of its
 // last complete record. info and fp tell whether the file is still the one
-// that was read: same file, at least off bytes, same bytes just before off.
+// that was read: same file, at least off bytes, same bytes just before off,
+// and an unchanged modification time when nothing was appended. A rewrite in
+// place that keeps the size, the last 4 KiB and grows the file is not seen;
+// the audit files are append-only and whoever can do that can already edit
+// the log directly.
 type dayIndex struct {
 	info os.FileInfo
 	off  int64
@@ -85,6 +104,9 @@ type dayIndex struct {
 
 func (d *dayIndex) covers(snap *snapshot) bool {
 	if !os.SameFile(d.info, snap.info) || snap.end < d.off {
+		return false
+	}
+	if snap.end == d.off && !d.info.ModTime().Equal(snap.info.ModTime()) {
 		return false
 	}
 	p, err := tailPrint(snap.f, d.off)
@@ -202,8 +224,8 @@ func (x *endIndex) prune(days []string) {
 // before, and the whole file otherwise. It reports false on any read error,
 // which sends the caller to the full scan.
 func (x *endIndex) catchUp(day string, snap *snapshot, run *indexRun) (*dayIndex, bool) {
-	d := x.days[day]
-	rebuilt := d == nil || !d.covers(snap)
+	old := x.days[day]
+	d, rebuilt := old, old == nil || !old.covers(snap)
 	if rebuilt {
 		d = &dayIndex{keys: make(map[endKey]struct{})}
 	}
@@ -212,7 +234,11 @@ func (x *endIndex) catchUp(day string, snap *snapshot, run *indexRun) (*dayIndex
 	}
 	began := time.Now()
 	from := d.off
-	if !d.consume(snap) {
+	if err := d.consume(snap, x.budget(old)); err != nil {
+		delete(x.days, day)
+		if errors.Is(err, errKeyCap) {
+			x.disable()
+		}
 		return nil, false
 	}
 	x.setDay(day, d)
@@ -227,23 +253,41 @@ func (x *endIndex) setDay(day string, d *dayIndex) {
 	x.days[day] = d
 }
 
-// consume reads the bytes of snap after the consumed offset into the day.
-func (d *dayIndex) consume(snap *snapshot) bool {
+var errKeyCap = errors.New("end index key cap reached")
+
+// budget is how many keys the day being synced may hold: the cap less the keys
+// of the other days. old is the day's current entry, which the sync replaces.
+func (x *endIndex) budget(old *dayIndex) int {
+	others := x.total()
+	if old != nil {
+		others -= len(old.keys)
+	}
+	return x.limit() - others
+}
+
+// consume reads the bytes of snap after the consumed offset into the day. It
+// stops with errKeyCap as soon as the day would hold more than budget keys.
+func (d *dayIndex) consume(snap *snapshot, budget int) error {
 	err := eachLine(io.NewSectionReader(snap.f, d.off, snap.end-d.off), func(line []byte) error {
-		if k, ok := endKeyOf(line); ok {
-			d.keys[k] = struct{}{}
+		k, ok := endKeyOf(line)
+		if !ok {
+			return nil
 		}
+		if _, seen := d.keys[k]; !seen && len(d.keys) >= budget {
+			return errKeyCap
+		}
+		d.keys[k] = struct{}{}
 		return nil
 	})
 	if err != nil {
-		return false
+		return err
 	}
 	fp, err := tailPrint(snap.f, snap.end)
 	if err != nil {
-		return false
+		return err
 	}
 	d.info, d.off, d.fp = snap.info, snap.end, fp
-	return true
+	return nil
 }
 
 func (x *endIndex) report(run indexRun) {
@@ -286,22 +330,30 @@ func (x *endIndex) noteAppend(day string, want endKey, m writeMark) {
 	if x.disabled || m.info == nil {
 		return
 	}
-	d := x.days[day]
-	switch {
-	case d == nil && m.start == 0:
-		if x.days == nil {
-			x.days = make(map[string]*dayIndex)
-		}
-		d = &dayIndex{keys: make(map[endKey]struct{})}
-		x.days[day] = d
-	case d == nil:
-		return
-	case d.off != m.start:
-		delete(x.days, day)
+	d, ok := x.followDay(day, m)
+	if !ok {
 		return
 	}
 	d.keys[want] = struct{}{}
 	d.info, d.off, d.fp = m.info, m.end, m.fp
+}
+
+// followDay returns the day the append at m continues. A day it does not
+// continue is dropped, so the next catch-up reads it again.
+func (x *endIndex) followDay(day string, m writeMark) (*dayIndex, bool) {
+	d := x.days[day]
+	switch {
+	case d == nil && m.start == 0:
+		d = &dayIndex{keys: make(map[endKey]struct{})}
+		x.setDay(day, d)
+		return d, true
+	case d == nil:
+		return nil, false
+	case d.off != m.start || !os.SameFile(d.info, m.info):
+		delete(x.days, day)
+		return nil, false
+	}
+	return d, true
 }
 
 // EndIndexStats returns a copy of the end index counters.
@@ -337,7 +389,7 @@ func (s *Store) AppendUniqueEnd(record []byte, id, session, fromDay string) erro
 			return s.appendEnd(record, want, fromDay)
 		}
 		s.ended.noteFallback()
-		return s.appendUniqueLocked(record, endMatch(want), fromDay)
+		return s.appendUniqueLocked(record, endMatch(id, session), fromDay)
 	})
 }
 

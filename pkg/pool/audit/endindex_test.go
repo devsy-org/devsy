@@ -266,16 +266,130 @@ func (s *EndIndexSuite) TestEndKeyIsTheFullScanIdentity() {
 		`{"id":"` + endFirstID + `","type":"x","data":{"k":"session.end"},"session":"` + endSession + `"}`,
 		`{"id":"` + endFirstID + `X","type":"session.end","session":"` + endSession + `"}`,
 		`not json session.end ` + endFirstID,
+		`{"id":"` + endFirstID + `","type":"session\u002eend","session":"` + endSession + `"}`,
+		`{"id":"01ARZ3NDEKTSV4RRFFQ69G5FA\u0031","type":"session.end","session":"` + endSession + `"}`,
+		`{"id":"` + endFirstID + `","type":"session.end","session":"p-test-pool-\u0061aaaaaaaaa"}`,
 	}
 	for _, session := range []string{endSession, ""} {
 		e := Event{ID: endFirstID, Type: envelope.AuditSessionEnd, Session: session}
-		match := endMatch(keyOfEnd(e.ID, e.Session))
+		want := keyOfEnd(e.ID, e.Session)
+		legacy := endMatch(e.ID, e.Session)
 		for _, rec := range records {
-			b := []byte(rec)
-			legacy := bytes.Contains(b, []byte(e.ID)) && matchesEvent(b, e)
-			s.Equal(legacy, match(b), "session %q record %s", session, rec)
+			got, ok := endKeyOf([]byte(rec))
+			s.Equal(legacy([]byte(rec)), ok && got == want, "session %q record %s", session, rec)
 		}
 	}
+}
+
+func (s *EndIndexSuite) TestEscapedRecordsAreHandledLikeTheFullScan() {
+	escapedType := `{"id":"` + endFirstID + `","type":"session\u002eend","session":"` + endSession + `"}`
+	escapedID := `{"id":"01ARZ3NDEKTSV4RRFFQ69G5FA\u0032","type":"session.end","session":"` + endSession + `"}`
+	for _, indexed := range []bool{true, false} {
+		s.writeDay(dayOne, []byte(escapedType), []byte(escapedID))
+		a := s.open()
+		if !indexed {
+			a.ended.disabled, a.ended.days = true, nil
+		}
+
+		s.Require().NoError(end(a, endFirstID, endSession))
+		s.Equal(1, s.countIn(dayOne, endFirstID), "escaped type, indexed %v", indexed)
+
+		s.Require().NoError(end(a, endSecondID, endSession))
+		s.Require().NoError(end(a, endSecondID, endSession))
+		s.Equal(1, s.countIn(dayOne, endSecondID), "escaped id, indexed %v", indexed)
+	}
+}
+
+func (s *EndIndexSuite) TestSameSizeRewriteInPlaceIsRebuilt() {
+	a := s.open()
+	s.Require().NoError(end(a, endFirstID, endSession))
+	s.Require().NoError(a.Append([]byte(`{"pad":"` + strings.Repeat("p", 5000) + `"}`)))
+	s.Require().NoError(end(a, endSecondID, endSession))
+	const otherID = "01ARZ3NDEKTSV4RRFFQ69G5FA9"
+	s.Require().Len(otherID, len(endFirstID))
+	root, err := os.OpenRoot(s.dir)
+	s.Require().NoError(err)
+	defer func() { _ = root.Close() }()
+	name := dayOne + fileExt
+	data, err := root.ReadFile(name)
+	s.Require().NoError(err)
+	s.Require().
+		NoError(root.WriteFile(name, bytes.Replace(data, []byte(endFirstID), []byte(otherID), 1), fileMode))
+	later := time.Now().Add(time.Hour)
+	s.Require().NoError(root.Chtimes(name, later, later))
+
+	s.Require().NoError(end(a, endFirstID, endSession))
+
+	s.Equal(1, s.countIn(dayOne, endFirstID))
+}
+
+func (s *EndIndexSuite) TestKeyCapReachedWhileCatchingUpDropsTheIndex() {
+	a := s.open()
+	s.Require().NoError(end(a, endFirstID, endSession))
+	b := s.open()
+	for i := range 5 {
+		s.Require().NoError(end(b, fmt.Sprintf("other-%d", i), endSession))
+	}
+	a.ended.maxKeys = 3
+
+	s.Require().NoError(end(a, endSecondID, endSession))
+
+	s.True(a.ended.disabled)
+	s.Empty(a.ended.days)
+	s.Equal(1, s.countIn(dayOne, endSecondID))
+}
+
+func (s *EndIndexSuite) TestConsumeStopsAtTheKeyBudget() {
+	var lines [][]byte
+	for i := range 6 {
+		lines = append(lines, endRecord(fmt.Sprintf("id-%d", i), endSession))
+	}
+	s.writeDay(dayOne, lines...)
+	st := s.open()
+	snap, err := st.openSnapshotUnlocked(dayOne)
+	s.Require().NoError(err)
+	defer func() { _ = snap.f.Close() }()
+	day := &dayIndex{keys: make(map[endKey]struct{})}
+
+	err = day.consume(snap, 3)
+
+	s.Require().ErrorIs(err, errKeyCap)
+	s.Len(day.keys, 3)
+}
+
+func (s *EndIndexSuite) TestFailedCatchUpKeepsNoPartialDay() {
+	a := s.open()
+	s.Require().NoError(end(a, endFirstID, endSession))
+	b := s.open()
+	s.Require().NoError(end(b, endSecondID, endSession))
+	f, err := os.OpenFile(s.dayPath(dayOne), os.O_APPEND|os.O_WRONLY, fileMode)
+	s.Require().NoError(err)
+	_, err = f.WriteString(strings.Repeat("x", MaxLineBytes+10) + "\n")
+	s.Require().NoError(err)
+	s.Require().NoError(f.Close())
+
+	s.Require().Error(end(a, "third-id", endSession))
+
+	s.Empty(a.ended.days)
+}
+
+func (s *EndIndexSuite) TestAppendOnAnotherFileDropsTheDay() {
+	a := s.open()
+	s.Require().NoError(end(a, endFirstID, endSession))
+	day := a.ended.days[dayOne]
+	s.Require().NotNil(day)
+	other := filepath.Join(s.T().TempDir(), "other")
+	s.Require().NoError(os.WriteFile(other, []byte("x"), fileMode))
+	info, err := os.Stat(other)
+	s.Require().NoError(err)
+
+	a.ended.noteAppend(
+		dayOne,
+		keyOfEnd("n", "s"),
+		writeMark{info: info, start: day.off, end: day.off + 1},
+	)
+
+	s.NotContains(a.ended.days, dayOne)
 }
 
 func (s *EndIndexSuite) TestOpenBuildsTheIndexFromTheLastTwoDays() {
