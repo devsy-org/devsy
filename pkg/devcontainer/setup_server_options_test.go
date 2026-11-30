@@ -411,8 +411,7 @@ func openSetupTerminal(t *testing.T, h *setupServerHarness) error {
 	return err
 }
 
-func TestSetupServerForwardsTheLifecycleTerminalUpstream(t *testing.T) {
-	upstream := &fakeTerminalUpstream{first: make(chan *tunnel.LifecycleTerminalRequest, 1)}
+func newTerminalRunner(upstream *fakeTerminalUpstream) *runner {
 	r := newSetupRunner()
 	r.lifecycleTerminalClient = upstream
 	r.workspaceConfig.CLIOptions.LifecycleTerminal = &provider.LifecycleTerminalRequest{
@@ -421,7 +420,32 @@ func TestSetupServerForwardsTheLifecycleTerminalUpstream(t *testing.T) {
 		Context:         setupTestContext,
 		Nonce:           "terminal-nonce",
 	}
-	h := startSetupServer(t, r, setupSecrets{}, nil)
+	return r
+}
+
+func TestSetupServerKeepsLogOptionsWhenALifecycleTerminalIsSet(t *testing.T) {
+	upstream := &fakeTerminalUpstream{first: make(chan *tunnel.LifecycleTerminalRequest, 1)}
+	options := []tunnelserver.Option{
+		tunnelserver.WithSecrets([]string{"FROM_LOG=1"}, nil),
+		tunnelserver.WithSetupLogSink(newSetupLogSink(t)),
+	}
+	h := startSetupServer(
+		t, newTerminalRunner(upstream), setupSecrets{env: []string{"DEFAULT=1"}}, options,
+	)
+
+	secrets, err := h.client.Secrets(setupRPCContext(t), &tunnel.Empty{})
+	require.NoError(t, err)
+	require.Len(t, secrets.GetSecrets(), 1)
+	require.Equal(t, "FROM_LOG", secrets.GetSecrets()[0].GetName())
+	logs, err := h.client.AppendSetupLogs(setupRPCContext(t), &tunnel.AppendSetupLogsRequest{})
+	require.NoError(t, err)
+	require.Equal(t, tunnel.SetupLogResult_SETUP_LOG_RESULT_REJECTED_INVALID, logs.GetResult())
+	require.ErrorIs(t, openSetupTerminal(t, h), io.EOF)
+}
+
+func TestSetupServerForwardsTheLifecycleTerminalUpstream(t *testing.T) {
+	upstream := &fakeTerminalUpstream{first: make(chan *tunnel.LifecycleTerminalRequest, 1)}
+	h := startSetupServer(t, newTerminalRunner(upstream), setupSecrets{}, nil)
 
 	require.ErrorIs(t, openSetupTerminal(t, h), io.EOF)
 
