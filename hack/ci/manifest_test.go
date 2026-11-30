@@ -244,7 +244,7 @@ func (s *manifestSuite) TestParseRejectsUnknownKey() {
 func (s *manifestSuite) TestSelectionGlobValidation() {
 	const pathsField = "paths"
 	for _, pattern := range []string{"", "   ", "[", "pkg/[", "pkg/[/../file.go", "/pkg/**", "../pkg/**"} {
-		for _, field := range []string{"full_run_paths", "core_paths", pathsField} {
+		for _, field := range []string{"full_run_paths", "smoke_run_paths", "core_paths", pathsField} {
 			s.Run(field+"/"+pattern, func() {
 				data := testGroupsYAML + "    - { group: integration, label: x }\n"
 				if field == pathsField {

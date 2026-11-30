@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -120,6 +121,10 @@ type matrixEntry struct {
 
 // matrixCLI prints the job matrices for the PR workflow.
 func matrixCLI(args []string, stdout, stderr io.Writer) int {
+	return matrixWith(execRunner{}, args, stdout, stderr)
+}
+
+func matrixWith(runner commandRunner, args []string, stdout, stderr io.Writer) int {
 	group, opts, code := parseMatrixOptions(args, stderr)
 	if code >= 0 {
 		return code
@@ -129,6 +134,8 @@ func matrixCLI(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "ci matrix: %v\n", err)
 		return 1
 	}
+	planner := pullPlanner{runner: runner, dir: ".", stderr: stderr}
+	opts = planner.widen(context.Background(), m, opts)
 	out, err := matrixOutput(m, group, opts)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "ci matrix: %v\n", err)
@@ -141,21 +148,58 @@ func matrixCLI(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func parseMatrixOptions(args []string, stderr io.Writer) (string, selectionOptions, int) {
+// matrixFlags holds the raw command line of `ci matrix`.
+type matrixFlags struct {
+	group            string
+	mode             string
+	changedFilesPath string
+	secretAvailable  bool
+	pr               pullRequestRef
+}
+
+func newMatrixFlagSet(f *matrixFlags, stderr io.Writer) *flag.FlagSet {
 	fs := flag.NewFlagSet("matrix", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	group := fs.String(
+	fs.StringVar(
+		&f.group,
 		"group",
 		"",
 		"print only this group: unit, build, unprivileged, integration or microsandbox",
 	)
-	secretAvailable := fs.Bool("secret-available", false, "include suites that require a secret")
-	mode := fs.String("mode", selectionModeFull, "suite selection mode: full or pr")
-	changedFilesPath := fs.String(
+	fs.BoolVar(
+		&f.secretAvailable, "secret-available", false, "include suites that require a secret",
+	)
+	fs.StringVar(&f.mode, "mode", selectionModeFull, "suite selection mode: full or pr")
+	fs.StringVar(
+		&f.changedFilesPath,
 		"changed-files",
 		"",
 		"file containing newline-separated changed paths",
 	)
+	fs.StringVar(
+		&f.pr.Repo,
+		"repo",
+		os.Getenv("GITHUB_REPOSITORY"),
+		"owner/name of the pull request's repository",
+	)
+	fs.StringVar(
+		&f.pr.Number,
+		"pr-number",
+		"",
+		"pull request number; the "+fullE2ELabel+" label runs every suite",
+	)
+	fs.StringVar(
+		&f.pr.BaseSHA,
+		"base-sha",
+		"",
+		"commit the pull request is compared with; suites it edits in "+suitesManifestPath+" run",
+	)
+	return fs
+}
+
+func parseMatrixOptions(args []string, stderr io.Writer) (string, selectionOptions, int) {
+	var f matrixFlags
+	fs := newMatrixFlagSet(&f, stderr)
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return "", selectionOptions{}, 0
@@ -170,19 +214,20 @@ func parseMatrixOptions(args []string, stderr io.Writer) (string, selectionOptio
 		)
 		return "", selectionOptions{}, 2
 	}
-	if *mode != selectionModeFull && *mode != selectionModePR {
-		_, _ = fmt.Fprintf(stderr, "ci matrix: %v: %q\n", errUnknownMatrixMode, *mode)
+	if f.mode != selectionModeFull && f.mode != selectionModePR {
+		_, _ = fmt.Fprintf(stderr, "ci matrix: %v: %q\n", errUnknownMatrixMode, f.mode)
 		return "", selectionOptions{}, 2
 	}
-	changedFiles, err := readMatrixChangedFiles(*changedFilesPath)
+	changedFiles, err := readMatrixChangedFiles(f.changedFilesPath)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "ci matrix: read changed files: %v\n", err)
 		return "", selectionOptions{}, 1
 	}
-	return *group, selectionOptions{
-		secretAvailable: *secretAvailable,
-		mode:            *mode,
+	return f.group, selectionOptions{
+		secretAvailable: f.secretAvailable,
+		mode:            f.mode,
 		changedFiles:    changedFiles,
+		pr:              f.pr,
 	}, -1
 }
 
@@ -292,10 +337,16 @@ func e2eMatrixEntries(m *Manifest, group string, opts selectionOptions) []matrix
 	return entries
 }
 
+func buildsEveryTarget(m *Manifest, opts selectionOptions) bool {
+	if opts.mode == "" || opts.mode == selectionModeFull || opts.fullRun {
+		return true
+	}
+	return matchesAny(opts.changedFiles, m.Selection.FullRunPaths) ||
+		slices.Contains(opts.changedFiles, ".goreleaser.yml")
+}
+
 func buildMatrixEntries(m *Manifest, opts selectionOptions) []matrixBuildEntry {
-	if opts.mode == "" || opts.mode == selectionModeFull ||
-		matchesAny(opts.changedFiles, m.Selection.FullRunPaths) ||
-		slices.Contains(opts.changedFiles, ".goreleaser.yml") {
+	if buildsEveryTarget(m, opts) {
 		return []matrixBuildEntry{
 			newBuildEntry(osLinux, 45, true),
 			newBuildEntry(osDarwin, 20, false),

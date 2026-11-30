@@ -57,9 +57,24 @@ check, so the tip is covered whatever the order was.
 
 Pull requests use `--mode=pr --changed-files FILE`. The file contains one
 repository-relative path per line. Paths in `selection.full_run_paths` select
-every suite. Paths in `selection.core_paths` select the 13 suites marked
-`pr_smoke` plus suites with a matching `paths` entry. Other changes select
-only suites with a matching entry. Patterns support `*` within one path
+every suite. Paths in `selection.core_paths` and `selection.smoke_run_paths`
+select the 13 suites marked `pr_smoke` plus suites with a matching `paths`
+entry. Other changes select only suites with a matching entry.
+
+`smoke_run_paths` lists the files that change how CI runs but not what a suite
+tests: the workflow, the actions and `hack/ci` itself. Editing the selection
+code (`select.go`, `matrix.go`) therefore runs the smoke suites, and the
+`full` paths filter in the workflow still runs the planner's unit tests. The
+main push and nightly runs are the backstop for the suites a CI-only pull
+request skips.
+
+`--pr-number`, `--repo` and `--base-sha` add what the changed files cannot
+say. A pull request with the `full-e2e` label selects every suite. The label is
+read when the plan job runs, so add it before the run starts or rerun the
+workflow after adding it. When the pull request edits `suites.yaml`, the
+planner resolves the base commit's manifest and also selects every suite whose
+resolved entry differs, which includes a changed group default. If the labels or
+the base manifest cannot be read, every suite runs. Patterns support `*` within one path
 segment and `**` across zero or more segments.
 
 Changes under `e2e/cmd/` are shared CI dependencies and select the full matrix.

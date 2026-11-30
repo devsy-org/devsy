@@ -74,6 +74,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: go run ./hack/ci scope --before "$BEFORE_SHA" --sha "$HEAD_SHA" >> "$GITHUB_OUTPUT"
 
+      # The `full` filter below runs the Go, lint and helper jobs in full. Which
+      # e2e suites run comes from `hack/ci matrix` (selection in
+      # hack/ci/suites.yaml); TestSmokePathsAreCoveredByTheWorkflowFullFilter keeps the
+      # two lists consistent.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
         if: github.event_name == 'pull_request'
@@ -191,6 +195,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       unit: ${{ steps.matrix.outputs.unit }}
       build: ${{ steps.matrix.outputs.build }}
@@ -206,15 +211,22 @@ jobs:
 
       # Suites that need the GitHub App secret are left out of the matrices when
       # the secret is unavailable (for example on pull requests from forks).
+      # A pull request that changes only the workflow, actions or hack/ci runs
+      # the smoke suites, plus the suites whose entry it edits in the manifest
+      # (read from the base commit). The full-e2e label runs every suite, and
+      # anything the planner cannot read runs every suite.
       - name: build job matrices from hack/ci/suites.yaml
         id: matrix
         env:
           SECRET_AVAILABLE: ${{ secrets.DEVSY_GITHUB_APP_ID != '' }}
           MATRIX_MODE: ${{ needs.changes.outputs.mode }}
           CHANGED_FILES_JSON: ${{ needs.changes.outputs.changed_files }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           printf '%s' "$CHANGED_FILES_JSON" | jq -r '.[]' > "$RUNNER_TEMP/changed-files.txt"
-          go run ./hack/ci matrix --mode="$MATRIX_MODE" --changed-files="$RUNNER_TEMP/changed-files.txt" --secret-available="$SECRET_AVAILABLE" >> "$GITHUB_OUTPUT"
+          go run ./hack/ci matrix --mode="$MATRIX_MODE" --changed-files="$RUNNER_TEMP/changed-files.txt" --secret-available="$SECRET_AVAILABLE" --pr-number="$PR_NUMBER" --base-sha="$BASE_SHA" >> "$GITHUB_OUTPUT"
 
   precommit:
     name: Pre-commit
