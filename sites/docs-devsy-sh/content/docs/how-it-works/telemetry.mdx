@@ -25,7 +25,7 @@ devsy context set -o TELEMETRY=false
 devsy context set my-context -o TELEMETRY=false
 ```
 
-A failure while the config loads can still send an event, so use an environment variable if you want a full opt-out.
+A config-load failure or a panic during a command can still send an event. Use an environment variable for a full CLI opt-out.
 
 The CLI also sends nothing in these cases:
 
@@ -40,18 +40,18 @@ When Devsy creates a workspace container, it copies the opt-out from the host en
 
 The `TELEMETRY=false` context option is not copied. To cover workspaces, use the environment variables. The setting has two limits:
 
-- Processes that already run inside a container keep their old environment until they restart.
+- Running processes keep their existing environment. Restarting a process does not apply the opt-out unless the new process receives it.
 - The in-container SSH server starts through `env` when you opt out, so the image needs an `env` binary.
 
-Without an opt-out, Devsy gives a new single-container workspace the host's ID, so the agent inside sends events with the same `machine_id` as the host. It does not do this for Compose workspaces.
+Without an environment opt-out, Devsy gives a newly created single-container workspace the host's telemetry ID, so the agent inside sends events with the same `machine_id` as the host. It does not inject that ID into Compose workspaces.
 
 ### What the CLI sends
 
-The CLI records one command event, named `devsy_cli`, or `devsy_cli_runner` on a platform runner. Some commands that the desktop app polls are skipped. The event carries only these fields:
+When recorded, the command event is `devsy_cli`, or `devsy_cli_runner` on a platform runner. Some commands that the desktop app polls are skipped. The table lists the only fields the CLI collector sets:
 
 | Field | Meaning |
 | --- | --- |
-| `type`, `machine_id` | The event name and the ID. PostHog uses them as the event name and the user ID. |
+| `type`, `machine_id` | The event name and the distinct ID that PostHog receives. |
 | `timestamp` | Set by the CLI. It is not sent as a property. |
 | `command` | The command path, such as `devsy workspace up`, without arguments. |
 | `version` | The Devsy version. |
@@ -71,7 +71,7 @@ Every desktop event carries the app version, the OS name and the CPU architectur
 - App events: `app_open` and `app_close`.
 - Update events: `update_check`, update availability and download events, which include the new version, and update errors, which include the error type.
 - Workspace actions: create, start, stop, rebuild, reset, rename, edit, delete and set IDE. Depending on the action, they carry the provider name, the IDE, a keyed hash of the workspace ID or source, and where the action started. They never carry the workspace name.
-- Provider, secret and environment variable actions: the event name only.
+- Provider, secret and environment variable actions: no action-specific properties.
 - Interface events: session start and end, and engagement events such as opening a terminal or an IDE, changing a setting or switching context. Only session end carries the session length.
 
-The desktop app does not pin its fields with a test. Events from the interface can carry up to 20 properties of any name up to 64 characters, with string values cut to 256 characters. Treat this list as what the app sends today, not as a limit.
+The desktop app does not pin its fields with a test. Interface event names can be 1 to 64 characters long. The app considers the first 20 extra properties, keeps keys 1 to 64 characters long, and cuts string values to 256 characters. Treat this list as what the app sends today, not as a limit.
