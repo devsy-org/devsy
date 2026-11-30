@@ -3,6 +3,7 @@ package devcontainer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"path/filepath"
@@ -401,15 +402,20 @@ func openSetupTerminal(t *testing.T, h *setupServerHarness) error {
 	t.Helper()
 	stream, err := h.client.LifecycleTerminal(setupRPCContext(t))
 	require.NoError(t, err)
-	require.NoError(t, stream.Send(&tunnel.LifecycleTerminalRequest{
+	err = stream.Send(&tunnel.LifecycleTerminalRequest{
 		Frame: &tunnel.LifecycleTerminalRequest_Open{Open: &tunnel.LifecycleTerminalOpen{
 			ProtocolVersion: tunnel.LifecycleTerminalProtocolVersion,
 			WorkspaceUid:    "workspace-uid",
 			Context:         setupTestContext,
 			Nonce:           "terminal-nonce",
 		}},
-	}))
-	require.NoError(t, stream.CloseSend())
+	})
+	// Send reports io.EOF when the server has already ended the stream; the
+	// server's status is only available from Recv.
+	if !errors.Is(err, io.EOF) {
+		require.NoError(t, err)
+		require.NoError(t, stream.CloseSend())
+	}
 	_, err = stream.Recv()
 	return err
 }
