@@ -1,14 +1,23 @@
 selection:
+  # A pull request that changes one of these runs every suite. So does a pull
+  # request with the full-e2e label. Main pushes, the nightly and manual runs
+  # always run every suite.
   full_run_paths:
-    - .github/workflows/pr-ci.yml
-    - .github/actions/**
-    - hack/ci/**
     - go.mod
     - go.sum
     - .goreleaser.yml
     - e2e/framework/**
     - e2e/cmd/**
     - e2e/*.go
+  # A pull request that changes only these runs the pr_smoke suites, plus any
+  # suite whose own entry in this file it edits, instead of every suite. The
+  # change cannot alter what a suite tests, and the main and nightly runs
+  # cover the rest. The planner code (hack/ci) is in this list, so editing the
+  # selection rules itself runs the smoke suites and the planner's unit tests.
+  smoke_run_paths:
+    - .github/workflows/pr-ci.yml
+    - .github/actions/**
+    - hack/ci/**
   # A push to main whose changed files all match light_run_paths, and none match
   # light_run_excludes, skips the Go, e2e and microsandbox jobs. Everything else
   # runs in full, so a path missing here fails open. The excludes are files a Go

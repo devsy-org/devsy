@@ -14,7 +14,7 @@ func Records(redactor *redact.Redactor, value string) string {
 		return value
 	}
 	value = redactor.RedactRegistered(value)
-	if json.Valid([]byte(value)) {
+	if validJSON(value) {
 		return wholeRecord(redactor, value)
 	}
 	return maskRecords(redactor, value)
@@ -44,7 +44,7 @@ func maskRecords(redactor *redact.Redactor, value string) string {
 			}
 		}
 		record, separator, rest := splitDiagnosticRecord(value)
-		if json.Valid([]byte(record)) {
+		if validJSON(record) {
 			record = wholeRecord(redactor, record)
 		}
 		masker.output.WriteString(record)
@@ -52,6 +52,12 @@ func maskRecords(redactor *redact.Redactor, value string) string {
 		value = rest
 	}
 	return masker.output.String()
+}
+
+// validJSON skips the decoder for empty input, which is never valid JSON and
+// is the common case for runs of blank records.
+func validJSON(value string) bool {
+	return value != "" && json.Valid([]byte(value))
 }
 
 func splitDiagnosticRecord(value string) (record, separator, rest string) {

@@ -95,7 +95,7 @@ func OpenLifecycleTerminal(
 	}
 	hctx, stop := context.WithTimeout(ctx, tunnel.LifecycleTerminalHandshakeTimeout)
 	defer stop()
-	if err = s.send(hctx, frame); err == nil {
+	if err = s.sendHandshake(hctx, frame); err == nil {
 		var response *tunnel.LifecycleTerminalResponse
 		response, err = s.wait(hctx)
 		if err == nil {
@@ -159,7 +159,7 @@ func (s *terminalClient) Begin(
 	s.mu.Unlock()
 	hctx, cancel := context.WithTimeout(ctx, tunnel.LifecycleTerminalHandshakeTimeout)
 	defer cancel()
-	err := s.send(
+	err := s.sendHandshake(
 		hctx,
 		&tunnel.LifecycleTerminalRequest{
 			Frame: &tunnel.LifecycleTerminalRequest_Begin{
@@ -658,6 +658,26 @@ func (s *terminalClient) fail(err error) {
 
 func (s *terminalClient) send(ctx context.Context, frame *tunnel.LifecycleTerminalRequest) error {
 	return s.sendItem(ctx, terminalSend{frame: frame, done: make(chan error, 1)})
+}
+
+// sendHandshake returns the server's status instead of the io.EOF that gRPC
+// gives Send once the server has ended the stream.
+func (s *terminalClient) sendHandshake(
+	ctx context.Context,
+	frame *tunnel.LifecycleTerminalRequest,
+) error {
+	err := s.send(ctx, frame)
+	if !errors.Is(err, io.EOF) {
+		return err
+	}
+	select {
+	case <-s.recvDone:
+		if failure := s.closeFailure(); failure != nil {
+			return failure
+		}
+	case <-ctx.Done():
+	}
+	return err
 }
 
 func (s *terminalClient) sendItem(ctx context.Context, item terminalSend) error {

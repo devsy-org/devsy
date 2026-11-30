@@ -126,6 +126,11 @@ func (g gitHistory) Fetch(ctx context.Context, sha string) error {
 	return err
 }
 
+// Show returns the contents of a file at a commit.
+func (g gitHistory) Show(ctx context.Context, sha, file string) (string, error) {
+	return g.git(ctx, "show", sha+":"+file)
+}
+
 func (g gitHistory) ChangedFiles(ctx context.Context, base, head string) ([]string, error) {
 	out, err := g.git(ctx, "diff", "--name-only", "--no-renames", "-z", base, head)
 	if err != nil {

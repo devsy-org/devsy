@@ -51,6 +51,7 @@ type Manifest struct {
 
 type SelectionConfig struct {
 	FullRunPaths     []string `yaml:"full_run_paths"`
+	SmokeRunPaths    []string `yaml:"smoke_run_paths"`
 	CorePaths        []string `yaml:"core_paths"`
 	LightRunPaths    []string `yaml:"light_run_paths"`
 	LightRunExcludes []string `yaml:"light_run_excludes"`
@@ -357,6 +358,7 @@ func (s SelectionConfig) validate() error {
 		globs []string
 	}{
 		{"full_run_paths", s.FullRunPaths},
+		{"smoke_run_paths", s.SmokeRunPaths},
 		{"core_paths", s.CorePaths},
 		{"light_run_paths", s.LightRunPaths},
 		{"light_run_excludes", s.LightRunExcludes},
