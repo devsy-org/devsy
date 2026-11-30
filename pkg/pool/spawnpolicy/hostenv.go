@@ -63,13 +63,17 @@ func rawRef(v any) bool {
 	case []any:
 		return slices.ContainsFunc(t, rawRef)
 	case map[string]any:
-		for k, x := range t {
-			if hostEnvRef(k) || rawRef(x) {
-				return true
-			}
-		}
+		return rawMapRef(t)
 	default:
 		return rawRef(normalized(v))
+	}
+}
+
+func rawMapRef(m map[string]any) bool {
+	for k, x := range m {
+		if hostEnvRef(k) || rawRef(x) {
+			return true
+		}
 	}
 	return false
 }
