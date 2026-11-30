@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os/exec"
 	"slices"
+	"syscall"
 
 	hostdocker "github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
@@ -23,6 +25,7 @@ type StreamRequest struct {
 	Env       []string
 	MaxStdout int
 	MaxStderr int
+	Stdin     []byte
 }
 
 // StreamRunner is the optional Runner extension needed by Provider.Exec.
@@ -32,10 +35,13 @@ type StreamRunner interface {
 	RunStream(ctx context.Context, id string, req StreamRequest) (provider.ExecResult, error)
 }
 
-// RunStream uses the Docker Engine to run the command and read its exit code.
+// RunStream runs the command and reads its exit code and output tails.
 func (CLI) RunStream(
 	ctx context.Context, id string, req StreamRequest,
 ) (result provider.ExecResult, err error) {
+	if len(req.Stdin) > provider.MaxExecStdin {
+		return provider.ExecResult{}, provider.ErrInvalidExec
+	}
 	cli, err := openExecClient(ctx)
 	if err != nil {
 		return provider.ExecResult{}, err
@@ -95,7 +101,8 @@ func runEngineExec(
 	ctx context.Context, cli execClient, id string, req StreamRequest,
 ) (provider.ExecResult, error) {
 	created, err := cli.ContainerExecCreate(ctx, id, container.ExecOptions{
-		Cmd: req.Argv, Env: req.Env, AttachStdout: true, AttachStderr: true,
+		Cmd: req.Argv, Env: req.Env, AttachStdin: len(req.Stdin) != 0,
+		AttachStdout: true, AttachStderr: true,
 	})
 	if err != nil {
 		return provider.ExecResult{}, &CommandError{Command: "exec create", Err: err}
@@ -104,7 +111,7 @@ func runEngineExec(
 	if err != nil {
 		return provider.ExecResult{}, &CommandError{Command: "exec attach", Err: err}
 	}
-	result, err := readExecOutput(ctx, attached, req)
+	result, stdin, err := readExecStreams(ctx, attached, req)
 	if err != nil {
 		return result, err
 	}
@@ -117,6 +124,9 @@ func runEngineExec(
 	if state.Running || state.Pid <= 0 {
 		return result, errors.New("docker exec inspect did not report a completed process")
 	}
+	if err := stdin.failure(); err != nil {
+		return result, err
+	}
 	result.ExitCode = state.ExitCode
 	return result, nil
 }
@@ -124,23 +134,95 @@ func runEngineExec(
 func readExecOutput(
 	ctx context.Context, attached types.HijackedResponse, req StreamRequest,
 ) (provider.ExecResult, error) {
-	defer attached.Close()
+	out, _, err := readExecStreams(ctx, attached, req)
+	return out, err
+}
+
+type execInputResult struct{ write, close error }
+
+func (r execInputResult) failure() error {
+	return errors.Join(stdinFailure("write", r.write), stdinFailure("close", r.close))
+}
+
+func readExecStreams(
+	ctx context.Context, attached types.HijackedResponse, req StreamRequest,
+) (provider.ExecResult, execInputResult, error) {
 	stop := context.AfterFunc(ctx, attached.Close)
 	defer stop()
 	out := &tailBuffer{limit: provider.ClampExecOutputCap(req.MaxStdout)}
 	stderr := &tailBuffer{limit: provider.ClampExecOutputCap(req.MaxStderr)}
+	input := writeExecInput(attached, req.Stdin)
 	err := copyExecFrames(attached.Reader, out, stderr)
+	attached.Close()
+	var stdin execInputResult
+	if input != nil {
+		stdin = <-input
+	}
 	result := provider.ExecResult{
 		Stdout: out.bytes(), StdoutTruncated: out.truncated,
 		Stderr: stderr.bytes(), StderrTruncated: stderr.truncated,
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return result, ctxErr
+		return result, stdin, ctxErr
 	}
 	if err != nil {
-		return result, &CommandError{Command: "exec stream", Err: err}
+		return result, stdin, &CommandError{Command: "exec stream", Err: err}
 	}
-	return result, nil
+	return result, stdin, nil
+}
+
+func writeExecInput(attached types.HijackedResponse, stdin []byte) <-chan execInputResult {
+	if len(stdin) == 0 {
+		return nil
+	}
+	done := make(chan execInputResult, 1)
+	go func() {
+		n, err := attached.Conn.Write(stdin)
+		if err == nil && n != len(stdin) {
+			err = io.ErrShortWrite
+		}
+		done <- execInputResult{err, attached.CloseWrite()}
+	}()
+	return done
+}
+
+func stdinFailure(action string, err error) error {
+	if err == nil || isStdinClosure(err) {
+		return nil
+	}
+	return &CommandError{Command: "exec stdin " + action, Err: stdinErrorClass(err)}
+}
+
+func isStdinClosure(err error) bool {
+	// On Darwin, a Unix socket can report ENOTCONN after the peer closes.
+	for _, closed := range []error{
+		io.ErrClosedPipe, net.ErrClosed, syscall.EPIPE, syscall.ECONNRESET, syscall.ENOTCONN,
+	} {
+		if errors.Is(err, closed) {
+			return true
+		}
+	}
+	for err != nil {
+		switch err.Error() {
+		case "use of closed network connection", "http: connection has been closed",
+			"http: server closed idle connection", "net/http: server closed idle connection":
+			return true
+		}
+		err = errors.Unwrap(err)
+	}
+	return false
+}
+
+func stdinErrorClass(err error) error {
+	for _, class := range []error{io.ErrShortWrite, context.Canceled, context.DeadlineExceeded} {
+		if errors.Is(err, class) {
+			return class
+		}
+	}
+	if errno, ok := errors.AsType[syscall.Errno](err); ok {
+		return errno
+	}
+	return errors.New("I/O failure")
 }
 
 const execFrameHeaderSize = 8
@@ -149,10 +231,10 @@ func copyExecFrames(src io.Reader, stdout, stderr io.Writer) error {
 	var header [execFrameHeaderSize]byte
 	for {
 		n, err := io.ReadFull(src, header[:])
+		if endsAtFrameBoundary(n, err) {
+			return nil
+		}
 		if errors.Is(err, io.EOF) {
-			if n == 0 {
-				return nil
-			}
 			return io.ErrUnexpectedEOF
 		}
 		if err != nil {
@@ -169,6 +251,14 @@ func copyExecFrames(src io.Reader, stdout, stderr io.Writer) error {
 			return err
 		}
 	}
+}
+
+// A peer that closes with unread stdin resets the socket on Linux. Between
+// frames that is an end of stream, and exec inspect still proves completion.
+func endsAtFrameBoundary(n int, err error) bool {
+	return n == 0 &&
+		(errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET) ||
+			errors.Is(err, hostdocker.ErrDialStdioReset))
 }
 
 func execFrameWriter(kind byte, stdout, stderr io.Writer) (io.Writer, error) {

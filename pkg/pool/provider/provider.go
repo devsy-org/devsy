@@ -158,7 +158,8 @@ type Provider interface {
 	Start(ctx context.Context, pool, session string, opts StartOptions) error
 
 	// Exec runs a command in the session's own running workspace without a
-	// shell, stdin or TTY. It requires the pool's lock and refuses foreign or
+	// shell or TTY. Stdin is optional and must not exceed MaxExecStdin.
+	// It requires the pool's lock and refuses foreign or
 	// unlabelled containers. A non-zero exit or command timeout is a result.
 	// A caller cancellation is an error. Invalid requests run nothing.
 	// A timeout or a cancellation can leave the command running in the

@@ -26,6 +26,21 @@ const (
 	EndPoolRestart EndReason = "pool_restart"
 )
 
+// ReplayExitCode maps a recorded end to its client exit status.
+func ReplayExitCode(s session.Session) int {
+	if s.ExitCode != nil {
+		return *s.ExitCode
+	}
+	switch EndReason(s.EndReason) {
+	case EndJobTimeout:
+		return 124
+	case EndInterrupted:
+		return 130
+	default:
+		return 1
+	}
+}
+
 func (r EndReason) valid() bool {
 	switch r {
 	case EndCompleted, EndFailed, EndIdle, EndTTL, EndJobTimeout, EndInterrupted, EndPoolRestart:
@@ -55,6 +70,14 @@ func (e *Engine) end(id string, to session.State, reason EndReason) (session.Ses
 }
 
 func (e *Engine) endLocked(id string, to session.State, reason EndReason) (session.Session, error) {
+	return e.endResultLocked(id, to, session.EndResult{Reason: string(reason)})
+}
+
+func (e *Engine) endResultLocked(
+	id string,
+	to session.State,
+	result session.EndResult,
+) (session.Session, error) {
 	cur, err := e.load(id)
 	if err != nil {
 		return session.Session{}, err
@@ -62,7 +85,7 @@ func (e *Engine) endLocked(id string, to session.State, reason EndReason) (sessi
 	if !endable(cur.State) || !session.CanTransition(cur.State, to) {
 		return session.Session{}, ErrNotEndable
 	}
-	reason, err = e.recordEnd(cur, reason)
+	reason, err := e.recordEnd(cur, result)
 	if err != nil {
 		return session.Session{}, err
 	}
@@ -71,21 +94,21 @@ func (e *Engine) endLocked(id string, to session.State, reason EndReason) (sessi
 
 // recordEnd writes session.end for a live session. A failed session already
 // did, so it keeps its stored reason and the supplied one is not checked.
-func (e *Engine) recordEnd(cur session.Session, reason EndReason) (EndReason, error) {
+func (e *Engine) recordEnd(cur session.Session, result session.EndResult) (EndReason, error) {
 	if cur.State == session.StateFailed {
 		return EndReason(cur.Reason), nil
 	}
 	if cur.EndReason != "" {
-		reason = EndReason(cur.EndReason)
+		result.Reason = cur.EndReason
 	}
-	if !reason.valid() {
+	if !EndReason(result.Reason).valid() {
 		return "", ErrInvalidEndReason
 	}
-	recorded, err := e.store.RecordEnd(cur.ID, string(reason))
+	recorded, err := e.store.RecordEndResult(cur.ID, result)
 	if err != nil {
 		return "", err
 	}
-	reason = EndReason(recorded.EndReason)
+	reason := EndReason(recorded.EndReason)
 	if !reason.valid() {
 		return "", ErrInvalidEndReason
 	}

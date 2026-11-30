@@ -12,11 +12,10 @@ import (
 )
 
 // Exec runs a command in the session's running workspace and requires a local
-// Docker daemon with a Unix socket. An exit code comes from the engine's
-// inspect of the completed process, not the Docker CLI.
-// Timeout and caller cancellation close the client, not the in-container
-// process. Callers must reclaim the session in either case to stop any process
-// still running.
+// Docker daemon with a Unix socket.
+// Cancellation and timeout close the attachment. Neither guarantees the
+// in-container process has stopped. Callers must reclaim the workspace to
+// stop any remaining process.
 func (p *Provider) Exec(
 	ctx context.Context, pool, sessionID string, req provider.ExecRequest,
 ) (provider.ExecResult, error) {
@@ -112,6 +111,7 @@ func execStreamRequest(req provider.ExecRequest) StreamRequest {
 	out := StreamRequest{
 		Argv: req.Argv, MaxStdout: provider.ClampExecOutputCap(req.MaxStdout),
 		MaxStderr: provider.ClampExecOutputCap(req.MaxStderr),
+		Stdin:     req.Stdin,
 	}
 	for _, name := range slices.Sorted(maps.Keys(req.Env)) {
 		out.Env = append(out.Env, name+"="+req.Env[name])

@@ -15,6 +15,17 @@ type execOutcome struct {
 	err    error
 }
 
+// ExecInputs returns a copy of the stdin delivered to each running command.
+func (f *Fake) ExecInputs() [][]byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	input := slices.Clone(f.execInput)
+	for i := range input {
+		input[i] = slices.Clone(input[i])
+	}
+	return input
+}
+
 // QueueExec scripts the next command outcome, after validation and lookup.
 // Unscripted commands succeed with no output.
 func (f *Fake) QueueExec(result provider.ExecResult, err error) {
@@ -37,6 +48,7 @@ func (f *Fake) Exec(
 		if err := f.checkExecWorkspace(pool, id); err != nil {
 			return err
 		}
+		f.execInput = append(f.execInput, slices.Concat(req.Stdin))
 		runCtx, cancel := context.WithTimeout(ctx, provider.ClampExecTimeout(req.Timeout))
 		defer cancel()
 		var err error

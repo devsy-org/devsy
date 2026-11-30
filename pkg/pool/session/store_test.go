@@ -114,6 +114,35 @@ func (s *StoreSuite) TestRecordEndKeepsTheFirstReasonAndTime() {
 	s.Equal(before, s.snapshot())
 }
 
+func (s *StoreSuite) TestRecordEndResultSurvivesReopen() {
+	adm, err := s.store.Admit("replay")
+	s.Require().NoError(err)
+	legacy := s.create()
+	_, err = s.store.RecordEnd(legacy.ID, testEndReason)
+	s.Require().NoError(err)
+	code := 0
+	first, err := s.store.RecordEndResult(
+		adm.Session.ID,
+		EndResult{Reason: "completed", ExitCode: &code},
+	)
+	s.Require().NoError(err)
+	_, err = s.store.Transition(first.ID, StateQueued, StateReclaiming, first.EndReason)
+	s.Require().NoError(err)
+	_, err = s.store.Transition(first.ID, StateReclaiming, StateDeleted, first.EndReason)
+	s.Require().NoError(err)
+	reopened := s.open()
+	repeat, err := reopened.Admit("replay")
+	s.Require().NoError(err)
+	s.True(repeat.Existing)
+	s.Equal(first.EndReason, repeat.Session.EndReason)
+	s.Equal(first.EndedAt, repeat.Session.EndedAt)
+	s.Require().NotNil(repeat.Session.ExitCode)
+	s.Zero(*repeat.Session.ExitCode)
+	old, err := reopened.Load(legacy.ID)
+	s.Require().NoError(err)
+	s.Nil(old.ExitCode)
+}
+
 func (s *StoreSuite) TestPromoteRefusesAQueuedSessionWithEndIntent() {
 	sess := s.create()
 	_, err := s.store.RecordEnd(sess.ID, testEndReason)

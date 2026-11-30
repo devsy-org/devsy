@@ -7,6 +7,7 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/docker/docker/api/types"
@@ -66,6 +67,37 @@ func (s *ProviderSuite) TestExecStreamRejectsUnknownFrameType() {
 	_, err := s.decodeExecFrames(testExecFrame(42, "body"))
 	s.ErrorContains(err, "docker exec stream: unexpected Docker exec stream type 42")
 }
+
+func (s *ProviderSuite) TestExecStreamResetEndsOnlyBetweenFrames() {
+	frame := testExecFrame(1, "body")
+	for _, tc := range []struct {
+		name string
+		wire []byte
+		want error
+	}{
+		{name: "between frames", wire: frame},
+		{name: "inside header", wire: slices.Concat(frame, frame[:3]), want: syscall.ECONNRESET},
+		{name: "inside payload", wire: frame[:len(frame)-1], want: syscall.ECONNRESET},
+	} {
+		s.Run(tc.name, func() {
+			conn, peer := net.Pipe()
+			defer func() { _ = peer.Close() }()
+			reader := io.MultiReader(bytes.NewReader(tc.wire), errReader{syscall.ECONNRESET})
+			attached := types.HijackedResponse{Conn: conn, Reader: bufio.NewReader(reader)}
+			result, err := readExecOutput(s.T().Context(), attached, StreamRequest{})
+			if tc.want == nil {
+				s.Require().NoError(err)
+				s.Equal("body", string(result.Stdout))
+				return
+			}
+			s.ErrorIs(err, tc.want)
+		})
+	}
+}
+
+type errReader struct{ err error }
+
+func (r errReader) Read([]byte) (int, error) { return 0, r.err }
 
 func (s *ProviderSuite) decodeExecFrames(wire []byte) (provider.ExecResult, error) {
 	s.T().Helper()

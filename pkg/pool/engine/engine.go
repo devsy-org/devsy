@@ -69,7 +69,7 @@ type Store interface {
 	Promote() (session.Session, bool, error)
 	Load(id string) (session.Session, error)
 	List() ([]session.Session, error)
-	RecordEnd(id, reason string) (session.Session, error)
+	RecordEndResult(id string, result session.EndResult) (session.Session, error)
 	Transition(id string, from, to session.State, reason string) (session.Session, error)
 	CountReclaimAttempt(id string) (session.Session, error)
 }
@@ -89,7 +89,8 @@ type Config struct {
 	Channels ChannelOpener
 	// SpawnSpec is the legacy Run fallback and bypasses preparation.
 	// Production callers must use RunWithSpec with a specbuild.Built.
-	SpawnSpec func(session.Session) provider.Spec
+	SpawnSpec    func(session.Session) provider.Spec
+	SpawnTimeout time.Duration
 	// Stopping hands canceled runs to Shutdown before they start their own cleanup.
 	Stopping func() bool
 }
@@ -107,6 +108,7 @@ type Engine struct {
 	channels      ChannelOpener
 	openChannels  map[string]SessionChannel
 	spawnSpec     func(session.Session) provider.Spec
+	spawnTimeout  time.Duration
 }
 
 // New checks cfg and returns an Engine.
@@ -125,6 +127,7 @@ func New(cfg Config) (*Engine, error) {
 		provider: cfg.Provider, now: cfg.Now, channels: cfg.Channels, spawnSpec: cfg.SpawnSpec,
 		openChannels:  make(map[string]SessionChannel),
 		stopRequested: cfg.Stopping,
+		spawnTimeout:  cfg.SpawnTimeout,
 	}, nil
 }
 

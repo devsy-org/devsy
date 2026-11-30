@@ -89,7 +89,7 @@ func (f failingStore) Transition(
 
 type failingEndStore struct{ *session.Store }
 
-func (failingEndStore) RecordEnd(string, string) (session.Session, error) {
+func (failingEndStore) RecordEndResult(string, session.EndResult) (session.Session, error) {
 	return session.Session{}, errBoom
 }
 

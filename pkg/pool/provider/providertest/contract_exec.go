@@ -20,6 +20,7 @@ func (s *contractSuite) TestExecRejectsInvalidRequests() {
 		"env name":        {Argv: []string{execCommand}, Env: map[string]string{"a=b": "c"}},
 		"env value":       {Argv: []string{execCommand}, Env: map[string]string{"a": "b\x00c"}},
 		"unset name":      {Argv: []string{execCommand}, Unset: []string{"-i"}},
+		"stdin too large": {Argv: []string{execCommand}, Stdin: make([]byte, provider.MaxExecStdin+1)},
 		"ambiguous unset": {Argv: []string{"a=b", execCommand}, Unset: []string{"VAR"}},
 		"path and unset": {
 			Argv: []string{execCommand}, Unset: []string{"VAR"},
@@ -73,7 +74,12 @@ func (s *contractSuite) TestExecScriptedResultsAndErrors() {
 	spec := s.spec(contractPool)
 	s.Require().NoError(s.p.Spawn(ctx, spec))
 	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session, provider.StartOptions{}))
-	req := provider.ExecRequest{Argv: []string{execCommand}, MaxStdout: 3, MaxStderr: 4}
+	req := provider.ExecRequest{
+		Argv:      []string{execCommand},
+		Stdin:     []byte{},
+		MaxStdout: 3,
+		MaxStderr: 4,
+	}
 	s.harness.ScriptExec(s.p, provider.ExecResult{
 		ExitCode: 7, Stdout: []byte("oldout"), Stderr: []byte("olderr!"),
 	}, nil)

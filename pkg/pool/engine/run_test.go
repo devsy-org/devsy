@@ -122,6 +122,39 @@ type runFixture struct {
 	auditor  *runAuditor
 }
 
+func (s *EngineSuite) TestRunWithResultPersistsExitCode() {
+	f := s.setupRun()
+	code := 7
+	adm, err := f.eng.RunWithResult(
+		s.T().Context(),
+		runKey,
+		func(context.Context, string) (JobResult, error) {
+			return JobResult{ExitCode: &code}, nil
+		},
+	)
+	s.Require().NoError(err)
+	s.Equal(session.StateDeleted, adm.Session.State)
+	got := s.load(adm.Session.ID)
+	s.Equal(string(EndCompleted), got.EndReason)
+	s.Require().NotNil(got.ExitCode)
+	s.Equal(code, *got.ExitCode)
+}
+
+func (s *EngineSuite) TestRunWithResultRecordsJobTimeout() {
+	f := s.setupRun()
+	adm, err := f.eng.RunWithResult(
+		s.T().Context(),
+		runKey,
+		func(context.Context, string) (JobResult, error) {
+			return JobResult{TimedOut: true}, nil
+		},
+	)
+	s.Require().NoError(err)
+	got := s.load(adm.Session.ID)
+	s.Equal(string(EndJobTimeout), got.EndReason)
+	s.Nil(got.ExitCode)
+}
+
 func (s *EngineSuite) TestRunPromotesExistingQueuedAdmission() {
 	f := s.setupRun()
 	queued, err := s.store.Admit(runKey)
@@ -478,7 +511,7 @@ func (s *EngineSuite) TestStartRunEndsFailedPromotionBeforeReturning() {
 	f := s.setupRun()
 	older := s.sessionIn(session.StateQueued)
 	ctx := s.T().Context()
-	start, err := f.eng.startRun(ctx, runKey, f.eng.spawnSpec)
+	start, err := f.eng.startRun(ctx, runKey, runOptions{spec: f.eng.spawnSpec})
 	s.Require().ErrorIs(err, session.ErrPoolFull)
 	s.False(start.shouldEnd)
 	ended := s.load(start.admission.Session.ID)
@@ -486,7 +519,7 @@ func (s *EngineSuite) TestStartRunEndsFailedPromotionBeforeReturning() {
 	s.Equal(ended, start.admission.Session)
 	_, err = f.eng.BeginReclaim(older.ID, EndCompleted)
 	s.Require().NoError(err)
-	repeat, err := f.eng.startRun(ctx, runKey, f.eng.spawnSpec)
+	repeat, err := f.eng.startRun(ctx, runKey, runOptions{spec: f.eng.spawnSpec})
 	s.Require().NoError(err)
 	s.True(repeat.admission.Existing)
 	s.Equal(ended, repeat.admission.Session)

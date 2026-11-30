@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"bytes"
 	"context"
 	"testing"
 	"time"
@@ -112,6 +113,18 @@ func (s *RealExecSuite) TestLiteralArgvAndEnvOverrideAndUnset() {
 	want := "<a b>\n<$(id)>\n<" + literalOption + ">\n<>\n<new value>\n<unset>\n<unset>\n"
 	s.Equal(want, string(result.Stdout))
 	s.Empty(result.Stderr)
+}
+
+// A command that exits without reading its stdin can make the daemon reset the
+// stream; the exit code must still come back.
+func (s *RealExecSuite) TestUnreadStdinStillReportsTheExitCode() {
+	stdin := bytes.Repeat([]byte("x"), provider.MaxExecStdin)
+	for i := range 20 {
+		result := s.exec(provider.ExecRequest{
+			Argv: []string{"sh", "-c", "exit 3"}, Stdin: stdin,
+		})
+		s.Equal(3, result.ExitCode, "run %d", i)
+	}
 }
 
 func (s *RealExecSuite) exec(req provider.ExecRequest) provider.ExecResult {

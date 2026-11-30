@@ -35,6 +35,7 @@ type Session struct {
 	Attempts  int       `json:"attempts,omitempty"`
 	EndReason string    `json:"end_reason,omitempty"`
 	EndedAt   time.Time `json:"ended_at,omitzero"`
+	ExitCode  *int      `json:"exit_code,omitempty"`
 }
 
 func (s Session) validate() error {
@@ -54,7 +55,7 @@ func (s Session) validate() error {
 
 func (s Session) invalidEnd() bool {
 	if s.EndReason == "" {
-		return !s.EndedAt.IsZero()
+		return !s.EndedAt.IsZero() || s.ExitCode != nil
 	}
 	return s.EndedAt.IsZero() || !reasonPattern.MatchString(s.EndReason) ||
 		(!s.State.canRecordEnd() && !s.State.afterEnd())
