@@ -32,6 +32,8 @@ type SessionChannel interface {
 // inspect Session.State, which can include failed or deleted.
 // When a queued admission cannot be promoted immediately, Run ends it and
 // returns session.ErrPoolFull.
+// The engine keeps the event channel open until the provider confirms the
+// session's resources are gone, even if Run returns first.
 // The spawn spec must supply the immutable workspace image ID in Image.
 func (e *Engine) Run(
 	ctx context.Context, key string, job func(context.Context, string) error,
@@ -50,7 +52,7 @@ func (e *Engine) Run(
 		runErr = job(ctx, adm.Session.ID)
 	}
 	reason, runErr := runOutcome(ctx, runErr)
-	cur, endErr := e.endSession(ctx, adm.Session.ID, reason, start.channel)
+	cur, endErr := e.endSession(ctx, adm.Session.ID, reason)
 	if cur.ID != "" {
 		adm.Session = cur
 	}
@@ -73,7 +75,6 @@ func runOutcome(ctx context.Context, err error) (EndReason, error) {
 
 type runStart struct {
 	admission session.Admission
-	channel   SessionChannel
 	shouldEnd bool
 }
 
@@ -91,21 +92,33 @@ func (e *Engine) startRun(ctx context.Context, key string) (runStart, error) {
 	if adm.Existing && adm.Session.State != session.StateQueued {
 		return start, nil
 	}
-	start.shouldEnd = true
 	if err := ctx.Err(); err != nil {
-		return start, err
+		return e.endUnpromotedRun(ctx, start, err)
 	}
 	cur, err := e.promoteRun(adm.Session)
 	if err != nil {
-		return start, err
+		return e.endUnpromotedRun(ctx, start, err)
 	}
+	start.shouldEnd = true
 	start.admission.Session = cur
-	start.channel, err = e.channels.Open(cur)
+	ch, err := e.channels.Open(cur)
 	if err != nil {
 		return start, err
 	}
-	start.admission.Session, err = e.startWorkspace(ctx, cur, start.channel)
+	e.openChannels[cur.ID] = ch
+	start.admission.Session, err = e.startWorkspace(ctx, cur, ch)
 	return start, err
+}
+
+func (e *Engine) endUnpromotedRun(
+	ctx context.Context, start runStart, cause error,
+) (runStart, error) {
+	reason, runErr := runOutcome(ctx, cause)
+	cur, endErr := e.endSessionLocked(ctx, start.admission.Session.ID, reason)
+	if cur.ID != "" {
+		start.admission.Session = cur
+	}
+	return start, errors.Join(runErr, endErr)
 }
 
 func (e *Engine) promoteRun(admitted session.Session) (session.Session, error) {
@@ -196,23 +209,29 @@ func (e *Engine) recordPolicy(ruleCount int) provider.PolicyRecorder {
 }
 
 func (e *Engine) endSession(
-	ctx context.Context, id string, reason EndReason, ch SessionChannel,
+	ctx context.Context, id string, reason EndReason,
 ) (session.Session, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.endSessionLocked(ctx, id, reason)
+}
+
+func (e *Engine) endSessionLocked(
+	ctx context.Context, id string, reason EndReason,
+) (session.Session, error) {
 	cur, err := e.endLocked(id, session.StateReclaiming, reason)
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
 	if err == nil {
-		cur, err = e.attemptReclaim(cleanup, cur)
+		next, closeErr, reclaimErr := e.attemptReclaim(cleanup, cur)
+		return next, errors.Join(reclaimErr, closeErr)
 	} else if errors.Is(err, ErrAuditFailed) {
 		// An audit outage must not leave the workspace running.
-		if out := e.removeResources(cleanup, id); out.result != resultDeleted {
+		out := e.removeResources(cleanup, id)
+		if out.result != resultDeleted {
 			err = errors.Join(err, ErrReclaimIncomplete)
 		}
-	}
-	if ch != nil {
-		err = errors.Join(err, ch.Close())
+		err = errors.Join(err, out.closeErr)
 	}
 	return cur, err
 }

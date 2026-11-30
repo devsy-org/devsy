@@ -39,9 +39,7 @@ func TestRealEgressEngineStopOrder(t *testing.T) {
 		f.useWorkspaceImage(t, h)
 		traffic := newRealDenyTraffic()
 		adm, err := f.run(t, func(ctx context.Context, id string) error {
-			f.beforeReclaim = func(_ context.Context, sessionID string) error {
-				return traffic.stopBeforeReclaim(h, t, sessionID)
-			}
+			f.beforeReclaim = traffic.stopBeforeReclaim
 			return traffic.start(ctx, id)
 		})
 		require.NoError(t, err)
@@ -49,6 +47,7 @@ func TestRealEgressEngineStopOrder(t *testing.T) {
 		require.NoError(t, f.trafficErr)
 		require.GreaterOrEqual(t, len(traffic.ports), realDenyMinimum)
 		f.requireDenials(t, adm.Session.ID, traffic.ports)
+		f.requireEnd(t, adm.Session.ID, engine.EndCompleted)
 	})
 	t.Run("refused start is clean", func(t *testing.T) {
 		h := newRealDocker(t)
@@ -63,6 +62,7 @@ func TestRealEgressEngineStopOrder(t *testing.T) {
 		require.ErrorIs(t, err, provider.ErrPolicyFailed)
 		require.False(t, called)
 		f.requireClean(t, h, adm)
+		f.requireEnd(t, adm.Session.ID, engine.EndFailed)
 	})
 }
 
@@ -245,6 +245,24 @@ func (f *realEngine) requireDenials(t *testing.T, id string, want []json.Number)
 	require.ElementsMatch(t, want, ports)
 }
 
+func (f *realEngine) requireEnd(t *testing.T, id string, reason engine.EndReason) {
+	t.Helper()
+	count := 0
+	require.NoError(t, f.audit.Scan("", "", func(_ string, raw []byte) error {
+		record, err := envelope.DecodeStrict(raw)
+		if err != nil {
+			return err
+		}
+		if record.Type == envelope.AuditSessionEnd {
+			require.Equal(t, id, record.Session)
+			require.Equal(t, string(reason), record.Data[attrkey.SessionEndReason])
+			count++
+		}
+		return nil
+	}))
+	require.Equal(t, 1, count)
+}
+
 const realDenyMinimum = 8
 
 type realDenyTraffic struct {
@@ -318,17 +336,20 @@ func realEngineCurlDeny(ctx context.Context, workspace, port string) error {
 	return nil
 }
 
-func (d *realDenyTraffic) stopBeforeReclaim(h *realDocker, t *testing.T, id string) error {
+func (d *realDenyTraffic) stopBeforeReclaim(ctx context.Context, id string) error {
 	// Count only sends before Docker Reclaim starts, including the last in-flight curl.
 	d.stopOnce.Do(func() { close(d.stop) })
 	<-d.done
 	// A 403 follows the send attempt. Check the sidecar did not report a failed send.
-	logs, err := h.run(t, 10*time.Second, nounContainer, "logs", "--", resourcePrefix+id+"-sidecar")
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	logs, err := (CLI{}).run(ctx, true, nounContainer, "logs", "--", resourcePrefix+id+"-sidecar")
 	if err != nil {
 		return errors.Join(d.err, fmt.Errorf("read sidecar logs: %w: %s", err, logs))
 	}
-	if strings.Contains(logs, "egress channel send failed") ||
-		strings.Contains(logs, "egress decision dropped") {
+	logText := string(logs)
+	if strings.Contains(logText, "egress channel send failed") ||
+		strings.Contains(logText, "egress decision dropped") {
 		return errors.Join(d.err, fmt.Errorf("sidecar reported an unsent decision: %s", logs))
 	}
 	return d.err

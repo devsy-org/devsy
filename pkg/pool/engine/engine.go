@@ -76,7 +76,8 @@ type Store interface {
 // across store, channel, spec builder, provider and audit calls, so none of
 // them may call back into the same Engine. A provider must return promptly
 // once its context is canceled or every other call on the Engine waits behind
-// it. Run requires Channels and SpawnSpec.
+// it. Run requires Channels and SpawnSpec. The engine owns each opened
+// channel until the provider confirms the session's resources are gone.
 type Config struct {
 	Pool      string
 	Store     Store
@@ -89,14 +90,15 @@ type Config struct {
 
 // Engine applies state changes to the sessions of one pool.
 type Engine struct {
-	mu        sync.Mutex
-	pool      string
-	store     Store
-	auditor   Auditor
-	provider  provider.Provider
-	now       func() time.Time
-	channels  ChannelOpener
-	spawnSpec func(session.Session) provider.Spec
+	mu           sync.Mutex
+	pool         string
+	store        Store
+	auditor      Auditor
+	provider     provider.Provider
+	now          func() time.Time
+	channels     ChannelOpener
+	openChannels map[string]SessionChannel
+	spawnSpec    func(session.Session) provider.Spec
 }
 
 // New checks cfg and returns an Engine.
@@ -113,6 +115,7 @@ func New(cfg Config) (*Engine, error) {
 	return &Engine{
 		pool: cfg.Pool, store: cfg.Store, auditor: cfg.Audit,
 		provider: cfg.Provider, now: cfg.Now, channels: cfg.Channels, spawnSpec: cfg.SpawnSpec,
+		openChannels: make(map[string]SessionChannel),
 	}, nil
 }
 

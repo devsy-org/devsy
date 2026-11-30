@@ -33,10 +33,11 @@ const (
 )
 
 type runChannels struct {
-	log     []string
-	openID  string
-	openErr error
-	waitErr error
+	log      []string
+	openID   string
+	openErr  error
+	waitErr  error
+	closeErr error
 }
 
 func (c *runChannels) Open(s session.Session) (SessionChannel, error) {
@@ -61,7 +62,7 @@ func (*runChannels) Socket() string { return runSocket }
 func (c *runChannels) Close() error {
 	c.log = append(c.log, stepClose)
 	c.openID = ""
-	return nil
+	return c.closeErr
 }
 
 type runProvider struct {
@@ -149,7 +150,8 @@ func (s *EngineSuite) TestRunDoesNotReclaimWhenSessionCannotEnd() {
 	s.Require().ErrorIs(err, ErrNotEndable)
 	s.Equal(session.StateReclaiming, s.load(adm.Session.ID).State)
 	s.NotEmpty(s.fake.Snapshot())
-	s.Equal([]string{stepOpen, stepSpawn, stepStart, stepWait, stepClose}, f.channels.log)
+	s.Equal([]string{stepOpen, stepSpawn, stepStart, stepWait}, f.channels.log)
+	s.Equal(adm.Session.ID, f.channels.openID)
 	s.Equal(1, f.auditor.endWrites)
 }
 
@@ -249,6 +251,14 @@ func runJobCases(o runOrders) []runCase {
 			cancelJob: true,
 			wantErr:   context.Canceled,
 			reason:    EndInterrupted,
+			order:     o.withJob,
+			audit:     o.ready,
+		},
+		{
+			name:      "channel close fails",
+			configure: func(f runFixture) { f.channels.closeErr = errBoom },
+			wantErr:   errBoom,
+			reason:    EndCompleted,
 			order:     o.withJob,
 			audit:     o.ready,
 		},
@@ -357,6 +367,7 @@ func (s *EngineSuite) checkRunCase(tc runCase) {
 	}
 	s.Equal(tc.order, f.channels.log)
 	s.Empty(f.channels.openID)
+	s.Empty(f.eng.openChannels)
 	s.Empty(s.fake.Snapshot())
 	cur := s.load(adm.Session.ID)
 	if tc.finalState == "" {
@@ -401,17 +412,19 @@ func (s *EngineSuite) TestRunReclaimRetryDoesNotWriteAnotherEnd() {
 	s.Equal(session.StateReclaiming, adm.Session.State)
 	s.Equal(1, f.auditor.endWrites)
 	s.NotEmpty(s.fake.Snapshot())
-	s.Equal(
-		[]string{stepOpen, stepSpawn, stepStart, stepWait, stepReclaim, stepClose},
-		f.channels.log,
-	)
+	s.Equal([]string{stepOpen, stepSpawn, stepStart, stepWait, stepReclaim}, f.channels.log)
+	s.Equal(adm.Session.ID, f.channels.openID)
 	s.now = Due(adm.Session)
 	got, err := f.eng.Reclaim(ctx, adm.Session.ID)
 	s.Require().NoError(err)
 	s.Equal(session.StateDeleted, got.State)
 	s.Equal(2, got.Attempts)
 	s.Equal(1, f.auditor.endWrites)
-	s.Equal(append(newRunOrders().started, stepReclaim), f.channels.log)
+	s.Equal(
+		[]string{stepOpen, stepSpawn, stepStart, stepWait, stepReclaim, stepReclaim, stepClose},
+		f.channels.log,
+	)
+	s.Empty(f.eng.openChannels)
 	s.Empty(s.fake.Snapshot())
 	s.checkRunAudit(got.ID, runCase{
 		reason: EndCompleted,
@@ -453,5 +466,25 @@ func (s *EngineSuite) TestRunDoesNotPromoteAnOlderAdmission() {
 	s.Require().ErrorIs(err, session.ErrPoolFull)
 	s.Equal(older, s.load(older.ID))
 	s.Equal(session.StateDeleted, adm.Session.State)
+	s.Equal([]string{stepReclaim}, f.channels.log)
+}
+
+func (s *EngineSuite) TestStartRunEndsFailedPromotionBeforeReturning() {
+	f := s.setupRun()
+	older := s.sessionIn(session.StateQueued)
+	ctx := s.T().Context()
+	start, err := f.eng.startRun(ctx, runKey)
+	s.Require().ErrorIs(err, session.ErrPoolFull)
+	s.False(start.shouldEnd)
+	ended := s.load(start.admission.Session.ID)
+	s.Equal(session.StateDeleted, ended.State)
+	s.Equal(ended, start.admission.Session)
+	_, err = f.eng.BeginReclaim(older.ID, EndCompleted)
+	s.Require().NoError(err)
+	repeat, err := f.eng.startRun(ctx, runKey)
+	s.Require().NoError(err)
+	s.True(repeat.admission.Existing)
+	s.Equal(ended, repeat.admission.Session)
+	s.False(repeat.shouldEnd)
 	s.Equal([]string{stepReclaim}, f.channels.log)
 }
