@@ -418,7 +418,7 @@ e2e:
     - { group: integration, label: rename, paths: ["e2e/tests/rename/**", "cmd/workspace/rename.go", "pkg/workspace/**", "pkg/ssh/**", "pkg/ide/vscode/**"] }
     - { group: integration, label: delivery, paths: ["e2e/tests/delivery/**", "cmd/workspace/up/up.go", "cmd/workspace/up/**", "pkg/devcontainer/**", "pkg/driver/docker/**"] }
     - { group: integration, label: logs, paths: ["e2e/tests/logs/**", "cmd/workspace/logs.go", "cmd/workspace/setup_logs.go", "cmd/internal/logs_daemon.go", "cmd/internal/runusercommands.go", "pkg/devcontainer/setup/**"] }
-    - { group: integration, label: templates, paths: ["e2e/tests/template/**", "cmd/template/**", "pkg/template/**"] }
+    - { group: integration, label: templates, paths: ["e2e/tests/template/**", "cmd/template/**", "pkg/inject/fill*.go"] }
     - { group: integration, label: config-apply, paths: ["e2e/tests/configapply/**", "pkg/devcontainer/config/**", "pkg/driver/docker/**"] }
     - { group: integration, label: run-user-commands, paths: ["e2e/tests/runusercommands/**", "cmd/internal/runusercommands.go", "pkg/devcontainer/setup/**"] }
     - { group: integration, label: config-read, paths: ["e2e/tests/configread/**", "cmd/workspace/describe.go", "pkg/devcontainer/config/**", "pkg/compose/**"] }

@@ -1,4 +1,4 @@
-package template
+package inject
 
 import (
 	"os"
