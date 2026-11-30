@@ -53,6 +53,16 @@ func (s *StoreSuite) TestAppendWritesOneLinePerRecord() {
 	s.Equal(os.FileMode(fileMode), info.Mode().Perm())
 }
 
+func (s *StoreSuite) TestAppendUniqueRejectsAnInvalidDay() {
+	st := s.open()
+	err := st.AppendUnique([]byte(`{"a":1}`), func([]byte) bool { return false }, "z/../../outside")
+	s.Require().ErrorIs(err, errInvalidDay)
+	s.NoFileExists(filepath.Join(filepath.Dir(s.dir), "outside"+fileExt))
+	days, err := st.Days()
+	s.Require().NoError(err)
+	s.Empty(days)
+}
+
 func (s *StoreSuite) TestRotatesAtUTCMidnight() {
 	st := s.open()
 	s.Require().NoError(st.Append([]byte(`{"n":1}`)))

@@ -23,16 +23,18 @@ var (
 // pool_restart, never free text. Seq is the admission order; zero means the
 // session predates sequencing. Started stays true once a session is promoted.
 type Session struct {
-	V        int       `json:"v"`
-	ID       string    `json:"id"`
-	Pool     string    `json:"pool"`
-	State    State     `json:"state"`
-	Reason   string    `json:"reason,omitempty"`
-	Created  time.Time `json:"created"`
-	Updated  time.Time `json:"updated"`
-	Seq      uint64    `json:"seq,omitempty"`
-	Started  bool      `json:"started,omitempty"`
-	Attempts int       `json:"attempts,omitempty"`
+	V         int       `json:"v"`
+	ID        string    `json:"id"`
+	Pool      string    `json:"pool"`
+	State     State     `json:"state"`
+	Reason    string    `json:"reason,omitempty"`
+	Created   time.Time `json:"created"`
+	Updated   time.Time `json:"updated"`
+	Seq       uint64    `json:"seq,omitempty"`
+	Started   bool      `json:"started,omitempty"`
+	Attempts  int       `json:"attempts,omitempty"`
+	EndReason string    `json:"end_reason,omitempty"`
+	EndedAt   time.Time `json:"ended_at,omitzero"`
 }
 
 func (s Session) validate() error {
@@ -41,12 +43,21 @@ func (s Session) validate() error {
 		!OwnsID(s.Pool, s.ID),
 		!s.State.Known(),
 		s.startedFlagInconsistent(),
+		s.invalidEnd(),
 		s.Reason != "" && !reasonPattern.MatchString(s.Reason),
 		s.Created.IsZero(),
 		s.Updated.IsZero():
 		return errInvalidSession
 	}
 	return s.validateAttempts()
+}
+
+func (s Session) invalidEnd() bool {
+	if s.EndReason == "" {
+		return !s.EndedAt.IsZero()
+	}
+	return s.EndedAt.IsZero() || !reasonPattern.MatchString(s.EndReason) ||
+		(!s.State.canRecordEnd() && !s.State.afterEnd())
 }
 
 // startedFlagInconsistent reports a Started flag that contradicts the state.

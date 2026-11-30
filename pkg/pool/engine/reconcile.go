@@ -35,11 +35,14 @@ type restartPlan struct {
 
 // Reconcile runs once when the pool starts, before it accepts work. It writes
 // pool.start, then ends what the restart cut off. Every spawning, busy and
-// idle session goes to failed with reason pool_restart and then to reclaiming.
+// idle session goes to failed with its recorded end reason or pool_restart,
+// then to reclaiming.
 // A ready session goes to reclaiming, because no egress probe exists yet to
-// keep it warm. Queued sessions stay queued; reclaiming and orphaned sessions
-// are left to Sweep. A resource whose session ID has no live record, or whose
-// session label is missing or invalid, is an orphan. The first is reclaimed by
+// keep it warm. A queued session with a recorded end goes to reclaiming
+// without counting toward Report.Failed. Other queued sessions stay queued.
+// Reclaiming and orphaned sessions are left to Sweep. A resource whose session
+// ID has no live record, or whose session label is missing or invalid, is an
+// orphan. The first is reclaimed by
 // its exact session ID. Its session.reclaim event is written first, with
 // result partial and what is about to go, then a final one with the outcome,
 // so a failed or canceled removal never loses the record and the next
@@ -111,6 +114,10 @@ func (p *restartPlan) add(s session.Session) {
 		p.report.Failed++
 	case session.StateReady, session.StateFailed:
 		p.reclaim = append(p.reclaim, s.ID)
+	case session.StateQueued:
+		if s.EndReason != "" {
+			p.reclaim = append(p.reclaim, s.ID)
+		}
 	}
 }
 

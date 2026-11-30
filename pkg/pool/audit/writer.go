@@ -1,6 +1,8 @@
 package audit
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -22,6 +24,8 @@ type WriterConfig struct {
 
 // Event supplies the fields specific to one audit event.
 type Event struct {
+	ID          string
+	Time        time.Time
 	Type        string
 	Session     string
 	Actor       envelope.Actor
@@ -80,7 +84,10 @@ func (w *Writer) Write(e Event) error {
 	if err := w.checkFields(e); err != nil {
 		return err
 	}
-	id := w.cfg.NewID()
+	id := e.ID
+	if id == "" {
+		id = w.cfg.NewID()
+	}
 	if id == "" {
 		return fmt.Errorf("write audit event %s: id is empty", e.Type)
 	}
@@ -93,10 +100,37 @@ func (w *Writer) Write(e Event) error {
 	if err != nil {
 		return refuse("write audit event %s: marshal envelope failed", e.Type)
 	}
-	if err := w.store.Append(line); err != nil {
+	if err := w.append(e, line); err != nil {
 		return appendFailure(e.Type, err)
 	}
 	return nil
+}
+
+func (w *Writer) append(e Event, line []byte) error {
+	if e.ID == "" {
+		return w.store.Append(line)
+	}
+	var fromDay string
+	if !e.Time.IsZero() {
+		fromDay = e.Time.UTC().AddDate(0, 0, -1).Format(dayLayout)
+	}
+	id := []byte(e.ID)
+	return w.store.AppendUnique(line, func(record []byte) bool {
+		if !bytes.Contains(record, id) {
+			return false
+		}
+		return matchesEvent(record, e)
+	}, fromDay)
+}
+
+func matchesEvent(record []byte, e Event) bool {
+	var fields map[string]any
+	if json.Unmarshal(record, &fields) != nil {
+		return false
+	}
+	session, present := fields["session"]
+	return fields["id"] == e.ID && fields["type"] == e.Type &&
+		(session == e.Session || (!present && e.Session == ""))
 }
 
 // appendFailure keeps only a cause that carries no path or event value.
@@ -138,12 +172,16 @@ func checkEvent(e Event) error {
 }
 
 func (w *Writer) envelope(e Event, id string) envelope.Envelope {
+	at := e.Time
+	if at.IsZero() {
+		at = w.cfg.Now()
+	}
 	return envelope.Envelope{
 		V:             envelope.Version,
 		Kind:          envelope.KindAudit,
 		Type:          e.Type,
 		ID:            id,
-		TS:            envelope.FormatTime(w.cfg.Now()),
+		TS:            envelope.FormatTime(at),
 		Src:           "pool",
 		TraceID:       e.TraceID,
 		OperationID:   e.OperationID,
