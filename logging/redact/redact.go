@@ -70,8 +70,7 @@ var (
 	emptyHeaderAtEnd  = regexp.MustCompile(headerStart + `$`)
 	emptyMemberAtEnd  = regexp.MustCompile(memberStart + `(?:""|''|\\"\\")?[ \t]*$`)
 	closedQuotePrefix = regexp.MustCompile(
-		`^(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*'|` +
-			`\\"(?:[^\\\r\n]|\\\\\\"|\\\\|\\[^"\\\r\n])*\\")`,
+		`^(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*')`,
 	)
 	indentedFoldTail = regexp.MustCompile(`^(?:` + lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`)
 	memberFoldTail   = regexp.MustCompile(
@@ -422,9 +421,34 @@ func foldMember(value string, match []int) {
 // openQuotedValue reports a value that starts a quoted string and does not
 // close it on the line, so the next line is inside the string.
 func openQuotedValue(text string) bool {
-	quoted := strings.HasPrefix(text, "\"") || strings.HasPrefix(text, "'") ||
-		strings.HasPrefix(text, `\"`)
-	return quoted && !closedQuotePrefix.MatchString(text)
+	switch {
+	case strings.HasPrefix(text, `\"`):
+		return !closedEscapedValue(text)
+	case strings.HasPrefix(text, "\"") || strings.HasPrefix(text, "'"):
+		return !closedQuotePrefix.MatchString(text)
+	}
+	return false
+}
+
+// closedEscapedValue reports an escaped string, as in logged JSON, that closes
+// on the line. A run of backslashes before a quote closes it when its length
+// is 1 modulo 4 and is an embedded quote when it is 3 modulo 4.
+func closedEscapedValue(text string) bool {
+	for i := len(`\"`); i < len(text); {
+		if text[i] == '\r' || text[i] == '\n' {
+			return false
+		}
+		if text[i] != '\\' {
+			i++
+			continue
+		}
+		run := len(text[i:]) - len(strings.TrimLeft(text[i:], `\`))
+		i += run
+		if run%4 == 1 && i < len(text) && text[i] == '"' {
+			return true
+		}
+	}
+	return false
 }
 
 func emptyMemberValue(value string, match []int) bool {

@@ -255,7 +255,7 @@ func TestEmptyQuotedMemberAfterABareHeaderStillFoldsInTheStream(t *testing.T) {
 			t.Errorf("chunk size %d hid the public tail: %q", size, got.String())
 		}
 	}
-	assertNoCanary(t, "one shot", r.RedactDiagnostic(input))
+	assertNoCanary(t, oneShotName, r.RedactDiagnostic(input))
 }
 
 func TestHeaderTextInsideAQuotedCredentialKeepsTheFollowingMembers(t *testing.T) {
@@ -433,7 +433,7 @@ func TestSchemeLineInsideAnOpenQuotedValueIsMasked(t *testing.T) {
 			one := r.RedactDiagnostic(input)
 			stream := NewDiagnosticStream(r)
 			two := stream.RedactChunk(input) + stream.Flush()
-			for name, got := range map[string]string{"one shot": one, "stream": two} {
+			for name, got := range map[string]string{oneShotName: one, streamName: two} {
 				if strings.Contains(got, canary) || !strings.HasSuffix(got, "public") {
 					t.Errorf("%s: %q gave %q", name, input, got)
 				}
@@ -452,10 +452,28 @@ func TestClosedEscapedMemberKeepsTheNextSchemeLine(t *testing.T) {
 		one := r.RedactDiagnostic(input)
 		stream := NewDiagnosticStream(r)
 		two := stream.RedactChunk(input) + stream.Flush()
-		for name, got := range map[string]string{"one shot": one, "stream": two} {
+		for name, got := range map[string]string{oneShotName: one, streamName: two} {
 			if strings.Contains(got, canary) || !strings.HasSuffix(got, "Bearer PUBLIC") {
 				t.Errorf("%s: %q gave %q", name, input, got)
 			}
 		}
 	}
 }
+
+func TestOpenEscapedValueWithAnEmbeddedQuoteStillMasksTheNextSchemeLine(t *testing.T) {
+	r := New(Options{})
+	input := `x {\"Authorization\": \"a\\\"b` + "\nBearer " + canary + `\"}`
+	one := r.RedactDiagnostic(input)
+	stream := NewDiagnosticStream(r)
+	two := stream.RedactChunk(input) + stream.Flush()
+	for name, got := range map[string]string{oneShotName: one, streamName: two} {
+		if strings.Contains(got, canary) {
+			t.Errorf("%s: %q gave %q", name, input, got)
+		}
+	}
+}
+
+const (
+	oneShotName = "one shot"
+	streamName  = "stream"
+)
