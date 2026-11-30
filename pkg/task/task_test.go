@@ -647,31 +647,34 @@ func TestTerminalStateSurvivesLateWorkerReports(t *testing.T) {
 			return nil
 		}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			store := newTestStore(t)
-			tsk, err := store.Create(CreateOptions{})
-			if err != nil {
-				t.Fatalf("Create: %v", err)
-			}
-			if err := tsk.Cancel(); err != nil {
-				t.Fatalf("Cancel: %v", err)
-			}
+		t.Run(tc.name, func(t *testing.T) { requireCancelOutcomeSurvives(t, tc.late) })
+	}
+}
 
-			if err := tc.late(tsk); err != nil {
-				t.Fatalf("late report: %v", err)
-			}
+func requireCancelOutcomeSurvives(t *testing.T, late func(*Task) error) {
+	t.Helper()
+	store := newTestStore(t)
+	tsk, err := store.Create(CreateOptions{})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := tsk.Cancel(); err != nil {
+		t.Fatalf("Cancel: %v", err)
+	}
 
-			state, err := store.Get(tsk.ID())
-			if err != nil {
-				t.Fatalf("Get: %v", err)
-			}
-			if state.Status != StatusFailed {
-				t.Errorf("status = %q, want %q", state.Status, StatusFailed)
-			}
-			if state.Error != ErrCanceled.Error() {
-				t.Errorf("error = %q, want %q", state.Error, ErrCanceled.Error())
-			}
-		})
+	if err := late(tsk); err != nil {
+		t.Fatalf("late report: %v", err)
+	}
+
+	state, err := store.Get(tsk.ID())
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if state.Status != StatusFailed {
+		t.Errorf("status = %q, want %q", state.Status, StatusFailed)
+	}
+	if state.Error != ErrCanceled.Error() {
+		t.Errorf("error = %q, want %q", state.Error, ErrCanceled.Error())
 	}
 }
 
