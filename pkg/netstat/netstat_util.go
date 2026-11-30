@@ -19,8 +19,6 @@ import (
 const (
 	pathTCPTab  = "/proc/net/tcp"
 	pathTCP6Tab = "/proc/net/tcp6"
-	pathUDPTab  = "/proc/net/udp"
-	pathUDP6Tab = "/proc/net/udp6"
 
 	ipv4StrLen = 8
 	ipv6StrLen = 32

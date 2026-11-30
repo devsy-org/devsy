@@ -83,10 +83,9 @@ type Process interface {
 type Option func(*ptyOptions)
 
 type ptyOptions struct {
-	logger    *log.Logger
-	sshReq    *ssh.Pty
-	setGPGTTY bool
-	ttyOwner  *ttyOwner
+	logger   *log.Logger
+	sshReq   *ssh.Pty
+	ttyOwner *ttyOwner
 }
 
 type ttyOwner struct {
