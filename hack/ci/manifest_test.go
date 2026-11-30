@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/suite"
 )
@@ -111,9 +112,47 @@ func (s *manifestSuite) TestWindowsSuiteKeepsItsOverride() {
 	win := s.mustFind("provider", "windows-latest")
 	s.Equal("windows-latest", win.Runner)
 	s.Equal("900s", win.TestTimeout)
-	s.Equal(20, win.JobTimeoutMinutes)
+	s.Equal(12, win.JobTimeoutMinutes)
 	s.Equal(1, win.FlakeAttempts)
 	s.True(win.Resolved)
+}
+
+// latestWedgeSetupStart rounds up the latest start of a WSL2 setup step seen in
+// 60 PR runs: 2.7 minutes into the job.
+const latestWedgeSetupStart = 3 * time.Minute
+
+// wslSetupStepTimeout is the timeout of the first WSL2 setup attempt. Suites
+// with a docker-wsl runtime run a retry step after it, so a hang there starts
+// later than the first attempt.
+const wslSetupStepTimeout = 5 * time.Minute
+
+// Footgun: a hung Windows runner ends only at the job limit, so the limit sits
+// just above the slowest healthy run (8.6 minutes for up-docker-wsl, under 7
+// for the rest) instead of the 20 minute default.
+func (s *manifestSuite) TestWindowsPodmanSuiteTimeouts() {
+	want := map[string]int{
+		"provider":                 12,
+		"up-docker-wsl":            14,
+		"docker-internal-buildkit": 25,
+		"wslg":                     25,
+		"up-features":              12,
+		"ssh-proxy-command":        12,
+		"ssh-tunnel-mode":          12,
+		matrixTaskCancel:           12,
+	}
+	for label, minutes := range want {
+		s.Equal(minutes, s.mustFind(label, "windows-latest").JobTimeoutMinutes, label)
+		latestStart := latestWedgeSetupStart
+		if s.mustFind(label, "windows-latest").Runtime == runtimeDockerWSL {
+			latestStart += wslSetupStepTimeout
+		}
+		s.Greater(
+			time.Duration(minutes)*time.Minute-latestStart,
+			wedgeStepOverrun,
+			"%s: a setup step that hangs at its latest start must still look wedged when the job limit cancels it",
+			label,
+		)
+	}
 }
 
 // Footgun: a microsandbox suite without provider_mode runs with an empty mode,

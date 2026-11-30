@@ -47,6 +47,7 @@ e2e:
 
 const (
 	matrixProviderLabel  = "provider"
+	matrixTaskCancel     = "task-cancel"
 	matrixPodmanRunner   = "ubuntu-24.04"
 	matrixWindowsTimeout = "900s"
 )
@@ -145,7 +146,7 @@ func (s *matrixSuite) TestWindowsKindSuiteMapping() {
 func (s *matrixSuite) TestWindowsPodmanOnlySuiteMapping() {
 	entry := newMatrixEntry(Suite{
 		Group:             groupIntegration,
-		Label:             "task-cancel",
+		Label:             matrixTaskCancel,
 		Runner:            matrixWindowsRunner,
 		InstallPodman:     podmanRootful,
 		Resolved:          true,
@@ -155,7 +156,7 @@ func (s *matrixSuite) TestWindowsPodmanOnlySuiteMapping() {
 	})
 
 	s.Equal(matrixEntry{
-		Name:               "task-cancel",
+		Name:               matrixTaskCancel,
 		Title:              "Test task-cancel (rootful) on windows-latest",
 		Runner:             matrixWindowsRunner,
 		OS:                 osWindows,

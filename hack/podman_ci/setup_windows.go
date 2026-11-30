@@ -36,6 +36,7 @@ const (
 )
 
 func platformSetup(ctx context.Context, deps Dependencies, cfg SetupConfig) error {
+	startSentinel(cfg, deps.Log)
 	watchdog := armWatchdog(
 		cfg.BootstrapTimeout+windowsHardDeadlinePadding,
 		deps.Log,
