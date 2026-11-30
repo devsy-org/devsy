@@ -107,10 +107,15 @@ const (
 )
 
 func bracketedProse(line string) bool {
-	if !strings.HasPrefix(line, "[") {
+	closing := byte(']')
+	switch {
+	case strings.HasPrefix(line, "["):
+	case strings.HasPrefix(line, "{"):
+		closing = '}'
+	default:
 		return false
 	}
-	end := strings.IndexByte(line, ']')
+	end := strings.IndexByte(line, closing)
 	return end > 0 && !strings.ContainsAny(line[1:end], `"[{`)
 }
 
@@ -223,16 +228,24 @@ func (m *recordMasker) closedRecordLength(value string, lineLength int) int {
 	return max(end, lineLength)
 }
 
-// structured also accepts a list whose first element was a registered value
-// that is now the mask marker, so the list is still framed as one record.
+// structured also accepts a list or object whose first element was a registered
+// value that is now the mask marker, so it is still framed as one record. The
+// marker must be followed by a JSON delimiter, which keeps prose like
+// "[*** workers" out.
 func (m *recordMasker) structured(candidate string) bool {
 	if LooksLikeStructuredJSON(candidate) {
 		return true
 	}
-	if !strings.HasPrefix(candidate, "[") {
+	mask := m.redactor.Mask()
+	if mask == "" || candidate == "" || (candidate[0] != '[' && candidate[0] != '{') {
 		return false
 	}
-	return strings.HasPrefix(strings.TrimLeft(candidate[1:], " \t\r\n"), m.redactor.Mask())
+	after, found := strings.CutPrefix(strings.TrimLeft(candidate[1:], " \t\r\n"), mask)
+	if !found {
+		return false
+	}
+	after = strings.TrimLeft(after, " \t")
+	return after == "" || strings.ContainsRune(",]}:\"{[\r\n", rune(after[0]))
 }
 
 func (m *recordMasker) maskStructuredRecord(indent, value string) int {

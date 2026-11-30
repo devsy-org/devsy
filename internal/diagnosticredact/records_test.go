@@ -112,6 +112,80 @@ func TestRecordsMaskListsWhoseFirstElementIsARegisteredValue(t *testing.T) {
 	}
 }
 
+func TestRecordsMaskContainersWhoseFirstElementIsARegisteredValue(t *testing.T) {
+	const canary = "synthetic-container-member-canary"
+	redactor := redact.New(redact.Options{Values: []string{"123456789012"}})
+	members := [][2]string{
+		{",", "\"Cookie\": \"" + canary + "\""},
+		{",", "\"password\": \"" + canary + "\""},
+		{",", "\"" + canary + "\""},
+		{"", "\"Cookie\": \"" + canary + "\""},
+		{",", "Authorization: Bearer " + canary},
+		{",", "{\"Cookie\": \"" + canary + "\"}"},
+	}
+	for _, head := range []string{"", "public head\n"} {
+		for _, indent := range []string{"", "  ", "\t"} {
+			for _, eol := range []string{"\n", "\r\n"} {
+				for _, opener := range []string{"[", "{"} {
+					for _, member := range members {
+						for _, closer := range []string{"", "]", "}"} {
+							input := head + indent + opener + "123456789012" + member[0] + eol +
+								indent + "  " + member[1] + closer
+							for _, mask := range []func(*redact.Redactor, string) string{Records, Record} {
+								assert.NotContains(t, mask(redactor, input), canary, input)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestRecordsKeepPublicTailsAfterClosedContainersWithRegisteredFirstElements(t *testing.T) {
+	const canary = "synthetic-closed-container-canary"
+	redactor := redact.New(redact.Options{Values: []string{"123456789012"}})
+	for _, eol := range []string{"\n", "\r\n"} {
+		for _, pair := range [][2]string{{"[", "]"}, {"{", "}"}} {
+			input := pair[0] + "123456789012," + eol + "  \"Cookie\": \"" + canary + "\"" +
+				eol + pair[1] + eol + "public tail"
+			for _, mask := range []func(*redact.Redactor, string) string{Records, Record} {
+				output := mask(redactor, input)
+				assert.NotContains(t, output, canary, input)
+				assert.True(t, strings.HasSuffix(output, "public tail"), input)
+			}
+		}
+	}
+}
+
+func TestRecordsKeepBracketedProseThatStartsWithARegisteredValue(t *testing.T) {
+	redactor := redact.New(redact.Options{Values: []string{"123456789012"}})
+	for _, input := range []string{
+		"[123456789012 workers] ready\npublic tail",
+		"[123456789012 starting up\npublic tail",
+		"{123456789012 workers} ready\r\npublic tail",
+		"{123456789012 starting up\npublic tail",
+		"  [123456789012 starting up\r\npublic tail",
+	} {
+		for _, mask := range []func(*redact.Redactor, string) string{Records, Record} {
+			output := mask(redactor, input)
+			assert.NotContains(t, output, "123456789012", input)
+			assert.True(t, strings.HasSuffix(output, "public tail"), input)
+		}
+	}
+}
+
+func TestRecordsStayLinearOnRepeatedMaskLedOpeners(t *testing.T) {
+	redactor := redact.New(redact.Options{Values: []string{"123456789012"}})
+	for _, line := range []string{"[123456789012,\n", "{123456789012,\r\n", "{\"a\": 123456789012,\n"} {
+		input := strings.Repeat(line, 100_000) + "public tail"
+		start := time.Now()
+		output := Records(redactor, input)
+		assert.Less(t, time.Since(start), 5*time.Second, line)
+		assert.NotContains(t, output, "123456789012", line)
+	}
+}
+
 func TestRecordsStayLinearOnRepeatedMalformedOpeners(t *testing.T) {
 	redactor := redact.FromEntries(nil)
 	input := strings.Repeat("{\"a\": x\n", 200_000) + "public tail"
