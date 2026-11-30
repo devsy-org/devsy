@@ -34,16 +34,23 @@ type SessionChannel interface {
 // returns session.ErrPoolFull.
 // The engine keeps the event channel open until the provider confirms the
 // session's resources are gone, even if Run returns first.
-// The spawn spec must supply the immutable workspace image ID in Image.
+// Run uses Config.SpawnSpec without preparation. Production callers must
+// use RunWithSpec with a specbuild.Built.
 func (e *Engine) Run(
 	ctx context.Context, key string, job func(context.Context, string) error,
 ) (session.Admission, error) {
-	if !e.runConfigured() || job == nil {
+	return e.run(ctx, key, job, e.spawnSpec)
+}
+
+func (e *Engine) run(
+	ctx context.Context, key string, job func(context.Context, string) error, spec spawnSpec,
+) (session.Admission, error) {
+	if e.channels == nil || spec == nil || job == nil {
 		return session.Admission{}, errors.New(
 			"run requires channels, a spawn spec builder and a job",
 		)
 	}
-	start, runErr := e.startRun(ctx, key)
+	start, runErr := e.startRun(ctx, key, spec)
 	adm := start.admission
 	if !start.shouldEnd {
 		return adm, runErr
@@ -57,10 +64,6 @@ func (e *Engine) Run(
 		adm.Session = cur
 	}
 	return adm, errors.Join(runErr, endErr)
-}
-
-func (e *Engine) runConfigured() bool {
-	return e.channels != nil && e.spawnSpec != nil
 }
 
 func runOutcome(ctx context.Context, err error) (EndReason, error) {
@@ -78,16 +81,16 @@ type runStart struct {
 	shouldEnd bool
 }
 
-func (e *Engine) startRun(ctx context.Context, key string) (runStart, error) {
+func (e *Engine) startRun(ctx context.Context, key string, spec spawnSpec) (runStart, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.isStopping() {
 		return runStart{}, ErrShuttingDown
 	}
-	return e.startRunLocked(ctx, key)
+	return e.startRunLocked(ctx, key, spec)
 }
 
-func (e *Engine) startRunLocked(ctx context.Context, key string) (runStart, error) {
+func (e *Engine) startRunLocked(ctx context.Context, key string, spec spawnSpec) (runStart, error) {
 	adm, err := e.store.Admit(key)
 	if err != nil {
 		return runStart{}, err
@@ -113,7 +116,7 @@ func (e *Engine) startRunLocked(ctx context.Context, key string) (runStart, erro
 		return start, err
 	}
 	e.openChannels[cur.ID] = ch
-	start.admission.Session, err = e.startWorkspace(ctx, cur, ch)
+	start.admission.Session, err = e.startWorkspace(ctx, cur, ch, spec(cur))
 	return start, err
 }
 
@@ -159,9 +162,8 @@ func (e *Engine) requireFirstInQueue(admitted session.Session) error {
 }
 
 func (e *Engine) startWorkspace(
-	ctx context.Context, cur session.Session, ch SessionChannel,
+	ctx context.Context, cur session.Session, ch SessionChannel, spec provider.Spec,
 ) (session.Session, error) {
-	spec := e.spawnSpec(cur)
 	if spec.Egress == nil || ch == nil || ch.Socket() == "" {
 		return cur, provider.ErrEnforcerUnavailable
 	}

@@ -77,6 +77,8 @@ type Spec struct {
 	Image   string
 	Egress  *EgressSpec
 	Limits  poolconfig.ResourceLimits
+	// WorkspaceFolder is the resolved path inside the workspace container.
+	WorkspaceFolder string
 }
 
 // EgressSpec supplies a sidecar image, policy and limits, and the path of the

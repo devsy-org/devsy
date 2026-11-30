@@ -1,0 +1,7 @@
+{
+  "extends": "base.jsonc",
+  "name": "middle",
+  "overrideFeatureInstallOrder": ["middle"],
+  "containerEnv": { "MIDDLE": "yes", "ORDER": "middle" },
+  "customizations": { "middle": { "nested": { "value": 2 } } }
+}

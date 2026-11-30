@@ -1,0 +1,20 @@
+{
+  "name": "child",
+  "image": "example:inheritance",
+  "workspaceFolder": "/workspaces/inheritance",
+  "overrideFeatureInstallOrder": ["sibling", "second"],
+  "containerEnv": {
+    "BASE": "yes",
+    "MIDDLE": "yes",
+    "ORDER": "sibling",
+    "SIBLING": "yes",
+    "WORKDIR": "/workspaces/inheritance"
+  },
+  "remoteEnv": { "INHERITED": "yes", "REMOVE": null },
+  "customizations": {
+    "base": { "nested": { "value": 1 } },
+    "middle": { "nested": { "value": 2 } },
+    "shared": { "nested": { "value": 3 } },
+    "child": { "nested": { "value": 4 } }
+  }
+}

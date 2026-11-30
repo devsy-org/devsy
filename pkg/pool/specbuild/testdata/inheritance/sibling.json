@@ -1,0 +1,6 @@
+{
+  "name": "sibling",
+  "overrideFeatureInstallOrder": ["sibling", "second"],
+  "containerEnv": { "ORDER": "sibling", "SIBLING": "yes" },
+  "customizations": { "shared": { "nested": { "value": 3 } } }
+}
