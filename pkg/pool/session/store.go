@@ -49,7 +49,7 @@ var (
 // path. OpenStore removes regular files named .tmp-<digits> while holding the
 // lock. Records with seq, started or attempts are not readable by older code:
 // a downgrade fails closed instead of miscounting capacity.
-// Older binaries likewise refuse records with end_reason or ended_at.
+// Older binaries likewise refuse records with unknown end metadata.
 type Store struct {
 	lock   *Lock
 	root   *os.Root
@@ -148,9 +148,20 @@ func (s *Store) Transition(id string, from, to State, reason string) (Session, e
 	return s.transition(id, from, to, reason)
 }
 
-// RecordEnd persists the first end intent without changing the session state.
-// As with Transition, reload after a write error before retrying.
+// EndResult holds the end reason and, when available, the agent exit code.
+type EndResult struct {
+	Reason   string
+	ExitCode *int
+}
+
+// RecordEnd persists the first end intent without an agent exit code.
 func (s *Store) RecordEnd(id, reason string) (Session, error) {
+	return s.RecordEndResult(id, EndResult{Reason: reason})
+}
+
+// RecordEndResult persists the first end intent without changing the session state.
+// As with Transition, reload after a write error before retrying.
+func (s *Store) RecordEndResult(id string, result EndResult) (Session, error) {
 	unlock, err := s.hold()
 	if err != nil {
 		return Session{}, err
@@ -170,11 +181,11 @@ func (s *Store) RecordEnd(id, reason string) (Session, error) {
 	if !cur.State.canRecordEnd() {
 		return Session{}, ErrStateConflict
 	}
-	if !reasonPattern.MatchString(reason) {
+	if !reasonPattern.MatchString(result.Reason) {
 		return Session{}, errInvalidSession
 	}
 	next := cur
-	next.EndReason, next.EndedAt = reason, s.now().UTC()
+	next.EndReason, next.EndedAt, next.ExitCode = result.Reason, s.now().UTC(), result.ExitCode
 	return s.replaceSession(cur, next)
 }
 

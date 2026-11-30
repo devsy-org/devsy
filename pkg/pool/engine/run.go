@@ -11,6 +11,9 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
+// ErrSpawnTimeout reports that the workspace did not start before its deadline.
+var ErrSpawnTimeout = errors.New("workspace start deadline exceeded")
+
 const cleanupTimeout = 30 * time.Second
 
 // ChannelOpener opens the leased session event channel. Wire Wait into the
@@ -38,25 +41,76 @@ type SessionChannel interface {
 func (e *Engine) Run(
 	ctx context.Context, key string, job func(context.Context, string) error,
 ) (session.Admission, error) {
+	if job == nil {
+		return e.RunWithResult(ctx, key, nil)
+	}
+	return e.RunWithResult(ctx, key, func(ctx context.Context, id string) (JobResult, error) {
+		return JobResult{}, job(ctx, id)
+	})
+}
+
+// JobResult is the exit status of an executed job.
+type JobResult struct {
+	ExitCode *int
+	TimedOut bool
+}
+
+// RunWithResult is Run with a job result that is recorded at session end.
+func (e *Engine) RunWithResult(
+	ctx context.Context, key string, job func(context.Context, string) (JobResult, error),
+) (session.Admission, error) {
+	return e.RunObserved(ctx, key, job, nil)
+}
+
+// RunObserver receives admissions and committed transitions under the engine lock.
+// It must not block or call back into the engine.
+type RunObserver func(cur session.Admission, accepted bool)
+
+func (o RunObserver) emit(adm session.Admission, accepted bool) {
+	if o != nil {
+		o(adm, accepted)
+	}
+}
+
+func (o RunObserver) state(cur session.Session) {
+	o.emit(session.Admission{Session: cur}, false)
+}
+
+// RunObserved is RunWithResult with optional progress notifications.
+func (e *Engine) RunObserved(
+	ctx context.Context, key string, job func(context.Context, string) (JobResult, error),
+	observe RunObserver,
+) (session.Admission, error) {
 	if !e.runConfigured() || job == nil {
 		return session.Admission{}, errors.New(
 			"run requires channels, a spawn spec builder and a job",
 		)
 	}
-	start, runErr := e.startRun(ctx, key)
+	start, runErr := e.startRun(ctx, key, observe)
 	adm := start.admission
 	if !start.shouldEnd {
 		return adm, runErr
 	}
+	var result JobResult
 	if runErr == nil && ctx.Err() == nil {
-		runErr = job(ctx, adm.Session.ID)
+		result, runErr = job(ctx, adm.Session.ID)
 	}
 	reason, runErr := runOutcome(ctx, runErr)
-	cur, endErr := e.endSession(ctx, adm.Session.ID, reason)
+	cur, endErr := e.endSession(ctx, adm.Session.ID, jobEnd(reason, result), observe)
 	if cur.ID != "" {
 		adm.Session = cur
 	}
 	return adm, errors.Join(runErr, endErr)
+}
+
+func jobEnd(reason EndReason, result JobResult) session.EndResult {
+	if reason != EndCompleted {
+		return session.EndResult{Reason: string(reason)}
+	}
+	if result.TimedOut {
+		return session.EndResult{Reason: string(EndJobTimeout)}
+	}
+	return session.EndResult{Reason: string(reason), ExitCode: result.ExitCode}
 }
 
 func (e *Engine) runConfigured() bool {
@@ -64,6 +118,9 @@ func (e *Engine) runConfigured() bool {
 }
 
 func runOutcome(ctx context.Context, err error) (EndReason, error) {
+	if errors.Is(err, ErrSpawnTimeout) {
+		return EndFailed, err
+	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return EndInterrupted, errors.Join(err, ctxErr)
 	}
@@ -78,16 +135,20 @@ type runStart struct {
 	shouldEnd bool
 }
 
-func (e *Engine) startRun(ctx context.Context, key string) (runStart, error) {
+func (e *Engine) startRun(ctx context.Context, key string, observe RunObserver) (runStart, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.isStopping() {
 		return runStart{}, ErrShuttingDown
 	}
-	return e.startRunLocked(ctx, key)
+	return e.startRunLocked(ctx, key, observe)
 }
 
-func (e *Engine) startRunLocked(ctx context.Context, key string) (runStart, error) {
+func (e *Engine) startRunLocked(
+	ctx context.Context,
+	key string,
+	observe RunObserver,
+) (runStart, error) {
 	adm, err := e.store.Admit(key)
 	if err != nil {
 		return runStart{}, err
@@ -95,6 +156,7 @@ func (e *Engine) startRunLocked(ctx context.Context, key string) (runStart, erro
 	if adm.Session.Pool != e.pool {
 		return runStart{}, ErrForeignPool
 	}
+	observe.emit(adm, true)
 	start := runStart{admission: adm}
 	if adm.Existing && adm.Session.State != session.StateQueued {
 		return start, nil
@@ -108,12 +170,13 @@ func (e *Engine) startRunLocked(ctx context.Context, key string) (runStart, erro
 	}
 	start.shouldEnd = true
 	start.admission.Session = cur
+	observe.state(cur)
 	ch, err := e.channels.Open(cur)
 	if err != nil {
 		return start, err
 	}
 	e.openChannels[cur.ID] = ch
-	start.admission.Session, err = e.startWorkspace(ctx, cur, ch)
+	start.admission.Session, err = e.startWorkspaceWithin(ctx, cur, ch, observe)
 	return start, err
 }
 
@@ -121,7 +184,7 @@ func (e *Engine) endUnpromotedRun(
 	ctx context.Context, start runStart, cause error,
 ) (runStart, error) {
 	reason, runErr := runOutcome(ctx, cause)
-	cur, endErr := e.endRunLocked(ctx, start.admission.Session.ID, reason)
+	cur, endErr := e.endRunLocked(ctx, start.admission.Session.ID, jobEnd(reason, JobResult{}), nil)
 	if cur.ID != "" {
 		start.admission.Session = cur
 	}
@@ -158,8 +221,23 @@ func (e *Engine) requireFirstInQueue(admitted session.Session) error {
 	return nil
 }
 
+func (e *Engine) startWorkspaceWithin(
+	ctx context.Context, cur session.Session, ch SessionChannel, observe RunObserver,
+) (session.Session, error) {
+	if e.spawnTimeout <= 0 {
+		return e.startWorkspace(ctx, cur, ch, observe)
+	}
+	startCtx, cancel := context.WithTimeoutCause(ctx, e.spawnTimeout, ErrSpawnTimeout)
+	defer cancel()
+	cur, err := e.startWorkspace(startCtx, cur, ch, observe)
+	if err != nil && errors.Is(context.Cause(startCtx), ErrSpawnTimeout) {
+		return cur, ErrSpawnTimeout
+	}
+	return cur, err
+}
+
 func (e *Engine) startWorkspace(
-	ctx context.Context, cur session.Session, ch SessionChannel,
+	ctx context.Context, cur session.Session, ch SessionChannel, observe RunObserver,
 ) (session.Session, error) {
 	spec := e.spawnSpec(cur)
 	if spec.Egress == nil || ch == nil || ch.Socket() == "" {
@@ -187,18 +265,20 @@ func (e *Engine) startWorkspace(
 	}); err != nil {
 		return cur, err
 	}
-	return e.markRunBusy(cur)
+	return e.markRunBusy(cur, observe)
 }
 
-func (e *Engine) markRunBusy(cur session.Session) (session.Session, error) {
+func (e *Engine) markRunBusy(cur session.Session, observe RunObserver) (session.Session, error) {
 	ready, err := e.store.Transition(cur.ID, cur.State, session.StateReady, "")
 	if err != nil {
 		return cur, err
 	}
+	observe.state(ready)
 	busy, err := e.store.Transition(ready.ID, ready.State, session.StateBusy, "")
 	if err != nil {
 		return ready, err
 	}
+	observe.state(busy)
 	return busy, nil
 }
 
@@ -216,22 +296,22 @@ func (e *Engine) recordPolicy(ruleCount int) provider.PolicyRecorder {
 }
 
 func (e *Engine) endSession(
-	ctx context.Context, id string, reason EndReason,
+	ctx context.Context, id string, result session.EndResult, observe RunObserver,
 ) (session.Session, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.endRunLocked(ctx, id, reason)
+	return e.endRunLocked(ctx, id, result, observe)
 }
 
 func (e *Engine) endRunLocked(
-	ctx context.Context, id string, reason EndReason,
+	ctx context.Context, id string, result session.EndResult, observe RunObserver,
 ) (session.Session, error) {
 	if e.isStopping() {
 		return session.Session{}, ErrShuttingDown
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
-	return e.endSessionLocked(cleanup, id, reason)
+	return e.endSessionLocked(cleanup, id, result, observe)
 }
 
 func (e *Engine) isStopping() bool {
@@ -239,10 +319,11 @@ func (e *Engine) isStopping() bool {
 }
 
 func (e *Engine) endSessionLocked(
-	ctx context.Context, id string, reason EndReason,
+	ctx context.Context, id string, result session.EndResult, observe RunObserver,
 ) (session.Session, error) {
-	cur, err := e.endLocked(id, session.StateReclaiming, reason)
+	cur, err := e.endResultLocked(id, session.StateReclaiming, result)
 	if err == nil {
+		observe.state(cur)
 		next, closeErr, reclaimErr := e.attemptReclaim(ctx, cur)
 		return next, errors.Join(reclaimErr, closeErr)
 	} else if errors.Is(err, ErrAuditFailed) {
