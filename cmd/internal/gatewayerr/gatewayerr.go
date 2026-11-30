@@ -37,8 +37,12 @@ func Explain(err error) error {
 }
 
 func retryText(apiErr *platformclient.APIError) string {
-	if apiErr.RetryAfter <= 0 {
+	switch {
+	case apiErr.RetryAfterSeconds != "":
+		return fmt.Sprintf(" (retry after %ss)", apiErr.RetryAfterSeconds)
+	case apiErr.RetryAfter > 0:
+		return fmt.Sprintf(" (retry after %ds)", int(apiErr.RetryAfter.Seconds()))
+	default:
 		return " (retry later)"
 	}
-	return fmt.Sprintf(" (retry after %ds)", int(apiErr.RetryAfter.Seconds()))
 }
