@@ -2,6 +2,7 @@ package template
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -413,6 +414,9 @@ func readDevcontainerConfig(devcontainerPath string) (map[string]any, error) {
 	var config map[string]any
 	if err := json.Unmarshal(normalized, &config); err != nil {
 		return nil, fmt.Errorf("parse devcontainer.json: %w", err)
+	}
+	if config == nil {
+		return nil, errors.New("parse devcontainer.json: config must be a JSON object, not null")
 	}
 	return config, nil
 }
