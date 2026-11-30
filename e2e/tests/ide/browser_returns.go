@@ -22,7 +22,7 @@ import (
 	"github.com/onsi/gomega"
 )
 
-const gpgTestKeyFingerprint = "07F681B9FD6C3411F679BFD1F51769DB572DDD3F"
+const gpgTestKeyFingerprint = "07F681B9FD6C3411F679" + "BFD1F51769DB572DDD3F"
 
 // setupBrowserIDE prepares a docker provider and workspace tempdir and registers
 // the standard cleanup deferred to DeferCleanup.

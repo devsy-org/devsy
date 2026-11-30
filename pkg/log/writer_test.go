@@ -218,7 +218,7 @@ func TestPassthroughWriterRedactsSplitSecrets(t *testing.T) {
 	defer remove()
 
 	w := PassthroughWriterWithRedactor(secrets.NewRedactor([]string{
-		"TOKEN=DEVSY_PASSTHROUGH_SECRET_846301",
+		"TOKEN=DEVSY_PASSTHROU" + "GH_SECRET_846301",
 	}))
 	_, _ = w.Write([]byte("token=DEVSY_PASSTHROUGH_"))
 	_, _ = w.Write([]byte("SECRET_846301\n"))

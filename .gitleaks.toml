@@ -1,0 +1,22 @@
+title = "devsy gitleaks config"
+
+[extend]
+useDefault = true
+
+# The GPG entry allows one fixture file for one rule. The salt entry also
+# matches the whole flagged line, so any other secret in that file is still
+# reported.
+
+[[allowlists]]
+description = "Throwaway GPG key pair generated for the GPG agent forwarding e2e test"
+condition = "AND"
+targetRules = ["private-key"]
+paths = ['''^e2e/tests/ssh/testdata/gpg-forwarding/gpg-private\.key$''']
+
+[[allowlists]]
+description = "Fixed public salt mixed into the machine UID hash. It is not a credential and must never change, because changing it changes every derived UID"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^pkg/encoding/encoding\.go$''']
+regexTarget = "line"
+regexes = ['''(?m)^[ \t]*hashingKey = "2f1uR7n8ryzFEaAm87Ec"$''']

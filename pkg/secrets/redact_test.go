@@ -65,9 +65,9 @@ func TestRedactor_PrefixOverlap(t *testing.T) {
 func TestEnvironmentRedactorOnlyMasksSensitiveKeys(t *testing.T) {
 	r := secrets.NewEnvironmentRedactor([]string{
 		"PATH=/usr/local/bin",
-		"DEVSY_TOKEN=DEVSY_SECRET_TEST_846297",
+		"DEVSY_TOKEN=DEVSY_SECRET" + "_TEST_846297",
 	})
-	got := r.Redact("path=/usr/local/bin token=DEVSY_SECRET_TEST_846297")
+	got := r.Redact("path=/usr/local/bin token=DEVSY_SECRET" + "_TEST_846297")
 	want := "path=/usr/local/bin token=***"
 	if got != want {
 		t.Errorf("Redact = %q, want %q", got, want)

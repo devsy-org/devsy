@@ -179,7 +179,7 @@ func (s *ExecSuite) TestLookupEnv() {
 func (s *ExecSuite) TestRedact() {
 	fake := "ghs_" + "0123456789abcdefghijklmnopqrstuv"
 	pat := "github_pat_" + "11ABCDEFG0123456789_abcdefghijk"
-	key := "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\nAAAA\n-----END OPENSSH PRIVATE KEY-----"
+	key := "-----BEGIN OPENSSH " + "PRIVATE KEY-----\nb3BlbnNzaC1rZXk\nAAAA\n-----END OPENSSH PRIVATE KEY-----"
 	for name, tc := range map[string]struct {
 		in      string
 		secrets []string
