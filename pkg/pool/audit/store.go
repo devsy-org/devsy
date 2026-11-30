@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -54,6 +55,22 @@ type Store struct {
 	dir      string
 	now      func() time.Time
 	lockWait time.Duration
+	ended    endIndex
+}
+
+// Option changes how Open builds a Store.
+type Option func(*Store)
+
+// WithClock replaces the clock the store reads. Open builds the end index from
+// the last two days of this clock, so it applies before Open does.
+func WithClock(now func() time.Time) Option {
+	return func(s *Store) { s.now = now }
+}
+
+// WithLogger sends the end index timing lines to l. They carry counts and
+// durations only, never a session ID, a path or record content.
+func WithLogger(l *slog.Logger) Option {
+	return func(s *Store) { s.ended.log = l }
 }
 
 // Open creates the directory when needed and refuses one that other users can
@@ -61,7 +78,7 @@ type Store struct {
 // refuses to open a store: it has no owner-only ACL check yet. It syncs the
 // directory and each parent the current user owns on every call, so a
 // directory whose earlier sync failed is never trusted just because it exists.
-func Open(dir string) (*Store, error) {
+func Open(dir string, opts ...Option) (*Store, error) {
 	if err := checkPlatform(); err != nil {
 		return nil, err
 	}
@@ -74,11 +91,16 @@ func Open(dir string) (*Store, error) {
 	if err := syncDirChain(dir); err != nil {
 		return nil, fmt.Errorf("sync audit directory: %w", err)
 	}
-	return &Store{
+	s := &Store{
 		dir:      dir,
 		now:      time.Now,
 		lockWait: defaultLockWait,
-	}, nil
+	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	s.warmEndIndex()
+	return s, nil
 }
 
 // syncDirFunc is syncDir, replaceable so tests can inject a failure.
@@ -125,23 +147,7 @@ func (s *Store) AppendUnique(record []byte, match func([]byte) bool, fromDay str
 		return errInvalidDay
 	}
 	return s.withAppendLock(record, func() error {
-		days, err := s.Days()
-		if err != nil {
-			return err
-		}
-		for _, day := range days {
-			if day < fromDay {
-				continue
-			}
-			found, err := s.findDay(day, match)
-			if err != nil {
-				return fmt.Errorf("audit day %s: %w", day, err)
-			}
-			if found {
-				return s.syncAppendDir()
-			}
-		}
-		return s.appendDay(max(s.now().UTC().Format(dayLayout), fromDay), record)
+		return s.appendUniqueLocked(record, match, fromDay)
 	})
 }
 
@@ -181,7 +187,9 @@ func checkRecord(record []byte) error {
 // failed or short write is cut back, so a record never joins a partial line.
 // A sync error is returned after the line is written, so the record may exist
 // although the caller must refuse.
-func writeRecord(f *os.File, record []byte) (err error) {
+// When mark is not nil it is filled with where the record landed, so the end
+// index can follow the file without reading it again.
+func writeRecord(f *os.File, record []byte, mark *writeMark) (err error) {
 	defer func() {
 		if cerr := f.Close(); err == nil && cerr != nil {
 			err = fmt.Errorf("close audit file: %w", cerr)
@@ -201,6 +209,9 @@ func writeRecord(f *os.File, record []byte) (err error) {
 	}
 	if err := f.Sync(); err != nil {
 		return fmt.Errorf("sync audit file: %w", err)
+	}
+	if mark != nil {
+		mark.fill(f, size, size+int64(len(line)))
 	}
 	return nil
 }
@@ -322,6 +333,28 @@ func (s *Store) Scan(from, to string, fn func(day string, record []byte) error) 
 	return nil
 }
 
+// appendUniqueLocked is the full scan behind AppendUnique. The caller holds
+// the exclusive lock.
+func (s *Store) appendUniqueLocked(record []byte, match func([]byte) bool, fromDay string) error {
+	days, err := s.Days()
+	if err != nil {
+		return err
+	}
+	for _, day := range days {
+		if day < fromDay {
+			continue
+		}
+		found, err := s.findDay(day, match)
+		if err != nil {
+			return fmt.Errorf("audit day %s: %w", day, err)
+		}
+		if found {
+			return s.syncAppendDir()
+		}
+	}
+	return s.appendDay(max(s.now().UTC().Format(dayLayout), fromDay), record)
+}
+
 func (s *Store) withAppendLock(record []byte, fn func() error) error {
 	if err := checkRecord(record); err != nil {
 		return err
@@ -342,11 +375,15 @@ func (s *Store) withAppendLock(record []byte, fn func() error) error {
 // created or recreated the day file since this Store last synced, so no
 // per-day cache is safe.
 func (s *Store) appendDay(day string, record []byte) error {
+	return s.appendDayMark(day, record, nil)
+}
+
+func (s *Store) appendDayMark(day string, record []byte, mark *writeMark) error {
 	f, err := openDayFile(filepath.Join(s.dir, day+fileExt))
 	if err != nil {
 		return err
 	}
-	if err := writeRecord(f, record); err != nil {
+	if err := writeRecord(f, record, mark); err != nil {
 		return err
 	}
 	return s.syncAppendDir()
@@ -378,6 +415,7 @@ func newFlock(path string) (*flock.Flock, error) {
 
 type snapshot struct {
 	f    *os.File
+	info os.FileInfo
 	end  int64
 	torn bool
 }
@@ -471,7 +509,7 @@ func takeSnapshot(f *os.File) (*snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &snapshot{f: f, end: end, torn: end < info.Size()}, nil
+	return &snapshot{f: f, info: info, end: end, torn: end < info.Size()}, nil
 }
 
 // eachLine passes each line without its newline. The slice is valid only

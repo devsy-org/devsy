@@ -794,8 +794,20 @@ func hardenedFlagWidth(flag string) int {
 	switch flag {
 	case "--read-only", "--privileged=false", "--no-healthcheck":
 		return 1
-	case "--cap-drop", flagSecurityOpt, "--ipc", "--user", "--pids-limit", "--memory", "--cpus",
-		"--tmpfs", flagEnv, "--restart", "--mount", "--entrypoint", "--network-alias":
+	case "--cap-drop",
+		flagSecurityOpt,
+		"--ipc",
+		"--user",
+		flagPidsLimit,
+		flagMemory,
+		flagMemorySwap,
+		flagCPUs,
+		"--tmpfs",
+		flagEnv,
+		"--restart",
+		"--mount",
+		"--entrypoint",
+		"--network-alias":
 		return 2
 	default:
 		return 0

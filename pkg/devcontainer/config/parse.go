@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/tailscale/hujson"
 )
 
 // DevContainerFeatureFileName is the manifest file name for a devcontainer feature.
@@ -41,7 +39,7 @@ func ParseDevContainerFeature(folder string) (*FeatureConfig, error) {
 		return nil, err
 	}
 
-	normalized, err := hujson.Standardize(data)
+	normalized, err := standardizeJSONC(data)
 	if err != nil {
 		return nil, fmt.Errorf("parse jsonc: %w", err)
 	}
@@ -98,7 +96,7 @@ func ParseDevContainerJSONFile(
 		return nil, err
 	}
 
-	normalized, err := hujson.Standardize(data)
+	normalized, err := standardizeJSONC(data)
 	if err != nil {
 		return nil, fmt.Errorf("parse jsonc: %w", err)
 	}

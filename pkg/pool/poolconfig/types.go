@@ -29,6 +29,7 @@ type Metadata struct {
 type Spec struct {
 	Source      Source           `json:"source"`
 	Provider    Provider         `json:"provider"`
+	Workspace   Workspace        `json:"workspace,omitzero"`
 	Capacity    Capacity         `json:"capacity"`
 	Lifecycle   Lifecycle        `json:"lifecycle"`
 	Egress      Egress           `json:"egress"`

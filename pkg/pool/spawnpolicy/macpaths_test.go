@@ -18,17 +18,17 @@ const (
 	aliasTmp  = "/opt/tl"
 )
 
-func darwinHost() *HostEnv {
-	return &HostEnv{OS: darwin, Home: macHome, TmpDir: macTmpDir}
+func darwinHost() *HostPaths {
+	return &HostPaths{OS: darwin, Home: macHome, TmpDir: macTmpDir}
 }
 
-func linuxHost() *HostEnv {
-	return &HostEnv{OS: linux, Home: "/home/pool"}
+func linuxHost() *HostPaths {
+	return &HostPaths{OS: linux, Home: "/home/pool"}
 }
 
-func onHost(src string, h *HostEnv, resolve func(string) (string, error)) Settings {
+func onHost(src string, h *HostPaths, resolve func(string) (string, error)) Settings {
 	s := bind(src)
-	s.Host, s.ResolvePath = h, resolve
+	s.HostPaths, s.ResolvePath = h, resolve
 	return s
 }
 
@@ -41,7 +41,7 @@ func resolveTo(m map[string]string) func(string) (string, error) {
 	}
 }
 
-func hostCases(h *HostEnv, reason Reason, sources ...string) []checkCase {
+func hostCases(h *HostPaths, reason Reason, sources ...string) []checkCase {
 	cases := make([]checkCase, 0, len(sources))
 	for _, src := range sources {
 		cases = append(cases, checkCase{
@@ -102,7 +102,7 @@ func TestMacFoldedSpellingsAreRefused(t *testing.T) {
 	))
 	runCases(t, hostCases(darwinHost(), ReasonDockerSocket,
 		"/opt/work/a.soc\u212a", "/opt/work/a.\u017fock"))
-	nfc := &HostEnv{OS: darwin, Home: "/opt/jos\u00e9"}
+	nfc := &HostPaths{OS: darwin, Home: "/opt/jos\u00e9"}
 	runCases(t, hostCases(nfc, ReasonDockerSocket,
 		"/opt/jose\u0301", "/opt/Jose\u0301/.local/share/containers"))
 	runCases(t, hostCases(darwinHost(), "",
@@ -111,17 +111,17 @@ func TestMacFoldedSpellingsAreRefused(t *testing.T) {
 
 func TestHostWithoutAKnownOSStillGetsTheMacRules(t *testing.T) {
 	for _, name := range []string{"macOS", "Darwin ", "osx", "mac"} {
-		host := &HostEnv{OS: name, Home: macHome}
+		host := &HostPaths{OS: name, Home: macHome}
 		runCases(t, hostCases(host, ReasonSystemPath, "/System/Library", "/var/root"))
 	}
 	for _, name := range []string{"linux", "Windows"} {
-		host := &HostEnv{OS: name, Home: macHome}
+		host := &HostPaths{OS: name, Home: macHome}
 		runCases(t, hostCases(host, "", "/System/Library", "/var/root"))
 	}
 	saved := hostOS
 	hostOS = darwin
 	t.Cleanup(func() { hostOS = saved })
-	unset := &HostEnv{Home: macHome}
+	unset := &HostPaths{Home: macHome}
 	runCases(t, hostCases(unset, ReasonSystemPath, "/System/Library", "/var/root"))
 	runCases(t, hostCases(nil, ReasonSystemPath, "/System/Library"))
 }
@@ -132,7 +132,7 @@ func TestMacRefusalCoversTheHomeAndTheDaemonPaths(t *testing.T) {
 		"/var", "/private/var", "/var/folders", "/private/var/folders",
 		"/Users/other/Library", macHome+"/Library",
 	))
-	moved := &HostEnv{OS: darwin, Home: "/opt/pool"}
+	moved := &HostPaths{OS: darwin, Home: "/opt/pool"}
 	runCases(t, hostCases(moved, ReasonSystemPath, "/opt/pool/Library/Caches"))
 }
 
@@ -167,7 +167,7 @@ func TestLinuxIsUnchanged(t *testing.T) {
 		"/System", "/Library", "/Volumes/x", "/.vol/1", "/Users/other/Library/Keychains",
 		"/home/pool/Library/Preferences", "/srv", "/opt/work", "/tmp/x", "/home/pool/work",
 	}
-	for _, host := range []*HostEnv{linuxHost(), nil} {
+	for _, host := range []*HostPaths{linuxHost(), nil} {
 		runCases(t, hostCases(host, "", sources...))
 	}
 }
@@ -221,8 +221,8 @@ func TestAliasedTempDirIsResolvedOnMacOnly(t *testing.T) {
 		"/Users/pool/w": "/opt/real/podman/m",
 		"/srv/w":        "/opt/real/podman/m",
 	}
-	mac := &HostEnv{OS: darwin, Home: macHome, TmpDir: aliasTmp}
-	lin := &HostEnv{OS: linux, TmpDir: aliasTmp}
+	mac := &HostPaths{OS: darwin, Home: macHome, TmpDir: aliasTmp}
+	lin := &HostPaths{OS: linux, TmpDir: aliasTmp}
 	runCases(t, []checkCase{
 		{
 			name:   "darwin",
@@ -246,8 +246,8 @@ func TestSymlinkOnDiskIntoTheHomeLibrary(t *testing.T) {
 	require.NoError(t, os.Symlink(lib, link))
 	homeLink := filepath.Join(root, "homelink")
 	require.NoError(t, os.Symlink(home, homeLink))
-	host := &HostEnv{OS: darwin, Home: home}
-	linked := &HostEnv{OS: darwin, Home: homeLink}
+	host := &HostPaths{OS: darwin, Home: home}
+	linked := &HostPaths{OS: darwin, Home: homeLink}
 
 	runCases(t, []checkCase{
 		{
@@ -309,7 +309,7 @@ func TestMissingSourceIsRefusedOnMacOnly(t *testing.T) {
 func TestHostOverridesTheProcessEnvironment(t *testing.T) {
 	t.Parallel()
 	const podman = "/srv/pool/.local/share/containers"
-	host := &HostEnv{OS: linux, Home: "/srv/pool", XDGRuntimeDir: "/srv/xdg", TmpDir: "/srv/tmp"}
+	host := &HostPaths{OS: linux, Home: "/srv/pool", RuntimeDir: "/srv/xdg", TmpDir: "/srv/tmp"}
 	runCases(t, []checkCase{
 		{
 			name:   "host home",
@@ -319,7 +319,7 @@ func TestHostOverridesTheProcessEnvironment(t *testing.T) {
 		},
 		{
 			name:  "process home is not used",
-			s:     onHost(podman, &HostEnv{OS: linux}, nil),
+			s:     onHost(podman, &HostPaths{OS: linux}, nil),
 			field: fieldMount0,
 		},
 		{

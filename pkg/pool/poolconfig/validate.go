@@ -103,7 +103,8 @@ func (p *Pool) validate(lines map[string]int) error {
 	routes := p.Spec.validateCredentials(&errs)
 	p.Spec.validateAgentGrants(&errs, routes)
 	p.Spec.validateAudit(&errs)
-	return errs.join(lines)
+	_, limitErr := resolveLimits(p.Spec.Workspace.Limits, lines)
+	return errors.Join(errs.join(lines), limitErr)
 }
 
 // ValidPoolName reports whether name is a valid pool name, which is also the

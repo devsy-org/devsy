@@ -32,7 +32,7 @@ The CLI also sends nothing in these cases:
 - A well-known CI variable is set: `CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `CIRCLECI`, `TRAVIS`, `TEAMCITY_VERSION` or `BITBUCKET_BUILD_NUMBER`. This does not apply to a command that the desktop app or a platform runner starts.
 - The binary is a development build.
 
-The desktop app sends its own events and reads only `DEVSY_DISABLE_TELEMETRY=true`. To turn them off, start the app with that variable set. `DO_NOT_TRACK` turns off the CLI commands the app starts, but it has no effect on the desktop app's own events yet.
+The desktop app sends its own events. It stops when `DO_NOT_TRACK` is `1` or `true` in any letter case, or when `DEVSY_DISABLE_TELEMETRY` is `true`. To turn them off, start the app with either variable set. Either variable also turns off the CLI commands the app starts.
 
 ### Workspaces
 

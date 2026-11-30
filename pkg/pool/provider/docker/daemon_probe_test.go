@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
+	"github.com/devsy-org/devsy/pkg/pool/spawnpolicy"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/network"
 )
@@ -57,6 +59,7 @@ func (d *daemon) enforcedInspect(o object) container.InspectResponse {
 					"--cap-drop",
 				),
 				SecurityOpt: createValues(o.args, flagSecurityOpt),
+				Resources:   simulatedResources(o.args),
 			},
 		},
 		Config: &container.Config{Labels: o.labels, Env: d.simulatedEnv(o)},
@@ -68,6 +71,24 @@ func (d *daemon) enforcedInspect(o object) container.InspectResponse {
 		d.probeInspect(&in)
 	}
 	return in
+}
+
+func simulatedResources(args []string) container.Resources {
+	memory, _ := strconv.ParseInt(lastCreateValue(args, flagMemory), 10, 64)
+	swap, _ := strconv.ParseInt(lastCreateValue(args, flagMemorySwap), 10, 64)
+	pids, _ := strconv.ParseInt(lastCreateValue(args, flagPidsLimit), 10, 64)
+	return container.Resources{
+		Memory: memory, MemorySwap: swap, PidsLimit: &pids,
+		NanoCPUs: spawnpolicy.ParseNanoCPUs(lastCreateValue(args, flagCPUs)),
+	}
+}
+
+func lastCreateValue(args []string, flag string) string {
+	values := createValues(args, flag)
+	if len(values) == 0 {
+		return ""
+	}
+	return values[len(values)-1]
 }
 
 func simulatedImageID(ref string) string {

@@ -13,32 +13,27 @@ import (
 
 const darwin = "darwin"
 
-// hostOS is the OS the policy assumes when Settings.Host is nil. Tests pin it.
+// hostOS is the OS the policy assumes when Settings.HostPaths is nil. Tests pin it.
 var hostOS = runtime.GOOS
 
-// HostEnv is the machine the bind sources are resolved on. A Settings.Host
-// replaces the process values in full, so an empty field means unset.
-type HostEnv struct {
-	OS            string
-	Home          string
-	XDGRuntimeDir string
-	TmpDir        string
-}
-
-func processHost() HostEnv {
+// hostPaths is the host the checks run against: Settings.HostPaths, or the process.
+func (c *collector) hostPaths() HostPaths {
+	if c.host != nil {
+		return *c.host
+	}
 	home, _ := os.UserHomeDir()
-	return HostEnv{
-		OS:            hostOS,
-		Home:          home,
-		XDGRuntimeDir: os.Getenv("XDG_RUNTIME_DIR"),
-		TmpDir:        os.Getenv("TMPDIR"),
+	return HostPaths{
+		OS:         hostOS,
+		Home:       home,
+		RuntimeDir: os.Getenv("XDG_RUNTIME_DIR"),
+		TmpDir:     os.Getenv("TMPDIR"),
 	}
 }
 
 // isDarwin falls back to the process OS when the field is empty, and treats
 // any name other than linux or windows as macOS, so a misspelled Host.OS
 // cannot switch the macOS rules off.
-func (h HostEnv) isDarwin() bool {
+func (h HostPaths) isDarwin() bool {
 	switch strings.ToLower(strings.TrimSpace(h.OS)) {
 	case "":
 		return hostOS == darwin
@@ -51,7 +46,7 @@ func (h HostEnv) isDarwin() bool {
 // fold lower-cases a path. APFS also folds characters such as the long s and
 // the st ligature onto ASCII letters, so on macOS the full Unicode fold is
 // used, between two decompositions as canonical caseless matching requires.
-func (h HostEnv) fold(p string) string {
+func (h HostPaths) fold(p string) string {
 	if h.isDarwin() {
 		return norm.NFD.String(cases.Fold().String(norm.NFD.String(p)))
 	}
@@ -66,7 +61,7 @@ var macRoots = [...]string{"/system", "/library", "/volumes", "/.vol", "/cores",
 // systemPath reports whether a bind source is a macOS system location. The
 // match is on lower-cased text with /private dropped, so /var and /private/var,
 // and any case spelling on a case-insensitive volume, are the same path.
-func systemPath(src string, h HostEnv) bool {
+func systemPath(src string, h HostPaths) bool {
 	p := absoluteHostPath(src, h)
 	if p == "" || !h.isDarwin() {
 		return false
@@ -105,7 +100,7 @@ func macScratch(p string) bool {
 }
 
 // userLibrary matches Library in every home and in the configured one.
-func userLibrary(p string, h HostEnv) bool {
+func userLibrary(p string, h HostPaths) bool {
 	segments := strings.Split(strings.TrimPrefix(p, "/"), "/")
 	if len(segments) >= 3 && segments[0] == "users" && segments[2] == "library" {
 		return true

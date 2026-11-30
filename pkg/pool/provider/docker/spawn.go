@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
@@ -47,7 +48,7 @@ func (p *Provider) Spawn(ctx context.Context, spec provider.Spec) error {
 	if !session.OwnsID(spec.Pool, spec.Session) {
 		return provider.ErrInvalidSession
 	}
-	if err := provider.CheckImage(spec.Image); err != nil {
+	if err := checkWorkspaceSpec(spec); err != nil {
 		return err
 	}
 	unlock, err := p.locks.lock(ctx, spec.Session)
@@ -63,6 +64,16 @@ func (p *Provider) Spawn(ctx context.Context, spec provider.Spec) error {
 	}
 	if err := p.create(ctx, spec); err != nil {
 		return errors.Join(err, p.rollback(ctx, spec))
+	}
+	return nil
+}
+
+func checkWorkspaceSpec(spec provider.Spec) error {
+	if err := provider.CheckImage(spec.Image); err != nil {
+		return err
+	}
+	if !spec.Limits.WithDefaults().Valid() {
+		return errWorkspaceLimits
 	}
 	return nil
 }
@@ -188,6 +199,13 @@ func networkCreateArgs(spec provider.Spec, root string) []string {
 	args := []string{kindNetwork, verbCreate, "--internal"}
 	if spec.Egress != nil {
 		args = append(args, "--opt", optGateway+"="+isolated, flagLabel, enforcedLabel+"=true")
+		if spec.Limits != (poolconfig.ResourceLimits{}) {
+			args = append(
+				args,
+				flagLabel,
+				workspaceLimitsLabel+"="+encodeWorkspaceLimits(spec.Limits),
+			)
+		}
 	}
 	args = append(args, labelArgs(spec, root)...)
 	return append(args, "--", resourcePrefix+spec.Session)
@@ -198,7 +216,8 @@ func containerCreateArgs(spec provider.Spec, networkID, root string) []string {
 }
 
 func workspaceCreateFlags(spec provider.Spec, networkID, root string) []string {
-	return roleCreateFlags(spec, networkID, root, provider.RoleWorkspace)
+	args := roleCreateFlags(spec, networkID, root, provider.RoleWorkspace)
+	return appendWorkspaceLimits(args, spec.Limits)
 }
 
 func roleCreateFlags(spec provider.Spec, networkID, root, role string) []string {

@@ -101,12 +101,13 @@ func (c *collector) hostPath(src, field string) {
 
 // sourceReason judges the source as written, before any symlink is followed.
 func (c *collector) sourceReason(src string) Reason {
+	host := c.hostPaths()
 	switch {
 	case unsafeSourceText(src):
 		return ReasonMount
-	case exposesDaemon(src, c.host):
+	case exposesDaemonOn(src, host):
 		return ReasonDockerSocket
-	case systemPath(src, c.host):
+	case systemPath(src, host):
 		return ReasonSystemPath
 	case strings.HasPrefix(src, ".") || hasParentSegment(src):
 		return ReasonMount
@@ -131,28 +132,28 @@ func hasParentSegment(src string) bool {
 // create it as root, and a link planted there later cannot be rechecked at
 // mount time.
 func (c *collector) resolved(src, field string) {
+	host := c.hostPaths()
 	target, err := c.resolve(src)
 	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) || c.host.isDarwin() {
+		if !errors.Is(err, fs.ErrNotExist) || host.isDarwin() {
 			c.add(ReasonMount, field)
 		}
 		return
 	}
-	hosts := []HostEnv{c.host}
-	if c.host.isDarwin() {
-		hosts = append(hosts, c.resolvedHost())
+	hosts := []HostPaths{host}
+	if host.isDarwin() {
+		hosts = append(hosts, c.resolvedHost(host))
 	}
 	switch {
-	case slices.ContainsFunc(hosts, func(h HostEnv) bool { return exposesDaemon(target, h) }):
+	case slices.ContainsFunc(hosts, func(h HostPaths) bool { return exposesDaemonOn(target, h) }):
 		c.add(ReasonDockerSocket, field)
-	case slices.ContainsFunc(hosts, func(h HostEnv) bool { return systemPath(target, h) }):
+	case slices.ContainsFunc(hosts, func(h HostPaths) bool { return systemPath(target, h) }):
 		c.add(ReasonSystemPath, field)
 	}
 }
 
-func (c *collector) resolvedHost() HostEnv {
-	host := c.host
-	for _, p := range []*string{&host.Home, &host.XDGRuntimeDir, &host.TmpDir} {
+func (c *collector) resolvedHost(host HostPaths) HostPaths {
+	for _, p := range []*string{&host.Home, &host.RuntimeDir, &host.TmpDir} {
 		if !path.IsAbs(*p) {
 			continue
 		}
@@ -164,7 +165,9 @@ func (c *collector) resolvedHost() HostEnv {
 }
 
 // exposesDaemon reports whether a bind source is a daemon socket, a directory holding one, or /.
-func exposesDaemon(src string, h HostEnv) bool {
+func (c *collector) exposesDaemon(src string) bool { return exposesDaemonOn(src, c.hostPaths()) }
+
+func exposesDaemonOn(src string, h HostPaths) bool {
 	p := h.fold(strings.ReplaceAll(strings.TrimSpace(src), `\`, "/"))
 	p = urlScheme.ReplaceAllString(p, "")
 	if strings.HasPrefix(p, "//./") || strings.HasPrefix(p, "//?/") {
@@ -188,11 +191,11 @@ func pathWithin(p, root string) bool {
 	return root == "/" || p == root || strings.HasPrefix(p, root+"/")
 }
 
-func exposesUserDaemon(p string, h HostEnv) bool {
+func exposesUserDaemon(p string, h HostPaths) bool {
 	if isHomeRoot(p) || hasDaemonDirectory(p) {
 		return true
 	}
-	xdg := absoluteHostPath(h.XDGRuntimeDir, h)
+	xdg := absoluteHostPath(h.RuntimeDir, h)
 	if xdg != "" && pathsOverlap(p, xdg) {
 		return true
 	}
@@ -205,7 +208,7 @@ func exposesUserDaemon(p string, h HostEnv) bool {
 	return overlapsHomeDaemon(p, absoluteHostPath(h.Home, h)) || overlapsOtherUserDaemon(p)
 }
 
-func podmanTempBase(h HostEnv) string {
+func podmanTempBase(h HostPaths) string {
 	if tmp := absoluteHostPath(h.TmpDir, h); tmp != "" {
 		return tmp
 	}
@@ -252,7 +255,7 @@ func hasDaemonDirectory(p string) bool {
 	return false
 }
 
-func absoluteHostPath(p string, h HostEnv) string {
+func absoluteHostPath(p string, h HostPaths) string {
 	if !path.IsAbs(p) && !filepath.IsAbs(p) {
 		return ""
 	}

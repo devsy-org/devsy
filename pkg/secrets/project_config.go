@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/devcontainer/jsoncdepth"
 	"github.com/tailscale/hujson"
 	"sigs.k8s.io/yaml"
 )
@@ -40,6 +41,9 @@ func ParseProjectConfig(data []byte) (*ProjectConfig, error) {
 }
 
 func parseDevContainerCustomizations(data []byte) (*ProjectConfig, bool, error) {
+	if err := jsoncdepth.Check(data, jsoncdepth.DefaultMaxDepth); err != nil {
+		return nil, true, fmt.Errorf("parse project secret configuration: %w", err)
+	}
 	normalized, err := hujson.Standardize(data)
 	if err != nil {
 		return nil, false, nil

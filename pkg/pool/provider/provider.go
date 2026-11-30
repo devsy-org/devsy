@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/devsy-org/devsy/pkg/pool/egress/sidecar"
+	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 )
 
 const (
@@ -75,6 +76,7 @@ type Spec struct {
 	Session string
 	Image   string
 	Egress  *EgressSpec
+	Limits  poolconfig.ResourceLimits
 }
 
 // EgressSpec supplies a sidecar image, policy and limits, and the path of the

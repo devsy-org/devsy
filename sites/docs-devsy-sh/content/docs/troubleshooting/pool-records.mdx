@@ -24,3 +24,22 @@ Stop the pool and confirm no session still needs its idempotency key. Remove `ke
 The store detects session files that were added, removed or replaced outside the pool and rebuilds its capacity count from disk. This is best-effort defence in depth. It is not a boundary against another process of the same user that ignores the pool lock, because that process can edit the pool directory directly.
 
 Pruning removes a deleted session as soon as no key record references it, regardless of the session's age.
+
+### Workspace resource limits
+
+Docker workspaces currently use the defaults below. The pool reads `spec.workspace.limits` from `pool.yaml`, but applies custom values to runs only once the spawn-spec builder is wired in.
+
+```yaml
+spec:
+  workspace:
+    limits:
+      memory: 4g
+      pids: 1024
+      cpus: 2
+```
+
+Omitted fields use their defaults. Memory accepts Docker's binary size units (`4g` is 4 GiB), from 6 MiB to 16 GiB. The PID limit counts processes and threads, from 1 to 4096. CPU count ranges from 0.01 to 16, in whole billionths of a CPU. Docker also rejects counts above the CPUs visible to the daemon, so the default of 2 fails on a 1-CPU daemon.
+
+The workspace flags take precedence over devcontainer resource flags and disable swap. They do not change the sidecar or probe.
+
+Enforced startup requires Docker to retain the swap limit. A daemon without swap-limit support can discard it, and the inspection after container creation then refuses startup.

@@ -48,34 +48,52 @@ func (c *collector) refIn(field string, values ...string) {
 // parent. A value of any other Go type is scanned through a JSON round trip, and one that
 // cannot be encoded is refused.
 func CheckRaw(doc any) error {
-	if rawRef(doc) {
-		return &Refusal{Reason: ReasonHostEnvRef, Field: "config"}
+	if reason := rawRef(doc, 128); reason != "" {
+		return &Refusal{Reason: reason, Field: "config"}
 	}
 	return nil
 }
 
-func rawRef(v any) bool {
+func rawRef(v any, remaining int) Reason {
+	if remaining == 0 {
+		return ReasonConfigDepth
+	}
 	switch t := v.(type) {
 	case nil, bool, float64, json.Number:
-		return false
+		return ""
 	case string:
-		return hostEnvRef(t)
+		if hostEnvRef(t) {
+			return ReasonHostEnvRef
+		}
 	case []any:
-		return slices.ContainsFunc(t, rawRef)
+		return rawListRef(t, remaining-1)
 	case map[string]any:
-		return rawMapRef(t)
+		return rawMapRef(t, remaining-1)
 	default:
-		return rawRef(normalized(v))
+		return rawRef(normalized(v), remaining-1)
 	}
+	return ""
 }
 
-func rawMapRef(m map[string]any) bool {
-	for k, x := range m {
-		if hostEnvRef(k) || rawRef(x) {
-			return true
+func rawListRef(list []any, remaining int) Reason {
+	for _, x := range list {
+		if reason := rawRef(x, remaining); reason != "" {
+			return reason
 		}
 	}
-	return false
+	return ""
+}
+
+func rawMapRef(m map[string]any, remaining int) Reason {
+	for k, x := range m {
+		if hostEnvRef(k) {
+			return ReasonHostEnvRef
+		}
+		if reason := rawRef(x, remaining); reason != "" {
+			return reason
+		}
+	}
+	return ""
 }
 
 // normalized re-decodes a typed value into JSON types. A value that does not encode or

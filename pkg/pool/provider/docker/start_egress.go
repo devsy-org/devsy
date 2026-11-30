@@ -11,6 +11,7 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
 	"github.com/devsy-org/devsy/pkg/pool/egress/sidecar"
+	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 )
 
@@ -65,6 +66,10 @@ func (p *Provider) prepareEnforcedStart(
 	if err != nil {
 		return workspaceNetwork{}, errors.Join(provider.ErrEnforcerUnavailable, err)
 	}
+	limits, err := decodeWorkspaceLimits(network.Labels)
+	if err != nil {
+		return workspaceNetwork{}, preflightError{err}
+	}
 	nets, err := p.startSidecarOnBridge(ctx, s, start.sidecar.UID, network)
 	if err != nil {
 		return workspaceNetwork{}, err
@@ -74,7 +79,7 @@ func (p *Provider) prepareEnforcedStart(
 	}
 	addr, err := p.runningSidecarAddress(ctx, start.sidecar.UID, nets)
 	return workspaceNetwork{
-		id: network.ID, addr: addr, info: network, sidecar: start.sidecar.UID,
+		id: network.ID, addr: addr, info: network, sidecar: start.sidecar.UID, limits: limits,
 	}, err
 }
 
@@ -83,6 +88,7 @@ type workspaceNetwork struct {
 	addr    netip.Addr
 	info    netInfo
 	sidecar string
+	limits  poolconfig.ResourceLimits
 }
 
 func (p *Provider) existingEnforcedWorkspace(ctx context.Context, start enforcedStart) error {

@@ -121,7 +121,7 @@ func TestExposesDaemon(t *testing.T) {
 	for _, src := range exposedSources {
 		t.Run(src, func(t *testing.T) {
 			t.Parallel()
-			assert.True(t, exposesDaemon(src, processHost()))
+			assert.True(t, (&collector{}).exposesDaemon(src))
 			var ref *Refusal
 			require.ErrorAs(t, Check(bind(src)), &ref)
 			assert.Equal(t, ReasonDockerSocket, ref.Reason)
@@ -131,7 +131,7 @@ func TestExposesDaemon(t *testing.T) {
 	for _, src := range safeSources {
 		t.Run("safe "+src, func(t *testing.T) {
 			t.Parallel()
-			assert.False(t, exposesDaemon(src, processHost()))
+			assert.False(t, (&collector{}).exposesDaemon(src))
 			require.NoError(t, Check(bind(src)))
 		})
 	}
@@ -143,7 +143,7 @@ func TestDaemonPathAncestors(t *testing.T) {
 		t.Run(root, func(t *testing.T) {
 			t.Parallel()
 			for p := path.Dir(root); ; p = path.Dir(p) {
-				assert.True(t, exposesDaemon(p, processHost()), "ancestor %q of %q", p, root)
+				assert.True(t, (&collector{}).exposesDaemon(p), "ancestor %q of %q", p, root)
 				if p == "/" {
 					break
 				}

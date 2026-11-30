@@ -31,6 +31,7 @@ func (p *Provider) verifyAndStart(
 		Pool:    start.scope.pool,
 		Session: start.scope.session,
 		Image:   start.sidecar.Labels[workspaceImage],
+		Limits:  network.limits,
 	}
 	workspace, err := p.createVerifiedWorkspace(ctx, spec, network)
 	if failure, ok := errors.AsType[workspacePolicyError](err); ok {
