@@ -430,13 +430,17 @@ func closedValueFold(value string, match []int) foldKind {
 	for next < len(value) && (value[next] == ' ' || value[next] == '\t') {
 		next++
 	}
-	switch text := value[match[3]:match[1]]; {
+	switch {
 	case next < len(value) && strings.IndexByte(",}]\r\n", value[next]) < 0:
 		return foldIndented
-	case text == `""` || text == "''":
+	case atLineEnd(value, next) && emptyQuoted(value[match[3]:match[1]]):
 		return foldScheme
 	}
 	return foldNone
+}
+
+func emptyQuoted(text string) bool {
+	return text == `""` || text == "''"
 }
 
 func emptyEscapedAt(value string, start int) bool {

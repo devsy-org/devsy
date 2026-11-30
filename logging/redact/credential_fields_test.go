@@ -507,3 +507,23 @@ func TestFoldFindsAnOpenMemberAfterAClosedOrBareOneOnTheLastCoveredLine(t *testi
 		}
 	}
 }
+
+func TestEmptyMemberBeforeADelimiterDoesNotFoldTheNextLine(t *testing.T) {
+	r := New(Options{})
+	for _, lineBreak := range []string{"\n", "\r\n", "\r"} {
+		kept := "\"Cookie\":x, \"Cookie\":\"\"," + lineBreak + "Bearer public"
+		stream := NewDiagnosticStream(r)
+		if got := stream.RedactChunk(
+			kept,
+		) + stream.Flush(); !strings.HasSuffix(
+			got,
+			"Bearer public",
+		) {
+			t.Errorf("stream: %q gave %q", kept, got)
+		}
+		input := "\"Cookie\":\"" + lineBreak + "Bearer \"Cookie\":\"\", \"Cookie\":\"open" + lineBreak + "Bearer " + canary
+		if got := r.RedactDiagnostic(input); strings.Contains(got, canary) {
+			t.Errorf("one shot: %q gave %q", input, got)
+		}
+	}
+}
