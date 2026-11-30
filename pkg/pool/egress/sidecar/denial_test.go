@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/egress"
+	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
 	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 )
 
@@ -25,9 +26,17 @@ func (s *RunSuite) TestRunReportsRefusedCONNECTsToTheSessionSocket() {
 	port := loopback.Addr().(*net.TCPAddr).Port
 	cfg.Egress.Allow = []poolconfig.AllowRule{{CIDR: "127.0.0.1/32", Ports: []int{port}}}
 
-	run := s.startSidecar(cfg, Options{})
+	var recorder egress.Recorder
+	run := s.startSidecar(cfg, Options{WrapRecorder: func(r egress.Recorder) egress.Recorder {
+		recorder = r
+		return r
+	}})
 	addr := s.proxyAddr(run)
 	s.waitReady(p)
+	sender, ok := recorder.(*channel.Sender)
+	s.Require().True(ok, "expected the sidecar's event sender")
+	// The pool can read the ready line before the sender marks itself healthy.
+	s.Require().Eventually(sender.Healthy, waitFor, waitTick, "sender never became healthy")
 
 	s.assertRefusedConnect(addr, loopback.Addr().String(), cfg.SessionID)
 	const unlisted = "unlisted.example.com"
