@@ -1136,68 +1136,89 @@ func cleanupTestCancellationOutputHolder(path string) {
 
 func TestMachineCommandTransportCancellationJoinsCallback(t *testing.T) {
 	for _, behavior := range []string{testTransportRead, "transport-write"} {
-		t.Run(behavior, func(t *testing.T) {
-			dir := t.TempDir()
-			ready, ack := filepath.Join(dir, "ready"), filepath.Join(dir, "ack")
-			t.Setenv("DEVSY_CANCEL_HELPER", "1")
-			t.Setenv("DEVSY_CANCEL_BEHAVIOR", behavior)
-			t.Setenv("DEVSY_CANCEL_READY_PATH", ready)
-			t.Setenv("DEVSY_CANCEL_ACK_PATH", ack)
-			machine := &provider.Machine{ID: "cancel-machine", Context: testLocksContext}
-			cfg := &provider.ProviderConfig{
-				Name: testCancelProvider,
-				Exec: provider.ProviderCommands{
-					Create: types.StrArray{
-						testProviderCreateCommand,
-					},
-					Command:      cancelHelperOptions(behavior).Command,
-					Cancellation: provider.ProviderCancellationFile,
-				},
-			}
-			devsy := &config.Config{
-				DefaultContext: testLocksContext,
-				Contexts:       map[string]*config.ContextConfig{testLocksContext: {}},
-			}
-			mc, err := NewMachineClient(devsy, cfg, machine)
-			require.NoError(t, err)
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			conn, err := mc.OpenCommandTransport(
-				ctx,
-				client.CommandTransportOptions{Command: testOpaqueCommand},
-			)
-			require.NoError(t, err)
-			t.Cleanup(func() { require.NoError(t, conn.Close()) })
-			completed := make(chan error, 1)
-			go func() { completed <- conn.Wait() }()
-			ticker := time.NewTicker(10 * time.Millisecond)
-			defer ticker.Stop()
-			guard := time.NewTimer(helperStartGuard)
-			defer guard.Stop()
-			for started := false; !started; {
-				select {
-				case err := <-completed:
-					t.Fatalf("transport provider exited before it started: %v", err)
-				case <-guard.C:
-					t.Fatalf("transport provider sent no start signal within %s", helperStartGuard)
-				case <-ticker.C:
-					_, statErr := os.Stat(ready)
-					if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
-						t.Fatalf("stat transport ready file: %v", statErr)
-					}
-					started = statErr == nil
-				}
-			}
-			cancel()
-			select {
-			case err := <-completed:
-				require.ErrorIs(t, err, context.Canceled)
-			case <-time.After(5 * time.Second):
-				t.Fatal("transport callback did not finish")
-			}
-			requireTestAcknowledgement(t, ack)
-		})
+		t.Run(behavior, func(t *testing.T) { requireTransportCancellationJoins(t, behavior) })
 	}
+}
+
+func requireTransportCancellationJoins(t *testing.T, behavior string) {
+	t.Helper()
+	dir := t.TempDir()
+	ready, ack := filepath.Join(dir, "ready"), filepath.Join(dir, "ack")
+	t.Setenv("DEVSY_CANCEL_HELPER", "1")
+	t.Setenv("DEVSY_CANCEL_BEHAVIOR", behavior)
+	t.Setenv("DEVSY_CANCEL_READY_PATH", ready)
+	t.Setenv("DEVSY_CANCEL_ACK_PATH", ack)
+	mc := newTransportCancellationClient(t, behavior)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	conn, err := mc.OpenCommandTransport(
+		ctx,
+		client.CommandTransportOptions{Command: testOpaqueCommand},
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	completed := make(chan error, 1)
+	go func() { completed <- conn.Wait() }()
+	waitForTransportStart(t, ready, completed)
+	cancel()
+	select {
+	case err := <-completed:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(5 * time.Second):
+		t.Fatal("transport callback did not finish")
+	}
+	requireTestAcknowledgement(t, ack)
+}
+
+func newTransportCancellationClient(t *testing.T, behavior string) client.MachineClient {
+	t.Helper()
+	machine := &provider.Machine{ID: "cancel-machine", Context: testLocksContext}
+	cfg := &provider.ProviderConfig{
+		Name: testCancelProvider,
+		Exec: provider.ProviderCommands{
+			Create: types.StrArray{
+				testProviderCreateCommand,
+			},
+			Command:      cancelHelperOptions(behavior).Command,
+			Cancellation: provider.ProviderCancellationFile,
+		},
+	}
+	devsy := &config.Config{
+		DefaultContext: testLocksContext,
+		Contexts:       map[string]*config.ContextConfig{testLocksContext: {}},
+	}
+	mc, err := NewMachineClient(devsy, cfg, machine)
+	require.NoError(t, err)
+	return mc
+}
+
+func waitForTransportStart(t *testing.T, ready string, completed <-chan error) {
+	t.Helper()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	guard := time.NewTimer(helperStartGuard)
+	defer guard.Stop()
+	for {
+		select {
+		case err := <-completed:
+			t.Fatalf("transport provider exited before it started: %v", err)
+		case <-guard.C:
+			t.Fatalf("transport provider sent no start signal within %s", helperStartGuard)
+		case <-ticker.C:
+			if transportReady(t, ready) {
+				return
+			}
+		}
+	}
+}
+
+func transportReady(t *testing.T, ready string) bool {
+	t.Helper()
+	_, err := os.Stat(ready)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stat transport ready file: %v", err)
+	}
+	return err == nil
 }
 
 func TestWorkspaceCommandCancellationJoinsProviderCleanup(t *testing.T) {
