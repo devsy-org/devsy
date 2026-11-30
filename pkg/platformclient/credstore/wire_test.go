@@ -57,6 +57,33 @@ func (s *StoreSuite) TestSavedLoginKeepsItsBytesInTheFileFallback() {
 	s.Equal(savedFull, string(data))
 }
 
+// savedWithExtraField is a login with a field this version does not know. Older
+// code ignored such fields, so reading it must still work.
+const savedWithExtraField = `{"gatewayUrl":"https://gateway.example:8443","token":"fixture-token-abc",` +
+	`"expiresAt":"2030-01-02T03:04:05Z","extra":"x","savedAt":"2029-12-31T00:00:00Z"}`
+
+func (s *StoreSuite) TestEveryEarlierSavedLoginReadsThroughTheWireForm() {
+	for _, fixture := range []string{savedFull, savedMinimal, savedWithPath, savedWithExtraField} {
+		var want wireCredential
+		s.Require().NoError(json.Unmarshal([]byte(fixture), &want))
+
+		s.fake.value, s.fake.has, s.fake.setErr = fixture, true, nil
+		fromKeychain, err := s.store().Load()
+		s.Require().NoError(err, fixture)
+		s.Equal(want, fromKeychain.wire(), fixture)
+		s.Equal(want, s.store().LoadAll().Logins[0].wire(), fixture)
+
+		s.fake.value, s.fake.has = "", false
+		s.Require().NoError(os.WriteFile(s.file(), []byte(fixture), 0o600))
+		fromFile, err := s.store().Load()
+		s.Require().NoError(err, fixture)
+		s.Equal(want, fromFile.wire(), fixture)
+
+		var direct Credential
+		s.Error(json.Unmarshal([]byte(fixture), &direct), "a Credential is not decoded directly")
+	}
+}
+
 func TestWireFormIsTheSavedForm(t *testing.T) {
 	cred, err := decode([]byte(savedFull))
 	require.NoError(t, err)
