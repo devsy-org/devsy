@@ -88,7 +88,7 @@ func openQuotedMember(text string, match []int) bool {
 		return false
 	}
 	value := text[match[3]:match[1]]
-	return openQuotedValue(value) && !closedQuotedValue.MatchString(value)
+	return openQuotedValue(value)
 }
 
 func (s *Stream) maskFoldedRecord(line []byte) string {

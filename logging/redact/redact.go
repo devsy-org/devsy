@@ -67,8 +67,12 @@ var (
 	foldTailPattern = regexp.MustCompile(
 		`(?i)^` + lineBreak + `[ \t]*` + authorizationScheme + `[^\r\n]*(?:` + lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
 	)
-	emptyHeaderAtEnd = regexp.MustCompile(headerStart + `$`)
-	emptyMemberAtEnd = regexp.MustCompile(memberStart + `(?:""|''|\\"\\")?[ \t]*$`)
+	emptyHeaderAtEnd  = regexp.MustCompile(headerStart + `$`)
+	emptyMemberAtEnd  = regexp.MustCompile(memberStart + `(?:""|''|\\"\\")?[ \t]*$`)
+	closedQuotePrefix = regexp.MustCompile(
+		`^(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*'|` +
+			`\\"(?:[^\\\r\n]|\\\\\\"|\\\\|\\[^"\\\r\n])*\\")`,
+	)
 	indentedFoldTail = regexp.MustCompile(`^(?:` + lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`)
 	memberFoldTail   = regexp.MustCompile(
 		`(?i)^(?:` + lineBreak + `[ \t]*` + authorizationScheme + `)?[^\r\n]*(?:` +
@@ -415,11 +419,12 @@ func foldMember(value string, match []int) {
 	match[1] = end + tail.FindStringIndex(value[end:])[1]
 }
 
-// openQuotedValue reports a value that starts a quoted string and, in a member
-// still being folded, does not close it, so the next line is inside the string.
+// openQuotedValue reports a value that starts a quoted string and does not
+// close it on the line, so the next line is inside the string.
 func openQuotedValue(text string) bool {
-	return strings.HasPrefix(text, "\"") || strings.HasPrefix(text, "'") ||
+	quoted := strings.HasPrefix(text, "\"") || strings.HasPrefix(text, "'") ||
 		strings.HasPrefix(text, `\"`)
+	return quoted && !closedQuotePrefix.MatchString(text)
 }
 
 func emptyMemberValue(value string, match []int) bool {

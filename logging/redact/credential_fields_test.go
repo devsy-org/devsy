@@ -441,3 +441,21 @@ func TestSchemeLineInsideAnOpenQuotedValueIsMasked(t *testing.T) {
 		}
 	}
 }
+
+func TestClosedEscapedMemberKeepsTheNextSchemeLine(t *testing.T) {
+	r := New(Options{})
+	for _, input := range []string{
+		`x {\"Authorization\": \"` + canary + `\"}` + "\nBearer PUBLIC",
+		`x {\"Authorization\": \"` + canary + `\"}` + "\r\nBearer PUBLIC",
+		`x {\"Authorization\": \"a\\\"b` + canary + `\"}` + "\nBearer PUBLIC",
+	} {
+		one := r.RedactDiagnostic(input)
+		stream := NewDiagnosticStream(r)
+		two := stream.RedactChunk(input) + stream.Flush()
+		for name, got := range map[string]string{"one shot": one, "stream": two} {
+			if strings.Contains(got, canary) || !strings.HasSuffix(got, "Bearer PUBLIC") {
+				t.Errorf("%s: %q gave %q", name, input, got)
+			}
+		}
+	}
+}
