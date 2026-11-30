@@ -168,19 +168,21 @@ func (s *ServerSuite) TestRefusalIsCountedBeforeTheConnectionCloses() {
 	slots <- struct{}{}
 	local, remote := net.Pipe()
 	s.T().Cleanup(func() { _ = remote.Close() })
-	closed := false
-	refusedAtClose := -1
+	closes := 0
+	refusedAtFirstClose := -1
 	conn := &closeObserver{Conn: local, onClose: func() {
-		closed = true
-		refusedAtClose = srv.Stats().Refused
+		if closes == 0 {
+			refusedAtFirstClose = srv.Stats().Refused
+		}
+		closes++
 	}}
 
 	var wg sync.WaitGroup
 	srv.start(conn, slots, &wg)
 	wg.Wait()
 
-	s.True(closed, "a refused connection is closed")
-	s.Equal(1, refusedAtClose, "a client that sees the close must already see the count")
+	s.Equal(1, closes, "a refused connection is closed exactly once")
+	s.Equal(1, refusedAtFirstClose, "a client that sees the close must already see the count")
 	s.Equal(1, srv.Stats().Refused)
 }
 
