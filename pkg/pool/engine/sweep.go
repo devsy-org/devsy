@@ -24,9 +24,10 @@ func (e *Engine) Sweep(ctx context.Context) (time.Time, error) {
 	for _, s := range sessions {
 		got, err := e.sweepSession(ctx, s)
 		switch {
-		case err == nil, errors.Is(err, ErrNotReclaimable), errors.Is(err, ErrNotEndable):
-		case waiting(err):
+		case waiting(err),
+			err == nil && s.State == session.StateQueued && got.State == session.StateReclaiming:
 			next = earliest(next, Due(got))
+		case err == nil, errors.Is(err, ErrNotReclaimable), errors.Is(err, ErrNotEndable):
 		default:
 			return next, err
 		}

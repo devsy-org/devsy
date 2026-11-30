@@ -336,10 +336,11 @@ func (s *EngineSuite) TestSweepResumesQueuedEndAfterAuditOutage() {
 	s.Empty(s.events())
 
 	outage = false
-	_, err = s.eng.Sweep(context.Background())
+	wake, err := s.eng.Sweep(context.Background())
 	s.Require().NoError(err)
 	got := s.load(head.ID)
 	s.Require().Equal(session.StateReclaiming, got.State)
+	s.Equal(Due(got), wake)
 	s.assertSingleEnd(got, EndInterrupted)
 	next, promoted, err := s.store.Promote()
 	s.Require().NoError(err)
