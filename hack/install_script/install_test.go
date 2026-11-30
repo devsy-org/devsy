@@ -236,14 +236,16 @@ func withFakeUname(t *testing.T, kernel, machine string) []string {
 	}
 }
 
+type platformCase struct {
+	name      string
+	kernel    string
+	machine   string
+	wantAsset string
+	wantErr   string
+}
+
 func TestPlatformDetection(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		kernel    string
-		machine   string
-		wantAsset string
-		wantErr   string
-	}{
+	for _, tc := range []platformCase{
 		{"linux arm64", "Linux", "aarch64", "devsy-linux-arm64", ""},
 		{"macOS intel", "Darwin", "x86_64", "devsy-darwin-amd64", ""},
 		{"macOS silicon", "Darwin", "arm64", "devsy-darwin-arm64", ""},
@@ -251,28 +253,31 @@ func TestPlatformDetection(t *testing.T) {
 		{"unsupported OS", "FreeBSD", "amd64", "", "unsupported operating system"},
 		{"unsupported arch", "Linux", "riscv64", "", "unsupported CPU architecture"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			release := newFakeRelease(t, allAssets(), nil)
-			env := append(installEnv(t, release.URL), withFakeUname(t, tc.kernel, tc.machine)...)
+		t.Run(tc.name, func(t *testing.T) { checkPlatformCase(t, tc) })
+	}
+}
 
-			_, stderr, err := runInstall(t, env...)
-			if tc.wantAsset == "" {
-				if err == nil {
-					t.Fatal("expected install to fail on this platform")
-				}
-				if !strings.Contains(stderr, tc.wantErr) {
-					t.Errorf("stderr missing %q:\n%s", tc.wantErr, stderr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("install failed: %v\nstderr: %s", err, stderr)
-			}
-			if len(*release.requests) != 1 ||
-				(*release.requests)[0] != "/latest/download/"+tc.wantAsset {
-				t.Errorf("requests = %v, want asset %s", *release.requests, tc.wantAsset)
-			}
-		})
+func checkPlatformCase(t *testing.T, tc platformCase) {
+	t.Helper()
+	release := newFakeRelease(t, allAssets(), nil)
+	env := append(installEnv(t, release.URL), withFakeUname(t, tc.kernel, tc.machine)...)
+
+	_, stderr, err := runInstall(t, env...)
+	if tc.wantAsset == "" {
+		if err == nil {
+			t.Fatal("expected install to fail on this platform")
+		}
+		if !strings.Contains(stderr, tc.wantErr) {
+			t.Errorf("stderr missing %q:\n%s", tc.wantErr, stderr)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("install failed: %v\nstderr: %s", err, stderr)
+	}
+	if len(*release.requests) != 1 ||
+		(*release.requests)[0] != "/latest/download/"+tc.wantAsset {
+		t.Errorf("requests = %v, want asset %s", *release.requests, tc.wantAsset)
 	}
 }
 
