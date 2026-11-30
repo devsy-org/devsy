@@ -327,3 +327,42 @@ func TestHeaderTextInsideAClosedQuotedValueDoesNotStartAStreamFold(t *testing.T)
 		t.Errorf("stream = %q, want %q", got, want)
 	}
 }
+
+func TestEscapedEmptyMemberFoldsItsContinuationsInDiagnostics(t *testing.T) {
+	r := New(Options{})
+	for _, continuation := range []string{"  " + canary, "Bearer " + canary, "Basic " + canary} {
+		input := "note {\\\"Cookie\\\":\\\"\\\" \t\r\n" + continuation + "\r\npublic"
+		stream := NewDiagnosticStream(r)
+		got := r.RedactDiagnostic(input)
+		assertNoCanary(t, continuation, got, stream.RedactChunk(input)+stream.Flush())
+		if !strings.HasSuffix(got, "public") {
+			t.Errorf("%q hid the public tail: %q", input, got)
+		}
+	}
+}
+
+func TestClosedQuotedMemberDoesNotFoldTheNextIndentedLineInTheStream(t *testing.T) {
+	r := New(Options{})
+	input := "note \"Cookie\":\"synthetic\"\r\n  public\r\n"
+	for _, size := range []int{len(input), 7, 1} {
+		stream := NewDiagnosticStream(r)
+		var got strings.Builder
+		for start := 0; start < len(input); start += size {
+			got.WriteString(stream.RedactChunk(input[start:min(start+size, len(input))]))
+		}
+		got.WriteString(stream.Flush())
+		if want := "note \"Cookie\":***\r\n  public\r\n"; got.String() != want {
+			t.Errorf("chunk size %d: %q, want %q", size, got.String(), want)
+		}
+	}
+}
+
+func TestMaskedMemberBeforeATerminalCommaStaysStable(t *testing.T) {
+	r := New(Options{})
+	for _, input := range []string{`note {"Cookie":"synthetic",}`, `note ["x", {"Cookie":"synthetic" , ]`} {
+		first := r.Redact(input)
+		if again := r.Redact(first); again != first {
+			t.Errorf("%q gave %q, then %q", input, first, again)
+		}
+	}
+}

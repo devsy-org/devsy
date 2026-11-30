@@ -67,7 +67,7 @@ var (
 		`(?i)^` + lineBreak + `[ \t]*` + authorizationScheme + `[^\r\n]*(?:` + lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
 	)
 	emptyHeaderAtEnd = regexp.MustCompile(headerStart + `$`)
-	emptyMemberAtEnd = regexp.MustCompile(memberStart + `(?:""|'')?[ \t]*$`)
+	emptyMemberAtEnd = regexp.MustCompile(memberStart + `(?:""|''|\\"\\")?[ \t]*$`)
 	memberFoldTail   = regexp.MustCompile(
 		`(?i)^(?:` + lineBreak + `[ \t]*` + authorizationScheme + `)?[^\r\n]*(?:` +
 			lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
@@ -358,6 +358,9 @@ func (r *Redactor) unmaskedMembers(value string) [][]int {
 
 // memberValueEnd sets the end of a member match and reports false when its
 // value is already the mask.
+// escapedEmpty is an empty string value inside logged, escaped JSON.
+const escapedEmpty = `\"\"`
+
 func memberValueEnd(value, mask string, match []int) bool {
 	if match[1] > match[3] {
 		match[1] = memberEnd(value, match[1])
@@ -367,6 +370,13 @@ func memberValueEnd(value, mask string, match []int) bool {
 		return false
 	}
 	match[1] = lineEnd(value, match[3])
+	if rest, ok := strings.CutPrefix(
+		value[match[3]:match[1]],
+		escapedEmpty,
+	); ok &&
+		strings.Trim(rest, " \t") == "" {
+		match[1] = match[3] + len(escapedEmpty)
+	}
 	return true
 }
 
@@ -384,7 +394,7 @@ func foldEmptyMember(value string, match []int) {
 
 func emptyMemberValue(value string, match []int) bool {
 	text := value[match[3]:match[1]]
-	return text == "" || text == `""` || text == "''"
+	return text == "" || text == `""` || text == "''" || text == escapedEmpty
 }
 
 // maskedBare reports a bare value that is the mask alone, or the mask followed
@@ -403,7 +413,8 @@ func maskedBare(text, mask string) bool {
 		return false
 	}
 	rest = strings.TrimLeft(rest[1:], " \t")
-	return rest == "" || strings.IndexByte("\r\n", rest[0]) >= 0 || nextMemberKey.MatchString(rest)
+	return rest == "" || strings.IndexByte("\r\n}]", rest[0]) >= 0 ||
+		nextMemberKey.MatchString(rest)
 }
 
 func lineEnd(value string, from int) int {

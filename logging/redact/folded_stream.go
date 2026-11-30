@@ -62,6 +62,9 @@ func authorizationAtEnd(line []byte) authorizationFold {
 	if endsWithEmptyField(text[last[0]:]) {
 		return emptyAuthorizationFold
 	}
+	if c := text[last[0]]; c == '"' || c == '\'' || c == '\\' {
+		return noAuthorizationFold
+	}
 	return activeAuthorizationFold
 }
 
