@@ -121,7 +121,7 @@ func (s *raceSuite) TestMacOSRacePathsCoverDarwinFiles() {
 }
 
 // racePathsCoverSiblings reports whether the patterns match any ordinary Go
-// file in the directory of rel. Two probe names keep a pattern that names one
+// file in the directory of rel. Three probe names keep a pattern that names one
 // file or a name prefix from passing.
 func racePathsCoverSiblings(patterns []string, rel string) bool {
 	dir := path.Dir(rel)
