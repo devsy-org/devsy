@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -171,9 +173,18 @@ func TestBuildMatrixFollowsSmokeAndFullSelection(t *testing.T) {
 	require.NoError(t, err)
 
 	smoke := buildMatrixEntries(m, prOptions(workflowFile))
-	require.Len(t, smoke, 2, "linux for every suite, windows for the smoke wsl suite")
+	require.Len(
+		t,
+		smoke,
+		3,
+		"linux for every suite, darwin for the CI code, windows for the wsl suite",
+	)
 	require.Equal(t, osLinux, smoke[0].OS)
-	require.Equal(t, osWindows, smoke[1].OS)
+	require.Equal(t, osDarwin, smoke[1].OS)
+	require.Equal(t, osWindows, smoke[2].OS)
+
+	product := buildMatrixEntries(m, prOptions("cmd/root.go"))
+	require.Len(t, product, 2, "a product change does not build darwin")
 
 	require.Len(t, buildMatrixEntries(m, prOptions(selectionGoMod)), 3)
 	opts := prOptions(workflowFile)
@@ -237,6 +248,106 @@ func TestPlannerRunsEverythingWhenItCannotReadGitHub(t *testing.T) {
 		require.True(t, got.fullRun, name)
 		require.Contains(t, stderr.String(), c.want, name)
 		require.ElementsMatch(t, allSuiteLabels(m), plannerSuites(t, m, got), name)
+	}
+}
+
+func TestOnlyTheLabelRequestsFullE2EOverrideAndSkipsAreRejectedForIt(t *testing.T) {
+	t.Parallel()
+	m, err := LoadManifest()
+	require.NoError(t, err)
+	pr := pullRequestRef{Repo: plannerRepo, Number: plannerPR, BaseSHA: plannerBaseSHA}
+	cases := map[string]struct {
+		runner *plannerRunner
+		want   bool
+	}{
+		"label":       {&plannerRunner{labels: "full-e2e\n"}, true},
+		"other label": {&plannerRunner{labels: "bug\n"}, false},
+		"lookup fail": {&plannerRunner{labelErr: errPlannerFake}, false},
+	}
+	for name, c := range cases {
+		opts := prOptions("README.md")
+		opts.pr = pr
+		got := pullPlanner{
+			runner: c.runner,
+			stderr: &bytes.Buffer{},
+		}.widen(
+			context.Background(),
+			m,
+			opts,
+		)
+		require.Equal(t, c.want, got.fullE2ELabel, name)
+		out, err := matrixOutput(m, "", got)
+		require.NoError(t, err)
+		require.True(t, strings.HasSuffix(out, fmt.Sprintf("\nfull_e2e=%t\n", c.want)), name)
+	}
+
+	plan := func(fullE2E string) map[string]neededJob {
+		return map[string]neededJob{"plan": {Result: resultSuccess, Outputs: map[string]string{
+			groupIntegration: `{"include":[{"name":"x"}]}`,
+			fullE2EOutput:    fullE2E,
+		}}}
+	}
+	require.True(
+		t,
+		matrixSkipAllowed(plan("false"), groupIntegration, false),
+		"no Go change, no label",
+	)
+	require.False(
+		t,
+		matrixSkipAllowed(plan("true"), groupIntegration, false),
+		"label but nothing ran",
+	)
+	require.False(
+		t,
+		matrixSkipAllowed(plan("true"), groupIntegration, true),
+		"a non-empty matrix must run",
+	)
+	empty := plan("true")
+	empty["plan"].Outputs[groupIntegration] = `{"include":[]}`
+	require.True(t, matrixSkipAllowed(empty, groupIntegration, false), "an empty matrix skips")
+}
+
+func TestReorderedPathGlobsAreNotAnEdit(t *testing.T) {
+	t.Parallel()
+	head, err := LoadManifest()
+	require.NoError(t, err)
+	base, err := LoadManifest()
+	require.NoError(t, err)
+	reordered := 0
+	for i, s := range base.E2E.Suites {
+		if len(s.Paths) > 1 {
+			base.E2E.Suites[i].Paths = slices.Clone(s.Paths)
+			slices.Reverse(base.E2E.Suites[i].Paths)
+			reordered++
+		}
+	}
+	require.Positive(t, reordered)
+	require.Empty(t, editedSuites(base, head))
+
+	base.E2E.Suites = base.E2E.Suites[1:]
+	require.Len(t, editedSuites(base, head), 1, "a suite missing from the base is an edit")
+}
+
+func TestPlanJobReadsChangesFromTheMergeCommitAndHonorsTheOverride(t *testing.T) {
+	t.Parallel()
+	raw, err := readWorkflow()
+	require.NoError(t, err)
+	plan := raw[strings.Index(raw, "\n  plan:\n"):strings.Index(raw, "\n  precommit:\n")]
+	require.Contains(t, plan, "fetch-depth: 2")
+	require.Contains(t, plan, `git diff --name-only --no-renames "$base" HEAD`)
+	require.NotContains(
+		t,
+		plan,
+		"CHANGED_FILES_JSON",
+		"the live pull request file list changes between reruns",
+	)
+	require.Contains(t, plan, "full_e2e: ${{ steps.matrix.outputs.full_e2e }}")
+	for _, group := range []string{matrixBuildGroup, groupUnprivileged, groupIntegration, groupMicrosandbox} {
+		require.Contains(
+			t, raw,
+			"if: (needs.changes.outputs.go == 'true' || needs.plan.outputs.full_e2e == 'true') && "+
+				"needs.plan.outputs."+group+" != '{\"include\":[]}'",
+		)
 	}
 }
 

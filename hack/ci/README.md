@@ -68,21 +68,29 @@ code (`select.go`, `matrix.go`) therefore runs the smoke suites, and the
 main push and nightly runs are the backstop for the suites a CI-only pull
 request skips.
 
-`--pr-number`, `--repo` and `--base-sha` add what the changed files cannot
-say. A pull request with the `full-e2e` label selects every suite. The label is
-read when the plan job runs, so add it before the run starts or rerun the
-workflow after adding it. When the pull request edits `suites.yaml`, the
-planner resolves the base commit's manifest and also selects every suite whose
-resolved entry differs, which includes a changed group default. If the labels or
-the base manifest cannot be read, every suite runs. Patterns support `*` within one path
-segment and `**` across zero or more segments.
+The plan job reads the changed paths from the checked-out merge commit
+(`git diff` against its first parent) and passes that parent as `--base-sha`,
+so a rerun plans for the revision it tests. `--pr-number` and `--repo` let the
+planner read the labels. A pull request with the `full-e2e` label selects every
+suite, even when no Go file changed (the `full_e2e` output makes the e2e jobs
+run and `ci success` reject their skips). The label is read when the plan job
+runs, so add it before the run starts or rerun the workflow after adding it.
+When the pull request edits `suites.yaml`, the planner resolves the base
+commit's manifest and also selects every suite whose resolved entry differs,
+which includes a changed group default. The order of a suite's `paths` does not
+count as an edit. If the labels or the base manifest cannot be read, every suite
+runs.
+
+Patterns support `*` within one path segment and `**` across zero or more
+segments.
 
 Changes under `e2e/cmd/` are shared CI dependencies and select the full matrix.
 
 The build matrix follows selected suites. Every E2E run needs the Linux
 binary, including Windows runs that inject it into containers. Windows
 suites also need a Windows build. MicroSandbox suites enable the provider
-build on Linux. Full-run paths retain all three build runners. Unmatched
+build on Linux. Full-run paths retain all three build runners, and a change
+under `smoke_run_paths` adds the Darwin build to the Linux one. Unmatched
 changes produce empty E2E and build matrices. Unit test runners are unchanged.
 
 `ci success` accepts conditional skips only when successful change detection

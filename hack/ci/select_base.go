@@ -46,7 +46,8 @@ func (p pullPlanner) widen(
 	if opts.mode != selectionModePR {
 		return opts
 	}
-	if reason := p.labelReason(ctx, opts.pr); reason != "" {
+	if reason, labelled := p.labelReason(ctx, opts.pr); reason != "" {
+		opts.fullE2ELabel = labelled
 		return p.runEverything(opts, reason)
 	}
 	edited, err := p.editedSuites(ctx, m, opts)
@@ -66,24 +67,27 @@ func (p pullPlanner) runEverything(opts selectionOptions, reason string) selecti
 }
 
 // labelReason returns why the pull request runs every suite, or "" when it
-// has no full-e2e label. The labels are read live, because a rerun replays the
-// event payload from when the run first started.
-func (p pullPlanner) labelReason(ctx context.Context, pr pullRequestRef) string {
+// has no full-e2e label. The bool is true only for the label itself, which is
+// a request to run every suite even when no Go file changed; an unreadable
+// label list only widens the suites that were going to run anyway. The labels
+// are read live, because a rerun replays the event payload from when the run
+// first started.
+func (p pullPlanner) labelReason(ctx context.Context, pr pullRequestRef) (string, bool) {
 	if pr.Number == "" {
-		return ""
+		return "", false
 	}
 	if pr.Repo == "" {
-		return "cannot read the pull request labels: no repository"
+		return "cannot read the pull request labels: no repository", false
 	}
 	var out bytes.Buffer
 	path := fmt.Sprintf("repos/%s/issues/%s/labels?per_page=100", pr.Repo, pr.Number)
 	if err := ghAPI(ctx, p.runner, &out, path, "--jq", ".[].name"); err != nil {
-		return fmt.Sprintf("cannot read the pull request labels: %v", err)
+		return fmt.Sprintf("cannot read the pull request labels: %v", err), false
 	}
 	if slices.Contains(strings.Split(strings.TrimSpace(out.String()), "\n"), fullE2ELabel) {
-		return "the pull request has the " + fullE2ELabel + " label"
+		return "the pull request has the " + fullE2ELabel + " label", true
 	}
-	return ""
+	return "", false
 }
 
 // editedSuites returns the suites whose entry differs from the base commit's
@@ -126,13 +130,20 @@ func suiteKey(s Suite) string {
 func editedSuites(base, head *Manifest) map[string]bool {
 	before := make(map[string]Suite, len(base.E2E.Suites))
 	for _, s := range base.E2E.Suites {
-		before[suiteKey(s)] = s
+		before[suiteKey(s)] = withSortedPaths(s)
 	}
 	edited := map[string]bool{}
 	for _, s := range head.E2E.Suites {
-		if old, ok := before[suiteKey(s)]; !ok || !reflect.DeepEqual(old, s) {
+		if old, ok := before[suiteKey(s)]; !ok || !reflect.DeepEqual(old, withSortedPaths(s)) {
 			edited[suiteKey(s)] = true
 		}
 	}
 	return edited
+}
+
+// withSortedPaths makes the order of a suite's path globs irrelevant: they are
+// a set, and reordering them changes nothing a suite runs.
+func withSortedPaths(s Suite) Suite {
+	s.Paths = slices.Sorted(slices.Values(s.Paths))
+	return s
 }

@@ -257,8 +257,11 @@ func matrixFailureCode(err error) int {
 	return 1
 }
 
+const fullE2EOutput = "full_e2e"
+
 // matrixOutput renders the --group JSON line, or without a group one
-// `name=<json>` line per group, each terminated by a newline.
+// `name=<json>` line per group and a final `full_e2e=<bool>` line, each
+// terminated by a newline.
 func matrixOutput(m *Manifest, group string, opts selectionOptions) (string, error) {
 	if group != "" {
 		line, err := matrixGroupJSON(m, group, opts)
@@ -275,6 +278,7 @@ func matrixOutput(m *Manifest, group string, opts selectionOptions) (string, err
 		}
 		lines = append(lines, name+"="+line)
 	}
+	lines = append(lines, fmt.Sprintf("%s=%t", fullE2EOutput, opts.fullE2ELabel))
 	return strings.Join(lines, "\n") + "\n", nil
 }
 
@@ -356,9 +360,12 @@ func buildMatrixEntries(m *Manifest, opts selectionOptions) []matrixBuildEntry {
 	unprivileged := selectSuites(m, groupUnprivileged, opts)
 	integration := selectSuites(m, groupIntegration, opts)
 	microsandbox := selectSuites(m, groupMicrosandbox, opts)
-	entries := make([]matrixBuildEntry, 0, 2)
+	entries := make([]matrixBuildEntry, 0, 3)
 	if len(unprivileged)+len(integration)+len(microsandbox) > 0 {
 		entries = append(entries, newBuildEntry(osLinux, 45, len(microsandbox) > 0))
+	}
+	if matchesAny(opts.changedFiles, m.Selection.SmokeRunPaths) {
+		entries = append(entries, newBuildEntry(osDarwin, 20, false))
 	}
 	for _, s := range integration {
 		if s.OS() == osWindows {

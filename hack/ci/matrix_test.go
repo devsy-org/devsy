@@ -258,13 +258,14 @@ func (s *matrixSuite) TestGroupFlagPrintsOnlyThatGroup() {
 	s.Equal("context", entries[0].Name)
 }
 
-func (s *matrixSuite) TestNoGroupPrintsFiveLinesInOrder() {
+func (s *matrixSuite) TestNoGroupPrintsFiveMatricesAndTheFullE2EFlag() {
 	code, stdout, stderr := s.runCLI()
 
 	s.Equal(0, code, stderr)
 	s.Empty(stderr)
 	lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
-	s.Require().Len(lines, 5)
+	s.Require().Len(lines, 6)
+	s.Equal("full_e2e=false", lines[5])
 	for i, name := range []string{"unit", matrixBuildGroup, groupUnprivileged, groupIntegration, groupMicrosandbox} {
 		s.True(strings.HasPrefix(lines[i], name+`={"include":[`), lines[i])
 		s.True(json.Valid([]byte(strings.TrimPrefix(lines[i], name+"="))), lines[i])
@@ -349,7 +350,7 @@ func (s *matrixSuite) TestFullModeMatrices() {
 	code, stdout, stderr := s.runCLI("--mode=full", "--secret-available=true")
 	s.Require().Equal(0, code, stderr)
 	lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
-	s.Require().Len(lines, 5)
+	s.Require().Len(lines, 6)
 	m, err := LoadManifest()
 	s.Require().NoError(err)
 	build := matrixIncludeOf[matrixBuildEntry](s, strings.TrimPrefix(lines[1], "build="))

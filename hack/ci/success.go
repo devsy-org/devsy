@@ -230,7 +230,10 @@ func matrixSkipAllowed(needs map[string]neededJob, name string, goChanged bool) 
 	if !valid {
 		return false
 	}
-	return !goChanged || empty
+	if empty {
+		return true
+	}
+	return !goChanged && plan.Outputs[fullE2EOutput] != outputTrue
 }
 
 func emptyMatrixOutput(value string) (bool, bool) {
