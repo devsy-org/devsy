@@ -4,7 +4,6 @@ package pty
 
 import (
 	"fmt"
-	"log"
 
 	"github.com/devsy-org/ssh"
 	"github.com/u-root/u-root/pkg/termios"
@@ -77,7 +76,7 @@ var terminalModeFlagNames = map[uint8]string{
 //
 // This is based on code from Tailscale's tailssh package:
 // https://github.com/tailscale/tailscale/blob/main/ssh/tailssh/incubator.go
-func applyTerminalModesToFd(logger *log.Logger, fd uintptr, req ssh.Pty) error {
+func applyTerminalModesToFd(fd uintptr, req ssh.Pty) error {
 	tios, err := termios.GTTY(int(fd)) //#nosec G115 -- fd is a valid file descriptor
 	if err != nil {
 		return fmt.Errorf("GTTY: %w", err)
@@ -87,7 +86,7 @@ func applyTerminalModesToFd(logger *log.Logger, fd uintptr, req ssh.Pty) error {
 	tios.Col = req.Window.Width
 
 	for c, v := range req.Modes {
-		applyTerminalMode(logger, tios, c, v)
+		applyTerminalMode(tios, c, v)
 	}
 
 	if _, err := tios.STTY(int(fd)); err != nil { //#nosec G115 -- fd is a valid file descriptor
@@ -97,7 +96,7 @@ func applyTerminalModesToFd(logger *log.Logger, fd uintptr, req ssh.Pty) error {
 	return nil
 }
 
-func applyTerminalMode(logger *log.Logger, tios *termios.TTY, c uint8, v uint32) {
+func applyTerminalMode(tios *termios.TTY, c uint8, v uint32) {
 	if c == gossh.TTY_OP_ISPEED {
 		tios.Ispeed = int(v)
 		return
@@ -108,29 +107,19 @@ func applyTerminalMode(logger *log.Logger, tios *termios.TTY, c uint8, v uint32)
 	}
 	k, ok := terminalModeFlagNames[c]
 	if !ok {
-		if logger != nil {
-			logger.Printf("unknown terminal mode: %d", c)
-		}
 		return
 	}
 	if _, ok := tios.CC[k]; ok {
-		tios.CC[k] = clampUint8(logger, k, v)
+		tios.CC[k] = clampUint8(v)
 		return
 	}
 	if _, ok := tios.Opts[k]; ok {
 		tios.Opts[k] = v > 0
-		return
-	}
-	if logger != nil {
-		logger.Printf("unsupported terminal mode: k=%s, c=%d, v=%d", k, c, v)
 	}
 }
 
-func clampUint8(logger *log.Logger, k string, v uint32) uint8 {
+func clampUint8(v uint32) uint8 {
 	if v > 255 {
-		if logger != nil {
-			logger.Printf("terminal mode CC[%s] value %d exceeds uint8 range, clamping", k, v)
-		}
 		return 255
 	}
 	return uint8(v) //#nosec G115 -- bounds checked above
