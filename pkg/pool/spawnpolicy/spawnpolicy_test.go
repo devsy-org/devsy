@@ -2,6 +2,7 @@ package spawnpolicy
 
 import (
 	"errors"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -34,6 +35,21 @@ type checkCase struct {
 	s      Settings
 	reason Reason // empty means the settings are allowed
 	field  string
+}
+
+func TestMain(m *testing.M) {
+	const home = "/Users/testuser-home"
+	for key, value := range map[string]string{
+		"HOME":        home,
+		"USERPROFILE": home,
+		xdgEnv:        "/run/user/4242",
+		tmpDirEnv:     "",
+	} {
+		if err := os.Setenv(key, value); err != nil {
+			panic(err)
+		}
+	}
+	os.Exit(m.Run())
 }
 
 func runCases(t *testing.T, cases []checkCase) {
