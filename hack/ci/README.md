@@ -24,7 +24,10 @@ I/N`: the discovered packages are split by weight (`unit.package_base_seconds`
 plus `unit.package_seconds`), and steps with fixed package lists run on shard 1.
 Every unit job adds its slowest packages to the job summary. Copy those times
 into `unit.package_seconds` when the split drifts; a stale entry only
-unbalances the shards. Sharded jobs keep one Go cache per shard.
+unbalances the shards. When a package directory is removed or renamed, remove
+its entry too: `TestRealManifestWeightsNameRealPackages` fails on an entry for
+a directory that is gone. A shard with no discovered packages skips the step
+and runs no tests. Sharded jobs keep one Go cache per shard.
 
 ## Change selection
 

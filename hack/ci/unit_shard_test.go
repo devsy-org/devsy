@@ -158,12 +158,16 @@ func (s *shardSuite) TestRealManifestShardsMacOS() {
 	s.Require().NoError(err)
 
 	shards := map[string]int{}
+	indexes := map[string][]int{}
 	for _, e := range unitMatrixEntries(m, selectionOptions{mode: selectionModeFull}) {
 		shards[e.Runner] = e.Shards
+		indexes[e.Runner] = append(indexes[e.Runner], e.Shard)
 		s.LessOrEqual(e.Shard, e.Shards, e.Runner)
 	}
 	s.Equal(2, shards[raceRunnerMacOS])
 	s.Equal(1, shards[raceRunnerLinux])
+	s.Equal([]int{1, 2}, indexes[raceRunnerMacOS])
+	s.Equal([]int{1}, indexes[raceRunnerLinux])
 }
 
 func (s *shardSuite) TestRealManifestWeightsNameRealPackages() {
@@ -188,6 +192,20 @@ func (s *unitSuite) shardedHarness(index int) *unitHarness {
 	plan.module = shardModule
 	h.runner.shard = plan
 	return h
+}
+
+func (s *unitSuite) TestEmptyDiscoveredShardRunsNoTests() {
+	h := s.harness(osDarwin, listing(strings.Join([]string{
+		"example.com/devsy/pkg/big|" + s.at("pkg/big"),
+		"example.com/devsy/pkg/small|" + s.at("pkg/small"),
+	}, "\n")+"\n"))
+	plan := shardTestPlan(3, 3)
+	plan.module = shardModule
+	h.runner.shard = plan
+
+	s.Equal(unitSuccessExitCode, h.runner.runAll([]UnitStep{s.step(unitPackagesStep)}))
+	s.Equal([]string{unitGoListCommand}, h.fake.calls)
+	s.Contains(h.stdout.String(), "skipped: shard 3/3 has no discovered packages")
 }
 
 func (s *unitSuite) TestShardedRunSplitsDiscoveredAndRunsFixedStepsOnce() {

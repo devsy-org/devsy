@@ -120,11 +120,17 @@ func (s *raceSuite) TestMacOSRacePathsCoverDarwinFiles() {
 	)
 }
 
-// racePathsCoverSiblings reports whether the patterns match a Go file with an
-// ordinary name in the directory of rel.
+// racePathsCoverSiblings reports whether the patterns match any ordinary Go
+// file in the directory of rel. Two probe names keep a pattern that names one
+// file from passing.
 func racePathsCoverSiblings(patterns []string, rel string) bool {
-	sibling := path.Join(path.Dir(rel), "shared_sibling.go")
-	return matchesAny([]string{sibling}, patterns)
+	dir := path.Dir(rel)
+	for _, name := range []string{"sibling_a.go", "sibling_b.go"} {
+		if !matchesAny([]string{path.Join(dir, name)}, patterns) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *raceSuite) TestRacePathsCoverSiblingsNeedsADirectoryEntry() {
@@ -132,6 +138,8 @@ func (s *raceSuite) TestRacePathsCoverSiblingsNeedsADirectoryEntry() {
 	withDir := append([]string{"pkg/probe/*.go"}, generic...)
 
 	s.False(racePathsCoverSiblings(generic, "pkg/probe/probe_darwin.go"))
+	s.False(racePathsCoverSiblings(
+		[]string{"pkg/probe/sibling_a.go"}, "pkg/probe/probe_darwin.go"))
 	s.True(racePathsCoverSiblings(withDir, "pkg/probe/probe_darwin.go"))
 	s.False(racePathsCoverSiblings(withDir, "pkg/other/other_darwin.go"))
 	s.True(racePathsCoverSiblings([]string{"pkg/probe/**"}, "pkg/probe/probe_darwin.go"))

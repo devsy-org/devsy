@@ -223,10 +223,29 @@ func (u unitRunner) runStep(step UnitStep) error {
 	if err != nil {
 		return err
 	}
+	if u.skipEmptyShard(step, packages) {
+		return nil
+	}
 	if err = u.checkRequiredTests(step, packages); err != nil {
 		return err
 	}
 	return u.withHostShell(step, func() error { return u.goTest(step, packages) })
+}
+
+// skipEmptyShard reports whether a sharded discovery step has no packages
+// here. Without package arguments go test would run the current directory,
+// which belongs to another shard.
+func (u unitRunner) skipEmptyShard(step UnitStep, packages []string) bool {
+	if !step.Discover || !u.shard.active() || len(packages) > 0 {
+		return false
+	}
+	_, _ = fmt.Fprintf(
+		u.stdout,
+		"skipped: shard %d/%d has no discovered packages\n",
+		u.shard.index,
+		u.shard.count,
+	)
+	return true
 }
 
 func (u unitRunner) inActions() bool {
