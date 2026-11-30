@@ -91,9 +91,10 @@ func endMatch(id, session string) func([]byte) bool {
 // dayIndex is the set of end keys of one day file up to off, the end of its
 // last complete record. info and fp tell whether the file is still the one
 // that was read: same file, at least off bytes, same bytes just before off,
-// and an unchanged modification time when nothing was appended. A rewrite in
-// place that keeps the size, the last 4 KiB and grows the file is not seen;
-// the audit files are append-only and whoever can do that can already edit
+// and an unchanged modification time when nothing was appended. The files are
+// append-only, so a rewrite in place that keeps the last 4 KiB is outside what
+// the writers do. It is only noticed when nothing was appended since and the
+// modification time moved; whoever can make such a rewrite can already edit
 // the log directly.
 type dayIndex struct {
 	info os.FileInfo
@@ -166,6 +167,7 @@ type endIndex struct {
 	maxKeys  int
 	stats    EndIndexStats
 	log      *slog.Logger
+	pending  []func(*slog.Logger)
 }
 
 type indexRun struct {
@@ -190,6 +192,22 @@ func (x *endIndex) logger() *slog.Logger {
 		x.log = slog.New(slog.DiscardHandler)
 	}
 	return x.log
+}
+
+// logLater queues a log line while mu is held. flushLogs writes it after mu
+// is released, so a handler that reads EndIndexStats cannot deadlock.
+func (x *endIndex) logLater(fn func(*slog.Logger)) {
+	x.pending = append(x.pending, fn)
+}
+
+func (x *endIndex) flushLogs() {
+	x.mu.Lock()
+	fns, l := x.pending, x.logger()
+	x.pending = nil
+	x.mu.Unlock()
+	for _, fn := range fns {
+		fn(l)
+	}
 }
 
 func (x *endIndex) limit() int {
@@ -297,21 +315,30 @@ func (x *endIndex) report(run indexRun) {
 	case run.rebuilds > 0:
 		x.stats.Rebuilds++
 		x.stats.LastRebuild = run.rebuildTime
-		x.logger().Debug("audit end index rebuilt",
-			"days", run.rebuilds, "keys", x.stats.Keys, "bytes", run.bytes,
-			"duration", run.rebuildTime+run.scanTime)
+		keys := x.stats.Keys
+		x.logLater(func(l *slog.Logger) {
+			l.Debug("audit end index rebuilt",
+				"days", run.rebuilds, "keys", keys, "bytes", run.bytes,
+				"duration", run.rebuildTime+run.scanTime)
+		})
 	case run.bytes > 0:
 		x.stats.TailScans++
 		x.stats.LastTailScan = run.scanTime
-		x.logger().Debug("audit end index caught up",
-			"keys", x.stats.Keys, "bytes", run.bytes, "duration", run.scanTime)
+		keys := x.stats.Keys
+		x.logLater(func(l *slog.Logger) {
+			l.Debug("audit end index caught up",
+				"keys", keys, "bytes", run.bytes, "duration", run.scanTime)
+		})
 	}
 }
 
 func (x *endIndex) disable() {
 	x.disabled = true
 	x.days = nil
-	x.logger().Warn("audit end index disabled, using the full scan", "limit", x.limit())
+	limit := x.limit()
+	x.logLater(func(l *slog.Logger) {
+		l.Warn("audit end index disabled, using the full scan", "limit", limit)
+	})
 }
 
 func (x *endIndex) noteFallback() {
@@ -325,6 +352,7 @@ func (x *endIndex) noteFallback() {
 // the start of a file the index had not seen; anything else is left for the
 // next catch-up to sort out.
 func (x *endIndex) noteAppend(day string, want endKey, m writeMark) {
+	defer x.flushLogs()
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.disabled || m.info == nil {
@@ -332,6 +360,10 @@ func (x *endIndex) noteAppend(day string, want endKey, m writeMark) {
 	}
 	d, ok := x.followDay(day, m)
 	if !ok {
+		return
+	}
+	if _, seen := d.keys[want]; !seen && x.total() >= x.limit() {
+		x.disable()
 		return
 	}
 	d.keys[want] = struct{}{}
@@ -422,6 +454,7 @@ func (s *Store) windowDays(fromDay string) ([]string, error) {
 // append and shared when warming. A nil want only syncs.
 func (s *Store) endFind(days []string, want *endKey) (found, ok bool, err error) {
 	x := &s.ended
+	defer x.flushLogs()
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.disabled || len(days) > maxIndexDays {
@@ -432,10 +465,6 @@ func (s *Store) endFind(days []string, want *endKey) (found, ok bool, err error)
 	found, ok, err = s.endSyncDays(days, want, &run)
 	if err != nil || !ok {
 		return false, ok, err
-	}
-	if x.total() > x.limit() {
-		x.disable()
-		return false, false, nil
 	}
 	x.report(run)
 	return found, true, nil

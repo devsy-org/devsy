@@ -4,6 +4,7 @@ package audit
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -338,6 +339,56 @@ func (s *EndIndexSuite) TestKeyCapReachedWhileCatchingUpDropsTheIndex() {
 	s.Empty(a.ended.days)
 	s.Equal(1, s.countIn(dayOne, endSecondID))
 }
+
+func (s *EndIndexSuite) TestLocalAppendsNeverHoldMoreKeysThanTheCap() {
+	a := s.open()
+	a.ended.maxKeys = 1
+	s.Require().NoError(end(a, endFirstID, endSession))
+	s.LessOrEqual(a.ended.total(), 1)
+
+	s.Require().NoError(end(a, endSecondID, endSession))
+
+	s.True(a.ended.disabled)
+	s.LessOrEqual(a.ended.total(), 1)
+	s.Require().NoError(end(a, endSecondID, endSession))
+	s.Equal(1, s.countIn(dayOne, endSecondID))
+}
+
+func (s *EndIndexSuite) TestLogHandlerMayReadTheStats() {
+	var st *Store
+	handler := statsReadingHandler{read: func() { _ = st.EndIndexStats() }}
+	st = s.open(WithLogger(slog.New(handler)))
+	st.ended.maxKeys = 1
+	done := make(chan error, 1)
+	go func() {
+		if err := end(st, endFirstID, endSession); err != nil {
+			done <- err
+			return
+		}
+		done <- end(st, endSecondID, endSession)
+	}()
+
+	select {
+	case err := <-done:
+		s.Require().NoError(err)
+	case <-time.After(10 * time.Second):
+		s.FailNow("end deadlocked on a log handler that reads the stats")
+	}
+	s.True(st.ended.disabled)
+}
+
+type statsReadingHandler struct{ read func() }
+
+func (h statsReadingHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h statsReadingHandler) Handle(context.Context, slog.Record) error {
+	h.read()
+	return nil
+}
+
+func (h statsReadingHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+
+func (h statsReadingHandler) WithGroup(string) slog.Handler { return h }
 
 func (s *EndIndexSuite) TestConsumeStopsAtTheKeyBudget() {
 	var lines [][]byte
