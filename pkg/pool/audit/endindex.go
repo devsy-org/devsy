@@ -198,17 +198,28 @@ func (x *endIndex) logger() *slog.Logger {
 	return x.log
 }
 
-// logLater queues a log line while mu is held. The entry points call
-// flushLogs after the directory lock is released, so a handler that blocks or
-// reads EndIndexStats cannot hold either lock.
+// logLater queues a log line while mu is held. An entry point takes its own
+// lines with takeLogs before it releases the directory lock, then writes them
+// with emitLogs after, so a handler that blocks or reads EndIndexStats cannot
+// hold either lock and one operation never writes another's lines.
 func (x *endIndex) logLater(fn func(*slog.Logger)) {
 	x.pending = append(x.pending, fn)
 }
 
-func (x *endIndex) flushLogs() {
+func (x *endIndex) takeLogs() []func(*slog.Logger) {
 	x.mu.Lock()
-	fns, l := x.pending, x.logger()
+	defer x.mu.Unlock()
+	fns := x.pending
 	x.pending = nil
+	return fns
+}
+
+func (x *endIndex) emitLogs(fns []func(*slog.Logger)) {
+	if len(fns) == 0 {
+		return
+	}
+	x.mu.Lock()
+	l := x.logger()
 	x.mu.Unlock()
 	for _, fn := range fns {
 		fn(l)
@@ -423,8 +434,10 @@ func (s *Store) AppendUniqueEnd(record []byte, id, session, fromDay string) erro
 		return errInvalidDay
 	}
 	want := keyOfEnd(id, session)
-	defer s.ended.flushLogs()
+	var logs []func(*slog.Logger)
+	defer func() { s.ended.emitLogs(logs) }()
 	return s.withAppendLock(record, func() error {
+		defer func() { logs = s.ended.takeLogs() }()
 		days, err := s.windowDays(fromDay)
 		if err != nil {
 			return err
@@ -545,10 +558,12 @@ func (s *Store) warmEndIndex() {
 	if err != nil {
 		return
 	}
-	defer s.ended.flushLogs()
+	var logs []func(*slog.Logger)
+	defer func() { s.ended.emitLogs(logs) }()
 	defer func() { _ = lock.Close() }()
 	if acquire(lock, s.lockWait, true) != nil {
 		return
 	}
 	_, _, _ = s.endFind(days, nil)
+	logs = s.ended.takeLogs()
 }

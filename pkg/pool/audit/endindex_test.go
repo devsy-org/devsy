@@ -450,6 +450,26 @@ func (s *EndIndexSuite) TestLogsAreWrittenAfterTheDirectoryLockIsReleased() {
 	s.Zero(blocked.Load())
 }
 
+func (s *EndIndexSuite) TestAnOperationWritesOnlyItsOwnLogs() {
+	a := s.open()
+	x := &a.ended
+	var got []string
+	queue := func(name string) {
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		x.logLater(func(*slog.Logger) { got = append(got, name) })
+	}
+	queue("first")
+	mine := x.takeLogs()
+	queue("second")
+
+	x.emitLogs(mine)
+
+	s.Equal([]string{"first"}, got)
+	x.emitLogs(x.takeLogs())
+	s.Equal([]string{"first", "second"}, got)
+}
+
 func (s *EndIndexSuite) TestKeyCapReachedWhileCatchingUpDropsTheIndex() {
 	a := s.open()
 	s.Require().NoError(end(a, endFirstID, endSession))
