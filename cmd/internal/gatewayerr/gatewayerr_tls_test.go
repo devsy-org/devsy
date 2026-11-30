@@ -2,9 +2,13 @@ package gatewayerr
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 
@@ -95,4 +99,37 @@ func TestExplainKeepsNetworkErrorsAsTheyAre(t *testing.T) {
 
 	require.Equal(t, err, got)
 	require.EqualError(t, got, "calling gateway: could not reach the gateway")
+}
+
+func TestExplainTypedCertificateErrorsEachGetTheFixedText(t *testing.T) {
+	opaque := errors.New("opaque cause " + certificateSubject)
+	cases := map[string]error{
+		"verification error": &tls.CertificateVerificationError{Err: opaque},
+		"unknown authority":  x509.UnknownAuthorityError{},
+		"invalid":            x509.CertificateInvalidError{Reason: x509.Expired},
+		"hostname":           x509.HostnameError{Host: "canary-host.example"},
+	}
+	for name, cause := range cases {
+		wrapped := &url.Error{Op: "Post", URL: "https://gw.test/" + certificateSubject, Err: cause}
+		for _, err := range []error{cause, fmt.Errorf("calling gateway: %w", wrapped)} {
+			got := Explain(err)
+
+			require.EqualError(t, got, certificateText, name)
+			require.ErrorIs(t, got, cause, name)
+			require.NotContains(t, got.Error(), certificateSubject, name)
+			require.NotContains(t, got.Error(), "canary-host", name)
+		}
+	}
+}
+
+func TestExplainLeavesOtherTLSAndNetworkErrorsAlone(t *testing.T) {
+	cases := map[string]error{
+		"plain":         errors.New("boom"),
+		"record header": tls.RecordHeaderError{Msg: "not tls"},
+		"insecure algo": x509.InsecureAlgorithmError(x509.MD5WithRSA),
+		"op error":      &net.OpError{Op: "dial", Err: errors.New("refused")},
+	}
+	for name, err := range cases {
+		require.Equal(t, err, Explain(err), name)
+	}
 }

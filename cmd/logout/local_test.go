@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/platformclient/credstore"
@@ -93,7 +94,7 @@ func (s *LogoutSuite) TestLocalStillWarnsAboutAnUnreadableKeychain() {
 
 	s.Require().NoError(err)
 	s.Equal(1, s.store.deleteCall)
-	s.Contains(s.errOut.String(), "could not read the OS keychain")
+	s.requireKeychainWarningOnce()
 }
 
 func (s *LogoutSuite) TestLocalReportsAnUnconfirmedKeychainRemovalAsAWarning() {
@@ -149,4 +150,10 @@ func (s *LogoutSuite) TestLocalFlagOnTheCommandRemovesTheLoginWithoutAnyRequest(
 	s.Empty(s.calls)
 	s.Equal(1, s.store.deleteCall)
 	s.Contains(s.out.String(), "was not ended")
+}
+
+// requireKeychainWarningOnce checks the exact line and that it prints once.
+func (s *LogoutSuite) requireKeychainWarningOnce() {
+	line := "warning: " + credstore.KeychainUnreadableWarning + "\n"
+	s.Equal(1, strings.Count(s.errOut.String(), line))
 }
