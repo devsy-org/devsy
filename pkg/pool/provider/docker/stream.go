@@ -256,7 +256,9 @@ func copyExecFrames(src io.Reader, stdout, stderr io.Writer) error {
 // A peer that closes with unread stdin resets the socket on Linux. Between
 // frames that is an end of stream, and exec inspect still proves completion.
 func endsAtFrameBoundary(n int, err error) bool {
-	return n == 0 && (errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET))
+	return n == 0 &&
+		(errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET) ||
+			errors.Is(err, hostdocker.ErrDialStdioReset))
 }
 
 func execFrameWriter(kind byte, stdout, stderr io.Writer) (io.Writer, error) {

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -410,11 +411,33 @@ func (c *stdioConn) describeExit(err error) error {
 	if err == nil {
 		return nil
 	}
+	raw := c.stderrTail.String()
 	described := fmt.Errorf("docker system dial-stdio failed: %w", err)
-	if tail := strings.TrimSpace(c.redactSecrets(c.stderrTail.String())); tail != "" {
+	if tail := strings.TrimSpace(c.redactSecrets(raw)); tail != "" {
 		described = fmt.Errorf("%w: %s", described, tail)
 	}
+	if isDialStdioReset(err, raw) {
+		return streamResetError{described}
+	}
 	return described
+}
+
+// ErrDialStdioReset marks a helper exit caused by the daemon resetting the
+// stream. The cause is classified before the stderr text is redacted.
+var ErrDialStdioReset = errors.New("docker daemon reset the stream")
+
+type streamResetError struct{ error }
+
+func (e streamResetError) Unwrap() error { return e.error }
+
+func (streamResetError) Is(target error) bool { return target == ErrDialStdioReset }
+
+// docker/cli v29.8.2 (cli/command/system/dial_stdio.go) returns the copy error
+// from the daemon stream and exits 1, so only its stderr names the cause.
+func isDialStdioReset(err error, stderr string) bool {
+	_, exited := errors.AsType[*exec.ExitError](err)
+	return exited && strings.Contains(stderr, "(stream to stdout)") &&
+		strings.Contains(stderr, "connection reset by peer")
 }
 
 func (c *stdioConn) redactSecrets(s string) string {

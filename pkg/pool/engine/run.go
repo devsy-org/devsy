@@ -116,7 +116,7 @@ func (e *Engine) runObserved(
 	}
 	var result JobResult
 	if runErr == nil && ctx.Err() == nil {
-		result, runErr = job(ctx, adm.Session.ID)
+		result, runErr = e.runJob(ctx, adm.Session.ID, job, observe)
 	}
 	reason, runErr := runOutcome(ctx, runErr)
 	cur, endErr := e.endSession(ctx, adm.Session.ID, jobEnd(reason, result), observe)
@@ -124,6 +124,21 @@ func (e *Engine) runObserved(
 		adm.Session = cur
 	}
 	return adm, errors.Join(runErr, endErr)
+}
+
+// runJob ends the session before a job panic propagates, so the workspace is
+// not left allocated. An outcome that is already recorded is kept.
+func (e *Engine) runJob(
+	ctx context.Context, id string, job func(context.Context, string) (JobResult, error),
+	observe RunObserver,
+) (JobResult, error) {
+	defer func() {
+		if panicked := recover(); panicked != nil {
+			_, _ = e.endSession(ctx, id, session.EndResult{Reason: string(EndFailed)}, observe)
+			panic(panicked)
+		}
+	}()
+	return job(ctx, id)
 }
 
 func jobEnd(reason EndReason, result JobResult) session.EndResult {
@@ -248,7 +263,7 @@ func (e *Engine) startWorkspaceWithin(
 	startCtx, cancel := context.WithTimeoutCause(ctx, e.spawnTimeout, ErrSpawnTimeout)
 	defer cancel()
 	cur, err := e.startWorkspace(startCtx, cur, ch, run)
-	if err != nil && errors.Is(context.Cause(startCtx), ErrSpawnTimeout) {
+	if errors.Is(context.Cause(startCtx), ErrSpawnTimeout) {
 		return cur, ErrSpawnTimeout
 	}
 	return cur, err
@@ -325,11 +340,22 @@ func (e *Engine) endRunLocked(
 	ctx context.Context, id string, result session.EndResult, observe RunObserver,
 ) (session.Session, error) {
 	if e.isStopping() {
-		return session.Session{}, ErrShuttingDown
+		return session.Session{}, e.recordEndWhileStopping(id, result)
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
 	return e.endSessionLocked(cleanup, id, result, observe)
+}
+
+// Shutdown ends and reclaims every live session. A run that finished first
+// still records its own outcome, which Shutdown keeps.
+func (e *Engine) recordEndWhileStopping(id string, result session.EndResult) error {
+	cur, err := e.load(id)
+	if err != nil || !endable(cur.State) {
+		return ErrShuttingDown
+	}
+	_, err = e.recordEnd(cur, result)
+	return errors.Join(ErrShuttingDown, err)
 }
 
 func (e *Engine) isStopping() bool {
