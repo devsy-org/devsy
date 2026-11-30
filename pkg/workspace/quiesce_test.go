@@ -200,6 +200,27 @@ func TestQuiesceUpTasksReportsDeadlineWhenCleanupStillNeeded(t *testing.T) {
 	assert.False(t, taskState(t, store, tk.ID()).ProcessCleanupComplete)
 }
 
+func TestQuiesceUpTasksReportsDeadlineWhenExitedWorkerCleanupStillNeeded(t *testing.T) {
+	store := newTaskStore(t)
+	tk := createUpTask(t, store, "ws-1")
+	require.NoError(t, tk.SetProcess(command.ProcessRef{
+		PID: unusedProcessGroupPID, TreeKind: command.ProcessTreeUnixGroup, TreeID: "99999999",
+	}))
+	require.NoError(t, tk.HoldWorkerLock())
+	require.NoError(t, tk.ReleaseWorkerLock())
+	require.NoError(t, tk.Fail(task.ErrAbandoned))
+	require.True(t, taskState(t, store, tk.ID()).NeedsExitedWorkerCleanup())
+	ctx, cancel := context.WithTimeout(context.Background(), -time.Second)
+	defer cancel()
+
+	err := quiesceUpTasks(ctx, store, "ws-1", func(context.Context, string) error {
+		return errors.New("a terminal task must not be cancelled again")
+	})
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.False(t, taskState(t, store, tk.ID()).ProcessCleanupComplete)
+}
+
 func TestQuiesceUpTasksRejectsUnverifiedTerminalLaunch(t *testing.T) {
 	dir := t.TempDir()
 	store, err := task.NewStoreAt(dir)

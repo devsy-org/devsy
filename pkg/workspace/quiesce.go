@@ -65,9 +65,7 @@ func quiesceUpTasks(
 }
 
 // A reconciled task is terminal, so cancelling it is a no-op, yet its crashed
-// worker may have left descendants that would restart the workspace. The
-// cleanup helpers check ctx before doing work, so a deadline that expires
-// after a completed cancel is not an error.
+// worker may have left descendants that would restart the workspace.
 func quiesceTask(
 	ctx context.Context,
 	store *task.Store,
@@ -78,6 +76,18 @@ func quiesceTask(
 		if err := cancelTask(ctx, state.ID); err != nil {
 			return err
 		}
+	}
+	// A deadline that expires after the cancel finished must not fail the
+	// quiesce, but pending cleanup still has to honor it.
+	current, err := store.Get(state.ID)
+	if err != nil {
+		return err
+	}
+	if !needsQuiesce(current) {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := store.CleanupCanceledWorkerTree(ctx, state.ID); err != nil {
 		return err
