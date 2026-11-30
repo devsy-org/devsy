@@ -3,13 +3,20 @@ package spawnpolicy
 import (
 	"errors"
 	"io/fs"
+	"path"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-const tmpA = "/tmp/a"
+const (
+	tmpA        = "/tmp/a"
+	projectPath = "/home/u/project"
+	userDaemon  = "/home/u/.docker/run"
+	xdgEnv      = "XDG_RUNTIME_DIR"
+	testHome    = "/home/tester"
+)
 
 func bind(src string) Settings {
 	return Settings{Mounts: []Mount{{Type: typeBind, Source: src, Target: "/x"}}}
@@ -76,6 +83,15 @@ var exposedSources = []string{
 	"/run/user/1000/docker",
 	"/home/u/.docker/run/docker.sock",
 	"/Users/u/.docker/desktop/docker.sock",
+	userDaemon,
+	"/home/u/.colima",
+	"/Users/me/.orbstack/run",
+	"/home/u/.rd",
+	"/home/u/.lima/default/sock",
+	"/home/u",
+	"/home",
+	"/Users/me",
+	"/Users",
 	"/tmp/anything.sock",
 	"/tmp/x.socket",
 	"docker.sock",
@@ -87,7 +103,7 @@ var exposedSources = []string{
 }
 
 var safeSources = []string{
-	"/home/u/project",
+	projectPath,
 	"/tmp/cache",
 	"/var/log",
 	"/var/libraries",
@@ -117,6 +133,86 @@ func TestExposesDaemon(t *testing.T) {
 			require.NoError(t, Check(bind(src)))
 		})
 	}
+}
+
+func TestDaemonPathAncestors(t *testing.T) {
+	t.Parallel()
+	for _, root := range daemonPaths {
+		t.Run(root, func(t *testing.T) {
+			t.Parallel()
+			for p := path.Dir(root); ; p = path.Dir(p) {
+				assert.True(t, exposesDaemon(p), "ancestor %q of %q", p, root)
+				if p == "/" {
+					break
+				}
+			}
+		})
+	}
+}
+
+func TestUserDaemonWithResolver(t *testing.T) {
+	t.Parallel()
+	s := bind(userDaemon)
+	s.ResolvePath = func(string) (string, error) { return projectPath, nil }
+	alias := bind(linkPath)
+	alias.ResolvePath = func(string) (string, error) { return userDaemon, nil }
+	runCases(t, []checkCase{
+		{name: "direct daemon directory", s: s, reason: ReasonDockerSocket, field: fieldMount0},
+		{
+			name:   "resolved daemon directory",
+			s:      alias,
+			reason: ReasonDockerSocket,
+			field:  fieldMount0,
+		},
+	})
+}
+
+func TestDaemonEnvironment(t *testing.T) {
+	const xdgPath = "/tmp/xdg-test"
+	t.Setenv(xdgEnv, xdgPath)
+	setTestHome(t, testHome)
+	assertDeniedDaemonSources(
+		t,
+		[]string{xdgPath, xdgPath + "/docker.sock-dir", "/tmp", testHome, "/home", "/", "/var"},
+	)
+	require.NoError(t, Check(bind(xdgPath+"-other")))
+}
+
+func TestHomeDaemonAncestors(t *testing.T) {
+	const home = "/srv/accounts/tester"
+	setTestHome(t, home)
+	t.Setenv(xdgEnv, "relative/runtime")
+	assertDeniedDaemonSources(t, []string{home, "/srv/accounts", "/srv"})
+	require.NoError(t, Check(bind(home+"/project")))
+	require.NoError(t, Check(bind("/relative/runtime")))
+}
+
+func TestUnrelatedDaemonPaths(t *testing.T) {
+	t.Setenv(xdgEnv, "")
+	setTestHome(t, testHome)
+	for _, src := range []string{projectPath, "/srv/work/repo", "/tmp/x"} {
+		t.Run(src, func(t *testing.T) {
+			require.NoError(t, Check(bind(src)))
+		})
+	}
+}
+
+func assertDeniedDaemonSources(t *testing.T, sources []string) {
+	t.Helper()
+	for _, src := range sources {
+		t.Run(src, func(t *testing.T) {
+			var ref *Refusal
+			require.ErrorAs(t, Check(bind(src)), &ref)
+			assert.Equal(t, ReasonDockerSocket, ref.Reason)
+			assert.Equal(t, fieldMount0, ref.Field)
+		})
+	}
+}
+
+func setTestHome(t *testing.T, home string) {
+	t.Helper()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 }
 
 var mountFieldCases = []checkCase{

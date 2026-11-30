@@ -4,7 +4,9 @@ import (
 	"encoding/csv"
 	"errors"
 	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,8 +17,18 @@ const varRun = "/var/run"
 
 var (
 	urlScheme   = regexp.MustCompile(`^(unix|npipe|file)://`)
-	daemonPaths = regexp.MustCompile(
-		`^/(run|var/lib|var/snap|proc|dev|sys|boot|root|etc|private)(/|$)`)
+	daemonPaths = [...]string{
+		"/run",
+		"/var/lib",
+		"/var/snap",
+		"/proc",
+		"/dev",
+		"/sys",
+		"/boot",
+		"/root",
+		"/etc",
+		"/private",
+	}
 )
 
 func (c *collector) mounts(s Settings) {
@@ -117,7 +129,53 @@ func exposesDaemon(src string) bool {
 	if strings.HasSuffix(base, ".sock") || strings.HasSuffix(base, ".socket") {
 		return true
 	}
-	return p == "/" || p == "/var" || daemonPaths.MatchString(p)
+	return slices.ContainsFunc(daemonPaths[:], func(root string) bool {
+		return pathsOverlap(p, root)
+	}) || exposesUserDaemon(p)
+}
+
+func pathsOverlap(a, b string) bool {
+	return pathWithin(a, b) || pathWithin(b, a)
+}
+
+func pathWithin(p, root string) bool {
+	return root == "/" || p == root || strings.HasPrefix(p, root+"/")
+}
+
+func exposesUserDaemon(p string) bool {
+	if isHomeRoot(p) || hasDaemonDirectory(p) {
+		return true
+	}
+	xdg := absoluteHostPath(os.Getenv("XDG_RUNTIME_DIR"))
+	if xdg != "" && pathsOverlap(p, xdg) {
+		return true
+	}
+	home, _ := os.UserHomeDir()
+	root := absoluteHostPath(home)
+	return root != "" && pathWithin(root, p)
+}
+
+func isHomeRoot(p string) bool {
+	const home, users = "/home", "/users"
+	parent := path.Dir(p)
+	return p == home || p == users || parent == home || parent == users
+}
+
+func hasDaemonDirectory(p string) bool {
+	for segment := range strings.SplitSeq(p, "/") {
+		switch segment {
+		case ".docker", ".colima", ".lima", ".rd", ".orbstack":
+			return true
+		}
+	}
+	return false
+}
+
+func absoluteHostPath(p string) string {
+	if !path.IsAbs(p) && !filepath.IsAbs(p) {
+		return ""
+	}
+	return canonicalHostPath(strings.ToLower(strings.ReplaceAll(p, `\`, "/")))
 }
 
 // canonicalHostPath cleans the path, drops the /private prefix, and maps
