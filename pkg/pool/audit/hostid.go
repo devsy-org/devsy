@@ -75,14 +75,7 @@ func LoadOrCreateHostID(path string) (string, error) {
 }
 
 func loadOrCreateHostID(path string) (id string, repaired bool, err error) {
-	if err := checkPlatform(); err != nil {
-		return "", false, err
-	}
-	if err := checkHostIDName(path); err != nil {
-		return "", false, err
-	}
-	dir := filepath.Dir(path)
-	if err := checkDirMode(dir); err != nil {
+	if err := checkHostIDTarget(path); err != nil {
 		return "", false, err
 	}
 	lock, err := newFlock(path + hostIDLockSuffix)
@@ -93,11 +86,27 @@ func loadOrCreateHostID(path string) (id string, repaired bool, err error) {
 	if err := acquire(lock, defaultLockWait, false); err != nil {
 		return "", false, err
 	}
+	return resolveHostID(path)
+}
+
+func checkHostIDTarget(path string) error {
+	if err := checkPlatform(); err != nil {
+		return err
+	}
+	if err := checkHostIDName(path); err != nil {
+		return err
+	}
+	return checkDirMode(filepath.Dir(path))
+}
+
+// resolveHostID reads the ID at path or publishes a new one. The caller holds
+// the lock.
+func resolveHostID(path string) (id string, repaired bool, err error) {
 	id, err = readHostID(path)
 	switch {
 	case err == nil:
 		// An earlier call may have renamed the file and failed to sync.
-		if err := syncDirFunc(dir); err != nil {
+		if err := syncDirFunc(filepath.Dir(path)); err != nil {
 			return "", false, fmt.Errorf("sync host id directory: %w", err)
 		}
 		return id, false, nil
