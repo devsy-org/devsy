@@ -151,6 +151,39 @@ func (s *ServerSuite) TestManyRefusedConnectionsAreClosedAndLeaveNothingTracked(
 	s.LessOrEqual(tracked, maxConns, "refused connections are never tracked")
 }
 
+type closeObserver struct {
+	net.Conn
+	onClose func()
+}
+
+func (c *closeObserver) Close() error {
+	c.onClose()
+	return c.Conn.Close()
+}
+
+func (s *ServerSuite) TestRefusalIsCountedBeforeTheConnectionCloses() {
+	srv, err := NewServer(&sinkStub{}, nil)
+	s.Require().NoError(err)
+	slots := make(chan struct{}, 1)
+	slots <- struct{}{}
+	local, remote := net.Pipe()
+	s.T().Cleanup(func() { _ = remote.Close() })
+	closed := false
+	refusedAtClose := -1
+	conn := &closeObserver{Conn: local, onClose: func() {
+		closed = true
+		refusedAtClose = srv.Stats().Refused
+	}}
+
+	var wg sync.WaitGroup
+	srv.start(conn, slots, &wg)
+	wg.Wait()
+
+	s.True(closed, "a refused connection is closed")
+	s.Equal(1, refusedAtClose, "a client that sees the close must already see the count")
+	s.Equal(1, srv.Stats().Refused)
+}
+
 func (s *ServerSuite) TestIdleConnectionsAreClosedAndTheirSlotsReused() {
 	path := filepath.Join(s.dir, "a.sock")
 	sink := &sinkStub{}
