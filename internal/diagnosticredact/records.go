@@ -104,6 +104,7 @@ const (
 	maxStructuredRecordBytes = 64 << 10
 	maxStructuredRecordDepth = 10_000
 	scanBudgetPerByte        = 64
+	scalarBytes              = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.+-_"
 )
 
 func bracketedProse(line string) bool {
@@ -199,7 +200,8 @@ func (m *recordMasker) reachesPastLine(value, prefix string, err error) bool {
 	if !errors.As(err, &syntax) {
 		return false
 	}
-	return syntax.Offset > int64(len(line)) || m.failedAtMask(prefix, syntax)
+	return syntax.Offset > int64(len(line)) || m.failedAtMask(prefix, syntax) ||
+		m.maskLedContainer(prefix)
 }
 
 // failedAtMask reports a record that decoded fine before a registered value in
@@ -229,23 +231,41 @@ func (m *recordMasker) closedRecordLength(value string, lineLength int) int {
 }
 
 // structured also accepts a list or object whose first element was a registered
-// value that is now the mask marker, so it is still framed as one record. The
-// marker must be followed by a JSON delimiter, which keeps prose like
-// "[*** workers" out.
+// value that is now the mask marker, so it is still framed as one record.
 func (m *recordMasker) structured(candidate string) bool {
-	if LooksLikeStructuredJSON(candidate) {
-		return true
-	}
+	return LooksLikeStructuredJSON(candidate) || m.maskLedContainer(candidate)
+}
+
+// maskLedContainer reports a list or object that opens with a masked scalar and
+// then a JSON delimiter. Requiring the delimiter keeps unclosed prose such as
+// "[*** workers" out.
+func (m *recordMasker) maskLedContainer(candidate string) bool {
 	mask := m.redactor.Mask()
 	if mask == "" || candidate == "" || (candidate[0] != '[' && candidate[0] != '{') {
 		return false
 	}
-	after, found := strings.CutPrefix(strings.TrimLeft(candidate[1:], " \t\r\n"), mask)
+	after, found := maskedScalarEnd(strings.TrimLeft(candidate[1:], " \t\r\n"), mask)
 	if !found {
 		return false
 	}
 	after = strings.TrimLeft(after, " \t")
 	return after == "" || strings.ContainsRune(",]}:\"{[\r\n", rune(after[0]))
+}
+
+// maskedScalarEnd skips a leading bare scalar in which a registered value was
+// masked, including when the value covered only part of a number.
+func maskedScalarEnd(value, mask string) (string, bool) {
+	masked := false
+	for {
+		if rest, ok := strings.CutPrefix(value, mask); ok {
+			value, masked = rest, true
+			continue
+		}
+		if value == "" || strings.IndexByte(scalarBytes, value[0]) < 0 {
+			return value, masked
+		}
+		value = value[1:]
+	}
 }
 
 func (m *recordMasker) maskStructuredRecord(indent, value string) int {

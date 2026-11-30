@@ -1,6 +1,7 @@
 package diagnosticredact
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -112,32 +113,45 @@ func TestRecordsMaskListsWhoseFirstElementIsARegisteredValue(t *testing.T) {
 	}
 }
 
+func cartesian(sets ...[]string) [][]string {
+	product := [][]string{nil}
+	for _, set := range sets {
+		var next [][]string
+		for _, prefix := range product {
+			for _, value := range set {
+				next = append(next, append(slices.Clone(prefix), value))
+			}
+		}
+		product = next
+	}
+	return product
+}
+
 func TestRecordsMaskContainersWhoseFirstElementIsARegisteredValue(t *testing.T) {
 	const canary = "synthetic-container-member-canary"
 	redactor := redact.New(redact.Options{Values: []string{"123456789012"}})
-	members := [][2]string{
-		{",", "\"Cookie\": \"" + canary + "\""},
-		{",", "\"password\": \"" + canary + "\""},
-		{",", "\"" + canary + "\""},
-		{"", "\"Cookie\": \"" + canary + "\""},
-		{",", "Authorization: Bearer " + canary},
-		{",", "{\"Cookie\": \"" + canary + "\"}"},
+	bodies := []string{
+		"\"Cookie\": \"" + canary + "\"",
+		"\"password\": \"" + canary + "\"",
+		"\"" + canary + "\"",
+		"Authorization: Bearer " + canary,
+		"{\"Cookie\": \"" + canary + "\"}",
 	}
-	for _, head := range []string{"", "public head\n"} {
-		for _, indent := range []string{"", "  ", "\t"} {
-			for _, eol := range []string{"\n", "\r\n"} {
-				for _, opener := range []string{"[", "{"} {
-					for _, member := range members {
-						for _, closer := range []string{"", "]", "}"} {
-							input := head + indent + opener + "123456789012" + member[0] + eol +
-								indent + "  " + member[1] + closer
-							for _, mask := range []func(*redact.Redactor, string) string{Records, Record} {
-								assert.NotContains(t, mask(redactor, input), canary, input)
-							}
-						}
-					}
-				}
-			}
+	for _, fields := range cartesian(
+		[]string{"", "public head\n"},
+		[]string{"", "  ", "\t"},
+		[]string{"\n", "\r\n"},
+		[]string{"[", "{"},
+		[]string{"123456789012", "123456789012345", "9123456789012", "12***", "1234567890123.5"},
+		[]string{",", ""},
+		bodies,
+		[]string{"", "]", "}"},
+	) {
+		head, indent, eol, opener, first, sep, body, closer := fields[0], fields[1], fields[2],
+			fields[3], fields[4], fields[5], fields[6], fields[7]
+		input := head + indent + opener + first + sep + eol + indent + "  " + body + closer
+		for _, mask := range []func(*redact.Redactor, string) string{Records, Record} {
+			assert.NotContains(t, mask(redactor, input), canary, input)
 		}
 	}
 }
@@ -165,12 +179,29 @@ func TestRecordsKeepBracketedProseThatStartsWithARegisteredValue(t *testing.T) {
 		"[123456789012 starting up\npublic tail",
 		"{123456789012 workers} ready\r\npublic tail",
 		"{123456789012 starting up\npublic tail",
+		"[123456789012345 starting up\npublic tail",
+		"{9123456789012 starting up\r\npublic tail",
 		"  [123456789012 starting up\r\npublic tail",
 	} {
 		for _, mask := range []func(*redact.Redactor, string) string{Records, Record} {
 			output := mask(redactor, input)
 			assert.NotContains(t, output, "123456789012", input)
 			assert.True(t, strings.HasSuffix(output, "public tail"), input)
+		}
+	}
+}
+
+func TestRecordsHideTheRestAfterAnUnclosedMaskLedOpenerWithADelimiter(t *testing.T) {
+	redactor := redact.New(redact.Options{Values: []string{"123456789012"}})
+	for _, input := range []string{
+		"line1\n[123456789012: starting\nline3",
+		"line1\n{123456789012,\r\nline3",
+		"line1\n[9123456789012\nline3",
+	} {
+		for _, mask := range []func(*redact.Redactor, string) string{Records, Record} {
+			output := mask(redactor, input)
+			assert.True(t, strings.HasPrefix(output, "line1\n"), input)
+			assert.NotContains(t, output, "line3", input)
 		}
 	}
 }
