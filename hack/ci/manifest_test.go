@@ -121,8 +121,9 @@ func (s *manifestSuite) TestWindowsSuiteKeepsItsOverride() {
 // 60 PR runs: 2.7 minutes into the job.
 const latestWedgeSetupStart = 3 * time.Minute
 
-// wslSetupStepTimeout is the timeout of the first WSL2 setup attempt. The
-// retry step starts after it, so a hang there is detected from a later start.
+// wslSetupStepTimeout is the timeout of the first WSL2 setup attempt. Suites
+// with a docker-wsl runtime run a retry step after it, so a hang there starts
+// later than the first attempt.
 const wslSetupStepTimeout = 5 * time.Minute
 
 // Footgun: a hung Windows runner ends only at the job limit, so the limit sits
@@ -130,17 +131,19 @@ const wslSetupStepTimeout = 5 * time.Minute
 // for the rest) instead of the 20 minute default.
 func (s *manifestSuite) TestWindowsPodmanSuiteTimeouts() {
 	want := map[string]int{
-		"provider":          12,
-		"up-docker-wsl":     16,
-		"up-features":       12,
-		"ssh-proxy-command": 12,
-		"ssh-tunnel-mode":   12,
-		matrixTaskCancel:    12,
+		"provider":                 12,
+		"up-docker-wsl":            14,
+		"docker-internal-buildkit": 25,
+		"wslg":                     25,
+		"up-features":              12,
+		"ssh-proxy-command":        12,
+		"ssh-tunnel-mode":          12,
+		matrixTaskCancel:           12,
 	}
 	for label, minutes := range want {
 		s.Equal(minutes, s.mustFind(label, "windows-latest").JobTimeoutMinutes, label)
 		latestStart := latestWedgeSetupStart
-		if label == "up-docker-wsl" {
+		if s.mustFind(label, "windows-latest").Runtime == runtimeDockerWSL {
 			latestStart += wslSetupStepTimeout
 		}
 		s.Greater(

@@ -93,12 +93,13 @@ gate.
   `e2e.ungated` with a reason. These include sub-labels exercised by gated
   suites and labels run manually or by another workflow.
 
-Windows podman suites set `job_timeout_minutes` to 12 (16 for `up-docker-wsl`).
+Windows podman suites set `job_timeout_minutes` to 12 (14 for `up-docker-wsl`).
 Healthy jobs take 3.5 to 8.6 minutes, so a longer limit only delays the
 cancel and rerun of a hung runner. A hung WSL2 setup step must still run more
-than `wedgeStepOverrun` when the limit cancels it, counting the retry step
-that starts after the first attempt times out. If a healthy Windows job ever
-runs past 10 minutes, raise its limit instead of rerunning.
+than `wedgeStepOverrun` when the limit cancels it. The test counts the retry
+step that docker-wsl runtime suites start after the first attempt times out.
+If a healthy Windows job ever runs past 10 minutes, raise its limit instead of
+rerunning.
 
 Keep suite paths aligned with implementation packages when code moves.
 Include runtime helpers such as `pkg/dockerinstall/**`, not only provider wrappers.
