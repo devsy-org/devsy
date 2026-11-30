@@ -117,6 +117,40 @@ func TestCheckResumesCounting(t *testing.T) {
 	}
 }
 
+func TestCheckSiblingContainers(t *testing.T) {
+	for _, data := range []string{
+		`[[],[],[],[]]`,
+		`[{},{},{},{}]`,
+		`[{}[]{}[]]`,
+		`[[],{},[],{}]`,
+	} {
+		if err := jsoncdepth.Check([]byte(data), 2); err != nil {
+			t.Errorf("Check(%q, 2) = %v, want nil", data, err)
+		}
+	}
+	const siblings = 200
+	data := "[" + strings.Repeat("{},[],", siblings) + "[]]"
+	if err := jsoncdepth.Check([]byte(data), 0); err != nil {
+		t.Errorf("Check(%d sibling containers) = %v, want nil", siblings*2+2, err)
+	}
+}
+
+func TestCheckAfterBlockComments(t *testing.T) {
+	const prefix = "/**//**/ "
+	if err := jsoncdepth.Check([]byte(prefix+"[[ ]]"), 2); err != nil {
+		t.Errorf("at limit: %v", err)
+	}
+	if err := jsoncdepth.Check(
+		[]byte(prefix+"[[[ ]]]"),
+		2,
+	); !errors.Is(
+		err,
+		jsoncdepth.ErrTooDeep,
+	) {
+		t.Errorf("above limit: got %v, want ErrTooDeep", err)
+	}
+}
+
 func TestCheckDepthError(t *testing.T) {
 	const canary = "SECRETCANARY"
 	err := jsoncdepth.Check([]byte(`{"outer":{"`+canary+`":{}}}`), 2)
@@ -136,14 +170,121 @@ func TestCheckDepthError(t *testing.T) {
 	}
 }
 
+const (
+	stNormal = iota
+	stString
+	stStringEscape
+	stSlash
+	stLine
+	stBlock
+	stBlockStar
+)
+
+type refScanner struct {
+	state, depth, deepest int
+}
+
+// refMaxDepth is a byte-at-a-time reference for the deepest nesting outside strings and comments.
+func refMaxDepth(data []byte) int {
+	var s refScanner
+	for _, c := range data {
+		s.step(c)
+	}
+	return s.deepest
+}
+
+func (s *refScanner) step(c byte) {
+	switch s.state {
+	case stString:
+		s.inString(c)
+	case stStringEscape:
+		s.state = stString
+	case stLine:
+		if c == '\n' {
+			s.state = stNormal
+		}
+	case stBlock, stBlockStar:
+		s.inBlock(c)
+	case stSlash:
+		s.afterSlash(c)
+	default:
+		s.normal(c)
+	}
+}
+
+func (s *refScanner) inString(c byte) {
+	switch c {
+	case '\\':
+		s.state = stStringEscape
+	case '"':
+		s.state = stNormal
+	}
+}
+
+func (s *refScanner) inBlock(c byte) {
+	switch {
+	case c == '/' && s.state == stBlockStar:
+		s.state = stNormal
+	case c == '*':
+		s.state = stBlockStar
+	default:
+		s.state = stBlock
+	}
+}
+
+func (s *refScanner) afterSlash(c byte) {
+	switch c {
+	case '/':
+		s.state = stLine
+	case '*':
+		s.state = stBlock
+	default:
+		s.state = stNormal
+		s.normal(c)
+	}
+}
+
+func (s *refScanner) normal(c byte) {
+	switch c {
+	case '[', '{':
+		s.depth++
+		s.deepest = max(s.deepest, s.depth)
+	case ']', '}':
+		s.depth = max(0, s.depth-1)
+	case '"':
+		s.state = stString
+	case '/':
+		s.state = stSlash
+	}
+}
+
+func TestRefMaxDepth(t *testing.T) {
+	for data, want := range map[string]int{
+		`[[],[]]`:        2,
+		`[{},{}]`:        2,
+		"/**//**/ [[ ]]": 2,
+		"/*/ [[ */ [ ]":  1,
+		"[// [[\n]":      1,
+		`["\\", []]`:     2,
+		"]}[[":           2,
+		"/[[]]":          2,
+	} {
+		if got := refMaxDepth([]byte(data)); got != want {
+			t.Errorf("refMaxDepth(%q) = %d, want %d", data, got, want)
+		}
+	}
+}
+
 func FuzzCheck(f *testing.F) {
 	f.Add([]byte(`[{"a":[]}]`), uint8(2))
 	f.Add([]byte("[/* [[ */ \"\\\"\" // {{\n]"), uint8(0))
 	f.Add([]byte(`["[[{{\`), uint8(0))
 	f.Fuzz(func(t *testing.T, data []byte, limit uint8) {
 		n := int(limit) + 1
-		if jsoncdepth.Check(data, n) == nil && jsoncdepth.Check(data, n+1) != nil {
-			t.Fatalf("Check accepted at limit %d but refused at limit %d", n, n+1)
+		deepest := refMaxDepth(data)
+		err := jsoncdepth.Check(data, n)
+		if want := deepest > n; (err != nil) != want {
+			t.Fatalf("Check(limit %d) = %v, reference deepest nesting is %d", n, err, deepest)
 		}
 	})
 }
