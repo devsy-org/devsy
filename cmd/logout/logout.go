@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/internal/gatewayerr"
@@ -82,7 +83,7 @@ func (c *Cmd) warnAboutStore(stored credstore.Stored) {
 		c.warn("could not read the OS keychain; a login may still be stored there")
 	}
 	if stored.Unreadable {
-		c.warn("a stored login is unreadable and will be removed; the session may stay " +
+		c.warn("a stored login is unreadable, so its session cannot be ended; it may stay " +
 			"active at the gateway until it expires")
 	}
 }
@@ -92,10 +93,26 @@ func (c *Cmd) revokeAll(ctx context.Context, logins []credstore.Credential) []ou
 	for _, cred := range logins {
 		message, err := c.revoke(ctx, cred)
 		results = append(results, outcome{
-			gateway: platformclient.Printable(cred.GatewayURL), message: message, err: err,
+			gateway: gatewayLabel(cred.GatewayURL), message: message, err: err,
 		})
 	}
 	return results
+}
+
+// gatewayLabel names the gateway of a stored login for output. It shows only the
+// scheme and host of a valid URL, so credentials or query values in stored data
+// never reach the terminal.
+func gatewayLabel(stored string) string {
+	const invalid = "stored login with an invalid gateway URL"
+	base, err := platformclient.NormalizeURL(stored)
+	if err != nil {
+		return invalid
+	}
+	parsed, err := url.Parse(base)
+	if err != nil {
+		return invalid
+	}
+	return platformclient.Printable(parsed.Scheme + "://" + parsed.Host)
 }
 
 // revokeFailure returns an error when any login could not be ended. A lone

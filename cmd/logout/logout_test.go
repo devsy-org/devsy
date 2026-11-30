@@ -18,6 +18,7 @@ const (
 	retryAfterHeader = "Retry-After"
 	leakProbe        = "sess_canary-token-55ab"
 	otherProbe       = "sess_canary-token-91cd"
+	urlProbe         = "url-secret-4e7b"
 )
 
 type fakeStore struct {
@@ -237,4 +238,5 @@ func (s *LogoutSuite) requireNoSecrets(err error) {
 	}
 	s.NotContains(text, leakProbe)
 	s.NotContains(text, otherProbe)
+	s.NotContains(text, urlProbe)
 }

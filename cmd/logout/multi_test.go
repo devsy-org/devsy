@@ -75,8 +75,8 @@ func (s *LogoutSuite) TestUnauthorizedOnTheFirstLoginStillEndsTheSecond() {
 }
 
 func (s *LogoutSuite) TestNetworkErrorOnOneLoginStillEndsTheOthersAndKeepsTheStore() {
-	s.server.Close()
 	other := s.startOtherGateway(http.StatusNoContent)
+	s.server.Close()
 	s.storeBoth(other)
 
 	err := s.cmd.Run(context.Background())
@@ -115,6 +115,39 @@ func (s *LogoutSuite) TestEveryFailureIsReported() {
 	s.Contains(err.Error(), s.server.URL)
 	s.Contains(err.Error(), other.server.URL)
 	s.Zero(s.store.deleteCall)
+	s.requireNoSecrets(err)
+}
+
+func (s *LogoutSuite) TestGatewayLabelsNeverCarryStoredURLSecrets() {
+	other := s.startOtherGateway(http.StatusInternalServerError)
+	s.storeBoth(other)
+	s.status = http.StatusInternalServerError
+	s.login().GatewayURL = s.server.URL + "/?token=" + urlProbe + "#" + urlProbe
+	s.store.stored.Logins[1].GatewayURL = "https://user:" + urlProbe + "@" + "bad host/"
+
+	err := s.cmd.Run(context.Background())
+
+	s.Require().Error(err)
+	s.Contains(err.Error(), "could not end 1 of 2 sessions")
+	s.Contains(err.Error(), s.server.URL+":")
+	s.NotContains(err.Error(), "?token")
+	s.requireNoSecrets(err)
+}
+
+func (s *LogoutSuite) TestSuccessOutputNeverCarriesStoredURLSecrets() {
+	other := s.startOtherGateway(http.StatusNoContent)
+	s.storeBoth(other)
+	s.login().GatewayURL = s.server.URL + "/?token=" + urlProbe
+	s.store.stored.Logins[1].GatewayURL = "https://user:" + urlProbe + "@example.test/"
+
+	err := s.cmd.Run(context.Background())
+
+	s.Require().NoError(err)
+	s.Contains(s.out.String(), s.server.URL+": Logged out.")
+	s.Contains(
+		s.out.String(),
+		"stored login with an invalid gateway URL: Removed the stored login.",
+	)
 	s.requireNoSecrets(err)
 }
 
