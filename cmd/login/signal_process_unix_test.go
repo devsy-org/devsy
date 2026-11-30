@@ -23,6 +23,11 @@ const (
 	orgsMarker      = "marker:orgs-request"
 	logoutMarker    = "marker:logout-request"
 	helperGaveUp    = 3
+
+	// The assertion is the signal that ended the child, not how fast it died. Without
+	// the fix the child gives up on its own after revokeTimeout and exits with
+	// helperGaveUp, so a slow runner cannot turn that into a pass.
+	exitDeadline = 30 * time.Second
 )
 
 // TestSignalHelperProcess is the child of the test below. It signs in against a
@@ -89,7 +94,7 @@ func TestSecondInterruptEndsTheProcessWhileTheNewSessionIsBeingEnded(t *testing.
 		require.True(t, ok)
 		require.True(t, status.Signaled(), "the process must die from the second interrupt")
 		require.Equal(t, syscall.SIGINT, status.Signal())
-	case <-time.After(3 * time.Second):
+	case <-time.After(exitDeadline):
 		t.Fatalf("the process survived the second interrupt; output: %s", stdout.String())
 	}
 }
