@@ -23,29 +23,39 @@ func TestHelperProcess(t *testing.T) {
 	if mode == "" {
 		t.Skip("helper process only")
 	}
-	switch mode {
-	case "success":
-		_, _ = fmt.Fprint(os.Stdout, "stdout")
-		_, _ = fmt.Fprint(os.Stderr, "stderr")
-	case "exit3":
-		fmt.Fprint(os.Stderr, "bad things")
-		os.Exit(3)
-	case "output-sleep":
-		_, _ = fmt.Fprint(os.Stderr, "diagnostic")
-		_, _ = fmt.Fprint(os.Stdout, "ready")
-		time.Sleep(time.Minute)
-	case "sleep":
-		time.Sleep(time.Minute)
-	case "flood":
-		chunk := strings.Repeat("x", 1024)
-		for range 256 {
-			_, _ = os.Stdout.WriteString(chunk)
-		}
-		_, _ = os.Stdout.WriteString("END")
-	case "env":
-		_, _ = os.Stdout.WriteString(os.Getenv("DEVSY_CI_VAR"))
+	if run, ok := helperModes()[mode]; ok {
+		run()
 	}
 	os.Exit(0)
+}
+
+func helperModes() map[string]func() {
+	return map[string]func(){
+		"success": func() {
+			_, _ = fmt.Fprint(os.Stdout, "stdout")
+			_, _ = fmt.Fprint(os.Stderr, "stderr")
+		},
+		"exit3": func() {
+			fmt.Fprint(os.Stderr, "bad things")
+			os.Exit(3)
+		},
+		"output-sleep": func() {
+			_, _ = fmt.Fprint(os.Stderr, "diagnostic")
+			_, _ = fmt.Fprint(os.Stdout, "ready")
+			time.Sleep(time.Minute)
+		},
+		"sleep": func() { time.Sleep(time.Minute) },
+		"flood": floodStdout,
+		"env":   func() { _, _ = os.Stdout.WriteString(os.Getenv("DEVSY_CI_VAR")) },
+	}
+}
+
+func floodStdout() {
+	chunk := strings.Repeat("x", 1024)
+	for range 256 {
+		_, _ = os.Stdout.WriteString(chunk)
+	}
+	_, _ = os.Stdout.WriteString("END")
 }
 
 type ExecSuite struct{ suite.Suite }
