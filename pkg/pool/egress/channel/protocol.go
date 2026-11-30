@@ -4,7 +4,7 @@
 // set of fields, and the pool checks every value again, so a bad sidecar can
 // send the pool nothing but well-formed decisions.
 //
-// Each connection must report a compatible ready before sending decisions.
+// Each connection must report a compatible, healthy ready before sending decisions.
 // The pool replies to each allow with an acknowledgement after the sink
 // decides. Replies echo the allow's sequence number in wire order and
 // carry an accept or reject verdict. Deny and ready have no reply.
@@ -33,8 +33,7 @@ const (
 	MaxRule = 1<<16 - 1
 	maxPort = 65535
 
-	// readyProtocol is the first version that acknowledges allows.
-	readyProtocol = 1
+	readyProtocol = 2
 
 	kindDeny  = "deny"
 	kindAllow = "allow"
@@ -52,7 +51,7 @@ const (
 	KindDeny Kind = iota + 1
 	// KindAllow is a tunnel that passed every check.
 	KindAllow
-	// KindReady says the sidecar's proxy is listening.
+	// KindReady says the proxy is listening and the audit sender is healthy.
 	KindReady
 	// KindAck is the pool's verdict on an allow.
 	KindAck
@@ -106,6 +105,10 @@ var errVersion error = versionError{}
 var (
 	errInvalid     = errors.New("invalid egress event")
 	errUnencodable = errors.New("egress decision cannot be sent")
+
+	// A version-only preface lets strict older pools report a mismatch before
+	// they reject the new ready shape. It never marks a current pool ready.
+	readyVersionLine = fmt.Sprintf("{\"t\":\"ready\",\"proto\":%d}\n", readyProtocol)
 )
 
 type line struct {
@@ -119,6 +122,7 @@ type line struct {
 	Seq      uint64 `json:"seq,omitempty"`
 	Verdict  string `json:"verdict,omitempty"`
 	Proto    uint64 `json:"proto,omitempty"`
+	Healthy  *bool  `json:"healthy,omitempty"`
 }
 
 // EncodeDenial returns the line for a refusal, newline included. A host the
@@ -155,8 +159,8 @@ func encodeAck(seq uint64, accepted bool) []byte {
 	return out
 }
 
-func encodeReady() []byte {
-	out, _ := marshal(line{Kind: kindReady, Proto: readyProtocol})
+func encodeReady(healthy bool) []byte {
+	out, _ := marshal(line{Kind: kindReady, Proto: readyProtocol, Healthy: &healthy})
 	return out
 }
 
@@ -223,11 +227,14 @@ func decodeLine(l line) (Event, error) {
 }
 
 func decodeReady(l line) (Event, error) {
-	if l != (line{Kind: kindReady, Proto: l.Proto}) {
+	if l != (line{Kind: kindReady, Proto: l.Proto, Healthy: l.Healthy}) {
 		return Event{}, errInvalid
 	}
 	if l.Proto != readyProtocol {
 		return Event{}, versionError{proto: l.Proto}
+	}
+	if l.Healthy == nil || !*l.Healthy {
+		return Event{}, errInvalid
 	}
 	return Event{Kind: KindReady}, nil
 }
@@ -275,7 +282,7 @@ func decodeAck(l line) (Event, error) {
 }
 
 func decodeTarget(l line, minPort int) (egress.Target, bool) {
-	if l.Port < minPort || l.Port > maxPort || l.Verdict != "" || l.Proto != 0 {
+	if l.Port < minPort || l.Port > maxPort || l.Verdict != "" || l.Proto != 0 || l.Healthy != nil {
 		return egress.Target{}, false
 	}
 	if l.Redacted {

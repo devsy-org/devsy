@@ -86,7 +86,7 @@ func sendAllows(t *testing.T, path string) {
 	conn, err := net.Dial("unix", path)
 	require.NoError(t, err)
 	defer func() { _ = conn.Close() }()
-	_, err = conn.Write(encodeReady())
+	_, err = conn.Write(encodeReady(true))
 	require.NoError(t, err)
 	for i := range orderEvents {
 		line := fmt.Sprintf(

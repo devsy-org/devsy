@@ -136,7 +136,7 @@ func (h *Hub) Seal() {
 	h.closed = true
 }
 
-// Wait reports when the registered session receives a compatible ready line.
+// Wait reports when the registered session receives a compatible, healthy ready.
 // It returns ErrProtocolMismatch at once if the sidecar names another version.
 func (h *Hub) Wait(ctx context.Context, session string) error {
 	h.mu.Lock()

@@ -13,9 +13,12 @@ import (
 // Whatever Decode accepts must be a value a channel endpoint could have produced, and
 // must encode back to a line that decodes to the same value.
 func FuzzDecode(f *testing.F) {
-	f.Add(encodeReady())
+	f.Add(encodeReady(true))
 	for _, seed := range []string{
 		readyWithoutVersion,
+		readyV1,
+		readyVersionLine,
+		readyUnhealthy,
 		readyWrongVersion,
 		`{"t":"ack","seq":1,"verdict":"accept"}`,
 		`{"t":"ack","seq":2,"verdict":"reject"}`,
@@ -26,7 +29,7 @@ func FuzzDecode(f *testing.F) {
 		`{"t":"allow","host":"::ffff:10.0.0.1","port":443,"seq":2}`,
 		`{"t":"allow","host":"a.example.com","port":443,"session":"x"}`,
 		`{"t":"deny","host":"a.example.com","port":443,"reason":"x"}`,
-		readyV1 + readyV1,
+		readyV2 + readyV2,
 	} {
 		f.Add([]byte(seed))
 	}
@@ -61,7 +64,7 @@ func FuzzDecode(f *testing.F) {
 		case KindReady:
 			require.Equal(
 				t,
-				bytes.TrimSuffix(encodeReady(), []byte("\n")),
+				bytes.TrimSuffix(encodeReady(true), []byte("\n")),
 				bytes.TrimSuffix(raw, []byte("\n")),
 			)
 		default:

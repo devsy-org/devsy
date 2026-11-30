@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const hubReadyLine = `{"t":"ready","proto":1}`
+const hubReadyLine = `{"t":"ready","proto":2,"healthy":true}`
 
 type eventSink chan egress.Denial
 

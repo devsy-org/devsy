@@ -10,15 +10,17 @@ import (
 )
 
 const (
-	hostA   = "a.example.com"
-	peerV4  = "172.17.0.9"
-	peerV6  = "2001:db8::1"
-	okHost  = `"host":"a.example.com"`
-	denyHdr = `{"t":"deny",` + okHost + `,"port":443,"reason":"not_allowed"`
-	readyV1 = `{"t":"ready","proto":1}`
+	hostA          = "a.example.com"
+	peerV4         = "172.17.0.9"
+	peerV6         = "2001:db8::1"
+	okHost         = `"host":"a.example.com"`
+	denyHdr        = `{"t":"deny",` + okHost + `,"port":443,"reason":"not_allowed"`
+	readyV1        = `{"t":"ready","proto":1}`
+	readyV2        = `{"t":"ready","proto":2,"healthy":true}`
+	readyUnhealthy = `{"t":"ready","proto":2,"healthy":false}`
 
 	readyWithoutVersion = `{"t":"ready"}`
-	readyWrongVersion   = `{"t":"ready","proto":2}`
+	readyWrongVersion   = `{"t":"ready","proto":3,"healthy":true}`
 )
 
 type ProtocolSuite struct {
@@ -55,7 +57,8 @@ func (s *ProtocolSuite) TestGoldenLines() {
 	s.Require().NoError(err)
 	s.Equal(`{"t":"allow","host":"a.example.com","port":443,"rule":2,"seq":1}`+"\n", string(allow))
 
-	s.Equal(readyV1+"\n", string(encodeReady()))
+	s.Equal(readyV2+"\n", string(encodeReady(true)))
+	s.Equal(readyUnhealthy+"\n", string(encodeReady(false)))
 }
 
 func (s *ProtocolSuite) TestEveryLineRoundTrips() {
@@ -89,13 +92,13 @@ func (s *ProtocolSuite) TestEveryLineRoundTrips() {
 		s.Equal(KindAllow, ev.Kind)
 		s.Equal(a, ev.Allow, string(raw))
 	}
-	ev, err := Decode(encodeReady())
+	ev, err := Decode(encodeReady(true))
 	s.Require().NoError(err)
 	s.Equal(KindReady, ev.Kind)
 }
 
 func (s *ProtocolSuite) TestDecodeAcceptsALineWithoutItsNewline() {
-	_, err := Decode([]byte(readyV1))
+	_, err := Decode([]byte(readyV2))
 	s.NoError(err)
 }
 
@@ -112,7 +115,7 @@ func (s *ProtocolSuite) TestDecodeRefusesAnythingElse() {
 		"array":                `[]`,
 		"null":                 `null`,
 		"string port":          `{"t":"allow",` + okHost + `,"port":"443","seq":1}`,
-		"trailing object":      readyV1 + readyV1,
+		"trailing object":      readyV2 + readyV2,
 		"duplicate key":        `{"t":"ready","t":"ready","proto":1}`,
 		"duplicate host":       `{"t":"allow","host":"a.example.com","host":"b.example.com","port":443,"seq":1}`,
 		"cased key":            `{"T":"ready","proto":1}`,
@@ -122,8 +125,8 @@ func (s *ProtocolSuite) TestDecodeRefusesAnythingElse() {
 		"escaped letter":       `{"t":"rea\u0064y","proto":1}`,
 		"explicit zero rule":   `{"t":"allow","host":"a.example.com","port":443,"rule":null,"seq":1}`,
 		"false flag":           `{"t":"allow","host":"a.example.com","port":443,"redacted":false,"seq":1}`,
-		"trailing text":        readyV1 + " x",
-		"two lines":            readyV1 + "\n" + readyV1,
+		"trailing text":        readyV2 + " x",
+		"two lines":            readyV2 + "\n" + readyV2,
 		"ready with port":      `{"t":"ready","port":443,"proto":1}`,
 		"unknown reason":       `{"t":"deny",` + okHost + `,"port":443,"reason":"made_up"}`,
 		"no reason":            `{"t":"deny",` + okHost + `,"port":443}`,
@@ -199,7 +202,12 @@ func (s *ProtocolSuite) TestAckAndSequenceFieldsAreStrict() {
 }
 
 func (s *ProtocolSuite) TestReadyForAnotherVersionIsAMismatch() {
-	for _, raw := range []string{readyWithoutVersion, readyWrongVersion, `{"t":"ready","proto":18446744073709551615}`} {
+	for _, raw := range []string{
+		readyWithoutVersion,
+		readyV1,
+		readyWrongVersion,
+		`{"t":"ready","proto":18446744073709551615}`,
+	} {
 		_, err := Decode([]byte(raw))
 		s.ErrorIs(err, errVersion, raw)
 		s.ErrorIs(err, errInvalid, raw)
@@ -209,8 +217,9 @@ func (s *ProtocolSuite) TestReadyForAnotherVersionIsAMismatch() {
 
 func (s *ProtocolSuite) TestMismatchCarriesTheSidecarVersion() {
 	for raw, want := range map[string]uint64{
-		readyWithoutVersion:                          0,
-		readyWrongVersion:                            2,
+		readyWithoutVersion: 0,
+		readyV1:             1,
+		readyWrongVersion:   3,
 		`{"t":"ready","proto":18446744073709551615}`: 18446744073709551615,
 	} {
 		_, err := Decode([]byte(raw))
@@ -218,9 +227,9 @@ func (s *ProtocolSuite) TestMismatchCarriesTheSidecarVersion() {
 		s.Require().ErrorAs(err, &version, raw)
 		s.Equal(want, version.proto, raw)
 	}
-	s.Equal("egress sidecar protocol version is missing but this pool speaks version 1",
+	s.Equal("egress sidecar protocol version is missing but this pool speaks version 2",
 		(&MismatchError{}).Error())
-	s.Equal("egress sidecar protocol version is 7 but this pool speaks version 1",
+	s.Equal("egress sidecar protocol version is 7 but this pool speaks version 2",
 		(&MismatchError{Sidecar: 7}).Error())
 	s.ErrorIs(&MismatchError{Sidecar: 7}, ErrProtocolMismatch)
 }
@@ -228,12 +237,12 @@ func (s *ProtocolSuite) TestMismatchCarriesTheSidecarVersion() {
 func (s *ProtocolSuite) TestOnlyACanonicalReadyCanBeAMismatch() {
 	for _, raw := range []string{
 		`{"t":"ready","proto":0}`,
-		`{"t":"ready","proto":2,"proto":2}`,
-		`{"t": "ready","proto":2}`,
-		`{"t":"ready","proto":2,"extra":1}`,
-		`{"t":"ready","port":443,"proto":2}`,
-		`{"T":"ready","proto":2}`,
-		readyV1,
+		`{"t":"ready","proto":1,"proto":1}`,
+		`{"t": "ready","proto":1}`,
+		`{"t":"ready","proto":1,"extra":1}`,
+		`{"t":"ready","port":443,"proto":1}`,
+		`{"T":"ready","proto":1}`,
+		readyV2,
 	} {
 		_, err := Decode([]byte(raw))
 		s.NotErrorIs(err, errVersion, raw)
@@ -254,6 +263,25 @@ func (s *ProtocolSuite) TestReadyVersionFieldIsStrict() {
 	} {
 		_, err := Decode([]byte(raw))
 		s.ErrorIs(err, errInvalid, raw)
+	}
+}
+
+func (s *ProtocolSuite) TestReadyHealthIsStrict() {
+	for _, raw := range []string{
+		readyVersionLine,
+		readyUnhealthy,
+		`{"t":"ready","proto":2,"healthy":null}`,
+		`{"t":"ready","proto":2,"healthy":"true"}`,
+		`{"t":"ready","proto":2,"healthy":false,"healthy":true}`,
+		`{"t":"ready","healthy":true,"proto":2}`,
+		`{"t":"ack","seq":1,"verdict":"accept","healthy":true}`,
+		`{"t":"allow",` + okHost + `,"port":443,"seq":1,"healthy":true}`,
+		denyHdr + `,"healthy":false}`,
+	} {
+		ev, err := Decode([]byte(raw))
+		s.ErrorIs(err, errInvalid, raw)
+		s.NotErrorIs(err, errVersion, raw)
+		s.Equal(Event{}, ev, raw)
 	}
 }
 

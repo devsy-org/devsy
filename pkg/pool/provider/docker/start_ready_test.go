@@ -14,16 +14,17 @@ import (
 
 const readyTestLimit = 5 * time.Second
 
-func (s *ProviderSuite) TestEnforcedStartRequiresCompatibleReadyLine() {
+func (s *ProviderSuite) TestEnforcedStartRequiresCompatibleHealthyReady() {
 	for _, tt := range []struct {
 		name, line string
 		compatible bool
 		mismatch   bool
 	}{
 		{name: "missing_proto", line: `{"t":"ready"}`, mismatch: true},
-		{name: "wrong_proto", line: `{"t":"ready","proto":2}`, mismatch: true},
-		{name: "malformed_ready", line: `{"t":"ready","proto":1,"extra":1}`},
-		{name: "current_proto", line: `{"t":"ready","proto":1}`, compatible: true},
+		{name: "old_proto", line: `{"t":"ready","proto":1}`, mismatch: true},
+		{name: "malformed_ready", line: `{"t":"ready","proto":2,"healthy":true,"extra":1}`},
+		{name: "unhealthy", line: `{"t":"ready","proto":2,"healthy":false}`},
+		{name: "healthy", line: hubReadyLine, compatible: true},
 	} {
 		s.Run(tt.name, func() {
 			hub, spec := s.setupEventsHub(), egressTestSpec()
@@ -44,6 +45,7 @@ func (s *ProviderSuite) TestEnforcedStartRequiresCompatibleReadyLine() {
 					s.ErrorContains(err, "sidecar and pool protocol versions differ")
 				} else {
 					s.ErrorIs(err, context.DeadlineExceeded)
+					s.ErrorContains(err, "sidecar did not become ready")
 				}
 				s.assertNoWorkspaceCreate(spec.Session)
 				s.assertNetworksAndConfigRemain(spec)

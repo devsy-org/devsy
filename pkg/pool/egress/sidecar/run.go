@@ -45,8 +45,8 @@ func (o Options) stopGrace() time.Duration {
 // Run serves the proxy until ctx ends and returns nil after a requested stop.
 //
 // It binds the proxy first and only then connects to the pool, so the ready
-// line means the proxy is listening. On stop the proxy ends first and drains
-// its handlers, and only then is the connection to the pool closed. Closing
+// line means the proxy is listening and the audit sender is healthy. On stop
+// the proxy drains its handlers before closing the connection to the pool. Closing
 // it earlier would drop the decisions of requests still in flight, so a stop
 // waits StopGrace for them and then interrupts the channel.
 func Run(ctx context.Context, cfg Config, opts Options) error {

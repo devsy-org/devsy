@@ -95,14 +95,14 @@ func (s *ProviderSuite) TestEnforcedStartNamesAProtocolMismatch() {
 	spec, ch := s.readyEgressChannelSpec()
 	ctx := s.T().Context()
 	s.p.waitReady = func(context.Context, string) error {
-		return &channel.MismatchError{Sidecar: 2}
+		return &channel.MismatchError{Sidecar: 1}
 	}
 	s.Require().NoError(s.p.Spawn(ctx, spec))
 	err := s.p.Start(ctx, spec.Pool, spec.Session, testStartOptions)
 	s.ErrorIs(err, provider.ErrEnforcerUnavailable)
 	s.ErrorIs(err, channel.ErrProtocolMismatch)
 	s.ErrorContains(err, "sidecar and pool protocol versions differ")
-	s.ErrorContains(err, "version is 2 but this pool speaks version 1")
+	s.ErrorContains(err, "version is 1 but this pool speaks version 2")
 	s.NotContains(err.Error(), "native Linux Docker daemon")
 	s.assertNoWorkspaceCreate(spec.Session)
 	s.Require().NoError(ch.Close())

@@ -112,7 +112,8 @@ func (s *Sender) Interrupt() {
 	s.closeLocked()
 }
 
-// Healthy reports whether decisions are reaching the pool.
+// Healthy reports whether a connection to the pool is installed. Decisions
+// still wait behind the ready handshake on that connection.
 func (s *Sender) Healthy() bool { return s.healthy.Load() }
 
 // Stats returns a copy of the counters.
@@ -318,24 +319,21 @@ func (s *Sender) connect(ctx context.Context) (*senderConn, error) {
 		return nil, err
 	}
 	conn := &senderConn{Conn: raw, done: make(chan struct{}), pending: make(map[uint64]chan bool)}
-	if !s.install(conn) {
+	if !s.install(ctx, conn) {
 		_ = conn.Close()
 		return nil, net.ErrClosed
 	}
-	if err := writeLine(conn, encodeReady(), readyDeadline(ctx)); err != nil {
+	// The writer slot keeps decisions behind the handshake even though the
+	// proxy can now see that the connected sender is healthy.
+	ready := append([]byte(readyVersionLine), encodeReady(s.Healthy())...)
+	if err := writeLine(conn, ready, readyDeadline(ctx)); err != nil {
 		s.fail(conn)
 		return nil, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.conn != conn {
+	if s.current() != conn || ctx.Err() != nil {
+		s.fail(conn)
 		return nil, net.ErrClosed
 	}
-	if ctx.Err() != nil || s.stop.Err() != nil {
-		s.closeLocked()
-		return nil, net.ErrClosed
-	}
-	s.healthy.Store(true)
 	go s.readAcks(conn)
 	return conn, nil
 }
@@ -348,14 +346,15 @@ func readyDeadline(ctx context.Context) time.Time {
 	return deadline
 }
 
-func (s *Sender) install(conn *senderConn) bool {
+func (s *Sender) install(ctx context.Context, conn *senderConn) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stop.Err() != nil {
+	if ctx.Err() != nil || s.stop.Err() != nil {
 		return false
 	}
 	s.closeLocked()
 	s.conn = conn
+	s.healthy.Store(true)
 	return true
 }
 

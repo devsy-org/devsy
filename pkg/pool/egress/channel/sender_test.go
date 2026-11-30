@@ -72,12 +72,12 @@ func (s *SenderSuite) TestRunConnectsAnnouncesReadyAndDeliversDecisions() {
 	path := filepath.Join(s.dir, "a.sock")
 	env := startServer(s.T(), path)
 	sender := s.runSender(path)
-	s.waitHealthy(sender, true)
 	select {
 	case <-env.server.Ready():
 	case <-time.After(waitFor):
 		s.Fail("the pool never saw ready")
 	}
+	s.Require().True(sender.Healthy())
 	sender.Denied(senderDeny)
 	s.True(sender.Allowed(senderAllow))
 	s.Eventually(func() bool {
@@ -89,6 +89,41 @@ func (s *SenderSuite) TestRunConnectsAnnouncesReadyAndDeliversDecisions() {
 	s.Equal(senderDeny, env.sink.denials[0])
 	s.Equal(senderAllow, env.sink.allows[0])
 	s.Equal(SenderStats{Sent: 2}, sender.Stats())
+}
+
+func (s *SenderSuite) TestReadyIsWrittenOnlyAfterTheSenderIsHealthy() {
+	synctest.Test(s.T(), func(t *testing.T) {
+		sender, err := NewSender(SenderConfig{Path: filepath.Join(s.dir, "ready-write.sock")})
+		require.NoError(t, err)
+		defer sender.Interrupt()
+		local, peer := net.Pipe()
+		defer func() { _ = peer.Close() }()
+		sender.dialer = func(context.Context) (net.Conn, error) { return local, nil }
+		require.False(t, sender.Healthy())
+
+		done := make(chan struct{})
+		go func() {
+			sender.reconnect(t.Context())
+			close(done)
+		}()
+		synctest.Wait() // The ready write is blocked until the peer reads it.
+		require.True(t, sender.Healthy())
+		reader := bufio.NewReader(peer)
+		readPipeReadyVersion(t, reader)
+		require.Equal(t, Event{Kind: KindReady}, readPipeEvent(t, reader))
+		<-done
+		require.True(t, sender.Healthy())
+	})
+}
+
+func (s *SenderSuite) TestFailedReadyWriteLeavesSenderUnhealthy() {
+	sender := s.newSender(filepath.Join(s.dir, "unused.sock"))
+	local, peer := net.Pipe()
+	s.Require().NoError(peer.Close())
+	sender.dialer = func(context.Context) (net.Conn, error) { return local, nil }
+	sender.reconnect(s.T().Context())
+	s.False(sender.Healthy())
+	s.Nil(sender.current())
 }
 
 func (s *SenderSuite) TestADecisionThatCannotBeEncodedIsDroppedButStaysHealthy() {
@@ -168,9 +203,8 @@ func failingSender(s *SenderSuite, redialWorks bool) *Sender {
 		Err:  errors.New(senderAllow.Host + " " + senderDeny.Host),
 	}
 	conn := failConn{Conn: s.pipe(), fail: &broken, err: writeErr}
-	s.Require().
-		True(sender.install(&senderConn{Conn: conn, done: make(chan struct{}), pending: make(map[uint64]chan bool)}))
-	sender.healthy.Store(true)
+	state := &senderConn{Conn: conn, done: make(chan struct{}), pending: make(map[uint64]chan bool)}
+	s.Require().True(sender.install(s.T().Context(), state))
 	return sender
 }
 
@@ -195,8 +229,10 @@ func (s *SenderSuite) TestWriterWaitTimeoutKeepsDenialReplacement() {
 		defer sender.Interrupt()
 		old, closedPeer := net.Pipe()
 		require.NoError(t, closedPeer.Close())
-		require.True(t, sender.install(&senderConn{Conn: old, done: make(chan struct{})}))
-		sender.healthy.Store(true)
+		require.True(
+			t,
+			sender.install(t.Context(), &senderConn{Conn: old, done: make(chan struct{})}),
+		)
 
 		next, peer := net.Pipe()
 		defer func() { _ = peer.Close() }()
@@ -221,6 +257,7 @@ func (s *SenderSuite) TestWriterWaitTimeoutKeepsDenialReplacement() {
 		allow := startAllow(sender, senderAllow)
 		synctest.Wait()
 		close(releaseDial)
+		readPipeReadyVersion(t, reader)
 		require.Equal(t, Event{Kind: KindReady}, readPipeEvent(t, reader))
 		synctest.Wait()
 		replacement := sender.current()
@@ -234,6 +271,13 @@ func (s *SenderSuite) TestWriterWaitTimeoutKeepsDenialReplacement() {
 		require.True(t, sender.Healthy())
 		require.Equal(t, SenderStats{Sent: 1, Dropped: 1}, sender.Stats())
 	})
+}
+
+func readPipeReadyVersion(t *testing.T, reader *bufio.Reader) {
+	t.Helper()
+	raw, err := reader.ReadString('\n')
+	require.NoError(t, err)
+	require.Equal(t, `{"t":"ready","proto":2}`+"\n", raw)
 }
 
 func readPipeEvent(t *testing.T, reader *bufio.Reader) Event {
