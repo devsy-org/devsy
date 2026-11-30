@@ -106,7 +106,6 @@ unit:
     pkg/tunnel: 7.7
     pkg/inject: 7.4
     pkg/provider: 7.4
-    pkg/util/hash: 6.1
     pkg/pool/egress: 5.6
     hack/ci: 5.4
     pkg/gpg: 5.2
