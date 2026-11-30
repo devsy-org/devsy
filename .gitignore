@@ -1,10 +1,11 @@
 /.idea
 .DS_Store
 .env
+# e2e compose fixture read by docker-compose.yaml env_file
+!/e2e/tests/up-docker-compose/testdata/docker-compose-env-file/.env
 /test
 /e2e/bin
 /devsy
-/devsy.exe
 /ci
 /dist
 # Unit test targets
@@ -13,9 +14,9 @@
 /profile.out
 /tags
 /vendor/
-*.exe
-*.test
-*.out
+/*.exe
+/*.test
+/*.out
 node_modules/
 desktop/dist/
 desktop/release/
