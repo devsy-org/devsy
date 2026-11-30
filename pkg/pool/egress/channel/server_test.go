@@ -391,6 +391,13 @@ func (s *ServerSuite) TestStopDeliversWhatWasAlreadySentAndEndsIdleReaders() {
 	env := s.start()
 	conn := s.dial(env)
 	s.write(conn, string(encodeReady()))
+	// A connection still in the accept backlog when Serve stops is never
+	// read, so wait until the server has taken this one.
+	select {
+	case <-env.server.Ready():
+	case <-time.After(waitFor):
+		s.FailNow("the server did not read the ready line")
+	}
 	for i := range 50 {
 		s.write(
 			conn,

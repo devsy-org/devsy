@@ -85,7 +85,40 @@ unit:
   runners:
     - { runner: ubuntu-latest, timeout_minutes: 30, save_reserve_minutes: 3 }
     # The macOS reserve also covers the native credential steps in pr-ci.yml.
-    - { runner: macos-latest, timeout_minutes: 61, save_reserve_minutes: 24 }
+    # PRs run macOS tests without -race unless they change a path in race_pr_paths.
+    # Main, the nightly and manual runs keep -race. Every directory holding a
+    # darwin file is listed; TestMacOSRacePathsCoverDarwinFiles checks it.
+    - runner: macos-latest
+      timeout_minutes: 61
+      save_reserve_minutes: 24
+      race_pr_paths:
+        - "**/*darwin*.go"
+        - go.mod
+        - go.sum
+        - hack/ci/**
+        - .github/workflows/pr-ci.yml
+        - .github/actions/**
+        - cmd/internal/agentworkspace/*.go
+        - e2e/*.go
+        - e2e/tests/up/*.go
+        - e2e/tests/up-docker-compose/*.go
+        - e2e/tests/up-features/*.go
+        - pkg/agent/delivery/*.go
+        - pkg/command/*.go
+        - pkg/config/*.go
+        - pkg/copy/*.go
+        - pkg/daemon/platform/*.go
+        - pkg/devcontainer/setup/*.go
+        - pkg/driver/microsandbox/*.go
+        - pkg/file/*.go
+        - pkg/ghcredentials/*.go
+        - pkg/gpg/*.go
+        - pkg/ide/opener/*.go
+        - pkg/machineid/*.go
+        - pkg/pool/audit/*.go
+        - pkg/provider/*.go
+        - pkg/sharedfile/*.go
+        - pkg/task/*.go
     - { runner: windows-latest, timeout_minutes: 40, save_reserve_minutes: 10 }
 
   # Steps run in order on each runner. `os` uses GOOS values; empty means all.

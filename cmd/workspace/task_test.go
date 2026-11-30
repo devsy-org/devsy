@@ -84,32 +84,35 @@ func TestEmitTaskTransition(t *testing.T) {
 	}{{"JSON", true}, {"plain", false}} {
 		t.Run(mode.name, func(t *testing.T) {
 			for _, tc := range taskTransitionCases() {
-				t.Run(tc.name, func(t *testing.T) {
-					last, current := taskTransitionFixture(), taskTransitionFixture()
-					if tc.first {
-						last = nil
-					}
-					if tc.change != nil {
-						tc.change(current)
-					}
-					output := captureTaskTransitionStdout(
-						t,
-						func() { emitTaskTransition(last, current, mode.json) },
-					)
-					switch {
-					case !mode.json:
-						require.Equal(t, tc.plain, output)
-					case tc.jsonSilent:
-						require.Equal(t, "", output)
-					default:
-						checkTaskTransitionJSON(t, output, config.StatusEnvelope{
-							Kind: "status", SchemaVersion: 1, ParentOperationID: "parent-1",
-							Phase: tc.phase, Step: tc.step, OperationID: tc.operationID,
-							State: tc.state, DurationMs: tc.duration,
-						})
-					}
-				})
+				t.Run(tc.name, func(t *testing.T) { checkTaskTransitionCase(t, tc, mode.json) })
 			}
+		})
+	}
+}
+
+func checkTaskTransitionCase(t *testing.T, tc taskTransitionCase, asJSON bool) {
+	t.Helper()
+	last, current := taskTransitionFixture(), taskTransitionFixture()
+	if tc.first {
+		last = nil
+	}
+	if tc.change != nil {
+		tc.change(current)
+	}
+	output := captureTaskTransitionStdout(
+		t,
+		func() { emitTaskTransition(last, current, asJSON) },
+	)
+	switch {
+	case !asJSON:
+		require.Equal(t, tc.plain, output)
+	case tc.jsonSilent:
+		require.Equal(t, "", output)
+	default:
+		checkTaskTransitionJSON(t, output, config.StatusEnvelope{
+			Kind: "status", SchemaVersion: 1, ParentOperationID: "parent-1",
+			Phase: tc.phase, Step: tc.step, OperationID: tc.operationID,
+			State: tc.state, DurationMs: tc.duration,
 		})
 	}
 }

@@ -41,51 +41,74 @@ func TestRekeyCrashRecovery(t *testing.T) {
 			path := filepath.Join(dir, EncryptedFileName)
 			before, err := os.ReadFile(path) // #nosec G304 -- fixed fixture in temporary directory.
 			require.NoError(t, err)
-			crashed := errors.New("simulated process interruption")
-			p.phase = func(at string) error {
-				if at == phase {
-					return crashed
-				}
-				return nil
-			}
-			if err = p.ChangePassphrase(newPassphrase); !errors.Is(err, crashed) {
-				t.Fatalf("expected injected crash, got %v", err)
-			}
-			// #nosec G304 -- fixed journal fixture in temporary directory.
-			if raw, err := os.ReadFile(
-				filepath.Join(dir, rekeyJournalName),
-			); err == nil {
-				for _, sensitive := range []string{oldPassphrase, newPassphrase, testRekeyProtectedValue} {
-					require.NotContains(t, string(raw), sensitive)
-				}
-			}
-			unlock, err := acquireFlock(dir, IndexFileName+".lock")
-			require.NoError(t, err)
-			require.NoError(t, RecoverRekey(dir))
-			require.NoError(t, RecoverRekey(dir))
-			unlock()
+			requireRekeyCrashAt(t, p, phase, newPassphrase)
+			requireJournalOmits(t, dir, oldPassphrase, newPassphrase, testRekeyProtectedValue)
+			recoverRekeyTwice(t, dir)
 			passphrase := oldPassphrase
 			if phase == testRekeyCommittedPhase || phase == "cleanup" {
 				passphrase = newPassphrase
 			} else {
-				after, err := os.ReadFile(
-					path,
-				) // #nosec G304 -- fixed fixture in temporary directory.
-				require.NoError(t, err)
-				require.Equal(t, before, after, "rollback did not restore original ciphertext")
+				requireFileEquals(t, path, before, "rollback did not restore original ciphertext")
 			}
-			key, err := passphraseFileKey(passphrase)
-			require.NoError(t, err)
-			values, err := newFileBackend(path, key).load()
-			require.NoError(t, err)
-			require.Equal(
-				t,
-				testRekeyProtectedValue,
-				values[testRekeyBackendKey],
-				"secret value lost after recovery",
-			)
+			requireRecoveredSecret(t, path, passphrase)
 		})
 	}
+}
+
+func requireRekeyCrashAt(t *testing.T, p *ProtectionManager, phase, newPassphrase string) {
+	t.Helper()
+	crashed := errors.New("simulated process interruption")
+	p.phase = func(at string) error {
+		if at == phase {
+			return crashed
+		}
+		return nil
+	}
+	if err := p.ChangePassphrase(newPassphrase); !errors.Is(err, crashed) {
+		t.Fatalf("expected injected crash, got %v", err)
+	}
+}
+
+func requireJournalOmits(t *testing.T, dir string, sensitive ...string) {
+	t.Helper()
+	// #nosec G304 -- fixed journal fixture in temporary directory.
+	raw, err := os.ReadFile(filepath.Join(dir, rekeyJournalName))
+	if err != nil {
+		return
+	}
+	for _, value := range sensitive {
+		require.NotContains(t, string(raw), value)
+	}
+}
+
+func recoverRekeyTwice(t *testing.T, dir string) {
+	t.Helper()
+	unlock, err := acquireFlock(dir, IndexFileName+".lock")
+	require.NoError(t, err)
+	require.NoError(t, RecoverRekey(dir))
+	require.NoError(t, RecoverRekey(dir))
+	unlock()
+}
+
+func requireFileEquals(t *testing.T, path string, want []byte, msg string) {
+	t.Helper()
+	got, err := os.ReadFile(path) // #nosec G304 -- fixed fixture in temporary directory.
+	require.NoError(t, err)
+	require.Equal(t, want, got, msg)
+}
+
+func requireRecoveredSecret(t *testing.T, path, passphrase string) {
+	t.Helper()
+	key, err := passphraseFileKey(passphrase)
+	require.NoError(t, err)
+	values, err := newFileBackend(path, key).load()
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		testRekeyProtectedValue,
+		values[testRekeyBackendKey],
+		"secret value lost after recovery",
+	)
 }
 
 func TestRekeyCleanupCrashRecoveryKeepsFinalizedOutcome(t *testing.T) {

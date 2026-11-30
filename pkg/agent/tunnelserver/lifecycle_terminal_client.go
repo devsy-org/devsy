@@ -234,22 +234,34 @@ func validTerminalInvocation(inv tunnel.TerminalInvocation) bool {
 }
 
 func (s *terminalClient) Close(ctx context.Context) error {
-	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
+	alreadyClosed, invocationActive := s.markClosed()
+	if alreadyClosed {
 		return nil
 	}
-	s.closed = true
-	active := s.active
-	if active == nil {
-		s.phase = clientClosed
-	}
-	s.mu.Unlock()
-	if active != nil {
+	if invocationActive {
 		err := status.Error(codes.FailedPrecondition, "terminal invocation active")
 		s.shutdown(err)
 		return err
 	}
+	err := s.completeSession(ctx)
+	s.shutdown(io.EOF)
+	return err
+}
+
+func (s *terminalClient) markClosed() (alreadyClosed, invocationActive bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return true, false
+	}
+	s.closed = true
+	if s.active == nil {
+		s.phase = clientClosed
+	}
+	return false, s.active != nil
+}
+
+func (s *terminalClient) completeSession(ctx context.Context) error {
 	err := s.send(
 		ctx,
 		&tunnel.LifecycleTerminalRequest{
@@ -261,24 +273,30 @@ func (s *terminalClient) Close(ctx context.Context) error {
 	if errors.Is(err, io.EOF) {
 		err = nil
 	}
-	if err == nil {
-		select {
-		case <-s.recvDone:
-			s.mu.Lock()
-			rerr := s.recvErr
-			s.mu.Unlock()
-			if rerr != nil && !errors.Is(rerr, io.EOF) {
-				err = rerr
-			} else if !errors.Is(s.failure(), io.EOF) {
-				err = s.failure()
-			}
-		case <-ctx.Done():
-			err = ctx.Err()
-		}
+	if err != nil {
+		return err
 	}
-	s.shutdown(io.EOF)
-	return err
+	select {
+	case <-s.recvDone:
+		return s.closeFailure()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
+
+func (s *terminalClient) closeFailure() error {
+	s.mu.Lock()
+	recvErr := s.recvErr
+	s.mu.Unlock()
+	if recvErr != nil && !errors.Is(recvErr, io.EOF) {
+		return recvErr
+	}
+	if failure := s.failure(); !errors.Is(failure, io.EOF) {
+		return failure
+	}
+	return nil
+}
+
 func (a *terminalAttachment) Window() tunnel.TerminalWindow         { return a.window }
 func (a *terminalAttachment) Output() io.Writer                     { return a }
 func (a *terminalAttachment) Input() io.ReadCloser                  { return a.input }
@@ -324,22 +342,39 @@ func (a *terminalAttachment) Exit(ctx context.Context, exit tunnel.TerminalExit)
 		return status.Error(codes.FailedPrecondition, "terminal invocation exited")
 	}
 	a.exited = true
-	a.session.mu.Lock()
-	if err := a.session.err; err != nil {
-		a.session.mu.Unlock()
+	if err := a.beginExit(); err != nil {
 		return err
 	}
-	if a.session.phase != clientActive {
-		a.session.mu.Unlock()
-		return status.Error(codes.FailedPrecondition, "terminal invocation inactive")
-	}
-	a.session.phase = clientExitAck
-	a.session.mu.Unlock()
 	a.input.close(io.EOF)
 	ectx, cancel := context.WithTimeout(ctx, tunnel.LifecycleTerminalExitAckTimeout)
 	defer cancel()
+	if err := a.exchangeExit(ectx, exit); err != nil {
+		a.session.shutdown(err)
+		return err
+	}
+	a.session.mu.Lock()
+	a.session.active = nil
+	a.session.mu.Unlock()
+	return nil
+}
+
+func (a *terminalAttachment) beginExit() error {
+	s := a.session
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.err; err != nil {
+		return err
+	}
+	if s.phase != clientActive {
+		return status.Error(codes.FailedPrecondition, "terminal invocation inactive")
+	}
+	s.phase = clientExitAck
+	return nil
+}
+
+func (a *terminalAttachment) exchangeExit(ctx context.Context, exit tunnel.TerminalExit) error {
 	err := a.session.send(
-		ectx,
+		ctx,
 		&tunnel.LifecycleTerminalRequest{
 			Frame: &tunnel.LifecycleTerminalRequest_Exit{
 				Exit: &tunnel.LifecycleTerminalExit{
@@ -351,20 +386,16 @@ func (a *terminalAttachment) Exit(ctx context.Context, exit tunnel.TerminalExit)
 			},
 		},
 	)
-	if err == nil {
-		var frame *tunnel.LifecycleTerminalResponse
-		frame, err = a.session.wait(ectx)
-		if err == nil && (frame.GetExitAck() == nil || frame.GetExitAck().InvocationId != a.id) {
-			err = fmt.Errorf("invalid terminal exit acknowledgement")
-		}
-	}
 	if err != nil {
-		a.session.shutdown(err)
 		return err
 	}
-	a.session.mu.Lock()
-	a.session.active = nil
-	a.session.mu.Unlock()
+	frame, err := a.session.wait(ctx)
+	if err != nil {
+		return err
+	}
+	if ack := frame.GetExitAck(); ack == nil || ack.InvocationId != a.id {
+		return fmt.Errorf("invalid terminal exit acknowledgement")
+	}
 	return nil
 }
 
@@ -630,32 +661,10 @@ func (s *terminalClient) send(ctx context.Context, frame *tunnel.LifecycleTermin
 }
 
 func (s *terminalClient) sendItem(ctx context.Context, item terminalSend) error {
-	select {
-	case s.sends <- item:
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-s.ctx.Done():
-		return s.failure()
-	}
-	select {
-	case err := <-item.done:
+	if err := s.enqueue(ctx, item); err != nil {
 		return err
-	case <-ctx.Done():
-		select {
-		case err := <-item.done:
-			return err
-		default:
-			s.fail(ctx.Err())
-			return ctx.Err()
-		}
-	case <-s.ctx.Done():
-		select {
-		case err := <-item.done:
-			return err
-		default:
-			return s.failure()
-		}
 	}
+	return s.awaitSent(ctx, item, true)
 }
 
 func (s *terminalClient) sendOutput(
@@ -663,30 +672,55 @@ func (s *terminalClient) sendOutput(
 	frame *tunnel.LifecycleTerminalRequest,
 ) error {
 	item := terminalSend{frame: frame, done: make(chan error, 1)}
+	if err := s.enqueue(ctx, item); err != nil {
+		return err
+	}
+	return s.awaitSent(ctx, item, false)
+}
+
+func (s *terminalClient) enqueue(ctx context.Context, item terminalSend) error {
 	select {
 	case s.sends <- item:
+		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-s.ctx.Done():
 		return s.failure()
 	}
+}
+
+// failOnCancel fails the whole session when the caller's context ends before
+// the frame is written, because the stream position is then unknown.
+func (s *terminalClient) awaitSent(
+	ctx context.Context,
+	item terminalSend,
+	failOnCancel bool,
+) error {
 	select {
 	case err := <-item.done:
 		return err
 	case <-ctx.Done():
-		select {
-		case err := <-item.done:
+		if done, err := item.sent(); done {
 			return err
-		default:
-			return ctx.Err()
 		}
+		if failOnCancel {
+			s.fail(ctx.Err())
+		}
+		return ctx.Err()
 	case <-s.ctx.Done():
-		select {
-		case err := <-item.done:
+		if done, err := item.sent(); done {
 			return err
-		default:
-			return s.failure()
 		}
+		return s.failure()
+	}
+}
+
+func (item terminalSend) sent() (done bool, err error) {
+	select {
+	case err = <-item.done:
+		return true, err
+	default:
+		return false, nil
 	}
 }
 

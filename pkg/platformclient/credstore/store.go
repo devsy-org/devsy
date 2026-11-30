@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"time"
 )
 
@@ -40,10 +41,20 @@ var ErrKeychainUnreadable = fmt.Errorf(
 	"%w: could not read the OS keychain; unlock it or log in again", ErrNotLoggedIn,
 )
 
+// orgIDPattern is the set of characters an organization ID may have. The ID is
+// meant for request paths, so slashes, dots alone, escapes and whitespace stay out.
+var orgIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+
+// ValidOrgID reports whether id is safe to store and to place in a request path.
+func ValidOrgID(id string) bool {
+	return id != "." && id != ".." && orgIDPattern.MatchString(id)
+}
+
 var (
-	errUnreadable  = errors.New("stored gateway credential is unreadable")
-	errStale       = errors.New("could not replace the session token held in the OS keychain")
-	errStillStored = errors.New("could not remove the session token from the OS keychain")
+	errInvalidOrgID = errors.New("organization ID is not valid")
+	errUnreadable   = errors.New("stored gateway credential is unreadable")
+	errStale        = errors.New("could not replace the session token held in the OS keychain")
+	errStillStored  = errors.New("could not remove the session token from the OS keychain")
 )
 
 // Credential is the login for one gateway.
@@ -52,6 +63,9 @@ type Credential struct {
 	Token      string    `json:"token"`
 	ExpiresAt  time.Time `json:"expiresAt"`
 	UserID     string    `json:"userId,omitempty"`
+	// OrgID is the organization chosen at login. Logins saved before it existed
+	// have none.
+	OrgID string `json:"orgId,omitempty"`
 	// SavedAt is set by Save. Load uses it to pick the newest of a keychain and
 	// a file login.
 	SavedAt time.Time `json:"savedAt"`
@@ -60,8 +74,8 @@ type Credential struct {
 // String hides the token, so a credential printed by mistake stays safe.
 func (c Credential) String() string {
 	return fmt.Sprintf(
-		"Credential{GatewayURL:%s UserID:%s ExpiresAt:%s Token:[redacted]}",
-		c.GatewayURL, c.UserID, c.ExpiresAt.Format(time.RFC3339),
+		"Credential{GatewayURL:%s UserID:%s OrgID:%s ExpiresAt:%s Token:[redacted]}",
+		c.GatewayURL, c.UserID, c.OrgID, c.ExpiresAt.Format(time.RFC3339),
 	)
 }
 
@@ -73,6 +87,7 @@ func (c Credential) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("gatewayUrl", c.GatewayURL),
 		slog.String("userId", c.UserID),
+		slog.String("orgId", c.OrgID),
 		slog.Time("expiresAt", c.ExpiresAt),
 	)
 }
@@ -83,6 +98,9 @@ func (c Credential) Expired(now time.Time) bool { return !now.Before(c.ExpiresAt
 func (c Credential) validate() error {
 	if c.GatewayURL == "" || c.Token == "" || c.ExpiresAt.IsZero() {
 		return errors.New("incomplete gateway credential")
+	}
+	if c.OrgID != "" && !ValidOrgID(c.OrgID) {
+		return errInvalidOrgID
 	}
 	return nil
 }
@@ -132,7 +150,7 @@ func (s *Store) Load() (Credential, error) {
 	}
 	cred, err := decode([]byte(value))
 	if err != nil {
-		return Credential{}, err
+		return s.newerFileOr(err, rejectedSavedAt([]byte(value)))
 	}
 	fromFile, fileErr := s.loadFile()
 	if fileErr == nil && fromFile.SavedAt.After(cred.SavedAt) {
@@ -141,14 +159,41 @@ func (s *Store) Load() (Credential, error) {
 	return cred, nil
 }
 
+// rejectedSavedAt reads only the save time of an entry that decode refused.
+func rejectedSavedAt(data []byte) time.Time {
+	var entry struct {
+		SavedAt time.Time `json:"savedAt"`
+	}
+	if json.Unmarshal(data, &entry) != nil {
+		return time.Time{}
+	}
+	return entry.SavedAt
+}
+
 // Delete removes the credential from the keychain and the file. It always
 // removes the file. It returns ErrUnconfirmed when it cannot tell that the
 // keychain is clear, even if a file existed, because an entry saved before the
 // keychain locked may remain. Once the keychain is readable again, Load returns
 // that entry, so the caller should show the error as a warning and offer a
-// retry.
+// retry. The result joins the keychain and file errors, so callers test it with
+// errors.Is and never compare it with ==.
 func (s *Store) Delete() error {
 	return errors.Join(s.clearKeychain(), s.removeFile())
+}
+
+// newerFileOr returns the file login when it was saved after a keychain entry
+// that was refused, so a refused leftover never hides a newer valid login.
+// Otherwise it returns the refusal. savedAt is zero when the entry did not
+// parse, and then the refusal stands.
+func (s *Store) newerFileOr(refused error, savedAt time.Time) (Credential, error) {
+	if savedAt.IsZero() {
+		return Credential{}, refused
+	}
+	fromFile, err := s.loadFile()
+	if err == nil && fromFile.SavedAt.After(savedAt) {
+		return fromFile, nil
+	}
+	return Credential{}, refused
 }
 
 // removeOldFile drops a fallback file that the keychain write replaced. A

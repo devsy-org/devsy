@@ -159,12 +159,8 @@ func (r *runner) Up(
 	timeout time.Duration,
 	reporter status.Reporter,
 ) (*config.Result, error) {
-	if err := pkgconfig.ValidateUserLabels(r.workspaceConfig.CLIOptions.IDLabels); err != nil {
+	if err := validateUpRequest(r, options); err != nil {
 		return nil, err
-	}
-	if r.workspaceConfig.CLIOptions.LifecycleTerminal != nil &&
-		options.LifecycleTerminalClient == nil {
-		return nil, fmt.Errorf("lifecycle terminal request requires a lifecycle terminal client")
 	}
 	r.lifecycleTerminalClient = options.LifecycleTerminalClient
 	defer func() { r.lifecycleTerminalClient = nil }()
@@ -215,6 +211,17 @@ func (r *runner) Up(
 		timeout:             timeout,
 	}
 	return r.runContainerWithStatus(ctx, params, selectionWarning)
+}
+
+func validateUpRequest(r *runner, options UpOptions) error {
+	if err := pkgconfig.ValidateUserLabels(r.workspaceConfig.CLIOptions.IDLabels); err != nil {
+		return err
+	}
+	if r.workspaceConfig.CLIOptions.LifecycleTerminal != nil &&
+		options.LifecycleTerminalClient == nil {
+		return fmt.Errorf("lifecycle terminal request requires a lifecycle terminal client")
+	}
+	return nil
 }
 
 func (r *runner) Command(ctx context.Context, params CommandParams) error {

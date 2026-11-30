@@ -65,10 +65,13 @@ type UnitTier struct {
 
 // UnitRunner is one runner of the unit-test job matrix. SaveReserveMinutes is
 // the part of the job limit kept for the cache upload after the tests.
+// RacePRPaths, when set, limits the race detector on pull requests to changes
+// that touch one of the patterns; main, nightly and manual runs always use it.
 type UnitRunner struct {
-	Runner             string `yaml:"runner"               json:"runner"`
-	TimeoutMinutes     int    `yaml:"timeout_minutes"      json:"timeout_minutes"`
-	SaveReserveMinutes int    `yaml:"save_reserve_minutes" json:"-"`
+	Runner             string   `yaml:"runner"               json:"runner"`
+	TimeoutMinutes     int      `yaml:"timeout_minutes"      json:"timeout_minutes"`
+	SaveReserveMinutes int      `yaml:"save_reserve_minutes" json:"-"`
+	RacePRPaths        []string `yaml:"race_pr_paths"        json:"-"`
 }
 
 func (r UnitRunner) validate() error {
@@ -80,7 +83,7 @@ func (r UnitRunner) validate() error {
 			r.Runner,
 		)
 	}
-	return nil
+	return validateGlobs(r.RacePRPaths)
 }
 
 // UnitStep is one `go test` invocation. Steps run in manifest order.

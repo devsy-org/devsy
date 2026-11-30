@@ -10,7 +10,6 @@ import (
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/hash"
 	"github.com/devsy-org/devsy/pkg/log"
-	util "github.com/devsy-org/devsy/pkg/util/hash"
 	"github.com/moby/patternmatcher"
 	"github.com/moby/patternmatcher/ignorefile"
 )
@@ -51,7 +50,7 @@ func CalculatePrebuildHash(params PrebuildHashParams) (string, error) {
 		includes = params.BuildInfo.Dockerfile.BuildContextFiles()
 	}
 
-	contextHash, err := util.DirectoryHash(params.ContextPath, excludes, includes)
+	contextHash, err := hash.DirectoryHash(params.ContextPath, excludes, includes)
 	if err != nil {
 		log.Debugf("failed to compute context hash for %s: %v", params.ContextPath, err)
 		return "", fmt.Errorf("failed to compute context hash: %w", err)
