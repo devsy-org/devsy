@@ -18,7 +18,11 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
-const updateConfigRecordEnv = "UPDATE_CONFIG_RECORD"
+const (
+	updateConfigRecordEnv     = "UPDATE_CONFIG_RECORD"
+	updateConfigSubcommand    = "internal agent workspace update-config"
+	updateConfigWorkspaceInfo = "info $(false) 'quoted' ;\\ `echo x` end"
+)
 
 type updateConfigClient struct {
 	localHostTunnelClient
@@ -72,7 +76,7 @@ func TestUpdateConfigIterations(t *testing.T) {
 		{
 			name:         "agent data path adds the agent dir flag",
 			plan:         []bool{true},
-			dataPath:     "data dir",
+			dataPath:     "data $HOME 'q' \"x\" ;end",
 			wantRuns:     1,
 			wantInfo:     1,
 			wantAgentDir: true,
@@ -98,6 +102,7 @@ func TestUpdateConfigIterations(t *testing.T) {
 }
 
 func assertUpdateConfigCase(t *testing.T, tc updateConfigCase) {
+	t.Helper()
 	logs := log.InitTestObserved(t, zapcore.ErrorLevel)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "agent")
@@ -113,7 +118,7 @@ func assertUpdateConfigCase(t *testing.T, tc updateConfigCase) {
 	defer cancel()
 	workspace := &updateConfigClient{
 		localHostTunnelClient: localHostTunnelClient{
-			path: path, info: "workspace-info", dataPath: tc.dataPath,
+			path: path, info: updateConfigWorkspaceInfo, dataPath: tc.dataPath,
 		},
 		infoErr: tc.infoErr,
 	}
@@ -138,11 +143,22 @@ func assertUpdateConfigCase(t *testing.T, tc updateConfigCase) {
 	require.Len(t, runs, tc.wantRuns)
 	require.Equal(t, tc.wantInfo, workspace.infoCalls)
 	for _, run := range runs {
-		require.Equal(t, tc.wantAgentDir, strings.Contains(run, "\x00--agent-dir\x00"))
+		require.Equal(t, updateConfigArgs(path, tc), run)
 	}
 	if tc.wantLog != "" {
 		require.GreaterOrEqual(t, logs.FilterMessageSnippet(tc.wantLog).Len(), 1)
 	}
+}
+
+// updateConfigArgs is the literal argument vector the agent must receive,
+// whatever the shell would otherwise do with the values.
+func updateConfigArgs(agentPath string, tc updateConfigCase) string {
+	args := append([]string{agentPath}, strings.Fields(updateConfigSubcommand)...)
+	args = append(args, "--workspace-info", updateConfigWorkspaceInfo)
+	if tc.wantAgentDir {
+		args = append(args, "--agent-dir", tc.dataPath)
+	}
+	return strings.Join(args, "\x00") + "\x00"
 }
 
 func readUpdateConfigRuns(t *testing.T, root *os.Root) []string {
@@ -168,6 +184,7 @@ func TestUpdateConfigStopsOnContextCancellation(t *testing.T) {
 }
 
 func assertUpdateConfigStops(t *testing.T, cancelBeforeStart bool) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	refreshed := 0

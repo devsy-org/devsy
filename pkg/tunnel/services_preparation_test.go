@@ -94,6 +94,7 @@ func TestServicePreparationFailureCancellationAndDisabledHaveBoundedOutcomes(t *
 }
 
 func assertBoundedOutcome(t *testing.T, mode string) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan struct{})
@@ -176,6 +177,7 @@ func TestServicePreparationReportsFailureThroughoutServiceLifetime(t *testing.T)
 }
 
 func assertFailureLifetime(t *testing.T, tc failureLifetimeCase) {
+	t.Helper()
 	logs := log.InitTestObserved(t, zapcore.WarnLevel)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -187,12 +189,13 @@ func assertFailureLifetime(t *testing.T, tc failureLifetimeCase) {
 	if !tc.ready {
 		close(fail)
 	}
-	status := runner.start(ctx, tc.enabled)
+	status, completion := runner.startWithLifetime(ctx, tc.enabled)
 	if tc.ready {
 		require.Equal(t, installedPreparation, status.GitHubState)
 		close(fail)
 	}
 	if tc.cancelled {
+		requireServiceStopped(t, completion.done)
 		require.Empty(t, logs.All())
 		return
 	}
