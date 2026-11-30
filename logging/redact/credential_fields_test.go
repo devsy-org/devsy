@@ -366,3 +366,37 @@ func TestMaskedMemberBeforeATerminalCommaStaysStable(t *testing.T) {
 		}
 	}
 }
+
+func TestUnclosedMemberValuesFoldTheirContinuationsInDiagnostics(t *testing.T) {
+	r := New(Options{})
+	for _, head := range []string{
+		`x "Cookie": session=scratch`,
+		`x "Cookie": "truncated`,
+		`x {\"Cookie\": \"truncated`,
+		`x 'Cookie': session=scratch`,
+	} {
+		for _, lineBreak := range []string{"\r\n", "\n", "\r"} {
+			input := head + lineBreak + "  " + canary + lineBreak + "public"
+			one := r.RedactDiagnostic(input)
+			assertNoCanary(t, head, one)
+			for _, size := range []int{len(input), 7, 1} {
+				stream := NewDiagnosticStream(r)
+				var got strings.Builder
+				for start := 0; start < len(input); start += size {
+					got.WriteString(stream.RedactChunk(input[start:min(start+size, len(input))]))
+				}
+				got.WriteString(stream.Flush())
+				assertNoCanary(t, head, got.String())
+			}
+		}
+	}
+}
+
+func TestMaskedMemberBeforeAnEscapedSiblingKeyStaysStable(t *testing.T) {
+	r := New(Options{})
+	input := `note {"Cookie":"x", \"public\": 1}`
+	first := r.Redact(input)
+	if again := r.Redact(first); again != first || !strings.Contains(first, `\"public\": 1`) {
+		t.Errorf("%q gave %q, then %q", input, first, again)
+	}
+}

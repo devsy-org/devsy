@@ -61,7 +61,8 @@ var (
 	memberPattern       = regexp.MustCompile(memberStart + memberQuotedValue)
 	headerStartPattern  = regexp.MustCompile(headerStart)
 	nextMemberKey       = regexp.MustCompile(
-		`^(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*')[ \t]*[:=]`,
+		`^(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*'|` +
+			`\\"(?:[^\\\r\n]|\\[^"\r\n])*\\")[ \t]*[:=]`,
 	)
 	foldTailPattern = regexp.MustCompile(
 		`(?i)^` + lineBreak + `[ \t]*` + authorizationScheme + `[^\r\n]*(?:` + lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
@@ -334,8 +335,8 @@ func endsWithEmptyField(match string) bool {
 // unmaskedMembers returns the credential members to mask. The pattern finds a
 // name and its quoted value, if any. A quoted value followed by text that is
 // not a delimiter, and any other value, is masked through the end of the line,
-// since its framing is not known. In diagnostics the indented lines after an
-// empty member fold into it. A value that is already the mask is skipped, and
+// since its framing is not known. In diagnostics the indented lines after a
+// member whose value is empty or not closed fold into it. A value that is already the mask is skipped, and
 // the text after it is still searched, so masking a record twice leaves it as
 // it was and a later member is never hidden behind an earlier one.
 func (r *Redactor) unmaskedMembers(value string) [][]int {
@@ -343,12 +344,10 @@ func (r *Redactor) unmaskedMembers(value string) [][]int {
 	mask := r.Mask()
 	kept := matches[:0]
 	covered := 0
+	folded := r != nil && r.foldedHeaders
 	for _, match := range matches {
-		if match[0] < covered || !memberValueEnd(value, mask, match) {
+		if match[0] < covered || !memberToMask(value, mask, match, folded) {
 			continue
-		}
-		if r != nil && r.foldedHeaders && emptyMemberValue(value, match) {
-			foldEmptyMember(value, match)
 		}
 		kept = append(kept, match)
 		covered = match[1]
@@ -356,10 +355,26 @@ func (r *Redactor) unmaskedMembers(value string) [][]int {
 	return kept
 }
 
-// memberValueEnd sets the end of a member match and reports false when its
-// value is already the mask.
+// memberToMask sets the end of a member match, folding it in diagnostics when
+// its value is not a closed string, and reports false for a value that is
+// already the mask.
+func memberToMask(value, mask string, match []int, folded bool) bool {
+	quoted, framedEnd := match[1] > match[3], match[1]
+	if !memberValueEnd(value, mask, match) {
+		return false
+	}
+	closed := quoted && match[1] == framedEnd && !emptyMemberValue(value, match)
+	if folded && !closed {
+		foldMember(value, match)
+	}
+	return true
+}
+
 // escapedEmpty is an empty string value inside logged, escaped JSON.
 const escapedEmpty = `\"\"`
+
+// memberValueEnd sets the end of a member match and reports false when its
+// value is already the mask.
 
 func memberValueEnd(value, mask string, match []int) bool {
 	if match[1] > match[3] {
@@ -380,9 +395,10 @@ func memberValueEnd(value, mask string, match []int) bool {
 	return true
 }
 
-// foldEmptyMember extends an empty member that ends its line over the indented
-// lines that follow, and over a Basic or Bearer line.
-func foldEmptyMember(value string, match []int) {
+// foldMember extends a member whose value is empty or not closed, such as a
+// bare or truncated one, over the indented lines that follow it and over a
+// Basic or Bearer line, as a header folds.
+func foldMember(value string, match []int) {
 	end := match[1]
 	for end < len(value) && (value[end] == ' ' || value[end] == '\t') {
 		end++

@@ -17,6 +17,9 @@ const (
 var (
 	authorizationSchemeStart = regexp.MustCompile(`(?i)^` + authorizationScheme)
 	streamRedactor           = &Redactor{foldedHeaders: true}
+	closedQuotedValue        = regexp.MustCompile(
+		`^(?:"(?:[^"\\\r\n]|\\[^\r\n])+"|'(?:[^'\\\r\n]|\\[^\r\n])+')$`,
+	)
 )
 
 func (f authorizationFold) masks(line string) bool {
@@ -62,10 +65,20 @@ func authorizationAtEnd(line []byte) authorizationFold {
 	if endsWithEmptyField(text[last[0]:]) {
 		return emptyAuthorizationFold
 	}
-	if c := text[last[0]]; c == '"' || c == '\'' || c == '\\' {
+	if closedQuotedMember(text, last) {
 		return noAuthorizationFold
 	}
 	return activeAuthorizationFold
+}
+
+// closedQuotedMember reports a member match, not a header, whose value is one
+// complete quoted string. Such a member ends with its value, so the next
+// indented line is a separate record.
+func closedQuotedMember(text string, match []int) bool {
+	if c := text[match[0]]; c != '"' && c != '\'' && c != '\\' {
+		return false
+	}
+	return closedQuotedValue.MatchString(text[match[3]:match[1]])
 }
 
 func (s *Stream) maskFoldedRecord(line []byte) string {
