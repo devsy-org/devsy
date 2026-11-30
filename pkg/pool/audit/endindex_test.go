@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -381,6 +382,72 @@ func (s *EndIndexSuite) TestRestartRebuildsWhatARunningStoreCannotSee() {
 	b := s.open()
 	s.Require().NoError(end(b, endFirstID, endSession))
 	s.Equal(1, s.countIn(dayOne, endFirstID))
+}
+
+func (s *EndIndexSuite) TestEscapedIdAppendIsCountedLikeARestartedStore() {
+	const id = "id-" + endFirstID
+	escaped := []byte(
+		`{"id":"i\u0064-` + endFirstID + `","type":"session.end","session":"` + endSession + `"}`,
+	)
+	for _, restart := range []bool{false, true} {
+		s.dir = filepath.Join(s.T().TempDir(), "audit")
+		a := s.open()
+		s.Require().NoError(a.AppendUniqueEnd(escaped, id, endSession, ""))
+		next := a
+		if restart {
+			next = s.open()
+		}
+
+		s.Require().NoError(end(next, id, endSession))
+
+		s.Equal(1, s.countIn(dayOne, id), "restart %v", restart)
+	}
+}
+
+func (s *EndIndexSuite) TestRebuildBudgetLeavesOutTheStaleDay() {
+	a := s.open()
+	a.ended.maxKeys = 2
+	s.Require().NoError(end(a, endFirstID, endSession))
+	s.Require().NoError(end(a, endSecondID, endSession))
+	pad := []byte(`{"pad":"` + strings.Repeat("p", 300) + `"}`)
+	s.writeDay(dayOne, endRecord(endFirstID, endSession), pad)
+	snap, err := a.openSnapshotUnlocked(dayOne)
+	s.Require().NoError(err)
+	defer func() { _ = snap.f.Close() }()
+	a.ended.mu.Lock()
+	defer a.ended.mu.Unlock()
+
+	day, rebuilt := a.ended.dayFor(dayOne, snap)
+
+	s.True(rebuilt)
+	s.Empty(day.keys)
+	s.Nil(a.ended.days[dayOne])
+	s.Equal(2, a.ended.budget(a.ended.days[dayOne]))
+}
+
+func (s *EndIndexSuite) TestLogsAreWrittenAfterTheDirectoryLockIsReleased() {
+	var free, blocked atomic.Int32
+	handler := statsReadingHandler{read: func() {
+		lock, err := newFlock(filepath.Join(s.dir, lockName))
+		if err != nil {
+			blocked.Add(1)
+			return
+		}
+		defer func() { _ = lock.Close() }()
+		if acquire(lock, 200*time.Millisecond, false) != nil {
+			blocked.Add(1)
+			return
+		}
+		free.Add(1)
+	}}
+	s.writeDay(dayOne, endRecord(endFirstID, endSession))
+	st := s.open(WithLogger(slog.New(handler)))
+	s.Require().NoError(end(s.open(), endSecondID, endSession))
+
+	s.Require().NoError(end(st, endSecondID+"X", endSession))
+
+	s.GreaterOrEqual(free.Load(), int32(2))
+	s.Zero(blocked.Load())
 }
 
 func (s *EndIndexSuite) TestKeyCapReachedWhileCatchingUpDropsTheIndex() {

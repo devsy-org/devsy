@@ -5,6 +5,7 @@ package audit
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,7 +43,30 @@ func writeBenchDay(b *testing.B, dir, day string, mib int) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	closed := false
+	defer func() {
+		if !closed {
+			_ = f.Close()
+		}
+	}()
 	w := bufio.NewWriterSize(f, 1<<20)
+	if err := fillBenchDay(w, day, mib); err != nil {
+		b.Fatal(err)
+	}
+	if err := w.Flush(); err != nil {
+		b.Fatal(err)
+	}
+	// Without this the first timed append pays for flushing the whole file.
+	if err := f.Sync(); err != nil {
+		b.Fatal(err)
+	}
+	closed = true
+	if err := f.Close(); err != nil {
+		b.Fatal(err)
+	}
+}
+
+func fillBenchDay(w *bufio.Writer, day string, mib int) error {
 	pad := strings.Repeat("x", 250)
 	for written, n := 0, 0; written < mib<<20; n++ {
 		line := fmt.Sprintf(
@@ -59,19 +83,12 @@ func writeBenchDay(b *testing.B, dir, day string, mib int) {
 				n,
 			)
 		}
-		_, _ = w.WriteString(line + "\n")
+		if _, err := w.WriteString(line + "\n"); err != nil {
+			return fmt.Errorf("write bench day: %w", err)
+		}
 		written += len(line) + 1
 	}
-	if err := w.Flush(); err != nil {
-		b.Fatal(err)
-	}
-	// Without this the first timed append pays for flushing the whole file.
-	if err := f.Sync(); err != nil {
-		b.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		b.Fatal(err)
-	}
+	return nil
 }
 
 func benchStore(b *testing.B) *Store {
@@ -143,16 +160,16 @@ func BenchmarkEndAppendConcurrent12(b *testing.B) {
 	for _, mode := range benchModes {
 		b.Run(mode.name, func(b *testing.B) {
 			st := benchStore(b)
-			var refused atomic.Int64
 			var slowest atomic.Int64
 			b.StartTimer()
 			for i := range b.N {
 				var wg sync.WaitGroup
+				errs := make([]error, 12)
 				for g := range 12 {
 					wg.Go(func() {
 						began := time.Now()
-						if err := benchEnd(st, mode.indexed, i*12+g); err != nil {
-							refused.Add(1)
+						if errs[g] = benchEnd(st, mode.indexed, i*12+g); errs[g] != nil {
+							return
 						}
 						d := time.Since(began).Nanoseconds()
 						for cur := slowest.Load(); d > cur && !slowest.CompareAndSwap(cur, d); cur = slowest.Load() {
@@ -160,8 +177,10 @@ func BenchmarkEndAppendConcurrent12(b *testing.B) {
 					})
 				}
 				wg.Wait()
+				if err := errors.Join(errs...); err != nil {
+					b.Fatal(err)
+				}
 			}
-			b.ReportMetric(float64(refused.Load())/float64(b.N), "refused/op")
 			b.ReportMetric(float64(slowest.Load())/1e6, "slowest-end-ms")
 			reportIndex(b, st)
 		})

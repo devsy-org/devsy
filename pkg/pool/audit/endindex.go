@@ -198,8 +198,9 @@ func (x *endIndex) logger() *slog.Logger {
 	return x.log
 }
 
-// logLater queues a log line while mu is held. flushLogs writes it after mu
-// is released, so a handler that reads EndIndexStats cannot deadlock.
+// logLater queues a log line while mu is held. The entry points call
+// flushLogs after the directory lock is released, so a handler that blocks or
+// reads EndIndexStats cannot hold either lock.
 func (x *endIndex) logLater(fn func(*slog.Logger)) {
 	x.pending = append(x.pending, fn)
 }
@@ -250,17 +251,13 @@ func (x *endIndex) catchUp(day string, snap *snapshot, run *indexRun) (*dayIndex
 		delete(x.days, day)
 		return nil, false
 	}
-	old := x.days[day]
-	d, rebuilt := old, old == nil || !old.covers(snap)
-	if rebuilt {
-		d = &dayIndex{keys: make(map[endKey]struct{})}
-	}
+	d, rebuilt := x.dayFor(day, snap)
 	if !rebuilt && snap.end == d.off {
 		return d, true
 	}
 	began := time.Now()
 	from := d.off
-	if err := d.consume(snap, x.budget(old)); err != nil {
+	if err := d.consume(snap, x.budget(x.days[day])); err != nil {
 		delete(x.days, day)
 		if errors.Is(err, errKeyCap) {
 			x.disable()
@@ -270,6 +267,17 @@ func (x *endIndex) catchUp(day string, snap *snapshot, run *indexRun) (*dayIndex
 	x.setDay(day, d)
 	run.add(rebuilt, snap.end-from, time.Since(began))
 	return d, true
+}
+
+// dayFor returns the day to continue from. A day that no longer matches the
+// file is dropped before the rebuild budget is worked out, so the old keys and
+// the new ones are never held together.
+func (x *endIndex) dayFor(day string, snap *snapshot) (d *dayIndex, rebuilt bool) {
+	if old := x.days[day]; old != nil && old.covers(snap) {
+		return old, false
+	}
+	delete(x.days, day)
+	return &dayIndex{keys: make(map[endKey]struct{})}, true
 }
 
 func (x *endIndex) setDay(day string, d *dayIndex) {
@@ -360,7 +368,6 @@ func (x *endIndex) noteFallback() {
 // the start of a file the index had not seen; anything else is left for the
 // next catch-up to sort out.
 func (x *endIndex) noteAppend(day string, want endKey, m writeMark) {
-	defer x.flushLogs()
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.disabled || m.info == nil {
@@ -416,6 +423,7 @@ func (s *Store) AppendUniqueEnd(record []byte, id, session, fromDay string) erro
 		return errInvalidDay
 	}
 	want := keyOfEnd(id, session)
+	defer s.ended.flushLogs()
 	return s.withAppendLock(record, func() error {
 		days, err := s.windowDays(fromDay)
 		if err != nil {
@@ -428,20 +436,26 @@ func (s *Store) AppendUniqueEnd(record []byte, id, session, fromDay string) erro
 		case found:
 			return s.syncAppendDir()
 		case ok:
-			return s.appendEnd(record, want, fromDay)
+			return s.appendEnd(record, fromDay)
 		}
 		s.ended.noteFallback()
 		return s.appendUniqueLocked(record, endMatch(id, session), fromDay)
 	})
 }
 
-func (s *Store) appendEnd(record []byte, want endKey, fromDay string) error {
+// appendEnd writes the record and moves the index over it. The key comes from
+// the record as written, which is what a tail scan or a restart would read, so
+// a record the scan does not count as an end, such as one that spells the id
+// with a JSON escape, is left for the next tail scan to skip.
+func (s *Store) appendEnd(record []byte, fromDay string) error {
 	day := max(s.now().UTC().Format(dayLayout), fromDay)
 	var mark writeMark
 	if err := s.appendDayMark(day, record, &mark); err != nil {
 		return err
 	}
-	s.ended.noteAppend(day, want, mark)
+	if key, ok := endKeyOf(record); ok {
+		s.ended.noteAppend(day, key, mark)
+	}
 	return nil
 }
 
@@ -464,7 +478,6 @@ func (s *Store) windowDays(fromDay string) ([]string, error) {
 // append and shared when warming. A nil want only syncs.
 func (s *Store) endFind(days []string, want *endKey) (found, ok bool, err error) {
 	x := &s.ended
-	defer x.flushLogs()
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.disabled || len(days) > maxIndexDays {
@@ -532,6 +545,7 @@ func (s *Store) warmEndIndex() {
 	if err != nil {
 		return
 	}
+	defer s.ended.flushLogs()
 	defer func() { _ = lock.Close() }()
 	if acquire(lock, s.lockWait, true) != nil {
 		return
