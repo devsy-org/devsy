@@ -133,7 +133,7 @@ func (s *ServerSuite) TestManyRefusedConnectionsAreClosedAndLeaveNothingTracked(
 		held = append(held, s.dial(env))
 	}
 	for _, c := range held {
-		s.write(c, string(encodeReady()))
+		s.write(c, string(encodeReady(true)))
 	}
 	const extra = 40
 	for range extra {
@@ -182,7 +182,7 @@ func (s *ServerSuite) TestIdleConnectionsAreClosedAndTheirSlotsReused() {
 	c, err := net.Dial("unix", path)
 	s.Require().NoError(err)
 	s.T().Cleanup(func() { _ = c.Close() })
-	s.write(c, string(encodeReady()))
+	s.write(c, string(encodeReady(true)))
 	s.write(c, testAllowLine)
 	s.Eventually(func() bool {
 		_, a := sink.counts()
@@ -199,7 +199,7 @@ func (s *ServerSuite) TestEventsReachTheSinkAndReadyIsReported() {
 		s.Fail("ready before the sidecar said so")
 	default:
 	}
-	s.write(conn, string(encodeReady()))
+	s.write(conn, string(encodeReady(true)))
 	s.write(conn, `{"t":"deny","host":"a.example.com","port":443,"reason":"not_allowed"}`+"\n")
 	s.write(conn, `{"t":"allow","host":"b.example.com","port":443,"rule":1,"seq":1}`+"\n")
 	s.waitCounts(env, 1, 1)
@@ -216,8 +216,8 @@ func (s *ServerSuite) TestEventsReachTheSinkAndReadyIsReported() {
 
 func (s *ServerSuite) TestReadyRequiresCurrentProtocol() {
 	for name, ready := range map[string]string{
-		"missing_version":   readyWithoutVersion,
-		"different_version": readyWrongVersion,
+		"missing_version": readyWithoutVersion,
+		"old_version":     readyV1,
 	} {
 		s.Run(name, func() {
 			env := s.start()
@@ -241,7 +241,7 @@ func (s *ServerSuite) TestReadyRequiresCurrentProtocol() {
 				s.FailNow("a ready line for another version was not reported as a mismatch")
 			}
 			s.waitCounts(env, 0, 0)
-			s.write(conn, string(encodeReady()))
+			s.write(conn, string(encodeReady(true)))
 			s.writeProbeAllow(conn)
 			s.Equal(ServerStats{Events: 1, Invalid: 3}, env.server.Stats())
 			s.waitCounts(env, 0, 1)
@@ -249,10 +249,26 @@ func (s *ServerSuite) TestReadyRequiresCurrentProtocol() {
 	}
 }
 
+func (s *ServerSuite) TestUnhealthyReadyDoesNotAuthorizeDecisions() {
+	env := s.start()
+	conn := s.dial(env)
+	s.write(conn, readyVersionLine+readyUnhealthy+"\n"+testAllowLine)
+	s.Require().Eventually(func() bool {
+		return env.server.Stats() == (ServerStats{Invalid: 2})
+	}, waitFor, waitTick)
+	assertStillWaiting(s.T(), env.server.Ready())
+	assertStillWaiting(s.T(), env.server.Mismatch())
+	s.waitCounts(env, 0, 0)
+
+	s.write(conn, string(encodeReady(true)))
+	s.writeProbeAllow(conn)
+	s.waitCounts(env, 0, 1)
+}
+
 func (s *ServerSuite) TestMismatchWarningNamesBothVersions() {
 	for raw, want := range map[string]string{
-		readyWithoutVersion: "version is missing but this pool speaks version 1",
-		readyWrongVersion:   "version is 2 but this pool speaks version 1",
+		readyWithoutVersion: "version is missing but this pool speaks version 2",
+		readyV1:             "version is 1 but this pool speaks version 2",
 	} {
 		var out strings.Builder
 		srv, err := NewServer(&sinkStub{}, slog.New(slog.NewTextHandler(&out, nil)))
@@ -279,7 +295,7 @@ func (s *ServerSuite) TestDecisionsBeforeReadyAreDropped() {
 	s.write(conn, `{"t":"deny","host":"a.example.com","port":443,"reason":"not_allowed"}`+"\n")
 	s.assertNoDecisionReply(conn)
 
-	s.write(conn, string(encodeReady()))
+	s.write(conn, string(encodeReady(true)))
 	s.writeProbeAllow(conn)
 	s.Equal(ServerStats{Events: 1, Invalid: 2}, env.server.Stats())
 	s.waitCounts(env, 0, 1)
@@ -288,7 +304,7 @@ func (s *ServerSuite) TestDecisionsBeforeReadyAreDropped() {
 func (s *ServerSuite) TestReadyDoesNotAuthorizeAnotherConnection() {
 	env := s.start()
 	ready := s.dial(env)
-	s.write(ready, string(encodeReady()))
+	s.write(ready, string(encodeReady(true)))
 	s.writeProbeAllow(ready)
 
 	unready := s.dial(env)
@@ -303,7 +319,7 @@ func (s *ServerSuite) TestReadyDoesNotAuthorizeAnotherConnection() {
 func (s *ServerSuite) TestCurrentProtocolReportsReadyOnce() {
 	env := s.start()
 	conn := s.dial(env)
-	s.write(conn, string(encodeReady())+string(encodeReady()))
+	s.write(conn, string(encodeReady(true))+string(encodeReady(true)))
 	s.writeProbeAllow(conn)
 	select {
 	case <-env.server.Ready():
@@ -316,7 +332,7 @@ func (s *ServerSuite) TestCurrentProtocolReportsReadyOnce() {
 func (s *ServerSuite) TestBadLinesAreCountedAndTheStreamGoesOn() {
 	env := s.start()
 	conn := s.dial(env)
-	s.write(conn, string(encodeReady()))
+	s.write(conn, string(encodeReady(true)))
 	huge := strings.Repeat("a", 5*MaxLine)
 	s.write(conn, "garbage\n")
 	s.write(conn, `{"t":"allow","host":"a.example.com","port":443,"session":"x","seq":1}`+"\n")
@@ -333,7 +349,7 @@ func (s *ServerSuite) TestBadLinesAreCountedAndTheStreamGoesOn() {
 func (s *ServerSuite) TestALineWithoutANewlineIsNeverDelivered() {
 	env := s.start()
 	conn := s.dial(env)
-	s.write(conn, string(encodeReady()))
+	s.write(conn, string(encodeReady(true)))
 	select {
 	case <-env.server.Ready():
 	case <-time.After(waitFor):
@@ -357,7 +373,7 @@ func (s *ServerSuite) TestOnlyMaxConnsReadersRunAtOnce() {
 		conns = append(conns, s.dial(env))
 	}
 	for _, c := range conns {
-		s.write(c, string(encodeReady()))
+		s.write(c, string(encodeReady(true)))
 	}
 	extra := s.dial(env)
 	s.Eventually(func() bool { return env.server.Stats().Refused == 1 }, waitFor, waitTick)
@@ -376,7 +392,7 @@ func probeAllowAck(path string) bool {
 	}
 	defer func() { _ = conn.Close() }()
 	deadline := time.Now().Add(100 * time.Millisecond)
-	raw := append(encodeReady(), testAllowLine...)
+	raw := append(encodeReady(true), testAllowLine...)
 	if err := writeLine(conn, raw, deadline); err != nil {
 		return false
 	}
@@ -390,7 +406,7 @@ func probeAllowAck(path string) bool {
 func (s *ServerSuite) TestStopDeliversWhatWasAlreadySentAndEndsIdleReaders() {
 	env := s.start()
 	conn := s.dial(env)
-	s.write(conn, string(encodeReady()))
+	s.write(conn, string(encodeReady(true)))
 	// A connection still in the accept backlog when Serve stops is never
 	// read, so wait until the server has taken this one.
 	select {
@@ -467,7 +483,7 @@ func (s *ServerSuite) TestAckWaitsForSinkVerdict() {
 			probe := &ackWriteProbe{Conn: local, attempt: make(chan bool, 1), sink: sink}
 			go server.read(probe)
 
-			s.write(peer, string(encodeReady()))
+			s.write(peer, string(encodeReady(true)))
 			s.write(peer, testAllowLine)
 			s.releaseSink(sink, probe.attempt)
 			raw, err := bufio.NewReader(peer).ReadBytes('\n')

@@ -16,13 +16,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const hubReadyLine = `{"t":"ready","proto":1}`
-
 func TestHubWaitsForSessionReadiness(t *testing.T) {
 	hub, dir := NewHub(nil), shortDir(t)
 	a := openHubChannel(t, hub, "a", filepath.Join(dir, "a.sock"))
 	b := openHubChannel(t, hub, "b", filepath.Join(dir, "b.sock"))
-	sendHubReady(t, a.Socket(), hubReadyLine)
+	sendHubReady(t, a.Socket(), readyV2)
 	ctx, cancel := context.WithTimeout(t.Context(), waitFor)
 	defer cancel()
 	require.NoError(t, hub.Wait(ctx, "a"))
@@ -30,7 +28,7 @@ func TestHubWaitsForSessionReadiness(t *testing.T) {
 	unready, stop := context.WithTimeout(ctx, 30*time.Millisecond)
 	defer stop()
 	require.ErrorIs(t, hub.Wait(unready, "b"), context.DeadlineExceeded)
-	sendHubReady(t, b.Socket(), hubReadyLine)
+	sendHubReady(t, b.Socket(), readyV2)
 	require.NoError(t, hub.Wait(ctx, "b"))
 }
 
@@ -40,8 +38,8 @@ func TestHubReportsAVersionMismatchAtOnce(t *testing.T) {
 		sidecar uint64
 		text    string
 	}{
-		"missing": {readyWithoutVersion, 0, "version is missing but this pool speaks version 1"},
-		"wrong":   {readyWrongVersion, 2, "version is 2 but this pool speaks version 1"},
+		"missing": {readyWithoutVersion, 0, "version is missing but this pool speaks version 2"},
+		"old":     {readyV1, 1, "version is 1 but this pool speaks version 2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			hub := NewHub(nil)
@@ -57,18 +55,37 @@ func TestHubReportsAVersionMismatchAtOnce(t *testing.T) {
 			require.ErrorAs(t, err, &mismatch)
 			require.Equal(t, tt.sidecar, mismatch.Sidecar)
 			require.ErrorContains(t, err, tt.text)
+			assertStillWaiting(t, ch.server.Ready())
 		})
 	}
 }
 
-func TestHubOtherInvalidReadyOnlyTimesOut(t *testing.T) {
-	hub := NewHub(nil)
-	ch := openHubChannel(t, hub, "bad", filepath.Join(shortDir(t), "ready.sock"))
-	sendHubReady(t, ch.Socket(), `{"t":"ready","proto":1,"extra":1}`)
-	require.Eventually(t, func() bool { return ch.Stats().Invalid == 1 }, waitFor, waitTick)
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
-	defer cancel()
-	require.ErrorIs(t, hub.Wait(ctx, "bad"), context.DeadlineExceeded)
+func TestHubInvalidReadyTimesOut(t *testing.T) {
+	for name, line := range map[string]string{
+		"malformed":      `{"t":"ready","proto":2,"healthy":true,"extra":1}`,
+		"unhealthy":      readyUnhealthy,
+		"missing health": `{"t":"ready","proto":2}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			hub := NewHub(nil)
+			ch := openHubChannel(t, hub, "bad", filepath.Join(shortDir(t), "ready.sock"))
+			sendHubReady(t, ch.Socket(), line)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+			defer cancel()
+			require.ErrorIs(t, hub.Wait(ctx, "bad"), context.DeadlineExceeded)
+			assertStillWaiting(t, ch.server.Ready())
+			assertStillWaiting(t, ch.server.Mismatch())
+		})
+	}
+}
+
+func assertStillWaiting(t *testing.T, signal <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-signal:
+		t.Fatal("received an unexpected readiness signal")
+	default:
+	}
 }
 
 func TestHubCompatibleReadyAfterAMismatchWins(t *testing.T) {
@@ -76,7 +93,7 @@ func TestHubCompatibleReadyAfterAMismatchWins(t *testing.T) {
 	ch := openHubChannel(t, hub, "swap", filepath.Join(shortDir(t), "ready.sock"))
 	sendHubReady(t, ch.Socket(), readyWrongVersion)
 	require.Eventually(t, func() bool { return ch.Stats().Invalid == 1 }, waitFor, waitTick)
-	sendHubReady(t, ch.Socket(), hubReadyLine)
+	sendHubReady(t, ch.Socket(), readyV2)
 	require.Eventually(t, func() bool {
 		select {
 		case <-ch.server.Ready():
@@ -126,7 +143,7 @@ func TestMismatchErrorIsAFreshCopyPerWaiter(t *testing.T) {
 	first.Sidecar = 99
 	second, ok := srv.mismatchError().(*MismatchError)
 	require.True(t, ok)
-	require.Equal(t, uint64(2), second.Sidecar)
+	require.Equal(t, uint64(3), second.Sidecar)
 }
 
 func TestHubRejectsUnknownSession(t *testing.T) {
@@ -203,7 +220,7 @@ func TestHubWaitRejectsReadyChannelAfterClose(t *testing.T) {
 	ch := openHubChannel(t, hub, "session", filepath.Join(shortDir(t), "ready.sock"))
 	ctx, cancel := context.WithTimeout(t.Context(), waitFor)
 	defer cancel()
-	sendHubReady(t, ch.Socket(), hubReadyLine)
+	sendHubReady(t, ch.Socket(), readyV2)
 	require.NoError(t, hub.Wait(ctx, "session"))
 	require.NoError(t, ch.Close())
 
@@ -246,7 +263,7 @@ func TestHubClosePreservesReplacementSocket(t *testing.T) {
 	require.NoError(t, os.Rename(path, filepath.Join(dir, "moved.sock")))
 	newChannel := openHubChannel(t, hub, "new", path)
 	require.NoError(t, old.Close())
-	sendHubReady(t, newChannel.Socket(), hubReadyLine)
+	sendHubReady(t, newChannel.Socket(), readyV2)
 	ctx, cancel := context.WithTimeout(t.Context(), waitFor)
 	defer cancel()
 	require.NoError(t, hub.Wait(ctx, "new"))
@@ -311,7 +328,7 @@ func TestHubConcurrentSessions(t *testing.T) {
 		t.Run(session, func(t *testing.T) {
 			t.Parallel()
 			ch := openHubChannel(t, hub, session, filepath.Join(dir, session+".sock"))
-			sendHubReady(t, ch.Socket(), hubReadyLine)
+			sendHubReady(t, ch.Socket(), readyV2)
 			ctx, cancel := context.WithTimeout(t.Context(), waitFor)
 			defer cancel()
 			require.NoError(t, hub.Wait(ctx, session))

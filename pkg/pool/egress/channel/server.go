@@ -122,8 +122,7 @@ func Listen(path string) (net.Listener, error) {
 	return ln, nil
 }
 
-// Ready is closed when the sidecar first reports that its proxy is
-// listening.
+// Ready is closed when the sidecar first reports a compatible, healthy ready.
 func (s *Server) Ready() <-chan struct{} { return s.ready }
 
 // Mismatch is closed when a sidecar reports a ready line for another protocol
@@ -263,6 +262,9 @@ func (s *Server) reportMismatch(sidecar uint64) {
 }
 
 func (s *Server) dispatch(raw []byte, ready *bool) []byte {
+	if string(raw) == readyVersionLine {
+		return nil
+	}
 	ev, err := Decode(raw)
 	if version, ok := errors.AsType[versionError](err); ok {
 		s.reportMismatch(version.proto)

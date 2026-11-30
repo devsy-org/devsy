@@ -84,7 +84,7 @@ func (s *SenderSuite) TestInvalidAcksFailClosed() {
 	for name, raw := range map[string]string{
 		"unknown ID":  `{"t":"ack","seq":9,"verdict":"accept"}` + "\n",
 		"extra field": `{"t":"ack","seq":1,"verdict":"accept","extra":true}` + "\n",
-		"wrong kind":  string(encodeReady()),
+		"wrong kind":  string(encodeReady(true)),
 		"oversize":    strings.Repeat("a", MaxLine) + "\n",
 	} {
 		s.Run(name, func() {
@@ -266,6 +266,7 @@ func (s *SenderSuite) connectAckPeer(sender *Sender) ackPeer {
 		_, err := sender.connect(ctx)
 		done <- err
 	}()
+	readPipeReadyVersion(s.T(), peer.read)
 	s.Require().Equal(KindReady, s.readPeer(peer).Kind)
 	s.Require().NoError(<-done)
 	s.Require().True(sender.Healthy())
