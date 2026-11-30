@@ -15,7 +15,10 @@ const POSTHOG_HOST = "https://us.i.posthog.com"
 let client: PostHog | null = null
 let distinctId = ""
 
+// Empty when opted out, so the machine id is never read and the CLI is not
+// handed an identifier.
 export function getAnalyticsDistinctId(): string {
+  if (isTelemetryDisabled()) return ""
   return distinctId || getDistinctId()
 }
 

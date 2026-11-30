@@ -166,10 +166,12 @@ function parseStderrLine(line: string): CliLogLine | undefined {
  * We augment PATH so all spawned CLI processes can find these tools.
  */
 function buildEnv(): NodeJS.ProcessEnv {
-  const baseEnv = {
-    ...process.env,
-    DEVSY_UI: "true",
-    DEVSY_TELEMETRY_DISTINCT_ID: getAnalyticsDistinctId(),
+  const baseEnv: NodeJS.ProcessEnv = { ...process.env, DEVSY_UI: "true" }
+  const distinctId = getAnalyticsDistinctId()
+  if (distinctId) {
+    baseEnv.DEVSY_TELEMETRY_DISTINCT_ID = distinctId
+  } else {
+    delete baseEnv.DEVSY_TELEMETRY_DISTINCT_ID
   }
 
   if (process.platform !== "darwin") return baseEnv

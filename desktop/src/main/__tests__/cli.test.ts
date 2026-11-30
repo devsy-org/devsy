@@ -7,7 +7,10 @@ import { Readable } from "node:stream"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { CliRunner } from "../cli.js"
 
-vi.mock("../analytics.js", () => ({ getAnalyticsDistinctId: () => "test-id" }))
+const analyticsId = vi.hoisted(() => ({ value: "test-id" }))
+vi.mock("../analytics.js", () => ({
+  getAnalyticsDistinctId: () => analyticsId.value,
+}))
 
 type ExecCb = (
   error: Error | null,
@@ -59,7 +62,33 @@ describe("CliRunner", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    analyticsId.value = "test-id"
     cli = new CliRunner("/usr/local/bin/devsy")
+  })
+
+  async function spawnedEnv(): Promise<NodeJS.ProcessEnv> {
+    const mock = vi.mocked(execFile) as unknown as ReturnType<typeof vi.fn>
+    mock.mockImplementation(
+      (_cmd: string, _args: string[], _opts: unknown, callback: ExecCb) =>
+        callback(null, { stdout: "[]", stderr: "" }),
+    )
+    await new CliRunner("/usr/local/bin/devsy").run(["provider", "list"])
+    return mock.mock.calls[0][2].env
+  }
+
+  it("passes the analytics id to the CLI", async () => {
+    expect((await spawnedEnv()).DEVSY_TELEMETRY_DISTINCT_ID).toBe("test-id")
+  })
+
+  it("omits the analytics id, even an inherited one, when opted out", async () => {
+    analyticsId.value = ""
+    vi.stubEnv("DEVSY_TELEMETRY_DISTINCT_ID", "inherited-id")
+    try {
+      const env = await spawnedEnv()
+      expect("DEVSY_TELEMETRY_DISTINCT_ID" in env).toBe(false)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it("passes standard user-local tools ahead of inherited shims on macOS", async () => {
