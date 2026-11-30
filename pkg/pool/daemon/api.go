@@ -19,6 +19,7 @@ const (
 )
 
 type socketAPI struct {
+	store   *session.Store
 	peerUID func(net.Conn) (int64, error)
 }
 
@@ -57,12 +58,12 @@ func (s socketAPI) handle(ctx context.Context, conn net.Conn, _ *engine.Engine) 
 		return
 	}
 	input := bufio.NewReaderSize(conn, maxRequestLine+2)
-	_, err = readRequest(input)
+	req, err := readRequest(input)
 	if err != nil {
 		_ = send(invalidFrame(err.Error()))
 		return
 	}
-	_ = send(invalidFrame("unknown operation"))
+	_ = send(s.query(req))
 }
 
 func socketSender(conn net.Conn, enc *json.Encoder) func(frame) error {

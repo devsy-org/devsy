@@ -56,7 +56,7 @@ func TestReservedRequestEnv(t *testing.T) {
 func TestInvalidRequestEnvNames(t *testing.T) {
 	for name, envName := range map[string]string{
 		"empty":         "",
-		"equals":        "A=B",
+		"equals":        "NAME=value",
 		"leading equal": "=A",
 		"nul":           "A\x00B",
 		"control 0x01":  "A\x01B",
@@ -66,6 +66,10 @@ func TestInvalidRequestEnvNames(t *testing.T) {
 		"space":         "A B",
 		"tab":           "A\tB",
 		"nbsp":          "A\u00a0B",
+		"dot":           "A.B",
+		"dash":          "A-B",
+		"leading digit": "1A",
+		"non-ascii":     "\u00e9t\u00e9",
 	} {
 		t.Run(name, func(t *testing.T) {
 			req := request{Agent: agentCommand{Env: map[string]string{envName: "value"}}}
@@ -76,7 +80,7 @@ func TestInvalidRequestEnvNames(t *testing.T) {
 }
 
 func TestValidRequestEnvNames(t *testing.T) {
-	for _, envName := range []string{"PATH", "A_1", "a.b-c", "_X", "\u00e9t\u00e9"} {
+	for _, envName := range []string{"PATH", "A_1", "a_b", "_X", "x9"} {
 		t.Run(envName, func(t *testing.T) {
 			req := request{Agent: agentCommand{Env: map[string]string{envName: "value"}}}
 			require.NoError(t, req.validateEnv())
