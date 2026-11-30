@@ -174,6 +174,8 @@ func TestAddFeaturesRejectsInvalidDevcontainerAndLeavesItUntouched(t *testing.T)
 		{name: "truncated json", input: `{"image": `},
 		{name: "syntax error", input: `{"image": }`},
 		{name: "top level array", input: `[1]`},
+		{name: "literal null", input: `null`},
+		{name: "null with a comment", input: "// none\nnull\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -207,6 +209,14 @@ func TestAddFeaturesWrapsTheDecodeError(t *testing.T) {
 
 	var typeErr *json.UnmarshalTypeError
 	require.ErrorAs(t, err, &typeErr)
+}
+
+func TestAddFeaturesNamesTheNullConfig(t *testing.T) {
+	root, _ := writeDevcontainer(t, []byte(`null`))
+
+	err := addFeaturesToDevcontainer(root, []string{goFeature})
+
+	require.ErrorContains(t, err, "must be a JSON object, not null")
 }
 
 func TestAddFeaturesReportsReadError(t *testing.T) {
