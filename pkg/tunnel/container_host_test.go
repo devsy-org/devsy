@@ -27,6 +27,11 @@ import (
 
 const hostTunnelStdioFlag = "--stdio"
 
+// hostTunnelTestTimeout only guards against a hang. The emulated shell takes about 200 ms to
+// start the fixture agent, and 10 to 15 times that under heavy load, so a short budget expires
+// before the agent has written its record.
+const hostTunnelTestTimeout = 30 * time.Second
+
 type localHostTunnelClient struct {
 	client.WorkspaceClient
 	path     string
@@ -58,7 +63,7 @@ func TestHostTunnelExecutesLiteralAgentPath(t *testing.T) {
 			writeHostAgent(t, path, "#!/bin/sh\nprintf '%s\\000' \"$0\" \"$@\"\ncat\n")
 			var stdout bytes.Buffer
 			tunnel := NewContainerTunnel(localHostTunnelClient{path: path})
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), hostTunnelTestTimeout)
 			defer cancel()
 			require.NoError(
 				t,
@@ -85,7 +90,7 @@ func TestContainerTunnelPreservesLiteralHostArguments(t *testing.T) {
 				path,
 				"#!/bin/sh\nprintf '%s\\000' \"$0\" \"$@\" > \"$HOST_TUNNEL_RECORD\"\n",
 			)
-			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), hostTunnelTestTimeout)
 			defer cancel()
 			workspace := localHostTunnelClient{
 				path:     path,
@@ -125,6 +130,7 @@ func TestContainerTunnelPreservesLiteralHostArguments(t *testing.T) {
 					args = append(args, "--debug")
 				}
 			}
+			require.NotErrorIs(t, ctx.Err(), context.DeadlineExceeded)
 			got, err := root.ReadFile("arguments")
 			require.NoError(t, err)
 			require.Equal(t, strings.Join(args, "\x00")+"\x00", string(got))

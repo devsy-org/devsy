@@ -174,7 +174,7 @@ func (s *LogoutSuite) TestUnreadableKeychainWarnsAndStillDeletes() {
 	s.Require().NoError(s.cmd.Run(context.Background()))
 
 	s.Equal(1, s.store.deleteCall)
-	s.Contains(s.errOut.String(), "could not read the OS keychain")
+	s.requireKeychainWarningOnce()
 	s.Contains(s.errOut.String(), "could not confirm removal")
 }
 

@@ -214,7 +214,7 @@ func (s *LogoutSuite) TestAReadableLoginIsEndedWhenTheKeychainIsLocked() {
 
 	s.Require().NoError(err)
 	s.Equal([]string{"Bearer " + leakProbe}, s.calls)
-	s.Contains(s.errOut.String(), "could not read the OS keychain")
+	s.requireKeychainWarningOnce()
 	s.Equal(1, s.store.deleteCall)
 }
 
