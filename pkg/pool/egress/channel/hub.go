@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
+	"slices"
 	"sync"
 	"time"
 )
@@ -21,6 +24,7 @@ type Hub struct {
 	logger *slog.Logger
 	mu     sync.Mutex
 	open   map[string]*Channel
+	closed bool
 }
 
 // Channel serves one session's events until Close.
@@ -60,13 +64,17 @@ func WithOnClosed(hook func()) OpenOption {
 // managed by the caller. The session is only used as a registry key.
 // Open before Spawn and Start. If a caller holds a socket lease, use
 // WithOnClosed to release it after cleanup. Close after Reclaim, so no sidecar
-// is left sending to a stopped server.
+// is left sending to a stopped server. A sink that implements io.Closer is
+// closed after the server drains.
 func (h *Hub) Open(session, socketPath string, sink Sink, options ...OpenOption) (*Channel, error) {
 	if session == "" {
 		return nil, errors.New("egress session is empty")
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.closed {
+		return nil, errChannelStopped
+	}
 	if h.open[session] != nil {
 		return nil, errors.New("egress session channel is already open")
 	}
@@ -107,6 +115,20 @@ func (h *Hub) Open(session, socketPath string, sink Sink, options ...OpenOption)
 	return ch, nil
 }
 
+// Close stops remaining event servers and prevents new ones from opening.
+func (h *Hub) Close() error {
+	h.mu.Lock()
+	h.closed = true
+	channels := slices.Collect(maps.Values(h.open))
+	h.mu.Unlock()
+
+	var errs []error
+	for _, ch := range channels {
+		errs = append(errs, ch.Close())
+	}
+	return errors.Join(errs...)
+}
+
 // Wait reports when the registered session receives a compatible ready line.
 // It returns ErrProtocolMismatch at once if the sidecar names another version.
 func (h *Hub) Wait(ctx context.Context, session string) error {
@@ -137,6 +159,9 @@ func (c *Channel) Close() error {
 		c.hub.mu.Unlock()
 		c.cancel()
 		c.closeErr = c.waitForServe()
+		if sink, ok := c.server.sink.(io.Closer); ok {
+			c.closeErr = errors.Join(c.closeErr, sink.Close())
+		}
 		c.hub.mu.Lock()
 		if err := c.removeSocket(); c.closeErr == nil {
 			c.closeErr = err

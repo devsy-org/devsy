@@ -93,6 +93,7 @@ type Config struct {
 // Engine applies state changes to the sessions of one pool.
 type Engine struct {
 	mu           sync.Mutex
+	stopping     bool
 	pool         string
 	store        Store
 	auditor      Auditor

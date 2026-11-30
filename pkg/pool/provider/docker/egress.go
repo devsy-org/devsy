@@ -106,24 +106,32 @@ func validBindPath(path string) bool {
 }
 
 func (p *Provider) checkLocalDaemon(ctx context.Context) error {
+	_, err := LocalEndpoint(ctx, p.docker)
+	return err
+}
+
+// LocalEndpoint resolves the selected Docker endpoint and requires a local
+// Unix socket. A local endpoint alone does not establish where the daemon runs.
+func LocalEndpoint(ctx context.Context, runner Runner) (string, error) {
 	errRemote := errors.New("egress requires a local Docker daemon with a Unix socket")
 	if host := os.Getenv("DOCKER_HOST"); host != "" {
 		if !localHost(host) {
-			return errRemote
+			return "", errRemote
 		}
 		if os.Getenv("DOCKER_CONTEXT") == "" {
-			return nil
+			return host, nil
 		}
 	}
-	raw, err := p.docker.Run(ctx, "context", "inspect",
+	raw, err := runner.Run(ctx, "context", "inspect",
 		"--format", `{{(index .Endpoints "docker").Host}}`)
 	if err != nil {
-		return fmt.Errorf("inspect Docker context for egress: %w", err)
+		return "", fmt.Errorf("inspect Docker context for egress: %w", err)
 	}
-	if !localHost(strings.TrimSpace(string(raw))) {
-		return errRemote
+	endpoint := strings.TrimSpace(string(raw))
+	if !localHost(endpoint) {
+		return "", errRemote
 	}
-	return nil
+	return endpoint, nil
 }
 
 func localHost(host string) bool {
