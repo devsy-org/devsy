@@ -526,23 +526,18 @@ func (w WorkspaceSource) gitSourceType() string {
 func ParseWorkspaceSource(source string) *WorkspaceSource {
 	if after, ok := strings.CutPrefix(source, WorkspaceSourceGit); ok {
 		return parseGitWorkspaceSource(after)
-	} else if after, ok := strings.CutPrefix(source, WorkspaceSourceLocal); ok {
-		after = util.ExpandTilde(after)
-		return &WorkspaceSource{
-			LocalFolder: after,
-		}
-	} else if after, ok := strings.CutPrefix(source, WorkspaceSourceImage); ok {
-		return &WorkspaceSource{
-			Image: after,
-		}
-	} else if after, ok := strings.CutPrefix(source, WorkspaceSourceContainer); ok {
-		return &WorkspaceSource{
-			Container: after,
-		}
-	} else if after, ok := strings.CutPrefix(source, WorkspaceSourceSnapshot); ok {
-		return &WorkspaceSource{
-			Snapshot: after,
-		}
+	}
+	if after, ok := strings.CutPrefix(source, WorkspaceSourceLocal); ok {
+		return &WorkspaceSource{LocalFolder: util.ExpandTilde(after)}
+	}
+	if after, ok := strings.CutPrefix(source, WorkspaceSourceImage); ok {
+		return &WorkspaceSource{Image: after}
+	}
+	if after, ok := strings.CutPrefix(source, WorkspaceSourceContainer); ok {
+		return &WorkspaceSource{Container: after}
+	}
+	if after, ok := strings.CutPrefix(source, WorkspaceSourceSnapshot); ok {
+		return &WorkspaceSource{Snapshot: after}
 	}
 
 	return nil
