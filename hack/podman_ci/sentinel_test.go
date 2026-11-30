@@ -274,7 +274,7 @@ func TestCollectDescendantsSkipsReusedAndUnknownParents(t *testing.T) {
 		300: base,                 // unrelated
 	}
 	snapshot := []snapProc{
-		{PID: 100, ParentPID: 4, Name: "root.exe"},
+		{PID: 100, ParentPID: 4, Name: rootExeName},
 		{PID: 101, ParentPID: 100, Name: "child.exe"},
 		{PID: 102, ParentPID: 101, Name: "grandchild.exe"},
 		{PID: 200, ParentPID: 100, Name: "reused.exe"},
@@ -282,12 +282,8 @@ func TestCollectDescendantsSkipsReusedAndUnknownParents(t *testing.T) {
 		{PID: 400, ParentPID: 101, Name: "unreadable.exe"},
 		{PID: 101, ParentPID: 102, Name: "cycle.exe"},
 	}
-	started := func(pid int) (time.Time, bool) {
-		at, ok := starts[pid]
-		return at, ok
-	}
 
-	got := collectDescendants(100, snapshot, started)
+	got := collectDescendants(100, snapshot, identityFrom(snapshot, starts))
 
 	var pids []int
 	for _, p := range got {
@@ -359,15 +355,15 @@ func TestSentinelCommandRefusesToRunOutsideWindowsActions(t *testing.T) {
 
 func TestCollectDescendantsSkipsSystemPIDs(t *testing.T) {
 	base := time.Unix(1000, 0)
-	started := func(int) (time.Time, bool) { return base, true }
 	snapshot := []snapProc{
-		{PID: 100, ParentPID: 50, Name: "root.exe"},
+		{PID: 100, ParentPID: 50, Name: rootExeName},
 		{PID: 4, ParentPID: 100, Name: "System"},
 		{PID: 0, ParentPID: 100, Name: "Idle"},
 		{PID: 101, ParentPID: 100, Name: "child.exe"},
 	}
+	starts := map[int]time.Time{100: base, 4: base, 0: base, 101: base}
 
-	got := collectDescendants(100, snapshot, started)
+	got := collectDescendants(100, snapshot, identityFrom(snapshot, starts))
 
 	var pids []int
 	for _, p := range got {
@@ -377,3 +373,55 @@ func TestCollectDescendantsSkipsSystemPIDs(t *testing.T) {
 		t.Fatalf("descendants = %v, want %v", pids, want)
 	}
 }
+
+// identityFrom answers like open handles would: the first snapshot row for a
+// pid names its real parent.
+func identityFrom(
+	snapshot []snapProc,
+	starts map[int]time.Time,
+) func(int) (procIdentity, bool) {
+	parents := map[int]int{}
+	for _, p := range snapshot {
+		if _, seen := parents[p.PID]; !seen {
+			parents[p.PID] = p.ParentPID
+		}
+	}
+	return func(pid int) (procIdentity, bool) {
+		at, ok := starts[pid]
+		return procIdentity{Start: at, Parent: parents[pid]}, ok
+	}
+}
+
+func TestCollectDescendantsSkipsAPidReusedAfterTheSnapshot(t *testing.T) {
+	base := time.Unix(1000, 0)
+	snapshot := []snapProc{
+		{PID: 100, ParentPID: 50, Name: rootExeName},
+		{PID: 200, ParentPID: 100, Name: "exited-child.exe"},
+		{PID: 201, ParentPID: 100, Name: "live-child.exe"},
+	}
+	starts := map[int]time.Time{
+		100: base,
+		200: base.Add(time.Minute), // newer than the root, so the start check passes
+		201: base.Add(time.Second),
+	}
+	identify := identityFrom(snapshot, starts)
+	reused := func(pid int) (procIdentity, bool) {
+		id, ok := identify(pid)
+		if pid == 200 {
+			id.Parent = 777 // an unrelated process took the pid after the snapshot
+		}
+		return id, ok
+	}
+
+	got := collectDescendants(100, snapshot, reused)
+
+	var pids []int
+	for _, p := range got {
+		pids = append(pids, p.PID)
+	}
+	if want := []int{100, 201}; !slices.Equal(pids, want) {
+		t.Fatalf("descendants = %v, want %v", pids, want)
+	}
+}
+
+const rootExeName = "root.exe"

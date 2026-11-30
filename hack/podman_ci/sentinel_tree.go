@@ -2,6 +2,12 @@ package main
 
 import "time"
 
+// procIdentity is what an open process handle reports about its process.
+type procIdentity struct {
+	Start  time.Time
+	Parent int
+}
+
 // snapProc is one row of a process snapshot.
 type snapProc struct {
 	PID       int
@@ -10,13 +16,14 @@ type snapProc struct {
 }
 
 // collectDescendants returns root and every process below it, parents first.
-// A child counts only when it started no earlier than its parent, so a parent
-// id that Windows reused for an unrelated process never pulls that process
-// in. Processes whose start time cannot be read are left out.
+// identify reads a process through an open handle. A child counts only when
+// its handle reports the parent id the snapshot gave it and a start no earlier
+// than its parent, so an id that Windows reused between the snapshot and the
+// open never pulls an unrelated process in. Unreadable processes are left out.
 func collectDescendants(
 	root int,
 	snapshot []snapProc,
-	started func(pid int) (time.Time, bool),
+	identify func(pid int) (procIdentity, bool),
 ) []procEntry {
 	children := map[int][]snapProc{}
 	names := map[int]string{}
@@ -28,12 +35,12 @@ func collectDescendants(
 	seen := map[int]bool{root: true}
 	for next := 0; next < len(found); next++ {
 		parent := found[next].PID
-		parentStart, ok := started(parent)
+		parentID, ok := identify(parent)
 		if !ok {
 			continue
 		}
 		for _, child := range children[parent] {
-			if seen[child.PID] || !belongsTo(child, parentStart, started) {
+			if seen[child.PID] || !belongsTo(child, parentID.Start, identify) {
 				continue
 			}
 			seen[child.PID] = true
@@ -43,16 +50,16 @@ func collectDescendants(
 	return found
 }
 
-// belongsTo reports whether child is a real descendant: not a system process
-// and not started before its parent, which would mean the parent id was reused.
+// belongsTo reports whether child is a real descendant: not a system process,
+// still owned by the parent the snapshot named, and not started before it.
 func belongsTo(
 	child snapProc,
 	parentStart time.Time,
-	started func(pid int) (time.Time, bool),
+	identify func(pid int) (procIdentity, bool),
 ) bool {
 	if child.PID < lowestUserPID {
 		return false
 	}
-	childStart, known := started(child.PID)
-	return known && !childStart.Before(parentStart)
+	id, known := identify(child.PID)
+	return known && id.Parent == child.ParentPID && !id.Start.Before(parentStart)
 }

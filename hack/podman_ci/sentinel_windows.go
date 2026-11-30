@@ -62,7 +62,7 @@ func (h *windowsSentinelHost) WaitForExit(pid int, timeout time.Duration) (bool,
 }
 
 func (h *windowsSentinelHost) Descendants(root int) []procEntry {
-	return collectDescendants(root, snapshotProcesses(), h.startTime)
+	return collectDescendants(root, snapshotProcesses(), h.identify)
 }
 
 // Kill terminates through the handle opened while the tree was collected, so
@@ -93,16 +93,30 @@ func snapshotProcesses() []snapProc {
 	return rows
 }
 
-func (h *windowsSentinelHost) startTime(pid int) (time.Time, bool) {
+func (h *windowsSentinelHost) identify(pid int) (procIdentity, bool) {
 	handle, err := h.open(pid)
 	if err != nil {
-		return time.Time{}, false
+		return procIdentity{}, false
 	}
 	var created, exited, kernel, user windows.Filetime
 	if err := windows.GetProcessTimes(handle, &created, &exited, &kernel, &user); err != nil {
-		return time.Time{}, false
+		return procIdentity{}, false
 	}
-	return time.Unix(0, created.Nanoseconds()), true
+	var info windows.PROCESS_BASIC_INFORMATION
+	err = windows.NtQueryInformationProcess(
+		handle,
+		windows.ProcessBasicInformation,
+		unsafe.Pointer(&info),
+		uint32(unsafe.Sizeof(info)),
+		nil,
+	)
+	if err != nil {
+		return procIdentity{}, false
+	}
+	return procIdentity{
+		Start:  time.Unix(0, created.Nanoseconds()),
+		Parent: int(info.InheritedFromUniqueProcessId),
+	}, true
 }
 
 // startSentinel runs the sentinel detached from this step and from its job
