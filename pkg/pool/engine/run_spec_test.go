@@ -221,6 +221,30 @@ func (s *EngineSuite) TestRunWithSpecRejectsZeroBeforeAdmission() {
 	s.Empty(f.channels.log)
 }
 
+func (s *EngineSuite) TestRunWithSpecRefusesNilJobBeforeAdmission() {
+	f := s.setupRun()
+	dir := s.T().TempDir()
+	req := specbuild.Request{
+		WorkspaceRoot: dir, SourceDir: dir, Home: s.T().TempDir(),
+		DevcontainerPath: runConfigName,
+		Egress:           &provider.EgressSpec{Image: sidecarImage},
+	}
+	data := []byte(`{"image":"base:test"}`)
+	s.Require().NoError(os.WriteFile(filepath.Join(dir, req.DevcontainerPath), data, 0o600))
+	built, err := specbuild.Prepare(s.T().Context(), req, testImageResolver(resolvedRunImage))
+	s.Require().NoError(err)
+	s.NotPanics(func() {
+		_, err = f.eng.RunWithSpec(s.T().Context(), runKey, nil, built)
+	})
+	s.Require().ErrorContains(err, "requires channels")
+	sessions, err := s.store.List()
+	s.Require().NoError(err)
+	s.Empty(sessions)
+	s.Empty(s.events())
+	s.Empty(f.channels.log)
+	s.Empty(f.provider.spec)
+}
+
 type testImageResolver string
 
 func (r testImageResolver) Resolve(

@@ -20,9 +20,6 @@ func (e *Engine) RunWithSpec(
 	if !ok {
 		return session.Admission{}, errors.New("run requires a prepared spawn spec")
 	}
-	wrapped := func(ctx context.Context, id string) (JobResult, error) {
-		return JobResult{}, job(ctx, id)
-	}
 	opts := runOptions{spec: func(session.Session) provider.Spec { return spec }}
-	return e.runObserved(ctx, key, wrapped, opts)
+	return e.runObserved(ctx, key, resultJob(job), opts)
 }

@@ -42,12 +42,20 @@ type SessionChannel interface {
 func (e *Engine) Run(
 	ctx context.Context, key string, job func(context.Context, string) error,
 ) (session.Admission, error) {
+	return e.RunWithResult(ctx, key, resultJob(job))
+}
+
+// resultJob adapts a job without a result. A nil job stays nil so the run
+// refuses it before admission.
+func resultJob(
+	job func(context.Context, string) error,
+) func(context.Context, string) (JobResult, error) {
 	if job == nil {
-		return e.RunWithResult(ctx, key, nil)
+		return nil
 	}
-	return e.RunWithResult(ctx, key, func(ctx context.Context, id string) (JobResult, error) {
+	return func(ctx context.Context, id string) (JobResult, error) {
 		return JobResult{}, job(ctx, id)
-	})
+	}
 }
 
 // JobResult is the exit status of an executed job.
@@ -89,11 +97,6 @@ func (e *Engine) RunObserved(
 type runOptions struct {
 	observe RunObserver
 	spec    spawnSpec
-}
-
-type runPlan struct {
-	observe RunObserver
-	spec    provider.Spec
 }
 
 func (e *Engine) runObserved(
@@ -191,8 +194,7 @@ func (e *Engine) startRunLocked(
 		return start, err
 	}
 	e.openChannels[cur.ID] = ch
-	plan := runPlan{observe: observe, spec: opts.spec(cur)}
-	start.admission.Session, err = e.startWorkspaceWithin(ctx, cur, ch, plan)
+	start.admission.Session, err = e.startWorkspaceWithin(ctx, cur, ch, opts)
 	return start, err
 }
 
@@ -238,14 +240,14 @@ func (e *Engine) requireFirstInQueue(admitted session.Session) error {
 }
 
 func (e *Engine) startWorkspaceWithin(
-	ctx context.Context, cur session.Session, ch SessionChannel, plan runPlan,
+	ctx context.Context, cur session.Session, ch SessionChannel, run runOptions,
 ) (session.Session, error) {
 	if e.spawnTimeout <= 0 {
-		return e.startWorkspace(ctx, cur, ch, plan)
+		return e.startWorkspace(ctx, cur, ch, run)
 	}
 	startCtx, cancel := context.WithTimeoutCause(ctx, e.spawnTimeout, ErrSpawnTimeout)
 	defer cancel()
-	cur, err := e.startWorkspace(startCtx, cur, ch, plan)
+	cur, err := e.startWorkspace(startCtx, cur, ch, run)
 	if err != nil && errors.Is(context.Cause(startCtx), ErrSpawnTimeout) {
 		return cur, ErrSpawnTimeout
 	}
@@ -253,9 +255,9 @@ func (e *Engine) startWorkspaceWithin(
 }
 
 func (e *Engine) startWorkspace(
-	ctx context.Context, cur session.Session, ch SessionChannel, plan runPlan,
+	ctx context.Context, cur session.Session, ch SessionChannel, run runOptions,
 ) (session.Session, error) {
-	spec, observe := plan.spec, plan.observe
+	spec, observe := run.spec(cur), run.observe
 	if spec.Egress == nil || ch == nil || ch.Socket() == "" {
 		return cur, provider.ErrEnforcerUnavailable
 	}
