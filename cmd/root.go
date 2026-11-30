@@ -107,8 +107,19 @@ func logOutputFromArgs(args []string) string {
 	return ""
 }
 
-func defaultLogLevel(globalFlags *flags.GlobalFlags) string {
-	devsyConfig, err := config.LoadConfig(globalFlags.Context, globalFlags.Provider)
+func rootPathManager(target *cobra.Command, home string) config.PathManager {
+	if target.Name() == "up" && topLevelCommand(target) == "pool" {
+		return config.NewReadOnlyPathManagerForHome(home)
+	}
+	return config.DefaultPathManager()
+}
+
+func defaultLogLevel(pm config.PathManager, globalFlags *flags.GlobalFlags) string {
+	devsyConfig, err := config.LoadConfigWithPathManager(
+		pm,
+		globalFlags.Context,
+		globalFlags.Provider,
+	)
 	if err != nil {
 		return log.DefaultLevel
 	}
@@ -184,7 +195,8 @@ func run() (code int) {
 	}
 
 	err := rootCmd.Execute()
-	if devsyConfig, cfgErr := config.LoadConfig(
+	if devsyConfig, cfgErr := config.LoadConfigWithPathManager(
+		rootPathManager(target, globalFlags.DevsyHome),
 		globalFlags.Context,
 		globalFlags.Provider,
 	); cfgErr == nil {
@@ -242,11 +254,14 @@ func configureOutput(
 		}
 	}
 	log.Init(log.Config{
-		Verbosity:    globalFlags.Verbosity,
-		Quiet:        globalFlags.Quiet,
-		Debug:        globalFlags.Debug,
-		Level:        globalFlags.LogLevel,
-		DefaultLevel: defaultLogLevel(globalFlags),
+		Verbosity: globalFlags.Verbosity,
+		Quiet:     globalFlags.Quiet,
+		Debug:     globalFlags.Debug,
+		Level:     globalFlags.LogLevel,
+		DefaultLevel: defaultLogLevel(
+			rootPathManager(resolveTarget(rootCmd), globalFlags.DevsyHome),
+			globalFlags,
+		),
 		VerbositySet: rootCmd.PersistentFlags().Changed(names.Verbose),
 		Format:       format,
 		Redactor:     secrets.NewEnvironmentRedactor(os.Environ()),
@@ -464,7 +479,8 @@ func rootPreRun(
 	if globalFlags.DevsyHome != "" {
 		_ = os.Setenv(config.EnvHome, globalFlags.DevsyHome)
 	}
-	if err := checkPendingContextDeletion(cobraCmd); err != nil {
+	pm := rootPathManager(cobraCmd, globalFlags.DevsyHome)
+	if err := checkPendingContextDeletion(cobraCmd, pm); err != nil {
 		return err
 	}
 	cobraCmd.SilenceUsage = true
@@ -474,14 +490,18 @@ func rootPreRun(
 		Quiet:        globalFlags.Quiet,
 		Debug:        globalFlags.Debug,
 		Level:        globalFlags.LogLevel,
-		DefaultLevel: defaultLogLevel(globalFlags),
+		DefaultLevel: defaultLogLevel(pm, globalFlags),
 		VerbositySet: persistentFlags.Changed(names.Verbose),
 		Format:       resolveLogFormat(cobraCmd, globalFlags.LogOutput),
 		Redactor:     secrets.NewEnvironmentRedactor(os.Environ()),
 	})
 	klog.SetLogger(logr.New(log.LogrSink()))
 
-	devsyConfig, err := config.LoadConfig(globalFlags.Context, globalFlags.Provider)
+	devsyConfig, err := config.LoadConfigWithPathManager(
+		pm,
+		globalFlags.Context,
+		globalFlags.Provider,
+	)
 	if err == nil {
 		current := telemetry.FromContext(cobraCmd.Context())
 		cobraCmd.SetContext(telemetry.WithCollector(
@@ -496,14 +516,14 @@ func rootPreRun(
 // resumed, because its stores are only partially cleaned. It reads only
 // recovery metadata; the matching delete command validates and resumes under
 // the config lock.
-func checkPendingContextDeletion(cobraCmd *cobra.Command) error {
+func checkPendingContextDeletion(cobraCmd *cobra.Command, pm config.PathManager) error {
 	parent := cobraCmd.Parent()
 	isContextDelete := cobraCmd.Name() == "delete" && parent != nil &&
 		parent.Name() == "context"
 	if isContextDelete {
 		return nil
 	}
-	return config.CheckPendingContextDeletion()
+	return config.CheckPendingContextDeletionWithPathManager(pm)
 }
 
 func resolveLogFormat(cobraCmd *cobra.Command, logFormat string) string {
