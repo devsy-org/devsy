@@ -509,6 +509,41 @@ func TestVolumeFlagPreservesRawSource(t *testing.T) {
 	}})
 }
 
+func TestBindParentSegments(t *testing.T) {
+	t.Parallel()
+	const src = "/tmp/p/link/../alias"
+	s := volArgs("-v", src+":/host")
+	s.ResolvePath = func(p string) (string, error) {
+		if p == src {
+			return "/tmp/alias", nil
+		}
+		return "", fs.ErrNotExist
+	}
+	runCases(t, []checkCase{
+		{name: "symlink before parent", s: s, reason: ReasonMount, field: fieldArg0},
+		{
+			name:   "backslash parent",
+			s:      bind(`/tmp\p\..\alias`),
+			reason: ReasonMount,
+			field:  fieldMount0,
+		},
+		{
+			name:   "nested parents",
+			s:      bind("/home/u/../.."),
+			reason: ReasonDockerSocket,
+			field:  fieldMount0,
+		},
+		{name: "run parent", s: bind("/run/.."), reason: ReasonDockerSocket, field: fieldMount0},
+		{
+			name:   "leading root parent",
+			s:      bind("/.."),
+			reason: ReasonDockerSocket,
+			field:  fieldMount0,
+		},
+		{name: "dot-dot within segment", s: bind("/home/u/project..old")},
+	})
+}
+
 func TestResolvePath(t *testing.T) {
 	t.Parallel()
 	resolver := func(m map[string]string, err error) func(string) (string, error) {

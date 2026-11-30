@@ -77,7 +77,7 @@ func (c *collector) hostPath(src, field string) {
 		c.add(ReasonMount, field)
 	case exposesDaemon(src):
 		c.add(ReasonDockerSocket, field)
-	case strings.HasPrefix(src, "."):
+	case strings.HasPrefix(src, ".") || hasParentSegment(src):
 		c.add(ReasonMount, field)
 	case c.resolve != nil && strings.HasPrefix(src, "/"):
 		c.resolved(src, field)
@@ -87,6 +87,12 @@ func (c *collector) hostPath(src, field string) {
 func unsafeSourceText(src string) bool {
 	return src != strings.TrimSpace(src) || strings.ContainsFunc(src, unicode.IsControl) ||
 		strings.ContainsAny(src, "$`") || strings.HasPrefix(src, "~")
+}
+
+// Docker and EvalSymlinks disagree on when to clean parent segments.
+func hasParentSegment(src string) bool {
+	segments := strings.Split(strings.ReplaceAll(src, `\`, "/"), "/")
+	return slices.Contains(segments, "..")
 }
 
 func (c *collector) resolved(src, field string) {
