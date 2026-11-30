@@ -94,28 +94,40 @@ func forwardExecWindowChanges(
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case _, ok := <-windowChanges:
-				if !ok {
-					return
-				}
-				if ctx.Err() != nil {
-					return
-				}
-				width, height, err := getSize()
-				if err == nil {
-					_ = windowChange(height, width)
-				}
-			}
-		}
+		runExecWindowForwarder(ctx, windowChanges, getSize, windowChange)
 	}()
 
 	var stopOnce sync.Once
 	return func() {
 		stopOnce.Do(cancel)
 		<-done
+	}
+}
+
+func runExecWindowForwarder(
+	ctx context.Context,
+	windowChanges <-chan os.Signal,
+	getSize func() (width, height int, err error),
+	windowChange func(height, width int) error,
+) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case _, ok := <-windowChanges:
+			if !ok || ctx.Err() != nil {
+				return
+			}
+			forwardCurrentExecSize(getSize, windowChange)
+		}
+	}
+}
+
+func forwardCurrentExecSize(
+	getSize func() (width, height int, err error),
+	windowChange func(height, width int) error,
+) {
+	if width, height, err := getSize(); err == nil {
+		_ = windowChange(height, width)
 	}
 }
