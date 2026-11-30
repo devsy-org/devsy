@@ -48,7 +48,7 @@ func (f *Fake) Exec(
 		if err := f.checkExecWorkspace(pool, id); err != nil {
 			return err
 		}
-		f.execInput = append(f.execInput, slices.Clone(req.Stdin))
+		f.execInput = append(f.execInput, slices.Concat(req.Stdin))
 		runCtx, cancel := context.WithTimeout(ctx, provider.ClampExecTimeout(req.Timeout))
 		defer cancel()
 		var err error

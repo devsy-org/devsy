@@ -26,6 +26,21 @@ const (
 	EndPoolRestart EndReason = "pool_restart"
 )
 
+// ReplayExitCode maps a recorded end to its client exit status.
+func ReplayExitCode(s session.Session) int {
+	if s.ExitCode != nil {
+		return *s.ExitCode
+	}
+	switch EndReason(s.EndReason) {
+	case EndJobTimeout:
+		return 124
+	case EndInterrupted:
+		return 130
+	default:
+		return 1
+	}
+}
+
 func (r EndReason) valid() bool {
 	switch r {
 	case EndCompleted, EndFailed, EndIdle, EndTTL, EndJobTimeout, EndInterrupted, EndPoolRestart:
