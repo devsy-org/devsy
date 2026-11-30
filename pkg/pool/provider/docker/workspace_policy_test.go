@@ -332,6 +332,7 @@ func TestWorkspacePolicyChecksDeclaredProxyVariants(t *testing.T) {
 
 func goodWorkspacePolicy() (container.InspectResponse, workspacePolicy) {
 	spec := provider.Spec{Pool: "example", Session: "p-example-abcdefghij"}
+	l := spec.Limits.WithDefaults()
 	n := netInfo{ID: egressTestNetwork, Name: resourcePrefix + spec.Session}
 	addr := netip.MustParseAddr("10.0.0.2")
 	image := &container.Config{
@@ -353,6 +354,10 @@ func goodWorkspacePolicy() (container.InspectResponse, workspacePolicy) {
 			HostConfig: &container.HostConfig{
 				NetworkMode: container.NetworkMode(n.ID), CapDrop: []string{"CAP_NET_RAW"},
 				SecurityOpt: []string{noPrivileges}, IpcMode: "private", CgroupnsMode: "private",
+				Resources: container.Resources{
+					Memory: l.MemoryBytes, MemorySwap: l.MemoryBytes,
+					PidsLimit: &l.Pids, NanoCPUs: l.NanoCPUs,
+				},
 			},
 		},
 		NetworkSettings: &container.NetworkSettings{
