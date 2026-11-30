@@ -13,6 +13,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/config"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/ide/opener"
+	"github.com/devsy-org/devsy/pkg/output"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/status"
 	"github.com/devsy-org/devsy/pkg/task"
@@ -198,6 +199,52 @@ func TestRunWorkspaceReturnsFinalizeErrorWithoutSucceedingTask(t *testing.T) {
 	require.ErrorContains(t, err, "not-a-directory")
 	state, getErr := store.Get(cmd.taskID)
 	require.NoError(t, getErr)
+	require.NotEqual(t, task.StatusSucceeded, state.Status)
+}
+
+func TestRunWorkspaceRejectsInteractiveDaemonRouteBeforeAnySideEffect(t *testing.T) {
+	cmd, store := newRunWorkspaceCmd(t)
+	cmd.InteractivePostStart = true
+	stale := &provider.LifecycleTerminalRequest{Nonce: "stale"}
+	cmd.LifecycleTerminal = stale
+	client := newDaemonRunClient(t)
+	before, err := store.Get(cmd.taskID)
+	require.NoError(t, err)
+
+	err = cmd.runWorkspace(context.Background(), testConfig(), client)
+
+	require.EqualError(
+		t,
+		err,
+		"--interactive-post-start is unsupported with daemon workspaces",
+	)
+	require.Same(t, stale, cmd.LifecycleTerminal, "the terminal request is left alone")
+	require.Nil(t, cmd.statusReporter, "no status reporter is configured")
+	require.Empty(t, client.upOptions, "up never starts")
+	after, err := store.Get(cmd.taskID)
+	require.NoError(t, err)
+	require.Empty(t, after.WorkspaceID, "the task is not bound to the workspace")
+	require.Equal(t, before.Status, after.Status)
+}
+
+func TestRunWorkspaceReturnsInvalidResultFormatError(t *testing.T) {
+	t.Setenv("DEVSY_UI", "")
+	cmd, store := newRunWorkspaceCmd(t)
+	cmd.ResultFormat = "unknown-format"
+	client := newDaemonRunClient(t)
+	wantErr := func() string {
+		_, err := output.ResolveMode(cmd.ResultFormat)
+		require.Error(t, err)
+		return err.Error()
+	}()
+
+	err := cmd.runWorkspace(context.Background(), testConfig(), client)
+
+	require.EqualError(t, err, wantErr)
+	require.Empty(t, client.upOptions, "up never starts")
+	state, getErr := store.Get(cmd.taskID)
+	require.NoError(t, getErr)
+	require.Empty(t, state.WorkspaceID, "the task is not bound to the workspace")
 	require.NotEqual(t, task.StatusSucceeded, state.Status)
 }
 
