@@ -10,12 +10,14 @@ import (
 )
 
 const (
+	hostIDFile  = "host-id"
 	knownHostID = "h_01ARZ3NDEKTSV4RRFFQ69G5FAV"
 	readBit     = os.FileMode(0o400)
+	untouched   = "the linked tree must stay untouched"
 )
 
 func (s *StoreSuite) TestHostIDMissingFileIsCreatedAndNotReportedAsRepaired() {
-	path := filepath.Join(s.T().TempDir(), "host-id")
+	path := filepath.Join(s.T().TempDir(), hostIDFile)
 
 	id, repaired, err := loadOrCreateHostID(path)
 
@@ -28,7 +30,7 @@ func (s *StoreSuite) TestHostIDMissingFileIsCreatedAndNotReportedAsRepaired() {
 }
 
 func (s *StoreSuite) TestHostIDExistingIDIsReturnedWithoutRepair() {
-	path := filepath.Join(s.T().TempDir(), "host-id")
+	path := filepath.Join(s.T().TempDir(), hostIDFile)
 	s.Require().NoError(os.WriteFile(path, []byte(knownHostID+"\n"), fileMode))
 
 	id, repaired, err := loadOrCreateHostID(path)
@@ -40,7 +42,7 @@ func (s *StoreSuite) TestHostIDExistingIDIsReturnedWithoutRepair() {
 
 func (s *StoreSuite) TestHostIDExistingIDIsNotReturnedWhenItsDirectoryCannotBeSynced() {
 	dir := s.T().TempDir()
-	path := filepath.Join(dir, "host-id")
+	path := filepath.Join(dir, hostIDFile)
 	s.Require().NoError(os.WriteFile(path, []byte(knownHostID+"\n"), fileMode))
 	calls := failSyncOnce(s.T())
 
@@ -58,7 +60,7 @@ func (s *StoreSuite) TestHostIDExistingIDIsNotReturnedWhenItsDirectoryCannotBeSy
 
 func (s *StoreSuite) TestHostIDRepairPublishFailureKeepsThePartialFileAndLeavesNoTemporaryFile() {
 	dir := s.T().TempDir()
-	path := filepath.Join(dir, "host-id")
+	path := filepath.Join(dir, hostIDFile)
 	s.Require().NoError(os.WriteFile(path, []byte("h_01ARZ"), fileMode))
 	orig := renameFunc
 	s.T().Cleanup(func() { renameFunc = orig })
@@ -74,14 +76,14 @@ func (s *StoreSuite) TestHostIDRepairPublishFailureKeepsThePartialFileAndLeavesN
 	s.Require().NoError(readErr)
 	s.Equal("h_01ARZ", string(data))
 	names := dirNames(s, dir)
-	s.ElementsMatch([]string{"host-id", "host-id" + hostIDLockSuffix}, names)
+	s.ElementsMatch([]string{hostIDFile, hostIDFile + hostIDLockSuffix}, names)
 }
 
 func (s *StoreSuite) TestHostIDUnreadableFileIsAnErrorAndStaysUntouched() {
 	if os.Geteuid() == 0 {
 		s.T().Skip("root can read any file")
 	}
-	path := filepath.Join(s.T().TempDir(), "host-id")
+	path := filepath.Join(s.T().TempDir(), hostIDFile)
 	s.Require().NoError(os.WriteFile(path, []byte(knownHostID+"\n"), fileMode))
 	s.Require().NoError(os.Chmod(path, 0o000))
 	s.T().Cleanup(func() { _ = os.Chmod(path, fileMode) })
@@ -121,10 +123,10 @@ func (s *StoreSuite) TestCheckRegularOutcomes() {
 func (s *StoreSuite) linkedParentDotDot() (root, path string) {
 	root = s.T().TempDir()
 	s.Require().NoError(os.MkdirAll(filepath.Join(root, "real", "sub"), dirMode))
-	s.Require().NoError(os.Mkdir(filepath.Join(root, "real", "host-id"), dirMode))
+	s.Require().NoError(os.Mkdir(filepath.Join(root, "real", hostIDFile), dirMode))
 	s.Require().NoError(os.Symlink(filepath.Join(root, "real", "sub"), filepath.Join(root, "link")))
 	sep := string(filepath.Separator)
-	return root, root + sep + "link" + sep + ".." + sep + "host-id"
+	return root, root + sep + "link" + sep + ".." + sep + hostIDFile
 }
 
 func (s *StoreSuite) TestCheckRegularResolvesDotDotAfterASymlinkLikeTheOS() {
@@ -144,14 +146,66 @@ func (s *StoreSuite) TestCheckRegularDoesNotNeedToReadTheDirectory() {
 	s.NoError(checkRegular(filepath.Join(dir, "missing")))
 }
 
-func (s *StoreSuite) TestHostIDResolvesDotDotAfterASymlinkLikeTheOS() {
+func (s *StoreSuite) TestHostIDChecksAndPublishesAtTheCleanedPath() {
 	root, path := s.linkedParentDotDot()
+	realBefore := dirNames(s, filepath.Join(root, "real"))
+	subBefore := dirNames(s, filepath.Join(root, "real", "sub"))
+
+	id, err := LoadOrCreateHostID(path)
+
+	s.Require().NoError(err)
+	s.Regexp(hostIDPattern, id)
+	data, readErr := os.ReadFile(filepath.Clean(filepath.Join(root, hostIDFile)))
+	s.Require().NoError(readErr)
+	s.Equal(id+"\n", string(data))
+	s.FileExists(filepath.Join(root, "host-id"+hostIDLockSuffix))
+	s.Equal(realBefore, dirNames(s, filepath.Join(root, "real")), untouched)
+	s.Equal(subBefore, dirNames(s, filepath.Join(root, "real", "sub")), untouched)
+	again, err := LoadOrCreateHostID(path)
+	s.Require().NoError(err)
+	s.Equal(id, again)
+}
+
+func (s *StoreSuite) TestHostIDRefusesAPathThatNamesNoFileWithoutCreatingALock() {
+	dir := s.T().TempDir()
+	s.T().Chdir(dir)
+	sep := string(filepath.Separator)
+
+	paths := []string{
+		"", ".", "..", "sub" + sep + "..", "missing" + sep + ".",
+		"subdir" + sep, dir + sep, sep + "..",
+	}
+	for _, path := range paths {
+		_, err := LoadOrCreateHostID(path)
+
+		s.ErrorIs(err, errHostIDNotAFile, "%q", path)
+	}
+	s.Empty(dirNames(s, dir), "no lock file may be created")
+	s.NoFileExists(dir + hostIDLockSuffix)
+}
+
+func (s *StoreSuite) TestHostIDRefusesALockNameWithoutCreatingALockFile() {
+	dir := s.T().TempDir()
+
+	for _, name := range []string{"host-id" + hostIDLockSuffix, hostIDLockSuffix} {
+		_, err := LoadOrCreateHostID(filepath.Join(dir, name))
+
+		s.ErrorIs(err, errReservedHostIDName, name)
+	}
+	s.Empty(dirNames(s, dir), "no lock file may be created")
+}
+
+func (s *StoreSuite) TestHostIDRefusesAnEntryAtTheCleanedPathNotTheLinkedOne() {
+	root, path := s.linkedParentDotDot()
+	s.Require().NoError(os.Mkdir(filepath.Join(root, hostIDFile), dirMode))
+	realBefore := dirNames(s, filepath.Join(root, "real"))
+	subBefore := dirNames(s, filepath.Join(root, "real", "sub"))
 
 	_, err := LoadOrCreateHostID(path)
 
-	s.ErrorContains(err, "not a regular file")
-	_, statErr := os.Lstat(filepath.Join(root, "host-id"))
-	s.ErrorIs(statErr, fs.ErrNotExist, "nothing may be published at the cleaned path")
+	s.ErrorContains(err, "not a regular file: "+filepath.Join(root, hostIDFile))
+	s.Equal(realBefore, dirNames(s, filepath.Join(root, "real")), untouched)
+	s.Equal(subBefore, dirNames(s, filepath.Join(root, "real", "sub")), untouched)
 }
 
 func (s *StoreSuite) TestCheckRegularReportsAnUnsearchableDirectory() {
