@@ -166,7 +166,11 @@ func (c *Cmd) endSession(
 // that session expires by itself. The warning never carries the old token.
 func (c *Cmd) endPreviousSession(ctx context.Context, current platformclient.Session) {
 	previous, err := c.Store.Load()
-	if err != nil || previous.Token == current.Token || previous.Expired(time.Now()) {
+	if err != nil {
+		c.warnIfKeychainUnreadable(err)
+		return
+	}
+	if previous.Token == current.Token || previous.Expired(time.Now()) {
 		return
 	}
 	err = c.revokePrevious(ctx, previous)
@@ -174,6 +178,14 @@ func (c *Cmd) endPreviousSession(ctx context.Context, current platformclient.Ses
 		_, _ = fmt.Fprintf(c.ErrOut,
 			"warning: could not end the previous gateway session; it expires at %s\n",
 			previous.ExpiresAt.UTC().Format(time.RFC3339))
+	}
+}
+
+// warnIfKeychainUnreadable tells the user that a login may sit in a keychain
+// that could not be read. The login goes on with the file fallback.
+func (c *Cmd) warnIfKeychainUnreadable(err error) {
+	if errors.Is(err, credstore.ErrKeychainUnreadable) {
+		_, _ = fmt.Fprintln(c.ErrOut, "warning:", credstore.KeychainUnreadableWarning)
 	}
 }
 
