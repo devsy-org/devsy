@@ -13,6 +13,11 @@ import (
 
 const workspaceLimitPrefix = "spec.workspace.limits."
 
+const (
+	minMemoryBytes = 6 << 20
+	minNanoCPUs    = spawnpolicy.NanoPerCPU / 100
+)
+
 // Start with bounded headroom for an agent and its build tools.
 const (
 	defaultMemoryBytes = 4 << 30
@@ -59,16 +64,19 @@ func (l ResourceLimits) WithDefaults() ResourceLimits {
 }
 
 func (l ResourceLimits) Valid() bool {
-	return validMemoryBytes(l.MemoryBytes) && validPids(l.Pids) &&
-		l.NanoCPUs > 0 && l.NanoCPUs <= spawnpolicy.MaxNanoCPUs
+	return validMemoryBytes(l.MemoryBytes) && validPids(l.Pids) && validNanoCPUs(l.NanoCPUs)
 }
 
 func validMemoryBytes(n int64) bool {
-	return n > 0 && n <= spawnpolicy.MaxMemoryBytes
+	return n >= minMemoryBytes && n <= spawnpolicy.MaxMemoryBytes
 }
 
 func validPids(n int64) bool {
 	return n > 0 && n <= spawnpolicy.MaxPids
+}
+
+func validNanoCPUs(n int64) bool {
+	return n >= minNanoCPUs && n <= spawnpolicy.MaxNanoCPUs
 }
 
 func (l ResourceLimits) CPUString() string {
@@ -110,7 +118,7 @@ func resolveLimits(w WorkspaceLimits, lines map[string]int) (ResourceLimits, err
 	}
 	if w.CPUs != nil {
 		l.NanoCPUs = parseWorkspaceCPUs(*w.CPUs)
-		if l.NanoCPUs == 0 {
+		if !validNanoCPUs(l.NanoCPUs) {
 			add("cpus")
 		}
 	}

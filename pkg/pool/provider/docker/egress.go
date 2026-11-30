@@ -166,7 +166,7 @@ func (p *Provider) sidecarCreateArgs(
 		"--network", networkID, "--network-alias", "egress",
 		"--read-only", "--cap-drop", "ALL", flagSecurityOpt, noPrivileges,
 		"--ipc", "private", "--privileged=false", "--user", user,
-		"--pids-limit", "64", "--memory", "64m", "--cpus", "0.5",
+		flagPidsLimit, "64", flagMemory, "64m", flagCPUs, "0.5",
 		"--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=4m",
 		flagEnv, "DEVSY_DISABLE_TELEMETRY=true", flagEnv, "HOME=/tmp",
 		"--restart", "no", flagPullNever,

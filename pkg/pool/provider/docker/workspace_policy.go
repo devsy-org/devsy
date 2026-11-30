@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/mount"
@@ -105,6 +106,7 @@ func workspaceViolations(got container.InspectResponse, want workspacePolicy) []
 		{"Image", got.Image == want.imageID},
 	}
 	checks = append(checks, securityChecks(got.HostConfig)...)
+	checks = append(checks, resourceChecks(got.HostConfig, want.spec.Limits)...)
 	checks = append(checks, attachmentChecks(got.HostConfig)...)
 	checks = append(checks, runtimeChecks(got.HostConfig, want.defaultRuntime)...)
 	checks = append(checks, configChecks(got.Config, want)...)
@@ -114,6 +116,16 @@ func workspaceViolations(got container.InspectResponse, want workspacePolicy) []
 		}
 	}
 	return violations
+}
+
+func resourceChecks(h *container.HostConfig, limits poolconfig.ResourceLimits) []fieldCheck {
+	l := limits.WithDefaults()
+	return []fieldCheck{
+		{"Memory", h.Memory == l.MemoryBytes},
+		{"MemorySwap", h.MemorySwap == l.MemoryBytes},
+		{"PidsLimit", h.PidsLimit != nil && *h.PidsLimit == l.Pids},
+		{"NanoCpus", h.NanoCPUs == l.NanoCPUs},
+	}
 }
 
 func imageVolumeMounts(mounts []container.MountPoint, declared map[string]struct{}) bool {

@@ -27,7 +27,7 @@ Pruning removes a deleted session as soon as no key record references it, regard
 
 ### Workspace resource limits
 
-Set `spec.workspace.limits` in `pool.yaml` to cap each Docker workspace:
+Docker workspaces currently use the defaults below. The pool reads `spec.workspace.limits` from `pool.yaml`, but applies custom values to runs only once the spawn-spec builder is wired in.
 
 ```yaml
 spec:
@@ -38,6 +38,6 @@ spec:
       cpus: 2
 ```
 
-The example shows the defaults. You can omit any field to use its default. Values must be positive. Memory uses Docker's binary size units (`4g` is 4 GiB), up to `16g`. The PID limit counts processes and threads, up to 4096. CPU count is a decimal number, such as `1.5`, up to 16 and precise to a billionth of a CPU.
+Omitted fields use their defaults. Memory accepts Docker's binary size units (`4g` is 4 GiB), from 6 MiB to 16 GiB. The PID limit counts processes and threads, from 1 to 4096. CPU count ranges from 0.01 to 16, in whole billionths of a CPU. Docker also rejects counts above the CPUs visible to the daemon, so the default of 2 fails on a 1-CPU daemon.
 
-These limits take precedence over devcontainer resource flags. They do not change the sidecar or probe.
+The workspace flags take precedence over devcontainer resource flags and disable swap. They do not change the sidecar or probe.

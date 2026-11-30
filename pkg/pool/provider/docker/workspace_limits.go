@@ -11,14 +11,23 @@ import (
 // Enforced Spawn leaves the limits on its session network for deferred workspace creation.
 const workspaceLimitsLabel = "devsy.sh/pool-workspace-limits"
 
+const (
+	flagMemory     = "--memory"
+	flagMemorySwap = "--memory-swap"
+	flagPidsLimit  = "--pids-limit"
+	flagCPUs       = "--cpus"
+)
+
 var errWorkspaceLimits = errors.New("invalid workspace limits")
 
 func appendWorkspaceLimits(args []string, limits poolconfig.ResourceLimits) []string {
 	l := limits.WithDefaults()
+	memory := strconv.FormatInt(l.MemoryBytes, 10)
 	return append(args,
-		"--memory", strconv.FormatInt(l.MemoryBytes, 10),
-		"--pids-limit", strconv.FormatInt(l.Pids, 10),
-		"--cpus", l.CPUString(),
+		flagMemory, memory,
+		flagMemorySwap, memory,
+		flagPidsLimit, strconv.FormatInt(l.Pids, 10),
+		flagCPUs, l.CPUString(),
 	)
 }
 

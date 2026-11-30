@@ -438,7 +438,7 @@ container create --name devsy-pool-SESSION-workspace
 --env http_proxy=http://172.21.0.2:3128 --env https_proxy=http://172.21.0.2:3128
 --env NO_PROXY=127.0.0.1,localhost,::1 --env no_proxy=127.0.0.1,localhost,::1
 --env ALL_PROXY --env all_proxy --env FTP_PROXY --env ftp_proxy
---memory 4294967296 --pids-limit 1024 --cpus 2 -- IMAGE`
+--memory 4294967296 --memory-swap 4294967296 --pids-limit 1024 --cpus 2 -- IMAGE`
 
 func expandArgv(template string, values *strings.Replacer) []string {
 	args := strings.Fields(template)

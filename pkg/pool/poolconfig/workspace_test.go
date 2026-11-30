@@ -14,7 +14,8 @@ func (s *PoolConfigSuite) TestWorkspaceLimitResolution() {
 		want ResourceLimits
 	}{
 		{"defaults", "", ResourceLimits{4 << 30, 1024, 2_000_000_000}},
-		{"partial", "cpus: 0.000000001", ResourceLimits{4 << 30, 1024, 1}},
+		{"partial", "cpus: 0.01", ResourceLimits{4 << 30, 1024, 10_000_000}},
+		{"memory floor", "memory: 6m", ResourceLimits{6 << 20, 1024, 2_000_000_000}},
 		{
 			"caps",
 			"memory: 16g, pids: 4096, cpus: 16",
@@ -44,9 +45,18 @@ func (s *PoolConfigSuite) TestWorkspaceLimitResolution() {
 func (s *PoolConfigSuite) TestWorkspaceLimitRejections() {
 	const nullValue, canary = "null", "paste-secret-here"
 	cases := map[string][]string{
-		"memory": {`"0"`, "-3g", "17g", "4099", "[invalid-memory]", canary, nullValue},
+		"memory": {`"0"`, "-3g", "17g", "6291455b", "4099", "[invalid-memory]", canary, nullValue},
 		"pids":   {"0", "-33", "4097", `"1536"`, "true", canary, nullValue},
-		"cpus":   {"0", "-1.25", "16.25", `"1.25"`, "0.0000000001", canary, nullValue},
+		"cpus": {
+			"0",
+			"-1.25",
+			"16.25",
+			`"1.25"`,
+			"0.009999999",
+			"0.0000000001",
+			canary,
+			nullValue,
+		},
 	}
 	for _, field := range sortedKeys(cases) {
 		for _, value := range cases[field] {

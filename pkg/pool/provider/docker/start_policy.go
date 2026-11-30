@@ -20,10 +20,6 @@ func (p *Provider) verifyAndStart(
 	start enforcedStart,
 	network workspaceNetwork,
 ) error {
-	limits, err := decodeWorkspaceLimits(network.info.Labels)
-	if err != nil {
-		return err
-	}
 	verdict, err := p.verifyProbe(ctx, start, network)
 	if err != nil {
 		return recordProbeError(ctx, start.policy, verdict, err)
@@ -35,7 +31,7 @@ func (p *Provider) verifyAndStart(
 		Pool:    start.scope.pool,
 		Session: start.scope.session,
 		Image:   start.sidecar.Labels[workspaceImage],
-		Limits:  limits,
+		Limits:  network.limits,
 	}
 	workspace, err := p.createVerifiedWorkspace(ctx, spec, network)
 	if failure, ok := errors.AsType[workspacePolicyError](err); ok {
