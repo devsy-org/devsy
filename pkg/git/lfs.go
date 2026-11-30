@@ -159,29 +159,31 @@ func repoUsesLFS(root string) bool {
 			return nil
 		}
 		if d.IsDir() {
-			if d.Name() == ".git" {
-				return filepath.SkipDir
-			}
-			if dirDepth(root, path) > lfsDetectMaxDepth {
-				return filepath.SkipDir
-			}
-			return nil
+			return lfsDirAction(root, path, d)
 		}
-		if d.Name() != gitAttributesFile {
-			return nil
-		}
-		// #nosec G304,G122 -- path is within the freshly cloned worktree we control
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil
-		}
-		if bytes.Contains(data, lfsFilterMarker) {
+		if d.Name() == gitAttributesFile && declaresLFSFilter(path) {
 			found = true
 			return filepath.SkipAll
 		}
 		return nil
 	})
 	return found
+}
+
+// lfsDirAction returns filepath.SkipDir for directories repoUsesLFS must not enter.
+func lfsDirAction(root, path string, d fs.DirEntry) error {
+	if d.Name() == ".git" || dirDepth(root, path) > lfsDetectMaxDepth {
+		return filepath.SkipDir
+	}
+	return nil
+}
+
+// declaresLFSFilter reports whether the .gitattributes file at path is readable
+// and declares an LFS filter.
+func declaresLFSFilter(path string) bool {
+	// #nosec G304,G122 -- path is within the freshly cloned worktree we control
+	data, err := os.ReadFile(path)
+	return err == nil && bytes.Contains(data, lfsFilterMarker)
 }
 
 // dirDepth returns how many directory levels dir is below root (root itself is 0).

@@ -338,7 +338,7 @@ func TestRepoUsesLFSSkipsGitDir(t *testing.T) {
 	// A .gitattributes inside .git must not trigger detection.
 	if err := os.WriteFile(
 		filepath.Join(gitDir, gitAttributesFile),
-		[]byte("x filter=lfs\n"),
+		[]byte(lfsTrackedAttributes),
 		0o600,
 	); err != nil {
 		t.Fatal(err)
@@ -374,6 +374,70 @@ func TestRepoUsesLFSRespectsMaxDepth(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got := repoUsesLFS(dir); got != tc.expected {
+				t.Errorf("repoUsesLFS = %v, want %v", got, tc.expected)
+			}
+		})
+	}
+}
+
+// lfsTrackedAttributes is a .gitattributes body that declares an LFS filter.
+const lfsTrackedAttributes = "x filter=lfs\n"
+
+func writeLFSTree(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for rel, content := range files {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestRepoUsesLFSIgnoresAnUnreadableGitattributesAndKeepsWalking(t *testing.T) {
+	dir := writeLFSTree(t, map[string]string{
+		"b/" + gitAttributesFile: lfsTrackedAttributes,
+	})
+	// A dangling link sorts first and fails to read, even when running as root.
+	if err := os.MkdirAll(filepath.Join(dir, "a"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "a", gitAttributesFile)
+	if err := os.Symlink(filepath.Join(dir, "missing"), link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if !repoUsesLFS(dir) {
+		t.Error("an unreadable .gitattributes must not stop the walk or hide a later match")
+	}
+}
+
+func TestRepoUsesLFSDoesNotReadADirectoryNamedGitattributes(t *testing.T) {
+	cases := []struct {
+		name     string
+		files    map[string]string
+		expected bool
+	}{
+		{
+			name:     "directory without lfs",
+			files:    map[string]string{gitAttributesFile + "/notes.txt": lfsTrackedAttributes},
+			expected: false,
+		},
+		{
+			name: "walk still descends into it",
+			files: map[string]string{
+				gitAttributesFile + "/" + gitAttributesFile: lfsTrackedAttributes,
+			},
+			expected: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := repoUsesLFS(writeLFSTree(t, tc.files)); got != tc.expected {
 				t.Errorf("repoUsesLFS = %v, want %v", got, tc.expected)
 			}
 		})
