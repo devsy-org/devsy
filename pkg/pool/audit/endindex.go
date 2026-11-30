@@ -1,0 +1,449 @@
+package audit
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/devsy-org/devsy-signals/envelope"
+)
+
+const (
+	// tailPrintBytes is how much of a day file, ending at the consumed
+	// offset, is hashed to notice a file that was rewritten in place.
+	tailPrintBytes = 4096
+
+	// maxIndexKeys bounds the index. A key is 32 bytes, so the cap holds
+	// about 20 MiB with map overhead. Past it the index is dropped and every
+	// end uses the full scan again until the process restarts.
+	maxIndexKeys = 1 << 18
+
+	// maxIndexDays bounds how many day files one lookup may index.
+	maxIndexDays = 4
+)
+
+var endMarker = []byte(`"` + envelope.AuditSessionEnd + `"`)
+
+// endKey identifies a session.end record by its event ID and session.
+type endKey [sha256.Size]byte
+
+func keyOfEnd(id, session string) endKey {
+	return sha256.Sum256([]byte(strconv.Itoa(len(id)) + ":" + id + session))
+}
+
+// endKeyOf returns the key of a session.end record. It is the same identity
+// the full scan matches on: a string id, the session.end type, and a session
+// that is a string or absent.
+func endKeyOf(record []byte) (endKey, bool) {
+	if !bytes.Contains(record, endMarker) {
+		return endKey{}, false
+	}
+	var fields map[string]any
+	if json.Unmarshal(record, &fields) != nil {
+		return endKey{}, false
+	}
+	id, ok := fields["id"].(string)
+	if !ok {
+		return endKey{}, false
+	}
+	if typ, _ := fields["type"].(string); typ != envelope.AuditSessionEnd {
+		return endKey{}, false
+	}
+	session := ""
+	if v, present := fields["session"]; present {
+		if session, ok = v.(string); !ok {
+			return endKey{}, false
+		}
+	}
+	return keyOfEnd(id, session), true
+}
+
+func endMatch(want endKey) func([]byte) bool {
+	return func(record []byte) bool {
+		got, ok := endKeyOf(record)
+		return ok && got == want
+	}
+}
+
+// dayIndex is the set of end keys of one day file up to off, the end of its
+// last complete record. info and fp tell whether the file is still the one
+// that was read: same file, at least off bytes, same bytes just before off.
+type dayIndex struct {
+	info os.FileInfo
+	off  int64
+	fp   [sha256.Size]byte
+	keys map[endKey]struct{}
+}
+
+func (d *dayIndex) covers(snap *snapshot) bool {
+	if !os.SameFile(d.info, snap.info) || snap.end < d.off {
+		return false
+	}
+	p, err := tailPrint(snap.f, d.off)
+	return err == nil && p == d.fp
+}
+
+func tailPrint(f *os.File, off int64) ([sha256.Size]byte, error) {
+	n := min(off, tailPrintBytes)
+	buf := make([]byte, n)
+	if n > 0 {
+		got, err := f.ReadAt(buf, off-n)
+		if err != nil && (!errors.Is(err, io.EOF) || int64(got) != n) {
+			return [sha256.Size]byte{}, fmt.Errorf("read audit file tail: %w", err)
+		}
+	}
+	return sha256.Sum256(buf), nil
+}
+
+// writeMark says where an append landed. A nil info means it could not be
+// read back, and the index then learns of the record from the next tail scan.
+type writeMark struct {
+	info  os.FileInfo
+	start int64
+	end   int64
+	fp    [sha256.Size]byte
+}
+
+func (m *writeMark) fill(f *os.File, start, end int64) {
+	info, err := f.Stat()
+	if err != nil {
+		return
+	}
+	p, err := tailPrint(f, end)
+	if err != nil {
+		return
+	}
+	*m = writeMark{info: info, start: start, end: end, fp: p}
+}
+
+// EndIndexStats reports what the end index did. Durations and counts only.
+type EndIndexStats struct {
+	Keys             int
+	Rebuilds         uint64
+	TailScans        uint64
+	Fallbacks        uint64
+	LastScannedBytes int64
+	LastRebuild      time.Duration
+	LastTailScan     time.Duration
+}
+
+// endIndex holds the ended-session keys of the recent day files. mu guards it
+// and is always taken after the directory lock, never before.
+type endIndex struct {
+	mu       sync.Mutex
+	days     map[string]*dayIndex
+	disabled bool
+	maxKeys  int
+	stats    EndIndexStats
+	log      *slog.Logger
+}
+
+type indexRun struct {
+	rebuilds    int
+	bytes       int64
+	rebuildTime time.Duration
+	scanTime    time.Duration
+}
+
+func (r *indexRun) add(rebuilt bool, scanned int64, took time.Duration) {
+	r.bytes += scanned
+	if rebuilt {
+		r.rebuilds++
+		r.rebuildTime += took
+		return
+	}
+	r.scanTime += took
+}
+
+func (x *endIndex) logger() *slog.Logger {
+	if x.log == nil {
+		x.log = slog.New(slog.DiscardHandler)
+	}
+	return x.log
+}
+
+func (x *endIndex) limit() int {
+	if x.maxKeys > 0 {
+		return x.maxKeys
+	}
+	return maxIndexKeys
+}
+
+func (x *endIndex) total() int {
+	n := 0
+	for _, d := range x.days {
+		n += len(d.keys)
+	}
+	return n
+}
+
+func (x *endIndex) prune(days []string) {
+	keep := make(map[string]struct{}, len(days))
+	for _, day := range days {
+		keep[day] = struct{}{}
+	}
+	for day := range x.days {
+		if _, ok := keep[day]; !ok {
+			delete(x.days, day)
+		}
+	}
+}
+
+// catchUp brings one day up to the end of its last complete record. It reads
+// only the bytes after the consumed offset when the file is the one it read
+// before, and the whole file otherwise. It reports false on any read error,
+// which sends the caller to the full scan.
+func (x *endIndex) catchUp(day string, snap *snapshot, run *indexRun) (*dayIndex, bool) {
+	d := x.days[day]
+	rebuilt := d == nil || !d.covers(snap)
+	if rebuilt {
+		d = &dayIndex{keys: make(map[endKey]struct{})}
+	}
+	if !rebuilt && snap.end == d.off {
+		return d, true
+	}
+	began := time.Now()
+	from := d.off
+	if !d.consume(snap) {
+		return nil, false
+	}
+	x.setDay(day, d)
+	run.add(rebuilt, snap.end-from, time.Since(began))
+	return d, true
+}
+
+func (x *endIndex) setDay(day string, d *dayIndex) {
+	if x.days == nil {
+		x.days = make(map[string]*dayIndex)
+	}
+	x.days[day] = d
+}
+
+// consume reads the bytes of snap after the consumed offset into the day.
+func (d *dayIndex) consume(snap *snapshot) bool {
+	err := eachLine(io.NewSectionReader(snap.f, d.off, snap.end-d.off), func(line []byte) error {
+		if k, ok := endKeyOf(line); ok {
+			d.keys[k] = struct{}{}
+		}
+		return nil
+	})
+	if err != nil {
+		return false
+	}
+	fp, err := tailPrint(snap.f, snap.end)
+	if err != nil {
+		return false
+	}
+	d.info, d.off, d.fp = snap.info, snap.end, fp
+	return true
+}
+
+func (x *endIndex) report(run indexRun) {
+	x.stats.Keys = x.total()
+	x.stats.LastScannedBytes = run.bytes
+	switch {
+	case run.rebuilds > 0:
+		x.stats.Rebuilds++
+		x.stats.LastRebuild = run.rebuildTime
+		x.logger().Debug("audit end index rebuilt",
+			"days", run.rebuilds, "keys", x.stats.Keys, "bytes", run.bytes,
+			"duration", run.rebuildTime+run.scanTime)
+	case run.bytes > 0:
+		x.stats.TailScans++
+		x.stats.LastTailScan = run.scanTime
+		x.logger().Debug("audit end index caught up",
+			"keys", x.stats.Keys, "bytes", run.bytes, "duration", run.scanTime)
+	}
+}
+
+func (x *endIndex) disable() {
+	x.disabled = true
+	x.days = nil
+	x.logger().Warn("audit end index disabled, using the full scan", "limit", x.limit())
+}
+
+func (x *endIndex) noteFallback() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.stats.Fallbacks++
+}
+
+// noteAppend moves a day forward over the record this process just wrote. It
+// only does so when the record landed exactly at the consumed offset, or at
+// the start of a file the index had not seen; anything else is left for the
+// next catch-up to sort out.
+func (x *endIndex) noteAppend(day string, want endKey, m writeMark) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.disabled || m.info == nil {
+		return
+	}
+	d := x.days[day]
+	switch {
+	case d == nil && m.start == 0:
+		if x.days == nil {
+			x.days = make(map[string]*dayIndex)
+		}
+		d = &dayIndex{keys: make(map[endKey]struct{})}
+		x.days[day] = d
+	case d == nil:
+		return
+	case d.off != m.start:
+		delete(x.days, day)
+		return
+	}
+	d.keys[want] = struct{}{}
+	d.info, d.off, d.fp = m.info, m.end, m.fp
+}
+
+// EndIndexStats returns a copy of the end index counters.
+func (s *Store) EndIndexStats() EndIndexStats {
+	s.ended.mu.Lock()
+	defer s.ended.mu.Unlock()
+	return s.ended.stats
+}
+
+// AppendUniqueEnd is AppendUnique for a session.end record identified by its
+// event ID and session. It answers from an in-memory set that follows each day
+// file, so the lock is held for a stat and a read of the unseen tail instead
+// of a scan of every day. Any doubt about the set, such as a rotated or
+// truncated file, an unreadable day or a set past its bound, falls back to the
+// full scan, which gives the same answer.
+func (s *Store) AppendUniqueEnd(record []byte, id, session, fromDay string) error {
+	if fromDay != "" && !dayFilePattern.MatchString(fromDay+fileExt) {
+		return errInvalidDay
+	}
+	want := keyOfEnd(id, session)
+	return s.withAppendLock(record, func() error {
+		days, err := s.windowDays(fromDay)
+		if err != nil {
+			return err
+		}
+		found, ok, err := s.endFind(days, &want)
+		switch {
+		case err != nil:
+			return err
+		case found:
+			return s.syncAppendDir()
+		case ok:
+			return s.appendEnd(record, want, fromDay)
+		}
+		s.ended.noteFallback()
+		return s.appendUniqueLocked(record, endMatch(want), fromDay)
+	})
+}
+
+func (s *Store) appendEnd(record []byte, want endKey, fromDay string) error {
+	day := max(s.now().UTC().Format(dayLayout), fromDay)
+	var mark writeMark
+	if err := s.appendDayMark(day, record, &mark); err != nil {
+		return err
+	}
+	s.ended.noteAppend(day, want, mark)
+	return nil
+}
+
+func (s *Store) windowDays(fromDay string) ([]string, error) {
+	all, err := s.Days()
+	if err != nil {
+		return nil, err
+	}
+	var days []string
+	for _, day := range all {
+		if day >= fromDay {
+			days = append(days, day)
+		}
+	}
+	return days, nil
+}
+
+// endFind syncs the index with days and looks want up. ok is false when the
+// index cannot answer. The caller holds the directory lock, exclusive for an
+// append and shared when warming. A nil want only syncs.
+func (s *Store) endFind(days []string, want *endKey) (found, ok bool, err error) {
+	x := &s.ended
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.disabled || len(days) > maxIndexDays {
+		return false, false, nil
+	}
+	x.prune(days)
+	var run indexRun
+	found, ok, err = s.endSyncDays(days, want, &run)
+	if err != nil || !ok {
+		return false, ok, err
+	}
+	if x.total() > x.limit() {
+		x.disable()
+		return false, false, nil
+	}
+	x.report(run)
+	return found, true, nil
+}
+
+// endSyncDays syncs each day in turn and stops at the first one that holds
+// want.
+func (s *Store) endSyncDays(days []string, want *endKey, run *indexRun) (bool, bool, error) {
+	for _, day := range days {
+		hit, usable, err := s.endSyncDay(day, want, run)
+		switch {
+		case err != nil:
+			return false, true, err
+		case !usable:
+			return false, false, nil
+		case hit:
+			return true, true, nil
+		}
+	}
+	return false, true, nil
+}
+
+func (s *Store) endSyncDay(day string, want *endKey, run *indexRun) (hit, usable bool, err error) {
+	snap, err := s.openSnapshotUnlocked(day)
+	if err != nil {
+		return false, false, nil
+	}
+	defer func() { _ = snap.f.Close() }()
+	d, ok := s.ended.catchUp(day, snap, run)
+	if !ok {
+		return false, false, nil
+	}
+	if want == nil {
+		return false, true, nil
+	}
+	if _, present := d.keys[*want]; !present {
+		return false, true, nil
+	}
+	// The matching append may have returned a sync error.
+	if err := snap.f.Sync(); err != nil {
+		return false, true, fmt.Errorf("audit day %s: sync audit file: %w", day, err)
+	}
+	return true, true, nil
+}
+
+// warmEndIndex builds the index from the last two days. It is best effort:
+// when it cannot, the first end builds the index under the append lock.
+func (s *Store) warmEndIndex() {
+	from := s.now().UTC().AddDate(0, 0, -1).Format(dayLayout)
+	days, err := s.windowDays(from)
+	if err != nil || len(days) == 0 {
+		return
+	}
+	lock, err := s.newLock()
+	if err != nil {
+		return
+	}
+	defer func() { _ = lock.Close() }()
+	if acquire(lock, s.lockWait, true) != nil {
+		return
+	}
+	_, _, _ = s.endFind(days, nil)
+}
