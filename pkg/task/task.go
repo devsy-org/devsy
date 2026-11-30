@@ -609,31 +609,40 @@ func (r taskReporter) Report(e status.Event) {
 		if s.Status.Terminal() || s.CancelRequested {
 			return
 		}
-		s.Phase = redactor.Redact(string(e.Phase))
-		s.Step = redactor.Redact(e.Step)
-		s.OperationID = redactor.Redact(e.OperationID)
-		s.ParentOperationID = redactor.Redact(e.ParentOperationID)
+		applyEventIdentity(s, e, redactor)
 		if e.State == status.StateFailed {
-			s.Status = StatusFailed
-			s.DurationMs = e.Duration.Milliseconds()
-			if e.Error != nil {
-				s.Error = redactor.Redact(e.Error.Message)
-				s.ErrorCode = redactor.Redact(e.Error.Code)
-				s.ErrorHint = redactor.Redact(e.Error.Hint)
-				s.ErrorContext = redactContext(e.Error.Context, redactor)
-			}
-			if recoverableFailure(e.Phase) {
-				if s.Status == StatusFailed {
-					s.Status = StatusRunning
-				}
-				return
-			}
+			recordFailedEvent(s, e, redactor)
 			return
 		}
 		if s.Status == StatusPending {
 			s.Status = StatusRunning
 		}
 	})
+}
+
+func applyEventIdentity(s *State, e status.Event, redactor *secrets.Redactor) {
+	s.Phase = redactor.Redact(string(e.Phase))
+	s.Step = redactor.Redact(e.Step)
+	s.OperationID = redactor.Redact(e.OperationID)
+	s.ParentOperationID = redactor.Redact(e.ParentOperationID)
+}
+
+func recordFailedEvent(s *State, e status.Event, redactor *secrets.Redactor) {
+	s.Status = StatusFailed
+	s.DurationMs = e.Duration.Milliseconds()
+	if e.Error != nil {
+		recordErrorInfo(s, e.Error, redactor)
+	}
+	if recoverableFailure(e.Phase) {
+		s.Status = StatusRunning
+	}
+}
+
+func recordErrorInfo(s *State, info *status.ErrorInfo, redactor *secrets.Redactor) {
+	s.Error = redactor.Redact(info.Message)
+	s.ErrorCode = redactor.Redact(info.Code)
+	s.ErrorHint = redactor.Redact(info.Hint)
+	s.ErrorContext = redactContext(info.Context, redactor)
 }
 
 // recoverableFailure identifies optional workspace-up phases whose failures
