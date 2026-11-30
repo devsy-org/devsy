@@ -229,9 +229,9 @@ func (s *SafetySuite) TestOversizedErrorBodyKeepsTheStatusAndDropsTheText() {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Retry-After", "7")
 			w.WriteHeader(status)
-			_, _ = w.Write(
-				[]byte(`{"error":{"message":"` + strings.Repeat("x", maxResponseBytes) + `"}}`),
-			)
+			// A whole error object comes first, so a client that kept the body would parse it.
+			body := `{"error":{"code":"marker","message":"marker"}}`
+			_, _ = w.Write([]byte(body + strings.Repeat(" ", maxResponseBytes)))
 		}))
 
 		err := New(srv.URL, nil).Logout(context.Background(), "tok")
@@ -242,6 +242,7 @@ func (s *SafetySuite) TestOversizedErrorBodyKeepsTheStatusAndDropsTheText() {
 		s.NotErrorIs(err, errResponseTooBig, status)
 		s.Equal(status, apiErr.Status)
 		s.Empty(apiErr.Message, status)
+		s.Empty(apiErr.Code, status)
 		s.Equal(status == http.StatusUnauthorized, IsUnauthorized(err), status)
 		s.Equal("7", apiErr.RetryAfterSeconds, status)
 	}
