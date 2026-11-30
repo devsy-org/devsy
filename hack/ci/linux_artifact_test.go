@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,9 +16,13 @@ import (
 const (
 	linuxArtifactName = "devsy-linux"
 	linuxArm64Binary  = "devsy-linux-arm64"
+	matrixCLIArtifact = "devsy-${{ matrix.os }}"
 )
 
-var armRunner = regexp.MustCompile(`(?i)runner:\s*[\w.-]*arm`)
+var (
+	armRunner = regexp.MustCompile(`(?i)runner:\s*[\w.-]*arm`)
+	armLabel  = regexp.MustCompile(`(?i)(^|[^a-z])arm(64)?([^a-z0-9]|$)`)
+)
 
 type pipelineFile struct {
 	Jobs map[string]pipelineJob `yaml:"jobs"`
@@ -43,12 +48,34 @@ func parsePipeline(t *testing.T) pipelineFile {
 	return wf
 }
 
-func downloadsLinuxArtifact(step pipelineStep) bool {
+// The per-OS CLI download can resolve to devsy-linux, so it counts too.
+func downloadsLinuxCLI(step pipelineStep) bool {
 	if !strings.HasPrefix(step.Uses, "actions/download-artifact@") {
 		return false
 	}
-	return strings.HasPrefix(step.With["pattern"], linuxArtifactName) ||
-		strings.HasPrefix(step.With["name"], linuxArtifactName)
+	for _, key := range []string{"pattern", "name"} {
+		value := step.With[key]
+		if strings.HasPrefix(value, linuxArtifactName) || value == matrixCLIArtifact {
+			return true
+		}
+	}
+	return false
+}
+
+func hasArmLabel(runsOn any) bool {
+	return armLabel.MatchString(fmt.Sprint(runsOn))
+}
+
+func linuxCLIDownloaders(wf pipelineFile) map[string]pipelineJob {
+	found := map[string]pipelineJob{}
+	for name, job := range wf.Jobs {
+		for _, step := range job.Steps {
+			if downloadsLinuxCLI(step) {
+				found[name] = job
+			}
+		}
+	}
+	return found
 }
 
 // The Linux CLI build keeps one goreleaser target, so the devsy-linux
@@ -67,15 +94,44 @@ func TestLinuxCLIArtifactIsAmd64Only(t *testing.T) {
 
 func TestJobsDownloadingLinuxCLIRunOnAmd64(t *testing.T) {
 	t.Parallel()
-	for name, job := range parsePipeline(t).Jobs {
+	downloaders := linuxCLIDownloaders(parsePipeline(t))
+	require.NotEmpty(t, downloaders, "the guard found no job that downloads the Linux CLI")
+	for name, job := range downloaders {
+		require.False(t, hasArmLabel(job.RunsOn),
+			"job %s downloads %s on an arm runner: %v", name, linuxArtifactName, job.RunsOn)
+	}
+}
+
+func TestLinuxCLIGuardSeesTheExistingDownloads(t *testing.T) {
+	t.Parallel()
+	var literal, matrix bool
+	for _, job := range linuxCLIDownloaders(parsePipeline(t)) {
 		for _, step := range job.Steps {
-			if !downloadsLinuxArtifact(step) {
-				continue
-			}
-			runsOn, _ := job.RunsOn.(string)
-			require.NotContains(t, strings.ToLower(runsOn), "arm",
-				"job %s downloads %s on an arm runner", name, linuxArtifactName)
+			literal = literal || step.With["pattern"] == linuxArtifactName
+			matrix = matrix || step.With["pattern"] == matrixCLIArtifact
 		}
+	}
+	require.True(t, literal, "the Windows download of devsy-linux is not seen")
+	require.True(t, matrix, "the per-OS CLI download is not seen")
+}
+
+func TestArmLabelDetection(t *testing.T) {
+	t.Parallel()
+	for _, runsOn := range []any{
+		"ubuntu-24.04-arm",
+		[]any{"ubuntu-24.04-arm"},
+		[]any{"self-hosted", "linux", "ARM64"},
+		map[string]any{"group": "arm-runners"},
+	} {
+		require.True(t, hasArmLabel(runsOn), "%v", runsOn)
+	}
+	for _, runsOn := range []any{
+		matrixUbuntuRunner,
+		matrixWindowsRunner,
+		"${{ matrix.runner }}",
+		[]any{raceRunnerMacOS},
+	} {
+		require.False(t, hasArmLabel(runsOn), "%v", runsOn)
 	}
 }
 
