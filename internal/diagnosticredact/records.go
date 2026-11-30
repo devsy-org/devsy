@@ -25,17 +25,17 @@ func Records(redactor *redact.Redactor, value string) string {
 type recordMasker struct {
 	redactor   *redact.Redactor
 	output     strings.Builder
-	scanBudget int
+	scanBudget int64
 }
 
 func maskRecords(redactor *redact.Redactor, value string) string {
 	masker := &recordMasker{
 		redactor:   redactor,
-		scanBudget: maxStructuredRecordBytes*16 + len(value)*scanBudgetPerByte,
+		scanBudget: int64(maxStructuredRecordBytes)*16 + int64(len(value))*scanBudgetPerByte,
 	}
 	for value != "" {
 		candidate := strings.TrimLeft(value, " \t")
-		if LooksLikeStructuredJSON(candidate[:min(len(candidate), maxStructuredRecordBytes)]) {
+		if masker.structured(candidate[:min(len(candidate), maxStructuredRecordBytes)]) {
 			indent := value[:len(value)-len(candidate)]
 			consumed := masker.maskStructuredRecord(indent, candidate)
 			if consumed > 0 {
@@ -210,15 +210,29 @@ func (m *recordMasker) failedAtMask(prefix string, syntax *json.SyntaxError) boo
 // closing bracket, which can lie past the first line once a registered value
 // was masked inside it. When the scan budget runs out it hides the rest.
 func (m *recordMasker) closedRecordLength(value string, lineLength int) int {
-	if m.scanBudget < len(value) {
+	if m.scanBudget < int64(len(value)) {
 		m.scanBudget = 0
 		return len(value)
 	}
-	m.scanBudget -= len(value)
-	if end, ok := closingBracketEnd(value); ok && end > lineLength {
-		return end
+	end, ok := closingBracketEnd(value)
+	if !ok {
+		m.scanBudget -= int64(len(value))
+		return lineLength
 	}
-	return lineLength
+	m.scanBudget -= int64(end)
+	return max(end, lineLength)
+}
+
+// structured also accepts a list whose first element was a registered value
+// that is now the mask marker, so the list is still framed as one record.
+func (m *recordMasker) structured(candidate string) bool {
+	if LooksLikeStructuredJSON(candidate) {
+		return true
+	}
+	if !strings.HasPrefix(candidate, "[") {
+		return false
+	}
+	return strings.HasPrefix(strings.TrimLeft(candidate[1:], " \t\r\n"), m.redactor.Mask())
 }
 
 func (m *recordMasker) maskStructuredRecord(indent, value string) int {

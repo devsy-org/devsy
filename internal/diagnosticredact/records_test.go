@@ -91,6 +91,27 @@ func TestRecordsMaskUnclosedObjectsAfterRegisteredNumbersAreMasked(t *testing.T)
 	}
 }
 
+func TestRecordsMaskListsWhoseFirstElementIsARegisteredValue(t *testing.T) {
+	const canary = "synthetic-list-member-canary"
+	redactor := redact.New(redact.Options{Values: []string{"123456789012"}})
+	for _, body := range []string{
+		",\n\"Cookie\": \"" + canary + "\"\n]",
+		",\n\"password\": \"" + canary + "\"\n]",
+		",\n\"" + canary + "\"\n]",
+		"\n\"Cookie\": \"" + canary + "\"\n]",
+		",\nAuthorization: Bearer " + canary + "\n]",
+		",\n{\n\"Cookie\": \"" + canary + "\"\n}\n]",
+	} {
+		for _, mask := range []func(*redact.Redactor, string) string{Records, Record} {
+			output := mask(redactor, "[123456789012"+body+"\npublic tail")
+			assert.NotContains(t, output, canary, body)
+			assert.True(t, strings.HasSuffix(output, "\npublic tail"), body)
+			unclosed := "[123456789012" + strings.TrimSuffix(body, "\n]")
+			assert.NotContains(t, mask(redactor, unclosed), canary, body)
+		}
+	}
+}
+
 func TestRecordsStayLinearOnRepeatedMalformedOpeners(t *testing.T) {
 	redactor := redact.FromEntries(nil)
 	input := strings.Repeat("{\"a\": x\n", 200_000) + "public tail"
@@ -98,6 +119,13 @@ func TestRecordsStayLinearOnRepeatedMalformedOpeners(t *testing.T) {
 	output := Records(redactor, input)
 	assert.Less(t, time.Since(start), 5*time.Second)
 	assert.NotContains(t, output, "\"a\"")
+	assert.NotContains(t, output, "public tail")
+}
+
+func TestRecordsKeepPublicTailsAfterManyShortMalformedObjects(t *testing.T) {
+	redactor := redact.FromEntries(nil)
+	input := strings.Repeat("{\"msg\": oops}\n", 2_000) + "public tail"
+	assert.True(t, strings.HasSuffix(Records(redactor, input), "public tail"))
 }
 
 func TestRecordsKeepMalformedOpenersWithoutAClosingBracketThroughTheLine(t *testing.T) {
