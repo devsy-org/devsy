@@ -1,10 +1,11 @@
 /.idea
 .DS_Store
 .env
+# e2e compose fixture for image tag interpolation
+!/e2e/tests/up-docker-compose/testdata/docker-compose-env-file/.env
 /test
 /e2e/bin
 /devsy
-/devsy.exe
 /ci
 /dist
 # Unit test targets
@@ -13,9 +14,10 @@
 /profile.out
 /tags
 /vendor/
-*.exe
-*.test
-*.out
+/*.exe
+/*.test
+/*.out
+/e2e/e2e.test*
 node_modules/
 desktop/dist/
 desktop/release/
