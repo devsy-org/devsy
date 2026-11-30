@@ -416,7 +416,7 @@ func TestRepoUsesLFSIgnoresAnUnreadableGitattributesAndKeepsWalking(t *testing.T
 	}
 }
 
-func TestRepoUsesLFSDoesNotReadADirectoryNamedGitattributes(t *testing.T) {
+func TestRepoUsesLFSDescendsIntoADirectoryNamedGitattributes(t *testing.T) {
 	cases := []struct {
 		name     string
 		files    map[string]string
