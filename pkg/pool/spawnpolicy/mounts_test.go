@@ -3,6 +3,7 @@ package spawnpolicy
 import (
 	"errors"
 	"io/fs"
+	"os"
 	"path"
 	"testing"
 
@@ -120,7 +121,7 @@ func TestExposesDaemon(t *testing.T) {
 	for _, src := range exposedSources {
 		t.Run(src, func(t *testing.T) {
 			t.Parallel()
-			assert.True(t, exposesDaemon(src))
+			assert.True(t, exposesDaemon(src, processHost()))
 			var ref *Refusal
 			require.ErrorAs(t, Check(bind(src)), &ref)
 			assert.Equal(t, ReasonDockerSocket, ref.Reason)
@@ -130,7 +131,7 @@ func TestExposesDaemon(t *testing.T) {
 	for _, src := range safeSources {
 		t.Run("safe "+src, func(t *testing.T) {
 			t.Parallel()
-			assert.False(t, exposesDaemon(src))
+			assert.False(t, exposesDaemon(src, processHost()))
 			require.NoError(t, Check(bind(src)))
 		})
 	}
@@ -142,7 +143,7 @@ func TestDaemonPathAncestors(t *testing.T) {
 		t.Run(root, func(t *testing.T) {
 			t.Parallel()
 			for p := path.Dir(root); ; p = path.Dir(p) {
-				assert.True(t, exposesDaemon(p), "ancestor %q of %q", p, root)
+				assert.True(t, exposesDaemon(p, processHost()), "ancestor %q of %q", p, root)
 				if p == "/" {
 					break
 				}
@@ -278,12 +279,17 @@ func TestDefaultPodmanDaemonDirectory(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		tmpDir string
+		unset  bool
 	}{
-		{"unset", ""},
-		{"relative", "relative/tmp"},
+		{name: "empty", tmpDir: ""},
+		{name: "unset", unset: true},
+		{name: "relative", tmpDir: "relative/tmp"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(tmpDirEnv, tc.tmpDir)
+			if tc.unset {
+				require.NoError(t, os.Unsetenv(tmpDirEnv))
+			}
 			assertDeniedDaemonSources(t, []string{podman, podman + "/x", tmp})
 			assertAllowedDaemonSources(
 				t,

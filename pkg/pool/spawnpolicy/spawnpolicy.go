@@ -26,6 +26,7 @@ const (
 	ReasonDevice         Reason = "device"
 	ReasonSecurityOpt    Reason = "security_opt"
 	ReasonMount          Reason = "mount"
+	ReasonSystemPath     Reason = "system_path"
 	ReasonPublish        Reason = "publish"
 	ReasonRunArg         Reason = "run_arg"
 	ReasonInitializeCmd  Reason = "initialize_command"
@@ -86,11 +87,17 @@ type Settings struct {
 	ForwardPorts []any
 	// ResolvePath, when set, catches symlinks to the daemon socket. Pass filepath.EvalSymlinks.
 	ResolvePath func(string) (string, error)
+	// Host describes the machine the bind sources live on: its OS, the pool user's
+	// home, XDG runtime directory and temp directory. Nil reads the process.
+	Host *HostEnv
 }
 
 // Check returns a *Refusal for the first forbidden setting, or nil.
 func Check(s Settings) error {
-	c := collector{resolve: s.ResolvePath}
+	c := collector{resolve: s.ResolvePath, host: processHost()}
+	if s.Host != nil {
+		c.host = *s.Host
+	}
 	c.fields(s)
 	c.hostSide(s)
 	c.mounts(s)
@@ -110,6 +117,7 @@ func Check(s Settings) error {
 type collector struct {
 	found   []Refusal
 	resolve func(string) (string, error)
+	host    HostEnv
 }
 
 func (c *collector) add(reason Reason, field string) {
