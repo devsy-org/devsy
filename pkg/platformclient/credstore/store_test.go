@@ -74,8 +74,8 @@ func (s *StoreSuite) SetupTest() {
 	s.ticks = 0
 	s.fake = &fakeKeychain{}
 	s.cred = Credential{
-		GatewayURL: testGateway,
-		Token:      canary,
+		GatewayURL: NewGatewayURL(testGateway),
+		Token:      NewSecret(canary),
 		ExpiresAt:  time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC),
 		UserID:     "u1",
 	}
@@ -90,8 +90,8 @@ func (s *StoreSuite) TestSaveUsesKeychain() {
 	s.NoFileExists(s.file())
 	got, err := s.store().Load()
 	s.Require().NoError(err)
-	s.Equal(s.cred.Token, got.Token)
-	s.Equal(s.cred.GatewayURL, got.GatewayURL)
+	s.True(s.cred.Token.Equal(got.Token))
+	s.True(s.cred.GatewayURL.Equal(got.GatewayURL))
 	s.Equal(s.cred.UserID, got.UserID)
 	s.True(got.ExpiresAt.Equal(s.cred.ExpiresAt))
 }
@@ -109,7 +109,7 @@ func (s *StoreSuite) TestSaveFallsBackToFileWithWarning() {
 	s.FileExists(s.file())
 	got, err := s.store().Load()
 	s.Require().NoError(err)
-	s.Equal(canary, got.Token)
+	s.Equal(canary, got.Token.Reveal())
 }
 
 func (s *StoreSuite) TestFallbackFileHasMode0600() {
@@ -182,7 +182,7 @@ func (s *StoreSuite) TestDeleteWithUnavailableKeychainRemovesFileAndReportsIt() 
 
 func (s *StoreSuite) TestLockedKeychainDoesNotLetLogoutHideTheOldLogin() {
 	oldLogin := s.cred
-	oldLogin.Token = "token-a"
+	oldLogin.Token = NewSecret("token-a")
 	_, err := s.store().Save(oldLogin)
 	s.Require().NoError(err)
 	locked := errors.New("keychain locked")
@@ -198,7 +198,7 @@ func (s *StoreSuite) TestLockedKeychainDoesNotLetLogoutHideTheOldLogin() {
 	s.fake.setErr, s.fake.getErr, s.fake.delErr = nil, nil, nil
 	got, err := s.store().Load()
 	s.Require().NoError(err)
-	s.Equal("token-a", got.Token, "the keychain still holds the first login")
+	s.Equal("token-a", got.Token.Reveal(), "the keychain still holds the first login")
 }
 
 func (s *StoreSuite) TestLoadReportsUnreadableKeychainWhenNothingElseIsStored() {
@@ -218,7 +218,7 @@ func (s *StoreSuite) TestLoadUsesFileWhenKeychainIsUnreadable() {
 	got, err := s.store().Load()
 
 	s.Require().NoError(err)
-	s.Equal(canary, got.Token)
+	s.Equal(canary, got.Token.Reveal())
 }
 
 func (s *StoreSuite) TestSaveToKeychainWarnsWhenOldFileCannotBeRemoved() {
@@ -256,7 +256,7 @@ func (s *StoreSuite) TestFileReadLimitIs64KiB() {
 		size   int
 		loaded bool
 	}{{65536, true}, {65537, false}} {
-		data, err := json.Marshal(s.credOfEncodedSize(test.size))
+		data, err := json.Marshal(s.credOfEncodedSize(test.size).wire())
 		s.Require().NoError(err)
 		s.Require().NoError(os.WriteFile(s.file(), data, 0o600))
 
@@ -384,7 +384,7 @@ func (s *StoreSuite) TestLoginSavedBeforeOrgIDExistedStillLoads() {
 	got, err := s.store().Load()
 
 	s.Require().NoError(err)
-	s.Equal(canary, got.Token)
+	s.Equal(canary, got.Token.Reveal())
 	s.Empty(got.OrgID)
 }
 
@@ -396,7 +396,7 @@ func (s *StoreSuite) TestKeychainEntryWithoutOrgIDStillLoads() {
 	got, err := s.store().Load()
 
 	s.Require().NoError(err)
-	s.Equal(canary, got.Token)
+	s.Equal(canary, got.Token.Reveal())
 	s.Empty(got.OrgID)
 }
 
@@ -450,9 +450,9 @@ func (s *StoreSuite) TestUnreadableDataIsNotEchoed() {
 
 func (s *StoreSuite) TestSaveRejectsIncompleteCredential() {
 	for _, cred := range []Credential{
-		{Token: "t", ExpiresAt: s.cred.ExpiresAt},
-		{GatewayURL: testGateway, ExpiresAt: s.cred.ExpiresAt},
-		{GatewayURL: testGateway, Token: "t"},
+		{Token: NewSecret("t"), ExpiresAt: s.cred.ExpiresAt},
+		{GatewayURL: NewGatewayURL(testGateway), ExpiresAt: s.cred.ExpiresAt},
+		{GatewayURL: NewGatewayURL(testGateway), Token: NewSecret("t")},
 	} {
 		_, err := s.store().Save(cred)
 		s.Require().Error(err)
@@ -520,7 +520,7 @@ func (s *StoreSuite) TestSaveFailsWhenOldKeychainEntryCannotBeReplaced() {
 }
 
 func (s *StoreSuite) TestSaveFallsBackWhenValueIsTooLargeForKeychain() {
-	s.cred.Token = strings.Repeat("a", maxKeychainBytes)
+	s.cred.Token = NewSecret(strings.Repeat("a", maxKeychainBytes))
 
 	warning, err := s.store().Save(s.cred)
 
@@ -529,7 +529,7 @@ func (s *StoreSuite) TestSaveFallsBackWhenValueIsTooLargeForKeychain() {
 	s.False(s.fake.has)
 	got, err := s.store().Load()
 	s.Require().NoError(err)
-	s.Equal(s.cred.Token, got.Token)
+	s.True(s.cred.Token.Equal(got.Token))
 }
 
 func (s *StoreSuite) TestDeleteRemovesStaleTemporaryFiles() {
@@ -596,7 +596,7 @@ func (s *StoreSuite) TestLoadPrefersNewerFileOverStaleKeychainEntry() {
 	got, err := s.store().Load()
 
 	s.Require().NoError(err)
-	s.Equal(canary, got.Token)
+	s.Equal(canary, got.Token.Reveal())
 }
 
 func (s *StoreSuite) TestLoadPrefersNewerFileOverAKeychainEntryWithABadOrgID() {
@@ -607,7 +607,7 @@ func (s *StoreSuite) TestLoadPrefersNewerFileOverAKeychainEntryWithABadOrgID() {
 	got, err := s.store().Load()
 
 	s.Require().NoError(err)
-	s.Equal("file-token", got.Token)
+	s.Equal("file-token", got.Token.Reveal())
 }
 
 func (s *StoreSuite) TestLoadRefusesAKeychainEntryWithABadOrgIDWhenTheFileIsNotNewer() {
@@ -639,7 +639,7 @@ func (s *StoreSuite) TestLoadKeepsKeychainEntryWhenFileIsNotNewer() {
 	got, err := s.store().Load()
 
 	s.Require().NoError(err)
-	s.Equal("keychain-token", got.Token)
+	s.Equal("keychain-token", got.Token.Reveal())
 }
 
 func (s *StoreSuite) TestLoadKeepsKeychainEntryWhenSavedAtIsEqual() {
@@ -650,7 +650,7 @@ func (s *StoreSuite) TestLoadKeepsKeychainEntryWhenSavedAtIsEqual() {
 	got, err := s.store().Load()
 
 	s.Require().NoError(err)
-	s.Equal("keychain-token", got.Token)
+	s.Equal("keychain-token", got.Token.Reveal())
 }
 
 func (s *StoreSuite) TestLoadIgnoresExpiryWhenChoosingBetweenLogins() {
@@ -663,8 +663,8 @@ func (s *StoreSuite) TestLoadIgnoresExpiryWhenChoosingBetweenLogins() {
 	got, err := s.store().Load()
 
 	s.Require().NoError(err)
-	s.Equal("keychain-token", got.Token)
-	s.Equal(testGateway, got.GatewayURL)
+	s.Equal("keychain-token", got.Token.Reveal())
+	s.Equal(testGateway, got.GatewayURL.Reveal())
 }
 
 func (s *StoreSuite) TestDeleteRemovesLeftoversInDirectoryWithGlobCharacters() {
@@ -703,7 +703,7 @@ func (s *StoreSuite) TestLoadAcceptsOwnerOnlyModes() {
 		got, err := s.store().Load()
 
 		s.Require().NoError(err)
-		s.Equal(canary, got.Token)
+		s.Equal(canary, got.Token.Reveal())
 	}
 }
 
@@ -746,7 +746,7 @@ func (s *StoreSuite) TestSystemKeychainRoundTrip() {
 	s.Require().NoError(err)
 	got, err := store.Load()
 	s.Require().NoError(err)
-	s.Equal(canary, got.Token)
+	s.Equal(canary, got.Token.Reveal())
 	stored, err := keyring.Get(Service, account)
 	s.Require().NoError(err)
 	s.True(strings.Contains(stored, canary))
@@ -766,7 +766,7 @@ func (s *StoreSuite) TestSystemKeychainFailureFallsBackToFile() {
 	s.FileExists(s.file())
 	got, err := store.Load()
 	s.Require().NoError(err)
-	s.Equal(canary, got.Token)
+	s.Equal(canary, got.Token.Reveal())
 	s.Require().ErrorIs(store.Delete(), ErrUnconfirmed)
 	s.NoFileExists(s.file())
 }
@@ -798,10 +798,10 @@ func (s *StoreSuite) writeTemp(dir string, age time.Duration) string {
 func (s *StoreSuite) credOfEncodedSize(size int) Credential {
 	cred := s.cred
 	cred.SavedAt = s.clock()
-	base, err := json.Marshal(cred)
+	base, err := json.Marshal(cred.wire())
 	s.Require().NoError(err)
-	cred.Token += strings.Repeat("a", size-len(base))
-	data, err := json.Marshal(cred)
+	cred.Token = NewSecret(cred.Token.Reveal() + strings.Repeat("a", size-len(base)))
+	data, err := json.Marshal(cred.wire())
 	s.Require().NoError(err)
 	s.Require().Len(data, size)
 	return cred

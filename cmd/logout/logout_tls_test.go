@@ -34,7 +34,7 @@ func (s *LogoutSuite) TestCertificateProblemsShowOneFixedTextAndKeepTheLogin() {
 	for name, opts := range cases {
 		s.Run(name, func() {
 			server, client := tlstest.NewServer(s.T(), s.server.Config.Handler, opts)
-			s.store.stored.Logins[0].GatewayURL = server.URL
+			s.store.stored.Logins[0].GatewayURL = credstore.NewGatewayURL(server.URL)
 			s.store.deleteCall = 0
 			s.cmd.HTTPClient = client
 

@@ -60,14 +60,17 @@ var (
 	errUnreadable   = errors.New("stored gateway credential is unreadable")
 	errStale        = errors.New("could not replace the session token held in the OS keychain")
 	errStillStored  = errors.New("could not remove the session token from the OS keychain")
+	// errRedactedToken means the token is the placeholder that printing a
+	// Secret gives, so it came from printed output and is no session token.
+	errRedactedToken = errors.New("the saved token is the redaction placeholder")
 )
 
 // Credential is the login for one gateway.
 type Credential struct {
-	GatewayURL string    `json:"gatewayUrl"`
-	Token      string    `json:"token"`
-	ExpiresAt  time.Time `json:"expiresAt"`
-	UserID     string    `json:"userId,omitempty"`
+	GatewayURL GatewayURL `json:"gatewayUrl"`
+	Token      Secret     `json:"token"`
+	ExpiresAt  time.Time  `json:"expiresAt"`
+	UserID     string     `json:"userId,omitempty"`
 	// OrgID is the organization chosen at login. Logins saved before it existed
 	// have none.
 	OrgID string `json:"orgId,omitempty"`
@@ -76,27 +79,37 @@ type Credential struct {
 	SavedAt time.Time `json:"savedAt"`
 }
 
+// nilPlaceholder is what a nil *Credential prints and logs.
+const nilPlaceholder = "Credential{nil}"
+
 // String hides the token and shows the gateway as a scheme and host only, so a
-// credential printed by mistake stays safe.
-func (c Credential) String() string {
+// credential printed by mistake stays safe. It is safe on a nil pointer. The
+// token and URL types also hide themselves, so a Credential that sits in a
+// slice, a map or another struct stays safe without reaching this method.
+func (c *Credential) String() string {
+	if c == nil {
+		return nilPlaceholder
+	}
 	return fmt.Sprintf(
-		"Credential{GatewayURL:%s UserID:%s OrgID:%s ExpiresAt:%s Token:[redacted]}",
-		GatewayLabel(c.GatewayURL), c.UserID, c.OrgID, c.ExpiresAt.Format(time.RFC3339),
+		"Credential{GatewayURL:%s UserID:%s OrgID:%s ExpiresAt:%s Token:%s}",
+		c.GatewayURL, c.UserID, c.OrgID, c.ExpiresAt.Format(time.RFC3339), c.Token,
 	)
 }
 
 // Format prints String for every verb that fmt hands to a Formatter. Without it
-// fmt calls String only for verbs that suit a string and prints the fields raw
-// for %d. A %p on a value never reaches it.
-func (c Credential) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, c.String()) }
+// fmt calls String only for verbs that suit a string.
+func (c *Credential) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, c.String()) }
 
 // GoString matches String for the %#v verb.
-func (c Credential) GoString() string { return c.String() }
+func (c *Credential) GoString() string { return c.String() }
 
-// LogValue hides the token in structured logs.
-func (c Credential) LogValue() slog.Value {
+// LogValue hides the token in structured logs. A nil pointer logs a fixed text.
+func (c *Credential) LogValue() slog.Value {
+	if c == nil {
+		return slog.StringValue(nilPlaceholder)
+	}
 	return slog.GroupValue(
-		slog.String("gatewayUrl", GatewayLabel(c.GatewayURL)),
+		slog.Any("gatewayUrl", c.GatewayURL),
 		slog.String("userId", c.UserID),
 		slog.String("orgId", c.OrgID),
 		slog.Time("expiresAt", c.ExpiresAt),
@@ -107,8 +120,11 @@ func (c Credential) LogValue() slog.Value {
 func (c Credential) Expired(now time.Time) bool { return !now.Before(c.ExpiresAt) }
 
 func (c Credential) validate() error {
-	if c.GatewayURL == "" || c.Token == "" || c.ExpiresAt.IsZero() {
+	if c.GatewayURL.IsZero() || c.Token.IsZero() || c.ExpiresAt.IsZero() {
 		return errors.New("incomplete gateway credential")
+	}
+	if c.Token.isPlaceholder() {
+		return errRedactedToken
 	}
 	if c.OrgID != "" && !ValidOrgID(c.OrgID) {
 		return errInvalidOrgID
@@ -138,7 +154,7 @@ func (s *Store) Save(cred Credential) (warning string, err error) {
 		return "", err
 	}
 	cred.SavedAt = s.now().UTC()
-	data, err := json.Marshal(cred)
+	data, err := json.Marshal(cred.wire())
 	if err != nil {
 		return "", errors.New("encode gateway credential")
 	}
@@ -243,8 +259,15 @@ func (s *Store) clearKeychain() error {
 }
 
 func decode(data []byte) (Credential, error) {
-	var cred Credential
-	if err := json.Unmarshal(data, &cred); err != nil || cred.validate() != nil {
+	var w wireCredential
+	if err := json.Unmarshal(data, &w); err != nil {
+		return Credential{}, errUnreadable
+	}
+	cred := w.credential()
+	switch err := cred.validate(); {
+	case errors.Is(err, errRedactedToken):
+		return Credential{}, fmt.Errorf("%w: %w", errUnreadable, err)
+	case err != nil:
 		return Credential{}, errUnreadable
 	}
 	return cred, nil

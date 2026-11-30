@@ -191,8 +191,8 @@ func (s *LogoutSuite) TestLocalRemovesAnUnreadableEntryAndSaysSo() {
 
 func (s *LogoutSuite) TestLocalOutputNeverShowsTheStoredURL() {
 	const nameCanary, wordCanary = "canary-user-7c", "canary-pass-8d"
-	s.login().GatewayURL = "https://" + nameCanary + ":" + wordCanary + "@gateway.example:8443/" +
-		urlProbe + "?token=" + urlProbe + "#" + urlProbe
+	s.login().GatewayURL = credstore.NewGatewayURL("https://" + nameCanary + ":" + wordCanary +
+		"@gateway.example:8443/" + urlProbe + "?token=" + urlProbe + "#" + urlProbe)
 	s.localCmd()
 
 	s.Require().NoError(s.cmd.Run(context.Background()))

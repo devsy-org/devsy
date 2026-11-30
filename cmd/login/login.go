@@ -126,8 +126,8 @@ func loginError(err error) error {
 
 func (c *Cmd) save(baseURL string, session platformclient.Session, org *platformclient.Org) error {
 	cred := credstore.Credential{
-		GatewayURL: baseURL,
-		Token:      session.Token,
+		GatewayURL: credstore.NewGatewayURL(baseURL),
+		Token:      credstore.NewSecret(session.Token),
 		ExpiresAt:  session.ExpiresAt,
 		UserID:     session.UserID,
 	}
@@ -170,7 +170,7 @@ func (c *Cmd) endPreviousSession(ctx context.Context, current platformclient.Ses
 		c.warnIfKeychainUnreadable(err)
 		return
 	}
-	if previous.Token == current.Token || previous.Expired(time.Now()) {
+	if previous.Token.Equal(credstore.NewSecret(current.Token)) || previous.Expired(time.Now()) {
 		return
 	}
 	err = c.revokePrevious(ctx, previous)
@@ -190,13 +190,13 @@ func (c *Cmd) warnIfKeychainUnreadable(err error) {
 }
 
 func (c *Cmd) revokePrevious(ctx context.Context, previous credstore.Credential) error {
-	baseURL, err := platformclient.NormalizeURL(previous.GatewayURL)
+	baseURL, err := platformclient.NormalizeURL(previous.GatewayURL.Reveal())
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)
 	defer cancel()
-	return platformclient.New(baseURL, c.HTTPClient).Logout(ctx, previous.Token)
+	return platformclient.New(baseURL, c.HTTPClient).Logout(ctx, previous.Token.Reveal())
 }
 
 func (c *Cmd) report(email string, session platformclient.Session, choice orgChoice) {
