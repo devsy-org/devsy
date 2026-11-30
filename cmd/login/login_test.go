@@ -162,8 +162,8 @@ func (s *LoginSuite) TestSingleOrgIsStored() {
 	s.Require().NoError(err)
 	s.Require().Len(s.store.saved, 1)
 	saved := s.store.saved[0]
-	s.Equal(s.server.URL, saved.GatewayURL)
-	s.Equal(probeSession, saved.Token)
+	s.Equal(s.server.URL, saved.GatewayURL.Reveal())
+	s.Equal(probeSession, saved.Token.Reveal())
 	s.Equal("o1", saved.OrgID)
 	s.Equal("u1", saved.UserID)
 	s.True(saved.ExpiresAt.Equal(time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)))

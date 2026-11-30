@@ -38,7 +38,7 @@ func (st *Stored) add(cred Credential, err error) {
 	switch {
 	case err == nil:
 		if !slices.ContainsFunc(st.Logins, func(have Credential) bool {
-			return have.GatewayURL == cred.GatewayURL && have.Token == cred.Token
+			return have.GatewayURL.Equal(cred.GatewayURL) && have.Token.Equal(cred.Token)
 		}) {
 			st.Logins = append(st.Logins, cred)
 		}

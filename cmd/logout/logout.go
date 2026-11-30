@@ -92,7 +92,7 @@ func (c *Cmd) revokeAll(ctx context.Context, logins []credstore.Credential) []ou
 	for _, cred := range logins {
 		message, err := c.revoke(ctx, cred)
 		results = append(results, outcome{
-			gateway: credstore.GatewayLabel(cred.GatewayURL), message: message, err: err,
+			gateway: cred.GatewayURL.String(), message: message, err: err,
 		})
 	}
 	return results
@@ -140,13 +140,13 @@ func (c *Cmd) revoke(ctx context.Context, cred credstore.Credential) (string, er
 	if cred.Expired(c.Now()) {
 		return "Removed the stored login; it looks expired, so the gateway was not contacted.", nil
 	}
-	baseURL, err := platformclient.NormalizeURL(cred.GatewayURL)
+	baseURL, err := platformclient.NormalizeURL(cred.GatewayURL.Reveal())
 	if err != nil {
 		c.warn("the stored gateway URL is not valid, so the gateway was not contacted; the " +
 			"session may stay active there until it expires")
 		return "Removed the stored login.", nil
 	}
-	err = platformclient.New(baseURL, c.HTTPClient).Logout(ctx, cred.Token)
+	err = platformclient.New(baseURL, c.HTTPClient).Logout(ctx, cred.Token.Reveal())
 	switch {
 	case err == nil:
 		return "Logged out.", nil

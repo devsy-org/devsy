@@ -207,7 +207,7 @@ func (s *LogoutSuite) TestUnreadableStoredLoginIsRemoved() {
 }
 
 func (s *LogoutSuite) TestInvalidStoredGatewayURLSkipsTheGateway() {
-	s.login().GatewayURL = "http://example.test"
+	s.login().GatewayURL = credstore.NewGatewayURL("http://example.test")
 
 	s.Require().NoError(s.cmd.Run(context.Background()))
 
@@ -225,7 +225,11 @@ func (s *LogoutSuite) TestCommandTakesNoArguments() {
 
 func (s *LogoutSuite) credential(gateway, token string) credstore.Credential {
 	return credstore.Credential{
-		GatewayURL: gateway, Token: token, ExpiresAt: s.nowTime.Add(time.Hour),
+		GatewayURL: credstore.NewGatewayURL(
+			gateway,
+		),
+		Token:     credstore.NewSecret(token),
+		ExpiresAt: s.nowTime.Add(time.Hour),
 	}
 }
 

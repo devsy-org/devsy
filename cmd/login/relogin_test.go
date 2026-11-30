@@ -19,7 +19,12 @@ var (
 
 func (s *LoginSuite) storePrevious(gatewayURL string, expires time.Time) {
 	s.store.previous = &credstore.Credential{
-		GatewayURL: gatewayURL, Token: oldSession, ExpiresAt: expires, UserID: "u0",
+		GatewayURL: credstore.NewGatewayURL(
+			gatewayURL,
+		),
+		Token:     credstore.NewSecret(oldSession),
+		ExpiresAt: expires,
+		UserID:    "u0",
 	}
 }
 
@@ -34,7 +39,7 @@ func (s *LoginSuite) TestReloginEndsThePreviousSessionAfterLoginAndBeforeSaving(
 	s.Equal([]string{"login", "logout Bearer " + oldSession, "save"}, s.gateway.events)
 	s.Equal([]string{"Bearer " + oldSession}, s.gateway.logoutTokens)
 	s.Require().Len(s.store.saved, 1)
-	s.Equal(probeSession, s.store.saved[0].Token)
+	s.Equal(probeSession, s.store.saved[0].Token.Reveal())
 	s.NotContains(s.allOutput(), oldSession)
 	s.NotContains(s.errOut.String(), "warning")
 }
@@ -49,7 +54,7 @@ func (s *LoginSuite) TestReloginEndsThePreviousSessionAtItsOwnGateway() {
 
 	s.Equal([]string{"Bearer " + oldSession}, other.logoutTokens)
 	s.Empty(s.gateway.logoutTokens)
-	s.Equal(s.server.URL, s.store.saved[0].GatewayURL)
+	s.Equal(s.server.URL, s.store.saved[0].GatewayURL.Reveal())
 }
 
 func (s *LoginSuite) TestReloginIsSilentWhenTheGatewayForgotThePreviousSession() {
@@ -87,7 +92,7 @@ func (s *LoginSuite) TestReloginWarnsOnceAndStillSavesWhenEndingThePreviousSessi
 	s.Equal(1, strings.Count(s.errOut.String(), "warning:"))
 	s.Contains(s.errOut.String(), "could not end the previous gateway session")
 	s.Require().Len(s.store.saved, 1)
-	s.Equal(probeSession, s.store.saved[0].Token)
+	s.Equal(probeSession, s.store.saved[0].Token.Reveal())
 	s.NotContains(s.allOutput(), oldSession)
 	s.requireNoSecrets(err)
 }
@@ -147,7 +152,11 @@ func (s *LoginSuite) TestReloginSkipsAnExpiredPreviousLogin() {
 
 func (s *LoginSuite) TestReloginNeverEndsTheNewSessionWhenTheTokenIsReused() {
 	s.store.previous = &credstore.Credential{
-		GatewayURL: s.server.URL, Token: probeSession, ExpiresAt: s.laterThanNow(),
+		GatewayURL: credstore.NewGatewayURL(
+			s.server.URL,
+		),
+		Token:     credstore.NewSecret(probeSession),
+		ExpiresAt: s.laterThanNow(),
 	}
 
 	s.Require().NoError(s.run())

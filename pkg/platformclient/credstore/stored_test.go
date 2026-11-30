@@ -22,8 +22,8 @@ func (s *StoreSuite) TestLoadAllReturnsTheKeychainAndTheFileLoginTogether() {
 	stored := s.store().LoadAll()
 
 	s.Require().Len(stored.Logins, 2)
-	s.Equal("keychain-token", stored.Logins[0].Token)
-	s.Equal("file-token", stored.Logins[1].Token)
+	s.Equal("keychain-token", stored.Logins[0].Token.Reveal())
+	s.Equal("file-token", stored.Logins[1].Token.Reveal())
 	s.False(stored.Unreadable)
 }
 
@@ -43,7 +43,7 @@ func (s *StoreSuite) TestLoadAllKeepsAFileLoginBehindAnUnparsableKeychainEntry()
 	stored := s.store().LoadAll()
 
 	s.Require().Len(stored.Logins, 1)
-	s.Equal("file-token", stored.Logins[0].Token)
+	s.Equal("file-token", stored.Logins[0].Token.Reveal())
 	s.True(stored.Unreadable)
 }
 
@@ -55,7 +55,7 @@ func (s *StoreSuite) TestLoadAllKeepsAFileLoginBehindANewerKeychainEntryWithABad
 	stored := s.store().LoadAll()
 
 	s.Require().Len(stored.Logins, 1)
-	s.Equal("file-token", stored.Logins[0].Token)
+	s.Equal("file-token", stored.Logins[0].Token.Reveal())
 	s.True(stored.Unreadable)
 }
 
@@ -66,7 +66,7 @@ func (s *StoreSuite) TestLoadAllKeepsAKeychainLoginBehindAnUnreadableFile() {
 	stored := s.store().LoadAll()
 
 	s.Require().Len(stored.Logins, 1)
-	s.Equal("keychain-token", stored.Logins[0].Token)
+	s.Equal("keychain-token", stored.Logins[0].Token.Reveal())
 	s.True(stored.Unreadable)
 }
 

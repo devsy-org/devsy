@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"time"
+
+	"github.com/devsy-org/devsy/pkg/platformclient/credstore"
 )
 
 // otherGateway is a second gateway. deletesAtCall records how many times the
@@ -123,8 +125,12 @@ func (s *LogoutSuite) TestGatewayLabelsNeverCarryStoredURLSecrets() {
 	other := s.startOtherGateway(http.StatusInternalServerError)
 	s.storeBoth(other)
 	s.status = http.StatusInternalServerError
-	s.login().GatewayURL = s.server.URL + "/?token=" + urlProbe + "#" + urlProbe
-	s.store.stored.Logins[1].GatewayURL = "https://user:" + urlProbe + "@" + "bad host/"
+	s.login().GatewayURL = credstore.NewGatewayURL(
+		s.server.URL + "/?token=" + urlProbe + "#" + urlProbe,
+	)
+	s.store.stored.Logins[1].GatewayURL = credstore.NewGatewayURL(
+		"https://user:" + urlProbe + "@" + "bad host/",
+	)
 
 	err := s.cmd.Run(context.Background())
 
@@ -138,8 +144,10 @@ func (s *LogoutSuite) TestGatewayLabelsNeverCarryStoredURLSecrets() {
 func (s *LogoutSuite) TestSuccessOutputNeverCarriesStoredURLSecrets() {
 	other := s.startOtherGateway(http.StatusNoContent)
 	s.storeBoth(other)
-	s.login().GatewayURL = s.server.URL + "/?token=" + urlProbe
-	s.store.stored.Logins[1].GatewayURL = "https://user:" + urlProbe + "@example.test/"
+	s.login().GatewayURL = credstore.NewGatewayURL(s.server.URL + "/?token=" + urlProbe)
+	s.store.stored.Logins[1].GatewayURL = credstore.NewGatewayURL(
+		"https://user:" + urlProbe + "@example.test/",
+	)
 
 	err := s.cmd.Run(context.Background())
 
@@ -157,7 +165,9 @@ func (s *LogoutSuite) TestUserinfoInAStoredURLIsNeverPrinted() {
 	other := s.startOtherGateway(http.StatusNoContent)
 	s.storeBoth(other)
 	host := strings.TrimPrefix(s.server.URL, "http://")
-	s.login().GatewayURL = "http://" + nameCanary + ":" + wordCanary + "@" + host + "/v1?x=1"
+	s.login().GatewayURL = credstore.NewGatewayURL(
+		"http://" + nameCanary + ":" + wordCanary + "@" + host + "/v1?x=1",
+	)
 
 	err := s.cmd.Run(context.Background())
 
