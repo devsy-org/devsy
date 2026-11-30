@@ -347,16 +347,53 @@ func (r *Redactor) unmaskedMembers(value string) [][]int {
 	matches := memberPattern.FindAllStringSubmatchIndex(value, -1)
 	mask := r.Mask()
 	kept := matches[:0]
-	covered := 0
+	covered := coveredRun{lineStart: -2}
 	folded := r != nil && r.foldedHeaders
 	for _, match := range matches {
-		if match[0] < covered || !memberToMask(value, mask, match, folded) {
+		if match[0] < covered.end {
+			if folded {
+				if end := covered.reach(value, mask, match); end > covered.end {
+					kept[len(kept)-1][1] = end
+					covered.set(end)
+				}
+			}
+			continue
+		}
+		if !memberToMask(value, mask, match, folded) {
 			continue
 		}
 		kept = append(kept, match)
-		covered = match[1]
+		covered.set(match[1])
 	}
 	return kept
+}
+
+// coveredRun is the text a kept member already covers. Another member that
+// starts inside it only matters when it sits on the last covered line and its
+// own fold reaches past the end, so it is tried once per covered end.
+type coveredRun struct {
+	end       int
+	lineStart int
+	tried     bool
+}
+
+func (c *coveredRun) set(end int) {
+	c.end, c.lineStart, c.tried = end, -2, false
+}
+
+// reach returns how far a member that starts inside the run extends it.
+func (c *coveredRun) reach(value, mask string, match []int) int {
+	if c.tried {
+		return c.end
+	}
+	if c.lineStart == -2 {
+		c.lineStart = strings.LastIndexAny(value[:c.end], "\r\n")
+	}
+	if match[0] < c.lineStart || !memberToMask(value, mask, match, true) {
+		return c.end
+	}
+	c.tried = true
+	return match[1]
 }
 
 // memberToMask sets the end of a member match, folding it in diagnostics when

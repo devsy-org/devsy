@@ -477,3 +477,18 @@ const (
 	oneShotName = "one shot"
 	streamName  = "stream"
 )
+
+func TestFoldCoveringACredentialMemberStillFoldsItsOwnContinuation(t *testing.T) {
+	r := New(Options{})
+	input := `x {\"Authorization\": \"a\\\"b` + "\n" +
+		`Bearer fixture, "Authorization": "open` + "\n" +
+		"Bearer " + canary + `"` + "\npublic"
+	one := r.RedactDiagnostic(input)
+	stream := NewDiagnosticStream(r)
+	two := stream.RedactChunk(input) + stream.Flush()
+	for name, got := range map[string]string{oneShotName: one, streamName: two} {
+		if strings.Contains(got, canary) || !strings.HasSuffix(got, "public") {
+			t.Errorf("%s: %q gave %q", name, input, got)
+		}
+	}
+}
