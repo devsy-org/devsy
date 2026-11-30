@@ -358,6 +358,91 @@ func TestMergeForwardPorts_InvalidRangeSkipped(t *testing.T) {
 	}
 }
 
+const testLocalhostPort = "localhost:3000"
+
+type forwardPortCase struct {
+	name    string
+	entries []*ImageMetadata
+	want    types.StrIntArray
+}
+
+func forwardPortEntry(ports ...string) *ImageMetadata {
+	return &ImageMetadata{DevContainerConfigBase: DevContainerConfigBase{ForwardPorts: ports}}
+}
+
+func forwardPortOrderCases() []forwardPortCase {
+	return []forwardPortCase{
+		{"nil entries", nil, nil},
+		{"empty entries", []*ImageMetadata{}, nil},
+		{"entries without ports", []*ImageMetadata{forwardPortEntry(), forwardPortEntry()}, nil},
+		{
+			"order follows entries then ports",
+			[]*ImageMetadata{forwardPortEntry("9000", "3000"), forwardPortEntry("5000")},
+			types.StrIntArray{"9000", "3000", "5000"},
+		},
+		{
+			"repeat across entries keeps the first",
+			[]*ImageMetadata{forwardPortEntry("3000", "4000"), forwardPortEntry("4000", "3000")},
+			types.StrIntArray{"3000", "4000"},
+		},
+		{
+			"repeat inside one entry",
+			[]*ImageMetadata{forwardPortEntry("3000", "3000")},
+			types.StrIntArray{"3000"},
+		},
+		{
+			"range after a single port skips the repeat",
+			[]*ImageMetadata{forwardPortEntry("3001", testPortRange)},
+			types.StrIntArray{"3001", "3000", "3002"},
+		},
+	}
+}
+
+func forwardPortFormCases() []forwardPortCase {
+	return []forwardPortCase{
+		{
+			"bare number then localhost form is one port",
+			[]*ImageMetadata{forwardPortEntry("3000", testLocalhostPort)},
+			types.StrIntArray{"3000"},
+		},
+		{
+			"localhost form then bare number is one port",
+			[]*ImageMetadata{forwardPortEntry(testLocalhostPort), forwardPortEntry("3000")},
+			types.StrIntArray{testLocalhostPort},
+		},
+		{
+			"other host is a different port",
+			[]*ImageMetadata{forwardPortEntry("3000", "db:3000", "db:3000")},
+			types.StrIntArray{"3000", "db:3000"},
+		},
+		{
+			"invalid entries are skipped and later ports kept",
+			[]*ImageMetadata{forwardPortEntry("abc", "5000-4000", "8080")},
+			types.StrIntArray{"8080"},
+		},
+		{
+			"only invalid entries gives nil",
+			[]*ImageMetadata{forwardPortEntry("abc", "5000-4000")},
+			nil,
+		},
+	}
+}
+
+func TestMergeForwardPortsTable(t *testing.T) {
+	cases := append(forwardPortOrderCases(), forwardPortFormCases()...)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mergeForwardPorts(tc.entries)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("mergeForwardPorts = %v, want %v", got, tc.want)
+			}
+			if (got == nil) != (tc.want == nil) {
+				t.Errorf("mergeForwardPorts nil = %t, want %t", got == nil, tc.want == nil)
+			}
+		})
+	}
+}
+
 func TestMergeLifestyleHooks_FeatureBeforeImage(t *testing.T) {
 	featureHook := types.LifecycleHook{"feature-cmd": {"echo feature"}}
 	imageHook := types.LifecycleHook{"image-cmd": {"echo image"}}
