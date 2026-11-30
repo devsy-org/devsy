@@ -323,33 +323,47 @@ func readKey(conn net.Conn) string {
 	return string(key[:])
 }
 
+type manualShutdownDeadline struct{ context.Context }
+
+func (d manualShutdownDeadline) Err() error {
+	if d.Context.Err() != nil {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
 func TestShutdownDeadlineKeepsLockUntilReclaimReturns(t *testing.T) {
 	f := newFixture(t)
-	hold, expired := make(chan struct{}), make(chan struct{})
+	deadline, expire := context.WithCancel(context.Background())
+	defer expire()
+	f.cfg.shutdownContext = func() (context.Context, context.CancelFunc) {
+		return manualShutdownDeadline{deadline}, expire
+	}
+	entered, hold, expired := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(hold) })
-	t.Cleanup(unblock)
+	defer unblock()
 	f.b.SetHook(func(ctx context.Context, call providertest.Call) {
 		if call.Method == providertest.MethodReclaim {
+			close(entered)
 			<-ctx.Done()
 			close(expired)
 			<-hold
 		}
 	})
-	stop, result, _ := f.startActive(t, 100*time.Millisecond)
+	stop, result, _ := f.startActive(t, 0)
 	stop()
+	receive(t, entered)
+	expire()
 	receive(t, expired)
-	require.Never(t, func() bool {
-		lock, err := f.layout.Lock()
-		if err != nil {
-			return !errors.Is(err, session.ErrPoolLocked)
-		}
+	lock, err := f.layout.Lock()
+	if err == nil {
 		_ = lock.Release()
-		return true
-	}, 100*time.Millisecond, 5*time.Millisecond, "released lock during reclaim")
+	}
+	require.ErrorIs(t, err, session.ErrPoolLocked)
 	require.NoFileExists(t, f.layout.SocketPath())
 	unblock()
 	require.ErrorIs(t, receive(t, result), context.DeadlineExceeded)
-	lock, err := f.layout.Lock()
+	lock, err = f.layout.Lock()
 	require.NoError(t, err)
 	require.NoError(t, lock.Release())
 }

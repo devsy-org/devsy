@@ -28,12 +28,13 @@ type Backend interface {
 
 // Config supplies the validated pool and the root containing pool directories.
 type Config struct {
-	Pool       *poolconfig.Pool
-	Root       string
-	NewBackend func(*session.Lock, *channel.Hub) Backend
-	SpawnSpec  func(session.Session) provider.Spec
-	Handle     Handler
-	grace      time.Duration
+	Pool            *poolconfig.Pool
+	Root            string
+	NewBackend      func(*session.Lock, *channel.Hub) Backend
+	SpawnSpec       func(session.Session) provider.Spec
+	Handle          Handler
+	grace           time.Duration
+	shutdownContext func() (context.Context, context.CancelFunc)
 }
 
 // Run reconciles and serves a pool until ctx ends. Run requires the caller to
@@ -102,11 +103,17 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 		return err
 	}
 	serveErr := accept(ctx, listener, eng, cfg.Handle)
-	return errors.Join(serveErr, shutdown(eng, hub, cmp.Or(cfg.grace, ShutdownGrace)))
+	return errors.Join(serveErr, cfg.shutdown(eng, hub))
 }
 
-func shutdown(eng *engine.Engine, hub *channel.Hub, grace time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), grace)
+func (cfg runtimeConfig) shutdown(eng *engine.Engine, hub *channel.Hub) error {
+	deadline := cfg.shutdownContext
+	if deadline == nil {
+		deadline = func() (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.Background(), cmp.Or(cfg.grace, ShutdownGrace))
+		}
+	}
+	ctx, cancel := deadline()
 	defer cancel()
 	hub.Seal()
 	if err := eng.Shutdown(ctx); err != nil {
