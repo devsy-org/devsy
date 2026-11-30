@@ -51,19 +51,7 @@ func inspectWindowsLookup(
 	if !valid {
 		return lookupFile{}, errLookupDeferred
 	}
-	target, err := metadata.driveTarget(drive)
-	if canceled := ctx.Err(); canceled != nil {
-		return lookupFile{}, canceled
-	}
-	if err != nil || !localWindowsVolume(target) {
-		return lookupFile{}, errLookupDeferred
-	}
-	handle, err := openWindowsLookup(ctx, windowsLookupOpen{
-		name: target + `\`,
-	}, metadata)
-	if errors.Is(err, fs.ErrNotExist) {
-		return lookupFile{}, errLookupDeferred
-	}
+	handle, err := openWindowsVolume(ctx, drive, metadata)
 	if err != nil {
 		return lookupFile{}, err
 	}
@@ -75,6 +63,30 @@ func inspectWindowsLookup(
 		observed.resolved = drive + `\` + strings.Join(parts, `\`)
 	}
 	return observed, err
+}
+
+// openWindowsVolume opens the root of the local volume behind a drive letter. A
+// volume that is not a native local disk, or a root that does not exist,
+// defers the lookup.
+func openWindowsVolume(
+	ctx context.Context,
+	drive string,
+	metadata windowsLookupMetadata,
+) (uintptr, error) {
+	target, err := metadata.driveTarget(drive)
+	if canceled := ctx.Err(); canceled != nil {
+		return 0, canceled
+	}
+	if err != nil || !localWindowsVolume(target) {
+		return 0, errLookupDeferred
+	}
+	handle, err := openWindowsLookup(ctx, windowsLookupOpen{
+		name: target + `\`,
+	}, metadata)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, errLookupDeferred
+	}
+	return handle, err
 }
 
 func walkWindowsLookup(
