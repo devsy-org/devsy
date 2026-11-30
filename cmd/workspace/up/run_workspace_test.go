@@ -28,12 +28,30 @@ type fakeDaemonRoute struct{ client2.DaemonClient }
 type fakeMachineRoute struct {
 	client2.WorkspaceClient
 	agentInfoErr error
+	onAgentInfo  func()
 }
 
 func (f *fakeMachineRoute) AgentInfo(
 	provider.CLIOptions,
 ) (string, *provider.AgentWorkspaceInfo, error) {
+	if f.onAgentInfo != nil {
+		f.onAgentInfo()
+	}
 	return "", nil, f.agentInfoErr
+}
+
+func gateEnabled(gate *interactiveStatusGate) bool {
+	gate.mu.Lock()
+	defer gate.mu.Unlock()
+	return gate.enabled
+}
+
+// isolateDevsyHome keeps the tests off the developer's own Devsy home.
+func isolateDevsyHome(t *testing.T) {
+	t.Helper()
+	t.Setenv(config.EnvHome, t.TempDir())
+	config.ResetPathManager()
+	t.Cleanup(config.ResetPathManager)
 }
 
 // fakeDaemonClient serves the calls runWorkspace makes on a daemon workspace.
@@ -177,7 +195,7 @@ func TestRunWorkspaceReturnsFinalizeErrorWithoutSucceedingTask(t *testing.T) {
 
 	err := cmd.runWorkspace(context.Background(), testConfig(), newDaemonRunClient(t))
 
-	require.Error(t, err)
+	require.ErrorContains(t, err, "not-a-directory")
 	state, getErr := store.Get(cmd.taskID)
 	require.NoError(t, getErr)
 	require.NotEqual(t, task.StatusSucceeded, state.Status)
@@ -198,6 +216,7 @@ func TestHeadlessProjectSecretsSkipsMissingWorkspaceConfig(t *testing.T) {
 }
 
 func TestHeadlessProjectSecretsResolvesBootstrapTokenBeforeDiscovery(t *testing.T) {
+	isolateDevsyHome(t)
 	client := newFailingProjectWorkspace(t)
 	require.NoError(t, os.WriteFile(
 		filepath.Join(client.config.Source.LocalFolder, ".devcontainer", "devcontainer.json"),
@@ -219,31 +238,31 @@ func TestDevsyUpMachineSSHClosesLifecycleTerminalOwner(t *testing.T) {
 	gate := newInteractiveStatusGate(status.Nop(), io.Discard, true)
 	cmd := &UpCmd{statusReporter: gate}
 	cmd.LifecycleTerminal = &provider.LifecycleTerminalRequest{Nonce: "nonce"}
+	client := &fakeMachineRoute{
+		agentInfoErr: errors.New("agent info unavailable"),
+		onAgentInfo: func() {
+			require.True(t, gateEnabled(gate), "the owner takes over the status gate")
+		},
+	}
 
-	_, err := cmd.devsyUpMachineSSH(
-		context.Background(),
-		testConfig(),
-		&fakeMachineRoute{agentInfoErr: errors.New("agent info unavailable")},
-	)
+	_, err := cmd.devsyUpMachineSSH(context.Background(), testConfig(), client)
 
 	require.EqualError(t, err, "get agent info: agent info unavailable")
-	gate.mu.Lock()
-	defer gate.mu.Unlock()
-	require.False(t, gate.enabled, "the status gate stays suspended after the owner is closed")
+	require.False(t, gateEnabled(gate), "closing the owner hands the status gate back")
 }
 
 func TestDevsyUpMachineSSHWithoutLifecycleTerminalLeavesStatusGate(t *testing.T) {
 	gate := newInteractiveStatusGate(status.Nop(), io.Discard, true)
 	cmd := &UpCmd{statusReporter: gate}
+	client := &fakeMachineRoute{
+		agentInfoErr: errors.New("agent info unavailable"),
+		onAgentInfo: func() {
+			require.False(t, gateEnabled(gate), "no owner means the status gate is untouched")
+		},
+	}
 
-	_, err := cmd.devsyUpMachineSSH(
-		context.Background(),
-		testConfig(),
-		&fakeMachineRoute{agentInfoErr: errors.New("agent info unavailable")},
-	)
+	_, err := cmd.devsyUpMachineSSH(context.Background(), testConfig(), client)
 
 	require.EqualError(t, err, "get agent info: agent info unavailable")
-	gate.mu.Lock()
-	defer gate.mu.Unlock()
-	require.False(t, gate.enabled)
+	require.False(t, gateEnabled(gate))
 }
