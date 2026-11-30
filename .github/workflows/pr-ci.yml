@@ -709,7 +709,9 @@ jobs:
           fi
           go build -trimpath -o "$RUNNER_TEMP/devsy-ci-podman$SUFFIX" ./hack/podman_ci
           go build -trimpath -o "$RUNNER_TEMP/devsy-ci-tool$SUFFIX" ./hack/ci
-          go build -trimpath -o "$RUNNER_TEMP/devsy-ci-e2e$SUFFIX" ./e2e/cmd/devsy-ci
+          if [ "$GOOS" = "windows" ]; then
+            go build -trimpath -o "$RUNNER_TEMP/devsy-ci-e2e$SUFFIX" ./e2e/cmd/devsy-ci
+          fi
 
       - name: upload Podman CI helper
         if: matrix.os != 'darwin'
@@ -744,7 +746,7 @@ jobs:
           version: "~> v2"
           args: >-
             build --id devsy-${{ matrix.os }} --snapshot
-            ${{ matrix.os == 'linux' && '--parallelism=1' || '' }}
+            ${{ matrix.os == 'linux' && '--single-target' || '' }}
         env:
           DEVSY_CLI_VERSION: v0.0.0
 
