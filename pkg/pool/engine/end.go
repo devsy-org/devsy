@@ -1,9 +1,14 @@
 package engine
 
 import (
+	"bytes"
+	"crypto/sha256"
+
 	"github.com/devsy-org/devsy-signals/attrkey"
 	"github.com/devsy-org/devsy-signals/envelope"
+	"github.com/devsy-org/devsy/pkg/pool/audit"
 	"github.com/devsy-org/devsy/pkg/pool/session"
+	"github.com/oklog/ulid/v2"
 )
 
 // EndReason is a devsy.session.end_reason value. It is also stored as the
@@ -66,10 +71,21 @@ func (e *Engine) recordEnd(cur session.Session, reason EndReason) (EndReason, er
 	if cur.State == session.StateFailed {
 		return EndReason(cur.Reason), nil
 	}
+	if cur.EndReason != "" {
+		reason = EndReason(cur.EndReason)
+	}
 	if !reason.valid() {
 		return "", ErrInvalidEndReason
 	}
-	return reason, e.writeEnd(cur, reason)
+	recorded, err := e.store.RecordEnd(cur.ID, string(reason))
+	if err != nil {
+		return "", err
+	}
+	reason = EndReason(recorded.EndReason)
+	if !reason.valid() {
+		return "", ErrInvalidEndReason
+	}
+	return reason, e.writeEnd(recorded)
 }
 
 // endable excludes orphaned, which can also reach reclaiming but already
@@ -84,10 +100,28 @@ func endable(s session.State) bool {
 	}
 }
 
-func (e *Engine) writeEnd(s session.Session, reason EndReason) error {
-	elapsed := max(e.now().Sub(s.Created).Milliseconds(), 0)
-	return e.audit(envelope.AuditSessionEnd, s.ID, map[string]any{
-		attrkey.SessionEndReason: string(reason),
-		attrkey.DurationMS:       elapsed,
+func (e *Engine) writeEnd(s session.Session) error {
+	id, err := endEventID(s)
+	if err != nil {
+		return err
+	}
+	return e.writeAudit(audit.Event{
+		ID:      id,
+		Time:    s.EndedAt,
+		Type:    envelope.AuditSessionEnd,
+		Session: s.ID,
+		Data: map[string]any{
+			attrkey.SessionEndReason: s.EndReason,
+			attrkey.DurationMS:       max(s.EndedAt.Sub(s.Created).Milliseconds(), 0),
+		},
 	})
+}
+
+func endEventID(s session.Session) (string, error) {
+	hash := sha256.Sum256([]byte(s.Pool + "\x00" + s.ID + "\x00" + envelope.AuditSessionEnd))
+	id, err := ulid.New(ulid.Timestamp(s.EndedAt), bytes.NewReader(hash[:10]))
+	if err != nil {
+		return "", err
+	}
+	return id.String(), nil
 }

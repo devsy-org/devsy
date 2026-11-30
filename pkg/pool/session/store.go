@@ -49,6 +49,7 @@ var (
 // path. OpenStore removes regular files named .tmp-<digits> while holding the
 // lock. Records with seq, started or attempts are not readable by older code:
 // a downgrade fails closed instead of miscounting capacity.
+// Older binaries likewise refuse records with end_reason or ended_at.
 type Store struct {
 	lock   *Lock
 	root   *os.Root
@@ -145,6 +146,36 @@ func (s *Store) Transition(id string, from, to State, reason string) (Session, e
 	}
 	defer unlock()
 	return s.transition(id, from, to, reason)
+}
+
+// RecordEnd persists the first end intent without changing the session state.
+// As with Transition, reload after a write error before retrying.
+func (s *Store) RecordEnd(id, reason string) (Session, error) {
+	unlock, err := s.hold()
+	if err != nil {
+		return Session{}, err
+	}
+	defer unlock()
+	cur, err := s.load(id)
+	if err != nil {
+		return Session{}, err
+	}
+	if cur.EndReason != "" {
+		// A previous rename may have succeeded without a directory sync.
+		if err := syncRoot(s.root); err != nil {
+			return Session{}, err
+		}
+		return cur, nil
+	}
+	if !cur.State.canRecordEnd() {
+		return Session{}, ErrStateConflict
+	}
+	if !reasonPattern.MatchString(reason) {
+		return Session{}, errInvalidSession
+	}
+	next := cur
+	next.EndReason, next.EndedAt = reason, s.now().UTC()
+	return s.replaceSession(cur, next)
 }
 
 // CountReclaimAttempt records one attempt on a reclaiming or orphaned session.
@@ -302,7 +333,7 @@ func (s *Store) transition(id string, from, to State, reason string) (Session, e
 	if err != nil {
 		return Session{}, err
 	}
-	if cur.State != from {
+	if cur.State != from || (cur.EndReason != "" && !to.afterEnd()) {
 		return Session{}, ErrStateConflict
 	}
 	next := cur

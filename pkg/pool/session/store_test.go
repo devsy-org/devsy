@@ -17,7 +17,10 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
-const storePool = "pool"
+const (
+	storePool     = "pool"
+	testEndReason = "interrupted"
+)
 
 type StoreSuite struct {
 	suite.Suite
@@ -94,6 +97,49 @@ func (s *StoreSuite) TestTransitionWritesTheNewStateAndKeepsCreated() {
 	got, err = s.store.Load(sess.ID)
 	s.Require().NoError(err)
 	s.Equal("reclaim_timeout", got.Reason)
+}
+
+func (s *StoreSuite) TestRecordEndKeepsTheFirstReasonAndTime() {
+	sess := s.create()
+	first, err := s.store.RecordEnd(sess.ID, testEndReason)
+	s.Require().NoError(err)
+	s.Equal(testEndReason, first.EndReason)
+	s.Equal(s.clock, first.EndedAt)
+	s.Equal(StateQueued, first.State)
+	before := s.snapshot()
+	s.clock = s.clock.Add(time.Second)
+	again, err := s.open().RecordEnd(sess.ID, "")
+	s.Require().NoError(err)
+	s.Equal(first, again)
+	s.Equal(before, s.snapshot())
+}
+
+func (s *StoreSuite) TestPromoteRefusesAQueuedSessionWithEndIntent() {
+	sess := s.create()
+	_, err := s.store.RecordEnd(sess.ID, testEndReason)
+	s.Require().NoError(err)
+	before := s.snapshot()
+	_, promoted, err := s.store.Promote()
+	s.ErrorIs(err, ErrStateConflict)
+	s.False(promoted)
+	s.Equal(before, s.snapshot())
+}
+
+func (s *StoreSuite) TestBusyToIdleRefusesASessionWithEndIntent() {
+	sess := s.create()
+	_, promoted, err := s.store.Promote()
+	s.Require().NoError(err)
+	s.Require().True(promoted)
+	_, err = s.store.Transition(sess.ID, StateSpawning, StateReady, "")
+	s.Require().NoError(err)
+	_, err = s.store.Transition(sess.ID, StateReady, StateBusy, "")
+	s.Require().NoError(err)
+	_, err = s.store.RecordEnd(sess.ID, testEndReason)
+	s.Require().NoError(err)
+	before := s.snapshot()
+	_, err = s.store.Transition(sess.ID, StateBusy, StateIdle, "")
+	s.ErrorIs(err, ErrStateConflict)
+	s.Equal(before, s.snapshot())
 }
 
 func (s *StoreSuite) TestRefusedTransitionsLeaveTheFileByteIdentical() {

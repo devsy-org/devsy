@@ -45,6 +45,7 @@ var (
 	errLineShape   = errors.New("audit record must be one single-line JSON object")
 	errTornTail    = errors.New("audit file ends in an unterminated record longer than one record")
 	errLockTimeout = errors.New("timed out waiting for the audit lock, another process holds it")
+	errMatched     = errors.New("matching audit record found")
 )
 
 // Store appends records to <dir>/<YYYY-MM-DD>.jsonl, one file per UTC day.
@@ -110,19 +111,33 @@ func syncDirChain(dir string) error {
 // makes every append for that day fail until the file is repaired by hand.
 // It waits a bounded time for the directory lock and then fails.
 func (s *Store) Append(record []byte) error {
-	if err := checkRecord(record); err != nil {
-		return err
-	}
-	lock, err := s.newLock()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = lock.Close() }()
-	if err := acquire(lock, s.lockWait, false); err != nil {
-		return err
-	}
-	day := s.now().UTC().Format(dayLayout)
-	return s.appendDay(day, record)
+	return s.withAppendLock(record, func() error {
+		return s.appendDay(s.now().UTC().Format(dayLayout), record)
+	})
+}
+
+// AppendUnique appends only if no complete record from fromDay onward matches.
+// The predicate runs under the exclusive lock and must not call the store.
+func (s *Store) AppendUnique(record []byte, match func([]byte) bool, fromDay string) error {
+	return s.withAppendLock(record, func() error {
+		days, err := s.Days()
+		if err != nil {
+			return err
+		}
+		for _, day := range days {
+			if day < fromDay {
+				continue
+			}
+			found, err := s.findDay(day, match)
+			if err != nil {
+				return fmt.Errorf("audit day %s: %w", day, err)
+			}
+			if found {
+				return s.syncAppendDir()
+			}
+		}
+		return s.appendDay(s.now().UTC().Format(dayLayout), record)
+	})
 }
 
 // acquire takes the lock, polling until wait runs out.
@@ -302,6 +317,21 @@ func (s *Store) Scan(from, to string, fn func(day string, record []byte) error) 
 	return nil
 }
 
+func (s *Store) withAppendLock(record []byte, fn func() error) error {
+	if err := checkRecord(record); err != nil {
+		return err
+	}
+	lock, err := s.newLock()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	if err := acquire(lock, s.lockWait, false); err != nil {
+		return err
+	}
+	return fn()
+}
+
 // appendDay writes the record, then syncs the directory on every append. A
 // file sync alone does not persist a new name, and another process may have
 // created or recreated the day file since this Store last synced, so no
@@ -314,6 +344,10 @@ func (s *Store) appendDay(day string, record []byte) error {
 	if err := writeRecord(f, record); err != nil {
 		return err
 	}
+	return s.syncAppendDir()
+}
+
+func (s *Store) syncAppendDir() error {
 	if err := syncDirFunc(s.dir); err != nil {
 		return fmt.Errorf("sync audit directory: %w", err)
 	}
@@ -354,14 +388,44 @@ func (s *Store) scanDay(day string, fn func(string, []byte) error) error {
 		return err
 	}
 	defer func() { _ = snap.f.Close() }()
-	lines := io.LimitReader(snap.f, snap.end)
-	if err := eachLine(lines, func(line []byte) error { return fn(day, line) }); err != nil {
+	return snap.scan(func(line []byte) error { return fn(day, line) })
+}
+
+func (s *snapshot) scan(fn func([]byte) error) error {
+	lines := io.LimitReader(s.f, s.end)
+	if err := eachLine(lines, fn); err != nil {
 		return err
 	}
-	if snap.torn {
+	if s.torn {
 		return io.ErrUnexpectedEOF
 	}
 	return nil
+}
+
+func (s *Store) findDay(day string, match func([]byte) bool) (bool, error) {
+	snap, err := s.openSnapshotUnlocked(day)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = snap.f.Close() }()
+	err = snap.scan(func(line []byte) error {
+		if match(line) {
+			return errMatched
+		}
+		return nil
+	})
+	switch {
+	case errors.Is(err, errMatched):
+		// The matching append may have returned a sync error.
+		if err := snap.f.Sync(); err != nil {
+			return false, fmt.Errorf("sync audit file: %w", err)
+		}
+		return true, nil
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		return false, nil
+	default:
+		return false, err
+	}
 }
 
 func (s *Store) openSnapshot(day string) (*snapshot, error) {
@@ -373,6 +437,10 @@ func (s *Store) openSnapshot(day string) (*snapshot, error) {
 	if err := acquire(lock, s.lockWait, true); err != nil {
 		return nil, err
 	}
+	return s.openSnapshotUnlocked(day)
+}
+
+func (s *Store) openSnapshotUnlocked(day string) (*snapshot, error) {
 	path := filepath.Clean(filepath.Join(s.dir, day+fileExt))
 	if err := checkRegular(path); err != nil {
 		return nil, err

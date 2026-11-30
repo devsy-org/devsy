@@ -122,6 +122,89 @@ func (s *WriterSuite) TestWrittenEnvelopeRoundTripsThroughScan() {
 	}, got)
 }
 
+func (s *WriterSuite) TestExplicitIDAppendsOncePerTypeAndSession() {
+	w := s.writer()
+	event := writerTestEvent(envelope.AuditSessionEnd)
+	event.ID = writerTestID
+	s.Require().NoError(w.Write(event))
+	s.Require().NoError(w.Write(event))
+	s.Require().Len(s.lines(), 1)
+	event.Session = "p-test-pool-aaaaaaaaaa"
+	s.Require().NoError(w.Write(event))
+	other := writerTestEvent(envelope.AuditSessionRequest)
+	other.ID, other.Session = event.ID, event.Session
+	s.Require().NoError(w.Write(other))
+	s.Len(s.lines(), 3)
+}
+
+func (s *WriterSuite) TestExplicitIDFindsARecordFromThePreviousUTCDay() {
+	w := s.writer()
+	event := writerTestEvent(envelope.AuditSessionEnd)
+	event.ID = writerTestID
+	event.Time = s.cfg.Now().UTC().AddDate(0, 0, 1)
+	s.Require().NoError(w.Write(event))
+	s.store.now = func() time.Time { return event.Time }
+	s.Require().NoError(w.Write(event))
+	lines := s.lines()
+	s.Require().Len(lines, 1)
+	got, err := envelope.DecodeStrict([]byte(lines[0]))
+	s.Require().NoError(err)
+	s.Equal(event.ID, got.ID)
+	s.Equal(envelope.FormatTime(event.Time), got.TS)
+}
+
+func (s *WriterSuite) TestRetryAfterSyncErrorKeepsOneEnd() {
+	w := s.writer()
+	event := writerTestEvent(envelope.AuditSessionEnd)
+	event.ID = writerTestID
+	calls := failSyncOnce(s.T())
+	s.Require().Error(w.Write(event))
+	s.Require().Len(s.lines(), 1)
+	s.Require().NoError(w.Write(event))
+	s.Len(s.lines(), 1)
+	s.Equal([]string{s.store.dir, s.store.dir}, *calls)
+}
+
+func (s *WriterSuite) TestExplicitIDAppendReplacesATornTail() {
+	event := writerTestEvent(envelope.AuditSessionEnd)
+	event.ID = writerTestID
+	torn := `{"id":"` + writerTestID + `","type":`
+	path := filepath.Join(s.store.dir, dayOne+fileExt)
+	s.Require().NoError(os.WriteFile(path, []byte(torn), fileMode))
+	s.Require().NoError(s.writer().Write(event))
+	lines := s.lines()
+	s.Require().Len(lines, 1)
+	got, err := envelope.DecodeStrict([]byte(lines[0]))
+	s.Require().NoError(err)
+	s.Equal(event.ID, got.ID)
+}
+
+func (s *WriterSuite) TestIDInDataDoesNotSuppressAnEnd() {
+	const otherID = "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+	event := writerTestEvent(envelope.AuditSessionEnd)
+	event.ID = writerTestID
+	path := filepath.Join(s.store.dir, dayOne+fileExt)
+	lookalike := mustJSONForTest(s.T(), map[string]any{
+		"id": otherID, "type": event.Type, "session": event.Session,
+		"data": map[string]any{"id": event.ID},
+	})
+	s.Require().NoError(os.WriteFile(path, []byte(lookalike+"\n"), fileMode))
+	s.Require().NoError(s.writer().Write(event))
+	s.Len(s.lines(), 2)
+}
+
+func (s *WriterSuite) TestExplicitIDDoesNotAppendAfterAScanError() {
+	event := writerTestEvent(envelope.AuditSessionEnd)
+	event.ID = writerTestID
+	path := filepath.Join(s.store.dir, dayOne+fileExt)
+	overlong := strings.Repeat("x", MaxLineBytes+1) + "\n"
+	s.Require().NoError(os.WriteFile(path, []byte(overlong), fileMode))
+	s.Require().Error(s.writer().Write(event))
+	got, err := os.ReadFile(filepath.Clean(path))
+	s.Require().NoError(err)
+	s.Equal(overlong, string(got))
+}
+
 func (s *WriterSuite) TestMissingSession() {
 	w := s.writer()
 	for _, typ := range envelope.AuditTypes() {
