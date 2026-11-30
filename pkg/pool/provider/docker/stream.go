@@ -9,7 +9,6 @@ import (
 	"net"
 	"os/exec"
 	"slices"
-	"strings"
 	"syscall"
 
 	hostdocker "github.com/devsy-org/devsy/pkg/docker"
@@ -258,17 +257,8 @@ func copyExecFrames(src io.Reader, stdout, stderr io.Writer) error {
 // frames that is an end of stream, and exec inspect still proves completion.
 func endsAtFrameBoundary(n int, err error) bool {
 	return n == 0 &&
-		(errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET) || isDialStdioReset(err))
-}
-
-// Through the docker CLI stdio helper the reset arrives as the helper's exit.
-// docker/cli v29.8.2 (cli/command/system/dial_stdio.go) returns the copy error
-// from the daemon stream and exits 1, so only its stderr names the cause.
-func isDialStdioReset(err error) bool {
-	_, exited := errors.AsType[*exec.ExitError](err)
-	msg := err.Error()
-	return exited && strings.Contains(msg, "(stream to stdout)") &&
-		strings.Contains(msg, "connection reset by peer")
+		(errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET) ||
+			errors.Is(err, hostdocker.ErrDialStdioReset))
 }
 
 func execFrameWriter(kind byte, stdout, stderr io.Writer) (io.Writer, error) {

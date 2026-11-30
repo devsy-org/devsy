@@ -76,3 +76,16 @@ func (s *ProviderSuite) TestExecStreamResetThroughStdioHelper() {
 		})
 	}
 }
+
+// The transport redacts credential values from the stderr it exposes. A value
+// that equals a word of the reset message must not hide the cause.
+func (s *ProviderSuite) TestExecStreamResetSurvivesRedaction() {
+	s.T().Setenv("POOL_TEST_TOKEN", "peer")
+	transport := stubDialStdio(s, testExecFrame(1, "body"), dialStdioResetText)
+	defer func() { _ = transport.Close() }()
+	conn, err := transport.Dial(s.T().Context())
+	s.Require().NoError(err)
+	var out, errOut strings.Builder
+	s.Require().NoError(copyExecFrames(conn, &out, &errOut))
+	s.Equal("body", out.String())
+}
