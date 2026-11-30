@@ -7,8 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/internal/gatewayerr"
@@ -99,20 +103,61 @@ func (c *Cmd) revokeAll(ctx context.Context, logins []credstore.Credential) []ou
 	return results
 }
 
-// gatewayLabel names the gateway of a stored login for output. It shows only the
-// scheme and host of a valid URL, so credentials or query values in stored data
-// never reach the terminal.
+const invalidGatewayLabel = "stored login with an invalid gateway URL"
+
+var hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
+
+// gatewayLabel names the gateway of a stored login for output. It shows a
+// scheme, a host and a port only after each has been checked, so nothing else a
+// stored URL can carry (credentials, query values, text after the host) reaches
+// the terminal. Anything that does not check out gets a fixed label.
 func gatewayLabel(stored string) string {
-	const invalid = "stored login with an invalid gateway URL"
 	base, err := platformclient.NormalizeURL(stored)
 	if err != nil {
-		return invalid
+		return invalidGatewayLabel
 	}
 	parsed, err := url.Parse(base)
 	if err != nil {
-		return invalid
+		return invalidGatewayLabel
 	}
-	return platformclient.Printable(parsed.Scheme + "://" + parsed.Host)
+	host, ok := labelHost(parsed.Hostname())
+	if !ok || !validPort(parsed.Port()) {
+		return invalidGatewayLabel
+	}
+	if parsed.Port() != "" {
+		host = net.JoinHostPort(strings.Trim(host, "[]"), parsed.Port())
+	}
+	return parsed.Scheme + "://" + host
+}
+
+// labelHost returns a host name or IP literal that is safe to print, with an
+// IPv6 literal in brackets.
+func labelHost(host string) (string, bool) {
+	if addr, err := netip.ParseAddr(host); err == nil {
+		if addr.Zone() != "" {
+			return "", false
+		}
+		if addr.Is6() {
+			return "[" + addr.String() + "]", true
+		}
+		return addr.String(), true
+	}
+	return host, hostnamePattern.MatchString(host)
+}
+
+func validPort(port string) bool {
+	if port == "" {
+		return true
+	}
+	if len(port) > 5 {
+		return false
+	}
+	for _, r := range port {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // revokeFailure returns an error when any login could not be ended. A lone

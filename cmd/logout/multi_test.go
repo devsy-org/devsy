@@ -118,6 +118,38 @@ func (s *LogoutSuite) TestEveryFailureIsReported() {
 	s.requireNoSecrets(err)
 }
 
+func (s *LogoutSuite) TestGatewayLabelShowsOnlyACheckedSchemeHostAndPort() {
+	const plain = "https://gw.test"
+	invalid := invalidGatewayLabel
+	cases := map[string]string{
+		plain:                                plain,
+		plain + "/v1/x?a=1#frag":             plain,
+		"https://gw.test:8443":               "https://gw.test:8443",
+		plain + "/":                          plain,
+		"https://[2001:db8::1]":              "https://[2001:db8::1]",
+		"https://[2001:db8::1]:8443":         "https://[2001:db8::1]:8443",
+		"http://127.0.0.1:9":                 "http://127.0.0.1:9",
+		"http://[::1]:9":                     "http://[::1]:9",
+		"https://gw.test;X=Y":                invalid,
+		"https://gw.test;X=Y:8443":           invalid,
+		"https://gw.test:80;X=Y":             invalid,
+		"https://gw.test:abc":                invalid,
+		"https://gw.test,evil.test":          invalid,
+		"https://gw.test\x1b[31m":            invalid,
+		"https://[fe80::1%25eth0]":           invalid,
+		"https://-bad.test":                  invalid,
+		"https://user:" + urlProbe + "@a.te": invalid,
+		"https://gw.test:123456":             invalid,
+		"":                                   invalid,
+	}
+	for stored, want := range cases {
+		got := gatewayLabel(stored)
+		s.Equal(want, got, stored)
+		s.NotContains(got, ";", stored)
+		s.NotContains(got, urlProbe, stored)
+	}
+}
+
 func (s *LogoutSuite) TestGatewayLabelsNeverCarryStoredURLSecrets() {
 	other := s.startOtherGateway(http.StatusInternalServerError)
 	s.storeBoth(other)
