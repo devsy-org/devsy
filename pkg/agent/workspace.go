@@ -34,15 +34,6 @@ var extraSearchLocations = []string{
 
 var ErrFindAgentHomeDir = errors.New("could not find devsy home directory")
 
-func GetAgentDaemonLogDir(agentDir string) (string, error) {
-	if IsHostAgentInvocation(agentDir) {
-		return "", errors.New(
-			"agent daemon log directory is only available inside the workspace container or machine",
-		)
-	}
-	return FindAgentHomeDir(agentDir)
-}
-
 func findDir(agentDir string, validate func(path string) bool) string {
 	if agentDir != "" {
 		if validate(agentDir) {

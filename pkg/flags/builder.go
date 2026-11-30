@@ -19,15 +19,6 @@ func Add(cmd *cobra.Command, defs ...Flag) {
 	}
 }
 
-// AddPersistent registers the given flag definitions on the command's
-// persistent flags (inherited by subcommands).
-func AddPersistent(cmd *cobra.Command, defs ...Flag) {
-	fs := cmd.PersistentFlags()
-	for _, d := range defs {
-		d.register(fs)
-	}
-}
-
 type options struct {
 	shorthand string
 	hidden    bool

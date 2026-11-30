@@ -291,14 +291,6 @@ func usersFromMetadata(meta *config.ImageMetadataConfig) (string, string) {
 	return containerUser, remoteUser
 }
 
-// ResolveFeatureOrder parses the features in a DevContainerConfig, resolves their
-// dependencies, and returns them in topological install order.
-func ResolveFeatureOrder(
-	devContainerConfig *config.DevContainerConfig,
-) ([]*config.FeatureSet, error) {
-	return ResolveFeatureOrderWithContext(context.Background(), devContainerConfig)
-}
-
 // ResolveFeatureOrderWithContext resolves features using the caller's
 // cancellation context for concurrent and network-backed resolution.
 func ResolveFeatureOrderWithContext(
