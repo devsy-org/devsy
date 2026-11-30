@@ -81,14 +81,20 @@ func (s *PoolConfigSuite) TestWorkspaceLimitsUseStrictSchema() {
 }
 
 func (s *PoolConfigSuite) TestWorkspaceLimitsVersionsUseEffectiveValues() {
+	const defaultHash = "sha256:41b3a7e96065410019f649402eb85ba29a5e62b08c63a6d836725ef76e4d09e6"
+	const pinMessage = "Update this pin only for an intentional policy-version change. " +
+		"Audit records and `pool validate` carry this version."
 	defaultPolicy, defaultConfig := s.versions(s.parseMinimal(""))
-	policy, config := s.versions(
-		s.parseMinimal(workspaceLimitYAML("memory: 4g, pids: 1024, cpus: 2.0")),
-	)
-	s.Equal(defaultPolicy, policy)
-	s.Equal(defaultConfig, config)
+	s.Equal(defaultHash, defaultPolicy, pinMessage)
+	for _, fields := range []string{"memory: 4g", "memory: 4096m", "memory: 4g, pids: 1024, cpus: 2"} {
+		s.Run(fields, func() {
+			policy, config := s.versions(s.parseMinimal(workspaceLimitYAML(fields)))
+			s.Equal(defaultHash, policy, pinMessage)
+			s.Equal(defaultConfig, config)
+		})
+	}
 
-	policy, config = s.versions(s.parseMinimal(workspaceLimitYAML("memory: 1g, cpus: 1.5")))
+	policy, config := s.versions(s.parseMinimal(workspaceLimitYAML("memory: 1g, cpus: 1.5")))
 	otherPolicy, otherConfig := s.versions(
 		s.parseMinimal(workspaceLimitYAML("memory: 1024m, cpus: 1.50")),
 	)

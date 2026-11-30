@@ -41,3 +41,5 @@ spec:
 Omitted fields use their defaults. Memory accepts Docker's binary size units (`4g` is 4 GiB), from 6 MiB to 16 GiB. The PID limit counts processes and threads, from 1 to 4096. CPU count ranges from 0.01 to 16, in whole billionths of a CPU. Docker also rejects counts above the CPUs visible to the daemon, so the default of 2 fails on a 1-CPU daemon.
 
 The workspace flags take precedence over devcontainer resource flags and disable swap. They do not change the sidecar or probe.
+
+Enforced startup requires Docker to retain the swap limit. A daemon without swap-limit support can discard it, and the inspection after container creation then refuses startup.
