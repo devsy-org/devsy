@@ -38,6 +38,35 @@ func TestGPURequirement_BoolAndString(t *testing.T) {
 	}
 }
 
+func unmarshalGPURequirement(t *testing.T, input string) *GPURequirement {
+	t.Helper()
+	var hr HostRequirements
+	if err := json.Unmarshal([]byte(input), &hr); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if hr.GPU == nil {
+		t.Fatal("GPU is nil")
+	}
+	return hr.GPU
+}
+
+func roundTripHostRequirements(t *testing.T, input string) (*HostRequirements, *HostRequirements) {
+	t.Helper()
+	var hr1 HostRequirements
+	if err := json.Unmarshal([]byte(input), &hr1); err != nil {
+		t.Fatalf("first unmarshal: %v", err)
+	}
+	data, err := json.Marshal(&hr1)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var hr2 HostRequirements
+	if err := json.Unmarshal(data, &hr2); err != nil {
+		t.Fatalf("second unmarshal: %v", err)
+	}
+	return &hr1, &hr2
+}
+
 func TestGPURequirement_ObjectFormat(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -69,21 +98,15 @@ func TestGPURequirement_ObjectFormat(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var hr HostRequirements
-			if err := json.Unmarshal([]byte(tt.input), &hr); err != nil {
-				t.Fatalf("unmarshal: %v", err)
+			gpu := unmarshalGPURequirement(t, tt.input)
+			if gpu.Value != tt.wantVal {
+				t.Errorf("Value = %q, want %q", gpu.Value, tt.wantVal)
 			}
-			if hr.GPU == nil {
-				t.Fatal("GPU is nil")
+			if gpu.Cores != tt.wantCores {
+				t.Errorf("Cores = %d, want %d", gpu.Cores, tt.wantCores)
 			}
-			if hr.GPU.Value != tt.wantVal {
-				t.Errorf("Value = %q, want %q", hr.GPU.Value, tt.wantVal)
-			}
-			if hr.GPU.Cores != tt.wantCores {
-				t.Errorf("Cores = %d, want %d", hr.GPU.Cores, tt.wantCores)
-			}
-			if hr.GPU.GPUMemory != tt.wantMem {
-				t.Errorf("GPUMemory = %q, want %q", hr.GPU.GPUMemory, tt.wantMem)
+			if gpu.GPUMemory != tt.wantMem {
+				t.Errorf("GPUMemory = %q, want %q", gpu.GPUMemory, tt.wantMem)
 			}
 		})
 	}
@@ -176,18 +199,7 @@ func TestGPURequirement_RoundTrip(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var hr1 HostRequirements
-			if err := json.Unmarshal([]byte(tt.input), &hr1); err != nil {
-				t.Fatalf("first unmarshal: %v", err)
-			}
-			data, err := json.Marshal(&hr1)
-			if err != nil {
-				t.Fatalf("marshal: %v", err)
-			}
-			var hr2 HostRequirements
-			if err := json.Unmarshal(data, &hr2); err != nil {
-				t.Fatalf("second unmarshal: %v", err)
-			}
+			hr1, hr2 := roundTripHostRequirements(t, tt.input)
 			if hr1.GPU == nil || hr2.GPU == nil {
 				t.Fatal("GPU is nil after round-trip")
 			}
