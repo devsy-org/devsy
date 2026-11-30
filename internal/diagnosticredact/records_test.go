@@ -58,6 +58,22 @@ func TestRecordsMaskStructuredArraysThatStartWithScalars(t *testing.T) {
 	assert.Contains(t, output, "]\npublic tail")
 }
 
+func TestRecordsMaskObjectsThatStopDecodingAfterRegisteredNumbersAreMasked(t *testing.T) {
+	const canary = "synthetic-registered-number-cookie"
+	redactor := redact.New(redact.Options{Values: []string{"123456789012"}})
+	object := "{\"id\": 123456789012,\n  \"Cookie\": \"" + canary + "\"\n}"
+	for _, input := range []string{object, object + "\npublic tail"} {
+		for _, mask := range []func(*redact.Redactor, string) string{Records, Record} {
+			output := mask(redactor, input)
+			assert.NotContains(t, output, canary)
+			assert.NotContains(t, output, "123456789012")
+			assert.Equal(t,
+				strings.HasSuffix(input, "public tail"),
+				strings.HasSuffix(output, "\npublic tail"))
+		}
+	}
+}
+
 func TestRecordsMaskMalformedJSONOnlyThroughTheLine(t *testing.T) {
 	const canary = "synthetic-malformed-canary"
 	redactor := redact.FromEntries(nil)

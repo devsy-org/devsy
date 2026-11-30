@@ -34,19 +34,22 @@ func WrapCommandErrorWithEnvironment(stdout []byte, err error, environment []str
 }
 
 func WrapCombinedOutputError(output string, err error, environment []string) error {
-	if err == nil || output == "" {
-		return err
+	if err == nil {
+		return nil
 	}
 	redactor := redact.New(redact.Options{Environment: environment})
-	masked := strings.TrimSpace(
-		diagnosticredact.Record(redactor, output),
-	)
+	cause := diagnosticredact.Records(redactor, err.Error())
+	masked := strings.TrimSpace(diagnosticredact.Record(redactor, output))
 	if masked == "" {
-		return err
+		if cause == err.Error() {
+			return err
+		}
+		return &Error{maskedOutput: &cause, err: err}
 	}
 	return &Error{
 		captured:      output,
 		maskedCapture: masked,
+		maskedCause:   cause,
 		err:           err,
 	}
 }
@@ -55,6 +58,7 @@ type Error struct {
 	stdout        []byte
 	captured      string
 	maskedCapture string
+	maskedCause   string
 	maskedOutput  *string
 	err           error
 }
@@ -64,7 +68,7 @@ func (e *Error) Error() string {
 		return *e.maskedOutput
 	}
 	if e.captured != "" {
-		return e.maskedCapture + ": " + e.err.Error()
+		return e.maskedCapture + ": " + e.maskedCause
 	}
 	redactor := redact.New(redact.Options{Environment: os.Environ()})
 	return e.display(redactor, diagnosticredact.Records(redactor, e.stderr()))

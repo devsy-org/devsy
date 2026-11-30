@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/diagnosticredact"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/log"
 )
@@ -111,16 +112,39 @@ func (e *lfsError) Unwrap() error { return e.err }
 
 func lfsFailure(res RunResult, err error, environment []string) error {
 	cause := err
+	stderr := res.Stderr
 	if commandErr, ok := err.(*CommandError); ok {
 		cause = &CommandError{
 			Args:     commandErr.Args,
 			ExitCode: commandErr.ExitCode,
 			Err:      commandErr.Err,
 		}
+		if len(stderr) == 0 {
+			stderr = []byte(commandErr.Stderr)
+		}
 	}
-	output := append(slices.Clone(res.Stdout), res.Stderr...)
+	output := joinLFSStreams(res.Stdout, stderr)
 	masked := command.WrapCommandErrorWithEnvironment(output, cause, environment)
 	return &lfsError{message: masked.Error(), err: err}
+}
+
+// joinLFSStreams keeps a folded header continuation attached to the stdout line
+// it continues, and otherwise starts stderr on its own line so a leading JSON
+// record is not read as the tail of an unterminated stdout line.
+func joinLFSStreams(stdout, stderr []byte) []byte {
+	output := slices.Clone(stdout)
+	if len(output) > 0 && output[len(output)-1] != '\n' && !continuesLine(stderr) {
+		output = append(output, '\n')
+	}
+	return append(output, stderr...)
+}
+
+func continuesLine(stderr []byte) bool {
+	if len(stderr) == 0 || (stderr[0] != ' ' && stderr[0] != '\t') {
+		return false
+	}
+	head := bytes.TrimLeft(stderr, " \t")
+	return !diagnosticredact.LooksLikeStructuredJSON(string(head[:min(len(head), 64)]))
 }
 
 // lfsDetectMaxDepth bounds how deep repoUsesLFS descends looking for .gitattributes.

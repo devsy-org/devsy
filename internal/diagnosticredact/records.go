@@ -160,12 +160,26 @@ func malformedRecordLength(value, prefix string, err error) int {
 	if strings.HasPrefix(line, `"`) || bracketedProse(line) {
 		return 0
 	}
+	return malformedObjectLength(value, prefix, err)
+}
+
+func malformedObjectLength(value, prefix string, err error) int {
+	line, _, _ := splitDiagnosticRecord(prefix)
 	var syntax *json.SyntaxError
 	if len(line) == len(prefix) && len(prefix) < len(value) ||
 		(errors.As(err, &syntax) && syntax.Offset > int64(len(line))) {
 		return structuredRecordEnd(value)
 	}
+	if end := structuredRecordEnd(value); end > len(line) && closesBracket(value, end) {
+		return end
+	}
 	return len(line)
+}
+
+// closesBracket reports whether the scan found the matching closing bracket,
+// so a record that stopped decoding after masking is still hidden through its end.
+func closesBracket(value string, end int) bool {
+	return end <= len(value) && matchingBrackets(value[0], value[end-1])
 }
 
 func maskStructuredRecord(

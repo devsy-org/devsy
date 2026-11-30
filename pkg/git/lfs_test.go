@@ -105,6 +105,33 @@ func TestLFSFailureKeepsRunnerStderrThatTheErrorDoesNotCarry(t *testing.T) {
 	assert.Assert(t, cmp.Contains(err.Error(), "fixture"))
 }
 
+func TestLFSFailureStartsStderrJSONOnItsOwnLine(t *testing.T) {
+	const stderr = "{\"Cookie\": \"synthetic-lfs-boundary-cookie\"}\npublic lfs tail\n"
+	for _, stdout := range []string{"progress 50%", "progress 50%\n"} {
+		err := lfsFailure(
+			RunResult{Stdout: []byte(stdout), Stderr: []byte(stderr)},
+			errors.New("exit status 2"),
+			nil,
+		)
+		assert.Assert(t, !strings.Contains(err.Error(), "synthetic-lfs-boundary-cookie"))
+		assert.Assert(t, cmp.Contains(err.Error(), "public lfs tail"))
+		assert.Assert(t, cmp.Contains(err.Error(), "progress 50%"))
+	}
+}
+
+func TestLFSFailureKeepsStderrOnlyTheCommandErrorCarries(t *testing.T) {
+	err := lfsFailure(
+		RunResult{},
+		&CommandError{
+			Args:   lfsPullArgs,
+			Stderr: "public carried detail",
+			Err:    errors.New("fixture"),
+		},
+		nil,
+	)
+	assert.Assert(t, cmp.Contains(err.Error(), "public carried detail"))
+}
+
 func TestLFSModeResolution(t *testing.T) {
 	cases := []struct {
 		name string
