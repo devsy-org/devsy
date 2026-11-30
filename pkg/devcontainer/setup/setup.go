@@ -64,39 +64,13 @@ func SetupContainerPreAttach(
 	ctx context.Context,
 	cfg *ContainerSetupConfig,
 ) (DeferredHooks, error) {
-	if err := validateContainerSetupConfig(cfg); err != nil {
+	if err := validatePreAttachConfig(cfg); err != nil {
 		return DeferredHooks{}, err
 	}
 
-	if cfg.Terminal != nil {
-		if err := ValidateInteractivePostStart(
-			cfg.SetupInfo.MergedConfig.PostStartCommands,
-		); err != nil {
-			return DeferredHooks{}, err
-		}
-	}
-
-	if err := writeResultFileWithContext(ctx, cfg); err != nil {
-		return DeferredHooks{}, fmt.Errorf("write container result: %w", err)
-	}
-
-	if err := setupWorkspaceOwnership(cfg); err != nil {
+	if err := prepareContainerBeforeHooks(ctx, cfg); err != nil {
 		return DeferredHooks{}, err
 	}
-
-	if err := setupGitSafeDirectory(ctx, cfg.SetupInfo); err != nil {
-		log.Warnf("configure Git safe.directory: %v", err)
-	}
-
-	if err := setupEnvironment(cfg); err != nil {
-		return DeferredHooks{}, err
-	}
-
-	if err := writeSecrets(cfg); err != nil {
-		return DeferredHooks{}, err
-	}
-
-	setupOptionalFeatures(ctx, cfg)
 
 	log.Debugf("running pre-attach lifecycle hooks")
 	deferred, err := RunPreAttachHooks(ctx, cfg.SetupInfo, PreAttachOptions{
@@ -118,6 +92,36 @@ func SetupContainerPreAttach(
 
 	log.Debugf("pre-attach setup completed")
 	return deferred, nil
+}
+
+func validatePreAttachConfig(cfg *ContainerSetupConfig) error {
+	if err := validateContainerSetupConfig(cfg); err != nil {
+		return err
+	}
+	if cfg.Terminal == nil {
+		return nil
+	}
+	return ValidateInteractivePostStart(cfg.SetupInfo.MergedConfig.PostStartCommands)
+}
+
+func prepareContainerBeforeHooks(ctx context.Context, cfg *ContainerSetupConfig) error {
+	if err := writeResultFileWithContext(ctx, cfg); err != nil {
+		return fmt.Errorf("write container result: %w", err)
+	}
+	if err := setupWorkspaceOwnership(cfg); err != nil {
+		return err
+	}
+	if err := setupGitSafeDirectory(ctx, cfg.SetupInfo); err != nil {
+		log.Warnf("configure Git safe.directory: %v", err)
+	}
+	if err := setupEnvironment(cfg); err != nil {
+		return err
+	}
+	if err := writeSecrets(cfg); err != nil {
+		return err
+	}
+	setupOptionalFeatures(ctx, cfg)
+	return nil
 }
 
 // SetupContainerPostAttach runs postAttachCommand only.

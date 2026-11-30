@@ -61,6 +61,7 @@ func Due(s session.Session) time.Time {
 type outcome struct {
 	result    string
 	remaining []string
+	closeErr  error
 }
 
 // Reclaim runs one attempt on a reclaiming or orphaned session that is due.
@@ -85,18 +86,26 @@ func (e *Engine) Reclaim(ctx context.Context, id string) (session.Session, error
 	if err != nil {
 		return cur, err
 	}
+	cur, _, err = e.attemptReclaim(ctx, cur)
+	return cur, err
+}
+
+func (e *Engine) attemptReclaim(
+	ctx context.Context, cur session.Session,
+) (session.Session, error, error) {
 	if err := ctx.Err(); err != nil {
-		return cur, err
+		return cur, nil, err
 	}
-	cur, err = e.store.CountReclaimAttempt(id)
+	cur, err := e.store.CountReclaimAttempt(cur.ID)
 	if err != nil {
-		return session.Session{}, err
+		return session.Session{}, nil, err
 	}
 	out := e.removeResources(ctx, cur.ID)
 	if err := ctx.Err(); err != nil {
-		return cur, err
+		return cur, out.closeErr, err
 	}
-	return e.settle(cur, out)
+	cur, err = e.settle(cur, out)
+	return cur, out.closeErr, err
 }
 
 func (e *Engine) dueSession(id string) (session.Session, error) {
@@ -130,9 +139,18 @@ func (e *Engine) removeResources(ctx context.Context, id string) outcome {
 	}
 	left := owned[id]
 	if len(left) == 0 {
-		return outcome{result: resultDeleted}
+		return outcome{result: resultDeleted, closeErr: e.closeChannel(id)}
 	}
 	return outcome{result: resultPartial, remaining: kindsOf(left)}
+}
+
+func (e *Engine) closeChannel(id string) error {
+	ch := e.openChannels[id]
+	delete(e.openChannels, id)
+	if ch == nil {
+		return nil
+	}
+	return ch.Close()
 }
 
 func refusedOwnership(err error) bool {
