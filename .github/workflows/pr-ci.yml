@@ -1368,13 +1368,14 @@ jobs:
           }
 
       - name: upload report and setup or teardown diagnostics
-        if: always() && matrix.setup_docker_wsl
+        if: always() && (matrix.setup_docker_wsl || matrix.setup_podman_windows)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: e2e-diagnostics-${{ matrix.name }}
           path: |
             e2e/${{ matrix.name }}-report.json
             ${{ runner.temp }}/devsy-ci/docker-wsl-diagnostics.log
+            ${{ runner.temp }}/devsy-ci/podman-sentinel.log
           if-no-files-found: warn
 
   ci-success:

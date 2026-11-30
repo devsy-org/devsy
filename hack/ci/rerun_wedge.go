@@ -9,8 +9,11 @@ import (
 
 // wedgeStepOverrun is how long a WSL2 setup step may run before the host is
 // presumed stuck. Every step in wedgeSetupSteps has a 5 minute step timeout,
-// and the podman one also has an in-process deadline of 280 seconds.
-const wedgeStepOverrun = 10 * time.Minute
+// and the podman one also has an in-process deadline of 280 seconds plus a
+// detached sentinel that stops the step tree at 295 seconds. A step still
+// unfinished 2 minutes after its own timeout means the runner is not
+// responding.
+const wedgeStepOverrun = 7 * time.Minute
 
 // wedgeSetupSteps are the Windows steps that bring up WSL2. When the host
 // hangs there, no timer inside the job fires and no log is uploaded, so the

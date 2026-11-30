@@ -111,9 +111,26 @@ func (s *manifestSuite) TestWindowsSuiteKeepsItsOverride() {
 	win := s.mustFind("provider", "windows-latest")
 	s.Equal("windows-latest", win.Runner)
 	s.Equal("900s", win.TestTimeout)
-	s.Equal(20, win.JobTimeoutMinutes)
+	s.Equal(12, win.JobTimeoutMinutes)
 	s.Equal(1, win.FlakeAttempts)
 	s.True(win.Resolved)
+}
+
+// Footgun: a hung Windows runner ends only at the job limit, so the limit sits
+// just above the slowest healthy run (8.6 minutes for up-docker-wsl, under 7
+// for the rest) instead of the 20 minute default.
+func (s *manifestSuite) TestWindowsPodmanSuiteTimeouts() {
+	want := map[string]int{
+		"provider":          12,
+		"up-docker-wsl":     14,
+		"up-features":       12,
+		"ssh-proxy-command": 12,
+		"ssh-tunnel-mode":   12,
+		matrixTaskCancel:    12,
+	}
+	for label, minutes := range want {
+		s.Equal(minutes, s.mustFind(label, "windows-latest").JobTimeoutMinutes, label)
+	}
 }
 
 // Footgun: a microsandbox suite without provider_mode runs with an empty mode,

@@ -93,6 +93,11 @@ gate.
   `e2e.ungated` with a reason. These include sub-labels exercised by gated
   suites and labels run manually or by another workflow.
 
+Windows podman suites set `job_timeout_minutes` to 12 (14 for `up-docker-wsl`).
+Healthy jobs take 3.5 to 8.6 minutes, so a longer limit only delays the
+cancel and rerun of a hung runner. If a healthy Windows job ever runs past 10
+minutes, raise its limit instead of rerunning.
+
 Keep suite paths aligned with implementation packages when code moves.
 Include runtime helpers such as `pkg/dockerinstall/**`, not only provider wrappers.
 Include direct compile dependencies in native host job filters.
