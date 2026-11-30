@@ -216,7 +216,10 @@ func (u unitRunner) timedStep(step UnitStep) error {
 		return u.runStep(step)
 	}
 	start := u.now()
-	err := u.runStep(step)
+	ran, err := u.executeStep(step)
+	if !ran {
+		return err
+	}
 	elapsed := u.now().Sub(start)
 	_, _ = fmt.Fprintf(u.stdout, "step %s took %.1f s\n", step.Name, elapsed.Seconds())
 	u.timing.addStep(step.Name, elapsed)
@@ -224,6 +227,13 @@ func (u unitRunner) timedStep(step UnitStep) error {
 }
 
 func (u unitRunner) runStep(step UnitStep) error {
+	_, err := u.executeStep(step)
+	return err
+}
+
+// executeStep reports false when the shard skipped the step, so skipped steps
+// stay out of the timing output.
+func (u unitRunner) executeStep(step UnitStep) (bool, error) {
 	u.begin(step)
 	defer u.end()
 	if !u.shard.runsStep(step) {
@@ -233,22 +243,22 @@ func (u unitRunner) runStep(step UnitStep) error {
 			u.shard.index,
 			u.shard.count,
 		)
-		return nil
+		return false, nil
 	}
 	if err := u.checkHostShell(step); err != nil {
-		return err
+		return true, err
 	}
 	packages, err := u.packagesFor(step)
 	if err != nil {
-		return err
+		return true, err
 	}
 	if u.skipEmptyShard(step, packages) {
-		return nil
+		return false, nil
 	}
 	if err = u.checkRequiredTests(step, packages); err != nil {
-		return err
+		return true, err
 	}
-	return u.withHostShell(step, func() error { return u.goTest(step, packages) })
+	return true, u.withHostShell(step, func() error { return u.goTest(step, packages) })
 }
 
 // skipEmptyShard reports whether a sharded discovery step has no packages
