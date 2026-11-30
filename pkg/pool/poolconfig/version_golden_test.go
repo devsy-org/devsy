@@ -95,6 +95,18 @@ func (s *PoolConfigSuite) TestNilListsGolden() {
 	s.Nil(p.Spec.Agents)
 }
 
+// Limits that fail to resolve are hashed as written, not defaulted or cleared.
+func (s *PoolConfigSuite) TestInvalidLimitsGolden() {
+	p := unnormalizedPool()
+	zero := int64(0)
+	p.Spec.Workspace.Limits.Pids = &zero
+	policy, config := s.versions(p)
+	s.Equal("sha256:5bcce3f0ee08101edd72b9dbd601f2c55e34f3fc1a37428f0bb007c6872ce96e", policy)
+	s.Equal("sha256:82bf7d7fdd156f25504ccef234615ec25815f6aa172051956ec7fff30d5e0cba", config)
+	s.Equal("4g", *p.Spec.Workspace.Limits.Memory)
+	s.Equal(int64(0), *p.Spec.Workspace.Limits.Pids)
+}
+
 func (s *PoolConfigSuite) TestVersionsLeaveThePoolUntouched() {
 	p := unnormalizedPool()
 	before, err := json.Marshal(p)
