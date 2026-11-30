@@ -247,10 +247,8 @@ func (e *outExpecter) Peek(ctx context.Context, n int) []byte {
 	return slices.Clone(out)
 }
 
-// ReadRune reads a single rune from the output.
-//
-//nolint:govet // We don't care about conforming to ReadRune() (rune, int, error).
-func (e *outExpecter) ReadRune(ctx context.Context) rune {
+// ReadRuneCtx reads a single rune from the output.
+func (e *outExpecter) ReadRuneCtx(ctx context.Context) rune {
 	e.t.Helper()
 
 	var r rune
