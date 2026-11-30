@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -578,7 +579,14 @@ func TestHostIDLockHolderHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = os.Stdout.WriteString("locked\n")
+	// Collecting the unreferenced lock closes its file and drops the flock,
+	// so force a collection here and keep the lock alive until stdin closes.
+	for range 3 {
+		runtime.GC()
+		runtime.Gosched()
+	}
 	_, _ = io.Copy(io.Discard, os.Stdin)
+	runtime.KeepAlive(lock)
 }
 
 func (s *StoreSuite) TestHostIDRefusesLockNamesAndKeepsTheLockExclusive() {
