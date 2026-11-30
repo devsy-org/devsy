@@ -2,6 +2,7 @@ package template
 
 import (
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -195,7 +196,17 @@ func TestAddFeaturesReportsTheJSONCParseError(t *testing.T) {
 		err := addFeaturesToDevcontainer(root, []string{goFeature})
 
 		require.ErrorContains(t, err, wantErr.Error())
+		require.NotNil(t, errors.Unwrap(err), "the parse error stays wrapped")
 	}
+}
+
+func TestAddFeaturesWrapsTheDecodeError(t *testing.T) {
+	root, _ := writeDevcontainer(t, []byte(`[1]`))
+
+	err := addFeaturesToDevcontainer(root, []string{goFeature})
+
+	var typeErr *json.UnmarshalTypeError
+	require.ErrorAs(t, err, &typeErr)
 }
 
 func TestAddFeaturesReportsReadError(t *testing.T) {
@@ -206,6 +217,8 @@ func TestAddFeaturesReportsReadError(t *testing.T) {
 	err := addFeaturesToDevcontainer(root, []string{goFeature})
 
 	require.ErrorContains(t, err, "read devcontainer.json")
+	var pathErr *fs.PathError
+	require.ErrorAs(t, err, &pathErr)
 }
 
 func TestAddFeaturesReturnsWriteErrorAndLeavesFileUntouched(t *testing.T) {
