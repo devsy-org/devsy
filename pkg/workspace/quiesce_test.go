@@ -164,7 +164,38 @@ func TestQuiesceUpTasksBoundsEachCancellation(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestQuiesceUpTasksSucceedsWhenCancelFinishesAfterDeadline(t *testing.T) {
+func setTaskCancellationBudget(t *testing.T, budget time.Duration) {
+	t.Helper()
+	previous := upTaskCancellationTimeout
+	upTaskCancellationTimeout = budget
+	t.Cleanup(func() { upTaskCancellationTimeout = previous })
+}
+
+func requireCanceledByQuiesce(t *testing.T, store *task.Store, id string) {
+	t.Helper()
+	state := taskState(t, store, id)
+	assert.Equal(t, task.StatusFailed, state.Status)
+	assert.Equal(t, task.ErrCanceled.Error(), state.Error)
+}
+
+func TestQuiesceUpTasksSucceedsWhenCancelFinishesAfterTaskBudget(t *testing.T) {
+	setTaskCancellationBudget(t, 20*time.Millisecond)
+	store := newTaskStore(t)
+	tk := createUpTask(t, store, "ws-1")
+
+	err := quiesceUpTasks(
+		context.Background(), store, "ws-1",
+		func(taskCtx context.Context, id string) error {
+			<-taskCtx.Done()
+			return store.Open(id).Cancel()
+		},
+	)
+
+	require.NoError(t, err)
+	requireCanceledByQuiesce(t, store, tk.ID())
+}
+
+func TestQuiesceUpTasksReportsCallerDeadlineAfterCompletedCancel(t *testing.T) {
 	store := newTaskStore(t)
 	tk := createUpTask(t, store, "ws-1")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
@@ -175,10 +206,23 @@ func TestQuiesceUpTasksSucceedsWhenCancelFinishesAfterDeadline(t *testing.T) {
 		return store.Open(id).Cancel()
 	})
 
-	require.NoError(t, err)
-	state := taskState(t, store, tk.ID())
-	assert.Equal(t, task.StatusFailed, state.Status)
-	assert.Equal(t, task.ErrCanceled.Error(), state.Error)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	requireCanceledByQuiesce(t, store, tk.ID())
+}
+
+func TestQuiesceUpTasksReportsCallerCancelAfterCompletedCancel(t *testing.T) {
+	store := newTaskStore(t)
+	tk := createUpTask(t, store, "ws-1")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	err := quiesceUpTasks(ctx, store, "ws-1", func(_ context.Context, id string) error {
+		cancel()
+		return store.Open(id).Cancel()
+	})
+
+	require.ErrorIs(t, err, context.Canceled)
+	requireCanceledByQuiesce(t, store, tk.ID())
 }
 
 func TestQuiesceUpTasksReportsDeadlineWhenCleanupStillNeeded(t *testing.T) {
