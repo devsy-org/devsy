@@ -70,6 +70,7 @@ type fakeGateway struct {
 	orgsTokens   []string
 	// logoutStatus maps an Authorization header to the logout status to answer.
 	logoutStatus map[string]int
+	logoutBody   string
 	events       []string
 }
 
@@ -94,6 +95,7 @@ func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.events = append(g.events, "logout "+bearer)
 		if status := g.logoutStatus[bearer]; status != 0 {
 			w.WriteHeader(status)
+			_, _ = w.Write([]byte(g.logoutBody))
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

@@ -222,6 +222,31 @@ func (s *SafetySuite) TestOversizedResponseIsAnError() {
 	s.Require().ErrorIs(err, errResponseTooBig)
 }
 
+func (s *SafetySuite) TestOversizedErrorBodyKeepsTheStatusAndDropsTheText() {
+	for _, status := range []int{
+		http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusInternalServerError,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "7")
+			w.WriteHeader(status)
+			_, _ = w.Write(
+				[]byte(`{"error":{"message":"` + strings.Repeat("x", maxResponseBytes) + `"}}`),
+			)
+		}))
+
+		err := New(srv.URL, nil).Logout(context.Background(), "tok")
+		srv.Close()
+
+		var apiErr *APIError
+		s.Require().ErrorAs(err, &apiErr, status)
+		s.NotErrorIs(err, errResponseTooBig, status)
+		s.Equal(status, apiErr.Status)
+		s.Empty(apiErr.Message, status)
+		s.Equal(status == http.StatusUnauthorized, IsUnauthorized(err), status)
+		s.Equal("7", apiErr.RetryAfterSeconds, status)
+	}
+}
+
 func (s *SafetySuite) TestListOrgsRejectsRepeatedCursor() {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"orgs":[],"next_cursor":"same"}`))

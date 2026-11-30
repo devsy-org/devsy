@@ -64,9 +64,22 @@ func (s *LoginSuite) TestReloginIsSilentWhenTheGatewayForgotThePreviousSession()
 	s.NotContains(s.errOut.String(), "warning")
 }
 
+func (s *LoginSuite) TestReloginIsSilentWhenTheForgetResponseIsHuge() {
+	s.storePrevious(s.server.URL, s.laterThanNow())
+	s.gateway.logoutStatus = map[string]int{"Bearer " + oldSession: http.StatusUnauthorized}
+	s.gateway.logoutBody = strings.Repeat("x", 2<<20)
+
+	err := s.run()
+
+	s.Require().NoError(err)
+	s.NotContains(s.errOut.String(), "warning")
+	s.Require().Len(s.store.saved, 1)
+}
+
 func (s *LoginSuite) TestReloginWarnsOnceAndStillSavesWhenEndingThePreviousSessionFails() {
 	s.storePrevious(s.server.URL, s.laterThanNow())
 	s.gateway.logoutStatus = map[string]int{"Bearer " + oldSession: http.StatusInternalServerError}
+	s.gateway.logoutBody = `{"error":{"code":"` + oldSession + `","message":"failed for ` + oldSession + `"}}`
 
 	err := s.run()
 
