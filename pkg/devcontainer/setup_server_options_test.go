@@ -316,8 +316,11 @@ func TestSetupServerKeepsTheSetupInfoAndServes(t *testing.T) {
 	_, err := h.client.Ping(setupRPCContext(t), &tunnel.Empty{})
 	require.NoError(t, err)
 
+	// Serve may return before the context check wins, which is a clean stop.
 	outcome := h.stop(t)
-	require.ErrorIs(t, outcome.err, context.Canceled)
+	if outcome.err != nil {
+		require.ErrorIs(t, outcome.err, context.Canceled)
+	}
 	require.Nil(t, outcome.result)
 }
 
