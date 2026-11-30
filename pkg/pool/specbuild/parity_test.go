@@ -43,10 +43,14 @@ func TestLocalInheritanceMatchesSharedParser(t *testing.T) {
 	require.JSONEq(t, string(golden), configJSON(t, pool))
 
 	images := &fakeImages{}
-	_, err = Prepare(t.Context(), req, images)
-	require.NoError(t, err)
-	require.Len(t, images.calls, 1)
-	require.Equal(t, resolved.Image, images.calls[0].Image)
+	built, err := Prepare(t.Context(), req, images)
+	checkRefusal(
+		t,
+		built,
+		err,
+		spawnpolicy.Refusal{Reason: spawnpolicy.ReasonConfig, Field: fieldContainerEnv},
+	)
+	require.Empty(t, images.calls)
 }
 
 func TestPoolInheritanceDeliberateDifferences(t *testing.T) {

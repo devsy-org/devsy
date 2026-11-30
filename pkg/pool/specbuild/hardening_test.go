@@ -29,36 +29,131 @@ func TestPrepareRefusesDeepDocuments(t *testing.T) {
 	}
 }
 
+type inheritedPolicyCase struct {
+	key, value, empty string
+	null, cleared     spawnpolicy.Refusal
+}
+
+func refusal(reason spawnpolicy.Reason, field string) spawnpolicy.Refusal {
+	return spawnpolicy.Refusal{Reason: reason, Field: field}
+}
+
+func inheritedPolicyCases() []inheritedPolicyCase {
+	const dind = "features[0]"
+	unsupported := func(field string) spawnpolicy.Refusal {
+		return refusal(spawnpolicy.ReasonConfig, field)
+	}
+	return append([]inheritedPolicyCase{
+		{
+			"privileged",
+			"true",
+			"",
+			refusal(spawnpolicy.ReasonPrivileged, "privileged"),
+			refusal("", ""),
+		},
+		{
+			"runArgs", `["--network=host"]`, "[]",
+			refusal(spawnpolicy.ReasonNetwork, "runArgs[0]"), unsupported("runArgs"),
+		},
+		{
+			"capAdd", `["SYS_ADMIN"]`, "[]",
+			refusal(spawnpolicy.ReasonCapAdd, "capAdd[0]"), unsupported("capAdd"),
+		},
+		{
+			"securityOpt", `["seccomp=unconfined"]`, "[]",
+			refusal(spawnpolicy.ReasonSecurityOpt, "securityOpt[0]"), unsupported("securityOpt"),
+		},
+		{
+			"mounts", `["type=bind,source=/var/run/docker.sock,target=/sock"]`, "[]",
+			refusal(spawnpolicy.ReasonDockerSocket, "mounts[0]"), unsupported(fieldMounts),
+		},
+		{
+			"features",
+			`{"ghcr.io/devcontainers/features/docker-in-docker:2":{}}`,
+			"{}",
+			refusal(
+				spawnpolicy.ReasonDockerInDocker,
+				dind,
+			),
+			refusal(spawnpolicy.ReasonDockerInDocker, dind),
+		},
+	}, buildPolicyCases()...)
+}
+
+func buildPolicyCases() []inheritedPolicyCase {
+	return []inheritedPolicyCase{
+		{
+			"build",
+			`{"context":"/outside"}`,
+			"{}",
+			refusal(
+				spawnpolicy.ReasonBuild,
+				"build.context",
+			),
+			refusal(spawnpolicy.ReasonConfig, "build"),
+		},
+		{
+			"context",
+			`"/outside"`,
+			`""`,
+			refusal(
+				spawnpolicy.ReasonBuild,
+				"context",
+			),
+			refusal(spawnpolicy.ReasonBuild, "context"),
+		},
+		{
+			"dockerFile",
+			`"/outside/Dockerfile"`,
+			`""`,
+			refusal(
+				spawnpolicy.ReasonBuild,
+				"dockerFile",
+			),
+			refusal(spawnpolicy.ReasonBuild, "dockerFile"),
+		},
+	}
+}
+
 func TestPrepareDoesNotLoseInheritedPolicySettings(t *testing.T) {
-	for _, tc := range []struct{ key, value, empty string }{
-		{"privileged", "true", ""},
-		{"runArgs", `["--network=host"]`, "[]"},
-		{"capAdd", `["SYS_ADMIN"]`, "[]"},
-		{"securityOpt", `["seccomp=unconfined"]`, "[]"},
-		{"mounts", `["type=bind,source=/var/run/docker.sock,target=/sock"]`, "[]"},
-		{"features", `{"ghcr.io/devcontainers/features/docker-in-docker:2":{}}`, "{}"},
-		{"build", `{"context":"/outside"}`, "{}"},
-		{"context", `"/outside"`, `""`},
-		{"dockerFile", `"/outside/Dockerfile"`, `""`},
-	} {
+	for _, tc := range inheritedPolicyCases() {
 		t.Run(tc.key, func(t *testing.T) {
 			req, images := request(t), &fakeImages{}
-			put(t, req, "parent.json", `{"`+tc.key+`":`+tc.value+`}`)
-			for _, value := range []string{"null", tc.empty} {
-				if value == "" {
+			put(t, req, "parent.json", `{"image":"base:test","`+tc.key+`":`+tc.value+`}`)
+			for _, c := range []struct {
+				value string
+				want  spawnpolicy.Refusal
+			}{{"null", tc.null}, {tc.empty, tc.cleared}} {
+				if c.value == "" {
 					continue
 				}
-				put(
-					t,
-					req,
-					req.DevcontainerPath,
-					`{"extends":"parent.json","`+tc.key+`":`+value+`}`,
-				)
+				doc := `{"extends":"parent.json","` + tc.key + `":` + c.value + `}`
+				put(t, req, req.DevcontainerPath, doc)
 				built, err := Prepare(t.Context(), req, images)
-				require.Zero(t, built, "%s: %s", tc.key, value)
-				var refusal *spawnpolicy.Refusal
-				require.ErrorAs(t, err, &refusal, "%s: %s", tc.key, value)
+				require.Zero(t, built, "%s: %s", tc.key, c.value)
+				var got *spawnpolicy.Refusal
+				require.ErrorAs(t, err, &got, "%s: %s", tc.key, c.value)
+				require.Equal(t, c.want, *got, "%s: %s", tc.key, c.value)
 			}
+			require.Empty(t, images.calls)
+		})
+	}
+}
+
+func TestPrepareRefusesEnvironmentItCannotApply(t *testing.T) {
+	const parent = `{"image":"base:test","containerEnv":{"APP_MODE":"required"}}`
+	for _, tc := range []struct{ name, doc, field string }{
+		{fieldContainerEnv, parent, fieldContainerEnv},
+		{"remoteEnv", `{"image":"base:test","remoteEnv":{"APP_MODE":"required"}}`, "remoteEnv"},
+		{"inherited containerEnv", `{"extends":"parent.json"}`, fieldContainerEnv},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, images := request(t), &fakeImages{}
+			put(t, req, "parent.json", parent)
+			put(t, req, req.DevcontainerPath, tc.doc)
+			built, err := Prepare(t.Context(), req, images)
+			checkRefusal(t, built, err, refusal(spawnpolicy.ReasonConfig, tc.field))
+			require.NotContains(t, err.Error(), "required")
 			require.Empty(t, images.calls)
 		})
 	}

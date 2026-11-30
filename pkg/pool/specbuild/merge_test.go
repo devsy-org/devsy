@@ -35,7 +35,7 @@ func TestLocalExtendsChecksInheritedForbiddenEnvKey(t *testing.T) {
 		t,
 		built,
 		err,
-		spawnpolicy.Refusal{Reason: spawnpolicy.ReasonEnv, Field: "containerEnv"},
+		spawnpolicy.Refusal{Reason: spawnpolicy.ReasonEnv, Field: fieldContainerEnv},
 	)
 	require.Empty(t, images.calls)
 }

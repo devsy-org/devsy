@@ -55,18 +55,28 @@ func runtimeSettings(doc document, d config.DevContainerConfig, s *spawnpolicy.S
 
 // These settings cannot be delivered as checked Docker inputs yet.
 func supported(d config.DevContainerConfig) error {
-	switch {
-	case len(d.Mounts) != 0 || d.WorkspaceMount != nil:
-		return refused("mounts")
-	case len(d.RunArgs) != 0:
-		return refused("runArgs")
-	case len(d.Features) != 0:
-		return refused("features")
-	case d.Build != nil || d.Context != "" || d.Dockerfile != "":
-		return refused("build")
+	for _, unsupported := range []struct {
+		refused bool
+		field   string
+	}{
+		{len(d.Mounts) != 0 || d.WorkspaceMount != nil, fieldMounts},
+		{len(d.RunArgs) != 0, "runArgs"},
+		{len(d.Features) != 0, "features"},
+		{d.Build != nil || d.Context != "" || d.Dockerfile != "", "build"},
+		{len(d.ContainerEnv) != 0, fieldContainerEnv},
+		{len(d.RemoteEnv) != 0, "remoteEnv"},
+	} {
+		if unsupported.refused {
+			return refused(unsupported.field)
+		}
 	}
 	return nil
 }
+
+const (
+	fieldMounts       = "mounts"
+	fieldContainerEnv = "containerEnv"
+)
 
 func ports(value any) []any {
 	if value == nil {

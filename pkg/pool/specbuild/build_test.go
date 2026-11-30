@@ -133,9 +133,34 @@ func TestPoolHomeAndRuntimeDirAreExplicit(t *testing.T) {
 					t,
 					built,
 					err,
-					spawnpolicy.Refusal{Reason: spawnpolicy.ReasonConfig, Field: "mounts"},
+					spawnpolicy.Refusal{Reason: spawnpolicy.ReasonConfig, Field: fieldMounts},
 				)
 			}
+		})
+	}
+}
+
+func TestPoolTmpDirIsExplicit(t *testing.T) {
+	req := request(t)
+	checkerTmp := mkdir(t, req.SourceDir, "checker-tmp")
+	poolTmp := mkdir(t, req.SourceDir, "pool-tmp")
+	checkerPodman := mkdir(t, checkerTmp, "podman")
+	poolPodman := mkdir(t, poolTmp, "podman")
+	req.TmpDir = filepath.Join(t.TempDir(), "tmp-alias")
+	require.NoError(t, os.Symlink(poolTmp, req.TmpDir))
+	t.Setenv("TMPDIR", checkerTmp)
+	for _, source := range []string{poolPodman, checkerPodman} {
+		t.Run(filepath.Base(filepath.Dir(source)), func(t *testing.T) {
+			put(t, req, req.DevcontainerPath, bindDocument(source))
+			built, err := Prepare(t.Context(), req, &fakeImages{})
+			want := refusal(spawnpolicy.ReasonConfig, fieldMounts)
+			if source == poolPodman {
+				want = spawnpolicy.Refusal{
+					Reason: spawnpolicy.ReasonDockerSocket,
+					Field:  "mounts[0]",
+				}
+			}
+			checkRefusal(t, built, err, want)
 		})
 	}
 }

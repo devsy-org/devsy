@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -16,7 +17,7 @@ import (
 
 type Request struct {
 	WorkspaceRoot, SourceDir, Ref, DevcontainerPath string
-	Home, RuntimeDir                                string
+	Home, RuntimeDir, TmpDir                        string
 	// ContainerWorkspaceFolder overrides the resolved devcontainer workspaceFolder.
 	// When neither is set, Prepare uses /workspaces/<canonical source directory name>.
 	// Only ASCII letters, digits, dots, underscores and hyphens are allowed in path elements.
@@ -170,12 +171,27 @@ func hostPaths(req Request) (*spawnpolicy.HostPaths, error) {
 	if err != nil || !filepath.IsAbs(home) {
 		return nil, refused("home")
 	}
-	runtime := req.RuntimeDir
-	if runtime != "" {
-		runtime, err = filepath.EvalSymlinks(runtime)
-		if err != nil || !filepath.IsAbs(runtime) {
-			return nil, refused("runtimeDir")
-		}
+	runtimeDir, err := resolvedDir(req.RuntimeDir, "runtimeDir")
+	if err != nil {
+		return nil, err
 	}
-	return &spawnpolicy.HostPaths{Home: home, RuntimeDir: runtime}, nil
+	tmpDir, err := resolvedDir(req.TmpDir, "tmpDir")
+	if err != nil {
+		return nil, err
+	}
+	return &spawnpolicy.HostPaths{
+		OS: runtime.GOOS, Home: home, RuntimeDir: runtimeDir, TmpDir: tmpDir,
+	}, nil
+}
+
+// resolvedDir leaves an unset directory empty, so the policy treats it as absent.
+func resolvedDir(dir, field string) (string, error) {
+	if dir == "" {
+		return "", nil
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil || !filepath.IsAbs(resolved) {
+		return "", refused(field)
+	}
+	return resolved, nil
 }
