@@ -44,6 +44,9 @@ selection:
     - cmd/internal/agentworkspace/**
     - cmd/internal/agentcontainer/**
     - cmd/internal/runusercommands.go
+    - internal/goleaktest/**
+    - internal/homedir/**
+    - internal/iojoin/**
     - pkg/agent/**
     - pkg/client/**
     - pkg/command/**
@@ -76,7 +79,6 @@ selection:
     - pkg/status/**
     - pkg/telemetry/**
     - pkg/types/**
-    - pkg/util/**
     - pkg/workspace/**
     - providers/providers.go
 

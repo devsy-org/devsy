@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/util/goleaktest"
+	"github.com/devsy-org/devsy/internal/goleaktest"
 )
 
 func TestMain(m *testing.M) {

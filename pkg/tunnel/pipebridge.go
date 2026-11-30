@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/iojoin"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/util/iojoin"
 )
 
 const joinTimeout = 5 * time.Second

@@ -30,7 +30,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/task"
 	"github.com/devsy-org/devsy/pkg/telemetry"
 	"github.com/devsy-org/devsy/pkg/terminal"
-	"github.com/devsy-org/devsy/pkg/util"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 )
@@ -714,7 +713,7 @@ func (cmd *UpCmd) prepareWorkspace(client client2.BaseWorkspaceClient) {
 				"reusing SSH_AUTH_SOCK is not supported with platform mode, consider launching the IDE from the platform UI",
 			)
 		} else {
-			cmd.SSHAuthSockID = util.RandStringBytes(10)
+			cmd.SSHAuthSockID = randStringBytes(10)
 			log.Debug("reusing SSH_AUTH_SOCK", cmd.SSHAuthSockID)
 		}
 	}

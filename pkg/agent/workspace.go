@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/api/pkg/devsy"
+	"github.com/devsy-org/devsy/internal/homedir"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/git"
@@ -19,7 +20,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/status"
-	"github.com/devsy-org/devsy/pkg/util"
 	"github.com/moby/patternmatcher/ignorefile"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -62,7 +62,7 @@ func candidateAgentDirs() []string {
 	var dirs []string
 	if home := os.Getenv(config.EnvHome); home != "" {
 		dirs = append(dirs, filepath.Join(home, "agent"))
-	} else if home, _ := util.UserHomeDir(); home != "" {
+	} else if home, _ := homedir.UserHomeDir(); home != "" {
 		dirs = append(dirs, filepath.Join(home, config.ConfigDirName, "agent"))
 	}
 	if root, _ := command.GetHome("root"); root != "" {

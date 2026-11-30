@@ -3,12 +3,12 @@ package command
 import (
 	"os/user"
 
-	"github.com/devsy-org/devsy/pkg/util"
+	"github.com/devsy-org/devsy/internal/homedir"
 )
 
 func GetHome(userName string) (string, error) {
 	if userName == "" {
-		return util.UserHomeDir()
+		return homedir.UserHomeDir()
 	}
 
 	u, err := user.Lookup(userName)
