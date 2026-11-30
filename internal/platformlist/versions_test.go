@@ -12,6 +12,8 @@ const (
 	v100Prefix = "v1.0.0"
 	v1210      = "1.2.10"
 	v123       = "1.2.3"
+	v123Prefix = "v1.2.3"
+	badVersion = "bad"
 	v201       = "2.0.1"
 	v200Prefix = "v2.0.0"
 )
@@ -74,14 +76,14 @@ func (s *versionsSuite) TestGetLatestVersion() {
 }
 
 func (s *versionsSuite) TestGetLatestMatchedVersion() {
-	versions := fakeVersions{v100, v123, v1210, "1.3.0", v201, "bad"}
+	versions := fakeVersions{badVersion, v100, v123Prefix, v123, v1210, "1.3.0", v201}
 	tests := []struct {
 		name        string
 		pattern     string
 		wantLatest  string
 		wantMatched string
 	}{
-		{name: "exact", pattern: v123, wantLatest: v201, wantMatched: v123},
+		{name: "exact", pattern: v123, wantLatest: v201, wantMatched: v123Prefix},
 		{name: "patch wildcard", pattern: "1.2.x", wantLatest: v201, wantMatched: v1210},
 		{name: "minor wildcard", pattern: "1.x.x", wantLatest: v201, wantMatched: "1.3.0"},
 		{name: "upper case wildcard", pattern: "2.X.X", wantLatest: v201, wantMatched: v201},
@@ -99,7 +101,7 @@ func (s *versionsSuite) TestGetLatestMatchedVersion() {
 }
 
 func (s *versionsSuite) TestGetLatestMatchedVersionTrimsCandidatePrefix() {
-	versions := fakeVersions{"v1.2.3", "v1.2.10", v200Prefix}
+	versions := fakeVersions{v123Prefix, "v1.2.10", v200Prefix}
 	latest, matched, err := GetLatestMatchedVersion(versions, "1.2.x")
 	s.Require().NoError(err)
 	s.Equal(v200Prefix, versionOf(latest))
@@ -119,7 +121,7 @@ func (s *versionsSuite) TestGetLatestMatchedVersionRejectsBadPatterns() {
 }
 
 func (s *versionsSuite) TestGetLatestMatchedVersionWithoutVersions() {
-	latest, matched, err := GetLatestMatchedVersion(fakeVersions{"bad"}, "1.x.x")
+	latest, matched, err := GetLatestMatchedVersion(fakeVersions{badVersion}, "1.x.x")
 	s.Require().NoError(err)
 	s.Nil(latest)
 	s.Nil(matched)
