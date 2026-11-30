@@ -39,6 +39,7 @@ type checkCase struct {
 
 func TestMain(m *testing.M) {
 	const home = "/Users/testuser-home"
+	hostOS = linux
 	for key, value := range map[string]string{
 		"HOME":        home,
 		"USERPROFILE": home,

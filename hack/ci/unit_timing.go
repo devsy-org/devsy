@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -29,6 +30,7 @@ type timingWriter struct {
 	out     io.Writer
 	pending []byte
 	times   []packageTime
+	steps   []packageTime
 }
 
 func newTimingWriter(out io.Writer) *timingWriter {
@@ -48,6 +50,13 @@ func (t *timingWriter) Write(p []byte) (int, error) {
 	return t.out.Write(p)
 }
 
+// addStep records how long a step ran. A nil writer ignores it.
+func (t *timingWriter) addStep(name string, elapsed time.Duration) {
+	if t != nil {
+		t.steps = append(t.steps, packageTime{name: name, seconds: elapsed.Seconds()})
+	}
+}
+
 func (t *timingWriter) record(line string) {
 	m := goTestResultLine.FindStringSubmatch(strings.TrimSuffix(line, "\r"))
 	if m == nil {
@@ -62,7 +71,7 @@ func (t *timingWriter) record(line string) {
 // write it is reported but never fails the tests.
 func (t *timingWriter) writeSummary(u unitRunner) {
 	path := u.env(summaryFileEnv)
-	if path == "" || len(t.times) == 0 {
+	if path == "" || len(t.times)+len(t.steps) == 0 {
 		return
 	}
 	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o644)
@@ -110,5 +119,21 @@ func (t *timingWriter) summary(shard shardPlan) string {
 		)
 	}
 	b.WriteString("\n")
+	t.writeStepTable(&b, shard)
 	return b.String()
+}
+
+func (t *timingWriter) writeStepTable(b *strings.Builder, shard shardPlan) {
+	if len(t.steps) == 0 {
+		return
+	}
+	title := "Unit test step times"
+	if shard.active() {
+		title += fmt.Sprintf(" (shard %d/%d)", shard.index, shard.count)
+	}
+	fmt.Fprintf(b, "### %s\n\n| Step | Seconds |\n| --- | ---: |\n", title)
+	for _, st := range t.steps {
+		fmt.Fprintf(b, "| %s | %.1f |\n", st.name, st.seconds)
+	}
+	b.WriteString("\n")
 }
