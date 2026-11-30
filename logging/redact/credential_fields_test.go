@@ -189,6 +189,9 @@ func TestQuotedMembersWithEscapedOrUnframedValuesAreMasked(t *testing.T) {
 		`{"Cookie":"x" ` + canary,
 		`{"Cookie":*** ` + canary,
 		`{"Cookie":***` + canary,
+		`{"Cookie":***,` + canary + `}`,
+		`{"Cookie":***, "Authorization": "` + canary + `" !`,
+		`{"Cookie":***,"X-Api-Key":"` + canary + `", "a": 1 !`,
 	} {
 		plain, diagnostic := NewStream(r), NewDiagnosticStream(r)
 		streamed := plain.RedactChunk(input) + plain.Flush()
@@ -223,4 +226,16 @@ func TestLongFinalContinuationAfterEnclosedMembersStaysLinear(t *testing.T) {
 		}
 		assertNoCanary(t, unit, got)
 	}
+}
+
+func TestEmptyQuotedMemberFoldsItsIndentedLinesInDiagnostics(t *testing.T) {
+	r := New(Options{})
+	input := "before\n{\"Cookie\": \"\"\n  " + canary + "\nafter\n"
+	stream := NewDiagnosticStream(r)
+	assertNoCanary(
+		t,
+		"empty quoted member",
+		r.RedactDiagnostic(input),
+		stream.RedactChunk(input)+stream.Flush(),
+	)
 }

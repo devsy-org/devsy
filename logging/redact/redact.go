@@ -26,7 +26,7 @@ var headerStart = `(?i)\b((?:` + credentialFieldPattern() + `)[ \t]*[:=][ \t]*)`
 // end of the line because its framing is not known.
 var memberStart = `(?i)((?:["']|\\")(?:` + credentialFieldPattern() + `)(?:["']|\\")[ \t]*[:=][ \t]*)`
 
-const memberValue = `(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*'|[^\r\n]*)`
+const memberQuotedValue = `(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*')?`
 
 func credentialFieldPattern() string {
 	names := make([]string, len(credentialFields))
@@ -58,13 +58,13 @@ type Redactor struct {
 var (
 	urlPattern          = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\r\n]*@`)
 	authorityURLPattern = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^/\s\x0b\x85\pZ?#"<>]*@`)
-	memberPattern       = regexp.MustCompile(memberStart + memberValue)
+	memberPattern       = regexp.MustCompile(memberStart + memberQuotedValue)
 	headerPattern       = regexp.MustCompile(headerStart + `[^\r\n]*`)
 	foldTailPattern     = regexp.MustCompile(
 		`(?i)^` + lineBreak + `[ \t]*` + authorizationScheme + `[^\r\n]*(?:` + lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
 	)
 	emptyHeaderAtEnd = regexp.MustCompile(headerStart + `$`)
-	emptyMemberAtEnd = regexp.MustCompile(memberStart + `$`)
+	emptyMemberAtEnd = regexp.MustCompile(memberStart + `(?:""|'')?[ \t]*$`)
 	memberFoldTail   = regexp.MustCompile(
 		`(?i)^(?:` + lineBreak + `[ \t]*` + authorizationScheme + `)?[^\r\n]*(?:` +
 			lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
@@ -298,25 +298,24 @@ func endsWithEmptyField(match string) bool {
 	return emptyHeaderAtEnd.MatchString(last) || emptyMemberAtEnd.MatchString(last)
 }
 
-// unmaskedMembers returns the quoted credential members to mask. It extends a
-// quoted value that is followed by more text that is not a delimiter, such as an
-// unescaped inner quote, to the end of the line, and in diagnostics it folds the
-// indented lines after an empty member. It skips members whose value is already
-// the mask, so masking a record twice leaves it as it was.
+// unmaskedMembers returns the credential members to mask. The pattern finds a
+// name and its quoted value, if any. A quoted value followed by text that is
+// not a delimiter, and any other value, is masked through the end of the line,
+// since its framing is not known. In diagnostics the indented lines after an
+// empty member fold into it. A value that is already the mask is skipped, and
+// the text after it is still searched, so masking a record twice leaves it as
+// it was and a later member is never hidden behind an earlier one.
 func (r *Redactor) unmaskedMembers(value string) [][]int {
 	matches := memberPattern.FindAllStringSubmatchIndex(value, -1)
 	mask := r.Mask()
 	kept := matches[:0]
 	covered := 0
 	for _, match := range matches {
-		if match[0] < covered {
+		if match[0] < covered || !memberValueEnd(value, mask, match) {
 			continue
 		}
-		match[1] = memberEnd(value, match[1])
-		if alreadyMasked(value[match[3]:match[1]], mask) {
-			continue
-		}
-		if r != nil && r.foldedHeaders && match[1] == match[3] && atLineEnd(value, match[1]) {
+		if r != nil && r.foldedHeaders && emptyMemberValue(value, match) &&
+			atLineEnd(value, match[1]) {
 			match[1] += memberFoldTail.FindStringIndex(value[match[1]:])[1]
 		}
 		kept = append(kept, match)
@@ -325,15 +324,49 @@ func (r *Redactor) unmaskedMembers(value string) [][]int {
 	return kept
 }
 
-// alreadyMasked reports a member value that is the mask, quoted or not, alone
-// or followed by a delimiter that ends a bare value.
-func alreadyMasked(text, mask string) bool {
-	if text == `"`+mask+`"` {
+// memberValueEnd sets the end of a member match and reports false when its
+// value is already the mask.
+func memberValueEnd(value, mask string, match []int) bool {
+	if match[1] > match[3] {
+		match[1] = memberEnd(value, match[1])
+		return value[match[3]:match[1]] != `"`+mask+`"`
+	}
+	if maskedBare(value[match[3]:], mask) {
+		return false
+	}
+	match[1] = lineEnd(value, match[3])
+	return true
+}
+
+func emptyMemberValue(value string, match []int) bool {
+	text := value[match[3]:match[1]]
+	return text == "" || text == `""` || text == "''"
+}
+
+// maskedBare reports a bare value that is the mask alone, or the mask followed
+// by the end of the value or of a member. Anything else after the mask, such as
+// more value text, is part of the secret.
+func maskedBare(text, mask string) bool {
+	rest, found := strings.CutPrefix(text, mask)
+	if !found {
+		return false
+	}
+	rest = strings.TrimLeft(rest, " \t")
+	if rest == "" || strings.IndexByte("}]\r\n", rest[0]) >= 0 {
 		return true
 	}
-	rest, found := strings.CutPrefix(text, mask)
-	rest = strings.TrimLeft(rest, " \t")
-	return found && (rest == "" || strings.IndexByte(",}]", rest[0]) >= 0)
+	if rest[0] != ',' {
+		return false
+	}
+	rest = strings.TrimLeft(rest[1:], " \t")
+	return rest == "" || strings.IndexByte("\"'\r\n", rest[0]) >= 0
+}
+
+func lineEnd(value string, from int) int {
+	if line := strings.IndexAny(value[from:], "\r\n"); line >= 0 {
+		return from + line
+	}
+	return len(value)
 }
 
 func atLineEnd(value string, index int) bool {
@@ -348,10 +381,7 @@ func memberEnd(value string, end int) int {
 	if next == len(value) || strings.IndexByte(",}]\r\n", value[next]) >= 0 {
 		return end
 	}
-	if line := strings.IndexAny(value[next:], "\r\n"); line >= 0 {
-		return next + line
-	}
-	return len(value)
+	return lineEnd(value, next)
 }
 
 func mergeMatches(left, right [][]int) [][]int {
