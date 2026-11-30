@@ -3,6 +3,7 @@ package tunnelserver
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"strings"
@@ -460,6 +461,50 @@ func (s *terminalSuite) TestCloseAfterServerStreamClosed() {
 		10*time.Millisecond,
 	)
 	s.NoError(session.Close(context.Background()))
+}
+
+func (s *terminalSuite) TestCloseErrorPrecedence() {
+	errReceive, errSession := errors.New("receive failed"), errors.New("session failed")
+	for _, tc := range []struct {
+		name    string
+		recvErr error
+		session error
+		want    error
+	}{
+		{"receive error wins", errReceive, errSession, errReceive},
+		{"session error after receive EOF", io.EOF, errSession, errSession},
+		{"clean EOF", io.EOF, io.EOF, nil},
+		{"no errors", nil, nil, nil},
+	} {
+		s.Run(tc.name, func() {
+			err := closeWithReceiveState(tc.recvErr, tc.session)
+			if tc.want == nil {
+				s.NoError(err)
+				return
+			}
+			s.Equal(tc.want, err)
+		})
+	}
+}
+
+// closeWithReceiveState closes a session whose receive loop has already
+// finished with recvErr while the session recorded sessionErr.
+func closeWithReceiveState(recvErr, sessionErr error) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	tc := &terminalClient{
+		ctx:      ctx,
+		cancel:   cancel,
+		sends:    make(chan terminalSend),
+		recvDone: make(chan struct{}),
+		recvErr:  recvErr,
+		err:      sessionErr,
+	}
+	close(tc.recvDone)
+	go func() {
+		item := <-tc.sends
+		item.done <- nil
+	}()
+	return tc.Close(context.Background())
 }
 
 func (s *terminalSuite) TestGoroutinesExitAfterClose() {
