@@ -590,6 +590,47 @@ func TestVolumeFlag(t *testing.T) {
 	runCases(t, volumeCases)
 }
 
+func TestVolumeOptions(t *testing.T) {
+	t.Parallel()
+	const (
+		spec    = projectPath + ":/work:"
+		rshared = "rshared"
+	)
+	denied := []struct {
+		name    string
+		options string
+	}{
+		{"recursive shared", rshared},
+		{"recursive slave", "rslave"},
+		{"shared propagation", "shared"},
+		{"slave propagation", "slave"},
+		{"mixed propagation", "ro," + rshared},
+		{"trailing comma", "ro,"},
+		{"empty options", ""},
+		{"unknown option", "bogus"},
+		{"wrong case", "RO"},
+		{"four parts", "ro:extra"},
+	}
+	cases := []checkCase{{
+		name:   "long flag propagation",
+		s:      volArgs("--volume=" + spec + rshared),
+		reason: ReasonMount,
+		field:  fieldArg0,
+	}}
+	for _, row := range denied {
+		cases = append(cases, checkCase{
+			name:   row.name,
+			s:      volArgs("-v", spec+row.options),
+			reason: ReasonMount,
+			field:  fieldArg0,
+		})
+	}
+	for _, opt := range []string{"ro", "rw,z", "Z", "rprivate,nocopy", "cached", "delegated", "consistent", "private"} {
+		cases = append(cases, checkCase{name: "allowed " + opt, s: volArgs("-v", spec+opt)})
+	}
+	runCases(t, cases)
+}
+
 func TestVolumeFlagPreservesRawSource(t *testing.T) {
 	t.Parallel()
 	const source = "/tmp/link"

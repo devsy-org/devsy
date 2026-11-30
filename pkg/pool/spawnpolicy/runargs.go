@@ -144,11 +144,43 @@ func (c *collector) checked(f flag, field string) {
 	case f.name == flagSecurityOpt:
 		c.securityOpt(f.value, field)
 	case f.name == flagVolume:
-		// A single part is a container path, not a host source.
-		if parts := strings.Split(f.value, ":"); len(parts) > 1 {
-			c.hostPath(parts[0], field)
-		}
+		c.volume(f.value, field)
 	default:
 		c.mountSpec(f.value, field)
 	}
+}
+
+func (c *collector) volume(value, field string) {
+	parts := strings.SplitN(value, ":", 4)
+	switch len(parts) {
+	case 1:
+		return
+	case 2, 3:
+		c.hostPath(parts[0], field)
+		if len(parts) == 3 && !allowedVolumeOptions(parts[2]) {
+			c.add(ReasonMount, field)
+		}
+	default:
+		c.add(ReasonMount, field)
+	}
+}
+
+func allowedVolumeOptions(options string) bool {
+	for option := range strings.SplitSeq(options, ",") {
+		switch option {
+		case "ro",
+			"rw",
+			"z",
+			"Z",
+			"private",
+			"rprivate",
+			"consistent",
+			"cached",
+			"delegated",
+			"nocopy":
+		default:
+			return false
+		}
+	}
+	return true
 }
