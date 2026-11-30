@@ -20,6 +20,7 @@ func (s *contractSuite) TestExecRejectsInvalidRequests() {
 		"env name":        {Argv: []string{execCommand}, Env: map[string]string{"a=b": "c"}},
 		"env value":       {Argv: []string{execCommand}, Env: map[string]string{"a": "b\x00c"}},
 		"unset name":      {Argv: []string{execCommand}, Unset: []string{"-i"}},
+		"stdin too large": {Argv: []string{execCommand}, Stdin: make([]byte, provider.MaxExecStdin+1)},
 		"ambiguous unset": {Argv: []string{"a=b", execCommand}, Unset: []string{"VAR"}},
 		"path and unset": {
 			Argv: []string{execCommand}, Unset: []string{"VAR"},

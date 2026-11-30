@@ -13,9 +13,10 @@ const (
 	MaxExecTimeout       = time.Hour
 	DefaultExecOutputCap = 64 << 10
 	MaxExecOutputCap     = 1 << 20
+	MaxExecStdin         = 1 << 20
 )
 
-// ErrInvalidExec reports an invalid command or environment.
+// ErrInvalidExec reports an invalid command, environment or input.
 var ErrInvalidExec = errors.New("exec request is not valid")
 
 // ErrNotRunning reports that the session's workspace exists but is not running.
@@ -27,6 +28,7 @@ var ErrNotRunning = errors.New("session workspace is not running")
 // the request's PATH.
 // Timeout defaults to 30 seconds and is capped at one hour. MaxStdout and
 // MaxStderr are byte limits per stream, defaulting to 64 KiB and capped at 1 MiB.
+// Stdin is limited to 1 MiB. Nil leaves stdin disconnected.
 type ExecRequest struct {
 	Argv      []string
 	Env       map[string]string
@@ -34,6 +36,7 @@ type ExecRequest struct {
 	Timeout   time.Duration
 	MaxStdout int
 	MaxStderr int
+	Stdin     []byte
 }
 
 // ExecResult contains the last bytes of each stream, up to the requested cap.
@@ -49,8 +52,11 @@ type ExecResult struct {
 
 var execEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// CheckExec validates a request without including its arguments or env in errors.
+// CheckExec validates a request without including its contents in errors.
 func CheckExec(req ExecRequest) error {
+	if len(req.Stdin) > MaxExecStdin {
+		return ErrInvalidExec
+	}
 	if len(req.Argv) == 0 || req.Argv[0] == "" || strings.HasPrefix(req.Argv[0], "-") {
 		return ErrInvalidExec
 	}

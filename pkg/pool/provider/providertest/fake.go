@@ -57,6 +57,7 @@ type Fake struct {
 	started   map[string]int
 	starts    int
 	execs     []execOutcome
+	execInput [][]byte
 }
 
 type resourceKey struct{ kind, name string }
