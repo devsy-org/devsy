@@ -171,3 +171,39 @@ func TestShutdownWatchdogRestoresSignalsAndForcesExit(t *testing.T) {
 		t.Fatal("watchdog was not stopped")
 	}
 }
+
+func TestShutdownWatchdogDispatch(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		disarm    bool
+		wantExits []int
+	}{
+		{name: "completion wins", disarm: true},
+		{name: "timeout wins", wantExits: []int{1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sig, signalArrived := context.WithCancel(t.Context())
+			defer signalArrived()
+			dispatched := make(chan func(), 1)
+			var exits []int
+			disarm := (shutdownWatchdog{
+				after: func(_ time.Duration, fire func()) func() {
+					dispatched <- fire
+					return func() {}
+				},
+				exit: func(code int) { exits = append(exits, code) },
+			}).arm(sig, func() {}, func() {})
+			signalArrived()
+			select {
+			case fire := <-dispatched:
+				if tc.disarm {
+					disarm()
+				}
+				fire()
+				require.Equal(t, tc.wantExits, exits, "watchdog exit calls")
+			case <-time.After(time.Second):
+				t.Fatal("watchdog callback was not dispatched")
+			}
+		})
+	}
+}

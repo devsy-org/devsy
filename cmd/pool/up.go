@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -72,13 +73,19 @@ func (w shutdownWatchdog) arm(signals context.Context, restore, cancel context.C
 	if w.exit == nil {
 		w.exit = os.Exit
 	}
+	var decided atomic.Bool
 	disarm := make(chan func(), 1)
 	stop := context.AfterFunc(signals, func() {
 		restore()
-		disarm <- w.after(daemon.ShutdownGrace+time.Second, func() { w.exit(1) })
+		disarm <- w.after(daemon.ShutdownGrace+time.Second, func() {
+			if decided.CompareAndSwap(false, true) {
+				w.exit(1)
+			}
+		})
 		cancel()
 	})
 	return func() {
+		decided.CompareAndSwap(false, true)
 		if !stop() {
 			(<-disarm)()
 		}
