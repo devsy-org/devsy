@@ -15,6 +15,7 @@ const (
 	macTmpDir = "/var/folders/zz/pooltemp/T"
 	macReal   = "/Users/pool/work/real"
 	linux     = "linux"
+	aliasTmp  = "/opt/tl"
 )
 
 func darwinHost() *HostEnv {
@@ -81,7 +82,38 @@ func TestMacSystemPathsAreRefused(t *testing.T) {
 		"/Users/other/Library/Keychains",
 		"/Users/OTHER/LIBRARY/Keychains",
 		macHome+"/Library/Application Support",
+		"/cores/core.123",
+		"/Applications/Tool",
+		"/tmp/com.apple.launchd.abc/Listeners",
+		"/private/tmp/com.apple.launchd.abc/Listeners",
+		"/var/folders/ab/cdef/T/podman/m",
 	))
+}
+
+func TestMacFoldedSpellingsAreRefused(t *testing.T) {
+	t.Parallel()
+	runCases(t, hostCases(
+		darwinHost(),
+		ReasonSystemPath,
+		"/Sy\u017Ftem/Library",
+		"/Sy\ufb06em",
+		"/\u017Fystem",
+		"/Volume\u017F/x",
+	))
+	runCases(t, hostCases(darwinHost(), ReasonDockerSocket, "/opt/work/a.soc\u212a"))
+	runCases(t, hostCases(darwinHost(), "",
+		"/Libr\u00e4ry/x", "/Users/Jos\u00e9/work", "/opt/stra\u00dfe"))
+}
+
+func TestHostWithoutAKnownOSStillGetsTheMacRules(t *testing.T) {
+	macos := &HostEnv{OS: "macOS", Home: macHome}
+	runCases(t, hostCases(macos, ReasonSystemPath, "/System/Library", "/var/root"))
+	saved := hostOS
+	hostOS = darwin
+	t.Cleanup(func() { hostOS = saved })
+	unset := &HostEnv{Home: macHome}
+	runCases(t, hostCases(unset, ReasonSystemPath, "/System/Library", "/var/root"))
+	runCases(t, hostCases(nil, ReasonSystemPath, "/System/Library"))
 }
 
 func TestMacRefusalCoversTheHomeAndTheDaemonPaths(t *testing.T) {
@@ -90,8 +122,8 @@ func TestMacRefusalCoversTheHomeAndTheDaemonPaths(t *testing.T) {
 		"/var", "/private/var", "/var/folders", "/private/var/folders",
 		"/Users/other/Library", macHome+"/Library",
 	))
-	moved := &HostEnv{OS: darwin, Home: "/Volumes/data/pool"}
-	runCases(t, hostCases(moved, ReasonSystemPath, "/Volumes/data/pool/Library/Caches"))
+	moved := &HostEnv{OS: darwin, Home: "/opt/pool"}
+	runCases(t, hostCases(moved, ReasonSystemPath, "/opt/pool/Library/Caches"))
 }
 
 func TestMacScratchAndWorkspacePathsPass(t *testing.T) {
@@ -111,7 +143,7 @@ func TestMacScratchAndWorkspacePathsPass(t *testing.T) {
 		"/private/var/folders/ab/cdef/t/ws",
 		macTmpDir+"/work",
 		"/opt/work",
-		"/Applications/Tool",
+		"/Applications2/Tool",
 		"/Volumesfoo/x",
 		"/Systemx",
 		"/Library2",
@@ -170,6 +202,26 @@ func TestMacSymlinkIntoADeniedPath(t *testing.T) {
 		})
 	}
 	runCases(t, cases)
+}
+
+func TestAliasedTempDirIsResolvedOnMacOnly(t *testing.T) {
+	t.Parallel()
+	links := map[string]string{
+		aliasTmp:        "/opt/real",
+		"/Users/pool/w": "/opt/real/podman/m",
+		"/srv/w":        "/opt/real/podman/m",
+	}
+	mac := &HostEnv{OS: darwin, Home: macHome, TmpDir: aliasTmp}
+	lin := &HostEnv{OS: linux, TmpDir: aliasTmp}
+	runCases(t, []checkCase{
+		{
+			name:   "darwin",
+			s:      onHost("/Users/pool/w", mac, resolveTo(links)),
+			reason: ReasonDockerSocket,
+			field:  fieldMount0,
+		},
+		{name: "linux", s: onHost("/srv/w", lin, resolveTo(links)), field: fieldMount0},
+	})
 }
 
 func TestSymlinkOnDiskIntoTheHomeLibrary(t *testing.T) {

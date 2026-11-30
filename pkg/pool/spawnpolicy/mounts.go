@@ -138,18 +138,21 @@ func (c *collector) resolved(src, field string) {
 		}
 		return
 	}
-	real := c.resolvedHost()
+	hosts := []HostEnv{c.host}
+	if c.host.isDarwin() {
+		hosts = append(hosts, c.resolvedHost())
+	}
 	switch {
-	case exposesDaemon(target, c.host) || exposesDaemon(target, real):
+	case slices.ContainsFunc(hosts, func(h HostEnv) bool { return exposesDaemon(target, h) }):
 		c.add(ReasonDockerSocket, field)
-	case systemPath(target, c.host) || systemPath(target, real):
+	case slices.ContainsFunc(hosts, func(h HostEnv) bool { return systemPath(target, h) }):
 		c.add(ReasonSystemPath, field)
 	}
 }
 
 func (c *collector) resolvedHost() HostEnv {
-	real := c.host
-	for _, p := range []*string{&real.Home, &real.XDGRuntimeDir, &real.TmpDir} {
+	host := c.host
+	for _, p := range []*string{&host.Home, &host.XDGRuntimeDir, &host.TmpDir} {
 		if !path.IsAbs(*p) {
 			continue
 		}
@@ -157,12 +160,12 @@ func (c *collector) resolvedHost() HostEnv {
 			*p = target
 		}
 	}
-	return real
+	return host
 }
 
 // exposesDaemon reports whether a bind source is a daemon socket, a directory holding one, or /.
 func exposesDaemon(src string, h HostEnv) bool {
-	p := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(src), `\`, "/"))
+	p := h.fold(strings.ReplaceAll(strings.TrimSpace(src), `\`, "/"))
 	p = urlScheme.ReplaceAllString(p, "")
 	if strings.HasPrefix(p, "//./") || strings.HasPrefix(p, "//?/") {
 		return true
@@ -189,7 +192,7 @@ func exposesUserDaemon(p string, h HostEnv) bool {
 	if isHomeRoot(p) || hasDaemonDirectory(p) {
 		return true
 	}
-	xdg := absoluteHostPath(h.XDGRuntimeDir)
+	xdg := absoluteHostPath(h.XDGRuntimeDir, h)
 	if xdg != "" && pathsOverlap(p, xdg) {
 		return true
 	}
@@ -199,11 +202,11 @@ func exposesUserDaemon(p string, h HostEnv) bool {
 			return true
 		}
 	}
-	return overlapsHomeDaemon(p, absoluteHostPath(h.Home)) || overlapsOtherUserDaemon(p)
+	return overlapsHomeDaemon(p, absoluteHostPath(h.Home, h)) || overlapsOtherUserDaemon(p)
 }
 
 func podmanTempBase(h HostEnv) string {
-	if tmp := absoluteHostPath(h.TmpDir); tmp != "" {
+	if tmp := absoluteHostPath(h.TmpDir, h); tmp != "" {
 		return tmp
 	}
 	return "/tmp"
@@ -249,11 +252,11 @@ func hasDaemonDirectory(p string) bool {
 	return false
 }
 
-func absoluteHostPath(p string) string {
+func absoluteHostPath(p string, h HostEnv) string {
 	if !path.IsAbs(p) && !filepath.IsAbs(p) {
 		return ""
 	}
-	return canonicalHostPath(strings.ToLower(strings.ReplaceAll(p, `\`, "/")))
+	return canonicalHostPath(h.fold(strings.ReplaceAll(p, `\`, "/")))
 }
 
 // canonicalHostPath cleans the path, drops the /private prefix, and maps
