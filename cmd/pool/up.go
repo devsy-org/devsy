@@ -33,8 +33,16 @@ func newUpCmd(opts upOptions) *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			signals, stop := signal.NotifyContext(
+				context.Background(),
+				os.Interrupt,
+				syscall.SIGTERM,
+			)
 			defer stop()
+			ctx, cancel := context.WithCancel(cmd.Context())
+			defer cancel()
+			disarm := opts.watchdog.arm(signals, stop, cancel)
+			defer disarm()
 			return runPool(ctx, opts)
 		},
 	}
@@ -46,6 +54,35 @@ type upOptions struct {
 	file, goos string
 	query      docker.Runner
 	run        func(context.Context, daemon.Config) error
+	watchdog   shutdownWatchdog
+}
+
+type shutdownWatchdog struct {
+	after func(time.Duration, func()) func()
+	exit  func(int)
+}
+
+func (w shutdownWatchdog) arm(signals context.Context, restore, cancel context.CancelFunc) func() {
+	if w.after == nil {
+		w.after = func(d time.Duration, call func()) func() {
+			timer := time.AfterFunc(d, call)
+			return func() { timer.Stop() }
+		}
+	}
+	if w.exit == nil {
+		w.exit = os.Exit
+	}
+	disarm := make(chan func(), 1)
+	stop := context.AfterFunc(signals, func() {
+		restore()
+		disarm <- w.after(daemon.ShutdownGrace+time.Second, func() { w.exit(1) })
+		cancel()
+	})
+	return func() {
+		if !stop() {
+			(<-disarm)()
+		}
+	}
 }
 
 func runPool(ctx context.Context, opts upOptions) error {

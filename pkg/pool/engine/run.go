@@ -81,7 +81,7 @@ type runStart struct {
 func (e *Engine) startRun(ctx context.Context, key string) (runStart, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.stopping {
+	if e.isStopping() {
 		return runStart{}, ErrShuttingDown
 	}
 	return e.startRunLocked(ctx, key)
@@ -226,9 +226,16 @@ func (e *Engine) endSession(
 func (e *Engine) endRunLocked(
 	ctx context.Context, id string, reason EndReason,
 ) (session.Session, error) {
+	if e.isStopping() {
+		return session.Session{}, ErrShuttingDown
+	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
 	return e.endSessionLocked(cleanup, id, reason)
+}
+
+func (e *Engine) isStopping() bool {
+	return e.stopping || e.stopRequested != nil && e.stopRequested()
 }
 
 func (e *Engine) endSessionLocked(
@@ -239,12 +246,19 @@ func (e *Engine) endSessionLocked(
 		next, closeErr, reclaimErr := e.attemptReclaim(ctx, cur)
 		return next, errors.Join(reclaimErr, closeErr)
 	} else if errors.Is(err, ErrAuditFailed) {
-		// An audit outage must not leave the workspace running.
-		out := e.removeResources(ctx, id)
-		if out.result != resultDeleted {
-			err = errors.Join(err, ErrReclaimIncomplete)
-		}
-		err = errors.Join(err, out.closeErr)
+		err = errors.Join(err, e.reclaimAfterAuditFailure(ctx, id))
 	}
 	return cur, err
+}
+
+// An audit outage must not leave the workspace running.
+func (e *Engine) reclaimAfterAuditFailure(ctx context.Context, id string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	out := e.removeResources(ctx, id)
+	if out.result != resultDeleted {
+		return errors.Join(out.closeErr, ErrReclaimIncomplete)
+	}
+	return out.closeErr
 }

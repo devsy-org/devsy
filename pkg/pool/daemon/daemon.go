@@ -17,7 +17,8 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
-const shutdownGrace = 30 * time.Second
+// ShutdownGrace is the time allowed for cooperative shutdown work.
+const ShutdownGrace = 30 * time.Second
 
 // Backend adds leased event sockets to the pool provider.
 type Backend interface {
@@ -82,6 +83,7 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 	eng, err := engine.New(engine.Config{
 		Pool: cfg.lock.Pool(), Store: cfg.store, Audit: cfg.writer,
 		Provider: backend, Channels: channels, SpawnSpec: cfg.SpawnSpec,
+		Stopping: func() bool { return ctx.Err() != nil },
 	})
 	if err != nil {
 		return err
@@ -92,27 +94,25 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 	if _, err := eng.Sweep(ctx); err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	listener, err := listen(cfg.lock, cfg.socket)
 	if err != nil {
 		return err
 	}
 	serveErr := accept(ctx, listener, eng, cfg.Handle)
-	return errors.Join(serveErr, shutdown(eng, hub, cmp.Or(cfg.grace, shutdownGrace)))
+	return errors.Join(serveErr, shutdown(eng, hub, cmp.Or(cfg.grace, ShutdownGrace)))
 }
 
 func shutdown(eng *engine.Engine, hub *channel.Hub, grace time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), grace)
 	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		done <- errors.Join(eng.Shutdown(ctx), hub.Close())
-	}()
-	select {
-	case err := <-done:
+	hub.Seal()
+	if err := eng.Shutdown(ctx); err != nil {
 		return err
-	case <-ctx.Done():
-		return ctx.Err()
 	}
+	return hub.Close()
 }
 
 func newDocker(lock *session.Lock, hub *channel.Hub) Backend {

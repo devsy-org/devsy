@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/daemon"
 	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
@@ -126,4 +127,47 @@ spec:
 `
 	require.NoError(t, os.WriteFile(path, []byte(data), 0o600))
 	return path
+}
+
+func TestShutdownWatchdogRestoresSignalsAndForcesExit(t *testing.T) {
+	sig, signalArrived := context.WithCancel(t.Context())
+	defer signalArrived()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	restored := make(chan struct{})
+	stopped := make(chan struct{})
+	exits := make(chan int, 1)
+	type alarm struct {
+		delay time.Duration
+		fire  func()
+	}
+	armed := make(chan alarm, 1)
+	disarm := (shutdownWatchdog{
+		after: func(delay time.Duration, fire func()) func() {
+			armed <- alarm{delay, fire}
+			return func() { close(stopped) }
+		},
+		exit: func(code int) { exits <- code },
+	}).arm(sig, func() { close(restored) }, cancel)
+	signalArrived()
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("first signal did not cancel pool context")
+	}
+	select {
+	case <-restored:
+	default:
+		t.Fatal("signal defaults were not restored")
+	}
+	timer := <-armed
+	require.Equal(t, daemon.ShutdownGrace+time.Second, timer.delay)
+	timer.fire()
+	require.Equal(t, 1, <-exits)
+	disarm()
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("watchdog was not stopped")
+	}
 }

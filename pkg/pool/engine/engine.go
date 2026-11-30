@@ -88,20 +88,23 @@ type Config struct {
 	Now       func() time.Time
 	Channels  ChannelOpener
 	SpawnSpec func(session.Session) provider.Spec
+	// Stopping hands canceled runs to Shutdown before they start their own cleanup.
+	Stopping func() bool
 }
 
 // Engine applies state changes to the sessions of one pool.
 type Engine struct {
-	mu           sync.Mutex
-	stopping     bool
-	pool         string
-	store        Store
-	auditor      Auditor
-	provider     provider.Provider
-	now          func() time.Time
-	channels     ChannelOpener
-	openChannels map[string]SessionChannel
-	spawnSpec    func(session.Session) provider.Spec
+	mu            sync.Mutex
+	stopping      bool
+	stopRequested func() bool
+	pool          string
+	store         Store
+	auditor       Auditor
+	provider      provider.Provider
+	now           func() time.Time
+	channels      ChannelOpener
+	openChannels  map[string]SessionChannel
+	spawnSpec     func(session.Session) provider.Spec
 }
 
 // New checks cfg and returns an Engine.
@@ -118,7 +121,8 @@ func New(cfg Config) (*Engine, error) {
 	return &Engine{
 		pool: cfg.Pool, store: cfg.Store, auditor: cfg.Audit,
 		provider: cfg.Provider, now: cfg.Now, channels: cfg.Channels, spawnSpec: cfg.SpawnSpec,
-		openChannels: make(map[string]SessionChannel),
+		openChannels:  make(map[string]SessionChannel),
+		stopRequested: cfg.Stopping,
 	}, nil
 }
 

@@ -5,6 +5,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -142,7 +143,7 @@ func TestPoolLockAndSocket(t *testing.T) {
 	require.NoError(t, stale.Close())
 	require.NoError(t, lock.Release())
 
-	stop, result := f.start(t, shutdownGrace)
+	stop, result := f.start(t, ShutdownGrace)
 	conn := f.connect(t)
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(testWait)))
 	_, err = conn.Read(make([]byte, 1))
@@ -209,11 +210,20 @@ func TestReconcileBeforeFirstChannel(t *testing.T) {
 	require.NoError(t, err)
 	f.addSidecar(orphan)
 	f.b.SetHook(func(_ context.Context, call providertest.Call) {
-		if call.Method == providertest.MethodReclaim && call.Session == orphan {
-			_, err := os.Lstat(f.layout.SocketPath())
-			if !os.IsNotExist(err) {
-				t.Errorf("socket visible during restart reclaim: %v", err)
+		if call.Method != providertest.MethodReclaim {
+			return
+		}
+		if call.Session == busy {
+			if reasons := f.endReasons(t)[busy]; len(reasons) != 1 ||
+				reasons[0] != string(engine.EndPoolRestart) {
+				t.Errorf("busy session has no durable restart end: %v", reasons)
 			}
+		}
+		if _, err := os.Lstat(
+			f.layout.SocketPath(),
+		); (call.Session == busy || call.Session == orphan) &&
+			!os.IsNotExist(err) {
+			t.Errorf("socket visible during restart reclaim: %v", err)
 		}
 	})
 	type outcome struct {
@@ -226,7 +236,7 @@ func TestReconcileBeforeFirstChannel(t *testing.T) {
 		a, err := eng.Run(ctx, "new work", func(context.Context, string) error { return nil })
 		ran <- outcome{a.Session.ID, err}
 	}
-	stop, result := f.start(t, shutdownGrace)
+	stop, result := f.start(t, ShutdownGrace)
 	f.connect(t)
 	out := receive(t, ran)
 	require.NoError(t, out.err)
@@ -283,7 +293,7 @@ func TestShutdownReclaimsBeforeClosing(t *testing.T) {
 		})
 		finished <- err
 	}
-	stop, result := f.start(t, shutdownGrace)
+	stop, result := f.start(t, ShutdownGrace)
 	for _, key := range []string{"a", "b"} {
 		_, err := io.WriteString(f.connect(t), key)
 		require.NoError(t, err)
@@ -313,40 +323,90 @@ func readKey(conn net.Conn) string {
 	return string(key[:])
 }
 
-func TestShutdownDeadlineReleasesLock(t *testing.T) {
+func TestShutdownDeadlineKeepsLockUntilReclaimReturns(t *testing.T) {
 	f := newFixture(t)
-	hold, entered := make(chan struct{}), make(chan struct{})
+	hold, expired := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(hold) })
 	t.Cleanup(unblock)
-	f.b.SetHook(func(_ context.Context, call providertest.Call) {
+	f.b.SetHook(func(ctx context.Context, call providertest.Call) {
 		if call.Method == providertest.MethodReclaim {
-			close(entered)
+			<-ctx.Done()
+			close(expired)
 			<-hold
 		}
 	})
-	started := make(chan string, 1)
-	f.cfg.Handle = func(ctx context.Context, conn net.Conn, eng *engine.Engine) {
-		defer func() { _ = conn.Close() }()
-		_, _ = eng.Run(ctx, "live", func(_ context.Context, id string) error {
-			started <- id
-			<-hold
-			return nil
-		})
-	}
-	stop, result := f.start(t, 100*time.Millisecond)
-	f.connect(t)
-	receive(t, started)
+	stop, result, _ := f.startActive(t, 100*time.Millisecond)
 	stop()
-	select {
-	case <-entered:
-	case <-time.After(testWait):
-		t.Fatal("shutdown did not attempt reclaim")
-	}
-	require.ErrorIs(t, receive(t, result), context.DeadlineExceeded)
+	receive(t, expired)
+	require.Never(t, func() bool {
+		lock, err := f.layout.Lock()
+		if err != nil {
+			return !errors.Is(err, session.ErrPoolLocked)
+		}
+		_ = lock.Release()
+		return true
+	}, 100*time.Millisecond, 5*time.Millisecond, "released lock during reclaim")
 	require.NoFileExists(t, f.layout.SocketPath())
+	unblock()
+	require.ErrorIs(t, receive(t, result), context.DeadlineExceeded)
 	lock, err := f.layout.Lock()
 	require.NoError(t, err)
 	require.NoError(t, lock.Release())
-	unblock()
-	require.Eventually(t, func() bool { return len(f.b.log()) == 3 }, testWait, 5*time.Millisecond)
+}
+
+func (f fixture) startActive(
+	t *testing.T,
+	grace time.Duration,
+) (context.CancelFunc, <-chan error, string) {
+	t.Helper()
+	hubs := make(chan *channel.Hub, 1)
+	f.cfg.NewBackend = func(_ *session.Lock, hub *channel.Hub) Backend {
+		hubs <- hub
+		return f.b
+	}
+	started := make(chan string, 1)
+	f.cfg.Handle = func(ctx context.Context, conn net.Conn, eng *engine.Engine) {
+		defer func() { _ = conn.Close() }()
+		_, _ = eng.Run(ctx, "live", func(ctx context.Context, id string) error {
+			started <- id
+			<-ctx.Done()
+			return ctx.Err()
+		})
+	}
+	stop, result := f.start(t, grace)
+	f.connect(t)
+	id, hub := receive(t, started), receive(t, hubs)
+	t.Cleanup(func() {
+		f.b.SetHook(nil)
+		f.b.SetError(providertest.MethodReclaim, nil)
+		_ = f.b.Fake.Reclaim(context.Background(), testPool, id)
+		_ = hub.Close()
+	})
+	return stop, result, id
+}
+
+func TestShutdownRetriesBeforeClosingChannel(t *testing.T) {
+	f := newFixture(t)
+	f.b.FailNext(providertest.MethodReclaim, errors.New("try again"))
+	stop, result, id := f.startActive(t, ShutdownGrace)
+	stop()
+	require.NoError(t, receive(t, result))
+	require.Equal(
+		t,
+		[]string{"open:" + id, "reclaim:" + id, "reclaim:" + id, "close:" + id},
+		f.b.log(),
+	)
+	require.Equal(t, []string{string(engine.EndInterrupted)}, f.endReasons(t)[id])
+}
+
+func TestShutdownLeavesUnreclaimedChannelOpen(t *testing.T) {
+	f := newFixture(t)
+	f.b.SetError(providertest.MethodReclaim, errors.New("still running"))
+	stop, result, id := f.startActive(t, ShutdownGrace)
+	stop()
+	err := receive(t, result)
+	require.NotContains(t, f.b.log(), "close with resource:"+id)
+	require.ErrorIs(t, err, engine.ErrReclaimIncomplete)
+	require.NotEmpty(t, f.b.Snapshot())
+	require.Equal(t, []string{string(engine.EndInterrupted)}, f.endReasons(t)[id])
 }

@@ -117,8 +117,8 @@ func (h *Hub) Open(session, socketPath string, sink Sink, options ...OpenOption)
 
 // Close stops remaining event servers and prevents new ones from opening.
 func (h *Hub) Close() error {
+	h.Seal()
 	h.mu.Lock()
-	h.closed = true
 	channels := slices.Collect(maps.Values(h.open))
 	h.mu.Unlock()
 
@@ -127,6 +127,13 @@ func (h *Hub) Close() error {
 		errs = append(errs, ch.Close())
 	}
 	return errors.Join(errs...)
+}
+
+// Seal prevents new event channels without disturbing existing ones.
+func (h *Hub) Seal() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.closed = true
 }
 
 // Wait reports when the registered session receives a compatible ready line.
