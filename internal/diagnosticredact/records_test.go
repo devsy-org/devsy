@@ -10,12 +10,28 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+// bestRecordsTime returns the fastest of several runs, so a slow or busy
+// machine inflates both sizes alike instead of failing a fixed deadline.
+func bestRecordsTime(t *testing.T, lines int) time.Duration {
+	t.Helper()
+	redactor := redact.FromEntries(nil)
+	input := strings.Repeat("\n", lines) + "tail"
+	best := time.Duration(1 << 62)
+	for range 7 {
+		start := time.Now()
+		output := Records(redactor, input)
+		best = min(best, time.Since(start))
+		assert.Equal(t, input, output)
+	}
+	return best
+}
+
 func TestRecordsHandleManyBlankRecordsInLinearTime(t *testing.T) {
-	input := strings.Repeat("\n", 100_000) + "tail"
-	start := time.Now()
-	output := Records(redact.FromEntries(nil), input)
-	assert.Equal(t, input, output)
-	assert.Less(t, time.Since(start), time.Second)
+	const small, large = 12_500, 200_000
+	// 16 times the input costs about 16 times as long when linear and about
+	// 256 times as long when quadratic; 100 sits between them with room for noise.
+	ratio := float64(bestRecordsTime(t, large)) / float64(bestRecordsTime(t, small))
+	assert.Less(t, ratio, 100.0, "16x the blank records took %.1fx as long", ratio)
 }
 
 func TestRecordsKeepPlainBracketedTextUnmasked(t *testing.T) {

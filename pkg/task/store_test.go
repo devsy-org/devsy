@@ -344,6 +344,33 @@ func TestCleanupCanceledWorkerTreeDoesNotClearUnverifiedLegacyRecord(t *testing.
 	require.False(t, state.ProcessCleanupComplete)
 }
 
+func TestCleanupCanceledWorkerTreeReturnsExpiredContextBeforeAnyCleanup(t *testing.T) {
+	store := newTestStore(t)
+	tk := createTaskWith(t, store, CreateOptions{Command: "up", WorkspaceID: workspaceOne})
+	require.NoError(t, tk.SetProcess(command.ProcessRef{
+		PID: 4242, TreeKind: command.ProcessTreeLegacyPID,
+	}))
+	require.NoError(t, tk.Fail(ErrCanceled))
+	store.processController = fakeProcessController{
+		terminate: func(command.ProcessRef) error {
+			t.Fatal("an expired context must not terminate the tree")
+			return nil
+		},
+		cleanup: func(command.ProcessRef) error {
+			t.Fatal("an expired context must not clean the tree")
+			return nil
+		},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), -time.Second)
+	defer cancel()
+
+	require.ErrorIs(t, store.CleanupCanceledWorkerTree(ctx, tk.ID()), context.DeadlineExceeded)
+
+	state, err := store.Get(tk.ID())
+	require.NoError(t, err)
+	require.False(t, state.ProcessCleanupComplete)
+}
+
 func TestActiveForWorkspaceFilters(t *testing.T) {
 	store := newTestStore(t)
 

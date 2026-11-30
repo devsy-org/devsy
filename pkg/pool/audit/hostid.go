@@ -39,6 +39,7 @@ var (
 
 	errHostIDPartial      = errors.New("host id file is empty or partial")
 	errReservedHostIDName = errors.New("host id file name is reserved for locks")
+	errHostIDNotAFile     = errors.New("host id path must name a file")
 )
 
 // checkHostIDName refuses a name ending in the lock suffix. Another path's
@@ -66,7 +67,10 @@ func NewID() string {
 // Callers in separate processes agree on one ID through a lock next to path.
 // The directory must pass the same owner and mode check as the audit
 // directory, and the file must be a regular file, not a link. A name ending
-// in .lock is refused because it is the name of a lock file.
+// in .lock is refused because it is the name of a lock file. An empty path
+// and one ending in a separator, "." or "..", are refused. The path is
+// cleaned once, so a ".." resolves by its text, not through a symlink, and
+// every check and write names the same file.
 func LoadOrCreateHostID(path string) (string, error) {
 	id, _, err := loadOrCreateHostID(path)
 	// Hook for the repair audit record: write it when the ID was repaired,
@@ -75,6 +79,10 @@ func LoadOrCreateHostID(path string) (string, error) {
 }
 
 func loadOrCreateHostID(path string) (id string, repaired bool, err error) {
+	path, err = cleanHostIDPath(path)
+	if err != nil {
+		return "", false, err
+	}
 	if err := checkHostIDTarget(path); err != nil {
 		return "", false, err
 	}
@@ -87,6 +95,21 @@ func loadOrCreateHostID(path string) (id string, repaired bool, err error) {
 		return "", false, err
 	}
 	return resolveHostID(path)
+}
+
+// cleanHostIDPath refuses a path that names no file, before a lock file can be
+// created next to it: an empty one, one ending in a separator, or one whose
+// last element is "." or "..", which Clean would fold into another name.
+func cleanHostIDPath(path string) (string, error) {
+	if path == "" || os.IsPathSeparator(path[len(path)-1]) || endsInDotElement(path) {
+		return "", fmt.Errorf("%w: %q", errHostIDNotAFile, path)
+	}
+	return filepath.Clean(path), nil
+}
+
+func endsInDotElement(path string) bool {
+	base := filepath.Base(path)
+	return base == "." || base == ".."
 }
 
 func checkHostIDTarget(path string) error {
