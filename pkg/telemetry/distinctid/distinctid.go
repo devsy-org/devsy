@@ -10,9 +10,9 @@ import (
 	"os"
 	"sync"
 
+	"github.com/devsy-org/devsy/internal/homedir"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/machineid"
-	"github.com/devsy-org/devsy/pkg/util"
 )
 
 var (
@@ -35,7 +35,7 @@ func Get() string {
 		id = cachedFallbackID()
 	}
 
-	home, err := util.UserHomeDir()
+	home, err := homedir.UserHomeDir()
 	if err != nil {
 		home = ""
 	}

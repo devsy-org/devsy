@@ -13,11 +13,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/homedir"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/scanner"
-	"github.com/devsy-org/devsy/pkg/util"
 )
 
 var (
@@ -487,7 +487,7 @@ func writeSSHConfig(path, content string) error {
 }
 
 func ResolveSSHConfigPath(sshConfigPath string) (string, error) {
-	homeDir, err := util.UserHomeDir()
+	homeDir, err := homedir.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("get home dir: %w", err)
 	}

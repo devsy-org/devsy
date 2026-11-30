@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/homedir"
 	"github.com/devsy-org/devsy/pkg/config"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/types"
-	"github.com/devsy-org/devsy/pkg/util"
 	"github.com/stretchr/testify/require"
 )
 
@@ -107,7 +107,7 @@ func TestCandidateAgentDirs_HonorsDevsyHomeOverride(t *testing.T) {
 		if d == want {
 			found = true
 		}
-		realHome, _ := util.UserHomeDir()
+		realHome, _ := homedir.UserHomeDir()
 		if realHome != "" && realHome != home {
 			unwanted := filepath.Join(realHome, config.ConfigDirName, "agent")
 			if d == unwanted {

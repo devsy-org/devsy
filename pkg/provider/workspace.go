@@ -6,11 +6,11 @@ import (
 	"time"
 
 	"github.com/devsy-org/api/pkg/devsy"
+	"github.com/devsy-org/devsy/internal/homedir"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcontainerconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/git"
 	"github.com/devsy-org/devsy/pkg/types"
-	"github.com/devsy-org/devsy/pkg/util"
 )
 
 var (
@@ -528,7 +528,7 @@ func ParseWorkspaceSource(source string) *WorkspaceSource {
 		return parseGitWorkspaceSource(after)
 	}
 	if after, ok := strings.CutPrefix(source, WorkspaceSourceLocal); ok {
-		return &WorkspaceSource{LocalFolder: util.ExpandTilde(after)}
+		return &WorkspaceSource{LocalFolder: homedir.ExpandTilde(after)}
 	}
 	if after, ok := strings.CutPrefix(source, WorkspaceSourceImage); ok {
 		return &WorkspaceSource{Image: after}

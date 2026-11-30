@@ -285,7 +285,7 @@ func statRegular(f *os.File) (os.FileInfo, error) {
 // checkRegular refuses a path that exists as anything but a regular file,
 // such as a symlink planted in the audit directory.
 func checkRegular(path string) error {
-	info, err := os.Lstat(path)
+	info, err := lstatInDir(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -296,6 +296,22 @@ func checkRegular(path string) error {
 		return fmt.Errorf("audit path is not a regular file: %s", path)
 	}
 	return nil
+}
+
+// lstatInDir stats the last element of path as a name inside its directory,
+// which fs.ValidPath checks, and reports a final symlink instead of following
+// it. The directory keeps the text of path, because cleaning it would resolve
+// a ".." after a symlink differently from the OS. Unlike a root, it does not
+// open the directory, so it needs only search permission, as os.Lstat does.
+func lstatInDir(path string) (os.FileInfo, error) {
+	dir, name := filepath.Split(path)
+	if dir == "" {
+		dir = "."
+	}
+	if name == "" {
+		name = "."
+	}
+	return fs.Lstat(os.DirFS(dir), filepath.ToSlash(name))
 }
 
 // Days lists the days that have a file, oldest first.

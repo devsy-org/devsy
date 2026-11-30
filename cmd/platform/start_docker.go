@@ -14,13 +14,13 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/diagnosticredact"
+	"github.com/devsy-org/devsy/internal/homedir"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/hash"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/machineid"
 	"github.com/devsy-org/devsy/pkg/scanner"
-	"github.com/devsy-org/devsy/pkg/util"
 	"k8s.io/apimachinery/pkg/util/wait"
 )
 
@@ -463,7 +463,7 @@ func getMachineUID() string {
 	}
 	// get $HOME to distinguish two users on the same machine
 	// will be hashed later together with the ID
-	home, err := util.UserHomeDir()
+	home, err := homedir.UserHomeDir()
 	if err != nil {
 		home = "error"
 		log.Debugf("Error retrieving machine home: %v", err)

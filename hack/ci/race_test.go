@@ -3,6 +3,7 @@ package main
 import (
 	"go/build"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -108,7 +109,7 @@ func (s *raceSuite) TestMacOSRacePathsCoverDarwinFiles() {
 			return relErr
 		}
 		rel = filepath.ToSlash(rel)
-		if isDarwinSource(p) && !racePathsCoverSiblings(patterns, rel) {
+		if isDarwinSource(p) && !racePathsCoverSiblings(patterns, rel, goFilesIn(filepath.Dir(p))) {
 			missed = append(missed, rel)
 		}
 		return nil
@@ -122,10 +123,12 @@ func (s *raceSuite) TestMacOSRacePathsCoverDarwinFiles() {
 
 // racePathsCoverSiblings reports whether the patterns match any ordinary Go
 // file in the directory of rel. Three probe names keep a pattern that names one
-// file or a name prefix from passing.
-func racePathsCoverSiblings(patterns []string, rel string) bool {
+// file or a name prefix from passing, and the files the directory really holds
+// catch a partial pattern that happens to match all three probes.
+func racePathsCoverSiblings(patterns []string, rel string, existing []string) bool {
 	dir := path.Dir(rel)
-	for _, name := range []string{"a.go", "sibling_b.go", "zz_other.go"} {
+	names := append([]string{"a.go", "sibling_b.go", "zz_other.go"}, existing...)
+	for _, name := range names {
 		if !matchesAny([]string{path.Join(dir, name)}, patterns) {
 			return false
 		}
@@ -133,18 +136,40 @@ func racePathsCoverSiblings(patterns []string, rel string) bool {
 	return true
 }
 
+func goFilesIn(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".go") {
+			names = append(names, e.Name())
+		}
+	}
+	return names
+}
+
 func (s *raceSuite) TestRacePathsCoverSiblingsNeedsADirectoryEntry() {
+	const darwin = "pkg/probe/probe_darwin.go"
 	generic := []string{"**/*darwin*.go", selectionGoMod}
 	withDir := append([]string{"pkg/probe/*.go"}, generic...)
+	files := []string{"probe_darwin.go", "user.go"}
 
-	s.False(racePathsCoverSiblings(generic, "pkg/probe/probe_darwin.go"))
-	s.False(racePathsCoverSiblings(
-		[]string{"pkg/probe/sibling_a.go"}, "pkg/probe/probe_darwin.go"))
-	s.False(racePathsCoverSiblings(
-		[]string{"pkg/probe/sibling_*.go"}, "pkg/probe/probe_darwin.go"))
-	s.True(racePathsCoverSiblings(withDir, "pkg/probe/probe_darwin.go"))
-	s.False(racePathsCoverSiblings(withDir, "pkg/other/other_darwin.go"))
-	s.True(racePathsCoverSiblings([]string{"pkg/probe/**"}, "pkg/probe/probe_darwin.go"))
+	s.False(racePathsCoverSiblings(generic, darwin, files))
+	s.False(racePathsCoverSiblings([]string{"pkg/probe/sibling_a.go"}, darwin, files))
+	s.False(racePathsCoverSiblings([]string{"pkg/probe/sibling_*.go"}, darwin, files))
+	s.True(racePathsCoverSiblings(withDir, darwin, files))
+	s.False(racePathsCoverSiblings(withDir, "pkg/other/other_darwin.go", nil))
+	s.True(racePathsCoverSiblings([]string{"pkg/probe/**"}, darwin, files))
+}
+
+func (s *raceSuite) TestRacePathsCoverSiblingsRejectsAPartialGlob() {
+	const darwin = "pkg/probe/probe_darwin.go"
+	partial := []string{"pkg/probe/[a-tz]*.go"}
+
+	s.True(racePathsCoverSiblings(partial, darwin, nil), "the three probes alone cannot tell")
+	s.False(racePathsCoverSiblings(partial, darwin, []string{"probe_darwin.go", "user.go"}))
 }
 
 func (s *raceSuite) macRunner() UnitRunner {

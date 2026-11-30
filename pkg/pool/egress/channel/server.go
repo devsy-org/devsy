@@ -171,8 +171,9 @@ func (s *Server) start(conn net.Conn, slots chan struct{}, wg *sync.WaitGroup) {
 	select {
 	case slots <- struct{}{}:
 	default:
-		_ = conn.Close()
+		// Count first: a client that sees the close can read the counter at once.
 		s.count(func(st *ServerStats) { st.Refused++ })
+		_ = conn.Close()
 		return
 	}
 	s.track(conn, true)

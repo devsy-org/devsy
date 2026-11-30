@@ -4,7 +4,6 @@ import (
 	"encoding/csv"
 	"errors"
 	"io/fs"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -88,17 +87,32 @@ func (c *collector) mountTokens(tokens []string, field string) {
 }
 
 func (c *collector) hostPath(src, field string) {
-	switch {
-	case src == "":
-	case unsafeSourceText(src):
-		c.add(ReasonMount, field)
-	case exposesDaemon(src):
-		c.add(ReasonDockerSocket, field)
-	case strings.HasPrefix(src, ".") || hasParentSegment(src):
-		c.add(ReasonMount, field)
-	case c.resolve != nil && strings.HasPrefix(src, "/"):
+	if src == "" {
+		return
+	}
+	if reason := c.sourceReason(src); reason != "" {
+		c.add(reason, field)
+		return
+	}
+	if c.resolve != nil && strings.HasPrefix(src, "/") {
 		c.resolved(src, field)
 	}
+}
+
+// sourceReason judges the source as written, before any symlink is followed.
+func (c *collector) sourceReason(src string) Reason {
+	host := c.hostPaths()
+	switch {
+	case unsafeSourceText(src):
+		return ReasonMount
+	case exposesDaemonOn(src, host):
+		return ReasonDockerSocket
+	case systemPath(src, host):
+		return ReasonSystemPath
+	case strings.HasPrefix(src, ".") || hasParentSegment(src):
+		return ReasonMount
+	}
+	return ""
 }
 
 func unsafeSourceText(src string) bool {
@@ -112,19 +126,49 @@ func hasParentSegment(src string) bool {
 	return slices.Contains(segments, "..")
 }
 
+// resolved checks where the source really points, against the host paths as
+// written and as they resolve, so a symlinked home cannot hide its daemon
+// directories. A source that does not exist is refused on macOS: -v would
+// create it as root, and a link planted there later cannot be rechecked at
+// mount time.
 func (c *collector) resolved(src, field string) {
+	host := c.hostPaths()
 	target, err := c.resolve(src)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) || host.isDarwin() {
+			c.add(ReasonMount, field)
+		}
+		return
+	}
+	hosts := []HostPaths{host}
+	if host.isDarwin() {
+		hosts = append(hosts, c.resolvedHost(host))
+	}
 	switch {
-	case err == nil && exposesDaemon(target):
+	case slices.ContainsFunc(hosts, func(h HostPaths) bool { return exposesDaemonOn(target, h) }):
 		c.add(ReasonDockerSocket, field)
-	case err != nil && !errors.Is(err, fs.ErrNotExist):
-		c.add(ReasonMount, field)
+	case slices.ContainsFunc(hosts, func(h HostPaths) bool { return systemPath(target, h) }):
+		c.add(ReasonSystemPath, field)
 	}
 }
 
+func (c *collector) resolvedHost(host HostPaths) HostPaths {
+	for _, p := range []*string{&host.Home, &host.RuntimeDir, &host.TmpDir} {
+		if !path.IsAbs(*p) {
+			continue
+		}
+		if target, err := c.resolve(*p); err == nil {
+			*p = target
+		}
+	}
+	return host
+}
+
 // exposesDaemon reports whether a bind source is a daemon socket, a directory holding one, or /.
-func exposesDaemon(src string) bool {
-	p := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(src), `\`, "/"))
+func (c *collector) exposesDaemon(src string) bool { return exposesDaemonOn(src, c.hostPaths()) }
+
+func exposesDaemonOn(src string, h HostPaths) bool {
+	p := h.fold(strings.ReplaceAll(strings.TrimSpace(src), `\`, "/"))
 	p = urlScheme.ReplaceAllString(p, "")
 	if strings.HasPrefix(p, "//./") || strings.HasPrefix(p, "//?/") {
 		return true
@@ -136,7 +180,7 @@ func exposesDaemon(src string) bool {
 	}
 	return slices.ContainsFunc(daemonPaths[:], func(root string) bool {
 		return pathsOverlap(p, root)
-	}) || exposesUserDaemon(p)
+	}) || exposesUserDaemon(p, h)
 }
 
 func pathsOverlap(a, b string) bool {
@@ -147,23 +191,25 @@ func pathWithin(p, root string) bool {
 	return root == "/" || p == root || strings.HasPrefix(p, root+"/")
 }
 
-func exposesUserDaemon(p string) bool {
+func exposesUserDaemon(p string, h HostPaths) bool {
 	if isHomeRoot(p) || hasDaemonDirectory(p) {
 		return true
 	}
-	xdg := absoluteHostPath(os.Getenv("XDG_RUNTIME_DIR"))
+	xdg := absoluteHostPath(h.RuntimeDir, h)
 	if xdg != "" && pathsOverlap(p, xdg) {
 		return true
 	}
-	if pathsOverlap(p, path.Join(podmanTempBase(), "podman")) {
-		return true
+	// TMPDIR comes from the caller, so /tmp/podman is refused whatever it says.
+	for _, base := range []string{podmanTempBase(h), "/tmp"} {
+		if pathsOverlap(p, path.Join(base, "podman")) {
+			return true
+		}
 	}
-	home, _ := os.UserHomeDir()
-	return overlapsHomeDaemon(p, absoluteHostPath(home)) || overlapsOtherUserDaemon(p)
+	return overlapsHomeDaemon(p, absoluteHostPath(h.Home, h)) || overlapsOtherUserDaemon(p)
 }
 
-func podmanTempBase() string {
-	if tmp := absoluteHostPath(os.Getenv("TMPDIR")); tmp != "" {
+func podmanTempBase(h HostPaths) string {
+	if tmp := absoluteHostPath(h.TmpDir, h); tmp != "" {
 		return tmp
 	}
 	return "/tmp"
@@ -209,11 +255,11 @@ func hasDaemonDirectory(p string) bool {
 	return false
 }
 
-func absoluteHostPath(p string) string {
+func absoluteHostPath(p string, h HostPaths) string {
 	if !path.IsAbs(p) && !filepath.IsAbs(p) {
 		return ""
 	}
-	return canonicalHostPath(strings.ToLower(strings.ReplaceAll(p, `\`, "/")))
+	return canonicalHostPath(h.fold(strings.ReplaceAll(p, `\`, "/")))
 }
 
 // canonicalHostPath cleans the path, drops the /private prefix, and maps

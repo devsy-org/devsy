@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/homedir"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/machineid"
-	"github.com/devsy-org/devsy/pkg/util"
 	"github.com/google/uuid"
 )
 
@@ -79,7 +79,7 @@ func GetMachineUID() string {
 	}
 	// get $HOME to distinguish two users on the same machine
 	// will be hashed later together with the ID
-	home, err := util.UserHomeDir()
+	home, err := homedir.UserHomeDir()
 	if err != nil {
 		home = "error"
 		log.Debugf("Error retrieving machine home: %v", err)

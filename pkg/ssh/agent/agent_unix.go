@@ -5,7 +5,7 @@ package agent
 import (
 	"os"
 
-	"github.com/devsy-org/devsy/pkg/util"
+	"github.com/devsy-org/devsy/internal/homedir"
 	"golang.org/x/crypto/ssh"
 	gosshagent "golang.org/x/crypto/ssh/agent"
 )
@@ -13,7 +13,7 @@ import (
 func GetSSHAuthSocket() string {
 	sshAuthSocket := os.Getenv("SSH_AUTH_SOCK")
 	if sshAuthSocket != "" {
-		return util.ExpandTilde(sshAuthSocket)
+		return homedir.ExpandTilde(sshAuthSocket)
 	}
 
 	return ""

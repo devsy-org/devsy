@@ -37,7 +37,8 @@ type SessionChannel interface {
 // returns session.ErrPoolFull.
 // The engine keeps the event channel open until the provider confirms the
 // session's resources are gone, even if Run returns first.
-// The spawn spec must supply the immutable workspace image ID in Image.
+// Run uses Config.SpawnSpec without preparation. Production callers must
+// use RunWithSpec with a specbuild.Built.
 func (e *Engine) Run(
 	ctx context.Context, key string, job func(context.Context, string) error,
 ) (session.Admission, error) {
@@ -76,18 +77,37 @@ func (o RunObserver) state(cur session.Session) {
 	o.emit(session.Admission{Session: cur}, false)
 }
 
-// RunObserved is RunWithResult with optional progress notifications.
+// RunObserved is RunWithResult with optional progress notifications. It uses
+// Config.SpawnSpec without preparation.
 func (e *Engine) RunObserved(
 	ctx context.Context, key string, job func(context.Context, string) (JobResult, error),
 	observe RunObserver,
 ) (session.Admission, error) {
-	if !e.runConfigured() || job == nil {
+	return e.runObserved(ctx, key, job, runOptions{observe: observe, spec: e.spawnSpec})
+}
+
+type runOptions struct {
+	observe RunObserver
+	spec    spawnSpec
+}
+
+type runPlan struct {
+	observe RunObserver
+	spec    provider.Spec
+}
+
+func (e *Engine) runObserved(
+	ctx context.Context, key string, job func(context.Context, string) (JobResult, error),
+	opts runOptions,
+) (session.Admission, error) {
+	if e.channels == nil || opts.spec == nil || job == nil {
 		return session.Admission{}, errors.New(
 			"run requires channels, a spawn spec builder and a job",
 		)
 	}
-	start, runErr := e.startRun(ctx, key, observe)
+	start, runErr := e.startRun(ctx, key, opts)
 	adm := start.admission
+	observe := opts.observe
 	if !start.shouldEnd {
 		return adm, runErr
 	}
@@ -113,10 +133,6 @@ func jobEnd(reason EndReason, result JobResult) session.EndResult {
 	return session.EndResult{Reason: string(reason), ExitCode: result.ExitCode}
 }
 
-func (e *Engine) runConfigured() bool {
-	return e.channels != nil && e.spawnSpec != nil
-}
-
 func runOutcome(ctx context.Context, err error) (EndReason, error) {
 	if errors.Is(err, ErrSpawnTimeout) {
 		return EndFailed, err
@@ -135,20 +151,19 @@ type runStart struct {
 	shouldEnd bool
 }
 
-func (e *Engine) startRun(ctx context.Context, key string, observe RunObserver) (runStart, error) {
+func (e *Engine) startRun(ctx context.Context, key string, opts runOptions) (runStart, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.isStopping() {
 		return runStart{}, ErrShuttingDown
 	}
-	return e.startRunLocked(ctx, key, observe)
+	return e.startRunLocked(ctx, key, opts)
 }
 
 func (e *Engine) startRunLocked(
-	ctx context.Context,
-	key string,
-	observe RunObserver,
+	ctx context.Context, key string, opts runOptions,
 ) (runStart, error) {
+	observe := opts.observe
 	adm, err := e.store.Admit(key)
 	if err != nil {
 		return runStart{}, err
@@ -176,7 +191,8 @@ func (e *Engine) startRunLocked(
 		return start, err
 	}
 	e.openChannels[cur.ID] = ch
-	start.admission.Session, err = e.startWorkspaceWithin(ctx, cur, ch, observe)
+	plan := runPlan{observe: observe, spec: opts.spec(cur)}
+	start.admission.Session, err = e.startWorkspaceWithin(ctx, cur, ch, plan)
 	return start, err
 }
 
@@ -222,14 +238,14 @@ func (e *Engine) requireFirstInQueue(admitted session.Session) error {
 }
 
 func (e *Engine) startWorkspaceWithin(
-	ctx context.Context, cur session.Session, ch SessionChannel, observe RunObserver,
+	ctx context.Context, cur session.Session, ch SessionChannel, plan runPlan,
 ) (session.Session, error) {
 	if e.spawnTimeout <= 0 {
-		return e.startWorkspace(ctx, cur, ch, observe)
+		return e.startWorkspace(ctx, cur, ch, plan)
 	}
 	startCtx, cancel := context.WithTimeoutCause(ctx, e.spawnTimeout, ErrSpawnTimeout)
 	defer cancel()
-	cur, err := e.startWorkspace(startCtx, cur, ch, observe)
+	cur, err := e.startWorkspace(startCtx, cur, ch, plan)
 	if err != nil && errors.Is(context.Cause(startCtx), ErrSpawnTimeout) {
 		return cur, ErrSpawnTimeout
 	}
@@ -237,9 +253,9 @@ func (e *Engine) startWorkspaceWithin(
 }
 
 func (e *Engine) startWorkspace(
-	ctx context.Context, cur session.Session, ch SessionChannel, observe RunObserver,
+	ctx context.Context, cur session.Session, ch SessionChannel, plan runPlan,
 ) (session.Session, error) {
-	spec := e.spawnSpec(cur)
+	spec, observe := plan.spec, plan.observe
 	if spec.Egress == nil || ch == nil || ch.Socket() == "" {
 		return cur, provider.ErrEnforcerUnavailable
 	}

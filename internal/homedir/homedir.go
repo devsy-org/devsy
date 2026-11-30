@@ -1,4 +1,4 @@
-package util
+package homedir
 
 import (
 	"bytes"

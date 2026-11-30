@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/iojoin"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/util/iojoin"
 )
 
 const (
