@@ -63,11 +63,7 @@ func (r *runner) generateDockerComposeUpProject(params *composeUpParams) *compos
 		params.imageDetails,
 	)
 
-	// Copy so the workspace identity does not leak into the shared merged config.
-	containerEnv := make(map[string]string, len(mergedConfig.ContainerEnv)+2)
-	maps.Copy(containerEnv, mergedConfig.ContainerEnv)
-	r.addWorkspaceEnvVars(containerEnv)
-	addTelemetryOptOut(containerEnv)
+	containerEnv := r.overrideContainerEnv(mergedConfig)
 
 	overrideService := &composetypes.ServiceConfig{
 		Name: composeService.Name,
@@ -110,14 +106,24 @@ func (r *runner) generateDockerComposeUpProject(params *composeUpParams) *compos
 		)
 	}
 
-	project := &composetypes.Project{
+	return &composetypes.Project{
 		Services: map[string]composetypes.ServiceConfig{
 			overrideService.Name: *overrideService,
 		},
 		Volumes: namedVolumesFromMounts(mergedConfig.Mounts),
 	}
+}
 
-	return project
+// overrideContainerEnv copies the env so the workspace identity does not leak
+// into the shared merged config.
+func (r *runner) overrideContainerEnv(
+	mergedConfig *config.MergedDevContainerConfig,
+) map[string]string {
+	containerEnv := make(map[string]string, len(mergedConfig.ContainerEnv)+2)
+	maps.Copy(containerEnv, mergedConfig.ContainerEnv)
+	r.addWorkspaceEnvVars(containerEnv)
+	addTelemetryOptOut(containerEnv)
+	return containerEnv
 }
 
 // ContainerEnv has already undergone devcontainer substitution. Discovered

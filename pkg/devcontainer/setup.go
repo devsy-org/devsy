@@ -576,33 +576,7 @@ func (r *runner) executeSetup(
 	setupCommand string,
 	secretOpts setupSecrets,
 ) (*config.Result, error) {
-	secretsEnv, secretsMount := secretOpts.env, secretOpts.mount
-	setupLogOptions := tunnelserver.SetupLogOptionsFrom(ctx)
-	runSetupServer := func(ctx context.Context, stdin io.WriteCloser, stdout io.Reader) (*config.Result, error) {
-		options := setupLogOptions
-		if req := r.workspaceConfig.CLIOptions.LifecycleTerminal; req != nil {
-			options = append(
-				options,
-				tunnelserver.WithLifecycleTerminalUpstream(r.lifecycleTerminalClient, *req),
-			)
-		}
-		return tunnelserver.RunSetupServer(ctx, tunnelserver.SetupSpec{
-			Reader:                 stdout,
-			Writer:                 stdin,
-			AllowGitCredentials:    r.workspaceConfig.Agent.InjectGitCredentials != stringFalse,
-			AllowDockerCredentials: r.workspaceConfig.Agent.InjectDockerCredentials != stringFalse,
-			SetupInfo:              result,
-			Options: append([]tunnelserver.Option{
-				tunnelserver.WithPlatformOptions(&r.workspaceConfig.CLIOptions.Platform),
-				tunnelserver.WithSecrets(
-					secretsEnv,
-					secretsMount,
-				),
-				tunnelserver.WithGitToken(r.workspaceConfig.CLIOptions.GitToken),
-				tunnelserver.WithStatusReporter(r.reporter),
-			}, options...),
-		})
-	}
+	runSetupServer := r.setupServerFunc(result, secretOpts, tunnelserver.SetupLogOptionsFrom(ctx))
 
 	sshTunnelArgv := r.buildSSHTunnelArgv()
 	sshTunnelCmd := shellescape.QuoteCommand(sshTunnelArgv)
@@ -634,6 +608,38 @@ func (r *runner) executeSetup(
 		Command:          setupCommand,
 		TunnelServerFunc: runSetupServer,
 	})
+}
+
+func (r *runner) setupServerFunc(
+	result *config.Result,
+	secretOpts setupSecrets,
+	setupLogOptions []tunnelserver.Option,
+) sshtunnel.TunnelServerFunc {
+	return func(ctx context.Context, stdin io.WriteCloser, stdout io.Reader) (*config.Result, error) {
+		options := setupLogOptions
+		if req := r.workspaceConfig.CLIOptions.LifecycleTerminal; req != nil {
+			options = append(
+				options,
+				tunnelserver.WithLifecycleTerminalUpstream(r.lifecycleTerminalClient, *req),
+			)
+		}
+		return tunnelserver.RunSetupServer(ctx, tunnelserver.SetupSpec{
+			Reader:                 stdout,
+			Writer:                 stdin,
+			AllowGitCredentials:    r.workspaceConfig.Agent.InjectGitCredentials != stringFalse,
+			AllowDockerCredentials: r.workspaceConfig.Agent.InjectDockerCredentials != stringFalse,
+			SetupInfo:              result,
+			Options: append([]tunnelserver.Option{
+				tunnelserver.WithPlatformOptions(&r.workspaceConfig.CLIOptions.Platform),
+				tunnelserver.WithSecrets(
+					secretOpts.env,
+					secretOpts.mount,
+				),
+				tunnelserver.WithGitToken(r.workspaceConfig.CLIOptions.GitToken),
+				tunnelserver.WithStatusReporter(r.reporter),
+			}, options...),
+		})
+	}
 }
 
 func (r *runner) execSetupSSHServer(
