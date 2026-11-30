@@ -156,7 +156,7 @@ func exposesUserDaemon(p string) bool {
 		return true
 	}
 	tmp := absoluteHostPath(os.Getenv("TMPDIR"))
-	if tmp != "" && pathWithin(p, path.Join(tmp, "podman")) {
+	if tmp != "" && pathsOverlap(p, path.Join(tmp, "podman")) {
 		return true
 	}
 	home, _ := os.UserHomeDir()
@@ -170,28 +170,21 @@ func overlapsHomeDaemon(p, home string) bool {
 	if pathWithin(home, p) {
 		return true
 	}
-	return slices.ContainsFunc(
-		[]string{dockerDesktop, dockerDesktopGroup, podmanHome},
-		func(dir string) bool {
-			return pathsOverlap(p, path.Join(home, dir))
-		},
-	)
+	for _, dir := range []string{dockerDesktop, dockerDesktopGroup, podmanHome} {
+		if pathsOverlap(p, path.Join(home, dir)) {
+			return true
+		}
+	}
+	return false
 }
 
 func overlapsOtherUserDaemon(p string) bool {
 	parent, rest, _ := strings.Cut(strings.TrimPrefix(p, "/"), "/")
-	_, suffix, ok := strings.Cut(rest, "/")
-	if !ok {
+	if parent != "users" && parent != "home" {
 		return false
 	}
-	switch parent {
-	case "users":
-		return pathsOverlap("/"+suffix, "/"+dockerDesktop)
-	case "home":
-		return pathsOverlap("/"+suffix, "/"+podmanHome)
-	default:
-		return false
-	}
+	user, _, _ := strings.Cut(rest, "/")
+	return user != "" && overlapsHomeDaemon(p, "/"+parent+"/"+user)
 }
 
 func isHomeRoot(p string) bool {

@@ -226,22 +226,24 @@ func TestOtherUserDaemonDirectories(t *testing.T) {
 	setTestHome(t, testHome)
 	t.Setenv(xdgEnv, "")
 	t.Setenv(tmpDirEnv, "")
-	const (
-		library = "/Users/u/Library"
-		desktop = library + "/Containers/com.docker.docker"
-		local   = "/home/u/.local"
-		podman  = local + "/share/containers"
-	)
-	assertDeniedDaemonSources(t, []string{
-		desktop, desktop + "/Data", library, library + "/Containers",
-		podman, podman + "/podman", local, local + "/share",
-	})
-	assertAllowedDaemonSources(t, []string{
-		library + "/Containers/com.other.app",
-		library + "/Preferences",
-		local + "/share/other",
-		projectPath,
-	})
+	for _, home := range []string{"/Users/u", "/home/u"} {
+		t.Run(home, func(t *testing.T) {
+			library := home + "/Library"
+			local := home + "/.local"
+			assertDeniedDaemonSources(t, []string{library, local})
+			for _, dir := range []string{
+				library + "/Containers/com.docker.docker",
+				library + "/Group Containers/group.com.docker",
+				local + "/share/containers",
+			} {
+				assertDeniedDaemonSources(t, []string{dir, dir + "/data", path.Dir(dir)})
+			}
+			assertAllowedDaemonSources(t, []string{
+				library + "/Containers/com.other.app", library + "/Preferences",
+				local + "/share/other", home + "/work",
+			})
+		})
+	}
 }
 
 func TestTmpPodmanDaemonDirectory(t *testing.T) {
@@ -249,11 +251,19 @@ func TestTmpPodmanDaemonDirectory(t *testing.T) {
 	t.Setenv(xdgEnv, "")
 	const tmp = "/tmp/unique/work"
 	t.Setenv(tmpDirEnv, "/private"+tmp)
-	assertDeniedDaemonSources(t, []string{tmp + "/podman", tmp + "/PODMAN/machine"})
-	assertAllowedDaemonSources(
+	assertDeniedDaemonSources(
 		t,
-		[]string{tmp, "/tmp/unique", "/tmp", tmp + "/repo", tmp + "/podman-other"},
+		[]string{tmp + "/podman", tmp + "/PODMAN/machine", tmp, "/tmp/unique", "/tmp"},
 	)
+	assertAllowedDaemonSources(t, []string{tmp + "/repo", tmp + "/podman-other"})
+
+	const folders = "/var/folders"
+	const machineTmp = folders + "/x/machine/T"
+	t.Setenv(tmpDirEnv, "/private"+machineTmp)
+	assertDeniedDaemonSources(t, []string{
+		machineTmp, path.Dir(machineTmp), folders + "/x", folders, "/private" + folders,
+	})
+	assertAllowedDaemonSources(t, []string{folders + "/y/T/work", machineTmp + "/work"})
 
 	t.Setenv(tmpDirEnv, "relative/tmp")
 	require.NoError(t, Check(bind("/relative/tmp/podman")))
