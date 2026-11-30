@@ -22,7 +22,7 @@ func TestCheckLargeInputs(t *testing.T) {
 }
 
 func TestCheckLimits(t *testing.T) {
-	const cap = 3
+	const limit = 3
 	tests := []struct {
 		name string
 		at   string
@@ -34,12 +34,12 @@ func TestCheckLimits(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := jsoncdepth.Check([]byte(tt.at), cap); err != nil {
+			if err := jsoncdepth.Check([]byte(tt.at), limit); err != nil {
 				t.Fatalf("at limit: %v", err)
 			}
 			if err := jsoncdepth.Check(
 				[]byte(tt.over),
-				cap,
+				limit,
 			); !errors.Is(
 				err,
 				jsoncdepth.ErrTooDeep,
@@ -88,6 +88,11 @@ func TestCheckIgnoresBrackets(t *testing.T) {
 		{"unterminated block comment", "[/* [[{{"},
 		{"unbalanced closers", "]}}[]"},
 		{"single slash", "/"},
+		{"empty block comment", "[/**/]"},
+		{"block comment opener only", "[/*/ [[{{"},
+		{"line comment ends at LF only", "[// [[\r{{\n]"},
+		{"separator in line comment", "[// [[\u2028{{\n]"},
+		{"comment after value", "[1/*x*/]"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
