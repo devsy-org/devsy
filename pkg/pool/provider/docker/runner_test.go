@@ -14,6 +14,12 @@ import (
 
 const helperEnv = "DEVSY_POOL_FAKE_DOCKER"
 
+const (
+	printStreams = "print-streams"
+	stdoutLine   = "stdout line\n"
+	stderrLine   = "stderr line\n"
+)
+
 // TestMain lets the test binary stand in for the docker binary: SetupSuite
 // copies this executable to a directory on PATH named docker, and the first
 // argument picks a behaviour.
@@ -35,6 +41,9 @@ func write(f *os.File, s string) {
 
 func fakeDocker(args []string) int {
 	switch args[0] {
+	case printStreams:
+		write(os.Stdout, stdoutLine)
+		write(os.Stderr, stderrLine)
 	case "echo":
 		write(os.Stdout, strings.Join(args[1:], "\n")+"\n")
 	case "fail":
@@ -93,6 +102,13 @@ func (s *CLISuite) TestAFailedCommandKeepsAShortStderrAndOnlyTheVerb() {
 func (s *CLISuite) TestOutputOverTheLimitIsAnError() {
 	_, err := s.cli().Run(s.T().Context(), "big")
 	s.ErrorIs(err, ErrOutputTooLarge)
+}
+
+func (s *CLISuite) TestCombinedOutputIncludesStderrOnSuccess() {
+	out, err := s.cli().run(s.T().Context(), true, printStreams)
+	s.Require().NoError(err)
+	s.Contains(string(out), stdoutLine)
+	s.Contains(string(out), stderrLine)
 }
 
 func (s *CLISuite) TestACanceledContextStartsNothing() {

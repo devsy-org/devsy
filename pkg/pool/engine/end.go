@@ -51,6 +51,10 @@ func (e *Engine) BeginReclaim(id string, reason EndReason) (session.Session, err
 func (e *Engine) end(id string, to session.State, reason EndReason) (session.Session, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.endLocked(id, to, reason)
+}
+
+func (e *Engine) endLocked(id string, to session.State, reason EndReason) (session.Session, error) {
 	cur, err := e.load(id)
 	if err != nil {
 		return session.Session{}, err

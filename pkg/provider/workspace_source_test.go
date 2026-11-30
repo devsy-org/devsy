@@ -1,11 +1,16 @@
 package provider
 
-import "testing"
+import (
+	"path/filepath"
+	"reflect"
+	"testing"
+)
 
 const (
 	testRepoURL         = "https://github.com/devsy-org/devsy"
 	testSchemeHTTPS     = "https"
 	testProviderSnapRef = "ghcr.io/acme/s:my-ws-20260731150405"
+	testImageRef        = "ghcr.io/acme/img:1.0"
 )
 
 func TestParseWorkspaceSource_GitURLs(t *testing.T) {
@@ -120,14 +125,14 @@ func TestWorkspaceSource_TypeAndStringAgreeOnKindPrecedence(t *testing.T) {
 	// checked first), and both Type() and String() must agree with that
 	// choice and with each other.
 	src := WorkspaceSource{
-		Image:    "ghcr.io/acme/img:1.0",
+		Image:    testImageRef,
 		Snapshot: testProviderSnapRef,
 	}
 
 	if src.Type() != WorkspaceSourceImage {
 		t.Fatalf("got type %q, want %q", src.Type(), WorkspaceSourceImage)
 	}
-	if src.String() != WorkspaceSourceImage+"ghcr.io/acme/img:1.0" {
+	if src.String() != WorkspaceSourceImage+testImageRef {
 		t.Fatalf("got string %q", src.String())
 	}
 }
@@ -136,7 +141,7 @@ func TestWorkspaceSource_KindPrecedenceOrder(t *testing.T) {
 	all := WorkspaceSource{
 		GitRepository: "https://github.com/acme/repo",
 		LocalFolder:   "/home/me/project",
-		Image:         "ghcr.io/acme/img:1.0",
+		Image:         testImageRef,
 		Container:     "my-container",
 		Snapshot:      testProviderSnapRef,
 	}
@@ -170,5 +175,55 @@ func TestWorkspaceSource_KindPrecedenceOrder(t *testing.T) {
 	empty := WorkspaceSource{}
 	if got, want := empty.kind(), workspaceSourceKindNone; got != want {
 		t.Fatalf("kind() = %v, want %v", got, want)
+	}
+}
+
+func TestParseWorkspaceSource_Prefixes(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	localDir := filepath.Join(t.TempDir(), "project")
+
+	cases := []struct {
+		name string
+		in   string
+		want *WorkspaceSource
+	}{
+		{
+			name: "git",
+			in:   WorkspaceSourceGit + testRepoURL,
+			want: &WorkspaceSource{GitRepository: testRepoURL},
+		},
+		{
+			name: "local absolute path",
+			in:   WorkspaceSourceLocal + localDir,
+			want: &WorkspaceSource{LocalFolder: localDir},
+		},
+		{
+			name: "local path with tilde",
+			in:   WorkspaceSourceLocal + "~/project",
+			want: &WorkspaceSource{LocalFolder: filepath.Join(home, "project")},
+		},
+		{
+			name: "image",
+			in:   WorkspaceSourceImage + testImageRef,
+			want: &WorkspaceSource{Image: testImageRef},
+		},
+		{
+			name: "container",
+			in:   WorkspaceSourceContainer + "0123456789ab",
+			want: &WorkspaceSource{Container: "0123456789ab"},
+		},
+		{name: "unknown prefix", in: "volume:data", want: nil},
+		{name: "no prefix", in: "ghcr.io/acme/img", want: nil},
+		{name: "empty input", in: "", want: nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ParseWorkspaceSource(tc.in)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("ParseWorkspaceSource(%q) = %+v; want %+v", tc.in, got, tc.want)
+			}
+		})
 	}
 }
