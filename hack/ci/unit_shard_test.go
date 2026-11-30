@@ -153,7 +153,7 @@ func (s *shardSuite) TestValidateWeights() {
 	)
 }
 
-func (s *shardSuite) TestRealManifestShardsMacOS() {
+func (s *shardSuite) TestRealManifestShardsLinuxAndMacOS() {
 	m, err := LoadManifest()
 	s.Require().NoError(err)
 
@@ -165,9 +165,9 @@ func (s *shardSuite) TestRealManifestShardsMacOS() {
 		s.LessOrEqual(e.Shard, e.Shards, e.Runner)
 	}
 	s.Equal(2, shards[raceRunnerMacOS])
-	s.Equal(1, shards[raceRunnerLinux])
+	s.Equal(2, shards[raceRunnerLinux])
 	s.Equal([]int{1, 2}, indexes[raceRunnerMacOS])
-	s.Equal([]int{1}, indexes[raceRunnerLinux])
+	s.Equal([]int{1, 2}, indexes[raceRunnerLinux])
 }
 
 func (s *shardSuite) TestRealManifestWeightsNameRealPackages() {

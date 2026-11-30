@@ -14,6 +14,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"time"
 )
 
 const (
@@ -65,6 +66,8 @@ type unitRunner struct {
 	coverprofile string
 	noRace       bool
 	shard        shardPlan
+	timing       *timingWriter
+	now          func() time.Time
 	stdout       io.Writer
 	stderr       io.Writer
 }
@@ -91,6 +94,7 @@ func unitCLI(args []string, stdout, stderr io.Writer) int {
 	}
 	timing := newTimingWriter(stdout)
 	u.stdout = timing
+	u.timing = timing
 	code := u.runSelected(steps, f.list)
 	if !f.list {
 		timing.writeSummary(u)
@@ -115,6 +119,7 @@ func newUnitRunner(f unitFlags, m *Manifest, stdout, stderr io.Writer) (unitRunn
 		goos:         f.goos,
 		root:         root,
 		env:          os.Getenv,
+		now:          time.Now,
 		coverprofile: f.coverprofile,
 		noRace:       f.noRace,
 		shard:        shard,
@@ -191,7 +196,7 @@ func (u unitRunner) runAll(steps []UnitStep) int {
 	}
 	var failures []error
 	for _, step := range steps {
-		if err := u.runStep(step); err != nil {
+		if err := u.timedStep(step); err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", step.Name, err))
 		}
 	}
@@ -202,6 +207,20 @@ func (u unitRunner) runAll(steps []UnitStep) int {
 		return unitFailureExitCode
 	}
 	return unitSuccessExitCode
+}
+
+// timedStep runs a step and prints how long it took, so the log and the job
+// summary show which step the minutes went to.
+func (u unitRunner) timedStep(step UnitStep) error {
+	if u.now == nil {
+		return u.runStep(step)
+	}
+	start := u.now()
+	err := u.runStep(step)
+	elapsed := u.now().Sub(start)
+	_, _ = fmt.Fprintf(u.stdout, "step %s took %.1f s\n", step.Name, elapsed.Seconds())
+	u.timing.addStep(step.Name, elapsed)
+	return err
 }
 
 func (u unitRunner) runStep(step UnitStep) error {

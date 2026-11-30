@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/suite"
 )
@@ -215,6 +216,28 @@ func (s *unitSuite) TestCoverageOnlyForDiscoverSteps() {
 		"go test -race -short -coverprofile=dist/profile.out -covermode=atomic example.com/devsy/pkg/foo",
 		"go test -count=1 ./e2e/tests/up",
 	}, h.fake.calls)
+}
+
+func (s *unitSuite) TestEachStepPrintsAndRecordsItsDuration() {
+	h := s.harness(osLinux, listing("example.com/devsy/pkg/foo|"+s.at("pkg/foo")+"\n"))
+	h.runner.timing = &timingWriter{}
+	clock := time.Unix(0, 0)
+	h.runner.now = func() time.Time {
+		clock = clock.Add(3 * time.Second)
+		return clock
+	}
+
+	s.Equal(
+		unitSuccessExitCode,
+		h.runner.runAll([]UnitStep{s.step(unitPackagesStep), s.step(unitSharedStep)}),
+	)
+
+	s.Contains(h.stdout.String(), "step "+unitPackagesStep+" took 3.0 s\n")
+	s.Contains(h.stdout.String(), "step "+unitSharedStep+" took 3.0 s\n")
+	s.Equal([]packageTime{
+		{name: unitPackagesStep, seconds: 3},
+		{name: unitSharedStep, seconds: 3},
+	}, h.runner.timing.steps)
 }
 
 func (s *unitSuite) TestDiscoverFailureFailsStep() {

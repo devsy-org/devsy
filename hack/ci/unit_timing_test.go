@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/suite"
 )
@@ -53,6 +55,28 @@ func (s *timingSuite) TestSummaryListsSlowestFirstWithRelativeNames() {
 		"3 packages, 14 s of test time in total. Slowest:\n\n"+
 		"| Package | Seconds |\n| --- | ---: |\n"+
 		"| pkg/b | 9.2 |\n| pkg/c | 4.0 |\n| pkg/a | 1.0 |\n\n", got)
+}
+
+func (s *timingSuite) TestSummaryListsStepsInRunOrder() {
+	w := &timingWriter{}
+	w.addStep("packages", 125*time.Second)
+	w.addStep("agent-bootstrap-busybox", 8*time.Second+500*time.Millisecond)
+
+	got := w.summary(shardPlan{index: 1, count: 2, module: shardModule})
+
+	s.Equal("### Unit test step times (shard 1/2)\n\n"+
+		"| Step | Seconds |\n| --- | ---: |\n"+
+		"| packages | 125.0 |\n| agent-bootstrap-busybox | 8.5 |\n\n", stepSection(got))
+}
+
+func stepSection(summary string) string {
+	_, section, _ := strings.Cut(summary, "### Unit test step times")
+	return "### Unit test step times" + section
+}
+
+func (s *timingSuite) TestAddStepOnANilWriterIsIgnored() {
+	var w *timingWriter
+	s.NotPanics(func() { w.addStep("packages", time.Second) })
 }
 
 func (s *timingSuite) TestSummaryShowsOnlyTheSlowestPackages() {
