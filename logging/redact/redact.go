@@ -285,13 +285,10 @@ func scanHeaders(value string, members [][]int, folded bool) [][]int {
 	headers := starts[:0]
 	covered, next := 0, 0
 	for _, start := range starts {
-		if start[0] < covered {
+		if start[0] < covered || startsInsideName(value, start[0]) {
 			continue
 		}
-		for next < len(members) && members[next][1] <= start[0] {
-			next++
-		}
-		if next < len(members) && members[next][0] <= start[0] {
+		if insideMember(members, &next, start[0]) {
 			continue
 		}
 		if folded {
@@ -303,6 +300,21 @@ func scanHeaders(value string, members [][]int, folded bool) [][]int {
 		covered = start[1]
 	}
 	return headers
+}
+
+// insideMember moves next past the members that end before at and reports
+// whether the one it stops at covers at.
+func insideMember(members [][]int, next *int, at int) bool {
+	for *next < len(members) && members[*next][1] <= at {
+		*next++
+	}
+	return *next < len(members) && members[*next][0] <= at
+}
+
+// startsInsideName reports a match that follows a hyphen, so it ends a longer
+// header name such as Previous-X-Api-Key and is not a credential header.
+func startsInsideName(value string, at int) bool {
+	return at > 0 && value[at-1] == '-'
 }
 
 // extendEmptyFolds merges overlapping matches and covers the Basic or Bearer
@@ -404,10 +416,10 @@ func (c *coveredRun) reach(value, mask string, match []int) int {
 	if kind == foldNone || c.tried[kind] {
 		return c.end
 	}
-	c.tried[kind] = true
 	if !memberToMask(value, mask, match, true) {
 		return c.end
 	}
+	c.tried[kind] = true
 	return match[1]
 }
 
@@ -485,11 +497,10 @@ const escapedEmpty = `\"\"`
 
 // memberValueEnd sets the end of a member match and reports false when its
 // value is already the mask.
-
 func memberValueEnd(value, mask string, match []int) bool {
 	if match[1] > match[3] {
 		match[1] = memberEnd(value, match[1])
-		return value[match[3]:match[1]] != `"`+mask+`"`
+		return !maskedQuoted(value[match[3]:match[1]], mask)
 	}
 	if maskedBare(value[match[3]:], mask) {
 		return false
@@ -560,6 +571,14 @@ func closedEscapedValue(text string) bool {
 func emptyMemberValue(value string, match []int) bool {
 	text := value[match[3]:match[1]]
 	return text == "" || text == `""` || text == "''" || text == escapedEmpty
+}
+
+// maskedQuoted reports a quoted value, in either quote style, that holds only
+// the mask.
+func maskedQuoted(text, mask string) bool {
+	quote := text[0]
+	return len(text) == len(mask)+2 && (quote == '"' || quote == '\'') &&
+		text[len(text)-1] == quote && text[1:len(text)-1] == mask
 }
 
 // maskedBare reports a bare value that is the mask alone, or the mask followed

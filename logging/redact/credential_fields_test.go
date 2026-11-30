@@ -68,15 +68,15 @@ func assertNoCanary(t *testing.T, label string, outputs ...string) {
 }
 
 func TestCredentialFieldsAgreeAcrossTextAndStructuredPaths(t *testing.T) {
-	r := New(Options{Mask: "HIDDEN"})
+	r := New(Options{Mask: hiddenMask})
 	for _, name := range pinnedCredentialFields {
 		t.Run(name, func(t *testing.T) {
-			if mask, ok := r.MaskCredentialField(strings.ToUpper(name)); !ok || mask != "HIDDEN" {
+			if mask, ok := r.MaskCredentialField(strings.ToUpper(name)); !ok || mask != hiddenMask {
 				t.Errorf("MaskCredentialField(%q) = %q, %v", name, mask, ok)
 			}
 			document := `{"outer":{"` + name + `":"` + canary + `"},"list":[{"` + name + `":"` + canary + `"}]}`
 			got := r.Redact(document)
-			if strings.Contains(got, canary) || !strings.Contains(got, "HIDDEN") {
+			if strings.Contains(got, canary) || !strings.Contains(got, hiddenMask) {
 				t.Errorf("JSON key %q: %q", name, got)
 			}
 			if got := r.Redact(name + ": " + canary); got != name+": HIDDEN" {
@@ -262,7 +262,7 @@ func TestHeaderTextInsideAQuotedCredentialKeepsTheFollowingMembers(t *testing.T)
 	r := New(Options{})
 	input := `note {"Cookie":"tag Cookie: ` + canary + `","public":"keep"} !`
 	want := `note {"Cookie":***,"public":"keep"} !`
-	for label, got := range map[string]string{"Redact": r.Redact(input), "RedactDiagnostic": r.RedactDiagnostic(input)} {
+	for label, got := range map[string]string{redactLabel: r.Redact(input), diagnosticLabel: r.RedactDiagnostic(input)} {
 		if got != want {
 			t.Errorf("%s = %q, want %q", label, got, want)
 		}
@@ -272,7 +272,7 @@ func TestHeaderTextInsideAQuotedCredentialKeepsTheFollowingMembers(t *testing.T)
 func TestRealHeaderAfterAQuotedCredentialWithHeaderTextIsMasked(t *testing.T) {
 	r := New(Options{})
 	input := `note {"Cookie":"Cookie: dummy"} Authorization: ` + canary
-	for label, got := range map[string]string{"Redact": r.Redact(input), "RedactDiagnostic": r.RedactDiagnostic(input)} {
+	for label, got := range map[string]string{redactLabel: r.Redact(input), diagnosticLabel: r.RedactDiagnostic(input)} {
 		assertNoCanary(t, label, got)
 		if !strings.HasPrefix(got, `note {"Cookie":***} Authorization:`) {
 			t.Errorf("%s = %q", label, got)

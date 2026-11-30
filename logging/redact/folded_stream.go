@@ -16,7 +16,6 @@ const (
 
 var (
 	authorizationSchemeStart = regexp.MustCompile(`(?i)^` + authorizationScheme)
-	streamRedactor           = &Redactor{foldedHeaders: true}
 	closedQuotedValue        = regexp.MustCompile(
 		`^(?:"(?:[^"\\\r\n]|\\[^\r\n])+"|'(?:[^'\\\r\n]|\\[^\r\n])+')$`,
 	)
@@ -42,19 +41,21 @@ func (s *Stream) foldedRecord(record streamRecord) bool {
 		return false
 	}
 	folded := s.authorization.masks(string(record.data))
-	s.authorization = authorizationAtEnd(record.data)
+	s.authorization = authorizationAtEnd(s.base, record.data)
 	if folded && s.authorization == noAuthorizationFold {
 		s.authorization = activeAuthorizationFold
 	}
 	return folded
 }
 
-func authorizationAtEnd(line []byte) authorizationFold {
+// authorizationAtEnd classifies with the stream's own redactor, so a value
+// that is the default mask but not the configured one is still a value.
+func authorizationAtEnd(redactor *Redactor, line []byte) authorizationFold {
 	if json.Valid(line) {
 		return noAuthorizationFold
 	}
 	text := string(line)
-	matches := streamRedactor.headerMatches(text)
+	matches := redactor.headerMatches(text)
 	if len(matches) == 0 {
 		return noAuthorizationFold
 	}
