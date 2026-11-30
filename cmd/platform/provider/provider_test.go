@@ -78,6 +78,12 @@ func TestPlatformProviderPersistentPreRunConfig(t *testing.T) {
 		},
 		{"explicit config is kept", envConfigFile, "explicit.json", "explicit.json"},
 		{"no env keeps the empty config", "", "", ""},
+		{
+			"no env keeps the default cache config",
+			"",
+			client.DefaultCacheConfig,
+			client.DefaultCacheConfig,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

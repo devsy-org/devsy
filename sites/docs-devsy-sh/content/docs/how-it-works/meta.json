@@ -1,4 +1,4 @@
 {
   "title": "How it works",
-  "pages": ["overview", "deploying-workspaces"]
+  "pages": ["overview", "deploying-workspaces", "telemetry"]
 }
