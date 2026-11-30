@@ -155,12 +155,18 @@ func exposesUserDaemon(p string) bool {
 	if xdg != "" && pathsOverlap(p, xdg) {
 		return true
 	}
-	tmp := absoluteHostPath(os.Getenv("TMPDIR"))
-	if tmp != "" && pathsOverlap(p, path.Join(tmp, "podman")) {
+	if pathsOverlap(p, path.Join(podmanTempBase(), "podman")) {
 		return true
 	}
 	home, _ := os.UserHomeDir()
 	return overlapsHomeDaemon(p, absoluteHostPath(home)) || overlapsOtherUserDaemon(p)
+}
+
+func podmanTempBase() string {
+	if tmp := absoluteHostPath(os.Getenv("TMPDIR")); tmp != "" {
+		return tmp
+	}
+	return "/tmp"
 }
 
 func overlapsHomeDaemon(p, home string) bool {

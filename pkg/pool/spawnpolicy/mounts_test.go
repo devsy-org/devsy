@@ -269,6 +269,30 @@ func TestTmpPodmanDaemonDirectory(t *testing.T) {
 	require.NoError(t, Check(bind("/relative/tmp/podman")))
 }
 
+func TestDefaultPodmanDaemonDirectory(t *testing.T) {
+	const (
+		tmp    = "/tmp"
+		podman = tmp + "/podman"
+	)
+	t.Setenv(xdgEnv, "")
+	for _, tc := range []struct {
+		name   string
+		tmpDir string
+	}{
+		{"unset", ""},
+		{"relative", "relative/tmp"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(tmpDirEnv, tc.tmpDir)
+			assertDeniedDaemonSources(t, []string{podman, podman + "/x", tmp})
+			assertAllowedDaemonSources(
+				t,
+				[]string{tmp + "/ws", tmp + "/x", "/var/folders/x/T/work"},
+			)
+		})
+	}
+}
+
 func assertAllowedDaemonSources(t *testing.T, sources []string) {
 	t.Helper()
 	for _, src := range sources {
