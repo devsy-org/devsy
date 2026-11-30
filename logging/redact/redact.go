@@ -2,16 +2,39 @@ package redact
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
 const (
 	defaultMask         = "***"
-	authorizationField  = "Authorization"
-	headerStart         = `(?i)\b((?:proxy-)?authorization[ \t]*[:=][ \t]*)`
 	lineBreak           = `(?:\r\n|\r|\n)`
 	authorizationScheme = `(?:basic|bearer)\b`
 )
+
+// credentialFields is the one list of header and member names whose values
+// are always masked, in text, in decoded JSON and in structured log fields.
+var credentialFields = []string{
+	"Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie", "Cookie2", "Set-Cookie2",
+	"X-Api-Key", "X-Auth-Token", "X-Amz-Security-Token",
+}
+
+// CredentialFields returns the names whose values are always masked.
+func CredentialFields() []string {
+	return slices.Clone(credentialFields)
+}
+
+// headerStart matches a credential name, optionally quoted or escaped as in
+// logged JSON and map dumps, followed by a colon or equals sign.
+var headerStart = `(?i)\b((?:` + credentialFieldPattern() + `)(?:\\*["'])?[ \t]*[:=][ \t]*)`
+
+func credentialFieldPattern() string {
+	names := make([]string, len(credentialFields))
+	for i, name := range credentialFields {
+		names[i] = regexp.QuoteMeta(name)
+	}
+	return strings.Join(names, "|")
+}
 
 type Options struct {
 	Values                    []string
@@ -136,9 +159,7 @@ func (r *Redactor) RedactDiagnostic(value string) string {
 }
 
 func (r *Redactor) MaskCredentialField(key string) (string, bool) {
-	for _, name := range []string{
-		authorizationField, "Proxy-Authorization", "Cookie", "Set-Cookie", "Cookie2", "Set-Cookie2",
-	} {
+	for _, name := range credentialFields {
 		if strings.EqualFold(key, name) {
 			return r.Mask(), true
 		}
