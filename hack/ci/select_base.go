@@ -46,8 +46,7 @@ func (p pullPlanner) widen(
 	if opts.mode != selectionModePR {
 		return opts
 	}
-	if reason, labelled := p.labelReason(ctx, opts.pr); reason != "" {
-		opts.fullE2ELabel = labelled
+	if reason := p.labelReason(ctx, opts.pr); reason != "" {
 		return p.runEverything(opts, reason)
 	}
 	edited, err := p.editedSuites(ctx, m, opts)
@@ -67,27 +66,24 @@ func (p pullPlanner) runEverything(opts selectionOptions, reason string) selecti
 }
 
 // labelReason returns why the pull request runs every suite, or "" when it
-// has no full-e2e label. The bool is true only for the label itself, which is
-// a request to run every suite even when no Go file changed; an unreadable
-// label list only widens the suites that were going to run anyway. The labels
-// are read live, because a rerun replays the event payload from when the run
-// first started.
-func (p pullPlanner) labelReason(ctx context.Context, pr pullRequestRef) (string, bool) {
+// has no full-e2e label. The labels are read live, because a rerun replays the
+// event payload from when the run first started.
+func (p pullPlanner) labelReason(ctx context.Context, pr pullRequestRef) string {
 	if pr.Number == "" {
-		return "", false
+		return ""
 	}
 	if pr.Repo == "" {
-		return "cannot read the pull request labels: no repository", false
+		return "cannot read the pull request labels: no repository"
 	}
 	var out bytes.Buffer
 	path := fmt.Sprintf("repos/%s/issues/%s/labels?per_page=100", pr.Repo, pr.Number)
 	if err := ghAPI(ctx, p.runner, &out, path, "--jq", ".[].name"); err != nil {
-		return fmt.Sprintf("cannot read the pull request labels: %v", err), false
+		return fmt.Sprintf("cannot read the pull request labels: %v", err)
 	}
 	if slices.Contains(strings.Split(strings.TrimSpace(out.String()), "\n"), fullE2ELabel) {
-		return "the pull request has the " + fullE2ELabel + " label", true
+		return "the pull request has the " + fullE2ELabel + " label"
 	}
-	return "", false
+	return ""
 }
 
 // editedSuites returns the suites whose entry differs from the base commit's

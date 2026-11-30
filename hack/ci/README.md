@@ -69,12 +69,15 @@ main push and nightly runs are the backstop for the suites a CI-only pull
 request skips.
 
 The plan job reads the changed paths from the checked-out merge commit
-(`git diff` against its first parent) and passes that parent as `--base-sha`,
-so a rerun plans for the revision it tests. `--pr-number` and `--repo` let the
-planner read the labels. A pull request with the `full-e2e` label selects every
-suite, even when no Go file changed (the `full_e2e` output makes the e2e jobs
-run and `ci success` reject their skips). The label is read when the plan job
-runs, so add it before the run starts or rerun the workflow after adding it.
+(`git diff -z` against its first parent, which `--changed-files` accepts as
+NUL-separated names) and passes that parent as `--base-sha`, so a rerun plans
+for the revision it tests. On a pull request the e2e jobs run exactly when that
+plan selects suites, and `ci success` rejects skipping a non-empty matrix; the
+live Go filter only decides for pushes and other events. `--pr-number` and
+`--repo` let the planner read the labels. A pull request with the `full-e2e`
+label selects every suite, even when no Go file changed. The label is read when
+the plan job runs, so add it before the run starts or rerun the workflow after
+adding it.
 When the pull request edits `suites.yaml`, the planner resolves the base
 commit's manifest and also selects every suite whose resolved entry differs,
 which includes a changed group default. The order of a suite's `paths` does not

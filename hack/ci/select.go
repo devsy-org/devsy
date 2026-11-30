@@ -17,8 +17,6 @@ type selectionOptions struct {
 	changedFiles    []string
 	// fullRun selects every suite whatever the changed files are.
 	fullRun bool
-	// fullE2ELabel is set when the pull request carries the full-e2e label.
-	fullE2ELabel bool
 	// editedSuites holds the keys of suites whose manifest entry the pull
 	// request changes.
 	editedSuites map[string]bool

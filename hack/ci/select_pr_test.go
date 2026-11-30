@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -251,60 +250,50 @@ func TestPlannerRunsEverythingWhenItCannotReadGitHub(t *testing.T) {
 	}
 }
 
-func TestOnlyTheLabelRequestsFullE2EOverrideAndSkipsAreRejectedForIt(t *testing.T) {
+func TestSuccessRejectsSkippingAPinnedPullRequestPlan(t *testing.T) {
+	t.Parallel()
+	needs := func(mode, matrix string) map[string]neededJob {
+		return map[string]neededJob{
+			changesJob: {
+				Result:  resultSuccess,
+				Outputs: map[string]string{goOutput: outputFalse, modeOutput: mode},
+			},
+			"plan": {
+				Result:  resultSuccess,
+				Outputs: map[string]string{groupIntegration: matrix},
+			},
+		}
+	}
+	const selected = `{"include":[{"name":"x"}]}`
+	const none = `{"include":[]}`
+	require.False(t, matrixSkipAllowed(needs(selectionModePR, selected), groupIntegration, false),
+		"a pull request runs what its pinned plan selected, whatever the live Go filter says")
+	require.True(t, matrixSkipAllowed(needs(selectionModePR, none), groupIntegration, false))
+	require.True(t, matrixSkipAllowed(needs(selectionModeFull, selected), groupIntegration, false),
+		"a light push still skips")
+	require.True(t, matrixSkipAllowed(needs("", selected), groupIntegration, false))
+	require.False(t, matrixSkipAllowed(needs(selectionModeFull, selected), groupIntegration, true))
+}
+
+func TestChangedFilesFileKeepsGitQuotedNames(t *testing.T) {
 	t.Parallel()
 	m, err := LoadManifest()
 	require.NoError(t, err)
-	pr := pullRequestRef{Repo: plannerRepo, Number: plannerPR, BaseSHA: plannerBaseSHA}
-	cases := map[string]struct {
-		runner *plannerRunner
-		want   bool
-	}{
-		"label":       {&plannerRunner{labels: "full-e2e\n"}, true},
-		"other label": {&plannerRunner{labels: "bug\n"}, false},
-		"lookup fail": {&plannerRunner{labelErr: errPlannerFake}, false},
-	}
-	for name, c := range cases {
-		opts := prOptions("README.md")
-		opts.pr = pr
-		got := pullPlanner{
-			runner: c.runner,
-			stderr: &bytes.Buffer{},
-		}.widen(
-			context.Background(),
-			m,
-			opts,
-		)
-		require.Equal(t, c.want, got.fullE2ELabel, name)
-		out, err := matrixOutput(m, "", got)
-		require.NoError(t, err)
-		require.True(t, strings.HasSuffix(out, fmt.Sprintf("\nfull_e2e=%t\n", c.want)), name)
-	}
+	path := filepath.Join(t.TempDir(), "changes")
+	names := "e2e/framework/\u00fcber.go\x00docs/a\nb.md\x00"
+	require.NoError(t, os.WriteFile(path, []byte(names), 0o600))
 
-	plan := func(fullE2E string) map[string]neededJob {
-		return map[string]neededJob{"plan": {Result: resultSuccess, Outputs: map[string]string{
-			groupIntegration: `{"include":[{"name":"x"}]}`,
-			fullE2EOutput:    fullE2E,
-		}}}
-	}
-	require.True(
-		t,
-		matrixSkipAllowed(plan("false"), groupIntegration, false),
-		"no Go change, no label",
-	)
-	require.False(
-		t,
-		matrixSkipAllowed(plan("true"), groupIntegration, false),
-		"label but nothing ran",
-	)
-	require.False(
-		t,
-		matrixSkipAllowed(plan("true"), groupIntegration, true),
-		"a non-empty matrix must run",
-	)
-	empty := plan("true")
-	empty["plan"].Outputs[groupIntegration] = `{"include":[]}`
-	require.True(t, matrixSkipAllowed(empty, groupIntegration, false), "an empty matrix skips")
+	files, err := readMatrixChangedFiles(path)
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"e2e/framework/\u00fcber.go", "docs/a\nb.md"}, files)
+	require.ElementsMatch(t, allSuiteLabels(m), plannerSuites(t, m, prOptions(files...)),
+		"a non-ASCII path under a full-run glob still runs every suite")
+
+	require.NoError(t, os.WriteFile(path, []byte("a.go\r\nb.go\n\n"), 0o600))
+	files, err = readMatrixChangedFiles(path)
+	require.NoError(t, err)
+	require.Equal(t, []string{"a.go", "b.go"}, files)
 }
 
 func TestReorderedPathGlobsAreNotAnEdit(t *testing.T) {
@@ -328,24 +317,24 @@ func TestReorderedPathGlobsAreNotAnEdit(t *testing.T) {
 	require.Len(t, editedSuites(base, head), 1, "a suite missing from the base is an edit")
 }
 
-func TestPlanJobReadsChangesFromTheMergeCommitAndHonorsTheOverride(t *testing.T) {
+func TestPlanJobPinsTheChangedPathsAndPullRequestE2EFollowsThePlan(t *testing.T) {
 	t.Parallel()
 	raw, err := readWorkflow()
 	require.NoError(t, err)
 	plan := raw[strings.Index(raw, "\n  plan:\n"):strings.Index(raw, "\n  precommit:\n")]
 	require.Contains(t, plan, "fetch-depth: 2")
-	require.Contains(t, plan, `git diff --name-only --no-renames "$base" HEAD`)
+	require.Contains(t, plan, `git diff --name-only -z --no-renames "$base" HEAD`)
 	require.NotContains(
 		t,
 		plan,
 		"CHANGED_FILES_JSON",
 		"the live pull request file list changes between reruns",
 	)
-	require.Contains(t, plan, "full_e2e: ${{ steps.matrix.outputs.full_e2e }}")
+	require.NotContains(t, raw, "changed_files", "nothing reads the live file list any more")
 	for _, group := range []string{matrixBuildGroup, groupUnprivileged, groupIntegration, groupMicrosandbox} {
 		require.Contains(
 			t, raw,
-			"if: (needs.changes.outputs.go == 'true' || needs.plan.outputs.full_e2e == 'true') && "+
+			"if: (needs.changes.outputs.mode == 'pr' || needs.changes.outputs.go == 'true') && "+
 				"needs.plan.outputs."+group+" != '{\"include\":[]}'",
 		)
 	}

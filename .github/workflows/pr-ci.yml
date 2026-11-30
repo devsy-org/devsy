@@ -50,7 +50,6 @@ jobs:
       pool_docker: ${{ (github.event_name != 'pull_request' && steps.scope.outputs.light != 'true') || steps.filter.outputs.full == 'true' || steps.filter.outputs.pool_docker == 'true' }}
       shared_logging: ${{ (github.event_name != 'pull_request' && steps.scope.outputs.light != 'true') || steps.filter.outputs.shared_logging == 'true' }}
       mode: ${{ github.event_name == 'pull_request' && 'pr' || 'full' }}
-      changed_files: ${{ steps.filter.outputs.all_files || '[]' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -82,7 +81,6 @@ jobs:
         id: filter
         if: github.event_name == 'pull_request'
         with:
-          list-files: json
           filters: |
             full:
               - '.github/workflows/pr-ci.yml'
@@ -202,7 +200,6 @@ jobs:
       unprivileged: ${{ steps.matrix.outputs.unprivileged }}
       integration: ${{ steps.matrix.outputs.integration }}
       microsandbox: ${{ steps.matrix.outputs.microsandbox }}
-      full_e2e: ${{ steps.matrix.outputs.full_e2e }}
     steps:
       # Depth 2 keeps the merge commit's first parent, which the changed paths
       # and the base manifest are read from.
@@ -221,7 +218,9 @@ jobs:
       # (read from the base commit). The full-e2e label runs every suite, and
       # anything the planner cannot read runs every suite. The changed paths come
       # from the checked-out merge commit, not from the live pull request, so a
-      # rerun of an older run plans for the revision it tests.
+      # rerun of an older run plans for the revision it tests. On a pull request
+      # the e2e jobs below run whenever that plan selected suites, so the live Go
+      # filter cannot skip a plan it disagrees with.
       - name: build job matrices from hack/ci/suites.yaml
         id: matrix
         env:
@@ -235,7 +234,7 @@ jobs:
           if [ "$MATRIX_MODE" = pr ]; then
             git rev-parse --verify --quiet 'HEAD^2' > /dev/null || { echo "::error::checked-out commit is not the pull request merge commit"; exit 1; }
             base="$(git rev-parse 'HEAD^1')"
-            git diff --name-only --no-renames "$base" HEAD > "$RUNNER_TEMP/changed-files.txt"
+            git diff --name-only -z --no-renames "$base" HEAD > "$RUNNER_TEMP/changed-files.txt"
           fi
           go run ./hack/ci matrix --mode="$MATRIX_MODE" --changed-files="$RUNNER_TEMP/changed-files.txt" --secret-available="$SECRET_AVAILABLE" --pr-number="$PR_NUMBER" --base-sha="$base" >> "$GITHUB_OUTPUT"
 
@@ -700,7 +699,7 @@ jobs:
   build-cli:
     name: Build CLI Binary for ${{ matrix.os }}
     needs: [changes, plan]
-    if: (needs.changes.outputs.go == 'true' || needs.plan.outputs.full_e2e == 'true') && needs.plan.outputs.build != '{"include":[]}'
+    if: (needs.changes.outputs.mode == 'pr' || needs.changes.outputs.go == 'true') && needs.plan.outputs.build != '{"include":[]}'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.build) }}
@@ -865,7 +864,7 @@ jobs:
   integration-tests-unprivileged:
     name: ${{ matrix.title }}
     needs: [changes, plan, build-cli]
-    if: (needs.changes.outputs.go == 'true' || needs.plan.outputs.full_e2e == 'true') && needs.plan.outputs.unprivileged != '{"include":[]}'
+    if: (needs.changes.outputs.mode == 'pr' || needs.changes.outputs.go == 'true') && needs.plan.outputs.unprivileged != '{"include":[]}'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.unprivileged) }}
@@ -923,7 +922,7 @@ jobs:
   prepare-microsandbox-provider:
     name: Prepare MicroSandbox provider assets
     needs: [changes, plan, build-cli]
-    if: (needs.changes.outputs.go == 'true' || needs.plan.outputs.full_e2e == 'true') && needs.plan.outputs.microsandbox != '{"include":[]}'
+    if: (needs.changes.outputs.mode == 'pr' || needs.changes.outputs.go == 'true') && needs.plan.outputs.microsandbox != '{"include":[]}'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -972,7 +971,7 @@ jobs:
   integration-tests-microsandbox:
     name: ${{ matrix.title }}
     needs: [changes, plan, build-cli, prepare-microsandbox-provider]
-    if: (needs.changes.outputs.go == 'true' || needs.plan.outputs.full_e2e == 'true') && needs.plan.outputs.microsandbox != '{"include":[]}'
+    if: (needs.changes.outputs.mode == 'pr' || needs.changes.outputs.go == 'true') && needs.plan.outputs.microsandbox != '{"include":[]}'
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -1106,7 +1105,7 @@ jobs:
   integration-tests:
     name: ${{ matrix.title }}
     needs: [changes, plan, build-cli]
-    if: (needs.changes.outputs.go == 'true' || needs.plan.outputs.full_e2e == 'true') && needs.plan.outputs.integration != '{"include":[]}'
+    if: (needs.changes.outputs.mode == 'pr' || needs.changes.outputs.go == 'true') && needs.plan.outputs.integration != '{"include":[]}'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.integration) }}

@@ -231,6 +231,22 @@ func parseMatrixOptions(args []string, stderr io.Writer) (string, selectionOptio
 	}, -1
 }
 
+func splitChangedFiles(data, sep string, trimCR bool) []string {
+	var files []string
+	for name := range strings.SplitSeq(data, sep) {
+		if trimCR {
+			name = strings.TrimSuffix(name, "\r")
+		}
+		if name != "" {
+			files = append(files, name)
+		}
+	}
+	return files
+}
+
+// readMatrixChangedFiles reads one path per line, or NUL-separated paths when
+// the file holds a NUL, which is what `git diff -z` writes and the only form
+// that keeps names with quotes, tabs or newlines intact.
 func readMatrixChangedFiles(path string) ([]string, error) {
 	if path == "" {
 		return nil, nil
@@ -239,14 +255,10 @@ func readMatrixChangedFiles(path string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var changedFiles []string
-	for line := range strings.SplitSeq(string(data), "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		if line != "" {
-			changedFiles = append(changedFiles, line)
-		}
+	if bytes.IndexByte(data, 0) >= 0 {
+		return splitChangedFiles(string(data), "\x00", false), nil
 	}
-	return changedFiles, nil
+	return splitChangedFiles(string(data), "\n", true), nil
 }
 
 // matrixFailureCode maps a matrixOutput error to an exit code.
@@ -257,11 +269,8 @@ func matrixFailureCode(err error) int {
 	return 1
 }
 
-const fullE2EOutput = "full_e2e"
-
 // matrixOutput renders the --group JSON line, or without a group one
-// `name=<json>` line per group and a final `full_e2e=<bool>` line, each
-// terminated by a newline.
+// `name=<json>` line per group, each terminated by a newline.
 func matrixOutput(m *Manifest, group string, opts selectionOptions) (string, error) {
 	if group != "" {
 		line, err := matrixGroupJSON(m, group, opts)
@@ -278,7 +287,6 @@ func matrixOutput(m *Manifest, group string, opts selectionOptions) (string, err
 		}
 		lines = append(lines, name+"="+line)
 	}
-	lines = append(lines, fmt.Sprintf("%s=%t", fullE2EOutput, opts.fullE2ELabel))
 	return strings.Join(lines, "\n") + "\n", nil
 }
 
