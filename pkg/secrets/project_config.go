@@ -44,29 +44,45 @@ func parseDevContainerCustomizations(data []byte) (*ProjectConfig, bool, error) 
 	if err := jsoncdepth.Check(data, jsoncdepth.DefaultMaxDepth); err != nil {
 		return nil, true, fmt.Errorf("parse project secret configuration: %w", err)
 	}
+	rawDevsy, ok := devsyCustomizations(data)
+	if !ok {
+		return nil, false, nil
+	}
+	if len(rawDevsy) == 0 {
+		return nil, true, nil
+	}
+	cfg, err := decodeDevsyCustomizations(rawDevsy)
+	return cfg, true, err
+}
+
+// devsyCustomizations returns the customizations.devsy value of a devcontainer
+// document. It reports false when data is not a devcontainer document with a
+// customizations object.
+func devsyCustomizations(data []byte) (json.RawMessage, bool) {
 	normalized, err := hujson.Standardize(data)
 	if err != nil {
-		return nil, false, nil
+		return nil, false
 	}
 	var wrapper devContainerCustomizationsWrapper
 	if err := json.Unmarshal(normalized, &wrapper); err != nil || wrapper.Customizations == nil {
-		return nil, false, nil
+		return nil, false
 	}
 	rawDevsy := wrapper.Customizations["devsy"]
 	if len(rawDevsy) == 0 {
 		rawDevsy = wrapper.Customizations[config.BinaryName]
 	}
-	if len(rawDevsy) == 0 {
-		return nil, true, nil
-	}
+	return rawDevsy, true
+}
+
+func decodeDevsyCustomizations(raw json.RawMessage) (*ProjectConfig, error) {
 	cfg := &ProjectConfig{}
-	if err := json.Unmarshal(rawDevsy, cfg); err != nil {
-		return nil, true, fmt.Errorf("parse customizations.devsy: %w", err)
+	if err := json.Unmarshal(raw, cfg); err != nil {
+		return nil, fmt.Errorf("parse customizations.devsy: %w", err)
 	}
 	if err := ValidateProjectConfig(cfg); err != nil {
-		return nil, true, err
+		return nil, err
 	}
-	return cfg, true, nil
+	return cfg, nil
 }
 
 func ValidateProjectConfig(cfg *ProjectConfig) error {
