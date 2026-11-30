@@ -1,4 +1,4 @@
-package throttledlogger
+package kubernetes
 
 import (
 	"testing"
