@@ -424,3 +424,20 @@ func TestUnindentedSchemeLineAfterANonEmptyMemberIsKept(t *testing.T) {
 		}
 	}
 }
+
+func TestSchemeLineInsideAnOpenQuotedValueIsMasked(t *testing.T) {
+	r := New(Options{})
+	for _, head := range []string{`x "Authorization": "`, `x {\"Authorization\": \"`, `x 'Authorization': 'part`} {
+		for _, lineBreak := range []string{"\n", "\r\n", "\r"} {
+			input := head + lineBreak + "Bearer " + canary + "\"" + lineBreak + "public"
+			one := r.RedactDiagnostic(input)
+			stream := NewDiagnosticStream(r)
+			two := stream.RedactChunk(input) + stream.Flush()
+			for name, got := range map[string]string{"one shot": one, "stream": two} {
+				if strings.Contains(got, canary) || !strings.HasSuffix(got, "public") {
+					t.Errorf("%s: %q gave %q", name, input, got)
+				}
+			}
+		}
+	}
+}

@@ -62,7 +62,7 @@ func authorizationAtEnd(line []byte) authorizationFold {
 	if last[1] < len(text) {
 		return noAuthorizationFold
 	}
-	if endsWithEmptyField(text[last[0]:]) {
+	if endsWithEmptyField(text[last[0]:]) || openQuotedMember(text, last) {
 		return emptyAuthorizationFold
 	}
 	if closedQuotedMember(text, last) {
@@ -79,6 +79,16 @@ func closedQuotedMember(text string, match []int) bool {
 		return false
 	}
 	return closedQuotedValue.MatchString(text[match[3]:match[1]])
+}
+
+// openQuotedMember reports a member match, not a header, whose quoted value
+// has no closing quote on the line, so the next lines are inside the string.
+func openQuotedMember(text string, match []int) bool {
+	if c := text[match[0]]; c != '"' && c != '\'' && c != '\\' {
+		return false
+	}
+	value := text[match[3]:match[1]]
+	return openQuotedValue(value) && !closedQuotedValue.MatchString(value)
 }
 
 func (s *Stream) maskFoldedRecord(line []byte) string {

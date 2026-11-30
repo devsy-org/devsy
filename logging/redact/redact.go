@@ -398,7 +398,8 @@ func memberValueEnd(value, mask string, match []int) bool {
 
 // foldMember extends a member whose value is empty or not closed, such as a
 // bare or truncated one, over the indented lines that follow it. An empty
-// member also takes a Basic or Bearer line, as an empty header does.
+// member, or one whose quoted value is still open, also takes a Basic or
+// Bearer line, as an empty header does.
 func foldMember(value string, match []int) {
 	end := match[1]
 	for end < len(value) && (value[end] == ' ' || value[end] == '\t') {
@@ -408,10 +409,17 @@ func foldMember(value string, match []int) {
 		return
 	}
 	tail := indentedFoldTail
-	if emptyMemberValue(value, match) {
+	if emptyMemberValue(value, match) || openQuotedValue(value[match[3]:match[1]]) {
 		tail = memberFoldTail
 	}
 	match[1] = end + tail.FindStringIndex(value[end:])[1]
+}
+
+// openQuotedValue reports a value that starts a quoted string and, in a member
+// still being folded, does not close it, so the next line is inside the string.
+func openQuotedValue(text string) bool {
+	return strings.HasPrefix(text, "\"") || strings.HasPrefix(text, "'") ||
+		strings.HasPrefix(text, `\"`)
 }
 
 func emptyMemberValue(value string, match []int) bool {
