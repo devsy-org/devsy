@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 const varRun = "/var/run"
@@ -53,10 +54,10 @@ func (c *collector) mountSpec(spec, field string) {
 func (c *collector) mountTokens(tokens []string, field string) {
 	for _, t := range tokens {
 		key, val, _ := strings.Cut(t, "=")
-		val = strings.TrimSpace(val)
 		switch strings.ToLower(strings.TrimSpace(key)) {
 		case "type":
-			if !slices.Contains([]string{"", "bind", "volume", "tmpfs"}, strings.ToLower(val)) {
+			mountType := strings.ToLower(strings.TrimSpace(val))
+			if !slices.Contains([]string{"", "bind", "volume", "tmpfs"}, mountType) {
 				c.add(ReasonMount, field)
 			}
 		case "source", "src":
@@ -70,10 +71,9 @@ func (c *collector) mountTokens(tokens []string, field string) {
 }
 
 func (c *collector) hostPath(src, field string) {
-	src = strings.TrimSpace(src)
 	switch {
 	case src == "":
-	case strings.ContainsAny(src, "$`\x00") || strings.HasPrefix(src, "~"):
+	case unsafeSourceText(src):
 		c.add(ReasonMount, field)
 	case exposesDaemon(src):
 		c.add(ReasonDockerSocket, field)
@@ -82,6 +82,11 @@ func (c *collector) hostPath(src, field string) {
 	case c.resolve != nil && strings.HasPrefix(src, "/"):
 		c.resolved(src, field)
 	}
+}
+
+func unsafeSourceText(src string) bool {
+	return src != strings.TrimSpace(src) || strings.ContainsFunc(src, unicode.IsControl) ||
+		strings.ContainsAny(src, "$`") || strings.HasPrefix(src, "~")
 }
 
 func (c *collector) resolved(src, field string) {

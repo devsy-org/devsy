@@ -24,7 +24,6 @@ var exposedSources = []string{
 	"/var/./run/docker.sock",
 	"/VAR/RUN/DOCKER.SOCK",
 	`\var\run\docker.sock`,
-	" /var/run/docker.sock ",
 	"/proc/self/root/var/run/docker.sock",
 	"/proc/1/root/run/docker.sock",
 	"/proc/self/root/proc/self/root/run/docker.sock",
@@ -330,7 +329,19 @@ var workspaceCases = []checkCase{
 	},
 	{
 		name: "spaced value", s: wsMount("type=bind,source= /var/run/docker.sock ,target=/x"),
-		reason: ReasonDockerSocket, field: fieldWorkspace,
+		reason: ReasonMount, field: fieldWorkspace,
+	},
+	{
+		name:   "mount flag trailing source space",
+		s:      volArgs(argMount, "source=/tmp/link "),
+		reason: ReasonMount,
+		field:  fieldArg0,
+	},
+	{
+		name:   "mount flag source tab",
+		s:      volArgs(argMount, "src=\t/x"),
+		reason: ReasonMount,
+		field:  fieldArg0,
 	},
 	{
 		name:   "root",
@@ -453,7 +464,13 @@ var volumeCases = []checkCase{
 	{
 		name:   "spaced element",
 		s:      volArgs("-v /var/run/docker.sock:/x"),
-		reason: ReasonDockerSocket,
+		reason: ReasonMount,
+		field:  fieldArg0,
+	},
+	{
+		name:   "internal source control",
+		s:      volArgs("-v", "/tmp/li\u0085nk:/host"),
+		reason: ReasonMount,
 		field:  fieldArg0,
 	},
 	{
@@ -475,6 +492,21 @@ var volumeCases = []checkCase{
 func TestVolumeFlag(t *testing.T) {
 	t.Parallel()
 	runCases(t, volumeCases)
+}
+
+func TestVolumeFlagPreservesRawSource(t *testing.T) {
+	t.Parallel()
+	const source = "/tmp/link"
+	s := volArgs("-v", source+" :/host")
+	s.ResolvePath = func(p string) (string, error) {
+		if p == source {
+			return "/run", nil
+		}
+		return "", fs.ErrNotExist
+	}
+	runCases(t, []checkCase{{
+		name: "trailing source space", s: s, reason: ReasonMount, field: fieldArg0,
+	}})
 }
 
 func TestResolvePath(t *testing.T) {
