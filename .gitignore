@@ -1,7 +1,7 @@
 /.idea
 .DS_Store
 .env
-# e2e compose fixture read by docker-compose.yaml env_file
+# e2e compose fixture for image tag interpolation
 !/e2e/tests/up-docker-compose/testdata/docker-compose-env-file/.env
 /test
 /e2e/bin
@@ -17,6 +17,7 @@
 /*.exe
 /*.test
 /*.out
+/e2e/e2e.test*
 node_modules/
 desktop/dist/
 desktop/release/
