@@ -1,5 +1,5 @@
-// Package logout implements `devsy logout`, which ends the gateway session and
-// removes the stored login.
+// Package logout implements `devsy logout`, which ends every gateway session
+// the store holds and removes the stored logins.
 package logout
 
 import (
@@ -17,7 +17,7 @@ import (
 )
 
 type credentialStore interface {
-	Load() (credstore.Credential, error)
+	LoadAll() credstore.Stored
 	Delete() error
 }
 
@@ -32,16 +32,24 @@ type Cmd struct {
 	Now        func() time.Time
 }
 
+// outcome is the result of ending one stored login.
+type outcome struct {
+	gateway string
+	message string
+	err     error
+}
+
 // NewLogoutCmd creates the `devsy logout` command.
 func NewLogoutCmd() *cobra.Command {
 	c := &Cmd{Store: credstore.New(), Now: time.Now}
 	return &cobra.Command{
 		Use:   "logout",
 		Short: "Log out of the Devsy platform gateway",
-		Long: "End the gateway session and remove the stored login.\n\n" +
+		Long: "End every gateway session the credential store holds and remove the " +
+			"stored logins.\n\n" +
 			"A login that the gateway already ended or that has expired is removed " +
 			"without an error. If the gateway cannot be reached or asks you to wait, " +
-			"the stored login is kept so you can run the command again.",
+			"the stored logins are kept so you can run the command again.",
 		Args: cobra.NoArgs,
 		RunE: func(cobraCmd *cobra.Command, _ []string) error {
 			c.Out = cobraCmd.OutOrStdout()
@@ -51,40 +59,80 @@ func NewLogoutCmd() *cobra.Command {
 	}
 }
 
-// Run ends the session and deletes the stored login. Delete runs even when no
-// login can be loaded, because a token may sit in a keychain that is locked.
+// Run ends every stored session and then deletes the stored logins. Every
+// readable login is tried even when one fails, and nothing is deleted unless
+// all of them are settled. Delete runs even when no login can be read, because
+// a token may sit in a keychain that is locked.
 func (c *Cmd) Run(ctx context.Context) error {
-	cred, loadErr := c.Store.Load()
-	message, err := c.endSession(ctx, cred, loadErr)
-	if err != nil {
+	stored := c.Store.LoadAll()
+	c.warnAboutStore(stored)
+	results := c.revokeAll(ctx, stored.Logins)
+	if err := revokeFailure(results); err != nil {
 		return err
 	}
 	if err := c.deleteLocal(); err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintln(c.Out, message)
+	c.report(stored, results)
 	return nil
 }
 
-// endSession returns the message to print once the local login is gone. An
-// error means the local login must stay.
-func (c *Cmd) endSession(
-	ctx context.Context,
-	cred credstore.Credential,
-	loadErr error,
-) (string, error) {
-	switch {
-	case loadErr == nil:
-		return c.revoke(ctx, cred)
-	case errors.Is(loadErr, credstore.ErrKeychainUnreadable):
+func (c *Cmd) warnAboutStore(stored credstore.Stored) {
+	if stored.KeychainUnreadable {
 		c.warn("could not read the OS keychain; a login may still be stored there")
-		return "Not logged in.", nil
-	case errors.Is(loadErr, credstore.ErrNotLoggedIn):
-		return "Not logged in.", nil
-	default:
-		c.warn("the stored login is unreadable and will be removed; the session may stay " +
+	}
+	if stored.Unreadable {
+		c.warn("a stored login is unreadable and will be removed; the session may stay " +
 			"active at the gateway until it expires")
-		return "Removed the unreadable stored login.", nil
+	}
+}
+
+func (c *Cmd) revokeAll(ctx context.Context, logins []credstore.Credential) []outcome {
+	results := make([]outcome, 0, len(logins))
+	for _, cred := range logins {
+		message, err := c.revoke(ctx, cred)
+		results = append(results, outcome{
+			gateway: platformclient.Printable(cred.GatewayURL), message: message, err: err,
+		})
+	}
+	return results
+}
+
+// revokeFailure returns an error when any login could not be ended. A lone
+// login keeps the short message. Several name the gateway of each failure.
+func revokeFailure(results []outcome) error {
+	var failed []error
+	for _, r := range results {
+		if r.err != nil {
+			failed = append(failed, fmt.Errorf("%s: %w", r.gateway, r.err))
+		}
+	}
+	switch {
+	case len(failed) == 0:
+		return nil
+	case len(results) == 1:
+		return fmt.Errorf(
+			"could not end the session; the stored login was kept, run devsy logout again: %w",
+			results[0].err)
+	}
+	return fmt.Errorf(
+		"could not end %d of %d sessions; the stored logins were kept, run devsy logout again: %w",
+		len(failed), len(results), errors.Join(failed...))
+}
+
+// report prints what happened once the local logins are gone.
+func (c *Cmd) report(stored credstore.Stored, results []outcome) {
+	switch {
+	case len(results) == 1:
+		_, _ = fmt.Fprintln(c.Out, results[0].message)
+	case len(results) > 1:
+		for _, r := range results {
+			_, _ = fmt.Fprintf(c.Out, "%s: %s\n", r.gateway, r.message)
+		}
+	case stored.Unreadable:
+		_, _ = fmt.Fprintln(c.Out, "Removed the unreadable stored login.")
+	default:
+		_, _ = fmt.Fprintln(c.Out, "Not logged in.")
 	}
 }
 
@@ -105,12 +153,10 @@ func (c *Cmd) revoke(ctx context.Context, cred credstore.Credential) (string, er
 	case platformclient.IsUnauthorized(err):
 		return "Already logged out: the gateway no longer knows this session.", nil
 	}
-	return "", fmt.Errorf(
-		"could not end the session; the stored login was kept, run devsy logout again: %w",
-		gatewayerr.Explain(err))
+	return "", gatewayerr.Explain(err)
 }
 
-// deleteLocal removes the stored login. A keychain that cannot confirm the
+// deleteLocal removes the stored logins. A keychain that cannot confirm the
 // removal is a warning, because the file is already gone.
 func (c *Cmd) deleteLocal() error {
 	err := c.Store.Delete()

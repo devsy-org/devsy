@@ -14,16 +14,19 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
-const leakProbe = "sess_canary-token-55ab"
+const (
+	retryAfterHeader = "Retry-After"
+	leakProbe        = "sess_canary-token-55ab"
+	otherProbe       = "sess_canary-token-91cd"
+)
 
 type fakeStore struct {
-	cred       credstore.Credential
-	loadErr    error
+	stored     credstore.Stored
 	deleteErr  error
 	deleteCall int
 }
 
-func (f *fakeStore) Load() (credstore.Credential, error) { return f.cred, f.loadErr }
+func (f *fakeStore) LoadAll() credstore.Stored { return f.stored }
 
 func (f *fakeStore) Delete() error {
 	f.deleteCall++
@@ -66,11 +69,9 @@ func (s *LogoutSuite) SetupTest() {
 	}))
 	s.T().Cleanup(s.server.Close)
 	s.nowTime = time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
-	s.store = &fakeStore{cred: credstore.Credential{
-		GatewayURL: s.server.URL,
-		Token:      leakProbe,
-		ExpiresAt:  s.nowTime.Add(time.Hour),
-	}}
+	s.store = &fakeStore{stored: credstore.Stored{Logins: []credstore.Credential{s.credential(
+		s.server.URL, leakProbe,
+	)}}}
 	s.out, s.errOut = &bytes.Buffer{}, &bytes.Buffer{}
 	s.cmd = &Cmd{
 		Out: s.out, ErrOut: s.errOut, Store: s.store,
@@ -102,7 +103,7 @@ func (s *LogoutSuite) TestUnauthorizedMeansAlreadyLoggedOut() {
 
 func (s *LogoutSuite) TestRateLimitShowsRetryAfterAndKeepsTheLogin() {
 	s.status = http.StatusTooManyRequests
-	s.header = http.Header{"Retry-After": {"30"}}
+	s.header = http.Header{retryAfterHeader: {"30"}}
 
 	err := s.cmd.Run(context.Background())
 
@@ -115,7 +116,7 @@ func (s *LogoutSuite) TestGatewayTextThatEchoesTheTokenIsNeverShown() {
 	s.body = `{"error":{"code":"` + leakProbe + `","message":"bad token ` + leakProbe + `"}}`
 	for _, status := range []int{http.StatusInternalServerError, http.StatusTooManyRequests} {
 		s.status = status
-		s.header = http.Header{"Retry-After": {"7"}}
+		s.header = http.Header{retryAfterHeader: {"7"}}
 
 		err := s.cmd.Run(context.Background())
 
@@ -145,7 +146,7 @@ func (s *LogoutSuite) TestUnreachableGatewayKeepsTheLogin() {
 }
 
 func (s *LogoutSuite) TestExpiredLoginIsDeletedWithoutCallingTheGateway() {
-	s.store.cred.ExpiresAt = s.nowTime.Add(-time.Minute)
+	s.login().ExpiresAt = s.nowTime.Add(-time.Minute)
 
 	s.Require().NoError(s.cmd.Run(context.Background()))
 
@@ -155,7 +156,7 @@ func (s *LogoutSuite) TestExpiredLoginIsDeletedWithoutCallingTheGateway() {
 }
 
 func (s *LogoutSuite) TestNotLoggedInStillDeletesAndSucceeds() {
-	s.store.loadErr = credstore.ErrNotLoggedIn
+	s.store.stored = credstore.Stored{}
 
 	s.Require().NoError(s.cmd.Run(context.Background()))
 
@@ -166,7 +167,7 @@ func (s *LogoutSuite) TestNotLoggedInStillDeletesAndSucceeds() {
 }
 
 func (s *LogoutSuite) TestUnreadableKeychainWarnsAndStillDeletes() {
-	s.store.loadErr = credstore.ErrKeychainUnreadable
+	s.store.stored = credstore.Stored{KeychainUnreadable: true}
 	s.store.deleteErr = credstore.ErrUnconfirmed
 
 	s.Require().NoError(s.cmd.Run(context.Background()))
@@ -195,7 +196,7 @@ func (s *LogoutSuite) TestOtherDeleteFailureIsAnError() {
 }
 
 func (s *LogoutSuite) TestUnreadableStoredLoginIsRemoved() {
-	s.store.loadErr = errors.New("stored gateway credential is unreadable")
+	s.store.stored = credstore.Stored{Unreadable: true}
 
 	s.Require().NoError(s.cmd.Run(context.Background()))
 
@@ -205,7 +206,7 @@ func (s *LogoutSuite) TestUnreadableStoredLoginIsRemoved() {
 }
 
 func (s *LogoutSuite) TestInvalidStoredGatewayURLSkipsTheGateway() {
-	s.store.cred.GatewayURL = "http://example.test"
+	s.login().GatewayURL = "http://example.test"
 
 	s.Require().NoError(s.cmd.Run(context.Background()))
 
@@ -221,10 +222,19 @@ func (s *LogoutSuite) TestCommandTakesNoArguments() {
 	s.Require().Error(cmd.Args(cmd, []string{"x"}))
 }
 
+func (s *LogoutSuite) credential(gateway, token string) credstore.Credential {
+	return credstore.Credential{
+		GatewayURL: gateway, Token: token, ExpiresAt: s.nowTime.Add(time.Hour),
+	}
+}
+
+func (s *LogoutSuite) login() *credstore.Credential { return &s.store.stored.Logins[0] }
+
 func (s *LogoutSuite) requireNoSecrets(err error) {
 	text := s.out.String() + s.errOut.String()
 	if err != nil {
 		text += err.Error()
 	}
 	s.NotContains(text, leakProbe)
+	s.NotContains(text, otherProbe)
 }
