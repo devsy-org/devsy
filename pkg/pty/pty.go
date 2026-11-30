@@ -3,7 +3,6 @@ package pty
 import (
 	"errors"
 	"io"
-	"log"
 	"os"
 
 	"github.com/devsy-org/ssh"
@@ -83,7 +82,6 @@ type Process interface {
 type Option func(*ptyOptions)
 
 type ptyOptions struct {
-	logger   *log.Logger
 	sshReq   *ssh.Pty
 	ttyOwner *ttyOwner
 }
