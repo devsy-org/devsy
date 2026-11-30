@@ -37,6 +37,7 @@ const (
 	ReasonHostEnvRef     Reason = "host_env_reference"
 	ReasonConfig         Reason = "config"
 	ReasonConfigDepth    Reason = "config_depth"
+	ReasonDuplicateKey   Reason = "duplicate_key"
 )
 
 // Refusal names the first refused rule and the field that broke it, with a
