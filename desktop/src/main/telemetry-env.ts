@@ -20,7 +20,11 @@ export function withTelemetryOptOut<
 >(env: T): T {
   if (!isTelemetryDisabled()) return env
   const out: Record<string, string | undefined> = { ...env }
-  delete out[DISTINCT_ID_VAR]
+  // Windows reads variable names without regard to case, so every spelling goes.
+  const owned = new Set<string>([DISTINCT_ID_VAR, ...OPT_OUT_VARS])
+  for (const key of Object.keys(out)) {
+    if (owned.has(key.toUpperCase())) delete out[key]
+  }
   for (const name of OPT_OUT_VARS) {
     const value = process.env[name]
     if (value !== undefined) out[name] = value

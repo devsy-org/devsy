@@ -28,6 +28,20 @@ describe("withTelemetryOptOut", () => {
     expect(out.KEEP).toBe("1")
   })
 
+  it("drops every spelling of the identifier and of a stale opt-out", () => {
+    vi.stubEnv("DO_NOT_TRACK", "1")
+    vi.stubEnv("DEVSY_DISABLE_TELEMETRY", undefined)
+    const input: Record<string, string> = {
+      ...ENV,
+      devsy_telemetry_distinct_id: "lower",
+      Devsy_Telemetry_Distinct_Id: "mixed",
+      do_not_track: "0",
+    }
+    const out = withTelemetryOptOut(input)
+    expect(Object.keys(out).sort()).toEqual(["DO_NOT_TRACK", "KEEP"])
+    expect(out.DO_NOT_TRACK).toBe("1")
+  })
+
   it("does not change the environment it is given", () => {
     vi.stubEnv("DO_NOT_TRACK", "1")
     const input = { ...ENV }
