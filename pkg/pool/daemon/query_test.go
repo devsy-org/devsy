@@ -118,3 +118,18 @@ func TestListFrameIsCapped(t *testing.T) {
 		require.Equal(t, size > 1000, f.Truncated)
 	}
 }
+
+func TestStatusRequiresExactlyOneSelector(t *testing.T) {
+	api := socketAPI{}
+	for name, req := range map[string]request{
+		"neither": {Op: opStatus},
+		"both":    {Op: opStatus, Session: "s", RequestID: "k"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := api.query(req)
+			require.Equal(t, frameError, got.Type)
+			require.Equal(t, "invalid_request", got.Code)
+			require.Nil(t, got.Record)
+		})
+	}
+}
