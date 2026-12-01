@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -8,24 +9,23 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
-// Sweep ends a queued session whose end was recorded but not finished, and
-// gives every reclaiming and orphaned session one reclaim attempt if it is
-// due. It returns the earliest time another attempt falls due, or the zero
-// time when none waits. An incomplete attempt, one not yet due and a session
-// another caller already moved on from (a stale listing) are normal; an
-// audit, store or context error stops the pass, and a context canceled during
-// the pass is returned even when every attempt looked normal.
-func (e *Engine) Sweep(ctx context.Context) (time.Time, error) {
+// Sweep finishes unowned sessions, keeping any recorded end or recording
+// interrupted. It skips live run owners and queued sessions with no end
+// intent. A queued end moves to reclaiming for the next pass; other ended
+// sessions, including those already reclaiming or orphaned, get one reclaim
+// attempt when due. Sweep returns the earliest retry time, or zero if none
+// waits. Incomplete attempts and stale listings are normal; audit, store
+// and context errors stop the pass.
+func (e *Engine) Sweep(ctx context.Context) (next time.Time, err error) {
+	defer recoverRunPanic(&err)
 	sessions, err := e.store.List()
 	if err != nil {
 		return time.Time{}, err
 	}
-	var next time.Time
 	for _, s := range sessions {
 		got, err := e.sweepSession(ctx, s)
 		switch {
-		case waiting(err),
-			err == nil && s.State == session.StateQueued && got.State == session.StateReclaiming:
+		case waiting(err), err == nil && got.State == session.StateReclaiming:
 			next = earliest(next, Due(got))
 		case err == nil, errors.Is(err, ErrNotReclaimable), errors.Is(err, ErrNotEndable):
 		default:
@@ -36,16 +36,44 @@ func (e *Engine) Sweep(ctx context.Context) (time.Time, error) {
 }
 
 func (e *Engine) sweepSession(ctx context.Context, s session.Session) (session.Session, error) {
-	switch {
-	case s.State == session.StateReclaiming, s.State == session.StateOrphaned:
-		return e.Reclaim(ctx, s.ID)
-	case s.State != session.StateQueued || s.EndReason == "":
+	if !reclaimPending(s.State) && !sweepEndable(s) {
 		return session.Session{}, nil
 	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return session.Session{}, err
 	}
-	return e.BeginReclaim(s.ID, EndReason(s.EndReason))
+	if e.runOwners[s.ID] {
+		return session.Session{}, nil
+	}
+	cur, err := e.load(s.ID)
+	if err != nil {
+		return session.Session{}, err
+	}
+	if reclaimPending(cur.State) {
+		return e.reclaimDue(ctx, cur)
+	}
+	return e.sweepEnd(ctx, cur)
+}
+
+func sweepEndable(s session.Session) bool {
+	return endable(s.State) && (s.State != session.StateQueued || s.EndReason != "")
+}
+
+func (e *Engine) sweepEnd(ctx context.Context, cur session.Session) (session.Session, error) {
+	if !sweepEndable(cur) {
+		return session.Session{}, nil
+	}
+	result := session.EndResult{
+		Reason:   cmp.Or(cur.EndReason, string(EndInterrupted)),
+		ExitCode: cur.ExitCode,
+	}
+	ended, err := e.commitRunEnd(cur.ID, result)
+	if err != nil || cur.State == session.StateQueued {
+		return ended, err
+	}
+	return e.reclaimRun(ctx, ended)
 }
 
 func waiting(err error) bool {

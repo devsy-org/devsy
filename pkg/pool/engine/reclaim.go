@@ -82,12 +82,27 @@ type outcome struct {
 func (e *Engine) Reclaim(ctx context.Context, id string) (session.Session, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	cur, err := e.dueSession(id)
+	cur, err := e.load(id)
 	if err != nil {
 		return cur, err
 	}
+	return e.reclaimDue(ctx, cur)
+}
+
+func (e *Engine) reclaimDue(ctx context.Context, cur session.Session) (session.Session, error) {
+	if !reclaimPending(cur.State) {
+		return session.Session{}, ErrNotReclaimable
+	}
+	// A wait longer than the cap means the clock stepped back; do not stall.
+	if wait := Due(cur).Sub(e.now()); wait > 0 && wait <= backoffMax {
+		return cur, ErrNotDue
+	}
 	next, closeErr, err := e.attemptReclaim(ctx, cur)
 	return next, errors.Join(err, closeErr)
+}
+
+func reclaimPending(state session.State) bool {
+	return state == session.StateReclaiming || state == session.StateOrphaned
 }
 
 func (e *Engine) attemptReclaim(
@@ -106,21 +121,6 @@ func (e *Engine) attemptReclaim(
 	}
 	cur, err = e.settle(cur, out)
 	return cur, out.closeErr, errors.Join(removeErr, err)
-}
-
-func (e *Engine) dueSession(id string) (session.Session, error) {
-	cur, err := e.load(id)
-	if err != nil {
-		return session.Session{}, err
-	}
-	if cur.State != session.StateReclaiming && cur.State != session.StateOrphaned {
-		return session.Session{}, ErrNotReclaimable
-	}
-	// A wait longer than the cap means the clock stepped back; do not stall.
-	if wait := Due(cur).Sub(e.now()); wait > 0 && wait <= backoffMax {
-		return cur, ErrNotDue
-	}
-	return cur, nil
 }
 
 func (e *Engine) tryRemoveResources(ctx context.Context, id string) (out outcome, err error) {

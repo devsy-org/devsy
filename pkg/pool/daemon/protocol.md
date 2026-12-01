@@ -15,8 +15,10 @@ connected owner.
 A run allows four followers, including pending `end` requests, with at most
 16 followers across the pool. If either limit is full, `end` returns
 `pool_full` without cancelling the owner's job.
-A session left in `reclaiming` still counts against capacity until cleanup succeeds, such as during a restart sweep; this daemon does not schedule retries while serving.
-If every write of the end state panics after the outcome is recorded, the session retains its last committed state until startup reconciliation can finish the transition, and replay still returns the recorded outcome.
+A session left in `reclaiming` still counts against capacity until cleanup succeeds.
+The daemon retries due reclaims while serving.
+If the end transition fails after the outcome is recorded, replay still returns
+that outcome. A sweep finishes ending the session once the run owner is gone.
 
 | Frame | Fields and meaning |
 | --- | --- |

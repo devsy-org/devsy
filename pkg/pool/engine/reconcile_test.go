@@ -281,8 +281,8 @@ func (s *EngineSuite) TestReconcileRefusesSessionsFromAnotherPool() {
 func (s *EngineSuite) TestSweepReclaimsDueSessionsAndReportsTheNextWake() {
 	due := s.sessionIn(session.StateReclaiming)
 	retry := s.sessionIn(session.StateOrphaned)
-	live := s.sessionIn(session.StateReady)
-	for _, id := range []string{due.ID, retry.ID, live.ID} {
+	queued := s.sessionIn(session.StateQueued)
+	for _, id := range []string{due.ID, retry.ID} {
 		s.spawn(id)
 	}
 	s.now = retry.Updated
@@ -295,7 +295,7 @@ func (s *EngineSuite) TestSweepReclaimsDueSessionsAndReportsTheNextWake() {
 	s.Require().NoError(err)
 	s.Equal(session.StateDeleted, s.load(due.ID).State)
 	s.Equal(session.StateOrphaned, s.load(retry.ID).State, "not due yet")
-	s.Equal(session.StateReady, s.load(live.ID).State)
+	s.Equal(queued, s.load(queued.ID))
 	s.True(next.Equal(Due(s.load(retry.ID))), "next=%v due=%v", next, Due(s.load(retry.ID)))
 
 	s.now = next

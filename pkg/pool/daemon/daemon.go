@@ -37,6 +37,7 @@ type Config struct {
 	Handle          Handler
 	grace           time.Duration
 	shutdownContext func() (context.Context, context.CancelFunc)
+	sweepClock      sweepClock
 }
 
 // Run reconciles and serves a pool until ctx ends. Run requires the caller to
@@ -83,11 +84,13 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 	}
 	backend := cfg.NewBackend(cfg.lock, hub)
 	channels := eventChannels{Hub: hub, backend: backend, writer: cfg.writer}
+	clock := cmp.Or[sweepClock](cfg.sweepClock, wallSweepClock{})
 	eng, err := engine.New(engine.Config{
 		Pool: cfg.lock.Pool(), Store: cfg.store, Audit: cfg.writer,
 		Provider: backend, Channels: channels, SpawnSpec: cfg.SpawnSpec,
 		SpawnTimeout: cfg.Pool.Spec.Lifecycle.SpawnTimeout.Duration,
 		Stopping:     func() bool { return ctx.Err() != nil },
+		Now:          clock.Now,
 	})
 	if err != nil {
 		return err
@@ -95,9 +98,8 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 	if _, err := eng.Reconcile(ctx); err != nil {
 		return err
 	}
-	if _, err := eng.Sweep(ctx); err != nil {
-		return err
-	}
+	sweep := servingSweep{clock: clock, pass: eng.Sweep}
+	next := sweep.runPass(ctx)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -109,7 +111,9 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 	if handle == nil {
 		handle = (socketAPI{store: cfg.store, peerUID: peerUID, runs: cfg.runService(eng, backend)}).handle
 	}
+	stopSweep := sweep.start(ctx, next)
 	serveErr := accept(ctx, listener, eng, handle)
+	stopSweep()
 	return errors.Join(serveErr, cfg.shutdown(eng, hub))
 }
 
