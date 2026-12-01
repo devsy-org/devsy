@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,21 +18,30 @@ var pinnedCredentialFields = []string{
 	"X-Api-Key", "X-Auth-Token", "X-Amz-Security-Token",
 }
 
+var pinnedStructuredMarkers = []string{
+	"PASSWORD", "PASSWD", "TOKEN", "SECRET", "API_KEY", "APIKEY",
+	"CREDENTIAL", "PRIVATE_KEY", "ACCESS_KEY",
+}
+
 func nameVariants(name string) []string {
 	return []string{name, strings.ToUpper(name), strings.ToLower(name)}
 }
 
 func credentialFieldForms(name string) map[string]string {
-	return map[string]string{
+	forms := map[string]string{
 		"header":        name + ": " + canary,
 		"header equals": name + "=" + canary,
 		"spaced header": name + " :\t" + canary,
-		"bare member":   "\"" + name + "\": \"" + canary + "\", \"public\": 1",
+		"json member":   `{"` + name + `":"` + canary + `","public":1}`,
 		"map dump":      "{'" + name + "': '" + canary + "'",
-		"escaped json":  "log {\\\"" + name + "\\\": \\\"" + canary + "\\\"} end",
 		"mid line":      "prefix {\"" + name + "\":\"" + canary + "\"} suffix",
 		"truncated":     "prefix {\"a\":{\"" + name + "\":\"" + canary,
 	}
+	for depth := range 4 {
+		quote := strings.Repeat(`\`, 1<<depth-1) + `"`
+		forms[quote] = "log {" + quote + name + quote + ": " + quote + canary + quote + "} end"
+	}
+	return forms
 }
 
 func TestCredentialFieldListMatchesThePinnedNames(t *testing.T) {
@@ -43,18 +53,94 @@ func TestCredentialFieldListMatchesThePinnedNames(t *testing.T) {
 			t.Errorf("credentialFields[%d] = %q, want %q", i, credentialFields[i], name)
 		}
 	}
+	markers := slices.DeleteFunc(slices.Clone(sensitiveKeyMarkers), func(name string) bool {
+		return name == "AUTH"
+	})
+	if !slices.Equal(markers, pinnedStructuredMarkers) ||
+		!slices.Contains(sensitiveKeyMarkers, "AUTH") {
+		t.Errorf(
+			"sensitiveKeyMarkers = %v, want AUTH and %v",
+			sensitiveKeyMarkers,
+			pinnedStructuredMarkers,
+		)
+	}
 }
 
 func TestEveryCredentialFieldIsMaskedInEveryForm(t *testing.T) {
 	r := New(Options{})
-	for _, name := range pinnedCredentialFields {
+	for _, name := range credentialNameCases() {
 		t.Run(name, func(t *testing.T) {
 			for _, variant := range nameVariants(name) {
 				for form, input := range credentialFieldForms(variant) {
-					assertNoCanary(t, form+" "+variant, r.Redact(input), r.RedactDiagnostic(input))
+					assertCredentialCuts(t, r, form, input)
 				}
 			}
 		})
+	}
+}
+
+func TestNewCredentialNamesKeepExistingValueFraming(t *testing.T) {
+	r := New(Options{})
+	for input, want := range map[string]string{
+		"HTTP_AUTHORIZATION=  " + canary + " tail":       "HTTP_AUTHORIZATION=  ***",
+		`{"fooAuthorization":"` + canary + `","x":"ok"}`: `{"fooAuthorization":"***","x":"ok"}`,
+		`map {'x.api.key':'` + canary + `', 'x':'ok'}`:   `map {'x.api.key':***, 'x':'ok'}`,
+		`note \"accesskey\":\"` + canary + `\" and tail`: `note \"accesskey\":***`,
+	} {
+		assertCredentialCuts(t, r, "framing", input)
+		if got := r.Redact(input); got != want {
+			t.Errorf("Redact(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func credentialNameCases() []string {
+	forms := []string{
+		"HTTP_AUTHORIZATION", "X_Api_Key", "x.api.key", "fooAuthorization", "AuthorizationValue",
+		"x_auth_token", "HTTP_AUTH", "http.auth", "http-auth", "auth",
+		"pass.word", "privatekey", "access-key", "Set_Cookie2", "Coo\u212aie",
+		"max_tokens", "tokens_used", "token_count", "secretary",
+		"X-Api-Keys", "x-api-key-name", "x-api-keyring", "Previous-Cookie",
+	}
+	return slices.Concat(pinnedCredentialFields, pinnedStructuredMarkers, forms)
+}
+
+func assertCredentialCuts(t *testing.T, r *Redactor, form, input string) {
+	t.Helper()
+	want := r.Redact(input)
+	if strings.Contains(want, canary) || want != r.RedactDiagnostic(input) {
+		t.Fatalf(
+			"%s: one-shot APIs did not agree on masking %q: %q / %q",
+			form,
+			input,
+			want,
+			r.RedactDiagnostic(input),
+		)
+	}
+	for _, newStream := range []func(*Redactor) *Stream{NewStream, NewDiagnosticStream} {
+		assertCredentialStreamCuts(t, newStream(r), input, want)
+	}
+}
+
+func assertCredentialStreamCuts(t *testing.T, stream *Stream, input, want string) {
+	t.Helper()
+	for split := 0; split <= len(input); split++ {
+		got := stream.RedactChunk(
+			input[:split],
+		) + stream.RedactChunk(
+			input[split:],
+		) + stream.Flush()
+		if got != want {
+			t.Fatalf("%q split at %d: got %q, want %q", input, split, got, want)
+		}
+	}
+	var got strings.Builder
+	for i := range len(input) {
+		got.WriteString(stream.RedactChunk(input[i : i+1]))
+	}
+	got.WriteString(stream.Flush())
+	if got.String() != want {
+		t.Fatalf("%q bytewise: got %q, want %q", input, got.String(), want)
 	}
 }
 
@@ -69,26 +155,48 @@ func assertNoCanary(t *testing.T, label string, outputs ...string) {
 
 func TestCredentialFieldsAgreeAcrossTextAndStructuredPaths(t *testing.T) {
 	r := New(Options{Mask: hiddenMask})
-	for _, name := range pinnedCredentialFields {
+	for _, name := range slices.Concat(pinnedCredentialFields, pinnedStructuredMarkers) {
 		t.Run(name, func(t *testing.T) {
-			if mask, ok := r.MaskCredentialField(strings.ToUpper(name)); !ok || mask != hiddenMask {
-				t.Errorf("MaskCredentialField(%q) = %q, %v", name, mask, ok)
-			}
-			document := `{"outer":{"` + name + `":"` + canary + `"},"list":[{"` + name + `":"` + canary + `"}]}`
-			got := r.Redact(document)
-			if strings.Contains(got, canary) || !strings.Contains(got, hiddenMask) {
-				t.Errorf("JSON key %q: %q", name, got)
-			}
-			if got := r.Redact(name + ": " + canary); got != name+": HIDDEN" {
-				t.Errorf("header %q: %q", name, got)
-			}
+			assertExactCredentialField(t, r, name)
 		})
+	}
+}
+
+func assertExactCredentialField(t *testing.T, r *Redactor, name string) {
+	t.Helper()
+	if mask, ok := r.MaskCredentialField(strings.ToUpper(name)); !ok || mask != hiddenMask {
+		t.Errorf("MaskCredentialField(%q) = %q, %v", name, mask, ok)
+	}
+	if got := r.RedactField(strings.ToLower(name), canary); got != hiddenMask {
+		t.Errorf("RedactField(%q) = %q, want %q", name, got, hiddenMask)
+	}
+	document := `{"outer":{"` + name + `":"` + canary + `"},"list":[{"` + name + `":"` + canary + `"}]}`
+	got := r.Redact(document)
+	if strings.Contains(got, canary) || !strings.Contains(got, hiddenMask) {
+		t.Errorf("JSON key %q: %q", name, got)
+	}
+	if got := r.Redact(name + ": " + canary); got != name+": HIDDEN" {
+		t.Errorf("header %q: %q", name, got)
+	}
+}
+
+func TestStructuredFieldsDoNotUseSubstringMatching(t *testing.T) {
+	r := New(Options{Mask: hiddenMask})
+	for _, name := range []string{"auth", "author", "authority", "HTTP_AUTH", "x_auth_token", "access-key"} {
+		if _, ok := r.MaskCredentialField(name); ok || r.RedactField(name, canary) != canary {
+			t.Errorf("structured field %q should match exact names only", name)
+		}
+	}
+	data := []byte(`{"password":"` + canary + `","x_auth_token":"public"}`)
+	got, ok := r.SanitizeJSON(data).(map[string]any)
+	if !ok || got["password"] != hiddenMask || got["x_auth_token"] != "public" {
+		t.Errorf("structured JSON should match exact names only: %v", got)
 	}
 }
 
 func TestFoldedCredentialHeadersAreMaskedInDiagnostics(t *testing.T) {
 	r := New(Options{})
-	for _, name := range pinnedCredentialFields {
+	for _, name := range credentialNameCases() {
 		t.Run(name, func(t *testing.T) {
 			input := "before\n" + name + ":\n  " + canary + "\n  " + canary + "-more\nafter\n"
 			stream := NewDiagnosticStream(r)
@@ -145,16 +253,19 @@ func TestOrdinaryLinesWithCredentialWordsAreUnchanged(t *testing.T) {
 	r := New(Options{})
 	for _, line := range []string{
 		"cookie jar is ready",
-		"X-Api-Keys: none configured",
-		"x-api-key-name: public",
+		"cookiejar is ready",
+		"author: public",
+		"authority=example.com",
 		"X-Request-Id: abc123",
-		"{\"x-api-keyring\": \"public\"}",
-		"{\"Previous-Cookie\": \"public status\", \"count\": 1}",
+		`{"prompt":"password","request_id":"public"}`,
 		"Authorizations pending: 3",
 		"prefix {\"public\":\"value\"} suffix",
 	} {
-		if got := r.Redact(line); got != line {
-			t.Errorf("%q changed to %q", line, got)
+		if got := r.Redact(line); got != line || r.RedactDiagnostic(line) != line {
+			t.Errorf("%q changed to %q / %q", line, got, r.RedactDiagnostic(line))
+		}
+		for _, stream := range []*Stream{NewStream(r), NewDiagnosticStream(r)} {
+			assertCredentialStreamCuts(t, stream, line, line)
 		}
 	}
 }
