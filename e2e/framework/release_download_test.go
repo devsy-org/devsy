@@ -92,3 +92,18 @@ func TestReleaseDownloadStopsOnCancellation(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	require.EqualValues(t, 1, attempts.Load())
 }
+
+func TestReleaseDownloadDoesNotExposeInvalidRedirect(t *testing.T) {
+	const signature = "synthetic-signature"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "/bad%zz?signature="+signature)
+		w.WriteHeader(http.StatusFound)
+	}))
+	t.Cleanup(server.Close)
+
+	_, err := DownloadReleaseAsset(t.Context(), server.URL, 64)
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), signature)
+	require.NotContains(t, err.Error(), server.URL)
+	require.EqualError(t, err, "release asset request failed")
+}

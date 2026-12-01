@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"time"
 
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -73,9 +72,13 @@ func readReleaseAsset(ctx context.Context, releaseURL string, limit int64) ([]by
 }
 
 func releaseRequestError(err error) error {
-	if requestErr, ok := errors.AsType[*url.Error](err); ok {
-		// The failed request may point to a signed CDN URL.
-		err = requestErr.Err
+	// HTTP errors can include a signed redirect URL even after unwrapping.
+	switch {
+	case errors.Is(err, context.Canceled):
+		return context.Canceled
+	case errors.Is(err, context.DeadlineExceeded):
+		return context.DeadlineExceeded
+	default:
+		return errors.New("release asset request failed")
 	}
-	return fmt.Errorf("release asset request: %w", err)
 }
