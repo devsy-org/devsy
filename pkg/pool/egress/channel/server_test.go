@@ -632,3 +632,181 @@ func (s *ServerSuite) waitCounts(env *serverEnv, denials, allows int) {
 		return d == denials && a == allows
 	}, waitFor, waitTick)
 }
+
+type dispatchSink struct {
+	server     *Server
+	accepted   bool
+	denials    []egress.Denial
+	allows     []egress.Allow
+	seenEvents []int
+}
+
+func (s *dispatchSink) Denied(d egress.Denial) {
+	s.denials = append(s.denials, d)
+	s.seenEvents = append(s.seenEvents, s.server.Stats().Events)
+}
+
+func (s *dispatchSink) Allowed(a egress.Allow) bool {
+	s.allows = append(s.allows, a)
+	s.seenEvents = append(s.seenEvents, s.server.Stats().Events)
+	return s.accepted
+}
+
+func newDispatchServer(t *testing.T, accepted bool) (*Server, *dispatchSink) {
+	t.Helper()
+	sink := &dispatchSink{accepted: accepted}
+	server, err := NewServer(sink, nil)
+	require.NoError(t, err)
+	sink.server = server
+	return server, sink
+}
+
+func dispatchClosed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+func TestServerDispatchInvalid(t *testing.T) {
+	deny := `{"t":"deny","host":"a.example.com","port":443,"reason":"not_allowed"}` + "\n"
+	cases := []struct {
+		name  string
+		raw   []byte
+		ready bool
+	}{
+		{"garbage", []byte("garbage\n"), false},
+		{"truncated", []byte(`{"t":"deny"`), false},
+		{"unknown", []byte(`{"t":"unknown"}`), false},
+		{"ack accepted unready", encodeAck(1, true), false},
+		{"ack rejected unready", encodeAck(1, false), false},
+		{"ack accepted ready", encodeAck(1, true), true},
+		{"ack rejected ready", encodeAck(1, false), true},
+		{"deny before ready", []byte(deny), false},
+		{"allow before ready", []byte(testAllowLine), false},
+		{"unhealthy", []byte(readyUnhealthy), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, sink := newDispatchServer(t, false)
+			ready := tc.ready
+			require.Nil(t, srv.dispatch(tc.raw, &ready))
+			require.Equal(t, tc.ready, ready)
+			require.Equal(t, ServerStats{Invalid: 1}, srv.Stats())
+			require.Empty(t, sink.denials)
+			require.Empty(t, sink.allows)
+			require.Empty(t, sink.seenEvents)
+			require.False(t, dispatchClosed(srv.Ready()))
+			require.False(t, dispatchClosed(srv.Mismatch()))
+		})
+	}
+}
+
+func TestServerDispatchVersionLine(t *testing.T) {
+	srv, sink := newDispatchServer(t, false)
+	ready := false
+	require.Nil(t, srv.dispatch([]byte(readyVersionLine), &ready))
+	require.False(t, ready)
+	require.Equal(t, ServerStats{}, srv.Stats())
+	require.Empty(t, sink.denials)
+	require.Empty(t, sink.allows)
+	require.Empty(t, sink.seenEvents)
+	require.False(t, dispatchClosed(srv.Ready()))
+	require.False(t, dispatchClosed(srv.Mismatch()))
+}
+
+func TestServerDispatchMismatch(t *testing.T) {
+	cases := []struct {
+		name, raw string
+		version   uint64
+	}{
+		{"missing", readyWithoutVersion, 0},
+		{"version 1", readyV1, 1},
+		{"version 3", readyWrongVersion, 3},
+	}
+	for _, tc := range cases {
+		for _, initial := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s ready=%t", tc.name, initial), func(t *testing.T) {
+				srv, sink := newDispatchServer(t, false)
+				ready := initial
+				require.Nil(t, srv.dispatch([]byte(tc.raw), &ready))
+				require.Equal(t, initial, ready)
+				require.Equal(t, ServerStats{Invalid: 1}, srv.Stats())
+				require.Empty(t, sink.denials)
+				require.Empty(t, sink.allows)
+				require.Empty(t, sink.seenEvents)
+				require.False(t, dispatchClosed(srv.Ready()))
+				require.True(t, dispatchClosed(srv.Mismatch()))
+				require.Equal(t, &MismatchError{Sidecar: tc.version}, srv.mismatchError())
+			})
+		}
+	}
+}
+
+func TestServerDispatchReady(t *testing.T) {
+	srv, sink := newDispatchServer(t, false)
+	ready := false
+	for range 2 {
+		require.Nil(t, srv.dispatch(encodeReady(true), &ready))
+		require.True(t, ready)
+		require.True(t, dispatchClosed(srv.Ready()))
+		require.False(t, dispatchClosed(srv.Mismatch()))
+		require.Equal(t, ServerStats{}, srv.Stats())
+		require.Empty(t, sink.denials)
+		require.Empty(t, sink.allows)
+		require.Empty(t, sink.seenEvents)
+	}
+}
+
+func TestServerDispatchDecisions(t *testing.T) {
+	deny := `{"t":"deny","host":"a.example.com","port":443,"reason":"not_allowed"}` + "\n"
+	cases := []struct {
+		name, raw string
+		accepted  bool
+		allow     bool
+	}{
+		{"deny", deny, false, false},
+		{"allow accepted", testAllowLine, true, true},
+		{"allow rejected", testAllowLine, false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, sink := newDispatchServer(t, tc.accepted)
+			event, err := Decode([]byte(tc.raw))
+			require.NoError(t, err)
+			ready := true
+			reply := srv.dispatch([]byte(tc.raw), &ready)
+			if tc.allow {
+				require.Equal(t, encodeAck(event.Seq, tc.accepted), reply)
+				require.Equal(t, []egress.Allow{event.Allow}, sink.allows)
+				require.Empty(t, sink.denials)
+			} else {
+				require.Nil(t, reply)
+				require.Equal(t, []egress.Denial{event.Denial}, sink.denials)
+				require.Empty(t, sink.allows)
+			}
+			require.True(t, ready)
+			require.Equal(t, ServerStats{Events: 1}, srv.Stats())
+			require.Equal(t, []int{0}, sink.seenEvents)
+			require.False(t, dispatchClosed(srv.Ready()))
+			require.False(t, dispatchClosed(srv.Mismatch()))
+		})
+	}
+}
+
+func TestServerDispatchSeparateReadyFlags(t *testing.T) {
+	srv, sink := newDispatchServer(t, true)
+	first, second := false, false
+	require.Nil(t, srv.dispatch(encodeReady(true), &first))
+	require.Nil(t, srv.dispatch([]byte(testAllowLine), &second))
+	require.True(t, first)
+	require.False(t, second)
+	require.Equal(t, ServerStats{Invalid: 1}, srv.Stats())
+	require.Empty(t, sink.denials)
+	require.Empty(t, sink.allows)
+	require.Empty(t, sink.seenEvents)
+	require.True(t, dispatchClosed(srv.Ready()))
+	require.False(t, dispatchClosed(srv.Mismatch()))
+}
