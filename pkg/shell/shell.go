@@ -285,24 +285,8 @@ func (devNull) Close() error {
 
 func GetShell(userName string) ([]string, error) {
 	if runtime.GOOS != "windows" {
-		shell, err := getUserShell(userName)
-		if err == nil {
+		if shell, ok := detectUnixShell(userName); ok {
 			return []string{shell}, nil
-		}
-
-		shell, ok := os.LookupEnv("SHELL")
-		if ok {
-			return []string{shell}, nil
-		}
-
-		_, err = exec.LookPath("bash")
-		if err == nil {
-			return []string{"bash"}, nil
-		}
-
-		_, err = exec.LookPath("sh")
-		if err == nil {
-			return []string{"sh"}, nil
 		}
 	}
 
@@ -312,6 +296,23 @@ func GetShell(userName string) ([]string, error) {
 	}
 
 	return []string{executable, "internal", "sh"}, nil
+}
+
+// detectUnixShell tries the user's login shell, then $SHELL (even when empty),
+// then bash and sh from PATH.
+func detectUnixShell(userName string) (string, bool) {
+	if shell, err := getUserShell(userName); err == nil {
+		return shell, true
+	}
+	if shell, ok := os.LookupEnv("SHELL"); ok {
+		return shell, true
+	}
+	for _, name := range []string{"bash", "sh"} {
+		if _, err := exec.LookPath(name); err == nil {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 func getUserShell(userName string) (string, error) {
