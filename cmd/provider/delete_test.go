@@ -170,6 +170,17 @@ func TestDeleteProviderSkipsCorruptPlatformInstance(t *testing.T) {
 	assertDeleteState(t, false, "")
 }
 
+func TestDeleteProviderReportsUnreadablePlatformInstances(t *testing.T) {
+	cfg := setupDeleteProvider(t, deleteTestProvider, true)
+	dir, err := provider2.GetPlatformInstancesDir(deleteTestContext)
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Dir(dir), 0o750))
+	require.NoError(t, os.WriteFile(dir, []byte("x"), 0o600))
+	err = DeleteProvider(context.Background(), cfg, deleteTestProvider, DeleteOptions{})
+	require.ErrorContains(t, err, "list platform instances: ")
+	assertDeleteState(t, true, deleteTestProvider)
+}
+
 func TestDeleteCmdHasRmAlias(t *testing.T) {
 	cmd := NewDeleteCmd(&flags.GlobalFlags{})
 	found := slices.Contains(cmd.Aliases, "rm")
