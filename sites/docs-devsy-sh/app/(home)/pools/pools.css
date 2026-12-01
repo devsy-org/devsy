@@ -197,12 +197,6 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.home-page .hero-next {
-  margin: 8px 0 0;
-}
-.home-page .hero-next .text-link {
-  margin-top: 0;
-}
 .home-page button:disabled {
   opacity: 0.6;
   cursor: progress;

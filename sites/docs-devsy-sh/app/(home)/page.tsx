@@ -77,9 +77,6 @@ function HomeHeader() {
             <a href="#agents" onClick={closeMenu}>
               Agents
             </a>
-            <a href="#pools" onClick={closeMenu}>
-              Devsy Pools
-            </a>
             <a href="#anywhere" onClick={closeMenu}>
               Deploy anywhere
             </a>
@@ -164,11 +161,6 @@ function Hero() {
               Read the docs
             </a>
           </div>
-          <p className="hero-next">
-            <a className="text-link" href="#pools">
-              Coming next: Devsy Pools
-            </a>
-          </p>
         </div>
         <ProductWalkthrough />
       </div>

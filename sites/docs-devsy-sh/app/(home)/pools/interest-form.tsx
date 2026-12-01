@@ -57,7 +57,7 @@ function PrivacyNote() {
   return (
     <p className="pools-note">
       We store your email address and, if you give them, your company and role. Netlify, our form host,
-      stores these submissions for us, with the date and time you sent the form. We use them only to contact
+      stores these submissions for us, with the date and time you sent the form and technical details such as your IP address. We use them only to contact
       you about Devsy Pools. We do not sell them or share them with other companies. Netlify passes each
       submission to Akismet, a spam filter, to check it for spam. To have your data
       deleted, email <a className="pools-inline-link" href={`mailto:${REMOVAL_ADDRESS}`}>{REMOVAL_ADDRESS}</a>.
