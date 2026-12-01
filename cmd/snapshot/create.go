@@ -419,8 +419,9 @@ func newLocalTunnelClient(
 	)
 	serverDone := make(chan struct{})
 	go func() {
-		defer close(serverDone)
-		if err := tunnelServ.Run(serverCtx, clientToServerR, serverToClientW); err != nil {
+		err := tunnelServ.Run(serverCtx, clientToServerR, serverToClientW)
+		close(serverDone)
+		if err != nil {
 			log.Debugf("local snapshot tunnel stopped: %v", err)
 		}
 	}()
