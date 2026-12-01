@@ -75,17 +75,17 @@ func TestParseInheritedListenerEntry_Errors(t *testing.T) {
 		},
 		{
 			name:      "empty host",
-			entry:     "=3",
+			entry:     "=2",
 			wantInErr: emptyHost,
 		},
 		{name: "empty fd", entry: "localhost:10800=", wantInErr: invalidFD},
 		{name: "equals only", entry: "=", wantInErr: emptyHost},
 		{name: "empty host wins over bad fd", entry: "=notanumber", wantInErr: emptyHost},
 		{name: "two equals split at the last, small fd", entry: "a=b=2", wantInErr: smallFD},
-		{name: "two equals, non-numeric last part", entry: "a=3=x", wantInErr: invalidFD},
+		{name: "two equals, non-numeric last part", entry: "a=2=x", wantInErr: invalidFD},
 		{
 			name:      "trailing separator after a valid-looking pair",
-			entry:     "localhost:10800=3=",
+			entry:     "localhost:10800=2=",
 			wantInErr: invalidFD,
 		},
 	}
