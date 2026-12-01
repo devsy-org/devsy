@@ -134,6 +134,13 @@ func (d *Daemon) Listen(ln net.Listener) error {
 }
 
 func (d *Daemon) handler(conn net.Conn, dialFunc dialFunc) {
+	var copyErr error
+	// Close both connections before logging, which can block.
+	defer func() {
+		if copyErr != nil && !errors.Is(copyErr, net.ErrClosed) {
+			log.Debugf("Proxy connection copy failed: %v", copyErr)
+		}
+	}()
 	defer func() { _ = conn.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -153,9 +160,7 @@ func (d *Daemon) handler(conn net.Conn, dialFunc dialFunc) {
 		_, err := io.Copy(conn, backendConn)
 		errChan <- err
 	}()
-	if err := <-errChan; err != nil && !errors.Is(err, net.ErrClosed) {
-		log.Debugf("Proxy connection copy failed: %v", err)
-	}
+	copyErr = <-errChan
 }
 
 func (d *Daemon) watchNetmap(ctx context.Context) error {
