@@ -163,7 +163,6 @@ func (s *InteractivePostStartSuite) TestCancelRestores() {
 	select {
 	case err = <-f.done:
 		s.True(errors.Is(err, context.Canceled))
-		f.done <- err
 	case <-time.After(3 * time.Second):
 		s.FailNow("cancel timeout")
 	}
@@ -324,7 +323,6 @@ func (s *InteractivePostStartSuite) TestStreamErrorRestores() {
 	select {
 	case err = <-f.done:
 		s.Error(err)
-		f.done <- err
 	case <-time.After(3 * time.Second):
 		s.FailNow("stream error timeout")
 	}
@@ -362,7 +360,6 @@ func (s *InteractivePostStartSuite) TestLocalEOFSendsCancel() {
 	select {
 	case err = <-f.done:
 		s.ErrorIs(err, io.EOF)
-		f.done <- err
 	case <-time.After(time.Second):
 		s.FailNow("EOF timeout")
 	}
@@ -387,7 +384,6 @@ func (s *InteractivePostStartSuite) TestOutputTimeoutRestores() {
 	select {
 	case err = <-f.done:
 		s.ErrorContains(err, "timed out")
-		f.done <- err
 	case <-time.After(time.Second):
 		s.FailNow("timeout not enforced")
 	}
@@ -430,7 +426,6 @@ func (s *InteractivePostStartSuite) TestPanicRestores() {
 	select {
 	case err = <-f.done:
 		s.ErrorContains(err, "panic")
-		f.done <- err
 	case <-time.After(time.Second):
 		s.FailNow("panic timeout")
 	}
@@ -450,7 +445,6 @@ func (s *InteractivePostStartSuite) TestInvalidOutputRestores() {
 	select {
 	case err = <-f.done:
 		s.ErrorContains(err, "invalid output")
-		f.done <- err
 	case <-time.After(time.Second):
 		s.FailNow("error timeout")
 	}
@@ -746,7 +740,8 @@ func (s *InteractivePostStartSuite) TestCloseDrainsStatus() {
 func (s *InteractivePostStartSuite) fixture(
 	opts ...func(*interactivePostStartOptions),
 ) *interactiveFixture {
-	device := ptytest.New(s.T())
+	t := s.T()
+	device := ptytest.New(t)
 	file, err := os.OpenFile(device.Name(), os.O_RDWR, 0)
 	s.Require().NoError(err)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -768,6 +763,7 @@ func (s *InteractivePostStartSuite) fixture(
 		cancel: cancel,
 	}
 	go func() {
+		defer close(f.done)
 		defer func() {
 			if p := recover(); p != nil {
 				f.done <- fmt.Errorf("panic: %v", p)
@@ -775,12 +771,15 @@ func (s *InteractivePostStartSuite) fixture(
 		}()
 		f.done <- f.owner.Serve(ctx, stream)
 	}()
-	s.T().Cleanup(func() {
+	t.Cleanup(func() {
 		cancel()
 		select {
-		case <-f.done:
+		case err := <-f.done:
+			if err != nil && !errors.Is(err, context.Canceled) {
+				t.Errorf("terminal owner stopped with an unexpected error: %v", err)
+			}
 		case <-time.After(3 * time.Second):
-			s.T().Error("owner did not stop")
+			t.Error("owner did not stop")
 		}
 		_ = file.Close()
 	})
