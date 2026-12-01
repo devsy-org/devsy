@@ -20,7 +20,7 @@ var pinnedCredentialFields = []string{
 
 var pinnedStructuredMarkers = []string{
 	"PASSWORD", "PASSWD", "TOKEN", "SECRET", "API_KEY", "APIKEY",
-	"CREDENTIAL", "PRIVATE_KEY", "ACCESS_KEY",
+	"CREDENTIAL", "PRIVATE_KEY", "ACCESS_KEY", "JWT", "PASSPHRASE",
 }
 
 func nameVariants(name string) []string {

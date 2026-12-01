@@ -28,6 +28,7 @@ func fuzzFieldPath(f *testing.F, redact func(*Redactor, string, uint64)) {
 		`log {"\uD801\uDC00_token":"value","public":1}`,
 		`log {"tok\uDC00\uD801en":"value"}`,
 		"msg \"tok\xffen\":\"value\"",
+		"log {\"user password\":\"value\",\"a/token\":\"v\"}\noauth: v\njwt=v passphrase: v",
 		"HTTP_AUTHORIZATION:\r\nBearer fixture\r\npublic",
 		"msg " + escapeLevels(`"Authorization":"open\"`, 6) + "\r\nBearer fixture",
 		"msg \"token\":***, " + escapeLevels(`"public":"value"`, 6),
