@@ -308,7 +308,7 @@ func startBudgetedAllow(ctx context.Context, sender *Sender) (<-chan bool, <-cha
 			return
 		}
 		close(writing)
-		conn, reply := sender.sendAllow(ctx, sender.current(), senderAllow)
+		conn, reply := sender.sendAllow(ctx, sender.current(), senderAllow, false)
 		sender.releaseWriter()
 		result <- reply != nil && sender.waitAck(ctx, conn, reply)
 	}()
