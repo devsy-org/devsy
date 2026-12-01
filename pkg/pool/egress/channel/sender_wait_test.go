@@ -137,7 +137,11 @@ func (s *SenderSuite) TestReconnectUsesConnectionInstalledByDenial() {
 			sender.reconnect(t.Context())
 		}()
 		synctest.Wait()
-		require.Empty(t, reconnected, "reconnect must wait for the writer")
+		select {
+		case <-reconnected:
+			t.Fatal("reconnect returned before the denial released the writer")
+		default:
+		}
 		close(proceed)
 
 		reader := bufio.NewReader(peer)
