@@ -212,7 +212,7 @@ func (s *DetectorTestSuite) TestParseOSRelease_CodenameBeforeVersionID() {
 	s.Equal("jammy", distro.Version)
 }
 
-func (s *DetectorTestSuite) TestParseOSRelease_LongerKeysDoNotMatch() {
+func (s *DetectorTestSuite) TestParseOSRelease_RequiresExactKeyPrefixes() {
 	tests := []struct {
 		name    string
 		input   string
