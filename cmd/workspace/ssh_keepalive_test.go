@@ -1,14 +1,15 @@
 package workspace
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net"
 	"os/user"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	sshserver "github.com/devsy-org/devsy/pkg/ssh/server"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 	gossh "golang.org/x/crypto/ssh"
 )
 
@@ -113,18 +116,28 @@ func (c *keepAliveTestClient) awaitStop(t *testing.T, done <-chan struct{}) {
 }
 
 func TestSSHKeepAliveClosesAtFailureLimit(t *testing.T) {
+	logs := log.InitTestObserved(t, zapcore.ErrorLevel)
+	opts := keepAliveTestOptions
 	client := newKeepAliveTestClient(t)
-	_, done := runKeepAliveTest(t, client, keepAliveTestOptions)
+	_, done := runKeepAliveTest(t, client, opts)
 	probeErr := errors.New("keepalive transport failure")
+	wantLogs := make([]string, 0, opts.maxFailures+1)
 
-	for range keepAliveTestOptions.maxFailures {
+	for range opts.maxFailures {
 		client.awaitProbe(t, done)
 		client.reply(t, probeErr)
+		wantLogs = append(wantLogs, "failed to send keepalive: "+probeErr.Error())
 	}
+	closeMessage := fmt.Sprintf(
+		"SSH keepalive failed %d consecutive times; closing client",
+		opts.maxFailures,
+	)
+	wantLogs = append(wantLogs, closeMessage)
 
 	client.awaitStop(t, done)
-	require.EqualValues(t, 3, client.requests.Load())
+	require.EqualValues(t, opts.maxFailures, client.requests.Load())
 	require.EqualValues(t, 1, client.closes.Load())
+	require.Equal(t, wantLogs, keepAliveErrorMessages(logs))
 }
 
 func TestSSHKeepAliveSuccessResetsFailures(t *testing.T) {
@@ -142,21 +155,19 @@ func TestSSHKeepAliveSuccessResetsFailures(t *testing.T) {
 	require.EqualValues(t, 1, client.closes.Load())
 }
 
-type keepAliveErrorSink struct {
-	logged atomic.Bool
-}
-
-func (s *keepAliveErrorSink) Write(p []byte) (int, error) {
-	if bytes.Contains(p, []byte("failed to send keepalive")) {
-		s.logged.Store(true)
+func keepAliveErrorMessages(logs *observer.ObservedLogs) []string {
+	var messages []string
+	for _, entry := range logs.All() {
+		if strings.HasPrefix(entry.Message, "failed to send keepalive") ||
+			strings.HasPrefix(entry.Message, "SSH keepalive failed") {
+			messages = append(messages, entry.Message)
+		}
 	}
-	return len(p), nil
+	return messages
 }
 
 func TestSSHKeepAliveCanceledProbeIsSilent(t *testing.T) {
-	log.Init(log.Config{Level: "error"})
-	sink := &keepAliveErrorSink{}
-	t.Cleanup(log.AddSink(sink))
+	logs := log.InitTestObserved(t, zapcore.ErrorLevel)
 
 	client := newKeepAliveTestClient(t)
 	opts := keepAliveTestOptions
@@ -166,7 +177,7 @@ func TestSSHKeepAliveCanceledProbeIsSilent(t *testing.T) {
 
 	cancel()
 	client.awaitStop(t, done)
-	require.False(t, sink.logged.Load(), "canceled probe logged a failure")
+	require.Empty(t, keepAliveErrorMessages(logs), "canceled probe logged a failure")
 	require.EqualValues(t, 1, client.requests.Load())
 	require.Zero(t, client.closes.Load())
 }
