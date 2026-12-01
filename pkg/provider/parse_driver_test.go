@@ -55,23 +55,42 @@ func TestProviderCancellationMode(t *testing.T) {
 		{name: templatePolicyCase, value: "${CANCELLATION}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			manifest := "name: example\nversion: v1.0.0\nexec:\n  command: echo ok\n"
-			if tc.value != "" {
-				manifest += "  cancellation: '" + tc.value + "'\n"
-			}
-			parsed, err := ParseProvider(strings.NewReader(manifest))
+			parsed, err := ParseProvider(strings.NewReader(cancellationModeManifest(tc.value)))
 			if !tc.valid {
-				if err == nil {
-					t.Fatal("expected invalid cancellation mode")
-				}
+				assertCancellationModeErrorForTest(t, err)
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if parsed.Exec.Cancellation != ProviderCancellationMode(tc.value) {
-				t.Fatalf("unexpected cancellation mode: %q", parsed.Exec.Cancellation)
-			}
+			assertCancellationModeValueForTest(t, parsed, err, tc.value)
 		})
+	}
+}
+
+func cancellationModeManifest(value string) string {
+	manifest := "name: example\nversion: v1.0.0\nexec:\n  command: echo ok\n"
+	if value != "" {
+		manifest += "  cancellation: '" + value + "'\n"
+	}
+	return manifest
+}
+
+func assertCancellationModeErrorForTest(t *testing.T, err error) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("expected invalid cancellation mode")
+	}
+}
+
+func assertCancellationModeValueForTest(
+	t *testing.T,
+	parsed *ProviderConfig,
+	err error,
+	value string,
+) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Exec.Cancellation != ProviderCancellationMode(value) {
+		t.Fatalf("unexpected cancellation mode: %q", parsed.Exec.Cancellation)
 	}
 }
