@@ -34,17 +34,34 @@ func TestHubWaitsForSessionReadiness(t *testing.T) {
 
 func TestHubCloseSessionClosesOnlyTheNamedChannel(t *testing.T) {
 	hub, dir := NewHub(nil), shortDir(t)
-	a := openHubChannel(t, hub, "a", filepath.Join(dir, "a.sock"))
+	sink := &sinkStub{}
+	aPath := filepath.Join(dir, "a.sock")
+	a, err := hub.Open("a", aPath, sink)
+	require.NoError(t, err)
 	b := openHubChannel(t, hub, "b", filepath.Join(dir, "b.sock"))
-	require.NoError(t, hub.CloseSession("a"))
-	require.NoError(t, hub.CloseSession("a"))
+	require.NoError(t, hub.CloseSession("a", sink))
+	require.NoError(t, hub.CloseSession("a", sink))
 	require.ErrorIs(t, hub.Wait(t.Context(), "a"), errSessionNotOpen)
-	_, err := os.Lstat(a.Socket())
+	_, err = os.Lstat(a.Socket())
 	require.ErrorIs(t, err, os.ErrNotExist)
 	sendHubReady(t, b.Socket(), readyV2)
 	ctx, cancel := context.WithTimeout(t.Context(), waitFor)
 	defer cancel()
 	require.NoError(t, hub.Wait(ctx, "b"))
+}
+
+func TestHubCloseSessionLeavesAChannelServingAnotherSink(t *testing.T) {
+	hub, dir := NewHub(nil), shortDir(t)
+	owner, caller := &sinkStub{}, &sinkStub{}
+	ch, err := hub.Open("a", filepath.Join(dir, "a.sock"), owner)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, ch.Close()) })
+	require.NoError(t, hub.CloseSession("a", caller))
+	_, err = os.Lstat(ch.Socket())
+	require.NoError(t, err)
+	require.NoError(t, hub.CloseSession("a", owner))
+	_, err = os.Lstat(ch.Socket())
+	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
 func TestHubReportsAVersionMismatchAtOnce(t *testing.T) {

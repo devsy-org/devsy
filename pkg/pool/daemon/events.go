@@ -34,7 +34,7 @@ func (c eventChannels) Open(s session.Session) (engine.SessionChannel, error) {
 	defer func() {
 		if !opened {
 			defer func() { _ = sink.Close() }()
-			_ = c.CloseSession(s.ID)
+			_ = c.CloseSession(s.ID, sink)
 		}
 	}()
 	ch, err := c.backend.OpenEventsChannel(c.Hub, s.Pool, s.ID, sink)

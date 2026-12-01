@@ -227,9 +227,9 @@ func (s *ProviderSuite) TestExecStreamUsesCallerDeadlineOnlyWhenRequested() {
 		if useCaller {
 			s.Equal(deadline, got)
 		} else {
-			const cap = time.Hour
-			s.False(got.Before(started.Add(cap)))
-			s.False(got.After(time.Now().Add(cap)))
+			const limit = time.Hour
+			s.False(got.Before(started.Add(limit)))
+			s.False(got.After(time.Now().Add(limit)))
 		}
 	}
 }

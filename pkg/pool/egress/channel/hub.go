@@ -129,12 +129,13 @@ func (h *Hub) Close() error {
 	return errors.Join(errs...)
 }
 
-// CloseSession closes the registered channel for session, if any.
-func (h *Hub) CloseSession(session string) error {
+// CloseSession closes the channel registered for session if it serves sink, so
+// a caller rolling back a failed Open never closes another caller's channel.
+func (h *Hub) CloseSession(session string, sink Sink) error {
 	h.mu.Lock()
 	ch := h.open[session]
 	h.mu.Unlock()
-	if ch == nil {
+	if ch == nil || ch.server.sink != sink {
 		return nil
 	}
 	return ch.Close()

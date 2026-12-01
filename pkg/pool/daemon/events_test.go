@@ -102,3 +102,23 @@ func TestRecordingSinkCloseSharesTheResult(t *testing.T) {
 		require.ErrorIs(t, receive(t, closed), flushErr)
 	}
 }
+
+func TestEventOpenRejectedAsDuplicateKeepsTheExistingChannel(t *testing.T) {
+	f := newFixture(t)
+	lock, err := f.layout.Lock()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, lock.Release()) })
+	writer, err := auditWriter(f.cfg.Pool, f.layout, lock)
+	require.NoError(t, err)
+	hub := channel.NewHub(nil)
+	channels := eventChannels{Hub: hub, backend: f.b, writer: writer}
+	s := session.Session{ID: "dup", Pool: testPool}
+	first, err := channels.Open(s)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, first.Close()) })
+
+	_, err = channels.Open(s)
+	require.Error(t, err)
+	_, err = os.Lstat(filepath.Join(f.b.root, s.ID+".sock"))
+	require.NoError(t, err, "the rejected open closed the channel it did not create")
+}
