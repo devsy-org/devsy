@@ -344,15 +344,23 @@ func (s *Store) transition(id string, from, to State, reason string) (Session, e
 	if err != nil {
 		return Session{}, err
 	}
-	if cur.State != from || (cur.EndReason != "" && !to.afterEnd()) {
+	if transitionConflicts(cur, from, to) {
 		return Session{}, ErrStateConflict
 	}
+	return s.replaceSession(cur, s.advanceSession(cur, from, to, reason))
+}
+
+func transitionConflicts(cur Session, from, to State) bool {
+	return cur.State != from || (cur.EndReason != "" && !to.afterEnd())
+}
+
+func (s *Store) advanceSession(cur Session, from, to State, reason string) Session {
 	next := cur
 	next.State, next.Reason, next.Updated = to, reason, s.now().UTC()
 	if from.requiresStarted() || (from == StateQueued && to == StateSpawning) {
 		next.Started = true
 	}
-	return s.replaceSession(cur, next)
+	return next
 }
 
 func (s *Store) replaceSession(cur, next Session) (Session, error) {
