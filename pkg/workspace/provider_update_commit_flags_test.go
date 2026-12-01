@@ -3,6 +3,7 @@ package workspace
 import (
 	"errors"
 	"io/fs"
+	"path/filepath"
 	"testing"
 
 	"github.com/devsy-org/devsy/pkg/config"
@@ -46,7 +47,9 @@ func commitFlagOps(t *testing.T, tc commitFlagCase, calls *[]string) providerUpd
 		return nil
 	}
 	return providerUpdateCommitOps{
-		rename: func(from, to string) error { return record("rename " + from + " -> " + to) },
+		rename: func(from, to string) error {
+			return record("rename " + filepath.ToSlash(from) + " -> " + filepath.ToSlash(to))
+		},
 		saveManifest: func(context string, replacement *provider.ProviderConfig) error {
 			assert.Equal(t, "commit-test-context", context)
 			assert.Equal(t, "provider", replacement.Name)
