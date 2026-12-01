@@ -2,9 +2,10 @@
 
 Send one newline-terminated JSON request with `v: 1` per connection. The
 server allows 10 seconds to read it and 5 seconds to write each response
-frame. Clients must keep their write side open while a run is active. The
-server ignores bytes after the first request line and treats EOF as a
-disconnect. Only the owner disconnect ends a run.
+frame. Clients must keep their write side open while a run is active: the
+server ignores bytes after the first request line and treats EOF, including a
+half-close, as a disconnect. Only the owner disconnect ends a run, as
+interrupted.
 A run allows four followers, including pending `end` requests, with at most
 16 followers across the pool. If four followers are already attached to the
 run, `end` returns `pool_full` without cancelling the owner's job.

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/devsy-org/devsy/pkg/pool/audit"
@@ -152,4 +153,61 @@ func TestEventOpenFailureReportsTheFinalFlushError(t *testing.T) {
 	require.Nil(t, ch)
 	require.ErrorIs(t, err, openErr)
 	require.ErrorIs(t, err, flushErr)
+}
+
+func TestEventOpenRollbackStopsTheRecorderAndSharesTheCloseResult(t *testing.T) {
+	openErr := errors.New("open failed after registration")
+	flushErr := errors.New("audit write failed")
+	f := newFixture(t)
+	b := &failedEventOpen{path: filepath.Join(f.b.root, "rollback.sock")}
+	b.fail = func() error {
+		b.sink.Allowed(egress.Allow{Port: 443})
+		return openErr
+	}
+	channels := eventChannels{
+		Hub:     channel.NewHub(nil),
+		backend: b,
+		writer:  failingAudit{err: flushErr},
+	}
+
+	_, err := channels.Open(session.Session{ID: "stops-recorder", Pool: testPool})
+	require.ErrorIs(t, err, openErr)
+	require.ErrorIs(t, err, flushErr)
+	require.Empty(t, b.sink.done, "the recorder goroutine finished and its result was taken")
+	require.False(
+		t,
+		b.sink.Allowed(egress.Allow{Port: 443}),
+		"the recorder no longer accepts decisions",
+	)
+	require.Equal(t, 1, b.sink.Stats().Late)
+
+	first, second := b.sink.Close(), b.sink.Close()
+	require.ErrorIs(t, first, flushErr)
+	require.Same(t, first, second)
+}
+
+func TestEventOpenRollbackReportsTheCloseSessionError(t *testing.T) {
+	openErr := errors.New("open failed after registration")
+	f := newFixture(t)
+	dir := filepath.Join(f.b.root, "d")
+	require.NoError(t, os.Mkdir(dir, 0o700))
+	b := &failedEventOpen{path: filepath.Join(dir, "close.sock")}
+	b.fail = func() error {
+		// A file where the directory was makes the socket cleanup fail on lstat.
+		require.NoError(t, os.Remove(b.path))
+		require.NoError(t, os.Remove(dir))
+		require.NoError(t, os.WriteFile(dir, nil, 0o600))
+		return openErr
+	}
+	lock, err := f.layout.Lock()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, lock.Release()) })
+	writer, err := auditWriter(f.cfg.Pool, f.layout, lock)
+	require.NoError(t, err)
+	channels := eventChannels{Hub: channel.NewHub(nil), backend: b, writer: writer}
+
+	_, err = channels.Open(session.Session{ID: "close-error", Pool: testPool})
+	require.ErrorIs(t, err, openErr)
+	require.ErrorIs(t, err, syscall.ENOTDIR, "the socket cleanup failure must not be dropped")
+	require.NoError(t, b.sink.Close(), "the recorder itself flushed cleanly")
 }
