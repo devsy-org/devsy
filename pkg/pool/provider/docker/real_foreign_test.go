@@ -118,13 +118,7 @@ func assertRealForeignContainerRefused(t *testing.T, afterProbe bool) {
 	ln, release := realEgressSocket(t, spec)
 	stop := events.serve(t, ln)
 	ctx := t.Context()
-	// A Spawn that times out can still land a container; the harness only
-	// tracks creates that returned an ID.
-	t.Cleanup(func() {
-		bound, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		_ = p.Reclaim(bound, spec.Pool, spec.Session)
-	})
+	reclaimOnCleanup(t, p, spec)
 	require.NoError(t, p.Spawn(ctx, spec))
 
 	network := realNetworkID(t, p, spec)
@@ -166,6 +160,17 @@ func assertRealForeignContainerRefused(t *testing.T, afterProbe bool) {
 	release()
 	require.NoError(t, p.Reclaim(ctx, spec.Pool, spec.Session))
 	h.requireClean(t)
+}
+
+// reclaimOnCleanup covers a Spawn that times out but still lands a container;
+// the harness only tracks creates that returned an ID.
+func reclaimOnCleanup(t *testing.T, p *Provider, spec provider.Spec) {
+	t.Helper()
+	t.Cleanup(func() {
+		bound, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		_ = p.Reclaim(bound, spec.Pool, spec.Session)
+	})
 }
 
 // requireRefusedBeforeCreate pins where the refusal came from. The workspace
