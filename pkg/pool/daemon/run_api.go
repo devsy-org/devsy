@@ -80,13 +80,15 @@ type runService struct {
 	run       runner
 	active    sync.Map
 	store     *session.Store
+	interrupt func(context.Context, string) (session.Session, error)
 	audit     string
 }
 
 func (cfg runtimeConfig) runService(eng *engine.Engine, backend Backend) *runService {
 	service := &runService{
-		store: cfg.store,
-		audit: cmp.Or(cfg.Pool.Spec.Audit.Dir, filepath.Join(cfg.lock.Dir(), "audit")),
+		store:     cfg.store,
+		interrupt: eng.Interrupt,
+		audit:     cmp.Or(cfg.Pool.Spec.Audit.Dir, filepath.Join(cfg.lock.Dir(), "audit")),
 	}
 	if cfg.SpawnSpec != nil {
 		service.run = engineRunner{
@@ -108,6 +110,10 @@ func (s *runService) serve(ctx context.Context, req request, peer wirePeer) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go watchDisconnect(peer.input, cancel)
+	if req.Op == opEnd {
+		s.end(ctx, req, peer.send)
+		return
+	}
 	s.serveRun(ctx, req, peer.send)
 }
 
@@ -122,7 +128,7 @@ func (s *runService) serveRun(ctx context.Context, req request, send func(frame)
 	}
 	job, stopJob := context.WithCancel(ctx)
 	defer stopJob()
-	proposed := &history{changed: make(chan struct{})}
+	proposed := &history{changed: make(chan struct{}), cancel: stopJob}
 	value, existing := s.active.LoadOrStore(req.RequestID, proposed)
 	h := value.(*history)
 	if existing {
@@ -172,6 +178,9 @@ func (s *runService) startRequestedRun(ctx context.Context, req request, h *hist
 		return invalidFrame("invalid agent command")
 	}
 	adm, output, err := s.run.Run(ctx, req, progressFrames(req.RequestID, h))
+	if errors.Is(err, engine.ErrNotEndable) {
+		adm.Session = s.recorded(adm.Session)
+	}
 	if err != nil && !recordedJob(adm.Session) {
 		return runError(err)
 	}
@@ -181,6 +190,15 @@ func (s *runService) startRequestedRun(ctx context.Context, req request, h *hist
 	h.output("stdout", output.Stdout)
 	h.output("stderr", output.Stderr)
 	return s.exit(adm.Session)
+}
+
+// recorded returns the stored session after an end request ended it first, so
+// the run reports that outcome instead of its own stale copy.
+func (s *runService) recorded(cur session.Session) session.Session {
+	if stored, err := s.store.Load(cur.ID); err == nil {
+		return stored
+	}
+	return cur
 }
 
 func hasEnded(cur session.Session) bool {

@@ -440,6 +440,11 @@ func (e *Engine) reclaimRun(
 	return next, errors.Join(reclaimErr, closeErr)
 }
 
+// Interrupt ends a session that has no connected run owner.
+func (e *Engine) Interrupt(ctx context.Context, id string) (session.Session, error) {
+	return e.endSession(ctx, id, jobEnd(EndInterrupted, JobResult{}), nil)
+}
+
 // An audit outage must not leave the workspace running.
 func (e *Engine) reclaimAfterAuditFailure(ctx context.Context, id string) error {
 	if err := ctx.Err(); err != nil {

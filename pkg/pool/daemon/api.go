@@ -70,7 +70,8 @@ func (s socketAPI) handle(ctx context.Context, conn net.Conn, _ *engine.Engine) 
 }
 
 func (s socketAPI) respond(ctx context.Context, req request, peer wirePeer) {
-	if req.Op == opRun {
+	switch req.Op {
+	case opRun:
 		if s.runs == nil || s.runs.run == nil {
 			_ = peer.send(
 				frame{
@@ -83,6 +84,11 @@ func (s socketAPI) respond(ctx context.Context, req request, peer wirePeer) {
 		}
 		s.runs.serve(ctx, req, peer)
 		return
+	case opEnd:
+		if s.runs != nil {
+			s.runs.serve(ctx, req, peer)
+			return
+		}
 	}
 	_ = peer.send(s.query(req))
 }

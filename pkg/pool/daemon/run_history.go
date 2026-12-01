@@ -20,9 +20,19 @@ type history struct {
 	mu        sync.Mutex
 	frames    []frame
 	changed   chan struct{}
+	cancel    context.CancelFunc
 }
 
 func (f frame) terminal() bool { return f.Type == frameExit || f.Type == frameError }
+
+func (h *history) session() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.frames) == 0 {
+		return ""
+	}
+	return h.frames[0].Session
+}
 
 func (h *history) add(f frame) {
 	h.mu.Lock()
