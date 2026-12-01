@@ -10,8 +10,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
-// The running daemon does not retry a backed-off reclaim until a restart at or after its due time.
-func (s *EngineSuite) TestBackedOffReclaimRequiresRestartAtOrAfterDueTime() {
+func (s *EngineSuite) TestBackedOffReclaimCanRetryInTheSameEngineAtDueTime() {
 	id := s.interruptShutdownReclaim()
 	pending := s.load(id)
 	s.Require().Equal(session.StateReclaiming, pending.State)
@@ -21,13 +20,16 @@ func (s *EngineSuite) TestBackedOffReclaimRequiresRestartAtOrAfterDueTime() {
 
 	due := Due(pending)
 	s.now = due.Add(-time.Nanosecond)
-	s.Equal(due, s.startupSweep())
+	restarted := s.build(s.store)
+	_, err := restarted.Reconcile(s.T().Context())
+	s.Require().NoError(err)
+	s.Equal(due, s.sweepWake(restarted))
 	s.Equal(pending, s.load(id))
 	s.Equal(1, s.reclaimCalls())
 	s.assertInterruptedEnds([]string{id})
 
 	s.now = due
-	s.True(s.startupSweep().IsZero())
+	s.True(s.sweepWake(restarted).IsZero())
 	s.Equal(session.StateDeleted, s.load(id).State)
 	s.Equal(2, s.reclaimCalls())
 	s.Empty(s.fake.Snapshot())
@@ -50,12 +52,9 @@ func (s *EngineSuite) interruptShutdownReclaim() string {
 	return id
 }
 
-func (s *EngineSuite) startupSweep() time.Time {
+func (s *EngineSuite) sweepWake(eng *Engine) time.Time {
 	s.T().Helper()
-	restarted := s.build(s.store)
-	_, err := restarted.Reconcile(s.T().Context())
-	s.Require().NoError(err)
-	next, err := restarted.Sweep(s.T().Context())
+	next, err := eng.Sweep(s.T().Context())
 	s.Require().NoError(err)
 	return next
 }

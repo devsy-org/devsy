@@ -4,8 +4,8 @@ Send one newline-terminated JSON request with `v: 1` per connection. The
 server allows 10 seconds to read it and 5 seconds to write each response
 frame. Clients must keep their write side open while a run is active: the
 server ignores bytes after the first request line and treats EOF, including a
-half-close, as a disconnect. Only an owner disconnect or an `end` request ends a
-run, as interrupted.
+half-close, as a disconnect. An owner disconnect interrupts an active run.
+A follower disconnect does not.
 An `end` request is `{"v":1,"op":"end","session":"<id>","reason":"interrupted"}`,
 and `interrupted` is the only reason, so it may be omitted. For an active run it takes
 a follower slot, cancels the run, and returns the run's terminal frame, which
@@ -15,8 +15,10 @@ connected owner.
 A run allows four followers, including pending `end` requests, with at most
 16 followers across the pool. If either limit is full, `end` returns
 `pool_full` without cancelling the owner's job.
-A session left in `reclaiming` still counts against capacity until cleanup succeeds, such as during a restart sweep; this daemon does not schedule retries while serving.
-If every write of the end state panics after the outcome is recorded, the session retains its last committed state until startup reconciliation can finish the transition, and replay still returns the recorded outcome.
+A session left in `reclaiming` still counts against capacity until cleanup succeeds.
+The daemon retries due reclaims while serving.
+If the end transition fails after the outcome is recorded, replay still returns
+that outcome. A sweep finishes ending the session once the run owner is gone.
 
 | Frame | Fields and meaning |
 | --- | --- |

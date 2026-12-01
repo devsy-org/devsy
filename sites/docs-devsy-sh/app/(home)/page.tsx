@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
 import './home.css';
 import { ProductWalkthrough } from './product-walkthrough';
+import { PoolsSection, Roadmap } from './pools/pools-section';
+import { InterestForm } from './pools/interest-form';
 
 function useMobileNavigation() {
   const [navOpen, setNavOpen] = useState(false);
@@ -544,6 +546,11 @@ export default function HomePage() {
 
         {/* AGENTS */}
         <Agents />
+
+        {/* DEVSY POOLS */}
+        <PoolsSection />
+        <Roadmap />
+        <InterestForm />
 
         {/* DEPLOY ANYWHERE */}
         <Providers />

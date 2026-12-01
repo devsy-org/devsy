@@ -592,12 +592,13 @@ func (s *SenderSuite) runSender(path string) *Sender {
 }
 
 func (s *SenderSuite) startSender(sender *Sender) {
+	t := s.T()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- sender.Run(ctx) }()
-	s.T().Cleanup(func() {
+	t.Cleanup(func() {
 		cancel()
-		<-done
+		waitForRunStop(t, "sender", done)
 	})
 }
 

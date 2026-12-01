@@ -18,11 +18,13 @@ import (
 
 	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/e2e/framework"
+	"github.com/devsy-org/devsy/e2e/framework/runenv"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/types"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
+	"k8s.io/apimachinery/pkg/util/wait"
 	"sigs.k8s.io/yaml"
 )
 
@@ -316,14 +318,8 @@ esac`,
 }
 
 const (
-	remoteAgentContainerImage = "ubuntu:24.04"
-	remoteAgentContainerInit  = `apt_opts='-o Acquire::Retries=1 -o Acquire::http::Timeout=10
--o Acquire::https::Timeout=10' &&
-apt-get $apt_opts update &&
-apt-get $apt_opts install -y --no-install-recommends ca-certificates curl &&
-rm -rf /var/lib/apt/lists/* &&
-touch /tmp/devsy-agent-ready &&
-sleep infinity`
+	remoteAgentContainerImage = "buildpack-deps:noble-curl"
+	remoteAgentContainerInit  = `touch /tmp/devsy-agent-ready && exec sleep infinity`
 	remoteAgentContainerReady = `test -e /tmp/devsy-agent-ready &&
 test "$(uname -s)" = Linux &&
 test "$(uname -m)" = x86_64 &&
@@ -431,34 +427,119 @@ func preflightRemoteAgentContainer(ctx context.Context, bundleRoot, dockerPath, 
 	cmdCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 	args := remoteAgentContainerArgs(name, bundleRoot, dockerPath, devsyHome)
-	// #nosec G204 -- args are fixed by the builder and use test-owned paths.
-	output, err := exec.CommandContext(cmdCtx, "docker", args...).CombinedOutput()
-	framework.ExpectNoError(err, string(output))
-	framework.ExpectNoError(waitRemoteAgentContainer(cmdCtx, dockerPath, name))
-	// #nosec G204 -- script is fixed and name is a generated fixture nonce.
-	preflightOutput, err := exec.CommandContext(
-		cmdCtx, "docker", "exec", name, "sh", "-c", remoteAgentContainerReady,
-	).CombinedOutput()
-	framework.ExpectNoError(err, "remote agent container prerequisites: "+string(preflightOutput))
+	framework.ExpectNoError(runRemoteAgentContainerPreflight(cmdCtx, dockerPath, name, args))
+}
+
+func runRemoteAgentContainerPreflight(
+	ctx context.Context,
+	dockerPath, name string,
+	args []string,
+) error {
+	started := time.Now()
+	output, err := remoteAgentDockerCommand(ctx, dockerPath, args...)
+	runDuration := time.Since(started).Round(time.Millisecond)
+	if err == nil {
+		err = checkRemoteAgentContainer(ctx, dockerPath, name)
+	} else {
+		err = fmt.Errorf("docker run failed: %w\n%s", err, output)
+	}
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("docker run duration=%s: %w\n%s", runDuration, err,
+		remoteAgentContainerDiagnostics(ctx, dockerPath, name))
+}
+
+func checkRemoteAgentContainer(ctx context.Context, dockerPath, name string) error {
+	if err := waitRemoteAgentContainer(ctx, dockerPath, name); err != nil {
+		return err
+	}
+	output, err := remoteAgentDockerCommand(
+		ctx,
+		dockerPath,
+		"exec",
+		name,
+		"sh",
+		"-c",
+		remoteAgentContainerReady,
+	)
+	if err != nil {
+		return fmt.Errorf("remote agent container prerequisites: %w\n%s", err, output)
+	}
+	return nil
 }
 
 func waitRemoteAgentContainer(ctx context.Context, dockerPath, name string) error {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		// #nosec G204 -- dockerPath is from exec.LookPath; arguments are fixed or nonce-generated.
-		cmd := exec.CommandContext(
-			ctx, dockerPath, "exec", name, "test", "-e", "/tmp/devsy-agent-ready",
+	lastProbe := "no probe completed before the deadline"
+	err := wait.PollUntilContextCancel(
+		ctx,
+		time.Second,
+		true,
+		func(probeCtx context.Context) (bool, error) {
+			output, probeErr := remoteAgentDockerCommand(
+				probeCtx,
+				dockerPath,
+				"exec",
+				name,
+				"test",
+				"-e",
+				"/tmp/devsy-agent-ready",
+			)
+			if probeCtx.Err() != nil {
+				return false, probeCtx.Err()
+			}
+			if probeErr != nil {
+				lastProbe = fmt.Sprintf("%v; output: %q", probeErr, output)
+			}
+			return probeErr == nil, nil
+		},
+	)
+	if err != nil {
+		return fmt.Errorf(
+			"wait for remote agent container setup: %w; last readiness probe: %s",
+			err,
+			lastProbe,
 		)
-		if err := cmd.Run(); err == nil {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("wait for remote agent container setup: %w", ctx.Err())
-		case <-ticker.C:
-		}
 	}
+	return nil
+}
+
+func remoteAgentContainerDiagnostics(ctx context.Context, dockerPath, name string) string {
+	diagnosticCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	state, stateErr := remoteAgentDockerCommand(
+		diagnosticCtx,
+		dockerPath,
+		"inspect",
+		"--format",
+		"status={{.State.Status}} exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}}",
+		name,
+	)
+	if stateErr != nil {
+		state = fmt.Sprintf("inspect failed: %v; output: %q", stateErr, state)
+	}
+	logs, logsErr := remoteAgentDockerCommand(
+		diagnosticCtx,
+		dockerPath,
+		"logs",
+		"--tail=200",
+		"--timestamps",
+		name,
+	)
+	if logsErr != nil {
+		logs = fmt.Sprintf("logs failed: %v; output: %q", logsErr, logs)
+	}
+	return fmt.Sprintf("container state: %s\ncontainer logs (last 200 lines):\n%s", state, logs)
+}
+
+func remoteAgentDockerCommand(
+	ctx context.Context,
+	dockerPath string,
+	args ...string,
+) (string, error) {
+	// #nosec G204 -- dockerPath comes from exec.LookPath; arguments use fixed commands and test-owned inputs.
+	output, err := exec.CommandContext(ctx, dockerPath, args...).CombinedOutput()
+	return strings.TrimSpace(runenv.Redact(string(output))), err
 }
 
 func removeRemoteAgentContainer(ctx context.Context, name string) error {

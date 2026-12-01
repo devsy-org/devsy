@@ -307,19 +307,27 @@ func TestStartSupervisedBackgroundAssignsWorkerToJobBeforeItRuns(t *testing.T) {
 	}
 	_ = windows.CloseHandle(job)
 
+	if result := waitForWorkerJobMembership(t, jobResult); result != "true" {
+		t.Fatalf("worker job membership = %q, want true", result)
+	}
+}
+
+func waitForWorkerJobMembership(t *testing.T, path string) string {
+	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(jobResult); err == nil {
-			break
+	for {
+		data, err := os.ReadFile(path) // #nosec G304 -- test-controlled path
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("read job membership result: %v", err)
+		}
+		// WriteFile creates the file before it writes the result.
+		if result := string(data); err == nil && (result == "true" || result == "false") {
+			return result
+		}
+		if !time.Now().Before(deadline) {
+			t.Fatalf("timed out waiting for job membership result: read %q, error %v", data, err)
 		}
 		time.Sleep(10 * time.Millisecond)
-	}
-	data, err := os.ReadFile(jobResult) // #nosec G304 -- test-controlled path
-	if err != nil {
-		t.Fatalf("read job membership result: %v", err)
-	}
-	if strings.TrimSpace(string(data)) != "true" {
-		t.Fatalf("worker job membership = %q, want true", data)
 	}
 }
 

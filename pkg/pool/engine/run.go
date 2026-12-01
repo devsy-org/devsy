@@ -117,6 +117,7 @@ func (e *Engine) runObserved(
 	if !start.shouldEnd {
 		return adm, runErr
 	}
+	defer e.releaseRunOwner(adm.Session.ID)
 	var result JobResult
 	if runErr == nil && ctx.Err() == nil {
 		result, runErr = callRunJob(ctx, adm.Session.ID, job)
@@ -206,7 +207,7 @@ func (e *Engine) startRunLocked(
 		return runStart{}, ErrForeignPool
 	}
 	start.admission = adm
-	if adm.Existing && adm.Session.State != session.StateQueued {
+	if !e.claimRun(adm) {
 		notifyRunObserver(observe, adm, true)
 		return start, nil
 	}
@@ -230,6 +231,14 @@ func (e *Engine) startRunLocked(
 	return start, err
 }
 
+func (e *Engine) claimRun(adm session.Admission) bool {
+	if adm.Existing && (adm.Session.State != session.StateQueued || e.runOwners[adm.Session.ID]) {
+		return false
+	}
+	e.runOwners[adm.Session.ID] = true
+	return true
+}
+
 func (e *Engine) endUnpromotedRun(
 	ctx context.Context, start runStart, cause error,
 ) (runStart, error) {
@@ -239,7 +248,14 @@ func (e *Engine) endUnpromotedRun(
 		start.admission.Session = cur
 	}
 	start.shouldEnd = false
+	delete(e.runOwners, start.admission.Session.ID)
 	return start, errors.Join(runErr, endErr)
+}
+
+func (e *Engine) releaseRunOwner(id string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.runOwners, id)
 }
 
 func (e *Engine) promoteRun(admitted session.Session) (session.Session, error) {
@@ -396,7 +412,7 @@ func (e *Engine) endSessionLocked(
 		return next, errors.Join(commitErr, reclaimErr)
 	}
 	if errors.Is(err, ErrAuditFailed) {
-		err = errors.Join(err, e.reclaimAfterAuditFailure(ctx, id))
+		err = errors.Join(err, reclaimAfterAuditFailure(ctx, id, e.tryRemoveResources))
 	}
 	return cur, errors.Join(commitErr, err)
 }
@@ -442,15 +458,24 @@ func (e *Engine) reclaimRun(
 
 // Interrupt ends a session that has no connected run owner.
 func (e *Engine) Interrupt(ctx context.Context, id string) (session.Session, error) {
-	return e.endSession(ctx, id, jobEnd(EndInterrupted, JobResult{}), nil)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.runOwners[id] {
+		return session.Session{}, ErrHasOwner
+	}
+	if e.sweeps(id) {
+		cur, err := e.load(id)
+		return cur, errors.Join(err, ErrReclaimIncomplete)
+	}
+	return e.endRunLocked(ctx, id, jobEnd(EndInterrupted, JobResult{}), nil)
 }
 
 // An audit outage must not leave the workspace running.
-func (e *Engine) reclaimAfterAuditFailure(ctx context.Context, id string) error {
+func reclaimAfterAuditFailure(ctx context.Context, id string, remove resourceRemover) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	out, err := e.tryRemoveResources(ctx, id)
+	out, err := remove(ctx, id)
 	if out.result != resultDeleted {
 		return errors.Join(out.closeErr, err, ErrReclaimIncomplete)
 	}
