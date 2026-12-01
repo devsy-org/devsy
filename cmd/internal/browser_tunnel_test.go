@@ -43,6 +43,11 @@ func TestNewBrowserTunnelCmd_OpenBrowserFlag(t *testing.T) {
 }
 
 func TestParseInheritedListenerEntry_Errors(t *testing.T) {
+	const (
+		invalidFD = "invalid fd in --inherit-listener"
+		emptyHost = "empty host:port"
+		smallFD   = "must be >= 3"
+	)
 	tests := []struct {
 		name      string
 		entry     string
@@ -61,17 +66,27 @@ func TestParseInheritedListenerEntry_Errors(t *testing.T) {
 		{
 			name:      "negative fd",
 			entry:     "localhost:10800=-1",
-			wantInErr: "must be >= 3",
+			wantInErr: smallFD,
 		},
 		{
 			name:      "stdio fd (must be >= 3)",
 			entry:     "localhost:10800=2",
-			wantInErr: "must be >= 3",
+			wantInErr: smallFD,
 		},
 		{
 			name:      "empty host",
 			entry:     "=3",
-			wantInErr: "empty host:port",
+			wantInErr: emptyHost,
+		},
+		{name: "empty fd", entry: "localhost:10800=", wantInErr: invalidFD},
+		{name: "equals only", entry: "=", wantInErr: emptyHost},
+		{name: "empty host wins over bad fd", entry: "=notanumber", wantInErr: emptyHost},
+		{name: "two equals split at the last, small fd", entry: "a=b=2", wantInErr: smallFD},
+		{name: "two equals, non-numeric last part", entry: "a=3=x", wantInErr: invalidFD},
+		{
+			name:      "trailing separator after a valid-looking pair",
+			entry:     "localhost:10800=3=",
+			wantInErr: invalidFD,
 		},
 	}
 
