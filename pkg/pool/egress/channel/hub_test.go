@@ -32,6 +32,21 @@ func TestHubWaitsForSessionReadiness(t *testing.T) {
 	require.NoError(t, hub.Wait(ctx, "b"))
 }
 
+func TestHubCloseSessionClosesOnlyTheNamedChannel(t *testing.T) {
+	hub, dir := NewHub(nil), shortDir(t)
+	a := openHubChannel(t, hub, "a", filepath.Join(dir, "a.sock"))
+	b := openHubChannel(t, hub, "b", filepath.Join(dir, "b.sock"))
+	require.NoError(t, hub.CloseSession("a"))
+	require.NoError(t, hub.CloseSession("a"))
+	require.ErrorIs(t, hub.Wait(t.Context(), "a"), errSessionNotOpen)
+	_, err := os.Lstat(a.Socket())
+	require.ErrorIs(t, err, os.ErrNotExist)
+	sendHubReady(t, b.Socket(), readyV2)
+	ctx, cancel := context.WithTimeout(t.Context(), waitFor)
+	defer cancel()
+	require.NoError(t, hub.Wait(ctx, "b"))
+}
+
 func TestHubReportsAVersionMismatchAtOnce(t *testing.T) {
 	for name, tt := range map[string]struct {
 		line    string

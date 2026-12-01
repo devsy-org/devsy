@@ -17,15 +17,23 @@ import (
 func (s *EngineSuite) TestRunJobPanicEndsTheSessionAsFailed() {
 	f := s.setupRun()
 	var id string
-	_, err := f.eng.RunWithResult(
+	var states []session.State
+	var callsBeforePanic int
+	_, err := f.eng.RunObserved(
 		s.T().Context(), runKey,
 		func(_ context.Context, sid string) (JobResult, error) {
 			id = sid
+			callsBeforePanic = len(states)
 			panic("job exploded")
+		},
+		func(adm session.Admission, _ bool) {
+			states = append(states, adm.Session.State)
 		},
 	)
 	s.Require().ErrorIs(err, ErrRunPanic)
 	s.NotContains(err.Error(), "job exploded")
+	s.Positive(callsBeforePanic)
+	s.Len(states, callsBeforePanic)
 	got := s.load(id)
 	s.Equal(session.StateDeleted, got.State)
 	s.Equal(string(EndFailed), got.EndReason)

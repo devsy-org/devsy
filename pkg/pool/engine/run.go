@@ -184,6 +184,9 @@ type runStart struct {
 func (e *Engine) startRun(ctx context.Context, key string, opts runOptions) (runStart, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return runStart{}, err
+	}
 	if e.isStopping() {
 		return runStart{}, ErrShuttingDown
 	}
@@ -193,6 +196,7 @@ func (e *Engine) startRun(ctx context.Context, key string, opts runOptions) (run
 func (e *Engine) startRunLocked(
 	ctx context.Context, key string, opts runOptions,
 ) (start runStart, err error) {
+	defer recoverRunPanic(&err)
 	observe := opts.observe
 	adm, err := e.store.Admit(key)
 	if err != nil {
@@ -202,7 +206,6 @@ func (e *Engine) startRunLocked(
 		return runStart{}, ErrForeignPool
 	}
 	start.admission = adm
-	defer recoverRunPanic(&err)
 	if adm.Existing && adm.Session.State != session.StateQueued {
 		notifyRunObserver(observe, adm, true)
 		return start, nil

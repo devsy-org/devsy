@@ -129,6 +129,17 @@ func (h *Hub) Close() error {
 	return errors.Join(errs...)
 }
 
+// CloseSession closes the registered channel for session, if any.
+func (h *Hub) CloseSession(session string) error {
+	h.mu.Lock()
+	ch := h.open[session]
+	h.mu.Unlock()
+	if ch == nil {
+		return nil
+	}
+	return ch.Close()
+}
+
 // Seal prevents new event channels without disturbing existing ones.
 func (h *Hub) Seal() {
 	h.mu.Lock()

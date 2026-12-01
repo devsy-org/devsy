@@ -129,8 +129,14 @@ func (s *runService) serveRun(ctx context.Context, req request, send func(frame)
 		s.followDuplicate(ctx, h, sendExisting(send))
 		return
 	}
-	go s.execute(job, req, h)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.execute(job, req, h)
+	}()
 	h.follow(ctx, send)
+	stopJob()
+	<-done
 }
 
 func (s *runService) execute(ctx context.Context, req request, h *history) {

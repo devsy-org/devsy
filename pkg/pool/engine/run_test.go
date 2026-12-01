@@ -191,6 +191,40 @@ func (s *EngineSuite) TestRunDoesNotReclaimWhenSessionCannotEnd() {
 
 const runPanicCanary = "private panic value"
 
+type panickingAdmitStore struct{ Store }
+
+func (panickingAdmitStore) Admit(string) (session.Admission, error) {
+	panic(runPanicCanary)
+}
+
+func (s *EngineSuite) TestRunRecoversAdmitPanicWithoutStartingSession() {
+	f := s.setupRun()
+	f.eng.store = panickingAdmitStore{Store: s.store}
+	observed := false
+	adm, err := f.eng.RunObserved(s.T().Context(), runKey, unexpectedRunJob,
+		func(session.Admission, bool) { observed = true })
+
+	s.Require().ErrorIs(err, ErrRunPanic)
+	s.NotContains(err.Error(), runPanicCanary)
+	s.Equal(session.Admission{}, adm)
+	s.False(observed)
+	s.Empty(f.channels.log)
+	s.Zero(f.auditor.endWrites)
+	sessions, err := s.store.List()
+	s.Require().NoError(err)
+	s.Empty(sessions)
+	_, err = s.store.LookupKey(runKey)
+	s.ErrorIs(err, session.ErrNotFound)
+
+	s.Require().True(f.eng.mu.TryLock())
+	f.eng.store = s.store
+	f.eng.mu.Unlock()
+	next, err := f.eng.RunWithResult(s.T().Context(), runKey, completedRunJob)
+	s.Require().NoError(err)
+	s.False(next.Existing)
+	s.Equal(session.StateDeleted, next.Session.State)
+}
+
 func (s *EngineSuite) TestRunAdmissionObserverPanic() {
 	f := s.setupRun()
 	ctx, cancel := context.WithCancel(s.T().Context())
@@ -251,11 +285,50 @@ func (s *panickingEndTransition) Transition(
 
 func (s *EngineSuite) TestRunEndTransitionPanicPreservesOutcome() {
 	f := s.setupRun()
-	f.eng.store = &panickingEndTransition{Store: f.eng.store}
-	adm, err := f.eng.RunWithResult(s.T().Context(), runKey, completedRunJob)
+	store := &panickingEndTransition{Store: f.eng.store}
+	f.eng.store = store
+	var states, afterPanic []session.State
+	adm, err := f.eng.RunObserved(s.T().Context(), runKey, completedRunJob,
+		func(adm session.Admission, _ bool) {
+			states = append(states, adm.Session.State)
+			if store.panicked {
+				afterPanic = append(afterPanic, adm.Session.State)
+			}
+		})
 	s.Require().ErrorIs(err, ErrRunPanic)
 	s.NotContains(err.Error(), runPanicCanary)
+	s.True(store.panicked)
+	s.Contains(states, session.StateBusy)
+	s.Empty(afterPanic)
 	s.Equal(session.StateDeleted, adm.Session.State)
+	s.checkCompletedReplay(f, adm.Session.ID)
+}
+
+type panickingEndReload struct{ panickingEndTransition }
+
+func (s *panickingEndReload) Load(id string) (session.Session, error) {
+	if s.panicked {
+		s.panicked = false
+		panic(runPanicCanary)
+	}
+	return s.Store.Load(id)
+}
+
+func (s *EngineSuite) TestRunRecoversPanicWhileReloadingEnd() {
+	f := s.setupRun()
+	f.eng.store = &panickingEndReload{panickingEndTransition{Store: f.eng.store}}
+
+	adm, err := f.eng.RunWithResult(s.T().Context(), runKey, completedRunJob)
+
+	s.Require().ErrorIs(err, ErrRunPanic)
+	s.NotContains(err.Error(), runPanicCanary)
+	s.Equal(session.StateBusy, adm.Session.State)
+	cur := s.load(adm.Session.ID)
+	s.Equal(session.StateBusy, cur.State)
+	s.Equal(string(EndCompleted), cur.EndReason)
+	s.Zero(cur.Attempts)
+	s.Require().True(f.eng.mu.TryLock())
+	f.eng.mu.Unlock()
 	s.checkCompletedReplay(f, adm.Session.ID)
 }
 
@@ -300,6 +373,34 @@ func (s *EngineSuite) TestRunReclaimPanicPreservesOutcome() {
 type failingReclaimBookkeeping struct {
 	Store
 	failCount bool
+}
+
+type panickingReclaimBookkeeping struct{ Store }
+
+func (s panickingReclaimBookkeeping) Transition(
+	id string, from, to session.State, reason string,
+) (session.Session, error) {
+	if to == session.StateDeleted {
+		panic(runPanicCanary)
+	}
+	return s.Store.Transition(id, from, to, reason)
+}
+
+func (s *EngineSuite) TestRunRecoversPanicWhileSettlingReclaim() {
+	f := s.setupRun()
+	f.eng.store = panickingReclaimBookkeeping{Store: f.eng.store}
+
+	adm, err := f.eng.RunWithResult(s.T().Context(), runKey, completedRunJob)
+
+	s.Require().ErrorIs(err, ErrRunPanic)
+	s.ErrorIs(err, ErrReclaimIncomplete)
+	s.NotContains(err.Error(), runPanicCanary)
+	s.Equal(session.StateReclaiming, adm.Session.State)
+	cur := s.load(adm.Session.ID)
+	s.Equal(session.StateReclaiming, cur.State)
+	s.Equal(1, cur.Attempts)
+	s.Empty(f.provider.Snapshot())
+	s.checkCompletedReplay(f, adm.Session.ID)
 }
 
 func (s failingReclaimBookkeeping) CountReclaimAttempt(id string) (session.Session, error) {
@@ -691,6 +792,33 @@ func (s *EngineSuite) TestStartRunEndsFailedPromotionBeforeReturning() {
 	s.Equal([]string{stepReclaim}, f.channels.log)
 }
 
+func (s *EngineSuite) TestRunCanceledWhileWaitingForEngineLockDoesNotAdmit() {
+	f := s.setupRun()
+	ctx, cancel := context.WithCancel(s.T().Context())
+	defer cancel()
+	entered := make(chan struct{})
+	done := make(chan error, 1)
+	f.eng.mu.Lock()
+	go func() {
+		close(entered)
+		_, err := f.eng.RunWithResult(ctx, runKey, unexpectedRunJob)
+		done <- err
+	}()
+	<-entered
+	cancel()
+	f.eng.mu.Unlock()
+
+	select {
+	case err := <-done:
+		s.Require().ErrorIs(err, context.Canceled)
+	case <-time.After(time.Second):
+		s.Require().FailNow("canceled run did not return")
+	}
+	_, err := s.store.LookupKey(runKey)
+	s.ErrorIs(err, session.ErrNotFound)
+	s.Empty(f.channels.log)
+}
+
 func (s *EngineSuite) TestRunCanceledBeforePromotionEndsFreshAdmission() {
 	f := s.setupRun()
 	adm := s.runCanceledBeforePromotion(f)
@@ -738,11 +866,15 @@ func (s *EngineSuite) runCanceledBeforePromotion(f runFixture) session.Admission
 	f.eng.provider = f.provider.Fake
 	defer func() { f.eng.provider = f.provider }()
 	ctx, cancel := context.WithCancel(s.T().Context())
-	cancel()
+	defer cancel()
 	jobCalled := false
-	adm, err := f.eng.Run(ctx, runKey, func(context.Context, string) error {
+	adm, err := f.eng.RunObserved(ctx, runKey, func(context.Context, string) (JobResult, error) {
 		jobCalled = true
-		return nil
+		return JobResult{}, nil
+	}, func(_ session.Admission, accepted bool) {
+		if accepted {
+			cancel()
+		}
 	})
 	s.Require().ErrorIs(err, context.Canceled)
 	s.False(jobCalled)

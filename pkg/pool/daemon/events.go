@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"sync"
 
 	"github.com/devsy-org/devsy-signals/envelope"
 	"github.com/devsy-org/devsy/pkg/pool/audit"
@@ -28,22 +29,34 @@ func (c eventChannels) Open(s session.Session) (engine.SessionChannel, error) {
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	sink := &recordingSink{Recorder: recorder, stop: stop, done: make(chan error, 1)}
+	go func() { sink.done <- recorder.Run(ctx) }()
+	opened := false
+	defer func() {
+		if !opened {
+			defer func() { _ = sink.Close() }()
+			_ = c.CloseSession(s.ID)
+		}
+	}()
 	ch, err := c.backend.OpenEventsChannel(c.Hub, s.Pool, s.ID, sink)
 	if err != nil {
-		stop()
 		return nil, err
 	}
-	go func() { sink.done <- recorder.Run(ctx) }()
+	opened = true
 	return ch, nil
 }
 
 type recordingSink struct {
 	*events.Recorder
-	stop context.CancelFunc
-	done chan error
+	stop     context.CancelFunc
+	done     chan error
+	once     sync.Once
+	closeErr error
 }
 
 func (s *recordingSink) Close() error {
-	s.stop()
-	return <-s.done
+	s.once.Do(func() {
+		s.stop()
+		s.closeErr = <-s.done
+	})
+	return s.closeErr
 }

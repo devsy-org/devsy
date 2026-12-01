@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -165,6 +167,79 @@ func TestExecuteRecoversPanickingRunner(t *testing.T) {
 		})
 		require.Equal(t, []frame{internalFrame()}, frames)
 	}
+}
+
+type blockedRunner struct {
+	active  atomic.Int32
+	release chan struct{}
+}
+
+func (r *blockedRunner) Run(
+	context.Context, request, engine.RunObserver,
+) (session.Admission, provider.ExecResult, error) {
+	r.active.Add(1)
+	defer r.active.Add(-1)
+	<-r.release
+	return session.Admission{}, provider.ExecResult{}, context.Canceled
+}
+
+func TestDisconnectedRunOwnerHoldsConnectionSlotUntilWorkerExits(t *testing.T) {
+	f := newFixture(t)
+	lock, err := f.layout.Lock()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, lock.Release()) })
+	store, err := session.OpenStore(f.layout.SessionsDir(), testPool, lock,
+		session.Limits{MaxConcurrent: 1})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+
+	synctest.Test(t, func(t *testing.T) {
+		r := &blockedRunner{release: make(chan struct{})}
+		defer close(r.release)
+		svc := &runService{store: store, run: r}
+		slots := make(connectionSlots, maxConnections)
+		for i := range maxConnections {
+			peer := dispatchRunOwner(t, slots, svc, i)
+			synctest.Wait()
+			require.NoError(t, peer.Close())
+			synctest.Wait()
+			require.Len(t, slots, i+1, "canceled owner released its slot before its worker exited")
+			require.EqualValues(t, i+1, r.active.Load())
+		}
+
+		overflow := dispatchRunOwner(t, slots, svc, maxConnections)
+		synctest.Wait()
+		_, err := overflow.Read(make([]byte, 1))
+		require.ErrorIs(t, err, io.EOF)
+		require.EqualValues(t, maxConnections, r.active.Load())
+
+		r.release <- struct{}{}
+		synctest.Wait()
+		require.Len(t, slots, maxConnections-1)
+		next := dispatchRunOwner(t, slots, svc, maxConnections+1)
+		synctest.Wait()
+		require.EqualValues(t, maxConnections, r.active.Load())
+		require.NoError(t, next.Close())
+	})
+}
+
+func dispatchRunOwner(t *testing.T, slots connectionSlots, svc *runService, i int) net.Conn {
+	t.Helper()
+	conn, peer := net.Pipe()
+	t.Cleanup(func() { _ = peer.Close() })
+	req := request{
+		RequestID: fmt.Sprintf("owner-%d", i),
+		Agent:     agentCommand{Argv: []string{testAgent}},
+	}
+	slots.dispatch(
+		t.Context(),
+		conn,
+		nil,
+		func(ctx context.Context, conn net.Conn, _ *engine.Engine) {
+			svc.serve(ctx, req, wirePeer{input: conn, send: func(frame) error { return nil }})
+		},
+	)
+	return peer
 }
 
 type deadlineBackend struct{ Backend }
