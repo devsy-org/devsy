@@ -278,9 +278,14 @@ func runError(err error) frame {
 		return invalidFrame("invalid request or missing session")
 	case errors.As(err, &refusal):
 		return invalidFrame("workspace configuration refused by spawn policy")
-	case errors.Is(err, provider.ErrPolicyFailed), errors.Is(err, provider.ErrEnforcerUnavailable),
-		errors.Is(err, provider.ErrEgressUnsupported):
+	case isEnforcementError(err):
 		f.Code, f.Message = "enforcement_failed", "pool cannot enforce workspace egress"
 	}
 	return f
+}
+
+func isEnforcementError(err error) bool {
+	return errors.Is(err, provider.ErrPolicyFailed) ||
+		errors.Is(err, provider.ErrEnforcerUnavailable) ||
+		errors.Is(err, provider.ErrEgressUnsupported)
 }
