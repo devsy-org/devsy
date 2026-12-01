@@ -18,7 +18,7 @@ type Stream struct {
 	secrets       []byteSpan
 	keepPlain     bool
 	plain         *plainRecord
-	authorization authorizationFolds
+	authorization authorizationFold
 	lastCR        bool
 }
 
@@ -107,7 +107,7 @@ func (s *Stream) Flush() string {
 	s.search = nil
 	s.offset, s.lineStart = 0, 0
 	s.secrets = nil
-	s.authorization, s.lastCR = authorizationFolds{}, false
+	s.authorization, s.lastCR = noAuthorizationFold, false
 	return output.String()
 }
 
@@ -163,12 +163,9 @@ func (s *Stream) writePlain(text string, delimiter byte, output *strings.Builder
 	}
 	s.plain.emit(output, s.plain.end, s.base.Mask())
 	output.WriteByte(delimiter)
-	s.authorization, s.lastCR = authorizationFolds{}, delimiter == '\r'
+	s.authorization, s.lastCR = noAuthorizationFold, delimiter == '\r'
 	if s.plain.suppressed {
-		s.authorization = authorizationFolds{
-			expanded: emptyAuthorizationFold,
-			legacy:   emptyAuthorizationFold,
-		}
+		s.authorization = emptyAuthorizationFold
 	}
 	s.plain = nil
 	s.search = nil

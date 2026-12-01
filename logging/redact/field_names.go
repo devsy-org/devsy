@@ -1,17 +1,14 @@
 package redact
 
 import (
-	"regexp"
+	"bytes"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
-const (
-	authMarker        = "AUTH"
-	memberQuotedValue = `(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*')`
-)
+const authMarker = "AUTH"
 
 var credentialFields = []string{
 	"Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie", "Cookie2", "Set-Cookie2",
@@ -27,7 +24,6 @@ var (
 	fieldSeparators = strings.NewReplacer("-", "", "_", "", ".", "")
 	fieldCase       = strings.NewReplacer("\u017f", "S", "\u212a", "K", "\ufffd", "")
 	textMarkers     = credentialTextMarkers()
-	quotedValue     = regexp.MustCompile(`^` + memberQuotedValue)
 )
 
 func credentialTextMarkers() []string {
@@ -57,6 +53,9 @@ func credentialTextName(name string) bool {
 	if len(name) < len(authMarker) {
 		return false
 	}
+	if asciiFieldName(name) {
+		return asciiCredentialName(name)
+	}
 	// Keep the two non-ASCII folds that the old case-insensitive patterns accepted.
 	if !utf8.ValidString(name) {
 		name = strings.ToValidUTF8(name, "")
@@ -65,13 +64,70 @@ func credentialTextName(name string) bool {
 		name = fieldCase.Replace(name)
 	}
 	name = strings.ToUpper(name)
-	joined := fieldSeparators.Replace(name)
+	return hasTextMarker([]byte(fieldSeparators.Replace(name))) || hasAuthComponent(name)
+}
+
+func asciiFieldName(name string) bool {
+	for i := range len(name) {
+		if name[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiCredentialName(name string) bool {
+	var buf [128]byte
+	n, component := 0, 0
+	for i := range len(name) {
+		c := name[i]
+		if fieldSeparator(rune(c)) {
+			if equalAuth(name[component:i]) {
+				return true
+			}
+			component = i + 1
+			continue
+		}
+		buf[n] = upperASCII(c)
+		n++
+		if n == len(buf) {
+			if hasTextMarker(buf[:]) {
+				return true
+			}
+			n = copy(buf[:], buf[n-longestTextMarker+1:])
+		}
+	}
+	return hasTextMarker(buf[:n]) || equalAuth(name[component:])
+}
+
+func equalAuth(component string) bool {
+	return len(component) == len(authMarker) && strings.EqualFold(component, authMarker)
+}
+
+func upperASCII(c byte) byte {
+	if c >= 'a' && c <= 'z' {
+		return c - ('a' - 'A')
+	}
+	return c
+}
+
+var longestTextMarker = maxTextMarkerLength()
+
+func maxTextMarkerLength() int {
+	longest := 0
 	for _, marker := range textMarkers {
-		if strings.Contains(joined, marker) {
+		longest = max(longest, len(marker))
+	}
+	return longest
+}
+
+func hasTextMarker(joined []byte) bool {
+	for _, marker := range textMarkers {
+		if bytes.Contains(joined, []byte(marker)) {
 			return true
 		}
 	}
-	return hasAuthComponent(name)
+	return false
 }
 
 func hasAuthComponent(name string) bool {
@@ -98,50 +154,117 @@ func decodedCredentialName(key string) bool {
 	return fieldNameStart(key, false) == 0 && credentialTextName(key)
 }
 
-// Scan from delimiters so an identifier or a backslash run is never retried at every byte.
-func fieldStarts(text string, quoted bool) [][]int {
-	var matches [][]int
-	for from := 0; from < len(text); {
-		i := strings.IndexAny(text[from:], ":=")
-		if i < 0 {
-			break
+func credentialBefore(text string, at int) fieldLabel {
+	end := len(strings.TrimRight(text[:at], " \t"))
+	nameEnd := fieldQuoteStart(text, end)
+	start := fieldNameStart(text[:nameEnd], true)
+	name := text[start:nameEnd]
+	member := nameEnd != end
+	if member {
+		open := fieldQuoteStart(text, start)
+		if open == start {
+			return fieldLabel{start: -1, exact: -1}
 		}
-		at := from + i
-		labelEnd := len(strings.TrimRight(text[:at], " \t"))
-		if labelEnd <= from || (fieldQuoteStart(text, labelEnd) != labelEnd) != quoted {
-			from = at + 1
-			continue
+		return fieldLabel{
+			start:  credentialStart(name, open),
+			exact:  literalFieldStart(name, open),
+			member: true,
 		}
-		start, _ := credentialBefore(text, at)
-		if start < from {
-			from = at + 1
-			continue
-		}
-		value := skipFieldSpace(text, at+1)
-		end := framedFieldEnd(text, value, quoted)
-		matches = append(matches, []int{start, end, start, value})
-		from = end
 	}
-	return matches
+	return fieldLabel{
+		start: credentialStart(name, start),
+		exact: headerSuffixStart(text[:end], start),
+	}
 }
 
-func credentialBefore(text string, at int) (int, bool) {
-	end := len(strings.TrimRight(text[:at], " \t"))
-	if end == 0 {
-		return -1, false
+type fieldLabel struct {
+	start, exact int
+	member       bool
+}
+
+func credentialStart(name string, start int) int {
+	if credentialTextName(decodeFieldName(name)) {
+		return start
 	}
-	nameEnd := fieldQuoteStart(text, end)
-	nameText := text[:nameEnd]
-	start := fieldNameStart(nameText, true)
-	member := nameEnd != end
-	open := fieldQuoteStart(text, start)
-	if (member && open == start) || !credentialTextName(decodeFieldName(nameText[start:])) {
-		return -1, false
+	return -1
+}
+
+func literalFieldStart(name string, start int) int {
+	if len(name) < shortestLiteralField || len(name) > longestLiteralField {
+		return -1
 	}
-	if member {
-		return open, true
+	for _, field := range credentialFields {
+		if strings.EqualFold(name, field) {
+			return start
+		}
 	}
-	return start, false
+	return -1
+}
+
+func headerSuffixStart(text string, start int) int {
+	if len(text)-start < shortestLiteralField || !literalFieldEnd(text[len(text)-1]) {
+		return -1
+	}
+	for at := max(start, len(text)-longestLiteralField); at <= len(text)-shortestLiteralField; at++ {
+		if fieldWordBoundary(text, at) && literalFieldStart(text[at:], at) >= 0 {
+			return at
+		}
+	}
+	return -1
+}
+
+var shortestLiteralField, longestLiteralField = literalFieldWidths()
+
+func literalFieldWidths() (int, int) {
+	shortest, longest := len(credentialFields[0]), 0
+	for _, field := range credentialFields {
+		foldedWidth := 0
+		for _, r := range field {
+			foldedWidth += maxFoldWidth(r)
+		}
+		shortest = min(shortest, len(field))
+		longest = max(longest, foldedWidth)
+	}
+	return shortest, longest
+}
+
+func maxFoldWidth(r rune) int {
+	width := utf8.RuneLen(r)
+	for fold := unicode.SimpleFold(r); fold != r; fold = unicode.SimpleFold(fold) {
+		width = max(width, utf8.RuneLen(fold))
+	}
+	return width
+}
+
+func literalFieldEnd(c byte) bool {
+	return literalFieldEnds[c]
+}
+
+var literalFieldEnds = fieldEndBytes()
+
+func fieldEndBytes() [256]bool {
+	var ends [256]bool
+	for _, field := range credentialFields {
+		last, _ := utf8.DecodeLastRuneInString(field)
+		for folded := last; ; {
+			var encoded [utf8.UTFMax]byte
+			size := utf8.EncodeRune(encoded[:], folded)
+			ends[encoded[size-1]] = true
+			folded = unicode.SimpleFold(folded)
+			if folded == last {
+				break
+			}
+		}
+	}
+	return ends
+}
+
+func fieldWordBoundary(text string, at int) bool {
+	return (at > 0 && asciiWord(text[at-1])) != asciiWord(text[at])
+}
+
+func asciiWord(b byte) bool {
+	return b|32 >= 'a' && b|32 <= 'z' || b >= '0' && b <= '9' || b == '_'
 }
 
 func fieldQuoteStart(text string, end int) int {
@@ -218,12 +341,27 @@ func skipFieldSpace(text string, at int) int {
 	return len(text) - len(strings.TrimLeft(text[at:], " \t"))
 }
 
-func framedFieldEnd(text string, start int, quoted bool) int {
-	if !quoted || start == len(text) || (text[start] != '"' && text[start] != '\'') {
+func quotedEnd(text string, start int) int {
+	if start == len(text) || !fieldValueQuote(text[start]) {
 		return start
 	}
-	if match := quotedValue.FindStringIndex(text[start:]); match != nil {
-		return start + match[1]
+	quote := text[start]
+	for i := start + 1; i < len(text); i++ {
+		switch text[i] {
+		case quote:
+			return i + 1
+		case '\\':
+			i++
+			if atLineEnd(text, i) {
+				return start
+			}
+		case '\r', '\n':
+			return start
+		}
 	}
 	return start
+}
+
+func fieldValueQuote(c byte) bool {
+	return c == '"' || c == '\''
 }
