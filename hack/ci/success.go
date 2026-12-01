@@ -16,6 +16,7 @@ const (
 	defaultNeedsEnv = "NEEDS_JSON"
 	changesJob      = "changes"
 	goOutput        = "go"
+	maskScanJob     = "mask-scan"
 	modeOutput      = "mode"
 	resultSuccess   = "success"
 	resultSkipped   = "skipped"
@@ -165,6 +166,10 @@ func jobProblem(job string, res neededJob, alwaysRun, skipAllowed bool) string {
 func skippedAllowed(job string, needs map[string]neededJob, alwaysRun bool) bool {
 	if alwaysRun {
 		return false
+	}
+	// Mask Scan only runs on pull requests, so every push to main skips it.
+	if job == maskScanJob {
+		return true
 	}
 	changes, ok := needs[changesJob]
 	if !ok || changes.Result != resultSuccess {

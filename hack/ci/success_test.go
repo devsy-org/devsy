@@ -291,6 +291,16 @@ func (s *successSuite) TestPerDomainSkipsRequireExactFalseOutput() {
 	})
 }
 
+func (s *successSuite) TestMaskScanSkipIsAllowedOnPushButFailureIsNot() {
+	skipped := needsObject(entry("changes", goTrue), entry("mask-scan", skippedJob))
+	s.Zero(s.runSuccess(skipped).code)
+
+	failed := needsObject(entry("changes", goTrue), entry("mask-scan", failedJob))
+	res := s.runSuccess(failed)
+	s.Equal(1, res.code)
+	s.Contains(res.stdout, "::error::mask-scan ended with result=failure\n")
+}
+
 func (s *successSuite) TestPoolDockerFailureFailsEvenWithoutPoolChanges() {
 	const changes = `{"result":"success","outputs":{"go":"true","pool_docker":"false"}}`
 	res := s.runSuccess(needsObject(entry("changes", changes), entry("pool-docker", failedJob)))
