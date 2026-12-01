@@ -7,6 +7,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/devsy-org/devsy/pkg/flags/names"
@@ -25,90 +26,143 @@ func TestPrepareInheritedListenersEmpty(t *testing.T) {
 	}
 }
 
-func TestPrepareInheritedListenersSingle(t *testing.T) {
+// listenerPlan is a set of port specs plus the loopback addresses they bind.
+type listenerPlan struct {
+	specs []string
+	addrs []string
+}
+
+const listenerSetupAttempts = 5
+
+// prepareOnFreePorts retries only when another process took a probed port
+// between the probe and the bind.
+func prepareOnFreePorts(
+	t *testing.T,
+	plan func(*testing.T) listenerPlan,
+) (inheritedListenerSetup, listenerPlan) {
+	t.Helper()
+	for range listenerSetupAttempts {
+		chosen := plan(t)
+		setup, err := prepareInheritedListeners(chosen.specs)
+		if err == nil {
+			t.Cleanup(setup.Cleanup)
+			return setup, chosen
+		}
+		require.ErrorIs(t, err, syscall.EADDRINUSE)
+	}
+	t.Fatal("could not bind probed loopback ports")
+	return inheritedListenerSetup{}, listenerPlan{}
+}
+
+func singlePlan(t *testing.T) listenerPlan {
 	addr := reserveLoopbackAddr(t)
-	setup, err := prepareInheritedListeners([]string{addr + ":80"})
-	require.NoError(t, err)
-	t.Cleanup(setup.Cleanup)
-	require.Len(t, setup.Files, 1)
-	require.Equal(t, []string{names.Flag(names.InheritListener), addr + "=3"}, setup.Args)
-	assertListenerOccupied(t, addr)
-	setup.Cleanup()
-	_, err = setup.Files[0].Stat()
-	require.Error(t, err)
-	assertListenerAvailable(t, addr)
+	return listenerPlan{specs: []string{addr + ":80"}, addrs: []string{addr}}
 }
 
-func TestPrepareInheritedListenersOrder(t *testing.T) {
+func twoPlan(t *testing.T) listenerPlan {
 	first := reserveLoopbackAddr(t)
 	second := reserveLoopbackAddr(t)
 	for second == first {
 		second = reserveLoopbackAddr(t)
 	}
-	setup, err := prepareInheritedListeners([]string{first + ":80", second + ":81"})
-	require.NoError(t, err)
-	t.Cleanup(setup.Cleanup)
-	require.Len(t, setup.Files, 2)
-	require.Equal(t, []string{
-		names.Flag(names.InheritListener), first + "=3",
-		names.Flag(names.InheritListener), second + "=4",
-	}, setup.Args)
-	assertFilesMatchListenerAddresses(t, setup, []string{first, second})
+	return listenerPlan{
+		specs: []string{first + ":80", second + ":81"},
+		addrs: []string{first, second},
+	}
 }
 
-func TestPrepareInheritedListenersCleanupReleasesEveryListener(t *testing.T) {
-	first := reserveLoopbackAddr(t)
-	second := reserveLoopbackAddr(t)
-	for second == first {
-		second = reserveLoopbackAddr(t)
-	}
-	setup, err := prepareInheritedListeners([]string{first + ":80", second + ":81"})
-	require.NoError(t, err)
-	t.Cleanup(setup.Cleanup)
-	setup.Cleanup()
-	for _, file := range setup.Files {
-		_, statErr := file.Stat()
-		require.Error(t, statErr)
-	}
-	assertListenerAvailable(t, first)
-	assertListenerAvailable(t, second)
-}
-
-func TestPrepareInheritedListenersRange(t *testing.T) {
+func rangePlan(t *testing.T) listenerPlan {
 	first, second := reserveAdjacentListenerAddrs(t)
 	_, firstPort, err := net.SplitHostPort(first)
 	require.NoError(t, err)
 	_, secondPort, err := net.SplitHostPort(second)
 	require.NoError(t, err)
 	spec := fmt.Sprintf("127.0.0.1:%s-%s:80-81", firstPort, secondPort)
-	mappings, err := nat.ParsePortSpec(spec)
+	return listenerPlan{specs: []string{spec}, addrs: []string{first, second}}
+}
+
+func defaultHostPlan(t *testing.T) listenerPlan {
+	_, port, err := net.SplitHostPort(reserveLoopbackAddr(t))
 	require.NoError(t, err)
-	require.Len(t, mappings, 2)
-	require.Equal(t, firstPort, mappings[0].Binding.HostPort)
-	require.Equal(t, secondPort, mappings[1].Binding.HostPort)
-	setup, err := prepareInheritedListeners([]string{spec})
+	return listenerPlan{specs: []string{port}}
+}
+
+func TestPrepareOnFreePortsRetriesWhenAProbedPortIsTaken(t *testing.T) {
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	t.Cleanup(setup.Cleanup)
+	t.Cleanup(func() { _ = taken.Close() })
+	attempts := 0
+	setup, plan := prepareOnFreePorts(t, func(t *testing.T) listenerPlan {
+		attempts++
+		if attempts == 1 {
+			return listenerPlan{specs: []string{taken.Addr().String() + ":80"}}
+		}
+		return singlePlan(t)
+	})
+	require.Equal(t, 2, attempts)
+	require.Len(t, setup.Files, 1)
+	require.Equal(t, []string{names.Flag(names.InheritListener), plan.addrs[0] + "=3"}, setup.Args)
+}
+
+func TestPrepareInheritedListenersSingle(t *testing.T) {
+	setup, plan := prepareOnFreePorts(t, singlePlan)
+	addr := plan.addrs[0]
+	require.Len(t, setup.Files, 1)
+	require.Equal(t, []string{names.Flag(names.InheritListener), addr + "=3"}, setup.Args)
+	assertListenerOccupied(t, addr)
+	setup.Cleanup()
+	_, err := setup.Files[0].Stat()
+	require.Error(t, err)
+	assertListenerAvailable(t, addr)
+}
+
+func TestPrepareInheritedListenersOrder(t *testing.T) {
+	setup, plan := prepareOnFreePorts(t, twoPlan)
 	require.Len(t, setup.Files, 2)
 	require.Equal(t, []string{
-		names.Flag(names.InheritListener), first + "=3",
-		names.Flag(names.InheritListener), second + "=4",
+		names.Flag(names.InheritListener), plan.addrs[0] + "=3",
+		names.Flag(names.InheritListener), plan.addrs[1] + "=4",
 	}, setup.Args)
-	assertFilesMatchListenerAddresses(t, setup, []string{first, second})
+	assertFilesMatchListenerAddresses(t, setup, plan.addrs)
+}
+
+func TestPrepareInheritedListenersCleanupReleasesEveryListener(t *testing.T) {
+	setup, plan := prepareOnFreePorts(t, twoPlan)
+	setup.Cleanup()
+	for _, file := range setup.Files {
+		_, statErr := file.Stat()
+		require.Error(t, statErr)
+	}
+	assertListenerAvailable(t, plan.addrs[0])
+	assertListenerAvailable(t, plan.addrs[1])
+}
+
+func TestPrepareInheritedListenersRange(t *testing.T) {
+	setup, plan := prepareOnFreePorts(t, rangePlan)
+	mappings, err := nat.ParsePortSpec(plan.specs[0])
+	require.NoError(t, err)
+	require.Len(t, mappings, 2)
+	for i, addr := range plan.addrs {
+		_, port, splitErr := net.SplitHostPort(addr)
+		require.NoError(t, splitErr)
+		require.Equal(t, port, mappings[i].Binding.HostPort)
+	}
+	require.Len(t, setup.Files, 2)
+	require.Equal(t, []string{
+		names.Flag(names.InheritListener), plan.addrs[0] + "=3",
+		names.Flag(names.InheritListener), plan.addrs[1] + "=4",
+	}, setup.Args)
+	assertFilesMatchListenerAddresses(t, setup, plan.addrs)
 }
 
 func TestPrepareInheritedListenersDefaultHostAndPort(t *testing.T) {
-	addr := reserveLoopbackAddr(t)
-	_, port, err := net.SplitHostPort(addr)
-	require.NoError(t, err)
+	setup, plan := prepareOnFreePorts(t, defaultHostPlan)
+	port := plan.specs[0]
 	mappings, err := nat.ParsePortSpec(port)
 	require.NoError(t, err)
 	require.Len(t, mappings, 1)
 	require.Empty(t, mappings[0].Binding.HostIP)
 	require.Empty(t, mappings[0].Binding.HostPort)
-	setup, err := prepareInheritedListeners([]string{port})
-	require.NoError(t, err)
-	t.Cleanup(setup.Cleanup)
 	require.Len(t, setup.Files, 1)
 	require.Equal(
 		t,
