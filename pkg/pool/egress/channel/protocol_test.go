@@ -21,6 +21,8 @@ const (
 
 	readyWithoutVersion = `{"t":"ready"}`
 	readyWrongVersion   = `{"t":"ready","proto":3,"healthy":true}`
+	readySpacedVersion  = `{"t": "ready","proto":1}`
+	readyDuplicateProto = `{"t":"ready","proto":1,"proto":1}`
 )
 
 type ProtocolSuite struct {
@@ -102,6 +104,50 @@ func (s *ProtocolSuite) TestDecodeAcceptsALineWithoutItsNewline() {
 	s.NoError(err)
 }
 
+func (s *ProtocolSuite) TestDecodeRejectsExtraWhitespace() {
+	for _, raw := range []string{readyV2 + "\n\n", readyV2 + "\r\n", readyV2 + " ", " " + readyV2} {
+		ev, err := Decode([]byte(raw))
+		s.Equal(Event{}, ev, raw)
+		s.Same(errInvalid, err, raw)
+	}
+}
+
+func (s *ProtocolSuite) TestDecodeRejectsMaxLengthPaddedJSON() {
+	raw := readyV2 + strings.Repeat(" ", MaxLine-len(readyV2))
+	s.Len(raw, MaxLine)
+	ev, err := Decode([]byte(raw))
+	s.Equal(Event{}, ev)
+	s.Same(errInvalid, err)
+}
+
+func (s *ProtocolSuite) TestDecodeRefusalsReturnZeroAndFixedError() {
+	for name, raw := range map[string]string{
+		"empty":                "",
+		"only a newline":       "\n",
+		"over max length":      `{"t":"deny","host":"` + strings.Repeat("a", MaxLine) + `"}`,
+		"decode failure":       `{"t":`,
+		"trailing value":       readyV2 + ` {}`,
+		"unknown kind":         `{"t":"nope"}`,
+		"bad deny":             `{"t":"deny",` + okHost + `,"port":443,"reason":"invalid"}`,
+		"allow reordered":      `{"t":"allow","port":443,` + okHost + `,"seq":1}`,
+		"allow escaped host":   `{"t":"allow","host":"a\u002eexample.com","port":443,"seq":1}`,
+		"deny spaced":          `{"t": "deny",` + okHost + `,"port":443,"reason":"not_allowed"}`,
+		"deny cased key":       `{"t":"deny","HOST":"a.example.com","port":443,"reason":"not_allowed"}`,
+		"ack duplicate key":    `{"t":"ack","seq":1,"seq":1,"verdict":"accept"}`,
+		"ack reordered":        `{"t":"ack","verdict":"accept","seq":1}`,
+		"ready trailing space": readyV2 + " ",
+		"decimal seq":          `{"t":"ack","seq":1.0,"verdict":"accept"}`,
+		"exponent seq":         `{"t":"ack","seq":1e0,"verdict":"accept"}`,
+		"leading zero seq":     `{"t":"ack","seq":01,"verdict":"accept"}`,
+		"decimal port":         `{"t":"allow",` + okHost + `,"port":443.0,"seq":1}`,
+	} {
+		ev, err := Decode([]byte(raw))
+		s.Equal(Event{}, ev, name)
+		s.Require().Same(errInvalid, err, name)
+		s.Equal("invalid egress event", err.Error(), name)
+	}
+}
+
 func (s *ProtocolSuite) TestDecodeRefusesAnythingElse() {
 	long := strings.Repeat("a", MaxLine)
 	for name, raw := range map[string]string{
@@ -121,7 +167,7 @@ func (s *ProtocolSuite) TestDecodeRefusesAnythingElse() {
 		"cased key":            `{"T":"ready","proto":1}`,
 		"cased field":          `{"t":"allow","HOST":"a.example.com","port":443,"seq":1}`,
 		"reordered fields":     `{"t":"allow","port":443,"host":"a.example.com","seq":1}`,
-		"spaced":               `{"t": "ready","proto":1}`,
+		"spaced":               readySpacedVersion,
 		"escaped letter":       `{"t":"rea\u0064y","proto":1}`,
 		"explicit zero rule":   `{"t":"allow","host":"a.example.com","port":443,"rule":null,"seq":1}`,
 		"false flag":           `{"t":"allow","host":"a.example.com","port":443,"redacted":false,"seq":1}`,
@@ -208,7 +254,8 @@ func (s *ProtocolSuite) TestReadyForAnotherVersionIsAMismatch() {
 		readyWrongVersion,
 		`{"t":"ready","proto":18446744073709551615}`,
 	} {
-		_, err := Decode([]byte(raw))
+		ev, err := Decode([]byte(raw))
+		s.Equal(Event{}, ev, raw)
 		s.ErrorIs(err, errVersion, raw)
 		s.ErrorIs(err, errInvalid, raw)
 		s.Equal("invalid egress event", err.Error(), raw)
@@ -237,14 +284,31 @@ func (s *ProtocolSuite) TestMismatchCarriesTheSidecarVersion() {
 func (s *ProtocolSuite) TestOnlyACanonicalReadyCanBeAMismatch() {
 	for _, raw := range []string{
 		`{"t":"ready","proto":0}`,
-		`{"t":"ready","proto":1,"proto":1}`,
-		`{"t": "ready","proto":1}`,
+		readyDuplicateProto,
+		readySpacedVersion,
 		`{"t":"ready","proto":1,"extra":1}`,
 		`{"t":"ready","port":443,"proto":1}`,
 		`{"T":"ready","proto":1}`,
 		readyV2,
 	} {
 		_, err := Decode([]byte(raw))
+		s.NotErrorIs(err, errVersion, raw)
+	}
+}
+
+func (s *ProtocolSuite) TestNonCanonicalMismatchReturnsOnlyInvalid() {
+	for _, raw := range []string{
+		readySpacedVersion,
+		readyDuplicateProto,
+		`{"proto":1,"t":"ready"}`,
+		`{"t":"rea\u0064y","proto":1}`,
+		readyV1 + " ",
+		readyV1 + "\n\n",
+	} {
+		ev, err := Decode([]byte(raw))
+		s.Equal(Event{}, ev, raw)
+		s.Same(errInvalid, err, raw)
+		s.ErrorIs(err, errInvalid, raw)
 		s.NotErrorIs(err, errVersion, raw)
 	}
 }
@@ -256,7 +320,7 @@ func (s *ProtocolSuite) TestReadyVersionFieldIsStrict() {
 		`{"t":"ready","proto":0}`,
 		`{"t":"ready","proto":null}`,
 		`{"t":"ready","proto":"1"}`,
-		`{"t":"ready","proto":1,"proto":1}`,
+		readyDuplicateProto,
 		`{"t":"ack","seq":1,"verdict":"accept","proto":1}`,
 		`{"t":"allow",` + okHost + `,"port":443,"seq":1,"proto":1}`,
 		denyHdr + `,"proto":1}`,
@@ -298,6 +362,15 @@ func (s *ProtocolSuite) TestTheWorstCaseLineFits() {
 	s.LessOrEqual(len(raw), MaxLine)
 	_, err = Decode(raw)
 	s.NoError(err)
+	_, err = Decode(raw[:len(raw)-1])
+	s.NoError(err)
+
+	padded := strings.TrimSuffix(string(raw), "\n")
+	padded += strings.Repeat(" ", MaxLine-1-len(padded))
+	s.Len(padded, MaxLine-1)
+	ev, err := Decode([]byte(padded))
+	s.Equal(Event{}, ev)
+	s.Same(errInvalid, err)
 }
 
 func (s *ProtocolSuite) TestEncodeKeepsOnlyWhatThePoolWouldAccept() {

@@ -189,27 +189,40 @@ func peerText(addr netip.Addr) string {
 // Decode checks one line, with or without its newline. Every error is the
 // same fixed text, so a caller can log it without echoing the line.
 func Decode(raw []byte) (Event, error) {
-	raw = bytes.TrimSuffix(raw, []byte("\n"))
-	if len(raw) == 0 || len(raw)+1 > MaxLine {
-		return Event{}, errInvalid
-	}
-	var l line
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if dec.Decode(&l) != nil || dec.Decode(&struct{}{}) != io.EOF {
-		return Event{}, errInvalid
+	l, raw, err := readLine(raw)
+	if err != nil {
+		return Event{}, err
 	}
 	ev, err := decodeLine(l)
 	if err != nil && !errors.Is(err, errVersion) {
 		return Event{}, err
 	}
-	// Only the exact bytes an encoder writes pass, so a duplicate key, a
-	// differently cased key, a reordered field or an escaped letter is
-	// refused rather than read as something else.
-	if canon, merr := json.Marshal(l); merr != nil || !bytes.Equal(canon, raw) {
+	if !isCanonical(l, raw) {
 		return Event{}, errInvalid
 	}
 	return ev, err
+}
+
+func readLine(raw []byte) (line, []byte, error) {
+	raw = bytes.TrimSuffix(raw, []byte("\n"))
+	if len(raw) == 0 || len(raw)+1 > MaxLine {
+		return line{}, nil, errInvalid
+	}
+	var l line
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&l) != nil || dec.Decode(&struct{}{}) != io.EOF {
+		return line{}, nil, errInvalid
+	}
+	return l, raw, nil
+}
+
+func isCanonical(l line, raw []byte) bool {
+	// Only the exact bytes an encoder writes pass, so a duplicate key, a
+	// differently cased key, a reordered field or an escaped letter is
+	// refused rather than read as something else.
+	canon, err := json.Marshal(l)
+	return err == nil && bytes.Equal(canon, raw)
 }
 
 func decodeLine(l line) (Event, error) {
