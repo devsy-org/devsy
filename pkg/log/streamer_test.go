@@ -325,11 +325,11 @@ func TestJSONLogStreamerJSONWithPrefixDetection(t *testing.T) {
 	}
 }
 
-func TestJSONLogStreamerRecognizedInfoJSONIgnoresFallbackLevel(t *testing.T) {
+func TestJSONLogStreamerRecognizedInfoJSONIgnoresErrorFallbackLevel(t *testing.T) {
 	entries := streamTestOutput(
 		t,
 		`{"level":"info","msg":"structured info"}`+"\n",
-		StreamerOptions{FallbackLevel: LevelWarn},
+		StreamerOptions{FallbackLevel: LevelError},
 	)
 
 	require.Len(t, entries, 1)
