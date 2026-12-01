@@ -208,6 +208,35 @@ func (s *lookupModelSuite) TestBareDotPathsJoinAsTheWorkingDirectory() {
 	s.True(strings.HasPrefix(got, windowsRoot+`\`))
 }
 
+func (s *lookupModelSuite) TestCurrentDirectoryRemovalKeepsOtherComponents() {
+	sep := string(filepath.Separator)
+	environment := s.environment(nil)
+	for path, want := range map[string]string{
+		".." + sep + "tool":                     ".." + sep + "tool",
+		"." + sep + ".." + sep + "tool":         ".." + sep + "tool",
+		"." + sep + "a" + sep + sep + "b":       "a" + sep + sep + "b",
+		"." + sep + "a" + sep + sep + "b" + sep: "a" + sep + sep + "b" + sep,
+	} {
+		got, ok := environment.absolute(path)
+		s.True(ok, path)
+		s.Equal(s.root+sep+want, got, path)
+	}
+	for path, want := range map[string]string{
+		"": "", ".": "", "." + sep: "", "a" + sep + sep + "b": "a" + sep + sep + "b",
+		"a" + sep: "a" + sep, sep + "a": sep + "a",
+	} {
+		s.Equal(want, environment.withoutCurrentDirectory(path), path)
+	}
+}
+
+func (s *lookupModelSuite) TestVerbatimWorkingDirectoryKeepsCurrentDirectoryComponents() {
+	environment, err := newLookupEnvironment(nil, `\\?\C:\x`, true)
+	s.Require().NoError(err)
+	for _, path := range []string{`.\tools\.\docker`, `./x`} {
+		s.Equal(path, environment.withoutCurrentDirectory(path), path)
+	}
+}
+
 func (s *lookupModelSuite) TestExplicitRelativeDotPathIsNotAnIndirectLauncher() {
 	tools := filepath.Join(s.root, "tools")
 	s.Require().NoError(os.MkdirAll(tools, 0o700))

@@ -89,15 +89,13 @@ func (c *fakeCluster) pod(t *testing.T, s podSpec) *corev1.Pod {
 	raw, err := json.Marshal(s.options)
 	require.NoError(t, err)
 	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:        testPodID,
-			Namespace:   testNamespace,
-			UID:         types.UID(s.uid),
-			Labels:      map[string]string{DevsyWorkspaceUIDLabel: testWorkspace},
-			Annotations: map[string]string{DevsyLastAppliedAnnotation: string(raw)},
-		},
-		Spec:   corev1.PodSpec{Containers: []corev1.Container{{Name: DevContainerName}}},
-		Status: corev1.PodStatus{Phase: s.phase},
+		Name:        testPodID,
+		Namespace:   testNamespace,
+		UID:         types.UID(s.uid),
+		Labels:      map[string]string{DevsyWorkspaceUIDLabel: testWorkspace},
+		Annotations: map[string]string{DevsyLastAppliedAnnotation: string(raw)},
+		Spec:        corev1.PodSpec{Containers: []corev1.Container{{Name: DevContainerName}}},
+		Status:      corev1.PodStatus{Phase: s.phase},
 	}
 	if !s.foreign {
 		pod.Labels[DevsyCreatedLabel] = pkgconfig.BoolTrue
@@ -517,10 +515,8 @@ func TestReconcileAdoptsOldPodThroughWorkspaceVolume(t *testing.T) {
 	pod := c.pod(t, podSpec{uid: "u1", phase: corev1.PodFailed})
 	delete(pod.Labels, DevsyWorkspaceUIDLabel)
 	pod.Spec.Volumes = []corev1.Volume{{
-		Name: DevContainerName,
-		VolumeSource: corev1.VolumeSource{
-			PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: testPodID},
-		},
+		Name:                  DevContainerName,
+		PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: testPodID},
 	}}
 	c.putPod(t, pod)
 
@@ -532,7 +528,9 @@ func TestReconcileAdoptsOldPodThroughWorkspaceVolume(t *testing.T) {
 
 func TestReplacementPreservesWorkspaceVolume(t *testing.T) {
 	pvc := &corev1.PersistentVolumeClaim{
-		ObjectMeta: metav1.ObjectMeta{Name: testPodID, Namespace: testNamespace, UID: "pvc-uid"},
+		Name:      testPodID,
+		Namespace: testNamespace,
+		UID:       "pvc-uid",
 	}
 	c := newFakeCluster(t, pvc)
 	c.putPod(t, c.pod(t, podSpec{uid: "u1", phase: corev1.PodSucceeded}))
@@ -640,10 +638,11 @@ func workspacePVC(t *testing.T) *corev1.PersistentVolumeClaim {
 		&DevContainerInfo{WorkspaceID: "ws", Options: &driver.RunOptions{UID: testWorkspace}},
 	)
 	require.NoError(t, err)
-	return &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
-		Name: testPodID, Namespace: testNamespace,
+	return &corev1.PersistentVolumeClaim{
+		Name:        testPodID,
+		Namespace:   testNamespace,
 		Annotations: map[string]string{DevsyInfoAnnotation: string(info)},
-	}}
+	}
 }
 
 func daemonOptions(t *testing.T, cfg agentd.DaemonConfig) *driver.RunOptions {
@@ -837,7 +836,8 @@ func TestDockerlessStoredLifecycleHonorsShutdownNone(t *testing.T) {
 
 func TestAdmittedPodWithInjectedContainerIsRemovedAndVolumeKept(t *testing.T) {
 	pvc := &corev1.PersistentVolumeClaim{
-		ObjectMeta: metav1.ObjectMeta{Name: testPodID, Namespace: testNamespace},
+		Name:      testPodID,
+		Namespace: testNamespace,
 	}
 	c := newFakeCluster(t, pvc)
 	requested := c.pod(t, podSpec{uid: "u1", phase: corev1.PodPending})
@@ -994,7 +994,9 @@ func readyOnCreate(c *fakeCluster, uid types.UID) {
 
 func TestRunContainerRecreatesTerminalPodAndKeepsVolume(t *testing.T) {
 	pvc := &corev1.PersistentVolumeClaim{
-		ObjectMeta: metav1.ObjectMeta{Name: testPodID, Namespace: testNamespace, UID: "pvc-uid"},
+		Name:      testPodID,
+		Namespace: testNamespace,
+		UID:       "pvc-uid",
 	}
 	c := newFakeCluster(t, pvc)
 	c.putPod(t, c.pod(t, podSpec{uid: "stopped", phase: corev1.PodSucceeded}))
@@ -1289,7 +1291,8 @@ func TestImageConfigPreservesClusterPullCredentials(t *testing.T) {
 	marker := credentialHelperMarker(t)
 	const adminSecret = "admin-pull"
 	account := &corev1.ServiceAccount{
-		ObjectMeta:       metav1.ObjectMeta{Name: "cluster-account", Namespace: testNamespace},
+		Name:             "cluster-account",
+		Namespace:        testNamespace,
 		ImagePullSecrets: []corev1.LocalObjectReference{{Name: adminSecret}},
 	}
 	c := newFakeCluster(t, account)

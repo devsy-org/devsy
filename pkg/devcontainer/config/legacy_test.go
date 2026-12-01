@@ -18,14 +18,10 @@ func vscodeOf(t *testing.T, config *DevContainerConfig) *VSCodeCustomizations {
 
 func TestReplaceLegacyExtensionsMergeWithNewStyle(t *testing.T) {
 	config := &DevContainerConfig{
-		DevContainerConfigBase: DevContainerConfigBase{
-			Extensions: []string{"legacy.ext", sharedExt},
-		},
-		DevContainerActions: DevContainerActions{
-			Customizations: map[string]any{
-				testUserVscode: map[string]any{
-					"extensions": []string{"new.ext", sharedExt},
-				},
+		Extensions: []string{"legacy.ext", sharedExt},
+		Customizations: map[string]any{
+			testUserVscode: map[string]any{
+				"extensions": []string{"new.ext", sharedExt},
 			},
 		},
 	}
@@ -52,11 +48,9 @@ func TestReplaceLegacyExtensionsMergeWithNewStyle(t *testing.T) {
 
 func TestReplaceLegacyDevPortClearedWhenNewStyleWins(t *testing.T) {
 	config := &DevContainerConfig{
-		DevContainerConfigBase: DevContainerConfigBase{DevPort: 8080},
-		DevContainerActions: DevContainerActions{
-			Customizations: map[string]any{
-				testUserVscode: map[string]any{"devPort": float64(9090)},
-			},
+		DevPort: 8080,
+		Customizations: map[string]any{
+			testUserVscode: map[string]any{"devPort": float64(9090)},
 		},
 	}
 
@@ -74,7 +68,7 @@ func TestReplaceLegacyDevPortClearedWhenNewStyleWins(t *testing.T) {
 
 func TestReplaceLegacyDevPortBackfilled(t *testing.T) {
 	config := &DevContainerConfig{
-		DevContainerConfigBase: DevContainerConfigBase{DevPort: 8080},
+		DevPort: 8080,
 	}
 
 	out, err := replaceLegacy(config)
