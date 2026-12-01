@@ -11,6 +11,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/platform/flags"
 	"github.com/devsy-org/devsy/pkg/platform"
 	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/require"
 )
 
 type listCommandCase struct {
@@ -114,6 +115,41 @@ func TestListCommandMissingProject(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestListCommandMissingProjectThroughCobra(t *testing.T) {
+	t.Setenv(platform.ProjectEnv, "")
+	want := fmt.Sprintf("%s environment variable is empty", platform.ProjectEnv)
+	for _, tc := range listCommandCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &flags.GlobalFlags{Config: invalidListConfig(t)}
+			cmd := tc.new(f)
+			cmd.SetArgs([]string{})
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SilenceUsage = true
+			cmd.SilenceErrors = true
+
+			output, err := captureListStdout(t, func() error {
+				return cmd.ExecuteContext(t.Context())
+			})
+			require.EqualError(t, err, want)
+			require.Empty(t, output)
+		})
+	}
+}
+
+func TestProjectListCmdPassesContext(t *testing.T) {
+	ctx := t.Context()
+	passedContext := false
+	cmd := newProjectListCmd("list", "List project resources", func(got context.Context) error {
+		passedContext = got == ctx
+		return nil
+	})
+	cmd.SetArgs([]string{})
+
+	require.NoError(t, cmd.ExecuteContext(ctx))
+	require.True(t, passedContext, "RunE did not receive the execution context")
 }
 
 func TestListCommandInvalidConfig(t *testing.T) {
