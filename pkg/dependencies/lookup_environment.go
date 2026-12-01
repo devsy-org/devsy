@@ -99,16 +99,20 @@ func (e LookupEnvironment) withoutCurrentDirectory(path string) string {
 		} else {
 			done = true
 		}
-		switch {
-		case part == ".":
-			dropped = true
-		case part == "" && dropped:
-		default:
+		keep, nextDropped := keepPathComponent(part, dropped)
+		dropped = nextDropped
+		if keep {
 			kept = append(kept, part, separator)
-			dropped = false
 		}
 	}
 	return strings.Join(kept, "")
+}
+
+func keepPathComponent(part string, dropped bool) (bool, bool) {
+	if part == "." || (part == "" && dropped) {
+		return false, true
+	}
+	return true, false
 }
 
 func (e LookupEnvironment) inspectFile(ctx context.Context, path string) (lookupFile, error) {
