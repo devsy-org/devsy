@@ -117,9 +117,7 @@ func assertUpdateConfigCase(t *testing.T, tc updateConfigCase) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	workspace := &updateConfigClient{
-		localHostTunnelClient: localHostTunnelClient{
-			path: path, info: updateConfigWorkspaceInfo, dataPath: tc.dataPath,
-		},
+		path: path, info: updateConfigWorkspaceInfo, dataPath: tc.dataPath,
 		infoErr: tc.infoErr,
 	}
 	calls := 0
@@ -188,9 +186,9 @@ func assertUpdateConfigStops(t *testing.T, cancelBeforeStart bool) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	refreshed := 0
-	workspace := &updateConfigClient{localHostTunnelClient: localHostTunnelClient{
+	workspace := &updateConfigClient{
 		refresh: func(context.Context) error { refreshed++; return nil },
-	}}
+	}
 	tunnel := NewContainerTunnel(workspace)
 	tunnel.updateConfigInterval = time.Hour
 	if cancelBeforeStart {
