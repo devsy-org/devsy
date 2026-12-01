@@ -127,6 +127,28 @@ func (s *Store) loadKey(hash string) (keyRecord, error) {
 	return decodeKey(data, hash, s.pool)
 }
 
+// LookupKey reads a session by its unexpired request key without admitting work.
+func (s *Store) LookupKey(key string) (Session, error) {
+	unlock, err := s.hold()
+	if err != nil {
+		return Session{}, err
+	}
+	defer unlock()
+	hash, err := s.hashKey(key)
+	if err != nil {
+		return Session{}, err
+	}
+	record, err := s.loadKey(hash)
+	if err != nil {
+		return Session{}, err
+	}
+	cur, expired, err := s.keySession(record, s.now())
+	if err == nil && (expired || cur.ID == "") {
+		return Session{}, ErrNotFound
+	}
+	return cur, err
+}
+
 func decodeKey(data []byte, hash, pool string) (keyRecord, error) {
 	var record keyRecord
 	if err := json.Unmarshal(data, &record); err != nil {

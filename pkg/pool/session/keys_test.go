@@ -270,3 +270,28 @@ func (s *StoreSuite) keyJSON(hash, id string, created time.Time) string {
 	s.Require().NoError(err)
 	return fmt.Sprintf(`{"v":2,"hash":%q,"session":%q,"created":%s}`, hash, id, stamp)
 }
+
+func (s *StoreSuite) TestLookupKeyReportsOnlyLiveKeysAndNeverAdmits() {
+	_, err := s.store.LookupKey(canaryKey)
+	s.Require().ErrorIs(err, ErrNotFound, "unknown key")
+
+	s.writeReservation("incomplete", s.clock)
+	_, err = s.store.LookupKey("incomplete")
+	s.Require().ErrorIs(err, ErrNotFound, "key without a session")
+
+	live := s.admit(canaryKey)
+	got, err := s.store.LookupKey(canaryKey)
+	s.Require().NoError(err)
+	s.Equal(live.Session, got)
+
+	deleted := s.move(live.Session.ID, StateQueued, StateReclaiming, StateDeleted)
+	s.clock = deleted.Updated.Add(KeyRetention - time.Nanosecond)
+	got, err = s.store.LookupKey(canaryKey)
+	s.Require().NoError(err)
+	s.Equal(deleted, got)
+	before := s.poolSnapshot()
+	s.clock = s.clock.Add(time.Nanosecond)
+	_, err = s.store.LookupKey(canaryKey)
+	s.Require().ErrorIs(err, ErrNotFound, "deleted past retention")
+	s.Equal(before, s.poolSnapshot(), "lookup is read-only")
+}

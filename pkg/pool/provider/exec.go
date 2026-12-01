@@ -52,6 +52,9 @@ type ExecResult struct {
 
 var execEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+// ValidExecEnvName reports whether name can be set for an exec request.
+func ValidExecEnvName(name string) bool { return execEnvName.MatchString(name) }
+
 // CheckExec validates a request without including its contents in errors.
 func CheckExec(req ExecRequest) error {
 	if len(req.Stdin) > MaxExecStdin {
