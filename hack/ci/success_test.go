@@ -291,6 +291,31 @@ func (s *successSuite) TestPerDomainSkipsRequireExactFalseOutput() {
 	})
 }
 
+func (s *successSuite) TestMaskScanSkipIsAllowedOnlyOutsidePullRequests() {
+	needs := needsObject(entry("changes", goTrue), entry("mask-scan", skippedJob))
+	for _, event := range []string{pushEvent, "workflow_dispatch", "schedule"} {
+		s.Run(event+" skip is allowed", func() {
+			s.Zero(s.runSuccessOnEvent(needs, event).code)
+		})
+	}
+	for _, event := range []string{pullEvent, ""} {
+		s.Run("skip on event "+event+" fails", func() {
+			res := s.runSuccessOnEvent(needs, event)
+			s.Equal(1, res.code)
+			s.Contains(res.stdout, "::error::mask-scan ended with result=skipped unexpectedly\n")
+		})
+	}
+}
+
+func (s *successSuite) TestMaskScanFailureFailsOnEveryEvent() {
+	needs := needsObject(entry("changes", goTrue), entry("mask-scan", failedJob))
+	for _, event := range []string{pushEvent, pullEvent} {
+		res := s.runSuccessOnEvent(needs, event)
+		s.Equal(1, res.code)
+		s.Contains(res.stdout, "::error::mask-scan ended with result=failure\n")
+	}
+}
+
 func (s *successSuite) TestPoolDockerFailureFailsEvenWithoutPoolChanges() {
 	const changes = `{"result":"success","outputs":{"go":"true","pool_docker":"false"}}`
 	res := s.runSuccess(needsObject(entry("changes", changes), entry("pool-docker", failedJob)))
@@ -460,11 +485,19 @@ func (s *successSuite) TestUnknownFlagIsUsageError() {
 
 // runSuccess runs `ci success` with args, serving needs from the NEEDS_JSON variable only.
 func (s *successSuite) runSuccess(needs string, args ...string) successResult {
+	return s.runSuccessOnEvent(needs, "", args...)
+}
+
+// runSuccessOnEvent is runSuccess with GITHUB_EVENT_NAME set to event.
+func (s *successSuite) runSuccessOnEvent(needs, event string, args ...string) successResult {
 	var stdout, stderr bytes.Buffer
 	check := successCheck{
 		getenv: func(name string) string {
-			if name == defaultNeedsEnv {
+			switch name {
+			case defaultNeedsEnv:
 				return needs
+			case eventEnv:
+				return event
 			}
 			return ""
 		},
