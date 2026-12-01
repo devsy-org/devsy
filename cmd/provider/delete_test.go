@@ -138,8 +138,13 @@ func TestDeleteProviderUnblocked(t *testing.T) {
 }
 
 func TestDeleteProviderMissingDirectory(t *testing.T) {
-	for _, ignore := range []bool{false, true} {
-		t.Run(map[bool]string{false: "error", true: "ignored"}[ignore], func(t *testing.T) {
+	tests := []struct {
+		name   string
+		ignore bool
+	}{{"error", false}, {"ignored", true}}
+	for _, tt := range tests {
+		ignore := tt.ignore
+		t.Run(tt.name, func(t *testing.T) {
 			cfg := setupDeleteProvider(t, deleteTestProvider, false)
 			err := DeleteProvider(
 				context.Background(),
