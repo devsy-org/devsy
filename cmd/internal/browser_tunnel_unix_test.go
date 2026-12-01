@@ -3,6 +3,7 @@
 package cmdinternal
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"runtime"
@@ -11,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,6 +28,7 @@ func TestParseInheritedListenerEntry_Valid(t *testing.T) {
 			require.NoError(t, f.Close())
 			require.NoError(t, err)
 			require.GreaterOrEqual(t, fd, 3)
+			w := watchFD(t, fd)
 
 			gotHost, l, err := parseInheritedListenerEntry(host + "=" + strconv.Itoa(fd))
 			require.NoError(t, err)
@@ -35,7 +36,7 @@ func TestParseInheritedListenerEntry_Valid(t *testing.T) {
 			t.Cleanup(func() { _ = l.Close() })
 			require.Equal(t, host, gotHost)
 			require.Equal(t, ln.Addr().String(), l.Addr().String())
-			requireFDClosed(t, fd)
+			w.requireClosed(t)
 		})
 	}
 }
@@ -72,11 +73,12 @@ func TestParseInheritedListenerEntry_NonListenerSocketClosedOnFailure(t *testing
 	require.NoError(t, err)
 	fd := dupFD(t, f.Fd())
 	require.NoError(t, f.Close())
+	w := watchFD(t, fd)
 
 	_, l, err := parseInheritedListenerEntry("localhost:10800=" + strconv.Itoa(fd))
 	require.ErrorContains(t, err, "wrap inherited listener")
 	require.Nil(t, l)
-	requireFDClosed(t, fd)
+	w.requireClosed(t)
 }
 
 func TestParseInheritedListenerEntry_NonCanonicalFDRejected(t *testing.T) {
@@ -119,9 +121,41 @@ func dupFD(t *testing.T, fd uintptr) int {
 	return d
 }
 
-func fdIsOpen(fd int) bool {
+// watchedFD remembers what an fd pointed at before the parse, so a test never
+// closes or trusts a number the OS has since handed to something else.
+type watchedFD struct {
+	fd int
+	id string
+}
+
+func watchFD(t *testing.T, fd int) watchedFD {
+	t.Helper()
+	id, ok := fdIdentity(fd)
+	require.True(t, ok, "fd %d is not open", fd)
+	return watchedFD{fd: fd, id: id}
+}
+
+func fdIdentity(fd int) (string, bool) {
 	var st syscall.Stat_t
-	return syscall.Fstat(fd, &st) == nil
+	if syscall.Fstat(fd, &st) != nil {
+		return "", false
+	}
+	return fmt.Sprintf("%o:%d:%d", st.Mode, st.Dev, st.Ino), true
+}
+
+func (w watchedFD) stillSame() bool {
+	id, ok := fdIdentity(w.fd)
+	return ok && id == w.id
+}
+
+// requireClosed closes a leaked fd before failing so one bad run cannot leave
+// descriptors behind. A number that now names something else is not ours.
+func (w watchedFD) requireClosed(t *testing.T) {
+	t.Helper()
+	if w.stillSame() {
+		_ = syscall.Close(w.fd)
+		t.Fatalf("fd %d is still open, expected the parser to have closed it", w.fd)
+	}
 }
 
 // expectFDLeftOpen registers the check before the parse so it still runs when
@@ -129,23 +163,20 @@ func fdIsOpen(fd int) bool {
 // os.File would close the fd from its finalizer, not at the call.
 func expectFDLeftOpen(t *testing.T, fd int) {
 	t.Helper()
+	w := watchFD(t, fd)
 	t.Cleanup(func() {
-		stayedOpen := assert.Never(t, func() bool {
+		deadline := time.Now().Add(100 * time.Millisecond)
+		for {
 			runtime.GC()
-			return !fdIsOpen(fd)
-		}, 100*time.Millisecond, 5*time.Millisecond, "fd %d was closed by the parser", fd)
-		if stayedOpen {
-			_ = syscall.Close(fd)
+			if !w.stillSame() {
+				t.Errorf("fd %d was closed or replaced after the parse", fd)
+				return
+			}
+			if time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
 		}
-	})
-}
-
-// requireFDClosed closes a leaked fd before failing so one bad run cannot
-// leave descriptors behind for later tests.
-func requireFDClosed(t *testing.T, fd int) {
-	t.Helper()
-	if fdIsOpen(fd) {
 		_ = syscall.Close(fd)
-		t.Fatalf("fd %d is still open, expected the parser to have closed it", fd)
-	}
+	})
 }
