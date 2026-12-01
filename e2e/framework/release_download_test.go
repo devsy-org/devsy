@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -16,8 +17,14 @@ import (
 func TestReleaseDownloadRefreshesRedirect(t *testing.T) {
 	var redirects atomic.Int32
 	var requests atomic.Int32
+	var forwardedHeaders atomic.Bool
 	mux := http.NewServeMux()
 	mux.HandleFunc("/release", func(w http.ResponseWriter, r *http.Request) {
+		if r.Referer() != "" ||
+			r.Header.Get("Authorization") != "" ||
+			r.Header.Get("Cookie") != "" {
+			forwardedHeaders.Store(true)
+		}
 		n := redirects.Add(1)
 		http.Redirect(w, r, fmt.Sprintf("/asset?signature=%d", n), http.StatusFound)
 	})
@@ -39,6 +46,11 @@ func TestReleaseDownloadRefreshesRedirect(t *testing.T) {
 	require.Equal(t, "downloaded asset", string(body))
 	require.EqualValues(t, 3, redirects.Load())
 	require.EqualValues(t, 3, requests.Load())
+	require.False(
+		t,
+		forwardedHeaders.Load(),
+		"a new release request must not forward headers from a redirect",
+	)
 }
 
 func TestReleaseDownloadRetryLimits(t *testing.T) {
@@ -106,4 +118,37 @@ func TestReleaseDownloadDoesNotExposeInvalidRedirect(t *testing.T) {
 	require.NotContains(t, err.Error(), signature)
 	require.NotContains(t, err.Error(), server.URL)
 	require.EqualError(t, err, "release asset request failed")
+}
+
+func TestReleaseDownloadDoesNotExposeInvalidTrailer(t *testing.T) {
+	const response = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" +
+		"4\r\nbody\r\n0\r\nsynthetic-malformed-trailer\r\n\r\n"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, rw, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = rw.WriteString(response)
+		if err := rw.Flush(); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	body, err := DownloadReleaseAsset(t.Context(), server.URL, 64)
+	require.EqualError(t, err, "release asset body read failed")
+	require.Nil(t, body)
+}
+
+func TestReadReleaseBodyPreservesContextErrors(t *testing.T) {
+	for _, sentinel := range []error{context.Canceled, context.DeadlineExceeded} {
+		t.Run(sentinel.Error(), func(t *testing.T) {
+			raw := fmt.Errorf("synthetic-response-data: %w", sentinel)
+			body, err := readReleaseBody(iotest.ErrReader(raw), 64)
+			require.Equal(t, sentinel, err)
+			require.Nil(t, body)
+		})
+	}
 }

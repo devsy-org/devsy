@@ -13,7 +13,11 @@ import (
 
 const releaseURLExpiredStatus = 618
 
-var errReleaseURLExpired = errors.New("release asset download returned HTTP 618")
+var (
+	errReleaseURLExpired = errors.New("release asset download returned HTTP 618")
+	errReleaseRequest    = errors.New("release asset request failed")
+	errReleaseBodyRead   = errors.New("release asset body read failed")
+)
 
 var releaseDownloadBackoff = wait.Backoff{
 	Steps:    3,
@@ -58,27 +62,35 @@ func readReleaseAsset(ctx context.Context, releaseURL string, limit int64) ([]by
 	}
 	response, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, releaseRequestError(err)
+		return nil, safeReleaseError(err, errReleaseRequest)
 	}
 	defer func() { _ = response.Body.Close() }()
 	switch response.StatusCode {
 	case releaseURLExpiredStatus:
 		return nil, errReleaseURLExpired
 	case http.StatusOK:
-		return io.ReadAll(io.LimitReader(response.Body, limit))
+		return readReleaseBody(response.Body, limit)
 	default:
 		return nil, fmt.Errorf("release asset download returned HTTP %d", response.StatusCode)
 	}
 }
 
-func releaseRequestError(err error) error {
-	// HTTP errors can include a signed redirect URL even after unwrapping.
+func readReleaseBody(body io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(body, limit))
+	if err != nil {
+		return nil, safeReleaseError(err, errReleaseBodyRead)
+	}
+	return data, nil
+}
+
+func safeReleaseError(err, fallback error) error {
+	// HTTP errors can contain signed URLs or server-supplied text.
 	switch {
 	case errors.Is(err, context.Canceled):
 		return context.Canceled
 	case errors.Is(err, context.DeadlineExceeded):
 		return context.DeadlineExceeded
 	default:
-		return errors.New("release asset request failed")
+		return fallback
 	}
 }
