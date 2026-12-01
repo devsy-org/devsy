@@ -16,7 +16,7 @@ type Errors = { email?: string; consent?: string };
 const EMAIL_ERROR = 'Enter a valid email address.';
 const CONSENT_ERROR = 'Please agree so we can email you.';
 const SENT_MESSAGE = 'Thanks. We have your details.';
-const FAILED_MESSAGE = 'That did not go through. Check your email address and try again.';
+const FAILED_MESSAGE = 'That did not go through. Please try again later.';
 
 function field(form: HTMLFormElement, name: string): HTMLInputElement {
   return form.elements.namedItem(name) as HTMLInputElement;
@@ -122,6 +122,8 @@ function Consent({ error }: { error?: string }) {
           id="pools-consent"
           type="checkbox"
           name="consent"
+          value="yes"
+          required
           aria-invalid={error ? true : undefined}
           aria-describedby="pools-consent-error"
         />
@@ -132,9 +134,24 @@ function Consent({ error }: { error?: string }) {
   );
 }
 
-function Form() {
+function enableCustomValidation(form: HTMLFormElement | null) {
+  if (form) form.noValidate = true;
+}
+
+function useInterestSubmission() {
   const [status, setStatus] = useState<Status>('idle');
   const [errors, setErrors] = useState<Errors>({});
+
+  function onChange(event: FormEvent<HTMLFormElement>) {
+    const { target } = event;
+    if (target instanceof HTMLInputElement) {
+      const { name } = target;
+      if (name === 'email' || name === 'consent') {
+        setErrors((current) => (current[name] ? { ...current, [name]: undefined } : current));
+      }
+    }
+    setStatus((current) => (current === 'sending' ? current : 'idle'));
+  }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -143,6 +160,7 @@ function Form() {
     const found = validate(form);
     setErrors(found);
     if (found.email || found.consent) {
+      setStatus('idle');
       document.getElementById(found.email ? 'pools-email' : 'pools-consent')?.focus();
       return;
     }
@@ -156,8 +174,23 @@ function Form() {
     }
   }
 
+  return { status, errors, handlers: { onSubmit, onChange } };
+}
+
+function Form() {
+  const { status, errors, handlers } = useInterestSubmission();
+
   return (
-    <form className="pools-form" onSubmit={onSubmit} noValidate>
+    <form
+      className="pools-form"
+      name={FORM_NAME}
+      action="/"
+      method="POST"
+      netlify-honeypot={HONEYPOT_NAME}
+      ref={enableCustomValidation}
+      {...handlers}
+    >
+      <input type="hidden" name="form-name" value={FORM_NAME} />
       <Fields errors={errors} />
       <p className="form-hidden" aria-hidden="true">
         <label>
