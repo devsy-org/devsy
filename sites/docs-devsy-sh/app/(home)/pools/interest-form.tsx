@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useCallback, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import {
   FORM_NAME,
   HONEYPOT_NAME,
@@ -144,10 +144,32 @@ function listenForFormEdits(form: HTMLFormElement, onEdit: (event: Event) => voi
   };
 }
 
+function useResetFocus(fieldsVersion: number) {
+  const statusRef = useRef<HTMLDivElement>(null);
+  const removedFocus = useRef<Element | null>(null);
+
+  function rememberFieldFocus(form: HTMLFormElement) {
+    const active = form.ownerDocument.activeElement;
+    removedFocus.current =
+      active?.matches('input:not([type="hidden"]), select') && form.contains(active) ? active : null;
+  }
+
+  useLayoutEffect(() => {
+    const previous = removedFocus.current;
+    removedFocus.current = null;
+    if (previous && !previous.isConnected && previous.ownerDocument.activeElement === previous.ownerDocument.body) {
+      statusRef.current?.focus({ preventScroll: true });
+    }
+  }, [fieldsVersion]);
+
+  return { statusRef, rememberFieldFocus };
+}
+
 function useInterestSubmission() {
   const [status, setStatus] = useState<Status>('idle');
   const [errors, setErrors] = useState<Errors>({});
   const [fieldsVersion, setFieldsVersion] = useState(0);
+  const { statusRef, rememberFieldFocus } = useResetFocus(fieldsVersion);
 
   const onEdit = useCallback((event: Event) => {
     const { target } = event;
@@ -178,6 +200,7 @@ function useInterestSubmission() {
     setStatus('sending');
     try {
       await interestProvider.submit(readValues(form));
+      rememberFieldFocus(form);
       setStatus('sent');
       setFieldsVersion((version) => version + 1);
     } catch {
@@ -185,7 +208,11 @@ function useInterestSubmission() {
     }
   }
 
-  return { status, fields: { version: fieldsVersion, errors }, form: { ref: attachForm, onSubmit } };
+  return {
+    status: { value: status, ref: statusRef },
+    fields: { version: fieldsVersion, errors },
+    form: { ref: attachForm, onSubmit },
+  };
 }
 
 function Form() {
@@ -212,13 +239,20 @@ function Form() {
         <Consent error={fields.errors.consent} />
       </Fragment>
       <div className="form-actions">
-        <button type="submit" className="btn btn-primary" disabled={status === 'sending'}>
+        <button type="submit" className="btn btn-primary" disabled={status.value === 'sending'}>
           Register interest
         </button>
       </div>
-      <div role="status" aria-live="polite" className="pools-status" data-state={status}>
-        {status === 'sent' && SENT_MESSAGE}
-        {status === 'error' && FAILED_MESSAGE}
+      <div
+        ref={status.ref}
+        tabIndex={-1}
+        role="status"
+        aria-live="polite"
+        className="pools-status"
+        data-state={status.value}
+      >
+        {status.value === 'sent' && SENT_MESSAGE}
+        {status.value === 'error' && FAILED_MESSAGE}
       </div>
       <PrivacyNote />
     </form>
