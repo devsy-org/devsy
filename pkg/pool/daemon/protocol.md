@@ -6,9 +6,14 @@ frame. Clients must keep their write side open while a run is active: the
 server ignores bytes after the first request line and treats EOF, including a
 half-close, as a disconnect. Only the owner disconnect ends a run, as
 interrupted.
+An `end` request is `{"v":1,"op":"end","session":"<id>","reason":"interrupted"}`,
+and `interrupted` is the only reason, so it may be omitted. It follows an
+active run to its `exit` frame, returns the recorded `exit` for a session that
+already ended or is reclaiming, and otherwise interrupts a session that has no
+connected owner.
 A run allows four followers, including pending `end` requests, with at most
-16 followers across the pool. If four followers are already attached to the
-run, `end` returns `pool_full` without cancelling the owner's job.
+16 followers across the pool. If either limit is full, `end` returns
+`pool_full` without cancelling the owner's job.
 A session left in `reclaiming` still counts against capacity until cleanup succeeds, such as during a restart sweep; this daemon does not schedule retries while serving.
 If every write of the end state panics after the outcome is recorded, the session retains its last committed state until startup reconciliation can finish the transition, and replay still returns the recorded outcome.
 
