@@ -72,18 +72,21 @@ func fileConstants(file *ast.File) map[string]ast.Expr {
 			continue
 		}
 		for _, spec := range general.Specs {
-			value := spec.(*ast.ValueSpec)
-			if len(value.Values) != len(value.Names) {
-				continue
-			}
-			for i, constant := range value.Names {
-				if !hidden[constant.Name] {
-					constants[constant.Name] = value.Values[i]
-				}
-			}
+			addFlagConstants(spec.(*ast.ValueSpec), hidden, constants)
 		}
 	}
 	return constants
+}
+
+func addFlagConstants(value *ast.ValueSpec, hidden map[string]bool, constants map[string]ast.Expr) {
+	if len(value.Values) != len(value.Names) {
+		return
+	}
+	for i, constant := range value.Names {
+		if !hidden[constant.Name] {
+			constants[constant.Name] = value.Values[i]
+		}
+	}
 }
 
 func allowedOpenFlag(
