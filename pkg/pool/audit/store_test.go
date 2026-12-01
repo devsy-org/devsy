@@ -117,8 +117,8 @@ func (s *StoreSuite) TestAppendWaitsForTheDirectoryLock() {
 	done := make(chan error, 1)
 	go func() { done <- st.Append([]byte(`{"a":1}`)) }()
 	select {
-	case <-done:
-		s.FailNow("append finished while another holder had the lock")
+	case err := <-done:
+		s.FailNow("append finished while another holder had the lock", "append error: %v", err)
 	case <-time.After(200 * time.Millisecond):
 	}
 	s.Require().NoError(lock.Unlock())
