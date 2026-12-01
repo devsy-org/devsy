@@ -16,6 +16,9 @@ const (
 	defaultNeedsEnv = "NEEDS_JSON"
 	changesJob      = "changes"
 	goOutput        = "go"
+	maskScanJob     = "mask-scan"
+	eventEnv        = "GITHUB_EVENT_NAME"
+	modeOutput      = "mode"
 	resultSuccess   = "success"
 	resultSkipped   = "skipped"
 	outputTrue      = "true"
@@ -40,6 +43,7 @@ type neededJob struct {
 type successOptions struct {
 	needsEnv  string
 	alwaysRun map[string]bool
+	event     string
 }
 
 // successCheck folds the results of the needed jobs into one required status.
@@ -59,6 +63,7 @@ func (c successCheck) run(args []string) int {
 	if err != nil {
 		return 2
 	}
+	opts.event = c.getenv(eventEnv)
 	needs, err := c.loadNeeds(opts.needsEnv)
 	if err != nil {
 		_, _ = fmt.Fprintf(c.stdout, "::error::%v\n", err)
@@ -129,7 +134,7 @@ func (c successCheck) report(needs map[string]neededJob, opts successOptions) in
 	jobs := slices.Sorted(maps.Keys(needs))
 	for _, job := range jobs {
 		skipAllowed := needs[job].Result == resultSkipped &&
-			skippedAllowed(job, needs, opts.alwaysRun[job])
+			skippedAllowed(job, needs, opts.alwaysRun[job], opts.event)
 		if problem := jobProblem(job, needs[job], opts.alwaysRun[job], skipAllowed); problem != "" {
 			_, _ = fmt.Fprintf(c.stdout, "::error::%s\n", problem)
 			failures++
@@ -161,9 +166,12 @@ func jobProblem(job string, res neededJob, alwaysRun, skipAllowed bool) string {
 	}
 }
 
-func skippedAllowed(job string, needs map[string]neededJob, alwaysRun bool) bool {
+func skippedAllowed(job string, needs map[string]neededJob, alwaysRun bool, event string) bool {
 	if alwaysRun {
 		return false
+	}
+	if job == maskScanJob {
+		return maskScanSkipAllowed(event)
 	}
 	changes, ok := needs[changesJob]
 	if !ok || changes.Result != resultSuccess {
@@ -183,6 +191,12 @@ func skippedAllowed(job string, needs map[string]neededJob, alwaysRun bool) bool
 	return !goChanged
 }
 
+// maskScanSkipAllowed reports whether a skipped Mask Scan is expected. The job only runs on
+// pull requests, so any other event skips it. An empty event fails closed.
+func maskScanSkipAllowed(event string) bool {
+	return event != "" && event != "pull_request"
+}
+
 func domainOutputForJob(job string) (string, bool) {
 	switch job {
 	case "agent-skill":
@@ -193,6 +207,8 @@ func domainOutputForJob(job string) (string, bool) {
 		return "gh_credentials", true
 	case "provider-update-windows":
 		return "provider_update", true
+	case "pool-docker":
+		return "pool_docker", true
 	case "shared-logging":
 		return "shared_logging", true
 	default:
@@ -228,7 +244,12 @@ func matrixSkipAllowed(needs map[string]neededJob, name string, goChanged bool) 
 	if !valid {
 		return false
 	}
-	return !goChanged || empty
+	if empty {
+		return true
+	}
+	// A pull request runs the suites its pinned plan selected, whatever the
+	// live Go filter says now, so a skip of a non-empty matrix is a failure.
+	return !goChanged && needs[changesJob].Outputs[modeOutput] != selectionModePR
 }
 
 func emptyMatrixOutput(value string) (bool, bool) {

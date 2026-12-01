@@ -28,6 +28,7 @@ func (s *SessionSuite) TestRoundTrip() {
 	want.State = StateReclaiming
 	want.Seq, want.Started, want.Attempts = 42, true, maxReclaimAttempts
 	want.Reason = "pool_restart"
+	want.EndReason, want.EndedAt = want.Reason, want.Created
 	data, err := encode(want)
 	s.Require().NoError(err)
 	got, err := decode(data)
@@ -118,13 +119,16 @@ func (s *SessionSuite) TestInvalidFieldsAreRefused() {
 			x.Pool = strings.Repeat("a", 33)
 			x.ID = "p-" + x.Pool + "-aaaaaaaaaa"
 		},
-		"state":         func(x *Session) { x.State = "running" },
-		"state empty":   func(x *Session) { x.State = "" },
-		"reason spaces": func(x *Session) { x.Reason = "free text here" },
-		"reason upper":  func(x *Session) { x.Reason = "Pool_restart" },
-		"reason long":   func(x *Session) { x.Reason = "a" + string(make([]byte, 64)) },
-		"created":       func(x *Session) { x.Created = time.Time{} },
-		"updated":       func(x *Session) { x.Updated = time.Time{} },
+		"state":           func(x *Session) { x.State = "running" },
+		"state empty":     func(x *Session) { x.State = "" },
+		"reason spaces":   func(x *Session) { x.Reason = "free text here" },
+		"reason upper":    func(x *Session) { x.Reason = "Pool_restart" },
+		"reason long":     func(x *Session) { x.Reason = "a" + string(make([]byte, 64)) },
+		"created":         func(x *Session) { x.Created = time.Time{} },
+		"updated":         func(x *Session) { x.Updated = time.Time{} },
+		"end reason":      func(x *Session) { x.EndReason, x.EndedAt = "Invalid reason", x.Created },
+		"end time only":   func(x *Session) { x.EndedAt = x.Created },
+		"end reason only": func(x *Session) { x.EndReason = "completed" },
 	} {
 		sess := validSession()
 		mutate(&sess)

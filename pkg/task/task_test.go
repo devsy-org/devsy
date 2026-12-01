@@ -526,25 +526,89 @@ func assertWorkerLock(t *testing.T, lock *flock.Flock, wantLocked bool, when str
 	}
 }
 
-func waitForCancelRequest(t *testing.T, store *Store, id string) {
-	t.Helper()
-	deadline := time.NewTimer(time.Second)
+// stateWaitTimeout only bounds a wait that never succeeds. It is far above
+// scheduler noise on loaded CI runners.
+const stateWaitTimeout = 30 * time.Second
+
+var errStateWaitTimeout = errors.New("timed out waiting for task state")
+
+func pollState(store *Store, id string, timeout time.Duration, done func(*State) bool) error {
+	deadline := time.NewTimer(timeout)
 	ticker := time.NewTicker(time.Millisecond)
 	defer deadline.Stop()
 	defer ticker.Stop()
 	for {
 		state, err := store.Get(id)
 		if err != nil {
-			t.Fatalf("Get: %v", err)
+			return fmt.Errorf("get task state: %w", err)
 		}
-		if state.CancelRequested {
-			return
+		if done(state) {
+			return nil
 		}
 		select {
 		case <-deadline.C:
-			t.Fatal("cancellation request was not persisted")
+			return errStateWaitTimeout
 		case <-ticker.C:
 		}
+	}
+}
+
+func requireStateWait(t *testing.T, err error, timeoutMsg string) {
+	t.Helper()
+	if errors.Is(err, errStateWaitTimeout) {
+		t.Fatal(timeoutMsg)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func waitForCancelRequest(t *testing.T, store *Store, id string) {
+	t.Helper()
+	err := pollState(store, id, stateWaitTimeout, func(state *State) bool {
+		return state.CancelRequested
+	})
+	requireStateWait(t, err, "cancellation request was not persisted")
+}
+
+func TestPollStateReturnsWhenConditionHolds(t *testing.T) {
+	store := newTestStore(t)
+	tk, err := store.Create(CreateOptions{})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	calls := 0
+	err = pollState(store, tk.ID(), stateWaitTimeout, func(*State) bool {
+		calls++
+		return calls == 3
+	})
+	if err != nil {
+		t.Fatalf("pollState: %v", err)
+	}
+	if calls != 3 {
+		t.Errorf("condition checked %d times, want 3", calls)
+	}
+}
+
+func TestPollStateTimesOutWhenConditionNeverHolds(t *testing.T) {
+	store := newTestStore(t)
+	tk, err := store.Create(CreateOptions{})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	err = pollState(store, tk.ID(), 20*time.Millisecond, func(state *State) bool {
+		return state.CancelRequested
+	})
+	if !errors.Is(err, errStateWaitTimeout) {
+		t.Fatalf("pollState = %v, want errStateWaitTimeout", err)
+	}
+}
+
+func TestPollStateReportsStoreError(t *testing.T) {
+	store := newTestStore(t)
+	err := pollState(store, "missing", stateWaitTimeout, func(*State) bool { return false })
+	if err == nil || errors.Is(err, errStateWaitTimeout) {
+		t.Fatalf("pollState = %v, want a store error", err)
 	}
 }
 
@@ -589,24 +653,11 @@ func TestOverlappingCancelsBeforePIDBothSucceed(t *testing.T) {
 }
 
 func waitForStateUpdate(t *testing.T, store *Store, tkID string, firstState *State) {
-	deadline := time.NewTimer(time.Second)
-	ticker := time.NewTicker(time.Millisecond)
-	defer deadline.Stop()
-	defer ticker.Stop()
-	for {
-		state, err := store.Get(tkID)
-		if err != nil {
-			t.Fatalf("Get overlapping cancellation state: %v", err)
-		}
-		if state.UpdatedAt.After(firstState.UpdatedAt) {
-			break
-		}
-		select {
-		case <-deadline.C:
-			t.Fatal("second cancellation did not publish its request")
-		case <-ticker.C:
-		}
-	}
+	t.Helper()
+	err := pollState(store, tkID, stateWaitTimeout, func(state *State) bool {
+		return state.UpdatedAt.After(firstState.UpdatedAt)
+	})
+	requireStateWait(t, err, "second cancellation did not publish its request")
 }
 
 func TestCancelOnTerminalTaskIsNoop(t *testing.T) {
@@ -647,31 +698,34 @@ func TestTerminalStateSurvivesLateWorkerReports(t *testing.T) {
 			return nil
 		}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			store := newTestStore(t)
-			tsk, err := store.Create(CreateOptions{})
-			if err != nil {
-				t.Fatalf("Create: %v", err)
-			}
-			if err := tsk.Cancel(); err != nil {
-				t.Fatalf("Cancel: %v", err)
-			}
+		t.Run(tc.name, func(t *testing.T) { requireCancelOutcomeSurvives(t, tc.late) })
+	}
+}
 
-			if err := tc.late(tsk); err != nil {
-				t.Fatalf("late report: %v", err)
-			}
+func requireCancelOutcomeSurvives(t *testing.T, late func(*Task) error) {
+	t.Helper()
+	store := newTestStore(t)
+	tsk, err := store.Create(CreateOptions{})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := tsk.Cancel(); err != nil {
+		t.Fatalf("Cancel: %v", err)
+	}
 
-			state, err := store.Get(tsk.ID())
-			if err != nil {
-				t.Fatalf("Get: %v", err)
-			}
-			if state.Status != StatusFailed {
-				t.Errorf("status = %q, want %q", state.Status, StatusFailed)
-			}
-			if state.Error != ErrCanceled.Error() {
-				t.Errorf("error = %q, want %q", state.Error, ErrCanceled.Error())
-			}
-		})
+	if err := late(tsk); err != nil {
+		t.Fatalf("late report: %v", err)
+	}
+
+	state, err := store.Get(tsk.ID())
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if state.Status != StatusFailed {
+		t.Errorf("status = %q, want %q", state.Status, StatusFailed)
+	}
+	if state.Error != ErrCanceled.Error() {
+		t.Errorf("error = %q, want %q", state.Error, ErrCanceled.Error())
 	}
 }
 
@@ -1085,8 +1139,9 @@ func setPIDForTest(tk *Task) error {
 }
 
 type fakeProcessController struct {
-	terminate func(command.ProcessRef) error
-	cleanup   func(command.ProcessRef) error
+	terminate  func(command.ProcessRef) error
+	cleanup    func(command.ProcessRef) error
+	cleanupCtx func(context.Context, command.ProcessRef) error
 }
 
 func (f fakeProcessController) Terminate(ref command.ProcessRef) error {
@@ -1096,7 +1151,10 @@ func (f fakeProcessController) Terminate(ref command.ProcessRef) error {
 	return f.terminate(ref)
 }
 
-func (f fakeProcessController) CleanupAfterExit(ref command.ProcessRef) error {
+func (f fakeProcessController) CleanupAfterExit(ctx context.Context, ref command.ProcessRef) error {
+	if f.cleanupCtx != nil {
+		return f.cleanupCtx(ctx, ref)
+	}
 	if f.cleanup == nil {
 		return nil
 	}
@@ -1440,5 +1498,31 @@ func TestCancelRacingLateSuccessStillWinsAfterSuccessfulTermination(t *testing.T
 	}
 	if state.Status != StatusFailed || state.Error != ErrCanceled.Error() {
 		t.Errorf("late worker success overwrote the accepted cancellation: %+v", state)
+	}
+}
+
+func TestCancelContextReturnsTheContextErrorFromFallbackCleanup(t *testing.T) {
+	store := newTestStore(t)
+	tk := newLiveWorkerTask(t, store)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	store.processController = fakeProcessController{
+		terminate: func(command.ProcessRef) error {
+			_ = tk.ReleaseWorkerLock()
+			return errors.New("worker job is unavailable while the process is running")
+		},
+		cleanupCtx: func(ctx context.Context, _ command.ProcessRef) error {
+			cancel()
+			return ctx.Err()
+		},
+	}
+
+	err := tk.CancelContext(ctx)
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("CancelContext = %v, want context.Canceled", err)
+	}
+	if strings.Contains(err.Error(), "is unavailable") {
+		t.Fatalf("CancelContext kept the worker job error: %v", err)
 	}
 }

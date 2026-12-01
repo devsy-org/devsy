@@ -78,6 +78,28 @@ func listenerDialClosed(err error) bool {
 	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET)
 }
 
+type listenerDialResult int
+
+const (
+	listenerDialConnected listenerDialResult = iota
+	listenerDialGone
+	listenerDialTimeout
+	listenerDialUnexpected
+)
+
+func classifyListenerDial(err error) listenerDialResult {
+	if err == nil {
+		return listenerDialConnected
+	}
+	if listenerDialClosed(err) {
+		return listenerDialGone
+	}
+	if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+		return listenerDialTimeout
+	}
+	return listenerDialUnexpected
+}
+
 func waitForListenerClosed(t *testing.T, addr string) {
 	t.Helper()
 	deadline := time.NewTimer(2 * time.Second)
@@ -88,13 +110,14 @@ func waitForListenerClosed(t *testing.T, addr string) {
 
 	for {
 		conn, err := net.DialTimeout("tcp", addr, 50*time.Millisecond)
-		if err == nil {
+		switch classifyListenerDial(err) {
+		case listenerDialConnected:
 			_ = conn.Close()
-		} else if listenerDialClosed(err) {
+		case listenerDialGone:
 			return
-		} else if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+		case listenerDialTimeout:
 			lastErr = err
-		} else {
+		case listenerDialUnexpected:
 			t.Fatalf("listener dial failed before closure: %v", err)
 		}
 

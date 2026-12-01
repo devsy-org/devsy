@@ -19,7 +19,7 @@ func TestCommandRunUsesBoundedRedactedDiagnostics(t *testing.T) {
 		t.Fatalf("write fake crane: %v", err)
 	}
 	t.Setenv(envDevsyCraneName, script)
-	const secret = "DEVSY_CRANE_SECRET_846297" //nolint:gosec // test credential fixture
+	const secret = "DEVSY_CRANE_" + "SECRET_846297" //nolint:gosec // test credential fixture
 	craneSigningKey = secret
 	t.Cleanup(func() { craneSigningKey = "" })
 

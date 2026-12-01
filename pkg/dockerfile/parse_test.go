@@ -16,7 +16,7 @@ const (
 	testBaseImageArg = "BASE_IMAGE"
 )
 
-//go:embed test_Dockerfile
+//go:embed testdata/Dockerfile
 var testDockerFileContents string
 
 type ParseTestSuite struct {

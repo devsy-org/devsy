@@ -9,7 +9,9 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
-var exampleSpec = provider.Spec{Pool: "a", Session: "p-a-xxxxxxxxxx"}
+const exampleImage = "busybox"
+
+var exampleSpec = provider.Spec{Pool: "a", Session: "p-a-xxxxxxxxxx", Image: exampleImage}
 
 type FakeSuite struct{ suite.Suite }
 
@@ -24,6 +26,9 @@ func TestFakeContract(t *testing.T) {
 		Inventory: func(_ *testing.T, p provider.Provider) []provider.Resource {
 			return p.(*Fake).Snapshot()
 		},
+		Workspace: func(_ *testing.T, p provider.Provider, pool, id string) WorkspaceState {
+			return p.(*Fake).State(pool, id)
+		},
 		OnNextCall: func(_ *testing.T, p provider.Provider, fn func()) {
 			f := p.(*Fake)
 			f.SetHook(func(context.Context, Call) {
@@ -31,7 +36,90 @@ func TestFakeContract(t *testing.T) {
 				fn()
 			})
 		},
+		ScriptExec: func(p provider.Provider, result provider.ExecResult, err error) {
+			p.(*Fake).QueueExec(result, err)
+		},
+		PrepareEgress: func(_ *testing.T, _ provider.Provider, spec *provider.Spec) {
+			spec.Egress = &provider.EgressSpec{Image: exampleImage}
+		},
 	})
+}
+
+func (s *FakeSuite) TestSpawnAndStartWithEgress() {
+	f := new(Fake)
+	spec := exampleSpec
+	spec.Egress = &provider.EgressSpec{Image: exampleImage}
+	ctx := s.T().Context()
+	s.Require().NoError(f.Spawn(ctx, spec))
+	s.Len(f.Snapshot(), 3)
+	opts := provider.StartOptions{
+		Policy: func(context.Context, provider.PolicyVerdict) error { return nil },
+	}
+	s.Require().NoError(f.Start(ctx, spec.Pool, spec.Session, opts))
+	s.True(f.Started(spec.Pool, spec.Session))
+	s.Require().NoError(f.Reclaim(ctx, spec.Pool, spec.Session))
+	s.Empty(f.Snapshot())
+}
+
+func (s *FakeSuite) TestScriptedPolicyFailedBeforeStart() {
+	f := new(Fake)
+	spec := exampleSpec
+	spec.Egress = &provider.EgressSpec{Image: exampleImage}
+	ctx := s.T().Context()
+	s.Require().NoError(f.Spawn(ctx, spec))
+	want := provider.PolicyVerdict{
+		Result:     provider.PolicyFailed,
+		Violations: []string{"metadata_tcp"},
+	}
+	f.SetStartPolicy(spec.Session, want)
+	var actual []provider.PolicyVerdict
+	opts := provider.StartOptions{Policy: func(_ context.Context, v provider.PolicyVerdict) error {
+		s.False(f.Started(spec.Pool, spec.Session))
+		actual = append(actual, v)
+		return nil
+	}}
+	s.ErrorIs(f.Start(ctx, spec.Pool, spec.Session, opts), provider.ErrPolicyFailed)
+	s.Equal([]provider.PolicyVerdict{want}, actual)
+	s.False(f.Started(spec.Pool, spec.Session))
+}
+
+func (s *FakeSuite) TestEnforcedWorkspaceDoesNotStartWithoutEnforcer() {
+	f := new(Fake)
+	spec := exampleSpec
+	spec.Egress = &provider.EgressSpec{Image: exampleImage}
+	ctx := s.T().Context()
+	s.Require().NoError(f.Spawn(ctx, spec))
+	for _, r := range f.Snapshot() {
+		if r.Kind == sidecarKind {
+			s.Require().NoError(f.Delete(ctx, spec.Pool, r))
+		}
+	}
+	s.Require().Len(f.Snapshot(), 2)
+	s.ErrorIs(
+		f.Start(ctx, spec.Pool, spec.Session, provider.StartOptions{}),
+		provider.ErrEnforcerUnavailable,
+	)
+	s.False(f.Started(spec.Pool, spec.Session))
+}
+
+func (s *FakeSuite) TestSpawnValidatesEnforcedSpecs() {
+	for _, tc := range []struct {
+		name   string
+		change func(*provider.Spec)
+		want   error
+	}{
+		{"foreign session", func(spec *provider.Spec) { spec.Session = "p-b-xxxxxxxxxx" }, provider.ErrInvalidSession},
+		{"invalid image", func(spec *provider.Spec) { spec.Image = "-bad-image" }, provider.ErrInvalidImage},
+	} {
+		s.Run(tc.name, func() {
+			f := new(Fake)
+			spec := exampleSpec
+			spec.Egress = &provider.EgressSpec{Image: exampleImage}
+			tc.change(&spec)
+			s.ErrorIs(f.Spawn(s.T().Context(), spec), tc.want)
+			s.Empty(f.Snapshot())
+		})
+	}
 }
 
 func (s *FakeSuite) TestErrorsAreScopedToEachMethod() {
@@ -51,6 +139,42 @@ func (s *FakeSuite) TestErrorsAreScopedToEachMethod() {
 	listed, err := f.List(ctx, exampleSpec.Pool)
 	s.Require().NoError(err)
 	s.Len(listed, 2)
+}
+
+func (s *FakeSuite) TestStartMarksOnlyAnExistingWorkspace() {
+	f := new(Fake)
+	ctx := s.T().Context()
+	s.False(f.Started(exampleSpec.Pool, exampleSpec.Session))
+	s.Require().NoError(f.Spawn(ctx, exampleSpec))
+	s.False(f.Started(exampleSpec.Pool, exampleSpec.Session))
+	s.Require().
+		NoError(f.Start(ctx, exampleSpec.Pool, exampleSpec.Session, provider.StartOptions{}))
+	s.Require().
+		NoError(f.Start(ctx, exampleSpec.Pool, exampleSpec.Session, provider.StartOptions{}))
+	s.True(f.Started(exampleSpec.Pool, exampleSpec.Session))
+	s.Equal([]Call{
+		{Method: MethodSpawn, Pool: exampleSpec.Pool, Session: exampleSpec.Session},
+		{Method: MethodStart, Pool: exampleSpec.Pool, Session: exampleSpec.Session},
+		{Method: MethodStart, Pool: exampleSpec.Pool, Session: exampleSpec.Session},
+	}, f.Calls())
+	s.Require().NoError(f.Reclaim(ctx, exampleSpec.Pool, exampleSpec.Session))
+	s.False(f.Started(exampleSpec.Pool, exampleSpec.Session))
+	s.Require().NoError(f.Spawn(ctx, exampleSpec))
+	s.False(f.Started(exampleSpec.Pool, exampleSpec.Session))
+}
+
+func (s *FakeSuite) TestStartFailureLeavesTheWorkspaceNotStarted() {
+	f := new(Fake)
+	ctx := s.T().Context()
+	injected := errors.New("injected")
+	s.Require().NoError(f.Spawn(ctx, exampleSpec))
+	f.FailNext(MethodStart, injected)
+	s.Require().
+		ErrorIs(f.Start(ctx, exampleSpec.Pool, exampleSpec.Session, provider.StartOptions{}), injected)
+	s.False(f.Started(exampleSpec.Pool, exampleSpec.Session))
+	s.Require().
+		NoError(f.Start(ctx, exampleSpec.Pool, exampleSpec.Session, provider.StartOptions{}))
+	s.True(f.Started(exampleSpec.Pool, exampleSpec.Session))
 }
 
 func (s *FakeSuite) TestPartialSpawnCanBeReclaimed() {
@@ -78,7 +202,7 @@ func (s *FakeSuite) TestPartialSpawnCanBeReclaimed() {
 
 func (s *FakeSuite) TestInvalidSpawnCreatesNothing() {
 	f := new(Fake)
-	wrong := provider.Spec{Pool: exampleSpec.Pool, Session: "p-a-b-xxxxxxxxxx"}
+	wrong := provider.Spec{Pool: exampleSpec.Pool, Session: "p-a-b-xxxxxxxxxx", Image: exampleImage}
 	s.Require().Error(f.Spawn(s.T().Context(), wrong))
 	s.Empty(f.Snapshot())
 }
@@ -157,7 +281,7 @@ func (s *FakeSuite) TestInvalidPoolIsRejectedBeforeHookAndCallLog() {
 	f.SetHook(func(context.Context, Call) { hooked = true })
 	for _, pool := range []string{"", "a_b"} {
 		resource := provider.Resource{Kind: workspaceKind, Name: "x", UID: "u"}
-		spec := provider.Spec{Pool: pool, Session: "p-a-xxxxxxxxxx"}
+		spec := provider.Spec{Pool: pool, Session: "p-a-xxxxxxxxxx", Image: exampleImage}
 		s.ErrorIs(f.Spawn(ctx, spec), provider.ErrInvalidPool)
 		s.ErrorIs(f.Reclaim(ctx, pool, "p-a-xxxxxxxxxx"), provider.ErrInvalidPool)
 		_, err := f.List(ctx, pool)
@@ -180,7 +304,8 @@ func (s *FakeSuite) TestCancelInsideHookStopsEveryMethod() {
 		}},
 	} {
 		f := new(Fake)
-		s.Require().NoError(f.Spawn(ctx, provider.Spec{Pool: "a", Session: "p-a-yyyyyyyyyy"}))
+		s.Require().
+			NoError(f.Spawn(ctx, provider.Spec{Pool: "a", Session: "p-a-yyyyyyyyyy", Image: exampleImage}))
 		before := f.Snapshot()
 		canceled, cancel := context.WithCancel(ctx)
 		f.SetHook(func(context.Context, Call) { cancel() })

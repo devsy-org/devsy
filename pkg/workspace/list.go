@@ -22,6 +22,8 @@ import (
 	"github.com/devsy-org/devsy/pkg/types"
 )
 
+const lastActivityAnnotation = "sleepmode.devsy.sh/last-activity"
+
 func List(
 	ctx context.Context,
 	devsyConfig *config.Config,
@@ -352,20 +354,24 @@ func platformWorkspaceLastUsed(instance managementv1.DevsyWorkspaceInstance) typ
 		return types.Unix(sleepModeConfig.Status.LastActivity, 0)
 	}
 
-	var ts int64
-	if instance.Annotations != nil {
-		if val, ok := instance.Annotations["sleepmode.devsy.sh/last-activity"]; ok {
-			if parsed, err := strconv.ParseInt(val, 10, 64); err != nil {
-				log.Warn(
-					"received invalid sleepmode.devsy.sh/last-activity from ",
-					instance.GetName(),
-				)
-			} else {
-				ts = parsed
-			}
-		}
+	return types.Unix(parseLastActivity(instance), 0)
+}
+
+func parseLastActivity(instance managementv1.DevsyWorkspaceInstance) int64 {
+	val, ok := instance.Annotations[lastActivityAnnotation]
+	if !ok {
+		return 0
 	}
-	return types.Unix(ts, 0)
+
+	parsed, err := strconv.ParseInt(val, 10, 64)
+	if err != nil {
+		log.Warn(
+			"received invalid sleepmode.devsy.sh/last-activity from ",
+			instance.GetName(),
+		)
+		return 0
+	}
+	return parsed
 }
 
 func platformWorkspaceCreationTimestamp(instance managementv1.DevsyWorkspaceInstance) types.Time {

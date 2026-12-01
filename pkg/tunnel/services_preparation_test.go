@@ -11,6 +11,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestServicePreparationWaitsForInstallAndServingWithoutEndingLifetime(t *testing.T) {
@@ -88,47 +89,66 @@ func TestServicePreparationFailureCancellationAndDisabledHaveBoundedOutcomes(t *
 		startupFailedPreparation, cancelledPreparation,
 		disabledPreparation, missingCLIPreparation,
 	} {
-		t.Run(mode, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			done := make(chan struct{})
-			runner := servicePreparation{
-				run: func() error {
-					defer close(done)
-					if mode == startupFailedPreparation {
-						return errors.New("startup failed")
-					}
-					<-ctx.Done()
-					return nil
-				},
-				probe: func(ctx context.Context) credentials.Readiness {
-					if mode == missingCLIPreparation {
-						return credentials.Readiness{GitHubState: "backend_missing"}
-					}
-					<-ctx.Done()
-					return credentials.Readiness{GitHubState: "unavailable"}
-				},
+		t.Run(mode, func(t *testing.T) { assertBoundedOutcome(t, mode) })
+	}
+}
+
+func assertBoundedOutcome(t *testing.T, mode string) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	runner := boundedOutcomeRunner(ctx, mode, done)
+	if mode == cancelledPreparation {
+		cancel()
+	}
+	status := runner.start(ctx, mode != disabledPreparation)
+	require.Equal(t, boundedOutcomeWant(mode), status.GitHubState)
+	env := GitHubSessionEnvironment(status)
+	if mode != disabledPreparation {
+		require.Equal(t, "unavailable", env["DEVSY_GH_FORWARDING"])
+	}
+	cancel()
+	requireServiceStopped(t, done)
+}
+
+func boundedOutcomeRunner(
+	ctx context.Context,
+	mode string,
+	done chan struct{},
+) servicePreparation {
+	return servicePreparation{
+		run: func() error {
+			defer close(done)
+			if mode == startupFailedPreparation {
+				return errors.New("startup failed")
 			}
-			if mode == cancelledPreparation {
-				cancel()
+			<-ctx.Done()
+			return nil
+		},
+		probe: func(ctx context.Context) credentials.Readiness {
+			if mode == missingCLIPreparation {
+				return credentials.Readiness{GitHubState: "backend_missing"}
 			}
-			status := runner.start(ctx, mode != disabledPreparation)
-			want := map[string]string{
-				startupFailedPreparation: credentialsUnavailable, cancelledPreparation: credentialsUnavailable,
-				disabledPreparation: disabledPreparation, missingCLIPreparation: "backend_missing",
-			}[mode]
-			require.Equal(t, want, status.GitHubState)
-			env := GitHubSessionEnvironment(status)
-			if mode != disabledPreparation {
-				require.Equal(t, "unavailable", env["DEVSY_GH_FORWARDING"])
-			}
-			cancel()
-			select {
-			case <-done:
-			case <-time.After(time.Second):
-				t.Fatal("service goroutine did not stop")
-			}
-		})
+			<-ctx.Done()
+			return credentials.Readiness{GitHubState: "unavailable"}
+		},
+	}
+}
+
+func boundedOutcomeWant(mode string) string {
+	return map[string]string{
+		startupFailedPreparation: credentialsUnavailable, cancelledPreparation: credentialsUnavailable,
+		disabledPreparation: disabledPreparation, missingCLIPreparation: "backend_missing",
+	}[mode]
+}
+
+func requireServiceStopped(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("service goroutine did not stop")
 	}
 }
 
@@ -140,55 +160,70 @@ const missingCLIPreparation = "missing-cli"
 
 const startupFailedPreparation = "startup-failed"
 
+type failureLifetimeCase struct {
+	name                      string
+	enabled, ready, cancelled bool
+}
+
 func TestServicePreparationReportsFailureThroughoutServiceLifetime(t *testing.T) {
-	for _, tc := range []struct {
-		name                      string
-		enabled, ready, cancelled bool
-	}{
+	for _, tc := range []failureLifetimeCase{
 		{name: disabledPreparation},
 		{name: "startup", enabled: true},
 		{name: "after-ready", enabled: true, ready: true},
 		{name: cancelledPreparation, enabled: true, cancelled: true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			logs := log.InitTestObserved(t, zapcore.WarnLevel)
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			fail := make(chan struct{})
-			runner := servicePreparation{
-				run: func() error { <-fail; return errors.New("dummy-secret-must-not-be-logged") },
-				probe: func(ctx context.Context) credentials.Readiness {
-					if tc.ready {
-						return credentials.Readiness{GitHubState: installedPreparation}
-					}
-					<-ctx.Done()
-					return credentials.Readiness{GitHubState: credentialsUnavailable}
-				},
-			}
-			if tc.cancelled {
-				cancel()
-			}
-			if !tc.ready {
-				close(fail)
-			}
-			status := runner.start(ctx, tc.enabled)
-			if tc.ready {
-				require.Equal(t, installedPreparation, status.GitHubState)
-				close(fail)
-			}
-			if tc.cancelled {
-				require.Empty(t, logs.All())
-				return
-			}
-			require.Eventually(
-				t,
-				func() bool { return logs.FilterMessage("credential services stopped unexpectedly").Len() == 1 },
-				time.Second,
-				time.Millisecond,
-			)
-			require.NotContains(t, fmt.Sprint(logs.All()), "dummy-secret")
-		})
+		t.Run(tc.name, func(t *testing.T) { assertFailureLifetime(t, tc) })
 	}
+}
+
+func assertFailureLifetime(t *testing.T, tc failureLifetimeCase) {
+	t.Helper()
+	logs := log.InitTestObserved(t, zapcore.WarnLevel)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	fail := make(chan struct{})
+	runner := failureLifetimeRunner(tc, fail)
+	if tc.cancelled {
+		cancel()
+	}
+	if !tc.ready {
+		close(fail)
+	}
+	status, completion := runner.startWithLifetime(ctx, tc.enabled)
+	if tc.ready {
+		require.Equal(t, installedPreparation, status.GitHubState)
+		close(fail)
+	}
+	if tc.cancelled {
+		requireServiceStopped(t, completion.done)
+		require.Empty(t, logs.All())
+		return
+	}
+	requireUnexpectedStopLogged(t, logs)
+}
+
+func failureLifetimeRunner(tc failureLifetimeCase, fail <-chan struct{}) servicePreparation {
+	return servicePreparation{
+		run: func() error { <-fail; return errors.New("dummy-secret-must-not-be-logged") },
+		probe: func(ctx context.Context) credentials.Readiness {
+			if tc.ready {
+				return credentials.Readiness{GitHubState: installedPreparation}
+			}
+			<-ctx.Done()
+			return credentials.Readiness{GitHubState: credentialsUnavailable}
+		},
+	}
+}
+
+func requireUnexpectedStopLogged(t *testing.T, logs *observer.ObservedLogs) {
+	t.Helper()
+	require.Eventually(
+		t,
+		func() bool { return logs.FilterMessage("credential services stopped unexpectedly").Len() == 1 },
+		time.Second,
+		time.Millisecond,
+	)
+	require.NotContains(t, fmt.Sprint(logs.All()), "dummy-secret")
 }
 
 const installedPreparation = "installed"

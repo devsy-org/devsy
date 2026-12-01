@@ -1,14 +1,49 @@
 selection:
+  # A pull request that changes one of these runs every suite. So does a pull
+  # request with the full-e2e label. Main pushes, the nightly and manual runs
+  # always run every suite.
   full_run_paths:
-    - .github/workflows/pr-ci.yml
-    - .github/actions/**
-    - hack/ci/**
     - go.mod
     - go.sum
     - .goreleaser.yml
     - e2e/framework/**
     - e2e/cmd/**
     - e2e/*.go
+  # A pull request that changes only these runs the pr_smoke suites, plus any
+  # suite whose own entry in this file it edits, instead of every suite. The
+  # change cannot alter what a suite tests, and the main and nightly runs
+  # cover the rest. The planner code (hack/ci) is in this list, so editing the
+  # selection rules itself runs the smoke suites and the planner's unit tests.
+  smoke_run_paths:
+    - .github/workflows/pr-ci.yml
+    - .github/actions/**
+    - hack/ci/**
+  # A push to main whose changed files all match light_run_paths, and none match
+  # light_run_excludes, skips the Go, e2e and microsandbox jobs. Everything else
+  # runs in full, so a path missing here fails open. The excludes are files a Go
+  # test or a CI job reads, and Markdown that lives inside the Go trees.
+  light_run_paths:
+    - sites/**
+    - design/**
+    - docs/**
+    - '**/*.md'
+    - '**/*.mdx'
+    - renovate.json
+  light_run_excludes:
+    - '**/*.go'
+    - sites/docs-devsy-sh/public/install.sh
+    - sites/docs-devsy-sh/content/docs/managing-providers/microsandbox.mdx
+    - AGENTS.md
+    - THIRD_PARTY_LICENSES.md
+    - .agents/**
+    - .github/**
+    - cmd/**
+    - e2e/**
+    - hack/**
+    - internal/**
+    - logging/**
+    - pkg/**
+    - providers/**
   core_paths:
     - main.go
     - cmd/root.go
@@ -18,6 +53,9 @@ selection:
     - cmd/internal/agentworkspace/**
     - cmd/internal/agentcontainer/**
     - cmd/internal/runusercommands.go
+    - internal/goleaktest/**
+    - internal/homedir/**
+    - internal/iojoin/**
     - pkg/agent/**
     - pkg/client/**
     - pkg/command/**
@@ -50,16 +88,103 @@ selection:
     - pkg/status/**
     - pkg/telemetry/**
     - pkg/types/**
-    - pkg/util/**
     - pkg/workspace/**
     - providers/providers.go
 
 unit:
+  # Sharded runners split the discovered packages with these weights: each
+  # package costs package_base_seconds for build and link plus its measured
+  # test time. Unlisted packages get the base only. Refresh the list from the
+  # package times in a unit job summary; a stale entry only unbalances shards.
+  package_base_seconds: 4
+  package_seconds:
+    cmd/workspace: 41.5
+    pkg/agent/tunnelserver: 34.3
+    pkg/driver/external: 30
+    cmd/workspace/up: 20.7
+    pkg/driver/docker: 17.1
+    pkg/workspace: 16.4
+    pkg/devcontainer/feature: 15.3
+    pkg/secrets: 14.1
+    pkg/daemon/agent: 12.6
+    pkg/pool/egress/sidecar: 11.3
+    pkg/pool/egress/channel: 11.1
+    cmd/context: 10.4
+    pkg/docker: 10.2
+    pkg/ghcredentials: 8.8
+    pkg/devcontainer: 8.4
+    pkg/client/clientimplementation: 7.8
+    pkg/tunnel: 7.7
+    pkg/inject: 7.4
+    pkg/provider: 7.4
+    pkg/pool/egress: 5.6
+    hack/ci: 5.4
+    pkg/gpg: 5.2
+    pkg/task: 5
+    pkg/pool/provider/docker: 4.8
+    pkg/workspacelogs: 4.4
+    pkg/pool/session: 4.4
+    cmd/internal/agentcontainer: 4.2
+    pkg/agent/delivery: 4
+    pkg/ssh: 3.9
+    pkg/platform/client: 3.6
+    pkg/pool/engine: 3.5
+    pkg/agent/tunnel: 3.3
+    hack/release_artifacts: 3.2
+    pkg/platform: 3.2
+
   # One job per runner; every runner executes the steps whose `os` matches.
   runners:
-    - { runner: ubuntu-latest, timeout_minutes: 30, save_reserve_minutes: 3 }
+    # Two shards split the packages by weight; the first also runs the steps
+    # with fixed package lists.
+    - { runner: ubuntu-latest, shards: 2, timeout_minutes: 30, save_reserve_minutes: 3 }
     # The macOS reserve also covers the native credential steps in pr-ci.yml.
-    - { runner: macos-latest, timeout_minutes: 61, save_reserve_minutes: 24 }
+    # PRs run macOS tests without -race unless they change a path in race_pr_paths.
+    # Main, the nightly and manual runs keep -race. Every directory holding a
+    # file that builds on macOS but not on Linux is listed;
+    # TestMacOSRacePathsCoverDarwinFiles checks it.
+    # Two shards split the packages by weight; the first also runs the steps
+    # with fixed package lists.
+    - runner: macos-latest
+      shards: 2
+      timeout_minutes: 61
+      save_reserve_minutes: 24
+      race_pr_paths:
+        - "**/*darwin*.go"
+        - go.mod
+        - go.sum
+        - hack/ci/**
+        - .github/workflows/pr-ci.yml
+        - .github/actions/**
+        - cmd/internal/*.go
+        - cmd/internal/agentworkspace/*.go
+        - e2e/*.go
+        - e2e/tests/up/*.go
+        - e2e/tests/up-docker-compose/*.go
+        - e2e/tests/up-features/*.go
+        - hack/microsandbox/*.go
+        - hack/podman_ci/*.go
+        - pkg/agent/*.go
+        - pkg/agent/delivery/*.go
+        - pkg/command/*.go
+        - pkg/config/*.go
+        - pkg/copy/*.go
+        - pkg/daemon/agent/*.go
+        - pkg/daemon/platform/*.go
+        - pkg/devcontainer/setup/*.go
+        - pkg/driver/microsandbox/*.go
+        - pkg/file/*.go
+        - pkg/ghcredentials/*.go
+        - pkg/gpg/*.go
+        - pkg/ide/opener/*.go
+        - pkg/ide/zed/*.go
+        - pkg/machineid/*.go
+        - pkg/open/*.go
+        - pkg/pool/audit/*.go
+        - pkg/pool/daemon/*.go
+        - pkg/provider/*.go
+        - pkg/sharedfile/*.go
+        - pkg/task/*.go
     - { runner: windows-latest, timeout_minutes: 40, save_reserve_minutes: 10 }
 
   # Steps run in order on each runner. `os` uses GOOS values; empty means all.
@@ -130,10 +255,25 @@ unit:
       require_tests: [TestTaskQueriesRejectUncertainRecords, TestGetWaitsForWriterHoldingExclusiveFileHandle]
       args: [-race, -count=1, -timeout=10m]
 
+    - name: windows-dependency-lookup
+      description: native Windows dependency lookup inspection
+      os: [windows]
+      packages: [./pkg/dependencies]
+      require_tests: [TestLookupNativeWindows, TestLookupModel, TestSurvey]
+      args: [-race, -v, -count=1, -timeout=10m]
+
+    - name: windows-worker-exit-wait
+      description: native Windows wait for a worker whose job is already gone
+      os: [windows]
+      packages: [./pkg/command]
+      run: '^TestWaitForWorkerExit.*$'
+      require_tests: [TestWaitForWorkerExitReturnsWhenWorkerExits, TestWaitForWorkerExitTimesOutWhileWorkerRuns, TestWaitForWorkerExitStopsWhenContextIsCancelled]
+      args: [-race, -count=1, -v, -timeout=5m]
+
     - name: windows-pty
       description: native Windows pseudoconsole and PTY test helpers
       os: [windows]
-      packages: [./pkg/pty, ./pkg/pty/ptytest, ./pkg/terminal]
+      packages: [./pkg/pty, ./internal/ptytest, ./pkg/terminal]
       require_tests: [TestStartWindowsSuite, TestPtytestSuite]
       args: [-race, -short, -count=1, -timeout=5m]
 
@@ -150,6 +290,19 @@ unit:
       os: [windows]
       packages: [./pkg/docker]
       run: '^(TestInvocationSuite|TestProviderDaemonOverrides.*|TestStdioTransportSuite|TestLaunch.*|TestEnvBlock.*)$'
+      args: [-race, -count=1, -v, -timeout=5m]
+
+    - name: windows-provider-launch
+      description: native Windows provider executable launch and launch failure reporting
+      os: [windows]
+      packages: [./pkg/shell, ./pkg/client/clientimplementation]
+      run: '^(TestExecutablePathTestSuite|TestProviderCommandErrorTestSuite|TestWithLaunchHint.*|TestProviderShellKeepsSpaced.*|TestSupervisedProviderShellKeepsSpaced.*)$'
+      require_tests:
+        - TestExecutablePathTestSuite
+        - TestProviderCommandErrorTestSuite
+        - TestWithLaunchHintAddsHintToRealInvalidParameterStartFailure
+        - TestProviderShellKeepsSpacedExecutablePathIntact
+        - TestSupervisedProviderShellKeepsSpacedExecutablePathIntact
       args: [-race, -count=1, -v, -timeout=5m]
 
     - name: windows-wslg-boundaries
@@ -280,7 +433,7 @@ e2e:
     - { group: integration, label: rename, paths: ["e2e/tests/rename/**", "cmd/workspace/rename.go", "pkg/workspace/**", "pkg/ssh/**", "pkg/ide/vscode/**"] }
     - { group: integration, label: delivery, paths: ["e2e/tests/delivery/**", "cmd/workspace/up/up.go", "cmd/workspace/up/**", "pkg/devcontainer/**", "pkg/driver/docker/**"] }
     - { group: integration, label: logs, paths: ["e2e/tests/logs/**", "cmd/workspace/logs.go", "cmd/workspace/setup_logs.go", "cmd/internal/logs_daemon.go", "cmd/internal/runusercommands.go", "pkg/devcontainer/setup/**"] }
-    - { group: integration, label: templates, paths: ["e2e/tests/template/**", "cmd/template/**", "pkg/template/**"] }
+    - { group: integration, label: templates, paths: ["e2e/tests/template/**", "cmd/template/**", "pkg/inject/fill*.go"] }
     - { group: integration, label: config-apply, paths: ["e2e/tests/configapply/**", "pkg/devcontainer/config/**", "pkg/driver/docker/**"] }
     - { group: integration, label: run-user-commands, paths: ["e2e/tests/runusercommands/**", "cmd/internal/runusercommands.go", "pkg/devcontainer/setup/**"] }
     - { group: integration, label: config-read, paths: ["e2e/tests/configread/**", "cmd/workspace/describe.go", "pkg/devcontainer/config/**", "pkg/compose/**"] }
@@ -319,12 +472,12 @@ e2e:
     - { group: integration, label: up-provider-podman-rootful-features, runner: ubuntu-24.04, install_podman: rootful, test_timeout: 600s, job_timeout_minutes: 20, paths: ["e2e/tests/up/*podman*", "pkg/driver/docker/**", "pkg/docker/**", "providers/docker/**", "hack/podman_ci/**"] }
 
     # --- integration: Windows (Docker API served by Podman) ---
-    - { group: integration, label: provider, runner: windows-latest, install_kind: true, test_timeout: 900s, job_timeout_minutes: 20, paths: ["e2e/tests/provider/**", "cmd/provider/**", "pkg/provider/**", "pkg/options/**", "providers/**", "e2e/framework/dockerwsl/**", "hack/podman_ci/**"] }
-    - { group: integration, label: up-docker-wsl, runner: windows-latest, install_kind: true, test_timeout: 900s, job_timeout_minutes: 20, pr_smoke: true, paths: ["e2e/tests/up/docker_wsl.go", "pkg/driver/docker/**", "pkg/docker/**", "providers/docker/**", "e2e/framework/dockerwsl/**", "hack/podman_ci/**"] }
-    - { group: integration, label: up-features, runner: windows-latest, install_kind: true, test_timeout: 900s, job_timeout_minutes: 20, paths: ["e2e/tests/up-features/**", "pkg/devcontainer/feature/**", "pkg/devcontainer/build/**"] }
-    - { group: integration, label: ssh-proxy-command, runner: windows-latest, install_kind: true, test_timeout: 900s, job_timeout_minutes: 20, paths: ["e2e/tests/ssh/**", "cmd/workspace/ssh.go", "cmd/internal/ssh_*.go", "pkg/ssh/**", "e2e/framework/dockerwsl/**", "hack/podman_ci/**"] }
-    - { group: integration, label: ssh-tunnel-mode, runner: windows-latest, install_kind: true, test_timeout: 900s, job_timeout_minutes: 20, paths: ["e2e/tests/ssh/**", "cmd/workspace/up/**", "cmd/workspace/task*.go", "pkg/ssh/**", "pkg/task/**", "pkg/command/**", "e2e/framework/dockerwsl/**", "hack/podman_ci/**"] }
-    - { group: integration, label: task-cancel, runner: windows-latest, install_podman: rootful, test_timeout: 900s, job_timeout_minutes: 20, paths: ["e2e/tests/ssh/**", "cmd/workspace/task*.go", "cmd/workspace/stop.go", "pkg/task/**", "pkg/command/**"] }
+    - { group: integration, label: provider, runner: windows-latest, install_kind: true, test_timeout: 900s, job_timeout_minutes: 12, paths: ["e2e/tests/provider/**", "cmd/provider/**", "pkg/provider/**", "pkg/options/**", "providers/**", "e2e/framework/dockerwsl/**", "hack/podman_ci/**"] }
+    - { group: integration, label: up-docker-wsl, runner: windows-latest, install_kind: true, test_timeout: 900s, job_timeout_minutes: 14, pr_smoke: true, paths: ["e2e/tests/up/docker_wsl.go", "pkg/driver/docker/**", "pkg/docker/**", "providers/docker/**", "e2e/framework/dockerwsl/**", "hack/podman_ci/**"] }
+    - { group: integration, label: up-features, runner: windows-latest, install_kind: true, test_timeout: 900s, job_timeout_minutes: 12, paths: ["e2e/tests/up-features/**", "pkg/devcontainer/feature/**", "pkg/devcontainer/build/**"] }
+    - { group: integration, label: ssh-proxy-command, runner: windows-latest, install_kind: true, test_timeout: 900s, job_timeout_minutes: 12, paths: ["e2e/tests/ssh/**", "cmd/workspace/ssh.go", "cmd/internal/ssh_*.go", "pkg/ssh/**", "e2e/framework/dockerwsl/**", "hack/podman_ci/**"] }
+    - { group: integration, label: ssh-tunnel-mode, runner: windows-latest, install_kind: true, test_timeout: 900s, job_timeout_minutes: 12, paths: ["e2e/tests/ssh/**", "cmd/workspace/up/**", "cmd/workspace/task*.go", "pkg/ssh/**", "pkg/task/**", "pkg/command/**", "e2e/framework/dockerwsl/**", "hack/podman_ci/**"] }
+    - { group: integration, label: task-cancel, runner: windows-latest, install_podman: rootful, test_timeout: 900s, job_timeout_minutes: 12, paths: ["e2e/tests/ssh/**", "cmd/workspace/task*.go", "cmd/workspace/stop.go", "pkg/task/**", "pkg/command/**"] }
 
     # --- integration: Windows with a Docker Engine in WSL2, reached over SSH ---
     # The workflow provisions the daemon with `devsy-ci docker-wsl setup`; the

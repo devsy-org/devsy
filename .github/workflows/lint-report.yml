@@ -1,0 +1,55 @@
+name: Lint Report
+
+# Weekly full golangci-lint run over main without only-new-issues, so findings
+# the pull request Lint job hides stay visible. It is a separate workflow so it
+# never runs on pull requests or pushes and is not a CI Success dependency.
+
+on:
+  schedule:
+    - cron: "17 3 * * 0"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  lint-report:
+    name: Full lint report
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/relocate-tmp
+
+      - name: setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+
+      - name: install golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.14.0
+          install-only: true
+
+      - name: lint the whole tree
+        run: go run ./hack/ci lint-report
+
+      - name: upload full report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: lint-report
+          path: lint-report.json
+          retention-days: 30
+          if-no-files-found: warn

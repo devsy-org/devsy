@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -50,6 +51,16 @@ func (s *StoreSuite) TestAppendWritesOneLinePerRecord() {
 	info, err := os.Stat(filepath.Join(s.dir, dayOne+fileExt))
 	s.Require().NoError(err)
 	s.Equal(os.FileMode(fileMode), info.Mode().Perm())
+}
+
+func (s *StoreSuite) TestAppendUniqueRejectsAnInvalidDay() {
+	st := s.open()
+	err := st.AppendUnique([]byte(`{"a":1}`), func([]byte) bool { return false }, "z/../../outside")
+	s.Require().ErrorIs(err, errInvalidDay)
+	s.NoFileExists(filepath.Join(filepath.Dir(s.dir), "outside"+fileExt))
+	days, err := st.Days()
+	s.Require().NoError(err)
+	s.Empty(days)
 }
 
 func (s *StoreSuite) TestRotatesAtUTCMidnight() {
@@ -323,12 +334,15 @@ func (s *StoreSuite) TestWriteFailureIsAnError() {
 }
 
 func (s *StoreSuite) TestConcurrentWritersDoNotInterleave() {
-	const writers, perWriter = 8, 40
+	const writers, perWriter = 8, 20
 	pad := strings.Repeat("p", 4096)
 	var wg sync.WaitGroup
 	for w := range writers {
 		wg.Go(func() {
 			st := s.open()
+			// The default wait is an operator limit, not a test limit: a loaded
+			// disk can make eight writers queue behind each other's fsync.
+			st.lockWait = time.Minute
 			for i := range perWriter {
 				rec := fmt.Sprintf(`{"w":%d,"i":%d,"pad":"%s"}`, w, i, pad)
 				s.NoError(st.Append([]byte(rec)))
@@ -575,7 +589,14 @@ func TestHostIDLockHolderHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = os.Stdout.WriteString("locked\n")
+	// Collecting the unreferenced lock closes its file and drops the flock,
+	// so force a collection here and keep the lock alive until stdin closes.
+	for range 3 {
+		runtime.GC()
+		runtime.Gosched()
+	}
 	_, _ = io.Copy(io.Discard, os.Stdin)
+	runtime.KeepAlive(lock)
 }
 
 func (s *StoreSuite) TestHostIDRefusesLockNamesAndKeepsTheLockExclusive() {

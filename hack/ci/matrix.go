@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -43,6 +44,34 @@ type matrixUnitEntry struct {
 	UnitRunner
 	OS                 string `json:"os"`
 	TestTimeoutMinutes int    `json:"test_timeout_minutes"`
+	Race               bool   `json:"race"`
+	RaceReason         string `json:"race_reason"`
+	Shard              int    `json:"shard"`
+	Shards             int    `json:"shards"`
+}
+
+const (
+	raceReasonAlways = "race detector on for every run of this runner"
+	raceReasonFull   = "race detector on: not a pull request run, or the changed files are unknown"
+	raceReasonPaths  = "race detector on: the pull request changes a path listed in race_pr_paths"
+	raceReasonSkip   = "race detector off: this pull request changes no path listed in " +
+		"race_pr_paths (hack/ci/suites.yaml). Tests still run in full. The race detector " +
+		"runs on every main push and nightly run, and on a pull request that changes a " +
+		"darwin file, go.mod, hack/ci or the workflow"
+)
+
+// unitRace decides whether a unit runner uses the race detector and says why.
+func unitRace(r UnitRunner, opts selectionOptions) (bool, string) {
+	switch {
+	case len(r.RacePRPaths) == 0:
+		return true, raceReasonAlways
+	case opts.mode != selectionModePR || len(opts.changedFiles) == 0:
+		return true, raceReasonFull
+	case matchesAny(opts.changedFiles, r.RacePRPaths):
+		return true, raceReasonPaths
+	default:
+		return false, raceReasonSkip
+	}
 }
 
 // matrixBuildEntry is one CLI build job. Every build runs on Linux and cross
@@ -92,6 +121,10 @@ type matrixEntry struct {
 
 // matrixCLI prints the job matrices for the PR workflow.
 func matrixCLI(args []string, stdout, stderr io.Writer) int {
+	return matrixWith(execRunner{}, args, stdout, stderr)
+}
+
+func matrixWith(runner commandRunner, args []string, stdout, stderr io.Writer) int {
 	group, opts, code := parseMatrixOptions(args, stderr)
 	if code >= 0 {
 		return code
@@ -101,6 +134,8 @@ func matrixCLI(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "ci matrix: %v\n", err)
 		return 1
 	}
+	planner := pullPlanner{runner: runner, dir: ".", stderr: stderr}
+	opts = planner.widen(context.Background(), m, opts)
 	out, err := matrixOutput(m, group, opts)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "ci matrix: %v\n", err)
@@ -113,21 +148,58 @@ func matrixCLI(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func parseMatrixOptions(args []string, stderr io.Writer) (string, selectionOptions, int) {
+// matrixFlags holds the raw command line of `ci matrix`.
+type matrixFlags struct {
+	group            string
+	mode             string
+	changedFilesPath string
+	secretAvailable  bool
+	pr               pullRequestRef
+}
+
+func newMatrixFlagSet(f *matrixFlags, stderr io.Writer) *flag.FlagSet {
 	fs := flag.NewFlagSet("matrix", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	group := fs.String(
+	fs.StringVar(
+		&f.group,
 		"group",
 		"",
 		"print only this group: unit, build, unprivileged, integration or microsandbox",
 	)
-	secretAvailable := fs.Bool("secret-available", false, "include suites that require a secret")
-	mode := fs.String("mode", selectionModeFull, "suite selection mode: full or pr")
-	changedFilesPath := fs.String(
+	fs.BoolVar(
+		&f.secretAvailable, "secret-available", false, "include suites that require a secret",
+	)
+	fs.StringVar(&f.mode, "mode", selectionModeFull, "suite selection mode: full or pr")
+	fs.StringVar(
+		&f.changedFilesPath,
 		"changed-files",
 		"",
 		"file containing newline-separated changed paths",
 	)
+	fs.StringVar(
+		&f.pr.Repo,
+		"repo",
+		os.Getenv("GITHUB_REPOSITORY"),
+		"owner/name of the pull request's repository",
+	)
+	fs.StringVar(
+		&f.pr.Number,
+		"pr-number",
+		"",
+		"pull request number; the "+fullE2ELabel+" label runs every suite",
+	)
+	fs.StringVar(
+		&f.pr.BaseSHA,
+		"base-sha",
+		"",
+		"commit the pull request is compared with; suites it edits in "+suitesManifestPath+" run",
+	)
+	return fs
+}
+
+func parseMatrixOptions(args []string, stderr io.Writer) (string, selectionOptions, int) {
+	var f matrixFlags
+	fs := newMatrixFlagSet(&f, stderr)
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return "", selectionOptions{}, 0
@@ -142,22 +214,39 @@ func parseMatrixOptions(args []string, stderr io.Writer) (string, selectionOptio
 		)
 		return "", selectionOptions{}, 2
 	}
-	if *mode != selectionModeFull && *mode != selectionModePR {
-		_, _ = fmt.Fprintf(stderr, "ci matrix: %v: %q\n", errUnknownMatrixMode, *mode)
+	if f.mode != selectionModeFull && f.mode != selectionModePR {
+		_, _ = fmt.Fprintf(stderr, "ci matrix: %v: %q\n", errUnknownMatrixMode, f.mode)
 		return "", selectionOptions{}, 2
 	}
-	changedFiles, err := readMatrixChangedFiles(*changedFilesPath)
+	changedFiles, err := readMatrixChangedFiles(f.changedFilesPath)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "ci matrix: read changed files: %v\n", err)
 		return "", selectionOptions{}, 1
 	}
-	return *group, selectionOptions{
-		secretAvailable: *secretAvailable,
-		mode:            *mode,
+	return f.group, selectionOptions{
+		secretAvailable: f.secretAvailable,
+		mode:            f.mode,
 		changedFiles:    changedFiles,
+		pr:              f.pr,
 	}, -1
 }
 
+func splitChangedFiles(data, sep string, trimCR bool) []string {
+	var files []string
+	for name := range strings.SplitSeq(data, sep) {
+		if trimCR {
+			name = strings.TrimSuffix(name, "\r")
+		}
+		if name != "" {
+			files = append(files, name)
+		}
+	}
+	return files
+}
+
+// readMatrixChangedFiles reads one path per line, or NUL-separated paths when
+// the file holds a NUL, which is what `git diff -z` writes and the only form
+// that keeps names with quotes, tabs or newlines intact.
 func readMatrixChangedFiles(path string) ([]string, error) {
 	if path == "" {
 		return nil, nil
@@ -166,14 +255,10 @@ func readMatrixChangedFiles(path string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var changedFiles []string
-	for line := range strings.SplitSeq(string(data), "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		if line != "" {
-			changedFiles = append(changedFiles, line)
-		}
+	if bytes.IndexByte(data, 0) >= 0 {
+		return splitChangedFiles(string(data), "\x00", false), nil
 	}
-	return changedFiles, nil
+	return splitChangedFiles(string(data), "\n", true), nil
 }
 
 // matrixFailureCode maps a matrixOutput error to an exit code.
@@ -225,7 +310,7 @@ func matrixGroupJSON(m *Manifest, group string, opts selectionOptions) (string, 
 func matrixInclude(m *Manifest, group string, opts selectionOptions) (any, error) {
 	switch group {
 	case matrixUnitGroup:
-		return unitMatrixEntries(m), nil
+		return unitMatrixEntries(m, opts), nil
 	case matrixBuildGroup:
 		return buildMatrixEntries(m, opts), nil
 	case groupUnprivileged, groupIntegration, groupMicrosandbox:
@@ -235,14 +320,22 @@ func matrixInclude(m *Manifest, group string, opts selectionOptions) (any, error
 	}
 }
 
-func unitMatrixEntries(m *Manifest) []matrixUnitEntry {
+func unitMatrixEntries(m *Manifest, opts selectionOptions) []matrixUnitEntry {
 	entries := make([]matrixUnitEntry, 0, len(m.Unit.Runners))
 	for _, r := range m.Unit.Runners {
-		entries = append(entries, matrixUnitEntry{
-			UnitRunner:         r,
-			OS:                 Suite{Runner: r.Runner}.OS(),
-			TestTimeoutMinutes: r.TimeoutMinutes - r.SaveReserveMinutes,
-		})
+		race, reason := unitRace(r, opts)
+		shards := max(r.Shards, 1)
+		for shard := 1; shard <= shards; shard++ {
+			entries = append(entries, matrixUnitEntry{
+				UnitRunner:         r,
+				OS:                 Suite{Runner: r.Runner}.OS(),
+				TestTimeoutMinutes: r.TimeoutMinutes - r.SaveReserveMinutes,
+				Race:               race,
+				RaceReason:         reason,
+				Shard:              shard,
+				Shards:             shards,
+			})
+		}
 	}
 	return entries
 }
@@ -256,10 +349,16 @@ func e2eMatrixEntries(m *Manifest, group string, opts selectionOptions) []matrix
 	return entries
 }
 
+func buildsEveryTarget(m *Manifest, opts selectionOptions) bool {
+	if opts.mode == "" || opts.mode == selectionModeFull || opts.fullRun {
+		return true
+	}
+	return matchesAny(opts.changedFiles, m.Selection.FullRunPaths) ||
+		slices.Contains(opts.changedFiles, ".goreleaser.yml")
+}
+
 func buildMatrixEntries(m *Manifest, opts selectionOptions) []matrixBuildEntry {
-	if opts.mode == "" || opts.mode == selectionModeFull ||
-		matchesAny(opts.changedFiles, m.Selection.FullRunPaths) ||
-		slices.Contains(opts.changedFiles, ".goreleaser.yml") {
+	if buildsEveryTarget(m, opts) {
 		return []matrixBuildEntry{
 			newBuildEntry(osLinux, 45, true),
 			newBuildEntry(osDarwin, 20, false),
@@ -269,9 +368,12 @@ func buildMatrixEntries(m *Manifest, opts selectionOptions) []matrixBuildEntry {
 	unprivileged := selectSuites(m, groupUnprivileged, opts)
 	integration := selectSuites(m, groupIntegration, opts)
 	microsandbox := selectSuites(m, groupMicrosandbox, opts)
-	entries := make([]matrixBuildEntry, 0, 2)
+	entries := make([]matrixBuildEntry, 0, 3)
 	if len(unprivileged)+len(integration)+len(microsandbox) > 0 {
 		entries = append(entries, newBuildEntry(osLinux, 45, len(microsandbox) > 0))
+	}
+	if matchesAny(opts.changedFiles, m.Selection.SmokeRunPaths) {
+		entries = append(entries, newBuildEntry(osDarwin, 20, false))
 	}
 	for _, s := range integration {
 		if s.OS() == osWindows {

@@ -1,0 +1,9 @@
+{
+  "extends": ["middle.json", "sibling.json"],
+  "name": "child",
+  "image": "",
+  "overrideFeatureInstallOrder": null,
+  "containerEnv": { "WORKDIR": "${containerWorkspaceFolder}" },
+  "remoteEnv": { "REMOVE": null },
+  "customizations": { "child": { "nested": { "value": 4 } } }
+}

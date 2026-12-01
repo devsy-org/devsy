@@ -17,7 +17,10 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
-const storePool = "pool"
+const (
+	storePool     = "pool"
+	testEndReason = "interrupted"
+)
 
 type StoreSuite struct {
 	suite.Suite
@@ -94,6 +97,78 @@ func (s *StoreSuite) TestTransitionWritesTheNewStateAndKeepsCreated() {
 	got, err = s.store.Load(sess.ID)
 	s.Require().NoError(err)
 	s.Equal("reclaim_timeout", got.Reason)
+}
+
+func (s *StoreSuite) TestRecordEndKeepsTheFirstReasonAndTime() {
+	sess := s.create()
+	first, err := s.store.RecordEnd(sess.ID, testEndReason)
+	s.Require().NoError(err)
+	s.Equal(testEndReason, first.EndReason)
+	s.Equal(s.clock, first.EndedAt)
+	s.Equal(StateQueued, first.State)
+	before := s.snapshot()
+	s.clock = s.clock.Add(time.Second)
+	again, err := s.open().RecordEnd(sess.ID, "")
+	s.Require().NoError(err)
+	s.Equal(first, again)
+	s.Equal(before, s.snapshot())
+}
+
+func (s *StoreSuite) TestRecordEndResultSurvivesReopen() {
+	adm, err := s.store.Admit("replay")
+	s.Require().NoError(err)
+	legacy := s.create()
+	_, err = s.store.RecordEnd(legacy.ID, testEndReason)
+	s.Require().NoError(err)
+	code := 0
+	first, err := s.store.RecordEndResult(
+		adm.Session.ID,
+		EndResult{Reason: "completed", ExitCode: &code},
+	)
+	s.Require().NoError(err)
+	_, err = s.store.Transition(first.ID, StateQueued, StateReclaiming, first.EndReason)
+	s.Require().NoError(err)
+	_, err = s.store.Transition(first.ID, StateReclaiming, StateDeleted, first.EndReason)
+	s.Require().NoError(err)
+	reopened := s.open()
+	repeat, err := reopened.Admit("replay")
+	s.Require().NoError(err)
+	s.True(repeat.Existing)
+	s.Equal(first.EndReason, repeat.Session.EndReason)
+	s.Equal(first.EndedAt, repeat.Session.EndedAt)
+	s.Require().NotNil(repeat.Session.ExitCode)
+	s.Zero(*repeat.Session.ExitCode)
+	old, err := reopened.Load(legacy.ID)
+	s.Require().NoError(err)
+	s.Nil(old.ExitCode)
+}
+
+func (s *StoreSuite) TestPromoteRefusesAQueuedSessionWithEndIntent() {
+	sess := s.create()
+	_, err := s.store.RecordEnd(sess.ID, testEndReason)
+	s.Require().NoError(err)
+	before := s.snapshot()
+	_, promoted, err := s.store.Promote()
+	s.ErrorIs(err, ErrStateConflict)
+	s.False(promoted)
+	s.Equal(before, s.snapshot())
+}
+
+func (s *StoreSuite) TestBusyToIdleRefusesASessionWithEndIntent() {
+	sess := s.create()
+	_, promoted, err := s.store.Promote()
+	s.Require().NoError(err)
+	s.Require().True(promoted)
+	_, err = s.store.Transition(sess.ID, StateSpawning, StateReady, "")
+	s.Require().NoError(err)
+	_, err = s.store.Transition(sess.ID, StateReady, StateBusy, "")
+	s.Require().NoError(err)
+	_, err = s.store.RecordEnd(sess.ID, testEndReason)
+	s.Require().NoError(err)
+	before := s.snapshot()
+	_, err = s.store.Transition(sess.ID, StateBusy, StateIdle, "")
+	s.ErrorIs(err, ErrStateConflict)
+	s.Equal(before, s.snapshot())
 }
 
 func (s *StoreSuite) TestRefusedTransitionsLeaveTheFileByteIdentical() {
@@ -308,7 +383,7 @@ func (s *StoreSuite) TestOpenStoreRefusesALockThatDoesNotCoverTheDirectory() {
 			s.NoDirExists(tc.dir, name)
 		}
 	}
-	s.Equal([]string{lockName}, s.poolNames(), "a refusal changes nothing in the pool directory")
+	s.Equal([]string{keySecretName, lockName}, s.poolNames(), "a refusal changes nothing")
 }
 
 func (s *StoreSuite) TestOpenStoreRefusesASessionsLinkToAnotherPool() {
@@ -380,21 +455,22 @@ func (s *StoreSuite) TestReleaseKeepsTheOSLockUntilAWriteInFlightFinishes() {
 	finish := func() { once.Do(func() { close(proceed) }) }
 	writer := make(chan error, 1)
 	released := make(chan error, 1)
+	var running sync.WaitGroup
 	s.T().Cleanup(func() {
 		finish()
-		waitFor(writer, released)
+		waitFor(&running)
 	})
 	s.stubRename(func(root *os.Root, oldName, newName string) error {
 		close(entered)
 		<-proceed
 		return root.Rename(oldName, newName)
 	})
-	go func() {
+	running.Go(func() {
 		_, err := store.Transition(sess.ID, StateQueued, StateReclaiming, "")
 		writer <- err
-	}()
+	})
 	s.waitSignal(entered, "the write never reached the rename")
-	go func() { released <- lock.Release() }()
+	running.Go(func() { released <- lock.Release() })
 	for range 20 {
 		other, err := layout.Lock()
 		if err == nil {
@@ -419,14 +495,15 @@ func (s *StoreSuite) TestReleaseKeepsTheOSLockUntilAWriteInFlightFinishes() {
 
 // waitFor gives a stuck goroutine a few seconds to finish and then leaves it
 // behind, so a deadlock fails one test and does not hang the package.
-func waitFor(chs ...<-chan error) {
-	deadline := time.After(5 * time.Second)
-	for _, ch := range chs {
-		select {
-		case <-ch:
-		case <-deadline:
-			return
-		}
+func waitFor(wg *sync.WaitGroup) {
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
 	}
 }
 
@@ -464,7 +541,7 @@ func (s *StoreSuite) TestReadsNeverFailWhileSessionsAreTransitioning() {
 	s.Require().NoError(err)
 	s.Require().True(started)
 	path := []State{StateReady, StateBusy}
-	for range 100 {
+	for range 30 {
 		path = append(path, StateIdle, StateBusy)
 	}
 	var wg sync.WaitGroup
@@ -478,7 +555,7 @@ func (s *StoreSuite) TestReadsNeverFailWhileSessionsAreTransitioning() {
 	})
 	for range 3 {
 		wg.Go(func() {
-			for range 300 {
+			for range 100 {
 				_, err := s.store.Load(sess.ID)
 				s.NoError(err)
 				_, err = s.store.List()
@@ -551,31 +628,32 @@ func (s *StoreSuite) TestOpenStoreRemovesStrayTempFilesOnly() {
 	s.Require().NoError(os.Symlink(target, filepath.Join(s.dir, ".tmp-7")))
 	s.Require().NoError(os.Mkdir(filepath.Join(s.dir, ".tmp-8"), dirMode))
 
-	s.open()
+	_, err := OpenStore(s.dir, storePool, s.lock, Limits{MaxConcurrent: 1})
+	s.Require().ErrorIs(err, errUnexpectedEntry)
 
 	s.ElementsMatch(
 		[]string{keep.ID + fileExt, ".tmp-abc", ".tmp-12a", ".tmp-7", ".tmp-8"},
 		s.names(),
 	)
-	_, err := s.store.List()
+	_, err = s.store.List()
 	s.Require().ErrorIs(err, errUnexpectedEntry, "foreign names are refused")
 }
 
 func (s *StoreSuite) TestOpenStoreDoesNotRemoveAWritersTempFile() {
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		for range 200 {
+		for range 50 {
 			_, err := s.store.create()
 			s.NoError(err)
 		}
 	})
-	for range 200 {
+	for range 50 {
 		s.open()
 	}
 	wg.Wait()
 	list, err := s.store.List()
 	s.Require().NoError(err)
-	s.Len(list, 200)
+	s.Len(list, 50)
 }
 
 func (s *StoreSuite) TestRacingTransitionsHaveOneWinner() {

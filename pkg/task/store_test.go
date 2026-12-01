@@ -211,13 +211,13 @@ func TestCleanupExitedWorkerTreeTerminatesCrashedWorkerTree(t *testing.T) {
 			return nil
 		},
 	}
-	if err := store.CleanupExitedWorkerTree(tk.ID()); err != nil {
+	if err := store.CleanupExitedWorkerTree(context.Background(), tk.ID()); err != nil {
 		t.Fatalf("CleanupExitedWorkerTree: %v", err)
 	}
 	if len(cleaned) != 1 || cleaned[0] != ref {
 		t.Fatalf("cleaned = %+v, want the saved reference", cleaned)
 	}
-	if err := store.CleanupExitedWorkerTree(tk.ID()); err != nil {
+	if err := store.CleanupExitedWorkerTree(context.Background(), tk.ID()); err != nil {
 		t.Fatalf("repeat CleanupExitedWorkerTree: %v", err)
 	}
 	if len(cleaned) != 1 {
@@ -251,7 +251,7 @@ func TestCleanupExitedWorkerTreeSkipsLiveWorker(t *testing.T) {
 			return nil
 		},
 	}
-	if err := store.CleanupExitedWorkerTree(tk.ID()); err != nil {
+	if err := store.CleanupExitedWorkerTree(context.Background(), tk.ID()); err != nil {
 		t.Fatalf("CleanupExitedWorkerTree: %v", err)
 	}
 }
@@ -271,7 +271,7 @@ func TestCleanupExitedWorkerTreeDoesNotReportSuccessWhileLockHeld(t *testing.T) 
 	if err := tk.Fail(ErrAbandoned); err != nil {
 		t.Fatalf("Fail: %v", err)
 	}
-	if err := store.CleanupExitedWorkerTree(tk.ID()); err == nil {
+	if err := store.CleanupExitedWorkerTree(context.Background(), tk.ID()); err == nil {
 		t.Fatal("cleanup reported success while worker lock was held")
 	}
 }
@@ -339,6 +339,33 @@ func TestCleanupCanceledWorkerTreeDoesNotClearUnverifiedLegacyRecord(t *testing.
 		store.CleanupCanceledWorkerTree(context.Background(), tk.ID()),
 		"cannot verify descendants",
 	)
+	state, err := store.Get(tk.ID())
+	require.NoError(t, err)
+	require.False(t, state.ProcessCleanupComplete)
+}
+
+func TestCleanupCanceledWorkerTreeReturnsExpiredContextBeforeAnyCleanup(t *testing.T) {
+	store := newTestStore(t)
+	tk := createTaskWith(t, store, CreateOptions{Command: "up", WorkspaceID: workspaceOne})
+	require.NoError(t, tk.SetProcess(command.ProcessRef{
+		PID: 4242, TreeKind: command.ProcessTreeLegacyPID,
+	}))
+	require.NoError(t, tk.Fail(ErrCanceled))
+	store.processController = fakeProcessController{
+		terminate: func(command.ProcessRef) error {
+			t.Fatal("an expired context must not terminate the tree")
+			return nil
+		},
+		cleanup: func(command.ProcessRef) error {
+			t.Fatal("an expired context must not clean the tree")
+			return nil
+		},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), -time.Second)
+	defer cancel()
+
+	require.ErrorIs(t, store.CleanupCanceledWorkerTree(ctx, tk.ID()), context.DeadlineExceeded)
+
 	state, err := store.Get(tk.ID())
 	require.NoError(t, err)
 	require.False(t, state.ProcessCleanupComplete)

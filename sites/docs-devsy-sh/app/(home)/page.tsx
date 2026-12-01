@@ -52,12 +52,7 @@ function HomeHeader() {
     <header>
       <div className="wrap nav">
         <a className="brand" href="/" aria-label="Devsy home">
-          <svg width="30" height="30" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <rect x="0" y="0" width="1024" height="1024" rx="200" ry="200" fill="#7C5CFF" />
-            <rect x="778" y="144" width="56" height="736" rx="12" fill="#fff" />
-            <rect x="778" y="496" width="24" height="192" fill="#fff" />
-            <circle cx="506" cy="592" r="288" fill="none" stroke="#fff" strokeWidth="56" />
-          </svg>
+          <img src="/docs/media/devsy-icon-128.png" alt="" width="30" height="30" />
           devsy
         </a>
         <button
@@ -81,9 +76,6 @@ function HomeHeader() {
             </a>
             <a href="#agents" onClick={closeMenu}>
               Agents
-            </a>
-            <a href="#pools" onClick={closeMenu}>
-              Devsy Pools
             </a>
             <a href="#anywhere" onClick={closeMenu}>
               Deploy anywhere
@@ -169,11 +161,6 @@ function Hero() {
               Read the docs
             </a>
           </div>
-          <p className="hero-next">
-            <a className="text-link" href="#pools">
-              Coming next: Devsy Pools
-            </a>
-          </p>
         </div>
         <ProductWalkthrough />
       </div>
@@ -529,12 +516,7 @@ function HomeFooter() {
     <footer>
       <div className="wrap foot">
         <a className="brand" href="/" style={{ fontSize: 18 }} aria-label="Devsy home">
-          <svg width="24" height="24" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <rect x="0" y="0" width="1024" height="1024" rx="200" ry="200" fill="#7C5CFF" />
-            <rect x="778" y="144" width="56" height="736" rx="12" fill="#fff" />
-            <rect x="778" y="496" width="24" height="192" fill="#fff" />
-            <circle cx="506" cy="592" r="288" fill="none" stroke="#fff" strokeWidth="56" />
-          </svg>
+          <img src="/docs/media/devsy-icon-128.png" alt="" width="24" height="24" />
           devsy
         </a>
         <nav className="foot-links" aria-label="Footer navigation">

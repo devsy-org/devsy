@@ -1,0 +1,95 @@
+{
+  "schema": "devsy.dependencies.report.v1",
+  "schemaVersion": 1,
+  "surveyMode": "active_probe",
+  "executed": true,
+  "target": {
+    "contextName": "default",
+    "providerName": "microsandbox",
+    "providerType": "external",
+    "providerSourceId": "github.com/devsy-org/devsy-provider-microsandbox@v0.1.11",
+    "providerSourceKind": "canonical_external_release",
+    "adapterVersion": "v0.1.11",
+    "trustedBuiltinIdentity": true,
+    "configRevision": "cfg-rev-210",
+    "providerConfigRevision": "prov-rev-msb-10",
+    "staleAgainstRevision": "prov-rev-msb-11",
+    "evaluatedAt": "2026-10-19T09:30:00Z"
+  },
+  "host": {
+    "goos": "linux",
+    "goarch": "amd64",
+    "osVersion": "ubuntu-24.04",
+    "virtualizationCapability": "kvm_available"
+  },
+  "availability": "incomplete",
+  "compatibility": "unknown",
+  "reachability": "not_checked",
+  "policy": "managed_allowed",
+  "reasonCode": "dependency_recipe_unqualified",
+  "message": "Every optional field of the report is present in this example.",
+  "hint": "Select an external msb and libkrunfw installation.",
+  "managedRecipe": {
+    "recipeId": "microsandbox-runtime-linux-amd64",
+    "tuple": "linux/amd64",
+    "candidateVersion": "v0.7.7",
+    "illustrativeBundleRoot": "/home/dev/.devsy/dependencies/store/microsandbox/v0.7.7-linux-amd64",
+    "enabled": false,
+    "qualificationState": "blocked",
+    "blockingChecks": ["adapter_release", "distribution_review"],
+    "archiveLayout": "flat_verbatim_no_links",
+    "expectedFiles": ["bin/msb", "lib/libkrunfw.so.5.6.1"]
+  },
+  "items": [
+    {
+      "id": "microsandbox-runtime-pair",
+      "displayName": "MicroSandbox Runtime Pair (msb + libkrunfw)",
+      "required": true,
+      "executed": true,
+      "availability": "incomplete",
+      "compatibility": "unknown",
+      "reachability": "not_checked",
+      "policy": "managed_allowed",
+      "reasonCode": "dependency_selection_stale",
+      "selectedPair": {
+        "msbLexicalPath": "/opt/microsandbox/msb",
+        "msbResolvedPath": "/opt/microsandbox/msb",
+        "libkrunfwLexicalPath": "/opt/microsandbox/libkrunfw.so.5.6.1",
+        "libkrunfwResolvedPath": "/opt/microsandbox/libkrunfw.so.5.6.1",
+        "sourceKind": "explicit_option"
+      },
+      "candidates": [
+        {
+          "component": "msb",
+          "sourceKind": "explicit_option",
+          "optionName": "MICROSANDBOX_PATH",
+          "lexicalPath": "/opt/microsandbox/msb",
+          "resolvedPath": "/opt/microsandbox/msb",
+          "isSymlink": false,
+          "observation": {
+            "fileIdentity": "illustrative-fid:linux-amd64:opt-msb-10a1",
+            "platform": "linux/amd64",
+            "observedVersion": "0.7.7"
+          },
+          "executed": true,
+          "selected": true,
+          "availability": "available",
+          "compatibility": "compatible",
+          "reasonCode": "dependency_ready",
+          "detail": "Illustrative active probe of the selected msb binary."
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "kind": "select",
+      "label": "Select a current msb and libkrunfw pair",
+      "enabled": false,
+      "disabledReasonCode": "dependency_recipe_unqualified",
+      "requiresEffectAuthorization": true,
+      "requiresConfirmation": true,
+      "cliCommand": "devsy provider set microsandbox -o MICROSANDBOX_PATH=<path>"
+    }
+  ]
+}

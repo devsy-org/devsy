@@ -13,7 +13,7 @@ import (
 // upTaskCommand is the command label detached up workers are created with.
 const upTaskCommand = "up"
 
-const upTaskCancellationTimeout = 5 * time.Second
+var upTaskCancellationTimeout = 5 * time.Second
 
 // QuiesceUpTasks cancels active detached up tasks for the workspace. It tries
 // every match and returns all failures because a survivor can restart it.
@@ -44,10 +44,7 @@ func quiesceUpTasks(
 		if !needsQuiesce(state) {
 			continue
 		}
-		taskCtx, cancel := context.WithTimeout(ctx, upTaskCancellationTimeout)
-		err := quiesceTask(taskCtx, store, state, cancelTask)
-		cancel()
-		if err != nil {
+		if err := quiesceWithinBudget(ctx, store, state, cancelTask); err != nil {
 			errs = append(errs, fmt.Errorf("quiesce up task %s: %w", state.ID, err))
 			continue
 		}
@@ -64,6 +61,22 @@ func quiesceUpTasks(
 	return errors.Join(errs...)
 }
 
+// The per-task budget expiring after a finished cancel is forgiven, but the
+// caller's own cancellation or deadline is not.
+func quiesceWithinBudget(
+	ctx context.Context,
+	store *task.Store,
+	state *task.State,
+	cancelTask func(ctx context.Context, id string) error,
+) error {
+	taskCtx, cancel := context.WithTimeout(ctx, upTaskCancellationTimeout)
+	defer cancel()
+	if err := quiesceTask(taskCtx, store, state, cancelTask); err != nil {
+		return err
+	}
+	return ctx.Err()
+}
+
 // A reconciled task is terminal, so cancelling it is a no-op, yet its crashed
 // worker may have left descendants that would restart the workspace.
 func quiesceTask(
@@ -77,13 +90,22 @@ func quiesceTask(
 			return err
 		}
 	}
+	// A deadline that expires after the cancel finished must not fail the
+	// quiesce, but pending cleanup still has to honor it.
+	current, err := store.Get(state.ID)
+	if err != nil {
+		return err
+	}
+	if !needsQuiesce(current) {
+		return nil
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := store.CleanupCanceledWorkerTree(ctx, state.ID); err != nil {
 		return err
 	}
-	return store.CleanupExitedWorkerTree(state.ID)
+	return store.CleanupExitedWorkerTree(ctx, state.ID)
 }
 
 type UpTaskQuiescer interface {

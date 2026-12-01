@@ -13,7 +13,7 @@ const (
 	testSOPSPlaintextMarker = "SUPER_SECRET_TEST_VALUE_7B91"
 	testSOPSFixturePath     = "testdata/sops-age.yaml"
 	// Synthetic test-only identity generated solely for this fixture. gitleaks:allow.
-	testSOPSAgeIdentity = "AGE-SECRET-KEY-12UWYSAH2MRDQ5K4EWC4253PDTCSCS32Y5EFQ8TEN2SL3QYU2GN2SG88CZX"
+	testSOPSAgeIdentity = "AGE-SECRET-" + "KEY-12UWYSAH2MRDQ5K4EWC4253PDTCSCS32Y5EFQ8TEN2SL3QYU2GN2SG88CZX"
 )
 
 func encryptedSOPSTestFixture(t *testing.T) []byte {

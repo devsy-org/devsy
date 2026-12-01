@@ -1,7 +1,9 @@
 package providertest
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -13,10 +15,23 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
+// Image is the image reference contract specs carry. A real provider must
+// be able to create a workspace from it.
+const Image = "busybox:1.37"
+
+const testImage = Image
+
+// defaultSeeded is how many extra objects the list-everything spec seeds.
+const defaultSeeded = 1000
+
 const (
-	unlabelledName  = "unlabelled"
-	otherPoolName   = "other-pool"
-	sessionOnlyName = "session-only"
+	unlabelledName  = "p5a-test-unlabelled"
+	otherPoolName   = "p5a-test-other-pool"
+	sessionOnlyName = "p5a-test-session-only"
+	contractPool    = "p5a-test-contract-a"
+	siblingPool     = "p5a-test-contract-a-b"
+	prefixPool      = "p5a-test-contract-ab"
+	foreignPool     = "p5a-test-contract-b"
 )
 
 // Harness supplies a fresh, empty provider per test and direct backend seeding
@@ -24,12 +39,30 @@ const (
 // name with a new object that has a fresh UID. OnNextCall runs fn once inside the next operation,
 // after it starts and before it changes resources. Inventory returns every
 // object in the backend, labelled or not, so the suite can check that objects
-// outside a pool are never touched. New and Seed are required.
+// outside a pool are never touched. MaxSeeded caps the objects the list spec
+// seeds, for backends where an object is costly, and 0 keeps the default of
+// 1000. Workspace reports the state of a session's workspace straight from
+// the backend. ScriptExec optionally scripts the next command's uncapped
+// outcome. PrepareEgress optionally configures a spec for enforced Spawn.
+// New, Seed, OnNextCall, Inventory and Workspace are required.
 type Harness struct {
-	New        func(t *testing.T) provider.Provider
-	Seed       func(t *testing.T, p provider.Provider, r provider.Resource)
-	OnNextCall func(t *testing.T, p provider.Provider, fn func())
-	Inventory  func(t *testing.T, p provider.Provider) []provider.Resource
+	MaxSeeded     int
+	New           func(t *testing.T) provider.Provider
+	Seed          func(t *testing.T, p provider.Provider, r provider.Resource)
+	OnNextCall    func(t *testing.T, p provider.Provider, fn func())
+	Inventory     func(t *testing.T, p provider.Provider) []provider.Resource
+	Workspace     func(t *testing.T, p provider.Provider, pool, session string) WorkspaceState
+	ScriptExec    func(p provider.Provider, result provider.ExecResult, err error)
+	PrepareEgress func(t *testing.T, p provider.Provider, spec *provider.Spec)
+}
+
+// WorkspaceState is what a backend says about one session's workspace. Began
+// is an opaque token that changes each time the workspace goes from stopped
+// to running, and stays the same while it runs. A workspace that exits at
+// once, as a bare image does, reports Running false.
+type WorkspaceState struct {
+	Running bool
+	Began   string
 }
 
 type contractSuite struct {
@@ -41,6 +74,10 @@ type contractSuite struct {
 // RunContract checks the pool provider interface using harness.
 func RunContract(t *testing.T, harness Harness) {
 	t.Helper()
+	if harness.New == nil || harness.Seed == nil ||
+		harness.OnNextCall == nil || harness.Inventory == nil || harness.Workspace == nil {
+		t.Fatal("providertest: Harness needs New, Seed, OnNextCall, Inventory and Workspace")
+	}
 	suite.Run(t, &contractSuite{harness: harness})
 }
 
@@ -48,8 +85,42 @@ func (s *contractSuite) SetupTest() {
 	s.p = s.harness.New(s.T())
 }
 
+func (s *contractSuite) TestEnforcedStartCancellationCorrectsPolicy() {
+	if s.harness.PrepareEgress == nil {
+		s.T().Skip("harness does not configure enforced egress")
+	}
+	spec := s.spec(contractPool)
+	s.harness.PrepareEgress(s.T(), s.p, &spec)
+	ctx, cancel := context.WithCancel(s.T().Context())
+	defer cancel()
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	auditErr := errors.New("follow-up audit rejected")
+	var recorded []provider.PolicyVerdict
+	opts := provider.StartOptions{
+		Policy: func(auditCtx context.Context, v provider.PolicyVerdict) error {
+			recorded = append(recorded, v)
+			if len(recorded) == 1 {
+				cancel()
+				return nil
+			}
+			s.NoError(auditCtx.Err())
+			_, bounded := auditCtx.Deadline()
+			s.True(bounded)
+			return auditErr
+		},
+	}
+	err := s.p.Start(ctx, spec.Pool, spec.Session, opts)
+	s.ErrorIs(err, context.Canceled)
+	s.ErrorIs(err, auditErr)
+	s.Equal([]provider.PolicyVerdict{
+		{Result: provider.PolicyOK},
+		{Result: provider.PolicyFailed, Violations: []string{"workspace_start"}},
+	}, recorded)
+	s.False(s.harness.Workspace(s.T(), s.p, spec.Pool, spec.Session).Running)
+}
+
 func (s *contractSuite) TestSpawnAndList() {
-	specs := []provider.Spec{s.spec("a"), s.spec("a-b"), s.spec("ab")}
+	specs := []provider.Spec{s.spec(contractPool), s.spec(siblingPool), s.spec(prefixPool)}
 	for _, spec := range specs {
 		s.Require().NoError(s.p.Spawn(s.T().Context(), spec))
 	}
@@ -60,13 +131,16 @@ func (s *contractSuite) TestSpawnAndList() {
 			s.Equal(spec.Pool, r.Labels[provider.LabelPool])
 			s.Equal(spec.Session, r.Labels[provider.LabelSession])
 			s.NotEmpty(r.UID)
+			if r.Kind == workspaceKind {
+				s.Equal(provider.RoleWorkspace, r.Labels[provider.LabelRole])
+			}
 		}
 	}
 }
 
 func (s *contractSuite) TestListReturnsEveryResourceInPool() {
-	const seedCount = 1000
-	specs := []provider.Spec{s.spec("a"), s.spec("a-b")}
+	seedCount := cmp.Or(s.harness.MaxSeeded, defaultSeeded)
+	specs := []provider.Spec{s.spec(contractPool), s.spec(siblingPool)}
 	want := make(map[string][]provider.Resource)
 	for _, spec := range specs {
 		s.Require().NoError(s.p.Spawn(s.T().Context(), spec))
@@ -78,7 +152,7 @@ func (s *contractSuite) TestListReturnsEveryResourceInPool() {
 		pool := specs[i%len(specs)].Pool
 		r := provider.Resource{
 			Kind: kinds[i/len(specs)%len(kinds)],
-			Name: fmt.Sprintf("seed-%04d", i),
+			Name: fmt.Sprintf("p5a-test-seed-%04d", i),
 			Labels: map[string]string{
 				provider.LabelPool:    pool,
 				provider.LabelSession: "invalid",
@@ -87,14 +161,14 @@ func (s *contractSuite) TestListReturnsEveryResourceInPool() {
 		s.seed(r)
 		want[pool] = append(want[pool], r)
 	}
-	s.seed(provider.Resource{Kind: networkKind, Name: "unlabelled"})
+	s.seed(provider.Resource{Kind: networkKind, Name: "p5a-test-unlabelled"})
 	for _, spec := range specs {
 		s.ElementsMatch(want[spec.Pool], s.withoutUIDs(s.list(spec.Pool)))
 	}
 }
 
 func (s *contractSuite) TestDuplicateSpawnChangesNothing() {
-	spec := s.spec("a")
+	spec := s.spec(contractPool)
 	ctx := s.T().Context()
 	s.Require().NoError(s.p.Spawn(ctx, spec))
 	before := s.list(spec.Pool)
@@ -105,15 +179,15 @@ func (s *contractSuite) TestDuplicateSpawnChangesNothing() {
 
 func (s *contractSuite) TestReclaimIsScopedAndIdempotent() {
 	ctx := s.T().Context()
-	first, second := s.spec("a"), s.spec("a")
-	other := s.spec("a-b")
+	first, second := s.spec(contractPool), s.spec(contractPool)
+	other := s.spec(siblingPool)
 	s.Require().NoError(s.p.Spawn(ctx, second))
 	keep := s.list(second.Pool)
 	s.Require().NotEmpty(keep)
 	s.Require().NoError(s.p.Spawn(ctx, other))
 	s.seed(provider.Resource{
 		Kind: networkKind,
-		Name: "foreign-session",
+		Name: "p5a-test-foreign-session",
 		Labels: map[string]string{
 			provider.LabelPool:    other.Pool,
 			provider.LabelSession: first.Session,
@@ -121,7 +195,8 @@ func (s *contractSuite) TestReclaimIsScopedAndIdempotent() {
 	})
 	otherResources := s.list(other.Pool)
 	s.Require().True(slices.ContainsFunc(otherResources, func(r provider.Resource) bool {
-		return r.Name == "foreign-session" && r.Labels[provider.LabelSession] == first.Session
+		return r.Name == "p5a-test-foreign-session" &&
+			r.Labels[provider.LabelSession] == first.Session
 	}))
 	s.Require().NoError(s.p.Spawn(ctx, first))
 	s.Require().NoError(s.p.Reclaim(ctx, first.Pool, first.Session))
@@ -135,11 +210,168 @@ func (s *contractSuite) TestSpawnRejectsInvalidSessionIDs() {
 	ctx := s.T().Context()
 	for _, id := range s.invalidSessionIDs() {
 		s.Run(id, func() {
-			spec := provider.Spec{Pool: "a", Session: id}
+			spec := provider.Spec{Pool: contractPool, Session: id, Image: testImage}
 			s.ErrorIs(s.p.Spawn(ctx, spec), provider.ErrInvalidSession)
-			for _, pool := range []string{spec.Pool, "a-b", "b"} {
+			for _, pool := range []string{spec.Pool, siblingPool, foreignPool} {
 				s.Empty(s.list(pool))
 			}
+		})
+	}
+}
+
+func (s *contractSuite) TestStartIsIdempotentAndCreatesNothing() {
+	ctx := s.T().Context()
+	spec, other := s.spec(contractPool), s.spec(contractPool)
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	s.Require().NoError(s.p.Spawn(ctx, other))
+	before := s.list(spec.Pool)
+	s.Require().NotEmpty(before)
+	untouched := s.workspace(other)
+	s.False(s.workspace(spec).Running, "Spawn must leave the workspace stopped")
+	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session, provider.StartOptions{}))
+	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session, provider.StartOptions{}))
+	s.ElementsMatch(before, s.list(spec.Pool))
+	s.Equal(untouched, s.workspace(other), "Start must not touch another session")
+}
+
+func (s *contractSuite) TestStartLeavesARunningWorkspaceAlone() {
+	ctx := s.T().Context()
+	spec := s.spec(contractPool)
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session, provider.StartOptions{}))
+	first := s.workspace(spec)
+	if !first.Running {
+		s.T().Skip("the backend's workspace exits at once, so a repeat start is not observable")
+	}
+	for range 2 {
+		s.Require().NoError(s.p.Start(ctx, spec.Pool, spec.Session, provider.StartOptions{}))
+		s.Equal(first, s.workspace(spec), "a repeat Start must not restart a running workspace")
+	}
+}
+
+func (s *contractSuite) TestStartStaysInItsOwnPoolAndSession() {
+	ctx := s.T().Context()
+	spec, stray := s.spec(contractPool), s.spec(contractPool)
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	before := s.workspace(spec)
+	for _, pool := range []string{foreignPool, siblingPool} {
+		s.ErrorIs(
+			s.p.Start(ctx, pool, spec.Session, provider.StartOptions{}),
+			provider.ErrInvalidSession,
+			pool,
+		)
+	}
+	s.seed(
+		provider.Resource{
+			Kind: workspaceKind,
+			Name: "p5a-test-wrong-pool",
+			Labels: map[string]string{
+				provider.LabelPool: foreignPool, provider.LabelSession: stray.Session,
+			},
+		},
+	)
+	s.ErrorIs(
+		s.p.Start(ctx, contractPool, stray.Session, provider.StartOptions{}),
+		provider.ErrNotFound,
+	)
+	s.seed(
+		provider.Resource{
+			Kind: workspaceKind,
+			Name: "p5a-test-wrong-session",
+			Labels: map[string]string{
+				provider.LabelPool:    contractPool,
+				provider.LabelSession: s.spec(contractPool).Session,
+			},
+		},
+	)
+	s.ErrorIs(
+		s.p.Start(ctx, contractPool, stray.Session, provider.StartOptions{}),
+		provider.ErrNotFound,
+	)
+	s.Equal(before, s.workspace(spec))
+}
+
+func (s *contractSuite) TestStartNeedsAWorkspace() {
+	ctx := s.T().Context()
+	spec := s.spec(contractPool)
+	s.ErrorIs(
+		s.p.Start(ctx, spec.Pool, spec.Session, provider.StartOptions{}),
+		provider.ErrNotFound,
+	)
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
+	s.ErrorIs(
+		s.p.Start(ctx, spec.Pool, spec.Session, provider.StartOptions{}),
+		provider.ErrNotFound,
+	)
+	s.Empty(s.list(spec.Pool))
+}
+
+func (s *contractSuite) TestSidecarCanBeListedDeletedAndReclaimedWithoutStarting() {
+	ctx := s.T().Context()
+	spec := s.spec(contractPool)
+	sidecar := provider.Resource{
+		Kind: sidecarKind, Name: "p5a-test-sidecar",
+		Labels: map[string]string{
+			provider.LabelPool: spec.Pool, provider.LabelSession: spec.Session,
+			provider.LabelRole: provider.RoleSidecar,
+		},
+	}
+	s.seed(sidecar)
+	only := s.list(spec.Pool)
+	s.Require().Len(only, 1)
+	s.Equal([]provider.Resource{sidecar}, s.withoutUIDs(only))
+	s.Require().
+		ErrorIs(s.p.Start(ctx, spec.Pool, spec.Session, provider.StartOptions{}), provider.ErrNotFound)
+	s.Require().NoError(s.p.Delete(ctx, spec.Pool, only[0]))
+	s.Empty(s.list(spec.Pool))
+	s.seed(sidecar)
+	s.Require().NoError(s.p.Reclaim(ctx, spec.Pool, spec.Session))
+	s.Empty(s.list(spec.Pool))
+}
+
+func (s *contractSuite) TestReleaseSharedIsIdempotentAndLeavesSessionsAlone() {
+	ctx := s.T().Context()
+	spec := s.spec(contractPool)
+	s.Require().NoError(s.p.ReleaseShared(ctx, spec.Pool))
+	s.Require().NoError(s.p.ReleaseShared(ctx, spec.Pool))
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	before := s.list(spec.Pool)
+	s.Require().NotEmpty(before)
+	s.Require().NoError(s.p.ReleaseShared(ctx, spec.Pool))
+	s.ElementsMatch(before, s.list(spec.Pool))
+}
+
+func (s *contractSuite) TestStartRejectsInvalidSessionIDs() {
+	for _, id := range s.invalidSessionIDs() {
+		s.Run(id, func() {
+			const pool = contractPool
+			s.seed(provider.Resource{
+				Kind: networkKind,
+				Name: "p5a-test-" + id,
+				Labels: map[string]string{
+					provider.LabelPool:    pool,
+					provider.LabelSession: id,
+				},
+			})
+			before := s.list(pool)
+			s.ErrorIs(
+				s.p.Start(s.T().Context(), pool, id, provider.StartOptions{}),
+				provider.ErrInvalidSession,
+			)
+			s.ElementsMatch(before, s.list(pool))
+		})
+	}
+}
+
+func (s *contractSuite) TestSpawnRejectsInvalidImages() {
+	ctx := s.T().Context()
+	for _, image := range []string{"", "-x", "--privileged", "a b", "a\tb", "a\nb", "a\x00b"} {
+		s.Run(fmt.Sprintf("%q", image), func() {
+			spec := s.spec(contractPool)
+			spec.Image = image
+			s.ErrorIs(s.p.Spawn(ctx, spec), provider.ErrInvalidImage)
+			s.Empty(s.list(contractPool))
 		})
 	}
 }
@@ -147,10 +379,10 @@ func (s *contractSuite) TestSpawnRejectsInvalidSessionIDs() {
 func (s *contractSuite) TestReclaimRejectsInvalidSessionIDs() {
 	for _, id := range s.invalidSessionIDs() {
 		s.Run(id, func() {
-			const pool = "a"
+			const pool = contractPool
 			s.seed(provider.Resource{
 				Kind: networkKind,
-				Name: id,
+				Name: "p5a-test-" + id,
 				Labels: map[string]string{
 					provider.LabelPool:    pool,
 					provider.LabelSession: id,
@@ -166,7 +398,7 @@ func (s *contractSuite) TestReclaimRejectsInvalidSessionIDs() {
 
 func (s *contractSuite) TestDeleteRemovesOnlyOneAndIsIdempotent() {
 	ctx := s.T().Context()
-	spec, other := s.spec("a"), s.spec("a")
+	spec, other := s.spec(contractPool), s.spec(contractPool)
 	s.Require().NoError(s.p.Spawn(ctx, spec))
 	s.Require().NoError(s.p.Spawn(ctx, other))
 	before := s.list(spec.Pool)
@@ -179,19 +411,19 @@ func (s *contractSuite) TestDeleteRemovesOnlyOneAndIsIdempotent() {
 
 func (s *contractSuite) TestDeleteIgnoresForgedPoolLabels() {
 	ctx := s.T().Context()
-	victim, caller := s.spec("a-b"), s.spec("a")
+	victim, caller := s.spec(siblingPool), s.spec(contractPool)
 	s.Require().NoError(s.p.Spawn(ctx, victim))
 	s.Require().NoError(s.p.Spawn(ctx, caller))
 	s.seed(provider.Resource{
 		Kind: networkKind,
-		Name: "foreign-orphan",
+		Name: "p5a-test-foreign-orphan",
 		Labels: map[string]string{
 			provider.LabelPool: victim.Pool,
 		},
 	})
 	before := s.list(victim.Pool)
 	s.Require().
-		True(slices.ContainsFunc(before, func(r provider.Resource) bool { return r.Name == "foreign-orphan" }))
+		True(slices.ContainsFunc(before, func(r provider.Resource) bool { return r.Name == "p5a-test-foreign-orphan" }))
 	for _, live := range before {
 		forged := live
 		forged.Labels = map[string]string{
@@ -203,9 +435,27 @@ func (s *contractSuite) TestDeleteIgnoresForgedPoolLabels() {
 	s.ElementsMatch(before, s.list(victim.Pool))
 }
 
+func (s *contractSuite) TestDeleteIgnoresAChangedSessionLabel() {
+	ctx := s.T().Context()
+	spec := s.spec(contractPool)
+	s.Require().NoError(s.p.Spawn(ctx, spec))
+	before := s.list(spec.Pool)
+	s.Require().NotEmpty(before)
+	for _, r := range before {
+		stale := provider.Resource{
+			Kind: r.Kind, Name: r.Name, UID: r.UID, Labels: maps.Clone(r.Labels),
+		}
+		stale.Labels[provider.LabelSession] = s.spec(contractPool).Session
+		s.Require().NoError(s.p.Delete(ctx, spec.Pool, stale))
+		delete(stale.Labels, provider.LabelSession)
+		s.Require().NoError(s.p.Delete(ctx, spec.Pool, stale))
+	}
+	s.ElementsMatch(before, s.list(spec.Pool))
+}
+
 func (s *contractSuite) TestDeleteIgnoresStaleUID() {
 	ctx := s.T().Context()
-	spec := s.spec("a")
+	spec := s.spec(contractPool)
 	s.Require().NoError(s.p.Spawn(ctx, spec))
 	first := s.list(spec.Pool)
 	s.Require().NotEmpty(first)
@@ -228,7 +478,7 @@ func (s *contractSuite) TestDeleteIgnoresStaleUID() {
 }
 
 func (s *contractSuite) TestDeleteRequiresUID() {
-	spec := s.spec("a")
+	spec := s.spec(contractPool)
 	ctx := s.T().Context()
 	s.Require().NoError(s.p.Spawn(ctx, spec))
 	before := s.list(spec.Pool)
@@ -240,18 +490,15 @@ func (s *contractSuite) TestDeleteRequiresUID() {
 }
 
 func (s *contractSuite) TestUnlabelledAndForeignObjectsAreNeverTouched() {
-	if s.harness.Inventory == nil {
-		s.T().Skip("a real provider must supply Harness.Inventory")
-	}
 	ctx := s.T().Context()
-	spec := s.spec("a")
+	spec := s.spec(contractPool)
 	s.Require().NoError(s.p.Spawn(ctx, spec))
 	s.seed(provider.Resource{Kind: networkKind, Name: unlabelledName})
 	s.seed(provider.Resource{
 		Kind: networkKind,
 		Name: otherPoolName,
 		Labels: map[string]string{
-			provider.LabelPool:    "a-b",
+			provider.LabelPool:    siblingPool,
 			provider.LabelSession: spec.Session,
 		},
 	})
@@ -276,7 +523,7 @@ func (s *contractSuite) TestUnlabelledAndForeignObjectsAreNeverTouched() {
 }
 
 func (s *contractSuite) TestListReturnsLabelCopies() {
-	spec := s.spec("a")
+	spec := s.spec(contractPool)
 	s.Require().NoError(s.p.Spawn(s.T().Context(), spec))
 	before, changed := s.list(spec.Pool), s.list(spec.Pool)
 	s.Require().NotEmpty(changed)
@@ -288,13 +535,16 @@ func (s *contractSuite) TestListReturnsLabelCopies() {
 func (s *contractSuite) TestCanceledOperationsDoNotChangeResources() {
 	ctx, cancel := context.WithCancel(s.T().Context())
 	cancel()
-	spec := s.spec("a")
+	spec := s.spec(contractPool)
 	s.Require().ErrorIs(s.p.Spawn(ctx, spec), context.Canceled)
 	s.Empty(s.list(spec.Pool))
 	s.Require().NoError(s.p.Spawn(s.T().Context(), spec))
 	before := s.list(spec.Pool)
 	s.Require().NotEmpty(before)
 	s.Require().ErrorIs(s.p.Reclaim(ctx, spec.Pool, spec.Session), context.Canceled)
+	s.Require().ErrorIs(s.p.ReleaseShared(ctx, spec.Pool), context.Canceled)
+	s.Require().
+		ErrorIs(s.p.Start(ctx, spec.Pool, spec.Session, provider.StartOptions{}), context.Canceled)
 	_, err := s.p.List(ctx, spec.Pool)
 	s.Require().ErrorIs(err, context.Canceled)
 	s.Require().ErrorIs(s.p.Delete(ctx, spec.Pool, before[0]), context.Canceled)
@@ -302,10 +552,7 @@ func (s *contractSuite) TestCanceledOperationsDoNotChangeResources() {
 }
 
 func (s *contractSuite) TestCancellationInsideOperationsLeavesResourcesUnchanged() {
-	if s.harness.OnNextCall == nil {
-		s.T().Skip("a real provider must supply Harness.OnNextCall")
-	}
-	spec, pending := s.spec("a"), s.spec("a")
+	spec, pending := s.spec(contractPool), s.spec(contractPool)
 	s.Require().NoError(s.p.Spawn(s.T().Context(), spec))
 	before := s.list(spec.Pool)
 	s.Require().NotEmpty(before)
@@ -315,6 +562,10 @@ func (s *contractSuite) TestCancellationInsideOperationsLeavesResourcesUnchanged
 	}{
 		{"Spawn", func(ctx context.Context) error { return s.p.Spawn(ctx, pending) }},
 		{"Reclaim", func(ctx context.Context) error { return s.p.Reclaim(ctx, spec.Pool, spec.Session) }},
+		{"ReleaseShared", func(ctx context.Context) error { return s.p.ReleaseShared(ctx, spec.Pool) }},
+		{"Start", func(ctx context.Context) error {
+			return s.p.Start(ctx, spec.Pool, spec.Session, provider.StartOptions{})
+		}},
 		{"Delete", func(ctx context.Context) error { return s.p.Delete(ctx, spec.Pool, before[0]) }},
 		{"List", func(ctx context.Context) error {
 			_, err := s.p.List(ctx, spec.Pool)
@@ -333,23 +584,29 @@ func (s *contractSuite) TestCancellationInsideOperationsLeavesResourcesUnchanged
 
 func (s *contractSuite) TestRejectsInvalidPoolNames() {
 	ctx := s.T().Context()
-	spec := s.spec("a")
+	spec := s.spec(contractPool)
 	s.Require().NoError(s.p.Spawn(ctx, spec))
 	before := s.list(spec.Pool)
 	s.Require().NotEmpty(before)
-	for i, pool := range []string{"", "A", "a_b", strings.Repeat("a", 33)} {
+	for i, pool := range []string{"", "A", "a_b", strings.Repeat(contractPool, 33)} {
 		s.Run("pool="+pool, func() {
 			s.seed(provider.Resource{
 				Kind:   networkKind,
-				Name:   fmt.Sprintf("invalid-pool-%d", i),
+				Name:   fmt.Sprintf("p5a-test-invalid-pool-%d", i),
 				Labels: map[string]string{provider.LabelPool: pool},
 			})
 			s.ErrorIs(
-				s.p.Spawn(ctx, provider.Spec{Pool: pool, Session: spec.Session}),
+				s.p.Spawn(ctx, provider.Spec{Pool: pool, Session: spec.Session, Image: testImage}),
 				provider.ErrInvalidPool,
 				"Spawn",
 			)
 			s.ErrorIs(s.p.Reclaim(ctx, pool, spec.Session), provider.ErrInvalidPool, "Reclaim")
+			s.ErrorIs(s.p.ReleaseShared(ctx, pool), provider.ErrInvalidPool, "ReleaseShared")
+			s.ErrorIs(
+				s.p.Start(ctx, pool, spec.Session, provider.StartOptions{}),
+				provider.ErrInvalidPool,
+				"Start",
+			)
 			resources, err := s.p.List(ctx, pool)
 			s.ErrorIs(err, provider.ErrInvalidPool, "List")
 			s.Empty(resources)
@@ -370,18 +627,20 @@ func (s *contractSuite) untouchedInventory() []provider.Resource {
 	return out
 }
 
+func (s *contractSuite) workspace(spec provider.Spec) WorkspaceState {
+	s.T().Helper()
+	return s.harness.Workspace(s.T(), s.p, spec.Pool, spec.Session)
+}
+
 func (s *contractSuite) seed(r provider.Resource) {
 	s.T().Helper()
 	s.harness.Seed(s.T(), s.p, r)
 }
 
-// spawned returns the pool's objects from Inventory when the harness has one,
-// so the expectation does not depend on List itself.
+// spawned returns the pool's objects from Inventory, so the expectation does
+// not depend on List itself.
 func (s *contractSuite) spawned(pool string) []provider.Resource {
 	s.T().Helper()
-	if s.harness.Inventory == nil {
-		return s.list(pool)
-	}
 	var out []provider.Resource
 	for _, r := range s.harness.Inventory(s.T(), s.p) {
 		if r.Labels[provider.LabelPool] == pool {
@@ -403,7 +662,7 @@ func (s *contractSuite) withoutUIDs(resources []provider.Resource) []provider.Re
 }
 
 func (s *contractSuite) invalidSessionIDs() []string {
-	return []string{s.spec("a-b").Session, s.spec("b").Session, "invalid"}
+	return []string{s.spec(siblingPool).Session, s.spec(foreignPool).Session, "invalid"}
 }
 
 func (s *contractSuite) list(pool string) []provider.Resource {
@@ -417,5 +676,5 @@ func (s *contractSuite) spec(pool string) provider.Spec {
 	s.T().Helper()
 	id, err := session.NewID(pool)
 	s.Require().NoError(err)
-	return provider.Spec{Pool: pool, Session: id}
+	return provider.Spec{Pool: pool, Session: id, Image: testImage}
 }

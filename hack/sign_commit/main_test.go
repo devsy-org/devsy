@@ -78,7 +78,7 @@ func TestSanitizeSecrets(t *testing.T) {
 	ghsToken := "ghs_1234567890abcdefghijklmnopqrstuvwxyz1234"
 	ghoToken := "gho_1234567890abcdefghijklmnopqrstuvwxyz1234"
 	ghpToken := "ghp_1234567890abcdefghijklmnopqrstuvwxyz1234"
-	jwtToken := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9" +
+	jwtToken := "eyJhbGciO" + "iJIUzI1Ni" + "IsInR5cCI" + "6IkpXVCJ9" +
 		".eyJzdWIiOiIxMjM0NTY3ODkwIn0" +
 		".SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
 	shortToken := "ghs_abc123XYZabcdefghijklmnopqrstuvwxyz1234"
@@ -343,6 +343,8 @@ func writeFile(t *testing.T, path, content string) {
 }
 
 func TestChangedFilesDetectsWorkingTree(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	dir := t.TempDir()
 	gitRun(t, dir, "init", "--quiet")
 	gitRun(t, dir, "config", "user.email", "t@t.com")

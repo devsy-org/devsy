@@ -3,7 +3,6 @@ package pty
 import (
 	"errors"
 	"io"
-	"log"
 	"os"
 
 	"github.com/devsy-org/ssh"
@@ -83,10 +82,8 @@ type Process interface {
 type Option func(*ptyOptions)
 
 type ptyOptions struct {
-	logger    *log.Logger
-	sshReq    *ssh.Pty
-	setGPGTTY bool
-	ttyOwner  *ttyOwner
+	sshReq   *ssh.Pty
+	ttyOwner *ttyOwner
 }
 
 type ttyOwner struct {
@@ -100,21 +97,6 @@ type ttyOwner struct {
 func WithSSHRequest(req ssh.Pty) Option {
 	return func(opts *ptyOptions) {
 		opts.sshReq = &req
-	}
-}
-
-// WithLogger sets a logger for logging errors.
-func WithLogger(logger *log.Logger) Option {
-	return func(opts *ptyOptions) {
-		opts.logger = logger
-	}
-}
-
-// WithGPGTTY sets the GPG_TTY environment variable to the PTY name. This only
-// applies to non-Windows platforms.
-func WithGPGTTY() Option {
-	return func(opts *ptyOptions) {
-		opts.setGPGTTY = true
 	}
 }
 

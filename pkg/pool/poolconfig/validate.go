@@ -103,7 +103,8 @@ func (p *Pool) validate(lines map[string]int) error {
 	routes := p.Spec.validateCredentials(&errs)
 	p.Spec.validateAgentGrants(&errs, routes)
 	p.Spec.validateAudit(&errs)
-	return errs.join(lines)
+	_, limitErr := resolveLimits(p.Spec.Workspace.Limits, lines)
+	return errors.Join(errs.join(lines), limitErr)
 }
 
 // ValidPoolName reports whether name is a valid pool name, which is also the
@@ -192,15 +193,15 @@ func hasURLCredentials(ref string) bool {
 		rest = strings.TrimLeft(rest, "/")
 	}
 	authority, _, _ := strings.Cut(rest, "/")
-	at := strings.LastIndexByte(authority, '@')
-	if at < 0 {
+	userinfo, _, found := strings.CutLast(authority, "@")
+	if !found {
 		return false
 	}
 	if scheme != "ssh" {
 		return true
 	}
 	// git decodes the login before handing it to ssh.
-	user, err := url.PathUnescape(authority[:at])
+	user, err := url.PathUnescape(userinfo)
 	return err != nil || !sshUserPattern.MatchString(user)
 }
 

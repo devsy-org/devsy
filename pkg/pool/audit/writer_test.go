@@ -20,16 +20,18 @@ import (
 )
 
 const (
-	writerTestID      = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
-	writerTestCanary  = "private-test-canary"
-	writerTestVersion = "sha256:0000000000000000000000000000000000000000000000000000000000000001"
-	writerTestTime    = "2026-11-22T10:15:03.123Z"
-	writerTestAgent   = "devsy.agent.name"
-	writerTestHost    = "example.com"
-	writerTestGrant   = "devsy.credential.grant"
-	writerTestAddrKey = "server.address"
-	writerTestPortKey = "server.port"
-	writerTestGrantID = "grant"
+	writerTestID       = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	writerTestCanary   = "private-test-canary"
+	writerTestVersion  = "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+	writerTestTime     = "2026-11-22T10:15:03.123Z"
+	writerTestAgent    = "devsy.agent.name"
+	writerTestRefKey   = "vcs.ref.head.name"
+	writerTestRouteKey = "devsy.route.name"
+	writerTestHost     = "example.com"
+	writerTestGrant    = "devsy.credential.grant"
+	writerTestAddrKey  = "server.address"
+	writerTestPortKey  = "server.port"
+	writerTestGrantID  = "grant"
 )
 
 type WriterSuite struct {
@@ -82,7 +84,7 @@ func (s *WriterSuite) TestEveryAuditTypeMatchesGoldenJSON() {
 		event.Workspace = "test-workspace"
 		var session string
 		if typ != envelope.AuditPolicyApply && typ != envelope.AuditPoolStart {
-			session = `,"session":"test-session"`
+			session = `,"session":"p-test-pool-k3x7m2q4ab"`
 		} else {
 			event.Session = ""
 		}
@@ -120,6 +122,115 @@ func (s *WriterSuite) TestWrittenEnvelopeRoundTripsThroughScan() {
 	}, got)
 }
 
+func (s *WriterSuite) TestExplicitIDAppendsOncePerTypeAndSession() {
+	w := s.writer()
+	event := writerTestEvent(envelope.AuditSessionEnd)
+	event.ID = writerTestID
+	s.Require().NoError(w.Write(event))
+	s.Require().NoError(w.Write(event))
+	s.Require().Len(s.lines(), 1)
+	event.Session = "p-test-pool-aaaaaaaaaa"
+	s.Require().NoError(w.Write(event))
+	other := writerTestEvent(envelope.AuditSessionRequest)
+	other.ID, other.Session = event.ID, event.Session
+	s.Require().NoError(w.Write(other))
+	s.Len(s.lines(), 3)
+}
+
+func (s *WriterSuite) TestExplicitIDFindsARecordFromThePreviousUTCDay() {
+	w := s.writer()
+	event := writerTestEvent(envelope.AuditSessionEnd)
+	event.ID = writerTestID
+	event.Time = s.cfg.Now().UTC().AddDate(0, 0, 1)
+	s.Require().NoError(w.Write(event))
+	s.store.now = func() time.Time { return event.Time }
+	s.Require().NoError(w.Write(event))
+	lines := s.lines()
+	s.Require().Len(lines, 1)
+	got, err := envelope.DecodeStrict([]byte(lines[0]))
+	s.Require().NoError(err)
+	s.Equal(event.ID, got.ID)
+	s.Equal(envelope.FormatTime(event.Time), got.TS)
+}
+
+func (s *WriterSuite) TestExplicitIDAppendsOnceAfterTwoDayClockRollback() {
+	event := writerTestEvent(envelope.AuditSessionEnd)
+	event.ID = writerTestID
+	event.Time = s.cfg.Now().UTC().AddDate(0, 0, 1)
+	s.cfg.Now = func() time.Time { return event.Time.AddDate(0, 0, -2) }
+	s.store.now = s.cfg.Now
+	w := s.writer()
+	s.Require().NoError(w.Write(event))
+	s.Require().NoError(w.Write(event))
+
+	var ids []string
+	err := s.store.Scan("", "", func(_ string, line []byte) error {
+		got, err := envelope.DecodeStrict(line)
+		if err != nil {
+			return err
+		}
+		ids = append(ids, got.ID)
+		return nil
+	})
+	s.Require().NoError(err)
+	s.Require().Equal([]string{event.ID}, ids)
+	days, err := s.store.Days()
+	s.Require().NoError(err)
+	s.Equal([]string{dayOne}, days)
+}
+
+func (s *WriterSuite) TestRetryAfterSyncErrorKeepsOneEnd() {
+	w := s.writer()
+	event := writerTestEvent(envelope.AuditSessionEnd)
+	event.ID = writerTestID
+	calls := failSyncOnce(s.T())
+	s.Require().Error(w.Write(event))
+	s.Require().Len(s.lines(), 1)
+	s.Require().NoError(w.Write(event))
+	s.Len(s.lines(), 1)
+	s.Equal([]string{s.store.dir, s.store.dir}, *calls)
+}
+
+func (s *WriterSuite) TestExplicitIDAppendReplacesATornTail() {
+	event := writerTestEvent(envelope.AuditSessionEnd)
+	event.ID = writerTestID
+	torn := `{"id":"` + writerTestID + `","type":`
+	path := filepath.Join(s.store.dir, dayOne+fileExt)
+	s.Require().NoError(os.WriteFile(path, []byte(torn), fileMode))
+	s.Require().NoError(s.writer().Write(event))
+	lines := s.lines()
+	s.Require().Len(lines, 1)
+	got, err := envelope.DecodeStrict([]byte(lines[0]))
+	s.Require().NoError(err)
+	s.Equal(event.ID, got.ID)
+}
+
+func (s *WriterSuite) TestIDInDataDoesNotSuppressAnEnd() {
+	const otherID = "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+	event := writerTestEvent(envelope.AuditSessionEnd)
+	event.ID = writerTestID
+	path := filepath.Join(s.store.dir, dayOne+fileExt)
+	lookalike := mustJSONForTest(s.T(), map[string]any{
+		"id": otherID, "type": event.Type, "session": event.Session,
+		"data": map[string]any{"id": event.ID},
+	})
+	s.Require().NoError(os.WriteFile(path, []byte(lookalike+"\n"), fileMode))
+	s.Require().NoError(s.writer().Write(event))
+	s.Len(s.lines(), 2)
+}
+
+func (s *WriterSuite) TestExplicitIDDoesNotAppendAfterAScanError() {
+	event := writerTestEvent(envelope.AuditSessionEnd)
+	event.ID = writerTestID
+	path := filepath.Join(s.store.dir, dayOne+fileExt)
+	overlong := strings.Repeat("x", MaxLineBytes+1) + "\n"
+	s.Require().NoError(os.WriteFile(path, []byte(overlong), fileMode))
+	s.Require().Error(s.writer().Write(event))
+	got, err := os.ReadFile(filepath.Clean(path))
+	s.Require().NoError(err)
+	s.Equal(overlong, string(got))
+}
+
 func (s *WriterSuite) TestMissingSession() {
 	w := s.writer()
 	for _, typ := range envelope.AuditTypes() {
@@ -133,6 +244,20 @@ func (s *WriterSuite) TestMissingSession() {
 		}
 	}
 	s.Len(s.lines(), 2)
+}
+
+func (s *WriterSuite) TestRefusesASessionOfAnotherPool() {
+	w := s.writer()
+	for _, id := range []string{
+		legacySession, "p-other-pool-" + sessionSuffix, "p-test-pool-b-" + sessionSuffix,
+	} {
+		event := writerTestEvent(envelope.AuditSessionRequest)
+		event.Session = id
+		err := w.Write(event)
+		s.Require().ErrorContains(err, "session is not a session ID of this pool", id)
+		s.NotContains(err.Error(), id)
+	}
+	s.Empty(s.lines())
 }
 
 func (s *WriterSuite) TestRefusesUnregisteredTypeWithoutLeakingValues() {
@@ -202,17 +327,45 @@ func (s *WriterSuite) TestRefusesNilData() {
 
 func (s *WriterSuite) TestStoresHTMLCharactersUnescaped() {
 	const text = "<a href=\"x\">&</a> \\u003c"
-	event := writerTestEvent(envelope.AuditSessionRequest)
-	event.Data[writerTestAgent] = text
+	event := writerTestEvent(envelope.AuditCredentialUse)
+	event.Data[writerTestRouteKey] = text
 	s.Require().NoError(s.writer().Write(event))
 	lines := s.lines()
 	s.Require().Len(lines, 1)
-	s.Contains(lines[0], `"devsy.agent.name":"<a href=\"x\">&</a> \\u003c"`)
+	s.Contains(lines[0], `"devsy.route.name":"<a href=\"x\">&</a> \\u003c"`)
 	s.NotContains(lines[0], `\u003c<`)
 	s.NotContains(lines[0], "\\u0026")
 	got, err := envelope.DecodeStrict([]byte(lines[0]))
 	s.Require().NoError(err)
-	s.Equal(text, got.Data[writerTestAgent])
+	s.Equal(text, got.Data[writerTestRouteKey])
+}
+
+func (s *WriterSuite) TestRefusesAValueOutsideItsCharacterSet() {
+	event := writerTestEvent(envelope.AuditSessionRequest)
+	event.Data[writerTestAgent] = writerTestCanary + " Bearer x"
+	err := s.writer().Write(event)
+	s.Require().ErrorContains(err, writerTestAgent)
+	s.NotContains(err.Error(), writerTestCanary)
+	s.Empty(s.lines())
+}
+
+func (s *WriterSuite) TestRefusesTextTheServerRefuses() {
+	w := s.writer()
+	cases := []struct {
+		field  string
+		mutate func(*Event)
+	}{
+		{"workspace", func(e *Event) { e.Workspace = strings.Repeat("w", 257) }},
+		{"workspace", func(e *Event) { e.Workspace = "ws\u202e" }},
+		{"actor id", func(e *Event) { e.Actor.ID = strings.Repeat("a", 129) }},
+		{"actor id", func(e *Event) { e.Actor.ID = "a\u200bb" }},
+	}
+	for _, c := range cases {
+		event := writerTestEvent(envelope.AuditSessionRequest)
+		c.mutate(&event)
+		s.Require().ErrorContains(w.Write(event), c.field)
+	}
+	s.Empty(s.lines())
 }
 
 func (s *WriterSuite) TestRefusesAnEmptyActorID() {
@@ -250,7 +403,7 @@ func (s *WriterSuite) TestRefusesIncompleteConfig() {
 
 func (s *WriterSuite) TestRefusesOversizedEnvelopeWithoutLeakingValues() {
 	event := writerTestEvent(envelope.AuditSessionRequest)
-	event.Data[writerTestAgent] = writerTestCanary + strings.Repeat("x", MaxLineBytes)
+	event.Data[writerTestRefKey] = writerTestCanary + strings.Repeat("x", MaxLineBytes)
 	err := s.writer().Write(event)
 	s.Require().ErrorContains(err, "validation failed")
 	s.NotContains(err.Error(), writerTestCanary)
@@ -275,12 +428,45 @@ func (s *WriterSuite) TestStoreFailureDoesNotExposeThePath() {
 	s.Equal(syscall.ENOENT, errors.Unwrap(err))
 }
 
+func (s *WriterSuite) TestOnlyAnEventRefusalMatchesErrInvalidEvent() {
+	w := s.writer()
+	refused := map[string]func(*Event){
+		"unregistered type": func(e *Event) { e.Type = writerTestCanary },
+		"no session":        func(e *Event) { e.Session = "" },
+		"other pool":        func(e *Event) { e.Session = "p-other-pool-" + sessionSuffix },
+		"actor kind":        func(e *Event) { e.Actor.Kind = writerTestCanary },
+		"no actor id":       func(e *Event) { e.Actor.ID = "" },
+		"hidden text":       func(e *Event) { e.Workspace = "ws\u202e" },
+		"charset":           func(e *Event) { e.Data[writerTestAgent] = "A b" },
+		"envelope":          func(e *Event) { e.Data["not.allowed"] = "x" },
+		"marshal": func(e *Event) {
+			e.Data[writerTestAgent] = failingAuditValueForTest(writerTestCanary)
+		},
+	}
+	for name, mutate := range refused {
+		event := writerTestEvent(envelope.AuditSessionRequest)
+		mutate(&event)
+		err := w.Write(event)
+		s.Require().Error(err, name)
+		s.ErrorIs(err, ErrInvalidEvent, name)
+	}
+	s.Empty(s.lines())
+
+	failSyncOnce(s.T())
+	err := w.Write(writerTestEvent(envelope.AuditSessionRequest))
+	s.Require().Error(err)
+	s.NotErrorIs(err, ErrInvalidEvent, "a store fault")
+
+	s.Require().NoError(os.RemoveAll(s.store.dir))
+	s.NotErrorIs(w.Write(writerTestEvent(envelope.AuditSessionRequest)), ErrInvalidEvent)
+}
+
 func (s *WriterSuite) TestConcurrentWritesDoNotInterleave() {
 	const writers, perWriter = 8, 10
 	s.cfg.NewID = nil
 	w := s.writer()
 	event := writerTestEvent(envelope.AuditSessionRequest)
-	event.Data[writerTestAgent] = strings.Repeat("p", 200)
+	event.Data[writerTestRefKey] = strings.Repeat("p", 200)
 	results := make(chan error, writers*perWriter)
 	var wg sync.WaitGroup
 	for range writers {
@@ -302,7 +488,7 @@ func (s *WriterSuite) TestConcurrentWritesDoNotInterleave() {
 		got, err := envelope.DecodeStrict([]byte(line))
 		s.Require().NoError(err)
 		s.Require().NoError(got.Validate())
-		s.Equal(event.Data[writerTestAgent], got.Data[writerTestAgent])
+		s.Equal(event.Data[writerTestRefKey], got.Data[writerTestRefKey])
 		s.Len(got.ID, 26)
 		seen[got.ID] = struct{}{}
 	}
@@ -336,7 +522,7 @@ func goldenAuditLine(typ, session, data string) string {
 func writerTestEvent(typ string) Event {
 	return Event{
 		Type:    typ,
-		Session: "test-session",
+		Session: "p-test-pool-k3x7m2q4ab",
 		Actor:   envelope.Actor{Kind: envelope.ActorAgent, ID: "test-agent"},
 		Data:    validAuditDataForTest(typ),
 	}

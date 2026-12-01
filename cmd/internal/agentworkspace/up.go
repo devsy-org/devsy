@@ -13,6 +13,7 @@ import (
 	"strconv"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/homedir"
 	"github.com/devsy-org/devsy/pkg/agent"
 	"github.com/devsy-org/devsy/pkg/agent/tunnel"
 	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
@@ -33,7 +34,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/status"
-	"github.com/devsy-org/devsy/pkg/util"
 	"github.com/devsy-org/devsy/pkg/workspacelogs"
 	"github.com/spf13/cobra"
 )
@@ -1049,7 +1049,7 @@ func mergeDockerDaemonConfig() error {
 }
 
 func tryMergeRootlessDockerConfig() error {
-	homeDir, err := util.UserHomeDir()
+	homeDir, err := homedir.UserHomeDir()
 	if err != nil {
 		return err
 	}

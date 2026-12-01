@@ -19,8 +19,6 @@ import (
 const (
 	pathTCPTab  = "/proc/net/tcp"
 	pathTCP6Tab = "/proc/net/tcp6"
-	pathUDPTab  = "/proc/net/udp"
-	pathUDP6Tab = "/proc/net/udp6"
 
 	ipv4StrLen = 8
 	ipv6StrLen = 32
@@ -308,16 +306,4 @@ func osTCPSocks(accept AcceptFn) ([]SockTabEntry, error) {
 // elements that satisfy the accept function.
 func osTCP6Socks(accept AcceptFn) ([]SockTabEntry, error) {
 	return doNetstat(pathTCP6Tab, accept)
-}
-
-// UDPSocks returns a slice of active UDP sockets containing only those
-// elements that satisfy the accept function.
-func osUDPSocks(accept AcceptFn) ([]SockTabEntry, error) {
-	return doNetstat(pathUDPTab, accept)
-}
-
-// UDP6Socks returns a slice of active UDP IPv6 sockets containing only those
-// elements that satisfy the accept function.
-func osUDP6Socks(accept AcceptFn) ([]SockTabEntry, error) {
-	return doNetstat(pathUDP6Tab, accept)
 }

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -190,10 +189,10 @@ func TestExtract_HardLinkResolvesRelativeToDestinationNotCWD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sentinel disappeared: %v", err)
 	}
-	if stat, ok := info.Sys().(*syscall.Stat_t); ok && stat.Nlink != 1 {
+	if nlink, ok := linkCount(info); ok && nlink != 1 {
 		t.Fatalf(
 			"sentinel gained a hard link (Nlink=%d): extraction escaped destFolder",
-			stat.Nlink,
+			nlink,
 		)
 	}
 }
@@ -271,12 +270,12 @@ func TestExtract_PreserveHeaderOwnership(t *testing.T) {
 	if !info.IsDir() {
 		t.Fatalf("extracted entry is not a directory: %v", info.Mode())
 	}
-	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+	if uid, gid, ok := fileOwner(info); ok {
 		//nolint:gosec // G115 - uid/gid are uint32 on every supported platform
-		if stat.Uid != uint32(os.Getuid()) || stat.Gid != uint32(os.Getgid()) {
+		if uid != uint32(os.Getuid()) || gid != uint32(os.Getgid()) {
 			t.Fatalf(
 				"dir owner = %d:%d, want %d:%d",
-				stat.Uid, stat.Gid, os.Getuid(), os.Getgid(),
+				uid, gid, os.Getuid(), os.Getgid(),
 			)
 		}
 	}

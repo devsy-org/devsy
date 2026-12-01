@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import {
   FORM_NAME,
   HONEYPOT_NAME,
@@ -16,7 +16,7 @@ type Errors = { email?: string; consent?: string };
 const EMAIL_ERROR = 'Enter a valid email address.';
 const CONSENT_ERROR = 'Please agree so we can email you.';
 const SENT_MESSAGE = 'Thanks. We have your details.';
-const FAILED_MESSAGE = 'That did not go through. Check your email address and try again.';
+const FAILED_MESSAGE = 'That did not go through. Please try again later.';
 
 function field(form: HTMLFormElement, name: string): HTMLInputElement {
   return form.elements.namedItem(name) as HTMLInputElement;
@@ -57,7 +57,7 @@ function PrivacyNote() {
   return (
     <p className="pools-note">
       We store your email address and, if you give them, your company and role. Netlify, our form host,
-      stores these submissions for us, with the date and time you sent the form. We use them only to contact
+      stores these submissions for us, with the date and time you sent the form and technical details such as your IP address. We use them only to contact
       you about Devsy Pools. We do not sell them or share them with other companies. Netlify passes each
       submission to Akismet, a spam filter, to check it for spam. To have your data
       deleted, email <a className="pools-inline-link" href={`mailto:${REMOVAL_ADDRESS}`}>{REMOVAL_ADDRESS}</a>.
@@ -122,6 +122,8 @@ function Consent({ error }: { error?: string }) {
           id="pools-consent"
           type="checkbox"
           name="consent"
+          value="yes"
+          required
           aria-invalid={error ? true : undefined}
           aria-describedby="pools-consent-error"
         />
@@ -132,9 +134,57 @@ function Consent({ error }: { error?: string }) {
   );
 }
 
-function Form() {
+function listenForFormEdits(form: HTMLFormElement, onEdit: (event: Event) => void) {
+  form.noValidate = true;
+  form.addEventListener('input', onEdit);
+  form.addEventListener('change', onEdit);
+  return () => {
+    form.removeEventListener('input', onEdit);
+    form.removeEventListener('change', onEdit);
+  };
+}
+
+function useResetFocus(fieldsVersion: number) {
+  const statusRef = useRef<HTMLDivElement>(null);
+  const removedFocus = useRef<Element | null>(null);
+
+  function rememberFieldFocus(form: HTMLFormElement) {
+    const active = form.ownerDocument.activeElement;
+    removedFocus.current =
+      active?.matches('input:not([type="hidden"]), select') && form.contains(active) ? active : null;
+  }
+
+  useLayoutEffect(() => {
+    const previous = removedFocus.current;
+    removedFocus.current = null;
+    if (previous && !previous.isConnected && previous.ownerDocument.activeElement === previous.ownerDocument.body) {
+      statusRef.current?.focus({ preventScroll: true });
+    }
+  }, [fieldsVersion]);
+
+  return { statusRef, rememberFieldFocus };
+}
+
+function useInterestSubmission() {
   const [status, setStatus] = useState<Status>('idle');
   const [errors, setErrors] = useState<Errors>({});
+  const [fieldsVersion, setFieldsVersion] = useState(0);
+  const { statusRef, rememberFieldFocus } = useResetFocus(fieldsVersion);
+
+  const onEdit = useCallback((event: Event) => {
+    const { target } = event;
+    if (target instanceof HTMLInputElement) {
+      const { name } = target;
+      if (name === 'email' || name === 'consent') {
+        setErrors((current) => (current[name] ? { ...current, [name]: undefined } : current));
+      }
+    }
+    setStatus((current) => (current === 'sending' ? current : 'idle'));
+  }, []);
+
+  const attachForm = useCallback((form: HTMLFormElement | null) => {
+    if (form) return listenForFormEdits(form, onEdit);
+  }, [onEdit]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -143,37 +193,66 @@ function Form() {
     const found = validate(form);
     setErrors(found);
     if (found.email || found.consent) {
+      setStatus('idle');
       document.getElementById(found.email ? 'pools-email' : 'pools-consent')?.focus();
       return;
     }
     setStatus('sending');
     try {
       await interestProvider.submit(readValues(form));
+      rememberFieldFocus(form);
       setStatus('sent');
-      form.reset();
+      setFieldsVersion((version) => version + 1);
     } catch {
       setStatus('error');
     }
   }
 
+  return {
+    status: { value: status, ref: statusRef },
+    fields: { version: fieldsVersion, errors },
+    form: { ref: attachForm, onSubmit },
+  };
+}
+
+function Form() {
+  const { status, fields, form } = useInterestSubmission();
+
   return (
-    <form className="pools-form" onSubmit={onSubmit} noValidate>
-      <Fields errors={errors} />
-      <p className="form-hidden" aria-hidden="true">
-        <label>
-          Leave this field empty
-          <input name={HONEYPOT_NAME} tabIndex={-1} autoComplete="off" />
-        </label>
-      </p>
-      <Consent error={errors.consent} />
+    <form
+      className="pools-form"
+      name={FORM_NAME}
+      action="/"
+      method="POST"
+      netlify-honeypot={HONEYPOT_NAME}
+      {...form}
+    >
+      <input type="hidden" name="form-name" value={FORM_NAME} />
+      <Fragment key={fields.version}>
+        <Fields errors={fields.errors} />
+        <p className="form-hidden" aria-hidden="true">
+          <label>
+            Leave this field empty
+            <input name={HONEYPOT_NAME} tabIndex={-1} autoComplete="off" />
+          </label>
+        </p>
+        <Consent error={fields.errors.consent} />
+      </Fragment>
       <div className="form-actions">
-        <button type="submit" className="btn btn-primary" disabled={status === 'sending'}>
+        <button type="submit" className="btn btn-primary" disabled={status.value === 'sending'}>
           Register interest
         </button>
       </div>
-      <div role="status" aria-live="polite" className="pools-status" data-state={status}>
-        {status === 'sent' && SENT_MESSAGE}
-        {status === 'error' && FAILED_MESSAGE}
+      <div
+        ref={status.ref}
+        tabIndex={-1}
+        role="status"
+        aria-live="polite"
+        className="pools-status"
+        data-state={status.value}
+      >
+        {status.value === 'sent' && SENT_MESSAGE}
+        {status.value === 'error' && FAILED_MESSAGE}
       </div>
       <PrivacyNote />
     </form>

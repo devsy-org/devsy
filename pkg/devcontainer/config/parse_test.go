@@ -12,10 +12,9 @@ const (
 	parseTestName = "test"
 )
 
-//nolint:cyclop // test function with multiple assertions
-func TestParseSecrets(t *testing.T) {
-	tmpDir := t.TempDir()
-	configPath := filepath.Join(tmpDir, "devcontainer.json")
+func writeSecretsConfig(t *testing.T) string {
+	t.Helper()
+	configPath := filepath.Join(t.TempDir(), "devcontainer.json")
 	raw := `{
 		"name": "test-secrets",
 		"secrets": {
@@ -30,16 +29,12 @@ func TestParseSecrets(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	return configPath
+}
 
-	cfg, err := ParseDevContainerJSONFile(context.Background(), configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(cfg.Secrets) != 2 {
-		t.Fatalf("expected 2 secrets, got %d", len(cfg.Secrets))
-	}
-	myToken, ok := cfg.Secrets["MY_TOKEN"]
+func assertMyTokenSecret(t *testing.T, secrets map[string]SecretConfig) {
+	t.Helper()
+	myToken, ok := secrets["MY_TOKEN"]
 	if !ok {
 		t.Fatal("expected MY_TOKEN secret")
 	}
@@ -52,7 +47,11 @@ func TestParseSecrets(t *testing.T) {
 			myToken.DocumentationUrl,
 		)
 	}
-	empty, ok := cfg.Secrets["EMPTY_SECRET"]
+}
+
+func assertEmptySecret(t *testing.T, secrets map[string]SecretConfig) {
+	t.Helper()
+	empty, ok := secrets["EMPTY_SECRET"]
 	if !ok {
 		t.Fatal("expected EMPTY_SECRET secret")
 	}
@@ -61,14 +60,27 @@ func TestParseSecrets(t *testing.T) {
 	}
 }
 
+func TestParseSecrets(t *testing.T) {
+	configPath := writeSecretsConfig(t)
+
+	cfg, err := ParseDevContainerJSONFile(context.Background(), configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(cfg.Secrets) != 2 {
+		t.Fatalf("expected 2 secrets, got %d", len(cfg.Secrets))
+	}
+	assertMyTokenSecret(t, cfg.Secrets)
+	assertEmptySecret(t, cfg.Secrets)
+}
+
 func TestSecretsRoundTrip(t *testing.T) {
 	tmpDir := t.TempDir()
 	cfg := &DevContainerConfig{
-		DevContainerConfigBase: DevContainerConfigBase{
-			Name: "round-trip",
-			Secrets: map[string]SecretConfig{
-				"DB_PASSWORD": {Description: "database password"},
-			},
+		Name: "round-trip",
+		Secrets: map[string]SecretConfig{
+			"DB_PASSWORD": {Description: "database password"},
 		},
 	}
 	cfg.Origin = filepath.Join(tmpDir, "devcontainer.json")
@@ -106,9 +118,7 @@ func TestSaveDevContainerJSON(t *testing.T) {
 			name: "test omit build field in devcontainer.json",
 			args: args{
 				config: &DevContainerConfig{
-					ImageContainer: ImageContainer{
-						Image: parseTestName,
-					},
+					Image: parseTestName,
 				},
 			},
 			wantErr:  false,
@@ -144,8 +154,8 @@ func TestFindDevContainerConfigs(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	configs := []string{
-		".devcontainer/python/devcontainer.json",
-		".devcontainer/node/devcontainer.json",
+		pythonConfigPath,
+		nodeConfigPath,
 	}
 
 	for _, cfg := range configs {
@@ -193,8 +203,8 @@ func TestListDevContainerIDs(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	configs := map[string]string{
-		".devcontainer/python/devcontainer.json": `{"name":"Python"}`,
-		".devcontainer/node/devcontainer.json":   `{"name":"Node"}`,
+		pythonConfigPath: pythonConfigContent,
+		nodeConfigPath:   `{"name":"Node"}`,
 	}
 
 	writeNamedConfigs(t, tmpDir, configs)
@@ -223,307 +233,180 @@ func TestListDevContainerIDs(t *testing.T) {
 	}
 }
 
-//nolint:cyclop,funlen // table-style test with many subtests
-func TestParseDevContainerJSONDiscovery(t *testing.T) {
-	t.Run("explicit path", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		configPath := filepath.Join(tmpDir, "custom.json")
-		// #nosec G306 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.WriteFile(configPath, []byte(`{"name":"Custom"}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
+const (
+	pythonConfigPath    = ".devcontainer/python/devcontainer.json"
+	nodeConfigPath      = ".devcontainer/node/devcontainer.json"
+	pythonConfigContent = `{"name":"Python"}`
+	customConfigPath    = "custom.json"
+	rootConfigPath      = ".devcontainer/devcontainer.json"
+	skevetterConfigPath = ".devcontainer/skevetter/devcontainer.json"
+	skevetterContent    = `{"name":"Skevetter"}`
+	selectorErrorKind   = "selector error"
+	errorKind           = "error"
+	nilKind             = "nil"
+	configKind          = "config"
+)
 
-		config, err := ParseDevContainerJSON(context.Background(), tmpDir, "custom.json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if config.Name != "Custom" {
-			t.Errorf("expected Custom, got %s", config.Name)
-		}
-	})
+type parseDiscoveryCase struct {
+	name       string
+	files      map[string]string
+	configPath string
+	options    *ParseOptions
+	wantName   string
+	want       string
+}
 
-	t.Run("explicit path not found", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		_, err := ParseDevContainerJSON(context.Background(), tmpDir, "missing.json")
-		if err == nil {
-			t.Error("expected error for missing file")
-		}
-	})
+func runParseDiscoveryCase(t *testing.T, tc parseDiscoveryCase) {
+	t.Helper()
+	tmpDir := t.TempDir()
+	writeNamedConfigs(t, tmpDir, tc.files)
 
-	t.Run(".devcontainer/devcontainer.json", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		configPath := filepath.Join(tmpDir, ".devcontainer", "devcontainer.json")
-		// #nosec G301 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		// #nosec G306 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.WriteFile(configPath, []byte(`{"name":"Standard"}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-
-		config, err := ParseDevContainerJSON(context.Background(), tmpDir, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if config.Name != "Standard" {
-			t.Errorf("expected Standard, got %s", config.Name)
-		}
-	})
-
-	t.Run(".devcontainer.json", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		configPath := filepath.Join(tmpDir, ".devcontainer.json")
-		// #nosec G306 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.WriteFile(configPath, []byte(`{"name":"Root"}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-
-		config, err := ParseDevContainerJSON(context.Background(), tmpDir, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if config.Name != "Root" {
-			t.Errorf("expected Root, got %s", config.Name)
-		}
-	})
-
-	t.Run("single subfolder", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		configPath := filepath.Join(tmpDir, ".devcontainer/python/devcontainer.json")
-		// #nosec G301 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		// #nosec G306 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.WriteFile(configPath, []byte(`{"name":"Python"}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-
-		config, err := ParseDevContainerJSON(context.Background(), tmpDir, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if config.Name != "Python" {
-			t.Errorf("expected Python, got %s", config.Name)
-		}
-	})
-
-	t.Run("multiple subfolders with selector", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		pythonPath := filepath.Join(tmpDir, ".devcontainer/python/devcontainer.json")
-		nodePath := filepath.Join(tmpDir, ".devcontainer/node/devcontainer.json")
-
-		// #nosec G301 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.MkdirAll(filepath.Dir(pythonPath), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		// #nosec G301 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.MkdirAll(filepath.Dir(nodePath), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		// #nosec G306 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.WriteFile(pythonPath, []byte(`{"name":"Python"}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		// #nosec G306 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.WriteFile(nodePath, []byte(`{"name":"Node"}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-
-		config, err := ParseDevContainerJSONWithOptions(
-			context.Background(),
-			tmpDir,
-			"",
-			ParseOptions{Selector: SelectByID("python")},
+	var config *DevContainerConfig
+	var err error
+	if tc.options == nil {
+		config, err = ParseDevContainerJSON(context.Background(), tmpDir, tc.configPath)
+	} else {
+		config, err = ParseDevContainerJSONWithOptions(
+			context.Background(), tmpDir, tc.configPath, *tc.options,
 		)
+	}
+	assertParseDiscovery(t, tc, config, err)
+}
+
+func assertParseDiscovery(
+	t *testing.T,
+	tc parseDiscoveryCase,
+	config *DevContainerConfig,
+	err error,
+) {
+	t.Helper()
+	switch tc.want {
+	case errorKind, selectorErrorKind:
+		assertParseDiscoveryError(t, tc.want, err)
+	default:
 		if err != nil {
 			t.Fatal(err)
 		}
-		if config.Name != "Python" {
-			t.Errorf("expected Python, got %s", config.Name)
-		}
-	})
+		assertParsedConfig(t, tc, config)
+	}
+}
 
-	t.Run("multiple subfolders without selector", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		pythonPath := filepath.Join(tmpDir, ".devcontainer/python/devcontainer.json")
-		nodePath := filepath.Join(tmpDir, ".devcontainer/node/devcontainer.json")
-
-		// #nosec G301 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.MkdirAll(filepath.Dir(pythonPath), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		// #nosec G301 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.MkdirAll(filepath.Dir(nodePath), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		// #nosec G306 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.WriteFile(pythonPath, []byte(`{"name":"Python"}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		// #nosec G306 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.WriteFile(nodePath, []byte(`{"name":"Node"}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-
-		config, err := ParseDevContainerJSON(context.Background(), tmpDir, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if config == nil {
-			t.Error("expected config, got nil")
-		}
-	})
-
-	t.Run("selector error", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		pythonPath := filepath.Join(tmpDir, ".devcontainer/python/devcontainer.json")
-		nodePath := filepath.Join(tmpDir, ".devcontainer/node/devcontainer.json")
-		// #nosec G301 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.MkdirAll(filepath.Dir(pythonPath), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		// #nosec G301 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.MkdirAll(filepath.Dir(nodePath), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		// #nosec G306 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.WriteFile(pythonPath, []byte(`{"name":"Python"}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		// #nosec G306 -- TODO Consider using a more secure permission setting and ownership if needed.
-		if err := os.WriteFile(nodePath, []byte(`{"name":"Node"}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-
-		_, err := ParseDevContainerJSONWithOptions(
-			context.Background(),
-			tmpDir,
-			"",
-			ParseOptions{
-				Selector: func([]string) (string, error) {
-					return "", errors.New("selector failed")
-				},
-			},
-		)
-		if err == nil || err.Error() != "selector failed" {
-			t.Errorf("expected selector error, got %v", err)
-		}
-	})
-
-	t.Run("no config found", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		config, err := ParseDevContainerJSON(context.Background(), tmpDir, "")
-		if err != nil {
-			t.Fatal(err)
-		}
+func assertParsedConfig(t *testing.T, tc parseDiscoveryCase, config *DevContainerConfig) {
+	t.Helper()
+	switch tc.want {
+	case nilKind:
 		if config != nil {
 			t.Error("expected nil config")
 		}
-	})
-}
-
-//nolint:cyclop,funlen // table-style test with many subtests
-func TestParseDevContainerJSONWithOptions_ExplicitSelection(t *testing.T) {
-	// writeConfig creates .devcontainer/<sub>/devcontainer.json (or the root
-	// .devcontainer/devcontainer.json when sub is empty) with the given name.
-	writeConfig := func(t *testing.T, dir, sub, name string) {
-		t.Helper()
-		var configPath string
-		if sub == "" {
-			configPath = filepath.Join(dir, ".devcontainer", "devcontainer.json")
-		} else {
-			configPath = filepath.Join(dir, ".devcontainer", sub, "devcontainer.json")
+	case configKind:
+		if config == nil {
+			t.Error("expected config, got nil")
 		}
-		// #nosec G301 -- test fixture
-		if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		// #nosec G306 -- test fixture
-		if err := os.WriteFile(configPath, []byte(`{"name":"`+name+`"}`), 0o644); err != nil {
-			t.Fatal(err)
+	default:
+		if config.Name != tc.wantName {
+			t.Errorf("expected %s, got %s", tc.wantName, config.Name)
 		}
 	}
+}
 
-	t.Run("nested id is selected despite root config present", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		writeConfig(t, tmpDir, "", "Root")
-		writeConfig(t, tmpDir, "skevetter", "Skevetter")
+func assertParseDiscoveryError(t *testing.T, want string, err error) {
+	t.Helper()
+	if want == errorKind && err == nil {
+		t.Error("expected error, got nil")
+	}
+	if want == selectorErrorKind && (err == nil || err.Error() != "selector failed") {
+		t.Errorf("expected selector error, got %v", err)
+	}
+}
 
-		config, err := ParseDevContainerJSONWithOptions(
-			context.Background(),
-			tmpDir,
-			"",
-			ParseOptions{Selector: SelectByID("skevetter"), ForceSelect: true},
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if config.Name != "Skevetter" {
-			t.Errorf("expected Skevetter, got %s", config.Name)
-		}
-	})
+func failingSelector([]string) (string, error) {
+	return "", errors.New("selector failed")
+}
 
-	t.Run("root config shadows nested id without explicit selection", func(t *testing.T) {
-		// Without ForceSelect the root config short-circuits, so the selector
-		// never runs and the nested id is not chosen.
-		tmpDir := t.TempDir()
-		writeConfig(t, tmpDir, "", "Root")
-		writeConfig(t, tmpDir, "skevetter", "Skevetter")
+func TestParseDevContainerJSONDiscovery(t *testing.T) {
+	multiple := map[string]string{
+		pythonConfigPath: pythonConfigContent,
+		nodeConfigPath:   `{"name":"Node"}`,
+	}
+	cases := []parseDiscoveryCase{
+		{
+			name:       "explicit path",
+			files:      map[string]string{customConfigPath: `{"name":"Custom"}`},
+			configPath: customConfigPath,
+			wantName:   "Custom",
+		},
+		{name: "explicit path not found", configPath: "missing.json", want: errorKind},
+		{
+			name:     rootConfigPath,
+			files:    map[string]string{rootConfigPath: `{"name":"Standard"}`},
+			wantName: "Standard",
+		},
+		{
+			name:     ".devcontainer.json",
+			files:    map[string]string{".devcontainer.json": `{"name":"Root"}`},
+			wantName: "Root",
+		},
+		{
+			name:     "single subfolder",
+			files:    map[string]string{pythonConfigPath: pythonConfigContent},
+			wantName: "Python",
+		},
+		{
+			name:     "multiple subfolders with selector",
+			files:    multiple,
+			options:  &ParseOptions{Selector: SelectByID("python")},
+			wantName: "Python",
+		},
+		{name: "multiple subfolders without selector", files: multiple, want: configKind},
+		{
+			name:    selectorErrorKind,
+			files:   multiple,
+			options: &ParseOptions{Selector: failingSelector},
+			want:    selectorErrorKind,
+		},
+		{name: "no config found", want: nilKind},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) { runParseDiscoveryCase(t, tc) })
+	}
+}
 
-		config, err := ParseDevContainerJSONWithOptions(
-			context.Background(),
-			tmpDir,
-			"",
-			ParseOptions{Selector: SelectByID("skevetter")},
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if config.Name != "Root" {
-			t.Errorf("expected Root (short-circuit), got %s", config.Name)
-		}
-	})
-
-	t.Run("mismatched id errors even with single config", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		writeConfig(t, tmpDir, "skevetter", "Skevetter")
-
-		_, err := ParseDevContainerJSONWithOptions(
-			context.Background(),
-			tmpDir,
-			"",
-			ParseOptions{Selector: SelectByID("does-not-exist"), ForceSelect: true},
-		)
-		if err == nil {
-			t.Error("expected error for mismatched --devcontainer-id, got nil")
-		}
-	})
-
-	t.Run("explicit path still wins over explicit selection", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		writeConfig(t, tmpDir, "skevetter", "Skevetter")
-		// #nosec G306 -- test fixture
-		if err := os.WriteFile(
-			filepath.Join(tmpDir, "custom.json"),
-			[]byte(`{"name":"Custom"}`),
-			0o644,
-		); err != nil {
-			t.Fatal(err)
-		}
-
-		config, err := ParseDevContainerJSONWithOptions(
-			context.Background(),
-			tmpDir,
-			"custom.json",
-			ParseOptions{Selector: SelectByID("skevetter"), ForceSelect: true},
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if config.Name != "Custom" {
-			t.Errorf("expected Custom, got %s", config.Name)
-		}
-	})
+func TestParseDevContainerJSONWithOptions_ExplicitSelection(t *testing.T) {
+	rootAndNested := map[string]string{
+		rootConfigPath:      `{"name":"Root"}`,
+		skevetterConfigPath: skevetterContent,
+	}
+	cases := []parseDiscoveryCase{
+		{
+			name:     "nested id is selected despite root config present",
+			files:    rootAndNested,
+			options:  &ParseOptions{Selector: SelectByID("skevetter"), ForceSelect: true},
+			wantName: "Skevetter",
+		},
+		{
+			name:     "root config shadows nested id without explicit selection",
+			files:    rootAndNested,
+			options:  &ParseOptions{Selector: SelectByID("skevetter")},
+			wantName: "Root",
+		},
+		{
+			name:    "mismatched id errors even with single config",
+			files:   map[string]string{skevetterConfigPath: skevetterContent},
+			options: &ParseOptions{Selector: SelectByID("does-not-exist"), ForceSelect: true},
+			want:    errorKind,
+		},
+		{
+			name: "explicit path still wins over explicit selection",
+			files: map[string]string{
+				skevetterConfigPath: skevetterContent,
+				customConfigPath:    `{"name":"Custom"}`,
+			},
+			configPath: customConfigPath,
+			options:    &ParseOptions{Selector: SelectByID("skevetter"), ForceSelect: true},
+			wantName:   "Custom",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) { runParseDiscoveryCase(t, tc) })
+	}
 }

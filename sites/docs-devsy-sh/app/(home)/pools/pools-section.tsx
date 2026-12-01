@@ -27,7 +27,7 @@ const STEPS = [
   },
   {
     title: 'Run it where you want.',
-    text: 'You will start a pool on your own machine or cluster. It will connect out to a control plane and need no inbound port.',
+    text: 'You will start a pool on your own machine or cluster. It can connect out to a control plane and needs no inbound port.',
   },
   {
     title: 'Let agents work, then review.',
@@ -87,7 +87,7 @@ export function PoolsSection() {
           <p className="kicker">Coming next</p>
           <h2 id="pools-title">Devsy Pools</h2>
           <p className="pools-badge">In development. Some parts are in the open-source repository today.</p>
-          <p className="pools-sub">A governed place for coding agents to run, on your own machines.</p>
+          <p className="pools-sub">It will be a governed place for coding agents to run, on your own machines.</p>
           <p className="pools-lede">
             Devsy Pools will run coding agents in a fresh workspace per session, with limited network access,
             short-lived credentials and a record of what happened.
@@ -115,10 +115,6 @@ export function PoolsSection() {
           <p>
             <strong>Who it is for.</strong> Platform and developer-experience teams that run coding agents on
             their own infrastructure, and the security teams that must sign off on them.
-          </p>
-          <p>
-            <strong>Free or paid.</strong> One host will stay free and open source. A control plane for many hosts
-            and teams is planned as a paid product.
           </p>
           <div className="pools-links">
             <a className="text-link" href="/docs/what-is-devsy">

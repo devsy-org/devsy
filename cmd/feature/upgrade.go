@@ -110,11 +110,8 @@ func (cmd *UpgradeCmd) findUpgradeable(features map[string]any, targets []string
 
 // normalizeFeatureRef strips the tag from a feature reference for matching.
 func normalizeFeatureRef(ref string) string {
-	if idx := strings.LastIndex(ref, ":"); idx != -1 {
-		candidate := ref[:idx]
-		if strings.Contains(candidate, "/") {
-			return candidate
-		}
+	if candidate, _, found := strings.CutLast(ref, ":"); found && strings.Contains(candidate, "/") {
+		return candidate
 	}
 	return ref
 }

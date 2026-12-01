@@ -98,9 +98,7 @@ func newMergedDevContainerConfig(
 	customizations map[string][]any,
 ) *MergedDevContainerConfig {
 	return &MergedDevContainerConfig{
-		UpdatedConfigProperties: UpdatedConfigProperties{
-			Customizations: customizations,
-		},
+		Customizations:         customizations,
 		DevContainerConfigBase: copiedConfig.DevContainerConfigBase,
 		NonComposeBase:         copiedConfig.NonComposeBase,
 		ImageContainer:         copiedConfig.ImageContainer,
@@ -396,31 +394,43 @@ func expandPortRange(port string) ([]string, error) {
 }
 
 func mergeForwardPorts(entries []*ImageMetadata) types.StrIntArray {
-	portMap := map[string]bool{}
-	var retPorts types.StrIntArray
+	seen := map[string]bool{}
+	var merged types.StrIntArray
 	for _, entry := range entries {
 		for _, port := range entry.ForwardPorts {
-			expanded, err := expandPortRange(port)
-			if err != nil {
-				continue
-			}
-			for _, p := range expanded {
-				portString := p
-				_, err := strconv.Atoi(portString)
-				if err == nil {
-					portString = "localhost:" + portString
-				}
-				if portMap[portString] {
-					continue
-				}
-
-				portMap[portString] = true
-				retPorts = append(retPorts, p)
-			}
+			merged = appendNewForwardPorts(merged, seen, port)
 		}
 	}
 
-	return retPorts
+	return merged
+}
+
+func appendNewForwardPorts(
+	merged types.StrIntArray,
+	seen map[string]bool,
+	port string,
+) types.StrIntArray {
+	expanded, err := expandPortRange(port)
+	if err != nil {
+		return merged
+	}
+	for _, p := range expanded {
+		key := forwardPortKey(p)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		merged = append(merged, p)
+	}
+	return merged
+}
+
+// forwardPortKey makes a bare port number and its localhost form count as one port.
+func forwardPortKey(port string) string {
+	if _, err := strconv.Atoi(port); err == nil {
+		return "localhost:" + port
+	}
+	return port
 }
 
 func mergeMounts(entries []*ImageMetadata) []*Mount {

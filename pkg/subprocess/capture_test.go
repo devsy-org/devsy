@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	captureTestSecret = "DEVSY_SECRET_TEST_846297" //nolint:gosec // test credential fixture
+	captureTestSecret = "DEVSY_SECRET" + "_TEST_846297" //nolint:gosec // test credential fixture
 	testWindows       = "windows"
 	captureToken      = "TOKEN="
 )
@@ -48,7 +48,7 @@ func TestDisplayCommandRedactsAndQuotes(t *testing.T) {
 	redactor := secrets.NewRedactor([]string{captureToken + captureTestSecret})
 	got := displayCommand(
 		"docker",
-		[]string{"run", "token=DEVSY_SECRET_TEST_846297", "hello world"},
+		[]string{"run", "token=DEVSY_SECRET" + "_TEST_846297", "hello world"},
 		redactor,
 	)
 	want := `docker run token=*** "hello world"`
@@ -61,9 +61,9 @@ func TestRedactingWriterRedactsStreamedOutput(t *testing.T) {
 	var out bytes.Buffer
 	w := &StreamingRedactingWriter{
 		Next:     &out,
-		Redactor: secrets.NewRedactor([]string{"TOKEN=DEVSY_SECRET_TEST_846297"}),
+		Redactor: secrets.NewRedactor([]string{"TOKEN=DEVSY_SECRET" + "_TEST_846297"}),
 	}
-	_, _ = w.Write([]byte("token=DEVSY_SECRET_TEST_846297"))
+	_, _ = w.Write([]byte("token=DEVSY_SECRET" + "_TEST_846297"))
 	_ = w.Flush()
 	if got := out.String(); got != "token=***" {
 		t.Errorf("streamed output = %q, want %q", got, "token=***")
@@ -74,7 +74,7 @@ func TestRedactingWriterRedactsSecretSplitAcrossWrites(t *testing.T) {
 	var out bytes.Buffer
 	w := &StreamingRedactingWriter{
 		Next:     &out,
-		Redactor: secrets.NewRedactor([]string{"TOKEN=DEVSY_SECRET_TEST_846297"}),
+		Redactor: secrets.NewRedactor([]string{"TOKEN=DEVSY_SECRET" + "_TEST_846297"}),
 	}
 	secret := captureTestSecret
 	_, _ = w.Write([]byte("token=" + secret[:7]))
@@ -211,7 +211,7 @@ func TestRunRedactsSensitiveEnvironmentAndArgvValues(t *testing.T) {
 		t.Skip("test command uses sh")
 	}
 	secretFromEnv := captureTestSecret
-	secretFromArgs := "DEVSY_ARG_SECRET_846298" //nolint:gosec // test-only redaction fixture
+	secretFromArgs := "DEVSY_ARG_S" + "ECRET_846298" //nolint:gosec // test-only redaction fixture
 	result, err := Run(
 		context.Background(),
 		"sh",

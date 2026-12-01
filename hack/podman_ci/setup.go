@@ -45,6 +45,7 @@ func newRootCommand() *cobra.Command {
 	root.AddCommand(newSetupCommand())
 	root.AddCommand(newInstallCommand())
 	root.AddCommand(newInstallKindCommand())
+	root.AddCommand(newSentinelCommand())
 	return root
 }
 

@@ -743,25 +743,36 @@ func startSSHKeepAliveWithOptions(
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := sendBoundedKeepAlive(ctx, client, opts.probeTimeout); err != nil {
-				if ctx.Err() != nil {
-					return
-				}
-				log.Errorf("failed to send keepalive: %v", err)
-				failures++
-				if failures >= opts.maxFailures {
-					log.Errorf(
-						"SSH keepalive failed %d consecutive times; closing client",
-						failures,
-					)
-					_ = client.Close()
-					return
-				}
-				continue
+			var stop bool
+			failures, stop = handleKeepAliveTick(ctx, client, opts, failures)
+			if stop {
+				return
 			}
-			failures = 0
 		}
 	}
+}
+
+func handleKeepAliveTick(
+	ctx context.Context,
+	client sshKeepAliveClient,
+	opts sshKeepAliveOptions,
+	failures int,
+) (int, bool) {
+	err := sendBoundedKeepAlive(ctx, client, opts.probeTimeout)
+	if err == nil {
+		return 0, false
+	}
+	if ctx.Err() != nil {
+		return failures, true
+	}
+	log.Errorf("failed to send keepalive: %v", err)
+	failures++
+	if failures < opts.maxFailures {
+		return failures, false
+	}
+	log.Errorf("SSH keepalive failed %d consecutive times; closing client", failures)
+	_ = client.Close()
+	return failures, true
 }
 
 func sendBoundedKeepAlive(

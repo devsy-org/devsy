@@ -28,6 +28,13 @@ func ownedByCurrentUser(path string) bool {
 	return ok && int(st.Uid) == os.Geteuid()
 }
 
+// trustedFile checks the owner against the effective UID and that group and
+// others have no write bit. It does not inspect ACLs.
+func trustedFile(info os.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) == os.Geteuid() && info.Mode().Perm()&0o022 == 0
+}
+
 func checkDirMode(dir string) error {
 	info, err := os.Stat(dir)
 	if err != nil {

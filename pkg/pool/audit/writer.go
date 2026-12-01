@@ -1,6 +1,8 @@
 package audit
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -22,6 +24,8 @@ type WriterConfig struct {
 
 // Event supplies the fields specific to one audit event.
 type Event struct {
+	ID          string
+	Time        time.Time
 	Type        string
 	Session     string
 	Actor       envelope.Actor
@@ -29,6 +33,21 @@ type Event struct {
 	OperationID string
 	Workspace   string
 	Data        map[string]any
+}
+
+// ErrInvalidEvent matches an error from Writer.Write that refused the event
+// before it reached the store. Retrying the same event cannot succeed.
+var ErrInvalidEvent = errors.New("audit event refused")
+
+// refusal keeps its own text, which names a field or type and never a value.
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+
+func (refusal) Is(target error) bool { return target == ErrInvalidEvent }
+
+func refuse(format string, args ...any) error {
+	return refusal(fmt.Sprintf(format, args...))
 }
 
 // Writer validates typed events and appends them to the local audit store.
@@ -55,31 +74,66 @@ func NewWriter(store *Store, cfg WriterConfig) (*Writer, error) {
 }
 
 // Write appends an event, including local-only events. On error the caller
-// must refuse the action. A store sync failure may leave the record on disk.
+// must refuse the action. An error that matches ErrInvalidEvent means the
+// event itself was refused before the store was touched, so writing it again
+// cannot succeed; any other error may be a store fault. A store sync failure may leave the record on disk.
 // The envelope must pass envelope.Validate. The caller keeps e.Data and its
 // values unchanged until Write returns, and the configured callbacks must be
 // safe for concurrent use.
 func (w *Writer) Write(e Event) error {
-	if err := checkEvent(e); err != nil {
+	if err := w.checkFields(e); err != nil {
 		return err
 	}
-	id := w.cfg.NewID()
+	id := e.ID
+	if id == "" {
+		id = w.cfg.NewID()
+	}
 	if id == "" {
 		return fmt.Errorf("write audit event %s: id is empty", e.Type)
 	}
 	env := w.envelope(e, id)
 	// Validation and JSON errors can contain raw event values.
 	if err := env.Validate(); err != nil {
-		return fmt.Errorf("write audit event %s: validation failed", e.Type)
+		return refuse("write audit event %s: validation failed", e.Type)
 	}
 	line, err := env.MarshalJSON()
 	if err != nil {
-		return fmt.Errorf("write audit event %s: marshal envelope failed", e.Type)
+		return refuse("write audit event %s: marshal envelope failed", e.Type)
 	}
-	if err := w.store.Append(line); err != nil {
+	if err := w.append(e, line); err != nil {
 		return appendFailure(e.Type, err)
 	}
 	return nil
+}
+
+func (w *Writer) append(e Event, line []byte) error {
+	if e.ID == "" {
+		return w.store.Append(line)
+	}
+	var fromDay string
+	if !e.Time.IsZero() {
+		fromDay = e.Time.UTC().AddDate(0, 0, -1).Format(dayLayout)
+	}
+	if e.Type == envelope.AuditSessionEnd {
+		return w.store.AppendUniqueEnd(line, e.ID, e.Session, fromDay)
+	}
+	id := []byte(e.ID)
+	return w.store.AppendUnique(line, func(record []byte) bool {
+		if !bytes.Contains(record, id) {
+			return false
+		}
+		return matchesEvent(record, e)
+	}, fromDay)
+}
+
+func matchesEvent(record []byte, e Event) bool {
+	var fields map[string]any
+	if json.Unmarshal(record, &fields) != nil {
+		return false
+	}
+	session, present := fields["session"]
+	return fields["id"] == e.ID && fields["type"] == e.Type &&
+		(session == e.Session || (!present && e.Session == ""))
 }
 
 // appendFailure keeps only a cause that carries no path or event value.
@@ -93,27 +147,44 @@ func appendFailure(typ string, err error) error {
 	return fmt.Errorf("append audit event %s failed", typ)
 }
 
+// checkFields refuses an event whose caller-supplied fields the control plane
+// would refuse. Errors name a field or type, never a value.
+func (w *Writer) checkFields(e Event) error {
+	for _, err := range []error{
+		checkEvent(e), checkText(e), checkCharsets(e), checkSession(e, w.cfg.Pool),
+	} {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func checkEvent(e Event) error {
 	switch {
 	case !slices.Contains(envelope.AuditTypes(), e.Type):
-		return errors.New("write audit event: unregistered type")
+		return refuse("write audit event: unregistered type")
 	case envelope.AuditTypeRequiresSession(e.Type) && e.Session == "":
-		return fmt.Errorf("write audit event %s: session is required", e.Type)
+		return refuse("write audit event %s: session is required", e.Type)
 	case !e.Actor.Kind.Known():
-		return fmt.Errorf("write audit event %s: unknown actor kind", e.Type)
+		return refuse("write audit event %s: unknown actor kind", e.Type)
 	case e.Actor.ID == "":
-		return fmt.Errorf("write audit event %s: actor id is empty", e.Type)
+		return refuse("write audit event %s: actor id is empty", e.Type)
 	}
 	return nil
 }
 
 func (w *Writer) envelope(e Event, id string) envelope.Envelope {
+	at := e.Time
+	if at.IsZero() {
+		at = w.cfg.Now()
+	}
 	return envelope.Envelope{
 		V:             envelope.Version,
 		Kind:          envelope.KindAudit,
 		Type:          e.Type,
 		ID:            id,
-		TS:            envelope.FormatTime(w.cfg.Now()),
+		TS:            envelope.FormatTime(at),
 		Src:           "pool",
 		TraceID:       e.TraceID,
 		OperationID:   e.OperationID,

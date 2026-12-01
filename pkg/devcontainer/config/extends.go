@@ -7,8 +7,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-
-	"github.com/tailscale/hujson"
 )
 
 // ExtendsRef holds one or more paths to parent devcontainer.json files.
@@ -112,7 +110,7 @@ func parseDevContainerJSONFileWithVisited(
 	}
 
 	devContainer := &DevContainerConfig{}
-	normalized, err := hujson.Standardize(bytes)
+	normalized, err := standardizeJSONC(bytes)
 	if err != nil {
 		return nil, fmt.Errorf("extends: parse jsonc %q: %w", absPath, err)
 	}
@@ -297,21 +295,26 @@ func mergeLifecycleHooks(result, child *DevContainerConfig) {
 
 // mergeNestedStructs handles Build and HostRequirements merging.
 func mergeNestedStructs(result, child *DevContainerConfig) {
-	if child.Build != nil {
-		if result.Build != nil {
-			// Deep merge Build.Args
-			mergedArgs := deepMergeMap(result.Build.Args, child.Build.Args)
-			result.Build = child.Build
-			if mergedArgs != nil {
-				result.Build.Args = mergedArgs
-			}
-		} else {
-			result.Build = child.Build
-		}
-	}
+	mergeBuild(result, child)
 
 	if child.HostRequirements != nil {
 		result.HostRequirements = child.HostRequirements
+	}
+}
+
+// mergeBuild makes the child's Build the result, so the merged Args replace
+// the child's own Args.
+func mergeBuild(result, child *DevContainerConfig) {
+	if child.Build == nil {
+		return
+	}
+	parentBuild := result.Build
+	result.Build = child.Build
+	if parentBuild == nil {
+		return
+	}
+	if mergedArgs := deepMergeMap(parentBuild.Args, child.Build.Args); mergedArgs != nil {
+		result.Build.Args = mergedArgs
 	}
 }
 

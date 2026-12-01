@@ -11,7 +11,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
+	"slices"
 	"strings"
+	"time"
 )
 
 const (
@@ -49,7 +52,9 @@ type unitFlags struct {
 	goos         string
 	step         string
 	coverprofile string
+	shard        string
 	list         bool
+	noRace       bool
 }
 
 // unitRunner runs the selected unit steps through an injected command runner.
@@ -59,6 +64,10 @@ type unitRunner struct {
 	root         string
 	env          func(string) string
 	coverprofile string
+	noRace       bool
+	shard        shardPlan
+	timing       *timingWriter
+	now          func() time.Time
 	stdout       io.Writer
 	stderr       io.Writer
 }
@@ -79,20 +88,51 @@ func unitCLI(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return reportUnitError(stderr, err)
 	}
-	root, err := os.Getwd()
+	u, err := newUnitRunner(f, m, stdout, stderr)
 	if err != nil {
 		return reportUnitError(stderr, err)
 	}
-	u := unitRunner{
+	timing := newTimingWriter(stdout)
+	u.stdout = timing
+	u.timing = timing
+	code := u.runSelected(steps, f.list)
+	if !f.list {
+		timing.writeSummary(u)
+	}
+	return code
+}
+
+func newUnitRunner(f unitFlags, m *Manifest, stdout, stderr io.Writer) (unitRunner, error) {
+	shard, err := parseShard(f.shard)
+	if err != nil {
+		return unitRunner{}, err
+	}
+	root, err := os.Getwd()
+	if err != nil {
+		return unitRunner{}, err
+	}
+	shard.module = mainModulePath()
+	shard.base = m.Unit.PackageBaseSeconds
+	shard.seconds = m.Unit.PackageSeconds
+	return unitRunner{
 		runner:       execRunner{},
 		goos:         f.goos,
 		root:         root,
 		env:          os.Getenv,
+		now:          time.Now,
 		coverprofile: f.coverprofile,
+		noRace:       f.noRace,
+		shard:        shard,
 		stdout:       stdout,
 		stderr:       stderr,
+	}, nil
+}
+
+func mainModulePath() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		return info.Main.Path
 	}
-	return u.runSelected(steps, f.list)
+	return ""
 }
 
 func reportUnitError(stderr io.Writer, err error) int {
@@ -107,10 +147,16 @@ func parseUnitFlags(args []string, stderr io.Writer) (unitFlags, error) {
 	fs.StringVar(&f.goos, "os", runtime.GOOS, "GOOS whose steps are selected")
 	fs.StringVar(&f.step, "step", "", "run only the step with this name")
 	fs.StringVar(&f.coverprofile, "coverprofile", "", "coverage profile for discovered packages")
+	fs.StringVar(
+		&f.shard, "shard", "",
+		"run shard INDEX of COUNT of the discovered packages, for example 1/2",
+	)
 	fs.BoolVar(&f.list, "list", false, "print the selected step names and exit")
+	race := fs.Bool("race", true, "keep -race in the test arguments; --race=false drops it")
 	if err := fs.Parse(args); err != nil {
 		return unitFlags{}, err
 	}
+	f.noRace = !*race
 	if fs.NArg() != 0 {
 		_, _ = fmt.Fprintf(stderr, "unit: unexpected arguments: %s\n", strings.Join(fs.Args(), " "))
 		return unitFlags{}, errUnexpectedUnitArgs
@@ -145,9 +191,12 @@ func (u unitRunner) runSelected(steps []UnitStep, list bool) int {
 
 // runAll runs every step, even after a failure, and reports each failed step.
 func (u unitRunner) runAll(steps []UnitStep) int {
+	if u.noRace {
+		_, _ = fmt.Fprintln(u.stdout, "race detector off: --race=false drops -race from every step")
+	}
 	var failures []error
 	for _, step := range steps {
-		if err := u.runStep(step); err != nil {
+		if err := u.timedStep(step); err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", step.Name, err))
 		}
 	}
@@ -160,20 +209,72 @@ func (u unitRunner) runAll(steps []UnitStep) int {
 	return unitSuccessExitCode
 }
 
+// timedStep runs a step and prints how long it took, so the log and the job
+// summary show which step the minutes went to.
+func (u unitRunner) timedStep(step UnitStep) error {
+	if u.now == nil {
+		return u.runStep(step)
+	}
+	start := u.now()
+	ran, err := u.executeStep(step)
+	if !ran {
+		return err
+	}
+	elapsed := u.now().Sub(start)
+	_, _ = fmt.Fprintf(u.stdout, "step %s took %.1f s\n", step.Name, elapsed.Seconds())
+	u.timing.addStep(step.Name, elapsed)
+	return err
+}
+
 func (u unitRunner) runStep(step UnitStep) error {
+	_, err := u.executeStep(step)
+	return err
+}
+
+// executeStep reports false when the shard skipped the step, so skipped steps
+// stay out of the timing output.
+func (u unitRunner) executeStep(step UnitStep) (bool, error) {
 	u.begin(step)
 	defer u.end()
+	if !u.shard.runsStep(step) {
+		_, _ = fmt.Fprintf(
+			u.stdout,
+			"skipped: shard %d/%d runs the fixed-package steps on shard 1\n",
+			u.shard.index,
+			u.shard.count,
+		)
+		return false, nil
+	}
 	if err := u.checkHostShell(step); err != nil {
-		return err
+		return true, err
 	}
 	packages, err := u.packagesFor(step)
 	if err != nil {
-		return err
+		return true, err
+	}
+	if u.skipEmptyShard(step, packages) {
+		return false, nil
 	}
 	if err = u.checkRequiredTests(step, packages); err != nil {
-		return err
+		return true, err
 	}
-	return u.withHostShell(step, func() error { return u.goTest(step, packages) })
+	return true, u.withHostShell(step, func() error { return u.goTest(step, packages) })
+}
+
+// skipEmptyShard reports whether a sharded discovery step has no packages
+// here. Without package arguments go test would run the current directory,
+// which belongs to another shard.
+func (u unitRunner) skipEmptyShard(step UnitStep, packages []string) bool {
+	if !step.Discover || !u.shard.active() || len(packages) > 0 {
+		return false
+	}
+	_, _ = fmt.Fprintf(
+		u.stdout,
+		"skipped: shard %d/%d has no discovered packages\n",
+		u.shard.index,
+		u.shard.count,
+	)
+	return true
 }
 
 func (u unitRunner) inActions() bool {
@@ -270,7 +371,11 @@ func (u unitRunner) packagesFor(step UnitStep) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("go list: %w", err)
 	}
-	return filterUnitTestPackages(goList, u.root)
+	packages, err := filterUnitTestPackages(goList, u.root)
+	if err != nil {
+		return nil, err
+	}
+	return u.shard.pick(packages), nil
 }
 
 // checkRequiredTests fails the step when a required test name is not an exact
@@ -317,8 +422,18 @@ func (u unitRunner) goTest(step UnitStep, packages []string) error {
 	return u.run(cmdGo, u.goTestArgs(step, packages)...)
 }
 
+func (u unitRunner) stepArgs(step UnitStep) []string {
+	if !u.noRace {
+		return step.Args
+	}
+	return slices.DeleteFunc(
+		slices.Clone(step.Args),
+		func(arg string) bool { return arg == "-race" },
+	)
+}
+
 func (u unitRunner) goTestArgs(step UnitStep, packages []string) []string {
-	args := append([]string{"test"}, step.Args...)
+	args := append([]string{"test"}, u.stepArgs(step)...)
 	if step.Run != "" {
 		args = append(args, "-run", step.Run)
 	}

@@ -67,19 +67,13 @@ func TestNormalizeConfigForHash(t *testing.T) {
 	t.Run("clears non-build fields", func(t *testing.T) {
 		config := &DevContainerConfig{
 			Origin: "/some/path",
-			DevContainerConfigBase: DevContainerConfigBase{
-				Name: "test-container",
-				Features: map[string]any{
-					"ghcr.io/devcontainers/features/go": "latest",
-				},
+			Name:   "test-container",
+			Features: map[string]any{
+				"ghcr.io/devcontainers/features/go": "latest",
 			},
-			ImageContainer: ImageContainer{
-				Image: "ubuntu:22.04",
-			},
-			DockerfileContainer: DockerfileContainer{
-				Dockerfile: "Dockerfile",
-				Context:    ".",
-			},
+			Image:      "ubuntu:22.04",
+			Dockerfile: "Dockerfile",
+			Context:    ".",
 		}
 
 		configJSON, err := normalizeConfigForHash(config)
@@ -101,9 +95,7 @@ func TestNormalizeConfigForHash(t *testing.T) {
 
 	t.Run("deterministic output", func(t *testing.T) {
 		config := &DevContainerConfig{
-			DevContainerConfigBase: DevContainerConfigBase{
-				Name: prebuildTestName,
-			},
+			Name: prebuildTestName,
 		}
 
 		json1, err := normalizeConfigForHash(config)

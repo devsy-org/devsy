@@ -11,7 +11,6 @@ import (
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/metadata"
-	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/types"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/require"
@@ -104,13 +103,11 @@ func TestComposeContractBindsSelectedManifest(t *testing.T) {
 
 func TestComposeFeatureRecreation(t *testing.T) {
 	base := &config.DevContainerConfig{
-		ComposeContainer: config.ComposeContainer{DockerComposeFile: []string{"compose.yaml"}},
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			Features: map[string]any{
-				composeFeatureTestID: map[string]any{overlayVersionKey: "1", "enabled": true},
-			},
-			OverrideFeatureInstallOrder: []string{composeFeatureTestID, "other:1"},
+		DockerComposeFile: []string{"compose.yaml"},
+		Features: map[string]any{
+			composeFeatureTestID: map[string]any{overlayVersionKey: "1", "enabled": true},
 		},
+		OverrideFeatureInstallOrder: []string{composeFeatureTestID, "other:1"},
 	}
 	signature, err := composeFeatureSignature(base)
 	require.NoError(t, err)
@@ -155,7 +152,7 @@ func TestComposeFeatureRecreation(t *testing.T) {
 		require.ErrorContains(t, check(UpOptions{}), "--recreate")
 		require.NoError(t, check(UpOptions{NoBuild: true}))
 		require.NoError(t, check(UpOptions{
-			CLIOptions: provider.CLIOptions{Recreate: true},
+			Recreate: true,
 		}))
 	}
 	delete(details.Config.Labels, composeContractLabel)
@@ -176,10 +173,8 @@ func TestComposeUpOverridePreservesEffectiveLifecycleMetadata(t *testing.T) {
 			composeHelper: &compose.ComposeHelper{},
 		},
 		composeService: &composetypes.ServiceConfig{
-			Name: composeSecretTestServiceName,
-			ContainerSpec: composetypes.ContainerSpec{
-				Image: "test:base",
-			},
+			Name:  composeSecretTestServiceName,
+			Image: "test:base",
 		},
 	}, composeExtendResult{imageMetadata: imageMetadata}, &config.ImageDetails{ID: composeTestImageID})
 	require.NoError(t, err)
@@ -285,7 +280,7 @@ func TestComposeResumeUsesWorkspaceIdentity(t *testing.T) {
 	driver := &mockDriver{findResult: details}
 	r := newTestRunner(driver)
 	parsed := &config.SubstitutedConfig{Config: &config.DevContainerConfig{
-		ComposeContainer: config.ComposeContainer{Service: "edited-service"},
+		Service: "edited-service",
 	}}
 	runParams := &runContainerParams{parsedConfig: parsed, options: UpOptions{NoBuild: true}}
 	params, found, err := r.composeResumeTarget(
@@ -365,28 +360,23 @@ func composeMetadataFixture(
 		),
 	)
 	base := &config.DevContainerConfig{
-		Origin: filepath.Join(dir, "devcontainer.json"),
-		ComposeContainer: config.ComposeContainer{
-			Service:           composeSecretTestServiceName,
-			DockerComposeFile: []string{baseFile},
-		},
-		DevContainerActions: config.DevContainerActions{
-			PostStartCommand: types.LifecycleHook{"": {"echo base"}},
-		},
+		Origin:            filepath.Join(dir, "devcontainer.json"),
+		Service:           composeSecretTestServiceName,
+		DockerComposeFile: []string{baseFile},
+		PostStartCommand:  types.LifecycleHook{"": {"echo base"}},
 	}
-	overlay := &config.DevContainerConfig{DevContainerConfigBase: config.DevContainerConfigBase{
+	overlay := &config.DevContainerConfig{
 		Features: map[string]any{
 			"feature:private": map[string]any{"option": "private-feature-option"},
 		},
 		InitializeCommand: types.LifecycleHook{"": {"host-only-initialization"}},
-	}, DevContainerActions: config.DevContainerActions{
 		PostStartCommand: types.LifecycleHook{
 			composeTestOverlayHook: {"sh", "-c", "echo $HOME ${literal} $$"},
 		},
-	}}
-	featureEntry := &config.ImageMetadata{DevContainerActions: config.DevContainerActions{
+	}
+	featureEntry := &config.ImageMetadata{
 		PostStartCommand: types.LifecycleHook{"": {"echo feature"}},
-	}}
+	}
 	chain := []*config.ImageMetadata{featureEntry, metadata.DevContainerConfigToImageMetadata(base)}
 	parsed := &config.SubstitutedConfig{Raw: base, Config: base, Overlay: overlay}
 	imageMetadata := &config.ImageMetadataConfig{Raw: chain, Config: chain}

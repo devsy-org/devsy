@@ -849,6 +849,34 @@ func (s *PoolConfigSuite) TestLoadRefusesLargeFile() {
 	s.Require().ErrorIs(err, errFileTooLarge)
 }
 
+func (s *PoolConfigSuite) TestHasURLCredentialsAuthority() {
+	tests := []struct {
+		ref  string
+		want bool
+	}{
+		{"", false},
+		{"ssh://", false},
+		{"https://github.com/acme/api", false},
+		{"https://user@github.com/acme/api", true},
+		{"https://@github.com/acme/api", true},
+		{"https://github.com@/acme/api", true},
+		{"https://a@b@github.com/acme/api", true},
+		{"//user@github.com/acme/api", true},
+		{"https://github.com/scm/@team/repo", false},
+		{"ssh://git@github.com/acme/api", false},
+		{"ssh://git@/acme/api", false},
+		{"ssh://john%2Esmith@github.com/acme/api", false},
+		{"ssh://%zz@github.com/acme/api", true},
+		{"ssh://@github.com/acme/api", true},
+		{"ssh://git@github.com@evil.example/acme/api", true},
+		{"ssh://git@Bad@github.com/acme/api", true},
+		{"ssh://Upper@github.com/acme/api", true},
+	}
+	for _, tt := range tests {
+		s.Equal(tt.want, hasURLCredentials(tt.ref), tt.ref)
+	}
+}
+
 func (s *PoolConfigSuite) loadExample() *Pool {
 	p, err := Load(filepath.Join("testdata", "pool.yaml"))
 	s.Require().NoError(err)

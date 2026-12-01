@@ -173,44 +173,57 @@ func (c *ContainerTunnel) updateConfig(ctx context.Context, sshClient *ssh.Clien
 		case <-ctx.Done():
 			return
 		case <-time.After(c.updateConfigInterval):
-			log.Debugf("Start refresh")
-
-			err := c.client.RefreshOptions(ctx, nil, false)
-			if err != nil {
-				log.Errorf("Error refreshing workspace options: %v", err)
-				break
-			}
-
-			workspaceInfo, agentInfo, err := c.client.AgentInfo(provider.CLIOptions{})
-			if err != nil {
-				log.Errorf("Error compressing workspace info: %v", err)
-				break
-			}
-
-			buf := &containerTunnelOutput{}
-			command := fmt.Sprintf(
-				"%s internal agent workspace update-config --workspace-info %s",
-				shellescape.Quote(c.client.AgentPath()),
-				shellescape.Quote(workspaceInfo),
-			)
-			if agentInfo.Agent.DataPath != "" {
-				command += " --agent-dir " + shellescape.Quote(agentInfo.Agent.DataPath)
-			}
-
-			log.Debugf("Run command in container: %s", command)
-			err = devssh.Run(ctx, devssh.RunOptions{
-				Client:  sshClient,
-				Command: command,
-				Stdout:  buf,
-				Stderr:  buf,
-			})
-			if err != nil {
-				log.Errorf("Error updating remote workspace: %s%v", buf.String(), err)
-			} else {
-				log.Debugf("Out: %s", buf.String())
-			}
+			c.refreshAgentConfig(ctx, sshClient)
 		}
 	}
+}
+
+func (c *ContainerTunnel) refreshAgentConfig(ctx context.Context, sshClient *ssh.Client) {
+	log.Debugf("Start refresh")
+
+	err := c.client.RefreshOptions(ctx, nil, false)
+	if err != nil {
+		log.Errorf("Error refreshing workspace options: %v", err)
+		return
+	}
+
+	workspaceInfo, agentInfo, err := c.client.AgentInfo(provider.CLIOptions{})
+	if err != nil {
+		log.Errorf("Error compressing workspace info: %v", err)
+		return
+	}
+
+	command := updateConfigCommand(
+		c.client.AgentPath(),
+		workspaceInfo,
+		agentInfo.Agent.DataPath,
+	)
+	log.Debugf("Run command in container: %s", command)
+
+	buf := &containerTunnelOutput{}
+	err = devssh.Run(ctx, devssh.RunOptions{
+		Client:  sshClient,
+		Command: command,
+		Stdout:  buf,
+		Stderr:  buf,
+	})
+	if err != nil {
+		log.Errorf("Error updating remote workspace: %s%v", buf.String(), err)
+		return
+	}
+	log.Debugf("Out: %s", buf.String())
+}
+
+func updateConfigCommand(agentPath, workspaceInfo, dataPath string) string {
+	command := fmt.Sprintf(
+		"%s internal agent workspace update-config --workspace-info %s",
+		shellescape.Quote(agentPath),
+		shellescape.Quote(workspaceInfo),
+	)
+	if dataPath != "" {
+		command += " --agent-dir " + shellescape.Quote(dataPath)
+	}
+	return command
 }
 
 // runInContainer uses the connected SSH client to execute handler on the remote.

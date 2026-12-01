@@ -115,6 +115,16 @@ func pruneSelectionCases() []pruneSelectionCase {
 			want: []int64{1, 3},
 		},
 		{
+			name: "each shard replaces only its own older week",
+			caches: []ghCache{
+				cache(1, "go-unit-macOS-ARM64-1.26.9-abc-2026-W48-shard1", mainRef),
+				cache(2, "go-unit-macOS-ARM64-1.26.9-abc-2026-W49-shard1", mainRef),
+				cache(3, "go-unit-macOS-ARM64-1.26.9-abc-2026-W48-shard2", mainRef),
+				cache(4, "go-unit-macOS-ARM64-1.26.9-abc-2026-W48", mainRef),
+			},
+			want: []int64{1},
+		},
+		{
 			name: "older week stays when this week's cache is for another Go or cache version",
 			caches: []ghCache{
 				cache(1, "go-unit-Linux-X64-1.26.9-abc-2026-W48", mainRef),

@@ -121,27 +121,37 @@ func (t *LocalTunnel) healthCheck() {
 		case <-t.ctx.Done():
 			return
 		case <-ticker.C:
-			if err := t.healthCheckFunc(t.ctx); err != nil {
-				failures++
-				log.Debugf(
-					"tunnel health check failed (%d/%d): %v",
-					failures,
-					healthCheckMaxFailures,
-					err,
-				)
-				if failures >= healthCheckMaxFailures {
-					log.Infof(
-						"tunnel health check: %d consecutive failures, shutting down",
-						failures,
-					)
-					t.cancel()
-					return
-				}
-			} else {
-				failures = 0
+			var shutdown bool
+			failures, shutdown = t.checkHealthTick(failures)
+			if shutdown {
+				t.cancel()
+				return
 			}
 		}
 	}
+}
+
+func (t *LocalTunnel) checkHealthTick(failures int) (int, bool) {
+	err := t.healthCheckFunc(t.ctx)
+	if err == nil {
+		return 0, false
+	}
+
+	failures++
+	log.Debugf(
+		"tunnel health check failed (%d/%d): %v",
+		failures,
+		healthCheckMaxFailures,
+		err,
+	)
+	if failures >= healthCheckMaxFailures {
+		log.Infof(
+			"tunnel health check: %d consecutive failures, shutting down",
+			failures,
+		)
+		return failures, true
+	}
+	return failures, false
 }
 
 func (t *LocalTunnel) acceptLoop() {

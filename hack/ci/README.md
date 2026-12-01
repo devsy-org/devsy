@@ -19,31 +19,89 @@ and subcommands here decide which tests exist, where they run, and how.
 runs it on each runner in `unit.runners`. The workflow builds one job matrix per
 e2e group from `e2e.suites`.
 
+A runner with `shards: N` becomes N parallel jobs. Each runs `ci unit --shard
+I/N`: the discovered packages are split by weight (`unit.package_base_seconds`
+plus `unit.package_seconds`), and steps with fixed package lists run on shard 1.
+Every unit job adds its slowest packages to the job summary. Copy those times
+into `unit.package_seconds` when the split drifts; a stale entry only
+unbalances the shards. When a package directory is removed or renamed, remove
+its entry too: `TestRealManifestWeightsNameRealPackages` fails on an entry for
+a directory that is gone. A shard with no discovered packages skips the step
+and runs no tests. Sharded jobs keep one Go cache per shard.
+
 ## Change selection
 
 Pushes to main and manual workflow runs use `--mode=full`. They run every
 suite whose required secret is available and build Linux, macOS, and Windows
 binaries.
 
+A push to main can skip the Go, e2e, and microsandbox jobs. `ci scope` compares
+the pushed commit with the previous main commit. When that diff is one commit
+and every changed file matches `selection.light_run_paths` and none matches
+`selection.light_run_excludes`, the `changes` job reports every path output
+as false. The previous main commit must also have a finished, uncancelled run
+(`success` or `failure`), because pushes to main share one concurrency group
+and a newer push replaces an older run that is still waiting. Anything else,
+including a force push, a push of several commits, a missing previous SHA, a
+cancelled previous run, a git or API error, runs in full. The excludes list
+files a Go test or a CI job reads (`install.sh`, the microsandbox docs page, `AGENTS.md`,
+the licenses file) and Markdown inside the Go trees. Scheduled runs (nightly)
+and manual runs always run in full. Pre-commit still runs on every push.
+
+GitHub does not promise that a waiting main run is replaced in push order, so
+an older push's run can replace the run of the newest commit. `ci ensure-tip
+--sha SHA` runs in the `Main Tip Run` job of every push run. When SHA is not
+main's tip and the tip has no run that was not cancelled, it starts a manual
+run for the tip, which always runs in full. Any run that does start repeats the
+check, so the tip is covered whatever the order was.
+
 Pull requests use `--mode=pr --changed-files FILE`. The file contains one
 repository-relative path per line. Paths in `selection.full_run_paths` select
-every suite. Paths in `selection.core_paths` select the 13 suites marked
-`pr_smoke` plus suites with a matching `paths` entry. Other changes select
-only suites with a matching entry. Patterns support `*` within one path
-segment and `**` across zero or more segments.
+every suite. Paths in `selection.core_paths` and `selection.smoke_run_paths`
+select the 13 suites marked `pr_smoke` plus suites with a matching `paths`
+entry. Other changes select only suites with a matching entry.
+
+`smoke_run_paths` lists the files that change how CI runs but not what a suite
+tests: the workflow, the actions and `hack/ci` itself. Editing the selection
+code (`select.go`, `matrix.go`) therefore runs the smoke suites, and the
+`full` paths filter in the workflow still runs the planner's unit tests. The
+main push and nightly runs are the backstop for the suites a CI-only pull
+request skips.
+
+The plan job reads the changed paths from the checked-out merge commit
+(`git diff -z` against its first parent, which `--changed-files` accepts as
+NUL-separated names) and passes that parent as `--base-sha`, so a rerun plans
+for the revision it tests. On a pull request the e2e jobs run exactly when that
+plan selects suites, and `ci success` rejects skipping a non-empty matrix; the
+live Go filter only decides for pushes and other events. `--pr-number` and
+`--repo` let the planner read the labels. A pull request with the `full-e2e`
+label selects every suite, even when no Go file changed. The label is read when
+the plan job runs, so add it before the run starts or rerun the workflow after
+adding it.
+When the pull request edits `suites.yaml`, the planner resolves the base
+commit's manifest and also selects every suite whose resolved entry differs,
+which includes a changed group default. The order of a suite's `paths` does not
+count as an edit. If the labels or the base manifest cannot be read, every suite
+runs.
+
+Patterns support `*` within one path segment and `**` across zero or more
+segments.
 
 Changes under `e2e/cmd/` are shared CI dependencies and select the full matrix.
 
 The build matrix follows selected suites. Every E2E run needs the Linux
 binary, including Windows runs that inject it into containers. Windows
 suites also need a Windows build. MicroSandbox suites enable the provider
-build on Linux. Full-run paths retain all three build runners. Unmatched
+build on Linux. Full-run paths retain all three build runners, and a change
+under `smoke_run_paths` adds the Darwin build to the Linux one. Unmatched
 changes produce empty E2E and build matrices. Unit test runners are unchanged.
 
 `ci success` accepts conditional skips only when successful change detection
 and planning provide valid outputs that explain them. Missing or failed
 planning, invalid outputs, and unexpectedly skipped required jobs fail the
-gate.
+gate. `mask-scan` runs only on pull requests, so `ci success` accepts its skip
+only when `GITHUB_EVENT_NAME` is set and is not `pull_request`. A skip on a
+pull request, or with no event, and any failure fail the gate.
 
 ## Adding tests
 
@@ -63,6 +121,14 @@ gate.
   `e2e.ungated` with a reason. These include sub-labels exercised by gated
   suites and labels run manually or by another workflow.
 
+Windows podman suites set `job_timeout_minutes` to 12 (14 for `up-docker-wsl`).
+Healthy jobs take 3.5 to 8.6 minutes, so a longer limit only delays the
+cancel and rerun of a hung runner. A hung WSL2 setup step must still run more
+than `wedgeStepOverrun` when the limit cancels it. The test counts the retry
+step that docker-wsl runtime suites start after the first attempt times out.
+If a healthy Windows job ever runs past 10 minutes, raise its limit instead of
+rerunning.
+
 Keep suite paths aligned with implementation packages when code moves.
 Include runtime helpers such as `pkg/dockerinstall/**`, not only provider wrappers.
 Include direct compile dependencies in native host job filters.
@@ -76,13 +142,14 @@ workflow edits.
 | Command | Purpose |
 | --- | --- |
 | `ci matrix [--group G] [--secret-available] [--mode full\|pr] [--changed-files FILE]` | Print unit, build, and E2E job matrices as GitHub outputs. Apply change selection and secret availability. |
-| `ci unit [--os GOOS] [--step NAME] [--list] [--coverprofile P]` | Run the unit tier on this machine. |
+| `ci unit [--os GOOS] [--step NAME] [--shard I/N] [--list] [--coverprofile P]` | Run the unit tier on this machine. |
 | `ci e2e prepare --bin-src DIR --e2e-dir DIR` | Put the CLI binaries next to `e2e.test`. |
 | `ci e2e run --label L --runner R` | Run a suite, with its focused checks, sudo and environment setup, and post checks. |
 | `ci setup host --label L --runner R` | Run the suite's `host_setup` actions: `remove-docker` and `insecure-registry`. |
 | `ci setup podman-linux ...` | Download, verify, and install the pinned static Podman build. |
 | `ci success --always-run JOBS` | Fold the `needs` results into the required `CI Success` check. |
 | `ci rerun-no-runner --run-id ID [--ignore JOBS] [--dry-run]` | Rerun the failed jobs of a run's first attempt once when every failure is a macOS job GitHub cancelled before assigning a runner, or a Windows job whose log shows a Go runtime fatal error (`fatal error:` or `0xc0000005`) and `XTILEDATA=True`. |
+| `ci lint-report [--report FILE] [--summary FILE]` | Run golangci-lint over the whole tree without only-new-issues, write the full JSON report, and append per-linter and per-file counts to the job summary. Findings do not fail it. A run that does not finish (config or build error, timeout, missing binary) does. Used by `.github/workflows/lint-report.yml`, which runs weekly and on manual dispatch. |
 | `ci cache-prune [--week YYYY-Www] [--dry-run]` | Delete the caches of closed pull requests, and main's `go-unit` caches from earlier weeks once a compatible cache exists for the current week: same OS, architecture, Go version and GitHub cache version. |
 
 The Podman and MicroSandbox runtime helpers live in `hack/podman_ci` and

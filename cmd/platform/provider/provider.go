@@ -23,24 +23,9 @@ func NewPlatformProviderCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		Args:   cobra.NoArgs,
 		Hidden: true,
 		PersistentPreRun: func(cmd *cobra.Command, args []string) {
-			if (globalFlags.Config == "" || globalFlags.Config == client.DefaultCacheConfig) &&
-				os.Getenv("DEVSY_CONFIG") != "" {
-				globalFlags.Config = os.Getenv(platform.ConfigEnv)
-			}
-
-			if os.Getenv(config.EnvDebug) == config.BoolTrue {
-				globalFlags.Debug = true
-			}
-
+			applyEnvOverrides(globalFlags)
 			if os.Getenv(config.EnvUI) == config.BoolTrue {
-				cmd.VisitParents(func(c *cobra.Command) {
-					if c.Name() == config.BinaryName {
-						if c.Annotations == nil {
-							c.Annotations = map[string]string{}
-						}
-						c.Annotations[config.AgentExecutedAnnotation] = config.BoolTrue
-					}
-				})
+				markAgentExecuted(cmd)
 			}
 		},
 	}
@@ -59,4 +44,27 @@ func NewPlatformProviderCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	c.AddCommand(NewDeleteCmd(globalFlags))
 	c.AddCommand(NewRebuildCmd(globalFlags))
 	return c
+}
+
+func applyEnvOverrides(globalFlags *flags.GlobalFlags) {
+	if (globalFlags.Config == "" || globalFlags.Config == client.DefaultCacheConfig) &&
+		os.Getenv("DEVSY_CONFIG") != "" {
+		globalFlags.Config = os.Getenv(platform.ConfigEnv)
+	}
+
+	if os.Getenv(config.EnvDebug) == config.BoolTrue {
+		globalFlags.Debug = true
+	}
+}
+
+func markAgentExecuted(cmd *cobra.Command) {
+	cmd.VisitParents(func(c *cobra.Command) {
+		if c.Name() != config.BinaryName {
+			return
+		}
+		if c.Annotations == nil {
+			c.Annotations = map[string]string{}
+		}
+		c.Annotations[config.AgentExecutedAnnotation] = config.BoolTrue
+	})
 }

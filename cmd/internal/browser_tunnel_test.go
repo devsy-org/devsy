@@ -42,6 +42,11 @@ func TestNewBrowserTunnelCmd_OpenBrowserFlag(t *testing.T) {
 }
 
 func TestParseInheritedListenerEntry_Errors(t *testing.T) {
+	const (
+		invalidFD = "invalid fd in --inherit-listener"
+		emptyHost = "empty host:port"
+		smallFD   = "must be >= 3"
+	)
 	tests := []struct {
 		name      string
 		entry     string
@@ -60,39 +65,54 @@ func TestParseInheritedListenerEntry_Errors(t *testing.T) {
 		{
 			name:      "negative fd",
 			entry:     "localhost:10800=-1",
-			wantInErr: "must be >= 3",
+			wantInErr: smallFD,
 		},
 		{
 			name:      "stdio fd (must be >= 3)",
 			entry:     "localhost:10800=2",
-			wantInErr: "must be >= 3",
+			wantInErr: smallFD,
 		},
 		{
 			name:      "empty host",
-			entry:     "=3",
-			wantInErr: "empty host:port",
+			entry:     "=2",
+			wantInErr: emptyHost,
+		},
+		{name: "empty fd", entry: "localhost:10800=", wantInErr: invalidFD},
+		{name: "plus sign fd", entry: "localhost:10800=+5", wantInErr: invalidFD},
+		{name: "leading zero fd", entry: "localhost:10800=05", wantInErr: invalidFD},
+		{name: "negative zero fd", entry: "localhost:10800=-0", wantInErr: invalidFD},
+		{name: "fd aliasing fd 3", entry: "localhost:10800=4294967299", wantInErr: invalidFD},
+		{name: "fd above int32", entry: "localhost:10800=2147483648", wantInErr: invalidFD},
+		{name: "equals only", entry: "=", wantInErr: emptyHost},
+		{name: "empty host wins over bad fd", entry: "=notanumber", wantInErr: emptyHost},
+		{name: "two equals split at the last, small fd", entry: "a=b=2", wantInErr: smallFD},
+		{name: "two equals, non-numeric last part", entry: "a=2=x", wantInErr: invalidFD},
+		{
+			name:      "trailing separator after a valid-looking pair",
+			entry:     "localhost:10800=2=",
+			wantInErr: invalidFD,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			host, l, err := parseInheritedListenerEntry(tt.entry)
-			if err == nil {
-				if l != nil {
-					_ = l.Close()
-				}
-				t.Fatalf("expected error containing %q, got nil (host=%q)", tt.wantInErr, host)
-			}
-			if l != nil {
-				_ = l.Close()
-				t.Errorf("expected nil listener on error, got non-nil")
-			}
-			if host != "" {
-				t.Errorf("expected empty host on error, got %q", host)
-			}
-			if !strings.Contains(err.Error(), tt.wantInErr) {
-				t.Errorf("error %q does not contain %q", err.Error(), tt.wantInErr)
-			}
+			requireEntryFails(t, tt.entry, tt.wantInErr)
 		})
+	}
+}
+
+func requireEntryFails(t *testing.T, entry, wantInErr string) {
+	t.Helper()
+	got, err := parseInheritedListeners([]string{entry})
+	if err == nil {
+		closeAllListeners(got)
+		t.Fatalf("expected error containing %q, got nil", wantInErr)
+	}
+	if got != nil {
+		closeAllListeners(got)
+		t.Errorf("expected nil listeners on error, got %d", len(got))
+	}
+	if !strings.Contains(err.Error(), wantInErr) {
+		t.Errorf("error %q does not contain %q", err.Error(), wantInErr)
 	}
 }

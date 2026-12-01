@@ -65,15 +65,11 @@ func (k *KubernetesDriver) buildPersistentVolumeClaim(
 	annotations := k.buildPvcAnnotations(containerInfo)
 
 	return &corev1.PersistentVolumeClaim{
-		TypeMeta: metav1.TypeMeta{
-			Kind:       "PersistentVolumeClaim",
-			APIVersion: corev1.SchemeGroupVersion.String(),
-		},
-		ObjectMeta: metav1.ObjectMeta{
-			Name:        id,
-			Labels:      labels,
-			Annotations: annotations,
-		},
+		Kind:        "PersistentVolumeClaim",
+		APIVersion:  corev1.SchemeGroupVersion.String(),
+		Name:        id,
+		Labels:      labels,
+		Annotations: annotations,
 		Spec: corev1.PersistentVolumeClaimSpec{
 			AccessModes: accessMode,
 			Resources: corev1.VolumeResourceRequirements{

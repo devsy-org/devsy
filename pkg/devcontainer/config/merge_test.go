@@ -28,9 +28,7 @@ func gpu(val string) *GPURequirement {
 
 func hr(h *HostRequirements) *ImageMetadata {
 	return &ImageMetadata{
-		DevContainerConfigBase: DevContainerConfigBase{
-			HostRequirements: h,
-		},
+		HostRequirements: h,
 	}
 }
 
@@ -285,9 +283,9 @@ func TestExpandPortRange(t *testing.T) {
 
 func TestMergeForwardPorts_RangeExpansion(t *testing.T) {
 	entries := []*ImageMetadata{
-		{DevContainerConfigBase: DevContainerConfigBase{
+		{
 			ForwardPorts: []string{"8080", testPortRange},
-		}},
+		},
 	}
 	got := mergeForwardPorts(entries)
 	want := []string{"8080", "3000", "3001", "3002"}
@@ -303,9 +301,9 @@ func TestMergeForwardPorts_RangeExpansion(t *testing.T) {
 
 func TestMergeForwardPorts_MixedRangesAndSinglePorts(t *testing.T) {
 	entries := []*ImageMetadata{
-		{DevContainerConfigBase: DevContainerConfigBase{
+		{
 			ForwardPorts: []string{"8080", testPortRange, "localhost:9090"},
-		}},
+		},
 	}
 	got := mergeForwardPorts(entries)
 	want := []string{"8080", "3000", "3001", "3002", "localhost:9090"}
@@ -321,12 +319,12 @@ func TestMergeForwardPorts_MixedRangesAndSinglePorts(t *testing.T) {
 
 func TestMergeForwardPorts_DeduplicatesAcrossRanges(t *testing.T) {
 	entries := []*ImageMetadata{
-		{DevContainerConfigBase: DevContainerConfigBase{
+		{
 			ForwardPorts: []string{testPortRange},
-		}},
-		{DevContainerConfigBase: DevContainerConfigBase{
+		},
+		{
 			ForwardPorts: []string{"3001-3003"},
-		}},
+		},
 	}
 	got := mergeForwardPorts(entries)
 	want := []string{"3000", "3001", "3002", "3003"}
@@ -342,9 +340,9 @@ func TestMergeForwardPorts_DeduplicatesAcrossRanges(t *testing.T) {
 
 func TestMergeForwardPorts_InvalidRangeSkipped(t *testing.T) {
 	entries := []*ImageMetadata{
-		{DevContainerConfigBase: DevContainerConfigBase{
+		{
 			ForwardPorts: []string{"8080", "5000-4000", "9090"},
-		}},
+		},
 	}
 	got := mergeForwardPorts(entries)
 	want := []string{"8080", "9090"}
@@ -358,6 +356,91 @@ func TestMergeForwardPorts_InvalidRangeSkipped(t *testing.T) {
 	}
 }
 
+const testLocalhostPort = "localhost:3000"
+
+type forwardPortCase struct {
+	name    string
+	entries []*ImageMetadata
+	want    types.StrIntArray
+}
+
+func forwardPortEntry(ports ...string) *ImageMetadata {
+	return &ImageMetadata{ForwardPorts: ports}
+}
+
+func forwardPortOrderCases() []forwardPortCase {
+	return []forwardPortCase{
+		{"nil entries", nil, nil},
+		{"empty entries", []*ImageMetadata{}, nil},
+		{"entries without ports", []*ImageMetadata{forwardPortEntry(), forwardPortEntry()}, nil},
+		{
+			"order follows entries then ports",
+			[]*ImageMetadata{forwardPortEntry("9000", "3000"), forwardPortEntry("5000")},
+			types.StrIntArray{"9000", "3000", "5000"},
+		},
+		{
+			"repeat across entries keeps the first",
+			[]*ImageMetadata{forwardPortEntry("3000", "4000"), forwardPortEntry("4000", "3000")},
+			types.StrIntArray{"3000", "4000"},
+		},
+		{
+			"repeat inside one entry",
+			[]*ImageMetadata{forwardPortEntry("3000", "3000")},
+			types.StrIntArray{"3000"},
+		},
+		{
+			"range after a single port skips the repeat",
+			[]*ImageMetadata{forwardPortEntry("3001", testPortRange)},
+			types.StrIntArray{"3001", "3000", "3002"},
+		},
+	}
+}
+
+func forwardPortFormCases() []forwardPortCase {
+	return []forwardPortCase{
+		{
+			"bare number then localhost form is one port",
+			[]*ImageMetadata{forwardPortEntry("3000", testLocalhostPort)},
+			types.StrIntArray{"3000"},
+		},
+		{
+			"localhost form then bare number is one port",
+			[]*ImageMetadata{forwardPortEntry(testLocalhostPort), forwardPortEntry("3000")},
+			types.StrIntArray{testLocalhostPort},
+		},
+		{
+			"other host is a different port",
+			[]*ImageMetadata{forwardPortEntry("3000", "db:3000", "db:3000")},
+			types.StrIntArray{"3000", "db:3000"},
+		},
+		{
+			"invalid entries are skipped and later ports kept",
+			[]*ImageMetadata{forwardPortEntry("abc", "5000-4000", "8080")},
+			types.StrIntArray{"8080"},
+		},
+		{
+			"only invalid entries gives nil",
+			[]*ImageMetadata{forwardPortEntry("abc", "5000-4000")},
+			nil,
+		},
+	}
+}
+
+func TestMergeForwardPortsTable(t *testing.T) {
+	cases := append(forwardPortOrderCases(), forwardPortFormCases()...)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mergeForwardPorts(tc.entries)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("mergeForwardPorts = %v, want %v", got, tc.want)
+			}
+			if (got == nil) != (tc.want == nil) {
+				t.Errorf("mergeForwardPorts nil = %t, want %t", got == nil, tc.want == nil)
+			}
+		})
+	}
+}
+
 func TestMergeLifestyleHooks_FeatureBeforeImage(t *testing.T) {
 	featureHook := types.LifecycleHook{"feature-cmd": {"echo feature"}}
 	imageHook := types.LifecycleHook{"image-cmd": {"echo image"}}
@@ -365,8 +448,8 @@ func TestMergeLifestyleHooks_FeatureBeforeImage(t *testing.T) {
 	// Simulate reversed entries as passed to mergeLifestyleHooks:
 	// [devcontainer_config_entry, feature_entry]
 	entries := []*ImageMetadata{
-		{DevContainerActions: DevContainerActions{OnCreateCommand: imageHook}},
-		{DevContainerActions: DevContainerActions{OnCreateCommand: featureHook}},
+		{OnCreateCommand: imageHook},
+		{OnCreateCommand: featureHook},
 	}
 
 	got := mergeLifestyleHooks(entries, func(e *ImageMetadata) types.LifecycleHook {
@@ -389,20 +472,20 @@ func TestMergeLifestyleHooks_AllHookTypes(t *testing.T) {
 	imageHook := types.LifecycleHook{"img": {"echo img"}}
 
 	entries := []*ImageMetadata{
-		{DevContainerActions: DevContainerActions{
+		{
 			OnCreateCommand:      imageHook,
 			UpdateContentCommand: imageHook,
 			PostCreateCommand:    imageHook,
 			PostStartCommand:     imageHook,
 			PostAttachCommand:    imageHook,
-		}},
-		{DevContainerActions: DevContainerActions{
+		},
+		{
 			OnCreateCommand:      featureHook,
 			UpdateContentCommand: featureHook,
 			PostCreateCommand:    featureHook,
 			PostStartCommand:     featureHook,
 			PostAttachCommand:    featureHook,
-		}},
+		},
 	}
 
 	hookExtractors := []struct {
@@ -461,7 +544,7 @@ func TestMergeLifestyleHooks_EmptyEntries(t *testing.T) {
 func TestMergeLifestyleHooks_SingleEntry(t *testing.T) {
 	hook := types.LifecycleHook{"cmd": {"echo hello"}}
 	entries := []*ImageMetadata{
-		{DevContainerActions: DevContainerActions{OnCreateCommand: hook}},
+		{OnCreateCommand: hook},
 	}
 
 	got := mergeLifestyleHooks(entries, func(e *ImageMetadata) types.LifecycleHook {
@@ -481,7 +564,7 @@ func TestMergeLifestyleHooks_SkipsEmpty(t *testing.T) {
 
 	entries := []*ImageMetadata{
 		{},
-		{DevContainerActions: DevContainerActions{OnCreateCommand: featureHook}},
+		{OnCreateCommand: featureHook},
 		{},
 	}
 
@@ -507,9 +590,9 @@ func TestMergeLifestyleHooks_MultipleFeatures(t *testing.T) {
 	// mergeLifestyleHooks iterates entries[1:] backward (feat1, feat2),
 	// then appends entries[0] (devcontainer_config)
 	entries := []*ImageMetadata{
-		{DevContainerActions: DevContainerActions{OnCreateCommand: imageHook}},
-		{DevContainerActions: DevContainerActions{OnCreateCommand: feature2Hook}},
-		{DevContainerActions: DevContainerActions{OnCreateCommand: feature1Hook}},
+		{OnCreateCommand: imageHook},
+		{OnCreateCommand: feature2Hook},
+		{OnCreateCommand: feature1Hook},
 	}
 
 	got := mergeLifestyleHooks(entries, func(e *ImageMetadata) types.LifecycleHook {
@@ -532,7 +615,7 @@ func TestMergeLifestyleHooks_MultipleFeatures(t *testing.T) {
 
 func TestMergeConfiguration_ShutdownActionDefault_ImageConfig(t *testing.T) {
 	cfg := &DevContainerConfig{
-		ImageContainer: ImageContainer{Image: "ubuntu:latest"},
+		Image: "ubuntu:latest",
 	}
 	merged, err := MergeConfiguration(cfg, nil)
 	if err != nil {
@@ -545,10 +628,8 @@ func TestMergeConfiguration_ShutdownActionDefault_ImageConfig(t *testing.T) {
 
 func TestMergeConfiguration_ShutdownActionDefault_ComposeConfig(t *testing.T) {
 	cfg := &DevContainerConfig{
-		ComposeContainer: ComposeContainer{
-			DockerComposeFile: []string{"docker-compose.yml"},
-			Service:           "app",
-		},
+		DockerComposeFile: []string{"docker-compose.yml"},
+		Service:           "app",
 	}
 	merged, err := MergeConfiguration(cfg, nil)
 	if err != nil {
@@ -570,12 +651,10 @@ func TestMergeConfiguration_NilMetadata_PropagatesLifecycleHooks(t *testing.T) {
 	onCreate := types.LifecycleHook{"": {"echo onCreate"}}
 
 	cfg := &DevContainerConfig{
-		ImageContainer: ImageContainer{Image: "alpine"},
-		DevContainerActions: DevContainerActions{
-			OnCreateCommand:   onCreate,
-			PostCreateCommand: postCreate,
-			PostStartCommand:  postStart,
-		},
+		Image:             "alpine",
+		OnCreateCommand:   onCreate,
+		PostCreateCommand: postCreate,
+		PostStartCommand:  postStart,
 	}
 
 	merged, err := MergeConfiguration(cfg, nil)
@@ -638,9 +717,7 @@ func TestMergeConfiguration_NilMetadata_ParsedFromJSONFile(t *testing.T) {
 func TestMergeConfiguration_PropagatesOrigin(t *testing.T) {
 	cfg := &DevContainerConfig{
 		Origin: "/abs/path/.devcontainer/devcontainer.json",
-		ImageContainer: ImageContainer{
-			Image: "alpine",
-		},
+		Image:  "alpine",
 	}
 	merged, err := MergeConfiguration(cfg, nil)
 	if err != nil {
@@ -653,13 +730,9 @@ func TestMergeConfiguration_PropagatesOrigin(t *testing.T) {
 
 func TestMergeConfiguration_ShutdownActionExplicit_NotOverridden(t *testing.T) {
 	cfg := &DevContainerConfig{
-		DevContainerConfigBase: DevContainerConfigBase{
-			ShutdownAction: ShutdownActionNone,
-		},
-		ComposeContainer: ComposeContainer{
-			DockerComposeFile: []string{"docker-compose.yml"},
-			Service:           "app",
-		},
+		ShutdownAction:    ShutdownActionNone,
+		DockerComposeFile: []string{"docker-compose.yml"},
+		Service:           "app",
 	}
 	merged, err := MergeConfiguration(cfg, nil)
 	if err != nil {

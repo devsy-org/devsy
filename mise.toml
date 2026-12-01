@@ -7,12 +7,12 @@ lockfile_platforms = ["linux-x64", "macos-arm64"]
 locked = true
 
 [tools]
-go = "1.26.9"
+go = "1.27.4"
 node = "24"
 golangci-lint = "2.14.0"
-prek = "0.5.5"
+prek = "0.5.9"
 protoc = "36.2"
-gh = "2.102.0"
+gh = "2.103.3"
 
 [tasks.setup]
 depends = ["setup:dependencies", "setup:hooks"]
@@ -273,6 +273,20 @@ dir = "desktop"
 run = [
   "npm run check",
   "npm run lint:check",
+]
+
+[tasks."desktop:icons"]
+description = "generate application icon assets from the canonical SVG source (needs Chrome or Chromium)"
+run = [
+  "go run ./hack/icons --check-dependencies",
+  "go run ./hack/icons",
+]
+
+[tasks."design:tokens:check"]
+description = "check the contrast of the shared design tokens"
+run = [
+  "node design/tokens/contrast.mjs",
+  "node --test design/tokens/*.test.mjs",
 ]
 
 [tasks."desktop:test"]

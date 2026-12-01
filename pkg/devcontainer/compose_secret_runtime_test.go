@@ -51,9 +51,9 @@ func TestComposeSecretRuntimeOptions(t *testing.T) {
 
 func TestComposeFileSecretRuntimeOptions(t *testing.T) {
 	r := &runner{driver: terminalSecretMountDriver{supported: true}}
-	options := UpOptions{CLIOptions: provider.CLIOptions{
+	options := UpOptions{
 		SecretsMount: []string{secretFileMountRequestSentinel},
-	}}
+	}
 	effective, refresh, err := r.composeSecretRuntimeOptions(nil, options)
 	require.NoError(t, err)
 	require.True(t, effective.Recreate)

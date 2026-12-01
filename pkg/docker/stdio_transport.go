@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -43,6 +44,8 @@ type StdioTransport struct {
 
 	closeOnce sync.Once
 	closeErr  error // read only after closeOnce.Do returns
+	abortOnce sync.Once
+	abort     chan struct{} // initialized under mu
 }
 
 func NewStdioTransport(invocation *DockerInvocation) *StdioTransport {
@@ -79,6 +82,21 @@ func (t *StdioTransport) DialContext(ctx context.Context, _, _ string) (net.Conn
 func (t *StdioTransport) Close() error {
 	t.closeOnce.Do(func() { t.closeErr = t.shutdown() })
 	return t.closeErr
+}
+
+// Abort closes the transport and reaps its children without the grace period.
+func (t *StdioTransport) Abort() error {
+	t.abortOnce.Do(func() { close(t.abortSignal()) })
+	return t.Close()
+}
+
+func (t *StdioTransport) abortSignal() chan struct{} {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.abort == nil {
+		t.abort = make(chan struct{})
+	}
+	return t.abort
 }
 
 // open admits one startup, launches the child outside the lock and publishes
@@ -154,6 +172,7 @@ func (t *StdioTransport) spawn() (*stdioConn, error) {
 		launched:        launched,
 		shutdownTimeout: shutdownTimeout,
 		redact:          t.Invocation.secretValues(),
+		abort:           t.abortSignal(),
 	}), nil
 }
 
@@ -238,6 +257,7 @@ type stdioConn struct {
 	stderrTail      *tailBuffer
 	redact          []string
 	shutdownTimeout time.Duration
+	abort           <-chan struct{}
 	onClose         func()
 
 	appRead, readPump   net.Conn
@@ -263,6 +283,7 @@ type stdioProc struct {
 	launched        *launchedStdio
 	shutdownTimeout time.Duration
 	redact          []string
+	abort           <-chan struct{}
 }
 
 func newStdioConn(p stdioProc) *stdioConn {
@@ -274,6 +295,7 @@ func newStdioConn(p stdioProc) *stdioConn {
 		stderrTail:      &tailBuffer{limit: stderrTailBytes},
 		redact:          p.redact,
 		shutdownTimeout: p.shutdownTimeout,
+		abort:           p.abort,
 		stdinDone:       make(chan struct{}),
 		stdoutDone:      make(chan struct{}),
 		stderrDone:      make(chan struct{}),
@@ -297,7 +319,7 @@ func (c *stdioConn) Read(p []byte) (int, error) {
 	case c.closed.Load() && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe)):
 		return n, net.ErrClosed
 	case errors.Is(err, io.EOF):
-		if c.waitExited(min(c.shutdownTimeout, exitDiagnosticWait)) && c.waitErr != nil {
+		if c.waitExited(min(c.shutdownTimeout, exitDiagnosticWait), nil) && c.waitErr != nil {
 			return n, c.waitErr
 		}
 	}
@@ -389,11 +411,33 @@ func (c *stdioConn) describeExit(err error) error {
 	if err == nil {
 		return nil
 	}
+	raw := c.stderrTail.String()
 	described := fmt.Errorf("docker system dial-stdio failed: %w", err)
-	if tail := strings.TrimSpace(c.redactSecrets(c.stderrTail.String())); tail != "" {
+	if tail := strings.TrimSpace(c.redactSecrets(raw)); tail != "" {
 		described = fmt.Errorf("%w: %s", described, tail)
 	}
+	if isDialStdioReset(err, raw) {
+		return streamResetError{described}
+	}
 	return described
+}
+
+// ErrDialStdioReset marks a helper exit caused by the daemon resetting the
+// stream. The cause is classified before the stderr text is redacted.
+var ErrDialStdioReset = errors.New("docker daemon reset the stream")
+
+type streamResetError struct{ error }
+
+func (e streamResetError) Unwrap() error { return e.error }
+
+func (streamResetError) Is(target error) bool { return target == ErrDialStdioReset }
+
+// docker/cli v29.8.2 (cli/command/system/dial_stdio.go) returns the copy error
+// from the daemon stream and exits 1, so only its stderr names the cause.
+func isDialStdioReset(err error, stderr string) bool {
+	_, exited := errors.AsType[*exec.ExitError](err)
+	return exited && strings.Contains(stderr, "(stream to stdout)") &&
+		strings.Contains(stderr, "connection reset by peer")
 }
 
 func (c *stdioConn) redactSecrets(s string) string {
@@ -407,13 +451,15 @@ func (c *stdioConn) redactSecrets(s string) string {
 	return strings.NewReplacer(pairs...).Replace(s)
 }
 
-func (c *stdioConn) waitExited(d time.Duration) bool {
+func (c *stdioConn) waitExited(d time.Duration, abort <-chan struct{}) bool {
 	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {
 	case <-c.exited:
 		return true
 	case <-timer.C:
+		return false
+	case <-abort:
 		return false
 	}
 }
@@ -427,13 +473,13 @@ func (c *stdioConn) shutdown() error {
 	}
 	// OS pipe Close can wait for synchronous I/O on Windows. Each pump owns
 	// that close; keep this path free to reach the process-kill deadline.
-	if c.waitExited(c.shutdownTimeout) {
+	if c.waitExited(c.shutdownTimeout, c.abort) {
 		return c.releaseErr
 	}
 	killErr := c.proc.KillTree()
 	// A killed tree must exit regardless of the grace period; reaping also
 	// covers Release's process-table scan and the stderr drain.
-	if c.waitExited(killReapTimeout) {
+	if c.waitExited(killReapTimeout, nil) {
 		return c.releaseErr
 	}
 	return errors.Join(

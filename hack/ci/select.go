@@ -15,6 +15,12 @@ type selectionOptions struct {
 	secretAvailable bool
 	mode            string
 	changedFiles    []string
+	// fullRun selects every suite whatever the changed files are.
+	fullRun bool
+	// editedSuites holds the keys of suites whose manifest entry the pull
+	// request changes.
+	editedSuites map[string]bool
+	pr           pullRequestRef
 }
 
 type globMatcher struct {
@@ -136,16 +142,18 @@ func (opts selectionOptions) scope(config SelectionConfig) (bool, bool) {
 	if opts.mode == "" || opts.mode == selectionModeFull {
 		return true, false
 	}
-	if opts.mode != selectionModePR || len(opts.changedFiles) == 0 {
+	if opts.mode != selectionModePR {
 		return false, false
 	}
-	if matchesAny(opts.changedFiles, config.FullRunPaths) {
+	if opts.fullRun || matchesAny(opts.changedFiles, config.FullRunPaths) {
 		return true, false
 	}
-	return false, matchesAny(opts.changedFiles, config.CorePaths)
+	return false, matchesAny(opts.changedFiles, config.CorePaths) ||
+		matchesAny(opts.changedFiles, config.SmokeRunPaths)
 }
 
 func (opts selectionOptions) includes(s Suite, full, coreChanged bool) bool {
 	return full ||
-		(opts.mode == selectionModePR && ((coreChanged && s.PRSmoke) || matchesAny(opts.changedFiles, s.Paths)))
+		(opts.mode == selectionModePR &&
+			((coreChanged && s.PRSmoke) || opts.editedSuites[suiteKey(s)] || matchesAny(opts.changedFiles, s.Paths)))
 }
