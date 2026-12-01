@@ -56,6 +56,24 @@ func TestPrepareInheritedListenersOrder(t *testing.T) {
 	assertFilesMatchListenerAddresses(t, setup, []string{first, second})
 }
 
+func TestPrepareInheritedListenersCleanupReleasesEveryListener(t *testing.T) {
+	first := reserveLoopbackAddr(t)
+	second := reserveLoopbackAddr(t)
+	for second == first {
+		second = reserveLoopbackAddr(t)
+	}
+	setup, err := prepareInheritedListeners([]string{first + ":80", second + ":81"})
+	require.NoError(t, err)
+	t.Cleanup(setup.Cleanup)
+	setup.Cleanup()
+	for _, file := range setup.Files {
+		_, statErr := file.Stat()
+		require.Error(t, statErr)
+	}
+	assertListenerAvailable(t, first)
+	assertListenerAvailable(t, second)
+}
+
 func TestPrepareInheritedListenersRange(t *testing.T) {
 	first, second := reserveAdjacentListenerAddrs(t)
 	_, firstPort, err := net.SplitHostPort(first)
