@@ -107,7 +107,7 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 	}
 	handle := cfg.Handle
 	if handle == nil {
-		handle = (socketAPI{store: cfg.store, peerUID: peerUID}).handle
+		handle = (socketAPI{store: cfg.store, peerUID: peerUID, runs: cfg.runService(eng, backend)}).handle
 	}
 	serveErr := accept(ctx, listener, eng, handle)
 	return errors.Join(serveErr, cfg.shutdown(eng, hub))

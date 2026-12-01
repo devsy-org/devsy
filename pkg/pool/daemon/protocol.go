@@ -25,6 +25,7 @@ type request struct {
 	Ref        string       `json:"ref,omitempty"`
 	PromptFile string       `json:"prompt_file,omitempty"`
 	Agent      agentCommand `json:"agent"`
+	Stdin      []byte       `json:"-"`
 }
 
 type agentCommand struct {

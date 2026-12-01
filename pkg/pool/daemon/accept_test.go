@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"sync"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -172,6 +173,15 @@ func TestAcceptRefusesConnectionPastCap(t *testing.T) {
 		}
 		entered := make(chan struct{}, connLimit+1)
 		release := make(chan struct{})
+		var once sync.Once
+		stop := func() {
+			once.Do(func() {
+				cancel()
+				close(steps)
+				close(release)
+			})
+		}
+		defer stop()
 		result := make(chan error, 1)
 		go func() {
 			result <- accept(ctx, scriptedListener{steps: steps, ticks: make(chan time.Time, connLimit+2)}, nil,
@@ -185,9 +195,7 @@ func TestAcceptRefusesConnectionPastCap(t *testing.T) {
 		var b [1]byte
 		_, err := peers[connLimit].Read(b[:])
 		require.ErrorIs(t, err, io.EOF)
-		cancel()
-		close(steps)
-		close(release)
+		stop()
 		require.NoError(t, <-result)
 	})
 }

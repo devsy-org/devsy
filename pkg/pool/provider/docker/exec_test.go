@@ -205,6 +205,35 @@ func (s *ProviderSuite) TestExecTimesOutWithPartialOutput() {
 	s.Equal("partial", string(result.Stdout))
 }
 
+func (s *ProviderSuite) TestExecStreamUsesCallerDeadlineOnlyWhenRequested() {
+	spec, _ := s.startExecWorkspace()
+	const requested = 2 * time.Hour
+	deadline := time.Now().Add(2 * requested)
+	ctx, cancel := context.WithDeadline(s.T().Context(), deadline)
+	defer cancel()
+	var got time.Time
+	var hasDeadline bool
+	req := provider.ExecRequest{Argv: []string{noopCommand}, Timeout: requested}
+	for _, useCaller := range []bool{true, false} {
+		s.d.exec = func(runCtx context.Context) (provider.ExecResult, error) {
+			got, hasDeadline = runCtx.Deadline()
+			return provider.ExecResult{}, nil
+		}
+		req.UseContextDeadline = useCaller
+		started := time.Now()
+		_, err := s.p.Exec(ctx, spec.Pool, spec.Session, req)
+		s.Require().NoError(err)
+		s.Require().True(hasDeadline)
+		if useCaller {
+			s.Equal(deadline, got)
+		} else {
+			const limit = time.Hour
+			s.False(got.Before(started.Add(limit)))
+			s.False(got.After(time.Now().Add(limit)))
+		}
+	}
+}
+
 func (s *ProviderSuite) TestExecReleasesSessionLockBeforeTheCommandAndHonorsCallerCancel() {
 	spec, _ := s.startExecWorkspace()
 	ctx, cancel := context.WithCancel(s.T().Context())

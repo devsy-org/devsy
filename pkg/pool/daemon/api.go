@@ -21,6 +21,7 @@ const (
 type socketAPI struct {
 	store   *session.Store
 	peerUID func(net.Conn) (int64, error)
+	runs    *runService
 }
 
 type frame struct {
@@ -63,7 +64,27 @@ func (s socketAPI) handle(ctx context.Context, conn net.Conn, _ *engine.Engine) 
 		_ = send(invalidFrame(err.Error()))
 		return
 	}
-	_ = send(s.query(req))
+	if conn.SetReadDeadline(time.Time{}) == nil {
+		s.respond(ctx, req, wirePeer{input, send})
+	}
+}
+
+func (s socketAPI) respond(ctx context.Context, req request, peer wirePeer) {
+	if req.Op == opRun {
+		if s.runs == nil || s.runs.run == nil {
+			_ = peer.send(
+				frame{
+					Type:    frameError,
+					Code:    "unavailable",
+					Message: "runs are not enabled in this build",
+				},
+			)
+			return
+		}
+		s.runs.serve(ctx, req, peer)
+		return
+	}
+	_ = peer.send(s.query(req))
 }
 
 func socketSender(conn net.Conn, enc *json.Encoder) func(frame) error {

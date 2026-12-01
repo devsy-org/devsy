@@ -14,6 +14,9 @@ import (
 // ErrSpawnTimeout reports that the workspace did not start before its deadline.
 var ErrSpawnTimeout = errors.New("workspace start deadline exceeded")
 
+// ErrRunPanic reports a run failure without exposing the panic value.
+var ErrRunPanic = errors.New("pool run panicked")
+
 const cleanupTimeout = 30 * time.Second
 
 // ChannelOpener opens the leased session event channel. Wire Wait into the
@@ -116,29 +119,38 @@ func (e *Engine) runObserved(
 	}
 	var result JobResult
 	if runErr == nil && ctx.Err() == nil {
-		result, runErr = e.runJob(ctx, adm.Session.ID, job, observe)
+		result, runErr = callRunJob(ctx, adm.Session.ID, job)
 	}
 	reason, runErr := runOutcome(ctx, runErr)
-	cur, endErr := e.endSession(ctx, adm.Session.ID, jobEnd(reason, result), observe)
+	cur, endErr := e.endSession(
+		ctx, adm.Session.ID, jobEnd(reason, result), observerAfter(runErr, observe),
+	)
 	if cur.ID != "" {
 		adm.Session = cur
 	}
 	return adm, errors.Join(runErr, endErr)
 }
 
-// runJob ends the session before a job panic propagates, so the workspace is
-// not left allocated. An outcome that is already recorded is kept.
-func (e *Engine) runJob(
+// observerAfter drops the observer once a job panicked, so no later
+// transition reaches a caller whose job state is unknown.
+func observerAfter(runErr error, observe RunObserver) RunObserver {
+	if errors.Is(runErr, ErrRunPanic) {
+		return nil
+	}
+	return observe
+}
+
+func callRunJob(
 	ctx context.Context, id string, job func(context.Context, string) (JobResult, error),
-	observe RunObserver,
-) (JobResult, error) {
-	defer func() {
-		if panicked := recover(); panicked != nil {
-			_, _ = e.endSession(ctx, id, session.EndResult{Reason: string(EndFailed)}, observe)
-			panic(panicked)
-		}
-	}()
+) (_ JobResult, err error) {
+	defer recoverRunPanic(&err)
 	return job(ctx, id)
+}
+
+func recoverRunPanic(err *error) {
+	if recover() != nil {
+		*err = ErrRunPanic
+	}
 }
 
 func jobEnd(reason EndReason, result JobResult) session.EndResult {
@@ -152,7 +164,7 @@ func jobEnd(reason EndReason, result JobResult) session.EndResult {
 }
 
 func runOutcome(ctx context.Context, err error) (EndReason, error) {
-	if errors.Is(err, ErrSpawnTimeout) {
+	if errors.Is(err, ErrSpawnTimeout) || errors.Is(err, ErrRunPanic) {
 		return EndFailed, err
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
@@ -172,6 +184,9 @@ type runStart struct {
 func (e *Engine) startRun(ctx context.Context, key string, opts runOptions) (runStart, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return runStart{}, err
+	}
 	if e.isStopping() {
 		return runStart{}, ErrShuttingDown
 	}
@@ -180,7 +195,8 @@ func (e *Engine) startRun(ctx context.Context, key string, opts runOptions) (run
 
 func (e *Engine) startRunLocked(
 	ctx context.Context, key string, opts runOptions,
-) (runStart, error) {
+) (start runStart, err error) {
+	defer recoverRunPanic(&err)
 	observe := opts.observe
 	adm, err := e.store.Admit(key)
 	if err != nil {
@@ -189,11 +205,13 @@ func (e *Engine) startRunLocked(
 	if adm.Session.Pool != e.pool {
 		return runStart{}, ErrForeignPool
 	}
-	observe.emit(adm, true)
-	start := runStart{admission: adm}
+	start.admission = adm
 	if adm.Existing && adm.Session.State != session.StateQueued {
+		notifyRunObserver(observe, adm, true)
 		return start, nil
 	}
+	start.shouldEnd = true
+	observe.emit(adm, true)
 	if err := ctx.Err(); err != nil {
 		return e.endUnpromotedRun(ctx, start, err)
 	}
@@ -201,7 +219,6 @@ func (e *Engine) startRunLocked(
 	if err != nil {
 		return e.endUnpromotedRun(ctx, start, err)
 	}
-	start.shouldEnd = true
 	start.admission.Session = cur
 	observe.state(cur)
 	ch, err := e.channels.Open(cur)
@@ -221,6 +238,7 @@ func (e *Engine) endUnpromotedRun(
 	if cur.ID != "" {
 		start.admission.Session = cur
 	}
+	start.shouldEnd = false
 	return start, errors.Join(runErr, endErr)
 }
 
@@ -365,15 +383,61 @@ func (e *Engine) isStopping() bool {
 func (e *Engine) endSessionLocked(
 	ctx context.Context, id string, result session.EndResult, observe RunObserver,
 ) (session.Session, error) {
-	cur, err := e.endResultLocked(id, session.StateReclaiming, result)
+	cur, err := e.commitRunEnd(id, result)
+	var commitErr error
+	if errors.Is(err, ErrRunPanic) {
+		commitErr = err
+		cur, err = e.resumePanickedEnd(id)
+		observe = nil
+	}
 	if err == nil {
-		observe.state(cur)
-		next, closeErr, reclaimErr := e.attemptReclaim(ctx, cur)
-		return next, errors.Join(reclaimErr, closeErr)
-	} else if errors.Is(err, ErrAuditFailed) {
+		notifyRunObserver(observe, session.Admission{Session: cur}, false)
+		next, reclaimErr := e.reclaimRun(ctx, cur)
+		return next, errors.Join(commitErr, reclaimErr)
+	}
+	if errors.Is(err, ErrAuditFailed) {
 		err = errors.Join(err, e.reclaimAfterAuditFailure(ctx, id))
 	}
-	return cur, err
+	return cur, errors.Join(commitErr, err)
+}
+
+func (e *Engine) commitRunEnd(id string, result session.EndResult) (_ session.Session, err error) {
+	defer recoverRunPanic(&err)
+	return e.endResultLocked(id, session.StateReclaiming, result)
+}
+
+func (e *Engine) resumePanickedEnd(id string) (_ session.Session, err error) {
+	defer recoverRunPanic(&err)
+	cur, err := e.load(id)
+	if err != nil || cur.State == session.StateReclaiming {
+		return cur, err
+	}
+	if cur.EndReason != "" {
+		return e.commitRunEnd(id, session.EndResult{Reason: cur.EndReason, ExitCode: cur.ExitCode})
+	}
+	return e.commitRunEnd(id, jobEnd(EndFailed, JobResult{}))
+}
+
+func notifyRunObserver(observe RunObserver, adm session.Admission, accepted bool) {
+	defer func() { _ = recover() }()
+	observe.emit(adm, accepted)
+}
+
+func (e *Engine) reclaimRun(
+	ctx context.Context,
+	cur session.Session,
+) (next session.Session, err error) {
+	next = cur
+	defer func() {
+		if recover() != nil {
+			err = errors.Join(ErrRunPanic, ErrReclaimIncomplete)
+		}
+	}()
+	next, closeErr, reclaimErr := e.attemptReclaim(ctx, cur)
+	if next.ID == "" {
+		next = cur
+	}
+	return next, errors.Join(reclaimErr, closeErr)
 }
 
 // An audit outage must not leave the workspace running.
@@ -381,9 +445,9 @@ func (e *Engine) reclaimAfterAuditFailure(ctx context.Context, id string) error 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	out := e.removeResources(ctx, id)
+	out, err := e.tryRemoveResources(ctx, id)
 	if out.result != resultDeleted {
-		return errors.Join(out.closeErr, ErrReclaimIncomplete)
+		return errors.Join(out.closeErr, err, ErrReclaimIncomplete)
 	}
 	return out.closeErr
 }

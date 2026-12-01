@@ -129,6 +129,19 @@ func (h *Hub) Close() error {
 	return errors.Join(errs...)
 }
 
+// CloseSession closes the channel registered for session if it serves sink, so
+// a caller rolling back a failed Open never closes another caller's channel.
+// The sink must be comparable, such as a pointer.
+func (h *Hub) CloseSession(session string, sink Sink) error {
+	h.mu.Lock()
+	ch := h.open[session]
+	h.mu.Unlock()
+	if ch == nil || ch.server.sink != sink {
+		return nil
+	}
+	return ch.Close()
+}
+
 // Seal prevents new event channels without disturbing existing ones.
 func (h *Hub) Seal() {
 	h.mu.Lock()
@@ -164,18 +177,20 @@ func (c *Channel) Close() error {
 		delete(c.hub.open, c.session)
 		close(c.closing)
 		c.hub.mu.Unlock()
+		if c.onClosed != nil {
+			defer c.onClosed()
+		}
+		defer func() {
+			c.hub.mu.Lock()
+			defer c.hub.mu.Unlock()
+			if c.removeSocket() != nil {
+				c.closeErr = errors.Join(c.closeErr, c.removeSocket())
+			}
+		}()
 		c.cancel()
 		c.closeErr = c.waitForServe()
 		if sink, ok := c.server.sink.(io.Closer); ok {
 			c.closeErr = errors.Join(c.closeErr, sink.Close())
-		}
-		c.hub.mu.Lock()
-		if err := c.removeSocket(); c.closeErr == nil {
-			c.closeErr = err
-		}
-		c.hub.mu.Unlock()
-		if c.onClosed != nil {
-			c.onClosed()
 		}
 	})
 	return c.closeErr

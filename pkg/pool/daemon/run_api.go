@@ -1,0 +1,243 @@
+package daemon
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"io"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/devsy-org/devsy/pkg/pool/engine"
+	"github.com/devsy-org/devsy/pkg/pool/provider"
+	"github.com/devsy-org/devsy/pkg/pool/session"
+	"github.com/google/uuid"
+)
+
+const (
+	opRun         = "run"
+	frameAccepted = "accepted"
+	frameExit     = "exit"
+)
+
+type runner interface {
+	Run(
+		context.Context,
+		request,
+		engine.RunObserver,
+	) (session.Admission, provider.ExecResult, error)
+}
+
+type engineRunner struct {
+	engine  *engine.Engine
+	backend provider.Provider
+	pool    string
+	timeout time.Duration
+}
+
+func (r engineRunner) Run(
+	ctx context.Context,
+	req request,
+	observe engine.RunObserver,
+) (session.Admission, provider.ExecResult, error) {
+	var result provider.ExecResult
+	job := func(ctx context.Context, id string) (engine.JobResult, error) {
+		var err error
+		result, err = r.exec(ctx, id, req)
+		return engine.JobResult{ExitCode: &result.ExitCode, TimedOut: result.TimedOut}, err
+	}
+	adm, err := r.engine.RunObserved(ctx, req.RequestID, job, observe)
+	return adm, result, err
+}
+
+func (r engineRunner) exec(
+	ctx context.Context,
+	id string,
+	req request,
+) (out provider.ExecResult, err error) {
+	job, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	exec := execRequest(req)
+	exec.UseContextDeadline = true
+	out, err = r.backend.Exec(job, r.pool, id, exec)
+	if ctx.Err() == nil && job.Err() == context.DeadlineExceeded {
+		out.TimedOut, out.ExitCode, err = true, 0, nil
+	}
+	return out, err
+}
+
+func execRequest(req request) provider.ExecRequest {
+	return provider.ExecRequest{
+		Argv: req.Agent.Argv, Env: req.Agent.Env, Stdin: req.Stdin,
+		MaxStdout: provider.MaxExecOutputCap, MaxStderr: provider.MaxExecOutputCap,
+	}
+}
+
+type runService struct {
+	followers atomic.Int32
+	run       runner
+	active    sync.Map
+	store     *session.Store
+	audit     string
+}
+
+func (cfg runtimeConfig) runService(eng *engine.Engine, backend Backend) *runService {
+	service := &runService{
+		store: cfg.store,
+		audit: cmp.Or(cfg.Pool.Spec.Audit.Dir, filepath.Join(cfg.lock.Dir(), "audit")),
+	}
+	if cfg.SpawnSpec != nil {
+		service.run = engineRunner{
+			eng,
+			backend,
+			cfg.lock.Pool(),
+			cfg.Pool.Spec.Lifecycle.JobTimeout.Duration,
+		}
+	}
+	return service
+}
+
+type wirePeer struct {
+	input io.Reader
+	send  func(frame) error
+}
+
+func (s *runService) serve(ctx context.Context, req request, peer wirePeer) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go watchDisconnect(peer.input, cancel)
+	s.serveRun(ctx, req, peer.send)
+}
+
+func watchDisconnect(input io.Reader, cancel context.CancelFunc) {
+	_, _ = io.Copy(io.Discard, input)
+	cancel()
+}
+
+func (s *runService) serveRun(ctx context.Context, req request, send func(frame) error) {
+	if req.RequestID == "" {
+		req.RequestID = uuid.NewString()
+	}
+	job, stopJob := context.WithCancel(ctx)
+	defer stopJob()
+	proposed := &history{changed: make(chan struct{})}
+	value, existing := s.active.LoadOrStore(req.RequestID, proposed)
+	h := value.(*history)
+	if existing {
+		s.followDuplicate(ctx, h, sendExisting(send))
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.execute(job, req, h)
+	}()
+	h.follow(ctx, send)
+	stopJob()
+	<-done
+}
+
+func (s *runService) execute(ctx context.Context, req request, h *history) {
+	terminal := internalFrame()
+	defer func() {
+		_ = recover()
+		s.active.Delete(req.RequestID)
+		h.add(terminal)
+	}()
+	terminal = s.runRequest(ctx, req, h)
+}
+
+func (s *runService) runRequest(ctx context.Context, req request, h *history) frame {
+	cur, err := s.store.LookupKey(req.RequestID)
+	if err == nil && hasEnded(cur) {
+		progressFrames(req.RequestID, h)(session.Admission{Session: cur, Existing: true}, true)
+		return s.exit(cur)
+	}
+	if err != nil && !errors.Is(err, session.ErrNotFound) {
+		return runError(err)
+	}
+	return s.startRequestedRun(ctx, req, h)
+}
+
+func (s *runService) startRequestedRun(ctx context.Context, req request, h *history) frame {
+	stdin, err := loadPrompt(req.PromptFile)
+	if err != nil {
+		return invalidFrame(err.Error())
+	}
+	req.Stdin = stdin
+	req.PromptFile = ""
+	if err := provider.CheckExec(execRequest(req)); err != nil {
+		return invalidFrame("invalid agent command")
+	}
+	adm, output, err := s.run.Run(ctx, req, progressFrames(req.RequestID, h))
+	if err != nil && !recordedJob(adm.Session) {
+		return runError(err)
+	}
+	if !hasEnded(adm.Session) {
+		return frame{Type: frameError, Code: "unavailable", Message: "session has not ended"}
+	}
+	h.output("stdout", output.Stdout)
+	h.output("stderr", output.Stderr)
+	return s.exit(adm.Session)
+}
+
+func hasEnded(cur session.Session) bool {
+	switch cur.State {
+	case session.StateFailed, session.StateReclaiming, session.StateOrphaned, session.StateDeleted:
+		return true
+	default:
+		return cur.EndReason != ""
+	}
+}
+
+func recordedJob(cur session.Session) bool {
+	switch cur.EndReason {
+	case string(engine.EndCompleted), string(engine.EndJobTimeout), string(engine.EndInterrupted):
+		return true
+	default:
+		return false
+	}
+}
+
+func progressFrames(key string, h *history) engine.RunObserver {
+	return func(adm session.Admission, accepted bool) {
+		f := frame{Type: "state", Session: adm.Session.ID, State: adm.Session.State}
+		if accepted {
+			f.Type, f.Key, f.Existing = frameAccepted, key, &adm.Existing
+		}
+		h.add(f)
+	}
+}
+
+func (s *runService) exit(cur session.Session) frame {
+	duration := max(cur.EndedAt.Sub(cur.Created).Milliseconds(), 0)
+	cur.EndReason = cmp.Or(cur.EndReason, cur.Reason)
+	return frame{
+		Type: frameExit, Session: cur.ID, Code: engine.ReplayExitCode(cur),
+		Duration: &duration, Reason: cur.EndReason, Audit: s.audit,
+	}
+}
+
+func runError(err error) frame {
+	f := frame{Type: frameError, Code: "spawn_failed", Message: "pool could not complete the run"}
+	switch {
+	case errors.Is(err, engine.ErrRunPanic):
+		return internalFrame()
+	case errors.Is(err, engine.ErrSpawnTimeout):
+		f.Code, f.Message, f.Reason = "spawn_timeout", "workspace did not start before its deadline", string(
+			engine.EndFailed,
+		)
+	case errors.Is(err, session.ErrPoolFull):
+		f.Code, f.Message = "pool_full", "pool capacity is full"
+	case errors.Is(err, engine.ErrShuttingDown):
+		f.Code, f.Message = "shutting_down", "pool is shutting down"
+	case errors.Is(err, session.ErrInvalidKey), errors.Is(err, session.ErrNotFound):
+		return invalidFrame("invalid request or missing session")
+	case errors.Is(err, provider.ErrPolicyFailed), errors.Is(err, provider.ErrEnforcerUnavailable),
+		errors.Is(err, provider.ErrEgressUnsupported):
+		f.Code, f.Message = "enforcement_failed", "pool cannot enforce workspace egress"
+	}
+	return f
+}

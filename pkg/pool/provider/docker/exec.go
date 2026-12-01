@@ -94,6 +94,9 @@ func (p *Provider) runExec(
 	if !ok {
 		return provider.ExecResult{}, errors.New("docker runner does not support streaming output")
 	}
+	if req.UseContextDeadline {
+		return runner.RunStream(ctx, id, execStreamRequest(req))
+	}
 	runCtx, cancel := context.WithTimeout(ctx, provider.ClampExecTimeout(req.Timeout))
 	defer cancel()
 	result, err := runner.RunStream(runCtx, id, execStreamRequest(req))

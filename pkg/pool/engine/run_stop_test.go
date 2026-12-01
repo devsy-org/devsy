@@ -14,18 +14,26 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
-func (s *EngineSuite) TestRunJobPanicEndsTheSessionAndRepanics() {
+func (s *EngineSuite) TestRunJobPanicEndsTheSessionAsFailed() {
 	f := s.setupRun()
 	var id string
-	s.PanicsWithValue("job exploded", func() {
-		_, _ = f.eng.RunWithResult(
-			s.T().Context(), runKey,
-			func(_ context.Context, sid string) (JobResult, error) {
-				id = sid
-				panic("job exploded")
-			},
-		)
-	})
+	var states []session.State
+	var callsBeforePanic int
+	_, err := f.eng.RunObserved(
+		s.T().Context(), runKey,
+		func(_ context.Context, sid string) (JobResult, error) {
+			id = sid
+			callsBeforePanic = len(states)
+			panic("job exploded")
+		},
+		func(adm session.Admission, _ bool) {
+			states = append(states, adm.Session.State)
+		},
+	)
+	s.Require().ErrorIs(err, ErrRunPanic)
+	s.NotContains(err.Error(), "job exploded")
+	s.Positive(callsBeforePanic)
+	s.Len(states, callsBeforePanic)
 	got := s.load(id)
 	s.Equal(session.StateDeleted, got.State)
 	s.Equal(string(EndFailed), got.EndReason)
@@ -37,19 +45,18 @@ func (s *EngineSuite) TestRunJobPanicKeepsAnOutcomeAlreadyRecorded() {
 	f := s.setupRun()
 	code := 7
 	var id string
-	s.Panics(func() {
-		_, _ = f.eng.RunWithResult(
-			s.T().Context(), runKey,
-			func(_ context.Context, sid string) (JobResult, error) {
-				id = sid
-				_, err := s.store.RecordEndResult(
-					sid, session.EndResult{Reason: string(EndCompleted), ExitCode: &code},
-				)
-				s.Require().NoError(err)
-				panic("late failure")
-			},
-		)
-	})
+	_, err := f.eng.RunWithResult(
+		s.T().Context(), runKey,
+		func(_ context.Context, sid string) (JobResult, error) {
+			id = sid
+			_, err := s.store.RecordEndResult(
+				sid, session.EndResult{Reason: string(EndCompleted), ExitCode: &code},
+			)
+			s.Require().NoError(err)
+			panic("late failure")
+		},
+	)
+	s.Require().ErrorIs(err, ErrRunPanic)
 	got := s.load(id)
 	s.Equal(session.StateDeleted, got.State)
 	s.Equal(string(EndCompleted), got.EndReason)

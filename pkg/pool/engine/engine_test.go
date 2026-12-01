@@ -123,26 +123,7 @@ type EngineSuite struct {
 func TestEngineSuite(t *testing.T) { suite.Run(t, new(EngineSuite)) }
 
 func (s *EngineSuite) SetupTest() {
-	layout, err := session.NewLayout(filepath.Join(s.T().TempDir(), "pools"), testPool)
-	s.Require().NoError(err)
-	lock, err := layout.Lock()
-	s.Require().NoError(err)
-	s.T().Cleanup(func() { _ = lock.Release() })
-	lim := session.Limits{MaxConcurrent: 20, MaxQueued: 20}
-	s.store, err = session.OpenStore(layout.SessionsDir(), testPool, lock, lim)
-	s.Require().NoError(err)
-	s.T().Cleanup(func() { _ = s.store.Close() })
-	s.auditDir = filepath.Join(s.T().TempDir(), "audit")
-	astore, err := audit.Open(s.auditDir)
-	s.Require().NoError(err)
-	writer, err := audit.NewWriter(astore, audit.WriterConfig{
-		Pool: testPool, Host: "h_test", PolicyVersion: testVersion, ConfigVersion: testVersion,
-	})
-	s.Require().NoError(err)
-	s.spy = &spyAuditor{next: writer, written: make(map[string]bool)}
-	s.fake = new(providertest.Fake)
-	s.now = time.Now()
-	s.eng = s.build(s.store)
+	s.setupWithLimits(session.Limits{MaxConcurrent: 20, MaxQueued: 20})
 }
 
 func (s *EngineSuite) TestFailWritesSessionEndBeforeTheStateChanges() {
@@ -751,6 +732,29 @@ func (s *EngineSuite) assertSingleEnd(got session.Session, reason EndReason) {
 	s.Equal(string(reason), ends[0].Data[attrkey.SessionEndReason])
 	s.Equal(string(reason), got.Reason)
 	s.Equal(string(reason), got.EndReason)
+}
+
+func (s *EngineSuite) setupWithLimits(lim session.Limits) {
+	layout, err := session.NewLayout(filepath.Join(s.T().TempDir(), "pools"), testPool)
+	s.Require().NoError(err)
+	lock, err := layout.Lock()
+	s.Require().NoError(err)
+	s.T().Cleanup(func() { _ = lock.Release() })
+	store, err := session.OpenStore(layout.SessionsDir(), testPool, lock, lim)
+	s.Require().NoError(err)
+	s.store = store
+	s.T().Cleanup(func() { _ = store.Close() })
+	s.auditDir = filepath.Join(s.T().TempDir(), "audit")
+	astore, err := audit.Open(s.auditDir)
+	s.Require().NoError(err)
+	writer, err := audit.NewWriter(astore, audit.WriterConfig{
+		Pool: testPool, Host: "h_test", PolicyVersion: testVersion, ConfigVersion: testVersion,
+	})
+	s.Require().NoError(err)
+	s.spy = &spyAuditor{next: writer, written: make(map[string]bool)}
+	s.fake = new(providertest.Fake)
+	s.now = time.Now()
+	s.eng = s.build(s.store)
 }
 
 func (s *EngineSuite) poolLabels(id string) map[string]string {
