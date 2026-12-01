@@ -5,6 +5,7 @@ package cmdinternal
 import (
 	"net"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -38,16 +39,28 @@ func TestParseInheritedListenerEntry_Valid(t *testing.T) {
 	}
 }
 
-func TestParseInheritedListenerEntry_NonSocketFDClosedOnFailure(t *testing.T) {
+func TestParseInheritedListenerEntry_NonSocketFDLeftOpen(t *testing.T) {
 	r, w, err := os.Pipe()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
 	fd := dupFD(t, r.Fd())
 
 	_, l, err := parseInheritedListenerEntry("localhost:10800=" + strconv.Itoa(fd))
-	require.ErrorContains(t, err, "wrap inherited listener")
+	require.ErrorContains(t, err, "not a socket")
 	require.Nil(t, l)
-	requireFDClosed(t, fd)
+	requireFDOpenThenClose(t, fd)
+}
+
+func TestParseInheritedListenerEntry_NotOpenFDRejected(t *testing.T) {
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
+	fd := dupFD(t, r.Fd())
+	require.NoError(t, syscall.Close(fd))
+
+	_, l, err := parseInheritedListenerEntry("localhost:10800=" + strconv.Itoa(fd))
+	require.ErrorContains(t, err, "fstat")
+	require.Nil(t, l)
 }
 
 func TestParseInheritedListenerEntry_NonListenerSocketClosedOnFailure(t *testing.T) {
@@ -65,7 +78,7 @@ func TestParseInheritedListenerEntry_NonListenerSocketClosedOnFailure(t *testing
 	requireFDClosed(t, fd)
 }
 
-func TestParseInheritedListenerEntry_NonCanonicalFDAccepted(t *testing.T) {
+func TestParseInheritedListenerEntry_NonCanonicalFDRejected(t *testing.T) {
 	for name, format := range map[string]string{"plus sign": "+%d", "leading zero": "0%d"} {
 		t.Run(name, func(t *testing.T) {
 			ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -77,10 +90,9 @@ func TestParseInheritedListenerEntry_NonCanonicalFDAccepted(t *testing.T) {
 			require.NoError(t, f.Close())
 
 			_, l, err := parseInheritedListenerEntry("localhost:10800=" + fmtFD(format, fd))
-			require.NoError(t, err)
-			require.NotNil(t, l)
-			t.Cleanup(func() { _ = l.Close() })
-			requireFDClosed(t, fd)
+			require.ErrorContains(t, err, "invalid fd in --inherit-listener")
+			require.Nil(t, l)
+			requireFDOpenThenClose(t, fd)
 		})
 	}
 }
@@ -100,6 +112,17 @@ func dupFD(t *testing.T, fd uintptr) int {
 func fdIsOpen(fd int) bool {
 	var st syscall.Stat_t
 	return syscall.Fstat(fd, &st) == nil
+}
+
+func requireFDOpenThenClose(t *testing.T, fd int) {
+	t.Helper()
+	// A leaked os.File would close the fd from its finalizer.
+	runtime.GC()
+	runtime.GC()
+	if !fdIsOpen(fd) {
+		t.Fatalf("fd %d was closed, expected the parser to leave it open", fd)
+	}
+	require.NoError(t, syscall.Close(fd))
 }
 
 // requireFDClosed closes a leaked fd before failing so one bad run cannot
