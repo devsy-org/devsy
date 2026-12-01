@@ -1,8 +1,11 @@
 package dockerinstall
 
 import (
+	"errors"
+	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/suite"
 )
@@ -201,4 +204,80 @@ func (s *DetectorTestSuite) TestDistro_HasCodename() {
 		result := tt.distro.HasCodename()
 		s.Equal(tt.expected, result, "Distro: %s %s", tt.distro.ID, tt.distro.Version)
 	}
+}
+
+func (s *DetectorTestSuite) TestParseOSRelease_CodenameBeforeVersionID() {
+	input := "VERSION_CODENAME=jammy\nVERSION_ID=\"22.04\"\n"
+	distro := s.detector.parseOSRelease(strings.NewReader(input))
+	s.Equal("jammy", distro.Version)
+}
+
+func (s *DetectorTestSuite) TestParseOSRelease_LongerKeysDoNotMatch() {
+	tests := []struct {
+		name    string
+		input   string
+		id      string
+		version string
+	}{
+		{"id_like alone", "ID_LIKE=debian\n", "", ""},
+		{"id_like after id", "ID=ubuntu\nID_LIKE=debian\n", "ubuntu", ""},
+		{"version_id_extra", "VERSION_ID_EXTRA=9\n", "", ""},
+		{"version_codename_x", "VERSION_CODENAME_X=foo\n", "", ""},
+		{"versionid", "VERSIONID=1\n", "", ""},
+		{"xid", "XID=foo\n", "", ""},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			distro := s.detector.parseOSRelease(strings.NewReader(tt.input))
+			s.Equal(tt.id, distro.ID)
+			s.Equal(tt.version, distro.Version)
+		})
+	}
+}
+
+func (s *DetectorTestSuite) TestParseOSRelease_OnlyUnknownKeys() {
+	input := "# comment\n\nNAME=\"Ubuntu\"\nID_LIKE=debian\nVERSION=\"22.04 LTS\"\n\n"
+	distro := s.detector.parseOSRelease(strings.NewReader(input))
+	s.Equal(&Distro{}, distro)
+}
+
+func (s *DetectorTestSuite) TestParseOSRelease_QuotesTrimmedPerKey() {
+	parse := func(in string) *Distro {
+		return s.detector.parseOSRelease(strings.NewReader(in))
+	}
+	s.Equal("ubuntu", parse("ID=\"ubuntu\"\n").ID)
+	s.Equal("jammy", parse("VERSION_CODENAME=\"jammy\"\n").Version)
+	s.Equal("22.04", parse("VERSION_ID=\"22.04\"\n").Version)
+}
+
+func (s *DetectorTestSuite) TestParseOSRelease_SingleQuotesKept() {
+	input := "ID='ubuntu'\nVERSION_ID='22.04'\n"
+	distro := s.detector.parseOSRelease(strings.NewReader(input))
+	s.Equal("'ubuntu'", distro.ID)
+	s.Equal("'22.04'", distro.Version)
+}
+
+func (s *DetectorTestSuite) TestParseOSRelease_OverlongLineReturnsEmpty() {
+	input := "ID=ubuntu\n" + strings.Repeat("a", 70000) + "\n"
+	distro := s.detector.parseOSRelease(strings.NewReader(input))
+	s.Equal("", distro.ID)
+	s.Equal("", distro.Version)
+}
+
+func (s *DetectorTestSuite) TestParseOSRelease_ReaderErrorReturnsEmpty() {
+	r := io.MultiReader(strings.NewReader("ID=ubuntu\n"), iotest.ErrReader(errors.New("boom")))
+	distro := s.detector.parseOSRelease(r)
+	s.Equal(&Distro{}, distro)
+}
+
+func (s *DetectorTestSuite) TestParseOSRelease_LastLineWithoutNewline() {
+	distro := s.detector.parseOSRelease(strings.NewReader("ID=debian\nVERSION_CODENAME=bookworm"))
+	s.Equal("debian", distro.ID)
+	s.Equal("bookworm", distro.Version)
+}
+
+func (s *DetectorTestSuite) TestParseOSRelease_CRLFLineEndings() {
+	distro := s.detector.parseOSRelease(strings.NewReader("ID=ubuntu\r\nVERSION_ID=\"22.04\"\r\n"))
+	s.Equal("ubuntu", distro.ID)
+	s.Equal("22.04", distro.Version)
 }
