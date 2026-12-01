@@ -100,6 +100,14 @@ func TestBuildValidatorCallsValidationFunc(t *testing.T) {
 	require.Equal(t, testInput, received)
 }
 
+func TestBuildValidatorMessageDoesNotFailPassingValidationFunc(t *testing.T) {
+	validate := buildValidator(&QuestionOptions{
+		ValidationMessage: customFailure,
+		ValidationFunc:    func(string) error { return nil },
+	}, regexp.MustCompile("^yes$"))
+	require.NoError(t, validate(testInput))
+}
+
 func TestBuildValidatorValidationFuncError(t *testing.T) {
 	sentinel := errors.New("original failure")
 	tests := []struct {
