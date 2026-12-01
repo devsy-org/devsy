@@ -295,21 +295,26 @@ func mergeLifecycleHooks(result, child *DevContainerConfig) {
 
 // mergeNestedStructs handles Build and HostRequirements merging.
 func mergeNestedStructs(result, child *DevContainerConfig) {
-	if child.Build != nil {
-		if result.Build != nil {
-			// Deep merge Build.Args
-			mergedArgs := deepMergeMap(result.Build.Args, child.Build.Args)
-			result.Build = child.Build
-			if mergedArgs != nil {
-				result.Build.Args = mergedArgs
-			}
-		} else {
-			result.Build = child.Build
-		}
-	}
+	mergeBuild(result, child)
 
 	if child.HostRequirements != nil {
 		result.HostRequirements = child.HostRequirements
+	}
+}
+
+// mergeBuild makes the child's Build the result, so the merged Args replace
+// the child's own Args.
+func mergeBuild(result, child *DevContainerConfig) {
+	if child.Build == nil {
+		return
+	}
+	parentBuild := result.Build
+	result.Build = child.Build
+	if parentBuild == nil {
+		return
+	}
+	if mergedArgs := deepMergeMap(parentBuild.Args, child.Build.Args); mergedArgs != nil {
+		result.Build.Args = mergedArgs
 	}
 }
 
