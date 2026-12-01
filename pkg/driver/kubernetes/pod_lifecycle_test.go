@@ -528,7 +528,9 @@ func TestReconcileAdoptsOldPodThroughWorkspaceVolume(t *testing.T) {
 
 func TestReplacementPreservesWorkspaceVolume(t *testing.T) {
 	pvc := &corev1.PersistentVolumeClaim{
-		Name: testPodID, Namespace: testNamespace, UID: "pvc-uid",
+		Name:      testPodID,
+		Namespace: testNamespace,
+		UID:       "pvc-uid",
 	}
 	c := newFakeCluster(t, pvc)
 	c.putPod(t, c.pod(t, podSpec{uid: "u1", phase: corev1.PodSucceeded}))
@@ -637,7 +639,8 @@ func workspacePVC(t *testing.T) *corev1.PersistentVolumeClaim {
 	)
 	require.NoError(t, err)
 	return &corev1.PersistentVolumeClaim{
-		Name: testPodID, Namespace: testNamespace,
+		Name:        testPodID,
+		Namespace:   testNamespace,
 		Annotations: map[string]string{DevsyInfoAnnotation: string(info)},
 	}
 }
@@ -833,7 +836,8 @@ func TestDockerlessStoredLifecycleHonorsShutdownNone(t *testing.T) {
 
 func TestAdmittedPodWithInjectedContainerIsRemovedAndVolumeKept(t *testing.T) {
 	pvc := &corev1.PersistentVolumeClaim{
-		Name: testPodID, Namespace: testNamespace,
+		Name:      testPodID,
+		Namespace: testNamespace,
 	}
 	c := newFakeCluster(t, pvc)
 	requested := c.pod(t, podSpec{uid: "u1", phase: corev1.PodPending})
@@ -990,7 +994,9 @@ func readyOnCreate(c *fakeCluster, uid types.UID) {
 
 func TestRunContainerRecreatesTerminalPodAndKeepsVolume(t *testing.T) {
 	pvc := &corev1.PersistentVolumeClaim{
-		Name: testPodID, Namespace: testNamespace, UID: "pvc-uid",
+		Name:      testPodID,
+		Namespace: testNamespace,
+		UID:       "pvc-uid",
 	}
 	c := newFakeCluster(t, pvc)
 	c.putPod(t, c.pod(t, podSpec{uid: "stopped", phase: corev1.PodSucceeded}))
@@ -1285,7 +1291,8 @@ func TestImageConfigPreservesClusterPullCredentials(t *testing.T) {
 	marker := credentialHelperMarker(t)
 	const adminSecret = "admin-pull"
 	account := &corev1.ServiceAccount{
-		Name: "cluster-account", Namespace: testNamespace,
+		Name:             "cluster-account",
+		Namespace:        testNamespace,
 		ImagePullSecrets: []corev1.LocalObjectReference{{Name: adminSecret}},
 	}
 	c := newFakeCluster(t, account)

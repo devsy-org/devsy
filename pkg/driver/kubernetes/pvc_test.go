@@ -122,11 +122,12 @@ func (m *mockPvcServer) handleGet(w http.ResponseWriter, encoder runtime.Encoder
 		w.Header().Set("Content-Type", runtime.ContentTypeJSON)
 		w.WriteHeader(http.StatusNotFound)
 		_ = encoder.Encode(&metav1.Status{
-			Kind: "Status", APIVersion: "v1",
-			Status:  metav1.StatusFailure,
-			Reason:  metav1.StatusReasonNotFound,
-			Code:    http.StatusNotFound,
-			Message: "persistentvolumeclaims not found",
+			Kind:       "Status",
+			APIVersion: "v1",
+			Status:     metav1.StatusFailure,
+			Reason:     metav1.StatusReasonNotFound,
+			Code:       http.StatusNotFound,
+			Message:    "persistentvolumeclaims not found",
 		}, w)
 		return
 	}
@@ -194,9 +195,11 @@ func (m *mockPvcServer) handlePut(
 	if current == nil || current.UID != pvc.UID || current.ResourceVersion != pvc.ResourceVersion {
 		w.WriteHeader(http.StatusConflict)
 		_ = encoder.Encode(&metav1.Status{
-			Kind: "Status", APIVersion: "v1",
-			Status: metav1.StatusFailure, Reason: metav1.StatusReasonConflict,
-			Code: http.StatusConflict,
+			Kind:       "Status",
+			APIVersion: "v1",
+			Status:     metav1.StatusFailure,
+			Reason:     metav1.StatusReasonConflict,
+			Code:       http.StatusConflict,
 		}, w)
 		return
 	}
