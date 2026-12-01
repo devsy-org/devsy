@@ -20,11 +20,11 @@ var credentialFields = []string{
 
 var headerStart = `(?i)\b((?:` + credentialFieldPattern() + `)[ \t]*[:=][ \t]*)`
 
-// memberStart matches a quoted or escaped credential name and its colon or
-// equals sign, as in logged JSON and map dumps. A quoted value is masked alone.
+// memberStart matches a quoted credential name, or one escaped by any run of
+// backslashes, and its colon or equals sign, as in logged JSON and map dumps. A quoted value is masked alone.
 // Any other value, including one after an escaped name, is masked through the
 // end of the line because its framing is not known.
-var memberStart = `(?i)((?:["']|\\")(?:` + credentialFieldPattern() + `)(?:["']|\\")[ \t]*[:=][ \t]*)`
+var memberStart = `(?i)((?:["']|\\+")(?:` + credentialFieldPattern() + `)(?:["']|\\+")[ \t]*[:=][ \t]*)`
 
 const memberQuotedValue = `(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*')?`
 
