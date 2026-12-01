@@ -28,6 +28,7 @@ const (
 	ackTimeout        = "ack_timeout"
 	ackConnectionLost = "ack_connection_lost"
 	ackProtocol       = "ack_protocol"
+	writerWaitTimeout = "writer_wait_timeout"
 )
 
 // SenderStats counts what a Sender did with decisions.
@@ -135,7 +136,7 @@ func (s *Sender) Denied(d egress.Denial) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(s.stop, denySlotWait)
-	acquired := s.takeDecisionWriter(ctx, kindDeny)
+	acquired := s.takeDenialWriter(ctx)
 	cancel()
 	if !acquired {
 		return
@@ -421,12 +422,25 @@ func (s *Sender) dial(ctx context.Context) (net.Conn, error) {
 	return (&net.Dialer{}).DialContext(ctx, "unix", s.cfg.Path)
 }
 
+func (s *Sender) takeDenialWriter(ctx context.Context) bool {
+	if !s.takeDecisionWriter(ctx, kindDeny) {
+		return false
+	}
+	// The deadline can pass before the timer delivers cancellation.
+	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		s.releaseWriter()
+		s.sendFailed(kindDeny, writerWaitTimeout)
+		return false
+	}
+	return true
+}
+
 func (s *Sender) takeDecisionWriter(ctx context.Context, kind string) bool {
 	if s.takeWriter(ctx) {
 		return true
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		s.sendFailed(kind, "writer_wait_timeout")
+		s.sendFailed(kind, writerWaitTimeout)
 	} else {
 		s.drop(kind, nil)
 	}
