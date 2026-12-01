@@ -248,6 +248,21 @@ jobs:
         with:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
 
+      - name: Install prek hooks
+        timeout-minutes: 5
+        run: |
+          for attempt in 1 2 3; do
+            if prek prepare-hooks shellcheck shfmt; then
+              exit 0
+            fi
+            echo "::warning::prek prepare-hooks failed (attempt $attempt of 3)"
+            case "$attempt" in
+              1) sleep 5 ;;
+              2) sleep 15 ;;
+            esac
+          done
+          exit 1
+
       - run: SKIP=golangci-lint prek run --all-files
 
   mask-scan:
