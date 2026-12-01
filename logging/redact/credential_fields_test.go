@@ -101,8 +101,47 @@ func credentialNameCases() []string {
 		"pass.word", "privatekey", "access-key", "Set_Cookie2", "Coo\u212aie",
 		"max_tokens", "tokens_used", "token_count", "secretary",
 		"X-Api-Keys", "x-api-key-name", "x-api-keyring", "Previous-Cookie",
+		"pr\u00e9fixe_token", "\u4e2d\u0662Authorization",
+		"pr\u00e9fixe-Coo\u212aie", "\u017fecret", "pr\xfffixe_to\xffken",
 	}
 	return slices.Concat(pinnedCredentialFields, pinnedStructuredMarkers, forms)
+}
+
+func TestUnicodeEscapesInCredentialNames(t *testing.T) {
+	r := New(Options{})
+	for form, input := range credentialFieldForms(`pr\u00e9fixe_token`) {
+		assertCredentialCuts(t, r, form, input)
+	}
+}
+
+func TestExpandedNamesPreserveOverlappingLegacySpans(t *testing.T) {
+	r := New(Options{})
+	overlap := `msg "token":"Cookie: ` + canary + `"`
+	const masked = `msg "token":***`
+	for _, test := range []struct {
+		name, input, plain, diagnostic, diagnosticStream string
+	}{
+		{"same line", overlap + `, "public":"TAIL"`, masked, masked, masked},
+		{"indented continuation", overlap + "\n  TAIL", masked + "\n  TAIL", masked, masked + "\n***"},
+		{
+			"public line after continuation",
+			overlap + "\n  TAIL\npublic",
+			masked + "\n  TAIL\npublic",
+			masked + "\npublic",
+			masked + "\n***\npublic",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := r.Redact(test.input); got != test.plain {
+				t.Errorf("plain: got %q, want %q", got, test.plain)
+			}
+			if got := r.RedactDiagnostic(test.input); got != test.diagnostic {
+				t.Errorf("diagnostic: got %q, want %q", got, test.diagnostic)
+			}
+			assertCredentialStreamCuts(t, NewStream(r), test.input, test.plain)
+			assertCredentialStreamCuts(t, NewDiagnosticStream(r), test.input, test.diagnosticStream)
+		})
+	}
 }
 
 func assertCredentialCuts(t *testing.T, r *Redactor, form, input string) {
@@ -258,6 +297,8 @@ func TestOrdinaryLinesWithCredentialWordsAreUnchanged(t *testing.T) {
 		"authority=example.com",
 		"X-Request-Id: abc123",
 		`{"prompt":"password","request_id":"public"}`,
+		`{"pr\u00e9fixe_author":"public","request_id":"pr\u00e9fixe_token"}`,
+		"pr\u00e9fixe_author=pr\u00e9fixe_token",
 		"Authorizations pending: 3",
 		"prefix {\"public\":\"value\"} suffix",
 	} {

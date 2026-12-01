@@ -14,6 +14,11 @@ const (
 	activeAuthorizationFold
 )
 
+type authorizationFolds struct {
+	expanded authorizationFold
+	legacy   authorizationFold
+}
+
 var (
 	authorizationSchemeStart = regexp.MustCompile(`(?i)^` + authorizationScheme)
 	closedQuotedValue        = regexp.MustCompile(
@@ -37,25 +42,44 @@ func (s *Stream) foldedRecord(record streamRecord) bool {
 		return false
 	}
 	if record.contentLength() > streamLineLimit {
-		s.authorization = emptyAuthorizationFold
+		s.authorization = authorizationFolds{
+			expanded: emptyAuthorizationFold,
+			legacy:   emptyAuthorizationFold,
+		}
 		return false
 	}
-	folded := s.authorization.masks(string(record.data))
-	s.authorization = authorizationAtEnd(s.base, record.data)
-	if folded && s.authorization == noAuthorizationFold {
-		s.authorization = activeAuthorizationFold
+	text := string(record.data)
+	var expanded, legacy authorizationFold
+	if !json.Valid(record.data) {
+		expanded = authorizationAtEnd(s.base, text, expandedFields)
+		legacy = authorizationAtEnd(s.base, text, legacyFields)
 	}
+	foldedExpanded := s.authorization.expanded.advance(text, expanded)
+	foldedLegacy := s.authorization.legacy.advance(text, legacy)
+	return foldedExpanded || foldedLegacy
+}
+
+func (f *authorizationFold) advance(text string, next authorizationFold) bool {
+	folded := f.masks(text)
+	if folded && next == noAuthorizationFold {
+		next = activeAuthorizationFold
+	}
+	*f = next
 	return folded
+}
+
+func (f authorizationFolds) masksPrefix(before, after string) bool {
+	if f == (authorizationFolds{}) {
+		return false
+	}
+	text := before + after
+	return f.expanded.masks(text) || f.legacy.masks(text)
 }
 
 // authorizationAtEnd classifies with the stream's own redactor, so a value
 // that is the default mask but not the configured one is still a value.
-func authorizationAtEnd(redactor *Redactor, line []byte) authorizationFold {
-	if json.Valid(line) {
-		return noAuthorizationFold
-	}
-	text := string(line)
-	matches := redactor.headerMatches(text)
+func authorizationAtEnd(redactor *Redactor, text string, grammar fieldGrammar) authorizationFold {
+	matches := redactor.headerMatches(text, grammar)
 	if len(matches) == 0 {
 		return noAuthorizationFold
 	}
@@ -63,8 +87,8 @@ func authorizationAtEnd(redactor *Redactor, line []byte) authorizationFold {
 	if last[1] < len(text) {
 		return noAuthorizationFold
 	}
-	if endsWithEmptyField(text[last[0]:]) || openQuotedMember(text, last) ||
-		schemeMemberIn(text[last[0]:]) {
+	if grammar.endsWithEmptyField(text[last[0]:]) || openQuotedMember(text, last) ||
+		grammar.schemeMemberIn(text[last[0]:]) {
 		return emptyAuthorizationFold
 	}
 	if closedQuotedMember(text, last) {

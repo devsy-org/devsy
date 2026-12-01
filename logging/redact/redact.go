@@ -218,23 +218,28 @@ func (m *textMatches) lengthAt(index int) int {
 	return end - index
 }
 
-func (r *Redactor) textPatterns(value string) (urls, headers textMatches) {
+func (r *Redactor) textPatterns(value string) (urls, headers, legacy textMatches) {
 	url := urlPattern
 	if r != nil && r.authorityURLs {
 		url = authorityURLPattern
 	}
+	// Framing one name set can hide matches in the other. Mask both sets of value ranges.
 	return textMatches{matches: url.FindAllStringSubmatchIndex(value, -1), trim: 1},
-		textMatches{matches: r.headerMatches(value)}
+		textMatches{matches: r.headerMatches(value, expandedFields)},
+		textMatches{matches: r.headerMatches(value, legacyFields)}
 }
 
 // headerMatches finds the credential headers and members of a text, in order
 // of their capture ends.
-func (r *Redactor) headerMatches(value string) [][]int {
-	members := r.unmaskedMembers(value)
+func (r *Redactor) headerMatches(value string, grammar fieldGrammar) [][]int {
+	if grammar == legacyFields && !hasLegacyFieldSuffix(value) {
+		return nil
+	}
+	members := r.unmaskedMembers(value, grammar)
 	folded := r != nil && r.foldedHeaders
-	found := mergeMatches(scanHeaders(value, members, folded), members)
+	found := mergeMatches(scanHeaders(value, members, folded, grammar), members)
 	if folded {
-		found = extendEmptyFolds(value, found)
+		found = extendEmptyFolds(value, found, grammar)
 	}
 	return found
 }
@@ -243,8 +248,8 @@ func (r *Redactor) headerMatches(value string) [][]int {
 // of its fold. A label inside a member is part of that member's value, so the
 // scan goes on after the member rather than letting the label start a match
 // that runs past the value's closing quote.
-func scanHeaders(value string, members [][]int, folded bool) [][]int {
-	starts := fieldStarts(value, false)
+func scanHeaders(value string, members [][]int, folded bool, grammar fieldGrammar) [][]int {
+	starts := grammar.starts(value, false)
 	headers := starts[:0]
 	covered, next := 0, 0
 	for _, start := range starts {
@@ -277,7 +282,7 @@ func insideMember(members [][]int, next *int, at int) bool {
 // extendEmptyFolds merges overlapping matches and covers the Basic or Bearer
 // value after an empty credential assignment that ends a fold, such as an
 // indented one inside a Cookie value.
-func extendEmptyFolds(value string, matches [][]int) [][]int {
+func extendEmptyFolds(value string, matches [][]int, grammar fieldGrammar) [][]int {
 	merged := matches[:0]
 	for _, match := range matches {
 		if last := len(merged) - 1; last >= 0 && match[0] < merged[last][1] {
@@ -289,7 +294,7 @@ func extendEmptyFolds(value string, matches [][]int) [][]int {
 			merged = append(merged, match)
 		}
 		current := merged[len(merged)-1]
-		for endsWithEmptyField(value[current[0]:current[1]]) {
+		for grammar.endsWithEmptyField(value[current[0]:current[1]]) {
 			tail := foldTailPattern.FindStringIndex(value[current[1]:])
 			if tail == nil {
 				break
@@ -300,17 +305,6 @@ func extendEmptyFolds(value string, matches [][]int) [][]int {
 	return merged
 }
 
-func endsWithEmptyField(match string) bool {
-	last := match[strings.LastIndexAny(match, "\r\n")+1:]
-	at := strings.LastIndexAny(last, ":=")
-	if at < 0 {
-		return false
-	}
-	start, quoted := credentialBefore(last, at)
-	value := strings.Trim(last[at+1:], " \t")
-	return start >= 0 && (value == "" || quoted && (emptyQuoted(value) || value == escapedEmpty))
-}
-
 // unmaskedMembers returns the credential members to mask. The pattern finds a
 // name and its quoted value, if any. A quoted value followed by text that is
 // not a delimiter, and any other value, is masked through the end of the line,
@@ -318,8 +312,8 @@ func endsWithEmptyField(match string) bool {
 // member whose value is empty or not closed fold into it. A value that is already the mask is skipped, and
 // the text after it is still searched, so masking a record twice leaves it as
 // it was and a later member is never hidden behind an earlier one.
-func (r *Redactor) unmaskedMembers(value string) [][]int {
-	matches := fieldStarts(value, true)
+func (r *Redactor) unmaskedMembers(value string, grammar fieldGrammar) [][]int {
+	matches := grammar.starts(value, true)
 	mask := r.Mask()
 	kept := matches[:0]
 	covered := coveredRun{lineStart: -2}
@@ -431,8 +425,8 @@ func emptyEscapedAt(value string, start int) bool {
 
 // schemeMemberIn reports a member in text that is empty or not closed, whose
 // next line may be a Basic or Bearer line.
-func schemeMemberIn(text string) bool {
-	for _, match := range fieldStarts(text, true) {
+func (g fieldGrammar) schemeMemberIn(text string) bool {
+	for _, match := range g.starts(text, true) {
 		if coveredFold(text, match) == foldScheme {
 			return true
 		}
@@ -603,11 +597,11 @@ func mergeMatches(left, right [][]int) [][]int {
 
 func (r *Redactor) redactText(value string) string {
 	lengths := r.matchLengths(value, len(value))
-	urls, headers := r.textPatterns(value)
+	urls, headers, legacy := r.textPatterns(value)
 	var result strings.Builder
 	covered := 0
 	for i := range len(value) {
-		length := max(urls.lengthAt(i), headers.lengthAt(i))
+		length := max(urls.lengthAt(i), headers.lengthAt(i), legacy.lengthAt(i))
 		if i < len(lengths) {
 			length = max(length, lengths[i])
 		}

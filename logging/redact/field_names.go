@@ -2,10 +2,16 @@ package redact
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
-const authMarker = "AUTH"
+const (
+	authMarker        = "AUTH"
+	memberQuotedValue = `(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*')`
+)
 
 var credentialFields = []string{
 	"Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie", "Cookie2", "Set-Cookie2",
@@ -19,11 +25,9 @@ var sensitiveKeyMarkers = []string{
 
 var (
 	fieldSeparators = strings.NewReplacer("-", "", "_", "", ".", "")
-	fieldCase       = strings.NewReplacer("\u017f", "S", "\u212a", "K")
+	fieldCase       = strings.NewReplacer("\u017f", "S", "\u212a", "K", "\ufffd", "")
 	textMarkers     = credentialTextMarkers()
-	quotedValue     = regexp.MustCompile(
-		`^(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*')`,
-	)
+	quotedValue     = regexp.MustCompile(`^` + memberQuotedValue)
 )
 
 func credentialTextMarkers() []string {
@@ -54,7 +58,10 @@ func credentialTextName(name string) bool {
 		return false
 	}
 	// Keep the two non-ASCII folds that the old case-insensitive patterns accepted.
-	if strings.ContainsAny(name, "\u017f\u212a") {
+	if !utf8.ValidString(name) {
+		name = strings.ToValidUTF8(name, "")
+	}
+	if strings.ContainsAny(name, "\u017f\u212a\ufffd") {
 		name = fieldCase.Replace(name)
 	}
 	name = strings.ToUpper(name)
@@ -88,7 +95,7 @@ func fieldSeparator(c rune) bool {
 }
 
 func decodedCredentialName(key string) bool {
-	return fieldNameStart(key, len(key)) == 0 && credentialTextName(key)
+	return fieldNameStart(key, false) == 0 && credentialTextName(key)
 }
 
 // Scan from delimiters so an identifier or a backslash run is never retried at every byte.
@@ -100,8 +107,13 @@ func fieldStarts(text string, quoted bool) [][]int {
 			break
 		}
 		at := from + i
-		start, member := credentialBefore(text, at)
-		if start < from || member != quoted {
+		labelEnd := len(strings.TrimRight(text[:at], " \t"))
+		if labelEnd <= from || (fieldQuoteStart(text, labelEnd) != labelEnd) != quoted {
+			from = at + 1
+			continue
+		}
+		start, _ := credentialBefore(text, at)
+		if start < from {
 			from = at + 1
 			continue
 		}
@@ -119,10 +131,11 @@ func credentialBefore(text string, at int) (int, bool) {
 		return -1, false
 	}
 	nameEnd := fieldQuoteStart(text, end)
-	start := fieldNameStart(text, nameEnd)
+	nameText := text[:nameEnd]
+	start := fieldNameStart(nameText, true)
 	member := nameEnd != end
 	open := fieldQuoteStart(text, start)
-	if (member && open == start) || !credentialTextName(text[start:nameEnd]) {
+	if (member && open == start) || !credentialTextName(decodeFieldName(nameText[start:])) {
 		return -1, false
 	}
 	if member {
@@ -145,20 +158,56 @@ func fieldQuoteStart(text string, end int) int {
 	}
 }
 
-func fieldNameStart(text string, end int) int {
+func fieldNameStart(text string, escaped bool) int {
+	end := len(text)
 	for end > 0 {
 		switch {
 		case fieldNameByte(text[end-1]):
 			end--
-		case strings.HasSuffix(text[:end], "\u212a"):
-			end -= len("\u212a")
-		case strings.HasSuffix(text[:end], "\u017f"):
-			end -= len("\u017f")
+		case escaped && text[end-1] == '\\' && fieldNameEscape(text[end-1:]) != 0:
+			end--
 		default:
-			return end
+			r, width := utf8.DecodeLastRuneInString(text[:end])
+			if !fieldNameRune(r) {
+				return end
+			}
+			end -= width
 		}
 	}
 	return end
+}
+
+func fieldNameRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == utf8.RuneError
+}
+
+func fieldNameEscape(text string) rune {
+	if len(text) < 6 || text[:2] != `\u` {
+		return 0
+	}
+	value, err := strconv.ParseUint(text[2:6], 16, 16)
+	if err != nil || !fieldNameRune(rune(value)) {
+		return 0
+	}
+	return rune(value)
+}
+
+func decodeFieldName(text string) string {
+	if !strings.Contains(text, `\`) {
+		return text
+	}
+	var decoded strings.Builder
+	for text != "" {
+		i := strings.IndexByte(text, '\\')
+		if i < 0 {
+			decoded.WriteString(text)
+			break
+		}
+		decoded.WriteString(text[:i])
+		decoded.WriteRune(fieldNameEscape(text[i:]))
+		text = text[i+6:]
+	}
+	return decoded.String()
 }
 
 func fieldNameByte(b byte) bool {
