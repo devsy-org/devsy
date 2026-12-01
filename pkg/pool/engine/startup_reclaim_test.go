@@ -10,7 +10,8 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
-func (s *EngineSuite) TestStartupSweepRetriesInterruptedReclaimOnlyWhenDue() {
+// The running daemon does not retry a backed-off reclaim until a restart at or after its due time.
+func (s *EngineSuite) TestBackedOffReclaimRequiresRestartAtOrAfterDueTime() {
 	id := s.interruptShutdownReclaim()
 	pending := s.load(id)
 	s.Require().Equal(session.StateReclaiming, pending.State)

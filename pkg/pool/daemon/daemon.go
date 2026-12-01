@@ -1,4 +1,6 @@
 // Package daemon owns the local pool engine and its sockets.
+// Clients are trusted at the pool UID level, so prompt_file reads regular files that the pool UID can read.
+// Output frames contain bounded tails from provider execution, not live output.
 package daemon
 
 import (
@@ -84,7 +86,8 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 	eng, err := engine.New(engine.Config{
 		Pool: cfg.lock.Pool(), Store: cfg.store, Audit: cfg.writer,
 		Provider: backend, Channels: channels, SpawnSpec: cfg.SpawnSpec,
-		Stopping: func() bool { return ctx.Err() != nil },
+		SpawnTimeout: cfg.Pool.Spec.Lifecycle.SpawnTimeout.Duration,
+		Stopping:     func() bool { return ctx.Err() != nil },
 	})
 	if err != nil {
 		return err
@@ -102,7 +105,11 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 	if err != nil {
 		return err
 	}
-	serveErr := accept(ctx, listener, eng, cfg.Handle)
+	handle := cfg.Handle
+	if handle == nil {
+		handle = (socketAPI{peerUID: peerUID}).handle
+	}
+	serveErr := accept(ctx, listener, eng, handle)
 	return errors.Join(serveErr, cfg.shutdown(eng, hub))
 }
 

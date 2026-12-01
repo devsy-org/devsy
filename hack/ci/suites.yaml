@@ -180,6 +180,7 @@ unit:
         - pkg/machineid/*.go
         - pkg/open/*.go
         - pkg/pool/audit/*.go
+        - pkg/pool/daemon/*.go
         - pkg/provider/*.go
         - pkg/sharedfile/*.go
         - pkg/task/*.go
