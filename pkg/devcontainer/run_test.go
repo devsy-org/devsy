@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/types"
 )
 
@@ -207,9 +206,7 @@ func searchString(s, substr string) bool {
 func TestGetWorkspace_CustomWorkspaceMount(t *testing.T) {
 	customMount := "type=bind,source=/host/src,target=/custom-ws"
 	conf := &config.DevContainerConfig{
-		NonComposeBase: config.NonComposeBase{
-			WorkspaceMount: new(customMount),
-		},
+		WorkspaceMount: new(customMount),
 	}
 
 	mount, folder := getWorkspace("/ignored", "ws-id", conf)
@@ -240,9 +237,7 @@ func TestGetWorkspace_DefaultMount(t *testing.T) {
 
 func TestGetWorkspace_DefaultMountWithWorkspaceFolder(t *testing.T) {
 	conf := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			WorkspaceFolder: "/app",
-		},
+		WorkspaceFolder: "/app",
 	}
 
 	mount, folder := getWorkspace("/home/user/project", "ws-id", conf)
@@ -257,9 +252,7 @@ func TestGetWorkspace_DefaultMountWithWorkspaceFolder(t *testing.T) {
 
 func TestGetWorkspace_EmptyWorkspaceMount(t *testing.T) {
 	conf := &config.DevContainerConfig{
-		NonComposeBase: config.NonComposeBase{
-			WorkspaceMount: new(""),
-		},
+		WorkspaceMount: new(""),
 	}
 
 	mount, folder := getWorkspace("/home/user/project", "ws-id", conf)
@@ -288,9 +281,7 @@ func TestGetWorkspace_NilWorkspaceMount(t *testing.T) {
 func TestGetWorkspace_UserConsistencyPreserved(t *testing.T) {
 	customMount := "type=bind,source=/src,target=/ws,consistency=delegated"
 	conf := &config.DevContainerConfig{
-		NonComposeBase: config.NonComposeBase{
-			WorkspaceMount: new(customMount),
-		},
+		WorkspaceMount: new(customMount),
 	}
 
 	mount, _ := getWorkspace("/ignored", "ws-id", conf)
@@ -374,14 +365,12 @@ func TestMountSetConsistency(t *testing.T) {
 
 func TestUpOptionsToBuildOptions(t *testing.T) {
 	up := UpOptions{
-		CLIOptions: provider2.CLIOptions{
-			Pull:                  true,
-			ForceBuild:            true,
-			ForceDockerless:       true,
-			ExtraDevContainerPath: "/extra.json",
-		},
-		NoBuild:       true,
-		RegistryCache: "registry.example.com/cache",
+		Pull:                  true,
+		ForceBuild:            true,
+		ForceDockerless:       true,
+		ExtraDevContainerPath: "/extra.json",
+		NoBuild:               true,
+		RegistryCache:         "registry.example.com/cache",
 	}
 
 	got := up.toBuildOptions()

@@ -48,9 +48,7 @@ func (s *SubstituteTestSuite) SetupTest() {
 
 func (s *SubstituteTestSuite) TestSubstitute_WithoutInitEnv() {
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{
-			Image: "${localEnv:HOME}",
-		},
+		Image: "${localEnv:HOME}",
 	}
 	options := provider2.CLIOptions{}
 
@@ -65,9 +63,7 @@ func (s *SubstituteTestSuite) TestSubstitute_WithoutInitEnv() {
 
 func (s *SubstituteTestSuite) TestSubstitute_WithInitEnv() {
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{
-			Image: "${localEnv:CUSTOM_VAR}",
-		},
+		Image: "${localEnv:CUSTOM_VAR}",
 	}
 	options := provider2.CLIOptions{
 		InitEnv: []string{"CUSTOM_VAR=custom_value"},
@@ -86,9 +82,7 @@ func (s *SubstituteTestSuite) TestSubstitute_InitEnvOverridesSystemEnv() {
 	s.T().Setenv("TEST_VAR", "system_value")
 
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{
-			Image: "${localEnv:TEST_VAR}",
-		},
+		Image: "${localEnv:TEST_VAR}",
 	}
 	options := provider2.CLIOptions{
 		InitEnv: []string{"TEST_VAR=override_value"},
@@ -103,9 +97,7 @@ func (s *SubstituteTestSuite) TestSubstitute_InitEnvOverridesSystemEnv() {
 
 func (s *SubstituteTestSuite) TestSubstitute_MultipleInitEnvVars() {
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{
-			Image: "${localEnv:REGISTRY}/${localEnv:IMAGE}:${localEnv:TAG}",
-		},
+		Image: "${localEnv:REGISTRY}/${localEnv:IMAGE}:${localEnv:TAG}",
 	}
 	options := provider2.CLIOptions{
 		InitEnv: []string{
@@ -126,9 +118,7 @@ func (s *SubstituteTestSuite) TestSubstitute_MultipleInitEnvVars() {
 
 func (s *SubstituteTestSuite) TestSubstitute_EmptyInitEnv() {
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{
-			Image: alpineLatest,
-		},
+		Image: alpineLatest,
 	}
 	options := provider2.CLIOptions{
 		InitEnv: []string{},
@@ -142,13 +132,9 @@ func (s *SubstituteTestSuite) TestSubstitute_EmptyInitEnv() {
 
 func (s *SubstituteTestSuite) TestSubstitute_InitEnvInRemoteEnv() {
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{
-			Image: alpineLatest,
-		},
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			RemoteEnv: map[string]*string{
-				"MY_VAR": ptr("${localEnv:CUSTOM_VAR}"),
-			},
+		Image: alpineLatest,
+		RemoteEnv: map[string]*string{
+			"MY_VAR": ptr("${localEnv:CUSTOM_VAR}"),
 		},
 	}
 	options := provider2.CLIOptions{
@@ -165,9 +151,7 @@ func (s *SubstituteTestSuite) TestSubstitute_InitEnvInRemoteEnv() {
 
 func (s *SubstituteTestSuite) TestSubstitute_MissingVariable() {
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{
-			Image: "${localEnv:NONEXISTENT}",
-		},
+		Image: "${localEnv:NONEXISTENT}",
 	}
 	options := provider2.CLIOptions{}
 
@@ -180,7 +164,7 @@ func (s *SubstituteTestSuite) TestSubstitute_MissingVariable() {
 
 func (s *SubstituteTestSuite) TestSubstitute_AdditionalFeatures() {
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{Image: alpineLatest},
+		Image: alpineLatest,
 	}
 	options := provider2.CLIOptions{
 		AdditionalFeatures: `{"ghcr.io/devcontainers/features/git:1": {}}`,
@@ -194,11 +178,9 @@ func (s *SubstituteTestSuite) TestSubstitute_AdditionalFeatures() {
 
 func (s *SubstituteTestSuite) TestSubstitute_AdditionalFeaturesMergesWithExisting() {
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{Image: alpineLatest},
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			Features: map[string]any{
-				"ghcr.io/devcontainers/features/node:1": map[string]any{"version": "20"},
-			},
+		Image: alpineLatest,
+		Features: map[string]any{
+			"ghcr.io/devcontainers/features/node:1": map[string]any{"version": "20"},
 		},
 	}
 	options := provider2.CLIOptions{
@@ -215,11 +197,9 @@ func (s *SubstituteTestSuite) TestSubstitute_AdditionalFeaturesMergesWithExistin
 
 func (s *SubstituteTestSuite) TestSubstitute_AdditionalFeaturesOverridesExisting() {
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{Image: alpineLatest},
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			Features: map[string]any{
-				"ghcr.io/devcontainers/features/node:1": map[string]any{"version": "18"},
-			},
+		Image: alpineLatest,
+		Features: map[string]any{
+			"ghcr.io/devcontainers/features/node:1": map[string]any{"version": "18"},
 		},
 	}
 	options := provider2.CLIOptions{
@@ -237,7 +217,7 @@ func (s *SubstituteTestSuite) TestSubstitute_AdditionalFeaturesOverridesExisting
 
 func (s *SubstituteTestSuite) TestSubstitute_AdditionalFeaturesInvalidJSON() {
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{Image: alpineLatest},
+		Image: alpineLatest,
 	}
 	options := provider2.CLIOptions{
 		AdditionalFeatures: `{invalid json`,
@@ -251,7 +231,7 @@ func (s *SubstituteTestSuite) TestSubstitute_AdditionalFeaturesInvalidJSON() {
 
 func (s *SubstituteTestSuite) TestSubstitute_AdditionalFeaturesEmpty() {
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{Image: alpineLatest},
+		Image: alpineLatest,
 	}
 	options := provider2.CLIOptions{
 		AdditionalFeatures: "",
@@ -266,7 +246,7 @@ func (s *SubstituteTestSuite) TestSubstitute_AdditionalFeaturesEmpty() {
 func (s *SubstituteTestSuite) TestSubstitute_WorkspaceMountConsistencyApplied() {
 	const testVal = "delegated"
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{Image: alpineLatest},
+		Image: alpineLatest,
 	}
 	options := provider2.CLIOptions{
 		WorkspaceMountConsistency: testVal,
@@ -281,10 +261,8 @@ func (s *SubstituteTestSuite) TestSubstitute_WorkspaceMountConsistencyApplied() 
 func (s *SubstituteTestSuite) TestSubstitute_WorkspaceMountConsistencyReplacesExisting() {
 	const testVal = "delegated"
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{Image: alpineLatest},
-		NonComposeBase: config.NonComposeBase{
-			WorkspaceMount: ptr("type=bind,source=/src,target=/ws,consistency='consistent'"),
-		},
+		Image:          alpineLatest,
+		WorkspaceMount: ptr("type=bind,source=/src,target=/ws,consistency='consistent'"),
 	}
 	options := provider2.CLIOptions{
 		WorkspaceMountConsistency: testVal,
@@ -299,7 +277,7 @@ func (s *SubstituteTestSuite) TestSubstitute_WorkspaceMountConsistencyReplacesEx
 
 func (s *SubstituteTestSuite) TestSubstitute_WorkspaceMountConsistencyEmpty() {
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{Image: alpineLatest},
+		Image: alpineLatest,
 	}
 	options := provider2.CLIOptions{
 		WorkspaceMountConsistency: "",
@@ -313,7 +291,7 @@ func (s *SubstituteTestSuite) TestSubstitute_WorkspaceMountConsistencyEmpty() {
 
 func (s *SubstituteTestSuite) TestSubstitute_CLIMountsAppended() {
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{Image: alpineLatest},
+		Image: alpineLatest,
 	}
 	options := provider2.CLIOptions{
 		Mounts: []string{
@@ -336,11 +314,9 @@ func (s *SubstituteTestSuite) TestSubstitute_CLIMountsAppended() {
 
 func (s *SubstituteTestSuite) TestSubstitute_CLIMountsMergedWithExisting() {
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{Image: alpineLatest},
-		NonComposeBase: config.NonComposeBase{
-			Mounts: []*config.Mount{
-				{Type: "bind", Source: "/existing", Target: "/existing-target"},
-			},
+		Image: alpineLatest,
+		Mounts: []*config.Mount{
+			{Type: "bind", Source: "/existing", Target: "/existing-target"},
 		},
 	}
 	options := provider2.CLIOptions{
@@ -359,11 +335,9 @@ func (s *SubstituteTestSuite) TestSubstitute_CLIMountsMergedWithExisting() {
 
 func (s *SubstituteTestSuite) TestSubstitute_CLIMountsEmpty() {
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{Image: alpineLatest},
-		NonComposeBase: config.NonComposeBase{
-			Mounts: []*config.Mount{
-				{Type: "bind", Source: "/existing", Target: "/existing-target"},
-			},
+		Image: alpineLatest,
+		Mounts: []*config.Mount{
+			{Type: "bind", Source: "/existing", Target: "/existing-target"},
 		},
 	}
 	options := provider2.CLIOptions{}
@@ -379,14 +353,12 @@ func (s *SubstituteTestSuite) TestSubstitute_LocalEnvInMountSource() {
 	s.T().Setenv("HOME", "/home/test")
 
 	rawConfig := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{Image: alpineLatest},
-		NonComposeBase: config.NonComposeBase{
-			Mounts: []*config.Mount{
-				{
-					Type:   mountTypeBind,
-					Source: "${localEnv:HOME}/.cache/example",
-					Target: "/cache/example",
-				},
+		Image: alpineLatest,
+		Mounts: []*config.Mount{
+			{
+				Type:   mountTypeBind,
+				Source: "${localEnv:HOME}/.cache/example",
+				Target: "/cache/example",
 			},
 		},
 	}
@@ -421,36 +393,30 @@ func TestWorkspaceMountFolderWarning(t *testing.T) {
 		{
 			name: "both set",
 			conf: &config.DevContainerConfig{
-				DevContainerConfigBase: config.DevContainerConfigBase{
-					WorkspaceFolder: testWorkspaceFolder,
-				},
-				NonComposeBase: config.NonComposeBase{WorkspaceMount: new("source=v")},
+				WorkspaceFolder: testWorkspaceFolder,
+				WorkspaceMount:  new("source=v"),
 			},
 			wantMsg: false,
 		},
 		{
 			name: "mount without folder",
 			conf: &config.DevContainerConfig{
-				NonComposeBase: config.NonComposeBase{WorkspaceMount: new("source=v")},
+				WorkspaceMount: new("source=v"),
 			},
 			wantMsg: true,
 		},
 		{
 			name: "folder without mount",
 			conf: &config.DevContainerConfig{
-				DevContainerConfigBase: config.DevContainerConfigBase{
-					WorkspaceFolder: testWorkspaceFolder,
-				},
+				WorkspaceFolder: testWorkspaceFolder,
 			},
 			wantMsg: true,
 		},
 		{
 			name: "empty-string mount satisfies the pairing",
 			conf: &config.DevContainerConfig{
-				DevContainerConfigBase: config.DevContainerConfigBase{
-					WorkspaceFolder: testWorkspaceFolder,
-				},
-				NonComposeBase: config.NonComposeBase{WorkspaceMount: new("")},
+				WorkspaceFolder: testWorkspaceFolder,
+				WorkspaceMount:  new(""),
 			},
 			wantMsg: false,
 		},
@@ -952,7 +918,7 @@ func TestGetRawConfig_EmbeddedConfigWinsOverPersistedPath(t *testing.T) {
 	seedNamedProfiles(t, folder, testDevContainerProfile)
 	r := newRunnerAt(folder)
 	r.workspaceConfig.Workspace.DevContainerConfig = &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{Image: testEmbeddedImage},
+		Image: testEmbeddedImage,
 	}
 	r.workspaceConfig.Workspace.DevContainerPath =
 		".devcontainer/" + testDevContainerProfile + "/devcontainer.json"
@@ -974,7 +940,7 @@ func TestGetRawConfig_EmbeddedConfigWinsOverPersistedID(t *testing.T) {
 	seedNamedProfiles(t, folder, testDevContainerProfile)
 	r := newRunnerAt(folder)
 	r.workspaceConfig.Workspace.DevContainerConfig = &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{Image: testEmbeddedImage},
+		Image: testEmbeddedImage,
 	}
 	r.workspaceConfig.Workspace.DevContainerID = testDevContainerProfile
 
@@ -1031,7 +997,7 @@ func TestGetRawConfig_EmbeddedConfigWinsOverLastPathFallback(t *testing.T) {
 	seedNamedProfiles(t, folder, testDevContainerProfile)
 	r := newRunnerAt(folder)
 	r.workspaceConfig.Workspace.DevContainerConfig = &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{Image: testEmbeddedImage},
+		Image: testEmbeddedImage,
 	}
 	r.workspaceConfig.LastDevContainerConfig = &config.DevContainerConfigWithPath{
 		Path: ".devcontainer/" + testDevContainerProfile + "/devcontainer.json",

@@ -361,9 +361,7 @@ func TestDefaultEntrypointSingleLine(t *testing.T) {
 
 func TestGetStartScriptSingleLine(t *testing.T) {
 	merged := &config.MergedDevContainerConfig{
-		UpdatedConfigProperties: config.UpdatedConfigProperties{
-			Entrypoints: []string{"echo setup"},
-		},
+		Entrypoints: []string{"echo setup"},
 	}
 	got := GetStartScript(merged)
 	if strings.Contains(got, "\n") {
@@ -379,9 +377,7 @@ func TestGetStartScriptSingleLine(t *testing.T) {
 
 func TestGetStartScriptPreservesStatementOrder(t *testing.T) {
 	merged := &config.MergedDevContainerConfig{
-		UpdatedConfigProperties: config.UpdatedConfigProperties{
-			Entrypoints: []string{"first-entrypoint", "second-entrypoint"},
-		},
+		Entrypoints: []string{"first-entrypoint", "second-entrypoint"},
 	}
 	got := GetStartScript(merged)
 	wantOrder := []string{

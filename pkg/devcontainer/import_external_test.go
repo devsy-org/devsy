@@ -165,7 +165,7 @@ func TestSaveSynthesizedConfig_AddsGitExclude(t *testing.T) {
 	r := &runner{localWorkspaceFolder: ws}
 
 	_, err := r.saveSynthesizedConfig(&config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{Image: alpine},
+		Image: alpine,
 	})
 	require.NoError(t, err)
 

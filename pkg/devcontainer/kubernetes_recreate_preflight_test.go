@@ -187,16 +187,14 @@ func newKubeRecreateAPI() *kubeRecreateAPI {
 	return &kubeRecreateAPI{
 		podPath: "/api/v1/namespaces/" + kubeRecreateNamespace + "/pods/" + name,
 		pod: &corev1.Pod{
-			TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Pod"},
-			ObjectMeta: metav1.ObjectMeta{
-				Name:            name,
-				Namespace:       kubeRecreateNamespace,
-				UID:             "existing-pod",
-				ResourceVersion: "7",
-				Labels: map[string]string{
-					kubernetesdriver.DevsyCreatedLabel:      stringTrue,
-					kubernetesdriver.DevsyWorkspaceUIDLabel: kubeRecreateUID,
-				},
+			APIVersion: "v1", Kind: "Pod",
+			Name:            name,
+			Namespace:       kubeRecreateNamespace,
+			UID:             "existing-pod",
+			ResourceVersion: "7",
+			Labels: map[string]string{
+				kubernetesdriver.DevsyCreatedLabel:      stringTrue,
+				kubernetesdriver.DevsyWorkspaceUIDLabel: kubeRecreateUID,
 			},
 			Spec: corev1.PodSpec{
 				Containers: []corev1.Container{
@@ -231,11 +229,9 @@ func (s *kubeRecreateAPI) servePod(w http.ResponseWriter, r *http.Request) {
 		}
 		s.pod = nil
 		s.writeObject(w, http.StatusOK, &metav1.Status{
-			TypeMeta: metav1.TypeMeta{
-				APIVersion: "v1",
-				Kind:       "Status",
-			},
-			Status: metav1.StatusSuccess,
+			APIVersion: "v1",
+			Kind:       "Status",
+			Status:     metav1.StatusSuccess,
 		})
 	default:
 		s.writeStatus(w, http.StatusMethodNotAllowed, metav1.StatusReasonMethodNotAllowed)
@@ -276,8 +272,8 @@ func (s *kubeRecreateAPI) writeStatus(
 	reason metav1.StatusReason,
 ) {
 	s.writeObject(w, code, &metav1.Status{
-		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Status"},
-		Status:   metav1.StatusFailure, Reason: reason, Code: code,
+		APIVersion: "v1", Kind: "Status",
+		Status: metav1.StatusFailure, Reason: reason, Code: code,
 	})
 }
 
