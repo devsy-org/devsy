@@ -4,15 +4,87 @@ package up
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 const (
 	runtimeEndpointPath = "/provider/runtime"
 	agentEndpointPath   = "/agent/devsy-linux-amd64"
 )
+
+func TestRemoteAgentContainerPreflight(t *testing.T) {
+	t.Run("ready", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		dockerPath := fakeRemoteAgentDocker(t)
+		args := remoteAgentContainerArgs("fixture", "/bundle", dockerPath, "/devsy")
+		if err := runRemoteAgentContainerPreflight(ctx, dockerPath, "fixture", args); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("init never gets ready", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		dockerPath := fakeRemoteAgentDocker(t)
+		args := remoteAgentContainerArgs("fixture", "/bundle", dockerPath, "/devsy")
+		args[len(args)-1] = "exec sleep 300"
+		err := runRemoteAgentContainerPreflight(ctx, dockerPath, "fixture", args)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("expected the readiness deadline, got %v", err)
+		}
+		for _, want := range []string{
+			"docker run duration=",
+			`last readiness probe: exit status 1; output: "sentinel missing"`,
+			"container state: status=running exit_code=0 oom_killed=false",
+			"container logs (last 200 lines):\ninit is stalled",
+		} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("missing %q in preflight error: %v", want, err)
+			}
+		}
+	})
+}
+
+func fakeRemoteAgentDocker(t *testing.T) string {
+	t.Helper()
+	const script = `#!/bin/sh
+case "$1" in
+run)
+  for arg do init=$arg; done
+  printf '%s' "$init" > "$0.state"
+  ;;
+exec)
+  if [ "$(cat "$0.state")" = "exec sleep 300" ]; then
+    printf 'sentinel missing\n' >&2
+    exit 1
+  fi
+  ;;
+inspect)
+  [ "$2" = "--format" ] || exit 2
+  printf 'status=running exit_code=0 oom_killed=false\n'
+  ;;
+logs)
+  [ "$2" = "--tail=200" ] && [ "$3" = "--timestamps" ] || exit 2
+  printf 'init is stalled\n'
+  ;;
+*)
+  exit 2
+  ;;
+esac`
+	dockerPath := filepath.Join(t.TempDir(), "docker")
+	if err := os.WriteFile(dockerPath, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dockerPath
+}
 
 func TestRemoteAgentArtifactBaseURLUsesListenerPort(t *testing.T) {
 	for _, address := range []string{"0.0.0.0:35437", "[::]:35437", "127.0.0.1:35437", "[::1]:35437"} {
