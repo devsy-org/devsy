@@ -83,9 +83,10 @@ func runProviderWithCancellationUsingPublisher(
 	if parent.Err() != nil {
 		return context.Cause(parent)
 	}
-	completed := make(chan error, 1)
+	completed := &providerCommandResult{done: make(chan struct{})}
 	go func() {
-		completed <- runCommandExecution(execution, opts)
+		completed.err = runCommandExecution(execution, opts)
+		close(completed.done)
 	}()
 	return waitForProviderCancellation(
 		parent,
@@ -144,9 +145,15 @@ type providerShellInvocation struct {
 
 type providerExecution struct {
 	cancel    context.CancelCauseFunc
-	completed <-chan error
+	completed *providerCommandResult
 	shell     *providerShellInvocation
 	timing    providerCancelTiming
+}
+
+// Closing done publishes err. Once canceled, the cause and force acknowledgement determine the outcome.
+type providerCommandResult struct {
+	done chan struct{}
+	err  error
 }
 
 func waitForProviderCancellation(
@@ -156,10 +163,11 @@ func waitForProviderCancellation(
 	process providerExecution,
 ) error {
 	select {
-	case result := <-process.completed:
+	case <-process.completed.done:
 		if parent.Err() != nil {
 			return providerCancellationCompletion(context.Cause(parent), process)
 		}
+		result := process.completed.err
 		if process.shell != nil {
 			return errors.Join(result, providerForceCompletionStatus(process))
 		}
@@ -182,7 +190,7 @@ func waitForProviderGrace(cause error, process providerExecution) error {
 	timer := time.NewTimer(process.timing.graceOrDefault())
 	defer timer.Stop()
 	select {
-	case <-process.completed:
+	case <-process.completed.done:
 		return providerCancellationCompletion(cause, process)
 	case <-timer.C:
 	}
@@ -202,7 +210,7 @@ func forceProviderExecution(cause error, process providerExecution) error {
 		return nil
 	}
 	select {
-	case <-process.completed:
+	case <-process.completed.done:
 		return providerForceCompletionStatus(process)
 	default:
 	}
@@ -220,7 +228,7 @@ func waitForProviderForceAck(cause error, process providerExecution) error {
 	defer ticker.Stop()
 	for {
 		select {
-		case <-process.completed:
+		case <-process.completed.done:
 			return providerForceCompletionStatus(process)
 		case <-ticker.C:
 			acknowledged, err := providerForceAcknowledged(process.shell)
@@ -263,7 +271,7 @@ func finishProviderForceAtDeadline(cause error, process providerExecution) error
 
 func stopProviderExecution(cause error, process providerExecution) {
 	process.cancel(cause)
-	<-process.completed
+	<-process.completed.done
 }
 
 func writeProviderScript(dir, script string) (retErr error) {
