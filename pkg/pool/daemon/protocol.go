@@ -50,7 +50,7 @@ func readRequest(reader *bufio.Reader) (request, error) {
 
 func (r request) validateEnv() error {
 	for name := range r.Agent.Env {
-		if strings.ContainsAny(name, "=\x00") || strings.ContainsFunc(name, unicode.IsSpace) {
+		if !validEnvName(name) {
 			return errEnv
 		}
 		if reservedEnv(name) {
@@ -58,6 +58,15 @@ func (r request) validateEnv() error {
 		}
 	}
 	return nil
+}
+
+func validEnvName(name string) bool {
+	if name == "" || strings.Contains(name, "=") {
+		return false
+	}
+	return !strings.ContainsFunc(name, func(r rune) bool {
+		return r < 0x20 || r == 0x7f || unicode.IsSpace(r)
+	})
 }
 
 func reservedEnv(name string) bool {
