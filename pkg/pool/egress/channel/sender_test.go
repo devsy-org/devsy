@@ -148,20 +148,47 @@ func (s *SenderSuite) TestOneSendToAnUnreachablePoolMakesItUnhealthy() {
 	s.Equal(SenderStats{Dropped: 1}, sender.Stats())
 }
 
+// logBuffer is a log sink that the sender's goroutines and the test can both use.
+type logBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 func (s *SenderSuite) TestAStaleConnectionIsReplacedAndTheLineIsResent() {
 	path := filepath.Join(s.dir, "a.sock")
 	first := startServer(s.T(), path)
-	sender := s.runSender(path)
+	logs := &logBuffer{}
+	sender := s.newSender(path)
+	sender.cfg.Logger = slog.New(slog.NewTextHandler(logs, nil))
+	s.startSender(sender)
 	s.waitHealthy(sender, true)
+	// Healthy is set when the connection is installed, before the ready line is
+	// written. If the pool's drain closes the connection before that write, the
+	// sender turns unhealthy and drops a decision until Run redials.
+	s.waitForSignal(first.server.Ready(), "the first pool never saw ready")
 	first.stop()
 	second := startServer(s.T(), path)
 
 	sender.Denied(senderDeny)
-	s.Eventually(func() bool {
+	received := s.Eventually(func() bool {
 		d, _ := second.sink.counts()
 		return d == 1
 	}, waitFor, waitTick, "the new pool receives the line")
-	s.Equal(SenderStats{Sent: 1}, sender.Stats())
+	if !s.Equal(SenderStats{Sent: 1}, sender.Stats()) || !received {
+		s.T().Logf("sender log:\n%s", logs.String())
+	}
 	s.True(sender.Healthy())
 	select {
 	case <-second.server.Ready():
@@ -560,6 +587,11 @@ func (s *SenderSuite) newSender(path string) *Sender {
 
 func (s *SenderSuite) runSender(path string) *Sender {
 	sender := s.newSender(path)
+	s.startSender(sender)
+	return sender
+}
+
+func (s *SenderSuite) startSender(sender *Sender) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- sender.Run(ctx) }()
@@ -567,7 +599,6 @@ func (s *SenderSuite) runSender(path string) *Sender {
 		cancel()
 		<-done
 	})
-	return sender
 }
 
 func (s *SenderSuite) waitHealthy(sender *Sender, want bool) {
