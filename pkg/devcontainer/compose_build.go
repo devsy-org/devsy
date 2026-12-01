@@ -85,29 +85,12 @@ func (r *runner) prepareComposeDockerfileBuildInfo(
 	// Determine build target. If a multi stage build is used, ensure it is
 	// valid and modify the Dockerfile if necessary.
 	originalTarget := composeService.Build.Target
-	var dockerfileContents string
-	var buildTarget string
-	if originalTarget != "" {
-		buildTarget = originalTarget
-		// Preserve the Dockerfile contents so a build-backed service with an
-		// explicit target is not later misclassified as image-based.
-		dockerfileContents = string(originalDockerfile)
-	} else {
-		lastStageName, modifiedDockerfile, stageErr := dockerfile.EnsureFinalStageName(
-			string(originalDockerfile),
-			config.DockerfileDefaultTarget,
-		)
-		if stageErr != nil {
-			return composeBuildInfo{}, stageErr
-		}
-
-		buildTarget = lastStageName
-		// Override Dockerfile if it was modified, otherwise use the original
-		if modifiedDockerfile != "" {
-			dockerfileContents = modifiedDockerfile
-		} else {
-			dockerfileContents = string(originalDockerfile)
-		}
+	buildTarget, dockerfileContents, err := resolveComposeBuildTarget(
+		originalTarget,
+		originalDockerfile,
+	)
+	if err != nil {
+		return composeBuildInfo{}, err
 	}
 
 	imageBuildInfo, err := r.getImageBuildInfoFromDockerfile(
@@ -130,6 +113,29 @@ func (r *runner) prepareComposeDockerfileBuildInfo(
 		dockerfileContents: dockerfileContents,
 		buildTarget:        buildTarget,
 	}, nil
+}
+
+func resolveComposeBuildTarget(
+	originalTarget string,
+	originalDockerfile []byte,
+) (buildTarget, dockerfileContents string, err error) {
+	if originalTarget != "" {
+		// Preserve the Dockerfile so a build-backed service is not misclassified as image-based.
+		return originalTarget, string(originalDockerfile), nil
+	}
+
+	contents := string(originalDockerfile)
+	lastStageName, modifiedDockerfile, err := dockerfile.EnsureFinalStageName(
+		contents,
+		config.DockerfileDefaultTarget,
+	)
+	if err != nil {
+		return "", "", err
+	}
+	if modifiedDockerfile != "" {
+		return lastStageName, modifiedDockerfile, nil
+	}
+	return lastStageName, contents, nil
 }
 
 // This extends the build information for docker compose containers.
