@@ -248,6 +248,19 @@ jobs:
         with:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
 
+      - name: Install prek hooks
+        run: |
+          for attempt in 1 2 3; do
+            if prek prepare-hooks --skip golangci-lint; then
+              exit 0
+            fi
+            echo "::warning::prek prepare-hooks failed (attempt $attempt of 3)"
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 3))
+            fi
+          done
+          exit 1
+
       - run: SKIP=golangci-lint prek run --all-files
 
   # Left out of ci-success needs until it has run for a week without false positives.
