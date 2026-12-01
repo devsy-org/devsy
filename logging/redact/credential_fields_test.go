@@ -318,15 +318,12 @@ func TestChainsOfEmptyCredentialHeadersInsideFoldsStayLinear(t *testing.T) {
 		"Authorization: a\n  Authorization:\nBearer b\n  ",
 		"X-Api-Key:\n  Cookie:\n  Cookie:\nBearer z\n",
 	} {
-		input := strings.Repeat(unit, (1<<20)/len(unit))
-		start := time.Now()
-		got := r.RedactDiagnostic(input)
-		if elapsed := time.Since(start); elapsed > 10*time.Second {
-			t.Errorf("%q took %v", unit, elapsed)
-		}
+		shape := diagnosticFoldShape{unit: unit}
+		got := r.RedactDiagnostic(shape.input(1 << 20))
 		if strings.Contains(got, "Bearer") {
 			t.Errorf("%q left a Bearer value in the output", unit)
 		}
+		assertDiagnosticFoldGrowth(t, r.RedactDiagnostic, shape)
 	}
 }
 
@@ -369,15 +366,60 @@ func TestQuotedMembersWithValuesOnTheNextLineAreMaskedInDiagnostics(t *testing.T
 func TestLongFinalContinuationAfterEnclosedMembersStaysLinear(t *testing.T) {
 	r := New(Options{})
 	for _, unit := range []string{`"Cookie":"x" `, "Cookie: x ", "Cookie:\n  "} {
-		body := strings.Repeat(unit, (1<<20)/len(unit))
-		input := "Authorization:\n  " + body + "Cookie:\nBearer " + canary + "\n"
-		start := time.Now()
-		got := r.RedactDiagnostic(input)
-		if elapsed := time.Since(start); elapsed > 10*time.Second {
-			t.Errorf("%q took %v", unit, elapsed)
+		shape := diagnosticFoldShape{
+			prefix: "Authorization:\n  ",
+			unit:   unit,
+			suffix: "Cookie:\nBearer " + canary + "\n",
 		}
-		assertNoCanary(t, unit, got)
+		assertNoCanary(t, unit, r.RedactDiagnostic(shape.input(1<<20)))
+		assertDiagnosticFoldGrowth(t, r.RedactDiagnostic, shape)
 	}
+}
+
+type diagnosticFoldShape struct {
+	prefix, unit, suffix string
+}
+
+func (s diagnosticFoldShape) input(size int) string {
+	return s.withRepeats(size / len(s.unit))
+}
+
+func (s diagnosticFoldShape) withRepeats(repeats int) string {
+	return s.prefix + strings.Repeat(s.unit, repeats) + s.suffix
+}
+
+func assertDiagnosticFoldGrowth(
+	t *testing.T,
+	redact func(string) string,
+	shape diagnosticFoldShape,
+) {
+	t.Helper()
+	const maxGrowth = 6
+	repeats := (32 << 10) / len(shape.unit)
+	short, long := shape.withRepeats(repeats), shape.withRepeats(4*repeats)
+	var ratios [5]float64
+	for i := range ratios {
+		var shortTime, longTime time.Duration
+		// Alternate the order to reduce bias from warm-up or changing runner load.
+		if i%2 == 0 {
+			shortTime, longTime = timeRedaction(redact, short), timeRedaction(redact, long)
+		} else {
+			longTime, shortTime = timeRedaction(redact, long), timeRedaction(redact, short)
+		}
+		ratios[i] = float64(longTime) / float64(shortTime)
+	}
+	slices.Sort(ratios[:])
+	median := ratios[len(ratios)/2]
+	t.Logf("%q: median %.2fx time for 4x repeated data", shape.unit, median)
+	if median > maxGrowth {
+		t.Errorf("%q: median time grew %.2fx, want at most %dx", shape.unit, median, maxGrowth)
+	}
+}
+
+func timeRedaction(redact func(string) string, input string) time.Duration {
+	start := time.Now()
+	redact(input)
+	return time.Since(start)
 }
 
 func TestEmptyQuotedMemberFoldsItsIndentedLinesInDiagnostics(t *testing.T) {
