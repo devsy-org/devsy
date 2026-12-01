@@ -119,15 +119,14 @@ func closeAllListeners(m map[string]net.Listener) {
 }
 
 func parseInheritedListenerEntry(entry string) (string, net.Listener, error) {
-	eqIdx := strings.LastIndex(entry, "=")
-	if eqIdx < 0 {
+	hostAddr, fdText, found := strings.CutLast(entry, "=")
+	if !found {
 		return "", nil, fmt.Errorf("invalid --inherit-listener %q (expected host:port=fd)", entry)
 	}
-	hostAddr := entry[:eqIdx]
 	if hostAddr == "" {
 		return "", nil, fmt.Errorf("invalid --inherit-listener %q (empty host:port)", entry)
 	}
-	fd, err := strconv.Atoi(entry[eqIdx+1:])
+	fd, err := strconv.Atoi(fdText)
 	if err != nil {
 		return "", nil, fmt.Errorf("invalid fd in --inherit-listener %q: %w", entry, err)
 	}
