@@ -153,7 +153,9 @@ func (d *Daemon) handler(conn net.Conn, dialFunc dialFunc) {
 		_, err := io.Copy(conn, backendConn)
 		errChan <- err
 	}()
-	<-errChan
+	if err := <-errChan; err != nil && !errors.Is(err, net.ErrClosed) {
+		log.Debugf("Proxy connection copy failed: %v", err)
+	}
 }
 
 func (d *Daemon) watchNetmap(ctx context.Context) error {

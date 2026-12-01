@@ -83,11 +83,13 @@ func execWithStartupWatchdog(
 	defer cancel()
 
 	active := &atomic.Bool{}
-	execDone := make(chan error, 1)
+	execDone := make(chan struct{})
+	var execErr error
 	go func() {
 		req.Stdout = &startupActivityWriter{w: req.Stdout, active: active}
 		req.Stderr = &startupActivityWriter{w: req.Stderr, active: active}
-		execDone <- exec(watchCtx, req)
+		execErr = exec(watchCtx, req)
+		close(execDone)
 	}()
 
 	timer := time.NewTimer(opts.Timeout)
@@ -96,8 +98,8 @@ func execWithStartupWatchdog(
 
 	for {
 		select {
-		case err := <-execDone:
-			return err
+		case <-execDone:
+			return execErr
 		case <-ctx.Done():
 			cancel()
 			return ctx.Err()
@@ -116,7 +118,7 @@ func execWithStartupWatchdog(
 
 func stopExecAfterStartupSilence(
 	cancel context.CancelFunc,
-	execDone <-chan error,
+	execDone <-chan struct{},
 	opts ExecStartupWatchdogOptions,
 ) {
 	cancel()
