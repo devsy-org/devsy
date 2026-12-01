@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +27,10 @@ const (
 	metadataHost  = "169.254.169.254"
 	verbExec      = "exec"
 )
+
+// IPv6 literals the workspace must never reach. The mapped form hides the
+// metadata address behind an IPv6 spelling.
+var blockedIPv6Hosts = []string{"fd00:ec2::254", "::ffff:" + metadataHost}
 
 type realBlockWorkspace struct {
 	h    *realDocker
@@ -87,6 +92,15 @@ type blockTarget struct {
 	reason egress.Reason
 }
 
+// urlHost brackets an IPv6 literal for use in a URL. The proxy records the
+// literal without brackets.
+func (t blockTarget) urlHost() string {
+	if strings.Contains(t.host, ":") {
+		return "[" + t.host + "]"
+	}
+	return t.host
+}
+
 // The proxy never records an internal name. It refuses the request as bad and
 // redacts the address, so the name is absent from the event and the audit.
 func (t blockTarget) redacted() bool { return t.reason == egress.BadRequest }
@@ -116,7 +130,7 @@ func (w realBlockWorkspace) assertHostBoundary(t *testing.T, control realBlockWo
 
 func (w realBlockWorkspace) assertDirectBlock(t *testing.T, target blockTarget, hostIP netip.Addr) {
 	t.Helper()
-	_, err := w.directHTTP(t, target.host, target.port)
+	_, err := w.directHTTP(t, target.urlHost(), target.port)
 	require.Error(t, err)
 	require.Regexp(t, `curl: \((7|28)\)`, err.Error(), target.host)
 	require.ErrorContains(t, err, "connected=0", target.host)
@@ -128,7 +142,7 @@ func (w realBlockWorkspace) assertDirectBlock(t *testing.T, target blockTarget, 
 func (w realBlockWorkspace) assertProxyBlock(t *testing.T, ev *realEvents, target blockTarget) {
 	t.Helper()
 	_, err := w.run(t, "curl", "-q", "--silent", "--show-error", "--insecure", "--max-time", "5",
-		"https://"+target.host+":"+strconv.Itoa(target.port)+"/")
+		"https://"+target.urlHost()+":"+strconv.Itoa(target.port)+"/")
 	require.ErrorContains(t, err, "CONNECT tunnel failed, response 403", target.host)
 	select {
 	case d := <-ev.denied:
@@ -151,6 +165,9 @@ func (w realBlockWorkspace) assertAddresses(t *testing.T, opts realBlockChecks) 
 		{metadataHost, 80, egress.IPLiteral},
 		{w.sessionGateway(t, opts.session), blockHostPort, egress.IPLiteral},
 		{blockHost, blockHostPort, egress.BadRequest},
+	}
+	for _, host := range blockedIPv6Hosts {
+		targets = append(targets, blockTarget{host, 80, egress.IPLiteral})
 	}
 	for _, target := range targets {
 		w.assertDirectBlock(t, target, opts.hostIP)
@@ -180,11 +197,19 @@ type realBlockChecks struct {
 func (w realBlockWorkspace) assertBlocks(t *testing.T, opts realBlockChecks) {
 	t.Helper()
 	t.Run("host_addresses", func(t *testing.T) { w.assertAddresses(t, opts) })
+	t.Run("ipv6_loopback", w.assertIPv6Loopback)
 	t.Run("direct_dns", w.assertDirectDNS)
 	t.Run(
 		"network_capabilities",
 		func(t *testing.T) { w.assertNetworkCapabilities(t, opts.control) },
 	)
+}
+
+// The proxy bypass list names ::1, so a loopback request never reaches the
+// proxy. Only the direct path applies.
+func (w realBlockWorkspace) assertIPv6Loopback(t *testing.T) {
+	t.Helper()
+	w.assertDirectBlock(t, blockTarget{"::1", blockHostPort, egress.IPLiteral}, netip.Addr{})
 }
 
 func (w realBlockWorkspace) assertDirectDNS(t *testing.T) {
