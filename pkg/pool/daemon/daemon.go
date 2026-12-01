@@ -17,6 +17,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/provider/docker"
 	"github.com/devsy-org/devsy/pkg/pool/session"
+	"github.com/devsy-org/devsy/pkg/pool/specbuild"
 )
 
 // ShutdownGrace is the time allowed for cooperative shutdown work.
@@ -30,9 +31,12 @@ type Backend interface {
 
 // Config supplies the validated pool and the root containing pool directories.
 type Config struct {
-	Pool            *poolconfig.Pool
-	Root            string
-	NewBackend      func(*session.Lock, *channel.Hub) Backend
+	Pool       *poolconfig.Pool
+	Root       string
+	NewBackend func(*session.Lock, *channel.Hub) Backend
+	// PrepareRun checks the workspace for the requested ref before admission.
+	PrepareRun func(context.Context, string) (specbuild.Built, error)
+	// SpawnSpec supplies unchecked specs for test fixtures only.
 	SpawnSpec       func(session.Session) provider.Spec
 	Handle          Handler
 	grace           time.Duration

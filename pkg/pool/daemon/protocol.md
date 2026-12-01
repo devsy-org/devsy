@@ -32,11 +32,11 @@ that outcome. A sweep finishes ending the session once the run owner is gone.
 
 | Error code | Meaning |
 | --- | --- |
-| `invalid_request` | Invalid or incomplete request or missing session. |
+| `invalid_request` | Invalid or incomplete request, missing session, or workspace configuration refused before admission. |
 | `unavailable` | Runs are not enabled in this build. No work is admitted. |
 | `pool_full` | Pool capacity or the run follower limit was reached. |
 | `enforcement_failed` | Workspace egress could not be enforced. |
 | `spawn_failed` | The pool could not complete the run. |
-| `spawn_timeout` | Workspace start deadline expired. The recorded end reason is `failed`. |
+| `spawn_timeout` | Workspace preparation or start deadline expired. If already admitted, the recorded end reason is `failed`. |
 | `shutting_down` | The pool is shutting down. |
 | `internal_error` | The server could not complete the request. |
