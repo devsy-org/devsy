@@ -157,3 +157,37 @@ func TestAcceptHandlerContext(t *testing.T) {
 		require.Empty(t, called)
 	})
 }
+
+func TestAcceptRefusesConnectionPastCap(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const cap = 64
+		ctx, cancel := context.WithCancel(t.Context())
+		steps := make(chan acceptStep, cap+1)
+		peers := make([]net.Conn, 0, cap+1)
+		for range cap + 1 {
+			conn, peer := net.Pipe()
+			defer func() { _ = peer.Close() }()
+			peers = append(peers, peer)
+			steps <- acceptStep{conn: conn}
+		}
+		entered := make(chan struct{}, cap+1)
+		release := make(chan struct{})
+		result := make(chan error, 1)
+		go func() {
+			result <- accept(ctx, scriptedListener{steps: steps, ticks: make(chan time.Time, cap+2)}, nil,
+				func(context.Context, net.Conn, *engine.Engine) {
+					entered <- struct{}{}
+					<-release
+				})
+		}()
+		synctest.Wait()
+		require.Len(t, entered, cap)
+		var b [1]byte
+		_, err := peers[cap].Read(b[:])
+		require.ErrorIs(t, err, io.EOF)
+		cancel()
+		close(steps)
+		close(release)
+		require.NoError(t, <-result)
+	})
+}

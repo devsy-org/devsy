@@ -89,7 +89,7 @@ func TestValidRequestEnvNames(t *testing.T) {
 }
 
 func TestInvalidEnvNameOverTheWire(t *testing.T) {
-	for _, wire := range []string{`""`, `"A\u0001B"`, `"A\u007fB"`, `"A=B"`, `"A\u0000B"`} {
+	for _, wire := range []string{`""`, `"A\u0001B"`, `"A\u007fB"`, `"A=B"`, `"A\u0000B"`, `"A\u0085B"`, `"A\u00e9B"`} {
 		_, err := parseRequest(
 			`{"v":1,"op":"run","agent":{"env":{` + wire + `:"v"}}}` + "\n",
 		)

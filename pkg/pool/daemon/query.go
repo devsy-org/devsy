@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 
 	"github.com/devsy-org/devsy/pkg/pool/session"
@@ -11,6 +12,8 @@ const (
 	opList         = "list"
 	maxListRecords = 1000
 	opStatus       = "status"
+
+	unavailableSession = "session is unavailable"
 )
 
 func (s socketAPI) query(req request) frame {
@@ -22,7 +25,7 @@ func (s socketAPI) query(req request) frame {
 	case opList:
 		sessions, err := s.store.List()
 		if err != nil {
-			return invalidFrame("session list is unavailable")
+			return internalFrame()
 		}
 		return listFrame(sessions)
 	default:
@@ -38,21 +41,33 @@ func listFrame(sessions []session.Session) frame {
 	}
 }
 
+var errStatusSelector = errors.New("status requires a session or request_id")
+
 func (s socketAPI) status(req request) frame {
-	var cur session.Session
-	var err error
+	cur, err := s.statusRecord(req)
 	switch {
-	case req.Session != "" && req.RequestID == "":
-		cur, err = s.store.Load(req.Session)
-	case req.RequestID != "" && req.Session == "":
-		cur, err = s.store.LookupKey(req.RequestID)
-	default:
-		return invalidFrame("status requires a session or request_id")
-	}
-	if err != nil {
-		return invalidFrame("session is unavailable")
+	case errors.Is(err, errStatusSelector):
+		return invalidFrame(err.Error())
+	case errors.Is(err, session.ErrNotFound), errors.Is(err, session.ErrInvalidKey):
+		return invalidFrame(unavailableSession)
+	case err != nil:
+		return internalFrame()
 	}
 	return frame{Type: opStatus, Record: &cur}
+}
+
+func (s socketAPI) statusRecord(req request) (session.Session, error) {
+	switch {
+	case req.Session != "" && req.RequestID == "":
+		if !session.ValidID(req.Session) {
+			return session.Session{}, session.ErrNotFound
+		}
+		return s.store.Load(req.Session)
+	case req.RequestID != "" && req.Session == "":
+		return s.store.LookupKey(req.RequestID)
+	default:
+		return session.Session{}, errStatusSelector
+	}
 }
 
 func compareListSessions(a, b session.Session) int {

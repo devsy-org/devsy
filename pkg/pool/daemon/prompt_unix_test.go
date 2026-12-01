@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,8 +29,8 @@ func TestPromptFile(t *testing.T) {
 	require.NoError(t, err)
 	for name, path := range map[string]string{
 		"relative": relative, "directory": root.Name(), "device": "/dev/null",
-		"tty":     "/dev/tty",
-		"missing": filepath.Join(root.Name(), "missing"), "symlink": filepath.Join(root.Name(), "link"),
+		"tty":       "/dev/tty",
+		missingName: filepath.Join(root.Name(), missingName), "symlink": filepath.Join(root.Name(), "link"),
 		"too large": filepath.Join(root.Name(), "large"),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -89,4 +90,17 @@ func TestPromptReadCapAndError(t *testing.T) {
 	require.Equal(t, 1, src.Len())
 	_, err = readPromptBytes(iotest.ErrReader(os.ErrPermission))
 	require.ErrorIs(t, err, errPrompt)
+}
+
+func TestPromptAcceptsExactlyTheSizeLimit(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, root.Close()) })
+	require.NoError(t, root.WriteFile("exact", make([]byte, maxPromptBytes), 0o600))
+	info, err := root.Stat("exact")
+	require.NoError(t, err)
+	require.True(t, validPromptFile(info, nil))
+	data, err := readPromptBytes(bytes.NewReader(make([]byte, maxPromptBytes)))
+	require.NoError(t, err)
+	require.Len(t, data, maxPromptBytes)
 }

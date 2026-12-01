@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -13,6 +14,8 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/session"
 	"github.com/stretchr/testify/require"
 )
+
+const missingName = "missing"
 
 func TestQueriesDoNotOpenPromptFile(t *testing.T) {
 	f := newFixture(t)
@@ -23,7 +26,7 @@ func TestQueriesDoNotOpenPromptFile(t *testing.T) {
 		{"ping", "pong"}, {opStatus, opStatus}, {opList, opList},
 	} {
 		raw, err := json.Marshal(request{
-			V: 1, Op: tc.op, Session: id, PromptFile: filepath.Join(t.TempDir(), "missing"),
+			V: 1, Op: tc.op, Session: id, PromptFile: filepath.Join(t.TempDir(), missingName),
 		})
 		require.NoError(t, err)
 		require.Equal(t, tc.frame, socketQuery(t, f, string(raw)).Type)
@@ -105,7 +108,7 @@ func TestSocketStatusByRequestIDIsReadOnly(t *testing.T) {
 	require.NoError(t, err)
 	api := socketAPI{store: st}
 	require.Equal(t, adm.Session.ID, api.query(request{Op: opStatus, RequestID: "known"}).Record.ID)
-	require.Equal(t, "error", api.query(request{Op: opStatus, RequestID: "missing"}).Type)
+	require.Equal(t, "error", api.query(request{Op: opStatus, RequestID: missingName}).Type)
 	got, err := st.List()
 	require.NoError(t, err)
 	require.Equal(t, []session.Session{adm.Session}, got)
@@ -130,6 +133,59 @@ func TestStatusRequiresExactlyOneSelector(t *testing.T) {
 			require.Equal(t, frameError, got.Type)
 			require.Equal(t, "invalid_request", got.Code)
 			require.Nil(t, got.Record)
+		})
+	}
+}
+
+func TestQueryStoreFailuresAreInternalErrors(t *testing.T) {
+	f := newFixture(t)
+	id := f.busyRecord(t)
+	lock, err := f.layout.Lock()
+	require.NoError(t, err)
+	st, err := session.OpenStore(f.layout.SessionsDir(), testPool, lock,
+		session.LimitsFrom(f.cfg.Pool.Spec.Capacity))
+	require.NoError(t, err)
+	adm, err := st.Admit("keyed")
+	require.NoError(t, err)
+	api := socketAPI{store: st}
+	require.NoError(t, os.WriteFile(
+		filepath.Join(f.layout.SessionsDir(), id+".json"), []byte("{"), 0o600))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(f.layout.SessionsDir(), adm.Session.ID+".json"), []byte("{"), 0o600))
+	for name, req := range map[string]request{
+		"list":       {Op: opList},
+		"by session": {Op: opStatus, Session: id},
+		"by key":     {Op: opStatus, RequestID: "keyed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := api.query(req)
+			require.Equal(t, internalFrame(), got)
+		})
+	}
+	require.NoError(t, st.Close())
+	require.NoError(t, lock.Release())
+}
+
+func TestQueryUnavailableSessionsAreInvalidRequests(t *testing.T) {
+	f := newFixture(t)
+	lock, err := f.layout.Lock()
+	require.NoError(t, err)
+	defer func() { require.NoError(t, lock.Release()) }()
+	st, err := session.OpenStore(f.layout.SessionsDir(), testPool, lock,
+		session.Limits{MaxConcurrent: 1})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, st.Close()) }()
+	api := socketAPI{store: st}
+	missing, err := session.NewID(testPool)
+	require.NoError(t, err)
+	for name, req := range map[string]request{
+		"unknown id":     {Op: opStatus, Session: missing},
+		"malformed id":   {Op: opStatus, Session: "../x"},
+		"unknown key":    {Op: opStatus, RequestID: missingName},
+		"control in key": {Op: opStatus, RequestID: "a\x01b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, invalidFrame(unavailableSession), api.query(req))
 		})
 	}
 }
