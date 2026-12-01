@@ -479,14 +479,18 @@ func (s *StoreSuite) TestReleaseKeepsTheOSLockUntilAWriteInFlightFinishes() {
 		s.Require().ErrorIs(err, ErrPoolLocked, "another owner must wait for the write")
 		time.Sleep(5 * time.Millisecond)
 	}
+	var releasedEarly bool
 	select {
-	case <-released:
-		s.Fail("Release returned before the write finished")
+	case err := <-released:
+		releasedEarly = true
+		s.Fail("Release returned before the write finished", "release error: %v", err)
 	default:
 	}
 	finish()
 	s.Require().NoError(s.receive(writer, "the write never finished"))
-	s.Require().NoError(s.receive(released, "Release never returned"))
+	if !releasedEarly {
+		s.Require().NoError(s.receive(released, "Release never returned"))
+	}
 	again, err := layout.Lock()
 	s.Require().NoError(err)
 	s.Require().NoError(again.Release())
