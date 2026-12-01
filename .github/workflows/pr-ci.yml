@@ -386,10 +386,13 @@ jobs:
           only-new-issues: false
           args: ${{ github.event_name == 'pull_request' && steps.lint-patch.outputs.args || '--new-from-rev=HEAD~1' }}
 
-      # No other job builds files behind this tag, so type errors in them would
+      # No other job builds files behind these tags, so type errors in them would
       # reach main unnoticed.
-      - name: go vet (microsandbox integration tag)
-        run: go vet -tags microsandbox_integration ./pkg/driver/microsandbox/...
+      - name: go vet (build-tagged files)
+        run: |
+          go vet -tags microsandbox_integration ./pkg/driver/microsandbox/...
+          go vet -tags integration ./pkg/agent/delivery/...
+          go vet -tags profile ./cmd/...
 
   # Native host tests: they execute the real `gh` CLI, so they run per host OS
   # outside the unit tier's package list. macOS runs them in its unit job.
