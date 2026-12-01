@@ -337,6 +337,29 @@ func TestJSONLogStreamerRecognizedInfoJSONIgnoresErrorFallbackLevel(t *testing.T
 	assert.Equal(t, "structured info", entries[0].Message)
 }
 
+func TestJSONLogStreamerUndecodableLineWithUnknownJSONAsDebug(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+	}{
+		{"plain_text", "plain build output"},
+		{"malformed_json", `{"level":"debug","msg":`},
+		{"json_without_message", `{"level":"debug"}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			entries := streamTestOutput(t, tt.line+"\n", StreamerOptions{
+				FallbackLevel:           LevelError,
+				TreatUnknownJSONAsDebug: true,
+			})
+			require.Len(t, entries, 1)
+			assert.Equal(t, zapcore.ErrorLevel, entries[0].Level)
+			assert.Equal(t, tt.line, entries[0].Message)
+		})
+	}
+}
+
 func TestJSONLogStreamerLevelPrefixRouting(t *testing.T) {
 	const warnLine = "2026-09-01T08:27:30Z WARN something happened"
 	tests := []struct {
