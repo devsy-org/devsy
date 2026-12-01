@@ -66,15 +66,13 @@ func (r *runner) generateDockerComposeUpProject(params *composeUpParams) *compos
 	containerEnv := r.overrideContainerEnv(mergedConfig)
 
 	overrideService := &composetypes.ServiceConfig{
-		Name: composeService.Name,
-		ContainerSpec: composetypes.ContainerSpec{
-			Entrypoint:  buildOverrideEntrypoint(mergedConfig, userEntrypoint),
-			Environment: r.composeContainerEnvironment(containerEnv),
-			Init:        mergedConfig.Init,
-			CapAdd:      mergedConfig.CapAdd,
-			SecurityOpt: mergedConfig.SecurityOpt,
-			Labels:      r.buildServiceLabels(params.additionalLabels),
-		},
+		Name:        composeService.Name,
+		Entrypoint:  buildOverrideEntrypoint(mergedConfig, userEntrypoint),
+		Environment: r.composeContainerEnvironment(containerEnv),
+		Init:        mergedConfig.Init,
+		CapAdd:      mergedConfig.CapAdd,
+		SecurityOpt: mergedConfig.SecurityOpt,
+		Labels:      r.buildServiceLabels(params.additionalLabels),
 	}
 
 	if params.originalImageName != params.overrideImageName {
