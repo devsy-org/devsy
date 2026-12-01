@@ -1,0 +1,529 @@
+package redact
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+const (
+	canary       = "canary-value-7c1f"
+	cookieField  = "Cookie"
+	maskedCookie = `{"Cookie":***`
+)
+
+var pinnedCredentialFields = []string{
+	"Authorization", "Proxy-Authorization", cookieField, "Set-Cookie", "Cookie2", "Set-Cookie2",
+	"X-Api-Key", "X-Auth-Token", "X-Amz-Security-Token",
+}
+
+func nameVariants(name string) []string {
+	return []string{name, strings.ToUpper(name), strings.ToLower(name)}
+}
+
+func credentialFieldForms(name string) map[string]string {
+	return map[string]string{
+		"header":        name + ": " + canary,
+		"header equals": name + "=" + canary,
+		"spaced header": name + " :\t" + canary,
+		"bare member":   "\"" + name + "\": \"" + canary + "\", \"public\": 1",
+		"map dump":      "{'" + name + "': '" + canary + "'",
+		"escaped json":  "log {\\\"" + name + "\\\": \\\"" + canary + "\\\"} end",
+		"mid line":      "prefix {\"" + name + "\":\"" + canary + "\"} suffix",
+		"truncated":     "prefix {\"a\":{\"" + name + "\":\"" + canary,
+	}
+}
+
+func TestCredentialFieldListMatchesThePinnedNames(t *testing.T) {
+	if len(credentialFields) != len(pinnedCredentialFields) {
+		t.Fatalf("credentialFields = %v, want %v", credentialFields, pinnedCredentialFields)
+	}
+	for i, name := range pinnedCredentialFields {
+		if credentialFields[i] != name {
+			t.Errorf("credentialFields[%d] = %q, want %q", i, credentialFields[i], name)
+		}
+	}
+}
+
+func TestEveryCredentialFieldIsMaskedInEveryForm(t *testing.T) {
+	r := New(Options{})
+	for _, name := range pinnedCredentialFields {
+		t.Run(name, func(t *testing.T) {
+			for _, variant := range nameVariants(name) {
+				for form, input := range credentialFieldForms(variant) {
+					assertNoCanary(t, form+" "+variant, r.Redact(input), r.RedactDiagnostic(input))
+				}
+			}
+		})
+	}
+}
+
+func assertNoCanary(t *testing.T, label string, outputs ...string) {
+	t.Helper()
+	for _, output := range outputs {
+		if strings.Contains(output, canary) {
+			t.Errorf("%s leaked: %q", label, output)
+		}
+	}
+}
+
+func TestCredentialFieldsAgreeAcrossTextAndStructuredPaths(t *testing.T) {
+	r := New(Options{Mask: hiddenMask})
+	for _, name := range pinnedCredentialFields {
+		t.Run(name, func(t *testing.T) {
+			if mask, ok := r.MaskCredentialField(strings.ToUpper(name)); !ok || mask != hiddenMask {
+				t.Errorf("MaskCredentialField(%q) = %q, %v", name, mask, ok)
+			}
+			document := `{"outer":{"` + name + `":"` + canary + `"},"list":[{"` + name + `":"` + canary + `"}]}`
+			got := r.Redact(document)
+			if strings.Contains(got, canary) || !strings.Contains(got, hiddenMask) {
+				t.Errorf("JSON key %q: %q", name, got)
+			}
+			if got := r.Redact(name + ": " + canary); got != name+": HIDDEN" {
+				t.Errorf("header %q: %q", name, got)
+			}
+		})
+	}
+}
+
+func TestFoldedCredentialHeadersAreMaskedInDiagnostics(t *testing.T) {
+	r := New(Options{})
+	for _, name := range pinnedCredentialFields {
+		t.Run(name, func(t *testing.T) {
+			input := "before\n" + name + ":\n  " + canary + "\n  " + canary + "-more\nafter\n"
+			stream := NewDiagnosticStream(r)
+			got := stream.RedactChunk(input) + stream.Flush()
+			if strings.Contains(got, canary) || !strings.HasSuffix(got, "after\n") {
+				t.Errorf("folded stream: %q", got)
+			}
+			assertNoCanary(t, "folded one shot", r.RedactDiagnostic(input))
+		})
+	}
+}
+
+func TestEmptyCredentialHeaderInsideAFoldKeepsItsBearerValue(t *testing.T) {
+	r := New(Options{})
+	for _, outer := range []string{cookieField, "Authorization", "X-Api-Key"} {
+		for _, inner := range pinnedCredentialFields {
+			input := outer + ": session=fixture\n  " + inner + ":\nBearer " + canary +
+				"\n  more\n" + inner + ":\r\nBasic " + canary + "\npublic\n"
+			stream := NewDiagnosticStream(r)
+			streamed := stream.RedactChunk(input) + stream.Flush()
+			assertNoCanary(t, outer+" then "+inner, r.RedactDiagnostic(input), streamed)
+			if !strings.HasSuffix(r.RedactDiagnostic(input), "public\n") {
+				t.Errorf("%s then %s hid the public tail", outer, inner)
+			}
+		}
+	}
+}
+
+func TestQuotedMembersMaskOnlyTheirValueAndStayStable(t *testing.T) {
+	r := New(Options{})
+	for input, want := range map[string]string{
+		`{"a":1,"Cookie":"` + canary + `","public":"keep" trailing`: `{"a":1,"Cookie":***,"public":"keep" trailing`,
+		`x {'X-Api-Key': '` + canary + `', 'public': 'keep'`:        `x {'X-Api-Key': ***, 'public': 'keep'`,
+		`{"Cookie": "a\"b` + canary + `", "public": 1 !`:            `{"Cookie": ***, "public": 1 !`,
+		`{"Cookie": ` + canary + `, "public": 1`:                    `{"Cookie": ***`,
+		`{"Cookie": "a" ` + canary + ` b`:                           `{"Cookie": ***`,
+		`{"Cookie":"***"` + canary:                                  maskedCookie,
+		`{"Cookie":"x" , "public": 1 !`:                             `{"Cookie":*** , "public": 1 !`,
+		`{"Cookie":"***","public":"keep" !`:                         `{"Cookie":"***","public":"keep" !`,
+		maskedCookie:                                                maskedCookie,
+	} {
+		got := r.Redact(input)
+		if got != want {
+			t.Errorf("Redact(%q) = %q, want %q", input, got, want)
+		}
+		again := r.Redact(got)
+		if again != got {
+			t.Errorf("second pass over %q gave %q", got, again)
+		}
+	}
+}
+
+func TestOrdinaryLinesWithCredentialWordsAreUnchanged(t *testing.T) {
+	r := New(Options{})
+	for _, line := range []string{
+		"cookie jar is ready",
+		"X-Api-Keys: none configured",
+		"x-api-key-name: public",
+		"X-Request-Id: abc123",
+		"{\"x-api-keyring\": \"public\"}",
+		"{\"Previous-Cookie\": \"public status\", \"count\": 1}",
+		"Authorizations pending: 3",
+		"prefix {\"public\":\"value\"} suffix",
+	} {
+		if got := r.Redact(line); got != line {
+			t.Errorf("%q changed to %q", line, got)
+		}
+	}
+}
+
+func TestChainsOfEmptyCredentialHeadersInsideFoldsStayLinear(t *testing.T) {
+	r := New(Options{})
+	for _, unit := range []string{
+		"Cookie:\n  X-Api-Key:\nBearer x\n  ",
+		"Authorization: a\n  Authorization:\nBearer b\n  ",
+		"X-Api-Key:\n  Cookie:\n  Cookie:\nBearer z\n",
+	} {
+		input := strings.Repeat(unit, (1<<20)/len(unit))
+		start := time.Now()
+		got := r.RedactDiagnostic(input)
+		if elapsed := time.Since(start); elapsed > 10*time.Second {
+			t.Errorf("%q took %v", unit, elapsed)
+		}
+		if strings.Contains(got, "Bearer") {
+			t.Errorf("%q left a Bearer value in the output", unit)
+		}
+	}
+}
+
+func TestQuotedMembersWithEscapedOrUnframedValuesAreMasked(t *testing.T) {
+	r := New(Options{})
+	for _, input := range []string{
+		`log {\"Cookie\": \"a\\\"b` + canary + `\", \"public\": 1} end`,
+		`log {\"Cookie\":\"` + canary + `\"} end`,
+		`{"Cookie"=` + canary + `}`,
+		`{"Cookie" = "` + canary + `", "public": 1}`,
+		`{'X-Api-Key'=\"` + canary + `\"}`,
+		`{"Cookie":"x" ` + canary,
+		`{"Cookie":*** ` + canary,
+		`{"Cookie":***` + canary,
+		`{"Cookie":***,` + canary + `}`,
+		`{"Cookie":***, "Authorization": "` + canary + `" !`,
+		`{"Cookie":***,"X-Api-Key":"` + canary + `", "a": 1 !`,
+	} {
+		plain, diagnostic := NewStream(r), NewDiagnosticStream(r)
+		streamed := plain.RedactChunk(input) + plain.Flush()
+		streamedDiagnostic := diagnostic.RedactChunk(input) + diagnostic.Flush()
+		assertNoCanary(t, input, r.Redact(input), r.RedactDiagnostic(input))
+		assertNoCanary(t, input, streamed, streamedDiagnostic)
+	}
+}
+
+func TestQuotedMembersWithValuesOnTheNextLineAreMaskedInDiagnostics(t *testing.T) {
+	r := New(Options{})
+	for _, name := range pinnedCredentialFields {
+		input := "before\n{\"" + name + "\":\n  \"" + canary + "\"\n  " + canary + "-more\nafter\n"
+		stream := NewDiagnosticStream(r)
+		got := stream.RedactChunk(input) + stream.Flush()
+		assertNoCanary(t, name, got, r.RedactDiagnostic(input))
+		if !strings.HasSuffix(got, "after\n") {
+			t.Errorf("%s hid the public tail: %q", name, got)
+		}
+	}
+}
+
+func TestLongFinalContinuationAfterEnclosedMembersStaysLinear(t *testing.T) {
+	r := New(Options{})
+	for _, unit := range []string{`"Cookie":"x" `, "Cookie: x ", "Cookie:\n  "} {
+		body := strings.Repeat(unit, (1<<20)/len(unit))
+		input := "Authorization:\n  " + body + "Cookie:\nBearer " + canary + "\n"
+		start := time.Now()
+		got := r.RedactDiagnostic(input)
+		if elapsed := time.Since(start); elapsed > 10*time.Second {
+			t.Errorf("%q took %v", unit, elapsed)
+		}
+		assertNoCanary(t, unit, got)
+	}
+}
+
+func TestEmptyQuotedMemberFoldsItsIndentedLinesInDiagnostics(t *testing.T) {
+	r := New(Options{})
+	input := "before\n{\"Cookie\": \"\"\n  " + canary + "\nafter\n"
+	stream := NewDiagnosticStream(r)
+	assertNoCanary(
+		t,
+		"empty quoted member",
+		r.RedactDiagnostic(input),
+		stream.RedactChunk(input)+stream.Flush(),
+	)
+}
+
+func TestEmptyQuotedMemberAfterABareHeaderStillFoldsInTheStream(t *testing.T) {
+	r := New(Options{})
+	input := "Cookie: old, \"X-Api-Key\":\nBearer " + canary + "\npublic"
+	for _, size := range []int{len(input), 7, 1} {
+		stream := NewDiagnosticStream(r)
+		var got strings.Builder
+		for start := 0; start < len(input); start += size {
+			got.WriteString(stream.RedactChunk(input[start:min(start+size, len(input))]))
+		}
+		got.WriteString(stream.Flush())
+		assertNoCanary(t, "chunk size", got.String())
+		if !strings.HasSuffix(got.String(), "public") {
+			t.Errorf("chunk size %d hid the public tail: %q", size, got.String())
+		}
+	}
+	assertNoCanary(t, oneShotName, r.RedactDiagnostic(input))
+}
+
+func TestHeaderTextInsideAQuotedCredentialKeepsTheFollowingMembers(t *testing.T) {
+	r := New(Options{})
+	input := `note {"Cookie":"tag Cookie: ` + canary + `","public":"keep"} !`
+	want := `note {"Cookie":***,"public":"keep"} !`
+	for label, got := range map[string]string{redactLabel: r.Redact(input), diagnosticLabel: r.RedactDiagnostic(input)} {
+		if got != want {
+			t.Errorf("%s = %q, want %q", label, got, want)
+		}
+	}
+}
+
+func TestRealHeaderAfterAQuotedCredentialWithHeaderTextIsMasked(t *testing.T) {
+	r := New(Options{})
+	input := `note {"Cookie":"Cookie: dummy"} Authorization: ` + canary
+	for label, got := range map[string]string{redactLabel: r.Redact(input), diagnosticLabel: r.RedactDiagnostic(input)} {
+		assertNoCanary(t, label, got)
+		if !strings.HasPrefix(got, `note {"Cookie":***} Authorization:`) {
+			t.Errorf("%s = %q", label, got)
+		}
+	}
+}
+
+func TestMaskFollowedByAQuoteWithoutAKeyIsPartOfTheSecret(t *testing.T) {
+	r := New(Options{})
+	for _, input := range []string{
+		`note {"Cookie":***,"` + canary + `"}`,
+		`note {"Cookie":***,'` + canary + `'}`,
+		`note {"Cookie":***, "` + canary + `" , "x"}`,
+	} {
+		stream := NewStream(r)
+		assertNoCanary(
+			t,
+			input,
+			r.Redact(input),
+			r.RedactDiagnostic(input),
+			stream.RedactChunk(input)+stream.Flush(),
+		)
+	}
+	keep := `note {"Cookie":***, "public": 1 !`
+	if got := r.Redact(keep); got != keep {
+		t.Errorf("%q changed to %q", keep, got)
+	}
+}
+
+func TestBlanksAfterAnEmptyQuotedMemberDoNotHideItsFold(t *testing.T) {
+	r := New(Options{})
+	for _, input := range []string{
+		"note {\"Cookie\": \"\" \n  " + canary + "\npublic",
+		"note {'Cookie': '' \t\nBearer " + canary + "\npublic",
+	} {
+		stream := NewDiagnosticStream(r)
+		got := r.RedactDiagnostic(input)
+		assertNoCanary(t, input, got, stream.RedactChunk(input)+stream.Flush())
+		if !strings.HasSuffix(got, "public") {
+			t.Errorf("%q hid the public tail: %q", input, got)
+		}
+	}
+}
+
+func TestHeaderTextInsideAClosedQuotedValueDoesNotStartAStreamFold(t *testing.T) {
+	r := New(Options{})
+	input := "note {\"Cookie\":\"Cookie: " + canary + "\"}\n  public\n"
+	stream := NewDiagnosticStream(r)
+	got := stream.RedactChunk(input) + stream.Flush()
+	assertNoCanary(t, "stream", got)
+	if want := "note {\"Cookie\":***}\n  public\n"; got != want {
+		t.Errorf("stream = %q, want %q", got, want)
+	}
+}
+
+func TestEscapedEmptyMemberFoldsItsContinuationsInDiagnostics(t *testing.T) {
+	r := New(Options{})
+	for _, continuation := range []string{"  " + canary, "Bearer " + canary, "Basic " + canary} {
+		input := "note {\\\"Cookie\\\":\\\"\\\" \t\r\n" + continuation + "\r\npublic"
+		stream := NewDiagnosticStream(r)
+		got := r.RedactDiagnostic(input)
+		assertNoCanary(t, continuation, got, stream.RedactChunk(input)+stream.Flush())
+		if !strings.HasSuffix(got, "public") {
+			t.Errorf("%q hid the public tail: %q", input, got)
+		}
+	}
+}
+
+func TestClosedQuotedMemberDoesNotFoldTheNextIndentedLineInTheStream(t *testing.T) {
+	r := New(Options{})
+	input := "note \"Cookie\":\"synthetic\"\r\n  public\r\n"
+	for _, size := range []int{len(input), 7, 1} {
+		stream := NewDiagnosticStream(r)
+		var got strings.Builder
+		for start := 0; start < len(input); start += size {
+			got.WriteString(stream.RedactChunk(input[start:min(start+size, len(input))]))
+		}
+		got.WriteString(stream.Flush())
+		if want := "note \"Cookie\":***\r\n  public\r\n"; got.String() != want {
+			t.Errorf("chunk size %d: %q, want %q", size, got.String(), want)
+		}
+	}
+}
+
+func TestMaskedMemberBeforeATerminalCommaStaysStable(t *testing.T) {
+	r := New(Options{})
+	for _, input := range []string{`note {"Cookie":"synthetic",}`, `note ["x", {"Cookie":"synthetic" , ]`} {
+		first := r.Redact(input)
+		if again := r.Redact(first); again != first {
+			t.Errorf("%q gave %q, then %q", input, first, again)
+		}
+	}
+}
+
+func TestUnclosedMemberValuesFoldTheirContinuationsInDiagnostics(t *testing.T) {
+	r := New(Options{})
+	for _, head := range []string{
+		`x "Cookie": session=scratch`,
+		`x "Cookie": "truncated`,
+		`x {\"Cookie\": \"truncated`,
+		`x 'Cookie': session=scratch`,
+	} {
+		for _, lineBreak := range []string{"\r\n", "\n", "\r"} {
+			input := head + lineBreak + "  " + canary + lineBreak + "public"
+			one := r.RedactDiagnostic(input)
+			assertNoCanary(t, head, one)
+			for _, size := range []int{len(input), 7, 1} {
+				stream := NewDiagnosticStream(r)
+				var got strings.Builder
+				for start := 0; start < len(input); start += size {
+					got.WriteString(stream.RedactChunk(input[start:min(start+size, len(input))]))
+				}
+				got.WriteString(stream.Flush())
+				assertNoCanary(t, head, got.String())
+			}
+		}
+	}
+}
+
+func TestMaskedMemberBeforeAnEscapedSiblingKeyStaysStable(t *testing.T) {
+	r := New(Options{})
+	input := `note {"Cookie":"x", \"public\": 1}`
+	first := r.Redact(input)
+	if again := r.Redact(first); again != first || !strings.Contains(first, `\"public\": 1`) {
+		t.Errorf("%q gave %q, then %q", input, first, again)
+	}
+}
+
+func TestMaskedMemberBeforeAnEscapedKeyWithAnEmbeddedQuoteStaysStable(t *testing.T) {
+	r := New(Options{})
+	input := `note {"Cookie":"x", \"pub\\\"lic\": 1}\n  public line`
+	first := r.RedactDiagnostic(input)
+	again := r.RedactDiagnostic(first)
+	if again != first || !strings.Contains(first, `\"pub\\\"lic\": 1`) ||
+		!strings.Contains(first, "public line") {
+		t.Errorf("%q gave %q, then %q", input, first, again)
+	}
+}
+
+func TestUnindentedSchemeLineAfterANonEmptyMemberIsKept(t *testing.T) {
+	r := New(Options{})
+	input := "x \"Cookie\": session=scratch\nBearer PUBLIC"
+	one := r.RedactDiagnostic(input)
+	stream := NewDiagnosticStream(r)
+	two := stream.RedactChunk(input) + stream.Flush()
+	for _, got := range []string{one, two} {
+		if strings.Contains(got, "scratch") || !strings.Contains(got, "Bearer PUBLIC") {
+			t.Errorf("%q gave %q", input, got)
+		}
+	}
+}
+
+func TestSchemeLineInsideAnOpenQuotedValueIsMasked(t *testing.T) {
+	r := New(Options{})
+	for _, head := range []string{`x "Authorization": "`, `x {\"Authorization\": \"`, `x 'Authorization': 'part`} {
+		for _, lineBreak := range []string{"\n", "\r\n", "\r"} {
+			input := head + lineBreak + "Bearer " + canary + "\"" + lineBreak + "public"
+			one := r.RedactDiagnostic(input)
+			stream := NewDiagnosticStream(r)
+			two := stream.RedactChunk(input) + stream.Flush()
+			for name, got := range map[string]string{oneShotName: one, streamName: two} {
+				if strings.Contains(got, canary) || !strings.HasSuffix(got, "public") {
+					t.Errorf("%s: %q gave %q", name, input, got)
+				}
+			}
+		}
+	}
+}
+
+func TestClosedEscapedMemberKeepsTheNextSchemeLine(t *testing.T) {
+	r := New(Options{})
+	for _, input := range []string{
+		`x {\"Authorization\": \"` + canary + `\"}` + "\nBearer PUBLIC",
+		`x {\"Authorization\": \"` + canary + `\"}` + "\r\nBearer PUBLIC",
+		`x {\"Authorization\": \"a\\\"b` + canary + `\"}` + "\nBearer PUBLIC",
+	} {
+		one := r.RedactDiagnostic(input)
+		stream := NewDiagnosticStream(r)
+		two := stream.RedactChunk(input) + stream.Flush()
+		for name, got := range map[string]string{oneShotName: one, streamName: two} {
+			if strings.Contains(got, canary) || !strings.HasSuffix(got, "Bearer PUBLIC") {
+				t.Errorf("%s: %q gave %q", name, input, got)
+			}
+		}
+	}
+}
+
+func TestOpenEscapedValueWithAnEmbeddedQuoteStillMasksTheNextSchemeLine(t *testing.T) {
+	r := New(Options{})
+	input := `x {\"Authorization\": \"a\\\"b` + "\nBearer " + canary + `\"}`
+	one := r.RedactDiagnostic(input)
+	stream := NewDiagnosticStream(r)
+	two := stream.RedactChunk(input) + stream.Flush()
+	for name, got := range map[string]string{oneShotName: one, streamName: two} {
+		if strings.Contains(got, canary) {
+			t.Errorf("%s: %q gave %q", name, input, got)
+		}
+	}
+}
+
+const (
+	oneShotName = "one shot"
+	streamName  = "stream"
+)
+
+func TestFoldCoveringACredentialMemberStillFoldsItsOwnContinuation(t *testing.T) {
+	r := New(Options{})
+	input := `x {\"Authorization\": \"a\\\"b` + "\n" +
+		`Bearer fixture, "Authorization": "open` + "\n" +
+		"Bearer " + canary + `"` + "\npublic"
+	one := r.RedactDiagnostic(input)
+	stream := NewDiagnosticStream(r)
+	two := stream.RedactChunk(input) + stream.Flush()
+	for name, got := range map[string]string{oneShotName: one, streamName: two} {
+		if strings.Contains(got, canary) || !strings.HasSuffix(got, "public") {
+			t.Errorf("%s: %q gave %q", name, input, got)
+		}
+	}
+}
+
+func TestFoldFindsAnOpenMemberAfterAClosedOrBareOneOnTheLastCoveredLine(t *testing.T) {
+	r := New(Options{})
+	for _, middle := range []string{`"Cookie":"x"`, `"Cookie":x`} {
+		input := "\"Cookie\":\"\nBearer " + middle + `, "Cookie":"` + "\nBearer " + canary + "\npublic"
+		one := r.RedactDiagnostic(input)
+		stream := NewDiagnosticStream(r)
+		two := stream.RedactChunk(input) + stream.Flush()
+		for name, got := range map[string]string{oneShotName: one, streamName: two} {
+			if strings.Contains(got, canary) || !strings.HasSuffix(got, "public") {
+				t.Errorf("%s: %q gave %q", name, input, got)
+			}
+		}
+	}
+}
+
+func TestEmptyMemberBeforeADelimiterDoesNotFoldTheNextLine(t *testing.T) {
+	r := New(Options{})
+	for _, lineBreak := range []string{"\n", "\r\n", "\r"} {
+		kept := "\"Cookie\":x, \"Cookie\":\"\"," + lineBreak + "Bearer public"
+		stream := NewDiagnosticStream(r)
+		if got := stream.RedactChunk(
+			kept,
+		) + stream.Flush(); !strings.HasSuffix(
+			got,
+			"Bearer public",
+		) {
+			t.Errorf("stream: %q gave %q", kept, got)
+		}
+		input := "\"Cookie\":\"" + lineBreak + "Bearer \"Cookie\":\"\", \"Cookie\":\"open" + lineBreak + "Bearer " + canary
+		if got := r.RedactDiagnostic(input); strings.Contains(got, canary) {
+			t.Errorf("one shot: %q gave %q", input, got)
+		}
+	}
+}
