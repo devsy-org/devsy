@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/session"
@@ -14,48 +15,83 @@ type sweepAttempt struct {
 	done chan struct{}
 }
 
+const sweepErrorDelay = 5 * time.Second
+
 // Sweep finishes unowned sessions, keeping any recorded end or recording
 // interrupted. It skips live run owners and queued sessions with no end
 // intent. A queued end moves to reclaiming for the next pass; other ended
 // sessions, including those already reclaiming or orphaned, get one reclaim
 // attempt when due. Sweep returns the earliest retry time, or zero if none
-// waits. Incomplete attempts and stale listings are normal; audit, store
-// and context errors stop the pass.
+// waits. A session-local failure is reported and backs off that session.
+// Only a failed listing or cancellation of ctx stops the pass.
 func (e *Engine) Sweep(ctx context.Context) (next time.Time, err error) {
 	defer recoverRunPanic(&err)
 	sessions, err := e.store.List()
 	if err != nil {
 		return time.Time{}, err
 	}
+	e.expireSweepRetries()
+	var failures []error
 	for _, s := range sessions {
-		got, err := e.sweepSession(ctx, s)
-		switch {
-		case got.ID != "" && waiting(err), err == nil && got.State == session.StateReclaiming:
-			next = earliest(next, Due(got))
-		case err == nil, errors.Is(err, ErrNotReclaimable), errors.Is(err, ErrNotEndable):
-		default:
-			return next, err
+		if ctx.Err() != nil {
+			break
+		}
+		wake, err := e.sweepSession(ctx, s)
+		if !wake.IsZero() {
+			next = earliest(next, wake)
+		}
+		if err != nil {
+			failures = append(failures, err)
 		}
 	}
-	return next, ctx.Err()
+	return next, errors.Join(append(failures, ctx.Err())...)
 }
 
-func (e *Engine) sweepSession(ctx context.Context, s session.Session) (session.Session, error) {
+func (e *Engine) expireSweepRetries() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.now()
+	maps.DeleteFunc(e.sweepRetries, func(_ string, retry time.Time) bool {
+		return !retry.After(now) || retry.Sub(now) > sweepErrorDelay
+	})
+}
+
+func (e *Engine) sweepSession(ctx context.Context, s session.Session) (time.Time, error) {
 	if !reclaimPending(s.State) && !sweepEndable(s) {
-		return session.Session{}, nil
+		return time.Time{}, nil
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return session.Session{}, err
+	if ctx.Err() != nil || e.stopping || e.sweeping != nil || e.runOwners[s.ID] {
+		return time.Time{}, nil
 	}
-	if e.stopping || e.sweeping != nil || e.runOwners[s.ID] {
-		return session.Session{}, nil
+	if retry := e.sweepRetries[s.ID]; retry.After(e.now()) {
+		return retry, nil
 	}
-	return e.sweepLocked(ctx, s.ID)
+	cur, err := e.sweepLocked(ctx, s.ID)
+	return e.sweepResult(ctx, s.ID, cur, err)
 }
 
-func (e *Engine) sweepLocked(ctx context.Context, id string) (session.Session, error) {
+func (e *Engine) sweepResult(
+	ctx context.Context, id string, cur session.Session, err error,
+) (time.Time, error) {
+	switch {
+	case cur.ID != "" && waiting(err), err == nil && cur.State == session.StateReclaiming:
+		return Due(cur), nil
+	case err == nil,
+		ctx.Err() != nil,
+		errors.Is(err, ErrNotReclaimable),
+		errors.Is(err, ErrNotEndable):
+		return time.Time{}, nil
+	default:
+		retry := e.now().Add(sweepErrorDelay)
+		e.sweepRetries[id] = retry
+		return retry, err
+	}
+}
+
+func (e *Engine) sweepLocked(ctx context.Context, id string) (_ session.Session, err error) {
+	defer recoverRunPanic(&err)
 	cur, err := e.load(id)
 	if err != nil {
 		return session.Session{}, err

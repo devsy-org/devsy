@@ -305,7 +305,7 @@ func (s *EngineSuite) TestSweepReclaimsDueSessionsAndReportsTheNextWake() {
 	s.True(next.IsZero())
 }
 
-func (s *EngineSuite) TestSweepStopsOnAnAuditFailure() {
+func (s *EngineSuite) TestSweepReportsAReclaimAuditFailure() {
 	cur := s.sessionIn(session.StateReclaiming)
 	s.spawn(cur.ID)
 	s.now = cur.Updated
@@ -331,11 +331,12 @@ func (s *EngineSuite) TestSweepResumesQueuedEndAfterAuditOutage() {
 	s.Require().ErrorIs(err, session.ErrStateConflict)
 	s.False(promoted)
 
-	_, err = s.eng.Sweep(context.Background())
+	retry, err := s.eng.Sweep(context.Background())
 	s.Require().ErrorIs(err, ErrAuditFailed)
 	s.Empty(s.events())
 
 	outage = false
+	s.now = retry
 	wake, err := s.eng.Sweep(context.Background())
 	s.Require().NoError(err)
 	got := s.load(head.ID)

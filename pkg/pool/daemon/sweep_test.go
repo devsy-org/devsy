@@ -5,6 +5,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -62,6 +63,65 @@ func TestDaemonRetriesStartupBackoffWhileServing(t *testing.T) {
 	stop()
 	require.NoError(t, receive(t, done))
 	require.Equal(t, 2, countCalls(f, providertest.MethodReclaim))
+}
+
+func TestEndReplaysLegacyOrphanWhileSweepReclaimsIt(t *testing.T) {
+	f := newFixture(t)
+	orphan := seedLegacyOrphan(t, f)
+	clock := &manualSweepClock{
+		base: orphan.Updated, waits: make(chan time.Duration), tick: make(chan struct{}, 1),
+	}
+	f.cfg.sweepClock = clock
+	entered, release := make(chan struct{}), make(chan struct{})
+	f.b.SetHook(func(ctx context.Context, call providertest.Call) {
+		if call.Method == providertest.MethodReclaim && call.Session == orphan.ID {
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+		}
+	})
+	stop, done := f.start(t, 0)
+	defer func() {
+		f.b.SetHook(nil)
+		close(release)
+		stop()
+		require.NoError(t, receive(t, done))
+	}()
+
+	require.Equal(t, engine.Backoff(orphan.Attempts), receive(t, clock.waits))
+	end := fmt.Sprintf(`{"v":1,"op":"end","session":%q}`, orphan.ID)
+	want := socketQuery(t, f, end)
+	require.Equal(t, frameExit, want.Type)
+	clock.tick <- struct{}{}
+	receive(t, entered)
+	require.Equal(t, want, socketQuery(t, f, end))
+}
+
+func seedLegacyOrphan(t *testing.T, f fixture) session.Session {
+	t.Helper()
+	id := f.busyRecord(t)
+	lock, err := f.layout.Lock()
+	require.NoError(t, err)
+	defer func() { require.NoError(t, lock.Release()) }()
+	store, err := session.OpenStore(f.layout.SessionsDir(), testPool, lock,
+		session.LimitsFrom(f.cfg.Pool.Spec.Capacity))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, store.Close()) }()
+	_, err = store.Transition(
+		id,
+		session.StateBusy,
+		session.StateReclaiming,
+		string(engine.EndInterrupted),
+	)
+	require.NoError(t, err)
+	_, err = store.CountReclaimAttempt(id)
+	require.NoError(t, err)
+	orphan, err := store.Transition(id, session.StateReclaiming, session.StateOrphaned, "")
+	require.NoError(t, err)
+	require.Empty(t, orphan.EndReason)
+	return orphan
 }
 
 func seedReclaimBackoff(t *testing.T, f fixture) session.Session {

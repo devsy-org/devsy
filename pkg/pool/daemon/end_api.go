@@ -64,11 +64,18 @@ func (s *runService) interruptSession(ctx context.Context, id string, send func(
 	case errors.Is(err, engine.ErrNotEndable):
 		cur, err = s.store.Load(id)
 	}
-	if err != nil && !recordedJob(cur) {
-		_ = send(runError(err))
-		return
+	_ = send(s.interruptResult(cur, err))
+}
+
+func (s *runService) interruptResult(cur session.Session, err error) frame {
+	switch {
+	case err == nil,
+		recordedJob(cur),
+		errors.Is(err, engine.ErrReclaimIncomplete) && hasEnded(cur):
+		return s.exit(cur)
+	default:
+		return runError(err)
 	}
-	_ = send(s.exit(cur))
 }
 
 func (s *runService) findActive(id string) *history {

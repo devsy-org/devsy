@@ -5,10 +5,14 @@ package engine
 import (
 	"context"
 	"slices"
+	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/pool/audit"
 	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
 	"github.com/devsy-org/devsy/pkg/pool/session"
+	"github.com/stretchr/testify/require"
 )
 
 type twicePanickingEndStore struct {
@@ -95,7 +99,7 @@ func (s *EngineSuite) TestSweepReclaimsUnownedWorkspaceDuringEndAuditOutage() {
 		s.Equal(string(EndInterrupted), ending.EndReason)
 	})
 	ctx := s.T().Context()
-	_, err := s.eng.Sweep(ctx)
+	wake, err := s.eng.Sweep(ctx)
 	s.Require().ErrorIs(err, ErrAuditFailed)
 	s.Empty(s.fake.Snapshot())
 	pending := s.load(cur.ID)
@@ -104,12 +108,67 @@ func (s *EngineSuite) TestSweepReclaimsUnownedWorkspaceDuringEndAuditOutage() {
 	s.Empty(s.events())
 
 	s.spy.err = nil
+	s.now = wake
 	_, err = s.eng.Sweep(ctx)
 	s.Require().NoError(err)
 	got := s.load(cur.ID)
 	s.Equal(session.StateDeleted, got.State)
 	s.Equal(pending.EndedAt, got.EndedAt)
 	s.assertSingleEnd(got, EndInterrupted)
+}
+
+func (s *EngineSuite) TestSweepIsolatesPersistentSessionAuditFailure() {
+	a := s.sessionIn(session.StateBusy)
+	b := s.sessionIn(session.StateBusy)
+	broken, healthy := min(a.ID, b.ID), max(a.ID, b.ID)
+	s.spawn(broken)
+	s.spawn(healthy)
+	failures := 0
+	s.eng.auditor = auditFunc(func(ev audit.Event) error {
+		if ev.Session == broken {
+			failures++
+			return errBoom
+		}
+		return s.spy.Write(ev)
+	})
+
+	wake, err := s.eng.Sweep(s.T().Context())
+	s.Require().ErrorIs(err, ErrAuditFailed)
+	s.Equal(session.StateBusy, s.load(broken).State)
+	s.Equal(session.StateDeleted, s.load(healthy).State)
+	s.Empty(s.fake.Snapshot())
+	s.Equal(1, failures)
+	s.Equal(s.now.Add(5*time.Second), wake)
+
+	next, err := s.eng.Sweep(s.T().Context())
+	s.Require().NoError(err)
+	s.Equal(wake, next)
+	s.Equal(1, failures)
+	s.now = wake
+	_, err = s.eng.Sweep(s.T().Context())
+	s.Require().ErrorIs(err, ErrAuditFailed)
+	s.Equal(2, failures)
+}
+
+func (s *EngineSuite) TestSweepContinuesAfterSessionCleanupDeadline() {
+	a := s.sessionIn(session.StateBusy)
+	b := s.sessionIn(session.StateBusy)
+	slow, healthy := min(a.ID, b.ID), max(a.ID, b.ID)
+	s.spawn(slow)
+	s.spawn(healthy)
+
+	synctest.Test(s.T(), func(t *testing.T) {
+		s.fake.SetHook(func(ctx context.Context, call providertest.Call) {
+			if call.Method == providertest.MethodReclaim && call.Session == slow {
+				<-ctx.Done()
+			}
+		})
+		_, err := s.eng.Sweep(t.Context())
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.NoError(t, t.Context().Err())
+	})
+	s.Equal(session.StateReclaiming, s.load(slow).State)
+	s.Equal(session.StateDeleted, s.load(healthy).State)
 }
 
 func (s *EngineSuite) TestSweepReleasesEngineLockForBoundedProviderCalls() {
