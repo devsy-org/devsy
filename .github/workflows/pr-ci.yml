@@ -249,9 +249,10 @@ jobs:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install prek hooks
+        timeout-minutes: 5
         run: |
           for attempt in 1 2 3; do
-            if prek prepare-hooks --skip golangci-lint; then
+            if prek prepare-hooks shellcheck shfmt; then
               exit 0
             fi
             echo "::warning::prek prepare-hooks failed (attempt $attempt of 3)"
