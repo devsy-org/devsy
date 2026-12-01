@@ -45,6 +45,7 @@ type recorderRun struct {
 	audit  *auditStub
 	cancel context.CancelFunc
 	done   chan error
+	once   sync.Once
 }
 
 func startRecorder(t *testing.T) *recorderRun {
@@ -61,24 +62,16 @@ func startRecorder(t *testing.T) *recorderRun {
 	ctx, cancel := context.WithCancel(context.Background())
 	run := &recorderRun{rec: rec, audit: sink, cancel: cancel, done: make(chan error, 1)}
 	go func() { run.done <- rec.Run(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		<-run.done
-		run.done <- nil
-	})
+	t.Cleanup(func() { run.stop(t) })
 	return run
 }
 
 func (r *recorderRun) stop(t *testing.T) {
 	t.Helper()
-	r.cancel()
-	select {
-	case err := <-r.done:
-		require.NoError(t, err)
-		r.done <- nil
-	case <-time.After(waitFor):
-		t.Fatal("the recorder did not stop")
-	}
+	r.once.Do(func() {
+		r.cancel()
+		waitForRunStop(t, "recorder", r.done)
+	})
 }
 
 func sendAllows(t *testing.T, path string) {
