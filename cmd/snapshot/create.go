@@ -417,25 +417,25 @@ func newLocalTunnelClient(
 		tunnelserver.WithWorkspaceMount(workspaceMount),
 		tunnelserver.WithSnapshotBuildContext(buildContext),
 	)
-	serverDone := make(chan error, 1)
+	serverDone := make(chan struct{})
 	go func() {
-		serverDone <- tunnelServ.Run(serverCtx, clientToServerR, serverToClientW)
+		defer close(serverDone)
+		if err := tunnelServ.Run(serverCtx, clientToServerR, serverToClientW); err != nil {
+			log.Debugf("local snapshot tunnel stopped: %v", err)
+		}
 	}()
-
-	tunnelClient, err := tunnelserver.NewTunnelClient(serverToClientR, clientToServerW)
-	if err != nil {
-		cancel()
-		_ = clientToServerW.Close()
-		_ = serverToClientW.Close()
-		<-serverDone
-		return nil, nil, fmt.Errorf("dial local snapshot tunnel: %w", err)
-	}
 
 	cleanup := func() {
 		cancel()
 		_ = clientToServerW.Close()
 		_ = serverToClientW.Close()
 		<-serverDone
+	}
+
+	tunnelClient, err := tunnelserver.NewTunnelClient(serverToClientR, clientToServerW)
+	if err != nil {
+		cleanup()
+		return nil, nil, fmt.Errorf("dial local snapshot tunnel: %w", err)
 	}
 	return tunnelClient, cleanup, nil
 }
