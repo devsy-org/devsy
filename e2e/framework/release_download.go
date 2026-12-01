@@ -1,0 +1,81 @@
+package framework
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"time"
+
+	"k8s.io/apimachinery/pkg/util/wait"
+)
+
+const releaseURLExpiredStatus = 618
+
+var errReleaseURLExpired = errors.New("release asset download returned HTTP 618")
+
+var releaseDownloadBackoff = wait.Backoff{
+	Steps:    3,
+	Duration: 5 * time.Second,
+	Factor:   3,
+}
+
+// DownloadReleaseAsset retries an expired release redirect from the original URL.
+func DownloadReleaseAsset(ctx context.Context, releaseURL string, limit int64) ([]byte, error) {
+	return downloadReleaseAsset(ctx, releaseURL, limit, releaseDownloadBackoff)
+}
+
+func downloadReleaseAsset(
+	ctx context.Context,
+	releaseURL string,
+	limit int64,
+	backoff wait.Backoff,
+) ([]byte, error) {
+	var body []byte
+	res := runWithRetry(ctx, retryPolicy{
+		backoff: backoff,
+		retryable: func(err error, _ string) bool {
+			return errors.Is(err, errReleaseURLExpired)
+		},
+		label: "[retry] release asset:",
+		kind:  "expired release redirect",
+	}, func(ctx context.Context) (string, string, error) {
+		var err error
+		body, err = readReleaseAsset(ctx, releaseURL, limit)
+		return "", "", err
+	})
+	if res.gaveUp && errors.Is(res.err, errReleaseURLExpired) {
+		return nil, fmt.Errorf("after %d attempts: %w", res.attempts, res.err)
+	}
+	return body, res.err
+}
+
+func readReleaseAsset(ctx context.Context, releaseURL string, limit int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releaseURL, nil)
+	if err != nil {
+		return nil, errors.New("invalid release asset request")
+	}
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, releaseRequestError(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	switch response.StatusCode {
+	case releaseURLExpiredStatus:
+		return nil, errReleaseURLExpired
+	case http.StatusOK:
+		return io.ReadAll(io.LimitReader(response.Body, limit))
+	default:
+		return nil, fmt.Errorf("release asset download returned HTTP %d", response.StatusCode)
+	}
+}
+
+func releaseRequestError(err error) error {
+	if requestErr, ok := errors.AsType[*url.Error](err); ok {
+		// The failed request may point to a signed CDN URL.
+		err = requestErr.Err
+	}
+	return fmt.Errorf("release asset request: %w", err)
+}
