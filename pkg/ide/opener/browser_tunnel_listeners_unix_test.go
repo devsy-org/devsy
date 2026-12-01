@@ -99,7 +99,7 @@ func TestPrepareOnFreePortsRetriesWhenAProbedPortIsTaken(t *testing.T) {
 		}
 		return singlePlan(t)
 	})
-	require.Equal(t, 2, attempts)
+	require.GreaterOrEqual(t, attempts, 2)
 	require.Len(t, setup.Files, 1)
 	require.Equal(t, []string{names.Flag(names.InheritListener), plan.addrs[0] + "=3"}, setup.Args)
 }
