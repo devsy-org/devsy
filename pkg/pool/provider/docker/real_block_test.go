@@ -4,6 +4,9 @@ package docker
 
 import (
 	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os/exec"
 	"path/filepath"
@@ -183,6 +186,10 @@ func (w realBlockWorkspace) assertAddresses(t *testing.T, opts realBlockChecks) 
 	require.Len(t, records, 2+len(targets))
 	for i, target := range targets {
 		assertBlockDenial(t, records[i+2], opts.session, target)
+		t.Logf(
+			"%s: direct connection blocked, CONNECT denial recorded and audited",
+			target.urlHost(),
+		)
 	}
 }
 
@@ -209,7 +216,31 @@ func (w realBlockWorkspace) assertBlocks(t *testing.T, opts realBlockChecks) {
 // proxy. Only the direct path applies.
 func (w realBlockWorkspace) assertIPv6Loopback(t *testing.T) {
 	t.Helper()
-	w.assertDirectBlock(t, blockTarget{"::1", blockHostPort, egress.IPLiteral}, netip.Addr{})
+	const host = "::1"
+	probe := httptest.NewUnstartedServer(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}),
+	)
+	require.NoError(t, probe.Listener.Close())
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp6", net.JoinHostPort(host, "0"))
+	require.NoError(t, err)
+	probe.Listener = ln
+	probe.Start()
+	t.Cleanup(probe.Close)
+
+	client := probe.Client()
+	client.Timeout = 4 * time.Second
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, probe.URL, nil)
+	require.NoError(t, err)
+	resp, err := client.Do(req)
+	require.NoError(t, err, "host IPv6 loopback control")
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+	port := int(netip.MustParseAddrPort(ln.Addr().String()).Port())
+	w.assertDirectBlock(t, blockTarget{host, port, egress.IPLiteral}, netip.Addr{})
 }
 
 func (w realBlockWorkspace) assertDirectDNS(t *testing.T) {
