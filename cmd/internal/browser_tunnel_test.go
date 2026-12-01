@@ -82,6 +82,8 @@ func TestParseInheritedListenerEntry_Errors(t *testing.T) {
 		{name: "plus sign fd", entry: "localhost:10800=+5", wantInErr: invalidFD},
 		{name: "leading zero fd", entry: "localhost:10800=05", wantInErr: invalidFD},
 		{name: "negative zero fd", entry: "localhost:10800=-0", wantInErr: invalidFD},
+		{name: "fd aliasing fd 3", entry: "localhost:10800=4294967299", wantInErr: invalidFD},
+		{name: "fd above int32", entry: "localhost:10800=2147483648", wantInErr: invalidFD},
 		{name: "equals only", entry: "=", wantInErr: emptyHost},
 		{name: "empty host wins over bad fd", entry: "=notanumber", wantInErr: emptyHost},
 		{name: "two equals split at the last, small fd", entry: "a=b=2", wantInErr: smallFD},

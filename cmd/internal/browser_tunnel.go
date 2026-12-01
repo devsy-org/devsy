@@ -138,10 +138,13 @@ func parseInheritedListenerEntry(entry string) (string, net.Listener, error) {
 }
 
 func parseInheritedFD(fdText, entry string) (int, error) {
-	fd, err := strconv.Atoi(fdText)
+	// 32 bits: the OS takes an int32 descriptor and would alias a larger
+	// value to a lower, unrelated fd.
+	n, err := strconv.ParseInt(fdText, 10, 32)
 	if err != nil {
 		return 0, fmt.Errorf("invalid fd in --inherit-listener %q: %w", entry, err)
 	}
+	fd := int(n)
 	if strconv.Itoa(fd) != fdText {
 		return 0, fmt.Errorf(
 			"invalid fd in --inherit-listener %q: use plain decimal digits",
