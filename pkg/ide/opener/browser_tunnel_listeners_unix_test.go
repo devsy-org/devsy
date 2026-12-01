@@ -139,8 +139,8 @@ func TestPrepareInheritedListenersRollback(t *testing.T) {
 	}
 	for name, failing := range cases {
 		t.Run(name, func(t *testing.T) {
-			first := reserveLoopbackAddr(t)
 			second, wantPrefix := failing(t)
+			first := reserveLoopbackAddr(t)
 			setup, err := prepareInheritedListeners([]string{first + ":80", second})
 			require.Error(t, err)
 			require.True(t, strings.HasPrefix(err.Error(), wantPrefix), err)
