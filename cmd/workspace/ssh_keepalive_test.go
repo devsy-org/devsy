@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -8,13 +9,179 @@ import (
 	"errors"
 	"net"
 	"os/user"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/log"
 	sshserver "github.com/devsy-org/devsy/pkg/ssh/server"
 	"github.com/stretchr/testify/require"
 	gossh "golang.org/x/crypto/ssh"
 )
+
+var keepAliveTestOptions = sshKeepAliveOptions{
+	interval:     5 * time.Millisecond,
+	probeTimeout: 2 * time.Second,
+	maxFailures:  3,
+}
+
+const keepAliveTestWait = 5 * time.Second
+
+type keepAliveTestClient struct {
+	started  chan struct{}
+	results  chan error
+	release  chan struct{}
+	requests atomic.Int32
+	closes   atomic.Int32
+}
+
+func newKeepAliveTestClient(t *testing.T) *keepAliveTestClient {
+	t.Helper()
+	client := &keepAliveTestClient{
+		started: make(chan struct{}),
+		results: make(chan error),
+		release: make(chan struct{}),
+	}
+	t.Cleanup(func() { close(client.release) })
+	return client
+}
+
+func (c *keepAliveTestClient) SendRequest(string, bool, []byte) (bool, []byte, error) {
+	c.requests.Add(1)
+	select {
+	case c.started <- struct{}{}:
+	case <-c.release:
+		return false, nil, context.Canceled
+	}
+	select {
+	case err := <-c.results:
+		return err == nil, nil, err
+	case <-c.release:
+		return false, nil, context.Canceled
+	}
+}
+
+func (c *keepAliveTestClient) Close() error {
+	c.closes.Add(1)
+	return nil
+}
+
+func runKeepAliveTest(
+	t *testing.T, client *keepAliveTestClient, opts sshKeepAliveOptions,
+) (context.CancelFunc, <-chan struct{}) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		startSSHKeepAliveWithOptions(ctx, client, opts)
+	}()
+	t.Cleanup(cancel)
+	return cancel, done
+}
+
+func (c *keepAliveTestClient) awaitProbe(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-c.started:
+	case <-done:
+		t.Fatal("keepalive stopped before the next probe")
+	case <-time.After(keepAliveTestWait):
+		t.Fatal("keepalive did not start the next probe")
+	}
+	require.Zero(t, c.closes.Load())
+}
+
+func (c *keepAliveTestClient) reply(t *testing.T, err error) {
+	t.Helper()
+	select {
+	case c.results <- err:
+	case <-time.After(keepAliveTestWait):
+		t.Fatal("keepalive probe did not accept a reply")
+	}
+}
+
+func (c *keepAliveTestClient) awaitStop(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-c.started:
+		t.Fatal("keepalive started an unexpected probe")
+	case <-time.After(keepAliveTestWait):
+		t.Fatal("keepalive did not stop")
+	}
+}
+
+func TestSSHKeepAliveClosesAtFailureLimit(t *testing.T) {
+	client := newKeepAliveTestClient(t)
+	_, done := runKeepAliveTest(t, client, keepAliveTestOptions)
+	probeErr := errors.New("keepalive transport failure")
+
+	for range keepAliveTestOptions.maxFailures {
+		client.awaitProbe(t, done)
+		client.reply(t, probeErr)
+	}
+
+	client.awaitStop(t, done)
+	require.EqualValues(t, 3, client.requests.Load())
+	require.EqualValues(t, 1, client.closes.Load())
+}
+
+func TestSSHKeepAliveSuccessResetsFailures(t *testing.T) {
+	client := newKeepAliveTestClient(t)
+	_, done := runKeepAliveTest(t, client, keepAliveTestOptions)
+	probeErr := errors.New("keepalive transport failure")
+
+	for _, err := range []error{probeErr, probeErr, nil, probeErr, probeErr, probeErr} {
+		client.awaitProbe(t, done)
+		client.reply(t, err)
+	}
+
+	client.awaitStop(t, done)
+	require.EqualValues(t, 6, client.requests.Load())
+	require.EqualValues(t, 1, client.closes.Load())
+}
+
+type keepAliveErrorSink struct {
+	logged atomic.Bool
+}
+
+func (s *keepAliveErrorSink) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("failed to send keepalive")) {
+		s.logged.Store(true)
+	}
+	return len(p), nil
+}
+
+func TestSSHKeepAliveCanceledProbeIsSilent(t *testing.T) {
+	log.Init(log.Config{Level: "error"})
+	sink := &keepAliveErrorSink{}
+	t.Cleanup(log.AddSink(sink))
+
+	client := newKeepAliveTestClient(t)
+	opts := keepAliveTestOptions
+	opts.maxFailures = 1
+	cancel, done := runKeepAliveTest(t, client, opts)
+	client.awaitProbe(t, done)
+
+	cancel()
+	client.awaitStop(t, done)
+	require.False(t, sink.logged.Load(), "canceled probe logged a failure")
+	require.EqualValues(t, 1, client.requests.Load())
+	require.Zero(t, client.closes.Load())
+}
+
+func TestSSHKeepAliveCanceledBeforeTick(t *testing.T) {
+	client := newKeepAliveTestClient(t)
+	opts := keepAliveTestOptions
+	opts.interval = time.Hour
+	cancel, done := runKeepAliveTest(t, client, opts)
+
+	cancel()
+	client.awaitStop(t, done)
+	require.Zero(t, client.requests.Load())
+	require.Zero(t, client.closes.Load())
+}
 
 func TestCheckKeepAliveResponse(t *testing.T) {
 	t.Parallel()
