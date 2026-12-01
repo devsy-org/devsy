@@ -3,6 +3,7 @@ import { dirname } from "node:path"
 import type { BrowserWindow } from "electron"
 import type { IPty } from "node-pty"
 import { desktopExecutablePath } from "./executable-path.js"
+import { withTelemetryOptOut } from "./telemetry-env.js"
 
 // Lazy-load node-pty so the app can start even when the native module is unavailable
 // (e.g. during e2e tests where native bindings aren't rebuilt for Electron's ABI).
@@ -73,7 +74,7 @@ export class PtyManager {
       cols,
       rows,
       cwd: homedir(),
-      env: this.env,
+      env: withTelemetryOptOut(this.env),
     })
 
     this.wire(sessionId, proc)
@@ -92,7 +93,7 @@ export class PtyManager {
       name: "xterm-256color",
       cols,
       rows,
-      env: {
+      env: withTelemetryOptOut({
         ...this.env,
         ...(diagnosticLogPath
           ? {
@@ -100,7 +101,7 @@ export class PtyManager {
               DEVSY_GPG_FORWARD_SESSION_ID: sessionId,
             }
           : {}),
-      },
+      }),
     })
 
     this.wire(sessionId, proc, workspaceId)

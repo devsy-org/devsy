@@ -11,6 +11,7 @@ import {
 } from "../shared/cli-error.js"
 import { getAnalyticsDistinctId } from "./analytics.js"
 import { desktopExecutablePath } from "./executable-path.js"
+import { withTelemetryOptOut } from "./telemetry-env.js"
 
 const execFile = promisify(execFileCb)
 const MAX_CONCURRENT = 50
@@ -268,7 +269,7 @@ export class CliRunner {
     args: string[],
     options: CliInvocationOptions,
   ): NodeJS.ProcessEnv {
-    const env = { ...this.env, ...options.env }
+    const env = withTelemetryOptOut({ ...this.env, ...options.env })
     // Unlock material is withheld from unrelated commands.
     if (!this.commandNeedsSecret(args)) {
       delete env.DEVSY_SECRETS_PASSPHRASE
