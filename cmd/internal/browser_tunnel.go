@@ -126,31 +126,61 @@ func parseInheritedListenerEntry(entry string) (string, net.Listener, error) {
 	if hostAddr == "" {
 		return "", nil, fmt.Errorf("invalid --inherit-listener %q (empty host:port)", entry)
 	}
-	fd, err := strconv.Atoi(fdText)
+	fd, err := parseInheritedFD(fdText, entry)
 	if err != nil {
-		return "", nil, fmt.Errorf("invalid fd in --inherit-listener %q: %w", entry, err)
+		return "", nil, err
+	}
+	l, err := wrapInheritedListener(fd, hostAddr)
+	if err != nil {
+		return "", nil, err
+	}
+	return hostAddr, l, nil
+}
+
+func parseInheritedFD(fdText, entry string) (int, error) {
+	// 32 bits: the OS takes an int32 descriptor and would alias a larger
+	// value to a lower, unrelated fd.
+	n, err := strconv.ParseInt(fdText, 10, 32)
+	if err != nil {
+		return 0, fmt.Errorf("invalid fd in --inherit-listener %q: %w", entry, err)
+	}
+	fd := int(n)
+	if strconv.Itoa(fd) != fdText {
+		return 0, fmt.Errorf(
+			"invalid fd in --inherit-listener %q: use plain decimal digits",
+			entry,
+		)
 	}
 	// Inherited fds from cmd.ExtraFiles start at 3; 0/1/2 are the child's
 	// stdio, which net.FileListener would mishandle in confusing ways.
 	if fd < 3 {
-		return "", nil, fmt.Errorf(
+		return 0, fmt.Errorf(
 			"invalid fd %d in --inherit-listener %q (must be >= 3)",
 			fd,
 			entry,
 		)
 	}
-	//nolint:gosec // fd is bounds-checked above
+	return fd, nil
+}
+
+func wrapInheritedListener(fd int, hostAddr string) (net.Listener, error) {
+	// Check before os.NewFile: its finalizer closes the fd once f is dropped,
+	// so a non-socket would be closed even if we skipped the explicit Close.
+	if err := requireSocketFD(fd); err != nil {
+		return nil, fmt.Errorf("inherited fd %d for %s: %w", fd, hostAddr, err)
+	}
+	//nolint:gosec // fd is bounds-checked by parseInheritedFD
 	f := os.NewFile(uintptr(fd), "inherited-listener-"+hostAddr)
 	if f == nil {
-		return "", nil, fmt.Errorf("invalid fd %d for %s", fd, hostAddr)
+		return nil, fmt.Errorf("invalid fd %d for %s", fd, hostAddr)
 	}
 	l, err := net.FileListener(f)
 	// FileListener dup'd the fd; close ours regardless of success.
 	_ = f.Close()
 	if err != nil {
-		return "", nil, fmt.Errorf("wrap inherited listener for %s: %w", hostAddr, err)
+		return nil, fmt.Errorf("wrap inherited listener for %s: %w", hostAddr, err)
 	}
-	return hostAddr, l, nil
+	return l, nil
 }
 
 // Run runs the browser-tunnel helper command.
