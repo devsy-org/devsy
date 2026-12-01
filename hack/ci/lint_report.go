@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -19,7 +20,8 @@ const (
 	golangciLintBinary    = "golangci-lint"
 	stepSummaryEnv        = "GITHUB_STEP_SUMMARY"
 	defaultLintReportPath = "lint-report.json"
-	defaultLintMaxFiles   = 100
+	lintMaxFileRows       = 100
+	lintTypecheckLinter   = "typecheck"
 	lintExitClean         = 0
 	lintExitFindings      = 1
 	lintSummaryFileMode   = 0o644
@@ -29,15 +31,14 @@ var (
 	errLintStatus       = errors.New("golangci-lint did not complete a lint run")
 	errLintReportRead   = errors.New("cannot read the golangci-lint JSON report")
 	errLintInconsistent = errors.New("golangci-lint exit status and JSON report disagree")
-	errLintMaxFiles     = errors.New("max-files must not be negative")
+	errLintBuild        = errors.New("golangci-lint reported compile errors")
 	errLintArgs         = errors.New("unexpected positional arguments")
 )
 
 // lintReportFlags holds the parsed flags of `ci lint-report`.
 type lintReportFlags struct {
-	report   string
-	summary  string
-	maxFiles int
+	report  string
+	summary string
 }
 
 // lintPosition is where a finding sits in the tree.
@@ -95,7 +96,7 @@ func lintReportCLI(args []string, stdout, stderr io.Writer) int {
 		stderr: stderr,
 	}
 	if err = reporter.run(flags); err != nil {
-		_, _ = fmt.Fprintf(stdout, "::error::%v\n", err)
+		_, _ = fmt.Fprintf(stdout, "::error::%s\n", escapeWorkflowCommand(err.Error()))
 		return 1
 	}
 	return 0
@@ -112,12 +113,6 @@ func parseLintReportFlags(args []string, stderr io.Writer) (lintReportFlags, err
 		"",
 		"file to append the summary to, default $GITHUB_STEP_SUMMARY",
 	)
-	fs.IntVar(
-		&f.maxFiles,
-		"max-files",
-		defaultLintMaxFiles,
-		"files listed in the summary, 0 for all",
-	)
 	if err := fs.Parse(args); err != nil {
 		return lintReportFlags{}, err
 	}
@@ -129,10 +124,6 @@ func parseLintReportFlags(args []string, stderr io.Writer) (lintReportFlags, err
 			strings.Join(fs.Args(), " "),
 		)
 		return lintReportFlags{}, errLintArgs
-	}
-	if f.maxFiles < 0 {
-		_, _ = fmt.Fprintf(stderr, "lint-report: %v\n", errLintMaxFiles)
-		return lintReportFlags{}, errLintMaxFiles
 	}
 	return f, nil
 }
@@ -154,7 +145,27 @@ func (r lintReporter) run(flags lintReportFlags) error {
 			len(findings.Issues),
 		)
 	}
+	if broken := countLinter(findings, lintTypecheckLinter); broken > 0 {
+		return fmt.Errorf("%w: %d typecheck findings", errLintBuild, broken)
+	}
 	return r.publish(flags, findings)
+}
+
+// countLinter returns how many findings come from the named linter.
+func countLinter(findings lintFindings, name string) int {
+	count := 0
+	for _, issue := range findings.Issues {
+		if issue.Linter == name {
+			count++
+		}
+	}
+	return count
+}
+
+// escapeWorkflowCommand keeps error text from ending or forging a workflow
+// command line.
+func escapeWorkflowCommand(text string) string {
+	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").Replace(text)
 }
 
 // lint runs golangci-lint over the whole tree with the repository config and
@@ -208,11 +219,14 @@ func readLintFindings(path string) (lintFindings, error) {
 	if err = json.Unmarshal(data, &findings); err != nil {
 		return findings, fmt.Errorf("%w: %w", errLintReportRead, err)
 	}
+	if findings.Issues == nil {
+		return findings, fmt.Errorf("%w: no Issues array", errLintReportRead)
+	}
 	return findings, nil
 }
 
 func (r lintReporter) publish(flags lintReportFlags, findings lintFindings) error {
-	summary := renderLintSummary(findings, flags.maxFiles)
+	summary := renderLintSummary(findings, lintMaxFileRows)
 	path := flags.summary
 	if path == "" {
 		path = r.env(stepSummaryEnv)
@@ -266,6 +280,17 @@ func sortedCounts(counts map[string]int) []namedCount {
 	return sorted
 }
 
+// tableCell makes a name safe inside a Markdown table code span.
+func tableCell(name string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, name)
+	return strings.NewReplacer("|", "\\|", "`", "'").Replace(cleaned)
+}
+
 // writeCountTable writes a two-column table of at most limit rows, all rows
 // when limit is 0, and says how many rows it left out.
 func writeCountTable(out *bytes.Buffer, title string, rows []namedCount, limit int) {
@@ -278,7 +303,7 @@ func writeCountTable(out *bytes.Buffer, title string, rows []namedCount, limit i
 	}
 	_, _ = fmt.Fprintf(out, "\n| %s | Findings |\n| --- | ---: |\n", title)
 	for _, row := range shown {
-		_, _ = fmt.Fprintf(out, "| `%s` | %d |\n", row.Name, row.Count)
+		_, _ = fmt.Fprintf(out, "| `%s` | %d |\n", tableCell(row.Name), row.Count)
 	}
 	if omitted := len(rows) - len(shown); omitted > 0 {
 		_, _ = fmt.Fprintf(out, "\n%d more rows are in the JSON report artifact.\n", omitted)

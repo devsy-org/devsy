@@ -21,7 +21,7 @@ const (
 		`{"FromLinter":"revive","Pos":{"Filename":"pkg/a.go"}},` +
 		`{"FromLinter":"revive","Pos":{"Filename":"pkg/a.go"}},` +
 		`{"FromLinter":"gosec","Pos":{"Filename":"pkg/b.go"}}]}`
-	lintNoFindingsJSON = `{"Issues":null}`
+	lintNoFindingsJSON = `{"Issues":[]}`
 	lintJSONFlag       = "--output.json.path="
 	lintTextFlag       = "--output.text.path=stdout"
 	lintStrayArg       = "stray"
@@ -229,15 +229,54 @@ func (s *lintReportSuite) TestCountsSortByCountThenName() {
 }
 
 func (s *lintReportSuite) TestFlagValidation() {
-	_, err := parseLintReportFlags([]string{"--max-files=-1"}, &s.stderr)
-	s.Require().ErrorIs(err, errLintMaxFiles)
-
-	_, err = parseLintReportFlags([]string{lintStrayArg}, &s.stderr)
+	_, err := parseLintReportFlags([]string{lintStrayArg}, &s.stderr)
 	s.Require().ErrorIs(err, errLintArgs)
 
 	flags, err := parseLintReportFlags(nil, &s.stderr)
 	s.Require().NoError(err)
-	s.Equal(lintReportFlags{report: defaultLintReportPath, maxFiles: defaultLintMaxFiles}, flags)
+	s.Equal(lintReportFlags{report: defaultLintReportPath}, flags)
+}
+
+func (s *lintReportSuite) TestCompileErrorsFailTheRun() {
+	s.runner.report = `{"Issues":[` +
+		`{"FromLinter":"typecheck","Pos":{"Filename":"pkg/a.go"}},` +
+		`{"FromLinter":"revive","Pos":{"Filename":"pkg/b.go"}}]}`
+	s.runner.err = lintExit(1)
+
+	err := s.reporter().run(s.flags())
+
+	s.Require().ErrorIs(err, errLintBuild)
+	s.NoFileExists(s.summary, "a build error must not publish as a finding")
+	_, statErr := os.Stat(filepath.Join(s.dir, defaultLintReportPath))
+	s.Require().NoError(statErr, "the JSON report is kept for the artifact")
+}
+
+func (s *lintReportSuite) TestReportWithoutAnIssuesArrayFails() {
+	for name, report := range map[string]string{
+		"empty object":  `{}`,
+		"null issues":   `{"Issues":null}`,
+		"null document": setupNullDoc,
+	} {
+		s.Run(name, func() {
+			s.runner.report, s.runner.err = report, nil
+
+			s.Require().ErrorIs(s.reporter().run(s.flags()), errLintReportRead)
+			s.NoFileExists(s.summary)
+		})
+	}
+}
+
+func (s *lintReportSuite) TestTableCellsAreEscaped() {
+	got := tableCell("a|b`c\nd")
+
+	s.Equal("a\\|b'c d", got)
+}
+
+func (s *lintReportSuite) TestWorkflowCommandTextIsEscaped() {
+	got := escapeWorkflowCommand("50%\r\n::error::forged")
+
+	s.Equal("50%25%0D%0A::error::forged", got)
+	s.NotContains(got, "\n")
 }
 
 func (s *lintReportSuite) TestCLIExitCodes() {
@@ -255,11 +294,7 @@ func (s *lintReportSuite) reporter() lintReporter {
 }
 
 func (s *lintReportSuite) flags() lintReportFlags {
-	return lintReportFlags{
-		report:   defaultLintReportPath,
-		summary:  s.summary,
-		maxFiles: defaultLintMaxFiles,
-	}
+	return lintReportFlags{report: defaultLintReportPath, summary: s.summary}
 }
 
 func (s *lintReportSuite) readSummary() string {
@@ -302,6 +337,7 @@ func TestLintReportWorkflowIsNonBlocking(t *testing.T) {
 
 	pr := loadLintWorkflow(t, "pr-ci.yml")
 	for name, job := range pr.Jobs {
+		require.NotContains(t, name, "lint-report", "the report is not a job of pr-ci.yml")
 		require.NotContains(
 			t,
 			fmt.Sprint(job.Needs),
