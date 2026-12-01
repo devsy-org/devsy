@@ -112,7 +112,14 @@ func (s *lintReportSuite) TestRunsTheWholeTreeWithTheRepoConfig() {
 	s.Equal(golangciLintBinary, s.runner.spec.Name)
 	s.Equal(s.dir, s.runner.spec.Dir)
 	s.Equal(
-		[]string{"run", lintTextFlag, lintJSONFlag + defaultLintReportPath, "./..."},
+		[]string{
+			"run",
+			lintTextFlag,
+			lintJSONFlag + defaultLintReportPath,
+			"--max-issues-per-linter=0",
+			"--max-same-issues=0",
+			"./...",
+		},
 		s.runner.spec.Args,
 	)
 	for _, arg := range s.runner.spec.Args {

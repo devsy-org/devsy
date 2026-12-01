@@ -177,6 +177,8 @@ func (r lintReporter) lint(report string) (int, error) {
 			"run",
 			"--output.text.path=stdout",
 			"--output.json.path=" + report,
+			"--max-issues-per-linter=0",
+			"--max-same-issues=0",
 			"./...",
 		},
 		Dir:    r.root,
