@@ -700,6 +700,8 @@ func TestRetryFixed_ContextCanceledOnFinalAttempt(t *testing.T) {
 const (
 	providerServerFailure = "received status code 504 when trying to download x"
 	providerClientFailure = "received status code 404 when trying to download x"
+
+	providerCDNExpiredFailure = "download: received status code 618 when trying to download x: 618 jwt:expired"
 )
 
 var errExitOne = errors.New("exit status 1")
@@ -709,6 +711,9 @@ func TestIsRetryableProviderDownloadError(t *testing.T) {
 		"download: received status code 504 when trying to download https://github.com/o/r/provider.yaml",
 		"download failed with status 502",
 		"download failed with status 503: checksum service temporarily unavailable",
+		"download: received status code 618 when trying to download https://github.com/o/r/provider.yaml: " +
+			"<title>618 jwt:expired</title>",
+		"download failed with status 618",
 		"Get \"https://github.com/o/checksum-provider\": net/http: TLS handshake timeout",
 		"Get \"https://github.com\": net/http: TLS handshake timeout",
 		"read tcp: connection reset by peer",
@@ -753,6 +758,27 @@ func TestExecWithProviderAddRetryRecoversFromServerErrors(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.Equal(t, 6, attempts)
+}
+
+func TestExecWithProviderAddRetryRecoversFromExpiredCDNURL(t *testing.T) {
+	original := providerAddBackoff
+	providerAddBackoff.Duration = time.Millisecond
+	providerAddBackoff.Factor = 1
+	providerAddBackoff.Jitter = 0
+	t.Cleanup(func() { providerAddBackoff = original })
+	attempts := 0
+	_, err := execWithProviderAddRetry(
+		context.Background(),
+		func(context.Context) (string, string, error) {
+			attempts++
+			if attempts < 3 {
+				return "", providerCDNExpiredFailure, errExitOne
+			}
+			return "", "", nil
+		},
+	)
+	require.NoError(t, err)
+	assert.Equal(t, 3, attempts)
 }
 
 func TestExecWithProviderAddRetryPreservesAttemptDeadline(t *testing.T) {

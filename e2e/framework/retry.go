@@ -42,8 +42,10 @@ var providerAddBackoff = wait.Backoff{
 	Cap:      time.Minute,
 }
 
+// The release CDN answers expired signed URLs with a 6xx page such as
+// "618 jwt:expired", so 6xx counts as transient next to 5xx.
 var providerServerErrorPattern = regexp.MustCompile(
-	`(?i)(received status code|download failed with status|status) 5\d\d`,
+	`(?i)(received status code|download failed with status|status) [56]\d\d`,
 )
 
 var providerClientErrorPattern = regexp.MustCompile(
@@ -120,8 +122,8 @@ func isRetryableDockerError(stderr string) bool {
 }
 
 // isRetryableProviderDownloadError returns true when a provider download
-// failed on a server error or a network error. Client errors such as 404 and
-// provider validation failures are never retried.
+// failed on a server error, a CDN error page or a network error. Client errors
+// such as 404 and provider validation failures are never retried.
 func isRetryableProviderDownloadError(_ error, stderr string) bool {
 	lower := strings.ToLower(stderr)
 	if providerClientErrorPattern.MatchString(stderr) ||
