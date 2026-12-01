@@ -98,17 +98,17 @@ func parseInheritedListeners(entries []string) (map[string]net.Listener, error) 
 		return nil, err
 	}
 	for _, s := range specs {
-		if err := requireInheritedListener(s.fd, s.hostAddr); err != nil {
-			return nil, fmt.Errorf("inherited fd %d for %s: %w", s.fd, s.hostAddr, err)
+		if err := requireInheritedListener(s.fd, s.label); err != nil {
+			return nil, fmt.Errorf("inherited fd %d for %s: %w", s.fd, s.label.addr, err)
 		}
 	}
-	return wrapInheritedListeners(specs)
+	return wrapInheritedListeners(specs, net.FileListener)
 }
 
 // inheritedEntry is one parsed --inherit-listener value.
 type inheritedEntry struct {
-	hostAddr string
-	fd       int
+	label listenerLabel
+	fd    int
 }
 
 func parseInheritedEntries(entries []string) ([]inheritedEntry, error) {
@@ -120,13 +120,13 @@ func parseInheritedEntries(entries []string) ([]inheritedEntry, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, dup := hosts[s.hostAddr]; dup {
-			return nil, fmt.Errorf("duplicate --inherit-listener for %s", s.hostAddr)
+		if _, dup := hosts[s.label.addr]; dup {
+			return nil, fmt.Errorf("duplicate --inherit-listener for %s", s.label.addr)
 		}
 		if _, dup := fds[s.fd]; dup {
 			return nil, fmt.Errorf("duplicate fd %d in --inherit-listener %q", s.fd, entry)
 		}
-		hosts[s.hostAddr] = struct{}{}
+		hosts[s.label.addr] = struct{}{}
 		fds[s.fd] = struct{}{}
 		specs = append(specs, s)
 	}
@@ -159,7 +159,11 @@ func parseInheritedListenerEntry(entry string) (inheritedEntry, error) {
 	if err != nil {
 		return inheritedEntry{}, err
 	}
-	return inheritedEntry{hostAddr: hostAddr, fd: fd}, nil
+	label, err := parseListenerLabel(hostAddr)
+	if err != nil {
+		return inheritedEntry{}, fmt.Errorf("invalid --inherit-listener %q: %w", entry, err)
+	}
+	return inheritedEntry{label: label, fd: fd}, nil
 }
 
 func parseInheritedFD(fdText, entry string) (int, error) {
@@ -195,7 +199,9 @@ func parseInheritedFD(fdText, entry string) (int, error) {
 // The originals stay open until every FileListener dup exists. A dup takes
 // the lowest free fd number, so closing an original early could hand its
 // number to a dup while a later entry still names it.
-func wrapInheritedListeners(specs []inheritedEntry) (map[string]net.Listener, error) {
+func wrapInheritedListeners(
+	specs []inheritedEntry, fileListener func(*os.File) (net.Listener, error),
+) (map[string]net.Listener, error) {
 	files := make([]*os.File, len(specs))
 	defer func() {
 		for _, f := range files {
@@ -205,20 +211,19 @@ func wrapInheritedListeners(specs []inheritedEntry) (map[string]net.Listener, er
 		}
 	}()
 	for i, s := range specs {
-		//nolint:gosec // fd is bounds-checked by parseInheritedFD
-		files[i] = os.NewFile(uintptr(s.fd), "inherited-listener-"+s.hostAddr)
+		files[i] = os.NewFile(uintptr(s.fd), "inherited-listener-"+s.label.addr)
 		if files[i] == nil {
-			return nil, fmt.Errorf("invalid fd %d for %s", s.fd, s.hostAddr)
+			return nil, fmt.Errorf("invalid fd %d for %s", s.fd, s.label.addr)
 		}
 	}
 	out := make(map[string]net.Listener, len(specs))
 	for i, s := range specs {
-		l, err := net.FileListener(files[i])
+		l, err := fileListener(files[i])
 		if err != nil {
 			closeAllListeners(out)
-			return nil, fmt.Errorf("wrap inherited listener for %s: %w", s.hostAddr, err)
+			return nil, fmt.Errorf("wrap inherited listener for %s: %w", s.label.addr, err)
 		}
-		out[s.hostAddr] = l
+		out[s.label.addr] = l
 	}
 	return out, nil
 }

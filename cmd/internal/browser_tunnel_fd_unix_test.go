@@ -3,6 +3,7 @@
 package cmdinternal
 
 import (
+	"errors"
 	"net/netip"
 	"syscall"
 	"testing"
@@ -20,6 +21,7 @@ func TestBoundEndpointMatchLabel(t *testing.T) {
 	const (
 		mismatch      = "does not match the label"
 		notHost       = "not an IP address or localhost"
+		badPort       = "label port"
 		loopbackLabel = inheritedLoopbackHost + ":8080"
 		wildcardLabel = "0.0.0.0:8080"
 	)
@@ -40,21 +42,27 @@ func TestBoundEndpointMatchLabel(t *testing.T) {
 		{"ipv6 only does not cover ipv4", v6Only, wildcardLabel, mismatch},
 		{"v4 does not cover ipv6 wildcard", wild, "[::]:8080", mismatch},
 		{"dual stack is not loopback", dual, loopbackLabel, mismatch},
-		{"scoped label does not match unscoped listener", v6, "[::1%lo0]:8080", mismatch},
+		{"scoped label does not match unscoped listener", v6, "[::1%lo0]:8080", "scoped IPv6"},
 		{"port differs", v4, "127.0.0.1:8081", mismatch},
 		{"address differs", v4, "127.0.0.2:8080", mismatch},
 		{"localhost on a public address", public, loopbackLabel, mismatch},
 		{"localhost on a wildcard bind", wild, loopbackLabel, mismatch},
-		{"plus sign port", v4, "127.0.0.1:+8080", mismatch},
-		{"leading zero port", v4, "127.0.0.1:08080", mismatch},
-		{"empty port", v4, "127.0.0.1:", mismatch},
+		{"plus sign port", v4, "127.0.0.1:+8080", badPort},
+		{"leading zero port", v4, "127.0.0.1:08080", badPort},
+		{"empty port", v4, "127.0.0.1:", badPort},
+		{"port zero", v4, "127.0.0.1:0", badPort},
+		{"port greater than 65535", v4, "127.0.0.1:65536", badPort},
+		{"ipv4-mapped label", v4, "[::ffff:127.0.0.1]:8080", ""},
 		{"host name", v4, "example.test:8080", notHost},
 		{"empty host", v4, ":8080", notHost},
 		{"no port", v4, inheritedLoopbackHost, "label is not host:port"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := tt.bound.matchLabel(tt.label)
+			label, err := parseListenerLabel(tt.label)
+			if err == nil {
+				err = tt.bound.matchLabel(label)
+			}
 			if tt.want == "" {
 				require.NoError(t, err)
 				return
@@ -85,7 +93,7 @@ func TestBoundEndpointReadsIPv6Only(t *testing.T) {
 	for _, only := range []int{0, 1} {
 		t.Run(map[int]string{0: "dual stack", 1: "IPv6 only"}[only], func(t *testing.T) {
 			fd, err := syscall.Socket(syscall.AF_INET6, syscall.SOCK_STREAM, syscall.IPPROTO_TCP)
-			if err == syscall.EAFNOSUPPORT {
+			if errors.Is(err, syscall.EAFNOSUPPORT) {
 				t.Skip("IPv6 is unavailable")
 			}
 			require.NoError(t, err)

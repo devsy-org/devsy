@@ -8,16 +8,13 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
-	"strings"
 	"syscall"
 )
-
-const inheritedLoopbackHost = "localhost"
 
 // requireInheritedListener refuses any descriptor that is not a listening TCP
 // stream socket bound to the endpoint the label names. It only inspects the
 // fd, so a refused fd is left exactly as it was.
-func requireInheritedListener(fd int, hostAddr string) error {
+func requireInheritedListener(fd int, label listenerLabel) error {
 	if err := requireSocketFD(fd); err != nil {
 		return err
 	}
@@ -33,7 +30,7 @@ func requireInheritedListener(fd int, hostAddr string) error {
 	if err := requireListening(fd); err != nil {
 		return err
 	}
-	return bound.matchLabel(hostAddr)
+	return bound.matchLabel(label)
 }
 
 func requireSocketFD(fd int) error {
@@ -106,39 +103,19 @@ func endpointOfSockaddr(sa syscall.Sockaddr) (boundEndpoint, error) {
 	}
 }
 
-// matchLabel accepts the label shapes the parent emits: an IP literal or
-// "localhost", then a plain decimal port. Any other host name is refused
-// instead of resolved, so the check never depends on DNS.
-func (b boundEndpoint) matchLabel(label string) error {
-	host, portText, err := net.SplitHostPort(label)
-	if err != nil {
-		return fmt.Errorf("label is not host:port: %w", err)
-	}
-	if portText != strconv.Itoa(b.port) {
-		return b.mismatch(label)
-	}
-	if strings.EqualFold(strings.TrimSuffix(host, "."), inheritedLoopbackHost) {
-		if b.ip.IsLoopback() {
-			return nil
-		}
-		return b.mismatch(label)
-	}
-	ip, err := netip.ParseAddr(host)
-	if err != nil {
-		return fmt.Errorf("label host %q is not an IP address or localhost", host)
-	}
-	if !b.matchesIP(ip) {
-		return b.mismatch(label)
+func (b boundEndpoint) matchLabel(label listenerLabel) error {
+	if b.port != label.port || !b.matchesIP(label.ip) {
+		return b.mismatch(label.addr)
 	}
 	return nil
 }
 
 func (b boundEndpoint) matchesIP(ip netip.Addr) bool {
-	if ip.Zone() != "" {
-		return false
+	if !ip.IsValid() {
+		return b.ip.IsLoopback()
 	}
 	// Go can use a dual-stack IPv6 socket for an IPv4 wildcard bind.
-	return ip.Unmap() == b.ip || (b.dualStack && ip.Unmap() == netip.IPv4Unspecified())
+	return ip == b.ip || (b.dualStack && ip == netip.IPv4Unspecified())
 }
 
 func (b boundEndpoint) mismatch(label string) error {

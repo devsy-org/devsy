@@ -3,12 +3,14 @@
 package cmdinternal
 
 import (
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -117,6 +119,52 @@ func TestParseInheritedListeners_NumberNotOpenAtStartIsRefused(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "fstat")
 	require.Nil(t, got)
+}
+
+func TestParseInheritedListeners_BadLabelPrecedesFDInspection(t *testing.T) {
+	l, other := newTestListenerFD(t), newTestListenerFD(t)
+	require.NoError(t, syscall.Close(l.fd))
+	expectFDLeftOpen(t, other.fd)
+
+	got, err := parseInheritedListeners([]string{l.entry(), other.entryAs("localhost:08080")})
+	require.ErrorContains(t, err, "label port")
+	require.Nil(t, got)
+}
+
+func TestWrapInheritedListeners_LaterCopyFails(t *testing.T) {
+	a, b := newTestListenerFD(t), newTestListenerFD(t)
+	specs, err := parseInheritedEntries([]string{a.entry(), b.entry()})
+	require.NoError(t, err)
+	injected := errors.New("injected copy failure")
+	var first net.Listener
+	calls := 0
+	got, err := wrapInheritedListeners(specs, func(f *os.File) (net.Listener, error) {
+		calls++
+		if calls == 1 {
+			l, copyErr := net.FileListener(f)
+			if copyErr == nil {
+				first = l
+				t.Cleanup(func() { _ = l.Close() })
+			}
+			return l, copyErr
+		}
+		assertOriginalFDsOpen(t, a, b)
+		return nil, injected
+	})
+	require.ErrorIs(t, err, injected)
+	require.Nil(t, got)
+	require.Equal(t, 2, calls)
+	a.watch.requireClosed(t)
+	b.watch.requireClosed(t)
+	tcp, ok := first.(*net.TCPListener)
+	require.True(t, ok)
+	require.ErrorIs(t, tcp.SetDeadline(time.Time{}), net.ErrClosed)
+}
+
+func assertOriginalFDsOpen(t *testing.T, a, b testListenerFD) {
+	t.Helper()
+	require.True(t, a.watch.stillSame(), "first original must remain open")
+	require.True(t, b.watch.stillSame(), "second original must remain open")
 }
 
 func TestParseInheritedListeners_BadLaterEntryLeavesEarlierFDOpen(t *testing.T) {
