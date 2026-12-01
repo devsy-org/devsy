@@ -304,29 +304,34 @@ func TestWorkspaceDiscoveryUsesRuntimeCapability(t *testing.T) {
 	for _, dockerBacked := range []bool{false, true} {
 		for _, withImages := range []bool{false, true} {
 			t.Run(fmt.Sprintf("docker=%t/images=%t", dockerBacked, withImages), func(t *testing.T) {
-				existing := runningContainerDetails()
-				base := &mockDriver{findResult: existing}
-				var runtimeDriver driver.Driver = base
-				if dockerBacked {
-					runtimeDriver = &dockerDiscoveryRuntime{mockDriver: base}
-				}
-				r := newTestRunner(runtimeDriver)
-				r.workspaceConfig.Agent.Docker.Path = filepath.Join(t.TempDir(), "missing-docker")
-				if withImages {
-					r.imageBackend = &separateImages{}
-				}
-				found, err := r.findExistingDevContainer(context.Background())
-				require.NoError(t, err)
-				if dockerBacked {
-					assert.Nil(t, found)
-				} else {
-					assert.Same(t, existing, found)
-					base.findErr = errors.New("runtime discovery failed")
-					_, err = r.findExistingDevContainer(context.Background())
-					assert.ErrorIs(t, err, base.findErr)
-				}
+				checkWorkspaceDiscoveryRuntimeCapability(t, dockerBacked, withImages)
 			})
 		}
+	}
+}
+
+func checkWorkspaceDiscoveryRuntimeCapability(t *testing.T, dockerBacked, withImages bool) {
+	t.Helper()
+	existing := runningContainerDetails()
+	base := &mockDriver{findResult: existing}
+	var runtimeDriver driver.Driver = base
+	if dockerBacked {
+		runtimeDriver = &dockerDiscoveryRuntime{mockDriver: base}
+	}
+	r := newTestRunner(runtimeDriver)
+	r.workspaceConfig.Agent.Docker.Path = filepath.Join(t.TempDir(), "missing-docker")
+	if withImages {
+		r.imageBackend = &separateImages{}
+	}
+	found, err := r.findExistingDevContainer(context.Background())
+	require.NoError(t, err)
+	if dockerBacked {
+		assert.Nil(t, found)
+	} else {
+		assert.Same(t, existing, found)
+		base.findErr = errors.New("runtime discovery failed")
+		_, err = r.findExistingDevContainer(context.Background())
+		assert.ErrorIs(t, err, base.findErr)
 	}
 }
 

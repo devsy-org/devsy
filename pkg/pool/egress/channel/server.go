@@ -266,14 +266,23 @@ func (s *Server) dispatch(raw []byte, ready *bool) []byte {
 	if string(raw) == readyVersionLine {
 		return nil
 	}
+	ev, ok := s.accept(raw, ready)
+	if !ok {
+		s.count(func(st *ServerStats) { st.Invalid++ })
+		return nil
+	}
+	return s.apply(ev, ready)
+}
+
+func (s *Server) accept(raw []byte, ready *bool) (Event, bool) {
 	ev, err := Decode(raw)
 	if version, ok := errors.AsType[versionError](err); ok {
 		s.reportMismatch(version.proto)
 	}
-	if err != nil || ev.Kind == KindAck || (ev.Kind != KindReady && !*ready) {
-		s.count(func(st *ServerStats) { st.Invalid++ })
-		return nil
-	}
+	return ev, err == nil && ev.Kind != KindAck && (ev.Kind == KindReady || *ready)
+}
+
+func (s *Server) apply(ev Event, ready *bool) []byte {
 	switch ev.Kind {
 	case KindReady:
 		*ready = true

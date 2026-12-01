@@ -18,7 +18,7 @@ type Stream struct {
 	secrets       []byteSpan
 	keepPlain     bool
 	plain         *plainRecord
-	authorization authorizationFold
+	authorization authorizationFolds
 	lastCR        bool
 }
 
@@ -107,7 +107,7 @@ func (s *Stream) Flush() string {
 	s.search = nil
 	s.offset, s.lineStart = 0, 0
 	s.secrets = nil
-	s.authorization, s.lastCR = noAuthorizationFold, false
+	s.authorization, s.lastCR = authorizationFolds{}, false
 	return output.String()
 }
 
@@ -138,7 +138,7 @@ func (s *Stream) startPlain(text string, output *strings.Builder) bool {
 	prefix := text[:streamLineLimit-len(s.line)]
 	if strings.ContainsAny(string(s.line), protected) || strings.ContainsAny(prefix, protected) ||
 		!isPlainStart(string(s.line), prefix) ||
-		(s.authorization != noAuthorizationFold && s.authorization.masks(string(s.line)+prefix)) {
+		s.authorization.masksPrefix(string(s.line), prefix) {
 		return false
 	}
 	s.plain = &plainRecord{}
@@ -163,9 +163,12 @@ func (s *Stream) writePlain(text string, delimiter byte, output *strings.Builder
 	}
 	s.plain.emit(output, s.plain.end, s.base.Mask())
 	output.WriteByte(delimiter)
-	s.authorization, s.lastCR = noAuthorizationFold, delimiter == '\r'
+	s.authorization, s.lastCR = authorizationFolds{}, delimiter == '\r'
 	if s.plain.suppressed {
-		s.authorization = emptyAuthorizationFold
+		s.authorization = authorizationFolds{
+			expanded: emptyAuthorizationFold,
+			legacy:   emptyAuthorizationFold,
+		}
 	}
 	s.plain = nil
 	s.search = nil
