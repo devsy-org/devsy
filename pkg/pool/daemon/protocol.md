@@ -7,9 +7,10 @@ server ignores bytes after the first request line and treats EOF, including a
 half-close, as a disconnect. Only the owner disconnect ends a run, as
 interrupted.
 An `end` request is `{"v":1,"op":"end","session":"<id>","reason":"interrupted"}`,
-and `interrupted` is the only reason, so it may be omitted. It follows an
-active run to its `exit` frame, returns the recorded `exit` for a session that
-already ended or is reclaiming, and otherwise interrupts a session that has no
+and `interrupted` is the only reason, so it may be omitted. For an active run it takes
+a follower slot, cancels the run, and returns the run's terminal frame, which
+is `exit` or `error`. For a session that already ended or is reclaiming it
+returns the recorded `exit`. Otherwise it interrupts a session that has no
 connected owner.
 A run allows four followers, including pending `end` requests, with at most
 16 followers across the pool. If either limit is full, `end` returns

@@ -91,6 +91,7 @@ func TestEndDoesNotCancelWhenRunFollowerLimitIsFull(t *testing.T) {
 
 func TestSocketEndInterruptsASessionWithoutAnOwner(t *testing.T) {
 	f := newFixture(t)
+	f.cfg.SpawnSpec = nil
 	id := preadmit(t, f)
 	stop, result := f.start(t, 0)
 	defer stop()
