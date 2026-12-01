@@ -52,8 +52,13 @@ func TestLocalTunnel_HealthCheckStopsAtLimit(t *testing.T) {
 	tun.wg.Add(1)
 	go tun.healthCheck()
 
+	exited := make(chan struct{})
+	go func() {
+		tun.wg.Wait()
+		close(exited)
+	}()
 	requireHealthSignal(t, ctx.Done(), "health check did not cancel the tunnel")
-	time.Sleep(3 * testHealthInterval)
+	requireHealthSignal(t, exited, "health check kept running after cancelling the tunnel")
 	require.EqualValues(t, healthCheckMaxFailures, calls.Load(), "health probe count")
 	require.EqualValues(t, 1, cancellations.Load(), "health cancellation count")
 }
