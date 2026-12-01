@@ -66,24 +66,20 @@ func TestApplyOverlayBuildInputs(t *testing.T) {
 	baseOrigin := filepath.Join(t.TempDir(), "base", "devcontainer.json")
 	overlayOrigin := filepath.Join(t.TempDir(), "overlay", "devcontainer.json")
 	base := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			Features: map[string]any{
-				overlayNodeID: map[string]any{overlayVersionKey: "18", "baseOnlyOption": true},
-				overlayBaseID: map[string]any{},
-			},
-			OverrideFeatureInstallOrder: []string{overlayBaseID, overlayNodeID},
+		Features: map[string]any{
+			overlayNodeID: map[string]any{overlayVersionKey: "18", "baseOnlyOption": true},
+			overlayBaseID: map[string]any{},
 		},
-		Origin: baseOrigin,
+		OverrideFeatureInstallOrder: []string{overlayBaseID, overlayNodeID},
+		Origin:                      baseOrigin,
 	}
 	overlay := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			Features: map[string]any{
-				overlayNodeID:  map[string]any{overlayVersionKey: "22"},
-				overlayExtraID: map[string]any{},
-			},
-			OverrideFeatureInstallOrder: []string{overlayExtraID, overlayNodeID},
+		Features: map[string]any{
+			overlayNodeID:  map[string]any{overlayVersionKey: "22"},
+			overlayExtraID: map[string]any{},
 		},
-		Origin: overlayOrigin,
+		OverrideFeatureInstallOrder: []string{overlayExtraID, overlayNodeID},
+		Origin:                      overlayOrigin,
 	}
 
 	require.NoError(t, applyOverlayBuildInputs(base, overlay))
@@ -106,20 +102,16 @@ func TestApplyOverlayBuildInputsRebasesLocalFeatureIDs(t *testing.T) {
 		filepath.Join("..", "..", "overlays", "nested", "features", "local"),
 	)
 	base := &config.DevContainerConfig{
-		Origin: baseOrigin,
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			Features: map[string]any{localFeatureID: map[string]any{"baseOnlyOption": true}},
-		},
+		Origin:   baseOrigin,
+		Features: map[string]any{localFeatureID: map[string]any{"baseOnlyOption": true}},
 	}
 	overlay := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			Features: map[string]any{
-				"./features/local": map[string]any{},
-				"../shared/tool":   map[string]any{},
-			},
-			OverrideFeatureInstallOrder: []string{"../shared/tool", "./features/local"},
+		Features: map[string]any{
+			"./features/local": map[string]any{},
+			"../shared/tool":   map[string]any{},
 		},
-		Origin: overlayOrigin,
+		OverrideFeatureInstallOrder: []string{"../shared/tool", "./features/local"},
+		Origin:                      overlayOrigin,
 	}
 
 	require.NoError(t, applyOverlayBuildInputs(base, overlay))
@@ -135,11 +127,9 @@ func TestApplyOverlayBuildInputsNilAndEmptyOverlay(t *testing.T) {
 	t.Parallel()
 
 	base := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			Features:                    map[string]any{overlayBaseID: map[string]any{}},
-			OverrideFeatureInstallOrder: []string{overlayBaseID},
-		},
-		Origin: overlayBaseFile,
+		Features:                    map[string]any{overlayBaseID: map[string]any{}},
+		OverrideFeatureInstallOrder: []string{overlayBaseID},
+		Origin:                      overlayBaseFile,
 	}
 	original := config.CloneDevContainerConfig(base)
 	require.NoError(t, applyOverlayBuildInputs(base, nil))
@@ -154,16 +144,12 @@ func TestApplyOverlayBuildInputsPreservesBaseOrderWhenOverlayOmitsOrder(t *testi
 	t.Parallel()
 
 	base := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			OverrideFeatureInstallOrder: []string{"example/second", "example/first"},
-		},
-		Origin: overlayBaseFile,
+		OverrideFeatureInstallOrder: []string{"example/second", "example/first"},
+		Origin:                      overlayBaseFile,
 	}
 	overlay := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			Features: map[string]any{overlayExtraID: map[string]any{}},
-		},
-		Origin: "/workspace/overlay.json",
+		Features: map[string]any{overlayExtraID: map[string]any{}},
+		Origin:   "/workspace/overlay.json",
 	}
 
 	require.NoError(t, applyOverlayBuildInputs(base, overlay))
@@ -174,16 +160,12 @@ func TestApplyOverlayBuildInputsReplacesOrderWithExplicitEmptyOrder(t *testing.T
 	t.Parallel()
 
 	base := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			OverrideFeatureInstallOrder: []string{"example/feature"},
-		},
-		Origin: overlayBaseFile,
+		OverrideFeatureInstallOrder: []string{"example/feature"},
+		Origin:                      overlayBaseFile,
 	}
 	overlay := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			OverrideFeatureInstallOrder: []string{},
-		},
-		Origin: "/workspace/overlay.json",
+		OverrideFeatureInstallOrder: []string{},
+		Origin:                      "/workspace/overlay.json",
 	}
 
 	require.NoError(t, applyOverlayBuildInputs(base, overlay))
@@ -338,10 +320,8 @@ func TestOverlayFeaturesAndOrderAffectPrebuildHash(t *testing.T) {
 	baseHash := overlayPrebuildHash(t, contextPath, base)
 
 	featureConfig := &config.DevContainerConfig{
-		Origin: filepath.Join(contextPath, "overlay.json"),
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			Features: map[string]any{overlayToolID: map[string]any{overlayVersionKey: "1"}},
-		},
+		Origin:   filepath.Join(contextPath, "overlay.json"),
+		Features: map[string]any{overlayToolID: map[string]any{overlayVersionKey: "1"}},
 	}
 	withFeature := config.CloneDevContainerConfig(base)
 	require.NoError(t, applyOverlayBuildInputs(withFeature, featureConfig))
@@ -367,10 +347,8 @@ func TestOverlayFeaturesAndOrderAffectPrebuildHash(t *testing.T) {
 		{
 			name: "runtime metadata",
 			overlay: &config.DevContainerConfig{
-				Origin: filepath.Join(contextPath, "overlay.json"),
-				DevContainerConfigBase: config.DevContainerConfigBase{
-					RemoteEnv: map[string]*string{"KEY": new("value")},
-				},
+				Origin:    filepath.Join(contextPath, "overlay.json"),
+				RemoteEnv: map[string]*string{"KEY": new("value")},
 			},
 			sameAs:      true,
 			compareHash: baseHash,
@@ -393,12 +371,10 @@ func TestOverlayFeaturesAndOrderAffectPrebuildHash(t *testing.T) {
 func testFeatureOverlay(contextPath, version string, order []string) *config.DevContainerConfig {
 	return &config.DevContainerConfig{
 		Origin: filepath.Join(contextPath, "overlay.json"),
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			Features: map[string]any{
-				overlayToolID: map[string]any{overlayVersionKey: version},
-			},
-			OverrideFeatureInstallOrder: order,
+		Features: map[string]any{
+			overlayToolID: map[string]any{overlayVersionKey: version},
 		},
+		OverrideFeatureInstallOrder: order,
 	}
 }
 

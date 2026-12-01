@@ -11,7 +11,6 @@ import (
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
-	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
@@ -216,11 +215,11 @@ func runOverlayRecreationTest(t *testing.T, test overlayRecreationTest) {
 	parsed := &config.SubstitutedConfig{
 		Config: config.CloneDevContainerConfig(test.config),
 		Overlay: &config.DevContainerConfig{
-			ImageContainer: config.ImageContainer{Image: "ignored-for-signature"},
+			Image: "ignored-for-signature",
 		},
 	}
 	err := r.checkOverlayRecreation(context.Background(), parsed, UpOptions{
-		CLIOptions: provider.CLIOptions{Recreate: test.recreate},
+		Recreate: test.recreate,
 	})
 	if test.wantError == "" {
 		require.NoError(t, err)
@@ -245,9 +244,9 @@ func TestCheckOverlayRecreationRejectsAttachedContainerID(t *testing.T) {
 	err := r.checkOverlayRecreation(context.Background(), &config.SubstitutedConfig{
 		Config: current,
 		Overlay: &config.DevContainerConfig{
-			ImageContainer: config.ImageContainer{Image: exampleUpdatedImage},
+			Image: exampleUpdatedImage,
 		},
-	}, UpOptions{CLIOptions: provider.CLIOptions{Recreate: true}})
+	}, UpOptions{Recreate: true})
 
 	require.ErrorContains(t, err, "attached containerID")
 	require.Nil(t, r.overlayExisting)
@@ -264,7 +263,7 @@ func TestOverlayRecreationPreservesDriverMode(t *testing.T) {
 		t.Run(string(mode), func(t *testing.T) {
 			details := runningContainerDetails()
 			d := &recreateDriver{
-				mockDriver: mockDriver{findResult: details},
+				findResult: details,
 				mode:       mode,
 			}
 			r := newTestRunner(d)
@@ -439,8 +438,8 @@ func (d *overlayFindDriver) FindDevContainer(
 func TestRemovingStructuralOverlayStillRequiresRecreation(t *testing.T) {
 	t.Parallel()
 	prior := &config.DevContainerConfig{
-		Origin:         overlayBaseFile,
-		ImageContainer: config.ImageContainer{Image: "overlay-image"},
+		Origin: overlayBaseFile,
+		Image:  "overlay-image",
 	}
 	desired := config.CloneDevContainerConfig(prior)
 	desired.Image = "primary-image"
