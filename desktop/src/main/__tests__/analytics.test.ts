@@ -59,7 +59,7 @@ describe("analytics opt-out", () => {
     expect(capture).not.toHaveBeenCalled()
   })
 
-  it.each(["0", "false", "yes", " 1", "true "])(
+  it.each(["", "0", "false", "yes", " 1", "true "])(
     "ignores DO_NOT_TRACK=%j",
     async (value) => {
       vi.stubEnv("DO_NOT_TRACK", value)
@@ -68,6 +68,32 @@ describe("analytics opt-out", () => {
       expect(postHogCtor).toHaveBeenCalledTimes(1)
     },
   )
+
+  it.each(["", "false", "0", "1", "TRUE"])(
+    "ignores DEVSY_DISABLE_TELEMETRY=%j",
+    async (value) => {
+      vi.stubEnv("DEVSY_DISABLE_TELEMETRY", value)
+      const analytics = await loadAnalytics()
+      analytics.initAnalytics()
+      expect(postHogCtor).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it("hands out an identifier only when telemetry is on", async () => {
+    const analytics = await loadAnalytics()
+    expect(analytics.getAnalyticsDistinctId()).not.toBe("")
+    vi.stubEnv("DO_NOT_TRACK", "1")
+    expect(analytics.getAnalyticsDistinctId()).toBe("")
+  })
+
+  it("hashes a workspace reference only while telemetry is on", async () => {
+    const analytics = await loadAnalytics()
+    expect(analytics.hashWorkspaceRef("ws")).toBe("")
+    analytics.initAnalytics()
+    expect(analytics.hashWorkspaceRef("ws")).toMatch(/^[0-9a-f]{16}$/)
+    vi.stubEnv("DO_NOT_TRACK", "1")
+    expect(analytics.hashWorkspaceRef("ws")).toBe("")
+  })
 
   it("stops sending when the opt-out is set after init", async () => {
     const analytics = await loadAnalytics()
