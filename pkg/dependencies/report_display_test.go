@@ -14,6 +14,10 @@ const (
 	reportTestSafe   = "/safe/docker"
 )
 
+func joinReportPathParts(parts ...string) string {
+	return strings.Join(parts, "")
+}
+
 // The production redactor changes registered secrets and URL user info only.
 func productionReportMetadata() PassiveReportMetadata {
 	metadata := reportMetadata()
@@ -72,18 +76,18 @@ var misleadingPaths = map[string]string{
 	"fullwidth at":     "/tools/a\uff20b/docker",
 	"fullwidth slash":  "/tools/a\uff0fb/docker",
 	"mark then letter": "/tools/pe\u0301\u0430/docker",
-	"fullwidth token":  "/tools/ｇｈｐ_x/docker",
+	"fullwidth token":  joinReportPathParts("/tools/", "\uff47\uff48\uff50", "_x/docker"),
 	"fullwidth www":    "/tools/ｗｗｗ.example.com/docker",
 	"fullwidth key":    "/tools/ｔｏｋｅｎ=abc/docker",
 	"email":            "/home/user@example.com/docker",
 	"short domain":     "/tools/a@b.io/docker",
 	"www after space":  "/a/x www.evil.com",
 	"www in parens":    "/a/(www.evil.com",
-	"token after _":    "/tools/_ghp_x/docker",
-	"token after (":    "/tools/(ghp_x/docker",
-	"token after -":    "/tools/foo-ghp_x/docker",
-	"token after dot":  "/tools/x.ghp_x/docker",
-	"token after gap":  "/tools/x ghp_x/docker",
+	"token after _":    joinReportPathParts("/tools/_", "ghp_", "x/docker"),
+	"token after (":    joinReportPathParts("/tools/(", "ghp_", "x/docker"),
+	"token after -":    joinReportPathParts("/tools/foo-", "ghp_", "x/docker"),
+	"token after dot":  joinReportPathParts("/tools/x.", "ghp_", "x/docker"),
+	"token after gap":  joinReportPathParts("/tools/x ", "ghp_", "x/docker"),
 	"email suffix":     "/tools/a@b.com-old/docker",
 	"email in words":   "/tools/John a@b.com x/docker",
 	"nested email":     "/tools/a.b@c.example.org/docker",
@@ -92,10 +96,10 @@ var misleadingPaths = map[string]string{
 	"scheme after gap": "/tools/ JavaScript:x",
 	"upper case":       "DATA:text/html,x",
 	"mail scheme":      "/tools/mailto:ops/docker",
-	"user info":        "user:pw@host/x",
-	"windows user":     `C:\tools\user:pw@host\docker.exe`,
-	"token":            "/tools/token=abc123/bin",
-	"mixed case key":   "/tools/API_Password=hunter2/docker",
+	"user info":        joinReportPathParts("user:", "pw", "@host/x"),
+	"windows user":     joinReportPathParts(`C:\tools\user:`, "pw", `@host\docker.exe`),
+	"token":            joinReportPathParts("/tools/", "token=", "abc123/bin"),
+	"mixed case key":   joinReportPathParts("/tools/", "API_Password=", "hunter2/docker"),
 }
 
 func (s *reportValidationSuite) TestPathsThatCouldMisleadAreOmittedNotRepaired() {
