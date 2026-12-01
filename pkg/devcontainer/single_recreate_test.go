@@ -143,30 +143,55 @@ func TestOnRunMigrationRequiresExplicitRecreation(t *testing.T) {
 	for _, reason := range []string{"driver", migrationTerminal, migrationFile} {
 		for _, explicit := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/explicit=%t", reason, explicit), func(t *testing.T) {
-				_, params, base := newSecretMigrationRunner()
-				base.tmpfsSupported = true
-				base.required = reason == "driver"
-				r := newTestRunner(&onRunMigrationDriver{base})
-				params.options.Recreate = explicit
-				if reason == migrationTerminal {
-					r.workspaceConfig.CLIOptions.TerminalSecretEnvNames = []string{
-						terminalSecretSentinelName,
-					}
-				}
-				if reason == migrationFile {
-					params.options.SecretsMount = []string{secretFileMountRequestSentinel}
-				}
+				r, params, base := setupOnRunMigration(t, reason, explicit)
 				err := r.prepareContainerRecreation(t.Context(), runningContainerDetails(), params)
-				if explicit {
-					require.NoError(t, err)
-				} else {
-					require.ErrorContains(t, err, "--recreate")
-				}
-				require.Equal(t, explicit, params.options.Recreate)
-				require.False(t, base.stopCalled)
-				require.False(t, base.deleteCalled)
-				require.Equal(t, explicit, base.provisioningCalled)
+				assertOnRunMigrationError(t, err, explicit)
+				assertOnRunMigrationState(t, params, base, explicit)
 			})
 		}
 	}
+}
+
+func setupOnRunMigration(
+	t *testing.T,
+	reason string,
+	explicit bool,
+) (*runner, *resolveParams, *secretMigrationDriver) {
+	t.Helper()
+	_, params, base := newSecretMigrationRunner()
+	base.tmpfsSupported = true
+	base.required = reason == "driver"
+	r := newTestRunner(&onRunMigrationDriver{base})
+	params.options.Recreate = explicit
+	if reason == migrationTerminal {
+		r.workspaceConfig.CLIOptions.TerminalSecretEnvNames = []string{
+			terminalSecretSentinelName,
+		}
+	}
+	if reason == migrationFile {
+		params.options.SecretsMount = []string{secretFileMountRequestSentinel}
+	}
+	return r, params, base
+}
+
+func assertOnRunMigrationError(t *testing.T, err error, explicit bool) {
+	t.Helper()
+	if explicit {
+		require.NoError(t, err)
+	} else {
+		require.ErrorContains(t, err, "--recreate")
+	}
+}
+
+func assertOnRunMigrationState(
+	t *testing.T,
+	params *resolveParams,
+	base *secretMigrationDriver,
+	explicit bool,
+) {
+	t.Helper()
+	require.Equal(t, explicit, params.options.Recreate)
+	require.False(t, base.stopCalled)
+	require.False(t, base.deleteCalled)
+	require.Equal(t, explicit, base.provisioningCalled)
 }
