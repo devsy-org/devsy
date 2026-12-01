@@ -42,10 +42,14 @@ var providerAddBackoff = wait.Backoff{
 	Cap:      time.Minute,
 }
 
-// The release CDN answers expired signed URLs with a 6xx page such as
-// "618 jwt:expired", so 6xx counts as transient next to 5xx.
 var providerServerErrorPattern = regexp.MustCompile(
-	`(?i)(received status code|download failed with status|status) [56]\d\d`,
+	`(?i)(received status code|download failed with status|status) 5\d\d`,
+)
+
+// The release CDN answers an expired signed URL with a 618 page. The error
+// text carries the status but not the page title, so match the code alone.
+var providerCDNExpiredPattern = regexp.MustCompile(
+	`(?i)(received status code|download failed with status|status) 618\b`,
 )
 
 var providerClientErrorPattern = regexp.MustCompile(
@@ -131,7 +135,8 @@ func isRetryableProviderDownloadError(_ error, stderr string) bool {
 		strings.Contains(lower, "unexpected file checksum") {
 		return false
 	}
-	if providerServerErrorPattern.MatchString(stderr) {
+	if providerServerErrorPattern.MatchString(stderr) ||
+		providerCDNExpiredPattern.MatchString(stderr) {
 		return true
 	}
 	for _, pattern := range retryableProviderNetworkPatterns {

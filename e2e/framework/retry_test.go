@@ -714,6 +714,7 @@ func TestIsRetryableProviderDownloadError(t *testing.T) {
 		"download: received status code 618 when trying to download https://github.com/o/r/provider.yaml: " +
 			"<title>618 jwt:expired</title>",
 		"download failed with status 618",
+		"download: received status code 618 when trying to download x: <title>618 jwt:expired</title>",
 		"Get \"https://github.com/o/checksum-provider\": net/http: TLS handshake timeout",
 		"Get \"https://github.com\": net/http: TLS handshake timeout",
 		"read tcp: connection reset by peer",
@@ -728,6 +729,9 @@ func TestIsRetryableProviderDownloadError(t *testing.T) {
 		"download failed with status 408",
 		"received status code 404: unexpected EOF",
 		"download failed with status 403 after status 502",
+		"download failed with status 600",
+		"download failed with status 6180",
+		"received status code 404 when trying to download x: <title>618 jwt:expired</title>",
 		"external runtime executable checksum verification failed",
 		"checksum verification failed after connection reset by peer",
 		"unexpected file checksum abc != def after connection reset by peer",
