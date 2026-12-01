@@ -5,7 +5,9 @@ package engine
 import (
 	"context"
 	"slices"
+	"time"
 
+	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
@@ -73,6 +75,70 @@ func (s *EngineSuite) TestSweepInterruptsUnownedBusySessionWithoutEndIntent() {
 	s.Equal(session.StateDeleted, got.State)
 	s.Empty(s.fake.Snapshot())
 	s.assertSingleEnd(got, EndInterrupted)
+}
+
+func (s *EngineSuite) TestSweepReclaimsUnownedWorkspaceDuringEndAuditOutage() {
+	cur := s.sessionIn(session.StateBusy)
+	s.spawn(cur.ID)
+	s.spy.err = errBoom
+	s.fake.SetHook(func(ctx context.Context, call providertest.Call) {
+		if call.Method != providertest.MethodReclaim {
+			return
+		}
+		if !s.True(s.eng.mu.TryLock(), "audit-outage cleanup holds the engine mutex") {
+			return
+		}
+		s.eng.mu.Unlock()
+		s.fake.SetHook(nil)
+		ending, err := s.eng.Interrupt(ctx, cur.ID)
+		s.ErrorIs(err, ErrReclaimIncomplete)
+		s.Equal(string(EndInterrupted), ending.EndReason)
+	})
+	ctx := s.T().Context()
+	_, err := s.eng.Sweep(ctx)
+	s.Require().ErrorIs(err, ErrAuditFailed)
+	s.Empty(s.fake.Snapshot())
+	pending := s.load(cur.ID)
+	s.Equal(session.StateBusy, pending.State)
+	s.Equal(string(EndInterrupted), pending.EndReason)
+	s.Empty(s.events())
+
+	s.spy.err = nil
+	_, err = s.eng.Sweep(ctx)
+	s.Require().NoError(err)
+	got := s.load(cur.ID)
+	s.Equal(session.StateDeleted, got.State)
+	s.Equal(pending.EndedAt, got.EndedAt)
+	s.assertSingleEnd(got, EndInterrupted)
+}
+
+func (s *EngineSuite) TestSweepReleasesEngineLockForBoundedProviderCalls() {
+	cur := s.sessionIn(session.StateReclaiming)
+	other := s.sessionIn(session.StateQueued)
+	s.now = cur.Updated
+	s.spawn(cur.ID)
+	var calls []providertest.Method
+	s.fake.SetHook(func(ctx context.Context, call providertest.Call) {
+		calls = append(calls, call.Method)
+		if !s.True(s.eng.mu.TryLock(), "%s holds the engine mutex", call.Method) {
+			return
+		}
+		s.eng.mu.Unlock()
+		deadline, _ := ctx.Deadline()
+		s.Positive(time.Until(deadline))
+		s.LessOrEqual(time.Until(deadline), 30*time.Second)
+		if call.Method == providertest.MethodReclaim {
+			reclaiming, err := s.eng.Reclaim(ctx, cur.ID)
+			s.ErrorIs(err, ErrReclaimIncomplete)
+			s.Equal(1, reclaiming.Attempts)
+			_, err = s.eng.BeginReclaim(other.ID, EndInterrupted)
+			s.NoError(err, "another session can advance during provider reclaim")
+		}
+	})
+	_, err := s.eng.Sweep(context.Background())
+	s.Require().NoError(err)
+	s.Equal([]providertest.Method{providertest.MethodReclaim, providertest.MethodList}, calls)
+	s.Equal(session.StateReclaiming, s.load(other.ID).State)
 }
 
 func (s *EngineSuite) TestSweepLeavesBusySessionWithLiveOwnerAlone() {

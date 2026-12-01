@@ -64,6 +64,8 @@ type outcome struct {
 	closeErr  error
 }
 
+type resourceRemover func(context.Context, string) (outcome, error)
+
 // Reclaim runs one attempt on a reclaiming or orphaned session that is due.
 // It stores the attempt count before touching the provider, then removes the
 // session's resources and trusts a fresh listing, not the removal error, to
@@ -71,6 +73,7 @@ type outcome struct {
 // session becomes deleted once its resources are gone, even if channel Close
 // reports an error. The MaxFailures-th incomplete attempt makes a reclaiming
 // session orphaned. An incomplete attempt returns ErrReclaimIncomplete. An attempt
+// already in progress in Sweep also returns ErrReclaimIncomplete. An attempt
 // that is not due returns ErrNotDue with the session as loaded, even when the
 // context is canceled. A context seen canceled before the attempt count is
 // stored changes nothing. One seen canceled after the provider calls keeps the
@@ -86,10 +89,15 @@ func (e *Engine) Reclaim(ctx context.Context, id string) (session.Session, error
 	if err != nil {
 		return cur, err
 	}
-	return e.reclaimDue(ctx, cur)
+	if e.sweeps(cur.ID) {
+		return cur, ErrReclaimIncomplete
+	}
+	return e.reclaimDue(ctx, cur, e.tryRemoveResources)
 }
 
-func (e *Engine) reclaimDue(ctx context.Context, cur session.Session) (session.Session, error) {
+func (e *Engine) reclaimDue(
+	ctx context.Context, cur session.Session, remove resourceRemover,
+) (session.Session, error) {
 	if !reclaimPending(cur.State) {
 		return session.Session{}, ErrNotReclaimable
 	}
@@ -97,7 +105,13 @@ func (e *Engine) reclaimDue(ctx context.Context, cur session.Session) (session.S
 	if wait := Due(cur).Sub(e.now()); wait > 0 && wait <= backoffMax {
 		return cur, ErrNotDue
 	}
-	next, closeErr, err := e.attemptReclaim(ctx, cur)
+	return e.reclaimOnce(ctx, cur, remove)
+}
+
+func (e *Engine) reclaimOnce(
+	ctx context.Context, cur session.Session, remove resourceRemover,
+) (session.Session, error) {
+	next, closeErr, err := e.attemptReclaimWith(ctx, cur, remove)
 	return next, errors.Join(err, closeErr)
 }
 
@@ -108,6 +122,12 @@ func reclaimPending(state session.State) bool {
 func (e *Engine) attemptReclaim(
 	ctx context.Context, cur session.Session,
 ) (session.Session, error, error) {
+	return e.attemptReclaimWith(ctx, cur, e.tryRemoveResources)
+}
+
+func (e *Engine) attemptReclaimWith(
+	ctx context.Context, cur session.Session, remove resourceRemover,
+) (session.Session, error, error) {
 	if err := ctx.Err(); err != nil {
 		return cur, nil, err
 	}
@@ -115,7 +135,7 @@ func (e *Engine) attemptReclaim(
 	if err != nil {
 		return session.Session{}, nil, err
 	}
-	out, removeErr := e.tryRemoveResources(ctx, cur.ID)
+	out, removeErr := remove(ctx, cur.ID)
 	if err := ctx.Err(); err != nil {
 		return cur, out.closeErr, err
 	}
@@ -123,17 +143,29 @@ func (e *Engine) attemptReclaim(
 	return cur, out.closeErr, errors.Join(removeErr, err)
 }
 
-func (e *Engine) tryRemoveResources(ctx context.Context, id string) (out outcome, err error) {
+func (e *Engine) tryRemoveResources(ctx context.Context, id string) (outcome, error) {
+	out, err := e.tryRemoveProviderResources(ctx, id)
+	return e.closeReclaimed(id, out), err
+}
+
+func (e *Engine) tryRemoveProviderResources(
+	ctx context.Context,
+	id string,
+) (out outcome, err error) {
 	defer func() {
 		if recover() != nil {
 			out = outcome{result: resultFailed}
 			err = ErrRunPanic
 		}
 	}()
-	return e.removeResources(ctx, id), nil
+	return e.removeProviderResources(ctx, id), nil
 }
 
 func (e *Engine) removeResources(ctx context.Context, id string) outcome {
+	return e.closeReclaimed(id, e.removeProviderResources(ctx, id))
+}
+
+func (e *Engine) removeProviderResources(ctx context.Context, id string) outcome {
 	if err := e.provider.Reclaim(ctx, e.pool, id); refusedOwnership(err) {
 		// List hides what the provider refused to touch, so an empty listing
 		// proves nothing here.
@@ -151,7 +183,14 @@ func (e *Engine) removeResources(ctx context.Context, id string) outcome {
 	if len(left) != 0 {
 		return outcome{result: resultPartial, remaining: kindsOf(left)}
 	}
-	return outcome{result: resultDeleted, closeErr: e.closeChannel(id)}
+	return outcome{result: resultDeleted}
+}
+
+func (e *Engine) closeReclaimed(id string, out outcome) outcome {
+	if out.result == resultDeleted {
+		out.closeErr = e.closeChannel(id)
+	}
+	return out
 }
 
 func (e *Engine) closeChannel(id string) (err error) {

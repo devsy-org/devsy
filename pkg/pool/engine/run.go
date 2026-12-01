@@ -412,7 +412,7 @@ func (e *Engine) endSessionLocked(
 		return next, errors.Join(commitErr, reclaimErr)
 	}
 	if errors.Is(err, ErrAuditFailed) {
-		err = errors.Join(err, e.reclaimAfterAuditFailure(ctx, id))
+		err = errors.Join(err, reclaimAfterAuditFailure(ctx, id, e.tryRemoveResources))
 	}
 	return cur, errors.Join(commitErr, err)
 }
@@ -463,15 +463,19 @@ func (e *Engine) Interrupt(ctx context.Context, id string) (session.Session, err
 	if e.runOwners[id] {
 		return session.Session{}, ErrHasOwner
 	}
+	if e.sweeps(id) {
+		cur, err := e.load(id)
+		return cur, errors.Join(err, ErrReclaimIncomplete)
+	}
 	return e.endRunLocked(ctx, id, jobEnd(EndInterrupted, JobResult{}), nil)
 }
 
 // An audit outage must not leave the workspace running.
-func (e *Engine) reclaimAfterAuditFailure(ctx context.Context, id string) error {
+func reclaimAfterAuditFailure(ctx context.Context, id string, remove resourceRemover) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	out, err := e.tryRemoveResources(ctx, id)
+	out, err := remove(ctx, id)
 	if out.result != resultDeleted {
 		return errors.Join(out.closeErr, err, ErrReclaimIncomplete)
 	}
