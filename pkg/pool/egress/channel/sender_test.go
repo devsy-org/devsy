@@ -175,8 +175,8 @@ func (s *SenderSuite) TestAStaleConnectionIsReplacedAndTheLineIsResent() {
 	s.startSender(sender)
 	s.waitHealthy(sender, true)
 	// Healthy is set when the connection is installed, before the ready line is
-	// written. A pool that stops before that write closes the connection and
-	// leaves the sender unhealthy, which drops a decision until Run redials.
+	// written. If the pool's drain closes the connection before that write, the
+	// sender turns unhealthy and drops a decision until Run redials.
 	s.waitForSignal(first.server.Ready(), "the first pool never saw ready")
 	first.stop()
 	second := startServer(s.T(), path)
