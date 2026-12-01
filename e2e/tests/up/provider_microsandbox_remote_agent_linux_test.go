@@ -29,6 +29,13 @@ func TestRemoteAgentContainerPreflight(t *testing.T) {
 		if err := runRemoteAgentContainerPreflight(ctx, dockerPath, "fixture", args); err != nil {
 			t.Fatal(err)
 		}
+		calls, err := os.ReadFile(dockerPath + ".calls")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "run\nsentinel\nprerequisites\n"; string(calls) != want {
+			t.Fatalf("Docker calls = %q, want %q", calls, want)
+		}
 	})
 	t.Run("init never gets ready", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
@@ -58,14 +65,35 @@ func fakeRemoteAgentDocker(t *testing.T) string {
 	const script = `#!/bin/sh
 case "$1" in
 run)
-  for arg do init=$arg; done
-  printf '%s' "$init" > "$0.state"
+  while [ "$#" -gt 4 ]; do shift; done
+  if [ "$1" != "buildpack-deps:noble-curl" ] || [ "$2 $3" != "sh -c" ]; then
+    printf 'unexpected image or command: %s %s %s\n' "$1" "$2" "$3" >&2
+    exit 2
+  fi
+  case "$4" in
+    "touch /tmp/devsy-agent-ready && exec sleep infinity"|"exec sleep 300") ;;
+    *) printf 'unexpected init: %s\n' "$4" >&2; exit 2 ;;
+  esac
+  printf '%s' "$4" > "$0.state"
+  printf 'run\n' > "$0.calls"
   ;;
 exec)
-  if [ "$(cat "$0.state")" = "exec sleep 300" ]; then
-    printf 'sentinel missing\n' >&2
-    exit 1
-  fi
+  [ "$2" = "fixture" ] || exit 2
+  case "$3 $4" in
+    "test -e")
+      [ "$5" = "/tmp/devsy-agent-ready" ] || exit 2
+      if [ "$(cat "$0.state")" = "exec sleep 300" ]; then
+        printf 'sentinel missing\n' >&2
+        exit 1
+      fi
+      printf 'sentinel\n' >> "$0.calls"
+      ;;
+    "sh -c")
+      case "$5" in *"msb --version"*"/usr/local/bin/docker version"*) ;; *) exit 2 ;; esac
+      printf 'prerequisites\n' >> "$0.calls"
+      ;;
+    *) exit 2 ;;
+  esac
   ;;
 inspect)
   [ "$2" = "--format" ] || exit 2
