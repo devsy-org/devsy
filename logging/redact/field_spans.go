@@ -4,7 +4,7 @@ import "strings"
 
 type fieldSpan struct {
 	label, start, end int
-	member            bool
+	quoteWidth        int
 }
 
 // An exact member can close off an exact header; an expanded-only member
@@ -60,10 +60,10 @@ func (s fieldScan) resume(from, end int) int {
 
 func (s fieldScan) span(label fieldLabel, start int) fieldSpan {
 	end := start
-	if label.member {
+	if label.quoteWidth != 0 {
 		end = quotedEnd(s.text, start)
 	}
-	return fieldSpan{label: label.start, start: start, end: end, member: label.member}
+	return fieldSpan{label: label.start, start: start, end: end, quoteWidth: label.quoteWidth}
 }
 
 func (s fieldScan) emitUnion(a, b fieldSpan) {
@@ -97,7 +97,7 @@ func (s fieldScan) frame(state *fieldFrame, span fieldSpan, exact bool) fieldSpa
 }
 
 func (s fieldScan) frameValue(state *fieldFrame, span *fieldSpan) bool {
-	if span.member {
+	if span.quoteWidth != 0 {
 		return s.frameMember(state, span)
 	}
 	if span.label < max(state.member.end, state.headerEnd) {
@@ -156,7 +156,7 @@ func endsWithEmptyField(text string, exact bool) bool {
 		return false
 	}
 	value := strings.Trim(text[at+1:], " \t")
-	return value == "" || label.member && (emptyQuoted(value) || value == escapedEmpty)
+	return value == "" || label.quoteWidth != 0 && emptyMemberValue(value, label.quoteWidth)
 }
 
 func (f fieldFrame) foldAtEnd(text string, exact bool) authorizationFold {
@@ -168,14 +168,14 @@ func (f fieldFrame) foldAtEnd(text string, exact bool) authorizationFold {
 	if f.schemeLabel >= last.label || endsWithEmptyField(text[last.label:], exact) {
 		return emptyAuthorizationFold
 	}
-	if last.member || text[last.label] == '\\' {
-		return memberFoldAtEnd(value)
+	if last.quoteWidth != 0 || text[last.label] == '\\' {
+		return memberFoldAtEnd(value, last.quoteWidth)
 	}
 	return activeAuthorizationFold
 }
 
-func memberFoldAtEnd(value string) authorizationFold {
-	if openQuotedValue(value) {
+func memberFoldAtEnd(value string, quoteWidth int) authorizationFold {
+	if openQuotedValue(value, quoteWidth) {
 		return emptyAuthorizationFold
 	}
 	if len(value) > 2 && quotedEnd(value, 0) == len(value) {

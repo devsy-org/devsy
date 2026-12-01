@@ -33,11 +33,7 @@ type Redactor struct {
 var (
 	urlPattern          = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\r\n]*@`)
 	authorityURLPattern = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^/\s\x0b\x85\pZ?#"<>]*@`)
-	nextMemberKey       = regexp.MustCompile(
-		`^(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*'|` +
-			`\\"(?:[^\\\r\n]|\\\\\\"|\\\\|\\[^"\\\r\n])*\\")[ \t]*[:=]`,
-	)
-	foldTailPattern = regexp.MustCompile(
+	foldTailPattern     = regexp.MustCompile(
 		`(?i)^` + lineBreak + `[ \t]*` + authorizationScheme + `[^\r\n]*(?:` + lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`,
 	)
 	indentedFoldTail = regexp.MustCompile(`^(?:` + lineBreak + `[ \t]+[^ \t\r\n][^\r\n]*)*`)
@@ -268,7 +264,8 @@ func coveredFold(value string, match *fieldSpan) foldKind {
 		return closedValueFold(value, match)
 	}
 	start := match.start
-	if atLineEnd(value, start) || openQuotedValue(value[start:]) || emptyEscapedAt(value, start) {
+	if atLineEnd(value, start) || emptyEscapedAt(value, start, match.quoteWidth) ||
+		openQuotedValue(value[start:], match.quoteWidth) {
 		return foldScheme
 	}
 	return foldIndented
@@ -293,38 +290,34 @@ func emptyQuoted(text string) bool {
 	return text == `""` || text == "''"
 }
 
-func emptyEscapedAt(value string, start int) bool {
-	rest, found := strings.CutPrefix(value[start:], escapedEmpty)
-	if !found {
+func emptyEscapedAt(value string, start, nameWidth int) bool {
+	end := emptyEscapedEnd(value[start:], nameWidth)
+	if end == 0 {
 		return false
 	}
-	for len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
-		rest = rest[1:]
-	}
-	return rest == "" || rest[0] == '\r' || rest[0] == '\n'
+	return atLineEnd(value, skipFieldSpace(value, start+end))
 }
 
 // memberToMask sets the end of a member match, folding it in diagnostics when
 // its value is not a closed string, and reports false for a value that is
 // already the mask.
 func memberToMask(value, mask string, match *fieldSpan, folded bool) bool {
-	quoted, framedEnd := match.end > match.start, match.end
-	if !memberValueEnd(value, mask, match) {
+	kind := foldNone
+	if folded {
+		kind = coveredFold(value, match)
+	}
+	if !memberValueEnd(value, mask, match, folded) {
 		return false
 	}
-	closed := quoted && match.end == framedEnd && !emptyMemberValue(value, match)
-	if folded && !closed {
-		foldMember(value, match)
+	if kind != foldNone {
+		foldMember(value, match, kind)
 	}
 	return true
 }
 
-// escapedEmpty is an empty string value inside logged, escaped JSON.
-const escapedEmpty = `\"\"`
-
 // memberValueEnd sets the end of a member match and reports false when its
 // value is already the mask.
-func memberValueEnd(value, mask string, match *fieldSpan) bool {
+func memberValueEnd(value, mask string, match *fieldSpan, folded bool) bool {
 	if match.end > match.start {
 		match.end = memberEnd(value, match.end)
 		return !maskedQuoted(value[match.start:match.end], mask)
@@ -333,12 +326,13 @@ func memberValueEnd(value, mask string, match *fieldSpan) bool {
 		return false
 	}
 	match.end = lineEnd(value, match.start)
-	if rest, ok := strings.CutPrefix(
-		value[match.start:match.end],
-		escapedEmpty,
-	); ok &&
-		strings.Trim(rest, " \t") == "" {
-		match.end = match.start + len(escapedEmpty)
+	width := 2
+	if folded {
+		width = match.quoteWidth
+	}
+	if end := emptyEscapedEnd(value[match.start:match.end], width); end != 0 &&
+		skipFieldSpace(value, match.start+end) == match.end {
+		match.end = match.start + end
 	}
 	return true
 }
@@ -347,57 +341,16 @@ func memberValueEnd(value, mask string, match *fieldSpan) bool {
 // bare or truncated one, over the indented lines that follow it. An empty
 // member, or one whose quoted value is still open, also takes a Basic or
 // Bearer line, as an empty header does.
-func foldMember(value string, match *fieldSpan) {
-	end := match.end
-	for end < len(value) && (value[end] == ' ' || value[end] == '\t') {
-		end++
-	}
+func foldMember(value string, match *fieldSpan, kind foldKind) {
+	end := skipFieldSpace(value, match.end)
 	if !atLineEnd(value, end) {
 		return
 	}
 	tail := indentedFoldTail
-	if emptyMemberValue(value, match) || openQuotedValue(value[match.start:match.end]) {
+	if kind == foldScheme {
 		tail = memberFoldTail
 	}
 	match.end = end + tail.FindStringIndex(value[end:])[1]
-}
-
-// openQuotedValue reports a value that starts a quoted string and does not
-// close it on the line, so the next line is inside the string.
-func openQuotedValue(text string) bool {
-	switch {
-	case strings.HasPrefix(text, `\"`):
-		return !closedEscapedValue(text)
-	case strings.HasPrefix(text, "\"") || strings.HasPrefix(text, "'"):
-		return quotedEnd(text, 0) == 0
-	}
-	return false
-}
-
-// closedEscapedValue reports an escaped string, as in logged JSON, that closes
-// on the line. A run of backslashes before a quote closes it when its length
-// is 1 modulo 4 and is an embedded quote when it is 3 modulo 4.
-func closedEscapedValue(text string) bool {
-	for i := len(`\"`); i < len(text); {
-		if text[i] == '\r' || text[i] == '\n' {
-			return false
-		}
-		if text[i] != '\\' {
-			i++
-			continue
-		}
-		run := len(text[i:]) - len(strings.TrimLeft(text[i:], `\`))
-		i += run
-		if run%4 == 1 && i < len(text) && text[i] == '"' {
-			return true
-		}
-	}
-	return false
-}
-
-func emptyMemberValue(value string, match *fieldSpan) bool {
-	text := value[match.start:match.end]
-	return text == "" || text == `""` || text == "''" || text == escapedEmpty
 }
 
 // maskedQuoted reports a quoted value, in either quote style, that holds only
@@ -425,7 +378,7 @@ func maskedBare(text, mask string) bool {
 	}
 	rest = strings.TrimLeft(rest[1:], " \t")
 	return rest == "" || strings.IndexByte("\r\n}]", rest[0]) >= 0 ||
-		nextMemberKey.MatchString(rest)
+		nextMemberKey(rest)
 }
 
 func lineEnd(value string, from int) int {

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -151,13 +152,14 @@ func fieldSeparator(c rune) bool {
 }
 
 func decodedCredentialName(key string) bool {
-	return fieldNameStart(key, false) == 0 && credentialTextName(key)
+	start, _ := fieldNameStart(key, false)
+	return start == 0 && credentialTextName(key)
 }
 
 func credentialBefore(text string, at int) fieldLabel {
 	end := len(strings.TrimRight(text[:at], " \t"))
 	nameEnd := fieldQuoteStart(text, end)
-	start := fieldNameStart(text[:nameEnd], true)
+	start, suffix := fieldNameStart(text[:nameEnd], true)
 	name := text[start:nameEnd]
 	member := nameEnd != end
 	if member {
@@ -166,20 +168,19 @@ func credentialBefore(text string, at int) fieldLabel {
 			return fieldLabel{start: -1, exact: -1}
 		}
 		return fieldLabel{
-			start:  credentialStart(name, open),
-			exact:  literalFieldStart(name, open),
-			member: true,
+			start:      credentialStart(name, open),
+			exact:      literalFieldStart(name, open),
+			quoteWidth: start - open,
 		}
 	}
 	return fieldLabel{
-		start: credentialStart(name, start),
+		start: bareCredentialStart(text[:nameEnd], start, suffix),
 		exact: headerSuffixStart(text[:end], start),
 	}
 }
 
 type fieldLabel struct {
-	start, exact int
-	member       bool
+	start, exact, quoteWidth int
 }
 
 func credentialStart(name string, start int) int {
@@ -187,6 +188,13 @@ func credentialStart(name string, start int) int {
 		return start
 	}
 	return -1
+}
+
+func bareCredentialStart(text string, start, suffix int) int {
+	if match := credentialStart(text[start:], start); match >= 0 || suffix < 0 {
+		return match
+	}
+	return credentialStart(text[suffix:], suffix)
 }
 
 func literalFieldStart(name string, start int) int {
@@ -273,6 +281,9 @@ func fieldQuoteStart(text string, end int) int {
 	}
 	switch text[end-1] {
 	case '"':
+		if end == 1 || text[end-2] != '\\' {
+			return end - 1
+		}
 		return len(strings.TrimRight(text[:end-1], `\`))
 	case '\'':
 		return end - 1
@@ -281,23 +292,42 @@ func fieldQuoteStart(text string, end int) int {
 	}
 }
 
-func fieldNameStart(text string, escaped bool) int {
-	end := len(text)
+func fieldNameStart(text string, escaped bool) (int, int) {
+	end, suffix := len(text), -1
 	for end > 0 {
-		switch {
-		case fieldNameByte(text[end-1]):
+		if fieldNameByte(text[end-1]) {
 			end--
-		case escaped && text[end-1] == '\\' && fieldNameEscape(text[end-1:]) != 0:
-			end--
-		default:
-			r, width := utf8.DecodeLastRuneInString(text[:end])
-			if !fieldNameRune(r) {
-				return end
-			}
-			end -= width
+			continue
 		}
+		if escaped && text[end-1] == '\\' {
+			if r := fieldNameEscape(text[end:]); r != 0 {
+				runStart := len(strings.TrimRight(text[:end], `\`))
+				suffix = bareEscapeBoundary(suffix, end, runStart, r)
+				end = runStart
+				continue
+			}
+		}
+		r, width := utf8.DecodeLastRuneInString(text[:end])
+		if !fieldNameRune(r) {
+			break
+		}
+		end -= width
 	}
-	return end
+	return end, suffix
+}
+
+// Bare headers that used to start at the last slash can still carry a secret.
+func bareEscapeBoundary(suffix, end, runStart int, r rune) int {
+	if suffix >= 0 {
+		return suffix
+	}
+	if !fieldNameRune(r) {
+		return end
+	}
+	if end-runStart > 1 {
+		return end - 1
+	}
+	return -1
 }
 
 func fieldNameRune(r rune) bool {
@@ -305,14 +335,19 @@ func fieldNameRune(r rune) bool {
 }
 
 func fieldNameEscape(text string) rune {
-	if len(text) < 6 || text[:2] != `\u` {
+	if len(text) < 5 || text[0] != 'u' {
 		return 0
 	}
-	value, err := strconv.ParseUint(text[2:6], 16, 16)
-	if err != nil || !fieldNameRune(rune(value)) {
+	value, err := strconv.ParseUint(text[1:5], 16, 16)
+	r := rune(value)
+	if err != nil || !escapedFieldRune(r) {
 		return 0
 	}
-	return rune(value)
+	return r
+}
+
+func escapedFieldRune(r rune) bool {
+	return fieldNameRune(r) || fieldSeparator(r) || utf16.IsSurrogate(r)
 }
 
 func decodeFieldName(text string) string {
@@ -327,10 +362,26 @@ func decodeFieldName(text string) string {
 			break
 		}
 		decoded.WriteString(text[:i])
-		decoded.WriteRune(fieldNameEscape(text[i:]))
-		text = text[i+6:]
+		r, rest := decodeNameEscape(text[i:])
+		decoded.WriteRune(r)
+		text = rest
 	}
 	return decoded.String()
+}
+
+func decodeNameEscape(text string) (rune, string) {
+	unit := strings.TrimLeft(text, `\`)
+	r := fieldNameEscape(unit)
+	rest := unit[5:]
+	if !utf16.IsSurrogate(r) {
+		return r, rest
+	}
+	if next := strings.TrimLeft(rest, `\`); len(rest)-len(next) == len(text)-len(unit) {
+		if pair := utf16.DecodeRune(r, fieldNameEscape(next)); pair != utf8.RuneError {
+			return pair, next[5:]
+		}
+	}
+	return utf8.RuneError, rest
 }
 
 func fieldNameByte(b byte) bool {
