@@ -13,6 +13,7 @@ func TestDecodedCredentialFieldsAndShape(t *testing.T) {
 	for _, input := range []string{
 		`{"Authorization":["` + private + `",{"inner":"` + private + `"}],"note":"public"}`,
 		`{"\u0041uthorization":123,"note":"public"}`,
+		`{"\u0058_Auth_Token":"` + private + `","note":"public"}`,
 		`{"Cookie":` + deep + `,"note":"public"}`,
 		`{"msg":"sent Authorization: ` + private + `","note":"public"}`,
 		`{"url":"https:\/\/u:` + private + `@host.test","note":"public"}`,
@@ -34,7 +35,7 @@ func TestDecodedCredentialFieldsAndShape(t *testing.T) {
 
 func TestDecodedOrdinaryKeysKeepTheirValues(t *testing.T) {
 	r := New(Options{})
-	input := `{"X-Authorization":"public","\\u0041uthorization":"public"}`
+	input := `{"X-Request-Id":"public","\\u0041uthorization":"public"}`
 	output := r.Redact(input)
 	if !json.Valid([]byte(output)) || strings.Count(output, "public") != 2 {
 		t.Fatalf("decoded noncredential keys lost their values: %q", output)

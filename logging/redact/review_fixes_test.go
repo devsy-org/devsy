@@ -95,7 +95,7 @@ func TestMaskedSingleQuotedMemberStaysStable(t *testing.T) {
 
 func TestRejectedMaskedMemberDoesNotUseUpTheFoldAttempt(t *testing.T) {
 	value := "'Cookie':***, 'Cookie':bare\n  tail"
-	matches := memberPattern.FindAllStringSubmatchIndex(value, -1)
+	matches := fieldStarts(value, true)
 	if len(matches) != 2 {
 		t.Fatalf("found %d members, want 2", len(matches))
 	}
