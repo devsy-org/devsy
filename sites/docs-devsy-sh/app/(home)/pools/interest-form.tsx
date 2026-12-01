@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useState, type FormEvent } from 'react';
 import {
   FORM_NAME,
   HONEYPOT_NAME,
@@ -134,15 +134,22 @@ function Consent({ error }: { error?: string }) {
   );
 }
 
-function enableCustomValidation(form: HTMLFormElement | null) {
-  if (form) form.noValidate = true;
+function listenForFormEdits(form: HTMLFormElement, onEdit: (event: Event) => void) {
+  form.noValidate = true;
+  form.addEventListener('input', onEdit);
+  form.addEventListener('change', onEdit);
+  return () => {
+    form.removeEventListener('input', onEdit);
+    form.removeEventListener('change', onEdit);
+  };
 }
 
 function useInterestSubmission() {
   const [status, setStatus] = useState<Status>('idle');
   const [errors, setErrors] = useState<Errors>({});
+  const [fieldsVersion, setFieldsVersion] = useState(0);
 
-  function onChange(event: FormEvent<HTMLFormElement>) {
+  const onEdit = useCallback((event: Event) => {
     const { target } = event;
     if (target instanceof HTMLInputElement) {
       const { name } = target;
@@ -151,7 +158,11 @@ function useInterestSubmission() {
       }
     }
     setStatus((current) => (current === 'sending' ? current : 'idle'));
-  }
+  }, []);
+
+  const attachForm = useCallback((form: HTMLFormElement | null) => {
+    if (form) return listenForFormEdits(form, onEdit);
+  }, [onEdit]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -168,17 +179,17 @@ function useInterestSubmission() {
     try {
       await interestProvider.submit(readValues(form));
       setStatus('sent');
-      form.reset();
+      setFieldsVersion((version) => version + 1);
     } catch {
       setStatus('error');
     }
   }
 
-  return { status, errors, handlers: { onSubmit, onChange } };
+  return { status, fields: { version: fieldsVersion, errors }, form: { ref: attachForm, onSubmit } };
 }
 
 function Form() {
-  const { status, errors, handlers } = useInterestSubmission();
+  const { status, fields, form } = useInterestSubmission();
 
   return (
     <form
@@ -187,18 +198,19 @@ function Form() {
       action="/"
       method="POST"
       netlify-honeypot={HONEYPOT_NAME}
-      ref={enableCustomValidation}
-      {...handlers}
+      {...form}
     >
       <input type="hidden" name="form-name" value={FORM_NAME} />
-      <Fields errors={errors} />
-      <p className="form-hidden" aria-hidden="true">
-        <label>
-          Leave this field empty
-          <input name={HONEYPOT_NAME} tabIndex={-1} autoComplete="off" />
-        </label>
-      </p>
-      <Consent error={errors.consent} />
+      <Fragment key={fields.version}>
+        <Fields errors={fields.errors} />
+        <p className="form-hidden" aria-hidden="true">
+          <label>
+            Leave this field empty
+            <input name={HONEYPOT_NAME} tabIndex={-1} autoComplete="off" />
+          </label>
+        </p>
+        <Consent error={fields.errors.consent} />
+      </Fragment>
       <div className="form-actions">
         <button type="submit" className="btn btn-primary" disabled={status === 'sending'}>
           Register interest
