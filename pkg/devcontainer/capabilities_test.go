@@ -153,10 +153,8 @@ func TestRecreatePolicy(t *testing.T) {
 		t.Run(string(mode), func(t *testing.T) {
 			d := &recreateDriver{
 				mode: mode,
-				mockDriver: mockDriver{
-					findResult: &config.ContainerDetails{
-						State: config.ContainerDetailsState{Status: config.ContainerStatusExited},
-					},
+				findResult: &config.ContainerDetails{
+					State: config.ContainerDetailsState{Status: config.ContainerStatusExited},
 				},
 			}
 			r := newTestRunner(d)
@@ -194,13 +192,14 @@ func TestRecreateErrorsPreserveCause(t *testing.T) {
 	cause := errors.New("runtime unavailable")
 	for _, mode := range []driver.RecreateMode{driver.RecreateDelete, driver.RecreateStop} {
 		t.Run(string(mode), func(t *testing.T) {
-			d := &recreateDriver{mode: mode, mockDriver: mockDriver{
+			d := &recreateDriver{
+				mode: mode,
 				findResult: &config.ContainerDetails{
 					State: config.ContainerDetailsState{Status: config.ContainerStatusExited},
 				},
 				deleteErr: cause,
 				stopErr:   cause,
-			}}
+			}
 			err := newTestRunner(d).deleteForRecreate(context.Background())
 			assert.ErrorIs(t, err, cause)
 		})

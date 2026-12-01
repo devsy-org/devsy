@@ -69,9 +69,7 @@ func TestStartComposeContainerRecreateRefreshesOverrides(t *testing.T) {
 			_, err := r.startContainer(context.Background(), &startContainerParams{
 				parsedConfig: &config.SubstitutedConfig{
 					Config: &config.DevContainerConfig{
-						ComposeContainer: config.ComposeContainer{
-							Service: composeSecretTestServiceName,
-						},
+						Service: composeSecretTestServiceName,
 					},
 				},
 				substitutionContext: &config.SubstitutionContext{},
