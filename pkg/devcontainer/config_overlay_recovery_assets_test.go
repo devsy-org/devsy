@@ -9,7 +9,6 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/compose"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/require"
 )
 
@@ -29,7 +28,7 @@ func TestRecoverySkipsMissingDockerfileOverlayAssets(t *testing.T) {
 					err := r.validateOverlayUpAssets(
 						context.Background(),
 						test.parsed,
-						UpOptions{CLIOptions: provider.CLIOptions{Recovery: recovering}},
+						UpOptions{Recovery: recovering},
 					)
 					if recovering {
 						require.NoError(t, err)
@@ -55,32 +54,24 @@ func missingDockerfileOverlayAssets(t *testing.T) []missingDockerfileAssetCase {
 	origin := filepath.Join(workspace, "devcontainer.json")
 	missingDockerfile := &config.SubstitutedConfig{
 		Config: &config.DevContainerConfig{
-			Origin: origin,
-			DockerfileContainer: config.DockerfileContainer{
-				Dockerfile: overlayRecoveryMissingDockerfile,
-				Context:    ".",
-			},
+			Origin:     origin,
+			Dockerfile: overlayRecoveryMissingDockerfile,
+			Context:    ".",
 		},
 		Overlay: &config.DevContainerConfig{
-			DockerfileContainer: config.DockerfileContainer{
-				Dockerfile: overlayRecoveryMissingDockerfile,
-			},
+			Dockerfile: overlayRecoveryMissingDockerfile,
 		},
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(workspace, structuralDockerfile), nil, 0o600))
 	missingContext := &config.SubstitutedConfig{
 		Config: &config.DevContainerConfig{
-			Origin: origin,
-			DockerfileContainer: config.DockerfileContainer{
-				Dockerfile: structuralDockerfile,
-				Context:    "missing-context",
-			},
+			Origin:     origin,
+			Dockerfile: structuralDockerfile,
+			Context:    "missing-context",
 		},
 		Overlay: &config.DevContainerConfig{
-			DockerfileContainer: config.DockerfileContainer{
-				Dockerfile: structuralDockerfile,
-				Context:    "missing-context",
-			},
+			Dockerfile: structuralDockerfile,
+			Context:    "missing-context",
 		},
 	}
 	return []missingDockerfileAssetCase{
@@ -106,17 +97,13 @@ func TestRecoveryStillValidatesComposeOverlayAssets(t *testing.T) {
 	origin := filepath.Join(workspace, "devcontainer.json")
 	parsed := &config.SubstitutedConfig{
 		Config: &config.DevContainerConfig{
-			Origin: origin,
-			ComposeContainer: config.ComposeContainer{
-				DockerComposeFile: []string{"missing-compose.yaml"},
-				Service:           structuralService,
-			},
+			Origin:            origin,
+			DockerComposeFile: []string{"missing-compose.yaml"},
+			Service:           structuralService,
 		},
 		Overlay: &config.DevContainerConfig{
-			ComposeContainer: config.ComposeContainer{
-				DockerComposeFile: []string{"missing-compose.yaml"},
-				Service:           structuralService,
-			},
+			DockerComposeFile: []string{"missing-compose.yaml"},
+			Service:           structuralService,
 		},
 	}
 	d := &overlayRecoveryComposeDriver{}
@@ -126,7 +113,7 @@ func TestRecoveryStillValidatesComposeOverlayAssets(t *testing.T) {
 	err := r.validateOverlayUpAssets(
 		context.Background(),
 		parsed,
-		UpOptions{CLIOptions: provider.CLIOptions{Recovery: true}},
+		UpOptions{Recovery: true},
 	)
 	require.ErrorContains(t, err, "load docker compose project")
 }
@@ -147,7 +134,7 @@ func TestRecoveryUpReachesFallbackImageInspectionWithMissingOverlayDockerfile(t 
 
 	buildFailure := errors.New("fallback image inspection reached")
 	backend := &overlayRecoveryImageBackend{
-		separateImages: separateImages{err: buildFailure},
+		err: buildFailure,
 	}
 	d := &mockDriver{}
 	r := newRunnerAt(workspace)
@@ -156,10 +143,10 @@ func TestRecoveryUpReachesFallbackImageInspectionWithMissingOverlayDockerfile(t 
 
 	_, err := r.Up(
 		context.Background(),
-		UpOptions{CLIOptions: provider.CLIOptions{
+		UpOptions{
 			ExtraDevContainerPath: overlayPath,
 			Recovery:              true,
-		}},
+		},
 		0,
 		nil,
 	)

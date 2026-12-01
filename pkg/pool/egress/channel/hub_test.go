@@ -262,6 +262,115 @@ func TestHubWaitRejectsReadyChannelAfterClose(t *testing.T) {
 	}
 }
 
+func newWaitChannel(t *testing.T, lines ...string) *Channel {
+	t.Helper()
+	srv, err := NewServer(&sinkStub{}, nil)
+	require.NoError(t, err)
+	ready := false
+	for _, line := range lines {
+		srv.dispatch([]byte(line), &ready)
+	}
+	return &Channel{closing: make(chan struct{}), done: make(chan struct{}), server: srv}
+}
+
+func TestWaitStoppedSignals(t *testing.T) {
+	for name, stop := range map[string]func(*Channel){
+		"closing": func(ch *Channel) { close(ch.closing) },
+		"done":    func(ch *Channel) { close(ch.done) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ch := newWaitChannel(t)
+			stop(ch)
+			err := ch.wait(t.Context())
+			require.ErrorIs(t, err, errChannelStopped)
+			require.EqualError(t, err, "egress session channel stopped")
+		})
+	}
+}
+
+func TestWaitReadyAndStoppedSignals(t *testing.T) {
+	for name, stop := range map[string]func(*Channel){
+		"closing": func(ch *Channel) { close(ch.closing) },
+		"done":    func(ch *Channel) { close(ch.done) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ch := newWaitChannel(t, readyV2)
+			stop(ch)
+			for i := range 200 {
+				require.ErrorIs(t, ch.wait(t.Context()), errChannelStopped, "attempt %d", i)
+			}
+		})
+	}
+}
+
+func TestWaitReadyOnly(t *testing.T) {
+	require.NoError(t, newWaitChannel(t, readyV2).wait(t.Context()))
+}
+
+func TestWaitContextErrors(t *testing.T) {
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	expired, stop := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer stop()
+	for name, tt := range map[string]struct {
+		ctx  context.Context
+		err  error
+		text string
+	}{
+		"cancelled": {cancelled, context.Canceled, "wait for egress readiness: context canceled"},
+		"expired":   {expired, context.DeadlineExceeded, "wait for egress readiness: context deadline exceeded"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := newWaitChannel(t).wait(tt.ctx)
+			require.ErrorIs(t, err, tt.err)
+			require.EqualError(t, err, tt.text)
+		})
+	}
+}
+
+func TestWaitReadyWithCancelledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	ch := newWaitChannel(t, readyV2)
+	for i := range 200 {
+		err := ch.wait(ctx)
+		require.ErrorIs(t, err, context.Canceled, "attempt %d", i)
+		require.EqualError(t, err, "wait for egress readiness: context canceled")
+	}
+}
+
+func TestWaitMismatchOnly(t *testing.T) {
+	ch := newWaitChannel(t, readyWrongVersion)
+	err := ch.wait(t.Context())
+	require.ErrorIs(t, err, ErrProtocolMismatch)
+	require.NotErrorIs(t, err, errChannelStopped)
+	var mismatch *MismatchError
+	require.ErrorAs(t, err, &mismatch)
+	require.Equal(t, uint64(3), mismatch.Sidecar)
+}
+
+func TestWaitMismatchThenReady(t *testing.T) {
+	ch := newWaitChannel(t, readyWrongVersion, readyV2)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for i := range 200 {
+		require.NoError(t, ch.wait(t.Context()), "attempt %d", i)
+		err := ch.wait(ctx)
+		require.ErrorIs(t, err, context.Canceled, "attempt %d", i)
+		require.EqualError(t, err, "wait for egress readiness: context canceled")
+	}
+}
+
+func TestWaitMismatchAndClosing(t *testing.T) {
+	ch := newWaitChannel(t, readyWrongVersion)
+	close(ch.closing)
+	for i := range 200 {
+		err := ch.wait(t.Context())
+		require.ErrorIs(t, err, errChannelStopped, "attempt %d", i)
+		require.NotErrorIs(t, err, ErrProtocolMismatch)
+	}
+}
+
 func TestHubCloseHookRunsOnceAfterCleanup(t *testing.T) {
 	hub := NewHub(nil)
 	path := filepath.Join(shortDir(t), "hook.sock")

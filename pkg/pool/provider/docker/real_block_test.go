@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,6 +27,8 @@ const (
 	metadataHost  = "169.254.169.254"
 	verbExec      = "exec"
 )
+
+var ipv6MetadataHosts = []string{"fd00:ec2::254", "::ffff:" + metadataHost}
 
 type realBlockWorkspace struct {
 	h    *realDocker
@@ -87,6 +90,15 @@ type blockTarget struct {
 	reason egress.Reason
 }
 
+// urlHost brackets an IPv6 literal for use in a URL. The proxy records the
+// literal without brackets.
+func (t blockTarget) urlHost() string {
+	if strings.Contains(t.host, ":") {
+		return "[" + t.host + "]"
+	}
+	return t.host
+}
+
 // The proxy never records an internal name. It refuses the request as bad and
 // redacts the address, so the name is absent from the event and the audit.
 func (t blockTarget) redacted() bool { return t.reason == egress.BadRequest }
@@ -114,9 +126,11 @@ func (w realBlockWorkspace) assertHostBoundary(t *testing.T, control realBlockWo
 	require.Regexp(t, `Network (is )?unreachable`, err.Error())
 }
 
-func (w realBlockWorkspace) assertDirectBlock(t *testing.T, target blockTarget, hostIP netip.Addr) {
+func (w realBlockWorkspace) assertNoDirectConnection(
+	t *testing.T, target blockTarget, hostIP netip.Addr,
+) {
 	t.Helper()
-	_, err := w.directHTTP(t, target.host, target.port)
+	_, err := w.directHTTP(t, target.urlHost(), target.port)
 	require.Error(t, err)
 	require.Regexp(t, `curl: \((7|28)\)`, err.Error(), target.host)
 	require.ErrorContains(t, err, "connected=0", target.host)
@@ -128,7 +142,7 @@ func (w realBlockWorkspace) assertDirectBlock(t *testing.T, target blockTarget, 
 func (w realBlockWorkspace) assertProxyBlock(t *testing.T, ev *realEvents, target blockTarget) {
 	t.Helper()
 	_, err := w.run(t, "curl", "-q", "--silent", "--show-error", "--insecure", "--max-time", "5",
-		"https://"+target.host+":"+strconv.Itoa(target.port)+"/")
+		"https://"+target.urlHost()+":"+strconv.Itoa(target.port)+"/")
 	require.ErrorContains(t, err, "CONNECT tunnel failed, response 403", target.host)
 	select {
 	case d := <-ev.denied:
@@ -152,8 +166,13 @@ func (w realBlockWorkspace) assertAddresses(t *testing.T, opts realBlockChecks) 
 		{w.sessionGateway(t, opts.session), blockHostPort, egress.IPLiteral},
 		{blockHost, blockHostPort, egress.BadRequest},
 	}
+	for _, host := range ipv6MetadataHosts {
+		targets = append(targets, blockTarget{host, 80, egress.IPLiteral})
+	}
+	// On this IPv4-only network, a failed direct IPv6 attempt cannot show
+	// whether policy refused it. The CONNECT response and audit can.
 	for _, target := range targets {
-		w.assertDirectBlock(t, target, opts.hostIP)
+		w.assertNoDirectConnection(t, target, opts.hostIP)
 		w.assertProxyBlock(t, opts.events, target)
 	}
 	require.Eventually(
@@ -166,6 +185,10 @@ func (w realBlockWorkspace) assertAddresses(t *testing.T, opts realBlockChecks) 
 	require.Len(t, records, 2+len(targets))
 	for i, target := range targets {
 		assertBlockDenial(t, records[i+2], opts.session, target)
+		t.Logf(
+			"%s: no direct connection; CONNECT denied and audited",
+			target.urlHost(),
+		)
 	}
 }
 

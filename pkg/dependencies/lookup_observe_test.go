@@ -194,6 +194,95 @@ func (s *lookupModelSuite) TestDeferredCandidateKeepsLexicalEvidenceOnly() {
 	s.False(candidate.Executed)
 }
 
+func (s *lookupModelSuite) TestObserveDeferredSkipsInspection() {
+	environment := s.windowsEnvironment(nil)
+	environment.rootsDeferred = true
+	environment.inspect = func(context.Context, string) (lookupFile, error) {
+		s.Fail("inspection must not start for deferred roots")
+		return lookupFile{}, nil
+	}
+	path := `C:\tools\tool.cmd`
+
+	candidate, err := environment.observe(context.Background(), path, LookupPATH)
+
+	s.Require().NoError(err)
+	s.Equal(environment.deferredCandidate(path, LookupPATH), candidate)
+}
+
+func (s *lookupModelSuite) TestObserveNoInfoPreservesSymlink() {
+	environment := s.inspecting(func(context.Context, string) (lookupFile, error) {
+		return lookupFile{symlink: true}, nil
+	})
+
+	candidate, err := environment.observe(
+		context.Background(),
+		filepath.Join(s.root, "tool"),
+		LookupPATH,
+	)
+
+	s.Require().NoError(err)
+	s.Equal(FileInaccessible, candidate.State)
+	s.Equal(LookupInaccessible, candidate.ReasonCode)
+	s.True(candidate.IsSymlink)
+}
+
+func (s *lookupModelSuite) TestObserveInspectorCancellationReturnsEmptyCandidate() {
+	environment := s.inspecting(func(context.Context, string) (lookupFile, error) {
+		return lookupFile{symlink: true}, context.Canceled
+	})
+
+	candidate, err := environment.observe(
+		context.Background(),
+		filepath.Join(s.root, "tool"),
+		LookupPATH,
+	)
+
+	s.Require().ErrorIs(err, context.Canceled)
+	s.Equal(ExecutableCandidate{}, candidate)
+}
+
+func (s *lookupModelSuite) TestObserveCombinesLexicalAndResolvedFlags() {
+	info, err := os.Lstat(s.file("plain", 0o755))
+	s.Require().NoError(err)
+	environment := s.windowsEnvironment(map[string]string{testMiseDir: `C:\mise`})
+	resolved := `C:\mise\shims\tool.cmd`
+	environment.inspect = func(context.Context, string) (lookupFile, error) {
+		return lookupFile{info: info, resolved: resolved}, nil
+	}
+
+	candidate, err := environment.observe(context.Background(), `C:\tools\tool.exe`, LookupPATH)
+	s.Require().NoError(err)
+	s.True(candidate.Script)
+	s.True(candidate.Launcher)
+	s.Equal(LookupIndirectLauncher, candidate.ReasonCode)
+	s.Nil(candidate.Identity)
+
+	resolved = `C:\tools\tool.exe`
+	candidate, err = environment.observe(context.Background(), `C:\mise\shims\tool.cmd`, LookupPATH)
+	s.Require().NoError(err)
+	s.True(candidate.Script)
+	s.True(candidate.Launcher)
+	s.Nil(candidate.Identity)
+}
+
+func (s *lookupModelSuite) TestObserveErrorRetainsLexicalFlags() {
+	environment := s.windowsEnvironment(map[string]string{testMiseDir: `C:\mise`})
+	environment.inspect = func(context.Context, string) (lookupFile, error) {
+		return lookupFile{}, fs.ErrPermission
+	}
+
+	candidate, err := environment.observe(
+		context.Background(),
+		`C:\mise\shims\tool.cmd`,
+		LookupPATH,
+	)
+
+	s.Require().NoError(err)
+	s.True(candidate.Script)
+	s.True(candidate.Launcher)
+	s.Equal(FileInaccessible, candidate.State)
+}
+
 func (s *lookupModelSuite) TestResultSkipsMissingAndDuplicates() {
 	var result LookupResult
 	environment := s.environment(nil)

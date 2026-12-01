@@ -9,7 +9,6 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/language"
-	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/require"
 )
 
@@ -17,7 +16,7 @@ func TestFallbackDefaultSelectionReusesMatchingContainer(t *testing.T) {
 	t.Parallel()
 
 	workspace := t.TempDir()
-	options := UpOptions{CLIOptions: provider.CLIOptions{FallbackImage: exampleBaseImage}}
+	options := UpOptions{FallbackImage: exampleBaseImage}
 	prior := resolveTestDefaultConfig(t, workspace, options)
 	details := overlayContainerDetails(structuralSignature(prior))
 	r := newTestRunner(&mockDriver{findResult: details})
@@ -42,19 +41,19 @@ func TestUpResolvesFallbackBeforeComparingExistingContainerSignature(t *testing.
 	writeJSONConfig(t, basePath, map[string]any{})
 	fallbackImage := exampleBaseImage
 	expected := &config.DevContainerConfig{
-		Origin:         basePath,
-		ImageContainer: config.ImageContainer{Image: fallbackImage},
+		Origin: basePath,
+		Image:  fallbackImage,
 	}
 	details := overlayContainerDetails(structuralSignature(expected))
-	d := &defaultSelectionUpDriver{mockDriver: mockDriver{findResult: details}}
+	d := &defaultSelectionUpDriver{findResult: details}
 	buildFailure := errors.New(overlaySkipBuildError)
 	imageBackend := &overlaySkipImageBackend{
-		separateImages: separateImages{err: buildFailure},
+		err: buildFailure,
 	}
 	r := newRunnerAt(workspace)
 	r.driver = d
 	r.imageBackend = imageBackend
-	options := UpOptions{CLIOptions: provider.CLIOptions{FallbackImage: fallbackImage}}
+	options := UpOptions{FallbackImage: fallbackImage}
 
 	_, err := r.Up(context.Background(), options, 0, nil)
 	require.ErrorIs(t, err, buildFailure)
@@ -84,13 +83,13 @@ func TestChangedFallbackDefaultSelectionRequiresRecreate(t *testing.T) {
 	t.Parallel()
 
 	workspace := t.TempDir()
-	priorOptions := UpOptions{CLIOptions: provider.CLIOptions{FallbackImage: exampleBaseImage}}
+	priorOptions := UpOptions{FallbackImage: exampleBaseImage}
 	prior := resolveTestDefaultConfig(t, workspace, priorOptions)
 	details := overlayContainerDetails(structuralSignature(prior))
 	d := &mockDriver{findResult: details}
 	r := newTestRunner(d)
 	r.localWorkspaceFolder = workspace
-	currentOptions := UpOptions{CLIOptions: provider.CLIOptions{FallbackImage: exampleUpdatedImage}}
+	currentOptions := UpOptions{FallbackImage: exampleUpdatedImage}
 	current := resolveTestDefaultConfig(t, workspace, currentOptions)
 
 	err := r.checkOverlayRecreation(

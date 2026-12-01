@@ -6,11 +6,11 @@ import (
 )
 
 func configWithBuild(build *ConfigBuildOptions) *DevContainerConfig {
-	return &DevContainerConfig{DockerfileContainer: DockerfileContainer{Build: build}}
+	return &DevContainerConfig{Build: build}
 }
 
 func configWithHostRequirements(h *HostRequirements) *DevContainerConfig {
-	return &DevContainerConfig{DevContainerConfigBase: DevContainerConfigBase{HostRequirements: h}}
+	return &DevContainerConfig{HostRequirements: h}
 }
 
 type buildMergeCase struct {

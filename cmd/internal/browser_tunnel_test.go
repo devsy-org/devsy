@@ -1,7 +1,6 @@
 package cmdinternal
 
 import (
-	"net"
 	"strings"
 	"testing"
 
@@ -79,6 +78,11 @@ func TestParseInheritedListenerEntry_Errors(t *testing.T) {
 			wantInErr: emptyHost,
 		},
 		{name: "empty fd", entry: "localhost:10800=", wantInErr: invalidFD},
+		{name: "plus sign fd", entry: "localhost:10800=+5", wantInErr: invalidFD},
+		{name: "leading zero fd", entry: "localhost:10800=05", wantInErr: invalidFD},
+		{name: "negative zero fd", entry: "localhost:10800=-0", wantInErr: invalidFD},
+		{name: "fd aliasing fd 3", entry: "localhost:10800=4294967299", wantInErr: invalidFD},
+		{name: "fd above int32", entry: "localhost:10800=2147483648", wantInErr: invalidFD},
 		{name: "equals only", entry: "=", wantInErr: emptyHost},
 		{name: "empty host wins over bad fd", entry: "=notanumber", wantInErr: emptyHost},
 		{name: "two equals split at the last, small fd", entry: "a=b=2", wantInErr: smallFD},
@@ -99,28 +103,14 @@ func TestParseInheritedListenerEntry_Errors(t *testing.T) {
 
 func requireEntryFails(t *testing.T, entry, wantInErr string) {
 	t.Helper()
-	host, l, err := parseInheritedListenerEntry(entry)
+	got, err := parseInheritedListeners([]string{entry})
 	if err == nil {
-		closeIfOpen(l)
-		t.Fatalf("expected error containing %q, got nil (host=%q)", wantInErr, host)
+		closeAllListeners(got)
+		t.Fatalf("expected error containing %q, got nil", wantInErr)
 	}
-	if l != nil {
-		closeIfOpen(l)
-		t.Errorf("expected nil listener on error, got non-nil")
-	}
-	assertEntryError(t, host, err, wantInErr)
-}
-
-func closeIfOpen(l net.Listener) {
-	if l != nil {
-		_ = l.Close()
-	}
-}
-
-func assertEntryError(t *testing.T, host string, err error, wantInErr string) {
-	t.Helper()
-	if host != "" {
-		t.Errorf("expected empty host on error, got %q", host)
+	if got != nil {
+		closeAllListeners(got)
+		t.Errorf("expected nil listeners on error, got %d", len(got))
 	}
 	if !strings.Contains(err.Error(), wantInErr) {
 		t.Errorf("error %q does not contain %q", err.Error(), wantInErr)

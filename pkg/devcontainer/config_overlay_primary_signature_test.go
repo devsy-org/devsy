@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/require"
 )
 
@@ -63,7 +62,7 @@ func TestPrimaryStructureSignatureTracksRecreation(t *testing.T) {
 	err := r.checkOverlayRecreation(
 		context.Background(),
 		&config.SubstitutedConfig{Config: current},
-		UpOptions{CLIOptions: provider.CLIOptions{Recreate: true}},
+		UpOptions{Recreate: true},
 	)
 	require.NoError(t, err)
 	require.Same(t, details, r.overlayExisting)
@@ -71,7 +70,7 @@ func TestPrimaryStructureSignatureTracksRecreation(t *testing.T) {
 
 func primarySignatureConfig(image string) *config.DevContainerConfig {
 	return &config.DevContainerConfig{
-		Origin:         overlayBaseFile,
-		ImageContainer: config.ImageContainer{Image: image},
+		Origin: overlayBaseFile,
+		Image:  image,
 	}
 }

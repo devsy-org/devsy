@@ -43,10 +43,8 @@ func (k *KubernetesDriver) ensureServiceAccountResource(
 		CoreV1().
 		ServiceAccounts(k.namespace).
 		Create(ctx, &corev1.ServiceAccount{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:   serviceAccount,
-				Labels: ExtraDevsyLabels,
-			},
+			Name:   serviceAccount,
+			Labels: ExtraDevsyLabels,
 		}, metav1.CreateOptions{})
 	if err != nil && !kerrors.IsAlreadyExists(err) {
 		return fmt.Errorf("create service account: %w", err)
@@ -80,10 +78,8 @@ func (k *KubernetesDriver) ensureRoleBinding(
 		RbacV1().
 		RoleBindings(k.namespace).
 		Create(ctx, &rbacv1.RoleBinding{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:   id,
-				Labels: ExtraDevsyLabels,
-			},
+			Name:   id,
+			Labels: ExtraDevsyLabels,
 			Subjects: []rbacv1.Subject{
 				{
 					Kind: "ServiceAccount",

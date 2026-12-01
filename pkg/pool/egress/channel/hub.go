@@ -217,6 +217,10 @@ func (c *Channel) wait(ctx context.Context) error {
 			return err
 		}
 	}
+	return contextResult(ctx)
+}
+
+func contextResult(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("wait for egress readiness: %w", err)
 	}

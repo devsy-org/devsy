@@ -98,9 +98,7 @@ func newMergedDevContainerConfig(
 	customizations map[string][]any,
 ) *MergedDevContainerConfig {
 	return &MergedDevContainerConfig{
-		UpdatedConfigProperties: UpdatedConfigProperties{
-			Customizations: customizations,
-		},
+		Customizations:         customizations,
 		DevContainerConfigBase: copiedConfig.DevContainerConfigBase,
 		NonComposeBase:         copiedConfig.NonComposeBase,
 		ImageContainer:         copiedConfig.ImageContainer,

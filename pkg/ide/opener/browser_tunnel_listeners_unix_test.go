@@ -178,6 +178,19 @@ func TestPrepareInheritedListenersParseFailure(t *testing.T) {
 	assertFailedListenerSetup(t, setup)
 }
 
+func TestPrepareInheritedListenersFallsBackForDynamicPort(t *testing.T) {
+	for _, spec := range []string{"0:80", "0"} {
+		t.Run(spec, func(t *testing.T) {
+			setup, err := prepareInheritedListeners([]string{spec})
+			require.ErrorContains(t, err, "inherited listeners require a fixed port")
+			assertFailedListenerSetup(t, setup)
+
+			fallback := prepareInheritedListenersOrFallback([]string{spec})
+			assertFailedListenerSetup(t, fallback)
+		})
+	}
+}
+
 func TestPrepareInheritedListenersRollback(t *testing.T) {
 	cases := map[string]func(t *testing.T) (spec, wantPrefix string){
 		"bind failure": func(t *testing.T) (string, string) {

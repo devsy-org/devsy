@@ -102,10 +102,8 @@ func remoteUserPrecedenceCases() []getRemoteUserCase {
 			name: "remoteUser from config wins",
 			result: &Result{
 				MergedConfig: &MergedDevContainerConfig{
-					DevContainerConfigBase: DevContainerConfigBase{
-						RemoteUser: "cfg-user",
-					},
-					NonComposeBase: NonComposeBase{ContainerUser: testContainerUser},
+					RemoteUser:    "cfg-user",
+					ContainerUser: testContainerUser,
 				},
 				ContainerDetails: &ContainerDetails{
 					Config: ContainerDetailsConfig{User: testInspectUser},
@@ -129,7 +127,7 @@ func remoteUserPrecedenceCases() []getRemoteUserCase {
 			name: "containerUser from config beats devsy.user label",
 			result: &Result{
 				MergedConfig: &MergedDevContainerConfig{
-					NonComposeBase: NonComposeBase{ContainerUser: testContainerUser},
+					ContainerUser: testContainerUser,
 				},
 				ContainerDetails: &ContainerDetails{
 					Config: ContainerDetailsConfig{
@@ -144,7 +142,7 @@ func remoteUserPrecedenceCases() []getRemoteUserCase {
 			name: "containerUser beats docker inspect user",
 			result: &Result{
 				MergedConfig: &MergedDevContainerConfig{
-					NonComposeBase: NonComposeBase{ContainerUser: testContainerUser},
+					ContainerUser: testContainerUser,
 				},
 				ContainerDetails: &ContainerDetails{
 					Config: ContainerDetailsConfig{User: testInspectUser},

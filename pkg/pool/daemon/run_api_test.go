@@ -258,3 +258,33 @@ func countCalls(f fixture, want providertest.Method) int {
 	}
 	return n
 }
+
+func TestSocketOwnerHalfCloseInterruptsTheRun(t *testing.T) {
+	f := newFixture(t)
+	started := make(chan context.Context, 1)
+	f.b.SetHook(func(ctx context.Context, call providertest.Call) {
+		if call.Method == providertest.MethodExec {
+			started <- ctx
+			<-ctx.Done()
+		}
+	})
+	stop, result := f.start(t, 0)
+	defer stop()
+	owner, ownerFrames := openRun(t, f, runFrame)
+	accepted := nextFrame(t, ownerFrames)
+	job := receive(t, started)
+	follower, followerFrames := openRun(t, f, runFrame)
+	defer func() { _ = follower.Close() }()
+	require.True(t, *nextFrame(t, followerFrames).Existing)
+	defer func() { _ = owner.Close() }()
+
+	require.NoError(t, owner.(*net.UnixConn).CloseWrite())
+	closed := readExit(t, followerFrames)
+	require.Equal(t, accepted.Session, closed.Session)
+	require.Equal(t, string(engine.EndInterrupted), closed.Reason)
+	require.Equal(t, float64(130), closed.Code)
+	require.Error(t, job.Err(), "the half-closed owner cancelled the job")
+	require.Equal(t, []string{string(engine.EndInterrupted)}, f.endReasons(t)[closed.Session])
+	stop()
+	require.NoError(t, receive(t, result))
+}

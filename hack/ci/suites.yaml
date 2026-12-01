@@ -156,6 +156,7 @@ unit:
         - hack/ci/**
         - .github/workflows/pr-ci.yml
         - .github/actions/**
+        - cmd/internal/*.go
         - cmd/internal/agentworkspace/*.go
         - e2e/*.go
         - e2e/tests/up/*.go

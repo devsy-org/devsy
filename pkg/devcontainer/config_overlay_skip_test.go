@@ -71,7 +71,7 @@ func assertUpSkipsOverlayInitializeCommand(t *testing.T, options UpOptions, want
 	d := &mockDriver{}
 	r := newRunnerAt(workspace)
 	r.driver = d
-	r.imageBackend = &overlaySkipImageBackend{separateImages: separateImages{err: buildFailure}}
+	r.imageBackend = &overlaySkipImageBackend{err: buildFailure}
 	options.ExtraDevContainerPath = overlayPath
 	reporter := status.NewMemoryReporter()
 
@@ -113,10 +113,10 @@ func TestUpInitializeCommandFailurePreventsBuildDispatch(t *testing.T) {
 	r := newRunnerAt(workspace)
 	r.driver = d
 	imageBackend := &overlaySkipImageBackend{
-		separateImages: separateImages{err: errors.New(overlaySkipBuildError)},
+		err: errors.New(overlaySkipBuildError),
 	}
 	r.imageBackend = imageBackend
-	options := UpOptions{CLIOptions: provider.CLIOptions{ExtraDevContainerPath: overlayPath}}
+	options := UpOptions{ExtraDevContainerPath: overlayPath}
 
 	_, err = r.Up(context.Background(), options, 0, status.NewMemoryReporter())
 	require.ErrorContains(t, err, "initialize command")
