@@ -458,16 +458,7 @@ func (s *ServerSuite) TestStopDeliversWhatWasAlreadySentAndEndsIdleReaders() {
 		)
 	}
 	start := time.Now()
-	stopped := make(chan struct{})
-	go func() {
-		env.stop()
-		close(stopped)
-	}()
-	select {
-	case <-stopped:
-	case <-time.After(waitFor):
-		s.Fail("Serve did not return with an idle connection open")
-	}
+	env.stop()
 	s.Less(time.Since(start), drainWait+time.Second)
 	_, a := env.sink.counts()
 	s.Equal(50, a)
