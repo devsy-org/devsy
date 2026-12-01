@@ -202,9 +202,7 @@ func TestReportTaskStateJSON_SucceededResult(t *testing.T) {
 					ContainerWorkspaceFolder: "/workspaces/python/app",
 				},
 				MergedConfig: &config.MergedDevContainerConfig{
-					DevContainerConfigBase: config.DevContainerConfigBase{
-						RemoteUser: "workspace-user",
-					},
+					RemoteUser: "workspace-user",
 				},
 				ContainerDetails: &config.ContainerDetails{ID: testResultContainerID},
 			},
