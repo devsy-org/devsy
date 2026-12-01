@@ -49,6 +49,8 @@ var (
 	ErrForeignPool = errors.New("session belongs to another pool")
 	// ErrNotEndable reports a session that cannot end from its state.
 	ErrNotEndable = errors.New("session cannot end from its state")
+	// ErrHasOwner reports that a run owns the session and must end it.
+	ErrHasOwner = errors.New("session has a live run owner")
 	// ErrNotReclaimable reports a session that is not reclaiming or orphaned.
 	ErrNotReclaimable = errors.New("session is not being reclaimed")
 	// ErrNotDue reports a reclaim attempt that came before its backoff ended.
@@ -74,12 +76,12 @@ type Store interface {
 	CountReclaimAttempt(id string) (session.Session, error)
 }
 
-// Config wires an Engine. Now defaults to time.Now. The engine holds its mutex
-// across store, channel, spec builder, provider and audit calls, so none of
-// them may call back into the same Engine. A provider must return promptly
-// once its context is canceled or every other call on the Engine waits behind
-// it. Run requires Channels and SpawnSpec. The engine owns each opened
-// channel until the provider confirms the session's resources are gone.
+// Config wires an Engine. Now defaults to time.Now. Except during Sweep's
+// provider calls, the engine can hold its mutex across calls to its
+// dependencies, which must not call back into the Engine. A provider must
+// return promptly when its context ends. Run requires Channels and SpawnSpec.
+// The engine owns each opened channel until the provider confirms the
+// session's resources are gone.
 type Config struct {
 	Pool     string
 	Store    Store
@@ -107,6 +109,9 @@ type Engine struct {
 	now           func() time.Time
 	channels      ChannelOpener
 	openChannels  map[string]SessionChannel
+	runOwners     map[string]bool
+	sweeping      *sweepAttempt
+	sweepRetries  map[string]time.Time
 	spawnSpec     func(session.Session) provider.Spec
 	spawnTimeout  time.Duration
 }
@@ -126,6 +131,8 @@ func New(cfg Config) (*Engine, error) {
 		pool: cfg.Pool, store: cfg.Store, auditor: cfg.Audit,
 		provider: cfg.Provider, now: cfg.Now, channels: cfg.Channels, spawnSpec: cfg.SpawnSpec,
 		openChannels:  make(map[string]SessionChannel),
+		runOwners:     make(map[string]bool),
+		sweepRetries:  make(map[string]time.Time),
 		stopRequested: cfg.Stopping,
 		spawnTimeout:  cfg.SpawnTimeout,
 	}, nil

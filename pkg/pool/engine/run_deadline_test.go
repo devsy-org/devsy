@@ -92,20 +92,17 @@ func (s *EngineSuite) checkExecReclaim(mode string) {
 				return JobResult{TimedOut: true}, nil
 			case runInterruptCase:
 				_, err := f.eng.Interrupt(ctx, id)
-				s.Require().NoError(err)
-			default:
-				cancel()
+				s.ErrorIs(err, ErrHasOwner)
 			}
+			cancel()
 			return JobResult{}, ctx.Err()
 		},
 		func(adm session.Admission, _ bool) { states = append(states, adm.Session.State) },
 	)
 	if mode == runInterruptCase {
-		s.ErrorIs(err, ErrNotEndable)
-		adm.Session = s.load(adm.Session.ID)
-	} else {
-		s.Contains(states, session.StateReclaiming)
+		s.ErrorIs(err, context.Canceled)
 	}
+	s.Contains(states, session.StateReclaiming)
 	s.Equal(session.StateDeleted, adm.Session.State)
 	s.False(f.provider.Started(testPool, adm.Session.ID))
 	s.Empty(f.provider.Snapshot())

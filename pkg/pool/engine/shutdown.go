@@ -22,6 +22,9 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.stopping = true
+	if err := e.waitForSweep(ctx); err != nil {
+		return err
+	}
 	sessions, err := e.store.List()
 	if err != nil {
 		return err
@@ -40,7 +43,7 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 		endErr = errors.Join(endErr, err)
 	}
 	for _, id := range auditFailed {
-		endErr = errors.Join(endErr, e.reclaimAfterAuditFailure(ctx, id))
+		endErr = errors.Join(endErr, reclaimAfterAuditFailure(ctx, id, e.tryRemoveResources))
 	}
 	return errors.Join(endErr, e.reclaimShutdown(ctx, pending, retryDelay))
 }
