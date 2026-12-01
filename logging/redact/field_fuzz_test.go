@@ -22,6 +22,10 @@ func FuzzDiagnosticStreamFields(f *testing.F) {
 	})
 }
 
+func FuzzSanitizeJSONFields(f *testing.F) {
+	fuzzFieldPath(f, func(r *Redactor, input string, _ uint64) { r.SanitizeJSON([]byte(input)) })
+}
+
 func fuzzFieldPath(f *testing.F, redact func(*Redactor, string, uint64)) {
 	for _, seed := range []string{
 		`log {"pass\u002eword":"value","public":1}`,
@@ -32,6 +36,8 @@ func fuzzFieldPath(f *testing.F, redact func(*Redactor, string, uint64)) {
 		"HTTP_AUTHORIZATION:\r\nBearer fixture\r\npublic",
 		"msg " + escapeLevels(`"Authorization":"open\"`, 6) + "\r\nBearer fixture",
 		"msg \"token\":***, " + escapeLevels(`"public":"value"`, 6),
+		`log {"pass\tphrase":"value"}`,
+		"\"jwt\":\"password: value\"\r\n  fixture\r\npublic",
 	} {
 		f.Add(seed, uint64(547))
 	}

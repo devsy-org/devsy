@@ -1,6 +1,14 @@
 package redact
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
+
+var bareMaskSibling = regexp.MustCompile(
+	`^(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*'|` +
+		`\\"(?:[^\\\r\n]|\\\\\\"|\\\\|\\[^"\\\r\n])*\\")[ \t]*[:=]`,
+)
 
 func openQuotedValue(text string, nameWidth int) bool {
 	if text == "" {
@@ -70,11 +78,16 @@ func escapedQuoteEnd(text string, width int) int {
 	return 0
 }
 
-func nextMemberKey(text string) bool {
-	end := quotedEnd(text, 0)
-	if width := escapedQuoteWidth(text); width != 0 {
-		end = escapedQuoteEnd(text, width)
+func deepMemberSibling(text string) bool {
+	text = text[skipFieldSpace(text, 0):]
+	if !strings.HasPrefix(text, `\\\`) {
+		return false
 	}
+	width := escapedQuoteWidth(text)
+	if width <= 2 {
+		return false
+	}
+	end := escapedQuoteEnd(text, width)
 	if end == 0 {
 		return false
 	}

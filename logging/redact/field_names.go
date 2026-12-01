@@ -43,7 +43,8 @@ var (
 		"",
 	)
 	fieldCase    = strings.NewReplacer("\u017f", "S", "\u212a", "K", "\ufffd", "")
-	textMarkers  = credentialTextMarkers()
+	textMarkers  = credentialTextMarkers(sensitiveKeyMarkers)
+	priorMarkers = credentialTextMarkers(unguardedEnvironmentMarkers)
 	shortestName = shortestMarkerLength()
 )
 
@@ -55,9 +56,9 @@ func shortestMarkerLength() int {
 	return shortest
 }
 
-func credentialTextMarkers() []string {
-	markers := make([]string, 0, len(credentialFields)+len(sensitiveKeyMarkers))
-	for _, names := range [][]string{credentialFields, sensitiveKeyMarkers} {
+func credentialTextMarkers(keys []string) []string {
+	markers := make([]string, 0, len(credentialFields)+len(keys))
+	for _, names := range [][]string{credentialFields, keys} {
 		for _, name := range names {
 			if name != authMarker {
 				markers = append(markers, fieldSeparators.Replace(strings.ToUpper(name)))
@@ -79,12 +80,24 @@ func exactCredentialName(key string) bool {
 }
 
 func credentialTextName(name string, wide bool) bool {
+	return credentialTextNameWith(name, wide, false)
+}
+
+func credentialTextNameWith(name string, wide, prior bool) bool {
 	if len(name) < shortestName {
 		return false
 	}
-	if asciiFieldName(name) {
-		return asciiCredentialName(name, wide)
+	markers := textMarkers
+	if prior {
+		markers = priorMarkers
 	}
+	if asciiFieldName(name) {
+		return asciiCredentialName(name, wide, markers) || !prior && authSuffix(name)
+	}
+	return unicodeCredentialName(name, markers, wide, prior)
+}
+
+func unicodeCredentialName(name string, markers []string, wide, prior bool) bool {
 	// Keep the two non-ASCII folds that the old case-insensitive patterns accepted.
 	if !utf8.ValidString(name) {
 		name = strings.ToValidUTF8(name, "")
@@ -97,8 +110,8 @@ func credentialTextName(name string, wide bool) bool {
 	if wide {
 		separators = keySeparators
 	}
-	return hasTextMarker([]byte(separators.Replace(name))) ||
-		hasAuthComponent(name, wide) || strings.HasSuffix(name, authMarker)
+	return hasTextMarker([]byte(separators.Replace(name)), markers) ||
+		hasAuthComponent(name, wide) || !prior && strings.HasSuffix(name, authMarker)
 }
 
 func asciiFieldName(name string) bool {
@@ -110,7 +123,7 @@ func asciiFieldName(name string) bool {
 	return true
 }
 
-func asciiCredentialName(name string, wide bool) bool {
+func asciiCredentialName(name string, wide bool, markers []string) bool {
 	var buf [128]byte
 	n, component := 0, 0
 	for i := range len(name) {
@@ -125,13 +138,13 @@ func asciiCredentialName(name string, wide bool) bool {
 		buf[n] = upperASCII(c)
 		n++
 		if n == len(buf) {
-			if hasTextMarker(buf[:]) {
+			if hasTextMarker(buf[:], markers) {
 				return true
 			}
 			n = copy(buf[:], buf[n-longestTextMarker+1:])
 		}
 	}
-	return hasTextMarker(buf[:n]) || equalAuth(name[component:]) || authSuffix(name)
+	return hasTextMarker(buf[:n], markers) || equalAuth(name[component:])
 }
 
 func authSuffix(name string) bool {
@@ -160,8 +173,8 @@ func maxTextMarkerLength() int {
 	return longest
 }
 
-func hasTextMarker(joined []byte) bool {
-	for _, marker := range textMarkers {
+func hasTextMarker(joined []byte, markers []string) bool {
+	for _, marker := range markers {
 		if bytes.Contains(joined, []byte(marker)) {
 			return true
 		}
@@ -198,7 +211,7 @@ func keySeparator(c rune) bool {
 }
 
 func decodedCredentialName(key string) bool {
-	start, _ := fieldNameStart(key, false, true)
+	start, _ := fieldNameStart(key, false, true, false)
 	return start == 0 && credentialTextName(key, true)
 }
 
@@ -206,7 +219,7 @@ func credentialBefore(text string, at int) fieldLabel {
 	end := len(strings.TrimRight(text[:at], " \t"))
 	nameEnd := fieldQuoteStart(text, end)
 	member := nameEnd != end
-	start, suffix := fieldNameStart(text[:nameEnd], true, member)
+	start, suffix := fieldNameStart(text[:nameEnd], true, member, false)
 	name := text[start:nameEnd]
 	if member {
 		open := fieldQuoteStart(text, start)
@@ -223,6 +236,23 @@ func credentialBefore(text string, at int) fieldLabel {
 		start: bareCredentialStart(text[:nameEnd], start, suffix),
 		exact: headerSuffixStart(text[:end], start),
 	}
+}
+
+func priorCredentialBefore(text string, at int) fieldLabel {
+	end := len(strings.TrimRight(text[:at], " \t"))
+	nameEnd := fieldQuoteStart(text, end)
+	start, _ := fieldNameStart(text[:nameEnd], true, false, true)
+	if !credentialTextNameWith(decodeFieldName(text[start:nameEnd], false), false, true) {
+		return fieldLabel{start: -1}
+	}
+	if nameEnd == end {
+		return fieldLabel{start: start}
+	}
+	open := fieldQuoteStart(text, start)
+	if open == start {
+		return fieldLabel{start: -1}
+	}
+	return fieldLabel{start: open, quoteWidth: start - open}
 }
 
 type fieldLabel struct {
@@ -338,7 +368,7 @@ func fieldQuoteStart(text string, end int) int {
 	}
 }
 
-func fieldNameStart(text string, escaped, wide bool) (int, int) {
+func fieldNameStart(text string, escaped, wide, prior bool) (int, int) {
 	end, suffix := len(text), -1
 	for end > 0 {
 		if fieldNameByteFor(text[end-1], wide) {
@@ -346,9 +376,9 @@ func fieldNameStart(text string, escaped, wide bool) (int, int) {
 			continue
 		}
 		if escaped && text[end-1] == '\\' {
-			if r := fieldNameEscape(text[end:], wide); r != 0 {
-				runStart := len(strings.TrimRight(text[:end], `\`))
-				suffix = bareEscapeBoundary(suffix, end, runStart, r)
+			runStart, boundary := nameEscapeStart(text, end, wide, prior)
+			if runStart < end {
+				suffix = max(suffix, boundary)
 				end = runStart
 				continue
 			}
@@ -362,11 +392,20 @@ func fieldNameStart(text string, escaped, wide bool) (int, int) {
 	return end, suffix
 }
 
-// Bare headers that used to start at the last slash can still carry a secret.
-func bareEscapeBoundary(suffix, end, runStart int, r rune) int {
-	if suffix >= 0 {
-		return suffix
+func nameEscapeStart(text string, end int, wide, prior bool) (int, int) {
+	r, _ := fieldNameEscape(text[end:], wide)
+	if r == 0 || prior && !fieldNameRune(r) {
+		return end, -1
 	}
+	if prior {
+		return end - 1, -1
+	}
+	runStart := len(strings.TrimRight(text[:end], `\`))
+	return runStart, bareEscapeBoundary(end, runStart, r)
+}
+
+// Bare headers that used to start at the last slash can still carry a secret.
+func bareEscapeBoundary(end, runStart int, r rune) int {
 	if !fieldNameRune(r) {
 		return end
 	}
@@ -380,16 +419,37 @@ func fieldNameRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == utf8.RuneError
 }
 
-func fieldNameEscape(text string, wide bool) rune {
-	if len(text) < 5 || text[0] != 'u' {
-		return 0
+func fieldNameEscape(text string, wide bool) (rune, int) {
+	if text == "" {
+		return 0, 0
+	}
+	if text[0] != 'u' {
+		return shortFieldNameEscape(text[0], wide)
+	}
+	return unicodeFieldNameEscape(text, wide)
+}
+
+func shortFieldNameEscape(c byte, wide bool) (rune, int) {
+	if wide {
+		if i := strings.IndexByte(`t/nrbf"\`, c); i >= 0 {
+			r := rune("\t/\n\r\b\f\"\\"[i])
+			if keySeparator(r) {
+				return r, 1
+			}
+		}
+	}
+	return 0, 0
+}
+
+func unicodeFieldNameEscape(text string, wide bool) (rune, int) {
+	if len(text) < 5 {
+		return 0, 0
 	}
 	value, err := strconv.ParseUint(text[1:5], 16, 16)
-	r := rune(value)
-	if err != nil || !escapedFieldRune(r, wide) {
-		return 0
+	if err != nil || !escapedFieldRune(rune(value), wide) {
+		return 0, 0
 	}
-	return r
+	return rune(value), 5
 }
 
 func escapedFieldRune(r rune, wide bool) bool {
@@ -417,14 +477,15 @@ func decodeFieldName(text string, wide bool) string {
 
 func decodeNameEscape(text string, wide bool) (rune, string) {
 	unit := strings.TrimLeft(text, `\`)
-	r := fieldNameEscape(unit, wide)
-	rest := unit[5:]
+	r, width := fieldNameEscape(unit, wide)
+	rest := unit[width:]
 	if !utf16.IsSurrogate(r) {
 		return r, rest
 	}
 	if next := strings.TrimLeft(rest, `\`); len(rest)-len(next) == len(text)-len(unit) {
-		if pair := utf16.DecodeRune(r, fieldNameEscape(next, wide)); pair != utf8.RuneError {
-			return pair, next[5:]
+		low, lowWidth := fieldNameEscape(next, wide)
+		if pair := utf16.DecodeRune(r, low); pair != utf8.RuneError {
+			return pair, next[lowWidth:]
 		}
 	}
 	return utf8.RuneError, rest

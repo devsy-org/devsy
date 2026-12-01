@@ -2,6 +2,7 @@ package redact
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -87,7 +88,7 @@ func (c *valueCollector) explicit(values []string, minimum int, splitLines bool)
 func (c *valueCollector) environment(entries, additionalKeys []string) {
 	for _, entry := range entries {
 		key, value, ok := strings.Cut(entry, "=")
-		if ok && sensitiveKey(key, additionalKeys) {
+		if ok && sensitiveEnvironmentValue(key, value, additionalKeys) {
 			c.add(value, 1)
 		}
 	}
@@ -178,19 +179,47 @@ func newRedactor(values []string, mask string) *Redactor {
 	return r
 }
 
-func sensitiveKey(key string, additional []string) bool {
+var guardedEnvironmentMarkers = []string{"JWT", "PASSPHRASE"}
+
+var unguardedEnvironmentMarkers = slices.DeleteFunc(
+	slices.Clone(sensitiveKeyMarkers),
+	func(marker string) bool {
+		return slices.Contains(guardedEnvironmentMarkers, marker)
+	},
+)
+
+func sensitiveEnvironmentValue(key, value string, additional []string) bool {
 	key = strings.ToUpper(key)
-	for _, marker := range sensitiveKeyMarkers {
+	if hasEnvironmentMarker(key, unguardedEnvironmentMarkers) ||
+		slices.ContainsFunc(additional, func(extra string) bool {
+			return strings.EqualFold(key, extra)
+		}) {
+		return true
+	}
+	return hasEnvironmentMarker(key, guardedEnvironmentMarkers) &&
+		guardedEnvironmentValue(key, value)
+}
+
+func hasEnvironmentMarker(key string, markers []string) bool {
+	for _, marker := range markers {
 		if strings.Contains(key, marker) {
 			return true
 		}
 	}
-	for _, extra := range additional {
-		if strings.EqualFold(key, extra) {
-			return true
-		}
-	}
 	return false
+}
+
+func guardedEnvironmentValue(key, value string) bool {
+	if len(value) < 4 || strings.HasSuffix(key, "_FILE") || strings.HasSuffix(key, "_PATH") ||
+		strings.HasSuffix(key, "_DIR") {
+		return false
+	}
+	switch strings.ToLower(value) {
+	case "true", "false", "yes", "no", "on", "off", "null":
+		return false
+	default:
+		return true
+	}
 }
 
 func (r *Redactor) Mask() string {
@@ -378,7 +407,7 @@ func maskedBare(text, mask string) bool {
 	}
 	rest = strings.TrimLeft(rest[1:], " \t")
 	return rest == "" || strings.IndexByte("\r\n}]", rest[0]) >= 0 ||
-		nextMemberKey(rest)
+		bareMaskSibling.MatchString(rest)
 }
 
 func lineEnd(value string, from int) int {
@@ -413,12 +442,9 @@ type textWriter struct {
 	covered int
 }
 
-func (w *textWriter) add(start, end int) {
-	if end <= start {
-		return
-	}
+func (w *textWriter) add(start, end int, quote byte) {
 	w.advance(start)
-	w.maskRange(start, end)
+	w.maskRange(start, end, quote)
 }
 
 func (w *textWriter) advance(end int) {
@@ -431,21 +457,31 @@ func (w *textWriter) advance(end int) {
 			length = max(length, w.lengths[i])
 		}
 		if length > 0 {
-			w.maskRange(i, i+length)
+			w.maskRange(i, i+length, 0)
 		}
 	}
 	w.from = max(w.from, end)
 }
 
-func (w *textWriter) maskRange(start, end int) {
+func (w *textWriter) maskRange(start, end int, quote byte) {
 	if start >= w.covered {
 		if w.result.Cap() == 0 {
 			w.result.Grow(len(w.text) - (end - start) + 2*len(w.mask))
 		}
 		w.result.WriteString(w.text[w.covered:start])
-		w.result.WriteString(w.mask)
+		w.writeMask(quote)
 	}
 	w.covered = max(w.covered, end)
+}
+
+func (w *textWriter) writeMask(quote byte) {
+	if quote != 0 {
+		w.result.WriteByte(quote)
+	}
+	w.result.WriteString(w.mask)
+	if quote != 0 {
+		w.result.WriteByte(quote)
+	}
 }
 
 func (r *Redactor) redactText(value string) string {

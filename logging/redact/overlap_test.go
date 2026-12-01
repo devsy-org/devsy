@@ -93,7 +93,7 @@ func TestEscapedSiblingFeedback(t *testing.T) {
 	for depth := 2; depth <= 6; depth++ {
 		label := "note " + escapeLevels(`"Authorization": `, depth)
 		tail := ", " + escapeLevels(`"public":"readable\"still"`, depth)
-		input, want := label+`"fixture"`+tail, label+"***"+tail
+		input, want := label+`"fixture"`+tail, label+`"***"`+tail
 		checkNestedSpans(t, r, input, [3]string{want, want, want})
 		checkNestedSpans(t, r, want, [3]string{want, want, want})
 	}
@@ -106,7 +106,7 @@ func TestEscapedCredentialNameDecoding(t *testing.T) {
 		`\uD801\uDC00_token`, `tok\uDC00en`, `tok\uD801en`, `tok\uDC00\uD801en`, "tok\xffen",
 	}
 	for _, name := range names {
-		for _, prefix := range []string{"", "log "} {
+		for _, prefix := range []string{"", logPrefix} {
 			checkEscapedName(t, r, prefix, name)
 		}
 	}
@@ -115,7 +115,7 @@ func TestEscapedCredentialNameDecoding(t *testing.T) {
 func TestDecodedSurrogatePairDoesNotJoinAuthComponent(t *testing.T) {
 	r := New(Options{})
 	for _, name := range []string{`au\uD801\uDC00th`, "au\U00010400th"} {
-		for _, prefix := range []string{"", "log "} {
+		for _, prefix := range []string{"", logPrefix} {
 			for depth := range 4 {
 				input := prefix + escapeLevels(`{"`+name+`":"readable"}`, depth)
 				checkNestedSpans(t, r, input, [3]string{input, input, input})

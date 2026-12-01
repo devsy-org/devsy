@@ -15,27 +15,42 @@ type fieldFrame struct {
 	headerEnd    int
 	last         fieldSpan
 	schemeLabel  int
+	closedStart  int
+	closedEnd    int
+}
+
+type priorFieldFrame struct {
+	frame      fieldFrame
+	outerStart int
+	enabled    bool
 }
 
 type fieldScan struct {
 	text, mask string
 	folded     bool
-	emit       func(int, int)
+	emit       func(int, int, byte)
 }
 
-func (r *Redactor) scanFieldSpans(text string, emit func(int, int)) authorizationFold {
+func (r *Redactor) scanFieldSpans(text string, emit func(int, int, byte)) authorizationFold {
 	scan := fieldScan{text: text, mask: r.Mask(), folded: r != nil && r.foldedHeaders, emit: emit}
 	expanded := fieldFrame{schemeLabel: -1}
 	exact := fieldFrame{schemeLabel: -1}
+	prior := priorFieldFrame{frame: fieldFrame{schemeLabel: -1}, outerStart: -1}
 	for from := 0; from < len(text); {
 		delimiter := strings.IndexAny(text[from:], ":=")
 		if delimiter < 0 {
 			break
 		}
 		at := from + delimiter
-		label := credentialBefore(text, at)
 		from = at + 1
+		var shadow fieldSpan
+		if at < expanded.closedEnd {
+			shadow = scan.framePrior(&prior, expanded.closedStart, at)
+		}
+		label := credentialBefore(text, at)
 		if label.start < 0 && label.exact < 0 {
+			scan.emitSpan(shadow)
+			from = scan.resume(from, shadow.end)
 			continue
 		}
 		span := scan.span(label, skipFieldSpace(text, from))
@@ -43,12 +58,34 @@ func (r *Redactor) scanFieldSpans(text string, emit func(int, int)) authorizatio
 		span.label = label.exact
 		exactStart := scan.frame(&exact, span, true)
 		scan.emitUnion(expandedStart, exactStart)
-		from = scan.resume(from, max(expandedStart.end, exactStart.end))
+		scan.emitSpan(shadow)
+		from = scan.resume(from, max(expandedStart.end, exactStart.end, shadow.end))
 	}
 	if emit != nil {
 		return noAuthorizationFold
 	}
-	return max(expanded.foldAtEnd(text, false), exact.foldAtEnd(text, true))
+	return max(
+		expanded.foldAtEnd(text, false),
+		exact.foldAtEnd(text, true),
+		prior.frame.foldAtEnd(text, false),
+	)
+}
+
+// A newly recognized outer member cannot hide a fold the old matcher saw.
+func (s fieldScan) framePrior(prior *priorFieldFrame, outerStart, at int) fieldSpan {
+	if prior.outerStart != outerStart {
+		prior.outerStart = outerStart
+		delimiter := len(strings.TrimRight(s.text[:outerStart], " \t")) - 1
+		prior.enabled = priorCredentialBefore(s.text, delimiter).start < 0
+	}
+	if !prior.enabled {
+		return fieldSpan{}
+	}
+	label := priorCredentialBefore(s.text, at)
+	if label.start < outerStart {
+		return fieldSpan{}
+	}
+	return s.frame(&prior.frame, s.span(label, skipFieldSpace(s.text, at+1)), false)
 }
 
 func (s fieldScan) resume(from, end int) int {
@@ -73,8 +110,41 @@ func (s fieldScan) emitUnion(a, b fieldSpan) {
 	if b.end > b.start && (a.end <= a.start || b.start < a.start) {
 		a, b = b, a
 	}
-	s.emit(a.start, a.end)
-	s.emit(b.start, b.end)
+	s.emitSpan(a)
+	s.emitSpan(b)
+}
+
+func (s fieldScan) emitSpan(span fieldSpan) {
+	if span.end <= span.start || s.emit == nil {
+		return
+	}
+	start, end := span.start, span.end
+	var quote byte
+	if span.quoteWidth != 0 && end >= start+2 && couldStartDeepSibling(s.text[end:]) {
+		quote = s.maskQuote(start, end)
+	}
+	s.emit(start, end, quote)
+}
+
+func (s fieldScan) maskQuote(start, end int) byte {
+	tail := s.text[skipFieldSpace(s.text, end):]
+	// A bare mask cannot safely introduce a deep sibling on re-entry.
+	if strings.HasPrefix(tail, ",") && deepMemberSibling(tail[1:]) &&
+		quotedEnd(s.text, start) == end && !strings.ContainsAny(s.mask, "\\\r\n") &&
+		strings.IndexByte(s.mask, s.text[start]) < 0 {
+		return s.text[start]
+	}
+	return 0
+}
+
+func couldStartDeepSibling(tail string) bool {
+	if len(tail) < 5 {
+		return false
+	}
+	if tail[0] == ',' {
+		return tail[1] == '\\' || tail[1] == ' ' || tail[1] == '\t'
+	}
+	return tail[0] == ' ' || tail[0] == '\t'
 }
 
 func (s fieldScan) frame(state *fieldFrame, span fieldSpan, exact bool) fieldSpan {
@@ -116,7 +186,8 @@ func (s fieldScan) frameMember(state *fieldFrame, span *fieldSpan) bool {
 	if span.label < state.rawMemberEnd {
 		return false
 	}
-	state.rawMemberEnd = span.end
+	framedEnd := span.end
+	state.rawMemberEnd = framedEnd
 	if s.emit == nil && coveredFold(s.text, span) == foldScheme {
 		state.schemeLabel = span.label
 	}
@@ -127,8 +198,15 @@ func (s fieldScan) frameMember(state *fieldFrame, span *fieldSpan) bool {
 	} else if !memberToMask(s.text, s.mask, span, s.folded) {
 		return false
 	}
-	state.member.set(span.end)
+	state.setMember(span, framedEnd)
 	return true
+}
+
+func (f *fieldFrame) setMember(span *fieldSpan, framedEnd int) {
+	f.member.set(span.end)
+	if framedEnd > span.start {
+		f.closedStart, f.closedEnd = span.start, framedEnd
+	}
 }
 
 func (s fieldScan) extendEmptyFold(span *fieldSpan, exact bool) {
@@ -168,8 +246,11 @@ func (f fieldFrame) foldAtEnd(text string, exact bool) authorizationFold {
 	if f.schemeLabel >= last.label || endsWithEmptyField(text[last.label:], exact) {
 		return emptyAuthorizationFold
 	}
-	if last.quoteWidth != 0 || text[last.label] == '\\' {
+	if last.quoteWidth != 0 {
 		return memberFoldAtEnd(value, last.quoteWidth)
+	}
+	if text[last.label] == '\\' && openQuotedValue(value, 0) {
+		return emptyAuthorizationFold
 	}
 	return activeAuthorizationFold
 }
