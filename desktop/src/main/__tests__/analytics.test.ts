@@ -86,6 +86,15 @@ describe("analytics opt-out", () => {
     expect(analytics.getAnalyticsDistinctId()).toBe("")
   })
 
+  it("hashes a workspace reference only while telemetry is on", async () => {
+    const analytics = await loadAnalytics()
+    expect(analytics.hashWorkspaceRef("ws")).toBe("")
+    analytics.initAnalytics()
+    expect(analytics.hashWorkspaceRef("ws")).toMatch(/^[0-9a-f]{16}$/)
+    vi.stubEnv("DO_NOT_TRACK", "1")
+    expect(analytics.hashWorkspaceRef("ws")).toBe("")
+  })
+
   it("stops sending when the opt-out is set after init", async () => {
     const analytics = await loadAnalytics()
     analytics.initAnalytics()

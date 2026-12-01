@@ -23,7 +23,7 @@ export function getAnalyticsDistinctId(): string {
 }
 
 export function hashWorkspaceRef(workspaceId: string): string {
-  if (!client) return ""
+  if (!client || isTelemetryDisabled()) return ""
   return createHmac("sha256", getAnalyticsDistinctId())
     .update(workspaceId)
     .digest("hex")
