@@ -36,9 +36,7 @@ func (k *KubernetesDriver) EnsureDaemonConfigSecret(
 	}
 
 	_, err := k.client.Client().CoreV1().Secrets(k.namespace).Create(ctx, &k8sv1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: secretName,
-		},
+		Name: secretName,
 		Type: k8sv1.SecretTypeOpaque,
 		Data: map[string][]byte{DaemonConfigKey: []byte(data)},
 	}, metav1.CreateOptions{})

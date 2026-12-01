@@ -152,9 +152,7 @@ func (k *KubernetesDriver) createPullSecret(
 	}
 
 	_, err = k.client.Client().CoreV1().Secrets(k.namespace).Create(ctx, &k8sv1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: pullSecretName,
-		},
+		Name: pullSecretName,
 		Type: k8sv1.SecretTypeDockerConfigJson,
 		Data: map[string][]byte{
 			".dockerconfigjson": []byte(encodedSecretData),
