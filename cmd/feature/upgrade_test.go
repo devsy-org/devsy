@@ -56,6 +56,29 @@ func TestNormalizeFeatureRef_BarePort(t *testing.T) {
 	assert.Equal(t, "localhost:5000", result)
 }
 
+func TestNormalizeFeatureRef_Cases(t *testing.T) {
+	const registryPath = "localhost:5000/features/go"
+	tests := []struct {
+		name string
+		ref  string
+		want string
+	}{
+		{"registry port without tag keeps the port", registryPath, registryPath},
+		{"registry port with tag drops only the tag", registryPath + ":1.21", registryPath},
+		{"trailing colon is dropped", testFeatureGo + ":", testFeatureGo},
+		{"empty ref", "", ""},
+		{"leading colon is kept", ":1.21", ":1.21"},
+		{"tag on a name without a slash is kept", "go:1.21", "go:1.21"},
+		{"last colon splits the ref", testFeatureGo + ":1.21:extra", testFeatureGo + ":1.21"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, normalizeFeatureRef(tt.ref))
+		})
+	}
+}
+
 func TestMatchesTarget_ExactMatch(t *testing.T) {
 	targets := map[string]bool{testFeatureGo: true}
 	assert.True(t, matchesTarget(testFeatureGo+":"+testFeatureGoV121, targets))
