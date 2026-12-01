@@ -485,7 +485,8 @@ func TestInject_BinaryInjectSingleExec(t *testing.T) {
 	_ = stdoutW.Close()
 
 	select {
-	case <-injectDone:
+	case err := <-injectDone:
+		require.NoError(t, err, "Inject returned an error after teardown")
 	case <-time.After(8 * time.Second):
 		t.Fatal("Inject did not return after teardown")
 	}
