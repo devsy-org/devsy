@@ -193,15 +193,15 @@ func hasURLCredentials(ref string) bool {
 		rest = strings.TrimLeft(rest, "/")
 	}
 	authority, _, _ := strings.Cut(rest, "/")
-	at := strings.LastIndexByte(authority, '@')
-	if at < 0 {
+	userinfo, _, found := strings.CutLast(authority, "@")
+	if !found {
 		return false
 	}
 	if scheme != "ssh" {
 		return true
 	}
 	// git decodes the login before handing it to ssh.
-	user, err := url.PathUnescape(authority[:at])
+	user, err := url.PathUnescape(userinfo)
 	return err != nil || !sshUserPattern.MatchString(user)
 }
 
