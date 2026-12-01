@@ -117,46 +117,65 @@ func DeleteProvider(
 	provider string,
 	opts DeleteOptions,
 ) error {
-	ignoreNotFound, force := opts.IgnoreNotFound, opts.Force
-	// if force is not set, check if the provider is associated with a platform instance or workspace
-	if !force {
-		// check if this provider is associated with a platform instance
-		platformInstances, err := workspace.ListPlatformInstances(devsyConfig)
-		if err != nil {
-			return fmt.Errorf("list platform instances: %w", err)
-		}
-		for _, instance := range platformInstances {
-			if instance.Provider == provider {
-				return fmt.Errorf(
-					"cannot delete provider %q, because it is connected to Platform instance %q. "+
-						"Removing the Platform instance will automatically delete this provider",
-					instance.Provider,
-					instance.Host,
-				)
-			}
-		}
-
-		// check if there are workspaces that still use this provider
-		workspaces, err := workspace.List(ctx, devsyConfig, true, platform.AllOwnerFilter)
-		if err != nil {
+	if !opts.Force {
+		if err := checkProviderUnused(ctx, devsyConfig, provider); err != nil {
 			return err
-		}
-
-		// search for workspace that uses this machine
-		for _, workspace := range workspaces {
-			if workspace.Provider.Name == provider {
-				return fmt.Errorf(
-					"cannot delete provider %q, because workspace %q is still using it. "+
-						"Delete the workspace %q before deleting the provider",
-					workspace.Provider.Name,
-					workspace.ID,
-					workspace.ID,
-				)
-			}
 		}
 	}
 
-	return DeleteProviderConfig(devsyConfig, provider, ignoreNotFound)
+	return DeleteProviderConfig(devsyConfig, provider, opts.IgnoreNotFound)
+}
+
+// checkProviderUnused fails while a platform instance or workspace still uses the provider.
+func checkProviderUnused(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	provider string,
+) error {
+	if err := checkNoPlatformInstance(devsyConfig, provider); err != nil {
+		return err
+	}
+
+	return checkNoWorkspace(ctx, devsyConfig, provider)
+}
+
+func checkNoPlatformInstance(devsyConfig *config.Config, provider string) error {
+	platformInstances, err := workspace.ListPlatformInstances(devsyConfig)
+	if err != nil {
+		return fmt.Errorf("list platform instances: %w", err)
+	}
+	for _, instance := range platformInstances {
+		if instance.Provider == provider {
+			return fmt.Errorf(
+				"cannot delete provider %q, because it is connected to Platform instance %q. "+
+					"Removing the Platform instance will automatically delete this provider",
+				instance.Provider,
+				instance.Host,
+			)
+		}
+	}
+
+	return nil
+}
+
+func checkNoWorkspace(ctx context.Context, devsyConfig *config.Config, provider string) error {
+	workspaces, err := workspace.List(ctx, devsyConfig, true, platform.AllOwnerFilter)
+	if err != nil {
+		return err
+	}
+	for _, ws := range workspaces {
+		if ws.Provider.Name == provider {
+			return fmt.Errorf(
+				"cannot delete provider %q, because workspace %q is still using it. "+
+					"Delete the workspace %q before deleting the provider",
+				ws.Provider.Name,
+				ws.ID,
+				ws.ID,
+			)
+		}
+	}
+
+	return nil
 }
 
 func DeleteProviderConfig(
