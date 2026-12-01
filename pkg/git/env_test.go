@@ -14,11 +14,14 @@ const (
 	testGitPromptEnv = "GIT_TERMINAL_PROMPT=0"
 	testGitKey0Entry = "GIT_CONFIG_KEY_0=test.first"
 	testGitKey1Entry = "GIT_CONFIG_KEY_1=test.second"
+	testGitCount2    = "GIT_CONFIG_COUNT=2"
+	testGitKey5      = "GIT_CONFIG_KEY_5=a"
+	testGitKey2      = "GIT_CONFIG_KEY_2=b"
 )
 
 func TestAppendGitConfig_PreserveInheritedEntries(t *testing.T) {
 	environ := []string{
-		"GIT_CONFIG_COUNT=2",
+		testGitCount2,
 		testGitKey0Entry,
 		"GIT_CONFIG_VALUE_0=first",
 		testGitKey1Entry,
@@ -66,6 +69,55 @@ func TestAppendGitConfig_NoInheritedEntries(t *testing.T) {
 	assert.Contains(t, result, "GIT_CONFIG_COUNT=1")
 	assert.Contains(t, result, "GIT_CONFIG_KEY_0=http.https://github.com/.extraHeader")
 	assert.Contains(t, result, "GIT_CONFIG_VALUE_0=secret-token")
+}
+
+func TestAppendGitConfig_SparseInheritedKey(t *testing.T) {
+	result := AppendGitConfigWithEnviron(nil, []string{testGitKey5}, "k", "v")
+
+	assert.Contains(t, result, "GIT_CONFIG_COUNT=7")
+	assert.Contains(t, result, "GIT_CONFIG_KEY_6=k")
+	assert.Contains(t, result, "GIT_CONFIG_VALUE_6=v")
+}
+
+func TestNextGitConfigIndex(t *testing.T) {
+	tests := []struct {
+		name    string
+		baseEnv []string
+		environ []string
+		want    int
+	}{
+		{"descending keys", nil, []string{testGitKey5, testGitKey2}, 6},
+		{"larger environ key", []string{testGitKey2}, []string{testGitKey5}, 6},
+		{"larger base key", []string{testGitKey5}, []string{testGitKey2}, 6},
+		{"missing equal", nil, []string{"GIT_CONFIG_KEY_9"}, 0},
+		{
+			"missing equal with valid key",
+			nil,
+			[]string{"GIT_CONFIG_KEY_9", "GIT_CONFIG_KEY_1=a"},
+			2,
+		},
+		{"nonnumeric index", nil, []string{"GIT_CONFIG_KEY_x=a"}, 0},
+		{"empty index", nil, []string{"GIT_CONFIG_KEY_=a"}, 0},
+		{"partially numeric index", nil, []string{"GIT_CONFIG_KEY_1x=a"}, 0},
+		{"negative index", nil, []string{"GIT_CONFIG_KEY_-3=a"}, 0},
+		{"sparse key", nil, []string{testGitKey5}, 6},
+		{"lone key zero", nil, []string{"GIT_CONFIG_KEY_0=x"}, 1},
+		{"lone base key zero", []string{"GIT_CONFIG_KEY_0=x"}, nil, 1},
+		{"plus sign index", nil, []string{"GIT_CONFIG_KEY_+3=a"}, 4},
+		{"leading zeros index", nil, []string{"GIT_CONFIG_KEY_007=a"}, 8},
+		{"overflowing index", nil, []string{"GIT_CONFIG_KEY_99999999999999999999=a"}, 0},
+		{"count exceeds key", []string{"GIT_CONFIG_COUNT=10", "GIT_CONFIG_KEY_3=a"}, nil, 10},
+		{"key exceeds count", []string{testGitCount2, testGitKey5}, nil, 6},
+		{"count with first key", []string{"GIT_CONFIG_COUNT=3", "GIT_CONFIG_KEY_0=a"}, nil, 3},
+		{"equal in value", nil, []string{"GIT_CONFIG_KEY_4=a=b"}, 5},
+		{"different prefixes", nil, []string{"GIT_CONFIG_VALUE_7=x", "XGIT_CONFIG_KEY_7=x"}, 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, nextGitConfigIndex(tt.baseEnv, tt.environ))
+		})
+	}
 }
 
 func TestAppendGitConfig_MalformedInheritedCount(t *testing.T) {
@@ -125,7 +177,7 @@ func TestAppendGitConfig_BaseEnvAlreadyHasCount(t *testing.T) {
 
 func TestAppendGitConfig_GitObservesAllEntries(t *testing.T) {
 	environ := []string{
-		"GIT_CONFIG_COUNT=2",
+		testGitCount2,
 		testGitKey0Entry,
 		"GIT_CONFIG_VALUE_0=first-value",
 		testGitKey1Entry,
