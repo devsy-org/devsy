@@ -129,7 +129,7 @@ func newPreStartTestRunner(t *testing.T, script string) (*runner, *imageOnlyRunt
 	chmod := exec.Command("chmod", "u+x", "docker")
 	chmod.Dir = dir
 	require.NoError(t, chmod.Run())
-	d := &imageOnlyRuntime{mockDriver: mockDriver{findResult: runningContainerDetails()}}
+	d := &imageOnlyRuntime{findResult: runningContainerDetails()}
 	r := newTestRunner(d)
 	r.workspaceConfig.Agent.Driver = provider.DockerDriver
 	r.workspaceConfig.Agent.Docker.Path = docker
