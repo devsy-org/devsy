@@ -62,41 +62,70 @@ func hashJSON(v any) (string, error) {
 }
 
 // normalized copies the pool with ports, delivery targets, repositories and
-// agent credentials sorted and deduplicated, with repository names lowercased. Validation already refuses
-// duplicates; this keeps the hash stable if a caller skips it. Command
-// arguments and allow rules keep their order.
+// agent credentials sorted and deduplicated, with repository names lowercased.
+// Validation already refuses duplicates; this keeps the hash stable if a
+// caller skips it. Command arguments and allow rules keep their order.
 func (p *Pool) normalized() Pool {
 	n := *p
-	if limits, err := LimitsFrom(n.Spec.Workspace.Limits); err == nil {
-		n.Spec.Workspace.Limits = limits.canonicalSettings()
-	}
-	n.Spec.Egress.Allow = slices.Clone(p.Spec.Egress.Allow)
-	for i := range n.Spec.Egress.Allow {
-		rule := &n.Spec.Egress.Allow[i]
-		rule.Ports = sortedSet(rule.Ports)
-		if prefix, err := netip.ParsePrefix(rule.CIDR); err == nil {
-			rule.CIDR = prefix.String()
-		}
-	}
-	n.Spec.Credentials = slices.Clone(p.Spec.Credentials)
-	for i := range n.Spec.Credentials {
-		c := &n.Spec.Credentials[i]
-		c.Deliver = sortedSet(c.Deliver)
-		if c.GitHubApp != nil && c.GitHubApp.Scope != nil {
-			app, scope := *c.GitHubApp, *c.GitHubApp.Scope
-			scope.Repositories = sortedSet(lowered(scope.Repositories))
-			app.Scope = &scope
-			c.GitHubApp = &app
-		}
-	}
-	if p.Spec.Agents != nil {
-		n.Spec.Agents = maps.Clone(p.Spec.Agents)
-		for name, agent := range n.Spec.Agents {
-			agent.Credentials = sortedSet(agent.Credentials)
-			n.Spec.Agents[name] = agent
-		}
-	}
+	n.Spec.Workspace.Limits = canonicalLimits(p.Spec.Workspace.Limits)
+	n.Spec.Egress.Allow = normalizedAllow(p.Spec.Egress.Allow)
+	n.Spec.Credentials = normalizedCredentials(p.Spec.Credentials)
+	n.Spec.Agents = normalizedAgents(p.Spec.Agents)
 	return n
+}
+
+func canonicalLimits(w WorkspaceLimits) WorkspaceLimits {
+	if limits, err := LimitsFrom(w); err == nil {
+		return limits.canonicalSettings()
+	}
+	return w
+}
+
+func normalizedAllow(rules []AllowRule) []AllowRule {
+	out := slices.Clone(rules)
+	for i := range out {
+		out[i].Ports = sortedSet(out[i].Ports)
+		out[i].CIDR = canonicalCIDR(out[i].CIDR)
+	}
+	return out
+}
+
+func canonicalCIDR(cidr string) string {
+	if prefix, err := netip.ParsePrefix(cidr); err == nil {
+		return prefix.String()
+	}
+	return cidr
+}
+
+func normalizedCredentials(credentials []Credential) []Credential {
+	out := slices.Clone(credentials)
+	for i := range out {
+		out[i].Deliver = sortedSet(out[i].Deliver)
+		out[i].GitHubApp = normalizedGitHubApp(out[i].GitHubApp)
+	}
+	return out
+}
+
+func normalizedGitHubApp(app *GitHubApp) *GitHubApp {
+	if app == nil || app.Scope == nil {
+		return app
+	}
+	copied, scope := *app, *app.Scope
+	scope.Repositories = sortedSet(lowered(scope.Repositories))
+	copied.Scope = &scope
+	return &copied
+}
+
+func normalizedAgents(agents map[string]Agent) map[string]Agent {
+	if agents == nil {
+		return nil
+	}
+	out := maps.Clone(agents)
+	for name, agent := range out {
+		agent.Credentials = sortedSet(agent.Credentials)
+		out[name] = agent
+	}
+	return out
 }
 
 // lowered matches validation, which treats repository names as case-insensitive.
