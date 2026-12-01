@@ -7,7 +7,10 @@ import (
 	"os/exec"
 	"strings"
 
+	storagev1 "github.com/devsy-org/api/pkg/apis/storage/v1"
 	devsyclientset "github.com/devsy-org/api/pkg/clientset/versioned"
+	storageclientv1 "github.com/devsy-org/api/pkg/clientset/versioned/typed/storage/v1"
+	"github.com/devsy-org/devsy/internal/diagnosticredact"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
@@ -70,12 +73,16 @@ func runHelmUninstall(
 	}
 	log.Infof("Executing command: helm %s", strings.Join(args, " "))
 	helmCmd := exec.CommandContext(ctx, "helm", args...) // #nosec G204 -- internally constructed
-	output, err := helmCmd.CombinedOutput()
-	if err != nil {
-		log.Errorf("error during helm command: %s (%v)", string(output), err)
-	}
-
+	runHelmUninstallCommand(helmCmd)
 	return nil
+}
+
+func runHelmUninstallCommand(cmd *exec.Cmd) {
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		log.Errorf("error during helm command: %s (%v)",
+			diagnosticredact.RecordWithEnvironment(cmd.Environ(), string(output)), err)
+	}
 }
 
 func cleanupPlatformResources(
@@ -184,25 +191,36 @@ func deleteUser(ctx context.Context, restConfig *rest.Config, name string) error
 		return err
 	}
 
-	user, err := devsyClient.StorageV1().Users().Get(ctx, name, metav1.GetOptions{})
+	users := devsyClient.StorageV1().Users()
+	user, err := users.Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
+		// Ignore lookup errors during uninstall.
 		return nil
-	} else if len(user.Finalizers) > 0 {
-		user.Finalizers = nil
-		_, err = devsyClient.StorageV1().Users().Update(ctx, user, metav1.UpdateOptions{})
-		if err != nil {
-			if kerrors.IsConflict(err) {
-				return deleteUser(ctx, restConfig, name)
-			}
-
-			return err
-		}
 	}
 
-	err = devsyClient.StorageV1().Users().Delete(ctx, name, metav1.DeleteOptions{})
-	if err != nil && !kerrors.IsNotFound(err) {
+	err = clearUserFinalizers(ctx, users, user)
+	if kerrors.IsConflict(err) {
+		return deleteUser(ctx, restConfig, name)
+	}
+	if err != nil {
 		return err
 	}
 
-	return nil
+	return deleteIgnoreNotFound(func() error {
+		return users.Delete(ctx, name, metav1.DeleteOptions{})
+	})
+}
+
+func clearUserFinalizers(
+	ctx context.Context,
+	users storageclientv1.UserInterface,
+	user *storagev1.User,
+) error {
+	if len(user.Finalizers) == 0 {
+		return nil
+	}
+
+	user.Finalizers = nil
+	_, err := users.Update(ctx, user, metav1.UpdateOptions{})
+	return err
 }

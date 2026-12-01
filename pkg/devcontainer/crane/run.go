@@ -88,14 +88,6 @@ func IsAvailable() bool {
 	return err == nil
 }
 
-// PullConfigFromSource pulls devcontainer config from configSource using git crane and returns config path.
-func PullConfigFromSource(
-	workspaceInfo *provider2.AgentWorkspaceInfo,
-	options *provider2.CLIOptions,
-) (string, error) {
-	return PullConfigFromSourceWithContext(context.Background(), workspaceInfo, options)
-}
-
 // PullConfigFromSourceWithContext pulls a config using the caller's context.
 func PullConfigFromSourceWithContext(
 	ctx context.Context,

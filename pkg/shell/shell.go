@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/diagnosticredact"
 	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/interp"
 	"mvdan.cc/sh/v3/syntax"
@@ -40,10 +41,7 @@ func RunEmulatedShell(
 		return fmt.Errorf("parse shell command: %w", err)
 	}
 
-	if runner.Environ == nil {
-		runner.Environ = []string{}
-		runner.Environ = append(runner.Environ, os.Environ()...)
-	}
+	runner.Environ = environOrDefault(runner.Environ)
 
 	dir, err := os.Getwd()
 	if err != nil {
@@ -70,17 +68,22 @@ func RunEmulatedShell(
 		return fmt.Errorf("create shell runner: %w", err)
 	}
 
-	err = r.Run(ctx, parsed)
-	if err != nil {
-		var exitStatus interp.ExitStatus
-		if errors.As(err, &exitStatus) && exitStatus == 0 {
-			return nil
-		}
+	return ignoreZeroExitStatus(r.Run(ctx, parsed))
+}
 
-		return err
+func environOrDefault(environ []string) []string {
+	if environ != nil {
+		return environ
 	}
+	return append([]string{}, os.Environ()...)
+}
 
-	return nil
+func ignoreZeroExitStatus(err error) error {
+	var exitStatus interp.ExitStatus
+	if errors.As(err, &exitStatus) && exitStatus == 0 {
+		return nil
+	}
+	return err
 }
 
 func commandVariables(
@@ -207,10 +210,7 @@ type shellRunnerOptions struct {
 
 func buildRunnerOptions(p shellRunnerOptions) []interp.RunnerOption {
 	defaultOpenHandler := interp.DefaultOpenHandler()
-	execHandler := p.execHandler
-	if execHandler == nil {
-		execHandler = interp.DefaultExecHandler(2 * time.Second)
-	}
+	execHandler := execHandlerOrDefault(p.execHandler)
 	return []interp.RunnerOption{
 		interp.StdIO(p.stdin, p.stdout, p.stderr),
 		interp.Env(expand.ListEnviron(p.env...)),
@@ -220,28 +220,7 @@ func buildRunnerOptions(p shellRunnerOptions) []interp.RunnerOption {
 				return execHandler(ctx, args)
 			}
 		}),
-		// CallHandler intercepts builtin calls. mvdan.cc/sh/v3 v3.13.1 marks
-		// "kill" as a builtin but does not implement it, causing `kill` to
-		// silently fail instead of executing the system binary. Rewrite the
-		// command to an absolute path so IsBuiltin returns false and the
-		// real binary is executed via the exec handler.
-		interp.CallHandler(func(ctx context.Context, args []string) ([]string, error) {
-			hc := interp.HandlerCtx(ctx)
-			if p.marker != "" && args[len(args)-1] == p.marker {
-				args = args[:len(args)-1]
-				if len(args) == 0 {
-					return []string{":"}, nil
-				}
-				if command, ok := p.commandVars[hc.Pos]; ok &&
-					hc.Env.Get(command.name).String() == command.path {
-					args = joinExecutablePath(args, hc.Env, hc.Dir, command)
-				}
-			}
-			if args[0] == "kill" {
-				args[0] = "/bin/kill"
-			}
-			return args, nil
-		}),
+		interp.CallHandler(p.callHandler),
 		interp.OpenHandler(
 			func(ctx context.Context, path string, flag int, perm os.FileMode) (io.ReadWriteCloser, error) {
 				if path == "/dev/null" {
@@ -252,6 +231,40 @@ func buildRunnerOptions(p shellRunnerOptions) []interp.RunnerOption {
 			},
 		),
 	}
+}
+
+func execHandlerOrDefault(handler interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+	if handler != nil {
+		return handler
+	}
+	return interp.DefaultExecHandler(2 * time.Second)
+}
+
+// callHandler intercepts builtin calls. The interpreter treats "kill" as a
+// builtin it does not implement, so `kill` would fail instead of executing
+// the system binary. Rewrite the command to an absolute path so IsBuiltin
+// returns false and the real binary is executed via the exec handler.
+func (p shellRunnerOptions) callHandler(ctx context.Context, args []string) ([]string, error) {
+	if p.marker != "" && args[len(args)-1] == p.marker {
+		args = args[:len(args)-1]
+		if len(args) == 0 {
+			return []string{":"}, nil
+		}
+		args = p.joinMarkedCommand(ctx, args)
+	}
+	if args[0] == "kill" {
+		args[0] = "/bin/kill"
+	}
+	return args, nil
+}
+
+func (p shellRunnerOptions) joinMarkedCommand(ctx context.Context, args []string) []string {
+	hc := interp.HandlerCtx(ctx)
+	command, ok := p.commandVars[hc.Pos]
+	if ok && hc.Env.Get(command.name).String() == command.path {
+		return joinExecutablePath(args, hc.Env, hc.Dir, command)
+	}
+	return args
 }
 
 var _ io.ReadWriteCloser = devNull{}
@@ -272,24 +285,8 @@ func (devNull) Close() error {
 
 func GetShell(userName string) ([]string, error) {
 	if runtime.GOOS != "windows" {
-		shell, err := getUserShell(userName)
-		if err == nil {
+		if shell, ok := detectUnixShell(userName); ok {
 			return []string{shell}, nil
-		}
-
-		shell, ok := os.LookupEnv("SHELL")
-		if ok {
-			return []string{shell}, nil
-		}
-
-		_, err = exec.LookPath("bash")
-		if err == nil {
-			return []string{"bash"}, nil
-		}
-
-		_, err = exec.LookPath("sh")
-		if err == nil {
-			return []string{"sh"}, nil
 		}
 	}
 
@@ -299,6 +296,23 @@ func GetShell(userName string) ([]string, error) {
 	}
 
 	return []string{executable, "internal", "sh"}, nil
+}
+
+// detectUnixShell tries the user's login shell, then $SHELL (even when empty),
+// then bash and sh from PATH.
+func detectUnixShell(userName string) (string, bool) {
+	if shell, err := getUserShell(userName); err == nil {
+		return shell, true
+	}
+	if shell, ok := os.LookupEnv("SHELL"); ok {
+		return shell, true
+	}
+	for _, name := range []string{"bash", "sh"} {
+		if _, err := exec.LookPath(name); err == nil {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 func getUserShell(userName string) (string, error) {
@@ -312,9 +326,16 @@ func getUserShell(userName string) (string, error) {
 		return "", err
 	}
 
-	shell := strings.Split(string(output), ":")
+	return parseUserShell(string(output))
+}
+
+func parseUserShell(output string) (string, error) {
+	shell := strings.Split(output, ":")
 	if len(shell) != 7 {
-		return "", fmt.Errorf("unexpected getent format: %s", string(output))
+		return "", fmt.Errorf(
+			"unexpected getent format: %s",
+			diagnosticredact.EnvironmentRecord(output),
+		)
 	}
 
 	loginShell := strings.TrimSpace(filepath.Base(shell[6]))

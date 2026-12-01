@@ -22,7 +22,8 @@ const (
 	maxResponseBytes = 1 << 20
 	orgPageSize      = 100
 	maxOrgPages      = 20
-	maxRetryAfter    = 5 * time.Minute
+	maxRetryAfter    = 365 * 24 * time.Hour
+	maxRetryDigits   = 20
 	maxErrorText     = 200
 )
 
@@ -30,6 +31,7 @@ var (
 	errTokenRequired   = errors.New("session token is required")
 	errResponseTooBig  = errors.New("gateway response is too large")
 	errUnexpectedPages = errors.New("gateway returned too many organization pages")
+	errUndecodable     = errors.New("gateway returned a response that could not be decoded")
 )
 
 // APIError is an error response from the gateway. It never carries request
@@ -39,8 +41,12 @@ type APIError struct {
 	Status  int
 	Code    string
 	Message string
-	// RetryAfter is the wait the gateway asked for, or zero.
+	// RetryAfter is the wait the gateway asked for, or zero. A wait over one
+	// year is reported as one year.
 	RetryAfter time.Duration
+	// RetryAfterSeconds is the same wait in whole seconds as a decimal string,
+	// without the limit on RetryAfter, or empty when there is no usable wait.
+	RetryAfterSeconds string
 }
 
 // IsUnauthorized reports whether err is a 401 from the gateway.
@@ -217,8 +223,7 @@ func (c *Client) do(ctx context.Context, r request, out any) error {
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		// url.Error embeds only the method and URL, never the body or headers.
-		return fmt.Errorf("calling gateway: %w", err)
+		return transportError(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -228,23 +233,36 @@ func (c *Client) do(ctx context.Context, r request, out any) error {
 func decodeResponse(resp *http.Response, out any) error {
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
-		return fmt.Errorf("reading gateway response: %w", err)
+		return transportError(err)
 	}
-	if len(data) > maxResponseBytes {
-		return errResponseTooBig
-	}
+	oversized := len(data) > maxResponseBytes
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		apiErr := parseAPIError(resp.StatusCode, data)
-		apiErr.RetryAfter = retryAfter(resp.Header.Get("Retry-After"))
-		return apiErr
+		return gatewayError(resp, data, oversized)
+	}
+	if oversized {
+		return errResponseTooBig
 	}
 	if out == nil || len(data) == 0 {
 		return nil
 	}
 	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("decoding gateway response: %w", err)
+		// The decoder's message can quote the value it rejected, which is gateway text.
+		return errUndecodable
 	}
 	return nil
+}
+
+// gatewayError describes a failed response. The status still says what
+// happened, so a body over the size limit is dropped instead of hiding it.
+func gatewayError(resp *http.Response, data []byte, oversized bool) *APIError {
+	if oversized {
+		data = nil
+	}
+	apiErr := parseAPIError(resp.StatusCode, data)
+	header := resp.Header.Get("Retry-After")
+	apiErr.RetryAfter = retryAfter(header)
+	apiErr.RetryAfterSeconds = retryAfterSeconds(header)
+	return apiErr
 }
 
 func (c *Client) newRequest(ctx context.Context, r request) (*http.Request, error) {
@@ -287,23 +305,91 @@ func parseAPIError(status int, data []byte) *APIError {
 	return apiErr
 }
 
+// opaqueError has a fixed message and keeps its cause for errors.Is and
+// errors.As. The cause can quote bytes the gateway sent, such as a malformed
+// status line, so it is never rendered.
+type opaqueError struct {
+	msg   string
+	cause error
+}
+
+func (e *opaqueError) Error() string { return e.msg }
+
+func (e *opaqueError) Unwrap() error { return e.cause }
+
+func transportError(err error) error {
+	var netErr net.Error
+	var opErr *net.OpError
+	msg := "could not complete the request"
+	switch {
+	case errors.Is(err, context.Canceled):
+		msg = "request canceled"
+	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()):
+		msg = "gateway did not answer in time"
+	case errors.As(err, &opErr):
+		msg = "could not reach the gateway"
+	}
+	return &opaqueError{msg: "calling gateway: " + msg, cause: err}
+}
+
+// retryAfterSeconds reads a Retry-After header in delta-seconds or HTTP-date
+// form and returns the wait as decimal seconds. It is empty when the header
+// gives no wait. Digits are kept as sent, so a large wait is shown in full.
+func retryAfterSeconds(value string) string {
+	value = strings.TrimSpace(value)
+	if isDigits(value) {
+		digits := strings.TrimLeft(value, "0")
+		if len(digits) > maxRetryDigits {
+			return ""
+		}
+		return digits
+	}
+	if at, err := http.ParseTime(value); err == nil {
+		if seconds := int64(time.Until(at) / time.Second); seconds > 0 {
+			return strconv.FormatInt(seconds, 10)
+		}
+	}
+	return ""
+}
+
+func isDigits(value string) bool {
+	return value != "" && strings.Trim(value, "0123456789") == ""
+}
+
+// retryAfter is the wait from retryAfterSeconds as a Duration, limited to
+// maxRetryAfter so it cannot overflow.
 func retryAfter(value string) time.Duration {
-	seconds, err := strconv.Atoi(strings.TrimSpace(value))
-	if err != nil || seconds < 0 {
+	seconds, err := strconv.ParseInt(retryAfterSeconds(value), 10, 64)
+	if errors.Is(err, strconv.ErrRange) {
+		return maxRetryAfter
+	}
+	return waitFromSeconds(seconds)
+}
+
+func waitFromSeconds(seconds int64) time.Duration {
+	if seconds <= 0 {
 		return 0
 	}
-	if seconds > int(maxRetryAfter/time.Second) {
+	if seconds > int64(maxRetryAfter/time.Second) {
 		return maxRetryAfter
 	}
 	return time.Duration(seconds) * time.Second
 }
 
-// printable replaces control characters, collapses whitespace and shortens
+// Printable makes text from the gateway safe to print to a terminal. It
+// replaces control characters, collapses whitespace and shortens the text.
+func Printable(text string) string { return printable(text) }
+
+// printable replaces control characters, drops invisible format characters such
+// as bidi overrides, collapses whitespace and shortens
 // text from the gateway.
 func printable(text string) string {
 	text = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '
+		}
+		if unicode.Is(unicode.Cf, r) {
+			return -1
 		}
 		return r
 	}, text)

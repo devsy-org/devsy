@@ -3,8 +3,10 @@ package platformclient
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,12 +23,85 @@ func TestSafetySuite(t *testing.T) {
 	suite.Run(t, new(SafetySuite))
 }
 
-func (s *SafetySuite) TestRetryAfterIsCapped() {
+func (s *SafetySuite) TestRetryAfterIsReportedInFullUpToTheCap() {
 	s.Equal(maxRetryAfter, retryAfter("9223372037"))
-	s.Equal(maxRetryAfter, retryAfter("3600"))
-	s.Equal(time.Duration(0), retryAfter("99999999999999999999"))
+	s.Equal(maxRetryAfter, retryAfter("999999999"))
+	s.Equal(maxRetryAfter, retryAfter("99999999999999999999"))
+	s.Equal(time.Duration(0), retryAfter("999999999999999999999"))
 	s.Equal(time.Duration(0), retryAfter("-5"))
+	s.Equal(time.Duration(0), retryAfter("soon"))
 	s.Equal(7*time.Second, retryAfter(" 7 "))
+	s.Equal(time.Hour, retryAfter("3600"))
+}
+
+func (s *SafetySuite) TestRetryAfterSecondsKeepsLargeWaitsInFull() {
+	s.Equal("900", retryAfterSeconds("900"))
+	s.Equal("999999999", retryAfterSeconds(" 999999999 "))
+	s.Equal("99999999999999999999", retryAfterSeconds("99999999999999999999"))
+	s.Equal("7", retryAfterSeconds("0007"))
+	s.Empty(retryAfterSeconds("0"))
+	s.Empty(retryAfterSeconds("-5"))
+	s.Empty(retryAfterSeconds("1e3"))
+	s.Empty(retryAfterSeconds("999999999999999999999"))
+	s.Empty(retryAfterSeconds(""))
+}
+
+func (s *SafetySuite) TestTransportErrorsDoNotQuoteTheGateway() {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	s.Require().NoError(err)
+	s.T().Cleanup(func() { _ = listener.Close() })
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = conn.Write([]byte("HTTP/1.1 synthetic-gateway-marker OK\r\n\r\n"))
+	}()
+	client := New("http://"+listener.Addr().String(), nil)
+
+	_, err = client.Login(context.Background(), "a@example.test", "pw")
+
+	s.Require().Error(err)
+	s.NotContains(err.Error(), "synthetic-gateway-marker")
+	var urlErr *url.Error
+	s.Require().ErrorAs(err, &urlErr)
+}
+
+func (s *SafetySuite) TestCanceledAndSlowRequestsKeepTheirCause() {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	client := New("http://127.0.0.1:1", nil)
+
+	_, err := client.Login(ctx, "a@example.test", "pw")
+
+	s.Require().ErrorIs(err, context.Canceled)
+	s.Contains(err.Error(), "request canceled")
+}
+
+func (s *SafetySuite) TestRetryAfterReadsAnHTTPDate() {
+	at := time.Now().Add(2 * time.Minute).UTC().Format(http.TimeFormat)
+	got := retryAfter(at)
+	s.Greater(got, 110*time.Second)
+	s.LessOrEqual(got, 120*time.Second)
+	s.Equal(time.Duration(0), retryAfter(time.Now().Add(-time.Hour).UTC().Format(http.TimeFormat)))
+}
+
+func (s *SafetySuite) TestUndecodableResponsesDoNotQuoteTheGateway() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"expires_at":"canary-9f3"}`))
+	}))
+	s.T().Cleanup(srv.Close)
+	client := New(srv.URL, nil)
+
+	_, err := client.Login(context.Background(), "a@example.test", "pw")
+
+	s.Require().Error(err)
+	s.NotContains(err.Error(), "canary-9f3")
+}
+
+func (s *SafetySuite) TestInvisibleFormatCharactersAreDropped() {
+	s.Equal("abc", printable("a\u202eb\u200bc"))
 }
 
 func (s *SafetySuite) TestErrorTextIsPrintable() {
@@ -145,6 +220,32 @@ func (s *SafetySuite) TestOversizedResponseIsAnError() {
 	_, err := New(srv.URL, nil).ListOrgs(context.Background(), "tok")
 
 	s.Require().ErrorIs(err, errResponseTooBig)
+}
+
+func (s *SafetySuite) TestOversizedErrorBodyKeepsTheStatusAndDropsTheText() {
+	for _, status := range []int{
+		http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusInternalServerError,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "7")
+			w.WriteHeader(status)
+			// A whole error object comes first, so a client that kept the body would parse it.
+			body := `{"error":{"code":"marker","message":"marker"}}`
+			_, _ = w.Write([]byte(body + strings.Repeat(" ", maxResponseBytes)))
+		}))
+
+		err := New(srv.URL, nil).Logout(context.Background(), "tok")
+		srv.Close()
+
+		var apiErr *APIError
+		s.Require().ErrorAs(err, &apiErr, status)
+		s.NotErrorIs(err, errResponseTooBig, status)
+		s.Equal(status, apiErr.Status)
+		s.Empty(apiErr.Message, status)
+		s.Empty(apiErr.Code, status)
+		s.Equal(status == http.StatusUnauthorized, IsUnauthorized(err), status)
+		s.Equal("7", apiErr.RetryAfterSeconds, status)
+	}
 }
 
 func (s *SafetySuite) TestListOrgsRejectsRepeatedCursor() {

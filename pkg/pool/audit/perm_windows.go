@@ -2,7 +2,10 @@
 
 package audit
 
-import "errors"
+import (
+	"errors"
+	"os"
+)
 
 const (
 	noFollow = 0
@@ -18,6 +21,8 @@ var errWindowsUnsupported = errors.New(
 func checkPlatform() error { return errWindowsUnsupported }
 
 func ownedByCurrentUser(string) bool { return false }
+
+func trustedFile(os.FileInfo) bool { return false }
 
 func checkDirMode(string) error { return nil }
 

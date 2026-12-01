@@ -10,12 +10,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/blang/semver/v4"
 	managementv1 "github.com/devsy-org/api/pkg/apis/management/v1"
 	storagev1 "github.com/devsy-org/api/pkg/apis/storage/v1"
 	"github.com/devsy-org/api/pkg/auth"
@@ -35,6 +33,9 @@ var CacheFolder string
 
 var DefaultCacheConfig string
 
+// defaultCacheRoot is the category root resolved at startup, without creating it.
+var defaultCacheRoot string
+
 // Copied from platform `pkg/authentication/registry.go`.
 var ErrAccessKeyNotFound = fmt.Errorf("platform access key not found. Login again")
 
@@ -47,9 +48,13 @@ const (
 )
 
 func init() {
-	platformCache, err := pkgconfig.DefaultPathManager().PlatformCacheDir()
+	// Resolve defaults without creating an ambient cache before command dispatch.
+	var err error
+	defaultCacheRoot, err = pkgconfig.NewReadOnlyPathManager().CacheDir()
+	platformCache := filepath.Join(defaultCacheRoot, "platform")
 	if err != nil {
-		// Fallback to temp dir if PathManager fails
+		// Fallback to temp dir if PathManager fails.
+		defaultCacheRoot = ""
 		platformCache = filepath.Join(os.TempDir(), "devsy-platform")
 	}
 	CacheFolder = platformCache
@@ -194,6 +199,10 @@ func (c *client) Save() error {
 		c.config.APIVersion = "storage.devsy.sh/v1"
 	}
 
+	if err := ensureDefaultCacheRoot(c.configPath); err != nil {
+		return err
+	}
+
 	err := os.MkdirAll(filepath.Dir(c.configPath), 0o750)
 	if err != nil {
 		return err
@@ -208,6 +217,38 @@ func (c *client) Save() error {
 	}
 
 	return os.WriteFile(c.configPath, out, 0o600)
+}
+
+// ensureDefaultCacheRoot creates the private category root before any Save below it, so a
+// config path under an absent root never makes that root with a looser mode. Existing
+// directories keep their mode. Paths outside the root are untouched.
+func ensureDefaultCacheRoot(configPath string) error {
+	if !underDefaultCacheRoot(configPath) {
+		return nil
+	}
+	if err := os.MkdirAll(defaultCacheRoot, 0o700); err != nil {
+		return fmt.Errorf(
+			"platform cache directory %q is not usable (%w); remove it or replace it with "+
+				"a directory, or set %s to another location",
+			defaultCacheRoot, err, pkgconfig.EnvHome,
+		)
+	}
+	return nil
+}
+
+// underDefaultCacheRoot compares cleaned absolute paths, so extra separators, dot
+// components and ".." spellings of a path below the root still count as below it.
+func underDefaultCacheRoot(configPath string) bool {
+	if defaultCacheRoot == "" {
+		return false
+	}
+	absolute, err := filepath.Abs(configPath)
+	if err != nil {
+		return false
+	}
+	relative, err := filepath.Rel(defaultCacheRoot, absolute)
+	return err == nil && relative != ".." &&
+		!strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
 func (c *client) ManagementConfig() (*rest.Config, error) {
@@ -430,60 +471,6 @@ func (c *client) verifyConnection() error {
 	}
 
 	return fmt.Errorf("error logging in: %w", err)
-}
-
-// VerifyVersion checks if the Devsy version is compatible with this CLI version.
-func VerifyVersion(baseClient Client) error {
-	v, err := baseClient.Version()
-	if err != nil {
-		return err
-	} else if v.Version == "v0.0.0" {
-		return nil
-	}
-
-	backendMajor, err := strconv.Atoi(v.Major)
-	if err != nil {
-		return fmt.Errorf("parse major version string: %w", err)
-	}
-
-	cliVersionStr := version.GetVersion()
-	cliVersionStr = strings.TrimPrefix(cliVersionStr, "v")
-	if cliVersionStr == "" {
-		return nil
-	}
-
-	cliVersion, err := semver.Parse(cliVersionStr)
-	if err != nil {
-		return err
-	}
-
-	//nolint:gosec // value is a config field or a version number, not a secret or overflow risk
-	if int(
-		cliVersion.Major,
-	) > backendMajor { //nolint:gosec // major versions are small non-negative numbers
-		return fmt.Errorf(
-			"unsupported %[1]s version %[2]s. Downgrade your CLI to below v%[3]d.0.0 to support this version, "+
-				"as %[1]s v%[3]d.0.0 and newer versions are incompatible with v%[4]d.x.x",
-			pkgconfig.ProductNamePlatform,
-			v.Version,
-			cliVersion.Major,
-			backendMajor,
-		)
-		//nolint:gosec // value is a config field or a version number, not a secret or overflow risk
-	} else if int(
-		cliVersion.Major,
-	) < backendMajor { //nolint:gosec // major versions are small non-negative numbers
-		return fmt.Errorf(
-			"unsupported %[1]s version %[2]s. Upgrade your CLI to v%[3]d.0.0 or above to support this version, "+
-				"as %[1]s v%[3]d.0.0 and newer versions are incompatible with v%[4]d.x.x",
-			pkgconfig.ProductNamePlatform,
-			v.Version,
-			backendMajor,
-			cliVersion.Major,
-		)
-	}
-
-	return nil
 }
 
 func (c *client) restConfig(hostSuffix string) (*rest.Config, error) {

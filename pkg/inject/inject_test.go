@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/goleaktest"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/util/goleaktest"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 	"go.uber.org/zap/zapcore"

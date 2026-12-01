@@ -4,5 +4,6 @@ set -e
 
 export DEBIAN_FRONTEND=noninteractive
 
-apt-get update
-apt-get install -y hello
+apt_opts=(-o Acquire::Retries=1 -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10)
+apt-get "${apt_opts[@]}" update
+apt-get "${apt_opts[@]}" install -y hello

@@ -3,12 +3,13 @@ package git
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/diagnosticredact"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/log"
 )
@@ -95,9 +96,55 @@ func ensureLFSBinary(ctx context.Context, allowInstall bool) bool {
 func (r *Repo) lfs(ctx context.Context, args ...string) error {
 	res, err := r.run(ctx, append([]string{"lfs"}, args...)...)
 	if err != nil {
-		return fmt.Errorf("%w: %s%s", err, res.Stdout, res.Stderr)
+		return lfsFailure(res, err, append(os.Environ(), r.env...))
 	}
 	return nil
+}
+
+type lfsError struct {
+	message string
+	err     error
+}
+
+func (e *lfsError) Error() string { return e.message }
+
+func (e *lfsError) Unwrap() error { return e.err }
+
+func lfsFailure(res RunResult, err error, environment []string) error {
+	cause := err
+	stderr := res.Stderr
+	if commandErr, ok := err.(*CommandError); ok {
+		cause = &CommandError{
+			Args:     commandErr.Args,
+			ExitCode: commandErr.ExitCode,
+			Err:      commandErr.Err,
+		}
+		if len(stderr) == 0 {
+			stderr = []byte(commandErr.Stderr)
+		}
+	}
+	output := joinLFSStreams(res.Stdout, stderr)
+	masked := command.WrapCommandErrorWithEnvironment(output, cause, environment)
+	return &lfsError{message: masked.Error(), err: err}
+}
+
+// joinLFSStreams keeps a folded header continuation attached to the stdout line
+// it continues, and otherwise starts stderr on its own line so a leading JSON
+// record is not read as the tail of an unterminated stdout line.
+func joinLFSStreams(stdout, stderr []byte) []byte {
+	output := slices.Clone(stdout)
+	if len(output) > 0 && output[len(output)-1] != '\n' && !continuesLine(stderr) {
+		output = append(output, '\n')
+	}
+	return append(output, stderr...)
+}
+
+func continuesLine(stderr []byte) bool {
+	if len(stderr) == 0 || (stderr[0] != ' ' && stderr[0] != '\t') {
+		return false
+	}
+	head := bytes.TrimLeft(stderr, " \t")
+	return !diagnosticredact.LooksLikeStructuredJSON(string(head[:min(len(head), 64)]))
 }
 
 // lfsDetectMaxDepth bounds how deep repoUsesLFS descends looking for .gitattributes.
@@ -112,29 +159,31 @@ func repoUsesLFS(root string) bool {
 			return nil
 		}
 		if d.IsDir() {
-			if d.Name() == ".git" {
-				return filepath.SkipDir
-			}
-			if dirDepth(root, path) > lfsDetectMaxDepth {
-				return filepath.SkipDir
-			}
-			return nil
+			return lfsDirAction(root, path, d)
 		}
-		if d.Name() != gitAttributesFile {
-			return nil
-		}
-		// #nosec G304,G122 -- path is within the freshly cloned worktree we control
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil
-		}
-		if bytes.Contains(data, lfsFilterMarker) {
+		if d.Name() == gitAttributesFile && declaresLFSFilter(path) {
 			found = true
 			return filepath.SkipAll
 		}
 		return nil
 	})
 	return found
+}
+
+// lfsDirAction returns filepath.SkipDir for directories repoUsesLFS must not enter.
+func lfsDirAction(root, path string, d fs.DirEntry) error {
+	if d.Name() == ".git" || dirDepth(root, path) > lfsDetectMaxDepth {
+		return filepath.SkipDir
+	}
+	return nil
+}
+
+// declaresLFSFilter reports whether the .gitattributes file at path is readable
+// and declares an LFS filter.
+func declaresLFSFilter(path string) bool {
+	// #nosec G304,G122 -- path is within the freshly cloned worktree we control
+	data, err := os.ReadFile(path)
+	return err == nil && bytes.Contains(data, lfsFilterMarker)
 }
 
 // dirDepth returns how many directory levels dir is below root (root itself is 0).

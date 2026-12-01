@@ -150,19 +150,24 @@ func TestNativeTokenLookupBoundsAndRetainedPipes(t *testing.T) {
 			require.Error(t, err)
 			require.True(t, token == "", "failed lookup returned partial token")
 			require.Less(t, time.Since(started), 2*time.Second)
-			if mode == helperPipes || mode == helperPipesError {
-				require.ErrorIs(t, err, exec.ErrWaitDelay)
-			}
-			if mode == helperCancel {
-				require.ErrorIs(t, err, context.Canceled)
-			}
-			if mode == helperLarge {
-				require.ErrorIs(t, err, errTokenOutputLimit)
-			}
-			if mode != helperExitOne {
-				require.False(t, noTokenResult(err))
-			}
+			requireTokenLookupError(t, mode, err)
 		})
+	}
+}
+
+func requireTokenLookupError(t *testing.T, mode string, err error) {
+	t.Helper()
+	if mode == helperPipes || mode == helperPipesError {
+		require.ErrorIs(t, err, exec.ErrWaitDelay)
+	}
+	if mode == helperCancel {
+		require.ErrorIs(t, err, context.Canceled)
+	}
+	if mode == helperLarge {
+		require.ErrorIs(t, err, errTokenOutputLimit)
+	}
+	if mode != helperExitOne {
+		require.False(t, noTokenResult(err))
 	}
 }
 
@@ -192,25 +197,30 @@ func TestNativeHostCollectionIsolatesIdentityAndMigration(t *testing.T) {
 			result := collectHostAccounts(ctx, binary, hosts, env)
 			require.Less(t, time.Since(started), 4*time.Second)
 			require.Equal(t, "token_lookup_failed", result.Status)
-			if order == allStalled || order == cancelledCollection {
-				require.Empty(t, result.Accounts)
-			} else {
-				require.Len(t, result.Accounts, 2)
-				require.Equal(
-					t,
-					[]string{fastHost, secondFastHost},
-					[]string{result.Accounts[0].Host, result.Accounts[1].Host},
-				)
-				for _, a := range result.Accounts {
-					require.Equal(t, "stored-alice", a.User)
-					require.True(t, a.Token == "dummy-"+a.Host, "wrong host identity")
-				}
-			}
+			requireCollectionAccounts(t, order, result.Accounts)
 			require.True(t, strings.Join(env, "\n") == parent, "parent environment changed")
 			b, err := readHelperFile(filepath.Join(baseline, hostsFile))
 			require.NoError(t, err)
 			require.True(t, string(b) == "baseline: {}\n", "baseline migrated")
 		})
+	}
+}
+
+func requireCollectionAccounts(t *testing.T, order string, accounts []Account) {
+	t.Helper()
+	if order == allStalled || order == cancelledCollection {
+		require.Empty(t, accounts)
+		return
+	}
+	require.Len(t, accounts, 2)
+	require.Equal(
+		t,
+		[]string{fastHost, secondFastHost},
+		[]string{accounts[0].Host, accounts[1].Host},
+	)
+	for _, a := range accounts {
+		require.Equal(t, "stored-alice", a.User)
+		require.True(t, a.Token == "dummy-"+a.Host, "wrong host identity")
 	}
 }
 

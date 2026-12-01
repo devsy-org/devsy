@@ -2,6 +2,7 @@ package template
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/pkg/devcontainer/jsoncdepth"
 	"github.com/devsy-org/devsy/pkg/extract"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
@@ -379,31 +381,12 @@ func addFeaturesToDevcontainer(workspaceFolder string, features []string) error 
 		return nil
 	}
 
-	data, err := os.ReadFile(filepath.Clean(devcontainerPath))
+	config, err := readDevcontainerConfig(devcontainerPath)
 	if err != nil {
-		return fmt.Errorf("read devcontainer.json: %w", err)
+		return err
 	}
 
-	normalized, err := hujson.Standardize(data)
-	if err != nil {
-		return fmt.Errorf("parse devcontainer.json: %w", err)
-	}
-
-	var config map[string]any
-	if err := json.Unmarshal(normalized, &config); err != nil {
-		return fmt.Errorf("parse devcontainer.json: %w", err)
-	}
-
-	featureMap, ok := config["features"].(map[string]any)
-	if !ok {
-		featureMap = make(map[string]any)
-	}
-
-	for _, featureID := range features {
-		featureMap[featureID] = map[string]any{}
-	}
-
-	config["features"] = featureMap
+	config["features"] = mergeFeatures(config["features"], features)
 
 	output, err := json.MarshalIndent(config, "", "\t")
 	if err != nil {
@@ -412,6 +395,42 @@ func addFeaturesToDevcontainer(workspaceFolder string, features []string) error 
 
 	// #nosec G306 -- devcontainer.json needs to be readable
 	return os.WriteFile(devcontainerPath, output, 0o644)
+}
+
+func readDevcontainerConfig(devcontainerPath string) (map[string]any, error) {
+	data, err := os.ReadFile(filepath.Clean(devcontainerPath))
+	if err != nil {
+		return nil, fmt.Errorf("read devcontainer.json: %w", err)
+	}
+
+	if err := jsoncdepth.Check(data, jsoncdepth.DefaultMaxDepth); err != nil {
+		return nil, fmt.Errorf("parse devcontainer.json: %w", err)
+	}
+	normalized, err := hujson.Standardize(data)
+	if err != nil {
+		return nil, fmt.Errorf("parse devcontainer.json: %w", err)
+	}
+
+	var config map[string]any
+	if err := json.Unmarshal(normalized, &config); err != nil {
+		return nil, fmt.Errorf("parse devcontainer.json: %w", err)
+	}
+	if config == nil {
+		return nil, errors.New("parse devcontainer.json: config must be a JSON object, not null")
+	}
+	return config, nil
+}
+
+func mergeFeatures(existing any, features []string) map[string]any {
+	featureMap, ok := existing.(map[string]any)
+	if !ok {
+		featureMap = make(map[string]any)
+	}
+
+	for _, featureID := range features {
+		featureMap[featureID] = map[string]any{}
+	}
+	return featureMap
 }
 
 func findDevcontainerJSON(workspaceFolder string) string {

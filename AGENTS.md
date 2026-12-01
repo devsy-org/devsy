@@ -120,4 +120,4 @@ Biome formats and checks web frontend files.
 2. **Commit messages**: Conventional Commits, with a concise subject line.
 3. **Commit signing**: All commits are required to be signed.
 4. **Branch name**: Branch should be named according to the task.
-5. **Pre-commit checks**: Linters, checkers, and relevant unit tests run before pushing. `prek` (a pre-commit hook manager) manages them.
+5. **Pre-commit checks**: Linters, checkers, and relevant unit tests run before pushing. `prek` (a pre-commit hook manager) manages them. Run `mise run setup` once per clone to install the pre-commit and commit-msg hooks.

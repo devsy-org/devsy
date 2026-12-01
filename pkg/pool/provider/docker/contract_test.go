@@ -1,6 +1,8 @@
 package docker
 
 import (
+	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
@@ -32,5 +34,25 @@ func TestContractAgainstTheSimulatedDaemon(t *testing.T) {
 		Inventory: func(_ *testing.T, p provider.Provider) []provider.Resource {
 			return p.(*simProvider).d.inventory()
 		},
+		Workspace: func(_ *testing.T, p provider.Provider, pool, id string) providertest.WorkspaceState {
+			return p.(*simProvider).d.workspaceState(pool, id)
+		},
+		ScriptExec: func(p provider.Provider, result provider.ExecResult, err error) {
+			p.(*simProvider).d.exec = func(context.Context) (provider.ExecResult, error) {
+				return result, err
+			}
+		},
+		PrepareEgress: prepareSimulatedContractEgress,
 	})
+}
+
+func prepareSimulatedContractEgress(t *testing.T, p provider.Provider, spec *provider.Spec) {
+	t.Helper()
+	sim := p.(*simProvider)
+	harness := &ProviderSuite{p: sim.Provider, d: sim.d}
+	harness.SetT(t)
+	sim.waitReady = readyImmediately
+	sim.stateDir = filepath.Join(shortEgressDir(t), "s")
+	spec.Egress = egressTestSpec().Egress
+	harness.openReadyTestChannel(spec)
 }

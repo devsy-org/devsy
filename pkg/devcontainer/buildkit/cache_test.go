@@ -44,26 +44,40 @@ func runParseCacheEntryCases(t *testing.T, cases []parseCacheEntryCase) {
 	t.Helper()
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
-			unsetEnvForTest(t, cacheRuntimeTokenEnv)
-			unsetEnvForTest(t, cacheURLEnv)
-			for k, v := range tt.env {
-				t.Setenv(k, v)
-			}
-
+			prepareParseCacheEnv(t, tt.env)
 			got, err := ParseCacheEntry(tt.in)
-			if tt.wantErr {
-				if err == nil {
-					t.Fatalf("expected error, got entries %+v", got)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Fatalf("ParseCacheEntry(%q) = %+v, want %+v", tt.in, got, tt.want)
-			}
+			assertParseCacheResult(t, tt, got, err)
 		})
+	}
+}
+
+func prepareParseCacheEnv(t *testing.T, env map[string]string) {
+	t.Helper()
+	unsetEnvForTest(t, cacheRuntimeTokenEnv)
+	unsetEnvForTest(t, cacheURLEnv)
+	for k, v := range env {
+		t.Setenv(k, v)
+	}
+}
+
+func assertParseCacheResult(
+	t *testing.T,
+	tt parseCacheEntryCase,
+	got []client.CacheOptionsEntry,
+	err error,
+) {
+	t.Helper()
+	if tt.wantErr {
+		if err == nil {
+			t.Fatalf("expected error, got entries %+v", got)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !reflect.DeepEqual(got, tt.want) {
+		t.Fatalf("ParseCacheEntry(%q) = %+v, want %+v", tt.in, got, tt.want)
 	}
 }
 

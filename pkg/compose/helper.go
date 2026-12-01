@@ -78,12 +78,7 @@ func LoadDockerComposeProjectWithEnv(
 		return nil, err
 	}
 
-	project, err := composecli.ProjectFromOptions(ctx, projectOptions)
-	if err != nil {
-		return nil, err
-	}
-
-	return project, nil
+	return projectOptions.LoadProject(ctx)
 }
 
 type ComposeHelper struct {

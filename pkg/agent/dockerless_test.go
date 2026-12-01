@@ -297,31 +297,34 @@ func TestBuildAndApplyContainerEnv_PanicCleanup(t *testing.T) {
 	for _, stage := range []string{"build", "cleanup", "apply"} {
 		t.Run(stage, func(t *testing.T) {
 			cleanupCalls := 0
-			defer func() {
-				if got := recover(); got != stage {
-					t.Fatalf("panic = %v, want %q", got, stage)
-				}
-				if cleanupCalls != 1 {
-					t.Fatalf("cleanup calls = %d, want 1", cleanupCalls)
-				}
-			}()
+			defer requirePanicAfterOneCleanup(t, stage, &cleanupCalls)
 			_ = buildAndApplyContainerEnv(func() {
 				cleanupCalls++
-				if stage == "cleanup" {
-					panic(stage)
-				}
+				panicAtStage(stage, "cleanup")
 			}, func() error {
-				if stage == "build" {
-					panic(stage)
-				}
+				panicAtStage(stage, "build")
 				return nil
 			}, func() error {
-				if stage == "apply" {
-					panic(stage)
-				}
+				panicAtStage(stage, "apply")
 				return nil
 			})
 		})
+	}
+}
+
+func panicAtStage(current, target string) {
+	if current == target {
+		panic(current)
+	}
+}
+
+func requirePanicAfterOneCleanup(t *testing.T, stage string, cleanupCalls *int) {
+	t.Helper()
+	if got := recover(); got != stage {
+		t.Fatalf("panic = %v, want %q", got, stage)
+	}
+	if *cleanupCalls != 1 {
+		t.Fatalf("cleanup calls = %d, want 1", *cleanupCalls)
 	}
 }
 

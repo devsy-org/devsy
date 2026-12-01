@@ -1,10 +1,12 @@
 package dependencies
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -20,6 +22,27 @@ const (
 	windowsRoot   = `C:\work`
 )
 
+// nativeDocker names a file the host treats as executable by its name alone.
+var nativeDocker = nativeExecutableName(testDocker)
+
+func nativeExecutableName(name string) string {
+	if runtime.GOOS == lookupWindows {
+		return name + ".exe"
+	}
+	return name
+}
+
+// physicalTempDir spells the directory the way the volume does, so the
+// Windows 8.3 form of a long user name does not reach the inspector.
+func physicalTempDir(t testing.TB) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
 type lookupModelSuite struct {
 	suite.Suite
 	root string
@@ -27,7 +50,7 @@ type lookupModelSuite struct {
 
 func TestLookupModel(t *testing.T) { suite.Run(t, new(lookupModelSuite)) }
 
-func (s *lookupModelSuite) SetupTest() { s.root = s.T().TempDir() }
+func (s *lookupModelSuite) SetupTest() { s.root = physicalTempDir(s.T()) }
 
 func (s *lookupModelSuite) TestEnvironmentRequiresAbsoluteWorkingDirectory() {
 	for _, cwd := range []string{"", testRelative, "." + string(filepath.Separator)} {
@@ -113,6 +136,98 @@ func (s *lookupModelSuite) TestRelativePathsKeepTraversalText() {
 	s.Equal(s.root+string(filepath.Separator)+link, got)
 }
 
+func (s *lookupModelSuite) TestRelativePathsDropCurrentDirectoryComponents() {
+	separator := string(filepath.Separator)
+	environment := s.environment(nil)
+	for path, want := range map[string]string{
+		"." + separator + "tools" + separator + "docker":       "tools" + separator + "docker",
+		"a" + separator + "." + separator + "b":                "a" + separator + "b",
+		"." + separator + "." + separator + "tool":             "tool",
+		"a" + separator + ".." + separator + "tool":            "a" + separator + ".." + separator + "tool",
+		"tool" + separator:                                     "tool" + separator,
+		".hidden" + separator + "tool":                         ".hidden" + separator + "tool",
+		"a" + separator + separator + "." + separator + "tool": "a" + separator + separator + "tool",
+	} {
+		got, ok := environment.absolute(path)
+		s.True(ok, path)
+		s.Equal(s.root+separator+want, got, path)
+	}
+	windows := s.windowsEnvironment(nil)
+	got, ok := windows.absolute(`.\tools/./docker.exe`)
+	s.True(ok)
+	s.Equal(windowsRoot+`\tools/docker.exe`, got)
+}
+
+func (s *lookupModelSuite) TestRepeatedSeparatorsAfterACurrentDirectoryAreDropped() {
+	sep := string(filepath.Separator)
+	environment := s.environment(nil)
+	for path, want := range map[string]string{
+		"." + sep + sep + "tools" + sep + "docker":        "tools" + sep + "docker",
+		"." + sep + sep + sep + "tools":                   "tools",
+		"tools" + sep + "." + sep + sep + "docker":        "tools" + sep + "docker",
+		"." + sep + "." + sep + sep + "tools" + sep + "d": "tools" + sep + "d",
+		"tools" + sep + sep + "docker":                    "tools" + sep + sep + "docker",
+	} {
+		got, ok := environment.absolute(path)
+		s.True(ok, path)
+		s.Equal(s.root+sep+want, got, path)
+	}
+	windows := s.windowsEnvironment(nil)
+	got, ok := windows.absolute(`.//tools/docker.exe`)
+	s.True(ok)
+	s.Equal(windowsRoot+`\tools/docker.exe`, got)
+	got, ok = windows.absolute(`.\\tools\docker.exe`)
+	s.True(ok)
+	s.Equal(windowsRoot+`\tools\docker.exe`, got)
+}
+
+func (s *lookupModelSuite) TestARepeatedSeparatorAfterADotNeverReachesAnotherDirectory() {
+	windows := s.windowsEnvironment(nil)
+	for _, path := range []string{`.\\host\share\tool.exe`, `.//host/share/tool.exe`, `.\.\\host\share`} {
+		got, ok := windows.absolute(path)
+		s.True(ok, path)
+		s.True(strings.HasPrefix(got, windowsRoot+`\`), path)
+		s.False(strings.HasPrefix(got, `\\`), path)
+	}
+}
+
+func (s *lookupModelSuite) TestBareDotPathsJoinAsTheWorkingDirectory() {
+	separator := string(filepath.Separator)
+	environment := s.environment(nil)
+	for _, path := range []string{".", "." + separator, "." + separator + "." + separator} {
+		got, ok := environment.absolute(path)
+		s.True(ok, path)
+		s.Equal(s.root+separator, got, path)
+		s.False(environment.indirectLauncher(got), path)
+	}
+	windows := s.windowsEnvironment(nil)
+	_, ok := windows.absolute(`.\C:foo`)
+	s.False(ok)
+	got, ok := windows.absolute(`.\.\\host\share`)
+	s.True(ok)
+	s.True(strings.HasPrefix(got, windowsRoot+`\`))
+}
+
+func (s *lookupModelSuite) TestExplicitRelativeDotPathIsNotAnIndirectLauncher() {
+	tools := filepath.Join(s.root, "tools")
+	s.Require().NoError(os.MkdirAll(tools, 0o700))
+	path := filepath.Join(tools, nativeDocker)
+	s.Require().NoError(os.WriteFile(path, []byte("x"), 0o600))
+	environment, err := NewLookupEnvironment(nil, s.root)
+	s.Require().NoError(err)
+	for _, command := range []string{
+		filepath.Join("tools", nativeDocker), "." + string(filepath.Separator) + filepath.Join("tools", nativeDocker),
+	} {
+		result, lookupErr := environment.Lookup(context.Background(), LookupRequest{
+			Command: command, Explicit: true,
+		})
+		s.Require().NoError(lookupErr, command)
+		s.Require().Len(result.Candidates, 1, command)
+		s.False(result.Candidates[0].Launcher, command)
+		s.Equal(path, result.Candidates[0].LexicalPath, command)
+	}
+}
+
 func (s *lookupModelSuite) TestAbsoluteRefusesEmptyAndZeroValue() {
 	_, ok := s.environment(nil).absolute("")
 	s.False(ok)
@@ -179,7 +294,7 @@ func (s *lookupModelSuite) TestWindowsCommandNames() {
 	} {
 		s.False(commandName(command, true), command)
 	}
-	for _, command := range []string{"docker", testDockerExe, "python3.12", "CONSOLE", "COMX", "com10", "my tool"} {
+	for _, command := range []string{testDocker, testDockerExe, "python3.12", "CONSOLE", "COMX", "com10", "my tool"} {
 		s.True(commandName(command, true), command)
 	}
 }
@@ -262,9 +377,9 @@ func (s *lookupModelSuite) TestExecutableFileNeedsARegularFile() {
 		"symlink": fileInfo(fs.ModeSymlink | 0o777), "device": fileInfo(fs.ModeDevice | 0o755),
 	} {
 		s.False(windows.executableFile(`C:\t\tool.exe`, info), name)
-		s.False(native.executableFile("/t/tool", info), name)
+		s.False(native.executableFile(filepath.Join(s.root, nativeDocker), info), name)
 	}
-	s.True(native.executableFile("/t/tool", fileInfo(0o755)))
+	s.True(native.executableFile(filepath.Join(s.root, nativeDocker), fileInfo(0o755)))
 }
 
 func (s *lookupModelSuite) TestWindowsPathTextMustMeanItsLexicalPath() {
@@ -365,6 +480,11 @@ func (s *lookupModelSuite) TestDirectoryOfRootFile() {
 	s.Equal(`C:\`, s.windowsEnvironment(nil).directory(`C:\tool.exe`))
 	s.Equal(`\\?\C:\`, s.windowsEnvironment(nil).directory(`\\?\C:\tool.exe`))
 	s.Equal(`C:\a`, s.windowsEnvironment(nil).directory(`C:\a\tool.exe`))
+	if runtime.GOOS == lookupWindows {
+		s.Equal("x:/", s.environment(nil).directory("x:/tool"))
+		s.Equal("/a:/", s.environment(nil).directory("/a:/tool"))
+		return
+	}
 	s.Equal("x:", s.environment(nil).directory("x:/tool"))
 	s.Equal("/a:", s.environment(nil).directory("/a:/tool"))
 }

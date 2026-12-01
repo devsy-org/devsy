@@ -142,8 +142,7 @@ func (s *WSLgSuite) TestEarlyReuseCheckRejectsStoppedContainerBeforeHook() {
 	devcontainer := &config.DevContainerConfig{}
 	err = r.checkWSLgReuseBeforeInitialize(context.Background(), devcontainer, UpOptions{})
 	s.ErrorContains(err, "--recreate")
-	recreate := UpOptions{}
-	recreate.Recreate = true
+	recreate := UpOptions{Recreate: true}
 	s.NoError(r.checkWSLgReuseBeforeInitialize(context.Background(), devcontainer, recreate))
 	devcontainer.ContainerID = wslgTestExternalID
 	s.NoError(r.checkWSLgReuseBeforeInitialize(context.Background(), devcontainer, UpOptions{}))

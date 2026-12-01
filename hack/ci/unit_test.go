@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/suite"
 )
@@ -46,6 +47,7 @@ unit:
 `
 
 const (
+	unitPackagesStep  = "packages"
 	unitSharedStep    = "shared"
 	unitGoListCommand = "go list -f {{.ImportPath}}|{{.Dir}} ./..."
 	unitRequiredTest  = "TestA"
@@ -163,8 +165,11 @@ func (s *unitSuite) TestSelectUnitStepsByOS() {
 		goos string
 		want []string
 	}{
-		{goos: osLinux, want: []string{"packages", "linux-busybox", unitSharedStep, "compose"}},
-		{goos: osDarwin, want: []string{"packages", unitSharedStep, "compose"}},
+		{
+			goos: osLinux,
+			want: []string{unitPackagesStep, "linux-busybox", unitSharedStep, "compose"},
+		},
+		{goos: osDarwin, want: []string{unitPackagesStep, unitSharedStep, "compose"}},
 		{goos: osWindows, want: []string{"windows-transport", unitSharedStep}},
 	}
 	for _, tc := range tests {
@@ -191,7 +196,7 @@ func (s *unitSuite) TestDiscoverRunsFilteredPackages() {
 		"example.com/devsy/pkg/test|" + s.at("pkg/test"),
 	}, "\n")+"\n"))
 
-	s.Equal(unitSuccessExitCode, h.runner.runAll([]UnitStep{s.step("packages")}))
+	s.Equal(unitSuccessExitCode, h.runner.runAll([]UnitStep{s.step(unitPackagesStep)}))
 	s.Equal([]string{
 		unitGoListCommand,
 		"go test -race -short example.com/devsy/pkg/foo",
@@ -204,7 +209,7 @@ func (s *unitSuite) TestCoverageOnlyForDiscoverSteps() {
 
 	s.Equal(
 		unitSuccessExitCode,
-		h.runner.runAll([]UnitStep{s.step("packages"), s.step(unitSharedStep)}),
+		h.runner.runAll([]UnitStep{s.step(unitPackagesStep), s.step(unitSharedStep)}),
 	)
 	s.Equal([]string{
 		unitGoListCommand,
@@ -213,10 +218,32 @@ func (s *unitSuite) TestCoverageOnlyForDiscoverSteps() {
 	}, h.fake.calls)
 }
 
+func (s *unitSuite) TestEachStepPrintsAndRecordsItsDuration() {
+	h := s.harness(osLinux, listing("example.com/devsy/pkg/foo|"+s.at("pkg/foo")+"\n"))
+	h.runner.timing = &timingWriter{}
+	clock := time.Unix(0, 0)
+	h.runner.now = func() time.Time {
+		clock = clock.Add(3 * time.Second)
+		return clock
+	}
+
+	s.Equal(
+		unitSuccessExitCode,
+		h.runner.runAll([]UnitStep{s.step(unitPackagesStep), s.step(unitSharedStep)}),
+	)
+
+	s.Contains(h.stdout.String(), "step "+unitPackagesStep+" took 3.0 s\n")
+	s.Contains(h.stdout.String(), "step "+unitSharedStep+" took 3.0 s\n")
+	s.Equal([]packageTime{
+		{name: unitPackagesStep, seconds: 3},
+		{name: unitSharedStep, seconds: 3},
+	}, h.runner.timing.steps)
+}
+
 func (s *unitSuite) TestDiscoverFailureFailsStep() {
 	h := s.harness(osLinux, unitFailOn("go list"))
 
-	err := h.runner.runStep(s.step("packages"))
+	err := h.runner.runStep(s.step(unitPackagesStep))
 	s.ErrorIs(err, errUnitFake)
 	s.Equal([]string{unitGoListCommand}, h.fake.calls)
 }
@@ -419,6 +446,35 @@ func (s *unitSuite) TestGoTestArgs() {
 		h.runner.goTestArgs(UnitStep{Args: []string{"-race"}, Discover: true}, []string{unitPkgA}))
 }
 
+const (
+	unitGoTest    = "test"
+	unitRaceFlag  = "-race"
+	unitShortFlag = "-short"
+)
+
+func (s *unitSuite) TestGoTestArgsDropsRaceOnlyWhenAsked() {
+	h := s.harness(osDarwin, nil)
+	h.runner.noRace = true
+
+	step := UnitStep{Args: []string{unitRaceFlag, unitShortFlag}}
+	s.Equal(
+		[]string{unitGoTest, unitShortFlag, unitPkgA},
+		h.runner.goTestArgs(step, []string{unitPkgA}),
+	)
+	s.Equal([]string{unitRaceFlag, unitShortFlag}, step.Args)
+}
+
+func (s *unitSuite) TestParseUnitFlagsRace() {
+	var stderr bytes.Buffer
+	f, err := parseUnitFlags(nil, &stderr)
+	s.Require().NoError(err)
+	s.False(f.noRace)
+
+	f, err = parseUnitFlags([]string{"--race=false"}, &stderr)
+	s.Require().NoError(err)
+	s.True(f.noRace)
+}
+
 func (s *unitSuite) TestParseUnitFlags() {
 	var stderr bytes.Buffer
 	f, err := parseUnitFlags([]string{
@@ -471,7 +527,7 @@ func (s *unitSuite) TestFilterUnitTestPackagesKeepsPackages() {
 		{
 			name:   "keeps root package",
 			goList: "example.com/devsy|" + root + "\n",
-			want:   []string{"example.com/devsy"},
+			want:   []string{shardModule},
 		},
 		{
 			name: "excludes test and e2e directories",

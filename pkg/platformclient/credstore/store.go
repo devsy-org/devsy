@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"regexp"
 	"time"
 )
 
@@ -40,39 +42,76 @@ var ErrKeychainUnreadable = fmt.Errorf(
 	"%w: could not read the OS keychain; unlock it or log in again", ErrNotLoggedIn,
 )
 
+// KeychainUnreadableWarning is the one line commands print for
+// ErrKeychainUnreadable. It never carries the keychain or OS error text.
+const KeychainUnreadableWarning = "could not read the OS keychain; a login may still be stored there"
+
+// orgIDPattern is the set of characters an organization ID may have. The ID is
+// meant for request paths, so slashes, dots alone, escapes and whitespace stay out.
+var orgIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+
+// ValidOrgID reports whether id is safe to store and to place in a request path.
+func ValidOrgID(id string) bool {
+	return id != "." && id != ".." && orgIDPattern.MatchString(id)
+}
+
 var (
-	errUnreadable  = errors.New("stored gateway credential is unreadable")
-	errStale       = errors.New("could not replace the session token held in the OS keychain")
-	errStillStored = errors.New("could not remove the session token from the OS keychain")
+	errInvalidOrgID = errors.New("organization ID is not valid")
+	errUnreadable   = errors.New("stored gateway credential is unreadable")
+	errStale        = errors.New("could not replace the session token held in the OS keychain")
+	errStillStored  = errors.New("could not remove the session token from the OS keychain")
+	// errRedactedToken means the token is the placeholder that printing a
+	// Secret gives, so it came from printed output and is no session token.
+	errRedactedToken = errors.New("the saved token is the redaction placeholder")
 )
 
 // Credential is the login for one gateway.
 type Credential struct {
-	GatewayURL string    `json:"gatewayUrl"`
-	Token      string    `json:"token"`
-	ExpiresAt  time.Time `json:"expiresAt"`
-	UserID     string    `json:"userId,omitempty"`
+	GatewayURL GatewayURL `json:"gatewayUrl"`
+	Token      Secret     `json:"token"`
+	ExpiresAt  time.Time  `json:"expiresAt"`
+	UserID     string     `json:"userId,omitempty"`
+	// OrgID is the organization chosen at login. Logins saved before it existed
+	// have none.
+	OrgID string `json:"orgId,omitempty"`
 	// SavedAt is set by Save. Load uses it to pick the newest of a keychain and
 	// a file login.
 	SavedAt time.Time `json:"savedAt"`
 }
 
-// String hides the token, so a credential printed by mistake stays safe.
-func (c Credential) String() string {
+// nilPlaceholder is what a nil *Credential prints and logs.
+const nilPlaceholder = "Credential{nil}"
+
+// String hides the token and shows the gateway as a scheme and host only, so a
+// credential printed by mistake stays safe. It is safe on a nil pointer. The
+// token and URL types also hide themselves, so a Credential that sits in a
+// slice, a map or another struct stays safe without reaching this method.
+func (c *Credential) String() string {
+	if c == nil {
+		return nilPlaceholder
+	}
 	return fmt.Sprintf(
-		"Credential{GatewayURL:%s UserID:%s ExpiresAt:%s Token:[redacted]}",
-		c.GatewayURL, c.UserID, c.ExpiresAt.Format(time.RFC3339),
+		"Credential{GatewayURL:%s UserID:%s OrgID:%s ExpiresAt:%s Token:%s}",
+		c.GatewayURL, c.UserID, c.OrgID, c.ExpiresAt.Format(time.RFC3339), c.Token,
 	)
 }
 
-// GoString matches String for the %#v verb.
-func (c Credential) GoString() string { return c.String() }
+// Format prints String for every verb that fmt hands to a Formatter. Without it
+// fmt calls String only for verbs that suit a string.
+func (c *Credential) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, c.String()) }
 
-// LogValue hides the token in structured logs.
-func (c Credential) LogValue() slog.Value {
+// GoString matches String for the %#v verb.
+func (c *Credential) GoString() string { return c.String() }
+
+// LogValue hides the token in structured logs. A nil pointer logs a fixed text.
+func (c *Credential) LogValue() slog.Value {
+	if c == nil {
+		return slog.StringValue(nilPlaceholder)
+	}
 	return slog.GroupValue(
-		slog.String("gatewayUrl", c.GatewayURL),
+		slog.Any("gatewayUrl", c.GatewayURL),
 		slog.String("userId", c.UserID),
+		slog.String("orgId", c.OrgID),
 		slog.Time("expiresAt", c.ExpiresAt),
 	)
 }
@@ -81,8 +120,14 @@ func (c Credential) LogValue() slog.Value {
 func (c Credential) Expired(now time.Time) bool { return !now.Before(c.ExpiresAt) }
 
 func (c Credential) validate() error {
-	if c.GatewayURL == "" || c.Token == "" || c.ExpiresAt.IsZero() {
+	if c.GatewayURL.IsZero() || c.Token.IsZero() || c.ExpiresAt.IsZero() {
 		return errors.New("incomplete gateway credential")
+	}
+	if c.Token.isPlaceholder() {
+		return errRedactedToken
+	}
+	if c.OrgID != "" && !ValidOrgID(c.OrgID) {
+		return errInvalidOrgID
 	}
 	return nil
 }
@@ -109,7 +154,7 @@ func (s *Store) Save(cred Credential) (warning string, err error) {
 		return "", err
 	}
 	cred.SavedAt = s.now().UTC()
-	data, err := json.Marshal(cred)
+	data, err := json.Marshal(cred.wire())
 	if err != nil {
 		return "", errors.New("encode gateway credential")
 	}
@@ -132,7 +177,7 @@ func (s *Store) Load() (Credential, error) {
 	}
 	cred, err := decode([]byte(value))
 	if err != nil {
-		return Credential{}, err
+		return s.newerFileOr(err, rejectedSavedAt([]byte(value)))
 	}
 	fromFile, fileErr := s.loadFile()
 	if fileErr == nil && fromFile.SavedAt.After(cred.SavedAt) {
@@ -141,14 +186,41 @@ func (s *Store) Load() (Credential, error) {
 	return cred, nil
 }
 
+// rejectedSavedAt reads only the save time of an entry that decode refused.
+func rejectedSavedAt(data []byte) time.Time {
+	var entry struct {
+		SavedAt time.Time `json:"savedAt"`
+	}
+	if json.Unmarshal(data, &entry) != nil {
+		return time.Time{}
+	}
+	return entry.SavedAt
+}
+
 // Delete removes the credential from the keychain and the file. It always
 // removes the file. It returns ErrUnconfirmed when it cannot tell that the
 // keychain is clear, even if a file existed, because an entry saved before the
 // keychain locked may remain. Once the keychain is readable again, Load returns
 // that entry, so the caller should show the error as a warning and offer a
-// retry.
+// retry. The result joins the keychain and file errors, so callers test it with
+// errors.Is and never compare it with ==.
 func (s *Store) Delete() error {
 	return errors.Join(s.clearKeychain(), s.removeFile())
+}
+
+// newerFileOr returns the file login when it was saved after a keychain entry
+// that was refused, so a refused leftover never hides a newer valid login.
+// Otherwise it returns the refusal. savedAt is zero when the entry did not
+// parse, and then the refusal stands.
+func (s *Store) newerFileOr(refused error, savedAt time.Time) (Credential, error) {
+	if savedAt.IsZero() {
+		return Credential{}, refused
+	}
+	fromFile, err := s.loadFile()
+	if err == nil && fromFile.SavedAt.After(savedAt) {
+		return fromFile, nil
+	}
+	return Credential{}, refused
 }
 
 // removeOldFile drops a fallback file that the keychain write replaced. A
@@ -187,8 +259,15 @@ func (s *Store) clearKeychain() error {
 }
 
 func decode(data []byte) (Credential, error) {
-	var cred Credential
-	if err := json.Unmarshal(data, &cred); err != nil || cred.validate() != nil {
+	var w wireCredential
+	if err := json.Unmarshal(data, &w); err != nil {
+		return Credential{}, errUnreadable
+	}
+	cred := w.credential()
+	switch err := cred.validate(); {
+	case errors.Is(err, errRedactedToken):
+		return Credential{}, fmt.Errorf("%w: %w", errUnreadable, err)
+	case err != nil:
 		return Credential{}, errUnreadable
 	}
 	return cred, nil

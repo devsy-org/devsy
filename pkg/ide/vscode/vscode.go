@@ -12,12 +12,12 @@ import (
 	"time"
 
 	"al.essio.dev/pkg/shellescape"
+	"github.com/devsy-org/devsy/internal/homedir"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
 	copy2 "github.com/devsy-org/devsy/pkg/copy"
 	"github.com/devsy-org/devsy/pkg/ide"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/util"
 )
 
 const (
@@ -483,5 +483,5 @@ func (o *VsCodeServer) getHomeFolder() (string, error) {
 	if o.userName != "" {
 		return command.GetHome(o.userName)
 	}
-	return util.UserHomeDir()
+	return homedir.UserHomeDir()
 }

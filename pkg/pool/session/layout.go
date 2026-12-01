@@ -37,8 +37,8 @@ func (l Layout) SocketPath() string  { return filepath.Join(l.dir, "pool.sock") 
 // locks the lock file opened inside it, so what a Store works on is the
 // directory that was locked, and it remembers that file so a Store can tell
 // when the pool path no longer leads to it. The lock file must stay in place
-// while the pool is active. Stores opened on a Lock share its mutex, and stop
-// reading and writing once it is released.
+// while the pool is active. Stores opened on a Lock share its mutex and
+// capacity index, and stop reading and writing once it is released.
 type Lock struct {
 	mu       sync.Mutex
 	file     *os.File
@@ -46,6 +46,7 @@ type Lock struct {
 	root     *os.Root
 	lockInfo fs.FileInfo
 	released bool
+	capacity capacityIndex
 }
 
 // Lock takes the pool lock without waiting. It creates the pool directory
@@ -71,7 +72,7 @@ func (l Layout) Lock() (*Lock, error) {
 }
 
 func openPoolRoot(dir string) (*os.Root, error) {
-	if err := os.MkdirAll(dir, dirMode); err != nil {
+	if err := makePoolDir(dir); err != nil {
 		return nil, fmt.Errorf("create pool directory: %w", err)
 	}
 	before, err := os.Lstat(dir)
@@ -96,6 +97,43 @@ func openPoolRoot(dir string) (*os.Root, error) {
 	return root, nil
 }
 
+// makePoolDir creates dir and any missing parents at exactly dirMode, so a
+// strict umask cannot leave a new directory unwritable. Existing directories
+// are left as they are.
+func makePoolDir(dir string) error {
+	if _, err := os.Lstat(dir); err == nil {
+		return nil
+	}
+	if parent := filepath.Dir(dir); parent != dir {
+		if err := makePoolDir(parent); err != nil {
+			return err
+		}
+	}
+	if err := os.Mkdir(dir, dirMode); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return nil
+		}
+		return err
+	}
+	// By path, because a strict umask can leave the new directory or its
+	// parent unreadable, so neither can be opened first.
+	return os.Chmod(dir, dirMode)
+}
+
+// setDirMode makes a directory the store just created exactly dirMode, because
+// a strict umask would otherwise leave it unwritable.
+func setDirMode(root *os.Root, name string) error {
+	d, err := root.Open(name)
+	if err != nil {
+		return err
+	}
+	err = d.Chmod(dirMode)
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
 func samePoolRoot(dir string, root *os.Root, before fs.FileInfo) bool {
 	after, err := os.Lstat(dir)
 	own, ownErr := root.Stat(".")
@@ -110,21 +148,18 @@ func openStoreRoot(pool *os.Root, name string) (*os.Root, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open %s directory: %w", name, err)
 	}
-	if err := prepareStoreRoot(pool, root, name); err != nil {
+	if err := checkStoreRoot(pool, root, name); err != nil {
 		_ = root.Close()
 		return nil, err
 	}
 	return root, nil
 }
 
-func prepareStoreRoot(pool, root *os.Root, name string) error {
+func checkStoreRoot(pool, root *os.Root, name string) error {
 	if !inPool(pool, root, name) {
 		return errStoreMoved
 	}
-	if err := checkRoot(root); err != nil {
-		return err
-	}
-	return removeStrayTemps(root)
+	return checkRoot(root)
 }
 
 func ensureStoreDir(pool *os.Root, name string) error {
@@ -144,6 +179,9 @@ func makeStoreDir(pool *os.Root, name string) error {
 	if err := pool.Mkdir(name, dirMode); err != nil {
 		return fmt.Errorf("create %s directory: %w", name, err)
 	}
+	if err := setDirMode(pool, name); err != nil {
+		return fmt.Errorf("set %s directory mode: %w", name, err)
+	}
 	if err := syncRoot(pool); err != nil {
 		return fmt.Errorf("sync pool directory: %w", err)
 	}
@@ -162,6 +200,10 @@ func acquire(root *os.Root, dir string) (*Lock, error) {
 	f, err := root.OpenFile(lockName, os.O_RDWR|os.O_CREATE, fileMode)
 	if err != nil {
 		return nil, fmt.Errorf("open pool lock file: %w", err)
+	}
+	if err := f.Chmod(fileMode); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("set pool lock file mode: %w", err)
 	}
 	k, err := lockOpenFile(f, root, dir)
 	if err != nil {
@@ -204,6 +246,34 @@ func (k *Lock) Release() error {
 	}
 	k.released = true
 	return errors.Join(k.file.Close(), k.root.Close())
+}
+
+// Dir returns the pool directory this lock owns, or "" for a nil Lock.
+func (k *Lock) Dir() string {
+	if k == nil {
+		return ""
+	}
+	return k.dir
+}
+
+// Pool returns the pool name, which is the pool directory's name, or "" for a
+// nil Lock.
+func (k *Lock) Pool() string {
+	if k == nil {
+		return ""
+	}
+	return filepath.Base(k.dir)
+}
+
+// Verify reports whether the lock is still held and the pool path still leads
+// to the locked file. A caller that acts outside the store checks it first.
+func (k *Lock) Verify() error {
+	unlock, err := k.hold()
+	if err != nil {
+		return err
+	}
+	unlock()
+	return nil
 }
 
 // hold takes the write mutex and refuses once the lock is released or the

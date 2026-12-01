@@ -35,11 +35,14 @@ type restartPlan struct {
 
 // Reconcile runs once when the pool starts, before it accepts work. It writes
 // pool.start, then ends what the restart cut off. Every spawning, busy and
-// idle session goes to failed with reason pool_restart and then to reclaiming.
+// idle session goes to failed with its recorded end reason or pool_restart,
+// then to reclaiming.
 // A ready session goes to reclaiming, because no egress probe exists yet to
-// keep it warm. Queued sessions stay queued; reclaiming and orphaned sessions
-// are left to Sweep. A resource whose session ID has no live record, or whose
-// session label is missing or invalid, is an orphan. The first is reclaimed by
+// keep it warm. A queued session with a recorded end goes to reclaiming
+// without counting toward Report.Failed. Other queued sessions stay queued.
+// Reclaiming and orphaned sessions are left to Sweep. A resource whose session
+// ID has no live record, or whose session label is missing or invalid, is an
+// orphan. The first is reclaimed by
 // its exact session ID. Its session.reclaim event is written first, with
 // result partial and what is about to go, then a final one with the outcome,
 // so a failed or canceled removal never loses the record and the next
@@ -62,7 +65,14 @@ func (e *Engine) Reconcile(ctx context.Context) (Report, error) {
 	if err := e.endForRestart(ctx, plan); err != nil {
 		return plan.report, err
 	}
-	return plan.report, e.reclaimOrphans(ctx, plan)
+	if err := e.reclaimOrphans(ctx, plan); err != nil {
+		return plan.report, err
+	}
+	err = e.provider.ReleaseShared(ctx, e.pool)
+	if err != nil && !errors.Is(err, provider.ErrSharedInUse) {
+		return plan.report, errors.Join(ErrReclaimIncomplete, err)
+	}
+	return plan.report, nil
 }
 
 func (e *Engine) planRestart(ctx context.Context, sessions []session.Session) (restartPlan, error) {
@@ -104,6 +114,10 @@ func (p *restartPlan) add(s session.Session) {
 		p.report.Failed++
 	case session.StateReady, session.StateFailed:
 		p.reclaim = append(p.reclaim, s.ID)
+	case session.StateQueued:
+		if s.EndReason != "" {
+			p.reclaim = append(p.reclaim, s.ID)
+		}
 	}
 }
 
@@ -165,9 +179,11 @@ func (e *Engine) reclaimOrphans(ctx context.Context, plan restartPlan) error {
 	return nil
 }
 
-// deleteStrays deletes each listed object by UID. The provider ignores an
-// object whose session label changed since the listing.
+// deleteStrays deletes by UID, leaving networks until attached containers are gone.
 func (e *Engine) deleteStrays(ctx context.Context, strays []provider.Orphan) (bool, error) {
+	slices.SortStableFunc(strays, func(a, b provider.Orphan) int {
+		return deleteOrder(a.Resource) - deleteOrder(b.Resource)
+	})
 	var failed bool
 	for _, o := range strays {
 		if err := e.provider.Delete(ctx, e.pool, o.Resource); err != nil {
@@ -178,6 +194,14 @@ func (e *Engine) deleteStrays(ctx context.Context, strays []provider.Orphan) (bo
 		}
 	}
 	return failed, ctx.Err()
+}
+
+func deleteOrder(r provider.Resource) int {
+	switch r.Kind {
+	case provider.RoleWorkspace, provider.RoleSidecar, provider.RoleProbe:
+		return 0
+	}
+	return 1
 }
 
 // reclaimOrphanSession reclaims by exact session ID. A session without a

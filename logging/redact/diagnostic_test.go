@@ -10,7 +10,7 @@ func TestDiagnosticURLAuthority(t *testing.T) {
 	tests := []struct{ input, want string }{
 		{
 			"ssh://user:fixture%40secret@node.test/run/podman.sock; password=fixture@secret",
-			"ssh://***@node.test/run/podman.sock; password=fixture@secret",
+			"ssh://***@node.test/run/podman.sock; password=***",
 		},
 		{
 			"ssh://node.test/path/@name?email=repo@example.test",

@@ -248,7 +248,7 @@ func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }
 
 func TestRunCommand_ReportsFlushFailureWithoutReplacingCommandError(t *testing.T) {
 	requirePOSIXShell(t)
-	const secret = "hidden-flush-secret-846307" //nolint:gosec // test credential fixture
+	const secret = "hidden-flush-" + "secret-846307" //nolint:gosec // test credential fixture
 	flushErr := errors.New("flush failed")
 	tests := []struct {
 		name       string

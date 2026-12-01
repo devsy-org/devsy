@@ -4,6 +4,7 @@ import { app } from "electron"
 import { PostHog } from "posthog-node"
 import { mainLog } from "./logging.js"
 import { machineIdSync } from "./machine-id.js"
+import { isTelemetryDisabled } from "./telemetry-env.js"
 
 declare const __DEVSY_POSTHOG_API_KEY__: string | undefined
 // `typeof` guard keeps the module loadable under vitest, which doesn't
@@ -15,12 +16,15 @@ const POSTHOG_HOST = "https://us.i.posthog.com"
 let client: PostHog | null = null
 let distinctId = ""
 
+// Empty when opted out, so the machine id is never read and the CLI is not
+// handed an identifier.
 export function getAnalyticsDistinctId(): string {
+  if (isTelemetryDisabled()) return ""
   return distinctId || getDistinctId()
 }
 
 export function hashWorkspaceRef(workspaceId: string): string {
-  if (!client) return ""
+  if (!client || isTelemetryDisabled()) return ""
   return createHmac("sha256", getAnalyticsDistinctId())
     .update(workspaceId)
     .digest("hex")
@@ -38,10 +42,6 @@ function getDistinctId(): string {
   mac.update(home)
   cachedDistinctId = mac.digest("hex")
   return cachedDistinctId
-}
-
-function isTelemetryDisabled(): boolean {
-  return process.env.DEVSY_DISABLE_TELEMETRY === "true"
 }
 
 export function initAnalytics(): void {

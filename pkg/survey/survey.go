@@ -109,25 +109,23 @@ func buildValidator(params *QuestionOptions, compiledRegex *regexp.Regexp) func(
 		}
 
 		if !compiledRegex.MatchString(str) {
-			if params.ValidationMessage != "" {
-				return errors.New(params.ValidationMessage)
-			}
-
-			return fmt.Errorf("answer has to match pattern: %s", compiledRegex.String())
+			err := fmt.Errorf("answer has to match pattern: %s", compiledRegex.String())
+			return validationError(params, err)
 		}
 
-		if params.ValidationFunc != nil {
-			if err := params.ValidationFunc(str); err != nil {
-				if params.ValidationMessage != "" {
-					return errors.New(params.ValidationMessage)
-				}
-
-				return err
-			}
+		if params.ValidationFunc == nil {
+			return nil
 		}
 
-		return nil
+		return validationError(params, params.ValidationFunc(str))
 	}
+}
+
+func validationError(params *QuestionOptions, err error) error {
+	if err != nil && params.ValidationMessage != "" {
+		return errors.New(params.ValidationMessage)
+	}
+	return err
 }
 
 func copyStringArray(strings []string) []string {

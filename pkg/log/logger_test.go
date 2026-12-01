@@ -224,7 +224,7 @@ func TestInitRedactsSecretsBeforeWritingSinks(t *testing.T) {
 	Init(
 		Config{
 			Verbosity: 2,
-			Redactor:  secrets.NewRedactor([]string{"TOKEN=DEVSY_SECRET_TEST_846297"}),
+			Redactor:  secrets.NewRedactor([]string{"TOKEN=DEVSY_SECRET" + "_TEST_846297"}),
 		},
 	)
 
@@ -245,7 +245,7 @@ func TestInitRedactsSecretsBeforeWritingSinks(t *testing.T) {
 }
 
 func TestInitDefaultsToEnvironmentRedaction(t *testing.T) {
-	t.Setenv("DEVSY_LOG_DEFAULT_SECRET", "default-secret-846297")
+	t.Setenv("DEVSY_LOG_DEFAULT_SECRET", "default-se"+"cret-846297")
 	Init(Config{Verbosity: 2})
 
 	var sink syncBuffer

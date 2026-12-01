@@ -70,26 +70,29 @@ func forwardTerminalResponses(
 	upstream tunnel.Tunnel_LifecycleTerminalClient,
 	done <-chan error,
 ) error {
-	var err error
 	for {
 		frame, recvErr := upstream.Recv()
 		if recvErr != nil {
 			if recvErr == io.EOF {
 				return nil
 			}
-			select {
-			case sendErr := <-done:
-				if sendErr != nil {
-					return sendErr
-				}
-			default:
-			}
-			return recvErr
+			return terminalReceiveFailure(recvErr, done)
 		}
-		if err = stream.Send(frame); err != nil {
+		if err := stream.Send(frame); err != nil {
 			return err
 		}
 	}
+}
+
+func terminalReceiveFailure(recvErr error, done <-chan error) error {
+	select {
+	case sendErr := <-done:
+		if sendErr != nil {
+			return sendErr
+		}
+	default:
+	}
+	return recvErr
 }
 
 func forwardTerminalRequests(

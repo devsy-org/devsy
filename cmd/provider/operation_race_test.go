@@ -19,6 +19,8 @@ func setupProviderOperationTest(t *testing.T) *config.Config {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv(config.EnvHome, home)
+	t.Setenv(config.EnvConfig, "")
 	config.ResetPathManager()
 	t.Cleanup(config.ResetPathManager)
 	initial := &config.Config{

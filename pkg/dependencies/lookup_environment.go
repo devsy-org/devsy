@@ -1,6 +1,7 @@
 package dependencies
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"runtime"
@@ -13,6 +14,10 @@ type LookupEnvironment struct {
 	values  map[string]string
 	cwd     string
 	windows bool
+	inspect func(context.Context, string) (lookupFile, error)
+	// rootAliases and rootsDeferred are set per lookup by withLauncherRoots.
+	rootAliases   map[string]string
+	rootsDeferred bool
 }
 
 func NewLookupEnvironment(values map[string]string, cwd string) (LookupEnvironment, error) {
@@ -68,9 +73,55 @@ func (e LookupEnvironment) absolute(path string) (string, bool) {
 		return "", false
 	}
 	separator := e.separator()
-	joined := strings.TrimRight(e.cwd, separator) + separator + path
+	joined := strings.TrimRight(e.cwd, separator) + separator + e.withoutCurrentDirectory(path)
 	if e.windows && !e.localAbsolute(joined) {
 		return "", false
 	}
 	return joined, true
+}
+
+// withoutCurrentDirectory drops "." components from a relative path so that
+// ./tools/docker and tools/docker name the same file. ".." stays, because
+// removing it would change which symlink is followed. Separators repeated right
+// after a dropped "." go with it, so .//tools/docker reads as ./tools/docker.
+// A verbatim Windows directory takes every component literally, so nothing is
+// dropped there.
+func (e LookupEnvironment) withoutCurrentDirectory(path string) string {
+	if e.windows && strings.HasPrefix(e.cwd, `\\?\`) {
+		return path
+	}
+	var kept []string
+	dropped := false
+	for rest, done := path, false; !done; {
+		part, separator := rest, ""
+		if cut := strings.IndexFunc(rest, e.separatorRune); cut >= 0 {
+			part, separator, rest = rest[:cut], rest[cut:cut+1], rest[cut+1:]
+		} else {
+			done = true
+		}
+		switch {
+		case part == ".":
+			dropped = true
+		case part == "" && dropped:
+		default:
+			kept = append(kept, part, separator)
+			dropped = false
+		}
+	}
+	return strings.Join(kept, "")
+}
+
+func (e LookupEnvironment) inspectFile(ctx context.Context, path string) (lookupFile, error) {
+	if err := ctx.Err(); err != nil {
+		return lookupFile{}, err
+	}
+	inspect := e.inspect
+	if inspect == nil {
+		inspect = inspectLookupFile
+	}
+	observed, err := inspect(ctx, path)
+	if canceled := ctx.Err(); canceled != nil {
+		return lookupFile{}, canceled
+	}
+	return observed, err
 }

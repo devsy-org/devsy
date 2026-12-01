@@ -7,7 +7,10 @@ import (
 	"strings"
 )
 
-const gitConfigCountPrefix = "GIT_CONFIG_COUNT="
+const (
+	gitConfigCountPrefix = "GIT_CONFIG_COUNT="
+	gitConfigKeyPrefix   = "GIT_CONFIG_KEY_"
+)
 
 // AppendGitConfig adds a Git configuration key/value pair to baseEnv using the
 // GIT_CONFIG_COUNT, GIT_CONFIG_KEY_<n>, and GIT_CONFIG_VALUE_<n> environment variables.
@@ -73,18 +76,22 @@ func parseGitConfigCount(env []string) int {
 }
 
 func scanMaxKeyIndex(env []string, maxIndex *int) {
-	const keyPrefix = "GIT_CONFIG_KEY_"
 	for _, entry := range env {
-		if val, ok := strings.CutPrefix(entry, keyPrefix); ok {
-			idxStr, _, hasEqual := strings.Cut(val, "=")
-			if !hasEqual {
-				continue
-			}
-			if idx, err := strconv.Atoi(idxStr); err == nil && idx >= 0 {
-				if idx > *maxIndex {
-					*maxIndex = idx
-				}
-			}
+		if idx, ok := gitConfigKeyIndex(entry); ok && idx > *maxIndex {
+			*maxIndex = idx
 		}
 	}
+}
+
+func gitConfigKeyIndex(entry string) (int, bool) {
+	val, ok := strings.CutPrefix(entry, gitConfigKeyPrefix)
+	if !ok {
+		return 0, false
+	}
+	idxStr, _, hasEqual := strings.Cut(val, "=")
+	if !hasEqual {
+		return 0, false
+	}
+	idx, err := strconv.Atoi(idxStr)
+	return idx, err == nil && idx >= 0
 }

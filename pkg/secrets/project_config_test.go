@@ -4,8 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/pkg/devcontainer/jsoncdepth"
 	"github.com/stretchr/testify/require"
 )
 
@@ -63,6 +65,53 @@ func TestParseProjectConfig_DevContainerWithoutCustomizations(t *testing.T) {
 }`))
 	require.NoError(t, err)
 	require.Nil(t, cfg)
+}
+
+func TestParseProjectConfigDevContainerOutcomes(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		wantNil bool
+		wantErr string
+	}{
+		{name: "empty devsy object", input: `{"customizations": {"devsy": {}}}`},
+		{name: "null devsy value", input: `{"customizations": {"devsy": null}}`},
+		{name: "customizations without devsy", input: `{"customizations": {}}`, wantNil: true},
+		{
+			name:    "devsy of the wrong type",
+			input:   `{"customizations": {"devsy": "x"}}`,
+			wantNil: true,
+			wantErr: "parse customizations.devsy",
+		},
+		{
+			name:    "devsy with an undefined source",
+			input:   `{"customizations": {"devsy": {"secrets": ["sops:missing/KEY"]}}}`,
+			wantNil: true,
+			wantErr: "undefined source",
+		},
+		{name: "json without customizations reads as yaml", input: `{"name": "x"}`},
+		{
+			name:  "customizations that is not an object reads as yaml",
+			input: `{"customizations": 5}`,
+		},
+		{name: "null customizations reads as yaml", input: `{"customizations": null}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := ParseProjectConfig([]byte(tt.input))
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			if tt.wantNil {
+				require.Nil(t, cfg)
+				return
+			}
+			require.Equal(t, &ProjectConfig{}, cfg)
+		})
+	}
 }
 
 func TestProjectConfigRejectsUndefinedSource(t *testing.T) {
@@ -142,4 +191,16 @@ func TestResolveProjectSourcePathRejectsSymlinkEscape(t *testing.T) {
 
 	_, err := ResolveProjectSourcePath(root, "config/secret.yaml")
 	require.ErrorContains(t, err, "escapes the repository root")
+}
+
+func TestParseProjectConfigRefusesDeeplyNestedJSONC(t *testing.T) {
+	hostile := []byte(strings.Repeat("[", 1048574))
+	cfg, err := ParseProjectConfig(hostile)
+	require.ErrorIs(t, err, jsoncdepth.ErrTooDeep)
+	require.Nil(t, cfg)
+
+	wrapped := []byte(`{"customizations": {"devsy": ` + strings.Repeat("{\"a\":", 100000))
+	cfg, err = ParseProjectConfig(wrapped)
+	require.ErrorIs(t, err, jsoncdepth.ErrTooDeep)
+	require.Nil(t, cfg)
 }

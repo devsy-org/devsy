@@ -7,25 +7,32 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
 const (
-	verbCreate      = "create"
-	resourcePrefix  = "devsy-pool-"
-	rollbackTimeout = 30 * time.Second
-	createTimeout   = 30 * time.Second
-	settleDelay     = 250 * time.Millisecond
+	verbCreate       = "create"
+	resourcePrefix   = "devsy-pool-"
+	rollbackTimeout  = 30 * time.Second
+	createTimeout    = 30 * time.Second
+	pullTimeout      = 5 * time.Minute
+	verbPull         = "pull"
+	nounImage        = "image"
+	verbImageInspect = "inspect"
+	flagPullNever    = "--pull=never"
+	flagLabel        = "--label"
+	flagNetwork      = "--network"
+	settleDelay      = 250 * time.Millisecond
 )
 
 // ErrReclaimIncomplete reports that a rollback could not confirm the
 // session's objects are gone. A later Reclaim finishes the job.
 var ErrReclaimIncomplete = errors.New("session resources may remain")
 
-// Spawn creates the session's internal network and a workspace container on
-// it. The container is created, not started: it only holds the labels and the
-// network until the enforcer exists. If any step fails or ctx ends after
+// Spawn creates the internal network and either the workspace or its
+// enforcer, without starting it. If any step fails or ctx ends after
 // something was created, every object labelled for the session is removed
 // before Spawn returns, using a context that ignores the cancel.
 //
@@ -35,13 +42,13 @@ var ErrReclaimIncomplete = errors.New("session resources may remain")
 // steps. The rollback also repeats until two sweeps in a row find nothing, for
 // the case where the timeout kills a create anyway.
 func (p *Provider) Spawn(ctx context.Context, spec provider.Spec) error {
-	if err := checkPool(ctx, spec.Pool); err != nil {
+	if err := p.checkPoolLocked(ctx, spec.Pool); err != nil {
 		return err
 	}
 	if !session.OwnsID(spec.Pool, spec.Session) {
 		return provider.ErrInvalidSession
 	}
-	if err := provider.CheckImage(spec.Image); err != nil {
+	if err := checkWorkspaceSpec(spec); err != nil {
 		return err
 	}
 	unlock, err := p.locks.lock(ctx, spec.Session)
@@ -49,12 +56,11 @@ func (p *Provider) Spawn(ctx context.Context, spec provider.Spec) error {
 		return err
 	}
 	defer unlock()
-	existing, err := p.find(ctx, kinds, scope{pool: spec.Pool, session: spec.Session})
-	if err != nil {
-		return err
+	if spec.Egress != nil {
+		return p.spawnEnforced(ctx, spec)
 	}
-	if len(existing) > 0 {
-		return provider.ErrExists
+	if err := p.prepare(ctx, spec); err != nil {
+		return err
 	}
 	if err := p.create(ctx, spec); err != nil {
 		return errors.Join(err, p.rollback(ctx, spec))
@@ -62,18 +68,69 @@ func (p *Provider) Spawn(ctx context.Context, spec provider.Spec) error {
 	return nil
 }
 
-func (p *Provider) create(ctx context.Context, spec provider.Spec) error {
-	run, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.createBound)
-	defer cancel()
-	out, err := p.step(ctx, run, networkCreateArgs(spec))
+func checkWorkspaceSpec(spec provider.Spec) error {
+	if err := provider.CheckImage(spec.Image); err != nil {
+		return err
+	}
+	if !spec.Limits.WithDefaults().Valid() {
+		return errWorkspaceLimits
+	}
+	return nil
+}
+
+// prepare refuses an existing session and makes sure the image is local.
+func (p *Provider) prepare(ctx context.Context, spec provider.Spec) error {
+	if err := p.refuseExisting(ctx, spec); err != nil {
+		return err
+	}
+	return p.ensureImage(ctx, spec.Image)
+}
+
+func (p *Provider) refuseExisting(ctx context.Context, spec provider.Spec) error {
+	existing, err := p.findAll(ctx, kinds, scope{pool: spec.Pool, session: spec.Session})
 	if err != nil {
 		return err
+	}
+	if len(existing) > 0 {
+		return provider.ErrExists
+	}
+	return nil
+}
+
+// ensureImage pulls the image when the daemon does not have it, so a cold pull
+// does not run inside the create bound. A pull creates no pool object, so
+// unlike a create it stops at once when ctx ends.
+func (p *Provider) ensureImage(ctx context.Context, image string) error {
+	if _, err := p.docker.Run(ctx, nounImage, verbImageInspect, "--", image); err == nil {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, p.pullBound)
+	defer cancel()
+	if _, err := p.docker.Run(ctx, verbPull, "--quiet", "--", image); err != nil {
+		return fmt.Errorf("pull image: %w", err)
+	}
+	return nil
+}
+
+func (p *Provider) create(ctx context.Context, spec provider.Spec) error {
+	root, err := p.poolRoot(spec.Pool)
+	if err != nil {
+		return err
+	}
+	run, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.createBound)
+	defer cancel()
+	out, err := p.step(ctx, run, networkCreateArgs(spec, root))
+	if err != nil {
+		return mapCreateError(err)
 	}
 	networkID, err := parseID(out)
 	if err != nil {
 		return err
 	}
-	_, err = p.step(ctx, run, containerCreateArgs(spec, networkID))
+	_, err = p.step(ctx, run, containerCreateArgs(spec, networkID, root))
 	return err
 }
 
@@ -92,7 +149,11 @@ func (p *Provider) step(ctx, run context.Context, args []string) ([]byte, error)
 func (p *Provider) rollback(ctx context.Context, spec provider.Spec) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.bound)
 	defer cancel()
-	if err := p.sweepUntilQuiet(ctx, spec.Pool, spec.Session); err != nil {
+	if err := p.sweepUntilQuiet(
+		ctx,
+		scope{pool: spec.Pool, session: spec.Session},
+		kinds,
+	); err != nil {
 		return fmt.Errorf(
 			"rollback of session %s: %w",
 			spec.Session,
@@ -102,14 +163,14 @@ func (p *Provider) rollback(ctx context.Context, spec provider.Spec) error {
 	return nil
 }
 
-func (p *Provider) sweepUntilQuiet(ctx context.Context, pool, session string) error {
+func (p *Provider) sweepUntilQuiet(ctx context.Context, s scope, ks []kind) error {
 	quiet := 0
 	for quiet < 2 {
-		n, err := p.reclaim(ctx, pool, session)
+		removed, err := p.reclaimKinds(ctx, s, ks)
 		if err != nil {
 			return err
 		}
-		if n > 0 {
+		if removed.count > 0 {
 			quiet = 0
 		} else {
 			quiet++
@@ -134,28 +195,48 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func networkCreateArgs(spec provider.Spec) []string {
+func networkCreateArgs(spec provider.Spec, root string) []string {
 	args := []string{kindNetwork, verbCreate, "--internal"}
-	args = append(args, labelArgs(spec)...)
+	if spec.Egress != nil {
+		args = append(args, "--opt", optGateway+"="+isolated, flagLabel, enforcedLabel+"=true")
+		if spec.Limits != (poolconfig.ResourceLimits{}) {
+			args = append(
+				args,
+				flagLabel,
+				workspaceLimitsLabel+"="+encodeWorkspaceLimits(spec.Limits),
+			)
+		}
+	}
+	args = append(args, labelArgs(spec, root)...)
 	return append(args, "--", resourcePrefix+spec.Session)
 }
 
-func containerCreateArgs(spec provider.Spec, networkID string) []string {
+func containerCreateArgs(spec provider.Spec, networkID, root string) []string {
+	return append(workspaceCreateFlags(spec, networkID, root), "--", spec.Image)
+}
+
+func workspaceCreateFlags(spec provider.Spec, networkID, root string) []string {
+	args := roleCreateFlags(spec, networkID, root, provider.RoleWorkspace)
+	return appendWorkspaceLimits(args, spec.Limits)
+}
+
+func roleCreateFlags(spec provider.Spec, networkID, root, role string) []string {
 	args := []string{
 		nounContainer,
 		verbCreate,
 		"--name",
-		resourcePrefix + spec.Session + "-workspace",
+		resourcePrefix + spec.Session + "-" + role,
 	}
-	args = append(args, labelArgs(spec)...)
-	args = append(args, "--network", networkID)
-	return append(args, "--", spec.Image)
+	args = append(args, labelArgs(spec, root)...)
+	args = append(args, "--label", provider.LabelRole+"="+role)
+	return append(args, "--network", networkID, flagPullNever)
 }
 
-func labelArgs(spec provider.Spec) []string {
+func labelArgs(spec provider.Spec, root string) []string {
 	return []string{
-		"--label", provider.LabelPool + "=" + spec.Pool,
-		"--label", provider.LabelSession + "=" + spec.Session,
+		flagLabel, provider.LabelPool + "=" + spec.Pool,
+		flagLabel, provider.LabelSession + "=" + spec.Session,
+		flagLabel, provider.LabelRoot + "=" + root,
 	}
 }
 

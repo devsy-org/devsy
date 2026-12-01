@@ -243,12 +243,10 @@ func (r *runner) rawConfigFromContainer() *config.DevContainerConfig {
 	}
 
 	return &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			// Default workspace directory for containers. Once the container is
-			// inspected this is updated to the discovered folder, if any.
-			WorkspaceFolder: "/",
-		},
-		RunningContainer: config.RunningContainer{ContainerID: containerID},
+		// Default workspace directory for containers. Once the container is
+		// inspected this is updated to the discovered folder, if any.
+		WorkspaceFolder: "/",
+		ContainerID:     containerID,
 	}
 }
 
@@ -358,14 +356,10 @@ func (r *runner) rawConfigFromSourceWithContext(
 	case SourceImage:
 		log.Debugf("ignoring project devcontainer, using image %s", spec.Image)
 		return r.saveSynthesizedConfig(&config.DevContainerConfig{
-			ImageContainer: config.ImageContainer{Image: spec.Image},
-			DevContainerConfigBase: config.DevContainerConfigBase{
-				RemoteUser: options.RemoteUser,
-			},
-			NonComposeBase: config.NonComposeBase{
-				RunArgs:      options.RunArgs,
-				ContainerEnv: options.ContainerEnv,
-			},
+			Image:        spec.Image,
+			RemoteUser:   options.RemoteUser,
+			RunArgs:      options.RunArgs,
+			ContainerEnv: options.ContainerEnv,
 		})
 	case SourceNone:
 		log.Debug("ignoring project devcontainer")

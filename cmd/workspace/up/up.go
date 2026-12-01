@@ -30,7 +30,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/task"
 	"github.com/devsy-org/devsy/pkg/telemetry"
 	"github.com/devsy-org/devsy/pkg/terminal"
-	"github.com/devsy-org/devsy/pkg/util"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 )
@@ -153,20 +152,9 @@ func RunHeadless(
 	if err := cmd.validate(); err != nil {
 		return nil, err
 	}
-	var (
-		project *projectSecretContext
-		err     error
-	)
-	if cfg := client.WorkspaceConfig(); cfg != nil {
-		// Bootstrap credentials must be resolved before repository-owned
-		// secret sources are discovered
-		if err := cmd.prepareBootstrapGitToken(ctx, opts.DevsyConfig, &cfg.Source); err != nil {
-			return nil, err
-		}
-		project, err = cmd.discoverProjectSecrets(ctx, &cfg.Source)
-		if err != nil {
-			return nil, err
-		}
+	project, err := cmd.headlessProjectSecrets(ctx, opts.DevsyConfig, client)
+	if err != nil {
+		return nil, err
 	}
 	if err := cmd.prepareSecretsWithProject(ctx, opts.DevsyConfig, project); err != nil {
 		return nil, err
@@ -295,6 +283,23 @@ func (cmd *UpCmd) Run(
 	return cmd.runWorkspace(ctx, devsyConfig, client)
 }
 
+func (cmd *UpCmd) headlessProjectSecrets(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	client client2.BaseWorkspaceClient,
+) (*projectSecretContext, error) {
+	cfg := client.WorkspaceConfig()
+	if cfg == nil {
+		return nil, nil
+	}
+	// Bootstrap credentials must be resolved before repository-owned
+	// secret sources are discovered
+	if err := cmd.prepareBootstrapGitToken(ctx, devsyConfig, &cfg.Source); err != nil {
+		return nil, err
+	}
+	return cmd.discoverProjectSecrets(ctx, &cfg.Source)
+}
+
 func (cmd *UpCmd) runWorkspace(
 	ctx context.Context,
 	devsyConfig *config.Config,
@@ -311,10 +316,8 @@ func (cmd *UpCmd) runWorkspace(
 		return err
 	}
 
-	if cmd.InteractivePostStart {
-		if err := cmd.createLifecycleTerminalRequest(client); err != nil {
-			return err
-		}
+	if err := cmd.prepareLifecycleTerminal(client); err != nil {
+		return err
 	}
 	t, err := cmd.setUpTask(client, emitJSON, out)
 	if err != nil {
@@ -329,17 +332,27 @@ func (cmd *UpCmd) runWorkspace(
 		return cmd.finishWithoutWorkspace(ctx, t, emitJSON, out)
 	}
 
-	err = cmd.finalizeUp(ctx, &finalizeUpArgs{
+	return cmd.completeUp(ctx, t, &finalizeUpArgs{
 		devsyConfig: devsyConfig,
 		client:      client,
 		wctx:        wctx,
 		emitJSON:    emitJSON,
 		out:         out,
 	})
-	if err != nil {
+}
+
+func (cmd *UpCmd) completeUp(ctx context.Context, t *task.Task, args *finalizeUpArgs) error {
+	if err := cmd.finalizeUp(ctx, args); err != nil {
 		return err
 	}
-	return succeedTask(t, wctx.result)
+	return succeedTask(t, args.wctx.result)
+}
+
+func (cmd *UpCmd) prepareLifecycleTerminal(client client2.BaseWorkspaceClient) error {
+	if !cmd.InteractivePostStart {
+		return nil
+	}
+	return cmd.createLifecycleTerminalRequest(client)
 }
 
 func (cmd *UpCmd) createLifecycleTerminalRequest(client client2.BaseWorkspaceClient) error {
@@ -700,7 +713,7 @@ func (cmd *UpCmd) prepareWorkspace(client client2.BaseWorkspaceClient) {
 				"reusing SSH_AUTH_SOCK is not supported with platform mode, consider launching the IDE from the platform UI",
 			)
 		} else {
-			cmd.SSHAuthSockID = util.RandStringBytes(10)
+			cmd.SSHAuthSockID = randStringBytes(10)
 			log.Debug("reusing SSH_AUTH_SOCK", cmd.SSHAuthSockID)
 		}
 	}

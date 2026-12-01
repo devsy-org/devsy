@@ -47,7 +47,7 @@ func newPty(opt ...Option) (retPTY *otherPty, err error) {
 
 	if opts.sshReq != nil {
 		err = opty.control(opty.tty, func(fd uintptr) error {
-			return applyTerminalModesToFd(opts.logger, fd, *opts.sshReq)
+			return applyTerminalModesToFd(fd, *opts.sshReq)
 		})
 		if err != nil {
 			return nil, err

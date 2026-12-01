@@ -1,18 +1,19 @@
 // Package engine moves pool sessions through their states. Each state change
 // writes its audit event first, so a failed audit write leaves the session
 // where it was. The engine is the only writer of session state and serializes
-// its own calls. Neither a fake nor a real provider is started here.
+// its own state changes.
 //
 // Run one Engine per pool. The mutex only orders calls on one Engine, so two
-// Engines on one store both write the audit event for the same change. The
-// pool lock keeps a second process out of the store.
+// Engines on one store can race on a change. The pool lock keeps a second
+// process out of the store.
 //
 // The store holds the committed state and reason. An audit event is written
 // before its transition, so it records intent: a failed or interrupted
 // transition can leave an event for a change that did not commit, or a change
 // that did (a directory sync error after the rename), so reload to find out.
-// A retry can log the same intended change again, as session.end possibly
-// with another reason, or as session.reclaim for the next attempt. An orphan
+// The store records the first end reason and time before writing session.end.
+// A retry uses that intent and the audit writer skips a duplicate. A retry
+// of session.reclaim writes a record for the next attempt. An orphan
 // session has no record to retry from, so Reconcile writes its session.reclaim
 // first, with result partial, and then the outcome. A failure or cancel before
 // the removal finishes leaves the resources, and the next pass writes both
@@ -40,7 +41,7 @@ const actorID = "pool"
 
 // Errors a caller can test with errors.Is.
 var (
-	// ErrAuditFailed wraps any audit write failure. The session is unchanged.
+	// ErrAuditFailed wraps any audit write failure.
 	ErrAuditFailed = errors.New("audit write failed")
 	// ErrInvalidEndReason reports an end reason outside the audit enum.
 	ErrInvalidEndReason = errors.New("end reason is not valid")
@@ -64,32 +65,50 @@ type Auditor interface {
 
 // Store is the part of *session.Store the engine uses.
 type Store interface {
+	Admit(key string) (session.Admission, error)
+	Promote() (session.Session, bool, error)
 	Load(id string) (session.Session, error)
 	List() ([]session.Session, error)
+	RecordEndResult(id string, result session.EndResult) (session.Session, error)
 	Transition(id string, from, to session.State, reason string) (session.Session, error)
 	CountReclaimAttempt(id string) (session.Session, error)
 }
 
 // Config wires an Engine. Now defaults to time.Now. The engine holds its mutex
-// across store, provider and audit calls, so none of them may call back into
-// the same Engine, and a provider must return promptly once its context is
-// canceled or every other call on the Engine waits behind it.
+// across store, channel, spec builder, provider and audit calls, so none of
+// them may call back into the same Engine. A provider must return promptly
+// once its context is canceled or every other call on the Engine waits behind
+// it. Run requires Channels and SpawnSpec. The engine owns each opened
+// channel until the provider confirms the session's resources are gone.
 type Config struct {
 	Pool     string
 	Store    Store
 	Audit    Auditor
 	Provider provider.Provider
 	Now      func() time.Time
+	Channels ChannelOpener
+	// SpawnSpec is the legacy Run fallback and bypasses preparation.
+	// Production callers must use RunWithSpec with a specbuild.Built.
+	SpawnSpec    func(session.Session) provider.Spec
+	SpawnTimeout time.Duration
+	// Stopping hands canceled runs to Shutdown before they start their own cleanup.
+	Stopping func() bool
 }
 
 // Engine applies state changes to the sessions of one pool.
 type Engine struct {
-	mu       sync.Mutex
-	pool     string
-	store    Store
-	auditor  Auditor
-	provider provider.Provider
-	now      func() time.Time
+	mu            sync.Mutex
+	stopping      bool
+	stopRequested func() bool
+	pool          string
+	store         Store
+	auditor       Auditor
+	provider      provider.Provider
+	now           func() time.Time
+	channels      ChannelOpener
+	openChannels  map[string]SessionChannel
+	spawnSpec     func(session.Session) provider.Spec
+	spawnTimeout  time.Duration
 }
 
 // New checks cfg and returns an Engine.
@@ -105,7 +124,10 @@ func New(cfg Config) (*Engine, error) {
 	}
 	return &Engine{
 		pool: cfg.Pool, store: cfg.Store, auditor: cfg.Audit,
-		provider: cfg.Provider, now: cfg.Now,
+		provider: cfg.Provider, now: cfg.Now, channels: cfg.Channels, spawnSpec: cfg.SpawnSpec,
+		openChannels:  make(map[string]SessionChannel),
+		stopRequested: cfg.Stopping,
+		spawnTimeout:  cfg.SpawnTimeout,
 	}, nil
 }
 
@@ -123,12 +145,16 @@ func (e *Engine) load(id string) (session.Session, error) {
 }
 
 func (e *Engine) audit(typ, id string, data map[string]any) error {
-	err := e.auditor.Write(audit.Event{
+	return e.writeAudit(audit.Event{
 		Type:    typ,
 		Session: id,
-		Actor:   envelope.Actor{Kind: envelope.ActorSystem, ID: actorID},
 		Data:    data,
 	})
+}
+
+func (e *Engine) writeAudit(event audit.Event) error {
+	event.Actor = envelope.Actor{Kind: envelope.ActorSystem, ID: actorID}
+	err := e.auditor.Write(event)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrAuditFailed, err)
 	}

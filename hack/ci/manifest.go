@@ -51,28 +51,40 @@ type Manifest struct {
 
 type SelectionConfig struct {
 	FullRunPaths     []string `yaml:"full_run_paths"`
+	SmokeRunPaths    []string `yaml:"smoke_run_paths"`
 	CorePaths        []string `yaml:"core_paths"`
 	LightRunPaths    []string `yaml:"light_run_paths"`
 	LightRunExcludes []string `yaml:"light_run_excludes"`
 }
 
-// UnitTier describes how Go unit tests run.
+// UnitTier describes how Go unit tests run. PackageSeconds holds the measured
+// test time of the slow packages, keyed by repository path; PackageBaseSeconds
+// is the build and link cost every package adds. Sharded runners use both to
+// balance their shards.
 type UnitTier struct {
-	Runners  []UnitRunner `yaml:"runners"`
-	Steps    []UnitStep   `yaml:"steps"`
-	Excluded []Exclusion  `yaml:"excluded"`
+	Runners            []UnitRunner       `yaml:"runners"`
+	Steps              []UnitStep         `yaml:"steps"`
+	Excluded           []Exclusion        `yaml:"excluded"`
+	PackageBaseSeconds float64            `yaml:"package_base_seconds"`
+	PackageSeconds     map[string]float64 `yaml:"package_seconds"`
 }
 
 // UnitRunner is one runner of the unit-test job matrix. SaveReserveMinutes is
 // the part of the job limit kept for the cache upload after the tests.
+// RacePRPaths, when set, limits the race detector on pull requests to changes
+// that touch one of the patterns; main, nightly and manual runs always use it.
+// Shards splits the discovered packages over that many parallel jobs; zero or
+// one runs a single job.
 type UnitRunner struct {
-	Runner             string `yaml:"runner"               json:"runner"`
-	TimeoutMinutes     int    `yaml:"timeout_minutes"      json:"timeout_minutes"`
-	SaveReserveMinutes int    `yaml:"save_reserve_minutes" json:"-"`
+	Runner             string   `yaml:"runner"               json:"runner"`
+	TimeoutMinutes     int      `yaml:"timeout_minutes"      json:"timeout_minutes"`
+	SaveReserveMinutes int      `yaml:"save_reserve_minutes" json:"-"`
+	RacePRPaths        []string `yaml:"race_pr_paths"        json:"-"`
+	Shards             int      `yaml:"shards"               json:"-"`
 }
 
 func (r UnitRunner) validate() error {
-	if r.Runner == "" || r.TimeoutMinutes <= 0 ||
+	if r.Runner == "" || r.TimeoutMinutes <= 0 || r.Shards < 0 ||
 		r.SaveReserveMinutes < 0 || r.SaveReserveMinutes >= r.TimeoutMinutes {
 		return fmt.Errorf(
 			"%w: %q needs a timeout above its save reserve",
@@ -80,7 +92,7 @@ func (r UnitRunner) validate() error {
 			r.Runner,
 		)
 	}
-	return nil
+	return validateGlobs(r.RacePRPaths)
 }
 
 // UnitStep is one `go test` invocation. Steps run in manifest order.
@@ -346,6 +358,7 @@ func (s SelectionConfig) validate() error {
 		globs []string
 	}{
 		{"full_run_paths", s.FullRunPaths},
+		{"smoke_run_paths", s.SmokeRunPaths},
 		{"core_paths", s.CorePaths},
 		{"light_run_paths", s.LightRunPaths},
 		{"light_run_excludes", s.LightRunExcludes},
@@ -363,6 +376,9 @@ func (m *Manifest) validate() error {
 		return err
 	}
 	if err := validateSuites(m.E2E.Suites); err != nil {
+		return err
+	}
+	if err := m.Unit.validateWeights(); err != nil {
 		return err
 	}
 	if err := validateRunners(m.Unit.Runners); err != nil {

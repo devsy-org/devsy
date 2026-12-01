@@ -5,8 +5,6 @@ import (
 	"path"
 	"strconv"
 	"strings"
-
-	"github.com/devsy-org/devsy/pkg/template"
 )
 
 func GenerateScript(script string, params *Params) (string, error) {
@@ -33,7 +31,7 @@ func GenerateScript(script string, params *Params) (string, error) {
 		}
 		values[name] = quoted
 	}
-	rawCode, err := template.FillTemplate(stripCarriageReturns(script), values)
+	rawCode, err := FillTemplate(stripCarriageReturns(script), values)
 	if err != nil {
 		return "", err
 	}

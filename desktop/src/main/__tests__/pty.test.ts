@@ -39,6 +39,32 @@ describe("PtyManager", () => {
     }
   })
 
+  it.each(["ssh", "shell"])(
+    "starts a %s session with no telemetry identifier when opted out",
+    (kind) => {
+      vi.stubEnv("DEVSY_TELEMETRY_DISTINCT_ID", "inherited-id")
+      try {
+        const proc = { onData: vi.fn(), onExit: vi.fn() } as unknown as IPty
+        const spawnPty = vi.fn<typeof import("node-pty").spawn>(() => proc)
+        const manager = new PtyManager({
+          binaryPath: "/bundle/devsy",
+          getMainWindow: () => null,
+          spawnPty,
+        })
+        vi.stubEnv("DO_NOT_TRACK", "1")
+        if (kind === "ssh") manager.createSshSession("workspace-id", 80, 24)
+        else manager.createSession(80, 24)
+        const options = spawnPty.mock.calls[0]?.[2] as {
+          env: Record<string, string>
+        }
+        expect("DEVSY_TELEMETRY_DISTINCT_ID" in options.env).toBe(false)
+        expect(options.env.DO_NOT_TRACK).toBe("1")
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    },
+  )
+
   it("starts local shells in the user's home directory", () => {
     const proc = {
       onData: vi.fn(),

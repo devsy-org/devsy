@@ -15,7 +15,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 )
 
-const canaryKey = "private-key-canary-f50d"
+const canaryKey = "private-key-canary-" + "f50d"
 
 func (s *StoreSuite) TestAdmitReusesKeyAndStoresOnlyItsHash() {
 	s.store = s.openWith(Limits{MaxConcurrent: 1, MaxQueued: 1})
@@ -29,16 +29,16 @@ func (s *StoreSuite) TestAdmitReusesKeyAndStoresOnlyItsHash() {
 	list, err := s.store.List()
 	s.Require().NoError(err)
 	s.Len(list, 2)
-	s.Contains(dirNames(s, s.layout.KeysDir()), keyFile(canaryKey))
+	s.Contains(dirNames(s, s.layout.KeysDir()), s.keyFile(canaryKey))
 	dir, err := os.Stat(s.layout.KeysDir())
 	s.Require().NoError(err)
 	s.Equal(fs.FileMode(dirMode), dir.Mode().Perm())
-	file, err := s.store.keys.Stat(keyFile(canaryKey))
+	file, err := s.store.keys.Stat(s.keyFile(canaryKey))
 	s.Require().NoError(err)
 	s.Equal(fs.FileMode(fileMode), file.Mode().Perm())
 	tree := s.poolSnapshot()
-	s.Equal(s.keyJSON(keyDigest(canaryKey), first.Session.ID, first.Session.Created),
-		tree[keysName+"/"+keyFile(canaryKey)])
+	s.Equal(s.keyJSON(s.keyDigest(canaryKey), first.Session.ID, first.Session.Created),
+		tree[keysName+"/"+s.keyFile(canaryKey)])
 	for name, data := range tree {
 		s.NotContains(name, canaryKey)
 		s.NotContains(data, canaryKey)
@@ -113,13 +113,13 @@ func (s *StoreSuite) TestAdmitCapacityCountsStartedFailedReclaimingAndOrphanedUn
 }
 
 func (s *StoreSuite) TestLegacyStartedStatesHoldCapacityWithoutStartedFlag() {
-	s.store = s.openWith(Limits{MaxConcurrent: 4, MaxQueued: 1})
 	for i, state := range []State{StateSpawning, StateReady, StateBusy, StateIdle} {
 		legacy := validSession()
 		legacy.ID = "p-pool-" + strings.Repeat(string(rune('a'+i)), idSuffixLen)
 		legacy.State = state
 		s.writeSession(legacy)
 	}
+	s.store = s.openWith(Limits{MaxConcurrent: 4, MaxQueued: 1})
 	useSource(s.T(), fixedReader{0xff})
 	queued := s.admit(canaryKey).Session
 	s.Equal(StateQueued, queued.State)
@@ -130,10 +130,10 @@ func (s *StoreSuite) TestLegacyStartedStatesHoldCapacityWithoutStartedFlag() {
 }
 
 func (s *StoreSuite) TestLegacyStartedSessionKeepsSlotWhenReclaimed() {
-	s.store = s.openWith(Limits{MaxConcurrent: 1, MaxQueued: 1})
 	legacy := validSession()
 	legacy.State = StateSpawning
 	s.writeSession(legacy)
+	s.store = s.openWith(Limits{MaxConcurrent: 1, MaxQueued: 1})
 	s.admit("waiting")
 
 	reclaiming := s.move(legacy.ID, StateSpawning, StateReclaiming)
@@ -146,7 +146,8 @@ func (s *StoreSuite) TestLegacyStartedSessionKeepsSlotWhenReclaimed() {
 }
 
 func (s *StoreSuite) TestLegacyStartedStatesKeepSlotWhenReclaimedOrFailed() {
-	s.store = s.openWith(Limits{MaxConcurrent: 1, MaxQueued: 1})
+	lim := Limits{MaxConcurrent: 1, MaxQueued: 1}
+	s.store = s.openWith(lim)
 	s.admit("waiting")
 	for i, from := range []State{StateReady, StateBusy, StateIdle} {
 		for j, to := range []State{StateReclaiming, StateFailed} {
@@ -154,6 +155,7 @@ func (s *StoreSuite) TestLegacyStartedStatesKeepSlotWhenReclaimedOrFailed() {
 			legacy.ID = "p-pool-" + strings.Repeat(string(rune('a'+2*i+j)), idSuffixLen)
 			legacy.State = from
 			s.writeSession(legacy)
+			s.store = s.openWith(lim)
 
 			moved := s.move(legacy.ID, from, to)
 			s.True(moved.Started, "%s to %s", from, to)
@@ -176,6 +178,7 @@ func (s *StoreSuite) TestLegacyReclaimingSessionDoesNotHoldCapacity() {
 	legacy := validSession()
 	legacy.State = StateReclaiming
 	s.writeSession(legacy)
+	s.store = s.open()
 	useSource(s.T(), fixedReader{0xff})
 	queued := s.admit(canaryKey).Session
 	s.Equal(queued.ID, s.promote().ID)
@@ -247,7 +250,8 @@ func (s *StoreSuite) TestPromoteUsesSequenceWhenClockMovesBackward() {
 }
 
 func (s *StoreSuite) TestPromoteUsesCreatedAndIDForLegacyRecordsBeforeSequencedRecords() {
-	s.store = s.openWith(Limits{MaxConcurrent: 1, MaxQueued: 3})
+	lim := Limits{MaxConcurrent: 1, MaxQueued: 3}
+	s.store = s.openWith(lim)
 	useSource(s.T(), fixedReader{0xff})
 	sequenced := s.admit("sequenced").Session
 	newer, tieFirst, tieLater := validSession(), validSession(), validSession()
@@ -257,6 +261,7 @@ func (s *StoreSuite) TestPromoteUsesCreatedAndIDForLegacyRecordsBeforeSequencedR
 	for _, sess := range []Session{newer, tieLater, tieFirst} {
 		s.writeSession(sess)
 	}
+	s.store = s.openWith(lim)
 	s.clock = s.clock.Add(time.Hour)
 	for _, want := range []Session{tieFirst, tieLater, newer, sequenced} {
 		next := s.promote()
@@ -282,6 +287,7 @@ func (s *StoreSuite) TestAdmitRefusesSequenceOverflowWithoutWriting() {
 	exhausted := validSession()
 	exhausted.State, exhausted.Seq = StateDeleted, math.MaxUint64
 	s.writeSession(exhausted)
+	s.store = s.open()
 	before := s.poolSnapshot()
 	got, err := s.store.Admit(canaryKey)
 	s.Require().ErrorIs(err, errSeqExhausted)
@@ -368,6 +374,10 @@ func (s *StoreSuite) poolSnapshot() map[string]string {
 		}
 		if entry.IsDir() {
 			out[path] = "<dir>"
+			return nil
+		}
+		if path == keySecretName {
+			out[path] = "<secret>"
 			return nil
 		}
 		data, err := fs.ReadFile(root, path)

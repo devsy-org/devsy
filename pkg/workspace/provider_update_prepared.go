@@ -605,19 +605,9 @@ func (p *preparedProviderReplacement) commit(
 	params ProviderParams, replacement *provider.ProviderConfig, ops providerUpdateCommitOps,
 ) error {
 	if p.replaceBinaries {
-		if p.hadBinaries {
-			if err := ops.rename(p.live, filepath.Join(p.stage, "backup")); err != nil {
-				return fmt.Errorf("backup old provider binaries: %w", err)
-			}
-			p.backupMoved = true
+		if err := p.promoteBinaries(ops); err != nil {
+			return err
 		}
-		if err := ops.rename(filepath.Join(p.stage, "binaries"), p.live); err != nil {
-			return errors.Join(
-				fmt.Errorf("promote provider binaries: %w", err),
-				p.restoreBinaries(ops),
-			)
-		}
-		p.installed = true
 	}
 	if err := ops.saveManifest(params.DevsyConfig.DefaultContext, replacement); err != nil {
 		return p.recoverCommit(err, ops)
@@ -630,6 +620,23 @@ func (p *preparedProviderReplacement) commit(
 		return p.recoverCommit(err, ops)
 	}
 	p.committed = true
+	return nil
+}
+
+func (p *preparedProviderReplacement) promoteBinaries(ops providerUpdateCommitOps) error {
+	if p.hadBinaries {
+		if err := ops.rename(p.live, filepath.Join(p.stage, "backup")); err != nil {
+			return fmt.Errorf("backup old provider binaries: %w", err)
+		}
+		p.backupMoved = true
+	}
+	if err := ops.rename(filepath.Join(p.stage, "binaries"), p.live); err != nil {
+		return errors.Join(
+			fmt.Errorf("promote provider binaries: %w", err),
+			p.restoreBinaries(ops),
+		)
+	}
+	p.installed = true
 	return nil
 }
 

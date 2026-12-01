@@ -1,0 +1,13 @@
+{
+  // The grandparent supplies the image and inherited defaults.
+  "image": "example:${localWorkspaceFolderBasename}",
+  "name": "base",
+  "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
+  "overrideFeatureInstallOrder": ["base"],
+  "containerEnv": { "BASE": "yes", "ORDER": "base" },
+  "remoteEnv": { "INHERITED": "yes", "REMOVE": "base" },
+  "customizations": {
+    "base": { "nested": { "value": 1 } },
+    "shared": { "discard": true }
+  }
+}

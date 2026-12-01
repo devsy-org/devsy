@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/goleaktest"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/util/goleaktest"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )

@@ -7,7 +7,9 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 	"sync"
+	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
@@ -19,13 +21,18 @@ import (
 type Method string
 
 const (
-	MethodSpawn   Method = "Spawn"
-	MethodReclaim Method = "Reclaim"
-	MethodList    Method = "List"
-	MethodDelete  Method = "Delete"
+	MethodSpawn         Method = "Spawn"
+	MethodStart         Method = "Start"
+	MethodExec          Method = "Exec"
+	MethodReclaim       Method = "Reclaim"
+	MethodReleaseShared Method = "ReleaseShared"
+	MethodList          Method = "List"
+	MethodDelete        Method = "Delete"
 
 	networkKind   = "network"
-	workspaceKind = "workspace"
+	workspaceKind = provider.RoleWorkspace
+	sidecarKind   = provider.RoleSidecar
+	egressEnabled = "true"
 )
 
 // Call records one invocation. Delete records the resource and its label values.
@@ -39,12 +46,18 @@ type Call struct {
 // Fake is a concurrency-safe, in-memory pool provider. Its zero value is ready to use.
 type Fake struct {
 	mu        sync.Mutex
+	startMu   sync.Mutex
+	policies  map[string]provider.PolicyVerdict
 	resources map[resourceKey]provider.Resource
 	calls     []Call
 	next      map[Method]error
 	always    map[Method]error
 	partial   error
 	hook      func(context.Context, Call)
+	started   map[string]int
+	starts    int
+	execs     []execOutcome
+	execInput [][]byte
 }
 
 type resourceKey struct{ kind, name string }
@@ -120,7 +133,88 @@ func (f *Fake) Snapshot() []provider.Resource {
 // Spawn implements provider.Provider.
 func (f *Fake) Spawn(ctx context.Context, spec provider.Spec) error {
 	call := Call{Method: MethodSpawn, Pool: spec.Pool, Session: spec.Session}
-	return f.run(ctx, call, func() error { return f.spawnLocked(spec) })
+	return f.run(ctx, call, func() error {
+		if !session.OwnsID(spec.Pool, spec.Session) {
+			return provider.ErrInvalidSession
+		}
+		if err := provider.CheckImage(spec.Image); err != nil {
+			return err
+		}
+		if spec.Egress != nil {
+			if err := provider.CheckImage(spec.Egress.Image); err != nil {
+				return err
+			}
+		}
+		return f.spawnLocked(spec)
+	})
+}
+
+// SetStartPolicy scripts the enforced Start verdict for id.
+func (f *Fake) SetStartPolicy(id string, verdict provider.PolicyVerdict) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.policies == nil {
+		f.policies = make(map[string]provider.PolicyVerdict)
+	}
+	verdict.Violations = slices.Clone(verdict.Violations)
+	f.policies[id] = verdict
+}
+
+// Start implements provider.Provider.
+func (f *Fake) Start(ctx context.Context, pool, id string, opts provider.StartOptions) error {
+	f.startMu.Lock()
+	defer f.startMu.Unlock()
+	call := Call{Method: MethodStart, Pool: pool, Session: id}
+	var workspace provider.Resource
+	var verdict provider.PolicyVerdict
+	err := f.run(ctx, call, func() error {
+		var err error
+		workspace, verdict, err = f.startPolicy(pool, id, opts)
+		return err
+	})
+	if err != nil || workspace.UID == "" {
+		return err
+	}
+	if verdict.Result != "" {
+		if err := opts.Policy(ctx, verdict); err != nil {
+			return err
+		}
+		if verdict.Result == provider.PolicyFailed {
+			return provider.ErrPolicyFailed
+		}
+	}
+	err = f.markStarted(ctx, call, workspace)
+	if err == nil || verdict.Result == "" {
+		return err
+	}
+	return errors.Join(err, recordUnstartedPolicy(ctx, opts.Policy))
+}
+
+func recordUnstartedPolicy(ctx context.Context, record provider.PolicyRecorder) error {
+	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	return record(auditCtx, provider.PolicyVerdict{
+		Result: provider.PolicyFailed, Violations: []string{"workspace_start"},
+	})
+}
+
+// Started reports whether Start succeeded for the session and its workspace
+// has not been removed or replaced since.
+func (f *Fake) Started(pool, id string) bool {
+	return f.State(pool, id).Running
+}
+
+// State reports a session's workspace as the contract harness sees it. The
+// token changes only when Start takes a stopped workspace to running.
+func (f *Fake) State(pool, id string) WorkspaceState {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.workspace(pool, id, false)
+	began := f.started[r.UID]
+	if !ok || began == 0 {
+		return WorkspaceState{}
+	}
+	return WorkspaceState{Running: true, Began: strconv.Itoa(began)}
 }
 
 // Reclaim implements provider.Provider.
@@ -133,10 +227,16 @@ func (f *Fake) Reclaim(ctx context.Context, pool, id string) error {
 		for key, r := range f.resources {
 			if belongsTo(r, pool, id) {
 				delete(f.resources, key)
+				delete(f.started, r.UID)
 			}
 		}
 		return nil
 	})
+}
+
+// ReleaseShared implements provider.Provider.
+func (f *Fake) ReleaseShared(ctx context.Context, pool string) error {
+	return f.run(ctx, Call{Method: MethodReleaseShared, Pool: pool}, func() error { return nil })
 }
 
 // List implements provider.Provider.
@@ -165,9 +265,82 @@ func (f *Fake) Delete(ctx context.Context, pool string, resource provider.Resour
 		if live, ok := f.resources[key]; ok && live.UID == resource.UID &&
 			inPool(live, pool) && sameSession(live, resource) {
 			delete(f.resources, key)
+			delete(f.started, live.UID)
 		}
 		return nil
 	})
+}
+
+func (f *Fake) startPolicy(
+	pool, id string,
+	opts provider.StartOptions,
+) (provider.Resource, provider.PolicyVerdict, error) {
+	var verdict provider.PolicyVerdict
+	if !session.OwnsID(pool, id) {
+		return provider.Resource{}, verdict, provider.ErrInvalidSession
+	}
+	workspace, ok := f.workspace(pool, id, false)
+	if !ok {
+		return provider.Resource{}, verdict, provider.ErrNotFound
+	}
+	if workspace.Labels[provider.LabelEgress] != egressEnabled {
+		return workspace, verdict, nil
+	}
+	if !f.hasEnforcer(pool, id) {
+		return provider.Resource{}, verdict, provider.ErrEnforcerUnavailable
+	}
+	if opts.Policy == nil {
+		return provider.Resource{}, verdict, provider.ErrPolicyRecorderRequired
+	}
+	if f.started[workspace.UID] != 0 {
+		return provider.Resource{}, verdict, nil
+	}
+	verdict = f.policies[id]
+	verdict.Result = cmp.Or(verdict.Result, provider.PolicyOK)
+	verdict.Violations = slices.Clone(verdict.Violations)
+	return workspace, verdict, nil
+}
+
+func (f *Fake) markStarted(ctx context.Context, call Call, workspace provider.Resource) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	live, ok := f.workspace(call.Pool, call.Session, false)
+	if !ok || live.UID != workspace.UID {
+		return provider.ErrNotFound
+	}
+	if f.started == nil {
+		f.started = make(map[string]int)
+	}
+	if f.started[workspace.UID] == 0 {
+		f.starts++
+		f.started[workspace.UID] = f.starts
+	}
+	return nil
+}
+
+func (f *Fake) workspace(pool, id string, requireRole bool) (provider.Resource, bool) {
+	for _, r := range f.resources {
+		role, labelled := r.Labels[provider.LabelRole]
+		if r.Kind == workspaceKind &&
+			(role == provider.RoleWorkspace || !requireRole && !labelled) &&
+			belongsTo(r, pool, id) {
+			return r, true
+		}
+	}
+	return provider.Resource{}, false
+}
+
+func (f *Fake) hasEnforcer(pool, id string) bool {
+	for _, r := range f.resources {
+		if r.Kind == sidecarKind && r.Labels[provider.LabelEgress] == egressEnabled &&
+			belongsTo(r, pool, id) {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *Fake) run(ctx context.Context, call Call, act func() error) error {
@@ -209,12 +382,6 @@ func (f *Fake) failure(method Method) error {
 }
 
 func (f *Fake) spawnLocked(spec provider.Spec) error {
-	if !session.OwnsID(spec.Pool, spec.Session) {
-		return provider.ErrInvalidSession
-	}
-	if err := provider.CheckImage(spec.Image); err != nil {
-		return err
-	}
 	for _, r := range f.resources {
 		if belongsTo(r, spec.Pool, spec.Session) {
 			return provider.ErrExists
@@ -228,9 +395,16 @@ func (f *Fake) spawnLocked(spec provider.Spec) error {
 			provider.LabelSession: spec.Session,
 		},
 	}
-	network := workspace
+	network := copyResource(workspace)
 	network.Kind = networkKind
-	if f.nameTaken(workspace) || f.nameTaken(network) {
+	workspace.Labels[provider.LabelRole] = provider.RoleWorkspace
+	if spec.Egress != nil {
+		workspace.Labels[provider.LabelEgress] = egressEnabled
+	}
+	sidecar := copyResource(workspace)
+	sidecar.Kind = sidecarKind
+	sidecar.Labels[provider.LabelRole] = provider.RoleSidecar
+	if f.spawnNamesTaken(spec, workspace, network, sidecar) {
 		return errNameUnavailable
 	}
 	f.addLocked(workspace)
@@ -239,7 +413,18 @@ func (f *Fake) spawnLocked(spec provider.Spec) error {
 		return err
 	}
 	f.addLocked(network)
+	if spec.Egress != nil {
+		f.addLocked(sidecar)
+	}
 	return nil
+}
+
+func (f *Fake) spawnNamesTaken(
+	spec provider.Spec,
+	workspace, network, sidecar provider.Resource,
+) bool {
+	return f.nameTaken(workspace) || f.nameTaken(network) ||
+		(spec.Egress != nil && f.nameTaken(sidecar))
 }
 
 func (f *Fake) nameTaken(r provider.Resource) bool {
@@ -248,13 +433,21 @@ func (f *Fake) nameTaken(r provider.Resource) bool {
 }
 
 func (f *Fake) addLocked(r provider.Resource) {
+	if role := r.Labels[provider.LabelRole]; r.Kind == workspaceKind &&
+		(role == provider.RoleSidecar || role == provider.RoleProbe) {
+		r.Kind = role
+	}
 	if f.resources == nil {
 		f.resources = make(map[resourceKey]provider.Resource)
 	}
 	if r.UID == "" {
 		r.UID = uuid.NewString()
 	}
-	f.resources[keyFor(r)] = r
+	key := keyFor(r)
+	if previous, ok := f.resources[key]; ok && previous.UID != r.UID {
+		delete(f.started, previous.UID)
+	}
+	f.resources[key] = r
 }
 
 func (f *Fake) collect(keep func(provider.Resource) bool) []provider.Resource {

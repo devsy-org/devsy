@@ -203,33 +203,39 @@ func (d *dockerDriver) processColonDelimitedFile(
 	scanner := bufio.NewScanner(in)
 
 	for scanner.Scan() {
-		line := scanner.Text()
-		fields := strings.SplitN(line, ":", fieldCount)
-
-		if len(fields) < fieldCount {
-			if _, err := fmt.Fprintf(out, "%s\n", line); err != nil {
-				return err
-			}
-			continue
-		}
-
-		modifiedLine, shouldWrite, err := processor(line, fields)
+		err := processColonDelimitedLine(out, scanner.Text(), fieldCount, processor)
 		if err != nil {
 			return err
-		}
-
-		if shouldWrite {
-			if _, err := fmt.Fprintf(out, "%s\n", modifiedLine); err != nil {
-				return err
-			}
-		} else {
-			if _, err := fmt.Fprintf(out, "%s\n", line); err != nil {
-				return err
-			}
 		}
 	}
 
 	return scanner.Err()
+}
+
+func processColonDelimitedLine(
+	out io.Writer,
+	line string,
+	fieldCount int,
+	processor lineProcessor,
+) error {
+	fields := strings.SplitN(line, ":", fieldCount)
+	if len(fields) < fieldCount {
+		return writeLine(out, line)
+	}
+
+	modifiedLine, shouldWrite, err := processor(line, fields)
+	if err != nil {
+		return err
+	}
+	if shouldWrite {
+		return writeLine(out, modifiedLine)
+	}
+	return writeLine(out, line)
+}
+
+func writeLine(out io.Writer, line string) error {
+	_, err := fmt.Fprintf(out, "%s\n", line)
+	return err
 }
 
 type passwordFileUpdateParams struct {

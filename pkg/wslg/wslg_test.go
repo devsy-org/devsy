@@ -263,16 +263,10 @@ func TestWSLgProcessHelper(t *testing.T) {
 		return
 	}
 	switch os.Args[len(os.Args)-1] {
-	case testLargeStdout, testLargeStderr:
-		stream := os.Stdout
-		if os.Args[len(os.Args)-1] == testLargeStderr {
-			stream = os.Stderr
-		}
-		output := testPrivateOutput + strings.Repeat("a", outputLimit+1-len(testPrivateOutput))
-		_, err := io.WriteString(stream, output)
-		if err != nil {
-			os.Exit(2)
-		}
+	case testLargeStdout:
+		writeLargeHelperOutput(os.Stdout)
+	case testLargeStderr:
+		writeLargeHelperOutput(os.Stderr)
 	case "wait":
 		time.Sleep(time.Minute)
 	case "missing":
@@ -281,4 +275,11 @@ func TestWSLgProcessHelper(t *testing.T) {
 		t.Fatal(errors.New("invalid helper mode"))
 	}
 	os.Exit(0)
+}
+
+func writeLargeHelperOutput(stream *os.File) {
+	output := testPrivateOutput + strings.Repeat("a", outputLimit+1-len(testPrivateOutput))
+	if _, err := io.WriteString(stream, output); err != nil {
+		os.Exit(2)
+	}
 }

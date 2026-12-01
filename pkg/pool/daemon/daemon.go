@@ -1,0 +1,162 @@
+// Package daemon owns the local pool engine and its sockets.
+// Clients are trusted at the pool UID level, so prompt_file reads regular files that the pool UID can read.
+// Output frames contain bounded tails from provider execution, not live output.
+package daemon
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"path/filepath"
+	"time"
+
+	"github.com/devsy-org/devsy/pkg/pool/audit"
+	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
+	"github.com/devsy-org/devsy/pkg/pool/engine"
+	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
+	"github.com/devsy-org/devsy/pkg/pool/provider"
+	"github.com/devsy-org/devsy/pkg/pool/provider/docker"
+	"github.com/devsy-org/devsy/pkg/pool/session"
+)
+
+// ShutdownGrace is the time allowed for cooperative shutdown work.
+const ShutdownGrace = 30 * time.Second
+
+// Backend adds leased event sockets to the pool provider.
+type Backend interface {
+	provider.Provider
+	OpenEventsChannel(*channel.Hub, string, string, channel.Sink) (*channel.Channel, error)
+}
+
+// Config supplies the validated pool and the root containing pool directories.
+type Config struct {
+	Pool            *poolconfig.Pool
+	Root            string
+	NewBackend      func(*session.Lock, *channel.Hub) Backend
+	SpawnSpec       func(session.Session) provider.Spec
+	Handle          Handler
+	grace           time.Duration
+	shutdownContext func() (context.Context, context.CancelFunc)
+}
+
+// Run reconciles and serves a pool until ctx ends. Run requires the caller to
+// have checked that the host can enforce egress.
+func Run(ctx context.Context, cfg Config) (err error) {
+	if cfg.Pool == nil || cfg.Pool.Spec.Provider.Name != "docker" {
+		return errors.New("pool up requires the docker provider")
+	}
+	name := cfg.Pool.Metadata.Name
+	layout, err := session.NewLayout(cfg.Root, name)
+	if err != nil {
+		return err
+	}
+	lock, err := layout.Lock()
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, lock.Release()) }()
+	store, err := session.OpenStore(layout.SessionsDir(), name, lock,
+		session.LimitsFrom(cfg.Pool.Spec.Capacity))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, store.Close()) }()
+	writer, err := auditWriter(cfg.Pool, layout, lock)
+	if err != nil {
+		return err
+	}
+	return serve(ctx, runtimeConfig{cfg, lock, store, writer, layout.SocketPath()})
+}
+
+type runtimeConfig struct {
+	Config
+	lock   *session.Lock
+	store  *session.Store
+	writer *audit.Writer
+	socket string
+}
+
+func serve(ctx context.Context, cfg runtimeConfig) error {
+	hub := channel.NewHub(nil)
+	if cfg.NewBackend == nil {
+		cfg.NewBackend = newDocker
+	}
+	backend := cfg.NewBackend(cfg.lock, hub)
+	channels := eventChannels{Hub: hub, backend: backend, writer: cfg.writer}
+	eng, err := engine.New(engine.Config{
+		Pool: cfg.lock.Pool(), Store: cfg.store, Audit: cfg.writer,
+		Provider: backend, Channels: channels, SpawnSpec: cfg.SpawnSpec,
+		SpawnTimeout: cfg.Pool.Spec.Lifecycle.SpawnTimeout.Duration,
+		Stopping:     func() bool { return ctx.Err() != nil },
+	})
+	if err != nil {
+		return err
+	}
+	if _, err := eng.Reconcile(ctx); err != nil {
+		return err
+	}
+	if _, err := eng.Sweep(ctx); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	listener, err := listen(cfg.lock, cfg.socket)
+	if err != nil {
+		return err
+	}
+	handle := cfg.Handle
+	if handle == nil {
+		handle = (socketAPI{store: cfg.store, peerUID: peerUID, runs: cfg.runService(eng, backend)}).handle
+	}
+	serveErr := accept(ctx, listener, eng, handle)
+	return errors.Join(serveErr, cfg.shutdown(eng, hub))
+}
+
+func (cfg runtimeConfig) shutdown(eng *engine.Engine, hub *channel.Hub) error {
+	deadline := cfg.shutdownContext
+	if deadline == nil {
+		deadline = func() (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.Background(), cmp.Or(cfg.grace, ShutdownGrace))
+		}
+	}
+	ctx, cancel := deadline()
+	defer cancel()
+	hub.Seal()
+	if err := eng.Shutdown(ctx); err != nil {
+		return err
+	}
+	return hub.Close()
+}
+
+func newDocker(lock *session.Lock, hub *channel.Hub) Backend {
+	stateDir := filepath.Join(filepath.Dir(lock.Dir()), ".runtime")
+	return docker.New(docker.CLI{}, docker.WithPoolLock(lock),
+		docker.WithStateDir(stateDir), docker.WithEgressReadiness(hub.Wait))
+}
+
+func auditWriter(
+	pool *poolconfig.Pool,
+	layout session.Layout,
+	lock *session.Lock,
+) (*audit.Writer, error) {
+	policy, err := pool.PolicyVersion()
+	if err != nil {
+		return nil, err
+	}
+	version, err := pool.ConfigVersion()
+	if err != nil {
+		return nil, err
+	}
+	store, err := audit.Open(cmp.Or(pool.Spec.Audit.Dir, layout.AuditDir()))
+	if err != nil {
+		return nil, err
+	}
+	host, err := audit.LoadOrCreateHostID(filepath.Join(filepath.Dir(lock.Dir()), ".host-id"))
+	if err != nil {
+		return nil, err
+	}
+	return audit.NewWriter(store, audit.WriterConfig{
+		Pool: lock.Pool(), Host: host, PolicyVersion: policy, ConfigVersion: version,
+	})
+}

@@ -20,6 +20,8 @@ import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/ide"
 	cmdinternal "github.com/devsy-org/devsy/cmd/internal"
+	"github.com/devsy-org/devsy/cmd/login"
+	"github.com/devsy-org/devsy/cmd/logout"
 	"github.com/devsy-org/devsy/cmd/machine"
 	"github.com/devsy-org/devsy/cmd/mcp"
 	"github.com/devsy-org/devsy/cmd/platform"
@@ -39,6 +41,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/flatpak"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/pool/probe"
 	"github.com/devsy-org/devsy/pkg/secrets"
 	"github.com/devsy-org/devsy/pkg/telemetry"
 	"github.com/devsy-org/devsy/pkg/version"
@@ -104,8 +107,19 @@ func logOutputFromArgs(args []string) string {
 	return ""
 }
 
-func defaultLogLevel(globalFlags *flags.GlobalFlags) string {
-	devsyConfig, err := config.LoadConfig(globalFlags.Context, globalFlags.Provider)
+func rootPathManager(target *cobra.Command, home string) config.PathManager {
+	if target.Name() == "up" && topLevelCommand(target) == "pool" {
+		return config.NewReadOnlyPathManagerForHome(home)
+	}
+	return config.DefaultPathManager()
+}
+
+func defaultLogLevel(pm config.PathManager, globalFlags *flags.GlobalFlags) string {
+	devsyConfig, err := config.LoadConfigWithPathManager(
+		pm,
+		globalFlags.Context,
+		globalFlags.Provider,
+	)
 	if err != nil {
 		return log.DefaultLevel
 	}
@@ -162,6 +176,9 @@ func run() (code int) {
 
 	rootCmd, globalFlags := BuildRoot()
 	target := resolveTarget(rootCmd)
+	if isEgressProbe(target) {
+		return runEgressProbeCLI(rootCmd)
+	}
 	collector = telemetry.BootstrapCLI(target)
 	rootCmd.SetContext(telemetry.WithCollector(gocontext.Background(), collector))
 
@@ -178,7 +195,8 @@ func run() (code int) {
 	}
 
 	err := rootCmd.Execute()
-	if devsyConfig, cfgErr := config.LoadConfig(
+	if devsyConfig, cfgErr := config.LoadConfigWithPathManager(
+		rootPathManager(target, globalFlags.DevsyHome),
 		globalFlags.Context,
 		globalFlags.Provider,
 	); cfgErr == nil {
@@ -190,6 +208,24 @@ func run() (code int) {
 		return exitCodeForError(err, machineMode)
 	}
 	return 0
+}
+
+// The workspace probe has no config and uses a plain stderr usage message.
+func isEgressProbe(target *cobra.Command) bool {
+	return target.Name() == probe.CommandName && topLevelCommand(target) == internalCommand
+}
+
+func runEgressProbeCLI(root *cobra.Command) int {
+	switch err := root.Execute(); {
+	case err == nil:
+		return exitcode.Success
+	case errors.Is(err, cmdinternal.ErrEgressProbeArgs):
+		_, _ = fmt.Fprintln(root.ErrOrStderr(), cmdinternal.ErrEgressProbeArgs)
+		return 2
+	default:
+		_, _ = fmt.Fprintln(root.ErrOrStderr(), "egress probe could not write a report")
+		return exitcode.Failure
+	}
 }
 
 func resolveTarget(rootCmd *cobra.Command) *cobra.Command {
@@ -218,11 +254,14 @@ func configureOutput(
 		}
 	}
 	log.Init(log.Config{
-		Verbosity:    globalFlags.Verbosity,
-		Quiet:        globalFlags.Quiet,
-		Debug:        globalFlags.Debug,
-		Level:        globalFlags.LogLevel,
-		DefaultLevel: defaultLogLevel(globalFlags),
+		Verbosity: globalFlags.Verbosity,
+		Quiet:     globalFlags.Quiet,
+		Debug:     globalFlags.Debug,
+		Level:     globalFlags.LogLevel,
+		DefaultLevel: defaultLogLevel(
+			rootPathManager(resolveTarget(rootCmd), globalFlags.DevsyHome),
+			globalFlags,
+		),
 		VerbositySet: rootCmd.PersistentFlags().Changed(names.Verbose),
 		Format:       format,
 		Redactor:     secrets.NewEnvironmentRedactor(os.Environ()),
@@ -411,6 +450,8 @@ func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags)
 		envcmd.NewEnvCmd(globalFlags),
 		feature.NewFeatureCmd(globalFlags),
 		ide.NewIDECmd(globalFlags),
+		login.NewLoginCmd(),
+		logout.NewLogoutCmd(),
 		machine.NewMachineCmd(globalFlags),
 		mcp.NewMCPCmd(globalFlags),
 		poolcmd.NewPoolCmd(globalFlags),
@@ -438,7 +479,8 @@ func rootPreRun(
 	if globalFlags.DevsyHome != "" {
 		_ = os.Setenv(config.EnvHome, globalFlags.DevsyHome)
 	}
-	if err := checkPendingContextDeletion(cobraCmd); err != nil {
+	pm := rootPathManager(cobraCmd, globalFlags.DevsyHome)
+	if err := checkPendingContextDeletion(cobraCmd, pm); err != nil {
 		return err
 	}
 	cobraCmd.SilenceUsage = true
@@ -448,14 +490,18 @@ func rootPreRun(
 		Quiet:        globalFlags.Quiet,
 		Debug:        globalFlags.Debug,
 		Level:        globalFlags.LogLevel,
-		DefaultLevel: defaultLogLevel(globalFlags),
+		DefaultLevel: defaultLogLevel(pm, globalFlags),
 		VerbositySet: persistentFlags.Changed(names.Verbose),
 		Format:       resolveLogFormat(cobraCmd, globalFlags.LogOutput),
 		Redactor:     secrets.NewEnvironmentRedactor(os.Environ()),
 	})
 	klog.SetLogger(logr.New(log.LogrSink()))
 
-	devsyConfig, err := config.LoadConfig(globalFlags.Context, globalFlags.Provider)
+	devsyConfig, err := config.LoadConfigWithPathManager(
+		pm,
+		globalFlags.Context,
+		globalFlags.Provider,
+	)
 	if err == nil {
 		current := telemetry.FromContext(cobraCmd.Context())
 		cobraCmd.SetContext(telemetry.WithCollector(
@@ -470,14 +516,14 @@ func rootPreRun(
 // resumed, because its stores are only partially cleaned. It reads only
 // recovery metadata; the matching delete command validates and resumes under
 // the config lock.
-func checkPendingContextDeletion(cobraCmd *cobra.Command) error {
+func checkPendingContextDeletion(cobraCmd *cobra.Command, pm config.PathManager) error {
 	parent := cobraCmd.Parent()
 	isContextDelete := cobraCmd.Name() == "delete" && parent != nil &&
 		parent.Name() == "context"
 	if isContextDelete {
 		return nil
 	}
-	return config.CheckPendingContextDeletion()
+	return config.CheckPendingContextDeletionWithPathManager(pm)
 }
 
 func resolveLogFormat(cobraCmd *cobra.Command, logFormat string) string {

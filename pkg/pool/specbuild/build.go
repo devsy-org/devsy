@@ -1,0 +1,197 @@
+// Package specbuild prepares pool runs without building or pulling images.
+package specbuild
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+
+	"github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/pool/provider"
+	"github.com/devsy-org/devsy/pkg/pool/spawnpolicy"
+)
+
+type Request struct {
+	WorkspaceRoot, SourceDir, Ref, DevcontainerPath string
+	Home, RuntimeDir, TmpDir                        string
+	// ContainerWorkspaceFolder overrides the resolved devcontainer workspaceFolder.
+	// When neither is set, Prepare uses /workspaces/<canonical source directory name>.
+	// Only ASCII letters, digits, dots, underscores and hyphens are allowed in path elements.
+	// Invalid folders, including unsafe defaults, are refused without sanitizing.
+	ContainerWorkspaceFolder string
+	Env                      map[string]string
+	Egress                   *provider.EgressSpec
+}
+
+type ImageRequest struct {
+	SourceDir, Ref, Image string
+}
+
+type ImageInfo struct {
+	ID       string
+	Metadata json.RawMessage
+}
+
+// ImageResolver supplies an already available immutable image ID and its own
+// devcontainer.metadata label. It must not build, pull or fetch features.
+type ImageResolver interface {
+	Resolve(context.Context, ImageRequest) (ImageInfo, error)
+}
+
+// Built holds a spec checked by Prepare. Its zero value is invalid.
+type Built struct {
+	spec provider.Spec
+}
+
+// Spec returns the prepared spec and reports whether Prepare produced it.
+func (b Built) Spec() (provider.Spec, bool) {
+	spec := b.spec
+	spec.Egress = cloneEgress(spec.Egress)
+	return spec, spec.Image != ""
+}
+
+func cloneEgress(egress *provider.EgressSpec) *provider.EgressSpec {
+	if egress == nil {
+		return nil
+	}
+	out := *egress
+	out.Config.AlwaysDeny = slices.Clone(egress.Config.AlwaysDeny)
+	out.Config.Egress.Allow = slices.Clone(egress.Config.Egress.Allow)
+	for i := range out.Config.Egress.Allow {
+		out.Config.Egress.Allow[i].Ports = slices.Clone(egress.Config.Egress.Allow[i].Ports)
+	}
+	return &out
+}
+
+var imageID = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// Prepare checks the run before the caller admits it with Engine.RunWithSpec.
+// On any error, the caller must return the refusal without calling the engine.
+func Prepare(ctx context.Context, req Request, images ImageResolver) (Built, error) {
+	source, policy, err := pathPolicy(req)
+	if err != nil {
+		return Built{}, err
+	}
+	raw, err := load(source, req.DevcontainerPath)
+	if err != nil {
+		return Built{}, err
+	}
+	req.SourceDir = source
+	d, err := checkedConfig(req, raw, policy)
+	if err != nil {
+		return Built{}, err
+	}
+	if err := supported(d); err != nil {
+		return Built{}, err
+	}
+	d.WorkspaceFolder = workspaceFolder(req, d.WorkspaceFolder)
+	if !validWorkspaceFolder(d.WorkspaceFolder) {
+		return Built{}, refusedWorkspaceFolder()
+	}
+	return imageSpec(ctx, req, d, images)
+}
+
+func checkedConfig(
+	req Request,
+	raw document,
+	policy spawnpolicy.Settings,
+) (config.DevContainerConfig, error) {
+	if _, err := check(raw, policy); err != nil {
+		return config.DevContainerConfig{}, err
+	}
+	folder := req.ContainerWorkspaceFolder
+	if folder == "" {
+		folder, _ = raw[fieldWorkspaceFolder].(string)
+		if strings.Contains(folder, "${localWorkspaceFolder}") {
+			return config.DevContainerConfig{}, refusedWorkspaceFolder()
+		}
+	}
+	if folder == "" {
+		folder = defaultWorkspaceFolder(req.SourceDir)
+	}
+	sub := config.SubstitutionContext{
+		LocalWorkspaceFolder:     req.SourceDir,
+		ContainerWorkspaceFolder: folder,
+		Env:                      req.Env,
+	}
+	var resolved document
+	if config.Substitute(&sub, raw, &resolved) != nil {
+		return config.DevContainerConfig{}, refused("config")
+	}
+	return check(resolved, policy)
+}
+
+func imageSpec(
+	ctx context.Context,
+	req Request,
+	d config.DevContainerConfig,
+	images ImageResolver,
+) (Built, error) {
+	if images == nil || d.Image == "" {
+		return Built{}, refused("image")
+	}
+	info, err := images.Resolve(
+		ctx,
+		ImageRequest{SourceDir: req.SourceDir, Ref: req.Ref, Image: d.Image},
+	)
+	if err != nil || !imageID.MatchString(info.ID) {
+		return Built{}, refused("image")
+	}
+	if len(info.Metadata) != 0 {
+		return Built{}, refused("image.metadata")
+	}
+	return Built{spec: provider.Spec{
+		Image: info.ID, WorkspaceFolder: d.WorkspaceFolder, Egress: cloneEgress(req.Egress),
+	}}, nil
+}
+
+func pathPolicy(req Request) (string, spawnpolicy.Settings, error) {
+	root, err := filepath.EvalSymlinks(req.WorkspaceRoot)
+	if err != nil || !filepath.IsAbs(root) {
+		return "", spawnpolicy.Settings{}, refused("workspaceRoot")
+	}
+	source, err := filepath.EvalSymlinks(req.SourceDir)
+	rel, relErr := filepath.Rel(root, source)
+	if err != nil || relErr != nil || !filepath.IsLocal(rel) {
+		return "", spawnpolicy.Settings{}, refused("sourceDir")
+	}
+	host, err := hostPaths(req)
+	if err != nil {
+		return "", spawnpolicy.Settings{}, err
+	}
+	return source, spawnpolicy.Settings{HostPaths: host, ResolvePath: filepath.EvalSymlinks}, nil
+}
+
+func hostPaths(req Request) (*spawnpolicy.HostPaths, error) {
+	home, err := filepath.EvalSymlinks(req.Home)
+	if err != nil || !filepath.IsAbs(home) {
+		return nil, refused("home")
+	}
+	runtimeDir, err := resolvedDir(req.RuntimeDir, "runtimeDir")
+	if err != nil {
+		return nil, err
+	}
+	tmpDir, err := resolvedDir(req.TmpDir, "tmpDir")
+	if err != nil {
+		return nil, err
+	}
+	return &spawnpolicy.HostPaths{
+		OS: runtime.GOOS, Home: home, RuntimeDir: runtimeDir, TmpDir: tmpDir,
+	}, nil
+}
+
+// resolvedDir leaves an unset directory empty, so the policy treats it as absent.
+func resolvedDir(dir, field string) (string, error) {
+	if dir == "" {
+		return "", nil
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil || !filepath.IsAbs(resolved) {
+		return "", refused(field)
+	}
+	return resolved, nil
+}

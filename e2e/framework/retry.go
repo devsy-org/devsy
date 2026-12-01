@@ -46,6 +46,12 @@ var providerServerErrorPattern = regexp.MustCompile(
 	`(?i)(received status code|download failed with status|status) 5\d\d`,
 )
 
+// The release CDN answers an expired signed URL with a 618 page. The error
+// text carries the status but not the page title, so match the code alone.
+var providerCDNExpiredPattern = regexp.MustCompile(
+	`(?i)(received status code|download failed with status) 618\b`,
+)
+
 var providerClientErrorPattern = regexp.MustCompile(
 	`(?i)(received status code|download failed with status|status) 4\d\d`,
 )
@@ -120,8 +126,8 @@ func isRetryableDockerError(stderr string) bool {
 }
 
 // isRetryableProviderDownloadError returns true when a provider download
-// failed on a server error or a network error. Client errors such as 404 and
-// provider validation failures are never retried.
+// failed on a server error, a CDN error page or a network error. Client errors
+// such as 404 and provider validation failures are never retried.
 func isRetryableProviderDownloadError(_ error, stderr string) bool {
 	lower := strings.ToLower(stderr)
 	if providerClientErrorPattern.MatchString(stderr) ||
@@ -129,7 +135,8 @@ func isRetryableProviderDownloadError(_ error, stderr string) bool {
 		strings.Contains(lower, "unexpected file checksum") {
 		return false
 	}
-	if providerServerErrorPattern.MatchString(stderr) {
+	if providerServerErrorPattern.MatchString(stderr) ||
+		providerCDNExpiredPattern.MatchString(stderr) {
 		return true
 	}
 	for _, pattern := range retryableProviderNetworkPatterns {

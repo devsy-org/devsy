@@ -1,5 +1,7 @@
 #:schema https://www.schemastore.org/prek.json
 
+default_install_hook_types = ["pre-commit", "commit-msg"]
+
 [[repos]]
 repo = "https://github.com/pre-commit/pre-commit-hooks"
 rev = "v6.0.0"
@@ -109,16 +111,19 @@ hooks = [
 
 [[repos]]
 repo = "https://github.com/golangci/golangci-lint"
-rev = "v2.13.2"
+rev = "v2.14.0"
 hooks = [
   {
     id = "golangci-lint",
-    language_version = "1.26.9",
+    language_version = "1.27.4",
+    entry = "hack/precommit/golangci-lint-changed.sh",
+    pass_filenames = true,
     args = ["--timeout=10m"]
   },
   {
     id = "golangci-lint-fmt",
-    language_version = "1.26.9"
+    language_version = "1.27.4",
+    pass_filenames = true
   }
 ]
 

@@ -11,7 +11,126 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/command"
 	"gotest.tools/assert"
+	"gotest.tools/assert/cmp"
 )
+
+var lfsPullArgs = []string{"lfs", "pull"}
+
+const (
+	lfsFoldedFixtureValue = "synthetic-lfs-folded-value"
+	lfsDiagnosticDetail   = "public Git LFS detail"
+)
+
+type lfsSplitRunner struct{ err error }
+
+func (r lfsSplitRunner) Run(context.Context, RunOptions) (RunResult, error) {
+	return RunResult{
+		Stdout: []byte("Authorization:\n"),
+		Stderr: []byte(" Bearer " + lfsFoldedFixtureValue + "\n\n" + lfsDiagnosticDetail),
+	}, r.err
+}
+
+func TestLFSFailureMasksFoldedOutputAcrossStreams(t *testing.T) {
+	cause := errors.New("fixture LFS process failure")
+	repo := At(t.TempDir(), WithRunner(lfsSplitRunner{err: cause}))
+	err := repo.lfs(t.Context(), "pull")
+	assert.Assert(t, errors.Is(err, cause))
+	assert.Assert(t, cmp.Contains(err.Error(), lfsDiagnosticDetail))
+	assert.Assert(t, !strings.Contains(err.Error(), lfsFoldedFixtureValue))
+	assert.NilError(t, At(t.TempDir(), WithRunner(lfsSplitRunner{})).lfs(t.Context(), "pull"))
+}
+
+type lfsCommandErrorRunner struct{ cause error }
+
+func (r lfsCommandErrorRunner) Run(context.Context, RunOptions) (RunResult, error) {
+	stderr := "Authorization:\n Bearer " + lfsFoldedFixtureValue + "\n\n" + lfsDiagnosticDetail
+	return RunResult{Stderr: []byte(stderr)}, &CommandError{
+		Args:     lfsPullArgs,
+		ExitCode: 2,
+		Stderr:   stderr,
+		Err:      r.cause,
+	}
+}
+
+func TestLFSFailureMasksStderrCarriedByTheCommandError(t *testing.T) {
+	cause := errors.New("fixture LFS process failure")
+	repo := At(t.TempDir(), WithRunner(lfsCommandErrorRunner{cause: cause}))
+	err := repo.lfs(t.Context(), "pull")
+	assert.Assert(t, errors.Is(err, cause))
+	var commandErr *CommandError
+	assert.Assert(t, errors.As(err, &commandErr))
+	assert.Equal(t, 2, commandErr.ExitCode)
+	assert.Equal(t, 1, strings.Count(err.Error(), lfsDiagnosticDetail))
+	assert.Assert(t, cmp.Contains(err.Error(), lfsDiagnosticDetail))
+	assert.Assert(t, !strings.Contains(err.Error(), lfsFoldedFixtureValue))
+}
+
+type lfsJSONStderrRunner struct {
+	result RunResult
+	err    error
+}
+
+func (r lfsJSONStderrRunner) Run(context.Context, RunOptions) (RunResult, error) {
+	return r.result, r.err
+}
+
+func TestLFSFailureMasksJSONStderrRecordCarriedByTheCommandError(t *testing.T) {
+	const stderr = "{\"Cookie\":\"synthetic-lfs-cookie\"}\npublic lfs tail\n"
+	original := &CommandError{
+		Args:     lfsPullArgs,
+		ExitCode: 23,
+		Stderr:   stderr,
+		Err:      errors.New("exit status 23"),
+	}
+	repo := At(t.TempDir(), WithRunner(lfsJSONStderrRunner{
+		result: RunResult{Stderr: []byte(stderr)},
+		err:    original,
+	}))
+	err := repo.lfs(t.Context(), "pull")
+	assert.Assert(t, !strings.Contains(err.Error(), "synthetic-lfs-cookie"))
+	assert.Assert(t, cmp.Contains(err.Error(), "public lfs tail"))
+	assert.Assert(t, cmp.Contains(err.Error(), "exit status 23"))
+	var commandErr *CommandError
+	assert.Assert(t, errors.As(err, &commandErr))
+	assert.Equal(t, stderr, commandErr.Stderr)
+}
+
+func TestLFSFailureKeepsRunnerStderrThatTheErrorDoesNotCarry(t *testing.T) {
+	repo := At(t.TempDir(), WithRunner(lfsJSONStderrRunner{
+		result: RunResult{Stderr: []byte("public runner detail")},
+		err:    &CommandError{Args: lfsPullArgs, Err: errors.New("fixture")},
+	}))
+	err := repo.lfs(t.Context(), "pull")
+	assert.Assert(t, cmp.Contains(err.Error(), "public runner detail"))
+	assert.Assert(t, cmp.Contains(err.Error(), "fixture"))
+}
+
+func TestLFSFailureStartsStderrJSONOnItsOwnLine(t *testing.T) {
+	const stderr = "{\"Cookie\": \"synthetic-lfs-boundary-cookie\"}\npublic lfs tail\n"
+	for _, stdout := range []string{"progress 50%", "progress 50%\n"} {
+		err := lfsFailure(
+			RunResult{Stdout: []byte(stdout), Stderr: []byte(stderr)},
+			errors.New("exit status 2"),
+			nil,
+		)
+		assert.Assert(t, !strings.Contains(err.Error(), "synthetic-lfs-boundary-cookie"))
+		assert.Assert(t, cmp.Contains(err.Error(), "public lfs tail"))
+		assert.Assert(t, cmp.Contains(err.Error(), "progress 50%"))
+	}
+}
+
+func TestLFSFailureKeepsStderrOnlyTheCommandErrorCarries(t *testing.T) {
+	err := lfsFailure(
+		RunResult{},
+		&CommandError{
+			Args:   lfsPullArgs,
+			Stderr: "public carried detail",
+			Err:    errors.New("fixture"),
+		},
+		nil,
+	)
+	assert.Assert(t, cmp.Contains(err.Error(), "public carried detail"))
+}
 
 func TestLFSModeResolution(t *testing.T) {
 	cases := []struct {
@@ -219,7 +338,7 @@ func TestRepoUsesLFSSkipsGitDir(t *testing.T) {
 	// A .gitattributes inside .git must not trigger detection.
 	if err := os.WriteFile(
 		filepath.Join(gitDir, gitAttributesFile),
-		[]byte("x filter=lfs\n"),
+		[]byte(lfsTrackedAttributes),
 		0o600,
 	); err != nil {
 		t.Fatal(err)
@@ -255,6 +374,85 @@ func TestRepoUsesLFSRespectsMaxDepth(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got := repoUsesLFS(dir); got != tc.expected {
+				t.Errorf("repoUsesLFS = %v, want %v", got, tc.expected)
+			}
+		})
+	}
+}
+
+// lfsTrackedAttributes is a .gitattributes body that declares an LFS filter.
+const lfsTrackedAttributes = "x filter=lfs\n"
+
+func writeLFSTree(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for rel, content := range files {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestRepoUsesLFSIgnoresAnUnreadableGitattributesAndKeepsWalking(t *testing.T) {
+	dir := writeLFSTree(t, map[string]string{
+		"b/" + gitAttributesFile: lfsTrackedAttributes,
+	})
+	linkDanglingGitattributes(t, dir, "a")
+
+	if !repoUsesLFS(dir) {
+		t.Error("an unreadable .gitattributes must not stop the walk or hide a later match")
+	}
+}
+
+func TestRepoUsesLFSDoesNotCountAnUnreadableGitattributesAsAMatch(t *testing.T) {
+	dir := t.TempDir()
+	linkDanglingGitattributes(t, dir, "a")
+
+	if repoUsesLFS(dir) {
+		t.Error("an unreadable .gitattributes declares no LFS filter")
+	}
+}
+
+// linkDanglingGitattributes adds a .gitattributes under sub that fails to read,
+// even when running as root.
+func linkDanglingGitattributes(t *testing.T, dir, sub string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, sub), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, sub, gitAttributesFile)
+	if err := os.Symlink(filepath.Join(dir, "missing"), link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+}
+
+func TestRepoUsesLFSDescendsIntoADirectoryNamedGitattributes(t *testing.T) {
+	cases := []struct {
+		name     string
+		files    map[string]string
+		expected bool
+	}{
+		{
+			name:     "directory without lfs",
+			files:    map[string]string{gitAttributesFile + "/notes.txt": lfsTrackedAttributes},
+			expected: false,
+		},
+		{
+			name: "walk still descends into it",
+			files: map[string]string{
+				gitAttributesFile + "/" + gitAttributesFile: lfsTrackedAttributes,
+			},
+			expected: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := repoUsesLFS(writeLFSTree(t, tc.files)); got != tc.expected {
 				t.Errorf("repoUsesLFS = %v, want %v", got, tc.expected)
 			}
 		})

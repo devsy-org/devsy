@@ -65,19 +65,26 @@ func (d *Detector) parseOSRelease(r io.Reader) *Distro {
 	distro := &Distro{}
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
-		line := scanner.Text()
-		if after, ok := strings.CutPrefix(line, "ID="); ok {
-			distro.ID = strings.Trim(after, "\"")
-		} else if after, ok := strings.CutPrefix(line, "VERSION_CODENAME="); ok {
-			distro.Version = strings.Trim(after, "\"")
-		} else if strings.HasPrefix(line, "VERSION_ID=") && distro.Version == "" {
-			distro.Version = strings.Trim(strings.TrimPrefix(line, "VERSION_ID="), "\"")
-		}
+		applyOSReleaseLine(distro, scanner.Text())
 	}
 	if err := scanner.Err(); err != nil {
 		return &Distro{}
 	}
 	return distro
+}
+
+func applyOSReleaseLine(distro *Distro, line string) {
+	if after, ok := strings.CutPrefix(line, "ID="); ok {
+		distro.ID = strings.Trim(after, "\"")
+		return
+	}
+	if after, ok := strings.CutPrefix(line, "VERSION_CODENAME="); ok {
+		distro.Version = strings.Trim(after, "\"")
+		return
+	}
+	if after, ok := strings.CutPrefix(line, "VERSION_ID="); ok && distro.Version == "" {
+		distro.Version = strings.Trim(after, "\"")
+	}
 }
 
 func (d *Detector) checkDebianFork(distro *Distro) *Distro {

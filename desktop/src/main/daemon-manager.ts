@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process"
 import { DaemonClient } from "./daemon-client.js"
+import { withTelemetryOptOut } from "./telemetry-env.js"
 
 const HEALTH_INTERVAL = 30_000
 const SPAWN_RETRY_DELAY = 2000
@@ -58,7 +59,11 @@ export class DaemonManager {
     const child = spawn(
       this.binaryPath,
       [...this.prefixArgs, "internal", "daemon-local"],
-      { detached: true, stdio: "ignore" },
+      {
+        detached: true,
+        stdio: "ignore",
+        env: withTelemetryOptOut(process.env),
+      },
     )
     child.unref()
   }

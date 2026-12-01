@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/devsy-org/devsy/pkg/pool/netcheck"
 )
 
 const (
@@ -44,47 +46,42 @@ var (
 	metadataNames    = []string{"metadata.goog"}
 )
 
-// reservedPrefixes are never reachable through an allow rule: loopback,
-// link-local, cloud metadata, multicast, reserved space, and IPv6 forms that
-// embed an IPv4 address and would otherwise slip past the IPv4 entries.
-var reservedPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("127.0.0.0/8"),
-	netip.MustParsePrefix("169.254.0.0/16"),
-	netip.MustParsePrefix("100.100.100.200/32"),
-	netip.MustParsePrefix("168.63.129.16/32"),
-	netip.MustParsePrefix("192.0.0.192/32"),
-	netip.MustParsePrefix("224.0.0.0/4"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("::/96"),
-	netip.MustParsePrefix("::ffff:0:0/96"),
-	netip.MustParsePrefix("::ffff:0:0:0/96"),
-	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("64:ff9b:1::/48"),
-	netip.MustParsePrefix("2001::/32"),
-	netip.MustParsePrefix("2002::/16"),
-	netip.MustParsePrefix("ff00::/8"),
-	netip.MustParsePrefix("fe80::/10"),
-	netip.MustParsePrefix("fd00:ec2::/32"),
-}
-
 // HostMatches reports whether host matches an allow rule host pattern.
 // Patterns are lowercase and must be valid allow patterns. A leading "*."
 // matches subdomains at any depth, but not the bare domain. Hosts that are not
 // valid DNS names never match.
 func HostMatches(pattern, host string) bool {
-	// Unicode lowercasing maps some non-ASCII runes, such as U+0130, to ASCII.
-	if checkHostPattern(pattern) != "" || !isASCII(host) {
+	if !ValidHostPattern(pattern) {
 		return false
 	}
-	host = strings.ToLower(strings.TrimSuffix(host, "."))
-	if checkHostName(host) != "" {
+	host, ok := NormalizeHost(host)
+	if !ok {
 		return false
 	}
 	if base, ok := strings.CutPrefix(pattern, "*."); ok {
 		return strings.HasSuffix(host, "."+base)
 	}
 	return host == pattern
+}
+
+// ValidHostPattern reports whether pattern is a valid allow rule host.
+func ValidHostPattern(pattern string) bool {
+	return checkHostPattern(pattern) == ""
+}
+
+// NormalizeHost returns host in lowercase with at most one trailing dot
+// removed. It refuses anything that is not an ASCII DNS name an allow rule
+// could name: IP addresses, empty labels, internal and metadata names.
+func NormalizeHost(host string) (string, bool) {
+	// Unicode lowercasing maps some non-ASCII runes, such as U+0130, to ASCII.
+	if !isASCII(host) {
+		return "", false
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if checkHostName(host) != "" {
+		return "", false
+	}
+	return host, true
 }
 
 func isASCII(s string) bool {
@@ -105,6 +102,15 @@ func (s *Spec) applyEgressDefaults() {
 			s.Egress.Allow[i].Ports = []int{defaultHTTPSPort}
 		}
 	}
+}
+
+// ValidateEgress checks an egress policy with the rules pool.yaml follows and
+// returns every problem found. It does not fill defaults, so an allow rule
+// with no ports is accepted and means port 443.
+func ValidateEgress(e Egress) error {
+	var errs fieldErrors
+	(&Spec{Egress: e}).validateEgress(&errs)
+	return errs.join(nil)
 }
 
 func (s *Spec) validateEgress(errs *fieldErrors) {
@@ -203,6 +209,14 @@ func checkLabels(labels []string) string {
 	return ""
 }
 
+// PrefixTooWide reports whether a cidr rule is wider than config accepts.
+func PrefixTooWide(prefix netip.Prefix) bool {
+	if prefix.Addr().Is4() {
+		return prefix.Bits() < minIPv4PrefixBits
+	}
+	return prefix.Bits() < minIPv6PrefixBits
+}
+
 func checkCIDR(value string) string {
 	prefix, err := netip.ParsePrefix(value)
 	if err != nil {
@@ -211,19 +225,13 @@ func checkCIDR(value string) string {
 	if prefix != prefix.Masked() {
 		return "must be canonical, with no address bits set past the prefix length"
 	}
-	minBits := minIPv6PrefixBits
-	if prefix.Addr().Is4() {
-		minBits = minIPv4PrefixBits
-	}
-	if prefix.Bits() < minBits {
+	if PrefixTooWide(prefix) {
 		return fmt.Sprintf("must be /%d or narrower for IPv4 and /%d or narrower for IPv6",
 			minIPv4PrefixBits, minIPv6PrefixBits)
 	}
-	for _, reserved := range reservedPrefixes {
-		if prefix.Overlaps(reserved) {
-			return "overlaps reserved range " + reserved.String() +
-				" (loopback, link-local, metadata, multicast, reserved or IPv4 embedded in IPv6)"
-		}
+	if reserved, overlaps := netcheck.OverlapsNeverAllowed(prefix); overlaps {
+		return "overlaps reserved range " + reserved.String() +
+			" (loopback, link-local, metadata, multicast, reserved or IPv4 embedded in IPv6)"
 	}
 	return ""
 }

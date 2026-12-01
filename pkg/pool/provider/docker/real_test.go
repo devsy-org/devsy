@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"slices"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -12,9 +12,13 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
+	"github.com/devsy-org/devsy/pkg/pool/session"
+	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/suite"
 )
 
 const (
+	neverStarted  = "0001-01-01T00:00:00Z"
 	realDockerEnv = "DEVSY_POOL_DOCKER"
 	// Docker hands out a few dozen network subnets, so the list spec seeds
 	// fewer objects than it does against a simulated backend.
@@ -22,29 +26,15 @@ const (
 )
 
 // TestContractAgainstRealDocker runs the provider contract on a Docker
-// daemon. It creates and removes objects labelled for pools a, a-b, ab and b,
-// so it refuses to start when any pool-labelled object already exists and
-// fails when any is left behind.
+// daemon. It refuses to start when pool-labelled objects exist.
 func TestContractAgainstRealDocker(t *testing.T) {
-	if os.Getenv(realDockerEnv) != "1" {
-		t.Skip("set " + realDockerEnv + "=1 to run against a Docker daemon")
-	}
-	h := &realDocker{}
-	h.pull(t)
-	h.requireClean(t)
-	t.Cleanup(func() {
-		h.purge(t)
-		h.requireClean(t)
-		if h.removed == 0 {
-			t.Error("the suite created no object, so it proved nothing")
-		}
-	})
+	h := newRealDocker(t)
 	providertest.RunContract(t, providertest.Harness{
 		MaxSeeded: realSeeded,
 		New: func(t *testing.T) provider.Provider {
-			hook := &onceRunner{}
+			hook := &onceRunner{h: h}
 			t.Cleanup(func() { h.purge(t) })
-			return &realProvider{Provider: New(hook), hook: hook}
+			return &realProvider{Provider: newLocked(hook), hook: hook}
 		},
 		Seed: func(t *testing.T, _ provider.Provider, r provider.Resource) { h.seed(t, r) },
 		OnNextCall: func(_ *testing.T, p provider.Provider, fn func()) {
@@ -53,7 +43,100 @@ func TestContractAgainstRealDocker(t *testing.T) {
 		Inventory: func(t *testing.T, _ provider.Provider) []provider.Resource {
 			return h.inventory(t)
 		},
+		Workspace: func(t *testing.T, _ provider.Provider, _, id string) providertest.WorkspaceState {
+			return h.workspaceState(t, id)
+		},
 	})
+}
+
+// TestRepeatStartLeavesARunningContainerAloneOnRealDocker covers what the
+// contract cannot, because a bare image exits at once: Docker's start of a
+// container that already runs keeps the same start time.
+func TestRepeatStartLeavesARunningContainerAloneOnRealDocker(t *testing.T) {
+	h := newRealDocker(t)
+	pool := realPool(t)
+	id, err := session.NewID(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.must(t, nounContainer, verbCreate, "--name", resourcePrefix+id+"-workspace",
+		"--label", provider.LabelPool+"="+pool, "--label", provider.LabelSession+"="+id,
+		"--network", "none", "--", providertest.Image, "sleep", "300")
+	p := newLocked(&onceRunner{h: h})
+	if err := p.Start(t.Context(), pool, id, testStartOptions); err != nil {
+		t.Fatal(err)
+	}
+	first := h.workspaceState(t, id)
+	if !first.Running {
+		t.Fatal("container is not running after Start")
+	}
+	if err := p.Start(t.Context(), pool, id, testStartOptions); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.workspaceState(t, id); got != first {
+		t.Fatalf("a repeat Start changed the container: %+v then %+v", first, got)
+	}
+}
+
+// TestStartRunsTheWorkspaceOnRealDocker checks what the contract cannot see:
+// the container has run after Start, and not before.
+func TestStartRunsTheWorkspaceOnRealDocker(t *testing.T) {
+	h := newRealDocker(t)
+	p := newLocked(&onceRunner{h: h})
+	pool := realPool(t)
+	id, err := session.NewID(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := provider.Spec{Pool: pool, Session: id, Image: providertest.Image}
+	if err := p.Spawn(t.Context(), spec); err != nil {
+		t.Fatal(err)
+	}
+	name := resourcePrefix + id + "-workspace"
+	if got := h.startedAt(t, name); got != neverStarted {
+		t.Fatalf("container started by Spawn: %s", got)
+	}
+	for range 2 {
+		if err := p.Start(t.Context(), pool, id, testStartOptions); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := h.startedAt(t, name); got == neverStarted {
+		t.Fatal("container did not start")
+	}
+}
+
+// newRealDocker prepares the daemon and registers the check that the suite
+// left nothing behind.
+func newRealDocker(t *testing.T) *realDocker {
+	t.Helper()
+	if os.Getenv(realDockerEnv) != "1" {
+		t.Skip("set " + realDockerEnv + "=1 to run against a Docker daemon")
+	}
+	h := &realDocker{owned: map[string]bool{}}
+	h.requireClean(t)
+	h.pull(t)
+	t.Cleanup(func() {
+		h.purge(t)
+		h.requireClean(t)
+		if len(h.owned) == 0 {
+			t.Error("the suite created no object, so it proved nothing")
+		}
+	})
+	return h
+}
+
+func (h *realDocker) startedAt(t *testing.T, name string) string {
+	t.Helper()
+	return h.must(t, nounContainer, verbInspect, flagFormat, "{{.State.StartedAt}}", "--", name)
+}
+
+func (h *realDocker) workspaceState(t *testing.T, id string) providertest.WorkspaceState {
+	t.Helper()
+	out := h.must(t, nounContainer, verbInspect, flagFormat,
+		"{{.State.Running}} {{.State.StartedAt}}", "--", resourcePrefix+id+"-workspace")
+	running, began, _ := strings.Cut(out, " ")
+	return providertest.WorkspaceState{Running: running == "true", Began: began}
 }
 
 type realProvider struct {
@@ -64,11 +147,34 @@ type realProvider struct {
 // onceRunner runs a function before the next docker command, which is how the
 // contract cancels an operation from inside it.
 type onceRunner struct {
+	h  *realDocker
 	mu sync.Mutex
 	fn func()
 }
 
 func (r *onceRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
+	r.beforeCall()
+	out, err := CLI{}.Run(ctx, args...)
+	r.h.trackCreate(args, string(out), err)
+	return out, err
+}
+
+func (r *onceRunner) RunStream(
+	ctx context.Context, id string, req StreamRequest,
+) (provider.ExecResult, error) {
+	r.beforeCall()
+	return CLI{}.RunStream(ctx, id, req)
+}
+
+func (r *onceRunner) RunProbe(
+	ctx context.Context,
+	id string,
+	req StreamRequest,
+) (provider.ExecResult, error) {
+	return CLI{}.RunProbe(ctx, id, req)
+}
+
+func (r *onceRunner) beforeCall() {
 	r.mu.Lock()
 	fn := r.fn
 	r.fn = nil
@@ -76,7 +182,6 @@ func (r *onceRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	if fn != nil {
 		fn()
 	}
-	return CLI{}.Run(ctx, args...)
 }
 
 func (r *onceRunner) set(fn func()) {
@@ -87,9 +192,8 @@ func (r *onceRunner) set(fn func()) {
 
 // realDocker drives the daemon directly, without the provider under test.
 type realDocker struct {
-	mu      sync.Mutex
-	seeded  []string
-	removed int
+	mu    sync.Mutex
+	owned map[string]bool
 }
 
 func (h *realDocker) run(t *testing.T, timeout time.Duration, args ...string) (string, error) {
@@ -103,6 +207,7 @@ func (h *realDocker) run(t *testing.T, timeout time.Duration, args ...string) (s
 func (h *realDocker) must(t *testing.T, args ...string) string {
 	t.Helper()
 	out, err := h.run(t, time.Minute, args...)
+	h.trackCreate(args, out, err)
 	if err != nil {
 		t.Fatalf("docker %s: %v", strings.Join(args[:2], " "), err)
 	}
@@ -119,25 +224,38 @@ func (h *realDocker) pull(t *testing.T) {
 	}
 }
 
+func (h *realDocker) trackCreate(args []string, out string, err error) {
+	if err != nil || len(args) < 2 || args[1] != verbCreate {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.owned[strings.TrimSpace(out)] = true
+}
+
+func (h *realDocker) owns(id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.owned[id]
+}
+
 func poolLabelled(r provider.Resource) bool {
 	_, pool := r.Labels[provider.LabelPool]
 	_, session := r.Labels[provider.LabelSession]
-	return pool || session
+	_, shared := r.Labels[provider.LabelShared]
+	return pool || session || shared
 }
 
 func (h *realDocker) requireClean(t *testing.T) {
 	t.Helper()
-	h.mu.Lock()
-	seeded := len(h.seeded)
-	h.mu.Unlock()
 	var left []string
 	for _, r := range h.inventory(t) {
-		if poolLabelled(r) {
+		if poolLabelled(r) || strings.Contains(r.Name, "p5a-test") {
 			left = append(left, r.Kind+" "+r.Name)
 		}
 	}
-	if len(left) > 0 || seeded > 0 {
-		t.Fatalf("pool-labelled objects exist (%d seeded): %v", seeded, left)
+	if len(left) > 0 {
+		t.Fatalf("pool test or pool-labelled objects exist: %v", left)
 	}
 }
 
@@ -150,15 +268,6 @@ var inventoryKinds = []inventoryKind{
 	{kindWorkspace, nounContainer, true},
 	{kindNetwork, kindNetwork, false},
 }
-
-type inspectedObject struct {
-	ID     string
-	Name   string
-	Labels map[string]string
-	Config containerConfig
-}
-
-type containerConfig struct{ Labels map[string]string }
 
 func (h *realDocker) inventory(t *testing.T) []provider.Resource {
 	t.Helper()
@@ -176,23 +285,40 @@ func (h *realDocker) inventory(t *testing.T) []provider.Resource {
 			t,
 			append([]string{k.noun, "inspect", flagFormat, "{{json .}}", "--"}, ids...)...)
 		for line := range strings.SplitSeq(raw, "\n") {
-			var in inspectedObject
-			if err := json.Unmarshal([]byte(line), &in); err != nil {
-				t.Fatalf("decode %s: %v", k.noun, err)
-			}
-			labels := in.Labels
-			if k.kind == kindWorkspace {
-				labels = in.Config.Labels
-			}
-			if labels == nil {
-				labels = map[string]string{}
-			}
-			out = append(out, provider.Resource{
-				Kind: k.kind, Name: strings.TrimPrefix(in.Name, "/"), UID: in.ID, Labels: labels,
-			})
+			out = append(out, realResource(t, k, line))
 		}
 	}
 	return out
+}
+
+func realResource(t *testing.T, k inventoryKind, line string) provider.Resource {
+	t.Helper()
+	var in inspected
+	if err := json.Unmarshal([]byte(line), &in); err != nil {
+		t.Fatalf("decode %s: %v", k.noun, err)
+	}
+	resourceKind, labels := k.kind, in.Labels
+	if k.noun == nounContainer {
+		labels = in.Config.Labels
+		if labels[provider.LabelRole] == provider.RoleSidecar {
+			resourceKind = kindSidecar
+		}
+	}
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	return provider.Resource{
+		Kind: resourceKind, Name: strings.TrimPrefix(in.Name, "/"), UID: in.ID, Labels: labels,
+	}
+}
+
+func realPool(t *testing.T) string {
+	t.Helper()
+	id, err := session.NewID("p5a-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimPrefix(id, "p-")
 }
 
 // seed replaces any object of that kind and name with one carrying exactly
@@ -200,25 +326,46 @@ func (h *realDocker) inventory(t *testing.T) []provider.Resource {
 func (h *realDocker) seed(t *testing.T, r provider.Resource) {
 	t.Helper()
 	noun := nounContainer
-	remove := []string{"rm", flagForce, flagVolumes, "--", r.Name}
-	create, operand := []string{"create", "--name", r.Name}, providertest.Image
+	create, operand := []string{
+		verbCreate,
+		"--name",
+		r.Name,
+		"--network",
+		"none",
+	}, providertest.Image
 	if r.Kind == kindNetwork {
-		noun, remove = kindNetwork, []string{"rm", "--", r.Name}
-		create, operand = []string{"create"}, r.Name
+		noun = kindNetwork
+		create, operand = []string{verbCreate}, r.Name
 	}
-	_, _ = h.run(t, time.Minute, append([]string{noun}, remove...)...)
+	h.removeSeedTarget(t, r, noun)
 	args := append([]string{noun}, create...)
 	for k, v := range r.Labels {
 		args = append(args, "--label", k+"="+v)
 	}
-	id := h.must(t, append(args, "--", operand)...)
-	h.mu.Lock()
-	h.seeded = append(h.seeded, noun+" "+id)
-	h.mu.Unlock()
+	h.must(t, append(args, "--", operand)...)
 }
 
-// purge removes every pool-labelled object and every seeded one, containers
-// first.
+func (h *realDocker) removeSeedTarget(t *testing.T, target provider.Resource, noun string) {
+	t.Helper()
+	for _, r := range h.inventory(t) {
+		if r.Name != target.Name || (r.Kind == kindNetwork) != (noun == kindNetwork) {
+			continue
+		}
+		if !h.owns(r.UID) {
+			t.Fatalf("refusing to replace existing %s %s", noun, r.Name)
+		}
+		h.must(t, removeRealArgs(noun, []string{r.UID})...)
+	}
+}
+
+func removeRealArgs(noun string, ids []string) []string {
+	args := []string{noun, "rm"}
+	if noun == nounContainer {
+		args = append(args, flagForce, flagVolumes)
+	}
+	return append(append(args, "--"), ids...)
+}
+
 func (h *realDocker) purge(t *testing.T) {
 	t.Helper()
 	ids := h.purgeTargets(t)
@@ -226,19 +373,9 @@ func (h *realDocker) purge(t *testing.T) {
 		if len(ids[noun]) == 0 {
 			continue
 		}
-		args := []string{noun, "rm"}
-		if noun == nounContainer {
-			args = append(args, flagForce, flagVolumes)
-		}
-		if _, err := h.run(
-			t,
-			time.Minute,
-			append(append(args, "--"), ids[noun]...)...); err != nil {
+		if _, err := h.run(t, time.Minute, removeRealArgs(noun, ids[noun])...); err != nil {
 			t.Errorf("remove %ss: %v", noun, err)
 		}
-		h.mu.Lock()
-		h.removed += len(ids[noun])
-		h.mu.Unlock()
 	}
 }
 
@@ -246,22 +383,222 @@ func (h *realDocker) purgeTargets(t *testing.T) map[string][]string {
 	t.Helper()
 	ids := map[string][]string{}
 	for _, r := range h.inventory(t) {
-		if poolLabelled(r) {
-			noun := nounContainer
-			if r.Kind == kindNetwork {
-				noun = kindNetwork
+		if !h.owns(r.UID) {
+			continue
+		}
+		noun := nounContainer
+		if r.Kind == kindNetwork {
+			noun = kindNetwork
+			if _, shared := r.Labels[provider.LabelShared]; shared {
+				t.Errorf("test leaked shared network %s", r.Name)
 			}
-			ids[noun] = append(ids[noun], r.UID)
 		}
+		ids[noun] = append(ids[noun], r.UID)
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, s := range h.seeded {
-		noun, id, _ := strings.Cut(s, " ")
-		if !slices.Contains(ids[noun], id) {
-			ids[noun] = append(ids[noun], id)
-		}
-	}
-	h.seeded = nil
 	return ids
+}
+
+type RealBridgeSuite struct {
+	suite.Suite
+	h    *realDocker
+	p    *Provider
+	pool string
+}
+
+func TestRealBridgeSuite(t *testing.T) { suite.Run(t, new(RealBridgeSuite)) }
+
+func (s *RealBridgeSuite) SetupTest() {
+	s.h = newRealDocker(s.T())
+	s.p = newLocked(&onceRunner{h: s.h})
+	s.pool = realPool(s.T())
+}
+
+func (s *RealBridgeSuite) TestEnsureCreatesAndReusesAnIsolatedOutboundBridge() {
+	ctx := s.T().Context()
+	first := s.ensure()
+	s.Require().
+		NoError(first.checkBridge(s.pool), "the bridge the provider creates passes its own check")
+	s.Equal(map[string]string{optICC: iccDisabled}, first.Options)
+	s.Equal(driverNet, first.Driver)
+	s.False(first.Internal)
+	s.False(first.IPv6)
+	s.Equal(iccDisabled, first.Options[optICC])
+	s.Equal(map[string]string{
+		provider.LabelShared: s.pool,
+		provider.LabelRoot:   testRootFor(s.pool),
+	}, first.Labels)
+	second := s.ensure()
+	s.Equal(first.ID, second.ID)
+	list, err := s.p.List(ctx, s.pool)
+	s.Require().NoError(err)
+	s.Empty(list)
+	s.Require().NoError(s.p.releaseBridge(ctx, s.pool))
+	s.bridgeIsGone()
+}
+
+func (s *RealBridgeSuite) TestEnsureAndReleaseRefuseAnUnlabelledSquatter() {
+	id := s.h.must(
+		s.T(),
+		kindNetwork,
+		verbCreate,
+		"--opt",
+		optICC+"="+iccDisabled,
+		"--",
+		bridgeName(s.pool),
+	)
+	s.refusesUnchanged(id)
+	s.h.must(s.T(), kindNetwork, "rm", "--", id)
+}
+
+func (s *RealBridgeSuite) TestEnsureAndReleaseRefuseWrongBridgeOptions() {
+	id := s.h.must(s.T(), kindNetwork, verbCreate, "--opt", optICC+"=true",
+		"--label", provider.LabelShared+"="+s.pool,
+		"--label", provider.LabelRoot+"="+testRootFor(s.pool), "--", bridgeName(s.pool))
+	s.refusesUnchanged(id)
+	s.h.must(s.T(), kindNetwork, "rm", "--", id)
+}
+
+func (s *RealBridgeSuite) TestReleaseKeepsABridgeWithAnActiveEndpoint() {
+	ctx := s.T().Context()
+	n := s.ensure()
+	id := s.h.must(s.T(), nounContainer, verbCreate, "--name", s.pool+"-endpoint",
+		"--network", n.ID, "--", testImage, "sleep", "300")
+	s.h.must(s.T(), nounContainer, verbStart, "--", id)
+	s.Require().ErrorIs(s.p.releaseBridge(ctx, s.pool), provider.ErrSharedInUse)
+	s.Require().NoError(s.p.ReleaseShared(ctx, s.pool))
+	s.Equal(n.ID, s.inspect().ID)
+	s.h.must(s.T(), removeRealArgs(nounContainer, []string{id})...)
+	s.Require().NoError(s.p.releaseBridge(ctx, s.pool))
+	s.bridgeIsGone()
+}
+
+func (s *RealBridgeSuite) TestReclaimKeepsTheBridgeUntilTheLastSessionContainerIsRemoved() {
+	ctx := s.T().Context()
+	n := s.ensure()
+	first, last := s.sessionID(), s.sessionID()
+	s.Require().
+		NoError(s.p.Spawn(ctx, provider.Spec{Pool: s.pool, Session: first, Image: testImage}))
+	s.h.seed(s.T(), provider.Resource{
+		Kind: kindSidecar, Name: s.pool + "-sidecar",
+		Labels: map[string]string{
+			provider.LabelPool:    s.pool,
+			provider.LabelSession: last,
+			provider.LabelRole:    provider.RoleSidecar,
+		},
+	})
+	s.Require().NoError(s.p.Reclaim(ctx, s.pool, first))
+	s.Equal(n.ID, s.inspect().ID)
+	s.Require().NoError(s.p.Reclaim(ctx, s.pool, last))
+	s.bridgeIsGone()
+}
+
+func (s *RealBridgeSuite) TestReleaseSharedRemovesABridgeWithoutSessions() {
+	s.ensure()
+	s.Require().NoError(s.p.ReleaseShared(s.T().Context(), s.pool))
+	s.bridgeIsGone()
+}
+
+func (s *RealBridgeSuite) TestSharedFileLockProtectsEnsureThroughEndpointStart() {
+	t := s.T()
+	dir := filepath.Join(t.TempDir(), "locks")
+	a := newLocked(&onceRunner{h: s.h}, WithLockDir(dir))
+	hook := &onceRunner{h: s.h}
+	b := newLocked(hook, WithLockDir(dir))
+	for range 5 {
+		s.requireFileLockIteration(a, b, hook)
+	}
+}
+
+func (s *RealBridgeSuite) requireFileLockIteration(a, b *Provider, hook *onceRunner) {
+	s.T().Helper()
+	t, ctx := s.T(), s.T().Context()
+	done := make(chan error, 1)
+	var id, bridgeID string
+	err := a.withBridge(ctx, s.pool, func(bridge netInfo) error {
+		assertRealReleaseWaits(t, b, hook, s.pool)
+		started := make(chan struct{})
+		go func() {
+			close(started)
+			done <- b.ReleaseShared(ctx, s.pool)
+		}()
+		<-started
+		bridgeID = bridge.ID
+		id = s.h.must(t, nounContainer, verbCreate, "--name", s.pool+"-endpoint",
+			"--network", bridge.ID, flagPullNever, "--", testImage, "sleep", "300")
+		s.h.must(t, nounContainer, verbStart, "--", id)
+		return nil
+	})
+	s.Require().NoError(err)
+	s.Require().NoError(<-done)
+	s.Equal(bridgeID, s.inspect().ID)
+	s.h.must(t, removeRealArgs(nounContainer, []string{id})...)
+	s.Require().NoError(b.ReleaseShared(ctx, s.pool))
+	s.bridgeIsGone()
+}
+
+func assertRealReleaseWaits(t *testing.T, p *Provider, hook *onceRunner, pool string) {
+	t.Helper()
+	wait, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	called := false
+	hook.set(func() {
+		called = true
+		cancel()
+	})
+	defer hook.set(nil)
+	err := p.ReleaseShared(wait, pool)
+	require.False(t, called, "a second provider reached Docker before the file lock was released")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func (s *RealBridgeSuite) sessionID() string {
+	s.T().Helper()
+	id, err := session.NewID(s.pool)
+	s.Require().NoError(err)
+	return id
+}
+
+func (s *RealBridgeSuite) ensure() netInfo {
+	s.T().Helper()
+	got, err := s.p.ensureBridge(s.T().Context(), s.pool)
+	s.Require().NoError(err)
+	n := s.inspect()
+	sub, err := n.subnet()
+	s.Require().NoError(err)
+	s.Equal(sub, got)
+	return n
+}
+
+func (s *RealBridgeSuite) inspect() netInfo {
+	s.T().Helper()
+	raw := s.h.must(
+		s.T(),
+		kindNetwork,
+		verbInspect,
+		flagFormat,
+		"{{json .}}",
+		"--",
+		bridgeName(s.pool),
+	)
+	n, err := parseNetwork([]byte(raw))
+	s.Require().NoError(err)
+	return n
+}
+
+func (s *RealBridgeSuite) bridgeIsGone() {
+	s.T().Helper()
+	s.Empty(
+		s.h.must(s.T(), kindNetwork, "ls", flagQuiet, "--filter", "name=^"+bridgeName(s.pool)+"$"),
+	)
+}
+
+func (s *RealBridgeSuite) refusesUnchanged(id string) {
+	s.T().Helper()
+	ctx := s.T().Context()
+	before := s.inspect()
+	s.Equal(id, before.ID)
+	_, err := s.p.ensureBridge(ctx, s.pool)
+	s.Require().ErrorContains(err, "refusing outbound bridge")
+	s.Require().ErrorContains(s.p.releaseBridge(ctx, s.pool), "refusing outbound bridge")
+	s.Equal(before, s.inspect())
 }

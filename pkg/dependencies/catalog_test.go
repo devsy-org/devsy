@@ -14,8 +14,9 @@ type catalogSuite struct {
 }
 
 const (
-	testCustom = "custom"
-	testShell  = "shell"
+	testCustom     = "custom"
+	testShell      = "shell"
+	testKubernetes = "kubernetes"
 
 	platLinuxAMD   = "linux/amd64"
 	platLinuxARM   = "linux/arm64"
@@ -210,9 +211,9 @@ func (s *catalogSuite) TestBindingPlatformsMatchTheirSources() {
 		platLinuxAMD, platLinuxARM, platDarwinAMD, platDarwinARM, platWindowsAMD, platWindowsARM,
 	}
 	want := map[string][]string{
-		"docker":       allDesktop,
+		toolDocker:     allDesktop,
 		"podman":       allDesktop,
-		"kubernetes":   allDesktop,
+		testKubernetes: allDesktop,
 		"apple":        {platDarwinARM},
 		"lima":         {platLinuxAMD, platLinuxARM, platDarwinAMD, platDarwinARM},
 		"orbstack":     {platDarwinAMD, platDarwinARM},
@@ -246,8 +247,8 @@ func internalSource(id string) ProviderSource {
 func expectedContracts() map[string]bindingContract {
 	const operations = "create,exec,stop,delete"
 	return map[string]bindingContract{
-		"docker": {
-			internalSource("docker"), "internal_docker", "docker_setup", 0,
+		toolDocker: {
+			internalSource(toolDocker), "internal_docker", "docker_setup", 0,
 			[]string{"docker:container_runtime|" + operations + "|DOCKER_PATH||docker_version|"},
 		},
 		"podman": {
@@ -263,8 +264,8 @@ func expectedContracts() map[string]bindingContract {
 				"apple-container:container_runtime|" + operations + "|CONTAINER_PATH||container_version|",
 			},
 		},
-		"kubernetes": {
-			internalSource("kubernetes"),
+		testKubernetes: {
+			internalSource(testKubernetes),
 			"internal_kubernetes",
 			"kubernetes_configuration",
 			0,
@@ -318,7 +319,7 @@ func (s *catalogSuite) TestKubernetesHasNoExecutableProbeOrKubectlDependency() {
 	match, err := catalog.Match(ProviderContract{
 		Source: ProviderSource{
 			Kind:       SourceInternal,
-			InternalID: "kubernetes",
+			InternalID: testKubernetes,
 		},
 		ExecutionContract: "internal_kubernetes",
 	})

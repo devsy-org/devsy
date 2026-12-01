@@ -281,10 +281,12 @@ var (
 
 // indirectLauncher reports whether path may be a version-manager shim. Dot
 // components hide the real location, so a path containing one counts as a
-// launcher. The match is textual: callers must resolve symlinks and expand
-// Windows 8.3 short names such as PROGRA~1 before asking, or a shim can look
-// direct. Case-insensitive matching on darwin can only add matches, which fails
-// closed.
+// launcher. The match is textual: callers must resolve symlinks before asking,
+// or a shim can look direct. The Windows walk reads the long spelling of a path
+// with an 8.3 short name such as PROGRA~1 from the opened file, and observe asks
+// this check about both spellings. A launcher root that a variable spells with a
+// short name is matched under both of its spellings as well. Case-insensitive
+// matching on darwin can only add matches, which fails closed.
 func (e LookupEnvironment) indirectLauncher(path string) bool {
 	if slices.ContainsFunc(
 		slices.Collect(strings.FieldsFuncSeq(path, e.separatorRune)), dotComponent,
@@ -297,11 +299,15 @@ func (e LookupEnvironment) indirectLauncher(path string) bool {
 
 func (e LookupEnvironment) underLauncherRoot(directory string) bool {
 	for _, launcher := range launcherRoots {
-		root, _ := e.Value(launcher.key)
-		root = strings.TrimRight(root, e.separators())
-		if e.localAbsolute(root) &&
-			e.sameDirectory(directory, root+e.separator()+launcher.child) {
-			return true
+		root := e.launcherRoot(launcher.key)
+		if root == "" {
+			continue
+		}
+		for _, spelling := range []string{root, e.rootAliases[launcher.key]} {
+			if spelling != "" &&
+				e.sameDirectory(directory, spelling+e.separator()+launcher.child) {
+				return true
+			}
 		}
 	}
 	return false
@@ -316,6 +322,33 @@ func (e LookupEnvironment) hasLauncherSuffix(directory string) bool {
 	return slices.ContainsFunc(suffixes, func(suffix string) bool {
 		return strings.HasSuffix(normalized, e.normalizeDirectory(suffix))
 	})
+}
+
+// lexicalKey is the comparison form of a complete path: a normalized directory
+// and a base name folded when the platform ignores case. A path with a dot
+// component keeps its exact text, because ".." can cross a symlink and name a
+// different file than its cleaned form. A Windows verbatim path also keeps its
+// exact text apart from case, because Win32 does not normalize it: it can name a
+// different file than the ordinary spelling, so the two never share a key. A
+// repeated key may list one file twice, which is harmless, but a shared key
+// could hide a distinct file.
+func (e LookupEnvironment) lexicalKey(path string) string {
+	if e.windows && strings.HasPrefix(path, `\\?\`) {
+		return strings.ToLower(path)
+	}
+	if slices.ContainsFunc(
+		slices.Collect(strings.FieldsFuncSeq(path, e.separatorRune)), dotComponent,
+	) {
+		return path
+	}
+	base := path
+	if cut := strings.LastIndexAny(path, e.separators()); cut >= 0 {
+		base = path[cut+1:]
+	}
+	if e.caseInsensitive() {
+		base = strings.ToLower(base)
+	}
+	return e.normalizeDirectory(e.directory(path)) + e.separator() + base
 }
 
 func (e LookupEnvironment) sameDirectory(left, right string) bool {

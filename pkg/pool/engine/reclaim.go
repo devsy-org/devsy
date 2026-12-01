@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -60,15 +61,16 @@ func Due(s session.Session) time.Time {
 type outcome struct {
 	result    string
 	remaining []string
+	closeErr  error
 }
 
 // Reclaim runs one attempt on a reclaiming or orphaned session that is due.
 // It stores the attempt count before touching the provider, then removes the
 // session's resources and trusts a fresh listing, not the removal error, to
 // say what is left. It records session.reclaim before any state change. A
-// session with no resources left becomes deleted. The MaxFailures-th failed
-// attempt makes a reclaiming session orphaned. An attempt that leaves
-// resources returns ErrReclaimIncomplete with the stored session. An attempt
+// session becomes deleted once its resources are gone, even if channel Close
+// reports an error. The MaxFailures-th incomplete attempt makes a reclaiming
+// session orphaned. An incomplete attempt returns ErrReclaimIncomplete. An attempt
 // that is not due returns ErrNotDue with the session as loaded, even when the
 // context is canceled. A context seen canceled before the attempt count is
 // stored changes nothing. One seen canceled after the provider calls keeps the
@@ -84,18 +86,26 @@ func (e *Engine) Reclaim(ctx context.Context, id string) (session.Session, error
 	if err != nil {
 		return cur, err
 	}
+	next, closeErr, err := e.attemptReclaim(ctx, cur)
+	return next, errors.Join(err, closeErr)
+}
+
+func (e *Engine) attemptReclaim(
+	ctx context.Context, cur session.Session,
+) (session.Session, error, error) {
 	if err := ctx.Err(); err != nil {
-		return cur, err
+		return cur, nil, err
 	}
-	cur, err = e.store.CountReclaimAttempt(id)
+	cur, err := e.store.CountReclaimAttempt(cur.ID)
 	if err != nil {
-		return session.Session{}, err
+		return session.Session{}, nil, err
 	}
-	out := e.removeResources(ctx, cur.ID)
+	out, removeErr := e.tryRemoveResources(ctx, cur.ID)
 	if err := ctx.Err(); err != nil {
-		return cur, err
+		return cur, out.closeErr, err
 	}
-	return e.settle(cur, out)
+	cur, err = e.settle(cur, out)
+	return cur, out.closeErr, errors.Join(removeErr, err)
 }
 
 func (e *Engine) dueSession(id string) (session.Session, error) {
@@ -113,8 +123,22 @@ func (e *Engine) dueSession(id string) (session.Session, error) {
 	return cur, nil
 }
 
+func (e *Engine) tryRemoveResources(ctx context.Context, id string) (out outcome, err error) {
+	defer func() {
+		if recover() != nil {
+			out = outcome{result: resultFailed}
+			err = ErrRunPanic
+		}
+	}()
+	return e.removeResources(ctx, id), nil
+}
+
 func (e *Engine) removeResources(ctx context.Context, id string) outcome {
-	_ = e.provider.Reclaim(ctx, e.pool, id)
+	if err := e.provider.Reclaim(ctx, e.pool, id); refusedOwnership(err) {
+		// List hides what the provider refused to touch, so an empty listing
+		// proves nothing here.
+		return outcome{result: resultFailed}
+	}
 	listed, err := e.provider.List(ctx, e.pool)
 	if err != nil {
 		return outcome{result: resultFailed}
@@ -124,10 +148,27 @@ func (e *Engine) removeResources(ctx context.Context, id string) outcome {
 		return outcome{result: resultFailed}
 	}
 	left := owned[id]
-	if len(left) == 0 {
-		return outcome{result: resultDeleted}
+	if len(left) != 0 {
+		return outcome{result: resultPartial, remaining: kindsOf(left)}
 	}
-	return outcome{result: resultPartial, remaining: kindsOf(left)}
+	return outcome{result: resultDeleted, closeErr: e.closeChannel(id)}
+}
+
+func (e *Engine) closeChannel(id string) (err error) {
+	defer recoverRunPanic(&err)
+	ch := e.openChannels[id]
+	if ch == nil {
+		return nil
+	}
+	defer delete(e.openChannels, id)
+	return ch.Close()
+}
+
+func refusedOwnership(err error) bool {
+	return errors.Is(err, provider.ErrPoolRoot) ||
+		errors.Is(err, session.ErrPoolLocked) ||
+		errors.Is(err, provider.ErrOwnershipUnverified) ||
+		errors.Is(err, provider.ErrInvalidSession)
 }
 
 func kindsOf(resources []provider.Resource) []string {
@@ -177,6 +218,9 @@ func reclaimData(s session.Session, out outcome, orphaned bool) map[string]any {
 		attrkey.ReclaimResult:   out.result,
 		attrkey.ReclaimAttempts: s.Attempts,
 		attrkey.ReclaimOrphaned: orphaned,
+	}
+	if out.closeErr != nil {
+		data[attrkey.ReclaimResult] = resultFailed
 	}
 	if len(out.remaining) > 0 {
 		data[attrkey.ReclaimRemaining] = out.remaining

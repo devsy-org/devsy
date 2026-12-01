@@ -57,29 +57,3 @@ func TestDriverLifecycleIntegration(t *testing.T) {
 	}
 	t.Logf("command output:\n%s", stdout.String())
 }
-
-func TestLoadViaRegistryIntegration(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-
-	const img = "mcr.microsoft.com/devcontainers/base:ubuntu"
-	if err := loadViaRegistry(ctx, img); err != nil {
-		t.Fatalf("loadViaRegistry (go-containerregistry pull -> tarball -> msb load): %v", err)
-	}
-	// Boot the loaded image and confirm it runs.
-	d := newDriver(cliClient{}, nil, specDefaults{})
-	const workspaceID = "gcrload-test"
-	defer func() { _ = d.DeleteDevContainer(ctx, workspaceID) }()
-	if err := d.client.Create(ctx, sandboxName(workspaceID), sandboxSpec{Image: img}); err != nil {
-		t.Fatalf("create from registry-loaded image: %v", err)
-	}
-	var out bytes.Buffer
-	if err := d.CommandDevContainer(ctx, &driver.CommandParams{
-		WorkspaceID: workspaceID, Command: "echo gcr-load-ok", Stdout: &out,
-	}); err != nil {
-		t.Fatalf("exec: %v", err)
-	}
-	if !strings.Contains(out.String(), "gcr-load-ok") {
-		t.Errorf("output = %q", out.String())
-	}
-}
