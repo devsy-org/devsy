@@ -4,6 +4,8 @@ package cmdinternal
 
 import (
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"testing"
@@ -50,6 +52,22 @@ func closeOnCleanup(t *testing.T, m map[string]net.Listener) {
 	t.Cleanup(func() { closeAllListeners(m) })
 }
 
+func TestParseInheritedListeners_Valid(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", inheritedLoopbackHost} {
+		t.Run(host, func(t *testing.T) {
+			l := newTestListenerFD(t)
+			label := host + ":" + l.port
+
+			got, err := parseInheritedListeners([]string{l.entryAs(label)})
+			require.NoError(t, err)
+			closeOnCleanup(t, got)
+			require.Len(t, got, 1)
+			require.Equal(t, l.addr, got[label].Addr().String())
+			l.watch.requireClosed(t)
+		})
+	}
+}
+
 func TestParseInheritedListeners_TwoListeners(t *testing.T) {
 	a, b := newTestListenerFD(t), newTestListenerFD(t)
 	labelB := "localhost:" + b.port
@@ -61,45 +79,64 @@ func TestParseInheritedListeners_TwoListeners(t *testing.T) {
 	require.Len(t, got, 2)
 	require.Equal(t, a.addr, got[a.addr].Addr().String())
 	require.Equal(t, b.addr, got[labelB].Addr().String())
-}
-
-func TestParseInheritedListeners_DuplicateHostConsumesBothFDs(t *testing.T) {
-	a, b := newTestListenerFD(t), newTestListenerFD(t)
-
-	got, err := parseInheritedListeners([]string{a.entry(), b.entryAs(a.addr)})
-	require.ErrorContains(t, err, "duplicate --inherit-listener for "+a.addr)
-	require.Nil(t, got)
 	a.watch.requireClosed(t)
 	b.watch.requireClosed(t)
 }
 
-func TestParseInheritedListeners_DuplicateFDFailsAtSecondEntry(t *testing.T) {
-	a := newTestListenerFD(t)
+func TestParseInheritedListeners_DuplicateHostLeavesFDsOpen(t *testing.T) {
+	a, b := newTestListenerFD(t), newTestListenerFD(t)
+	expectFDLeftOpen(t, a.fd)
+	expectFDLeftOpen(t, b.fd)
 
-	got, err := parseInheritedListeners([]string{a.entry(), a.entryAs("localhost:" + a.port)})
-	require.ErrorContains(t, err, "fstat")
+	got, err := parseInheritedListeners([]string{a.entry(), b.entryAs(a.addr)})
+	require.ErrorContains(t, err, "duplicate --inherit-listener for "+a.addr)
 	require.Nil(t, got)
-	a.watch.requireClosed(t)
 }
 
-// The dup made for the first entry takes the lowest free fd number. A later
-// entry naming that number adopts, then closes, the first entry's listener.
-func TestParseInheritedListeners_RecycledNumberIsAdopted(t *testing.T) {
+func TestParseInheritedListeners_DuplicateFDLeavesFDOpen(t *testing.T) {
 	a := newTestListenerFD(t)
+	expectFDLeftOpen(t, a.fd)
+
+	got, err := parseInheritedListeners([]string{a.entry(), a.entryAs("localhost:" + a.port)})
+	require.ErrorContains(t, err, "duplicate fd")
+	require.Nil(t, got)
+}
+
+// A dup takes the lowest free fd number. An entry naming a number that is not
+// open when the parse starts must be refused, not matched to a dup made for an
+// earlier entry.
+func TestParseInheritedListeners_NumberNotOpenAtStartIsRefused(t *testing.T) {
+	a := newTestListenerFD(t)
+	expectFDLeftOpen(t, a.fd)
 	probe := dupFD(t, uintptr(a.fd))
 	require.NoError(t, syscall.Close(probe))
-	labelB := "localhost:" + a.port
 
 	got, err := parseInheritedListeners([]string{
 		a.entry(),
-		labelB + "=" + strconv.Itoa(probe),
+		"localhost:" + a.port + "=" + strconv.Itoa(probe),
 	})
-	require.NoError(t, err)
-	closeOnCleanup(t, got)
-	require.Len(t, got, 2)
+	require.ErrorContains(t, err, "fstat")
+	require.Nil(t, got)
 }
 
-func TestParseInheritedListeners_ConnectedSocketIsAccepted(t *testing.T) {
+func TestParseInheritedListeners_BadLaterEntryLeavesEarlierFDOpen(t *testing.T) {
+	a := newTestListenerFD(t)
+	expectFDLeftOpen(t, a.fd)
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
+	pipeFD := dupFD(t, r.Fd())
+	expectFDLeftOpen(t, pipeFD)
+
+	got, err := parseInheritedListeners([]string{
+		a.entry(),
+		"localhost:1=" + strconv.Itoa(pipeFD),
+	})
+	require.ErrorContains(t, err, "not a socket")
+	require.Nil(t, got)
+}
+
+func TestParseInheritedListeners_ConnectedSocketRefused(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = ln.Close() })
@@ -111,10 +148,55 @@ func TestParseInheritedListeners_ConnectedSocketIsAccepted(t *testing.T) {
 	fd := dupFD(t, f.Fd())
 	require.NoError(t, f.Close())
 	conn := newTestFD(t, fd, c.LocalAddr().String())
+	expectFDLeftOpen(t, conn.fd)
 
 	got, err := parseInheritedListeners([]string{conn.entry()})
+	require.ErrorContains(t, err, "not a listening socket")
+	require.Nil(t, got)
+}
+
+func TestParseInheritedListeners_UnixListenerRefused(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "w2l")
 	require.NoError(t, err)
-	closeOnCleanup(t, got)
-	require.Len(t, got, 1)
-	conn.watch.requireClosed(t)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	ln, err := net.Listen("unix", filepath.Join(dir, "s"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+	f, err := ln.(*net.UnixListener).File()
+	require.NoError(t, err)
+	fd := dupFD(t, f.Fd())
+	require.NoError(t, f.Close())
+	expectFDLeftOpen(t, fd)
+
+	got, err := parseInheritedListeners([]string{"localhost:1=" + strconv.Itoa(fd)})
+	require.ErrorContains(t, err, "not a TCP/IP socket")
+	require.Nil(t, got)
+}
+
+func TestParseInheritedListeners_LabelMismatchLeavesFDOpen(t *testing.T) {
+	cases := map[string]struct {
+		label func(port string) string
+		want  string
+	}{
+		"other port": {func(string) string { return "127.0.0.1:1" }, "does not match the label"},
+		"other address": {
+			func(p string) string { return "127.0.0.2:" + p },
+			"does not match the label",
+		},
+		"host name": {
+			func(p string) string { return "example.test:" + p },
+			"not an IP address or localhost",
+		},
+		"no port": {func(string) string { return inheritedLoopbackHost }, "label is not host:port"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			l := newTestListenerFD(t)
+			expectFDLeftOpen(t, l.fd)
+
+			got, err := parseInheritedListeners([]string{l.entryAs(tc.label(l.port))})
+			require.ErrorContains(t, err, tc.want)
+			require.Nil(t, got)
+		})
+	}
 }

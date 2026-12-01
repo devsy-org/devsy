@@ -87,27 +87,50 @@ func NewBrowserTunnelCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 
 // parseInheritedListeners converts --inherit-listener entries into a map of
 // host:port to net.Listener by wrapping the inherited file descriptors.
+//
+// Validate all entries before taking ownership of any inherited fd.
 func parseInheritedListeners(entries []string) (map[string]net.Listener, error) {
 	if len(entries) == 0 {
 		return nil, nil
 	}
-	out := make(map[string]net.Listener, len(entries))
+	specs, err := parseInheritedEntries(entries)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range specs {
+		if err := requireInheritedListener(s.fd, s.hostAddr); err != nil {
+			return nil, fmt.Errorf("inherited fd %d for %s: %w", s.fd, s.hostAddr, err)
+		}
+	}
+	return wrapInheritedListeners(specs)
+}
+
+// inheritedEntry is one parsed --inherit-listener value.
+type inheritedEntry struct {
+	hostAddr string
+	fd       int
+}
+
+func parseInheritedEntries(entries []string) ([]inheritedEntry, error) {
+	specs := make([]inheritedEntry, 0, len(entries))
+	hosts := make(map[string]struct{}, len(entries))
+	fds := make(map[int]struct{}, len(entries))
 	for _, entry := range entries {
-		hostAddr, l, err := parseInheritedListenerEntry(entry)
+		s, err := parseInheritedListenerEntry(entry)
 		if err != nil {
-			closeAllListeners(out)
 			return nil, err
 		}
-		if _, exists := out[hostAddr]; exists {
-			// Close the newly-wrapped listener and any previously-stored
-			// ones to avoid leaking fds when the helper bails out.
-			_ = l.Close()
-			closeAllListeners(out)
-			return nil, fmt.Errorf("duplicate --inherit-listener for %s", hostAddr)
+		if _, dup := hosts[s.hostAddr]; dup {
+			return nil, fmt.Errorf("duplicate --inherit-listener for %s", s.hostAddr)
 		}
-		out[hostAddr] = l
+		if _, dup := fds[s.fd]; dup {
+			return nil, fmt.Errorf("duplicate fd %d in --inherit-listener %q", s.fd, entry)
+		}
+		hosts[s.hostAddr] = struct{}{}
+		fds[s.fd] = struct{}{}
+		specs = append(specs, s)
 	}
-	return out, nil
+	return specs, nil
 }
 
 // closeAllListeners closes every listener in m, ignoring errors. Used on
@@ -118,23 +141,25 @@ func closeAllListeners(m map[string]net.Listener) {
 	}
 }
 
-func parseInheritedListenerEntry(entry string) (string, net.Listener, error) {
+func parseInheritedListenerEntry(entry string) (inheritedEntry, error) {
 	hostAddr, fdText, found := strings.CutLast(entry, "=")
 	if !found {
-		return "", nil, fmt.Errorf("invalid --inherit-listener %q (expected host:port=fd)", entry)
+		return inheritedEntry{}, fmt.Errorf(
+			"invalid --inherit-listener %q (expected host:port=fd)",
+			entry,
+		)
 	}
 	if hostAddr == "" {
-		return "", nil, fmt.Errorf("invalid --inherit-listener %q (empty host:port)", entry)
+		return inheritedEntry{}, fmt.Errorf(
+			"invalid --inherit-listener %q (empty host:port)",
+			entry,
+		)
 	}
 	fd, err := parseInheritedFD(fdText, entry)
 	if err != nil {
-		return "", nil, err
+		return inheritedEntry{}, err
 	}
-	l, err := wrapInheritedListener(fd, hostAddr)
-	if err != nil {
-		return "", nil, err
-	}
-	return hostAddr, l, nil
+	return inheritedEntry{hostAddr: hostAddr, fd: fd}, nil
 }
 
 func parseInheritedFD(fdText, entry string) (int, error) {
@@ -163,24 +188,39 @@ func parseInheritedFD(fdText, entry string) (int, error) {
 	return fd, nil
 }
 
-func wrapInheritedListener(fd int, hostAddr string) (net.Listener, error) {
-	// Check before os.NewFile: its finalizer closes the fd once f is dropped,
-	// so a non-socket would be closed even if we skipped the explicit Close.
-	if err := requireSocketFD(fd); err != nil {
-		return nil, fmt.Errorf("inherited fd %d for %s: %w", fd, hostAddr, err)
+// wrapInheritedListeners must only see entries that passed
+// requireInheritedListener: os.NewFile's finalizer closes the fd once the file
+// is dropped, so wrapping an unchecked fd would close it.
+//
+// The originals stay open until every FileListener dup exists. A dup takes
+// the lowest free fd number, so closing an original early could hand its
+// number to a dup while a later entry still names it.
+func wrapInheritedListeners(specs []inheritedEntry) (map[string]net.Listener, error) {
+	files := make([]*os.File, len(specs))
+	defer func() {
+		for _, f := range files {
+			if f != nil {
+				_ = f.Close()
+			}
+		}
+	}()
+	for i, s := range specs {
+		//nolint:gosec // fd is bounds-checked by parseInheritedFD
+		files[i] = os.NewFile(uintptr(s.fd), "inherited-listener-"+s.hostAddr)
+		if files[i] == nil {
+			return nil, fmt.Errorf("invalid fd %d for %s", s.fd, s.hostAddr)
+		}
 	}
-	//nolint:gosec // fd is bounds-checked by parseInheritedFD
-	f := os.NewFile(uintptr(fd), "inherited-listener-"+hostAddr)
-	if f == nil {
-		return nil, fmt.Errorf("invalid fd %d for %s", fd, hostAddr)
+	out := make(map[string]net.Listener, len(specs))
+	for i, s := range specs {
+		l, err := net.FileListener(files[i])
+		if err != nil {
+			closeAllListeners(out)
+			return nil, fmt.Errorf("wrap inherited listener for %s: %w", s.hostAddr, err)
+		}
+		out[s.hostAddr] = l
 	}
-	l, err := net.FileListener(f)
-	// FileListener dup'd the fd; close ours regardless of success.
-	_ = f.Close()
-	if err != nil {
-		return nil, fmt.Errorf("wrap inherited listener for %s: %w", hostAddr, err)
-	}
-	return l, nil
+	return out, nil
 }
 
 // Run runs the browser-tunnel helper command.

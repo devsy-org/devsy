@@ -15,57 +15,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestParseInheritedListenerEntry_Valid(t *testing.T) {
-	for _, host := range []string{"localhost:10800", "x=y"} {
-		t.Run(host, func(t *testing.T) {
-			ln, err := net.Listen("tcp", "127.0.0.1:0")
-			require.NoError(t, err)
-			t.Cleanup(func() { _ = ln.Close() })
-
-			f, err := ln.(*net.TCPListener).File()
-			require.NoError(t, err)
-			fd, err := syscall.Dup(int(f.Fd()))
-			require.NoError(t, f.Close())
-			require.NoError(t, err)
-			require.GreaterOrEqual(t, fd, 3)
-			w := watchFD(t, fd)
-
-			gotHost, l, err := parseInheritedListenerEntry(host + "=" + strconv.Itoa(fd))
-			require.NoError(t, err)
-			require.NotNil(t, l)
-			t.Cleanup(func() { _ = l.Close() })
-			require.Equal(t, host, gotHost)
-			require.Equal(t, ln.Addr().String(), l.Addr().String())
-			w.requireClosed(t)
-		})
-	}
-}
-
-func TestParseInheritedListenerEntry_NonSocketFDLeftOpen(t *testing.T) {
+func TestParseInheritedListeners_NonSocketFDLeftOpen(t *testing.T) {
 	r, w, err := os.Pipe()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
 	fd := dupFD(t, r.Fd())
 	expectFDLeftOpen(t, fd)
 
-	_, l, err := parseInheritedListenerEntry("localhost:10800=" + strconv.Itoa(fd))
+	got, err := parseInheritedListeners([]string{"localhost:10800=" + strconv.Itoa(fd)})
 	require.ErrorContains(t, err, "not a socket")
-	require.Nil(t, l)
+	require.Nil(t, got)
 }
 
-func TestParseInheritedListenerEntry_NotOpenFDRejected(t *testing.T) {
+func TestParseInheritedListeners_NotOpenFDRejected(t *testing.T) {
 	r, w, err := os.Pipe()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
 	fd := dupFD(t, r.Fd())
 	require.NoError(t, syscall.Close(fd))
 
-	_, l, err := parseInheritedListenerEntry("localhost:10800=" + strconv.Itoa(fd))
+	got, err := parseInheritedListeners([]string{"localhost:10800=" + strconv.Itoa(fd)})
 	require.ErrorContains(t, err, "fstat")
-	require.Nil(t, l)
+	require.Nil(t, got)
 }
 
-func TestParseInheritedListenerEntry_NonListenerSocketClosedOnFailure(t *testing.T) {
+func TestParseInheritedListeners_UDPSocketLeftOpen(t *testing.T) {
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = pc.Close() })
@@ -73,15 +47,15 @@ func TestParseInheritedListenerEntry_NonListenerSocketClosedOnFailure(t *testing
 	require.NoError(t, err)
 	fd := dupFD(t, f.Fd())
 	require.NoError(t, f.Close())
-	w := watchFD(t, fd)
+	expectFDLeftOpen(t, fd)
 
-	_, l, err := parseInheritedListenerEntry("localhost:10800=" + strconv.Itoa(fd))
-	require.ErrorContains(t, err, "wrap inherited listener")
-	require.Nil(t, l)
-	w.requireClosed(t)
+	label := pc.LocalAddr().String()
+	got, err := parseInheritedListeners([]string{label + "=" + strconv.Itoa(fd)})
+	require.ErrorContains(t, err, "not a stream socket")
+	require.Nil(t, got)
 }
 
-func TestParseInheritedListenerEntry_NonCanonicalFDRejected(t *testing.T) {
+func TestParseInheritedListeners_NonCanonicalFDRejected(t *testing.T) {
 	forms := map[string]func(fd int) string{
 		"plus sign":    func(fd int) string { return "+" + strconv.Itoa(fd) },
 		"leading zero": func(fd int) string { return "0" + strconv.Itoa(fd) },
@@ -91,26 +65,15 @@ func TestParseInheritedListenerEntry_NonCanonicalFDRejected(t *testing.T) {
 	}
 	for name, form := range forms {
 		t.Run(name, func(t *testing.T) {
-			fd := listenerDupFD(t)
-			expectFDLeftOpen(t, fd)
+			l := newTestListenerFD(t)
+			expectFDLeftOpen(t, l.fd)
 
-			_, l, err := parseInheritedListenerEntry("localhost:10800=" + form(fd))
+			got, err := parseInheritedListeners([]string{l.addr + "=" + form(l.fd)})
+			closeOnCleanup(t, got)
 			require.ErrorContains(t, err, "invalid fd in --inherit-listener")
-			require.Nil(t, l)
+			require.Nil(t, got)
 		})
 	}
-}
-
-func listenerDupFD(t *testing.T) int {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = ln.Close() })
-	f, err := ln.(*net.TCPListener).File()
-	require.NoError(t, err)
-	fd := dupFD(t, f.Fd())
-	require.NoError(t, f.Close())
-	return fd
 }
 
 func dupFD(t *testing.T, fd uintptr) int {
@@ -119,6 +82,17 @@ func dupFD(t *testing.T, fd uintptr) int {
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, d, 3)
 	return d
+}
+
+func TestWatchedFDRejectsReplacementSocket(t *testing.T) {
+	a, b := newTestListenerFD(t), newTestListenerFD(t)
+	for _, s := range []testListenerFD{a, b} {
+		t.Cleanup(func() { _ = syscall.Close(s.fd) })
+	}
+
+	w := a.watch
+	w.fd = b.fd
+	require.False(t, w.stillSame())
 }
 
 // watchedFD remembers what an fd pointed at before the parse, so a test never
@@ -140,7 +114,17 @@ func fdIdentity(fd int) (string, bool) {
 	if syscall.Fstat(fd, &st) != nil {
 		return "", false
 	}
-	return fmt.Sprintf("%o:%d:%d", st.Mode, st.Dev, st.Ino), true
+	id := fmt.Sprintf("%o:%d:%d", st.Mode, st.Dev, st.Ino)
+	if st.Mode&syscall.S_IFMT != syscall.S_IFSOCK {
+		return id, true
+	}
+	// Darwin reports the same stat identity for distinct sockets.
+	sa, err := syscall.Getsockname(fd)
+	if err != nil {
+		return "", false
+	}
+	kind, err := syscall.GetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_TYPE)
+	return fmt.Sprintf("%s:%d:%#v", id, kind, sa), err == nil
 }
 
 func (w watchedFD) stillSame() bool {
