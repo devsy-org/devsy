@@ -272,19 +272,7 @@ func (s *OpenSuite) TestLogsAndErrorsOmitEditorOutputPathsAndErrorText() {
 			params.SSHHost = canaries[4] + ".devsy"
 			params.Folder = canaries[1]
 			_, err := s.openInOperation(params)
-			s.Require().Error(err)
-			logged := s.everythingLogged() + err.Error()
-			for _, canary := range canaries {
-				s.NotContains(logged, canary)
-			}
-			s.NotContains(logged, canaries[6][:8])
-			s.NotContains(logged, "Alice")
-			s.NotContains(logged, "alice")
-			s.ErrorIs(err, leaky)
-			failed := s.records(zapcore.WarnLevel)
-			s.Require().Len(failed, 2)
-			s.Equal(failedStage, failed[0].ContextMap()["stage"])
-			s.Equal(stageURIDispatch, failed[1].ContextMap()["stage"])
+			s.assertEditorOutputOmitted(err, leaky, canaries, failedStage)
 		})
 	}
 }
@@ -409,6 +397,27 @@ printf '%s\n' "$@" > "$DEVSY_TEST_ARGV_FILE"
 	s.Equal("--disable-extension\nms-vscode-remote.remote-containers\n--new-window\n"+
 		"--folder-uri\nvscode-remote://ssh-remote+ws.devsy/workspaces/a%20b/%E9%9B%AA\n", string(argv))
 	s.Empty(s.records(zapcore.WarnLevel))
+}
+
+func (s *OpenSuite) assertEditorOutputOmitted(
+	err, leaky error,
+	canaries []string,
+	failedStage string,
+) {
+	s.T().Helper()
+	s.Require().Error(err)
+	logged := s.everythingLogged() + err.Error()
+	for _, canary := range canaries {
+		s.NotContains(logged, canary)
+	}
+	s.NotContains(logged, canaries[6][:8])
+	s.NotContains(logged, "Alice")
+	s.NotContains(logged, "alice")
+	s.ErrorIs(err, leaky)
+	failed := s.records(zapcore.WarnLevel)
+	s.Require().Len(failed, 2)
+	s.Equal(failedStage, failed[0].ContextMap()["stage"])
+	s.Equal(stageURIDispatch, failed[1].ContextMap()["stage"])
 }
 
 // openInOperation runs the launcher inside a real status operation, the way
