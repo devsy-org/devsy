@@ -395,10 +395,8 @@ func buildVolumeMounts(
 			})
 			tmpfsVolumes = append(tmpfsVolumes, corev1.Volume{
 				Name: name,
-				VolumeSource: corev1.VolumeSource{
-					EmptyDir: &corev1.EmptyDirVolumeSource{
-						Medium: corev1.StorageMediumMemory,
-					},
+				EmptyDir: &corev1.EmptyDirVolumeSource{
+					Medium: corev1.StorageMediumMemory,
 				},
 			})
 		default:
@@ -672,10 +670,8 @@ func getVolumes(pod *corev1.Pod, id string, daemonConfigSecretName string) []cor
 	volumes := []corev1.Volume{
 		{
 			Name: DevContainerName,
-			VolumeSource: corev1.VolumeSource{
-				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-					ClaimName: id,
-				},
+			PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
+				ClaimName: id,
 			},
 		},
 	}
@@ -683,10 +679,8 @@ func getVolumes(pod *corev1.Pod, id string, daemonConfigSecretName string) []cor
 	if daemonConfigSecretName != "" {
 		volumes = append(volumes, corev1.Volume{
 			Name: DevContainerName + "-daemon-config",
-			VolumeSource: corev1.VolumeSource{
-				Secret: &corev1.SecretVolumeSource{
-					SecretName: daemonConfigSecretName,
-				},
+			Secret: &corev1.SecretVolumeSource{
+				SecretName: daemonConfigSecretName,
 			},
 		})
 	}
@@ -796,9 +790,7 @@ func (k *KubernetesDriver) createNamespace(ctx context.Context) error {
 	if kerrors.IsNotFound(err) || kerrors.IsForbidden(err) {
 		log.Debugf("Create namespace %q", k.namespace)
 		_, err := k.client.Client().CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
-			ObjectMeta: metav1.ObjectMeta{
-				Name: k.namespace,
-			},
+			Name: k.namespace,
 		}, metav1.CreateOptions{})
 		if err != nil && !kerrors.IsAlreadyExists(err) && !kerrors.IsForbidden(err) {
 			return fmt.Errorf("create namespace: %w", err)
