@@ -131,6 +131,7 @@ func (h *Hub) Close() error {
 
 // CloseSession closes the channel registered for session if it serves sink, so
 // a caller rolling back a failed Open never closes another caller's channel.
+// The sink must be comparable, such as a pointer.
 func (h *Hub) CloseSession(session string, sink Sink) error {
 	h.mu.Lock()
 	ch := h.open[session]

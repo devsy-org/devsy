@@ -103,10 +103,23 @@ func newFixture(t *testing.T) fixture {
 func (f fixture) start(t *testing.T, grace time.Duration) (context.CancelFunc, <-chan error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
 	result := make(chan error, 1)
+	exited := make(chan struct{})
 	f.cfg.grace = grace
-	go func() { result <- Run(ctx, f.cfg) }()
+	go func() {
+		defer close(exited)
+		result <- Run(ctx, f.cfg)
+	}()
+	// Runs before the fixture removes its root, so the daemon cannot still be
+	// writing into it.
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-exited:
+		case <-time.After(testWait):
+			t.Error("daemon did not exit before cleanup")
+		}
+	})
 	return cancel, result
 }
 
