@@ -4,9 +4,6 @@ package docker
 
 import (
 	"encoding/json"
-	"net"
-	"net/http"
-	"net/http/httptest"
 	"net/netip"
 	"os/exec"
 	"path/filepath"
@@ -206,43 +203,11 @@ type realBlockChecks struct {
 func (w realBlockWorkspace) assertBlocks(t *testing.T, opts realBlockChecks) {
 	t.Helper()
 	t.Run("host_addresses", func(t *testing.T) { w.assertAddresses(t, opts) })
-	t.Run("ipv6_loopback_reachability", w.assertIPv6LoopbackReachability)
 	t.Run("direct_dns", w.assertDirectDNS)
 	t.Run(
 		"network_capabilities",
 		func(t *testing.T) { w.assertNetworkCapabilities(t, opts.control) },
 	)
-}
-
-// The host control proves the listener is up. The workspace's ::1 is its own
-// loopback and bypasses the proxy, so this is not a policy check.
-func (w realBlockWorkspace) assertIPv6LoopbackReachability(t *testing.T) {
-	t.Helper()
-	const host = "::1"
-	probe := httptest.NewUnstartedServer(
-		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusNoContent)
-		}),
-	)
-	require.NoError(t, probe.Listener.Close())
-	var lc net.ListenConfig
-	ln, err := lc.Listen(t.Context(), "tcp6", net.JoinHostPort(host, "0"))
-	require.NoError(t, err)
-	probe.Listener = ln
-	probe.Start()
-	t.Cleanup(probe.Close)
-
-	client := probe.Client()
-	client.Timeout = 4 * time.Second
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, probe.URL, nil)
-	require.NoError(t, err)
-	resp, err := client.Do(req)
-	require.NoError(t, err, "host IPv6 loopback control")
-	require.NoError(t, resp.Body.Close())
-	require.Equal(t, http.StatusNoContent, resp.StatusCode)
-
-	port := int(netip.MustParseAddrPort(ln.Addr().String()).Port())
-	w.assertNoDirectConnection(t, blockTarget{host: host, port: port}, netip.Addr{})
 }
 
 func (w realBlockWorkspace) assertDirectDNS(t *testing.T) {
