@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,8 +53,17 @@ func addDeletePlatform(t *testing.T, provider string) {
 func addDeleteWorkspace(t *testing.T, provider string) {
 	t.Helper()
 	require.NoError(t, provider2.SaveWorkspaceConfig(&provider2.Workspace{
-		ID: "workspace-one", UID: "workspace-one", Context: deleteTestContext,
+		ID: "workspace-one", UID: "workspace-uid-one", Context: deleteTestContext,
 		Provider: provider2.WorkspaceProviderConfig{Name: provider},
+	}))
+}
+
+func addDeletePlatformWorkspace(t *testing.T, provider string) {
+	t.Helper()
+	require.NoError(t, provider2.SaveWorkspaceConfig(&provider2.Workspace{
+		ID: "platform-one", UID: "platform-uid-one", Context: deleteTestContext,
+		Provider: provider2.WorkspaceProviderConfig{Name: provider},
+		Platform: &provider2.PlatformMetadata{},
 	}))
 }
 
@@ -183,6 +193,29 @@ func TestDeleteProviderReportsUnreadablePlatformInstances(t *testing.T) {
 	require.NoError(t, os.WriteFile(dir, []byte("x"), 0o600))
 	err = DeleteProvider(context.Background(), cfg, deleteTestProvider, DeleteOptions{})
 	require.ErrorContains(t, err, "list platform instances: ")
+	assertDeleteState(t, true, deleteTestProvider)
+}
+
+func TestDeleteProviderIgnoresPlatformWorkspaces(t *testing.T) {
+	cfg := setupDeleteProvider(t, deleteTestProvider, true)
+	addDeletePlatformWorkspace(t, deleteTestProvider)
+	require.NoError(t, DeleteProvider(
+		context.Background(), cfg, deleteTestProvider, DeleteOptions{},
+	))
+	assertDeleteState(t, false, "")
+	dir, err := provider2.GetWorkspaceDir(deleteTestContext, "platform-one")
+	require.NoError(t, err)
+	require.DirExists(t, dir)
+}
+
+func TestDeleteProviderReturnsWorkspaceListError(t *testing.T) {
+	cfg := setupDeleteProvider(t, deleteTestProvider, true)
+	dir, err := provider2.GetWorkspacesDir(deleteTestContext)
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Dir(dir), 0o750))
+	require.NoError(t, os.WriteFile(dir, []byte("x"), 0o600))
+	err = DeleteProvider(context.Background(), cfg, deleteTestProvider, DeleteOptions{})
+	require.IsType(t, &fs.PathError{}, err)
 	assertDeleteState(t, true, deleteTestProvider)
 }
 
