@@ -36,8 +36,7 @@ func TestPoolUpLeavesRunUnavailable(t *testing.T) {
 	}
 	query := &daemonQuery{endpoint: unixEndpoint, info: nativeInfo}
 	opts := upOptions{goos: testLinux, file: writeUpConfig(t), query: query, run: run}
-	result := make(chan error, 1)
-	go func() { result <- runPool(ctx, opts) }()
+	result := launchPool(ctx, t, cancel, opts)
 	var cfg daemon.Config
 	select {
 	case cfg = <-config:
@@ -60,6 +59,30 @@ func TestPoolUpLeavesRunUnavailable(t *testing.T) {
 	require.Equal(t, auditBefore, poolAuditBytes(t, layout.AuditDir()))
 	cancel()
 	require.NoError(t, <-result)
+}
+
+// launchPool registers a cleanup that stops the pool and waits for it to exit.
+// It runs before the caller's earlier RemoveAll, so the daemon cannot still be
+// writing into the home directory when a failed assertion ends the test.
+func launchPool(
+	ctx context.Context, t *testing.T, cancel context.CancelFunc, opts upOptions,
+) <-chan error {
+	t.Helper()
+	result := make(chan error, 1)
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		result <- runPool(ctx, opts)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-exited:
+		case <-time.After(4 * time.Second):
+			t.Error("pool did not exit before cleanup")
+		}
+	})
+	return result
 }
 
 func connectUpSocket(t *testing.T, path string) net.Conn {

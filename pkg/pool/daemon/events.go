@@ -2,10 +2,10 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"github.com/devsy-org/devsy-signals/envelope"
-	"github.com/devsy-org/devsy/pkg/pool/audit"
 	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
 	"github.com/devsy-org/devsy/pkg/pool/egress/events"
 	"github.com/devsy-org/devsy/pkg/pool/engine"
@@ -15,10 +15,10 @@ import (
 type eventChannels struct {
 	*channel.Hub
 	backend Backend
-	writer  *audit.Writer
+	writer  events.Sink
 }
 
-func (c eventChannels) Open(s session.Session) (engine.SessionChannel, error) {
+func (c eventChannels) Open(s session.Session) (_ engine.SessionChannel, err error) {
 	recorder, err := events.New(events.Config{
 		Sink:    c.writer,
 		Session: s.ID,
@@ -33,8 +33,8 @@ func (c eventChannels) Open(s session.Session) (engine.SessionChannel, error) {
 	opened := false
 	defer func() {
 		if !opened {
-			defer func() { _ = sink.Close() }()
-			_ = c.CloseSession(s.ID, sink)
+			defer func() { err = errors.Join(err, sink.Close()) }()
+			err = errors.Join(err, c.CloseSession(s.ID, sink))
 		}
 	}()
 	ch, err := c.backend.OpenEventsChannel(c.Hub, s.Pool, s.ID, sink)

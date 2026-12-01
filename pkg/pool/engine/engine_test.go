@@ -740,9 +740,10 @@ func (s *EngineSuite) setupWithLimits(lim session.Limits) {
 	lock, err := layout.Lock()
 	s.Require().NoError(err)
 	s.T().Cleanup(func() { _ = lock.Release() })
-	s.store, err = session.OpenStore(layout.SessionsDir(), testPool, lock, lim)
+	store, err := session.OpenStore(layout.SessionsDir(), testPool, lock, lim)
 	s.Require().NoError(err)
-	s.T().Cleanup(func() { _ = s.store.Close() })
+	s.store = store
+	s.T().Cleanup(func() { _ = store.Close() })
 	s.auditDir = filepath.Join(s.T().TempDir(), "audit")
 	astore, err := audit.Open(s.auditDir)
 	s.Require().NoError(err)

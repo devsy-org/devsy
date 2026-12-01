@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/devsy-org/devsy/pkg/pool/audit"
 	"github.com/devsy-org/devsy/pkg/pool/egress"
 	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
 	"github.com/devsy-org/devsy/pkg/pool/session"
@@ -121,4 +122,34 @@ func TestEventOpenRejectedAsDuplicateKeepsTheExistingChannel(t *testing.T) {
 	require.Error(t, err)
 	_, err = os.Lstat(filepath.Join(f.b.root, s.ID+".sock"))
 	require.NoError(t, err, "the rejected open closed the channel it did not create")
+}
+
+type failingAudit struct{ err error }
+
+func (a failingAudit) Write(audit.Event) error { return a.err }
+
+type flushingOpen struct {
+	Backend
+	err error
+}
+
+func (b flushingOpen) OpenEventsChannel(
+	_ *channel.Hub, _, _ string, sink channel.Sink,
+) (*channel.Channel, error) {
+	sink.Allowed(egress.Allow{Port: 443})
+	return nil, b.err
+}
+
+func TestEventOpenFailureReportsTheFinalFlushError(t *testing.T) {
+	openErr := errors.New("open failed")
+	flushErr := errors.New("audit write failed")
+	channels := eventChannels{
+		Hub:     channel.NewHub(nil),
+		backend: flushingOpen{err: openErr},
+		writer:  failingAudit{err: flushErr},
+	}
+	ch, err := channels.Open(session.Session{ID: "flush-failure", Pool: testPool})
+	require.Nil(t, ch)
+	require.ErrorIs(t, err, openErr)
+	require.ErrorIs(t, err, flushErr)
 }
