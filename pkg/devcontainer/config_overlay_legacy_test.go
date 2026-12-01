@@ -17,12 +17,10 @@ func TestResolveLegacyComposeConfigPreservesPersistedSelection(t *testing.T) {
 	workspace := t.TempDir()
 	origin := filepath.Join(workspace, ".devcontainer", "devcontainer.json")
 	prior := &config.DevContainerConfig{
-		Origin: origin,
-		ComposeContainer: config.ComposeContainer{
-			DockerComposeFile: []string{structuralComposeFile, "compose.override.yaml"},
-			Service:           structuralService,
-			RunServices:       []string{overlayDatabaseService, overlayCacheService},
-		},
+		Origin:            origin,
+		DockerComposeFile: []string{structuralComposeFile, "compose.override.yaml"},
+		Service:           structuralService,
+		RunServices:       []string{overlayDatabaseService, overlayCacheService},
 	}
 	r := newRunnerAt(workspace)
 	r.workspaceConfig.CLIOptions = provider.CLIOptions{DevContainerImage: exampleUpdatedImage}
@@ -52,9 +50,7 @@ func TestResolveLegacyComposeConfigRequiresSourcePath(t *testing.T) {
 	r := newRunnerAt(t.TempDir())
 	r.workspaceConfig.LastDevContainerConfig = &config.DevContainerConfigWithPath{
 		Config: &config.DevContainerConfig{
-			ComposeContainer: config.ComposeContainer{
-				DockerComposeFile: []string{structuralComposeFile},
-			},
+			DockerComposeFile: []string{structuralComposeFile},
 		},
 	}
 

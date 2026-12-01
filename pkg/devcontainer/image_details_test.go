@@ -61,7 +61,7 @@ func TestImageDetailsSnapshot(t *testing.T) {
 	r := newTestRunner(d)
 	parsed := &config.SubstitutedConfig{
 		Config: &config.DevContainerConfig{
-			ImageContainer: config.ImageContainer{Image: overlayImageField},
+			Image: overlayImageField,
 		},
 	}
 	require.NoError(t, r.prepareImageDetails(parsed, UpOptions{}, false))
@@ -130,7 +130,7 @@ func TestImageDetailsScope(t *testing.T) {
 			d := &imageDetailsDriver{details: &config.ImageDetails{}}
 			r := newTestRunner(d)
 			c := &config.DevContainerConfig{
-				ImageContainer: config.ImageContainer{Image: overlayImageField},
+				Image: overlayImageField,
 			}
 			o := UpOptions{}
 			tc.modify(c, &o)
@@ -144,7 +144,7 @@ func TestImageDetailsScope(t *testing.T) {
 }
 
 func TestImageDetailsRejectsCLIAddedFeatures(t *testing.T) {
-	c := &config.DevContainerConfig{ImageContainer: config.ImageContainer{Image: overlayImageField}}
+	c := &config.DevContainerConfig{Image: overlayImageField}
 	require.NoError(t, mergeAdditionalFeatures(c, `{"example/feature:1":{}}`))
 	d := &imageDetailsDriver{details: &config.ImageDetails{}}
 	err := newTestRunner(
@@ -160,7 +160,7 @@ func TestImageDetailsUnsetAndError(t *testing.T) {
 	r := newTestRunner(d)
 	parsed := &config.SubstitutedConfig{
 		Config: &config.DevContainerConfig{
-			ImageContainer: config.ImageContainer{Image: overlayImageField},
+			Image: overlayImageField,
 		},
 	}
 	require.NoError(t, r.prepareImageDetails(parsed, UpOptions{}, false))
@@ -226,7 +226,7 @@ func TestImageDetailsInvalidUpPreservesWorkspace(t *testing.T) {
 		for _, recreate := range []bool{false, true} {
 			t.Run(fmt.Sprintf("existing=%t/recreate=%t", existing, recreate), func(t *testing.T) {
 				d := &imageDetailsUpDriver{
-					imageDetailsDriver: imageDetailsDriver{err: errors.New("invalid sidecar")},
+					err: errors.New("invalid sidecar"),
 				}
 				if existing {
 					d.findResult = runningContainerDetails()
@@ -234,7 +234,7 @@ func TestImageDetailsInvalidUpPreservesWorkspace(t *testing.T) {
 				r := imageDetailsUpRunner(t, d, `{"image":"example/image"}`)
 				_, err := r.Up(
 					context.Background(),
-					UpOptions{CLIOptions: provider.CLIOptions{Recreate: recreate}},
+					UpOptions{Recreate: recreate},
 					0,
 					nil,
 				)
@@ -252,13 +252,16 @@ func TestImageDetailsInvalidUpPreservesWorkspace(t *testing.T) {
 
 func TestImageDetailsExistingUpUsesSavedMetadata(t *testing.T) {
 	stop := errors.New("start intercepted")
-	d := &imageDetailsUpDriver{imageDetailsDriver: imageDetailsDriver{details: &config.ImageDetails{
-		Config: config.ImageDetailsConfig{
-			Labels: map[string]string{
-				metadata.ImageMetadataLabel: `[{"remoteUser":"new-user","shutdownAction":"none"}]`,
+	d := &imageDetailsUpDriver{
+		details: &config.ImageDetails{
+			Config: config.ImageDetailsConfig{
+				Labels: map[string]string{
+					metadata.ImageMetadataLabel: `[{"remoteUser":"new-user","shutdownAction":"none"}]`,
+				},
 			},
 		},
-	}}, startErr: stop}
+		startErr: stop,
+	}
 	d.findResult = runningContainerDetails()
 	d.findResult.State.Status = config.ContainerStatusExited
 	d.findResult.Config.Labels[metadata.ImageMetadataLabel] = `[{"remoteUser":"saved-user",` +
@@ -302,7 +305,7 @@ func TestImageDetailsRunOptionsPrecedence(t *testing.T) {
 	}
 	r := newTestRunner(d)
 	r.imageBackend = &separateImages{err: errors.New("unexpected inspection")}
-	c := &config.DevContainerConfig{ImageContainer: config.ImageContainer{Image: overlayImageField}}
+	c := &config.DevContainerConfig{Image: overlayImageField}
 	c.RemoteUser = "explicit-remote"
 	c.ContainerUser = "explicit-container"
 	c.ContainerEnv = map[string]string{
@@ -372,9 +375,9 @@ func TestImageDetailsRecreateAdoptsNewMetadata(t *testing.T) {
 		}}},
 	}
 	r := newTestRunner(d)
-	c := &config.DevContainerConfig{ImageContainer: config.ImageContainer{Image: overlayImageField}}
+	c := &config.DevContainerConfig{Image: overlayImageField}
 	parsed := &config.SubstitutedConfig{Config: c, Raw: c}
-	options := UpOptions{CLIOptions: provider.CLIOptions{Recreate: true}}
+	options := UpOptions{Recreate: true}
 	require.NoError(t, r.prepareImageDetails(parsed, options, false))
 	build, merged, err := r.buildNewContainerConfig(
 		context.Background(),
@@ -399,7 +402,7 @@ func TestImageDetailsImageUserAndOverrideCommandDefaults(t *testing.T) {
 		Cmd:        []string{detailsTestCommand},
 	}}}
 	r := newTestRunner(d)
-	c := &config.DevContainerConfig{ImageContainer: config.ImageContainer{Image: overlayImageField}}
+	c := &config.DevContainerConfig{Image: overlayImageField}
 	parsed := &config.SubstitutedConfig{Config: c, Raw: c}
 	sub := &config.SubstitutionContext{}
 	require.NoError(t, r.prepareImageDetails(parsed, UpOptions{}, false))
@@ -416,7 +419,7 @@ func TestImageDetailsImageUserAndOverrideCommandDefaults(t *testing.T) {
 
 func TestImageDetailsDefaultSelectionRejectedBeforeDetection(t *testing.T) {
 	d := &imageDetailsUpDriver{
-		imageDetailsDriver: imageDetailsDriver{details: &config.ImageDetails{}},
+		details: &config.ImageDetails{},
 	}
 	r := imageDetailsUpRunner(t, d, `{}`)
 	_, err := r.Up(context.Background(), UpOptions{}, 0, nil)
@@ -430,7 +433,7 @@ func TestImageDetailsUpRejectsEffectiveFeatures(t *testing.T) {
 	for _, overlay := range []bool{false, true} {
 		t.Run(fmt.Sprintf("overlay=%t", overlay), func(t *testing.T) {
 			d := &imageDetailsUpDriver{
-				imageDetailsDriver: imageDetailsDriver{details: &config.ImageDetails{}},
+				details: &config.ImageDetails{},
 			}
 			r := imageDetailsUpRunner(t, d, `{"image":"example/image"}`)
 			o := UpOptions{}
