@@ -4,9 +4,6 @@ package docker
 
 import (
 	"encoding/json"
-	"net"
-	"net/http"
-	"net/http/httptest"
 	"net/netip"
 	"os/exec"
 	"path/filepath"
@@ -31,9 +28,7 @@ const (
 	verbExec      = "exec"
 )
 
-// IPv6 literals the workspace must never reach. The mapped form hides the
-// metadata address behind an IPv6 spelling.
-var blockedIPv6Hosts = []string{"fd00:ec2::254", "::ffff:" + metadataHost}
+var ipv6MetadataHosts = []string{"fd00:ec2::254", "::ffff:" + metadataHost}
 
 type realBlockWorkspace struct {
 	h    *realDocker
@@ -131,7 +126,9 @@ func (w realBlockWorkspace) assertHostBoundary(t *testing.T, control realBlockWo
 	require.Regexp(t, `Network (is )?unreachable`, err.Error())
 }
 
-func (w realBlockWorkspace) assertDirectBlock(t *testing.T, target blockTarget, hostIP netip.Addr) {
+func (w realBlockWorkspace) assertNoDirectConnection(
+	t *testing.T, target blockTarget, hostIP netip.Addr,
+) {
 	t.Helper()
 	_, err := w.directHTTP(t, target.urlHost(), target.port)
 	require.Error(t, err)
@@ -169,11 +166,13 @@ func (w realBlockWorkspace) assertAddresses(t *testing.T, opts realBlockChecks) 
 		{w.sessionGateway(t, opts.session), blockHostPort, egress.IPLiteral},
 		{blockHost, blockHostPort, egress.BadRequest},
 	}
-	for _, host := range blockedIPv6Hosts {
+	for _, host := range ipv6MetadataHosts {
 		targets = append(targets, blockTarget{host, 80, egress.IPLiteral})
 	}
+	// On this IPv4-only network, a failed direct IPv6 attempt cannot show
+	// whether policy refused it. The CONNECT response and audit can.
 	for _, target := range targets {
-		w.assertDirectBlock(t, target, opts.hostIP)
+		w.assertNoDirectConnection(t, target, opts.hostIP)
 		w.assertProxyBlock(t, opts.events, target)
 	}
 	require.Eventually(
@@ -187,7 +186,7 @@ func (w realBlockWorkspace) assertAddresses(t *testing.T, opts realBlockChecks) 
 	for i, target := range targets {
 		assertBlockDenial(t, records[i+2], opts.session, target)
 		t.Logf(
-			"%s: direct connection blocked, CONNECT denial recorded and audited",
+			"%s: no direct connection; CONNECT denied and audited",
 			target.urlHost(),
 		)
 	}
@@ -204,43 +203,11 @@ type realBlockChecks struct {
 func (w realBlockWorkspace) assertBlocks(t *testing.T, opts realBlockChecks) {
 	t.Helper()
 	t.Run("host_addresses", func(t *testing.T) { w.assertAddresses(t, opts) })
-	t.Run("ipv6_loopback", w.assertIPv6Loopback)
 	t.Run("direct_dns", w.assertDirectDNS)
 	t.Run(
 		"network_capabilities",
 		func(t *testing.T) { w.assertNetworkCapabilities(t, opts.control) },
 	)
-}
-
-// The proxy bypass list names ::1, so a loopback request never reaches the
-// proxy. Only the direct path applies.
-func (w realBlockWorkspace) assertIPv6Loopback(t *testing.T) {
-	t.Helper()
-	const host = "::1"
-	probe := httptest.NewUnstartedServer(
-		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusNoContent)
-		}),
-	)
-	require.NoError(t, probe.Listener.Close())
-	var lc net.ListenConfig
-	ln, err := lc.Listen(t.Context(), "tcp6", net.JoinHostPort(host, "0"))
-	require.NoError(t, err)
-	probe.Listener = ln
-	probe.Start()
-	t.Cleanup(probe.Close)
-
-	client := probe.Client()
-	client.Timeout = 4 * time.Second
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, probe.URL, nil)
-	require.NoError(t, err)
-	resp, err := client.Do(req)
-	require.NoError(t, err, "host IPv6 loopback control")
-	require.NoError(t, resp.Body.Close())
-	require.Equal(t, http.StatusNoContent, resp.StatusCode)
-
-	port := int(netip.MustParseAddrPort(ln.Addr().String()).Port())
-	w.assertDirectBlock(t, blockTarget{host, port, egress.IPLiteral}, netip.Addr{})
 }
 
 func (w realBlockWorkspace) assertDirectDNS(t *testing.T) {
