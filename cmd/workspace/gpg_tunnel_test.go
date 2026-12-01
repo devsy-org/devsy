@@ -104,7 +104,7 @@ func TestGPGTunnelRebindsWhenManagedReverseForwardExits(t *testing.T) {
 	assertUserReverseForwardActive(t, forwards.userForward, forwards.userListener)
 	replacement := tunnel.forward
 	tunnel.stopForward()
-	waitForManagedReverseForward(t, replacement)
+	requireManagedReverseForwardClosed(t, replacement)
 	assertManagedReverseForwardListenerClosed(t, forwards.listeners[1])
 }
 
@@ -154,8 +154,8 @@ func assertUserReverseForwardActive(
 ) {
 	t.Helper()
 	select {
-	case <-forward.done:
-		t.Fatal("GPG replacement stopped the independent user forward")
+	case err := <-forward.done:
+		t.Fatalf("GPG replacement stopped the independent user forward: %v", err)
 	default:
 	}
 	duplicate, err := net.Listen("tcp", listener.Addr().String())
@@ -256,10 +256,18 @@ func startTestManagedReverseForward(
 func waitForManagedReverseForward(t *testing.T, forward *managedReverseForward) {
 	t.Helper()
 	select {
-	case <-forward.done:
+	case err, ok := <-forward.done:
+		if !ok || !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("managed forward exit = %v (received: %t), want net.ErrClosed", err, ok)
+		}
 	case <-time.After(time.Second):
 		t.Fatal("managed forward did not report listener exit")
 	}
+	requireManagedReverseForwardClosed(t, forward)
+}
+
+func requireManagedReverseForwardClosed(t *testing.T, forward *managedReverseForward) {
+	t.Helper()
 	select {
 	case _, ok := <-forward.done:
 		if ok {
