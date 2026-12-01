@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -462,7 +464,10 @@ func (t *gpgTunnel) stopForward() {
 	}
 	t.forward.cancel()
 	select {
-	case <-t.forward.done:
+	case err := <-t.forward.done:
+		if err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, context.Canceled) {
+			log.Debugf("gpg agent reverse forward stopped with an error (%T)", err)
+		}
 	case <-time.After(gpgForwardStopTimeout):
 		log.Debugf("timed out waiting for gpg agent reverse forward to stop")
 	}
