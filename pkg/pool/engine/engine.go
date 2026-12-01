@@ -49,6 +49,8 @@ var (
 	ErrForeignPool = errors.New("session belongs to another pool")
 	// ErrNotEndable reports a session that cannot end from its state.
 	ErrNotEndable = errors.New("session cannot end from its state")
+	// ErrHasOwner reports that a run owns the session and must end it.
+	ErrHasOwner = errors.New("session has a live run owner")
 	// ErrNotReclaimable reports a session that is not reclaiming or orphaned.
 	ErrNotReclaimable = errors.New("session is not being reclaimed")
 	// ErrNotDue reports a reclaim attempt that came before its backoff ended.
@@ -107,6 +109,7 @@ type Engine struct {
 	now           func() time.Time
 	channels      ChannelOpener
 	openChannels  map[string]SessionChannel
+	runOwners     map[string]bool
 	spawnSpec     func(session.Session) provider.Spec
 	spawnTimeout  time.Duration
 }
@@ -126,6 +129,7 @@ func New(cfg Config) (*Engine, error) {
 		pool: cfg.Pool, store: cfg.Store, auditor: cfg.Audit,
 		provider: cfg.Provider, now: cfg.Now, channels: cfg.Channels, spawnSpec: cfg.SpawnSpec,
 		openChannels:  make(map[string]SessionChannel),
+		runOwners:     make(map[string]bool),
 		stopRequested: cfg.Stopping,
 		spawnTimeout:  cfg.SpawnTimeout,
 	}, nil

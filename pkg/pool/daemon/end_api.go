@@ -25,7 +25,7 @@ func (s *runService) end(ctx context.Context, req request, send func(frame) erro
 		s.endActive(ctx, active, send)
 		return
 	}
-	_ = send(s.interruptFrame(ctx, req.Session))
+	s.interruptSession(ctx, req.Session, send)
 }
 
 func (s *runService) endActive(ctx context.Context, h *history, send func(frame) error) {
@@ -49,15 +49,26 @@ func (s *runService) recordedEnd(id string) (session.Session, bool) {
 	return cur, err == nil && (cur.EndReason != "" || cur.State == session.StateReclaiming)
 }
 
-func (s *runService) interruptFrame(ctx context.Context, id string) frame {
+func (s *runService) interruptSession(ctx context.Context, id string, send func(frame) error) {
 	cur, err := s.interrupt(ctx, id)
-	if errors.Is(err, engine.ErrNotEndable) {
+	switch {
+	case errors.Is(err, engine.ErrHasOwner):
+		if active := s.findActive(id); active != nil {
+			s.endActive(ctx, active, send)
+			return
+		}
+		// The owner may have finished before the second lookup.
+		if recorded, ok := s.recordedEnd(id); ok {
+			cur, err = recorded, nil
+		}
+	case errors.Is(err, engine.ErrNotEndable):
 		cur, err = s.store.Load(id)
 	}
 	if err != nil && !recordedJob(cur) {
-		return runError(err)
+		_ = send(runError(err))
+		return
 	}
-	return s.exit(cur)
+	_ = send(s.exit(cur))
 }
 
 func (s *runService) findActive(id string) *history {
