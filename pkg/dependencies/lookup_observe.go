@@ -73,9 +73,7 @@ func (e LookupEnvironment) observe(
 	if lookupCanceled(err) {
 		return ExecutableCandidate{}, err
 	}
-	if err == nil && observation.info == nil {
-		err = errLookupNoInfo
-	}
+	err = lookupInspectionError(observation, err)
 	candidate.IsSymlink = observation.symlink
 	if err != nil {
 		candidate.State = fileErrorState(err, candidate.IsSymlink)
@@ -87,6 +85,13 @@ func (e LookupEnvironment) observe(
 	candidate.Launcher = candidate.Launcher || e.indirectLauncher(observation.resolved)
 	candidate.recordFile(e.observedFileState(path, observation), observation.info)
 	return candidate, nil
+}
+
+func lookupInspectionError(observation lookupFile, err error) error {
+	if err == nil && observation.info == nil {
+		return errLookupNoInfo
+	}
+	return err
 }
 
 // recordFile keeps the inspector's file info as the identity. Inspectors must
