@@ -198,6 +198,49 @@ func (s *SenderSuite) TestTheDialAndTheReadyLineShareOneDialWait() {
 	})
 }
 
+func (s *SenderSuite) TestARedialAndItsAckShareTheAckWait() {
+	synctest.Test(s.T(), func(t *testing.T) {
+		sender, err := NewSender(SenderConfig{Path: filepath.Join(s.dir, "redial.sock")})
+		require.NoError(t, err)
+		defer sender.Interrupt()
+		local, peer := net.Pipe()
+		defer func() { _ = peer.Close() }()
+		go func() {
+			reader := bufio.NewReader(peer)
+			for {
+				if _, err := reader.ReadBytes('\n'); err != nil {
+					return
+				}
+			}
+		}()
+		sender.dialer = func(context.Context) (net.Conn, error) {
+			time.Sleep(ackWait / 2)
+			return local, nil
+		}
+
+		start := time.Now()
+		require.False(t, sender.Allowed(senderAllow), "the pool never acknowledges")
+		require.Equal(t, ackWait, time.Since(start))
+		require.Equal(t, SenderStats{Sent: 1, Dropped: 1}, sender.Stats())
+	})
+}
+
+func (s *SenderSuite) TestAnAllowWhoseWriteFailsOnARedialedConnectionIsNeverResent() {
+	var dials atomic.Int32
+	sender := s.newSender(filepath.Join(s.dir, "unused.sock"))
+	sender.dialer = func(context.Context) (net.Conn, error) {
+		dials.Add(1)
+		conn := &writeBudgetConn{Conn: s.pipe()}
+		conn.budget.Store(1)
+		return conn, nil
+	}
+
+	s.False(sender.Allowed(senderAllow))
+	s.Equal(int32(1), dials.Load())
+	s.False(sender.Healthy())
+	s.Equal(SenderStats{Dropped: 1}, sender.Stats())
+}
+
 func (s *SenderSuite) TestInterruptEndsARedialThatAnUnhealthySendIsWaitingOn() {
 	synctest.Test(s.T(), func(t *testing.T) {
 		sender, err := NewSender(SenderConfig{Path: filepath.Join(s.dir, "redial.sock")})

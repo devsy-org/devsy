@@ -52,9 +52,10 @@ type SenderConfig struct {
 
 // Sender is the sidecar's egress.Recorder. It writes each decision to the
 // pool and waits for the recorder's verdict on allows. A transport failure
-// makes it unhealthy until Run reconnects. A decision that finds it unhealthy
-// dials once itself before it is dropped, so a send between a failure and
-// Run's next retry is not lost. A recorder rejection only refuses that tunnel.
+// makes it unhealthy until Run or a decision reconnects. A decision that finds
+// it unhealthy dials once itself before it is dropped, so a send between a
+// failure and Run's next retry is not lost. A recorder rejection only refuses
+// that tunnel.
 type Sender struct {
 	cfg SenderConfig
 
@@ -83,8 +84,8 @@ type senderConn struct {
 
 var _ egress.Recorder = (*Sender)(nil)
 
-// NewSender checks the config. The Sender is not healthy until Run has
-// connected.
+// NewSender checks the config. The Sender is not healthy until Run or a
+// decision has connected.
 func NewSender(cfg SenderConfig) (*Sender, error) {
 	if cfg.Path == "" {
 		return nil, errors.New("egress channel sender needs a socket path")
