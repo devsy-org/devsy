@@ -402,17 +402,32 @@ func TestRepoUsesLFSIgnoresAnUnreadableGitattributesAndKeepsWalking(t *testing.T
 	dir := writeLFSTree(t, map[string]string{
 		"b/" + gitAttributesFile: lfsTrackedAttributes,
 	})
-	// A dangling link sorts first and fails to read, even when running as root.
-	if err := os.MkdirAll(filepath.Join(dir, "a"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(dir, "a", gitAttributesFile)
-	if err := os.Symlink(filepath.Join(dir, "missing"), link); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
+	linkDanglingGitattributes(t, dir, "a")
 
 	if !repoUsesLFS(dir) {
 		t.Error("an unreadable .gitattributes must not stop the walk or hide a later match")
+	}
+}
+
+func TestRepoUsesLFSDoesNotCountAnUnreadableGitattributesAsAMatch(t *testing.T) {
+	dir := t.TempDir()
+	linkDanglingGitattributes(t, dir, "a")
+
+	if repoUsesLFS(dir) {
+		t.Error("an unreadable .gitattributes declares no LFS filter")
+	}
+}
+
+// linkDanglingGitattributes adds a .gitattributes under sub that fails to read,
+// even when running as root.
+func linkDanglingGitattributes(t *testing.T, dir, sub string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, sub), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, sub, gitAttributesFile)
+	if err := os.Symlink(filepath.Join(dir, "missing"), link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
 	}
 }
 
