@@ -108,3 +108,74 @@ func TestSocketEndInterruptsASessionWithoutAnOwner(t *testing.T) {
 	stop()
 	require.NoError(t, receive(t, result))
 }
+
+func TestSocketEndRefusesAnyReasonButInterrupted(t *testing.T) {
+	f := newFixture(t)
+	id := preadmit(t, f)
+	stop, result := f.start(t, 0)
+	defer stop()
+	end := fmt.Sprintf(`{"v":1,"op":"end","session":%q,"reason":"failed"}`, id)
+
+	refused := socketQuery(t, f, end)
+	require.Equal(t, frameError, refused.Type)
+	require.Equal(t, "invalid_request", refused.Code)
+	require.Zero(t, countCalls(f, providertest.MethodReclaim))
+	status := fmt.Sprintf(`{"v":1,"op":"status","session":%q}`, id)
+	require.Equal(t, session.StateQueued, socketQuery(t, f, status).Record.State)
+	stop()
+	require.NoError(t, receive(t, result))
+}
+
+type endedDuringStartRunner struct{ store *session.Store }
+
+func (r endedDuringStartRunner) Run(
+	_ context.Context, req request, observe engine.RunObserver,
+) (session.Admission, provider.ExecResult, error) {
+	adm, err := r.store.Admit(req.RequestID)
+	if err != nil {
+		return adm, provider.ExecResult{}, err
+	}
+	observe(adm, true)
+	live, ok, err := r.store.Promote()
+	if err != nil || !ok {
+		return adm, provider.ExecResult{}, errors.Join(err, errors.New("not promoted"))
+	}
+	for _, to := range []session.State{session.StateReady, session.StateBusy} {
+		if live, err = r.store.Transition(live.ID, live.State, to, ""); err != nil {
+			return adm, provider.ExecResult{}, err
+		}
+	}
+	adm.Session = live
+	// An end request wins the engine lock and records the outcome first.
+	if _, err = r.store.RecordEnd(live.ID, string(engine.EndInterrupted)); err != nil {
+		return adm, provider.ExecResult{}, err
+	}
+	_, err = r.store.Transition(
+		live.ID, session.StateBusy, session.StateReclaiming, string(engine.EndInterrupted),
+	)
+	return adm, provider.ExecResult{}, errors.Join(err, engine.ErrNotEndable)
+}
+
+func TestRunReportsTheRecordedExitWhenEndWonTheRace(t *testing.T) {
+	f := newFixture(t)
+	lock, err := f.layout.Lock()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, lock.Release()) })
+	store, err := session.OpenStore(f.layout.SessionsDir(), testPool, lock,
+		session.LimitsFrom(f.cfg.Pool.Spec.Capacity))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	svc := &runService{store: store, run: endedDuringStartRunner{store: store}}
+
+	var frames []frame
+	svc.serveRun(t.Context(), request{
+		RequestID: "raced", Agent: agentCommand{Argv: []string{testAgent}},
+	}, func(f frame) error {
+		frames = append(frames, f)
+		return nil
+	})
+	last := frames[len(frames)-1]
+	require.Equal(t, frameExit, last.Type, "%+v", frames)
+	require.Equal(t, string(engine.EndInterrupted), last.Reason)
+	require.Equal(t, 130, last.Code)
+}

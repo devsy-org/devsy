@@ -178,6 +178,9 @@ func (s *runService) startRequestedRun(ctx context.Context, req request, h *hist
 		return invalidFrame("invalid agent command")
 	}
 	adm, output, err := s.run.Run(ctx, req, progressFrames(req.RequestID, h))
+	if errors.Is(err, engine.ErrNotEndable) {
+		adm.Session = s.recorded(adm.Session)
+	}
 	if err != nil && !recordedJob(adm.Session) {
 		return runError(err)
 	}
@@ -187,6 +190,15 @@ func (s *runService) startRequestedRun(ctx context.Context, req request, h *hist
 	h.output("stdout", output.Stdout)
 	h.output("stderr", output.Stderr)
 	return s.exit(adm.Session)
+}
+
+// recorded returns the stored session after an end request ended it first, so
+// the run reports that outcome instead of its own stale copy.
+func (s *runService) recorded(cur session.Session) session.Session {
+	if stored, err := s.store.Load(cur.ID); err == nil {
+		return stored
+	}
+	return cur
 }
 
 func hasEnded(cur session.Session) bool {

@@ -4,8 +4,8 @@ Send one newline-terminated JSON request with `v: 1` per connection. The
 server allows 10 seconds to read it and 5 seconds to write each response
 frame. Clients must keep their write side open while a run is active: the
 server ignores bytes after the first request line and treats EOF, including a
-half-close, as a disconnect. Only the owner disconnect ends a run, as
-interrupted.
+half-close, as a disconnect. Only an owner disconnect or an `end` request ends a
+run, as interrupted.
 An `end` request is `{"v":1,"op":"end","session":"<id>","reason":"interrupted"}`,
 and `interrupted` is the only reason, so it may be omitted. For an active run it takes
 a follower slot, cancels the run, and returns the run's terminal frame, which
