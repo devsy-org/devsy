@@ -138,6 +138,19 @@ func TestBuildValidatorValidationFuncError(t *testing.T) {
 	}
 }
 
+func TestBuildValidatorReadsOptionsWhenCalled(t *testing.T) {
+	params := &QuestionOptions{}
+	validate := buildValidator(params, regexp.MustCompile("^yes$"))
+	require.NoError(t, validate(testInput))
+
+	params.ValidationFunc = func(string) error { return errors.New("original failure") }
+	require.EqualError(t, validate(testInput), "original failure")
+
+	params.ValidationMessage = customFailure
+	require.EqualError(t, validate(testInput), customFailure)
+	require.EqualError(t, validate("no"), customFailure)
+}
+
 func TestBuildValidatorReusable(t *testing.T) {
 	validate := buildValidator(&QuestionOptions{}, regexp.MustCompile("^yes$"))
 	for _, tt := range []struct {
