@@ -31,16 +31,7 @@ func prepareInheritedListeners(extraPorts []string) (inheritedListenerSetup, err
 	var files []*os.File
 	var args []string
 
-	cleanup := func() {
-		for _, h := range holds {
-			if h.f != nil {
-				_ = h.f.Close()
-			}
-			if h.l != nil {
-				_ = h.l.Close()
-			}
-		}
-	}
+	cleanup := func() { closeInheritedListeners(holds) }
 
 	failure := func(err error) (inheritedListenerSetup, error) {
 		cleanup()
@@ -69,6 +60,17 @@ func prepareInheritedListeners(extraPorts []string) (inheritedListenerSetup, err
 		}
 	}
 	return inheritedListenerSetup{Files: files, Args: args, Cleanup: cleanup}, nil
+}
+
+func closeInheritedListeners(holds []held) {
+	for _, h := range holds {
+		if h.f != nil {
+			_ = h.f.Close()
+		}
+		if h.l != nil {
+			_ = h.l.Close()
+		}
+	}
 }
 
 // bindInheritedListener binds a single parsed port and returns the held
