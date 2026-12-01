@@ -3,9 +3,11 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -147,6 +149,22 @@ func seedReclaimBackoff(t *testing.T, f fixture) session.Session {
 	require.ErrorIs(t, err, engine.ErrReclaimIncomplete)
 	require.Equal(t, 1, pending.Attempts)
 	return pending
+}
+
+func TestServingSweepLogsCategoryWithoutErrorDetail(t *testing.T) {
+	var log bytes.Buffer
+	before := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(before) })
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&log, nil)))
+	next := time.Now()
+	sweep := servingSweep{
+		pass: func(context.Context) (time.Time, error) {
+			return next, fmt.Errorf("%w: private-path-canary", engine.ErrAuditFailed)
+		},
+	}
+	require.Equal(t, next, sweep.runPass(t.Context()))
+	require.Contains(t, log.String(), `"cause":"audit_write"`)
+	require.NotContains(t, log.String(), "private-path-canary")
 }
 
 func TestServingSweepRetriesErrorsAndJoinsInFlightPassOnStop(t *testing.T) {

@@ -2,8 +2,11 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
+
+	"github.com/devsy-org/devsy/pkg/pool/engine"
 )
 
 const sweepInterval = 5 * time.Second
@@ -61,7 +64,23 @@ func (s servingSweep) loop(ctx context.Context, next time.Time) {
 func (s servingSweep) runPass(ctx context.Context) time.Time {
 	next, err := s.pass(ctx)
 	if err != nil && ctx.Err() == nil {
-		slog.WarnContext(ctx, "pool sweep failed; will retry")
+		slog.WarnContext(ctx, "pool sweep failed; will retry", "cause", sweepFailureCause(err))
 	}
 	return next
+}
+
+// Sweep errors can wrap paths and backend output, so log only fixed categories.
+func sweepFailureCause(err error) string {
+	switch {
+	case errors.Is(err, engine.ErrAuditFailed):
+		return "audit_write"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "cleanup_deadline"
+	case errors.Is(err, engine.ErrForeignPool):
+		return "foreign_session"
+	case errors.Is(err, engine.ErrRunPanic):
+		return "internal_panic"
+	default:
+		return "sweep_error"
+	}
 }
