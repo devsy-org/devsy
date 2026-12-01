@@ -31,9 +31,7 @@ const (
 	verbExec      = "exec"
 )
 
-// IPv6 literals the workspace must never reach. The mapped form hides the
-// metadata address behind an IPv6 spelling.
-var blockedIPv6Hosts = []string{"fd00:ec2::254", "::ffff:" + metadataHost}
+var ipv6MetadataHosts = []string{"fd00:ec2::254", "::ffff:" + metadataHost}
 
 type realBlockWorkspace struct {
 	h    *realDocker
@@ -131,7 +129,9 @@ func (w realBlockWorkspace) assertHostBoundary(t *testing.T, control realBlockWo
 	require.Regexp(t, `Network (is )?unreachable`, err.Error())
 }
 
-func (w realBlockWorkspace) assertDirectBlock(t *testing.T, target blockTarget, hostIP netip.Addr) {
+func (w realBlockWorkspace) assertNoDirectConnection(
+	t *testing.T, target blockTarget, hostIP netip.Addr,
+) {
 	t.Helper()
 	_, err := w.directHTTP(t, target.urlHost(), target.port)
 	require.Error(t, err)
@@ -169,11 +169,13 @@ func (w realBlockWorkspace) assertAddresses(t *testing.T, opts realBlockChecks) 
 		{w.sessionGateway(t, opts.session), blockHostPort, egress.IPLiteral},
 		{blockHost, blockHostPort, egress.BadRequest},
 	}
-	for _, host := range blockedIPv6Hosts {
+	for _, host := range ipv6MetadataHosts {
 		targets = append(targets, blockTarget{host, 80, egress.IPLiteral})
 	}
+	// On this IPv4-only network, a failed direct IPv6 attempt cannot show
+	// whether policy refused it. The CONNECT response and audit can.
 	for _, target := range targets {
-		w.assertDirectBlock(t, target, opts.hostIP)
+		w.assertNoDirectConnection(t, target, opts.hostIP)
 		w.assertProxyBlock(t, opts.events, target)
 	}
 	require.Eventually(
@@ -187,7 +189,7 @@ func (w realBlockWorkspace) assertAddresses(t *testing.T, opts realBlockChecks) 
 	for i, target := range targets {
 		assertBlockDenial(t, records[i+2], opts.session, target)
 		t.Logf(
-			"%s: direct connection blocked, CONNECT denial recorded and audited",
+			"%s: no direct connection; CONNECT denied and audited",
 			target.urlHost(),
 		)
 	}
@@ -204,7 +206,7 @@ type realBlockChecks struct {
 func (w realBlockWorkspace) assertBlocks(t *testing.T, opts realBlockChecks) {
 	t.Helper()
 	t.Run("host_addresses", func(t *testing.T) { w.assertAddresses(t, opts) })
-	t.Run("ipv6_loopback", w.assertIPv6Loopback)
+	t.Run("ipv6_loopback_reachability", w.assertIPv6LoopbackReachability)
 	t.Run("direct_dns", w.assertDirectDNS)
 	t.Run(
 		"network_capabilities",
@@ -212,9 +214,9 @@ func (w realBlockWorkspace) assertBlocks(t *testing.T, opts realBlockChecks) {
 	)
 }
 
-// The proxy bypass list names ::1, so a loopback request never reaches the
-// proxy. Only the direct path applies.
-func (w realBlockWorkspace) assertIPv6Loopback(t *testing.T) {
+// The host control proves the listener is up. The workspace's ::1 is its own
+// loopback and bypasses the proxy, so this is not a policy check.
+func (w realBlockWorkspace) assertIPv6LoopbackReachability(t *testing.T) {
 	t.Helper()
 	const host = "::1"
 	probe := httptest.NewUnstartedServer(
@@ -240,7 +242,7 @@ func (w realBlockWorkspace) assertIPv6Loopback(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, resp.StatusCode)
 
 	port := int(netip.MustParseAddrPort(ln.Addr().String()).Port())
-	w.assertDirectBlock(t, blockTarget{host, port, egress.IPLiteral}, netip.Addr{})
+	w.assertNoDirectConnection(t, blockTarget{host: host, port: port}, netip.Addr{})
 }
 
 func (w realBlockWorkspace) assertDirectDNS(t *testing.T) {
