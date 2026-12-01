@@ -109,18 +109,34 @@ func (s *JSONLogStreamer) LogLine(line string) {
 		return
 	}
 
-	if decoded, ok := decodeJSONLogLine([]byte(line)); ok &&
-		(decoded.recognized || s.treatUnknownJSONAsDebug) {
-		logAtZapLevel(decoded.level, decoded.text)
-	} else if s.detectLevelPrefixes {
-		if matched, level := extractLevelPrefix(line); matched {
-			logAtZapLevel(level, line)
-		} else {
-			logAtZapLevel(s.fallbackLevel, line)
-		}
-	} else {
-		logAtZapLevel(s.fallbackLevel, line)
+	level, text := s.routeLine(line)
+	logAtZapLevel(level, text)
+}
+
+func (s *JSONLogStreamer) routeLine(line string) (zapcore.Level, string) {
+	if level, text, ok := s.routeJSON(line); ok {
+		return level, text
 	}
+	if level, ok := s.routePrefix(line); ok {
+		return level, line
+	}
+	return s.fallbackLevel, line
+}
+
+func (s *JSONLogStreamer) routeJSON(line string) (zapcore.Level, string, bool) {
+	decoded, ok := decodeJSONLogLine([]byte(line))
+	if !ok || (!decoded.recognized && !s.treatUnknownJSONAsDebug) {
+		return 0, "", false
+	}
+	return decoded.level, decoded.text, true
+}
+
+func (s *JSONLogStreamer) routePrefix(line string) (zapcore.Level, bool) {
+	if !s.detectLevelPrefixes {
+		return 0, false
+	}
+	matched, level := extractLevelPrefix(line)
+	return level, matched
 }
 
 func (s *JSONLogStreamer) process(reader io.Reader) {
