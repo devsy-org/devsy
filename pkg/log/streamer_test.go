@@ -278,6 +278,8 @@ func TestJSONLogStreamerUnknownJSONAsDebug(t *testing.T) {
 
 func TestJSONLogStreamerJSONWithPrefixDetection(t *testing.T) {
 	const unknownLevel = `{"level":"notice","msg":"no prefix"}`
+	const rejectedPrefixJSON = `{"msg":"prefix: WARN something","level":"notice"}`
+	const emptyMessageJSON = `{"level":"error","msg":""}`
 	tests := []struct {
 		name        string
 		line        string
@@ -296,6 +298,18 @@ func TestJSONLogStreamerJSONWithPrefixDetection(t *testing.T) {
 			wantLevel:   zapcore.InfoLevel,
 			wantMessage: unknownLevel,
 		},
+		{
+			name:        "rejected_json_reaches_prefix_route",
+			line:        rejectedPrefixJSON,
+			wantLevel:   zapcore.WarnLevel,
+			wantMessage: rejectedPrefixJSON,
+		},
+		{
+			name:        "empty_message_json_uses_fallback",
+			line:        emptyMessageJSON,
+			wantLevel:   zapcore.InfoLevel,
+			wantMessage: emptyMessageJSON,
+		},
 	}
 
 	for _, tt := range tests {
@@ -309,6 +323,18 @@ func TestJSONLogStreamerJSONWithPrefixDetection(t *testing.T) {
 			assert.Equal(t, tt.wantMessage, entries[0].Message)
 		})
 	}
+}
+
+func TestJSONLogStreamerRecognizedInfoJSONIgnoresFallbackLevel(t *testing.T) {
+	entries := streamTestOutput(
+		t,
+		`{"level":"info","msg":"structured info"}`+"\n",
+		StreamerOptions{FallbackLevel: LevelWarn},
+	)
+
+	require.Len(t, entries, 1)
+	assert.Equal(t, zapcore.InfoLevel, entries[0].Level)
+	assert.Equal(t, "structured info", entries[0].Message)
 }
 
 func TestJSONLogStreamerLevelPrefixRouting(t *testing.T) {
