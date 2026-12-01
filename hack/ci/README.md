@@ -99,8 +99,9 @@ changes produce empty E2E and build matrices. Unit test runners are unchanged.
 `ci success` accepts conditional skips only when successful change detection
 and planning provide valid outputs that explain them. Missing or failed
 planning, invalid outputs, and unexpectedly skipped required jobs fail the
-gate. `mask-scan` runs only on pull requests, so a skip is always accepted;
-its failure still fails the gate.
+gate. `mask-scan` runs only on pull requests, so `ci success` accepts its skip
+only when `GITHUB_EVENT_NAME` is set and is not `pull_request`. A skip on a
+pull request, or with no event, and any failure fail the gate.
 
 ## Adding tests
 
