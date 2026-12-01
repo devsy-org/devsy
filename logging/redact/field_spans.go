@@ -5,6 +5,7 @@ import "strings"
 type fieldSpan struct {
 	label, start, end int
 	quoteWidth        int
+	bareEscapeFold    bool
 }
 
 // An exact member can close off an exact header; an expanded-only member
@@ -100,7 +101,10 @@ func (s fieldScan) span(label fieldLabel, start int) fieldSpan {
 	if label.quoteWidth != 0 {
 		end = quotedEnd(s.text, start)
 	}
-	return fieldSpan{label: label.start, start: start, end: end, quoteWidth: label.quoteWidth}
+	return fieldSpan{
+		label: label.start, start: start, end: end, quoteWidth: label.quoteWidth,
+		bareEscapeFold: label.bareEscapeFold,
+	}
 }
 
 func (s fieldScan) emitUnion(a, b fieldSpan) {
@@ -249,10 +253,14 @@ func (f fieldFrame) foldAtEnd(text string, exact bool) authorizationFold {
 	if last.quoteWidth != 0 {
 		return memberFoldAtEnd(value, last.quoteWidth)
 	}
-	if text[last.label] == '\\' && openQuotedValue(value, 0) {
+	if f.bareEscapeFold(text, exact) && openQuotedValue(value, 0) {
 		return emptyAuthorizationFold
 	}
 	return activeAuthorizationFold
+}
+
+func (f fieldFrame) bareEscapeFold(text string, exact bool) bool {
+	return text[f.last.label] == '\\' || !exact && f.last.bareEscapeFold
 }
 
 func memberFoldAtEnd(value string, quoteWidth int) authorizationFold {
