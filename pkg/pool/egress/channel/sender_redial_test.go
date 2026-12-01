@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"path/filepath"
 	"sync/atomic"
@@ -76,7 +77,9 @@ func (s *SenderSuite) TestAnAllowWhileUnhealthyRedialsOnceAndIsAcknowledged() {
 
 func (s *SenderSuite) TestAFailedRedialDropsEachDecisionAfterOneDial() {
 	var dials atomic.Int32
+	logs := &logBuffer{}
 	sender := s.newSender(filepath.Join(s.dir, "unused.sock"))
+	sender.cfg.Logger = slog.New(slog.NewTextHandler(logs, nil))
 	sender.dialer = func(context.Context) (net.Conn, error) {
 		dials.Add(1)
 		return nil, errors.New("dial failed")
@@ -88,6 +91,7 @@ func (s *SenderSuite) TestAFailedRedialDropsEachDecisionAfterOneDial() {
 	s.Equal(int32(2), dials.Load())
 	s.Equal(SenderStats{Dropped: 2}, sender.Stats())
 	s.False(sender.Healthy())
+	s.Contains(logs.String(), "egress channel reconnect failed")
 }
 
 func (s *SenderSuite) TestADenialOnARedialedConnectionIsNotRedialedAgainWhenItsWriteFails() {
@@ -171,6 +175,26 @@ func (s *SenderSuite) TestTheRedialIsBoundedByTheDialWaitAndTheAckWait() {
 		require.False(t, sender.Allowed(senderAllow))
 		require.Equal(t, ackWait, time.Since(start))
 		require.Equal(t, SenderStats{Dropped: 2}, sender.Stats())
+	})
+}
+
+func (s *SenderSuite) TestTheDialAndTheReadyLineShareOneDialWait() {
+	synctest.Test(s.T(), func(t *testing.T) {
+		sender, err := NewSender(SenderConfig{Path: filepath.Join(s.dir, "redial.sock")})
+		require.NoError(t, err)
+		defer sender.Interrupt()
+		local, peer := net.Pipe()
+		defer func() { _ = peer.Close() }()
+		sender.dialer = func(ctx context.Context) (net.Conn, error) {
+			time.Sleep(dialWait / 2)
+			return local, nil
+		}
+
+		start := time.Now()
+		sender.Denied(senderDeny)
+		require.Equal(t, dialWait, time.Since(start), "nobody reads the ready line")
+		require.Equal(t, SenderStats{Dropped: 1}, sender.Stats())
+		require.False(t, sender.Healthy())
 	})
 }
 
