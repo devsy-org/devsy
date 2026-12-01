@@ -365,18 +365,14 @@ func TestExtends_NestedStructBuildMerge(t *testing.T) {
 
 func TestMergeExtendsConfigs_Scalars(t *testing.T) {
 	parent := &DevContainerConfig{
-		DevContainerConfigBase: DevContainerConfigBase{
-			Name:       "parent",
-			RemoteUser: testUserRoot,
-		},
-		ImageContainer: ImageContainer{Image: testImageUbuntu},
+		Name:       "parent",
+		RemoteUser: testUserRoot,
+		Image:      testImageUbuntu,
 	}
 	parent.Origin = testOriginParent
 
 	child := &DevContainerConfig{
-		DevContainerConfigBase: DevContainerConfigBase{
-			Name: testNameChild,
-		},
+		Name: testNameChild,
 	}
 	child.Origin = testOriginChild
 
@@ -404,19 +400,13 @@ func TestMergeExtendsConfigs_PointerScalars(t *testing.T) {
 	boolFalse := false
 
 	parent := &DevContainerConfig{
-		DevContainerConfigBase: DevContainerConfigBase{
-			UpdateRemoteUserUID: &boolTrue,
-		},
-		NonComposeBase: NonComposeBase{
-			Init: &boolTrue,
-		},
+		UpdateRemoteUserUID: &boolTrue,
+		Init:                &boolTrue,
 	}
 	parent.Origin = testOriginParent
 
 	child := &DevContainerConfig{
-		DevContainerConfigBase: DevContainerConfigBase{
-			UpdateRemoteUserUID: &boolFalse,
-		},
+		UpdateRemoteUserUID: &boolFalse,
 	}
 	child.Origin = testOriginChild
 
@@ -432,24 +422,16 @@ func TestMergeExtendsConfigs_PointerScalars(t *testing.T) {
 
 func TestMergeExtendsConfigs_Maps(t *testing.T) {
 	parent := &DevContainerConfig{
-		DevContainerConfigBase: DevContainerConfigBase{
-			Features:  map[string]any{"feat-a": map[string]any{}},
-			RemoteEnv: map[string]*string{"A": new("1")},
-		},
-		NonComposeBase: NonComposeBase{
-			ContainerEnv: map[string]string{"X": "parent"},
-		},
+		Features:     map[string]any{"feat-a": map[string]any{}},
+		RemoteEnv:    map[string]*string{"A": new("1")},
+		ContainerEnv: map[string]string{"X": "parent"},
 	}
 	parent.Origin = testOriginParent
 
 	child := &DevContainerConfig{
-		DevContainerConfigBase: DevContainerConfigBase{
-			Features:  map[string]any{"feat-b": map[string]any{}},
-			RemoteEnv: map[string]*string{"B": new("2")},
-		},
-		NonComposeBase: NonComposeBase{
-			ContainerEnv: map[string]string{"X": testNameChild, "Y": testNameChild},
-		},
+		Features:     map[string]any{"feat-b": map[string]any{}},
+		RemoteEnv:    map[string]*string{"B": new("2")},
+		ContainerEnv: map[string]string{"X": testNameChild, "Y": testNameChild},
 	}
 	child.Origin = testOriginChild
 
@@ -477,13 +459,9 @@ func TestMergeExtendsConfigs_Maps(t *testing.T) {
 
 func TestMergeExtendsConfigs_ArraysAndHooks(t *testing.T) {
 	parent := &DevContainerConfig{
-		DevContainerConfigBase: DevContainerConfigBase{
-			ForwardPorts:      types.StrIntArray{"3000"},
-			InitializeCommand: types.LifecycleHook{"": {"echo parent-init"}},
-		},
-		DevContainerActions: DevContainerActions{
-			OnCreateCommand: types.LifecycleHook{"": {"echo parent-oncreate"}},
-		},
+		ForwardPorts:      types.StrIntArray{"3000"},
+		InitializeCommand: types.LifecycleHook{"": {"echo parent-init"}},
+		OnCreateCommand:   types.LifecycleHook{"": {"echo parent-oncreate"}},
 	}
 	parent.Origin = testOriginParent
 

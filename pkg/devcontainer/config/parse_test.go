@@ -78,11 +78,9 @@ func TestParseSecrets(t *testing.T) {
 func TestSecretsRoundTrip(t *testing.T) {
 	tmpDir := t.TempDir()
 	cfg := &DevContainerConfig{
-		DevContainerConfigBase: DevContainerConfigBase{
-			Name: "round-trip",
-			Secrets: map[string]SecretConfig{
-				"DB_PASSWORD": {Description: "database password"},
-			},
+		Name: "round-trip",
+		Secrets: map[string]SecretConfig{
+			"DB_PASSWORD": {Description: "database password"},
 		},
 	}
 	cfg.Origin = filepath.Join(tmpDir, "devcontainer.json")
@@ -120,9 +118,7 @@ func TestSaveDevContainerJSON(t *testing.T) {
 			name: "test omit build field in devcontainer.json",
 			args: args{
 				config: &DevContainerConfig{
-					ImageContainer: ImageContainer{
-						Image: parseTestName,
-					},
+					Image: parseTestName,
 				},
 			},
 			wantErr:  false,
