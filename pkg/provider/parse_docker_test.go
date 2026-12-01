@@ -31,8 +31,7 @@ func TestParseDockerConfigureDaemon(t *testing.T) {
 	}
 }
 
-func dockerDaemonManifestForTest(t *testing.T, value string) string {
-	t.Helper()
+func dockerDaemonManifest(value string) string {
 	manifest := "name: docker-policy\nagent:\n  driver: docker\n"
 	if value != "" {
 		manifest += "  docker:\n    configureDaemon: " + value + "\n"
@@ -49,7 +48,7 @@ func assertDockerDaemonPolicyErrorForTest(t *testing.T, err error) {
 
 func assertDockerDaemonValueForTest(t *testing.T, value string, wantErr bool) {
 	t.Helper()
-	parsed, err := ParseProvider(strings.NewReader(dockerDaemonManifestForTest(t, value)))
+	parsed, err := ParseProvider(strings.NewReader(dockerDaemonManifest(value)))
 	if wantErr {
 		assertDockerDaemonPolicyErrorForTest(t, err)
 		return
