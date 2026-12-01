@@ -264,7 +264,6 @@ jobs:
 
       - run: SKIP=golangci-lint prek run --all-files
 
-  # Left out of ci-success needs until it has run for a week without false positives.
   mask-scan:
     name: Mask Scan
     if: github.event_name == 'pull_request'
@@ -1437,6 +1436,7 @@ jobs:
       - lint
       - shared-logging
       - agent-skill
+      - mask-scan
       - unit-tests
       - pool-docker
       - github-credential-host-tests
