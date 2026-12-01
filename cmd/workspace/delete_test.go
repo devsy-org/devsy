@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/platform"
@@ -107,8 +106,8 @@ func TestDeleteCmd_DeleteResolvedJournalsUnderSelectedWorkspace(t *testing.T) {
 		config:    &provider.Workspace{ID: "chosen", Context: testContext},
 	}
 	cmd := &DeleteCmd{
-		GlobalFlags:   &flags.GlobalFlags{ResultFormat: formatPlain},
-		DeleteOptions: client2.DeleteOptions{Force: true},
+		GlobalFlags: &flags.GlobalFlags{ResultFormat: formatPlain},
+		Force:       true,
 	}
 	devsyConfig := &config.Config{
 		DefaultContext: testContext,
@@ -159,8 +158,8 @@ func TestDeleteCmd_DeleteMultipleReusesResolvedClients(t *testing.T) {
 	fakeA := newFake(idA)
 	fakeB := newFake(idB)
 	cmd := &DeleteCmd{
-		GlobalFlags:   &flags.GlobalFlags{ResultFormat: formatPlain},
-		DeleteOptions: client2.DeleteOptions{Force: true},
+		GlobalFlags: &flags.GlobalFlags{ResultFormat: formatPlain},
+		Force:       true,
 	}
 	devsyConfig := &config.Config{
 		DefaultContext: testContext,
