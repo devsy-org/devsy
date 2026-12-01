@@ -15,13 +15,13 @@ posting the exact text the bot gives as a comment on the pull request.
 
 CLI development:
 
-- [Go 1.26+](https://go.dev/doc/install)
+- [Go 1.27+](https://go.dev/doc/install)
 - [mise](https://mise.jdx.dev/) (installs the pinned toolchain and runs tasks with `mise run <task>`)
 
 Desktop application development:
 
 - [Node.js 24+](https://nodejs.org/en/) (with npm)
-- [Go 1.26+](https://go.dev/doc/install)
+- [Go 1.27+](https://go.dev/doc/install)
 - [Python 3](https://www.python.org/) (node-gyp uses it to build the `node-pty` native module; CI uses 3.14)
 
 ### Initial setup
