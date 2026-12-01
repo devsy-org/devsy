@@ -192,7 +192,7 @@ func skippedAllowed(job string, needs map[string]neededJob, alwaysRun bool, even
 }
 
 // maskScanSkipAllowed reports whether a skipped Mask Scan is expected. The job only runs on
-// pull requests, so any other event skips it. An unknown event fails closed.
+// pull requests, so any other event skips it. An empty event fails closed.
 func maskScanSkipAllowed(event string) bool {
 	return event != "" && event != "pull_request"
 }
