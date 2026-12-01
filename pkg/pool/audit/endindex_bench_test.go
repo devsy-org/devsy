@@ -25,6 +25,8 @@ import (
 // builds the files again, in a temp directory that is removed afterwards.
 const benchDay = "2026-11-22"
 
+const concurrentEnds = 12
+
 func benchMiB() int {
 	if n, err := strconv.Atoi(os.Getenv("DEVSY_AUDIT_BENCH_MIB")); err == nil && n > 0 {
 		return n
@@ -163,27 +165,38 @@ func BenchmarkEndAppendConcurrent12(b *testing.B) {
 			var slowest atomic.Int64
 			b.StartTimer()
 			for i := range b.N {
-				var wg sync.WaitGroup
-				errs := make([]error, 12)
-				for g := range 12 {
-					wg.Go(func() {
-						began := time.Now()
-						if errs[g] = benchEnd(st, mode.indexed, i*12+g); errs[g] != nil {
-							return
-						}
-						d := time.Since(began).Nanoseconds()
-						for cur := slowest.Load(); d > cur && !slowest.CompareAndSwap(cur, d); cur = slowest.Load() {
-						}
-					})
-				}
-				wg.Wait()
-				if err := errors.Join(errs...); err != nil {
+				if err := endFanOut(st, mode.indexed, i, &slowest); err != nil {
 					b.Fatal(err)
 				}
 			}
 			b.ReportMetric(float64(slowest.Load())/1e6, "slowest-end-ms")
 			reportIndex(b, st)
 		})
+	}
+}
+
+func endFanOut(st *Store, indexed bool, i int, slowest *atomic.Int64) error {
+	var wg sync.WaitGroup
+	errs := make([]error, concurrentEnds)
+	for g := range concurrentEnds {
+		wg.Go(func() {
+			began := time.Now()
+			if errs[g] = benchEnd(st, indexed, i*concurrentEnds+g); errs[g] != nil {
+				return
+			}
+			recordSlowest(slowest, time.Since(began))
+		})
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
+func recordSlowest(slowest *atomic.Int64, d time.Duration) {
+	for {
+		cur := slowest.Load()
+		if d.Nanoseconds() <= cur || slowest.CompareAndSwap(cur, d.Nanoseconds()) {
+			return
+		}
 	}
 }
 
