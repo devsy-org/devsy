@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/term"
 )
@@ -39,9 +40,27 @@ func waitForRawMode(t *testing.T, fd int, before *term.State) {
 	}, 3*time.Second, 5*time.Millisecond, "terminal never went raw")
 }
 
+// An interrupted readPassword returns while its reader goroutine is still
+// blocked on the terminal. If the descriptors close first, that goroutine
+// reads from and restores a descriptor number the next test has reused. A
+// raw terminal and a newline wake the reader, and its restore of the original
+// state shows that it has stopped touching the descriptor.
+func waitForInterruptedReader(t *testing.T, master *os.File, fd int, before *term.State) {
+	t.Helper()
+	_, err := term.MakeRaw(fd)
+	assert.NoError(t, err)
+	_, err = master.WriteString("\n")
+	assert.NoError(t, err)
+	assert.Eventually(t, func() bool {
+		now, err := term.GetState(fd)
+		return err == nil && *now == *before
+	}, 3*time.Second, 5*time.Millisecond, "the interrupted reader never stopped")
+}
+
 func TestReadPasswordRestoresTheTerminalAfterAnInterrupt(t *testing.T) {
-	_, slave, before := openTerminal(t)
+	master, slave, before := openTerminal(t)
 	fd := int(slave.Fd())
+	t.Cleanup(func() { waitForInterruptedReader(t, master, fd, before) })
 	done := make(chan passwordResult, 1)
 	go func() {
 		secret, err := readPassword(fd)
