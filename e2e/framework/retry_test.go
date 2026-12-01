@@ -732,6 +732,8 @@ func TestIsRetryableProviderDownloadError(t *testing.T) {
 		"download failed with status 600",
 		"download failed with status 6180",
 		"received status code 404 when trying to download x: <title>618 jwt:expired</title>",
+		"received status code 404 when trying to download x: download failed with status 618",
+		"unrelated provider output: status 618",
 		"external runtime executable checksum verification failed",
 		"checksum verification failed after connection reset by peer",
 		"unexpected file checksum abc != def after connection reset by peer",

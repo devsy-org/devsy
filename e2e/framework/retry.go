@@ -49,7 +49,7 @@ var providerServerErrorPattern = regexp.MustCompile(
 // The release CDN answers an expired signed URL with a 618 page. The error
 // text carries the status but not the page title, so match the code alone.
 var providerCDNExpiredPattern = regexp.MustCompile(
-	`(?i)(received status code|download failed with status|status) 618\b`,
+	`(?i)(received status code|download failed with status) 618\b`,
 )
 
 var providerClientErrorPattern = regexp.MustCompile(
