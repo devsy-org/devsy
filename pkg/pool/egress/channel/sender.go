@@ -20,6 +20,7 @@ const (
 	retryEvery   = time.Second
 	defaultRetry = retryEvery
 	ackWait      = time.Second
+	denySlotWait = time.Second
 	maxPending   = 4096
 
 	connectFailed     = "connect_failed"
@@ -33,9 +34,8 @@ const (
 type SenderStats struct {
 	// Sent counts lines written to the socket.
 	Sent int
-	// Dropped counts decisions not delivered: a failed send, a send while
-	// unhealthy whose one redial also failed, or a decision that cannot be
-	// encoded.
+	// Dropped counts decisions that time out waiting for the writer, cannot
+	// be encoded, or fail during a send (including a failed redial).
 	Dropped int
 	// Rejected counts explicit refusals from the pool recorder.
 	Rejected int
@@ -126,11 +126,18 @@ func (s *Sender) Stats() SenderStats {
 	return s.stats
 }
 
-// Denied sends a refusal without waiting for a reply.
+// Denied waits up to one second for the writer, then sends a refusal without
+// waiting for a reply.
 func (s *Sender) Denied(d egress.Denial) {
 	raw, err := EncodeDenial(d)
-	if err != nil || !s.takeWriter(s.stop) {
+	if err != nil {
 		s.drop(kindDeny, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(s.stop, denySlotWait)
+	acquired := s.takeDecisionWriter(ctx, kindDeny)
+	cancel()
+	if !acquired {
 		return
 	}
 	defer s.releaseWriter()
@@ -151,12 +158,7 @@ func (s *Sender) Denied(d egress.Denial) {
 func (s *Sender) Allowed(a egress.Allow) bool {
 	ctx, cancel := context.WithTimeout(s.stop, ackWait)
 	defer cancel()
-	if !s.takeWriter(ctx) {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			s.sendFailed(kindAllow, "writer_wait_timeout")
-		} else {
-			s.drop(kindAllow, nil)
-		}
+	if !s.takeDecisionWriter(ctx, kindAllow) {
 		return false
 	}
 	conn, fresh := s.connection(ctx)
@@ -417,6 +419,18 @@ func (s *Sender) dial(ctx context.Context) (net.Conn, error) {
 		return s.dialer(ctx)
 	}
 	return (&net.Dialer{}).DialContext(ctx, "unix", s.cfg.Path)
+}
+
+func (s *Sender) takeDecisionWriter(ctx context.Context, kind string) bool {
+	if s.takeWriter(ctx) {
+		return true
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		s.sendFailed(kind, "writer_wait_timeout")
+	} else {
+		s.drop(kind, nil)
+	}
+	return false
 }
 
 func (s *Sender) takeWriter(ctx context.Context) bool {
