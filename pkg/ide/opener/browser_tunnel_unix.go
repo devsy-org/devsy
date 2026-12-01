@@ -85,6 +85,14 @@ func bindInheritedListener(parsedPort nat.PortMapping) (held, string, error) {
 		hostPort = parsedPort.Port.Port()
 	}
 	hostAddr := hostIP + ":" + hostPort
+	// Let the helper bind dynamic ports itself. Port zero cannot label a
+	// listener whose actual port was assigned by the kernel.
+	if hostPort == "0" {
+		return held{}, hostAddr, fmt.Errorf(
+			"listen on %s: inherited listeners require a fixed port",
+			hostAddr,
+		)
+	}
 
 	l, err := net.Listen("tcp", hostAddr)
 	if err != nil {
