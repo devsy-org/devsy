@@ -108,7 +108,7 @@ func (s *ProtocolSuite) TestDecodeRejectsExtraWhitespace() {
 	for _, raw := range []string{readyV2 + "\n\n", readyV2 + "\r\n", readyV2 + " ", " " + readyV2} {
 		ev, err := Decode([]byte(raw))
 		s.Equal(Event{}, ev, raw)
-		s.Equal(errInvalid, err, raw)
+		s.Same(errInvalid, err, raw)
 	}
 }
 
@@ -117,11 +117,14 @@ func (s *ProtocolSuite) TestDecodeRejectsMaxLengthPaddedJSON() {
 	s.Len(raw, MaxLine)
 	ev, err := Decode([]byte(raw))
 	s.Equal(Event{}, ev)
-	s.Equal(errInvalid, err)
+	s.Same(errInvalid, err)
 }
 
 func (s *ProtocolSuite) TestDecodeRefusalsReturnZeroAndFixedError() {
 	for name, raw := range map[string]string{
+		"empty":                "",
+		"only a newline":       "\n",
+		"over max length":      `{"t":"deny","host":"` + strings.Repeat("a", MaxLine) + `"}`,
 		"decode failure":       `{"t":`,
 		"trailing value":       readyV2 + ` {}`,
 		"unknown kind":         `{"t":"nope"}`,
@@ -140,7 +143,7 @@ func (s *ProtocolSuite) TestDecodeRefusalsReturnZeroAndFixedError() {
 	} {
 		ev, err := Decode([]byte(raw))
 		s.Equal(Event{}, ev, name)
-		s.Require().Equal(errInvalid, err, name)
+		s.Require().Same(errInvalid, err, name)
 		s.Equal("invalid egress event", err.Error(), name)
 	}
 }
@@ -304,7 +307,7 @@ func (s *ProtocolSuite) TestNonCanonicalMismatchReturnsOnlyInvalid() {
 	} {
 		ev, err := Decode([]byte(raw))
 		s.Equal(Event{}, ev, raw)
-		s.Equal(errInvalid, err, raw)
+		s.Same(errInvalid, err, raw)
 		s.ErrorIs(err, errInvalid, raw)
 		s.NotErrorIs(err, errVersion, raw)
 	}
@@ -367,7 +370,7 @@ func (s *ProtocolSuite) TestTheWorstCaseLineFits() {
 	s.Len(padded, MaxLine-1)
 	ev, err := Decode([]byte(padded))
 	s.Equal(Event{}, ev)
-	s.Equal(errInvalid, err)
+	s.Same(errInvalid, err)
 }
 
 func (s *ProtocolSuite) TestEncodeKeepsOnlyWhatThePoolWouldAccept() {
