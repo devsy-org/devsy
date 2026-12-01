@@ -32,6 +32,7 @@ type userAPIServer struct {
 	responses  []userResponse
 	requests   []string
 	finalizers [][]string
+	versions   []string
 	decodeErr  error
 }
 
@@ -41,8 +42,12 @@ func (s *userAPIServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.requests = append(s.requests, r.Method+" "+r.URL.Path)
 	if r.Method == http.MethodPut {
 		var body storagev1.User
-		s.decodeErr = json.NewDecoder(r.Body).Decode(&body)
+		err := json.NewDecoder(r.Body).Decode(&body)
+		if s.decodeErr == nil {
+			s.decodeErr = err
+		}
 		s.finalizers = append(s.finalizers, body.Finalizers)
+		s.versions = append(s.versions, body.ResourceVersion)
 	}
 	if len(s.responses) == 0 {
 		http.Error(w, "unexpected request", http.StatusInternalServerError)
@@ -86,65 +91,79 @@ type deleteUserCase struct {
 	name       string
 	responses  []userResponse
 	requests   []string
-	putCount   int
+	versions   []string
 	errorCheck func(error) bool
 }
 
 func deleteUserCases() []deleteUserCase {
 	ok := userObject("1", false)
-	finalized := userObject("1", true)
 	notFound := userStatus(http.StatusNotFound, "NotFound")
 	forbidden := userStatus(http.StatusForbidden, "Forbidden")
 	internal := userStatus(http.StatusInternalServerError, "InternalError")
+	cases := []deleteUserCase{
+		{
+			name:      "get not found",
+			responses: []userResponse{notFound},
+			requests:  []string{getUserRequest},
+		},
+		{
+			name:      "get forbidden",
+			responses: []userResponse{forbidden},
+			requests:  []string{getUserRequest},
+		},
+		{
+			name:      "get internal error",
+			responses: []userResponse{internal},
+			requests:  []string{getUserRequest},
+		},
+		{
+			name: "no finalizers", responses: []userResponse{ok, ok},
+			requests: []string{getUserRequest, deleteUserRequest},
+		},
+		{
+			name: "delete not found", responses: []userResponse{ok, notFound},
+			requests: []string{getUserRequest, deleteUserRequest},
+		},
+		{
+			name: "delete forbidden", responses: []userResponse{ok, forbidden},
+			requests: []string{getUserRequest, deleteUserRequest}, errorCheck: kerrors.IsForbidden,
+		},
+	}
+	return append(cases, deleteUserUpdateCases()...)
+}
+
+func deleteUserUpdateCases() []deleteUserCase {
+	ok := userObject("1", false)
+	finalized := userObject("1", true)
 	conflict := userStatus(http.StatusConflict, "Conflict")
+	forbidden := userStatus(http.StatusForbidden, "Forbidden")
 	return []deleteUserCase{
-		{"get not found", []userResponse{notFound}, []string{getUserRequest}, 0, nil},
-		{"get forbidden", []userResponse{forbidden}, []string{getUserRequest}, 0, nil},
-		{"get internal error", []userResponse{internal}, []string{getUserRequest}, 0, nil},
 		{
-			"no finalizers",
-			[]userResponse{ok, ok},
-			[]string{getUserRequest, deleteUserRequest},
-			0,
-			nil,
+			name:      "clear finalizers",
+			responses: []userResponse{finalized, ok, ok},
+			requests: []string{
+				getUserRequest,
+				putUserRequest,
+				deleteUserRequest,
+			},
+			versions: []string{"1"},
 		},
 		{
-			"clear finalizers",
-			[]userResponse{finalized, ok, ok},
-			[]string{getUserRequest, putUserRequest, deleteUserRequest},
-			1, nil,
-		},
-		{
-			"conflict refetch",
-			[]userResponse{finalized, conflict, userObject("2", true), ok, ok},
-			[]string{
+			name:      "conflict refetch",
+			responses: []userResponse{finalized, conflict, userObject("2", true), ok, ok},
+			requests: []string{
 				getUserRequest,
 				putUserRequest,
 				getUserRequest,
 				putUserRequest,
 				deleteUserRequest,
 			},
-			2,
-			nil,
+			versions: []string{"1", "2"},
 		},
 		{
-			"update forbidden",
-			[]userResponse{finalized, forbidden},
-			[]string{getUserRequest, putUserRequest},
-			1, kerrors.IsForbidden,
-		},
-		{
-			"delete not found",
-			[]userResponse{ok, notFound},
-			[]string{getUserRequest, deleteUserRequest},
-			0,
-			nil,
-		},
-		{
-			"delete forbidden",
-			[]userResponse{ok, forbidden},
-			[]string{getUserRequest, deleteUserRequest},
-			0, kerrors.IsForbidden,
+			name: "update forbidden", responses: []userResponse{finalized, forbidden},
+			requests: []string{getUserRequest, putUserRequest}, versions: []string{"1"},
+			errorCheck: kerrors.IsForbidden,
 		},
 	}
 }
@@ -161,6 +180,7 @@ func TestDeleteUser(t *testing.T) {
 				require.NoError(t, err)
 			} else {
 				require.Error(t, err)
+				require.IsType(t, &kerrors.StatusError{}, err)
 				require.True(t, tt.errorCheck(err), "unexpected error: %v", err)
 			}
 			api.mu.Lock()
@@ -168,7 +188,8 @@ func TestDeleteUser(t *testing.T) {
 			require.NoError(t, api.decodeErr)
 			require.Equal(t, tt.requests, api.requests)
 			require.Empty(t, api.responses)
-			require.Len(t, api.finalizers, tt.putCount)
+			require.Equal(t, tt.versions, api.versions)
+			require.Len(t, api.finalizers, len(tt.versions))
 			for _, finalizers := range api.finalizers {
 				require.Empty(t, finalizers)
 			}
