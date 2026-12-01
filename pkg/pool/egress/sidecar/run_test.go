@@ -111,9 +111,10 @@ func (s *RunSuite) TestTheProxyAcceptsConnectionsBeforeThePoolHearsReady() {
 	var readyAtListen, accepted bool
 	run := &sidecarRun{done: make(chan error, 1), addr: make(chan net.Addr, 1)}
 	ctx, cancel := context.WithCancel(context.Background())
-	s.T().Cleanup(func() {
+	t := s.T()
+	t.Cleanup(func() {
 		cancel()
-		<-run.done
+		awaitSidecarStop(t, "sidecar", run.done)
 	})
 	opts := Options{Listening: func(a net.Addr) {
 		select {
@@ -235,17 +236,13 @@ func (s *RunSuite) TestStopDrainsADecisionInFlightBeforeTheChannelCloses() {
 
 	run.cancel()
 	select {
-	case <-run.done:
-		s.FailNow("Run returned with a decision still in flight")
+	case err := <-run.done:
+		run.done <- err
+		s.FailNow("Run returned with a decision still in flight", "Run result: %v", err)
 	case <-time.After(quiet):
 	}
 	close(hold.release)
-	select {
-	case err := <-run.done:
-		s.NoError(err)
-	case <-time.After(waitFor):
-		s.FailNow("Run did not return after the decision finished")
-	}
+	s.waitForExit(run.done)
 	s.Eventually(func() bool { return len(p.sink.denied()) == 1 }, waitFor, waitTick,
 		"the in-flight decision was lost")
 }
@@ -282,12 +279,7 @@ func (s *RunSuite) TestStopInterruptsTheChannelWhenADecisionOutlastsTheGrace() {
 	run.cancel()
 	time.Sleep(quiet)
 	close(hold.release)
-	select {
-	case err := <-run.done:
-		s.NoError(err)
-	case <-time.After(waitFor):
-		s.FailNow("Run did not return after the decision finished")
-	}
+	s.waitForExit(run.done)
 	s.Never(func() bool { return len(p.sink.denied()) > 0 }, quiet, waitTick,
 		"the channel was interrupted before the late decision")
 }
@@ -347,9 +339,10 @@ func (s *RunSuite) startPool() *pool {
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &pool{path: path, sink: sink, server: srv, cancel: cancel, done: make(chan error, 1)}
 	go func() { p.done <- srv.Serve(ctx, ln) }()
-	s.T().Cleanup(func() {
+	t := s.T()
+	t.Cleanup(func() {
 		cancel()
-		<-p.done
+		awaitSidecarStop(t, "pool server", p.done)
 	})
 	return p
 }
@@ -360,14 +353,24 @@ func (s *RunSuite) startSidecar(cfg Config, opts Options) *sidecarRun {
 	ctx, cancel := context.WithCancel(context.Background())
 	run.cancel = cancel
 	go func() { run.done <- Run(ctx, cfg, opts) }()
-	s.T().Cleanup(func() {
+	t := s.T()
+	t.Cleanup(func() {
 		cancel()
-		select {
-		case <-run.done:
-		case <-time.After(waitFor):
-		}
+		awaitSidecarStop(t, "sidecar", run.done)
 	})
 	return run
+}
+
+func awaitSidecarStop(t *testing.T, name string, done <-chan error) {
+	t.Helper()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("%s stopped with an error: %v", name, err)
+		}
+	case <-time.After(waitFor):
+		t.Errorf("%s did not stop", name)
+	}
 }
 
 func (s *RunSuite) proxyAddr(run *sidecarRun) string {
