@@ -24,12 +24,12 @@ func TestRemoteAgentContainerPreflight(t *testing.T) {
 	t.Run("ready", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
-		dockerPath := fakeRemoteAgentDocker(t)
+		dockerPath, root := fakeRemoteAgentDocker(t)
 		args := remoteAgentContainerArgs("fixture", "/bundle", dockerPath, "/devsy")
 		if err := runRemoteAgentContainerPreflight(ctx, dockerPath, "fixture", args); err != nil {
 			t.Fatal(err)
 		}
-		calls, err := os.ReadFile(dockerPath + ".calls")
+		calls, err := root.ReadFile("docker.calls")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -40,7 +40,7 @@ func TestRemoteAgentContainerPreflight(t *testing.T) {
 	t.Run("init never gets ready", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
-		dockerPath := fakeRemoteAgentDocker(t)
+		dockerPath, _ := fakeRemoteAgentDocker(t)
 		args := remoteAgentContainerArgs("fixture", "/bundle", dockerPath, "/devsy")
 		args[len(args)-1] = "exec sleep 300"
 		err := runRemoteAgentContainerPreflight(ctx, dockerPath, "fixture", args)
@@ -60,9 +60,7 @@ func TestRemoteAgentContainerPreflight(t *testing.T) {
 	})
 }
 
-func fakeRemoteAgentDocker(t *testing.T) string {
-	t.Helper()
-	const script = `#!/bin/sh
+const fakeRemoteAgentDockerScript = `#!/bin/sh
 case "$1" in
 run)
   while [ "$#" -gt 4 ]; do shift; done
@@ -107,11 +105,22 @@ logs)
   exit 2
   ;;
 esac`
-	dockerPath := filepath.Join(t.TempDir(), "docker")
-	if err := os.WriteFile(dockerPath, []byte(script), 0o700); err != nil {
+
+func fakeRemoteAgentDocker(t *testing.T) (string, *os.Root) {
+	t.Helper()
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
 		t.Fatal(err)
 	}
-	return dockerPath
+	t.Cleanup(func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := root.WriteFile("docker", []byte(fakeRemoteAgentDockerScript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(root.Name(), "docker"), root
 }
 
 func TestRemoteAgentArtifactBaseURLUsesListenerPort(t *testing.T) {
