@@ -515,12 +515,12 @@ func requirePrivateProviderScript(t *testing.T, marker, command string) {
 
 func TestProviderCancellationMissingForceAck(t *testing.T) {
 	dir := t.TempDir()
-	completed := make(chan error, 1)
+	completed := &providerCommandResult{done: make(chan struct{})}
 	cancelled := make(chan struct{})
 	process := providerExecution{
 		cancel: func(error) {
 			close(cancelled)
-			completed <- nil
+			close(completed.done)
 		},
 		completed: completed,
 		shell: &providerShellInvocation{
@@ -544,15 +544,27 @@ func TestProviderCancellationMissingForceAck(t *testing.T) {
 	require.True(t, info.Mode().IsRegular())
 }
 
+func finishedProviderCommand(err error) *providerCommandResult {
+	result := &providerCommandResult{done: make(chan struct{}), err: err}
+	close(result.done)
+	return result
+}
+
+func TestProviderCancellationGracePreservesCause(t *testing.T) {
+	cause := errors.New("caller stopped")
+	process := providerExecution{
+		completed: finishedProviderCommand(errors.New("command failed")),
+	}
+	require.Same(t, cause, waitForProviderGrace(cause, process))
+}
+
 func TestProviderCancellationEarlyExitWithoutForceAck(t *testing.T) {
 	dir := t.TempDir()
 	force := filepath.Join(dir, "force")
 	require.NoError(t, publishProviderMarker(force))
-	completed := make(chan error, 1)
-	completed <- errors.New("helper exited")
 	process := providerExecution{
 		cancel:    func(error) { t.Fatal("exited helper must not be terminated again") },
-		completed: completed,
+		completed: finishedProviderCommand(errors.New("helper exited")),
 		shell: &providerShellInvocation{
 			force:    force,
 			ack:      filepath.Join(dir, "ack"),
@@ -570,10 +582,8 @@ func TestProviderCancellationForgedAckBeforeHelperExit(t *testing.T) {
 	token := strings.Repeat("a", 64)
 	ack := filepath.Join(dir, "ack")
 	require.NoError(t, os.WriteFile(ack, []byte(strings.Repeat("b", 64)), 0o600))
-	completed := make(chan error, 1)
-	completed <- errors.New("helper died")
 	process := providerExecution{
-		completed: completed,
+		completed: finishedProviderCommand(errors.New("helper died")),
 		shell: &providerShellInvocation{
 			force:    filepath.Join(dir, "force"),
 			ack:      ack,
@@ -594,10 +604,8 @@ func TestProviderCancellationForgedAckAfterForce(t *testing.T) {
 	require.NoError(t, os.WriteFile(ack, []byte(strings.Repeat("b", 64)), 0o600))
 	force := filepath.Join(dir, "force")
 	require.NoError(t, publishProviderMarker(force))
-	completed := make(chan error, 1)
-	completed <- errors.New("helper died")
 	process := providerExecution{
-		completed: completed,
+		completed: finishedProviderCommand(errors.New("helper died")),
 		shell: &providerShellInvocation{
 			force:    force,
 			ack:      ack,

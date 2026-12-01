@@ -296,47 +296,38 @@ func printInstanceInfo(instance *managementv1.DevsyWorkspaceInstance) {
 	log.Debug("Starting platform workspace with configuration", string(workspaceConfig))
 }
 
+type taskLogResult struct {
+	exitCode int
+	err      error
+}
+
 func observeTask(ctx context.Context, wait taskWait) (int, error) {
-	managementClient, instance := wait.managementClient, wait.instance
-	taskID := wait.taskID
-	var (
-		exitCode int
-		err      error
-	)
-	errChan := make(chan error, 1)
-
-	printCtx, cancelPrintCtx := context.WithCancel(ctx)
-	defer cancelPrintCtx()
-
+	logResult := make(chan taskLogResult, 1)
 	go func() {
-		// cancel ongoing task if context is done
-		select {
-		case <-ctx.Done():
-			timeoutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			defer cancel()
-			defer cancelPrintCtx()
+		exitCode, err := printLogs(ctx, wait)
+		logResult <- taskLogResult{exitCode: exitCode, err: err}
+	}()
 
-			_, err := managementClient.Devsy().
-				ManagementV1().
-				DevsyWorkspaceInstances(instance.Namespace).
-				Cancel(timeoutCtx, instance.Name, &managementv1.DevsyWorkspaceInstanceCancel{
-					TaskID: taskID,
-				}, metav1.CreateOptions{})
-			if err != nil {
-				errChan <- err
-			} else {
-				errChan <- ctx.Err()
-			}
-		case <-errChan:
-		case <-printCtx.Done():
+	select {
+	case result := <-logResult:
+		if ctx.Err() == nil {
+			return result.exitCode, result.err
 		}
-	}()
-	go func() {
-		exitCode, err = printLogs(printCtx, wait)
-		errChan <- err
-	}()
+	case <-ctx.Done():
+	}
 
-	return exitCode, <-errChan
+	timeoutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_, err := wait.managementClient.Devsy().
+		ManagementV1().
+		DevsyWorkspaceInstances(wait.instance.Namespace).
+		Cancel(timeoutCtx, wait.instance.Name, &managementv1.DevsyWorkspaceInstanceCancel{
+			TaskID: wait.taskID,
+		}, metav1.CreateOptions{})
+	if err != nil {
+		return 0, err
+	}
+	return 0, ctx.Err()
 }
 
 type MessageType byte
