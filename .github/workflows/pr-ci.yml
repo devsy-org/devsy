@@ -256,9 +256,10 @@ jobs:
               exit 0
             fi
             echo "::warning::prek prepare-hooks failed (attempt $attempt of 3)"
-            if [ "$attempt" -lt 3 ]; then
-              sleep $((attempt * 3))
-            fi
+            case "$attempt" in
+              1) sleep 5 ;;
+              2) sleep 15 ;;
+            esac
           done
           exit 1
 
