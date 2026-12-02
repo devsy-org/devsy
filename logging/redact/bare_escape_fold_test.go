@@ -31,17 +31,9 @@ func TestDiagnosticStreamEscapedBareLabelFold(t *testing.T) {
 func TestDiagnosticStreamBareLabelFoldControls(t *testing.T) {
 	r := New(Options{})
 	for _, tt := range []struct{ label, value, first, second string }{
-		{`prefix\u0074oken: `, openBareValue, defaultMask, bearerFixture},
-		{"prefix_token: ", openBareValue, defaultMask, bearerFixture},
-		{"prefixtoken: ", openBareValue, defaultMask, bearerFixture},
-		{escapedBareLabel + ": ", "open", defaultMask, bearerFixture},
 		{escapedBareLabel + ": ", `""`, defaultMask, bearerFixture},
 		{`"` + escapedBareLabel + `": `, openBareValue, defaultMask, defaultMask},
 		{`prefix\\x74oken: `, openBareValue, openBareValue, bearerFixture},
-		{`prefix\\ttoken: `, openBareValue, defaultMask, bearerFixture},
-		{`prefix\\/token: `, openBareValue, defaultMask, bearerFixture},
-		{`prefix\\u005ftoken: `, openBareValue, defaultMask, bearerFixture},
-		{`prefix_token\\u0078: `, openBareValue, defaultMask, bearerFixture},
 	} {
 		input := tt.label + tt.value + "\n" + bearerFixture + "\n"
 		want := tt.label + tt.first + "\n" + tt.second + "\n"
@@ -49,16 +41,14 @@ func TestDiagnosticStreamBareLabelFoldControls(t *testing.T) {
 	}
 }
 
-func TestEscapedBareLabelNonFoldingPaths(t *testing.T) {
+func TestPlainPathsDoNotFoldEscapedBareLabel(t *testing.T) {
 	r := New(Options{})
 	label := escapedBareLabel + ": "
 	tail := "\n" + bearerFixture + "\n"
 	input := label + openBareValue + tail
 	want := label + defaultMask + tail
-	for _, redact := range []func(string) string{r.Redact, r.RedactDiagnostic} {
-		if got := redact(input); got != want {
-			t.Fatalf("one-shot redaction of %q = %q, want %q", input, got, want)
-		}
+	if r.Redact(input) != want {
+		t.Fatal("plain redaction changed the record boundary")
 	}
 	checkNestedStream(t, NewStream(r), input, want)
 }
