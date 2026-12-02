@@ -216,7 +216,10 @@ func TestCredentialsServerCancelsBackendContext(t *testing.T) {
 				close(release)
 				cancel()
 				select {
-				case <-done:
+				case err := <-done:
+					if err != nil {
+						t.Errorf("credential server stopped with unexpected error type %T", err)
+					}
 				case <-time.After(2 * time.Second):
 					t.Error("server did not stop")
 				}

@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,6 +19,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/extract"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -43,7 +46,11 @@ func localMountRPCClient(
 		_ = clientW.Close()
 		_ = serverW.Close()
 		select {
-		case <-done:
+		case err := <-done:
+			if err != nil && !errors.Is(err, net.ErrClosed) &&
+				!errors.Is(err, grpc.ErrServerStopped) {
+				t.Errorf("local tunnel stopped with unexpected error type %T", err)
+			}
 		case <-time.After(5 * time.Second):
 			t.Error("local tunnel did not stop")
 		}
