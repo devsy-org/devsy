@@ -249,22 +249,22 @@ func runTokenProbe(cmd *exec.Cmd, out io.Writer) error {
 	_ = stdoutWriter.Close()
 	_ = stderrWriter.Close()
 	done := make(chan error, 2)
-	go func() { _, err := io.Copy(out, stdout); done <- err }()
-	go func() { _, err := io.Copy(io.Discard, stderr); done <- err }()
+	var readers sync.WaitGroup
+	readers.Go(func() { _, err := io.Copy(out, stdout); done <- err })
+	readers.Go(func() { _, err := io.Copy(io.Discard, stderr); done <- err })
 	processErr := cmd.Wait()
 	timer := time.NewTimer(cmd.WaitDelay)
 	defer timer.Stop()
 	var readErr error
-	for received := 0; received < 2; received++ {
+	for range 2 {
 		select {
 		case err := <-done:
 			readErr = errors.Join(readErr, err)
 		case <-timer.C:
 			_ = stdout.Close()
 			_ = stderr.Close()
-			for ; received < 2; received++ {
-				<-done
-			}
+			// Wait for both readers without replacing the timeout with a pipe close error.
+			readers.Wait()
 			return exec.ErrWaitDelay
 		}
 	}
