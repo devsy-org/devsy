@@ -183,7 +183,7 @@ func (h *realDocker) startHTTPProbeAddress(t *testing.T, network, id, address st
 	if id != "" {
 		args = append(args, flagLabel, provider.LabelSession+"="+id, "--network-alias", "pool-peer")
 	}
-	args = append(args, "--", testImage, "sh", "-ec",
+	args = append(args, "--init=false", "--", testImage, "sh", "-ec",
 		`mkdir /www; echo pool-proof >/www/index.html; exec httpd -f -p "$1" -h /www`,
 		"sh", address)
 	uid := h.must(t, args...)
