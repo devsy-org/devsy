@@ -10,6 +10,9 @@ import (
 )
 
 func (r *Redactor) redactJSON(text string) (string, bool) {
+	if !possibleJSON(text) {
+		return "", false
+	}
 	value, encoded, valid := r.sanitizeDocument(text, decodedCredentialName)
 	if valid && text != encoded && utf8.ValidString(text) && !r.ContainsValue(text) {
 		decoder := json.NewDecoder(strings.NewReader(text))
@@ -19,6 +22,26 @@ func (r *Redactor) redactJSON(text string) (string, bool) {
 		}
 	}
 	return encoded, valid
+}
+
+// Reject obvious text before json.Valid would copy it into a byte slice.
+func possibleJSON(text string) bool {
+	text = strings.Trim(text, " \t\r\n")
+	if text == "" {
+		return false
+	}
+	switch text[0] {
+	case '{', '[', '-':
+		return true
+	case '"':
+		return quotedEnd(text, 0) == len(text)
+	default:
+		return possibleJSONScalar(text)
+	}
+}
+
+func possibleJSONScalar(text string) bool {
+	return text[0] >= '0' && text[0] <= '9' || text == "true" || text == "false" || text == "null"
 }
 
 func sameJSONValue(decoder *json.Decoder, value any) bool {

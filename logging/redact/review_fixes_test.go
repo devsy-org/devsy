@@ -95,16 +95,16 @@ func TestMaskedSingleQuotedMemberStaysStable(t *testing.T) {
 
 func TestRejectedMaskedMemberDoesNotUseUpTheFoldAttempt(t *testing.T) {
 	value := "'Cookie':***, 'Cookie':bare\n  tail"
-	matches := fieldStarts(value, true)
-	if len(matches) != 2 {
-		t.Fatalf("found %d members, want 2", len(matches))
-	}
+	scan := fieldScan{text: value}
+	first, second := strings.IndexByte(value, ':'), strings.LastIndexByte(value, ':')
+	masked := scan.span(credentialBefore(value, first), first+1)
+	bare := scan.span(credentialBefore(value, second), second+1)
 	covered := coveredRun{lineStart: -2}
 	covered.set(strings.IndexByte(value, '\n'))
-	if end := covered.reach(value, defaultMask, matches[0]); end != covered.end {
+	if end := covered.reach(value, defaultMask, &masked); end != covered.end {
 		t.Fatalf("a masked member moved the run to %d", end)
 	}
-	if end := covered.reach(value, defaultMask, matches[1]); end != len(value) {
+	if end := covered.reach(value, defaultMask, &bare); end != len(value) {
 		t.Fatalf("the member after a masked one reached %d, want %d", end, len(value))
 	}
 }
