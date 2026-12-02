@@ -116,7 +116,11 @@ func Combine(redactors ...*Redactor) *Redactor {
 }
 
 func (r *Redactor) Redact(value string) string {
-	if result, ok := r.redactJSON(value); ok {
+	return r.redactWithJSONPolicy(value, logJSONCredentialField)
+}
+
+func (r *Redactor) redactWithJSONPolicy(value string, credentialField jsonCredentialField) string {
+	if result, ok := r.redactJSON(value, credentialField); ok {
 		return result
 	}
 	return r.redactText(value)
