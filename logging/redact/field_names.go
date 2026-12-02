@@ -233,18 +233,9 @@ func credentialBefore(text string, at int) fieldLabel {
 		}
 	}
 	return fieldLabel{
-		start:          bareCredentialStart(text[:nameEnd], start, suffix),
-		exact:          headerSuffixStart(text[:end], start),
-		bareEscapeFold: priorBareEscapeFold(text, at, suffix),
+		start: bareCredentialStart(text[:nameEnd], start, suffix),
+		exact: headerSuffixStart(text[:end], start),
 	}
-}
-
-func priorBareEscapeFold(text string, at, suffix int) bool {
-	if suffix < 0 || text[suffix] != '\\' {
-		return false
-	}
-	start := priorCredentialBefore(text, at).start
-	return start >= 0 && text[start] == '\\'
 }
 
 func priorCredentialBefore(text string, at int) fieldLabel {
@@ -266,7 +257,6 @@ func priorCredentialBefore(text string, at int) fieldLabel {
 
 type fieldLabel struct {
 	start, exact, quoteWidth int
-	bareEscapeFold           bool
 }
 
 func credentialStart(name string, start int, wide bool) int {

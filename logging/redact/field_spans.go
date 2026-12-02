@@ -5,7 +5,6 @@ import "strings"
 type fieldSpan struct {
 	label, start, end int
 	quoteWidth        int
-	bareEscapeFold    bool
 }
 
 // An exact member can close off an exact header; an expanded-only member
@@ -67,9 +66,9 @@ func (r *Redactor) scanFieldSpans(text string, emit func(int, int, byte)) author
 		return noAuthorizationFold
 	}
 	return max(
-		expanded.foldAtEnd(text, false),
-		exact.foldAtEnd(text, true),
-		prior.frame.foldAtEnd(text, false),
+		expanded.foldAtEnd(text, scan.mask, false),
+		exact.foldAtEnd(text, scan.mask, true),
+		prior.frame.foldAtEnd(text, scan.mask, false),
 	)
 }
 
@@ -118,7 +117,6 @@ func (s fieldScan) span(label fieldLabel, start int) fieldSpan {
 	}
 	return fieldSpan{
 		label: label.start, start: start, end: end, quoteWidth: label.quoteWidth,
-		bareEscapeFold: label.bareEscapeFold,
 	}
 }
 
@@ -201,13 +199,35 @@ func (s fieldScan) frameValue(state *fieldFrame, span *fieldSpan) bool {
 	if span.label < max(state.member.end, state.headerEnd) {
 		return false
 	}
-	if s.folded {
-		span.end += memberFoldTail.FindStringIndex(s.text[span.start:])[1]
-	} else {
-		span.end = lineEnd(s.text, span.start)
-	}
+	span.end = s.bareSpanEnd(span.start)
 	state.headerEnd = span.end
 	return true
+}
+
+func (s fieldScan) bareSpanEnd(start int) int {
+	end := lineEnd(s.text, start)
+	if !s.folded {
+		return end
+	}
+	if next := s.bareSchemeEnd(start, end); next > end {
+		return next + indentedFoldTail.FindStringIndex(s.text[next:])[1]
+	}
+	return start + memberFoldTail.FindStringIndex(s.text[start:])[1]
+}
+
+func (s fieldScan) bareSchemeEnd(start, end int) int {
+	if start == end || end == len(s.text) {
+		return end
+	}
+	next := end + 1
+	if strings.HasPrefix(s.text[end:], "\r\n") {
+		next++
+	}
+	if authorizationSchemeStart.MatchString(s.text[next:]) &&
+		bareValueMayContinue(s.text[start:end], s.mask) {
+		return lineEnd(s.text, next)
+	}
+	return end
 }
 
 func (s fieldScan) frameMember(state *fieldFrame, span *fieldSpan) bool {
@@ -265,7 +285,7 @@ func endsWithEmptyField(text string, exact bool) bool {
 	return value == "" || label.quoteWidth != 0 && emptyMemberValue(value, label.quoteWidth)
 }
 
-func (f fieldFrame) foldAtEnd(text string, exact bool) authorizationFold {
+func (f fieldFrame) foldAtEnd(text, mask string, exact bool) authorizationFold {
 	last := f.last
 	if last.end == 0 || last.end < len(text) {
 		return noAuthorizationFold
@@ -277,14 +297,25 @@ func (f fieldFrame) foldAtEnd(text string, exact bool) authorizationFold {
 	if last.quoteWidth != 0 {
 		return memberFoldAtEnd(value, last.quoteWidth)
 	}
-	if f.bareEscapeFold(text, exact) && openQuotedValue(value, 0) {
+	if bareValueMayContinue(value, mask) {
 		return emptyAuthorizationFold
 	}
 	return activeAuthorizationFold
 }
 
-func (f fieldFrame) bareEscapeFold(text string, exact bool) bool {
-	return text[f.last.label] == '\\' || !exact && f.last.bareEscapeFold
+// A closed prefix does not establish the end of a bare field.
+func bareValueMayContinue(value, mask string) bool {
+	if value == "" {
+		return false
+	}
+	if fieldValueQuote(value[0]) {
+		return skipFieldSpace(value, quotedEnd(value, 0)) < len(value)
+	}
+	if width := escapedQuoteWidth(value); width != 0 {
+		return skipFieldSpace(value, escapedQuoteEnd(value, width)) < len(value)
+	}
+	rest, masked := strings.CutPrefix(value, mask[skipFieldSpace(mask, 0):])
+	return !masked || skipFieldSpace(rest, 0) < len(rest)
 }
 
 func memberFoldAtEnd(value string, quoteWidth int) authorizationFold {

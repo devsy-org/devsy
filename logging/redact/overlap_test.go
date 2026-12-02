@@ -216,7 +216,6 @@ func TestNestedMembersExtendCredentialSpans(t *testing.T) {
 	r := New(Options{Mask: "[MASK]"})
 	const maskedOuter = `msg "token":[MASK]`
 	const maskedCookie = "msg {\"Cookie\":[MASK]}\n  public"
-	const maskedEscaped = "\\u0041uthorization: [MASK]\r\nBasic fixtureTail"
 	for _, test := range []struct {
 		input string
 		want  [3]string
@@ -245,17 +244,23 @@ func TestNestedMembersExtendCredentialSpans(t *testing.T) {
 				maskedOuter + "\n[MASK]",
 			},
 		},
-		{
-			"\\u0041uthorization: \"open\r\nBasic fixtureTail",
-			[3]string{
-				maskedEscaped,
-				maskedEscaped,
-				"\\u0041uthorization: [MASK]\r\n[MASK]",
-			},
-		},
 	} {
 		checkNestedSpans(t, r, test.input, test.want)
 	}
+	const input = "\\u0041uthorization: \"open\r\nBasic fixtureTail"
+	t.Run("plain paths", func(t *testing.T) {
+		const want = "\\u0041uthorization: [MASK]\r\nBasic fixtureTail"
+		if r.Redact(input) != want {
+			t.Fatal("plain redaction changed the record boundary")
+		}
+		checkNestedStream(t, NewStream(r), input, want)
+	})
+	t.Run("diagnostic stream", func(t *testing.T) {
+		checkNestedStream(
+			t, NewDiagnosticStream(r), input,
+			"\\u0041uthorization: [MASK]\r\n[MASK]",
+		)
+	})
 }
 
 func checkNestedSpans(t *testing.T, r *Redactor, input string, want [3]string) {
