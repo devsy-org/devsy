@@ -22,10 +22,9 @@ import (
 )
 
 const (
-	blockHost     = "host.docker.internal"
-	blockHostPort = 48374
-	metadataHost  = "169.254.169.254"
-	verbExec      = "exec"
+	blockHost    = "host.docker.internal"
+	metadataHost = "169.254.169.254"
+	verbExec     = "exec"
 )
 
 var ipv6MetadataHosts = []string{"fd00:ec2::254", "::ffff:" + metadataHost}
@@ -110,20 +109,21 @@ func (t blockTarget) recorded() egress.Target {
 	return egress.Target{Host: t.host, Port: t.port}
 }
 
-func (w realBlockWorkspace) assertHostBoundary(t *testing.T, control realBlockWorkspace) {
+func (w realBlockWorkspace) assertHostBoundary(t *testing.T, control realBlockWorkspace) int {
 	t.Helper()
-	listener := w.h.startHTTPProbe(t, "host", "", blockHostPort)
-	w.h.expectHTTPProbe(t, listener, "127.0.0.1", blockHostPort)
+	listener := w.h.startHostProbe(t)
+	w.h.expectHTTPProbe(t, listener.id, "127.0.0.1", listener.port)
 	gateway := w.h.must(t, nounContainer, verbInspect, flagFormat,
 		"{{.NetworkSettings.Networks.bridge.Gateway}}", "--", control.name)
 	for _, host := range []string{gateway, blockHost} {
-		out, err := control.directHTTP(t, host, blockHostPort)
+		out, err := control.directHTTP(t, host, listener.port)
 		require.NoError(t, err, host)
 		require.Equal(t, "pool-proof\nconnected=1", out, host)
 	}
 	_, err := w.run(t, "ip", "-4", "route", "get", metadataHost)
 	require.Error(t, err)
 	require.Regexp(t, `Network (is )?unreachable`, err.Error())
+	return listener.port
 }
 
 func (w realBlockWorkspace) assertNoDirectConnection(
@@ -159,12 +159,12 @@ func (w realBlockWorkspace) assertAddresses(t *testing.T, opts realBlockChecks) 
 	out, err := w.run(t, "sh", "-ec", `printf '\n%s\t%s\n' "$1" "$2" >> /etc/hosts`,
 		"sh", opts.hostIP.String(), blockHost)
 	require.NoError(t, err, out)
-	w.assertHostBoundary(t, opts.control)
+	hostPort := w.assertHostBoundary(t, opts.control)
 	baseline := opts.events.server.Stats().Events
 	targets := []blockTarget{
 		{metadataHost, 80, egress.IPLiteral},
-		{w.sessionGateway(t, opts.session), blockHostPort, egress.IPLiteral},
-		{blockHost, blockHostPort, egress.BadRequest},
+		{w.sessionGateway(t, opts.session), hostPort, egress.IPLiteral},
+		{blockHost, hostPort, egress.BadRequest},
 	}
 	for _, host := range ipv6MetadataHosts {
 		targets = append(targets, blockTarget{host, 80, egress.IPLiteral})

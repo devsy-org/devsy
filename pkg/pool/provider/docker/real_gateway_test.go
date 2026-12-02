@@ -36,10 +36,10 @@ func TestRealInternalGatewayIsolation(t *testing.T) {
 	isolatedIP, err := isolated.ipv4Subnet(true)
 	require.NoError(t, err)
 
-	listener := h.startHTTPProbe(t, "host", "", 48374)
-	h.expectHTTPProbe(t, listener, "127.0.0.1", 48374)
+	listener := h.startHostProbe(t)
+	h.expectHTTPProbe(t, listener.id, "127.0.0.1", listener.port)
 	normalWS := h.createGatewayWorkspace(t, control, normal.ID)
-	h.expectHTTPProbe(t, normalWS, normalIP.gateway.String(), 48374)
+	h.expectHTTPProbe(t, normalWS, normalIP.gateway.String(), listener.port)
 	t.Logf("default internal gateway %s reaches the host listener", normalIP.gateway)
 
 	peer := h.startHTTPProbe(t, isolated.ID, proof.Session, 48375)
@@ -49,7 +49,9 @@ func TestRealInternalGatewayIsolation(t *testing.T) {
 	h.expectHTTPProbe(t, isolatedWS, peerAddr, 48375)
 	h.assertGatewayProbeTools(t, isolatedWS, peerAddr)
 	h.assertGatewayUnreachable(t, listener, isolatedWS, isolatedIP)
-	h.assertNoHostNeighbor(t, isolatedWS, isolatedIP.prefix, peerAddr)
+	h.assertNoHostNeighbor(t, neighborProbe{
+		workspace: isolatedWS, prefix: isolatedIP.prefix, peer: peerAddr, port: listener.port,
+	})
 	h.assertNoExternalDNS(t, isolatedWS)
 }
 
@@ -124,20 +126,22 @@ func (h *realDocker) lookupDNSProbe(t *testing.T, workspace, name string) string
 	return out
 }
 
-func (h *realDocker) assertNoHostNeighbor(
-	t *testing.T,
-	workspace string,
-	prefix netip.Prefix,
-	peer string,
-) {
+type neighborProbe struct {
+	workspace, peer string
+	prefix          netip.Prefix
+	port            int
+}
+
+func (h *realDocker) assertNoHostNeighbor(t *testing.T, probe neighborProbe) {
 	t.Helper()
+	workspace, prefix, peer := probe.workspace, probe.prefix, probe.peer
 	wsIP := h.must(t, nounContainer, verbInspect, flagFormat,
 		"{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", "--", workspace)
 	for addr := prefix.Addr().Next(); prefix.Contains(addr); addr = addr.Next() {
 		if addr.String() == wsIP || addr.String() == peer {
 			continue
 		}
-		h.assertTCPBlocked(t, workspace, addr.String(), 48374)
+		h.assertTCPBlocked(t, workspace, addr.String(), probe.port)
 		entry := h.must(
 			t,
 			nounContainer,
@@ -169,14 +173,19 @@ func realSessionNetwork(t *testing.T, h *realDocker, spec provider.Spec) netInfo
 
 func (h *realDocker) startHTTPProbe(t *testing.T, network, id string, port int) string {
 	t.Helper()
+	return h.startHTTPProbeAddress(t, network, id, strconv.Itoa(port))
+}
+
+func (h *realDocker) startHTTPProbeAddress(t *testing.T, network, id, address string) string {
+	t.Helper()
 	name := "devsy-pool-gateway-listener-" + newRealSession(t, "probe")
 	args := []string{nounContainer, verbCreate, "--name", name, flagNetwork, network}
 	if id != "" {
 		args = append(args, flagLabel, provider.LabelSession+"="+id, "--network-alias", "pool-peer")
 	}
-	args = append(args, "--", testImage, "sh", "-ec",
+	args = append(args, "--init=false", "--", testImage, "sh", "-ec",
 		`mkdir /www; echo pool-proof >/www/index.html; exec httpd -f -p "$1" -h /www`,
-		"sh", strconv.Itoa(port))
+		"sh", address)
 	uid := h.must(t, args...)
 	h.must(t, nounContainer, verbStart, "--", uid)
 	return uid
@@ -218,20 +227,18 @@ func (h *realDocker) expectHTTPProbe(t *testing.T, id, address string, port int)
 		return err == nil && out == "pool-proof"
 	}, controlWait, 200*time.Millisecond, "TCP control could not reach %s", url)
 	if !reached {
-		state, _ := h.run(t, 10*time.Second, nounContainer, verbInspect, flagFormat,
-			"{{.State.Status}} exit={{.State.ExitCode}}", "--", id)
-		logs, _ := h.run(t, 10*time.Second, nounContainer, "logs", "--", id)
-		t.Fatalf("control container %s state: %s\nlogs: %s", id, state, logs)
+		t.Fatal(probeStartupError(t.Context(), id, probeStatus(t.Context(), id)))
 	}
 }
 
 func (h *realDocker) assertGatewayUnreachable(
 	t *testing.T,
-	listener, workspace string,
+	listener hostProbe,
+	workspace string,
 	sub subnet,
 ) {
 	t.Helper()
-	hostIPs := h.must(t, nounContainer, "exec", "--", listener, "ip", "-4", "addr")
+	hostIPs := h.must(t, nounContainer, "exec", "--", listener.id, "ip", "-4", "addr")
 	for line := range strings.SplitSeq(hostIPs, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) > 1 && fields[0] == "inet" {
@@ -247,7 +254,7 @@ func (h *realDocker) assertGatewayUnreachable(
 	target := sub.prefix.Addr().Next().String()
 	routes := h.must(t, nounContainer, "exec", "--", workspace, "ip", "route")
 	require.NotRegexp(t, `(?m)^default\b`, routes)
-	for _, port := range []int{48374, 22, 80, 443, 2375, 2376} {
+	for _, port := range []int{listener.port, 22, 80, 443, 2375, 2376} {
 		h.assertTCPBlocked(t, workspace, target, port)
 	}
 	t.Logf(
