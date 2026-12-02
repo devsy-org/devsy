@@ -176,9 +176,7 @@ func (cmd *ClusterCmd) createClusterResource(
 	params createClusterParams,
 ) error {
 	_, err := managementClient.Devsy().ManagementV1().Clusters().Create(ctx, &managementv1.Cluster{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: params.clusterName,
-		},
+		Name: params.clusterName,
 		Spec: managementv1.ClusterSpec{
 			ClusterSpec: storagev1.ClusterSpec{
 				DisplayName: cmd.DisplayName,
