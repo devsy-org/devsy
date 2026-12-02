@@ -9,11 +9,13 @@ import (
 	"unicode/utf8"
 )
 
-func (r *Redactor) redactJSON(text string) (string, bool) {
+type jsonCredentialField func(key string, value any) bool
+
+func (r *Redactor) redactJSON(text string, credentialField jsonCredentialField) (string, bool) {
 	if !possibleJSON(text) {
 		return "", false
 	}
-	value, encoded, valid := r.sanitizeDocument(text, decodedCredentialName)
+	value, encoded, valid := r.sanitizeDocument(text, credentialField)
 	if valid && text != encoded && utf8.ValidString(text) && !r.ContainsValue(text) {
 		decoder := json.NewDecoder(strings.NewReader(text))
 		decoder.UseNumber()
@@ -93,16 +95,34 @@ func closeJSONValue(decoder *json.Decoder, end json.Delim) bool {
 }
 
 func (r *Redactor) SanitizeJSON(data []byte) any {
-	value, _, valid := r.sanitizeDocument(string(data), exactCredentialName)
+	value, _, valid := r.sanitizeDocument(string(data), func(key string, _ any) bool {
+		return exactCredentialName(key)
+	})
 	if !valid {
 		return r.Mask()
 	}
 	return value
 }
 
+func logJSONCredentialField(key string, value any) bool {
+	switch key {
+	case "max_tokens",
+		"prompt_tokens",
+		"completion_tokens",
+		"total_tokens",
+		"token_count",
+		"tokens_used":
+		// The decoder has already checked the number grammar.
+		if number, ok := value.(json.Number); ok && !strings.ContainsAny(number.String(), ".eE") {
+			return false
+		}
+	}
+	return decodedCredentialName(key)
+}
+
 func (r *Redactor) sanitizeDocument(
 	text string,
-	credentialName func(string) bool,
+	credentialField jsonCredentialField,
 ) (any, string, bool) {
 	if !json.Valid([]byte(text)) {
 		return nil, "", false
@@ -119,7 +139,7 @@ func (r *Redactor) sanitizeDocument(
 	if r.unsafeUnescapedJSON(value, text, r.literalCrossesJSONValues) {
 		return r.Mask(), r.jsonMask(), true
 	}
-	value = r.sanitizeJSONValue(value, credentialName)
+	value = r.sanitizeJSONValue(value, credentialField)
 	result, err := json.Marshal(value)
 	if err != nil || r.ContainsValue(string(result)) ||
 		r.unsafeUnescapedJSON(value, string(result), r.ContainsValue) {
@@ -143,7 +163,7 @@ func (r *Redactor) jsonMask() string {
 	return string(encoded)
 }
 
-func (r *Redactor) sanitizeJSONValue(value any, credentialName func(string) bool) any {
+func (r *Redactor) sanitizeJSONValue(value any, credentialField jsonCredentialField) any {
 	switch value := value.(type) {
 	case string:
 		return r.sanitizeString(value)
@@ -154,9 +174,9 @@ func (r *Redactor) sanitizeJSONValue(value any, credentialName func(string) bool
 	case nil:
 		return r.jsonScalar(nil, "null")
 	case []any:
-		return r.sanitizeArray(value, credentialName)
+		return r.sanitizeArray(value, credentialField)
 	case map[string]any:
-		return r.sanitizeObject(value, credentialName)
+		return r.sanitizeObject(value, credentialField)
 	default:
 		return r.Mask()
 	}
@@ -166,7 +186,10 @@ func (r *Redactor) sanitizeString(value string) string {
 	if r.matchesString(value) {
 		return r.Mask()
 	}
-	return r.Redact(value)
+	// JSON inside a string is not a log record.
+	return r.redactWithJSONPolicy(value, func(key string, _ any) bool {
+		return decodedCredentialName(key)
+	})
 }
 
 func (r *Redactor) matchesString(value string) bool {
@@ -237,10 +260,10 @@ func nextMatch(lengths []int, index int) int {
 	return index
 }
 
-func (r *Redactor) sanitizeArray(values []any, credentialName func(string) bool) []any {
+func (r *Redactor) sanitizeArray(values []any, credentialField jsonCredentialField) []any {
 	result := make([]any, len(values))
 	for i, value := range values {
-		result[i] = r.sanitizeJSONValue(value, credentialName)
+		result[i] = r.sanitizeJSONValue(value, credentialField)
 	}
 	return result
 }
@@ -252,7 +275,7 @@ func (r *Redactor) jsonScalar(value any, rendered string) any {
 	return value
 }
 
-func (r *Redactor) sanitizeObject(values map[string]any, credentialName func(string) bool) any {
+func (r *Redactor) sanitizeObject(values map[string]any, credentialField jsonCredentialField) any {
 	keys := make([]string, 0, len(values))
 	display := make(map[string]string, len(values))
 	reserved := make(map[string]bool, len(values))
@@ -273,10 +296,11 @@ func (r *Redactor) sanitizeObject(values map[string]any, credentialName func(str
 				return r.Mask()
 			}
 		}
-		if credentialName(key) {
+		value := values[key]
+		if credentialField(key, value) {
 			output[cleaned] = r.Mask()
 		} else {
-			output[cleaned] = r.sanitizeJSONValue(values[key], credentialName)
+			output[cleaned] = r.sanitizeJSONValue(value, credentialField)
 		}
 	}
 	return output
