@@ -38,7 +38,7 @@ func (r *Redactor) scanFieldSpans(text string, emit func(int, int, byte)) author
 	exact := fieldFrame{schemeLabel: -1}
 	prior := priorFieldFrame{frame: fieldFrame{schemeLabel: -1}, outerStart: -1}
 	for from := 0; from < len(text); {
-		delimiter := strings.IndexAny(text[from:], ":=")
+		delimiter := nextFieldDelimiter(text[from:])
 		if delimiter < 0 {
 			break
 		}
@@ -49,18 +49,19 @@ func (r *Redactor) scanFieldSpans(text string, emit func(int, int, byte)) author
 			shadow = scan.framePrior(&prior, expanded.closedStart, at)
 		}
 		label := credentialBefore(text, at)
-		if label.start < 0 && label.exact < 0 {
-			scan.emitSpan(shadow)
-			from = scan.resume(from, shadow.end)
-			continue
+		end := shadow.end
+		if max(label.start, label.exact) >= 0 {
+			span := scan.span(label, skipFieldSpace(text, from))
+			expandedStart := scan.frame(&expanded, span, false)
+			span.label = label.exact
+			exactStart := scan.frame(&exact, span, true)
+			scan.emitUnion(expandedStart, exactStart)
+			end = max(end, expandedStart.end, exactStart.end)
 		}
-		span := scan.span(label, skipFieldSpace(text, from))
-		expandedStart := scan.frame(&expanded, span, false)
-		span.label = label.exact
-		exactStart := scan.frame(&exact, span, true)
-		scan.emitUnion(expandedStart, exactStart)
-		scan.emitSpan(shadow)
-		from = scan.resume(from, max(expandedStart.end, exactStart.end, shadow.end))
+		if shadow.end > shadow.start {
+			scan.emitSpan(shadow)
+		}
+		from = scan.resume(from, end)
 	}
 	if emit != nil {
 		return noAuthorizationFold
@@ -70,6 +71,20 @@ func (r *Redactor) scanFieldSpans(text string, emit func(int, int, byte)) author
 		exact.foldAtEnd(text, true),
 		prior.frame.foldAtEnd(text, false),
 	)
+}
+
+func nextFieldDelimiter(text string) int {
+	// Comma-separated members usually put the next delimiter nearby.
+	prefix := min(len(text), 64)
+	for i := range prefix {
+		if text[i] == ':' || text[i] == '=' {
+			return i
+		}
+	}
+	if at := strings.IndexAny(text[prefix:], ":="); at >= 0 {
+		return prefix + at
+	}
+	return -1
 }
 
 // A newly recognized outer member cannot hide a fold the old matcher saw.
@@ -115,7 +130,10 @@ func (s fieldScan) emitUnion(a, b fieldSpan) {
 		a, b = b, a
 	}
 	s.emitSpan(a)
-	s.emitSpan(b)
+	// The writer already covered an identical range with the first mask.
+	if b.end > b.start && (b.start != a.start || b.end != a.end) {
+		s.emitSpan(b)
+	}
 }
 
 func (s fieldScan) emitSpan(span fieldSpan) {
@@ -124,16 +142,19 @@ func (s fieldScan) emitSpan(span fieldSpan) {
 	}
 	start, end := span.start, span.end
 	var quote byte
-	if span.quoteWidth != 0 && end >= start+2 && couldStartDeepSibling(s.text[end:]) {
-		quote = s.maskQuote(start, end)
+	if span.quoteWidth != 0 && end >= start+2 {
+		tail := commaTail(s.text[end:])
+		tail = tail[skipFieldSpace(tail, 0):]
+		if strings.HasPrefix(tail, `\\\`) {
+			quote = s.maskQuote(start, end, tail)
+		}
 	}
 	s.emit(start, end, quote)
 }
 
-func (s fieldScan) maskQuote(start, end int) byte {
-	tail := s.text[skipFieldSpace(s.text, end):]
+func (s fieldScan) maskQuote(start, end int, tail string) byte {
 	// A bare mask cannot safely introduce a deep sibling on re-entry.
-	if strings.HasPrefix(tail, ",") && deepMemberSibling(tail[1:]) &&
+	if deepMemberSibling(tail) &&
 		quotedEnd(s.text, start) == end && !strings.ContainsAny(s.mask, "\\\r\n") &&
 		strings.IndexByte(s.mask, s.text[start]) < 0 {
 		return s.text[start]
@@ -141,14 +162,17 @@ func (s fieldScan) maskQuote(start, end int) byte {
 	return 0
 }
 
-func couldStartDeepSibling(tail string) bool {
+func commaTail(tail string) string {
 	if len(tail) < 5 {
-		return false
+		return ""
 	}
-	if tail[0] == ',' {
-		return tail[1] == '\\' || tail[1] == ' ' || tail[1] == '\t'
+	if tail[0] == ' ' || tail[0] == '\t' {
+		tail = tail[skipFieldSpace(tail, 0):]
 	}
-	return tail[0] == ' ' || tail[0] == '\t'
+	if tail == "" || tail[0] != ',' {
+		return ""
+	}
+	return tail[1:]
 }
 
 func (s fieldScan) frame(state *fieldFrame, span fieldSpan, exact bool) fieldSpan {

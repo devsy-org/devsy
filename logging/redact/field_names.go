@@ -510,7 +510,10 @@ func fieldNameByte(b byte) bool {
 }
 
 func skipFieldSpace(text string, at int) int {
-	return len(text) - len(strings.TrimLeft(text[at:], " \t"))
+	for at < len(text) && (text[at] == ' ' || text[at] == '\t') {
+		at++
+	}
+	return at
 }
 
 func quotedEnd(text string, start int) int {

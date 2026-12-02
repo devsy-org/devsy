@@ -23,6 +23,8 @@ func FuzzDiagnosticStreamFields(f *testing.F) {
 }
 
 func FuzzSanitizeJSONFields(f *testing.F) {
+	f.Add(`{"token":"fixture","public":[1,true]}`, uint64(547))
+	f.Add(`[{"passphrase":"fixture","nested":{"jwt":"value"}},"readable"]`, uint64(547))
 	fuzzFieldPath(f, func(r *Redactor, input string, _ uint64) { r.SanitizeJSON([]byte(input)) })
 }
 
