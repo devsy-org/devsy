@@ -79,10 +79,6 @@ func escapedQuoteEnd(text string, width int) int {
 }
 
 func deepMemberSibling(text string) bool {
-	text = text[skipFieldSpace(text, 0):]
-	if !strings.HasPrefix(text, `\\\`) {
-		return false
-	}
 	width := escapedQuoteWidth(text)
 	if width <= 2 {
 		return false
