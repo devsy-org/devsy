@@ -181,8 +181,10 @@ func (s *SSHAliasTestSuite) TestReplaceHostAliasesRollbackPreservesLockAgainstCo
 	}()
 
 	select {
-	case <-writerDone:
-		s.Fail("concurrent ssh config write ran while commit held the lock")
+	case err := <-writerDone:
+		close(release)
+		s.Require().ErrorIs(<-result, commitErr)
+		s.T().Fatalf("concurrent ssh config writer returned while commit held the lock: %v", err)
 	case <-time.After(150 * time.Millisecond):
 	}
 

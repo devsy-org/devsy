@@ -6,6 +6,7 @@ import (
 	"io"
 	"os/exec"
 	"runtime"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -121,9 +122,18 @@ func TestProcessConnEchoAndExit(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- conn.Wait() }()
 	select {
-	case <-done:
+	case err := <-done:
+		requireProcessCloseResult(t, err)
 	case <-time.After(2 * time.Second):
 		t.Fatal("process did not terminate after close")
+	}
+}
+
+func requireProcessCloseResult(t *testing.T, err error) {
+	t.Helper()
+	// Closing stdin can let cat exit before the cancellation kills it.
+	if err != nil && !errors.Is(err, context.Canceled) {
+		requireProcessKilled(t, err)
 	}
 }
 
@@ -178,8 +188,21 @@ func TestProcessConnCancellationTerminatesProcess(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- conn.Wait() }()
 	select {
-	case <-done:
+	case err := <-done:
+		requireProcessKilled(t, err)
 	case <-time.After(2 * time.Second):
 		t.Fatal("process did not terminate after cancellation")
+	}
+}
+
+func requireProcessKilled(t *testing.T, err error) {
+	t.Helper()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("Wait() = %v, want process killed by SIGKILL", err)
+	}
+	status, ok := exitErr.Sys().(syscall.WaitStatus)
+	if !ok || status.Signal() != syscall.SIGKILL {
+		t.Fatalf("Wait() = %v, want process killed by SIGKILL", err)
 	}
 }

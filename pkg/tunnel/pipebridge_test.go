@@ -542,7 +542,10 @@ func TestRunPairStopsBothSidesWhenParentContextCancelledBeforeEitherReturns(t *t
 	cancel()                          // parent ctx ends while both are still blocked
 
 	select {
-	case <-done:
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("RunPair() = %v, want context.Canceled", err)
+		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("RunPair hung after parent ctx cancellation with both sides blocked in Read")
 	}
