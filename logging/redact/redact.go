@@ -119,13 +119,6 @@ func (r *Redactor) Redact(value string) string {
 	return r.redactWithJSONPolicy(value, logJSONCredentialField)
 }
 
-func (r *Redactor) redactWithJSONPolicy(value string, credentialField jsonCredentialField) string {
-	if result, ok := r.redactJSON(value, credentialField); ok {
-		return result
-	}
-	return r.redactText(value)
-}
-
 func (r *Redactor) RedactDiagnostic(value string) string {
 	if len(value) > streamLineLimit && !strings.ContainsAny(value, "\r\n:=") {
 		stream := NewDiagnosticStream(r)
@@ -231,6 +224,13 @@ func (r *Redactor) Mask() string {
 		return defaultMask
 	}
 	return r.mask
+}
+
+func (r *Redactor) redactWithJSONPolicy(value string, credentialField jsonCredentialField) string {
+	if result, ok := r.redactJSON(value, credentialField); ok {
+		return result
+	}
+	return r.redactText(value)
 }
 
 type textMatches struct {
