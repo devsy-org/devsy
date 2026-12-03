@@ -170,8 +170,8 @@ func TestBrowserPreservesCleanServiceReuseLifetime(t *testing.T) {
 	require.True(t, waitPreparationSignal(ctx, completed))
 	require.True(t, waitPreparationSignal(ctx, opened))
 	select {
-	case <-exited:
-		t.Fatal("benign service reuse ended browser port forwarding")
+	case err := <-exited:
+		t.Fatalf("benign service reuse ended browser port forwarding: %v", err)
 	case <-time.After(100 * time.Millisecond):
 	}
 	cancel()

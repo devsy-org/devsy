@@ -257,11 +257,8 @@ func runServicesIteration(
 		Stderr:  io.MultiWriter(writer, diagnostic),
 	})
 	if err != nil {
-		// Drain errChan to allow goroutine to exit cleanly
-		select {
-		case <-errChan:
-		default:
-		}
+		// Preserve the SSH startup error. The server can send its one result
+		// to the buffered channel even if this caller returns first.
 		return classifyServicesStartupError(err, diagnostic)
 	}
 	return <-errChan

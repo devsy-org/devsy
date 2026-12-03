@@ -860,9 +860,9 @@ func TestWritersWaitOnResolvedPathLock(t *testing.T) {
 			go func() { done <- write() }()
 
 			select {
-			case <-done:
+			case err := <-done:
 				unlock()
-				t.Fatal("writer did not wait for the resolved path lock")
+				t.Fatalf("writer returned before the resolved path lock was released: %v", err)
 			case <-time.After(150 * time.Millisecond):
 			}
 

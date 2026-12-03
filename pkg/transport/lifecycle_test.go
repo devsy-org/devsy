@@ -277,7 +277,10 @@ func TestRunManagedBoundedSecondSideShutdown(t *testing.T) {
 	_ = conn.Close()
 
 	select {
-	case <-done:
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("RunManaged() = %v, want nil after bounded join", err)
+		}
 		if time.Since(start) > 2*time.Second {
 			t.Fatal("RunManaged took too long to return after bounded join timeout")
 		}

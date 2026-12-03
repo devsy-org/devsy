@@ -167,7 +167,8 @@ func TestSessionConnCloseUnblocksStalledWrite(t *testing.T) {
 	closeDone := make(chan error, 1)
 	go func() { closeDone <- conn.Close() }()
 	select {
-	case <-closeDone:
+	case err := <-closeDone:
+		require.NoError(t, err)
 	case <-time.After(execServerTimeout):
 		t.Fatal("Close blocked behind a stalled Write")
 	}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os/exec"
 	"runtime"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -121,9 +122,18 @@ func TestProcessConnEchoAndExit(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- conn.Wait() }()
 	select {
-	case <-done:
+	case err := <-done:
+		requireProcessCloseResult(t, err)
 	case <-time.After(2 * time.Second):
 		t.Fatal("process did not terminate after close")
+	}
+}
+
+func requireProcessCloseResult(t *testing.T, err error) {
+	t.Helper()
+	// Closing stdin can let cat exit before the cancellation kills it.
+	if err != nil && !errors.Is(err, context.Canceled) {
+		requireProcessKilled(t, err)
 	}
 }
 
@@ -164,22 +174,40 @@ func TestProcessConnReportsExitError(t *testing.T) {
 
 func TestProcessConnCancellationTerminatesProcess(t *testing.T) {
 	if runtime.GOOS == testOSWindows {
-		t.Skip("shell command differs on Windows")
+		t.Skip("sleep command differs on Windows")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
 	conn, err := StartProcessConn(ctx, ProcessSpec{
-		Command: []string{"sh", "-c", "sleep 30"},
+		Command: []string{"sleep", "30"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Errorf("Close() = %v", err)
+		}
+	})
 	cancel()
-	_ = conn.Close()
 	done := make(chan error, 1)
 	go func() { done <- conn.Wait() }()
 	select {
-	case <-done:
+	case err := <-done:
+		requireProcessKilled(t, err)
 	case <-time.After(2 * time.Second):
 		t.Fatal("process did not terminate after cancellation")
+	}
+}
+
+func requireProcessKilled(t *testing.T, err error) {
+	t.Helper()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("Wait() = %v, want process killed by SIGKILL", err)
+	}
+	status, ok := exitErr.Sys().(syscall.WaitStatus)
+	if !ok || status.Signal() != syscall.SIGKILL {
+		t.Fatalf("Wait() = %v, want process killed by SIGKILL", err)
 	}
 }
