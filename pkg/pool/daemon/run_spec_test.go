@@ -7,9 +7,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
 	"github.com/devsy-org/devsy/pkg/pool/session"
@@ -24,6 +26,14 @@ const (
 
 func TestSocketPreparedSpecRefusalCreatesNoSession(t *testing.T) {
 	f := newFixture(t)
+	capture := &spawnCapture{Backend: f.b}
+	f.cfg.NewBackend = func(*session.Lock, *channel.Hub) Backend { return capture }
+	fallback := f.cfg.SpawnSpec
+	var fallbackCalled atomic.Bool
+	f.cfg.SpawnSpec = func(s session.Session) provider.Spec {
+		fallbackCalled.Store(true)
+		return fallback(s)
+	}
 	req := socketBuildInputs(t)
 	f.cfg.PrepareRun = func(ctx context.Context, ref string) (specbuild.Built, error) {
 		input := req
@@ -61,12 +71,31 @@ func TestSocketPreparedSpecRefusalCreatesNoSession(t *testing.T) {
 	require.Empty(t, f.b.log())
 	require.Zero(t, countCalls(f, providertest.MethodSpawn))
 
-	putSocketConfig(t, req, socketBuildFile, `{"image":"base:test"}`)
+	const folder = "/workspaces/prepared"
+	putSocketConfig(t, req, socketBuildFile,
+		`{"image":"base:test","workspaceFolder":"`+folder+`"}`)
 	_, frames := openRun(t, f, run)
-	require.False(t, *nextFrame(t, frames).Existing)
+	accepted := nextFrame(t, frames)
+	require.False(t, *accepted.Existing)
 	require.Equal(t, float64(0), readExit(t, frames).Code)
 	stop()
 	require.NoError(t, receive(t, result))
+	require.False(t, fallbackCalled.Load(), "prepared run must not call SpawnSpec")
+	require.Equal(t, 1, countCalls(f, providertest.MethodSpawn))
+	spawned := capture.spec.Load()
+	require.NotNil(t, spawned)
+	require.Equal(t, accepted.Session, spawned.Session)
+	require.Equal(t, folder, spawned.WorkspaceFolder)
+}
+
+type spawnCapture struct {
+	Backend
+	spec atomic.Pointer[provider.Spec]
+}
+
+func (c *spawnCapture) Spawn(ctx context.Context, spec provider.Spec) error {
+	c.spec.Store(&spec)
+	return c.Backend.Spawn(ctx, spec)
 }
 
 func TestSocketPreparedRunReplaysWithoutPreparingAgain(t *testing.T) {
