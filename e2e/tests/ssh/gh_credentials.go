@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/devsy-org/devsy/e2e/framework"
 	"github.com/devsy-org/devsy/e2e/framework/ghfixture"
 	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
 	"github.com/onsi/ginkgo/v2"
@@ -75,25 +75,15 @@ func downloadGH(t ginkgo.GinkgoTInterface, ctx context.Context, dir, arch string
 	const version = "2.101.0"
 	filename := "gh_" + version + "_linux_" + arch + ".tar.gz"
 	get := func(name string) []byte {
-		req, err := http.NewRequestWithContext(
-			ctx,
-			http.MethodGet,
-			"https://github.com/cli/cli/releases/download/v"+version+"/"+name,
-			nil,
+		body, err := framework.DownloadReleaseAsset(
+			ctx, "https://github.com/cli/cli/releases/download/v"+version+"/"+name, 64<<20,
 		)
-		require.NoError(t, err)
-		response, err := http.DefaultClient.Do(req)
-		require.NoError(t, err)
-		defer func() { _ = response.Body.Close() }()
-		require.Equal(t, http.StatusOK, response.StatusCode)
-		b, err := io.ReadAll(io.LimitReader(response.Body, 64<<20))
-		require.NoError(t, err)
-		return b
+		require.NoError(t, err, "download %s", name)
+		return body
 	}
 	archive := get(filename)
 	sums := string(get("gh_" + version + "_checksums.txt"))
-	hash := sha256.Sum256(archive)
-	require.Contains(t, sums, fmt.Sprintf("%x  %s", hash, filename))
+	require.NoError(t, verifyGHChecksum(archive, sums, filename))
 	z, err := gzip.NewReader(bytes.NewReader(archive))
 	require.NoError(t, err)
 	defer func() { _ = z.Close() }()
@@ -109,6 +99,14 @@ func downloadGH(t ginkgo.GinkgoTInterface, ctx context.Context, dir, arch string
 			return
 		}
 	}
+}
+
+func verifyGHChecksum(archive []byte, sums, filename string) error {
+	hash := sha256.Sum256(archive)
+	if !strings.Contains(sums, fmt.Sprintf("%x  %s", hash, filename)) {
+		return fmt.Errorf("checksum mismatch for %s", filename)
+	}
+	return nil
 }
 
 func verifyRealGHReport(t ginkgo.GinkgoTInterface, report []byte) {
