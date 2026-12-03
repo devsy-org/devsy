@@ -13,6 +13,8 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/engine"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/session"
+	"github.com/devsy-org/devsy/pkg/pool/spawnpolicy"
+	"github.com/devsy-org/devsy/pkg/pool/specbuild"
 	"github.com/google/uuid"
 )
 
@@ -31,10 +33,12 @@ type runner interface {
 }
 
 type engineRunner struct {
-	engine  *engine.Engine
-	backend provider.Provider
-	pool    string
-	timeout time.Duration
+	engine       *engine.Engine
+	backend      provider.Provider
+	pool         string
+	timeout      time.Duration
+	spawnTimeout time.Duration
+	prepare      func(context.Context, string) (specbuild.Built, error)
 }
 
 func (r engineRunner) Run(
@@ -48,8 +52,24 @@ func (r engineRunner) Run(
 		result, err = r.exec(ctx, id, req)
 		return engine.JobResult{ExitCode: &result.ExitCode, TimedOut: result.TimedOut}, err
 	}
-	adm, err := r.engine.RunObserved(ctx, req.RequestID, job, observe)
+	if r.prepare == nil {
+		adm, err := r.engine.RunObserved(ctx, req.RequestID, job, observe)
+		return adm, result, err
+	}
+	built, err := r.prepareWithin(ctx, req.Ref)
+	if err != nil {
+		return session.Admission{}, result, err
+	}
+	adm, err := r.engine.RunPrepared(ctx, req.RequestID, job,
+		engine.PreparedRun{Built: built, Observe: observe})
 	return adm, result, err
+}
+
+func (r engineRunner) prepareWithin(ctx context.Context, ref string) (specbuild.Built, error) {
+	ctx, cancel := context.WithTimeoutCause(ctx, r.spawnTimeout, engine.ErrSpawnTimeout)
+	defer cancel()
+	built, err := r.prepare(ctx, ref)
+	return built, errors.Join(context.Cause(ctx), err)
 }
 
 func (r engineRunner) exec(
@@ -90,12 +110,14 @@ func (cfg runtimeConfig) runService(eng *engine.Engine, backend Backend) *runSer
 		interrupt: eng.Interrupt,
 		audit:     cmp.Or(cfg.Pool.Spec.Audit.Dir, filepath.Join(cfg.lock.Dir(), "audit")),
 	}
-	if cfg.SpawnSpec != nil {
+	if cfg.PrepareRun != nil || cfg.SpawnSpec != nil {
 		service.run = engineRunner{
-			eng,
-			backend,
-			cfg.lock.Pool(),
-			cfg.Pool.Spec.Lifecycle.JobTimeout.Duration,
+			engine:       eng,
+			backend:      backend,
+			pool:         cfg.lock.Pool(),
+			timeout:      cfg.Pool.Spec.Lifecycle.JobTimeout.Duration,
+			spawnTimeout: cfg.Pool.Spec.Lifecycle.SpawnTimeout.Duration,
+			prepare:      cfg.PrepareRun,
 		}
 	}
 	return service
@@ -240,6 +262,7 @@ func (s *runService) exit(cur session.Session) frame {
 
 func runError(err error) frame {
 	f := frame{Type: frameError, Code: "spawn_failed", Message: "pool could not complete the run"}
+	var refusal *spawnpolicy.Refusal
 	switch {
 	case errors.Is(err, engine.ErrRunPanic):
 		return internalFrame()
@@ -253,9 +276,16 @@ func runError(err error) frame {
 		f.Code, f.Message = "shutting_down", "pool is shutting down"
 	case errors.Is(err, session.ErrInvalidKey), errors.Is(err, session.ErrNotFound):
 		return invalidFrame("invalid request or missing session")
-	case errors.Is(err, provider.ErrPolicyFailed), errors.Is(err, provider.ErrEnforcerUnavailable),
-		errors.Is(err, provider.ErrEgressUnsupported):
+	case errors.As(err, &refusal):
+		return invalidFrame("workspace configuration refused by spawn policy")
+	case isEnforcementError(err):
 		f.Code, f.Message = "enforcement_failed", "pool cannot enforce workspace egress"
 	}
 	return f
+}
+
+func isEnforcementError(err error) bool {
+	return errors.Is(err, provider.ErrPolicyFailed) ||
+		errors.Is(err, provider.ErrEnforcerUnavailable) ||
+		errors.Is(err, provider.ErrEgressUnsupported)
 }
