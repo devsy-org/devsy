@@ -187,6 +187,10 @@ func sameReportGuidance(actual, expected Requirement) bool {
 }
 
 func validReportObservation(item RequirementSurvey, redact func(string) string) bool {
+	if item.ExecutableLookupDisabled {
+		return item.Requirement.ConfigurationOption == "" && len(item.Candidates) == 0 &&
+			item.Availability == surveyUnknown && item.ReasonCode == surveyPolicyBlocked
+	}
 	if item.Requirement.ConfigurationOption != "" {
 		return len(item.Candidates) == 0 && item.Availability == surveyUnknown &&
 			item.ReasonCode == surveyPolicyBlocked

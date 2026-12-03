@@ -74,6 +74,31 @@ func (s *surveySuite) TestFoundMissingAndPassivePreservation() {
 	s.Empty(missing.Requirements[0].Candidates)
 }
 
+func (s *surveySuite) TestDisabledExecutableLookupDoesNotInspect() {
+	path := s.executable("tools/docker")
+	request := s.request(toolDocker, filepath.Dir(path))
+	var calls int
+	request.Environment.inspect = func(context.Context, string) (lookupFile, error) {
+		calls++
+		return lookupFile{}, os.ErrNotExist
+	}
+	request.DisableExecutableLookup = true
+	result := s.survey(request)
+	s.True(result.ContractVerified)
+	s.Require().Len(result.Requirements, 1)
+	item := result.Requirements[0]
+	s.Equal(toolDocker, item.Requirement.ToolID)
+	s.True(item.ExecutableLookupDisabled)
+	s.Equal(surveyUnknown, item.Availability)
+	s.Equal(surveyPolicyBlocked, item.ReasonCode)
+	s.Empty(item.Candidates)
+	s.Zero(calls)
+
+	request.DisableExecutableLookup = false
+	s.False(s.survey(request).Requirements[0].ExecutableLookupDisabled)
+	s.Positive(calls)
+}
+
 func (s *surveySuite) TestRecognizedSourcesAndNameSpoofs() {
 	for _, binding := range s.catalog.Bindings() {
 		request := s.request("docker", "")

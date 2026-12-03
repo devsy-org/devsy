@@ -76,6 +76,30 @@ func (s *reportValidationSuite) TestEveryBuiltInReportMatchesTheSchema() {
 	s.requireSchemaValid(schema, s.format(s.result(reportTestKubernetes), reportMetadata()))
 }
 
+func (s *reportValidationSuite) TestDisabledExecutableLookupMatchesExistingSchema() {
+	schema := s.compileReportSchema()
+	for _, binding := range []string{toolDocker, reportTestPodman, toolApple} {
+		result := s.result(binding)
+		item := &result.Requirements[0]
+		item.ExecutableLookupDisabled = true
+		item.Availability, item.ReasonCode = surveyUnknown, surveyPolicyBlocked
+		report := s.format(result, reportMetadata())
+		s.Equal(surveyUnknown, report.Availability)
+		s.Empty(report.Items[0].Candidates)
+		s.Contains(report.Message, "Executable lookup is disabled")
+		s.requireSchemaValid(schema, report)
+
+		item.ExecutableLookupDisabled = false
+		s.EqualError(s.catalog.ValidatePassiveSurvey(result, reportMetadata()), reportInvalid)
+		item.ExecutableLookupDisabled = true
+		item.Availability = surveyMissing
+		s.EqualError(s.catalog.ValidatePassiveSurvey(result, reportMetadata()), reportInvalid)
+		item.Availability = surveyUnknown
+		item.Candidates = []ExecutableCandidate{{Origin: LookupPATH, State: FileExecutable}}
+		s.EqualError(s.catalog.ValidatePassiveSurvey(result, reportMetadata()), reportInvalid)
+	}
+}
+
 func (s *reportValidationSuite) TestLauncherAndSuppressedReportsMatchTheSchema() {
 	schema := s.compileReportSchema()
 	launcher := ExecutableCandidate{

@@ -77,7 +77,7 @@ func validateSurvey(c *Catalog, request SurveyRequest) error {
 	if c == nil || c.hash == "" {
 		return errors.New("survey requires a loaded catalog")
 	}
-	if !filepath.IsAbs(request.Environment.cwd) {
+	if !request.DisableExecutableLookup && !filepath.IsAbs(request.Environment.cwd) {
 		return errors.New("survey requires an environment snapshot")
 	}
 	if request.Host.GOOS != "" && request.Host.GOOS != runtime.GOOS {
@@ -101,6 +101,10 @@ func surveyRequirement(
 	}
 	if requirement.ConfigurationOption != "" {
 		// Configuration guidance never parses kubeconfig or invokes exec auth.
+		return item, nil
+	}
+	if request.DisableExecutableLookup {
+		item.ExecutableLookupDisabled = true
 		return item, nil
 	}
 	lookup, err := surveyLookupRequest(request, requirement)

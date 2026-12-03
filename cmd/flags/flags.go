@@ -1,6 +1,9 @@
 package flags
 
 import (
+	"errors"
+	"os"
+
 	pkgflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/platform"
@@ -26,14 +29,18 @@ type GlobalFlags struct {
 
 // SetGlobalFlags applies the global flags.
 func SetGlobalFlags(flags *flag.FlagSet) *GlobalFlags {
+	globalFlags := DefineGlobalFlags(flags)
+	BindGlobalEnv(flags)
+	return globalFlags
+}
+
+func DefineGlobalFlags(flags *flag.FlagSet) *GlobalFlags {
 	globalFlags := &GlobalFlags{}
 
 	registerCoreFlags(flags, globalFlags)
 	registerOutputFlags(flags, globalFlags)
 	registerVerbosityFlags(flags, globalFlags)
 	registerHiddenFlags(flags, globalFlags)
-	bindGlobalEnvVars(flags)
-
 	return globalFlags
 }
 
@@ -116,9 +123,31 @@ func registerHiddenFlags(flags *flag.FlagSet, globalFlags *GlobalFlags) {
 	_ = flags.MarkHidden(names.AgentDir)
 }
 
-func bindGlobalEnvVars(flags *flag.FlagSet) {
-	pkgflags.BindEnv(flags, names.Home)
-	pkgflags.BindEnv(flags, names.Context)
-	pkgflags.BindEnv(flags, names.Provider)
-	pkgflags.BindEnv(flags, names.Debug)
+var globalEnvFlags = [...]string{names.Home, names.Context, names.Provider, names.Debug}
+
+func BindGlobalEnv(flags *flag.FlagSet) {
+	for _, name := range globalEnvFlags {
+		pkgflags.BindEnv(flags, name)
+	}
+}
+
+func BindPassiveGlobalEnv(flags *flag.FlagSet) error {
+	for _, name := range globalEnvFlags {
+		if err := bindPassiveEnvFlag(flags, name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func bindPassiveEnvFlag(flags *flag.FlagSet, name string) error {
+	envName := pkgflags.EnvName(name)
+	if err := flags.SetAnnotation(name, pkgflags.EnvAnnotation, []string{envName}); err != nil {
+		return err
+	}
+	value := os.Getenv(envName)
+	if value != "" && flags.Set(name, value) != nil {
+		return errors.New("invalid inherited flag for dependency inspection")
+	}
+	return nil
 }

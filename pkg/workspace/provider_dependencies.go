@@ -15,11 +15,12 @@ type ProviderDependencySurveyRequest struct {
 	Provider provider.ProviderConfig
 	Options  map[string]config.OptionValue
 	// OptionOrigins may assert explicit_env only when the caller established that origin during resolution.
-	OptionOrigins    map[string]dependencies.LookupOrigin
-	Environment      map[string]string
-	WorkingDirectory string
-	Target           dependencies.SurveyTarget
-	Host             dependencies.SurveyHost
+	OptionOrigins           map[string]dependencies.LookupOrigin
+	Environment             map[string]string
+	WorkingDirectory        string
+	Target                  dependencies.SurveyTarget
+	Host                    dependencies.SurveyHost
+	DisableExecutableLookup bool
 }
 
 func SurveyProviderDependencies(
@@ -33,10 +34,7 @@ func SurveyProviderDependencies(
 	if err != nil {
 		return dependencies.SurveyResult{}, errors.New("cannot load provider dependency catalog")
 	}
-	environment, err := dependencies.NewLookupEnvironment(
-		request.Environment,
-		request.WorkingDirectory,
-	)
+	environment, err := providerDependencyLookupEnvironment(request)
 	if err != nil {
 		return dependencies.SurveyResult{}, err
 	}
@@ -47,7 +45,17 @@ func SurveyProviderDependencies(
 	return catalog.Survey(ctx, dependencies.SurveyRequest{
 		Target: request.Target, Host: request.Host, Contract: contract,
 		Environment: environment, Options: providerDependencyOptions(request),
+		DisableExecutableLookup: request.DisableExecutableLookup,
 	})
+}
+
+func providerDependencyLookupEnvironment(
+	request ProviderDependencySurveyRequest,
+) (dependencies.LookupEnvironment, error) {
+	if request.DisableExecutableLookup {
+		return dependencies.LookupEnvironment{}, nil
+	}
+	return dependencies.NewLookupEnvironment(request.Environment, request.WorkingDirectory)
 }
 
 func providerDependencyOptions(

@@ -15,6 +15,7 @@ import (
 	cliconfig "github.com/devsy-org/devsy/cmd/config"
 	"github.com/devsy-org/devsy/cmd/container"
 	"github.com/devsy-org/devsy/cmd/context"
+	"github.com/devsy-org/devsy/cmd/dependency"
 	envcmd "github.com/devsy-org/devsy/cmd/env"
 	"github.com/devsy-org/devsy/cmd/feature"
 	"github.com/devsy-org/devsy/cmd/flags"
@@ -174,6 +175,9 @@ func run() (code int) {
 		collector.Flush()
 	}()
 
+	if passiveCode, handled := runPassiveCLI(os.Args[1:]); handled {
+		return passiveCode
+	}
 	rootCmd, globalFlags := BuildRoot()
 	target := resolveTarget(rootCmd)
 	if isEgressProbe(target) {
@@ -410,6 +414,10 @@ func writeCLIErrorContext(errContext map[string]string, redactor *secrets.Redact
 // global flags struct so callers (Execute, tests) can inspect parsed state
 // without reaching for package-level mutable state.
 func BuildRoot() (*cobra.Command, *flags.GlobalFlags) {
+	return buildRoot(true)
+}
+
+func buildRoot(bindEnv bool) (*cobra.Command, *flags.GlobalFlags) {
 	rootCmd := &cobra.Command{
 		Use:     config.BinaryName,
 		Short:   "Devsy",
@@ -423,7 +431,13 @@ func BuildRoot() (*cobra.Command, *flags.GlobalFlags) {
 	rootCmd.SetVersionTemplate("{{.Version}}\n")
 	clihelp.Install(rootCmd)
 	persistentFlags := rootCmd.PersistentFlags()
-	globalFlags := flags.SetGlobalFlags(persistentFlags)
+	globalFlags := flags.DefineGlobalFlags(persistentFlags)
+	if bindEnv {
+		flags.BindGlobalEnv(persistentFlags)
+	} else {
+		rootCmd.AddCommand(dependency.NewCommand(globalFlags))
+		return rootCmd, globalFlags
+	}
 	_ = completion.RegisterFlagCompletionFuns(rootCmd, globalFlags)
 
 	rootCmd.PersistentPreRunE = func(cobraCmd *cobra.Command, _ []string) error {
@@ -447,6 +461,7 @@ func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags)
 		cliconfig.NewConfigCmd(globalFlags),
 		container.NewContainerCmd(globalFlags, rootCmd.PersistentPreRunE),
 		context.NewContextCmd(globalFlags),
+		dependency.NewCommand(globalFlags),
 		envcmd.NewEnvCmd(globalFlags),
 		feature.NewFeatureCmd(globalFlags),
 		ide.NewIDECmd(globalFlags),

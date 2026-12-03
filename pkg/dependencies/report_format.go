@@ -23,6 +23,10 @@ func (c *Catalog) FormatPassiveReport(
 		return Report{}, err
 	}
 	item := formatReportItem(result.Requirements[0])
+	message := reportMessage
+	if result.Requirements[0].ExecutableLookupDisabled {
+		message = "Executable lookup is disabled. This report describes the saved provider requirement only."
+	}
 	return Report{
 		Schema:        "devsy.dependencies.report.v1",
 		SchemaVersion: 1,
@@ -47,7 +51,7 @@ func (c *Catalog) FormatPassiveReport(
 		Reachability:  surveyNotChecked,
 		Policy:        item.Policy,
 		ReasonCode:    item.ReasonCode,
-		Message:       reportMessage,
+		Message:       message,
 		Items:         []ReportItem{item},
 		Actions:       []ReportAction{},
 	}, nil

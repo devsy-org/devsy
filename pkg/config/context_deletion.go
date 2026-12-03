@@ -87,6 +87,32 @@ func CheckPendingContextDeletionWithPathManager(pm PathManager) error {
 	return nil
 }
 
+func CheckPendingContextDeletionForPassiveInspection(pm PathManager) error {
+	if pm == nil {
+		return ErrContextDeletionIntentInvalid
+	}
+	configPath, err := pm.ConfigFilePath()
+	if err != nil {
+		return ErrContextDeletionIntentInvalid
+	}
+	root, parts, err := passivePath(configPath)
+	if err != nil {
+		return ErrContextDeletionIntentInvalid
+	}
+	parts[len(parts)-1] = ContextDeletionIntentFile
+	path := filepath.Join(root, filepath.Join(parts...))
+	_, err = ReadPassiveMetadata(path, maxContextDeletionIntentSize)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	case err != nil:
+		return ErrContextDeletionIntentInvalid
+	default:
+		// Passive inspection cannot proceed while any intent is present.
+		return ErrContextDeletionPending
+	}
+}
+
 func ContextDeletionFingerprint(ctx *ContextConfig) (string, error) {
 	encoded, err := json.Marshal(ctx)
 	if err != nil {
