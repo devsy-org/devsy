@@ -602,7 +602,7 @@ func runRemoteCommandWithInput(
 	if err != nil {
 		return -1, err
 	}
-	defer drainErrChan(errChan)
+	defer waitRemoteInputCopy(errChan)
 
 	if err := session.Start(command); err != nil {
 		return -1, fmt.Errorf("start remote command: %w", err)
@@ -624,12 +624,15 @@ func startRemoteInputCopy(session *ssh.Session, input io.Reader) (<-chan error, 
 	return streamBytesToWriter(input, stdin), nil
 }
 
-func drainErrChan(errChan <-chan error) {
+func waitRemoteInputCopy(errChan <-chan error) {
 	if errChan == nil {
 		return
 	}
 
-	<-errChan
+	if err := <-errChan; err != nil {
+		// The remote exit status or session error takes precedence over stdin cleanup.
+		log.Debugf("remote command stdin copy or close failed (%T)", err)
+	}
 }
 
 func waitRemoteCommand(ctx context.Context, session *ssh.Session) (int, error) {

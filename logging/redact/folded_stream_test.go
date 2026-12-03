@@ -101,3 +101,44 @@ func TestOrdinaryStreamDoesNotJoinAuthorizationRecords(t *testing.T) {
 		t.Fatalf("ordinary stream changed behavior: %q", got)
 	}
 }
+
+func TestDiagnosticStreamOversizedPrefixedAuthorizationFold(t *testing.T) {
+	const header = "HTTP_AUTHORIZATION:\r\n"
+	input := header + "Bearer " + strings.Repeat("x", streamLineLimit) + "\r\npublic"
+	r := New(Options{})
+	if got := r.Redact(input); got != input {
+		t.Fatal("plain redaction folded the continuation")
+	}
+	if got := r.RedactDiagnostic(input); got != "HTTP_AUTHORIZATION:***\r\npublic" {
+		t.Fatal("diagnostic redaction exposed the continuation or lost public text")
+	}
+	limit := len(header) + streamLineLimit
+	checkOversizedFold(t, NewStream(r), input, limit)
+	checkOversizedFold(t, NewDiagnosticStream(r), input, limit)
+}
+
+func checkOversizedFold(t *testing.T, stream *Stream, input string, limit int) {
+	t.Helper()
+	const want = "HTTP_AUTHORIZATION:\r\n\"***\"\r\npublic"
+	if got := stream.RedactChunk(input) + stream.Flush(); got != want {
+		t.Fatal("whole input exposed the oversized continuation or lost public text")
+	}
+	for split := limit - 8; split <= limit+8; split++ {
+		got := stream.RedactChunk(
+			input[:split],
+		) + stream.RedactChunk(
+			input[split:],
+		) + stream.Flush()
+		if got != want {
+			t.Fatalf("split %d exposed the oversized continuation or lost public text", split)
+		}
+	}
+	var output strings.Builder
+	for i := range len(input) {
+		output.WriteString(stream.RedactChunk(input[i : i+1]))
+	}
+	output.WriteString(stream.Flush())
+	if output.String() != want {
+		t.Fatal("bytewise input exposed the oversized continuation or lost public text")
+	}
+}

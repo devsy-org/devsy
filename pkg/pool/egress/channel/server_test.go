@@ -53,6 +53,7 @@ func (k *sinkStub) counts() (int, int) {
 }
 
 type serverEnv struct {
+	t      *testing.T
 	path   string
 	sink   *sinkStub
 	server *Server
@@ -197,9 +198,10 @@ func (s *ServerSuite) TestIdleConnectionsAreClosedAndTheirSlotsReused() {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ctx, ln) }()
-	s.T().Cleanup(func() {
+	t := s.T()
+	t.Cleanup(func() {
 		cancel()
-		<-done
+		waitForRunStop(t, "server", done)
 	})
 
 	var idle []net.Conn
@@ -456,16 +458,7 @@ func (s *ServerSuite) TestStopDeliversWhatWasAlreadySentAndEndsIdleReaders() {
 		)
 	}
 	start := time.Now()
-	stopped := make(chan struct{})
-	go func() {
-		env.stop()
-		close(stopped)
-	}()
-	select {
-	case <-stopped:
-	case <-time.After(waitFor):
-		s.Fail("Serve did not return with an idle connection open")
-	}
+	env.stop()
 	s.Less(time.Since(start), drainWait+time.Second)
 	_, a := env.sink.counts()
 	s.Equal(50, a)
@@ -582,7 +575,7 @@ func startServerWithIdle(t *testing.T, path string, sink Sink, idle time.Duratio
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	env := &serverEnv{
-		path: path, server: srv, cancel: cancel,
+		t: t, path: path, server: srv, cancel: cancel,
 		done: make(chan error, 1),
 	}
 	go func() { env.done <- srv.Serve(ctx, ln) }()
@@ -594,8 +587,18 @@ func startServerWithIdle(t *testing.T, path string, sink Sink, idle time.Duratio
 func (e *serverEnv) stop() {
 	e.once.Do(func() {
 		e.cancel()
-		<-e.done
+		waitForRunStop(e.t, "server", e.done)
 	})
+}
+
+func waitForRunStop(t *testing.T, name string, done <-chan error) {
+	t.Helper()
+	select {
+	case err := <-done:
+		require.NoError(t, err, "%s stopped with an error", name)
+	case <-time.After(waitFor):
+		t.Fatalf("%s did not stop", name)
+	}
 }
 
 func (s *ServerSuite) dial(env *serverEnv) net.Conn {

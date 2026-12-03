@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -373,7 +374,9 @@ func (e *outExpecter) doMatchWithDeadline(
 		return err
 	case <-ctx.Done():
 		_ = e.out.Close()
-		<-match
+		if err := <-match; err != nil && !errors.Is(err, io.EOF) {
+			e.logf("match failed while closing output: %v", err)
+		}
 		return fmt.Errorf("match deadline exceeded: %w", ctx.Err())
 	}
 }

@@ -3,6 +3,7 @@ package tunnelserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -121,7 +122,10 @@ func startGitHubBoundary(t *testing.T, ctx context.Context, allowed bool) github
 	t.Cleanup(func() {
 		_ = httpLn.Close()
 		select {
-		case <-done:
+		case err := <-done:
+			if err != nil && !errors.Is(err, net.ErrClosed) {
+				t.Errorf("credential HTTP server stopped with unexpected error type %T", err)
+			}
 		case <-time.After(time.Second):
 			t.Error("HTTP server failed to stop")
 		}

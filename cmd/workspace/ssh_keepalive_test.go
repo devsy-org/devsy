@@ -16,6 +16,7 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/log"
 	sshserver "github.com/devsy-org/devsy/pkg/ssh/server"
+	"github.com/devsy-org/ssh"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -272,7 +273,10 @@ func TestCheckKeepAliveResponseWithDevsySSHServer(t *testing.T) {
 		_ = client.Close()
 		_ = server.Shutdown(context.Background())
 		select {
-		case <-serveDone:
+		case err := <-serveDone:
+			if !errors.Is(err, ssh.ErrServerClosed) {
+				t.Errorf("SSH server exit = %v, want %v", err, ssh.ErrServerClosed)
+			}
 		case <-time.After(2 * time.Second):
 			t.Error("SSH server did not shut down")
 		}

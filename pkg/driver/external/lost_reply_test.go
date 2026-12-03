@@ -221,13 +221,15 @@ func exerciseLostReply(
 func joinLostReplyCall(t *testing.T, state string, result <-chan error) {
 	t.Helper()
 	select {
-	case <-result:
+	case err := <-result:
+		assert.Error(t, err, "RunImage unexpectedly succeeded during cleanup")
 		return
 	case <-time.After(10 * time.Second):
 		terminateLostReplyProcesses(t, state)
 	}
 	select {
-	case <-result:
+	case err := <-result:
+		assert.Error(t, err, "RunImage unexpectedly succeeded after owned cleanup")
 	case <-time.After(10 * time.Second):
 		t.Error("RunImage caller did not join after owned cleanup")
 	}

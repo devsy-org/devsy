@@ -72,7 +72,9 @@ func Run(ctx context.Context, cfg Config, opts Options) error {
 	serveErr := proxy.Serve(ctx)
 	stopWatch()
 	stopSender()
-	<-senderDone
+	if senderErr := <-senderDone; senderErr != nil {
+		return errors.Join(serveErr, fmt.Errorf("egress sender stopped: %w", senderErr))
+	}
 	return serveErr
 }
 

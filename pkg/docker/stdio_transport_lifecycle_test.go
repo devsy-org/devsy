@@ -135,8 +135,8 @@ func (s *StdioTransportSuite) waitUntil(cond func() bool) {
 func (s *StdioTransportSuite) requireNotDone(done <-chan error, msg string) {
 	s.T().Helper()
 	select {
-	case <-done:
-		s.FailNow(msg)
+	case err := <-done:
+		s.FailNow(msg, "operation error: %v", err)
 	default:
 	}
 }

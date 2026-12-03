@@ -83,7 +83,9 @@ func TestBrowserReuseReleasesLockWhilePreparationIsPending(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		cancel()
 		<-done
-		<-unlocked
+		if err := <-unlocked; err != nil {
+			t.Errorf("acquire tunnel lock after cancellation: %v", err)
+		}
 		t.Fatal("browser preparation held the shared tunnel lock")
 	}
 	select {

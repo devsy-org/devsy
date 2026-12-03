@@ -251,7 +251,8 @@ type providerShellExecution struct {
 	dir        string
 	token      string
 	root       *os.Root
-	result     <-chan error
+	done       <-chan struct{}
+	result     error // Read only after done is closed.
 	supervisor *providerProcessSupervisor
 	cancel     context.CancelFunc
 	alive      func() bool
@@ -302,23 +303,24 @@ func RunProviderShell(ctx context.Context, invocation ProviderShellInvocation) e
 	executionCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	supervisor := &providerProcessSupervisor{}
-	result := make(chan error, 1)
-	go func() {
-		result <- RunEmulatedShell(executionCtx, &CommandRunner{
-			Command: string(content), Environ: os.Environ(), Stdin: os.Stdin,
-			Stdout: os.Stdout, Stderr: os.Stderr, ExecHandler: providerExecHandler(supervisor),
-			ExecutablePaths: invocation.ExecutablePaths,
-		})
-	}()
+	done := make(chan struct{})
 	execution := providerShellExecution{
 		dir:        dir,
 		root:       root,
 		token:      token,
-		result:     result,
+		done:       done,
 		supervisor: supervisor,
 		cancel:     cancel,
 		alive:      alive,
 	}
+	go func() {
+		execution.result = RunEmulatedShell(executionCtx, &CommandRunner{
+			Command: string(content), Environ: os.Environ(), Stdin: os.Stdin,
+			Stdout: os.Stdout, Stderr: os.Stderr, ExecHandler: providerExecHandler(supervisor),
+			ExecutablePaths: invocation.ExecutablePaths,
+		})
+		close(done)
+	}()
 	return execution.wait(ctx)
 }
 
@@ -346,8 +348,8 @@ func (p *providerShellExecution) wait(ctx context.Context) error {
 			return p.force(pollErr)
 		}
 		select {
-		case err := <-p.result:
-			return p.completed(err)
+		case <-p.done:
+			return p.completed(p.result)
 		case <-poll.C:
 		case <-ctx.Done():
 		}
@@ -374,7 +376,7 @@ func (p *providerShellExecution) force(pollErr error) error {
 	if err := p.ackForced(); err != nil {
 		return err
 	}
-	<-p.result
+	<-p.done
 	return context.Canceled
 }
 
