@@ -70,7 +70,6 @@ func TestSocketPreparedSpecRefusalCreatesNoSession(t *testing.T) {
 	require.Empty(t, f.endReasons(t))
 	require.Empty(t, f.b.log())
 	require.Zero(t, countCalls(f, providertest.MethodSpawn))
-
 	const folder = "/workspaces/prepared"
 	putSocketConfig(t, req, socketBuildFile,
 		`{"image":"base:test","workspaceFolder":"`+folder+`"}`)
