@@ -101,10 +101,10 @@ func TestRejectedMaskedMemberDoesNotUseUpTheFoldAttempt(t *testing.T) {
 	bare := scan.span(credentialBefore(value, second), second+1)
 	covered := coveredRun{lineStart: -2}
 	covered.set(strings.IndexByte(value, '\n'))
-	if end := covered.reach(value, defaultMask, &masked); end != covered.end {
+	if end := covered.reach(value, defaultMask, &masked, maskFoldedField); end != covered.end {
 		t.Fatalf("a masked member moved the run to %d", end)
 	}
-	if end := covered.reach(value, defaultMask, &bare); end != len(value) {
+	if end := covered.reach(value, defaultMask, &bare, maskFoldedField); end != len(value) {
 		t.Fatalf("the member after a masked one reached %d, want %d", end, len(value))
 	}
 }
