@@ -695,7 +695,6 @@ func (d *dockerWSL) sshDaemonID(ctx context.Context, endpoint string) (string, e
 			return id, nil
 		}
 		last = err
-		d.logSSHOracleStatus(ctx, attempt+1)
 		_, permanent := classifySSHFailure(res.Stderr + res.Stdout)
 		if permanent || !d.pause(ctx, attempt, sshAuthAttempts, sshAuthGap) {
 			break
@@ -704,7 +703,7 @@ func (d *dockerWSL) sshDaemonID(ctx context.Context, endpoint string) (string, e
 	return "", last
 }
 
-func (d *dockerWSL) logSSHOracleStatus(ctx context.Context, attempt int) {
+func (d *dockerWSL) logSSHOracleStatus(ctx context.Context) {
 	// Only the exit status crosses the log boundary, never process arguments or command output.
 	const statusScript = `status=16
 pgrep -x sshd >/dev/null 2>&1 && status=$((status + 1))
@@ -712,21 +711,22 @@ pgrep -x dockerd >/dev/null 2>&1 && status=$((status + 2))
 [ -S /var/run/docker.sock ] && status=$((status + 4))
 exit "$status"
 `
+	const statusTimeout = 2 * time.Second
+	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
+	defer cancel()
 	res, _ := d.script(ctx, stageOracles, runenv.CodeDockerWSLEndpoint,
-		wslScript{body: statusScript, timeout: 2 * time.Second})
+		wslScript{body: statusScript, timeout: statusTimeout})
 	if res.ExitCode < 16 || res.ExitCode > 23 {
 		_, _ = fmt.Fprintf(
 			d.deps.Out,
-			"oracle=ssh-docker-info attempt=%d wsl_status=unavailable timed_out=%t\n",
-			attempt,
-			res.TimedOut,
+			"oracle=ssh-docker-info snapshot=final wsl_status=unavailable timed_out=%t\n",
+			res.TimedOut || errors.Is(ctx.Err(), context.DeadlineExceeded),
 		)
 		return
 	}
 	_, _ = fmt.Fprintf(
 		d.deps.Out,
-		"oracle=ssh-docker-info attempt=%d sshd_process=%t dockerd_process=%t docker_socket=%t\n",
-		attempt,
+		"oracle=ssh-docker-info snapshot=final sshd_process=%t dockerd_process=%t docker_socket=%t\n",
 		res.ExitCode&1 != 0,
 		res.ExitCode&2 != 0,
 		res.ExitCode&4 != 0,

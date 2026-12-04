@@ -322,6 +322,9 @@ func (d *dockerWSL) failSetup(parent, stageCtx context.Context, stage string, er
 	}
 	diagCtx, cancel := context.WithTimeout(context.WithoutCancel(parent), diagnosticsReserve)
 	defer cancel()
+	if stage == stageOracles {
+		d.logSSHOracleStatus(diagCtx)
+	}
 	if path := d.collectDiagnostics(diagCtx, "setup-failure:"+stage); path != "" {
 		_ = se.WithArtifact(path)
 	}
