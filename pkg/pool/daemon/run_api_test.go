@@ -19,6 +19,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
 	"github.com/devsy-org/devsy/pkg/pool/session"
+	"github.com/devsy-org/devsy/pkg/pool/specbuild"
 	"github.com/stretchr/testify/require"
 )
 
@@ -61,6 +62,63 @@ func TestSocketRunDurableReplay(t *testing.T) {
 	require.Equal(t, 1, countCalls(f, providertest.MethodExec))
 	stop()
 	require.NoError(t, receive(t, result))
+}
+
+func TestSocketPreparedRunTTLReclaimsAndReplays(t *testing.T) {
+	f := newFixture(t)
+	usePreparedTTLRun(t, &f)
+	lifecycle := &f.cfg.Pool.Spec.Lifecycle
+	lifecycle.TTL.Duration = time.Second
+	lifecycle.JobTimeout.Duration = lifecycle.TTL.Duration
+	lifecycle.SpawnTimeout.Duration = lifecycle.TTL.Duration
+	lifecycle.IdleTimeout.Duration = lifecycle.TTL.Duration
+	jobEnded := make(chan error, 1)
+	f.b.SetHook(func(ctx context.Context, call providertest.Call) {
+		if call.Method == providertest.MethodExec {
+			<-ctx.Done()
+			jobEnded <- ctx.Err()
+		}
+	})
+	stop, result := f.start(t, 0)
+	defer stop()
+	const run = `{"v":1,"op":"run","request_id":"work","ref":"feature-test","agent":{"argv":["agent"]}}`
+	_, first := openRun(t, f, run)
+	id := nextFrame(t, first).Session
+	require.NotEmpty(t, id)
+	closed := readExit(t, first)
+	require.Equal(t, id, closed.Session)
+	require.Equal(t, string(engine.EndTTL), closed.Reason)
+	require.Equal(t, float64(1), closed.Code)
+	require.ErrorIs(t, receive(t, jobEnded), context.DeadlineExceeded)
+	require.Empty(t, f.b.Snapshot())
+	require.Equal(t, []string{"open:" + id, "reclaim:" + id, "close:" + id}, f.b.log())
+
+	stop()
+	require.NoError(t, receive(t, result))
+	stop, result = f.start(t, 0)
+	defer stop()
+	_, replay := openRun(t, f, run)
+	reused := nextFrame(t, replay)
+	require.True(t, *reused.Existing)
+	require.Equal(t, session.StateDeleted, reused.State)
+	require.Equal(t, closed, readExit(t, replay))
+	require.Equal(t, 1, countCalls(f, providertest.MethodSpawn))
+	require.Equal(t, 1, countCalls(f, providertest.MethodExec))
+	require.Equal(t, []string{string(engine.EndTTL)}, f.endReasons(t)[id])
+	stop()
+	require.NoError(t, receive(t, result))
+}
+
+func usePreparedTTLRun(t *testing.T, f *fixture) {
+	t.Helper()
+	req := socketBuildInputs(t)
+	putSocketConfig(t, req, socketBuildFile, `{"image":"base:test"}`)
+	f.cfg.SpawnSpec = nil
+	f.cfg.PrepareRun = func(ctx context.Context, ref string) (specbuild.Built, error) {
+		input := req
+		input.Ref = ref
+		return specbuild.Prepare(ctx, input, socketImageResolver{})
+	}
 }
 
 func TestSocketReplayRecordWithoutExitCode(t *testing.T) {

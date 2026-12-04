@@ -265,6 +265,28 @@ func TestPoolJobTimeoutIsNotClamped(t *testing.T) {
 	})
 }
 
+type slowDeadlineBackend struct{ Backend }
+
+func (slowDeadlineBackend) Exec(
+	ctx context.Context, _, _ string, _ provider.ExecRequest,
+) (provider.ExecResult, error) {
+	<-ctx.Done()
+	time.Sleep(2 * time.Minute)
+	return provider.ExecResult{}, ctx.Err()
+}
+
+func TestPoolJobTimeoutKeepsFirstDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+		defer cancel()
+		r := engineRunner{backend: slowDeadlineBackend{}, timeout: time.Minute}
+		out, err := r.exec(ctx, "workspace", request{})
+		require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
+		require.NoError(t, err)
+		require.True(t, out.TimedOut)
+	})
+}
+
 type activeRunInput struct {
 	input     *strings.Reader
 	requested chan<- struct{}

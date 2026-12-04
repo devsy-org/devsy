@@ -28,6 +28,9 @@ type Limits struct {
 	MaxQueued     int
 }
 
+// Limits returns the immutable admission limits for this store.
+func (s *Store) Limits() Limits { return s.limits }
+
 // LimitsFrom takes the store limits from the pool capacity config.
 func LimitsFrom(c poolconfig.Capacity) Limits {
 	return Limits{MaxConcurrent: c.MaxConcurrent, MaxQueued: c.MaxQueued}
@@ -127,7 +130,8 @@ func (s *Store) reserve(previous keyRecord, now time.Time, records []keyRecord) 
 
 func (s *Store) admissionSeq() (uint64, error) {
 	stats := s.lock.capacity.stats
-	if uint(stats.active+stats.queued) >= uint(s.limits.MaxConcurrent)+uint(s.limits.MaxQueued) {
+	active := s.activeAfterRemoval(stats.active)
+	if uint(active+stats.queued) >= uint(s.limits.MaxConcurrent)+uint(s.limits.MaxQueued) {
 		return 0, ErrPoolFull
 	}
 	return stats.nextSeq()
@@ -144,11 +148,31 @@ func (s *Store) Promote() (Session, bool, error) {
 	if err != nil {
 		return Session{}, false, err
 	}
-	if stats.active >= s.limits.MaxConcurrent || stats.queued == 0 {
+	if s.activeAfterRemoval(stats.active) >= s.limits.MaxConcurrent || stats.queued == 0 {
 		return Session{}, false, nil
 	}
 	next, err := s.transition(stats.oldest.ID, StateQueued, StateSpawning, "")
 	return next, err == nil, err
+}
+
+// RememberRemoval keeps an audited provider removal in memory when its Deleted write fails.
+func (s *Store) RememberRemoval(cur Session) {
+	s.lock.mu.Lock()
+	defer s.lock.mu.Unlock()
+	s.lock.removed[cur.ID] = cur
+}
+
+func (s *Store) activeAfterRemoval(active int) int {
+	for id, proof := range s.lock.removed {
+		cur, err := s.load(id)
+		if cur.Started && cur.State.canCountReclaimAttempt() &&
+			cur.Seq == proof.Seq && cur.Created.Equal(proof.Created) {
+			active--
+		} else if err == nil || errors.Is(err, ErrNotFound) {
+			delete(s.lock.removed, id)
+		}
+	}
+	return active
 }
 
 type capacity struct {

@@ -111,13 +111,15 @@ var setupPaths = map[session.State][]session.State{
 
 type EngineSuite struct {
 	suite.Suite
-	store    *session.Store
-	spy      *spyAuditor
-	fake     *providertest.Fake
-	eng      *Engine
-	now      time.Time
-	auditDir string
-	keys     int
+	store       *session.Store
+	lock        *session.Lock
+	spy         *spyAuditor
+	fake        *providertest.Fake
+	eng         *Engine
+	now         time.Time
+	auditDir    string
+	sessionsDir string
+	keys        int
 }
 
 func TestEngineSuite(t *testing.T) { suite.Run(t, new(EngineSuite)) }
@@ -739,10 +741,12 @@ func (s *EngineSuite) setupWithLimits(lim session.Limits) {
 	s.Require().NoError(err)
 	lock, err := layout.Lock()
 	s.Require().NoError(err)
+	s.lock = lock
 	s.T().Cleanup(func() { _ = lock.Release() })
 	store, err := session.OpenStore(layout.SessionsDir(), testPool, lock, lim)
 	s.Require().NoError(err)
 	s.store = store
+	s.sessionsDir = layout.SessionsDir()
 	s.T().Cleanup(func() { _ = store.Close() })
 	s.auditDir = filepath.Join(s.T().TempDir(), "audit")
 	astore, err := audit.Open(s.auditDir)

@@ -1,0 +1,74 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/devsy-org/devsy/pkg/pool/session"
+)
+
+var errSessionTTL = errors.New("pool session TTL expired")
+
+func (e *Engine) runContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if e.ttl <= 0 {
+		return ctx, nil
+	}
+	return context.WithTimeoutCause(ctx, e.ttl, errSessionTTL)
+}
+
+func (e *Engine) sweepDeadline(cur session.Session, now time.Time) (EndReason, time.Time) {
+	if !endable(cur.State) {
+		return "", time.Time{}
+	}
+	if reason := e.recordedSweepReason(cur); reason != "" {
+		return reason, time.Time{}
+	}
+	if cur.State == session.StateQueued {
+		return "", time.Time{}
+	}
+	reason, deadline := e.lifecycleDeadline(cur)
+	if !deadline.IsZero() && !deadline.After(now) {
+		return reason, time.Time{}
+	}
+	switch cur.State {
+	case session.StateReady, session.StateIdle:
+		if !deadline.IsZero() {
+			return "", deadline
+		}
+	}
+	return EndInterrupted, time.Time{}
+}
+
+func (e *Engine) recordedSweepReason(cur session.Session) EndReason {
+	if cur.EndReason != "" {
+		return EndReason(cur.EndReason)
+	}
+	if e.expiries[cur.ID].expired {
+		return EndTTL
+	}
+	return ""
+}
+
+func (e *Engine) lifecycleDeadline(cur session.Session) (EndReason, time.Time) {
+	ttlAt := e.expiries[cur.ID].deadline
+	if e.ttl > 0 && ttlAt.IsZero() {
+		ttlAt = cur.Created.Add(e.ttl)
+	}
+	if e.idleTimeout > 0 && (cur.State == session.StateReady || cur.State == session.StateIdle) {
+		idleAt := cur.Updated.Add(e.idleTimeout)
+		if ttlAt.IsZero() || idleAt.Before(ttlAt) {
+			return EndIdle, idleAt
+		}
+	}
+	return EndTTL, ttlAt
+}
+
+func cleanupEndError(
+	ctx context.Context, id string, err error, remove resourceRemover,
+) error {
+	if errors.Is(err, ErrAuditFailed) {
+		return errors.Join(err, reclaimWithoutBookkeeping(ctx, id, remove))
+	}
+	return err
+}

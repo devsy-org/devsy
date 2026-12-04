@@ -89,10 +89,13 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 	backend := cfg.NewBackend(cfg.lock, hub)
 	channels := eventChannels{Hub: hub, backend: backend, writer: cfg.writer}
 	clock := cmp.Or[sweepClock](cfg.sweepClock, wallSweepClock{})
+	lifecycle := cfg.Pool.Spec.Lifecycle
 	eng, err := engine.New(engine.Config{
 		Pool: cfg.lock.Pool(), Store: cfg.store, Audit: cfg.writer,
 		Provider: backend, Channels: channels, SpawnSpec: cfg.SpawnSpec,
-		SpawnTimeout: cfg.Pool.Spec.Lifecycle.SpawnTimeout.Duration,
+		SpawnTimeout: lifecycle.SpawnTimeout.Duration,
+		IdleTimeout:  lifecycle.IdleTimeout.Duration,
+		TTL:          lifecycle.TTL.Duration,
 		Stopping:     func() bool { return ctx.Err() != nil },
 		Now:          clock.Now,
 	})

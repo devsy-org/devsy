@@ -819,6 +819,23 @@ func (s *EngineSuite) TestRunCanceledWhileWaitingForEngineLockDoesNotAdmit() {
 	s.Empty(f.channels.log)
 }
 
+func (s *EngineSuite) TestRunCanceledAfterPromotionDoesNotReserveExpiry() {
+	f := s.setupRun()
+	f.eng.store = &ttlWriteStore{Store: s.store, blocked: writeEndIntent}
+	ctx, cancel := context.WithCancel(s.T().Context())
+	defer cancel()
+	adm, err := f.eng.RunObserved(ctx, runKey, unexpectedRunJob, func(a session.Admission, _ bool) {
+		if a.Session.State == session.StateSpawning {
+			cancel()
+		}
+	})
+	s.Require().ErrorIs(err, context.Canceled)
+	s.Require().ErrorIs(err, errBoom)
+	s.Equal(session.StateSpawning, s.load(adm.Session.ID).State)
+	s.NotContains(f.channels.log, stepSpawn)
+	s.NotContains(f.eng.expiries, adm.Session.ID)
+}
+
 func (s *EngineSuite) TestRunCanceledBeforePromotionEndsFreshAdmission() {
 	f := s.setupRun()
 	adm := s.runCanceledBeforePromotion(f)

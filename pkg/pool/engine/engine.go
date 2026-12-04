@@ -67,6 +67,7 @@ type Auditor interface {
 
 // Store is the part of *session.Store the engine uses.
 type Store interface {
+	Limits() session.Limits
 	Admit(key string) (session.Admission, error)
 	Promote() (session.Session, bool, error)
 	Load(id string) (session.Session, error)
@@ -74,10 +75,11 @@ type Store interface {
 	RecordEndResult(id string, result session.EndResult) (session.Session, error)
 	Transition(id string, from, to session.State, reason string) (session.Session, error)
 	CountReclaimAttempt(id string) (session.Session, error)
+	RememberRemoval(session.Session)
 }
 
-// Config wires an Engine. Now defaults to time.Now. Except during Sweep's
-// provider calls, the engine can hold its mutex across calls to its
+// Config wires an Engine. Now defaults to time.Now. Except during startup
+// and Sweep provider calls, the engine can hold its mutex across calls to its
 // dependencies, which must not call back into the Engine. A provider must
 // return promptly when its context ends. Run requires Channels and SpawnSpec.
 // The engine owns each opened channel until the provider confirms the
@@ -93,7 +95,9 @@ type Config struct {
 	// Production callers must use RunWithSpec with a specbuild.Built.
 	SpawnSpec    func(session.Session) provider.Spec
 	SpawnTimeout time.Duration
-	// Stopping hands canceled runs to Shutdown before they start their own cleanup.
+	IdleTimeout  time.Duration
+	TTL          time.Duration
+	// Stopping hands canceled runs without an expired workspace to Shutdown.
 	Stopping func() bool
 }
 
@@ -110,10 +114,14 @@ type Engine struct {
 	channels      ChannelOpener
 	openChannels  map[string]SessionChannel
 	runOwners     map[string]bool
+	expiries      map[string]sessionExpiry
+	runtimeLimit  int
 	sweeping      *sweepAttempt
 	sweepRetries  map[string]time.Time
 	spawnSpec     func(session.Session) provider.Spec
 	spawnTimeout  time.Duration
+	idleTimeout   time.Duration
+	ttl           time.Duration
 }
 
 // New checks cfg and returns an Engine.
@@ -127,14 +135,19 @@ func New(cfg Config) (*Engine, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
+	limits := cfg.Store.Limits()
 	return &Engine{
 		pool: cfg.Pool, store: cfg.Store, auditor: cfg.Audit,
 		provider: cfg.Provider, now: cfg.Now, channels: cfg.Channels, spawnSpec: cfg.SpawnSpec,
 		openChannels:  make(map[string]SessionChannel),
 		runOwners:     make(map[string]bool),
+		expiries:      make(map[string]sessionExpiry),
+		runtimeLimit:  limits.MaxConcurrent,
 		sweepRetries:  make(map[string]time.Time),
 		stopRequested: cfg.Stopping,
 		spawnTimeout:  cfg.SpawnTimeout,
+		idleTimeout:   cfg.IdleTimeout,
+		ttl:           cfg.TTL,
 	}, nil
 }
 
@@ -143,12 +156,23 @@ func New(cfg Config) (*Engine, error) {
 func (e *Engine) load(id string) (session.Session, error) {
 	cur, err := e.store.Load(id)
 	if err != nil {
+		if errors.Is(err, ErrForeignPool) {
+			delete(e.expiries, id)
+		}
 		return session.Session{}, err
 	}
-	if cur.Pool != e.pool {
-		return session.Session{}, ErrForeignPool
+	if err := e.checkSessionPool(id, cur.Pool); err != nil {
+		return session.Session{}, err
 	}
 	return cur, nil
+}
+
+func (e *Engine) checkSessionPool(id, pool string) error {
+	if pool != e.pool {
+		delete(e.expiries, id)
+		return ErrForeignPool
+	}
+	return nil
 }
 
 func (e *Engine) audit(typ, id string, data map[string]any) error {

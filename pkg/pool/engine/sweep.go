@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -17,13 +16,11 @@ type sweepAttempt struct {
 
 const sweepErrorDelay = 5 * time.Second
 
-// Sweep finishes unowned sessions, keeping any recorded end or recording
-// interrupted. It skips live run owners and queued sessions with no end
-// intent. A queued end moves to reclaiming for the next pass; other ended
-// sessions, including those already reclaiming or orphaned, get one reclaim
-// attempt when due. Sweep returns the earliest retry time, or zero if none
-// waits. A session-local failure is reported and backs off that session.
-// Only a failed listing or cancellation of ctx stops the pass.
+// Sweep expires unowned sessions and recovers abandoned runs. It keeps
+// recorded end intent and skips live owners, whose run context enforces TTL.
+// A queued end moves to reclaiming for the next pass. Other ended sessions
+// get one reclaim attempt when due. Sweep returns the earliest expiry or
+// retry time, or zero if none waits. Store failures back off bookkeeping.
 func (e *Engine) Sweep(ctx context.Context) (next time.Time, err error) {
 	defer recoverRunPanic(&err)
 	sessions, err := e.store.List()
@@ -31,15 +28,18 @@ func (e *Engine) Sweep(ctx context.Context) (next time.Time, err error) {
 		return time.Time{}, err
 	}
 	e.expireSweepRetries()
+	return e.sweepRows(ctx, sessions)
+}
+
+func (e *Engine) sweepRows(ctx context.Context, sessions []session.Session) (time.Time, error) {
+	var next time.Time
 	var failures []error
 	for _, s := range sessions {
 		if ctx.Err() != nil {
 			break
 		}
 		wake, err := e.sweepSession(ctx, s)
-		if !wake.IsZero() {
-			next = earliest(next, wake)
-		}
+		next = earliest(next, wake)
 		if err != nil {
 			failures = append(failures, err)
 		}
@@ -57,19 +57,30 @@ func (e *Engine) expireSweepRetries() {
 }
 
 func (e *Engine) sweepSession(ctx context.Context, s session.Session) (time.Time, error) {
-	if !reclaimPending(s.State) && !sweepEndable(s) {
-		return time.Time{}, nil
-	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if ctx.Err() != nil || e.stopping || e.sweeping != nil || e.runOwners[s.ID] {
+	if err := e.checkSessionPool(s.ID, s.Pool); err != nil {
+		return time.Time{}, err
+	}
+	if s.State == session.StateDeleted {
+		e.forgetDeletedExpiry(s)
 		return time.Time{}, nil
 	}
+	if !e.canSweep(ctx, s) {
+		return time.Time{}, nil
+	}
+	e.latchExpiry(s.ID)
 	if retry := e.sweepRetries[s.ID]; retry.After(e.now()) {
 		return retry, nil
 	}
-	cur, err := e.sweepLocked(ctx, s.ID)
-	return e.sweepResult(ctx, s.ID, cur, err)
+	cur, wake, err := e.sweepLocked(ctx, s.ID, e.sweepRemoveResources)
+	retry, err := e.sweepResult(ctx, s.ID, cur, err)
+	return earliest(wake, retry), err
+}
+
+func (e *Engine) canSweep(ctx context.Context, s session.Session) bool {
+	return (reclaimPending(s.State) || endable(s.State)) &&
+		ctx.Err() == nil && !e.isStopping() && e.sweeping == nil && !e.runOwners[s.ID]
 }
 
 func (e *Engine) sweepResult(
@@ -90,43 +101,45 @@ func (e *Engine) sweepResult(
 	}
 }
 
-func (e *Engine) sweepLocked(ctx context.Context, id string) (_ session.Session, err error) {
+func (e *Engine) sweepLocked(
+	ctx context.Context, id string, remove resourceRemover,
+) (_ session.Session, _ time.Time, err error) {
 	defer recoverRunPanic(&err)
-	cur, err := e.load(id)
-	if err != nil {
-		return session.Session{}, err
-	}
 	cleanup, cancel := context.WithTimeout(ctx, cleanupTimeout)
 	defer cancel()
+	cur, err := e.load(id)
+	if err != nil {
+		return session.Session{}, time.Time{}, err
+	}
+	e.trackExpiry(cur, session.EndResult{}, false)
 	if reclaimPending(cur.State) {
-		return e.reclaimDue(cleanup, cur, e.sweepRemoveResources)
+		reclaimed, err := e.reclaimDue(cleanup, cur, remove)
+		return reclaimed, time.Time{}, err
 	}
-	return e.sweepEnd(cleanup, cur)
+	reason, wake := e.sweepDeadline(cur, e.now())
+	if reason == "" {
+		return session.Session{}, wake, nil
+	}
+	ended, err := e.sweepEnd(cleanup, cur, reason, remove)
+	return ended, time.Time{}, err
 }
 
-func sweepEndable(s session.Session) bool {
-	return endable(s.State) && (s.State != session.StateQueued || s.EndReason != "")
-}
-
-func (e *Engine) sweepEnd(ctx context.Context, cur session.Session) (session.Session, error) {
-	if !sweepEndable(cur) {
-		return session.Session{}, nil
-	}
+func (e *Engine) sweepEnd(
+	ctx context.Context, cur session.Session, reason EndReason, remove resourceRemover,
+) (session.Session, error) {
 	result := session.EndResult{
-		Reason:   cmp.Or(cur.EndReason, string(EndInterrupted)),
+		Reason:   string(reason),
 		ExitCode: cur.ExitCode,
 	}
+	e.trackExpiry(cur, result, reason == EndTTL)
 	ended, err := e.commitRunEnd(cur.ID, result)
-	if errors.Is(err, ErrAuditFailed) && cur.State != session.StateQueued {
-		return ended, errors.Join(
-			err,
-			reclaimAfterAuditFailure(ctx, cur.ID, e.sweepRemoveResources),
-		)
-	}
-	if err != nil || cur.State == session.StateQueued {
+	if cur.State == session.StateQueued {
 		return ended, err
 	}
-	return e.reclaimOnce(ctx, ended, e.sweepRemoveResources)
+	if err != nil {
+		return ended, cleanupEndError(ctx, cur.ID, err, remove)
+	}
+	return e.reclaimOnce(ctx, ended, remove)
 }
 
 func (e *Engine) sweeps(id string) bool {
@@ -171,7 +184,7 @@ func waiting(err error) bool {
 }
 
 func earliest(a, b time.Time) time.Time {
-	if a.IsZero() || b.Before(a) {
+	if a.IsZero() || (!b.IsZero() && b.Before(a)) {
 		return b
 	}
 	return a

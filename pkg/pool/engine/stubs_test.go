@@ -7,6 +7,10 @@ import (
 
 type nilStore struct{}
 
+func (nilStore) RememberRemoval(session.Session) {}
+
+func (nilStore) Limits() session.Limits { return session.Limits{MaxConcurrent: 1} }
+
 func (nilStore) Admit(string) (session.Admission, error) { return session.Admission{}, nil }
 
 func (nilStore) Promote() (session.Session, bool, error) { return session.Session{}, false, nil }
