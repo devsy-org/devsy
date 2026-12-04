@@ -19,7 +19,6 @@ import (
 	"github.com/devsy-org/devsy/internal/diagnosticredact"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/image"
 	"github.com/devsy-org/devsy/pkg/livetee"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/scanner"
@@ -58,36 +57,6 @@ var (
 	ErrImageNotFound      = errors.New("image not found")
 	ErrRuntimeUnavailable = errors.New("container runtime unavailable")
 )
-
-var imageNotFoundMarkers = []string{
-	"no such image",
-	"no such object",
-	"image not known",
-	"manifest unknown",
-	"name unknown",
-	"repository name not known to registry",
-}
-
-func isImageNotFoundError(err error) bool {
-	return command.MatchErrorOutput(err, imageNotFoundMessage)
-}
-
-func imageNotFoundMessage(message string) bool {
-	msg := strings.ToLower(message)
-	for _, marker := range imageNotFoundMarkers {
-		if strings.Contains(msg, marker) {
-			return true
-		}
-	}
-	return false
-}
-
-func classifyImageError(imageName string, err error) error {
-	if isImageNotFoundError(err) {
-		return fmt.Errorf("%s: %w", imageName, ErrImageNotFound)
-	}
-	return err
-}
 
 func (db DockerBuilder) String() string {
 	return [...]string{"", "buildx", "buildkit"}[db]
@@ -701,82 +670,6 @@ func inspectionDiagnosticContext(ctx context.Context) (context.Context, context.
 		return ctx, func() {}
 	}
 	return context.WithTimeout(context.WithoutCancel(ctx), inspectDiagnosticGrace)
-}
-
-func (r *DockerHelper) GetImageTag(ctx context.Context, imageID string) (string, error) {
-	args := []string{
-		"inspect",
-		"--type",
-		"image",
-		"--format",
-		"{{if .RepoTags}}{{index .RepoTags 0}}{{end}}",
-	}
-	args = append(args, imageID)
-	cmd := r.buildCmd(ctx, args...)
-	out, err := command.Output(cmd, command.IncludeFailureStdout)
-	if err != nil {
-		return "", fmt.Errorf(
-			"inspect image: %w",
-			err,
-		)
-	}
-
-	repoTag := strings.TrimSpace(string(out))
-	if repoTag == "" {
-		return "", nil
-	}
-	lastSegment := repoTag[strings.LastIndex(repoTag, "/")+1:]
-	lastSegment, _, _ = strings.Cut(lastSegment, "@")
-	_, tag, found := strings.Cut(lastSegment, ":")
-	if !found {
-		return "", nil
-	}
-	return tag, nil
-}
-
-func (r *DockerHelper) InspectImage(
-	ctx context.Context,
-	imageName string,
-	tryRemote bool,
-) (*config.ImageDetails, error) {
-	imageDetails := []*config.ImageDetails{}
-	err := r.Inspect(ctx, []string{imageName}, "image", &imageDetails)
-	if err == nil {
-		if len(imageDetails) == 0 {
-			return nil, fmt.Errorf("%s: %w", imageName, ErrImageNotFound)
-		}
-		return imageDetails[0], nil
-	}
-
-	if !tryRemote {
-		return nil, classifyImageError(imageName, err)
-	}
-
-	return inspectImageRemote(ctx, imageName)
-}
-
-func inspectImageRemote(
-	ctx context.Context,
-	imageName string,
-) (*config.ImageDetails, error) {
-	imageConfig, _, err := image.GetImageConfig(ctx, imageName)
-	if err != nil {
-		if isImageNotFoundError(err) {
-			return nil, fmt.Errorf("%s: %w", imageName, ErrImageNotFound)
-		}
-		return nil, fmt.Errorf("get image config remotely: %w", err)
-	}
-
-	return &config.ImageDetails{
-		ID: imageName,
-		Config: config.ImageDetailsConfig{
-			User:       imageConfig.Config.User,
-			Env:        imageConfig.Config.Env,
-			Labels:     imageConfig.Config.Labels,
-			Entrypoint: imageConfig.Config.Entrypoint,
-			Cmd:        imageConfig.Config.Cmd,
-		},
-	}, nil
 }
 
 func (r *DockerHelper) InspectContainers(
