@@ -273,13 +273,8 @@ func (e *Engine) endUnpromotedRun(
 		start.admission.Session = cur
 	}
 	start.shouldEnd = false
-	e.finishRunOwner(start.admission.Session.ID)
+	delete(e.runOwners, start.admission.Session.ID)
 	return start, errors.Join(runErr, endErr)
-}
-
-func (e *Engine) finishRunOwner(id string) {
-	delete(e.runOwners, id)
-	e.notifyRunWorkDone()
 }
 
 func (e *Engine) promoteRun(admitted session.Session) (session.Session, error) {
@@ -342,7 +337,7 @@ func (e *Engine) startWorkspace(
 	egress.EventsSocket = ch.Socket()
 	spec.Egress = &egress
 	started := e.now()
-	if err := e.bootWorkspace(ctx, cur, spec); err != nil {
+	if err := e.startProvider(ctx, cur, spec); err != nil {
 		return cur, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -361,6 +356,23 @@ func (e *Engine) startWorkspace(
 	return e.markRunBusy(cur, observe)
 }
 
+func (e *Engine) startProvider(ctx context.Context, cur session.Session, spec provider.Spec) error {
+	if e.isStopping() {
+		return ErrShuttingDown
+	}
+	if err := e.reserveExpiry(cur); err != nil {
+		return err
+	}
+	if err := e.provider.Spawn(ctx, spec); err != nil {
+		return err
+	}
+	if e.isStopping() {
+		return ErrShuttingDown
+	}
+	opts := provider.StartOptions{Policy: e.recordPolicy(len(spec.Egress.Config.Egress.Allow))}
+	return e.provider.Start(ctx, cur.Pool, cur.ID, opts)
+}
+
 func (e *Engine) markRunBusy(cur session.Session, observe RunObserver) (session.Session, error) {
 	ready, err := e.store.Transition(cur.ID, cur.State, session.StateReady, "")
 	if err != nil {
@@ -377,8 +389,6 @@ func (e *Engine) markRunBusy(cur session.Session, observe RunObserver) (session.
 
 func (e *Engine) recordPolicy(ruleCount int) provider.PolicyRecorder {
 	return func(ctx context.Context, verdict provider.PolicyVerdict) error {
-		e.mu.Lock()
-		defer e.mu.Unlock()
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -395,7 +405,7 @@ func (e *Engine) endSession(
 ) (session.Session, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	defer e.finishRunOwner(cur.ID)
+	defer delete(e.runOwners, cur.ID)
 	e.trackExpiry(cur, result, errors.Is(context.Cause(ctx), errSessionTTL))
 	return e.endRunLocked(ctx, cur.ID, result, observe)
 }
@@ -403,7 +413,7 @@ func (e *Engine) endSession(
 func (e *Engine) endRunLocked(
 	ctx context.Context, id string, result session.EndResult, observe RunObserver,
 ) (session.Session, error) {
-	if e.isStopping() && (!e.runOwners[id] || !e.needsExpiryReclaim(id)) {
+	if e.isStopping() {
 		return session.Session{}, e.recordEndWhileStopping(id, result)
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
@@ -441,7 +451,14 @@ func (e *Engine) endSessionLocked(
 		next, reclaimErr := e.reclaimRun(ctx, cur)
 		return next, errors.Join(commitErr, reclaimErr)
 	}
-	return cur, errors.Join(commitErr, e.cleanupEndError(ctx, id, err, e.tryRemoveRunResources))
+	return cur, errors.Join(commitErr, e.cleanupEndError(ctx, id, err, e.removeWhileRunning))
+}
+
+func (e *Engine) removeWhileRunning(ctx context.Context, id string) (outcome, error) {
+	if e.isStopping() {
+		return outcome{result: resultFailed}, ErrShuttingDown
+	}
+	return e.tryRemoveResources(ctx, id)
 }
 
 func (e *Engine) commitRunEnd(id string, result session.EndResult) (_ session.Session, err error) {
@@ -476,7 +493,7 @@ func (e *Engine) reclaimRun(
 			err = errors.Join(ErrRunPanic, ErrReclaimIncomplete)
 		}
 	}()
-	next, closeErr, reclaimErr := e.attemptReclaimWith(ctx, cur, e.tryRemoveRunResources)
+	next, closeErr, reclaimErr := e.attemptReclaimWith(ctx, cur, e.removeWhileRunning)
 	if next.ID == "" {
 		next = cur
 	}

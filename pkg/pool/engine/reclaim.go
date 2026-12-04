@@ -90,7 +90,7 @@ func (e *Engine) Reclaim(ctx context.Context, id string) (session.Session, error
 	if err != nil {
 		return cur, err
 	}
-	if e.sweeps(cur.ID) || e.runCleanups[cur.ID] {
+	if e.sweeps(cur.ID) {
 		return cur, ErrReclaimIncomplete
 	}
 	return e.reclaimDue(ctx, cur, e.tryRemoveResources)
@@ -151,26 +151,6 @@ func (e *Engine) attemptReclaimWith(
 func (e *Engine) tryRemoveResources(ctx context.Context, id string) (outcome, error) {
 	out, err := e.tryRemoveProviderResources(ctx, id)
 	return e.closeReclaimed(id, out), err
-}
-
-func (e *Engine) tryRemoveRunResources(ctx context.Context, id string) (outcome, error) {
-	if _, tracked := e.expiries[id]; !tracked || !e.runOwners[id] {
-		return e.tryRemoveResources(ctx, id)
-	}
-	out, err := e.runReclaimProvider(ctx, id)
-	return e.closeReclaimed(id, out), err
-}
-
-func (e *Engine) runReclaimProvider(ctx context.Context, id string) (outcome, error) {
-	// Shutdown can reclaim a run-owned workspace unless Run is already removing it.
-	e.runCleanups[id] = true
-	e.mu.Unlock()
-	defer func() {
-		e.mu.Lock()
-		delete(e.runCleanups, id)
-		e.notifyRunWorkDone()
-	}()
-	return e.tryRemoveProviderResources(ctx, id)
 }
 
 func (e *Engine) tryRemoveProviderResources(

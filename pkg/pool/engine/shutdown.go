@@ -28,27 +28,11 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.stopping = true
-	e.cancelStartups()
 	if err := e.waitForSweep(ctx); err != nil {
 		return err
 	}
-	done := make(map[string]bool)
-	var endErr error
-	for {
-		pending, listFailed, err := e.shutdownWork(done)
-		endErr = errors.Join(endErr, err, e.reclaimShutdown(ctx, pending, retryDelay))
-		if !e.hasShutdownWaiters(listFailed) {
-			return endErr
-		}
-		if err := e.waitForRunWork(ctx); err != nil {
-			return errors.Join(endErr, err, ErrReclaimIncomplete)
-		}
-	}
-}
-
-func (e *Engine) hasShutdownWaiters(listFailed bool) bool {
-	return len(e.startups) != 0 || len(e.runCleanups) != 0 ||
-		(listFailed && len(e.runOwners) != 0)
+	pending, err := e.shutdownWork()
+	return errors.Join(err, e.reclaimShutdown(ctx, pending, retryDelay))
 }
 
 type shutdownItem struct {
@@ -57,25 +41,20 @@ type shutdownItem struct {
 	expiryOnly bool
 }
 
-func (e *Engine) shutdownWork(done map[string]bool) ([]shutdownItem, bool, error) {
-	items, listFailed, err := e.listShutdownWork(done)
-	e.addShutdownExpiries(items, done)
+func (e *Engine) shutdownWork() ([]shutdownItem, error) {
+	items, err := e.listShutdownWork()
+	e.addShutdownExpiries(items)
 	pending := make([]shutdownItem, 0, len(items))
 	for _, id := range slices.Sorted(maps.Keys(items)) {
 		pending = append(pending, items[id])
-		done[id] = true
 	}
-	return pending, listFailed, err
+	return pending, err
 }
 
-func (e *Engine) listShutdownWork(done map[string]bool) (map[string]shutdownItem, bool, error) {
-	sessions, listErr := e.store.List()
-	err := listErr
+func (e *Engine) listShutdownWork() (map[string]shutdownItem, error) {
+	sessions, err := e.store.List()
 	items := make(map[string]shutdownItem)
 	for _, s := range sessions {
-		if done[s.ID] || e.runWorkInProgress(s.ID) {
-			continue
-		}
 		cur, endErr := e.recordShutdown(s)
 		switch {
 		case cur.ID != "":
@@ -85,12 +64,12 @@ func (e *Engine) listShutdownWork(done map[string]bool) (map[string]shutdownItem
 		}
 		err = errors.Join(err, endErr)
 	}
-	return items, listErr != nil, err
+	return items, err
 }
 
-func (e *Engine) addShutdownExpiries(items map[string]shutdownItem, done map[string]bool) {
+func (e *Engine) addShutdownExpiries(items map[string]shutdownItem) {
 	for id := range e.expiries {
-		if _, listed := items[id]; !listed && !done[id] && !e.runOwners[id] &&
+		if _, listed := items[id]; !listed && !e.runOwners[id] &&
 			e.needsExpiryReclaim(id) {
 			items[id] = shutdownItem{row: session.Session{ID: id}, expiryOnly: true}
 		}
@@ -166,8 +145,7 @@ func (e *Engine) shutdownAttempt(
 	budget time.Duration,
 ) error {
 	id := item.row.ID
-	if e.runWorkInProgress(id) || e.sweeps(id) ||
-		(item.expiryOnly && e.runOwners[id]) {
+	if e.sweeps(id) || (item.expiryOnly && e.runOwners[id]) {
 		return ErrReclaimIncomplete
 	}
 	ctx, cancel := context.WithTimeout(ctx, budget)

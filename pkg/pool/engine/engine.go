@@ -25,7 +25,6 @@
 package engine
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -114,9 +113,6 @@ type Engine struct {
 	channels      ChannelOpener
 	openChannels  map[string]SessionChannel
 	runOwners     map[string]bool
-	runCleanups   map[string]bool
-	startups      map[string]context.CancelFunc
-	runWorkDone   chan struct{}
 	expiries      map[string]sessionExpiry
 	queueExpiry   queueExpiry
 	runtimeLimit  int
@@ -145,8 +141,6 @@ func New(cfg Config) (*Engine, error) {
 		provider: cfg.Provider, now: cfg.Now, channels: cfg.Channels, spawnSpec: cfg.SpawnSpec,
 		openChannels:  make(map[string]SessionChannel),
 		runOwners:     make(map[string]bool),
-		runCleanups:   make(map[string]bool),
-		startups:      make(map[string]context.CancelFunc),
 		expiries:      make(map[string]sessionExpiry),
 		queueExpiry:   queueExpiry{marks: make(map[string]bool), limit: limits.MaxQueued},
 		runtimeLimit:  limits.MaxConcurrent,

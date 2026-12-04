@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
@@ -257,13 +258,14 @@ func (s *EngineSuite) TestQueuedTTLDoesNotPromoteAfterAClockRollback() {
 	s.assertSingleEnd(adm.Session, EndTTL)
 }
 
-func (s *EngineSuite) TestTTLReclaimsWhileAnotherWorkspaceSpawns() {
+func (s *EngineSuite) TestTTLReclaimsAfterAnotherWorkspaceSpawns() {
 	t := s.T()
 	f := s.setupRun()
 	eng := f.eng
 	eng.provider = f.provider.Fake
 	entered, release := make(chan struct{}), make(chan struct{})
-	defer close(release)
+	resume := sync.OnceFunc(func() { close(release) })
+	defer resume()
 	started := make(chan string, 1)
 	runCtx, expire := context.WithCancelCause(t.Context())
 	defer expire(nil)
@@ -286,22 +288,23 @@ func (s *EngineSuite) TestTTLReclaimsWhileAnotherWorkspaceSpawns() {
 			}
 		}
 	})
-	secondDone := make(chan struct{})
-	t.Cleanup(func() { <-secondDone })
+	secondDone := make(chan error, 1)
 	go func() {
-		defer close(secondDone)
-		_, _ = eng.RunWithResult(t.Context(), "second-run", completedRunJob)
+		_, err := eng.RunWithResult(t.Context(), "second-run", completedRunJob)
+		secondDone <- err
 	}()
 	<-entered
 	expire(errSessionTTL)
 	select {
 	case err := <-done:
-		require.ErrorIs(t, err, errSessionTTL)
-	case <-time.After(2 * time.Second):
-		t.Fatal("TTL cleanup waited for the other workspace to spawn")
+		t.Fatalf("TTL cleanup crossed the other workspace's Spawn: %v", err)
+	case <-time.After(125 * time.Millisecond):
 	}
 	second, err := s.store.LookupKey("second-run")
 	require.NoError(t, err)
 	require.Equal(t, session.StateSpawning, second.State)
+	resume()
+	require.ErrorIs(t, <-done, errSessionTTL)
+	require.NoError(t, <-secondDone)
 	require.Equal(t, session.StateDeleted, s.load(first).State)
 }

@@ -14,123 +14,69 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func (s *EngineSuite) TestShutdownRetriesExpiredRunAfterListOutage() {
+func (s *EngineSuite) TestShutdownListOutageDoesNotReclaimLiveOwner() {
 	f := s.setupRun()
 	ctx, expire := context.WithCancelCause(s.T().Context())
 	defer expire(nil)
-	inJob, listed, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	releaseJob := sync.OnceFunc(func() { close(release) })
-	defer releaseJob()
-	outage := signaledListOutage{Store: s.store, notify: sync.OnceFunc(func() { close(listed) })}
-	f.provider.FailNext(providertest.MethodReclaim, errBoom)
-	runDone, shutdownDone := make(chan error, 1), make(chan error, 1)
-	job := expiryHandoffJob{outage: outage, inJob: inJob, release: release, expire: expire}
-	go func() {
-		_, err := f.eng.RunWithResult(ctx, runKey, job.run(f.eng))
-		runDone <- err
-	}()
-	s.Require().True(waitForHandoffSignal(inJob), "run did not enter its job")
-	before, err := s.store.List()
-	s.Require().NoError(err)
-	s.Require().Len(before, 1)
-	s.Require().Len(f.provider.Snapshot(), 3)
-	shutdownCtx, cancel := context.WithTimeout(s.T().Context(), 3*time.Second)
-	defer cancel()
-	go func() { shutdownDone <- f.eng.Shutdown(shutdownCtx) }()
-	s.Require().True(waitForHandoffSignal(listed), "shutdown did not read inventory")
-	early, shutdownErr := shutdownReturnedEarly(shutdownDone)
-	s.Zero(s.reclaimCalls(), "shutdown must not remove resources while the job owns them")
-	releaseJob()
-	s.ErrorIs(<-runDone, ErrReclaimIncomplete)
-	if !early {
-		shutdownErr = <-shutdownDone
-	}
-	s.ErrorIs(shutdownErr, errBoom)
-	s.NotErrorIs(shutdownErr, ErrReclaimIncomplete)
-	s.False(early, "shutdown must wait for the expired owner to finish")
-	s.Equal(2, s.reclaimCalls())
-	s.Empty(f.provider.Snapshot())
-	s.Empty(f.eng.openChannels)
-	got := s.load(before[0].ID)
-	s.Equal(7, ReplayExitCode(got))
-	s.assertSingleEnd(got, EndCompleted)
-}
-
-type signaledListOutage struct {
-	Store
-	notify func()
-}
-
-func (s signaledListOutage) List() ([]session.Session, error) {
-	s.notify()
-	return nil, errBoom
-}
-
-type expiryHandoffJob struct {
-	outage  Store
-	inJob   chan<- struct{}
-	release <-chan struct{}
-	expire  context.CancelCauseFunc
-}
-
-func (j expiryHandoffJob) run(eng *Engine) func(context.Context, string) (JobResult, error) {
-	return func(context.Context, string) (JobResult, error) {
-		eng.store = j.outage
-		j.expire(errSessionTTL)
-		close(j.inJob)
-		<-j.release
+	adm, err := f.eng.RunWithResult(ctx, runKey, func(context.Context, string) (JobResult, error) {
+		f.eng.store = expiryListOutage{s.store}
+		expire(errSessionTTL)
+		shutdown, cancel := context.WithTimeout(s.T().Context(), 100*time.Millisecond)
+		defer cancel()
+		s.ErrorIs(f.eng.Shutdown(shutdown), errBoom)
+		s.Len(f.provider.Snapshot(), 3)
+		s.Zero(s.reclaimCalls())
 		code := 7
 		return JobResult{ExitCode: &code}, nil
-	}
-}
-
-func waitForHandoffSignal(ch <-chan struct{}) bool {
-	select {
-	case <-ch:
-		return true
-	case <-time.After(3 * time.Second):
-		return false
-	}
-}
-
-func shutdownReturnedEarly(done <-chan error) (bool, error) {
-	select {
-	case err := <-done:
-		return true, err
-	case <-time.After(100 * time.Millisecond):
-		return false, nil
-	}
-}
-
-func (s *EngineSuite) TestShutdownListOutageWaitForOwnerUsesRemainingGrace() {
-	cur := s.sessionIn(session.StateBusy)
-	s.eng.runOwners[cur.ID] = true
-	s.eng.store = expiryListOutage{s.store}
-	const grace = time.Second
-	synctest.Test(s.T(), func(t *testing.T) {
-		start := time.Now()
-		ctx, cancel := context.WithTimeout(t.Context(), grace)
-		defer cancel()
-		err := s.eng.Shutdown(ctx)
-		require.ErrorIs(t, err, errBoom)
-		require.ErrorIs(t, err, context.DeadlineExceeded)
-		require.ErrorIs(t, err, ErrReclaimIncomplete)
-		require.Equal(t, grace, time.Since(start))
 	})
+	s.ErrorIs(err, ErrShuttingDown)
+	s.Len(f.provider.Snapshot(), 3)
 	s.Zero(s.reclaimCalls())
+	s.Equal(session.StateBusy, s.load(adm.Session.ID).State)
+	f.eng.store = s.store
+	f.provider.FailNext(providertest.MethodReclaim, errBoom)
+	s.NoError(f.eng.Shutdown(s.T().Context()))
+	s.Equal(2, s.reclaimCalls())
+	s.Empty(f.provider.Snapshot())
+	s.Equal(7, ReplayExitCode(s.load(adm.Session.ID)))
 }
 
-func (s *EngineSuite) TestCanceledStartupCleanupDoesNotBlockUnrelatedSweep() {
+type stopOnReclaimAttempt struct {
+	Store
+	stop func()
+}
+
+func (s stopOnReclaimAttempt) CountReclaimAttempt(id string) (session.Session, error) {
+	s.stop()
+	return s.Store.CountReclaimAttempt(id)
+}
+
+func (s *EngineSuite) TestRunDoesNotEnterReclaimWhenStoppingDuringAttemptWrite() {
+	f := s.setupRun()
+	stopping := false
+	f.eng.stopRequested = func() bool { return stopping }
+	f.eng.store = stopOnReclaimAttempt{Store: s.store, stop: func() { stopping = true }}
+	adm, err := f.eng.RunWithResult(s.T().Context(), runKey, completedRunJob)
+	s.ErrorIs(err, ErrShuttingDown)
+	s.Zero(s.reclaimCalls())
+	s.Equal(session.StateReclaiming, s.load(adm.Session.ID).State)
+	s.NoError(f.eng.Shutdown(s.T().Context()))
+	s.Equal(1, s.reclaimCalls())
+	s.Empty(f.provider.Snapshot())
+}
+
+func (s *EngineSuite) TestCanceledStartupCleanupSerializesSweep() {
 	f := s.setupRun()
 	f.eng.provider = s.fake
 	other := s.sessionIn(session.StateReady)
 	s.spawn(other.ID)
 	f.eng.idleTimeout = time.Nanosecond
 	s.now = other.Updated.Add(time.Second)
-
-	ctx, cancel := context.WithTimeout(s.T().Context(), 4*time.Second)
+	ctx, cancel := context.WithCancel(s.T().Context())
 	defer cancel()
 	cleaning, release := make(chan string, 1), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	defer resume()
 	runDone, sweepDone := make(chan error, 1), make(chan error, 1)
 	s.fake.SetHook(blockCanceledStartupReclaim(other.ID, cancel, cleaning, release))
 	go func() {
@@ -141,24 +87,24 @@ func (s *EngineSuite) TestCanceledStartupCleanupDoesNotBlockUnrelatedSweep() {
 	select {
 	case id = <-cleaning:
 	case err := <-runDone:
-		close(release)
 		s.Require().FailNow("startup did not reach cleanup", "%v", err)
-	case <-time.After(4 * time.Second):
-		close(release)
-		<-runDone
+	case <-time.After(3 * time.Second):
 		s.Require().FailNow("startup did not reach cleanup")
 	}
-
 	go func() {
-		defer close(sweepDone)
 		_, err := f.eng.Sweep(s.T().Context())
 		sweepDone <- err
 	}()
-	s.assertSweepDuringStartupCleanup(f.eng, sweepDone, other.ID, id)
-	close(release)
+	select {
+	case err := <-sweepDone:
+		s.Require().FailNow("Sweep returned before startup cleanup finished", "%v", err)
+	case <-time.After(125 * time.Millisecond):
+	}
+	resume()
 	s.ErrorIs(<-runDone, context.Canceled)
-	<-sweepDone
+	s.NoError(<-sweepDone)
 	s.Equal(session.StateDeleted, s.load(id).State)
+	s.Equal(session.StateDeleted, s.load(other.ID).State)
 	s.Equal(2, s.reclaimCalls())
 	s.Empty(f.provider.Snapshot())
 }
@@ -180,31 +126,7 @@ func blockCanceledStartupReclaim(
 	}
 }
 
-func (s *EngineSuite) assertSweepDuringStartupCleanup(
-	eng *Engine, sweepDone <-chan error, other, starting string,
-) {
-	s.T().Helper()
-	select {
-	case err := <-sweepDone:
-		s.NoError(err)
-	case <-time.After(time.Second):
-		s.Fail("unrelated sweep stalled behind canceled startup cleanup")
-		return
-	}
-	s.Equal(session.StateDeleted, s.load(other).State)
-	s.Equal(session.StateReclaiming, s.load(starting).State)
-	s.Equal(2, s.reclaimCalls(), "Sweep must skip the claimed session")
-	_, err := eng.Reclaim(s.T().Context(), starting)
-	s.ErrorIs(err, ErrReclaimIncomplete)
-	ctx, cancel := context.WithTimeout(s.T().Context(), 50*time.Millisecond)
-	defer cancel()
-	err = eng.Shutdown(ctx)
-	s.ErrorIs(err, context.DeadlineExceeded)
-	s.ErrorIs(err, ErrReclaimIncomplete)
-	s.Equal(2, s.reclaimCalls(), "Shutdown must wait rather than repeat the claim")
-}
-
-func (s *EngineSuite) TestRunCleanupClaimReleasedAfterCanceledOrPanickedReclaim() {
+func (s *EngineSuite) TestShutdownRetriesAfterCanceledOrPanickedRunReclaim() {
 	for _, tc := range []struct {
 		name string
 		stop func(context.Context)
@@ -227,7 +149,6 @@ func (s *EngineSuite) TestRunCleanupClaimReleasedAfterCanceledOrPanickedReclaim(
 				require.ErrorIs(t, err, tc.err)
 				id = adm.Session.ID
 			})
-			s.Empty(f.eng.runCleanups)
 			s.Empty(f.eng.runOwners)
 			s.Require().NotEmpty(f.provider.Snapshot())
 			s.Equal(session.StateReclaiming, s.load(id).State)
