@@ -63,11 +63,9 @@ func TestGetImageMetadataFromContainer_WarnsOnParseFailure(t *testing.T) {
 func TestMarshalImageMetadata_ContainerEnvRoundTrip(t *testing.T) {
 	original := []*config.ImageMetadata{
 		{
-			NonComposeBase: config.NonComposeBase{
-				ContainerEnv: map[string]string{
-					"PATH_EXT": "/usr/local/bin",
-					"MY_VAR":   "hello",
-				},
+			ContainerEnv: map[string]string{
+				"PATH_EXT": "/usr/local/bin",
+				"MY_VAR":   "hello",
 			},
 		},
 	}
@@ -89,9 +87,7 @@ func TestMarshalImageMetadata_ContainerEnvRoundTrip(t *testing.T) {
 func TestMarshalImageMetadata_NoWarningWhenSmall(t *testing.T) {
 	small := []*config.ImageMetadata{
 		{
-			NonComposeBase: config.NonComposeBase{
-				ContainerEnv: map[string]string{"A": "B"},
-			},
+			ContainerEnv: map[string]string{"A": "B"},
 		},
 	}
 
@@ -113,9 +109,7 @@ func TestMarshalImageMetadata_WarnsWhenLarge(t *testing.T) {
 
 	large := []*config.ImageMetadata{
 		{
-			NonComposeBase: config.NonComposeBase{
-				ContainerEnv: largeEnv,
-			},
+			ContainerEnv: largeEnv,
 		},
 	}
 
@@ -130,25 +124,21 @@ func TestMarshalImageMetadata_WarnsWhenLarge(t *testing.T) {
 
 func TestGetDevContainerMetadata_PreservesRawLocalEnvMount(t *testing.T) {
 	raw := &config.DevContainerConfig{
-		NonComposeBase: config.NonComposeBase{
-			Mounts: []*config.Mount{
-				{
-					Type:   "bind",
-					Source: "${localEnv:HOME}/.cache/example",
-					Target: "/cache/example",
-				},
+		Mounts: []*config.Mount{
+			{
+				Type:   "bind",
+				Source: "${localEnv:HOME}/.cache/example",
+				Target: "/cache/example",
 			},
 		},
 	}
 
 	effective := &config.DevContainerConfig{
-		NonComposeBase: config.NonComposeBase{
-			Mounts: []*config.Mount{
-				{
-					Type:   "bind",
-					Source: "/home/test/.cache/example",
-					Target: "/cache/example",
-				},
+		Mounts: []*config.Mount{
+			{
+				Type:   "bind",
+				Source: "/home/test/.cache/example",
+				Target: "/cache/example",
 			},
 		},
 	}
