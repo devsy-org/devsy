@@ -6,7 +6,8 @@ import (
 )
 
 const (
-	testSecondJobsPath        = testRunPath + "/attempts/2/jobs?per_page=100"
+	testEmptyAnnotations      = `[[]]`
+	testSecondJobsPath        = testRunPath + "/attempts/2/jobs?per_page=30&page=1"
 	testAcquisitionAnnotation = `{"annotation_level":"failure",` +
 		`"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}`
 	testSupersededAnnotation = `{"annotation_level":"failure",` +
@@ -42,7 +43,7 @@ func acquisitionCases() []acquisitionCase {
 				1,
 			),
 		},
-		{name: "missing annotation", annotations: `[[]]`},
+		{name: "missing annotation", annotations: testEmptyAnnotations},
 		{name: "unreadable annotation", annotations: `{"message":"Server Error"}`},
 		{name: "runner assigned", edit: func(j *ghJob) { j.RunnerID = 123 }},
 		{name: "steps ran", edit: func(j *ghJob) { j.Steps = []ghStep{{Name: "Set up job"}} }},
@@ -160,8 +161,8 @@ func (s *rerunSuite) TestRetryWindowAndHeadBudget() {
 			s.Require().NoError(err)
 			s.Equal(tt.retry, postedFailedJobs(fake), out)
 			if tt.retry && tt.attempt == "2" {
-				s.Contains(fake.calls, "api --paginate "+testSecondJobsPath+" --jq .jobs[]")
-				s.NotContains(fake.calls, "api --paginate "+testJobsPath+" --jq .jobs[]")
+				s.Contains(fake.calls, "api "+testSecondJobsPath)
+				s.NotContains(fake.calls, "api "+testJobsPath)
 			}
 		})
 	}
@@ -182,4 +183,62 @@ func (s *rerunSuite) TestCancelledPullRequestWithAcquisitionFailure() {
 
 func postedFailedJobs(fake *rerunFakeRunner) bool {
 	return fake.calls[len(fake.calls)-1] == "api -X POST "+testRunPath+"/rerun-failed-jobs"
+}
+
+func (s *rerunSuite) TestCarriedAcquisitionFailure() {
+	const end = "2026-12-04T15:28:12Z"
+	original := strings.TrimSuffix(noRunnerJob, "}") + `,"completed_at":"` + end + `"}`
+	alias := strings.Replace(original, `"id":21`, `"id":22`, 1)
+	secondAttempt := strings.Replace(failedRun, `"run_attempt":1`, `"run_attempt":2`, 1)
+	tests := []struct {
+		name        string
+		current     string
+		annotations string
+		retry       bool
+	}{
+		{
+			name:        "same name and completion",
+			current:     alias,
+			annotations: testEmptyAnnotations,
+			retry:       true,
+		},
+		{
+			name:        "different name",
+			current:     strings.Replace(alias, macUnitTests, "Build CLI", 1),
+			annotations: testEmptyAnnotations,
+		},
+		{
+			name:        "different completion",
+			current:     strings.Replace(alias, end, "2026-12-04T15:28:13Z", 1),
+			annotations: testEmptyAnnotations,
+		},
+		{
+			name:        "missing completion",
+			current:     strings.Replace(alias, `"`+end+`"`, "null", 1),
+			annotations: testEmptyAnnotations,
+		},
+		{
+			name:        "explicit supersession",
+			current:     alias,
+			annotations: `[[` + testSupersededAnnotation + `]]`,
+		},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			fake := &rerunFakeRunner{outputs: map[string]string{
+				testRunPath:                           secondAttempt,
+				testJobsPath:                          original + "\n" + linuxFailJSON,
+				testSecondJobsPath:                    tt.current + "\n" + aggregatorJob,
+				"repos/o/r/check-runs/22/annotations": tt.annotations,
+			}}
+
+			out, err := s.runRerun(fake, "--ignore", aggregator, "--attempt", "2")
+
+			s.Require().NoError(err)
+			s.Equal(tt.retry, postedFailedJobs(fake), out)
+			if tt.retry {
+				s.Contains(fake.calls, "api --paginate --slurp "+testAnnotationPath)
+			}
+		})
+	}
 }

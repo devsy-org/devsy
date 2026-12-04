@@ -46,19 +46,52 @@ func (c rerunCommand) markAcquisitionFailures(
 	ctx context.Context,
 	opts rerunOptions,
 	jobs []ghJob,
-) {
+) []int {
+	var unannotated []int
 	for i := range jobs {
 		if !opts.ignore[jobs[i].Name] && jobs[i].macOSWithoutRunner() {
-			jobs[i].acquisitionFailed = c.confirmAcquisitionFailure(ctx, opts, jobs[i].ID)
+			confirmed, empty := c.checkAcquisition(ctx, opts, jobs[i].ID)
+			jobs[i].acquisitionFailed = confirmed
+			if empty && !apiTime(jobs[i].CompletedAt).IsZero() {
+				unannotated = append(unannotated, i)
+			}
 		}
 	}
+	return unannotated
 }
 
-func (c rerunCommand) confirmAcquisitionFailure(
+func (c rerunCommand) classifyAcquisitionFailures(
+	ctx context.Context,
+	opts rerunOptions,
+	attempt int,
+	jobs []ghJob,
+) error {
+	unannotated := c.markAcquisitionFailures(ctx, opts, jobs)
+	if attempt == 1 || len(unannotated) == 0 {
+		return nil
+	}
+	previous, err := c.attemptJobs(ctx, opts, attempt-1)
+	if err != nil {
+		return err
+	}
+	for _, i := range unannotated {
+		completed := apiTime(jobs[i].CompletedAt)
+		match := slices.IndexFunc(previous, func(prior ghJob) bool {
+			return prior.Name == jobs[i].Name && prior.macOSWithoutRunner() &&
+				apiTime(prior.CompletedAt).Equal(completed)
+		})
+		if match >= 0 {
+			jobs[i].acquisitionFailed, _ = c.checkAcquisition(ctx, opts, previous[match].ID)
+		}
+	}
+	return nil
+}
+
+func (c rerunCommand) checkAcquisition(
 	ctx context.Context,
 	opts rerunOptions,
 	jobID int64,
-) bool {
+) (bool, bool) {
 	path := fmt.Sprintf("repos/%s/check-runs/%d/annotations", opts.repo, jobID)
 	var pages [][]jobAnnotation
 	err := c.getJSON(ctx, &pages, path, "--paginate", "--slurp")
@@ -69,9 +102,9 @@ func (c rerunCommand) confirmAcquisitionFailure(
 			jobID,
 			err,
 		)
-		return false
+		return false, false
 	}
-	return acquisitionConfirmed(pages)
+	return acquisitionConfirmed(pages), len(pages) == 1 && len(pages[0]) == 0
 }
 
 func (c rerunCommand) hasHeadRetryBudget(

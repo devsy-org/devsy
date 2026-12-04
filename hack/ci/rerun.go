@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -146,7 +145,9 @@ func (c rerunCommand) plan(ctx context.Context, opts rerunOptions, run ghRun) (r
 	if err != nil {
 		return rerunPlan{}, err
 	}
-	c.markAcquisitionFailures(ctx, opts, jobs)
+	if err := c.classifyAcquisitionFailures(ctx, opts, run.Attempt, jobs); err != nil {
+		return rerunPlan{}, err
+	}
 	if !acquisitionOnly(run) {
 		c.markAMXCrashes(ctx, opts, jobs)
 	}
@@ -331,31 +332,6 @@ func (c rerunCommand) runPath(opts rerunOptions) string {
 	return fmt.Sprintf("repos/%s/actions/runs/%d", opts.repo, opts.runID)
 }
 
-func (c rerunCommand) attemptJobs(
-	ctx context.Context,
-	opts rerunOptions,
-	attempt int,
-) ([]ghJob, error) {
-	var out bytes.Buffer
-	path := fmt.Sprintf("%s/attempts/%d/jobs?per_page=100", c.runPath(opts), attempt)
-	if err := c.gh(ctx, &out, "--paginate", path, "--jq", ".jobs[]"); err != nil {
-		return nil, err
-	}
-	var jobs []ghJob
-	decoder := json.NewDecoder(&out)
-	for {
-		var job ghJob
-		err := decoder.Decode(&job)
-		if errors.Is(err, io.EOF) {
-			return jobs, nil
-		}
-		if err != nil {
-			return nil, fmt.Errorf("decode jobs of run %d: %w", opts.runID, err)
-		}
-		jobs = append(jobs, job)
-	}
-}
-
 func (c rerunCommand) getJSON(ctx context.Context, target any, path string, args ...string) error {
 	var out bytes.Buffer
 	if err := c.gh(ctx, &out, append(args, path)...); err != nil {
@@ -384,7 +360,7 @@ func ghAPI(ctx context.Context, runner commandRunner, stdout io.Writer, args ...
 		Stderr: &stderr,
 	})
 	if err != nil {
-		return fmt.Errorf("%w: %s", err, logSafe(strings.TrimSpace(stderr.String())))
+		return classifyGHError(err, strings.TrimSpace(stderr.String()))
 	}
 	return nil
 }

@@ -16,7 +16,7 @@ import (
 
 const (
 	testRunPath        = "repos/o/r/actions/runs/7"
-	testJobsPath       = testRunPath + "/attempts/1/jobs?per_page=100"
+	testJobsPath       = testRunPath + "/attempts/1/jobs?per_page=30&page=1"
 	testLatest         = "repos/o/r/actions/workflows/3/runs"
 	testHeadArg        = "head_sha=head"
 	testAnnotationPath = "repos/o/r/check-runs/21/annotations"
@@ -36,13 +36,18 @@ const (
 
 // rerunFakeRunner serves `gh api` output by API path and records every call.
 type rerunFakeRunner struct {
-	outputs map[string]string
-	calls   []string
+	outputs      map[string]string
+	calls        []string
+	jobPages     map[string]string
+	pageFailures map[string]int
 }
 
 func (f *rerunFakeRunner) Run(_ context.Context, spec commandSpec) error {
 	call := strings.Join(spec.Args, " ")
 	f.calls = append(f.calls, call)
+	if len(spec.Args) == 2 && strings.Contains(spec.Args[1], "/jobs?per_page=30&page=") {
+		return f.writeJobPage(spec)
+	}
 	if slices.Contains(spec.Args, testHeadArg) {
 		return writeFakeResponse(spec.Stdout, f.outputs, testHeadArg, `[{"workflow_runs":[]}]`)
 	}
