@@ -251,6 +251,20 @@ func LoadConfigWithPathManager(
 	pm PathManager,
 	contextOverride, providerOverride string,
 ) (*Config, error) {
+	return loadConfigWithReader(pm, contextOverride, providerOverride, os.ReadFile)
+}
+
+func LoadConfigForPassiveInspection(pm PathManager, contextOverride string) (*Config, error) {
+	return loadConfigWithReader(pm, contextOverride, "", func(path string) ([]byte, error) {
+		return ReadPassiveMetadata(path, 8<<20)
+	})
+}
+
+func loadConfigWithReader(
+	pm PathManager,
+	contextOverride, providerOverride string,
+	read func(string) ([]byte, error),
+) (*Config, error) {
 	if pm == nil {
 		return nil, fmt.Errorf("load config: path manager is required")
 	}
@@ -259,10 +273,7 @@ func LoadConfigWithPathManager(
 		return nil, err
 	}
 
-	//nolint:gosec // path is the user devsy config file
-	configBytes, err := os.ReadFile(
-		configOrigin,
-	) //nolint:gosec // path is the user devsy config file
+	configBytes, err := read(configOrigin)
 	if err != nil {
 		if !os.IsNotExist(err) {
 			return nil, fmt.Errorf("read config: %w", err)

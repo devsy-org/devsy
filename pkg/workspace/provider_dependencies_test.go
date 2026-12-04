@@ -83,6 +83,27 @@ func (s *providerDependencySurveySuite) TestBuiltInsAndRenamedInstallation() {
 	}
 }
 
+func (s *providerDependencySurveySuite) TestDisabledLookupNeedsNoInvocationSnapshot() {
+	sources := map[string]string{
+		DefaultDockerCommand:         DefaultDockerCommand,
+		providerDependencyPodman:     providerDependencyPodman,
+		providerDependencyApple:      "apple-container",
+		providerDependencyKubernetes: "kubernetes-config",
+	}
+	for source, tool := range sources {
+		request := s.request(source)
+		request.DisableExecutableLookup = true
+		request.Environment, request.Options, request.WorkingDirectory = nil, nil, ""
+		result := s.survey(request)
+		s.True(result.ContractVerified)
+		s.Require().Len(result.Requirements, 1)
+		item := result.Requirements[0]
+		s.Equal(tool, item.Requirement.ToolID)
+		s.Equal(source != providerDependencyKubernetes, item.ExecutableLookupDisabled)
+		s.Empty(item.Candidates)
+	}
+}
+
 func (s *providerDependencySurveySuite) TestEffectiveOptionIntent() {
 	path := filepath.Join(s.bin, DefaultDockerCommand)
 	if runtime.GOOS == execTestWindowsOS {

@@ -41,6 +41,8 @@ type SurveyRequest struct {
 	Contract    ProviderContract
 	Environment LookupEnvironment
 	Options     map[string]SurveyOption
+	// DisableExecutableLookup reports declared requirements without candidate discovery.
+	DisableExecutableLookup bool
 	// ReviewedLocations contains complete trusted paths, keyed by matched ToolID.
 	// Entries for tools outside the matched requirements are ignored.
 	ReviewedLocations map[string][]string
@@ -71,13 +73,14 @@ type SurveyManagedCapabilities struct {
 }
 
 type RequirementSurvey struct {
-	Requirement   Requirement
-	Availability  string
-	Compatibility string
-	Reachability  string
-	Policy        string
-	PolicyReason  string
-	ReasonCode    string
-	Candidates    []ExecutableCandidate
-	Executed      bool
+	Requirement              Requirement
+	Availability             string
+	Compatibility            string
+	Reachability             string
+	Policy                   string
+	PolicyReason             string
+	ReasonCode               string
+	Candidates               []ExecutableCandidate
+	Executed                 bool
+	ExecutableLookupDisabled bool `json:",omitempty"`
 }

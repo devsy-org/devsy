@@ -317,6 +317,20 @@ func LoadProviderConfigWithPathManager(
 	pm config.PathManager,
 	context, provider string,
 ) (*ProviderConfig, error) {
+	return loadProviderConfigWithReader(pm, context, provider, os.ReadFile)
+}
+
+func LoadProviderConfigForPassiveInspection(
+	pm config.PathManager, context, name string,
+) (*ProviderConfig, error) {
+	return loadProviderConfigWithReader(pm, context, name, func(path string) ([]byte, error) {
+		return config.ReadPassiveMetadata(path, 2<<20)
+	})
+}
+
+func loadProviderConfigWithReader(
+	pm config.PathManager, context, provider string, read func(string) ([]byte, error),
+) (*ProviderConfig, error) {
 	if pm == nil {
 		return nil, fmt.Errorf("load provider config: path manager is required")
 	}
@@ -326,8 +340,7 @@ func LoadProviderConfigWithPathManager(
 	}
 
 	providerFile := filepath.Join(providerDir, ProviderConfigFile)
-	//nolint:gosec // path is inside the provider state directory
-	providerConfigBytes, err := os.ReadFile(providerFile)
+	providerConfigBytes, err := read(providerFile)
 	if err != nil {
 		return nil, err
 	}
