@@ -1,0 +1,211 @@
+//go:build !windows
+
+package engine
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/devsy-org/devsy-signals/envelope"
+	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
+	"github.com/devsy-org/devsy/pkg/pool/session"
+)
+
+func (s *EngineSuite) TestRejectedRunsDoNotRetainDurablyUnstartedExpiry() {
+	s.setupWithLimits(session.Limits{MaxConcurrent: 1, MaxQueued: 1})
+	f := s.setupRun()
+	f.eng.ttl = time.Minute
+	s.sessionIn(session.StateBusy)
+	s.fake.SetError(providertest.MethodList, errBoom)
+	for i := range 16 {
+		key := fmt.Sprintf("rejected-%d", i)
+		adm, err := f.eng.RunWithResult(s.T().Context(), key, unexpectedRunJob)
+		s.Require().ErrorIs(err, session.ErrPoolFull)
+		s.Require().ErrorIs(err, ErrReclaimIncomplete)
+		cur := s.load(adm.Session.ID)
+		s.Require().Equal(session.StateReclaiming, cur.State)
+		s.Require().False(cur.Started)
+	}
+	s.Empty(f.eng.expiries)
+}
+
+func (s *EngineSuite) TestQueuedExpiryKeepsAnUncertainTransitionUntilItIsObserved() {
+	f := s.setupRun()
+	store := &ttlWriteStore{Store: s.store, blocked: writeEndSynced}
+	f.eng.store, f.eng.ttl = store, time.Minute
+	q := s.sessionIn(session.StateQueued)
+	s.now = q.Created.Add(f.eng.ttl)
+	_, err := f.eng.Sweep(s.T().Context())
+	s.Require().ErrorIs(err, errBoom)
+	s.Require().True(f.eng.expiries[q.ID].expired)
+	cur := s.load(q.ID)
+	s.Require().Equal(session.StateReclaiming, cur.State)
+	s.Require().False(cur.Started)
+
+	s.fake.SetError(providertest.MethodList, errBoom)
+	s.now = s.now.Add(sweepErrorDelay)
+	_, err = f.eng.Sweep(s.T().Context())
+	s.Require().NoError(err)
+	s.NotContains(f.eng.expiries, q.ID)
+}
+
+func (s *EngineSuite) TestSweepKeepsHealthyExpiryBackoffAndReclaimAudit() {
+	cur := s.expiredReadyWorkspace()
+	ctx := s.T().Context()
+	s.fake.FailNext(providertest.MethodReclaim, errBoom)
+	_, err := s.eng.Sweep(ctx)
+	s.Require().NoError(err)
+	counted := s.load(cur.ID)
+	s.Require().Equal(1, counted.Attempts)
+	s.now = counted.Updated
+	wake, err := s.eng.Sweep(ctx)
+	s.Require().NoError(err)
+	s.Equal(Due(counted), wake)
+	s.Equal(1, s.reclaimCalls())
+	s.NotEmpty(s.fake.Snapshot())
+
+	s.now = wake
+	_, err = s.eng.Sweep(ctx)
+	s.Require().NoError(err)
+	s.Equal(2, s.reclaimCalls())
+	s.Empty(s.fake.Snapshot())
+	s.assertAuditedExpiryReclaims(cur.ID, resultPartial, resultDeleted)
+}
+
+func (s *EngineSuite) TestSweepAuditsExpiryRetryWhenStoreIsUnavailable() {
+	cur := s.expiredReadyWorkspace()
+	ctx := s.T().Context()
+	s.fake.FailNext(providertest.MethodReclaim, errBoom)
+	_, err := s.eng.Sweep(ctx)
+	s.Require().NoError(err)
+	counted := s.load(cur.ID)
+	s.eng.store = &ttlWriteStore{Store: s.store, blocked: readAndList}
+	s.now = counted.Updated
+	wake, err := s.eng.Sweep(ctx)
+	s.Require().ErrorIs(err, errBoom)
+	s.Equal(Due(counted), wake)
+	s.Equal(1, s.reclaimCalls())
+
+	s.now = Due(counted)
+	s.fake.FailNext(providertest.MethodReclaim, errBoom)
+	wake, err = s.eng.Sweep(ctx)
+	s.Require().ErrorIs(err, ErrReclaimIncomplete)
+	s.Equal(s.now.Add(Backoff(2)), wake)
+	s.Equal(2, s.reclaimCalls())
+	s.NotEmpty(s.fake.Snapshot())
+	_, err = s.eng.Sweep(ctx)
+	s.Require().ErrorIs(err, errBoom)
+	s.Equal(2, s.reclaimCalls())
+
+	s.now = wake
+	_, err = s.eng.Sweep(ctx)
+	s.Require().ErrorIs(err, errBoom)
+	s.Equal(3, s.reclaimCalls())
+	s.Empty(s.fake.Snapshot())
+	s.assertAuditedExpiryReclaims(cur.ID, resultPartial, resultPartial, resultDeleted)
+}
+
+func (s *EngineSuite) expiredReadyWorkspace() session.Session {
+	s.T().Helper()
+	cur := s.sessionIn(session.StateReady)
+	s.spawn(cur.ID)
+	s.eng.ttl = time.Nanosecond
+	s.now = time.Now()
+	return cur
+}
+
+func (s *EngineSuite) assertAuditedExpiryReclaims(id string, want ...string) {
+	s.T().Helper()
+	var results []string
+	for _, ev := range s.events() {
+		if ev.Type == envelope.AuditSessionReclaim && ev.Session == id {
+			result, _ := ev.Data["devsy.reclaim.result"].(string)
+			results = append(results, result)
+			s.InDelta(len(results), ev.Data["devsy.reclaim.attempts"], 0)
+		}
+	}
+	s.Equal(want, results)
+}
+
+type expiryRowStore struct {
+	Store
+	id   string
+	edit func(session.Session) session.Session
+}
+
+func (s expiryRowStore) Load(id string) (session.Session, error) {
+	cur, err := s.Store.Load(id)
+	if err == nil && id == s.id {
+		cur = s.edit(cur)
+	}
+	return cur, err
+}
+
+func (s *EngineSuite) TestLegacyExpiryDoesNotRequireStartedFlag() {
+	for _, state := range []session.State{session.StateReady, session.StateReclaiming} {
+		s.Run(string(state), func() {
+			s.SetupTest()
+			cur := s.sessionIn(state)
+			s.spawn(cur.ID)
+			s.eng.ttl, s.now = time.Minute, cur.Created.Add(time.Minute)
+			store := &ttlWriteStore{Store: s.store, blocked: writeAttempt}
+			if state == session.StateReady {
+				store.blocked = writeEndState
+			}
+			s.eng.store = expiryRowStore{
+				Store: store,
+				id:    cur.ID,
+				edit: func(row session.Session) session.Session {
+					row.Started, row.Seq = false, 0
+					return row
+				},
+			}
+			_, err := s.eng.Sweep(s.T().Context())
+			s.Require().ErrorIs(err, errBoom)
+			s.Empty(s.fake.Snapshot())
+		})
+	}
+}
+
+func (s *EngineSuite) TestSweepStopsClaimingExpiriesDuringShutdownHandoff() {
+	for range 2 {
+		cur := s.sessionIn(session.StateBusy)
+		s.spawn(cur.ID)
+		s.eng.trackExpiry(cur, session.EndResult{}, true)
+	}
+	s.eng.store = &ttlWriteStore{Store: s.store, blocked: listSessions}
+	requested := false
+	s.eng.stopRequested = func() bool { return requested }
+	s.fake.SetHook(func(_ context.Context, call providertest.Call) {
+		if call.Method == providertest.MethodReclaim {
+			requested = true
+		}
+	})
+	ctx := s.T().Context()
+	_, err := s.eng.Sweep(ctx)
+	s.Require().ErrorIs(err, errBoom)
+	s.Equal(1, s.reclaimCalls())
+	s.NotEmpty(s.fake.Snapshot())
+	s.Require().ErrorIs(s.eng.Shutdown(ctx), errBoom)
+	s.Empty(s.fake.Snapshot())
+}
+
+func (s *EngineSuite) TestForeignRowRefusalCancelsRememberedExpiry() {
+	cur := s.sessionIn(session.StateBusy)
+	s.spawn(cur.ID)
+	s.eng.trackExpiry(cur, session.EndResult{}, true)
+	s.eng.store = expiryRowStore{
+		Store: s.store,
+		id:    cur.ID,
+		edit: func(row session.Session) session.Session {
+			row.Pool = "another-pool"
+			return row
+		},
+	}
+	_, err := s.eng.Sweep(s.T().Context())
+	s.Require().ErrorIs(err, ErrForeignPool)
+	s.NotContains(s.eng.expiries, cur.ID)
+	s.Zero(s.reclaimCalls())
+	s.NotEmpty(s.fake.Snapshot())
+}

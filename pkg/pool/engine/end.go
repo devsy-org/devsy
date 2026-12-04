@@ -92,7 +92,11 @@ func (e *Engine) endResultLocked(
 	if err != nil {
 		return session.Session{}, err
 	}
-	return e.store.Transition(id, cur.State, to, string(reason))
+	next, err := e.store.Transition(id, cur.State, to, string(reason))
+	if err == nil {
+		e.dropUnstartedExpiry(next)
+	}
+	return next, err
 }
 
 // recordEnd writes session.end for a live session. A failed session already

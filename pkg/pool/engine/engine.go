@@ -155,12 +155,23 @@ func New(cfg Config) (*Engine, error) {
 func (e *Engine) load(id string) (session.Session, error) {
 	cur, err := e.store.Load(id)
 	if err != nil {
+		if errors.Is(err, ErrForeignPool) {
+			delete(e.expiries, id)
+		}
 		return session.Session{}, err
 	}
-	if cur.Pool != e.pool {
-		return session.Session{}, ErrForeignPool
+	if err := e.checkSessionPool(id, cur.Pool); err != nil {
+		return session.Session{}, err
 	}
 	return cur, nil
+}
+
+func (e *Engine) checkSessionPool(id, pool string) error {
+	if pool != e.pool {
+		delete(e.expiries, id)
+		return ErrForeignPool
+	}
+	return nil
 }
 
 func (e *Engine) audit(typ, id string, data map[string]any) error {

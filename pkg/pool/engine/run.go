@@ -496,8 +496,12 @@ func reclaimWithoutBookkeeping(ctx context.Context, id string, remove resourceRe
 		return err
 	}
 	out, err := remove(ctx, id)
-	if out.result != resultDeleted {
-		return errors.Join(out.closeErr, err, ErrReclaimIncomplete)
+	return errors.Join(out.closeErr, err, incompleteReclaim(out))
+}
+
+func incompleteReclaim(out outcome) error {
+	if out.result == resultDeleted {
+		return nil
 	}
-	return out.closeErr
+	return ErrReclaimIncomplete
 }

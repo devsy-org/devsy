@@ -74,9 +74,11 @@ func (e *Engine) cleanupEndError(
 	switch {
 	case errors.Is(err, ErrForeignPool), errors.Is(err, ErrNotEndable):
 		return err
+	case e.needsExpiryReclaim(id):
+		return errors.Join(err, e.reclaimExpired(ctx, id, remove))
 	case errors.Is(err, ErrAuditFailed):
 		return errors.Join(err, reclaimWithoutBookkeeping(ctx, id, remove))
 	default:
-		return errors.Join(err, e.reclaimExpired(ctx, id, remove))
+		return err
 	}
 }

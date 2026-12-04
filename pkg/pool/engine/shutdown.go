@@ -28,12 +28,12 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 	}
 	sessions, err := e.store.List()
 	if err != nil {
-		return errors.Join(err, e.retryExpired(ctx, nil, e.tryRemoveResources))
+		return errors.Join(err, e.retryShutdownExpiries(ctx))
 	}
 	var endErr error
 	for {
 		waiting, err := e.shutdownSessions(ctx, sessions, retryDelay)
-		endErr = errors.Join(endErr, err, e.retryExpired(ctx, nil, e.tryRemoveResources))
+		endErr = errors.Join(endErr, err, e.retryShutdownExpiries(ctx))
 		if len(waiting) == 0 {
 			break
 		}
@@ -43,6 +43,11 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 		sessions = waiting
 	}
 	return errors.Join(endErr, ctx.Err())
+}
+
+func (e *Engine) retryShutdownExpiries(ctx context.Context) error {
+	_, err := e.retryExpired(ctx, expiryPass{remove: e.tryRemoveResources})
+	return err
 }
 
 func (e *Engine) shutdownSessions(
@@ -67,14 +72,17 @@ func (e *Engine) shutdownSessions(
 		endErr = errors.Join(endErr, err)
 	}
 	for _, id := range failedEnds {
-		endErr = errors.Join(endErr, reclaimWithoutBookkeeping(ctx, id, e.tryRemoveResources))
+		endErr = errors.Join(
+			endErr,
+			e.cleanupEndError(ctx, id, ErrAuditFailed, e.tryRemoveResources),
+		)
 	}
 	return waiting, errors.Join(endErr, e.reclaimShutdown(ctx, pending, retryDelay))
 }
 
 func (e *Engine) recordShutdown(s session.Session) (session.Session, error) {
-	if s.Pool != e.pool {
-		return session.Session{}, ErrForeignPool
+	if err := e.checkSessionPool(s.ID, s.Pool); err != nil {
+		return session.Session{}, err
 	}
 	s, err := e.load(s.ID)
 	if err != nil {

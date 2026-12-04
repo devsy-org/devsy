@@ -23,9 +23,11 @@ const sweepErrorDelay = 5 * time.Second
 // retry time, or zero if none waits. Store failures back off bookkeeping,
 // while verified expired workspaces remain eligible for provider cleanup.
 func (e *Engine) Sweep(ctx context.Context) (next time.Time, err error) {
-	attempted := make(map[string]bool)
+	handled := make(map[string]bool)
 	defer func() {
-		err = errors.Join(err, e.retrySweepExpiries(ctx, attempted))
+		wake, retryErr := e.retrySweepExpiries(ctx, handled)
+		next = earliest(next, wake)
+		err = errors.Join(err, retryErr)
 	}()
 	defer recoverRunPanic(&err)
 	sessions, err := e.store.List()
@@ -33,23 +35,28 @@ func (e *Engine) Sweep(ctx context.Context) (next time.Time, err error) {
 		return time.Time{}, err
 	}
 	e.expireSweepRetries()
+	return e.sweepRows(ctx, sessions, handled)
+}
+
+func (e *Engine) sweepRows(
+	ctx context.Context, sessions []session.Session, handled map[string]bool,
+) (time.Time, error) {
 	remove := func(ctx context.Context, id string) (outcome, error) {
-		attempted[id] = true
+		handled[id] = true
 		return e.sweepRemoveResources(ctx, id)
 	}
+	var next time.Time
 	var failures []error
 	for _, s := range sessions {
 		if ctx.Err() != nil {
 			break
 		}
-		if s.State == session.StateDeleted {
-			e.forgetDeletedExpiry(s)
-			continue
-		}
 		wake, err := e.sweepSession(ctx, s, remove)
 		next = earliest(next, wake)
 		if err != nil {
 			failures = append(failures, err)
+		} else if !wake.IsZero() {
+			handled[s.ID] = true
 		}
 	}
 	return next, errors.Join(append(failures, ctx.Err())...)
@@ -67,12 +74,16 @@ func (e *Engine) expireSweepRetries() {
 func (e *Engine) sweepSession(
 	ctx context.Context, s session.Session, remove resourceRemover,
 ) (time.Time, error) {
-	if !reclaimPending(s.State) && !endable(s.State) {
-		return time.Time{}, nil
-	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if ctx.Err() != nil || e.stopping || e.sweeping != nil || e.runOwners[s.ID] {
+	if err := e.checkSessionPool(s.ID, s.Pool); err != nil {
+		return time.Time{}, err
+	}
+	if s.State == session.StateDeleted {
+		e.forgetDeletedExpiry(s)
+		return time.Time{}, nil
+	}
+	if !e.canSweep(ctx, s) {
 		return time.Time{}, nil
 	}
 	if retry := e.sweepRetries[s.ID]; retry.After(e.now()) {
@@ -81,6 +92,11 @@ func (e *Engine) sweepSession(
 	cur, wake, err := e.sweepLocked(ctx, s.ID, remove)
 	retry, err := e.sweepResult(ctx, s.ID, cur, err)
 	return earliest(wake, retry), err
+}
+
+func (e *Engine) canSweep(ctx context.Context, s session.Session) bool {
+	return (reclaimPending(s.State) || endable(s.State)) &&
+		ctx.Err() == nil && !e.isStopping() && e.sweeping == nil && !e.runOwners[s.ID]
 }
 
 func (e *Engine) sweepResult(
@@ -142,14 +158,19 @@ func (e *Engine) sweepEnd(
 	return e.reclaimOnce(ctx, ended, remove)
 }
 
-func (e *Engine) retrySweepExpiries(ctx context.Context, attempted map[string]bool) (err error) {
+func (e *Engine) retrySweepExpiries(
+	ctx context.Context, handled map[string]bool,
+) (_ time.Time, err error) {
 	defer recoverRunPanic(&err)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.isStopping() || e.sweeping != nil {
-		return nil
+		return time.Time{}, nil
 	}
-	return e.retryExpired(ctx, attempted, e.sweepRemoveResources)
+	return e.retryExpired(
+		ctx,
+		expiryPass{handled: handled, remove: e.sweepRemoveResources, sweep: true},
+	)
 }
 
 func (e *Engine) sweeps(id string) bool {

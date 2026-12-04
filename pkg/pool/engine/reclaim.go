@@ -138,6 +138,7 @@ func (e *Engine) attemptReclaimWith(
 		return session.Session{}, nil, errors.Join(err, e.reclaimExpired(ctx, cur.ID, remove))
 	}
 	cur = counted
+	e.trackExpiry(cur, session.EndResult{}, false)
 	out, removeErr := remove(ctx, cur.ID)
 	if err := ctx.Err(); err != nil {
 		return cur, out.closeErr, err
@@ -226,12 +227,18 @@ func kindsOf(resources []provider.Resource) []string {
 }
 
 func (e *Engine) settle(cur session.Session, out outcome) (session.Session, error) {
-	orphaned := isOrphaned(cur, out)
-	data := reclaimData(cur, out, orphaned)
-	if err := e.audit(envelope.AuditSessionReclaim, cur.ID, data); err != nil {
+	if err := e.auditReclaim(cur, out); err != nil {
 		return cur, err
 	}
-	return e.advance(cur, out, orphaned)
+	return e.advance(cur, out, isOrphaned(cur, out))
+}
+
+func (e *Engine) auditReclaim(cur session.Session, out outcome) error {
+	return e.audit(
+		envelope.AuditSessionReclaim,
+		cur.ID,
+		reclaimData(cur, out, isOrphaned(cur, out)),
+	)
 }
 
 func isOrphaned(s session.Session, out outcome) bool {
