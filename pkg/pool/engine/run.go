@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"time"
 
@@ -216,7 +217,10 @@ func (e *Engine) startRunLocked(
 ) (start runStart, err error) {
 	defer recoverRunPanic(&err)
 	observe := opts.observe
-	e.discardRemovedBeforeAdmit()
+	keyHash := sha256.Sum256([]byte(key))
+	if err := e.discardRemovedBeforeAdmit(keyHash); err != nil {
+		return runStart{}, err
+	}
 	adm, err := e.store.Admit(key)
 	if err != nil {
 		return runStart{}, err
@@ -248,6 +252,7 @@ func (e *Engine) startRunLocked(
 		return start, err
 	}
 	e.openChannels[cur.ID] = ch
+	defer e.bindExpiryKey(cur.ID, keyHash)
 	start.admission.Session, err = e.startWorkspaceWithin(ctx, cur, ch, opts)
 	return start, err
 }
@@ -299,7 +304,7 @@ func (e *Engine) requireFirstInQueue(admitted session.Session) error {
 		return err
 	}
 	if len(e.expiries) >= e.runtimeLimit {
-		e.discardMissingExpiries(all, false)
+		e.discardMissingExpiries(all, nil)
 	}
 	for _, s := range all {
 		if s.State == session.StateQueued && s.Seq < admitted.Seq {

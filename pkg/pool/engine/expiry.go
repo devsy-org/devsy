@@ -9,6 +9,7 @@ import (
 
 // Keep verified expiry independent of store access and recorded job outcomes.
 type sessionExpiry struct {
+	keyHash  [32]byte // Do not retain the caller's raw key after Run returns.
 	deadline time.Time
 	outcome  session.EndResult
 	expired  bool
@@ -79,24 +80,34 @@ func (e *Engine) forgetDeletedExpiry(cur session.Session) {
 	}
 }
 
-func (e *Engine) discardRemovedBeforeAdmit() {
+func (e *Engine) bindExpiryKey(id string, keyHash [32]byte) {
+	if expiry, ok := e.expiries[id]; ok {
+		expiry.keyHash = keyHash
+		e.expiries[id] = expiry
+	}
+}
+
+func (e *Engine) discardRemovedBeforeAdmit(keyHash [32]byte) error {
 	// Admit can recreate an absent row with the same ID.
 	for id, expiry := range e.expiries {
-		if !expiry.removed || !e.expiryUnclaimed(id) {
+		if expiry.keyHash != keyHash || !expiry.removed || !e.expiryUnclaimed(id) {
 			continue
 		}
-		if rows, err := e.store.List(); err == nil {
-			e.discardMissingExpiries(rows, true)
+		rows, err := e.store.List()
+		if err != nil {
+			return err
 		}
-		return
+		e.discardMissingExpiries(rows, &keyHash)
+		break
 	}
+	return nil
 }
 
 func (e *Engine) expiryUnclaimed(id string) bool {
 	return !e.runOwners[id] && !e.sweeps(id)
 }
 
-func (e *Engine) discardMissingExpiries(rows []session.Session, removedOnly bool) {
+func (e *Engine) discardMissingExpiries(rows []session.Session, keyHash *[32]byte) {
 	listed := make(map[string]bool, len(e.expiries))
 	for _, row := range rows {
 		if _, ok := e.expiries[row.ID]; ok {
@@ -104,6 +115,7 @@ func (e *Engine) discardMissingExpiries(rows []session.Session, removedOnly bool
 		}
 	}
 	maps.DeleteFunc(e.expiries, func(id string, expiry sessionExpiry) bool {
-		return !listed[id] && e.expiryUnclaimed(id) && (!removedOnly || expiry.removed)
+		return !listed[id] && e.expiryUnclaimed(id) &&
+			(keyHash == nil || (expiry.removed && expiry.keyHash == *keyHash))
 	})
 }

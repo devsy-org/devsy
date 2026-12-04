@@ -129,25 +129,90 @@ func (s *EngineSuite) TestRunReusesSameKeyAfterConfirmedRemovalAndRowLoss() {
 func (s *EngineSuite) TestPreAdmissionTicketRetirementRequiresProofAndFreshAbsence() {
 	const claimed = "claimed"
 	e := s.eng
+	keyHash := [32]byte{1}
 	listed := s.sessionIn(session.StateQueued).ID
 	for _, id := range []string{listed, "removed", "owned", claimed} {
-		e.expiries[id] = sessionExpiry{removed: true}
+		e.expiries[id] = sessionExpiry{removed: true, keyHash: keyHash}
 	}
-	e.expiries["unconfirmed"] = sessionExpiry{}
+	e.expiries["unconfirmed"] = sessionExpiry{keyHash: keyHash}
+	e.expiries["different"] = sessionExpiry{removed: true}
 	e.runOwners["owned"] = true
 	e.sweeping = &sweepAttempt{id: claimed}
 
 	e.store = expiryListOutage{s.store}
-	e.discardRemovedBeforeAdmit()
-	s.Len(e.expiries, 5)
+	s.ErrorIs(e.discardRemovedBeforeAdmit(keyHash), errBoom)
+	s.Len(e.expiries, 6)
 
 	e.store = s.store
-	e.discardRemovedBeforeAdmit()
+	s.Require().NoError(e.discardRemovedBeforeAdmit(keyHash))
 	s.NotContains(e.expiries, "removed")
-	for _, id := range []string{listed, "owned", claimed, "unconfirmed"} {
+	for _, id := range []string{listed, "owned", claimed, "unconfirmed", "different"} {
 		s.Contains(e.expiries, id)
 	}
 	s.Zero(s.reclaimCalls())
+}
+
+type absentInventoryOutage struct {
+	Store
+	failed int
+}
+
+func (s *absentInventoryOutage) List() ([]session.Session, error) {
+	rows, err := s.Store.List()
+	if err == nil && len(rows) == 0 && s.failed == 0 {
+		s.failed++
+		return nil, errBoom
+	}
+	return rows, err
+}
+
+func (s *EngineSuite) removeConfirmedRunRow() (runFixture, string) {
+	s.T().Helper()
+	s.setupWithLimits(session.Limits{MaxConcurrent: 1, MaxQueued: 1})
+	f := s.setupRun()
+	f.eng.store = &ttlWriteStore{Store: s.store, blocked: writeDeleted}
+	first, err := f.eng.RunWithResult(s.T().Context(), runKey, completedRunJob)
+	s.Require().ErrorIs(err, errBoom)
+	id := first.Session.ID
+	s.Require().True(f.eng.expiries[id].removed)
+	s.Require().Empty(f.provider.Snapshot())
+	s.Require().NoError(os.Remove(filepath.Join(s.sessionsDir, id+".json")))
+	return f, id
+}
+
+func (s *EngineSuite) TestSameKeyInventoryFailureLeavesNoReplayRow() {
+	f, id := s.removeConfirmedRunRow()
+	f.eng.store = &absentInventoryOutage{Store: s.store}
+	ctx := s.T().Context()
+	first, err := f.eng.RunWithResult(ctx, runKey, unexpectedRunJob)
+	s.ErrorIs(err, errBoom)
+	s.Zero(first)
+	rows, err := s.store.List()
+	s.Require().NoError(err)
+	s.Empty(rows)
+
+	ran := false
+	job := func(ctx context.Context, id string) (JobResult, error) {
+		ran = true
+		return completedRunJob(ctx, id)
+	}
+	retry, err := f.eng.RunWithResult(ctx, runKey, job)
+	s.NoError(err)
+	s.True(ran)
+	s.True(retry.Existing)
+	s.Equal(id, retry.Session.ID)
+	s.Empty(f.provider.Snapshot())
+}
+
+func (s *EngineSuite) TestOtherKeyDoesNotListBeforeAdmit() {
+	f, id := s.removeConfirmedRunRow()
+	outage := &absentInventoryOutage{Store: s.store}
+	f.eng.store = outage
+	next, err := f.eng.RunWithResult(s.T().Context(), "other-key", completedRunJob)
+	s.Require().NoError(err)
+	s.Zero(outage.failed)
+	s.NotEqual(id, next.Session.ID)
+	s.Equal(session.StateDeleted, next.Session.State)
 }
 
 func (s *EngineSuite) TestShutdownRetriesExpiryAfterSuccessfulList() {
