@@ -68,13 +68,11 @@ func (s *ImageRunSuite) TestResolvedIntentAndOwnership() {
 			},
 		},
 		ParsedConfig: &config.DevContainerConfig{
-			DevContainerConfigBase: config.DevContainerConfigBase{
-				HostRequirements: &config.HostRequirements{
-					CPUs:    2,
-					Memory:  "2gb",
-					Storage: "10gb",
-					GPU:     &config.GPURequirement{Value: "optional"},
-				},
+			HostRequirements: &config.HostRequirements{
+				CPUs:    2,
+				Memory:  "2gb",
+				Storage: "10gb",
+				GPU:     &config.GPURequirement{Value: "optional"},
 			},
 		},
 	}
@@ -187,9 +185,7 @@ func (s *ImageRunSuite) TestInvalidIntentRejectedWithoutLaunchingRuntime() {
 				WorkspaceID: fixtureWorkspace,
 				Options:     &driver.RunOptions{Image: imageRunImage},
 				ParsedConfig: &config.DevContainerConfig{
-					DevContainerConfigBase: config.DevContainerConfigBase{
-						HostRequirements: &config.HostRequirements{},
-					},
+					HostRequirements: &config.HostRequirements{},
 				},
 			}
 			tc.mutate(p)
