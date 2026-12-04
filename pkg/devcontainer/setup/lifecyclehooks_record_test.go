@@ -299,12 +299,10 @@ func hooksResult(t *testing.T, dir string) *config.Result {
 
 	return &config.Result{
 		MergedConfig: &config.MergedDevContainerConfig{
-			DevContainerConfigBase: config.DevContainerConfigBase{RemoteUser: u.Username},
-			UpdatedConfigProperties: config.UpdatedConfigProperties{
-				OnCreateCommands:   cmd("echo created"),
-				PostCreateCommands: cmd("echo later"),
-				PostStartCommands:  cmd("echo started"),
-			},
+			RemoteUser:         u.Username,
+			OnCreateCommands:   cmd("echo created"),
+			PostCreateCommands: cmd("echo later"),
+			PostStartCommands:  cmd("echo started"),
 		},
 		ContainerDetails:    &config.ContainerDetails{State: config.ContainerDetailsState{}},
 		SubstitutionContext: &config.SubstitutionContext{ContainerWorkspaceFolder: dir},
