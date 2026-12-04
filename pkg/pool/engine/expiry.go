@@ -79,17 +79,31 @@ func (e *Engine) forgetDeletedExpiry(cur session.Session) {
 	}
 }
 
-func (e *Engine) discardMissingExpiries(rows []session.Session) {
-	if len(e.expiries) < e.runtimeLimit {
+func (e *Engine) discardRemovedBeforeAdmit() {
+	// Admit can recreate an absent row with the same ID.
+	for id, expiry := range e.expiries {
+		if !expiry.removed || !e.expiryUnclaimed(id) {
+			continue
+		}
+		if rows, err := e.store.List(); err == nil {
+			e.discardMissingExpiries(rows, true)
+		}
 		return
 	}
+}
+
+func (e *Engine) expiryUnclaimed(id string) bool {
+	return !e.runOwners[id] && !e.sweeps(id)
+}
+
+func (e *Engine) discardMissingExpiries(rows []session.Session, removedOnly bool) {
 	listed := make(map[string]bool, len(e.expiries))
 	for _, row := range rows {
 		if _, ok := e.expiries[row.ID]; ok {
 			listed[row.ID] = true
 		}
 	}
-	maps.DeleteFunc(e.expiries, func(id string, _ sessionExpiry) bool {
-		return !listed[id] && !e.runOwners[id] && !e.sweeps(id)
+	maps.DeleteFunc(e.expiries, func(id string, expiry sessionExpiry) bool {
+		return !listed[id] && e.expiryUnclaimed(id) && (!removedOnly || expiry.removed)
 	})
 }

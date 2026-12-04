@@ -216,6 +216,7 @@ func (e *Engine) startRunLocked(
 ) (start runStart, err error) {
 	defer recoverRunPanic(&err)
 	observe := opts.observe
+	e.discardRemovedBeforeAdmit()
 	adm, err := e.store.Admit(key)
 	if err != nil {
 		return runStart{}, err
@@ -297,7 +298,9 @@ func (e *Engine) requireFirstInQueue(admitted session.Session) error {
 	if err != nil {
 		return err
 	}
-	e.discardMissingExpiries(all)
+	if len(e.expiries) >= e.runtimeLimit {
+		e.discardMissingExpiries(all, false)
+	}
 	for _, s := range all {
 		if s.State == session.StateQueued && s.Seq < admitted.Seq {
 			return session.ErrPoolFull

@@ -7,6 +7,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -87,6 +89,65 @@ func (s *EngineSuite) TestRuntimeTicketBlocksNewSpawnAfterDeletedStatePublishesW
 	s.Empty(f.eng.expiries)
 	_, err = f.eng.RunWithResult(ctx, "after-confirmation", completedRunJob)
 	s.Require().NoError(err)
+}
+
+func (s *EngineSuite) TestRunReusesSameKeyAfterConfirmedRemovalAndRowLoss() {
+	s.setupWithLimits(session.Limits{MaxConcurrent: 1, MaxQueued: 1})
+	f := s.setupRun()
+	store := &ttlWriteStore{Store: s.store, blocked: writeDeleted}
+	f.eng.store = store
+	ctx := s.T().Context()
+
+	first, err := f.eng.RunWithResult(ctx, runKey, completedRunJob)
+	s.Require().ErrorIs(err, errBoom)
+	id := first.Session.ID
+	s.Require().Equal(session.StateReclaiming, s.load(id).State)
+	s.Require().True(f.eng.expiries[id].removed)
+	s.Require().Equal(1, s.reclaimCalls())
+	s.Require().Empty(f.provider.Snapshot())
+	s.Require().NoError(os.Remove(filepath.Join(s.sessionsDir, id+".json")))
+	store.blocked = ""
+
+	ran := false
+	retry, err := f.eng.RunWithResult(
+		ctx,
+		runKey,
+		func(ctx context.Context, id string) (JobResult, error) {
+			ran = true
+			return completedRunJob(ctx, id)
+		},
+	)
+	s.Require().NoError(err)
+	s.True(ran)
+	s.True(retry.Existing)
+	s.Equal(id, retry.Session.ID)
+	s.Equal(session.StateDeleted, retry.Session.State)
+	s.Equal(2, s.reclaimCalls())
+	s.Empty(f.provider.Snapshot())
+}
+
+func (s *EngineSuite) TestPreAdmissionTicketRetirementRequiresProofAndFreshAbsence() {
+	const claimed = "claimed"
+	e := s.eng
+	listed := s.sessionIn(session.StateQueued).ID
+	for _, id := range []string{listed, "removed", "owned", claimed} {
+		e.expiries[id] = sessionExpiry{removed: true}
+	}
+	e.expiries["unconfirmed"] = sessionExpiry{}
+	e.runOwners["owned"] = true
+	e.sweeping = &sweepAttempt{id: claimed}
+
+	e.store = expiryListOutage{s.store}
+	e.discardRemovedBeforeAdmit()
+	s.Len(e.expiries, 5)
+
+	e.store = s.store
+	e.discardRemovedBeforeAdmit()
+	s.NotContains(e.expiries, "removed")
+	for _, id := range []string{listed, "owned", claimed, "unconfirmed"} {
+		s.Contains(e.expiries, id)
+	}
+	s.Zero(s.reclaimCalls())
 }
 
 func (s *EngineSuite) TestShutdownRetriesExpiryAfterSuccessfulList() {
