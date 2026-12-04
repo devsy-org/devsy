@@ -123,7 +123,7 @@ func (e *Engine) reclaimShutdown(
 		if round > 0 && !waitForRetry(ctx, delay) {
 			break
 		}
-		retry, err := e.shutdownRound(ctx, pending, rounds-round)
+		retry, err := e.shutdownRound(ctx, pending)
 		pending = retry
 		reclaimErr = errors.Join(reclaimErr, err)
 	}
@@ -134,7 +134,7 @@ func (e *Engine) reclaimShutdown(
 }
 
 func (e *Engine) shutdownRound(
-	ctx context.Context, pending []shutdownItem, rounds int,
+	ctx context.Context, pending []shutdownItem,
 ) ([]shutdownItem, error) {
 	deadline, _ := ctx.Deadline()
 	retry := pending[:0]
@@ -143,8 +143,7 @@ func (e *Engine) shutdownRound(
 		if ctx.Err() != nil {
 			return append(retry, pending[i:]...), errs
 		}
-		slots := rounds*len(pending) - i
-		budget := time.Until(deadline) / time.Duration(slots)
+		budget := time.Until(deadline) / time.Duration(len(pending)-i)
 		err := e.shutdownAttempt(ctx, item, budget)
 		if errors.Is(err, ErrReclaimIncomplete) {
 			retry = append(retry, item)

@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -28,7 +29,7 @@ func (s *EngineSuite) TestShutdownRecordsEveryEndBeforeReclaimDeadline() {
 		}
 	})
 	s.ErrorIs(s.eng.Shutdown(ctx), context.DeadlineExceeded)
-	s.Equal(6, s.reclaimCalls())
+	s.Equal(2, s.reclaimCalls())
 	for _, id := range ids {
 		s.Equal(session.StateReclaiming, s.load(id).State)
 	}
@@ -74,10 +75,73 @@ func (s *EngineSuite) TestShutdownTimesOutSlowIDWithoutStarvingNextID() {
 		defer cancel()
 		require.ErrorIs(t, s.eng.Shutdown(ctx), ErrReclaimIncomplete)
 	})
-	s.Equal(time.Second/6, firstBudget)
-	s.Equal([]string{slow, fast, slow, slow}, calls)
+	s.Equal(time.Second/2, firstBudget)
+	s.Equal([]string{slow, fast, slow}, calls)
 	s.Equal(session.StateReclaiming, s.load(slow).State)
 	s.Equal(session.StateDeleted, s.load(fast).State)
+}
+
+func (s *EngineSuite) TestShutdownAllowsOneWorkspaceToUseItsFullBudget() {
+	id := s.sessionIn(session.StateBusy).ID
+	s.spawn(id)
+	synctest.Test(s.T(), func(t *testing.T) {
+		s.fake.SetHook(func(ctx context.Context, call providertest.Call) {
+			if call.Method == providertest.MethodReclaim {
+				waitForReclaimDelay(ctx, 12*time.Second)
+			}
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		require.NoError(t, s.eng.Shutdown(ctx))
+	})
+	s.Equal(1, s.reclaimCalls())
+	s.Equal(session.StateDeleted, s.load(id).State)
+	s.Empty(s.fake.Snapshot())
+}
+
+func (s *EngineSuite) TestShutdownPassesUnusedTimeToRemainingWorkspaces() {
+	s.setupWithLimits(session.Limits{MaxConcurrent: 3, MaxQueued: 3})
+	ids := make([]string, 0, 3)
+	for range 3 {
+		id := s.sessionIn(session.StateBusy).ID
+		s.spawn(id)
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	delays := map[string]time.Duration{
+		ids[0]: 4 * time.Second,
+		ids[1]: 10 * time.Second,
+		ids[2]: 12 * time.Second,
+	}
+	var calls []string
+	var budgets []time.Duration
+	synctest.Test(s.T(), func(t *testing.T) {
+		s.fake.SetHook(func(ctx context.Context, call providertest.Call) {
+			if call.Method == providertest.MethodReclaim {
+				deadline, ok := ctx.Deadline()
+				require.True(t, ok)
+				calls = append(calls, call.Session)
+				budgets = append(budgets, time.Until(deadline))
+				waitForReclaimDelay(ctx, delays[call.Session])
+			}
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		require.NoError(t, s.eng.Shutdown(ctx))
+	})
+	s.Equal(ids, calls)
+	s.Equal([]time.Duration{10 * time.Second, 13 * time.Second, 16 * time.Second}, budgets)
+	for _, id := range ids {
+		s.Equal(session.StateDeleted, s.load(id).State)
+	}
+	s.Empty(s.fake.Snapshot())
+}
+
+func waitForReclaimDelay(ctx context.Context, delay time.Duration) {
+	select {
+	case <-time.After(delay):
+	case <-ctx.Done():
+	}
 }
 
 func (s *EngineSuite) assertInterruptedEnds(ids []string) {
