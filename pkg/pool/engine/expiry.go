@@ -83,6 +83,9 @@ func (e *Engine) reclaimExpiryAttempt(
 	remove resourceRemover,
 ) error {
 	out, err := remove(ctx, cur.ID)
+	if out.result == resultDeleted {
+		delete(e.expiries, cur.ID)
+	}
 	if ctx.Err() != nil {
 		return errors.Join(ctx.Err(), out.closeErr, err)
 	}
@@ -121,13 +124,26 @@ func (e *Engine) retryExpired(ctx context.Context, pass expiryPass) (time.Time, 
 		if ctx.Err() != nil || (pass.sweep && e.isStopping()) {
 			break
 		}
-		if !pass.handled[id] && !e.runOwners[id] && !e.sweeps(id) {
-			wake, retryErr := e.retryOneExpiry(ctx, id, pass)
-			next = earliest(next, wake)
-			err = errors.Join(err, retryErr)
+		if !e.cacheExpiryCandidate(id, pass.handled) {
+			continue
 		}
+		// A provider attempt releases e.mu, so each candidate needs a fresh list.
+		rows, listErr := e.store.List()
+		if listErr != nil {
+			return next, errors.Join(err, listErr)
+		}
+		if slices.ContainsFunc(rows, func(row session.Session) bool { return row.ID == id }) {
+			continue
+		}
+		wake, retryErr := e.retryOneExpiry(ctx, id, pass)
+		next = earliest(next, wake)
+		err = errors.Join(err, retryErr)
 	}
 	return next, errors.Join(err, ctx.Err())
+}
+
+func (e *Engine) cacheExpiryCandidate(id string, handled map[string]bool) bool {
+	return !handled[id] && !e.runOwners[id] && !e.sweeps(id) && e.needsExpiryReclaim(id)
 }
 
 func (e *Engine) retryOneExpiry(
@@ -135,9 +151,6 @@ func (e *Engine) retryOneExpiry(
 	id string,
 	pass expiryPass,
 ) (time.Time, error) {
-	if !e.needsExpiryReclaim(id) {
-		return time.Time{}, nil
-	}
 	if wake := e.expiries[id].retry.wake(e.now()); pass.sweep && !wake.IsZero() {
 		return wake, nil
 	}

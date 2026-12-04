@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/pool/audit"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
 	"github.com/devsy-org/devsy/pkg/pool/session"
@@ -32,25 +33,29 @@ func (s *EngineSuite) TestShutdownMatchesMainRemovalCounts() {
 			observe := func(id string) { calls = append(calls, id) }
 			result := s.runTimedShutdown(ids, tc.seconds, observe)
 			s.T().Logf("deleted rows=%d, removed workspaces=%d", result.deleted, result.removed)
-			s.GreaterOrEqual(result.deleted, tc.main.deleted)
-			s.GreaterOrEqual(result.removed, tc.main.removed)
+			s.Equal(tc.main, result)
 			if tc.seconds[0] < 0 {
-				s.Equal(tc.main, result)
 				s.Equal(ids[:1], calls, "main's first call consumes all grace")
 			}
 		})
 	}
 }
 
-func (s *EngineSuite) TestShutdownSettlesNeverStartedRowBeforeProvider() {
+func (s *EngineSuite) TestShutdownSettlesLaterNeverStartedRowAfterProvider() {
 	seconds := []int{16, 0}
 	ids := s.shutdownParityRows(seconds)
+	s.eng.auditor = auditFunc(func(ev audit.Event) error {
+		if ev.Session == ids[1] && ev.Type == eventReclaim {
+			time.Sleep(31 * time.Second)
+		}
+		return s.spy.Write(ev)
+	})
 	var calls []string
 	result := s.runTimedShutdown(ids, seconds, func(id string) {
 		calls = append(calls, id)
 		row, err := s.store.Load(ids[1])
 		s.NoError(err)
-		s.Equal(session.StateDeleted, row.State)
+		s.Equal(session.StateReclaiming, row.State)
 	})
 	s.Equal(ids[:1], calls)
 	s.Equal(shutdownParityResult{deleted: 2, removed: 1}, result)

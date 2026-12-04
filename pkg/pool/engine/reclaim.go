@@ -120,12 +120,6 @@ func reclaimPending(state session.State) bool {
 	return state == session.StateReclaiming || state == session.StateOrphaned
 }
 
-func (e *Engine) attemptReclaim(
-	ctx context.Context, cur session.Session,
-) (session.Session, error, error) {
-	return e.attemptReclaimWith(ctx, cur, e.tryRemoveResources)
-}
-
 func (e *Engine) attemptReclaimWith(
 	ctx context.Context, cur session.Session, remove resourceRemover,
 ) (session.Session, error, error) {

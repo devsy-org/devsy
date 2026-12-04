@@ -5,12 +5,32 @@ package engine
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/devsy-org/devsy-signals/envelope"
 	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
+
+func (s *EngineSuite) TestCacheOnlyExpiryReleasesConfirmedSlot() {
+	s.setupWithLimits(session.Limits{MaxConcurrent: 1, MaxQueued: 1})
+	cur := s.sessionIn(session.StateBusy)
+	s.spawnTracked(cur)
+	s.eng.trackExpiry(cur, session.EndResult{}, true)
+	s.Require().NoError(os.Remove(filepath.Join(s.sessionsDir, cur.ID+".json")))
+	_, err := s.eng.Sweep(s.T().Context())
+	s.Require().NoError(err)
+	s.Empty(s.fake.Snapshot())
+	s.NotContains(s.eng.expiries, cur.ID)
+	s.assertAuditedExpiryReclaims(cur.ID, resultDeleted)
+	adm, err := s.store.Admit("next")
+	s.Require().NoError(err)
+	next, err := s.eng.promoteRun(adm.Session)
+	s.Require().NoError(err)
+	s.Equal(session.StateSpawning, next.State)
+}
 
 func (s *EngineSuite) TestRejectedRunsDoNotRetainDurablyUnstartedExpiry() {
 	s.setupWithLimits(session.Limits{MaxConcurrent: 1, MaxQueued: 1})

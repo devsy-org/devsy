@@ -50,7 +50,7 @@ type shutdownItem struct {
 func (e *Engine) shutdownWork(
 	ctx context.Context, sessions []session.Session,
 ) ([]shutdownItem, error) {
-	items, err := e.listShutdownWork(ctx, sessions)
+	items, err := e.listShutdownWork(sessions)
 	pending := make([]shutdownItem, 0, len(items))
 	for _, row := range sessions {
 		item, ok := items[row.ID]
@@ -66,17 +66,12 @@ func (e *Engine) shutdownWork(
 	return pending, err
 }
 
-func (e *Engine) listShutdownWork(
-	ctx context.Context, sessions []session.Session,
-) (map[string]shutdownItem, error) {
+func (e *Engine) listShutdownWork(sessions []session.Session) (map[string]shutdownItem, error) {
 	var err error
 	items := make(map[string]shutdownItem)
 	for _, s := range sessions {
 		cur, endErr := e.recordShutdown(s)
 		switch {
-		case cur.ID != "" && e.noShutdownWorkspace(cur):
-			_, closeErr, reclaimErr := e.attemptReclaimWith(ctx, cur, e.settleNeverStarted)
-			endErr = errors.Join(endErr, closeErr, reclaimErr)
 		case cur.ID != "":
 			items[s.ID] = shutdownItem{row: cur}
 		case errors.Is(endErr, ErrAuditFailed) && !e.noShutdownWorkspace(s):
@@ -182,10 +177,13 @@ func (e *Engine) reclaimShutdownItem(ctx context.Context, item shutdownItem) err
 		return e.reclaimExpired(ctx, item.row.ID, e.tryRemoveResources)
 	case item.failedEnd:
 		return reclaimWithoutBookkeeping(ctx, item.row.ID, e.tryRemoveResources)
-	default:
-		_, closeErr, err := e.attemptReclaim(ctx, item.row)
-		return errors.Join(closeErr, err)
 	}
+	remove := e.tryRemoveResources
+	if e.noShutdownWorkspace(item.row) {
+		remove = e.settleNeverStarted
+	}
+	_, closeErr, err := e.attemptReclaimWith(ctx, item.row, remove)
+	return errors.Join(closeErr, err)
 }
 
 func waitForRetry(ctx context.Context, delay time.Duration) bool {
