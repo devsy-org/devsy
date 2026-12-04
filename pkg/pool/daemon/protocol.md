@@ -17,6 +17,9 @@ A run allows four followers, including pending `end` requests, with at most
 `pool_full` without cancelling the owner's job.
 A session left in `reclaiming` still counts against capacity until cleanup succeeds.
 The daemon retries due reclaims while serving.
+The session TTL starts at admission and includes time spent queued or spawning.
+When it expires, the daemon cancels the run and records `ttl`. An unowned
+session in `ready` or `idle` can end sooner with reason `idle`.
 If the end transition fails after the outcome is recorded, replay still returns
 that outcome. A sweep finishes ending the session once the run owner is gone.
 
@@ -25,7 +28,7 @@ that outcome. A sweep finishes ending the session once the run owner is gone.
 | `accepted` | Session ID, request ID, state at acceptance, and whether the key already exists. |
 | `state` | Session ID and current state. |
 | `stdout`, `stderr` | Base64-encoded output tails emitted after execution. |
-| `exit` | Terminal. Session ID, code, duration, end reason, and audit path. Timeout is 124 and interruption is 130. |
+| `exit` | Terminal. Session ID, code, duration, end reason, and audit path. Job timeout is 124, interruption is 130, and session TTL expiry is 1. |
 | `error` | Terminal. `code` and `message`; see below. |
 | `list` | At most 1000 records. Active sessions come first, then newest first within each group. `truncated: true` means some records were omitted. |
 | `status`, `pong` | A session record with current state, or a ping acknowledgement. |

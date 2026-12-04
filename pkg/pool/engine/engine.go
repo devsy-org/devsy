@@ -93,6 +93,8 @@ type Config struct {
 	// Production callers must use RunWithSpec with a specbuild.Built.
 	SpawnSpec    func(session.Session) provider.Spec
 	SpawnTimeout time.Duration
+	IdleTimeout  time.Duration
+	TTL          time.Duration
 	// Stopping hands canceled runs to Shutdown before they start their own cleanup.
 	Stopping func() bool
 }
@@ -114,6 +116,8 @@ type Engine struct {
 	sweepRetries  map[string]time.Time
 	spawnSpec     func(session.Session) provider.Spec
 	spawnTimeout  time.Duration
+	idleTimeout   time.Duration
+	ttl           time.Duration
 }
 
 // New checks cfg and returns an Engine.
@@ -135,6 +139,8 @@ func New(cfg Config) (*Engine, error) {
 		sweepRetries:  make(map[string]time.Time),
 		stopRequested: cfg.Stopping,
 		spawnTimeout:  cfg.SpawnTimeout,
+		idleTimeout:   cfg.IdleTimeout,
+		ttl:           cfg.TTL,
 	}, nil
 }
 

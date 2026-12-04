@@ -72,17 +72,19 @@ func (r engineRunner) prepareWithin(ctx context.Context, ref string) (specbuild.
 	return built, errors.Join(context.Cause(ctx), err)
 }
 
+var errJobTimeout = errors.New("pool job timeout expired")
+
 func (r engineRunner) exec(
 	ctx context.Context,
 	id string,
 	req request,
 ) (out provider.ExecResult, err error) {
-	job, cancel := context.WithTimeout(ctx, r.timeout)
+	job, cancel := context.WithTimeoutCause(ctx, r.timeout, errJobTimeout)
 	defer cancel()
 	exec := execRequest(req)
 	exec.UseContextDeadline = true
 	out, err = r.backend.Exec(job, r.pool, id, exec)
-	if ctx.Err() == nil && job.Err() == context.DeadlineExceeded {
+	if errors.Is(context.Cause(job), errJobTimeout) {
 		out.TimedOut, out.ExitCode, err = true, 0, nil
 	}
 	return out, err
@@ -234,7 +236,8 @@ func hasEnded(cur session.Session) bool {
 
 func recordedJob(cur session.Session) bool {
 	switch cur.EndReason {
-	case string(engine.EndCompleted), string(engine.EndJobTimeout), string(engine.EndInterrupted):
+	case string(engine.EndCompleted), string(engine.EndJobTimeout),
+		string(engine.EndInterrupted), string(engine.EndTTL):
 		return true
 	default:
 		return false
