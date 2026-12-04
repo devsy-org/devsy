@@ -354,10 +354,8 @@ func TestRunImageDevContainerAppliesHostRequirementsSizing(t *testing.T) {
 		WorkspaceID: wsID,
 		Options:     &driver.RunOptions{Image: "built-local:latest"},
 		ParsedConfig: &config.DevContainerConfig{
-			DevContainerConfigBase: config.DevContainerConfigBase{
-				HostRequirements: &config.HostRequirements{
-					CPUs: 4, Memory: "8gb", Storage: size32GB,
-				},
+			HostRequirements: &config.HostRequirements{
+				CPUs: 4, Memory: "8gb", Storage: size32GB,
 			},
 		},
 	})
