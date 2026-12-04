@@ -57,7 +57,7 @@ func TestSelectStrategy_PodmanRuntime_ForcesCLIBuild(t *testing.T) {
 	o := &buildOrchestrator{driver: d}
 
 	strategy := o.selectStrategy(provider.BuildOptions{
-		CLIOptions: provider.CLIOptions{ForceInternalBuildKit: true},
+		ForceInternalBuildKit: true,
 	})
 
 	assert.IsType(t, &dockerBuildxStrategy{}, strategy)
@@ -371,7 +371,7 @@ func TestBuildkitNewDockerClient_ForceInternalBuildKitNeverSwitchesToBuildx(t *t
 	}}}
 
 	strategy := o.selectStrategy(provider.BuildOptions{
-		CLIOptions: provider.CLIOptions{ForceInternalBuildKit: true},
+		ForceInternalBuildKit: true,
 	})
 
 	require.IsType(t, &buildkitStrategy{}, strategy)
@@ -532,7 +532,7 @@ func TestSelectStrategy_PodmanAndNerdctlUnchanged(t *testing.T) {
 			}}}
 
 			strategy := o.selectStrategy(provider.BuildOptions{
-				CLIOptions: provider.CLIOptions{ForceInternalBuildKit: true},
+				ForceInternalBuildKit: true,
 			})
 
 			assert.IsType(t, tt.want, strategy)

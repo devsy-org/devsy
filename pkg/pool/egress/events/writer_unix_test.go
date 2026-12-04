@@ -61,7 +61,7 @@ func TestShownAddressesPassTheAuditWriter(t *testing.T) {
 
 	for _, host := range []string{"a.example.com", "203.0.113.7", peerV6} {
 		rec.Denied(denial(host, 443, egress.NotAllowed))
-		rec.Allowed(egress.Allow{Target: egress.Target{Host: host, Port: 443}})
+		rec.Allowed(egress.Allow{Host: host, Port: 443})
 	}
 	require.NoError(t, rec.Flush())
 	require.Zero(t, rec.Stats().Failures)
@@ -81,7 +81,7 @@ func TestEventsPassTheAuditWriter(t *testing.T) {
 	} {
 		rec.Denied(denial(canary, 443, reason))
 	}
-	rec.Allowed(egress.Allow{Target: egress.Target{Host: canary, Port: 443}})
+	rec.Allowed(egress.Allow{Host: canary, Port: 443})
 	require.NoError(t, rec.Flush())
 	require.Zero(t, rec.Stats().Failures)
 
@@ -108,8 +108,8 @@ func TestPeerAndRuleIndexPassTheAuditWriter(t *testing.T) {
 		rec.Denied(d)
 	}
 	rec.Allowed(egress.Allow{
-		Target: egress.Target{Host: "a.example.com", Port: 443},
-		Rule:   egress.RuleAt(7),
+		Host: "a.example.com", Port: 443,
+		Rule: egress.RuleAt(7),
 	})
 	require.NoError(t, rec.Flush())
 	require.Zero(t, rec.Stats().Failures)
@@ -128,7 +128,7 @@ func TestAnEventTheRealWriterRefusesDoesNotBlockTheRest(t *testing.T) {
 	rec := newTestRecorder(t, writer, showAll)
 
 	rec.Denied(denial(keyShaped, 443, egress.NotAllowed))
-	rec.Allowed(egress.Allow{Target: egress.Target{Host: keyShaped, Port: 443}})
+	rec.Allowed(egress.Allow{Host: keyShaped, Port: 443})
 	rec.Denied(denial("a.example.com", 443, egress.NotAllowed))
 	require.Equal(t, 1, rec.Stats().Lost, "the first denial is given up at once")
 	require.NoError(t, rec.Flush())
