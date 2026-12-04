@@ -15,6 +15,7 @@ linters:
   enable:
     - cyclop
     - decorder
+    - depguard
     - dupl
     - errcheck
     - fatcontext
@@ -47,9 +48,48 @@ linters:
         linters:
           - forbidigo
           - gosec
+      # Nested names like cmd/internal do not define a top-level boundary.
+      - linters:
+          - depguard
+        text: "from list 'libraries':"
+        path-except: "^(pkg|internal)/"
+      - linters:
+          - depguard
+        text: "from list 'production':"
+        path-except: "^(cmd|pkg|internal)/"
   settings:
     cyclop:
       max-complexity: 8
+    depguard:
+      rules:
+        libraries:
+          files:
+            - "!$test"
+          deny:
+            - pkg: "github.com/devsy-org/devsy/cmd$"
+              desc: move shared logic out of cmd
+            - pkg: "github.com/devsy-org/devsy/cmd/"
+              desc: move shared logic out of cmd
+        production:
+          files:
+            - "!$test"
+          deny:
+            - pkg: "github.com/devsy-org/devsy/e2e$"
+              desc: keep e2e imports out of production code
+            - pkg: "github.com/devsy-org/devsy/e2e/"
+              desc: keep e2e imports out of production code
+            - pkg: "github.com/devsy-org/devsy/hack$"
+              desc: keep tooling imports out of production code
+            - pkg: "github.com/devsy-org/devsy/hack/"
+              desc: keep tooling imports out of production code
+        retired:
+          deny:
+            - pkg: "github.com/devsy-org/devsy/pkg/ssh/server/port$"
+              desc: use github.com/devsy-org/devsy/pkg/port
+            - pkg: "github.com/devsy-org/devsy/pkg/util$"
+              desc: import the package that owns the helper
+            - pkg: "github.com/devsy-org/devsy/pkg/util/"
+              desc: import the package that owns the helper
     revive:
       rules:
         - name: argument-limit
