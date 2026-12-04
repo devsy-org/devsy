@@ -91,6 +91,10 @@ linters:
               desc: import the package that owns the helper
             - pkg: "github.com/devsy-org/devsy/pkg/util/"
               desc: import the package that owns the helper
+    errorlint:
+      errorf: false
+      asserts: true
+      comparison: true
     dupl:
       threshold: 100
     nolintlint:
