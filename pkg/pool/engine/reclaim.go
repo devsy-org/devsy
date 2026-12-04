@@ -74,7 +74,7 @@ type resourceRemover func(context.Context, string) (outcome, error)
 // session becomes deleted once its resources are gone, even if channel Close
 // reports an error. The MaxFailures-th incomplete attempt makes a reclaiming
 // session orphaned. An incomplete attempt returns ErrReclaimIncomplete. An attempt
-// already in progress in Sweep also returns ErrReclaimIncomplete. An attempt
+// already in progress in Sweep or Run also returns ErrReclaimIncomplete. An attempt
 // that is not due returns ErrNotDue with the session as loaded, even when the
 // context is canceled. A context seen canceled before the attempt count is
 // stored changes nothing. One seen canceled after the provider calls keeps the
@@ -90,7 +90,7 @@ func (e *Engine) Reclaim(ctx context.Context, id string) (session.Session, error
 	if err != nil {
 		return cur, err
 	}
-	if e.sweeps(cur.ID) {
+	if e.sweeps(cur.ID) || e.runCleanups[cur.ID] {
 		return cur, ErrReclaimIncomplete
 	}
 	return e.reclaimDue(ctx, cur, e.tryRemoveResources)
@@ -151,6 +151,26 @@ func (e *Engine) attemptReclaimWith(
 func (e *Engine) tryRemoveResources(ctx context.Context, id string) (outcome, error) {
 	out, err := e.tryRemoveProviderResources(ctx, id)
 	return e.closeReclaimed(id, out), err
+}
+
+func (e *Engine) tryRemoveRunResources(ctx context.Context, id string) (outcome, error) {
+	if _, tracked := e.expiries[id]; !tracked || !e.runOwners[id] {
+		return e.tryRemoveResources(ctx, id)
+	}
+	out, err := e.runReclaimProvider(ctx, id)
+	return e.closeReclaimed(id, out), err
+}
+
+func (e *Engine) runReclaimProvider(ctx context.Context, id string) (outcome, error) {
+	// Shutdown can reclaim a run-owned workspace unless Run is already removing it.
+	e.runCleanups[id] = true
+	e.mu.Unlock()
+	defer func() {
+		e.mu.Lock()
+		delete(e.runCleanups, id)
+		e.notifyRunWorkDone()
+	}()
+	return e.tryRemoveProviderResources(ctx, id)
 }
 
 func (e *Engine) tryRemoveProviderResources(

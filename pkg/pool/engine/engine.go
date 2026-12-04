@@ -97,7 +97,7 @@ type Config struct {
 	SpawnTimeout time.Duration
 	IdleTimeout  time.Duration
 	TTL          time.Duration
-	// Stopping hands canceled runs to Shutdown before they start their own cleanup.
+	// Stopping hands canceled runs without an expired workspace to Shutdown.
 	Stopping func() bool
 }
 
@@ -114,8 +114,9 @@ type Engine struct {
 	channels      ChannelOpener
 	openChannels  map[string]SessionChannel
 	runOwners     map[string]bool
+	runCleanups   map[string]bool
 	startups      map[string]context.CancelFunc
-	startupDone   chan struct{}
+	runWorkDone   chan struct{}
 	expiries      map[string]sessionExpiry
 	queueExpiry   queueExpiry
 	runtimeLimit  int
@@ -144,6 +145,7 @@ func New(cfg Config) (*Engine, error) {
 		provider: cfg.Provider, now: cfg.Now, channels: cfg.Channels, spawnSpec: cfg.SpawnSpec,
 		openChannels:  make(map[string]SessionChannel),
 		runOwners:     make(map[string]bool),
+		runCleanups:   make(map[string]bool),
 		startups:      make(map[string]context.CancelFunc),
 		expiries:      make(map[string]sessionExpiry),
 		queueExpiry:   queueExpiry{marks: make(map[string]bool), limit: limits.MaxQueued},

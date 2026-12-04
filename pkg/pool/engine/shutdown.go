@@ -37,10 +37,10 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 	for {
 		pending, err := e.shutdownWork(done)
 		endErr = errors.Join(endErr, err, e.reclaimShutdown(ctx, pending, retryDelay))
-		if len(e.startups) == 0 {
+		if len(e.startups) == 0 && len(e.runCleanups) == 0 {
 			return endErr
 		}
-		if err := e.waitForStartup(ctx); err != nil {
+		if err := e.waitForRunWork(ctx); err != nil {
 			return errors.Join(endErr, err, ErrReclaimIncomplete)
 		}
 	}
@@ -67,7 +67,7 @@ func (e *Engine) listShutdownWork(done map[string]bool) (map[string]shutdownItem
 	sessions, err := e.store.List()
 	items := make(map[string]shutdownItem)
 	for _, s := range sessions {
-		if _, starting := e.startups[s.ID]; done[s.ID] || starting {
+		if done[s.ID] || e.runWorkInProgress(s.ID) {
 			continue
 		}
 		cur, endErr := e.recordShutdown(s)
@@ -160,7 +160,7 @@ func (e *Engine) shutdownAttempt(
 	budget time.Duration,
 ) error {
 	id := item.row.ID
-	if _, starting := e.startups[id]; starting || e.sweeps(id) ||
+	if e.runWorkInProgress(id) || e.sweeps(id) ||
 		(item.expiryOnly && e.runOwners[id]) {
 		return ErrReclaimIncomplete
 	}

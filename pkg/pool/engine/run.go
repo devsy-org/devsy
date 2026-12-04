@@ -119,7 +119,6 @@ func (e *Engine) runObserved(
 		return adm, runErr
 	}
 	ctx = start.ctx
-	defer e.releaseRunOwner(adm.Session.ID)
 	var result JobResult
 	if runErr == nil && ctx.Err() == nil {
 		result, runErr = callRunJob(ctx, adm.Session.ID, job)
@@ -278,12 +277,6 @@ func (e *Engine) endUnpromotedRun(
 	return start, errors.Join(runErr, endErr)
 }
 
-func (e *Engine) releaseRunOwner(id string) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	delete(e.runOwners, id)
-}
-
 func (e *Engine) promoteRun(admitted session.Session) (session.Session, error) {
 	if len(e.expiries) >= e.runtimeLimit {
 		return session.Session{}, session.ErrPoolFull
@@ -397,6 +390,7 @@ func (e *Engine) endSession(
 ) (session.Session, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	defer delete(e.runOwners, cur.ID)
 	e.trackExpiry(cur, result, errors.Is(context.Cause(ctx), errSessionTTL))
 	return e.endRunLocked(ctx, cur.ID, result, observe)
 }
@@ -404,7 +398,7 @@ func (e *Engine) endSession(
 func (e *Engine) endRunLocked(
 	ctx context.Context, id string, result session.EndResult, observe RunObserver,
 ) (session.Session, error) {
-	if e.isStopping() {
+	if e.isStopping() && (!e.runOwners[id] || !e.needsExpiryReclaim(id)) {
 		return session.Session{}, e.recordEndWhileStopping(id, result)
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
@@ -442,7 +436,7 @@ func (e *Engine) endSessionLocked(
 		next, reclaimErr := e.reclaimRun(ctx, cur)
 		return next, errors.Join(commitErr, reclaimErr)
 	}
-	return cur, errors.Join(commitErr, e.cleanupEndError(ctx, id, err, e.tryRemoveResources))
+	return cur, errors.Join(commitErr, e.cleanupEndError(ctx, id, err, e.tryRemoveRunResources))
 }
 
 func (e *Engine) commitRunEnd(id string, result session.EndResult) (_ session.Session, err error) {
@@ -477,7 +471,7 @@ func (e *Engine) reclaimRun(
 			err = errors.Join(ErrRunPanic, ErrReclaimIncomplete)
 		}
 	}()
-	next, closeErr, reclaimErr := e.attemptReclaim(ctx, cur)
+	next, closeErr, reclaimErr := e.attemptReclaimWith(ctx, cur, e.tryRemoveRunResources)
 	if next.ID == "" {
 		next = cur
 	}

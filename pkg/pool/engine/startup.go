@@ -19,10 +19,7 @@ func (e *Engine) bootWorkspace(ctx context.Context, cur session.Session, spec pr
 	defer func() {
 		e.mu.Lock()
 		delete(e.startups, spec.Session)
-		if e.startupDone != nil {
-			close(e.startupDone)
-			e.startupDone = nil
-		}
+		e.notifyRunWorkDone()
 		cancel()
 	}()
 	if err := e.provider.Spawn(ctx, spec); err != nil {
@@ -41,11 +38,23 @@ func (e *Engine) cancelStartups() {
 	}
 }
 
-func (e *Engine) waitForStartup(ctx context.Context) error {
-	if e.startupDone == nil {
-		e.startupDone = make(chan struct{})
+func (e *Engine) notifyRunWorkDone() {
+	if e.runWorkDone != nil {
+		close(e.runWorkDone)
+		e.runWorkDone = nil
 	}
-	done := e.startupDone
+}
+
+func (e *Engine) runWorkInProgress(id string) bool {
+	_, starting := e.startups[id]
+	return starting || e.runCleanups[id]
+}
+
+func (e *Engine) waitForRunWork(ctx context.Context) error {
+	if e.runWorkDone == nil {
+		e.runWorkDone = make(chan struct{})
+	}
+	done := e.runWorkDone
 	e.mu.Unlock()
 	defer e.mu.Lock()
 	select {
