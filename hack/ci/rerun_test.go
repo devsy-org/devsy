@@ -15,13 +15,15 @@ import (
 )
 
 const (
-	testRunPath  = "repos/o/r/actions/runs/7"
-	testJobsPath = testRunPath + "/attempts/1/jobs?per_page=100"
-	testLatest   = "repos/o/r/actions/workflows/3/runs"
-	failedRun    = `{"id":7,"run_attempt":1,"status":"completed","conclusion":"failure",` +
-		`"event":"push","head_branch":"main","workflow_id":3}`
-	noRunnerJob = `{"name":"Unit Tests (macos-latest)","conclusion":"cancelled",` +
-		`"runner_name":"","labels":["macos-latest"]}`
+	testRunPath        = "repos/o/r/actions/runs/7"
+	testJobsPath       = testRunPath + "/attempts/1/jobs?per_page=100"
+	testLatest         = "repos/o/r/actions/workflows/3/runs"
+	testHeadArg        = "head_sha=head"
+	testAnnotationPath = "repos/o/r/check-runs/21/annotations"
+	failedRun          = `{"id":7,"run_attempt":1,"status":"completed","conclusion":"failure",` +
+		`"event":"push","head_branch":"main","head_sha":"head","workflow_id":3}`
+	noRunnerJob = `{"id":21,"name":"Unit Tests (macos-latest)","conclusion":"cancelled",` +
+		`"runner_name":"","runner_id":null,"steps":[],"labels":["macos-latest"]}`
 	aggregatorJob = `{"name":"CI Success","conclusion":"failure","runner_name":"r1","labels":["ubuntu-latest"]}`
 	testRepo      = "o/r"
 	runIDFlag     = "--run-id"
@@ -41,6 +43,17 @@ type rerunFakeRunner struct {
 func (f *rerunFakeRunner) Run(_ context.Context, spec commandSpec) error {
 	call := strings.Join(spec.Args, " ")
 	f.calls = append(f.calls, call)
+	if slices.Contains(spec.Args, testHeadArg) {
+		return writeFakeResponse(spec.Stdout, f.outputs, testHeadArg, `[{"workflow_runs":[]}]`)
+	}
+	if slices.Contains(spec.Args, testAnnotationPath) {
+		return writeFakeResponse(
+			spec.Stdout,
+			f.outputs,
+			testAnnotationPath,
+			`[[`+testAcquisitionAnnotation+`]]`,
+		)
+	}
 	for path, out := range f.outputs {
 		if slices.Contains(spec.Args, path) {
 			_, err := io.WriteString(spec.Stdout, out)
@@ -51,6 +64,14 @@ func (f *rerunFakeRunner) Run(_ context.Context, spec commandSpec) error {
 		return nil
 	}
 	return errors.New("unexpected call: " + call)
+}
+
+func writeFakeResponse(writer io.Writer, outputs map[string]string, key, fallback string) error {
+	if out, ok := outputs[key]; ok {
+		fallback = out
+	}
+	_, err := io.WriteString(writer, fallback)
+	return err
 }
 
 type rerunSuite struct {
@@ -66,6 +87,12 @@ func job(name, conclusion, runner string, labels ...string) ghJob {
 	return ghJob{Name: name, Conclusion: conclusion, RunnerName: runner, Labels: labels}
 }
 
+func acquisitionJob(name, label string) ghJob {
+	candidate := job(name, cancelledState, "", label)
+	candidate.acquisitionFailed = true
+	return candidate
+}
+
 type selectionCase struct {
 	name   string
 	run    ghRun
@@ -76,7 +103,7 @@ type selectionCase struct {
 
 func selectionCases() []selectionCase {
 	run := ghRun{ID: 7, Attempt: 1, Status: statusDone, Conclusion: failureState}
-	noRunner := job(macUnitTests, "cancelled", "", "macos-latest")
+	noRunner := acquisitionJob(macUnitTests, "macos-latest")
 	return []selectionCase{
 		{
 			name:   "only macOS no-runner cancels",
@@ -85,17 +112,17 @@ func selectionCases() []selectionCase {
 			reason: noRunnerReason,
 			jobs: []ghJob{
 				noRunner,
-				job("Build CLI Binary on macos-latest", "cancelled", "", "macos-15"),
+				acquisitionJob("Build CLI Binary on macos-latest", "macos-15"),
 				job(aggregator, "failure", "r1", "ubuntu-latest"),
 				job("Lint", "success", "r2", "ubuntu-latest"),
 				job("e2e", "skipped", ""),
 			},
 		},
 		{
-			name:   "second attempt",
-			run:    ghRun{Attempt: 2, Status: statusDone, Conclusion: failureState},
+			name:   "third attempt",
+			run:    ghRun{Attempt: 3, Status: statusDone, Conclusion: failureState},
 			jobs:   []ghJob{noRunner},
-			reason: "attempt 2 is not the first attempt",
+			reason: "attempt 3 is outside the automatic retry window",
 		},
 		{
 			name:   "cancelled run",
@@ -174,7 +201,7 @@ func (s *rerunSuite) TestDryRunDoesNotRerun() {
 
 	s.Require().NoError(err)
 	s.Contains(out, "rerunning failed jobs")
-	s.Len(fake.calls, 2)
+	s.Len(fake.calls, 4)
 }
 
 func (s *rerunSuite) TestNoRerunWhenAnotherJobFailed() {
@@ -187,7 +214,7 @@ func (s *rerunSuite) TestNoRerunWhenAnotherJobFailed() {
 
 	s.Require().NoError(err)
 	s.Contains(out, "run 7: no rerun: \"CI Success\" ended \"failure\"")
-	s.Len(fake.calls, 2)
+	s.Len(fake.calls, 3)
 }
 
 func (s *rerunSuite) TestPullRequestRunNeedsToBeLatest() {
@@ -210,11 +237,11 @@ func (s *rerunSuite) TestPullRequestRunNeedsToBeLatest() {
 
 			s.Require().NoError(err)
 			if tt.rerun {
-				s.Len(fake.calls, 4)
+				s.Len(fake.calls, 6)
 				return
 			}
 			s.Contains(out, "no rerun: a newer run \"9\" exists for branch \"main\"")
-			s.Len(fake.calls, 3)
+			s.Len(fake.calls, 5)
 		})
 	}
 }
@@ -252,7 +279,7 @@ func (s *rerunSuite) TestJobNamesCannotStartWorkflowCommands() {
 	}{
 		{
 			name:    "rerun list",
-			job:     `{` + name + `,"conclusion":"cancelled","runner_name":"","labels":["macos-latest"]}`,
+			job:     `{"id":21,` + name + `,"conclusion":"cancelled","runner_name":"","labels":["macos-latest"]}`,
 			escaped: `"Unit\n::error::injected \x23\x23[error]legacy"`,
 		},
 		{
@@ -337,6 +364,7 @@ func (s *rerunSuite) assertOnlyOwnCommands(out string) {
 			s.True(
 				strings.HasPrefix(trimmed, "::notice::run 7: ") ||
 					strings.HasPrefix(trimmed, "::warning::run 7: ") ||
+					strings.HasPrefix(trimmed, "::warning::job 21: ") ||
 					strings.HasPrefix(trimmed, "::error::exit status 1: "),
 				"unexpected command line %q", line,
 			)

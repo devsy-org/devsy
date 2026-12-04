@@ -162,7 +162,7 @@ func (s *rerunSuite) TestWedgedSetupWithOtherCausesNamesEachCause() {
 	run := ghRun{ID: 7, Attempt: 1, Status: statusDone, Conclusion: cancelledState, Event: "push"}
 	jobs := []ghJob{
 		stuckJob(startPodmanStep, 25*time.Minute, "", "windows-latest"),
-		job(macUnitTests, "cancelled", "", "macos-latest"),
+		acquisitionJob(macUnitTests, "macos-latest"),
 	}
 
 	plan := selectRerun(run, jobs, nil)

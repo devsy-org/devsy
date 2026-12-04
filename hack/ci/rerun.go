@@ -9,13 +9,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 )
 
 const (
-	cancelledState = "cancelled"
+	cancelledState   = "cancelled"
+	pullRequestEvent = "pull_request"
 
 	noRunnerCause = "a macOS job cancelled before a runner picked it up"
 	amxCrashCause = "a Windows job that hit a Go runtime fatal error on a host with AMX state on"
@@ -35,6 +35,7 @@ type ghRun struct {
 	Conclusion string `json:"conclusion"`
 	Event      string `json:"event"`
 	HeadBranch string `json:"head_branch"`
+	HeadSHA    string `json:"head_sha"`
 	WorkflowID int64  `json:"workflow_id"`
 }
 
@@ -44,30 +45,31 @@ type ghJob struct {
 	Name        string          `json:"name"`
 	Conclusion  string          `json:"conclusion"`
 	RunnerName  string          `json:"runner_name"`
+	RunnerID    int64           `json:"runner_id"`
 	Labels      []string        `json:"labels"`
 	Steps       []ghStep        `json:"steps"`
 	CompletedAt json.RawMessage `json:"completed_at"`
 
 	// amxCrash is set from the job log, not from the API.
-	amxCrash bool
+	amxCrash          bool
+	acquisitionFailed bool
 }
 
 type rerunPlan struct {
-	rerun  bool
-	reason string
-	jobs   []string
+	rerun       bool
+	reason      string
+	jobs        []string
+	acquisition bool
 }
 
 type rerunOptions struct {
-	repo   string
-	runID  int64
-	ignore map[string]bool
-	dryRun bool
+	repo    string
+	runID   int64
+	attempt int
+	ignore  map[string]bool
+	dryRun  bool
 }
 
-// rerunCommand reruns a run's failed jobs once when every failure is a macOS job
-// that never got a runner, a Windows job that hit golang/go#81238, or a Windows
-// job whose host stopped responding during WSL2 setup.
 type rerunCommand struct {
 	runner commandRunner
 	stdout io.Writer
@@ -95,23 +97,25 @@ func parseRerunArgs(
 	fs.SetOutput(output)
 	repo := fs.String("repo", getenv("GITHUB_REPOSITORY"), "owner/name of the repository")
 	runID := fs.Int64("run-id", 0, "workflow run to inspect")
+	attempt := fs.Int("attempt", 0, "completed attempt that triggered the retry")
 	ignore := fs.String("ignore", "", "comma-separated jobs whose result follows the others")
 	dryRun := fs.Bool("dry-run", false, "print the decision without rerunning")
 	if err := fs.Parse(args); err != nil {
 		return rerunOptions{}, fmt.Errorf("parse flags: %w", err)
 	}
-	if fs.NArg() > 0 || *repo == "" || *runID <= 0 {
+	if fs.NArg() > 0 || *repo == "" || *runID <= 0 || *attempt < 0 {
 		_, _ = fmt.Fprintln(
 			output,
-			"usage: ci rerun-no-runner --run-id ID [--repo R] [--ignore JOBS]",
+			"usage: ci rerun-no-runner --run-id ID [--attempt N] [--repo R] [--ignore JOBS]",
 		)
 		return rerunOptions{}, errUnexpectedArgs
 	}
 	return rerunOptions{
-		repo:   *repo,
-		runID:  *runID,
-		ignore: splitJobList(*ignore),
-		dryRun: *dryRun,
+		repo:    *repo,
+		runID:   *runID,
+		attempt: *attempt,
+		ignore:  splitJobList(*ignore),
+		dryRun:  *dryRun,
 	}, nil
 }
 
@@ -132,24 +136,47 @@ func (c rerunCommand) run(ctx context.Context, opts rerunOptions) error {
 }
 
 func (c rerunCommand) plan(ctx context.Context, opts rerunOptions, run ghRun) (rerunPlan, error) {
-	jobs, err := c.firstAttemptJobs(ctx, opts)
+	if opts.attempt > 0 && opts.attempt != run.Attempt {
+		return rerunPlan{reason: "the completed event no longer matches the current attempt"}, nil
+	}
+	if blocker := runBlocker(run); blocker != "" {
+		return rerunPlan{reason: blocker}, nil
+	}
+	jobs, err := c.attemptJobs(ctx, opts, run.Attempt)
 	if err != nil {
 		return rerunPlan{}, err
 	}
-	if runBlocker(run) == "" {
+	c.markAcquisitionFailures(ctx, opts, jobs)
+	if !acquisitionOnly(run) {
 		c.markAMXCrashes(ctx, opts, jobs)
 	}
-	plan := selectRerun(run, jobs, opts.ignore)
-	if plan.rerun && run.Event == "pull_request" {
-		return c.skipSuperseded(ctx, opts, run, plan)
-	}
-	return plan, nil
+	return c.guardRetry(ctx, opts, run, selectRerun(run, jobs, opts.ignore))
 }
 
-// runBlocker explains why a run is not a first-attempt failure, or returns "".
+func (c rerunCommand) guardRetry(
+	ctx context.Context,
+	opts rerunOptions,
+	run ghRun,
+	plan rerunPlan,
+) (rerunPlan, error) {
+	if !plan.rerun {
+		return plan, nil
+	}
+	if plan.acquisition {
+		available, err := c.hasHeadRetryBudget(ctx, opts, run)
+		if err != nil {
+			return rerunPlan{}, err
+		}
+		if !available {
+			return rerunPlan{reason: "the head has used its macOS runner retry budget"}, nil
+		}
+	}
+	return c.skipSuperseded(ctx, opts, run, plan)
+}
+
 func runBlocker(run ghRun) string {
-	if run.Attempt != 1 {
-		return fmt.Sprintf("attempt %d is not the first attempt", run.Attempt)
+	if run.Attempt < 1 || run.Attempt > maxAcquisitionRetries {
+		return fmt.Sprintf("attempt %d is outside the automatic retry window", run.Attempt)
 	}
 	if run.Status != "completed" || !retryableConclusion(run) {
 		return fmt.Sprintf("run is %s/%s, not completed/failure", run.Status, run.Conclusion)
@@ -157,29 +184,27 @@ func runBlocker(run ghRun) string {
 	return ""
 }
 
-// retryableConclusion accepts a failed run, or a cancelled main push: a job that
-// hits its time limit cancels the run. A cancelled pull request run is left alone
-// because a newer push cancels it too; a failed one is retried only while it is
-// the latest run for its branch.
 func retryableConclusion(run ghRun) bool {
-	return run.Conclusion == "failure" || run.Conclusion == cancelledState && run.Event == "push"
+	return run.Conclusion == resultFailure ||
+		run.Conclusion == cancelledState && (run.Event == "push" || run.Event == pullRequestEvent)
 }
 
-// selectRerun decides whether the failed jobs of a run's first attempt failed
-// only because GitHub never assigned a macOS runner, a Windows job crashed in
-// the Go runtime on an AMX host, or a Windows host stopped responding.
+func acquisitionOnly(run ghRun) bool {
+	return run.Attempt > 1 || run.Event == pullRequestEvent && run.Conclusion == cancelledState
+}
+
 func selectRerun(run ghRun, jobs []ghJob, ignore map[string]bool) rerunPlan {
 	if blocker := runBlocker(run); blocker != "" {
 		return rerunPlan{reason: blocker}
 	}
-	set, blocker := retryableJobs(jobs, ignore)
+	set, blocker := retryableJobs(jobs, ignore, acquisitionOnly(run))
 	if blocker != "" {
 		return rerunPlan{reason: blocker}
 	}
 	if len(set.names) == 0 {
 		return rerunPlan{reason: "no failed jobs outside the ignored ones"}
 	}
-	return rerunPlan{rerun: true, reason: set.reason(), jobs: set.names}
+	return rerunPlan{rerun: true, reason: set.reason(), jobs: set.names, acquisition: set.noRunner}
 }
 
 type retryableSet struct {
@@ -216,27 +241,36 @@ func (s retryableSet) causes() []string {
 	return causes
 }
 
-// retryableJobs lists the failed jobs, or describes the first failure that is
-// neither a macOS job cancelled before getting a runner nor an AMX crash.
-func retryableJobs(jobs []ghJob, ignore map[string]bool) (retryableSet, string) {
+func retryableJobs(
+	jobs []ghJob,
+	ignore map[string]bool,
+	acquisitionOnly bool,
+) (retryableSet, string) {
 	var set retryableSet
 	for _, job := range jobs {
 		if ignore[job.Name] || passed(job.Conclusion) {
 			continue
 		}
-		switch {
-		case noRunnerMacOS(job):
-			set.noRunner = true
-		case job.amxCrash:
-			set.amxCrash = true
-		case job.wedgedSetup():
-			set.wedged = true
-		default:
+		if !set.add(job, acquisitionOnly) {
 			return retryableSet{}, job.describe()
 		}
-		set.names = append(set.names, job.Name)
 	}
 	return set, ""
+}
+
+func (s *retryableSet) add(job ghJob, acquisitionOnly bool) bool {
+	switch {
+	case job.acquisitionFailed:
+		s.noRunner = true
+	case !acquisitionOnly && job.amxCrash:
+		s.amxCrash = true
+	case !acquisitionOnly && job.wedgedSetup():
+		s.wedged = true
+	default:
+		return false
+	}
+	s.names = append(s.names, job.Name)
+	return true
 }
 
 func (job ghJob) describe() string {
@@ -249,25 +283,19 @@ func passed(conclusion string) bool {
 	return conclusion == "success" || conclusion == "skipped" || conclusion == "neutral"
 }
 
-func noRunnerMacOS(job ghJob) bool {
-	return job.Conclusion == "cancelled" && job.RunnerName == "" &&
-		slices.ContainsFunc(job.Labels, func(label string) bool {
-			return strings.HasPrefix(label, "macos")
-		})
-}
-
-// skipSuperseded keeps a pull request rerun from joining the PR's concurrency
-// group and cancelling a run for a newer push.
 func (c rerunCommand) skipSuperseded(
 	ctx context.Context,
 	opts rerunOptions,
 	run ghRun,
 	plan rerunPlan,
 ) (rerunPlan, error) {
+	if run.Event != pullRequestEvent {
+		return plan, nil
+	}
 	var latest bytes.Buffer
 	err := c.gh(ctx, &latest, "-X", "GET",
 		fmt.Sprintf("repos/%s/actions/workflows/%d/runs", opts.repo, run.WorkflowID),
-		"-f", "branch="+run.HeadBranch, "-f", "event=pull_request", "-f", "per_page=1",
+		"-f", "branch="+run.HeadBranch, "-f", "event="+pullRequestEvent, "-f", "per_page=1",
 		"--jq", ".workflow_runs[0].id")
 	if err != nil {
 		return plan, err
@@ -303,9 +331,13 @@ func (c rerunCommand) runPath(opts rerunOptions) string {
 	return fmt.Sprintf("repos/%s/actions/runs/%d", opts.repo, opts.runID)
 }
 
-func (c rerunCommand) firstAttemptJobs(ctx context.Context, opts rerunOptions) ([]ghJob, error) {
+func (c rerunCommand) attemptJobs(
+	ctx context.Context,
+	opts rerunOptions,
+	attempt int,
+) ([]ghJob, error) {
 	var out bytes.Buffer
-	path := c.runPath(opts) + "/attempts/1/jobs?per_page=100"
+	path := fmt.Sprintf("%s/attempts/%d/jobs?per_page=100", c.runPath(opts), attempt)
 	if err := c.gh(ctx, &out, "--paginate", path, "--jq", ".jobs[]"); err != nil {
 		return nil, err
 	}
@@ -324,9 +356,9 @@ func (c rerunCommand) firstAttemptJobs(ctx context.Context, opts rerunOptions) (
 	}
 }
 
-func (c rerunCommand) getJSON(ctx context.Context, target any, path string) error {
+func (c rerunCommand) getJSON(ctx context.Context, target any, path string, args ...string) error {
 	var out bytes.Buffer
-	if err := c.gh(ctx, &out, path); err != nil {
+	if err := c.gh(ctx, &out, append(args, path)...); err != nil {
 		return err
 	}
 	if err := json.Unmarshal(out.Bytes(), target); err != nil {
