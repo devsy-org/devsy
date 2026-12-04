@@ -40,7 +40,7 @@ func (s *RunArgsValidationSuite) TestRejectsBeforeAnyRuntimeCall() {
 func (s *RunArgsValidationSuite) TestValidatesBeforeRecreateRemovesTheContainer() {
 	err := s.driver.ValidateRunImageDevContainer(&driver.RunImageDevContainerParams{
 		ParsedConfig: &config.DevContainerConfig{
-			NonComposeBase: config.NonComposeBase{RunArgs: []string{"-l", "devsy.user=root"}},
+			RunArgs: []string{"-l", "devsy.user=root"},
 		},
 	})
 	s.EqualError(
@@ -60,7 +60,7 @@ func (s *RunArgsValidationSuite) TestOrdinaryRunArgsReachTheRuntime() {
 func (s *RunArgsValidationSuite) run(runArgs ...string) error {
 	return s.driver.RunImageDevContainer(context.Background(), &driver.RunImageDevContainerParams{
 		ParsedConfig: &config.DevContainerConfig{
-			NonComposeBase: config.NonComposeBase{RunArgs: runArgs},
+			RunArgs: runArgs,
 		},
 		Options: &driver.RunOptions{Image: testImageRef},
 	})

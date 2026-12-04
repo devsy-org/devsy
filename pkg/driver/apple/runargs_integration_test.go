@@ -85,9 +85,7 @@ func tmpfsIntegrationParams(name, label string) *driver.RunImageDevContainerPara
 	return &driver.RunImageDevContainerParams{
 		WorkspaceID: name,
 		ParsedConfig: &config.DevContainerConfig{
-			NonComposeBase: config.NonComposeBase{
-				RunArgs: []string{"--name", name, "--cpus", "1", "--memory", "256M"},
-			},
+			RunArgs: []string{"--name", name, "--cpus", "1", "--memory", "256M"},
 		},
 		Options: &driver.RunOptions{
 			Image:      tmpfsIntegrationImage,

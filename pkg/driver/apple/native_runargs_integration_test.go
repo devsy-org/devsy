@@ -88,7 +88,7 @@ func (s *NativeRunArgsSuite) runDevContainer(name string, runArgs ...string) err
 		&driver.RunImageDevContainerParams{
 			WorkspaceID: name,
 			ParsedConfig: &config.DevContainerConfig{
-				NonComposeBase: config.NonComposeBase{RunArgs: runArgs},
+				RunArgs: runArgs,
 			},
 			Options: &driver.RunOptions{
 				Image:      nativeIntendedImage,
