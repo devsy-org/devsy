@@ -39,56 +39,53 @@ func WrapCombinedOutputError(output string, err error, environment []string) err
 	}
 	redactor := redact.New(redact.Options{Environment: environment})
 	if len(output) > maxCommandDiagnosticBytes {
-		return wrapOmittedCombinedOutput(output, "", causeAfterOmission(redactor, err), err)
+		return wrapOmittedCombinedOutput(output, redactor, err)
 	}
 	rawCause := err.Error()
 	if len(rawCause) > maxCommandDiagnosticBytes {
-		prefix := completeOutputBeforeOmission(redactor, output)
-		return wrapOmittedCombinedOutput(output, prefix, causeAfterOmission(redactor, err), err)
+		return wrapOmittedCombinedOutput(output, redactor, err)
 	}
 	cause := diagnosticredact.Record(redactor, rawCause)
 	masked := strings.TrimSpace(diagnosticredact.Record(redactor, output))
-	if masked == "" {
-		if cause == rawCause {
-			return err
-		}
-		return &Error{maskedOutput: &cause, err: err}
+	if masked == "" && cause == rawCause {
+		return err
 	}
-	return &Error{
-		captured:      output,
-		maskedCapture: masked,
-		maskedCause:   cause,
-		err:           err,
+	display, fits := boundedDisplay(terminatedOutput(masked, ": "), cause)
+	if !fits {
+		return wrapOmittedCombinedOutput(output, redactor, err)
 	}
+	return combinedError(output, display, err)
 }
 
-func wrapOmittedCombinedOutput(output, prefix, cause string, err error) *Error {
-	capture := omittedCommandDiagnostic
-	if commandDisplayFits(prefix, capture, cause) {
-		capture = commandErrorOutput(prefix, "", capture)
+func wrapOmittedCombinedOutput(output string, redactor *redact.Redactor, err error) *Error {
+	var prefix string
+	if len(output) <= maxCommandDiagnosticBytes {
+		prefix = completeOutputBeforeOmission(redactor, output)
 	}
-	if output == "" {
-		message := capture + ": " + cause
-		return &Error{maskedOutput: &message, err: err}
+	cause := causeAfterOmission(redactor, err)
+	display, fits := boundedDisplay(
+		terminatedOutput(prefix, "\n"), omittedCommandDiagnostic, ": ", cause,
+	)
+	if !fits {
+		display, _ = boundedDisplay(omittedCommandDiagnostic, ": ", cause)
 	}
-	return &Error{captured: output, maskedCapture: capture, maskedCause: cause, err: err}
+	return combinedError(output, display, err)
+}
+
+func combinedError(output, display string, err error) *Error {
+	return &Error{captured: output, maskedOutput: &display, err: err}
 }
 
 type Error struct {
-	stdout        []byte
-	captured      string
-	maskedCapture string
-	maskedCause   string
-	maskedOutput  *string
-	err           error
+	stdout       []byte
+	captured     string
+	maskedOutput *string
+	err          error
 }
 
 func (e *Error) Error() string {
 	if e.maskedOutput != nil {
 		return *e.maskedOutput
-	}
-	if e.captured != "" {
-		return e.maskedCapture + ": " + e.maskedCause
 	}
 	redactor := redact.New(redact.Options{Environment: os.Environ()})
 	return e.display(redactor, e.displayStderr(redactor))
@@ -169,20 +166,21 @@ func (e *Error) display(redactor *redact.Redactor, stderr commandStderr) string 
 	}
 	stdout := diagnosticredact.Records(redactor, string(e.stdout))
 	cause := diagnosticredact.Records(redactor, rawCause)
-	if !commandDisplayFits(stdout, stderr.text, cause) {
-		return displayOmittedCommand(redactor, e.stdout, e.err)
+	if display, fits := maskedCommandDisplay(redactor, stdout, stderr.text, cause); fits {
+		return display
 	}
-	return diagnosticredact.Record(redactor, commandErrorOutput(stdout, stderr.text, cause))
+	return displayOmittedCommand(redactor, e.stdout, e.err)
 }
 
 func displayOmittedCommand(redactor *redact.Redactor, output []byte, err error) string {
 	cause := causeAfterOmission(redactor, err)
 	stdout := completeOutputBeforeOmission(redactor, string(output)+"\n")
-	if commandDisplayFits(stdout, omittedCommandDiagnostic, cause) {
-		output := commandErrorOutput(stdout, omittedCommandDiagnostic, cause)
-		return diagnosticredact.Record(redactor, output)
+	display, fits := maskedCommandDisplay(redactor, stdout, omittedCommandDiagnostic, cause)
+	if fits {
+		return display
 	}
-	return omittedCommandDiagnostic + "\n" + cause
+	display, _ = boundedDisplay(omittedCommandDiagnostic, "\n", cause)
+	return display
 }
 
 func completeOutputBeforeOmission(redactor *redact.Redactor, output string) string {
@@ -199,15 +197,34 @@ func causeAfterOmission(redactor *redact.Redactor, err error) string {
 	return "command failed: " + redactor.Mask()
 }
 
-func commandDisplayFits(stdout, stderr, cause string) bool {
-	size := len(stdout) + len(stderr) + len(cause)
-	if stdout != "" {
-		size++
+func maskedCommandDisplay(redactor *redact.Redactor, stdout, stderr, cause string) (string, bool) {
+	output, fits := boundedDisplay(
+		terminatedOutput(stdout, "\n"),
+		terminatedOutput(stderr, "\n"),
+		cause,
+	)
+	if !fits {
+		return "", false
 	}
-	if stderr != "" {
-		size++
+	return boundedDisplay(diagnosticredact.Record(redactor, output))
+}
+
+func boundedDisplay(parts ...string) (string, bool) {
+	remaining := maxCommandDiagnosticBytes
+	for _, part := range parts {
+		if len(part) > remaining {
+			return "", false
+		}
+		remaining -= len(part)
 	}
-	return size <= maxCommandDiagnosticBytes
+	return strings.Join(parts, ""), true
+}
+
+func terminatedOutput(output, separator string) string {
+	if output == "" {
+		return ""
+	}
+	return output + separator
 }
 
 const (

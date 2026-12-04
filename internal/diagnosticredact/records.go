@@ -14,24 +14,25 @@ func Records(redactor *redact.Redactor, value string) string {
 		return value
 	}
 	value = redactor.RedactRegistered(value)
-	if len(value) <= maxStructuredRecordBytes && validJSON(value) {
-		return wholeRecord(redactor, value)
+	m := newRecordMasker(redactor, len(value))
+	if len(value) <= maxStructuredRecordBytes && m.validJSON(value) {
+		return m.wholeRecord(value)
 	}
-	return newRecordMasker(redactor, len(value)).maskRecords(value)
+	return m.maskRecords(value)
 }
 
 type recordMasker struct {
-	redactor    *redact.Redactor
-	output      strings.Builder
-	scanBudget  int64
-	parseBudget int
+	redactor   *redact.Redactor
+	output     strings.Builder
+	scanBudget int64
+	parse      parseAllowance
 }
 
 func newRecordMasker(redactor *redact.Redactor, size int) *recordMasker {
 	return &recordMasker{
-		redactor:    redactor,
-		scanBudget:  int64(maxStructuredRecordBytes)*16 + int64(size)*scanBudgetPerByte,
-		parseBudget: maxStructuredParseBytes,
+		redactor:   redactor,
+		scanBudget: int64(maxStructuredRecordBytes)*16 + int64(size)*scanBudgetPerByte,
+		parse:      parseAllowance{remaining: maxStructuredParseBytes},
 	}
 }
 
@@ -40,18 +41,9 @@ func (m *recordMasker) maskRecords(value string) string {
 	return m.output.String()
 }
 
-func (m *recordMasker) reserveParseBytes(size int) bool {
-	if size > m.parseBudget {
-		return false
-	}
-	m.parseBudget -= size
-	return true
-}
-
-// validJSON skips the decoder for empty input, which is never valid JSON and
-// is the common case for runs of blank records.
-func validJSON(value string) bool {
-	return value != "" && json.Valid([]byte(value))
+func (m *recordMasker) validJSON(value string) bool {
+	return mightParseJSON(strings.Trim(value, " \t\r\n")) &&
+		m.parse.take(len(value)) && json.Valid([]byte(value))
 }
 
 func LooksLikeStructuredJSON(value string) bool {
@@ -391,7 +383,7 @@ func (m *recordMasker) structuredRecord(value string) (int, bool) {
 	limit := min(len(value), maxStructuredRecordBytes)
 	prefix := value[:limit]
 	end, err := m.decodeCandidate(prefix)
-	if m.parseBudget == 0 {
+	if m.parse.empty() {
 		return 0, false
 	}
 	if err != nil {
@@ -404,9 +396,13 @@ func (m *recordMasker) structuredRecord(value string) (int, bool) {
 }
 
 func (m *recordMasker) decodeCandidate(text string) (int, error) {
-	limit := min(len(text), m.parseBudget)
+	limit := min(len(text), m.parse.remaining/decoderPasses)
+	if limit == 0 {
+		m.parse.remaining = 0
+		return 0, io.ErrUnexpectedEOF
+	}
 	end, read, err := decodeJSONPrefix(text[:limit])
 	// Charge decoder setup even for tiny records.
-	m.parseBudget = max(0, m.parseBudget-max(read, minStructuredParseCharge))
+	m.parse.take(max(decoderPasses*read, minStructuredParseCharge))
 	return end, err
 }

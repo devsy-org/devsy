@@ -162,13 +162,44 @@ func TestDiagnosticParseBudgetMasksTheRemainingInput(t *testing.T) {
 	}
 }
 
-func TestRecordMasksScalarLargerThanItsTotalParseBudget(t *testing.T) {
+// Each complete scalar can reach both shared sanitizers, at 8 passes each.
+const completeScalarCap = (2 << 20) / 16
+
+func TestRecordChargesRepeatedFinalJSONPasses(t *testing.T) {
 	r := redact.FromEntries(nil)
-	value := strings.Repeat("7", maxStructuredParseBytes)
-	out := Record(r, value)
-	assert.True(t, out == value, "at-budget input produced %d bytes", len(out))
-	out = Record(r, value+"7")
-	assert.True(t, out == r.Mask(), "over-budget input produced %d bytes", len(out))
+	for _, delta := range []int{-1, 0, 1} {
+		value := strings.Repeat("7", completeScalarCap+delta)
+		want := value
+		if delta > 0 {
+			want = r.Mask()
+		}
+		got := Record(r, value)
+		assert.True(
+			t, got == want, "delta %d produced %d bytes, want %d", delta, len(got), len(want),
+		)
+	}
+	assert.Equal(t, r.Mask(), Record(r, strings.Repeat("7", (2<<20)+1)))
+}
+
+func BenchmarkRecordParseAllowance(b *testing.B) {
+	r := redact.New(redact.Options{Values: []string{"synthetic-nonmatching-value"}})
+	for _, tc := range []struct {
+		name string
+		size int
+	}{
+		{"Below", completeScalarCap - 1},
+		{"At", completeScalarCap},
+		{"Above", completeScalarCap + 1},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			value := strings.Repeat("7", tc.size)
+			b.ReportAllocs()
+			b.SetBytes(int64(tc.size))
+			for b.Loop() {
+				Record(r, value)
+			}
+		})
+	}
 }
 
 func TestDiagnosticDecodesJSONStringAfterSameLineRecord(t *testing.T) {

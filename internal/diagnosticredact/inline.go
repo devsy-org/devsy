@@ -65,7 +65,7 @@ func (m *recordMasker) maskCandidate(value string, c *recordCursor) {
 		return
 	}
 	n, complete := m.parseCandidate(input)
-	if m.parseBudget == 0 {
+	if m.parse.empty() {
 		m.writeFields(value[c.start:pos])
 		m.output.WriteString(m.redactor.Mask())
 		c.start, c.scan = len(value), len(value)
@@ -78,6 +78,10 @@ func (m *recordMasker) maskCandidate(value string, c *recordCursor) {
 	end := c.start + m.writeCandidate(value[c.start:], frame)
 	c.start, c.scan = end, end
 	c.lineStart = true
+	if m.parse.empty() && end < len(value) {
+		m.output.WriteString(m.redactor.Mask())
+		c.start, c.scan = len(value), len(value)
+	}
 }
 
 func (m *recordMasker) unstructuredObjectRun(text string) int {
@@ -89,15 +93,10 @@ func (m *recordMasker) unstructuredObjectRun(text string) int {
 }
 
 func (m *recordMasker) parseCandidate(input string) (int, bool) {
-	if !m.structured(input) || m.parseBudget == 0 {
+	if !m.structured(input) || m.parse.empty() {
 		return 0, false
 	}
-	n, complete := m.structuredRecord(input)
-	if complete {
-		// A complete record is decoded again by the shared sanitizer.
-		m.parseBudget = max(0, m.parseBudget-n)
-	}
-	return n, complete
+	return m.structuredRecord(input)
 }
 
 func quotedMember(text string) bool {
@@ -122,7 +121,7 @@ func (m *recordMasker) writeCandidate(text string, frame candidateFrame) int {
 }
 
 func (m *recordMasker) writeCompleteCandidate(text string) {
-	masked := wholeRecord(m.redactor, text)
+	masked := m.wholeRecord(text)
 	if text[0] == '"' && masked != text {
 		// A decoded label in a masked scalar must not frame the following text.
 		scalar, _ := json.Marshal(m.redactor.Mask())

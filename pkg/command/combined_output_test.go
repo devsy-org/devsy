@@ -57,7 +57,8 @@ func TestCombinedOutputErrorKeepsAPublicCauseUnwrapped(t *testing.T) {
 func TestCombinedOutputErrorOmitsOutputPastDiagnosticCap(t *testing.T) {
 	cause := errors.New("fixture failure")
 	const fixture = "public output"
-	atLimit := strings.Repeat("a", maxCommandDiagnosticBytes-len(fixture)) + fixture
+	padding := maxCommandDiagnosticBytes - len(fixture) - len(cause.Error()) - len(": ")
+	atLimit := strings.Repeat("a", padding) + fixture
 	wrapped := WrapCombinedOutputError(atLimit, cause, nil)
 	assert.Equal(t, atLimit+": "+cause.Error(), wrapped.Error())
 
@@ -68,6 +69,38 @@ func TestCombinedOutputErrorOmitsOutputPastDiagnosticCap(t *testing.T) {
 	assert.True(t, MatchErrorOutput(wrapped, func(s string) bool {
 		return s == overLimit+": "+cause.Error()
 	}))
+}
+
+func TestCombinedDisplayCountsSeparatorAtCap(t *testing.T) {
+	const rawCause = "Cookie: abc"
+	const safeCause = "Cookie: ***"
+	for _, delta := range []int{-1, 0, 1} {
+		size := maxCommandDiagnosticBytes + delta - len(": "+safeCause)
+		output := strings.Repeat("a", size)
+		got := WrapCombinedOutputError(output, errors.New(rawCause), nil).Error()
+		want := output + ": " + safeCause
+		if delta > 0 {
+			want = omittedCommandDiagnostic + ": command failed: ***"
+		}
+		assert.Equal(t, len(want), len(got), "delta %d", delta)
+		assert.True(t, got == want, "composition mismatch at delta %d", delta)
+	}
+}
+
+func TestCombinedOmissionDisplayCountsBothSeparatorsAtCap(t *testing.T) {
+	cause := errors.New(strings.Repeat("a", maxCommandDiagnosticBytes+1))
+	const summary = "command failed: ***"
+	const suffix = "\n" + omittedCommandDiagnostic + ": " + summary
+	for _, delta := range []int{-1, 0, 1} {
+		prefix := strings.Repeat("b", maxCommandDiagnosticBytes+delta-len(suffix))
+		got := WrapCombinedOutputError(prefix+"\n", cause, nil).Error()
+		want := prefix + suffix
+		if delta > 0 {
+			want = omittedCommandDiagnostic + ": " + summary
+		}
+		assert.Equal(t, len(want), len(got), "delta %d", delta)
+		assert.True(t, got == want, "composition mismatch at delta %d", delta)
+	}
 }
 
 func TestWrapCommandErrorCapsAggregateDiagnostic(t *testing.T) {

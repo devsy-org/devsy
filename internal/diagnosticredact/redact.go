@@ -3,11 +3,14 @@ package diagnosticredact
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 
 	"github.com/devsy-org/devsy/logging/redact"
 )
+
+var errParseAllowance = errors.New("diagnostic JSON parse allowance exhausted")
 
 func EnvironmentRecord(value string) string {
 	return RecordWithEnvironment(os.Environ(), value)
@@ -30,54 +33,60 @@ func Record(redactor *redact.Redactor, value string) string {
 }
 
 func (m *recordMasker) maskCompleteInput(value string) string {
-	// Reserve the final shared pass before spending the rest on framing.
-	reserved := len(value)
-	if !m.reserveParseBytes(reserved) {
+	// Leave room for both final sanitizers while framing inline records.
+	reserved := 2 * sharedParseCharge(value)
+	if !m.parse.take(reserved) {
 		return m.redactor.Mask()
 	}
-	if len(value) > maxStructuredRecordBytes || !validJSON(value) {
+	if len(value) > maxStructuredRecordBytes || !m.validJSON(value) {
 		value = m.maskRecords(value)
-		if !m.reserveParseBytes(max(0, len(value)-reserved)) {
-			return m.redactor.Mask()
-		}
 	}
-	return wholeRecord(m.redactor, value)
+	m.parse.remaining += reserved
+	return m.wholeRecord(value)
 }
 
-func wholeRecord(redactor *redact.Redactor, value string) string {
-	if redactor == nil {
-		return value
+func (m *recordMasker) wholeRecord(value string) string {
+	if !m.parse.take(2 * sharedParseCharge(value)) {
+		return m.redactor.Mask()
 	}
-	conservative := redactor.Redact(value)
-	folded := redactor.RedactDiagnostic(value)
+	conservative := m.redactor.Redact(value)
+	folded := m.redactor.RedactDiagnostic(value)
 	switch {
 	case conservative == value || conservative == folded:
 		return folded
 	case folded == value:
 		return conservative
-	case json.Valid([]byte(value)):
-		return reconcileObjects(redactor, conservative, folded)
 	default:
-		return reconcileText(redactor, conservative, folded)
+		return m.reconcileRecord(value, conservative, folded)
 	}
+}
+
+func (m *recordMasker) reconcileRecord(value, conservative, folded string) string {
+	if m.validJSON(value) {
+		return m.reconcileObjects(conservative, folded)
+	}
+	if m.parse.empty() {
+		return m.redactor.Mask()
+	}
+	return m.reconcileText(conservative, folded)
 }
 
 func Stream(redactor *redact.Redactor) *redact.Stream {
 	return redact.NewDiagnosticStream(redactor)
 }
 
-func reconcileText(redactor *redact.Redactor, left, right string) string {
+func (m *recordMasker) reconcileText(left, right string) string {
 	prefix, suffix := sharedEdges(left, right)
 	start, end := left[:prefix], left[len(left)-suffix:]
-	marker := redactor.Mask()
+	marker := m.redactor.Mask()
 	if strings.HasSuffix(start, marker) || strings.HasPrefix(end, marker) {
 		marker = ""
 	}
 	masked := strings.ToValidUTF8(start+marker+end, "\uFFFD")
-	if completeMaskIsStable(redactor, masked) {
+	if m.completeMaskIsStable(masked) {
 		return masked
 	}
-	return redactor.Mask()
+	return m.redactor.Mask()
 }
 
 func sharedEdges(left, right string) (int, int) {
@@ -93,9 +102,9 @@ func sharedEdges(left, right string) (int, int) {
 	return prefix, suffix
 }
 
-func reconcileObjects(redactor *redact.Redactor, conservative, folded string) string {
-	mask, _ := json.Marshal(redactor.Mask())
-	left, right := decodeObject(conservative), decodeObject(folded)
+func (m *recordMasker) reconcileObjects(conservative, folded string) string {
+	mask, _ := json.Marshal(m.redactor.Mask())
+	left, right := m.decodeObject(conservative), m.decodeObject(folded)
 	if left == nil || right == nil {
 		return string(mask)
 	}
@@ -107,21 +116,35 @@ func reconcileObjects(redactor *redact.Redactor, conservative, folded string) st
 			left[key] = mask
 		}
 	}
-	merged, err := json.Marshal(left)
-	if err != nil || !completeMaskIsStable(redactor, string(merged)) {
+	merged, err := m.marshalObject(left)
+	if err != nil || !m.completeMaskIsStable(string(merged)) {
 		return string(mask)
 	}
 	return string(merged)
 }
 
-func completeMaskIsStable(redactor *redact.Redactor, value string) bool {
-	return redactor.Redact(value) == value && redactor.RedactDiagnostic(value) == value
+func (m *recordMasker) completeMaskIsStable(value string) bool {
+	charge := sharedParseCharge(value)
+	return m.parse.take(charge) && m.redactor.Redact(value) == value &&
+		m.parse.take(charge) && m.redactor.RedactDiagnostic(value) == value
 }
 
-func decodeObject(value string) map[string]json.RawMessage {
+func (m *recordMasker) decodeObject(value string) map[string]json.RawMessage {
 	var result map[string]json.RawMessage
-	if json.Unmarshal([]byte(value), &result) != nil {
+	if len(value) > maxStructuredParseBytes/objectDecodePasses ||
+		!m.parse.take(objectDecodePasses*len(value)) ||
+		json.Unmarshal([]byte(value), &result) != nil {
 		return nil
 	}
 	return result
+}
+
+func (m *recordMasker) marshalObject(value map[string]json.RawMessage) ([]byte, error) {
+	// Marshal validates each retained RawMessage while compacting it.
+	for _, field := range value {
+		if !m.parse.take(len(field)) {
+			return nil, errParseAllowance
+		}
+	}
+	return json.Marshal(value)
 }

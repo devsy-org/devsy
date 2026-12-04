@@ -83,6 +83,28 @@ func TestOutputKeepsStdoutAndCauseWhenStderrOverflows(t *testing.T) {
 	assert.NotContains(t, err.Error(), stdoutFixture)
 }
 
+func TestOutputMasksOversizedStructuredLineWhenStderrOverflows(t *testing.T) {
+	const head, tail = `{"status":"`, `"}`
+	const suffix = "\n" + omittedCommandDiagnostic + "\nexit status 3"
+	const omissionStreamLimit = 16 << 10
+	for _, delta := range []int{-1, 0, 1} {
+		size := omissionStreamLimit + delta - len(head+tail)
+		stdout := head + strings.Repeat("a", size) + tail
+		cmd := foldedChild(t, stdout, "Cookie: "+foldedToken+"\n")
+		cmd.Env = append(cmd.Env, largeChildStderr+"=1")
+		_, err := Output(cmd, IncludeFailureStdout)
+		require.Error(t, err)
+		got := err.Error()
+		want := stdout + suffix
+		if delta > 0 {
+			want = `"***"` + suffix
+		}
+		assert.Equal(t, len(want), len(got), "delta %d", delta)
+		assert.True(t, got == want, "composition mismatch at delta %d", delta)
+		assert.NotContains(t, got, foldedToken)
+	}
+}
+
 func TestWrapCommandErrorMasksFoldAfterOmittedStdout(t *testing.T) {
 	stdout := []byte(strings.Repeat("a", maxCommandDiagnosticBytes) + "\nAuthorization:")
 	exit := &exec.ExitError{Stderr: []byte(" Bearer " + foldedToken)}
