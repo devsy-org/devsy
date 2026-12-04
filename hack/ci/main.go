@@ -7,6 +7,7 @@
 //	matrix   emit the job matrices for the workflow
 //	unit     run the unit-test tier on this machine
 //	e2e      prepare and run Ginkgo suites
+//	wslg      build and run native WSLg parity tests
 //	setup    host setup for suites (Docker, Podman)
 //	scope    decide whether a push to main needs the Go, e2e and microsandbox jobs
 //	ensure-tip  start a run for main's tip when an older push's run replaced it in the queue
@@ -31,6 +32,7 @@ var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"matrix":          matrixCLI,
 	"unit":            unitCLI,
 	"e2e":             e2eCLI,
+	"wslg":            wslgCLI,
 	"setup":           setupCLI,
 	"success":         successCLI,
 	"pool-dns":        poolDNSCLI,
@@ -46,7 +48,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		_, _ = fmt.Fprintln(
 			stderr,
-			"usage: ci <matrix|unit|e2e|setup|scope|ensure-tip|success|pool-dns|"+
+			"usage: ci <matrix|unit|e2e|wslg|setup|scope|ensure-tip|success|pool-dns|"+
 				"lint-patch|lint-report|rerun-no-runner|cache-prune> [args]",
 		)
 		return 2

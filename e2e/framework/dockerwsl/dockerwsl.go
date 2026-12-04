@@ -325,6 +325,9 @@ func (d *dockerWSL) failSetup(parent, stageCtx context.Context, stage string, er
 	if path := d.collectDiagnostics(diagCtx, "setup-failure:"+stage); path != "" {
 		_ = se.WithArtifact(path)
 	}
+	if _, sshFailed := errors.AsType[*sshOracleError](err); sshFailed && diagCtx.Err() == nil {
+		d.logSSHOracleStatus(diagCtx)
+	}
 	return se
 }
 

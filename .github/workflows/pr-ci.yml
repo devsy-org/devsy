@@ -1302,6 +1302,18 @@ jobs:
             --crun-path /usr/local/bin/crun \
             --bootstrap-timeout 270s
 
+      - name: setup Go for WSLg tests
+        if: matrix.setup_docker_wsl
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+          # Restoring the roughly 2 GB unit cache takes about 5 minutes on Windows.
+          cache: false
+      - name: download modules and compile WSLg tests
+        if: matrix.setup_docker_wsl
+        shell: pwsh
+        timeout-minutes: 12
+        run: '& "$env:RUNNER_TEMP\devsy-ci-tool\devsy-ci-tool.exe" wslg build'
       - name: setup WSL2 Ubuntu
         id: setup_wsl
         if: matrix.setup_docker_wsl
@@ -1346,15 +1358,6 @@ jobs:
           $actualHash = (Get-FileHash -Path $plugin -Algorithm SHA256).Hash.ToLower()
           if ($actualHash -ne $expectedHash) { throw 'Compose SHA256 mismatch' }
 
-      - name: setup Go
-        if: matrix.setup_docker_wsl
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        with:
-          go-version-file: go.mod
-          cache: false
-
-      # Restoring the 2 GB unit cache takes about 5 min on Windows, longer
-      # than compiling the two WSLg test packages cold.
       - name: test real noninteractive WSLg discovery and Compose parity
         if: matrix.setup_docker_wsl
         shell: pwsh
@@ -1362,11 +1365,7 @@ jobs:
         env:
           DEVSY_WSLG_TEST_DISTRO: Ubuntu-24.04
           DEVSY_WSLG_TEST_USER: devsyci
-        run: |
-          docker compose version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test -count=1 -v -timeout 3m ./pkg/wslg ./pkg/compose -run '^TestWSLg'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: '& "$env:RUNNER_TEMP\devsy-ci-tool\devsy-ci-tool.exe" wslg test'
 
       # Runs the suite's `host_setup` actions from hack/ci/suites.yaml
       # (for example removing Docker or trusting a local registry).

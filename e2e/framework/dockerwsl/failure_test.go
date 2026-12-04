@@ -7,9 +7,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/devsy-org/devsy/e2e/framework/runenv"
 	"github.com/devsy-org/devsy/e2e/framework/runenv/runenvtest"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -252,6 +255,96 @@ func (s *DockerWSLFailureSuite) TestSSHDockerInfoRetriesAreBounded() {
 	s.Equal([]runenv.Code{runenv.CodeDockerWSLEndpoint}, runenvtest.CodesOf(err))
 	s.Contains(err.Error(), "timed out")
 	s.Equal(sshAuthAttempts, s.rig.runner.count(kindDockerInfoSSH))
+	s.Equal(1, s.rig.runner.count(kindWSLUnknown), "one snapshot after the last retry")
+}
+
+func (s *DockerWSLFailureSuite) TestSSHOracleSnapshotFollowsArtifactCollection() {
+	const artifactTail = "oracle diagnostics before snapshot"
+	s.rig.onResult(kindDockerInfoSSH, exitWith(255, "Permission denied (publickey)."))
+	s.rig.onResult("wsl-diagnostics", runenv.CommandResult{Stdout: artifactTail})
+	s.rig.on(kindWSLUnknown, func(context.Context, runenv.Command) (runenv.CommandResult, error) {
+		s.Contains(s.rig.files.Text(testFixtureDiagnostics()), artifactTail)
+		return runenv.CommandResult{ExitCode: 23}, nil
+	})
+
+	s.Require().Error(s.rig.setup())
+	s.Equal(1, s.rig.runner.count(kindWSLUnknown))
+}
+
+func (s *DockerWSLFailureSuite) TestDaemonIDMismatchDoesNotTakeSSHSnapshot() {
+	s.rig.runner.idSSH = "ZZZZ:YYYY:XXXX:WWWW"
+
+	err := s.rig.setup()
+
+	s.Equal([]runenv.Code{runenv.CodeDockerWSLEndpoint}, runenvtest.CodesOf(err))
+	s.Contains(err.Error(), "differs")
+	s.Zero(s.rig.runner.count(kindWSLUnknown))
+}
+
+func (s *DockerWSLFailureSuite) TestSSHOracleRetryKeepsSetupBudget() {
+	synctest.Test(s.T(), func(t *testing.T) {
+		rig := newSlowSSHOracleStatusRig(t)
+		rig.on(
+			kindDockerInfoSSH,
+			func(_ context.Context, c runenv.Command) (runenv.CommandResult, error) {
+				if rig.runner.count(kindDockerInfoSSH) == 1 {
+					return runenv.CommandResult{ExitCode: -1, TimedOut: true}, nil
+				}
+				return rig.runner.defaultResult(kindDockerInfoSSH, c), nil
+			},
+		)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+
+		id, err := rig.controller().sshDaemonID(ctx, wantEndpoint)
+
+		require.NoError(t, err)
+		require.Equal(t, testDaemonID, id)
+		require.Equal(t, 2, rig.runner.count(kindDockerInfoSSH))
+		require.Zero(t, rig.runner.count(kindWSLUnknown), "no snapshot on success")
+	})
+}
+
+func (s *DockerWSLFailureSuite) TestSSHOracleFailureKeepsClassification() {
+	synctest.Test(s.T(), func(t *testing.T) {
+		rig := newSlowSSHOracleStatusRig(t)
+		rig.on(
+			kindDockerInfoSSH,
+			func(context.Context, runenv.Command) (runenv.CommandResult, error) {
+				time.Sleep(2500 * time.Millisecond)
+				return exitWith(255, "Permission denied (publickey)."), nil
+			},
+		)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		d := rig.controller()
+
+		_, err := d.sshDaemonID(ctx, wantEndpoint)
+		require.Error(t, err)
+		err = d.failSetup(t.Context(), ctx, stageOracles, err)
+
+		require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
+		require.Equal(t, []runenv.Code{runenv.CodeDockerWSLEndpoint}, runenvtest.CodesOf(err))
+		require.Equal(t, 1, rig.runner.count(kindDockerInfoSSH))
+		require.Equal(t, 1, rig.runner.count(kindWSLUnknown))
+		require.Contains(
+			t,
+			rig.out.String(),
+			"sshd_process=true dockerd_process=true docker_socket=true",
+		)
+		require.NotContains(t, rig.out.String(), "private-probe-output")
+	})
+}
+
+func newSlowSSHOracleStatusRig(t *testing.T) *wslRig {
+	t.Helper()
+	rig := newWSLRig(t)
+	rig.deps.Clock = runenv.NewDefaultDependencies().Clock
+	rig.on(kindWSLUnknown, func(_ context.Context, c runenv.Command) (runenv.CommandResult, error) {
+		time.Sleep(c.Timeout)
+		return exitWith(23, "private-probe-output"), nil
+	})
+	return rig
 }
 
 func (s *DockerWSLFailureSuite) TestUnverifiedCLINeverRuns() {
