@@ -1128,9 +1128,7 @@ func getDefaultPassword(
 	if err != nil {
 		if kerrors.IsNotFound(err) {
 			devsyNamespace, err := kubeClient.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
-				ObjectMeta: metav1.ObjectMeta{
-					Name: namespace,
-				},
+				Name: namespace,
 			}, metav1.CreateOptions{})
 			if err != nil {
 				return "", err
@@ -1318,9 +1316,7 @@ func ensureAdminPassword(
 		return false, err
 	case admin == nil:
 		admin, err = devsyClient.StorageV1().Users().Create(ctx, &storagev1.User{
-			ObjectMeta: metav1.ObjectMeta{
-				Name: adminValue,
-			},
+			Name: adminValue,
 			Spec: storagev1.UserSpec{
 				Username: adminValue,
 				Email:    "test@domain.tld",
@@ -1383,10 +1379,8 @@ func ensureAdminPasswordSecret(
 
 	// recreate the password secret if missing, e.g. after the loft namespace was deleted without the admin user
 	secret = &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      ref.SecretName,
-			Namespace: ref.SecretNamespace,
-		},
+		Name:      ref.SecretName,
+		Namespace: ref.SecretNamespace,
 		Data: map[string][]byte{
 			key: []byte(passwordHash),
 		},
