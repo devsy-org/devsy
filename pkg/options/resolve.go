@@ -166,6 +166,47 @@ func ResolveAndSaveOptionsWorkspace(
 	return workspace, nil
 }
 
+// RefreshWorkspaceRequest carries the inputs of RefreshWorkspaceOptions.
+type RefreshWorkspaceRequest struct {
+	DevConfig         *config.Config
+	ProviderConfig    *provider.ProviderConfig
+	OriginalWorkspace *provider.Workspace
+	UserOptionsRaw    []string
+	Reconfigure       bool
+	UpdateInstance    func(context.Context) error
+}
+
+// RefreshWorkspaceOptions parses raw user options, resolves and saves workspace
+// options, and optionally invokes req.UpdateInstance when req.Reconfigure is set.
+func RefreshWorkspaceOptions(
+	ctx context.Context,
+	req RefreshWorkspaceRequest,
+) (*provider.Workspace, error) {
+	userOptions, err := provider.ParseOptions(req.UserOptionsRaw)
+	if err != nil {
+		return nil, fmt.Errorf("parse options: %w", err)
+	}
+
+	workspace, err := ResolveAndSaveOptionsWorkspace(ctx, ResolveWorkspaceRequest{
+		DevConfig:         req.DevConfig,
+		ProviderConfig:    req.ProviderConfig,
+		OriginalWorkspace: req.OriginalWorkspace,
+		UserOptions:       userOptions,
+		Options:           []resolver.Option{resolver.WithResolveSubOptions()},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if req.Reconfigure && req.UpdateInstance != nil {
+		if err := req.UpdateInstance(ctx); err != nil {
+			return nil, err
+		}
+	}
+
+	return workspace, nil
+}
+
 // ResolveOptionsRequest carries the inputs of ResolveOptions.
 type ResolveOptionsRequest struct {
 	DevConfig      *config.Config

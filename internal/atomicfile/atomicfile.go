@@ -1,0 +1,74 @@
+package atomicfile
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// Write writes data to path atomically via a same-directory temporary file and
+// rename, then fsyncs the parent directory on POSIX systems.
+func Write(path string, data []byte, perm os.FileMode) error {
+	if err := writeAndRename(path, data, perm); err != nil {
+		return err
+	}
+	if err := SyncDir(filepath.Dir(path)); err != nil {
+		return fmt.Errorf("sync parent dir: %w", err)
+	}
+	return nil
+}
+
+// WriteEnsureDir creates the parent directory if needed (with dirPerm), writes
+// data to path atomically via a same-directory temporary file and rename, and
+// best-effort fsyncs the parent directory.
+func WriteEnsureDir(path string, data []byte, perm, dirPerm os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, dirPerm); err != nil {
+		return fmt.Errorf("create parent dir: %w", err)
+	}
+	if err := writeAndRename(path, data, perm); err != nil {
+		return err
+	}
+	_ = SyncDir(dir)
+	return nil
+}
+
+func writeAndRename(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return fmt.Errorf("create temp file: %w", err)
+	}
+	tmpName := tmp.Name()
+	cleanup := func() { _ = os.Remove(tmpName) } //nolint:gosec // temp file created in target dir
+
+	if err := populateTempFile(tmp, data, perm); err != nil {
+		cleanup()
+		return err
+	}
+	//nolint:gosec // atomic replace within target directory
+	if err := os.Rename(tmpName, path); err != nil {
+		cleanup()
+		return fmt.Errorf("rename temp file: %w", err)
+	}
+	return nil
+}
+
+func populateTempFile(tmp *os.File, data []byte, perm os.FileMode) error {
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("chmod temp file: %w", err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write temp file: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("sync temp file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close temp file: %w", err)
+	}
+	return nil
+}

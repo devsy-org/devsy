@@ -566,7 +566,7 @@ func (t *Task) recordFailure(err error, failedLaunch bool) error {
 			s.Error = redactor.Redact(message)
 			s.ErrorCode = redactor.Redact(string(classified.Code))
 			s.ErrorHint = redactor.Redact(classified.Hint)
-			s.ErrorContext = redactContext(classified.Context, redactor)
+			s.ErrorContext = redactor.RedactMap(classified.Context)
 		}
 		s.ErrorContext = withRunContext(s.ErrorContext, runContext)
 	})
@@ -642,7 +642,7 @@ func recordErrorInfo(s *State, info *status.ErrorInfo, redactor *secrets.Redacto
 	s.Error = redactor.Redact(info.Message)
 	s.ErrorCode = redactor.Redact(info.Code)
 	s.ErrorHint = redactor.Redact(info.Hint)
-	s.ErrorContext = redactContext(info.Context, redactor)
+	s.ErrorContext = redactor.RedactMap(info.Context)
 }
 
 // recoverableFailure identifies optional workspace-up phases whose failures
@@ -656,17 +656,6 @@ func recoverableFailure(phase status.Phase) bool {
 	default:
 		return false
 	}
-}
-
-func redactContext(values map[string]string, redactor *secrets.Redactor) map[string]string {
-	if len(values) == 0 {
-		return nil
-	}
-	redacted := make(map[string]string, len(values))
-	for key, value := range values {
-		redacted[redactor.Redact(key)] = redactor.Redact(value)
-	}
-	return redacted
 }
 
 func (s *State) touch() {

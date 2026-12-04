@@ -11,6 +11,7 @@ import (
 	"sort"
 	"time"
 
+	internalatomicfile "github.com/devsy-org/devsy/internal/atomicfile"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/random"
@@ -718,19 +719,8 @@ func (s *Store) write(state *State) error {
 	if err := atomicfile.Rename(tmpPath, target); err != nil {
 		return fmt.Errorf("commit task state: %w", err)
 	}
-	syncDir(s.dir)
+	_ = internalatomicfile.SyncDir(s.dir)
 	return nil
-}
-
-// syncDir fsyncs a directory so a rename survives a crash.
-func syncDir(dir string) {
-	//nolint:gosec // path is inside the internal task store
-	d, err := os.Open(dir) // #nosec G304 -- store's own task dir.
-	if err != nil {
-		return
-	}
-	defer func() { _ = d.Close() }()
-	_ = d.Sync()
 }
 
 func (s *Store) create(opts CreateOptions, launch bool) (*Task, error) {

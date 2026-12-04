@@ -103,7 +103,7 @@ func WriteCLIErrorJSON(w io.Writer, err error) error {
 		Code:    string(classified.Code),
 		Message: classified.Message,
 		Hint:    classified.Hint,
-		Context: redactContext(classified.Context, redactor),
+		Context: redactor.RedactMap(classified.Context),
 	}
 	env.Message = redactor.Redact(env.Message)
 	env.Hint = redactor.Redact(env.Hint)
@@ -210,19 +210,8 @@ func redactError(info *status.ErrorInfo, redactor *secrets.Redactor) *status.Err
 		Code:    redactor.Redact(info.Code),
 		Message: redactor.Redact(info.Message),
 		Hint:    redactor.Redact(info.Hint),
-		Context: redactContext(info.Context, redactor),
+		Context: redactor.RedactMap(info.Context),
 	}
-}
-
-func redactContext(values map[string]string, redactor *secrets.Redactor) map[string]string {
-	if len(values) == 0 {
-		return nil
-	}
-	redacted := make(map[string]string, len(values))
-	for key, value := range values {
-		redacted[redactor.Redact(key)] = redactor.Redact(value)
-	}
-	return redacted
 }
 
 // hasCurrentStatusShape reports whether the line has only current status

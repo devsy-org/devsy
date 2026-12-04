@@ -387,3 +387,23 @@ func isTemplateSynced(workspace *managementv1.DevsyWorkspaceInstance) bool {
 
 	return false
 }
+
+// TemplateUpdateRequired reports whether a platform workspace instance needs
+// its template to be resolved or synced with newer template changes.
+func TemplateUpdateRequired(instance *managementv1.DevsyWorkspaceInstance) bool {
+	var templateResolved, templateChangesAvailable bool
+	for _, condition := range instance.Status.Conditions {
+		if condition.Type == storagev1.InstanceTemplateResolved {
+			templateResolved = condition.Status == corev1.ConditionTrue
+			continue
+		}
+
+		if condition.Type == storagev1.InstanceTemplateSynced {
+			templateChangesAvailable = condition.Status == corev1.ConditionFalse &&
+				condition.Reason == "TemplateChangesAvailable"
+			continue
+		}
+	}
+
+	return !templateResolved || templateChangesAvailable
+}

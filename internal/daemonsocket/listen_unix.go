@@ -1,0 +1,36 @@
+//go:build !windows
+
+package daemonsocket
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+)
+
+// ListenUnix binds a Unix domain socket at addr with the requested file mode.
+// It fails if another listener is already accepting connections on addr,
+// removes stale socket files, and creates missing parent directories.
+func ListenUnix(addr string, perm os.FileMode) (net.Listener, error) {
+	conn, err := net.Dial("unix", addr)
+	if err == nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("%s: address already in use", addr)
+	}
+	_ = os.Remove(addr)
+
+	sockDir := filepath.Dir(addr)
+	if _, err := os.Stat(sockDir); errors.Is(err, os.ErrNotExist) {
+		//nolint:gosec // socket directory permissions match daemon socket requirements
+		_ = os.MkdirAll(sockDir, 0o755)
+	}
+	pipe, err := net.Listen("unix", addr)
+	if err != nil {
+		return nil, err
+	}
+	//nolint:gosec // socket permissions are explicitly chosen by caller (0600 or 0666)
+	_ = os.Chmod(addr, perm)
+	return pipe, nil
+}

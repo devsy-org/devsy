@@ -58,7 +58,7 @@ func (r *tunnelStatusReporter) statusUpdate(e status.Event) *tunnel.StatusUpdate
 					Code:    redactor.Redact(e.Error.Code),
 					Message: redactor.Redact(e.Error.Message),
 					Hint:    redactor.Redact(e.Error.Hint),
-					Context: redactContext(e.Error.Context, redactor),
+					Context: redactor.RedactMap(e.Error.Context),
 				}
 			}
 			return nil
@@ -70,17 +70,6 @@ func (r *tunnelStatusReporter) send(update *tunnel.StatusUpdate) {
 	ctx, cancel := context.WithTimeout(r.ctx, 5*time.Second)
 	defer cancel()
 	_, _ = r.client.Status(ctx, update)
-}
-
-func redactContext(values map[string]string, redactor *secrets.Redactor) map[string]string {
-	if len(values) == 0 {
-		return nil
-	}
-	redacted := make(map[string]string, len(values))
-	for key, value := range values {
-		redacted[redactor.Redact(key)] = redactor.Redact(value)
-	}
-	return redacted
 }
 
 func (r *tunnelStatusReporter) worker() {
