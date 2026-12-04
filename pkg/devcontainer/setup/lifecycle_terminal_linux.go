@@ -113,7 +113,7 @@ func runInteractiveProcess(
 	}
 
 	inputDone := make(chan struct{})
-	outputDone := make(chan error, 1)
+	outputDone := make(chan struct{})
 	waitDone := make(chan error, 1)
 	resizeDone := make(chan struct{})
 	stopResize := make(chan struct{})
@@ -128,16 +128,16 @@ func runInteractiveProcess(
 		return result, err
 	}
 	go func() { defer close(inputDone); _, _ = io.Copy(terminal.InputWriter(), input) }()
+	state := &interactiveWait{waitDone: waitDone, outputDone: outputDone}
 	go func() {
-		_, copyErr := io.Copy(
+		_, state.outputErr = io.Copy(
 			&interactiveOutput{writer: a.Output(), progress: progress},
 			reader,
 		)
-		outputDone <- copyErr
+		close(outputDone)
 	}()
 	go func() { waitDone <- process.Wait() }()
 	go resizeInteractive(terminal, a, stopResize, resizeDone)
-	state := &interactiveWait{waitDone: waitDone, outputDone: outputDone}
 	state.wait(ctx, a, progress)
 	if state.sessionErr != nil {
 		state.stop(process)
@@ -197,7 +197,8 @@ func interactiveResult(waitErr, sessionErr error) (subprocess.Result, error) {
 
 type interactiveWait struct {
 	waitDone   <-chan error
-	outputDone <-chan error
+	outputDone <-chan struct{}
+	outputErr  error // Published by closing outputDone.
 	waitErr    error
 	sessionErr error
 	waited     bool
@@ -346,10 +347,10 @@ func (s *interactiveWait) waitStep(
 	select {
 	case s.waitErr = <-s.waitDone:
 		s.processExited(d)
-	case err := <-s.outputDone:
+	case <-s.outputDone:
 		s.drained = true
 		s.outputDone = nil
-		s.sessionErr = err
+		s.sessionErr = s.outputErr
 	case <-progress:
 		d.reset()
 	case <-d.graceC:
