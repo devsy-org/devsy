@@ -63,9 +63,7 @@ func (s *DockerDriverTestSuite) TestShouldSkipUpdate_RootWithDifferentGID() {
 
 func (s *DockerDriverTestSuite) TestShouldUpdateUserUID_DefaultTrue_WhenConfigNil() {
 	cfg := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			RemoteUser: testRemoteUser,
-		},
+		RemoteUser: testRemoteUser,
 	}
 	s.driver.UpdateRemoteUserUIDDefault = ""
 	result := s.driver.shouldUpdateUserUID(cfg)
@@ -76,9 +74,7 @@ func (s *DockerDriverTestSuite) TestShouldUpdateUserUID_DefaultTrue_WhenConfigNi
 
 func (s *DockerDriverTestSuite) TestShouldUpdateUserUID_CLIDefaultOff_WhenConfigNil() {
 	cfg := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			RemoteUser: testRemoteUser,
-		},
+		RemoteUser: testRemoteUser,
 	}
 	s.driver.UpdateRemoteUserUIDDefault = testUpdateUIDDefaultOff
 	result := s.driver.shouldUpdateUserUID(cfg)
@@ -87,9 +83,7 @@ func (s *DockerDriverTestSuite) TestShouldUpdateUserUID_CLIDefaultOff_WhenConfig
 
 func (s *DockerDriverTestSuite) TestShouldUpdateUserUID_CLIDefaultOn_WhenConfigNil() {
 	cfg := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			RemoteUser: testRemoteUser,
-		},
+		RemoteUser: testRemoteUser,
 	}
 	s.driver.UpdateRemoteUserUIDDefault = testUpdateUIDDefaultOn
 	result := s.driver.shouldUpdateUserUID(cfg)
@@ -101,10 +95,8 @@ func (s *DockerDriverTestSuite) TestShouldUpdateUserUID_CLIDefaultOn_WhenConfigN
 func (s *DockerDriverTestSuite) TestShouldUpdateUserUID_ConfigTakesPrecedence_True() {
 	t := true
 	cfg := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			RemoteUser:          testRemoteUser,
-			UpdateRemoteUserUID: &t,
-		},
+		RemoteUser:          testRemoteUser,
+		UpdateRemoteUserUID: &t,
 	}
 	s.driver.UpdateRemoteUserUIDDefault = testUpdateUIDDefaultOff
 	result := s.driver.shouldUpdateUserUID(cfg)
@@ -116,10 +108,8 @@ func (s *DockerDriverTestSuite) TestShouldUpdateUserUID_ConfigTakesPrecedence_Tr
 func (s *DockerDriverTestSuite) TestShouldUpdateUserUID_ConfigTakesPrecedence_False() {
 	f := false
 	cfg := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			RemoteUser:          testRemoteUser,
-			UpdateRemoteUserUID: &f,
-		},
+		RemoteUser:          testRemoteUser,
+		UpdateRemoteUserUID: &f,
 	}
 	s.driver.UpdateRemoteUserUIDDefault = testUpdateUIDDefaultOn
 	result := s.driver.shouldUpdateUserUID(cfg)
@@ -128,12 +118,8 @@ func (s *DockerDriverTestSuite) TestShouldUpdateUserUID_ConfigTakesPrecedence_Fa
 
 func (s *DockerDriverTestSuite) TestGetContainerUser_RemoteUserPriority() {
 	cfg := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			RemoteUser: "remote",
-		},
-		NonComposeBase: config.NonComposeBase{
-			ContainerUser: testContainerUser,
-		},
+		RemoteUser:    "remote",
+		ContainerUser: testContainerUser,
 	}
 
 	result := s.driver.getContainerUser(cfg)
@@ -143,9 +129,7 @@ func (s *DockerDriverTestSuite) TestGetContainerUser_RemoteUserPriority() {
 
 func (s *DockerDriverTestSuite) TestGetContainerUser_ContainerUserFallback() {
 	cfg := &config.DevContainerConfig{
-		NonComposeBase: config.NonComposeBase{
-			ContainerUser: testContainerUser,
-		},
+		ContainerUser: testContainerUser,
 	}
 
 	result := s.driver.getContainerUser(cfg)
@@ -163,9 +147,7 @@ func (s *DockerDriverTestSuite) TestGetContainerUser_BothEmpty() {
 
 func (s *DockerDriverTestSuite) TestGatherUpdateRequirements_WithRemoteUser() {
 	cfg := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			RemoteUser: "testuser",
-		},
+		RemoteUser: "testuser",
 	}
 
 	localUser, containerUser, err := s.driver.gatherUpdateRequirements(cfg)
@@ -177,9 +159,7 @@ func (s *DockerDriverTestSuite) TestGatherUpdateRequirements_WithRemoteUser() {
 
 func (s *DockerDriverTestSuite) TestGatherUpdateRequirements_WithContainerUser() {
 	cfg := &config.DevContainerConfig{
-		NonComposeBase: config.NonComposeBase{
-			ContainerUser: testContainerUser,
-		},
+		ContainerUser: testContainerUser,
 	}
 
 	localUser, containerUser, err := s.driver.gatherUpdateRequirements(cfg)

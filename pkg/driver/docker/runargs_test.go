@@ -141,9 +141,7 @@ func (s *DockerDriverTestSuite) TestAddRunPlatform_ExplicitInConfigNotDuplicated
 		params: &driver.RunImageDevContainerParams{
 			Options: &driver.RunOptions{Platform: "linux/amd64"},
 			ParsedConfig: &config.DevContainerConfig{
-				NonComposeBase: config.NonComposeBase{
-					RunArgs: []string{"--platform", "linux/arm64"},
-				},
+				RunArgs: []string{"--platform", "linux/arm64"},
 			},
 		},
 	}
@@ -257,7 +255,7 @@ func (s *DockerDriverTestSuite) TestRunArgsBuilderPreservesRawMountFlags() {
 	args, err := s.driver.buildRunArgs(
 		&driver.RunImageDevContainerParams{
 			ParsedConfig: &config.DevContainerConfig{
-				NonComposeBase: config.NonComposeBase{RunArgs: []string{rawMount}},
+				RunArgs: []string{rawMount},
 			},
 			Options: &driver.RunOptions{Image: "alpine"},
 		},
