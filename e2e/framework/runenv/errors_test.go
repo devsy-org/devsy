@@ -82,9 +82,9 @@ func (s *ErrorsSuite) TestDetailMasksPEMOverlappingAssignment() {
 func (s *ErrorsSuite) TestDetailBoundsPEMRegistration() {
 	const limit = 64 << 10
 	const open = "-----BEGIN " + "PRIVATE KEY-----\n"
-	const close = "\n-----END " + "PRIVATE KEY-----"
+	const endMarker = "\n-----END " + "PRIVATE KEY-----"
 	detail := func(size int) string {
-		pem := open + strings.Repeat("A", size-len(open)-len(close)) + close
+		pem := open + strings.Repeat("A", size-len(open)-len(endMarker)) + endMarker
 		return NewStageError(CodeDockerWSLDaemon, "e2e-test", nil).
 			WithDetail("public start\n" + pem + "\npublic end").Detail
 	}
