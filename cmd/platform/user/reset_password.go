@@ -135,9 +135,7 @@ func (cmd *PasswordCmd) resolveUser(
 			StorageV1().
 			Users().
 			Create(ctx, &storagev1.User{
-				ObjectMeta: metav1.ObjectMeta{
-					Name: cmd.User,
-				},
+				Name: cmd.User,
 				Spec: storagev1.UserSpec{
 					Username: cmd.User,
 					Subject:  cmd.User,
@@ -267,10 +265,8 @@ func (cmd *PasswordCmd) upsertPasswordSecret(
 		_, err = managementClient.CoreV1().
 			Secrets(ref.SecretNamespace).
 			Create(ctx, &corev1.Secret{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      ref.SecretName,
-					Namespace: ref.SecretNamespace,
-				},
+				Name:      ref.SecretName,
+				Namespace: ref.SecretNamespace,
 				Data: map[string][]byte{
 					ref.Key: passwordHash,
 				},
