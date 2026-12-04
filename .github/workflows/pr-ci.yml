@@ -408,6 +408,21 @@ jobs:
           go vet -tags integration ./pkg/agent/delivery/...
           go vet -tags profile ./cmd/...
 
+      # golangci-lint runs dupl per package and per build tag. Running standalone
+      # dupl across all non-test, non-generated Go files catches cross-package and
+      # cross-platform duplicates as well.
+      - name: check cross-package duplicates (dupl)
+        run: |
+          files="$(mktemp)"
+          trap 'rm -f "$files"' EXIT
+          find cmd pkg internal hack e2e logging -name '*.go' ! -name '*_test.go' ! -name '*.pb.go' | sort > "$files"
+          output="$(go tool dupl -files -t 150 -plumbing < "$files")"
+          if [ -n "$output" ]; then
+            printf '%s\n' "$output"
+            printf 'error: cross-package duplicate code detected (threshold 150 tokens)\n' >&2
+            exit 1
+          fi
+
   # Native host tests: they execute the real `gh` CLI, so they run per host OS
   # outside the unit tier's package list. macOS runs them in its unit job.
   github-credential-host-tests:
