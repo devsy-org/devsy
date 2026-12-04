@@ -91,9 +91,7 @@ func (e *Engine) endResultLocked(
 		return session.Session{}, err
 	}
 	next, err := e.store.Transition(id, cur.State, to, string(reason))
-	if err == nil {
-		e.queueExpiry.observe(next)
-	} else {
+	if err != nil {
 		e.observeQueuedEnd(cur)
 	}
 	return next, err

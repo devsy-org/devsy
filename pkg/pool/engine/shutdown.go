@@ -69,21 +69,12 @@ func (e *Engine) listShutdownWork(sessions []session.Session) (map[string]shutdo
 		switch {
 		case cur.ID != "":
 			items[s.ID] = shutdownItem{row: cur}
-		case errors.Is(endErr, ErrAuditFailed) && !e.noWorkspace(s):
+		case errors.Is(endErr, ErrAuditFailed):
 			items[s.ID] = shutdownItem{row: s, failedEnd: true}
 		}
 		err = errors.Join(err, endErr)
 	}
 	return items, err
-}
-
-func (e *Engine) noWorkspace(row session.Session) bool {
-	_, tracked := e.expiries[row.ID]
-	return !tracked && session.OwnsID(e.pool, row.ID) && !mayHaveWorkspace(row)
-}
-
-func (e *Engine) settleNeverStarted(_ context.Context, id string) (outcome, error) {
-	return e.closeReclaimed(id, outcome{result: resultDeleted}), nil
 }
 
 func (e *Engine) recordShutdown(s session.Session) (session.Session, error) {
@@ -158,11 +149,7 @@ func (e *Engine) reclaimShutdownItem(ctx context.Context, item shutdownItem) err
 	if item.failedEnd {
 		return reclaimWithoutBookkeeping(ctx, item.row.ID, e.tryRemoveResources)
 	}
-	remove := e.tryRemoveResources
-	if e.noWorkspace(item.row) {
-		remove = e.settleNeverStarted
-	}
-	_, closeErr, err := e.attemptReclaimWith(ctx, item.row, remove)
+	_, closeErr, err := e.attemptReclaimWith(ctx, item.row, e.tryRemoveResources)
 	return errors.Join(closeErr, err)
 }
 

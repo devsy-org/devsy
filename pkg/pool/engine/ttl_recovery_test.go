@@ -242,28 +242,6 @@ func (s *EngineSuite) TestRunTTLReclaimsWhenEndTransitionPublishesThenFails() {
 	s.assertSingleEnd(reclaimed, EndTTL)
 }
 
-func (s *EngineSuite) TestQueuedTTLDoesNotPromoteAfterAClockRollback() {
-	f := s.setupRun()
-	store := &ttlWriteStore{Store: s.store, blocked: writeEndIntent}
-	f.eng.store, f.eng.ttl = store, time.Minute
-	queued, err := s.store.Admit(runKey)
-	s.Require().NoError(err)
-	s.now = queued.Session.Created.Add(f.eng.ttl)
-	_, err = f.eng.Sweep(s.T().Context())
-	s.Require().ErrorIs(err, errBoom)
-	s.Equal(session.StateQueued, s.load(queued.Session.ID).State)
-
-	store.blocked = ""
-	s.now = queued.Session.Created.Add(-time.Hour)
-	adm, err := f.eng.RunWithResult(s.T().Context(), runKey, unexpectedRunJob)
-	s.Require().ErrorIs(err, errSessionTTL)
-	s.True(adm.Existing)
-	s.Equal(queued.Session.ID, adm.Session.ID)
-	s.Equal(session.StateDeleted, adm.Session.State)
-	s.NotContains(f.channels.log, stepSpawn)
-	s.assertSingleEnd(adm.Session, EndTTL)
-}
-
 func (s *EngineSuite) TestTTLReclaimsAfterAnotherWorkspaceSpawns() {
 	t := s.T()
 	f := s.setupRun()

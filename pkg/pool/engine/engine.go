@@ -114,7 +114,6 @@ type Engine struct {
 	openChannels  map[string]SessionChannel
 	runOwners     map[string]bool
 	expiries      map[string]sessionExpiry
-	queueExpiry   queueExpiry
 	runtimeLimit  int
 	sweeping      *sweepAttempt
 	sweepRetries  map[string]time.Time
@@ -142,7 +141,6 @@ func New(cfg Config) (*Engine, error) {
 		openChannels:  make(map[string]SessionChannel),
 		runOwners:     make(map[string]bool),
 		expiries:      make(map[string]sessionExpiry),
-		queueExpiry:   queueExpiry{marks: make(map[string]bool), limit: limits.MaxQueued},
 		runtimeLimit:  limits.MaxConcurrent,
 		sweepRetries:  make(map[string]time.Time),
 		stopRequested: cfg.Stopping,
@@ -165,14 +163,12 @@ func (e *Engine) load(id string) (session.Session, error) {
 	if err := e.checkSessionPool(id, cur.Pool); err != nil {
 		return session.Session{}, err
 	}
-	e.queueExpiry.observe(cur)
 	return cur, nil
 }
 
 func (e *Engine) checkSessionPool(id, pool string) error {
 	if pool != e.pool {
 		delete(e.expiries, id)
-		delete(e.queueExpiry.marks, id)
 		return ErrForeignPool
 	}
 	return nil

@@ -10,16 +10,11 @@ import (
 
 var errSessionTTL = errors.New("pool session TTL expired")
 
-func (e *Engine) runContext(
-	ctx context.Context, cur session.Session,
-) (context.Context, context.CancelFunc) {
-	if e.queueExpiry.expired(cur) || e.expiries[cur.ID].expired {
-		return context.WithTimeoutCause(ctx, 0, errSessionTTL)
-	}
+func (e *Engine) runContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	if e.ttl <= 0 {
 		return ctx, nil
 	}
-	return context.WithTimeoutCause(ctx, cur.Created.Add(e.ttl).Sub(e.now()), errSessionTTL)
+	return context.WithTimeoutCause(ctx, e.ttl, errSessionTTL)
 }
 
 func (e *Engine) sweepDeadline(cur session.Session, now time.Time) (EndReason, time.Time) {
@@ -29,13 +24,14 @@ func (e *Engine) sweepDeadline(cur session.Session, now time.Time) (EndReason, t
 	if reason := e.recordedSweepReason(cur); reason != "" {
 		return reason, time.Time{}
 	}
+	if cur.State == session.StateQueued {
+		return "", time.Time{}
+	}
 	reason, deadline := e.lifecycleDeadline(cur)
 	if !deadline.IsZero() && !deadline.After(now) {
 		return reason, time.Time{}
 	}
 	switch cur.State {
-	case session.StateQueued:
-		return "", deadline
 	case session.StateReady, session.StateIdle:
 		if !deadline.IsZero() {
 			return "", deadline
@@ -48,15 +44,15 @@ func (e *Engine) recordedSweepReason(cur session.Session) EndReason {
 	if cur.EndReason != "" {
 		return EndReason(cur.EndReason)
 	}
-	if e.expiries[cur.ID].expired || (promotable(cur) && e.queueExpiry.expired(cur)) {
+	if e.expiries[cur.ID].expired {
 		return EndTTL
 	}
 	return ""
 }
 
 func (e *Engine) lifecycleDeadline(cur session.Session) (EndReason, time.Time) {
-	var ttlAt time.Time
-	if e.ttl > 0 {
+	ttlAt := e.expiries[cur.ID].deadline
+	if e.ttl > 0 && ttlAt.IsZero() {
 		ttlAt = cur.Created.Add(e.ttl)
 	}
 	if e.idleTimeout > 0 && (cur.State == session.StateReady || cur.State == session.StateIdle) {

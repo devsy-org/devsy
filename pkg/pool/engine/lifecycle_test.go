@@ -57,41 +57,6 @@ func (s *EngineSuite) checkSweepDeadline(
 	s.assertSingleEnd(s.load(cur.ID), reason)
 }
 
-func (s *EngineSuite) TestSweepExpiresQueuedSessionWithoutSpawning() {
-	s.eng.ttl = time.Hour
-	cur := s.sessionIn(session.StateQueued)
-	ctx := s.T().Context()
-	s.now = cur.Created.Add(time.Hour - time.Nanosecond)
-	next, err := s.eng.Sweep(ctx)
-	s.Require().NoError(err)
-	s.True(next.Equal(cur.Created.Add(time.Hour)))
-	s.Equal(session.StateQueued, s.load(cur.ID).State)
-
-	s.now = next
-	_, err = s.eng.Sweep(ctx)
-	s.Require().NoError(err)
-	s.Equal(session.StateReclaiming, s.load(cur.ID).State)
-	_, err = s.eng.Sweep(ctx)
-	s.Require().NoError(err)
-	s.Equal(session.StateDeleted, s.load(cur.ID).State)
-	s.assertSingleEnd(s.load(cur.ID), EndTTL)
-}
-
-func (s *EngineSuite) TestRunDoesNotStartAnExpiredQueuedSession() {
-	f := s.setupRun()
-	f.eng.ttl = time.Hour
-	queued, err := s.store.Admit(runKey)
-	s.Require().NoError(err)
-	s.now = queued.Session.Created.Add(f.eng.ttl)
-	adm, err := f.eng.RunWithResult(s.T().Context(), runKey, unexpectedRunJob)
-	s.Require().ErrorIs(err, errSessionTTL)
-	s.True(adm.Existing)
-	s.Equal(queued.Session.ID, adm.Session.ID)
-	s.Equal(session.StateDeleted, adm.Session.State)
-	s.NotContains(f.channels.log, stepSpawn)
-	s.assertSingleEnd(adm.Session, EndTTL)
-}
-
 func (s *EngineSuite) TestRunExpiresDuringSpawnOrJob() {
 	parent := s.T()
 	for _, phase := range []string{"spawn", "job"} {

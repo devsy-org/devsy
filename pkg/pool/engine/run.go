@@ -208,9 +208,6 @@ func (e *Engine) startRun(ctx context.Context, key string, opts runOptions) (run
 	if e.isStopping() {
 		return runStart{}, ErrShuttingDown
 	}
-	if !e.queueExpiry.cutoff.IsZero() {
-		return runStart{}, session.ErrPoolFull
-	}
 	return e.startRunLocked(ctx, key, opts)
 }
 
@@ -232,8 +229,7 @@ func (e *Engine) startRunLocked(
 		return start, nil
 	}
 	start.shouldEnd = true
-	start.ctx, start.cancel = e.runContext(ctx, adm.Session)
-	ctx = start.ctx
+	start.ctx = ctx
 	observe.emit(adm, true)
 	if err := ctx.Err(); err != nil {
 		return e.endUnpromotedRun(ctx, start, err)
@@ -243,6 +239,8 @@ func (e *Engine) startRunLocked(
 		return e.endUnpromotedRun(ctx, start, err)
 	}
 	start.admission.Session = cur
+	start.ctx, start.cancel = e.runContext(ctx)
+	ctx = start.ctx
 	observe.state(cur)
 	ch, err := e.channels.Open(cur)
 	if err != nil {
@@ -265,9 +263,6 @@ func (e *Engine) endUnpromotedRun(
 	ctx context.Context, start runStart, cause error,
 ) (runStart, error) {
 	end, runErr := runResult(ctx, JobResult{}, cause)
-	if EndReason(end.Reason) == EndTTL {
-		e.queueExpiry.mark(start.admission.Session)
-	}
 	cur, endErr := e.endRunLocked(ctx, start.admission.Session.ID, end, nil)
 	if cur.ID != "" {
 		start.admission.Session = cur

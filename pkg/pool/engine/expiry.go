@@ -28,7 +28,7 @@ func (e *Engine) reserveExpiry(cur session.Session) error {
 	}
 	x := sessionExpiry{}
 	if e.ttl > 0 {
-		x.deadline = cur.Created.Add(e.ttl)
+		x.deadline = e.now().Add(e.ttl)
 	}
 	e.expiries[cur.ID] = x
 	return nil
@@ -58,11 +58,6 @@ func copyEndResult(result session.EndResult) session.EndResult {
 	return result
 }
 
-func mayHaveWorkspace(cur session.Session) bool {
-	return cur.Started ||
-		(cur.Seq == 0 && cur.State != session.StateQueued && cur.State != session.StateDeleted)
-}
-
 func (e *Engine) latchExpiry(id string) {
 	x := e.expiries[id]
 	if !x.expired && x.due(e.now()) {
@@ -79,7 +74,6 @@ func (e *Engine) confirmExpiryRemoval(id string) {
 }
 
 func (e *Engine) forgetDeletedExpiry(cur session.Session) {
-	e.queueExpiry.observe(cur)
 	if e.expiries[cur.ID].removed {
 		delete(e.expiries, cur.ID)
 	}

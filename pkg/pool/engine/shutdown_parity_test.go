@@ -41,7 +41,7 @@ func (s *EngineSuite) TestShutdownMatchesMainRemovalCounts() {
 	}
 }
 
-func (s *EngineSuite) TestShutdownSettlesLaterNeverStartedRowAfterProvider() {
+func (s *EngineSuite) TestShutdownReclaimsLaterQueuedRowAfterLiveWorkspace() {
 	seconds := []int{16, 0}
 	ids := s.shutdownParityRows(seconds)
 	s.eng.auditor = auditFunc(func(ev audit.Event) error {
@@ -57,7 +57,7 @@ func (s *EngineSuite) TestShutdownSettlesLaterNeverStartedRowAfterProvider() {
 		s.NoError(err)
 		s.Equal(session.StateReclaiming, row.State)
 	})
-	s.Equal(ids[:1], calls)
+	s.Equal(ids, calls)
 	s.Equal(shutdownParityResult{deleted: 2, removed: 1}, result)
 }
 

@@ -67,7 +67,7 @@ func TestDaemonRetriesStartupBackoffWhileServing(t *testing.T) {
 	require.Equal(t, 2, countCalls(f, providertest.MethodReclaim))
 }
 
-func TestDaemonExpiresPersistedQueuedSessionAtOriginalTTL(t *testing.T) {
+func TestDaemonLeavesPersistedSessionQueuedAcrossTTL(t *testing.T) {
 	f := newFixture(t)
 	const ttl = time.Minute
 	f.cfg.Pool.Spec.Lifecycle.TTL.Duration = ttl
@@ -80,17 +80,12 @@ func TestDaemonExpiresPersistedQueuedSessionAtOriginalTTL(t *testing.T) {
 	stop, done := f.start(t, 0)
 	defer stop()
 
-	require.Equal(t, time.Second, receive(t, clock.waits))
-	require.Empty(t, f.endReasons(t))
-	clock.tick <- struct{}{}
-	require.LessOrEqual(t, receive(t, clock.waits), time.Duration(0))
+	require.Equal(t, sweepInterval, receive(t, clock.waits))
 	clock.tick <- struct{}{}
 	require.Equal(t, sweepInterval, receive(t, clock.waits))
-	require.Equal(t, []string{string(engine.EndTTL)}, f.endReasons(t)[queued.ID])
+	require.Empty(t, f.endReasons(t))
 	require.Zero(t, countCalls(f, providertest.MethodSpawn))
-	_, replay := openRun(t, f, runFrame)
-	require.Equal(t, session.StateDeleted, nextFrame(t, replay).State)
-	require.Equal(t, string(engine.EndTTL), readExit(t, replay).Reason)
+	require.Zero(t, countCalls(f, providertest.MethodReclaim))
 	stop()
 	require.NoError(t, receive(t, done))
 }

@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
-	"maps"
 	"math/rand/v2"
 	"slices"
 	"time"
@@ -36,39 +35,7 @@ func (s *EngineSuite) TestAmbiguousQueueExitDuringListOutageDoesNotCreateTickets
 		_, err = f.eng.Sweep(ctx)
 		s.Require().ErrorIs(err, errBoom)
 		s.Empty(f.eng.expiries)
-		s.Empty(f.eng.queueExpiry.marks)
 	}
-}
-
-func (s *EngineSuite) TestQueueOverflowFencesPromotionThroughClockRollback() {
-	s.setupWithLimits(session.Limits{MaxConcurrent: 2, MaxQueued: 1})
-	f := s.setupRun()
-	store := &ttlWriteStore{Store: s.store, blocked: writeEndIntent}
-	f.eng.store, f.eng.ttl = store, time.Minute
-	a, err := s.store.Admit(runKey)
-	s.Require().NoError(err)
-	b, err := s.store.Admit("second")
-	s.Require().NoError(err)
-	first, second := a.Session, b.Session
-	s.now = second.Created.Add(f.eng.ttl)
-	ctx := s.T().Context()
-	_, err = f.eng.Sweep(ctx)
-	s.Require().ErrorIs(err, errBoom)
-	s.Len(f.eng.queueExpiry.marks, 1)
-	s.NotZero(f.eng.queueExpiry.cutoff)
-	s.Empty(f.eng.expiries)
-
-	s.now = first.Created.Add(-time.Hour)
-	_, err = f.eng.RunWithResult(ctx, runKey, unexpectedRunJob)
-	s.Require().ErrorIs(err, session.ErrPoolFull)
-	s.Equal(session.StateQueued, s.load(first.ID).State)
-	s.Equal(session.StateQueued, s.load(second.ID).State)
-	s.NotContains(f.channels.log, stepSpawn)
-	store.blocked = ""
-	_, err = f.eng.Sweep(ctx)
-	s.Require().NoError(err)
-	s.Zero(f.eng.queueExpiry.cutoff)
-	s.Equal(string(EndTTL), s.load(second.ID).EndReason)
 }
 
 func (s *EngineSuite) TestPartialSpawnRetainsTicketUntilConfirmedReclaim() {
@@ -275,9 +242,6 @@ func (s *EngineSuite) runInvariantStep(trial invariantTrial, step int) {
 }
 
 func (s *EngineSuite) runInvariantJob(eng *Engine, step int) {
-	before := len(s.fake.Calls())
-	marked := maps.Clone(eng.queueExpiry.marks)
-	fenced := !eng.queueExpiry.cutoff.IsZero()
 	jobCtx, expire := context.WithCancelCause(s.T().Context())
 	defer expire(nil)
 	_, _ = eng.RunWithResult(
@@ -288,21 +252,11 @@ func (s *EngineSuite) runInvariantJob(eng *Engine, step int) {
 			return completedRunJob(ctx, id)
 		},
 	)
-	for _, call := range s.fake.Calls()[before:] {
-		if call.Method == providertest.MethodSpawn {
-			s.False(
-				fenced || marked[call.Session],
-				"fenced or expired ID reached Spawn: %s",
-				call.Session,
-			)
-		}
-	}
 }
 
 func (s *EngineSuite) assertLifecycleInvariants(trial invariantTrial) {
 	eng := trial.f.eng
 	s.LessOrEqual(len(eng.expiries), 1)
-	s.LessOrEqual(len(eng.queueExpiry.marks), 1)
 	handedOff := make(map[string]bool)
 	for _, call := range s.fake.Calls() {
 		if call.Method == providertest.MethodSpawn {

@@ -88,27 +88,6 @@ func (s *EngineSuite) TestRejectedRunsDoNotRetainDurablyUnstartedExpiry() {
 	s.Empty(f.eng.expiries)
 }
 
-func (s *EngineSuite) TestQueuedExpiryKeepsAnUncertainTransitionUntilItIsObserved() {
-	f := s.setupRun()
-	store := &ttlWriteStore{Store: s.store, blocked: writeSyncRead}
-	f.eng.store, f.eng.ttl = store, time.Minute
-	q := s.sessionIn(session.StateQueued)
-	s.now = q.Created.Add(f.eng.ttl)
-	_, err := f.eng.Sweep(s.T().Context())
-	s.Require().ErrorIs(err, errBoom)
-	s.Require().True(f.eng.queueExpiry.marks[q.ID])
-	cur := s.load(q.ID)
-	s.Require().Equal(session.StateReclaiming, cur.State)
-	s.Require().False(cur.Started)
-
-	store.blocked = ""
-	s.fake.SetError(providertest.MethodList, errBoom)
-	s.now = s.now.Add(sweepErrorDelay)
-	_, err = f.eng.Sweep(s.T().Context())
-	s.Require().NoError(err)
-	s.NotContains(f.eng.queueExpiry.marks, q.ID)
-}
-
 func (s *EngineSuite) TestSweepKeepsHealthyExpiryBackoffAndReclaimAudit() {
 	cur := s.expiredReadyWorkspace()
 	ctx := s.T().Context()

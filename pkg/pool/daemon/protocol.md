@@ -17,7 +17,7 @@ A run allows four followers, including pending `end` requests, with at most
 `pool_full` without cancelling the owner's job.
 A session left in `reclaiming` still counts against capacity until cleanup succeeds.
 The daemon retries due reclaims while serving.
-The session TTL starts at admission and includes time spent queued or spawning.
+The session TTL starts at promotion and includes time spent spawning.
 When it expires, the daemon cancels the run and records `ttl`. An unowned
 session in `ready` or `idle` can end sooner with reason `idle`.
 If the end transition fails after the outcome is recorded, replay still returns
