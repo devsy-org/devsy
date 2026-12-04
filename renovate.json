@@ -60,9 +60,9 @@
       "matchManagers": ["custom.regex"],
       "matchPackageNames": ["golangci/golangci-lint"],
       "matchFileNames": ["prek.toml"],
-      "allowedVersions": "/^v2\\.14\\./",
+      "allowedVersions": "/^v2\\.15\\./",
       "automerge": false,
-      "description": "keep the prek golangci-lint hook on v2.14.x until it is moved on purpose"
+      "description": "keep the prek golangci-lint hook on v2.15.x until it is moved on purpose"
     },
     {
       "matchManagers": ["mise"],

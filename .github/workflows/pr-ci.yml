@@ -331,7 +331,7 @@ jobs:
           cache-dependency-path: logging/go.mod
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a
         with:
-          version: v2.14.0
+          version: v2.15.0
           working-directory: logging
           args: --config ../.golangci.yaml
       - name: Check Go formatting
@@ -396,7 +396,7 @@ jobs:
       - name: golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
-          version: v2.14.0
+          version: v2.15.0
           only-new-issues: false
           args: ${{ github.event_name == 'pull_request' && steps.lint-patch.outputs.args || '--new-from-rev=HEAD~1' }}
 
