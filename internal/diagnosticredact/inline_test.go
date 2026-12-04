@@ -203,6 +203,102 @@ func TestDiagnosticUsesMainForLabelFreeRecords(t *testing.T) {
 	}
 }
 
+func TestDiagnosticCleanProgressBeforeJSON(t *testing.T) {
+	r := redact.FromEntries(nil)
+	for _, size := range []int{64, 512} {
+		input := strings.Repeat("a", size) + " phase: complete\n" + `{"status":"ok"}`
+		for _, mask := range []maskRecord{Record, Records} {
+			assert.Equal(t, input, mask(r, input), "progress width %d", size)
+		}
+	}
+}
+
+func TestDiagnosticKeepsQuoteFreeMultilineBeforeWideLabel(t *testing.T) {
+	r := redact.FromEntries(nil)
+	input := strings.Repeat("ready\r\n", 64) + "status: ok"
+	for _, mask := range []maskRecord{Record, Records} {
+		assert.Equal(t, input, mask(r, input))
+	}
+}
+
+func TestDiagnosticLongLabelBoundaryRemainsFailClosed(t *testing.T) {
+	const canary = "synthetic-long-label-cookie"
+	r := redact.FromEntries(nil)
+	for _, label := range []string{
+		strings.Repeat("a", 512) + " Cookie",
+		strings.Repeat("a", 512) + ` Cookie\t`,
+		`"Cookie ` + strings.Repeat("a ", 512) + `end"`,
+		"Cookie" + strings.Repeat(" ", 512),
+	} {
+		input := "notice {" + label + `: "` + canary + `"}`
+		assert.Equal(t, "notice "+r.Mask(), Record(r, input))
+		assert.Equal(t, "notice "+r.Mask(), Records(r, input))
+	}
+}
+
+func TestDiagnosticWideWindowNeedsProvenBareBoundary(t *testing.T) {
+	const canary = "synthetic-ambiguous-boundary-value"
+	const suffix = " phase"
+	r := redact.FromEntries(nil)
+	for _, tc := range []struct {
+		name, before, edge string
+	}{
+		{"open quote before window", `"`, ""},
+		{"escaped quote across window edge", `\`, `"`},
+		{"backslash run across window edge", `\\`, `\\`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			padding := strings.Repeat("a", labelProbeBytes-len(tc.edge)-len(suffix))
+			input := "notice {" + tc.before + tc.edge + padding + suffix + ": " + canary
+			assert.Equal(t, "notice "+r.Mask(), Record(r, input))
+			assert.Equal(t, "notice "+r.Mask(), Records(r, input))
+		})
+	}
+}
+
+func TestDiagnosticWideLabelKeepsUncertainSuffixWithoutOpener(t *testing.T) {
+	r := redact.FromEntries(nil)
+	raw := `note "` + strings.Repeat("a", labelProbeBytes) + " Cookie!: synthetic-uncertain-value"
+	assert.Equal(t, r.Mask(), Record(r, raw))
+	assert.Equal(t, r.Mask(), Records(r, raw))
+}
+
+func TestDiagnosticClippedPunctuationNeedsProvenBoundary(t *testing.T) {
+	r := redact.FromEntries(nil)
+	tail := `"` + strings.Repeat("a", labelProbeBytes) + `, phase: synthetic-ambiguous-value`
+	for _, mask := range []maskRecord{Record, Records} {
+		assert.Equal(t, "notice "+r.Mask(), mask(r, "notice {"+tail))
+		assert.Equal(t, r.Mask(), mask(r, "notice "+tail))
+	}
+}
+
+func TestDiagnosticCleanQuotedJSONNeedsProvenBoundary(t *testing.T) {
+	r := redact.FromEntries(nil)
+	const public = `notice {"status":"said \"ok\""} `
+	for _, mask := range []maskRecord{Record, Records} {
+		assert.Equal(t, public, mask(r, public))
+		assert.Equal(t, "notice "+r.Mask(), mask(r, strings.Repeat(public, 32)))
+	}
+}
+
+func TestDiagnosticClippedPunctuationRejectsAmbiguousPrefixes(t *testing.T) {
+	r := redact.FromEntries(nil)
+	for _, tc := range []struct{ name, prefix string }{
+		{"open quote across LF", "\"previous\n\""},
+		{"open quote across CR", "\"previous\r\""},
+		{"open quote across CRLF", "\"previous\r\n\""},
+		{"apostrophe", `don't open "quoted prose'`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			padding := strings.Repeat("a", labelProbeBytes)
+			input := tc.prefix + padding + ", phase: synthetic-ambiguous-value"
+			for _, mask := range []maskRecord{Record, Records} {
+				assert.Equal(t, r.Mask(), mask(r, input))
+			}
+		})
+	}
+}
+
 func TestDiagnosticMasksUnclassifiedTextHeaders(t *testing.T) {
 	const canary = "synthetic-line-credential"
 	for _, input := range []string{

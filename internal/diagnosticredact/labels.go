@@ -37,6 +37,11 @@ func classifyLabels(raw string) labelClass {
 }
 
 func scanLabels(text string) labelClass {
+	// Only the prefix before any quote or escape is proven bare from the start.
+	bareEnd := strings.IndexAny(text, "\"'\\")
+	if bareEnd < 0 {
+		bareEnd = len(text)
+	}
 	class := labelFree
 	var probe labelProbe
 	for from := 0; from < len(text); {
@@ -49,7 +54,7 @@ func scanLabels(text string) labelClass {
 		if text[at] == '\\' {
 			from = len(text) - len(strings.TrimLeft(text[from:], `\`))
 		}
-		class = max(class, classifyLabelSite(text[:at], text[at], &probe))
+		class = max(class, classifyLabelSite(text[:at], text[at], &probe, bareEnd))
 		if class == unclassifiedLabel {
 			return class
 		}
@@ -57,16 +62,21 @@ func scanLabels(text string) labelClass {
 	return class
 }
 
-func classifyLabelSite(prefix string, delimiter byte, probe *labelProbe) labelClass {
-	label, width := labelContext(prefix)
+func classifyLabelSite(
+	prefix string,
+	delimiter byte,
+	probe *labelProbe,
+	bareEnd int,
+) labelClass {
+	label, width := labelContext(prefix, bareEnd)
+	if width == unclassifiedLabel {
+		return width
+	}
 	if delimiter == '\\' {
 		return classifyEscape(prefix, label, probe)
 	}
-	if width != labelFree {
-		return width
-	}
-	if !probe.matches(label, delimiter) {
-		return classifyUncertainSuffix(prefix, delimiter, probe)
+	if width == wideLabel || !probe.matches(label, delimiter) {
+		return max(width, classifyUncertainSuffix(prefix, delimiter, probe))
 	}
 	if crossesLine(prefix) {
 		return unclassifiedLabel
@@ -88,7 +98,7 @@ func classifyUncertainSuffix(prefix string, delimiter byte, probe *labelProbe) l
 	if trimmed == window {
 		return labelFree
 	}
-	label, _ := labelContext(trimmed)
+	label, _ := labelContext(trimmed, -1)
 	if probe.matches(label, delimiter) {
 		return unclassifiedLabel
 	}
@@ -100,18 +110,27 @@ func uncertainSeparatorRune(r rune) bool {
 		(unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r) || unicode.IsControl(r))
 }
 
-type labelProbe struct {
+type labelProbeEntry struct {
 	name      string
 	delimiter byte
 	sensitive bool
 }
 
+type labelProbe struct {
+	entries [8]labelProbeEntry
+	next    int
+}
+
 func (p *labelProbe) matches(name string, delimiter byte) bool {
-	if p.name != name || p.delimiter != delimiter {
-		p.name, p.delimiter = name, delimiter
-		p.sensitive = sharedLabel(name, delimiter)
+	for _, entry := range p.entries {
+		if entry.delimiter == delimiter && entry.name == name {
+			return entry.sensitive
+		}
 	}
-	return p.sensitive
+	sensitive := sharedLabel(name, delimiter)
+	p.entries[p.next] = labelProbeEntry{name: name, delimiter: delimiter, sensitive: sensitive}
+	p.next = (p.next + 1) % len(p.entries)
+	return sensitive
 }
 
 func crossesLine(prefix string) bool {
@@ -119,20 +138,36 @@ func crossesLine(prefix string) bool {
 	return strings.ContainsAny(window[len(strings.TrimRight(window, " \t\r\n")):], "\r\n")
 }
 
-func labelContext(prefix string) (string, labelClass) {
+func labelContext(prefix string, bareEnd int) (string, labelClass) {
 	start := max(0, len(prefix)-labelProbeBytes)
 	window := strings.TrimRight(prefix[start:], " \t\r\n")
+	if start == 0 {
+		return localLabel(window), labelFree
+	}
 	boundary := strings.LastIndexAny(window, "{}[],\r\n")
 	if boundary >= 0 {
-		return window[boundary+1:], labelFree
-	}
-	if start == 0 {
-		return window, labelFree
+		return punctuationLabel(window, boundary, start+boundary <= bareEnd)
 	}
 	if window == "" || crossesLine(prefix) {
 		return "", unclassifiedLabel
 	}
+	if len(prefix) <= bareEnd {
+		if start := strings.LastIndexAny(window, " \t") + 1; start > 0 {
+			return window[start:], labelFree
+		}
+	}
 	return window, wideLabel
+}
+
+func localLabel(window string) string {
+	return window[strings.LastIndexAny(window, "{}[],\r\n")+1:]
+}
+
+func punctuationLabel(window string, boundary int, trusted bool) (string, labelClass) {
+	if !trusted {
+		return "", unclassifiedLabel
+	}
+	return window[boundary+1:], labelFree
 }
 
 func sharedLabel(label string, delimiter byte) bool {

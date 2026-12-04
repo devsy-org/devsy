@@ -38,11 +38,11 @@ func WrapCombinedOutputError(output string, err error, environment []string) err
 		return nil
 	}
 	redactor := redact.New(redact.Options{Environment: environment})
-	captured := output
-	if strings.TrimSpace(output) == "" {
-		captured = ""
-	}
+	captured := combinedCapture(output)
 	if len(output) > maxCommandDiagnosticBytes {
+		if captured == "" && onlyExitStatus(err) {
+			return err
+		}
 		return combinedError(captured, omittedCombinedDisplay(redactor, "", err), err)
 	}
 	display, fits := maskedCombinedDisplay(redactor, output, err)
@@ -56,6 +56,13 @@ func WrapCombinedOutputError(output string, err error, environment []string) err
 	return combinedError(captured, display, err)
 }
 
+func combinedCapture(output string) string {
+	if strings.TrimSpace(output) == "" {
+		return ""
+	}
+	return output
+}
+
 func maskedCombinedDisplay(redactor *redact.Redactor, output string, err error) (string, bool) {
 	cause, status := commandCause(err)
 	if output == "" {
@@ -67,9 +74,25 @@ func maskedCombinedDisplay(redactor *redact.Redactor, output string, err error) 
 		}
 	}
 	if cause == "" {
-		return maskedDisplay(redactor, status, output)
+		if status == "" {
+			return maskedDisplay(redactor, status, output)
+		}
+		return maskedCombinedExitDisplay(redactor, output, status)
 	}
 	return maskedDisplay(redactor, status, output, ": ", cause)
+}
+
+func onlyExitStatus(err error) bool {
+	cause, status := commandCause(err)
+	return cause == "" && status != ""
+}
+
+func maskedCombinedExitDisplay(redactor *redact.Redactor, output, status string) (string, bool) {
+	masked := strings.TrimSpace(diagnosticredact.Record(redactor, output))
+	if masked == "" {
+		return boundedDisplay(status)
+	}
+	return boundedDisplay(masked, ": ", status)
 }
 
 func omittedCombinedDisplay(redactor *redact.Redactor, prefix string, err error) string {
@@ -84,12 +107,12 @@ func omittedCombinedDisplay(redactor *redact.Redactor, prefix string, err error)
 }
 
 func combinedError(output, display string, err error) *Error {
-	return &Error{captured: output, maskedOutput: &display, err: err}
+	return &Error{captured: &output, maskedOutput: &display, err: err}
 }
 
 type Error struct {
 	stdout       []byte
-	captured     string
+	captured     *string
 	maskedOutput *string
 	err          error
 }
@@ -126,8 +149,11 @@ func matchOriginalCommandOutput(err error, match func(string) bool) bool {
 }
 
 func (e *Error) output() string {
-	if e.captured != "" {
-		return e.captured + ": " + e.err.Error()
+	if e.captured != nil {
+		if *e.captured == "" {
+			return e.err.Error()
+		}
+		return *e.captured + ": " + e.err.Error()
 	}
 	return commandErrorOutput(string(e.stdout), e.stderr(), e.err.Error())
 }

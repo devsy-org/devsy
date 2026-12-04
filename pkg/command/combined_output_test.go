@@ -40,6 +40,36 @@ func TestCombinedOutputErrorMasksTheCauseWithoutOutput(t *testing.T) {
 	}
 }
 
+func TestCombinedOutputKeepsCleanTypedExitFormatting(t *testing.T) {
+	cmd := foldedChild(t, "", "quiet diagnostic")
+	_, err := cmd.Output()
+	var cause *exec.ExitError
+	require.ErrorAs(t, err, &cause)
+	require.Equal(t, 3, cause.ExitCode())
+	require.NotEmpty(t, cause.Stderr)
+
+	for _, tc := range []struct {
+		name, output, want string
+	}{
+		{"newline-terminated", "public progress\n", "public progress: " + cause.Error()},
+		{"whitespace-only", strings.Repeat(" ", maxCommandDiagnosticBytes+1), cause.Error()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := WrapCombinedOutputError(tc.output, cause, nil)
+			require.ErrorIs(t, err, cause)
+			assert.Equal(t, tc.want, err.Error())
+			assert.True(t, MatchErrorOutput(err, func(value string) bool {
+				return value == tc.want
+			}))
+		})
+	}
+
+	const registered = "\n synthetic-exit-token \n"
+	wrapped := WrapCombinedOutputError(registered, cause, []string{"TEST_TOKEN=" + registered})
+	assert.Equal(t, "***: "+cause.Error(), wrapped.Error())
+	require.ErrorIs(t, wrapped, cause)
+}
+
 func TestCombinedOmissionMatchesOnlyTheRawCauseForWhitespaceOutput(t *testing.T) {
 	for _, input := range [][2]int{
 		{maxCommandDiagnosticBytes + 1, 8},

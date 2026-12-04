@@ -241,10 +241,10 @@ func TestRecordsStayLinearOnRepeatedMalformedOpeners(t *testing.T) {
 	assert.NotContains(t, output, "public tail")
 }
 
-func TestRecordsKeepPublicTailsAfterManyShortMalformedObjects(t *testing.T) {
+func TestRecordsMaskClippedLabelsAfterManyShortMalformedObjects(t *testing.T) {
 	redactor := redact.FromEntries(nil)
 	input := strings.Repeat("{\"msg\": oops}\n", 2_000) + "public tail"
-	assert.True(t, strings.HasSuffix(Records(redactor, input), "public tail"))
+	assert.Equal(t, redactor.Mask(), Records(redactor, input))
 }
 
 func TestRecordsKeepMalformedOpenersWithoutAClosingBracketThroughTheLine(t *testing.T) {
