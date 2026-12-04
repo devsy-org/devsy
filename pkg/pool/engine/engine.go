@@ -25,6 +25,7 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -112,14 +113,16 @@ type Engine struct {
 	channels      ChannelOpener
 	openChannels  map[string]SessionChannel
 	runOwners     map[string]bool
-	startups      map[string]workspaceStartup
-	pendingTTL    map[string]bool
-	sweeping      *sweepAttempt
-	sweepRetries  map[string]time.Time
-	spawnSpec     func(session.Session) provider.Spec
-	spawnTimeout  time.Duration
-	idleTimeout   time.Duration
-	ttl           time.Duration
+	startups      map[string]context.CancelFunc
+	startupDone   chan struct{}
+	// Retain verified state so cleanup can run if the store becomes unreadable.
+	pendingTTL   map[string]session.State
+	sweeping     *sweepAttempt
+	sweepRetries map[string]time.Time
+	spawnSpec    func(session.Session) provider.Spec
+	spawnTimeout time.Duration
+	idleTimeout  time.Duration
+	ttl          time.Duration
 }
 
 // New checks cfg and returns an Engine.
@@ -138,8 +141,8 @@ func New(cfg Config) (*Engine, error) {
 		provider: cfg.Provider, now: cfg.Now, channels: cfg.Channels, spawnSpec: cfg.SpawnSpec,
 		openChannels:  make(map[string]SessionChannel),
 		runOwners:     make(map[string]bool),
-		startups:      make(map[string]workspaceStartup),
-		pendingTTL:    make(map[string]bool),
+		startups:      make(map[string]context.CancelFunc),
+		pendingTTL:    make(map[string]session.State),
 		sweepRetries:  make(map[string]time.Time),
 		stopRequested: cfg.Stopping,
 		spawnTimeout:  cfg.SpawnTimeout,

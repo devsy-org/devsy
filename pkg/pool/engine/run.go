@@ -126,7 +126,7 @@ func (e *Engine) runObserved(
 	}
 	end, runErr := runResult(ctx, result, runErr)
 	cur, endErr := e.endSession(
-		ctx, adm.Session.ID, end, observerAfter(runErr, observe),
+		ctx, adm.Session, end, observerAfter(runErr, observe),
 	)
 	if cur.ID != "" {
 		adm.Session = cur
@@ -384,11 +384,12 @@ func (e *Engine) recordPolicy(ruleCount int) provider.PolicyRecorder {
 }
 
 func (e *Engine) endSession(
-	ctx context.Context, id string, result session.EndResult, observe RunObserver,
+	ctx context.Context, cur session.Session, result session.EndResult, observe RunObserver,
 ) (session.Session, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.endRunLocked(ctx, id, result, observe)
+	e.rememberTTL(cur, EndReason(result.Reason))
+	return e.endRunLocked(ctx, cur.ID, result, observe)
 }
 
 func (e *Engine) endRunLocked(

@@ -90,12 +90,13 @@ func (e *Engine) sweepLocked(
 	ctx context.Context, id string,
 ) (_ session.Session, _ time.Time, err error) {
 	defer recoverRunPanic(&err)
-	cur, err := e.load(id)
-	if err != nil {
-		return session.Session{}, time.Time{}, err
-	}
 	cleanup, cancel := context.WithTimeout(ctx, cleanupTimeout)
 	defer cancel()
+	cur, err := e.load(id)
+	if err != nil {
+		err = e.cleanupEndError(cleanup, id, err, e.sweepRemoveResources)
+		return session.Session{}, time.Time{}, err
+	}
 	if reclaimPending(cur.State) {
 		reclaimed, err := e.reclaimDue(cleanup, cur, e.sweepRemoveResources)
 		return reclaimed, time.Time{}, err
@@ -115,6 +116,7 @@ func (e *Engine) sweepEnd(
 		Reason:   string(reason),
 		ExitCode: cur.ExitCode,
 	}
+	e.rememberTTL(cur, reason)
 	ended, err := e.commitRunEnd(cur.ID, result)
 	if cur.State == session.StateQueued {
 		return ended, err

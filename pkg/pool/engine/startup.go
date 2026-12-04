@@ -7,22 +7,19 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 )
 
-type workspaceStartup struct {
-	cancel context.CancelFunc
-	done   chan struct{}
-}
-
 // bootWorkspace releases the lock only for provider I/O. The run keeps its
 // claim, and shutdown must stop startup before it can remove the workspace.
 func (e *Engine) bootWorkspace(ctx context.Context, spec provider.Spec) error {
 	ctx, cancel := context.WithCancel(ctx)
-	start := workspaceStartup{cancel: cancel, done: make(chan struct{})}
-	e.startups[spec.Session] = start
+	e.startups[spec.Session] = cancel
 	e.mu.Unlock()
 	defer func() {
 		e.mu.Lock()
 		delete(e.startups, spec.Session)
-		close(start.done)
+		if e.startupDone != nil {
+			close(e.startupDone)
+			e.startupDone = nil
+		}
 		cancel()
 	}()
 	if err := e.provider.Spawn(ctx, spec); err != nil {
@@ -35,23 +32,23 @@ func (e *Engine) bootWorkspace(ctx context.Context, spec provider.Spec) error {
 	return ctx.Err()
 }
 
-func (e *Engine) stopWorkspaceStartups(ctx context.Context) error {
-	if len(e.startups) == 0 {
-		return nil
+func (e *Engine) cancelStartups() {
+	for _, cancel := range e.startups {
+		cancel()
 	}
-	starts := make([]workspaceStartup, 0, len(e.startups))
-	for _, start := range e.startups {
-		start.cancel()
-		starts = append(starts, start)
+}
+
+func (e *Engine) waitForStartup(ctx context.Context) error {
+	if e.startupDone == nil {
+		e.startupDone = make(chan struct{})
 	}
+	done := e.startupDone
 	e.mu.Unlock()
 	defer e.mu.Lock()
-	for _, start := range starts {
-		select {
-		case <-start.done:
-		case <-ctx.Done():
-			return errors.Join(ctx.Err(), ErrReclaimIncomplete)
-		}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return errors.Join(ctx.Err(), ErrReclaimIncomplete)
 	}
-	return nil
 }

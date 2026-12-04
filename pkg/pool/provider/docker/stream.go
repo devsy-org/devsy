@@ -29,8 +29,8 @@ type StreamRequest struct {
 }
 
 // StreamRunner is the optional Runner extension needed by Provider.Exec.
-// Like Runner, it must close the client on context cancellation and return
-// ctx.Err(). Its result can include partial output in that case.
+// It must close the client on cancellation. If the exit was not confirmed,
+// it returns ctx.Err() and may include partial output.
 type StreamRunner interface {
 	RunStream(ctx context.Context, id string, req StreamRequest) (provider.ExecResult, error)
 }
@@ -50,12 +50,15 @@ func (CLI) RunStream(
 	defer stop()
 	defer func() {
 		closeErr := closeExecClient(ctx, cli)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			if err != nil {
+				result.ExitCode, err = 0, ctxErr
+			}
+			return
+		}
 		if closeErr != nil {
 			result.ExitCode = 0
 			err = errors.Join(err, closeErr)
-		}
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			result.ExitCode, err = 0, ctxErr
 		}
 	}()
 	return runEngineExec(ctx, cli, id, req)

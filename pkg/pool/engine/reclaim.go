@@ -133,7 +133,8 @@ func (e *Engine) attemptReclaimWith(
 	}
 	counted, err := e.store.CountReclaimAttempt(cur.ID)
 	if err != nil {
-		if EndReason(cur.EndReason) == EndTTL {
+		if e.ttlExpired(cur) {
+			e.rememberTTL(cur, EndTTL)
 			err = errors.Join(err, reclaimWithoutBookkeeping(ctx, cur.ID, remove))
 		}
 		return session.Session{}, nil, err
@@ -244,7 +245,11 @@ func (e *Engine) advance(
 ) (session.Session, error) {
 	switch {
 	case out.result == resultDeleted:
-		return e.store.Transition(cur.ID, cur.State, session.StateDeleted, cur.Reason)
+		next, err := e.store.Transition(cur.ID, cur.State, session.StateDeleted, cur.Reason)
+		if err == nil {
+			delete(e.pendingTTL, cur.ID)
+		}
+		return next, err
 	case orphaned && cur.State == session.StateReclaiming:
 		next, err := e.store.Transition(cur.ID, cur.State, session.StateOrphaned, cur.Reason)
 		if err != nil {

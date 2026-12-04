@@ -14,19 +14,30 @@ import (
 const (
 	writeEndIntent = "end intent"
 	writeEndState  = "reclaiming state"
+	writeEndSynced = "reclaiming sync"
 	writeAttempt   = "attempt count"
+	writeThenRead  = "end write and reload"
 )
 
 type ttlWriteStore struct {
 	Store
-	blocked string
+	blocked    string
+	writeTried bool
+}
+
+func (s *ttlWriteStore) Load(id string) (session.Session, error) {
+	if s.blocked == writeThenRead && s.writeTried {
+		return session.Session{}, errBoom
+	}
+	return s.Store.Load(id)
 }
 
 func (s *ttlWriteStore) RecordEndResult(
 	id string,
 	result session.EndResult,
 ) (session.Session, error) {
-	if s.blocked == writeEndIntent {
+	s.writeTried = true
+	if s.blocked == writeEndIntent || s.blocked == writeThenRead {
 		return session.Session{}, errBoom
 	}
 	return s.Store.RecordEndResult(id, result)
@@ -38,7 +49,11 @@ func (s *ttlWriteStore) Transition(
 	if s.blocked == writeEndState && to == session.StateReclaiming {
 		return session.Session{}, errBoom
 	}
-	return s.Store.Transition(id, from, to, reason)
+	next, err := s.Store.Transition(id, from, to, reason)
+	if err == nil && s.blocked == writeEndSynced && to == session.StateReclaiming {
+		return session.Session{}, errBoom
+	}
+	return next, err
 }
 
 func (s *ttlWriteStore) CountReclaimAttempt(id string) (session.Session, error) {
@@ -49,12 +64,43 @@ func (s *ttlWriteStore) CountReclaimAttempt(id string) (session.Session, error) 
 }
 
 func (s *EngineSuite) TestRunTTLReclaimsDespitePersistentWriteFailures() {
-	for _, blocked := range []string{writeEndIntent, writeEndState, writeAttempt} {
+	for _, blocked := range []string{writeEndIntent, writeEndState, writeAttempt, writeThenRead} {
 		s.Run(blocked, func() {
 			s.SetupTest()
 			s.checkRunTTLWriteFailure(blocked)
 		})
 	}
+}
+
+func (s *EngineSuite) TestSweepReclaimsOverTTLAfterEarlierOutcomes() {
+	for _, reason := range []EndReason{EndCompleted, EndJobTimeout} {
+		s.Run(string(reason), func() {
+			s.SetupTest()
+			s.checkEarlierEndTTL(reason)
+		})
+	}
+}
+
+func (s *EngineSuite) checkEarlierEndTTL(reason EndReason) {
+	cur := s.sessionIn(session.StateBusy)
+	s.spawn(cur.ID)
+	before, err := s.eng.BeginReclaim(cur.ID, reason)
+	s.Require().NoError(err)
+	store := &ttlWriteStore{Store: s.store, blocked: writeAttempt}
+	s.eng.store, s.eng.ttl = store, time.Minute
+	s.now = cur.Created.Add(s.eng.ttl)
+	wake, err := s.eng.Sweep(s.T().Context())
+	s.Require().ErrorIs(err, errBoom)
+	s.Empty(s.fake.Snapshot())
+	s.Equal(before, s.load(cur.ID))
+	store.blocked = ""
+	s.now = wake
+	_, err = s.eng.Sweep(s.T().Context())
+	s.Require().NoError(err)
+	got := s.load(cur.ID)
+	s.Equal(session.StateDeleted, got.State)
+	s.Equal(before.EndedAt, got.EndedAt)
+	s.assertSingleEnd(got, reason)
 }
 
 func (s *EngineSuite) checkRunTTLWriteFailure(blocked string) {
@@ -134,6 +180,54 @@ func (s *EngineSuite) TestRunKeepsCompletedExitWhenTTLIsObservedLate() {
 	s.Require().NoError(err)
 	s.Equal(7, ReplayExitCode(adm.Session))
 	s.assertSingleEnd(adm.Session, EndCompleted)
+}
+
+func (s *EngineSuite) TestRunTTLReclaimsWhenEndTransitionPublishesThenFails() {
+	f := s.setupRun()
+	f.eng.store = &ttlWriteStore{Store: s.store, blocked: writeEndSynced}
+	ctx, expire := context.WithCancelCause(s.T().Context())
+	defer expire(nil)
+	adm, err := f.eng.Run(ctx, runKey, func(job context.Context, _ string) error {
+		expire(errSessionTTL)
+		return job.Err()
+	})
+	s.Require().ErrorIs(err, errBoom)
+	s.Require().ErrorIs(err, errSessionTTL)
+	stored := s.load(adm.Session.ID)
+	s.Equal(session.StateReclaiming, stored.State)
+	s.Equal(string(EndTTL), stored.EndReason)
+	s.Empty(f.provider.Snapshot())
+	s.Equal([]string{stepReclaim, stepClose}, f.channels.log[len(f.channels.log)-2:])
+
+	s.now = stored.Updated.Add(time.Second)
+	_, err = f.eng.Sweep(s.T().Context())
+	s.Require().NoError(err)
+	reclaimed := s.load(stored.ID)
+	s.Equal(session.StateDeleted, reclaimed.State)
+	s.Equal(stored.EndedAt, reclaimed.EndedAt)
+	s.assertSingleEnd(reclaimed, EndTTL)
+}
+
+func (s *EngineSuite) TestQueuedTTLDoesNotPromoteAfterAClockRollback() {
+	f := s.setupRun()
+	store := &ttlWriteStore{Store: s.store, blocked: writeEndIntent}
+	f.eng.store, f.eng.ttl = store, time.Minute
+	queued, err := s.store.Admit(runKey)
+	s.Require().NoError(err)
+	s.now = queued.Session.Created.Add(f.eng.ttl)
+	_, err = f.eng.Sweep(s.T().Context())
+	s.Require().ErrorIs(err, errBoom)
+	s.Equal(session.StateQueued, s.load(queued.Session.ID).State)
+
+	store.blocked = ""
+	s.now = queued.Session.Created.Add(-time.Hour)
+	adm, err := f.eng.RunWithResult(s.T().Context(), runKey, unexpectedRunJob)
+	s.Require().ErrorIs(err, errSessionTTL)
+	s.True(adm.Existing)
+	s.Equal(queued.Session.ID, adm.Session.ID)
+	s.Equal(session.StateDeleted, adm.Session.State)
+	s.NotContains(f.channels.log, stepSpawn)
+	s.assertSingleEnd(adm.Session, EndTTL)
 }
 
 func (s *EngineSuite) TestTTLReclaimsWhileAnotherWorkspaceSpawns() {

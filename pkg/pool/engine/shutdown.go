@@ -22,9 +22,7 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.stopping = true
-	if err := e.stopWorkspaceStartups(ctx); err != nil {
-		return err
-	}
+	e.cancelStartups()
 	if err := e.waitForSweep(ctx); err != nil {
 		return err
 	}
@@ -32,13 +30,36 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 	if err != nil {
 		return err
 	}
+	var endErr error
+	for len(sessions) > 0 {
+		waiting, err := e.shutdownSessions(ctx, sessions, retryDelay)
+		endErr = errors.Join(endErr, err)
+		if len(waiting) == 0 {
+			break
+		}
+		if err := e.waitForStartup(ctx); err != nil {
+			return errors.Join(endErr, err)
+		}
+		sessions = waiting
+	}
+	return errors.Join(endErr, ctx.Err())
+}
+
+func (e *Engine) shutdownSessions(
+	ctx context.Context, sessions []session.Session, retryDelay time.Duration,
+) ([]session.Session, error) {
 	var pending []session.Session
+	var waiting []session.Session
 	var failedEnds []string
 	var endErr error
 	for _, s := range sessions {
+		if _, starting := e.startups[s.ID]; starting {
+			waiting = append(waiting, s)
+			continue
+		}
 		cur, err := e.recordShutdown(s)
 		switch {
-		case err != nil && (errors.Is(err, ErrAuditFailed) || e.hasExpiredWorkspace(s.ID)):
+		case e.endErrorNeedsCleanup(s.ID, err):
 			failedEnds = append(failedEnds, s.ID)
 		case cur.ID != "":
 			pending = append(pending, cur)
@@ -48,13 +69,18 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 	for _, id := range failedEnds {
 		endErr = errors.Join(endErr, reclaimWithoutBookkeeping(ctx, id, e.tryRemoveResources))
 	}
-	return errors.Join(endErr, e.reclaimShutdown(ctx, pending, retryDelay))
+	return waiting, errors.Join(endErr, e.reclaimShutdown(ctx, pending, retryDelay))
 }
 
 func (e *Engine) recordShutdown(s session.Session) (session.Session, error) {
-	switch {
-	case s.Pool != e.pool:
+	if s.Pool != e.pool {
 		return session.Session{}, ErrForeignPool
+	}
+	s, err := e.load(s.ID)
+	if err != nil {
+		return session.Session{}, err
+	}
+	switch {
 	case endable(s.State):
 		return e.endLocked(s.ID, session.StateReclaiming, EndInterrupted)
 	case s.State == session.StateReclaiming || s.State == session.StateOrphaned:

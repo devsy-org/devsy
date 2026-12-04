@@ -100,3 +100,34 @@ func (s *EngineSuite) TestShutdownStopsStartupBeforeReclaim() {
 	s.Empty(f.eng.openChannels)
 	s.Empty(f.provider.Snapshot())
 }
+
+func (s *EngineSuite) TestShutdownReclaimsOtherSessionsWhileStartupIsStuck() {
+	f := s.setupRun()
+	other := s.sessionIn(session.StateBusy)
+	s.spawn(other.ID)
+	starting, release := make(chan string, 1), make(chan struct{})
+	done := make(chan struct{})
+	defer func() {
+		close(release)
+		<-done
+	}()
+	f.provider.SetHook(func(_ context.Context, call providertest.Call) {
+		if call.Method == providertest.MethodSpawn {
+			starting <- call.Session
+			<-release
+		}
+	})
+	go func() {
+		defer close(done)
+		_, _ = f.eng.RunWithResult(s.T().Context(), runKey, unexpectedRunJob)
+	}()
+	id := <-starting
+	ctx, cancel := context.WithTimeout(s.T().Context(), time.Second)
+	defer cancel()
+	err := f.eng.Shutdown(ctx)
+	s.ErrorIs(err, context.DeadlineExceeded)
+	s.ErrorIs(err, ErrReclaimIncomplete)
+	s.Equal(session.StateDeleted, s.load(other.ID).State)
+	s.Empty(f.provider.Snapshot())
+	s.Equal(session.StateSpawning, s.load(id).State)
+}

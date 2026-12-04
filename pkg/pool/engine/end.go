@@ -107,15 +107,13 @@ func (e *Engine) recordEnd(cur session.Session, result session.EndResult) (EndRe
 	}
 	if cur.EndReason != "" {
 		result.Reason = cur.EndReason
-	} else if e.pendingTTL[cur.ID] {
+	} else if e.pendingTTL[cur.ID] != "" {
 		result = session.EndResult{Reason: string(EndTTL)}
 	}
 	if !EndReason(result.Reason).valid() {
 		return "", ErrInvalidEndReason
 	}
-	if EndReason(result.Reason) == EndTTL {
-		e.pendingTTL[cur.ID] = true
-	}
+	e.rememberTTL(cur, EndReason(result.Reason))
 	recorded, err := e.store.RecordEndResult(cur.ID, result)
 	if err != nil {
 		return "", err
