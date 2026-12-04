@@ -192,6 +192,7 @@ type checks struct {
 	target         string
 	ready, release string
 	last           processResult
+	cleanupFailed  bool
 }
 
 func newChecks(ctx context.Context, root string, accounts Accounts) *checks {
@@ -313,12 +314,13 @@ func executableFixture(path, text string) bool {
 }
 
 type pendingCommand struct {
-	cmd            *exec.Cmd
-	stdout, stderr capturedOutput
-	done           chan error
-	joined         bool
-	result         bool
-	orphan         bool
+	cmd                  *exec.Cmd
+	stdout, stderr       capturedOutput
+	done                 chan error
+	reportCleanupFailure func()
+	joined               bool
+	result               bool
+	orphan               bool
 }
 
 func (c *checks) pending() *pendingCommand {
@@ -326,7 +328,10 @@ func (c *checks) pending() *pendingCommand {
 }
 
 func (c *checks) pendingAlias(alias string) *pendingCommand {
-	p := &pendingCommand{done: make(chan error, 1)}
+	p := &pendingCommand{
+		done:                 make(chan error, 1),
+		reportCleanupFailure: func() { c.cleanupFailed = true },
+	}
 	//nolint:gosec // The fixture controls the alias name; it remains a separately quoted argument.
 	p.cmd = exec.CommandContext(c.ctx, "/bin/bash", "-lc", "exec gh "+shellescape.Quote(alias))
 	p.cmd.Env = overlayEnvironment(
@@ -370,13 +375,30 @@ func (p *pendingCommand) wait(timeout time.Duration) bool {
 		p.result = err == nil
 	case <-time.After(timeout):
 		p.kill(true)
-		select {
-		case <-p.done:
-			p.joined = true
-		case <-time.After(time.Second):
-		}
+		p.reapAfterKill()
 	}
 	return p.result
+}
+
+func (p *pendingCommand) reapAfterKill() {
+	select {
+	case err := <-p.done:
+		p.joined = true
+		// A late exit only reaps the process. The original wait still timed out.
+		if err != nil && !killedWithSIGKILL(err) {
+			p.reportCleanupFailure()
+		}
+	case <-time.After(time.Second):
+	}
+}
+
+func killedWithSIGKILL(err error) bool {
+	exitErr, ok := errors.AsType[*exec.ExitError](err)
+	if !ok {
+		return false
+	}
+	status, ok := exitErr.Sys().(syscall.WaitStatus)
+	return ok && status.Signal() == syscall.SIGKILL
 }
 
 func (p *pendingCommand) stop() {
@@ -435,11 +457,14 @@ func serveFixture(ctx context.Context, root string, accounts Accounts, certifica
 func runFixtureChecks(ctx context.Context, root string, accounts Accounts, out io.Writer) int {
 	checker := newChecks(ctx, root, accounts)
 	ok := checker.run()
-	checker.report.Completed = ok
+	checker.report.Completed = ok && !checker.cleanupFailed
 	if json.NewEncoder(out).Encode(checker.report) != nil {
 		return 1
 	}
-	if !ok {
+	if checker.cleanupFailed {
+		_, _ = fmt.Fprintln(os.Stderr, "unexpected fixture process result after timeout")
+	}
+	if !checker.report.Completed {
 		return 1
 	}
 	return 0
