@@ -2,14 +2,17 @@ package engine
 
 import (
 	"context"
-	"errors"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider"
+	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
 // bootWorkspace releases the lock only for provider I/O. The run keeps its
 // claim, and shutdown must stop startup before it can remove the workspace.
-func (e *Engine) bootWorkspace(ctx context.Context, spec provider.Spec) error {
+func (e *Engine) bootWorkspace(ctx context.Context, cur session.Session, spec provider.Spec) error {
+	if err := e.reserveExpiry(cur); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	e.startups[spec.Session] = cancel
 	e.mu.Unlock()
@@ -49,6 +52,6 @@ func (e *Engine) waitForStartup(ctx context.Context) error {
 	case <-done:
 		return nil
 	case <-ctx.Done():
-		return errors.Join(ctx.Err(), ErrReclaimIncomplete)
+		return ctx.Err()
 	}
 }

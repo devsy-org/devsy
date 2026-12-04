@@ -209,6 +209,9 @@ func (e *Engine) startRun(ctx context.Context, key string, opts runOptions) (run
 	if e.isStopping() {
 		return runStart{}, ErrShuttingDown
 	}
+	if !e.queueExpiry.cutoff.IsZero() {
+		return runStart{}, session.ErrPoolFull
+	}
 	return e.startRunLocked(ctx, key, opts)
 }
 
@@ -241,7 +244,6 @@ func (e *Engine) startRunLocked(
 		return e.endUnpromotedRun(ctx, start, err)
 	}
 	start.admission.Session = cur
-	e.trackExpiry(cur, session.EndResult{}, false)
 	observe.state(cur)
 	ch, err := e.channels.Open(cur)
 	if err != nil {
@@ -264,6 +266,9 @@ func (e *Engine) endUnpromotedRun(
 	ctx context.Context, start runStart, cause error,
 ) (runStart, error) {
 	end, runErr := runResult(ctx, JobResult{}, cause)
+	if EndReason(end.Reason) == EndTTL {
+		e.queueExpiry.mark(start.admission.Session)
+	}
 	cur, endErr := e.endRunLocked(ctx, start.admission.Session.ID, end, nil)
 	if cur.ID != "" {
 		start.admission.Session = cur
@@ -280,6 +285,9 @@ func (e *Engine) releaseRunOwner(id string) {
 }
 
 func (e *Engine) promoteRun(admitted session.Session) (session.Session, error) {
+	if len(e.expiries) >= e.runtimeLimit {
+		return session.Session{}, session.ErrPoolFull
+	}
 	if err := e.requireFirstInQueue(admitted); err != nil {
 		return session.Session{}, err
 	}
@@ -336,7 +344,7 @@ func (e *Engine) startWorkspace(
 	egress.EventsSocket = ch.Socket()
 	spec.Egress = &egress
 	started := e.now()
-	if err := e.bootWorkspace(ctx, spec); err != nil {
+	if err := e.bootWorkspace(ctx, cur, spec); err != nil {
 		return cur, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -396,7 +404,7 @@ func (e *Engine) endSession(
 func (e *Engine) endRunLocked(
 	ctx context.Context, id string, result session.EndResult, observe RunObserver,
 ) (session.Session, error) {
-	if e.isStopping() && !e.expiries[id].due(e.now()) && EndReason(result.Reason) != EndTTL {
+	if e.isStopping() {
 		return session.Session{}, e.recordEndWhileStopping(id, result)
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -15,10 +16,15 @@ var ErrShuttingDown = errors.New("pool is shutting down")
 // Shutdown refuses new runs and ends live sessions using the supplied cleanup
 // deadline. Sessions already ending keep their recorded end reason.
 func (e *Engine) Shutdown(ctx context.Context) error {
-	return e.shutdown(ctx, 50*time.Millisecond)
+	return errors.Join(e.shutdown(ctx, 50*time.Millisecond), ctx.Err())
 }
 
 func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, cleanupTimeout)
+		defer cancel()
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.stopping = true
@@ -26,58 +32,63 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 	if err := e.waitForSweep(ctx); err != nil {
 		return err
 	}
-	sessions, err := e.store.List()
-	if err != nil {
-		return errors.Join(err, e.retryShutdownExpiries(ctx))
-	}
+	done := make(map[string]bool)
 	var endErr error
 	for {
-		waiting, err := e.shutdownSessions(ctx, sessions, retryDelay)
-		endErr = errors.Join(endErr, err, e.retryShutdownExpiries(ctx))
-		if len(waiting) == 0 {
-			break
+		pending, err := e.shutdownWork(done)
+		endErr = errors.Join(endErr, err, e.reclaimShutdown(ctx, pending, retryDelay))
+		if len(e.startups) == 0 {
+			return endErr
 		}
 		if err := e.waitForStartup(ctx); err != nil {
-			return errors.Join(endErr, err)
+			return errors.Join(endErr, err, ErrReclaimIncomplete)
 		}
-		sessions = waiting
 	}
-	return errors.Join(endErr, ctx.Err())
 }
 
-func (e *Engine) retryShutdownExpiries(ctx context.Context) error {
-	_, err := e.retryExpired(ctx, expiryPass{remove: e.tryRemoveResources})
-	return err
+type shutdownItem struct {
+	row        session.Session
+	failedEnd  bool
+	expiryOnly bool
 }
 
-func (e *Engine) shutdownSessions(
-	ctx context.Context, sessions []session.Session, retryDelay time.Duration,
-) ([]session.Session, error) {
-	var pending []session.Session
-	var waiting []session.Session
-	var failedEnds []string
-	var endErr error
+func (e *Engine) shutdownWork(done map[string]bool) ([]shutdownItem, error) {
+	items, err := e.listShutdownWork(done)
+	e.addShutdownExpiries(items, done)
+	pending := make([]shutdownItem, 0, len(items))
+	for _, id := range slices.Sorted(maps.Keys(items)) {
+		pending = append(pending, items[id])
+		done[id] = true
+	}
+	return pending, err
+}
+
+func (e *Engine) listShutdownWork(done map[string]bool) (map[string]shutdownItem, error) {
+	sessions, err := e.store.List()
+	items := make(map[string]shutdownItem)
 	for _, s := range sessions {
-		if _, starting := e.startups[s.ID]; starting {
-			waiting = append(waiting, s)
+		if _, starting := e.startups[s.ID]; done[s.ID] || starting {
 			continue
 		}
-		cur, err := e.recordShutdown(s)
+		cur, endErr := e.recordShutdown(s)
 		switch {
-		case errors.Is(err, ErrAuditFailed):
-			failedEnds = append(failedEnds, s.ID)
 		case cur.ID != "":
-			pending = append(pending, cur)
+			items[s.ID] = shutdownItem{row: cur}
+		case errors.Is(endErr, ErrAuditFailed):
+			items[s.ID] = shutdownItem{row: s, failedEnd: true}
 		}
-		endErr = errors.Join(endErr, err)
+		err = errors.Join(err, endErr)
 	}
-	for _, id := range failedEnds {
-		endErr = errors.Join(
-			endErr,
-			e.cleanupEndError(ctx, id, ErrAuditFailed, e.tryRemoveResources),
-		)
+	return items, err
+}
+
+func (e *Engine) addShutdownExpiries(items map[string]shutdownItem, done map[string]bool) {
+	for id := range e.expiries {
+		if _, listed := items[id]; !listed && !done[id] && !e.runOwners[id] &&
+			e.needsExpiryReclaim(id) {
+			items[id] = shutdownItem{row: session.Session{ID: id}, expiryOnly: true}
+		}
 	}
-	return waiting, errors.Join(endErr, e.reclaimShutdown(ctx, pending, retryDelay))
 }
 
 func (e *Engine) recordShutdown(s session.Session) (session.Session, error) {
@@ -100,31 +111,79 @@ func (e *Engine) recordShutdown(s session.Session) (session.Session, error) {
 
 func (e *Engine) reclaimShutdown(
 	ctx context.Context,
-	pending []session.Session,
+	pending []shutdownItem,
 	delay time.Duration,
 ) error {
 	var reclaimErr error
-	for attempt := range 3 {
+	const rounds = 3
+	for round := range rounds {
 		if len(pending) == 0 || ctx.Err() != nil {
 			break
 		}
-		if attempt > 0 && !waitForRetry(ctx, delay) {
+		if round > 0 && !waitForRetry(ctx, delay) {
 			break
 		}
-		pending = slices.DeleteFunc(pending, func(s session.Session) bool {
-			_, closeErr, err := e.attemptReclaim(ctx, s)
-			reclaimErr = errors.Join(reclaimErr, closeErr)
-			if errors.Is(err, ErrReclaimIncomplete) {
-				return false
-			}
-			reclaimErr = errors.Join(reclaimErr, err)
-			return true
-		})
+		retry, err := e.shutdownRound(ctx, pending, rounds-round)
+		pending = retry
+		reclaimErr = errors.Join(reclaimErr, err)
 	}
 	if len(pending) != 0 {
 		reclaimErr = errors.Join(reclaimErr, ErrReclaimIncomplete)
 	}
 	return errors.Join(reclaimErr, ctx.Err())
+}
+
+func (e *Engine) shutdownRound(
+	ctx context.Context, pending []shutdownItem, rounds int,
+) ([]shutdownItem, error) {
+	deadline, _ := ctx.Deadline()
+	retry := pending[:0]
+	var errs error
+	for i, item := range pending {
+		if ctx.Err() != nil {
+			return append(retry, pending[i:]...), errs
+		}
+		slots := rounds*len(pending) - i
+		budget := time.Until(deadline) / time.Duration(slots)
+		err := e.shutdownAttempt(ctx, item, budget)
+		if errors.Is(err, ErrReclaimIncomplete) {
+			retry = append(retry, item)
+		} else {
+			errs = errors.Join(errs, err)
+		}
+	}
+	return retry, errs
+}
+
+func (e *Engine) shutdownAttempt(
+	ctx context.Context,
+	item shutdownItem,
+	budget time.Duration,
+) error {
+	id := item.row.ID
+	if _, starting := e.startups[id]; starting || e.sweeps(id) ||
+		(item.expiryOnly && e.runOwners[id]) {
+		return ErrReclaimIncomplete
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	err := e.reclaimShutdownItem(ctx, item)
+	if ctx.Err() != nil {
+		return errors.Join(err, ctx.Err(), ErrReclaimIncomplete)
+	}
+	return err
+}
+
+func (e *Engine) reclaimShutdownItem(ctx context.Context, item shutdownItem) error {
+	switch {
+	case item.expiryOnly:
+		return e.reclaimExpired(ctx, item.row.ID, e.tryRemoveResources)
+	case item.failedEnd:
+		return e.cleanupEndError(ctx, item.row.ID, ErrAuditFailed, e.tryRemoveResources)
+	default:
+		_, closeErr, err := e.attemptReclaim(ctx, item.row)
+		return errors.Join(closeErr, err)
+	}
 }
 
 func waitForRetry(ctx context.Context, delay time.Duration) bool {

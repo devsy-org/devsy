@@ -32,22 +32,23 @@ func (s *EngineSuite) TestRejectedRunsDoNotRetainDurablyUnstartedExpiry() {
 
 func (s *EngineSuite) TestQueuedExpiryKeepsAnUncertainTransitionUntilItIsObserved() {
 	f := s.setupRun()
-	store := &ttlWriteStore{Store: s.store, blocked: writeEndSynced}
+	store := &ttlWriteStore{Store: s.store, blocked: writeSyncRead}
 	f.eng.store, f.eng.ttl = store, time.Minute
 	q := s.sessionIn(session.StateQueued)
 	s.now = q.Created.Add(f.eng.ttl)
 	_, err := f.eng.Sweep(s.T().Context())
 	s.Require().ErrorIs(err, errBoom)
-	s.Require().True(f.eng.expiries[q.ID].expired)
+	s.Require().True(f.eng.queueExpiry.marks[q.ID])
 	cur := s.load(q.ID)
 	s.Require().Equal(session.StateReclaiming, cur.State)
 	s.Require().False(cur.Started)
 
+	store.blocked = ""
 	s.fake.SetError(providertest.MethodList, errBoom)
 	s.now = s.now.Add(sweepErrorDelay)
 	_, err = f.eng.Sweep(s.T().Context())
 	s.Require().NoError(err)
-	s.NotContains(f.eng.expiries, q.ID)
+	s.NotContains(f.eng.queueExpiry.marks, q.ID)
 }
 
 func (s *EngineSuite) TestSweepKeepsHealthyExpiryBackoffAndReclaimAudit() {
@@ -109,10 +110,16 @@ func (s *EngineSuite) TestSweepAuditsExpiryRetryWhenStoreIsUnavailable() {
 func (s *EngineSuite) expiredReadyWorkspace() session.Session {
 	s.T().Helper()
 	cur := s.sessionIn(session.StateReady)
-	s.spawn(cur.ID)
 	s.eng.ttl = time.Nanosecond
-	s.now = time.Now()
+	s.spawnTracked(cur)
+	s.now = cur.Created.Add(s.eng.ttl)
 	return cur
+}
+
+func (s *EngineSuite) spawnTracked(cur session.Session) {
+	s.T().Helper()
+	s.Require().NoError(s.eng.reserveExpiry(cur))
+	s.spawn(cur.ID)
 }
 
 func (s *EngineSuite) assertAuditedExpiryReclaims(id string, want ...string) {
@@ -171,7 +178,7 @@ func (s *EngineSuite) TestLegacyExpiryDoesNotRequireStartedFlag() {
 func (s *EngineSuite) TestSweepStopsClaimingExpiriesDuringShutdownHandoff() {
 	for range 2 {
 		cur := s.sessionIn(session.StateBusy)
-		s.spawn(cur.ID)
+		s.spawnTracked(cur)
 		s.eng.trackExpiry(cur, session.EndResult{}, true)
 	}
 	s.eng.store = &ttlWriteStore{Store: s.store, blocked: listSessions}
@@ -193,7 +200,7 @@ func (s *EngineSuite) TestSweepStopsClaimingExpiriesDuringShutdownHandoff() {
 
 func (s *EngineSuite) TestForeignRowRefusalCancelsRememberedExpiry() {
 	cur := s.sessionIn(session.StateBusy)
-	s.spawn(cur.ID)
+	s.spawnTracked(cur)
 	s.eng.trackExpiry(cur, session.EndResult{}, true)
 	s.eng.store = expiryRowStore{
 		Store: s.store,

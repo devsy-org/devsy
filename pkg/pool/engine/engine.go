@@ -68,6 +68,7 @@ type Auditor interface {
 
 // Store is the part of *session.Store the engine uses.
 type Store interface {
+	Limits() session.Limits
 	Admit(key string) (session.Admission, error)
 	Promote() (session.Session, bool, error)
 	Load(id string) (session.Session, error)
@@ -116,6 +117,8 @@ type Engine struct {
 	startups      map[string]context.CancelFunc
 	startupDone   chan struct{}
 	expiries      map[string]sessionExpiry
+	queueExpiry   queueExpiry
+	runtimeLimit  int
 	sweeping      *sweepAttempt
 	sweepRetries  map[string]time.Time
 	spawnSpec     func(session.Session) provider.Spec
@@ -135,6 +138,7 @@ func New(cfg Config) (*Engine, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
+	limits := cfg.Store.Limits()
 	return &Engine{
 		pool: cfg.Pool, store: cfg.Store, auditor: cfg.Audit,
 		provider: cfg.Provider, now: cfg.Now, channels: cfg.Channels, spawnSpec: cfg.SpawnSpec,
@@ -142,6 +146,8 @@ func New(cfg Config) (*Engine, error) {
 		runOwners:     make(map[string]bool),
 		startups:      make(map[string]context.CancelFunc),
 		expiries:      make(map[string]sessionExpiry),
+		queueExpiry:   queueExpiry{marks: make(map[string]bool), limit: limits.MaxQueued},
+		runtimeLimit:  limits.MaxConcurrent,
 		sweepRetries:  make(map[string]time.Time),
 		stopRequested: cfg.Stopping,
 		spawnTimeout:  cfg.SpawnTimeout,
@@ -163,12 +169,14 @@ func (e *Engine) load(id string) (session.Session, error) {
 	if err := e.checkSessionPool(id, cur.Pool); err != nil {
 		return session.Session{}, err
 	}
+	e.queueExpiry.observe(cur)
 	return cur, nil
 }
 
 func (e *Engine) checkSessionPool(id, pool string) error {
 	if pool != e.pool {
 		delete(e.expiries, id)
+		delete(e.queueExpiry.marks, id)
 		return ErrForeignPool
 	}
 	return nil

@@ -62,14 +62,15 @@ type outcome struct {
 	result    string
 	remaining []string
 	closeErr  error
+	foreign   bool
 }
 
 type resourceRemover func(context.Context, string) (outcome, error)
 
 // Reclaim runs one attempt on a reclaiming or orphaned session that is due.
 // It stores the attempt count before touching the provider, then removes the
-// session's resources and trusts a fresh listing, not the removal error, to
-// say what is left. It records session.reclaim before any state change. A
+// session's resources. Successful removal and a fresh listing must both
+// confirm cleanup. It records session.reclaim before any state change. A
 // session becomes deleted once its resources are gone, even if channel Close
 // reports an error. The MaxFailures-th incomplete attempt makes a reclaiming
 // session orphaned. An incomplete attempt returns ErrReclaimIncomplete. An attempt
@@ -135,7 +136,7 @@ func (e *Engine) attemptReclaimWith(
 	e.latchExpiry(cur.ID)
 	counted, err := e.store.CountReclaimAttempt(cur.ID)
 	if err != nil {
-		return session.Session{}, nil, errors.Join(err, e.reclaimExpired(ctx, cur.ID, remove))
+		return session.Session{}, nil, errors.Join(err, e.reclaimObservedExpiry(ctx, cur, remove))
 	}
 	cur = counted
 	e.trackExpiry(cur, session.EndResult{}, false)
@@ -170,10 +171,11 @@ func (e *Engine) removeResources(ctx context.Context, id string) outcome {
 }
 
 func (e *Engine) removeProviderResources(ctx context.Context, id string) outcome {
-	if err := e.provider.Reclaim(ctx, e.pool, id); refusedOwnership(err) {
+	reclaimErr := e.provider.Reclaim(ctx, e.pool, id)
+	if refusedOwnership(reclaimErr) {
 		// List hides what the provider refused to touch, so an empty listing
 		// proves nothing here.
-		return outcome{result: resultFailed}
+		return outcome{result: resultFailed, foreign: errors.Is(reclaimErr, provider.ErrPoolRoot)}
 	}
 	listed, err := e.provider.List(ctx, e.pool)
 	if err != nil {
@@ -187,10 +189,16 @@ func (e *Engine) removeProviderResources(ctx context.Context, id string) outcome
 	if len(left) != 0 {
 		return outcome{result: resultPartial, remaining: kindsOf(left)}
 	}
+	if reclaimErr != nil {
+		return outcome{result: resultFailed}
+	}
 	return outcome{result: resultDeleted}
 }
 
 func (e *Engine) closeReclaimed(id string, out outcome) outcome {
+	if out.foreign {
+		delete(e.expiries, id)
+	}
 	if out.result == resultDeleted {
 		e.confirmExpiryRemoval(id)
 		out.closeErr = e.closeChannel(id)

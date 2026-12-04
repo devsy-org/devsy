@@ -28,6 +28,9 @@ type Limits struct {
 	MaxQueued     int
 }
 
+// Limits returns the immutable admission limits for this store.
+func (s *Store) Limits() Limits { return s.limits }
+
 // LimitsFrom takes the store limits from the pool capacity config.
 func LimitsFrom(c poolconfig.Capacity) Limits {
 	return Limits{MaxConcurrent: c.MaxConcurrent, MaxQueued: c.MaxQueued}

@@ -13,7 +13,7 @@ var errSessionTTL = errors.New("pool session TTL expired")
 func (e *Engine) runContext(
 	ctx context.Context, cur session.Session,
 ) (context.Context, context.CancelFunc) {
-	if e.expiries[cur.ID].expired {
+	if e.queueExpiry.expired(cur) || e.expiries[cur.ID].expired {
 		return context.WithTimeoutCause(ctx, 0, errSessionTTL)
 	}
 	if e.ttl <= 0 {
@@ -48,7 +48,7 @@ func (e *Engine) recordedSweepReason(cur session.Session) EndReason {
 	if cur.EndReason != "" {
 		return EndReason(cur.EndReason)
 	}
-	if e.expiries[cur.ID].expired {
+	if e.expiries[cur.ID].expired || (promotable(cur) && e.queueExpiry.expired(cur)) {
 		return EndTTL
 	}
 	return ""

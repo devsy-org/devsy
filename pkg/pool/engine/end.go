@@ -90,13 +90,22 @@ func (e *Engine) endResultLocked(
 	}
 	reason, err := e.recordEnd(cur, result)
 	if err != nil {
+		e.observeQueuedEnd(cur)
 		return session.Session{}, err
 	}
 	next, err := e.store.Transition(id, cur.State, to, string(reason))
 	if err == nil {
-		e.dropUnstartedExpiry(next)
+		e.queueExpiry.observe(next)
+	} else {
+		e.observeQueuedEnd(cur)
 	}
 	return next, err
+}
+
+func (e *Engine) observeQueuedEnd(cur session.Session) {
+	if cur.State == session.StateQueued {
+		_, _ = e.load(cur.ID)
+	}
 }
 
 // recordEnd writes session.end for a live session. A failed session already

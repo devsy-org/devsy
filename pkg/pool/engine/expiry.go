@@ -12,57 +12,47 @@ import (
 
 // Keep verified expiry independent of store access and recorded job outcomes.
 type sessionExpiry struct {
-	deadline  time.Time
-	outcome   session.EndResult
-	retry     expiryRetry
-	expired   bool
-	workspace bool
-	removed   bool
+	deadline time.Time
+	outcome  session.EndResult
+	retry    expiryRetry
+	expired  bool
+	removed  bool
 }
 
 func (x sessionExpiry) due(now time.Time) bool {
 	return x.expired || (!x.deadline.IsZero() && !x.deadline.After(now))
 }
 
-func (e *Engine) trackExpiry(cur session.Session, result session.EndResult, expired bool) {
+func (e *Engine) reserveExpiry(cur session.Session) error {
 	if !session.OwnsID(e.pool, cur.ID) || cur.Pool != e.pool {
+		return ErrForeignPool
+	}
+	if len(e.expiries) >= e.runtimeLimit {
+		return session.ErrPoolFull
+	}
+	x := sessionExpiry{}
+	if e.ttl > 0 {
+		x.deadline = cur.Created.Add(e.ttl)
+	}
+	e.expiries[cur.ID] = x
+	return nil
+}
+
+func (e *Engine) trackExpiry(cur session.Session, result session.EndResult, expired bool) {
+	x, ok := e.expiries[cur.ID]
+	if !ok || cur.Pool != e.pool {
 		return
 	}
-	if e.dropUnstartedExpiry(cur) {
-		return
-	}
-	x := e.expiries[cur.ID]
-	x.deadline = e.expiryDeadline(cur, x.deadline)
 	x.observe(cur, result, expired)
-	if x.expired || !x.deadline.IsZero() {
-		e.expiries[cur.ID] = x
-	}
+	e.expiries[cur.ID] = x
 }
 
 func (x *sessionExpiry) observe(cur session.Session, result session.EndResult, expired bool) {
 	x.expired = x.expired || expired || EndReason(cur.EndReason) == EndTTL
-	x.workspace = x.workspace || cur.State != session.StateQueued
 	x.retry.observe(cur)
 	if x.outcome.Reason == "" {
 		x.outcome = copyEndResult(result)
 	}
-}
-
-func (e *Engine) dropUnstartedExpiry(cur session.Session) bool {
-	// Legacy rows do not reliably record whether promotion happened.
-	if cur.Seq == 0 || cur.Started ||
-		(!reclaimPending(cur.State) && cur.State != session.StateDeleted) {
-		return false
-	}
-	delete(e.expiries, cur.ID)
-	return true
-}
-
-func (e *Engine) expiryDeadline(cur session.Session, deadline time.Time) time.Time {
-	if !deadline.IsZero() || e.ttl <= 0 {
-		return deadline
-	}
-	return cur.Created.Add(e.ttl)
 }
 
 func copyEndResult(result session.EndResult) session.EndResult {
@@ -84,16 +74,49 @@ func (e *Engine) reclaimExpired(ctx context.Context, id string, remove resourceR
 	}
 	cur := x.retry.count(id, now)
 	e.expiries[id] = x
-	out, err := remove(ctx, id)
+	return e.reclaimExpiryAttempt(ctx, cur, remove)
+}
+
+func (e *Engine) reclaimExpiryAttempt(
+	ctx context.Context,
+	cur session.Session,
+	remove resourceRemover,
+) error {
+	out, err := remove(ctx, cur.ID)
 	if ctx.Err() != nil {
 		return errors.Join(ctx.Err(), out.closeErr, err)
 	}
 	return errors.Join(err, out.closeErr, incompleteReclaim(out), e.auditReclaim(cur, out))
 }
 
+func (e *Engine) reclaimObservedExpiry(
+	ctx context.Context,
+	cur session.Session,
+	remove resourceRemover,
+) error {
+	if _, tracked := e.expiries[cur.ID]; tracked {
+		return e.reclaimExpired(ctx, cur.ID, remove)
+	}
+	if ctx.Err() != nil || !mayHaveWorkspace(cur) || !e.rowExpired(cur) {
+		return ctx.Err()
+	}
+	cur.Attempts++
+	return e.reclaimExpiryAttempt(ctx, cur, remove)
+}
+
+func mayHaveWorkspace(cur session.Session) bool {
+	return cur.Started ||
+		(cur.Seq == 0 && cur.State != session.StateQueued && cur.State != session.StateDeleted)
+}
+
+func (e *Engine) rowExpired(cur session.Session) bool {
+	return EndReason(cur.EndReason) == EndTTL ||
+		(e.ttl > 0 && !cur.Created.Add(e.ttl).After(e.now()))
+}
+
 func (e *Engine) needsExpiryReclaim(id string) bool {
-	x := e.expiries[id]
-	return x.workspace && !x.removed && e.latchExpiry(id)
+	x, ok := e.expiries[id]
+	return ok && !x.removed && e.latchExpiry(id)
 }
 
 func (e *Engine) latchExpiry(id string) bool {
@@ -155,9 +178,8 @@ func (e *Engine) confirmExpiryRemoval(id string) {
 }
 
 func (e *Engine) forgetDeletedExpiry(cur session.Session) {
+	e.queueExpiry.observe(cur)
 	if e.expiries[cur.ID].removed {
 		delete(e.expiries, cur.ID)
-		return
 	}
-	e.dropUnstartedExpiry(cur)
 }

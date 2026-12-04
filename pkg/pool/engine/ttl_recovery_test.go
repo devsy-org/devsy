@@ -15,6 +15,7 @@ const (
 	writeEndIntent = "end intent"
 	writeEndState  = "reclaiming state"
 	writeEndSynced = "reclaiming sync"
+	writeSyncRead  = "reclaiming sync and reload"
 	writeAttempt   = "attempt count"
 	writeThenRead  = "end write and reload"
 	writeDeleted   = "deleted state"
@@ -25,8 +26,9 @@ const (
 
 type ttlWriteStore struct {
 	Store
-	blocked    string
-	writeTried bool
+	blocked         string
+	writeTried      bool
+	transitionTried bool
 }
 
 func (s *ttlWriteStore) Load(id string) (session.Session, error) {
@@ -34,6 +36,9 @@ func (s *ttlWriteStore) Load(id string) (session.Session, error) {
 		return session.Session{}, errBoom
 	}
 	if s.blocked == writeThenRead && s.writeTried {
+		return session.Session{}, errBoom
+	}
+	if s.blocked == writeSyncRead && s.transitionTried {
 		return session.Session{}, errBoom
 	}
 	return s.Store.Load(id)
@@ -67,7 +72,8 @@ func (s *ttlWriteStore) Transition(
 		return session.Session{}, errBoom
 	}
 	next, err := s.Store.Transition(id, from, to, reason)
-	if err == nil && s.blocked == writeEndSynced && to == session.StateReclaiming {
+	if err == nil && to == session.StateReclaiming && s.failTransitionSync() {
+		s.transitionTried = true
 		return session.Session{}, errBoom
 	}
 	return next, err
@@ -78,6 +84,10 @@ func (s *ttlWriteStore) CountReclaimAttempt(id string) (session.Session, error) 
 		return session.Session{}, errBoom
 	}
 	return s.Store.CountReclaimAttempt(id)
+}
+
+func (s *ttlWriteStore) failTransitionSync() bool {
+	return s.blocked == writeEndSynced || s.blocked == writeSyncRead
 }
 
 func (s *EngineSuite) TestRunTTLReclaimsDespitePersistentWriteFailures() {
@@ -150,9 +160,9 @@ func (s *EngineSuite) TestSweepTTLReclaimsDespitePersistentWriteFailures() {
 
 func (s *EngineSuite) checkSweepTTLWriteFailure(blocked string) {
 	cur := s.sessionIn(session.StateReady)
-	s.spawn(cur.ID)
 	store := &ttlWriteStore{Store: s.store, blocked: blocked}
 	s.eng.ttl, s.eng.store = time.Minute, store
+	s.spawnTracked(cur)
 	s.now = cur.Created.Add(s.eng.ttl)
 	wake, err := s.eng.Sweep(s.T().Context())
 	s.Require().ErrorIs(err, errBoom)

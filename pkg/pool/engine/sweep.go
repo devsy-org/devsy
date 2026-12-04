@@ -35,7 +35,8 @@ func (e *Engine) Sweep(ctx context.Context) (next time.Time, err error) {
 		return time.Time{}, err
 	}
 	e.expireSweepRetries()
-	return e.sweepRows(ctx, sessions, handled)
+	next, err = e.sweepRows(ctx, sessions, handled)
+	return next, errors.Join(err, e.refreshQueueFence())
 }
 
 func (e *Engine) sweepRows(
@@ -147,15 +148,27 @@ func (e *Engine) sweepEnd(
 		Reason:   string(reason),
 		ExitCode: cur.ExitCode,
 	}
+	if reason == EndTTL {
+		e.queueExpiry.mark(cur)
+	}
 	e.trackExpiry(cur, result, reason == EndTTL)
 	ended, err := e.commitRunEnd(cur.ID, result)
 	if cur.State == session.StateQueued {
 		return ended, err
 	}
 	if err != nil {
+		if e.useObservedExpiry(cur, err) {
+			return ended, errors.Join(err, e.reclaimObservedExpiry(ctx, cur, remove))
+		}
 		return ended, e.cleanupEndError(ctx, cur.ID, err, remove)
 	}
 	return e.reclaimOnce(ctx, ended, remove)
+}
+
+func (e *Engine) useObservedExpiry(cur session.Session, err error) bool {
+	_, tracked := e.expiries[cur.ID]
+	return !tracked && !errors.Is(err, ErrForeignPool) && !errors.Is(err, ErrNotEndable) &&
+		mayHaveWorkspace(cur) && e.rowExpired(cur)
 }
 
 func (e *Engine) retrySweepExpiries(
