@@ -168,9 +168,13 @@ func checkFeatureCache(id string) (string, bool) {
 }
 
 func pullOCIImage(ref name.Reference) (v1.Image, error) {
+	return pullOCIImageWithKind(ref, "OCI", "pull")
+}
+
+func pullOCIImageWithKind(ref name.Reference, kind, errVerb string) (v1.Image, error) {
 	var img v1.Image
 	err := retryOCIPull(func() error {
-		log.Debugf("fetching OCI image: reference=%s", ref.String())
+		log.Debugf("fetching %s image: reference=%s", kind, ref.String())
 		var fetchErr error
 		img, fetchErr = remote.Image(ref, remote.WithAuthFromKeychain(authn.DefaultKeychain))
 		return fetchErr
@@ -178,8 +182,8 @@ func pullOCIImage(ref name.Reference) (v1.Image, error) {
 	if err != nil {
 		err = image.SanitizeRegistryError(err)
 		registry := sanitizeURL(ref.Context().RegistryStr())
-		log.Debugf("failed to fetch OCI image: error=%v, registry=%s", err, registry)
-		return nil, fmt.Errorf("pull from %s: %w", registry, err)
+		log.Debugf("failed to fetch %s image: error=%v, registry=%s", kind, err, registry)
+		return nil, fmt.Errorf("%s from %s: %w", errVerb, registry, err)
 	}
 	return img, nil
 }

@@ -141,3 +141,46 @@ func (e ExtensionInstall) Run() error {
 	}
 	return nil
 }
+
+// SettingsInstall writes an IDE's settings.json file and ensures ownership.
+type SettingsInstall struct {
+	UserName    string
+	Settings    string
+	SettingsDir string
+	ChownDir    string
+	// MkdirChown uses copy2.MkdirAllChown for SettingsDir instead of os.MkdirAll.
+	MkdirChown bool
+}
+
+// Run creates SettingsDir, writes settings.json, and recursively chowns ChownDir
+// when UserName is non-empty. It is a no-op when Settings is empty.
+func (s SettingsInstall) Run() error {
+	if len(s.Settings) == 0 {
+		return nil
+	}
+
+	if err := s.ensureSettingsDir(); err != nil {
+		return err
+	}
+
+	if err := os.WriteFile(
+		filepath.Join(s.SettingsDir, "settings.json"),
+		[]byte(s.Settings),
+		0o600,
+	); err != nil {
+		return err
+	}
+
+	if s.ChownDir == "" {
+		return nil
+	}
+	return ChownIfNeeded(s.UserName, s.ChownDir)
+}
+
+func (s SettingsInstall) ensureSettingsDir() error {
+	if s.MkdirChown {
+		return copy2.MkdirAllChown(s.SettingsDir, 0o755, s.UserName)
+	}
+	// #nosec G301 -- match IDE server settings directory convention.
+	return os.MkdirAll(s.SettingsDir, 0o755)
+}

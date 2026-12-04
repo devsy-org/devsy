@@ -239,35 +239,37 @@ func forward(
 	client *ssh.Client,
 	target forwardTarget,
 ) {
-	defer func() { _ = localConn.Close() }()
-	// Setup sshConn (type net.Conn)
-	sshConn, err := client.Dial(target.network, target.address)
-	if err != nil {
-		log.Debugf("error dialing remote: %v", err)
-		return
-	}
-	defer func() { _ = sshConn.Close() }()
-	if err := relayDuplex(ctx, localConn, sshConn); err != nil {
-		log.Debugf("error forwarding connection: %v", err)
-	}
+	relayConnection(ctx, localConn, "connection", func() (net.Conn, error) {
+		return client.Dial(target.network, target.address)
+	})
 }
 
 func reverseForward(
 	ctx context.Context,
 	remoteConn net.Conn,
-	client *ssh.Client,
+	_ *ssh.Client,
 	target forwardTarget,
 ) {
-	defer func() { _ = remoteConn.Close() }()
-	// Setup localConn (type net.Conn)
-	localConn, err := net.Dial(target.network, target.address)
+	relayConnection(ctx, remoteConn, "reverse connection", func() (net.Conn, error) {
+		return net.Dial(target.network, target.address)
+	})
+}
+
+func relayConnection(
+	ctx context.Context,
+	incoming net.Conn,
+	label string,
+	dial func() (net.Conn, error),
+) {
+	defer func() { _ = incoming.Close() }()
+	peer, err := dial()
 	if err != nil {
 		log.Debugf("error dialing remote: %v", err)
 		return
 	}
-	defer func() { _ = localConn.Close() }()
-	if err := relayDuplex(ctx, remoteConn, localConn); err != nil {
-		log.Debugf("error forwarding reverse connection: %v", err)
+	defer func() { _ = peer.Close() }()
+	if err := relayDuplex(ctx, incoming, peer); err != nil {
+		log.Debugf("error forwarding %s: %v", label, err)
 	}
 }
 

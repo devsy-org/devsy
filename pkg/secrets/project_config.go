@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/pathutil"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/jsoncdepth"
 	"github.com/tailscale/hujson"
@@ -168,23 +169,13 @@ func CleanProjectSourcePath(value string) (string, error) {
 }
 
 func validateRelativePath(value string) error {
-	if filepath.VolumeName(value) != "" || isWindowsAbs(value) {
+	if filepath.VolumeName(value) != "" || pathutil.IsWindowsAbs(value) {
 		return fmt.Errorf("source path %q must be relative to the repository root", value)
 	}
 	if strings.HasPrefix(value, "/") || strings.HasPrefix(value, `\`) {
 		return fmt.Errorf("source path %q must be relative to the repository root", value)
 	}
 	return nil
-}
-
-func isWindowsAbs(value string) bool {
-	if len(value) >= 2 && value[1] == ':' {
-		c := value[0]
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
-			return true
-		}
-	}
-	return strings.HasPrefix(value, `\\`) || strings.HasPrefix(value, `//`)
 }
 
 // LoadProjectConfigFromRoot loads repository-owned config from a local checkout.

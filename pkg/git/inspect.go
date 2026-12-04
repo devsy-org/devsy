@@ -8,6 +8,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/devsy-org/devsy/internal/pathutil"
 )
 
 const (
@@ -218,23 +220,13 @@ func cleanRepoRelativePath(kind, value string) (string, error) {
 }
 
 func validateRepoRelativePath(kind, value string) error {
-	if filepath.VolumeName(value) != "" || isWindowsAbs(value) {
+	if filepath.VolumeName(value) != "" || pathutil.IsWindowsAbs(value) {
 		return fmt.Errorf("git %s %q must be relative to the repository root", kind, value)
 	}
 	if kind == "file path" && (strings.HasPrefix(value, "/") || strings.HasPrefix(value, `\`)) {
 		return fmt.Errorf("git %s %q must be relative to the repository root", kind, value)
 	}
 	return nil
-}
-
-func isWindowsAbs(value string) bool {
-	if len(value) >= 2 && value[1] == ':' {
-		c := value[0]
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
-			return true
-		}
-	}
-	return strings.HasPrefix(value, `\\`) || strings.HasPrefix(value, `//`)
 }
 
 // ReadDevContainerConfig locates and reads the devcontainer.json configuration

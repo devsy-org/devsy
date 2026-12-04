@@ -44,29 +44,18 @@ func isAppleDriver(workspace *provider2.Workspace) (bool, error) {
 // ResolveContainerCommand resolves the `container` binary: override, then
 // agent.apple.path, then the default.
 func ResolveContainerCommand(workspace *provider2.Workspace, override string) string {
-	if override != "" {
-		return override
-	}
-	if workspace == nil || workspace.Context == "" {
-		return defaultContainerCommand
-	}
-	providerConfig, err := provider2.LoadProviderConfig(workspace.Context, workspace.Provider.Name)
-	if err != nil {
-		log.Warnf(
-			"failed to load provider config, using default container command (ignoring agent.apple.path): %v",
-			err,
-		)
-		return defaultContainerCommand
-	}
-	if providerConfig.Agent.Apple.Path != "" {
-		if expanded := expandWithOptions(
-			providerConfig.Agent.Apple.Path,
-			workspace.Provider.Options,
-		); expanded != "" {
-			return expanded
-		}
-	}
-	return defaultContainerCommand
+	return resolveRuntimeCommand(workspace, override, runtimeCommandSpec{
+		defaultCmd: defaultContainerCommand,
+		extract: func(cfg *provider2.ProviderConfig) string {
+			return cfg.Agent.Apple.Path
+		},
+		onLoadErr: func(err error) {
+			log.Warnf(
+				"failed to load provider config, using default container command (ignoring agent.apple.path): %v",
+				err,
+			)
+		},
+	})
 }
 
 // resolveContainerEnv returns agent.apple.env so exec/logs match the `up` path.
@@ -107,21 +96,7 @@ func (r *AppleRuntime) FindRunning(
 	workspaceID string,
 	idLabels []string,
 ) (*devcconfig.ContainerDetails, error) {
-	labels := devcconfig.GetIDLabels(workspaceID, idLabels)
-	container, err := r.helper.FindDevContainer(ctx, labels)
-	if err != nil {
-		return nil, fmt.Errorf("find container: %w", err)
-	}
-	if container == nil {
-		return nil, fmt.Errorf("no running container found for workspace %q", workspaceID)
-	}
-	if container.State.Status != devcconfig.ContainerStatusRunning {
-		return nil, fmt.Errorf(
-			"container %s is not running (status: %s)",
-			container.ID, container.State.Status,
-		)
-	}
-	return container, nil
+	return findRunningContainer(ctx, workspaceID, idLabels, r.helper.FindDevContainer)
 }
 
 func (r *AppleRuntime) Exec(ctx context.Context, req ExecRequest) (int, error) {

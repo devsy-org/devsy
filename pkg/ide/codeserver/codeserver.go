@@ -11,7 +11,6 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
-	copy2 "github.com/devsy-org/devsy/pkg/copy"
 	"github.com/devsy-org/devsy/pkg/extract"
 	"github.com/devsy-org/devsy/pkg/ide"
 	"github.com/devsy-org/devsy/pkg/ide/internal/serverutil"
@@ -229,23 +228,13 @@ func (c *CodeServer) installSettings() error {
 		return err
 	}
 	codeServerDataDir := filepath.Join(homeFolder, ".local", "share", "code-server")
-	settingsDir := filepath.Join(codeServerDataDir, "User")
-	if err := copy2.MkdirAllChown(settingsDir, 0o755, c.userName); err != nil {
-		return err
-	}
-	if err := os.WriteFile(
-		filepath.Join(settingsDir, "settings.json"),
-		[]byte(c.settings),
-		0o600,
-	); err != nil {
-		return err
-	}
-	if c.userName != "" {
-		if err := copy2.ChownR(codeServerDataDir, c.userName); err != nil {
-			return err
-		}
-	}
-	return nil
+	return serverutil.SettingsInstall{
+		UserName:    c.userName,
+		Settings:    c.settings,
+		SettingsDir: filepath.Join(codeServerDataDir, "User"),
+		ChownDir:    codeServerDataDir,
+		MkdirChown:  true,
+	}.Run()
 }
 
 // prepareCodeServerLocation returns the install dir for code-server, creating

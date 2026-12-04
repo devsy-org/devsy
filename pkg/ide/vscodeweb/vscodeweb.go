@@ -11,7 +11,6 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
-	copy2 "github.com/devsy-org/devsy/pkg/copy"
 	"github.com/devsy-org/devsy/pkg/ide"
 	"github.com/devsy-org/devsy/pkg/ide/internal/serverutil"
 	"github.com/devsy-org/devsy/pkg/ide/vscode"
@@ -252,24 +251,13 @@ func (v *VSCodeWeb) installSettings() error {
 	if err != nil {
 		return err
 	}
-	settingsDir := filepath.Join(serverDataDir(location), "data", "Machine")
-	// #nosec G301 -- match openvscode-server convention for parity.
-	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(
-		filepath.Join(settingsDir, "settings.json"),
-		[]byte(v.settings),
-		0o600,
-	); err != nil {
-		return err
-	}
-	if v.userName != "" {
-		if err := copy2.ChownR(location, v.userName); err != nil {
-			return err
-		}
-	}
-	return nil
+
+	return serverutil.SettingsInstall{
+		UserName:    v.userName,
+		Settings:    v.settings,
+		SettingsDir: filepath.Join(serverDataDir(location), "data", "Machine"),
+		ChownDir:    location,
+	}.Run()
 }
 
 // binaryPath is the extracted VS Code CLI binary path.

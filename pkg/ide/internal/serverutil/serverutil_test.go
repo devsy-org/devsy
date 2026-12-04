@@ -147,3 +147,25 @@ func (s *ServerUtilSuite) TestExtensionInstallPartialFailureTolerated() {
 	}.Run()
 	s.NoError(err)
 }
+
+func (s *ServerUtilSuite) TestSettingsInstallNoopWhenEmpty() {
+	dir := filepath.Join(s.T().TempDir(), "should-not-exist")
+	s.NoError(SettingsInstall{SettingsDir: dir}.Run())
+	_, err := os.Stat(dir)
+	s.True(os.IsNotExist(err))
+}
+
+func (s *ServerUtilSuite) TestSettingsInstallWritesFile() {
+	dir := filepath.Join(s.T().TempDir(), "nested", "User")
+	const payload = `{"editor.tabSize":2}`
+
+	s.Require().NoError(SettingsInstall{
+		Settings:    payload,
+		SettingsDir: dir,
+	}.Run())
+
+	// #nosec G304 -- reading temp test fixture created by this test.
+	got, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	s.Require().NoError(err)
+	s.Equal(payload, string(got))
+}

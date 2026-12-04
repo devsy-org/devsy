@@ -11,7 +11,6 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
-	copy2 "github.com/devsy-org/devsy/pkg/copy"
 	"github.com/devsy-org/devsy/pkg/extract"
 	"github.com/devsy-org/devsy/pkg/ide"
 	"github.com/devsy-org/devsy/pkg/ide/internal/serverutil"
@@ -216,24 +215,12 @@ func (o *OpenVSCodeServer) installSettings() error {
 		return err
 	}
 
-	settingsDir := filepath.Join(location, "data", "Machine")
-	// #nosec G301,G306 -- TODO Consider using a more secure permission setting and ownership if needed.
-	err = os.MkdirAll(settingsDir, 0o755)
-	if err != nil {
-		return err
-	}
-
-	err = os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(o.settings), 0o600)
-	if err != nil {
-		return err
-	}
-
-	err = copy2.ChownR(location, o.userName)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return serverutil.SettingsInstall{
+		UserName:    o.userName,
+		Settings:    o.settings,
+		SettingsDir: filepath.Join(location, "data", "Machine"),
+		ChownDir:    location,
+	}.Run()
 }
 
 func prepareOpenVSCodeServerLocation(userName string) (string, error) {

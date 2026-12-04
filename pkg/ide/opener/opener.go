@@ -16,6 +16,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/credentials"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/pkg/ide"
 	"github.com/devsy-org/devsy/pkg/ide/codeserver"
 	"github.com/devsy-org/devsy/pkg/ide/fleet"
 	"github.com/devsy-org/devsy/pkg/ide/jetbrains"
@@ -87,22 +88,17 @@ func validateOpenParams(ideName string, params IDEParams) error {
 func browserIDEOpener(
 	ideName string,
 ) (func(context.Context, map[string]config.OptionValue, IDEParams) (string, error), bool) {
-	switch ideName {
-	case string(config.IDEOpenVSCode):
-		return openVSCodeBrowser, true
-	case string(config.IDECodeServer):
-		return openCodeServerBrowser, true
-	case string(config.IDEVSCodeWeb):
-		return openVSCodeWebBrowser, true
-	case string(config.IDEJupyterNotebook):
-		return openJupyterBrowser, true
-	case string(config.IDEMarimo):
-		return openMarimoBrowser, true
-	case string(config.IDERStudio):
-		return openRStudioBrowser, true
-	default:
+	def, ok := browserIDEDefs[ideName]
+	if !ok {
 		return nil, false
 	}
+	return func(
+		ctx context.Context,
+		ideOptions map[string]config.OptionValue,
+		params IDEParams,
+	) (string, error) {
+		return openBrowserIDE(ctx, params, def.spec(ideOptions))
+	}, true
 }
 
 func openDesktopIDE(
@@ -343,112 +339,94 @@ func openBrowserIDE(ctx context.Context, params IDEParams, spec browserIDESpec) 
 	return effectiveURL, nil
 }
 
-func openJupyterBrowser(
-	ctx context.Context,
-	ideOptions map[string]config.OptionValue,
-	params IDEParams,
-) (string, error) {
-	return openBrowserIDE(ctx, params, browserIDESpec{
-		BindAddrOption: jupyter.Options.GetValue(ideOptions, jupyter.BindAddressOption),
-		DefaultPort:    jupyter.DefaultServerPort,
-		Label:          "jupyter",
-		LogName:        "jupyter notebook",
-		TargetURLFn: func(port int, _ string) string {
+type browserIDEDef struct {
+	options            ide.Options
+	bindAddrOption     string
+	forwardPortsOption string
+	defaultPort        int
+	label              string
+	logName            string
+	targetURLFn        func(port int, folder string) string
+}
+
+func (d browserIDEDef) spec(ideOptions map[string]config.OptionValue) browserIDESpec {
+	var forwardPorts bool
+	if d.forwardPortsOption != "" {
+		forwardPorts = d.options.GetValue(ideOptions, d.forwardPortsOption) == config.BoolTrue
+	}
+	return browserIDESpec{
+		BindAddrOption: d.options.GetValue(ideOptions, d.bindAddrOption),
+		DefaultPort:    d.defaultPort,
+		ForwardPorts:   forwardPorts,
+		Label:          d.label,
+		LogName:        d.logName,
+		TargetURLFn:    d.targetURLFn,
+	}
+}
+
+func folderQueryURL(port int, folder string) string {
+	return fmt.Sprintf("http://localhost:%d/?folder=%s", port, url.QueryEscape(folder))
+}
+
+var browserIDEDefs = map[string]browserIDEDef{
+	string(config.IDEJupyterNotebook): {
+		options:        jupyter.Options,
+		bindAddrOption: jupyter.BindAddressOption,
+		defaultPort:    jupyter.DefaultServerPort,
+		label:          "jupyter",
+		logName:        "jupyter notebook",
+		targetURLFn: func(port int, _ string) string {
 			return fmt.Sprintf("http://localhost:%d/lab", port)
 		},
-	})
-}
-
-func openMarimoBrowser(
-	ctx context.Context,
-	ideOptions map[string]config.OptionValue,
-	params IDEParams,
-) (string, error) {
-	return openBrowserIDE(ctx, params, browserIDESpec{
-		BindAddrOption: marimo.Options.GetValue(ideOptions, marimo.BindAddressOption),
-		DefaultPort:    marimo.DefaultServerPort,
-		ForwardPorts: marimo.Options.GetValue(
-			ideOptions, marimo.ForwardPortsOption,
-		) == config.BoolTrue,
-		Label:   "marimo",
-		LogName: "marimo",
-		TargetURLFn: func(port int, _ string) string {
+	},
+	string(config.IDEMarimo): {
+		options:            marimo.Options,
+		bindAddrOption:     marimo.BindAddressOption,
+		forwardPortsOption: marimo.ForwardPortsOption,
+		defaultPort:        marimo.DefaultServerPort,
+		label:              "marimo",
+		logName:            "marimo",
+		targetURLFn: func(port int, _ string) string {
 			return fmt.Sprintf("http://localhost:%d/", port)
 		},
-	})
-}
-
-func openRStudioBrowser(
-	ctx context.Context,
-	ideOptions map[string]config.OptionValue,
-	params IDEParams,
-) (string, error) {
-	return openBrowserIDE(ctx, params, browserIDESpec{
-		BindAddrOption: rstudio.Options.GetValue(ideOptions, rstudio.BindAddressOption),
-		DefaultPort:    rstudio.DefaultServerPort,
-		Label:          "rstudio",
-		LogName:        "RStudio server",
-		TargetURLFn: func(port int, _ string) string {
+	},
+	string(config.IDERStudio): {
+		options:        rstudio.Options,
+		bindAddrOption: rstudio.BindAddressOption,
+		defaultPort:    rstudio.DefaultServerPort,
+		label:          "rstudio",
+		logName:        "RStudio server",
+		targetURLFn: func(port int, _ string) string {
 			return fmt.Sprintf("http://localhost:%d", port)
 		},
-	})
-}
-
-func openVSCodeBrowser(
-	ctx context.Context,
-	ideOptions map[string]config.OptionValue,
-	params IDEParams,
-) (string, error) {
-	return openBrowserIDE(ctx, params, browserIDESpec{
-		BindAddrOption: openvscode.Options.GetValue(ideOptions, openvscode.BindAddressOption),
-		DefaultPort:    openvscode.DefaultVSCodePort,
-		ForwardPorts: openvscode.Options.GetValue(
-			ideOptions, openvscode.ForwardPortsOption,
-		) == config.BoolTrue,
-		Label:   LabelVSCodeBrowser,
-		LogName: "vscode",
-		TargetURLFn: func(port int, folder string) string {
-			return fmt.Sprintf("http://localhost:%d/?folder=%s", port, url.QueryEscape(folder))
-		},
-	})
-}
-
-func openCodeServerBrowser(
-	ctx context.Context,
-	ideOptions map[string]config.OptionValue,
-	params IDEParams,
-) (string, error) {
-	return openBrowserIDE(ctx, params, browserIDESpec{
-		BindAddrOption: codeserver.Options.GetValue(ideOptions, codeserver.BindAddressOption),
-		DefaultPort:    codeserver.DefaultCodeServerPort,
-		ForwardPorts: codeserver.Options.GetValue(
-			ideOptions, codeserver.ForwardPortsOption,
-		) == config.BoolTrue,
-		Label:   LabelCodeServer,
-		LogName: "code-server",
-		TargetURLFn: func(port int, folder string) string {
-			return fmt.Sprintf("http://localhost:%d/?folder=%s", port, url.QueryEscape(folder))
-		},
-	})
-}
-
-func openVSCodeWebBrowser(
-	ctx context.Context,
-	ideOptions map[string]config.OptionValue,
-	params IDEParams,
-) (string, error) {
-	return openBrowserIDE(ctx, params, browserIDESpec{
-		BindAddrOption: vscodeweb.Options.GetValue(ideOptions, vscodeweb.BindAddressOption),
-		DefaultPort:    vscodeweb.DefaultVSCodeWebPort,
-		ForwardPorts: vscodeweb.Options.GetValue(
-			ideOptions, vscodeweb.ForwardPortsOption,
-		) == config.BoolTrue,
-		Label:   LabelVSCodeWeb,
-		LogName: "vscode-web",
-		TargetURLFn: func(port int, folder string) string {
-			return fmt.Sprintf("http://localhost:%d/?folder=%s", port, url.QueryEscape(folder))
-		},
-	})
+	},
+	string(config.IDEOpenVSCode): {
+		options:            openvscode.Options,
+		bindAddrOption:     openvscode.BindAddressOption,
+		forwardPortsOption: openvscode.ForwardPortsOption,
+		defaultPort:        openvscode.DefaultVSCodePort,
+		label:              LabelVSCodeBrowser,
+		logName:            "vscode",
+		targetURLFn:        folderQueryURL,
+	},
+	string(config.IDECodeServer): {
+		options:            codeserver.Options,
+		bindAddrOption:     codeserver.BindAddressOption,
+		forwardPortsOption: codeserver.ForwardPortsOption,
+		defaultPort:        codeserver.DefaultCodeServerPort,
+		label:              LabelCodeServer,
+		logName:            "code-server",
+		targetURLFn:        folderQueryURL,
+	},
+	string(config.IDEVSCodeWeb): {
+		options:            vscodeweb.Options,
+		bindAddrOption:     vscodeweb.BindAddressOption,
+		forwardPortsOption: vscodeweb.ForwardPortsOption,
+		defaultPort:        vscodeweb.DefaultVSCodeWebPort,
+		label:              LabelVSCodeWeb,
+		logName:            "vscode-web",
+		targetURLFn:        folderQueryURL,
+	},
 }
 
 func startFleet(ctx context.Context, params IDEParams) (string, error) {
