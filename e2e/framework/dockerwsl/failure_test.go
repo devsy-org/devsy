@@ -258,6 +258,29 @@ func (s *DockerWSLFailureSuite) TestSSHDockerInfoRetriesAreBounded() {
 	s.Equal(1, s.rig.runner.count(kindWSLUnknown), "one snapshot after the last retry")
 }
 
+func (s *DockerWSLFailureSuite) TestSSHOracleSnapshotFollowsArtifactCollection() {
+	const artifactTail = "oracle diagnostics before snapshot"
+	s.rig.onResult(kindDockerInfoSSH, exitWith(255, "Permission denied (publickey)."))
+	s.rig.onResult("wsl-diagnostics", runenv.CommandResult{Stdout: artifactTail})
+	s.rig.on(kindWSLUnknown, func(context.Context, runenv.Command) (runenv.CommandResult, error) {
+		s.Contains(s.rig.files.Text(testFixtureDiagnostics()), artifactTail)
+		return runenv.CommandResult{ExitCode: 23}, nil
+	})
+
+	s.Require().Error(s.rig.setup())
+	s.Equal(1, s.rig.runner.count(kindWSLUnknown))
+}
+
+func (s *DockerWSLFailureSuite) TestDaemonIDMismatchDoesNotTakeSSHSnapshot() {
+	s.rig.runner.idSSH = "ZZZZ:YYYY:XXXX:WWWW"
+
+	err := s.rig.setup()
+
+	s.Equal([]runenv.Code{runenv.CodeDockerWSLEndpoint}, runenvtest.CodesOf(err))
+	s.Contains(err.Error(), "differs")
+	s.Zero(s.rig.runner.count(kindWSLUnknown))
+}
+
 func (s *DockerWSLFailureSuite) TestSSHOracleRetryKeepsSetupBudget() {
 	synctest.Test(s.T(), func(t *testing.T) {
 		rig := newSlowSSHOracleStatusRig(t)

@@ -664,6 +664,10 @@ func (d *dockerWSL) sshDiagnostics(ctx context.Context, ssh, alias string, last 
 	return se
 }
 
+type sshOracleError struct{ error }
+
+func (e *sshOracleError) Unwrap() error { return e.error }
+
 // sshDaemonID asks the daemon behind the SSH endpoint for its ID. The first
 // connection through a freshly started sshd and daemon can be slow or drop, so
 // timeouts and other transient failures are retried; authentication and
@@ -686,11 +690,11 @@ func (d *dockerWSL) sshDaemonID(ctx context.Context, endpoint string) (string, e
 		if err == nil {
 			id, parseErr := parseDaemonID(res.Stdout)
 			if parseErr != nil {
-				return "", runenv.NewStageError(
+				return "", &sshOracleError{runenv.NewStageError(
 					runenv.CodeDockerWSLEndpoint,
 					stageOracles,
 					parseErr,
-				)
+				)}
 			}
 			return id, nil
 		}
@@ -700,7 +704,7 @@ func (d *dockerWSL) sshDaemonID(ctx context.Context, endpoint string) (string, e
 			break
 		}
 	}
-	return "", last
+	return "", &sshOracleError{last}
 }
 
 func (d *dockerWSL) logSSHOracleStatus(ctx context.Context) {
