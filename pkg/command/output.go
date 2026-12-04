@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"unicode/utf8"
 
-	"github.com/devsy-org/devsy/internal/diagnosticredact"
 	"github.com/devsy-org/devsy/logging/redact"
 )
 
@@ -19,9 +18,9 @@ const (
 
 func Output(cmd *exec.Cmd, includeStdout bool) ([]byte, error) {
 	redactor := redact.New(redact.Options{Environment: cmd.Environ()})
-	var capture *stderrCapture
+	var capture *boundedCapture
 	if cmd.Stderr == nil {
-		capture = &stderrCapture{stream: redact.NewDiagnosticStream(redactor)}
+		capture = &boundedCapture{}
 		cmd.Stderr = capture
 	}
 	stdout, err := cmd.Output()
@@ -32,7 +31,7 @@ func Output(cmd *exec.Cmd, includeStdout bool) ([]byte, error) {
 	if includeStdout {
 		wrapped.stdout = stdout
 	}
-	var stderr string
+	var stderr commandStderr
 	if capture != nil {
 		stderr = capture.finish(err, redactor)
 	} else {
@@ -42,92 +41,29 @@ func Output(cmd *exec.Cmd, includeStdout bool) ([]byte, error) {
 	return stdout, wrapped
 }
 
-type stderrCapture struct {
-	stream     *redact.Stream
-	raw        boundedCapture
-	masked     boundedCapture
-	structured structuredLineStart
-}
-
-func (c *stderrCapture) Write(p []byte) (int, error) {
-	text := string(p)
-	c.raw.append(text)
-	c.masked.append(c.stream.RedactChunk(text))
-	c.structured.scan(text)
-	return len(p), nil
-}
-
-func (c *stderrCapture) finish(cause error, redactor *redact.Redactor) string {
-	raw := c.raw.text()
-	if exit, ok := errors.AsType[*exec.ExitError](cause); ok {
-		exit.Stderr = []byte(raw)
-	}
-	if c.raw.omitted == 0 {
-		return maskDiagnostic(redactor, raw, diagnosticredact.Records)
-	}
-	if c.structured.found || c.structured.isCandidate() {
-		return redactor.Mask()
-	}
-	c.masked.append(c.stream.Flush())
-	return c.masked.displayText()
-}
-
-type structuredLineStart struct {
-	prefix [128]byte
-	length int
-	found  bool
-	skip   bool
-}
-
-func (s *structuredLineStart) scan(text string) {
-	for index := range len(text) {
-		if s.found {
-			return
-		}
-		value := text[index]
-		if value == '\r' || value == '\n' {
-			s.found = s.isCandidate()
-			s.length = 0
-			s.skip = false
-			continue
-		}
-		if !s.skip {
-			s.take(value)
-		}
-	}
-}
-
-func (s *structuredLineStart) take(value byte) {
-	if s.length == 0 {
-		switch value {
-		case ' ', '\t':
-			return
-		case '[', '{', '"':
-		default:
-			s.skip = true
-			return
-		}
-	}
-	s.prefix[s.length] = value
-	s.length++
-	if s.length == len(s.prefix) {
-		s.found = s.isCandidate()
-		s.skip = true
-	}
-}
-
-func (s *structuredLineStart) isCandidate() bool {
-	return s.length > 0 && !s.skip &&
-		diagnosticredact.LooksLikeStructuredJSON(string(s.prefix[:s.length]))
-}
-
 type boundedCapture struct {
 	prefix  []byte
 	tail    []byte
 	omitted int64
 }
 
-func (c *boundedCapture) append(text string) {
+func (c *boundedCapture) Write(p []byte) (int, error) {
+	c.append(p)
+	return len(p), nil
+}
+
+func (c *boundedCapture) finish(cause error, redactor *redact.Redactor) commandStderr {
+	raw := c.text()
+	if exit, ok := errors.AsType[*exec.ExitError](cause); ok {
+		exit.Stderr = []byte(raw)
+	}
+	if c.omitted != 0 {
+		return commandStderr{omitted: true}
+	}
+	return maskCommandStderr(redactor, raw)
+}
+
+func (c *boundedCapture) append(text []byte) {
 	first := min(stderrCaptureSize-len(c.prefix), len(text))
 	c.prefix = append(c.prefix, text[:first]...)
 	text = text[first:]
@@ -145,19 +81,6 @@ func (c *boundedCapture) append(text string) {
 
 func (c *boundedCapture) text() string {
 	return captureText(c.prefix, c.tail, c.omitted)
-}
-
-func (c *boundedCapture) displayText() string {
-	if c.omitted == 0 {
-		return c.text()
-	}
-	prefix := completeUTF8Prefix(c.prefix)
-	tail := c.tail
-	for len(tail) != 0 && !utf8.RuneStart(tail[0]) {
-		tail = tail[1:]
-	}
-	omitted := c.omitted + int64(len(c.prefix)-len(prefix)+len(c.tail)-len(tail))
-	return captureText(prefix, tail, omitted)
 }
 
 func completeUTF8Prefix(prefix []byte) []byte {

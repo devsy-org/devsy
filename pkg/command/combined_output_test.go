@@ -64,7 +64,7 @@ func TestCombinedOutputErrorOmitsOutputPastDiagnosticCap(t *testing.T) {
 	overLimit := atLimit + "b"
 	wrapped = WrapCombinedOutputError(overLimit, cause, nil)
 	require.ErrorIs(t, wrapped, cause)
-	assert.Equal(t, omittedCommandDiagnostic+": "+cause.Error(), wrapped.Error())
+	assert.Equal(t, omittedCommandDiagnostic+": command failed: ***", wrapped.Error())
 	assert.True(t, MatchErrorOutput(wrapped, func(s string) bool {
 		return s == overLimit+": "+cause.Error()
 	}))
@@ -72,9 +72,18 @@ func TestCombinedOutputErrorOmitsOutputPastDiagnosticCap(t *testing.T) {
 
 func TestWrapCommandErrorCapsAggregateDiagnostic(t *testing.T) {
 	stderr := strings.Repeat("a", maxCommandDiagnosticBytes/2)
-	stdout := []byte(strings.Repeat("b", maxCommandDiagnosticBytes/2))
+	stdout := strings.Repeat("b", maxCommandDiagnosticBytes/2)
 	cause := &exec.ExitError{Stderr: []byte(stderr)}
+	wrapped := WrapCommandErrorWithEnvironment([]byte(stdout), cause, nil)
+	require.ErrorIs(t, wrapped, cause)
+	assert.Equal(t, stdout+"\n"+omittedCommandDiagnostic+"\n"+cause.Error(), wrapped.Error())
+}
+
+func TestWrapCommandErrorKeepsCauseWhenStdoutAndCauseExceedCap(t *testing.T) {
+	const fixture = "synthetic-cause-value"
+	cause := errors.New("fixture failure\nCookie: " + fixture)
+	stdout := []byte(strings.Repeat("a", maxCommandDiagnosticBytes))
 	wrapped := WrapCommandErrorWithEnvironment(stdout, cause, nil)
 	require.ErrorIs(t, wrapped, cause)
-	assert.Equal(t, omittedCommandDiagnostic, wrapped.Error())
+	assert.Equal(t, omittedCommandDiagnostic+"\ncommand failed: ***", wrapped.Error())
 }

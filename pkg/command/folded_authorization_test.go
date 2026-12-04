@@ -21,6 +21,7 @@ const (
 	foldedChildStderr = "DEVSY_TEST_FOLDED_STDERR"
 	foldedChildArg    = "-test.run=^TestFoldedAuthorizationChild$"
 	largeChildStdout  = "DEVSY_TEST_LARGE_STDOUT"
+	largeChildStderr  = "DEVSY_TEST_LARGE_STDERR"
 	largeChildFixture = "synthetic-oversized-stdout"
 )
 
@@ -44,7 +45,11 @@ func TestFoldedAuthorizationChild(t *testing.T) {
 		stdout = strings.Repeat("a", 4<<20) + largeChildFixture
 	}
 	_, _ = fmt.Fprint(os.Stdout, stdout)
-	_, _ = fmt.Fprint(os.Stderr, os.Getenv(foldedChildStderr))
+	stderr := os.Getenv(foldedChildStderr)
+	if os.Getenv(largeChildStderr) == "1" {
+		stderr += strings.Repeat("ordinary stderr\n", maxCommandDiagnosticBytes/8)
+	}
+	_, _ = fmt.Fprint(os.Stderr, stderr)
 	os.Exit(3)
 }
 
@@ -55,8 +60,68 @@ func TestOutputOmitsOversizedFailureStdout(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, strings.HasSuffix(string(stdout), largeChildFixture))
 	assert.Contains(t, err.Error(), omittedCommandDiagnostic)
-	assert.Contains(t, err.Error(), "public stderr")
+	assert.Contains(t, err.Error(), "exit status 3")
+	assert.NotContains(t, err.Error(), "public stderr")
 	assert.NotContains(t, err.Error(), largeChildFixture)
+}
+
+func TestOutputKeepsStdoutAndCauseWhenStderrOverflows(t *testing.T) {
+	const stdout = "public stdout"
+	const fixture = "synthetic-stderr-value"
+	const stdoutFixture = "synthetic-stdout-value"
+	cmd := foldedChild(t, stdout+"\nCookie: "+stdoutFixture+"\n", "Cookie: "+fixture+"\n")
+	cmd.Env = append(cmd.Env, largeChildStderr+"=1")
+
+	_, err := Output(cmd, IncludeFailureStdout)
+	require.Error(t, err)
+	var exit *exec.ExitError
+	require.ErrorAs(t, err, &exit)
+	assert.Contains(t, err.Error(), exit.Error())
+	assert.Contains(t, err.Error(), stdout)
+	assert.Contains(t, err.Error(), omittedCommandDiagnostic)
+	assert.NotContains(t, err.Error(), fixture)
+	assert.NotContains(t, err.Error(), stdoutFixture)
+}
+
+func TestWrapCommandErrorMasksFoldAfterOmittedStdout(t *testing.T) {
+	stdout := []byte(strings.Repeat("a", maxCommandDiagnosticBytes) + "\nAuthorization:")
+	exit := &exec.ExitError{Stderr: []byte(" Bearer " + foldedToken)}
+	wrapped := WrapCommandErrorWithEnvironment(stdout, exit, nil)
+	require.ErrorIs(t, wrapped, exit)
+	assert.Contains(t, wrapped.Error(), omittedCommandDiagnostic)
+	assert.NotContains(t, wrapped.Error(), foldedToken)
+}
+
+func TestWrapCommandErrorDoesNotEmitRegisteredPrefixBeforeOmittedStderr(t *testing.T) {
+	const head = "synthetic-first-registered-part"
+	const tail = "synthetic-second-registered-part"
+	stdout := []byte("public summary\n" + head)
+	stderr := []byte(tail + "\n" + strings.Repeat("a", maxCommandDiagnosticBytes))
+	cause := &exec.ExitError{Stderr: stderr}
+	env := []string{"FIXTURE_TOKEN=" + head + "\n" + tail}
+	wrapped := WrapCommandErrorWithEnvironment(stdout, cause, env)
+	require.ErrorIs(t, wrapped, cause)
+	assert.Contains(t, wrapped.Error(), "public summary")
+	assert.Contains(t, wrapped.Error(), omittedCommandDiagnostic)
+	assert.NotContains(t, wrapped.Error(), head)
+	assert.NotContains(t, wrapped.Error(), tail)
+}
+
+func TestCommandDiagnosticsDoNotEmitPrefixBeforeOmittedCause(t *testing.T) {
+	const head = "synthetic-cause-first-part"
+	const tail = "synthetic-cause-second-part"
+	output := "public summary\n" + head
+	cause := errors.New(tail + "\n" + strings.Repeat("a", maxCommandDiagnosticBytes))
+	env := []string{"FIXTURE_TOKEN=" + head + "\n" + tail}
+	for _, wrapped := range []error{
+		WrapCommandErrorWithEnvironment([]byte(output), cause, env),
+		WrapCombinedOutputError(output, cause, env),
+	} {
+		require.ErrorIs(t, wrapped, cause)
+		assert.Contains(t, wrapped.Error(), "public summary")
+		assert.Contains(t, wrapped.Error(), omittedCommandDiagnostic)
+		assert.NotContains(t, wrapped.Error(), head)
+	}
 }
 
 func foldedChild(t *testing.T, stdout, stderr string) *exec.Cmd {

@@ -21,11 +21,27 @@ func Record(redactor *redact.Redactor, value string) string {
 	if redactor == nil {
 		return value
 	}
-	value = redactor.RedactRegistered(value)
-	if len(value) <= maxStructuredRecordBytes && validJSON(value) {
-		return wholeRecord(redactor, value)
+	if len(value) > maxStructuredParseBytes {
+		return redactor.Mask()
 	}
-	return wholeRecord(redactor, maskRecords(redactor, value))
+	value = redactor.RedactRegistered(value)
+	m := newRecordMasker(redactor, len(value))
+	return m.maskCompleteInput(value)
+}
+
+func (m *recordMasker) maskCompleteInput(value string) string {
+	// Reserve the final shared pass before spending the rest on framing.
+	reserved := len(value)
+	if !m.reserveParseBytes(reserved) {
+		return m.redactor.Mask()
+	}
+	if len(value) > maxStructuredRecordBytes || !validJSON(value) {
+		value = m.maskRecords(value)
+		if !m.reserveParseBytes(max(0, len(value)-reserved)) {
+			return m.redactor.Mask()
+		}
+	}
+	return wholeRecord(m.redactor, value)
 }
 
 func wholeRecord(redactor *redact.Redactor, value string) string {

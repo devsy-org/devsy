@@ -17,7 +17,7 @@ func Records(redactor *redact.Redactor, value string) string {
 	if len(value) <= maxStructuredRecordBytes && validJSON(value) {
 		return wholeRecord(redactor, value)
 	}
-	return maskRecords(redactor, value)
+	return newRecordMasker(redactor, len(value)).maskRecords(value)
 }
 
 type recordMasker struct {
@@ -27,14 +27,25 @@ type recordMasker struct {
 	parseBudget int
 }
 
-func maskRecords(redactor *redact.Redactor, value string) string {
-	masker := &recordMasker{
+func newRecordMasker(redactor *redact.Redactor, size int) *recordMasker {
+	return &recordMasker{
 		redactor:    redactor,
-		scanBudget:  int64(maxStructuredRecordBytes)*16 + int64(len(value))*scanBudgetPerByte,
+		scanBudget:  int64(maxStructuredRecordBytes)*16 + int64(size)*scanBudgetPerByte,
 		parseBudget: maxStructuredParseBytes,
 	}
-	masker.maskTextAndRecords(value)
-	return masker.output.String()
+}
+
+func (m *recordMasker) maskRecords(value string) string {
+	m.maskTextAndRecords(value)
+	return m.output.String()
+}
+
+func (m *recordMasker) reserveParseBytes(size int) bool {
+	if size > m.parseBudget {
+		return false
+	}
+	m.parseBudget -= size
+	return true
 }
 
 // validJSON skips the decoder for empty input, which is never valid JSON and

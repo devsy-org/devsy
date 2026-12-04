@@ -162,6 +162,15 @@ func TestDiagnosticParseBudgetMasksTheRemainingInput(t *testing.T) {
 	}
 }
 
+func TestRecordMasksScalarLargerThanItsTotalParseBudget(t *testing.T) {
+	r := redact.FromEntries(nil)
+	value := strings.Repeat("7", maxStructuredParseBytes)
+	out := Record(r, value)
+	assert.True(t, out == value, "at-budget input produced %d bytes", len(out))
+	out = Record(r, value+"7")
+	assert.True(t, out == r.Mask(), "over-budget input produced %d bytes", len(out))
+}
+
 func TestDiagnosticDecodesJSONStringAfterSameLineRecord(t *testing.T) {
 	r := redact.FromEntries(nil)
 	const input = `{"status":"ready"} "Cookie\u003a synthetic-decoded-field" public tail`
