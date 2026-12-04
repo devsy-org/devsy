@@ -9,8 +9,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/agent"
 	"github.com/devsy-org/devsy/pkg/client"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/spf13/cobra"
 )
 
@@ -23,23 +21,13 @@ type StatusCmd struct {
 
 // NewStatusCmd creates a new command.
 func NewStatusCmd(flags *flags.GlobalFlags) *cobra.Command {
-	cmd := &StatusCmd{
-		GlobalFlags: flags,
-	}
-	statusCmd := &cobra.Command{
-		Use:   "status",
-		Short: "Print the status of a remote container",
-		Args:  cobra.NoArgs,
-		RunE: func(cobraCmd *cobra.Command, _ []string) error {
-			return cmd.Run(cobraCmd.Context())
-		},
-	}
-	cliflags.Add(
-		statusCmd,
-		cliflags.String(&cmd.WorkspaceInfo, names.WorkspaceInfo, "", "The workspace info"),
+	cmd := &StatusCmd{GlobalFlags: flags}
+	return newWorkspaceInfoCmd(
+		"status",
+		"Print the status of a remote container",
+		&cmd.WorkspaceInfo,
+		cmd.Run,
 	)
-	_ = statusCmd.MarkFlagRequired(names.WorkspaceInfo)
-	return statusCmd
 }
 
 func (cmd *StatusCmd) Run(ctx context.Context) error {

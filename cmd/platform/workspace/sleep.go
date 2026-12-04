@@ -10,7 +10,6 @@ import (
 	managementv1 "github.com/devsy-org/api/pkg/apis/management/v1"
 	storagev1 "github.com/devsy-org/api/pkg/apis/storage/v1"
 	"github.com/devsy-org/devsy/cmd/platform/flags"
-	"github.com/devsy-org/devsy/pkg/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -46,49 +45,28 @@ func NewSleepCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		},
 	}
 
-	cliflags.Add(c,
-		cliflags.String(&cmd.Project, names.Project, "", "The project to use"),
-		cliflags.Int64(
-			&cmd.ForceDuration,
-			names.PreventWakeup,
-			-1,
-			"The amount of seconds this workspace should sleep until it can be woken up again (use 0 for infinite sleeping). "+
-				"During this time the space can only be woken up by `devsy platform workspace wakeup`, "+
-				"manually deleting the annotation on the namespace or through the UI",
-		),
-	)
-	_ = c.MarkFlagRequired(names.Project)
-	flags.BindEnv(c.Flags(), names.Project)
-	cliflags.Add(c, cliflags.String(&cmd.Host, names.Host, "", "The platform instance to use"))
-	_ = c.MarkFlagRequired(names.Host)
-	flags.BindEnv(c.Flags(), names.Host)
+	cliflags.Add(c, cliflags.Int64(
+		&cmd.ForceDuration,
+		names.PreventWakeup,
+		-1,
+		"The amount of seconds this workspace should sleep until it can be woken up again (use 0 for infinite sleeping). "+
+			"During this time the space can only be woken up by `devsy platform workspace wakeup`, "+
+			"manually deleting the annotation on the namespace or through the UI",
+	))
+	addProjectHostFlags(c, &cmd.Project, &cmd.Host)
 
 	return c
 }
 
 func (cmd *SleepCmd) Run(ctx context.Context, args []string) error {
-	if len(args) == 0 {
-		return fmt.Errorf("provide a workspace name")
-	}
-	targetWorkspace := args[0]
-
-	devsyConfig, err := config.LoadConfig(cmd.Context, "")
+	baseClient, workspaceInstance, err := resolveTargetWorkspace(ctx, targetWorkspaceRequest{
+		contextName: cmd.Context,
+		host:        cmd.Host,
+		projectName: cmd.Project,
+		args:        args,
+	})
 	if err != nil {
 		return err
-	}
-
-	baseClient, err := platform.InitClientFromHost(ctx, devsyConfig, cmd.Host)
-	if err != nil {
-		return err
-	}
-
-	opts := platform.FindInstanceOptions{Name: targetWorkspace, ProjectName: cmd.Project}
-	workspaceInstance, err := platform.FindInstance(ctx, baseClient, opts)
-	if err != nil {
-		return err
-	}
-	if workspaceInstance == nil {
-		return fmt.Errorf("workspace %q not found in project %q", targetWorkspace, cmd.Project)
 	}
 
 	return cmd.sleep(ctx, baseClient, workspaceInstance)

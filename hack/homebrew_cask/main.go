@@ -3,14 +3,13 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"text/template"
+
+	"github.com/devsy-org/devsy/hack/internal/homebrew"
 )
 
 type arch struct {
@@ -47,19 +46,10 @@ const caskTmpl = `cask "devsy" do
 end
 `
 
-func fileSHA256(path string) (string, error) {
-	data, err := os.ReadFile(path) // #nosec G304 -- release tooling reads local build artifacts.
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
-}
-
 func render(dmgDir, repo, tag string) (string, error) {
 	byKey := make(map[string]arch, len(arches))
 	for _, a := range arches {
-		sum, err := fileSHA256(filepath.Join(dmgDir, a.DMG))
+		sum, err := homebrew.FileSHA256(filepath.Join(dmgDir, a.DMG))
 		if err != nil {
 			return "", fmt.Errorf("checksum %s: %w", a.DMG, err)
 		}
@@ -67,20 +57,12 @@ func render(dmgDir, repo, tag string) (string, error) {
 		byKey[a.Cask] = a
 	}
 
-	tmpl, err := template.New("cask").Parse(caskTmpl)
-	if err != nil {
-		return "", fmt.Errorf("parse template: %w", err)
-	}
-	var sb strings.Builder
 	data := struct {
 		Version string
 		Repo    string
 		Arches  map[string]arch
 	}{Version: strings.TrimPrefix(tag, "v"), Repo: repo, Arches: byKey}
-	if err := tmpl.Execute(&sb, data); err != nil {
-		return "", fmt.Errorf("render template: %w", err)
-	}
-	return sb.String(), nil
+	return homebrew.RenderTemplate("cask", caskTmpl, data)
 }
 
 func main() {
@@ -107,8 +89,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	// #nosec G306 -- cask is public.
-	if err := os.WriteFile(*out, []byte(cask), 0o644); err != nil {
+	if err := homebrew.WritePublicFile(*out, cask); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

@@ -25,18 +25,10 @@ type EventsCmd struct {
 func NewEventsCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd := &EventsCmd{GlobalFlags: globalFlags, Limit: workspacejournal.DefaultLimit}
 	eventsCmd := &cobra.Command{
-		Use:   "events [flags] [workspace-path|workspace-name]",
-		Short: "Show workspace operation events",
-		RunE:  func(c *cobra.Command, args []string) error { return cmd.execute(c.Context(), args) },
-		ValidArgsFunction: func(root *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-			return completion.GetWorkspaceSuggestions(root, completion.SuggestionRequest{
-				Context:    cmd.Context,
-				Provider:   cmd.Provider,
-				Args:       args,
-				ToComplete: toComplete,
-				Owner:      cmd.Owner,
-			})
-		},
+		Use:               "events [flags] [workspace-path|workspace-name]",
+		Short:             "Show workspace operation events",
+		RunE:              func(c *cobra.Command, args []string) error { return cmd.execute(c.Context(), args) },
+		ValidArgsFunction: completion.WorkspaceCompleter(cmd.GlobalFlags),
 	}
 	cliflags.Add(
 		eventsCmd,
