@@ -256,6 +256,8 @@ func (e *Engine) advance(
 		next, err := e.store.Transition(cur.ID, cur.State, session.StateDeleted, cur.Reason)
 		if err == nil {
 			delete(e.expiries, cur.ID)
+		} else if cur.Started {
+			e.store.RememberRemoval(cur)
 		}
 		return next, err
 	case orphaned && cur.State == session.StateReclaiming:

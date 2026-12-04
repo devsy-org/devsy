@@ -119,7 +119,7 @@ func requireDaemonBlockedFor(
 	t.Helper()
 	select {
 	case err := <-done:
-		t.Errorf("daemon returned before in-flight work exited: %v", err)
+		t.Fatalf("daemon returned before in-flight work exited: %v", err)
 	case <-time.After(delay):
 	}
 	requirePoolFlock(t, layout, true)

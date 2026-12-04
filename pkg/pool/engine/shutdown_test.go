@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -65,6 +66,63 @@ func (s *EngineSuite) TestShutdownAllowsOneWorkspaceToUseItsFullBudget() {
 	s.Equal(1, s.reclaimCalls())
 	s.Equal(session.StateDeleted, s.load(id).State)
 	s.Empty(s.fake.Snapshot())
+}
+
+type deadlineDeleteStore struct {
+	Store
+	fail bool
+}
+
+func (s deadlineDeleteStore) Transition(
+	id string, from, to session.State, reason string,
+) (session.Session, error) {
+	if to == session.StateDeleted {
+		time.Sleep(2 * time.Second)
+		if s.fail {
+			return session.Session{}, errBoom
+		}
+	}
+	return s.Store.Transition(id, from, to, reason)
+}
+
+type failingShutdownChannel struct{ SessionChannel }
+
+func (failingShutdownChannel) Close() error { return errBoom }
+
+func (s *EngineSuite) TestShutdownDeadlineDuringDeleteWrite() {
+	for _, tc := range []struct {
+		name                   string
+		writeFails, closeFails bool
+	}{
+		{name: "settled"},
+		{name: "settled with close error", closeFails: true},
+		{name: "unsettled with write error", writeFails: true},
+	} {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			id := s.sessionIn(session.StateReclaiming).ID
+			s.spawn(id)
+			if tc.closeFails {
+				s.eng.openChannels[id] = failingShutdownChannel{}
+			}
+			s.eng.store = deadlineDeleteStore{s.store, tc.writeFails}
+			synctest.Test(s.T(), func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				err := s.eng.Shutdown(ctx)
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+				require.Equal(t, tc.writeFails, errors.Is(err, ErrReclaimIncomplete))
+				require.Equal(t, tc.writeFails || tc.closeFails, errors.Is(err, errBoom))
+			})
+			want := session.StateDeleted
+			if tc.writeFails {
+				want = session.StateReclaiming
+			}
+			s.Equal(want, s.load(id).State)
+			s.Equal(1, s.reclaimCalls())
+			s.Empty(s.fake.Snapshot())
+		})
+	}
 }
 
 func (s *EngineSuite) TestShutdownUsesRemainingTimeInMainOrder() {

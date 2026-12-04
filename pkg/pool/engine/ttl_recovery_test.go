@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
@@ -262,7 +263,7 @@ func (s *EngineSuite) TestTTLReclaimsAfterAnotherWorkspaceSpawns() {
 		})
 		done <- err
 	}()
-	first := <-started
+	first := waitTTLRunStarted(t, started, done)
 	s.fake.SetHook(func(ctx context.Context, call providertest.Call) {
 		if call.Method == providertest.MethodSpawn {
 			close(entered)
@@ -277,7 +278,7 @@ func (s *EngineSuite) TestTTLReclaimsAfterAnotherWorkspaceSpawns() {
 		_, err := eng.RunWithResult(t.Context(), "second-run", completedRunJob)
 		secondDone <- err
 	}()
-	<-entered
+	waitTTLRunStarted(t, entered, secondDone)
 	expire(errSessionTTL)
 	select {
 	case err := <-done:
@@ -291,4 +292,18 @@ func (s *EngineSuite) TestTTLReclaimsAfterAnotherWorkspaceSpawns() {
 	require.ErrorIs(t, <-done, errSessionTTL)
 	require.NoError(t, <-secondDone)
 	require.Equal(t, session.StateDeleted, s.load(first).State)
+}
+
+func waitTTLRunStarted[T any](t *testing.T, started <-chan T, done <-chan error) T {
+	t.Helper()
+	select {
+	case value := <-started:
+		return value
+	case err := <-done:
+		t.Fatalf("Run returned before startup reached its test barrier: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not reach its test barrier")
+	}
+	var zero T
+	return zero
 }

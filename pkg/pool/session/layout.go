@@ -47,6 +47,7 @@ type Lock struct {
 	lockInfo fs.FileInfo
 	released bool
 	capacity capacityIndex
+	removed  map[string]Session
 }
 
 // Lock takes the pool lock without waiting. It creates the pool directory
@@ -228,7 +229,8 @@ func lockOpenFile(f *os.File, root *os.Root, dir string) (*Lock, error) {
 	if err != nil || entryErr != nil || !os.SameFile(info, entry) || !sameLockFile(dir, info) {
 		return nil, errForeignLock
 	}
-	return &Lock{file: f, dir: dir, root: root, lockInfo: info}, nil
+	removed := make(map[string]Session)
+	return &Lock{file: f, dir: dir, root: root, lockInfo: info, removed: removed}, nil
 }
 
 func sameLockFile(dir string, want fs.FileInfo) bool {

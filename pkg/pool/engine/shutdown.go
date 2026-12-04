@@ -53,7 +53,8 @@ func (e *Engine) shutdownWork(
 			continue
 		}
 		if item.failedEnd {
-			err = errors.Join(err, e.shutdownAttempt(ctx, item))
+			cleanupErr := reclaimWithoutBookkeeping(ctx, item.row.ID, e.tryRemoveResources)
+			err = errors.Join(err, cleanupErr)
 		} else {
 			pending = append(pending, item)
 		}
@@ -124,33 +125,24 @@ func (e *Engine) shutdownRound(
 		if ctx.Err() != nil {
 			return append(retry, pending[i:]...), errs
 		}
-		err := e.shutdownAttempt(ctx, item)
-		if errors.Is(err, ErrReclaimIncomplete) {
+		again, err := e.shutdownAttempt(ctx, item)
+		if again {
 			retry = append(retry, item)
-		} else {
-			errs = errors.Join(errs, err)
 		}
+		errs = errors.Join(errs, err)
 	}
 	return retry, errs
 }
 
-func (e *Engine) shutdownAttempt(ctx context.Context, item shutdownItem) error {
+func (e *Engine) shutdownAttempt(ctx context.Context, item shutdownItem) (bool, error) {
 	if e.sweeps(item.row.ID) {
-		return ErrReclaimIncomplete
+		return true, nil
 	}
-	err := e.reclaimShutdownItem(ctx, item)
-	if ctx.Err() != nil {
-		return errors.Join(err, ctx.Err(), ErrReclaimIncomplete)
+	cur, closeErr, err := e.attemptReclaimWith(ctx, item.row, e.tryRemoveResources)
+	if errors.Is(err, ErrReclaimIncomplete) && ctx.Err() == nil {
+		return true, closeErr
 	}
-	return err
-}
-
-func (e *Engine) reclaimShutdownItem(ctx context.Context, item shutdownItem) error {
-	if item.failedEnd {
-		return reclaimWithoutBookkeeping(ctx, item.row.ID, e.tryRemoveResources)
-	}
-	_, closeErr, err := e.attemptReclaimWith(ctx, item.row, e.tryRemoveResources)
-	return errors.Join(closeErr, err)
+	return cur.State != session.StateDeleted && ctx.Err() != nil, errors.Join(closeErr, err)
 }
 
 func waitForRetry(ctx context.Context, delay time.Duration) bool {

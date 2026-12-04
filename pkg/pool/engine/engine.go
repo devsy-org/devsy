@@ -75,6 +75,7 @@ type Store interface {
 	RecordEndResult(id string, result session.EndResult) (session.Session, error)
 	Transition(id string, from, to session.State, reason string) (session.Session, error)
 	CountReclaimAttempt(id string) (session.Session, error)
+	RememberRemoval(session.Session)
 }
 
 // Config wires an Engine. Now defaults to time.Now. Except during startup
