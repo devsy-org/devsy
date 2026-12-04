@@ -18,9 +18,7 @@ func TestBuildRunArgs(t *testing.T) {
 	params := &driver.RunImageDevContainerParams{
 		WorkspaceID: "ws",
 		ParsedConfig: &config.DevContainerConfig{
-			NonComposeBase: config.NonComposeBase{
-				AppPort: types.StrIntArray{"8080"},
-			},
+			AppPort: types.StrIntArray{"8080"},
 		},
 		Options: &driver.RunOptions{
 			Image:      testImageRef,
@@ -246,7 +244,7 @@ func TestBuildRunArgsPreservesRunArgs(t *testing.T) {
 	}
 	params := &driver.RunImageDevContainerParams{
 		ParsedConfig: &config.DevContainerConfig{
-			NonComposeBase: config.NonComposeBase{RunArgs: raw},
+			RunArgs: raw,
 		},
 		Options: &driver.RunOptions{Image: testImageRef},
 	}
