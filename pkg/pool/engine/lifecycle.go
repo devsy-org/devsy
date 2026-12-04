@@ -26,6 +26,9 @@ func (e *Engine) sweepDeadline(cur session.Session, now time.Time) (EndReason, t
 	if cur.EndReason != "" {
 		return EndReason(cur.EndReason), time.Time{}
 	}
+	if e.pendingTTL[cur.ID] {
+		return EndTTL, time.Time{}
+	}
 	reason, deadline := e.lifecycleDeadline(cur)
 	if !deadline.IsZero() && !deadline.After(now) {
 		return reason, time.Time{}
@@ -53,4 +56,21 @@ func (e *Engine) lifecycleDeadline(cur session.Session) (EndReason, time.Time) {
 		}
 	}
 	return EndTTL, ttlAt
+}
+
+func (e *Engine) cleanupEndError(
+	ctx context.Context, id string, err error, remove resourceRemover,
+) error {
+	if errors.Is(err, ErrAuditFailed) || e.hasExpiredWorkspace(id) {
+		return errors.Join(err, reclaimWithoutBookkeeping(ctx, id, remove))
+	}
+	return err
+}
+
+func (e *Engine) hasExpiredWorkspace(id string) bool {
+	if !e.pendingTTL[id] {
+		return false
+	}
+	cur, err := e.load(id)
+	return err == nil && cur.State != session.StateQueued && endable(cur.State)
 }

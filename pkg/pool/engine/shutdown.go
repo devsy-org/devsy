@@ -22,6 +22,9 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.stopping = true
+	if err := e.stopWorkspaceStartups(ctx); err != nil {
+		return err
+	}
 	if err := e.waitForSweep(ctx); err != nil {
 		return err
 	}
@@ -30,20 +33,20 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 		return err
 	}
 	var pending []session.Session
-	var auditFailed []string
+	var failedEnds []string
 	var endErr error
 	for _, s := range sessions {
 		cur, err := e.recordShutdown(s)
 		switch {
-		case errors.Is(err, ErrAuditFailed):
-			auditFailed = append(auditFailed, s.ID)
+		case err != nil && (errors.Is(err, ErrAuditFailed) || e.hasExpiredWorkspace(s.ID)):
+			failedEnds = append(failedEnds, s.ID)
 		case cur.ID != "":
 			pending = append(pending, cur)
 		}
 		endErr = errors.Join(endErr, err)
 	}
-	for _, id := range auditFailed {
-		endErr = errors.Join(endErr, reclaimAfterAuditFailure(ctx, id, e.tryRemoveResources))
+	for _, id := range failedEnds {
+		endErr = errors.Join(endErr, reclaimWithoutBookkeeping(ctx, id, e.tryRemoveResources))
 	}
 	return errors.Join(endErr, e.reclaimShutdown(ctx, pending, retryDelay))
 }

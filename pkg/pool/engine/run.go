@@ -160,6 +160,9 @@ func runResult(ctx context.Context, result JobResult, err error) (session.EndRes
 	if err == nil && result.TimedOut {
 		return session.EndResult{Reason: string(EndJobTimeout)}, nil
 	}
+	if err == nil && result.ExitCode != nil && errors.Is(context.Cause(ctx), errSessionTTL) {
+		return session.EndResult{Reason: string(EndCompleted), ExitCode: result.ExitCode}, nil
+	}
 	reason, err := runOutcome(ctx, err)
 	end := session.EndResult{Reason: string(reason)}
 	if reason == EndCompleted {
@@ -332,15 +335,14 @@ func (e *Engine) startWorkspace(
 	egress.EventsSocket = ch.Socket()
 	spec.Egress = &egress
 	started := e.now()
-	if err := e.provider.Spawn(ctx, spec); err != nil {
-		return cur, err
-	}
-	opts := provider.StartOptions{Policy: e.recordPolicy(len(egress.Config.Egress.Allow))}
-	if err := e.provider.Start(ctx, cur.Pool, cur.ID, opts); err != nil {
+	if err := e.bootWorkspace(ctx, spec); err != nil {
 		return cur, err
 	}
 	if err := ctx.Err(); err != nil {
 		return cur, err
+	}
+	if e.isStopping() {
+		return cur, ErrShuttingDown
 	}
 	if err := e.audit(envelope.AuditSessionReady, cur.ID, map[string]any{
 		attrkey.ProviderName:     "docker",
@@ -368,6 +370,8 @@ func (e *Engine) markRunBusy(cur session.Session, observe RunObserver) (session.
 
 func (e *Engine) recordPolicy(ruleCount int) provider.PolicyRecorder {
 	return func(ctx context.Context, verdict provider.PolicyVerdict) error {
+		e.mu.Lock()
+		defer e.mu.Unlock()
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -390,7 +394,7 @@ func (e *Engine) endSession(
 func (e *Engine) endRunLocked(
 	ctx context.Context, id string, result session.EndResult, observe RunObserver,
 ) (session.Session, error) {
-	if e.isStopping() {
+	if e.isStopping() && EndReason(result.Reason) != EndTTL {
 		return session.Session{}, e.recordEndWhileStopping(id, result)
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
@@ -428,10 +432,7 @@ func (e *Engine) endSessionLocked(
 		next, reclaimErr := e.reclaimRun(ctx, cur)
 		return next, errors.Join(commitErr, reclaimErr)
 	}
-	if errors.Is(err, ErrAuditFailed) {
-		err = errors.Join(err, reclaimAfterAuditFailure(ctx, id, e.tryRemoveResources))
-	}
-	return cur, errors.Join(commitErr, err)
+	return cur, errors.Join(commitErr, e.cleanupEndError(ctx, id, err, e.tryRemoveResources))
 }
 
 func (e *Engine) commitRunEnd(id string, result session.EndResult) (_ session.Session, err error) {
@@ -487,8 +488,8 @@ func (e *Engine) Interrupt(ctx context.Context, id string) (session.Session, err
 	return e.endRunLocked(ctx, id, session.EndResult{Reason: string(EndInterrupted)}, nil)
 }
 
-// An audit outage must not leave the workspace running.
-func reclaimAfterAuditFailure(ctx context.Context, id string, remove resourceRemover) error {
+// A bookkeeping outage must not leave the workspace running.
+func reclaimWithoutBookkeeping(ctx context.Context, id string, remove resourceRemover) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

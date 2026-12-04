@@ -66,6 +66,9 @@ func (e *Engine) BeginReclaim(id string, reason EndReason) (session.Session, err
 func (e *Engine) end(id string, to session.State, reason EndReason) (session.Session, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if _, starting := e.startups[id]; starting {
+		return session.Session{}, ErrHasOwner
+	}
 	return e.endLocked(id, to, reason)
 }
 
@@ -89,7 +92,11 @@ func (e *Engine) endResultLocked(
 	if err != nil {
 		return session.Session{}, err
 	}
-	return e.store.Transition(id, cur.State, to, string(reason))
+	next, err := e.store.Transition(id, cur.State, to, string(reason))
+	if err == nil {
+		delete(e.pendingTTL, id)
+	}
+	return next, err
 }
 
 // recordEnd writes session.end for a live session. A failed session already
@@ -100,9 +107,14 @@ func (e *Engine) recordEnd(cur session.Session, result session.EndResult) (EndRe
 	}
 	if cur.EndReason != "" {
 		result.Reason = cur.EndReason
+	} else if e.pendingTTL[cur.ID] {
+		result = session.EndResult{Reason: string(EndTTL)}
 	}
 	if !EndReason(result.Reason).valid() {
 		return "", ErrInvalidEndReason
+	}
+	if EndReason(result.Reason) == EndTTL {
+		e.pendingTTL[cur.ID] = true
 	}
 	recorded, err := e.store.RecordEndResult(cur.ID, result)
 	if err != nil {

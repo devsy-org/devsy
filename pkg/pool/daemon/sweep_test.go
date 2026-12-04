@@ -67,6 +67,49 @@ func TestDaemonRetriesStartupBackoffWhileServing(t *testing.T) {
 	require.Equal(t, 2, countCalls(f, providertest.MethodReclaim))
 }
 
+func TestDaemonExpiresPersistedQueuedSessionAtOriginalTTL(t *testing.T) {
+	f := newFixture(t)
+	const ttl = time.Minute
+	f.cfg.Pool.Spec.Lifecycle.TTL.Duration = ttl
+	queued := seedQueuedForTTL(t, f)
+	clock := &manualSweepClock{
+		base: queued.Created.Add(ttl - time.Second), waits: make(chan time.Duration),
+		tick: make(chan struct{}, 1),
+	}
+	f.cfg.sweepClock = clock
+	stop, done := f.start(t, 0)
+	defer stop()
+
+	require.Equal(t, time.Second, receive(t, clock.waits))
+	require.Empty(t, f.endReasons(t))
+	clock.tick <- struct{}{}
+	require.LessOrEqual(t, receive(t, clock.waits), time.Duration(0))
+	clock.tick <- struct{}{}
+	require.Equal(t, sweepInterval, receive(t, clock.waits))
+	require.Equal(t, []string{string(engine.EndTTL)}, f.endReasons(t)[queued.ID])
+	require.Zero(t, countCalls(f, providertest.MethodSpawn))
+	_, replay := openRun(t, f, runFrame)
+	require.Equal(t, session.StateDeleted, nextFrame(t, replay).State)
+	require.Equal(t, string(engine.EndTTL), readExit(t, replay).Reason)
+	stop()
+	require.NoError(t, receive(t, done))
+}
+
+func seedQueuedForTTL(t *testing.T, f fixture) session.Session {
+	t.Helper()
+	lock, err := f.layout.Lock()
+	require.NoError(t, err)
+	defer func() { require.NoError(t, lock.Release()) }()
+	store, err := session.OpenStore(f.layout.SessionsDir(), testPool, lock,
+		session.LimitsFrom(f.cfg.Pool.Spec.Capacity))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, store.Close()) }()
+	adm, err := store.Admit("work")
+	require.NoError(t, err)
+	require.Equal(t, session.StateQueued, adm.Session.State)
+	return adm.Session
+}
+
 func TestEndReplaysLegacyOrphanWhileSweepReclaimsIt(t *testing.T) {
 	f := newFixture(t)
 	orphan := seedLegacyOrphan(t, f)

@@ -131,10 +131,14 @@ func (e *Engine) attemptReclaimWith(
 	if err := ctx.Err(); err != nil {
 		return cur, nil, err
 	}
-	cur, err := e.store.CountReclaimAttempt(cur.ID)
+	counted, err := e.store.CountReclaimAttempt(cur.ID)
 	if err != nil {
+		if EndReason(cur.EndReason) == EndTTL {
+			err = errors.Join(err, reclaimWithoutBookkeeping(ctx, cur.ID, remove))
+		}
 		return session.Session{}, nil, err
 	}
+	cur = counted
 	out, removeErr := remove(ctx, cur.ID)
 	if err := ctx.Err(); err != nil {
 		return cur, out.closeErr, err

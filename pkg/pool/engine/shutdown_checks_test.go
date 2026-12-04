@@ -4,7 +4,9 @@ package engine
 
 import (
 	"context"
+	"time"
 
+	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
@@ -67,4 +69,34 @@ func (s *EngineSuite) TestStartRunRefusesBeforeShutdownTakesLock() {
 	s.ErrorIs(err, ErrShuttingDown)
 	s.Empty(s.states())
 	s.Empty(f.channels.log)
+}
+
+func (s *EngineSuite) TestShutdownStopsStartupBeforeReclaim() {
+	f := s.setupRun()
+	spawning, canceled := make(chan string, 1), make(chan struct{})
+	f.provider.SetHook(func(ctx context.Context, call providertest.Call) {
+		if call.Method == providertest.MethodSpawn {
+			spawning <- call.Session
+			<-ctx.Done()
+			close(canceled)
+		}
+	})
+	ctx, stop := context.WithTimeout(s.T().Context(), 3*time.Second)
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.eng.RunWithResult(ctx, runKey, unexpectedRunJob)
+		done <- err
+	}()
+	id := <-spawning
+	_, err := f.eng.BeginReclaim(id, EndInterrupted)
+	s.Require().ErrorIs(err, ErrHasOwner)
+	s.Equal(session.StateSpawning, s.load(id).State)
+
+	s.Require().NoError(f.eng.Shutdown(ctx))
+	<-canceled
+	s.Require().ErrorIs(<-done, ErrShuttingDown)
+	s.Equal(session.StateDeleted, s.load(id).State)
+	s.Empty(f.eng.openChannels)
+	s.Empty(f.provider.Snapshot())
 }

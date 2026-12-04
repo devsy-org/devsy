@@ -116,14 +116,11 @@ func (e *Engine) sweepEnd(
 		ExitCode: cur.ExitCode,
 	}
 	ended, err := e.commitRunEnd(cur.ID, result)
-	if errors.Is(err, ErrAuditFailed) && cur.State != session.StateQueued {
-		return ended, errors.Join(
-			err,
-			reclaimAfterAuditFailure(ctx, cur.ID, e.sweepRemoveResources),
-		)
-	}
-	if err != nil || cur.State == session.StateQueued {
+	if cur.State == session.StateQueued {
 		return ended, err
+	}
+	if err != nil {
+		return ended, e.cleanupEndError(ctx, cur.ID, err, e.sweepRemoveResources)
 	}
 	return e.reclaimOnce(ctx, ended, e.sweepRemoveResources)
 }

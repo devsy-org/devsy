@@ -76,8 +76,8 @@ type Store interface {
 	CountReclaimAttempt(id string) (session.Session, error)
 }
 
-// Config wires an Engine. Now defaults to time.Now. Except during Sweep's
-// provider calls, the engine can hold its mutex across calls to its
+// Config wires an Engine. Now defaults to time.Now. Except during startup
+// and Sweep provider calls, the engine can hold its mutex across calls to its
 // dependencies, which must not call back into the Engine. A provider must
 // return promptly when its context ends. Run requires Channels and SpawnSpec.
 // The engine owns each opened channel until the provider confirms the
@@ -112,6 +112,8 @@ type Engine struct {
 	channels      ChannelOpener
 	openChannels  map[string]SessionChannel
 	runOwners     map[string]bool
+	startups      map[string]workspaceStartup
+	pendingTTL    map[string]bool
 	sweeping      *sweepAttempt
 	sweepRetries  map[string]time.Time
 	spawnSpec     func(session.Session) provider.Spec
@@ -136,6 +138,8 @@ func New(cfg Config) (*Engine, error) {
 		provider: cfg.Provider, now: cfg.Now, channels: cfg.Channels, spawnSpec: cfg.SpawnSpec,
 		openChannels:  make(map[string]SessionChannel),
 		runOwners:     make(map[string]bool),
+		startups:      make(map[string]workspaceStartup),
+		pendingTTL:    make(map[string]bool),
 		sweepRetries:  make(map[string]time.Time),
 		stopRequested: cfg.Stopping,
 		spawnTimeout:  cfg.SpawnTimeout,
