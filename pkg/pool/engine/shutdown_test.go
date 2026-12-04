@@ -70,19 +70,37 @@ func (s *EngineSuite) TestShutdownAllowsOneWorkspaceToUseItsFullBudget() {
 
 type deadlineDeleteStore struct {
 	Store
-	fail bool
+	fail, publish, failReload, writeFailed bool
+	readbacks                              int
 }
 
-func (s deadlineDeleteStore) Transition(
-	id string, from, to session.State, reason string,
-) (session.Session, error) {
-	if to == session.StateDeleted {
-		time.Sleep(2 * time.Second)
-		if s.fail {
+func (s *deadlineDeleteStore) Load(id string) (session.Session, error) {
+	if s.writeFailed {
+		s.readbacks++
+		if s.failReload {
 			return session.Session{}, errBoom
 		}
 	}
-	return s.Store.Transition(id, from, to, reason)
+	return s.Store.Load(id)
+}
+
+func (s *deadlineDeleteStore) Transition(
+	id string, from, to session.State, reason string,
+) (session.Session, error) {
+	if to != session.StateDeleted {
+		return s.Store.Transition(id, from, to, reason)
+	}
+	time.Sleep(2 * time.Second)
+	if s.fail && !s.publish {
+		s.writeFailed = true
+		return session.Session{}, errBoom
+	}
+	cur, err := s.Store.Transition(id, from, to, reason)
+	if s.fail && err == nil {
+		s.writeFailed = true
+		return session.Session{}, errBoom
+	}
+	return cur, err
 }
 
 type failingShutdownChannel struct{ SessionChannel }
@@ -105,7 +123,7 @@ func (s *EngineSuite) TestShutdownDeadlineDuringDeleteWrite() {
 			if tc.closeFails {
 				s.eng.openChannels[id] = failingShutdownChannel{}
 			}
-			s.eng.store = deadlineDeleteStore{s.store, tc.writeFails}
+			s.eng.store = &deadlineDeleteStore{Store: s.store, fail: tc.writeFails}
 			synctest.Test(s.T(), func(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 				defer cancel()
@@ -120,6 +138,38 @@ func (s *EngineSuite) TestShutdownDeadlineDuringDeleteWrite() {
 			}
 			s.Equal(want, s.load(id).State)
 			s.Equal(1, s.reclaimCalls())
+			s.Empty(s.fake.Snapshot())
+		})
+	}
+}
+
+func (s *EngineSuite) TestShutdownReloadsPublishedDeleteAfterDeadline() {
+	for _, tc := range []struct {
+		name       string
+		failReload bool
+	}{
+		{name: "readback"},
+		{name: "readback error", failReload: true},
+	} {
+		s.Run(tc.name, func() {
+			s.SetupTest()
+			id := s.sessionIn(session.StateReclaiming).ID
+			s.spawn(id)
+			store := &deadlineDeleteStore{
+				Store: s.store, fail: true, publish: true, failReload: tc.failReload,
+			}
+			s.eng.store = store
+			synctest.Test(s.T(), func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				err := s.eng.Shutdown(ctx)
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+				require.ErrorIs(t, err, errBoom)
+				require.Equal(t, tc.failReload, errors.Is(err, ErrReclaimIncomplete))
+			})
+			s.Equal(1, store.readbacks)
+			s.Equal(1, s.reclaimCalls())
+			s.Equal(session.StateDeleted, s.load(id).State)
 			s.Empty(s.fake.Snapshot())
 		})
 	}

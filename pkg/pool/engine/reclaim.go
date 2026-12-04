@@ -248,18 +248,25 @@ func isOrphaned(s session.Session, out outcome) bool {
 		(out.result != resultDeleted && s.Attempts >= MaxFailures)
 }
 
+// A deleteWriteError follows both provider proof and the reclaim audit.
+type deleteWriteError struct{ error }
+
+func (e deleteWriteError) Unwrap() error { return e.error }
+
 func (e *Engine) advance(
 	cur session.Session, out outcome, orphaned bool,
 ) (session.Session, error) {
 	switch {
 	case out.result == resultDeleted:
 		next, err := e.store.Transition(cur.ID, cur.State, session.StateDeleted, cur.Reason)
-		if err == nil {
-			delete(e.expiries, cur.ID)
-		} else if cur.Started {
-			e.store.RememberRemoval(cur)
+		if err != nil {
+			if cur.Started {
+				e.store.RememberRemoval(cur)
+			}
+			return next, deleteWriteError{err}
 		}
-		return next, err
+		delete(e.expiries, cur.ID)
+		return next, nil
 	case orphaned && cur.State == session.StateReclaiming:
 		next, err := e.store.Transition(cur.ID, cur.State, session.StateOrphaned, cur.Reason)
 		if err != nil {

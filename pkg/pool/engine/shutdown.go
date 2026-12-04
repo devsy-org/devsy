@@ -142,7 +142,19 @@ func (e *Engine) shutdownAttempt(ctx context.Context, item shutdownItem) (bool, 
 	if errors.Is(err, ErrReclaimIncomplete) && ctx.Err() == nil {
 		return true, closeErr
 	}
-	return cur.State != session.StateDeleted && ctx.Err() != nil, errors.Join(closeErr, err)
+	retry := cur.State != session.StateDeleted && ctx.Err() != nil
+	if retry && e.shutdownDeletePublished(item.row.ID, err) {
+		retry = false
+	}
+	return retry, errors.Join(closeErr, err)
+}
+
+func (e *Engine) shutdownDeletePublished(id string, err error) bool {
+	if _, ok := errors.AsType[deleteWriteError](err); !ok {
+		return false
+	}
+	cur, readErr := e.load(id)
+	return readErr == nil && cur.ID == id && cur.State == session.StateDeleted
 }
 
 func waitForRetry(ctx context.Context, delay time.Duration) bool {

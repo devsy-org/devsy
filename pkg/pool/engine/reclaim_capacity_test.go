@@ -63,6 +63,19 @@ func (s *EngineSuite) TestRestartRequiresNewRemovalProofForCapacity() {
 	s.Equal(session.StateDeleted, got.Session.State)
 }
 
+func (s *EngineSuite) TestReclaimAuditFailureDoesNotFreeStoreCapacity() {
+	s.setupWithLimits(session.Limits{MaxConcurrent: 1})
+	f := s.setupRun()
+	f.auditor.reject = eventReclaim
+	ctx := s.T().Context()
+	first, err := f.eng.RunWithResult(ctx, runKey, completedRunJob)
+	s.Require().ErrorIs(err, ErrAuditFailed)
+	s.Equal(session.StateReclaiming, s.load(first.Session.ID).State)
+	s.Empty(f.provider.Snapshot())
+	_, err = f.eng.RunWithResult(ctx, "unrelated", unexpectedRunJob)
+	s.ErrorIs(err, session.ErrPoolFull)
+}
+
 func (s *EngineSuite) runWithFailedDelete(proven bool) (runFixture, session.Session) {
 	s.T().Helper()
 	f := s.setupRun()
