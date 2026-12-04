@@ -45,7 +45,7 @@ func (c *stderrCapture) keepOriginal(p []byte) {
 func (e *Error) setCapturedDisplay(
 	redactor *redact.Redactor,
 	capture *stderrCapture,
-	displayLimit int,
+	budget displayBudget,
 ) {
 	raw := capture.raw.text()
 	exit, exited := errors.AsType[*exec.ExitError](e.err)
@@ -54,28 +54,28 @@ func (e *Error) setCapturedDisplay(
 	}
 	// A different component could continue an open field in stderr.
 	if exited && e.err == exit && len(e.stdout) == 0 {
-		if display, ok := capture.cleanDisplay(redactor, raw, exit.Error(), displayLimit); ok {
+		if display, ok := capture.cleanDisplay(redactor, raw, exit.Error(), budget); ok {
 			e.maskedOutput = &display
 			return
 		}
 	}
 	if capture.raw.omitted != 0 {
-		e.setDisplay(redactor, commandStderr{omitted: true})
+		e.setDisplay(redactor, commandStderr{omitted: true}, budget)
 		return
 	}
-	e.setDisplay(redactor, captureCommandStderr(raw))
+	e.setDisplay(redactor, captureCommandStderr(raw), budget)
 }
 
 func (c *stderrCapture) cleanDisplay(
 	redactor *redact.Redactor,
 	raw, status string,
-	displayLimit int,
+	budget displayBudget,
 ) (string, bool) {
 	if c.raw.omitted != 0 {
-		return publicStderrDisplay(redactor, string(c.original), status, displayLimit)
+		return publicStderrDisplay(redactor, string(c.original), status, budget)
 	}
-	if len(raw)+len(status)+1 > displayLimit {
-		return publicStderrDisplay(redactor, raw, status, displayLimit)
+	if len(raw)+len(status)+1 > int(budget) {
+		return publicStderrDisplay(redactor, raw, status, budget)
 	}
 	return "", false
 }
@@ -83,24 +83,24 @@ func (c *stderrCapture) cleanDisplay(
 func publicStderrDisplay(
 	redactor *redact.Redactor,
 	original, status string,
-	displayLimit int,
+	budget displayBudget,
 ) (string, bool) {
-	if !completePlainStderr(original) || !diagnosticredact.IsLabelFree(original) ||
+	if !completePlainStderr(original, redactor.Mask()) || !diagnosticredact.IsLabelFree(original) ||
 		redactor.RedactRegistered(original) != original {
 		return "", false
 	}
 	stream := diagnosticredact.Stream(redactor)
 	masked := stream.RedactChunk(original) + stream.Flush()
-	return formatStderrPreview(masked, status, displayLimit)
+	return formatStderrPreview(masked, status, int(budget))
 }
 
-func completePlainStderr(original string) bool {
+func completePlainStderr(original, mask string) bool {
 	if original == "" || !diagnosticLineEnd(rune(original[len(original)-1])) ||
 		!utf8.ValidString(original) || strings.ContainsRune(original, '{') {
 		return false
 	}
 	for line := range strings.FieldsFuncSeq(original, diagnosticLineEnd) {
-		if !plainStderrLine(line) {
+		if !plainStderrLine(line, mask) {
 			return false
 		}
 	}
@@ -111,19 +111,25 @@ func diagnosticLineEnd(r rune) bool {
 	return r == '\r' || r == '\n'
 }
 
-func plainStderrLine(line string) bool {
+func plainStderrLine(line, mask string) bool {
 	if strings.HasPrefix(strings.TrimLeft(line, " \t"), "\"") {
 		return false
 	}
 	for start := strings.IndexByte(line, '['); start >= 0; start = strings.IndexByte(line, '[') {
 		line = line[start:]
 		end := strings.IndexAny(line[1:], "[]") + 1
-		if end == 0 || line[end] != ']' || diagnosticredact.LooksLikeStructuredJSON(line[:end+1]) {
+		if end == 0 || line[end] != ']' || possiblyStructuredStderrLine(line, mask) {
 			return false
 		}
 		line = line[end+1:]
 	}
 	return true
+}
+
+func possiblyStructuredStderrLine(line, mask string) bool {
+	prefix := diagnosticredact.StructuredRecordPrefix(line)
+	return diagnosticredact.PossiblyStructuredRecord(prefix, mask) ||
+		(len(prefix) < len(line) && diagnosticredact.PossiblyStructuredRecord(line, mask))
 }
 
 func formatStderrPreview(masked, status string, displayLimit int) (string, bool) {

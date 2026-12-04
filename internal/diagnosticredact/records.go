@@ -35,7 +35,7 @@ func maskRecords(redactor *redact.Redactor, value string) string {
 	}
 	for value != "" {
 		candidate := strings.TrimLeft(value, " \t")
-		if masker.structured(candidate[:min(len(candidate), maxStructuredRecordBytes)]) {
+		if PossiblyStructuredRecord(StructuredRecordPrefix(candidate), redactor.Mask()) {
 			indent := value[:len(value)-len(candidate)]
 			consumed := masker.maskStructuredRecord(indent, candidate)
 			if consumed > 0 {
@@ -207,7 +207,7 @@ func (m *recordMasker) reachesPastLine(value, prefix string, err error) bool {
 		return false
 	}
 	return syntax.Offset > int64(len(line)) || m.failedAtMask(prefix, syntax) ||
-		m.maskLedContainer(prefix)
+		maskLedContainer(prefix, m.redactor.Mask())
 }
 
 // failedAtMask reports a record that decoded fine before a registered value in
@@ -236,17 +236,20 @@ func (m *recordMasker) closedRecordLength(value string, lineLength int) int {
 	return max(end, lineLength)
 }
 
-// structured also accepts a list or object whose first element was a registered
-// value that is now the mask marker, so it is still framed as one record.
-func (m *recordMasker) structured(candidate string) bool {
-	return LooksLikeStructuredJSON(candidate) || m.maskLedContainer(candidate)
+// StructuredRecordPrefix returns the byte window used to inspect record framing.
+func StructuredRecordPrefix(candidate string) string {
+	return candidate[:min(len(candidate), maxStructuredRecordBytes)]
+}
+
+// PossiblyStructuredRecord checks a left-trimmed record, including mask-led containers.
+func PossiblyStructuredRecord(candidate, mask string) bool {
+	return LooksLikeStructuredJSON(candidate) || maskLedContainer(candidate, mask)
 }
 
 // maskLedContainer reports a list or object that opens with a masked scalar and
 // then a JSON delimiter. Requiring the delimiter keeps unclosed prose such as
 // "[*** workers" out.
-func (m *recordMasker) maskLedContainer(candidate string) bool {
-	mask := m.redactor.Mask()
+func maskLedContainer(candidate, mask string) bool {
 	if mask == "" || candidate == "" || (candidate[0] != '[' && candidate[0] != '{') {
 		return false
 	}
@@ -275,8 +278,7 @@ func maskedScalarEnd(value, mask string) (string, bool) {
 }
 
 func (m *recordMasker) maskStructuredRecord(indent, value string) int {
-	limit := min(len(value), maxStructuredRecordBytes)
-	prefix := value[:limit]
+	prefix := StructuredRecordPrefix(value)
 	decoder := json.NewDecoder(strings.NewReader(prefix))
 	var record json.RawMessage
 	if err := decoder.Decode(&record); err != nil {

@@ -35,15 +35,28 @@ func OutputWithErrorPrefix(cmd *exec.Cmd, includeStdout bool, prefix string) ([]
 	if includeStdout {
 		wrapped.stdout = stdout
 	}
+	prefix = boundedCommandPrefix(redactor, prefix, err)
+	budget := displayBudget(maxCommandDiagnosticBytes - len(prefix))
 	if capture != nil {
-		wrapped.setCapturedDisplay(redactor, capture, maxCommandDiagnosticBytes-len(prefix))
+		wrapped.setCapturedDisplay(redactor, capture, budget)
 	} else {
-		wrapped.setDisplay(redactor, wrapped.displayStderr())
+		wrapped.setDisplay(redactor, wrapped.displayStderr(), budget)
 	}
 	if prefix != "" {
 		return stdout, fmt.Errorf("%s%w", prefix, wrapped)
 	}
 	return stdout, wrapped
+}
+
+func boundedCommandPrefix(redactor *redact.Redactor, prefix string, err error) string {
+	if prefix == "" {
+		return ""
+	}
+	room := maxCommandDiagnosticBytes - len(omittedCommandDiagnostic) - 1
+	if len(prefix) > room-len(causeAfterOmission(redactor, err)) {
+		return ""
+	}
+	return prefix
 }
 
 type boundedCapture struct {

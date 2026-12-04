@@ -29,7 +29,7 @@ func WrapCommandErrorWithEnvironment(stdout []byte, err error, environment []str
 	}
 	wrapped := &Error{stdout: stdout, err: err}
 	redactor := redact.New(redact.Options{Environment: environment})
-	wrapped.setDisplay(redactor, wrapped.displayStderr())
+	wrapped.setDisplay(redactor, wrapped.displayStderr(), maxCommandDiagnosticBytes)
 	return wrapped
 }
 
@@ -122,7 +122,7 @@ func (e *Error) Error() string {
 		return *e.maskedOutput
 	}
 	redactor := redact.New(redact.Options{Environment: os.Environ()})
-	return e.display(redactor, e.displayStderr())
+	return e.display(redactor, e.displayStderr(), maxCommandDiagnosticBytes)
 }
 
 func (e *Error) Unwrap() error {
@@ -185,24 +185,28 @@ func captureCommandStderr[T ~string | ~[]byte](input T) commandStderr {
 	return commandStderr{text: string(input)}
 }
 
-func (e *Error) setDisplay(redactor *redact.Redactor, stderr commandStderr) {
-	masked := e.display(redactor, stderr)
+func (e *Error) setDisplay(redactor *redact.Redactor, stderr commandStderr, budget displayBudget) {
+	masked := e.display(redactor, stderr, budget)
 	e.maskedOutput = &masked
 }
 
-func (e *Error) display(redactor *redact.Redactor, stderr commandStderr) string {
-	if len(e.stdout) > maxCommandDiagnosticBytes {
-		return displayOmittedCommand(redactor, nil, e.err)
+func (e *Error) display(
+	redactor *redact.Redactor,
+	stderr commandStderr,
+	budget displayBudget,
+) string {
+	if len(e.stdout) > int(budget) {
+		return budget.omittedCommand(redactor, nil, e.err)
 	}
 	if stderr.omitted {
-		return displayOmittedCommand(redactor, e.stdout, e.err)
+		return budget.omittedCommand(redactor, e.stdout, e.err)
 	}
 	cause, status := commandCause(e.err)
 	parts := commandDisplayParts(string(e.stdout), stderr.text, cause)
-	if display, fits := maskedDisplay(redactor, status, parts...); fits {
+	if display, fits := budget.masked(redactor, status, parts...); fits {
 		return display
 	}
-	return displayOmittedCommand(redactor, e.stdout, e.err)
+	return budget.omittedCommand(redactor, e.stdout, e.err)
 }
 
 func commandDisplayParts(stdout, stderr, cause string) []string {
@@ -215,10 +219,14 @@ func commandDisplayParts(stdout, stderr, cause string) []string {
 	return []string{stdout}
 }
 
-func displayOmittedCommand(redactor *redact.Redactor, output []byte, err error) string {
+func (budget displayBudget) omittedCommand(
+	redactor *redact.Redactor,
+	output []byte,
+	err error,
+) string {
 	cause := causeAfterOmission(redactor, err)
 	stdout := completeOutputBeforeOmission(redactor, lineTerminated(string(output)))
-	if display, fits := boundedDisplay(
+	if display, fits := budget.join(
 		lineTerminated(stdout),
 		omittedCommandDiagnostic,
 		"\n",
@@ -226,7 +234,7 @@ func displayOmittedCommand(redactor *redact.Redactor, output []byte, err error) 
 	); fits {
 		return display
 	}
-	display, _ := boundedDisplay(omittedCommandDiagnostic, "\n", cause)
+	display, _ := budget.join(omittedCommandDiagnostic, "\n", cause)
 	return display
 }
 
@@ -273,19 +281,33 @@ func commandCause(err error) (cause, status string) {
 }
 
 func maskedDisplay(redactor *redact.Redactor, status string, parts ...string) (string, bool) {
-	output, fits := boundedDisplay(parts...)
+	return displayBudget(maxCommandDiagnosticBytes).masked(redactor, status, parts...)
+}
+
+func (budget displayBudget) masked(
+	redactor *redact.Redactor,
+	status string,
+	parts ...string,
+) (string, bool) {
+	output, fits := budget.join(parts...)
 	if !fits {
 		return "", false
 	}
 	masked := diagnosticredact.Record(redactor, output)
 	if status == "" || masked == "" {
-		return boundedDisplay(masked, status)
+		return budget.join(masked, status)
 	}
-	return boundedDisplay(lineTerminated(masked), status)
+	return budget.join(lineTerminated(masked), status)
 }
 
+type displayBudget int
+
 func boundedDisplay(parts ...string) (string, bool) {
-	remaining := maxCommandDiagnosticBytes
+	return displayBudget(maxCommandDiagnosticBytes).join(parts...)
+}
+
+func (budget displayBudget) join(parts ...string) (string, bool) {
+	remaining := int(budget)
 	for _, part := range parts {
 		if len(part) > remaining {
 			return "", false
