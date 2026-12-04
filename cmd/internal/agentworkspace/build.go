@@ -10,8 +10,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
 	"github.com/devsy-org/devsy/pkg/devcontainer"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/workspacelogs"
@@ -27,23 +25,8 @@ type BuildCmd struct {
 
 // NewBuildCmd creates a new command.
 func NewBuildCmd(flags *flags.GlobalFlags) *cobra.Command {
-	cmd := &BuildCmd{
-		GlobalFlags: flags,
-	}
-	buildCmd := &cobra.Command{
-		Use:   "build",
-		Short: "Builds a devcontainer",
-		Args:  cobra.NoArgs,
-		RunE: func(cobraCmd *cobra.Command, _ []string) error {
-			return cmd.Run(cobraCmd.Context())
-		},
-	}
-	cliflags.Add(
-		buildCmd,
-		cliflags.String(&cmd.WorkspaceInfo, names.WorkspaceInfo, "", "The workspace info"),
-	)
-	_ = buildCmd.MarkFlagRequired(names.WorkspaceInfo)
-	return buildCmd
+	cmd := &BuildCmd{GlobalFlags: flags}
+	return newWorkspaceInfoCmd("build", "Builds a devcontainer", &cmd.WorkspaceInfo, cmd.Run)
 }
 
 // Run runs the command logic.

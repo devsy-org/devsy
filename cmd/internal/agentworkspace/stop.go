@@ -6,8 +6,6 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/pkg/agent"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/spf13/cobra"
@@ -22,23 +20,13 @@ type StopCmd struct {
 
 // NewStopCmd creates a new command.
 func NewStopCmd(flags *flags.GlobalFlags) *cobra.Command {
-	cmd := &StopCmd{
-		GlobalFlags: flags,
-	}
-	stopCmd := &cobra.Command{
-		Use:   "stop",
-		Short: "Stops a workspace on the remote server",
-		Args:  cobra.NoArgs,
-		RunE: func(cobraCmd *cobra.Command, _ []string) error {
-			return cmd.Run(cobraCmd.Context())
-		},
-	}
-	cliflags.Add(
-		stopCmd,
-		cliflags.String(&cmd.WorkspaceInfo, names.WorkspaceInfo, "", "The workspace info"),
+	cmd := &StopCmd{GlobalFlags: flags}
+	return newWorkspaceInfoCmd(
+		"stop",
+		"Stops a workspace on the remote server",
+		&cmd.WorkspaceInfo,
+		cmd.Run,
 	)
-	_ = stopCmd.MarkFlagRequired(names.WorkspaceInfo)
-	return stopCmd
 }
 
 func (cmd *StopCmd) Run(ctx context.Context) error {

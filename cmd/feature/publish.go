@@ -2,96 +2,51 @@ package feature
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/cmd/internal/ocipublish"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/image"
-	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/spf13/cobra"
 )
 
-type PublishFlags struct {
-	Target    string
-	Registry  string
-	Namespace string
+type PublishFlags = ocipublish.Flags
+
+func NewPublishCmd(_ *flags.GlobalFlags) *cobra.Command {
+	return ocipublish.NewCmd(featurePublishSpec())
 }
 
-func NewPublishCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
-	publishFlags := &PublishFlags{}
-	publishCmd := &cobra.Command{
-		Use:   "publish",
+func featurePublishSpec() ocipublish.Spec {
+	return ocipublish.Spec{
+		Kind:  "feature",
 		Short: "Package and push features to an OCI registry",
 		Long: `Package and push features to an OCI registry.
 
 Pass the path to a packaged feature directory (output of
 'devsy feature package') or a directory containing devcontainer-feature.json.
 It is pushed as an OCI artifact.`,
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runPublish(publishFlags)
+		TargetUsage:    "Path to packaged feature directory",
+		NamespaceUsage: "Registry namespace (e.g., devcontainers/features)",
+		SilenceUsage:   true,
+		SilenceErrors:  true,
+		Validate: func(target string) (ocipublish.Metadata, error) {
+			featureCfg, err := validatePublishTarget(target)
+			if err != nil {
+				return ocipublish.Metadata{}, err
+			}
+			return ocipublish.Metadata{
+				ID:      featureCfg.ID,
+				Version: featureCfg.Version,
+				Output: func(resolvedVersion, ref string) any {
+					return publishedFeatureMetadata{
+						ID:      featureCfg.ID,
+						Version: resolvedVersion,
+						Ref:     ref,
+					}
+				},
+			}, nil
 		},
 	}
-
-	cliflags.Add(
-		publishCmd,
-		cliflags.String(
-			&publishFlags.Target,
-			names.Target,
-			"",
-			"Path to packaged feature directory",
-		),
-		cliflags.String(&publishFlags.Registry, names.Registry, "ghcr.io", "Target OCI registry"),
-		cliflags.String(
-			&publishFlags.Namespace,
-			names.Namespace,
-			"",
-			"Registry namespace (e.g., devcontainers/features)",
-		),
-	)
-	_ = publishCmd.MarkFlagRequired(names.Target)
-
-	return publishCmd
-}
-
-func runPublish(f *PublishFlags) error {
-	target, err := filepath.Abs(f.Target)
-	if err != nil {
-		return fmt.Errorf("resolve target path: %w", err)
-	}
-
-	featureCfg, err := validatePublishTarget(target)
-	if err != nil {
-		return err
-	}
-
-	version := image.ResolvePublishVersion(featureCfg.Version)
-
-	ref, err := image.ParsePublishReference(f.Registry, f.Namespace, featureCfg.ID, version)
-	if err != nil {
-		return err
-	}
-
-	log.Infof("publishing feature %q to %s", featureCfg.ID, ref.String())
-
-	img, err := image.BuildPublishImage("feature", target)
-	if err != nil {
-		return err
-	}
-
-	if err := image.PushPublishImage("feature", ref, img); err != nil {
-		return err
-	}
-
-	return image.WritePublishedMetadata(os.Stdout, publishedFeatureMetadata{
-		ID:      featureCfg.ID,
-		Version: version,
-		Ref:     ref.String(),
-	})
 }
 
 type publishedFeatureMetadata struct {

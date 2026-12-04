@@ -1,7 +1,11 @@
 package agentworkspace
 
 import (
+	"context"
+
 	"github.com/devsy-org/devsy/cmd/flags"
+	cliflags "github.com/devsy-org/devsy/pkg/flags"
+	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/spf13/cobra"
 )
 
@@ -24,4 +28,25 @@ func NewWorkspaceCmd(flags *flags.GlobalFlags) *cobra.Command {
 	workspaceCmd.AddCommand(NewLogsCmd(flags))
 	workspaceCmd.AddCommand(NewCleanCmd(flags))
 	return workspaceCmd
+}
+
+func newWorkspaceInfoCmd(
+	use, short string,
+	workspaceInfo *string,
+	run func(context.Context) error,
+) *cobra.Command {
+	c := &cobra.Command{
+		Use:   use,
+		Short: short,
+		Args:  cobra.NoArgs,
+		RunE: func(cobraCmd *cobra.Command, _ []string) error {
+			return run(cobraCmd.Context())
+		},
+	}
+	cliflags.Add(
+		c,
+		cliflags.String(workspaceInfo, names.WorkspaceInfo, "", "The workspace info"),
+	)
+	_ = c.MarkFlagRequired(names.WorkspaceInfo)
+	return c
 }

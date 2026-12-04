@@ -3,14 +3,13 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"text/template"
+
+	"github.com/devsy-org/devsy/hack/internal/homebrew"
 )
 
 type platform struct {
@@ -66,15 +65,6 @@ const formulaTmpl = `class Devsy < Formula
 end
 `
 
-func fileSHA256(path string) (string, error) {
-	data, err := os.ReadFile(path) // #nosec G304 -- release tooling reads local build artifacts.
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
-}
-
 func assetURL(repo, tag, filename string) string {
 	return fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", repo, tag, filename)
 }
@@ -82,7 +72,7 @@ func assetURL(repo, tag, filename string) string {
 func render(binDir, repo, tag string) (string, error) {
 	byKey := make(map[string]platform, len(platforms))
 	for _, p := range platforms {
-		sum, err := fileSHA256(filepath.Join(binDir, p.Binary))
+		sum, err := homebrew.FileSHA256(filepath.Join(binDir, p.Binary))
 		if err != nil {
 			return "", fmt.Errorf("checksum %s: %w", p.Binary, err)
 		}
@@ -91,19 +81,11 @@ func render(binDir, repo, tag string) (string, error) {
 		byKey[p.OS+"/"+p.Arch] = p
 	}
 
-	tmpl, err := template.New("formula").Parse(formulaTmpl)
-	if err != nil {
-		return "", fmt.Errorf("parse template: %w", err)
-	}
-	var sb strings.Builder
 	data := struct {
 		Version   string
 		Platforms map[string]platform
 	}{Version: strings.TrimPrefix(tag, "v"), Platforms: byKey}
-	if err := tmpl.Execute(&sb, data); err != nil {
-		return "", fmt.Errorf("render template: %w", err)
-	}
-	return sb.String(), nil
+	return homebrew.RenderTemplate("formula", formulaTmpl, data)
 }
 
 func main() {
@@ -130,8 +112,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	// #nosec G306 -- formula is public.
-	if err := os.WriteFile(*out, []byte(formula), 0o644); err != nil {
+	if err := homebrew.WritePublicFile(*out, formula); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

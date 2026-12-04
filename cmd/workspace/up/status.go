@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/cmd/internal/clireporter"
 	"github.com/devsy-org/devsy/pkg/status"
 )
 
@@ -17,7 +17,7 @@ func newStatusReporter(
 	verbose bool,
 	noStatus bool,
 ) (status.Reporter, error) {
-	reporter, err := status.NewCLIReporter(status.CLIOptions{
+	reporter, err := clireporter.NewJSONEnvelope(clireporter.Options{
 		Format:   resultFormat,
 		Out:      out,
 		Prefix:   "up",
@@ -25,9 +25,6 @@ func newStatusReporter(
 		NoStatus: noStatus,
 		Pipeline: status.PipelineWorkspaceUp,
 		Labels:   phaseLabels,
-		Envelope: func(e status.Event) error {
-			return config2.WriteStatusJSON(out, e)
-		},
 	})
 	if err != nil {
 		return nil, err
@@ -35,22 +32,12 @@ func newStatusReporter(
 	return newInteractiveStatusGate(reporter, out, noStatus), nil
 }
 
-var phaseLabels = map[status.Phase]string{
-	status.PhaseCloningRepository:     "cloning repository",
-	status.PhaseResolvingConfig:       "resolving devcontainer config",
-	status.PhaseInitializeCommand:     "running initializeCommand",
-	status.PhasePreparingDevContainer: "preparing devcontainer",
-	status.PhaseBuildingImage:         "building image",
-	status.PhaseStartingContainer:     "starting container",
-	status.PhaseInjectingAgent:        "injecting agent",
-	status.PhaseRunningLifecycleHook:  "running lifecycle hooks",
-	status.PhaseWaitingFor:            "waiting for readiness",
-	status.PhaseConfiguringWorkspace:  "configuring workspace",
-	status.PhaseConfiguringSSH:        "configuring SSH",
-	status.PhaseStartingSSHTunnel:     "starting SSH tunnel",
-	status.PhaseLaunchingIDE:          "launching IDE",
-	status.PhaseReady:                 "ready",
-}
+var phaseLabels = clireporter.WorkspaceUpLabels(map[status.Phase]string{
+	status.PhaseConfiguringWorkspace: "configuring workspace",
+	status.PhaseConfiguringSSH:       "configuring SSH",
+	status.PhaseStartingSSHTunnel:    "starting SSH tunnel",
+	status.PhaseLaunchingIDE:         "launching IDE",
+})
 
 type interactiveStatusGate struct {
 	mu       sync.Mutex

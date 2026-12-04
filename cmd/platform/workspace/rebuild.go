@@ -9,9 +9,6 @@ import (
 
 	managementv1 "github.com/devsy-org/api/pkg/apis/management/v1"
 	"github.com/devsy-org/devsy/cmd/platform/flags"
-	"github.com/devsy-org/devsy/pkg/config"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/platform"
 	"github.com/devsy-org/devsy/pkg/platform/client"
 	"github.com/devsy-org/devsy/pkg/platform/remotecommand"
@@ -39,39 +36,19 @@ func NewRebuildCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		},
 	}
 
-	cliflags.Add(c, cliflags.String(&cmd.Project, names.Project, "", "The project to use"))
-	_ = c.MarkFlagRequired(names.Project)
-	flags.BindEnv(c.Flags(), names.Project)
-	cliflags.Add(c, cliflags.String(&cmd.Host, names.Host, "", "The platform instance to use"))
-	_ = c.MarkFlagRequired(names.Host)
-	flags.BindEnv(c.Flags(), names.Host)
-
+	addProjectHostFlags(c, &cmd.Project, &cmd.Host)
 	return c
 }
 
 func (cmd *RebuildCmd) Run(ctx context.Context, args []string) error {
-	if len(args) == 0 {
-		return fmt.Errorf("provide a workspace name")
-	}
-	targetWorkspace := args[0]
-
-	devsyConfig, err := config.LoadConfig(cmd.Context, "")
+	baseClient, workspace, err := resolveTargetWorkspace(ctx, targetWorkspaceRequest{
+		contextName: cmd.Context,
+		host:        cmd.Host,
+		projectName: cmd.Project,
+		args:        args,
+	})
 	if err != nil {
 		return err
-	}
-
-	baseClient, err := platform.InitClientFromHost(ctx, devsyConfig, cmd.Host)
-	if err != nil {
-		return fmt.Errorf("resolve host %q: %w", cmd.Host, err)
-	}
-
-	instanceOpts := platform.FindInstanceOptions{Name: targetWorkspace, ProjectName: cmd.Project}
-	workspace, err := platform.FindInstance(ctx, baseClient, instanceOpts)
-	if err != nil {
-		return err
-	}
-	if workspace == nil {
-		return fmt.Errorf("workspace %q not found in project %q", targetWorkspace, cmd.Project)
 	}
 
 	return execRebuild(ctx, baseClient, workspace)

@@ -14,41 +14,58 @@ import (
 func RegisterFlagCompletionFuns(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags) error {
 	if err := rootCmd.RegisterFlagCompletionFunc(
 		names.Provider,
-		func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-			return GetProviderSuggestions(
-				rootCmd,
-				SuggestionRequest{
-					Context:    globalFlags.Context,
-					Provider:   globalFlags.Provider,
-					Args:       args,
-					ToComplete: toComplete,
-					Owner:      globalFlags.Owner,
-				},
-			)
-		},
+		ProviderCompleter(globalFlags),
 	); err != nil {
 		return err
 	}
 
-	if err := rootCmd.RegisterFlagCompletionFunc(
+	return rootCmd.RegisterFlagCompletionFunc(
 		names.Context,
-		func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-			return GetContextSuggestions(
-				rootCmd,
-				SuggestionRequest{
-					Context:    globalFlags.Context,
-					Provider:   globalFlags.Provider,
-					Args:       args,
-					ToComplete: toComplete,
-					Owner:      globalFlags.Owner,
-				},
-			)
-		},
-	); err != nil {
-		return err
-	}
+		ContextCompleter(globalFlags),
+	)
+}
 
-	return nil
+// ProviderCompleter returns a Cobra ValidArgsFunction/flag completion function
+// backed by GetProviderSuggestions.
+func ProviderCompleter(
+	globalFlags *flags.GlobalFlags,
+) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+	return makeCompleter(globalFlags, GetProviderSuggestions)
+}
+
+// WorkspaceCompleter returns a Cobra ValidArgsFunction backed by
+// GetWorkspaceSuggestions.
+func WorkspaceCompleter(
+	globalFlags *flags.GlobalFlags,
+) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+	return makeCompleter(globalFlags, GetWorkspaceSuggestions)
+}
+
+// ContextCompleter returns a Cobra completion function backed by
+// GetContextSuggestions.
+func ContextCompleter(
+	globalFlags *flags.GlobalFlags,
+) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+	return makeCompleter(globalFlags, GetContextSuggestions)
+}
+
+func makeCompleter(
+	globalFlags *flags.GlobalFlags,
+	fn func(*cobra.Command, SuggestionRequest) ([]string, cobra.ShellCompDirective),
+) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+	return func(
+		cmd *cobra.Command,
+		args []string,
+		toComplete string,
+	) ([]string, cobra.ShellCompDirective) {
+		return fn(cmd.Root(), SuggestionRequest{
+			Context:    globalFlags.Context,
+			Provider:   globalFlags.Provider,
+			Args:       args,
+			ToComplete: toComplete,
+			Owner:      globalFlags.Owner,
+		})
+	}
 }
 
 // SuggestionRequest carries the inputs of the completion helpers.

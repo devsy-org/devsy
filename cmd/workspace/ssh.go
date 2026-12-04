@@ -77,20 +77,7 @@ func NewSSHCmd(f *flags.GlobalFlags) *cobra.Command {
 		RunE: func(cobraCmd *cobra.Command, args []string) error {
 			return cmd.execute(cobraCmd.Context(), args)
 		},
-		ValidArgsFunction: func(
-			rootCmd *cobra.Command, args []string, toComplete string,
-		) ([]string, cobra.ShellCompDirective) {
-			return completion.GetWorkspaceSuggestions(
-				rootCmd,
-				completion.SuggestionRequest{
-					Context:    cmd.Context,
-					Provider:   cmd.Provider,
-					Args:       args,
-					ToComplete: toComplete,
-					Owner:      cmd.Owner,
-				},
-			)
-		},
+		ValidArgsFunction: completion.WorkspaceCompleter(cmd.GlobalFlags),
 	}
 
 	cmd.registerFlags(sshCmd)

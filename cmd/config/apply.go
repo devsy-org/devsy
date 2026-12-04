@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/cmd/internal/clireporter"
 	"github.com/devsy-org/devsy/cmd/workspace"
 	"github.com/devsy-org/devsy/pkg/copy"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -211,7 +212,7 @@ func newStatusReporter(
 	verbose bool,
 	noStatus bool,
 ) (status.Reporter, error) {
-	return status.NewCLIReporter(status.CLIOptions{
+	return clireporter.NewJSONEnvelope(clireporter.Options{
 		Format:   resultFormat,
 		Out:      out,
 		Prefix:   "config",
@@ -222,9 +223,6 @@ func newStatusReporter(
 			status.PhaseResolvingConfig:      "resolving devcontainer config",
 			status.PhaseRunningLifecycleHook: "applying lifecycle configuration",
 			status.PhaseReady:                "ready",
-		},
-		Envelope: func(e status.Event) error {
-			return devcconfig.WriteStatusJSON(out, e)
 		},
 	})
 }

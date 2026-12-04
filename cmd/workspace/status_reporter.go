@@ -3,7 +3,7 @@ package workspace
 import (
 	"io"
 
-	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/cmd/internal/clireporter"
 	"github.com/devsy-org/devsy/pkg/status"
 )
 
@@ -17,7 +17,7 @@ func newWorkspaceStatusReporter(
 	verbose bool,
 	noStatus bool,
 ) (status.Reporter, error) {
-	return status.NewCLIReporter(status.CLIOptions{
+	return clireporter.NewJSONEnvelope(clireporter.Options{
 		Format:   resultFormat,
 		Out:      out,
 		Prefix:   workspaceStatusPrefix,
@@ -33,9 +33,6 @@ func newWorkspaceStatusReporter(
 			status.PhaseResettingWorkspace:  "resetting workspace",
 			status.PhaseImportingWorkspace:  "importing workspace",
 			status.PhaseReady:               "ready",
-		},
-		Envelope: func(e status.Event) error {
-			return config2.WriteStatusJSON(out, e)
 		},
 	})
 }
