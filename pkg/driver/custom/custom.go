@@ -118,59 +118,41 @@ func (c *customDriver) TargetArchitecture(ctx context.Context, workspaceId strin
 
 // DeleteDevContainer deletes the devcontainer.
 func (c *customDriver) DeleteDevContainer(ctx context.Context, workspaceId string) error {
-	writer := log.Writer(log.LevelInfo)
-	defer func() { _ = writer.Close() }()
-
-	if err := c.runCommand(ctx, runCommandOptions{
-		workspaceId: workspaceId,
-		name:        "deleteDevContainer",
-		command:     c.workspaceInfo.Agent.Custom.DeleteDevContainer,
-		stdin:       nil,
-		stdout:      writer,
-		stderr:      writer,
-		extraEnv:    nil,
-	}); err != nil {
-		return fmt.Errorf("error deleting devcontainer: %w", err)
-	}
-	return nil
+	return c.runLifecycleCommand(
+		ctx,
+		workspaceId,
+		lifecycleCommandSpec{
+			name:    "deleteDevContainer",
+			command: c.workspaceInfo.Agent.Custom.DeleteDevContainer,
+			action:  "deleting",
+		},
+	)
 }
 
 // StartDevContainer starts the devcontainer.
 func (c *customDriver) StartDevContainer(ctx context.Context, workspaceId string) error {
-	writer := log.Writer(log.LevelInfo)
-	defer func() { _ = writer.Close() }()
-
-	if err := c.runCommand(ctx, runCommandOptions{
-		workspaceId: workspaceId,
-		name:        "startDevContainer",
-		command:     c.workspaceInfo.Agent.Custom.StartDevContainer,
-		stdout:      writer,
-		stderr:      writer,
-	}); err != nil {
-		return fmt.Errorf("error starting devcontainer: %w", err)
-	}
-
-	return nil
+	return c.runLifecycleCommand(
+		ctx,
+		workspaceId,
+		lifecycleCommandSpec{
+			name:    "startDevContainer",
+			command: c.workspaceInfo.Agent.Custom.StartDevContainer,
+			action:  "starting",
+		},
+	)
 }
 
 // StopDevContainer stops the devcontainer.
 func (c *customDriver) StopDevContainer(ctx context.Context, workspaceId string) error {
-	writer := log.Writer(log.LevelInfo)
-	defer func() { _ = writer.Close() }()
-
-	if err := c.runCommand(ctx, runCommandOptions{
-		workspaceId: workspaceId,
-		name:        "stopDevContainer",
-		command:     c.workspaceInfo.Agent.Custom.StopDevContainer,
-		stdin:       nil,
-		stdout:      writer,
-		stderr:      writer,
-		extraEnv:    nil,
-	}); err != nil {
-		return fmt.Errorf("error stopping devcontainer: %w", err)
-	}
-
-	return nil
+	return c.runLifecycleCommand(
+		ctx,
+		workspaceId,
+		lifecycleCommandSpec{
+			name:    "stopDevContainer",
+			command: c.workspaceInfo.Agent.Custom.StopDevContainer,
+			action:  "stopping",
+		},
+	)
 }
 
 // RunDevContainer runs a devcontainer.
@@ -242,6 +224,12 @@ func (c *customDriver) CanReprovision() bool {
 	return c.workspaceInfo.Agent.Custom.CanReprovision == pkgconfig.BoolTrue
 }
 
+type lifecycleCommandSpec struct {
+	name    string
+	command types.StrArray
+	action  string
+}
+
 type runCommandOptions struct {
 	workspaceId string
 	name        string
@@ -293,6 +281,27 @@ func (d *customDriver) RequiresMountStreaming() bool { return true }
 func (d *customDriver) RecreateMode() driver.RecreateMode { return driver.RecreateStop }
 
 func (d *customDriver) RequiresWorkspaceChown() bool { return true }
+
+func (c *customDriver) runLifecycleCommand(
+	ctx context.Context,
+	workspaceID string,
+	spec lifecycleCommandSpec,
+) error {
+	writer := log.Writer(log.LevelInfo)
+	defer func() { _ = writer.Close() }()
+
+	if err := c.runCommand(ctx, runCommandOptions{
+		workspaceId: workspaceID,
+		name:        spec.name,
+		command:     spec.command,
+		stdout:      writer,
+		stderr:      writer,
+	}); err != nil {
+		return fmt.Errorf("error %s devcontainer: %w", spec.action, err)
+	}
+
+	return nil
+}
 
 func (c *customDriver) runCommand(
 	ctx context.Context,

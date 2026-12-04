@@ -47,16 +47,22 @@ func acquireExecLock(ctx context.Context, client execLocker, timeout time.Durati
 	return nil
 }
 
-// ResolveDockerCommand precedence: override -> provider config -> default.
-func ResolveDockerCommand(
+type runtimeCommandSpec struct {
+	defaultCmd string
+	extract    func(*provider2.ProviderConfig) string
+	onLoadErr  func(error)
+}
+
+func resolveRuntimeCommand(
 	workspace *provider2.Workspace,
 	override string,
+	spec runtimeCommandSpec,
 ) string {
 	if override != "" {
 		return override
 	}
 	if workspace == nil || workspace.Context == "" {
-		return DefaultDockerCommand
+		return spec.defaultCmd
 	}
 
 	providerConfig, err := provider2.LoadProviderConfig(
@@ -64,20 +70,36 @@ func ResolveDockerCommand(
 		workspace.Provider.Name,
 	)
 	if err != nil {
-		log.Debugf("Failed to load provider config, defaulting to 'docker': %v", err)
-		return DefaultDockerCommand
+		spec.onLoadErr(err)
+		return spec.defaultCmd
 	}
 
-	if providerConfig.Agent.Docker.Path != "" {
+	if configured := spec.extract(providerConfig); configured != "" {
 		if expanded := expandWithOptions(
-			providerConfig.Agent.Docker.Path,
+			configured,
 			workspace.Provider.Options,
 		); expanded != "" {
 			return expanded
 		}
 	}
 
-	return DefaultDockerCommand
+	return spec.defaultCmd
+}
+
+// ResolveDockerCommand precedence: override -> provider config -> default.
+func ResolveDockerCommand(
+	workspace *provider2.Workspace,
+	override string,
+) string {
+	return resolveRuntimeCommand(workspace, override, runtimeCommandSpec{
+		defaultCmd: DefaultDockerCommand,
+		extract: func(cfg *provider2.ProviderConfig) string {
+			return cfg.Agent.Docker.Path
+		},
+		onLoadErr: func(err error) {
+			log.Debugf("Failed to load provider config, defaulting to 'docker': %v", err)
+		},
+	})
 }
 
 func expandWithOptions(s string, options map[string]config.OptionValue) string {
@@ -292,13 +314,14 @@ func (r *DockerRuntime) Command() string { return r.helper.DockerCommand }
 // Environment implements ContainerRuntime.
 func (r *DockerRuntime) Environment() []string { return r.helper.Environment }
 
-func (r *DockerRuntime) FindRunning(
+func findRunningContainer(
 	ctx context.Context,
 	workspaceID string,
 	idLabels []string,
+	find func(context.Context, []string) (*devcconfig.ContainerDetails, error),
 ) (*devcconfig.ContainerDetails, error) {
 	labels := devcconfig.GetIDLabels(workspaceID, idLabels)
-	container, err := r.helper.FindDevContainer(ctx, labels)
+	container, err := find(ctx, labels)
 	if err != nil {
 		return nil, fmt.Errorf("find container: %w", err)
 	}
@@ -318,6 +341,14 @@ func (r *DockerRuntime) FindRunning(
 	}
 
 	return container, nil
+}
+
+func (r *DockerRuntime) FindRunning(
+	ctx context.Context,
+	workspaceID string,
+	idLabels []string,
+) (*devcconfig.ContainerDetails, error) {
+	return findRunningContainer(ctx, workspaceID, idLabels, r.helper.FindDevContainer)
 }
 
 func (r *DockerRuntime) Exec(ctx context.Context, req ExecRequest) (int, error) {

@@ -8,34 +8,47 @@ import (
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 )
 
-func ListPlatformInstances(
-	devsyConfig *config.Config,
-) ([]*provider2.PlatformInstance, error) {
-	platformInstanceDir, err := provider2.GetPlatformInstancesDir(devsyConfig.DefaultContext)
+func listProviderConfigs[T any](
+	contextName string,
+	getDir func(string) (string, error),
+	load func(string, string) (*T, error),
+	onLoadErr func(string, error),
+) ([]*T, error) {
+	dir, err := getDir(contextName)
 	if err != nil {
 		return nil, err
 	}
 
-	entries, err := os.ReadDir(platformInstanceDir)
+	entries, err := os.ReadDir(dir)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
 
-	retPlatformInstances := []*provider2.PlatformInstance{}
+	items := []*T{}
 	for _, entry := range entries {
-		platformInstanceConfig, err := provider2.LoadPlatformInstanceConfig(
-			devsyConfig.DefaultContext,
-			entry.Name(),
-		)
+		item, err := load(contextName, entry.Name())
 		if err != nil {
-			log.Warnf("could not load platform instance: instance=%s, error=%v", entry.Name(), err)
+			onLoadErr(entry.Name(), err)
 			continue
 		}
 
-		retPlatformInstances = append(retPlatformInstances, platformInstanceConfig)
+		items = append(items, item)
 	}
 
-	return retPlatformInstances, nil
+	return items, nil
+}
+
+func ListPlatformInstances(
+	devsyConfig *config.Config,
+) ([]*provider2.PlatformInstance, error) {
+	return listProviderConfigs(
+		devsyConfig.DefaultContext,
+		provider2.GetPlatformInstancesDir,
+		provider2.LoadPlatformInstanceConfig,
+		func(name string, err error) {
+			log.Warnf("could not load platform instance: instance=%s, error=%v", name, err)
+		},
+	)
 }
 
 func FindProviderPlatformInstance(

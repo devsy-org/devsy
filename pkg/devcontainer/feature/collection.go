@@ -5,12 +5,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/devsy-org/devsy/pkg/image"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
-	"github.com/google/go-containerregistry/pkg/v1/remote"
 )
 
 const CollectionLayerMediaType = "application/vnd.devcontainers.collection.layer.v1+json"
@@ -59,20 +56,7 @@ func buildCollectionRef(registry, namespace string) (name.Reference, error) {
 }
 
 func pullCollectionImage(ref name.Reference) (v1.Image, error) {
-	var img v1.Image
-	err := retryOCIPull(func() error {
-		log.Debugf("fetching collection OCI image: reference=%s", ref.String())
-		var fetchErr error
-		img, fetchErr = remote.Image(ref, remote.WithAuthFromKeychain(authn.DefaultKeychain))
-		return fetchErr
-	})
-	if err != nil {
-		err = image.SanitizeRegistryError(err)
-		registry := sanitizeURL(ref.Context().RegistryStr())
-		log.Debugf("failed to fetch collection image: error=%v, registry=%s", err, registry)
-		return nil, fmt.Errorf("pull collection from %s: %w", registry, err)
-	}
-	return img, nil
+	return pullOCIImageWithKind(ref, "collection OCI", "pull collection")
 }
 
 func extractCollectionJSON(img v1.Image) (*Collection, error) {

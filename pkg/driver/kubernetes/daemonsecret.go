@@ -6,7 +6,6 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/log"
 	k8sv1 "k8s.io/api/core/v1"
-	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -19,23 +18,17 @@ func (k *KubernetesDriver) EnsureDaemonConfigSecret(
 ) error {
 	log.Debugf("Ensure daemon config secret")
 
-	if k.secretExists(ctx, secretName) {
-		if !k.shouldRecreateDaemonConfigSecret(ctx, data, secretName) {
-			log.Debugf("Daemon config secret %q already exists and is up to date", secretName)
-			return nil
-		}
-
-		log.Debugf(
-			"Daemon config secret %q already exists, but is outdated. Recreating",
-			secretName,
-		)
-		err := k.DeleteSecret(ctx, secretName)
-		if err != nil {
-			return err
-		}
+	needCreate, err := k.recreateSecretIfNeeded(
+		ctx,
+		secretName,
+		"Daemon config secret",
+		func() bool { return k.shouldRecreateDaemonConfigSecret(ctx, data, secretName) },
+	)
+	if err != nil || !needCreate {
+		return err
 	}
 
-	_, err := k.client.Client().CoreV1().Secrets(k.namespace).Create(ctx, &k8sv1.Secret{
+	_, err = k.client.Client().CoreV1().Secrets(k.namespace).Create(ctx, &k8sv1.Secret{
 		Name: secretName,
 		Type: k8sv1.SecretTypeOpaque,
 		Data: map[string][]byte{DaemonConfigKey: []byte(data)},
@@ -46,6 +39,13 @@ func (k *KubernetesDriver) EnsureDaemonConfigSecret(
 
 	log.Debugf("Daemon config secret %q created", secretName)
 	return nil
+}
+
+func (k *KubernetesDriver) DeleteDaemonConfigSecret(
+	ctx context.Context,
+	secretName string,
+) error {
+	return k.deleteSecret(ctx, secretName, "delete daemon config secret")
 }
 
 func (k *KubernetesDriver) shouldRecreateDaemonConfigSecret(
@@ -67,23 +67,4 @@ func (k *KubernetesDriver) shouldRecreateDaemonConfigSecret(
 	}
 
 	return string(daemonConfigBytes) != newData
-}
-
-func (k *KubernetesDriver) DeleteDaemonConfigSecret(
-	ctx context.Context,
-	secretName string,
-) error {
-	if !k.secretExists(ctx, secretName) {
-		return nil
-	}
-
-	err := k.client.Client().
-		CoreV1().
-		Secrets(k.namespace).
-		Delete(ctx, secretName, metav1.DeleteOptions{})
-	if err != nil && !kerrors.IsNotFound(err) {
-		return fmt.Errorf("delete daemon config secret: %w", err)
-	}
-
-	return nil
 }

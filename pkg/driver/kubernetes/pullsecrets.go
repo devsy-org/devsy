@@ -60,20 +60,34 @@ func (k *KubernetesDriver) prepareSecretRecreation(
 	dockerCredentials *dockercredentials.Credentials,
 	pullSecretName, host string,
 ) (bool, error) {
-	if !k.secretExists(ctx, pullSecretName) {
+	return k.recreateSecretIfNeeded(
+		ctx,
+		pullSecretName,
+		"Pull secret",
+		func() bool { return k.shouldRecreateSecret(ctx, dockerCredentials, pullSecretName, host) },
+	)
+}
+
+func (k *KubernetesDriver) recreateSecretIfNeeded(
+	ctx context.Context,
+	secretName, label string,
+	isOutdated func() bool,
+) (bool, error) {
+	if !k.secretExists(ctx, secretName) {
 		return true, nil
 	}
 
-	if !k.shouldRecreateSecret(ctx, dockerCredentials, pullSecretName, host) {
-		log.Debugf("Pull secret %q already exists and is up to date", pullSecretName)
+	if !isOutdated() {
+		log.Debugf("%s %q already exists and is up to date", label, secretName)
 		return false, nil
 	}
 
 	log.Debugf(
-		"Pull secret %q already exists, but is outdated. Recreating",
-		pullSecretName,
+		"%s %q already exists, but is outdated. Recreating",
+		label,
+		secretName,
 	)
-	if err := k.DeleteSecret(ctx, pullSecretName); err != nil {
+	if err := k.DeleteSecret(ctx, secretName); err != nil {
 		return false, err
 	}
 
@@ -100,6 +114,13 @@ func (k *KubernetesDriver) DeleteSecret(
 	ctx context.Context,
 	secretName string,
 ) error {
+	return k.deleteSecret(ctx, secretName, "delete secret")
+}
+
+func (k *KubernetesDriver) deleteSecret(
+	ctx context.Context,
+	secretName, errPrefix string,
+) error {
 	if !k.secretExists(ctx, secretName) {
 		return nil
 	}
@@ -109,7 +130,7 @@ func (k *KubernetesDriver) DeleteSecret(
 		Secrets(k.namespace).
 		Delete(ctx, secretName, metav1.DeleteOptions{})
 	if err != nil && !kerrors.IsNotFound(err) {
-		return fmt.Errorf("delete secret: %w", err)
+		return fmt.Errorf("%s: %w", errPrefix, err)
 	}
 
 	return nil

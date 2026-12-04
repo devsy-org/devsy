@@ -24,31 +24,14 @@ func ListMachines(devsyConfig *config.Config) ([]*providerpkg.Machine, error) {
 }
 
 func listMachines(devsyConfig *config.Config) ([]*providerpkg.Machine, error) {
-	machineDir, err := providerpkg.GetMachinesDir(devsyConfig.DefaultContext)
-	if err != nil {
-		return nil, err
-	}
-
-	entries, err := os.ReadDir(machineDir)
-	if err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-
-	retMachines := []*providerpkg.Machine{}
-	for _, entry := range entries {
-		machineConfig, err := providerpkg.LoadMachineConfig(
-			devsyConfig.DefaultContext,
-			entry.Name(),
-		)
-		if err != nil {
-			log.Warnf("could not load machine: machine=%s, error=%v", entry.Name(), err)
-			continue
-		}
-
-		retMachines = append(retMachines, machineConfig)
-	}
-
-	return retMachines, nil
+	return listProviderConfigs(
+		devsyConfig.DefaultContext,
+		providerpkg.GetMachinesDir,
+		providerpkg.LoadMachineConfig,
+		func(name string, err error) {
+			log.Warnf("could not load machine: machine=%s, error=%v", name, err)
+		},
+	)
 }
 
 func ResolveMachine(
