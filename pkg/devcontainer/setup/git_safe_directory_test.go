@@ -372,9 +372,7 @@ func (s *GitSafeDirectoryTestSuite) createIsolatedGitSetup(
 
 	result := &config.Result{
 		MergedConfig: &config.MergedDevContainerConfig{
-			DevContainerConfigBase: config.DevContainerConfigBase{
-				RemoteUser: user,
-			},
+			RemoteUser: user,
 		},
 		SubstitutionContext: &config.SubstitutionContext{
 			WorkspaceMount:           fmt.Sprintf("type=bind,source=/host/repo,target=%s", repoDir),

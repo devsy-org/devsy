@@ -30,7 +30,7 @@ func TestSetupWorkspaceOwnershipVanishedSSHAgentDirectory(t *testing.T) {
 	require.NoError(t, err)
 	cfg := &ContainerSetupConfig{SetupInfo: &config.Result{
 		MergedConfig: &config.MergedDevContainerConfig{
-			DevContainerConfigBase: config.DevContainerConfigBase{RemoteUser: "nobody"},
+			RemoteUser: "nobody",
 		},
 		SubstitutionContext: &config.SubstitutionContext{
 			ContainerWorkspaceFolder: filepath.Join(parent, "not-created"),
@@ -51,9 +51,7 @@ func TestChownAgentSockWithoutEnvironment(t *testing.T) {
 	t.Setenv("SSH_AUTH_SOCK", "")
 	// No socket means no user lookup is needed either.
 	result := &config.Result{MergedConfig: &config.MergedDevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			RemoteUser: "devsy-1423-missing-user",
-		},
+		RemoteUser: "devsy-1423-missing-user",
 	}}
 	require.NoError(t, chownAgentSock(result))
 }
@@ -70,7 +68,7 @@ func TestChownAgentSockActiveDirectory(t *testing.T) {
 	t.Setenv(pkgconfig.EnvWorkspaceID, "")
 	cfg := &ContainerSetupConfig{SetupInfo: &config.Result{
 		MergedConfig: &config.MergedDevContainerConfig{
-			DevContainerConfigBase: config.DevContainerConfigBase{RemoteUser: current.Username},
+			RemoteUser: current.Username,
 		},
 		SubstitutionContext: &config.SubstitutionContext{
 			ContainerWorkspaceFolder: filepath.Join(dir, "not-created"),
@@ -101,7 +99,7 @@ func TestSetupWorkspaceOwnershipUnknownSSHAgentUser(t *testing.T) {
 	t.Setenv(pkgconfig.EnvWorkspaceID, "")
 	cfg := &ContainerSetupConfig{SetupInfo: &config.Result{
 		MergedConfig: &config.MergedDevContainerConfig{
-			DevContainerConfigBase: config.DevContainerConfigBase{RemoteUser: missingUser},
+			RemoteUser: missingUser,
 		},
 		SubstitutionContext: &config.SubstitutionContext{
 			ContainerWorkspaceFolder: filepath.Join(parent, "not-created"),
@@ -122,7 +120,7 @@ func TestSetupWorkspaceOwnershipInvalidSSHAgentDirectory(t *testing.T) {
 	t.Setenv(pkgconfig.EnvWorkspaceID, "")
 	cfg := &ContainerSetupConfig{SetupInfo: &config.Result{
 		MergedConfig: &config.MergedDevContainerConfig{
-			DevContainerConfigBase: config.DevContainerConfigBase{RemoteUser: "nobody"},
+			RemoteUser: "nobody",
 		},
 		SubstitutionContext: &config.SubstitutionContext{
 			ContainerWorkspaceFolder: filepath.Join(parent, "not-created"),

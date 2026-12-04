@@ -125,11 +125,9 @@ func (s *LifecycleHookTestSuite) TestResolveLifecycleEnvIncludesSecrets() {
 
 	result := &config.Result{
 		MergedConfig: &config.MergedDevContainerConfig{
-			DevContainerConfigBase: config.DevContainerConfigBase{
-				Secrets: map[string]config.SecretConfig{
-					"SECRET_PRESENT": {Description: "a present secret"},
-					"SECRET_ABSENT":  {Description: "a missing secret"},
-				},
+			Secrets: map[string]config.SecretConfig{
+				"SECRET_PRESENT": {Description: "a present secret"},
+				"SECRET_ABSENT":  {Description: "a missing secret"},
 			},
 		},
 		ContainerDetails: &config.ContainerDetails{
@@ -255,10 +253,8 @@ func (s *LifecycleHookTestSuite) TestPrebuildIgnoresWaitFor() {
 	ctx := context.Background()
 	result := &config.Result{
 		MergedConfig: &config.MergedDevContainerConfig{
-			DevContainerConfigBase: config.DevContainerConfigBase{
-				// Set waitFor to onCreateCommand - prebuild should ignore this.
-				WaitFor: "onCreateCommand",
-			},
+			// Set waitFor to onCreateCommand - prebuild should ignore this.
+			WaitFor: "onCreateCommand",
 		},
 		ContainerDetails: &config.ContainerDetails{
 			State: config.ContainerDetailsState{},
@@ -713,16 +709,12 @@ func (s *LifecycleHookTestSuite) TestPostAttachHooksRunEveryTime() {
 
 	result := &config.Result{
 		MergedConfig: &config.MergedDevContainerConfig{
-			DevContainerConfigBase: config.DevContainerConfigBase{
-				RemoteUser: currentUser.Username,
-			},
-			UpdatedConfigProperties: config.UpdatedConfigProperties{
-				PostAttachCommands: []types.LifecycleHook{
-					{"": {"sh", "-c", fmt.Sprintf(
-						`count=$(cat %s 2>/dev/null || echo 0); echo $((count+1)) > %s`,
-						counterFile, counterFile,
-					)}},
-				},
+			RemoteUser: currentUser.Username,
+			PostAttachCommands: []types.LifecycleHook{
+				{"": {"sh", "-c", fmt.Sprintf(
+					`count=$(cat %s 2>/dev/null || echo 0); echo $((count+1)) > %s`,
+					counterFile, counterFile,
+				)}},
 			},
 		},
 		ContainerDetails: &config.ContainerDetails{
@@ -759,10 +751,8 @@ func (s *LifecycleHookTestSuite) TestPostCreateHookUsesOnceSemantics() {
 	env := lifecycleEnv{remoteUser: "test", workspaceFolder: "/tmp"}
 	result := &config.Result{
 		MergedConfig: &config.MergedDevContainerConfig{
-			UpdatedConfigProperties: config.UpdatedConfigProperties{
-				PostCreateCommands: []types.LifecycleHook{{"": {testEchoCmd, "hi"}}},
-				PostStartCommands:  []types.LifecycleHook{{"": {testEchoCmd, "hi"}}},
-			},
+			PostCreateCommands: []types.LifecycleHook{{"": {testEchoCmd, "hi"}}},
+			PostStartCommands:  []types.LifecycleHook{{"": {testEchoCmd, "hi"}}},
 		},
 		ContainerDetails: &config.ContainerDetails{
 			Created: "2024-01-01T00:00:00Z",
