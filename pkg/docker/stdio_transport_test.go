@@ -262,7 +262,8 @@ func TestDockerCapturedFailurePreservesDaemonClassification(t *testing.T) {
 			err := tc.run(helper)
 			require.Error(t, err)
 			require.NotContains(t, err.Error(), fixture)
-			require.Contains(t, err.Error(), startPublicDetail)
+			require.Contains(t, err.Error(), "***")
+			require.NotContains(t, err.Error(), startPublicDetail)
 			require.Equal(
 				t,
 				clierr.CodeDockerDaemonUnreachable,
@@ -343,7 +344,8 @@ func assertDockerReturnedDiagnostic(t *testing.T, err error) {
 	var exitErr *exec.ExitError
 	require.ErrorAs(t, err, &exitErr)
 	require.Equal(t, 23, exitErr.ExitCode())
-	require.Contains(t, err.Error(), startPublicDetail)
+	require.Contains(t, err.Error(), "***")
+	require.NotContains(t, err.Error(), startPublicDetail)
 	require.NotContains(t, err.Error(), startFoldedFixture)
 	require.NotContains(t, err.Error(), startRegisteredFixture)
 }
@@ -370,7 +372,7 @@ func TestDockerInspectMasksBeforeBoundingStderr(t *testing.T) {
 		strings.Contains(message, "synthetic-stderr-boundary"),
 		"partial value reached the display",
 	)
-	require.True(t, strings.Contains(message, "public diagnostic tail"), "public tail missing")
+	require.Contains(t, message, "[command diagnostic omitted: size limit]")
 	require.Less(t, len(message), 66<<10)
 }
 
@@ -407,9 +409,11 @@ func TestDockerInspectMasksPrettyJSONStderr(t *testing.T) {
 				strings.Contains(message, "pretty-json-value"),
 				"escaped value reached the display",
 			)
-			require.Contains(t, message, "***")
 			if tc.size == 0 {
+				require.Contains(t, message, "***")
 				require.Contains(t, message, "public JSON diagnostic")
+			} else {
+				require.Contains(t, message, "[command diagnostic omitted: size limit]")
 			}
 		})
 	}
@@ -456,6 +460,9 @@ func TestDockerInspectKeepsBoundedDiagnosticUTF8(t *testing.T) {
 	require.False(t, utf8.Valid(exit.Stderr), "raw capture keeps its byte boundaries")
 	require.True(t, utf8.ValidString(err.Error()), "display contains an incomplete rune")
 	require.ErrorContains(t, err, "omitting ")
+	require.ErrorContains(t, err, strings.Repeat("b\n", 8))
+	require.ErrorContains(t, err, exit.Error())
+	require.LessOrEqual(t, len(err.Error()), 64<<10)
 }
 
 // spawnChild starts a long-lived descendant immediately and reports its pid,

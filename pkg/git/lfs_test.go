@@ -88,7 +88,7 @@ func TestLFSFailureMasksJSONStderrRecordCarriedByTheCommandError(t *testing.T) {
 	}))
 	err := repo.lfs(t.Context(), "pull")
 	assert.Assert(t, !strings.Contains(err.Error(), "synthetic-lfs-cookie"))
-	assert.Assert(t, cmp.Contains(err.Error(), "public lfs tail"))
+	assert.Assert(t, !strings.Contains(err.Error(), "public lfs tail"))
 	assert.Assert(t, cmp.Contains(err.Error(), "exit status 23"))
 	var commandErr *CommandError
 	assert.Assert(t, errors.As(err, &commandErr))
@@ -107,15 +107,16 @@ func TestLFSFailureKeepsRunnerStderrThatTheErrorDoesNotCarry(t *testing.T) {
 
 func TestLFSFailureStartsStderrJSONOnItsOwnLine(t *testing.T) {
 	const stderr = "{\"Cookie\": \"synthetic-lfs-boundary-cookie\"}\npublic lfs tail\n"
-	for _, stdout := range []string{"progress 50%", "progress 50%\n"} {
+	const progress = "Downloading LFS objects: 50%"
+	for _, stdout := range []string{progress, progress + "\n"} {
 		err := lfsFailure(
 			RunResult{Stdout: []byte(stdout), Stderr: []byte(stderr)},
 			errors.New("exit status 2"),
 			nil,
 		)
 		assert.Assert(t, !strings.Contains(err.Error(), "synthetic-lfs-boundary-cookie"))
-		assert.Assert(t, cmp.Contains(err.Error(), "public lfs tail"))
-		assert.Assert(t, cmp.Contains(err.Error(), "progress 50%"))
+		assert.Assert(t, !strings.Contains(err.Error(), "public lfs tail"))
+		assert.Assert(t, cmp.Contains(err.Error(), progress))
 	}
 }
 

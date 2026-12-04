@@ -17,7 +17,7 @@ func RecordWithEnvironment(environment []string, value string) string {
 	return Record(redact.New(redact.Options{Environment: environment}), value)
 }
 
-func Record(redactor *redact.Redactor, value string) string {
+func mainRecord(redactor *redact.Redactor, value string) string {
 	if redactor == nil {
 		return value
 	}

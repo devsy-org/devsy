@@ -23,7 +23,8 @@ const (
 	waitDelay = 5 * time.Second
 	redacted  = "[REDACTED]"
 	// minSecretLen avoids redacting trivially short values everywhere.
-	minSecretLen = 6
+	minSecretLen          = 6
+	maxRegisteredPEMBytes = 64 << 10
 )
 
 type ExecRunner struct{}
@@ -154,16 +155,14 @@ func LookupEnv(env []string, name string, foldCase bool) (string, bool) {
 
 var diagnosticRedactor = redact.New(redact.Options{Mask: redacted})
 
+var privateKeyPattern = regexp.MustCompile(
+	`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`,
+)
+
 var redactions = []struct {
 	re   *regexp.Regexp
 	with string
 }{
-	{
-		regexp.MustCompile(
-			`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`,
-		),
-		"-----BEGIN PRIVATE KEY----- " + redacted + " -----END PRIVATE KEY-----",
-	},
 	{
 		regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b`),
 		redacted,
@@ -192,13 +191,33 @@ var redactions = []struct {
 // redact scrubs known secret shapes plus any exact secret values from s. It is
 // a bounded best-effort sanitizer for child output, never a security boundary.
 func Redact(s string, secrets ...string) string {
-	for _, secret := range secrets {
-		if len(secret) >= minSecretLen {
-			s = strings.ReplaceAll(s, secret, redacted)
-		}
+	redactor := runenvRedactor(s, secrets)
+	if redactor == nil {
+		return redacted
 	}
+	s = recordmask.OriginalReportText(redactor, s)
 	for _, r := range redactions {
 		s = r.re.ReplaceAllString(s, r.with)
 	}
-	return recordmask.ReportText(diagnosticRedactor, s)
+	return s
+}
+
+func runenvRedactor(source string, secrets []string) *redact.Redactor {
+	values := privateKeyPattern.FindAllString(source, -1)
+	remaining := maxRegisteredPEMBytes
+	for _, value := range values {
+		if len(value) > remaining {
+			return nil
+		}
+		remaining -= len(value)
+	}
+	for _, secret := range secrets {
+		if len(secret) >= minSecretLen {
+			values = append(values, secret)
+		}
+	}
+	if len(values) == 0 {
+		return diagnosticRedactor
+	}
+	return redact.New(redact.Options{Mask: redacted, Values: values})
 }

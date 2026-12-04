@@ -26,7 +26,7 @@ require (
 	github.com/devsy-org/apiserver v1.5.4
 	github.com/devsy-org/devsy-runtime-sdk v1.6.0
 	github.com/devsy-org/devsy-signals v0.1.0-rc.2
-	github.com/devsy-org/devsy/logging v0.0.0-20261122052847-badb828ea923
+	github.com/devsy-org/devsy/logging v0.0.0-20261204022749-20edae8b9482
 	github.com/devsy-org/ssh v1.2.10
 	github.com/distribution/reference v0.6.0
 	github.com/docker/cli v29.8.2+incompatible
