@@ -26,13 +26,19 @@ type priorFieldFrame struct {
 }
 
 type fieldScan struct {
-	text, mask string
-	folded     bool
-	emit       func(int, int, byte)
+	text, mask    string
+	folded        bool
+	completeFolds bool
+	emit          func(int, int, byte)
 }
 
 func (r *Redactor) scanFieldSpans(text string, emit func(int, int, byte)) authorizationFold {
 	scan := fieldScan{text: text, mask: r.Mask(), folded: r != nil && r.foldedHeaders, emit: emit}
+	return scan.scan()
+}
+
+func (s fieldScan) scan() authorizationFold {
+	text := s.text
 	expanded := fieldFrame{schemeLabel: -1}
 	exact := fieldFrame{schemeLabel: -1}
 	prior := priorFieldFrame{frame: fieldFrame{schemeLabel: -1}, outerStart: -1}
@@ -45,30 +51,30 @@ func (r *Redactor) scanFieldSpans(text string, emit func(int, int, byte)) author
 		from = at + 1
 		var shadow fieldSpan
 		if at < expanded.closedEnd {
-			shadow = scan.framePrior(&prior, expanded.closedStart, at)
+			shadow = s.framePrior(&prior, expanded.closedStart, at)
 		}
 		label := credentialBefore(text, at)
 		end := shadow.end
 		if max(label.start, label.exact) >= 0 {
-			span := scan.span(label, skipFieldSpace(text, from))
-			expandedStart := scan.frame(&expanded, span, false)
+			span := s.span(label, skipFieldSpace(text, from))
+			expandedStart := s.frame(&expanded, span, false)
 			span.label = label.exact
-			exactStart := scan.frame(&exact, span, true)
-			scan.emitUnion(expandedStart, exactStart)
+			exactStart := s.frame(&exact, span, true)
+			s.emitUnion(expandedStart, exactStart)
 			end = max(end, expandedStart.end, exactStart.end)
 		}
 		if shadow.end > shadow.start {
-			scan.emitSpan(shadow)
+			s.emitSpan(shadow)
 		}
-		from = scan.resume(from, end)
+		from = s.resume(from, end)
 	}
-	if emit != nil {
+	if s.emit != nil {
 		return noAuthorizationFold
 	}
 	return max(
-		expanded.foldAtEnd(text, scan.mask, false),
-		exact.foldAtEnd(text, scan.mask, true),
-		prior.frame.foldAtEnd(text, scan.mask, false),
+		expanded.foldAtEnd(text, s.mask, false),
+		exact.foldAtEnd(text, s.mask, true),
+		prior.frame.foldAtEnd(text, s.mask, false),
 	)
 }
 
@@ -201,7 +207,11 @@ func (s fieldScan) frameValue(state *fieldFrame, span *fieldSpan) bool {
 	}
 	span.end = s.bareSpanEnd(span.start)
 	state.headerEnd = span.end
-	return true
+	return !s.completeFolds || !s.maskedLine(s.text[span.start:span.end])
+}
+
+func (s fieldScan) maskedLine(value string) bool {
+	return strings.Trim(value, " \t") == strings.Trim(s.mask, " \t")
 }
 
 func (s fieldScan) bareSpanEnd(start int) int {
@@ -223,8 +233,9 @@ func (s fieldScan) bareSchemeEnd(start, end int) int {
 	if strings.HasPrefix(s.text[end:], "\r\n") {
 		next++
 	}
+	value := s.text[start:end]
 	if authorizationSchemeStart.MatchString(s.text[next:]) &&
-		bareValueMayContinue(s.text[start:end], s.mask) {
+		(s.completeFolds && s.maskedLine(value) || bareValueMayContinue(value, s.mask)) {
 		return lineEnd(s.text, next)
 	}
 	return end
@@ -239,15 +250,27 @@ func (s fieldScan) frameMember(state *fieldFrame, span *fieldSpan) bool {
 	if s.emit == nil && coveredFold(s.text, span) == foldScheme {
 		state.schemeLabel = span.label
 	}
+	mode := s.memberMode()
 	if span.label < state.member.end {
-		if !s.folded || state.member.reach(s.text, s.mask, span) <= state.member.end {
+		if !s.folded || state.member.reach(s.text, s.mask, span, mode) <= state.member.end {
 			return false
 		}
-	} else if !memberToMask(s.text, s.mask, span, s.folded) {
+	} else if !memberToMask(s.text, s.mask, span, mode) {
 		return false
 	}
 	state.setMember(span, framedEnd)
 	return true
+}
+
+func (s fieldScan) memberMode() fieldMaskMode {
+	switch {
+	case s.completeFolds:
+		return maskCompleteFold
+	case s.folded:
+		return maskFoldedField
+	default:
+		return maskPlainField
+	}
 }
 
 func (f *fieldFrame) setMember(span *fieldSpan, framedEnd int) {

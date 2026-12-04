@@ -272,7 +272,7 @@ func (c *coveredRun) set(end int) {
 }
 
 // reach returns how far a member that starts inside the run extends it.
-func (c *coveredRun) reach(value, mask string, match *fieldSpan) int {
+func (c *coveredRun) reach(value, mask string, match *fieldSpan, mode fieldMaskMode) int {
 	if c.lineStart == -2 {
 		c.lineStart = strings.LastIndexAny(value[:c.end], "\r\n")
 	}
@@ -283,7 +283,7 @@ func (c *coveredRun) reach(value, mask string, match *fieldSpan) int {
 	if kind == foldNone || c.tried[kind] {
 		return c.end
 	}
-	if !memberToMask(value, mask, match, true) {
+	if !memberToMask(value, mask, match, mode) {
 		return c.end
 	}
 	c.tried[kind] = true
@@ -331,59 +331,66 @@ func emptyEscapedAt(value string, start, nameWidth int) bool {
 	return atLineEnd(value, skipFieldSpace(value, start+end))
 }
 
-// memberToMask sets the end of a member match, folding it in diagnostics when
-// its value is not a closed string, and reports false for a value that is
-// already the mask.
-func memberToMask(value, mask string, match *fieldSpan, folded bool) bool {
+type fieldMaskMode uint8
+
+const (
+	maskPlainField fieldMaskMode = iota
+	maskFoldedField
+	maskCompleteFold
+)
+
+// memberToMask frames a member and reports whether it needs masking. Complete
+// fold mode checks the continuation even if the first line is already masked.
+func memberToMask(value, mask string, match *fieldSpan, mode fieldMaskMode) bool {
 	kind := foldNone
-	if folded {
+	if mode != maskPlainField {
 		kind = coveredFold(value, match)
 	}
-	if !memberValueEnd(value, mask, match, folded) {
-		return false
+	needsMask := memberValueEnd(value, mask, match, mode)
+	if kind == foldNone || (!needsMask && mode != maskCompleteFold) {
+		return needsMask
 	}
-	if kind != foldNone {
-		foldMember(value, match, kind)
-	}
-	return true
+	return foldMember(value, match, kind) || needsMask
 }
 
 // memberValueEnd sets the end of a member match and reports false when its
 // value is already the mask.
-func memberValueEnd(value, mask string, match *fieldSpan, folded bool) bool {
+func memberValueEnd(value, mask string, match *fieldSpan, mode fieldMaskMode) bool {
 	if match.end > match.start {
 		match.end = memberEnd(value, match.end)
 		return !maskedQuoted(value[match.start:match.end], mask)
 	}
-	if maskedBare(value[match.start:], mask) {
+	masked := maskedBare(value[match.start:], mask)
+	if masked && mode != maskCompleteFold {
 		return false
 	}
 	match.end = lineEnd(value, match.start)
 	width := 2
-	if folded {
+	if mode != maskPlainField {
 		width = match.quoteWidth
 	}
 	if end := emptyEscapedEnd(value[match.start:match.end], width); end != 0 &&
 		skipFieldSpace(value, match.start+end) == match.end {
 		match.end = match.start + end
 	}
-	return true
+	return !masked
 }
 
 // foldMember extends a member whose value is empty or not closed, such as a
 // bare or truncated one, over the indented lines that follow it. An empty
 // member, or one whose quoted value is still open, also takes a Basic or
 // Bearer line, as an empty header does.
-func foldMember(value string, match *fieldSpan, kind foldKind) {
+func foldMember(value string, match *fieldSpan, kind foldKind) bool {
 	end := skipFieldSpace(value, match.end)
 	if !atLineEnd(value, end) {
-		return
+		return false
 	}
 	tail := indentedFoldTail
 	if kind == foldScheme {
 		tail = memberFoldTail
 	}
 	match.end = end + tail.FindStringIndex(value[end:])[1]
+	return match.end > end
 }
 
 // maskedQuoted reports a quoted value, in either quote style, that holds only
@@ -473,19 +480,9 @@ func (w *textWriter) maskRange(start, end int, quote byte) {
 			w.result.Grow(len(w.text) - (end - start) + 2*len(w.mask))
 		}
 		w.result.WriteString(w.text[w.covered:start])
-		w.writeMask(quote)
+		writeFieldMask(&w.result, w.mask, quote)
 	}
 	w.covered = max(w.covered, end)
-}
-
-func (w *textWriter) writeMask(quote byte) {
-	if quote != 0 {
-		w.result.WriteByte(quote)
-	}
-	w.result.WriteString(w.mask)
-	if quote != 0 {
-		w.result.WriteByte(quote)
-	}
 }
 
 func (r *Redactor) redactText(value string) string {
@@ -504,6 +501,16 @@ func (r *Redactor) redactText(value string) string {
 		return r.Mask()
 	}
 	return value
+}
+
+func writeFieldMask(output *strings.Builder, mask string, quote byte) {
+	if quote != 0 {
+		output.WriteByte(quote)
+	}
+	output.WriteString(mask)
+	if quote != 0 {
+		output.WriteByte(quote)
+	}
 }
 
 func (r *Redactor) textURLs(value string) textMatches {
