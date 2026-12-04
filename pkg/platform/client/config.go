@@ -45,9 +45,7 @@ type VirtualClusterCertificatesEntry struct {
 // NewConfig creates a new config.
 func NewConfig() *Config {
 	return &Config{
-		TypeMeta: metav1.TypeMeta{
-			Kind:       "Config",
-			APIVersion: "storage.devsy.sh/v1",
-		},
+		Kind:       "Config",
+		APIVersion: "storage.devsy.sh/v1",
 	}
 }
