@@ -115,14 +115,13 @@ type Engine struct {
 	runOwners     map[string]bool
 	startups      map[string]context.CancelFunc
 	startupDone   chan struct{}
-	// Retain verified state so cleanup can run if the store becomes unreadable.
-	pendingTTL   map[string]session.State
-	sweeping     *sweepAttempt
-	sweepRetries map[string]time.Time
-	spawnSpec    func(session.Session) provider.Spec
-	spawnTimeout time.Duration
-	idleTimeout  time.Duration
-	ttl          time.Duration
+	expiries      map[string]sessionExpiry
+	sweeping      *sweepAttempt
+	sweepRetries  map[string]time.Time
+	spawnSpec     func(session.Session) provider.Spec
+	spawnTimeout  time.Duration
+	idleTimeout   time.Duration
+	ttl           time.Duration
 }
 
 // New checks cfg and returns an Engine.
@@ -142,7 +141,7 @@ func New(cfg Config) (*Engine, error) {
 		openChannels:  make(map[string]SessionChannel),
 		runOwners:     make(map[string]bool),
 		startups:      make(map[string]context.CancelFunc),
-		pendingTTL:    make(map[string]session.State),
+		expiries:      make(map[string]sessionExpiry),
 		sweepRetries:  make(map[string]time.Time),
 		stopRequested: cfg.Stopping,
 		spawnTimeout:  cfg.SpawnTimeout,

@@ -241,6 +241,7 @@ func (e *Engine) startRunLocked(
 		return e.endUnpromotedRun(ctx, start, err)
 	}
 	start.admission.Session = cur
+	e.trackExpiry(cur, session.EndResult{}, false)
 	observe.state(cur)
 	ch, err := e.channels.Open(cur)
 	if err != nil {
@@ -388,14 +389,14 @@ func (e *Engine) endSession(
 ) (session.Session, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.rememberTTL(cur, EndReason(result.Reason))
+	e.trackExpiry(cur, result, errors.Is(context.Cause(ctx), errSessionTTL))
 	return e.endRunLocked(ctx, cur.ID, result, observe)
 }
 
 func (e *Engine) endRunLocked(
 	ctx context.Context, id string, result session.EndResult, observe RunObserver,
 ) (session.Session, error) {
-	if e.isStopping() && EndReason(result.Reason) != EndTTL {
+	if e.isStopping() && !e.expiries[id].due(e.now()) && EndReason(result.Reason) != EndTTL {
 		return session.Session{}, e.recordEndWhileStopping(id, result)
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)

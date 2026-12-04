@@ -28,12 +28,12 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 	}
 	sessions, err := e.store.List()
 	if err != nil {
-		return err
+		return errors.Join(err, e.retryExpired(ctx, nil, e.tryRemoveResources))
 	}
 	var endErr error
-	for len(sessions) > 0 {
+	for {
 		waiting, err := e.shutdownSessions(ctx, sessions, retryDelay)
-		endErr = errors.Join(endErr, err)
+		endErr = errors.Join(endErr, err, e.retryExpired(ctx, nil, e.tryRemoveResources))
 		if len(waiting) == 0 {
 			break
 		}
@@ -59,7 +59,7 @@ func (e *Engine) shutdownSessions(
 		}
 		cur, err := e.recordShutdown(s)
 		switch {
-		case e.endErrorNeedsCleanup(s.ID, err):
+		case errors.Is(err, ErrAuditFailed):
 			failedEnds = append(failedEnds, s.ID)
 		case cur.ID != "":
 			pending = append(pending, cur)

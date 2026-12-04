@@ -131,13 +131,11 @@ func (e *Engine) attemptReclaimWith(
 	if err := ctx.Err(); err != nil {
 		return cur, nil, err
 	}
+	e.trackExpiry(cur, session.EndResult{}, false)
+	e.latchExpiry(cur.ID)
 	counted, err := e.store.CountReclaimAttempt(cur.ID)
 	if err != nil {
-		if e.ttlExpired(cur) {
-			e.rememberTTL(cur, EndTTL)
-			err = errors.Join(err, reclaimWithoutBookkeeping(ctx, cur.ID, remove))
-		}
-		return session.Session{}, nil, err
+		return session.Session{}, nil, errors.Join(err, e.reclaimExpired(ctx, cur.ID, remove))
 	}
 	cur = counted
 	out, removeErr := remove(ctx, cur.ID)
@@ -193,6 +191,7 @@ func (e *Engine) removeProviderResources(ctx context.Context, id string) outcome
 
 func (e *Engine) closeReclaimed(id string, out outcome) outcome {
 	if out.result == resultDeleted {
+		e.confirmExpiryRemoval(id)
 		out.closeErr = e.closeChannel(id)
 	}
 	return out
@@ -247,7 +246,7 @@ func (e *Engine) advance(
 	case out.result == resultDeleted:
 		next, err := e.store.Transition(cur.ID, cur.State, session.StateDeleted, cur.Reason)
 		if err == nil {
-			delete(e.pendingTTL, cur.ID)
+			delete(e.expiries, cur.ID)
 		}
 		return next, err
 	case orphaned && cur.State == session.StateReclaiming:

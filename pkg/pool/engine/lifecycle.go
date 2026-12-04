@@ -13,7 +13,7 @@ var errSessionTTL = errors.New("pool session TTL expired")
 func (e *Engine) runContext(
 	ctx context.Context, cur session.Session,
 ) (context.Context, context.CancelFunc) {
-	if e.pendingTTL[cur.ID] != "" {
+	if e.expiries[cur.ID].expired {
 		return context.WithTimeoutCause(ctx, 0, errSessionTTL)
 	}
 	if e.ttl <= 0 {
@@ -26,11 +26,8 @@ func (e *Engine) sweepDeadline(cur session.Session, now time.Time) (EndReason, t
 	if !endable(cur.State) {
 		return "", time.Time{}
 	}
-	if cur.EndReason != "" {
-		return EndReason(cur.EndReason), time.Time{}
-	}
-	if e.pendingTTL[cur.ID] != "" {
-		return EndTTL, time.Time{}
+	if reason := e.recordedSweepReason(cur); reason != "" {
+		return reason, time.Time{}
 	}
 	reason, deadline := e.lifecycleDeadline(cur)
 	if !deadline.IsZero() && !deadline.After(now) {
@@ -45,6 +42,16 @@ func (e *Engine) sweepDeadline(cur session.Session, now time.Time) (EndReason, t
 		}
 	}
 	return EndInterrupted, time.Time{}
+}
+
+func (e *Engine) recordedSweepReason(cur session.Session) EndReason {
+	if cur.EndReason != "" {
+		return EndReason(cur.EndReason)
+	}
+	if e.expiries[cur.ID].expired {
+		return EndTTL
+	}
+	return ""
 }
 
 func (e *Engine) lifecycleDeadline(cur session.Session) (EndReason, time.Time) {
@@ -64,27 +71,12 @@ func (e *Engine) lifecycleDeadline(cur session.Session) (EndReason, time.Time) {
 func (e *Engine) cleanupEndError(
 	ctx context.Context, id string, err error, remove resourceRemover,
 ) error {
-	if e.endErrorNeedsCleanup(id, err) {
+	switch {
+	case errors.Is(err, ErrForeignPool), errors.Is(err, ErrNotEndable):
+		return err
+	case errors.Is(err, ErrAuditFailed):
 		return errors.Join(err, reclaimWithoutBookkeeping(ctx, id, remove))
+	default:
+		return errors.Join(err, e.reclaimExpired(ctx, id, remove))
 	}
-	return err
-}
-
-func (e *Engine) endErrorNeedsCleanup(id string, err error) bool {
-	if err == nil || errors.Is(err, ErrForeignPool) || errors.Is(err, ErrNotEndable) {
-		return false
-	}
-	state := e.pendingTTL[id]
-	return errors.Is(err, ErrAuditFailed) || (state != "" && state != session.StateQueued)
-}
-
-func (e *Engine) rememberTTL(cur session.Session, reason EndReason) {
-	if reason == EndTTL && cur.Pool == e.pool && cur.ID != "" {
-		e.pendingTTL[cur.ID] = cur.State
-	}
-}
-
-func (e *Engine) ttlExpired(cur session.Session) bool {
-	return e.pendingTTL[cur.ID] != "" || EndReason(cur.EndReason) == EndTTL ||
-		(e.ttl > 0 && !cur.Created.Add(e.ttl).After(e.now()))
 }

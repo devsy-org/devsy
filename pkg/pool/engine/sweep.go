@@ -20,20 +20,33 @@ const sweepErrorDelay = 5 * time.Second
 // recorded end intent and skips live owners, whose run context enforces TTL.
 // A queued end moves to reclaiming for the next pass. Other ended sessions
 // get one reclaim attempt when due. Sweep returns the earliest expiry or
-// retry time, or zero if none waits. A local failure backs off the session.
+// retry time, or zero if none waits. Store failures back off bookkeeping,
+// while verified expired workspaces remain eligible for provider cleanup.
 func (e *Engine) Sweep(ctx context.Context) (next time.Time, err error) {
+	attempted := make(map[string]bool)
+	defer func() {
+		err = errors.Join(err, e.retrySweepExpiries(ctx, attempted))
+	}()
 	defer recoverRunPanic(&err)
 	sessions, err := e.store.List()
 	if err != nil {
 		return time.Time{}, err
 	}
 	e.expireSweepRetries()
+	remove := func(ctx context.Context, id string) (outcome, error) {
+		attempted[id] = true
+		return e.sweepRemoveResources(ctx, id)
+	}
 	var failures []error
 	for _, s := range sessions {
 		if ctx.Err() != nil {
 			break
 		}
-		wake, err := e.sweepSession(ctx, s)
+		if s.State == session.StateDeleted {
+			e.forgetDeletedExpiry(s)
+			continue
+		}
+		wake, err := e.sweepSession(ctx, s, remove)
 		next = earliest(next, wake)
 		if err != nil {
 			failures = append(failures, err)
@@ -51,7 +64,9 @@ func (e *Engine) expireSweepRetries() {
 	})
 }
 
-func (e *Engine) sweepSession(ctx context.Context, s session.Session) (time.Time, error) {
+func (e *Engine) sweepSession(
+	ctx context.Context, s session.Session, remove resourceRemover,
+) (time.Time, error) {
 	if !reclaimPending(s.State) && !endable(s.State) {
 		return time.Time{}, nil
 	}
@@ -63,7 +78,7 @@ func (e *Engine) sweepSession(ctx context.Context, s session.Session) (time.Time
 	if retry := e.sweepRetries[s.ID]; retry.After(e.now()) {
 		return retry, nil
 	}
-	cur, wake, err := e.sweepLocked(ctx, s.ID)
+	cur, wake, err := e.sweepLocked(ctx, s.ID, remove)
 	retry, err := e.sweepResult(ctx, s.ID, cur, err)
 	return earliest(wake, retry), err
 }
@@ -87,44 +102,54 @@ func (e *Engine) sweepResult(
 }
 
 func (e *Engine) sweepLocked(
-	ctx context.Context, id string,
+	ctx context.Context, id string, remove resourceRemover,
 ) (_ session.Session, _ time.Time, err error) {
 	defer recoverRunPanic(&err)
 	cleanup, cancel := context.WithTimeout(ctx, cleanupTimeout)
 	defer cancel()
 	cur, err := e.load(id)
 	if err != nil {
-		err = e.cleanupEndError(cleanup, id, err, e.sweepRemoveResources)
 		return session.Session{}, time.Time{}, err
 	}
+	e.trackExpiry(cur, session.EndResult{}, false)
 	if reclaimPending(cur.State) {
-		reclaimed, err := e.reclaimDue(cleanup, cur, e.sweepRemoveResources)
+		reclaimed, err := e.reclaimDue(cleanup, cur, remove)
 		return reclaimed, time.Time{}, err
 	}
 	reason, wake := e.sweepDeadline(cur, e.now())
 	if reason == "" {
 		return session.Session{}, wake, nil
 	}
-	ended, err := e.sweepEnd(cleanup, cur, reason)
+	ended, err := e.sweepEnd(cleanup, cur, reason, remove)
 	return ended, time.Time{}, err
 }
 
 func (e *Engine) sweepEnd(
-	ctx context.Context, cur session.Session, reason EndReason,
+	ctx context.Context, cur session.Session, reason EndReason, remove resourceRemover,
 ) (session.Session, error) {
 	result := session.EndResult{
 		Reason:   string(reason),
 		ExitCode: cur.ExitCode,
 	}
-	e.rememberTTL(cur, reason)
+	e.trackExpiry(cur, result, reason == EndTTL)
 	ended, err := e.commitRunEnd(cur.ID, result)
 	if cur.State == session.StateQueued {
 		return ended, err
 	}
 	if err != nil {
-		return ended, e.cleanupEndError(ctx, cur.ID, err, e.sweepRemoveResources)
+		return ended, e.cleanupEndError(ctx, cur.ID, err, remove)
 	}
-	return e.reclaimOnce(ctx, ended, e.sweepRemoveResources)
+	return e.reclaimOnce(ctx, ended, remove)
+}
+
+func (e *Engine) retrySweepExpiries(ctx context.Context, attempted map[string]bool) (err error) {
+	defer recoverRunPanic(&err)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.isStopping() || e.sweeping != nil {
+		return nil
+	}
+	return e.retryExpired(ctx, attempted, e.sweepRemoveResources)
 }
 
 func (e *Engine) sweeps(id string) bool {

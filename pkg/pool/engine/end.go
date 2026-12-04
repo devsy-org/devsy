@@ -92,11 +92,7 @@ func (e *Engine) endResultLocked(
 	if err != nil {
 		return session.Session{}, err
 	}
-	next, err := e.store.Transition(id, cur.State, to, string(reason))
-	if err == nil {
-		delete(e.pendingTTL, id)
-	}
-	return next, err
+	return e.store.Transition(id, cur.State, to, string(reason))
 }
 
 // recordEnd writes session.end for a live session. A failed session already
@@ -107,13 +103,13 @@ func (e *Engine) recordEnd(cur session.Session, result session.EndResult) (EndRe
 	}
 	if cur.EndReason != "" {
 		result.Reason = cur.EndReason
-	} else if e.pendingTTL[cur.ID] != "" {
-		result = session.EndResult{Reason: string(EndTTL)}
+	} else if saved := e.expiries[cur.ID].outcome; saved.Reason != "" {
+		result = saved
 	}
 	if !EndReason(result.Reason).valid() {
 		return "", ErrInvalidEndReason
 	}
-	e.rememberTTL(cur, EndReason(result.Reason))
+	e.trackExpiry(cur, result, EndReason(result.Reason) == EndTTL)
 	recorded, err := e.store.RecordEndResult(cur.ID, result)
 	if err != nil {
 		return "", err

@@ -17,6 +17,10 @@ const (
 	writeEndSynced = "reclaiming sync"
 	writeAttempt   = "attempt count"
 	writeThenRead  = "end write and reload"
+	writeDeleted   = "deleted state"
+	readSession    = "session reload"
+	listSessions   = "session listing"
+	readAndList    = "session reload and listing"
 )
 
 type ttlWriteStore struct {
@@ -26,10 +30,20 @@ type ttlWriteStore struct {
 }
 
 func (s *ttlWriteStore) Load(id string) (session.Session, error) {
+	if s.blocked == readSession || s.blocked == readAndList {
+		return session.Session{}, errBoom
+	}
 	if s.blocked == writeThenRead && s.writeTried {
 		return session.Session{}, errBoom
 	}
 	return s.Store.Load(id)
+}
+
+func (s *ttlWriteStore) List() ([]session.Session, error) {
+	if s.blocked == listSessions || s.blocked == readAndList {
+		return nil, errBoom
+	}
+	return s.Store.List()
 }
 
 func (s *ttlWriteStore) RecordEndResult(
@@ -47,6 +61,9 @@ func (s *ttlWriteStore) Transition(
 	id string, from, to session.State, reason string,
 ) (session.Session, error) {
 	if s.blocked == writeEndState && to == session.StateReclaiming {
+		return session.Session{}, errBoom
+	}
+	if s.blocked == writeDeleted && to == session.StateDeleted {
 		return session.Session{}, errBoom
 	}
 	next, err := s.Store.Transition(id, from, to, reason)
