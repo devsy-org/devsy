@@ -12,7 +12,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -63,8 +62,8 @@ func TestRouterProbeClosesFailedResponseBeforeRetry(t *testing.T) {
 	domain := strings.TrimPrefix(server.URL, "https://")
 	cmd := &StartCmd{
 		KubeClient: fake.NewClientset(&corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: DevsyRouterDomainSecret, Namespace: "probe"},
-			Data:       map[string][]byte{"domain": []byte(domain)},
+			Name: DevsyRouterDomainSecret, Namespace: "probe",
+			Data: map[string][]byte{"domain": []byte(domain)},
 		}),
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -77,7 +76,7 @@ func TestRouterProbeClosesFailedResponseBeforeRetry(t *testing.T) {
 		defer close(done)
 		_, _ = cmd.pingDevsyRouter(
 			ctx,
-			&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "probe"}},
+			&corev1.Pod{Namespace: "probe"},
 		)
 	}()
 	select {
