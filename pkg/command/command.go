@@ -1,7 +1,6 @@
 package command
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -39,57 +38,41 @@ func WrapCombinedOutputError(output string, err error, environment []string) err
 		return nil
 	}
 	redactor := redact.New(redact.Options{Environment: environment})
+	captured := output
+	if strings.TrimSpace(output) == "" {
+		captured = ""
+	}
 	if len(output) > maxCommandDiagnosticBytes {
-		return wrapOmittedCombinedOutput(output, redactor, err)
+		return combinedError(captured, omittedCombinedDisplay(redactor, "", err), err)
 	}
-	rawCause := err.Error()
-	trimmed := strings.TrimSpace(output)
-	display, fits := maskedCombinedDisplay(redactor, trimmed, rawCause)
+	display, fits := maskedCombinedDisplay(redactor, output, err)
 	if !fits {
-		return wrapOmittedCombinedOutput(output, redactor, err)
+		prefix := completeOutputBeforeOmission(redactor, output)
+		return combinedError(captured, omittedCombinedDisplay(redactor, prefix, err), err)
 	}
-	if trimmed == "" && display == rawCause {
+	if captured == "" && display == err.Error() {
 		return err
 	}
-	if trimmed == "" {
-		output = ""
-	}
-	return combinedError(output, display, err)
+	return combinedError(captured, display, err)
 }
 
-func maskedCombinedDisplay(redactor *redact.Redactor, output, cause string) (string, bool) {
-	raw, fits := boundedDisplay(lineTerminated(output), cause)
-	if !fits {
-		return "", false
+func maskedCombinedDisplay(redactor *redact.Redactor, output string, err error) (string, bool) {
+	cause, status := commandCause(err)
+	if output == "" {
+		return maskedDisplay(redactor, status, cause)
 	}
-	display := diagnosticredact.Record(redactor, raw)
-	if output != "" {
-		formatted := formatCombinedSeparator(display, output, cause)
-		if len(formatted) > maxCommandDiagnosticBytes {
-			return "", false
-		}
-		if formatted != display {
-			display = diagnosticredact.Record(redactor, formatted)
+	if strings.TrimSpace(output) == "" {
+		if redactor.RedactRegistered(output) == output {
+			return maskedDisplay(redactor, status, cause)
 		}
 	}
-	return boundedDisplay(display)
+	if cause == "" {
+		return maskedDisplay(redactor, status, output)
+	}
+	return maskedDisplay(redactor, status, output, ": ", cause)
 }
 
-func formatCombinedSeparator(display, output, cause string) string {
-	if tail, ok := strings.CutPrefix(display, output+"\n"); ok {
-		return output + ": " + tail
-	}
-	if head, ok := strings.CutSuffix(display, "\n"+cause); ok {
-		return head + ": " + cause
-	}
-	return display
-}
-
-func wrapOmittedCombinedOutput(output string, redactor *redact.Redactor, err error) *Error {
-	var prefix string
-	if len(output) <= maxCommandDiagnosticBytes {
-		prefix = completeOutputBeforeOmission(redactor, output)
-	}
+func omittedCombinedDisplay(redactor *redact.Redactor, prefix string, err error) string {
 	cause := causeAfterOmission(redactor, err)
 	display, fits := boundedDisplay(
 		lineTerminated(prefix), omittedCommandDiagnostic, ": ", cause,
@@ -97,7 +80,7 @@ func wrapOmittedCombinedOutput(output string, redactor *redact.Redactor, err err
 	if !fits {
 		display, _ = boundedDisplay(omittedCommandDiagnostic, ": ", cause)
 	}
-	return combinedError(output, display, err)
+	return display
 }
 
 func combinedError(output, display string, err error) *Error {
@@ -188,61 +171,60 @@ func (e *Error) display(redactor *redact.Redactor, stderr commandStderr) string 
 	if stderr.omitted {
 		return displayOmittedCommand(redactor, e.stdout, e.err)
 	}
-	rawCause := e.err.Error()
-	if len(rawCause) > maxCommandDiagnosticBytes {
-		return displayOmittedCommand(redactor, e.stdout, e.err)
-	}
-	if display, fits := maskedCommandDisplay(
-		redactor,
-		string(e.stdout),
-		stderr.text,
-		rawCause,
-	); fits {
+	cause, status := commandCause(e.err)
+	parts := commandDisplayParts(string(e.stdout), stderr.text, cause)
+	if display, fits := maskedDisplay(redactor, status, parts...); fits {
 		return display
 	}
 	return displayOmittedCommand(redactor, e.stdout, e.err)
 }
 
+func commandDisplayParts(stdout, stderr, cause string) []string {
+	if cause != "" {
+		return []string{lineTerminated(stdout), lineTerminated(stderr), cause}
+	}
+	if stderr != "" {
+		return []string{lineTerminated(stdout), stderr}
+	}
+	return []string{stdout}
+}
+
 func displayOmittedCommand(redactor *redact.Redactor, output []byte, err error) string {
 	cause := causeAfterOmission(redactor, err)
-	stdout := completeOutputBeforeOmission(redactor, string(output)+"\n")
-	display, fits := maskedCommandDisplay(redactor, stdout, omittedCommandDiagnostic, cause)
-	if fits {
+	stdout := completeOutputBeforeOmission(redactor, lineTerminated(string(output)))
+	if display, fits := boundedDisplay(
+		lineTerminated(stdout),
+		omittedCommandDiagnostic,
+		"\n",
+		cause,
+	); fits {
 		return display
 	}
-	display, _ = boundedDisplay(omittedCommandDiagnostic, "\n", cause)
+	display, _ := boundedDisplay(omittedCommandDiagnostic, "\n", cause)
 	return display
 }
 
 func completeOutputBeforeOmission(redactor *redact.Redactor, output string) string {
-	cutoff := omissionFramingCutoff(output)
-	// Do not flush: a pending registered-value prefix may continue in omitted output.
-	prefix := diagnosticredact.Stream(redactor).RedactChunk(output[:cutoff])
-	if cutoff == len(output) {
-		return diagnosticredact.Records(redactor, strings.TrimSuffix(prefix, "\n"))
+	safe := diagnosticredact.Stream(redactor).RedactChunk(output)
+	if safe == output {
+		return diagnosticredact.Record(redactor, strings.TrimSuffix(output, "\n"))
 	}
-	mask, _ := json.Marshal(redactor.Mask())
-	return diagnosticredact.Records(redactor, prefix) + string(mask)
+	// The stream may rewrite a line. Keep only original bytes before that line.
+	cut := commonPrefixLength(output, safe)
+	if opener := strings.IndexAny(output[:cut], "{[\\"); opener >= 0 {
+		cut = opener
+	}
+	line := strings.LastIndexAny(output[:cut], "\r\n") + 1
+	return diagnosticredact.Record(redactor, output[:line]) + redactor.Mask()
 }
 
-func omissionFramingCutoff(output string) int {
-	const streamLineLimit = 16 << 10
-	start, opener := 0, -1
-	for start < len(output) {
-		end := strings.IndexAny(output[start:], "\r\n") + start
-		if end < start {
-			end = len(output)
+func commonPrefixLength(raw, masked string) int {
+	for i := range min(len(raw), len(masked)) {
+		if raw[i] != masked[i] {
+			return i
 		}
-		if opener < 0 && strings.ContainsAny(output[start:end], "{[") {
-			opener = start
-		}
-		if end-start > streamLineLimit && opener >= 0 {
-			// Without the original framing, only the end of capture is a safe boundary.
-			return opener
-		}
-		start = end + 1
 	}
-	return len(output)
+	return min(len(raw), len(masked))
 }
 
 func causeAfterOmission(redactor *redact.Redactor, err error) string {
@@ -253,16 +235,27 @@ func causeAfterOmission(redactor *redact.Redactor, err error) string {
 	return "command failed: " + redactor.Mask()
 }
 
-func maskedCommandDisplay(redactor *redact.Redactor, stdout, stderr, cause string) (string, bool) {
-	output, fits := boundedDisplay(
-		lineTerminated(stdout),
-		lineTerminated(stderr),
-		cause,
-	)
+func commandCause(err error) (cause, status string) {
+	cause = err.Error()
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		status = exit.Error()
+		if cause == status {
+			cause = ""
+		}
+	}
+	return cause, status
+}
+
+func maskedDisplay(redactor *redact.Redactor, status string, parts ...string) (string, bool) {
+	output, fits := boundedDisplay(parts...)
 	if !fits {
 		return "", false
 	}
-	return boundedDisplay(diagnosticredact.Record(redactor, output))
+	masked := diagnosticredact.Record(redactor, output)
+	if status == "" || masked == "" {
+		return boundedDisplay(masked, status)
+	}
+	return boundedDisplay(lineTerminated(masked), status)
 }
 
 func boundedDisplay(parts ...string) (string, bool) {

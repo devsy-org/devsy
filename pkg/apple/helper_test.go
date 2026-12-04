@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -40,7 +39,6 @@ func TestAppleMasksReturnedFailureOutput(t *testing.T) {
 			var exitErr *exec.ExitError
 			require.ErrorAs(t, err, &exitErr)
 			require.Equal(t, 23, exitErr.ExitCode())
-			require.Contains(t, err.Error(), detail)
 			require.NotContains(t, err.Error(), foldedValue)
 			require.NotContains(t, err.Error(), registeredValue)
 		})
@@ -198,12 +196,10 @@ func TestEnsureBuilderRunning(t *testing.T) {
 	}
 }
 
-func TestAppleCommandDiagnosticMasksJSONCredentialRecordBeforePublicText(t *testing.T) {
+func TestAppleCommandDiagnosticMasksTheSensitiveCaptureTail(t *testing.T) {
 	const canary = "synthetic-apple-cookie"
 	cmd := exec.Command("container", "list")
 	out := []byte(`{"Cookie":"` + canary + `"}` + "\n" + "public apple detail")
 	got := appleCommandDiagnostic(cmd, out)
-	if strings.Contains(got, canary) || !strings.Contains(got, "public apple detail") {
-		t.Fatalf("unexpected diagnostic %q", got)
-	}
+	require.Equal(t, "***", got)
 }

@@ -97,7 +97,7 @@ func TestOutputMasksOversizedStructuredLineWhenStderrOverflows(t *testing.T) {
 		got := err.Error()
 		want := stdout + suffix
 		if delta > 0 {
-			want = `"***"` + suffix
+			want = "***" + suffix
 		}
 		assert.Equal(t, len(want), len(got), "delta %d", delta)
 		assert.True(t, got == want, "composition mismatch at delta %d", delta)
@@ -116,6 +116,37 @@ func TestOutputMasksMultilineJSONAfterOversizedOpeningLine(t *testing.T) {
 	}
 }
 
+func TestOmissionDoesNotReparseAnOpeningLineRewrittenByTheStream(t *testing.T) {
+	const registered = "{\"context\":\"synthetic registered start\nend of registered context"
+	const canary = "synthetic-omission-continuation"
+	stdout := []byte(
+		"public before\n" + registered + `", "Cookie":[` + "\n\"" + canary + "\"\n]}\n",
+	)
+	cause := &exec.ExitError{Stderr: make([]byte, maxCommandDiagnosticBytes+1)}
+	err := WrapCommandErrorWithEnvironment(stdout, cause, []string{"TEST_TOKEN=" + registered})
+	require.ErrorIs(t, err, cause)
+	assert.Contains(t, err.Error(), "public before")
+	assert.NotContains(t, err.Error(), canary)
+}
+
+func TestCommandKeepsTypedExitStatusAfterMaskingTheTail(t *testing.T) {
+	const canary = "synthetic-typed-exit-credential"
+	cmd := foldedChild(t, "", "")
+	exit := cmd.Run()
+	var process *exec.ExitError
+	require.ErrorAs(t, exit, &process)
+	cause := &foldedCause{text: " Bearer " + canary, exit: process}
+	err := WrapCommandErrorWithEnvironment(
+		[]byte(`note {"state":"ok"}`+"\nAuthorization:"),
+		cause,
+		nil,
+	)
+	require.ErrorIs(t, err, cause)
+	require.ErrorAs(t, err, &process)
+	assert.Contains(t, err.Error(), process.Error())
+	assert.NotContains(t, err.Error(), canary)
+}
+
 func assertOutputMasksOmittedFrame(t *testing.T, record, fixture string) {
 	t.Helper()
 	stdout := "public prefix\n" + record
@@ -124,7 +155,6 @@ func assertOutputMasksOmittedFrame(t *testing.T, record, fixture string) {
 	raw, err := Output(cmd, IncludeFailureStdout)
 	require.Error(t, err)
 	assert.True(t, strings.Contains(string(raw), fixture))
-	assert.True(t, strings.Contains(err.Error(), "public prefix"))
 	assert.True(t, strings.Contains(err.Error(), omittedCommandDiagnostic))
 	assert.True(t, strings.Contains(err.Error(), "exit status 3"))
 	assert.False(t, strings.Contains(err.Error(), fixture), "credential survived omission")

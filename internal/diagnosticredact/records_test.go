@@ -57,10 +57,10 @@ func TestRecordsMaskUnterminatedJSONRecordThroughItsEnd(t *testing.T) {
 func TestRecordsMaskOversizedStructuredRecordsWithoutExposingTheirTail(t *testing.T) {
 	const canary = "synthetic-oversized-cookie"
 	redactor := redact.FromEntries(nil)
-	head := "{\"details\":[\"" + strings.Repeat("x", maxStructuredRecordBytes) + `\"}]","next"],`
+	head := "{\"details\":[\"" + strings.Repeat("x", (64<<10)) + `\"}]","next"],`
 	input := "public head\n" + head + "\n" + `"Cookie":"` + canary + `"`
 	assert.Equal(t, "public head\n"+redactor.Mask(), Records(redactor, input))
-	assert.Equal(t, "public head\n"+redactor.Mask()+"\r\npublic tail",
+	assert.Equal(t, "public head\n"+redactor.Mask(),
 		Records(redactor, input+"}\r\npublic tail"))
 }
 
@@ -70,9 +70,7 @@ func TestRecordsMaskStructuredArraysThatStartWithScalars(t *testing.T) {
 	input := "public head\n[1,\n{\"Cookie\":\"" + canary + "\"}]\npublic tail"
 	output := Records(redactor, input)
 	assert.NotContains(t, output, canary)
-	assert.Contains(t, output, "public head\n[1,")
-	assert.Contains(t, output, "\"Cookie\":\"***\"")
-	assert.Contains(t, output, "]\npublic tail")
+	assert.Equal(t, "public head\n"+redactor.Mask(), output)
 }
 
 func TestRecordsMaskObjectsThatStopDecodingAfterRegisteredNumbersAreMasked(t *testing.T) {
@@ -84,9 +82,7 @@ func TestRecordsMaskObjectsThatStopDecodingAfterRegisteredNumbersAreMasked(t *te
 			output := mask(redactor, input)
 			assert.NotContains(t, output, canary)
 			assert.NotContains(t, output, "123456789012")
-			assert.Equal(t,
-				strings.HasSuffix(input, "public tail"),
-				strings.HasSuffix(output, "\npublic tail"))
+			assert.NotContains(t, output, "\npublic tail")
 		}
 	}
 }
@@ -94,7 +90,7 @@ func TestRecordsMaskObjectsThatStopDecodingAfterRegisteredNumbersAreMasked(t *te
 func TestRecordsMaskUnclosedObjectsAfterRegisteredNumbersAreMasked(t *testing.T) {
 	const canary = "synthetic-unclosed-number-cookie"
 	redactor := redact.New(redact.Options{Values: []string{"123456789012"}})
-	deep := strings.Repeat("[", maxStructuredRecordDepth+10)
+	deep := strings.Repeat("[", 10_010)
 	for _, input := range []string{
 		"{\"id\": 123456789012,\n  \"Cookie\": \"" + canary + "\"\n",
 		"{\"id\": 123456789012, \"a\": [}\n  \"Cookie\": \"" + canary + "\"\n",
@@ -122,7 +118,9 @@ func TestRecordsMaskListsWhoseFirstElementIsARegisteredValue(t *testing.T) {
 		for _, mask := range []func(*redact.Redactor, string) string{Records, Record} {
 			output := mask(redactor, "[123456789012"+body+"\npublic tail")
 			assert.NotContains(t, output, canary, body)
-			assert.True(t, strings.HasSuffix(output, "\npublic tail"), body)
+			if strings.Contains(body, ":") {
+				assert.NotContains(t, output, "\npublic tail", body)
+			}
 			unclosed := "[123456789012" + strings.TrimSuffix(body, "\n]")
 			assert.NotContains(t, mask(redactor, unclosed), canary, body)
 		}
@@ -172,7 +170,7 @@ func TestRecordsMaskContainersWhoseFirstElementIsARegisteredValue(t *testing.T) 
 	}
 }
 
-func TestRecordsKeepPublicTailsAfterClosedContainersWithRegisteredFirstElements(t *testing.T) {
+func TestRecordsMaskPublicTailsAfterSensitiveClosedContainers(t *testing.T) {
 	const canary = "synthetic-closed-container-canary"
 	redactor := redact.New(redact.Options{Values: []string{"123456789012"}})
 	for _, eol := range []string{"\n", "\r\n"} {
@@ -182,7 +180,7 @@ func TestRecordsKeepPublicTailsAfterClosedContainersWithRegisteredFirstElements(
 			for _, mask := range []func(*redact.Redactor, string) string{Records, Record} {
 				output := mask(redactor, input)
 				assert.NotContains(t, output, canary, input)
-				assert.True(t, strings.HasSuffix(output, "public tail"), input)
+				assert.NotContains(t, output, "public tail", input)
 			}
 		}
 	}

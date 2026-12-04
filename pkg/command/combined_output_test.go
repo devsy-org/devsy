@@ -40,6 +40,29 @@ func TestCombinedOutputErrorMasksTheCauseWithoutOutput(t *testing.T) {
 	}
 }
 
+func TestCombinedOmissionMatchesOnlyTheRawCauseForWhitespaceOutput(t *testing.T) {
+	for _, input := range [][2]int{
+		{maxCommandDiagnosticBytes + 1, 8},
+		{3, maxCommandDiagnosticBytes + 1},
+	} {
+		cause := errors.New(strings.Repeat("x", input[1]))
+		err := WrapCombinedOutputError(strings.Repeat(" ", input[0]), cause, nil)
+		require.ErrorIs(t, err, cause)
+		assert.Contains(t, err.Error(), omittedCommandDiagnostic)
+		assert.True(t, MatchErrorOutput(err, func(value string) bool {
+			return value == cause.Error()
+		}))
+	}
+}
+
+func TestCombinedOutputMasksRegisteredWhitespaceBeforeFormatting(t *testing.T) {
+	const canary = "synthetic-whitespace-credential"
+	for _, value := range []string{"  " + canary, canary + "  ", "\n  " + canary + "\n"} {
+		err := WrapCombinedOutputError(value, errors.New("failed"), []string{"TEST_TOKEN=" + value})
+		assert.False(t, strings.Contains(err.Error(), canary))
+	}
+}
+
 func TestCombinedOutputErrorMasksAFoldedHeaderInTheCause(t *testing.T) {
 	const folded = "synthetic-folded-cause-value"
 	cause := errors.New("request failed\nAuthorization: Bearer\n " + folded)

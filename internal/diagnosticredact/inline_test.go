@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const registeredFixture = "synthetic-registered-value"
+
 func TestDiagnosticInlineRecords(t *testing.T) {
 	const fixture = "synthetic-field-fixture"
 	r := redact.FromEntries(nil)
@@ -17,7 +19,7 @@ func TestDiagnosticInlineRecords(t *testing.T) {
 		{
 			name:  "two records with a public separator",
 			input: `notice [{"detail":{"Cookie":"` + fixture + `"}}] then {"X-Api-Key":"` + fixture + `"} done`,
-			want:  `notice [{"detail":{"Cookie":"***"}}] then {"X-Api-Key":"***"} done`,
+			want:  "notice ***",
 		},
 		{
 			name:  "quoted text in a multiline document",
@@ -25,9 +27,9 @@ func TestDiagnosticInlineRecords(t *testing.T) {
 			want:  "notice {\r\n" + `  "details":{"note":"a \"quoted\" word"}` + "\r\n} done\r\npublic",
 		},
 		{
-			name:  "numeric member retains closing delimiter",
+			name:  "numeric sensitive member",
 			input: `notice {"Cookie":42} done`,
-			want:  `notice {"Cookie":"***"} done`,
+			want:  "notice ***",
 		},
 		{
 			name:  "ordinary bracketed text beside a document",
@@ -37,7 +39,7 @@ func TestDiagnosticInlineRecords(t *testing.T) {
 		{
 			name:  "incomplete record before an ordinary line",
 			input: "notice {\"detail\":\r\npublic",
-			want:  "notice ***\r\npublic",
+			want:  "notice {\"detail\":\r\npublic",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -74,18 +76,18 @@ func assertDiagnosticForms(t *testing.T, r *redact.Redactor, name, newline strin
 	for _, apply := range []func(*redact.Redactor, string) string{Records, Record} {
 		assert.Equal(t, name+": ***"+newline+suffix, apply(r, header))
 		assert.Equal(t, `"`+name+`": ***`+newline+suffix, apply(r, quoted))
-		assert.Equal(t, `notice {"`+name+`":"***"} done`, apply(r, inline))
+		assert.Equal(t, "notice ***", apply(r, inline))
 	}
 }
 
 func TestDiagnosticContainerInsideFoldedHeaderValue(t *testing.T) {
 	r := redact.FromEntries(nil)
 	const value = "Cookie: {\"status\":\"fixture\"} text in the header\r\n\tfolded text\r\npublic tail"
-	assert.Equal(t, "Cookie: ***\r\npublic tail", Records(r, value))
+	assert.Equal(t, r.Mask(), Records(r, value))
 }
 
-func TestDiagnosticMalformedRecordsMaskMembersAndKeepPublicTail(t *testing.T) {
-	r := redact.New(redact.Options{Values: []string{"synthetic-registered-value"}})
+func TestDiagnosticMalformedRecordsMaskMembersThroughCaptureEnd(t *testing.T) {
+	r := redact.New(redact.Options{Values: []string{registeredFixture}})
 	const fixture = "synthetic-member-value"
 	const tail = "public diagnostic"
 	for _, parts := range cartesian(
@@ -100,7 +102,7 @@ func TestDiagnosticMalformedRecordsMaskMembersAndKeepPublicTail(t *testing.T) {
 		for _, apply := range []func(*redact.Redactor, string) string{Records, Record} {
 			output := apply(r, raw)
 			assert.NotContains(t, output, fixture)
-			assert.True(t, strings.HasSuffix(output, tail),
+			assert.False(t, strings.HasSuffix(output, tail),
 				"prefix %q, opener %q, closer %q", prefix, opener, closer)
 		}
 	}
@@ -108,19 +110,18 @@ func TestDiagnosticMalformedRecordsMaskMembersAndKeepPublicTail(t *testing.T) {
 
 func TestDiagnosticMalformedDepthPreservesFollowingRecord(t *testing.T) {
 	r := redact.FromEntries(nil)
-	depth := maxStructuredRecordDepth + 1
+	depth := 10_001
 	raw := "notice " + strings.Repeat("[", depth) + "0" + strings.Repeat("]", depth) + "\r\npublic"
 	for _, apply := range []func(*redact.Redactor, string) string{Records, Record} {
-		assert.Equal(t, "notice ***\r\npublic", apply(r, raw))
+		assert.Equal(t, raw, apply(r, raw))
 	}
 }
 
-func TestDiagnosticKeepsLineAfterRegisteredProse(t *testing.T) {
-	r := redact.New(redact.Options{Values: []string{"synthetic-registered-value"}})
+func TestDiagnosticRegisteredProseUsesMainFallback(t *testing.T) {
+	r := redact.New(redact.Options{Values: []string{registeredFixture}})
 	const input = "[worker-synthetic-registered-value: connecting\r\npublic tail"
-	const want = "[worker-***: connecting\r\npublic tail"
-	assert.Equal(t, want, Records(r, input))
-	assert.Equal(t, want, Record(r, input))
+	assert.Equal(t, mainRecords(r, input), Records(r, input))
+	assert.Equal(t, mainRecord(r, input), Record(r, input))
 }
 
 func TestDiagnosticRecordsKeepPublicURLAndHeaderBoundary(t *testing.T) {
@@ -145,70 +146,88 @@ func TestDiagnosticMasksBareMemberAfterClosedRecord(t *testing.T) {
 	}
 }
 
-func TestDiagnosticParseBudgetMasksTheRemainingInput(t *testing.T) {
-	r := redact.FromEntries(nil)
-	const segment = `{"status":"ready"} `
-	const tail = `{"Cookie":"synthetic-over-budget-value"} public diagnostic after budget`
-	count := maxStructuredParseBytes / minStructuredParseCharge
-	for _, apply := range []func(*redact.Redactor, string) string{Records, Record} {
-		assert.Equal(t, "notice "+segment+"public diagnostic",
-			apply(r, "notice "+segment+"public diagnostic"))
-		out := apply(r, "notice "+strings.Repeat(segment, count)+tail)
-		assert.True(t, strings.HasPrefix(out, "notice "+segment))
-		assert.True(t, strings.HasSuffix(out, r.Mask()))
-		assert.NotContains(t, out, "synthetic-over-budget-value")
-		assert.NotContains(t, out, "public diagnostic after budget")
-		assert.Less(t, strings.Count(out, segment), count)
-	}
-}
-
-// Each complete scalar can reach both shared sanitizers, at 8 passes each.
-const completeScalarCap = (2 << 20) / 16
-
-func TestTruncatedCandidateMasksRemainderWithAllowanceLeft(t *testing.T) {
-	r := redact.FromEntries(nil)
-	m := newRecordMasker(r, 0)
-	m.parse.remaining = 1025
-	value := "public prefix [1" + strings.Repeat("2", 600) + `, "synthetic-ambiguous-continuation"]`
-	got := m.maskRecords(value)
-	assert.Equal(t, "public prefix "+r.Mask(), got)
-}
-
-func TestRecordChargesRepeatedFinalJSONPasses(t *testing.T) {
-	r := redact.FromEntries(nil)
-	for _, delta := range []int{-1, 0, 1} {
-		value := strings.Repeat("7", completeScalarCap+delta)
-		want := value
-		if delta > 0 {
-			want = r.Mask()
-		}
-		got := Record(r, value)
-		assert.True(
-			t, got == want, "delta %d produced %d bytes, want %d", delta, len(got), len(want),
-		)
-	}
-	assert.Equal(t, r.Mask(), Record(r, strings.Repeat("7", (2<<20)+1)))
-}
-
-func BenchmarkRecordParseAllowance(b *testing.B) {
-	r := redact.New(redact.Options{Values: []string{"synthetic-nonmatching-value"}})
-	for _, tc := range []struct {
-		name string
-		size int
-	}{
-		{"Below", completeScalarCap - 1},
-		{"At", completeScalarCap},
-		{"Above", completeScalarCap + 1},
+func TestDiagnosticOpaqueTailUsesOriginalLabels(t *testing.T) {
+	const canary = "synthetic-opaque-tail-value"
+	for _, input := range []string{
+		`notice {"\u0043oOkIe": "` + canary + `"} public`,
+		`notice {\"X-Auth-Token\": \"` + canary + `\"} public`,
+		"notice {\n\"Cookie\"\r\n:\n" + canary + "\npublic",
+		"notice {\"Cookie\": [\nunsafe argument\n" + canary + "\npublic",
+		`notice {"` + strings.Repeat("x", labelProbeBytes) + `Token": "` + canary + `"}`,
 	} {
-		b.Run(tc.name, func(b *testing.B) {
-			value := strings.Repeat("7", tc.size)
-			b.ReportAllocs()
-			b.SetBytes(int64(tc.size))
-			for b.Loop() {
-				Record(r, value)
-			}
-		})
+		r := redact.New(redact.Options{Values: []string{"Cookie"}})
+		for _, mask := range []maskRecord{Record, Records} {
+			assert.Equal(t, "notice "+r.Mask(), mask(r, input))
+			assert.Equal(t, "public", mask(r, "public"))
+		}
 	}
+}
+
+func TestDiagnosticMasksAmbiguousLabelSeparators(t *testing.T) {
+	const canary = "synthetic-escaped-separator-cookie"
+	r := redact.FromEntries(nil)
+	for _, separator := range []string{
+		`\u0020:`, `\t:`, `\n:`, `\u0009:`, `\u003a`, `\\t:`, `\\u003d`, `\q:`, `!:`, `],:`,
+	} {
+		raw := `notice {"msg":"Cookie` + separator + ` ` + canary + `"} public`
+		assert.Equal(t, "notice "+r.Mask(), Record(r, raw), "separator %q", separator)
+		assert.Equal(t, "notice "+r.Mask(), Records(r, raw), "separator %q", separator)
+	}
+}
+
+func TestOpaqueTailDoesNotKeepOverlappingPrefix(t *testing.T) {
+	const canary = "synthetic-prefix-value"
+	for _, raw := range []string{
+		"Cookie: " + canary + ` {"status":"ok"}`,
+		"https://user:" + canary + `{"Cookie":"inside"}@example.test`,
+		"prefix " + canary + `{"Cookie":"inside"}`,
+	} {
+		r := redact.New(redact.Options{Values: []string{canary + "{"}})
+		assert.Equal(t, r.Mask(), Record(r, raw))
+		assert.Equal(t, r.Mask(), Records(r, raw))
+	}
+}
+
+func TestDiagnosticUsesMainForLabelFreeRecords(t *testing.T) {
+	r := redact.New(redact.Options{Values: []string{registeredFixture}})
+	for _, input := range []string{
+		`download progress: 100%`,
+		`note {"state":"ready"} public suffix`,
+		`note {"state":"progress\t: ready"} public suffix`,
+		`note {"state":` + "\npublic suffix",
+		"[worker-synthetic-registered-value: connecting\r\npublic suffix",
+		"note " + strings.Repeat("ready\n", 20_000) + "status: ok",
+	} {
+		assert.Equal(t, mainRecord(r, input), Record(r, input))
+		assert.Equal(t, mainRecords(r, input), Records(r, input))
+	}
+}
+
+func TestDiagnosticMasksUnclassifiedTextHeaders(t *testing.T) {
+	const canary = "synthetic-line-credential"
+	for _, input := range []string{
+		"Cookie: ready\nCookie\n: " + canary,
+		`Cookie\u003a ` + canary,
+	} {
+		r := redact.FromEntries(nil)
+		assert.Equal(t, r.Mask(), Record(r, input))
+		assert.Equal(t, r.Mask(), Records(r, input))
+	}
+}
+
+func TestDiagnosticPolicyDoesNotDependOnTheConfiguredMask(t *testing.T) {
+	const marker = "diagnostic label probe"
+	r := redact.New(redact.Options{Mask: marker})
+	const input = `notice {"Cookie":"synthetic-configured-mask-cookie"} public`
+	assert.Equal(t, "notice "+marker, Record(r, input))
+	assert.Equal(t, "notice "+marker, Records(r, input))
+}
+
+func TestDiagnosticDropsPrefixThatCouldBeAReplacement(t *testing.T) {
+	r := redact.New(redact.Options{Mask: "edge", Values: []string{"edge{"}})
+	const input = `notice edge{"Cookie":"synthetic-cross-cut-cookie"}`
+	assert.Equal(t, r.Mask(), Record(r, input))
+	assert.Equal(t, r.Mask(), Records(r, input))
 }
 
 func TestDiagnosticDecodesJSONStringAfterSameLineRecord(t *testing.T) {
@@ -217,15 +236,14 @@ func TestDiagnosticDecodesJSONStringAfterSameLineRecord(t *testing.T) {
 	for _, apply := range []func(*redact.Redactor, string) string{Records, Record} {
 		out := apply(r, input)
 		assert.NotContains(t, out, "synthetic-decoded-field")
-		assert.Contains(t, out, `{"status":"ready"}`)
-		assert.Contains(t, out, "public tail")
+		assert.NotContains(t, out, "public tail")
 	}
 }
 
-func TestDiagnosticOversizedFieldPreservesIndependentRecords(t *testing.T) {
+func TestDiagnosticOversizedSensitiveFieldMasksTheSpan(t *testing.T) {
 	r := redact.FromEntries(nil)
 	const fixture = "synthetic-oversized-field"
-	value := strings.Repeat("z", maxStructuredRecordBytes) + fixture
+	value := strings.Repeat("z", (64<<10)) + fixture
 	for _, eol := range []string{"\n", "\r", "\r\n"} {
 		prefix := "public head" + eol
 		suffix := eol + "public detail" + eol + `{"status":"ready"}` + " public tail"
@@ -234,7 +252,7 @@ func TestDiagnosticOversizedFieldPreservesIndependentRecords(t *testing.T) {
 			for _, apply := range []func(*redact.Redactor, string) string{Records, Record} {
 				out := apply(r, input)
 				assert.NotContains(t, out, fixture)
-				assert.Equal(t, prefix+r.Mask()+suffix, out)
+				assert.Equal(t, r.Mask(), out)
 			}
 		}
 	}
@@ -245,33 +263,23 @@ func TestDiagnosticBraceRunKeepsTheLastObjectCandidate(t *testing.T) {
 	const fixture = "synthetic-last-object-value"
 	prefix := "notice " + strings.Repeat("{", 100)
 	input := prefix + `{"Cookie":"` + fixture + `"} public`
-	assert.Equal(t, prefix+`{"Cookie":"***"} public`, Records(r, input))
-}
-
-func TestMaskedScalarEndRecognizesMarkerThroughWindow(t *testing.T) {
-	const marker = "5678"
-	const prefix = "1234"
-	const tail = ", next"
-	for _, window := range []int{len(prefix), len(prefix) + 1, len(prefix) + len(marker)} {
-		got, ok := maskedScalarEnd(prefix+marker+tail, marker, window)
-		if window == len(prefix) {
-			assert.False(t, ok)
-			continue
-		}
-		require.True(t, ok)
-		assert.Equal(t, tail, got)
-	}
+	assert.Equal(t, "notice ***", Records(r, input))
 }
 
 func BenchmarkDiagnosticInlineRecords(b *testing.B) {
-	r := redact.FromEntries(nil)
-	for _, size := range []int{128 << 10, 1 << 20, 4 << 20} {
+	r := redact.New(redact.Options{Values: []string{"synthetic-benchmark-value"}})
+	for _, size := range []int{1 << 20, 2 << 20, 4 << 20} {
 		for name, build := range map[string]func(int) string{
+			"clean_line":    func(n int) string { return "note " + strings.Repeat("ok ", n/3) },
 			"open_brackets": func(n int) string { return "note " + strings.Repeat("{", n) },
 			"quote_run":     func(n int) string { return "note " + strings.Repeat(`"`, n) },
 			"mixed_inline": func(n int) string {
 				const segment = `note {"status":"ok"} `
 				return strings.Repeat(segment, n/len(segment))
+			},
+			"dense_labels": func(n int) string {
+				const segment = `[ a=1,b=2,c=3,d=4 ] `
+				return "note " + strings.Repeat(segment, n/len(segment))
 			},
 		} {
 			b.Run(fmt.Sprintf("%s/%d", name, size), func(b *testing.B) {
@@ -291,20 +299,6 @@ func benchmarkDiagnosticMask(b *testing.B, raw string, r *redact.Redactor) {
 			b.ReportAllocs()
 			for b.Loop() {
 				_ = mask(r, raw)
-			}
-		})
-	}
-}
-
-func BenchmarkMaskedScalarEnd(b *testing.B) {
-	marker := strings.Repeat("1", 4096) + "2"
-	for _, size := range []int{8 << 10, 32 << 10, 64 << 10} {
-		b.Run(fmt.Sprint(size), func(b *testing.B) {
-			raw := strings.Repeat("1", size) + marker + ","
-			b.SetBytes(int64(len(raw)))
-			b.ReportAllocs()
-			for b.Loop() {
-				_, _ = maskedScalarEnd(raw, marker, size+1)
 			}
 		})
 	}

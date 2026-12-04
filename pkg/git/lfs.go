@@ -3,6 +3,7 @@ package git
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -125,7 +126,22 @@ func lfsFailure(res RunResult, err error, environment []string) error {
 	}
 	output := joinLFSStreams(res.Stdout, stderr)
 	masked := command.WrapCommandErrorWithEnvironment(output, cause, environment)
-	return &lfsError{message: masked.Error(), err: err}
+	return &lfsError{message: lfsExitDisplay(masked.Error(), err), err: err}
+}
+
+func lfsExitDisplay(display string, err error) string {
+	commandErr, ok := err.(*CommandError)
+	if !ok || commandErr.ExitCode <= 0 {
+		return display
+	}
+	status := fmt.Sprintf("exit status %d", commandErr.ExitCode)
+	if display == status || strings.HasSuffix(display, "\n"+status) {
+		return display
+	}
+	if len(display)+len(status)+1 > 64<<10 {
+		return status
+	}
+	return display + "\n" + status
 }
 
 // joinLFSStreams keeps a folded header continuation attached to the stdout line
