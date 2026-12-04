@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -37,8 +38,13 @@ func TestTerminateStrayWindowsProcessesKillsMatchingByName(t *testing.T) {
 
 	terminateWindowsProcesses([]processInfo{helper}, &Logger{Out: io.Discard, Err: io.Discard})
 
-	if !waitForProcessExit(cmd, 5*time.Second) {
+	err, exited := waitForProcessExit(cmd, 5*time.Second)
+	if !exited {
 		t.Fatal("stray process survived the termination sweep")
+	}
+	exitErr, ok := errors.AsType[*exec.ExitError](err)
+	if !ok || exitErr.ExitCode() != 124 {
+		t.Fatalf("stray process wait returned %v, want exit status 124", err)
 	}
 }
 
@@ -62,14 +68,14 @@ func findInterestingProcess(pid uint32) (processInfo, bool) {
 	return processInfo{}, false
 }
 
-func waitForProcessExit(cmd *exec.Cmd, timeout time.Duration) bool {
+func waitForProcessExit(cmd *exec.Cmd, timeout time.Duration) (error, bool) {
 	waitErr := make(chan error, 1)
 	go func() { waitErr <- cmd.Wait() }()
 	select {
-	case <-waitErr:
-		return true
+	case err := <-waitErr:
+		return err, true
 	case <-time.After(timeout):
-		return false
+		return nil, false
 	}
 }
 
