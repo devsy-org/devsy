@@ -69,7 +69,7 @@ func (s *rerunSuite) TestSelectionWithAMXCrashes() {
 	run := ghRun{ID: 7, Attempt: 1, Status: statusDone, Conclusion: failureState}
 	crash := job(winUnitName, "failure", "w1", "windows-latest")
 	crash.amxCrash = true
-	noRunner := job(macUnitTests, "cancelled", "", "macos-latest")
+	noRunner := acquisitionJob(macUnitTests, "macos-latest")
 	realFailure := job("Windows Build", "failure", "w2", "windows-latest")
 	tests := []struct {
 		name   string
@@ -172,7 +172,8 @@ func (s *rerunSuite) TestLogsAreOnlyReadForRetryableWindowsFailures() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			fake := &rerunFakeRunner{outputs: map[string]string{
-				testRunPath: tt.run, testJobsPath: tt.jobs, winJobPath: amxHostLog + runtimeCrash,
+				testRunPath: tt.run, testJobsPath: tt.jobs, testSecondJobsPath: tt.jobs,
+				winJobPath: amxHostLog + runtimeCrash,
 			}}
 
 			_, err := s.runRerun(fake, tt.args...)

@@ -1438,6 +1438,7 @@ jobs:
             ${{ runner.temp }}/devsy-ci/podman-sentinel.log
           if-no-files-found: warn
 
+  # Failed-job retries also rerun this dependent check with the recovered results.
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
