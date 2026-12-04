@@ -53,6 +53,48 @@ func (s *ErrorsSuite) TestErrorFormat() {
 	s.NotContains(text, "hunter22secret")
 }
 
+func (s *ErrorsSuite) TestDetailMasksPEMOverlappingAssignment() {
+	const firstBodyLine = "c3ludGhldGljLWZpcnN0LWJvZHk="
+	const lastBodyLine = "c3ludGhldGljLWxhc3QtYm9keQ=="
+	const prefix = "child started\nGH_ACCESS_TOKEN=-----BEGIN " + "PRIVATE KEY-----\n"
+	for _, tc := range []struct {
+		name, suffix string
+	}{
+		{"closed", "\n-----END " + "PRIVATE KEY-----\nchild finished"},
+		{"unterminated", ""},
+	} {
+		s.Run(tc.name, func() {
+			input := prefix + firstBodyLine + "\n" + lastBodyLine + tc.suffix
+			display := NewStageError(CodeDockerWSLDaemon, "e2e-test", nil).WithDetail(input).Error()
+			s.Contains(display, redacted)
+			s.False(
+				strings.Contains(display, firstBodyLine),
+				"first synthetic PEM body line reached the stage error",
+			)
+			s.False(
+				strings.Contains(display, lastBodyLine),
+				"last synthetic PEM body line reached the stage error",
+			)
+		})
+	}
+}
+
+func (s *ErrorsSuite) TestDetailBoundsPEMRegistration() {
+	const limit = 64 << 10
+	const open = "-----BEGIN " + "PRIVATE KEY-----\n"
+	const close = "\n-----END " + "PRIVATE KEY-----"
+	detail := func(size int) string {
+		pem := open + strings.Repeat("A", size-len(open)-len(close)) + close
+		return NewStageError(CodeDockerWSLDaemon, "e2e-test", nil).
+			WithDetail("public start\n" + pem + "\npublic end").Detail
+	}
+	s.True(
+		detail(limit) == "public start\n"+redacted+"\npublic end",
+		"bounded PEM lost public context",
+	)
+	s.True(detail(limit+1) == redacted, "oversized PEM capture was not made opaque")
+}
+
 func (s *ErrorsSuite) TestDetailIsBounded() {
 	err := NewStageError(CodeDockerWSLDaemon, "t", nil).
 		WithDetail(strings.Repeat("a", MaxDetailBytes*3) + "TAIL")

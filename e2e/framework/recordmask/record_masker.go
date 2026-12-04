@@ -203,3 +203,8 @@ func Text(redactor *redact.Redactor, value string) string {
 func ReportText(redactor *redact.Redactor, value string) string {
 	return diagnosticredact.Record(redactor, Text(redactor, value))
 }
+
+// OriginalReportText classifies the source before a masking pass can change its framing.
+func OriginalReportText(redactor *redact.Redactor, value string) string {
+	return diagnosticredact.Record(redactor, value)
+}
