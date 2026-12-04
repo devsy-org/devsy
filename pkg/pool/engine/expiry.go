@@ -24,7 +24,7 @@ func (e *Engine) reserveExpiry(cur session.Session) error {
 	if !session.OwnsID(e.pool, cur.ID) || cur.Pool != e.pool {
 		return ErrForeignPool
 	}
-	if len(e.expiries) >= e.runtimeLimit {
+	if e.runtimeFull() {
 		return session.ErrPoolFull
 	}
 	x := sessionExpiry{}
@@ -33,6 +33,17 @@ func (e *Engine) reserveExpiry(cur session.Session) error {
 	}
 	e.expiries[cur.ID] = x
 	return nil
+}
+
+func (e *Engine) runtimeFull() bool {
+	// Capacity counts tickets whose provider resources are not proven gone.
+	active := 0
+	for _, expiry := range e.expiries {
+		if !expiry.removed {
+			active++
+		}
+	}
+	return active >= e.runtimeLimit
 }
 
 func (e *Engine) trackExpiry(cur session.Session, result session.EndResult, expired bool) {

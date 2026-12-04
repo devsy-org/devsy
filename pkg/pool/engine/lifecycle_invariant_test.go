@@ -70,7 +70,7 @@ func (s deletedSyncOutage) Transition(
 	return cur, err
 }
 
-func (s *EngineSuite) TestRuntimeTicketBlocksNewSpawnAfterDeletedStatePublishesWithError() {
+func (s *EngineSuite) TestConfirmedRemovalFreesCapacityAfterDeletedStatePublishesWithError() {
 	s.setupWithLimits(session.Limits{MaxConcurrent: 1, MaxQueued: 1})
 	f := s.setupRun()
 	f.eng.store = deletedSyncOutage{s.store}
@@ -81,14 +81,12 @@ func (s *EngineSuite) TestRuntimeTicketBlocksNewSpawnAfterDeletedStatePublishesW
 	s.Require().Contains(f.eng.expiries, first.Session.ID)
 
 	f.eng.store = s.store
-	_, err = f.eng.RunWithResult(ctx, "blocked-by-ticket", unexpectedRunJob)
-	s.Require().ErrorIs(err, session.ErrPoolFull)
-	s.Require().Len(f.eng.expiries, 1)
-	_, err = f.eng.Sweep(ctx)
+	s.Require().True(f.eng.expiries[first.Session.ID].removed)
+	second, err := f.eng.RunWithResult(ctx, "unrelated-key", completedRunJob)
 	s.Require().NoError(err)
+	s.Equal(session.StateDeleted, second.Session.State)
+	s.Equal(2, s.reclaimCalls())
 	s.Empty(f.eng.expiries)
-	_, err = f.eng.RunWithResult(ctx, "after-confirmation", completedRunJob)
-	s.Require().NoError(err)
 }
 
 func (s *EngineSuite) TestRunReusesSameKeyAfterConfirmedRemovalAndRowLoss() {

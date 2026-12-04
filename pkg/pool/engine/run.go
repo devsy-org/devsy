@@ -282,7 +282,7 @@ func (e *Engine) promoteRun(admitted session.Session) (session.Session, error) {
 	if err := e.requireFirstInQueue(admitted); err != nil {
 		return session.Session{}, err
 	}
-	if len(e.expiries) >= e.runtimeLimit {
+	if e.runtimeFull() {
 		return session.Session{}, session.ErrPoolFull
 	}
 	cur, ok, err := e.store.Promote()
@@ -307,6 +307,9 @@ func (e *Engine) requireFirstInQueue(admitted session.Session) error {
 		e.discardMissingExpiries(all, nil)
 	}
 	for _, s := range all {
+		if s.State == session.StateDeleted && e.expiryUnclaimed(s.ID) {
+			e.forgetDeletedExpiry(s)
+		}
 		if s.State == session.StateQueued && s.Seq < admitted.Seq {
 			return session.ErrPoolFull
 		}
