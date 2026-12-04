@@ -3,9 +3,7 @@
 package main
 
 import (
-	"flag"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -66,32 +64,11 @@ func render(dmgDir, repo, tag string) (string, error) {
 }
 
 func main() {
-	dmgDir := flag.String(
-		"dmg-dir",
-		"",
-		"directory containing the Devsy_mac_<arch>.dmg release images",
-	)
-	repo := flag.String("repo", "", "owner/repo the release assets are published under")
-	tag := flag.String("tag", "", "release tag (e.g. v1.2.3)")
-	out := flag.String("out", "", "path to write the generated cask")
-	flag.Parse()
-
-	if *dmgDir == "" || *repo == "" || *tag == "" || *out == "" {
-		fmt.Fprintln(
-			os.Stderr,
-			"usage: homebrew_cask --dmg-dir DIR --repo OWNER/REPO --tag TAG --out FILE",
-		)
-		os.Exit(2)
-	}
-
-	cask, err := render(*dmgDir, *repo, *tag)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	if err := homebrew.WritePublicFile(*out, cask); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	fmt.Printf("wrote %s\n", *out)
+	homebrew.RunCLI(homebrew.CLIConfig{
+		DirFlag:    "dmg-dir",
+		DirUsage:   "directory containing the Devsy_mac_<arch>.dmg release images",
+		OutputDesc: "cask",
+		Usage:      "usage: homebrew_cask --dmg-dir DIR --repo OWNER/REPO --tag TAG --out FILE",
+		Render:     render,
+	})
 }

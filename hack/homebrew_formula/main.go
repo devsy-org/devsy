@@ -3,9 +3,7 @@
 package main
 
 import (
-	"flag"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -89,32 +87,11 @@ func render(binDir, repo, tag string) (string, error) {
 }
 
 func main() {
-	binDir := flag.String(
-		"bin-dir",
-		"",
-		"directory containing the devsy-<os>-<arch> release binaries",
-	)
-	repo := flag.String("repo", "", "owner/repo the release assets are published under")
-	tag := flag.String("tag", "", "release tag (e.g. v1.2.3)")
-	out := flag.String("out", "", "path to write the generated formula")
-	flag.Parse()
-
-	if *binDir == "" || *repo == "" || *tag == "" || *out == "" {
-		fmt.Fprintln(
-			os.Stderr,
-			"usage: homebrew_formula --bin-dir DIR --repo OWNER/REPO --tag TAG --out FILE",
-		)
-		os.Exit(2)
-	}
-
-	formula, err := render(*binDir, *repo, *tag)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	if err := homebrew.WritePublicFile(*out, formula); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	fmt.Printf("wrote %s\n", *out)
+	homebrew.RunCLI(homebrew.CLIConfig{
+		DirFlag:    "bin-dir",
+		DirUsage:   "directory containing the devsy-<os>-<arch> release binaries",
+		OutputDesc: "formula",
+		Usage:      "usage: homebrew_formula --bin-dir DIR --repo OWNER/REPO --tag TAG --out FILE",
+		Render:     render,
+	})
 }

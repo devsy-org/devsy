@@ -30,6 +30,7 @@ linters:
     - misspell
     - modernize
     - nestif
+    - nolintlint
     - revive
     - staticcheck
     - unparam
@@ -90,6 +91,12 @@ linters:
               desc: import the package that owns the helper
             - pkg: "github.com/devsy-org/devsy/pkg/util/"
               desc: import the package that owns the helper
+    dupl:
+      threshold: 100
+    nolintlint:
+      allow-unused: false
+      require-explanation: true
+      require-specific: true
     revive:
       rules:
         - name: argument-limit
