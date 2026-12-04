@@ -35,9 +35,9 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 	done := make(map[string]bool)
 	var endErr error
 	for {
-		pending, err := e.shutdownWork(done)
+		pending, listFailed, err := e.shutdownWork(done)
 		endErr = errors.Join(endErr, err, e.reclaimShutdown(ctx, pending, retryDelay))
-		if len(e.startups) == 0 && len(e.runCleanups) == 0 {
+		if !e.hasShutdownWaiters(listFailed) {
 			return endErr
 		}
 		if err := e.waitForRunWork(ctx); err != nil {
@@ -46,25 +46,31 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 	}
 }
 
+func (e *Engine) hasShutdownWaiters(listFailed bool) bool {
+	return len(e.startups) != 0 || len(e.runCleanups) != 0 ||
+		(listFailed && len(e.runOwners) != 0)
+}
+
 type shutdownItem struct {
 	row        session.Session
 	failedEnd  bool
 	expiryOnly bool
 }
 
-func (e *Engine) shutdownWork(done map[string]bool) ([]shutdownItem, error) {
-	items, err := e.listShutdownWork(done)
+func (e *Engine) shutdownWork(done map[string]bool) ([]shutdownItem, bool, error) {
+	items, listFailed, err := e.listShutdownWork(done)
 	e.addShutdownExpiries(items, done)
 	pending := make([]shutdownItem, 0, len(items))
 	for _, id := range slices.Sorted(maps.Keys(items)) {
 		pending = append(pending, items[id])
 		done[id] = true
 	}
-	return pending, err
+	return pending, listFailed, err
 }
 
-func (e *Engine) listShutdownWork(done map[string]bool) (map[string]shutdownItem, error) {
-	sessions, err := e.store.List()
+func (e *Engine) listShutdownWork(done map[string]bool) (map[string]shutdownItem, bool, error) {
+	sessions, listErr := e.store.List()
+	err := listErr
 	items := make(map[string]shutdownItem)
 	for _, s := range sessions {
 		if done[s.ID] || e.runWorkInProgress(s.ID) {
@@ -79,7 +85,7 @@ func (e *Engine) listShutdownWork(done map[string]bool) (map[string]shutdownItem
 		}
 		err = errors.Join(err, endErr)
 	}
-	return items, err
+	return items, listErr != nil, err
 }
 
 func (e *Engine) addShutdownExpiries(items map[string]shutdownItem, done map[string]bool) {

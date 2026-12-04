@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -13,31 +14,110 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func (s *EngineSuite) TestExpiredRunReclaimsAfterShutdownListOutage() {
+func (s *EngineSuite) TestShutdownRetriesExpiredRunAfterListOutage() {
 	f := s.setupRun()
 	ctx, expire := context.WithCancelCause(s.T().Context())
 	defer expire(nil)
-	code := 7
-	adm, err := f.eng.RunWithResult(
-		ctx,
-		runKey,
-		func(_ context.Context, _ string) (JobResult, error) {
-			f.eng.store = expiryListOutage{s.store}
-			expire(errSessionTTL)
-			s.Require().ErrorIs(f.eng.Shutdown(s.T().Context()), errBoom)
-			s.Require().Len(f.provider.Snapshot(), 3)
-			s.Zero(s.reclaimCalls(), "shutdown must not remove resources while the job owns them")
-			return JobResult{ExitCode: &code}, nil
-		},
-	)
-	s.NoError(err)
-	s.Equal(1, s.reclaimCalls())
+	inJob, listed, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	releaseJob := sync.OnceFunc(func() { close(release) })
+	defer releaseJob()
+	outage := signaledListOutage{Store: s.store, notify: sync.OnceFunc(func() { close(listed) })}
+	f.provider.FailNext(providertest.MethodReclaim, errBoom)
+	runDone, shutdownDone := make(chan error, 1), make(chan error, 1)
+	job := expiryHandoffJob{outage: outage, inJob: inJob, release: release, expire: expire}
+	go func() {
+		_, err := f.eng.RunWithResult(ctx, runKey, job.run(f.eng))
+		runDone <- err
+	}()
+	s.Require().True(waitForHandoffSignal(inJob), "run did not enter its job")
+	before, err := s.store.List()
+	s.Require().NoError(err)
+	s.Require().Len(before, 1)
+	s.Require().Len(f.provider.Snapshot(), 3)
+	shutdownCtx, cancel := context.WithTimeout(s.T().Context(), 3*time.Second)
+	defer cancel()
+	go func() { shutdownDone <- f.eng.Shutdown(shutdownCtx) }()
+	s.Require().True(waitForHandoffSignal(listed), "shutdown did not read inventory")
+	early, shutdownErr := shutdownReturnedEarly(shutdownDone)
+	s.Zero(s.reclaimCalls(), "shutdown must not remove resources while the job owns them")
+	releaseJob()
+	s.ErrorIs(<-runDone, ErrReclaimIncomplete)
+	if !early {
+		shutdownErr = <-shutdownDone
+	}
+	s.ErrorIs(shutdownErr, errBoom)
+	s.NotErrorIs(shutdownErr, ErrReclaimIncomplete)
+	s.False(early, "shutdown must wait for the expired owner to finish")
+	s.Equal(2, s.reclaimCalls())
 	s.Empty(f.provider.Snapshot())
 	s.Empty(f.eng.openChannels)
-	got := s.load(adm.Session.ID)
-	s.Equal(session.StateDeleted, got.State)
-	s.Equal(code, ReplayExitCode(got))
+	got := s.load(before[0].ID)
+	s.Equal(7, ReplayExitCode(got))
 	s.assertSingleEnd(got, EndCompleted)
+}
+
+type signaledListOutage struct {
+	Store
+	notify func()
+}
+
+func (s signaledListOutage) List() ([]session.Session, error) {
+	s.notify()
+	return nil, errBoom
+}
+
+type expiryHandoffJob struct {
+	outage  Store
+	inJob   chan<- struct{}
+	release <-chan struct{}
+	expire  context.CancelCauseFunc
+}
+
+func (j expiryHandoffJob) run(eng *Engine) func(context.Context, string) (JobResult, error) {
+	return func(context.Context, string) (JobResult, error) {
+		eng.store = j.outage
+		j.expire(errSessionTTL)
+		close(j.inJob)
+		<-j.release
+		code := 7
+		return JobResult{ExitCode: &code}, nil
+	}
+}
+
+func waitForHandoffSignal(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	case <-time.After(3 * time.Second):
+		return false
+	}
+}
+
+func shutdownReturnedEarly(done <-chan error) (bool, error) {
+	select {
+	case err := <-done:
+		return true, err
+	case <-time.After(100 * time.Millisecond):
+		return false, nil
+	}
+}
+
+func (s *EngineSuite) TestShutdownListOutageWaitForOwnerUsesRemainingGrace() {
+	cur := s.sessionIn(session.StateBusy)
+	s.eng.runOwners[cur.ID] = true
+	s.eng.store = expiryListOutage{s.store}
+	const grace = time.Second
+	synctest.Test(s.T(), func(t *testing.T) {
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(t.Context(), grace)
+		defer cancel()
+		err := s.eng.Shutdown(ctx)
+		require.ErrorIs(t, err, errBoom)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorIs(t, err, ErrReclaimIncomplete)
+		require.Equal(t, grace, time.Since(start))
+	})
+	s.Zero(s.reclaimCalls())
 }
 
 func (s *EngineSuite) TestCanceledStartupCleanupDoesNotBlockUnrelatedSweep() {

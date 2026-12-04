@@ -273,8 +273,13 @@ func (e *Engine) endUnpromotedRun(
 		start.admission.Session = cur
 	}
 	start.shouldEnd = false
-	delete(e.runOwners, start.admission.Session.ID)
+	e.finishRunOwner(start.admission.Session.ID)
 	return start, errors.Join(runErr, endErr)
+}
+
+func (e *Engine) finishRunOwner(id string) {
+	delete(e.runOwners, id)
+	e.notifyRunWorkDone()
 }
 
 func (e *Engine) promoteRun(admitted session.Session) (session.Session, error) {
@@ -390,7 +395,7 @@ func (e *Engine) endSession(
 ) (session.Session, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	defer delete(e.runOwners, cur.ID)
+	defer e.finishRunOwner(cur.ID)
 	e.trackExpiry(cur, result, errors.Is(context.Cause(ctx), errSessionTTL))
 	return e.endRunLocked(ctx, cur.ID, result, observe)
 }
