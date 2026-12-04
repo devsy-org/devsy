@@ -117,6 +117,19 @@ func (r *Redactor) Redact(s string) string {
 	return authorizationPattern.ReplaceAllString(s, "$1***")
 }
 
+// RedactMap returns a copy of values with both keys and values passed through
+// Redact, or nil when values is empty.
+func (r *Redactor) RedactMap(values map[string]string) map[string]string {
+	if len(values) == 0 {
+		return nil
+	}
+	redacted := make(map[string]string, len(values))
+	for key, value := range values {
+		redacted[r.Redact(key)] = r.Redact(value)
+	}
+	return redacted
+}
+
 // StreamingRedactor masks secrets split across text writes, buffering a short
 // suffix until the next write or Flush.
 type StreamingRedactor struct {

@@ -328,28 +328,64 @@ func GetPort() (int, error) {
 	return port, nil
 }
 
-func handleDockerCredentialsRequest(
+type credentialsPostSpec struct {
+	receivedLog string
+	responseLog string
+	errorPrefix string
+	logError    func(error)
+	call        func(context.Context, *tunnel.Message) (*tunnel.Message, error)
+}
+
+func handleCredentialsPost(
 	ctx context.Context,
 	writer http.ResponseWriter,
 	request *http.Request,
-	client CredentialsClient,
+	spec credentialsPostSpec,
 ) error {
 	out, err := io.ReadAll(request.Body)
 	if err != nil {
 		return fmt.Errorf("read request body: %w", err)
 	}
 
-	log.Debugf("received docker credentials post data: bytes=%d", len(out))
-	response, err := client.DockerCredentials(ctx, &tunnel.Message{Message: string(out)})
+	log.Debugf(spec.receivedLog, len(out))
+	response, err := spec.call(ctx, &tunnel.Message{Message: string(out)})
 	if err != nil {
-		return fmt.Errorf("get docker credentials response: %w", err)
+		if spec.logError != nil {
+			spec.logError(err)
+		}
+		return fmt.Errorf("%s: %w", spec.errorPrefix, err)
 	}
 
-	writer.Header().Set("Content-Type", "application/json")
-	writer.WriteHeader(http.StatusOK)
-	_, _ = writer.Write([]byte(response.Message))
-	log.Debugf("wrote docker credentials response: bytes=%v", len(response.Message))
+	writeJSONBytes(writer, http.StatusOK, []byte(response.Message))
+	log.Debugf(spec.responseLog, len(response.Message))
 	return nil
+}
+
+func writeJSONBytes(writer http.ResponseWriter, statusCode int, payload []byte) {
+	writer.Header().Set("Content-Type", "application/json")
+	writer.WriteHeader(statusCode)
+	_, _ = writer.Write(payload)
+}
+
+func writeJSONError(writer http.ResponseWriter, message string) {
+	errJSON, _ := json.Marshal(map[string]string{"error": message})
+	writeJSONBytes(writer, http.StatusInternalServerError, errJSON)
+}
+
+func handleDockerCredentialsRequest(
+	ctx context.Context,
+	writer http.ResponseWriter,
+	request *http.Request,
+	client CredentialsClient,
+) error {
+	return handleCredentialsPost(ctx, writer, request, credentialsPostSpec{
+		receivedLog: "received docker credentials post data: bytes=%d",
+		responseLog: "wrote docker credentials response: bytes=%v",
+		errorPrefix: "get docker credentials response",
+		call: func(ctx context.Context, msg *tunnel.Message) (*tunnel.Message, error) {
+			return client.DockerCredentials(ctx, msg)
+		},
+	})
 }
 
 func handleGitCredentialsRequest(
@@ -358,23 +394,17 @@ func handleGitCredentialsRequest(
 	request *http.Request,
 	client CredentialsClient,
 ) error {
-	out, err := io.ReadAll(request.Body)
-	if err != nil {
-		return fmt.Errorf("read request body: %w", err)
-	}
-
-	log.Debugf("received git credentials post data: bytes=%d", len(out))
-	response, err := client.GitCredentials(ctx, &tunnel.Message{Message: string(out)})
-	if err != nil {
-		log.Debugf("error receiving git credentials: error=%v", err)
-		return fmt.Errorf("get git credentials response: %w", err)
-	}
-
-	writer.Header().Set("Content-Type", "application/json")
-	writer.WriteHeader(http.StatusOK)
-	_, _ = writer.Write([]byte(response.Message))
-	log.Debugf("wrote git credentials response: bytes=%v", len(response.Message))
-	return nil
+	return handleCredentialsPost(ctx, writer, request, credentialsPostSpec{
+		receivedLog: "received git credentials post data: bytes=%d",
+		responseLog: "wrote git credentials response: bytes=%v",
+		errorPrefix: "get git credentials response",
+		logError: func(err error) {
+			log.Debugf("error receiving git credentials: error=%v", err)
+		},
+		call: func(ctx context.Context, msg *tunnel.Message) (*tunnel.Message, error) {
+			return client.GitCredentials(ctx, msg)
+		},
+	})
 }
 
 func handleGitSSHSignatureRequest(
@@ -386,12 +416,7 @@ func handleGitSSHSignatureRequest(
 	out, err := io.ReadAll(request.Body)
 	if err != nil {
 		log.Errorf("error reading git SSH signature request body: %v", err)
-		writer.Header().Set("Content-Type", "application/json")
-		writer.WriteHeader(http.StatusInternalServerError)
-		errJSON, _ := json.Marshal(
-			map[string]string{"error": fmt.Sprintf("read request body: %v", err)},
-		)
-		_, _ = writer.Write(errJSON)
+		writeJSONError(writer, fmt.Sprintf("read request body: %v", err))
 		return nil
 	}
 
@@ -399,16 +424,11 @@ func handleGitSSHSignatureRequest(
 	response, err := client.GitSSHSignature(ctx, &tunnel.Message{Message: string(out)})
 	if err != nil {
 		log.Errorf("error receiving git SSH signature: error=%v", err)
-		writer.Header().Set("Content-Type", "application/json")
-		writer.WriteHeader(http.StatusInternalServerError)
-		errJSON, _ := json.Marshal(map[string]string{"error": err.Error()})
-		_, _ = writer.Write(errJSON)
+		writeJSONError(writer, err.Error())
 		return nil // error already written to response
 	}
 
-	writer.Header().Set("Content-Type", "application/json")
-	writer.WriteHeader(http.StatusOK)
-	_, _ = writer.Write([]byte(response.Message))
+	writeJSONBytes(writer, http.StatusOK, []byte(response.Message))
 	log.Debugf("wrote git SSH signature response: bytes=%v", len(response.Message))
 	return nil
 }
@@ -419,23 +439,17 @@ func handleDevsyPlatformCredentialsRequest(
 	request *http.Request,
 	client CredentialsClient,
 ) error {
-	out, err := io.ReadAll(request.Body)
-	if err != nil {
-		return fmt.Errorf("read request body: %w", err)
-	}
-
-	log.Debugf("received devsy platform credentials post data: bytes=%d", len(out))
-	response, err := client.DevsyConfig(ctx, &tunnel.Message{Message: string(out)})
-	if err != nil {
-		log.Errorf("error receiving platform credentials: error=%v", err)
-		return fmt.Errorf("get platform credentials: %w", err)
-	}
-
-	writer.Header().Set("Content-Type", "application/json")
-	writer.WriteHeader(http.StatusOK)
-	_, _ = writer.Write([]byte(response.Message))
-	log.Debugf("wrote platform credentials response: bytes=%v", len(response.Message))
-	return nil
+	return handleCredentialsPost(ctx, writer, request, credentialsPostSpec{
+		receivedLog: "received devsy platform credentials post data: bytes=%d",
+		responseLog: "wrote platform credentials response: bytes=%v",
+		errorPrefix: "get platform credentials",
+		logError: func(err error) {
+			log.Errorf("error receiving platform credentials: error=%v", err)
+		},
+		call: func(ctx context.Context, msg *tunnel.Message) (*tunnel.Message, error) {
+			return client.DevsyConfig(ctx, msg)
+		},
+	})
 }
 
 func handleGPGPublicKeysRequest(

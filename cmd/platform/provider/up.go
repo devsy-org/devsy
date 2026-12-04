@@ -16,7 +16,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/platform/client"
 	"github.com/devsy-org/devsy/pkg/platform/remotecommand"
 	"github.com/spf13/cobra"
-	corev1 "k8s.io/api/core/v1"
 )
 
 // UpCmd holds the cmd flags:.
@@ -82,7 +81,7 @@ func (cmd *UpCmd) Run(ctx context.Context) error {
 	// and to us when we receive troubleshooting logs
 	printInstanceInfo(instance)
 
-	if instance.Spec.TemplateRef != nil && templateUpdateRequired(instance) {
+	if instance.Spec.TemplateRef != nil && platform.TemplateUpdateRequired(instance) {
 		log.Info("Template update required")
 		oldInstance := instance.DeepCopy()
 		instance, err = platform.UpdateInstanceSyncTemplate(
@@ -129,24 +128,6 @@ func (cmd *UpCmd) up(
 	}
 
 	return nil
-}
-
-func templateUpdateRequired(instance *managementv1.DevsyWorkspaceInstance) bool {
-	var templateResolved, templateChangesAvailable bool
-	for _, condition := range instance.Status.Conditions {
-		if condition.Type == storagev1.InstanceTemplateResolved {
-			templateResolved = condition.Status == corev1.ConditionTrue
-			continue
-		}
-
-		if condition.Type == storagev1.InstanceTemplateSynced {
-			templateChangesAvailable = condition.Status == corev1.ConditionFalse &&
-				condition.Reason == "TemplateChangesAvailable"
-			continue
-		}
-	}
-
-	return !templateResolved || templateChangesAvailable
 }
 
 func printInstanceInfo(instance *managementv1.DevsyWorkspaceInstance) {

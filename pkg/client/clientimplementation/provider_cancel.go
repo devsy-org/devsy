@@ -274,31 +274,25 @@ func stopProviderExecution(cause error, process providerExecution) {
 	<-process.completed.done
 }
 
-func writeProviderScript(dir, script string) (retErr error) {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return sanitizeMarkerError(err)
-	}
-	defer func() { retErr = errors.Join(retErr, sanitizeMarkerError(root.Close())) }()
-	f, err := root.OpenFile("script", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return sanitizeMarkerError(err)
-	}
-	_, writeErr := f.WriteString(script)
-	return errors.Join(sanitizeMarkerError(writeErr), sanitizeMarkerError(f.Close()))
+func writeProviderScript(dir, script string) error {
+	return writeProviderMarkerFile(dir, "script", script)
 }
 
-func writeProviderAckKey(dir, token string) (retErr error) {
+func writeProviderAckKey(dir, token string) error {
+	return writeProviderMarkerFile(dir, "ack-key", token)
+}
+
+func writeProviderMarkerFile(dir, name, content string) (retErr error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return sanitizeMarkerError(err)
 	}
 	defer func() { retErr = errors.Join(retErr, sanitizeMarkerError(root.Close())) }()
-	f, err := root.OpenFile("ack-key", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return sanitizeMarkerError(err)
 	}
-	_, writeErr := f.WriteString(token)
+	_, writeErr := f.WriteString(content)
 	return errors.Join(sanitizeMarkerError(writeErr), sanitizeMarkerError(f.Close()))
 }
 

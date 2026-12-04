@@ -2,10 +2,10 @@ package resolver
 
 import (
 	"fmt"
-	"regexp"
 	"strconv"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/optionvalidate"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/types"
@@ -44,29 +44,10 @@ func validateUserValue(optionName, userValue string, option *types.Option) error
 }
 
 func validateUserValuePattern(optionName, userValue string, option *types.Option) error {
-	if option.ValidationPattern == "" {
-		return nil
-	}
-
-	matcher, err := regexp.Compile(option.ValidationPattern)
-	if err != nil {
-		return err
-	}
-
-	if matcher.MatchString(userValue) {
-		return nil
-	}
-
-	if option.ValidationMessage != "" {
-		return fmt.Errorf("%s", option.ValidationMessage)
-	}
-
-	return fmt.Errorf(
-		"invalid value %q for option %q, has to match the following regEx: %s",
-		userValue,
-		optionName,
-		option.ValidationPattern,
-	)
+	return optionvalidate.ValidatePattern(optionName, userValue, optionvalidate.PatternRule{
+		Pattern: option.ValidationPattern,
+		Message: option.ValidationMessage,
+	})
 }
 
 func validateUserValueEnum(optionName, userValue string, option *types.Option) error {
@@ -74,23 +55,12 @@ func validateUserValueEnum(optionName, userValue string, option *types.Option) e
 		return nil
 	}
 
-	for _, e := range option.Enum {
-		if userValue == e.Value {
-			return nil
-		}
-	}
-
 	values := make([]string, 0, len(option.Enum))
 	for _, e := range option.Enum {
 		values = append(values, e.Value)
 	}
 
-	return fmt.Errorf(
-		"invalid value %q for option %q, has to match one of the following values: %v",
-		userValue,
-		optionName,
-		values,
-	)
+	return optionvalidate.ValidateEnum(optionName, userValue, values)
 }
 
 func validateUserValueType(optionName, userValue string, option *types.Option) error {

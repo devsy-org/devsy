@@ -20,7 +20,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	devsyopen "github.com/devsy-org/devsy/pkg/open"
 	"github.com/devsy-org/devsy/pkg/options"
-	"github.com/devsy-org/devsy/pkg/options/resolver"
 	"github.com/devsy-org/devsy/pkg/platform"
 	platformclient "github.com/devsy-org/devsy/pkg/platform/client"
 	"github.com/devsy-org/devsy/pkg/provider"
@@ -211,27 +210,16 @@ func (c *client) RefreshOptions(
 	c.m.Lock()
 	defer c.m.Unlock()
 
-	userOptions, err := provider.ParseOptions(userOptionsRaw)
-	if err != nil {
-		return fmt.Errorf("parse options: %w", err)
-	}
-
-	workspace, err := options.ResolveAndSaveOptionsWorkspace(ctx, options.ResolveWorkspaceRequest{
+	workspace, err := options.RefreshWorkspaceOptions(ctx, options.RefreshWorkspaceRequest{
 		DevConfig:         c.devsyConfig,
 		ProviderConfig:    c.config,
 		OriginalWorkspace: c.workspace,
-		UserOptions:       userOptions,
-		Options:           []resolver.Option{resolver.WithResolveSubOptions()},
+		UserOptionsRaw:    userOptionsRaw,
+		Reconfigure:       reconfigure,
+		UpdateInstance:    c.updateInstance,
 	})
 	if err != nil {
 		return err
-	}
-
-	if reconfigure {
-		err := c.updateInstance(ctx)
-		if err != nil {
-			return err
-		}
 	}
 
 	c.workspace = workspace

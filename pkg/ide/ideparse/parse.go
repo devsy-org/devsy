@@ -4,10 +4,9 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
-	"regexp"
-	"slices"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/optionvalidate"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/ide"
@@ -386,45 +385,14 @@ func ParseOptions(options []string, ideOptions ide.Options) (map[string]config.O
 }
 
 func validateOptionValue(ideOption ide.Option, key, value string) error {
-	if err := validateOptionPattern(ideOption, key, value); err != nil {
+	if err := optionvalidate.ValidatePattern(key, value, optionvalidate.PatternRule{
+		Pattern: ideOption.ValidationPattern,
+		Message: ideOption.ValidationMessage,
+	}); err != nil {
 		return err
 	}
 
-	if len(ideOption.Enum) == 0 || slices.Contains(ideOption.Enum, value) {
-		return nil
-	}
-
-	return fmt.Errorf(
-		"invalid value %q for option %q, has to match one of the following values: %v",
-		value,
-		key,
-		ideOption.Enum,
-	)
-}
-
-func validateOptionPattern(ideOption ide.Option, key, value string) error {
-	if ideOption.ValidationPattern == "" {
-		return nil
-	}
-
-	matcher, err := regexp.Compile(ideOption.ValidationPattern)
-	if err != nil {
-		return err
-	}
-
-	if matcher.MatchString(value) {
-		return nil
-	}
-	if ideOption.ValidationMessage != "" {
-		return fmt.Errorf("%s", ideOption.ValidationMessage)
-	}
-
-	return fmt.Errorf(
-		"invalid value %q for option %q, has to match the following regEx: %s",
-		value,
-		key,
-		ideOption.ValidationPattern,
-	)
+	return optionvalidate.ValidateEnum(key, value, ideOption.Enum)
 }
 
 func detect() string {

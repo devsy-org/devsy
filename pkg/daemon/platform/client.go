@@ -108,42 +108,14 @@ func (c *LocalClient) CreateWorkspace(
 	ctx context.Context,
 	workspace *managementv1.DevsyWorkspaceInstance,
 ) (*managementv1.DevsyWorkspaceInstance, error) {
-	body, err := json.Marshal(workspace)
-	if err != nil {
-		return nil, err
-	}
-	b, err := c.doRequest(ctx, http.MethodPost, routeCreateWorkspace, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	newInstance := &managementv1.DevsyWorkspaceInstance{}
-	err = json.Unmarshal(b, newInstance)
-	if err != nil {
-		return nil, err
-	}
-
-	return newInstance, nil
+	return c.postWorkspace(ctx, routeCreateWorkspace, workspace)
 }
 
 func (c *LocalClient) UpdateWorkspace(
 	ctx context.Context,
 	workspace *managementv1.DevsyWorkspaceInstance,
 ) (*managementv1.DevsyWorkspaceInstance, error) {
-	body, err := json.Marshal(workspace)
-	if err != nil {
-		return nil, err
-	}
-	b, err := c.doRequest(ctx, http.MethodPost, routeUpdateWorkspace, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	newInstance := &managementv1.DevsyWorkspaceInstance{}
-	err = json.Unmarshal(b, newInstance)
-	if err != nil {
-		return nil, err
-	}
-
-	return newInstance, nil
+	return c.postWorkspace(ctx, routeUpdateWorkspace, workspace)
 }
 
 func (c *LocalClient) Shutdown(ctx context.Context) error {
@@ -153,6 +125,28 @@ func (c *LocalClient) Shutdown(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+func (c *LocalClient) postWorkspace(
+	ctx context.Context,
+	route string,
+	workspace *managementv1.DevsyWorkspaceInstance,
+) (*managementv1.DevsyWorkspaceInstance, error) {
+	body, err := json.Marshal(workspace)
+	if err != nil {
+		return nil, err
+	}
+	b, err := c.doRequest(ctx, http.MethodPost, route, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	newInstance := &managementv1.DevsyWorkspaceInstance{}
+	err = json.Unmarshal(b, newInstance)
+	if err != nil {
+		return nil, err
+	}
+
+	return newInstance, nil
 }
 
 func (c *LocalClient) doRequest(

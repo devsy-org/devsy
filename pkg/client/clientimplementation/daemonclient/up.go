@@ -23,7 +23,6 @@ import (
 	platformclient "github.com/devsy-org/devsy/pkg/platform/client"
 	"github.com/devsy-org/devsy/pkg/platform/kube"
 	"github.com/devsy-org/devsy/pkg/status"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -104,7 +103,7 @@ func syncTemplateIfRequired(
 	baseClient platformclient.Client,
 	instance *managementv1.DevsyWorkspaceInstance,
 ) (*managementv1.DevsyWorkspaceInstance, error) {
-	if instance.Spec.TemplateRef == nil || !templateUpdateRequired(instance) {
+	if instance.Spec.TemplateRef == nil || !platform.TemplateUpdateRequired(instance) {
 		return instance, nil
 	}
 
@@ -263,24 +262,6 @@ func waitTaskDone(ctx context.Context, wait taskWait) (*config.Result, error) {
 
 	// return result
 	return result, nil
-}
-
-func templateUpdateRequired(instance *managementv1.DevsyWorkspaceInstance) bool {
-	var templateResolved, templateChangesAvailable bool
-	for _, condition := range instance.Status.Conditions {
-		if condition.Type == storagev1.InstanceTemplateResolved {
-			templateResolved = condition.Status == corev1.ConditionTrue
-			continue
-		}
-
-		if condition.Type == storagev1.InstanceTemplateSynced {
-			templateChangesAvailable = condition.Status == corev1.ConditionFalse &&
-				condition.Reason == "TemplateChangesAvailable"
-			continue
-		}
-	}
-
-	return !templateResolved || templateChangesAvailable
 }
 
 func printInstanceInfo(instance *managementv1.DevsyWorkspaceInstance) {
