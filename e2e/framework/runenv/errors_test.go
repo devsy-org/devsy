@@ -49,7 +49,7 @@ func (s *ErrorsSuite) TestErrorFormat() {
 		"CI_DOCKER_WSL_DAEMON_NOT_READY: stage=e2e-test elapsed=1.5s exit=2 artifact=/r/report.json: "+
 			"test binary exited nonzero\n",
 	), text)
-	s.Contains(text, "GH_ACCESS_TOKEN=[REDACTED]")
+	s.Contains(text, "line1\nGH_ACCESS_TOKEN=[REDACTED]")
 	s.NotContains(text, "hunter22secret")
 }
 

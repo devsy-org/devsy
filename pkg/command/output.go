@@ -1,7 +1,6 @@
 package command
 
 import (
-	"errors"
 	"fmt"
 	"os/exec"
 	"unicode/utf8"
@@ -17,10 +16,15 @@ const (
 )
 
 func Output(cmd *exec.Cmd, includeStdout bool) ([]byte, error) {
+	return OutputWithErrorPrefix(cmd, includeStdout, "")
+}
+
+// OutputWithErrorPrefix reserves display space for the supplied failure prefix.
+func OutputWithErrorPrefix(cmd *exec.Cmd, includeStdout bool, prefix string) ([]byte, error) {
 	redactor := redact.New(redact.Options{Environment: cmd.Environ()})
-	var capture *boundedCapture
+	var capture *stderrCapture
 	if cmd.Stderr == nil {
-		capture = &boundedCapture{}
+		capture = &stderrCapture{}
 		cmd.Stderr = capture
 	}
 	stdout, err := cmd.Output()
@@ -31,13 +35,14 @@ func Output(cmd *exec.Cmd, includeStdout bool) ([]byte, error) {
 	if includeStdout {
 		wrapped.stdout = stdout
 	}
-	var stderr commandStderr
 	if capture != nil {
-		stderr = capture.finish(err)
+		wrapped.setCapturedDisplay(redactor, capture, maxCommandDiagnosticBytes-len(prefix))
 	} else {
-		stderr = wrapped.displayStderr()
+		wrapped.setDisplay(redactor, wrapped.displayStderr())
 	}
-	wrapped.setDisplay(redactor, stderr)
+	if prefix != "" {
+		return stdout, fmt.Errorf("%s%w", prefix, wrapped)
+	}
 	return stdout, wrapped
 }
 
@@ -45,22 +50,6 @@ type boundedCapture struct {
 	prefix  []byte
 	tail    []byte
 	omitted int64
-}
-
-func (c *boundedCapture) Write(p []byte) (int, error) {
-	c.append(p)
-	return len(p), nil
-}
-
-func (c *boundedCapture) finish(cause error) commandStderr {
-	raw := c.text()
-	if exit, ok := errors.AsType[*exec.ExitError](cause); ok {
-		exit.Stderr = []byte(raw)
-	}
-	if c.omitted != 0 {
-		return commandStderr{omitted: true}
-	}
-	return captureCommandStderr(raw)
 }
 
 func (c *boundedCapture) append(text []byte) {
@@ -98,5 +87,9 @@ func captureText(prefix, tail []byte, omitted int64) string {
 	if omitted == 0 {
 		return string(prefix) + string(tail)
 	}
-	return fmt.Sprintf("%s\n... omitting %d bytes ...\n%s", prefix, omitted, tail)
+	return string(prefix) + omissionMarker(omitted) + string(tail)
+}
+
+func omissionMarker(omitted int64) string {
+	return fmt.Sprintf("\n... omitting %d bytes ...\n", omitted)
 }

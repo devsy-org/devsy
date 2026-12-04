@@ -5,8 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/devsy-org/devsy/internal/diagnosticredact"
-	"github.com/devsy-org/devsy/logging/redact"
+	"github.com/devsy-org/devsy/pkg/secrets"
 )
 
 const (
@@ -18,11 +17,10 @@ func joinReportPathParts(parts ...string) string {
 	return strings.Join(parts, "")
 }
 
-// The production redactor changes registered secrets and URL user info only.
 func productionReportMetadata() PassiveReportMetadata {
 	metadata := reportMetadata()
-	redactor := redact.New(redact.Options{Environment: []string{"API_TOKEN=" + reportTestSecret}})
-	metadata.Redact = func(value string) string { return diagnosticredact.Record(redactor, value) }
+	environment := []string{"API_TOKEN=" + reportTestSecret}
+	metadata.Redact = secrets.NewEnvironmentRedactor(environment).Redact
 	return metadata
 }
 

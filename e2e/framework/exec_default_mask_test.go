@@ -42,7 +42,11 @@ func TestDefaultExecMasksLiveOutput(t *testing.T) {
 			for _, file := range []*os.File{outFile, errFile} {
 				data, err := os.ReadFile(file.Name())
 				require.NoError(t, err)
-				require.Contains(t, string(data), "public detail")
+				if name == formatJSON {
+					require.Equal(t, "***", string(data))
+				} else {
+					require.Contains(t, string(data), "public detail")
+				}
 				require.NotContains(t, string(data), "CANARY")
 				require.NotContains(t, string(data), "synthetic-token-value-12345")
 			}

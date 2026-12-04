@@ -702,13 +702,11 @@ func (r *DockerHelper) Inspect(
 	args := []string{"inspect", "--type", inspectType}
 	args = append(args, ids...)
 	cmd := r.buildCmd(ctx, args...)
-	out, err := command.Output(cmd, command.IncludeFailureStdout)
+	out, err := command.OutputWithErrorPrefix(
+		cmd, command.IncludeFailureStdout, "inspect "+inspectType+": ",
+	)
 	if err != nil {
-		return fmt.Errorf(
-			"inspect %s: %w",
-			inspectType,
-			err,
-		)
+		return err
 	}
 
 	err = json.Unmarshal(out, obj)

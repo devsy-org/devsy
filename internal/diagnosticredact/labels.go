@@ -24,6 +24,11 @@ const (
 	unclassifiedLabel
 )
 
+// IsLabelFree reports whether the original capture can use the legacy redactor.
+func IsLabelFree(raw string) bool {
+	return classifyLabels(raw) == labelFree
+}
+
 func classifyLabels(raw string) labelClass {
 	class := scanLabels(raw)
 	if class == unclassifiedLabel || !strings.Contains(raw, `\u00`) {

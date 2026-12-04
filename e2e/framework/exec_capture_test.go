@@ -146,7 +146,8 @@ func (s *captureSuite) TestLiveDiagnosticsMaskMultilineJSONCredentials() {
 	for _, live := range []string{got.liveOut, got.liveErr} {
 		s.NotContains(live, "framework-cookie-fixture")
 		s.Contains(live, "[INFO] start\n")
-		s.Contains(live, "public json detail")
+		s.Contains(live, "***")
+		s.NotContains(live, "public json detail")
 		s.Contains(live, "public json tail\n")
 	}
 }

@@ -214,8 +214,8 @@ func (s *ExecSuite) TestRedactMasksFoldedHeaderAndKeepsExtraFilters() {
 	s.NotContains(got, "primary-fixture")
 	s.NotContains(got, "continuation-fixture")
 	s.NotContains(got, "registry-fixture")
-	s.Contains(got, "public detail")
-	s.Contains(got, `{"auth":"`+redacted+`"}`)
+	s.Equal(redacted, got)
+	s.NotContains(got, "public detail")
 }
 
 type blockedWriter struct {

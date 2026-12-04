@@ -36,7 +36,7 @@ func TestLiveDiagnosticCaptureMasksRecordsIndependentlyOfChunking(t *testing.T) 
 				"  \"note\": \"public detail\"\n}\nprompt: \n" +
 				"{\"Cookie\":\"chunk-compact-fixture\"}\ntail",
 			canary: "chunk-cookie-fixture",
-			public: []string{"[INFO] start\n", "public detail", "prompt: \n", "tail"},
+			public: []string{"[INFO] start\n***\nprompt: \n***\ntail"},
 		},
 		"compact second record": {
 			input:  "{\"Cookie\":\"chunk-compact-fixture\"}\n",
@@ -50,7 +50,7 @@ func TestLiveDiagnosticCaptureMasksRecordsIndependentlyOfChunking(t *testing.T) 
 		"final fragment without newline": {
 			input:  "{\n  \"note\": \"public final detail\",\n  \"Cookie\": \"chunk-final-fixture\"\n}",
 			canary: "chunk-final-fixture",
-			public: []string{"public final detail"},
+			public: []string{"***"},
 		},
 		"carriage return separated": {
 			input:  "progress\r{\"Cookie\":\"chunk-cr-fixture\"}\rpublic cr tail\r",
@@ -95,7 +95,8 @@ func TestExternalCommandDiagnosticMasksEmbeddedJSONRecords(t *testing.T) {
 	out := externalCommandDiagnostic(input)
 	assert.NotContains(t, out, "external-cookie-fixture")
 	assert.Contains(t, out, "public log line")
-	assert.Contains(t, out, "public json detail")
+	assert.Contains(t, out, "***")
+	assert.NotContains(t, out, "public json detail")
 	assert.Contains(t, out, "public tail")
 }
 

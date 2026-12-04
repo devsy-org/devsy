@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devsy-org/devsy/e2e/framework/recordmask"
+	"github.com/devsy-org/devsy/internal/diagnosticredact"
 	"github.com/devsy-org/devsy/logging/redact"
 	"github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/livetee"
@@ -192,13 +192,22 @@ var redactions = []struct {
 // redact scrubs known secret shapes plus any exact secret values from s. It is
 // a bounded best-effort sanitizer for child output, never a security boundary.
 func Redact(s string, secrets ...string) string {
-	for _, secret := range secrets {
-		if len(secret) >= minSecretLen {
-			s = strings.ReplaceAll(s, secret, redacted)
-		}
-	}
+	s = diagnosticredact.Record(runenvRedactor(secrets), s)
 	for _, r := range redactions {
 		s = r.re.ReplaceAllString(s, r.with)
 	}
-	return recordmask.ReportText(diagnosticRedactor, s)
+	return s
+}
+
+func runenvRedactor(secrets []string) *redact.Redactor {
+	var values []string
+	for _, secret := range secrets {
+		if len(secret) >= minSecretLen {
+			values = append(values, secret)
+		}
+	}
+	if len(values) == 0 {
+		return diagnosticRedactor
+	}
+	return redact.New(redact.Options{Mask: redacted, Values: values})
 }

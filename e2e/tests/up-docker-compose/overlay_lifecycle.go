@@ -4,6 +4,7 @@ package up
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,12 +39,32 @@ func (tc *testContext) verifyMissingComposeOverride(
 		framework.ExpectNoError(os.WriteFile(override, contents, 0o600))
 	})
 	framework.ExpectNoError(os.Remove(override))
-	_, err = tc.f.DevsySSHOnce(ctx, workspace, "true")
+	_, stderr, err := tc.f.ExecCommandDiagnosticCapture(ctx, []string{
+		"workspace", "ssh", workspace, "--command", "true", "--debug",
+	})
 	gomega.Expect(err).To(gomega.HaveOccurred())
-	gomega.Expect(err.Error()).To(gomega.ContainSubstring("saved project files are unavailable"))
+	gomega.Expect(hasMissingComposeProjectEvent(stderr)).To(
+		gomega.BeTrue(), "expected the structured missing Compose project error",
+	)
 	after, err := tc.inspectContainer(ctx, []string{before.ID})
 	framework.ExpectNoError(err)
 	gomega.Expect(after.ID).To(gomega.Equal(before.ID))
 	gomega.Expect(after.Image).To(gomega.Equal(before.Image))
 	gomega.Expect(after.State.Running).To(gomega.BeFalse())
+}
+
+func hasMissingComposeProjectEvent(stderr string) bool {
+	for line := range strings.SplitSeq(stderr, "\n") {
+		var event struct {
+			Kind    string
+			Outcome string
+			Message string
+		}
+		if json.Unmarshal([]byte(line), &event) == nil &&
+			event.Kind == "error" && event.Outcome == "error" &&
+			strings.Contains(event.Message, "saved project files are unavailable") {
+			return true
+		}
+	}
+	return false
 }
