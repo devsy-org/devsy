@@ -1,6 +1,9 @@
 package diagnosticredact
 
-import "strings"
+import (
+	"encoding/json"
+	"strings"
+)
 
 type recordCursor struct {
 	start, scan int
@@ -57,16 +60,44 @@ func (m *recordMasker) maskCandidate(value string, c *recordCursor) {
 	if input[0] == '"' && !atLineStart {
 		return
 	}
-	if !m.structured(input) {
+	if skip := m.unstructuredObjectRun(input); skip != 0 {
+		c.scan = pos + skip
 		return
 	}
-	n, complete := m.structuredRecord(input)
+	n, complete := m.parseCandidate(input)
+	if m.parseBudget == 0 {
+		m.writeFields(value[c.start:pos])
+		m.output.WriteString(m.redactor.Mask())
+		c.start, c.scan = len(value), len(value)
+		return
+	}
 	if n == 0 {
 		return
 	}
 	frame := candidateFrame{start: pos - c.start, end: pos - c.start + n, complete: complete}
 	end := c.start + m.writeCandidate(value[c.start:], frame)
 	c.start, c.scan = end, end
+	c.lineStart = true
+}
+
+func (m *recordMasker) unstructuredObjectRun(text string) int {
+	if !strings.HasPrefix(text, "{{") || strings.HasPrefix(m.redactor.Mask(), "{") {
+		return 0
+	}
+	// Only the last brace can open an object or a masked scalar.
+	return len(text) - len(strings.TrimLeft(text, "{")) - 1
+}
+
+func (m *recordMasker) parseCandidate(input string) (int, bool) {
+	if !m.structured(input) || m.parseBudget == 0 {
+		return 0, false
+	}
+	n, complete := m.structuredRecord(input)
+	if complete {
+		// A complete record is decoded again by the shared sanitizer.
+		m.parseBudget = max(0, m.parseBudget-n)
+	}
+	return n, complete
 }
 
 func quotedMember(text string) bool {
@@ -83,26 +114,22 @@ func (m *recordMasker) writeCandidate(text string, frame candidateFrame) int {
 	}
 	m.writeFields(text[:frame.start])
 	if frame.complete {
-		m.output.WriteString(wholeRecord(m.redactor, text[frame.start:frame.end]))
+		m.writeCompleteCandidate(text[frame.start:frame.end])
 	} else {
 		m.output.WriteString(m.redactor.Mask())
 	}
 	return frame.end
 }
 
-func (m *recordMasker) overlappingField(text string, at int) (int, bool) {
-	if !strings.ContainsAny(text[:at], ":=") {
-		return 0, false
+func (m *recordMasker) writeCompleteCandidate(text string) {
+	masked := wholeRecord(m.redactor, text)
+	if text[0] == '"' && masked != text {
+		// A decoded label in a masked scalar must not frame the following text.
+		scalar, _ := json.Marshal(m.redactor.Mask())
+		m.output.Write(scalar)
+		return
 	}
-	for _, edit := range m.redactor.DiagnosticFieldEdits(text) {
-		if edit.Start > at {
-			break
-		}
-		if edit.End > at {
-			return edit.Start, true
-		}
-	}
-	return 0, false
+	m.output.WriteString(masked)
 }
 
 func (m *recordMasker) fieldTailEnd(text string, frame candidateFrame) int {
@@ -110,27 +137,8 @@ func (m *recordMasker) fieldTailEnd(text string, frame candidateFrame) int {
 		return len(text)
 	}
 	m.scanBudget -= int64(len(text))
-	for _, edit := range m.redactor.DiagnosticFieldEdits(text) {
-		if edit.Start > frame.start {
-			break
-		}
-		if edit.End > frame.start {
-			return max(frame.end, edit.End)
-		}
+	if edit, ok := m.fieldCovering(text, frame.start); ok {
+		return max(frame.end, edit.End)
 	}
 	return len(text)
-}
-
-func (m *recordMasker) writeFields(text string) {
-	if !strings.ContainsAny(text, ":=") {
-		m.output.WriteString(text)
-		return
-	}
-	from := 0
-	for _, edit := range m.redactor.DiagnosticFieldEdits(text) {
-		m.output.WriteString(text[from:edit.Start])
-		m.output.WriteString(edit.Replacement)
-		from = edit.End
-	}
-	m.output.WriteString(text[from:])
 }

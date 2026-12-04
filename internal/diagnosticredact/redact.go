@@ -22,7 +22,7 @@ func Record(redactor *redact.Redactor, value string) string {
 		return value
 	}
 	value = redactor.RedactRegistered(value)
-	if json.Valid([]byte(value)) {
+	if len(value) <= maxStructuredRecordBytes && validJSON(value) {
 		return wholeRecord(redactor, value)
 	}
 	return wholeRecord(redactor, maskRecords(redactor, value))

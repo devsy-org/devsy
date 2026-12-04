@@ -32,9 +32,11 @@ func Output(cmd *exec.Cmd, includeStdout bool) ([]byte, error) {
 	if includeStdout {
 		wrapped.stdout = stdout
 	}
-	stderr := diagnosticredact.Records(redactor, wrapped.stderr())
+	var stderr string
 	if capture != nil {
 		stderr = capture.finish(err, redactor)
+	} else {
+		stderr = wrapped.displayStderr(redactor)
 	}
 	wrapped.setDisplay(redactor, stderr)
 	return stdout, wrapped
@@ -61,7 +63,7 @@ func (c *stderrCapture) finish(cause error, redactor *redact.Redactor) string {
 		exit.Stderr = []byte(raw)
 	}
 	if c.raw.omitted == 0 {
-		return diagnosticredact.Records(redactor, raw)
+		return maskDiagnostic(redactor, raw, diagnosticredact.Records)
 	}
 	if c.structured.found || c.structured.isCandidate() {
 		return redactor.Mask()

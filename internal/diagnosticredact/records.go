@@ -14,22 +14,24 @@ func Records(redactor *redact.Redactor, value string) string {
 		return value
 	}
 	value = redactor.RedactRegistered(value)
-	if validJSON(value) {
+	if len(value) <= maxStructuredRecordBytes && validJSON(value) {
 		return wholeRecord(redactor, value)
 	}
 	return maskRecords(redactor, value)
 }
 
 type recordMasker struct {
-	redactor   *redact.Redactor
-	output     strings.Builder
-	scanBudget int64
+	redactor    *redact.Redactor
+	output      strings.Builder
+	scanBudget  int64
+	parseBudget int
 }
 
 func maskRecords(redactor *redact.Redactor, value string) string {
 	masker := &recordMasker{
-		redactor:   redactor,
-		scanBudget: int64(maxStructuredRecordBytes)*16 + int64(len(value))*scanBudgetPerByte,
+		redactor:    redactor,
+		scanBudget:  int64(maxStructuredRecordBytes)*16 + int64(len(value))*scanBudgetPerByte,
+		parseBudget: maxStructuredParseBytes,
 	}
 	masker.maskTextAndRecords(value)
 	return masker.output.String()
@@ -51,7 +53,7 @@ func LooksLikeStructuredJSON(value string) bool {
 		rest := strings.TrimLeft(value[1:], " \t\r\n")
 		return rest == "" || rest[0] == '"' || rest[0] == '}'
 	case '[':
-		return looksLikeJSONList(strings.TrimLeft(value[1:], " \t\r\n"))
+		return looksLikeJSONList(value[1:], decodeListScalar)
 	case '"':
 		return true
 	default:
@@ -59,25 +61,40 @@ func LooksLikeStructuredJSON(value string) bool {
 	}
 }
 
-func looksLikeJSONList(rest string) bool {
+func looksLikeJSONList(rest string, decode func(string) (int, error)) bool {
+	rest = strings.TrimLeft(rest, " \t\r\n")
 	if rest == "" || strings.ContainsRune(`{[]"`, rune(rest[0])) {
 		return true
 	}
 	if !strings.ContainsRune(`-0123456789tfn`, rune(rest[0])) {
 		return false
 	}
-	decoder := json.NewDecoder(strings.NewReader(rest))
-	var first json.RawMessage
-	if err := decoder.Decode(&first); err != nil {
+	end, err := decode(rest)
+	if err != nil {
 		return errors.Is(err, io.ErrUnexpectedEOF)
 	}
-	tail := strings.TrimLeft(rest[int(decoder.InputOffset()):], " \t\r\n")
+	tail := strings.TrimLeft(rest[end:], " \t\r\n")
 	return tail == "" || tail[0] == ',' || tail[0] == ']'
+}
+
+func decodeListScalar(text string) (int, error) {
+	end, _, err := decodeJSONPrefix(text)
+	return end, err
+}
+
+func decodeJSONPrefix(text string) (end, read int, err error) {
+	reader := strings.NewReader(text)
+	decoder := json.NewDecoder(reader)
+	var record json.RawMessage
+	err = decoder.Decode(&record)
+	return int(decoder.InputOffset()), len(text) - reader.Len(), err
 }
 
 const (
 	maxStructuredRecordBytes = 64 << 10
 	maxStructuredRecordDepth = 10_000
+	maxStructuredParseBytes  = 2 << 20
+	minStructuredParseCharge = 512
 	scanBudgetPerByte        = 64
 	scalarBytes              = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.+-_"
 )
@@ -292,6 +309,9 @@ func (m *recordMasker) closedRecordLength(value, prefix string) int {
 // value that is now the mask marker, so it is still framed as one record.
 func (m *recordMasker) structured(candidate string) bool {
 	window := candidate[:min(len(candidate), maxStructuredRecordBytes)]
+	if window[0] == '[' {
+		return looksLikeJSONList(window[1:], m.decodeCandidate) || m.maskLedContainer(candidate)
+	}
 	return LooksLikeStructuredJSON(window) || m.maskLedContainer(candidate)
 }
 
@@ -359,14 +379,23 @@ func scalarLength(text string) int {
 func (m *recordMasker) structuredRecord(value string) (int, bool) {
 	limit := min(len(value), maxStructuredRecordBytes)
 	prefix := value[:limit]
-	decoder := json.NewDecoder(strings.NewReader(prefix))
-	var record json.RawMessage
-	if err := decoder.Decode(&record); err != nil {
+	end, err := m.decodeCandidate(prefix)
+	if m.parseBudget == 0 {
+		return 0, false
+	}
+	if err != nil {
 		return m.malformedRecordLength(value, prefix, err), false
 	}
-	end := int(decoder.InputOffset())
 	if prefix[0] == '"' && quotedMember(value[end:]) {
 		return 0, false
 	}
 	return end, true
+}
+
+func (m *recordMasker) decodeCandidate(text string) (int, error) {
+	limit := min(len(text), m.parseBudget)
+	end, read, err := decodeJSONPrefix(text[:limit])
+	// Charge decoder setup even for tiny records.
+	m.parseBudget = max(0, m.parseBudget-max(read, minStructuredParseCharge))
+	return end, err
 }

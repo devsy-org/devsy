@@ -29,7 +29,7 @@ func WrapCommandErrorWithEnvironment(stdout []byte, err error, environment []str
 	}
 	wrapped := &Error{stdout: stdout, err: err}
 	redactor := redact.New(redact.Options{Environment: environment})
-	wrapped.setDisplay(redactor, diagnosticredact.Records(redactor, wrapped.stderr()))
+	wrapped.setDisplay(redactor, wrapped.displayStderr(redactor))
 	return wrapped
 }
 
@@ -38,8 +38,8 @@ func WrapCombinedOutputError(output string, err error, environment []string) err
 		return nil
 	}
 	redactor := redact.New(redact.Options{Environment: environment})
-	cause := diagnosticredact.Record(redactor, err.Error())
-	masked := strings.TrimSpace(diagnosticredact.Record(redactor, output))
+	cause := maskDiagnostic(redactor, err.Error(), diagnosticredact.Record)
+	masked := strings.TrimSpace(maskDiagnostic(redactor, output, diagnosticredact.Record))
 	if masked == "" {
 		if cause == err.Error() {
 			return err
@@ -71,7 +71,7 @@ func (e *Error) Error() string {
 		return e.maskedCapture + ": " + e.maskedCause
 	}
 	redactor := redact.New(redact.Options{Environment: os.Environ()})
-	return e.display(redactor, diagnosticredact.Records(redactor, e.stderr()))
+	return e.display(redactor, e.displayStderr(redactor))
 }
 
 func (e *Error) Unwrap() error {
@@ -105,10 +105,18 @@ func (e *Error) output() string {
 }
 
 func (e *Error) stderr() string {
+	return string(e.stderrBytes())
+}
+
+func (e *Error) stderrBytes() []byte {
 	if exit, ok := errors.AsType[*exec.ExitError](e.err); ok {
-		return string(exit.Stderr)
+		return exit.Stderr
 	}
-	return ""
+	return nil
+}
+
+func (e *Error) displayStderr(redactor *redact.Redactor) string {
+	return maskDiagnostic(redactor, e.stderrBytes(), diagnosticredact.Records)
 }
 
 func (e *Error) setDisplay(redactor *redact.Redactor, stderr string) {
@@ -117,9 +125,24 @@ func (e *Error) setDisplay(redactor *redact.Redactor, stderr string) {
 }
 
 func (e *Error) display(redactor *redact.Redactor, stderr string) string {
-	stdout := diagnosticredact.Records(redactor, string(e.stdout))
-	cause := diagnosticredact.Records(redactor, e.err.Error())
-	return diagnosticredact.Record(redactor, commandErrorOutput(stdout, stderr, cause))
+	stdout := maskDiagnostic(redactor, e.stdout, diagnosticredact.Records)
+	cause := maskDiagnostic(redactor, e.err.Error(), diagnosticredact.Records)
+	output := commandErrorOutput(stdout, stderr, cause)
+	return maskDiagnostic(redactor, output, diagnosticredact.Record)
+}
+
+const (
+	maxCommandDiagnosticBytes = 64 << 10
+	omittedCommandDiagnostic  = "[command diagnostic omitted: size limit]"
+)
+
+func maskDiagnostic[T ~string | ~[]byte](
+	redactor *redact.Redactor, input T, mask func(*redact.Redactor, string) string,
+) string {
+	if len(input) > maxCommandDiagnosticBytes {
+		return omittedCommandDiagnostic
+	}
+	return mask(redactor, string(input))
 }
 
 func commandErrorOutput(stdout, stderr, cause string) string {
@@ -134,7 +157,10 @@ func commandErrorOutput(stdout, stderr, cause string) string {
 }
 
 func formatTaskkillDiagnostic(pid int, err error, output []byte) error {
-	detail := truncateOutput(diagnosticredact.EnvironmentRecord(string(output)))
+	detail := omittedCommandDiagnostic
+	if len(output) <= maxCommandDiagnosticBytes {
+		detail = truncateOutput(diagnosticredact.EnvironmentRecord(string(output)))
+	}
 	return fmt.Errorf("taskkill /PID %d /T /F: %w: %s", pid, err, detail)
 }
 

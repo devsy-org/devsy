@@ -145,6 +145,60 @@ func TestDiagnosticMasksBareMemberAfterClosedRecord(t *testing.T) {
 	}
 }
 
+func TestDiagnosticParseBudgetMasksTheRemainingInput(t *testing.T) {
+	r := redact.FromEntries(nil)
+	const segment = `{"status":"ready"} `
+	const tail = `{"Cookie":"synthetic-over-budget-value"} public diagnostic after budget`
+	count := maxStructuredParseBytes / minStructuredParseCharge
+	for _, apply := range []func(*redact.Redactor, string) string{Records, Record} {
+		assert.Equal(t, "notice "+segment+"public diagnostic",
+			apply(r, "notice "+segment+"public diagnostic"))
+		out := apply(r, "notice "+strings.Repeat(segment, count)+tail)
+		assert.True(t, strings.HasPrefix(out, "notice "+segment))
+		assert.True(t, strings.HasSuffix(out, r.Mask()))
+		assert.NotContains(t, out, "synthetic-over-budget-value")
+		assert.NotContains(t, out, "public diagnostic after budget")
+		assert.Less(t, strings.Count(out, segment), count)
+	}
+}
+
+func TestDiagnosticDecodesJSONStringAfterSameLineRecord(t *testing.T) {
+	r := redact.FromEntries(nil)
+	const input = `{"status":"ready"} "Cookie\u003a synthetic-decoded-field" public tail`
+	for _, apply := range []func(*redact.Redactor, string) string{Records, Record} {
+		out := apply(r, input)
+		assert.NotContains(t, out, "synthetic-decoded-field")
+		assert.Contains(t, out, `{"status":"ready"}`)
+		assert.Contains(t, out, "public tail")
+	}
+}
+
+func TestDiagnosticOversizedFieldPreservesIndependentRecords(t *testing.T) {
+	r := redact.FromEntries(nil)
+	const fixture = "synthetic-oversized-field"
+	value := strings.Repeat("z", maxStructuredRecordBytes) + fixture
+	for _, eol := range []string{"\n", "\r", "\r\n"} {
+		prefix := "public head" + eol
+		suffix := eol + "public detail" + eol + `{"status":"ready"}` + " public tail"
+		for _, fold := range []string{"\t", "Bearer "} {
+			input := prefix + "Cookie: " + value + eol + fold + fixture + suffix
+			for _, apply := range []func(*redact.Redactor, string) string{Records, Record} {
+				out := apply(r, input)
+				assert.NotContains(t, out, fixture)
+				assert.Equal(t, prefix+r.Mask()+suffix, out)
+			}
+		}
+	}
+}
+
+func TestDiagnosticBraceRunKeepsTheLastObjectCandidate(t *testing.T) {
+	r := redact.FromEntries(nil)
+	const fixture = "synthetic-last-object-value"
+	prefix := "notice " + strings.Repeat("{", 100)
+	input := prefix + `{"Cookie":"` + fixture + `"} public`
+	assert.Equal(t, prefix+`{"Cookie":"***"} public`, Records(r, input))
+}
+
 func TestMaskedScalarEndRecognizesMarkerThroughWindow(t *testing.T) {
 	const marker = "5678"
 	const prefix = "1234"

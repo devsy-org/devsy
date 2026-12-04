@@ -2,6 +2,8 @@ package command
 
 import (
 	"errors"
+	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -50,4 +52,29 @@ func TestCombinedOutputErrorKeepsAPublicCauseUnwrapped(t *testing.T) {
 	cause := errors.New("exit failed")
 	assert.Same(t, cause, WrapCombinedOutputError("", cause, combinedOutputEnvironment()))
 	assert.NoError(t, WrapCombinedOutputError("output", nil, nil))
+}
+
+func TestCombinedOutputErrorOmitsOutputPastDiagnosticCap(t *testing.T) {
+	cause := errors.New("fixture failure")
+	const fixture = "public output"
+	atLimit := strings.Repeat("a", maxCommandDiagnosticBytes-len(fixture)) + fixture
+	wrapped := WrapCombinedOutputError(atLimit, cause, nil)
+	assert.Equal(t, atLimit+": "+cause.Error(), wrapped.Error())
+
+	overLimit := atLimit + "b"
+	wrapped = WrapCombinedOutputError(overLimit, cause, nil)
+	require.ErrorIs(t, wrapped, cause)
+	assert.Equal(t, omittedCommandDiagnostic+": "+cause.Error(), wrapped.Error())
+	assert.True(t, MatchErrorOutput(wrapped, func(s string) bool {
+		return s == overLimit+": "+cause.Error()
+	}))
+}
+
+func TestWrapCommandErrorCapsAggregateDiagnostic(t *testing.T) {
+	stderr := strings.Repeat("a", maxCommandDiagnosticBytes/2)
+	stdout := []byte(strings.Repeat("b", maxCommandDiagnosticBytes/2))
+	cause := &exec.ExitError{Stderr: []byte(stderr)}
+	wrapped := WrapCommandErrorWithEnvironment(stdout, cause, nil)
+	require.ErrorIs(t, wrapped, cause)
+	assert.Equal(t, omittedCommandDiagnostic, wrapped.Error())
 }

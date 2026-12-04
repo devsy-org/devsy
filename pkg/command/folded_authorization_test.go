@@ -20,6 +20,8 @@ const (
 	foldedChildStdout = "DEVSY_TEST_FOLDED_STDOUT"
 	foldedChildStderr = "DEVSY_TEST_FOLDED_STDERR"
 	foldedChildArg    = "-test.run=^TestFoldedAuthorizationChild$"
+	largeChildStdout  = "DEVSY_TEST_LARGE_STDOUT"
+	largeChildFixture = "synthetic-oversized-stdout"
 )
 
 var foldedJSONString = "\"Authorization:\"\n Bearer " + foldedToken + "\n\n" + foldedPublic
@@ -37,9 +39,24 @@ func TestFoldedAuthorizationChild(t *testing.T) {
 	if os.Getenv(foldedChildEnv) == "" {
 		t.Skip("helper process")
 	}
-	_, _ = fmt.Fprint(os.Stdout, os.Getenv(foldedChildStdout))
+	stdout := os.Getenv(foldedChildStdout)
+	if os.Getenv(largeChildStdout) == "1" {
+		stdout = strings.Repeat("a", 4<<20) + largeChildFixture
+	}
+	_, _ = fmt.Fprint(os.Stdout, stdout)
 	_, _ = fmt.Fprint(os.Stderr, os.Getenv(foldedChildStderr))
 	os.Exit(3)
+}
+
+func TestOutputOmitsOversizedFailureStdout(t *testing.T) {
+	cmd := foldedChild(t, "", "public stderr")
+	cmd.Env = append(cmd.Env, largeChildStdout+"=1")
+	stdout, err := Output(cmd, IncludeFailureStdout)
+	require.Error(t, err)
+	assert.True(t, strings.HasSuffix(string(stdout), largeChildFixture))
+	assert.Contains(t, err.Error(), omittedCommandDiagnostic)
+	assert.Contains(t, err.Error(), "public stderr")
+	assert.NotContains(t, err.Error(), largeChildFixture)
 }
 
 func foldedChild(t *testing.T, stdout, stderr string) *exec.Cmd {
