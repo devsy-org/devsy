@@ -330,7 +330,7 @@ func (r *Recorder) denyKey(d egress.Denial) (denyKey, bool) {
 		r.unrecorded()
 		return denyKey{}, false
 	}
-	return denyKey{dest: dest{host: r.visible(d.Target), port: d.Port}, reason: d.Reason}, true
+	return denyKey{host: r.visible(d.Target), port: d.Port, reason: d.Reason}, true
 }
 
 // visible returns the host to put in an event, or "" when the address must be
