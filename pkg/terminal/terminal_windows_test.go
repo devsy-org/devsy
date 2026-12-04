@@ -35,14 +35,12 @@ func (s *WindowsTerminalSuite) TestVTArrowKeysArrive() {
 		_, readErr := input.Read(buf)
 		done <- readErr
 	}()
-	s.Require().Eventually(func() bool {
-		select {
-		case <-done:
-			return true
-		default:
-			return false
-		}
-	}, time.Second, time.Millisecond)
+	select {
+	case readErr := <-done:
+		s.NoError(readErr)
+	case <-time.After(time.Second):
+		s.T().Fatal("read did not complete")
+	}
 	s.Equal([]byte("\x1b[A\x1b[B\x1b[C\x1b[D"), buf)
 }
 
