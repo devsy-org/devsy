@@ -15,7 +15,7 @@ func (s *DockerDriverTestSuite) TestRunImageDevContainerRejectsRunArgsBeforeRunt
 	run := func(runArgs ...string) error {
 		return d.RunImageDevContainer(context.Background(), &driver.RunImageDevContainerParams{
 			ParsedConfig: &config.DevContainerConfig{
-				NonComposeBase: config.NonComposeBase{RunArgs: runArgs},
+				RunArgs: runArgs,
 			},
 			Options: &driver.RunOptions{Image: "alpine:3.22"},
 		})
@@ -35,7 +35,7 @@ func (s *DockerDriverTestSuite) TestRunImageDevContainerRejectsRunArgsBeforeRunt
 func (s *DockerDriverTestSuite) TestValidateRunImageDevContainerChecksRunArgs() {
 	err := (&dockerDriver{}).ValidateRunImageDevContainer(&driver.RunImageDevContainerParams{
 		ParsedConfig: &config.DevContainerConfig{
-			NonComposeBase: config.NonComposeBase{RunArgs: []string{"--tty", "false"}},
+			RunArgs: []string{"--tty", "false"},
 		},
 	})
 	s.EqualError(
