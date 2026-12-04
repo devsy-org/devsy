@@ -11,50 +11,34 @@ import (
 type sweepInventoryStore struct {
 	ttlWriteStore
 	afterSnapshot func()
-	refresh       func() error
-	refreshed     bool
 }
 
 func (s *sweepInventoryStore) List() ([]session.Session, error) {
-	if s.refreshed {
-		if err := s.refresh(); err != nil {
-			return nil, err
-		}
-	}
 	rows, err := s.Store.List()
 	if after := s.afterSnapshot; after != nil {
 		s.afterSnapshot = nil
 		after()
-		s.refreshed = true
 	}
 	return rows, err
 }
 
-func (s *EngineSuite) TestSweepRechecksInventoryAfterRunEnds() {
-	s.Run("row appeared", func() { s.checkSweepInventoryAfterRun(nil) })
-	s.Run("refresh failed", func() { s.checkSweepInventoryAfterRun(errBoom) })
-}
-
-func (s *EngineSuite) checkSweepInventoryAfterRun(refreshErr error) {
-	s.SetupTest()
+func (s *EngineSuite) TestSweepWaitsForNextInventoryAfterRunEnds() {
 	f := s.setupRun()
 	store := &sweepInventoryStore{
 		Store:         s.store,
 		blocked:       writeEndIntent,
 		afterSnapshot: func() { s.runExpiredAfterSweepSnapshot(f.eng) },
-		refresh: func() error {
-			if f.eng.mu.TryLock() {
-				f.eng.mu.Unlock()
-				s.Fail("inventory refreshed without the engine mutex")
-			}
-			return refreshErr
-		},
 	}
 	f.eng.store = store
 	_, err := f.eng.Sweep(s.T().Context())
-	s.ErrorIs(err, refreshErr)
+	s.Require().NoError(err)
 	s.Zero(s.reclaimCalls())
 	s.NotEmpty(s.fake.Snapshot())
+	store.blocked = ""
+	_, err = f.eng.Sweep(s.T().Context())
+	s.Require().NoError(err)
+	s.Equal(1, s.reclaimCalls())
+	s.Empty(s.fake.Snapshot())
 }
 
 func (s *EngineSuite) runExpiredAfterSweepSnapshot(e *Engine) {

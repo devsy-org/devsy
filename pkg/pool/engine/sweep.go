@@ -20,8 +20,7 @@ const sweepErrorDelay = 5 * time.Second
 // recorded end intent and skips live owners, whose run context enforces TTL.
 // A queued end moves to reclaiming for the next pass. Other ended sessions
 // get one reclaim attempt when due. Sweep returns the earliest expiry or
-// retry time, or zero if none waits. Store failures back off bookkeeping,
-// while verified expired workspaces remain eligible for cleanup after a successful list.
+// retry time, or zero if none waits. Store failures back off bookkeeping.
 func (e *Engine) Sweep(ctx context.Context) (next time.Time, err error) {
 	defer recoverRunPanic(&err)
 	sessions, err := e.store.List()
@@ -30,19 +29,7 @@ func (e *Engine) Sweep(ctx context.Context) (next time.Time, err error) {
 	}
 	e.expireSweepRetries()
 	next, err = e.sweepRows(ctx, sessions)
-	if fenceErr := e.refreshQueueFence(); fenceErr != nil {
-		return next, errors.Join(err, fenceErr)
-	}
-	wake, retryErr := e.retrySweepExpiries(ctx, inventoryIDs(sessions))
-	return earliest(next, wake), errors.Join(err, retryErr)
-}
-
-func inventoryIDs(sessions []session.Session) map[string]bool {
-	ids := make(map[string]bool, len(sessions))
-	for _, row := range sessions {
-		ids[row.ID] = true
-	}
-	return ids
+	return next, errors.Join(err, e.refreshQueueFence())
 }
 
 func (e *Engine) sweepRows(ctx context.Context, sessions []session.Session) (time.Time, error) {
@@ -127,6 +114,9 @@ func (e *Engine) sweepLocked(
 	}
 	e.trackExpiry(cur, session.EndResult{}, false)
 	if reclaimPending(cur.State) {
+		if e.noWorkspace(cur) {
+			remove = e.settleNeverStarted
+		}
 		reclaimed, err := e.reclaimDue(cleanup, cur, remove)
 		return reclaimed, time.Time{}, err
 	}
@@ -157,21 +147,6 @@ func (e *Engine) sweepEnd(
 		return ended, cleanupEndError(ctx, cur.ID, err, remove)
 	}
 	return e.reclaimOnce(ctx, ended, remove)
-}
-
-func (e *Engine) retrySweepExpiries(
-	ctx context.Context, handled map[string]bool,
-) (_ time.Time, err error) {
-	defer recoverRunPanic(&err)
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.isStopping() || e.sweeping != nil {
-		return time.Time{}, nil
-	}
-	return e.retryExpired(
-		ctx,
-		expiryPass{handled: handled, remove: e.sweepRemoveResources, sweep: true},
-	)
 }
 
 func (e *Engine) sweeps(id string) bool {

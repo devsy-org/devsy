@@ -278,11 +278,11 @@ func (e *Engine) endUnpromotedRun(
 }
 
 func (e *Engine) promoteRun(admitted session.Session) (session.Session, error) {
-	if len(e.expiries) >= e.runtimeLimit {
-		return session.Session{}, session.ErrPoolFull
-	}
 	if err := e.requireFirstInQueue(admitted); err != nil {
 		return session.Session{}, err
+	}
+	if len(e.expiries) >= e.runtimeLimit {
+		return session.Session{}, session.ErrPoolFull
 	}
 	cur, ok, err := e.store.Promote()
 	if err != nil {
@@ -302,6 +302,7 @@ func (e *Engine) requireFirstInQueue(admitted session.Session) error {
 	if err != nil {
 		return err
 	}
+	e.discardMissingExpiries(all)
 	for _, s := range all {
 		if s.State == session.StateQueued && s.Seq < admitted.Seq {
 			return session.ErrPoolFull
@@ -359,6 +360,9 @@ func (e *Engine) startWorkspace(
 func (e *Engine) startProvider(ctx context.Context, cur session.Session, spec provider.Spec) error {
 	if e.isStopping() {
 		return ErrShuttingDown
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := e.reserveExpiry(cur); err != nil {
 		return err

@@ -25,7 +25,7 @@ func (s reviewInventoryWithout) List() ([]session.Session, error) {
 	return slices.DeleteFunc(rows, func(row session.Session) bool { return row.ID == s.id }), err
 }
 
-func (s *EngineSuite) TestReviewListedRetryBeforeCacheOnlyWork() {
+func (s *EngineSuite) TestShutdownRetriesListedRowWithoutReclaimingUnlistedID() {
 	listed := s.sessionIn(session.StateReclaiming)
 	absent := s.sessionIn(session.StateBusy)
 	s.spawn(listed.ID)
@@ -36,21 +36,18 @@ func (s *EngineSuite) TestReviewListedRetryBeforeCacheOnlyWork() {
 	s.fake.FailNext(providertest.MethodReclaim, errBoom)
 	var calls []string
 	synctest.Test(s.T(), func(t *testing.T) {
-		s.fake.SetHook(func(ctx context.Context, call providertest.Call) {
+		s.fake.SetHook(func(_ context.Context, call providertest.Call) {
 			if call.Method == providertest.MethodReclaim {
 				calls = append(calls, call.Session)
-				if call.Session == absent.ID {
-					<-ctx.Done()
-				}
 			}
 		})
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
-		err := s.eng.Shutdown(ctx)
-		t.Logf("shutdown=%v; listed=%s; cached=%s; calls=%v; listed row=%s; remaining resources=%d",
-			err, listed.ID, absent.ID, calls, s.load(listed.ID).State, len(s.fake.Snapshot()))
+		s.NoError(s.eng.Shutdown(ctx))
 	})
 	s.Equal(session.StateDeleted, s.load(listed.ID).State)
+	s.Equal([]string{listed.ID, listed.ID}, calls)
+	s.Len(s.fake.Snapshot(), 2)
 }
 
 func (s *EngineSuite) TestReviewEndAuditFailureDoesNotStarveListedWorkspace() {

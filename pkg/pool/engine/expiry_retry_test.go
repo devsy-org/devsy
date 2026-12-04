@@ -14,22 +14,60 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
-func (s *EngineSuite) TestCacheOnlyExpiryReleasesConfirmedSlot() {
+func (s *EngineSuite) TestMissingExpiryRowDoesNotAuthorizeReclaim() {
 	s.setupWithLimits(session.Limits{MaxConcurrent: 1, MaxQueued: 1})
 	cur := s.sessionIn(session.StateBusy)
 	s.spawnTracked(cur)
 	s.eng.trackExpiry(cur, session.EndResult{}, true)
 	s.Require().NoError(os.Remove(filepath.Join(s.sessionsDir, cur.ID+".json")))
-	_, err := s.eng.Sweep(s.T().Context())
+	ctx := s.T().Context()
+	resources := s.fake.Snapshot()
+	s.Require().NotEmpty(resources)
+	_, err := s.eng.Sweep(ctx)
 	s.Require().NoError(err)
-	s.Empty(s.fake.Snapshot())
-	s.NotContains(s.eng.expiries, cur.ID)
-	s.assertAuditedExpiryReclaims(cur.ID, resultDeleted)
+	s.Zero(s.reclaimCalls())
+	s.ElementsMatch(resources, s.fake.Snapshot())
 	adm, err := s.store.Admit("next")
 	s.Require().NoError(err)
 	next, err := s.eng.promoteRun(adm.Session)
 	s.Require().NoError(err)
 	s.Equal(session.StateSpawning, next.State)
+	s.NotContains(s.eng.expiries, cur.ID)
+	s.Require().NoError(s.eng.Shutdown(ctx))
+	s.NotContains(s.fake.Calls(), providertest.Call{
+		Method:  providertest.MethodReclaim,
+		Pool:    testPool,
+		Session: cur.ID,
+	})
+	s.ElementsMatch(resources, s.fake.Snapshot())
+}
+
+func (s *EngineSuite) TestMissingRowAfterRemovalReleasesSlotOnlyWithInventory() {
+	s.setupWithLimits(session.Limits{MaxConcurrent: 1, MaxQueued: 1})
+	cur := s.sessionIn(session.StateReclaiming)
+	s.spawnTracked(cur)
+	s.eng.trackExpiry(cur, session.EndResult{}, true)
+	s.now = Due(cur)
+	store := &ttlWriteStore{Store: s.store, blocked: writeDeleted}
+	s.eng.store = store
+	_, err := s.eng.Reclaim(s.T().Context(), cur.ID)
+	s.Require().ErrorIs(err, errBoom)
+	s.Require().Empty(s.fake.Snapshot())
+	s.Require().Equal(session.StateReclaiming, s.load(cur.ID).State)
+	s.Require().NoError(os.Remove(filepath.Join(s.sessionsDir, cur.ID+".json")))
+	adm, err := s.store.Admit("next")
+	s.Require().NoError(err)
+	store.blocked = listSessions
+	_, err = s.eng.promoteRun(adm.Session)
+	s.Require().ErrorIs(err, errBoom)
+	s.Contains(s.eng.expiries, cur.ID)
+	s.Equal(session.StateQueued, s.load(adm.Session.ID).State)
+	store.blocked = ""
+	next, err := s.eng.promoteRun(adm.Session)
+	s.Require().NoError(err)
+	s.Equal(session.StateSpawning, next.State)
+	s.NotContains(s.eng.expiries, cur.ID)
+	s.Equal(1, s.reclaimCalls())
 }
 
 func (s *EngineSuite) TestRejectedRunsDoNotRetainDurablyUnstartedExpiry() {
