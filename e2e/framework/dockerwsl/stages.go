@@ -671,8 +671,18 @@ func (d *dockerWSL) sshDiagnostics(ctx context.Context, ssh, alias string, last 
 func (d *dockerWSL) sshDaemonID(ctx context.Context, endpoint string) (string, error) {
 	var last error
 	for attempt := range sshAuthAttempts {
+		start := d.deps.Clock.Now()
 		res, err := d.run(ctx, stageOracles, runenv.CodeDockerWSLEndpoint,
 			d.dockerCommand(endpoint, "info", "--format", "{{.ID}}"))
+		_, _ = fmt.Fprintf(
+			d.deps.Out,
+			"oracle=ssh-docker-info attempt=%d duration=%s exit=%d timed_out=%t command_ok=%t\n",
+			attempt+1,
+			d.deps.Clock.Since(start).Round(time.Millisecond),
+			res.ExitCode,
+			res.TimedOut,
+			err == nil,
+		)
 		if err == nil {
 			id, parseErr := parseDaemonID(res.Stdout)
 			if parseErr != nil {
@@ -685,12 +695,42 @@ func (d *dockerWSL) sshDaemonID(ctx context.Context, endpoint string) (string, e
 			return id, nil
 		}
 		last = err
+		d.logSSHOracleStatus(ctx, attempt+1)
 		_, permanent := classifySSHFailure(res.Stderr + res.Stdout)
 		if permanent || !d.pause(ctx, attempt, sshAuthAttempts, sshAuthGap) {
 			break
 		}
 	}
 	return "", last
+}
+
+func (d *dockerWSL) logSSHOracleStatus(ctx context.Context, attempt int) {
+	// Only the exit status crosses the log boundary, never process arguments or command output.
+	const statusScript = `status=16
+pgrep -x sshd >/dev/null 2>&1 && status=$((status + 1))
+pgrep -x dockerd >/dev/null 2>&1 && status=$((status + 2))
+[ -S /var/run/docker.sock ] && status=$((status + 4))
+exit "$status"
+`
+	res, _ := d.script(ctx, stageOracles, runenv.CodeDockerWSLEndpoint,
+		wslScript{body: statusScript, timeout: 2 * time.Second})
+	if res.ExitCode < 16 || res.ExitCode > 23 {
+		_, _ = fmt.Fprintf(
+			d.deps.Out,
+			"oracle=ssh-docker-info attempt=%d wsl_status=unavailable timed_out=%t\n",
+			attempt,
+			res.TimedOut,
+		)
+		return
+	}
+	_, _ = fmt.Fprintf(
+		d.deps.Out,
+		"oracle=ssh-docker-info attempt=%d sshd_process=%t dockerd_process=%t docker_socket=%t\n",
+		attempt,
+		res.ExitCode&1 != 0,
+		res.ExitCode&2 != 0,
+		res.ExitCode&4 != 0,
+	)
 }
 
 // verifyOracles proves the SSH route reaches the WSL daemon, no TCP API exists
