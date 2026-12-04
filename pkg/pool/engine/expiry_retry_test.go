@@ -160,8 +160,14 @@ func (s *EngineSuite) TestLegacyExpiryDoesNotRequireStartedFlag() {
 					return row
 				},
 			}
-			_, err := s.eng.Sweep(s.T().Context())
+			wake, err := s.eng.Sweep(s.T().Context())
 			s.Require().ErrorIs(err, errBoom)
+			s.Zero(s.reclaimCalls())
+			s.NotEmpty(s.fake.Snapshot())
+			store.blocked = ""
+			s.now = wake
+			_, err = s.eng.Sweep(s.T().Context())
+			s.Require().NoError(err)
 			s.Empty(s.fake.Snapshot())
 		})
 	}

@@ -89,29 +89,9 @@ func (e *Engine) reclaimExpiryAttempt(
 	return errors.Join(err, out.closeErr, incompleteReclaim(out), e.auditReclaim(cur, out))
 }
 
-func (e *Engine) reclaimObservedExpiry(
-	ctx context.Context,
-	cur session.Session,
-	remove resourceRemover,
-) error {
-	if _, tracked := e.expiries[cur.ID]; tracked {
-		return e.reclaimExpired(ctx, cur.ID, remove)
-	}
-	if ctx.Err() != nil || !mayHaveWorkspace(cur) || !e.rowExpired(cur) {
-		return ctx.Err()
-	}
-	cur.Attempts++
-	return e.reclaimExpiryAttempt(ctx, cur, remove)
-}
-
 func mayHaveWorkspace(cur session.Session) bool {
 	return cur.Started ||
 		(cur.Seq == 0 && cur.State != session.StateQueued && cur.State != session.StateDeleted)
-}
-
-func (e *Engine) rowExpired(cur session.Session) bool {
-	return EndReason(cur.EndReason) == EndTTL ||
-		(e.ttl > 0 && !cur.Created.Add(e.ttl).After(e.now()))
 }
 
 func (e *Engine) needsExpiryReclaim(id string) bool {

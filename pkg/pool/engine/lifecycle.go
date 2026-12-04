@@ -68,17 +68,11 @@ func (e *Engine) lifecycleDeadline(cur session.Session) (EndReason, time.Time) {
 	return EndTTL, ttlAt
 }
 
-func (e *Engine) cleanupEndError(
+func cleanupEndError(
 	ctx context.Context, id string, err error, remove resourceRemover,
 ) error {
-	switch {
-	case errors.Is(err, ErrForeignPool), errors.Is(err, ErrNotEndable):
-		return err
-	case e.needsExpiryReclaim(id):
-		return errors.Join(err, e.reclaimExpired(ctx, id, remove))
-	case errors.Is(err, ErrAuditFailed):
+	if errors.Is(err, ErrAuditFailed) {
 		return errors.Join(err, reclaimWithoutBookkeeping(ctx, id, remove))
-	default:
-		return err
 	}
+	return err
 }

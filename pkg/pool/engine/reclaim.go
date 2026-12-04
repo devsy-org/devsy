@@ -136,7 +136,7 @@ func (e *Engine) attemptReclaimWith(
 	e.latchExpiry(cur.ID)
 	counted, err := e.store.CountReclaimAttempt(cur.ID)
 	if err != nil {
-		return session.Session{}, nil, errors.Join(err, e.reclaimObservedExpiry(ctx, cur, remove))
+		return session.Session{}, nil, err
 	}
 	cur = counted
 	e.trackExpiry(cur, session.EndResult{}, false)

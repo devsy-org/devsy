@@ -451,7 +451,7 @@ func (e *Engine) endSessionLocked(
 		next, reclaimErr := e.reclaimRun(ctx, cur)
 		return next, errors.Join(commitErr, reclaimErr)
 	}
-	return cur, errors.Join(commitErr, e.cleanupEndError(ctx, id, err, e.removeWhileRunning))
+	return cur, errors.Join(commitErr, cleanupEndError(ctx, id, err, e.removeWhileRunning))
 }
 
 func (e *Engine) removeWhileRunning(ctx context.Context, id string) (outcome, error) {
@@ -514,7 +514,7 @@ func (e *Engine) Interrupt(ctx context.Context, id string) (session.Session, err
 	return e.endRunLocked(ctx, id, session.EndResult{Reason: string(EndInterrupted)}, nil)
 }
 
-// A bookkeeping outage must not leave the workspace running.
+// An audit outage must not leave the workspace running.
 func reclaimWithoutBookkeeping(ctx context.Context, id string, remove resourceRemover) error {
 	if err := ctx.Err(); err != nil {
 		return err

@@ -149,27 +149,14 @@ func (e *Engine) sweepEnd(
 		e.queueExpiry.mark(cur)
 	}
 	e.trackExpiry(cur, result, reason == EndTTL)
-	loaded, err := e.load(cur.ID)
-	if err != nil {
-		return session.Session{}, err
-	}
-	ended, err := e.endLoaded(loaded, session.StateReclaiming, result)
+	ended, err := e.commitRunEnd(cur.ID, result)
 	if cur.State == session.StateQueued {
 		return ended, err
 	}
 	if err != nil {
-		if e.useObservedExpiry(cur, err) {
-			return ended, errors.Join(err, e.reclaimObservedExpiry(ctx, cur, remove))
-		}
-		return ended, e.cleanupEndError(ctx, cur.ID, err, remove)
+		return ended, cleanupEndError(ctx, cur.ID, err, remove)
 	}
 	return e.reclaimOnce(ctx, ended, remove)
-}
-
-func (e *Engine) useObservedExpiry(cur session.Session, err error) bool {
-	_, tracked := e.expiries[cur.ID]
-	return !tracked && !errors.Is(err, ErrForeignPool) && !errors.Is(err, ErrNotEndable) &&
-		mayHaveWorkspace(cur) && e.rowExpired(cur)
 }
 
 func (e *Engine) retrySweepExpiries(

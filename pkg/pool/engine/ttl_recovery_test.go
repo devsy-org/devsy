@@ -91,7 +91,7 @@ func (s *ttlWriteStore) failTransitionSync() bool {
 	return s.blocked == writeEndSynced || s.blocked == writeSyncRead
 }
 
-func (s *EngineSuite) TestRunTTLReclaimsDespitePersistentWriteFailures() {
+func (s *EngineSuite) TestRunTTLWaitsForStoreMutationsToSucceed() {
 	for _, blocked := range []string{writeEndIntent, writeEndState, writeAttempt, writeThenRead} {
 		s.Run(blocked, func() {
 			s.SetupTest()
@@ -119,7 +119,8 @@ func (s *EngineSuite) checkEarlierEndTTL(reason EndReason) {
 	s.now = cur.Created.Add(s.eng.ttl)
 	wake, err := s.eng.Sweep(s.T().Context())
 	s.Require().ErrorIs(err, errBoom)
-	s.Empty(s.fake.Snapshot())
+	s.Zero(s.reclaimCalls())
+	s.NotEmpty(s.fake.Snapshot())
 	s.Equal(before, s.load(cur.ID))
 	store.blocked = ""
 	s.now = wake
@@ -144,13 +145,13 @@ func (s *EngineSuite) checkRunTTLWriteFailure(blocked string) {
 	})
 	s.Require().ErrorIs(err, errBoom)
 	s.Require().ErrorIs(err, errSessionTTL)
-	s.Empty(f.provider.Snapshot())
-	s.Equal([]string{stepReclaim, stepClose}, f.channels.log[len(f.channels.log)-2:])
+	s.Zero(s.reclaimCalls())
+	s.NotEmpty(f.provider.Snapshot())
 	s.now = time.Now().Add(time.Second)
 	s.checkTTLWriteRetry(f.eng, store, adm.Session.ID)
 }
 
-func (s *EngineSuite) TestSweepTTLReclaimsDespitePersistentWriteFailures() {
+func (s *EngineSuite) TestSweepTTLWaitsForStoreMutationsToSucceed() {
 	for _, blocked := range []string{writeEndIntent, writeEndState, writeAttempt} {
 		s.Run(blocked, func() {
 			s.SetupTest()
@@ -168,7 +169,8 @@ func (s *EngineSuite) checkSweepTTLWriteFailure(blocked string) {
 	wake, err := s.eng.Sweep(s.T().Context())
 	s.Require().ErrorIs(err, errBoom)
 	s.Equal(s.now.Add(sweepErrorDelay), wake)
-	s.Empty(s.fake.Snapshot())
+	s.Zero(s.reclaimCalls())
+	s.NotEmpty(s.fake.Snapshot())
 	s.now = wake
 	s.checkTTLWriteRetry(s.eng, store, cur.ID)
 }
@@ -187,6 +189,8 @@ func (s *EngineSuite) checkTTLWriteRetry(eng *Engine, store *ttlWriteStore, id s
 	}
 	_, err = eng.Sweep(ctx)
 	s.Require().NoError(err)
+	s.Equal(1, s.reclaimCalls())
+	s.Empty(s.fake.Snapshot())
 	got := s.load(id)
 	s.Equal(session.StateDeleted, got.State)
 	s.Equal(1, got.Attempts)
@@ -224,12 +228,14 @@ func (s *EngineSuite) TestRunTTLReclaimsWhenEndTransitionPublishesThenFails() {
 	stored := s.load(adm.Session.ID)
 	s.Equal(session.StateReclaiming, stored.State)
 	s.Equal(string(EndTTL), stored.EndReason)
-	s.Empty(f.provider.Snapshot())
-	s.Equal([]string{stepReclaim, stepClose}, f.channels.log[len(f.channels.log)-2:])
+	s.Zero(s.reclaimCalls())
+	s.NotEmpty(f.provider.Snapshot())
 
 	s.now = stored.Updated.Add(time.Second)
 	_, err = f.eng.Sweep(s.T().Context())
 	s.Require().NoError(err)
+	s.Empty(f.provider.Snapshot())
+	s.Equal([]string{stepReclaim, stepClose}, f.channels.log[len(f.channels.log)-2:])
 	reclaimed := s.load(stored.ID)
 	s.Equal(session.StateDeleted, reclaimed.State)
 	s.Equal(stored.EndedAt, reclaimed.EndedAt)

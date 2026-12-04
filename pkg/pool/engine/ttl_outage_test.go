@@ -10,7 +10,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
-func (s *EngineSuite) TestExpiredWorkspaceReclaimsAcrossStoreOutages() {
+func (s *EngineSuite) TestExpiredWorkspaceReclaimsAfterStoreRecovers() {
 	for _, blocked := range []string{
 		writeEndIntent, writeEndState, writeEndSynced, writeAttempt, writeDeleted,
 		writeThenRead, readSession, listSessions, readAndList,
@@ -37,22 +37,27 @@ func (s *EngineSuite) checkExpiredWorkspaceOutage(blocked string) {
 	})
 	s.Require().Error(err)
 	s.Require().NotEmpty(adm.Session.ID)
+	before := s.reclaimCalls()
 	for range 2 {
 		s.now = s.now.Add(sweepErrorDelay + time.Second)
 		_, _ = f.eng.Sweep(s.T().Context())
 	}
-	if blocked == listSessions || blocked == readAndList || blocked == readSession ||
-		blocked == writeThenRead {
-		s.NotEmpty(f.provider.Snapshot(), "failed reads prohibit cached cleanup")
-	} else {
-		s.Empty(f.provider.Snapshot(), "cleanup cannot depend on row bookkeeping succeeding")
+	if blocked == writeEndSynced || blocked == writeDeleted {
+		s.Empty(f.provider.Snapshot())
 		s.Empty(f.eng.openChannels)
+	} else {
+		s.Equal(before, s.reclaimCalls())
+		s.NotEmpty(f.provider.Snapshot())
 	}
 
 	store.blocked = ""
-	s.now = s.now.Add(sweepErrorDelay + time.Second)
-	_, err = f.eng.Sweep(s.T().Context())
-	s.Require().NoError(err)
+	for range 2 {
+		s.now = s.now.Add(sweepErrorDelay + time.Second)
+		_, err = f.eng.Sweep(s.T().Context())
+		s.Require().NoError(err)
+	}
+	s.Empty(f.provider.Snapshot())
+	s.Empty(f.eng.openChannels)
 	stored := s.load(adm.Session.ID)
 	s.Equal(session.StateDeleted, stored.State)
 	s.Equal(7, ReplayExitCode(stored))

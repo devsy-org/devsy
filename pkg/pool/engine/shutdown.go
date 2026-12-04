@@ -36,7 +36,9 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 		return err
 	}
 	pending, err := e.shutdownWork(ctx, sessions)
-	return errors.Join(err, e.reclaimShutdown(ctx, pending, retryDelay))
+	listedErr := e.reclaimShutdown(ctx, pending, retryDelay)
+	cached := e.appendShutdownExpiries(nil, inventoryIDs(sessions))
+	return errors.Join(err, listedErr, e.reclaimShutdown(ctx, cached, retryDelay))
 }
 
 type shutdownItem struct {
@@ -61,7 +63,7 @@ func (e *Engine) shutdownWork(
 			pending = append(pending, item)
 		}
 	}
-	return e.appendShutdownExpiries(pending, inventoryIDs(sessions)), err
+	return pending, err
 }
 
 func (e *Engine) listShutdownWork(
@@ -179,7 +181,7 @@ func (e *Engine) reclaimShutdownItem(ctx context.Context, item shutdownItem) err
 	case item.expiryOnly:
 		return e.reclaimExpired(ctx, item.row.ID, e.tryRemoveResources)
 	case item.failedEnd:
-		return e.cleanupEndError(ctx, item.row.ID, ErrAuditFailed, e.tryRemoveResources)
+		return reclaimWithoutBookkeeping(ctx, item.row.ID, e.tryRemoveResources)
 	default:
 		_, closeErr, err := e.attemptReclaim(ctx, item.row)
 		return errors.Join(closeErr, err)
