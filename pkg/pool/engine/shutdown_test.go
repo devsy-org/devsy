@@ -29,7 +29,7 @@ func (s *EngineSuite) TestShutdownRecordsEveryEndBeforeReclaimDeadline() {
 		}
 	})
 	s.ErrorIs(s.eng.Shutdown(ctx), context.DeadlineExceeded)
-	s.Equal(2, s.reclaimCalls())
+	s.Equal(1, s.reclaimCalls())
 	for _, id := range ids {
 		s.Equal(session.StateReclaiming, s.load(id).State)
 	}
@@ -47,38 +47,6 @@ func (s *EngineSuite) TestShutdownRecordsEveryEndBeforeReclaimDeadline() {
 	}
 	s.Empty(s.fake.Snapshot())
 	s.assertInterruptedEnds(ids)
-}
-
-func (s *EngineSuite) TestShutdownTimesOutSlowIDWithoutStarvingNextID() {
-	a, b := s.sessionIn(session.StateBusy), s.sessionIn(session.StateBusy)
-	slow, fast := min(a.ID, b.ID), max(a.ID, b.ID)
-	s.spawn(slow)
-	s.spawn(fast)
-	var calls []string
-	var firstBudget time.Duration
-	synctest.Test(s.T(), func(t *testing.T) {
-		s.fake.SetHook(func(ctx context.Context, call providertest.Call) {
-			if call.Method != providertest.MethodReclaim {
-				return
-			}
-			calls = append(calls, call.Session)
-			if len(calls) == 1 {
-				deadline, ok := ctx.Deadline()
-				require.True(t, ok)
-				firstBudget = time.Until(deadline)
-			}
-			if call.Session == slow {
-				<-ctx.Done()
-			}
-		})
-		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-		defer cancel()
-		require.ErrorIs(t, s.eng.Shutdown(ctx), ErrReclaimIncomplete)
-	})
-	s.Equal(time.Second/2, firstBudget)
-	s.Equal([]string{slow, fast, slow}, calls)
-	s.Equal(session.StateReclaiming, s.load(slow).State)
-	s.Equal(session.StateDeleted, s.load(fast).State)
 }
 
 func (s *EngineSuite) TestShutdownAllowsOneWorkspaceToUseItsFullBudget() {
@@ -99,7 +67,7 @@ func (s *EngineSuite) TestShutdownAllowsOneWorkspaceToUseItsFullBudget() {
 	s.Empty(s.fake.Snapshot())
 }
 
-func (s *EngineSuite) TestShutdownPassesUnusedTimeToRemainingWorkspaces() {
+func (s *EngineSuite) TestShutdownUsesRemainingTimeInMainOrder() {
 	s.setupWithLimits(session.Limits{MaxConcurrent: 3, MaxQueued: 3})
 	ids := make([]string, 0, 3)
 	for range 3 {
@@ -130,7 +98,7 @@ func (s *EngineSuite) TestShutdownPassesUnusedTimeToRemainingWorkspaces() {
 		require.NoError(t, s.eng.Shutdown(ctx))
 	})
 	s.Equal(ids, calls)
-	s.Equal([]time.Duration{10 * time.Second, 13 * time.Second, 16 * time.Second}, budgets)
+	s.Equal([]time.Duration{30 * time.Second, 26 * time.Second, 16 * time.Second}, budgets)
 	for _, id := range ids {
 		s.Equal(session.StateDeleted, s.load(id).State)
 	}

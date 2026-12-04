@@ -31,7 +31,11 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 	if err := e.waitForSweep(ctx); err != nil {
 		return err
 	}
-	pending, err := e.shutdownWork()
+	sessions, err := e.store.List()
+	if err != nil {
+		return err
+	}
+	pending, err := e.shutdownWork(ctx, sessions)
 	return errors.Join(err, e.reclaimShutdown(ctx, pending, retryDelay))
 }
 
@@ -41,25 +45,39 @@ type shutdownItem struct {
 	expiryOnly bool
 }
 
-func (e *Engine) shutdownWork() ([]shutdownItem, error) {
-	items, err := e.listShutdownWork()
-	e.addShutdownExpiries(items)
+func (e *Engine) shutdownWork(
+	ctx context.Context, sessions []session.Session,
+) ([]shutdownItem, error) {
+	items, err := e.listShutdownWork(ctx, sessions)
 	pending := make([]shutdownItem, 0, len(items))
-	for _, id := range slices.Sorted(maps.Keys(items)) {
-		pending = append(pending, items[id])
+	for _, row := range sessions {
+		item, ok := items[row.ID]
+		if !ok {
+			continue
+		}
+		if item.failedEnd {
+			err = errors.Join(err, e.shutdownAttempt(ctx, item))
+		} else {
+			pending = append(pending, item)
+		}
 	}
-	return pending, err
+	return e.appendShutdownExpiries(pending, inventoryIDs(sessions)), err
 }
 
-func (e *Engine) listShutdownWork() (map[string]shutdownItem, error) {
-	sessions, err := e.store.List()
+func (e *Engine) listShutdownWork(
+	ctx context.Context, sessions []session.Session,
+) (map[string]shutdownItem, error) {
+	var err error
 	items := make(map[string]shutdownItem)
 	for _, s := range sessions {
 		cur, endErr := e.recordShutdown(s)
 		switch {
+		case cur.ID != "" && e.noShutdownWorkspace(cur):
+			_, closeErr, reclaimErr := e.attemptReclaimWith(ctx, cur, e.settleNeverStarted)
+			endErr = errors.Join(endErr, closeErr, reclaimErr)
 		case cur.ID != "":
 			items[s.ID] = shutdownItem{row: cur}
-		case errors.Is(endErr, ErrAuditFailed):
+		case errors.Is(endErr, ErrAuditFailed) && !e.noShutdownWorkspace(s):
 			items[s.ID] = shutdownItem{row: s, failedEnd: true}
 		}
 		err = errors.Join(err, endErr)
@@ -67,21 +85,28 @@ func (e *Engine) listShutdownWork() (map[string]shutdownItem, error) {
 	return items, err
 }
 
-func (e *Engine) addShutdownExpiries(items map[string]shutdownItem) {
-	for id := range e.expiries {
-		if _, listed := items[id]; !listed && !e.runOwners[id] &&
-			e.needsExpiryReclaim(id) {
-			items[id] = shutdownItem{row: session.Session{ID: id}, expiryOnly: true}
+func (e *Engine) noShutdownWorkspace(row session.Session) bool {
+	_, tracked := e.expiries[row.ID]
+	return !tracked && session.OwnsID(e.pool, row.ID) && !mayHaveWorkspace(row)
+}
+
+func (e *Engine) settleNeverStarted(_ context.Context, id string) (outcome, error) {
+	return e.closeReclaimed(id, outcome{result: resultDeleted}), nil
+}
+
+func (e *Engine) appendShutdownExpiries(
+	pending []shutdownItem, listed map[string]bool,
+) []shutdownItem {
+	for _, id := range slices.Sorted(maps.Keys(e.expiries)) {
+		if !listed[id] && !e.runOwners[id] && e.needsExpiryReclaim(id) {
+			pending = append(pending, shutdownItem{row: session.Session{ID: id}, expiryOnly: true})
 		}
 	}
+	return pending
 }
 
 func (e *Engine) recordShutdown(s session.Session) (session.Session, error) {
 	if err := e.checkSessionPool(s.ID, s.Pool); err != nil {
-		return session.Session{}, err
-	}
-	s, err := e.load(s.ID)
-	if err != nil {
 		return session.Session{}, err
 	}
 	switch {
@@ -121,15 +146,13 @@ func (e *Engine) reclaimShutdown(
 func (e *Engine) shutdownRound(
 	ctx context.Context, pending []shutdownItem,
 ) ([]shutdownItem, error) {
-	deadline, _ := ctx.Deadline()
 	retry := pending[:0]
 	var errs error
 	for i, item := range pending {
 		if ctx.Err() != nil {
 			return append(retry, pending[i:]...), errs
 		}
-		budget := time.Until(deadline) / time.Duration(len(pending)-i)
-		err := e.shutdownAttempt(ctx, item, budget)
+		err := e.shutdownAttempt(ctx, item)
 		if errors.Is(err, ErrReclaimIncomplete) {
 			retry = append(retry, item)
 		} else {
@@ -139,17 +162,11 @@ func (e *Engine) shutdownRound(
 	return retry, errs
 }
 
-func (e *Engine) shutdownAttempt(
-	ctx context.Context,
-	item shutdownItem,
-	budget time.Duration,
-) error {
+func (e *Engine) shutdownAttempt(ctx context.Context, item shutdownItem) error {
 	id := item.row.ID
 	if e.sweeps(id) || (item.expiryOnly && e.runOwners[id]) {
 		return ErrReclaimIncomplete
 	}
-	ctx, cancel := context.WithTimeout(ctx, budget)
-	defer cancel()
 	err := e.reclaimShutdownItem(ctx, item)
 	if ctx.Err() != nil {
 		return errors.Join(err, ctx.Err(), ErrReclaimIncomplete)

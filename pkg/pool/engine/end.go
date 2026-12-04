@@ -82,6 +82,14 @@ func (e *Engine) endResultLocked(
 	if err != nil {
 		return session.Session{}, err
 	}
+	return e.endLoaded(cur, to, result)
+}
+
+func (e *Engine) endLoaded(
+	cur session.Session,
+	to session.State,
+	result session.EndResult,
+) (session.Session, error) {
 	if !endable(cur.State) || !session.CanTransition(cur.State, to) {
 		return session.Session{}, ErrNotEndable
 	}
@@ -90,7 +98,7 @@ func (e *Engine) endResultLocked(
 		e.observeQueuedEnd(cur)
 		return session.Session{}, err
 	}
-	next, err := e.store.Transition(id, cur.State, to, string(reason))
+	next, err := e.store.Transition(cur.ID, cur.State, to, string(reason))
 	if err == nil {
 		e.queueExpiry.observe(next)
 	} else {

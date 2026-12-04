@@ -122,13 +122,22 @@ func (s *EngineSuite) TestRuntimeTicketBlocksNewSpawnAfterDeletedStatePublishesW
 	s.Require().NoError(err)
 }
 
-func (s *EngineSuite) TestShutdownRetriesCachedExpiryDuringListOutage() {
+func (s *EngineSuite) TestShutdownRetriesExpiryAfterSuccessfulList() {
 	cur := s.expiredReadyWorkspace()
-	s.eng.store = &ttlWriteStore{Store: s.store, blocked: listSessions}
+	store := &ttlWriteStore{Store: s.store, blocked: listSessions}
+	s.eng.store = store
+	s.ErrorIs(s.eng.Shutdown(s.T().Context()), errBoom)
+	s.Zero(s.reclaimCalls())
+	s.NotEmpty(s.fake.Snapshot())
+
+	store.blocked = readSession
+	s.ErrorIs(s.eng.Shutdown(s.T().Context()), errBoom)
+	s.Zero(s.reclaimCalls())
+	s.NotEmpty(s.fake.Snapshot())
+
+	store.blocked = ""
 	s.fake.FailNext(providertest.MethodReclaim, errBoom)
-	err := s.eng.Shutdown(s.T().Context())
-	s.Require().ErrorIs(err, errBoom)
-	s.NotErrorIs(err, ErrReclaimIncomplete)
+	s.Require().NoError(s.eng.Shutdown(s.T().Context()))
 	s.Equal(2, s.reclaimCalls())
 	s.Empty(s.fake.Snapshot())
 	s.assertAuditedExpiryReclaims(cur.ID, resultPartial, resultDeleted)

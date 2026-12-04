@@ -74,37 +74,29 @@ func (s *EngineSuite) TestSweepKeepsHealthyExpiryBackoffAndReclaimAudit() {
 	s.assertAuditedExpiryReclaims(cur.ID, resultPartial, resultDeleted)
 }
 
-func (s *EngineSuite) TestSweepAuditsExpiryRetryWhenStoreIsUnavailable() {
+func (s *EngineSuite) TestSweepResumesAuditedExpiryRetryAfterRowReloadRecovers() {
 	cur := s.expiredReadyWorkspace()
 	ctx := s.T().Context()
 	s.fake.FailNext(providertest.MethodReclaim, errBoom)
 	_, err := s.eng.Sweep(ctx)
 	s.Require().NoError(err)
 	counted := s.load(cur.ID)
-	s.eng.store = &ttlWriteStore{Store: s.store, blocked: readAndList}
-	s.now = counted.Updated
+	store := &ttlWriteStore{Store: s.store, blocked: readSession}
+	s.eng.store = store
+	s.now = Due(counted)
 	wake, err := s.eng.Sweep(ctx)
 	s.Require().ErrorIs(err, errBoom)
-	s.Equal(Due(counted), wake)
+	s.Equal(s.now.Add(sweepErrorDelay), wake)
 	s.Equal(1, s.reclaimCalls())
 
-	s.now = Due(counted)
-	s.fake.FailNext(providertest.MethodReclaim, errBoom)
-	wake, err = s.eng.Sweep(ctx)
-	s.Require().ErrorIs(err, ErrReclaimIncomplete)
-	s.Equal(s.now.Add(Backoff(2)), wake)
-	s.Equal(2, s.reclaimCalls())
 	s.NotEmpty(s.fake.Snapshot())
-	_, err = s.eng.Sweep(ctx)
-	s.Require().ErrorIs(err, errBoom)
-	s.Equal(2, s.reclaimCalls())
-
+	store.blocked = ""
 	s.now = wake
 	_, err = s.eng.Sweep(ctx)
-	s.Require().ErrorIs(err, errBoom)
-	s.Equal(3, s.reclaimCalls())
+	s.Require().NoError(err)
+	s.Equal(2, s.reclaimCalls())
 	s.Empty(s.fake.Snapshot())
-	s.assertAuditedExpiryReclaims(cur.ID, resultPartial, resultPartial, resultDeleted)
+	s.assertAuditedExpiryReclaims(cur.ID, resultPartial, resultDeleted)
 }
 
 func (s *EngineSuite) expiredReadyWorkspace() session.Session {
@@ -177,11 +169,11 @@ func (s *EngineSuite) TestLegacyExpiryDoesNotRequireStartedFlag() {
 
 func (s *EngineSuite) TestSweepStopsClaimingExpiriesDuringShutdownHandoff() {
 	for range 2 {
-		cur := s.sessionIn(session.StateBusy)
+		cur := s.sessionIn(session.StateReclaiming)
 		s.spawnTracked(cur)
 		s.eng.trackExpiry(cur, session.EndResult{}, true)
+		s.now = cur.Updated
 	}
-	s.eng.store = &ttlWriteStore{Store: s.store, blocked: listSessions}
 	requested := false
 	s.eng.stopRequested = func() bool { return requested }
 	s.fake.SetHook(func(_ context.Context, call providertest.Call) {
@@ -191,10 +183,10 @@ func (s *EngineSuite) TestSweepStopsClaimingExpiriesDuringShutdownHandoff() {
 	})
 	ctx := s.T().Context()
 	_, err := s.eng.Sweep(ctx)
-	s.Require().ErrorIs(err, errBoom)
+	s.Require().NoError(err)
 	s.Equal(1, s.reclaimCalls())
 	s.NotEmpty(s.fake.Snapshot())
-	s.Require().ErrorIs(s.eng.Shutdown(ctx), errBoom)
+	s.Require().NoError(s.eng.Shutdown(ctx))
 	s.Empty(s.fake.Snapshot())
 }
 

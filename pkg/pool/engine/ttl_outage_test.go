@@ -41,8 +41,13 @@ func (s *EngineSuite) checkExpiredWorkspaceOutage(blocked string) {
 		s.now = s.now.Add(sweepErrorDelay + time.Second)
 		_, _ = f.eng.Sweep(s.T().Context())
 	}
-	s.Empty(f.provider.Snapshot(), "cleanup cannot depend on a store operation succeeding")
-	s.Empty(f.eng.openChannels)
+	if blocked == listSessions || blocked == readAndList || blocked == readSession ||
+		blocked == writeThenRead {
+		s.NotEmpty(f.provider.Snapshot(), "failed reads prohibit cached cleanup")
+	} else {
+		s.Empty(f.provider.Snapshot(), "cleanup cannot depend on row bookkeeping succeeding")
+		s.Empty(f.eng.openChannels)
+	}
 
 	store.blocked = ""
 	s.now = s.now.Add(sweepErrorDelay + time.Second)
@@ -54,7 +59,7 @@ func (s *EngineSuite) checkExpiredWorkspaceOutage(blocked string) {
 	s.assertSingleEnd(stored, EndCompleted)
 }
 
-func (s *EngineSuite) TestShutdownReclaimsRememberedExpiryWithoutStoreReads() {
+func (s *EngineSuite) TestShutdownKeepsRememberedExpiryWhenInventoryFails() {
 	f := s.setupRun()
 	store := &ttlWriteStore{Store: s.store}
 	f.eng.store = store
@@ -69,8 +74,9 @@ func (s *EngineSuite) TestShutdownReclaimsRememberedExpiryWithoutStoreReads() {
 	s.Require().NotEmpty(f.provider.Snapshot())
 	store.blocked = readAndList
 	s.Require().ErrorIs(f.eng.Shutdown(s.T().Context()), errBoom)
-	s.Empty(f.provider.Snapshot())
-	s.Empty(f.eng.openChannels)
+	s.Equal(1, s.reclaimCalls())
+	s.NotEmpty(f.provider.Snapshot())
+	s.NotEmpty(f.eng.openChannels)
 }
 
 func (s *EngineSuite) TestSweepTracksDeadlineWhenJobEndsBeforeTTLAndStoreGoesOffline() {
@@ -82,7 +88,7 @@ func (s *EngineSuite) TestSweepTracksDeadlineWhenJobEndsBeforeTTLAndStoreGoesOff
 	s.Require().ErrorIs(err, ErrReclaimIncomplete)
 	s.Require().NotEmpty(f.provider.Snapshot())
 
-	store.blocked = readAndList
+	store.blocked = readSession
 	deadline := adm.Session.Created.Add(f.eng.ttl)
 	s.now = deadline.Add(-time.Nanosecond)
 	_, err = f.eng.Sweep(s.T().Context())
@@ -92,13 +98,15 @@ func (s *EngineSuite) TestSweepTracksDeadlineWhenJobEndsBeforeTTLAndStoreGoesOff
 
 	s.now = deadline
 	_, err = f.eng.Sweep(s.T().Context())
-	s.Require().ErrorIs(err, ErrReclaimIncomplete)
+	s.Require().NoError(err)
+	s.Equal(1, s.reclaimCalls())
 	s.NotEmpty(f.provider.Snapshot())
 
 	s.now = deadline.Add(-time.Second)
+	store.blocked = ""
 	f.provider.SetError(providertest.MethodReclaim, nil)
 	_, err = f.eng.Sweep(s.T().Context())
-	s.Require().ErrorIs(err, errBoom)
+	s.Require().NoError(err)
 	s.Empty(f.provider.Snapshot())
 	s.Empty(f.eng.openChannels)
 }
