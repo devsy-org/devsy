@@ -33,9 +33,9 @@ func Output(cmd *exec.Cmd, includeStdout bool) ([]byte, error) {
 	}
 	var stderr commandStderr
 	if capture != nil {
-		stderr = capture.finish(err, redactor)
+		stderr = capture.finish(err)
 	} else {
-		stderr = wrapped.displayStderr(redactor)
+		stderr = wrapped.displayStderr()
 	}
 	wrapped.setDisplay(redactor, stderr)
 	return stdout, wrapped
@@ -52,7 +52,7 @@ func (c *boundedCapture) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (c *boundedCapture) finish(cause error, redactor *redact.Redactor) commandStderr {
+func (c *boundedCapture) finish(cause error) commandStderr {
 	raw := c.text()
 	if exit, ok := errors.AsType[*exec.ExitError](cause); ok {
 		exit.Stderr = []byte(raw)
@@ -60,7 +60,7 @@ func (c *boundedCapture) finish(cause error, redactor *redact.Redactor) commandS
 	if c.omitted != 0 {
 		return commandStderr{omitted: true}
 	}
-	return maskCommandStderr(redactor, raw)
+	return captureCommandStderr(raw)
 }
 
 func (c *boundedCapture) append(text []byte) {

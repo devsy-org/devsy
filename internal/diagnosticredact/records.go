@@ -402,6 +402,11 @@ func (m *recordMasker) decodeCandidate(text string) (int, error) {
 		return 0, io.ErrUnexpectedEOF
 	}
 	end, read, err := decodeJSONPrefix(text[:limit])
+	// An artificial EOF cannot establish where a candidate ends.
+	if limit < len(text) && read == limit && (end == 0 || end == limit) {
+		m.parse.remaining = 0
+		return 0, io.ErrUnexpectedEOF
+	}
 	// Charge decoder setup even for tiny records.
 	m.parse.take(max(decoderPasses*read, minStructuredParseCharge))
 	return end, err

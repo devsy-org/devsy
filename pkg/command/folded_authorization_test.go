@@ -105,6 +105,67 @@ func TestOutputMasksOversizedStructuredLineWhenStderrOverflows(t *testing.T) {
 	}
 }
 
+func TestOutputMasksMultilineJSONAfterOversizedOpeningLine(t *testing.T) {
+	const fixture = "synthetic-multiline-credential"
+	padding := strings.Repeat("a", 16<<10)
+	for _, record := range []string{
+		`{"status":"` + padding + `","Cookie":[` + "\n\"" + fixture + "\"\n]}\n",
+		"{\r\n" + `"Cookie":["` + padding + "\",\r\n\"" + fixture + "\"\r\n]}\r\n",
+	} {
+		assertOutputMasksOmittedFrame(t, record, fixture)
+	}
+}
+
+func assertOutputMasksOmittedFrame(t *testing.T, record, fixture string) {
+	t.Helper()
+	stdout := "public prefix\n" + record
+	cmd := foldedChild(t, stdout, "public stderr")
+	cmd.Env = append(cmd.Env, largeChildStderr+"=1")
+	raw, err := Output(cmd, IncludeFailureStdout)
+	require.Error(t, err)
+	assert.True(t, strings.Contains(string(raw), fixture))
+	assert.True(t, strings.Contains(err.Error(), "public prefix"))
+	assert.True(t, strings.Contains(err.Error(), omittedCommandDiagnostic))
+	assert.True(t, strings.Contains(err.Error(), "exit status 3"))
+	assert.False(t, strings.Contains(err.Error(), fixture), "credential survived omission")
+}
+
+func BenchmarkCommandOmissionFraming(b *testing.B) {
+	const start = "public prefix\n" + `{"status":"`
+	const tail = `","Cookie":[` + "\n\"synthetic-benchmark-value\"\n]}\n"
+	cause := &exec.ExitError{Stderr: make([]byte, maxCommandDiagnosticBytes+1)}
+	for _, size := range []struct {
+		name  string
+		bytes int
+	}{
+		{"BelowStreamLimit", (16 << 10) - len(start) - len(tail)},
+		{"AtCaptureLimit", maxCommandDiagnosticBytes - len(start) - len(tail)},
+	} {
+		b.Run(size.name, func(b *testing.B) {
+			output := []byte(start + strings.Repeat("a", size.bytes) + tail)
+			b.SetBytes(int64(len(output)))
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = WrapCommandErrorWithEnvironment(output, cause, nil).Error()
+			}
+		})
+	}
+}
+
+func TestWrapCommandErrorMasksContinuationAfterAllowanceExhaustion(t *testing.T) {
+	const fixture = "synthetic-continuation-after-allowance"
+	escaped := strings.Repeat(`\u0061`, 180)
+	stdout := []byte("public prefix\n" + `{"state":"` + escaped + "\"}\nAuthorization:")
+	cause := &exec.ExitError{Stderr: []byte(" Bearer " + fixture)}
+	err := WrapCommandErrorWithEnvironment(stdout, cause, nil)
+	require.ErrorIs(t, err, cause)
+	assert.False(
+		t,
+		strings.Contains(err.Error(), fixture),
+		"credential survived allowance exhaustion",
+	)
+}
+
 func TestWrapCommandErrorMasksFoldAfterOmittedStdout(t *testing.T) {
 	stdout := []byte(strings.Repeat("a", maxCommandDiagnosticBytes) + "\nAuthorization:")
 	exit := &exec.ExitError{Stderr: []byte(" Bearer " + foldedToken)}

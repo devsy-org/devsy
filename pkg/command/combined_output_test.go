@@ -34,6 +34,9 @@ func TestCombinedOutputErrorMasksTheCauseWithoutOutput(t *testing.T) {
 		require.ErrorIs(t, err, cause)
 		assert.NotContains(t, err.Error(), combinedOutputFixture)
 		assert.Contains(t, err.Error(), "exit failed")
+		assert.True(t, MatchErrorOutput(err, func(value string) bool {
+			return value == cause.Error()
+		}))
 	}
 }
 
@@ -48,10 +51,28 @@ func TestCombinedOutputErrorMasksAFoldedHeaderInTheCause(t *testing.T) {
 	}
 }
 
+func TestCombinedOutputErrorMasksDecodedCredentialInTheCause(t *testing.T) {
+	const fixture = "synthetic-decoded-cause"
+	cause := errors.New(`"Cookie\u003a ` + fixture + `"`)
+	err := WrapCombinedOutputError("public output", cause, nil)
+	require.ErrorIs(t, err, cause)
+	assert.False(t, strings.Contains(err.Error(), fixture))
+}
+
 func TestCombinedOutputErrorKeepsAPublicCauseUnwrapped(t *testing.T) {
 	cause := errors.New("exit failed")
 	assert.Same(t, cause, WrapCombinedOutputError("", cause, combinedOutputEnvironment()))
 	assert.NoError(t, WrapCombinedOutputError("output", nil, nil))
+}
+
+func TestCombinedOutputErrorMasksContinuationAfterAllowanceExhaustion(t *testing.T) {
+	const fixture = "synthetic-combined-continuation"
+	escaped := strings.Repeat(`\u0061`, 180)
+	output := "public prefix\n" + `{"state":"` + escaped + "\"}\nAuthorization:"
+	cause := errors.New(" Bearer " + fixture)
+	err := WrapCombinedOutputError(output, cause, nil)
+	require.ErrorIs(t, err, cause)
+	assert.False(t, strings.Contains(err.Error(), fixture))
 }
 
 func TestCombinedOutputErrorOmitsOutputPastDiagnosticCap(t *testing.T) {
@@ -84,6 +105,17 @@ func TestCombinedDisplayCountsSeparatorAtCap(t *testing.T) {
 		}
 		assert.Equal(t, len(want), len(got), "delta %d", delta)
 		assert.True(t, got == want, "composition mismatch at delta %d", delta)
+	}
+}
+
+func BenchmarkCombinedDiagnosticAtDisplayLimit(b *testing.B) {
+	const causeText = "Cookie: abc"
+	cause := errors.New(causeText)
+	output := strings.Repeat("a", maxCommandDiagnosticBytes-len(": "+causeText))
+	b.SetBytes(maxCommandDiagnosticBytes)
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = WrapCombinedOutputError(output, cause, nil).Error()
 	}
 }
 

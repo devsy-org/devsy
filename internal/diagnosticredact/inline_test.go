@@ -165,6 +165,15 @@ func TestDiagnosticParseBudgetMasksTheRemainingInput(t *testing.T) {
 // Each complete scalar can reach both shared sanitizers, at 8 passes each.
 const completeScalarCap = (2 << 20) / 16
 
+func TestTruncatedCandidateMasksRemainderWithAllowanceLeft(t *testing.T) {
+	r := redact.FromEntries(nil)
+	m := newRecordMasker(r, 0)
+	m.parse.remaining = 1025
+	value := "public prefix [1" + strings.Repeat("2", 600) + `, "synthetic-ambiguous-continuation"]`
+	got := m.maskRecords(value)
+	assert.Equal(t, "public prefix "+r.Mask(), got)
+}
+
 func TestRecordChargesRepeatedFinalJSONPasses(t *testing.T) {
 	r := redact.FromEntries(nil)
 	for _, delta := range []int{-1, 0, 1} {
