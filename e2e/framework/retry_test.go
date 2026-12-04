@@ -745,7 +745,8 @@ func TestIsRetryableProviderDownloadError(t *testing.T) {
 	}
 }
 
-func TestExecWithProviderAddRetryRecoversFromServerErrors(t *testing.T) {
+func assertProviderAddRetryRecovers(t *testing.T, failureStderr string, wantAttempts int) {
+	t.Helper()
 	original := providerAddBackoff
 	providerAddBackoff.Duration = time.Millisecond
 	providerAddBackoff.Factor = 1
@@ -756,35 +757,22 @@ func TestExecWithProviderAddRetryRecoversFromServerErrors(t *testing.T) {
 		context.Background(),
 		func(context.Context) (string, string, error) {
 			attempts++
-			if attempts < 6 {
-				return "", providerServerFailure, errExitOne
+			if attempts < wantAttempts {
+				return "", failureStderr, errExitOne
 			}
 			return "", "", nil
 		},
 	)
 	require.NoError(t, err)
-	assert.Equal(t, 6, attempts)
+	assert.Equal(t, wantAttempts, attempts)
+}
+
+func TestExecWithProviderAddRetryRecoversFromServerErrors(t *testing.T) {
+	assertProviderAddRetryRecovers(t, providerServerFailure, 6)
 }
 
 func TestExecWithProviderAddRetryRecoversFromExpiredCDNURL(t *testing.T) {
-	original := providerAddBackoff
-	providerAddBackoff.Duration = time.Millisecond
-	providerAddBackoff.Factor = 1
-	providerAddBackoff.Jitter = 0
-	t.Cleanup(func() { providerAddBackoff = original })
-	attempts := 0
-	_, err := execWithProviderAddRetry(
-		context.Background(),
-		func(context.Context) (string, string, error) {
-			attempts++
-			if attempts < 3 {
-				return "", providerCDNExpiredFailure, errExitOne
-			}
-			return "", "", nil
-		},
-	)
-	require.NoError(t, err)
-	assert.Equal(t, 3, attempts)
+	assertProviderAddRetryRecovers(t, providerCDNExpiredFailure, 3)
 }
 
 func TestExecWithProviderAddRetryPreservesAttemptDeadline(t *testing.T) {

@@ -83,7 +83,15 @@ func pushTestSnapshot(t *testing.T, ctx context.Context, p testSnapshotParams) *
 	return ref
 }
 
-func TestRestoreVolumes_ExtractsIntoMountTargets(t *testing.T) {
+type restoreTestCase struct {
+	tarEntryName  string
+	mountPrefix   string
+	targetRelPath string
+	wantFileRel   string
+}
+
+func assertRestoresSingleFile(t *testing.T, tc restoreTestCase) {
+	t.Helper()
 	srv := httptest.NewServer(registry.New())
 	defer srv.Close()
 	host := strings.TrimPrefix(srv.URL, "http://")
@@ -91,18 +99,32 @@ func TestRestoreVolumes_ExtractsIntoMountTargets(t *testing.T) {
 	ctx := context.Background()
 
 	ref := pushTestSnapshot(t, ctx, testSnapshotParams{
-		repo: repo, tarEntryName: "workspaces/e2e/hello.txt", mountPrefix: "workspaces/e2e",
+		repo: repo, tarEntryName: tc.tarEntryName, mountPrefix: tc.mountPrefix,
 	})
 
 	dest := t.TempDir()
-	mounts := []*config.Mount{{Target: filepath.Join(dest, "workspaces/e2e")}}
+	mounts := []*config.Mount{{Target: filepath.Join(dest, tc.targetRelPath)}}
 
 	require.NoError(t, RestoreVolumes(ctx, ref.String(), mounts, false))
 
-	gotPath := filepath.Join(dest, "workspaces/e2e/hello.txt")
+	gotPath := filepath.Join(dest, tc.wantFileRel)
 	got, err := os.ReadFile(gotPath) //nolint:gosec // dest is t.TempDir()
 	require.NoError(t, err)
 	require.Equal(t, "hi", string(got))
+}
+
+const (
+	testWorkspaceMount = "workspaces/e2e"
+	testWorkspaceHello = "workspaces/e2e/hello.txt"
+)
+
+func TestRestoreVolumes_ExtractsIntoMountTargets(t *testing.T) {
+	assertRestoresSingleFile(t, restoreTestCase{
+		tarEntryName:  testWorkspaceHello,
+		mountPrefix:   testWorkspaceMount,
+		targetRelPath: testWorkspaceMount,
+		wantFileRel:   testWorkspaceHello,
+	})
 }
 
 func TestRestoreVolumes_ResetRemovesContentNotInSnapshot(t *testing.T) {
@@ -113,11 +135,11 @@ func TestRestoreVolumes_ResetRemovesContentNotInSnapshot(t *testing.T) {
 	ctx := context.Background()
 
 	ref := pushTestSnapshot(t, ctx, testSnapshotParams{
-		repo: repo, tarEntryName: "workspaces/e2e/hello.txt", mountPrefix: "workspaces/e2e",
+		repo: repo, tarEntryName: testWorkspaceHello, mountPrefix: testWorkspaceMount,
 	})
 
 	dest := t.TempDir()
-	target := filepath.Join(dest, "workspaces/e2e")
+	target := filepath.Join(dest, testWorkspaceMount)
 	mounts := []*config.Mount{{Target: target}}
 
 	require.NoError(t, RestoreVolumes(ctx, ref.String(), mounts, false))
@@ -149,25 +171,12 @@ func TestRestoreVolumes_ResetRemovesContentNotInSnapshot(t *testing.T) {
 // filename; deriving it from the recorded prefix strips exactly 1 and
 // restores correctly.
 func TestRestoreVolumes_UsesCreateTimePrefixNotRestoreTargetDepth(t *testing.T) {
-	srv := httptest.NewServer(registry.New())
-	defer srv.Close()
-	host := strings.TrimPrefix(srv.URL, "http://")
-	repo := host + "/acme/snapshots"
-	ctx := context.Background()
-
-	ref := pushTestSnapshot(t, ctx, testSnapshotParams{
-		repo: repo, tarEntryName: "workspace/hello.txt", mountPrefix: "workspace",
+	assertRestoresSingleFile(t, restoreTestCase{
+		tarEntryName:  "workspace/hello.txt",
+		mountPrefix:   "workspace",
+		targetRelPath: "workspaces/proj",
+		wantFileRel:   "workspaces/proj/hello.txt",
 	})
-
-	dest := t.TempDir()
-	mounts := []*config.Mount{{Target: filepath.Join(dest, "workspaces/proj")}}
-
-	require.NoError(t, RestoreVolumes(ctx, ref.String(), mounts, false))
-
-	gotPath := filepath.Join(dest, "workspaces/proj/hello.txt")
-	got, err := os.ReadFile(gotPath) //nolint:gosec // dest is t.TempDir()
-	require.NoError(t, err)
-	require.Equal(t, "hi", string(got))
 }
 
 // TestRestoreVolumes_ErrorsWhenMountPrefixAnnotationMissing guards against

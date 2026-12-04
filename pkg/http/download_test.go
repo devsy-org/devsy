@@ -210,40 +210,36 @@ func TestDownloadToFileRecoversAfterTransientFailure(t *testing.T) {
 	}
 }
 
-func TestDownloadToFilePermanentStatusFailsFast(t *testing.T) {
+func assertDownloadHTTPStatus(
+	t *testing.T,
+	statusCode int,
+	wantErrSubstr string,
+	wantCalls int,
+) {
+	t.Helper()
 	var calls int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls++
-		w.WriteHeader(http.StatusNotFound)
+		w.WriteHeader(statusCode)
 	}))
 	defer srv.Close()
 
 	dest := filepath.Join(t.TempDir(), "out.bin")
 	err := DownloadToFile(context.Background(), srv.URL, dest, fastBackoff())
-	if err == nil || !strings.Contains(err.Error(), "404") {
-		t.Fatalf("expected a 404 error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), wantErrSubstr) {
+		t.Fatalf("expected a %s error, got %v", wantErrSubstr, err)
 	}
-	if calls != 1 {
-		t.Fatalf("expected 4xx to fail fast without retry, got %d attempts", calls)
+	if calls != wantCalls {
+		t.Fatalf("expected %d attempts for status %d, got %d", wantCalls, statusCode, calls)
 	}
 }
 
-func TestDownloadToFileTooManyRequestsRetries(t *testing.T) {
-	var calls int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		calls++
-		w.WriteHeader(http.StatusTooManyRequests)
-	}))
-	defer srv.Close()
+func TestDownloadToFilePermanentStatusFailsFast(t *testing.T) {
+	assertDownloadHTTPStatus(t, http.StatusNotFound, "404", 1)
+}
 
-	dest := filepath.Join(t.TempDir(), "out.bin")
-	err := DownloadToFile(context.Background(), srv.URL, dest, fastBackoff())
-	if err == nil || !strings.Contains(err.Error(), "429") {
-		t.Fatalf("expected a 429 error, got %v", err)
-	}
-	if calls != 3 {
-		t.Fatalf("expected 429 to be retried, got %d attempts", calls)
-	}
+func TestDownloadToFileTooManyRequestsRetries(t *testing.T) {
+	assertDownloadHTTPStatus(t, http.StatusTooManyRequests, "429", 3)
 }
 
 func TestDownloadToFileWithMode(t *testing.T) {

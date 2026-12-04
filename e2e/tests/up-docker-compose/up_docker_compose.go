@@ -1231,66 +1231,27 @@ var _ = ginkgo.Describe(
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 
 		ginkgo.It("dockerfile with args", func(ctx context.Context) {
-			tempDir, workspace, err := tc.setupAndStartWorkspace(
+			tc.verifyDockerfileBuildArgs(
 				ctx,
 				"tests/up-docker-compose/testdata/docker-compose-dockerfile-args",
-				"--debug",
 			)
-			framework.ExpectNoError(err)
-
-			ids, err := tc.findComposeContainer(ctx, workspace.UID,
-				"app",
-			)
-			framework.ExpectNoError(err)
-			gomega.Expect(ids).To(gomega.HaveLen(1), "1 compose container to be created")
-
-			buildArgs, err := tc.f.DevsySSH(ctx, tempDir, "cat /build-args.txt")
-			framework.ExpectNoError(err)
-			gomega.Expect(strings.TrimSpace(buildArgs)).
-				To(gomega.Equal("ghcr.io/devsy-org/test-images/go:1"))
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 
 		ginkgo.It("multi-stage dockerfile with args", func(ctx context.Context) {
-			tempDir, workspace, err := tc.setupAndStartWorkspace(
+			tc.verifyDockerfileBuildArgs(
 				ctx,
 				"tests/up-docker-compose/testdata/docker-compose-dockerfile-args-multistage",
-				"--debug",
 			)
-			framework.ExpectNoError(err)
-
-			ids, err := tc.findComposeContainer(ctx, workspace.UID,
-				"app",
-			)
-			framework.ExpectNoError(err)
-			gomega.Expect(ids).To(gomega.HaveLen(1), "1 compose container to be created")
-
-			buildArgs, err := tc.f.DevsySSH(ctx, tempDir, "cat /build-args.txt")
-			framework.ExpectNoError(err)
-			gomega.Expect(strings.TrimSpace(buildArgs)).
-				To(gomega.Equal("ghcr.io/devsy-org/test-images/go:1"))
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 
 		ginkgo.It(
 			"shutdownAction stopCompose stops all services",
 			func(ctx context.Context) {
-				tempDir, workspace, err := tc.setupAndStartWorkspace(
+				tc.verifyShutdownAction(
 					ctx,
 					"tests/up-docker-compose/testdata/docker-compose-shutdown-action",
+					false,
 				)
-				framework.ExpectNoError(err)
-
-				appIDs, sidecarIDs := tc.findAppAndSidecar(ctx, workspace.UID)
-
-				err = tc.f.DevsyStop(ctx, tempDir)
-				framework.ExpectNoError(err)
-
-				appRunning, sidecarRunning := tc.inspectRunningState(
-					ctx, appIDs, sidecarIDs,
-				)
-				gomega.Expect(appRunning).
-					To(gomega.BeFalse(), "app container should be stopped")
-				gomega.Expect(sidecarRunning).
-					To(gomega.BeFalse(), "sidecar container should be stopped")
 			},
 			ginkgo.SpecTimeout(framework.TimeoutLong()),
 		)
@@ -1298,26 +1259,50 @@ var _ = ginkgo.Describe(
 		ginkgo.It(
 			"shutdownAction stopContainer only stops main service",
 			func(ctx context.Context) {
-				tempDir, workspace, err := tc.setupAndStartWorkspace(
+				tc.verifyShutdownAction(
 					ctx,
 					"tests/up-docker-compose/testdata/docker-compose-shutdown-action-container",
+					true,
 				)
-				framework.ExpectNoError(err)
-
-				appIDs, sidecarIDs := tc.findAppAndSidecar(ctx, workspace.UID)
-
-				err = tc.f.DevsyStop(ctx, tempDir)
-				framework.ExpectNoError(err)
-
-				appRunning, sidecarRunning := tc.inspectRunningState(
-					ctx, appIDs, sidecarIDs,
-				)
-				gomega.Expect(appRunning).
-					To(gomega.BeFalse(), "app container should be stopped")
-				gomega.Expect(sidecarRunning).
-					To(gomega.BeTrue(), "sidecar container should still be running")
 			},
 			ginkgo.SpecTimeout(framework.TimeoutLong()),
 		)
 	},
 )
+
+func (tc *testContext) verifyDockerfileBuildArgs(ctx context.Context, fixture string) {
+	tempDir, workspace, err := tc.setupAndStartWorkspace(ctx, fixture, "--debug")
+	framework.ExpectNoError(err)
+
+	ids, err := tc.findComposeContainer(ctx, workspace.UID, "app")
+	framework.ExpectNoError(err)
+	gomega.Expect(ids).To(gomega.HaveLen(1), "1 compose container to be created")
+
+	buildArgs, err := tc.f.DevsySSH(ctx, tempDir, "cat /build-args.txt")
+	framework.ExpectNoError(err)
+	gomega.Expect(strings.TrimSpace(buildArgs)).
+		To(gomega.Equal("ghcr.io/devsy-org/test-images/go:1"))
+}
+
+func (tc *testContext) verifyShutdownAction(
+	ctx context.Context,
+	fixture string,
+	expectSidecarRunning bool,
+) {
+	tempDir, workspace, err := tc.setupAndStartWorkspace(ctx, fixture)
+	framework.ExpectNoError(err)
+
+	appIDs, sidecarIDs := tc.findAppAndSidecar(ctx, workspace.UID)
+
+	err = tc.f.DevsyStop(ctx, tempDir)
+	framework.ExpectNoError(err)
+
+	appRunning, sidecarRunning := tc.inspectRunningState(ctx, appIDs, sidecarIDs)
+	gomega.Expect(appRunning).To(gomega.BeFalse(), "app container should be stopped")
+	if expectSidecarRunning {
+		gomega.Expect(sidecarRunning).
+			To(gomega.BeTrue(), "sidecar container should still be running")
+		return
+	}
+	gomega.Expect(sidecarRunning).To(gomega.BeFalse(), "sidecar container should be stopped")
+}

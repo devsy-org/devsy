@@ -189,14 +189,10 @@ func (s *SettingsSuite) TestRemoveUserSetting_KeyNotPresent() {
 	s.Len(settings, 1, "file should be unchanged")
 }
 
-func (s *SettingsSuite) TestMergeUserSettings_HandlesLineComments() {
+func assertMergeJSONC(s *SettingsSuite, raw string, want map[string]any) {
+	s.T().Helper()
 	path := filepath.Join(s.tmpDir, "settings.json")
-	s.writeRaw(path, `{
-    // Editor configuration
-    "editor.fontSize": 14,
-    // Theme setting
-    "workbench.colorTheme": "Monokai"
-}`)
+	s.writeRaw(path, raw)
 
 	err := mergeUserSettings(path, map[string]any{
 		settingUseExecServer: false,
@@ -208,14 +204,26 @@ func (s *SettingsSuite) TestMergeUserSettings_HandlesLineComments() {
 
 	var settings map[string]any
 	s.Require().NoError(json.Unmarshal(data, &settings))
-	s.Equal(float64(14), settings[editorFontSize])
-	s.Equal("Monokai", settings["workbench.colorTheme"])
+	for k, v := range want {
+		s.Equal(v, settings[k])
+	}
 	s.Equal(false, settings[settingUseExecServer])
 }
 
+func (s *SettingsSuite) TestMergeUserSettings_HandlesLineComments() {
+	assertMergeJSONC(s, `{
+    // Editor configuration
+    "editor.fontSize": 14,
+    // Theme setting
+    "workbench.colorTheme": "Monokai"
+}`, map[string]any{
+		editorFontSize:         float64(14),
+		"workbench.colorTheme": "Monokai",
+	})
+}
+
 func (s *SettingsSuite) TestMergeUserSettings_HandlesBlockComments() {
-	path := filepath.Join(s.tmpDir, "settings.json")
-	s.writeRaw(path, `{
+	assertMergeJSONC(s, `{
     /* Main editor settings */
     "editor.fontSize": 16,
     /*
@@ -223,50 +231,26 @@ func (s *SettingsSuite) TestMergeUserSettings_HandlesBlockComments() {
      * describing the theme
      */
     "workbench.colorTheme": "Solarized Dark"
-}`)
-
-	err := mergeUserSettings(path, map[string]any{
-		settingUseExecServer: false,
+}`, map[string]any{
+		editorFontSize:         float64(16),
+		"workbench.colorTheme": "Solarized Dark",
 	})
-	s.Require().NoError(err)
-
-	data, err := os.ReadFile(path) // #nosec G304 -- test fixture
-	s.Require().NoError(err)
-
-	var settings map[string]any
-	s.Require().NoError(json.Unmarshal(data, &settings))
-	s.Equal(float64(16), settings[editorFontSize])
-	s.Equal("Solarized Dark", settings["workbench.colorTheme"])
-	s.Equal(false, settings[settingUseExecServer])
 }
 
 func (s *SettingsSuite) TestMergeUserSettings_HandlesTrailingCommas() {
-	path := filepath.Join(s.tmpDir, "settings.json")
-	s.writeRaw(path, `{
+	assertMergeJSONC(s, `{
     "editor.fontSize": 12,
     "workbench.colorTheme": "Nord",
     "editor.tabSize": 4,
-}`)
-
-	err := mergeUserSettings(path, map[string]any{
-		settingUseExecServer: false,
+}`, map[string]any{
+		editorFontSize:         float64(12),
+		"workbench.colorTheme": "Nord",
+		"editor.tabSize":       float64(4),
 	})
-	s.Require().NoError(err)
-
-	data, err := os.ReadFile(path) // #nosec G304 -- test fixture
-	s.Require().NoError(err)
-
-	var settings map[string]any
-	s.Require().NoError(json.Unmarshal(data, &settings))
-	s.Equal(float64(12), settings[editorFontSize])
-	s.Equal("Nord", settings["workbench.colorTheme"])
-	s.Equal(float64(4), settings["editor.tabSize"])
-	s.Equal(false, settings[settingUseExecServer])
 }
 
 func (s *SettingsSuite) TestMergeUserSettings_HandlesMixedJSONC() {
-	path := filepath.Join(s.tmpDir, "settings.json")
-	s.writeRaw(path, `{
+	assertMergeJSONC(s, `{
     // Line comment at the top
     "editor.fontSize": 14,
     /* Block comment */
@@ -276,48 +260,25 @@ func (s *SettingsSuite) TestMergeUserSettings_HandlesMixedJSONC() {
      * Another block comment
      */
     "files.autoSave": "afterDelay",
-}`)
-
-	err := mergeUserSettings(path, map[string]any{
-		settingUseExecServer: false,
+}`, map[string]any{
+		editorFontSize:         float64(14),
+		"workbench.colorTheme": "One Dark Pro",
+		"editor.wordWrap":      "on",
+		"files.autoSave":       "afterDelay",
 	})
-	s.Require().NoError(err)
-
-	data, err := os.ReadFile(path) // #nosec G304 -- test fixture
-	s.Require().NoError(err)
-
-	var settings map[string]any
-	s.Require().NoError(json.Unmarshal(data, &settings))
-	s.Equal(float64(14), settings[editorFontSize])
-	s.Equal("One Dark Pro", settings["workbench.colorTheme"])
-	s.Equal("on", settings["editor.wordWrap"])
-	s.Equal("afterDelay", settings["files.autoSave"])
-	s.Equal(false, settings[settingUseExecServer])
 }
 
 func (s *SettingsSuite) TestMergeUserSettings_HandlesCommentsAroundTargetSetting() {
-	path := filepath.Join(s.tmpDir, "settings.json")
-	s.writeRaw(path, `{
+	assertMergeJSONC(s, `{
     "editor.fontSize": 14,
     // This setting controls SSH exec server mode
     "remote.SSH.useExecServer": true,
     /* Keep this disabled for proxy compatibility */
     "workbench.colorTheme": "Monokai"
-}`)
-
-	err := mergeUserSettings(path, map[string]any{
-		settingUseExecServer: false,
+}`, map[string]any{
+		editorFontSize:         float64(14),
+		"workbench.colorTheme": "Monokai",
 	})
-	s.Require().NoError(err)
-
-	data, err := os.ReadFile(path) // #nosec G304 -- test fixture
-	s.Require().NoError(err)
-
-	var settings map[string]any
-	s.Require().NoError(json.Unmarshal(data, &settings))
-	s.Equal(float64(14), settings[editorFontSize])
-	s.Equal("Monokai", settings["workbench.colorTheme"])
-	s.Equal(false, settings[settingUseExecServer])
 }
 
 func (s *SettingsSuite) writeJSON(path string, v any) {
