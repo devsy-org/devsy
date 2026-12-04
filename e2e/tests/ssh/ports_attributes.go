@@ -15,6 +15,23 @@ import (
 	"github.com/onsi/gomega"
 )
 
+func expectPortRespondsPong(port int, msg string) {
+	address := net.JoinHostPort("localhost", strconv.Itoa(port))
+	gomega.Eventually(func() string {
+		conn, err := net.DialTimeout("tcp", address, 3*time.Second)
+		if err == nil {
+			_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+			buf := make([]byte, 1024)
+			n, readErr := conn.Read(buf)
+			_ = conn.Close()
+			if readErr == nil && n > 0 {
+				return string(buf[:n])
+			}
+		}
+		return ""
+	}, 60*time.Second, 2*time.Second).Should(gomega.Equal("PONG\n"), msg)
+}
+
 var _ = ginkgo.Describe("devsy portsAttributes e2e",
 	ginkgo.Label("ssh-ports-attributes"), func() {
 		var initialDir string
@@ -45,6 +62,9 @@ var _ = ginkgo.Describe("devsy portsAttributes e2e",
 				err = f.DevsyUp(ctx, tempDir)
 				framework.ExpectNoError(err)
 
+				// Start two TCP servers inside the container:
+				// - port 9500 (onAutoForward: silent -> should be forwarded)
+				// - port 9501 (onAutoForward: ignore -> should NOT be forwarded)
 				allowedPort := 9500
 				ignoredPort := 9501
 
@@ -53,29 +73,27 @@ var _ = ginkgo.Describe("devsy portsAttributes e2e",
 
 				workspaceName := filepath.Base(tempDir)
 
-				// Start server on the allowed port (9500, label=TestService, protocol=http)
 				// #nosec G204 -- test command with controlled arguments
-				serverCmd := exec.CommandContext(serverCtx, f.DevsyBinDir+"/"+f.DevsyBinName,
+				server1Cmd := exec.CommandContext(serverCtx, f.DevsyBinDir+"/"+f.DevsyBinName,
 					"workspace", "ssh", tempDir, "--command",
 					"go run /workspaces/"+workspaceName+"/server.go "+strconv.Itoa(allowedPort),
 				)
-				err = serverCmd.Start()
+				err = server1Cmd.Start()
 				framework.ExpectNoError(err)
 
-				// Start server on the ignored port (9501)
 				// #nosec G204 -- test command with controlled arguments
-				ignoredCmd := exec.CommandContext(serverCtx, f.DevsyBinDir+"/"+f.DevsyBinName,
+				server2Cmd := exec.CommandContext(serverCtx, f.DevsyBinDir+"/"+f.DevsyBinName,
 					"workspace", "ssh", tempDir, "--command",
 					"go run /workspaces/"+workspaceName+"/server.go "+strconv.Itoa(ignoredPort),
 				)
-				err = ignoredCmd.Start()
+				err = server2Cmd.Start()
 				framework.ExpectNoError(err)
 
 				var wg sync.WaitGroup
-				wg.Go(func() { _ = serverCmd.Wait() })
-				wg.Go(func() { _ = ignoredCmd.Wait() })
+				wg.Go(func() { _ = server1Cmd.Wait() })
+				wg.Go(func() { _ = server2Cmd.Wait() })
 
-				// Forward port 9500 (should succeed per portsAttributes)
+				// Start port forwarding via SSH (auto-forwarding is enabled by default)
 				portForwardCtx, cancelPort := context.WithTimeout(ctx, 60*time.Second)
 				defer cancelPort()
 				wg.Go(func() {
@@ -89,21 +107,8 @@ var _ = ginkgo.Describe("devsy portsAttributes e2e",
 				})
 
 				// Port 9500 should be reachable (onAutoForward=silent, label=TestService)
-				address := net.JoinHostPort("localhost", strconv.Itoa(allowedPort))
-				gomega.Eventually(func() string {
-					conn, err := net.DialTimeout("tcp", address, 3*time.Second)
-					if err == nil {
-						_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-						buf := make([]byte, 1024)
-						n, readErr := conn.Read(buf)
-						_ = conn.Close()
-						if readErr == nil && n > 0 {
-							return string(buf[:n])
-						}
-					}
-					return ""
-				}, 60*time.Second, 2*time.Second).Should(
-					gomega.Equal("PONG\n"),
+				expectPortRespondsPong(
+					allowedPort,
 					"Port 9500 (onAutoForward=silent, label=TestService) should be forwarded",
 				)
 
@@ -176,21 +181,8 @@ var _ = ginkgo.Describe("devsy portsAttributes e2e",
 
 				// Port 9502 falls through to otherPortsAttributes (onAutoForward=notify)
 				// and should be forwarded
-				address := net.JoinHostPort("localhost", strconv.Itoa(notifyPort))
-				gomega.Eventually(func() string {
-					conn, err := net.DialTimeout("tcp", address, 3*time.Second)
-					if err == nil {
-						_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-						buf := make([]byte, 1024)
-						n, readErr := conn.Read(buf)
-						_ = conn.Close()
-						if readErr == nil && n > 0 {
-							return string(buf[:n])
-						}
-					}
-					return ""
-				}, 60*time.Second, 2*time.Second).Should(
-					gomega.Equal("PONG\n"),
+				expectPortRespondsPong(
+					notifyPort,
 					"Port 9502 (otherPortsAttributes onAutoForward=notify) should be forwarded",
 				)
 			},

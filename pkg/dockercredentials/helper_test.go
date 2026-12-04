@@ -22,8 +22,12 @@ func TestHelperSuite(t *testing.T) {
 	suite.Run(t, new(HelperTestSuite))
 }
 
-func (s *HelperTestSuite) TestGet_Success() {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func newMockCredentialsServer(
+	s *HelperTestSuite,
+	username, secret string,
+) *httptest.Server {
+	s.T().Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.Equal(http.MethodPost, r.Method)
 		s.Equal("/docker-credentials", r.URL.Path)
 
@@ -36,10 +40,14 @@ func (s *HelperTestSuite) TestGet_Success() {
 		_ = json.NewEncoder(w).
 			Encode(&Credentials{ //nolint:gosec // test fixture credential, not a real secret
 				ServerURL: testRegistry,
-				Username:  "testuser",
-				Secret:    "testpass", //nolint:gosec // test fixture
+				Username:  username,
+				Secret:    secret, //nolint:gosec // test fixture
 			})
 	}))
+}
+
+func (s *HelperTestSuite) TestGet_Success() {
+	server := newMockCredentialsServer(s, "testuser", "testpass")
 	defer server.Close()
 
 	helper := NewHelper(parsePort(server.URL))
@@ -86,25 +94,7 @@ func (s *HelperTestSuite) TestGet_WorkspaceServerFallback() {
 	)
 	defer primaryServer.Close()
 
-	workspaceServer := httptest.NewServer(
-		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			s.Equal(http.MethodPost, r.Method)
-			s.Equal("/docker-credentials", r.URL.Path)
-
-			request := &Request{}
-			err := json.NewDecoder(r.Body).Decode(request)
-			s.NoError(err)
-			s.Equal(testRegistry, request.ServerURL)
-
-			//nolint:gosec // test fixture credential, not a real secret
-			_ = json.NewEncoder(w).
-				Encode(&Credentials{ //nolint:gosec // test fixture credential, not a real secret
-					ServerURL: testRegistry,
-					Username:  "workspaceuser",
-					Secret:    "workspacepass", //nolint:gosec // test fixture
-				})
-		}),
-	)
+	workspaceServer := newMockCredentialsServer(s, "workspaceuser", "workspacepass")
 	defer workspaceServer.Close()
 
 	_ = os.Setenv("DEVSY_WORKSPACE_CREDENTIALS_PORT", parsePortString(workspaceServer.URL))

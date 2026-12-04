@@ -250,22 +250,12 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 		"should automatically install dependsOn features",
 		ginkgo.Label("up-features", "depends-on"),
 		func(ctx context.Context) {
-			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-			framework.ExpectNoError(err)
-
-			tempDir := framework.CopyTestdata(
-				"tests/up-features/testdata/docker-features-depends-on",
+			out := runFeatureUpSSH(
+				ctx,
 				initialDir,
+				"tests/up-features/testdata/docker-features-depends-on",
+				"test-depends-on",
 			)
-
-			wsName := filepath.Base(tempDir)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-			err = f.DevsyUp(ctx, tempDir)
-			framework.ExpectNoError(err)
-
-			out, err := f.DevsySSH(ctx, wsName, "test-depends-on")
-			framework.ExpectNoError(err)
 			gomega.Expect(out).To(gomega.ContainSubstring("SUCCESS: hello command is available"))
 			gomega.Expect(out).To(gomega.ContainSubstring("hey, vscode"))
 		},
@@ -276,22 +266,12 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 		"should not fail if same feature exists in dependsOn and installsAfter",
 		ginkgo.Label("up-features", "depends-on"),
 		func(ctx context.Context) {
-			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-			framework.ExpectNoError(err)
-
-			tempDir := framework.CopyTestdata(
-				"tests/up-features/testdata/docker-features-depends-on-duplicate-feature",
+			out := runFeatureUpSSH(
+				ctx,
 				initialDir,
+				"tests/up-features/testdata/docker-features-depends-on-duplicate-feature",
+				"test-depends-on",
 			)
-
-			wsName := filepath.Base(tempDir)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-			err = f.DevsyUp(ctx, tempDir)
-			framework.ExpectNoError(err)
-
-			out, err := f.DevsySSH(ctx, wsName, "test-depends-on")
-			framework.ExpectNoError(err)
 			gomega.Expect(out).To(gomega.ContainSubstring("SUCCESS: hello command is available"))
 			gomega.Expect(out).To(gomega.ContainSubstring("hey, vscode"))
 		},
@@ -302,23 +282,12 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 		"should handle nested dependencies",
 		ginkgo.Label("up-features", "depends-on"),
 		func(ctx context.Context) {
-			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-			framework.ExpectNoError(err)
-
-			tempDir := framework.CopyTestdata(
-				"tests/up-features/testdata/docker-features-nested-depends-on",
+			out := runFeatureUpSSH(
+				ctx,
 				initialDir,
+				"tests/up-features/testdata/docker-features-nested-depends-on",
+				"test-nested-chain",
 			)
-
-			wsName := filepath.Base(tempDir)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-			err = f.DevsyUp(ctx, tempDir)
-			framework.ExpectNoError(err)
-
-			// Test nested dependency chain works
-			out, err := f.DevsySSH(ctx, wsName, "test-nested-chain")
-			framework.ExpectNoError(err)
 			gomega.Expect(out).To(gomega.ContainSubstring("All dependencies available"))
 		},
 		ginkgo.SpecTimeout(framework.TimeoutLong()),
@@ -328,21 +297,11 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 		"should detect circular dependencies",
 		ginkgo.Label("up-features", "depends-on"),
 		func(ctx context.Context) {
-			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-			framework.ExpectNoError(err)
-
-			tempDir := framework.CopyTestdata(
-				"tests/up-features/testdata/docker-features-circular-depends-on",
+			expectFeatureUpError(
+				ctx,
 				initialDir,
+				"tests/up-features/testdata/docker-features-circular-depends-on",
 			)
-
-			wsName := filepath.Base(tempDir)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-			// This should fail with circular dependency error
-			err = f.DevsyUp(ctx, tempDir)
-			// The logs show "circular dependency detected" in the debug output
-			framework.ExpectError(err)
 		},
 		ginkgo.SpecTimeout(framework.TimeoutLong()),
 	)
@@ -351,23 +310,12 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 		"should handle dependsOn with options",
 		ginkgo.Label("up-features", "depends-on"),
 		func(ctx context.Context) {
-			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-			framework.ExpectNoError(err)
-
-			tempDir := framework.CopyTestdata(
-				"tests/up-features/testdata/docker-features-depends-on-options",
+			out := runFeatureUpSSH(
+				ctx,
 				initialDir,
+				"tests/up-features/testdata/docker-features-depends-on-options",
+				"hello",
 			)
-
-			wsName := filepath.Base(tempDir)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-			err = f.DevsyUp(ctx, tempDir)
-			framework.ExpectNoError(err)
-
-			// Test dependency installed with correct options
-			out, err := f.DevsySSH(ctx, wsName, "hello")
-			framework.ExpectNoError(err)
 			gomega.Expect(out).To(gomega.ContainSubstring("custom greeting"))
 		},
 		ginkgo.SpecTimeout(framework.TimeoutLong()),
@@ -377,23 +325,12 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 		"should handle mixed dependsOn and installsAfter",
 		ginkgo.Label("up-features", "mixed"),
 		func(ctx context.Context) {
-			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-			framework.ExpectNoError(err)
-
-			tempDir := framework.CopyTestdata(
-				"tests/up-features/testdata/docker-features-mixed-dependencies",
+			out := runFeatureUpSSH(
+				ctx,
 				initialDir,
+				"tests/up-features/testdata/docker-features-mixed-dependencies",
+				"test-install-order",
 			)
-
-			wsName := filepath.Base(tempDir)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-			err = f.DevsyUp(ctx, tempDir)
-			framework.ExpectNoError(err)
-
-			// Test correct installation order
-			out, err := f.DevsySSH(ctx, wsName, "test-install-order")
-			framework.ExpectNoError(err)
 			gomega.Expect(out).To(gomega.ContainSubstring("Correct order"))
 		},
 		ginkgo.SpecTimeout(framework.TimeoutLong()),
@@ -403,20 +340,11 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 		"should detect self-dependency",
 		ginkgo.Label("up-features", "depends-on"),
 		func(ctx context.Context) {
-			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-			framework.ExpectNoError(err)
-
-			tempDir := framework.CopyTestdata(
-				"tests/up-features/testdata/docker-features-self-dependency",
+			expectFeatureUpError(
+				ctx,
 				initialDir,
+				"tests/up-features/testdata/docker-features-self-dependency",
 			)
-
-			wsName := filepath.Base(tempDir)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-			// Should fail with circular dependency error
-			err = f.DevsyUp(ctx, tempDir)
-			framework.ExpectError(err)
 		},
 		ginkgo.SpecTimeout(framework.TimeoutLong()),
 	)
@@ -425,20 +353,11 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 		"should handle non-existent dependency gracefully",
 		ginkgo.Label("up-features", "depends-on"),
 		func(ctx context.Context) {
-			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-			framework.ExpectNoError(err)
-
-			tempDir := framework.CopyTestdata(
-				"tests/up-features/testdata/docker-features-nonexistent-dependency",
+			expectFeatureUpError(
+				ctx,
 				initialDir,
+				"tests/up-features/testdata/docker-features-nonexistent-dependency",
 			)
-
-			wsName := filepath.Base(tempDir)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-			// Should fail when dependency cannot be resolved
-			err = f.DevsyUp(ctx, tempDir)
-			framework.ExpectError(err)
 		},
 		ginkgo.SpecTimeout(framework.TimeoutLong()),
 	)
@@ -447,24 +366,12 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 		"should handle shared dependencies correctly",
 		ginkgo.Label("up-features", "depends-on"),
 		func(ctx context.Context) {
-			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-			framework.ExpectNoError(err)
-
-			tempDir := framework.CopyTestdata(
-				"tests/up-features/testdata/docker-features-shared-dependency",
+			out := runFeatureUpSSH(
+				ctx,
 				initialDir,
+				"tests/up-features/testdata/docker-features-shared-dependency",
+				"hello",
 			)
-
-			wsName := filepath.Base(tempDir)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-			err = f.DevsyUp(ctx, tempDir)
-			framework.ExpectNoError(err)
-
-			// Verify shared dependency was installed only once and both features work
-			out, err := f.DevsySSH(ctx, wsName, "hello")
-			framework.ExpectNoError(err)
-			// Should contain greeting from one of the features (last one wins)
 			gomega.Expect(out).To(gomega.ContainSubstring("from"))
 		},
 		ginkgo.SpecTimeout(framework.TimeoutLong()),
@@ -474,22 +381,12 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 		"should handle forward reference dependencies",
 		ginkgo.Label("up-features", "depends-on"),
 		func(ctx context.Context) {
-			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-			framework.ExpectNoError(err)
-
-			tempDir := framework.CopyTestdata(
-				"tests/up-features/testdata/docker-features-forward-reference",
+			out := runFeatureUpSSH(
+				ctx,
 				initialDir,
+				"tests/up-features/testdata/docker-features-forward-reference",
+				"python3 --version",
 			)
-
-			wsName := filepath.Base(tempDir)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-			err = f.DevsyUp(ctx, tempDir)
-			framework.ExpectNoError(err)
-
-			out, err := f.DevsySSH(ctx, wsName, "python3 --version")
-			framework.ExpectNoError(err)
 			gomega.Expect(out).To(gomega.MatchRegexp(`Python 3\.13\.\d+`))
 		},
 		ginkgo.SpecTimeout(framework.TimeoutLong()),
@@ -499,19 +396,11 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 		"should handle same feature in dependsOn and installsAfter",
 		ginkgo.Label("up-features", "depends-on"),
 		func(ctx context.Context) {
-			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-			framework.ExpectNoError(err)
-
-			tempDir := framework.CopyTestdata(
-				"tests/up-features/testdata/docker-features-same-depends-on-and-installs-after",
+			f, wsName := upFeatureWorkspace(
+				ctx,
 				initialDir,
+				"tests/up-features/testdata/docker-features-same-depends-on-and-installs-after",
 			)
-
-			wsName := filepath.Base(tempDir)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-			err = f.DevsyUp(ctx, tempDir)
-			framework.ExpectNoError(err)
 
 			out, err := f.DevsySSH(ctx, wsName, "cat /tmp/test-result")
 			framework.ExpectNoError(err)
@@ -698,42 +587,22 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 	)
 
 	ginkgo.It("resolves user variable in dockerfile", func(ctx context.Context) {
-		f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-		framework.ExpectNoError(err)
-
-		tempDir := framework.CopyTestdata(
-			"tests/up-features/testdata/docker-features-with-user-variable-in-dockerfile",
+		out := runFeatureUpSSH(
+			ctx,
 			initialDir,
+			"tests/up-features/testdata/docker-features-with-user-variable-in-dockerfile",
+			"whoami",
 		)
-
-		wsName := filepath.Base(tempDir)
-		ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-		err = f.DevsyUp(ctx, tempDir)
-		framework.ExpectNoError(err)
-
-		out, err := f.DevsySSH(ctx, wsName, "whoami")
-		framework.ExpectNoError(err)
 		framework.ExpectEqual(strings.TrimSpace(out), "testuser")
 	}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 
 	ginkgo.It("preserves user when feature is present with variable", func(ctx context.Context) {
-		f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-		framework.ExpectNoError(err)
-
-		tempDir := framework.CopyTestdata(
-			"tests/up-features/testdata/docker-features-with-user-variable",
+		out := runFeatureUpSSH(
+			ctx,
 			initialDir,
+			"tests/up-features/testdata/docker-features-with-user-variable",
+			"whoami",
 		)
-
-		wsName := filepath.Base(tempDir)
-		ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-		err = f.DevsyUp(ctx, tempDir)
-		framework.ExpectNoError(err)
-
-		out, err := f.DevsySSH(ctx, wsName, "whoami")
-		framework.ExpectNoError(err)
 		framework.ExpectEqual(strings.TrimSpace(out), "ubuntu")
 	}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 
@@ -741,22 +610,12 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 		"should resolve legacy feature IDs in dependsOn",
 		ginkgo.Label("up-features", "depends-on", "legacy-id"),
 		func(ctx context.Context) {
-			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-			framework.ExpectNoError(err)
-
-			tempDir := framework.CopyTestdata(
-				"tests/up-features/testdata/docker-features-legacy-id-resolution",
+			out := runFeatureUpSSH(
+				ctx,
 				initialDir,
+				"tests/up-features/testdata/docker-features-legacy-id-resolution",
+				"test-legacy-resolution",
 			)
-
-			wsName := filepath.Base(tempDir)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-			err = f.DevsyUp(ctx, tempDir)
-			framework.ExpectNoError(err)
-
-			out, err := f.DevsySSH(ctx, wsName, "test-legacy-resolution")
-			framework.ExpectNoError(err)
 			gomega.Expect(out).To(gomega.ContainSubstring("SUCCESS: legacy ID resolution worked"))
 			gomega.Expect(out).To(gomega.ContainSubstring("legacy-id-resolved-successfully"))
 		},
@@ -767,19 +626,11 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 		"should reject overrideFeatureInstallOrder that violates dependsOn",
 		ginkgo.Label("up-features", "override"),
 		func(ctx context.Context) {
-			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-			framework.ExpectNoError(err)
-
-			tempDir := framework.CopyTestdata(
-				"tests/up-features/testdata/docker-features-override-violates-depends-on",
+			expectFeatureUpError(
+				ctx,
 				initialDir,
+				"tests/up-features/testdata/docker-features-override-violates-depends-on",
 			)
-
-			wsName := filepath.Base(tempDir)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-			err = f.DevsyUp(ctx, tempDir)
-			framework.ExpectError(err)
 		},
 		ginkgo.SpecTimeout(framework.TimeoutLong()),
 	)
@@ -788,22 +639,12 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 		"should respect overrideFeatureInstallOrder when it satisfies dependsOn",
 		ginkgo.Label("up-features", "override"),
 		func(ctx context.Context) {
-			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-			framework.ExpectNoError(err)
-
-			tempDir := framework.CopyTestdata(
-				"tests/up-features/testdata/docker-features-valid-override",
+			out := runFeatureUpSSH(
+				ctx,
 				initialDir,
+				"tests/up-features/testdata/docker-features-valid-override",
+				"cat /tmp/feature-install-order.txt",
 			)
-
-			wsName := filepath.Base(tempDir)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-			err = f.DevsyUp(ctx, tempDir)
-			framework.ExpectNoError(err)
-
-			out, err := f.DevsySSH(ctx, wsName, "cat /tmp/feature-install-order.txt")
-			framework.ExpectNoError(err)
 			gomega.Expect(strings.TrimSpace(out)).To(gomega.Equal("alpha\nbase\nconsumer"))
 		},
 		ginkgo.SpecTimeout(framework.TimeoutLong()),
@@ -813,19 +654,11 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 		"should install both versions when same feature has different versions",
 		ginkgo.Label("up-features", "version-aware"),
 		func(ctx context.Context) {
-			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-			framework.ExpectNoError(err)
-
-			tempDir := framework.CopyTestdata(
-				"tests/up-features/testdata/docker-features-different-versions",
+			f, wsName := upFeatureWorkspace(
+				ctx,
 				initialDir,
+				"tests/up-features/testdata/docker-features-different-versions",
 			)
-
-			wsName := filepath.Base(tempDir)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
-			err = f.DevsyUp(ctx, tempDir)
-			framework.ExpectNoError(err)
 
 			out, err := f.DevsySSH(ctx, wsName, "cat /tmp/versioned-feature-v1.txt")
 			framework.ExpectNoError(err)
@@ -842,29 +675,54 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 		"should resolve secret options from environment variables",
 		ginkgo.Label("up-features", "secret-option"),
 		func(ctx context.Context) {
-			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
-			framework.ExpectNoError(err)
-
-			tempDir := framework.CopyTestdata(
-				"tests/up-features/testdata/docker-features-secret-option",
-				initialDir,
-			)
-
-			wsName := filepath.Base(tempDir)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
-
 			ginkgo.GinkgoT().Setenv(
 				"DEVCONTAINER_FEATURE_SECRET__FEATURES_SECRET_TEST_SECRETTOKEN", "e2e-test-secret",
 			)
 			framework.RegisterSecret("e2e-test-secret")
 
-			err = f.DevsyUp(ctx, tempDir)
-			framework.ExpectNoError(err)
-
-			out, err := f.DevsySSH(ctx, wsName, "cat /secret-test-result.txt")
-			framework.ExpectNoError(err)
+			out := runFeatureUpSSH(
+				ctx,
+				initialDir,
+				"tests/up-features/testdata/docker-features-secret-option",
+				"cat /secret-test-result.txt",
+			)
 			gomega.Expect(strings.TrimSpace(out)).To(gomega.Equal("e2e-test-secret"))
 		},
 		ginkgo.SpecTimeout(framework.TimeoutLong()),
 	)
 })
+
+func prepareFeatureWorkspace(
+	initialDir, fixture string,
+) (*framework.Framework, string, string) {
+	f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
+	framework.ExpectNoError(err)
+
+	tempDir := framework.CopyTestdata(fixture, initialDir)
+	wsName := filepath.Base(tempDir)
+	ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
+	return f, tempDir, wsName
+}
+
+func upFeatureWorkspace(
+	ctx context.Context,
+	initialDir, fixture string,
+) (*framework.Framework, string) {
+	f, tempDir, wsName := prepareFeatureWorkspace(initialDir, fixture)
+	err := f.DevsyUp(ctx, tempDir)
+	framework.ExpectNoError(err)
+	return f, wsName
+}
+
+func runFeatureUpSSH(ctx context.Context, initialDir, fixture, sshCmd string) string {
+	f, wsName := upFeatureWorkspace(ctx, initialDir, fixture)
+	out, err := f.DevsySSH(ctx, wsName, sshCmd)
+	framework.ExpectNoError(err)
+	return out
+}
+
+func expectFeatureUpError(ctx context.Context, initialDir, fixture string) {
+	f, tempDir, _ := prepareFeatureWorkspace(initialDir, fixture)
+	err := f.DevsyUp(ctx, tempDir)
+	framework.ExpectError(err)
+}

@@ -34,19 +34,24 @@ func newTestRegistry(t *testing.T) string {
 	return strings.TrimPrefix(srv.URL, "http://")
 }
 
-func TestPushPullBlob_RoundTrip(t *testing.T) {
+func assertBlobRoundTrip(
+	t *testing.T,
+	payload string,
+	pushFn func(context.Context, string, string, io.Reader) (string, int64, error),
+) {
+	t.Helper()
 	host := newTestRegistry(t)
 	ctx := context.Background()
 
-	digest, size, err := PushBlob(
+	digest, size, err := pushFn(
 		ctx,
 		host+"/acme/snapshots",
 		VolumesMediaType,
-		strings.NewReader("hello volumes"),
+		strings.NewReader(payload),
 	)
 	require.NoError(t, err)
 	require.NotEmpty(t, digest)
-	require.EqualValues(t, len("hello volumes"), size)
+	require.EqualValues(t, len(payload), size)
 
 	rc, err := PullBlob(ctx, host+"/acme/snapshots", digest)
 	require.NoError(t, err)
@@ -54,30 +59,15 @@ func TestPushPullBlob_RoundTrip(t *testing.T) {
 
 	got, err := io.ReadAll(rc)
 	require.NoError(t, err)
-	require.Equal(t, "hello volumes", string(got))
+	require.Equal(t, payload, string(got))
+}
+
+func TestPushPullBlob_RoundTrip(t *testing.T) {
+	assertBlobRoundTrip(t, "hello volumes", PushBlob)
 }
 
 func TestPushBlobStreaming_RoundTrip(t *testing.T) {
-	host := newTestRegistry(t)
-	ctx := context.Background()
-
-	digest, size, err := PushBlobStreaming(
-		ctx,
-		host+"/acme/snapshots",
-		VolumesMediaType,
-		strings.NewReader("hello streamed volumes"),
-	)
-	require.NoError(t, err)
-	require.NotEmpty(t, digest)
-	require.EqualValues(t, len("hello streamed volumes"), size)
-
-	rc, err := PullBlob(ctx, host+"/acme/snapshots", digest)
-	require.NoError(t, err)
-	defer func() { _ = rc.Close() }()
-
-	got, err := io.ReadAll(rc)
-	require.NoError(t, err)
-	require.Equal(t, "hello streamed volumes", string(got))
+	assertBlobRoundTrip(t, "hello streamed volumes", PushBlobStreaming)
 }
 
 func TestPushBlobStreaming_MatchesPushBlobDigest(t *testing.T) {

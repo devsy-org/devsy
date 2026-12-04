@@ -254,25 +254,24 @@ func (suite *GraphTestSuite) TestEdgeCount_SingleEdge() {
 	suite.Equal(1, suite.graph.EdgeCount())
 }
 
-func (suite *GraphTestSuite) TestEdgeCount_MultipleEdges() {
-	suite.Require().NoError(suite.graph.AddNode("A", "dataA"))
-	suite.Require().NoError(suite.graph.AddNode("B", "dataB"))
-	suite.Require().NoError(suite.graph.AddNode("C", "dataC"))
-	suite.Require().NoError(suite.graph.AddEdge("A", "B"))
-	suite.Require().NoError(suite.graph.AddEdge("A", "C"))
-	suite.Require().NoError(suite.graph.AddEdge("B", "C"))
+func addABCNodesWithEdges(suite *GraphTestSuite, edges [][2]string) {
+	suite.T().Helper()
+	for _, node := range [][2]string{{"A", "dataA"}, {"B", "dataB"}, {"C", "dataC"}} {
+		suite.Require().NoError(suite.graph.AddNode(node[0], node[1]))
+	}
+	for _, edge := range edges {
+		suite.Require().NoError(suite.graph.AddEdge(edge[0], edge[1]))
+	}
+}
 
+func (suite *GraphTestSuite) TestEdgeCount_MultipleEdges() {
+	addABCNodesWithEdges(suite, [][2]string{{"A", "B"}, {"A", "C"}, {"B", "C"}})
 	suite.Equal(3, suite.graph.EdgeCount())
 }
 
 func (suite *GraphTestSuite) TestEdgeCount_EdgesAfterRemoval() {
-	suite.Require().NoError(suite.graph.AddNode("A", "dataA"))
-	suite.Require().NoError(suite.graph.AddNode("B", "dataB"))
-	suite.Require().NoError(suite.graph.AddNode("C", "dataC"))
-	suite.Require().NoError(suite.graph.AddEdge("A", "B"))
-	suite.Require().NoError(suite.graph.AddEdge("A", "C"))
+	addABCNodesWithEdges(suite, [][2]string{{"A", "B"}, {"A", "C"}})
 	suite.Require().NoError(suite.graph.RemoveEdge("A", "B"))
-
 	suite.Equal(1, suite.graph.EdgeCount())
 }
 

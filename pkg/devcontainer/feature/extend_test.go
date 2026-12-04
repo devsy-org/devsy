@@ -757,44 +757,31 @@ func (suite *ExtendTestSuite) TestVersionAwareDeduplication_SameConfigSameVersio
 	suite.Len(features, 1)
 }
 
-func (suite *ExtendTestSuite) TestVersionAwareDeduplication_SameConfigDifferentVersion() {
+func assertFeatureDeduplicationCount(
+	suite *ExtendTestSuite,
+	versionA, versionB string,
+	wantCount int,
+) {
+	suite.T().Helper()
 	featureID := "ghcr.io/devcontainers/features/node"
 	features := map[string]*config.FeatureSet{}
-
-	v1 := &config.FeatureSet{
-		ConfigID: featureID,
-		Version:  "1",
-		Config:   &config.FeatureConfig{DependsOn: config.DependsOnField{}},
+	for _, version := range []string{versionA, versionB} {
+		fs := &config.FeatureSet{
+			ConfigID: featureID,
+			Version:  version,
+			Config:   &config.FeatureConfig{DependsOn: config.DependsOnField{}},
+		}
+		features[featureDeduplicationKey(fs.ConfigID, fs.Version)] = fs
 	}
-	v2 := &config.FeatureSet{
-		ConfigID: featureID,
-		Version:  "2",
-		Config:   &config.FeatureConfig{DependsOn: config.DependsOnField{}},
-	}
+	suite.Len(features, wantCount)
+}
 
-	features[featureDeduplicationKey(v1.ConfigID, v1.Version)] = v1
-	features[featureDeduplicationKey(v2.ConfigID, v2.Version)] = v2
-	suite.Len(features, 2)
+func (suite *ExtendTestSuite) TestVersionAwareDeduplication_SameConfigDifferentVersion() {
+	assertFeatureDeduplicationCount(suite, "1", "2", 2)
 }
 
 func (suite *ExtendTestSuite) TestVersionAwareDeduplication_EmptyVersionIsDuplicate() {
-	featureID := "ghcr.io/devcontainers/features/node"
-	features := map[string]*config.FeatureSet{}
-
-	f1 := &config.FeatureSet{
-		ConfigID: featureID,
-		Version:  "",
-		Config:   &config.FeatureConfig{DependsOn: config.DependsOnField{}},
-	}
-	f2 := &config.FeatureSet{
-		ConfigID: featureID,
-		Version:  "",
-		Config:   &config.FeatureConfig{DependsOn: config.DependsOnField{}},
-	}
-
-	features[featureDeduplicationKey(f1.ConfigID, f1.Version)] = f1
-	features[featureDeduplicationKey(f2.ConfigID, f2.Version)] = f2
-	suite.Len(features, 1)
+	assertFeatureDeduplicationCount(suite, "", "", 1)
 }
 
 func (suite *ExtendTestSuite) TestExtractVersionFromFeatureID() {

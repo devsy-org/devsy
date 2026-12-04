@@ -801,58 +801,16 @@ printf "PLAIN=%s\nONE_EQ=%s\nTWO_EQ=%s\nCOMMA_EQ=%s\nTRAILING_EQ=%s\nFILE_ONE_EQ
 		}, ginkgo.SpecTimeout(framework.TimeoutShort()))
 
 		ginkgo.It("custom workspace mount", func(ctx context.Context) {
-			tempDir, err := dtc.setupAndUp(ctx, "tests/up/testdata/docker-workspace-mount")
-			framework.ExpectNoError(err)
-
-			workspace, err := dtc.f.FindWorkspace(ctx, tempDir)
-			framework.ExpectNoError(err)
-
-			ids, err := dtc.findWorkspaceContainer(ctx, workspace)
-			framework.ExpectNoError(err)
-			gomega.Expect(ids).To(gomega.HaveLen(1))
-
-			var details []container.InspectResponse
-			err = dtc.dockerHelper.Inspect(ctx, ids, "container", &details)
-			framework.ExpectNoError(err)
-
-			hasCustomMount := false
-			for _, m := range details[0].Mounts {
-				if m.Destination == "/custom-workspace" {
-					hasCustomMount = true
-					break
-				}
-			}
-			gomega.Expect(hasCustomMount).To(gomega.BeTrue())
+			dtc.verifyCustomWorkspaceMount(ctx, "tests/up/testdata/docker-workspace-mount")
 		}, ginkgo.SpecTimeout(framework.TimeoutShort()))
 
 		ginkgo.It(
 			"custom workspace mount with user-specified consistency",
 			func(ctx context.Context) {
-				tempDir, err := dtc.setupAndUp(
+				dtc.verifyCustomWorkspaceMount(
 					ctx,
 					"tests/up/testdata/docker-workspace-mount-consistency",
 				)
-				framework.ExpectNoError(err)
-
-				workspace, err := dtc.f.FindWorkspace(ctx, tempDir)
-				framework.ExpectNoError(err)
-
-				ids, err := dtc.findWorkspaceContainer(ctx, workspace)
-				framework.ExpectNoError(err)
-				gomega.Expect(ids).To(gomega.HaveLen(1))
-
-				var details []container.InspectResponse
-				err = dtc.dockerHelper.Inspect(ctx, ids, "container", &details)
-				framework.ExpectNoError(err)
-
-				hasCustomMount := false
-				for _, m := range details[0].Mounts {
-					if m.Destination == "/custom-workspace" {
-						hasCustomMount = true
-						break
-					}
-				}
-				gomega.Expect(hasCustomMount).To(gomega.BeTrue())
 			},
 			ginkgo.SpecTimeout(framework.TimeoutShort()),
 		)
@@ -924,23 +882,13 @@ printf "PLAIN=%s\nONE_EQ=%s\nTWO_EQ=%s\nCOMMA_EQ=%s\nTRAILING_EQ=%s\nFILE_ONE_EQ
 		ginkgo.It(
 			"managed secret injects into lifecycle commands via --secret",
 			func(ctx context.Context) {
-				framework.UseFileSecretsBackend()
-
-				tempDir, err := setupWorkspace(
-					"tests/up/testdata/docker-managed-secret",
-					dtc.initialDir,
-					dtc.f,
-				)
-				framework.ExpectNoError(err)
-
-				dtc.storeSecret(ctx, "MANAGED_SECRET", "managed-value-99")
-
-				err = dtc.f.DevsyUp(ctx, tempDir, "--secret", "MANAGED_SECRET")
-				framework.ExpectNoError(err)
-
-				out, err := dtc.f.DevsySSH(ctx, tempDir, "cat /tmp/managed-secret-check.out")
-				framework.ExpectNoError(err)
-				gomega.Expect(strings.TrimSpace(out)).To(gomega.Equal("managed-value-99"))
+				dtc.verifyManagedDelivery(ctx, managedDeliveryCase{
+					fixture:    "tests/up/testdata/docker-managed-secret",
+					store:      func(ctx context.Context) { dtc.storeSecret(ctx, "MANAGED_SECRET", "managed-value-99") },
+					upArgs:     []string{"--secret", "MANAGED_SECRET"},
+					sshCmd:     "cat /tmp/managed-secret-check.out",
+					wantOutput: "managed-value-99",
+				})
 			},
 			ginkgo.SpecTimeout(framework.TimeoutShort()),
 		)
@@ -948,26 +896,16 @@ printf "PLAIN=%s\nONE_EQ=%s\nTWO_EQ=%s\nCOMMA_EQ=%s\nTRAILING_EQ=%s\nFILE_ONE_EQ
 		ginkgo.It(
 			"managed secret mounts as a file under /run/secrets via --secret type=mount",
 			func(ctx context.Context) {
-				framework.UseFileSecretsBackend()
-
-				tempDir, err := setupWorkspace(
-					"tests/up/testdata/docker-managed-secret-mount",
-					dtc.initialDir,
-					dtc.f,
-				)
-				framework.ExpectNoError(err)
-
-				dtc.storeSecret(ctx, "MOUNTED_SECRET", "mounted-value-77")
-
-				err = dtc.f.DevsyUp(
-					ctx, tempDir,
-					"--secret", "MOUNTED_SECRET,type=mount,target=mounted_secret",
-				)
-				framework.ExpectNoError(err)
-
-				out, err := dtc.f.DevsySSH(ctx, tempDir, "cat /tmp/mounted-secret-check.out")
-				framework.ExpectNoError(err)
-				gomega.Expect(strings.TrimSpace(out)).To(gomega.Equal("mounted-value-77"))
+				dtc.verifyManagedDelivery(ctx, managedDeliveryCase{
+					fixture: "tests/up/testdata/docker-managed-secret-mount",
+					store:   func(ctx context.Context) { dtc.storeSecret(ctx, "MOUNTED_SECRET", "mounted-value-77") },
+					upArgs: []string{
+						"--secret",
+						"MOUNTED_SECRET,type=mount,target=mounted_secret",
+					},
+					sshCmd:     "cat /tmp/mounted-secret-check.out",
+					wantOutput: "mounted-value-77",
+				})
 			},
 			ginkgo.SpecTimeout(framework.TimeoutShort()),
 		)
@@ -1042,23 +980,13 @@ printf "PLAIN=%s\nONE_EQ=%s\nTWO_EQ=%s\nCOMMA_EQ=%s\nTRAILING_EQ=%s\nFILE_ONE_EQ
 		ginkgo.It(
 			"managed env var injects into the workspace via --env",
 			func(ctx context.Context) {
-				framework.UseFileSecretsBackend()
-
-				tempDir, err := setupWorkspace(
-					"tests/up/testdata/docker-managed-secret",
-					dtc.initialDir,
-					dtc.f,
-				)
-				framework.ExpectNoError(err)
-
-				dtc.storeEnv(ctx, "MANAGED_ENV", "env-value-55")
-
-				err = dtc.f.DevsyUp(ctx, tempDir, "--env", "MANAGED_ENV")
-				framework.ExpectNoError(err)
-
-				out, err := dtc.f.DevsySSH(ctx, tempDir, "bash -l -c 'echo -n $MANAGED_ENV'")
-				framework.ExpectNoError(err)
-				gomega.Expect(strings.TrimSpace(out)).To(gomega.Equal("env-value-55"))
+				dtc.verifyManagedDelivery(ctx, managedDeliveryCase{
+					fixture:    "tests/up/testdata/docker-managed-secret",
+					store:      func(ctx context.Context) { dtc.storeEnv(ctx, "MANAGED_ENV", "env-value-55") },
+					upArgs:     []string{"--env", "MANAGED_ENV"},
+					sshCmd:     "bash -l -c 'echo -n $MANAGED_ENV'",
+					wantOutput: "env-value-55",
+				})
 			},
 			ginkgo.SpecTimeout(framework.TimeoutShort()),
 		)
@@ -1419,3 +1347,55 @@ printf "PLAIN=%s\nONE_EQ=%s\nTWO_EQ=%s\nCOMMA_EQ=%s\nTRAILING_EQ=%s\nFILE_ONE_EQ
 		)
 	},
 )
+
+type managedDeliveryCase struct {
+	fixture    string
+	store      func(context.Context)
+	upArgs     []string
+	sshCmd     string
+	wantOutput string
+}
+
+func (dtc *dockerTestContext) verifyCustomWorkspaceMount(ctx context.Context, fixture string) {
+	tempDir, err := dtc.setupAndUp(ctx, fixture)
+	framework.ExpectNoError(err)
+
+	workspace, err := dtc.f.FindWorkspace(ctx, tempDir)
+	framework.ExpectNoError(err)
+
+	ids, err := dtc.findWorkspaceContainer(ctx, workspace)
+	framework.ExpectNoError(err)
+	gomega.Expect(ids).To(gomega.HaveLen(1))
+
+	var details []container.InspectResponse
+	err = dtc.dockerHelper.Inspect(ctx, ids, "container", &details)
+	framework.ExpectNoError(err)
+
+	hasCustomMount := false
+	for _, m := range details[0].Mounts {
+		if m.Destination == "/custom-workspace" {
+			hasCustomMount = true
+			break
+		}
+	}
+	gomega.Expect(hasCustomMount).To(gomega.BeTrue())
+}
+
+func (dtc *dockerTestContext) verifyManagedDelivery(
+	ctx context.Context,
+	tc managedDeliveryCase,
+) {
+	framework.UseFileSecretsBackend()
+
+	tempDir, err := setupWorkspace(tc.fixture, dtc.initialDir, dtc.f)
+	framework.ExpectNoError(err)
+
+	tc.store(ctx)
+
+	err = dtc.f.DevsyUp(ctx, append([]string{tempDir}, tc.upArgs...)...)
+	framework.ExpectNoError(err)
+
+	out, err := dtc.f.DevsySSH(ctx, tempDir, tc.sshCmd)
+	framework.ExpectNoError(err)
+	gomega.Expect(strings.TrimSpace(out)).To(gomega.Equal(tc.wantOutput))
+}
