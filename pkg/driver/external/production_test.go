@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/devsy-org/devsy/cmd"
@@ -74,53 +75,51 @@ type ProductionHostSuite struct{ suite.Suite }
 func TestProductionHostSuite(t *testing.T) { suite.Run(t, new(ProductionHostSuite)) }
 
 func (s *ProductionHostSuite) TestOperationBudgetIsolatesSequentialPhases() {
-	s.Run("fresh deadline after prior phase deadline expires", func() {
-		const limit = 100 * time.Millisecond
-		parent := s.T().Context()
-		sharedCtx, sharedCancel := context.WithTimeout(parent, limit)
+	s.runSynctest("fresh deadline after prior phase deadline expires", func(t *testing.T) {
+		sharedCtx, sharedCancel := context.WithTimeout(t.Context(), productionOperationTimeout)
 		defer sharedCancel()
 
-		budget := operationBudget{timeout: limit}
+		budget := operationBudget{timeout: productionOperationTimeout}
 		captureDeadline := func(ctx context.Context) (time.Time, error) {
 			deadline, ok := ctx.Deadline()
 			s.Require().True(ok)
 			return deadline, ctx.Err()
 		}
-		firstDeadline, err := callWithBudget(parent, budget, captureDeadline)
+		firstDeadline, err := callWithBudget(t.Context(), budget, captureDeadline)
 		s.Require().NoError(err)
+		s.Equal(time.Now().Add(productionOperationTimeout), firstDeadline)
 
-		timer := time.NewTimer(time.Until(firstDeadline) + 15*time.Millisecond)
-		defer timer.Stop()
-		select {
-		case <-timer.C:
-		case <-parent.Done():
-			s.FailNow("test context canceled before prior deadline elapsed")
-		}
+		<-sharedCtx.Done()
 		s.Require().ErrorIs(sharedCtx.Err(), context.DeadlineExceeded)
+		s.Equal(firstDeadline, time.Now())
 
-		secondDeadline, err := callWithBudget(parent, budget, captureDeadline)
-		s.NoError(err)
-		s.True(secondDeadline.After(firstDeadline))
+		secondDeadline, err := callWithBudget(t.Context(), budget, captureDeadline)
+		s.Require().NoError(err)
+		s.Equal(firstDeadline.Add(productionOperationTimeout), secondDeadline)
 	})
 
-	s.Run("stalled single operation times out", func() {
-		budget := operationBudget{timeout: 25 * time.Millisecond}
-		err := budget.call(s.T().Context(), func(ctx context.Context) error {
+	s.runSynctest("stalled single operation times out", func(t *testing.T) {
+		budget := operationBudget{timeout: productionOperationTimeout}
+		start := time.Now()
+		err := budget.call(t.Context(), func(ctx context.Context) error {
 			<-ctx.Done()
 			return ctx.Err()
 		})
 		s.ErrorIs(err, context.DeadlineExceeded)
+		s.Equal(productionOperationTimeout, time.Since(start))
 	})
 
-	s.Run("parent cancellation interrupts active operation", func() {
-		parent, cancel := context.WithCancel(s.T().Context())
-		budget := operationBudget{timeout: time.Minute}
+	s.runSynctest("parent cancellation interrupts active operation", func(t *testing.T) {
+		parent, cancel := context.WithCancel(t.Context())
+		budget := operationBudget{timeout: productionOperationTimeout}
+		start := time.Now()
 		err := budget.call(parent, func(ctx context.Context) error {
 			cancel()
 			<-ctx.Done()
 			return ctx.Err()
 		})
 		s.ErrorIs(err, context.Canceled)
+		s.Zero(time.Since(start))
 	})
 }
 
@@ -187,6 +186,17 @@ func (s *ProductionHostSuite) TestPreparedRuntimeThroughCLIHelper() {
 	workspace.Origin = filepath.Join(origin, "missing")
 	_, err = callWithBudget(parent, budget, newHost)
 	s.ErrorIs(err, os.ErrNotExist)
+}
+
+func (s *ProductionHostSuite) runSynctest(name string, fn func(*testing.T)) {
+	s.Run(name, func() {
+		parent := s.T()
+		synctest.Test(parent, func(t *testing.T) {
+			s.SetT(t)
+			defer s.SetT(parent)
+			fn(t)
+		})
+	})
 }
 
 func (s *ProductionHostSuite) assertProviderEnvironment(
