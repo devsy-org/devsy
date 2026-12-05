@@ -398,7 +398,7 @@ jobs:
         with:
           version: v2.15.0
           only-new-issues: false
-          args: ${{ github.event_name == 'pull_request' && steps.lint-patch.outputs.args || '--new-from-rev=HEAD~1' }}
+          args: --enable=errorlint ${{ github.event_name == 'pull_request' && steps.lint-patch.outputs.args || '--new-from-rev=HEAD~1' }}
 
       # No other job builds files behind these tags, so type errors in them would
       # reach main unnoticed.

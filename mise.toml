@@ -59,7 +59,7 @@ git fetch --quiet origin main
 patch="$(mktemp)"
 trap 'rm -f "$patch"' EXIT
 git diff "$(git merge-base HEAD origin/main)" > "$patch"
-golangci-lint run --new-from-patch="$patch" --new=false ./...
+golangci-lint run --enable=errorlint --new-from-patch="$patch" --new=false ./...
 '''
 
 [tasks."cli:lint:fix"]

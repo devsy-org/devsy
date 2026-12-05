@@ -125,10 +125,10 @@ func (s *scopeSuite) TestWorkflowLintsOnlyChangesOutsidePullRequests() {
 		"if: github.event_name == 'pull_request'\n        run: go run ./hack/ci lint-patch",
 	)
 	s.Contains(lint, "          only-new-issues: false\n")
-	s.Contains(
-		lint,
-		"args: ${{ github.event_name == 'pull_request' && steps.lint-patch.outputs.args || '--new-from-rev=HEAD~1' }}",
-	)
+	wantArgs := "args: --enable=errorlint " +
+		"${{ github.event_name == 'pull_request' && " +
+		"steps.lint-patch.outputs.args || '--new-from-rev=HEAD~1' }}"
+	s.Contains(lint, wantArgs)
 	s.NotContains(lint, "github.event_name != 'pull_request' }}\n          args")
 }
 
