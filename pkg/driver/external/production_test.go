@@ -34,13 +34,95 @@ func TestMain(m *testing.M) {
 }
 
 const (
-	noImageBackend = "none"
-	fixtureSetting = "FIXTURE_SETTING"
+	noImageBackend             = "none"
+	fixtureSetting             = "FIXTURE_SETTING"
+	productionOperationTimeout = 30 * time.Second
 )
+
+type operationBudget struct {
+	timeout time.Duration
+	record  func(time.Time)
+}
+
+func (b operationBudget) call(parent context.Context, run func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(parent, b.timeout)
+	defer cancel()
+	if b.record != nil {
+		if deadline, ok := ctx.Deadline(); ok {
+			b.record(deadline)
+		}
+	}
+	return run(ctx)
+}
+
+func callWithBudget[T any](
+	parent context.Context,
+	budget operationBudget,
+	run func(context.Context) (T, error),
+) (T, error) {
+	var result T
+	err := budget.call(parent, func(ctx context.Context) error {
+		var err error
+		result, err = run(ctx)
+		return err
+	})
+	return result, err
+}
 
 type ProductionHostSuite struct{ suite.Suite }
 
 func TestProductionHostSuite(t *testing.T) { suite.Run(t, new(ProductionHostSuite)) }
+
+func (s *ProductionHostSuite) TestOperationBudgetIsolatesSequentialPhases() {
+	s.Run("fresh deadline after prior phase deadline expires", func() {
+		const limit = 100 * time.Millisecond
+		parent := s.T().Context()
+		sharedCtx, sharedCancel := context.WithTimeout(parent, limit)
+		defer sharedCancel()
+
+		budget := operationBudget{timeout: limit}
+		captureDeadline := func(ctx context.Context) (time.Time, error) {
+			deadline, ok := ctx.Deadline()
+			s.Require().True(ok)
+			return deadline, ctx.Err()
+		}
+		firstDeadline, err := callWithBudget(parent, budget, captureDeadline)
+		s.Require().NoError(err)
+
+		timer := time.NewTimer(time.Until(firstDeadline) + 15*time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-parent.Done():
+			s.FailNow("test context canceled before prior deadline elapsed")
+		}
+		s.Require().ErrorIs(sharedCtx.Err(), context.DeadlineExceeded)
+
+		secondDeadline, err := callWithBudget(parent, budget, captureDeadline)
+		s.NoError(err)
+		s.True(secondDeadline.After(firstDeadline))
+	})
+
+	s.Run("stalled single operation times out", func() {
+		budget := operationBudget{timeout: 25 * time.Millisecond}
+		err := budget.call(s.T().Context(), func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		})
+		s.ErrorIs(err, context.DeadlineExceeded)
+	})
+
+	s.Run("parent cancellation interrupts active operation", func() {
+		parent, cancel := context.WithCancel(s.T().Context())
+		budget := operationBudget{timeout: time.Minute}
+		err := budget.call(parent, func(ctx context.Context) error {
+			cancel()
+			<-ctx.Done()
+			return ctx.Err()
+		})
+		s.ErrorIs(err, context.Canceled)
+	})
+}
 
 func (s *ProductionHostSuite) TestPreparedRuntimeThroughCLIHelper() {
 	s.T().Setenv(config.EnvHome, s.T().TempDir())
@@ -58,8 +140,12 @@ func (s *ProductionHostSuite) TestPreparedRuntimeThroughCLIHelper() {
 	)
 	output, err := build.CombinedOutput()
 	s.Require().NoError(err, string(output))
-	ctx, cancel := context.WithTimeout(s.T().Context(), time.Minute)
-	defer cancel()
+	parent := s.T().Context()
+	var deadlines []time.Time
+	budget := operationBudget{
+		timeout: productionOperationTimeout,
+		record:  func(deadline time.Time) { deadlines = append(deadlines, deadline) },
+	}
 	// #nosec G304 -- Reads only the executable just built in the test-owned directory.
 	data, err := os.ReadFile(binary)
 	s.Require().NoError(err)
@@ -81,20 +167,31 @@ func (s *ProductionHostSuite) TestPreparedRuntimeThroughCLIHelper() {
 			},
 		},
 	}
-	host, err := external.New(ctx, workspace)
+	newHost := func(ctx context.Context) (*external.Host, error) {
+		return external.New(ctx, workspace)
+	}
+	host, err := callWithBudget(parent, budget, newHost)
 	s.Require().NoError(err)
 	s.NotEmpty(host.Info().RuntimeName)
-	s.Require().NoError(host.Preflight(ctx, driver.PreflightOptions{}))
-	s.assertFactoryIntegration(ctx, workspace)
-	s.assertProviderEnvironment(ctx, workspace)
+	s.Require().NoError(budget.call(parent, func(ctx context.Context) error {
+		return host.Preflight(ctx, driver.PreflightOptions{})
+	}))
+	s.assertFactoryIntegration(parent, budget, workspace)
+	s.assertProviderEnvironment(parent, budget, workspace)
+	s.Require().GreaterOrEqual(len(deadlines), 2)
+	s.True(
+		deadlines[len(deadlines)-1].After(deadlines[0]),
+		"provider environment Info must receive a fresh deadline rather than sharing discovery's",
+	)
 
 	workspace.Origin = filepath.Join(origin, "missing")
-	_, err = external.New(ctx, workspace)
+	_, err = callWithBudget(parent, budget, newHost)
 	s.ErrorIs(err, os.ErrNotExist)
 }
 
 func (s *ProductionHostSuite) assertProviderEnvironment(
-	ctx context.Context,
+	parent context.Context,
+	budget operationBudget,
 	workspace *provider.AgentWorkspaceInfo,
 ) {
 	workspace = provider.CloneAgentWorkspaceInfo(workspace)
@@ -111,21 +208,27 @@ func (s *ProductionHostSuite) assertProviderEnvironment(
 	workspace.Machine = &provider.Machine{Provider: provider.MachineProviderConfig{
 		Options: map[string]config.OptionValue{fixtureSetting: {Value: "machine"}},
 	}}
-	host, err := external.New(ctx, workspace)
+	host, err := callWithBudget(parent, budget, func(ctx context.Context) (*external.Host, error) {
+		return external.New(ctx, workspace)
+	})
 	s.Require().NoError(err)
 	s.Equal("machine", host.Info().RuntimeVersion)
 }
 
 func (s *ProductionHostSuite) assertFactoryIntegration(
-	ctx context.Context,
+	parent context.Context,
+	budget operationBudget,
 	workspace *provider.AgentWorkspaceInfo,
 ) {
 	original := workspace.Agent
 	defer func() { workspace.Agent = original }()
+	newBundle := func(ctx context.Context) (*drivercreate.Bundle, error) {
+		return drivercreate.New(ctx, workspace)
+	}
 	for _, backend := range []string{"", provider.DockerDriver, noImageBackend} {
 		s.Run("image backend "+backend, func() {
 			workspace.Agent.External.ImageBackend = backend
-			bundle, err := drivercreate.New(ctx, workspace)
+			bundle, err := callWithBudget(s.T().Context(), budget, newBundle)
 			s.Require().NoError(err)
 			s.IsType(&external.Host{}, bundle.Runtime)
 			s.Equal(backend != noImageBackend, bundle.Images != nil)
@@ -141,62 +244,77 @@ func (s *ProductionHostSuite) assertFactoryIntegration(
 	}
 	workspace.Agent.External.ImageBackend = noImageBackend
 	workspace.Agent.Docker.Builder = "invalid-builder"
-	bundle, err := drivercreate.New(ctx, workspace)
+	bundle, err := callWithBudget(parent, budget, newBundle)
 	s.Require().NoError(err)
 	s.Nil(bundle.Images)
-	s.assertRunnerLifecycle(ctx, workspace, bundle.Runtime.(driver.ImageRunner))
+	s.assertRunnerLifecycle(parent, budget, workspace, bundle.Runtime.(driver.ImageRunner))
 
 	workspace.Agent.External.ImageBackend = provider.DockerDriver
-	_, err = drivercreate.New(ctx, workspace)
+	_, err = callWithBudget(parent, budget, newBundle)
 	s.ErrorContains(err, "external runtime image backend")
 	workspace.Agent.External.ImageBackend = "unsupported"
-	_, err = drivercreate.New(ctx, workspace)
+	_, err = callWithBudget(parent, budget, newBundle)
 	s.ErrorContains(err, "imageBackend must be docker or none")
 }
 
 func (s *ProductionHostSuite) assertRunnerLifecycle(
-	ctx context.Context, workspace *provider.AgentWorkspaceInfo, imageRunner driver.ImageRunner,
+	parent context.Context,
+	budget operationBudget,
+	workspace *provider.AgentWorkspaceInfo,
+	imageRunner driver.ImageRunner,
 ) {
-	runner, err := devcontainer.NewRunner(ctx, "", "", workspace)
+	runner, err := callWithBudget(
+		parent,
+		budget,
+		func(ctx context.Context) (devcontainer.Runner, error) {
+			return devcontainer.NewRunner(ctx, "", "", workspace)
+		},
+	)
 	s.Require().NoError(err)
-	found, err := runner.Find(ctx)
+	found, err := callWithBudget(parent, budget, runner.Find)
 	s.Require().NoError(err)
 	s.Nil(found)
-	s.Require().NoError(imageRunner.RunImageDevContainer(ctx, &driver.RunImageDevContainerParams{
-		WorkspaceID: devcontainer.GetRunnerIDFromWorkspace(workspace.Workspace),
-		Options: &driver.RunOptions{
-			Image: "fixture",
-			User:  "root",
-			Env:   map[string]string{"TOKEN": "factory-secret"},
-			WorkspaceMount: &containerconfig.Mount{
-				Type:   driver.MountTypeBind,
-				Source: "/host/workspace",
-				Target: "/workspace",
+	s.Require().NoError(budget.call(parent, func(ctx context.Context) error {
+		return imageRunner.RunImageDevContainer(ctx, &driver.RunImageDevContainerParams{
+			WorkspaceID: devcontainer.GetRunnerIDFromWorkspace(workspace.Workspace),
+			Options: &driver.RunOptions{
+				Image: "fixture",
+				User:  "root",
+				Env:   map[string]string{"TOKEN": "factory-secret"},
+				WorkspaceMount: &containerconfig.Mount{
+					Type: driver.MountTypeBind, Source: "/host/workspace", Target: "/workspace",
+				},
 			},
-		},
+		})
 	}))
-	found, err = runner.Find(ctx)
+	found, err = callWithBudget(parent, budget, runner.Find)
 	s.Require().NoError(err)
 	s.Require().NotNil(found)
 	s.Equal(containerconfig.ContainerStatusRunning, found.State.Status)
 	s.Equal("/workspace", found.Mounts[0].Destination)
 	var stdout, stderr bytes.Buffer
-	s.Require().NoError(runner.Command(ctx, devcontainer.CommandParams{
-		Command: "cat",
-		Stdin:   bytes.NewBufferString("literal-input"),
-		Stdout:  &stdout,
-		Stderr:  &stderr,
+	s.Require().NoError(budget.call(parent, func(ctx context.Context) error {
+		return runner.Command(ctx, devcontainer.CommandParams{
+			Command: "cat",
+			Stdin:   bytes.NewBufferString("literal-input"),
+			Stdout:  &stdout,
+			Stderr:  &stderr,
+		})
 	}))
 	s.Equal("literal-input", stdout.String())
 	var logs bytes.Buffer
-	s.Require().NoError(runner.Logs(ctx, &logs))
+	s.Require().NoError(budget.call(parent, func(ctx context.Context) error {
+		return runner.Logs(ctx, &logs)
+	}))
 	s.NotEmpty(logs.String())
-	s.Require().NoError(runner.Stop(ctx))
-	found, err = runner.Find(ctx)
+	s.Require().NoError(budget.call(parent, runner.Stop))
+	found, err = callWithBudget(parent, budget, runner.Find)
 	s.Require().NoError(err)
 	s.Equal(containerconfig.ContainerStatusExited, found.State.Status)
-	s.Require().NoError(runner.Delete(ctx, devcontainer.DeleteOptions{}))
-	found, err = runner.Find(ctx)
+	s.Require().NoError(budget.call(parent, func(ctx context.Context) error {
+		return runner.Delete(ctx, devcontainer.DeleteOptions{})
+	}))
+	found, err = callWithBudget(parent, budget, runner.Find)
 	s.Require().NoError(err)
 	s.Nil(found)
 }
