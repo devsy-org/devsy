@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/spawnpolicy"
 )
@@ -25,6 +26,7 @@ type Request struct {
 	ContainerWorkspaceFolder string
 	Env                      map[string]string
 	Egress                   *provider.EgressSpec
+	Limits                   poolconfig.ResourceLimits
 }
 
 type ImageRequest struct {
@@ -146,6 +148,7 @@ func imageSpec(
 	}
 	return Built{spec: provider.Spec{
 		Image: info.ID, WorkspaceFolder: d.WorkspaceFolder, Egress: cloneEgress(req.Egress),
+		Limits: req.Limits, LocalImagesOnly: true,
 	}}, nil
 }
 
