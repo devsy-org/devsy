@@ -35,7 +35,15 @@ func TestRealEgressPoolCLIInterruptReusesSlot(t *testing.T) {
 		t.Skip("set DEVSY_POOL_DOCKER=1 to run against native Linux Docker")
 	}
 	sidecar := os.Getenv("DEVSY_POOL_SIDECAR_IMAGE")
-	require.NotEmpty(t, sidecar)
+	if sidecar == "" {
+		require.NotEqual(
+			t,
+			"1",
+			os.Getenv("DEVSY_POOL_REQUIRE_NATIVE"),
+			"set DEVSY_POOL_SIDECAR_IMAGE",
+		)
+		t.Skip("set DEVSY_POOL_SIDECAR_IMAGE to a locally built sidecar image")
+	}
 	require.NotZero(t, os.Geteuid(), "the pool requires a non-root host process")
 	host := newLocalCLIPool(t)
 	host.up(t, sidecar)
@@ -112,7 +120,7 @@ spec:
   source: {repo: "https://example.test/fixture", ref: "%s"}
   provider: {name: docker}
   capacity: {maxConcurrent: 1, maxQueued: 0}
-  lifecycle: {spawnTimeout: 45s, jobTimeout: 2m, ttl: 5m}
+  lifecycle: {spawnTimeout: 45s, jobTimeout: 2m, idleTimeout: 2m, ttl: 5m}
   egress: {default: deny}
   agents:
     first: {command: ["/fixture", "first"]}
