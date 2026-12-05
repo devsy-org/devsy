@@ -148,7 +148,8 @@ func (i localImages) inspect(ctx context.Context, image string) (specbuild.Image
 	if err := provider.CheckImage(image); err != nil {
 		return specbuild.ImageInfo{}, err
 	}
-	const format = `{"id":{{json .Id}},"labels":{{json .Config.Labels}}}`
+	// Docker omits Labels for unlabeled images.
+	const format = `{"id":{{json .Id}},"labels":{{json (index .Config "Labels")}}}`
 	raw, err := i.Run(ctx, "image", "inspect", "--format", format, "--", image)
 	var result struct {
 		ID     string

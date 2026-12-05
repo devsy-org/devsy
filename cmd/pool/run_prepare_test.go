@@ -3,7 +3,9 @@
 package pool
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"text/template"
 
 	"github.com/devsy-org/devsy/internal/pooltest"
 	"github.com/devsy-org/devsy/pkg/pool/daemon"
@@ -40,7 +43,27 @@ func (q *localTestQuery) Run(ctx context.Context, args ...string) ([]byte, error
 	if len(args) != 6 || args[1] != "inspect" || args[4] != "--" || args[5] == q.missing {
 		return nil, errors.New("image not available")
 	}
-	return []byte(`{"id":"sha256:` + strings.Repeat("1", 64) + `","labels":{` + q.label + `}}`), nil
+	return renderLocalTestImage(args[3], q.label)
+}
+
+func renderLocalTestImage(format, label string) ([]byte, error) {
+	cfg := map[string]any{}
+	if label != "" {
+		cfg["Labels"] = json.RawMessage("{" + label + "}")
+	}
+	image := map[string]any{"Id": "sha256:" + strings.Repeat("1", 64), "Config": cfg}
+	toJSON := func(v any) (string, error) {
+		raw, err := json.Marshal(v)
+		return string(raw), err
+	}
+	tmpl, err := template.New("inspect").Option("missingkey=error").
+		Funcs(template.FuncMap{"json": toJSON}).Parse(format)
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	err = tmpl.Execute(&out, image)
+	return out.Bytes(), err
 }
 
 func TestPoolOptInRefusalLeavesNoAdmissionOrResources(t *testing.T) {
