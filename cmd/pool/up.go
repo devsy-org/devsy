@@ -29,8 +29,11 @@ func NewUpCmd() *cobra.Command {
 
 func newUpCmd(opts upOptions) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:          "up",
-		Short:        "Start a local agent workspace pool",
+		Use:   "up",
+		Short: "Start a local agent workspace pool",
+		Long: "Start a local agent workspace pool. Job submission is disabled unless both local flags are set.\n" +
+			"Local runs require native Linux Docker, a clean checkout at the full spec.source.ref commit,\n" +
+			"and preloaded workspace and sidecar images. The pool does not pass the checkout into the job.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -48,6 +51,10 @@ func newUpCmd(opts upOptions) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&opts.file, names.File, "f", "pool.yaml", "Path to the pool file")
+	cmd.Flags().
+		StringVar(&opts.local.checkout, "local-checkout", "", "Staged checkout at spec.source.ref")
+	cmd.Flags().
+		StringVar(&opts.local.sidecar, "local-sidecar-image", "", "Preloaded egress sidecar image for local runs")
 	return cmd
 }
 
@@ -56,6 +63,7 @@ type upOptions struct {
 	query      docker.Runner
 	run        func(context.Context, daemon.Config) error
 	watchdog   shutdownWatchdog
+	local      localRunOptions
 }
 
 type shutdownWatchdog struct {
@@ -102,15 +110,27 @@ func runPool(ctx context.Context, opts upOptions) error {
 	if err != nil {
 		return err
 	}
-	home, err := config.NewReadOnlyPathManager().DataDir()
+	root, err := poolRoot()
 	if err != nil {
 		return err
 	}
-	err = opts.run(ctx, daemon.Config{Pool: pool, Root: filepath.Join(home, "pools")})
+	prepare, err := opts.local.preparer(pool, opts.query)
+	if err != nil {
+		return err
+	}
+	err = opts.run(ctx, daemon.Config{Pool: pool, Root: root, PrepareRun: prepare})
 	if _, ok := errors.AsType[*docker.CommandError](err); ok {
 		return errors.New("pool Docker operation failed")
 	}
 	return err
+}
+
+func poolRoot() (string, error) {
+	home, err := config.NewReadOnlyPathManager().DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, "pools"), nil
 }
 
 var vmDocker = regexp.MustCompile(

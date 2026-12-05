@@ -53,6 +53,9 @@ func TestPoolUpLeavesRunUnavailable(t *testing.T) {
 	require.Equal(t, "error", closed["type"])
 	require.Equal(t, "unavailable", closed["code"])
 	require.Equal(t, "runs are not enabled in this build", closed["message"])
+	require.ErrorContains(t, runOptions{file: opts.file, agent: testAgent}.run(
+		ctx, cfg.Pool.Metadata.Name, runOutput{io.Discard, io.Discard},
+	), "pool run: unavailable")
 	list := readUpSocket(t, connectUpSocket(t, layout.SocketPath()), `{"v":1,"op":"list"}`)
 	require.Equal(t, []any{}, list["sessions"])
 	require.Equal(t, providerCalls, backend.Calls())

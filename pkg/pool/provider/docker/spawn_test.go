@@ -161,6 +161,14 @@ func (s *ProviderSuite) TestSpawnDoesNotPullAnImageTheDaemonHolds() {
 	}
 }
 
+func (s *ProviderSuite) TestLocalImagesNeverPullAfterInspectFails() {
+	s.d.absent = map[string]bool{testImage: true}
+	s.Require().
+		ErrorContains(s.p.ensureImage(s.T().Context(), testImage, true), "inspect preloaded image")
+	s.Equal([][]string{{nounImage, verbImageInspect, "--", testImage}}, s.d.commands())
+	s.Zero(s.d.count())
+}
+
 func (s *ProviderSuite) TestSpawnOfAnExistingSessionNeverTouchesTheImage() {
 	spec := s.spec()
 	s.d.absent = map[string]bool{spec.Image: true}
