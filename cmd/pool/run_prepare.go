@@ -104,13 +104,14 @@ func (p localPreparer) prepare(ctx context.Context, ref string) (specbuild.Built
 	egress := *input.Egress
 	egress.Image = info.ID
 	input.Egress = &egress
+	input.ReadConfig = (pinnedConfig{ctx: ctx, dir: input.SourceDir, commit: input.Ref}).read
 	return specbuild.Prepare(ctx, input, p.images)
 }
 
 func checkCheckout(ctx context.Context, dir, pin string) error {
 	head, err := gitCheckout(
 		dir,
-		exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel", "HEAD"),
+		exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel", "HEAD^{commit}"),
 	)
 	if err != nil || strings.TrimSuffix(string(head), "\n") != dir+"\n"+pin {
 		return refuseLocal("pinned checkout")
@@ -126,13 +127,17 @@ func checkCheckout(ctx context.Context, dir, pin string) error {
 }
 
 func gitCheckout(dir string, git *exec.Cmd) ([]byte, error) {
+	setCheckoutEnv(dir, git)
+	return git.Output()
+}
+
+func setCheckoutEnv(dir string, git *exec.Cmd) {
 	git.Dir = dir
 	git.Env = slices.DeleteFunc(git.Environ(), func(entry string) bool {
 		return strings.HasPrefix(entry, "GIT_")
 	})
 	git.Env = append(git.Env, "GIT_ALLOW_PROTOCOL=", "GIT_NO_LAZY_FETCH=1",
-		"GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0")
-	return git.Output()
+		"GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1")
 }
 
 type localImages struct{ docker.Runner }

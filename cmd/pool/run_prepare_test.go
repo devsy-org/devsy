@@ -34,6 +34,7 @@ const (
 type localTestQuery struct {
 	daemonQuery
 	missing, label string
+	beforeInspect  func(string)
 }
 
 func (q *localTestQuery) Run(ctx context.Context, args ...string) ([]byte, error) {
@@ -42,6 +43,9 @@ func (q *localTestQuery) Run(ctx context.Context, args ...string) ([]byte, error
 	}
 	if len(args) != 6 || args[1] != "inspect" || args[4] != "--" || args[5] == q.missing {
 		return nil, errors.New("image not available")
+	}
+	if q.beforeInspect != nil {
+		q.beforeInspect(args[5])
 	}
 	return renderLocalTestImage(args[3], q.label)
 }
@@ -67,10 +71,26 @@ func renderLocalTestImage(format, label string) ([]byte, error) {
 }
 
 func TestPoolOptInRefusalLeavesNoAdmissionOrResources(t *testing.T) {
+	dir, pin := pooltest.Checkout(t, `{"image":"local-base:test","privileged":true}`)
+	requirePoolRunRefused(t, dir, pin)
+}
+
+func TestMissingPinnedInputsLeaveNoAdmissionOrResources(t *testing.T) {
+	t.Run("commit", func(t *testing.T) {
+		dir, _ := pooltest.Checkout(t, validConfig)
+		requirePoolRunRefused(t, dir, strings.Repeat("0", 40))
+	})
+	t.Run("config", func(t *testing.T) {
+		dir, pin := pooltest.CheckoutTree(t, map[string]string{"other.json": validConfig}, nil)
+		requirePoolRunRefused(t, dir, pin)
+	})
+}
+
+func requirePoolRunRefused(t *testing.T, dir, pin string) {
+	t.Helper()
 	t.Setenv("DOCKER_HOST", "")
 	t.Setenv("DOCKER_CONTEXT", "")
 	t.Setenv("DEVSY_HOME", shortPoolTemp(t))
-	dir, pin := pooltest.Checkout(t, `{"image":"local-base:test","privileged":true}`)
 	file := writePinnedPool(t, pin)
 	query := &localTestQuery{}
 	query.endpoint, query.info = unixEndpoint, nativeInfo
@@ -107,6 +127,68 @@ func TestPoolOptInRefusalLeavesNoAdmissionOrResources(t *testing.T) {
 	require.Equal(t, audit, poolAuditBytes(t, layout.AuditDir()))
 	cancel()
 	require.NoError(t, <-result)
+}
+
+func TestLocalPreparationReadsCommittedConfigAndParents(t *testing.T) {
+	const parentPath = ".devcontainer/parent.json"
+	const missing = "edited:test"
+	dir, pin := pooltest.CheckoutTree(t, map[string]string{
+		pooltest.ConfigPath: `{"extends":"parent.json"}`,
+		parentPath:          validConfig,
+	}, nil)
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, root.Close()) }()
+	query := &localTestQuery{missing: missing}
+	query.beforeInspect = func(image string) {
+		if image != localSidecar {
+			return
+		}
+		require.NoError(
+			t,
+			root.WriteFile(pooltest.ConfigPath, []byte(`{"privileged":true}`), 0o600),
+		)
+		require.NoError(t, root.WriteFile(parentPath, []byte(`{"image":"`+missing+`"}`), 0o600))
+	}
+	pool, err := poolconfig.Load(writePinnedPool(t, pin))
+	require.NoError(t, err)
+	prepare, err := (localRunOptions{dir, localSidecar}).preparer(pool, query)
+	require.NoError(t, err)
+	built, err := prepare(t.Context(), pin)
+	require.NoError(t, err)
+	spec, ok := built.Spec()
+	require.True(t, ok)
+	require.True(t, spec.LocalImagesOnly)
+}
+
+func TestLocalPreparationConstrainsCommittedPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name, target string
+		allowed      bool
+	}{
+		{"in-tree link", "../shared.json", true},
+		{"escaping link", "../../outside.json", false},
+		{"absolute link", "/outside.json", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, pin := pooltest.CheckoutTree(t, map[string]string{
+				pooltest.ConfigPath: `{"extends":"link.json"}`,
+				"shared.json":       validConfig,
+			}, map[string]string{".devcontainer/link.json": tc.target})
+			pool, err := poolconfig.Load(writePinnedPool(t, pin))
+			require.NoError(t, err)
+			prepare, err := (localRunOptions{dir, localSidecar}).preparer(pool, &localTestQuery{})
+			require.NoError(t, err)
+			built, err := prepare(t.Context(), pin)
+			if tc.allowed {
+				require.NoError(t, err)
+				_, ok := built.Spec()
+				require.True(t, ok)
+				return
+			}
+			require.ErrorContains(t, err, "in extends")
+		})
+	}
 }
 
 func TestLocalPreparationRefusesUnpinnedInputs(t *testing.T) {

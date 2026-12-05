@@ -19,6 +19,9 @@ import (
 type Request struct {
 	WorkspaceRoot, SourceDir, Ref, DevcontainerPath string
 	Home, RuntimeDir, TmpDir                        string
+	// ReadConfig reads a bounded file from the pinned source, not the working tree.
+	// The reader must resolve links within that source and refuse links out of it.
+	ReadConfig func(name string, maxBytes int64) ([]byte, error)
 	// ContainerWorkspaceFolder overrides the resolved devcontainer workspaceFolder.
 	// When neither is set, Prepare uses /workspaces/<canonical source directory name>.
 	// Only ASCII letters, digits, dots, underscores and hyphens are allowed in path elements.
@@ -78,7 +81,7 @@ func Prepare(ctx context.Context, req Request, images ImageResolver) (Built, err
 	if err != nil {
 		return Built{}, err
 	}
-	raw, err := load(source, req.DevcontainerPath)
+	raw, err := loadConfig(req, source)
 	if err != nil {
 		return Built{}, err
 	}
@@ -95,6 +98,13 @@ func Prepare(ctx context.Context, req Request, images ImageResolver) (Built, err
 		return Built{}, refusedWorkspaceFolder()
 	}
 	return imageSpec(ctx, req, d, images)
+}
+
+func loadConfig(req Request, source string) (document, error) {
+	if req.ReadConfig != nil {
+		return (loader{readConfig: req.ReadConfig}).load(req.DevcontainerPath)
+	}
+	return load(source, req.DevcontainerPath)
 }
 
 func checkedConfig(

@@ -21,9 +21,10 @@ const (
 type document = map[string]any
 
 type loader struct {
-	root   *os.Root
-	active map[string]bool
-	budget int
+	root       *os.Root
+	readConfig func(string, int64) ([]byte, error)
+	active     map[string]bool
+	budget     int
 }
 
 // load refuses empty overrides of inherited runArgs, capAdd, securityOpt and mounts.
@@ -35,10 +36,14 @@ func load(workspace, name string) (document, error) {
 		return nil, refused(fieldDevcontainerPath)
 	}
 	defer func() { _ = root.Close() }()
+	return (loader{root: root}).load(name)
+}
+
+func (l loader) load(name string) (document, error) {
 	if name == "" {
 		name = ".devcontainer/devcontainer.json"
 	}
-	l := loader{root: root, active: make(map[string]bool), budget: 32}
+	l.active, l.budget = make(map[string]bool), 32
 	loaded, err := l.read(".", name, fieldDevcontainerPath)
 	if err != nil {
 		return nil, err
@@ -88,30 +93,42 @@ func (l *loader) localPath(dir, name string) (string, bool) {
 		!slices.Contains([]string{".json", ".jsonc"}, filepath.Ext(name)) {
 		return "", false
 	}
-	abs, err := filepath.EvalSymlinks(filepath.Join(l.root.Name(), dir, name))
+	rel := filepath.Join(dir, name)
+	if l.root == nil {
+		return rel, filepath.IsLocal(rel)
+	}
+	abs, err := filepath.EvalSymlinks(filepath.Join(l.root.Name(), rel))
 	if err != nil {
 		return "", false
 	}
-	rel, err := filepath.Rel(l.root.Name(), abs)
+	rel, err = filepath.Rel(l.root.Name(), abs)
 	return rel, err == nil && filepath.IsLocal(rel)
 }
 
 func (l *loader) decode(rel, field string) ([]byte, error) {
 	const limit = 1 << 20
-	file, err := l.root.OpenFile(rel, documentOpenFlags, 0)
-	if err != nil {
-		return nil, refused(field)
+	read := l.readConfig
+	if read == nil {
+		read = l.readRoot
 	}
-	defer func() { _ = file.Close() }()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, refused(field)
-	}
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	data, err := read(rel, limit)
 	if err != nil || len(data) > limit {
 		return nil, refused(field)
 	}
 	return decodeDocument(data, field)
+}
+
+func (l *loader) readRoot(rel string, limit int64) ([]byte, error) {
+	file, err := l.root.OpenFile(rel, documentOpenFlags, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, os.ErrInvalid
+	}
+	return io.ReadAll(io.LimitReader(file, limit+1))
 }
 
 func decodeDocument(data []byte, field string) ([]byte, error) {
