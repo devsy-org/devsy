@@ -67,23 +67,15 @@ func TraceEnabled() bool {
 const LogLevelFlag = "--log-level"
 
 // ForwardFlagArgs returns the flags that make a child devsy process log at the
-// current level, or nil when the level is the default.
+// current level. It always names the level, so a child never falls back to its
+// own DEVSY_LOG_LEVEL or default.
 func ForwardFlagArgs() []string {
-	level := LevelString()
-	if level == DefaultLevel {
-		return nil
-	}
-	return []string{LogLevelFlag, level}
+	return []string{LogLevelFlag, LevelString()}
 }
 
-// ForwardFlagString is ForwardFlagArgs as a shell fragment with a leading
-// space, or "" when the level is the default.
+// ForwardFlagString is ForwardFlagArgs as a shell fragment with a leading space.
 func ForwardFlagString() string {
-	args := ForwardFlagArgs()
-	if len(args) == 0 {
-		return ""
-	}
-	return " " + strings.Join(args, " ")
+	return " " + strings.Join(ForwardFlagArgs(), " ")
 }
 
 // DebugEnabled reports whether debug-level messages are currently logged.

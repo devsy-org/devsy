@@ -73,7 +73,7 @@ func TestLevelHelpersAndForwardFlags(t *testing.T) {
 		forward []string
 	}{
 		{LevelErrorName, false, false, false, []string{LogLevelFlag, "error"}},
-		{LevelWarnName, false, false, false, nil},
+		{LevelWarnName, false, false, false, []string{LogLevelFlag, "warn"}},
 		{LevelInfoName, true, false, false, []string{LogLevelFlag, "info"}},
 		{LevelDebugName, true, true, false, []string{LogLevelFlag, "debug"}},
 		{LevelTraceName, true, true, true, []string{LogLevelFlag, "trace"}},
@@ -84,11 +84,7 @@ func TestLevelHelpersAndForwardFlags(t *testing.T) {
 			assert.Equal(t, tc.debug, DebugEnabled())
 			assert.Equal(t, tc.trace, TraceEnabled())
 			assert.Equal(t, tc.forward, ForwardFlagArgs())
-			want := ""
-			if tc.forward != nil {
-				want = " " + strings.Join(tc.forward, " ")
-			}
-			assert.Equal(t, want, ForwardFlagString())
+			assert.Equal(t, " "+strings.Join(tc.forward, " "), ForwardFlagString())
 		})
 	}
 }
