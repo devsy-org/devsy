@@ -1,12 +1,3 @@
 {
-  "image": "mcr.microsoft.com/devcontainers/go:1.27",
-  "features": {
-    "ghcr.io/devcontainers-extra/features/mise:1": {},
-    "ghcr.io/skevetter/features/prek:1": {},
-    "ghcr.io/skevetter/features/uv:1": {},
-    "ghcr.io/devcontainers/features/node:2": {
-      "version": "24"
-    }
-  },
-  "postCreateCommand": "mise trust && mise install"
+  "image": "mcr.microsoft.com/devcontainers/go@sha256:74f45fc4c2abe0de9a9acdb4225ffb3e58e6b28f9af2e209afaa8920a3d3b623"
 }
