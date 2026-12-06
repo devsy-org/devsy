@@ -24,7 +24,8 @@ const (
 	// EnvUI indicates the desktop UI is active.
 	EnvUI = "DEVSY_UI"
 
-	// EnvDebug enables debug logging.
+	// EnvDebug is still exported to provider binaries built before they read
+	// EnvLogLevel. The CLI itself no longer reads it.
 	EnvDebug = "DEVSY_DEBUG"
 
 	// EnvInsecureTLS, when truthy, disables TLS certificate verification for the
@@ -82,8 +83,17 @@ const (
 	// EnvArch is set to the host architecture.
 	EnvArch = "DEVSY_ARCH"
 
-	// EnvLogLevel is set to the current log level.
+	// EnvLogLevel sets the stderr log level (--log-level).
 	EnvLogLevel = "DEVSY_LOG_LEVEL"
+
+	// EnvLogFormat sets the stderr log format (--log-format).
+	EnvLogFormat = "DEVSY_LOG_FORMAT"
+
+	// EnvResultFormat sets the stdout result format (--result-format).
+	EnvResultFormat = "DEVSY_RESULT_FORMAT"
+
+	// EnvNoStatus suppresses live progress on stdout (--no-status).
+	EnvNoStatus = "DEVSY_NO_STATUS"
 
 	// EnvWorkspaceID is the current workspace identifier.
 	EnvWorkspaceID = "DEVSY_WORKSPACE_ID"
