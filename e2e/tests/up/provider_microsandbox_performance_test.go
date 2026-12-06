@@ -231,6 +231,23 @@ func TestParseStartupEvents(t *testing.T) {
 	}
 }
 
+func TestParseStartupEventsFromJSONLogs(t *testing.T) {
+	output := `{"level":"debug","msg":"External runtime Info startup completed in 82.246103ms"}` +
+		"\n" +
+		`{"level":"debug","msg":"External runtime Find startup completed in 1m2.5s"}`
+
+	events := parseStartupEvents(output)
+	if len(events) != 2 {
+		t.Fatalf("expected two startup timings from JSON logs, got %#v", events)
+	}
+	if events[0].DurationNS != int64(82246103) {
+		t.Errorf("unexpected first duration: %#v", events[0])
+	}
+	if events[1].DurationNS != int64(62500*time.Millisecond) {
+		t.Errorf("unexpected second duration: %#v", events[1])
+	}
+}
+
 func validProbeReport(mode, supervisorSHA string) map[string]any {
 	return map[string]any{
 		"schema_version":      1,

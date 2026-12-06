@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	cmdFeature          = "feature"
-	cmdOutdated         = "outdated"
-	flagWorkspaceFolder = "--workspace-folder"
+	cmdFeature           = "feature"
+	cmdOutdated          = "outdated"
+	flagWorkspaceFolder  = "--workspace-folder"
+	flagResultFormatText = "--result-format=text"
 )
 
 var _ = ginkgo.Describe("outdated command", ginkgo.Label("outdated"), func() {
@@ -48,7 +49,7 @@ var _ = ginkgo.Describe("outdated command", ginkgo.Label("outdated"), func() {
 		ginkgo.DeferCleanup(func() { _ = os.RemoveAll(tempDir) })
 
 		stdout, _, err := f.ExecCommandCapture(ctx, []string{
-			cmdFeature, cmdOutdated,
+			cmdFeature, cmdOutdated, flagResultFormatText,
 			flagWorkspaceFolder, tempDir,
 		})
 		framework.ExpectNoError(err)
@@ -78,7 +79,7 @@ var _ = ginkgo.Describe("outdated command", ginkgo.Label("outdated"), func() {
 			ginkgo.DeferCleanup(func() { _ = os.RemoveAll(tempDir) })
 
 			stdout, _, err := f.ExecCommandCapture(ctx, []string{
-				cmdFeature, cmdOutdated,
+				cmdFeature, cmdOutdated, flagResultFormatText,
 				flagWorkspaceFolder, tempDir,
 			})
 			framework.ExpectNoError(err)
@@ -99,7 +100,7 @@ var _ = ginkgo.Describe("outdated command", ginkgo.Label("outdated"), func() {
 			ginkgo.DeferCleanup(func() { _ = os.RemoveAll(tempDir) })
 
 			stdout, _, err := f.ExecCommandCapture(ctx, []string{
-				cmdFeature, cmdOutdated,
+				cmdFeature, cmdOutdated, flagResultFormatText,
 				flagWorkspaceFolder, tempDir,
 			})
 			framework.ExpectNoError(err)
