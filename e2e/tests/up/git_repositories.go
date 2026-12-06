@@ -53,7 +53,7 @@ var _ = ginkgo.Describe(
 				name := "devsy"
 				ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, name)
 
-				err = f.DevsyUp(ctx, "github.com/devsy-org/devsy@pull/1/head")
+				err = f.DevsyUp(ctx, "github.com/devsy-org/devsy@pull/2302/head")
 				framework.ExpectNoError(err)
 			},
 			ginkgo.SpecTimeout(framework.TimeoutLong()),
