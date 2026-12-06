@@ -56,7 +56,7 @@ func (p *Provider) prepareEgress(ctx context.Context, spec provider.Spec) error 
 	if err := p.prepare(ctx, spec); err != nil {
 		return err
 	}
-	return p.ensureImage(ctx, spec.Egress.Image)
+	return p.ensureImage(ctx, spec.Egress.Image, spec.LocalImagesOnly)
 }
 
 func (p *Provider) validateSpawnEgress(spec provider.Spec) error {
