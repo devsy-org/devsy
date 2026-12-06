@@ -74,7 +74,7 @@ Behind a forward proxy, your project may need proxy variables and the proxy CA:
 3. Pass the proxy build arguments and runtime variables.
 4. Rebuild after the CA rotates.
 
-The VM does not share your host Docker Engine or its socket. Devsy and Docker Sandboxes can each pass access into the VM, so check both your Devsy context and your Docker Sandboxes settings for Git and registry credentials, SSH agent forwarding, MCP integrations, and network access. Mounting no host folders does not turn any of these off. Pulling a private image inside the VM is set up separately from pulling a sandbox template.
+The VM does not share your host Docker Engine or its socket. Devsy and Docker Sandboxes can each pass access into the VM, so check both your Devsy context and your Docker Sandboxes settings for Git and registry credentials, SSH agent forwarding, MCP integrations, and network access. Mounting no host folders does not turn any of these off. Private image pulls inside the VM and sandbox template pulls each have their own credential setup.
 
 ## Stop and delete
 

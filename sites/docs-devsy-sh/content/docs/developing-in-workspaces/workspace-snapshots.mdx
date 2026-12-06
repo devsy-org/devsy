@@ -49,7 +49,7 @@ devsy snapshot restore <snapshot-ref>
 Devsy creates a workspace from the saved filesystem and files, without a devcontainer build. It uses the original workspace ID. Pass `--target-provider` to restore onto a different provider.
 
 <Callout type="warn">
-Restore to an unused ID. If the ID belongs to an existing workspace, Devsy does not apply the snapshot as a restore, but it saves the snapshot image as that workspace's dev container source. Pass `--workspace-id` to `snapshot restore`, or `--id` to `workspace up`.
+Restore to an unused ID. If the ID belongs to an existing workspace, Devsy does not restore into it, but it does save the snapshot image as that workspace's dev container source. Pass `--workspace-id` to `snapshot restore`, or `--id` to `workspace up`.
 </Callout>
 
 You can also restore with `workspace up`. Leave out the source argument and `--source`:
