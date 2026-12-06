@@ -39,6 +39,16 @@ func TestResolveMode_Plain(t *testing.T) {
 	}
 }
 
+func TestResolveMode_TextIsPlain(t *testing.T) {
+	got, err := ResolveMode("text")
+	if err != nil {
+		t.Fatalf("ResolveMode(\"text\") returned error: %v", err)
+	}
+	if got != ModePlain {
+		t.Errorf("ResolveMode(\"text\") = %q, want %q", got, ModePlain)
+	}
+}
+
 func TestResolveMode_Auto_NonTTY(t *testing.T) {
 	orig := terminal.IsTerminalOut
 	terminal.IsTerminalOut = false

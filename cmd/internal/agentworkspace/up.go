@@ -101,7 +101,7 @@ func (cmd *UpCmd) Run(ctx context.Context) error {
 
 	tunnelClient, credentialsDir, err := initWorkspace(cancelCtx, initWorkspaceParams{
 		workspaceInfo:       workspaceInfo,
-		debug:               cmd.Debug,
+		debug:               log.DebugEnabled(),
 		shouldInstallDaemon: cmd.shouldInstallDaemon(workspaceInfo),
 	})
 	defer cmd.cleanupCredentials(credentialsDir)

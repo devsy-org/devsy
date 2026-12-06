@@ -7,6 +7,7 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/output"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
@@ -43,6 +44,12 @@ func (cmd *InspectCmd) Run(ctx context.Context, args []string) error {
 	}
 	p, err := provider.LoadProviderConfig(devsyConfig.DefaultContext, machineClient.Provider())
 	if err != nil {
+		return err
+	}
+
+	// The machine config only has a JSON form, so text and json print the same
+	// document. The format is still validated like every other command.
+	if _, err := output.ResolveMode(cmd.ResultFormat); err != nil {
 		return err
 	}
 

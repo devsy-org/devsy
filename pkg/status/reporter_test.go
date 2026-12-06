@@ -219,3 +219,11 @@ func TestHumanAndLogReportersHaveExplicitContracts(t *testing.T) {
 		t.Fatal("log reporter is nil")
 	}
 }
+
+func TestNewReporter_TextIsPlain(t *testing.T) {
+	var out bytes.Buffer
+	reporter, err := NewReporter(ReporterOptions{Format: formatText, Out: &out})
+	require.NoError(t, err)
+	reporter.Report(Event{Phase: PhaseReady, State: StateSucceeded})
+	require.Equal(t, "[OK]   ready\n", out.String())
+}

@@ -105,7 +105,7 @@ func (cmd *UpCmd) up(
 	client client.Client,
 ) error {
 	options := platform.OptionsFromEnv(storagev1.DevsyFlagsUp)
-	if options != nil && os.Getenv(config.EnvDebug) == config.BoolTrue {
+	if options != nil && log.DebugEnabled() {
 		options.Add("debug", config.BoolTrue)
 	}
 

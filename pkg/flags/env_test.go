@@ -13,10 +13,12 @@ import (
 // sync.
 func TestEnvName_MatchesConfigConstants(t *testing.T) {
 	cases := map[string]string{
-		"home":      config.EnvHome,
-		"debug":     config.EnvDebug,
-		"agent-url": config.EnvAgentURL,
-		"log-level": config.EnvLogLevel,
+		"home":          config.EnvHome,
+		"no-status":     config.EnvNoStatus,
+		"agent-url":     config.EnvAgentURL,
+		"log-level":     config.EnvLogLevel,
+		"log-format":    config.EnvLogFormat,
+		"result-format": config.EnvResultFormat,
 	}
 	for flagName, want := range cases {
 		assert.Equal(t, want, EnvName(flagName), "EnvName(%q)", flagName)

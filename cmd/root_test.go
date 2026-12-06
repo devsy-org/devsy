@@ -123,68 +123,78 @@ func TestTopLevelCommand(t *testing.T) {
 	}
 }
 
-func TestLogOutputFromArgs(t *testing.T) {
+func TestLogFormatFromArgs(t *testing.T) {
 	cases := []struct {
 		name string
 		args []string
+		env  string
 		want string
 	}{
-		{"absent returns empty", []string{cmdProvider, cmdList}, ""},
-		{"space-separated log-output", []string{"up", flagLogOutput, logOutputJSON}, logOutputJSON},
+		{"absent returns empty", []string{cmdProvider, cmdList}, "", ""},
+		{"space-separated", []string{"up", flagLogFormat, logFormatJSON}, "", logFormatJSON},
 		{
-			"equals-form log-output",
-			[]string{"up", flagLogOutput + "=" + logOutputJSON},
-			logOutputJSON,
-		},
-		{"log-format alias", []string{"up", flagLogFormat, logOutputLogfmt}, logOutputLogfmt},
-		{
-			"equals-form log-format alias",
-			[]string{flagLogFormat + "=" + logOutputJSON, "up"},
-			logOutputJSON,
+			"equals-form",
+			[]string{flagLogFormat + "=" + logFormatJSON, "up"},
+			"",
+			logFormatJSON,
 		},
 		{
 			"flag before unknown command",
-			[]string{flagLogOutput, logOutputJSON, "bogus"},
-			logOutputJSON,
+			[]string{flagLogFormat, logFormatLogfmt, "bogus"},
+			"",
+			logFormatLogfmt,
 		},
-		{"trailing flag with no value returns empty", []string{"up", flagLogOutput}, ""},
+		{"trailing flag with no value returns empty", []string{"up", flagLogFormat}, "", ""},
+		{
+			"environment fills in when the flag is absent",
+			[]string{"up"},
+			logFormatJSON,
+			logFormatJSON,
+		},
+		{
+			"flag wins over environment",
+			[]string{"up", flagLogFormat, logFormatText},
+			logFormatJSON,
+			logFormatText,
+		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, logOutputFromArgs(tc.args))
+			t.Setenv(config.EnvLogFormat, tc.env)
+			assert.Equal(t, tc.want, logFormatFromArgs(tc.args))
 		})
 	}
 }
 
 func TestIsMachineLogFormat(t *testing.T) {
-	assert.True(t, isMachineLogFormat(logOutputJSON))
-	assert.True(t, isMachineLogFormat(logOutputLogfmt))
-	assert.False(t, isMachineLogFormat(logOutputText))
+	assert.True(t, isMachineLogFormat(logFormatJSON))
+	assert.True(t, isMachineLogFormat(logFormatLogfmt))
+	assert.False(t, isMachineLogFormat(logFormatText))
 	assert.False(t, isMachineLogFormat(""))
 }
 
 func TestIsMachineConsumer(t *testing.T) {
 	cases := []struct {
 		name       string
-		logOutput  string
+		logFormat  string
 		isInternal bool
 		devsyUI    string
 		want       bool
 	}{
 		{"internal subtree", "", true, "", true},
 		{"desktop provenance", "", false, config.BoolTrue, true},
-		{"explicit json", logOutputJSON, false, "", true},
-		{"explicit logfmt", logOutputLogfmt, false, "", true},
-		{"explicit text is human", logOutputText, false, "", false},
-		{"internal wins over text", logOutputText, true, "", true},
-		{"desktop wins over text", logOutputText, false, config.BoolTrue, true},
+		{"explicit json", logFormatJSON, false, "", true},
+		{"explicit logfmt", logFormatLogfmt, false, "", true},
+		{"explicit text is human", logFormatText, false, "", false},
+		{"internal wins over text", logFormatText, true, "", true},
+		{"desktop wins over text", logFormatText, false, config.BoolTrue, true},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(config.EnvUI, tc.devsyUI)
-			assert.Equal(t, tc.want, isMachineConsumer(tc.logOutput, tc.isInternal))
+			assert.Equal(t, tc.want, isMachineConsumer(tc.logFormat, tc.isInternal))
 		})
 	}
 }
@@ -202,9 +212,9 @@ func TestConfigureOutput_SilencesCobra(t *testing.T) {
 		isInternal bool
 		wantSilent bool
 	}{
-		{"json machine", []string{"up", flagLogOutput, logOutputJSON}, false, true},
-		{"logfmt machine", []string{"up", flagLogOutput, logOutputLogfmt}, false, true},
-		{"explicit text is human", []string{"up", flagLogOutput, logOutputText}, false, false},
+		{"json machine", []string{"up", flagLogFormat, logFormatJSON}, false, true},
+		{"logfmt machine", []string{"up", flagLogFormat, logFormatLogfmt}, false, true},
+		{"explicit text is human", []string{"up", flagLogFormat, logFormatText}, false, false},
 		{"internal stays silent", []string{internalCommand}, true, true},
 	}
 
@@ -232,16 +242,16 @@ func TestConfigureOutput_SelectsDiagnosticLogFormat(t *testing.T) {
 		name string
 		flag string
 	}{
-		{name: "json", flag: logOutputJSON},
-		{name: "logfmt", flag: logOutputLogfmt},
-		{name: "text", flag: logOutputText},
+		{name: logFormatJSON, flag: logFormatJSON},
+		{name: "logfmt", flag: logFormatLogfmt},
+		{name: "text", flag: logFormatText},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rootCmd, globalFlags := BuildRoot()
-			globalFlags.Verbosity = 1
-			os.Args = []string{devsy, flagLogOutput, tc.flag}
+			globalFlags.LogLevel = log.LevelInfoName
+			os.Args = []string{devsy, flagLogFormat, tc.flag}
 			configureOutput(rootCmd, globalFlags, false)
 
 			var sink bytes.Buffer
@@ -261,9 +271,9 @@ func TestConfigureOutput_SelectsDiagnosticLogFormat(t *testing.T) {
 func assertDiagnosticLogFormat(t *testing.T, format, line string) {
 	t.Helper()
 	assertions := map[string]func(*testing.T, string){
-		logOutputJSON:   assertJSONLogLine,
-		logOutputLogfmt: assertLogfmtLine,
-		logOutputText:   assertTextLogLine,
+		logFormatJSON:   assertJSONLogLine,
+		logFormatLogfmt: assertLogfmtLine,
+		logFormatText:   assertTextLogLine,
 	}
 	assertion, ok := assertions[format]
 	if !ok {
@@ -298,7 +308,7 @@ func TestConfigureOutput_DefaultMachineModeUsesJSONLogs(t *testing.T) {
 	originalArgs := os.Args
 	t.Cleanup(func() { os.Args = originalArgs })
 	rootCmd, globalFlags := BuildRoot()
-	globalFlags.Verbosity = 1
+	globalFlags.LogLevel = log.LevelInfoName
 	os.Args = []string{devsy, internalCommand}
 	assert.True(t, configureOutput(rootCmd, globalFlags, true))
 

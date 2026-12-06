@@ -319,6 +319,7 @@ func (c *customDriver) runCommand(
 	environ = append(environ, pkgconfig.EnvDevcontainerID+"="+runOpts.workspaceId)
 	environ = append(environ, runOpts.extraEnv...)
 
+	environ = append(environ, pkgconfig.EnvLogLevel+"="+log.LevelString())
 	if log.Underlying().Core().Enabled(zapcore.DebugLevel) {
 		environ = append(environ, pkgconfig.EnvDebug+"="+pkgconfig.BoolTrue)
 	}

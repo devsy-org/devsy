@@ -31,6 +31,7 @@ const (
 	formatAuto  = "auto"
 	formatJSON  = "json"
 	formatPlain = "plain"
+	formatText  = "text"
 )
 
 // NewReporter selects a status presentation.
@@ -84,6 +85,9 @@ func resolveFormat(opts ReporterOptions) string {
 	}
 	if os.Getenv("DEVSY_UI") == "true" {
 		return formatJSON
+	}
+	if format == formatText {
+		return formatPlain
 	}
 	if format != formatAuto {
 		return format

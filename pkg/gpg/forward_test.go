@@ -25,7 +25,6 @@ func TestBuildForwardArgs(t *testing.T) {
 		"--user", "root",
 		"--context", "test-context",
 		"test-workspace",
-		"--log-output=raw",
 		"--command", "sleep infinity",
 	}
 	assert.Equal(t, expected, got)
@@ -42,7 +41,6 @@ func TestBuildForwardArgs_NonRootUser(t *testing.T) {
 		"--user", "vscode",
 		"--context", "test-context",
 		"test-workspace",
-		"--log-output=raw",
 		"--command", "sleep infinity",
 	}
 	assert.Equal(t, expected, got)

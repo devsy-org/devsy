@@ -12,6 +12,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/pkg/log"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
@@ -62,6 +63,10 @@ func HostRunE(
 	run HostRunFunc,
 ) func(*cobra.Command, []string) error {
 	return func(cobraCmd *cobra.Command, _ []string) error {
+		// These commands replace the root pre-run hook, so the parsed level is applied here.
+		if err := log.SetLevel(globalFlags.LogLevel); err != nil {
+			return err
+		}
 		ctx := cobraCmd.Context()
 		devsyConfig, pCfg, err := findPlatformProviderFn(
 			ctx,

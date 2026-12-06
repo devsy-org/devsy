@@ -8,6 +8,7 @@ import (
 	rootflags "github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/platform/flags"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/platform"
 	"github.com/devsy-org/devsy/pkg/platform/client"
 	"github.com/spf13/cobra"
@@ -88,7 +89,6 @@ func TestPlatformProviderPersistentPreRunConfig(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(platform.ConfigEnv, tc.envConfig)
-			t.Setenv(config.EnvDebug, "")
 			t.Setenv(config.EnvUI, "")
 			g := newTestGlobalFlags()
 			g.Config = tc.initial
@@ -97,31 +97,6 @@ func TestPlatformProviderPersistentPreRunConfig(t *testing.T) {
 			c.PersistentPreRun(c, nil)
 
 			require.Equal(t, tc.wantConfig, g.Config)
-			require.False(t, g.Debug)
-		})
-	}
-}
-
-func TestPlatformProviderPersistentPreRunDebug(t *testing.T) {
-	cases := []struct {
-		value string
-		want  bool
-	}{
-		{config.BoolTrue, true},
-		{"", false},
-		{"yes", false},
-	}
-	for _, tc := range cases {
-		t.Run("debug="+tc.value, func(t *testing.T) {
-			t.Setenv(platform.ConfigEnv, "")
-			t.Setenv(config.EnvUI, "")
-			t.Setenv(config.EnvDebug, tc.value)
-			g := newTestGlobalFlags()
-			c := NewPlatformProviderCmd(g)
-
-			c.PersistentPreRun(c, nil)
-
-			require.Equal(t, tc.want, g.Debug)
 		})
 	}
 }
@@ -140,7 +115,6 @@ func TestPlatformProviderPersistentPreRunMarksAgentExecuted(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(platform.ConfigEnv, "")
-			t.Setenv(config.EnvDebug, "")
 			t.Setenv(config.EnvUI, tc.ui)
 			root := &cobra.Command{Use: config.BinaryName, Annotations: tc.annotations}
 			other := &cobra.Command{Use: "other"}
@@ -157,4 +131,17 @@ func TestPlatformProviderPersistentPreRunMarksAgentExecuted(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPlatformProviderPersistentPreRunAppliesLogLevel(t *testing.T) {
+	t.Setenv(platform.ConfigEnv, "")
+	t.Setenv(config.EnvUI, "")
+	log.Init(log.Config{Level: log.LevelWarnName})
+	g := newTestGlobalFlags()
+	g.LogLevel = log.LevelDebugName
+	c := NewPlatformProviderCmd(g)
+
+	c.PersistentPreRun(c, nil)
+
+	require.True(t, log.DebugEnabled())
 }
