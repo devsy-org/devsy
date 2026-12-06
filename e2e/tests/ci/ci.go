@@ -146,7 +146,7 @@ var _ = ginkgo.Describe("devsy ci test suite", ginkgo.Label("ci"), ginkgo.Ordere
 			ginkgo.SpecTimeout(framework.TimeoutShort())),
 		ginkgo.Entry(
 			"quiet",
-			[]string{noStatusFlag, "--quiet", resultFormatPlainFlag},
+			[]string{noStatusFlag, "--log-level=error", resultFormatPlainFlag},
 			false,
 			false,
 			ginkgo.SpecTimeout(framework.TimeoutShort()),
@@ -206,7 +206,7 @@ var _ = ginkgo.Describe("devsy ci test suite", ginkgo.Label("ci"), ginkgo.Ordere
 		},
 		ginkgo.Entry("warning level", []string{"--log-level=warn"}, true,
 			ginkgo.SpecTimeout(framework.TimeoutShort())),
-		ginkgo.Entry("quiet", []string{"--quiet"}, false,
+		ginkgo.Entry("error level", []string{"--log-level=error"}, false,
 			ginkgo.SpecTimeout(framework.TimeoutShort())),
 	)
 

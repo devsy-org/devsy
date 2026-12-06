@@ -1534,10 +1534,7 @@ func buildAgentCommand(
 		agentCommand,
 		shellescape.Quote(workspaceInfo),
 	)
-	if log.DebugEnabled() {
-		command += " --debug"
-	}
-	return command
+	return command + log.ForwardFlagString()
 }
 
 type processIOPipes struct {
