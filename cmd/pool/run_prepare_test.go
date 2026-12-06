@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -159,6 +160,40 @@ func TestLocalPreparationReadsCommittedConfigAndParents(t *testing.T) {
 	spec, ok := built.Spec()
 	require.True(t, ok)
 	require.True(t, spec.LocalImagesOnly)
+}
+
+func TestLocalPreparationIgnoresIndexFlagsOnEditedConfig(t *testing.T) {
+	const missing = "edited:test"
+	for _, flag := range []string{"--skip-worktree", "--assume-unchanged"} {
+		t.Run(flag, func(t *testing.T) {
+			dir, pin := pooltest.Checkout(t, validConfig)
+			//nolint:gosec // flag comes from the fixed list above
+			git := exec.CommandContext(
+				t.Context(),
+				"git",
+				"update-index",
+				flag,
+				pooltest.ConfigPath,
+			)
+			setCheckoutEnv(dir, git)
+			out, err := git.CombinedOutput()
+			require.NoError(t, err, "%s", out)
+			require.NoError(t, os.WriteFile(
+				filepath.Join(dir, pooltest.ConfigPath), []byte(`{"image":"`+missing+`"}`), 0o600,
+			))
+			pool, err := poolconfig.Load(writePinnedPool(t, pin))
+			require.NoError(t, err)
+			prepare, err := (localRunOptions{dir, localSidecar}).preparer(
+				pool, &localTestQuery{missing: missing},
+			)
+			require.NoError(t, err)
+			built, err := prepare(t.Context(), pin)
+			require.NoError(t, err)
+			spec, ok := built.Spec()
+			require.True(t, ok)
+			require.True(t, spec.LocalImagesOnly)
+		})
+	}
 }
 
 func TestLocalPreparationConstrainsCommittedPaths(t *testing.T) {
