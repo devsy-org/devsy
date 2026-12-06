@@ -39,7 +39,7 @@ Run `devsy workspace --help` and `devsy provider --help` for the full command li
 1. List your DevPod providers and note their options.
 2. Find the same target in [Provider compatibility](../managing-providers/provider-compatibility.mdx).
 3. Install it, for example `devsy provider add aws`, then `devsy provider use aws`.
-4. Set the options again with `devsy provider set-options`. Option names differ between providers, so use the options table in each provider README.
+4. Set the options again with `devsy provider set <provider> -o KEY=VALUE`. Option names differ between providers, so use the options table in each provider README.
 
 Whether a provider published for DevPod works in Devsy unchanged is not documented. Use the Devsy provider for each target.
 
