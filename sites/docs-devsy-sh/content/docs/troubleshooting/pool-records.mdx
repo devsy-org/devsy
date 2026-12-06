@@ -3,31 +3,36 @@ title: Pool records
 sidebar_label: Pool records
 ---
 
-The pool store refuses unexpected entries with a message such as `sessions: unexpected entry in the record directory: "notes.txt"`. The message names `sessions` or `keys` and quotes the entry's name relative to that directory.
+A pool keeps its records in the `sessions/` and `keys/` folders of the pool directory. If it finds a file it does not expect there, it refuses it with a message such as `sessions: unexpected entry in the record directory: "notes.txt"`. The message names the folder and the file.
 
-Inspect the named entry in the corresponding directory under the pool directory. The store never deletes an unexpected entry. Remove it by hand only after confirming it is not a pool record, then restart the pool.
+Open that folder and check the file. The pool does not delete it for you. Once you are sure it is not a pool record, remove it and restart the pool.
 
-### Idempotency key secret
+## Idempotency key secret
 
-Idempotency key records live in `keys/` under HMAC names. The secret is `key-secret` in the pool directory, with mode `0600`. The store creates it when the pool directory is first opened with no key records. Keep it for the life of the pool. The store never rotates it automatically. Keep it private and out of shared backups.
+The pool protects its idempotency key records with a secret stored in `key-secret` in the pool directory, with mode `0600`. It creates the secret when the file is missing and `keys/` holds no records.
 
-### Old key layout or missing secret
+Keep the file for as long as you keep the pool. The pool does not rotate it. Keep it private and out of shared backups.
 
-Deleting `key-secret` while key records exist makes the store refuse to open. It also refuses old key records. Only regular `.tmp-<digits>` files are ignored when checking whether `keys/` is empty. The error starts with `keys: "<entry>":` and ends with:
+## Old key layout or missing secret
+
+The pool refuses to open if `key-secret` is gone while key records exist, or if the records use the old layout. Leftover `.tmp-<digits>` files do not count as records. The error starts with `keys: "<entry>":` and ends with:
 
 ```text
 pool store uses the old key layout or is missing key-secret; remove the keys/ directory after confirming no session still needs its idempotency key, then restart the pool
 ```
 
-Stop the pool and confirm no session still needs its idempotency key. Remove `keys/` to reset the key records, then restart the pool. The store recreates `keys/` and creates a new secret only if `key-secret` is missing.
+1. Stop the pool.
+2. Confirm that no session still needs its idempotency key.
+3. Remove `keys/`.
+4. Restart the pool. It creates `keys/` again, and a new secret if `key-secret` is missing.
 
-The store detects session files that were added, removed or replaced outside the pool and rebuilds its capacity count from disk. This is best-effort defence in depth. It is not a boundary against another process of the same user that ignores the pool lock, because that process can edit the pool directory directly.
+## Edits from outside the pool
 
-Pruning removes a deleted session as soon as no key record references it, regardless of the session's age.
+If you add, remove, or replace session files while the pool runs, it tries to notice and recount its capacity from disk. Do not rely on this. Another process running as your user can ignore the pool lock and change the directory.
 
-### Workspace resource limits
+## Workspace resource limits
 
-Docker workspaces currently use the defaults below. The pool reads `spec.workspace.limits` from `pool.yaml`, but applies custom values to runs only once the spawn-spec builder is wired in.
+Set limits for pool workspaces under `spec.workspace.limits` in `pool.yaml`. These are the defaults:
 
 ```yaml
 spec:
@@ -38,8 +43,16 @@ spec:
       cpus: 2
 ```
 
-Omitted fields use their defaults. Memory accepts Docker's binary size units (`4g` is 4 GiB), from 6 MiB to 16 GiB. The PID limit counts processes and threads, from 1 to 4096. CPU count ranges from 0.01 to 16, in whole billionths of a CPU. Docker also rejects counts above the CPUs visible to the daemon, so the default of 2 fails on a 1-CPU daemon.
+A field you leave out keeps its default.
 
-The workspace flags take precedence over devcontainer resource flags and disable swap. They do not change the sidecar or probe.
+| Field | Range | Notes |
+| --- | --- | --- |
+| `memory` | 6 MiB to 16 GiB | Docker binary units, so `4g` is 4 GiB. |
+| `pids` | 1 to 4096 | Counts processes and threads. |
+| `cpus` | 0.01 to 16 | Whole billionths of a CPU. |
 
-Enforced startup requires Docker to retain the swap limit. A daemon without swap-limit support can discard it, and the inspection after container creation then refuses startup.
+Docker rejects a CPU count above what the daemon can see, so the default of 2 fails on a 1-CPU daemon.
+
+Workspaces get no swap. The pool refuses a `devcontainer.json` that sets `runArgs`, so a project cannot override these limits. The limits do not apply to the sidecar or the probe.
+
+Some Docker daemons do not support swap limits and drop the setting. The pool checks the container after creating it and refuses to start it in that case.

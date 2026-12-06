@@ -3,32 +3,30 @@ title: Workspace Snapshots
 sidebar_label: Workspace Snapshots
 ---
 
-A snapshot saves the container filesystem (installed packages and config changes) and the contents of a host bind-mounted workspace, including uncommitted code. Devsy stores snapshots as OCI artifacts in a registry you control. Restore a snapshot later or use it to move a workspace to another provider.
+A snapshot saves your container filesystem, with its installed packages and config changes, and your host bind-mounted workspace, with its uncommitted code. Devsy stores it as OCI artifacts in a registry you control. You can restore it later or move the workspace to another provider.
 
 <Callout title="Registry required">
-Devsy pushes snapshots to an OCI registry and pulls them from it when needed. Creating a snapshot also leaves the committed container image locally after the push, but the registry is still required for the snapshot manifest and volume. You need push and pull access.
+You need push and pull access to an OCI registry. Devsy keeps the committed container image on your machine after the push, but the snapshot manifest and workspace files live in the registry.
 </Callout>
 
 ## Limitations
 
-- The workspace must use a host bind mount, and it must be the only bind mount. Snapshot creation fails if `devcontainer.json` adds more bind mounts.
-- Named workspace volumes are not reliably captured. Snapshot creation can fail or capture an unrelated host directory instead. Do not rely on a snapshot to back up a named workspace volume.
-- Other named volumes are not included, even when the workspace bind mount is the only bind mount. Back up and restore their contents separately.
-- Only local providers, such as Docker and Podman, can create snapshots. Machine-provider workspaces cannot.
+- The workspace folder must be a host bind mount, and the only one. Creation fails if you add another bind mount.
+- Do not use a snapshot to back up a named workspace volume. Devsy can fail on it or capture an unrelated host directory.
+- A snapshot leaves out all other named volumes. Back them up yourself.
+- You can snapshot only workspaces on a local Docker or Podman provider. Machine, proxy, and Kubernetes workspaces do not work.
 
 ## Create a snapshot
 
-The workspace must exist and be running.
-
-Stop applications that write to the container filesystem or workspace mount before creating the snapshot. Devsy captures them separately while the workspace is running, so changes made during capture can leave the snapshot inconsistent.
+Start the workspace, then stop any application that writes to the container or the workspace folder. Devsy captures the two one after the other without pausing them, so a write during capture can leave the snapshot inconsistent.
 
 ```sh
 devsy snapshot create my-workspace --registry ghcr.io/my-org/snapshots
 ```
 
-The command prints a snapshot reference. You need it to restore the snapshot. Add `--message` to describe it.
+Save the snapshot reference that the command prints. You need it to restore. Add `--message` to describe the snapshot.
 
-To skip `--registry` each time, set a default for the context:
+To leave out `--registry`, set a default for the context:
 
 ```sh
 devsy context set -o SNAPSHOT_REGISTRY=ghcr.io/my-org/snapshots
@@ -40,7 +38,7 @@ devsy context set -o SNAPSHOT_REGISTRY=ghcr.io/my-org/snapshots
 devsy snapshot list my-workspace --registry ghcr.io/my-org/snapshots
 ```
 
-The output lists every snapshot of the workspace, newest first.
+The newest snapshot comes first.
 
 ## Restore a snapshot
 
@@ -48,9 +46,9 @@ The output lists every snapshot of the workspace, newest first.
 devsy snapshot restore <snapshot-ref>
 ```
 
-Restore creates a workspace from the saved container filesystem and workspace mount. It skips the devcontainer build and reuses the original workspace ID. Pass `--workspace-id` to use another ID or `--target-provider` to restore onto another provider.
+Devsy creates a workspace from the saved filesystem and files, without a devcontainer build. It uses the original workspace ID. If a workspace with that ID exists, Devsy opens it and does not apply the snapshot, so pass `--workspace-id` to choose another. Pass `--target-provider` to restore onto a different provider.
 
-`devsy workspace up` can also restore a snapshot. Do not combine it with a source argument or `--source`.
+You can also restore with `workspace up`. Leave out the source argument and `--source`:
 
 ```sh
 devsy workspace up --from-snapshot <snapshot-ref>
@@ -62,14 +60,16 @@ devsy workspace up --from-snapshot <snapshot-ref>
 devsy snapshot delete <snapshot-ref>
 ```
 
-`snapshot delete` removes the manifest from the registry. The registry's garbage collection removes the image and volume blobs.
+This removes the snapshot manifest. The container image stays in your registry under the snapshot tag with `-fs` on the end. Delete that tag with your registry's tools to free the space.
 
 ## Export and import
 
-`devsy workspace export` and `devsy workspace import` keep the snapshot reference of a restored workspace. The import restores the container filesystem and workspace mount only when the manifest still exists and the importing machine can pull from the registry. Otherwise it restores only the workspace metadata.
+`devsy workspace export` and `devsy workspace import` carry over the snapshot reference of a restored workspace. The importing machine needs the manifest to exist and pull access to the registry. Import does not check either one, so a missing snapshot shows up as an error when you start the workspace.
 
-## What the snapshot includes
+## Local image and ignored files
 
-The committed container image has the label `sh.devsy.snapshot=true`. Find it with `docker images --filter label=sh.devsy.snapshot`.
+The committed image on your machine has the label `sh.devsy.snapshot=true`. Find it with `docker images --filter label=sh.devsy.snapshot`.
 
-`.devsyignore` rules apply to the workspace mount, not to the container image. Files they exclude are missing from the snapshot. If snapshot creation reports missing build-context metadata, run `devsy up` to refresh it.
+`.devsyignore` rules apply to the workspace folder and leave matching files out of the snapshot. They do not apply to the container image.
+
+If creation reports missing build context metadata, run `devsy workspace up` to refresh it.

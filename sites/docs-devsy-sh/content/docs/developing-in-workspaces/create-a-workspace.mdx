@@ -5,7 +5,7 @@ sidebar_label: Create a Workspace
 
 A workspace is a containerized development environment with a project's source and its tools. A [provider](../managing-providers/what-are-providers.mdx) creates the environment.
 
-Devsy uses the [devcontainer.json](https://containers.dev/) format, which VS Code dev containers and GitHub Codespaces also use. A project with a `devcontainer.json` needs no extra setup. Without one, Devsy detects the project's language and offers a template.
+Devsy uses the [devcontainer.json](https://containers.dev/) format, which VS Code dev containers and GitHub Codespaces also use. A project with a `devcontainer.json` needs no extra setup. Without one, Devsy detects the project's language and picks a default image.
 
 A workspace keeps its state when you stop and restart it. While it runs, it accepts SSH connections at `WORKSPACE_NAME.devsy`. Devsy opens it in a local IDE if you select one.
 
@@ -15,10 +15,10 @@ The source can be a Git repository, a local folder, or an image such as `golang:
 
 ### Devsy Desktop
 
-Open **Workspaces** and click **Create**. The wizard has five steps:
+Open **Workspaces** and click **Create Workspace**. The wizard has five steps:
 
 1. **Provider.** Pick an initialized provider. You cannot change it later.
-2. **Source.** Pick a template or an image, or enter a Git URL, image, or local path. **Show advanced options** lets you set the branch, commit, or PR, a project subfolder, the folder to open, the `devcontainer.json` path, and a prebuild repository.
+2. **Source.** Pick a template or an image, or enter a Git URL, image, or local path. For a Git source, **Show advanced options** lets you set the branch, commit, or PR, a project subfolder, the folder to open, the `devcontainer.json` path, and a prebuild repository.
 3. **IDE.** Optional. The default is none.
 4. **Review.** Check the workspace name and configuration. If the image has no build for your architecture, you can turn on **Run under emulation**.
 5. **Launch.** Devsy creates the workspace and streams progress, then opens your IDE if you selected one.
@@ -35,8 +35,8 @@ Desktop suggests a valid ID from your source. A local folder named `Backend` get
 devsy workspace up ./Projects/Backend --id backend
 ```
 
-<Callout title="Workspace IDs">
-Uppercase workspace IDs are rejected before creation starts. Startup failures appear as failed tasks in Desktop.
+<Callout title="Uppercase IDs">
+Devsy rejects an uppercase ID before creation starts. Desktop shows a startup failure as a failed task.
 </Callout>
 
 ### Devsy CLI
@@ -69,7 +69,7 @@ Devsy forwards your Git credentials, so private repositories work. Use `--id` to
 devsy workspace up ./path/to/my-folder
 ```
 
-Devsy copies the folder to the provider and builds from its `devcontainer.json`. See [.devsyignore](#devsyignore) to exclude files.
+Devsy builds from the folder's `devcontainer.json`. A local provider uses the folder in place, and a remote provider gets a copy. See [.devsyignore](#devsyignore) to exclude files.
 
 **Image**
 
@@ -79,7 +79,7 @@ devsy workspace up ghcr.io/my-org/my-repo:latest
 
 Devsy generates a `devcontainer.json` that names the image. To run an image built for another architecture, add `--platform linux/amd64`. Emulation is slower, so prefer multi-arch images.
 
-Desktop also lists ready-made images and marks the ones that do not fit your machine.
+Desktop also lists ready-made images. The **Review** step checks that the image fits your machine.
 
 **Existing container**
 
@@ -87,7 +87,7 @@ Desktop also lists ready-made images and marks the ones that do not fit your mac
 devsy workspace up my-workspace --source container:$CONTAINER_ID
 ```
 
-Only the `docker` provider supports this, and `--recreate` is rejected for these workspaces.
+Only the `docker`, `podman`, and `apple` providers support this. You cannot use `--recreate` on these workspaces.
 
 <Callout title="Devsy home">
 Pass `--home=PATH` or set `DEVSY_HOME` to change where Devsy keeps its data. Use this on WSL if a workspace tries to mount a Windows path instead of a path inside WSL.
@@ -107,8 +107,8 @@ The run ID appears in the result of `devsy workspace up` and in the output of a 
 For a detached creation, Devsy waits up to 30 seconds for the background worker to register. Workspace setup continues after the command returns. If the worker cannot register within that time, the launch fails and Devsy cleans it up.
 
 - Hooks that run after `waitFor` (default `updateContentCommand`) can finish after `up` returns. Their output joins the same run. Add `--follow` to watch them.
-- A hook that an earlier attempt already marked is skipped with the reason `already_attempted`. This does not mean the earlier attempt succeeded. Check that run.
-- `postAttachCommand` runs on every attach. Each run is recorded separately.
+- Devsy skips a hook that an earlier attempt already marked, with the reason `already_attempted`. Check that earlier run, because the hook may have failed.
+- `postAttachCommand` runs on every attach, and Devsy records each run.
 
 See [Troubleshooting](../troubleshooting/troubleshooting.mdx#find-the-right-log) for all options and [Setup history](../troubleshooting/setup-history.mdx) for limits and redaction.
 
@@ -131,17 +131,19 @@ This `devcontainer.json` asks for a name when the workspace starts:
 
 `read -p` works only in Bash. If the hook runs under `sh`, use `printf 'Name: '` and then `read -r NAME`.
 
-The prompt appears as soon as the hook asks for it. Type your answer in the terminal. For that run, `devsy workspace up` waits for `postStartCommand` to finish before it returns, even if your project sets an earlier `waitFor`. Hooks before `postStartCommand` still run in their usual order. Devsy does not change `waitFor` in your project, and a later `waitFor` value still applies. The option gives input only to `postStartCommand`. `postAttachCommand` and the other hooks still run without input.
+The prompt appears as soon as the hook asks for it. Type your answer in the terminal.
+
+For that run, `devsy workspace up` waits for `postStartCommand` to finish before it returns, even if your project sets an earlier `waitFor`. Hooks before `postStartCommand` still run in their usual order. Devsy does not change `waitFor` in your project, and a later `waitFor` value still applies. Only `postStartCommand` gets input. `postAttachCommand` and the other hooks still run without input.
 
 `postStartCommand` can be a string, an array of arguments, or an object with one named command. An object with two or more named commands fails before any post-start command runs. The error gives the object's position, for example `postStartCommand merged index 0 has multiple nonempty named commands`. Without the option, the named commands in one object still run in parallel.
 
-Running `devsy workspace up` on a workspace that has already started does not run `postStartCommand` again, with or without the option. No prompt appears and the start finishes normally. The skip reason is recorded in [Setup history](../troubleshooting/setup-history.mdx). Stopping and starting the workspace runs `postStartCommand` again. Start it with the option to answer the prompt:
+Running `devsy workspace up` on a workspace that has already started does not run `postStartCommand` again, with or without the option. No prompt appears and the start finishes as usual. Devsy records the skip reason in [Setup history](../troubleshooting/setup-history.mdx). Stopping and starting the workspace runs `postStartCommand` again. Start it with the option to answer the prompt:
 
 ```sh
 devsy workspace up my-workspace --interactive-post-start
 ```
 
-The option needs an attached terminal for stdin and stdout, and plain output. Devsy rejects it before it starts the workspace when you combine it with `--detach`, `--prebuild`, `--recovery`, `--skip-post-start`, or `--skip-non-blocking-commands`. It also rejects it for JSON output, for a script or pipe without a terminal, and for Devsy Desktop launches. [Troubleshooting](../troubleshooting/troubleshooting.mdx#interactive-poststartcommand-errors) lists each error message.
+The option needs an attached terminal for stdin and stdout, and plain output. Devsy rejects it before it starts the workspace when you combine it with `--detach`, `--prebuild`, `--recovery`, `--skip-post-start`, or `--skip-non-blocking-commands`. It also rejects it for JSON output, for a script or pipe without a terminal, for Devsy Desktop launches, and for platform, proxy, and daemon workspaces. [Troubleshooting](../troubleshooting/troubleshooting.mdx#interactive-poststartcommand-errors) lists each error message.
 
 ## .devsyignore
 
@@ -157,7 +159,7 @@ build/
 
 - A missing or empty file uploads everything.
 - An unreadable file or invalid pattern stops the upload with an error naming the file.
-- The file filters only the workspace folder upload. Extra bind mounts, local Docker bind mounts, and image builds follow their own rules. After a Git clone, Devsy deletes the paths the file lists, matched literally. A negated rule such as `!build/keep.txt` cannot restore a file deleted with `build/` after a Git clone. Devsy does not read `.gitignore` or `.dockerignore`.
+- The file filters only the workspace folder upload. Extra bind mounts, local Docker bind mounts, and image builds follow their own rules. After a Git clone, Devsy deletes the paths the file lists as literal paths. A negated rule such as `!build/keep.txt` cannot restore a file deleted with `build/` after a Git clone. Devsy does not read `.gitignore` or `.dockerignore`.
 
 ## Inspect a workspace
 
@@ -168,9 +170,9 @@ devsy workspace describe my-workspace
 This prints the configuration and live state. Add `--result-format json` for scripts. Related commands:
 
 - `devsy workspace status <name>` shows whether it is running or stopped.
-- `devsy workspace logs <name>` streams the agent logs.
-- `devsy workspace ping <name>` checks that the agent is reachable.
-- `devsy workspace troubleshoot <name>` bundles diagnostics for an issue report.
+- `devsy workspace logs <name>` shows the container logs.
+- `devsy workspace ping <name>` checks a Devsy Platform workspace.
+- `devsy workspace troubleshoot <name>` prints diagnostics for an issue report.
 
 ## Recreate a workspace
 
