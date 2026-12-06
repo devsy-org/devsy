@@ -1,8 +1,10 @@
 package log
 
 import (
+	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -18,6 +20,8 @@ var (
 	// extraSinks fans every log line out to writers added by AddSink. The
 	// stderr core remains the primary destination; sinks are additive.
 	extraSinks = &writerFanout{}
+	// atomicLevel backs both cores so SetLevel can change it after Init.
+	atomicLevel = zap.NewAtomicLevel()
 )
 
 func init() {
@@ -75,16 +79,16 @@ func Init(cfg Config) {
 	if cfg.Format == "" {
 		cfg.Format = os.Getenv(config.EnvLogFormat)
 	}
-	level := resolveLevel(cfg)
+	atomicLevel.SetLevel(resolveLevel(cfg))
 	encoder := resolveEncoder(cfg.Format)
 	stderrWriter := zapcore.Lock(&redactingWriter{next: os.Stderr, redactor: cfg.Redactor})
-	stderrCore := zapcore.NewCore(encoder, consoleWriter{next: stderrWriter}, level)
+	stderrCore := zapcore.NewCore(encoder, consoleWriter{next: stderrWriter}, atomicLevel)
 	// A separate core writes to the fanout sink with the same level/encoder
 	// so AddSink consumers see the same output stderr does.
 	sinkCore := zapcore.NewCore(
 		resolveEncoder(cfg.Format),
 		&redactingWriter{next: extraSinks, redactor: cfg.Redactor},
-		level,
+		atomicLevel,
 	)
 	core := zapcore.NewTee(stderrCore, sinkCore)
 
@@ -250,6 +254,22 @@ func resolveConfiguredLevel(explicit, fallback string) (zapcore.Level, bool) {
 	}
 	level, _ := LevelFromString(DefaultLevel)
 	return level, true
+}
+
+// SetLevel changes the log level of the logger set up by Init. Commands that
+// replace the root pre-run hook call it after flag parsing, because Init ran
+// before the flags were parsed. An empty name keeps the current level.
+func SetLevel(name string) error {
+	if name == "" {
+		return nil
+	}
+	parsed, ok := LevelFromString(name)
+	if !ok {
+		return fmt.Errorf("invalid log level %q, expected one of: %s",
+			name, strings.Join(ValidLevels(), ", "))
+	}
+	atomicLevel.SetLevel(parsed)
+	return nil
 }
 
 // resolveFormat maps auto to a concrete format and plain to its text alias.

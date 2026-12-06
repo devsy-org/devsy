@@ -8,6 +8,7 @@ import (
 	rootflags "github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/platform/flags"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/platform"
 	"github.com/devsy-org/devsy/pkg/platform/client"
 	"github.com/spf13/cobra"
@@ -130,4 +131,17 @@ func TestPlatformProviderPersistentPreRunMarksAgentExecuted(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPlatformProviderPersistentPreRunAppliesLogLevel(t *testing.T) {
+	t.Setenv(platform.ConfigEnv, "")
+	t.Setenv(config.EnvUI, "")
+	log.Init(log.Config{Level: log.LevelWarnName})
+	g := newTestGlobalFlags()
+	g.LogLevel = log.LevelDebugName
+	c := NewPlatformProviderCmd(g)
+
+	c.PersistentPreRun(c, nil)
+
+	require.True(t, log.DebugEnabled())
 }

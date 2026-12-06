@@ -10,6 +10,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/platform/provider/update"
 	"github.com/devsy-org/devsy/cmd/platform/provider/watch"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/platform"
 	"github.com/devsy-org/devsy/pkg/platform/client"
 	"github.com/spf13/cobra"
@@ -47,6 +48,11 @@ func NewPlatformProviderCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 }
 
 func applyEnvOverrides(globalFlags *flags.GlobalFlags) {
+	// This hook replaces the root pre-run, so the parsed level is applied here.
+	if err := log.SetLevel(globalFlags.LogLevel); err != nil {
+		log.Fatalf("%v", err)
+	}
+
 	if (globalFlags.Config == "" || globalFlags.Config == client.DefaultCacheConfig) &&
 		os.Getenv("DEVSY_CONFIG") != "" {
 		globalFlags.Config = os.Getenv(platform.ConfigEnv)
