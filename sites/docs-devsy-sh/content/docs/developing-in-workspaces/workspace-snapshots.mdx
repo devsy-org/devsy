@@ -18,7 +18,7 @@ You need push and pull access to an OCI registry. Devsy keeps the committed cont
 
 ## Create a snapshot
 
-Start the workspace, then stop any application that writes to the container or the workspace folder. Devsy captures the two one after the other without pausing them, so a write during capture can leave the snapshot inconsistent.
+Start the workspace, then stop any application that writes to the container or the workspace folder. Devsy captures the two one after the other while the workspace runs, so a write during capture can leave the snapshot inconsistent.
 
 ```sh
 devsy snapshot create my-workspace --registry ghcr.io/my-org/snapshots
@@ -46,7 +46,11 @@ The newest snapshot comes first.
 devsy snapshot restore <snapshot-ref>
 ```
 
-Devsy creates a workspace from the saved filesystem and files, without a devcontainer build. It uses the original workspace ID. If a workspace with that ID exists, Devsy opens it and does not apply the snapshot, so pass `--workspace-id` to choose another. Pass `--target-provider` to restore onto a different provider.
+Devsy creates a workspace from the saved filesystem and files, without a devcontainer build. It uses the original workspace ID. Pass `--target-provider` to restore onto a different provider.
+
+<Callout type="warn">
+Restore to an unused ID. If the ID belongs to an existing workspace, Devsy does not apply the snapshot as a restore, but it saves the snapshot image as that workspace's dev container source. Pass `--workspace-id` to `snapshot restore`, or `--id` to `workspace up`.
+</Callout>
 
 You can also restore with `workspace up`. Leave out the source argument and `--source`:
 
@@ -60,7 +64,7 @@ devsy workspace up --from-snapshot <snapshot-ref>
 devsy snapshot delete <snapshot-ref>
 ```
 
-This removes the snapshot manifest. The container image stays in your registry under the snapshot tag with `-fs` on the end. Delete that tag with your registry's tools to free the space.
+This removes the snapshot manifest. Your workspace files stay in the registry until its garbage collection runs. The container image stays in your registry under the snapshot tag with `-fs` on the end. Delete that tag with your registry's tools to free the space.
 
 ## Export and import
 

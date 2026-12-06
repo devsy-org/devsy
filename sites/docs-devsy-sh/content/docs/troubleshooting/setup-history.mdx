@@ -29,13 +29,13 @@ Devsy masks secrets before it writes output to disk or sends it between machines
 - Runtime, mount, and build secrets.
 - Credentials inside `http` and `https` URLs, and `Authorization` headers that use `Bearer` or `Basic`.
 
-History does not record environment snapshots, command arguments, resolved configuration, or the contents of secret files. It does record what your commands print. Devsy cannot recognize a secret that a script decodes, reformats, or makes up, so do not print secrets in lifecycle commands.
+History does not record environment snapshots, command arguments, resolved configuration that contains secrets, or the contents of secret files. It does record what your commands print. Devsy cannot recognize a secret that a script decodes, reformats, or makes up, so do not print secrets in lifecycle commands.
 
 ## Partial history
 
 History lives on the machine where the run happened and on the machine where you ran the command. Devsy does not sync it to your other computers.
 
-While a run is remote, Devsy writes output there first and then copies it to you. To fetch records you are missing, it makes one read-only attempt with a five-second limit. It does not start, unpause, rebuild, or install anything.
+For a run on a remote machine, Devsy writes output there first and then copies it to you. To fetch records you are missing, it makes one read-only attempt with a five-second limit. It does not start, unpause, rebuild, or install anything.
 
 You get cached records and a reason when the workspace is stopped, has an agent too old for history, or uses a runtime without read-only access. A response with `complete=false` is still a successful read. If the remote copy is gone, for example with a destroyed container, Devsy marks the records it never copied as unavailable. Output lost on both sides cannot be recovered.
 

@@ -18,7 +18,7 @@ The source can be a Git repository, a local folder, or an image such as `golang:
 Open **Workspaces** and click **Create Workspace**. The wizard has five steps:
 
 1. **Provider.** Pick an initialized provider. You cannot change it later.
-2. **Source.** Pick a template or an image, or enter a Git URL, image, or local path. For a Git source, **Show advanced options** lets you set the branch, commit, or PR, a project subfolder, the folder to open, the `devcontainer.json` path, and a prebuild repository.
+2. **Source.** Pick a template or an image, or enter a Git URL, image, or local path. For Git and local sources, **Show advanced options** lets you set the folder to open, the `devcontainer.json` path, and a prebuild repository. Git sources also get a branch, commit, or PR, and a project subfolder.
 3. **IDE.** Optional. The default is none.
 4. **Review.** Check the workspace name and configuration. If the image has no build for your architecture, you can turn on **Run under emulation**.
 5. **Launch.** Devsy creates the workspace and streams progress, then opens your IDE if you selected one.
@@ -69,7 +69,7 @@ Devsy forwards your Git credentials, so private repositories work. Use `--id` to
 devsy workspace up ./path/to/my-folder
 ```
 
-Devsy builds from the folder's `devcontainer.json`. A local provider uses the folder in place, and a remote provider gets a copy. See [.devsyignore](#devsyignore) to exclude files.
+Devsy builds from the folder's `devcontainer.json`. Docker and Podman on your machine use the folder in place. Machine and remote providers get a copy. See [.devsyignore](#devsyignore) to exclude files.
 
 **Image**
 
@@ -87,7 +87,7 @@ Desktop also lists ready-made images. The **Review** step checks that the image 
 devsy workspace up my-workspace --source container:$CONTAINER_ID
 ```
 
-Only the `docker`, `podman`, and `apple` providers support this. You cannot use `--recreate` on these workspaces.
+Only providers that use the Docker or Apple driver support this, such as `docker`, `podman`, and `apple`. You cannot use `--recreate` on these workspaces.
 
 <Callout title="Devsy home">
 Pass `--home=PATH` or set `DEVSY_HOME` to change where Devsy keeps its data. Use this on WSL if a workspace tries to mount a Windows path instead of a path inside WSL.

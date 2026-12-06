@@ -21,7 +21,7 @@ If you leave out `--use=false`, the add command also initializes the provider an
 
 ## Hosts and sbx versions
 
-Provider v1.0.1 is tested on macOS arm64 with `sbx` v0.51.0. It also ships binaries for Linux amd64 and arm64 and for Windows amd64. Those hosts are untested, and the provider warns you when you use one.
+Provider v1.0.1 is tested on macOS arm64 with `sbx` v0.51.0. It also ships binaries for Linux amd64 and arm64 and for Windows amd64. Those hosts are not tested with real VMs, and the provider warns you when you use one.
 
 | Host | Requirement |
 | --- | --- |
@@ -31,7 +31,7 @@ Provider v1.0.1 is tested on macOS arm64 with `sbx` v0.51.0. It also ships binar
 
 If the host is itself a VM, it needs nested virtualization.
 
-With another `sbx` version, the provider warns once and carries on, with no guarantee that it works. `doctor` shows the same warnings. The operation still stops if the provider cannot read the `sbx` output, finds a different sandbox from the one it recorded, or fails to confirm the disk capacity of the guest. `E_SBX_UNAVAILABLE` means the provider cannot reach `sbx`.
+With another `sbx` version, the provider warns once and carries on, with no guarantee that it works. `doctor` shows the same warnings. The operation still stops if the provider cannot read the `sbx` output, finds a different sandbox from the one it recorded, or the guest fails its capability checks, such as tools, Docker, and disk capacity. `E_SBX_UNAVAILABLE` means the provider cannot reach `sbx`.
 
 After an `sbx` update you may see `E_SBX_DAEMON_RESTART`. A restart stops all running sandboxes, so the provider leaves it to you. Save your work, run `sbx daemon restart` in an interactive terminal, and retry.
 
@@ -74,7 +74,7 @@ Behind a forward proxy, your project may need proxy variables and the proxy CA:
 3. Pass the proxy build arguments and runtime variables.
 4. Rebuild after the CA rotates.
 
-The VM does not share your host Docker Engine or its socket. Devsy and Docker Sandboxes can each pass access into the VM, so check both your Devsy context and your Docker Sandboxes settings for Git and registry credentials, SSH agent forwarding, MCP integrations, and network access. Mounting no host folders does not turn any of these off. Pulling a private image inside the VM uses different credentials from pulling a sandbox template.
+The VM does not share your host Docker Engine or its socket. Devsy and Docker Sandboxes can each pass access into the VM, so check both your Devsy context and your Docker Sandboxes settings for Git and registry credentials, SSH agent forwarding, MCP integrations, and network access. Mounting no host folders does not turn any of these off. Pulling a private image inside the VM is set up separately from pulling a sandbox template.
 
 ## Stop and delete
 
@@ -91,13 +91,13 @@ While a context deletion is pending, Devsy blocks other commands. A provider cle
 
 ## Recover a machine
 
-The provider stores its state in `devsy-provider-docker-sandbox/state-v1` under your user configuration directory. If machine creation fails, keep that directory and do not reuse the sandbox name by hand. The error names the machine key and any unfinished attempt or operation. The provider does not replace a lost VM on its own.
+The provider stores its state in `devsy-provider-docker-sandbox/state-v1` under your user configuration directory. If machine creation fails, keep that directory and do not reuse the sandbox name by hand. `doctor` shows the machine key and any unfinished attempt or operation. The provider does not replace a lost VM on its own.
 
 Recovery commands run on the provider executable. To find it:
 
 1. Run `devsy provider list --result-format=json`. If you use `devsy --home <path>`, run `devsy --home <path> provider list --result-format=json`.
 2. In `config.binaries.DOCKER_SANDBOX_PROVIDER` for your provider, pick the record whose `os` and `arch` match your host.
-3. If `path` is an absolute path, that is the executable. Otherwise look in `contexts/<context>/providers/<alias>/binaries/docker_sandbox_provider/` under the data directory. For a remote archive the file is at `archivePath`. For anything else it is `name`, or the base name of `path` when `name` is empty.
+3. If `path` is an absolute path, that is the executable. Otherwise look in `contexts/<context>/providers/<alias>/binaries/docker_sandbox_provider/` under the data directory. For a remote archive the file is at `archivePath`. For anything else it is `name`, or the base name of `path` when `name` is empty. Run the local file, not the download URL.
 
 The data directory is the `--home` path, then `DEVSY_HOME`, then `~/.devsy` on macOS and Linux or `%LOCALAPPDATA%\devsy` on Windows.
 
@@ -128,6 +128,7 @@ devsy workspace up https://github.com/microsoft/vscode-remote-try-node --provide
 
 It differs from the sections above:
 
+- It checks the memory and root disk minimums on start, stop, status, and delete too.
 - It runs only on macOS arm64. Other hosts fail with `E_HOST_UNSUPPORTED`.
 - It accepts only `sbx` v0.50.1, client and daemon. Any other version fails with `E_SBX_VERSION`, including on stop and delete, so do not update `sbx` while you use it. A daemon restart does not fix this error, and `delete --machine-key` fails the same way. v0.1.1 does not report `E_SBX_DAEMON_RESTART`.
 - Set `SBX_DOCKER_DISK` to `7g` or more. A value under `512m` fails with `E_CONFIG_DRIFT` and `size "<value>" below minimum` on every command except `doctor`, `recover`, and `delete --machine-key`. A value between `512m` and about `7g` passes that check, then machine creation can fail with `E_GUEST_CAPABILITY`.
