@@ -23,11 +23,14 @@ func NewPlatformProviderCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		Short:  "Devsy Platform provider commands",
 		Args:   cobra.NoArgs,
 		Hidden: true,
-		PersistentPreRun: func(cmd *cobra.Command, args []string) {
-			applyEnvOverrides(globalFlags)
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			if err := applyEnvOverrides(globalFlags); err != nil {
+				return err
+			}
 			if os.Getenv(config.EnvUI) == config.BoolTrue {
 				markAgentExecuted(cmd)
 			}
+			return nil
 		},
 	}
 
@@ -47,16 +50,19 @@ func NewPlatformProviderCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	return c
 }
 
-func applyEnvOverrides(globalFlags *flags.GlobalFlags) {
+// applyEnvOverrides returns an error for an invalid --log-level so the root
+// can render it as a CLI error instead of exiting here.
+func applyEnvOverrides(globalFlags *flags.GlobalFlags) error {
 	// This hook replaces the root pre-run, so the parsed level is applied here.
 	if err := log.SetLevel(globalFlags.LogLevel); err != nil {
-		log.Fatalf("%v", err)
+		return err
 	}
 
 	if (globalFlags.Config == "" || globalFlags.Config == client.DefaultCacheConfig) &&
 		os.Getenv("DEVSY_CONFIG") != "" {
 		globalFlags.Config = os.Getenv(platform.ConfigEnv)
 	}
+	return nil
 }
 
 func markAgentExecuted(cmd *cobra.Command) {

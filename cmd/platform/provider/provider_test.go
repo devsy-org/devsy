@@ -94,7 +94,7 @@ func TestPlatformProviderPersistentPreRunConfig(t *testing.T) {
 			g.Config = tc.initial
 			c := NewPlatformProviderCmd(g)
 
-			c.PersistentPreRun(c, nil)
+			require.NoError(t, c.PersistentPreRunE(c, nil))
 
 			require.Equal(t, tc.wantConfig, g.Config)
 		})
@@ -122,7 +122,7 @@ func TestPlatformProviderPersistentPreRunMarksAgentExecuted(t *testing.T) {
 			other.AddCommand(c)
 			root.AddCommand(other)
 
-			c.PersistentPreRun(c, nil)
+			require.NoError(t, c.PersistentPreRunE(c, nil))
 
 			require.Equal(t, tc.wantMarked, root.Annotations[agentAnnotation] == config.BoolTrue)
 			require.Empty(t, other.Annotations)
@@ -141,7 +141,19 @@ func TestPlatformProviderPersistentPreRunAppliesLogLevel(t *testing.T) {
 	g.LogLevel = log.LevelDebugName
 	c := NewPlatformProviderCmd(g)
 
-	c.PersistentPreRun(c, nil)
+	require.NoError(t, c.PersistentPreRunE(c, nil))
 
 	require.True(t, log.DebugEnabled())
+}
+
+func TestPlatformProviderPersistentPreRunRejectsInvalidLogLevel(t *testing.T) {
+	t.Setenv(platform.ConfigEnv, "")
+	t.Setenv(config.EnvUI, "")
+	g := newTestGlobalFlags()
+	g.LogLevel = "loud"
+	c := NewPlatformProviderCmd(g)
+
+	err := c.PersistentPreRunE(c, nil)
+
+	require.ErrorContains(t, err, `invalid log level "loud"`)
 }
