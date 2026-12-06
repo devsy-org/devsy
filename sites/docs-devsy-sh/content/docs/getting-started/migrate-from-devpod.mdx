@@ -1,0 +1,48 @@
+---
+title: Migrate from DevPod
+sidebar_label: Migrate from DevPod
+---
+
+This page is for users of [loft-sh/devpod](https://github.com/loft-sh/devpod) or the skevetter/devpod fork. Devsy runs the same `devcontainer.json` files. The CLI layout, provider installs and local state differ.
+
+## What carries over
+
+Your `devcontainer.json`, Dockerfiles, Compose files, features and lifecycle scripts stay as they are. Run `devsy workspace up` in the project and Devsy reads the same configuration.
+
+## What does not carry over
+
+The Devsy source has no reference to DevPod directories or `DEVPOD_*` environment variables. Devsy does not read DevPod's local state. On first run it does not import, convert or modify existing DevPod workspaces, providers, contexts or settings. Start with a clean Devsy configuration and recreate each workspace and provider.
+
+Existing DevPod workspaces keep running under DevPod. Devsy does not manage them. To avoid two tools managing one container, stop or delete the DevPod workspace before you create the Devsy one. Data stored only inside a DevPod container or volume is not moved. Push your work to Git first.
+
+Importing provider options or contexts from DevPod is not documented.
+
+## Command mapping
+
+Devsy groups workspace commands under `devsy workspace` (alias `devsy ws`). There is no top-level `devsy up`.
+
+| DevPod command | Devsy command |
+| --- | --- |
+| `devpod up .` | `devsy workspace up .` |
+| `devpod ssh my-workspace` | `devsy workspace ssh my-workspace` |
+| `devpod stop my-workspace` | `devsy workspace stop my-workspace` |
+| `devpod delete my-workspace` | `devsy workspace delete my-workspace` (aliases `rm`, `down`) |
+| `devpod list` | `devsy workspace list` (alias `ls`) |
+| `devpod status my-workspace` | `devsy workspace status my-workspace` |
+| `devpod build` | `devsy workspace build` |
+| `devpod provider add\|use\|list\|delete` | `devsy provider add\|use\|list\|delete` |
+
+Run `devsy workspace --help` and `devsy provider --help` for the full command list and flags. Flag-by-flag parity with DevPod is not documented. Check `--help` before you reuse a DevPod script.
+
+## Providers
+
+1. List your DevPod providers and note their options.
+2. Find the same target in [Provider compatibility](../managing-providers/provider-compatibility.mdx).
+3. Install it, for example `devsy provider add aws`, then `devsy provider use aws`.
+4. Set the options again with `devsy provider set-options`. Option names differ between providers, so use the options table in each provider README.
+
+Whether a provider published for DevPod works in Devsy unchanged is not documented. Use the Devsy provider for each target.
+
+## Relocate the data directory
+
+Set `DEVSY_HOME` to choose where Devsy keeps its configuration and data. Without it, Devsy uses the default path for your operating system.
