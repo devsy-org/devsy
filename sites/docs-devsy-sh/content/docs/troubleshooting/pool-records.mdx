@@ -9,7 +9,7 @@ Open that folder and check the file. The pool does not delete it for you. Once y
 
 ## Idempotency key secret
 
-The pool protects its idempotency key records with a secret stored in `key-secret` in the pool directory, with mode `0600`. It creates the secret when the file is missing and `keys/` holds no records.
+The pool protects its idempotency key records with a secret stored in `key-secret` in the pool directory, with mode `0600`. It creates the secret when the file is missing and `keys/` holds nothing but leftover `.tmp-<digits>` files.
 
 Keep the file for as long as you keep the pool. The pool does not rotate it. Keep it private and out of shared backups.
 

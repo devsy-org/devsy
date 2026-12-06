@@ -19,7 +19,7 @@ Runs from before your Devsy version recorded history have none.
 
 A workspace generation is one life of a workspace, from creation to deletion. When Devsy opens a store that is over a limit, it removes completed runs first and leaves alone what an active run is writing.
 
-A run that fills its budget stops storing output text. Your command keeps running with the same exit status. Devsy marks the run `capacity`, and the CLI prints `[N bytes not retained]` where text is missing.
+A run that fills its budget stops storing output text. Your command keeps running with the same exit status. Devsy marks the run `capacity`, and the CLI prints `[N bytes not retained]` in place of dropped text. Once the space for those notes also fills, Devsy drops later output without one.
 
 ## Redaction
 
@@ -37,7 +37,7 @@ History lives on the machine where the run happened and on the machine where you
 
 For a run on a remote machine, Devsy writes output there first and then copies it to you. To fetch records you are missing, it makes one read-only attempt with a five-second limit. It does not start, unpause, rebuild, or install anything.
 
-You get cached records and a reason when the workspace is stopped, has an agent too old for history, or uses a runtime without read-only access. A response with `complete=false` is still a successful read. If the remote copy is gone, for example with a destroyed container, Devsy marks the records it never copied as unavailable. Output lost on both sides cannot be recovered.
+You get cached records and a reason when the workspace is stopped, has an agent too old for history, or uses a runtime without read-only access. A response with `complete=false` is still a successful read. If the remote copy is gone, for example with a destroyed container, the CLI prints the reason on an `unavailable:` line and reports the history as incomplete. Records that Devsy never copied do not appear. Output lost on both sides cannot be recovered.
 
 The command fails if the run you ask for does not exist or there is no retained run. For container logs, run `devsy workspace logs` without `--source setup`.
 
