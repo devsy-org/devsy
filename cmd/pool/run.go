@@ -1,0 +1,195 @@
+package pool
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"time"
+
+	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
+	"github.com/devsy-org/devsy/pkg/pool/session"
+	"github.com/devsy-org/devsy/pkg/workspace"
+	"github.com/spf13/cobra"
+)
+
+const (
+	maxRunLine    = 64 << 10
+	runConnect    = 5 * time.Second
+	interruptCode = 130
+)
+
+type runOptions struct {
+	file, agent, key, ref, prompt string
+}
+
+func newRunCmd() *cobra.Command {
+	var opts runOptions
+	cmd := &cobra.Command{
+		Use:          "run <pool>",
+		Short:        "Run an agent through the local pool socket",
+		Args:         cobra.ExactArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
+			defer stop()
+			return opts.run(ctx, args[0], runOutput{cmd.OutOrStdout(), cmd.ErrOrStderr()})
+		},
+	}
+	cmd.Flags().StringVarP(&opts.file, names.File, "f", "pool.yaml", "Path to the pool file")
+	cmd.Flags().StringVar(&opts.agent, "agent", "", "Agent name from the pool file")
+	cmd.Flags().StringVar(&opts.key, "request-id", "", "Request ID for replay")
+	cmd.Flags().StringVar(&opts.ref, "ref", "", "Pinned commit of the local checkout")
+	cmd.Flags().StringVar(&opts.prompt, "prompt-file", "", "Read agent stdin from this file")
+	return cmd
+}
+
+func (o runOptions) run(ctx context.Context, name string, out runOutput) error {
+	root, err := poolRoot()
+	if err != nil {
+		return err
+	}
+	layout, err := session.NewLayout(root, name)
+	if err != nil {
+		return err
+	}
+	req, err := o.request(name)
+	if err != nil {
+		return err
+	}
+	err = submitRun(ctx, layout.SocketPath(), req, out)
+	if ctx.Err() != nil {
+		return &workspace.CommandExitError{Code: interruptCode}
+	}
+	return err
+}
+
+type runRequest struct {
+	Version   int      `json:"v"`
+	Op        string   `json:"op"`
+	RequestID string   `json:"request_id,omitempty"`
+	Ref       string   `json:"ref,omitempty"`
+	Prompt    string   `json:"prompt_file,omitempty"`
+	Agent     runAgent `json:"agent"`
+}
+
+type runAgent struct {
+	Argv []string          `json:"argv"`
+	Env  map[string]string `json:"env,omitempty"`
+}
+
+func (o runOptions) request(name string) (runRequest, error) {
+	conf, err := poolconfig.Load(o.file)
+	if err != nil {
+		return runRequest{}, err
+	}
+	if conf.Metadata.Name != name {
+		return runRequest{}, errors.New("pool name does not match the pool file")
+	}
+	agent, ok := conf.Spec.Agents[o.agent]
+	if !ok {
+		return runRequest{}, errors.New("--agent must name an agent in the pool file")
+	}
+	prompt := o.prompt
+	if prompt != "" {
+		prompt, err = filepath.Abs(prompt)
+		if err != nil {
+			return runRequest{}, errors.New("could not resolve prompt file path")
+		}
+	}
+	return runRequest{
+		Version: 1, Op: "run", RequestID: o.key, Ref: o.ref, Prompt: prompt,
+		Agent: runAgent{Argv: agent.Command, Env: agent.Env},
+	}, nil
+}
+
+type runOutput struct{ stdout, stderr io.Writer }
+
+func submitRun(ctx context.Context, socket string, req runRequest, out runOutput) error {
+	line, err := json.Marshal(req)
+	if err != nil {
+		return err
+	}
+	if len(line) > maxRunLine {
+		return errors.New("pool run request exceeds 64 KiB")
+	}
+	conn, err := (&net.Dialer{Timeout: runConnect}).DialContext(ctx, "unix", socket)
+	if err != nil {
+		return fmt.Errorf("connect to local pool: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	if err := conn.SetWriteDeadline(time.Now().Add(runConnect)); err != nil {
+		return err
+	}
+	if _, err := conn.Write(append(line, '\n')); err != nil {
+		return err
+	}
+	// The daemon treats a write-side EOF as an interruption.
+	return out.readFrames(conn)
+}
+
+type runFrame struct {
+	Type    string          `json:"type"`
+	Code    json.RawMessage `json:"code"`
+	Message string          `json:"message"`
+	Data    []byte          `json:"data"`
+}
+
+func (o runOutput) readFrames(r io.Reader) error {
+	lines := bufio.NewScanner(r)
+	lines.Buffer(make([]byte, 4096), maxRunLine)
+	for lines.Scan() {
+		var frame runFrame
+		if err := json.Unmarshal(lines.Bytes(), &frame); err != nil {
+			return errors.New("invalid pool run frame")
+		}
+		if frame.Type == "exit" {
+			return frame.exit()
+		}
+		if err := o.writeFrame(frame); err != nil {
+			return err
+		}
+	}
+	return errors.Join(errors.New("pool closed without a run result"), lines.Err())
+}
+
+func (o runOutput) writeFrame(f runFrame) error {
+	switch f.Type {
+	case "accepted", "state":
+		return nil
+	case "stdout":
+		_, err := o.stdout.Write(f.Data)
+		return err
+	case "stderr":
+		_, err := o.stderr.Write(f.Data)
+		return err
+	case "error":
+		var code string
+		if err := json.Unmarshal(f.Code, &code); err != nil || code == "" {
+			return errors.New("invalid pool run error frame")
+		}
+		return fmt.Errorf("pool run: %s: %s", code, f.Message)
+	default:
+		return errors.New("unknown pool run frame")
+	}
+}
+
+func (f runFrame) exit() error {
+	var code *int
+	if err := json.Unmarshal(f.Code, &code); err != nil || code == nil || *code < 0 || *code > 255 {
+		return errors.New("invalid pool run exit code")
+	}
+	if *code == 0 {
+		return nil
+	}
+	return &workspace.CommandExitError{Code: *code}
+}
