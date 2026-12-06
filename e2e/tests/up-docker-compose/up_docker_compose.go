@@ -349,7 +349,7 @@ var _ = ginkgo.Describe(
 			tempDir, workspace, err := tc.setupAndStartWorkspace(
 				ctx,
 				"tests/up-docker-compose/testdata/docker-compose-mounts",
-				"--debug",
+				flagDebug,
 			)
 			framework.ExpectNoError(err)
 
@@ -400,7 +400,7 @@ var _ = ginkgo.Describe(
 			tempDir, workspace, err := tc.setupAndStartWorkspace(
 				ctx,
 				"tests/up-docker-compose/testdata/docker-compose-mounts-readonly",
-				"--debug",
+				flagDebug,
 			)
 			framework.ExpectNoError(err)
 
@@ -470,7 +470,7 @@ var _ = ginkgo.Describe(
 			_, workspace, err := tc.setupAndStartWorkspace(
 				ctx,
 				"tests/up-docker-compose/testdata/docker-compose-forward-ports",
-				"--debug",
+				flagDebug,
 			)
 			framework.ExpectNoError(err)
 
@@ -533,7 +533,7 @@ var _ = ginkgo.Describe(
 			_, workspace, err := tc.setupAndStartWorkspace(
 				ctx,
 				"tests/up-docker-compose/testdata/docker-compose-forward-ports",
-				"--debug",
+				flagDebug,
 			)
 			framework.ExpectNoError(err)
 
@@ -601,7 +601,7 @@ var _ = ginkgo.Describe(
 			tempDir, workspace, err := tc.setupAndStartWorkspace(
 				ctx,
 				"tests/up-docker-compose/testdata/docker-compose-features",
-				"--debug",
+				flagDebug,
 			)
 			framework.ExpectNoError(err)
 
@@ -906,7 +906,7 @@ var _ = ginkgo.Describe(
 			tempDir, workspace, err := tc.setupAndStartWorkspace(
 				ctx,
 				"tests/up-docker-compose/testdata/docker-compose-build-target-features",
-				"--debug",
+				flagDebug,
 			)
 			framework.ExpectNoError(err)
 
@@ -969,7 +969,7 @@ var _ = ginkgo.Describe(
 				tempDirA, _, err := tc.setupAndStartWorkspace(
 					ctx,
 					projectAPath,
-					"--debug",
+					flagDebug,
 				)
 				framework.ExpectNoError(err)
 
@@ -1001,7 +1001,7 @@ var _ = ginkgo.Describe(
 				tempDirB, _, err := tc.setupAndStartWorkspace(
 					ctx,
 					projectBPath,
-					"--debug",
+					flagDebug,
 				)
 				framework.ExpectNoError(err)
 
@@ -1156,7 +1156,7 @@ var _ = ginkgo.Describe(
 			_, ws, err := tc.setupAndStartWorkspace(
 				ctx,
 				"tests/up-docker-compose/testdata/docker-compose-v2-with-name",
-				"--debug",
+				flagDebug,
 			)
 			framework.ExpectNoError(err)
 
@@ -1271,7 +1271,7 @@ var _ = ginkgo.Describe(
 )
 
 func (tc *testContext) verifyDockerfileBuildArgs(ctx context.Context, fixture string) {
-	tempDir, workspace, err := tc.setupAndStartWorkspace(ctx, fixture, "--debug")
+	tempDir, workspace, err := tc.setupAndStartWorkspace(ctx, fixture, flagDebug)
 	framework.ExpectNoError(err)
 
 	ids, err := tc.findComposeContainer(ctx, workspace.UID, "app")

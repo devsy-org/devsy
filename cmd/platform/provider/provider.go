@@ -51,10 +51,6 @@ func applyEnvOverrides(globalFlags *flags.GlobalFlags) {
 		os.Getenv("DEVSY_CONFIG") != "" {
 		globalFlags.Config = os.Getenv(platform.ConfigEnv)
 	}
-
-	if os.Getenv(config.EnvDebug) == config.BoolTrue {
-		globalFlags.Debug = true
-	}
 }
 
 func markAgentExecuted(cmd *cobra.Command) {

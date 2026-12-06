@@ -159,8 +159,8 @@ var _ = ginkgo.Describe("devsy ci test suite", ginkgo.Label("ci"), ginkgo.Ordere
 			"debug",
 			[]string{
 				noStatusFlag,
-				"--debug",
-				"--log-output=json",
+				"--log-level=debug",
+				"--log-format=json",
 				resultFormatPlainFlag,
 			},
 			false,
@@ -247,7 +247,7 @@ var _ = ginkgo.Describe("devsy ci test suite", ginkgo.Label("ci"), ginkgo.Ordere
 		func(ctx context.Context) {
 			tempDir, f := setupCI(initialDir)
 			_, stderr, err := f.ExecCommandCapture(ctx, []string{
-				ciCommand, noStatusFlag, "--log-output=json", resultFormatPlainFlag, tempDir,
+				ciCommand, noStatusFlag, "--log-format=json", resultFormatPlainFlag, tempDir,
 				"--", "sh", "-c", "printf 'machine-child-error' >&2; exit 7",
 			})
 			var exitErr *exec.ExitError

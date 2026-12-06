@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/secrets"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -25,19 +26,55 @@ func init() {
 
 // Config holds logger configuration parsed from CLI flags.
 type Config struct {
-	Verbosity    int    // 0=error, 1=info+warn, 2=debug, 3=trace
-	Quiet        bool   // error only
-	Debug        bool   // backwards compat, equivalent to Verbosity=2
-	Level        string // explicit --log-level override
-	DefaultLevel string // persisted default when no explicit verbosity flag is set
+	// Deprecated: use Level. Kept so provider repositories that still set it
+	// compile until they move to Level and Format.
+	Verbosity int
+	// Deprecated: use Level.
+	Quiet bool
+	// Deprecated: use Level.
+	Debug bool
+	// Deprecated: use Level.
 	VerbositySet bool
-	Format       string // "text", "json", "logfmt"
+
+	Level        string // --log-level; empty falls back to DEVSY_LOG_LEVEL
+	DefaultLevel string // persisted default when no explicit level is set
+	Format       string // auto, text, plain, json or logfmt; empty falls back to DEVSY_LOG_FORMAT
 	Redactor     *secrets.Redactor
+}
+
+const (
+	// FormatAuto picks text on a terminal and json otherwise.
+	FormatAuto = "auto"
+
+	formatText = "text"
+	formatJSON = "json"
+)
+
+// InitProvider configures logging for a provider binary. Providers write to
+// stderr for the host, so the defaults are info and json unless
+// DEVSY_LOG_LEVEL or DEVSY_LOG_FORMAT say otherwise.
+func InitProvider(providerName string) {
+	level := os.Getenv(config.EnvLogLevel)
+	if level == "" {
+		level = LevelInfoName
+	}
+	format := os.Getenv(config.EnvLogFormat)
+	if format == "" {
+		format = formatJSON
+	}
+	Init(Config{Level: level, Format: format})
+	sugar.Store(sugar.Load().Named(providerName))
 }
 
 // Init configures the global logger. Called once in root command PersistentPreRunE.
 func Init(cfg Config) {
 	cfg.Redactor = secrets.Combine(cfg.Redactor, secrets.NewEnvironmentRedactor(os.Environ()))
+	if cfg.Level == "" {
+		cfg.Level = os.Getenv(config.EnvLogLevel)
+	}
+	if cfg.Format == "" {
+		cfg.Format = os.Getenv(config.EnvLogFormat)
+	}
 	level := resolveLevel(cfg)
 	encoder := resolveEncoder(cfg.Format)
 	stderrWriter := zapcore.Lock(&redactingWriter{next: os.Stderr, redactor: cfg.Redactor})
@@ -186,9 +223,9 @@ func resolveLevel(cfg Config) zapcore.Level {
 	return VerbosityToLevel(cfg.Verbosity)
 }
 
-// Precedence: --quiet > --debug > explicitly supplied -v > --log-level > persisted default.
-// This ordering is compatibility-sensitive: earlier flags must keep winning over
-// later configuration, so do not reorder it.
+// Precedence: deprecated Quiet > Debug > Verbosity > Level > persisted default.
+// The deprecated fields only matter for provider binaries built against an older
+// API, and they keep winning over Level as they did before.
 func resolveExplicitLevel(cfg Config) (zapcore.Level, bool) {
 	if cfg.Quiet {
 		return zapcore.ErrorLevel, true
@@ -215,9 +252,24 @@ func resolveConfiguredLevel(explicit, fallback string) (zapcore.Level, bool) {
 	return level, true
 }
 
-func resolveEncoder(format string) zapcore.Encoder {
+// resolveFormat maps auto to a concrete format and plain to its text alias.
+func resolveFormat(format string) string {
 	switch format {
-	case "json":
+	case FormatAuto, "":
+		if term.IsTerminal(int(os.Stderr.Fd())) {
+			return formatText
+		}
+		return formatJSON
+	case "plain":
+		return formatText
+	default:
+		return format
+	}
+}
+
+func resolveEncoder(format string) zapcore.Encoder {
+	switch resolveFormat(format) {
+	case formatJSON:
 		return zapcore.NewJSONEncoder(jsonEncoderConfig())
 	case "logfmt":
 		return newLogfmtEncoder()

@@ -33,7 +33,7 @@ import (
 )
 
 const (
-	debugFlag          = " --debug"
+	debugFlag          = " --log-level=debug"
 	defaultExitTimeout = 5 * time.Second
 	maxRetrySteps      = 10
 	retryDuration      = 1 * time.Second

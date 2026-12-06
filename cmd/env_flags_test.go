@@ -35,7 +35,20 @@ func TestOptInEnvFlags_AppliesEnvValueToFlag(t *testing.T) {
 		{flagName: "home", envName: "DEVSY_HOME", want: "/tmp/h", persistent: true},
 		{flagName: "context", envName: "DEVSY_CONTEXT", want: "ctx-a", persistent: true},
 		{flagName: cmdProvider, envName: "DEVSY_PROVIDER", want: "docker", persistent: true},
-		{flagName: "debug", envName: "DEVSY_DEBUG", want: "true", persistent: true},
+		{flagName: "log-level", envName: "DEVSY_LOG_LEVEL", want: "debug", persistent: true},
+		{
+			flagName:   "log-format",
+			envName:    "DEVSY_LOG_FORMAT",
+			want:       logFormatJSON,
+			persistent: true,
+		},
+		{
+			flagName:   "result-format",
+			envName:    "DEVSY_RESULT_FORMAT",
+			want:       logFormatJSON,
+			persistent: true,
+		},
+		{flagName: "no-status", envName: "DEVSY_NO_STATUS", want: "true", persistent: true},
 		{
 			cmdPath:  "platform workspace list",
 			flagName: "host",

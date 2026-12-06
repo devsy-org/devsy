@@ -714,9 +714,7 @@ func runCommandExecution(ctx context.Context, opts RunCommandOptions) (retErr er
 		return nil
 	}
 
-	if log.DebugEnabled() {
-		opts.Environ = append(opts.Environ, config.EnvDebug+"="+config.BoolTrue)
-	}
+	opts.Environ = append(opts.Environ, providerLogEnv()...)
 
 	redactor := secrets.NewEnvironmentRedactor(opts.Environ)
 	stdout := opts.Stdout
@@ -1647,4 +1645,14 @@ func runTunnelServer(
 		return nil, fmt.Errorf("run tunnel server: %w", err)
 	}
 	return result, nil
+}
+
+// providerLogEnv tells a provider binary the host's log level. DEVSY_DEBUG is
+// still sent for providers built before they read DEVSY_LOG_LEVEL.
+func providerLogEnv() []string {
+	env := []string{config.EnvLogLevel + "=" + log.LevelString()}
+	if log.DebugEnabled() {
+		env = append(env, config.EnvDebug+"="+config.BoolTrue)
+	}
+	return env
 }

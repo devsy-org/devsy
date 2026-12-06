@@ -2,7 +2,9 @@ package feature
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +16,7 @@ import (
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/output"
 	"github.com/devsy-org/devsy/pkg/table"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -68,19 +71,53 @@ func (cmd *OutdatedCmd) Run(ctx context.Context) error {
 		return err
 	}
 
-	if len(parsedConfig.Features) == 0 {
+	mode, err := output.ResolveMode(cmd.ResultFormat)
+	if err != nil {
+		return err
+	}
+
+	var outdated []outdatedEntry
+	if len(parsedConfig.Features) > 0 {
+		outdated = checkOutdatedFeatures(parsedConfig.Features)
+	}
+	if mode == output.ModeJSON {
+		return printOutdatedJSON(os.Stdout, outdated)
+	}
+
+	switch {
+	case len(parsedConfig.Features) == 0:
 		_, _ = fmt.Fprintln(os.Stdout, noFeaturesMessage)
-		return nil
-	}
-
-	outdated := checkOutdatedFeatures(parsedConfig.Features)
-	if len(outdated) == 0 {
+	case len(outdated) == 0:
 		_, _ = fmt.Fprintln(os.Stdout, allUpToDateMessage)
-		return nil
+	default:
+		printOutdatedTable(outdated)
 	}
-
-	printOutdatedTable(outdated)
 	return nil
+}
+
+func printOutdatedJSON(w io.Writer, outdated []outdatedEntry) error {
+	sortOutdated(outdated)
+	entries := make([]outdatedJSON, 0, len(outdated))
+	for _, entry := range outdated {
+		entries = append(entries, outdatedJSON{
+			Feature: entry.repo,
+			Current: entry.current,
+			Latest:  entry.latest,
+		})
+	}
+	return json.NewEncoder(w).Encode(entries)
+}
+
+type outdatedJSON struct {
+	Feature string `json:"feature"`
+	Current string `json:"current"`
+	Latest  string `json:"latest"`
+}
+
+func sortOutdated(outdated []outdatedEntry) {
+	sort.Slice(outdated, func(i, j int) bool {
+		return outdated[i].repo < outdated[j].repo
+	})
 }
 
 func (cmd *OutdatedCmd) loadConfig(ctx context.Context) (*devconfig.DevContainerConfig, error) {
@@ -122,9 +159,7 @@ func (cmd *OutdatedCmd) loadConfig(ctx context.Context) (*devconfig.DevContainer
 }
 
 func printOutdatedTable(outdated []outdatedEntry) {
-	sort.Slice(outdated, func(i, j int) bool {
-		return outdated[i].repo < outdated[j].repo
-	})
+	sortOutdated(outdated)
 
 	rows := make([][]string, 0, len(outdated))
 	for _, entry := range outdated {

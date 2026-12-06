@@ -49,18 +49,18 @@ import (
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/go-logr/logr"
 	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/term"
 	"k8s.io/klog/v2"
 )
 
 const (
-	logOutputJSON   = "json"
-	logOutputLogfmt = "logfmt"
-	logOutputText   = "text"
+	logFormatAuto   = "auto"
+	logFormatJSON   = "json"
+	logFormatLogfmt = "logfmt"
+	logFormatText   = "text"
+	logFormatPlain  = "plain"
 
-	flagLogOutput = "--" + names.LogOutput
 	flagLogFormat = "--" + names.LogFormat
 
 	internalCommand = "internal"
@@ -87,25 +87,42 @@ func platformEnabled() bool {
 	return config.IsPlatformEnabled()
 }
 
-// isMachineLogFormat reports whether the configured --log-output mode produces
+// isMachineLogFormat reports whether the configured --log-format mode produces
 // a structured, machine-parseable stream (json or logfmt). Callers use this to
 // suppress decorative human-readable affordances that would corrupt the stream.
 func isMachineLogFormat(format string) bool {
-	return format == logOutputJSON || format == logOutputLogfmt
+	return format == logFormatJSON || format == logFormatLogfmt
 }
 
-func logOutputFromArgs(args []string) string {
+// validLogFormats lists the --log-format values; plain is an alias for text.
+var validLogFormats = []string{
+	logFormatAuto, logFormatText, logFormatPlain, logFormatJSON, logFormatLogfmt,
+}
+
+func validateLogFormat(format string) error {
+	if format == "" || slices.Contains(validLogFormats, format) {
+		return nil
+	}
+	return fmt.Errorf(
+		"invalid log format %q, expected one of: %s",
+		format,
+		strings.Join(validLogFormats, ", "),
+	)
+}
+
+// logFormatFromArgs reads --log-format before cobra parses flags, because the
+// output mode is needed to render flag errors. The environment variable wins
+// only when the flag is absent.
+func logFormatFromArgs(args []string) string {
 	for i, arg := range args {
-		for _, name := range []string{flagLogOutput, flagLogFormat} {
-			if val, ok := strings.CutPrefix(arg, name+"="); ok {
-				return val
-			}
-			if arg == name && i+1 < len(args) {
-				return args[i+1]
-			}
+		if val, ok := strings.CutPrefix(arg, flagLogFormat+"="); ok {
+			return val
+		}
+		if arg == flagLogFormat && i+1 < len(args) {
+			return args[i+1]
 		}
 	}
-	return ""
+	return os.Getenv(config.EnvLogFormat)
 }
 
 func rootPathManager(target *cobra.Command, home string) config.PathManager {
@@ -144,14 +161,14 @@ func validateLogLevel(level string) error {
 	return nil
 }
 
-func isMachineConsumer(logOutput string, isInternal bool) bool {
+func isMachineConsumer(logFormat string, isInternal bool) bool {
 	switch {
 	case isInternal:
 		return true
 	case os.Getenv(config.EnvUI) == config.BoolTrue:
 		return true
-	case logOutput != "":
-		return isMachineLogFormat(logOutput)
+	case logFormat != "" && logFormat != logFormatAuto:
+		return isMachineLogFormat(logFormat)
 	default:
 		return !term.IsTerminal(int(os.Stderr.Fd())) //nolint:gosec // fd fits in int
 	}
@@ -244,31 +261,19 @@ func configureOutput(
 	globalFlags *flags.GlobalFlags,
 	isInternal bool,
 ) bool {
-	logOutput := logOutputFromArgs(os.Args[1:])
-	machineMode := isMachineConsumer(logOutput, isInternal)
+	logFormat := logFormatFromArgs(os.Args[1:])
+	machineMode := isMachineConsumer(logFormat, isInternal)
 	rootCmd.SilenceErrors = true
 	rootCmd.SilenceUsage = machineMode
 
-	format := logOutput
-	if format == "" {
-		if machineMode {
-			format = logOutputJSON
-		} else {
-			format = logOutputText
-		}
-	}
 	log.Init(log.Config{
-		Verbosity: globalFlags.Verbosity,
-		Quiet:     globalFlags.Quiet,
-		Debug:     globalFlags.Debug,
-		Level:     globalFlags.LogLevel,
+		Level: globalFlags.LogLevel,
 		DefaultLevel: defaultLogLevel(
 			rootPathManager(resolveTarget(rootCmd), globalFlags.DevsyHome),
 			globalFlags,
 		),
-		VerbositySet: rootCmd.PersistentFlags().Changed(names.Verbose),
-		Format:       format,
-		Redactor:     secrets.NewEnvironmentRedactor(os.Environ()),
+		Format:   resolveLogFormat(logFormat, machineMode),
+		Redactor: secrets.NewEnvironmentRedactor(os.Environ()),
 	})
 	return machineMode
 }
@@ -429,6 +434,7 @@ func buildRoot(bindEnv bool) (*cobra.Command, *flags.GlobalFlags) {
 		SilenceErrors: true,
 	}
 	rootCmd.SetVersionTemplate("{{.Version}}\n")
+	rootCmd.SetFlagErrorFunc(retiredFlagError)
 	clihelp.Install(rootCmd)
 	persistentFlags := rootCmd.PersistentFlags()
 	globalFlags := flags.DefineGlobalFlags(persistentFlags)
@@ -441,7 +447,7 @@ func buildRoot(bindEnv bool) (*cobra.Command, *flags.GlobalFlags) {
 	_ = completion.RegisterFlagCompletionFuns(rootCmd, globalFlags)
 
 	rootCmd.PersistentPreRunE = func(cobraCmd *cobra.Command, _ []string) error {
-		return rootPreRun(cobraCmd, globalFlags, persistentFlags)
+		return rootPreRun(cobraCmd, globalFlags)
 	}
 	rootCmd.PersistentPostRunE = func(_ *cobra.Command, _ []string) error {
 		if globalFlags.DevsyHome != "" {
@@ -486,9 +492,11 @@ func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags)
 func rootPreRun(
 	cobraCmd *cobra.Command,
 	globalFlags *flags.GlobalFlags,
-	persistentFlags *pflag.FlagSet,
 ) error {
 	if err := validateLogLevel(globalFlags.LogLevel); err != nil {
+		return err
+	}
+	if err := validateLogFormat(globalFlags.LogFormat); err != nil {
 		return err
 	}
 	if globalFlags.DevsyHome != "" {
@@ -501,14 +509,16 @@ func rootPreRun(
 	cobraCmd.SilenceUsage = true
 
 	log.Init(log.Config{
-		Verbosity:    globalFlags.Verbosity,
-		Quiet:        globalFlags.Quiet,
-		Debug:        globalFlags.Debug,
 		Level:        globalFlags.LogLevel,
 		DefaultLevel: defaultLogLevel(pm, globalFlags),
-		VerbositySet: persistentFlags.Changed(names.Verbose),
-		Format:       resolveLogFormat(cobraCmd, globalFlags.LogOutput),
-		Redactor:     secrets.NewEnvironmentRedactor(os.Environ()),
+		Format: resolveLogFormat(
+			globalFlags.LogFormat,
+			isMachineConsumer(
+				globalFlags.LogFormat,
+				topLevelCommand(cobraCmd) == internalCommand,
+			),
+		),
+		Redactor: secrets.NewEnvironmentRedactor(os.Environ()),
 	})
 	klog.SetLogger(logr.New(log.LogrSink()))
 
@@ -541,12 +551,18 @@ func checkPendingContextDeletion(cobraCmd *cobra.Command, pm config.PathManager)
 	return config.CheckPendingContextDeletionWithPathManager(pm)
 }
 
-func resolveLogFormat(cobraCmd *cobra.Command, logFormat string) string {
-	if logFormat != "" {
+// resolveLogFormat turns auto into json for machine consumers and text
+// otherwise. An explicit format passes through, with plain mapped to text.
+func resolveLogFormat(logFormat string, machineMode bool) string {
+	switch logFormat {
+	case "", logFormatAuto:
+		if machineMode {
+			return logFormatJSON
+		}
+		return logFormatText
+	case logFormatPlain:
+		return logFormatText
+	default:
 		return logFormat
 	}
-	if isMachineConsumer("", topLevelCommand(cobraCmd) == internalCommand) {
-		return logOutputJSON
-	}
-	return logOutputText
 }

@@ -1,6 +1,7 @@
 package feature
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -261,4 +262,25 @@ func TestNewOutdatedCmd_CreatesCommand(t *testing.T) {
 	cmd := NewOutdatedCmd(nil)
 	assert.Equal(t, "outdated", cmd.Use)
 	assert.NotEmpty(t, cmd.Short)
+}
+
+func TestPrintOutdatedJSON(t *testing.T) {
+	var out bytes.Buffer
+	err := printOutdatedJSON(&out, []outdatedEntry{
+		{repo: "b/feature", current: "1", latest: "2"},
+		{repo: "a/feature", current: value100, latest: "1.1.0"},
+	})
+	require.NoError(t, err)
+	assert.JSONEq(
+		t,
+		`[{"feature":"a/feature","current":"1.0.0","latest":"1.1.0"},`+
+			`{"feature":"b/feature","current":"1","latest":"2"}]`,
+		out.String(),
+	)
+}
+
+func TestPrintOutdatedJSON_EmptyIsArray(t *testing.T) {
+	var out bytes.Buffer
+	require.NoError(t, printOutdatedJSON(&out, nil))
+	assert.JSONEq(t, `[]`, out.String())
 }

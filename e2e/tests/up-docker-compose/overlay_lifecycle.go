@@ -40,7 +40,7 @@ func (tc *testContext) verifyMissingComposeOverride(
 	})
 	framework.ExpectNoError(os.Remove(override))
 	_, stderr, err := tc.f.ExecCommandDiagnosticCapture(ctx, []string{
-		"workspace", "ssh", workspace, "--command", "true", "--debug",
+		"workspace", "ssh", workspace, "--command", "true", flagDebug,
 	})
 	gomega.Expect(err).To(gomega.HaveOccurred())
 	gomega.Expect(hasMissingComposeProjectEvent(stderr)).To(

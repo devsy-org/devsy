@@ -49,9 +49,9 @@ func TestDependencyInspectModeAfterParseFailure(t *testing.T) {
 	}
 }
 
-func TestDependencyInspectInvalidInheritedDebug(t *testing.T) {
+func TestDependencyInspectInvalidInheritedNoStatus(t *testing.T) {
 	fixture := newInspectionFixture(t)
-	fixture.env = []string{inspectTerminal + "=1", "DEVSY_DEBUG=" + dependencySecret}
+	fixture.env = []string{inspectTerminal + "=1", "DEVSY_NO_STATUS=" + dependencySecret}
 	dependencytest.Preserve(t, fixture.root)
 	result := fixture.run(t, inspectGroup, inspectCommand, inspectJSONArg)
 	checkInspectionError(t, result, "UNKNOWN")

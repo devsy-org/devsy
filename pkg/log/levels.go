@@ -1,6 +1,10 @@
 package log
 
-import "go.uber.org/zap/zapcore"
+import (
+	"strings"
+
+	"go.uber.org/zap/zapcore"
+)
 
 const DefaultLevel = LevelWarnName
 
@@ -48,6 +52,39 @@ const (
 	LevelError = 0
 	LevelFatal = 0
 )
+
+// InfoEnabled reports whether info-level messages are currently logged.
+func InfoEnabled() bool {
+	return sugar.Load().Desugar().Core().Enabled(zapcore.InfoLevel)
+}
+
+// TraceEnabled reports whether trace-level messages are currently logged.
+func TraceEnabled() bool {
+	return sugar.Load().Desugar().Core().Enabled(zapcore.DebugLevel - 1)
+}
+
+// LogLevelFlag is the flag that sets the stderr log level.
+const LogLevelFlag = "--log-level"
+
+// ForwardFlagArgs returns the flags that make a child devsy process log at the
+// current level, or nil when the level is the default.
+func ForwardFlagArgs() []string {
+	level := LevelString()
+	if level == DefaultLevel {
+		return nil
+	}
+	return []string{LogLevelFlag, level}
+}
+
+// ForwardFlagString is ForwardFlagArgs as a shell fragment with a leading
+// space, or "" when the level is the default.
+func ForwardFlagString() string {
+	args := ForwardFlagArgs()
+	if len(args) == 0 {
+		return ""
+	}
+	return " " + strings.Join(args, " ")
+}
 
 // DebugEnabled reports whether debug-level messages are currently logged.
 func DebugEnabled() bool {
