@@ -9,4 +9,4 @@ reviews:
     - "!**/*.snap"
     - "!**/*.pb.go"
     - "!**/THIRD_PARTY_LICENSES.md"
-    - "!sites/public/**"
+    - "!sites/docs-devsy-sh/public/docs/**"
