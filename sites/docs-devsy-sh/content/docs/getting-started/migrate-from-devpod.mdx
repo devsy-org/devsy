@@ -7,7 +7,7 @@ This page is for users of [loft-sh/devpod](https://github.com/loft-sh/devpod) or
 
 ## What carries over
 
-Your `devcontainer.json`, Dockerfiles, Compose files, features and lifecycle scripts stay as they are. Run `devsy workspace up .` in the project and Devsy reads the same configuration.
+Your `devcontainer.json`, Dockerfiles, Compose files, features and lifecycle scripts stay as they are. Run `devsy workspace up .` in the project and Devsy reads the same configuration. With several `.devcontainer/` configurations and no root `devcontainer.json`, pick the profile: `devsy workspace up . --devcontainer 'id:<name>'`.
 
 ## What does not carry over
 
