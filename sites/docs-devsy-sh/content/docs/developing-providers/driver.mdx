@@ -130,7 +130,7 @@ Options:
 - **workspaceHostPermissions**: `mirror` (default) copies guest permission changes on the workspace mount to the host. `private` keeps them in microsandbox metadata.
 - **workspaceStatVirtualization**: `strict` (default) requires host metadata support. `relaxed` tolerates filesystems without it. `off` exposes literal host ownership and modes, and cannot be combined with `mirror`.
 
-Changing the workspace permission policy or the developer identity requires `devsy up --recreate`. Recreating discards the VM root disk, so back up VM-local data first. The host workspace and named volumes persist.
+Changing the workspace permission policy or the developer identity requires `devsy workspace up --recreate`. Recreating discards the VM root disk, so back up VM-local data first. The host workspace and named volumes persist.
 
 ```yaml
 agent:

@@ -16,7 +16,8 @@ func TestBuildRunArgs(t *testing.T) {
 	d := &appleDriver{IDLabels: []string{"dev.containers.id"}}
 	init := true
 	params := &driver.RunImageDevContainerParams{
-		WorkspaceID: "ws",
+		WorkspaceID:          "ws",
+		DefaultContainerName: "devsy-ws",
 		ParsedConfig: &config.DevContainerConfig{
 			AppPort: types.StrIntArray{"8080"},
 		},
@@ -42,6 +43,7 @@ func TestBuildRunArgs(t *testing.T) {
 		"--init",
 		"--cap-add SYS_PTRACE",
 		"--entrypoint /bin/sh",
+		"--name=devsy-ws",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("args missing %q\n got: %s", want, joined)
@@ -59,6 +61,17 @@ func TestBuildRunArgs(t *testing.T) {
 			t.Errorf("args contains unsupported flag %q: %s", forbidden, joined)
 		}
 	}
+}
+
+func TestBuildRunArgsExplicitContainerName(t *testing.T) {
+	args := (&appleDriver{}).buildRunArgs(&driver.RunImageDevContainerParams{
+		DefaultContainerName: "devsy-ws",
+		ParsedConfig:         &config.DevContainerConfig{RunArgs: []string{"--name", "mine"}},
+		Options:              &driver.RunOptions{Image: testImageRef},
+	})
+	require.NotContains(t, args, "--name=devsy-ws")
+	require.Contains(t, args, "--name")
+	require.Contains(t, args, "mine")
 }
 
 func TestBuildRunArgsRosetta(t *testing.T) {
