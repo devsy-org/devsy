@@ -33,20 +33,13 @@ func (s *Store) Append(records []Record) (AppendResult, error) {
 		return AppendResult{}, err
 	}
 
-	var (
-		res     AppendResult
-		applied []Record
-	)
-	lockErr := withLock(filepath.Join(s.root, "store-append.lock"), func() error {
+	var res AppendResult
+	lockErr := s.withStoreLock(true, func() error {
 		appendErr := withLock(filepath.Join(dir, appendLock), func() error {
 			var err error
-			res, applied, err = s.appendLocked(dir, records)
+			res, _, err = s.appendLocked(dir, records)
 			return err
 		})
-		// Apply records already persisted even if a later record failed.
-		if applyErr := s.applyToManifest(records[0].RunID, applied); appendErr == nil {
-			appendErr = applyErr
-		}
 		return appendErr
 	})
 
@@ -96,12 +89,24 @@ func (s *Store) appendLocked(dir string, records []Record) (AppendResult, []Reco
 		return AppendResult{}, nil, err
 	}
 	runDir := filepath.Dir(filepath.Dir(dir))
+	m, err := s.readManifest(runDir)
+	if err != nil {
+		return AppendResult{}, nil, err
+	}
+	manifestData, err := os.ReadFile(filepath.Join(runDir, manifestName))
+	if err != nil {
+		return AppendResult{}, nil, err
+	}
 	w := &batchWriter{
-		dir:         dir,
-		t:           t,
-		runBytes:    dirBytes(runDir),
-		storeBytes:  dirBytes(filepath.Join(s.root, runsDirName)),
-		maxRunBytes: s.maxRunBytes,
+		dir:          dir,
+		manifest:     m,
+		manifestSize: int64(len(manifestData)),
+		t:            t,
+		runBytes:     s.usage.Runs[filepath.Base(runDir)],
+		storeBytes:   s.usage.Total,
+		store:        s,
+		runID:        filepath.Base(runDir),
+		maxRunBytes:  s.maxRunBytes,
 	}
 	defer w.close()
 
@@ -139,12 +144,18 @@ func (s *Store) appendLocked(dir string, records []Record) (AppendResult, []Reco
 
 // batchWriter appends encoded lines to the producer's current segment.
 type batchWriter struct {
-	dir         string
-	t           tail
-	runBytes    int64
-	storeBytes  int64
-	maxRunBytes int64
-	f           *os.File
+	dir          string
+	store        *Store
+	runID        string
+	manifest     *RunManifest
+	manifestSize int64
+	pending      *RunManifest
+	pendingSize  int64
+	t            tail
+	runBytes     int64
+	storeBytes   int64
+	maxRunBytes  int64
+	f            *os.File
 }
 
 func (w *batchWriter) write(rec Record) (Record, error) {
@@ -162,6 +173,16 @@ func (w *batchWriter) write(rec Record) (Record, error) {
 	w.t.lastSeq = stored.Sequence
 	w.runBytes += int64(len(line))
 	w.storeBytes += int64(len(line))
+	w.store.usage.add(w.runID, int64(len(line)))
+	if w.pending != nil {
+		old := w.manifestSize
+		if err := w.store.writeManifest(filepath.Dir(filepath.Dir(w.dir)), w.pending); err != nil {
+			return Record{}, err
+		}
+		w.manifest, w.manifestSize = w.pending, w.pendingSize
+		w.runBytes += w.manifestSize - old
+		w.storeBytes += w.manifestSize - old
+	}
 
 	return stored, nil
 }
@@ -169,6 +190,7 @@ func (w *batchWriter) write(rec Record) (Record, error) {
 // encode returns the stored line. Output that would push the run past its
 // budget keeps its sequence and byte count but loses its text.
 func (w *batchWriter) encode(rec Record) ([]byte, Record, error) {
+	w.pending = nil
 	if rec.Kind == KindOutput && rec.Bytes == 0 {
 		rec.Bytes = len(rec.Text)
 	}
@@ -191,15 +213,24 @@ func (w *batchWriter) encode(rec Record) ([]byte, Record, error) {
 }
 
 func (w *batchWriter) fitOutput(line []byte, rec Record) ([]byte, Record, error) {
-	if w.runBytes+int64(len(line)) > w.maxRunBytes-metadataReserve ||
-		w.storeBytes+int64(len(line)) > MaxStoreBytes-metadataReserve {
+	growth, err := w.manifestGrowth(rec)
+	if err != nil {
+		return nil, Record{}, err
+	}
+	w.reclaim(int64(len(line)) + growth + metadataReserve)
+	if w.runBytes+int64(len(line))+growth > w.maxRunBytes-metadataReserve ||
+		w.storeBytes+int64(len(line))+growth > MaxStoreBytes-metadataReserve {
 		rec.Text, rec.Elided = "", true
 		var err error
 		if line, err = marshalLine(rec); err != nil {
 			return nil, Record{}, err
 		}
-		if w.runBytes+int64(len(line)) > w.maxRunBytes-finalStateReserve ||
-			w.storeBytes+int64(len(line)) > MaxStoreBytes-finalStateReserve {
+		growth, err = w.manifestGrowth(rec)
+		if err != nil {
+			return nil, Record{}, err
+		}
+		if w.runBytes+int64(len(line))+growth > w.maxRunBytes-finalStateReserve ||
+			w.storeBytes+int64(len(line))+growth > MaxStoreBytes-finalStateReserve {
 			return nil, Record{}, ErrCapacity
 		}
 	}
@@ -208,12 +239,58 @@ func (w *batchWriter) fitOutput(line []byte, rec Record) ([]byte, Record, error)
 }
 
 func (w *batchWriter) checkCapacity(line []byte, rec Record) ([]byte, Record, error) {
-	if w.runBytes+int64(len(line)) > w.maxRunBytes ||
-		w.storeBytes+int64(len(line)) > MaxStoreBytes {
+	growth, err := w.manifestGrowth(rec)
+	if err != nil {
+		return nil, Record{}, err
+	}
+	w.reclaim(int64(len(line)) + growth)
+	if w.runBytes+int64(len(line))+growth > w.maxRunBytes ||
+		w.storeBytes+int64(len(line))+growth > MaxStoreBytes {
 		return nil, Record{}, ErrCapacity
 	}
 
 	return line, rec, nil
+}
+
+func (w *batchWriter) manifestGrowth(rec Record) (int64, error) {
+	w.pending = nil
+	if rec.Kind != KindProducer && rec.Kind != KindCapture && !rec.Elided {
+		return 0, nil
+	}
+	data, err := json.Marshal(w.manifest)
+	if err != nil {
+		return 0, err
+	}
+	var next RunManifest
+	if err = json.Unmarshal(data, &next); err != nil {
+		return 0, err
+	}
+	next.apply(&rec)
+	next.refreshCapture()
+	next.UpdatedAt = w.store.now().UTC()
+	data, err = json.Marshal(&next)
+	if err != nil {
+		return 0, err
+	}
+	w.pending, w.pendingSize = &next, int64(len(data))
+	return w.pendingSize - w.manifestSize, nil
+}
+
+func (w *batchWriter) reclaim(required int64) {
+	if w.storeBytes+required <= MaxStoreBytes {
+		return
+	}
+	runs := w.store.loadRuns()
+	for i := len(runs) - 1; i >= 0 && w.storeBytes+required > MaxStoreBytes; i-- {
+		r := runs[i]
+		if r.manifest.RunID == w.runID || r.manifest.Active() {
+			continue
+		}
+		r.bytes = w.store.usage.Runs[r.manifest.RunID]
+		if w.store.remove(r) {
+			w.storeBytes -= r.bytes
+		}
+	}
 }
 
 func marshalLine(rec Record) ([]byte, error) {
@@ -260,28 +337,6 @@ func (w *batchWriter) close() {
 		_ = w.f.Close()
 		w.f = nil
 	}
-}
-
-// applyToManifest mirrors producer transitions and capture conditions into the
-// run manifest so each store can decide completion.
-func (s *Store) applyToManifest(runID string, applied []Record) error {
-	relevant := false
-	for i := range applied {
-		if applied[i].Kind == KindProducer || applied[i].Kind == KindCapture || applied[i].Elided {
-			relevant = true
-		}
-	}
-	if !relevant {
-		return nil
-	}
-
-	return s.update(runID, func(m *RunManifest) error {
-		for i := range applied {
-			m.apply(&applied[i])
-		}
-
-		return nil
-	})
 }
 
 func (m *RunManifest) apply(rec *Record) {

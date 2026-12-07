@@ -155,7 +155,11 @@ func (s *Store) loadTail(dir string) (tail, error) {
 		return cached, nil
 	}
 
-	return rescanTail(path, last)
+	t, err := rescanTail(path, last)
+	if err == nil && s.usage != nil && t.size != info.Size() {
+		s.usage.add(filepath.Base(filepath.Dir(filepath.Dir(dir))), t.size-info.Size())
+	}
+	return t, err
 }
 
 func (s *Store) cachedTail(dir, name string, size int64) (tail, bool) {

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -459,4 +460,76 @@ func TestAppendElidesOutputNearStoreCapacity(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, res.Duplicates)
 	assert.LessOrEqual(t, dirBytes(filepath.Join(s.root, runsDirName)), int64(MaxStoreBytes))
+}
+
+func TestAppendCountsManifestGrowthAtRunLimit(t *testing.T) {
+	s, _ := newTestStore(t)
+	runID := newRun(t, s, uidA)
+	pid := newProducer(t, s, runID)
+	rec := newSeq(runID, pid).rec(Record{
+		Kind: KindProducer, ChildProducerID: NewID(), ProducerState: ProducerReserved,
+		Location: LocationContainer,
+	})
+	line, err := marshalLine(rec)
+	require.NoError(t, err)
+	runDir, err := s.runDir(runID)
+	require.NoError(t, err)
+	s.maxRunBytes = dirBytes(runDir) + int64(len(line))
+
+	_, err = s.Append([]Record{rec})
+	require.ErrorIs(t, err, ErrCapacity)
+	assert.LessOrEqual(t, dirBytes(runDir), s.maxRunBytes)
+}
+
+func TestAppendReclaimsCompletedBeforeEliding(t *testing.T) {
+	s, _ := newTestStore(t)
+	old := newRun(t, s, "old")
+	finishRun(t, s, old)
+	runID := newRun(t, s, uidA)
+	pid := newProducer(t, s, runID)
+	require.NoError(t, s.withStoreLock(false, func() error {
+		n := int64(MaxStoreBytes) - s.usage.Total - metadataReserve
+		f, err := os.Create(filepath.Join(s.root, runsDirName, old, "padding"))
+		if err != nil {
+			return err
+		}
+		err = f.Truncate(n)
+		closeErr := f.Close()
+		if err != nil {
+			return err
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		s.usage.add(old, n)
+		return nil
+	}))
+	rec := newSeq(runID, pid).output(NewID(), StreamStdout, "keep this output")
+	res, err := s.Append([]Record{rec})
+	require.NoError(t, err)
+	require.Zero(t, res.Elided)
+	require.Equal(t, rec.Text, texts(readAll(t, s, ReadRequest{RunID: runID})))
+	_, err = s.Manifest(old)
+	require.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestUsageTracksManifestAndPruneAcrossStores(t *testing.T) {
+	s, clock := newTestStore(t)
+	runID := newRun(t, s, uidA)
+	finishRun(t, s, runID)
+	other, err := Open(Options{Root: s.root, Now: s.now})
+	require.NoError(t, err)
+	require.NoError(t, other.AddCondition(runID, ConditionCapacity))
+	require.NoError(t, s.withStoreLock(false, func() error {
+		assert.Equal(t, dirBytes(filepath.Join(s.root, runsDirName)), s.usage.Total)
+		assert.Equal(t, dirBytes(filepath.Join(s.root, runsDirName, runID)), s.usage.Runs[runID])
+		return nil
+	}))
+	clock.Advance(RetentionAge + time.Hour)
+	require.NoError(t, other.Prune())
+	require.NoError(t, s.withStoreLock(false, func() error {
+		assert.Equal(t, dirBytes(filepath.Join(s.root, runsDirName)), s.usage.Total)
+		assert.NotContains(t, s.usage.Runs, runID)
+		return nil
+	}))
 }
