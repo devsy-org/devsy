@@ -26,6 +26,14 @@ Local external providers keep their configured runtime options when you use `dev
 <td><a href="https://www.devsy.sh/docs/what-is-devsy">https://www.devsy.sh/docs/what-is-devsy</a></td>
 </tr>
 <tr>
+<td><b>DevPod migration</b></td>
+<td><a href="https://www.devsy.sh/docs/getting-started/migrate-from-devpod">https://www.devsy.sh/docs/getting-started/migrate-from-devpod</a></td>
+</tr>
+<tr>
+<td><b>Provider compatibility</b></td>
+<td><a href="https://www.devsy.sh/docs/managing-providers/provider-compatibility">https://www.devsy.sh/docs/managing-providers/provider-compatibility</a></td>
+</tr>
+<tr>
 <td><b>Repository</b></td>
 <td><a href="https://github.com/devsy-org/devsy">https://github.com/devsy-org/devsy</a></td>
 </tr>
