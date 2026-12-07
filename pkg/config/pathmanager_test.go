@@ -120,3 +120,16 @@ func TestNewPathManagerReturnsNewInstance(t *testing.T) {
 		t.Error("NewPathManager returned the same instance twice")
 	}
 }
+
+func TestGatewayDirIsUnderDataDirNotRuntimeDir(t *testing.T) {
+	home := t.TempDir()
+	pm := NewReadOnlyPathManagerForHome(home)
+
+	got, err := pm.GatewayDir()
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(home, "gateway"), got)
+
+	runtimeDir, err := pm.RuntimeDir()
+	require.NoError(t, err)
+	require.NotContains(t, got, runtimeDir+string(filepath.Separator)+"gateway")
+}
