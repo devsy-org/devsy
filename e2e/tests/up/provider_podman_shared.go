@@ -383,7 +383,7 @@ func (e *podmanSuiteEnv) registerFeaturesSpecs() {
 				ctx,
 				e.f,
 				workspaceSource{"tests/up/testdata/docker-mounts", e.initialDir},
-				"--debug",
+				debugFlag,
 			)
 			framework.ExpectNoError(err)
 

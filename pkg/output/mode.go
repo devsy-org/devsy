@@ -10,6 +10,8 @@ import (
 const (
 	ModeJSON  = "json"
 	ModePlain = "plain"
+	// ModeText is the --result-format spelling of ModePlain; both resolve to ModePlain.
+	ModeText = "text"
 )
 
 func ResolveMode(flagValue string) (string, error) {
@@ -23,7 +25,7 @@ func ResolveMode(flagValue string) (string, error) {
 	switch flagValue {
 	case ModeJSON:
 		return ModeJSON, nil
-	case ModePlain:
+	case ModePlain, ModeText:
 		return ModePlain, nil
 	case "auto":
 		if !terminal.IsTerminalOut {
@@ -32,7 +34,7 @@ func ResolveMode(flagValue string) (string, error) {
 		return ModePlain, nil
 	default:
 		return "", fmt.Errorf(
-			"unexpected output format, choose json, plain, or auto. Got %q",
+			"unexpected output format, choose json, text, plain, or auto. Got %q",
 			flagValue,
 		)
 	}

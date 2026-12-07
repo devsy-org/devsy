@@ -70,9 +70,7 @@ func TestHostTunnelExecutesLiteralAgentPath(t *testing.T) {
 				tunnel.runHostTunnel(ctx, strings.NewReader("host-input\n"), &stdout, time.Second),
 			)
 			args := []string{path, "internal", "ssh-server", hostTunnelStdioFlag}
-			if log.DebugEnabled() {
-				args = append(args, "--debug")
-			}
+			args = append(args, log.ForwardFlagArgs()...)
 			require.Equal(t, strings.Join(args, "\x00")+"\x00host-input\n", stdout.String())
 		})
 	}
@@ -126,9 +124,7 @@ func TestContainerTunnelPreservesLiteralHostArguments(t *testing.T) {
 					return nil
 				}, nil)
 				args = append(args, mode, "--workspace-info", workspace.info)
-				if log.DebugEnabled() {
-					args = append(args, "--debug")
-				}
+				args = append(args, log.ForwardFlagArgs()...)
 			}
 			require.NotErrorIs(t, ctx.Err(), context.DeadlineExceeded)
 			got, err := root.ReadFile("arguments")

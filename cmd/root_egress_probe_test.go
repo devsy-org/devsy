@@ -20,7 +20,7 @@ func (s *EgressProbeCLISuite) TestUsageExitCodeAndOutput() {
 }
 
 func (s *EgressProbeCLISuite) TestInheritedFlagRejected() {
-	s.assertProbeUsage("10.0.0.1:3128", names.Flag(names.Debug))
+	s.assertProbeUsage("10.0.0.1:3128", names.FlagValue(names.LogLevel, "debug"))
 }
 
 func (s *EgressProbeCLISuite) assertProbeUsage(proxy string, args ...string) {

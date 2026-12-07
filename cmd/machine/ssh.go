@@ -166,9 +166,7 @@ func (cmd *SSHCmd) injectExec(
 			"%s internal ssh-server --stdio",
 			shellescape.Quote(machineClient.AgentPath()),
 		)
-		if cmd.Debug {
-			_, _ = c.WriteString(" --debug")
-		}
+		_, _ = c.WriteString(log.ForwardFlagString())
 		command := c.String()
 		return devagent.InjectAgent(ctx, &devagent.InjectOptions{
 			Exec: func(ctx context.Context, command string, stdin io.Reader, stdout io.Writer, stderr io.Writer) error {

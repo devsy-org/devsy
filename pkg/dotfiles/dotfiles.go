@@ -62,9 +62,9 @@ func Setup(p SetupParams) error {
 	if err != nil {
 		return err
 	}
-	if log.DebugEnabled() {
-		dotCmd.Args = append(dotCmd.Args, names.Flag(names.Debug))
-	}
+	dotCmd.Args = append(dotCmd.Args, log.ForwardFlagArgs()...)
+	// Piped stderr is logged as text; the child defaults to JSON when piped.
+	dotCmd.Args = append(dotCmd.Args, names.FlagValue(names.LogFormat, "text"))
 
 	log.Debugf("Running dotfiles setup command: %v", dotCmd.Args)
 
@@ -85,7 +85,7 @@ func Setup(p SetupParams) error {
 
 func buildDotCmdAgentArguments(
 	dotfilesRepo, dotfilesScript string,
-	strictHostKey, debug bool,
+	strictHostKey bool,
 ) []string {
 	agentArguments := []string{
 		cmdInternal,
@@ -100,9 +100,7 @@ func buildDotCmdAgentArguments(
 		agentArguments = append(agentArguments, names.Flag(names.StrictHostKeyChecking))
 	}
 
-	if debug {
-		agentArguments = append(agentArguments, names.Flag(names.Debug))
-	}
+	agentArguments = append(agentArguments, log.ForwardFlagArgs()...)
 
 	if dotfilesScript != "" {
 		agentArguments = append(
@@ -157,9 +155,8 @@ func buildDotCmd(p buildDotCmdParams) (*exec.Cmd, error) {
 	strictHostKey := p.devsyConfig.ContextOption(
 		config.ContextOptionSSHStrictHostKeyChecking,
 	) == config.BoolTrue
-	debug := log.DebugEnabled()
 	agentArguments := buildDotCmdAgentArguments(
-		p.dotfilesRepo, p.dotfilesScript, strictHostKey, debug,
+		p.dotfilesRepo, p.dotfilesScript, strictHostKey,
 	)
 
 	if p.dotfilesScript != "" {
@@ -172,7 +169,6 @@ func buildDotCmd(p buildDotCmdParams) (*exec.Cmd, error) {
 		names.Flag(names.Context),
 		p.client.Context(),
 		p.client.Workspace(),
-		names.FlagValue(names.LogOutput, "raw"),
 		names.Flag(names.Command),
 		config.ContainerDevsyHelperLocation+" "+strings.Join(agentArguments, " "),
 	)

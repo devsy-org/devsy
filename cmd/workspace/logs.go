@@ -68,9 +68,7 @@ func (cmd *LogsCmd) Run(ctx context.Context, args []string) error {
 	}
 
 	sshServerCmd := shellescape.Quote(client.AgentPath()) + " internal ssh-server --stdio"
-	if log.DebugEnabled() {
-		sshServerCmd += " --debug"
-	}
+	sshServerCmd += log.ForwardFlagString()
 
 	timeout := config.ParseTimeOption(devsyConfig, config.ContextOptionAgentInjectTimeout)
 
@@ -212,9 +210,7 @@ func runLogsSession(stdout, stdin *os.File, client clientpkg.WorkspaceClient) er
 		shellescape.Quote(client.Context()),
 		shellescape.Quote(client.Workspace()),
 	)
-	if log.DebugEnabled() {
-		agentCommand += " --debug"
-	}
+	agentCommand += log.ForwardFlagString()
 
 	session.Stdout = os.Stdout
 	session.Stderr = os.Stderr

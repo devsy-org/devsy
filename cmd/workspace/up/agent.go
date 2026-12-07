@@ -153,7 +153,7 @@ func (cmd *UpCmd) runProxyUpCommand(
 
 	err := client.Up(ctx, client2.UpOptions{
 		CLIOptions: baseOptions,
-		Debug:      cmd.Debug,
+		Debug:      log.DebugEnabled(),
 		Stdin:      stdin,
 		Stdout:     stdout,
 	})
@@ -172,7 +172,7 @@ func (cmd *UpCmd) devsyUpDaemon(
 
 	return client.Up(ctx, client2.UpOptions{
 		CLIOptions: baseOptions,
-		Debug:      cmd.Debug,
+		Debug:      log.DebugEnabled(),
 		Reporter:   cmd.reporter(),
 	})
 }
@@ -247,14 +247,11 @@ func (cmd *UpCmd) devsyUpMachineSSH(
 	}
 
 	sshTunnelCmd := shellescape.Quote(client.AgentPath()) + " internal ssh-server --stdio"
-	if log.DebugEnabled() {
-		sshTunnelCmd += " --debug" //nolint:goconst
-	}
+	sshTunnelCmd += log.ForwardFlagString()
 
 	agentCommand := workspaceAgentCommand(
 		client.AgentPath(),
 		workspaceInfo,
-		log.DebugEnabled(),
 		cmd.LifecycleTerminal != nil,
 	)
 
@@ -306,15 +303,13 @@ func (cmd *UpCmd) newLifecycleTerminalOwner() (*interactivePostStart, tunnelserv
 	return owner, tunnelserver.WithLifecycleTerminalOwner(owner, *request)
 }
 
-func workspaceAgentCommand(agentPath, workspaceInfo string, debug, lifecycleTerminal bool) string {
+func workspaceAgentCommand(agentPath, workspaceInfo string, lifecycleTerminal bool) string {
 	command := fmt.Sprintf(
 		"%s internal agent workspace up --workspace-info %s",
 		shellescape.Quote(agentPath),
 		shellescape.Quote(workspaceInfo),
 	)
-	if debug {
-		command += " --debug"
-	}
+	command += log.ForwardFlagString()
 	if lifecycleTerminal {
 		command += " " + shellescape.Quote("--lifecycle-terminal-protocol=1")
 	}

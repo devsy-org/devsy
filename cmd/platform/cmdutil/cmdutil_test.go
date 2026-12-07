@@ -11,6 +11,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/pkg/log"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/suite"
@@ -107,6 +108,37 @@ func (s *hostFlagSuite) TestHostRunEResolvesHostAtRunTime() {
 	s.Equal("late-host", gotHost)
 	s.Same(devsyConfig, ranConfig)
 	s.Same(pCfg, ranProvider)
+}
+
+func (s *hostFlagSuite) TestHostRunEAppliesParsedLogLevel() {
+	orig := findPlatformProviderFn
+	s.T().Cleanup(func() { findPlatformProviderFn = orig })
+	findPlatformProviderFn = func(
+		context.Context,
+		string, string, string,
+	) (*config.Config, *providerpkg.ProviderConfig, error) {
+		return &config.Config{}, &providerpkg.ProviderConfig{Name: "p"}, nil
+	}
+	log.Init(log.Config{Level: log.LevelWarnName})
+	s.Require().False(log.DebugEnabled())
+
+	gf := &platformflags.GlobalFlags{
+		GlobalFlags: &rootflags.GlobalFlags{LogLevel: log.LevelDebugName},
+	}
+	var host string
+	var debugInRun bool
+	run := func(context.Context, *config.Config, *providerpkg.ProviderConfig) error {
+		debugInRun = log.DebugEnabled()
+		return nil
+	}
+	c := &cobra.Command{Use: testCmdName, RunE: HostRunE(gf, &host, run)}
+	c.SetOut(io.Discard)
+	c.SetErr(io.Discard)
+	AddHostFlag(c, &host)
+	c.SetArgs([]string{"--" + names.Host, "h"})
+
+	s.Require().NoError(c.Execute())
+	s.True(debugInRun, "the parsed --log-level must be applied before run reads the level")
 }
 
 func (s *hostFlagSuite) TestHostRunEPropagatesResolveErrorWithoutRunning() {

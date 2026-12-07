@@ -556,13 +556,7 @@ func (r *runner) addPrebuildFlag(args *[]string) {
 }
 
 func (r *runner) addDebugFlag(args *[]string) {
-	if r.isDebugMode() {
-		*args = append(*args, names.Flag(names.Debug))
-	}
-}
-
-func (r *runner) isDebugMode() bool {
-	return log.DebugEnabled()
+	*args = append(*args, log.ForwardFlagArgs()...)
 }
 
 // setupSecrets are the secret env vars and mount paths passed to lifecycle commands.
@@ -693,9 +687,7 @@ func (r *runner) buildSSHTunnelArgv() []string {
 			r.workspaceConfig.CLIOptions.SSHAuthSockID,
 		)
 	}
-	if r.isDebugMode() {
-		args = append(args, names.Flag(names.Debug))
-	}
+	args = append(args, log.ForwardFlagArgs()...)
 	return withOptOutArgv(args)
 }
 

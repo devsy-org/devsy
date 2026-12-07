@@ -18,12 +18,9 @@ type GlobalFlags struct {
 	UID       string
 	Owner     platform.OwnerFilter
 
-	LogOutput    string
 	LogLevel     string
+	LogFormat    string
 	ResultFormat string
-	Verbosity    int
-	Quiet        bool
-	Debug        bool
 	NoStatus     bool
 }
 
@@ -39,7 +36,6 @@ func DefineGlobalFlags(flags *flag.FlagSet) *GlobalFlags {
 
 	registerCoreFlags(flags, globalFlags)
 	registerOutputFlags(flags, globalFlags)
-	registerVerbosityFlags(flags, globalFlags)
 	registerHiddenFlags(flags, globalFlags)
 	return globalFlags
 }
@@ -55,7 +51,7 @@ func registerCoreFlags(flags *flag.FlagSet, globalFlags *GlobalFlags) {
 		&globalFlags.LogLevel,
 		names.LogLevel,
 		"",
-		"The log level override. Can be error, warn, info, debug, or trace",
+		"The log level written to stderr. Can be error, warn, info, debug, or trace (default warn)",
 	)
 	flags.StringVar(&globalFlags.Context, names.Context, "", "The context to use")
 	flags.StringVar(
@@ -75,37 +71,15 @@ func registerOutputFlags(flags *flag.FlagSet, globalFlags *GlobalFlags) {
 		&globalFlags.ResultFormat,
 		names.ResultFormat,
 		"auto",
-		"The result output format. Can be json, plain, or auto (auto picks plain on a TTY and json when piped)",
+		"The result format written to stdout. Can be auto, text, plain, or json "+
+			"(auto picks text on a TTY and json when piped)",
 	)
 	flags.StringVar(
-		&globalFlags.LogOutput,
-		names.LogOutput,
-		"text",
-		"The log format to use. Can be text, json, or logfmt",
-	)
-	flags.StringVar(&globalFlags.LogOutput, names.LogFormat, "text", "Alias for --log-output")
-	_ = flags.MarkHidden(names.LogFormat)
-}
-
-func registerVerbosityFlags(flags *flag.FlagSet, globalFlags *GlobalFlags) {
-	flags.CountVarP(
-		&globalFlags.Verbosity,
-		names.Verbose,
-		"v",
-		"Increase log verbosity (-v=info, -vv=debug, -vvv=trace)",
-	)
-	flags.BoolVarP(
-		&globalFlags.Quiet,
-		names.Quiet,
-		"q",
-		false,
-		"Suppress all log output except errors",
-	)
-	flags.BoolVar(
-		&globalFlags.Debug,
-		names.Debug,
-		false,
-		"Enable debug logging (equivalent to -vv)",
+		&globalFlags.LogFormat,
+		names.LogFormat,
+		"auto",
+		"The log format written to stderr. Can be auto, text, plain, json, or logfmt "+
+			"(auto picks text on a TTY and json when piped)",
 	)
 }
 
@@ -123,7 +97,15 @@ func registerHiddenFlags(flags *flag.FlagSet, globalFlags *GlobalFlags) {
 	_ = flags.MarkHidden(names.AgentDir)
 }
 
-var globalEnvFlags = [...]string{names.Home, names.Context, names.Provider, names.Debug}
+var globalEnvFlags = [...]string{
+	names.Home,
+	names.Context,
+	names.Provider,
+	names.LogLevel,
+	names.LogFormat,
+	names.ResultFormat,
+	names.NoStatus,
+}
 
 func BindGlobalEnv(flags *flag.FlagSet) {
 	for _, name := range globalEnvFlags {

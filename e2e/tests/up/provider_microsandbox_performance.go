@@ -38,7 +38,9 @@ const (
 	performanceUpReused = "reused"
 )
 
-var startupEvent = regexp.MustCompile(`External runtime ([^ ]+) startup completed in ([^\s]+)`)
+var startupEvent = regexp.MustCompile(
+	`External runtime ([^ ]+) startup completed in ((?:[0-9.]+[a-zµ]+)+)`,
+)
 
 type microsandboxPerformanceCapture struct {
 	active        bool
