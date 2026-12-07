@@ -573,26 +573,18 @@ func setupSSHArgvRunner(d driver.Driver) *runner {
 
 func TestBuildSSHTunnelArgvPreservesLiteralArguments(t *testing.T) {
 	setHostOptOut(t, "", "")
-	for _, debug := range []bool{false, true} {
-		level := zapcore.InfoLevel
-		if debug {
-			level = zapcore.DebugLevel
-		}
+	for _, level := range []zapcore.Level{zapcore.InfoLevel, zapcore.DebugLevel} {
 		log.InitTestObserved(t, level)
 		r := setupSSHArgvRunner(&mockDriver{})
 		want := []string{
 			r.agentContainerPath(), "internal", "ssh-server", "--stdio",
 			"--reuse-ssh-auth-sock", r.workspaceConfig.CLIOptions.SSHAuthSockID,
 		}
-		if debug {
-			want = append(want, "--log-level=debug")
-		}
+		want = append(want, log.ForwardFlagArgs()...)
 		assert.Equal(t, want, r.buildSSHTunnelArgv())
 		r.workspaceConfig.Workspace.IDE.Name = none
 		want = []string{r.agentContainerPath(), "internal", "ssh-server", "--stdio"}
-		if debug {
-			want = append(want, "--log-level=debug")
-		}
+		want = append(want, log.ForwardFlagArgs()...)
 		assert.Equal(t, want, r.buildSSHTunnelArgv())
 	}
 }

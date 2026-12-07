@@ -6,13 +6,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/devsy-org/devsy/pkg/log"
 )
 
 func TestSSHServerCommand_EscapesAgentPath(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "pwned")
 	malicious := "/tmp/devsy'; touch " + marker + "; echo 'still-quoted"
 
-	command := sshServerCommand(malicious, false)
+	command := sshServerCommand(malicious)
 
 	// The built command names a nonexistent binary, so it's expected to
 	// fail; only the absence of the marker file matters here.
@@ -26,18 +28,11 @@ func TestSSHServerCommand_EscapesAgentPath(t *testing.T) {
 	}
 }
 
-func TestSSHServerCommand_AppendsDebugFlag(t *testing.T) {
-	command := sshServerCommand("/usr/local/bin/devsy", true)
+func TestSSHServerCommand_ForwardsLogLevel(t *testing.T) {
+	command := sshServerCommand("/usr/local/bin/devsy")
 
-	if !strings.HasSuffix(command, "--log-level=debug") {
-		t.Fatalf("expected trailing --log-level=debug flag, got: %s", command)
-	}
-}
-
-func TestSSHServerCommand_OmitsDebugFlagWhenDisabled(t *testing.T) {
-	command := sshServerCommand("/usr/local/bin/devsy", false)
-
-	if strings.Contains(command, "--log-level=debug") {
-		t.Fatalf("did not expect --log-level=debug flag, got: %s", command)
+	want := strings.TrimPrefix(log.ForwardFlagString(), " ")
+	if !strings.HasSuffix(command, want) {
+		t.Fatalf("expected trailing %q, got: %s", want, command)
 	}
 }

@@ -252,7 +252,6 @@ func (cmd *UpCmd) devsyUpMachineSSH(
 	agentCommand := workspaceAgentCommand(
 		client.AgentPath(),
 		workspaceInfo,
-		log.DebugEnabled(),
 		cmd.LifecycleTerminal != nil,
 	)
 
@@ -304,15 +303,13 @@ func (cmd *UpCmd) newLifecycleTerminalOwner() (*interactivePostStart, tunnelserv
 	return owner, tunnelserver.WithLifecycleTerminalOwner(owner, *request)
 }
 
-func workspaceAgentCommand(agentPath, workspaceInfo string, debug, lifecycleTerminal bool) string {
+func workspaceAgentCommand(agentPath, workspaceInfo string, lifecycleTerminal bool) string {
 	command := fmt.Sprintf(
 		"%s internal agent workspace up --workspace-info %s",
 		shellescape.Quote(agentPath),
 		shellescape.Quote(workspaceInfo),
 	)
-	if debug {
-		command += " --log-level=debug"
-	}
+	command += log.ForwardFlagString()
 	if lifecycleTerminal {
 		command += " " + shellescape.Quote("--lifecycle-terminal-protocol=1")
 	}

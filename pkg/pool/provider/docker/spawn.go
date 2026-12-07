@@ -83,7 +83,7 @@ func (p *Provider) prepare(ctx context.Context, spec provider.Spec) error {
 	if err := p.refuseExisting(ctx, spec); err != nil {
 		return err
 	}
-	return p.ensureImage(ctx, spec.Image)
+	return p.ensureImage(ctx, spec.Image, spec.LocalImagesOnly)
 }
 
 func (p *Provider) refuseExisting(ctx context.Context, spec provider.Spec) error {
@@ -100,9 +100,13 @@ func (p *Provider) refuseExisting(ctx context.Context, spec provider.Spec) error
 // ensureImage pulls the image when the daemon does not have it, so a cold pull
 // does not run inside the create bound. A pull creates no pool object, so
 // unlike a create it stops at once when ctx ends.
-func (p *Provider) ensureImage(ctx context.Context, image string) error {
-	if _, err := p.docker.Run(ctx, nounImage, verbImageInspect, "--", image); err == nil {
+func (p *Provider) ensureImage(ctx context.Context, image string, localOnly bool) error {
+	_, err := p.docker.Run(ctx, nounImage, verbImageInspect, "--", image)
+	if err == nil {
 		return nil
+	}
+	if localOnly {
+		return fmt.Errorf("inspect preloaded image: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return err

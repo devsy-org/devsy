@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://storage.googleapis.com/coderabbit_public_assets/schema.v2.json
+reviews:
+  path_filters:
+    - "!**/go.sum"
+    - "!**/package-lock.json"
+    - "!**/bun.lock*"
+    - "!**/dist/**"
+    - "!**/vendor/**"
+    - "!**/*.snap"
+    - "!**/*.pb.go"
+    - "!**/THIRD_PARTY_LICENSES.md"
+    - "!sites/docs-devsy-sh/public/docs/**"

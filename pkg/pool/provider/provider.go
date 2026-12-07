@@ -77,6 +77,8 @@ type Spec struct {
 	Image   string
 	Egress  *EgressSpec
 	Limits  poolconfig.ResourceLimits
+	// LocalImagesOnly refuses missing workspace and sidecar images without pulling.
+	LocalImagesOnly bool
 	// WorkspaceFolder is the resolved path inside the workspace container.
 	WorkspaceFolder string
 }

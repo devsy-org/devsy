@@ -3,9 +3,9 @@ title: Setup history
 sidebar_label: Setup history
 ---
 
-Devsy keeps redacted build and lifecycle output for workspace runs in a local store. Read it with `devsy workspace logs --source setup` or in the **Logs** tab of Devsy Desktop. For the commands, see [Troubleshooting](./troubleshooting.mdx#find-the-right-log).
+Devsy saves the build and lifecycle output of your workspace runs on your machine, with secrets masked. Read it with `devsy workspace logs --source setup` or in the **Logs** tab of Devsy Desktop. For the commands, see [Troubleshooting](./troubleshooting.mdx#find-the-right-log).
 
-History exists only for runs that start after you install a release with this feature.
+Runs from before your Devsy version recorded history have none.
 
 ## Retention and limits
 
@@ -17,56 +17,50 @@ History exists only for runs that start after you install a release with this fe
 | Retention age | 30 days |
 | Total per store | 512 MiB |
 
-When a bound is reached, Devsy removes completed runs first. It never removes the segment an active run is writing.
+A workspace generation is one life of a workspace, from creation to deletion. When Devsy opens a store that is over a limit, it removes completed runs first and leaves alone what an active run is writing.
 
-When a run reaches its budget, Devsy stops storing output for that capture and keeps reading the command's output so the command does not block. The run is marked truncated, and the read response reports a capture gap with the affected producer and missing sequence range. A full budget does not change how a hook runs or its exit status.
+A run that fills its budget stops storing output text. Your command keeps running with the same exit status. Devsy marks the run `capacity`, and the CLI prints `[N bytes not retained]` in place of dropped text. Once the space for those notes also fills, Devsy drops later output without one.
 
 ## Redaction
 
-Devsy redacts output before it writes it to disk or sends it between machines.
+Devsy masks secrets before it writes output to disk or sends it between machines. It masks:
 
-Masked:
+- Values of environment variables with names that suggest a secret, such as ones containing `TOKEN`, `SECRET`, `PASSWORD`, or `AUTH`.
+- Runtime, mount, and build secrets.
+- Credentials inside `http` and `https` URLs, and `Authorization` headers that use `Bearer` or `Basic`.
 
-- Known secret environment values.
-- Runtime and mount secrets.
-- Build secrets.
-- Credential patterns Devsy detects.
+History does not record environment snapshots, command arguments, resolved configuration that contains secrets, or the contents of secret files. It does record what your commands print. Devsy cannot recognize a secret that a script decodes, reformats, or makes up, so do not print secrets in lifecycle commands.
 
-Not stored:
+## Partial history
 
-- Environment snapshots.
-- Argument dumps of commands.
-- Resolved configuration that contains secrets.
-- Contents of secret files.
+History lives on the machine where the run happened and on the machine where you ran the command. Devsy does not sync it to your other computers.
 
-Devsy cannot detect every value a script invents or transforms. A script that prints a decoded or reformatted secret can leak it into history. Do not print secrets in lifecycle commands.
+For a run on a remote machine, Devsy writes output there first and then copies it to you. To fetch records you are missing, it makes one read-only attempt with a five-second limit. It does not start, unpause, rebuild, or install anything.
 
-## Availability
+You get cached records and a reason when the workspace is stopped, has an agent too old for history, or uses a runtime without read-only access. A response with `complete=false` is still a successful read. If the remote copy is gone, for example with a destroyed container, the CLI prints the reason on an `unavailable:` line and reports the history as incomplete. Records that Devsy never copied do not appear. Output lost on both sides cannot be recovered.
 
-An unavailable history source returns a typed status in the response. The command does not fail.
-
-- A workspace whose agent is older than this feature, or whose runtime does not support read-only access, shows cached history only. Run `devsy workspace logs` without `--source setup` for container logs.
-- History is stored on the machine where the run happened. Devsy does not share it between machines.
-- Devsy writes output next to the process first, then copies it to the machine where you ran the command. If the remote copy is gone, for example because the container was destroyed, Devsy reports the records that were never copied as unavailable. If the local copy is also gone, the output cannot be recovered.
-- A response with `complete=false` and an availability reason is a successful read of partial history.
-
-To fetch missing remote records, Devsy makes one read-only attempt with a five-second limit. It does not start, unpause, rebuild or install anything. If the workspace is stopped, you get the cached records and an availability note.
+The command fails if the run you ask for does not exist or there is no retained run. For container logs, run `devsy workspace logs` without `--source setup`.
 
 ## Interactive hooks
 
-Output from a `postStartCommand` run with `--interactive-post-start` appears live in your terminal. Devsy does not store it in setup history, so `devsy workspace logs --source setup` does not show it. Devsy does not redact that live output, so a secret that the hook prints is visible on the terminal.
+A `postStartCommand` run with `--interactive-post-start` shows its output in your terminal. Devsy records the step and its outcome but not the output.
+
+That live output is not redacted. A secret the hook prints is visible on screen.
 
 ## Desktop
 
 Open the workspace and choose **Logs**.
 
-- The run selector lists retained runs. It opens the latest run first and keeps an older run you chose when a new operation starts.
-- The step list shows each build and lifecycle step with its command, time, outcome and capture condition.
-- A step is `pending`, `deferred`, `running`, `succeeded`, `failed`, `skipped`, `canceled` or `completion unknown`. The recorded reason and exit code appear when known. A step that succeeded with no output looks different from a step whose output was never captured.
-- A Running workspace does not mean every hook succeeded.
-- **View logs** on a failure notification, the workspace operation view or the creation wizard opens the failed run and, when Devsy can identify it, the failing step. Successful steps offer **View output**.
-- Output appears as literal text. Whitespace, blank lines and the stdout or stderr label are kept. Scroll up to pause auto-scroll.
-- A link to a run still works after a failed creation or a deletion removes the workspace. That view is read-only.
-- Use the export action to save a run.
+The run selector opens the latest run. If you pick an older one, it stays selected when a new operation starts. Each build and lifecycle step shows its name, duration, and outcome:
 
-Desktop diagnostic files are listed below the history. They are Desktop's own logs, and only the diagnostic log settings control them. Those settings do not turn off retained lifecycle output.
+`pending`, `deferred`, `running`, `succeeded`, `failed`, `skipped`, `canceled`, or `completion unknown`.
+
+You also see the reason and exit code when Devsy knows them. A step with no output looks different from a step whose output was not captured. A workspace can be Running while a hook has failed, so check the steps.
+
+- **View logs** on a failure notification or the workspace operation view opens the failed run, at the failing step when Devsy can identify it. The creation wizard has **View setup output**.
+- **View output** on a step shows that step.
+- Output is plain text with whitespace, blank lines, and stream labels kept. Scroll up to pause auto-scroll.
+- A link to a run still works after a failed creation or a deletion removes the workspace. The view is read-only.
+- **Export** saves the run, or only the step you selected.
+
+The **Desktop diagnostic files** listed below the history are logs from the Desktop app. The diagnostic log settings do not turn off setup history.
