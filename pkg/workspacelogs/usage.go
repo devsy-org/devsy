@@ -36,23 +36,26 @@ func (s *Store) withStoreLock(seed bool, fn func() error) error {
 			if seed {
 				u := &storeUsage{Runs: map[string]int64{}}
 				runsDir := filepath.Join(s.root, runsDirName)
-				_ = filepath.WalkDir(runsDir, func(path string, d fs.DirEntry, walkErr error) error {
-					if walkErr != nil || !d.Type().IsRegular() {
-						return nil
-					}
-					info, infoErr := d.Info()
-					if infoErr != nil {
-						return nil
-					}
-					u.Total += info.Size()
-					rel, relErr := filepath.Rel(runsDir, path)
-					if relErr == nil {
-						if index := strings.IndexRune(rel, filepath.Separator); index >= 0 {
-							u.Runs[rel[:index]] += info.Size()
+				_ = filepath.WalkDir(
+					runsDir,
+					func(path string, d fs.DirEntry, walkErr error) error {
+						if walkErr != nil || !d.Type().IsRegular() {
+							return nil
 						}
-					}
-					return nil
-				})
+						info, infoErr := d.Info()
+						if infoErr != nil {
+							return nil
+						}
+						u.Total += info.Size()
+						rel, relErr := filepath.Rel(runsDir, path)
+						if relErr == nil {
+							if index := strings.IndexRune(rel, filepath.Separator); index >= 0 {
+								u.Runs[rel[:index]] += info.Size()
+							}
+						}
+						return nil
+					},
+				)
 				s.usage = u
 			}
 		default:

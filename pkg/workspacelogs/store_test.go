@@ -462,6 +462,48 @@ func TestAppendElidesOutputNearStoreCapacity(t *testing.T) {
 	assert.LessOrEqual(t, dirBytes(filepath.Join(s.root, runsDirName)), int64(MaxStoreBytes))
 }
 
+func TestAppendCountsChildManifestGrowthAtStoreLimit(t *testing.T) {
+	for _, child := range []bool{true, false} {
+		name := "invocation"
+		if child {
+			name = "child reservation"
+		}
+		t.Run(name, func(t *testing.T) {
+			s, _ := newTestStore(t)
+			runID := newRun(t, s, uidA)
+			pid := newProducer(t, s, runID)
+			seq := newSeq(runID, pid)
+			rec := seq.invocation(NewID(), hookCreate, InvocationFailed)
+			if child {
+				seq = newSeq(runID, pid)
+				rec = seq.rec(Record{
+					Kind: KindProducer, ChildProducerID: NewID(), ProducerState: ProducerReserved,
+					Location: LocationContainer,
+				})
+			}
+			line, err := marshalLine(rec)
+			require.NoError(t, err)
+			runsDir := filepath.Join(s.root, runsDirName)
+			require.NoError(t, os.Mkdir(filepath.Join(runsDir, "padding"), 0o700))
+			f, err := os.CreateTemp(filepath.Join(runsDir, "padding"), "data")
+			require.NoError(t, err)
+			require.NoError(t, f.Truncate(MaxStoreBytes-dirBytes(runsDir)-int64(len(line))))
+			require.NoError(t, f.Close())
+
+			res, err := s.Append([]Record{rec})
+			if child {
+				require.ErrorIs(t, err, ErrCapacity)
+				assert.Zero(t, res.Written)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, 1, res.Written)
+				assert.Equal(t, int64(MaxStoreBytes), dirBytes(runsDir))
+			}
+			assert.LessOrEqual(t, dirBytes(runsDir), int64(MaxStoreBytes))
+		})
+	}
+}
+
 func TestAppendCountsManifestGrowthAtRunLimit(t *testing.T) {
 	s, _ := newTestStore(t)
 	runID := newRun(t, s, uidA)
