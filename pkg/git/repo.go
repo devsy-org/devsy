@@ -155,6 +155,11 @@ func (r *Repo) CloneFromInfo(
 		options...,
 	)
 	c := newCloneConfig(options...)
+	deferSubmodules := c.recurseSubmodules && c.strategy != BareCloneStrategy &&
+		(gitInfo.PR != "" || gitInfo.Commit != "")
+	if deferSubmodules {
+		c.recurseSubmodules = false
+	}
 
 	if err := r.cloneWith(ctx, gitInfo.Repository, c); err != nil {
 		return err
@@ -168,6 +173,12 @@ func (r *Repo) CloneFromInfo(
 	case gitInfo.Commit != "":
 		if err := r.Reset(ctx, gitInfo.Commit, ResetHard); err != nil {
 			return err
+		}
+	}
+
+	if deferSubmodules {
+		if err := r.updateSubmodules(ctx, c.lfsMode); err != nil {
+			return fmt.Errorf("update submodules: %w", err)
 		}
 	}
 
@@ -244,13 +255,26 @@ func (r *Repo) run(ctx context.Context, args ...string) (RunResult, error) {
 	})
 }
 
+// updateSubmodules runs the submodule update deferred until after checkout,
+// applying the same LFS safeguards as the clone.
+func (r *Repo) updateSubmodules(ctx context.Context, mode LFSMode) error {
+	args := append(submoduleArgsForLFS(), "submodule", "update", "--init", "--recursive")
+	env := append([]string{}, r.env...)
+	env = append(env, submoduleEnvForLFS(mode)...)
+	return r.runLoggedEnv(ctx, env, args...)
+}
+
 // runLogged executes a git subcommand streaming its output to the logs.
 func (r *Repo) runLogged(ctx context.Context, args ...string) error {
+	return r.runLoggedEnv(ctx, r.env, args...)
+}
+
+func (r *Repo) runLoggedEnv(ctx context.Context, env []string, args ...string) error {
 	w := log.Writer(log.LevelInfo)
 
 	_, err := r.runner.Run(ctx, RunOptions{
 		Dir:         r.path,
-		Env:         r.env,
+		Env:         env,
 		Args:        args,
 		Stdout:      w,
 		Stderr:      w,

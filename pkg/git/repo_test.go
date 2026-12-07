@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/devsy-org/devsy/pkg/command"
@@ -265,6 +266,73 @@ func TestRepoCloneFromInfoPR(t *testing.T) {
 	assert.Equal(t, subClone, fake.calls[0].Args[0])
 	assert.DeepEqual(t, []string{subFetch, originRemote, testPRRefSpec}, fake.calls[1].Args)
 	assert.DeepEqual(t, []string{subSwitch, testPRLocal}, fake.calls[2].Args)
+}
+
+func TestRepoCloneFromInfoRecursiveSubmodulesAfterCheckout(t *testing.T) {
+	for _, info := range []*GitInfo{
+		{Repository: testRepoURL, Commit: testCommit},
+		{Repository: testGitHubURL, PR: testPRRef},
+	} {
+		t.Run(info.Commit+info.PR, func(t *testing.T) {
+			fake := &fakeRunner{}
+			repo := At(testTarget, WithRunner(fake))
+			assert.NilError(
+				t,
+				repo.CloneFromInfo(
+					context.Background(),
+					info,
+					"",
+					WithRecursiveSubmodules(),
+					WithSkipLFS(),
+				),
+			)
+			assert.DeepEqual(
+				t,
+				expectedCloneArgs(subClone, info.Repository, testTarget, flagProgress),
+				fake.calls[0].Args,
+			)
+			assert.DeepEqual(
+				t,
+				append(submoduleArgsForLFS(), "submodule", "update", "--init", "--recursive"),
+				fake.lastArgs(),
+			)
+		})
+	}
+}
+
+func TestRepoCloneFromInfoSubmoduleUpdateLFSEnv(t *testing.T) {
+	hasSmudgeSkip := func(env []string) bool {
+		return slices.Contains(env, "GIT_LFS_SKIP_SMUDGE=1")
+	}
+	for _, tc := range []struct {
+		name string
+		mode LFSMode
+		skip bool
+	}{
+		{lfsModeSkip, LFSSkip, true},
+		{"setup only", LFSSetupOnly, true},
+		{"full", LFSFull, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeRunner{}
+			repo := At(testTarget, WithRunner(fake), WithEnv([]string{"CUSTOM=1"}))
+			info := &GitInfo{Repository: testRepoURL, Commit: testCommit}
+			assert.NilError(t, repo.CloneFromInfo(
+				context.Background(), info, "", WithRecursiveSubmodules(), WithLFSMode(tc.mode),
+			))
+
+			var update *RunOptions
+			for i := range fake.calls {
+				if slices.Contains(fake.calls[i].Args, "submodule") {
+					update = &fake.calls[i]
+				}
+			}
+			assert.Assert(t, update != nil, "no submodule update call")
+			assert.Assert(t, cmp.Contains(update.Env, "CUSTOM=1"))
+			// The env is only set when git-lfs is installed.
+			assert.Equal(t, tc.skip && command.Exists(binGitLFS), hasSmudgeSkip(update.Env))
+		})
+	}
 }
 
 func TestRepoCloneFromInfoHelper(t *testing.T) {

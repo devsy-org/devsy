@@ -32,3 +32,5 @@ Set the options on the context so every new workspace uses them:
 ```sh
 devsy context set -o DOTFILES_URL=https://github.com/my-user/my-dotfiles-repo -o DOTFILES_SCRIPT=bin/install.sh
 ```
+
+To clone submodules recursively, set `DOTFILES_SUBMODULES=true` on the context. This is disabled by default.

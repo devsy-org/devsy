@@ -1,0 +1,83 @@
+package setup
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestCloneDotfilesSubmodules(t *testing.T) {
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	root := t.TempDir()
+	run := func(dir string, cmd *exec.Cmd) {
+		t.Helper()
+		cmd.Dir = dir
+		output, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", output)
+	}
+
+	nested := initDotfilesRepo(t, root, run, "nested")
+	sub := initDotfilesRepo(t, root, run, "sub")
+	run(sub, exec.Command("git", "submodule", "add", "../nested", "nested"))
+	run(sub, exec.Command("git", "commit", "-am", "add nested submodule"))
+	repo := initDotfilesRepo(t, root, run, "dotfiles")
+	run(repo, exec.Command("git", "submodule", "add", "../sub", "module"))
+	run(repo, exec.Command("git", "commit", "-am", "add submodule"))
+	cmd := exec.Command("git", "rev-parse", "HEAD")
+	cmd.Dir = repo
+	pinned, err := cmd.Output()
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(nested, "file"), []byte("new nested"), 0o600))
+	run(nested, exec.Command("git", "commit", "-am", "update nested"))
+	run(sub, exec.Command("git", "-C", "nested", "pull"))
+	run(sub, exec.Command("git", "commit", "-am", "update nested reference"))
+	run(repo, exec.Command("git", "-C", "module", "pull"))
+	run(repo, exec.Command("git", "commit", "-am", "update module reference"))
+	for _, tc := range []struct {
+		name    string
+		ref     string
+		enabled bool
+		want    string
+	}{
+		{name: "default off", ref: "@sha256:" + strings.TrimSpace(string(pinned))},
+		{name: "pinned", ref: "@sha256:" + strings.TrimSpace(string(pinned)), enabled: true, want: "nested"},
+		{name: "latest", enabled: true, want: "new nested"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := filepath.Join(t.TempDir(), "clone")
+			require.NoError(
+				t,
+				cloneDotfiles(context.Background(), "file://"+repo+tc.ref, target, tc.enabled),
+			)
+			_, err := os.Stat(filepath.Join(target, "module", "file"))
+			if tc.enabled {
+				require.NoError(t, err)
+				path := filepath.Clean(filepath.Join(target, "module", "nested", "file"))
+				content, err := os.ReadFile(path)
+				require.NoError(t, err)
+				require.Equal(t, tc.want, string(content))
+			} else {
+				require.True(t, os.IsNotExist(err))
+			}
+		})
+	}
+}
+
+func initDotfilesRepo(t *testing.T, root string, run func(string, *exec.Cmd), name string) string {
+	t.Helper()
+	dir := filepath.Join(root, name)
+	require.NoError(t, os.Mkdir(dir, 0o750))
+	run(dir, exec.Command("git", "init"))
+	run(dir, exec.Command("git", "config", "commit.gpgsign", "false"))
+	run(dir, exec.Command("git", "config", "user.name", "Test"))
+	run(dir, exec.Command("git", "config", "user.email", "test@example.invalid"))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "file"), []byte(name), 0o600))
+	run(dir, exec.Command("git", "add", "file"))
+	run(dir, exec.Command("git", "commit", "-m", "initial"))
+	return dir
+}

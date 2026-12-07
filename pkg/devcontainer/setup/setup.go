@@ -36,6 +36,7 @@ import (
 type DotfilesConfig struct {
 	Repository    string
 	InstallScript string
+	Submodules    bool
 	RemoteUser    string
 }
 

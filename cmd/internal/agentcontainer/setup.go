@@ -50,6 +50,7 @@ type SetupContainerCmd struct {
 	PlatformHost              string
 	WorkspaceHost             string
 	DotfilesRepo              string
+	DotfilesSubmodules        bool
 	DotfilesScript            string
 }
 
@@ -256,6 +257,12 @@ func (cmd *SetupContainerCmd) registerDotfilesFlags(setupContainerCmd *cobra.Com
 	cliflags.Add(
 		setupContainerCmd,
 		cliflags.String(&cmd.DotfilesRepo, names.DotfilesRepo, "", "Dotfiles repository URL"),
+		cliflags.Bool(
+			&cmd.DotfilesSubmodules,
+			names.DotfilesSubmodules,
+			false,
+			"Clone dotfiles submodules recursively",
+		),
 		cliflags.String(
 			&cmd.DotfilesScript,
 			names.DotfilesScript,
@@ -362,6 +369,7 @@ func (cmd *SetupContainerCmd) finalizeSetup(ctx context.Context, state *containe
 		Dotfiles: setup.DotfilesConfig{
 			Repository:    cmd.DotfilesRepo,
 			InstallScript: cmd.DotfilesScript,
+			Submodules:    cmd.DotfilesSubmodules,
 			RemoteUser:    config.GetRemoteUser(state.setupInfo),
 		},
 	}
@@ -480,11 +488,12 @@ func (cmd *SetupContainerCmd) startDeferredHooks(
 		return command.StartBackgroundOnce("devsy.deferred-hooks", func() (*exec.Cmd, error) {
 			log.Debugf("starting deferred lifecycle hooks as background process")
 			execCmd, err := buildDeferredHooksCmd(deferredHooksArgs{
-				setupInfo:      setupInfo,
-				prebuild:       cmd.Prebuild,
-				dotfilesRepo:   cmd.DotfilesRepo,
-				dotfilesScript: cmd.DotfilesScript,
-				secretsEnv:     state.secretsEnv,
+				setupInfo:          setupInfo,
+				prebuild:           cmd.Prebuild,
+				dotfilesRepo:       cmd.DotfilesRepo,
+				dotfilesScript:     cmd.DotfilesScript,
+				dotfilesSubmodules: cmd.DotfilesSubmodules,
+				secretsEnv:         state.secretsEnv,
 			})
 			if err != nil {
 				return nil, err
@@ -501,11 +510,12 @@ func (cmd *SetupContainerCmd) startDeferredHooks(
 }
 
 type deferredHooksArgs struct {
-	setupInfo      string
-	prebuild       bool
-	dotfilesRepo   string
-	dotfilesScript string
-	secretsEnv     []string
+	setupInfo          string
+	prebuild           bool
+	dotfilesRepo       string
+	dotfilesScript     string
+	dotfilesSubmodules bool
+	secretsEnv         []string
 }
 
 func buildDeferredHooksCmd(a deferredHooksArgs) (*exec.Cmd, error) {
@@ -523,6 +533,9 @@ func buildDeferredHooksCmd(a deferredHooksArgs) (*exec.Cmd, error) {
 	}
 	if a.dotfilesRepo != "" {
 		args = append(args, names.Flag(names.DotfilesRepo), a.dotfilesRepo)
+	}
+	if a.dotfilesSubmodules {
+		args = append(args, names.Flag(names.DotfilesSubmodules))
 	}
 	if a.dotfilesScript != "" {
 		args = append(args, names.Flag(names.DotfilesScript), a.dotfilesScript)

@@ -36,7 +36,7 @@ func RunDotfiles(ctx context.Context, cfg DotfilesConfig) error {
 		return err
 	}
 
-	if err := cloneDotfiles(ctx, cfg.Repository, targetDir); err != nil {
+	if err := cloneDotfiles(ctx, cfg.Repository, targetDir, cfg.Submodules); err != nil {
 		return err
 	}
 
@@ -59,7 +59,7 @@ func dotfilesTargetDir(remoteUser string) (string, error) {
 	return filepath.Join(home, "dotfiles"), nil
 }
 
-func cloneDotfiles(ctx context.Context, repo, targetDir string) error {
+func cloneDotfiles(ctx context.Context, repo, targetDir string, submodules bool) error {
 	if _, err := os.Stat(targetDir); err == nil {
 		log.Debug("dotfiles already cloned, skipping")
 		return nil
@@ -67,8 +67,12 @@ func cloneDotfiles(ctx context.Context, repo, targetDir string) error {
 
 	log.Debugf("Cloning dotfiles %s", repo)
 	gitInfo := git.NormalizeRepository(repo)
+	var options []git.Option
+	if submodules {
+		options = append(options, git.WithRecursiveSubmodules())
+	}
 	return git.At(targetDir, git.WithStrictHostKeyChecking(false)).
-		CloneFromInfo(ctx, gitInfo, "")
+		CloneFromInfo(ctx, gitInfo, "", options...)
 }
 
 func installDotfiles(

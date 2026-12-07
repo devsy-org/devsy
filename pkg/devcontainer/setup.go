@@ -540,6 +540,9 @@ func (r *runner) addDotfilesFlags(args *[]string) {
 			shellescape.Quote(cli.DotfilesRepo),
 		)
 	}
+	if cli.DotfilesSubmodules {
+		*args = append(*args, names.Flag(names.DotfilesSubmodules))
+	}
 	if cli.DotfilesScript != "" {
 		*args = append(
 			*args,

@@ -65,10 +65,11 @@ func secretsEnvFromEnvironment() []string {
 // DeferredHooksCmd runs deferred lifecycle hooks as a detached background process.
 type DeferredHooksCmd struct {
 	*flags.GlobalFlags
-	SetupInfo      string
-	Prebuild       bool
-	DotfilesRepo   string
-	DotfilesScript string
+	SetupInfo          string
+	Prebuild           bool
+	DotfilesRepo       string
+	DotfilesSubmodules bool
+	DotfilesScript     string
 }
 
 // NewDeferredHooksCmd creates a new command.
@@ -89,6 +90,12 @@ func NewDeferredHooksCmd(flags *flags.GlobalFlags) *cobra.Command {
 		cliflags.String(&cmd.SetupInfo, names.SetupInfo, "", "The container setup info"),
 		cliflags.Bool(&cmd.Prebuild, names.Prebuild, false, "If true, prebuild lifecycle mode"),
 		cliflags.String(&cmd.DotfilesRepo, names.DotfilesRepo, "", "Dotfiles repository URL"),
+		cliflags.Bool(
+			&cmd.DotfilesSubmodules,
+			names.DotfilesSubmodules,
+			false,
+			"Clone dotfiles submodules recursively",
+		),
 		cliflags.String(
 			&cmd.DotfilesScript,
 			names.DotfilesScript,
@@ -129,6 +136,7 @@ func (cmd *DeferredHooksCmd) Run(ctx context.Context) (retErr error) {
 		Dotfiles: setup.DotfilesConfig{
 			Repository:    cmd.DotfilesRepo,
 			InstallScript: cmd.DotfilesScript,
+			Submodules:    cmd.DotfilesSubmodules,
 			RemoteUser:    config.GetRemoteUser(setupInfo),
 		},
 		SecretsEnv:   secretsEnv,
