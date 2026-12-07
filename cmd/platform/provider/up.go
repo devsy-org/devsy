@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 
 	managementv1 "github.com/devsy-org/api/pkg/apis/management/v1"
@@ -105,7 +106,10 @@ func (cmd *UpCmd) up(
 	client client.Client,
 ) error {
 	options := platform.OptionsFromEnv(storagev1.DevsyFlagsUp)
-	if options != nil && log.DebugEnabled() {
+	if log.DebugEnabled() {
+		if options == nil {
+			options = url.Values{}
+		}
 		options.Add("debug", config.BoolTrue)
 	}
 

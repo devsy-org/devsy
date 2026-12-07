@@ -1,9 +1,12 @@
 package dotfiles
 
 import (
+	"slices"
 	"testing"
 
+	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -78,7 +81,6 @@ func TestBuildDotCmdAgentArguments(t *testing.T) {
 		dotfilesRepo   string
 		dotfilesScript string
 		strictHostKey  bool
-		debug          bool
 		expected       []string
 	}{
 		{
@@ -104,11 +106,10 @@ func TestBuildDotCmdAgentArguments(t *testing.T) {
 			dotfilesRepo:   httpsGithubComUserDotfiles,
 			dotfilesScript: "setup.sh",
 			strictHostKey:  true,
-			debug:          true,
 			expected: []string{
 				cmdInternal, cmdAgent, cmdWorkspace, cmdInstallDotfs,
 				repository, httpsGithubComUserDotfiles,
-				"--strict-host-key-checking", "--log-level=debug",
+				"--strict-host-key-checking",
 				"--install-script", "setup.sh",
 			},
 		},
@@ -120,8 +121,12 @@ func TestBuildDotCmdAgentArguments(t *testing.T) {
 				tt.dotfilesRepo,
 				tt.dotfilesScript,
 				tt.strictHostKey,
-				tt.debug,
 			)
+			forwarded := log.ForwardFlagArgs()
+			i := slices.Index(result, forwarded[0])
+			require.GreaterOrEqual(t, i, 0)
+			assert.Equal(t, forwarded, result[i:i+len(forwarded)])
+			result = slices.Delete(result, i, i+len(forwarded))
 			assert.Equal(t, tt.expected, result)
 		})
 	}

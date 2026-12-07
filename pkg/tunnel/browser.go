@@ -76,6 +76,7 @@ func startBrowserTunnelSSH(ctx context.Context, p BrowserTunnelParams) error {
 			sshCmd, err := CreateSSHCommand(ctx, p.Client, p.User, []string{
 				names.FlagValue(names.ReuseSSHAuthSock, p.AuthSockID),
 				names.Flag(names.Stdio),
+				names.FlagValue(names.LogFormat, "text"),
 			})
 			if err != nil {
 				return err
@@ -232,6 +233,7 @@ func buildBackhaulCmd(ctx context.Context, p backhaulCmdParams) *exec.Cmd {
 		"while true; do sleep 6000000; done", // sleep infinity is not available on all systems
 	)
 	cmd.Args = append(cmd.Args, log.ForwardFlagArgs()...)
+	cmd.Args = append(cmd.Args, names.FlagValue(names.LogFormat, "text"))
 	cmd.Stdout = p.writer
 	cmd.Stderr = p.writer
 	return cmd
