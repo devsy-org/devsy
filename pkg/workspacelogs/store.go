@@ -56,6 +56,9 @@ type Store struct {
 
 	mu    sync.Mutex
 	tails map[string]tail
+	// stale holds records committed to a segment whose manifest update failed,
+	// by run directory. The next append replays them into the manifest.
+	stale map[string][]Record
 	usage *storeUsage
 }
 

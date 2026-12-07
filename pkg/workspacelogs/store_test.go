@@ -578,34 +578,44 @@ func TestUsageTracksManifestAndPruneAcrossStores(t *testing.T) {
 	}))
 }
 
-func TestAppendRollsBackRecordWhenManifestWriteFails(t *testing.T) {
+func TestAppendKeepsRecordWhenManifestWriteFails(t *testing.T) {
 	s, _ := newTestStore(t)
 	runID := newRun(t, s, uidA)
 	pid := newProducer(t, s, runID)
-	rec := newSeq(runID, pid).terminal(true)
-	runsDir := filepath.Join(s.root, runsDirName)
-	before := dirBytes(runsDir)
+	seq := newSeq(runID, pid)
+	rec := seq.terminal(true)
+	next := seq.output(NewID(), StreamStdout, "after")
 
 	s.manifestFault = func() error { return errors.New("manifest disk error") }
 	res, err := s.Append([]Record{rec})
 	require.Error(t, err)
-	assert.Zero(t, res.Accepted, "a record without its manifest update is not acknowledged")
-	assert.Zero(t, res.Written)
-	assert.Empty(t, readAll(t, s, ReadRequest{RunID: runID}))
-	assert.Equal(t, before, dirBytes(runsDir))
+	assert.Equal(t, rec.Sequence, res.Accepted, "a committed line is acknowledged")
+	assert.Equal(t, 1, res.Written)
+	stored := readAll(t, s, ReadRequest{RunID: runID})
+	require.Len(t, stored, 1, "a line a peer may have read is never rolled back")
+	assert.Equal(t, rec.Sequence, stored[0].Sequence)
+	m, err := s.Manifest(runID)
+	require.NoError(t, err)
+	assert.Equal(t, ProducerRunning, m.Producers[0].State, "the manifest is behind until healed")
 
 	s.manifestFault = nil
 	res, err = s.Append([]Record{rec})
 	require.NoError(t, err)
 	assert.Equal(t, rec.Sequence, res.Accepted)
-	assert.Equal(t, 1, res.Written)
-	assert.Zero(t, res.Duplicates)
-	stored := readAll(t, s, ReadRequest{RunID: runID})
-	require.Len(t, stored, 1)
-	assert.Equal(t, rec.Sequence, stored[0].Sequence)
-	m, err := s.Manifest(runID)
+	assert.Equal(t, 1, res.Duplicates, "the same sequence is a duplicate on retry")
+	assert.Zero(t, res.Written)
+
+	res, err = s.Append([]Record{next})
 	require.NoError(t, err)
-	assert.Equal(t, ProducerTerminal, m.Producers[0].State)
+	assert.Equal(t, next.Sequence, res.Accepted)
+	assert.Equal(t, 1, res.Written)
+	stored = readAll(t, s, ReadRequest{RunID: runID})
+	require.Len(t, stored, 2, "no record is lost or repeated")
+	m, err = s.Manifest(runID)
+	require.NoError(t, err)
+	assert.Equal(t, ProducerTerminal, m.Producers[0].State, "the next append repairs the manifest")
+	assert.False(t, m.Active())
+	runsDir := filepath.Join(s.root, runsDirName)
 	require.NoError(t, s.withStoreLock(false, func() error {
 		assert.Equal(t, dirBytes(runsDir), s.usage.Total)
 		return nil
@@ -630,9 +640,9 @@ func TestRecorderCloseLandsAfterManifestWriteFailure(t *testing.T) {
 	assert.Equal(t, ProducerTerminal, m.Producers[0].State)
 	assert.False(t, m.Active())
 	recs := readAll(t, s, ReadRequest{RunID: runID})
-	require.Len(t, recs, 3)
-	assert.Equal(t, uint64(3), recs[2].Sequence)
-	assert.Equal(t, KindProducer, recs[2].Kind)
+	require.Len(t, recs, 4)
+	assert.Equal(t, uint64(4), recs[3].Sequence)
+	assert.Equal(t, KindProducer, recs[3].Kind)
 }
 
 func TestAppendKeepsOldRunsWhenRunBudgetBlocksOutput(t *testing.T) {

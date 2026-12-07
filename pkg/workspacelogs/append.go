@@ -136,6 +136,9 @@ func (s *Store) newBatchWriter(dir string, t tail) (*batchWriter, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = s.healManifest(runDir, m); err != nil {
+		return nil, err
+	}
 	manifestData, err := os.ReadFile( //nolint:gosec // path is built from validated IDs
 		filepath.Join(runDir, manifestName),
 	)
@@ -155,6 +158,45 @@ func (s *Store) newBatchWriter(dir string, t tail) (*batchWriter, error) {
 		runID:        runID,
 		maxRunBytes:  s.maxRunBytes,
 	}, nil
+}
+
+// markStale remembers a committed record whose manifest update failed.
+func (s *Store) markStale(runDir string, rec Record) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stale == nil {
+		s.stale = map[string][]Record{}
+	}
+	s.stale[runDir] = append(s.stale[runDir], rec)
+}
+
+// healManifest replays records committed while the manifest write failed into
+// m and rewrites it. A retry of those sequences is a duplicate, so this is the
+// only chance to apply them. It leaves them pending when the write fails.
+func (s *Store) healManifest(runDir string, m *RunManifest) error {
+	s.mu.Lock()
+	stale := s.stale[runDir]
+	s.mu.Unlock()
+	if len(stale) == 0 {
+		return nil
+	}
+	for i := range stale {
+		m.apply(&stale[i])
+	}
+	m.refreshCapture()
+	m.UpdatedAt = s.now().UTC()
+	if err := s.writeManifest(runDir, m); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if rest := s.stale[runDir][len(stale):]; len(rest) > 0 {
+		s.stale[runDir] = rest
+	} else {
+		delete(s.stale, runDir)
+	}
+	s.mu.Unlock()
+
+	return nil
 }
 
 // batchWriter appends encoded lines to the producer's current segment.
@@ -178,7 +220,6 @@ func (w *batchWriter) write(rec Record) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	prev := w.t
 	if err = w.openFor(stored.Sequence, int64(len(line))); err != nil {
 		return Record{}, err
 	}
@@ -192,11 +233,13 @@ func (w *batchWriter) write(rec Record) (Record, error) {
 	w.store.usage.add(w.runID, int64(len(line)))
 	if w.pending != nil {
 		old := w.manifestSize
-		if err := w.store.writeManifest(filepath.Dir(filepath.Dir(w.dir)), w.pending); err != nil {
-			if w.undo(prev, int64(len(line))) {
-				return Record{}, err
-			}
-			// The line stays committed, so report it and let the caller acknowledge it.
+		runDir := filepath.Dir(filepath.Dir(w.dir))
+		if err := w.store.writeManifest(runDir, w.pending); err != nil {
+			// A peer may already have read the line, so it is never rolled
+			// back. Report it so the caller acknowledges it, and keep its
+			// manifest effect for the next append to replay.
+			w.store.markStale(runDir, stored)
+
 			return stored, err
 		}
 		w.manifest, w.manifestSize = w.pending, w.pendingSize
@@ -205,28 +248,6 @@ func (w *batchWriter) write(rec Record) (Record, error) {
 	}
 
 	return stored, nil
-}
-
-// undo removes the line just written so the segment and the manifest keep
-// agreeing after a failed manifest update. It reports false when the line could
-// not be removed.
-func (w *batchWriter) undo(prev tail, n int64) bool {
-	var err error
-	if w.t.name != prev.name {
-		w.close()
-		err = os.Remove(filepath.Join(w.dir, w.t.name))
-	} else {
-		err = w.f.Truncate(prev.size)
-	}
-	if err != nil {
-		return false
-	}
-	w.t = prev
-	w.runBytes -= n
-	w.storeBytes -= n
-	w.store.usage.add(w.runID, -n)
-
-	return true
 }
 
 // encode returns the stored line. Output that would push the run past its
