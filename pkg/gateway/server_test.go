@@ -520,14 +520,20 @@ func (s *ServerSuite) TestDisconnectAndSessions() {
 	s.Equal(int32(1), e.fc.closes.Load())
 }
 
-func admissionEnv(t testing.TB) *gatewayEnv {
+// admissionEnv uses small limits. The pre-auth deadline stays generous unless
+// a test is about the deadline, so a loaded machine cannot fail a handshake.
+func admissionEnv(t testing.TB, deadline time.Duration) *gatewayEnv {
 	return newGatewayEnv(t, func(o *ServerOptions) {
 		o.Limits = Limits{
-			MaxHandshakes: 2, MaxConnections: 2, MaxChannels: 2,
-			PreAuthDeadline: 300 * time.Millisecond,
+			MaxHandshakes: 2, MaxConnections: 2, MaxChannels: 2, PreAuthDeadline: deadline,
 		}
 	})
 }
+
+const (
+	shortDeadline = 300 * time.Millisecond
+	longDeadline  = 30 * time.Second
+)
 
 // closedByServer reports whether the server ends a raw socket within d.
 func closedByServer(c net.Conn, d time.Duration) error {
@@ -538,7 +544,7 @@ func closedByServer(c net.Conn, d time.Duration) error {
 }
 
 func (s *ServerSuite) TestPreAuthDeadlineClosesSilentPeer() {
-	e := admissionEnv(s.T())
+	e := admissionEnv(s.T(), shortDeadline)
 	silent, err := net.Dial("tcp", e.addr)
 	s.Require().NoError(err)
 	defer func() { _ = silent.Close() }()
@@ -546,7 +552,7 @@ func (s *ServerSuite) TestPreAuthDeadlineClosesSilentPeer() {
 }
 
 func (s *ServerSuite) TestHandshakeLimit() {
-	e := admissionEnv(s.T())
+	e := admissionEnv(s.T(), longDeadline)
 	var stalled []net.Conn
 	for range 2 {
 		c, err := net.Dial("tcp", e.addr)
@@ -558,7 +564,11 @@ func (s *ServerSuite) TestHandshakeLimit() {
 			_ = c.Close()
 		}
 	}()
-	time.Sleep(50 * time.Millisecond)
+	eventually(
+		s.T(),
+		"both handshake slots taken",
+		func() bool { return len(e.srv.handshakes) == 2 },
+	)
 	extra, err := net.Dial("tcp", e.addr)
 	s.Require().NoError(err)
 	defer func() { _ = extra.Close() }()
@@ -567,7 +577,7 @@ func (s *ServerSuite) TestHandshakeLimit() {
 }
 
 func (s *ServerSuite) TestConnectionLimit() {
-	e := admissionEnv(s.T())
+	e := admissionEnv(s.T(), longDeadline)
 	g := e.grant(testUID1)
 	e.dialGrant(g)
 	e.dialGrant(g)
@@ -585,7 +595,7 @@ func (s *ServerSuite) TestConnectionLimit() {
 }
 
 func (s *ServerSuite) TestChannelLimit() {
-	e := admissionEnv(s.T())
+	e := admissionEnv(s.T(), longDeadline)
 	c := e.dialGrant(e.grant(testUID1))
 	var chans []ssh.Channel
 	for range 2 {
