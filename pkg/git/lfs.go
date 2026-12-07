@@ -43,6 +43,26 @@ func cloneEnvForLFS() []string {
 	return nil
 }
 
+// submoduleArgsForLFS is cloneArgsForLFS as global `git -c` options, which
+// `git submodule update` needs ahead of the subcommand.
+func submoduleArgsForLFS() []string {
+	var args []string
+	overrides := cloneArgsForLFS()
+	for i := 0; i+1 < len(overrides); i += 2 {
+		args = append(args, "-c", overrides[i+1])
+	}
+	return args
+}
+
+// submoduleEnvForLFS skips smudge on the deferred submodule update unless the
+// mode downloads LFS content.
+func submoduleEnvForLFS(mode LFSMode) []string {
+	if mode == LFSSkip || mode == LFSSetupOnly {
+		return cloneEnvForLFS()
+	}
+	return nil
+}
+
 // lfsInstaller is overridable in tests.
 var lfsInstaller = InstallLFS
 
