@@ -43,6 +43,17 @@ func Validate(grammar Grammar, args []string, dir string) error {
 	return nil
 }
 
+// HasAnyOption reports whether valid run arguments include any of the named options.
+func (g Grammar) HasAnyOption(args []string, names ...string) bool {
+	assignments, err := g.parse(args)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(assignments, func(a assignment) bool {
+		return slices.Contains(names, a.name)
+	})
+}
+
 func validate(grammar Grammar, args []string, dir string) error {
 	assignments, err := grammar.parse(args)
 	if err != nil {

@@ -948,6 +948,7 @@ func (r *runner) runContainer(
 	if imageDriver, ok := r.driver.(driver.ImageRunner); ok {
 		return imageDriver.RunImageDevContainer(ctx, &driver.RunImageDevContainerParams{
 			WorkspaceID:          r.id,
+			DefaultContainerName: defaultContainerName(r.id),
 			Options:              runOptions,
 			ParsedConfig:         withResolvedUser(p.parsedConfig.Config, mergedConfig),
 			IDE:                  r.workspaceConfig.Workspace.IDE.Name,
