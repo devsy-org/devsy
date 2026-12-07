@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/gateway"
@@ -87,8 +88,8 @@ func serveFinal(
 		return err
 	}
 	defer func() { _ = conn.Close() }()
-
-	return transport.RunManaged(transport.RunManagedOptions{
+	var up atomic.Bool
+	err = transport.RunManaged(transport.RunManagedOptions{
 		Parent:        ctx,
 		Conn:          conn,
 		TransportSide: transport.SideProvider,
@@ -98,8 +99,9 @@ func serveFinal(
 				hctx, conn, devssh.ManagedClientOptions{User: spec.user},
 			)
 			if err != nil {
-				return classifyFinalError(err, stderr.String())
+				return err
 			}
+			up.Store(true)
 			ready <- final
 			if spec.onReady != nil {
 				spec.onReady()
@@ -109,6 +111,14 @@ func serveFinal(
 			return final.Close()
 		},
 	})
+	if err != nil && !up.Load() {
+		// Before the connection was up, the managed lifecycle may report the
+		// process exit instead of the handshake error. The server's own stderr
+		// says why it refused to start.
+		return classifyFinalError(err, stderr.String())
+	}
+
+	return err
 }
 
 // classifyFinalError turns a failed final handshake into an explicit result.
