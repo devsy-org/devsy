@@ -53,6 +53,8 @@ func mustPolicy(t testing.TB) *Policy {
 const (
 	testUser      = "dev"
 	testRoot      = "root"
+	testSFTP      = "sftp"
+	testTermSig   = "TERM"
 	testReserved  = "127.0.0.1:2222"
 	testOSWindows = "windows"
 )

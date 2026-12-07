@@ -29,9 +29,9 @@ func (e *DenyError) Error() string { return "access denied: " + string(e.Reason)
 
 // IsDenied reports whether err is a policy denial.
 func IsDenied(err error) bool {
-	var d *DenyError
+	_, ok := errors.AsType[*DenyError](err)
 
-	return errors.As(err, &d)
+	return ok
 }
 
 // Decision pins the policy state a connection was admitted under.

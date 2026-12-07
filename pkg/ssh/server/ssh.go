@@ -105,6 +105,13 @@ func keepAliveConfig() (time.Duration, int) {
 	return keepAliveInterval(), keepAliveCountMax()
 }
 
+// KeepAliveConfig returns the keepalive interval and the number of missed
+// replies tolerated before a connection is closed. Other SSH servers in this
+// repository use it so they share one liveness policy.
+func KeepAliveConfig() (time.Duration, int) {
+	return keepAliveConfig()
+}
+
 func keepAliveInterval() time.Duration {
 	v := os.Getenv(envKeepAliveInterval)
 	if v == "" {
