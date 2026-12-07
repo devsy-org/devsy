@@ -1,0 +1,103 @@
+---
+title: Share a Workspace over SSH
+sidebar_label: Share over SSH
+---
+
+`devsy gateway` lets other machines reach existing workspaces through one SSH port on your computer. Each person gets a named public key grant for one workspace and one container user. Clients use plain `ssh`, `sftp` or a remote SSH IDE. They do not need Devsy or your provider credentials.
+
+### What this is, and is not
+
+This is connection access control. It is not a sandbox. A guest has every privilege of the container account in the grant: sudo, a mounted Docker socket and shared secrets all stay reachable if that account can reach them. Pick an account with only the access you want to share.
+
+- Key grants only. There are no passwords.
+- A grant names an existing non-root container user. Devsy does not create accounts or change sudo rules.
+- The gateway runs only on your computer. It installs no login service, firewall rule or router mapping.
+- A connection starts the workspace's existing container if it is stopped. It never creates a workspace, builds an image or rebuilds one.
+- Guests get none of your credentials: no git or Docker credential helpers, no commit signing, no GPG relay and no SSH agent.
+- Workspaces managed by a platform cannot be shared.
+
+### Share a workspace
+
+1. Choose the address. The default is `127.0.0.1:22022`, which only your computer can reach. To accept other machines, pick one of your IP addresses and the name clients use:
+
+   ```sh
+   devsy gateway configure --listen 192.168.1.20:22022 --advertise-host devbox.example.net
+   ```
+
+   The port must be 1024 to 65535 and not 2222. A port that is in use is an error: Devsy does not look for another one.
+
+2. Authorize the client's public key for one workspace and user. Devsy checks that the user exists and is not root, which starts the workspace if it is stopped.
+
+   ```sh
+   devsy gateway grant my-workspace --name workstation --public-key-file ./workstation.pub --user developer
+   ```
+
+   Pass a public key file, never a private key. Keys with `authorized_keys` options are rejected instead of ignoring the options.
+
+3. Turn access on for the workspace, then start the gateway:
+
+   ```sh
+   devsy gateway enable my-workspace
+   devsy gateway start
+   ```
+
+   `start` returns after the worker reports that it is listening. Run `devsy gateway status` to see what the worker says. The worker keeps running until `devsy gateway stop`, even if you close Devsy.
+
+4. Print the client configuration for the grant and send it to the guest:
+
+   ```sh
+   devsy gateway config GRANT_ID
+   ```
+
+   The output has a `~/.ssh/config` block, one line for `~/.ssh/devsy-gateway-known-hosts` and the host key fingerprint. The block turns on strict host key checking and keeps agent forwarding off. The guest replaces `YOUR_PRIVATE_KEY` with the key that matches the grant.
+
+   ```sshconfig
+   Host my-workspace
+     HostName devbox.example.net
+     Port 22022
+     User g-0123456789abcdef0123456789abcdef
+     IdentityFile ~/.ssh/YOUR_PRIVATE_KEY
+     IdentitiesOnly yes
+     HostKeyAlias devsy-gateway-GATEWAY_ID
+     UserKnownHostsFile ~/.ssh/devsy-gateway-known-hosts
+     StrictHostKeyChecking yes
+     ForwardAgent no
+   ```
+
+The SSH user name is the grant ID. It selects the workspace and is not a secret. The key must match the grant. One key can have separate grants for several workspaces on the same port.
+
+### What clients can do
+
+Shell sessions, `exec`, SFTP and port forwarding to the container's own loopback (`127.0.0.1`, `::1` or `localhost`) work. Connections to any other address are refused.
+
+Refused: remote forwards (`-R`), Unix socket forwards, X11, SSH agent forwarding and every other channel or request type. An IDE that needs one of these shows an error instead of getting a weaker fallback. A session accepts only `TERM`, `LANG` and `LC_*` environment variables.
+
+### Manage access
+
+```sh
+devsy gateway list                      # grants and their state
+devsy gateway sessions                  # live connections
+devsy gateway disconnect CONNECTION_ID  # close one connection
+devsy gateway revoke GRANT_ID           # revoke one key for good
+devsy gateway disable my-workspace      # turn a workspace off, keep its grants
+devsy gateway stop                      # turn the gateway off, keep all grants
+```
+
+- **Revoke** closes every live connection of that grant and the running gateway confirms the new policy generation before the command returns. A revoked grant is gone for good. Granting the same key again creates a new grant with a new ID.
+- **Disable** rejects every grant of a workspace and closes its sessions. Enabling it again restores only grants that are not revoked.
+- **Stop** saves `enabled=false`, closes every connection and stops the worker. Grants and per-workspace choices stay. `devsy gateway start` turns it back on.
+- Deleting a workspace or a context revokes its grants by workspace UID. Renaming a workspace keeps them. A copied or imported workspace has a new UID and gets no access.
+
+### What disconnect does not stop
+
+`disconnect`, `revoke`, `disable` and `stop` end the SSH connection and the final SSH server that served it. They do not stop processes a guest already started inside the container, such as a background job or a `nohup` command. Stop those from inside the workspace, or stop the workspace itself.
+
+### Run the worker yourself
+
+`devsy gateway serve` runs the worker in the foreground, for a service you manage yourself. It reloads the saved policy before it listens and exits when the gateway is disabled.
+
+### Files and requirements
+
+The policy, the Ed25519 host key and the worker state live in the `gateway` directory of your Devsy home (`~/.devsy/gateway` by default), readable by your user only. Commands go through a private control socket in that directory, never through the SSH port. Each Devsy home has its own gateway and worker. The host key is created once and does not change when the worker restarts.
+
+The workspace needs a current Devsy agent: the final SSH server checks its real user and group before it serves. An older agent returns an error and is never retried without the check.

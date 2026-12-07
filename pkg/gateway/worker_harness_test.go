@@ -103,15 +103,20 @@ func newWorkerEnv(t testing.TB) *workerEnv {
 		t: t, store: store, ctl: &Controller{Store: store},
 		fc: newFakeContainer(t), res: &fakeResolver{}, addr: freeAddr(t),
 	}
-	spec, signer := testSpec(t, "uid-1")
+	spec, signer := testSpec(t, testUID1)
 	e.signer = signer
-	e.res.set(testContext, "uid-1", "project")
+	e.res.set(testContext, testUID1, "project")
 	ctx := context.Background()
 	e.must(Mutation{Kind: MutConfigure, Listen: e.addr, Advertise: "devbox.example.net"})
 	out := e.must(Mutation{Kind: MutAddGrant, Grant: &spec})
 	e.grant = *out.Result.Grant
 	e.must(
-		Mutation{Kind: MutSetWorkspace, Context: testContext, WorkspaceUID: "uid-1", Enabled: true},
+		Mutation{
+			Kind:         MutSetWorkspace,
+			Context:      testContext,
+			WorkspaceUID: testUID1,
+			Enabled:      true,
+		},
 	)
 	e.must(Mutation{Kind: MutSetEnabled, Enabled: true})
 	_ = ctx

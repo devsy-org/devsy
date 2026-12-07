@@ -234,6 +234,9 @@ const (
 	InheritListener      = "inherit-listener"
 	Config               = "config"
 	Name                 = "name"
+	Listen               = "listen"
+	AdvertiseHost        = "advertise-host"
+	PublicKeyFile        = "public-key-file"
 	DryRun               = "dry-run"
 )
 

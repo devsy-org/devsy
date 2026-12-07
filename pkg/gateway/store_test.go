@@ -265,7 +265,7 @@ func mustJSON(t testing.TB, v any) []byte {
 }
 
 func addGrant(s *StoreSuite) Grant {
-	spec, _ := testSpec(s.T(), "uid-1")
+	spec, _ := testSpec(s.T(), testUID1)
 	var g Grant
 	_, err := s.store.Update(context.Background(), func(p *Policy) (bool, error) {
 		var addErr error

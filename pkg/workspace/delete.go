@@ -74,6 +74,7 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 	if err != nil {
 		return id, err
 	}
+	revokeGatewayAccess(ctx, client)
 	return id, cleanupDeletedWorkspaceFiles(ctx, opts)
 }
 

@@ -120,7 +120,7 @@ func (s *WorkerSuite) TestStopPersistsDisabledAndKeepsGrants() {
 	g, ok := p.FindGrant(e.grant.ID)
 	s.Require().True(ok)
 	s.False(g.Revoked)
-	w, found := p.FindWorkspace(testContext, "uid-1")
+	w, found := p.FindWorkspace(testContext, testUID1)
 	s.Require().True(found)
 	s.True(w.Enabled, "per-workspace choices survive a stop")
 	state, err := e.store.LoadWorker()
@@ -286,7 +286,7 @@ func (s *WorkerSuite) TestReconcileRevokesDeletedWorkspaceAndKeepsRename() {
 	s.Require().NoError(err)
 	s.Require().NoError(sess.Start("sleep"))
 
-	e.res.set(testContext, "uid-1", "renamed")
+	e.res.set(testContext, testUID1, "renamed")
 	eventually(s.T(), "display id refreshed", func() bool {
 		p, err := e.store.Load()
 		if err != nil {
@@ -298,7 +298,7 @@ func (s *WorkerSuite) TestReconcileRevokesDeletedWorkspaceAndKeepsRename() {
 	})
 	s.Equal(1, len(mustConnections(s.T(), e)), "a rename keeps the session and the grant")
 
-	e.res.remove(testContext, "uid-1")
+	e.res.remove(testContext, testUID1)
 	eventually(s.T(), "grant revoked after deletion", func() bool {
 		p, err := e.store.Load()
 		if err != nil {

@@ -28,7 +28,7 @@ func TestServerSuite(t *testing.T) {
 
 func (s *ServerSuite) TestAuthMatrixRefusesBeforeAnyBackendWork() {
 	e := newGatewayEnv(s.T(), nil)
-	good := e.grant("uid-1")
+	good := e.grant(testUID1)
 	stranger, _ := newTestKey(s.T())
 
 	cases := map[string]func() error{
@@ -61,13 +61,13 @@ func (s *ServerSuite) TestAuthMatrixRefusesBeforeAnyBackendWork() {
 
 func (s *ServerSuite) TestDisabledSwitchesRefuseBeforeBackend() {
 	e := newGatewayEnv(s.T(), nil)
-	g := e.grant("uid-1")
+	g := e.grant(testUID1)
 
-	e.mutate(func(p *Policy) { p.SetWorkspaceEnabled(testContext, "uid-1", false) })
+	e.mutate(func(p *Policy) { p.SetWorkspaceEnabled(testContext, testUID1, false) })
 	_, err := e.dial(g.Grant.ID, g.Signer)
 	s.Require().Error(err)
 
-	e.mutate(func(p *Policy) { p.SetWorkspaceEnabled(testContext, "uid-1", true) })
+	e.mutate(func(p *Policy) { p.SetWorkspaceEnabled(testContext, testUID1, true) })
 	e.mutate(func(p *Policy) { p.SetEnabled(false) })
 	_, err = e.dial(g.Grant.ID, g.Signer)
 	s.Require().Error(err)
@@ -81,7 +81,7 @@ func (s *ServerSuite) TestDisabledSwitchesRefuseBeforeBackend() {
 
 func (s *ServerSuite) TestOnlyPublicKeyAuthIsOffered() {
 	e := newGatewayEnv(s.T(), nil)
-	e.grant("uid-1")
+	e.grant(testUID1)
 	_, err := ssh.Dial("tcp", e.addr, &ssh.ClientConfig{
 		User:            "g-" + strings.Repeat("a", 32),
 		Auth:            []ssh.AuthMethod{ssh.Password("hunter2")},
@@ -98,7 +98,7 @@ func (s *ServerSuite) TestOnlyPublicKeyAuthIsOffered() {
 
 func (s *ServerSuite) TestKeyCallbackStartsNoBackend() {
 	e := newGatewayEnv(s.T(), nil)
-	g := e.grant("uid-1")
+	g := e.grant(testUID1)
 	_, err := e.srv.authenticate(fakeMeta{user: g.Grant.ID}, g.Signer.PublicKey())
 	s.Require().NoError(err)
 	s.Zero(e.fc.opens.Load(), "a key query proves no possession and must not start a backend")
@@ -106,7 +106,7 @@ func (s *ServerSuite) TestKeyCallbackStartsNoBackend() {
 
 func (s *ServerSuite) TestBackendOpensOnceAfterAuth() {
 	e := newGatewayEnv(s.T(), nil)
-	g := e.grant("uid-1")
+	g := e.grant(testUID1)
 	c := e.dialGrant(g)
 	out, err := c.NewSession()
 	s.Require().NoError(err)
@@ -116,7 +116,7 @@ func (s *ServerSuite) TestBackendOpensOnceAfterAuth() {
 
 func (s *ServerSuite) TestExecStdoutStderrAndExitStatus() {
 	e := newGatewayEnv(s.T(), nil)
-	c := e.dialGrant(e.grant("uid-1"))
+	c := e.dialGrant(e.grant(testUID1))
 	sess, err := c.NewSession()
 	s.Require().NoError(err)
 	var stdout, stderr bytes.Buffer
@@ -132,7 +132,7 @@ func (s *ServerSuite) TestExecStdoutStderrAndExitStatus() {
 
 func (s *ServerSuite) TestBinaryStdinEOFAndHalfClose() {
 	e := newGatewayEnv(s.T(), nil)
-	c := e.dialGrant(e.grant("uid-1"))
+	c := e.dialGrant(e.grant(testUID1))
 	sess, err := c.NewSession()
 	s.Require().NoError(err)
 	payload := make([]byte, 1<<20)
@@ -151,7 +151,7 @@ func (s *ServerSuite) TestBinaryStdinEOFAndHalfClose() {
 
 func (s *ServerSuite) TestPtyWindowChangeAndSignal() {
 	e := newGatewayEnv(s.T(), nil)
-	c := e.dialGrant(e.grant("uid-1"))
+	c := e.dialGrant(e.grant(testUID1))
 	sess, err := c.NewSession()
 	s.Require().NoError(err)
 	s.Require().NoError(sess.RequestPty("xterm-256color", 24, 80, ssh.TerminalModes{ssh.ECHO: 0}))
@@ -186,7 +186,7 @@ func (s *ServerSuite) TestPtyWindowChangeAndSignal() {
 
 func (s *ServerSuite) TestEnvFilter() {
 	e := newGatewayEnv(s.T(), nil)
-	c := e.dialGrant(e.grant("uid-1"))
+	c := e.dialGrant(e.grant(testUID1))
 	sess, err := c.NewSession()
 	s.Require().NoError(err)
 	for _, name := range []string{"TERM", "LANG", "LC_ALL", "LC_MESSAGES"} {
@@ -202,7 +202,7 @@ func (s *ServerSuite) TestEnvFilter() {
 
 func (s *ServerSuite) TestOneStartRequestPerSession() {
 	e := newGatewayEnv(s.T(), nil)
-	c := e.dialGrant(e.grant("uid-1"))
+	c := e.dialGrant(e.grant(testUID1))
 	ch, reqs, err := c.OpenChannel("session", nil)
 	s.Require().NoError(err)
 	go ssh.DiscardRequests(reqs)
@@ -224,7 +224,7 @@ func (s *ServerSuite) TestOneStartRequestPerSession() {
 
 func (s *ServerSuite) TestRejectedRequestsAndChannels() {
 	e := newGatewayEnv(s.T(), nil)
-	c := e.dialGrant(e.grant("uid-1"))
+	c := e.dialGrant(e.grant(testUID1))
 	ch, reqs, err := c.OpenChannel("session", nil)
 	s.Require().NoError(err)
 	go ssh.DiscardRequests(reqs)
@@ -270,7 +270,7 @@ func (s *ServerSuite) TestRejectedRequestsAndChannels() {
 
 func (s *ServerSuite) TestSFTPBinaryTransfer() {
 	e := newGatewayEnv(s.T(), nil)
-	c := e.dialGrant(e.grant("uid-1"))
+	c := e.dialGrant(e.grant(testUID1))
 	client, err := sftp.NewClient(c)
 	s.Require().NoError(err)
 	defer func() { _ = client.Close() }()
@@ -326,7 +326,7 @@ func (s *ServerSuite) TestDirectTCPIPOnlyReachesContainerLoopback() {
 	containerAddr, _ := startService(s.T(), "container")
 	hostAddr, hostAccepted := startService(s.T(), "host")
 	e.fc.loopbackAddr = containerAddr
-	c := e.dialGrant(e.grant("uid-1"))
+	c := e.dialGrant(e.grant(testUID1))
 	_, hostPort, _ := net.SplitHostPort(hostAddr)
 
 	for _, host := range []string{loopbackV4, "localhost", "LOCALHOST", "::1"} {
@@ -385,7 +385,7 @@ func (s *ServerSuite) TestDirectTCPIPPayloadValidation() {
 
 func (s *ServerSuite) TestRevokeClosesLiveSessionsAndBackend() {
 	e := newGatewayEnv(s.T(), nil)
-	a, b := e.grant("uid-1"), e.grant("uid-2")
+	a, b := e.grant(testUID1), e.grant(testUID2)
 	ca, cb := e.dialGrant(a), e.dialGrant(b)
 	sa, err := ca.NewSession()
 	s.Require().NoError(err)
@@ -410,10 +410,10 @@ func (s *ServerSuite) TestRevokeClosesLiveSessionsAndBackend() {
 
 func (s *ServerSuite) TestDisableWorkspaceAndGatewayCloseConnections() {
 	e := newGatewayEnv(s.T(), nil)
-	a, b := e.grant("uid-1"), e.grant("uid-2")
+	a, b := e.grant(testUID1), e.grant(testUID2)
 	ca, cb := e.dialGrant(a), e.dialGrant(b)
 
-	e.mutate(func(p *Policy) { p.SetWorkspaceEnabled(testContext, "uid-1", false) })
+	e.mutate(func(p *Policy) { p.SetWorkspaceEnabled(testContext, testUID1, false) })
 	eventually(s.T(), "workspace connection closed", func() bool {
 		_, _, err := ca.SendRequest("keepalive@openssh.com", true, nil)
 
@@ -429,7 +429,7 @@ func (s *ServerSuite) TestDisableWorkspaceAndGatewayCloseConnections() {
 
 func (s *ServerSuite) TestNewChannelAfterRevokeIsNeverAccepted() {
 	e := newGatewayEnv(s.T(), nil)
-	g := e.grant("uid-1")
+	g := e.grant(testUID1)
 	c := e.dialGrant(g)
 	sess, err := c.NewSession()
 	s.Require().NoError(err)
@@ -453,7 +453,7 @@ func (s *ServerSuite) TestRevokeDuringBackendStartup() {
 
 		return ctx.Err()
 	}
-	g := e.grant("uid-1")
+	g := e.grant(testUID1)
 	c := e.dialGrant(g)
 	<-started
 	opened := make(chan error, 1)
@@ -496,7 +496,7 @@ func (s *ServerSuite) TestBackendFailureClosesOnlyThatConnection() {
 
 func (s *ServerSuite) TestDisconnectAndSessions() {
 	e := newGatewayEnv(s.T(), nil)
-	g := e.grant("uid-1")
+	g := e.grant(testUID1)
 	c := e.dialGrant(g)
 	eventually(s.T(), "listed as connected", func() bool {
 		list := e.srv.Connections()
@@ -505,7 +505,7 @@ func (s *ServerSuite) TestDisconnectAndSessions() {
 	})
 	info := e.srv.Connections()[0]
 	s.Equal(g.Grant.ID, info.GrantID)
-	s.Equal("uid-1", info.WorkspaceUID)
+	s.Equal(testUID1, info.WorkspaceUID)
 	s.Equal(g.Grant.Fingerprint, info.Fingerprint)
 	s.True(strings.HasPrefix(info.ID, "c-"))
 
@@ -568,7 +568,7 @@ func (s *ServerSuite) TestHandshakeLimit() {
 
 func (s *ServerSuite) TestConnectionLimit() {
 	e := admissionEnv(s.T())
-	g := e.grant("uid-1")
+	g := e.grant(testUID1)
 	e.dialGrant(g)
 	e.dialGrant(g)
 	c3, err := e.dial(g.Grant.ID, g.Signer)
@@ -586,7 +586,7 @@ func (s *ServerSuite) TestConnectionLimit() {
 
 func (s *ServerSuite) TestChannelLimit() {
 	e := admissionEnv(s.T())
-	c := e.dialGrant(e.grant("uid-1"))
+	c := e.dialGrant(e.grant(testUID1))
 	var chans []ssh.Channel
 	for range 2 {
 		ch, reqs, err := c.OpenChannel("session", nil)
@@ -609,7 +609,7 @@ func (s *ServerSuite) TestKeepAliveClosesUnresponsiveClient() {
 		o.KeepAliveMax = 2
 		o.KeepAliveProbe = 60 * time.Millisecond
 	})
-	g := e.grant("uid-1")
+	g := e.grant(testUID1)
 	raw, err := net.Dial("tcp", e.addr)
 	s.Require().NoError(err)
 	defer func() { _ = raw.Close() }()
@@ -628,7 +628,7 @@ func (s *ServerSuite) TestKeepAliveClosesUnresponsiveClient() {
 
 func (s *ServerSuite) TestServerCloseStopsEverything() {
 	e := newGatewayEnv(s.T(), nil)
-	c := e.dialGrant(e.grant("uid-1"))
+	c := e.dialGrant(e.grant(testUID1))
 	eventually(s.T(), "backend connected", func() bool {
 		list := e.srv.Connections()
 

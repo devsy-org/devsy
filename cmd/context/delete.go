@@ -7,6 +7,8 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/gateway"
+	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/spf13/cobra"
 )
 
@@ -79,7 +81,14 @@ func deleteRegisteredContext(cfg *config.Config, contextName string) error {
 	if err != nil {
 		return err
 	}
-	return deleteContextValues(request)
+	if err := deleteContextValues(request); err != nil {
+		return err
+	}
+	if err := gateway.RevokeForContext(context.Background(), contextName); err != nil {
+		log.Warnf("could not revoke remote access for context %s: %v", contextName, err)
+	}
+
+	return nil
 }
 
 // removeContextDir removes the directory for a deleted context.

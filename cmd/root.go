@@ -19,6 +19,7 @@ import (
 	envcmd "github.com/devsy-org/devsy/cmd/env"
 	"github.com/devsy-org/devsy/cmd/feature"
 	"github.com/devsy-org/devsy/cmd/flags"
+	gatewaycmd "github.com/devsy-org/devsy/cmd/gateway"
 	"github.com/devsy-org/devsy/cmd/ide"
 	cmdinternal "github.com/devsy-org/devsy/cmd/internal"
 	"github.com/devsy-org/devsy/cmd/login"
@@ -470,6 +471,7 @@ func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags)
 		dependency.NewCommand(globalFlags),
 		envcmd.NewEnvCmd(globalFlags),
 		feature.NewFeatureCmd(globalFlags),
+		gatewaycmd.NewGatewayCmd(globalFlags),
 		ide.NewIDECmd(globalFlags),
 		login.NewLoginCmd(),
 		logout.NewLogoutCmd(),
