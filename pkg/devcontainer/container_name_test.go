@@ -35,12 +35,26 @@ func TestDefaultContainerName(t *testing.T) {
 }
 
 func TestIdentityContainerName(t *testing.T) {
-	first := []string{"project=one", "location=a=b"}
-	assert.Equal(t, identityContainerName("app", first), identityContainerName("app", []string{"location=a=b", "project=one"}))
-	assert.NotEqual(t, identityContainerName("app", first), identityContainerName("app", []string{"project=two", "location=a=b"}))
-	assert.NotEqual(t, identityContainerName("app", first), identityContainerName("other", first))
-	assert.NotEqual(t, identityContainerName("app", first), identityContainerName("APP", first))
-	assert.Equal(t, identityContainerName("app", nil), identityContainerName("app", config.GetDockerLabelForID("app")))
+	const locationLabel = "location=a=b"
+	first := []string{projectOneLabel, locationLabel}
+	firstName := identityContainerName("app", first)
+	assert.Equal(
+		t,
+		firstName,
+		identityContainerName("app", []string{locationLabel, projectOneLabel}),
+	)
+	assert.NotEqual(
+		t,
+		firstName,
+		identityContainerName("app", []string{"project=two", locationLabel}),
+	)
+	assert.NotEqual(t, firstName, identityContainerName("other", first))
+	assert.NotEqual(t, firstName, identityContainerName("APP", first))
+	assert.Equal(
+		t,
+		identityContainerName("app", nil),
+		identityContainerName("app", config.GetDockerLabelForID("app")),
+	)
 	assert.NotEqual(t, identityContainerName("app", nil), identityContainerName("app-", nil))
 	assert.Len(t, identityContainerName(strings.Repeat("a", 80), first), 63)
 }
