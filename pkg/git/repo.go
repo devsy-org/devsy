@@ -155,7 +155,8 @@ func (r *Repo) CloneFromInfo(
 		options...,
 	)
 	c := newCloneConfig(options...)
-	deferSubmodules := c.recurseSubmodules && c.strategy != BareCloneStrategy && (gitInfo.PR != "" || gitInfo.Commit != "")
+	deferSubmodules := c.recurseSubmodules && c.strategy != BareCloneStrategy &&
+		(gitInfo.PR != "" || gitInfo.Commit != "")
 	if deferSubmodules {
 		c.recurseSubmodules = false
 	}
