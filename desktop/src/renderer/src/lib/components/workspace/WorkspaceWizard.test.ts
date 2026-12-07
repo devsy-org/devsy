@@ -603,6 +603,33 @@ describe("WorkspaceWizard", () => {
       unmount()
     })
 
+    it("reports a conflict for the default label and accepts a distinct label", async () => {
+      workspaces.set([{ id: "other", displayName: "Python" }])
+      const { unmount } = await reviewStep()
+      expect(field("workspace-name").value).toBe("python")
+      expect(field("workspace-display-label").value).toBe("python")
+      expect(
+        document.querySelector("#workspace-display-label-error")?.textContent ??
+          "",
+      ).toContain('already used by workspace "other"')
+      expect(getLaunchButton().disabled).toBe(true)
+
+      await fireEvent.input(field("workspace-display-label"), {
+        target: { value: "Python Box" },
+      })
+      await flushAsync()
+      expect(getLaunchButton().disabled).toBe(false)
+      await fireEvent.click(getLaunchButton())
+      await flushAsync()
+      expect(workspaceUp).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspaceId: "python",
+          displayName: "Python Box",
+        }),
+      )
+      unmount()
+    })
+
     it("shows alias conflicts and validation errors before launch", async () => {
       workspaces.set([{ id: "other", sshHostAlias: "dev" } as never])
       const { unmount } = await reviewStep()
