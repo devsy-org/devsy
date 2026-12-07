@@ -699,41 +699,44 @@ func TestManifestRecoversAfterRestart(t *testing.T) {
 	}
 }
 
+// padStore fills the store to MaxStoreBytes with a file under run.
+func padStore(t *testing.T, s *Store, run string) {
+	t.Helper()
+	require.NoError(t, s.withStoreLock(true, func() error {
+		require.NoError(t, os.MkdirAll(filepath.Join(s.root, runsDirName, run), 0o700))
+		n := int64(MaxStoreBytes) - s.usage.Total
+		f, err := os.Create( //nolint:gosec // test path under t.TempDir
+			filepath.Join(s.root, runsDirName, run, "padding"),
+		)
+		require.NoError(t, err)
+		require.NoError(t, f.Truncate(n))
+		require.NoError(t, f.Close())
+		s.usage.add(run, n)
+
+		return nil
+	}))
+}
+
+// staleManifestStore commits a terminal record whose manifest write failed.
+func staleManifestStore(t *testing.T) (*Store, string, Record) {
+	t.Helper()
+	s, _ := newTestStore(t)
+	runID := newRun(t, s, uidA)
+	pid := newProducer(t, s, runID)
+	rec := newSeq(runID, pid).terminal(true)
+	s.manifestFault = func() error { return errors.New("manifest disk error") }
+	_, err := s.Append([]Record{rec})
+	require.Error(t, err)
+
+	return s, runID, rec
+}
+
 func TestRecoveryStaysWithinStoreLimit(t *testing.T) {
-	pad := func(t *testing.T, s *Store, run string) {
-		t.Helper()
-		require.NoError(t, s.withStoreLock(true, func() error {
-			require.NoError(t, os.MkdirAll(filepath.Join(s.root, runsDirName, run), 0o700))
-			n := int64(MaxStoreBytes) - s.usage.Total
-			f, err := os.Create( //nolint:gosec // test path under t.TempDir
-				filepath.Join(s.root, runsDirName, run, "padding"),
-			)
-			require.NoError(t, err)
-			require.NoError(t, f.Truncate(n))
-			require.NoError(t, f.Close())
-			s.usage.add(run, n)
-
-			return nil
-		}))
-	}
-	stale := func(t *testing.T) (*Store, string, Record) {
-		t.Helper()
-		s, _ := newTestStore(t)
-		runID := newRun(t, s, uidA)
-		pid := newProducer(t, s, runID)
-		rec := newSeq(runID, pid).terminal(true)
-		s.manifestFault = func() error { return errors.New("manifest disk error") }
-		_, err := s.Append([]Record{rec})
-		require.Error(t, err)
-
-		return s, runID, rec
-	}
-
 	t.Run("nothing to reclaim", func(t *testing.T) {
-		first, runID, rec := stale(t)
+		first, runID, rec := staleManifestStore(t)
 		second, err := Open(Options{Root: first.root, Now: first.now})
 		require.NoError(t, err)
-		pad(t, second, "padding")
+		padStore(t, second, "padding")
 
 		_, err = second.Append([]Record{rec})
 		require.ErrorIs(t, err, ErrCapacity)
@@ -753,12 +756,12 @@ func TestRecoveryStaysWithinStoreLimit(t *testing.T) {
 	})
 
 	t.Run("reclaims a completed run", func(t *testing.T) {
-		first, runID, rec := stale(t)
+		first, runID, rec := staleManifestStore(t)
 		second, err := Open(Options{Root: first.root, Now: first.now})
 		require.NoError(t, err)
 		old := newRun(t, second, "old")
 		finishRun(t, second, old)
-		pad(t, second, old)
+		padStore(t, second, old)
 
 		res, err := second.Append([]Record{rec})
 		require.NoError(t, err)

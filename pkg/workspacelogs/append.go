@@ -176,12 +176,9 @@ func (s *Store) tailSynced(dir string, t tail) bool {
 // also covers a restart. The manifest records the last applied sequence per
 // producer; an absent value replays the whole producer once.
 func (w *batchWriter) healManifest() error {
-	if w.t.lastSeq == 0 || w.store.tailSynced(w.dir, w.t) {
-		return nil
-	}
 	producerID := filepath.Base(w.dir)
-	i := w.manifest.producer(producerID)
-	if i < 0 || w.manifest.Producers[i].AppliedSeq >= w.t.lastSeq {
+	i := w.pendingProducer(producerID)
+	if i < 0 {
 		return nil
 	}
 	next, err := cloneManifest(w.manifest)
@@ -201,6 +198,20 @@ func (w *batchWriter) healManifest() error {
 	next.UpdatedAt = w.store.now().UTC()
 
 	return w.rewriteManifest(next)
+}
+
+// pendingProducer returns the manifest index of producerID when committed
+// records are ahead of its applied sequence, or -1 when nothing is pending.
+func (w *batchWriter) pendingProducer(producerID string) int {
+	if w.t.lastSeq == 0 || w.store.tailSynced(w.dir, w.t) {
+		return -1
+	}
+	i := w.manifest.producer(producerID)
+	if i < 0 || w.manifest.Producers[i].AppliedSeq >= w.t.lastSeq {
+		return -1
+	}
+
+	return i
 }
 
 func manifestDiffers(a, b *RunManifest) (bool, error) {
@@ -253,7 +264,7 @@ func replaySegments(dir string, after, last uint64, fn func(rec *Record)) error 
 			continue
 		}
 		err = scanSegment(filepath.Join(dir, seg.name), func(rec *Record) bool {
-			if rec != nil && rec.Sequence > after && rec.Sequence <= last {
+			if inReplayRange(rec, after, last) {
 				fn(rec)
 			}
 
@@ -265,6 +276,10 @@ func replaySegments(dir string, after, last uint64, fn func(rec *Record)) error 
 	}
 
 	return nil
+}
+
+func inReplayRange(rec *Record, after, last uint64) bool {
+	return rec != nil && rec.Sequence > after && rec.Sequence <= last
 }
 
 func cloneManifest(m *RunManifest) (*RunManifest, error) {
