@@ -80,19 +80,19 @@ type Grant struct {
 
 // Identity is the verified container account a grant runs as.
 type Identity struct {
-	User string
-	UID  int
-	GID  int
+	User string `json:"user"`
+	UID  int    `json:"uid"`
+	GID  int    `json:"gid"`
 }
 
 // GrantSpec is the input to AddGrant.
 type GrantSpec struct {
-	Label        string
-	Context      string
-	WorkspaceUID string
-	WorkspaceID  string
-	Identity     Identity
-	PublicKey    string
+	Label        string   `json:"label"`
+	Context      string   `json:"context"`
+	WorkspaceUID string   `json:"workspaceUid"`
+	WorkspaceID  string   `json:"workspaceId,omitempty"`
+	Identity     Identity `json:"identity"`
+	PublicKey    string   `json:"publicKey"`
 }
 
 // Errors returned by policy mutations.

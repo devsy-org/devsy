@@ -32,7 +32,7 @@ func testSpec(t testing.TB, uid string) (GrantSpec, ssh.Signer) {
 
 	return GrantSpec{
 		Label:        "laptop",
-		Context:      "default",
+		Context:      testContext,
 		WorkspaceUID: uid,
 		WorkspaceID:  "project",
 		Identity:     Identity{User: testUser, UID: 1000, GID: 1000},
@@ -54,6 +54,9 @@ const (
 	testUser      = "dev"
 	testRoot      = "root"
 	testSFTP      = "sftp"
+	testContext   = "default"
+	testWildAddr  = "0.0.0.0:3000"
+	testLoopAddr  = "127.0.0.1:3000"
 	testTermSig   = "TERM"
 	testReserved  = "127.0.0.1:2222"
 	testOSWindows = "windows"

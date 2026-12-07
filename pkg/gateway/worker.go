@@ -1,0 +1,360 @@
+package gateway
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"sync"
+	"time"
+
+	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/gofrs/flock"
+	"golang.org/x/crypto/ssh"
+)
+
+const (
+	workerLockFile           = "worker.lock"
+	defaultReconcileInterval = 30 * time.Second
+)
+
+// WorkerOptions configures a Worker.
+type WorkerOptions struct {
+	Store    *Store
+	Backend  Backend
+	Resolver Resolver
+	Limits   Limits
+
+	// ReconcileInterval bounds how long a deleted workspace can stay
+	// authorized. Default 30 seconds.
+	ReconcileInterval time.Duration
+
+	// KeepAlive overrides server keepalive settings (tests).
+	KeepAlive ServerOptions
+}
+
+// Worker is the foreground process behind `gateway serve`. It owns the
+// listener, applies policy changes and answers the control transport.
+type Worker struct {
+	opts  WorkerOptions
+	store *Store
+
+	lock *flock.Flock
+	srv  *Server
+	slot *listenerSlot
+	ctl  *controlServer
+
+	mu        sync.Mutex
+	policy    *Policy
+	applied   uint64
+	started   time.Time
+	launchID  string
+	bindError string
+
+	stopOnce sync.Once
+	stop     chan struct{}
+}
+
+// NewWorker returns a Worker. Store and Backend are required.
+func NewWorker(opts WorkerOptions) (*Worker, error) {
+	if opts.Store == nil || opts.Backend == nil {
+		return nil, errors.New("gateway worker needs a store and a backend")
+	}
+	if opts.ReconcileInterval <= 0 {
+		opts.ReconcileInterval = defaultReconcileInterval
+	}
+
+	return &Worker{opts: opts, store: opts.Store, stop: make(chan struct{})}, nil
+}
+
+// Run serves until ctx ends or the gateway is disabled. It reloads the
+// persisted policy before listening, so a restart never serves stale grants.
+func (w *Worker) Run(ctx context.Context) error {
+	if err := w.acquire(); err != nil {
+		return err
+	}
+	defer w.release()
+	if err := w.start(ctx); err != nil {
+		w.shutdown(w.failureStatus())
+
+		return err
+	}
+	w.wait(ctx)
+	w.shutdown(WorkerStopped)
+
+	return nil
+}
+
+// Mutate applies one change: it persists atomically, applies the result to
+// the live server, closes revoked connections and returns the generation the
+// worker now enforces. The caller may treat that as the acknowledgement.
+func (w *Worker) Mutate(ctx context.Context, m Mutation) (MutationResult, uint64, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var res MutationResult
+	apply := func(p *Policy) (bool, error) {
+		r, changed, err := m.Apply(p, time.Now())
+		res = r
+
+		return changed, err
+	}
+	next, err := w.persist(ctx, m, apply)
+	if err != nil {
+		return res, 0, err
+	}
+	w.adopt(next)
+
+	return res, w.applied, nil
+}
+
+func (w *Worker) acquire() error {
+	w.lock = flock.New(w.store.path(workerLockFile))
+	ok, err := w.lock.TryLock()
+	if err != nil {
+		return fmt.Errorf("lock gateway worker: %w", err)
+	}
+	if !ok {
+		return errors.New("a gateway worker is already running for this Devsy home")
+	}
+
+	return nil
+}
+
+func (w *Worker) release() { _ = w.lock.Unlock() }
+
+func (w *Worker) start(ctx context.Context) error {
+	p, err := w.store.Load()
+	if err != nil {
+		return err
+	}
+	if !p.Gateway.Enabled {
+		return errors.New("the gateway is disabled; run `devsy gateway start`")
+	}
+	hostKey, err := w.store.HostKey()
+	if err != nil {
+		return err
+	}
+	w.policy, w.applied, w.started = p, p.Gateway.Generation, time.Now()
+	if st, err := w.store.LoadWorker(); err == nil && st != nil {
+		w.launchID = st.LaunchID
+	}
+	if err := w.buildServer(hostKey); err != nil {
+		return err
+	}
+	if err := w.slot.Bind(p.Gateway.ListenAddress); err != nil {
+		w.bindError = err.Error()
+		w.publish()
+
+		return err
+	}
+
+	return w.startControl(ctx)
+}
+
+func (w *Worker) buildServer(hostKey ssh.Signer) error {
+	opts := w.opts.KeepAlive
+	opts.HostKey, opts.Policy, opts.Backend, opts.Limits = hostKey, w.policy, w.opts.Backend, w.opts.Limits
+	srv, err := NewServer(opts)
+	if err != nil {
+		return err
+	}
+	w.srv = srv
+	w.slot = newListenerSlot(func(ln net.Listener) {
+		go func() { _ = srv.Serve(ln) }()
+	})
+
+	return nil
+}
+
+func (w *Worker) startControl(ctx context.Context) error {
+	ln, err := w.store.listenControl()
+	if err != nil {
+		return err
+	}
+	w.ctl = newControlServer(ln, w.handleControl)
+	go w.ctl.serve(ctx)
+	go w.reconcileLoop(ctx)
+	w.publish()
+
+	return nil
+}
+
+func (w *Worker) wait(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+	case <-w.stop:
+	}
+}
+
+// shutdown closes the listener, every connection and the control socket,
+// then publishes the stopped state. It tolerates a partly started worker.
+func (w *Worker) shutdown(final WorkerStatus) {
+	if w.slot != nil {
+		w.slot.Close()
+	}
+	if w.srv != nil {
+		_ = w.srv.Close()
+	}
+	if w.ctl != nil {
+		w.ctl.close()
+	}
+	w.mu.Lock()
+	w.publishLocked(final)
+	w.mu.Unlock()
+}
+
+// failureStatus keeps a bind failure visible after a failed start.
+func (w *Worker) failureStatus() WorkerStatus {
+	if w.bindError != "" {
+		return WorkerBindFailed
+	}
+
+	return WorkerStopped
+}
+
+func (w *Worker) requestStop() {
+	w.stopOnce.Do(func() { close(w.stop) })
+}
+
+// persist writes the change. A listener move binds first and commits the
+// policy only after the new endpoint is open.
+func (w *Worker) persist(
+	ctx context.Context,
+	m Mutation,
+	apply func(*Policy) (bool, error),
+) (*Policy, error) {
+	if m.Kind != MutConfigure || m.Listen == "" {
+		return w.store.Update(ctx, apply)
+	}
+	if _, err := ParseListenAddress(m.Listen); err != nil {
+		return nil, err
+	}
+	var next *Policy
+	err := w.slot.Replace(m.Listen, func() error {
+		var uerr error
+		next, uerr = w.store.Update(ctx, apply)
+
+		return uerr
+	})
+	if err != nil {
+		w.noteBindState(err)
+
+		return nil, err
+	}
+	w.bindError = ""
+
+	return next, nil
+}
+
+func (w *Worker) noteBindState(err error) {
+	if w.slot.Addr() == "" {
+		w.bindError = err.Error()
+	}
+	w.publishLocked(w.currentStatus())
+}
+
+// adopt enforces p. The caller holds w.mu.
+func (w *Worker) adopt(p *Policy) {
+	w.policy = p
+	w.applied = w.srv.ApplyPolicy(p)
+	w.publishLocked(w.currentStatus())
+	if !p.Gateway.Enabled {
+		w.requestStop()
+	}
+}
+
+func (w *Worker) currentStatus() WorkerStatus {
+	if w.slot == nil || w.slot.Addr() == "" {
+		return WorkerBindFailed
+	}
+
+	return WorkerListening
+}
+
+func (w *Worker) publish() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.publishLocked(w.currentStatus())
+}
+
+func (w *Worker) publishLocked(status WorkerStatus) {
+	if w.policy == nil {
+		return
+	}
+	st, _ := w.store.LoadWorker()
+	if st == nil {
+		st = &WorkerState{}
+	}
+	st.GatewayID = w.policy.Gateway.ID
+	st.LaunchID = w.launchID
+	st.AppliedGeneration = w.applied
+	st.StartedAt = w.started
+	st.Status = status
+	st.Error = w.bindError
+	st.ListenAddress = ""
+	if w.slot != nil {
+		st.ListenAddress = w.slot.Addr()
+	}
+	if err := w.store.SaveWorker(*st); err != nil {
+		log.Warnf("gateway worker could not save its state: %v", err)
+	}
+}
+
+func (w *Worker) info() *WorkerInfo {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	return w.infoLocked()
+}
+
+func (w *Worker) infoLocked() *WorkerInfo {
+	addr := ""
+	if w.slot != nil {
+		addr = w.slot.Addr()
+	}
+
+	return &WorkerInfo{
+		GatewayID:         w.policy.Gateway.ID,
+		LaunchID:          w.launchID,
+		Status:            w.currentStatus(),
+		ListenAddress:     addr,
+		AppliedGeneration: w.applied,
+		PolicyGeneration:  w.policy.Gateway.Generation,
+		StartedAt:         w.started,
+		Error:             w.bindError,
+	}
+}
+
+func (w *Worker) handleControl(ctx context.Context, req ControlRequest) ControlResponse {
+	if req.GatewayID != w.info().GatewayID {
+		return ControlResponse{Error: "gateway id mismatch"}
+	}
+	switch req.Op {
+	case OpStatus:
+		return ControlResponse{OK: true, Worker: w.info()}
+	case OpConnections:
+		return ControlResponse{OK: true, Connections: w.srv.Connections()}
+	case OpDisconnect:
+		if !w.srv.Disconnect(req.ConnectionID) {
+			return ControlResponse{Error: "connection not found"}
+		}
+
+		return ControlResponse{OK: true, Worker: w.info()}
+	case OpMutate:
+		return w.handleMutate(ctx, req)
+	default:
+		return ControlResponse{Error: "unknown operation"}
+	}
+}
+
+func (w *Worker) handleMutate(ctx context.Context, req ControlRequest) ControlResponse {
+	if req.Mutation == nil {
+		return ControlResponse{Error: "mutation is required"}
+	}
+	res, _, err := w.Mutate(ctx, *req.Mutation)
+	if err != nil {
+		return ControlResponse{Error: err.Error()}
+	}
+
+	return ControlResponse{OK: true, Result: &res, Worker: w.info()}
+}

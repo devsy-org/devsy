@@ -15,10 +15,10 @@ const dirMode = 0o700
 // prepareDir creates dir and replaces its ACL with one that grants only the
 // current user access, inherited by files created inside.
 func prepareDir(dir string) error {
-	if err := os.MkdirAll(dir, dirMode); err != nil {
+	if err := os.MkdirAll(dir, dirMode); err != nil { //nolint:gosec // the gateway directory
 		return err
 	}
-	info, err := os.Lstat(dir)
+	info, err := os.Lstat(dir) //nolint:gosec // the gateway directory
 	if err != nil {
 		return err
 	}

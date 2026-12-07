@@ -23,7 +23,7 @@ func TestPolicySuite(t *testing.T) {
 func (s *PolicySuite) TestListenAddress() {
 	good := []string{
 		"127.0.0.1:22022",
-		"0.0.0.0:3000",
+		testWildAddr,
 		"[::1]:4000",
 		"192.168.1.20:65535",
 		"10.0.0.1:1024",
@@ -110,7 +110,7 @@ func (s *PolicySuite) TestAddGrantDoesNotEnableWorkspace() {
 	s.Require().NoError(err)
 	s.True(ValidGrantID(g.ID))
 
-	w, ok := p.FindWorkspace("default", "uid-1")
+	w, ok := p.FindWorkspace(testContext, "uid-1")
 	s.Require().True(ok)
 	s.False(w.Enabled)
 
@@ -175,11 +175,11 @@ func (s *PolicySuite) TestWorkspaceDisableAndReenableRestoresOnlyValidGrants() {
 
 	_, err = p.RevokeGrant(g.ID)
 	s.Require().NoError(err)
-	p.SetWorkspaceEnabled("default", "uid-1", false)
+	p.SetWorkspaceEnabled(testContext, "uid-1", false)
 	_, err = p.Authorize(g2.ID, signer2.PublicKey())
 	assertDenied(s, err, DenyWorkspaceDisabled)
 
-	p.SetWorkspaceEnabled("default", "uid-1", true)
+	p.SetWorkspaceEnabled(testContext, "uid-1", true)
 	_, err = p.Authorize(g2.ID, signer2.PublicKey())
 	s.Require().NoError(err)
 
@@ -205,7 +205,7 @@ func (s *PolicySuite) TestRevokeIsPermanentAndNewGrantGetsNewID() {
 	parsed, err := ParsePublicKey(g.PublicKey)
 	s.Require().NoError(err)
 	spec := GrantSpec{
-		Label: "again", Context: "default", WorkspaceUID: "uid-1",
+		Label: "again", Context: testContext, WorkspaceUID: "uid-1",
 		Identity: Identity{User: testUser, UID: 1000, GID: 1000}, PublicKey: g.PublicKey,
 	}
 	g2, err := p.AddGrant(spec, testNow)
@@ -221,15 +221,15 @@ func (s *PolicySuite) TestRecheckDetectsChanges() {
 	p, g, d := enabledPolicy(s)
 	s.Require().NoError(p.Recheck(d))
 
-	p.SetDisplayID("default", "uid-1", "renamed")
+	p.SetDisplayID(testContext, "uid-1", "renamed")
 	s.Require().NoError(p.Recheck(d), "a rename must keep the connection authorized")
 	got, _ := p.FindGrant(g.ID)
 	s.Equal("renamed", got.WorkspaceID)
 
 	cloned := p.Clone()
-	cloned.SetWorkspaceEnabled("default", "uid-1", false)
+	cloned.SetWorkspaceEnabled(testContext, "uid-1", false)
 	assertDenied(s, cloned.Recheck(d), DenyWorkspaceDisabled)
-	cloned.SetWorkspaceEnabled("default", "uid-1", true)
+	cloned.SetWorkspaceEnabled(testContext, "uid-1", true)
 	assertDenied(s, cloned.Recheck(d), DenyStale)
 
 	_, err := p.RevokeGrant(g.ID)
@@ -249,11 +249,11 @@ func (s *PolicySuite) TestRevokeWorkspaceAndContext() {
 	_, err := p.AddGrant(other, testNow)
 	s.Require().NoError(err)
 
-	s.Equal(1, p.RevokeWorkspace("default", "a"))
-	_, ok := p.FindWorkspace("default", "a")
+	s.Equal(1, p.RevokeWorkspace(testContext, "a"))
+	_, ok := p.FindWorkspace(testContext, "a")
 	s.False(ok)
-	s.Equal(1, p.RevokeContext("default"))
-	s.Equal(0, p.RevokeContext("default"))
+	s.Equal(1, p.RevokeContext(testContext))
+	s.Equal(0, p.RevokeContext(testContext))
 	_, ok = p.FindWorkspace("other", "c")
 	s.True(ok)
 	s.Equal(1, p.RevokeContext("other"))
@@ -370,7 +370,7 @@ func enabledPolicy(s *PolicySuite) (*Policy, Grant, Decision) {
 	g, err := p.AddGrant(spec, testNow)
 	s.Require().NoError(err)
 	p.SetEnabled(true)
-	p.SetWorkspaceEnabled("default", "uid-1", true)
+	p.SetWorkspaceEnabled(testContext, "uid-1", true)
 	d, err := p.Authorize(g.ID, signer.PublicKey())
 	s.Require().NoError(err)
 

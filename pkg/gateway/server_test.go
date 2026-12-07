@@ -63,11 +63,11 @@ func (s *ServerSuite) TestDisabledSwitchesRefuseBeforeBackend() {
 	e := newGatewayEnv(s.T(), nil)
 	g := e.grant("uid-1")
 
-	e.mutate(func(p *Policy) { p.SetWorkspaceEnabled("default", "uid-1", false) })
+	e.mutate(func(p *Policy) { p.SetWorkspaceEnabled(testContext, "uid-1", false) })
 	_, err := e.dial(g.Grant.ID, g.Signer)
 	s.Require().Error(err)
 
-	e.mutate(func(p *Policy) { p.SetWorkspaceEnabled("default", "uid-1", true) })
+	e.mutate(func(p *Policy) { p.SetWorkspaceEnabled(testContext, "uid-1", true) })
 	e.mutate(func(p *Policy) { p.SetEnabled(false) })
 	_, err = e.dial(g.Grant.ID, g.Signer)
 	s.Require().Error(err)
@@ -413,7 +413,7 @@ func (s *ServerSuite) TestDisableWorkspaceAndGatewayCloseConnections() {
 	a, b := e.grant("uid-1"), e.grant("uid-2")
 	ca, cb := e.dialGrant(a), e.dialGrant(b)
 
-	e.mutate(func(p *Policy) { p.SetWorkspaceEnabled("default", "uid-1", false) })
+	e.mutate(func(p *Policy) { p.SetWorkspaceEnabled(testContext, "uid-1", false) })
 	eventually(s.T(), "workspace connection closed", func() bool {
 		_, _, err := ca.SendRequest("keepalive@openssh.com", true, nil)
 

@@ -14,10 +14,10 @@ const dirMode = 0o700
 // prepareDir creates dir as an owner-only directory. A symlink or a directory
 // owned by someone else is rejected, and loose permissions are tightened.
 func prepareDir(dir string) error {
-	if err := os.MkdirAll(dir, dirMode); err != nil {
+	if err := os.MkdirAll(dir, dirMode); err != nil { //nolint:gosec // the gateway directory
 		return err
 	}
-	info, err := os.Lstat(dir)
+	info, err := os.Lstat(dir) //nolint:gosec // the gateway directory
 	if err != nil {
 		return err
 	}
@@ -28,7 +28,7 @@ func prepareDir(dir string) error {
 		return err
 	}
 	if info.Mode().Perm() != dirMode {
-		return os.Chmod(dir, dirMode)
+		return os.Chmod(dir, dirMode) //nolint:gosec // the gateway directory
 	}
 
 	return nil
