@@ -13,7 +13,7 @@ type darwinPathManager struct {
 }
 
 func newPlatformPathManager(settings pathManagerSettings) PathManager {
-	pm := &darwinPathManager{pathManagerSettings: settings}
+	pm := &darwinPathManager{basePathManager: basePathManager{pathManagerSettings: settings}}
 	pm.pm = pm
 
 	return pm
