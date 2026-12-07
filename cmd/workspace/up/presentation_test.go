@@ -11,6 +11,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/provider"
+	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -57,11 +58,8 @@ func TestUpCmdRegistersPresentationFlags(t *testing.T) {
 	assert.Equal(t, testShortAlias, alias)
 }
 
-func TestCheckPresentationSkipsWhenUnsetOrExisting(t *testing.T) {
+func TestCheckPresentationSkipsExistingOrUnresolvedWorkspace(t *testing.T) {
 	cfg := &config.Config{}
-
-	unset := &UpCmd{}
-	require.NoError(t, unset.checkPresentation(cfg, "ws", false))
 
 	existing := &UpCmd{DisplayName: "Label", SSHHostAlias: testShortAlias}
 	require.NoError(t, existing.checkPresentation(cfg, "ws", true))
@@ -145,6 +143,32 @@ func TestCheckPresentationUsesSSHConfigPath(t *testing.T) {
 	require.NoError(t, cmd.checkPresentation(cfg, testFreshID, false))
 }
 
+func TestValidateTargetRejectsDuplicateDefaultLabel(t *testing.T) {
+	setupUpTestHome(t)
+	cfg := &config.Config{DefaultContext: defaultValue}
+	require.NoError(t, provider.SaveWorkspaceConfig(&provider.Workspace{
+		ID:          testWorkspaceWeb,
+		UID:         testWebUID,
+		Context:     defaultValue,
+		DisplayName: "Fresh",
+	}))
+	cmd := &UpCmd{}
+	cmd.SSHConfigPath = filepath.Join(t.TempDir(), "config")
+
+	for _, label := range []string{"", "  "} {
+		cmd.DisplayName = label
+		err := cmd.validateTarget(cfg, testFreshID, false)
+		var conflict *workspace.PresentationError
+		require.ErrorAs(t, err, &conflict)
+		assert.Equal(t, workspace.PresentationFieldDisplayName, conflict.Field)
+		assert.Equal(t, workspace.PresentationCodeConflict, conflict.Code)
+		assert.Equal(t, testWorkspaceWeb, conflict.Conflict)
+	}
+
+	cmd.DisplayName = testDisplayLabel
+	require.NoError(t, cmd.validateTarget(cfg, testFreshID, false))
+}
+
 type presentationClient struct {
 	client2.BaseWorkspaceClient
 	ws *provider.Workspace
@@ -221,6 +245,30 @@ func TestValidateResolvedIDRejectsDerivedIDMatchingAlias(t *testing.T) {
 
 	free := &provider.Workspace{ID: "free", UID: "uid-free", Context: defaultValue}
 	require.NoError(t, cmd.validateResolvedID(cfg, presentationClient{ws: free}))
+}
+
+func TestValidateResolvedIDRejectsDuplicateDefaultLabel(t *testing.T) {
+	setupUpTestHome(t)
+	cfg := &config.Config{DefaultContext: defaultValue}
+	require.NoError(t, provider.SaveWorkspaceConfig(&provider.Workspace{
+		ID:          testWorkspaceWeb,
+		UID:         testWebUID,
+		Context:     defaultValue,
+		DisplayName: testFreshID,
+	}))
+	cmd := &UpCmd{}
+	cmd.SSHConfigPath = filepath.Join(t.TempDir(), "config")
+	resolved := presentationClient{
+		ws: &provider.Workspace{ID: testFreshID, UID: "uid-fresh", Context: defaultValue},
+	}
+
+	var conflict *workspace.PresentationError
+	require.ErrorAs(t, cmd.validateResolvedID(cfg, resolved), &conflict)
+	assert.Equal(t, workspace.PresentationFieldDisplayName, conflict.Field)
+	assert.Equal(t, testWorkspaceWeb, conflict.Conflict)
+
+	cmd.DisplayName = testDisplayLabel
+	require.NoError(t, cmd.validateResolvedID(cfg, resolved))
 }
 
 func TestConfigureSSHRejectsAliasHeldByOtherContext(t *testing.T) {

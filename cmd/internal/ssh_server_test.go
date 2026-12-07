@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/pkg/token"
 	"github.com/devsy-org/ssh"
 	"github.com/stretchr/testify/assert"
@@ -31,6 +32,56 @@ func encodeTestToken(t *testing.T, tok token.Token) string {
 const testEd25519PubKey = "ssh-ed25519 " +
 	"AAAAC3NzaC1lZDI1NTE5AAAAIDuxlhheJj+ON3HxiToVhg+Tj1+/cqLgkBQ8KkKr2T87 " +
 	"test@example"
+
+func TestSSHServerTCPListen(t *testing.T) {
+	const listenFlag = "--tcp-listen"
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, listener.Close()) })
+	address := listener.Addr().String()
+	withKey := encodeTestToken(t, token.Token{
+		AuthorizedKeys: base64.StdEncoding.EncodeToString([]byte(testEd25519PubKey + "\n")),
+	})
+
+	for _, tt := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			name: "uses selected address",
+			args: []string{listenFlag, address, "--token", withKey},
+			want: "address " + address + " already in use",
+		},
+		{
+			name: "requires keys",
+			args: []string{listenFlag, address, "--token", encodeTestToken(t, token.Token{})},
+			want: listenFlag + " requires at least one authorized key in --token",
+		},
+		{
+			name: "requires address",
+			args: []string{listenFlag + "="},
+			want: listenFlag + " requires an address",
+		},
+		{
+			name: "conflicts with stdio",
+			args: []string{listenFlag, address, "--stdio"},
+			want: "none of the others can be",
+		},
+		{
+			name: "conflicts with address",
+			args: []string{listenFlag, address, "--address", address},
+			want: "none of the others can be",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := NewSSHServerCmd(&flags.GlobalFlags{})
+			cmd.SilenceErrors, cmd.SilenceUsage = true, true
+			cmd.SetArgs(tt.args)
+			require.ErrorContains(t, cmd.ExecuteContext(t.Context()), tt.want)
+		})
+	}
+}
 
 func TestParseSSHTokenEmpty(t *testing.T) {
 	keys, hostKey, err := parseSSHToken("")
