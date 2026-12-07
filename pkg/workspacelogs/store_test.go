@@ -366,3 +366,97 @@ func TestOnlyParentMovesItsChild(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, ProducerUnavailable, m.Producers[m.producer(childID)].State)
 }
+
+func TestAppendEnforcesStoreCapacity(t *testing.T) {
+	s, _ := newTestStore(t)
+	runID := newRun(t, s, uidA)
+	pid := newProducer(t, s, runID)
+	seq := newSeq(runID, pid)
+	other := newRun(t, s, "other")
+	f, err := os.CreateTemp(filepath.Join(s.root, runsDirName, other), "padding")
+	require.NoError(t, err)
+	require.NoError(t, f.Truncate(MaxStoreBytes-dirBytes(filepath.Join(s.root, runsDirName))))
+	require.NoError(t, f.Close())
+
+	res, err := s.Append([]Record{seq.output(NewID(), StreamStdout, "output")})
+	require.ErrorIs(t, err, ErrCapacity)
+	assert.Zero(t, res.Accepted)
+	assert.Zero(t, res.Written)
+	assert.LessOrEqual(t, dirBytes(filepath.Join(s.root, runsDirName)), int64(MaxStoreBytes))
+}
+
+func TestConcurrentAppendsShareStoreCapacity(t *testing.T) {
+	s, _ := newTestStore(t)
+	run1, run2 := newRun(t, s, uidA), newRun(t, s, "other")
+	pid1, pid2 := newProducer(t, s, run1), newProducer(t, s, run2)
+	otherStore, err := Open(Options{Root: s.root, Now: s.now})
+	require.NoError(t, err)
+	rec1 := newSeq(run1, pid1).invocation(NewID(), hookCreate, InvocationFailed)
+	rec2 := newSeq(run2, pid2).invocation(NewID(), hookCreate, InvocationFailed)
+	line1, err := marshalLine(rec1)
+	require.NoError(t, err)
+	line2, err := marshalLine(rec2)
+	require.NoError(t, err)
+	require.NoError(t, os.Mkdir(filepath.Join(s.root, runsDirName, "padding"), 0o700))
+	f, err := os.Create(filepath.Join(s.root, runsDirName, "padding", "data"))
+	require.NoError(t, err)
+	remaining := int64(MaxStoreBytes) - dirBytes(filepath.Join(s.root, runsDirName))
+	require.NoError(t, f.Truncate(remaining-int64(max(len(line1), len(line2)))))
+	require.NoError(t, f.Close())
+
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	for i, rec := range []Record{rec1, rec2} {
+		store := []*Store{s, otherStore}[i]
+		go func() {
+			<-start
+			_, appendErr := store.Append([]Record{rec})
+			errs <- appendErr
+		}()
+	}
+	close(start)
+	var success, full int
+	for range 2 {
+		err = <-errs
+		if err == nil {
+			success++
+		} else {
+			require.ErrorIs(t, err, ErrCapacity)
+			full++
+		}
+	}
+	assert.Equal(t, 1, success)
+	assert.Equal(t, 1, full)
+	assert.LessOrEqual(t, dirBytes(filepath.Join(s.root, runsDirName)), int64(MaxStoreBytes))
+}
+
+func TestAppendElidesOutputNearStoreCapacity(t *testing.T) {
+	s, _ := newTestStore(t)
+	runID := newRun(t, s, uidA)
+	pid := newProducer(t, s, runID)
+	other := newRun(t, s, "other")
+	f, err := os.CreateTemp(filepath.Join(s.root, runsDirName, other), "padding")
+	require.NoError(t, err)
+	require.NoError(
+		t,
+		f.Truncate(MaxStoreBytes-dirBytes(filepath.Join(s.root, runsDirName))-metadataReserve),
+	)
+	require.NoError(t, f.Close())
+
+	rec := newSeq(runID, pid).output(NewID(), StreamStdout, "output")
+	res, err := s.Append([]Record{rec})
+	require.NoError(t, err)
+	assert.Equal(t, 1, res.Elided)
+	assert.Equal(t, rec.Sequence, res.Accepted)
+	stored := readAll(t, s, ReadRequest{RunID: runID})
+	require.Len(t, stored, 1)
+	assert.Empty(t, stored[0].Text)
+	assert.Equal(t, len(rec.Text), stored[0].Bytes)
+	m, err := s.Manifest(runID)
+	require.NoError(t, err)
+	assert.Contains(t, m.Conditions, ConditionCapacity)
+	res, err = s.Append([]Record{rec})
+	require.NoError(t, err)
+	assert.Equal(t, 1, res.Duplicates)
+	assert.LessOrEqual(t, dirBytes(filepath.Join(s.root, runsDirName)), int64(MaxStoreBytes))
+}

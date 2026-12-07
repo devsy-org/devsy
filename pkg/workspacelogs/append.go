@@ -37,17 +37,18 @@ func (s *Store) Append(records []Record) (AppendResult, error) {
 		res     AppendResult
 		applied []Record
 	)
-	lockErr := withLock(filepath.Join(dir, appendLock), func() error {
-		var appendErr error
-		res, applied, appendErr = s.appendLocked(dir, records)
-
+	lockErr := withLock(filepath.Join(s.root, "store-append.lock"), func() error {
+		appendErr := withLock(filepath.Join(dir, appendLock), func() error {
+			var err error
+			res, applied, err = s.appendLocked(dir, records)
+			return err
+		})
+		// Apply records already persisted even if a later record failed.
+		if applyErr := s.applyToManifest(records[0].RunID, applied); appendErr == nil {
+			appendErr = applyErr
+		}
 		return appendErr
 	})
-	// Producer and capture records that reached disk still update the manifest
-	// when a later record in the batch failed.
-	if applyErr := s.applyToManifest(records[0].RunID, applied); lockErr == nil {
-		lockErr = applyErr
-	}
 
 	return res, lockErr
 }
@@ -99,6 +100,7 @@ func (s *Store) appendLocked(dir string, records []Record) (AppendResult, []Reco
 		dir:         dir,
 		t:           t,
 		runBytes:    dirBytes(runDir),
+		storeBytes:  dirBytes(filepath.Join(s.root, runsDirName)),
 		maxRunBytes: s.maxRunBytes,
 	}
 	defer w.close()
@@ -140,6 +142,7 @@ type batchWriter struct {
 	dir         string
 	t           tail
 	runBytes    int64
+	storeBytes  int64
 	maxRunBytes int64
 	f           *os.File
 }
@@ -158,6 +161,7 @@ func (w *batchWriter) write(rec Record) (Record, error) {
 	w.t.size += int64(len(line))
 	w.t.lastSeq = stored.Sequence
 	w.runBytes += int64(len(line))
+	w.storeBytes += int64(len(line))
 
 	return stored, nil
 }
@@ -187,13 +191,15 @@ func (w *batchWriter) encode(rec Record) ([]byte, Record, error) {
 }
 
 func (w *batchWriter) fitOutput(line []byte, rec Record) ([]byte, Record, error) {
-	if w.runBytes+int64(len(line)) > w.maxRunBytes-metadataReserve {
+	if w.runBytes+int64(len(line)) > w.maxRunBytes-metadataReserve ||
+		w.storeBytes+int64(len(line)) > MaxStoreBytes-metadataReserve {
 		rec.Text, rec.Elided = "", true
 		var err error
 		if line, err = marshalLine(rec); err != nil {
 			return nil, Record{}, err
 		}
-		if w.runBytes+int64(len(line)) > w.maxRunBytes-finalStateReserve {
+		if w.runBytes+int64(len(line)) > w.maxRunBytes-finalStateReserve ||
+			w.storeBytes+int64(len(line)) > MaxStoreBytes-finalStateReserve {
 			return nil, Record{}, ErrCapacity
 		}
 	}
@@ -202,7 +208,8 @@ func (w *batchWriter) fitOutput(line []byte, rec Record) ([]byte, Record, error)
 }
 
 func (w *batchWriter) checkCapacity(line []byte, rec Record) ([]byte, Record, error) {
-	if w.runBytes+int64(len(line)) > w.maxRunBytes {
+	if w.runBytes+int64(len(line)) > w.maxRunBytes ||
+		w.storeBytes+int64(len(line)) > MaxStoreBytes {
 		return nil, Record{}, ErrCapacity
 	}
 
