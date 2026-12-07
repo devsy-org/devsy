@@ -31,7 +31,7 @@ Each kind of output has one flag, and each flag has an environment variable.
 
 `auto` picks text on a terminal and JSON when the output is piped or `DEVSY_UI=true`. `plain` is an alias for `text`.
 
-The flags `-v`, `-vv`, `-vvv`, `--verbose`, `-q`, `--quiet`, `--debug` and `--log-output`, and `--json` on `devsy provider versions`, were removed. Using one fails with an error that names the replacement, for example `unknown flag: --debug (removed, use --log-level debug)`. `DEVSY_DEBUG` is no longer read.
+The verbosity flags `-v`, `-vv`, `-vvv`, `--verbose`, `-q`, `--quiet`, `--debug` and `--log-output`, and `--json` on `devsy provider versions`, were removed. Using one fails with an error that names the replacement, for example `unknown flag: --debug (removed, use --log-level debug)`. At the root, `devsy -v` still prints the version. `DEVSY_DEBUG` is no longer read.
 
 ### Reading CLI errors
 
