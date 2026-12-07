@@ -3,6 +3,8 @@
 package config
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,6 +37,13 @@ func openPassiveMetadata(root string, parts []string) (*os.File, error) {
 		return nil, errPassiveMetadata
 	}
 	return openPassiveRegular(dir, parts[len(parts)-1])
+}
+
+func passiveOpenError(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return fs.ErrNotExist
+	}
+	return errPassiveMetadata
 }
 
 func passiveMountContains(mount, path string) bool {

@@ -437,8 +437,8 @@ let labelError = $derived(
 )
 let aliasError = $derived(sshAliasTouched ? validateSshAlias(sshAlias) : null)
 let labelConflict = $derived(
-  !labelError && launchLabel
-    ? findLabelConflict(launchLabel, $workspaces, resolvedId)
+  !labelError
+    ? findLabelConflict(launchLabel || resolvedId, $workspaces, resolvedId)
     : undefined,
 )
 let aliasConflict = $derived(
