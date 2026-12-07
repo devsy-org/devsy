@@ -36,6 +36,8 @@ var wireNames = []struct {
 	{names.AgentForwarding, "agent-forwarding"},
 	{names.ReuseSSHAuthSock, "reuse-ssh-auth-sock"},
 	{names.Stdio, "stdio"},
+	{names.RequireUID, "require-uid"},
+	{names.RequireGID, "require-gid"},
 	{names.StartServices, "start-services"},
 	{names.SSHKeepAliveInterval, "ssh-keepalive-interval"},
 	{names.ForwardPorts, "forward-ports"},

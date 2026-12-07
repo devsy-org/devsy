@@ -25,6 +25,9 @@ import (
 const (
 	activityFileMode = 0o666
 	tcpListenFlag    = "tcp-listen"
+
+	// noRequiredID means the identity guard is off for that ID.
+	noRequiredID = -1
 )
 
 // shutdownTimeout bounds the grace period for in-flight SSH connections to
@@ -42,6 +45,8 @@ type sshServerCmd struct {
 	trackActivity    bool
 	reuseSSHAuthSock string
 	workdir          string
+	requireUID       int
+	requireGID       int
 }
 
 // NewSSHServerCmd creates a new ssh command.
@@ -74,6 +79,12 @@ func NewSSHServerCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	f.StringVar(&cmd.reuseSSHAuthSock, names.ReuseSSHAuthSock, "",
 		"If set, reuse a pre-existing SSH_AUTH_SOCK in the workspace under /tmp")
 	_ = f.MarkHidden(names.ReuseSSHAuthSock)
+	f.IntVar(&cmd.requireUID, names.RequireUID, noRequiredID,
+		"Refuse to start unless the process runs as this UID")
+	f.IntVar(&cmd.requireGID, names.RequireGID, noRequiredID,
+		"Refuse to start unless the process runs as this GID")
+	_ = f.MarkHidden(names.RequireUID)
+	_ = f.MarkHidden(names.RequireGID)
 	f.StringVar(&cmd.token, names.Token, "", "Base64 encoded token to use")
 	f.StringVar(&cmd.workdir, names.Workdir, "",
 		"Directory where commands will run on the host")
@@ -81,8 +92,8 @@ func NewSSHServerCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 }
 
 func (cmd *sshServerCmd) run(ctx context.Context) error {
-	if cmd.trackActivity && !cmd.stdio {
-		return errors.New("--track-activity requires --stdio")
+	if err := cmd.preflight(); err != nil {
+		return err
 	}
 
 	keys, hostKey, err := parseSSHToken(cmd.token)
@@ -120,6 +131,20 @@ func (cmd *sshServerCmd) run(ctx context.Context) error {
 		return cmd.serveStdio(ctx, server)
 	}
 	return serveListener(ctx, server, address)
+}
+
+// preflight runs before anything is parsed or served. The identity guard
+// comes first: nothing is written to stdout unless the process is the account
+// the caller verified.
+func (cmd *sshServerCmd) preflight() error {
+	if err := verifyIdentity(cmd.requireUID, cmd.requireGID); err != nil {
+		return err
+	}
+	if cmd.trackActivity && !cmd.stdio {
+		return errors.New("--track-activity requires --stdio")
+	}
+
+	return nil
 }
 
 func (cmd *sshServerCmd) serveStdio(ctx context.Context, server sshserver.Server) error {

@@ -96,6 +96,8 @@ const (
 	TermMode             = "term-mode"
 	InstallTerminfo      = "install-terminfo"
 	TrackActivity        = "track-activity"
+	RequireUID           = "require-uid"
+	RequireGID           = "require-gid"
 )
 
 // Dotfiles.

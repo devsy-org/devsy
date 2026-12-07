@@ -6,11 +6,9 @@ import (
 	"io"
 	"maps"
 	"os"
-	"path"
 	"strings"
 	"time"
 
-	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/cmd/completion"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/machine"
@@ -438,10 +436,15 @@ func (cmd *SSHCmd) startTunnel(
 	writer, cleanup := cmd.setupTunnelWriter(ctx, devsyConfig, containerClient)
 	defer cleanup()
 
-	workdir := resolveWorkdir(cmd.WorkDir, workspaceClient)
+	workdir := tunnel.ResolveWorkdir(cmd.WorkDir, workspaceClient)
 
 	log.Debugf("run outer container tunnel")
-	command := cmd.buildSSHServerCommand(workdir, resolveAgentConfig(workspaceClient))
+	command := tunnel.BuildSSHServerCommand(tunnel.ServerCommandOptions{
+		Agent:            tunnel.ResolveAgentConfig(workspaceClient),
+		Workdir:          workdir,
+		User:             cmd.User,
+		ReuseSSHAuthSock: cmd.ReuseSSHAuthSock,
+	})
 
 	envVars, err := cmd.retrieveEnVars()
 	if err != nil {
@@ -468,21 +471,6 @@ func (cmd *SSHCmd) startTunnel(
 		envVars:         envVars,
 		writer:          writer,
 	})
-}
-
-// resolveAgentConfig returns the workspace's agent config when workspaceClient
-// exposes it, or a zero value otherwise.
-func resolveAgentConfig(workspaceClient client2.BaseWorkspaceClient) provider.ProviderAgentConfig {
-	full, ok := workspaceClient.(client2.WorkspaceClient)
-	if !ok {
-		return provider.ProviderAgentConfig{}
-	}
-	_, agentInfo, err := full.AgentInfo(provider.CLIOptions{})
-	if err != nil {
-		log.Debugf("resolve agent info: %v", err)
-		return provider.ProviderAgentConfig{}
-	}
-	return agentInfo.Agent
 }
 
 // setupTunnelWriter wires up the JSON log pipe and GPG agent tunnel shared by
@@ -580,72 +568,6 @@ func (cmd *SSHCmd) startTunnelServices(
 		workspace: workspaceClient.WorkspaceConfig(),
 	}, opts)
 	return tunnel.GitHubSessionEnvironment(status)
-}
-
-func (cmd *SSHCmd) buildSSHServerCommand(
-	workdir string,
-	agent provider.ProviderAgentConfig,
-) string {
-	commandArgs := []string{
-		agent.ContainerInstallPath(),
-		"internal",
-		"ssh-server",
-		names.Flag(names.TrackActivity),
-		names.Flag(names.Stdio),
-		names.Flag(names.Workdir),
-		workdir,
-	}
-	if cmd.ReuseSSHAuthSock != "" {
-		log.Debug("reusing SSH_AUTH_SOCK")
-		commandArgs = append(
-			commandArgs,
-			names.Flag(names.ReuseSSHAuthSock),
-			cmd.ReuseSSHAuthSock,
-		)
-	}
-	commandArgs = append(commandArgs, log.ForwardFlagArgs()...)
-	command := shellescape.QuoteCommand(commandArgs)
-	if cmd.User != "" && cmd.User != "root" && !agent.RunsFixedNonRootUser() {
-		command = shellescape.QuoteCommand([]string{"su", "-c", command, cmd.User})
-	}
-	return command
-}
-
-func resolveWorkdir(
-	workdir string,
-	workspaceClient client2.BaseWorkspaceClient,
-) string {
-	if workdir != "" {
-		return workdir
-	}
-
-	if workspaceFolder := resolveMergedWorkspaceFolder(
-		workspaceClient,
-	); workspaceFolder != "" {
-		return workspaceFolder
-	}
-
-	return path.Join("/workspaces", workspaceClient.Workspace())
-}
-
-func resolveMergedWorkspaceFolder(
-	workspaceClient client2.BaseWorkspaceClient,
-) string {
-	workspaceConfig := workspaceClient.WorkspaceConfig()
-	if workspaceConfig == nil || workspaceConfig.Context == "" || workspaceConfig.ID == "" {
-		return ""
-	}
-
-	result, err := provider.LoadWorkspaceResult(workspaceConfig.Context, workspaceConfig.ID)
-	if err != nil {
-		log.Warnf("error loading workspace result for workdir resolution: %v", err)
-		return ""
-	}
-	if result == nil || result.MergedConfig == nil {
-		return ""
-	}
-
-	return result.MergedConfig.WorkspaceFolder
 }
 
 type startServicesOptions struct {

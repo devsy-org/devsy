@@ -450,3 +450,56 @@ func (f *fakeWorkspaceClient) Create(context.Context) error {
 	f.createCalled = true
 	return f.createErr
 }
+
+// sequenceClient reports each status once, in order, then the last one.
+type sequenceClient struct {
+	fakeWorkspaceClient
+
+	statuses []client.Status
+}
+
+func (s *sequenceClient) Status(
+	context.Context,
+	client.StatusOptions,
+) (client.Status, error) {
+	status := s.statuses[0]
+	if len(s.statuses) > 1 {
+		s.statuses = s.statuses[1:]
+	}
+
+	return status, nil
+}
+
+func TestStartExistingWaitStartsStoppedWorkspaceButNeverCreates(t *testing.T) {
+	ctx := context.Background()
+
+	stopped := &sequenceClient{
+		statuses: []client.Status{client.StatusStopped, client.StatusRunning},
+	}
+	require.NoError(t, StartExistingWait(ctx, stopped))
+	assert.True(t, stopped.startCalled, "a stopped workspace is started")
+	assert.False(t, stopped.createCalled)
+
+	missing := &sequenceClient{statuses: []client.Status{client.StatusNotFound}}
+	err := StartExistingWait(ctx, missing)
+	assert.EqualError(t, err, "workspace not found")
+	assert.False(t, missing.createCalled, "a missing workspace is never created")
+	assert.False(t, missing.startCalled)
+
+	running := &sequenceClient{statuses: []client.Status{client.StatusRunning}}
+	require.NoError(t, StartExistingWait(ctx, running))
+	assert.False(t, running.startCalled)
+}
+
+func TestStartWaitPoliciesAreUnchanged(t *testing.T) {
+	ctx := context.Background()
+
+	noCreate := &sequenceClient{statuses: []client.Status{client.StatusStopped}}
+	assert.EqualError(t, StartWait(ctx, noCreate, false), "workspace is stopped")
+
+	create := &sequenceClient{
+		statuses: []client.Status{client.StatusNotFound, client.StatusRunning},
+	}
+	require.NoError(t, StartWait(ctx, create, true))
+	assert.True(t, create.createCalled)
+}
