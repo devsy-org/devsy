@@ -184,22 +184,26 @@ func (cmd *UpCmd) checkPresentation(
 	id string,
 	existed bool,
 ) error {
-	if !cmd.hasPresentation() {
+	if existed || id == "" {
+		if cmd.hasPresentation() {
+			log.Warnf(
+				"ignoring --%s and --%s: the workspace already exists, use 'devsy workspace edit'",
+				names.DisplayName,
+				names.SSHHostAlias,
+			)
+		}
 		return nil
 	}
-	if existed || id == "" {
-		log.Warnf(
-			"ignoring --%s and --%s: the workspace already exists, use 'devsy workspace edit'",
-			names.DisplayName,
-			names.SSHHostAlias,
-		)
-		return nil
+
+	displayName := cmd.DisplayName
+	if !cmd.Platform.Enabled && strings.TrimSpace(displayName) == "" {
+		displayName = id
 	}
 	return workspace2.ValidatePresentation(
 		devsyConfig,
 		workspace2.PresentationCandidate{
 			ID:           id,
-			DisplayName:  cmd.DisplayName,
+			DisplayName:  displayName,
 			SSHHostAlias: cmd.SSHHostAlias,
 		},
 		cmd.sshConfigLocation(devsyConfig),
@@ -294,7 +298,21 @@ func (cmd *UpCmd) validateResolvedID(
 	if ws == nil || ws.IsPlatform() {
 		return nil
 	}
-	return cmd.checkNewWorkspaceID(devsyConfig, ws.ID, false)
+	if err := cmd.checkNewWorkspaceID(devsyConfig, ws.ID, false); err != nil {
+		return err
+	}
+	if strings.TrimSpace(cmd.DisplayName) != "" {
+		return nil
+	}
+
+	// An edit could have claimed the default label while the workspace was resolving.
+	return workspace2.WithPresentationLock(func() error {
+		return workspace2.ValidatePresentation(
+			devsyConfig,
+			workspace2.PresentationCandidate{ID: ws.ID, DisplayName: ws.EffectiveDisplayName()},
+			workspace2.SSHConfigLocation{},
+		)
+	})
 }
 
 func (cmd *UpCmd) prepareClientEnvironment(
