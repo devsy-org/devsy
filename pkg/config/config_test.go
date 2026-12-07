@@ -4,11 +4,47 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
 
 const testEnvName = "LOG_LEVEL"
+
+func TestParseTimeOption(t *testing.T) {
+	tests := []struct {
+		name    string
+		options map[string]OptionValue
+		want    time.Duration
+	}{
+		{name: "unset timeout uses default", want: 20 * time.Second},
+		{
+			name:    "seconds override",
+			options: map[string]OptionValue{ContextOptionAgentInjectTimeout: {Value: "45"}},
+			want:    45 * time.Second,
+		},
+		{
+			name:    "zero override",
+			options: map[string]OptionValue{ContextOptionAgentInjectTimeout: {Value: "0"}},
+		},
+		{
+			name:    "invalid override uses fallback",
+			options: map[string]OptionValue{ContextOptionAgentInjectTimeout: {Value: "45s"}},
+			want:    20 * time.Second,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &Config{
+				DefaultContext: DefaultContext,
+				Contexts: map[string]*ContextConfig{
+					DefaultContext: {Options: tt.options},
+				},
+			}
+			require.Equal(t, tt.want, ParseTimeOption(cfg, ContextOptionAgentInjectTimeout))
+		})
+	}
+}
 
 func TestLoadConfig_StampsCurrentSchemaVersion(t *testing.T) {
 	ResetPathManager()

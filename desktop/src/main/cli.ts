@@ -15,8 +15,8 @@ import { withTelemetryOptOut } from "./telemetry-env.js"
 
 const execFile = promisify(execFileCb)
 const MAX_CONCURRENT = 50
-type CliLogOutput = "json" | "logfmt" | "text"
-type CliResultFormat = "auto" | "json" | "plain"
+type CliLogFormat = "json" | "logfmt" | "text"
+type CliResultFormat = "auto" | "json" | "text" | "plain"
 
 function backpressureController(
   source: Readable,
@@ -57,7 +57,7 @@ export interface CliInvocationOptions {
 
 export interface CliInvocationPolicy {
   diagnosticLogLevel: import("../shared/app-settings.js").LogLevel
-  logOutput: CliLogOutput
+  logFormat: CliLogFormat
   resultFormat: CliResultFormat
 }
 
@@ -208,7 +208,7 @@ export class CliRunner {
   private queue: Array<() => void> = []
   private policy: CliInvocationPolicy = {
     diagnosticLogLevel: "info",
-    logOutput: "json",
+    logFormat: "json",
     resultFormat: "json",
   }
 
@@ -243,7 +243,6 @@ export class CliRunner {
       "--context",
       "-c",
       "--log-level",
-      "--log-output",
       "--log-format",
       "--result-format",
       "--config",
@@ -331,8 +330,8 @@ export class CliRunner {
     if (includeResultFormat && !hasFlag("--result-format")) {
       fullArgs.push("--result-format", this.policy.resultFormat)
     }
-    if (!hasFlag("--log-output") && !hasFlag("--log-format")) {
-      fullArgs.push("--log-output", this.policy.logOutput)
+    if (!hasFlag("--log-format")) {
+      fullArgs.push("--log-format", this.policy.logFormat)
     }
     return fullArgs
   }
