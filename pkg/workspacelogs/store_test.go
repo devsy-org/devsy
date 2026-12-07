@@ -645,9 +645,9 @@ func TestAppendKeepsOldRunsWhenRunBudgetBlocksOutput(t *testing.T) {
 		// Room for the elided line but not for a full output plus the reserve.
 		headroom := int64(finalStateReserve + metadataReserve/2)
 		n := int64(MaxStoreBytes) - s.usage.Total - headroom
-		f, err := os.Create(
+		f, err := os.Create( //nolint:gosec // test path
 			filepath.Join(s.root, runsDirName, old, "padding"),
-		) //nolint:gosec // test path
+		)
 		if err != nil {
 			return err
 		}
