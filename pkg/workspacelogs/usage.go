@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 )
+
+const usageFileName = "store-usage.json"
 
 // storeUsage is shared by processes through a file protected by store-append.lock.
 type storeUsage struct {
@@ -23,71 +23,82 @@ func (u *storeUsage) add(runID string, n int64) {
 
 func (s *Store) withStoreLock(seed bool, fn func() error) error {
 	return withLock(filepath.Join(s.root, "store-append.lock"), func() error {
-		path := filepath.Join(s.root, "store-usage.json")
-		data, err := os.ReadFile(path)
-		switch {
-		case err == nil:
-			var u storeUsage
-			if err = json.Unmarshal(data, &u); err != nil || u.Runs == nil {
-				return fmt.Errorf("decode store usage: %w", errors.Join(err, ErrInvalidRecord))
-			}
-			s.usage = &u
-		case errors.Is(err, os.ErrNotExist):
-			if seed {
-				u := &storeUsage{Runs: map[string]int64{}}
-				runsDir := filepath.Join(s.root, runsDirName)
-				_ = filepath.WalkDir(
-					runsDir,
-					func(path string, d fs.DirEntry, walkErr error) error {
-						if walkErr != nil || !d.Type().IsRegular() {
-							return nil
-						}
-						info, infoErr := d.Info()
-						if infoErr != nil {
-							return nil
-						}
-						u.Total += info.Size()
-						rel, relErr := filepath.Rel(runsDir, path)
-						if relErr == nil {
-							if index := strings.IndexRune(rel, filepath.Separator); index >= 0 {
-								u.Runs[rel[:index]] += info.Size()
-							}
-						}
-						return nil
-					},
-				)
-				s.usage = u
-			}
-		default:
-			return fmt.Errorf("read store usage: %w", err)
+		path := filepath.Join(s.root, usageFileName)
+		if err := s.loadUsage(path, seed); err != nil {
+			return err
 		}
 		defer func() { s.usage = nil }()
 		if s.usage != nil {
-			if err = os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
 		}
-		callErr := fn()
-		if s.usage == nil || callErr != nil {
-			return callErr
+		if err := fn(); s.usage == nil || err != nil {
+			return err
 		}
-		data, err = json.Marshal(s.usage)
-		if err != nil {
-			return errors.Join(callErr, err)
-		}
-		tmp, err := os.CreateTemp(s.root, "store-usage-*.tmp")
-		if err != nil {
-			return errors.Join(callErr, err)
-		}
-		_, writeErr := tmp.Write(data)
-		closeErr := tmp.Close()
-		if err = errors.Join(writeErr, closeErr); err == nil {
-			err = os.Rename(tmp.Name(), path)
-		}
-		if err != nil {
-			_ = os.Remove(tmp.Name())
-			return errors.Join(callErr, fmt.Errorf("write store usage: %w", err))
-		}
-		return callErr
+
+		return s.saveUsage(path)
 	})
+}
+
+// loadUsage reads the shared usage file. A missing file is rebuilt from disk
+// only when seed is set; otherwise s.usage stays nil.
+func (s *Store) loadUsage(path string, seed bool) error {
+	data, err := os.ReadFile(path) //nolint:gosec // path is built from the store root
+	switch {
+	case err == nil:
+		var u storeUsage
+		if err = json.Unmarshal(data, &u); err != nil || u.Runs == nil {
+			return fmt.Errorf("decode store usage: %w", errors.Join(err, ErrInvalidRecord))
+		}
+		s.usage = &u
+	case errors.Is(err, os.ErrNotExist):
+		if seed {
+			s.usage = s.scanUsage()
+		}
+	default:
+		return fmt.Errorf("read store usage: %w", err)
+	}
+
+	return nil
+}
+
+func (s *Store) scanUsage() *storeUsage {
+	runsDir := filepath.Join(s.root, runsDirName)
+	u := &storeUsage{Total: dirBytes(runsDir), Runs: map[string]int64{}}
+	entries, err := os.ReadDir(runsDir)
+	if err != nil {
+		return u
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			u.Runs[e.Name()] = dirBytes(filepath.Join(runsDir, e.Name()))
+		}
+	}
+
+	return u
+}
+
+// saveUsage replaces the usage file atomically so a crash never leaves a
+// partial file for the next process.
+func (s *Store) saveUsage(path string) error {
+	data, err := json.Marshal(s.usage)
+	if err != nil {
+		return fmt.Errorf("write store usage: %w", err)
+	}
+	tmp, err := os.CreateTemp(s.root, "store-usage-*.tmp")
+	if err != nil {
+		return fmt.Errorf("write store usage: %w", err)
+	}
+	_, writeErr := tmp.Write(data)
+	closeErr := tmp.Close()
+	if err = errors.Join(writeErr, closeErr); err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+		return fmt.Errorf("write store usage: %w", err)
+	}
+
+	return nil
 }

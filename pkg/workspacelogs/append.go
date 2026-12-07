@@ -88,25 +88,9 @@ func (s *Store) appendLocked(dir string, records []Record) (AppendResult, []Reco
 	if err != nil {
 		return AppendResult{}, nil, err
 	}
-	runDir := filepath.Dir(filepath.Dir(dir))
-	m, err := s.readManifest(runDir)
+	w, err := s.newBatchWriter(dir, t)
 	if err != nil {
 		return AppendResult{}, nil, err
-	}
-	manifestData, err := os.ReadFile(filepath.Join(runDir, manifestName))
-	if err != nil {
-		return AppendResult{}, nil, err
-	}
-	w := &batchWriter{
-		dir:          dir,
-		manifest:     m,
-		manifestSize: int64(len(manifestData)),
-		t:            t,
-		runBytes:     s.usage.Runs[filepath.Base(runDir)],
-		storeBytes:   s.usage.Total,
-		store:        s,
-		runID:        filepath.Base(runDir),
-		maxRunBytes:  s.maxRunBytes,
 	}
 	defer w.close()
 
@@ -140,6 +124,33 @@ func (s *Store) appendLocked(dir string, records []Record) (AppendResult, []Reco
 	s.rememberTail(dir, w.t)
 
 	return res, applied, nil
+}
+
+func (s *Store) newBatchWriter(dir string, t tail) (*batchWriter, error) {
+	runDir := filepath.Dir(filepath.Dir(dir))
+	m, err := s.readManifest(runDir)
+	if err != nil {
+		return nil, err
+	}
+	manifestData, err := os.ReadFile( //nolint:gosec // path is built from validated IDs
+		filepath.Join(runDir, manifestName),
+	)
+	if err != nil {
+		return nil, err
+	}
+	runID := filepath.Base(runDir)
+
+	return &batchWriter{
+		dir:          dir,
+		manifest:     m,
+		manifestSize: int64(len(manifestData)),
+		t:            t,
+		runBytes:     s.usage.Runs[runID],
+		storeBytes:   s.usage.Total,
+		store:        s,
+		runID:        runID,
+		maxRunBytes:  s.maxRunBytes,
+	}, nil
 }
 
 // batchWriter appends encoded lines to the producer's current segment.

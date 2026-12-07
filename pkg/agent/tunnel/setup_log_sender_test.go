@@ -271,6 +271,9 @@ func TestSenderStopsRetryingExcludedBytes(t *testing.T) {
 	// Fill the run so the receiver store cannot take more bytes.
 	junk := filepath.Join(p.root, "runs", p.runID, "junk")
 	require.NoError(t, os.WriteFile(junk, make([]byte, workspacelogs.MaxRunBytes), 0o600))
+	// The store tracks sizes in a usage file; drop it so the next append
+	// rescans the disk and sees the junk written behind its back.
+	require.NoError(t, os.Remove(filepath.Join(p.root, "store-usage.json")))
 	src.write(t, "b\n", "c\n")
 	require.False(t, s.Flush(context.Background()))
 	acked := s.Acked()

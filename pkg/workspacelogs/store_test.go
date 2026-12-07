@@ -531,7 +531,8 @@ func TestAppendReclaimsCompletedBeforeEliding(t *testing.T) {
 	pid := newProducer(t, s, runID)
 	require.NoError(t, s.withStoreLock(false, func() error {
 		n := int64(MaxStoreBytes) - s.usage.Total - metadataReserve
-		f, err := os.Create(filepath.Join(s.root, runsDirName, old, "padding"))
+		pad := filepath.Join(s.root, runsDirName, old, "padding")
+		f, err := os.Create(pad) //nolint:gosec // test path under t.TempDir
 		if err != nil {
 			return err
 		}
