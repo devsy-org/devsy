@@ -245,6 +245,22 @@ func TestImageRuntimeDoesNotNeedImageBackend(t *testing.T) {
 	assert.Nil(t, r.imageBackend)
 }
 
+func TestImageRuntimeContainerNameUsesIdentityLabels(t *testing.T) {
+	d := &imageOnlyRuntime{}
+	r := newTestRunner(d)
+	r.workspaceConfig.Workspace = &provider.Workspace{UID: workspaceUid}
+	p := &resolveParams{parsedConfig: &config.SubstitutedConfig{Config: &config.DevContainerConfig{}}}
+	launch := containerLaunch{mergedConfig: &config.MergedDevContainerConfig{}, runOptions: &driver.RunOptions{}}
+	var names []string
+	for _, labels := range [][]string{{"project=one"}, {"project=two"}, {"project=one"}} {
+		r.idLabels = labels
+		require.NoError(t, r.runContainer(context.Background(), p, launch))
+		names = append(names, d.params.DefaultContainerName)
+	}
+	assert.NotEqual(t, names[0], names[1])
+	assert.Equal(t, names[0], names[2])
+}
+
 type validatingImageRuntime struct {
 	*mockDriver
 	validationErr    error

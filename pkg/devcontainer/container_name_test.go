@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -15,7 +16,9 @@ func TestDefaultContainerName(t *testing.T) {
 	}{
 		{name: "workspace UID", runnerID: "my-app-8cb-513ab", want: "devsy-my-app-8cb-513ab"},
 		{name: "legacy workspace ID", runnerID: "my-app", want: "devsy-my-app"},
-		{name: "normalize", runnerID: "  My App_v2!  ", want: "devsy-my-app-v2"},
+		{name: "normalize", runnerID: "  My App_v2!  ", want: "devsy--my-app-v2-"},
+		{name: "leading dash", runnerID: "-app", want: "devsy--app"},
+		{name: "trailing dash", runnerID: "app-", want: "devsy-app-"},
 		{name: "numeric", runnerID: "42", want: "devsy-42"},
 		{name: "empty"},
 		{name: "no usable characters", runnerID: "!?"},
@@ -29,4 +32,15 @@ func TestDefaultContainerName(t *testing.T) {
 	second := first + "b"
 	assert.Len(t, defaultContainerName(first), 63)
 	assert.NotEqual(t, defaultContainerName(first), defaultContainerName(second))
+}
+
+func TestIdentityContainerName(t *testing.T) {
+	first := []string{"project=one", "location=a=b"}
+	assert.Equal(t, identityContainerName("app", first), identityContainerName("app", []string{"location=a=b", "project=one"}))
+	assert.NotEqual(t, identityContainerName("app", first), identityContainerName("app", []string{"project=two", "location=a=b"}))
+	assert.NotEqual(t, identityContainerName("app", first), identityContainerName("other", first))
+	assert.NotEqual(t, identityContainerName("app", first), identityContainerName("APP", first))
+	assert.Equal(t, identityContainerName("app", nil), identityContainerName("app", config.GetDockerLabelForID("app")))
+	assert.NotEqual(t, identityContainerName("app", nil), identityContainerName("app-", nil))
+	assert.Len(t, identityContainerName(strings.Repeat("a", 80), first), 63)
 }
