@@ -1,6 +1,7 @@
 package workspacelogs
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -136,67 +137,147 @@ func (s *Store) newBatchWriter(dir string, t tail) (*batchWriter, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = s.healManifest(runDir, m); err != nil {
-		return nil, err
-	}
-	manifestData, err := os.ReadFile( //nolint:gosec // path is built from validated IDs
-		filepath.Join(runDir, manifestName),
-	)
+	info, err := os.Stat(filepath.Join(runDir, manifestName))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("stat run manifest: %w", err)
 	}
 	runID := filepath.Base(runDir)
-
-	return &batchWriter{
+	w := &batchWriter{
 		dir:          dir,
 		manifest:     m,
-		manifestSize: int64(len(manifestData)),
+		manifestSize: info.Size(),
 		t:            t,
 		runBytes:     s.usage.Runs[runID],
 		storeBytes:   s.usage.Total,
 		store:        s,
 		runID:        runID,
 		maxRunBytes:  s.maxRunBytes,
-	}, nil
+	}
+	if err = w.healManifest(); err != nil {
+		return nil, err
+	}
+
+	return w, nil
 }
 
-// markStale remembers a committed record whose manifest update failed.
-func (s *Store) markStale(runDir string, rec Record) {
+// tailSynced reports whether this process left the producer at exactly t after a
+// complete batch, so every committed record already reached the manifest.
+func (s *Store) tailSynced(dir string, t tail) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stale == nil {
-		s.stale = map[string][]Record{}
-	}
-	s.stale[runDir] = append(s.stale[runDir], rec)
+	cached, ok := s.tails[dir]
+
+	return ok && cached == t
 }
 
-// healManifest replays records committed while the manifest write failed into
-// m and rewrites it. A retry of those sequences is a duplicate, so this is the
-// only chance to apply them. It leaves them pending when the write fails.
-func (s *Store) healManifest(runDir string, m *RunManifest) error {
-	s.mu.Lock()
-	stale := s.stale[runDir]
-	s.mu.Unlock()
-	if len(stale) == 0 {
+// healManifest applies committed records the manifest has not recorded. A failed
+// manifest write leaves its line committed, and a retry of that sequence is a
+// duplicate, so the segments are the only source of the pending effect. This
+// also covers a restart. The manifest records the last applied sequence per
+// producer; an absent value replays the whole producer once.
+func (w *batchWriter) healManifest() error {
+	if w.t.lastSeq == 0 || w.store.tailSynced(w.dir, w.t) {
 		return nil
 	}
-	for i := range stale {
-		m.apply(&stale[i])
+	producerID := filepath.Base(w.dir)
+	i := w.manifest.producer(producerID)
+	if i < 0 || w.manifest.Producers[i].AppliedSeq >= w.t.lastSeq {
+		return nil
 	}
-	m.refreshCapture()
-	m.UpdatedAt = s.now().UTC()
-	if err := s.writeManifest(runDir, m); err != nil {
+	next, err := cloneManifest(w.manifest)
+	if err != nil {
 		return err
 	}
-	s.mu.Lock()
-	if rest := s.stale[runDir][len(stale):]; len(rest) > 0 {
-		s.stale[runDir] = rest
-	} else {
-		delete(s.stale, runDir)
+	err = replaySegments(w.dir, w.manifest.Producers[i].AppliedSeq, w.t.lastSeq, next.apply)
+	if err != nil {
+		return err
 	}
-	s.mu.Unlock()
+	changed, err := manifestDiffers(w.manifest, next)
+	if err != nil || !changed {
+		return err
+	}
+	next.markApplied(producerID, w.t.lastSeq)
+	next.refreshCapture()
+	next.UpdatedAt = w.store.now().UTC()
+
+	return w.rewriteManifest(next)
+}
+
+func manifestDiffers(a, b *RunManifest) (bool, error) {
+	left, err := json.Marshal(a)
+	if err != nil {
+		return false, err
+	}
+	right, err := json.Marshal(b)
+	if err != nil {
+		return false, err
+	}
+
+	return !bytes.Equal(left, right), nil
+}
+
+// rewriteManifest replaces the manifest during recovery. It may use the
+// metadata reserve but never passes the run or store limit.
+func (w *batchWriter) rewriteManifest(next *RunManifest) error {
+	data, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	growth := int64(len(data)) - w.manifestSize
+	if growth > 0 {
+		w.reclaim(growth + metadataReserve)
+		if w.runBytes+growth > w.maxRunBytes || w.storeBytes+growth > MaxStoreBytes {
+			return ErrCapacity
+		}
+	}
+	if err = w.store.writeManifest(filepath.Dir(filepath.Dir(w.dir)), next); err != nil {
+		return err
+	}
+	w.manifest, w.manifestSize = next, int64(len(data))
+	w.runBytes += growth
+	w.storeBytes += growth
 
 	return nil
+}
+
+// replaySegments calls fn for each committed record with a sequence in
+// (after, last], in order.
+func replaySegments(dir string, after, last uint64, fn func(rec *Record)) error {
+	segs, err := listSegments(dir)
+	if err != nil {
+		return err
+	}
+	for i, seg := range segs {
+		// A later segment that starts at or below after+1 holds everything past this one.
+		if i+1 < len(segs) && segs[i+1].first <= after+1 {
+			continue
+		}
+		err = scanSegment(filepath.Join(dir, seg.name), func(rec *Record) bool {
+			if rec != nil && rec.Sequence > after && rec.Sequence <= last {
+				fn(rec)
+			}
+
+			return true
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func cloneManifest(m *RunManifest) (*RunManifest, error) {
+	data, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	var next RunManifest
+	if err = json.Unmarshal(data, &next); err != nil {
+		return nil, err
+	}
+
+	return &next, nil
 }
 
 // batchWriter appends encoded lines to the producer's current segment.
@@ -236,9 +317,8 @@ func (w *batchWriter) write(rec Record) (Record, error) {
 		runDir := filepath.Dir(filepath.Dir(w.dir))
 		if err := w.store.writeManifest(runDir, w.pending); err != nil {
 			// A peer may already have read the line, so it is never rolled
-			// back. Report it so the caller acknowledges it, and keep its
-			// manifest effect for the next append to replay.
-			w.store.markStale(runDir, stored)
+			// back. Report it so the caller acknowledges it. The next append
+			// replays its manifest effect from the segment.
 
 			return stored, err
 		}
@@ -329,22 +409,19 @@ func (w *batchWriter) manifestGrowth(rec Record) (int64, error) {
 	if rec.Kind != KindProducer && rec.Kind != KindCapture && !rec.Elided {
 		return 0, nil
 	}
-	data, err := json.Marshal(w.manifest)
+	next, err := cloneManifest(w.manifest)
 	if err != nil {
-		return 0, err
-	}
-	var next RunManifest
-	if err = json.Unmarshal(data, &next); err != nil {
 		return 0, err
 	}
 	next.apply(&rec)
+	next.markApplied(rec.ProducerID, rec.Sequence)
 	next.refreshCapture()
 	next.UpdatedAt = w.store.now().UTC()
-	data, err = json.Marshal(&next)
+	data, err := json.Marshal(next)
 	if err != nil {
 		return 0, err
 	}
-	w.pending, w.pendingSize = &next, int64(len(data))
+	w.pending, w.pendingSize = next, int64(len(data))
 	return w.pendingSize - w.manifestSize, nil
 }
 
@@ -456,6 +533,12 @@ func (m *RunManifest) applyChild(rec *Record) {
 	}
 	if rec.ProducerState == ProducerUnavailable {
 		m.addCondition(ConditionSourceUnavailable)
+	}
+}
+
+func (m *RunManifest) markApplied(producerID string, seq uint64) {
+	if i := m.producer(producerID); i >= 0 {
+		m.Producers[i].AppliedSeq = max(m.Producers[i].AppliedSeq, seq)
 	}
 }
 

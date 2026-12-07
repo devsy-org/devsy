@@ -645,6 +645,137 @@ func TestRecorderCloseLandsAfterManifestWriteFailure(t *testing.T) {
 	assert.Equal(t, KindProducer, recs[3].Kind)
 }
 
+func TestManifestRecoversAfterRestart(t *testing.T) {
+	for _, retry := range []bool{true, false} {
+		name := "next record"
+		if retry {
+			name = "duplicate retry"
+		}
+		t.Run(name, func(t *testing.T) {
+			s, _ := newTestStore(t)
+			runID := newRun(t, s, uidA)
+			pid := newProducer(t, s, runID)
+			seq := newSeq(runID, pid)
+			rec := seq.terminal(true)
+			next := seq.output(NewID(), StreamStdout, "after")
+			later := seq.output(NewID(), StreamStdout, "later")
+
+			s.manifestFault = func() error { return errors.New("manifest disk error") }
+			_, err := s.Append([]Record{rec})
+			require.Error(t, err)
+
+			reopened, err := Open(Options{Root: s.root, Now: s.now})
+			require.NoError(t, err)
+			batch, rest := []Record{next}, []Record{later}
+			if retry {
+				batch, rest = []Record{rec}, []Record{next, later}
+			}
+			mustAppend(t, reopened, batch...)
+
+			m, err := reopened.Manifest(runID)
+			require.NoError(t, err)
+			assert.Equal(t, ProducerTerminal, m.Producers[0].State)
+			assert.Equal(t, rec.Sequence, m.Producers[0].AppliedSeq)
+			assert.False(t, m.Active())
+
+			again, err := Open(Options{Root: s.root, Now: s.now})
+			require.NoError(t, err)
+			mustAppend(t, again, rest...)
+			assert.Len(
+				t,
+				readAll(t, again, ReadRequest{RunID: runID}),
+				3,
+				"no record is lost or repeated",
+			)
+			after, err := again.Manifest(runID)
+			require.NoError(t, err)
+			assert.Equal(
+				t,
+				m.UpdatedAt,
+				after.UpdatedAt,
+				"a manifest already in sync is not rewritten",
+			)
+		})
+	}
+}
+
+func TestRecoveryStaysWithinStoreLimit(t *testing.T) {
+	pad := func(t *testing.T, s *Store, run string) {
+		t.Helper()
+		require.NoError(t, s.withStoreLock(true, func() error {
+			require.NoError(t, os.MkdirAll(filepath.Join(s.root, runsDirName, run), 0o700))
+			n := int64(MaxStoreBytes) - s.usage.Total
+			f, err := os.Create( //nolint:gosec // test path under t.TempDir
+				filepath.Join(s.root, runsDirName, run, "padding"),
+			)
+			require.NoError(t, err)
+			require.NoError(t, f.Truncate(n))
+			require.NoError(t, f.Close())
+			s.usage.add(run, n)
+
+			return nil
+		}))
+	}
+	stale := func(t *testing.T) (*Store, string, Record) {
+		t.Helper()
+		s, _ := newTestStore(t)
+		runID := newRun(t, s, uidA)
+		pid := newProducer(t, s, runID)
+		rec := newSeq(runID, pid).terminal(true)
+		s.manifestFault = func() error { return errors.New("manifest disk error") }
+		_, err := s.Append([]Record{rec})
+		require.Error(t, err)
+
+		return s, runID, rec
+	}
+
+	t.Run("nothing to reclaim", func(t *testing.T) {
+		first, runID, rec := stale(t)
+		second, err := Open(Options{Root: first.root, Now: first.now})
+		require.NoError(t, err)
+		pad(t, second, "padding")
+
+		_, err = second.Append([]Record{rec})
+		require.ErrorIs(t, err, ErrCapacity)
+		assert.LessOrEqual(
+			t,
+			dirBytes(filepath.Join(first.root, runsDirName)),
+			int64(MaxStoreBytes),
+		)
+		m, err := second.Manifest(runID)
+		require.NoError(t, err)
+		assert.Equal(
+			t,
+			ProducerRunning,
+			m.Producers[0].State,
+			"the manifest is not grown past the limit",
+		)
+	})
+
+	t.Run("reclaims a completed run", func(t *testing.T) {
+		first, runID, rec := stale(t)
+		second, err := Open(Options{Root: first.root, Now: first.now})
+		require.NoError(t, err)
+		old := newRun(t, second, "old")
+		finishRun(t, second, old)
+		pad(t, second, old)
+
+		res, err := second.Append([]Record{rec})
+		require.NoError(t, err)
+		assert.Equal(t, 1, res.Duplicates)
+		assert.LessOrEqual(
+			t,
+			dirBytes(filepath.Join(first.root, runsDirName)),
+			int64(MaxStoreBytes),
+		)
+		m, err := second.Manifest(runID)
+		require.NoError(t, err)
+		assert.Equal(t, ProducerTerminal, m.Producers[0].State)
+		_, err = second.Manifest(old)
+		require.ErrorIs(t, err, ErrNotFound)
+	})
+}
+
 func TestAppendKeepsOldRunsWhenRunBudgetBlocksOutput(t *testing.T) {
 	s, _ := newTestStore(t)
 	old := newRun(t, s, "old")
