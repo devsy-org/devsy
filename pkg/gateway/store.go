@@ -186,7 +186,7 @@ func (s *Store) writePrivate(name string, data []byte) error {
 // readPrivateFile reads a regular file inside the private directory. It
 // refuses symlinks and files over limit bytes.
 func readPrivateFile(path string, limit int64) ([]byte, error) {
-	if err := rejectSymlink(path); err != nil {
+	if err := secureFile(path); err != nil {
 		return nil, err
 	}
 	f, err := openNoFollow(path)
@@ -199,17 +199,28 @@ func readPrivateFile(path string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", filepath.Base(path))
-	}
 	if info.Size() > limit {
 		return nil, fmt.Errorf("%s exceeds %d bytes", filepath.Base(path), limit)
 	}
-	if err := secureFile(path); err != nil {
-		return nil, err
-	}
 
 	return io.ReadAll(io.LimitReader(f, limit+1))
+}
+
+// lstatRegular returns the file info of path and refuses symlinks and any
+// other file that is not a regular file.
+func lstatRegular(path string) (os.FileInfo, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("%s is a symbolic link", filepath.Base(path))
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", filepath.Base(path))
+	}
+
+	return info, nil
 }
 
 func rejectSymlink(path string) error {

@@ -22,6 +22,18 @@ func (f BackendFunc) Open(ctx context.Context, d Decision) (*BackendConn, error)
 	return f(ctx, d)
 }
 
+// GuestError is a backend failure with a message that is safe and useful to
+// show the guest. The connection stays up long enough to deliver it, and every
+// channel is still refused: there is no fallback backend.
+type GuestError struct {
+	Message string
+	Err     error
+}
+
+func (e *GuestError) Error() string { return e.Err.Error() }
+
+func (e *GuestError) Unwrap() error { return e.Err }
+
 // BackendConn is one connection to the final per-user SSH server of a
 // workspace. Channels are opened only through Client. Close is idempotent and
 // tears down every layer behind the client.

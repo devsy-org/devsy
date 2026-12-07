@@ -51,6 +51,9 @@ func ValidateAdvertisedHost(host string) error {
 		return nil
 	}
 	if ip, err := netip.ParseAddr(host); err == nil {
+		if ip.Zone() != "" {
+			return errors.New("advertised host must not include an IPv6 zone")
+		}
 		if ip.IsUnspecified() {
 			return errors.New("advertised host must be a specific address, not a wildcard")
 		}

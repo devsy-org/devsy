@@ -47,7 +47,15 @@ func (s *PolicySuite) TestAdvertisedHost() {
 		s.NoError(ValidateAdvertisedHost(host), host)
 	}
 	bad := []string{
-		"0.0.0.0", "::", "host:22", "a b", "-bad.example", "a..b", "user@host", "x/y",
+		"0.0.0.0",
+		"::",
+		"host:22",
+		"fe80::1%eth0",
+		"a b",
+		"-bad.example",
+		"a..b",
+		"user@host",
+		"x/y",
 		strings.Repeat("a", 64) + ".example",
 	}
 	for _, host := range bad {

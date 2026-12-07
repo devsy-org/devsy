@@ -17,6 +17,12 @@ const (
 
 	keepAliveRequest      = "keepalive@openssh.com"
 	defaultKeepAliveProbe = 10 * time.Second
+
+	channelSession = "session"
+
+	// refusalLinger bounds how long a connection with a refused backend
+	// stays open to deliver its message.
+	refusalLinger = 5 * time.Second
 )
 
 // ConnInfo describes one live connection for owner tools.
@@ -47,11 +53,17 @@ type connection struct {
 
 	channels slots
 	ready    chan struct{}
+	refused  chan struct{}
 
 	mu      sync.Mutex
 	backend *BackendConn
 	closed  bool
 	reason  string
+	refusal string
+
+	// teardown tracks the backend close, which can wait on the container
+	// chain. run waits for it so the server wait group covers it.
+	teardown sync.WaitGroup
 }
 
 func newConnection(s *Server, sc *ssh.ServerConn, d Decision) *connection {
@@ -68,6 +80,7 @@ func newConnection(s *Server, sc *ssh.ServerConn, d Decision) *connection {
 		cancel:   cancel,
 		channels: newSlots(s.limits.MaxChannels),
 		ready:    make(chan struct{}),
+		refused:  make(chan struct{}),
 	}
 }
 
@@ -91,8 +104,10 @@ func (c *connection) info() ConnInfo {
 	}
 }
 
-// close tears the connection down: it cancels backend startup, closes the
-// backend and drops the SSH transport. It is safe to call repeatedly.
+// close tears the connection down: it cancels backend startup, drops the SSH
+// transport and then closes the backend in the background. The guest is cut
+// off before the slow backend close, and a caller such as ApplyPolicy never
+// waits on it. It is safe to call repeatedly.
 func (c *connection) close(reason string) {
 	c.mu.Lock()
 	if c.closed {
@@ -103,13 +118,19 @@ func (c *connection) close(reason string) {
 	c.closed = true
 	c.reason = reason
 	backend := c.backend
+	if backend != nil {
+		c.teardown.Add(1)
+	}
 	c.mu.Unlock()
 
 	c.cancel()
-	if backend != nil {
-		_ = backend.Close()
-	}
 	_ = c.sc.Close()
+	if backend != nil {
+		go func() {
+			defer c.teardown.Done()
+			_ = backend.Close()
+		}()
+	}
 }
 
 // run serves the connection until the client or the owner ends it.
@@ -123,6 +144,7 @@ func (c *connection) run(chans <-chan ssh.NewChannel, reqs <-chan *ssh.Request) 
 	c.acceptChannels(chans, &wg)
 	c.close("client closed")
 	wg.Wait()
+	c.teardown.Wait()
 	c.mu.Lock()
 	reason := c.reason
 	c.mu.Unlock()
@@ -141,6 +163,11 @@ func (c *connection) startBackend() {
 	bc, err := c.srv.backend.Open(c.ctx, c.decision)
 	if err != nil {
 		log.Warnf("gateway backend for connection %s failed: %v", c.id, err)
+		if g, ok := errors.AsType[*GuestError](err); ok {
+			c.refuse(g.Message)
+
+			return
+		}
 		c.close("backend failed")
 
 		return
@@ -152,6 +179,28 @@ func (c *connection) startBackend() {
 		_ = bc.Client.Wait()
 		c.close("backend closed")
 	}()
+}
+
+// refuse keeps the connection up for a short time so every channel is answered
+// with msg instead of a silent close.
+func (c *connection) refuse(msg string) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+
+		return
+	}
+	c.refusal = msg
+	c.mu.Unlock()
+	close(c.refused)
+	time.AfterFunc(refusalLinger, func() { c.close("backend refused") })
+}
+
+func (c *connection) refusalMessage() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return c.refusal
 }
 
 // adoptBackend attaches bc unless the connection was closed or revoked while
@@ -183,6 +232,8 @@ func (c *connection) backendClient() *ssh.Client {
 	select {
 	case <-c.ready:
 	case <-c.ctx.Done():
+		return nil
+	case <-c.refused:
 		return nil
 	}
 	c.mu.Lock()
@@ -278,7 +329,7 @@ func (c *connection) acceptChannels(chans <-chan ssh.NewChannel, wg *sync.WaitGr
 
 func (c *connection) dispatch(nc ssh.NewChannel, wg *sync.WaitGroup) {
 	kind := nc.ChannelType()
-	if kind != "session" && kind != "direct-tcpip" {
+	if kind != channelSession && kind != "direct-tcpip" {
 		log.Debugf("gateway connection %s refused channel type %q", c.id, kind)
 		_ = nc.Reject(ssh.UnknownChannelType, "unsupported channel type")
 
@@ -298,11 +349,11 @@ func (c *connection) dispatch(nc ssh.NewChannel, wg *sync.WaitGroup) {
 func (c *connection) serveChannel(nc ssh.NewChannel, kind string) {
 	client := c.backendClient()
 	if client == nil {
-		_ = nc.Reject(ssh.ConnectionFailed, "backend unavailable")
+		c.refuseChannel(nc, kind)
 
 		return
 	}
-	if kind == "session" {
+	if kind == channelSession {
 		bridgeSession(nc, client)
 
 		return

@@ -99,6 +99,7 @@ func clearContextDeletion(request contextDeleteRequest) error {
 }
 
 func finishContextDeletion(request contextDeleteRequest) error {
+	revokeContextAccess(request.context)
 	if request.intent == nil {
 		return nil
 	}

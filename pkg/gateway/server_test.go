@@ -222,6 +222,23 @@ func (s *ServerSuite) TestOneStartRequestPerSession() {
 	_ = ch.Close()
 }
 
+func (s *ServerSuite) TestRefusedStartRequestKeepsTheSlot() {
+	e := newGatewayEnv(s.T(), nil)
+	c := e.dialGrant(e.grant(testUID1))
+	ch, reqs, err := c.OpenChannel("session", nil)
+	s.Require().NoError(err)
+	go ssh.DiscardRequests(reqs)
+	e.fc.refuseStart.Store(true)
+
+	ok, err := ch.SendRequest(reqExec, true, ssh.Marshal(stringPayload{Value: testSleep}))
+	s.Require().NoError(err)
+	s.False(ok, "the backend refused this start")
+	ok, err = ch.SendRequest(reqExec, true, ssh.Marshal(stringPayload{Value: testSleep}))
+	s.Require().NoError(err)
+	s.True(ok, "a refused start must not use up the session's single start")
+	_ = ch.Close()
+}
+
 func (s *ServerSuite) TestRejectedRequestsAndChannels() {
 	e := newGatewayEnv(s.T(), nil)
 	c := e.dialGrant(e.grant(testUID1))
@@ -408,6 +425,39 @@ func (s *ServerSuite) TestRevokeClosesLiveSessionsAndBackend() {
 	s.Len(e.srv.Connections(), 1)
 }
 
+func (s *ServerSuite) TestRevokeDoesNotWaitForSlowBackendClose() {
+	e := newGatewayEnv(s.T(), nil)
+	release := make(chan struct{})
+	e.fc.closeHook = func() { <-release }
+	a, b := e.grant(testUID1), e.grant(testUID2)
+	ca := e.dialGrant(a)
+	e.dialGrant(b)
+	eventually(s.T(), "both backends open", func() bool { return e.fc.opens.Load() == 2 })
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.mutate(func(p *Policy) {
+			_, _ = p.RevokeGrant(a.Grant.ID)
+			_, _ = p.RevokeGrant(b.Grant.ID)
+		})
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		s.T().Fatal("ApplyPolicy waited for the backend close")
+	}
+	eventually(s.T(), "guest transport closed", func() bool {
+		_, _, err := ca.SendRequest(keepAliveRequest, true, nil)
+
+		return err != nil
+	})
+	s.Zero(e.fc.closes.Load(), "the backend close is still blocked")
+
+	close(release)
+	eventually(s.T(), "backends closed", func() bool { return e.fc.closes.Load() == 2 })
+}
+
 func (s *ServerSuite) TestDisableWorkspaceAndGatewayCloseConnections() {
 	e := newGatewayEnv(s.T(), nil)
 	a, b := e.grant(testUID1), e.grant(testUID2)
@@ -471,6 +521,31 @@ func (s *ServerSuite) TestRevokeDuringBackendStartup() {
 	}
 	eventually(s.T(), "connection closed", func() bool { return len(e.srv.Connections()) == 0 })
 	s.Zero(e.fc.closes.Load(), "no backend was ever created")
+}
+
+func (s *ServerSuite) TestGuestErrorGivesAReadableRefusal() {
+	const msg = "the agent is too old"
+	e := newGatewayEnv(s.T(), nil)
+	e.fc.openHook = func(context.Context, Decision) error {
+		return &GuestError{Message: msg, Err: errTestBackend}
+	}
+	c := e.dialGrant(e.grant(testUID1))
+
+	for range 2 {
+		sess, err := c.NewSession()
+		s.Require().NoError(err)
+		var stderr bytes.Buffer
+		sess.Stderr = &stderr
+		var exit *ssh.ExitError
+		s.Require().ErrorAs(sess.Run("echo"), &exit)
+		s.Equal(1, exit.ExitStatus())
+		s.Contains(stderr.String(), msg)
+	}
+	_, err := c.Dial("tcp", "127.0.0.1:80")
+	s.Require().Error(err)
+	s.Contains(err.Error(), msg)
+	s.Equal(int32(1), e.fc.opens.Load(), "no retry and no fallback backend")
+	s.Zero(e.fc.closes.Load())
 }
 
 func (s *ServerSuite) TestBackendFailureClosesOnlyThatConnection() {

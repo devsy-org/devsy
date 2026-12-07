@@ -29,8 +29,13 @@ func prepareDir(dir string) error {
 	return restrictToOwner(dir, true)
 }
 
-// secureFile restricts a private file to the current user.
+// secureFile verifies a private file is a regular file and restricts it to
+// the current user.
 func secureFile(path string) error {
+	if _, err := lstatRegular(path); err != nil {
+		return err
+	}
+
 	return restrictToOwner(path, false)
 }
 

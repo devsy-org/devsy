@@ -16,7 +16,7 @@ type sessionBridge struct {
 }
 
 func bridgeSession(nc ssh.NewChannel, backend channelOpener) {
-	bch, breqs, err := backend.OpenChannel("session", nil)
+	bch, breqs, err := backend.OpenChannel(channelSession, nil)
 	if err != nil {
 		rejectOpen(nc, err)
 
@@ -95,6 +95,10 @@ func (b *sessionBridge) handleGuestRequest(r *ssh.Request) {
 		return
 	}
 	ok, _ := b.forward(r)
+	if !ok && startRequest(r.Type) {
+		// A refused start leaves the slot free for a retry.
+		b.started.Store(false)
+	}
 	replyTo(r, ok)
 }
 

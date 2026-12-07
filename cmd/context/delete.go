@@ -81,14 +81,21 @@ func deleteRegisteredContext(cfg *config.Config, contextName string) error {
 	if err != nil {
 		return err
 	}
-	if err := deleteContextValues(request); err != nil {
-		return err
-	}
-	if err := gateway.RevokeForContext(context.Background(), contextName); err != nil {
-		log.Warnf("could not revoke remote access for context %s: %v", contextName, err)
-	}
 
-	return nil
+	return deleteContextValues(request)
+}
+
+// revokeContextAccess drops the remote access grants of a deleted context. It
+// runs from the shared finish step, so an interrupted delete that is rerun
+// revokes too.
+func revokeContextAccess(contextName string) {
+	if err := gateway.RevokeForContext(context.Background(), contextName); err != nil {
+		log.Warnf(
+			"could not revoke remote access for context %s: %v; "+
+				"grants are dropped on the next 30s reconcile or by `devsy gateway revoke`",
+			contextName, err,
+		)
+	}
 }
 
 // removeContextDir removes the directory for a deleted context.

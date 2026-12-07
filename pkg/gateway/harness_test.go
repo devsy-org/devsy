@@ -29,6 +29,12 @@ type fakeContainer struct {
 	// openHook runs inside Open. A non-nil error fails the backend.
 	openHook func(ctx context.Context, d Decision) error
 
+	// refuseStart makes the next shell, exec or subsystem request fail once.
+	refuseStart atomic.Bool
+
+	// closeHook runs inside the backend close function, before it is counted.
+	closeHook func()
+
 	// loopbackAddr is the service the container's loopback resolves to. The
 	// fake dials it for every accepted direct-tcpip request, whatever the
 	// requested port, so a test can tell it from any host service.
@@ -80,6 +86,9 @@ func (f *fakeContainer) Open(ctx context.Context, d Decision) (*BackendConn, err
 	}
 
 	return NewBackendConn(ssh.NewClient(conn, chans, reqs), func() error {
+		if f.closeHook != nil {
+			f.closeHook()
+		}
 		f.closes.Add(1)
 
 		return nil
@@ -322,6 +331,11 @@ func (f *fakeContainer) sessionRequest(ch ssh.Channel, r *ssh.Request) {
 		_ = ssh.Unmarshal(r.Payload, &s)
 		f.record(&f.signals, s.Value)
 	case reqExec, reqShell, reqSubsystem:
+		if f.refuseStart.CompareAndSwap(true, false) {
+			replyTo(r, false)
+
+			return
+		}
 		replyTo(r, true)
 		go func() {
 			f.runProgram(ch, r)

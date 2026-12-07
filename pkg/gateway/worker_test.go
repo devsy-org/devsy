@@ -72,6 +72,27 @@ func (s *WorkerSuite) TestRevokeThroughControlAcknowledgesGeneration() {
 	s.Require().Error(err)
 }
 
+func (s *WorkerSuite) TestRevokeWorkspaceDoesNotWaitForSlowBackendClose() {
+	e := newWorkerEnv(s.T())
+	release := make(chan struct{})
+	e.fc.closeHook = func() { <-release }
+	e.run()
+	c, err := e.dial()
+	s.Require().NoError(err)
+	defer func() { _ = c.Close() }()
+	eventually(s.T(), "backend open", func() bool { return e.fc.opens.Load() == 1 })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, err = e.ctl.Mutate(ctx, Mutation{
+		Kind: MutRevokeWorkspace, Context: testContext, WorkspaceUID: testUID1,
+	})
+
+	s.Require().NoError(err, "the delete hook must not wait for the backend close")
+	close(release)
+	eventually(s.T(), "backend closed", func() bool { return e.fc.closes.Load() == 1 })
+}
+
 func (s *WorkerSuite) TestUnreachableControlNeverFallsBackToOfflineEdit() {
 	if runtime.GOOS == testOSWindows {
 		s.T().Skip("the control endpoint is a named pipe on Windows")

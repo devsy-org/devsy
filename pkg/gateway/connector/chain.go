@@ -19,6 +19,8 @@ const (
 	stderrCap        = 4 << 10
 	chainCloseWait   = 10 * time.Second
 	stderrErrorBytes = 300
+
+	agentTooOldMessage = "this workspace's agent is too old for gateway access; upgrade it"
 )
 
 // runner drives one transport chain and calls the handler with the
@@ -126,7 +128,7 @@ func serveFinal(
 func classifyFinalError(err error, stderr string) error {
 	switch {
 	case strings.Contains(stderr, "unknown flag") && strings.Contains(stderr, "require-uid"):
-		return ErrAgentTooOld
+		return &gateway.GuestError{Message: agentTooOldMessage, Err: ErrAgentTooOld}
 	case strings.Contains(stderr, "identity mismatch"):
 		return errors.Join(ErrIdentityMismatch, err)
 	default:

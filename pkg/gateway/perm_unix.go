@@ -34,10 +34,10 @@ func prepareDir(dir string) error {
 	return nil
 }
 
-// secureFile verifies a private file belongs to this user and tightens its
-// mode to 0600.
+// secureFile verifies a private file is a regular file that belongs to this
+// user and tightens its mode to 0600.
 func secureFile(path string) error {
-	info, err := os.Lstat(path)
+	info, err := lstatRegular(path)
 	if err != nil {
 		return err
 	}

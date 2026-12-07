@@ -21,6 +21,7 @@ const (
 	maxEnvPayload     = 1 << 10
 	maxEnvValue       = 256
 	maxSignalPayload  = 64
+	maxSubsystemName  = 64
 	windowChangeSize  = 16
 	maxExitPayload    = 4 << 10
 )
@@ -146,7 +147,7 @@ func validateExec(payload []byte) error {
 }
 
 func validateSubsystem(payload []byte) error {
-	if len(payload) > maxSignalPayload {
+	if len(payload) > maxSubsystemName {
 		return errors.New("subsystem name too large")
 	}
 	var p stringPayload

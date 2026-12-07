@@ -54,6 +54,7 @@ const (
 	testUser      = "dev"
 	testRoot      = "root"
 	testSFTP      = "sftp"
+	testSleep     = "sleep"
 	testUID1      = "uid-1"
 	testUID2      = "uid-2"
 	testOtherCtx  = "other"

@@ -154,6 +154,7 @@ func (c *grantCmd) renderGrant(cmd *cobra.Command, ctl *gateway.Controller, g ga
 			view.GID,
 		)
 		_, _ = fmt.Fprintf(w, "State: %s\n", view.State)
+		_, _ = fmt.Fprintln(w, "Verifying the account started the workspace if it was stopped.")
 		_, _ = fmt.Fprintf(
 			w,
 			"Next: devsy gateway enable %s, devsy gateway start, devsy gateway config %s\n",

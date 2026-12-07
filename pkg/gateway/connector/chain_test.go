@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/gateway"
 	"github.com/devsy-org/devsy/pkg/tunnel"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
@@ -23,6 +24,9 @@ func TestClassifyFinalError(t *testing.T) {
 
 	err := classifyFinalError(base, "Error: unknown flag: --require-uid\n")
 	require.ErrorIs(t, err, ErrAgentTooOld)
+	guestErr, ok := errors.AsType[*gateway.GuestError](err)
+	require.True(t, ok, "the guest must get a readable message")
+	require.Contains(t, guestErr.Message, "too old")
 
 	err = classifyFinalError(
 		base,
