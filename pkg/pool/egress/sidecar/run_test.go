@@ -5,6 +5,7 @@ package sidecar
 import (
 	"bufio"
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -211,23 +212,25 @@ func (s *RunSuite) TestLoadRefusesAFIFOWithoutBlocking() {
 func (s *RunSuite) TestStopDrainsADecisionInFlightBeforeTheChannelCloses() {
 	p := s.startPool()
 	hold := &holdRecorder{entered: make(chan struct{}), release: make(chan struct{})}
-	opts := Options{WrapRecorder: func(r egress.Recorder) egress.Recorder {
-		hold.Recorder = r
-		return hold
-	}}
+	release := sync.OnceFunc(func() { close(hold.release) })
+	defer release()
+	opts := Options{
+		StopGrace: waitFor,
+		WrapRecorder: func(r egress.Recorder) egress.Recorder {
+			hold.Recorder = r
+			return hold
+		},
+	}
 	run := s.startSidecar(s.config(p.path), opts)
 	addr := s.proxyAddr(run)
 	s.waitReady(p)
 
-	go func() {
-		conn, err := net.DialTimeout("tcp", addr, waitFor)
-		if err != nil {
-			return
-		}
-		defer func() { _ = conn.Close() }()
-		_, _ = conn.Write([]byte("CONNECT 127.0.0.1:9 HTTP/1.1\r\nHost: 127.0.0.1:9\r\n\r\n"))
-		_, _ = bufio.NewReader(conn).ReadByte()
-	}()
+	conn, err := net.DialTimeout("tcp", addr, waitFor)
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close() }()
+	s.Require().NoError(conn.SetDeadline(time.Now().Add(waitFor)))
+	_, err = io.WriteString(conn, "CONNECT 127.0.0.1:9 HTTP/1.1\r\nHost: 127.0.0.1:9\r\n\r\n")
+	s.Require().NoError(err)
 	select {
 	case <-hold.entered:
 	case <-time.After(waitFor):
@@ -235,16 +238,20 @@ func (s *RunSuite) TestStopDrainsADecisionInFlightBeforeTheChannelCloses() {
 	}
 
 	run.cancel()
+	// The proxy closes the client connection before it drains the held handler.
+	_, err = bufio.NewReader(conn).ReadByte()
+	s.Require().ErrorIs(err, io.EOF)
 	select {
 	case err := <-run.done:
 		run.done <- err
 		s.FailNow("Run returned with a decision still in flight", "Run result: %v", err)
-	case <-time.After(quiet):
+	default:
 	}
-	close(hold.release)
+	release()
 	s.waitForExit(run.done)
-	s.Eventually(func() bool { return len(p.sink.denied()) == 1 }, waitFor, waitTick,
-		"the in-flight decision was lost")
+	p.cancel()
+	s.waitForExit(p.done)
+	s.Len(p.sink.denied(), 1, "the in-flight decision was lost")
 }
 
 func (s *RunSuite) TestStopInterruptsTheChannelWhenADecisionOutlastsTheGrace() {
