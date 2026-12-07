@@ -365,6 +365,9 @@ type ProducerRef struct {
 	State            ProducerState `json:"state"`
 	Location         Location      `json:"location,omitempty"`
 	Sealed           bool          `json:"discoverySealed,omitempty"`
+	// AppliedSeq is the last record of this producer whose manifest effect is
+	// stored here. Absent on older manifests, which are rebuilt from segments.
+	AppliedSeq uint64 `json:"appliedSeq,omitempty"`
 }
 
 // RunManifest is the per-run metadata file.

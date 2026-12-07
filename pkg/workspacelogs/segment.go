@@ -155,7 +155,17 @@ func (s *Store) loadTail(dir string) (tail, error) {
 		return cached, nil
 	}
 
-	return rescanTail(path, last)
+	return s.rescanTracked(dir, path, last, info.Size())
+}
+
+// rescanTracked repairs the tail and books any bytes the repair removed.
+func (s *Store) rescanTracked(dir, path string, last segment, onDisk int64) (tail, error) {
+	t, err := rescanTail(path, last)
+	if err == nil && s.usage != nil && t.size != onDisk {
+		s.usage.add(filepath.Base(filepath.Dir(filepath.Dir(dir))), t.size-onDisk)
+	}
+
+	return t, err
 }
 
 func (s *Store) cachedTail(dir, name string, size int64) (tail, bool) {

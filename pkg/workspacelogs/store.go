@@ -51,9 +51,12 @@ type Store struct {
 	now                func() time.Time
 	maxRunBytes        int64
 	maxGenerationBytes int64
+	// manifestFault fails manifest writes in tests. Nil keeps the default.
+	manifestFault func() error
 
 	mu    sync.Mutex
 	tails map[string]tail
+	usage *storeUsage
 }
 
 // Open creates the storage root if needed and returns a Store. It also removes
@@ -116,11 +119,13 @@ func (s *Store) CreateRun(spec RunSpec) (*RunManifest, error) {
 		return nil, err
 	}
 	var created *RunManifest
-	err = withLock(filepath.Join(dir, manifestLock), func() error {
-		var lockErr error
-		created, lockErr = s.createOrJoin(dir, spec)
+	err = s.withStoreLock(false, func() error {
+		return withLock(filepath.Join(dir, manifestLock), func() error {
+			var lockErr error
+			created, lockErr = s.createOrJoin(dir, spec)
 
-		return lockErr
+			return lockErr
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -326,6 +331,10 @@ func (s *Store) createOrJoin(dir string, spec RunSpec) (*RunManifest, error) {
 }
 
 func (s *Store) update(runID string, fn func(*RunManifest) error) error {
+	return s.withStoreLock(false, func() error { return s.updateLocked(runID, fn) })
+}
+
+func (s *Store) updateLocked(runID string, fn func(*RunManifest) error) error {
 	dir, err := s.runDir(runID)
 	if err != nil {
 		return err
@@ -367,9 +376,18 @@ func (s *Store) readManifest(dir string) (*RunManifest, error) {
 }
 
 func (s *Store) writeManifest(dir string, m *RunManifest) error {
+	if s.manifestFault != nil {
+		if err := s.manifestFault(); err != nil {
+			return err
+		}
+	}
 	data, err := json.Marshal(m)
 	if err != nil {
 		return fmt.Errorf("encode run manifest: %w", err)
+	}
+	var oldSize int64
+	if info, statErr := os.Stat(filepath.Join(dir, manifestName)); statErr == nil {
+		oldSize = info.Size()
 	}
 	tmp, err := os.CreateTemp(dir, "manifest-*.tmp")
 	if err != nil {
@@ -388,6 +406,9 @@ func (s *Store) writeManifest(dir string, m *RunManifest) error {
 		return fmt.Errorf("replace run manifest: %w", err)
 	}
 
+	if s.usage != nil {
+		s.usage.add(filepath.Base(dir), int64(len(data))-oldSize)
+	}
 	return nil
 }
 

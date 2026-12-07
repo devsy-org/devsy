@@ -54,6 +54,10 @@ func (r runInfo) generation() string {
 // RetentionAge (a crashed writer). Another process pruning at the same time
 // makes this a no-op.
 func (s *Store) Prune() error {
+	return s.withStoreLock(false, s.pruneLocked)
+}
+
+func (s *Store) pruneLocked() error {
 	l := flock.New(filepath.Join(s.root, pruneLock), flock.SetPermissions(filePerm))
 	locked, err := l.TryLock()
 	if err != nil || !locked {
@@ -159,6 +163,10 @@ func (s *Store) remove(r runInfo) bool {
 
 	if os.RemoveAll(r.dir) != nil {
 		return false
+	}
+	if s.usage != nil {
+		s.usage.add(r.manifest.RunID, -r.bytes)
+		delete(s.usage.Runs, r.manifest.RunID)
 	}
 	s.removeAcks(r.manifest.RunID)
 

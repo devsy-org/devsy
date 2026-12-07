@@ -154,7 +154,15 @@ func TestSinkRepresentsRetentionGap(t *testing.T) {
 
 	// Fill the run so the store cannot take anything more.
 	junk := filepath.Join(f.store.root, runsDirName, f.runID, "junk")
-	require.NoError(t, os.WriteFile(junk, make([]byte, MaxRunBytes), 0o600))
+	require.NoError(t, f.store.withStoreLock(false, func() error {
+		if err := os.WriteFile(junk, make([]byte, MaxRunBytes), 0o600); err != nil {
+			return err
+		}
+		if f.store.usage != nil {
+			f.store.usage.add(f.runID, MaxRunBytes)
+		}
+		return nil
+	}))
 
 	res, err = f.sink.Append(batchOf(f.runID, pid,
 		seq.output(inv, StreamStdout, "b"), seq.output(inv, StreamStdout, "c")))
