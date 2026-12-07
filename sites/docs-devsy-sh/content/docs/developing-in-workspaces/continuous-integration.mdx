@@ -68,24 +68,23 @@ diagnostics or the command's own output.
 | Output | Effect of `--no-status` |
 | --- | --- |
 | Devsy progress | Hidden, including progress from the nested workspace command |
-| Devsy diagnostics | Still controlled by `--quiet`, `--log-level`, and diagnostic format |
+| Devsy diagnostics | Still controlled by `--log-level` and `--log-format` |
 | Command stdout and stderr | Preserved on their original streams |
 | Recorded events | Still recorded where the command already records them |
 
 For example, keep warnings and errors while hiding progress:
 
 ```sh
-devsy ci --no-status --result-format=plain --log-level=warn . -- bash .tools/test.sh
+devsy ci --no-status --result-format=text --log-level=warn . -- bash .tools/test.sh
 ```
 
-To show only errors, use `--quiet` instead. It takes precedence over
-`--log-level=warn` and suppresses warnings too:
+To show only errors, use `--log-level=error` instead. It suppresses warnings too:
 
 ```sh
-devsy ci --no-status --result-format=plain --quiet . -- bash .tools/test.sh
+devsy ci --no-status --result-format=text --log-level=error . -- bash .tools/test.sh
 ```
 
-When stdout is redirected, use `--result-format=plain` to keep the success
+When stdout is redirected, use `--result-format=text` to keep the success
 result JSON off stderr. Use `--result-format=json` when the caller needs the
 structured result.
 
