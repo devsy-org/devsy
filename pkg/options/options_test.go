@@ -90,6 +90,15 @@ var inheritFromEnvironmentTestCases = []assignmentTestCase{
 			"HOST=another-box",
 		},
 	},
+	{
+		Name:                      "empty environment value is inherited",
+		Names:                     []string{testEnvHostName},
+		EnvironmentVariablePrefix: testEnvSSHPrefix,
+		Environment: map[string]string{
+			testEnvSSHHostVar: "",
+		},
+		ExpectedAssignments: []string{testEnvHostName + "="},
+	},
 }
 
 func TestInheritFromEnvironment(t *testing.T) {

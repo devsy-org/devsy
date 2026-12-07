@@ -19,6 +19,23 @@ func TestParseTimeOption(t *testing.T) {
 	}{
 		{name: "unset timeout uses default", want: 20 * time.Second},
 		{
+			name:    "empty timeout uses default",
+			options: map[string]OptionValue{ContextOptionAgentInjectTimeout: {Value: ""}},
+			want:    20 * time.Second,
+		},
+		{
+			name:    "negative override",
+			options: map[string]OptionValue{ContextOptionAgentInjectTimeout: {Value: "-2"}},
+			want:    -2 * time.Second,
+		},
+		{
+			name: "overflow uses fallback",
+			options: map[string]OptionValue{
+				ContextOptionAgentInjectTimeout: {Value: "9223372036854775808"},
+			},
+			want: 20 * time.Second,
+		},
+		{
 			name:    "seconds override",
 			options: map[string]OptionValue{ContextOptionAgentInjectTimeout: {Value: "45"}},
 			want:    45 * time.Second,
