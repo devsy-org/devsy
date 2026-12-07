@@ -9,13 +9,13 @@ Open that folder and check the file. The pool does not delete it for you. Once y
 
 ## Idempotency key secret
 
-The pool protects its idempotency key records with a secret stored in `key-secret` in the pool directory, with mode `0600`. It creates the secret when the file is missing and `keys/` holds nothing but leftover `.tmp-<digits>` files.
+The pool protects its idempotency key records with a secret stored in `key-secret` in the pool directory, with mode `0600`. It creates the secret when the file is missing and `keys/` holds nothing but leftover regular files named `.tmp-<digits>`. A symlink or directory with that name still blocks creation.
 
 Keep the file for as long as you keep the pool. The pool does not rotate it. Keep it private and out of shared backups.
 
 ## Old key layout or missing secret
 
-The pool refuses to open if `key-secret` is gone while key records exist, or if the records use the old layout. Leftover `.tmp-<digits>` files do not count as records. The error starts with `keys: "<entry>":` and ends with:
+The pool refuses to open if `key-secret` is gone while key records exist, or if the records use the old layout. Leftover regular files named `.tmp-<digits>` do not count as records. A symlink with that name does count, and the error names it as the blocking entry. The error starts with `keys: "<entry>":` and ends with:
 
 ```text
 pool store uses the old key layout or is missing key-secret; remove the keys/ directory after confirming no session still needs its idempotency key, then restart the pool
@@ -49,7 +49,7 @@ A field you leave out keeps its default.
 | --- | --- | --- |
 | `memory` | 6 MiB to 16 GiB | Docker binary units, so `4g` is 4 GiB. |
 | `pids` | 1 to 4096 | Counts processes and threads. |
-| `cpus` | 0.01 to 16 | Whole billionths of a CPU. |
+| `cpus` | 0.01 to 16 | A CPU count written as a decimal, with up to billionth-of-a-CPU precision. Half a CPU is `0.5`, not `500000000`. |
 
 Docker rejects a CPU count above what the daemon can see, so the default of 2 fails on a 1-CPU daemon.
 
