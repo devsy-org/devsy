@@ -309,7 +309,7 @@ func TestRepoCloneFromInfoSubmoduleUpdateLFSEnv(t *testing.T) {
 		mode LFSMode
 		skip bool
 	}{
-		{"skip", LFSSkip, true},
+		{lfsModeSkip, LFSSkip, true},
 		{"setup only", LFSSetupOnly, true},
 		{"full", LFSFull, false},
 	} {
