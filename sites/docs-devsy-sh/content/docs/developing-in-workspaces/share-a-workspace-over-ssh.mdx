@@ -51,7 +51,7 @@ This is connection access control. It is not a sandbox. A guest has every privil
 
    The output has a `~/.ssh/config` block, one line for `~/.ssh/devsy-gateway-known-hosts` and the host key fingerprint. The block turns on strict host key checking and keeps agent forwarding off. The guest replaces `YOUR_PRIVATE_KEY` with the key that matches the grant.
 
-   ```sshconfig
+   ```text
    Host my-workspace
      HostName devbox.example.net
      Port 22022
