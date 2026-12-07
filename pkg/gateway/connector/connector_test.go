@@ -17,6 +17,7 @@ import (
 const (
 	testContext = "default"
 	testUser    = "dev"
+	testRoot    = "root"
 	evLock      = "lock"
 	evUnlock    = "unlock"
 	evStart     = "start"
@@ -146,7 +147,7 @@ func newWorkspace() *provider.Workspace {
 func TestOpenRejectsUnsafeGrantsBeforeAnyLookup(t *testing.T) {
 	h := newHarness(t, &fakeMachine{ws: newWorkspace()})
 	for name, mutate := range map[string]func(*gateway.Grant){
-		"root name": func(g *gateway.Grant) { g.RunAsUser = "root" },
+		"root name": func(g *gateway.Grant) { g.RunAsUser = testRoot },
 		"empty":     func(g *gateway.Grant) { g.RunAsUser = "" },
 		"uid zero":  func(g *gateway.Grant) { g.UID = 0 },
 		"gid zero":  func(g *gateway.Grant) { g.GID = 0 },

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -90,6 +91,7 @@ type container struct {
 	command  atomic.Value
 	behave   func(cmd string, ch ssh.Channel)
 	finished chan struct{}
+	once     sync.Once
 }
 
 func newContainer(t *testing.T, behave func(string, ssh.Channel)) *container {
@@ -146,7 +148,7 @@ func (c *container) exec(ch ssh.Channel, reqs <-chan *ssh.Request) {
 		c.command.Store(cmd.Value)
 		_ = r.Reply(true, nil)
 		c.behave(cmd.Value, ch)
-		close(c.finished)
+		c.once.Do(func() { close(c.finished) })
 
 		return
 	}
