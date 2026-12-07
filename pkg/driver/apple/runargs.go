@@ -8,6 +8,7 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
+	"github.com/devsy-org/devsy/pkg/driver/runargs"
 	"github.com/devsy-org/devsy/pkg/log"
 )
 
@@ -29,6 +30,10 @@ func (d *appleDriver) buildRunArgs(params *driver.RunImageDevContainerParams) []
 	args = addCapabilities(args, params.Options)
 	args = addMounts(args, params.Options)
 	args = d.addLabels(args, params.WorkspaceID, params.Options)
+	if name := params.DefaultContainerName; name != "" &&
+		!runargs.AppleContainer.HasAnyOption(params.ParsedConfig.RunArgs, "--name") {
+		args = append(args, "--name="+name)
+	}
 	args = append(args, params.ParsedConfig.RunArgs...)
 	args = addPlatform(args, params.ParsedConfig, params.Options)
 	args = addEntrypoint(args, params.Options)

@@ -18,10 +18,11 @@ import (
 )
 
 const (
-	imageValue   = "image"
-	arm64        = "arm64"
-	workspaceUid = "workspace-uid"
-	alpine       = "alpine"
+	imageValue      = "image"
+	arm64           = "arm64"
+	workspaceUid    = "workspace-uid"
+	alpine          = "alpine"
+	projectOneLabel = "project=one"
 )
 
 type separateImages struct {
@@ -243,6 +244,27 @@ func TestImageRuntimeDoesNotNeedImageBackend(t *testing.T) {
 	assert.Equal(t, r.id, d.params.WorkspaceID)
 	assert.Equal(t, "runtime-image", d.params.Options.Image)
 	assert.Nil(t, r.imageBackend)
+}
+
+func TestImageRuntimeContainerNameUsesIdentityLabels(t *testing.T) {
+	d := &imageOnlyRuntime{}
+	r := newTestRunner(d)
+	r.workspaceConfig.Workspace = &provider.Workspace{UID: workspaceUid}
+	p := &resolveParams{
+		parsedConfig: &config.SubstitutedConfig{Config: &config.DevContainerConfig{}},
+	}
+	launch := containerLaunch{
+		mergedConfig: &config.MergedDevContainerConfig{},
+		runOptions:   &driver.RunOptions{},
+	}
+	var names []string
+	for _, labels := range [][]string{{projectOneLabel}, {"project=two"}, {projectOneLabel}} {
+		r.idLabels = labels
+		require.NoError(t, r.runContainer(context.Background(), p, launch))
+		names = append(names, d.params.DefaultContainerName)
+	}
+	assert.NotEqual(t, names[0], names[1])
+	assert.Equal(t, names[0], names[2])
 }
 
 type validatingImageRuntime struct {

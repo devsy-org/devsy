@@ -106,6 +106,34 @@ func (s *DockerDriverTestSuite) TestDockerClientSupportsBindCreateSrc() {
 	}
 }
 
+func (s *DockerDriverTestSuite) TestAddRunArgsContainerName() {
+	for _, tc := range []struct {
+		name        string
+		args        []string
+		wantDefault bool
+	}{
+		{name: "default", wantDefault: true},
+		{name: "explicit name", args: []string{"--name", "mine"}},
+		{name: "inline name", args: []string{"--name=mine"}},
+		{name: "option value", args: []string{"--entrypoint", "--name"}, wantDefault: true},
+		{name: "replace", args: []string{"--replace"}},
+	} {
+		s.Run(tc.name, func() {
+			const name = "devsy-workspace"
+			b := &runArgsBuilder{params: &driver.RunImageDevContainerParams{
+				DefaultContainerName: name,
+				ParsedConfig:         &config.DevContainerConfig{RunArgs: tc.args},
+			}}
+			s.Require().NoError(b.addRunArgs())
+			want := tc.args
+			if tc.wantDefault {
+				want = append([]string{"--name=" + name}, want...)
+			}
+			s.Equal(want, b.args)
+		})
+	}
+}
+
 func (s *DockerDriverTestSuite) TestAddRunPlatform_SetAppendsFlag() {
 	b := &runArgsBuilder{
 		args:   []string{testRunArg},

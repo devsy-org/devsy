@@ -13,6 +13,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/driver"
+	"github.com/devsy-org/devsy/pkg/driver/runargs"
 	"github.com/devsy-org/devsy/pkg/ide/jetbrains"
 	"github.com/devsy-org/devsy/pkg/log"
 )
@@ -137,7 +138,13 @@ func (b *runArgsBuilder) addGPU() error {
 }
 
 func (b *runArgsBuilder) addRunArgs() error {
-	b.args = append(b.args, b.params.ParsedConfig.RunArgs...)
+	userArgs := b.params.ParsedConfig.RunArgs
+	// Without an explicit name, Podman's --replace must never target a Devsy name.
+	if name := b.params.DefaultContainerName; name != "" &&
+		!runargs.DockerCompatible.HasAnyOption(userArgs, "--name", "--replace") {
+		b.args = append(b.args, "--name="+name)
+	}
+	b.args = append(b.args, userArgs...)
 	return nil
 }
 

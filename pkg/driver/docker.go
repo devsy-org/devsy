@@ -13,6 +13,7 @@ import (
 
 type RunImageDevContainerParams struct {
 	WorkspaceID          string
+	DefaultContainerName string
 	Options              *RunOptions
 	ParsedConfig         *config.DevContainerConfig
 	IDE                  string

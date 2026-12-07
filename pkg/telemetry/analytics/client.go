@@ -23,14 +23,14 @@ var Dry = false
 
 func NewClient() Client {
 	if posthogAPIKey == "" {
-		log.Debugf("analytics disabled: API key not configured")
+		log.Debugf("telemetry disabled: API key not configured")
 		return NewNoopClient()
 	}
 
 	cfg, trace := posthogConfig(posthogEndpoint)
 	phClient, err := posthog.NewWithConfig(posthogAPIKey, cfg)
 	if err != nil {
-		log.Debugf("failed to initialize analytics client: %v", err)
+		log.Debugf("failed to initialize telemetry client: %v", err)
 		return NewNoopClient()
 	}
 
@@ -49,13 +49,16 @@ func posthogConfig(endpoint string) (posthog.Config, *phaseTrace) {
 	}, trace
 }
 
+// sdkLogPrefix tags backend SDK output without naming the vendor.
+const sdkLogPrefix = "telemetry: "
+
 // quietLogger keeps the SDK off stderr, which machine consumers parse.
 type quietLogger struct{}
 
-func (quietLogger) Debugf(format string, args ...any) { log.Debugf("posthog: "+format, args...) }
-func (quietLogger) Logf(format string, args ...any)   { log.Debugf("posthog: "+format, args...) }
-func (quietLogger) Warnf(format string, args ...any)  { log.Debugf("posthog: "+format, args...) }
-func (quietLogger) Errorf(format string, args ...any) { log.Debugf("posthog: "+format, args...) }
+func (quietLogger) Debugf(format string, args ...any) { log.Debugf(sdkLogPrefix+format, args...) }
+func (quietLogger) Logf(format string, args ...any)   { log.Debugf(sdkLogPrefix+format, args...) }
+func (quietLogger) Warnf(format string, args ...any)  { log.Debugf(sdkLogPrefix+format, args...) }
+func (quietLogger) Errorf(format string, args ...any) { log.Debugf(sdkLogPrefix+format, args...) }
 
 type client struct {
 	phClient     posthog.Client
@@ -76,7 +79,7 @@ func (c *client) RecordEvent(event Event) {
 
 	if Dry {
 		log.Infof(
-			"analytics event: type=%s machine_id=%s properties=%v",
+			"telemetry event: type=%s machine_id=%s properties=%v",
 			eventType, machineID, properties,
 		)
 		return
@@ -92,7 +95,7 @@ func (c *client) RecordEvent(event Event) {
 		Event:      eventType,
 		Properties: properties,
 	}); err != nil {
-		log.Debugf("error recording analytics event: %v", err)
+		log.Debugf("error recording telemetry event: %v", err)
 	}
 }
 
@@ -135,11 +138,11 @@ func (c *client) Flush() {
 		case err == nil:
 		case errors.Is(err, context.DeadlineExceeded):
 			log.Debugf(
-				"analytics flush timed out after %s; dropping queued events (%s)",
+				"telemetry flush timed out after %s; dropping queued events (%s)",
 				c.flushTimeout, c.trace.summary(),
 			)
 		default:
-			log.Debugf("error flushing analytics client: %v", err)
+			log.Debugf("error flushing telemetry client: %v", err)
 		}
 	})
 }
