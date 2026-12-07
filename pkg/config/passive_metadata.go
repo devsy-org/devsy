@@ -3,7 +3,6 @@ package config
 import (
 	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -89,11 +88,4 @@ func readPassiveBytes(reader io.Reader, limit int64) ([]byte, error) {
 		return nil, errPassiveMetadata
 	}
 	return data, nil
-}
-
-func passiveOpenError(err error) error {
-	if errors.Is(err, fs.ErrNotExist) {
-		return fs.ErrNotExist
-	}
-	return errPassiveMetadata
 }
