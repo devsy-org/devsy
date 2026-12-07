@@ -106,6 +106,7 @@ const (
 	DotfilesScriptEnv     = "dotfiles-script-env"
 	DotfilesScriptEnvFile = "dotfiles-script-env-file"
 	DotfilesRepo          = "dotfiles-repo"
+	DotfilesSubmodules    = "dotfiles-submodules"
 )
 
 // Git.

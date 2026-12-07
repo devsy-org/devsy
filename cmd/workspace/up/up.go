@@ -678,6 +678,7 @@ func (cmd *UpCmd) resolveDotfilesOptions(devsyConfig *config.Config) {
 		repo = cmd.DotfilesSource
 	}
 	cmd.DotfilesRepo = repo
+	cmd.DotfilesSubmodules = devsyConfig.ContextOptionBool(config.ContextOptionDotfilesSubmodules)
 
 	script := devsyConfig.ContextOption(config.ContextOptionDotfilesScript)
 	if cmd.DotfilesScript != "" {

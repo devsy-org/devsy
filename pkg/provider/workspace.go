@@ -361,6 +361,7 @@ type CLIOptions struct {
 	// dotfiles options
 	DotfilesRepo       string `json:"dotfilesRepo,omitempty"`
 	DotfilesScript     string `json:"dotfilesScript,omitempty"`
+	DotfilesSubmodules bool   `json:"dotfilesSubmodules,omitempty"`
 	DotfilesTargetPath string `json:"dotfilesTargetPath,omitempty"`
 
 	// build options

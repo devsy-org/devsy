@@ -20,6 +20,7 @@ const (
 	ContextOptionAgentURL                 = "AGENT_URL"
 	ContextOptionDotfilesURL              = "DOTFILES_URL"
 	ContextOptionDotfilesScript           = "DOTFILES_SCRIPT"
+	ContextOptionDotfilesSubmodules       = "DOTFILES_SUBMODULES"
 	ContextOptionSSHAgentForwarding       = "SSH_AGENT_FORWARDING"
 	ContextOptionSSHConfigPath            = "SSH_CONFIG_PATH"
 	ContextOptionSSHConfigIncludePath     = "SSH_CONFIG_INCLUDE_PATH"
@@ -116,6 +117,12 @@ var ContextOptions = []ContextOption{
 	{
 		Name:        ContextOptionDotfilesScript,
 		Description: "Specifies the script to run after cloning dotfiles repo to install them",
+	},
+	{
+		Name:        ContextOptionDotfilesSubmodules,
+		Description: "Clone dotfiles submodules recursively",
+		Default:     BoolFalse,
+		Enum:        []string{BoolTrue, BoolFalse},
 	},
 	{
 		Name:        ContextOptionSSHConfigPath,
