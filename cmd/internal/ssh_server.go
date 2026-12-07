@@ -22,7 +22,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const activityFileMode = 0o666
+const (
+	activityFileMode = 0o666
+	tcpListenFlag    = "tcp-listen"
+)
 
 // shutdownTimeout bounds the grace period for in-flight SSH connections to
 // drain on context cancel before the listener is force-closed.
@@ -34,6 +37,7 @@ type sshServerCmd struct {
 
 	token            string
 	address          string
+	tcpListen        string
 	stdio            bool
 	trackActivity    bool
 	reuseSSHAuthSock string
@@ -48,6 +52,9 @@ func NewSSHServerCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		Short: "Starts a new SSH server",
 		Args:  cobra.NoArgs,
 		RunE: func(cobraCmd *cobra.Command, _ []string) error {
+			if cobraCmd.Flags().Changed(tcpListenFlag) && cmd.tcpListen == "" {
+				return errors.New("--tcp-listen requires an address")
+			}
 			return cmd.run(cobraCmd.Context())
 		},
 	}
@@ -56,8 +63,12 @@ func NewSSHServerCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	f.StringVar(&cmd.address, names.Address,
 		fmt.Sprintf("0.0.0.0:%d", sshserver.DefaultPort),
 		"Address to listen to")
+	f.StringVar(&cmd.tcpListen, tcpListenFlag, "",
+		"TCP address to listen on (requires an authorized key in --token)")
 	f.BoolVar(&cmd.stdio, names.Stdio, false,
 		"Listen on stdin/stdout instead of an address")
+	sshCmd.MarkFlagsMutuallyExclusive(tcpListenFlag, names.Address)
+	sshCmd.MarkFlagsMutuallyExclusive(tcpListenFlag, names.Stdio)
 	f.BoolVar(&cmd.trackActivity, names.TrackActivity, false,
 		"Record activity while connected (only with --stdio)")
 	f.StringVar(&cmd.reuseSSHAuthSock, names.ReuseSSHAuthSock, "",
@@ -78,6 +89,13 @@ func (cmd *sshServerCmd) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	address := cmd.address
+	if cmd.tcpListen != "" {
+		if len(keys) == 0 {
+			return errors.New("--tcp-listen requires at least one authorized key in --token")
+		}
+		address = cmd.tcpListen
+	}
 
 	// Sweep stale per-connection agent socket directories left behind by
 	// predecessors killed by docker exec / proxy-chain teardown before
@@ -87,7 +105,7 @@ func (cmd *sshServerCmd) run(ctx context.Context) error {
 	log.Debugf("starting ssh server: stdio=%v", cmd.stdio)
 	sshserver.SweepStaleAgentSockets()
 
-	server, err := sshserver.NewServer(cmd.address, sshserver.ServerOptions{
+	server, err := sshserver.NewServer(address, sshserver.ServerOptions{
 		HostKey:   hostKey,
 		Keys:      keys,
 		Workdir:   cmd.workdir,
@@ -101,7 +119,7 @@ func (cmd *sshServerCmd) run(ctx context.Context) error {
 	if cmd.stdio {
 		return cmd.serveStdio(ctx, server)
 	}
-	return cmd.serveListener(ctx, server)
+	return serveListener(ctx, server, address)
 }
 
 func (cmd *sshServerCmd) serveStdio(ctx context.Context, server sshserver.Server) error {
@@ -123,13 +141,13 @@ func (cmd *sshServerCmd) serveStdio(ctx context.Context, server sshserver.Server
 	return err
 }
 
-func (cmd *sshServerCmd) serveListener(ctx context.Context, server sshserver.Server) error {
-	available, err := port.IsAvailable(cmd.address)
+func serveListener(ctx context.Context, server sshserver.Server, address string) error {
+	available, err := port.IsAvailable(address)
 	if err != nil {
-		return fmt.Errorf("check port %s: %w", cmd.address, err)
+		return fmt.Errorf("check port %s: %w", address, err)
 	}
 	if !available {
-		return fmt.Errorf("address %s already in use", cmd.address)
+		return fmt.Errorf("address %s already in use", address)
 	}
 	go shutdownOnCancel(ctx, server) // #nosec G118 -- see shutdownOnCancel.
 	return ignoreServerClosed(server.ListenAndServe())

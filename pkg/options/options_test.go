@@ -109,6 +109,41 @@ func TestInheritFromEnvironment(t *testing.T) {
 	}
 }
 
+func TestInheritOptionsFromEnvironment(t *testing.T) {
+	t.Setenv("DEVSY_TEST_PROVIDER_HOST", "box")
+	t.Setenv("DEVSY_TEST_PROVIDER_PORT", "22")
+
+	tests := []struct {
+		name        string
+		assignments []string
+		options     map[string]bool
+		want        []string
+	}{
+		{
+			name:    "uppercase prefix and declared options only",
+			options: map[string]bool{testEnvHostName: true},
+			want:    []string{testEnvHostAssign},
+		},
+		{
+			name:        "explicit empty assignment wins",
+			assignments: []string{"HOST="},
+			options:     map[string]bool{testEnvHostName: true},
+			want:        []string{"HOST="},
+		},
+		{
+			name:        "no declared options",
+			assignments: []string{"USER=workspace"},
+			want:        []string{"USER=workspace"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := InheritOptionsFromEnvironment(tt.assignments, tt.options, "devsy_test_provider_")
+			assert.DeepEqual(t, got, tt.want)
+		})
+	}
+}
+
 type InheritFromEnvironmentTestSuite struct {
 	suite.Suite
 }

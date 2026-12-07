@@ -33,7 +33,7 @@ func (s *Stream) Write(ctx context.Context, writer io.WriteCloser) error {
 	for {
 		_, raw, err := s.ws.ReadMessage()
 		if err != nil {
-			break
+			return streamReadError(ctx, err)
 		}
 
 		message, err := ParseMessage(bytes.NewReader(raw))
@@ -44,14 +44,12 @@ func (s *Stream) Write(ctx context.Context, writer io.WriteCloser) error {
 
 		if message.messageType == s.dataType {
 			if _, err := io.Copy(writer, message.data); err != nil {
-				break
+				return err
 			}
 		} else if message.messageType == s.closeType {
 			return writer.Close()
 		}
 	}
-
-	return nil
 }
 
 func (s *Stream) Read(reader io.Reader) error {
@@ -84,5 +82,18 @@ func (s *Stream) Read(reader io.Reader) error {
 		} else if err != nil {
 			return fmt.Errorf("read reader: %w", err)
 		}
+	}
+}
+
+func streamReadError(ctx context.Context, err error) error {
+	if websocket.IsCloseError(err,
+		websocket.CloseNormalClosure, websocket.CloseGoingAway, websocket.CloseNoStatusReceived) {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return nil
+	default:
+		return err
 	}
 }
