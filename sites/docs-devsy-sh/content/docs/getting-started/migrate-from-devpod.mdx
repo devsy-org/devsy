@@ -43,6 +43,23 @@ Run `devsy workspace --help` and `devsy provider --help` for the full command li
 
 Whether a provider published for DevPod works in Devsy unchanged is not documented. Use the Devsy provider for each target.
 
+### Provider compatibility
+
+The following Devsy providers cover the same targets. This table identifies Devsy install commands; it does not establish compatibility with a DevPod provider's manifest, options or existing machines.
+
+| Target | Devsy provider install |
+| --- | --- |
+| Docker | `devsy provider add docker` |
+| Podman | `devsy provider add podman` |
+| AWS | `devsy provider add aws` |
+| Azure | `devsy provider add azure` |
+| DigitalOcean | `devsy provider add digitalocean` |
+| Google Cloud | `devsy provider add gcloud` |
+| Kubernetes | `devsy provider add devsy-org/devsy-provider-kubernetes` |
+| SSH | `devsy provider add ssh -o HOST=user@host` |
+
+See [Provider compatibility](../managing-providers/provider-compatibility.mdx) and [Manage Providers](../managing-providers/manage-providers.mdx) for other providers and setup requirements. Check each provider's options before creating a workspace.
+
 ## Relocate the data directory
 
 Set `DEVSY_HOME` to choose where Devsy keeps its configuration and data. Without it, Devsy uses the default path for your operating system.
