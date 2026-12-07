@@ -155,6 +155,10 @@ func (r *Repo) CloneFromInfo(
 		options...,
 	)
 	c := newCloneConfig(options...)
+	deferSubmodules := c.recurseSubmodules && c.strategy != BareCloneStrategy && (gitInfo.PR != "" || gitInfo.Commit != "")
+	if deferSubmodules {
+		c.recurseSubmodules = false
+	}
 
 	if err := r.cloneWith(ctx, gitInfo.Repository, c); err != nil {
 		return err
@@ -168,6 +172,12 @@ func (r *Repo) CloneFromInfo(
 	case gitInfo.Commit != "":
 		if err := r.Reset(ctx, gitInfo.Commit, ResetHard); err != nil {
 			return err
+		}
+	}
+
+	if deferSubmodules {
+		if err := r.runLogged(ctx, "submodule", "update", "--init", "--recursive"); err != nil {
+			return fmt.Errorf("update submodules: %w", err)
 		}
 	}
 

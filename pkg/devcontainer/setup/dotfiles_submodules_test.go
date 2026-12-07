@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -32,17 +33,42 @@ func TestCloneDotfilesSubmodules(t *testing.T) {
 		run(dir, exec.Command("git", "commit", "-m", "initial"))
 		return dir
 	}
-	initRepo("sub")
+	nested := initRepo("nested")
+	sub := initRepo("sub")
+	run(sub, exec.Command("git", "submodule", "add", "../nested", "nested"))
+	run(sub, exec.Command("git", "commit", "-am", "add nested submodule"))
 	repo := initRepo("dotfiles")
 	run(repo, exec.Command("git", "submodule", "add", "../sub", "module"))
 	run(repo, exec.Command("git", "commit", "-am", "add submodule"))
-	for _, enabled := range []bool{false, true} {
-		t.Run(map[bool]string{false: "default off", true: "enabled"}[enabled], func(t *testing.T) {
+	cmd := exec.Command("git", "rev-parse", "HEAD")
+	cmd.Dir = repo
+	pinned, err := cmd.Output()
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(nested, "file"), []byte("new nested"), 0o600))
+	run(nested, exec.Command("git", "commit", "-am", "update nested"))
+	run(sub, exec.Command("git", "-C", "nested", "pull"))
+	run(sub, exec.Command("git", "commit", "-am", "update nested reference"))
+	run(repo, exec.Command("git", "-C", "module", "pull"))
+	run(repo, exec.Command("git", "commit", "-am", "update module reference"))
+	for _, tc := range []struct {
+		name    string
+		ref     string
+		enabled bool
+		want    string
+	}{
+		{name: "default off", ref: "@sha256:" + strings.TrimSpace(string(pinned))},
+		{name: "pinned", ref: "@sha256:" + strings.TrimSpace(string(pinned)), enabled: true, want: "nested"},
+		{name: "latest", enabled: true, want: "new nested"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			target := filepath.Join(t.TempDir(), "clone")
-			require.NoError(t, cloneDotfiles(context.Background(), "file://"+repo, target, enabled))
+			require.NoError(t, cloneDotfiles(context.Background(), "file://"+repo+tc.ref, target, tc.enabled))
 			_, err := os.Stat(filepath.Join(target, "module", "file"))
-			if enabled {
+			if tc.enabled {
 				require.NoError(t, err)
+				content, err := os.ReadFile(filepath.Join(target, "module", "nested", "file"))
+				require.NoError(t, err)
+				require.Equal(t, tc.want, string(content))
 			} else {
 				require.True(t, os.IsNotExist(err))
 			}

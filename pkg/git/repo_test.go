@@ -267,6 +267,21 @@ func TestRepoCloneFromInfoPR(t *testing.T) {
 	assert.DeepEqual(t, []string{subSwitch, testPRLocal}, fake.calls[2].Args)
 }
 
+func TestRepoCloneFromInfoRecursiveSubmodulesAfterCheckout(t *testing.T) {
+	for _, info := range []*GitInfo{
+		{Repository: testRepoURL, Commit: testCommit},
+		{Repository: testGitHubURL, PR: testPRRef},
+	} {
+		t.Run(info.Commit+info.PR, func(t *testing.T) {
+			fake := &fakeRunner{}
+			repo := At(testTarget, WithRunner(fake))
+			assert.NilError(t, repo.CloneFromInfo(context.Background(), info, "", WithRecursiveSubmodules(), WithSkipLFS()))
+			assert.DeepEqual(t, expectedCloneArgs(subClone, info.Repository, testTarget, flagProgress), fake.calls[0].Args)
+			assert.DeepEqual(t, []string{"submodule", "update", "--init", "--recursive"}, fake.lastArgs())
+		})
+	}
+}
+
 func TestRepoCloneFromInfoHelper(t *testing.T) {
 	fake := &fakeRunner{}
 	repo := At(testTarget, WithRunner(fake))
