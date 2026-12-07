@@ -97,7 +97,7 @@ var inheritFromEnvironmentTestCases = []assignmentTestCase{
 		Environment: map[string]string{
 			testEnvSSHHostVar: "",
 		},
-		ExpectedAssignments: []string{"HOST="},
+		ExpectedAssignments: []string{testEnvHostName + "="},
 	},
 }
 

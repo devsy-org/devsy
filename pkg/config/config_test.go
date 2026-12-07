@@ -19,6 +19,23 @@ func TestParseTimeOption(t *testing.T) {
 	}{
 		{name: "unset timeout uses default", want: 20 * time.Second},
 		{
+			name:    "empty timeout uses default",
+			options: map[string]OptionValue{ContextOptionAgentInjectTimeout: {Value: ""}},
+			want:    20 * time.Second,
+		},
+		{
+			name:    "negative override",
+			options: map[string]OptionValue{ContextOptionAgentInjectTimeout: {Value: "-2"}},
+			want:    -2 * time.Second,
+		},
+		{
+			name: "overflow uses fallback",
+			options: map[string]OptionValue{
+				ContextOptionAgentInjectTimeout: {Value: "9223372036854775808"},
+			},
+			want: 20 * time.Second,
+		},
+		{
 			name:    "seconds override",
 			options: map[string]OptionValue{ContextOptionAgentInjectTimeout: {Value: "45"}},
 			want:    45 * time.Second,
@@ -274,33 +291,4 @@ func TestSaveConfigDoesNotReplaceDanglingConfigSymlink(t *testing.T) {
 	info, statErr := os.Lstat(linkPath)
 	require.NoError(t, statErr)
 	require.NotZero(t, info.Mode()&os.ModeSymlink)
-}
-
-func TestParseTimeOption(t *testing.T) {
-	tests := []struct {
-		name  string
-		value string
-		want  time.Duration
-	}{
-		{name: "missing", want: 20 * time.Second},
-		{name: "empty", value: "", want: 20 * time.Second},
-		{name: "valid", value: "45", want: 45 * time.Second},
-		{name: "negative", value: "-2", want: -2 * time.Second},
-		{name: "invalid", value: "invalid", want: 20 * time.Second},
-		{name: "overflow", value: "9223372036854775808", want: 20 * time.Second},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cfg := &Config{
-				DefaultContext: DefaultContext,
-				Contexts: map[string]*ContextConfig{
-					DefaultContext: {Options: map[string]OptionValue{
-						"timeout": {Value: tt.value},
-					}},
-				},
-			}
-			require.Equal(t, tt.want, ParseTimeOption(cfg, "timeout"))
-		})
-	}
 }
