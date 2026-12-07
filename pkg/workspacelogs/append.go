@@ -112,14 +112,18 @@ func (s *Store) appendLocked(dir string, records []Record) (AppendResult, []Reco
 			)
 		}
 		stored, writeErr := w.write(rec)
+		// A non-zero sequence means the record is committed in the segment,
+		// even when the call failed afterwards.
+		if stored.Sequence != 0 {
+			res.Accepted, res.Written = stored.Sequence, res.Written+1
+			if stored.Elided {
+				res.Elided++
+			}
+			applied = append(applied, stored)
+		}
 		if writeErr != nil {
 			return res, applied, writeErr
 		}
-		res.Accepted, res.Written = stored.Sequence, res.Written+1
-		if stored.Elided {
-			res.Elided++
-		}
-		applied = append(applied, stored)
 	}
 	s.rememberTail(dir, w.t)
 
@@ -174,6 +178,7 @@ func (w *batchWriter) write(rec Record) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
+	prev := w.t
 	if err = w.openFor(stored.Sequence, int64(len(line))); err != nil {
 		return Record{}, err
 	}
@@ -188,7 +193,11 @@ func (w *batchWriter) write(rec Record) (Record, error) {
 	if w.pending != nil {
 		old := w.manifestSize
 		if err := w.store.writeManifest(filepath.Dir(filepath.Dir(w.dir)), w.pending); err != nil {
-			return Record{}, err
+			if w.undo(prev, int64(len(line))) {
+				return Record{}, err
+			}
+			// The line stays committed, so report it and let the caller acknowledge it.
+			return stored, err
 		}
 		w.manifest, w.manifestSize = w.pending, w.pendingSize
 		w.runBytes += w.manifestSize - old
@@ -196,6 +205,28 @@ func (w *batchWriter) write(rec Record) (Record, error) {
 	}
 
 	return stored, nil
+}
+
+// undo removes the line just written so the segment and the manifest keep
+// agreeing after a failed manifest update. It reports false when the line could
+// not be removed.
+func (w *batchWriter) undo(prev tail, n int64) bool {
+	var err error
+	if w.t.name != prev.name {
+		w.close()
+		err = os.Remove(filepath.Join(w.dir, w.t.name))
+	} else {
+		err = w.f.Truncate(prev.size)
+	}
+	if err != nil {
+		return false
+	}
+	w.t = prev
+	w.runBytes -= n
+	w.storeBytes -= n
+	w.store.usage.add(w.runID, -n)
+
+	return true
 }
 
 // encode returns the stored line. Output that would push the run past its
@@ -228,9 +259,7 @@ func (w *batchWriter) fitOutput(line []byte, rec Record) ([]byte, Record, error)
 	if err != nil {
 		return nil, Record{}, err
 	}
-	w.reclaim(int64(len(line)) + growth + metadataReserve)
-	if w.runBytes+int64(len(line))+growth > w.maxRunBytes-metadataReserve ||
-		w.storeBytes+int64(len(line))+growth > MaxStoreBytes-metadataReserve {
+	if !w.outputFits(int64(len(line)) + growth) {
 		rec.Text, rec.Elided = "", true
 		var err error
 		if line, err = marshalLine(rec); err != nil {
@@ -247,6 +276,17 @@ func (w *batchWriter) fitOutput(line []byte, rec Record) ([]byte, Record, error)
 	}
 
 	return w.checkCapacity(line, rec)
+}
+
+// outputFits reports whether n bytes of output leave the metadata reserve
+// intact. Old runs are reclaimed only when the store limit is what blocks.
+func (w *batchWriter) outputFits(n int64) bool {
+	if w.runBytes+n > w.maxRunBytes-metadataReserve {
+		return false
+	}
+	w.reclaim(n + metadataReserve)
+
+	return w.storeBytes+n <= MaxStoreBytes-metadataReserve
 }
 
 func (w *batchWriter) checkCapacity(line []byte, rec Record) ([]byte, Record, error) {

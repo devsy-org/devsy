@@ -1,6 +1,7 @@
 package workspacelogs
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -575,4 +576,99 @@ func TestUsageTracksManifestAndPruneAcrossStores(t *testing.T) {
 		assert.NotContains(t, s.usage.Runs, runID)
 		return nil
 	}))
+}
+
+func TestAppendRollsBackRecordWhenManifestWriteFails(t *testing.T) {
+	s, _ := newTestStore(t)
+	runID := newRun(t, s, uidA)
+	pid := newProducer(t, s, runID)
+	rec := newSeq(runID, pid).terminal(true)
+	runsDir := filepath.Join(s.root, runsDirName)
+	before := dirBytes(runsDir)
+
+	s.manifestFault = func() error { return errors.New("manifest disk error") }
+	res, err := s.Append([]Record{rec})
+	require.Error(t, err)
+	assert.Zero(t, res.Accepted, "a record without its manifest update is not acknowledged")
+	assert.Zero(t, res.Written)
+	assert.Empty(t, readAll(t, s, ReadRequest{RunID: runID}))
+	assert.Equal(t, before, dirBytes(runsDir))
+
+	s.manifestFault = nil
+	res, err = s.Append([]Record{rec})
+	require.NoError(t, err)
+	assert.Equal(t, rec.Sequence, res.Accepted)
+	assert.Equal(t, 1, res.Written)
+	assert.Zero(t, res.Duplicates)
+	stored := readAll(t, s, ReadRequest{RunID: runID})
+	require.Len(t, stored, 1)
+	assert.Equal(t, rec.Sequence, stored[0].Sequence)
+	m, err := s.Manifest(runID)
+	require.NoError(t, err)
+	assert.Equal(t, ProducerTerminal, m.Producers[0].State)
+	require.NoError(t, s.withStoreLock(false, func() error {
+		assert.Equal(t, dirBytes(runsDir), s.usage.Total)
+		return nil
+	}))
+}
+
+func TestRecorderCloseLandsAfterManifestWriteFailure(t *testing.T) {
+	s, _ := newTestStore(t)
+	runID := newRun(t, s, uidA)
+	rec, err := NewRecorder(RecorderOptions{Backend: s, RunID: runID, Location: LocationHost})
+	require.NoError(t, err)
+	rec.Invocation(Invocation{ID: NewID(), Hook: hookCreate, State: InvocationRunning})
+
+	s.manifestFault = func() error { return errors.New("manifest disk error") }
+	rec.Close(ProducerTerminal, true)
+	require.Error(t, rec.Err())
+	s.manifestFault = nil
+	rec.Close(ProducerTerminal, true)
+
+	m, err := s.Manifest(runID)
+	require.NoError(t, err)
+	assert.Equal(t, ProducerTerminal, m.Producers[0].State)
+	assert.False(t, m.Active())
+	recs := readAll(t, s, ReadRequest{RunID: runID})
+	require.Len(t, recs, 3)
+	assert.Equal(t, uint64(3), recs[2].Sequence)
+	assert.Equal(t, KindProducer, recs[2].Kind)
+}
+
+func TestAppendKeepsOldRunsWhenRunBudgetBlocksOutput(t *testing.T) {
+	s, _ := newTestStore(t)
+	old := newRun(t, s, "old")
+	finishRun(t, s, old)
+	runID := newRun(t, s, uidA)
+	pid := newProducer(t, s, runID)
+	require.NoError(t, s.withStoreLock(false, func() error {
+		// Room for the elided line but not for a full output plus the reserve.
+		headroom := int64(finalStateReserve + metadataReserve/2)
+		n := int64(MaxStoreBytes) - s.usage.Total - headroom
+		f, err := os.Create(
+			filepath.Join(s.root, runsDirName, old, "padding"),
+		) //nolint:gosec // test path
+		if err != nil {
+			return err
+		}
+		err = f.Truncate(n)
+		closeErr := f.Close()
+		if err != nil {
+			return err
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		s.usage.add(old, n)
+		s.maxRunBytes = s.usage.Runs[runID] + metadataReserve
+
+		return nil
+	}))
+
+	rec := newSeq(runID, pid).output(NewID(), StreamStdout, "dropped output")
+	res, err := s.Append([]Record{rec})
+	require.NoError(t, err)
+	assert.Equal(t, 1, res.Elided)
+	_, err = s.Manifest(old)
+	require.NoError(t, err, "an old run is not reclaimed for output the run budget drops")
 }

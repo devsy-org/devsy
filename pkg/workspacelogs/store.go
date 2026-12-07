@@ -51,6 +51,8 @@ type Store struct {
 	now                func() time.Time
 	maxRunBytes        int64
 	maxGenerationBytes int64
+	// manifestFault fails manifest writes in tests. Nil keeps the default.
+	manifestFault func() error
 
 	mu    sync.Mutex
 	tails map[string]tail
@@ -374,6 +376,11 @@ func (s *Store) readManifest(dir string) (*RunManifest, error) {
 }
 
 func (s *Store) writeManifest(dir string, m *RunManifest) error {
+	if s.manifestFault != nil {
+		if err := s.manifestFault(); err != nil {
+			return err
+		}
+	}
 	data, err := json.Marshal(m)
 	if err != nil {
 		return fmt.Errorf("encode run manifest: %w", err)
