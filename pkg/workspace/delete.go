@@ -53,7 +53,7 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 	}
 
 	if isImportedLocalDelete(opts, client) {
-		return removeImportedLocalWorkspace(ctx, client, opts)
+		return deleteImportedLocal(ctx, client, opts)
 	}
 
 	unlock, status, err := checkBeforeDelete(ctx, client, opts)
@@ -72,8 +72,12 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 
 	id, err := removeWorkspaceResources(ctx, client, opts)
 	if err != nil {
+		// The record can be gone while content cleanup failed. The UID would
+		// match again on a re-import, so the access is revoked either way.
+		revokeIfRecordRemoved(ctx, client)
 		return id, err
 	}
+	revokeGatewayAccess(ctx, client)
 	return id, cleanupDeletedWorkspaceFiles(ctx, opts)
 }
 
@@ -96,6 +100,23 @@ func loadDeleteClient(
 		},
 	)
 	return client, err
+}
+
+// deleteImportedLocal unlinks an imported workspace and revokes its remote
+// access. The import keeps the exported UID, so grants left behind would match
+// again on a re-import of the same export.
+func deleteImportedLocal(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+	opts DeleteOptions,
+) (string, error) {
+	id, err := removeImportedLocalWorkspace(ctx, client, opts)
+	if err != nil {
+		return id, err
+	}
+	revokeGatewayAccess(ctx, client)
+
+	return id, nil
 }
 
 func removeImportedLocalWorkspace(
@@ -279,6 +300,10 @@ func handleDeleteLoadError(
 	return forceDeleteFolder(ctx, opts, workspaceID)
 }
 
+// deleteWorkspaceFolder is a seam so a test can fail the cleanup after the
+// record is gone.
+var deleteWorkspaceFolder = clientimplementation.DeleteWorkspaceFolder
+
 // forceDeleteFolder removes the workspace folder when the workspace client
 // cannot be loaded and --force is set.
 func forceDeleteFolder(
@@ -292,15 +317,30 @@ func forceDeleteFolder(
 		return "", err
 	}
 
-	err := clientimplementation.DeleteWorkspaceFolder(
+	// The record holds the UID the gateway keys grants on, so read it before
+	// the folder goes. A record that cannot be read leaves the UID empty; the
+	// revoke then matches the grants by context and workspace ID.
+	contextName := opts.DevsyConfig.DefaultContext
+	uid := ""
+	if ws, err := providerpkg.LoadWorkspaceConfig(contextName, workspaceID); err == nil {
+		uid = ws.UID
+	}
+
+	err := deleteWorkspaceFolder(
 		clientimplementation.DeleteWorkspaceFolderParams{
-			Context:     opts.DevsyConfig.DefaultContext,
+			Context:     contextName,
 			WorkspaceID: workspaceID,
 		},
 	)
 	if err != nil {
+		// Record removal comes before content cleanup, so a late failure can
+		// leave the record gone while its grants are still enabled.
+		if recordRemoved(contextName, workspaceID) {
+			revokeGatewayAccessByUID(ctx, contextName, uid, workspaceID)
+		}
 		return "", err
 	}
+	revokeGatewayAccessByUID(ctx, contextName, uid, workspaceID)
 
 	log.Infof("deleted workspace %s", workspaceID)
 

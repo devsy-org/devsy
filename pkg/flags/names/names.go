@@ -96,6 +96,8 @@ const (
 	TermMode             = "term-mode"
 	InstallTerminfo      = "install-terminfo"
 	TrackActivity        = "track-activity"
+	RequireUID           = "require-uid"
+	RequireGID           = "require-gid"
 )
 
 // Dotfiles.
@@ -206,6 +208,7 @@ const (
 	Command              = "command"
 	Context              = "context"
 	User                 = "user"
+	RequireExisting      = "require-existing"
 	Workdir              = "workdir"
 	Home                 = "home"
 	LogLevel             = "log-level"
@@ -232,6 +235,9 @@ const (
 	InheritListener      = "inherit-listener"
 	Config               = "config"
 	Name                 = "name"
+	Listen               = "listen"
+	AdvertiseHost        = "advertise-host"
+	PublicKeyFile        = "public-key-file"
 	DryRun               = "dry-run"
 )
 

@@ -79,7 +79,7 @@ func TestStartDevContainer_FindIsBoundedByTimeout(t *testing.T) {
 	ctx := context.Background()
 
 	start := time.Now()
-	err := startDevContainer(ctx, &provider2.AgentWorkspaceInfo{}, blockingFindRunner{})
+	err := startDevContainer(ctx, &provider2.AgentWorkspaceInfo{}, blockingFindRunner{}, false)
 	elapsed := time.Since(start)
 
 	if err == nil {
@@ -123,7 +123,7 @@ func TestStartDevContainerDoesNotReplayCreationOptions(t *testing.T) {
 		Reset:                 true,
 		ExtraDevContainerPath: "/deleted/overlay.json",
 	}}
-	if err := startDevContainer(context.Background(), workspace, runner); err != nil {
+	if err := startDevContainer(context.Background(), workspace, runner, false); err != nil {
 		t.Fatal(err)
 	}
 	if !received.NoBuild || received.Recreate || received.Reset ||
@@ -162,7 +162,7 @@ func TestStartDevContainer_MissingContainerStartsItAndWrapsUpError(t *testing.T)
 	upErr := errors.New("boom")
 	runner := stubRunner{findResult: nil, upErr: upErr}
 
-	err := startDevContainer(context.Background(), &provider2.AgentWorkspaceInfo{}, runner)
+	err := startDevContainer(context.Background(), &provider2.AgentWorkspaceInfo{}, runner, false)
 
 	if !errors.Is(err, upErr) {
 		t.Fatalf("expected wrapped %v, got %v", upErr, err)
@@ -186,7 +186,7 @@ func TestStartDevContainer_RunningContainerWithoutResultRestarts(t *testing.T) {
 		Workspace: &provider2.Workspace{UID: "a"}, // legacy (non-UUID) UID
 	}
 
-	err := startDevContainer(context.Background(), workspaceConfig, runner)
+	err := startDevContainer(context.Background(), workspaceConfig, runner, false)
 
 	if !errors.Is(err, upErr) {
 		t.Fatalf("expected wrapped %v, got %v", upErr, err)
@@ -209,7 +209,51 @@ func TestStartDevContainer_RunningContainerWithResultIsNoOp(t *testing.T) {
 		Workspace: &provider2.Workspace{UID: "a"},
 	}
 
-	if err := startDevContainer(context.Background(), workspaceConfig, runner); err != nil {
+	if err := startDevContainer(context.Background(), workspaceConfig, runner, false); err != nil {
 		t.Fatalf("startDevContainer returned unexpected error: %v", err)
+	}
+}
+
+type upCountingRunner struct {
+	stubRunner
+	ups *int
+}
+
+func (r upCountingRunner) Up(
+	ctx context.Context, options devcontainer.UpOptions, d time.Duration, rep status.Reporter,
+) (*config.Result, error) {
+	*r.ups++
+	return r.stubRunner.Up(ctx, options, d, rep)
+}
+
+func TestStartDevContainerRequireExistingRefusesMissingContainer(t *testing.T) {
+	ups := 0
+	runner := upCountingRunner{stubRunner: stubRunner{}, ups: &ups}
+
+	err := startDevContainer(context.Background(), &provider2.AgentWorkspaceInfo{}, runner, true)
+
+	if !errors.Is(err, devcontainer.ErrRequireExistingViolated) {
+		t.Fatalf("a missing container must be refused, got %v", err)
+	}
+	if ups != 0 {
+		t.Fatal("require-existing must not reach Up when the container is missing")
+	}
+}
+
+func TestStartDevContainerRequireExistingResumesWithoutRecreate(t *testing.T) {
+	var received devcontainer.UpOptions
+	runner := stubRunner{
+		findResult: &config.ContainerDetails{State: config.ContainerDetailsState{
+			Status: config.ContainerStatusExited,
+		}},
+		upOptions: &received,
+	}
+
+	err := startDevContainer(context.Background(), &provider2.AgentWorkspaceInfo{}, runner, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !received.RequireExisting || !received.NoBuild {
+		t.Fatal("a resume in require-existing mode must pass RequireExisting to Up")
 	}
 }

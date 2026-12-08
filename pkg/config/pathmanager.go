@@ -29,6 +29,7 @@ func joinUnder(parent func() (string, error), elems ...string) (string, error) {
 //	    ├── providers/<name>/{binaries,daemon} (ProviderDir)
 //	    ├── pro_instances/<id>              (PlatformInstanceDir)
 //	    └── locks/                          (LocksDir)
+//	DataDir()/gateway/                      (GatewayDir, owner-only)
 //	CacheDir()                              (default $HOME/.cache/devsy, or $DEVSY_HOME/cache when set)
 //	├── agents/, providers/, features/<hash>/, platform/, keys/
 //	StateDir()                              (default under DataDir()/state)
@@ -66,6 +67,10 @@ type PathManager interface {
 	PlatformInstancesDir(context string) (string, error)
 	PlatformInstanceDir(context, platformInstanceHost string) (string, error)
 	LocksDir(context string) (string, error)
+
+	// GatewayDir is the owner-only directory holding the remote access
+	// gateway policy, host key, worker state and control socket.
+	GatewayDir() (string, error)
 
 	// Cache sub-paths.
 	AgentCacheDir() (string, error)
@@ -194,6 +199,12 @@ func (b *basePathManager) PlatformInstanceDir(
 
 func (b *basePathManager) LocksDir(context string) (string, error) {
 	return b.inContext(context, "locks")
+}
+
+// GatewayDir lives under the data directory, never the shared runtime
+// directory, so a second local user cannot reach it through a temp path.
+func (b *basePathManager) GatewayDir() (string, error) {
+	return joinUnder(b.pm.DataDir, "gateway")
 }
 
 // --- Cache sub-paths ---

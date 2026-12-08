@@ -320,10 +320,7 @@ func (r *runner) ensureComposeContainer(
 	if err != nil {
 		return nil, fmt.Errorf("find dev container: %w", err)
 	}
-	if err := r.checkWSLgReuse(containerDetails, options.Recreate); err != nil {
-		return nil, err
-	}
-	effectiveOptions, forceSecretRuntimeRefresh, err := r.effectiveComposeRuntimeOptions(
+	effectiveOptions, forceSecretRuntimeRefresh, err := r.prepareComposeOptions(
 		containerDetails,
 		options,
 	)
@@ -333,6 +330,12 @@ func (r *runner) ensureComposeContainer(
 
 	if existing, ok := r.reuseExistingCompose(ctx, params, containerDetails, effectiveOptions); ok {
 		return existing, nil
+	}
+	if effectiveOptions.RequireExisting {
+		return nil, fmt.Errorf(
+			"%w: the compose project cannot be resumed",
+			ErrRequireExistingViolated,
+		)
 	}
 
 	containerDetails, err = r.startContainer(ctx, &startContainerParams{
@@ -353,6 +356,30 @@ func (r *runner) ensureComposeContainer(
 	}
 
 	return containerDetails, nil
+}
+
+// prepareComposeOptions rejects a reuse the container cannot honor and returns
+// the options the start runs with. A caller that may only resume never reaches
+// a creation or recreation, including one that secret migration would force.
+func (r *runner) prepareComposeOptions(
+	containerDetails *config.ContainerDetails,
+	options UpOptions,
+) (UpOptions, bool, error) {
+	if err := r.checkWSLgReuse(containerDetails, options.Recreate); err != nil {
+		return UpOptions{}, false, err
+	}
+	effectiveOptions, forceSecretRuntimeRefresh, err := r.effectiveComposeRuntimeOptions(
+		containerDetails,
+		options,
+	)
+	if err != nil {
+		return UpOptions{}, false, err
+	}
+	if err := checkRequireExisting(containerDetails, effectiveOptions); err != nil {
+		return UpOptions{}, false, err
+	}
+
+	return effectiveOptions, forceSecretRuntimeRefresh, nil
 }
 
 // reuseExistingCompose returns the existing container when it is already
