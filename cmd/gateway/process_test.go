@@ -496,8 +496,9 @@ func TestProcessStaleWorkerStateNeverKillsUnrelatedProcess(t *testing.T) {
 	t.Cleanup(func() { _ = lock.Unlock() })
 
 	// A well-formed identity that belongs to another process, as a recycled PID would show.
-	stale := ref
-	stale.Identity = "stale-identity"
+	// It carries no tree reference: a recycled PID would not name the unrelated
+	// process's job, and a Windows job reference alone is enough to terminate it.
+	stale := command.ProcessRef{PID: ref.PID, Identity: "stale-identity"}
 	if other, ierr := command.ProcessTreeIdentity(os.Getpid()); ierr == nil && other != "" {
 		stale.Identity = other
 	}

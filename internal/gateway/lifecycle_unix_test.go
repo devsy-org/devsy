@@ -136,3 +136,20 @@ func TestWaitReadyProbeStopsAtTheReadinessBudget(t *testing.T) {
 	require.Less(t, time.Since(start), 5*time.Second, "the probe I/O timeout is 15s")
 	require.False(t, errors.Is(err, context.DeadlineExceeded))
 }
+
+func TestStopWaitsForTheSavedProcessNotOnlyTheLock(t *testing.T) {
+	e := newWorkerEnv(t)
+	child := startGroupChild(t)
+	// The lock is free, as it is just after a worker releases it, but the
+	// process named in the saved state has not finished exiting.
+	require.NoError(t, e.store.SaveWorker(WorkerState{
+		GatewayID: e.ctl.gatewayID(), Process: child.ref, Status: WorkerStopped,
+	}))
+
+	require.False(t, e.ctl.waitExit(context.Background(), 300*time.Millisecond),
+		"a live saved process is not a stopped worker")
+
+	require.NoError(t, syscall.Kill(-child.ref.PID, syscall.SIGKILL))
+	require.True(t, waitExited(t, child))
+	require.True(t, e.ctl.waitExit(context.Background(), 5*time.Second))
+}
