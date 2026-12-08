@@ -131,16 +131,17 @@ func (c *Controller) launch(opts StartOptions) (*launched, error) {
 // saveLaunch records the process reference. A worker of the same launch may
 // already have published its state, which stays.
 func (c *Controller) saveLaunch(gatewayID, launchID string, ref command.ProcessRef) error {
-	st, err := c.Store.LoadWorker()
-	if err != nil || st == nil || st.LaunchID != launchID {
-		st = &WorkerState{
-			GatewayID: gatewayID, LaunchID: launchID,
-			Status: WorkerStarting, StartedAt: time.Now(),
+	return c.Store.UpdateWorker(context.Background(), func(st *WorkerState) WorkerState {
+		if st == nil || st.LaunchID != launchID {
+			st = &WorkerState{
+				GatewayID: gatewayID, LaunchID: launchID,
+				Status: WorkerStarting, StartedAt: time.Now(),
+			}
 		}
-	}
-	st.Process = ref
+		st.Process = ref
 
-	return c.Store.SaveWorker(*st)
+		return *st
+	})
 }
 
 // waitReady polls until the worker reports listening. A nil return from the

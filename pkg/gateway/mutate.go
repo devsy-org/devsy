@@ -229,6 +229,21 @@ func (p *Policy) RevokeWorkspace(contextName, uid string) int {
 	})
 }
 
+// RevokeWorkspaceID revokes every grant of the workspaces that a grant in the
+// context names by ID. It serves callers that lost the UID with the record.
+func (p *Policy) RevokeWorkspaceID(contextName, id string) int {
+	uids := map[string]bool{}
+	for _, g := range p.Grants {
+		if g.Context == contextName && g.WorkspaceID == id {
+			uids[g.WorkspaceUID] = true
+		}
+	}
+
+	return p.revokeWhere(func(g Grant) bool {
+		return g.Context == contextName && uids[g.WorkspaceUID]
+	})
+}
+
 // RevokeContext revokes every grant of a context.
 func (p *Policy) RevokeContext(contextName string) int {
 	return p.revokeWhere(func(g Grant) bool { return g.Context == contextName })

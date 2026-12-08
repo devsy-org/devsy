@@ -142,6 +142,11 @@ func (c *grantCmd) renderGrant(cmd *cobra.Command, ctl *gateway.Controller, g ga
 		return err
 	}
 	view := grantView(p, g)
+	// A status error counts as not running, so the start step is not hidden.
+	workerAlive := false
+	if st, serr := ctl.Status(cmd.Context()); serr == nil {
+		workerAlive = st.Alive
+	}
 
 	return c.render(cmd, view, func(w io.Writer) {
 		_, _ = fmt.Fprintf(
@@ -157,19 +162,23 @@ func (c *grantCmd) renderGrant(cmd *cobra.Command, ctl *gateway.Controller, g ga
 		)
 		_, _ = fmt.Fprintf(w, "State: %s\n", view.State)
 		_, _ = fmt.Fprintln(w, "Verifying the account started the workspace if it was stopped.")
-		_, _ = fmt.Fprintln(w, nextSteps(view))
+		_, _ = fmt.Fprintln(w, nextSteps(view, workerAlive))
 	})
 }
 
 // nextSteps names only the commands the grant's state still needs. The enable
 // command carries --context, so it targets the granted workspace and not a
-// same-named one in the default context.
-func nextSteps(v GrantView) string {
+// same-named one in the default context. An active grant still needs the start
+// step when no worker runs, because the policy alone does not start one.
+func nextSteps(v GrantView, workerAlive bool) string {
 	enable := fmt.Sprintf("devsy gateway enable %s %s",
 		names.FlagValue(names.Context, v.Context), v.WorkspaceID)
 	config := "devsy gateway config " + v.ID
 	switch v.State {
 	case "active":
+		if !workerAlive {
+			return "Next: devsy gateway start, " + config
+		}
 		return "Next: " + config
 	case "gateway-disabled":
 		return "Next: devsy gateway start, " + config

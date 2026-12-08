@@ -4,13 +4,23 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/devsy-org/devsy/pkg/client"
+	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/gateway"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
+)
+
+const (
+	gatewayTestLabel = "laptop"
+	gatewayTestUser  = "dev"
 )
 
 func testGatewayKey(t *testing.T) string {
@@ -30,15 +40,18 @@ func TestForceDeleteFolderRevokesGatewayGrants(t *testing.T) {
 	isolateByUIDHome(t)
 	const uid = "uid-forced"
 	saveWorkspace(t, &providerpkg.Workspace{
-		ID: "broken", UID: uid, Context: testDefaultContext,
+		ID: brokenWorkspaceID, UID: uid, Context: testDefaultContext,
 	})
 	store, err := gateway.OpenDefault()
 	require.NoError(t, err)
 	ctl := &gateway.Controller{Store: store}
 	spec := gateway.GrantSpec{
-		Label: "laptop", Context: testDefaultContext, WorkspaceUID: uid, WorkspaceID: "broken",
-		Identity:  gateway.Identity{User: "dev", UID: 1000, GID: 1000},
-		PublicKey: testGatewayKey(t),
+		Label:        gatewayTestLabel,
+		Context:      testDefaultContext,
+		WorkspaceUID: uid,
+		WorkspaceID:  brokenWorkspaceID,
+		Identity:     gateway.Identity{User: gatewayTestUser, UID: 1000, GID: 1000},
+		PublicKey:    testGatewayKey(t),
 	}
 	out, err := ctl.Mutate(context.Background(), gateway.Mutation{
 		Kind: gateway.MutAddGrant, Grant: &spec,
@@ -52,11 +65,11 @@ func TestForceDeleteFolderRevokesGatewayGrants(t *testing.T) {
 			DevsyConfig: &config.Config{DefaultContext: testDefaultContext},
 			quiescer:    testQuiescer(func(context.Context, string) error { return nil }),
 		},
-		"broken",
+		brokenWorkspaceID,
 	)
 
 	require.NoError(t, err)
-	require.Equal(t, "broken", id)
+	require.Equal(t, brokenWorkspaceID, id)
 	p, err := store.Load()
 	require.NoError(t, err)
 	g, ok := p.FindGrant(grantID)
@@ -64,7 +77,11 @@ func TestForceDeleteFolderRevokesGatewayGrants(t *testing.T) {
 	require.True(t, g.Revoked, "the forced-folder path must revoke like the client path")
 }
 
-const importedWorkspaceID = "imported"
+const (
+	importedWorkspaceID = "imported"
+	brokenWorkspaceID   = "broken"
+	partialWorkspaceID  = "partial"
+)
 
 // Deleting an imported workspace only unlinks the local folder. The import
 // keeps the exported UID, so the grants must be revoked here too, or a
@@ -79,11 +96,11 @@ func TestDeleteImportedWorkspaceRevokesGatewayGrants(t *testing.T) {
 	require.NoError(t, err)
 	ctl := &gateway.Controller{Store: store}
 	spec := gateway.GrantSpec{
-		Label:        "laptop",
+		Label:        gatewayTestLabel,
 		Context:      testDefaultContext,
 		WorkspaceUID: uid,
 		WorkspaceID:  importedWorkspaceID,
-		Identity:     gateway.Identity{User: "dev", UID: 1000, GID: 1000},
+		Identity:     gateway.Identity{User: gatewayTestUser, UID: 1000, GID: 1000},
 		PublicKey:    testGatewayKey(t),
 	}
 	out, err := ctl.Mutate(context.Background(), gateway.Mutation{
@@ -112,4 +129,168 @@ func TestDeleteImportedWorkspaceRevokesGatewayGrants(t *testing.T) {
 	g, ok := p.FindGrant(grantID)
 	require.True(t, ok)
 	require.True(t, g.Revoked, "the imported-workspace path must revoke by UID")
+}
+
+func addTestGrant(t *testing.T, contextName, uid, workspaceID string) (*gateway.Store, string) {
+	t.Helper()
+	store, err := gateway.OpenDefault()
+	require.NoError(t, err)
+	spec := gateway.GrantSpec{
+		Label: gatewayTestLabel, Context: contextName, WorkspaceUID: uid, WorkspaceID: workspaceID,
+		Identity:  gateway.Identity{User: gatewayTestUser, UID: 1000, GID: 1000},
+		PublicKey: testGatewayKey(t),
+	}
+	out, err := (&gateway.Controller{Store: store}).Mutate(context.Background(), gateway.Mutation{
+		Kind: gateway.MutAddGrant, Grant: &spec,
+	})
+	require.NoError(t, err)
+
+	return store, out.Result.Grant.ID
+}
+
+func requireGrantRevoked(t *testing.T, store *gateway.Store, grantID string, want bool) {
+	t.Helper()
+	p, err := store.Load()
+	require.NoError(t, err)
+	g, ok := p.FindGrant(grantID)
+	require.True(t, ok)
+	require.Equal(t, want, g.Revoked)
+}
+
+// An unreadable record leaves no UID, but the grants carry the workspace ID.
+func TestForceDeleteFolderRevokesByIDWhenRecordIsUnreadable(t *testing.T) {
+	isolateByUIDHome(t)
+	const uid = "uid-corrupt"
+	saveWorkspace(
+		t,
+		&providerpkg.Workspace{ID: brokenWorkspaceID, UID: uid, Context: testDefaultContext},
+	)
+	store, grantID := addTestGrant(t, testDefaultContext, uid, brokenWorkspaceID)
+	dir, err := providerpkg.GetWorkspaceDir(testDefaultContext, brokenWorkspaceID)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(
+		filepath.Join(dir, providerpkg.WorkspaceConfigFile), []byte("{not json"), 0o600,
+	))
+
+	_, err = forceDeleteFolder(
+		context.Background(),
+		DeleteOptions{
+			DevsyConfig: &config.Config{DefaultContext: testDefaultContext},
+			quiescer:    testQuiescer(func(context.Context, string) error { return nil }),
+		},
+		brokenWorkspaceID,
+	)
+
+	require.NoError(t, err)
+	requireGrantRevoked(t, store, grantID, true)
+}
+
+// The workspace record is removed before the content. A content failure must
+// still revoke, and the failure must reach the caller.
+func TestForceDeleteFolderRevokesWhenContentCleanupFails(t *testing.T) {
+	isolateByUIDHome(t)
+	const uid = "uid-content"
+	saveWorkspace(t, &providerpkg.Workspace{ID: "stuck", UID: uid, Context: testDefaultContext})
+	store, grantID := addTestGrant(t, testDefaultContext, uid, "stuck")
+	cleanupErr := errors.New("content cleanup failed")
+	original := deleteWorkspaceFolder
+	t.Cleanup(func() { deleteWorkspaceFolder = original })
+	deleteWorkspaceFolder = func(p clientimplementation.DeleteWorkspaceFolderParams) error {
+		p.PreserveContent = true
+		if err := original(p); err != nil {
+			return err
+		}
+
+		return cleanupErr
+	}
+
+	_, err := forceDeleteFolder(
+		context.Background(),
+		DeleteOptions{
+			DevsyConfig: &config.Config{DefaultContext: testDefaultContext},
+			quiescer:    testQuiescer(func(context.Context, string) error { return nil }),
+		},
+		"stuck",
+	)
+
+	require.ErrorIs(t, err, cleanupErr, "the cleanup failure is kept")
+	requireGrantRevoked(t, store, grantID, true)
+}
+
+type failingDeleteClient struct {
+	*preResolvedDeleteClient
+	removeRecord bool
+}
+
+func (c *failingDeleteClient) Delete(context.Context, client.DeleteOptions) error {
+	if c.removeRecord {
+		if err := clientimplementation.DeleteWorkspaceFolder(
+			clientimplementation.DeleteWorkspaceFolderParams{
+				Context: c.config.Context, WorkspaceID: c.workspaceID, PreserveContent: true,
+			},
+		); err != nil {
+			return err
+		}
+	}
+
+	return errors.New("content cleanup failed")
+}
+
+func TestDeleteRevokesWhenRecordWasRemovedBeforeFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		removeRecord bool
+	}{
+		{name: "record removed", removeRecord: true},
+		{name: "record kept"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateByUIDHome(t)
+			const uid = "uid-partial"
+			ws := &providerpkg.Workspace{
+				ID: partialWorkspaceID, UID: uid, Context: testDefaultContext,
+			}
+			saveWorkspace(t, ws)
+			store, grantID := addTestGrant(t, testDefaultContext, uid, partialWorkspaceID)
+			fake := &failingDeleteClient{
+				preResolvedDeleteClient: &preResolvedDeleteClient{
+					workspaceID: partialWorkspaceID, config: ws,
+				},
+				removeRecord: tc.removeRecord,
+			}
+
+			_, err := Delete(context.Background(), DeleteOptions{
+				DevsyConfig: &config.Config{
+					DefaultContext: testDefaultContext,
+					Contexts:       map[string]*config.ContextConfig{testDefaultContext: {}},
+				},
+				Client:   fake,
+				Force:    true,
+				quiescer: testQuiescer(func(context.Context, string) error { return nil }),
+			})
+
+			require.ErrorContains(t, err, "content cleanup failed")
+			requireGrantRevoked(t, store, grantID, tc.removeRecord)
+		})
+	}
+}
+
+// A delete interrupted by the caller (Ctrl-C) must still reach the worker.
+func TestRevokeGatewayAccessIgnoresCallerCancellation(t *testing.T) {
+	var gotCtxErr error
+	byUID, byID := revokeByUID, revokeByID
+	t.Cleanup(func() { revokeByUID, revokeByID = byUID, byID })
+	record := func(ctx context.Context, _, _ string) error {
+		gotCtxErr = ctx.Err()
+		return nil
+	}
+	revokeByUID, revokeByID = record, record
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	for _, uid := range []string{"uid-1", ""} {
+		gotCtxErr = context.Canceled
+		revokeGatewayAccessByUID(ctx, testDefaultContext, uid, "ws")
+		require.NoError(t, gotCtxErr, "uid %q: the revoke context must not be canceled", uid)
+	}
 }

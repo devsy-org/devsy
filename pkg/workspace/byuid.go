@@ -69,8 +69,9 @@ func matchUID(all []*providerpkg.Workspace, uid string) (*providerpkg.Workspace,
 }
 
 // scanLocalWorkspaces lists the persisted records and reports whether every
-// entry was readable. A record that is absent is not a read failure; one that
-// exists but cannot be loaded makes the scan incomplete.
+// listed entry was readable. An entry that cannot be loaded, including one that
+// vanished after the listing (a rename or delete mid-scan), makes the scan
+// incomplete, so the UID is never reported gone because of a race.
 func scanLocalWorkspaces(contextName string) ([]*providerpkg.Workspace, bool, error) {
 	dir, err := providerpkg.GetWorkspacesDir(contextName)
 	if err != nil {
@@ -87,12 +88,11 @@ func scanLocalWorkspaces(contextName string) ([]*providerpkg.Workspace, bool, er
 			continue
 		}
 		ws, lerr := providerpkg.LoadWorkspaceConfig(contextName, entry.Name())
-		switch {
-		case lerr == nil:
-			all = append(all, ws)
-		case !os.IsNotExist(lerr):
+		if lerr != nil {
 			complete = false
+			continue
 		}
+		all = append(all, ws)
 	}
 
 	return all, complete, nil

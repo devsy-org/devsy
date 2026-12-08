@@ -270,6 +270,38 @@ func (s *PolicySuite) TestRevokeWorkspaceAndContext() {
 	s.Require().NoError(p.Validate())
 }
 
+const testWorkspaceIDA = "ws-a"
+
+func (s *PolicySuite) TestRevokeWorkspaceIDMatchesGrantsOfThatWorkspaceOnly() {
+	p := mustPolicy(s.T())
+	named, _ := testSpec(s.T(), "a")
+	named.WorkspaceID = testWorkspaceIDA
+	otherWS, _ := testSpec(s.T(), "b")
+	otherWS.WorkspaceID = "ws-b"
+	otherCtx, _ := testSpec(s.T(), "c")
+	otherCtx.Context = testOtherCtx
+	otherCtx.WorkspaceID = testWorkspaceIDA
+	for _, spec := range []GrantSpec{named, otherWS, otherCtx} {
+		_, err := p.AddGrant(spec, testNow)
+		s.Require().NoError(err)
+	}
+
+	m := Mutation{Kind: MutRevokeID, Context: testContext, WorkspaceID: testWorkspaceIDA}
+	res, changed, err := m.Apply(p, testNow)
+
+	s.Require().NoError(err)
+	s.True(changed)
+	s.Equal(1, res.Revoked)
+	_, ok := p.FindWorkspace(testContext, "a")
+	s.False(ok, "the access record goes with the grants")
+	_, ok = p.FindWorkspace(testContext, "b")
+	s.True(ok)
+	_, ok = p.FindWorkspace(testOtherCtx, "c")
+	s.True(ok, "the same ID in another context is a different workspace")
+	_, _, err = Mutation{Kind: MutRevokeID, Context: testContext}.Apply(p, testNow)
+	s.Require().Error(err, "an empty workspace id must not match everything")
+}
+
 func (s *PolicySuite) TestGrantCapPrunesOnlyRevoked() {
 	p := mustPolicy(s.T())
 	for i := range MaxGrants {

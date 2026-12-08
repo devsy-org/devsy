@@ -19,6 +19,7 @@ import (
 const (
 	policyFileName  = "policy.json"
 	lockFileName    = "policy.lock"
+	workerLockName  = "worker-state.lock"
 	hostKeyFileName = "host_ed25519"
 	workerFileName  = "worker.json"
 	controlFileName = "ctl.sock"
@@ -64,15 +65,19 @@ func (s *Store) ControlPath() string { return filepath.Join(s.dir, controlFileNa
 
 // Lock takes the cross-process policy lock. The returned function releases it.
 func (s *Store) Lock(ctx context.Context) (func(), error) {
+	return lockFile(ctx, s.path(lockFileName), "gateway policy")
+}
+
+func lockFile(ctx context.Context, path, what string) (func(), error) {
 	ctx, cancel := context.WithTimeout(ctx, lockTimeout)
 	defer cancel()
-	fl := flock.New(s.path(lockFileName))
+	fl := flock.New(path)
 	ok, err := fl.TryLockContext(ctx, lockPollInterval)
 	if err != nil {
-		return nil, fmt.Errorf("lock gateway policy: %w", err)
+		return nil, fmt.Errorf("lock %s: %w", what, err)
 	}
 	if !ok {
-		return nil, errors.New("gateway policy is locked by another process")
+		return nil, fmt.Errorf("%s is locked by another process", what)
 	}
 
 	return func() { _ = fl.Unlock() }, nil

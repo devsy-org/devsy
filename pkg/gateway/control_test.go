@@ -24,7 +24,12 @@ func TestCallControlStopsWhenContextEndsAfterConnect(t *testing.T) {
 	_, err := callControl(ctx, client, ControlRequest{Op: OpStatus, GatewayID: "x"})
 
 	require.Error(t, err)
-	require.ErrorIs(t, err, context.DeadlineExceeded)
+	// The context and the pipe share one deadline, so either timer may fire first.
+	var netErr net.Error
+	require.True(t,
+		errors.Is(err, context.DeadlineExceeded) ||
+			(errors.As(err, &netErr) && netErr.Timeout()),
+		"want a deadline or net timeout error, got %v", err)
 	require.Less(t, time.Since(start), 5*time.Second, "the I/O timeout is 15s")
 }
 

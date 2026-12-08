@@ -41,6 +41,14 @@ func RevokeForWorkspace(ctx context.Context, contextName, uid string) error {
 	})
 }
 
+// RevokeForWorkspaceID revokes the grants of a deleted workspace by its ID, for
+// a delete that could not read the record and so has no UID.
+func RevokeForWorkspaceID(ctx context.Context, contextName, workspaceID string) error {
+	return revokeExisting(ctx, Mutation{
+		Kind: MutRevokeID, Context: contextName, WorkspaceID: workspaceID,
+	})
+}
+
 // RevokeForContext revokes every grant of a deleted context.
 func RevokeForContext(ctx context.Context, contextName string) error {
 	return revokeExisting(ctx, Mutation{Kind: MutRevokeContext, Context: contextName})

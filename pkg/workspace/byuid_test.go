@@ -131,8 +131,25 @@ func TestFindByUIDIncompleteScanIsNotGone(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "ok", ws.ID)
 
-	// A record that is simply absent is not a read failure: the scan is complete.
+	// A listed entry whose record is absent may have been renamed or removed
+	// mid-scan, so it is not proof that the workspace is gone either.
 	require.NoError(t, os.Remove(cfg))
 	_, err = FindByUID(testDefaultContext, byUIDFirst)
-	require.ErrorIs(t, err, ErrUIDNotFound)
+	require.ErrorIs(t, err, ErrScanIncomplete)
+	require.NotErrorIs(t, err, ErrUIDNotFound)
+}
+
+func TestScanLocalWorkspacesMarksVanishedEntryIncomplete(t *testing.T) {
+	isolateByUIDHome(t)
+	saveWorkspace(t, &providerpkg.Workspace{ID: "ok", UID: "uid-ok", Context: testDefaultContext})
+	dir, err := providerpkg.GetWorkspacesDir(testDefaultContext)
+	require.NoError(t, err)
+	// The listing sees the directory, then the record is gone before the read.
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "renamed-away"), 0o700))
+
+	all, complete, err := scanLocalWorkspaces(testDefaultContext)
+
+	require.NoError(t, err)
+	require.False(t, complete)
+	require.Len(t, all, 1)
 }

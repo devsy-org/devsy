@@ -36,7 +36,7 @@ func (c *Connector) openMachine(
 	spec := newFinalSpec(wc, g, unlock)
 
 	return c.chain(ctx, func(rctx context.Context, h tunnel.Handler) error {
-		return tunnel.NewContainerTunnel(wc).Run(rctx, h, cfg, nil)
+		return tunnel.NewContainerTunnel(wc).RequireExisting().Run(rctx, h, cfg, nil)
 	}, spec)
 }
 

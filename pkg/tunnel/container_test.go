@@ -125,3 +125,16 @@ func TestInternalProcessStderrDrainsFinalUnterminatedLine(t *testing.T) {
 		fallback.String())
 	assert.True(t, fallback.closed)
 }
+
+func TestContainerTunnelCommandRequireExisting(t *testing.T) {
+	plain := containerTunnelCommand("/agent", "info", false)
+	require.NotContains(t, plain, "--require-existing")
+
+	guarded := containerTunnelCommand("/agent", "info", true)
+	require.Contains(t, guarded, "--require-existing")
+
+	base := NewContainerTunnel(nil)
+	require.False(t, base.requireExisting)
+	require.True(t, base.RequireExisting().requireExisting)
+	require.False(t, base.requireExisting, "RequireExisting must not mutate the receiver")
+}

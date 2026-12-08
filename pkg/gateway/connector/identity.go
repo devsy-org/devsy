@@ -90,7 +90,7 @@ func probeMachine(ctx context.Context, wc client.WorkspaceClient, t probeTarget)
 	}
 	// The probe handler returns as soon as it has its answer, which ends the
 	// tunnel; the operation lock is held until then.
-	return tunnel.NewContainerTunnel(wc).Run(ctx, t.probe, t.cfg, nil)
+	return tunnel.NewContainerTunnel(wc).RequireExisting().Run(ctx, t.probe, t.cfg, nil)
 }
 
 func probeProxy(ctx context.Context, pc client.ProxyClient, probe tunnel.Handler) error {

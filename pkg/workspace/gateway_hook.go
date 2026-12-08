@@ -2,10 +2,14 @@ package workspace
 
 import (
 	"context"
+	"errors"
+	"io/fs"
+	"os"
 
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/gateway"
 	"github.com/devsy-org/devsy/pkg/log"
+	providerpkg "github.com/devsy-org/devsy/pkg/provider"
 )
 
 // revokeGatewayAccess drops the remote access grants of a deleted workspace,
@@ -19,13 +23,52 @@ func revokeGatewayAccess(ctx context.Context, c client.BaseWorkspaceClient) {
 	revokeGatewayAccessByUID(ctx, ws.Context, ws.UID, ws.ID)
 }
 
-// revokeGatewayAccessByUID is the shared revoke step for every delete path,
-// including the forced folder removal that has no workspace client.
-func revokeGatewayAccessByUID(ctx context.Context, contextName, uid, workspaceID string) {
-	if uid == "" {
+// revokeIfRecordRemoved revokes after a failed delete when the workspace record
+// is already gone, so the failure cannot leave grants that a re-import of the
+// same export would match again.
+func revokeIfRecordRemoved(ctx context.Context, c client.BaseWorkspaceClient) {
+	ws := c.WorkspaceConfig()
+	if ws == nil || !recordRemoved(ws.Context, ws.ID) {
 		return
 	}
-	if err := gateway.RevokeForWorkspace(ctx, contextName, uid); err != nil {
+	revokeGatewayAccess(ctx, c)
+}
+
+// recordRemoved reports whether the workspace directory no longer exists.
+func recordRemoved(contextName, workspaceID string) bool {
+	dir, err := providerpkg.GetWorkspaceDir(contextName, workspaceID)
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(dir)
+
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// Seams for tests; they are the gateway's own revoke hooks.
+var (
+	revokeByUID = gateway.RevokeForWorkspace
+	revokeByID  = gateway.RevokeForWorkspaceID
+)
+
+// revokeGatewayAccessByUID is the shared revoke step for every delete path,
+// including the forced folder removal that has no workspace client. A record
+// that could not be read leaves no UID, so the grants are matched by context
+// and workspace ID instead. The revoke ignores cancellation of the caller: an
+// interrupted delete must still reach the worker, and the hook has its own
+// timeout.
+func revokeGatewayAccessByUID(ctx context.Context, contextName, uid, workspaceID string) {
+	ctx = context.WithoutCancel(ctx)
+	var err error
+	switch {
+	case uid != "":
+		err = revokeByUID(ctx, contextName, uid)
+	case workspaceID != "":
+		err = revokeByID(ctx, contextName, workspaceID)
+	default:
+		return
+	}
+	if err != nil {
 		log.Warnf("could not revoke remote access for workspace %s: %v", workspaceID, err)
 	}
 }

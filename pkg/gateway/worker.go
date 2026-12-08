@@ -299,21 +299,24 @@ func (w *Worker) publishLocked(status WorkerStatus) {
 	if w.policy == nil {
 		return
 	}
-	st, _ := w.store.LoadWorker()
-	if st == nil {
-		st = &WorkerState{}
-	}
-	st.GatewayID = w.policy.Gateway.ID
-	st.LaunchID = w.launchID
-	st.AppliedGeneration = w.applied
-	st.StartedAt = w.started
-	st.Status = status
-	st.Error = w.bindError
-	st.ListenAddress = ""
-	if w.slot != nil {
-		st.ListenAddress = w.slot.Addr()
-	}
-	if err := w.store.SaveWorker(*st); err != nil {
+	err := w.store.UpdateWorker(context.Background(), func(st *WorkerState) WorkerState {
+		if st == nil {
+			st = &WorkerState{}
+		}
+		st.GatewayID = w.policy.Gateway.ID
+		st.LaunchID = w.launchID
+		st.AppliedGeneration = w.applied
+		st.StartedAt = w.started
+		st.Status = status
+		st.Error = w.bindError
+		st.ListenAddress = ""
+		if w.slot != nil {
+			st.ListenAddress = w.slot.Addr()
+		}
+
+		return *st
+	})
+	if err != nil {
 		log.Warnf("gateway worker could not save its state: %v", err)
 	}
 }

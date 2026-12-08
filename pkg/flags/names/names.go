@@ -208,6 +208,7 @@ const (
 	Command              = "command"
 	Context              = "context"
 	User                 = "user"
+	RequireExisting      = "require-existing"
 	Workdir              = "workdir"
 	Home                 = "home"
 	LogLevel             = "log-level"

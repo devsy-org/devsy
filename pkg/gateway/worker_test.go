@@ -686,8 +686,8 @@ func (s *WorkerSuite) TestReconcileReadsPolicyUnderWorkerLock() {
 	next, err := e.store.Update(context.Background(), func(p *Policy) (bool, error) {
 		return p.Configure("", "later.example.net") == nil, nil
 	})
-	s.Require().NoError(err)
 	w.mu.Unlock()
+	s.Require().NoError(err)
 	<-done
 
 	w.mu.Lock()
@@ -701,6 +701,9 @@ func (s *WorkerSuite) TestShutdownWaitsForReconcileBeforeReleasingWorkerLock() {
 	release := e.res.blockLookups()
 	s.T().Cleanup(release)
 	e.run()
+	// Worker cleanup is registered by run and waits for lookups, so release
+	// must run before it.
+	s.T().Cleanup(release)
 	eventually(s.T(), "lookup in flight", func() bool { return e.res.lookupCount() > 0 })
 
 	e.cancel()

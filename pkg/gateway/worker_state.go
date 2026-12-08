@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,6 +58,25 @@ func (s *Store) LoadWorker() (*WorkerState, error) {
 	}
 
 	return &ws, nil
+}
+
+// UpdateWorker is a load-modify-save of the worker state under a lock shared by
+// every process that writes it, so the launching CLI and the worker never
+// replace each other's fields with a stale copy. fn gets nil when no state is
+// saved yet. A state that cannot be read is returned as an error and left
+// untouched.
+func (s *Store) UpdateWorker(ctx context.Context, fn func(*WorkerState) WorkerState) error {
+	unlock, err := lockFile(ctx, s.path(workerLockName), "gateway worker state")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	cur, err := s.LoadWorker()
+	if err != nil {
+		return err
+	}
+
+	return s.SaveWorker(fn(cur))
 }
 
 // SaveWorker atomically replaces the worker state.

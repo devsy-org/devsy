@@ -509,3 +509,37 @@ func TestHostAliasIsUniquePerGrant(t *testing.T) {
 	)
 	require.Equal(t, dev.ID, hostAlias(gateway.Grant{ID: dev.ID}), "no name falls back to the ID")
 }
+
+func TestNextStepsActiveGrantNeedsStartOnlyWithoutWorker(t *testing.T) {
+	active := GrantView{ID: fixedGrantID, Context: testContext, WorkspaceID: "ws", State: "active"}
+
+	require.Equal(t, "Next: devsy gateway start, devsy gateway config "+fixedGrantID,
+		nextSteps(active, false))
+	require.Equal(t, "Next: devsy gateway config "+fixedGrantID, nextSteps(active, true))
+}
+
+// The policy says active, but nothing runs: enabled and not started.
+func TestRenderGrantShowsStartForActiveGrantWithoutWorker(t *testing.T) {
+	e := newCLIEnv(t)
+	e.saveWorkspace("horse-project", "uid-1")
+	e.seedGrant()
+	e.mustRun("enable", "horse-project")
+	_, err := e.ctl.Mutate(context.Background(), gateway.Mutation{
+		Kind: gateway.MutSetEnabled, Enabled: true,
+	})
+	require.NoError(t, err)
+	p, err := e.store.Load()
+	require.NoError(t, err)
+	g, ok := p.FindGrant(fixedGrantID)
+	require.True(t, ok)
+
+	cmd := &cobra.Command{}
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetContext(context.Background())
+	c := &grantCmd{base: base{&flags.GlobalFlags{ResultFormat: plainFormat}}}
+	require.NoError(t, c.renderGrant(cmd, e.ctl, g))
+
+	require.Contains(t, out.String(), "State: active")
+	require.Contains(t, out.String(), "devsy gateway start")
+}
