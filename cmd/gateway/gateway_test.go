@@ -418,6 +418,22 @@ func TestGrantRejectsBadInputBeforeAnyProviderWork(t *testing.T) {
 	require.ErrorIs(t, err, gateway.ErrNoPolicy, "a failed grant writes no policy")
 }
 
+func TestStatusReportsHostKeyFingerprintWithoutCreatingOne(t *testing.T) {
+	e := newCLIEnv(t)
+	e.mustRun("configure", "--advertise-host", advertiseHost)
+
+	out := e.mustRun("status", "--result-format", jsonFormat)
+	require.NotContains(t, out, "hostKeyFingerprint")
+	_, err := os.Stat(filepath.Join(e.store.Dir(), "host_ed25519"))
+	require.ErrorIs(t, err, os.ErrNotExist, "status must not create a host key")
+
+	e.seedHostKey()
+	info, err := e.store.HostKeyInfo()
+	require.NoError(t, err)
+	out = e.mustRun("status", "--result-format", jsonFormat)
+	require.Contains(t, out, `"hostKeyFingerprint": "`+info.Fingerprint+`"`)
+}
+
 func TestStatusAndSessionsWithoutWorker(t *testing.T) {
 	e := newCLIEnv(t)
 	e.mustRun("configure", "--advertise-host", advertiseHost)
