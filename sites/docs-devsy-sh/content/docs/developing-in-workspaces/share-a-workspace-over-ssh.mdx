@@ -86,7 +86,7 @@ devsy gateway stop                      # turn the gateway off, keep all grants
 - **Revoke** closes every live connection of that grant and the running gateway confirms the new policy generation before the command returns. A revoked grant is gone for good. Granting the same key again creates a new grant with a new ID.
 - **Disable** rejects every grant of a workspace and closes its sessions. Enabling it again restores only grants that are not revoked.
 - **Stop** saves `enabled=false`, closes every connection and stops the worker. Grants and per-workspace choices stay. `devsy gateway start` turns it back on.
-- Deleting a workspace or a context revokes its grants by workspace UID. Renaming a workspace keeps them. A copied or imported workspace has a new UID and gets no access.
+- Deleting a workspace or a context revokes its grants by workspace UID. Renaming a workspace keeps them. An imported workspace keeps the UID from its export.
 
 ### What disconnect does not stop
 

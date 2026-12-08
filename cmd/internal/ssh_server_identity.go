@@ -27,7 +27,8 @@ func checkIdentity(requireUID, requireGID int, have processIdentity) error {
 	}
 
 	return fmt.Errorf(
-		"identity mismatch: required uid=%d gid=%d, running as uid=%d gid=%d",
-		requireUID, requireGID, have.euid, have.egid,
+		"identity mismatch: required uid=%d gid=%d, running as "+
+			"euid=%d ruid=%d egid=%d rgid=%d",
+		requireUID, requireGID, have.euid, have.ruid, have.egid, have.rgid,
 	)
 }

@@ -121,14 +121,23 @@ func endpoint(p *gateway.Policy) (clientEndpoint, error) {
 	return ep, nil
 }
 
+// hostAlias is unique per grant. The same workspace name can be granted in two
+// contexts, and OpenSSH uses the first matching Host block, so a name-only
+// alias would send the second grant to the wrong workspace.
+func hostAlias(g gateway.Grant) string {
+	name := slug(g.WorkspaceID)
+	if name == "" {
+		name = slug(g.Label)
+	}
+	if name == "" {
+		return g.ID
+	}
+
+	return name + "-" + g.ID
+}
+
 func sshConfigBlock(g gateway.Grant, cfg ClientConfig) string {
-	alias := slug(g.WorkspaceID)
-	if alias == "" {
-		alias = slug(g.Label)
-	}
-	if alias == "" {
-		alias = g.ID
-	}
+	alias := hostAlias(g)
 	lines := []string{
 		"Host " + alias,
 		"  HostName " + hostForConfig(cfg.Host),

@@ -35,6 +35,8 @@ func TestKeepAliveConfig_Overrides(t *testing.T) {
 		{"invalid interval falls back", "nope", "5", defaultKeepAliveInterval, 5},
 		{"invalid count falls back", "20s", "0", 20 * time.Second, defaultKeepAliveCountMax},
 		{"negative interval falls back", "-5s", "2", defaultKeepAliveInterval, 2},
+		{"overflowing seconds fall back", "9223372037", "2", defaultKeepAliveInterval, 2},
+		{"largest safe seconds are kept", "9223372036", "2", 9223372036 * time.Second, 2},
 	}
 
 	for _, tt := range tests {

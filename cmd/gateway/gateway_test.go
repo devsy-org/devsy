@@ -267,7 +267,7 @@ func TestConfigSnippetGolden(t *testing.T) {
 	require.Equal(t, `# Add to ~/.ssh/config on the client machine.
 # Replace YOUR_PRIVATE_KEY with the private key for `+clientFP+`.
 # Connecting starts the workspace's existing container if it is stopped.
-Host horse-project
+Host horse-project-`+fixedGrantID+`
   HostName devbox.example.net
   Port 22022
   User `+fixedGrantID+`
@@ -482,4 +482,30 @@ func TestSlug(t *testing.T) {
 	require.Equal(t, "horse-project", slug("Horse Project!"))
 	require.Equal(t, "a-b", slug("--a__b--"))
 	require.Empty(t, slug("!!!"))
+}
+
+func TestHostAliasIsUniquePerGrant(t *testing.T) {
+	dev := gateway.Grant{ID: "g-" + strings.Repeat("a", 32), Context: "dev", WorkspaceID: "project"}
+	staging := gateway.Grant{
+		ID: "g-" + strings.Repeat("b", 32), Context: "staging", WorkspaceID: "project",
+	}
+	cfg := ClientConfig{
+		Host:         advertiseHost,
+		Port:         "22022",
+		User:         "x",
+		HostKeyAlias: "devsy-gateway-1",
+	}
+
+	a, b := sshConfigBlock(dev, cfg), sshConfigBlock(staging, cfg)
+
+	require.Contains(t, a, "Host project-"+dev.ID+"\n")
+	require.Contains(t, b, "Host project-"+staging.ID+"\n")
+	require.NotEqual(t, hostAlias(dev), hostAlias(staging))
+	require.Contains(
+		t,
+		a,
+		"HostKeyAlias devsy-gateway-1",
+		"the shared gateway host key alias stays",
+	)
+	require.Equal(t, dev.ID, hostAlias(gateway.Grant{ID: dev.ID}), "no name falls back to the ID")
 }

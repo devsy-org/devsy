@@ -37,5 +37,24 @@ they do not stop processes a guest already started inside the container.`,
 		newStopCmd(globalFlags),
 	)
 
+	validateFormatBeforeRun(cmd, globalFlags)
+
 	return cmd
+}
+
+// validateFormatBeforeRun rejects an unsupported --result-format before any
+// command changes state. Without it a mutating command could save a grant or
+// flip access and only then fail to render its result. serve renders nothing.
+func validateFormatBeforeRun(group *cobra.Command, globalFlags *flags.GlobalFlags) {
+	b := base{globalFlags}
+	for _, sub := range group.Commands() {
+		if sub.Name() == "serve" || sub.PreRunE != nil || sub.PreRun != nil {
+			continue
+		}
+		sub.PreRunE = func(*cobra.Command, []string) error {
+			_, err := b.mode()
+
+			return err
+		}
+	}
 }

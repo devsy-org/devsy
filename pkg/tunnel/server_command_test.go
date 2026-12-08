@@ -1,10 +1,12 @@
 package tunnel
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/devsy-org/devsy/pkg/provider"
+	"github.com/google/shlex"
 	"github.com/stretchr/testify/require"
 )
 
@@ -39,6 +41,17 @@ func TestBuildSSHServerCommandCarriesIdentityGuardAndQuotes(t *testing.T) {
 	})
 	require.Contains(t, cmd, "--require-uid=1000")
 	require.Contains(t, cmd, "--require-gid=1001")
-	require.NotContains(t, cmd, " $(touch x)", "the workdir must stay quoted")
-	require.Contains(t, cmd, "touch x)")
+
+	// Decode both quoting layers: the workdir must reach the server as one
+	// literal argument, so a lost quote cannot go unnoticed.
+	outer, err := shlex.Split(cmd)
+	require.NoError(t, err)
+	require.Len(t, outer, 4, cmd)
+	require.Equal(t, []string{"su", "-c"}, outer[:2])
+	require.Equal(t, "dev", outer[3])
+	inner, err := shlex.Split(outer[2])
+	require.NoError(t, err)
+	i := slices.Index(inner, "--workdir")
+	require.GreaterOrEqual(t, i, 0, inner)
+	require.Equal(t, "/work space/$(touch x)", inner[i+1])
 }

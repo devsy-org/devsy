@@ -56,3 +56,9 @@ func TestSSHServerAcceptsMatchingIdentity(t *testing.T) {
 	require.NoError(t, verifyIdentity(os.Getuid(), os.Getgid()))
 	require.NoError(t, verifyIdentity(noRequiredID, noRequiredID))
 }
+
+func TestIdentityMismatchNamesRealAndEffectiveIDs(t *testing.T) {
+	err := checkIdentity(1000, 1000, processIdentity{euid: 1000, ruid: 0, egid: 1000, rgid: 1000})
+
+	require.ErrorContains(t, err, "euid=1000 ruid=0 egid=1000 rgid=1000")
+}

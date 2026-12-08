@@ -30,8 +30,10 @@ func newGrantCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		Short: "Authorize one client public key for one workspace and user",
 		Long: `Authorize one client public key for an existing workspace and a non-root
 container user. The user must exist and resolve to a non-zero UID and GID; this
-check starts the workspace if it is stopped. A grant does not enable remote
-access: run "devsy gateway enable WORKSPACE" afterwards.`,
+check starts the workspace if it is stopped. The key is active once the
+workspace and the gateway are both enabled. The State line says what is still
+off: run "devsy gateway enable WORKSPACE" for the workspace and "devsy gateway
+start" for the gateway.`,
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completion.WorkspaceCompleter(globalFlags),
 		RunE: func(cobraCmd *cobra.Command, args []string) error {
@@ -155,11 +157,23 @@ func (c *grantCmd) renderGrant(cmd *cobra.Command, ctl *gateway.Controller, g ga
 		)
 		_, _ = fmt.Fprintf(w, "State: %s\n", view.State)
 		_, _ = fmt.Fprintln(w, "Verifying the account started the workspace if it was stopped.")
-		_, _ = fmt.Fprintf(
-			w,
-			"Next: devsy gateway enable %s, devsy gateway start, devsy gateway config %s\n",
-			view.WorkspaceID,
-			view.ID,
-		)
+		_, _ = fmt.Fprintln(w, nextSteps(view))
 	})
+}
+
+// nextSteps names only the commands the grant's state still needs. The enable
+// command carries --context, so it targets the granted workspace and not a
+// same-named one in the default context.
+func nextSteps(v GrantView) string {
+	enable := fmt.Sprintf("devsy gateway enable %s %s",
+		names.FlagValue(names.Context, v.Context), v.WorkspaceID)
+	config := "devsy gateway config " + v.ID
+	switch v.State {
+	case "active":
+		return "Next: " + config
+	case "gateway-disabled":
+		return "Next: devsy gateway start, " + config
+	default:
+		return "Next: " + enable + ", devsy gateway start, " + config
+	}
 }
