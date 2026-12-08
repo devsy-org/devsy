@@ -27,7 +27,7 @@ func (c *Connector) openMachine(
 	}
 	unlock := sync.OnceFunc(wc.Unlock)
 	defer unlock()
-	if err := recheckUID(wc, g); err != nil {
+	if err := recheckUID(wc, g.Context, g.WorkspaceUID); err != nil {
 		return nil, err
 	}
 	if err := clientimplementation.StartExistingWait(ctx, wc); err != nil {
@@ -42,13 +42,13 @@ func (c *Connector) openMachine(
 
 // recheckUID reads the record again under the lock, so a delete and recreate
 // that raced the first lookup is caught before any provider work.
-func recheckUID(wc client.WorkspaceClient, g gateway.Grant) error {
+func recheckUID(wc client.WorkspaceClient, contextName, workspaceUID string) error {
 	ws := wc.WorkspaceConfig()
 	if ws == nil {
 		return ErrWorkspaceChanged
 	}
-	current, err := provider.LoadWorkspaceConfig(g.Context, ws.ID)
-	if err != nil || current.UID != g.WorkspaceUID {
+	current, err := provider.LoadWorkspaceConfig(contextName, ws.ID)
+	if err != nil || current.UID != workspaceUID {
 		return ErrWorkspaceChanged
 	}
 

@@ -30,7 +30,14 @@ type GuestError struct {
 	Err     error
 }
 
-func (e *GuestError) Error() string { return e.Err.Error() }
+// Error falls back to Message when no cause was recorded.
+func (e *GuestError) Error() string {
+	if e.Err == nil {
+		return e.Message
+	}
+
+	return e.Err.Error()
+}
 
 func (e *GuestError) Unwrap() error { return e.Err }
 

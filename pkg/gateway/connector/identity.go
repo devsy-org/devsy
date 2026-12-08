@@ -47,7 +47,7 @@ func (c *Connector) VerifyIdentity(
 
 		return perr
 	}
-	if err := c.runProbe(ctx, cfg, cl, probe); err != nil {
+	if err := c.runProbe(ctx, cfg, cl, contextName, workspaceUID, probe); err != nil {
 		return gateway.Identity{}, err
 	}
 
@@ -58,11 +58,12 @@ func (c *Connector) runProbe(
 	ctx context.Context,
 	cfg *config.Config,
 	cl client.BaseWorkspaceClient,
+	contextName, workspaceUID string,
 	probe tunnel.Handler,
 ) error {
 	switch typed := cl.(type) {
 	case client.WorkspaceClient:
-		return probeMachine(ctx, cfg, typed, probe)
+		return probeMachine(ctx, cfg, typed, contextName, workspaceUID, probe)
 	case client.ProxyClient:
 		return probeProxy(ctx, typed, probe)
 	default:
@@ -74,6 +75,7 @@ func probeMachine(
 	ctx context.Context,
 	cfg *config.Config,
 	wc client.WorkspaceClient,
+	contextName, workspaceUID string,
 	probe tunnel.Handler,
 ) error {
 	if err := wc.Lock(ctx); err != nil {
@@ -81,6 +83,9 @@ func probeMachine(
 	}
 	unlock := sync.OnceFunc(wc.Unlock)
 	defer unlock()
+	if err := recheckUID(wc, contextName, workspaceUID); err != nil {
+		return err
+	}
 	if err := clientimplementation.StartExistingWait(ctx, wc); err != nil {
 		return err
 	}

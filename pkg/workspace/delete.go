@@ -53,7 +53,7 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 	}
 
 	if isImportedLocalDelete(opts, client) {
-		return removeImportedLocalWorkspace(ctx, client, opts)
+		return deleteImportedLocal(ctx, client, opts)
 	}
 
 	unlock, status, err := checkBeforeDelete(ctx, client, opts)
@@ -97,6 +97,23 @@ func loadDeleteClient(
 		},
 	)
 	return client, err
+}
+
+// deleteImportedLocal unlinks an imported workspace and revokes its remote
+// access. The import keeps the exported UID, so grants left behind would match
+// again on a re-import of the same export.
+func deleteImportedLocal(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+	opts DeleteOptions,
+) (string, error) {
+	id, err := removeImportedLocalWorkspace(ctx, client, opts)
+	if err != nil {
+		return id, err
+	}
+	revokeGatewayAccess(ctx, client)
+
+	return id, nil
 }
 
 func removeImportedLocalWorkspace(
