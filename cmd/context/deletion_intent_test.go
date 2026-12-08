@@ -2,16 +2,20 @@ package context
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/gateway"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/envstore"
 	"github.com/devsy-org/devsy/pkg/secrets"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/ssh"
 )
 
 func deletionRecoveryFixture(
@@ -288,4 +292,39 @@ func TestContextDeletionRecoveryRefusesChangedDataDirectory(t *testing.T) {
 	)
 	_, err = store.Meta(cleanupContext, cleanupFirstSecret)
 	require.NoError(t, err, "validation must precede any value deletion")
+}
+
+func TestContextDeletionResumeRevokesGatewayGrants(t *testing.T) {
+	cfg, _, _ := deletionRecoveryFixture(t)
+	dir, err := config.DefaultPathManager().GatewayDir()
+	require.NoError(t, err)
+	store, err := gateway.Open(dir)
+	require.NoError(t, err)
+	ctl := &gateway.Controller{Store: store}
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	sshPub, err := ssh.NewPublicKey(pub)
+	require.NoError(t, err)
+	_, err = ctl.Mutate(context.Background(), gateway.Mutation{
+		Kind: gateway.MutAddGrant,
+		Grant: &gateway.GrantSpec{
+			Label: "laptop", Context: cleanupContext, WorkspaceUID: "uid-1", WorkspaceID: "project",
+			Identity:  gateway.Identity{User: "dev", UID: 1000, GID: 1000},
+			PublicKey: string(ssh.MarshalAuthorizedKey(sshPub)),
+		},
+	})
+	require.NoError(t, err)
+
+	crashContextDeletion(t, cfg, "config")
+	require.NoError(
+		t,
+		(&DeleteCmd{GlobalFlags: &flags.GlobalFlags{}}).Run(context.Background(), cleanupContext),
+	)
+
+	p, err := store.Load()
+	require.NoError(t, err)
+	require.NotEmpty(t, p.Grants)
+	for _, g := range p.Grants {
+		require.True(t, g.Revoked, "the resumed delete must revoke grant %s", g.ID)
+	}
 }

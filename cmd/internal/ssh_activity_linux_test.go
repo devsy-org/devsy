@@ -55,7 +55,10 @@ func TestMountedManagedConfigStdioChild(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrNotExist)
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	cmd := &sshServerCmd{stdio: true, trackActivity: true, address: "127.0.0.1:0", workdir: "/tmp"}
+	cmd := &sshServerCmd{
+		stdio: true, trackActivity: true, address: "127.0.0.1:0", workdir: "/tmp",
+		requireUID: noRequiredID, requireGID: noRequiredID,
+	}
 	err = cmd.run(ctx)
 	assert.ErrorIs(
 		t,

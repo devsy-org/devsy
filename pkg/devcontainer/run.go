@@ -56,6 +56,10 @@ type CommandParams struct {
 	RequireRunning bool
 }
 
+// ErrRequireExistingViolated is returned by an Up with RequireExisting that
+// would have created or recreated the container.
+var ErrRequireExistingViolated = errors.New("the container must be resumed, not created")
+
 // ErrRequireRunningUnsupported is returned when the runtime cannot enforce an
 // exec-only call.
 var ErrRequireRunningUnsupported = errors.New("runtime does not support exec-only commands")
@@ -68,6 +72,9 @@ type UpOptions struct {
 	// NoBuild is set by the container tunnel to force pre-built images; it is
 	// distinct from the embedded CLIOptions.NoBuild used by the build command.
 	NoBuild bool
+	// RequireExisting makes Up fail instead of creating or recreating the
+	// container, so a caller that may only resume gets an error.
+	RequireExisting bool
 	// RegistryCache is sourced from AgentWorkspaceInfo.RegistryCache (a provider
 	// context option), not from CLIOptions, so it is a separate field.
 	RegistryCache string

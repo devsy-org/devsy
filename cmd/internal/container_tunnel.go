@@ -39,8 +39,9 @@ var findDevContainerTimeout = 30 * time.Second
 type ContainerTunnelCmd struct {
 	*flags.GlobalFlags
 
-	WorkspaceInfo string
-	User          string
+	WorkspaceInfo   string
+	User            string
+	RequireExisting bool
 }
 
 // NewContainerTunnelCmd creates the container-tunnel command, which brings a
@@ -62,6 +63,10 @@ func NewContainerTunnelCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cliflags.Add(containerTunnelCmd,
 		cliflags.String(&cmd.User, names.User, "", "The user to create the tunnel with"),
 		cliflags.String(&cmd.WorkspaceInfo, names.WorkspaceInfo, "", "The workspace info"),
+	)
+	cliflags.Add(containerTunnelCmd,
+		cliflags.Bool(&cmd.RequireExisting, names.RequireExisting, false,
+			"Resume the existing container only; fail instead of creating or recreating it"),
 	)
 	_ = containerTunnelCmd.MarkFlagRequired(names.WorkspaceInfo)
 	return containerTunnelCmd
@@ -94,7 +99,7 @@ func (cmd *ContainerTunnelCmd) Run(cobraCtx context.Context) error {
 		return fmt.Errorf("create runner: %w", err)
 	}
 
-	if err := startDevContainer(ctx, workspaceInfo, runner); err != nil {
+	if err := startDevContainer(ctx, workspaceInfo, runner, cmd.RequireExisting); err != nil {
 		return err
 	}
 
@@ -166,35 +171,65 @@ func watchForSighup(cancel context.CancelFunc) (stop func()) {
 
 // startDevContainer ensures workspaceConfig's devcontainer is up and, for
 // legacy UIDs, that its result file is readable, (re)starting the container
-// when either check fails.
+// when either check fails. With requireExisting a missing container is an
+// error and the restart may not recreate it.
 func startDevContainer(
 	ctx context.Context,
 	workspaceConfig *provider2.AgentWorkspaceInfo,
 	runner devcontainer.Runner,
+	requireExisting bool,
 ) error {
-	findCtx, cancel := context.WithTimeout(ctx, findDevContainerTimeout)
-	defer cancel()
-
-	containerDetails, err := runner.Find(findCtx)
+	containerDetails, err := findDevContainer(ctx, runner)
 	if err != nil {
-		return fmt.Errorf("find devcontainer: %w", err)
+		return err
+	}
+	if containerDetails == nil && requireExisting {
+		return fmt.Errorf(
+			"%w: the workspace container does not exist", devcontainer.ErrRequireExistingViolated,
+		)
 	}
 
-	if containerDetails == nil || containerDetails.State.Status != config.ContainerStatusRunning {
-		if err := startContainer(ctx, runner, workspaceConfig); err != nil {
+	if !isRunning(containerDetails) {
+		if err := startContainer(ctx, runner, workspaceConfig, requireExisting); err != nil {
 			return fmt.Errorf("start container: %w", err)
 		}
 		return nil
 	}
 
-	if encoding.IsLegacyUID(workspaceConfig.Workspace.UID) &&
-		!hasDevContainerResult(ctx, runner) {
-		if err := startContainer(ctx, runner, workspaceConfig); err != nil {
+	if lacksDevContainerResult(ctx, workspaceConfig, runner) {
+		if err := startContainer(ctx, runner, workspaceConfig, requireExisting); err != nil {
 			return fmt.Errorf("restart container after missing devcontainer result: %w", err)
 		}
 	}
 
 	return nil
+}
+
+func isRunning(details *config.ContainerDetails) bool {
+	return details != nil && details.State.Status == config.ContainerStatusRunning
+}
+
+func findDevContainer(
+	ctx context.Context,
+	runner devcontainer.Runner,
+) (*config.ContainerDetails, error) {
+	findCtx, cancel := context.WithTimeout(ctx, findDevContainerTimeout)
+	defer cancel()
+
+	containerDetails, err := runner.Find(findCtx)
+	if err != nil {
+		return nil, fmt.Errorf("find devcontainer: %w", err)
+	}
+	return containerDetails, nil
+}
+
+func lacksDevContainerResult(
+	ctx context.Context,
+	workspaceConfig *provider2.AgentWorkspaceInfo,
+	runner devcontainer.Runner,
+) bool {
+	return encoding.IsLegacyUID(workspaceConfig.Workspace.UID) &&
+		!hasDevContainerResult(ctx, runner)
 }
 
 // hasDevContainerResult reports whether the devcontainer result file is
@@ -216,11 +251,12 @@ func startContainer(
 	ctx context.Context,
 	runner devcontainer.Runner,
 	workspaceConfig *provider2.AgentWorkspaceInfo,
+	requireExisting bool,
 ) error {
 	log.Debug("starting container")
 	if _, err := runner.Up(
 		ctx,
-		devcontainer.UpOptions{NoBuild: true},
+		devcontainer.UpOptions{NoBuild: true, RequireExisting: requireExisting},
 		workspaceConfig.InjectTimeout,
 		status.Nop(),
 	); err != nil {

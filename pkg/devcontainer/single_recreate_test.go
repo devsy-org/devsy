@@ -195,3 +195,26 @@ func assertOnRunMigrationState(
 	require.False(t, base.deleteCalled)
 	require.Equal(t, explicit, base.provisioningCalled)
 }
+
+func TestRequireExistingRefusesMissingContainer(t *testing.T) {
+	r, params, d := newSecretMigrationRunner()
+	params.options.RequireExisting = true
+
+	_, err := r.resolveContainer(t.Context(), params, nil)
+
+	require.ErrorIs(t, err, ErrRequireExistingViolated)
+	require.False(t, d.deleteCalled)
+}
+
+func TestRequireExistingRefusesScheduledRecreation(t *testing.T) {
+	r, params, d := newSecretMigrationRunner()
+	d.tmpfsSupported = true
+	params.options.RequireExisting = true
+	params.options.SecretsMount = []string{secretFileMountRequestSentinel}
+
+	_, err := r.resolveContainer(t.Context(), params, runningContainerDetails())
+
+	require.ErrorIs(t, err, ErrRequireExistingViolated)
+	require.False(t, params.options.Recreate)
+	require.False(t, d.deleteCalled)
+}

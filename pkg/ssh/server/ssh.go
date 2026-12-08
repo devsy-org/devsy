@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"os/exec"
@@ -105,6 +106,13 @@ func keepAliveConfig() (time.Duration, int) {
 	return keepAliveInterval(), keepAliveCountMax()
 }
 
+// KeepAliveConfig returns the keepalive interval and the number of missed
+// replies tolerated before a connection is closed. Other SSH servers in this
+// repository use it so they share one liveness policy.
+func KeepAliveConfig() (time.Duration, int) {
+	return keepAliveConfig()
+}
+
 func keepAliveInterval() time.Duration {
 	v := os.Getenv(envKeepAliveInterval)
 	if v == "" {
@@ -113,7 +121,9 @@ func keepAliveInterval() time.Duration {
 	if d, err := time.ParseDuration(v); err == nil && d > 0 {
 		return d
 	}
-	if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
+	// A larger count would overflow time.Duration and panic time.NewTicker.
+	if secs, err := strconv.Atoi(v); err == nil && secs > 0 &&
+		int64(secs) <= math.MaxInt64/int64(time.Second) {
 		return time.Duration(secs) * time.Second
 	}
 	log.Errorf(

@@ -15,6 +15,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/agent"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 	devssh "github.com/devsy-org/devsy/pkg/ssh"
@@ -27,6 +28,7 @@ type ContainerTunnel struct {
 	client               client.WorkspaceClient
 	updateConfigInterval time.Duration
 	user                 string
+	requireExisting      bool
 }
 
 // NewContainerTunnel constructs a ContainerTunnel using the workspace client, if proxy is True then
@@ -47,6 +49,15 @@ type Handler func(ctx context.Context, containerClient *ssh.Client) error
 func (c *ContainerTunnel) AsUser(user string) *ContainerTunnel {
 	selected := *c
 	selected.user = user
+	return &selected
+}
+
+// RequireExisting makes the tunnel resume the workspace's existing container
+// only. When the container is missing, or would need recreating, the tunnel
+// fails instead of creating a replacement.
+func (c *ContainerTunnel) RequireExisting() *ContainerTunnel {
+	selected := *c
+	selected.requireExisting = true
 	return &selected
 }
 
@@ -239,11 +250,7 @@ func (c *ContainerTunnel) runInContainer(
 	writer, closeAndDrain := internalProcessStderr(log.PassthroughWriter())
 	defer closeAndDrain()
 
-	command := fmt.Sprintf(
-		"%s internal agent container-tunnel --workspace-info %s",
-		shellescape.Quote(c.client.AgentPath()),
-		shellescape.Quote(workspaceInfo),
-	)
+	command := containerTunnelCommand(c.client.AgentPath(), workspaceInfo, c.requireExisting)
 	command += log.ForwardFlagString()
 	containerConn, err := devssh.OpenSessionConn(ctx, sshClient, devssh.SessionConnOptions{
 		Command: command,
@@ -274,6 +281,18 @@ func (c *ContainerTunnel) runInContainer(
 			return handler(ctx, containerClient)
 		},
 	})
+}
+
+func containerTunnelCommand(agentPath, workspaceInfo string, requireExisting bool) string {
+	command := fmt.Sprintf(
+		"%s internal agent container-tunnel --workspace-info %s",
+		shellescape.Quote(agentPath),
+		shellescape.Quote(workspaceInfo),
+	)
+	if requireExisting {
+		command += " --" + names.RequireExisting
+	}
+	return command
 }
 
 type containerTunnelOutput struct {

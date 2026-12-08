@@ -159,11 +159,23 @@ func (r *runner) resolveContainer(
 	return r.resolveExistingContainer(ctx, containerDetails, params)
 }
 
+// checkRequireExisting refuses the creation or recreation of a container for a
+// caller that may only resume one.
+func checkRequireExisting(details *config.ContainerDetails, options UpOptions) error {
+	if options.RequireExisting && (details == nil || options.Recreate) {
+		return ErrRequireExistingViolated
+	}
+	return nil
+}
+
 func (r *runner) prepareContainerRecreation(
 	ctx context.Context,
 	details *config.ContainerDetails,
 	params *resolveParams,
 ) error {
+	if err := checkRequireExisting(details, params.options); err != nil {
+		return err
+	}
 	if err := r.checkWSLgReuseFor(
 		params.parsedConfig.Config, details, params.options.Recreate,
 	); err != nil {
@@ -1473,6 +1485,9 @@ func (r *runner) currentContainerIdentity(
 }
 
 func (r *runner) scheduleContainerRecreation(params *resolveParams, reason string) error {
+	if params.options.RequireExisting {
+		return fmt.Errorf("%w: %s", ErrRequireExistingViolated, reason)
+	}
 	if driver.DriverRecreateMode(r.driver) == driver.RecreateOnRun {
 		return fmt.Errorf(
 			"workspace requires recreation because %s; back up VM-local data and rerun with --recreate: "+

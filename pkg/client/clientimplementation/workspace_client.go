@@ -1403,9 +1403,30 @@ const (
 
 // StartWait waits for the workspace to be ready, optionally creating/starting it.
 func StartWait(ctx context.Context, workspaceClient client.WorkspaceClient, create bool) error {
+	return startWait(ctx, workspaceClient, startPolicy{start: create, create: create})
+}
+
+// StartExistingWait waits for an existing workspace to be ready. A stopped
+// workspace is started; a missing one is an error. It never creates, which
+// StartWait(…, true) would also do.
+func StartExistingWait(ctx context.Context, workspaceClient client.WorkspaceClient) error {
+	return startWait(ctx, workspaceClient, startPolicy{start: true})
+}
+
+// startPolicy says which transitions a wait may perform.
+type startPolicy struct {
+	start  bool
+	create bool
+}
+
+func startWait(
+	ctx context.Context,
+	workspaceClient client.WorkspaceClient,
+	policy startPolicy,
+) error {
 	startWaiting := time.Now()
 	for {
-		done, err := startWaitStep(ctx, workspaceClient, create, &startWaiting)
+		done, err := startWaitStep(ctx, workspaceClient, policy, &startWaiting)
 		if err != nil {
 			return err
 		}
@@ -1418,7 +1439,7 @@ func StartWait(ctx context.Context, workspaceClient client.WorkspaceClient, crea
 func startWaitStep(
 	ctx context.Context,
 	workspaceClient client.WorkspaceClient,
-	create bool,
+	policy startPolicy,
 	startWaiting *time.Time,
 ) (bool, error) {
 	status, err := workspaceClient.Status(ctx, client.StatusOptions{})
@@ -1432,9 +1453,9 @@ func startWaitStep(
 		time.Sleep(pollInterval)
 		return false, nil
 	case client.StatusStopped:
-		return false, handleStoppedStatus(ctx, workspaceClient, create)
+		return false, handleStoppedStatus(ctx, workspaceClient, policy.start)
 	case client.StatusNotFound:
-		return false, handleNotFoundStatus(ctx, workspaceClient, create)
+		return false, handleNotFoundStatus(ctx, workspaceClient, policy.create)
 	default:
 		return true, nil
 	}
@@ -1450,9 +1471,9 @@ func logBusy(startWaiting *time.Time) {
 func handleStoppedStatus(
 	ctx context.Context,
 	workspaceClient client.WorkspaceClient,
-	create bool,
+	start bool,
 ) error {
-	if !create {
+	if !start {
 		return errors.New("workspace is stopped")
 	}
 	if err := workspaceClient.Start(ctx); err != nil {

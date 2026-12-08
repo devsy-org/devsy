@@ -1,0 +1,138 @@
+//go:build !windows
+
+package gateway
+
+import (
+	"context"
+	"errors"
+	"os/exec"
+	"strconv"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/devsy-org/devsy/pkg/command"
+	"github.com/gofrs/flock"
+	"github.com/stretchr/testify/require"
+)
+
+// groupChild is a sleeping process in its own group with a verifiable ref.
+type groupChild struct {
+	ref    command.ProcessRef
+	exited chan struct{}
+}
+
+func (c *groupChild) running() bool {
+	select {
+	case <-c.exited:
+		return false
+	default:
+		return true
+	}
+}
+
+func startGroupChild(t *testing.T) *groupChild {
+	t.Helper()
+	cmd := exec.Command("sleep", "30")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	require.NoError(t, cmd.Start())
+	identity, err := command.ProcessTreeIdentity(cmd.Process.Pid)
+	if err != nil || identity == "" {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Skip("no strong process identity on this platform")
+	}
+	c := &groupChild{
+		exited: make(chan struct{}),
+		ref: command.ProcessRef{
+			PID: cmd.Process.Pid, TreeKind: command.ProcessTreeUnixGroup,
+			TreeID: strconv.Itoa(cmd.Process.Pid), Identity: identity,
+		},
+	}
+	var once sync.Once
+	go func() {
+		_ = cmd.Wait()
+		once.Do(func() { close(c.exited) })
+	}()
+	t.Cleanup(func() {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		<-c.exited
+	})
+
+	return c
+}
+
+func holdWorkerLock(t *testing.T, store *Store) {
+	t.Helper()
+	l := flock.New(store.path(workerLockFile))
+	ok, err := l.TryLock()
+	require.NoError(t, err)
+	require.True(t, ok)
+	t.Cleanup(func() { _ = l.Unlock() })
+}
+
+func waitExited(t *testing.T, c *groupChild) bool {
+	t.Helper()
+	select {
+	case <-c.exited:
+		return true
+	case <-time.After(5 * time.Second):
+		return false
+	}
+}
+
+func TestWaitReadyAbortsOnlyTheWorkerThisStartLaunched(t *testing.T) {
+	e := newWorkerEnv(t)
+	child := startGroupChild(t)
+	holdWorkerLock(t, e.store) // alive, with no control endpoint to answer
+	save := func(launchID string) {
+		require.NoError(t, e.store.SaveWorker(WorkerState{
+			GatewayID: e.ctl.gatewayID(), Process: child.ref, LaunchID: launchID,
+			Status: WorkerListening,
+		}))
+	}
+	save("someone-elses")
+	wait := func(l *launched) error {
+		_, err := e.ctl.waitReady(context.Background(), l, 300*time.Millisecond)
+
+		return err
+	}
+
+	// A repeated Start launched nothing, so a timeout terminates nothing.
+	require.ErrorContains(t, wait(nil), "not ready")
+	require.True(t, child.running(), "a Start that did not launch must not terminate")
+
+	// A launch that is not the saved one never touches the saved process.
+	require.ErrorContains(t, wait(&launched{id: "mine", ref: child.ref}), "not ready")
+	require.True(t, child.running(), "a different saved launch ID is left alone")
+
+	// The launch this Start made is terminated.
+	save("mine")
+	require.ErrorContains(t, wait(&launched{id: "mine", ref: child.ref}), "not ready")
+	require.True(t, waitExited(t, child), "the worker this Start launched is terminated")
+}
+
+func TestWaitReadyProbeStopsAtTheReadinessBudget(t *testing.T) {
+	e := newWorkerEnv(t)
+	holdWorkerLock(t, e.store)
+	ln, err := e.store.listenControl()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { _ = conn.Close() }) // accepted, never answered
+		}
+	}()
+
+	start := time.Now()
+	_, err = e.ctl.waitReady(context.Background(), nil, 300*time.Millisecond)
+
+	require.ErrorContains(t, err, "not ready")
+	require.Less(t, time.Since(start), 5*time.Second, "the probe I/O timeout is 15s")
+	require.False(t, errors.Is(err, context.DeadlineExceeded))
+}
