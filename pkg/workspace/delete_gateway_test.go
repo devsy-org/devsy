@@ -223,6 +223,49 @@ func TestForceDeleteFolderKeepsGrantsOfRenamedWorkspace(t *testing.T) {
 	requireGrantRevoked(t, store, grantID, false)
 }
 
+// Workspace A was renamed to B while the gateway was stopped, so its grants
+// still name A. B's record is then unreadable and B is force-deleted: no UID,
+// and a revoke by name B matches nothing. Every grant UID in the context must
+// still be checked, so the gone UID is revoked and a live one is kept.
+func TestForceDeleteFolderRevokesGoneUIDWithStaleGrantName(t *testing.T) {
+	isolateByUIDHome(t)
+	const (
+		goneUID  = "uid-renamed-gone"
+		liveUID  = "uid-live"
+		staleA   = "name-a"
+		renamedB = "name-b"
+		liveName = "name-live"
+	)
+	saveWorkspace(
+		t,
+		&providerpkg.Workspace{ID: liveName, UID: liveUID, Context: testDefaultContext},
+	)
+	_, liveGrant := addTestGrant(t, liveUID, "name-stale-live")
+	store, goneGrant := addTestGrant(t, goneUID, staleA)
+	saveWorkspace(
+		t,
+		&providerpkg.Workspace{ID: renamedB, UID: goneUID, Context: testDefaultContext},
+	)
+	dir, err := providerpkg.GetWorkspaceDir(testDefaultContext, renamedB)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(
+		filepath.Join(dir, providerpkg.WorkspaceConfigFile), []byte("{not json"), 0o600,
+	))
+
+	_, err = forceDeleteFolder(
+		context.Background(),
+		DeleteOptions{
+			DevsyConfig: &config.Config{DefaultContext: testDefaultContext},
+			quiescer:    testQuiescer(func(context.Context, string) error { return nil }),
+		},
+		renamedB,
+	)
+
+	require.NoError(t, err)
+	requireGrantRevoked(t, store, goneGrant, true)
+	requireGrantRevoked(t, store, liveGrant, false)
+}
+
 // The workspace record is removed before the content. A content failure must
 // still revoke, and the failure must reach the caller.
 func TestForceDeleteFolderRevokesWhenContentCleanupFails(t *testing.T) {
@@ -316,13 +359,16 @@ func TestDeleteRevokesWhenRecordWasRemovedBeforeFailure(t *testing.T) {
 // A delete interrupted by the caller (Ctrl-C) must still reach the worker.
 func TestRevokeGatewayAccessIgnoresCallerCancellation(t *testing.T) {
 	var gotCtxErr error
-	byUID, byID := revokeByUID, revokeByID
-	t.Cleanup(func() { revokeByUID, revokeByID = byUID, byID })
-	record := func(ctx context.Context, _, _ string) error {
+	byUID, gone := revokeByUID, revokeGone
+	t.Cleanup(func() { revokeByUID, revokeGone = byUID, gone })
+	revokeByUID = func(ctx context.Context, _, _ string) error {
 		gotCtxErr = ctx.Err()
 		return nil
 	}
-	revokeByUID, revokeByID = record, record
+	revokeGone = func(ctx context.Context, _ string) error {
+		gotCtxErr = ctx.Err()
+		return nil
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 

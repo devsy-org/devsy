@@ -272,27 +272,29 @@ func (s *PolicySuite) TestRevokeWorkspaceAndContext() {
 
 const testWorkspaceIDA = "ws-a"
 
-func (s *PolicySuite) TestUIDsNamedMatchesGrantsOfThatWorkspaceOnly() {
+func (s *PolicySuite) TestLiveUIDsListsEveryUnrevokedUIDInTheContext() {
 	p := mustPolicy(s.T())
 	named, _ := testSpec(s.T(), "a")
 	named.WorkspaceID = testWorkspaceIDA
 	again, _ := testSpec(s.T(), "a")
-	again.WorkspaceID = testWorkspaceIDA
+	again.WorkspaceID = "ws-stale"
 	again.Label = "second"
 	otherWS, _ := testSpec(s.T(), "b")
 	otherWS.WorkspaceID = "ws-b"
+	revoked, _ := testSpec(s.T(), "d")
+	revoked.WorkspaceID = "ws-d"
 	otherCtx, _ := testSpec(s.T(), "c")
 	otherCtx.Context = testOtherCtx
 	otherCtx.WorkspaceID = testWorkspaceIDA
-	for _, spec := range []GrantSpec{named, again, otherWS, otherCtx} {
+	for _, spec := range []GrantSpec{named, again, otherWS, revoked, otherCtx} {
 		_, err := p.AddGrant(spec, testNow)
 		s.Require().NoError(err)
 	}
+	s.Equal(1, p.RevokeWorkspace(testContext, "d"))
 
-	s.Equal([]string{"a"}, p.UIDsNamed(testContext, testWorkspaceIDA))
-	s.Equal([]string{"c"}, p.UIDsNamed(testOtherCtx, testWorkspaceIDA))
-	s.Empty(p.UIDsNamed(testContext, "ws-none"))
-	s.Empty(p.UIDsNamed(testContext, ""), "an empty workspace id must not match everything")
+	s.Equal([]string{"a", "b"}, p.LiveUIDs(testContext), "names do not filter, revoked are skipped")
+	s.Equal([]string{"c"}, p.LiveUIDs(testOtherCtx))
+	s.Empty(p.LiveUIDs("ctx-none"))
 }
 
 func (s *PolicySuite) TestGrantCapPrunesOnlyRevoked() {

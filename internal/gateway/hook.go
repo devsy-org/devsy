@@ -41,17 +41,14 @@ func RevokeForWorkspace(ctx context.Context, contextName, uid string) error {
 	})
 }
 
-// RevokeForWorkspaceID revokes the grants of a deleted workspace by its ID, for
-// a delete that could not read the record and so has no UID. The ID cached in a
-// grant goes stale when the workspace is renamed while the gateway is stopped,
-// and the ID may then belong to another workspace. A UID is revoked only when
-// the resolver reports it gone. One that still exists under another name, or
+// RevokeGoneForContext revokes the grants of every workspace in the context
+// that the resolver reports gone, for a delete that could not read the record
+// and so has no UID. The workspace ID cached in a grant goes stale when the
+// workspace is renamed while the gateway is stopped, so matching by the deleted
+// name could miss the grants. Every grant UID is checked instead. A UID is
+// revoked only when the resolver reports it gone. One that still exists, or
 // whose lookup failed, is left to the worker's reconcile.
-func RevokeForWorkspaceID(
-	ctx context.Context,
-	resolver Resolver,
-	contextName, workspaceID string,
-) error {
+func RevokeGoneForContext(ctx context.Context, resolver Resolver, contextName string) error {
 	store, err := OpenIfConfigured()
 	if err != nil || store == nil {
 		return err
@@ -64,7 +61,7 @@ func RevokeForWorkspaceID(
 		return err
 	}
 	var errs []error
-	for _, uid := range p.UIDsNamed(contextName, workspaceID) {
+	for _, uid := range p.LiveUIDs(contextName) {
 		if _, lerr := resolver.Lookup(ctx, contextName, uid); !errors.Is(lerr, ErrWorkspaceGone) {
 			continue
 		}

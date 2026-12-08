@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -69,7 +70,7 @@ func (r uidResolver) Lookup(_ context.Context, _, uid string) (WorkspaceInfo, er
 	return WorkspaceInfo{}, r[uid]
 }
 
-func TestRevokeForWorkspaceIDRevokesOnlyUIDsThatAreGone(t *testing.T) {
+func TestRevokeGoneForContextRevokesOnlyUIDsThatAreGone(t *testing.T) {
 	home, err := os.MkdirTemp("", "gh")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
@@ -79,9 +80,10 @@ func TestRevokeForWorkspaceIDRevokesOnlyUIDsThatAreGone(t *testing.T) {
 	store, err := OpenDefault()
 	require.NoError(t, err)
 	ctl := &Controller{Store: store}
-	for _, uid := range []string{testUID1, testUID2, testUIDUnknown} {
+	// The stored names are all stale or unrelated: none is matched by name.
+	for i, uid := range []string{testUID1, testUID2, testUIDUnknown} {
 		spec, _ := testSpec(t, uid)
-		spec.WorkspaceID = testWorkspaceIDA
+		spec.WorkspaceID = fmt.Sprintf("%s-%d", testWorkspaceIDA, i)
 		_, err := ctl.Mutate(context.Background(), Mutation{Kind: MutAddGrant, Grant: &spec})
 		require.NoError(t, err)
 	}
@@ -91,10 +93,7 @@ func TestRevokeForWorkspaceIDRevokesOnlyUIDsThatAreGone(t *testing.T) {
 		testUIDUnknown: errors.New("lookup failed"),
 	}
 
-	require.NoError(
-		t,
-		RevokeForWorkspaceID(context.Background(), resolver, testContext, testWorkspaceIDA),
-	)
+	require.NoError(t, RevokeGoneForContext(context.Background(), resolver, testContext))
 
 	p, err := store.Load()
 	require.NoError(t, err)

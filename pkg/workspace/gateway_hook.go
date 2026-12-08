@@ -48,15 +48,16 @@ func recordRemoved(contextName, workspaceID string) bool {
 // Seams for tests; they are the gateway's own revoke hooks.
 var (
 	revokeByUID = gateway.RevokeForWorkspace
-	revokeByID  = func(ctx context.Context, contextName, workspaceID string) error {
-		return gateway.RevokeForWorkspaceID(ctx, UIDResolver{}, contextName, workspaceID)
+	revokeGone  = func(ctx context.Context, contextName string) error {
+		return gateway.RevokeGoneForContext(ctx, UIDResolver{}, contextName)
 	}
 )
 
 // revokeGatewayAccessByUID is the shared revoke step for every delete path,
 // including the forced folder removal that has no workspace client. A record
-// that could not be read leaves no UID, so the grants are matched by context
-// and workspace ID instead. The revoke ignores cancellation of the caller: an
+// that could not be read leaves no UID, and the workspace ID stored in a grant
+// may be stale after a rename, so every grant UID in the context is checked
+// against the records and the ones reported gone are revoked. The revoke ignores cancellation of the caller: an
 // interrupted delete must still reach the worker, and the hook has its own
 // timeout.
 func revokeGatewayAccessByUID(ctx context.Context, contextName, uid, workspaceID string) {
@@ -66,7 +67,7 @@ func revokeGatewayAccessByUID(ctx context.Context, contextName, uid, workspaceID
 	case uid != "":
 		err = revokeByUID(ctx, contextName, uid)
 	case workspaceID != "":
-		err = revokeByID(ctx, contextName, workspaceID)
+		err = revokeGone(ctx, contextName)
 	default:
 		return
 	}
