@@ -10,10 +10,10 @@ import (
 	"sync"
 
 	"al.essio.dev/pkg/shellescape"
+	"github.com/devsy-org/devsy/internal/gateway"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/gateway"
 	"github.com/devsy-org/devsy/pkg/provider"
 	devssh "github.com/devsy-org/devsy/pkg/ssh"
 	"github.com/devsy-org/devsy/pkg/transport"

@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/gateway"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/gateway"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"

@@ -6,8 +6,8 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/devsy-org/devsy/internal/gateway"
 	"github.com/devsy-org/devsy/pkg/client"
-	"github.com/devsy-org/devsy/pkg/gateway"
 	"github.com/devsy-org/devsy/pkg/log"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
 )

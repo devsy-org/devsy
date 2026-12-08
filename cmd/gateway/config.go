@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/gateway"
+	"github.com/devsy-org/devsy/internal/gateway"
 	"github.com/spf13/cobra"
 )
 
