@@ -272,34 +272,27 @@ func (s *PolicySuite) TestRevokeWorkspaceAndContext() {
 
 const testWorkspaceIDA = "ws-a"
 
-func (s *PolicySuite) TestRevokeWorkspaceIDMatchesGrantsOfThatWorkspaceOnly() {
+func (s *PolicySuite) TestUIDsNamedMatchesGrantsOfThatWorkspaceOnly() {
 	p := mustPolicy(s.T())
 	named, _ := testSpec(s.T(), "a")
 	named.WorkspaceID = testWorkspaceIDA
+	again, _ := testSpec(s.T(), "a")
+	again.WorkspaceID = testWorkspaceIDA
+	again.Label = "second"
 	otherWS, _ := testSpec(s.T(), "b")
 	otherWS.WorkspaceID = "ws-b"
 	otherCtx, _ := testSpec(s.T(), "c")
 	otherCtx.Context = testOtherCtx
 	otherCtx.WorkspaceID = testWorkspaceIDA
-	for _, spec := range []GrantSpec{named, otherWS, otherCtx} {
+	for _, spec := range []GrantSpec{named, again, otherWS, otherCtx} {
 		_, err := p.AddGrant(spec, testNow)
 		s.Require().NoError(err)
 	}
 
-	m := Mutation{Kind: MutRevokeID, Context: testContext, WorkspaceID: testWorkspaceIDA}
-	res, changed, err := m.Apply(p, testNow)
-
-	s.Require().NoError(err)
-	s.True(changed)
-	s.Equal(1, res.Revoked)
-	_, ok := p.FindWorkspace(testContext, "a")
-	s.False(ok, "the access record goes with the grants")
-	_, ok = p.FindWorkspace(testContext, "b")
-	s.True(ok)
-	_, ok = p.FindWorkspace(testOtherCtx, "c")
-	s.True(ok, "the same ID in another context is a different workspace")
-	_, _, err = Mutation{Kind: MutRevokeID, Context: testContext}.Apply(p, testNow)
-	s.Require().Error(err, "an empty workspace id must not match everything")
+	s.Equal([]string{"a"}, p.UIDsNamed(testContext, testWorkspaceIDA))
+	s.Equal([]string{"c"}, p.UIDsNamed(testOtherCtx, testWorkspaceIDA))
+	s.Empty(p.UIDsNamed(testContext, "ws-none"))
+	s.Empty(p.UIDsNamed(testContext, ""), "an empty workspace id must not match everything")
 }
 
 func (s *PolicySuite) TestGrantCapPrunesOnlyRevoked() {

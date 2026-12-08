@@ -19,7 +19,6 @@ const (
 	MutRevokeGrant     MutationKind = "revoke-grant"
 	MutRevokeWorkspace MutationKind = "revoke-workspace"
 	MutRevokeContext   MutationKind = "revoke-context"
-	MutRevokeID        MutationKind = "revoke-workspace-id"
 	MutSetDisplayID    MutationKind = "set-display-id"
 )
 
@@ -52,7 +51,6 @@ var mutations = map[MutationKind]mutationFunc{
 	MutRevokeGrant:     applyRevokeGrant,
 	MutRevokeWorkspace: applyRevokeWorkspace,
 	MutRevokeContext:   applyRevokeContext,
-	MutRevokeID:        applyRevokeWorkspaceID,
 	MutSetDisplayID:    applySetDisplayID,
 }
 
@@ -118,19 +116,6 @@ func applyRevokeWorkspace(m Mutation, p *Policy, _ time.Time) (MutationResult, b
 	}
 	before := p.Gateway.Generation
 	n := p.RevokeWorkspace(m.Context, m.WorkspaceUID)
-
-	return MutationResult{Revoked: n}, p.Gateway.Generation != before, nil
-}
-
-func applyRevokeWorkspaceID(m Mutation, p *Policy, _ time.Time) (MutationResult, bool, error) {
-	if err := validateContextName(m.Context); err != nil {
-		return MutationResult{}, false, err
-	}
-	if m.WorkspaceID == "" {
-		return MutationResult{}, false, errors.New("workspace id is required")
-	}
-	before := p.Gateway.Generation
-	n := p.RevokeWorkspaceID(m.Context, m.WorkspaceID)
 
 	return MutationResult{Revoked: n}, p.Gateway.Generation != before, nil
 }

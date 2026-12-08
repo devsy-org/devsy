@@ -131,14 +131,17 @@ func TestDeleteImportedWorkspaceRevokesGatewayGrants(t *testing.T) {
 	require.True(t, g.Revoked, "the imported-workspace path must revoke by UID")
 }
 
-func addTestGrant(t *testing.T, contextName, uid, workspaceID string) (*gateway.Store, string) {
+func addTestGrant(t *testing.T, uid, workspaceID string) (*gateway.Store, string) {
 	t.Helper()
 	store, err := gateway.OpenDefault()
 	require.NoError(t, err)
 	spec := gateway.GrantSpec{
-		Label: gatewayTestLabel, Context: contextName, WorkspaceUID: uid, WorkspaceID: workspaceID,
-		Identity:  gateway.Identity{User: gatewayTestUser, UID: 1000, GID: 1000},
-		PublicKey: testGatewayKey(t),
+		Label:        gatewayTestLabel,
+		Context:      testDefaultContext,
+		WorkspaceUID: uid,
+		WorkspaceID:  workspaceID,
+		Identity:     gateway.Identity{User: gatewayTestUser, UID: 1000, GID: 1000},
+		PublicKey:    testGatewayKey(t),
 	}
 	out, err := (&gateway.Controller{Store: store}).Mutate(context.Background(), gateway.Mutation{
 		Kind: gateway.MutAddGrant, Grant: &spec,
@@ -165,7 +168,7 @@ func TestForceDeleteFolderRevokesByIDWhenRecordIsUnreadable(t *testing.T) {
 		t,
 		&providerpkg.Workspace{ID: brokenWorkspaceID, UID: uid, Context: testDefaultContext},
 	)
-	store, grantID := addTestGrant(t, testDefaultContext, uid, brokenWorkspaceID)
+	store, grantID := addTestGrant(t, uid, brokenWorkspaceID)
 	dir, err := providerpkg.GetWorkspaceDir(testDefaultContext, brokenWorkspaceID)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(
@@ -185,13 +188,48 @@ func TestForceDeleteFolderRevokesByIDWhenRecordIsUnreadable(t *testing.T) {
 	requireGrantRevoked(t, store, grantID, true)
 }
 
+// The ID cached in a grant goes stale when the workspace is renamed while the
+// gateway is stopped. Workspace A was renamed to B, then a new workspace named
+// A with an unreadable record is force-deleted. B's grants must survive.
+func TestForceDeleteFolderKeepsGrantsOfRenamedWorkspace(t *testing.T) {
+	isolateByUIDHome(t)
+	const (
+		renamedUID = "uid-renamed"
+		newUID     = "uid-new"
+		oldName    = "name-a"
+		newName    = "name-b"
+	)
+	saveWorkspace(t, &providerpkg.Workspace{
+		ID: newName, UID: renamedUID, Context: testDefaultContext,
+	})
+	store, grantID := addTestGrant(t, renamedUID, oldName)
+	saveWorkspace(t, &providerpkg.Workspace{ID: oldName, UID: newUID, Context: testDefaultContext})
+	dir, err := providerpkg.GetWorkspaceDir(testDefaultContext, oldName)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(
+		filepath.Join(dir, providerpkg.WorkspaceConfigFile), []byte("{not json"), 0o600,
+	))
+
+	_, err = forceDeleteFolder(
+		context.Background(),
+		DeleteOptions{
+			DevsyConfig: &config.Config{DefaultContext: testDefaultContext},
+			quiescer:    testQuiescer(func(context.Context, string) error { return nil }),
+		},
+		oldName,
+	)
+
+	require.NoError(t, err)
+	requireGrantRevoked(t, store, grantID, false)
+}
+
 // The workspace record is removed before the content. A content failure must
 // still revoke, and the failure must reach the caller.
 func TestForceDeleteFolderRevokesWhenContentCleanupFails(t *testing.T) {
 	isolateByUIDHome(t)
 	const uid = "uid-content"
 	saveWorkspace(t, &providerpkg.Workspace{ID: "stuck", UID: uid, Context: testDefaultContext})
-	store, grantID := addTestGrant(t, testDefaultContext, uid, "stuck")
+	store, grantID := addTestGrant(t, uid, "stuck")
 	cleanupErr := errors.New("content cleanup failed")
 	original := deleteWorkspaceFolder
 	t.Cleanup(func() { deleteWorkspaceFolder = original })
@@ -251,7 +289,7 @@ func TestDeleteRevokesWhenRecordWasRemovedBeforeFailure(t *testing.T) {
 				ID: partialWorkspaceID, UID: uid, Context: testDefaultContext,
 			}
 			saveWorkspace(t, ws)
-			store, grantID := addTestGrant(t, testDefaultContext, uid, partialWorkspaceID)
+			store, grantID := addTestGrant(t, uid, partialWorkspaceID)
 			fake := &failingDeleteClient{
 				preResolvedDeleteClient: &preResolvedDeleteClient{
 					workspaceID: partialWorkspaceID, config: ws,

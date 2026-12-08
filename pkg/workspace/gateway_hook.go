@@ -48,7 +48,9 @@ func recordRemoved(contextName, workspaceID string) bool {
 // Seams for tests; they are the gateway's own revoke hooks.
 var (
 	revokeByUID = gateway.RevokeForWorkspace
-	revokeByID  = gateway.RevokeForWorkspaceID
+	revokeByID  = func(ctx context.Context, contextName, workspaceID string) error {
+		return gateway.RevokeForWorkspaceID(ctx, UIDResolver{}, contextName, workspaceID)
+	}
 )
 
 // revokeGatewayAccessByUID is the shared revoke step for every delete path,

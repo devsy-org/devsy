@@ -9,6 +9,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/gateway"
 	"github.com/devsy-org/devsy/internal/gateway/connector"
+	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 )
 
@@ -40,7 +41,7 @@ func (c *serveCmd) run(parent context.Context) error {
 	worker, err := gateway.NewWorker(gateway.WorkerOptions{
 		Store:    store,
 		Backend:  connector.New(),
-		Resolver: connector.WorkspaceResolver{},
+		Resolver: workspace.UIDResolver{},
 	})
 	if err != nil {
 		return err

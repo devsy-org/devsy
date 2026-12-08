@@ -18,7 +18,6 @@ import (
 	devssh "github.com/devsy-org/devsy/pkg/ssh"
 	"github.com/devsy-org/devsy/pkg/transport"
 	"github.com/devsy-org/devsy/pkg/tunnel"
-	"github.com/devsy-org/devsy/pkg/workspace"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -230,24 +229,4 @@ func DefaultUser(contextName, workspaceID string) string {
 	}
 
 	return ""
-}
-
-// WorkspaceResolver reports workspaces by UID for the worker's reconcile
-// loop. It reads local records only.
-type WorkspaceResolver struct{}
-
-// Lookup implements gateway.Resolver.
-func (WorkspaceResolver) Lookup(
-	_ context.Context,
-	contextName, uid string,
-) (gateway.WorkspaceInfo, error) {
-	ws, err := workspace.FindByUID(contextName, uid)
-	if errors.Is(err, workspace.ErrUIDNotFound) || errors.Is(err, workspace.ErrPlatformManaged) {
-		return gateway.WorkspaceInfo{}, gateway.ErrWorkspaceGone
-	}
-	if err != nil {
-		return gateway.WorkspaceInfo{}, err
-	}
-
-	return gateway.WorkspaceInfo{ID: ws.ID}, nil
 }

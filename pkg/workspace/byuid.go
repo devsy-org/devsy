@@ -1,11 +1,13 @@
 package workspace
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/gateway"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
@@ -118,4 +120,26 @@ func LoadClientByUID(devsyConfig *config.Config, uid string) (client.BaseWorkspa
 	return getWorkspaceClient(
 		devsyConfig, resolved.provider, resolved.workspace, resolved.machine,
 	)
+}
+
+// UIDResolver reports local workspace records by UID for the gateway. It reads
+// local records only.
+type UIDResolver struct{}
+
+// Lookup implements gateway.Resolver. Only a complete scan that finds no
+// record, or a platform-managed one, counts as gone; any other failure is
+// returned so a caller never treats an unreadable record as a deleted one.
+func (UIDResolver) Lookup(
+	_ context.Context,
+	contextName, uid string,
+) (gateway.WorkspaceInfo, error) {
+	ws, err := FindByUID(contextName, uid)
+	if errors.Is(err, ErrUIDNotFound) || errors.Is(err, ErrPlatformManaged) {
+		return gateway.WorkspaceInfo{}, gateway.ErrWorkspaceGone
+	}
+	if err != nil {
+		return gateway.WorkspaceInfo{}, err
+	}
+
+	return gateway.WorkspaceInfo{ID: ws.ID}, nil
 }

@@ -229,19 +229,21 @@ func (p *Policy) RevokeWorkspace(contextName, uid string) int {
 	})
 }
 
-// RevokeWorkspaceID revokes every grant of the workspaces that a grant in the
-// context names by ID. It serves callers that lost the UID with the record.
-func (p *Policy) RevokeWorkspaceID(contextName, id string) int {
-	uids := map[string]bool{}
+// UIDsNamed lists the UIDs of the workspaces that a grant in the context
+// names by ID, in order of first grant. The name is a cache that goes stale
+// when a workspace is renamed while the gateway is stopped, so a caller must
+// confirm each UID against the workspace records before it revokes one.
+func (p *Policy) UIDsNamed(contextName, id string) []string {
+	var uids []string
+	seen := map[string]bool{}
 	for _, g := range p.Grants {
-		if g.Context == contextName && g.WorkspaceID == id {
-			uids[g.WorkspaceUID] = true
+		if g.Context == contextName && g.WorkspaceID == id && !seen[g.WorkspaceUID] {
+			seen[g.WorkspaceUID] = true
+			uids = append(uids, g.WorkspaceUID)
 		}
 	}
 
-	return p.revokeWhere(func(g Grant) bool {
-		return g.Context == contextName && uids[g.WorkspaceUID]
-	})
+	return uids
 }
 
 // RevokeContext revokes every grant of a context.
