@@ -523,6 +523,60 @@ describe("ExposeRemotely", () => {
     ).toBeNull()
   })
 
+  describe("switch after moving to another workspace mid-request", () => {
+    const other = { workspaceId: "web", context: "work", uid: "u9" }
+
+    async function startOnThenMove(): Promise<{
+      resolve: (v: unknown) => void
+      reject: (e: Error) => void
+    }> {
+      const grants = [
+        grant(),
+        grant({ id: "g-b", context: "work", workspaceUid: "u9" }),
+      ]
+      load({ grants })
+      let pending = { resolve: (_v: unknown) => {}, reject: (_e: Error) => {} }
+      gw.gatewaySetWorkspaceAccess.mockImplementation(
+        () =>
+          new Promise((resolve, reject) => {
+            pending = { resolve, reject }
+          }),
+      )
+      const view = render(ExposeRemotely, { props })
+      await loaded()
+      await fireEvent.click(toggle())
+      await waitFor(() =>
+        expect(gw.gatewaySetWorkspaceAccess).toHaveBeenCalledTimes(1),
+      )
+      await view.rerender(other)
+      await loaded()
+      await tick()
+      return {
+        resolve: (v) => pending.resolve(v),
+        reject: (e) => pending.reject(e),
+      }
+    }
+
+    it("shows the new workspace off when the old On request fails", async () => {
+      const req = await startOnThenMove()
+      req.reject(new Error("boom"))
+      await tick()
+      await tick()
+      expect(toggle().getAttribute("aria-checked")).toBe("false")
+    })
+
+    it("shows the new workspace off when the old On request succeeds late", async () => {
+      const req = await startOnThenMove()
+      req.resolve({ context: "default", workspaceUid: "u1", enabled: true })
+      await tick()
+      await tick()
+      expect(toggle().getAttribute("aria-checked")).toBe("false")
+      expect(
+        screen.queryByText(/Remote access to this workspace is on/),
+      ).toBeNull()
+    })
+  })
+
   it("drops a stale result after the workspace or context changes", async () => {
     let resolveStale: (v: unknown) => void = () => {}
     const stale = new Promise((resolve) => {

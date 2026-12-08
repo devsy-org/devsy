@@ -88,6 +88,9 @@ $effect(() => {
     snapshot = null
     readError = ""
     accessNotice = ""
+    // A click on the previous workspace left the bound switch checked, and it
+    // does not follow a snapshot that stays "off".
+    switchOn = false
   })
   const reader = createGatewayPoller<Snapshot>({
     fetch: async (signal) => {
@@ -159,7 +162,7 @@ async function setAccess(enabled: boolean) {
     toasts.error(
       `Failed to turn remote access ${enabled ? "on" : "off"}: ${extractErrorMessage(err)}`,
     )
-    if (key === mine) switchOn = accessOn
+    switchOn = accessOn
   } finally {
     toggling = false
   }
