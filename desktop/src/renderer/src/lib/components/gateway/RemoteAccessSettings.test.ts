@@ -152,6 +152,29 @@ describe("RemoteAccessSettings", () => {
     )
   })
 
+  it("keeps an edit typed while a save is running", async () => {
+    let finish: (v: unknown) => void = () => {}
+    gw.gatewayConfigure.mockImplementation(
+      () => new Promise((resolve) => (finish = resolve)),
+    )
+    render(RemoteAccessSettings)
+    await screen.findByTestId("gateway-worker-state")
+    await typeInto("Advertised host", "first.example.net")
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(gw.gatewayConfigure).toHaveBeenCalled())
+    await typeInto("Advertised host", "second.example.net")
+    finish({
+      ...(status("disabled").gateway as object),
+      advertisedHost: "first.example.net",
+    })
+    await waitFor(() =>
+      expect(gw.gatewayStatus.mock.calls.length).toBeGreaterThan(0),
+    )
+    await waitFor(() =>
+      expect(field("Advertised host").value).toBe("second.example.net"),
+    )
+  })
+
   it("keeps pending values and shows the error when Save fails", async () => {
     gw.gatewayConfigure.mockRejectedValue(
       gatewayError("listen tcp 10.0.0.5:22023: bind: address already in use"),

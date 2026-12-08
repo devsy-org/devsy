@@ -61,12 +61,14 @@ func (h *gwHarness) userSentinel(ctx context.Context) {
 	framework.ExpectNoError(err)
 	dir := ginkgo.GinkgoT().TempDir()
 	stolen := filepath.Join(dir, "stolen")
+	probe := filepath.Join(dir, "probe")
+	framework.ExpectNoError(os.WriteFile(probe, []byte("probe"), 0o600))
 
 	noSudo := client.run(ctx, g.ID, "command -v sudo")
 	execRead := client.run(ctx, g.ID, "cat "+gwSentinel)
 	listRoot := client.run(ctx, g.ID, "ls /root")
 	sftpRead := client.sftp(ctx, g.ID, "get "+gwSentinel+" "+stolen+"\n")
-	sftpWrite := client.sftp(ctx, g.ID, "put "+filepath.Join(dir, "none")+" /srv/evil\n")
+	sftpWrite := client.sftp(ctx, g.ID, "put "+probe+" /srv/evil\n")
 
 	gomega.Expect(noSudo.err).To(gomega.HaveOccurred(), "the fixture has no sudo for the guest")
 	gomega.Expect(execRead.err).To(gomega.HaveOccurred())
@@ -78,6 +80,10 @@ func (h *gwHarness) userSentinel(ctx context.Context) {
 	_, statErr := os.Stat(stolen)
 	gomega.Expect(os.IsNotExist(statErr)).To(gomega.BeTrue(), "no sentinel bytes reach the client")
 	gomega.Expect(sftpWrite.err).To(gomega.HaveOccurred())
+	gomega.Expect(sftpWrite.stderr+sftpWrite.stdout).
+		To(gomega.ContainSubstring("Permission denied"), "the refusal comes from the container")
+	_, err = h.wsA.dockerExec(ctx, "root", "test ! -e /srv/evil")
+	framework.ExpectNoError(err, "the guest must not create a file in a root-owned directory")
 	h.userGuestTransfers(ctx, client, g.ID, dir)
 }
 

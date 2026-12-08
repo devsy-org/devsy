@@ -86,9 +86,19 @@ export function validateListenAddress(value: string): string | null {
   return null
 }
 
+function isBareIPv6(host: string): boolean {
+  if (!host.includes(":") || /[\s/[\]]/.test(host)) return false
+  try {
+    return new URL(`http://[${host}]/`).hostname !== ""
+  } catch {
+    return false
+  }
+}
+
 export function validateAdvertisedHost(value: string): string | null {
   const host = value.trim()
-  if (/\s|\/|:\d+$/.test(host)) {
+  // A bare IPv6 address ends in digits that look like a port.
+  if (!isBareIPv6(host) && /\s|\/|:\d+$/.test(host)) {
     return "Use a host name or IP address without a port or path."
   }
   if (["0.0.0.0", "::", "[::]"].includes(host)) {

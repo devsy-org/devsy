@@ -51,6 +51,10 @@ describe("validateAdvertisedHost", () => {
     expect(validateAdvertisedHost("devbox.example.net")).toBeNull()
     expect(validateAdvertisedHost("203.0.113.5")).toBeNull()
   })
+  it.each(["2001:db8::1", "fe80::1234", "2001:db8:0:0:0:0:0:5"])(
+    "accepts the bare IPv6 address %s",
+    (value) => expect(validateAdvertisedHost(value)).toBeNull(),
+  )
   it.each(["0.0.0.0", "::", "[::]", "host:22", "a b", "host/path"])(
     "rejects %s",
     (value) => expect(validateAdvertisedHost(value)).not.toBeNull(),

@@ -111,8 +111,14 @@ async function save() {
       hostKeyFingerprint: status?.hostKeyFingerprint,
       gateway,
     }
-    listenEdited = false
-    advertiseEdited = false
+    // Keep an edit typed while the request ran: only clear what was submitted.
+    if (request.listen !== undefined && listenInput.trim() === request.listen)
+      listenEdited = false
+    if (
+      request.advertiseHost !== undefined &&
+      advertiseInput.trim() === request.advertiseHost
+    )
+      advertiseEdited = false
     toasts.success("Remote access settings saved")
     poller.refresh()
   } catch (err) {

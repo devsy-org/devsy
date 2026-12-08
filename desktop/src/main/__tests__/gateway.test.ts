@@ -573,6 +573,31 @@ describe("gateway adapter grant", () => {
       })
     })
 
+    it("keeps a token usable after a failed grant and drops it once a grant succeeds", async () => {
+      const keyFile = join(root, "retry.pub")
+      await writeFile(keyFile, `${KEY}\n`)
+      let grants = 0
+      const { service } = setup(
+        router(() => {
+          grants += 1
+          if (grants === 1) throw new Error("the container user does not exist")
+          return GRANT
+        }),
+      )
+      const pick = service.registerPick(keyFile)
+      const request = grantRequest({ kind: "file", pickToken: pick.pickToken })
+
+      expect(await service.grant(request)).toMatchObject({
+        ok: false,
+        grantSpecific: true,
+      })
+      expect(await service.grant(request)).toMatchObject({ ok: true })
+      expect(await service.grant(request)).toMatchObject({
+        ok: false,
+        code: "invalid-request",
+      })
+    })
+
     it("expires tokens", async () => {
       const keyFile = join(root, "k.pub")
       await writeFile(keyFile, KEY)

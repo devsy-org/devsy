@@ -395,13 +395,14 @@ export function createGatewayService(deps: GatewayServiceDeps): GatewayService {
       if (entry.expires <= now()) picks.delete(token)
   }
 
-  const takePick = (token: unknown): string => {
+  // A token outlives a failed grant so the user can fix the form and retry. It
+  // is dropped when a grant succeeds, or when it expires.
+  const lookupPick = (token: unknown): { token: string; path: string } => {
     const value = text(token, "pickToken", { max: 128 })
     prunePicks()
     const entry = picks.get(value)
     if (!entry) throw invalid("The chosen key file expired. Choose it again.")
-    picks.delete(value)
-    return entry.path
+    return { token: value, path: entry.path }
   }
 
   const contextForRead = (): string => {
@@ -482,10 +483,15 @@ export function createGatewayService(deps: GatewayServiceDeps): GatewayService {
       throw invalid("The workspace changed. Reload and try again.")
   }
 
-  async function keyLine(key: unknown): Promise<string> {
+  async function keyLine(
+    key: unknown,
+  ): Promise<{ line: string; pickToken?: string }> {
     const k = requestObject(key)
-    if (k.kind === "text") return validatePublicKeyText(k.text)
-    if (k.kind === "file") return readKeyFile(takePick(k.pickToken))
+    if (k.kind === "text") return { line: validatePublicKeyText(k.text) }
+    if (k.kind === "file") {
+      const pick = lookupPick(k.pickToken)
+      return { line: await readKeyFile(pick.path), pickToken: pick.token }
+    }
     throw invalid("Choose a public key source.")
   }
 
@@ -560,9 +566,9 @@ export function createGatewayService(deps: GatewayServiceDeps): GatewayService {
         const ref = workspaceRef(r)
         const label = text(r.label, "label", { max: MAX_LABEL, spaces: true })
         const user = optionalText(r.user, "user", { max: MAX_USER })
-        const line = await keyLine(r.key)
+        const { line, pickToken } = await keyLine(r.key)
         await verifyWorkspace(ref)
-        return withKeyFile(line, async (path, dir) =>
+        const granted = await withKeyFile(line, async (path, dir) =>
           parseGrant(
             await exec(
               gw(["grant", ref.workspaceId], ref.context, [
@@ -575,6 +581,8 @@ export function createGatewayService(deps: GatewayServiceDeps): GatewayService {
             ),
           ),
         )
+        if (pickToken) picks.delete(pickToken)
+        return granted
       }),
 
     setWorkspaceAccess: (req) =>
