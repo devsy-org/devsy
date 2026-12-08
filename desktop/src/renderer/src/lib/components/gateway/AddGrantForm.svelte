@@ -73,6 +73,7 @@ async function submit() {
       key,
       user: user.trim() === "" ? undefined : user.trim(),
     })
+    // The fields are disabled while submitting, so nothing typed is lost here.
     // The key text is not kept once the CLI has it.
     keyText = ""
     picked = null
@@ -106,7 +107,7 @@ async function submit() {
 
   <div class="space-y-1.5">
     <Label for="gateway-grant-label">Key name</Label>
-    <Input id="gateway-grant-label" bind:value={label} placeholder="workstation" autocomplete="off" />
+    <Input id="gateway-grant-label" bind:value={label} placeholder="workstation" autocomplete="off" disabled={submitting} />
   </div>
 
   <div class="space-y-1.5">
@@ -114,7 +115,7 @@ async function submit() {
     {#if picked}
       <div class="flex flex-wrap items-center gap-2 text-sm">
         <span>File: <code class="font-mono">{picked.fileName}</code></span>
-        <Button type="button" variant="ghost" size="sm" onclick={() => (picked = null)}>Clear file</Button>
+        <Button type="button" variant="ghost" size="sm" onclick={() => (picked = null)} disabled={submitting}>Clear file</Button>
       </div>
     {:else}
       <Textarea
@@ -126,8 +127,9 @@ async function submit() {
         placeholder="ssh-ed25519 AAAA... name"
         aria-invalid={privateKeyPasted ? "true" : undefined}
         class="font-mono text-xs"
+        disabled={submitting}
       />
-      <Button type="button" variant="outline" size="sm" onclick={pickFile} disabled={picking}>
+      <Button type="button" variant="outline" size="sm" onclick={pickFile} disabled={picking || submitting}>
         {picking ? "Choosing..." : "Choose key file"}
       </Button>
     {/if}
@@ -145,6 +147,7 @@ async function submit() {
       autocomplete="off"
       aria-invalid={userError ? "true" : undefined}
       aria-describedby="gateway-grant-user-hint"
+      disabled={submitting}
     />
     <p id="gateway-grant-user-hint" class="text-xs text-muted-foreground">
       An existing non-root user in the container. root and 0 are not allowed.

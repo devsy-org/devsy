@@ -67,12 +67,43 @@ export function splitHostPort(
   return { host: value.slice(0, at), port: value.slice(at + 1) }
 }
 
+/** Canonical form of a bare IPv6 address (no brackets), or null if invalid. */
+function canonicalIPv6(host: string): string | null {
+  if (!host.includes(":") || /[\s/[\]%]/.test(host)) return null
+  try {
+    return new URL(`http://[${host}]/`).hostname.slice(1, -1)
+  } catch {
+    return null
+  }
+}
+
+// Matches the CLI, which compares the parsed address. IPv4-mapped forms are
+// normalized to hex, so ::ffff:127.0.0.1 arrives as ::ffff:7f00:1.
 export function isLoopbackAddress(address: string | undefined): boolean {
   if (!address) return false
   const parts = splitHostPort(address)
   if (!parts) return false
   const host = parts.host.toLowerCase()
-  return host === "localhost" || host === "::1" || /^127\./.test(host)
+  if (host === "localhost" || /^127\./.test(host)) return true
+  const v6 = canonicalIPv6(host)
+  return (
+    v6 !== null &&
+    (v6 === "::1" || /^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(v6))
+  )
+}
+
+/** True for 0.0.0.0 and every spelling of the IPv6 unspecified address. */
+export function isUnspecifiedHost(host: string): boolean {
+  const value = host.replace(/^\[|\]$/g, "")
+  return value === "0.0.0.0" || canonicalIPv6(value) === "::"
+}
+
+const IPV4 =
+  /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/
+
+/** An IPv4 or bare IPv6 literal. A host name is not one. */
+export function isIpLiteral(host: string): boolean {
+  return IPV4.test(host) || canonicalIPv6(host) !== null
 }
 
 /** The CLI stays authoritative; this only catches the rules the form can show. */

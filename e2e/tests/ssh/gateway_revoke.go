@@ -63,7 +63,7 @@ func (h *gwHarness) revokeOneGrant(ctx context.Context) {
 		Should(gomega.BeTrue(), "the revoked terminal must close")
 	gomega.Eventually(forwardA.exited).WithTimeout(gwShortWait).WithPolling(gwPollEvery).
 		Should(gomega.BeTrue(), "the revoked forward must close")
-	gomega.Expect(h.sessionsOf(ctx, gA.ID)).To(gomega.BeEmpty())
+	h.expectSessions(ctx, gA.ID, 0)
 	_, err = readForward(local)
 	gomega.Expect(err).To(gomega.HaveOccurred(), "the forwarded port is gone")
 
@@ -85,13 +85,14 @@ func (h *gwHarness) revokeWhileStarting(ctx context.Context) {
 	gomega.Expect(h.wsL.state(ctx)).To(gomega.Equal("exited"))
 
 	client := h.client(key).spawn(ctx, g.ID, nil)
-	gomega.Eventually(func() []string {
+	gomega.Eventually(func() ([]string, error) {
+		conns, err := h.sessions(ctx, g.ID)
 		var phases []string
-		for _, c := range h.sessionsOf(ctx, g.ID) {
+		for _, c := range conns {
 			phases = append(phases, c.Phase)
 		}
 
-		return phases
+		return phases, err
 	}).WithTimeout(gwShortWait).WithPolling(100*time.Millisecond).
 		Should(gomega.ContainElement("connecting"),
 			"the connection is registered while the workspace starts")
@@ -101,7 +102,7 @@ func (h *gwHarness) revokeWhileStarting(ctx context.Context) {
 		Should(gomega.BeTrue())
 	gomega.Expect(client.exitCode()).NotTo(gomega.BeZero())
 	gomega.Expect(client.out.String()).To(gomega.BeEmpty(), "no channel ever opened")
-	gomega.Expect(h.sessionsOf(ctx, g.ID)).To(gomega.BeEmpty())
+	h.expectSessions(ctx, g.ID, 0)
 	again := h.client(key).run(ctx, g.ID, "true")
 	gomega.Expect(again.err).To(gomega.HaveOccurred())
 }

@@ -263,6 +263,42 @@ describe("ExposeRemotely", () => {
       )
     })
 
+    it("locks the fields while a grant is pending so edits are not lost", async () => {
+      let finish: (g: ReturnType<typeof grant>) => void = () => {}
+      gw.gatewayGrant.mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+      )
+      await open()
+      await fireEvent.input(screen.getByLabelText("Key name"), {
+        target: { value: "laptop" },
+      })
+      await fireEvent.input(screen.getByLabelText("Public key"), {
+        target: { value: "ssh-ed25519 AAAAC3 laptop" },
+      })
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Add key access" }),
+      )
+      await waitFor(() =>
+        expect(
+          (screen.getByLabelText("Key name") as HTMLInputElement).disabled,
+        ).toBe(true),
+      )
+      expect(
+        (screen.getByLabelText("Public key") as HTMLTextAreaElement).disabled,
+      ).toBe(true)
+      expect(
+        (screen.getByLabelText("Container user") as HTMLInputElement).disabled,
+      ).toBe(true)
+      finish(grant({ label: "laptop" }))
+      await waitFor(() =>
+        expect(
+          (screen.getByLabelText("Key name") as HTMLInputElement).disabled,
+        ).toBe(false),
+      )
+    })
+
     it.each(["root", "ROOT", "0"])(
       "refuses the container user %s",
       async (user) => {

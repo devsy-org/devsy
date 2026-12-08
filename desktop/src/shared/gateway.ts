@@ -4,6 +4,10 @@
  * Nothing here carries a private key or a control socket path.
  */
 
+/** One SSH public key line. The adapter and the browser mock share it. */
+export const PUBLIC_KEY_LINE =
+  /^[a-z][a-z0-9@.-]* [A-Za-z0-9+/]{20,}={0,3}( [^\r\n]*)?$/u
+
 /** What the worker reports. "disabled" is derived: saved choice off, no worker. */
 export type GatewayWorkerState =
   | "disabled"

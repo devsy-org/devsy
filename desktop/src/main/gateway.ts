@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto"
+import { constants } from "node:fs"
 import { mkdtemp, open, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
@@ -20,6 +21,7 @@ import type {
   GatewayWorkspaceAccess,
   GatewayWorkspaceRef,
 } from "../shared/gateway.js"
+import { PUBLIC_KEY_LINE } from "../shared/gateway.js"
 
 /** The slice of CliRunner this adapter needs. */
 export interface GatewayCli {
@@ -169,9 +171,6 @@ function workspaceRef(req: Record<string, unknown>): GatewayWorkspaceRef {
   }
 }
 
-const PUBLIC_KEY_LINE =
-  /^[a-z][a-z0-9@.-]* [A-Za-z0-9+/]{20,}={0,3}( [^\r\n]*)?$/u
-
 /**
  * Accepts one public key line. Messages never echo the input, so a pasted
  * private key does not end up in a reply or a log.
@@ -195,7 +194,12 @@ export function validatePublicKeyText(input: unknown): string {
 async function readKeyFile(path: string): Promise<string> {
   let data: Buffer
   try {
-    const handle = await open(path, "r")
+    // O_NONBLOCK so a FIFO with no writer fails the isFile check instead of
+    // blocking the open. It does not change reads of a regular file.
+    const handle = await open(
+      path,
+      constants.O_RDONLY | (constants.O_NONBLOCK ?? 0),
+    )
     try {
       if (!(await handle.stat()).isFile()) throw new Error("not a file")
       const buf = Buffer.alloc(MAX_PUBLIC_KEY_BYTES + 1)

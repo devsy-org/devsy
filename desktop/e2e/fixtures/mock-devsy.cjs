@@ -8,6 +8,7 @@
 const fs = require("node:fs")
 const path = require("node:path")
 const os = require("node:os")
+const net = require("node:net")
 const { createHash, randomUUID } = require("node:crypto")
 const { mergeTasks, withFileLock } = require("./mock-task-state.cjs")
 
@@ -742,10 +743,14 @@ const featureHandlers = {
 //   worker               what the running worker reports, or null when none runs
 //   persistedBindFailed  bind failure recorded by a worker that has exited
 //   bindFailure          start fails to bind with this text
+//   hostKey              the host key exists (set by a start or a config call;
+//                        a file that seeds a listening worker gets it too)
 //   users                container accounts that exist
 //   failNext             [{ command, message }] one-shot CLI failures
-//   delayNext            [{ command, ms }] one-shot delays before the command runs
-// DEVSY_MOCK_GATEWAY_LOG, when set, gets one JSON line per gateway call.
+//   delayNext            [{ command, ms }] one-shot late answers: the command
+//                        reads state now and replies after the delay
+// DEVSY_MOCK_GATEWAY_LOG, when set, gets one JSON line per gateway call. A
+// delayed call adds two lines with an "event" field, "captured" and "released".
 const GATEWAY_STATE_PATH = process.env.DEVSY_MOCK_GATEWAY_STATE || ""
 const GATEWAY_LOG_PATH = process.env.DEVSY_MOCK_GATEWAY_LOG || ""
 const GATEWAY_HOST_KEY_LINE =
@@ -771,6 +776,7 @@ function gatewayDefaults() {
     worker: null,
     persistedBindFailed: "",
     bindFailure: "",
+    hostKey: false,
     users: ["vscode", "dev"],
     workspaces: [],
     grants: [],
@@ -786,7 +792,12 @@ function gatewayLoad() {
   if (!GATEWAY_STATE_PATH) return fresh
   try {
     const saved = JSON.parse(fs.readFileSync(GATEWAY_STATE_PATH, "utf8"))
-    return { ...fresh, ...saved, gateway: { ...fresh.gateway, ...saved.gateway } }
+    return {
+      ...fresh,
+      ...saved,
+      gateway: { ...fresh.gateway, ...saved.gateway },
+      hostKey: saved.hostKey ?? saved.worker?.state === "listening",
+    }
   } catch {
     return fresh
   }
@@ -843,8 +854,23 @@ function gatewayParse(args) {
   return { positional, flags }
 }
 
+// The address value, not its spelling: [0:0:0:0:0:0:0:1] and [::1] match. An
+// IPv4-mapped IPv6 address comes back in its hex form (::ffff:7f00:1).
+function gatewayCanonicalHost(host) {
+  const bare = host.replace(/^\[|\]$/g, "")
+  if (net.isIPv4(bare)) return bare
+  if (!net.isIPv6(bare) || bare.includes("%")) return null
+  return new URL(`http://[${bare}]/`).hostname.slice(1, -1)
+}
+
 function gatewayIsLoopback(addr) {
-  return /^127\.\d+\.\d+\.\d+:\d+$/.test(addr) || addr.startsWith("[::1]:")
+  const ip = gatewayCanonicalHost(gatewaySplitHostPort(addr)[0])
+  return (
+    ip !== null &&
+    (ip.startsWith("127.") ||
+      ip === "::1" ||
+      /^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(ip))
+  )
 }
 
 function gatewaySplitHostPort(addr) {
@@ -852,10 +878,12 @@ function gatewaySplitHostPort(addr) {
   return [addr.slice(0, i), addr.slice(i + 1)]
 }
 
+// Like netip.ParseAddrPort: an IPv4 host is bare, an IPv6 host is bracketed.
 function gatewayParseListen(addr) {
-  const m = /^(\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:]+\]):(\d+)$/.exec(addr)
-  if (!m) gatewayFail(`listen address must be IP:port: invalid address "${addr}"`)
-  const port = Number(m[2])
+  const m = /^(?:\[([^\]]+)\]|([^:[\]]+)):(\d+)$/.exec(addr)
+  const validHost = m && (m[1] ? net.isIPv6(m[1]) && !m[1].includes("%") : net.isIPv4(m[2]))
+  if (!validHost) gatewayFail(`listen address must be IP:port: invalid address "${addr}"`)
+  const port = Number(m[3])
   if (port < 1024 || port > 65535) gatewayFail("port must be 1024-65535")
   if (port === 2222) gatewayFail("port 2222 is reserved")
 }
@@ -925,7 +953,9 @@ function gatewayGrantView(s, g) {
 
 // Same record lookup as cmd/gateway/workspace.go, against the mock workspaces.
 function gatewayResolveWorkspace(contextName, id) {
-  const ws = state.workspaces.find((w) => w.id === id)
+  const ws = state.workspaces.find(
+    (w) => w.id === id && (w.context ?? "default") === contextName,
+  )
   if (!ws) gatewayFail(`workspace "${id}" not found in context "${contextName}"`)
   if (!ws.uid)
     gatewayFail(`workspace "${id}" has no uid; recreate it with a current devsy`)
@@ -980,7 +1010,8 @@ function gatewayClientConfig(s, g) {
   let hostName = s.gateway.advertisedHost
   let note = ""
   if (!hostName) {
-    if (host === "0.0.0.0" || host === "[::]")
+    const ip = gatewayCanonicalHost(host)
+    if (ip === "0.0.0.0" || ip === "::")
       gatewayFail(
         "the gateway listens on all interfaces; set the host clients use with `devsy gateway configure --advertise-host HOST`",
       )
@@ -988,6 +1019,7 @@ function gatewayClientConfig(s, g) {
     if (gatewayIsLoopback(s.gateway.listenAddress))
       note = "The gateway listens on loopback, so this works from this machine only."
   }
+  s.hostKey = true
   const alias = `devsy-gateway-${s.gateway.id}`
   const sshConfig = `${[
     `Host ${g.workspaceId}-${g.id}`,
@@ -1048,7 +1080,7 @@ const gatewayHandlers = {
       configured: true,
       gateway: gatewayView(s),
       worker: gatewayWorkerView(s),
-      hostKeyFingerprint: GATEWAY_HOST_KEY_FINGERPRINT,
+      ...(s.hostKey ? { hostKeyFingerprint: GATEWAY_HOST_KEY_FINGERPRINT } : {}),
     }
   },
 
@@ -1089,6 +1121,7 @@ const gatewayHandlers = {
       gatewayFail(`the gateway could not bind its address: ${s.bindFailure}`)
     }
     s.persistedBindFailed = ""
+    s.hostKey = true
     s.worker = {
       state: "listening",
       listenAddress: s.gateway.listenAddress,
@@ -1218,11 +1251,19 @@ function handleGateway(args) {
       delayMs: delay === -1 ? 0 : s.delayNext.splice(delay, 1)[0].ms,
     }
   })
-  if (knobs.delayMs)
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, knobs.delayMs)
+  const event = (name) => {
+    if (GATEWAY_LOG_PATH)
+      fs.appendFileSync(GATEWAY_LOG_PATH, `${JSON.stringify({ verb, event: name })}\n`)
+  }
   try {
     if (knobs.fail) gatewayFail(knobs.fail.message)
     const result = gatewayLocked((s) => handler(s, parsed))
+    if (knobs.delayMs) {
+      // The answer is late but not fresh: it carries the state read above.
+      event("captured")
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, knobs.delayMs)
+      event("released")
+    }
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
   } catch (error) {
     if (!(error instanceof GatewayError)) throw error

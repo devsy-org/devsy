@@ -131,16 +131,23 @@ function readState(h: FilePaths): MockState {
 interface Call {
   verb: string
   args: string[]
+  /** Only on the extra lines the mock writes around a delayed answer. */
+  event?: "captured" | "released"
 }
 
-/** Every gateway CLI invocation so far, in order. */
-function calls(h: FilePaths): Call[] {
+function logLines(h: FilePaths): Call[] {
   if (!existsSync(h.logFile)) return []
   return readFileSync(h.logFile, "utf8")
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line) as Call)
 }
+
+/** Every gateway CLI invocation so far, in order. */
+const calls = (h: FilePaths) => logLines(h).filter((c) => !c.event)
+
+const delayEvents = (h: FilePaths, event: Call["event"]) =>
+  logLines(h).filter((c) => c.event === event).length
 
 const verbs = (h: FilePaths) => calls(h).map((c) => c.verb)
 
@@ -165,16 +172,29 @@ async function open(seed: MockState = {}): Promise<Harness> {
   // launchApp passes process.env to the app, and the mock inherits it.
   process.env.DEVSY_MOCK_GATEWAY_STATE = files.stateFile
   process.env.DEVSY_MOCK_GATEWAY_LOG = files.logFile
-  patchState(files, (s) => Object.assign(s, seed))
-  const { app, page } = await launchApp()
-  return { app, page, dir, ...files }
+  try {
+    patchState(files, (s) => Object.assign(s, seed))
+    const { app, page } = await launchApp()
+    return { app, page, dir, ...files }
+  } catch (error) {
+    cleanupFiles(dir)
+    throw error
+  }
 }
 
-async function close(h: Harness) {
-  await h.app.close()
+function cleanupFiles(dir: string) {
   delete process.env.DEVSY_MOCK_GATEWAY_STATE
   delete process.env.DEVSY_MOCK_GATEWAY_LOG
-  rmSync(h.dir, { recursive: true, force: true })
+  rmSync(dir, { recursive: true, force: true })
+}
+
+// The app stops first so it never sees its files vanish.
+async function close(h: Harness) {
+  try {
+    await h.app.close()
+  } finally {
+    cleanupFiles(h.dir)
+  }
 }
 
 /** A syntactically valid ed25519 public key line. The private half is dropped. */
@@ -674,7 +694,7 @@ test.describe("Expose remotely", () => {
         {
           ...SEED_GRANT,
           id: "g-seed-2",
-          label: "other-box",
+          label: "old-box",
           workspaceId: "dev-env",
           workspaceUid: "ws-002",
         },
@@ -683,20 +703,31 @@ test.describe("Expose remotely", () => {
     })
     try {
       const { page } = h
-      await goWorkspace(page, "dev-env")
+      await goWorkspace(page, "test-workspace")
       await expect(
         page.getByTestId("expose-remotely").getByTestId("gateway-grant"),
-      ).toContainText("other-box")
-      // The next list read answers late, after we have left that workspace.
+      ).toContainText("laptop")
+      // The next list read answers late and carries the state it read now.
       patchState(h, (s) => {
         s.delayNext = [{ command: "list", ms: 2500 }]
       })
-      await goWorkspace(page, "test-workspace")
+      // Only this workspace's reader can have sent it: nothing else is open.
+      await expect.poll(() => delayEvents(h, "captured")).toBe(1)
+      patchState(h, (s) => {
+        const moved = s.grants?.find((g) => g.id === "g-seed-2")
+        if (moved) moved.label = "fresh-box"
+      })
       await goWorkspace(page, "dev-env")
-      await page.waitForTimeout(3500)
       const expose = page.getByTestId("expose-remotely")
+      await expect(expose.getByTestId("gateway-grant")).toContainText(
+        "fresh-box",
+      )
+      await expect.poll(() => delayEvents(h, "released")).toBe(1)
+      // Let the app handle the late answer, then check it was not applied.
+      await page.waitForTimeout(500)
       await expect(expose.getByTestId("gateway-grant")).toHaveCount(1)
-      await expect(expose).toContainText("other-box")
+      await expect(expose).toContainText("fresh-box")
+      await expect(expose).not.toContainText("old-box")
       await expect(expose).not.toContainText("laptop")
       await expect(exposeSwitch(page)).toHaveAttribute("aria-checked", "false")
       expect(readState(h).delayNext).toEqual([])
@@ -790,7 +821,22 @@ test.describe("Gateway IPC trust", () => {
     const h = await open(running())
     try {
       await goSettings(h.page)
-      const before = calls(h).length
+      await expect(h.page.getByTestId("gateway-worker-state")).toHaveText(
+        "Listening",
+      )
+      // Leave the only pages that poll the gateway, so a call in the log after
+      // this point can only come from the requests below.
+      await h.page.evaluate(() => {
+        window.location.hash = "#/"
+      })
+      await expect(h.page.locator("#remote-access")).toHaveCount(0)
+      // The mock logs when its process starts, so a read begun just before we
+      // left can still land. Wait until the log stops growing.
+      let before = -1
+      while (before !== calls(h).length) {
+        before = calls(h).length
+        await h.page.waitForTimeout(500)
+      }
 
       // A second window with the same preload is a real renderer, but it is
       // not the main application window.
@@ -822,15 +868,12 @@ test.describe("Gateway IPC trust", () => {
       for (const reply of Object.values(replies)) {
         expect(reply).toMatchObject({ ok: false, code: "untrusted-sender" })
       }
-      // Refused requests spawned nothing. The main window's own poll may add
-      // reads, never a mutation.
-      const added = calls(h).slice(before)
-      for (const mutation of MUTATIONS) {
-        expect(added.map((c) => c.verb)).not.toContain(mutation)
-      }
+      // Refused requests spawned nothing, not even a read.
+      expect(calls(h).length).toBe(before)
       expect(readState(h).worker?.state).toBe("listening")
-      // The real window is still trusted.
+      // Control: the real window is trusted and its request does reach the CLI.
       expect((await invoke(h.page, "gateway_status")).ok).toBe(true)
+      expect(calls(h).length).toBe(before + 1)
     } finally {
       await close(h)
     }

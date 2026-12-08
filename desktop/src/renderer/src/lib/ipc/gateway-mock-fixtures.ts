@@ -3,6 +3,14 @@
  * and by Playwright. Defaults: not configured, worker disabled, no grants.
  */
 
+import {
+  isIpLiteral,
+  isLoopbackAddress,
+  isUnspecifiedHost,
+  splitHostPort,
+  validateContainerUser,
+  validateListenAddress,
+} from "$lib/components/gateway/gateway-state.js"
 import type {
   GatewayClientConfig,
   GatewayConnection,
@@ -16,7 +24,7 @@ import type {
   GatewayWorkerView,
   GatewayWorkspaceAccess,
 } from "$shared/gateway.js"
-import { GATEWAY_CHANNELS } from "$shared/gateway.js"
+import { GATEWAY_CHANNELS, PUBLIC_KEY_LINE } from "$shared/gateway.js"
 
 const DEFAULT_LISTEN = "127.0.0.1:22022"
 const MOCK_HOST_FINGERPRINT =
@@ -36,6 +44,8 @@ interface MockState {
   access: GatewayWorkspaceAccess[]
   connections: GatewayConnection[]
   picks: Map<string, string>
+  /** Set once the worker or a config request has created the host key. */
+  hostKey: boolean
   nextError: { channel?: string; failure: Omit<GatewayFailure, "ok"> } | null
   pickResult: { fileName: string } | "cancel"
   seq: number
@@ -57,6 +67,7 @@ function freshState(): MockState {
     access: [],
     connections: [],
     picks: new Map(),
+    hostKey: false,
     nextError: null,
     pickResult: { fileName: "id_ed25519.pub" },
     seq: 0,
@@ -65,8 +76,7 @@ function freshState(): MockState {
 
 let state = freshState()
 
-const isLoopback = (listen: string) =>
-  listen.startsWith("127.") || listen.startsWith("[::1]")
+const isLoopback = isLoopbackAddress
 
 function grantState(g: MockGrant): GatewayGrantState {
   if (g.revoked) return "revoked"
@@ -133,7 +143,7 @@ const handlers: Record<keyof typeof GATEWAY_CHANNELS, Handler> = {
     }
     if (state.configured) {
       status.gateway = { ...state.endpoint }
-      status.hostKeyFingerprint = MOCK_HOST_FINGERPRINT
+      if (state.hostKey) status.hostKeyFingerprint = MOCK_HOST_FINGERPRINT
     }
     return ok(status)
   },
@@ -153,8 +163,11 @@ const handlers: Record<keyof typeof GATEWAY_CHANNELS, Handler> = {
         "invalid-request",
         "Set a listen address or an advertised host.",
       )
-    if (listen && !/^(\[[0-9a-f:]+\]|[0-9.]+):\d{1,5}$/iu.test(listen))
-      return fail("cli-failed", `invalid listen address "${listen}"`)
+    if (listen) {
+      const parts = splitHostPort(listen)
+      if (!parts || !isIpLiteral(parts.host) || validateListenAddress(listen))
+        return fail("cli-failed", `invalid listen address "${listen}"`)
+    }
     state.configured = true
     const listenAddress = listen || state.endpoint.listenAddress
     state.endpoint = {
@@ -164,6 +177,9 @@ const handlers: Record<keyof typeof GATEWAY_CHANNELS, Handler> = {
       remoteReachable: !isLoopback(listenAddress),
     }
     bumpGeneration()
+    // A rebind moves the live listener. An advertised-host-only save does not.
+    if (listen && state.worker.state === "listening")
+      state.worker = { ...state.worker, listenAddress }
     return ok({ ...state.endpoint })
   },
 
@@ -172,6 +188,7 @@ const handlers: Record<keyof typeof GATEWAY_CHANNELS, Handler> = {
     state.endpoint = { ...state.endpoint, enabled: true }
     bumpGeneration()
     state.worker = listening()
+    state.hostKey = true
     return ok({ ...state.worker })
   },
 
@@ -187,13 +204,15 @@ const handlers: Record<keyof typeof GATEWAY_CHANNELS, Handler> = {
     const key = args.key as
       | { kind?: string; text?: string; pickToken?: string }
       | undefined
+    let pickToken = ""
     if (key?.kind === "file") {
-      if (!key.pickToken || !state.picks.delete(key.pickToken))
+      if (!key.pickToken || !state.picks.has(key.pickToken))
         return fail(
           "invalid-request",
           "The chosen key file expired. Choose it again.",
           true,
         )
+      pickToken = key.pickToken
     } else if (key?.kind === "text") {
       const text = key.text ?? ""
       if (text.includes("PRIVATE KEY"))
@@ -208,9 +227,20 @@ const handlers: Record<keyof typeof GATEWAY_CHANNELS, Handler> = {
           "Provide exactly one public key on a single line.",
           true,
         )
+      if (!PUBLIC_KEY_LINE.test(text.trim()))
+        return fail(
+          "invalid-request",
+          "That does not look like an SSH public key.",
+          true,
+        )
     } else {
       return fail("invalid-request", "Choose a public key source.", true)
     }
+    const account = str(args, "user")
+    const accountError = account ? validateContainerUser(account) : null
+    if (accountError) return fail("invalid-request", accountError, true)
+    // A failed grant keeps the pick so the user can fix the form and retry.
+    if (pickToken) state.picks.delete(pickToken)
     state.configured = true
     state.seq += 1
     const context = str(args, "context")
@@ -268,15 +298,20 @@ const handlers: Record<keyof typeof GATEWAY_CHANNELS, Handler> = {
         `grant "${str(args, "grantId")}" not found or revoked`,
         true,
       )
+    const listenHost = state.endpoint.listenAddress.replace(/:\d+$/u, "")
+    if (!state.endpoint.advertisedHost && isUnspecifiedHost(listenHost))
+      return fail(
+        "cli-failed",
+        "the gateway listens on all interfaces; set the host clients use with `devsy gateway configure --advertise-host HOST`",
+        true,
+      )
+    state.hostKey = true
     const [host, port] = state.endpoint.advertisedHost
       ? [
           state.endpoint.advertisedHost,
           state.endpoint.listenAddress.split(":").pop() ?? "22022",
         ]
-      : [
-          state.endpoint.listenAddress.replace(/:\d+$/u, ""),
-          state.endpoint.listenAddress.split(":").pop() ?? "22022",
-        ]
+      : [listenHost, state.endpoint.listenAddress.split(":").pop() ?? "22022"]
     const alias = `devsy-gateway-${state.endpoint.gatewayId}`
     const config: GatewayClientConfig = {
       grantId: grant.id,
@@ -366,11 +401,13 @@ export function seedGatewayListening(listenAddress = DEFAULT_LISTEN): void {
     generation: Math.max(1, state.endpoint.generation),
   }
   state.worker = listening()
+  state.hostKey = true
 }
 
 export function seedGatewayWorker(worker: GatewayWorkerView): void {
   state.configured = true
   state.worker = { ...worker }
+  if (worker.state === "listening") state.hostKey = true
 }
 
 export function seedGatewayGrants(

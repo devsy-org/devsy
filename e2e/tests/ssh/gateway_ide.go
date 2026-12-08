@@ -81,7 +81,8 @@ func (h *gwHarness) ideMultiplexed(ctx context.Context) {
 		gomega.Expect(sessions[i].err).NotTo(gomega.HaveOccurred(), sessions[i].stderr)
 		gomega.Expect(strings.TrimSpace(sessions[i].stdout)).
 			To(gomega.Equal(fmt.Sprintf("session-%d:1234", i)))
-		gomega.Expect(replies[i]).To(gomega.Equal(gwForwardReply))
+		gomega.Expect(replies[i].err).NotTo(gomega.HaveOccurred(), "forward read %d", i)
+		gomega.Expect(replies[i].stdout).To(gomega.Equal(gwForwardReply))
 	}
 	gomega.Expect(put.err).NotTo(gomega.HaveOccurred(), put.stderr)
 	sum, err := h.wsA.dockerExec(ctx, gwUser, "sha256sum /home/"+gwUser+"/big.bin")
@@ -104,16 +105,19 @@ type gwMuxJob struct {
 
 // run starts exec sessions, forward reads and an sftp upload together while the
 // connection's shell stays open.
-func (j gwMuxJob) run(ctx context.Context) ([]gwResult, []string, gwResult) {
+func (j gwMuxJob) run(ctx context.Context) ([]gwResult, []gwResult, gwResult) {
 	var wg sync.WaitGroup
 	sessions := make([]gwResult, gwMuxSessions)
-	replies := make([]string, gwMuxSessions)
+	replies := make([]gwResult, gwMuxSessions)
 	for i := range gwMuxSessions {
 		wg.Go(func() {
 			cmd := fmt.Sprintf("echo session-%d:$(id -u)", i)
 			sessions[i] = j.client.run(ctx, j.grantID, cmd, j.mux...)
 		})
-		wg.Go(func() { replies[i], _ = readForward(j.local) })
+		wg.Go(func() {
+			text, err := readForward(j.local)
+			replies[i] = gwResult{stdout: text, err: err}
+		})
 	}
 	var put gwResult
 	wg.Go(func() {
@@ -142,7 +146,7 @@ func (h *gwHarness) ideSeparateConnections(ctx context.Context) {
 	framework.ExpectNoError(err)
 	gomega.Expect(reply).To(gomega.Equal(gwForwardReply))
 	gomega.Expect(shell.shellRun("sha256sum ~/split.bin")).To(gomega.HavePrefix(digest))
-	gomega.Expect(h.sessionsOf(ctx, g.ID)).To(gomega.HaveLen(2), "forward and shell")
+	h.expectSessions(ctx, g.ID, 2) // forward and shell; the sftp connection has ended
 }
 
 func (h *gwHarness) ideExclusions(ctx context.Context) {

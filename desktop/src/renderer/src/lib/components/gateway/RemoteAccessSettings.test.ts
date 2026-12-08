@@ -101,7 +101,7 @@ describe("RemoteAccessSettings", () => {
       status("listening", {}, { listenAddress: "192.168.1.20:22022" }),
     )
     render(RemoteAccessSettings)
-    await screen.findByText(/Clients connect to/)
+    await screen.findByText(/Listening on/)
     expect(screen.queryByTestId("gateway-loopback-note")).toBeNull()
   })
 
@@ -197,7 +197,7 @@ describe("RemoteAccessSettings", () => {
   it("warns that an endpoint change can interrupt a listening worker", async () => {
     gw.gatewayStatus.mockResolvedValue(status("listening"))
     render(RemoteAccessSettings)
-    await screen.findByText(/Clients connect to/)
+    await screen.findByText(/Listening on/)
     expect(screen.queryByTestId("gateway-interrupt-warning")).toBeNull()
     await typeInto("Listener address", "0.0.0.0:22022")
     expect(

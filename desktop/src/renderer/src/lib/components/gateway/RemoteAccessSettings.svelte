@@ -173,7 +173,7 @@ async function runAction(kind: "start" | "stop") {
       {/if}
       {#if worker?.state === "listening"}
         <p class="text-sm">
-          Clients connect to <code class="font-mono">{activeAddress}</code>.
+          Listening on <code class="font-mono">{activeAddress}</code>.
         </p>
       {/if}
       {#if loopback}

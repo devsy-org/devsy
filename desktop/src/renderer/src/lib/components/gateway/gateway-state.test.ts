@@ -3,7 +3,9 @@ import {
   connectionsFor,
   exposeBlockReason,
   grantsFor,
+  isIpLiteral,
   isLoopbackAddress,
+  isUnspecifiedHost,
   validateAdvertisedHost,
   validateContainerUser,
   validateListenAddress,
@@ -17,13 +19,44 @@ describe("isLoopbackAddress", () => {
     "127.0.0.1:22022",
     "127.1.2.3:2200",
     "[::1]:22022",
+    "[0:0:0:0:0:0:0:1]:22022",
+    "[0000::0001]:22022",
+    "[::ffff:127.0.0.1]:22022",
     "localhost:22022",
   ])("treats %s as loopback", (address) =>
     expect(isLoopbackAddress(address)).toBe(true),
   )
-  it.each(["192.168.1.20:22022", "0.0.0.0:22022", "[::]:22022", undefined, ""])(
-    "does not treat %s as loopback",
-    (address) => expect(isLoopbackAddress(address)).toBe(false),
+  it.each([
+    "192.168.1.20:22022",
+    "0.0.0.0:22022",
+    "[::]:22022",
+    "[::ffff:192.168.1.20]:22022",
+    undefined,
+    "",
+  ])("does not treat %s as loopback", (address) =>
+    expect(isLoopbackAddress(address)).toBe(false),
+  )
+})
+
+describe("isUnspecifiedHost", () => {
+  it.each(["0.0.0.0", "::", "[::]", "0:0:0:0:0:0:0:0", "[0::0]"])(
+    "treats %s as unspecified",
+    (host) => expect(isUnspecifiedHost(host)).toBe(true),
+  )
+  it.each(["192.168.1.20", "::1", "devbox.example.net"])(
+    "does not treat %s as unspecified",
+    (host) => expect(isUnspecifiedHost(host)).toBe(false),
+  )
+})
+
+describe("isIpLiteral", () => {
+  it.each(["10.0.0.5", "::1", "0:0:0:0:0:0:0:1", "fe80::1"])(
+    "accepts %s",
+    (host) => expect(isIpLiteral(host)).toBe(true),
+  )
+  it.each(["999.1.2.3", "1.2.3", "devbox", "fe80::1%eth0", "[::1]"])(
+    "rejects %s",
+    (host) => expect(isIpLiteral(host)).toBe(false),
   )
 })
 

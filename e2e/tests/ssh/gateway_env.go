@@ -86,15 +86,16 @@ func (h *gwHarness) status(ctx context.Context) gatewaycmd.StatusView {
 	return v
 }
 
-// sessionsOf lists the live connections of one grant. An error reads as none.
-func (h *gwHarness) sessionsOf(ctx context.Context, grantID string) []gateway.ConnInfo {
+// sessions lists the live connections of one grant. A failed query is an
+// error, never an empty list.
+func (h *gwHarness) sessions(ctx context.Context, grantID string) ([]gateway.ConnInfo, error) {
 	out, err := h.gw(ctx, "sessions")
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var all []gateway.ConnInfo
-	if json.Unmarshal([]byte(out), &all) != nil {
-		return nil
+	if err := json.Unmarshal([]byte(out), &all); err != nil {
+		return nil, fmt.Errorf("decode %q: %w", out, err)
 	}
 	var mine []gateway.ConnInfo
 	for _, c := range all {
@@ -103,7 +104,29 @@ func (h *gwHarness) sessionsOf(ctx context.Context, grantID string) []gateway.Co
 		}
 	}
 
-	return mine
+	return mine, nil
+}
+
+// sessionsOf is sessions that fails the spec when the query fails.
+func (h *gwHarness) sessionsOf(ctx context.Context, grantID string) []gateway.ConnInfo {
+	ginkgo.GinkgoHelper()
+	conns, err := h.sessions(ctx, grantID)
+	framework.ExpectNoError(err)
+
+	return conns
+}
+
+// expectSessions waits for the grant's connection count. The worker closes the
+// client transport before it drops the registry entry, so a read right after a
+// client exits or a revoke can still see the old connection.
+func (h *gwHarness) expectSessions(ctx context.Context, grantID string, want int) {
+	ginkgo.GinkgoHelper()
+	gomega.Eventually(func() (int, error) {
+		conns, err := h.sessions(ctx, grantID)
+
+		return len(conns), err
+	}).WithTimeout(gwShortWait).WithPolling(gwPollEvery).Should(gomega.Equal(want),
+		"connections of grant %s", grantID)
 }
 
 func (h *gwHarness) grantState(ctx context.Context, grantID string) string {
@@ -207,8 +230,12 @@ func (h *gwHarness) newWorkspace(ctx context.Context, id string) *gwWorkspace {
 	ginkgo.GinkgoHelper()
 	dir := framework.CopyTestdataNoChdir(gwFixture)
 	framework.ExpectNoError(h.f.DevsyUp(ctx, dir, "--id", id))
-	ws := h.describe(ctx, id, dir)
+	rec, err := h.f.FindWorkspace(ctx, id)
+	framework.ExpectNoError(err)
+	ws := &gwWorkspace{id: id, uid: rec.UID, dir: dir, marker: "marker-" + id + "-" + gwRandom(6)}
+	// Registered before the marker write, which can fail.
 	ginkgo.DeferCleanup(func(c context.Context) { h.removeWorkspace(c, ws) })
+	h.ownerSh(ctx, ws, "echo "+ws.marker+" > ~/marker")
 
 	return ws
 }
@@ -222,16 +249,6 @@ func (h *gwHarness) removeWorkspace(parent context.Context, ws *gwWorkspace) {
 	_ = h.f.CleanupWorkspace(ctx, ws.id)
 	gwRemoveContainersOf(ctx, ws)
 	_, _ = gwDocker(ctx, "volume", "rm", "devsy-agent-"+ws.uid)
-}
-
-func (h *gwHarness) describe(ctx context.Context, id, dir string) *gwWorkspace {
-	ginkgo.GinkgoHelper()
-	rec, err := h.f.FindWorkspace(ctx, id)
-	framework.ExpectNoError(err)
-	ws := &gwWorkspace{id: id, uid: rec.UID, dir: dir, marker: "marker-" + id + "-" + gwRandom(6)}
-	h.ownerSh(ctx, ws, "echo "+ws.marker+" > ~/marker")
-
-	return ws
 }
 
 // up starts the workspace again through the owner's ordinary `devsy up`. It

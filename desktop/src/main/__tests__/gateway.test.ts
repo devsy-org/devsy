@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { execFileSync } from "node:child_process"
 import {
   mkdir,
   mkdtemp,
@@ -657,6 +658,26 @@ describe("gateway adapter grant", () => {
       }
       expect(cli.run).not.toHaveBeenCalled()
     })
+
+    it.skipIf(process.platform === "win32")(
+      "rejects a FIFO without waiting for a writer",
+      async () => {
+        const fifo = join(root, "pipe.pub")
+        execFileSync("mkfifo", [fifo])
+        const { service, cli } = setup(router(() => GRANT))
+        const pick = service.registerPick(fifo)
+        const reply = await Promise.race([
+          service.grant(
+            grantRequest({ kind: "file", pickToken: pick.pickToken }),
+          ),
+          new Promise<"blocked">((resolve) =>
+            setTimeout(() => resolve("blocked"), 3000),
+          ),
+        ])
+        expect(reply).toMatchObject({ ok: false, code: "invalid-request" })
+        expect(cli.run).not.toHaveBeenCalled()
+      },
+    )
   })
 })
 
