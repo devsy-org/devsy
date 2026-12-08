@@ -1,0 +1,5 @@
+{
+  "name": "gateway",
+  "build": { "dockerfile": "Dockerfile" },
+  "remoteUser": "devguest"
+}
