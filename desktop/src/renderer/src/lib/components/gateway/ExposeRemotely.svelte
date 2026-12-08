@@ -19,6 +19,7 @@ import type {
   GatewayGrant,
   GatewayList,
   GatewayStatus,
+  GatewayWorkspaceAccess,
   GatewayWorkspaceRef,
 } from "$shared/gateway.js"
 import AddGrantForm from "./AddGrantForm.svelte"
@@ -125,12 +126,27 @@ $effect(() => {
 let toggling = $state(false)
 let accessNotice = $state("")
 
+// The refresh after a change is not awaited. Applying the result here keeps
+// the next click from comparing against the pre-change snapshot.
+function applyAccess(snapshotKey: string, result: GatewayWorkspaceAccess) {
+  if (!snapshot || snapshot.key !== snapshotKey) return
+  const others = snapshot.list.workspaces.filter(
+    (w) =>
+      !(w.context === result.context && w.workspaceUid === result.workspaceUid),
+  )
+  snapshot = {
+    ...snapshot,
+    list: { ...snapshot.list, workspaces: [...others, result] },
+  }
+}
+
 async function setAccess(enabled: boolean) {
   if (!ref || toggling || enabled === accessOn) return
+  const mine = key
   toggling = true
   accessNotice = ""
   try {
-    await gatewaySetWorkspaceAccess({ ...ref, enabled })
+    applyAccess(mine, await gatewaySetWorkspaceAccess({ ...ref, enabled }))
     accessNotice = enabled
       ? "Remote access to this workspace is on."
       : "Remote access to this workspace is off. Active access was closed."

@@ -1,5 +1,6 @@
 {
   "name": "gateway",
   "build": { "dockerfile": "Dockerfile" },
-  "remoteUser": "devguest"
+  "remoteUser": "devguest",
+  "updateRemoteUserUID": false
 }

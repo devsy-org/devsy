@@ -157,6 +157,32 @@ describe("ExposeRemotely", () => {
     expect(gw.gatewayStop).not.toHaveBeenCalled()
   })
 
+  it("sends Off right after On while the refresh is still pending", async () => {
+    load({ grants: [grant()] })
+    gw.gatewaySetWorkspaceAccess.mockImplementation(
+      async (req: { enabled: boolean }) => ({
+        context: "default",
+        workspaceUid: "u1",
+        enabled: req.enabled,
+      }),
+    )
+    render(ExposeRemotely, { props })
+    await loaded()
+    // The refresh that follows the change never answers, so the snapshot stays
+    // at its pre-change value.
+    gw.gatewayList.mockImplementation(() => new Promise(() => {}))
+    await fireEvent.click(toggle())
+    await screen.findByText(/Remote access to this workspace is on/)
+    await waitFor(() => expect(toggle().hasAttribute("disabled")).toBe(false))
+    await fireEvent.click(toggle())
+    await waitFor(() =>
+      expect(gw.gatewaySetWorkspaceAccess).toHaveBeenLastCalledWith(
+        expect.objectContaining({ enabled: false }),
+      ),
+    )
+    expect(gw.gatewaySetWorkspaceAccess).toHaveBeenCalledTimes(2)
+  })
+
   it("shows the fixed non-root user, fingerprint and state of each grant", async () => {
     load({ grants: [grant({ state: "workspace-disabled" })] })
     render(ExposeRemotely, { props })
