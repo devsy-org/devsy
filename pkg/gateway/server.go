@@ -77,8 +77,13 @@ func NewServer(opts ServerOptions) (*Server, error) {
 		live:         map[string]*connection{},
 		listeners:    map[net.Listener]struct{}{},
 	}
-	if s.keepAlive <= 0 || s.keepAliveMax <= 0 {
-		s.keepAlive, s.keepAliveMax = sshserver.KeepAliveConfig()
+	// Fill only the setting that is missing, so an explicit interval is kept.
+	defInterval, defMax := sshserver.KeepAliveConfig()
+	if s.keepAlive <= 0 {
+		s.keepAlive = defInterval
+	}
+	if s.keepAliveMax <= 0 {
+		s.keepAliveMax = defMax
 	}
 	if s.keepProbe <= 0 {
 		s.keepProbe = defaultKeepAliveProbe

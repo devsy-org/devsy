@@ -38,7 +38,6 @@ func IsDenied(err error) bool {
 type Decision struct {
 	Grant                Grant
 	WorkspaceGeneration  uint64
-	PolicyGeneration     uint64
 	GrantGeneration      uint64
 	AuthenticatedKeyHash string
 }
@@ -84,7 +83,6 @@ func (p *Policy) admit(grantID string) (Decision, error) {
 		Grant:               g,
 		WorkspaceGeneration: w.Generation,
 		GrantGeneration:     g.Generation,
-		PolicyGeneration:    p.Gateway.Generation,
 	}, nil
 }
 
@@ -99,8 +97,10 @@ func checkGrantState(g Grant) error {
 	return nil
 }
 
-// Recheck confirms a pinned decision still holds. It fails when the gateway,
-// workspace or grant was disabled, revoked or changed since admission.
+// Recheck confirms a pinned decision still holds. It fails when the gateway
+// was disabled or the workspace or grant was disabled, revoked or changed
+// since admission. Other gateway settings, such as the listen address or the
+// advertised host, do not end a session that is still authorized.
 func (p *Policy) Recheck(d Decision) error {
 	cur, err := p.admit(d.Grant.ID)
 	if err != nil {

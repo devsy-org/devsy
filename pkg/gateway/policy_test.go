@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 	"golang.org/x/crypto/ssh"
 )
@@ -390,4 +391,57 @@ func assertDenied(s *PolicySuite, err error, reason DenyReason) {
 	var d *DenyError
 	s.Require().ErrorAs(err, &d)
 	s.Equal(reason, d.Reason)
+}
+
+func (s *PolicySuite) TestRevokeMutationsPersistRemovalOfAccessRecordWithoutGrants() {
+	spec, _ := testSpec(s.T(), testUID1)
+	for _, m := range []Mutation{
+		{Kind: MutRevokeWorkspace, Context: testContext, WorkspaceUID: testUID1},
+		{Kind: MutRevokeContext, Context: testContext},
+	} {
+		// No grant at all: the access record is the only thing to remove.
+		p := mustPolicy(s.T())
+		p.SetWorkspaceEnabled(testContext, testUID1, true)
+		gen := p.Gateway.Generation
+		res, changed, err := m.Apply(p, testNow)
+		s.Require().NoError(err, m.Kind)
+		s.True(changed, "%s: removing the record is a change", m.Kind)
+		s.Zero(res.Revoked, "%s: no grant was newly revoked", m.Kind)
+		s.Greater(p.Gateway.Generation, gen)
+		s.Empty(p.Workspaces)
+		_, changed, err = m.Apply(p, testNow)
+		s.Require().NoError(err)
+		s.False(changed, "%s: repeating changes nothing", m.Kind)
+
+		// The last grant was already revoked on its own.
+		p = mustPolicy(s.T())
+		g, err := p.AddGrant(spec, testNow)
+		s.Require().NoError(err)
+		p.SetWorkspaceEnabled(testContext, testUID1, true)
+		_, err = p.RevokeGrant(g.ID)
+		s.Require().NoError(err)
+		s.Len(p.Workspaces, 1)
+		res, changed, err = m.Apply(p, testNow)
+		s.Require().NoError(err)
+		s.True(changed, "%s: the record outlived its grant", m.Kind)
+		s.Zero(res.Revoked)
+		s.Empty(p.Workspaces)
+	}
+}
+
+func TestRevokeWorkspaceWritesRemovalToDisk(t *testing.T) {
+	e := newWorkerEnv(t)
+	e.must(Mutation{Kind: MutRevokeGrant, GrantID: e.grant.ID})
+	p, err := e.store.Load()
+	require.NoError(t, err)
+	require.Len(t, p.Workspaces, 1)
+
+	out := e.must(Mutation{
+		Kind: MutRevokeWorkspace, Context: testContext, WorkspaceUID: testUID1,
+	})
+
+	require.Zero(t, out.Result.Revoked)
+	p, err = e.store.Load()
+	require.NoError(t, err)
+	require.Empty(t, p.Workspaces, "Store.Update must not drop the removal")
 }

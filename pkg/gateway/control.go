@@ -120,10 +120,27 @@ func writeControl(w io.Writer, resp ControlResponse) {
 	_, _ = w.Write(append(data, '\n'))
 }
 
-// callControl sends one request on conn and returns the decoded answer.
-func callControl(conn net.Conn, req ControlRequest) (ControlResponse, error) {
+// callControl sends one request on conn and returns the decoded answer. The
+// call ends at the earlier of ctx and the control I/O timeout, and ctx
+// cancellation interrupts a read that is already waiting.
+func callControl(ctx context.Context, conn net.Conn, req ControlRequest) (ControlResponse, error) {
 	defer func() { _ = conn.Close() }()
-	_ = conn.SetDeadline(time.Now().Add(controlIOTimeout))
+	deadline := time.Now().Add(controlIOTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	_ = conn.SetDeadline(deadline)
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	defer stop()
+	resp, err := exchange(conn, req)
+	if err != nil && ctx.Err() != nil {
+		return ControlResponse{}, fmt.Errorf("%w: %w", ctx.Err(), err)
+	}
+
+	return resp, err
+}
+
+func exchange(conn net.Conn, req ControlRequest) (ControlResponse, error) {
 	data, err := json.Marshal(req)
 	if err != nil {
 		return ControlResponse{}, err

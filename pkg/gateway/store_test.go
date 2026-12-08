@@ -94,6 +94,8 @@ func (s *StoreSuite) TestRejectsBadFiles() {
 		"future schema": mustJSON(s.T(), raw),
 		"garbage":       []byte("not json"),
 		"trailing":      append(append([]byte{}, good...), []byte(`{"x":1}`)...),
+		"stray bracket": append(append([]byte{}, good...), []byte(` ]`)...),
+		"stray brace":   append(append([]byte{}, good...), []byte(` }`)...),
 		"unknown field": []byte(
 			strings.Replace(string(good), `"schemaVersion"`, `"extra": 1, "schemaVersion"`, 1),
 		),
@@ -149,10 +151,10 @@ func (s *StoreSuite) TestRejectsSymlinkedDirectory() {
 		s.T().Skip("symlink creation needs privileges on Windows")
 	}
 	base := s.T().TempDir()
-	real := filepath.Join(base, "real")
-	s.Require().NoError(os.Mkdir(real, 0o700))
+	target := filepath.Join(base, "real")
+	s.Require().NoError(os.Mkdir(target, 0o700))
 	link := filepath.Join(base, "link")
-	s.Require().NoError(os.Symlink(real, link))
+	s.Require().NoError(os.Symlink(target, link))
 	_, err := Open(link)
 	s.Require().Error(err)
 }
@@ -276,4 +278,45 @@ func addGrant(s *StoreSuite) Grant {
 	s.Require().NoError(err)
 
 	return g
+}
+
+func (s *StoreSuite) TestPolicyAtTheSizeLimitCountsTheFinalNewline() {
+	addGrant(s)
+	p, err := s.store.Load()
+	s.Require().NoError(err)
+	data, err := json.MarshalIndent(p, "", "  ")
+	s.Require().NoError(err)
+	// Grow one field so the indented JSON is exactly MaxPolicyBytes: the
+	// trailing newline then makes the file one byte over the readable limit.
+	pad := MaxPolicyBytes - len(data)
+	s.Require().Positive(pad)
+	p.Grants[0].WorkspaceID = strings.Repeat("w", pad+len(p.Grants[0].WorkspaceID))
+	exact, err := json.MarshalIndent(p, "", "  ")
+	s.Require().NoError(err)
+	s.Require().Equal(MaxPolicyBytes, len(exact))
+
+	err = s.store.write(p)
+
+	s.Require().ErrorContains(err, "would exceed")
+	_, err = s.store.Load()
+	s.Require().NoError(err, "the stored policy stays readable")
+}
+
+func (s *StoreSuite) TestHostKeyRereadErrorDoesNotReplaceExistingKey() {
+	first, err := s.store.HostKeyInfo()
+	s.Require().NoError(err)
+	path := filepath.Join(s.dir, hostKeyFileName)
+	before, err := os.ReadFile(path) //nolint:gosec // test temp dir
+	s.Require().NoError(err)
+	s.Require().NoError(os.WriteFile(path, []byte("not a key"), 0o600))
+
+	// The path a caller takes after losing the creation race to another process.
+	_, err = s.store.createHostKey()
+
+	s.Require().Error(err, "an unreadable key is reported, not regenerated")
+	after, err := os.ReadFile(path) //nolint:gosec // test temp dir
+	s.Require().NoError(err)
+	s.Equal("not a key", string(after))
+	s.NotEmpty(before)
+	s.NotEmpty(first.Fingerprint)
 }

@@ -128,7 +128,7 @@ func (c *Controller) viaWorker(
 	if dialErr != nil {
 		return Outcome{}, false, dialErr
 	}
-	resp, err := callControl(conn, ControlRequest{Op: OpMutate, GatewayID: id, Mutation: &m})
+	resp, err := callControl(ctx, conn, ControlRequest{Op: OpMutate, GatewayID: id, Mutation: &m})
 	if err != nil {
 		return Outcome{}, true, err
 	}
@@ -201,7 +201,7 @@ func (c *Controller) liveInfo(ctx context.Context, id string) *WorkerInfo {
 	if err != nil {
 		return nil
 	}
-	resp, err := callControl(conn, ControlRequest{Op: OpStatus, GatewayID: id})
+	resp, err := callControl(ctx, conn, ControlRequest{Op: OpStatus, GatewayID: id})
 	if err != nil {
 		return nil
 	}
@@ -220,5 +220,5 @@ func (c *Controller) call(ctx context.Context, req ControlRequest) (ControlRespo
 	}
 	req.GatewayID = id
 
-	return callControl(conn, req)
+	return callControl(ctx, conn, req)
 }

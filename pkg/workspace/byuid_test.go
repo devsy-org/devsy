@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/devsy-org/devsy/pkg/config"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/require"
 )
@@ -13,6 +14,16 @@ const (
 	byUIDFirst        = "uid-1"
 	byUIDOtherContext = "other"
 )
+
+// isolateByUIDHome gives each test its own Devsy home. setupTestPathManager
+// only redirects HOME and USERPROFILE, which the Windows path manager does not
+// read (it uses LOCALAPPDATA), so records saved by one test were visible to
+// the next and made a UID look ambiguous.
+func isolateByUIDHome(t *testing.T) {
+	t.Helper()
+	setupTestPathManager(t)
+	t.Setenv(config.EnvHome, t.TempDir())
+}
 
 func removeWorkspace(t *testing.T, id string) {
 	t.Helper()
@@ -27,7 +38,7 @@ func saveWorkspace(t *testing.T, ws *providerpkg.Workspace) {
 }
 
 func TestFindByUID(t *testing.T) {
-	setupTestPathManager(t)
+	isolateByUIDHome(t)
 	saveWorkspace(
 		t,
 		&providerpkg.Workspace{ID: "one", UID: byUIDFirst, Context: testDefaultContext},
@@ -70,7 +81,7 @@ func TestFindByUID(t *testing.T) {
 }
 
 func TestFindByUIDFollowsRenameAndRejectsNameReuse(t *testing.T) {
-	setupTestPathManager(t)
+	isolateByUIDHome(t)
 	saveWorkspace(
 		t,
 		&providerpkg.Workspace{ID: "old-name", UID: byUIDFirst, Context: testDefaultContext},
@@ -95,6 +106,33 @@ func TestFindByUIDFollowsRenameAndRejectsNameReuse(t *testing.T) {
 		t,
 		&providerpkg.Workspace{ID: "new-name", UID: "uid-2", Context: testDefaultContext},
 	)
+	_, err = FindByUID(testDefaultContext, byUIDFirst)
+	require.ErrorIs(t, err, ErrUIDNotFound)
+}
+
+func TestFindByUIDIncompleteScanIsNotGone(t *testing.T) {
+	isolateByUIDHome(t)
+	saveWorkspace(t, &providerpkg.Workspace{ID: "ok", UID: "uid-ok", Context: testDefaultContext})
+	saveWorkspace(
+		t,
+		&providerpkg.Workspace{ID: "bad", UID: byUIDFirst, Context: testDefaultContext},
+	)
+	dir, err := providerpkg.GetWorkspacesDir(testDefaultContext)
+	require.NoError(t, err)
+	cfg := filepath.Join(dir, "bad", providerpkg.WorkspaceConfigFile)
+	// A corrupt record exists but cannot be read.
+	require.NoError(t, os.WriteFile(cfg, []byte("{not json"), 0o600))
+
+	_, err = FindByUID(testDefaultContext, byUIDFirst)
+	require.ErrorIs(t, err, ErrScanIncomplete)
+	require.NotErrorIs(t, err, ErrUIDNotFound)
+
+	ws, err := FindByUID(testDefaultContext, "uid-ok")
+	require.NoError(t, err)
+	require.Equal(t, "ok", ws.ID)
+
+	// A record that is simply absent is not a read failure: the scan is complete.
+	require.NoError(t, os.Remove(cfg))
 	_, err = FindByUID(testDefaultContext, byUIDFirst)
 	require.ErrorIs(t, err, ErrUIDNotFound)
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -239,6 +240,40 @@ func (s *ServerSuite) TestRefusedStartRequestKeepsTheSlot() {
 	_ = ch.Close()
 }
 
+func (s *ServerSuite) TestKeepAliveDefaultsFillOnlyTheMissingSetting() {
+	interval := newGatewayEnv(s.T(), func(o *ServerOptions) { o.KeepAliveInterval = time.Second })
+	s.Equal(time.Second, interval.srv.keepAlive, "an explicit interval is kept")
+	s.Positive(interval.srv.keepAliveMax, "the missing count gets its default")
+
+	count := newGatewayEnv(s.T(), func(o *ServerOptions) { o.KeepAliveMax = 7 })
+	s.Equal(7, count.srv.keepAliveMax, "an explicit count is kept")
+	s.Positive(count.srv.keepAlive, "the missing interval gets its default")
+}
+
+func (s *ServerSuite) TestSignalAskingForReplyIsRefusedNotForwarded() {
+	e := newGatewayEnv(s.T(), nil)
+	c := e.dialGrant(e.grant(testUID1))
+	ch, reqs, err := c.OpenChannel("session", nil)
+	s.Require().NoError(err)
+	go ssh.DiscardRequests(reqs)
+	ok, err := ch.SendRequest(reqExec, true, ssh.Marshal(stringPayload{Value: testSleep}))
+	s.Require().NoError(err)
+	s.Require().True(ok)
+
+	answered := make(chan bool, 1)
+	go func() {
+		ok, _ := ch.SendRequest(reqSignal, true, ssh.Marshal(stringPayload{Value: "HUP"}))
+		answered <- ok
+	}()
+	select {
+	case ok := <-answered:
+		s.False(ok, "a reply-requesting signal is refused")
+	case <-time.After(3 * time.Second):
+		s.Fail("the signal request was forwarded and never answered")
+	}
+	s.Require().NoError(ch.Close())
+}
+
 func (s *ServerSuite) TestRejectedRequestsAndChannels() {
 	e := newGatewayEnv(s.T(), nil)
 	c := e.dialGrant(e.grant(testUID1))
@@ -307,6 +342,7 @@ func (s *ServerSuite) TestSFTPBinaryTransfer() {
 	s.True(bytes.Equal(data, got))
 	rf, err := client.Open(path)
 	s.Require().NoError(err)
+	defer func() { _ = rf.Close() }()
 	back, err := io.ReadAll(rf)
 	s.Require().NoError(err)
 	s.True(bytes.Equal(data, back))
@@ -428,6 +464,11 @@ func (s *ServerSuite) TestRevokeClosesLiveSessionsAndBackend() {
 func (s *ServerSuite) TestRevokeDoesNotWaitForSlowBackendClose() {
 	e := newGatewayEnv(s.T(), nil)
 	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseHook := func() { releaseOnce.Do(func() { close(release) }) }
+	// A failed assertion must not leave the hook blocked: server cleanup
+	// would wait for it and the test would hang instead of failing.
+	s.T().Cleanup(releaseHook)
 	e.fc.closeHook = func() { <-release }
 	a, b := e.grant(testUID1), e.grant(testUID2)
 	ca := e.dialGrant(a)
@@ -454,7 +495,7 @@ func (s *ServerSuite) TestRevokeDoesNotWaitForSlowBackendClose() {
 	})
 	s.Zero(e.fc.closes.Load(), "the backend close is still blocked")
 
-	close(release)
+	releaseHook()
 	eventually(s.T(), "backends closed", func() bool { return e.fc.closes.Load() == 2 })
 }
 
@@ -550,7 +591,7 @@ func (s *ServerSuite) TestGuestErrorGivesAReadableRefusal() {
 
 func (s *ServerSuite) TestBackendFailureClosesOnlyThatConnection() {
 	e := newGatewayEnv(s.T(), nil)
-	bad, good := e.grant("uid-bad"), e.grant("uid-good")
+	// Set before the grants are published, so no connection can read it early.
 	e.fc.openHook = func(_ context.Context, d Decision) error {
 		if d.Grant.WorkspaceUID == "uid-bad" {
 			return errTestBackend
@@ -558,6 +599,7 @@ func (s *ServerSuite) TestBackendFailureClosesOnlyThatConnection() {
 
 		return nil
 	}
+	bad, good := e.grant("uid-bad"), e.grant("uid-good")
 	cBad, cGood := e.dialGrant(bad), e.dialGrant(good)
 	eventually(s.T(), "failed connection closed", func() bool {
 		_, _, err := cBad.SendRequest("keepalive@openssh.com", true, nil)

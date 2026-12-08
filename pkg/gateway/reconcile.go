@@ -8,9 +8,29 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 )
 
-// reconcileLoop re-reads the policy and checks that granted workspaces still
-// exist, so a deletion outside this process cannot leave a session
-// authorized for longer than one interval.
+// startReconcile runs the reconcile loop under its own context, which
+// shutdown cancels and waits for.
+func (w *Worker) startReconcile(parent context.Context) {
+	ctx, cancel := context.WithCancel(parent)
+	done := make(chan struct{})
+	w.reconcileStop, w.reconcileDone = cancel, done
+	go func() {
+		defer close(done)
+		w.reconcileLoop(ctx)
+	}()
+}
+
+func (w *Worker) stopReconcile() {
+	if w.reconcileStop == nil {
+		return
+	}
+	w.reconcileStop()
+	<-w.reconcileDone
+}
+
+// reconcileLoop re-reads the policy and checks, on each interval, that
+// granted workspaces still exist. It is a poll: a deletion made outside this
+// process is noticed on the next pass, and a slow or failing lookup delays it.
 func (w *Worker) reconcileLoop(ctx context.Context) {
 	ticker := time.NewTicker(w.opts.ReconcileInterval)
 	defer ticker.Stop()
@@ -38,15 +58,19 @@ func (w *Worker) reconcile(ctx context.Context) {
 
 // syncFromDisk adopts a policy another process wrote while the worker was
 // starting, which the offline edit rules otherwise exclude.
+//
+// It reads under w.mu: a read taken before a control mutation committed
+// would otherwise reach adopt after that mutation was acknowledged and undo
+// it.
 func (w *Worker) syncFromDisk() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	p, err := w.store.Load()
 	if err != nil {
 		log.Warnf("gateway reconcile could not read the policy: %v", err)
 
 		return
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	if p.Gateway.Generation != w.policy.Gateway.Generation {
 		w.adopt(p)
 	}

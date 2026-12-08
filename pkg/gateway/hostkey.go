@@ -58,8 +58,13 @@ func (s *Store) createHostKey() (ssh.Signer, error) {
 	}
 	defer unlock()
 	// Another process may have created it while this one waited.
-	if signer, err := s.readHostKey(); err == nil {
+	signer, err := s.readHostKey()
+	if err == nil {
 		return signer, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		// A transient read error must not replace a key clients have pinned.
+		return nil, err
 	}
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

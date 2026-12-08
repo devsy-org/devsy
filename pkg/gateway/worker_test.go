@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/stretchr/testify/suite"
+	"golang.org/x/crypto/ssh"
 )
 
 type WorkerSuite struct {
@@ -40,7 +42,9 @@ func (s *WorkerSuite) TestOfflineEditsThenServe() {
 	defer func() { _ = c.Close() }()
 	sess, err := c.NewSession()
 	s.Require().NoError(err)
-	s.Require().Error(sess.Run("echo"), "exit status 3 proves the bridge ran")
+	var exit *ssh.ExitError
+	s.Require().ErrorAs(sess.Run("echo"), &exit, "the command must finish with an exit status")
+	s.Equal(3, exit.ExitStatus(), "exit status 3 proves the bridge ran the command")
 	s.Equal(int32(1), e.fc.opens.Load())
 }
 
@@ -75,8 +79,13 @@ func (s *WorkerSuite) TestRevokeThroughControlAcknowledgesGeneration() {
 func (s *WorkerSuite) TestRevokeWorkspaceDoesNotWaitForSlowBackendClose() {
 	e := newWorkerEnv(s.T())
 	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseHook := func() { releaseOnce.Do(func() { close(release) }) }
 	e.fc.closeHook = func() { <-release }
 	e.run()
+	// Registered after run, so it runs before the worker cleanup waits for
+	// shutdown: a failed assertion cannot leave the backend close blocked.
+	s.T().Cleanup(releaseHook)
 	c, err := e.dial()
 	s.Require().NoError(err)
 	defer func() { _ = c.Close() }()
@@ -89,7 +98,7 @@ func (s *WorkerSuite) TestRevokeWorkspaceDoesNotWaitForSlowBackendClose() {
 	})
 
 	s.Require().NoError(err, "the delete hook must not wait for the backend close")
-	close(release)
+	releaseHook()
 	eventually(s.T(), "backend closed", func() bool { return e.fc.closes.Load() == 1 })
 }
 
@@ -210,9 +219,11 @@ func rawControl(s *WorkerSuite, e *workerEnv, payload []byte) ControlResponse {
 	s.Require().NoError(err)
 	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	// An oversized payload may be refused before it is fully sent.
 	_, _ = conn.Write(payload)
 	var resp ControlResponse
-	_ = json.NewDecoder(conn).Decode(&resp)
+	s.Require().NoError(json.NewDecoder(conn).Decode(&resp),
+		"the server must answer with a refusal, not close without a reply")
 
 	return resp
 }
@@ -230,7 +241,8 @@ func (s *WorkerSuite) TestControlRejectsBadRequests() {
 	noMutation, _ := json.Marshal(ControlRequest{Op: OpMutate, GatewayID: p.Gateway.ID})
 	s.False(rawControl(s, e, noMutation).OK)
 	s.False(rawControl(s, e, []byte(strings.Repeat("{", 2*maxControlBytes))).OK)
-	s.False(rawControl(s, e, []byte(`{"op":"status","extra":1}`)).OK)
+	unknownField := fmt.Sprintf(`{"op":"status","gatewayId":%q,"extra":1}`, p.Gateway.ID)
+	s.False(rawControl(s, e, []byte(unknownField)).OK, "the extra field is the only fault")
 	badKind, _ := json.Marshal(ControlRequest{
 		Op: OpMutate, GatewayID: p.Gateway.ID, Mutation: &Mutation{Kind: "drop-everything"},
 	})
@@ -377,14 +389,14 @@ func (s *WorkerSuite) TestStaleProcessRefNeverKillsUnrelatedProcess() {
 		_ = victim.Wait()
 	}()
 	s.Require().NoError(e.store.SaveWorker(WorkerState{
-		GatewayID: "x", Status: WorkerListening,
+		GatewayID: e.ctl.gatewayID(), Status: WorkerListening,
 		Process: command.ProcessRef{
 			PID: victim.Process.Pid, TreeKind: command.ProcessTreeUnixGroup,
 			TreeID: fmt.Sprint(victim.Process.Pid), Identity: "stale-identity",
 		},
 	}))
 
-	e.ctl.abortLaunch()
+	_ = e.ctl.terminateOwned()
 
 	s.Require().
 		NoError(victim.Process.Signal(syscall.Signal(0)), "the unrelated process still runs")
@@ -418,18 +430,25 @@ func runUntilSignal(w *Worker) error {
 	return w.Run(ctx)
 }
 
+// teardownWorker stops a launched helper even when an assertion fails, and
+// waits for it before the directories it uses are removed. Register it after
+// the fixtures it depends on: cleanups run last in, first out.
+func (s *WorkerSuite) teardownWorker(e *workerEnv) {
+	s.T().Cleanup(func() {
+		_ = e.ctl.terminateOwned()
+		if !e.ctl.waitExit(context.Background(), 10*time.Second) {
+			s.T().Error("the helper worker did not exit")
+		}
+	})
+}
+
 func (s *WorkerSuite) TestStartStopLifecycleWithRealWorkerProcess() {
 	if runtime.GOOS == testOSWindows {
 		s.T().Skip("process lifecycle is covered on Unix here")
 	}
-	home, err := os.MkdirTemp("", "gh")
-	s.Require().NoError(err)
-	defer func() { _ = os.RemoveAll(home) }()
-	s.T().Setenv(config.EnvHome, home)
-	config.ResetPathManager()
-	defer config.ResetPathManager()
-
+	s.useTempHome()
 	e := newWorkerEnv(s.T())
+	s.teardownWorker(e)
 	opts := StartOptions{
 		Executable: os.Args[0],
 		Args:       []string{"-test.run=^TestHelperWorker$"},
@@ -469,14 +488,9 @@ func (s *WorkerSuite) TestStartReportsBindFailure() {
 	if runtime.GOOS == testOSWindows {
 		s.T().Skip("process lifecycle is covered on Unix here")
 	}
-	home, err := os.MkdirTemp("", "gh")
-	s.Require().NoError(err)
-	defer func() { _ = os.RemoveAll(home) }()
-	s.T().Setenv(config.EnvHome, home)
-	config.ResetPathManager()
-	defer config.ResetPathManager()
-
+	s.useTempHome()
 	e := newWorkerEnv(s.T())
+	s.teardownWorker(e)
 	blocker, err := net.Listen("tcp", e.addr)
 	s.Require().NoError(err)
 	defer func() { _ = blocker.Close() }()
@@ -585,4 +599,137 @@ func (s *ListenerSlotSuite) TestOverlappingMoveReportsBothErrorsWhenRollbackFail
 	s.Require().ErrorIs(err, newErr)
 	s.Require().ErrorIs(err, oldErr)
 	s.Empty(slot.Addr(), "an accurate stopped state, not a stale address")
+}
+
+func (s *WorkerSuite) useTempHome() {
+	home, err := os.MkdirTemp("", "gh")
+	s.Require().NoError(err)
+	s.T().Cleanup(func() { _ = os.RemoveAll(home) })
+	s.T().Setenv(config.EnvHome, home)
+	config.ResetPathManager()
+	s.T().Cleanup(config.ResetPathManager)
+}
+
+func (s *WorkerSuite) TestStopTerminatesVerifiedWorkerWhenControlSocketIsGone() {
+	if runtime.GOOS == testOSWindows {
+		s.T().Skip("the control endpoint is a named pipe on Windows")
+	}
+	s.useTempHome()
+	e := newWorkerEnv(s.T())
+	opts := StartOptions{
+		Executable: os.Args[0],
+		Args:       []string{"-test.run=^TestHelperWorker$"},
+		Env:        append(os.Environ(), "GATEWAY_HELPER_DIR="+e.store.Dir()),
+		Timeout:    20 * time.Second,
+	}
+	ctx := context.Background()
+	s.teardownWorker(e)
+	_, err := e.ctl.Start(ctx, opts)
+	s.Require().NoError(err)
+	s.Require().NoError(os.Remove(e.store.ControlPath()))
+
+	s.Require().NoError(e.ctl.Stop(ctx, 10*time.Second))
+
+	st, err := e.ctl.Status(ctx)
+	s.Require().NoError(err)
+	s.False(st.Alive, "the worker holding the lock was terminated")
+	s.False(st.Policy.Gateway.Enabled, "enabled=false is persisted once the lock is free")
+	s.Len(st.Policy.Grants, 1, "stop keeps grants")
+	_, err = e.dial()
+	s.Require().Error(err, "the listener is closed")
+}
+
+func (s *WorkerSuite) TestStopReportsListenerActiveWhenWorkerCannotBeVerified() {
+	if runtime.GOOS == testOSWindows {
+		s.T().Skip("the control endpoint is a named pipe on Windows")
+	}
+	e := newWorkerEnv(s.T())
+	e.run() // in-process: no launcher saved a process reference
+	s.Require().NoError(os.Remove(e.store.ControlPath()))
+
+	err := e.ctl.Stop(context.Background(), 300*time.Millisecond)
+
+	s.Require().ErrorIs(err, ErrWorkerUnreachable)
+	s.Contains(err.Error(), "may still be active")
+	c, err := e.dial()
+	s.Require().NoError(err, "nothing was terminated")
+	_ = c.Close()
+	p, err := e.store.Load()
+	s.Require().NoError(err)
+	s.True(p.Gateway.Enabled)
+}
+
+func (s *WorkerSuite) TestWorkerReportsLaunchIDFromEnvironment() {
+	s.T().Setenv(LaunchIDEnv, "launch-from-env")
+	e := newWorkerEnv(s.T())
+	e.run()
+
+	st, err := e.ctl.Status(context.Background())
+	s.Require().NoError(err)
+	s.Require().NotNil(st.Worker)
+	s.Equal("launch-from-env", st.Worker.LaunchID, "no saved state is read, so no stale ID")
+}
+
+func (s *WorkerSuite) TestReconcileKeepsGrantWhenLookupFails() {
+	e := newWorkerEnv(s.T())
+	e.res.fail(errors.New("read workspace config: input/output error"))
+	e.run()
+	start := e.res.lookupCount()
+	eventually(s.T(), "several failed lookups", func() bool {
+		return e.res.lookupCount() >= start+3
+	})
+
+	p, err := e.store.Load()
+	s.Require().NoError(err)
+	g, _ := p.FindGrant(e.grant.ID)
+	s.False(g.Revoked, "an unreadable record does not prove the workspace is gone")
+	_, ok := p.FindWorkspace(testContext, testUID1)
+	s.True(ok)
+}
+
+func (s *WorkerSuite) TestReconcileReadsPolicyUnderWorkerLock() {
+	e := newWorkerEnv(s.T())
+	e.reconcileEvery = time.Hour
+	e.run()
+	w := e.worker
+
+	w.mu.Lock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w.syncFromDisk()
+	}()
+	// A control mutation commits while the reconcile pass waits for the lock.
+	time.Sleep(100 * time.Millisecond)
+	next, err := e.store.Update(context.Background(), func(p *Policy) (bool, error) {
+		return p.Configure("", "later.example.net") == nil, nil
+	})
+	s.Require().NoError(err)
+	w.mu.Unlock()
+	<-done
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	s.Equal(next.Gateway.Generation, w.policy.Gateway.Generation,
+		"the policy is read after the lock is taken, never before")
+}
+
+func (s *WorkerSuite) TestShutdownWaitsForReconcileBeforeReleasingWorkerLock() {
+	e := newWorkerEnv(s.T())
+	release := e.res.blockLookups()
+	s.T().Cleanup(release)
+	e.run()
+	eventually(s.T(), "lookup in flight", func() bool { return e.res.lookupCount() > 0 })
+
+	e.cancel()
+	time.Sleep(200 * time.Millisecond)
+	alive, err := e.ctl.workerAlive()
+	s.Require().NoError(err)
+	s.True(alive, "the lock is held while a lookup is still running")
+
+	release()
+	s.Require().NoError(e.wait())
+	alive, err = e.ctl.workerAlive()
+	s.Require().NoError(err)
+	s.False(alive)
 }

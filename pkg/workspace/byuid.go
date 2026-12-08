@@ -3,6 +3,8 @@ package workspace
 import (
 	"errors"
 	"fmt"
+	"os"
+	"strings"
 
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -14,6 +16,9 @@ var (
 	ErrUIDNotFound     = errors.New("no workspace has that uid")
 	ErrUIDAmbiguous    = errors.New("more than one workspace has that uid")
 	ErrPlatformManaged = errors.New("platform-managed workspaces cannot be shared")
+	// ErrScanIncomplete means a record could not be read, so a missing UID
+	// does not prove the workspace is gone.
+	ErrScanIncomplete = errors.New("workspace scan was incomplete")
 )
 
 // FindByUID returns the persisted workspace record with the given UID in one
@@ -24,7 +29,7 @@ func FindByUID(contextName, uid string) (*providerpkg.Workspace, error) {
 	if uid == "" {
 		return nil, fmt.Errorf("%w: empty uid", ErrUIDNotFound)
 	}
-	all, err := ListLocalWorkspaces(contextName, false)
+	all, complete, err := scanLocalWorkspaces(contextName)
 	if err != nil {
 		return nil, fmt.Errorf("list workspaces: %w", err)
 	}
@@ -39,6 +44,10 @@ func FindByUID(contextName, uid string) (*providerpkg.Workspace, error) {
 		found = ws
 	}
 	if found == nil {
+		if !complete {
+			return nil, ErrScanIncomplete
+		}
+
 		return nil, ErrUIDNotFound
 	}
 	if found.IsPlatform() {
@@ -46,6 +55,36 @@ func FindByUID(contextName, uid string) (*providerpkg.Workspace, error) {
 	}
 
 	return found, nil
+}
+
+// scanLocalWorkspaces lists the persisted records and reports whether every
+// entry was readable. A record that is absent is not a read failure; one that
+// exists but cannot be loaded makes the scan incomplete.
+func scanLocalWorkspaces(contextName string) ([]*providerpkg.Workspace, bool, error) {
+	dir, err := providerpkg.GetWorkspacesDir(contextName)
+	if err != nil {
+		return nil, false, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, false, err
+	}
+	complete := true
+	var all []*providerpkg.Workspace
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		ws, lerr := providerpkg.LoadWorkspaceConfig(contextName, entry.Name())
+		switch {
+		case lerr == nil:
+			all = append(all, ws)
+		case !os.IsNotExist(lerr):
+			complete = false
+		}
+	}
+
+	return all, complete, nil
 }
 
 // LoadClientByUID resolves the workspace by UID in the config's context and

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"sync"
 	"time"
 
@@ -25,9 +26,15 @@ type WorkerOptions struct {
 	Resolver Resolver
 	Limits   Limits
 
-	// ReconcileInterval bounds how long a deleted workspace can stay
-	// authorized. Default 30 seconds.
+	// ReconcileInterval is how often the worker polls the policy file and
+	// the workspace records. Revocation through the control transport does
+	// not wait for it; a deletion made elsewhere is noticed on the next pass,
+	// later if a lookup is slow or fails. Default 30 seconds.
 	ReconcileInterval time.Duration
+
+	// LaunchID is the supervisor's ID for this process. It defaults to the
+	// value in LaunchIDEnv.
+	LaunchID string
 
 	// KeepAlive overrides server keepalive settings (tests).
 	KeepAlive ServerOptions
@@ -43,6 +50,11 @@ type Worker struct {
 	srv  *Server
 	slot *listenerSlot
 	ctl  *controlServer
+
+	// reconcileStop cancels the reconcile loop and reconcileDone reports that
+	// it, and any lookup it started, has returned.
+	reconcileStop context.CancelFunc
+	reconcileDone chan struct{}
 
 	mu        sync.Mutex
 	policy    *Policy
@@ -63,8 +75,13 @@ func NewWorker(opts WorkerOptions) (*Worker, error) {
 	if opts.ReconcileInterval <= 0 {
 		opts.ReconcileInterval = defaultReconcileInterval
 	}
+	if opts.LaunchID == "" {
+		opts.LaunchID = os.Getenv(LaunchIDEnv)
+	}
 
-	return &Worker{opts: opts, store: opts.Store, stop: make(chan struct{})}, nil
+	return &Worker{
+		opts: opts, store: opts.Store, launchID: opts.LaunchID, stop: make(chan struct{}),
+	}, nil
 }
 
 // Run serves until ctx ends or the gateway is disabled. It reloads the
@@ -135,9 +152,6 @@ func (w *Worker) start(ctx context.Context) error {
 		return err
 	}
 	w.policy, w.applied, w.started = p, p.Gateway.Generation, time.Now()
-	if st, err := w.store.LoadWorker(); err == nil && st != nil {
-		w.launchID = st.LaunchID
-	}
 	if err := w.buildServer(hostKey); err != nil {
 		return err
 	}
@@ -173,7 +187,7 @@ func (w *Worker) startControl(ctx context.Context) error {
 	}
 	w.ctl = newControlServer(ln, w.handleControl)
 	go w.ctl.serve(ctx)
-	go w.reconcileLoop(ctx)
+	w.startReconcile(ctx)
 	w.publish()
 
 	return nil
@@ -189,6 +203,10 @@ func (w *Worker) wait(ctx context.Context) {
 // shutdown closes the listener, every connection and the control socket,
 // then publishes the stopped state. It tolerates a partly started worker.
 func (w *Worker) shutdown(final WorkerStatus) {
+	// A reconcile pass may still be inside a lookup. It must return before
+	// the worker lock is released, or a late result could write the policy
+	// after another worker took ownership.
+	w.stopReconcile()
 	if w.slot != nil {
 		w.slot.Close()
 	}

@@ -50,13 +50,26 @@ func freeAddr(t testing.TB) string {
 }
 
 type fakeResolver struct {
-	mu    sync.Mutex
-	state map[string]WorkspaceInfo
+	mu      sync.Mutex
+	state   map[string]WorkspaceInfo
+	failure error
+	block   chan struct{}
+	lookups int
 }
 
 func (r *fakeResolver) Lookup(_ context.Context, contextName, uid string) (WorkspaceInfo, error) {
 	r.mu.Lock()
+	r.lookups++
+	block, failure := r.block, r.failure
+	r.mu.Unlock()
+	if block != nil {
+		<-block
+	}
+	r.mu.Lock()
 	defer r.mu.Unlock()
+	if failure != nil {
+		return WorkspaceInfo{}, failure
+	}
 	info, ok := r.state[contextName+"/"+uid]
 	if !ok {
 		return WorkspaceInfo{}, ErrWorkspaceGone
@@ -72,6 +85,31 @@ func (r *fakeResolver) set(contextName, uid, id string) {
 		r.state = map[string]WorkspaceInfo{}
 	}
 	r.state[contextName+"/"+uid] = WorkspaceInfo{ID: id}
+}
+
+// fail makes every lookup return err, standing in for an unreadable record.
+func (r *fakeResolver) fail(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failure = err
+}
+
+// blockLookups makes every lookup wait until the returned function runs.
+func (r *fakeResolver) blockLookups() (release func()) {
+	ch := make(chan struct{})
+	r.mu.Lock()
+	r.block = ch
+	r.mu.Unlock()
+	var once sync.Once
+
+	return func() { once.Do(func() { close(ch) }) }
+}
+
+func (r *fakeResolver) lookupCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.lookups
 }
 
 func (r *fakeResolver) remove(contextName, uid string) {
@@ -92,6 +130,9 @@ type workerEnv struct {
 	done   chan error
 	signer ssh.Signer
 	grant  Grant
+	worker *Worker
+	// reconcileEvery overrides the reconcile interval before run.
+	reconcileEvery time.Duration
 }
 
 // newWorkerEnv prepares a configured policy with one enabled grant but does
@@ -137,13 +178,17 @@ func (e *workerEnv) must(m Mutation) Outcome {
 // run starts a worker in this process and waits until it reports listening.
 func (e *workerEnv) run() {
 	e.t.Helper()
+	every := e.reconcileEvery
+	if every <= 0 {
+		every = 50 * time.Millisecond
+	}
 	w, err := NewWorker(WorkerOptions{
-		Store: e.store, Backend: e.fc, Resolver: e.res,
-		ReconcileInterval: 50 * time.Millisecond,
+		Store: e.store, Backend: e.fc, Resolver: e.res, ReconcileInterval: every,
 	})
 	if err != nil {
 		e.t.Fatal(err)
 	}
+	e.worker = w
 	ctx, cancel := context.WithCancel(context.Background())
 	e.cancel = cancel
 	done := make(chan error, 1)
@@ -155,6 +200,15 @@ func (e *workerEnv) run() {
 		case err := <-done:
 			done <- err
 		case <-time.After(5 * time.Second):
+			// The store directory is removed by an earlier-registered
+			// cleanup, so wait for Run instead of freeing it under the worker.
+			e.t.Error("worker did not stop within 5s; waiting before the store is removed")
+			select {
+			case err := <-done:
+				done <- err
+			case <-time.After(30 * time.Second):
+				e.t.Error("worker still running; its store is removed anyway")
+			}
 		}
 	})
 	eventually(e.t, "worker listening", func() bool {

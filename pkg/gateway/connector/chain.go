@@ -104,10 +104,12 @@ func serveFinal(
 				return err
 			}
 			up.Store(true)
-			ready <- final
+			// Run the callback before publishing readiness, so a caller that
+			// sees the connection ready also sees the callback done.
 			if spec.onReady != nil {
 				spec.onReady()
 			}
+			ready <- final
 			<-hctx.Done()
 
 			return final.Close()

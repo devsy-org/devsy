@@ -13,10 +13,19 @@ import (
 // on an interval, so a failure here only delays revocation.
 func revokeGatewayAccess(ctx context.Context, c client.BaseWorkspaceClient) {
 	ws := c.WorkspaceConfig()
-	if ws == nil || ws.UID == "" {
+	if ws == nil {
 		return
 	}
-	if err := gateway.RevokeForWorkspace(ctx, ws.Context, ws.UID); err != nil {
-		log.Warnf("could not revoke remote access for workspace %s: %v", ws.ID, err)
+	revokeGatewayAccessByUID(ctx, ws.Context, ws.UID, ws.ID)
+}
+
+// revokeGatewayAccessByUID is the shared revoke step for every delete path,
+// including the forced folder removal that has no workspace client.
+func revokeGatewayAccessByUID(ctx context.Context, contextName, uid, workspaceID string) {
+	if uid == "" {
+		return
+	}
+	if err := gateway.RevokeForWorkspace(ctx, contextName, uid); err != nil {
+		log.Warnf("could not revoke remote access for workspace %s: %v", workspaceID, err)
 	}
 }

@@ -13,6 +13,10 @@ type sessionBridge struct {
 	guest   ssh.Channel
 	backend ssh.Channel
 	started atomic.Bool
+	// reqMu is held while one guest request is forwarded and answered, so the
+	// bridge can tell that no reply is still owed before it closes the guest
+	// channel.
+	reqMu sync.Mutex
 }
 
 func bridgeSession(nc ssh.NewChannel, backend channelOpener) {
@@ -58,6 +62,11 @@ func (b *sessionBridge) run(greqs, breqs <-chan *ssh.Request) {
 		<-backendDone
 	case <-backendDone:
 	}
+	// A program that finishes at once can end the backend channel before the
+	// reply to the request that started it reached the guest. Closing first
+	// would turn that reply into EOF for the client.
+	b.reqMu.Lock()
+	b.reqMu.Unlock() //nolint:staticcheck // barrier: wait for the in-flight reply
 	// EOF is sent only after both output streams are drained: the SSH
 	// library does not lock CloseWrite against concurrent writers.
 	out.Wait()
@@ -74,7 +83,9 @@ func (b *sessionBridge) run(greqs, breqs <-chan *ssh.Request) {
 // shell, exec or subsystem is refused so a session starts one program.
 func (b *sessionBridge) pumpGuestRequests(reqs <-chan *ssh.Request) {
 	for r := range reqs {
+		b.reqMu.Lock()
 		b.handleGuestRequest(r)
+		b.reqMu.Unlock()
 	}
 }
 
@@ -85,6 +96,13 @@ func (b *sessionBridge) handleGuestRequest(r *ssh.Request) {
 		return
 	}
 	if err := validateSessionRequest(r.Type, r.Payload); err != nil {
+		replyTo(r, false)
+
+		return
+	}
+	if r.Type == reqSignal && r.WantReply {
+		// The final server buffers a signal and never answers it, so a
+		// forwarded reply request would wait forever and pin the channel.
 		replyTo(r, false)
 
 		return

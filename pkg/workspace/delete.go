@@ -293,15 +293,26 @@ func forceDeleteFolder(
 		return "", err
 	}
 
+	// The record holds the UID the gateway keys grants on, so read it before
+	// the folder goes. A record that cannot be read leaves the UID empty; the
+	// gateway then revokes on its next reconcile, once the scan shows the
+	// workspace is gone.
+	contextName := opts.DevsyConfig.DefaultContext
+	uid := ""
+	if ws, err := providerpkg.LoadWorkspaceConfig(contextName, workspaceID); err == nil {
+		uid = ws.UID
+	}
+
 	err := clientimplementation.DeleteWorkspaceFolder(
 		clientimplementation.DeleteWorkspaceFolderParams{
-			Context:     opts.DevsyConfig.DefaultContext,
+			Context:     contextName,
 			WorkspaceID: workspaceID,
 		},
 	)
 	if err != nil {
 		return "", err
 	}
+	revokeGatewayAccessByUID(ctx, contextName, uid, workspaceID)
 
 	log.Infof("deleted workspace %s", workspaceID)
 

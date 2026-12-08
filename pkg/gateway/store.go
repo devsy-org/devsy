@@ -99,7 +99,8 @@ func decodePolicy(data []byte) (*Policy, error) {
 	if err := dec.Decode(&p); err != nil {
 		return nil, fmt.Errorf("decode gateway policy: %w", err)
 	}
-	if dec.More() {
+	// More reports false before a stray closing bracket, so require EOF.
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		return nil, errors.New("decode gateway policy: trailing data")
 	}
 	if err := p.Validate(); err != nil {
@@ -164,11 +165,12 @@ func (s *Store) write(p *Policy) error {
 	if err != nil {
 		return fmt.Errorf("encode gateway policy: %w", err)
 	}
+	data = append(data, '\n')
 	if len(data) > MaxPolicyBytes {
 		return fmt.Errorf("gateway policy would exceed %d bytes", MaxPolicyBytes)
 	}
 
-	return s.writePrivate(policyFileName, append(data, '\n'))
+	return s.writePrivate(policyFileName, data)
 }
 
 func (s *Store) writePrivate(name string, data []byte) error {

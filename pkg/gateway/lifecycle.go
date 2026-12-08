@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"time"
 
@@ -17,6 +18,9 @@ import (
 )
 
 const (
+	// LaunchIDEnv carries the launch ID from the supervisor to its worker, so
+	// the worker reports it from its first answer on.
+	LaunchIDEnv         = "DEVSY_GATEWAY_LAUNCH_ID"
 	startLockFile       = "start.lock"
 	defaultStartTimeout = 20 * time.Second
 	defaultStopTimeout  = 10 * time.Second
@@ -57,14 +61,14 @@ func (c *Controller) Start(ctx context.Context, opts StartOptions) (*WorkerInfo,
 	if err != nil {
 		return nil, err
 	}
-	launchID := ""
+	var l *launched
 	if !alive {
-		if launchID, err = c.launch(opts); err != nil {
+		if l, err = c.launch(opts); err != nil {
 			return nil, err
 		}
 	}
 
-	return c.waitReady(ctx, launchID, opts.Timeout)
+	return c.waitReady(ctx, l, opts.Timeout)
 }
 
 func (c *Controller) lockStart(ctx context.Context) (func(), error) {
@@ -79,56 +83,92 @@ func (c *Controller) lockStart(ctx context.Context) (func(), error) {
 	return func() { _ = l.Unlock() }, nil
 }
 
-// launch starts the detached worker and records its process reference.
-func (c *Controller) launch(opts StartOptions) (string, error) {
+// launched identifies the worker one Start launched.
+type launched struct {
+	id  string
+	ref command.ProcessRef
+}
+
+// launch starts the detached worker and records its process reference. The
+// launch ID reaches the worker through its environment, so the worker never
+// reports an empty or older ID while the supervisor is still saving its own.
+func (c *Controller) launch(opts StartOptions) (*launched, error) {
 	if opts.Executable == "" {
-		return "", errors.New("worker executable is required")
+		return nil, errors.New("worker executable is required")
 	}
-	id := c.gatewayID()
+	gatewayID := c.gatewayID()
 	launchID, err := randomHex(8)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
+	l := &launched{id: launchID}
+	env := opts.Env
+	if env == nil {
+		env = os.Environ()
+	}
+	env = append(slices.Clone(env), LaunchIDEnv+"="+launchID)
 	err = command.StartSupervisedBackground(command.SupervisedStartOptions{
 		Name: WorkerProcessName(c.Store),
 		OnStarted: func(ref command.ProcessRef) error {
-			return c.Store.SaveWorker(WorkerState{
-				GatewayID: id, Process: ref, LaunchID: launchID,
-				Status: WorkerStarting, StartedAt: time.Now(),
-			})
+			l.ref = ref
+
+			return c.saveLaunch(gatewayID, launchID, ref)
 		},
 	}, func() (*exec.Cmd, error) {
 		return &exec.Cmd{
 			Path: opts.Executable,
 			Args: append([]string{opts.Executable}, opts.Args...),
-			Env:  opts.Env,
+			Env:  env,
 		}, nil
 	})
 	if err != nil {
-		return "", fmt.Errorf("start gateway worker: %w", err)
+		return nil, fmt.Errorf("start gateway worker: %w", err)
 	}
 
-	return launchID, nil
+	return l, nil
+}
+
+// saveLaunch records the process reference. A worker of the same launch may
+// already have published its state, which stays.
+func (c *Controller) saveLaunch(gatewayID, launchID string, ref command.ProcessRef) error {
+	st, err := c.Store.LoadWorker()
+	if err != nil || st == nil || st.LaunchID != launchID {
+		st = &WorkerState{
+			GatewayID: gatewayID, LaunchID: launchID,
+			Status: WorkerStarting, StartedAt: time.Now(),
+		}
+	}
+	st.Process = ref
+
+	return c.Store.SaveWorker(*st)
 }
 
 // waitReady polls until the worker reports listening. A nil return from the
 // launcher proves nothing about readiness.
 func (c *Controller) waitReady(
 	ctx context.Context,
-	launchID string,
+	l *launched,
 	timeout time.Duration,
 ) (*WorkerInfo, error) {
 	if timeout <= 0 {
 		timeout = defaultStartTimeout
 	}
 	deadline := time.Now().Add(timeout)
+	budget, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	launchID := l.idOrEmpty()
 	for {
-		info, done, err := c.readyOnce(ctx, launchID)
-		if done {
+		// Probes stop at the readiness budget, and an answer that arrives
+		// after it is not accepted.
+		info, done, err := c.readyOnce(budget, launchID)
+		if done && budget.Err() == nil {
 			return info, err
 		}
-		if time.Now().After(deadline) {
-			c.abortLaunch()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if budget.Err() != nil {
+			c.abortLaunch(l)
 
 			return nil, fmt.Errorf(
 				"the gateway worker was not ready after %s%s",
@@ -137,11 +177,18 @@ func (c *Controller) waitReady(
 			)
 		}
 		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		case <-budget.Done():
 		case <-time.After(pollInterval):
 		}
 	}
+}
+
+func (l *launched) idOrEmpty() string {
+	if l == nil {
+		return ""
+	}
+
+	return l.id
 }
 
 func (c *Controller) readyOnce(ctx context.Context, launchID string) (*WorkerInfo, bool, error) {
@@ -207,13 +254,42 @@ func (c *Controller) exitedError() error {
 	return fmt.Errorf("the gateway worker exited before it was ready%s", c.streamHint())
 }
 
-// abortLaunch terminates a worker that never became ready. The saved
-// process identity keeps a recycled PID from matching someone else.
-func (c *Controller) abortLaunch() {
-	st, _ := c.Store.LoadWorker()
-	if st != nil && st.Process.PID > 0 {
-		_ = command.DefaultProcessController().Terminate(st.Process)
+// abortLaunch terminates the worker this Start launched when it never became
+// ready. A Start that only found a running worker has nothing to abort, and a
+// saved record of a different launch is never touched. The reference comes
+// from the launch itself, so a recycled PID cannot match someone else.
+func (c *Controller) abortLaunch(l *launched) {
+	if l == nil || l.id == "" || l.ref.PID <= 0 {
+		return
 	}
+	if st, _ := c.Store.LoadWorker(); st != nil && st.LaunchID != "" && st.LaunchID != l.id {
+		return
+	}
+	_ = command.DefaultProcessController().Terminate(l.ref)
+}
+
+// terminateOwned terminates the worker the saved state names, after checking
+// that the state belongs to this gateway and carries a process identity that
+// can tell the worker from a recycled PID. It never signals a process that
+// cannot be verified. It reports whether a worker was signalled.
+func (c *Controller) terminateOwned() error {
+	st, err := c.Store.LoadWorker()
+	if err != nil {
+		return err
+	}
+	id := c.gatewayID()
+	switch {
+	case st == nil || id == "" || st.GatewayID != id:
+		return errors.New("no saved worker process belongs to this gateway")
+	case st.Process.PID <= 0 || !verifiableRef(st.Process):
+		return errors.New("the saved worker process cannot be verified")
+	}
+
+	return command.DefaultProcessController().Terminate(st.Process)
+}
+
+func verifiableRef(ref command.ProcessRef) bool {
+	return ref.Identity != "" || ref.TreeKind == command.ProcessTreeWindowsJob && ref.TreeID != ""
 }
 
 // streamHint appends the worker's last output, which carries no secrets.
@@ -235,17 +311,47 @@ func (c *Controller) streamHint() string {
 
 // Stop persists enabled=false, keeps every grant, waits for the worker to
 // exit and terminates it only when it does not. Repeating it is harmless.
+//
+// A worker that holds its lock but does not answer its control endpoint is
+// terminated through its saved, verified process reference, and the setting
+// is persisted once its lock is free. Without a verified reference Stop
+// reports that the listener may still be active.
 func (c *Controller) Stop(ctx context.Context, timeout time.Duration) error {
-	if _, err := c.Mutate(ctx, Mutation{Kind: MutSetEnabled, Enabled: false}); err != nil {
-		return err
-	}
 	if timeout <= 0 {
 		timeout = defaultStopTimeout
+	}
+	_, err := c.Mutate(ctx, Mutation{Kind: MutSetEnabled, Enabled: false})
+	if errors.Is(err, ErrWorkerUnreachable) {
+		return c.stopUnreachable(ctx, timeout, err)
+	}
+	if err != nil {
+		return err
 	}
 	if c.waitExit(ctx, timeout) {
 		return nil
 	}
-	c.abortLaunch()
+
+	return c.forceStop(ctx, timeout)
+}
+
+func (c *Controller) stopUnreachable(
+	ctx context.Context,
+	timeout time.Duration,
+	unreachable error,
+) error {
+	if err := c.forceStop(ctx, timeout); err != nil {
+		return fmt.Errorf("%w; the listener may still be active: %w", unreachable, err)
+	}
+	_, err := c.Mutate(ctx, Mutation{Kind: MutSetEnabled, Enabled: false})
+
+	return err
+}
+
+// forceStop terminates the verified worker and waits for its lock to free.
+func (c *Controller) forceStop(ctx context.Context, timeout time.Duration) error {
+	if err := c.terminateOwned(); err != nil {
+		return err
+	}
 	if c.waitExit(ctx, timeout) {
 		return nil
 	}

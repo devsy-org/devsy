@@ -114,18 +114,20 @@ func applyRevokeWorkspace(m Mutation, p *Policy, _ time.Time) (MutationResult, b
 	if err := validateRef(m.Context, m.WorkspaceUID); err != nil {
 		return MutationResult{}, false, err
 	}
+	before := p.Gateway.Generation
 	n := p.RevokeWorkspace(m.Context, m.WorkspaceUID)
 
-	return MutationResult{Revoked: n}, n > 0, nil
+	return MutationResult{Revoked: n}, p.Gateway.Generation != before, nil
 }
 
 func applyRevokeContext(m Mutation, p *Policy, _ time.Time) (MutationResult, bool, error) {
 	if err := validateContextName(m.Context); err != nil {
 		return MutationResult{}, false, err
 	}
+	before := p.Gateway.Generation
 	n := p.RevokeContext(m.Context)
 
-	return MutationResult{Revoked: n}, n > 0, nil
+	return MutationResult{Revoked: n}, p.Gateway.Generation != before, nil
 }
 
 func applySetDisplayID(m Mutation, p *Policy, _ time.Time) (MutationResult, bool, error) {
