@@ -4,6 +4,15 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 vi.mock("$lib/components/update/UpdatesPanel.svelte", () => ({
   default: vi.fn(),
 }))
+vi.mock("$lib/ipc/gateway.js", () => ({
+  gatewayStatus: vi.fn(async () => ({
+    configured: false,
+    worker: { state: "disabled", appliedGeneration: 0 },
+  })),
+  gatewayConfigure: vi.fn(),
+  gatewayStart: vi.fn(),
+  gatewayStop: vi.fn(),
+}))
 
 import SettingsPage from "./SettingsPage.svelte"
 
@@ -56,6 +65,19 @@ describe("SettingsPage layout", () => {
     ]) {
       expect(screen.getByRole("heading", { name, level: 2 })).toBeTruthy()
     }
+  })
+
+  it("renders Remote access as disabled until the worker reports otherwise", async () => {
+    render(SettingsPage)
+
+    expect(
+      screen.getByRole("heading", { name: "Remote access", level: 2 }),
+    ).toBeTruthy()
+    const badge = await screen.findByTestId("gateway-worker-state")
+    expect(badge.textContent).toBe("Disabled")
+    expect(
+      screen.getByText("Remote access is off. Nothing is listening."),
+    ).toBeTruthy()
   })
 
   it("omits legacy Advanced controls that have no runtime consumers", () => {

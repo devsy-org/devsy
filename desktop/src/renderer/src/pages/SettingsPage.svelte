@@ -56,6 +56,7 @@ import type {
 import type { LogLevel, TrayNotificationLevel } from "$shared/app-settings.js"
 import * as Select from "$lib/components/ui/select/index.js"
 import UpdatesPanel from "$lib/components/update/UpdatesPanel.svelte"
+import RemoteAccessSettings from "$lib/components/gateway/RemoteAccessSettings.svelte"
 import { Skeleton } from "$lib/components/ui/skeleton/index.js"
 import { trackEngagement } from "$lib/analytics.js"
 
@@ -437,6 +438,8 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
           </div>
         </div>
       </section>
+
+      <RemoteAccessSettings />
 
       <section id="appearance" aria-labelledby="appearance-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
         <h2 id="appearance-heading" class="text-lg font-semibold">Appearance</h2>

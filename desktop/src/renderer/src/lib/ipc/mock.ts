@@ -32,6 +32,7 @@ import {
   type WorkspacePresentationReply,
   type WorkspacePresentationRequest,
 } from "$shared/workspace-presentation.js"
+import { gatewayMockHandlers } from "./gateway-mock-fixtures.js"
 
 // ── Sample data ──────────────────────────────────────────────────────
 
@@ -801,6 +802,9 @@ const COMMANDS: Record<string, Handler> = {
 
   // Analytics
   analytics_track: () => undefined,
+
+  // Remote access (gateway)
+  ...gatewayMockHandlers,
 }
 
 // ── Mock invoke ──────────────────────────────────────────────────────

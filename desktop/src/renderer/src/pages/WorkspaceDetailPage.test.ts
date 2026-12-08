@@ -39,6 +39,31 @@ vi.mock("$lib/ipc/events.js", () => ({
   onCommandProgress: vi.fn(async () => () => {}),
   onWorkspacesChanged: vi.fn(async () => () => {}),
 }))
+vi.mock("$lib/ipc/gateway.js", () => ({
+  gatewayStatus: vi.fn(async () => ({
+    configured: false,
+    worker: { state: "disabled", appliedGeneration: 0 },
+  })),
+  gatewayList: vi.fn(async () => ({
+    gateway: {
+      gatewayId: "gw",
+      enabled: false,
+      listenAddress: "127.0.0.1:22022",
+      advertisedHost: "",
+      remoteReachable: false,
+      generation: 1,
+    },
+    grants: [],
+    workspaces: [],
+  })),
+  gatewaySessions: vi.fn(async () => []),
+  gatewaySetWorkspaceAccess: vi.fn(),
+  gatewayRevoke: vi.fn(),
+  gatewayDisconnect: vi.fn(),
+  gatewayGrant: vi.fn(),
+  gatewayConfig: vi.fn(),
+  gatewayPickPublicKey: vi.fn(),
+}))
 vi.mock("$lib/ipc/terminal.js", () => ({
   terminalCreateSsh: vi.fn(),
   terminalClose: vi.fn(),
@@ -121,6 +146,19 @@ describe("workspace detail presentation editing", () => {
     render(WorkspaceDetailPage, { params: { id: "api" } })
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("api")
     expect(document.body.textContent).toContain("ssh api.devsy")
+  })
+
+  it("shows Expose remotely off and disabled for a workspace with no key access", async () => {
+    render(WorkspaceDetailPage, { params: { id: "api" } })
+    expect(
+      screen.getByRole("heading", { name: "Expose remotely", level: 2 }),
+    ).toBeTruthy()
+    const toggle = screen.getByRole("switch", { name: "Expose remotely" })
+    await vi.waitFor(() => {
+      expect(screen.getByTestId("expose-block-reason")).toBeTruthy()
+    })
+    expect(toggle.getAttribute("aria-checked")).toBe("false")
+    expect(toggle.hasAttribute("disabled")).toBe(true)
   })
 
   it("uses the label as heading, the preferred host for SSH, and keeps the ID visible", () => {
