@@ -65,14 +65,27 @@ func BuildPublishImage(kind, sourceDir string) (v1.Image, error) {
 		return nil, fmt.Errorf("create %s archive: %w", kind, err)
 	}
 
+	layerMediaType := types.OCILayer
+	if kind == "feature" {
+		layerMediaType = types.MediaType("application/vnd.devcontainers.layer.v1+tar")
+	}
+
 	layer := stream.NewLayer(
 		io.NopCloser(bytes.NewReader(buf.Bytes())),
-		stream.WithMediaType(types.OCILayer),
+		stream.WithMediaType(layerMediaType),
 	)
 
 	img, err := mutate.AppendLayers(empty.Image, layer)
 	if err != nil {
 		return nil, fmt.Errorf("build %s image: %w", kind, err)
+	}
+
+	if kind == "feature" {
+		img = mutate.MediaType(img, types.OCIManifestSchema1)
+		img = mutate.ConfigMediaType(
+			img,
+			types.MediaType("application/vnd.devcontainers"),
+		)
 	}
 
 	return img, nil
