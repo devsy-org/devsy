@@ -87,6 +87,7 @@ $effect(() => {
   untrack(() => {
     snapshot = null
     readError = ""
+    accessNotice = ""
   })
   const reader = createGatewayPoller<Snapshot>({
     fetch: async (signal) => {
@@ -147,15 +148,18 @@ async function setAccess(enabled: boolean) {
   accessNotice = ""
   try {
     applyAccess(mine, await gatewaySetWorkspaceAccess({ ...ref, enabled }))
-    accessNotice = enabled
-      ? "Remote access to this workspace is on."
-      : "Remote access to this workspace is off. Active access was closed."
-    poller?.refresh()
+    // The view may now show another workspace: its notice is not this one's.
+    if (key === mine) {
+      accessNotice = enabled
+        ? "Remote access to this workspace is on."
+        : "Remote access to this workspace is off. Active access was closed."
+      poller?.refresh()
+    }
   } catch (err) {
     toasts.error(
       `Failed to turn remote access ${enabled ? "on" : "off"}: ${extractErrorMessage(err)}`,
     )
-    switchOn = accessOn
+    if (key === mine) switchOn = accessOn
   } finally {
     toggling = false
   }

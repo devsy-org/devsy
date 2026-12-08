@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/svelte"
+import { tick } from "svelte"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GatewayConnection } from "$shared/gateway.js"
 import { gatewayError, grant, list, status } from "./test-support.js"
@@ -500,6 +501,26 @@ describe("ExposeRemotely", () => {
       expect(gw.gatewayDisconnect).toHaveBeenCalledWith({ connectionId: "c1" }),
     )
     expect(gw.gatewayRevoke).not.toHaveBeenCalled()
+  })
+
+  it("does not show another workspace's access notice after switching", async () => {
+    load({ grants: [grant()], enabled: true })
+    let finish: (v: unknown) => void = () => {}
+    gw.gatewaySetWorkspaceAccess.mockImplementation(
+      () => new Promise((resolve) => (finish = resolve)),
+    )
+    const view = render(ExposeRemotely, { props })
+    await loaded()
+    await fireEvent.click(toggle())
+    await waitFor(() => expect(gw.gatewaySetWorkspaceAccess).toHaveBeenCalled())
+    await view.rerender({ workspaceId: "web", context: "work", uid: "u9" })
+    finish({ context: "default", workspaceUid: "u1", enabled: false })
+    await loaded()
+    await tick()
+    await tick()
+    expect(
+      screen.queryByText(/Remote access to this workspace is off/),
+    ).toBeNull()
   })
 
   it("drops a stale result after the workspace or context changes", async () => {
