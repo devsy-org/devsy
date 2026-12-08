@@ -194,6 +194,16 @@ func (e *workerEnv) run() {
 	done := make(chan error, 1)
 	e.done = done
 	go func() { done <- w.Run(ctx) }()
+	e.stopOnCleanup(cancel, done)
+	eventually(e.t, "worker listening", func() bool {
+		st, err := e.ctl.Status(context.Background())
+
+		return err == nil && st.Worker != nil && st.Worker.Status == WorkerListening
+	})
+}
+
+// stopOnCleanup cancels the worker at test end and waits for Run to return.
+func (e *workerEnv) stopOnCleanup(cancel context.CancelFunc, done chan error) {
 	e.t.Cleanup(func() {
 		cancel()
 		select {
@@ -210,11 +220,6 @@ func (e *workerEnv) run() {
 				e.t.Error("worker still running; its store is removed anyway")
 			}
 		}
-	})
-	eventually(e.t, "worker listening", func() bool {
-		st, err := e.ctl.Status(context.Background())
-
-		return err == nil && st.Worker != nil && st.Worker.Status == WorkerListening
 	})
 }
 

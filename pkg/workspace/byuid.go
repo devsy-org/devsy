@@ -33,15 +33,9 @@ func FindByUID(contextName, uid string) (*providerpkg.Workspace, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list workspaces: %w", err)
 	}
-	var found *providerpkg.Workspace
-	for _, ws := range all {
-		if ws.UID != uid {
-			continue
-		}
-		if found != nil {
-			return nil, ErrUIDAmbiguous
-		}
-		found = ws
+	found, err := matchUID(all, uid)
+	if err != nil {
+		return nil, err
 	}
 	if found == nil {
 		if !complete {
@@ -52,6 +46,23 @@ func FindByUID(contextName, uid string) (*providerpkg.Workspace, error) {
 	}
 	if found.IsPlatform() {
 		return nil, ErrPlatformManaged
+	}
+
+	return found, nil
+}
+
+// matchUID returns the one record with the UID, nil when none has it, and
+// ErrUIDAmbiguous when several do.
+func matchUID(all []*providerpkg.Workspace, uid string) (*providerpkg.Workspace, error) {
+	var found *providerpkg.Workspace
+	for _, ws := range all {
+		if ws.UID != uid {
+			continue
+		}
+		if found != nil {
+			return nil, ErrUIDAmbiguous
+		}
+		found = ws
 	}
 
 	return found, nil

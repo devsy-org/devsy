@@ -48,7 +48,7 @@ they do not stop processes a guest already started inside the container.`,
 func validateFormatBeforeRun(group *cobra.Command, globalFlags *flags.GlobalFlags) {
 	b := base{globalFlags}
 	for _, sub := range group.Commands() {
-		if sub.Name() == "serve" || sub.PreRunE != nil || sub.PreRun != nil {
+		if sub.Name() == serveName || sub.PreRunE != nil || sub.PreRun != nil {
 			continue
 		}
 		sub.PreRunE = func(*cobra.Command, []string) error {

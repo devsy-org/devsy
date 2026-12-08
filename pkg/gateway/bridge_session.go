@@ -100,9 +100,7 @@ func (b *sessionBridge) handleGuestRequest(r *ssh.Request) {
 
 		return
 	}
-	if r.Type == reqSignal && r.WantReply {
-		// The final server buffers a signal and never answers it, so a
-		// forwarded reply request would wait forever and pin the channel.
+	if unansweredSignal(r) {
 		replyTo(r, false)
 
 		return
@@ -118,6 +116,13 @@ func (b *sessionBridge) handleGuestRequest(r *ssh.Request) {
 		b.started.Store(false)
 	}
 	replyTo(r, ok)
+}
+
+// unansweredSignal reports a signal that wants a reply. The final server
+// buffers a signal and never answers it, so a forwarded reply request would
+// wait forever and pin the channel.
+func unansweredSignal(r *ssh.Request) bool {
+	return r.Type == reqSignal && r.WantReply
 }
 
 // forward relays a validated request and reports the backend's answer.

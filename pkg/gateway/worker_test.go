@@ -22,6 +22,9 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+// helperWorkerRunArg selects TestHelperWorker in the re-executed test binary.
+const helperWorkerRunArg = "-test.run=^TestHelperWorker$"
+
 type WorkerSuite struct {
 	suite.Suite
 }
@@ -430,18 +433,6 @@ func runUntilSignal(w *Worker) error {
 	return w.Run(ctx)
 }
 
-// teardownWorker stops a launched helper even when an assertion fails, and
-// waits for it before the directories it uses are removed. Register it after
-// the fixtures it depends on: cleanups run last in, first out.
-func (s *WorkerSuite) teardownWorker(e *workerEnv) {
-	s.T().Cleanup(func() {
-		_ = e.ctl.terminateOwned()
-		if !e.ctl.waitExit(context.Background(), 10*time.Second) {
-			s.T().Error("the helper worker did not exit")
-		}
-	})
-}
-
 func (s *WorkerSuite) TestStartStopLifecycleWithRealWorkerProcess() {
 	if runtime.GOOS == testOSWindows {
 		s.T().Skip("process lifecycle is covered on Unix here")
@@ -451,7 +442,7 @@ func (s *WorkerSuite) TestStartStopLifecycleWithRealWorkerProcess() {
 	s.teardownWorker(e)
 	opts := StartOptions{
 		Executable: os.Args[0],
-		Args:       []string{"-test.run=^TestHelperWorker$"},
+		Args:       []string{helperWorkerRunArg},
 		Env:        append(os.Environ(), "GATEWAY_HELPER_DIR="+e.store.Dir()),
 		Timeout:    20 * time.Second,
 	}
@@ -497,7 +488,7 @@ func (s *WorkerSuite) TestStartReportsBindFailure() {
 
 	_, err = e.ctl.Start(context.Background(), StartOptions{
 		Executable: os.Args[0],
-		Args:       []string{"-test.run=^TestHelperWorker$"},
+		Args:       []string{helperWorkerRunArg},
 		Env:        append(os.Environ(), "GATEWAY_HELPER_DIR="+e.store.Dir()),
 		Timeout:    20 * time.Second,
 	})
@@ -601,15 +592,6 @@ func (s *ListenerSlotSuite) TestOverlappingMoveReportsBothErrorsWhenRollbackFail
 	s.Empty(slot.Addr(), "an accurate stopped state, not a stale address")
 }
 
-func (s *WorkerSuite) useTempHome() {
-	home, err := os.MkdirTemp("", "gh")
-	s.Require().NoError(err)
-	s.T().Cleanup(func() { _ = os.RemoveAll(home) })
-	s.T().Setenv(config.EnvHome, home)
-	config.ResetPathManager()
-	s.T().Cleanup(config.ResetPathManager)
-}
-
 func (s *WorkerSuite) TestStopTerminatesVerifiedWorkerWhenControlSocketIsGone() {
 	if runtime.GOOS == testOSWindows {
 		s.T().Skip("the control endpoint is a named pipe on Windows")
@@ -618,7 +600,7 @@ func (s *WorkerSuite) TestStopTerminatesVerifiedWorkerWhenControlSocketIsGone() 
 	e := newWorkerEnv(s.T())
 	opts := StartOptions{
 		Executable: os.Args[0],
-		Args:       []string{"-test.run=^TestHelperWorker$"},
+		Args:       []string{helperWorkerRunArg},
 		Env:        append(os.Environ(), "GATEWAY_HELPER_DIR="+e.store.Dir()),
 		Timeout:    20 * time.Second,
 	}
@@ -732,4 +714,25 @@ func (s *WorkerSuite) TestShutdownWaitsForReconcileBeforeReleasingWorkerLock() {
 	alive, err = e.ctl.workerAlive()
 	s.Require().NoError(err)
 	s.False(alive)
+}
+
+// teardownWorker stops a launched helper even when an assertion fails, and
+// waits for it before the directories it uses are removed. Register it after
+// the fixtures it depends on: cleanups run last in, first out.
+func (s *WorkerSuite) teardownWorker(e *workerEnv) {
+	s.T().Cleanup(func() {
+		_ = e.ctl.terminateOwned()
+		if !e.ctl.waitExit(context.Background(), 10*time.Second) {
+			s.T().Error("the helper worker did not exit")
+		}
+	})
+}
+
+func (s *WorkerSuite) useTempHome() {
+	home, err := os.MkdirTemp("", "gh")
+	s.Require().NoError(err)
+	s.T().Cleanup(func() { _ = os.RemoveAll(home) })
+	s.T().Setenv(config.EnvHome, home)
+	config.ResetPathManager()
+	s.T().Cleanup(config.ResetPathManager)
 }

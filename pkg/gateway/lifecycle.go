@@ -158,10 +158,8 @@ func (c *Controller) waitReady(
 	defer cancel()
 	launchID := l.idOrEmpty()
 	for {
-		// Probes stop at the readiness budget, and an answer that arrives
-		// after it is not accepted.
-		info, done, err := c.readyOnce(budget, launchID)
-		if done && budget.Err() == nil {
+		info, done, err := c.readyWithinBudget(budget, launchID)
+		if done {
 			return info, err
 		}
 		if ctx.Err() != nil {
@@ -181,6 +179,17 @@ func (c *Controller) waitReady(
 		case <-time.After(pollInterval):
 		}
 	}
+}
+
+// readyWithinBudget probes once. Probes stop at the readiness budget, and an
+// answer that arrives after it is not accepted.
+func (c *Controller) readyWithinBudget(
+	budget context.Context,
+	launchID string,
+) (*WorkerInfo, bool, error) {
+	info, done, err := c.readyOnce(budget, launchID)
+
+	return info, done && budget.Err() == nil, err
 }
 
 func (l *launched) idOrEmpty() string {

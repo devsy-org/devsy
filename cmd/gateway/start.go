@@ -65,7 +65,7 @@ func (c *startCmd) run(cmd *cobra.Command) error {
 // serveArgs is the worker command line. The home override travels with it so
 // separate Devsy homes keep separate workers.
 func (c *startCmd) serveArgs() []string {
-	args := []string{"gateway", "serve"}
+	args := []string{"gateway", serveName}
 	if c.DevsyHome != "" {
 		args = append(args, names.FlagValue(names.Home, c.DevsyHome))
 	}

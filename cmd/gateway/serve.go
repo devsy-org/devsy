@@ -12,13 +12,16 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// serveName is the worker subcommand; start launches it by this name.
+const serveName = "serve"
+
 type serveCmd struct{ base }
 
 func newServeCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	c := &serveCmd{base{globalFlags}}
 
 	return &cobra.Command{
-		Use:   "serve",
+		Use:   serveName,
 		Short: "Run the gateway worker in the foreground",
 		Long: `Run the gateway worker in the foreground, for an owner-managed service such as
 systemd. It reloads the saved policy before it listens and exits when the

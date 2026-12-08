@@ -89,23 +89,21 @@ func TestProbeMachineRechecksUIDUnderTheLock(t *testing.T) {
 	// The record on disk was recreated with a new UID after the grant lookup.
 	saveRecordWithHome(
 		t,
-		&provider.Workspace{ID: "app", UID: "uid-recreated", Context: testContext},
+		&provider.Workspace{ID: testWorkspaceID, UID: "uid-recreated", Context: testContext},
 	)
 	fm := &fakeMachine{ws: newWorkspace(), statuses: []client.Status{client.StatusStopped}}
 	probed := false
 
-	err := probeMachine(
-		context.Background(),
-		&config.Config{},
-		fm,
-		testContext,
-		"uid-1",
-		func(context.Context, *ssh.Client) error {
+	err := probeMachine(context.Background(), fm, probeTarget{
+		cfg:          &config.Config{},
+		contextName:  testContext,
+		workspaceUID: testWorkspaceUID,
+		probe: func(context.Context, *ssh.Client) error {
 			probed = true
 
 			return nil
 		},
-	)
+	})
 
 	require.ErrorIs(t, err, ErrWorkspaceChanged)
 	require.Equal(t, []string{evLock, evUnlock}, fm.events, "no start for a changed workspace")

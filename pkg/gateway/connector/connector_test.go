@@ -16,12 +16,16 @@ import (
 
 const (
 	testContext = "default"
-	testUser    = "dev"
-	testRoot    = "root"
-	evLock      = "lock"
-	evUnlock    = "unlock"
-	evStart     = "start"
-	evCreate    = "create"
+	// testWorkspaceID is the workspace ID the fixtures save and look up.
+	testWorkspaceID = "app"
+	// testWorkspaceUID is the UID of the fixture workspace.
+	testWorkspaceUID = "uid-1"
+	testUser         = "dev"
+	testRoot         = "root"
+	evLock           = "lock"
+	evUnlock         = "unlock"
+	evStart          = "start"
+	evCreate         = "create"
 )
 
 // fakeMachine is a machine-provider client that records the calls the
@@ -133,15 +137,19 @@ func saveRecord(t *testing.T, ws *provider.Workspace) {
 
 func testGrant() gateway.Grant {
 	return gateway.Grant{
-		ID: "g-" + "0123456789abcdef0123456789abcdef", Context: testContext, WorkspaceUID: "uid-1",
-		RunAsUser: testUser, UID: 1000, GID: 1001,
+		ID:           "g-" + "0123456789abcdef0123456789abcdef",
+		Context:      testContext,
+		WorkspaceUID: testWorkspaceUID,
+		RunAsUser:    testUser,
+		UID:          1000,
+		GID:          1001,
 	}
 }
 
 func decisionFor(g gateway.Grant) gateway.Decision { return gateway.Decision{Grant: g} }
 
 func newWorkspace() *provider.Workspace {
-	return &provider.Workspace{ID: "app", UID: "uid-1", Context: testContext}
+	return &provider.Workspace{ID: testWorkspaceID, UID: testWorkspaceUID, Context: testContext}
 }
 
 func TestOpenRejectsUnsafeGrantsBeforeAnyLookup(t *testing.T) {
@@ -202,7 +210,7 @@ func TestOpenNeverCreatesAMissingWorkspace(t *testing.T) {
 func TestOpenRechecksUIDUnderTheLock(t *testing.T) {
 	ws := newWorkspace()
 	// The record on disk was recreated with a new UID after the first lookup.
-	onDisk := &provider.Workspace{ID: "app", UID: "uid-recreated", Context: testContext}
+	onDisk := &provider.Workspace{ID: testWorkspaceID, UID: "uid-recreated", Context: testContext}
 	saveRecordWithHome(t, onDisk)
 	fm := &fakeMachine{ws: ws, statuses: []client.Status{client.StatusStopped}}
 	h := newHarnessKeepingHome(t, fm)

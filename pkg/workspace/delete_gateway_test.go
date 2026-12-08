@@ -64,6 +64,8 @@ func TestForceDeleteFolderRevokesGatewayGrants(t *testing.T) {
 	require.True(t, g.Revoked, "the forced-folder path must revoke like the client path")
 }
 
+const importedWorkspaceID = "imported"
+
 // Deleting an imported workspace only unlinks the local folder. The import
 // keeps the exported UID, so the grants must be revoked here too, or a
 // re-import of the same export matches them again.
@@ -71,15 +73,18 @@ func TestDeleteImportedWorkspaceRevokesGatewayGrants(t *testing.T) {
 	isolateByUIDHome(t)
 	const uid = "uid-imported"
 	saveWorkspace(t, &providerpkg.Workspace{
-		ID: "imported", UID: uid, Context: testDefaultContext, Imported: true,
+		ID: importedWorkspaceID, UID: uid, Context: testDefaultContext, Imported: true,
 	})
 	store, err := gateway.OpenDefault()
 	require.NoError(t, err)
 	ctl := &gateway.Controller{Store: store}
 	spec := gateway.GrantSpec{
-		Label: "laptop", Context: testDefaultContext, WorkspaceUID: uid, WorkspaceID: "imported",
-		Identity:  gateway.Identity{User: "dev", UID: 1000, GID: 1000},
-		PublicKey: testGatewayKey(t),
+		Label:        "laptop",
+		Context:      testDefaultContext,
+		WorkspaceUID: uid,
+		WorkspaceID:  importedWorkspaceID,
+		Identity:     gateway.Identity{User: "dev", UID: 1000, GID: 1000},
+		PublicKey:    testGatewayKey(t),
 	}
 	out, err := ctl.Mutate(context.Background(), gateway.Mutation{
 		Kind: gateway.MutAddGrant, Grant: &spec,
@@ -88,9 +93,9 @@ func TestDeleteImportedWorkspaceRevokesGatewayGrants(t *testing.T) {
 	grantID := out.Result.Grant.ID
 
 	fake := &preResolvedDeleteClient{
-		workspaceID: "imported",
+		workspaceID: importedWorkspaceID,
 		config: &providerpkg.Workspace{
-			ID: "imported", UID: uid, Context: testDefaultContext, Imported: true,
+			ID: importedWorkspaceID, UID: uid, Context: testDefaultContext, Imported: true,
 		},
 	}
 	id, err := Delete(context.Background(), DeleteOptions{
@@ -100,7 +105,7 @@ func TestDeleteImportedWorkspaceRevokesGatewayGrants(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	require.Equal(t, "imported", id)
+	require.Equal(t, importedWorkspaceID, id)
 	require.False(t, fake.deleted, "an imported delete never reaches the remote client")
 	p, err := store.Load()
 	require.NoError(t, err)

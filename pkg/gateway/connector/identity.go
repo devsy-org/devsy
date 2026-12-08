@@ -47,43 +47,42 @@ func (c *Connector) VerifyIdentity(
 
 		return perr
 	}
-	if err := c.runProbe(ctx, cfg, cl, contextName, workspaceUID, probe); err != nil {
+	target := probeTarget{
+		cfg: cfg, contextName: contextName, workspaceUID: workspaceUID, probe: probe,
+	}
+	if err := runProbe(ctx, cl, target); err != nil {
 		return gateway.Identity{}, err
 	}
 
 	return id, nil
 }
 
-func (c *Connector) runProbe(
-	ctx context.Context,
-	cfg *config.Config,
-	cl client.BaseWorkspaceClient,
-	contextName, workspaceUID string,
-	probe tunnel.Handler,
-) error {
+// probeTarget carries what a probe needs besides the client.
+type probeTarget struct {
+	cfg          *config.Config
+	contextName  string
+	workspaceUID string
+	probe        tunnel.Handler
+}
+
+func runProbe(ctx context.Context, cl client.BaseWorkspaceClient, t probeTarget) error {
 	switch typed := cl.(type) {
 	case client.WorkspaceClient:
-		return probeMachine(ctx, cfg, typed, contextName, workspaceUID, probe)
+		return probeMachine(ctx, typed, t)
 	case client.ProxyClient:
-		return probeProxy(ctx, typed, probe)
+		return probeProxy(ctx, typed, t.probe)
 	default:
 		return ErrUnsupported
 	}
 }
 
-func probeMachine(
-	ctx context.Context,
-	cfg *config.Config,
-	wc client.WorkspaceClient,
-	contextName, workspaceUID string,
-	probe tunnel.Handler,
-) error {
+func probeMachine(ctx context.Context, wc client.WorkspaceClient, t probeTarget) error {
 	if err := wc.Lock(ctx); err != nil {
 		return fmt.Errorf("lock workspace: %w", err)
 	}
 	unlock := sync.OnceFunc(wc.Unlock)
 	defer unlock()
-	if err := recheckUID(wc, contextName, workspaceUID); err != nil {
+	if err := recheckUID(wc, t.contextName, t.workspaceUID); err != nil {
 		return err
 	}
 	if err := clientimplementation.StartExistingWait(ctx, wc); err != nil {
@@ -91,7 +90,7 @@ func probeMachine(
 	}
 	// The probe handler returns as soon as it has its answer, which ends the
 	// tunnel; the operation lock is held until then.
-	return tunnel.NewContainerTunnel(wc).Run(ctx, probe, cfg, nil)
+	return tunnel.NewContainerTunnel(wc).Run(ctx, t.probe, t.cfg, nil)
 }
 
 func probeProxy(ctx context.Context, pc client.ProxyClient, probe tunnel.Handler) error {
