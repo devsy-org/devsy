@@ -31,6 +31,8 @@ import { hashWorkspaceRef, trackEvent } from "./analytics.js"
 import type { AppNavigationController } from "./app-navigation.js"
 import { sanitizeAppSettingsPatch } from "./app-settings.js"
 import type { CliInvocationOptions, CliRunner, StreamLine } from "./cli.js"
+import type { GatewayService } from "./gateway.js"
+import { registerGatewayIpc } from "./gateway-ipc.js"
 import { loadCatalog, resolveCatalogUrl } from "./image-catalog.js"
 import type { LinuxDesktopIntegration } from "./linux-desktop-integration.js"
 import type { LogStore } from "./log-store.js"
@@ -230,6 +232,7 @@ interface IpcDependencies {
   settingsService?: SettingsService
   linuxDesktopIntegration?: LinuxDesktopIntegration
   secretSessionTimeoutMs?: number
+  gateway?: GatewayService
 }
 
 /** Format a line in zap console format so log-parser.ts can parse it. */
@@ -487,6 +490,14 @@ export function registerIpcHandlers(deps: IpcDependencies): {
       registeredValues: registeredSecretValues,
     }),
   )
+  if (deps.gateway)
+    registerGatewayIpc({
+      ipcMain,
+      getMainWindow,
+      secretDocumentURL,
+      service: deps.gateway,
+      showOpenDialog: (win, options) => dialog.showOpenDialog(win, options),
+    })
   const secretRequestDenied: SecretIpcFailure = {
     ok: false,
     message: "Secret operations require the main application window.",

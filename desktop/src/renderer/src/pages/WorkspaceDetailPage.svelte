@@ -38,6 +38,7 @@ import LogTable from "$lib/components/log/LogTable.svelte"
 import WorkspaceRunLogs from "$lib/components/log/WorkspaceRunLogs.svelte"
 import TerminalComponent from "$lib/components/terminal/Terminal.svelte"
 import WorkspaceOperation from "$lib/components/workspace/WorkspaceOperation.svelte"
+import ExposeRemotely from "$lib/components/gateway/ExposeRemotely.svelte"
 import {
   workspaceJobBusy,
   workspaceJobInterruptible,
@@ -1186,6 +1187,14 @@ async function savePresentation() {
               </div>
             </div>
           </section>
+
+          <ExposeRemotely
+            class="lg:col-span-2"
+            workspaceId={workspace.id}
+            context={workspace.context ?? ""}
+            uid={workspace.uid}
+            platform={isPlatformWorkspace}
+          />
 
           <section aria-labelledby="workspace-info-title" class="min-w-0 rounded-xl border bg-card p-5 lg:col-span-2">
             <h2 id="workspace-info-title" class="mb-4 font-semibold">Workspace information</h2>

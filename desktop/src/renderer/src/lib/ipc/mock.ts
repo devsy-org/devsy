@@ -15,6 +15,7 @@ import type {
   SshKeyInfo,
   Workspace,
 } from "$lib/types/index.js"
+import { GATEWAY_CHANNELS } from "$shared/gateway.js"
 import type { LinuxDesktopIntegrationStatus } from "$shared/linux-desktop-integration.js"
 import { workspaceLabel } from "$shared/workspace-label.js"
 import type {
@@ -32,6 +33,7 @@ import {
   type WorkspacePresentationReply,
   type WorkspacePresentationRequest,
 } from "$shared/workspace-presentation.js"
+import { gatewayMockHandlers } from "./gateway-mock-fixtures.js"
 
 // ── Sample data ──────────────────────────────────────────────────────
 
@@ -801,6 +803,9 @@ const COMMANDS: Record<string, Handler> = {
 
   // Analytics
   analytics_track: () => undefined,
+
+  // Remote access (gateway)
+  ...gatewayMockHandlers,
 }
 
 // ── Mock invoke ──────────────────────────────────────────────────────
@@ -819,7 +824,9 @@ export async function invoke<T>(
   await new Promise((r) => setTimeout(r, 50 + Math.random() * 100))
 
   const result = handler(args ?? {})
-  console.debug(`[mock] ${cmd}`, args ?? {}, "->", result)
+  // A grant request can carry pasted key text, so its arguments are not logged.
+  if (cmd === GATEWAY_CHANNELS.grant) console.debug(`[mock] ${cmd} ->`, result)
+  else console.debug(`[mock] ${cmd}`, args ?? {}, "->", result)
   return result as T
 }
 

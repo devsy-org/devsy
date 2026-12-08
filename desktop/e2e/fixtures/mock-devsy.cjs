@@ -8,7 +8,8 @@
 const fs = require("node:fs")
 const path = require("node:path")
 const os = require("node:os")
-const { randomUUID } = require("node:crypto")
+const net = require("node:net")
+const { createHash, randomUUID } = require("node:crypto")
 const { mergeTasks, withFileLock } = require("./mock-task-state.cjs")
 
 const STATE_FILE = path.join(os.tmpdir(), "devsy-mock-state.json")
@@ -731,6 +732,549 @@ const featureHandlers = {
   test: handleFeatureNoop,
   "resolve-deps": handleFeatureNoop,
   docs: handleFeatureNoop,
+}
+
+// ---- gateway ----------------------------------------------------------------
+// Models `devsy gateway ...` after cmd/gateway/*.go. Each CLI call is a new
+// process, so the policy and worker live in a JSON file named by
+// DEVSY_MOCK_GATEWAY_STATE. Without it the state is fresh and never saved.
+// A spec can seed that file before launch or edit it (under the `.lock` file
+// beside it) while the app runs. Besides the policy it holds the knobs:
+//   worker               what the running worker reports, or null when none runs
+//   persistedBindFailed  bind failure recorded by a worker that has exited
+//   bindFailure          start fails to bind with this text
+//   hostKey              the host key exists (set by a start or a config call;
+//                        a file that seeds a listening worker gets it too)
+//   users                container accounts that exist
+//   failNext             [{ command, message }] one-shot CLI failures
+//   delayNext            [{ command, ms }] one-shot late answers: the command
+//                        reads state now and replies after the delay
+// DEVSY_MOCK_GATEWAY_LOG, when set, gets one JSON line per gateway call. A
+// delayed call adds two lines with an "event" field, "captured" and "released".
+const GATEWAY_STATE_PATH = process.env.DEVSY_MOCK_GATEWAY_STATE || ""
+const GATEWAY_LOG_PATH = process.env.DEVSY_MOCK_GATEWAY_LOG || ""
+const GATEWAY_HOST_KEY_LINE =
+  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE2EHostKeyMockMockMockMockMockMockMock"
+const GATEWAY_HOST_KEY_FINGERPRINT = "SHA256:e2eHostKeyFingerprintMock"
+
+class GatewayError extends Error {}
+
+function gatewayFail(message) {
+  throw new GatewayError(message)
+}
+
+function gatewayDefaults() {
+  return {
+    configured: false,
+    gateway: {
+      id: "gw-e2e-mock",
+      enabled: false,
+      listenAddress: "127.0.0.1:22022",
+      advertisedHost: "",
+      generation: 1,
+    },
+    worker: null,
+    persistedBindFailed: "",
+    bindFailure: "",
+    hostKey: false,
+    users: ["vscode", "dev"],
+    workspaces: [],
+    grants: [],
+    connections: [],
+    seq: 0,
+    failNext: [],
+    delayNext: [],
+  }
+}
+
+function gatewayLoad() {
+  const fresh = gatewayDefaults()
+  if (!GATEWAY_STATE_PATH) return fresh
+  try {
+    const saved = JSON.parse(fs.readFileSync(GATEWAY_STATE_PATH, "utf8"))
+    return {
+      ...fresh,
+      ...saved,
+      gateway: { ...fresh.gateway, ...saved.gateway },
+      hostKey: saved.hostKey ?? saved.worker?.state === "listening",
+    }
+  } catch {
+    return fresh
+  }
+}
+
+function gatewaySave(s) {
+  if (!GATEWAY_STATE_PATH) return
+  const tmp = `${GATEWAY_STATE_PATH}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, JSON.stringify(s, null, 2), "utf8")
+  fs.renameSync(tmp, GATEWAY_STATE_PATH)
+}
+
+// Runs fn on the loaded state under the lock and saves it afterwards. A throw
+// skips the save, like a CLI call that fails before it commits.
+function gatewayLocked(fn) {
+  const run = () => {
+    const s = gatewayLoad()
+    const result = fn(s)
+    gatewaySave(s)
+    return result
+  }
+  if (!GATEWAY_STATE_PATH) return run()
+  return withFileLock(`${GATEWAY_STATE_PATH}.lock`, run)
+}
+
+const GATEWAY_VALUE_FLAGS = new Set([
+  "name",
+  "public-key-file",
+  "user",
+  "listen",
+  "advertise-host",
+  "context",
+  "result-format",
+  "log-level",
+  "log-format",
+  "timeout",
+])
+
+function gatewayParse(args) {
+  const positional = []
+  const flags = {}
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]
+    if (!arg.startsWith("--")) {
+      positional.push(arg)
+      continue
+    }
+    const eq = arg.indexOf("=")
+    const name = eq === -1 ? arg.slice(2) : arg.slice(2, eq)
+    if (eq !== -1) flags[name] = arg.slice(eq + 1)
+    else if (GATEWAY_VALUE_FLAGS.has(name)) flags[name] = args[++i] ?? ""
+    else flags[name] = "true"
+  }
+  return { positional, flags }
+}
+
+// The address value, not its spelling: [0:0:0:0:0:0:0:1] and [::1] match. An
+// IPv4-mapped IPv6 address comes back in its hex form (::ffff:7f00:1).
+function gatewayCanonicalHost(host) {
+  const bare = host.replace(/^\[|\]$/g, "")
+  if (net.isIPv4(bare)) return bare
+  if (!net.isIPv6(bare) || bare.includes("%")) return null
+  return new URL(`http://[${bare}]/`).hostname.slice(1, -1)
+}
+
+function gatewayIsLoopback(addr) {
+  const ip = gatewayCanonicalHost(gatewaySplitHostPort(addr)[0])
+  return (
+    ip !== null &&
+    (ip.startsWith("127.") ||
+      ip === "::1" ||
+      /^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(ip))
+  )
+}
+
+function gatewaySplitHostPort(addr) {
+  const i = addr.lastIndexOf(":")
+  return [addr.slice(0, i), addr.slice(i + 1)]
+}
+
+// Like netip.ParseAddrPort: an IPv4 host is bare, an IPv6 host is bracketed.
+function gatewayParseListen(addr) {
+  const m = /^(?:\[([^\]]+)\]|([^:[\]]+)):(\d+)$/.exec(addr)
+  const validHost = m && (m[1] ? net.isIPv6(m[1]) && !m[1].includes("%") : net.isIPv4(m[2]))
+  if (!validHost) gatewayFail(`listen address must be IP:port: invalid address "${addr}"`)
+  const port = Number(m[3])
+  if (port < 1024 || port > 65535) gatewayFail("port must be 1024-65535")
+  if (port === 2222) gatewayFail("port 2222 is reserved")
+}
+
+function gatewayView(s) {
+  const g = s.gateway
+  return {
+    gatewayId: g.id,
+    enabled: g.enabled,
+    listenAddress: g.listenAddress,
+    advertisedHost: g.advertisedHost,
+    remoteReachable: !gatewayIsLoopback(g.listenAddress),
+    generation: g.generation,
+  }
+}
+
+function gatewayWorkerListening(s) {
+  return s.worker?.state === "listening"
+}
+
+function gatewayWorkerView(s) {
+  const w = s.worker
+  if (w) {
+    return {
+      state: w.state,
+      ...(w.listenAddress ? { listenAddress: w.listenAddress } : {}),
+      appliedGeneration: w.appliedGeneration ?? s.gateway.generation,
+      ...(w.startedAt ? { startedAt: w.startedAt } : {}),
+      ...(w.error ? { error: w.error } : {}),
+    }
+  }
+  if (s.persistedBindFailed)
+    return {
+      state: "bind-failed",
+      appliedGeneration: 0,
+      error: s.persistedBindFailed,
+    }
+  return { state: "stopped", appliedGeneration: 0 }
+}
+
+function gatewayGrantState(s, g) {
+  if (g.revoked) return "revoked"
+  if (g.enabled === false) return "disabled"
+  const w = s.workspaces.find(
+    (x) => x.context === g.context && x.workspaceUid === g.workspaceUid,
+  )
+  if (!w?.enabled) return "workspace-disabled"
+  if (!s.gateway.enabled) return "gateway-disabled"
+  return "active"
+}
+
+function gatewayGrantView(s, g) {
+  return {
+    id: g.id,
+    label: g.label,
+    context: g.context,
+    workspaceId: g.workspaceId,
+    workspaceUid: g.workspaceUid,
+    user: g.user,
+    uid: g.uid ?? 1000,
+    gid: g.gid ?? 1000,
+    fingerprint: g.fingerprint ?? `SHA256:e2eClient${g.id}`,
+    state: gatewayGrantState(s, g),
+    createdAt: g.createdAt ?? "2026-01-01T00:00:00Z",
+  }
+}
+
+// Same record lookup as cmd/gateway/workspace.go, against the mock workspaces.
+function gatewayResolveWorkspace(contextName, id) {
+  const ws = state.workspaces.find(
+    (w) => w.id === id && (w.context ?? "default") === contextName,
+  )
+  if (!ws) gatewayFail(`workspace "${id}" not found in context "${contextName}"`)
+  if (!ws.uid)
+    gatewayFail(`workspace "${id}" has no uid; recreate it with a current devsy`)
+  return ws
+}
+
+// Mirrors gateway.ParsePublicKey for the one key type the specs use.
+function gatewayParseKey(text) {
+  if (text.includes("PRIVATE KEY"))
+    gatewayFail("input contains a private key, supply the public key instead")
+  const line = text.split(/\r?\n/).find((l) => l.trim() && !l.startsWith("#"))
+  const fields = (line ?? "").trim().split(/\s+/)
+  const blob = Buffer.from(fields[1] ?? "", "base64")
+  const typeLen = blob.length >= 4 ? blob.readUInt32BE(0) : -1
+  const type = typeLen > 0 ? blob.subarray(4, 4 + typeLen).toString() : ""
+  if (!fields[0] || type !== fields[0])
+    gatewayFail("malformed public key: ssh: no key found")
+  if (type !== "ssh-ed25519") gatewayFail(`unsupported public key type "${type}"`)
+  if (blob.length !== 4 + typeLen + 4 + 32)
+    gatewayFail("malformed public key: ssh: invalid ed25519 key")
+  const digest = createHash("sha256").update(blob).digest("base64")
+  return { fingerprint: `SHA256:${digest.replace(/=+$/, "")}` }
+}
+
+function gatewayVerifyUser(s, user) {
+  if (user === "root")
+    gatewayFail(
+      'container user "root" resolves to root (uid 0, gid 0): the grant does not carry a verified non-root account',
+    )
+  if (!s.users.includes(user))
+    gatewayFail(
+      `the container user "${user}" does not exist: id: '${user}': no such user`,
+    )
+}
+
+// A change is applied by the worker only when one answers.
+function gatewayApplied(s) {
+  return gatewayWorkerListening(s)
+    ? { appliedBy: "worker", appliedGeneration: s.gateway.generation }
+    : { appliedBy: "policy-file", appliedGeneration: 0 }
+}
+
+function gatewayRequireWorker(s) {
+  if (!gatewayWorkerListening(s))
+    gatewayFail(
+      "the gateway is not running: dial unix gateway.sock: connect: no such file or directory",
+    )
+}
+
+function gatewayClientConfig(s, g) {
+  const [host, port] = gatewaySplitHostPort(s.gateway.listenAddress)
+  let hostName = s.gateway.advertisedHost
+  let note = ""
+  if (!hostName) {
+    const ip = gatewayCanonicalHost(host)
+    if (ip === "0.0.0.0" || ip === "::")
+      gatewayFail(
+        "the gateway listens on all interfaces; set the host clients use with `devsy gateway configure --advertise-host HOST`",
+      )
+    hostName = host
+    if (gatewayIsLoopback(s.gateway.listenAddress))
+      note = "The gateway listens on loopback, so this works from this machine only."
+  }
+  s.hostKey = true
+  const alias = `devsy-gateway-${s.gateway.id}`
+  const sshConfig = `${[
+    `Host ${g.workspaceId}-${g.id}`,
+    `  HostName ${hostName}`,
+    `  Port ${port}`,
+    `  User ${g.id}`,
+    "  IdentityFile ~/.ssh/YOUR_PRIVATE_KEY",
+    "  IdentitiesOnly yes",
+    `  HostKeyAlias ${alias}`,
+    "  UserKnownHostsFile ~/.ssh/devsy-gateway-known-hosts",
+    "  StrictHostKeyChecking yes",
+    "  ForwardAgent no",
+  ].join("\n")}\n`
+  return {
+    grantId: g.id,
+    host: hostName,
+    port,
+    user: g.id,
+    hostKeyAlias: alias,
+    hostKeyLine: GATEWAY_HOST_KEY_LINE,
+    hostKeyFingerprint: GATEWAY_HOST_KEY_FINGERPRINT,
+    clientKeyFingerprint: g.fingerprint ?? `SHA256:e2eClient${g.id}`,
+    sshConfig,
+    knownHostsLine: `${alias} ${GATEWAY_HOST_KEY_LINE}`,
+    ...(note ? { note } : {}),
+  }
+}
+
+function gatewaySetAccess(s, { positional, flags }, enabled) {
+  const contextName = flags.context || "default"
+  const ws = gatewayResolveWorkspace(contextName, positional[0])
+  s.configured = true
+  const found = s.workspaces.find(
+    (x) => x.context === contextName && x.workspaceUid === ws.uid,
+  )
+  if (found) found.enabled = enabled
+  else s.workspaces.push({ context: contextName, workspaceUid: ws.uid, enabled })
+  if (!enabled)
+    s.connections = s.connections.filter(
+      (c) => !(c.context === contextName && c.workspaceUid === ws.uid),
+    )
+  s.gateway.generation += 1
+  return {
+    context: contextName,
+    workspaceId: ws.id,
+    workspaceUid: ws.uid,
+    enabled,
+    ...gatewayApplied(s),
+    policyGeneration: s.gateway.generation,
+  }
+}
+
+// Each handler gets the state and the parsed args and returns the JSON result.
+const gatewayHandlers = {
+  status(s) {
+    if (!s.configured) return { configured: false, worker: gatewayWorkerView(s) }
+    return {
+      configured: true,
+      gateway: gatewayView(s),
+      worker: gatewayWorkerView(s),
+      ...(s.hostKey ? { hostKeyFingerprint: GATEWAY_HOST_KEY_FINGERPRINT } : {}),
+    }
+  },
+
+  list(s) {
+    return {
+      gateway: gatewayView(s),
+      grants: s.grants.map((g) => gatewayGrantView(s, g)),
+      workspaces: s.workspaces.map((w) => ({
+        context: w.context,
+        workspaceUid: w.workspaceUid,
+        enabled: w.enabled,
+      })),
+    }
+  },
+
+  configure(s, { flags }) {
+    const listen = flags.listen ?? ""
+    const advertise = flags["advertise-host"] ?? ""
+    if (!listen && !advertise) gatewayFail("pass --listen or --advertise-host")
+    if (listen) gatewayParseListen(listen)
+    s.configured = true
+    if (listen) s.gateway.listenAddress = listen
+    if (advertise) s.gateway.advertisedHost = advertise
+    s.gateway.generation += 1
+    if (gatewayWorkerListening(s) && listen) s.worker.listenAddress = listen
+    return gatewayView(s)
+  },
+
+  start(s) {
+    s.configured = true
+    s.gateway.enabled = true
+    s.gateway.generation += 1
+    if (s.bindFailure) {
+      // The failed start still records the bind failure and the saved choice.
+      s.worker = null
+      s.persistedBindFailed = s.bindFailure
+      gatewaySave(s)
+      gatewayFail(`the gateway could not bind its address: ${s.bindFailure}`)
+    }
+    s.persistedBindFailed = ""
+    s.hostKey = true
+    s.worker = {
+      state: "listening",
+      listenAddress: s.gateway.listenAddress,
+      startedAt: new Date().toISOString(),
+    }
+    return gatewayWorkerView(s)
+  },
+
+  stop(s) {
+    s.configured = true
+    s.gateway.enabled = false
+    s.worker = null
+    s.persistedBindFailed = ""
+    s.connections = []
+    return { stopped: true }
+  },
+
+  grant(s, { positional, flags }) {
+    if (!flags.name || !flags["public-key-file"])
+      gatewayFail("--name and --public-key-file are required")
+    let keyText
+    try {
+      keyText = fs.readFileSync(flags["public-key-file"], "utf8")
+    } catch (error) {
+      gatewayFail(`open ${flags["public-key-file"]}: ${error.code}`)
+    }
+    const key = gatewayParseKey(keyText)
+    const contextName = flags.context || "default"
+    const ws = gatewayResolveWorkspace(contextName, positional[0])
+    const user = flags.user || "vscode"
+    gatewayVerifyUser(s, user)
+    s.configured = true
+    s.seq += 1
+    const grant = {
+      id: `g-mock${String(s.seq).padStart(4, "0")}`,
+      label: flags.name,
+      context: contextName,
+      workspaceId: ws.id,
+      workspaceUid: ws.uid,
+      user,
+      uid: 1000,
+      gid: 1000,
+      fingerprint: key.fingerprint,
+      revoked: false,
+      enabled: true,
+      createdAt: new Date().toISOString(),
+    }
+    s.grants.push(grant)
+    s.gateway.generation += 1
+    return gatewayGrantView(s, grant)
+  },
+
+  enable: (s, args) => gatewaySetAccess(s, args, true),
+  disable: (s, args) => gatewaySetAccess(s, args, false),
+
+  revoke(s, { positional }) {
+    const g = s.grants.find((x) => x.id === positional[0])
+    if (!g) gatewayFail(`grant "${positional[0]}" not found`)
+    g.revoked = true
+    s.connections = s.connections.filter((c) => c.grantId !== g.id)
+    s.gateway.generation += 1
+    return {
+      grantId: g.id,
+      ...gatewayApplied(s),
+      policyGeneration: s.gateway.generation,
+    }
+  },
+
+  config(s, { positional }) {
+    const g = s.grants.find((x) => x.id === positional[0])
+    if (!g || g.revoked) gatewayFail(`grant "${positional[0]}" not found or revoked`)
+    return gatewayClientConfig(s, g)
+  },
+
+  sessions(s) {
+    gatewayRequireWorker(s)
+    return s.connections.map((c) => ({
+      grantGeneration: 1,
+      workspaceGeneration: 1,
+      fingerprint: "SHA256:e2eClientFingerprintMock",
+      startedAt: "2026-01-01T00:00:00Z",
+      phase: "connected",
+      ...c,
+    }))
+  },
+
+  disconnect(s, { positional }) {
+    gatewayRequireWorker(s)
+    const id = positional[0]
+    if (!s.connections.some((c) => c.id === id))
+      gatewayFail(`connection "${id}" not found`)
+    s.connections = s.connections.filter((c) => c.id !== id)
+    return { connectionId: id, closed: true }
+  },
+}
+
+// Same shape as the CLI's JSON error envelope, which the app reads from stderr.
+function gatewayWriteError(message) {
+  process.stderr.write(
+    `${JSON.stringify({
+      schemaVersion: 1,
+      kind: "error",
+      outcome: "error",
+      code: "UNKNOWN",
+      message,
+    })}\n`,
+  )
+}
+
+function handleGateway(args) {
+  const verb = args[0]
+  const parsed = gatewayParse(args.slice(1))
+  if (GATEWAY_LOG_PATH)
+    fs.appendFileSync(GATEWAY_LOG_PATH, `${JSON.stringify({ verb, args })}\n`)
+  const handler = gatewayHandlers[verb]
+  if (!handler) {
+    process.stderr.write(`mock-devsy: unknown gateway subcommand '${verb}'\n`)
+    process.exitCode = 2
+    return
+  }
+  // One-shot knobs apply to the next matching call, before it does any work.
+  const knobs = gatewayLocked((s) => {
+    const fail = s.failNext.findIndex((f) => f.command === verb)
+    const delay = s.delayNext.findIndex((d) => d.command === verb)
+    return {
+      fail: fail === -1 ? undefined : s.failNext.splice(fail, 1)[0],
+      delayMs: delay === -1 ? 0 : s.delayNext.splice(delay, 1)[0].ms,
+    }
+  })
+  const event = (name) => {
+    if (GATEWAY_LOG_PATH)
+      fs.appendFileSync(GATEWAY_LOG_PATH, `${JSON.stringify({ verb, event: name })}\n`)
+  }
+  try {
+    if (knobs.fail) gatewayFail(knobs.fail.message)
+    const result = gatewayLocked((s) => handler(s, parsed))
+    if (knobs.delayMs) {
+      // The answer is late but not fresh: it carries the state read above.
+      event("captured")
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, knobs.delayMs)
+      event("released")
+    }
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
+  } catch (error) {
+    if (!(error instanceof GatewayError)) throw error
+    gatewayWriteError(error.message)
+    process.exitCode = 1
+  }
+}
+
+if (rawArgs[0] === "gateway") {
+  handleGateway(rawArgs.slice(1))
+  return
 }
 
 const cmd = rawArgs[0] || ""

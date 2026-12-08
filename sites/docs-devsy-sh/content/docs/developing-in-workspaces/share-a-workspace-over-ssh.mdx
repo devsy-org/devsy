@@ -3,7 +3,7 @@ title: Share a Workspace over SSH
 sidebar_label: Share over SSH
 ---
 
-`devsy gateway` lets other machines reach existing workspaces through one SSH port on your computer. Each person gets a named public key grant for one workspace and one container user. Clients use plain `ssh`, `sftp` or a remote SSH IDE. They do not need Devsy or your provider credentials.
+Devsy lets other machines reach existing workspaces through one SSH port on your computer. Each person gets a named public key grant for one workspace and one container user. Clients use plain `ssh`, `sftp` or a remote SSH IDE. They do not need Devsy or your provider credentials. You manage it from Devsy Desktop or with `devsy gateway`.
 
 ### What this is, and is not
 
@@ -16,7 +16,19 @@ This is connection access control. It is not a sandbox. A guest has every privil
 - Guests get none of your credentials: no git or Docker credential helpers, no commit signing, no GPG relay and no SSH agent.
 - Workspaces managed by a platform cannot be shared.
 
-### Share a workspace
+### Share from Desktop
+
+1. Open **Settings** and find **Remote access**. Enter the listener address and, for other machines, the host name clients use. The default `127.0.0.1:22022` only works from your computer. Pick **Save**. Nothing changes until you save. Changing the address while the gateway runs can interrupt acceptance and disconnect sessions, and Devsy warns you first.
+2. Pick **Start**. The badge shows what the worker reports: disabled, starting, listening, bind failed, stopped or unreachable. It does not show a saved setting as running. A port that is in use shows as bind failed with the error. Devsy does not pick another port. When the gateway has a host key, its fingerprint shows here.
+3. Open the workspace and find **Expose remotely**. It starts off. It stays off, with the reason shown, until a listener is configured and the workspace has a valid key.
+4. Under **Key access**, add a name, paste the client's public key or choose a `.pub` file, and name the container user. The user must exist and must not be root. Devsy never asks for a private key. If the key is wrong, the error shows next to the form and your entries stay.
+5. Turn **Expose remotely** on. Use **Show SSH config** on a key to copy the `~/.ssh/config` block, the known-hosts line and the host key fingerprint for the guest.
+
+The workspace section also lists live connections. **Disconnect** closes one connection, and the same key can connect again. **Revoke key access** closes every connection of that key and cannot be undone. Turning **Expose remotely** off closes active access to that workspace and keeps its keys.
+
+Closing Devsy does not stop the gateway. Open it again and the section shows the worker's current state. Use **Stop** in Settings to turn the gateway off.
+
+### Share from the command line
 
 1. Choose the address. The default is `127.0.0.1:22022`, which only your computer can reach. To accept other machines, pick one of your IP addresses and the name clients use:
 

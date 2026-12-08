@@ -230,6 +230,17 @@ func (c *Controller) launchGone(launchID string) bool {
 	return st.Status == WorkerStopped || st.Status == WorkerBindFailed || processGone(st.Process)
 }
 
+// savedProcessGone is true when no worker state names a live process. State
+// that cannot be read counts as gone: the lock already says nobody serves.
+func (c *Controller) savedProcessGone() bool {
+	st, err := c.Store.LoadWorker()
+	if err != nil || st == nil || st.Process.PID <= 0 {
+		return true
+	}
+
+	return processGone(st.Process)
+}
+
 func processGone(ref command.ProcessRef) bool {
 	if exited, err := command.ProcessExited(ref); err == nil && exited {
 		return true
@@ -369,10 +380,13 @@ func (c *Controller) forceStop(ctx context.Context, timeout time.Duration) error
 	return errors.New("the gateway worker did not stop")
 }
 
+// waitExit waits for the worker lock to free and for the saved process to be
+// gone. The lock frees before the process finishes exiting, and on Windows the
+// worker's named job object lives until then, so an immediate start would fail.
 func (c *Controller) waitExit(ctx context.Context, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for {
-		if alive, err := c.workerAlive(); err == nil && !alive {
+		if alive, err := c.workerAlive(); err == nil && !alive && c.savedProcessGone() {
 			return true
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {

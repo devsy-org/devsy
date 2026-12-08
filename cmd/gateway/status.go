@@ -40,6 +40,8 @@ type StatusView struct {
 	Configured bool         `json:"configured"`
 	Gateway    *GatewayView `json:"gateway,omitempty"`
 	Worker     WorkerView   `json:"worker"`
+	// HostKeyFingerprint is set once the gateway has a host key.
+	HostKeyFingerprint string `json:"hostKeyFingerprint,omitempty"`
 }
 
 func workerView(info *gateway.WorkerInfo) WorkerView {
@@ -71,6 +73,9 @@ func (c *statusCmd) run(cmd *cobra.Command) error {
 		return err
 	}
 	view := buildStatusView(st)
+	if hk, herr := ctl.Store.ExistingHostKeyInfo(); herr == nil {
+		view.HostKeyFingerprint = hk.Fingerprint
+	}
 
 	return c.render(cmd, view, func(w io.Writer) { printStatus(w, view) })
 }
