@@ -40,11 +40,11 @@ func NewInstanceKubeConfig(
 	}
 
 	k8sOpts := platformOptions.Kubernetes
-	baseClient := client.NewClientFromConfig(&client.Config{
-		AccessKey: platformOptions.UserAccessKey,
-		Host:      "https://" + platformOptions.PlatformHost,
-		Insecure:  devsyhttp.InsecureTLSEnabled(),
-	})
+	clientConfig := client.NewConfig()
+	clientConfig.AccessKey = platformOptions.UserAccessKey
+	clientConfig.Host = "https://" + platformOptions.PlatformHost
+	clientConfig.SetInsecure(devsyhttp.InsecureTLSEnabled())
+	baseClient := client.NewClientFromConfig(clientConfig)
 	if err := baseClient.RefreshSelf(ctx); err != nil {
 		return nil, fmt.Errorf("refresh self: %w", err)
 	}

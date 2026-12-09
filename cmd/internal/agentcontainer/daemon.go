@@ -267,7 +267,7 @@ func newPlatformClient(platform devsy.PlatformOptions) client.Client {
 	config := client.NewConfig()
 	config.AccessKey = platform.AccessKey
 	config.Host = "https://" + platform.PlatformHost
-	config.Insecure = devsyhttp.InsecureTLSEnabled()
+	config.SetInsecure(devsyhttp.InsecureTLSEnabled())
 	return client.NewClientFromConfig(config)
 }
 

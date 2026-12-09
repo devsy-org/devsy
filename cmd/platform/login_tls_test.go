@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -94,4 +95,38 @@ func (s *loginSuite) TestFirstLoginVersionProbeHonorsInsecureFlag() {
 
 	s.Require().NoError(err)
 	s.Equal(config.RepoSlug+"@v0.5.0", trusted.ProviderSource)
+}
+
+// A successful --insecure login stores the opt-in marker next to insecure=true.
+// Without the marker a later command cannot tell it from the legacy value
+// older versions wrote on every login.
+func (s *loginSuite) TestInsecureLoginStoresOptInMarker() {
+	s.T().Setenv(config.EnvInsecureTLS, "")
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"kind":"Self","apiVersion":"management.devsy.sh/v1"}`))
+	}))
+	s.T().Cleanup(server.Close)
+	devsyConfig := &config.Config{DefaultContext: "default"}
+	configPath, err := platform.DevsyConfigPath(
+		devsyConfig.DefaultContext,
+		testPlatformProviderName,
+	)
+	s.Require().NoError(err)
+
+	err = login(context.Background(), devsyConfig, loginRequest{
+		URL:          server.URL,
+		ProviderName: testPlatformProviderName,
+		AccessKey:    "access-key",
+		Insecure:     true,
+	})
+
+	s.Require().NoError(err)
+	stored, err := os.ReadFile(configPath)
+	s.Require().NoError(err)
+	fields := map[string]any{}
+	s.Require().NoError(json.Unmarshal(stored, &fields))
+	s.Equal(true, fields["insecure"])
+	s.Equal(true, fields["tlsInsecureOptIn"])
 }
