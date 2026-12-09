@@ -93,6 +93,10 @@ func TestDockerBannerRecoveryHintTargetsDocker(t *testing.T) {
 	out := captureStderr(t, func() { PrintSuccessMessageDockerInstall(canaryHost) })
 	assert.NotContains(t, out, "user reset-password")
 	assert.Contains(t, out, "devsy platform start --docker --upgrade --password")
+	assert.Contains(t, out, "Repeat your original install options")
+	for _, name := range []string{names.DockerImage, names.Version, names.DockerArg, names.NoTunnel} {
+		assert.Contains(t, out, "--"+name)
+	}
 
 	startFlags := NewStartCmd(&platformflags.GlobalFlags{}).Flags()
 	for _, name := range []string{names.Docker, names.Upgrade, names.Password} {
