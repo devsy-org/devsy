@@ -153,6 +153,9 @@ func exchange(conn net.Conn, req ControlRequest) (ControlResponse, error) {
 	if err := dec.Decode(&resp); err != nil {
 		return ControlResponse{}, fmt.Errorf("read control response: %w", err)
 	}
+	if !resp.OK && resp.Error == ErrWorkerStopping.Error() {
+		return resp, ErrWorkerStopping
+	}
 	if !resp.OK {
 		return resp, errors.New(resp.Error)
 	}

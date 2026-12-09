@@ -56,8 +56,10 @@ type Server struct {
 	mu        sync.Mutex
 	live      map[string]*connection
 	listeners map[net.Listener]struct{}
-	closed    bool
-	wg        sync.WaitGroup
+	// pending holds accepted sockets that have not finished the handshake.
+	pending map[net.Conn]struct{}
+	closed  bool
+	wg      sync.WaitGroup
 }
 
 // NewServer builds a Server. HostKey, Policy and Backend are required.
@@ -76,6 +78,7 @@ func NewServer(opts ServerOptions) (*Server, error) {
 		conns:        newSlots(limits.MaxConnections),
 		live:         map[string]*connection{},
 		listeners:    map[net.Listener]struct{}{},
+		pending:      map[net.Conn]struct{}{},
 	}
 	// Fill only the setting that is missing, so an explicit interval is kept.
 	defInterval, defMax := sshserver.KeepAliveConfig()
@@ -148,7 +151,11 @@ func (s *Server) Serve(ln net.Listener) error {
 		if err != nil {
 			return acceptResult(err)
 		}
-		s.wg.Add(1)
+		if !s.admit(conn) {
+			_ = conn.Close()
+
+			return nil
+		}
 		go s.handle(conn)
 	}
 }
@@ -161,7 +168,8 @@ func acceptResult(err error) error {
 	return fmt.Errorf("accept: %w", err)
 }
 
-// Close stops accepting, closes every connection and waits for cleanup.
+// Close stops accepting, closes every connection and every socket still in
+// its handshake, and waits for cleanup.
 func (s *Server) Close() error {
 	s.mu.Lock()
 	s.closed = true
@@ -169,9 +177,16 @@ func (s *Server) Close() error {
 	for ln := range s.listeners {
 		lns = append(lns, ln)
 	}
+	handshaking := make([]net.Conn, 0, len(s.pending))
+	for raw := range s.pending {
+		handshaking = append(handshaking, raw)
+	}
 	s.mu.Unlock()
 	for _, ln := range lns {
 		_ = ln.Close()
+	}
+	for _, raw := range handshaking {
+		_ = raw.Close()
 	}
 	for _, c := range s.snapshot() {
 		c.close("gateway stopped")
@@ -179,6 +194,28 @@ func (s *Server) Close() error {
 	s.wg.Wait()
 
 	return nil
+}
+
+// admit counts the handler for raw and tracks the socket through its
+// handshake. Both happen under the server lock, so Close either sees the
+// handler and waits for it, or the socket is refused here.
+func (s *Server) admit(raw net.Conn) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return false
+	}
+	s.wg.Add(1)
+	s.pending[raw] = struct{}{}
+
+	return true
+}
+
+// settle stops tracking raw once its handshake is over. It is idempotent.
+func (s *Server) settle(raw net.Conn) {
+	s.mu.Lock()
+	delete(s.pending, raw)
+	s.mu.Unlock()
 }
 
 // newSSHConfig allows public-key authentication only. There is no password,
@@ -241,6 +278,7 @@ func (s *Server) untrackListener(ln net.Listener) {
 func (s *Server) handle(raw net.Conn) {
 	defer s.wg.Done()
 	defer func() { _ = raw.Close() }()
+	defer s.settle(raw)
 	if !s.handshakes.tryAcquire() {
 		log.Debugf("gateway refused %s: too many handshakes", raw.RemoteAddr())
 
@@ -248,6 +286,7 @@ func (s *Server) handle(raw net.Conn) {
 	}
 	hs, err := s.handshake(raw)
 	s.handshakes.release()
+	s.settle(raw)
 	if err != nil {
 		log.Debugf("gateway handshake from %s failed: %v", raw.RemoteAddr(), err)
 

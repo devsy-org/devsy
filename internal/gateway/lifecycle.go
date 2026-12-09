@@ -331,7 +331,9 @@ func (c *Controller) streamHint() string {
 }
 
 // Stop persists enabled=false, keeps every grant, waits for the worker to
-// exit and terminates it only when it does not. Repeating it is harmless.
+// exit and terminates it only when it does not. Repeating it is harmless. A
+// Start that re-enables the gateway while Stop waits supersedes it: the worker
+// keeps running and Stop returns without terminating it.
 //
 // A worker that holds its lock but does not answer its control endpoint is
 // terminated through its saved, verified process reference, and the setting
@@ -348,11 +350,22 @@ func (c *Controller) Stop(ctx context.Context, timeout time.Duration) error {
 	if err != nil {
 		return err
 	}
-	if c.waitExit(ctx, timeout) {
+	if c.waitStopped(ctx, timeout) {
 		return nil
 	}
 
 	return c.forceStop(ctx, timeout)
+}
+
+// waitStopped is waitExit that also ends when the gateway is enabled again.
+func (c *Controller) waitStopped(ctx context.Context, timeout time.Duration) bool {
+	return c.poll(ctx, timeout, func() bool { return c.workerGone() || c.enabled() })
+}
+
+func (c *Controller) enabled() bool {
+	p, err := c.Store.Load()
+
+	return err == nil && p.Gateway.Enabled
 }
 
 func (c *Controller) stopUnreachable(
@@ -384,9 +397,20 @@ func (c *Controller) forceStop(ctx context.Context, timeout time.Duration) error
 // gone. The lock frees before the process finishes exiting, and on Windows the
 // worker's named job object lives until then, so an immediate start would fail.
 func (c *Controller) waitExit(ctx context.Context, timeout time.Duration) bool {
+	return c.poll(ctx, timeout, c.workerGone)
+}
+
+func (c *Controller) workerGone() bool {
+	alive, err := c.workerAlive()
+
+	return err == nil && !alive && c.savedProcessGone()
+}
+
+// poll runs done until it holds, the timeout passes or ctx ends.
+func (c *Controller) poll(ctx context.Context, timeout time.Duration, done func() bool) bool {
 	deadline := time.Now().Add(timeout)
 	for {
-		if alive, err := c.workerAlive(); err == nil && !alive && c.savedProcessGone() {
+		if done() {
 			return true
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {

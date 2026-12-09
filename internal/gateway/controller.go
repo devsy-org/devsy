@@ -33,10 +33,18 @@ var ErrWorkerUnreachable = errors.New(
 	"gateway worker is running but its control endpoint is unreachable",
 )
 
+// ErrWorkerStopping means a worker has committed to exit and refuses changes.
+var ErrWorkerStopping = errors.New("the gateway worker is stopping")
+
 // Mutate applies m through the worker when it runs, else to the policy file.
+// A worker that has committed to exit refuses the change; Mutate then waits for
+// it to leave and edits the policy file, so the change is never lost to it.
 func (c *Controller) Mutate(ctx context.Context, m Mutation) (Outcome, error) {
 	if id := c.gatewayID(); id != "" {
 		out, reached, err := c.viaWorker(ctx, id, m)
+		if errors.Is(err, ErrWorkerStopping) {
+			return c.afterWorkerStop(ctx, m)
+		}
 		if reached {
 			return out, err
 		}
@@ -104,6 +112,14 @@ func (c *Controller) Disconnect(ctx context.Context, connectionID string) error 
 	_, err := c.call(ctx, ControlRequest{Op: OpDisconnect, ConnectionID: connectionID})
 
 	return err
+}
+
+func (c *Controller) afterWorkerStop(ctx context.Context, m Mutation) (Outcome, error) {
+	if !c.waitExit(ctx, defaultStopTimeout) {
+		return Outcome{}, ErrWorkerStopping
+	}
+
+	return c.offline(ctx, m, nil)
 }
 
 // gatewayID returns the configured gateway ID, or "" before configuration.
