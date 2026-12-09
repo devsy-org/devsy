@@ -53,8 +53,11 @@ func (s *loginSuite) TestLoginIgnoresLegacyStoredInsecureFlag() {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	s.T().Cleanup(server.Close)
-	devsyConfig := &config.Config{DefaultContext: "default"}
-	configPath, err := platform.DevsyConfigPath(devsyConfig.DefaultContext, testPlatformProviderName)
+	devsyConfig := &config.Config{DefaultContext: config.DefaultContext}
+	configPath, err := platform.DevsyConfigPath(
+		devsyConfig.DefaultContext,
+		testPlatformProviderName,
+	)
 	s.Require().NoError(err)
 	legacy := `{"host":"` + server.URL + `","accesskey":"stored-key","insecure":true}`
 	s.Require().NoError(os.MkdirAll(filepath.Dir(configPath), 0o750))
@@ -108,7 +111,7 @@ func (s *loginSuite) TestInsecureLoginStoresOptInMarker() {
 		_, _ = w.Write([]byte(`{"kind":"Self","apiVersion":"management.devsy.sh/v1"}`))
 	}))
 	s.T().Cleanup(server.Close)
-	devsyConfig := &config.Config{DefaultContext: "default"}
+	devsyConfig := &config.Config{DefaultContext: config.DefaultContext}
 	configPath, err := platform.DevsyConfigPath(
 		devsyConfig.DefaultContext,
 		testPlatformProviderName,
@@ -123,7 +126,7 @@ func (s *loginSuite) TestInsecureLoginStoresOptInMarker() {
 	})
 
 	s.Require().NoError(err)
-	stored, err := os.ReadFile(configPath)
+	stored, err := os.ReadFile(configPath) //nolint:gosec // G304 -- test file
 	s.Require().NoError(err)
 	fields := map[string]any{}
 	s.Require().NoError(json.Unmarshal(stored, &fields))

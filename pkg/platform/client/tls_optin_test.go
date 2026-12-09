@@ -24,7 +24,7 @@ func writeStoredConfig(t *testing.T, body string) string {
 
 func readStoredConfig(t *testing.T, path string) map[string]any {
 	t.Helper()
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) //nolint:gosec // G304 -- test file
 	require.NoError(t, err)
 	stored := map[string]any{}
 	require.NoError(t, json.Unmarshal(raw, &stored))
