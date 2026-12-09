@@ -343,9 +343,10 @@ func (c *Controller) Stop(ctx context.Context, timeout time.Duration) error {
 	if timeout <= 0 {
 		timeout = defaultStopTimeout
 	}
+	target := stopTarget{enabled: c.enabled(), launchID: c.savedLaunchID()}
 	_, err := c.Mutate(ctx, Mutation{Kind: MutSetEnabled, Enabled: false})
 	if errors.Is(err, ErrWorkerUnreachable) {
-		return c.stopUnreachable(ctx, timeout, err)
+		return c.stopUnreachable(ctx, timeout, err, target)
 	}
 	if err != nil {
 		return err
@@ -354,8 +355,8 @@ func (c *Controller) Stop(ctx context.Context, timeout time.Duration) error {
 	if c.waitStopped(ctx, timeout) {
 		return nil
 	}
-	if c.afterStopWait != nil {
-		c.afterStopWait()
+	if c.beforeForceStop != nil {
+		c.beforeForceStop()
 	}
 
 	return c.forceStopWaited(ctx, timeout, launchID)
@@ -368,6 +369,12 @@ func (c *Controller) savedLaunchID() string {
 	}
 
 	return ""
+}
+
+// stopTarget records the state before the first attempt to disable the gateway.
+type stopTarget struct {
+	enabled  bool
+	launchID string
 }
 
 // forceStopWaited terminates the worker Stop waited on. It holds the start
@@ -409,11 +416,25 @@ func (c *Controller) stopUnreachable(
 	ctx context.Context,
 	timeout time.Duration,
 	unreachable error,
+	target stopTarget,
 ) error {
+	if c.beforeForceStop != nil {
+		c.beforeForceStop()
+	}
+	unlock, err := c.lockStart(ctx)
+	if err != nil {
+		return fmt.Errorf("%w; the listener may still be active: %w", unreachable, err)
+	}
+	defer unlock()
+	// An unreachable worker did not persist enabled=false. Only a transition
+	// to enabled supersedes Stop when the launch has not changed.
+	if c.savedLaunchID() != target.launchID || (!target.enabled && c.enabled()) {
+		return nil
+	}
 	if err := c.forceStop(ctx, timeout); err != nil {
 		return fmt.Errorf("%w; the listener may still be active: %w", unreachable, err)
 	}
-	_, err := c.Mutate(ctx, Mutation{Kind: MutSetEnabled, Enabled: false})
+	_, err = c.Mutate(ctx, Mutation{Kind: MutSetEnabled, Enabled: false})
 
 	return err
 }

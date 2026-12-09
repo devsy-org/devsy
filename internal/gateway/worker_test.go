@@ -641,6 +641,40 @@ func (s *WorkerSuite) TestStopReportsListenerActiveWhenWorkerCannotBeVerified() 
 	s.True(p.Gateway.Enabled)
 }
 
+func (s *WorkerSuite) TestStopUnreachableLeavesReplacementRunning() {
+	if runtime.GOOS == testOSWindows {
+		s.T().Skip("the unreachable control socket scenario requires Unix")
+	}
+	s.useTempHome()
+	e := newWorkerEnv(s.T())
+	s.teardownWorker(e)
+	s.T().Setenv("GATEWAY_HELPER_DIR", e.store.Dir())
+	ctx := context.Background()
+	unlock, err := e.ctl.holdWorkerLock()
+	s.Require().NoError(err)
+	defer unlock()
+	const oldLaunch = "unreachable"
+	s.Require().NoError(e.store.SaveWorker(WorkerState{
+		GatewayID: e.ctl.gatewayID(), LaunchID: oldLaunch, Status: WorkerListening,
+	}))
+	e.ctl.beforeForceStop = func() {
+		// The unreachable worker exits and Start launches its replacement.
+		unlock()
+		info, err := e.ctl.Start(ctx, StartOptions{
+			Executable: os.Args[0],
+			Args:       []string{helperWorkerRunArg},
+		})
+		s.Require().NoError(err)
+		s.Require().NotEqual(oldLaunch, info.LaunchID)
+	}
+
+	s.Require().NoError(e.ctl.Stop(ctx, defaultStopTimeout))
+	st, err := e.ctl.Status(ctx)
+	s.Require().NoError(err)
+	s.True(st.Alive, "the replacement must survive the earlier Stop")
+	s.True(st.Policy.Gateway.Enabled, "the earlier Stop must not disable the gateway")
+}
+
 func (s *WorkerSuite) TestWorkerReportsLaunchIDFromEnvironment() {
 	s.T().Setenv(LaunchIDEnv, "launch-from-env")
 	e := newWorkerEnv(s.T())

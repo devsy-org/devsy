@@ -15,9 +15,8 @@ import (
 type Controller struct {
 	Store *Store
 
-	// afterStopWait runs in Stop between its wait and its forced stop. Tests
-	// use it to place a Start exactly there.
-	afterStopWait func()
+	// beforeForceStop lets tests interleave Start before Stop attempts termination.
+	beforeForceStop func()
 }
 
 // Outcome is the result of one mutation.
