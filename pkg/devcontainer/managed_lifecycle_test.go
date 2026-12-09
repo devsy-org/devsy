@@ -447,3 +447,41 @@ func TestUnsupportedManagedRecreatePreservesExistingContainer(t *testing.T) {
 	assert.False(t, d.stopCalled)
 	assert.False(t, d.deleteCalled)
 }
+
+func TestInjectDaemonEntrypointForwardsInsecureTLSOptIn(t *testing.T) {
+	platform := devsy.PlatformOptions{AccessKey: "tls-key", PlatformHost: "p", WorkspaceHost: "w"}
+	tests := []struct {
+		name     string
+		env      string
+		platform devsy.PlatformOptions
+		want     string
+	}{
+		{name: "default stays verified", env: "", platform: platform, want: ""},
+		{
+			name:     "opt-in reaches the container",
+			env:      stringTrue,
+			platform: platform,
+			want:     stringTrue,
+		},
+		{
+			name:     "no platform, no forwarding",
+			env:      stringTrue,
+			platform: devsy.PlatformOptions{},
+			want:     "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(pkgconfig.EnvInsecureTLS, tt.env)
+			r, _ := managedRunner("1m")
+			merged := mergedWithEnv()
+
+			require.NoError(
+				t,
+				r.injectDaemonEntrypoint(resolveParamsFor(tt.platform), merged, false, false),
+			)
+
+			assert.Equal(t, tt.want, merged.ContainerEnv[pkgconfig.EnvInsecureTLS])
+		})
+	}
+}

@@ -97,6 +97,7 @@ func (cmd *StartCmd) registerAuthFlags(startCmd *cobra.Command) {
 			"The password to use for the admin account. (If empty this will be the namespace UID)",
 		),
 		cliflags.String(&cmd.Email, names.Email, "", "The email to use for the installation"),
+		insecureFlag(&cmd.Insecure),
 	)
 }
 

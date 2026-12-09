@@ -9,6 +9,7 @@ import (
 	managementv1 "github.com/devsy-org/api/pkg/apis/management/v1"
 	storagev1 "github.com/devsy-org/api/pkg/apis/storage/v1"
 	"github.com/devsy-org/api/pkg/devsy"
+	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/platform/client"
 	"github.com/devsy-org/devsy/pkg/platform/kube"
 	"github.com/devsy-org/devsy/pkg/platform/project"
@@ -42,7 +43,7 @@ func NewInstanceKubeConfig(
 	baseClient := client.NewClientFromConfig(&client.Config{
 		AccessKey: platformOptions.UserAccessKey,
 		Host:      "https://" + platformOptions.PlatformHost,
-		Insecure:  true,
+		Insecure:  devsyhttp.InsecureTLSEnabled(),
 	})
 	if err := baseClient.RefreshSelf(ctx); err != nil {
 		return nil, fmt.Errorf("refresh self: %w", err)
