@@ -2,16 +2,19 @@ package up
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/encoding"
 	"github.com/devsy-org/devsy/pkg/file"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -85,11 +88,11 @@ func (cmd *UpCmd) prepareClient(
 	if resolver == nil {
 		resolver = workspace2.Resolve
 	}
-	client, err := resolver(
-		ctx,
-		devsyConfig,
-		cmd.resolveParams(args, source, devsyConfig),
-	)
+	params := cmd.resolveParams(args, source, devsyConfig)
+	if !existed && params.UID == "" {
+		params.UID = encoding.CreateNewUID(devsyConfig.DefaultContext, presentationID)
+	}
+	client, err := resolver(ctx, devsyConfig, params)
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +100,9 @@ func (cmd *UpCmd) prepareClient(
 	if err := cmd.validateInteractiveRoute(client); err != nil {
 		return nil, err
 	}
+	// The early existence check can be stale: only a workspace this call created may be
+	// removed on failure, so anything resolved with another UID counts as existing.
+	existed = existed || !createdByUs(client, params.UID)
 	if err := cmd.postResolveWorkspace(ctx, devsyConfig, client, existed); err != nil {
 		return nil, err
 	}
@@ -265,8 +271,18 @@ func (cmd *UpCmd) postResolveWorkspace(
 	existed bool,
 ) error {
 	cleanupOnFailure := func(err error) error {
-		if !existed {
-			_ = client.Delete(ctx, client2.DeleteOptions{Force: true, IgnoreNotFound: true})
+		if existed {
+			return err
+		}
+		// The caller's ctx is often cancelled (Ctrl-C), which would skip the delete.
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+		defer cancel()
+		deleteErr := client.Delete(
+			cleanupCtx,
+			client2.DeleteOptions{Force: true, IgnoreNotFound: true},
+		)
+		if deleteErr != nil {
+			return errors.Join(err, fmt.Errorf("clean up workspace after failed up: %w", deleteErr))
 		}
 		return err
 	}
@@ -288,6 +304,16 @@ func (cmd *UpCmd) postResolveWorkspace(
 		}
 	}
 	return nil
+}
+
+// cleanupTimeout bounds the delete that undoes a failed up.
+const cleanupTimeout = 30 * time.Second
+
+// createdByUs reports whether the resolved workspace carries the UID this call
+// asked Resolve to create it with. Unknown config means unsure, so false.
+func createdByUs(client client2.BaseWorkspaceClient, uid string) bool {
+	ws := client.WorkspaceConfig()
+	return ws != nil && uid != "" && ws.UID == uid
 }
 
 func (cmd *UpCmd) validateResolvedID(
