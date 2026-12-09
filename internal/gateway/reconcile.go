@@ -80,22 +80,28 @@ type workspaceRef struct {
 	id      string
 }
 
-// liveWorkspaces lists each workspace that still has an unrevoked grant.
+// liveWorkspaces lists each workspace that still has an unrevoked grant or an
+// access record. The record stays after every grant of a workspace is revoked,
+// so a record alone must be checked too, or it outlives a deleted workspace.
 func (w *Worker) liveWorkspaces() []workspaceRef {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	seen := map[string]bool{}
 	var refs []workspaceRef
-	for _, g := range w.policy.Grants {
-		key := g.Context + "\x00" + g.WorkspaceUID
-		if g.Revoked || seen[key] {
-			continue
+	add := func(ref workspaceRef) {
+		key := ref.context + "\x00" + ref.uid
+		if !seen[key] {
+			seen[key] = true
+			refs = append(refs, ref)
 		}
-		seen[key] = true
-		refs = append(
-			refs,
-			workspaceRef{context: g.Context, uid: g.WorkspaceUID, id: g.WorkspaceID},
-		)
+	}
+	for _, g := range w.policy.Grants {
+		if !g.Revoked {
+			add(workspaceRef{context: g.Context, uid: g.WorkspaceUID, id: g.WorkspaceID})
+		}
+	}
+	for _, a := range w.policy.Workspaces {
+		add(workspaceRef{context: a.Context, uid: a.WorkspaceUID})
 	}
 
 	return refs
