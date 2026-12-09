@@ -22,7 +22,9 @@ func (c *connection) refuseChannel(nc ssh.NewChannel, kind string) {
 }
 
 // refuseSession accepts the channel only to tell the guest why nothing will
-// run. Setup requests succeed so clients get as far as the start request.
+// run. Setup requests the bridge would forward succeed, so clients get as far
+// as the start request. Everything else, including a request that fails its
+// payload check, is answered as unsupported.
 func refuseSession(nc ssh.NewChannel, msg string) {
 	ch, reqs, err := nc.Accept()
 	if err != nil {
@@ -30,8 +32,9 @@ func refuseSession(nc ssh.NewChannel, msg string) {
 	}
 	defer func() { _ = ch.Close() }()
 	for r := range reqs {
-		replyTo(r, true)
-		if !startRequest(r.Type) {
+		approved := validateSessionRequest(r.Type, r.Payload) == nil
+		replyTo(r, approved)
+		if !approved || !startRequest(r.Type) {
 			continue
 		}
 		_, _ = io.WriteString(ch.Stderr(), msg+"\r\n")
