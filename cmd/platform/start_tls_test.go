@@ -9,7 +9,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	platformflags "github.com/devsy-org/devsy/cmd/platform/flags"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -68,8 +67,8 @@ func TestLoginViaCLIAcceptsUntrustedCertificateWithOptIn(t *testing.T) {
 func TestLoginSkipsAutomaticLoginForUntrustedCertificate(t *testing.T) {
 	url, hits := untrustedPlatform(t)
 	cmd := &StartCmd{
-		Password:    "secret",
-		GlobalFlags: platformflags.GlobalFlags{Config: filepath.Join(t.TempDir(), "platform.json")},
+		Password: "secret",
+		Config:   filepath.Join(t.TempDir(), "platform.json"),
 	}
 
 	require.NoError(t, cmd.login(url))
