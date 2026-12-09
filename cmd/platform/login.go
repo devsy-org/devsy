@@ -12,6 +12,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
+	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/platform"
 	"github.com/devsy-org/devsy/pkg/platform/client"
@@ -39,6 +40,7 @@ type LoginCmd struct {
 	Login        bool
 	Use          bool
 	ForceBrowser bool
+	Insecure     bool
 }
 
 // NewLoginCmd creates a new command.
@@ -90,6 +92,7 @@ func NewLoginCmd(flags *platformflags.GlobalFlags) *cobra.Command {
 		cliflags.StringArray(&cmd.Options, names.Option, []string{}, "Provider option in the form KEY=VALUE").
 			Shorthand("o"),
 		cliflags.Bool(&cmd.ForceBrowser, names.ForceBrowser, false, "Force login through browser"),
+		insecureFlag(&cmd.Insecure),
 		cliflags.String(
 			&cmd.ProviderSource,
 			names.ProviderSource,
@@ -99,6 +102,17 @@ func NewLoginCmd(flags *platformflags.GlobalFlags) *cobra.Command {
 	)
 	_ = loginCmd.Flags().MarkHidden(names.ProviderSource)
 	return loginCmd
+}
+
+// insecureFlag is the opt-in to skip TLS certificate verification.
+func insecureFlag(target *bool) *cliflags.BoolFlag {
+	return cliflags.Bool(
+		target,
+		names.Insecure,
+		false,
+		"Skip TLS certificate verification, for Devsy Platform instances with a self-signed "+
+			"certificate (also set by DEVSY_INSECURE_TLS=true)",
+	)
 }
 
 func (cmd *LoginCmd) Run(ctx context.Context, fullURL string) error {
@@ -312,7 +326,7 @@ func (cmd *LoginCmd) addProviderByVersion(
 	devsyConfig *config.Config,
 	fullURL string,
 ) error {
-	remoteVersion, err := platform.GetDevsyVersion(fullURL)
+	remoteVersion, err := platform.GetDevsyVersion(fullURL, cmd.Insecure)
 	if err != nil {
 		return err
 	}
@@ -348,6 +362,7 @@ func (cmd *LoginCmd) loginAndConfigure(
 			ProviderName: cmd.Provider,
 			AccessKey:    cmd.AccessKey,
 			ForceBrowser: cmd.ForceBrowser,
+			Insecure:     cmd.Insecure,
 		})
 		if err != nil {
 			return err
@@ -451,7 +466,7 @@ func (cmd *LoginCmd) resolveProviderSource(url string) error {
 		return nil
 	}
 
-	version, err := platform.GetDevsyVersion(url)
+	version, err := platform.GetDevsyVersion(url, cmd.Insecure)
 	if err != nil {
 		return fmt.Errorf("get version: %w", err)
 	}
@@ -467,6 +482,7 @@ type loginRequest struct {
 	AccessKey        string
 	SkipBrowserLogin bool
 	ForceBrowser     bool
+	Insecure         bool
 }
 
 func login(
@@ -489,8 +505,13 @@ func login(
 		url = "https://" + url
 	}
 
+	insecure := req.Insecure || devsyhttp.InsecureTLSEnabled()
 	if accessKey == "" {
+		// Reuse the key and the explicit opt-in marker only. Older versions
+		// stored insecure=true on every login, so that value alone is not an
+		// opt-in to skip verification.
 		accessKey = loader.Config().AccessKey
+		insecure = insecure || loader.Config().SkipTLSVerify()
 	}
 
 	// log in
@@ -505,6 +526,7 @@ func login(
 		accessKey:        accessKey,
 		skipBrowserLogin: skipBrowserLogin,
 		forceBrowser:     forceBrowser,
+		insecure:         insecure,
 	})
 }
 
@@ -514,17 +536,18 @@ type loginParams struct {
 	accessKey        string
 	skipBrowserLogin bool
 	forceBrowser     bool
+	insecure         bool
 }
 
 func performLogin(params loginParams) error {
 	if params.accessKey != "" && !params.forceBrowser {
-		return params.loader.LoginWithAccessKey(params.url, params.accessKey, true, true)
+		return params.loader.LoginWithAccessKey(params.url, params.accessKey, params.insecure, true)
 	}
 	if params.skipBrowserLogin {
 		return fmt.Errorf("unable to login to devsy host")
 	}
 
-	return params.loader.Login(params.url, true)
+	return params.loader.Login(params.url, params.insecure)
 }
 
 var fallbackProvider = `name: devsy-pro

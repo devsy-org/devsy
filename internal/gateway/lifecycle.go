@@ -230,6 +230,17 @@ func (c *Controller) launchGone(launchID string) bool {
 	return st.Status == WorkerStopped || st.Status == WorkerBindFailed || processGone(st.Process)
 }
 
+// savedProcessGone is true when no worker state names a live process. State
+// that cannot be read counts as gone: the lock already says nobody serves.
+func (c *Controller) savedProcessGone() bool {
+	st, err := c.Store.LoadWorker()
+	if err != nil || st == nil || st.Process.PID <= 0 {
+		return true
+	}
+
+	return processGone(st.Process)
+}
+
 func processGone(ref command.ProcessRef) bool {
 	if exited, err := command.ProcessExited(ref); err == nil && exited {
 		return true
@@ -320,7 +331,9 @@ func (c *Controller) streamHint() string {
 }
 
 // Stop persists enabled=false, keeps every grant, waits for the worker to
-// exit and terminates it only when it does not. Repeating it is harmless.
+// exit and terminates it only when it does not. Repeating it is harmless. A
+// Start that re-enables the gateway while Stop waits supersedes it: the worker
+// keeps running and Stop returns without terminating it.
 //
 // A worker that holds its lock but does not answer its control endpoint is
 // terminated through its saved, verified process reference, and the setting
@@ -337,11 +350,59 @@ func (c *Controller) Stop(ctx context.Context, timeout time.Duration) error {
 	if err != nil {
 		return err
 	}
-	if c.waitExit(ctx, timeout) {
+	launchID := c.savedLaunchID()
+	if c.waitStopped(ctx, timeout) {
+		return nil
+	}
+	if c.afterStopWait != nil {
+		c.afterStopWait()
+	}
+
+	return c.forceStopWaited(ctx, timeout, launchID)
+}
+
+// savedLaunchID is the launch ID of the worker the saved state names.
+func (c *Controller) savedLaunchID() string {
+	if st, _ := c.Store.LoadWorker(); st != nil {
+		return st.LaunchID
+	}
+
+	return ""
+}
+
+// forceStopWaited terminates the worker Stop waited on. It holds the start
+// lock, so no Start launches a replacement between the checks and the
+// signal, and it leaves the worker alone when a Start re-enabled the gateway
+// or the saved launch is not the one Stop waited on.
+func (c *Controller) forceStopWaited(
+	ctx context.Context,
+	timeout time.Duration,
+	launchID string,
+) error {
+	unlock, err := c.lockStart(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if c.enabled() {
+		return nil
+	}
+	if st, _ := c.Store.LoadWorker(); st != nil && st.LaunchID != launchID {
 		return nil
 	}
 
 	return c.forceStop(ctx, timeout)
+}
+
+// waitStopped is waitExit that also ends when the gateway is enabled again.
+func (c *Controller) waitStopped(ctx context.Context, timeout time.Duration) bool {
+	return c.poll(ctx, timeout, func() bool { return c.workerGone() || c.enabled() })
+}
+
+func (c *Controller) enabled() bool {
+	p, err := c.Store.Load()
+
+	return err == nil && p.Gateway.Enabled
 }
 
 func (c *Controller) stopUnreachable(
@@ -369,10 +430,24 @@ func (c *Controller) forceStop(ctx context.Context, timeout time.Duration) error
 	return errors.New("the gateway worker did not stop")
 }
 
+// waitExit waits for the worker lock to free and for the saved process to be
+// gone. The lock frees before the process finishes exiting, and on Windows the
+// worker's named job object lives until then, so an immediate start would fail.
 func (c *Controller) waitExit(ctx context.Context, timeout time.Duration) bool {
+	return c.poll(ctx, timeout, c.workerGone)
+}
+
+func (c *Controller) workerGone() bool {
+	alive, err := c.workerAlive()
+
+	return err == nil && !alive && c.savedProcessGone()
+}
+
+// poll runs done until it holds, the timeout passes or ctx ends.
+func (c *Controller) poll(ctx context.Context, timeout time.Duration, done func() bool) bool {
 	deadline := time.Now().Add(timeout)
 	for {
-		if alive, err := c.workerAlive(); err == nil && !alive {
+		if done() {
 			return true
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {

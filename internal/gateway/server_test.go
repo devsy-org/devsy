@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -792,3 +793,254 @@ func (m fakeMeta) RemoteAddr() net.Addr { return &net.TCPAddr{} }
 type nopListener struct{ net.Listener }
 
 func (nopListener) Close() error { return nil }
+
+// gateListener hands out one socket, but only once the test releases Accept.
+// It models a socket that was accepted just before Close ran.
+type gateListener struct {
+	net.Listener
+	conn    net.Conn
+	entered chan struct{}
+	release chan struct{}
+	done    chan struct{}
+	once    sync.Once
+	served  atomic.Bool
+}
+
+func newGateListener(conn net.Conn) *gateListener {
+	return &gateListener{
+		conn: conn, entered: make(chan struct{}), release: make(chan struct{}),
+		done: make(chan struct{}),
+	}
+}
+
+func (l *gateListener) Accept() (net.Conn, error) {
+	if l.served.CompareAndSwap(false, true) {
+		close(l.entered)
+		<-l.release
+
+		return l.conn, nil
+	}
+	<-l.done
+
+	return nil, net.ErrClosed
+}
+
+func (l *gateListener) Close() error {
+	l.once.Do(func() { close(l.done) })
+
+	return nil
+}
+
+func (s *ServerSuite) TestSocketAcceptedAfterCloseIsRefusedNotServed() {
+	e := newGatewayEnv(s.T(), nil)
+	peer, accepted := net.Pipe()
+	defer func() { _ = peer.Close() }()
+	ln := newGateListener(accepted)
+	served := make(chan error, 1)
+	go func() { served <- e.srv.Serve(ln) }()
+	<-ln.entered
+
+	s.Require().NoError(e.srv.Close())
+	close(ln.release)
+	select {
+	case err := <-served:
+		s.Require().NoError(err)
+	case <-time.After(5 * time.Second):
+		s.FailNow("Serve did not return")
+	}
+
+	// A served socket would start the SSH handshake and send its banner.
+	_ = peer.SetReadDeadline(time.Now().Add(5 * time.Second))
+	n, err := peer.Read(make([]byte, 1))
+	s.Zero(n, "no handler may run for a socket accepted after Close")
+	s.Require().ErrorIs(err, io.EOF)
+}
+
+func (s *ServerSuite) TestCloseDoesNotWaitForTheHandshakeDeadline() {
+	e := newGatewayEnv(s.T(), func(o *ServerOptions) {
+		o.Limits.PreAuthDeadline = time.Minute
+	})
+	raw, err := net.Dial("tcp", e.addr)
+	s.Require().NoError(err)
+	defer func() { _ = raw.Close() }()
+	// The banner shows the server is inside the handshake, waiting for us.
+	_ = raw.SetReadDeadline(time.Now().Add(5 * time.Second))
+	banner := make([]byte, len(serverBanner))
+	_, err = io.ReadFull(raw, banner)
+	s.Require().NoError(err)
+
+	closed := make(chan struct{})
+	go func() {
+		_ = e.srv.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		s.Fail("Close waited for a stalled handshake")
+	}
+}
+
+// gatedConn blocks Close once armed, so a test can hold one caller of
+// connection.close between marking the connection closed and dropping the
+// transport.
+type gatedConn struct {
+	net.Conn
+	armed   atomic.Bool
+	entered chan struct{}
+	gate    chan struct{}
+	once    sync.Once
+}
+
+func (g *gatedConn) Close() error {
+	if g.armed.Load() {
+		g.once.Do(func() { close(g.entered) })
+		<-g.gate
+	}
+
+	return g.Conn.Close()
+}
+
+type gatedListener struct {
+	net.Listener
+	conns chan *gatedConn
+}
+
+func (l *gatedListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	g := &gatedConn{Conn: c, entered: make(chan struct{}), gate: make(chan struct{})}
+	l.conns <- g
+
+	return g, nil
+}
+
+func (s *ServerSuite) TestRepeatCloseWaitsUntilTheTransportIsDown() {
+	e := newGatewayEnv(s.T(), nil)
+	inner, err := net.Listen("tcp", "127.0.0.1:0")
+	s.Require().NoError(err)
+	ln := &gatedListener{Listener: inner, conns: make(chan *gatedConn, 1)}
+	go func() { _ = e.srv.Serve(ln) }()
+	g := e.grant(testUID1)
+	client, err := ssh.Dial("tcp", inner.Addr().String(), &ssh.ClientConfig{
+		User:            g.Grant.ID,
+		Auth:            []ssh.AuthMethod{ssh.PublicKeys(g.Signer)},
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(), //nolint:gosec // loopback test peer
+		Timeout:         5 * time.Second,
+	})
+	s.Require().NoError(err)
+	defer func() { _ = client.Close() }()
+	gated := <-ln.conns
+	eventually(s.T(), "connection registered", func() bool { return len(e.srv.snapshot()) == 1 })
+	c := e.srv.snapshot()[0]
+
+	gated.armed.Store(true)
+	first := make(chan struct{})
+	go func() {
+		c.close("first")
+		close(first)
+	}()
+	<-gated.entered
+	second := make(chan struct{})
+	go func() {
+		c.close("second")
+		close(second)
+	}()
+	select {
+	case <-second:
+		s.Fail("a repeat close returned while the transport was still up")
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	close(gated.gate)
+	for _, done := range []chan struct{}{first, second} {
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			s.FailNow("close did not finish after the transport closed")
+		}
+	}
+}
+
+func (s *ServerSuite) TestKeepAliveDoesNotQueueProbesBehindAnUnansweredOne() {
+	const interval = 300 * time.Millisecond
+	e := newGatewayEnv(s.T(), func(o *ServerOptions) {
+		o.KeepAliveInterval = interval
+		o.KeepAliveMax = 100
+		o.KeepAliveProbe = 50 * time.Millisecond
+	})
+	g := e.grant(testUID1)
+	raw, err := net.Dial("tcp", e.addr)
+	s.Require().NoError(err)
+	defer func() { _ = raw.Close() }()
+	conn, _, reqs, err := ssh.NewClientConn(raw, e.addr, &ssh.ClientConfig{
+		User:            g.Grant.ID,
+		Auth:            []ssh.AuthMethod{ssh.PublicKeys(g.Signer)},
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(), //nolint:gosec // loopback test peer
+	})
+	s.Require().NoError(err)
+	defer func() { _ = conn.Close() }()
+
+	var first *ssh.Request
+	select {
+	case first = <-reqs:
+	case <-time.After(5 * time.Second):
+		s.FailNow("no keepalive probe arrived")
+	}
+	// Hold the reply across three more ticks. A probe queued behind it would
+	// go out the moment the reply is sent.
+	time.Sleep(interval*3 + interval/3)
+	s.Require().NoError(first.Reply(true, nil))
+	select {
+	case <-reqs:
+		s.Fail("a second probe was queued behind the unanswered one")
+	case <-time.After(interval / 3):
+	}
+	select {
+	case next := <-reqs:
+		s.Require().NoError(next.Reply(true, nil))
+	case <-time.After(5 * time.Second):
+		s.Fail("probing did not resume on the next tick")
+	}
+	s.Len(e.srv.Connections(), 1, "a slow reply must not drop a healthy connection")
+}
+
+func (s *ServerSuite) TestRefusedSessionAcknowledgesOnlyApprovedRequests() {
+	const msg = "the agent is too old"
+	e := newGatewayEnv(s.T(), nil)
+	e.fc.openHook = func(context.Context, Decision) error {
+		return &GuestError{Message: msg, Err: errTestBackend}
+	}
+	c := e.dialGrant(e.grant(testUID1))
+	ch, reqs, err := c.OpenChannel("session", nil)
+	s.Require().NoError(err)
+	go ssh.DiscardRequests(reqs)
+	pty := ssh.Marshal(ptyPayload{Term: "vt100", Columns: 80, Rows: 24})
+	env := func(name string) []byte { return ssh.Marshal(envPayload{Name: name, Value: "x"}) }
+
+	cases := []struct {
+		kind    string
+		payload []byte
+		want    bool
+	}{
+		{reqPty, pty, true},
+		{reqEnv, env("TERM"), true},
+		{reqEnv, env("AWS_SECRET_ACCESS_KEY"), false},
+		{"bogus-request", nil, false},
+		{"other-request@example.com", nil, false},
+		{reqSubsystem, ssh.Marshal(stringPayload{"netconf"}), false},
+	}
+	for _, tc := range cases {
+		ok, err := ch.SendRequest(tc.kind, true, tc.payload)
+		s.Require().NoError(err, tc.kind)
+		s.Equal(tc.want, ok, tc.kind)
+	}
+	ok, err := ch.SendRequest(reqExec, true, ssh.Marshal(stringPayload{"echo"}))
+	s.Require().NoError(err)
+	s.True(ok, "the start request is acknowledged before the refusal is shown")
+	stderr, err := io.ReadAll(ch.Stderr())
+	s.Require().NoError(err)
+	s.Contains(string(stderr), msg)
+}

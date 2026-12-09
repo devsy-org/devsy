@@ -162,10 +162,12 @@ func TestPrepareClient_NewWorkspaceCleanedUpOnError(t *testing.T) {
 	cmd := &UpCmd{
 		GlobalFlags: &flags.GlobalFlags{},
 		resolveWorkspace: func(
-			context.Context,
-			*config.Config,
-			workspace.ResolveParams,
+			_ context.Context,
+			_ *config.Config,
+			params workspace.ResolveParams,
 		) (client2.BaseWorkspaceClient, error) {
+			// Resolve creates a new workspace with the UID it was given.
+			client.config.UID = params.UID
 			return client, nil
 		},
 	}

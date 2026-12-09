@@ -18,6 +18,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/metadata"
 	"github.com/devsy-org/devsy/pkg/driver"
+	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/language"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/status"
@@ -750,6 +751,11 @@ func (r *runner) injectDaemonEntrypoint(
 		return fmt.Errorf("build daemon config: %w", err)
 	}
 	mergedConfig.ContainerEnv[pkgconfig.EnvWorkspaceDaemonConfig] = data
+	// the daemon and setup inside the container verify platform certificates
+	// unless the user opted out on this machine
+	if platform.AccessKey != "" && devsyhttp.InsecureTLSEnabled() {
+		mergedConfig.ContainerEnv[pkgconfig.EnvInsecureTLS] = "true"
+	}
 	return nil
 }
 

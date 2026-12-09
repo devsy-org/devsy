@@ -3,9 +3,12 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/status"
 	"github.com/devsy-org/devsy/pkg/workspace"
@@ -121,5 +124,40 @@ func TestStatusReporterNoStatus(t *testing.T) {
 			reporter.Report(status.Event{Phase: status.PhaseReady, State: status.StateSucceeded})
 			require.Empty(t, out.String())
 		})
+	}
+}
+
+func TestStageFeaturesDoesNotWriteThroughSymlinks(t *testing.T) {
+	root := t.TempDir()
+	folder := filepath.Join(root, "feature")
+	require.NoError(t, os.MkdirAll(folder, 0o750))
+	outside := map[string]string{
+		"devcontainer-features.env":        filepath.Join(root, "outside-env"),
+		"devcontainer-features-install.sh": filepath.Join(root, "outside-wrapper"),
+	}
+	for name, target := range outside {
+		require.NoError(t, os.WriteFile(target, []byte("outside"), 0o600))
+		if err := os.Symlink(target, filepath.Join(folder, name)); err != nil {
+			t.Skipf("symlinks unsupported: %v", err)
+		}
+	}
+
+	stageDir := filepath.Join(root, "stage")
+	require.NoError(t, os.MkdirAll(stageDir, 0o750))
+	cmd := &ApplyCmd{}
+	err := cmd.stageFeatures([]*devcconfig.FeatureSet{{
+		ConfigID: "test",
+		Folder:   folder,
+		Config:   &devcconfig.FeatureConfig{},
+	}}, stageDir, "root")
+	require.NoError(t, err)
+
+	for name, target := range outside {
+		data, err := os.ReadFile(filepath.Clean(target))
+		require.NoError(t, err)
+		assert.Equal(t, "outside", string(data), "%s target was modified", name)
+		info, err := os.Lstat(filepath.Join(stageDir, "0", name))
+		require.NoError(t, err)
+		assert.True(t, info.Mode().IsRegular(), "%s must be a regular file", name)
 	}
 }

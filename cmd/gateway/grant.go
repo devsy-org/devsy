@@ -18,9 +18,10 @@ import (
 type grantCmd struct {
 	base
 
-	name    string
-	keyFile string
-	user    string
+	name        string
+	keyFile     string
+	user        string
+	expectedUID string
 }
 
 func newGrantCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
@@ -51,6 +52,8 @@ start" for the gateway.`,
 		),
 		cliflags.String(&c.user, names.User, "",
 			"Container user to run as, default: the workspace's configured non-root user"),
+		cliflags.String(&c.expectedUID, names.ExpectedUID, "",
+			"Fail unless the workspace still has this UID").Hidden(),
 	)
 
 	return cmd
@@ -93,7 +96,7 @@ func (c *grantCmd) buildSpec(
 	if err != nil {
 		return gateway.GrantSpec{}, err
 	}
-	ws, err := resolveWorkspace(contextName, workspaceID)
+	ws, err := resolveWorkspace(contextName, workspaceID, c.expectedUID)
 	if err != nil {
 		return gateway.GrantSpec{}, err
 	}

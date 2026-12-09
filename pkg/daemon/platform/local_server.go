@@ -274,7 +274,7 @@ type VersionInfo struct {
 }
 
 func (l *localServer) version(w http.ResponseWriter, r *http.Request) error {
-	platformVersion, err := platform.GetPlatformVersion(l.pc.Config().Host)
+	platformVersion, err := platform.GetPlatformVersion(l.pc.Config().Host, false)
 	if err != nil {
 		return fmt.Errorf("get platform version: %w", err)
 	}

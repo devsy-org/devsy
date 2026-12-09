@@ -320,6 +320,22 @@ unit:
       require_tests: [TestOpenRefusesOnWindows, TestOpenReaderRefusesWindows, TestWriterCannotBeBuiltOnWindows, TestStoreAndLockRefuseOnWindows]
       args: [-race, -count=1, -timeout=5m, -v]
 
+    - name: windows-gateway-worker
+      description: native Windows gateway worker process, control pipe and stale-state safety
+      os: [windows]
+      packages: [./cmd/gateway, ./internal/gateway]
+      run: '^(TestProcess.*|TestCheckOwnerRejectsForeignAccount|TestRestrictToOwnerAcceptsOwnPaths|TestDialControlReachesPipeOwnedByCurrentUser)$'
+      require_tests:
+        - TestProcessWorkerListensOnExplicitPortInSeparateProcess
+        - TestProcessWorkerControlEndpointAnswersAndAppliesRevocation
+        - TestProcessWorkerHostKeyFingerprintSurvivesRestart
+        - TestProcessStopClosesListenerAndEndsWorkerProcess
+        - TestProcessBindConflictReportsBindFailedAndNeverScansPorts
+        - TestProcessRepeatedAndConcurrentStartsKeepOneWorker
+        - TestProcessWorkerRejectsUnknownGrantAndWrongKeyWithoutBackendWork
+        - TestProcessStaleWorkerStateNeverKillsUnrelatedProcess
+      args: [-race, -count=1, -timeout=10m]
+
     - name: ci-tooling-windows
       description: Go CI helpers that also run on Windows
       os: [windows]
@@ -415,6 +431,7 @@ e2e:
     - { group: integration, label: provider, free_disk_space: true, install_kind: true, flake_attempts: 2, paths: ["e2e/tests/provider/**", "cmd/provider/**", "pkg/provider/**", "pkg/options/**", "providers/**"] }
     - { group: integration, label: ssh, fixtures: [ghfixture-linux], pr_smoke: true, paths: ["e2e/tests/ssh/**", "cmd/workspace/ssh.go", "cmd/workspace/port_forward.go", "cmd/workspace/gpg_tunnel.go", "cmd/internal/ssh_*.go", "cmd/internal/container_tunnel.go", "cmd/internal/gh.go", "cmd/internal/install_gh_wrapper.go", "cmd/internal/git_*.go", "pkg/ssh/**", "pkg/gpg/**", "pkg/credentials/**", "pkg/ghcredentials/**", "pkg/gitcredentials/**", "pkg/gitsshsigning/**", "pkg/port/**"] }
     - { group: integration, label: ssh-agent-forward, paths: ["e2e/tests/ssh/**", "cmd/internal/ssh_*.go", "pkg/ssh/**"] }
+    - { group: integration, label: ssh-gateway, paths: ["e2e/tests/ssh/**", "cmd/gateway/**", "internal/gateway/**", "cmd/workspace/ssh.go", "cmd/internal/ssh_*.go", "pkg/ssh/**", "pkg/tunnel/**"] }
     - { group: integration, label: ssh-ports-attributes, paths: ["e2e/tests/ssh/**", "cmd/internal/container_tunnel.go", "pkg/port/**", "pkg/netstat/**", "pkg/devcontainer/config/**"] }
     - { group: integration, label: ssh-tunnel-mode, paths: ["e2e/tests/ssh/**", "cmd/workspace/up/**", "cmd/workspace/task*.go", "pkg/ssh/**", "pkg/task/**", "pkg/command/**"] }
     - { group: integration, label: task-cancel, paths: ["e2e/tests/ssh/**", "cmd/workspace/task*.go", "cmd/workspace/stop.go", "pkg/task/**", "pkg/command/**"] }

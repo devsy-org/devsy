@@ -10,11 +10,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/devsy-org/api/pkg/devsy"
 	config2 "github.com/devsy-org/devsy/pkg/config"
 	agentd "github.com/devsy-org/devsy/pkg/daemon/agent"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
+	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/platform/client"
 	"github.com/devsy-org/devsy/pkg/sharedfile"
@@ -239,11 +241,7 @@ func runNetworkServer(
 	if err := os.MkdirAll(RootDir, os.ModePerm); err != nil {
 		return err
 	}
-	config := client.NewConfig()
-	config.AccessKey = cmd.Config.Platform.AccessKey
-	config.Host = "https://" + cmd.Config.Platform.PlatformHost
-	config.Insecure = true
-	baseClient := client.NewClientFromConfig(config)
+	baseClient := newPlatformClient(cmd.Config.Platform)
 	if err := baseClient.RefreshSelf(ctx); err != nil {
 		return fmt.Errorf("failed to refresh client: %w", err)
 	}
@@ -252,7 +250,7 @@ func runNetworkServer(
 		PlatformHost:  ts.RemoveProtocol(cmd.Config.Platform.PlatformHost),
 		WorkspaceHost: cmd.Config.Platform.WorkspaceHost,
 		RootDir:       RootDir,
-		Insecure:      true,
+		Insecure:      devsyhttp.InsecureTLSEnabled(),
 		LogF: func(format string, args ...any) {
 			log.Infof(format, args...)
 		},
@@ -261,6 +259,16 @@ func runNetworkServer(
 		return fmt.Errorf("network server: %w", err)
 	}
 	return nil
+}
+
+// newPlatformClient builds the client the daemon uses to reach Devsy Platform.
+// Certificates are verified unless the user opted out with DEVSY_INSECURE_TLS.
+func newPlatformClient(platform devsy.PlatformOptions) client.Client {
+	config := client.NewConfig()
+	config.AccessKey = platform.AccessKey
+	config.Host = "https://" + platform.PlatformHost
+	config.SetInsecure(devsyhttp.InsecureTLSEnabled())
+	return client.NewClientFromConfig(config)
 }
 
 // sshServerArgs builds the embedded SSH server command line. A managed daemon

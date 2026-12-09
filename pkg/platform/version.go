@@ -20,11 +20,13 @@ type VersionObject struct {
 
 func GetPlatformInstanceDevsyVersion(platformInstance *provider.PlatformInstance) (string, error) {
 	url := "https://" + platformInstance.Host
-	return GetDevsyVersion(url)
+	return GetDevsyVersion(url, false)
 }
 
-func GetPlatformVersion(url string) (*VersionObject, error) {
-	resp, err := http.GetHTTPClient().Get(url + "/version")
+// GetPlatformVersion reads the version of the platform at url. Certificates
+// are verified unless insecure is true or DEVSY_INSECURE_TLS is set.
+func GetPlatformVersion(url string, insecure bool) (*VersionObject, error) {
+	resp, err := http.GetHTTPClientForTLS(insecure).Get(url + "/version")
 	if err != nil {
 		return nil, fmt.Errorf("get %s: %w", url, err)
 	}
@@ -49,8 +51,9 @@ func GetPlatformVersion(url string) (*VersionObject, error) {
 	return version, nil
 }
 
-func GetDevsyVersion(url string) (string, error) {
-	version, err := GetPlatformVersion(url)
+// GetDevsyVersion is GetPlatformVersion reduced to the devsy provider version.
+func GetDevsyVersion(url string, insecure bool) (string, error) {
+	version, err := GetPlatformVersion(url, insecure)
 	if err != nil {
 		return "", err
 	}

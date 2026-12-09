@@ -102,7 +102,7 @@ func TestLoginClosesTransportOnInvalidResponse(t *testing.T) {
 	server.StartTLS()
 	defer server.Close()
 
-	cmd := &StartCmd{}
+	cmd := &StartCmd{Insecure: true}
 	require.Error(t, cmd.loginViaCLI(server.URL))
 	select {
 	case <-closed:

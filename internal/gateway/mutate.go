@@ -229,18 +229,30 @@ func (p *Policy) RevokeWorkspace(contextName, uid string) int {
 	})
 }
 
-// LiveUIDs lists the UIDs of the workspaces that a grant in the context that is
-// not yet revoked names, in order of first grant. The workspace ID cached in a
-// grant goes stale when a workspace is renamed while the gateway is stopped, so
-// a caller must confirm each UID against the workspace records before it
-// revokes one.
-func (p *Policy) LiveUIDs(contextName string) []string {
+// CleanupUIDs lists the UIDs of the workspaces in the context that still hold
+// something to clean up: an unrevoked grant, or a workspace access record. The
+// access record stays after every grant of a workspace is revoked, so it is a
+// candidate on its own. UIDs come in order of first appearance, grants first.
+// The workspace ID cached in a grant goes stale when a workspace is renamed
+// while the gateway is stopped, so a caller must confirm each UID against the
+// workspace records before it revokes one.
+func (p *Policy) CleanupUIDs(contextName string) []string {
 	var uids []string
 	seen := map[string]bool{}
+	add := func(uid string) {
+		if !seen[uid] {
+			seen[uid] = true
+			uids = append(uids, uid)
+		}
+	}
 	for _, g := range p.Grants {
-		if g.Context == contextName && !g.Revoked && !seen[g.WorkspaceUID] {
-			seen[g.WorkspaceUID] = true
-			uids = append(uids, g.WorkspaceUID)
+		if g.Context == contextName && !g.Revoked {
+			add(g.WorkspaceUID)
+		}
+	}
+	for _, w := range p.Workspaces {
+		if w.Context == contextName {
+			add(w.WorkspaceUID)
 		}
 	}
 

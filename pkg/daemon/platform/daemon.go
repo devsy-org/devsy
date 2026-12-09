@@ -50,7 +50,7 @@ func Init(ctx context.Context, config InitConfig) (*Daemon, error) {
 		AccessKey: platformConfig.AccessKey,
 		UserName:  config.UserName,
 		RootDir:   config.RootDir,
-		Insecure:  platformConfig.Insecure,
+		Insecure:  platformConfig.SkipTLSVerify(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create tailscale server: %w", err)

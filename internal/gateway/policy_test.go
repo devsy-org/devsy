@@ -272,7 +272,7 @@ func (s *PolicySuite) TestRevokeWorkspaceAndContext() {
 
 const testWorkspaceIDA = "ws-a"
 
-func (s *PolicySuite) TestLiveUIDsListsEveryUnrevokedUIDInTheContext() {
+func (s *PolicySuite) TestCleanupUIDsListsLiveGrantsAndAccessRecordsInTheContext() {
 	p := mustPolicy(s.T())
 	named, _ := testSpec(s.T(), "a")
 	named.WorkspaceID = testWorkspaceIDA
@@ -292,9 +292,17 @@ func (s *PolicySuite) TestLiveUIDsListsEveryUnrevokedUIDInTheContext() {
 	}
 	s.Equal(1, p.RevokeWorkspace(testContext, "d"))
 
-	s.Equal([]string{"a", "b"}, p.LiveUIDs(testContext), "names do not filter, revoked are skipped")
-	s.Equal([]string{"c"}, p.LiveUIDs(testOtherCtx))
-	s.Empty(p.LiveUIDs("ctx-none"))
+	s.Equal(
+		[]string{"a", "b"},
+		p.CleanupUIDs(testContext),
+		"names do not filter, revoked are skipped",
+	)
+	s.Equal([]string{"c"}, p.CleanupUIDs(testOtherCtx))
+	s.Empty(p.CleanupUIDs("ctx-none"))
+
+	// An access record outlives its revoked grants, so it is a candidate too.
+	p.SetWorkspaceEnabled(testContext, "e", true)
+	s.Equal([]string{"a", "b", "e"}, p.CleanupUIDs(testContext))
 }
 
 func (s *PolicySuite) TestGrantCapPrunesOnlyRevoked() {

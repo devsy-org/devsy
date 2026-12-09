@@ -719,9 +719,143 @@ func (s *WorkerSuite) TestShutdownWaitsForReconcileBeforeReleasingWorkerLock() {
 	s.False(alive)
 }
 
+// A worker whose context ended while a lookup is slow is already leaving, so
+// it must refuse changes at once instead of letting a Start trust it.
+func (s *WorkerSuite) TestWorkerRefusesMutationsWhileShutdownWaitsForALookup() {
+	e := newWorkerEnv(s.T())
+	release := e.res.blockLookups()
+	s.T().Cleanup(release)
+	e.run()
+	s.T().Cleanup(release)
+	eventually(s.T(), "lookup in flight", func() bool { return e.res.lookupCount() > 0 })
+
+	e.cancel()
+
+	s.Eventually(func() bool {
+		_, _, err := e.worker.Mutate(context.Background(), setEnabled(true))
+
+		return errors.Is(err, ErrWorkerStopping)
+	}, 3*time.Second, 10*time.Millisecond, "the leaving worker must refuse mutations")
+}
+
 // teardownWorker stops a launched helper even when an assertion fails, and
 // waits for it before the directories it uses are removed. Register it after
 // the fixtures it depends on: cleanups run last in, first out.
+func setEnabled(enabled bool) Mutation { return Mutation{Kind: MutSetEnabled, Enabled: enabled} }
+
+func waitReturns(ctx context.Context, w *Worker, within time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		w.wait(ctx)
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(within):
+		return false
+	}
+}
+
+func (s *WorkerSuite) TestEnableBeforeShutdownCancelsThePendingStop() {
+	e := newWorkerEnv(s.T())
+	w := s.startManual(e)
+	ctx := context.Background()
+	_, _, err := w.Mutate(ctx, setEnabled(false))
+	s.Require().NoError(err)
+	_, _, err = w.Mutate(ctx, setEnabled(true))
+	s.Require().NoError(err, "no shutdown has begun, so the change is accepted")
+
+	waitCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	s.False(waitReturns(waitCtx, w, 300*time.Millisecond), "the worker must keep serving")
+
+	_, _, err = w.Mutate(ctx, setEnabled(false))
+	s.Require().NoError(err)
+	s.Eventually(func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+
+		return w.closing
+	}, 5*time.Second, 10*time.Millisecond, "a later stop still ends the worker")
+}
+
+func (s *WorkerSuite) TestMutationAfterShutdownBeganIsRefused() {
+	e := newWorkerEnv(s.T())
+	w := s.startManual(e)
+	ctx := context.Background()
+	_, _, err := w.Mutate(ctx, setEnabled(false))
+	s.Require().NoError(err)
+	s.Require().True(waitReturns(ctx, w, 5*time.Second))
+
+	_, _, err = w.Mutate(ctx, setEnabled(true))
+	s.Require().ErrorIs(err, ErrWorkerStopping)
+	p, err := e.store.Load()
+	s.Require().NoError(err)
+	s.False(p.Gateway.Enabled, "a refused change must not reach the policy file")
+}
+
+func (s *WorkerSuite) TestControllerEditsTheFileWhenTheWorkerRefusesBecauseItIsStopping() {
+	e := newWorkerEnv(s.T())
+	w := s.startManual(e)
+	ctx := context.Background()
+	_, _, err := w.Mutate(ctx, setEnabled(false))
+	s.Require().NoError(err)
+	s.Require().True(waitReturns(ctx, w, 5*time.Second))
+
+	out, err := e.ctl.Mutate(ctx, setEnabled(true))
+	s.Require().NoError(err, "the refusal is not an error for the caller")
+	s.False(out.ViaWorker)
+	p, err := e.store.Load()
+	s.Require().NoError(err)
+	s.True(p.Gateway.Enabled, "Start must not be lost to a worker that is leaving")
+}
+
+// TestConcurrentStopAndStartNeverLeaveEnabledWithoutAWorker is the overlap
+// the serial lifecycle test cannot reach. Whatever order the two calls take,
+// the saved policy and the worker must agree once both have returned.
+func (s *WorkerSuite) TestConcurrentStopAndStartNeverLeaveEnabledWithoutAWorker() {
+	if runtime.GOOS == testOSWindows {
+		s.T().Skip("process lifecycle is covered on Unix here")
+	}
+	s.useTempHome()
+	e := newWorkerEnv(s.T())
+	s.teardownWorker(e)
+	opts := StartOptions{
+		Executable: os.Args[0],
+		Args:       []string{helperWorkerRunArg},
+		Env:        append(os.Environ(), "GATEWAY_HELPER_DIR="+e.store.Dir()),
+		Timeout:    20 * time.Second,
+	}
+	ctx := context.Background()
+	_, err := e.ctl.Start(ctx, opts)
+	s.Require().NoError(err)
+
+	for round := range 4 {
+		var wg sync.WaitGroup
+		wg.Go(func() { _ = e.ctl.Stop(ctx, 10*time.Second) })
+		wg.Go(func() { _, _ = e.ctl.Start(ctx, opts) })
+		wg.Wait()
+
+		s.Eventually(func() bool {
+			st, err := e.ctl.Status(ctx)
+			if err != nil {
+				return false
+			}
+			if st.Policy.Gateway.Enabled {
+				return st.Alive && st.Worker != nil && st.Worker.Status == WorkerListening
+			}
+
+			return !st.Alive
+		}, 10*time.Second, 50*time.Millisecond, "round %d: policy and worker disagree", round)
+
+		// Back to a running gateway for the next round.
+		_, err := e.ctl.Start(ctx, opts)
+		s.Require().NoError(err, "round %d", round)
+	}
+	s.Require().NoError(e.ctl.Stop(ctx, 10*time.Second))
+}
+
 func (s *WorkerSuite) teardownWorker(e *workerEnv) {
 	s.T().Cleanup(func() {
 		_ = e.ctl.terminateOwned()
@@ -738,4 +872,19 @@ func (s *WorkerSuite) useTempHome() {
 	s.T().Setenv(config.EnvHome, home)
 	config.ResetPathManager()
 	s.T().Cleanup(config.ResetPathManager)
+}
+
+// startManual starts a worker without Run, so a test decides when it waits
+// and when it shuts down.
+func (s *WorkerSuite) startManual(e *workerEnv) *Worker {
+	w, err := NewWorker(WorkerOptions{Store: e.store, Backend: e.fc})
+	s.Require().NoError(err)
+	ctx, cancel := context.WithCancel(context.Background())
+	s.Require().NoError(w.start(ctx))
+	s.T().Cleanup(func() {
+		cancel()
+		w.shutdown(WorkerStopped)
+	})
+
+	return w
 }

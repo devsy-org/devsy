@@ -62,9 +62,13 @@ type Worker struct {
 	started   time.Time
 	launchID  string
 	bindError string
+	// closing is set, under mu, once the worker has committed to exit. From
+	// then on a mutation is refused, because nothing would enforce it.
+	closing bool
 
-	stopOnce sync.Once
-	stop     chan struct{}
+	// stop holds at most one pending stop request. wait confirms it against
+	// the policy before it commits to exit.
+	stop chan struct{}
 }
 
 // NewWorker returns a Worker. Store and Backend are required.
@@ -80,7 +84,7 @@ func NewWorker(opts WorkerOptions) (*Worker, error) {
 	}
 
 	return &Worker{
-		opts: opts, store: opts.Store, launchID: opts.LaunchID, stop: make(chan struct{}),
+		opts: opts, store: opts.Store, launchID: opts.LaunchID, stop: make(chan struct{}, 1),
 	}, nil
 }
 
@@ -108,6 +112,9 @@ func (w *Worker) Run(ctx context.Context) error {
 func (w *Worker) Mutate(ctx context.Context, m Mutation) (MutationResult, uint64, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.closing {
+		return MutationResult{}, 0, ErrWorkerStopping
+	}
 	var res MutationResult
 	apply := func(p *Policy) (bool, error) {
 		r, changed, err := m.Apply(p, time.Now())
@@ -193,16 +200,44 @@ func (w *Worker) startControl(ctx context.Context) error {
 	return nil
 }
 
+// wait blocks until the worker must exit. A stop request is dropped when a
+// mutation re-enabled the gateway after it was made, so a Start that overlaps
+// a Stop keeps the worker it reached. Past that check the worker is committed
+// to exit and Mutate refuses further changes.
 func (w *Worker) wait(ctx context.Context) {
-	select {
-	case <-ctx.Done():
-	case <-w.stop:
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-w.stop:
+			if w.commitStop() {
+				return
+			}
+		}
 	}
+}
+
+// commitStop marks the worker as exiting unless the gateway is enabled again.
+func (w *Worker) commitStop() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.policy.Gateway.Enabled {
+		return false
+	}
+	w.closing = true
+
+	return true
 }
 
 // shutdown closes the listener, every connection and the control socket,
 // then publishes the stopped state. It tolerates a partly started worker.
 func (w *Worker) shutdown(final WorkerStatus) {
+	// Refuse mutations first. The reconcile wait below can be long, and a
+	// worker that is already leaving must not accept a Start's change or
+	// look like a worker that will keep serving.
+	w.mu.Lock()
+	w.closing = true
+	w.mu.Unlock()
 	// A reconcile pass may still be inside a lookup. It must return before
 	// the worker lock is released, or a late result could write the policy
 	// after another worker took ownership.
@@ -231,7 +266,10 @@ func (w *Worker) failureStatus() WorkerStatus {
 }
 
 func (w *Worker) requestStop() {
-	w.stopOnce.Do(func() { close(w.stop) })
+	select {
+	case w.stop <- struct{}{}:
+	default:
+	}
 }
 
 // persist writes the change. A listener move binds first and commits the

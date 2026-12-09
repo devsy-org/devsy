@@ -17,6 +17,7 @@ import {
 } from "./autostart.js"
 import { CliRunner } from "./cli.js"
 import { DaemonManager } from "./daemon-manager.js"
+import { createGatewayService } from "./gateway.js"
 import { registerIpcHandlers } from "./ipc.js"
 import {
   isAutomaticLoginLaunch,
@@ -320,6 +321,10 @@ app.whenReady().then(async () => {
     getMainWindow: () => mainWindow,
     providerJobs,
     workspaceJobs,
+    gateway: createGatewayService({
+      cli,
+      currentContext: () => state.currentContext(),
+    }),
     onRendererReady: (sender) => {
       if (
         !mainWindow ||

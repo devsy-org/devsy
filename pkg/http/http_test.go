@@ -1,7 +1,11 @@
 package http
 
 import (
+	"crypto/tls"
+	"errors"
 	nethttp "net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,8 +28,8 @@ func TestInsecureTLSEnabled(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv(config.EnvInsecureTLS, tt.value)
-			if got := insecureTLSEnabled(); got != tt.want {
-				t.Errorf("insecureTLSEnabled() with %q = %v, want %v", tt.value, got, tt.want)
+			if got := InsecureTLSEnabled(); got != tt.want {
+				t.Errorf("InsecureTLSEnabled() with %q = %v, want %v", tt.value, got, tt.want)
 			}
 		})
 	}
@@ -54,4 +58,37 @@ func TestCloseIdleConnections(t *testing.T) {
 		t.Fatalf("expected CloseIdleConnections forwarded to base transport")
 	}
 	CloseIdleConnections()
+}
+
+func TestTLSConfigVerifiesCertificatesUnlessOptedOut(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewTLSServer(
+		nethttp.HandlerFunc(func(w nethttp.ResponseWriter, _ *nethttp.Request) {
+			hits.Add(1)
+		}),
+	)
+	defer server.Close()
+	get := func(insecure bool) error {
+		c := &nethttp.Client{Transport: &nethttp.Transport{TLSClientConfig: TLSConfig(insecure)}}
+		defer c.CloseIdleConnections()
+		resp, err := c.Get(server.URL)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		return err
+	}
+
+	err := get(false)
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); !ok {
+		t.Fatalf("untrusted certificate: got %v, want a certificate verification error", err)
+	}
+	if hits.Load() != 0 {
+		t.Fatal("request reached the server although its certificate is untrusted")
+	}
+	if err := get(true); err != nil {
+		t.Fatalf("explicit opt-in must accept the certificate: %v", err)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("opt-in request hit the server %d times, want 1", hits.Load())
+	}
 }
