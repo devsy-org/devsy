@@ -65,6 +65,9 @@ func (c *confiner) checkEntryPaths(
 	if err != nil {
 		return err
 	}
+	if header.Typeflag == tar.TypeDir {
+		return c.checkDirEntry(out)
+	}
 	parent, err := c.resolve("", filepath.Dir(out))
 	if err != nil {
 		return err
@@ -83,6 +86,18 @@ func (c *confiner) checkEntryPaths(
 		// os.OpenFile and os.MkdirAll follow a symlink at the leaf.
 		_, err = c.resolve("", out)
 	}
+	return err
+}
+
+// checkDirEntry validates a directory entry. Archives commonly open with an
+// entry for the root itself ("./", or "top/" under StripLevels): that path is
+// the destination, so its parent legitimately lies outside it.
+func (c *confiner) checkDirEntry(out string) error {
+	resolved, err := c.resolve("", out)
+	if err != nil || resolved == c.real {
+		return err
+	}
+	_, err = c.resolve("", filepath.Dir(out))
 	return err
 }
 

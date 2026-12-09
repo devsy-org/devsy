@@ -240,6 +240,78 @@ func TestExtract_DestinationReachedThroughSymlinkStillWorks(t *testing.T) {
 	}
 }
 
+// OCI feature layers open with an entry for the archive root ("./"), and
+// StripLevels turns a "top/" entry into the root too. The destination may
+// not exist yet, as for the feature cache's "extracted" directory.
+func TestExtract_RootDirectoryEntryStillWorks(t *testing.T) {
+	tests := []struct {
+		name    string
+		entries []tarEntry
+		options []Option
+		want    string
+	}{
+		{
+			name: "dot slash",
+			entries: []tarEntry{
+				{name: "./", directory: true},
+				{name: "./devcontainer-feature.json", body: "{}"},
+				{name: "./sub/", directory: true},
+				{name: "./sub/install.sh", body: "#!/bin/sh"},
+			},
+			want: "sub/install.sh",
+		},
+		{
+			name: "stripped top directory",
+			entries: []tarEntry{
+				{name: "top/", directory: true},
+				{name: "top/bin/", directory: true},
+				{name: "top/bin/tool", body: "x"},
+			},
+			options: []Option{StripLevels(1)},
+			want:    "bin/tool",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dest := filepath.Join(t.TempDir(), "extracted")
+			if err := Extract(newTarGz(t, tt.entries), dest, tt.options...); err != nil {
+				t.Fatalf("Extract: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(dest, filepath.FromSlash(tt.want))); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+func TestExtract_RootDirectoryEntryThroughSymlinkedDestinationStillWorks(t *testing.T) {
+	requireSymlinks(t)
+	dest, _ := extractLayout(t)
+	linked := filepath.Join(filepath.Dir(dest), "linked-dest")
+	if err := os.Symlink(dest, linked); err != nil {
+		t.Fatal(err)
+	}
+
+	entries := []tarEntry{{name: "./", directory: true}, {name: "./f.txt", body: "ok"}}
+	if err := Extract(newTarGz(t, entries), linked); err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "f.txt")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestExtract_DirectoryThroughExistingSymlinkDirIsRejected(t *testing.T) {
+	requireSymlinks(t)
+	dest, outside := extractLayout(t)
+	if err := os.Symlink(outside, filepath.Join(dest, "link")); err != nil {
+		t.Fatal(err)
+	}
+
+	extractExpectingRejection(t, []tarEntry{{name: "link/sub/", directory: true}}, dest)
+	assertEmptyDir(t, outside)
+}
+
 func TestExtract_RelativeDestinationStillWorks(t *testing.T) {
 	base := t.TempDir()
 	t.Chdir(base)
