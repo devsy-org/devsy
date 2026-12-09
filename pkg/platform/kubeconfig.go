@@ -140,6 +140,7 @@ func kubeConfigForSpaceInstance(
 			hostCluster:      hostCluster,
 			projectName:      projectName,
 			spaceInstance:    spaceInstance,
+			insecure:         baseClient.Config().SkipTLSVerify(),
 		})
 	}
 
@@ -170,6 +171,7 @@ type directClusterEndpointForSpaceParams struct {
 	hostCluster      managementv1.Cluster
 	projectName      string
 	spaceInstance    *managementv1.SpaceInstance
+	insecure         bool
 }
 
 func directClusterEndpointKubeConfigForSpace(
@@ -192,6 +194,7 @@ func directClusterEndpointKubeConfigForSpace(
 		host,
 		token,
 		p.spaceInstance.Spec.ClusterRef.Namespace,
+		p.insecure,
 	), nil
 }
 
@@ -241,7 +244,12 @@ func kubeConfigViaAccessKey(p accessKeyKubeConfigParams) (*clientcmdapi.Config, 
 		p.resourceName,
 	)
 
-	return newKubeConfig(host, ownedAccessKey.Spec.Key, p.clusterRefNamespace), nil
+	return newKubeConfig(
+		host,
+		ownedAccessKey.Spec.Key,
+		p.clusterRefNamespace,
+		p.baseClient.Config().SkipTLSVerify(),
+	), nil
 }
 
 func kubeConfigForVirtualClusterInstance(
@@ -269,6 +277,7 @@ func kubeConfigForVirtualClusterInstance(
 		namespace:              namespace,
 		projectName:            projectName,
 		virtualClusterInstance: virtualClusterInstance,
+		insecure:               baseClient.Config().SkipTLSVerify(),
 	})
 
 	cfg, handled, err := directVirtualClusterKubeConfig(ctx, directVirtualClusterKubeConfigParams{
@@ -305,6 +314,7 @@ type newVClusterKubeConfigRequestParams struct {
 	namespace              string
 	projectName            string
 	virtualClusterInstance *managementv1.VirtualClusterInstance
+	insecure               bool
 }
 
 // newVClusterKubeConfigRequest builds the scoped request shared by the
@@ -328,6 +338,7 @@ func newVClusterKubeConfigRequest(
 		scope:            scope,
 		ttl:              int64(configTTL.Seconds()),
 		instance:         p.virtualClusterInstance,
+		insecure:         p.insecure,
 	}
 }
 
@@ -381,6 +392,7 @@ type vClusterKubeConfigRequest struct {
 	scope            *storagev1.AccessKeyScope
 	ttl              int64
 	instance         *managementv1.VirtualClusterInstance
+	insecure         bool
 }
 
 func directIngressKubeConfig(req vClusterKubeConfigRequest) (*clientcmdapi.Config, error) {
@@ -432,6 +444,7 @@ func directClusterEndpointKubeConfig(
 		host,
 		token,
 		req.instance.Spec.ClusterRef.Namespace,
+		req.insecure,
 	), nil
 }
 
@@ -484,7 +497,10 @@ func findHostCluster(
 	return managementv1.Cluster{}, nil
 }
 
-func newKubeConfig(host, token, namespace string) *clientcmdapi.Config {
+// newKubeConfig builds the kube config for a platform proxied cluster endpoint.
+// insecure skips certificate verification and must only come from an explicit
+// user opt-in (client.Config.SkipTLSVerify).
+func newKubeConfig(host, token, namespace string, insecure bool) *clientcmdapi.Config {
 	contextName := "loft"
 	kubeConfig := clientcmdapi.NewConfig()
 	kubeConfig.Contexts = map[string]*clientcmdapi.Context{
@@ -497,7 +513,7 @@ func newKubeConfig(host, token, namespace string) *clientcmdapi.Config {
 	kubeConfig.Clusters = map[string]*clientcmdapi.Cluster{
 		contextName: {
 			Server:                host,
-			InsecureSkipTLSVerify: true,
+			InsecureSkipTLSVerify: insecure,
 		},
 	}
 	kubeConfig.AuthInfos = map[string]*clientcmdapi.AuthInfo{
