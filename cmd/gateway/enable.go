@@ -7,13 +7,16 @@ import (
 	"github.com/devsy-org/devsy/cmd/completion"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/gateway"
+	cliflags "github.com/devsy-org/devsy/pkg/flags"
+	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/spf13/cobra"
 )
 
 type enableCmd struct {
 	base
 
-	enable bool
+	enable      bool
+	expectedUID string
 }
 
 // newEnableCmd builds `enable` (true) or `disable` (false).
@@ -26,7 +29,7 @@ func newEnableCmd(globalFlags *flags.GlobalFlags, enable bool) *cobra.Command {
 			"Admit the still-valid grants of the workspace. A revoked key is never restored."
 	}
 
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:               use,
 		Short:             short,
 		Long:              long,
@@ -36,6 +39,10 @@ func newEnableCmd(globalFlags *flags.GlobalFlags, enable bool) *cobra.Command {
 			return c.run(cobraCmd, args[0])
 		},
 	}
+	cliflags.Add(cmd, cliflags.String(&c.expectedUID, names.ExpectedUID, "",
+		"Fail unless the workspace still has this UID").Hidden())
+
+	return cmd
 }
 
 // AccessResult is the stable output form of enable and disable.
@@ -54,7 +61,7 @@ func (c *enableCmd) run(cmd *cobra.Command, workspaceID string) error {
 	if err != nil {
 		return err
 	}
-	ws, err := resolveWorkspace(contextName, workspaceID)
+	ws, err := resolveWorkspace(contextName, workspaceID, c.expectedUID)
 	if err != nil {
 		return err
 	}

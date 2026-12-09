@@ -61,16 +61,6 @@ function setup(run: Run, extra: { now?: () => number; tmpRoot?: string } = {}) {
   return { cli, service }
 }
 
-const workspaceListing = (uid = "uid-1") => [
-  { id: "app", uid, context: "default" },
-]
-
-/** Answers `workspace list` with one workspace and everything else with `answer`. */
-function router(answer: (args: string[]) => unknown, uid = "uid-1"): Run {
-  return async (args) =>
-    args[0] === "workspace" ? workspaceListing(uid) : answer(args)
-}
-
 describe("gateway adapter status mapping", () => {
   it("maps a stopped worker with the saved choice off to disabled", async () => {
     const { service } = setup(async () => ({
@@ -394,39 +384,16 @@ describe("gateway adapter workspace identity", () => {
     enabled,
   })
 
-  it("refuses enable and disable when the UID changed", async () => {
-    const { service, cli } = setup(router(() => ({}), "uid-other"))
-    for (const enabled of [true, false]) {
-      const reply = await service.setWorkspaceAccess(request(enabled))
-      expect(reply).toMatchObject({ ok: false, code: "invalid-request" })
-    }
-    expect(
-      cli.run.mock.calls.every(
-        ([args]) => (args as string[])[0] === "workspace",
-      ),
-    ).toBe(true)
-  })
-
-  it("refuses an unknown workspace", async () => {
-    const { service } = setup(async () => [])
-    expect(await service.setWorkspaceAccess(request())).toMatchObject({
-      ok: false,
-      code: "invalid-request",
-    })
-  })
-
-  it("enables and disables after the UID matches", async () => {
-    const { service, cli } = setup(
-      router((args) => ({
-        context: "default",
-        workspaceId: "app",
-        workspaceUid: "uid-1",
-        enabled: args[1] === "enable",
-        appliedBy: "worker",
-        appliedGeneration: 4,
-        policyGeneration: 4,
-      })),
-    )
+  it("passes the selected UID to enable and disable in one CLI call", async () => {
+    const { service, cli } = setup(async (args) => ({
+      context: "default",
+      workspaceId: "app",
+      workspaceUid: "uid-1",
+      enabled: args[1] === "enable",
+      appliedBy: "worker",
+      appliedGeneration: 4,
+      policyGeneration: 4,
+    }))
     expect(await service.setWorkspaceAccess(request(true))).toEqual({
       ok: true,
       value: { context: "default", workspaceUid: "uid-1", enabled: true },
@@ -434,17 +401,44 @@ describe("gateway adapter workspace identity", () => {
     expect(await service.setWorkspaceAccess(request(false))).toMatchObject({
       value: { enabled: false },
     })
-    const gateway = cli.run.mock.calls
-      .map(([a]) => a as string[])
-      .filter((a) => a[0] === "gateway")
-    expect(gateway[0]).toEqual([
-      "gateway",
-      "enable",
-      "app",
-      "--context=default",
-      "--result-format=json",
+    const calls = cli.run.mock.calls.map(([a]) => a as string[])
+    expect(calls).toEqual([
+      [
+        "gateway",
+        "enable",
+        "app",
+        "--expected-uid=uid-1",
+        "--context=default",
+        "--result-format=json",
+      ],
+      [
+        "gateway",
+        "disable",
+        "app",
+        "--expected-uid=uid-1",
+        "--context=default",
+        "--result-format=json",
+      ],
     ])
-    expect(gateway[1][1]).toBe("disable")
+  })
+
+  it("surfaces the CLI refusal when the workspace UID changed", async () => {
+    const { service } = setup(async () => {
+      throw Object.assign(new Error("exit 1"), {
+        cliError: {
+          code: "X",
+          message: 'workspace "app" was recreated since it was loaded',
+        },
+      })
+    })
+    for (const enabled of [true, false])
+      expect(
+        await service.setWorkspaceAccess(request(enabled, "uid-old")),
+      ).toMatchObject({
+        ok: false,
+        code: "cli-failed",
+        message: expect.stringContaining("was recreated"),
+      })
   })
 })
 
@@ -472,14 +466,14 @@ describe("gateway adapter grant", () => {
     let seenDirMode = 0
     let seenContent = ""
     const { service, cli } = setup(
-      router(async (args) => {
+      async (args) => {
         const flag = args.find((a) => a.startsWith("--public-key-file="))
         seenPath = flag?.slice("--public-key-file=".length) ?? ""
         seenMode = (await stat(seenPath)).mode & 0o777
         seenDirMode = (await stat(join(seenPath, ".."))).mode & 0o777
         seenContent = await readFile(seenPath, "utf8")
         return GRANT
-      }),
+      },
       { tmpRoot: root },
     )
     const reply = await service.grant(
@@ -503,13 +497,13 @@ describe("gateway adapter grant", () => {
 
   it("removes the key file and hides its path when the CLI fails", async () => {
     const { service } = setup(
-      router((args) => {
+      async (args) => {
         const path =
           args.find((a) => a.startsWith("--public-key-file="))?.slice(18) ?? ""
         throw Object.assign(new Error("boom"), {
           cliError: { code: "X", message: `open ${path}: no such user vscode` },
         })
-      }),
+      },
       { tmpRoot: root },
     )
     const reply = await service.grant(grantRequest({ kind: "text", text: KEY }))
@@ -525,20 +519,13 @@ describe("gateway adapter grant", () => {
     expect(await readdir(root)).toEqual([])
   })
 
-  it("checks the workspace before running the grant", async () => {
-    const { service, cli } = setup(
-      router(() => GRANT, "uid-2"),
-      { tmpRoot: root },
-    )
-    const reply = await service.grant(grantRequest({ kind: "text", text: KEY }))
-    expect(reply).toMatchObject({
-      ok: false,
-      code: "invalid-request",
-      grantSpecific: true,
-    })
-    expect(
-      cli.run.mock.calls.every(([a]) => (a as string[])[0] === "workspace"),
-    ).toBe(true)
+  it("passes the selected UID to the grant CLI call", async () => {
+    const { service, cli } = setup(async () => GRANT, { tmpRoot: root })
+    await service.grant(grantRequest({ kind: "text", text: KEY }))
+    const calls = cli.run.mock.calls.map(([a]) => a as string[])
+    expect(calls).toHaveLength(1)
+    expect(calls[0].slice(0, 3)).toEqual(["gateway", "grant", "app"])
+    expect(calls[0]).toContain("--expected-uid=uid-1")
   })
 
   describe("picked key files", () => {
@@ -546,15 +533,12 @@ describe("gateway adapter grant", () => {
       const keyFile = join(root, "id_ed25519.pub")
       await writeFile(keyFile, `${KEY}\n`)
       let content = ""
-      const { service } = setup(
-        router(async (args) => {
-          const p =
-            args.find((a) => a.startsWith("--public-key-file="))?.slice(18) ??
-            ""
-          content = await readFile(p, "utf8")
-          return GRANT
-        }),
-      )
+      const { service } = setup(async (args) => {
+        const p =
+          args.find((a) => a.startsWith("--public-key-file="))?.slice(18) ?? ""
+        content = await readFile(p, "utf8")
+        return GRANT
+      })
       const pick = service.registerPick(keyFile)
       expect(pick.fileName).toBe("id_ed25519.pub")
       expect(JSON.stringify(pick)).not.toContain(root)
@@ -578,13 +562,11 @@ describe("gateway adapter grant", () => {
       const keyFile = join(root, "retry.pub")
       await writeFile(keyFile, `${KEY}\n`)
       let grants = 0
-      const { service } = setup(
-        router(() => {
-          grants += 1
-          if (grants === 1) throw new Error("the container user does not exist")
-          return GRANT
-        }),
-      )
+      const { service } = setup(async () => {
+        grants += 1
+        if (grants === 1) throw new Error("the container user does not exist")
+        return GRANT
+      })
       const pick = service.registerPick(keyFile)
       const request = grantRequest({ kind: "file", pickToken: pick.pickToken })
 
@@ -603,10 +585,7 @@ describe("gateway adapter grant", () => {
       const keyFile = join(root, "k.pub")
       await writeFile(keyFile, KEY)
       let clock = 1_000
-      const { service, cli } = setup(
-        router(() => GRANT),
-        { now: () => clock },
-      )
+      const { service, cli } = setup(async () => GRANT, { now: () => clock })
       const pick = service.registerPick(keyFile)
       clock += 6 * 60_000
       expect(
@@ -623,7 +602,7 @@ describe("gateway adapter grant", () => {
     it("bounds the number of live tokens", async () => {
       const keyFile = join(root, "k.pub")
       await writeFile(keyFile, KEY)
-      const { service } = setup(router(() => GRANT))
+      const { service } = setup(async () => GRANT)
       const first = service.registerPick(keyFile)
       for (let i = 0; i < 20; i++) service.registerPick(keyFile)
       expect(
@@ -646,7 +625,7 @@ describe("gateway adapter grant", () => {
       await writeFile(big, `ssh-ed25519 ${"A".repeat(9000)}`)
       const dir = join(root, "dir")
       await mkdir(dir)
-      const { service, cli } = setup(router(() => GRANT))
+      const { service, cli } = setup(async () => GRANT)
       for (const path of [priv, big, dir, join(root, "missing")]) {
         const pick = service.registerPick(path)
         const reply = await service.grant(
@@ -664,7 +643,7 @@ describe("gateway adapter grant", () => {
       async () => {
         const fifo = join(root, "pipe.pub")
         execFileSync("mkfifo", [fifo])
-        const { service, cli } = setup(router(() => GRANT))
+        const { service, cli } = setup(async () => GRANT)
         const pick = service.registerPick(fifo)
         const reply = await Promise.race([
           service.grant(
