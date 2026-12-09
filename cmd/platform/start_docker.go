@@ -167,18 +167,18 @@ func (cmd *StartCmd) successDocker(ctx context.Context, containerID string) erro
 	}
 
 	// print success message
-	PrintSuccessMessageDockerInstall(host, cmd.Password)
+	PrintSuccessMessageDockerInstall(host)
 	return nil
 }
 
-func PrintSuccessMessageDockerInstall(host, password string) {
+func PrintSuccessMessageDockerInstall(host string) {
 	url := "https://" + host
 	fmt.Fprintf(os.Stderr, `
 
 ##########################   LOGIN   ############################
 
 Username: `+greenBold("admin")+`
-Password: `+greenBold(password)+`
+Password: `+passwordNotShownHint+`
 
 Login via UI:  %s
 Login via CLI: %s
