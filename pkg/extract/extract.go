@@ -42,6 +42,11 @@ func Extract(origReader io.Reader, destFolder string, options ...Option) error {
 		o(extractOptions)
 	}
 
+	root, err := newConfiner(destFolder)
+	if err != nil {
+		return err
+	}
+
 	// read ahead
 	bufioReader := bufio.NewReaderSize(origReader, 1024*1024)
 	reader, closer, err := detectReader(bufioReader)
@@ -54,7 +59,7 @@ func Extract(origReader io.Reader, destFolder string, options ...Option) error {
 
 	tarReader := tar.NewReader(reader)
 	for {
-		shouldContinue, err := extractNext(tarReader, destFolder, extractOptions)
+		shouldContinue, err := extractNext(tarReader, destFolder, root, extractOptions)
 		if err != nil {
 			return fmt.Errorf("decompress: %w", err)
 		} else if !shouldContinue {
@@ -115,7 +120,7 @@ type entryTarget struct {
 }
 
 func extractNext(
-	tarReader *tar.Reader, destFolder string, options *Options,
+	tarReader *tar.Reader, destFolder string, root *confiner, options *Options,
 ) (bool, error) {
 	header, err := tarReader.Next()
 	if err != nil {
@@ -128,8 +133,24 @@ func extractNext(
 	rel := resolveRelativePath(header, options)
 	target := entryTarget{outFileName: filepath.Join(destFolder, rel), destFolder: destFolder}
 
-	if !withinDir(target.outFileName, destFolder) {
-		return false, fmt.Errorf(
+	if err := validateEntry(header, target, root, options); err != nil {
+		return false, err
+	}
+	if err := extractEntry(tarReader, header, target, options); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// validateEntry rejects an entry whose own path or link target resolves
+// outside the destination, before anything is written for it. The lexical
+// checks catch "../" names; checkEntry then follows symlinks that earlier
+// entries already created.
+func validateEntry(
+	header *tar.Header, target entryTarget, root *confiner, options *Options,
+) error {
+	if !withinDir(target.outFileName, target.destFolder) {
+		return fmt.Errorf(
 			"path traversal detected: %s resolves outside destination",
 			header.Name,
 		)
@@ -138,14 +159,11 @@ func extractNext(
 	switch header.Typeflag {
 	case tar.TypeSymlink, tar.TypeLink:
 		if err := validateLinkTarget(header, target, options); err != nil {
-			return false, err
+			return err
 		}
 	}
 
-	if err := extractEntry(tarReader, header, target, options); err != nil {
-		return false, err
-	}
-	return true, nil
+	return root.checkEntry(header, target, options)
 }
 
 // validateLinkTarget ensures a symlink or hard link target stays within destFolder.

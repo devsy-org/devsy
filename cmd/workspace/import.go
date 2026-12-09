@@ -74,6 +74,9 @@ func (cmd *ImportCmd) Run(
 	exportConfig *provider.ExportConfig,
 ) error {
 	cmd.setDefaultIDs(exportConfig)
+	if err := cmd.validateImportIDs(); err != nil {
+		return err
+	}
 
 	if err := cmd.checkForConflictingIDs(ctx, exportConfig, devsyConfig); err != nil {
 		return err
@@ -152,6 +155,23 @@ func (cmd *ImportCmd) setDefaultIDs(exportConfig *provider.ExportConfig) {
 	if cmd.ProviderID == "" {
 		cmd.ProviderID = exportConfig.Provider.ID
 	}
+}
+
+// validateImportIDs rejects IDs that would not stay a single path element.
+// The IDs come from the imported data or flags and name directories under the
+// context, so this runs before anything is imported or written.
+func (cmd *ImportCmd) validateImportIDs() error {
+	ids := []struct{ kind, id string }{
+		{cmdWorkspace, cmd.WorkspaceID},
+		{"machine", cmd.MachineID},
+		{"provider", cmd.ProviderID},
+	}
+	for _, entry := range ids {
+		if err := config.ValidatePathElement(entry.id); err != nil {
+			return fmt.Errorf("invalid %s id: %w", entry.kind, err)
+		}
+	}
+	return nil
 }
 
 func (cmd *ImportCmd) importWorkspace(

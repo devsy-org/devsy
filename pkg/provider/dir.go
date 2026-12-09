@@ -265,6 +265,9 @@ func requireWorkspaceConfigFile(workspaceDir, workspaceID string) (string, error
 }
 
 func lockWorkspacePersistence(contextName, workspaceID string) (func(), error) {
+	if err := config.ValidatePathElement(workspaceID); err != nil {
+		return nil, err
+	}
 	locksDir, err := ensureOperationLocksDir(contextName)
 	if err != nil {
 		return nil, err

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/gofrs/flock"
@@ -80,6 +81,12 @@ func (l *clientLocks) Unlock() {
 func (l *clientLocks) ensureOpen() error {
 	l.once.Do(func() {
 		contextName, workspaceID, machineID := l.ids()
+		for _, id := range []string{workspaceID, machineID} {
+			if err := config.ValidatePathElement(id); err != nil {
+				l.initErr = err
+				return
+			}
+		}
 
 		dir, err := provider.GetLocksDir(contextName)
 		if err != nil {
