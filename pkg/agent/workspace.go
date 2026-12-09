@@ -161,6 +161,11 @@ func resolveAgentWorkspaceDir(
 	if context == "" {
 		context = config.DefaultContext
 	}
+	for _, elem := range []string{context, workspaceID} {
+		if err := config.ValidatePathElement(elem); err != nil {
+			return "", err
+		}
+	}
 	if IsHostAgentInvocation(agentDir) {
 		workspaceDir, err := provider2.GetWorkspaceAgentDir(context, workspaceID)
 		if err != nil {

@@ -24,9 +24,13 @@ func UnzipFolder(source, destination string) error {
 	if err != nil {
 		return err
 	}
+	root, err := newConfiner(destination)
+	if err != nil {
+		return err
+	}
 
 	for _, f := range reader.File {
-		err := unzipFile(f, destination)
+		err := unzipFile(f, destination, root)
 		if err != nil {
 			return err
 		}
@@ -35,11 +39,15 @@ func UnzipFolder(source, destination string) error {
 	return nil
 }
 
-func unzipFile(f *zip.File, destination string) error {
+func unzipFile(f *zip.File, destination string, root *confiner) error {
 	// #nosec G305 -- no zip slip
 	filePath := filepath.Join(destination, f.Name)
 	if !strings.HasPrefix(filePath, filepath.Clean(destination)+string(os.PathSeparator)) {
 		return fmt.Errorf("invalid file path: %s", filePath)
+	}
+	// The prefix check is lexical; follow symlinks already in the destination.
+	if _, err := root.resolve("", filePath); err != nil {
+		return fmt.Errorf("invalid file path: %s: %w", filePath, err)
 	}
 
 	if f.FileInfo().IsDir() {

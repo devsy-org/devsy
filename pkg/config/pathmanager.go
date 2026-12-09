@@ -1,15 +1,39 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
+// ErrInvalidPathElement is returned for an ID or name that cannot be used as a
+// single path element.
+var ErrInvalidPathElement = errors.New("invalid path element")
+
+// ValidatePathElement rejects a name that would make a path leave its parent:
+// anything containing a path separator, "." or "..". Empty names are accepted;
+// callers that require an ID check for emptiness themselves.
+func ValidatePathElement(name string) error {
+	if name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return fmt.Errorf("%w: %q must not contain path separators or be a dot segment",
+			ErrInvalidPathElement, name)
+	}
+	return nil
+}
+
 // joinUnder returns elems joined beneath the directory produced by parent.
-// A parent error is returned unchanged.
+// Every elem must be a single path element. A parent error is returned
+// unchanged.
 func joinUnder(parent func() (string, error), elems ...string) (string, error) {
+	for _, elem := range elems {
+		if err := ValidatePathElement(elem); err != nil {
+			return "", err
+		}
+	}
+
 	dir, err := parent()
 	if err != nil {
 		return "", err
