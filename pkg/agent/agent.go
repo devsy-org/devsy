@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -354,7 +355,10 @@ func writeWorkspaceInfo(file string, workspaceInfo *provider2.AgentWorkspaceInfo
 	// copy workspace info
 	cloned := provider2.CloneAgentWorkspaceInfo(workspaceInfo)
 
-	// never save cli options
+	// never save cli options, except the identity labels exec needs
+	if len(workspaceInfo.CLIOptions.IDLabels) > 0 {
+		cloned.ExecIDLabels = slices.Clone(workspaceInfo.CLIOptions.IDLabels)
+	}
 	cloned.CLIOptions = provider2.CLIOptions{}
 
 	// encode workspace info

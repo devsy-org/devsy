@@ -46,7 +46,7 @@ func readExecIdentity(workspace *provider.Workspace, agentDir string) ([]string,
 	if err != nil {
 		return nil, fmt.Errorf("read workspace identity: %w", err)
 	}
-	labels := info.CLIOptions.IDLabels
+	labels := info.ExecIDLabels
 	if len(labels) > 0 && !matchesAgentExecWorkspace(info.Workspace, workspace) {
 		return nil, errors.New(
 			"saved agent identity does not match the workspace; run workspace up first",

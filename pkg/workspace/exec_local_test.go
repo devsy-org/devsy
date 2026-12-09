@@ -2,12 +2,12 @@ package workspace
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 
+	"github.com/devsy-org/devsy/pkg/agent"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/provider"
@@ -69,7 +69,7 @@ func saveCustomExecWorkspace(t *testing.T) *provider.Workspace {
 		Provider: provider.WorkspaceProviderConfig{Name: providerName},
 	}
 	pc := &provider.ProviderConfig{Name: providerName}
-	pc.Agent.Driver = provider.DockerDriver
+	// Built-in Docker leaves the driver empty.
 	pc.Agent.Local = config.BoolTrue
 	pc.Exec.Command = []string{"sh", "-c", "${COMMAND}"}
 	pc.Agent.Docker.Path = customExecDockerCLI(t)
@@ -84,15 +84,15 @@ func saveCustomExecWorkspace(t *testing.T) *provider.Workspace {
 	dir, err := provider.GetWorkspaceAgentDir(ws.Context, ws.ID)
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(dir, 0o700))
-	info, err := json.Marshal(provider.AgentWorkspaceInfo{
+	// Save through the real agent path, which drops CLIOptions.
+	require.NoError(t, agent.PersistAgentWorkspaceInfo(&provider.AgentWorkspaceInfo{
+		Origin:    dir,
 		Workspace: ws,
 		Agent:     pc.Agent,
 		CLIOptions: provider.CLIOptions{
 			IDLabels: []string{"exec-project=shared", "exec-owner=recorded"},
 		},
-	})
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(dir, provider.WorkspaceConfigFile), info, 0o600))
+	}))
 	return ws
 }
 

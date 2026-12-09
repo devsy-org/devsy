@@ -39,7 +39,7 @@ func NewWorkspaceRuntime(
 				return nil, errors.New("--docker-path cannot override an agent-side runtime")
 			}
 			return &tunnelRuntime{client: full, config: cfg}, nil
-		case info.Agent.Driver == provider.DockerDriver && info.Agent.Local == config.BoolTrue:
+		case info.Agent.IsDockerDriver() && info.Agent.Local == config.BoolTrue:
 			runtime := NewDockerRuntime(workspaceClient.WorkspaceConfig(), override)
 			runtime.localAgentDataPath = &info.Agent.DataPath
 			return runtime, nil
