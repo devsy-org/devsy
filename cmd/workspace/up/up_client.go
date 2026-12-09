@@ -275,13 +275,7 @@ func (cmd *UpCmd) postResolveWorkspace(
 			return err
 		}
 		// The caller's ctx is often cancelled (Ctrl-C), which would skip the delete.
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
-		defer cancel()
-		deleteErr := client.Delete(
-			cleanupCtx,
-			client2.DeleteOptions{Force: true, IgnoreNotFound: true},
-		)
-		if deleteErr != nil {
+		if deleteErr := deleteAfterFailedUp(context.WithoutCancel(ctx), client); deleteErr != nil {
 			return errors.Join(err, fmt.Errorf("clean up workspace after failed up: %w", deleteErr))
 		}
 		return err
@@ -308,6 +302,43 @@ func (cmd *UpCmd) postResolveWorkspace(
 
 // cleanupTimeout bounds the delete that undoes a failed up.
 const cleanupTimeout = 30 * time.Second
+
+// deleteAfterFailedUp deletes gracefully first. Force is only the fallback: it
+// removes local records even when the provider delete fails, so its success
+// cannot confirm the machine is gone and the user is warned instead.
+func deleteAfterFailedUp(ctx context.Context, client client2.BaseWorkspaceClient) error {
+	gracefulCtx, cancel := context.WithTimeout(ctx, cleanupTimeout)
+	defer cancel()
+	gracefulErr := client.Delete(gracefulCtx, client2.DeleteOptions{IgnoreNotFound: true})
+	if gracefulErr == nil {
+		return nil
+	}
+
+	forceCtx, cancelForce := context.WithTimeout(ctx, cleanupTimeout)
+	defer cancelForce()
+	forceErr := client.Delete(forceCtx, client2.DeleteOptions{Force: true, IgnoreNotFound: true})
+
+	log.Warnf(
+		"could not confirm deletion of workspace %s after failed up; %s may still exist "+
+			"and need manual cleanup: %v",
+		workspaceLabel(client), machineLabel(client), gracefulErr,
+	)
+	return forceErr
+}
+
+func workspaceLabel(client client2.BaseWorkspaceClient) string {
+	if ws := client.WorkspaceConfig(); ws != nil && ws.ID != "" {
+		return fmt.Sprintf("%q", ws.ID)
+	}
+	return "(unknown)"
+}
+
+func machineLabel(client client2.BaseWorkspaceClient) string {
+	if ws := client.WorkspaceConfig(); ws != nil && ws.Machine.ID != "" {
+		return fmt.Sprintf("machine %q", ws.Machine.ID)
+	}
+	return "its machine"
+}
 
 // createdByUs reports whether the resolved workspace carries the UID this call
 // asked Resolve to create it with. Unknown config means unsure, so false.

@@ -9,10 +9,12 @@ import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/devsy-org/devsy/pkg/wslg"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zapcore"
 )
 
 // A concurrent up creates the workspace after prepareClient's early existence
@@ -77,4 +79,65 @@ func TestPostResolveWorkspace_CleanupRunsOnDetachedContextAndSurfacesDeleteError
 	require.NoError(t, client.ctxErr, "cleanup must not inherit the cancelled context")
 	require.True(t, client.hasDeadline, "cleanup must be bounded by a timeout")
 	require.Less(t, time.Since(start), cleanupTimeout)
+}
+
+// orderedDeleteClient fails graceful deletes and records every call.
+type orderedDeleteClient struct {
+	fakeWorkspaceClient
+	calls       []client2.DeleteOptions
+	gracefulErr error
+	forceErr    error
+}
+
+func (c *orderedDeleteClient) Delete(_ context.Context, opts client2.DeleteOptions) error {
+	c.calls = append(c.calls, opts)
+	if opts.Force {
+		return c.forceErr
+	}
+	return c.gracefulErr
+}
+
+func newWSLgFailingConfig() *config.Config {
+	cfg := testConfig()
+	cfg.Current().Options = map[string]config.OptionValue{
+		config.ContextOptionWSLgEnabled: {Value: config.BoolTrue},
+	}
+	return cfg
+}
+
+func TestPostResolveWorkspace_CleanupTriesGracefulDeleteBeforeForce(t *testing.T) {
+	logs := log.InitTestObserved(t, zapcore.WarnLevel)
+	client := &orderedDeleteClient{gracefulErr: errors.New("provider unreachable")}
+	client.config = &provider.Workspace{
+		ID:      "ws-1",
+		Machine: provider.WorkspaceMachineConfig{ID: "machine-1"},
+	}
+
+	err := (&UpCmd{}).postResolveWorkspace(
+		context.Background(), newWSLgFailingConfig(), client, false,
+	)
+
+	require.ErrorIs(t, err, wslg.ErrUnsupported)
+	require.Len(t, client.calls, 2)
+	require.False(t, client.calls[0].Force, "first delete must be graceful")
+	require.True(t, client.calls[1].Force, "force is only the fallback")
+	warnings := logs.FilterLevelExact(zapcore.WarnLevel).All()
+	require.Len(t, warnings, 1, "unconfirmed delete must warn")
+	require.Contains(t, warnings[0].Message, "machine-1")
+	require.Contains(t, warnings[0].Message, "ws-1")
+}
+
+func TestPostResolveWorkspace_CleanupStopsAfterGracefulDeleteSucceeds(t *testing.T) {
+	logs := log.InitTestObserved(t, zapcore.WarnLevel)
+	client := &orderedDeleteClient{}
+	client.config = &provider.Workspace{ID: "ws-1"}
+
+	err := (&UpCmd{}).postResolveWorkspace(
+		context.Background(), newWSLgFailingConfig(), client, false,
+	)
+
+	require.ErrorIs(t, err, wslg.ErrUnsupported)
+	require.Len(t, client.calls, 1)
+	require.False(t, client.calls[0].Force)
+	require.Zero(t, logs.Len())
 }
