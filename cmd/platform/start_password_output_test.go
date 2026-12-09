@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	platformflags "github.com/devsy-org/devsy/cmd/platform/flags"
+	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/hash"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/stretchr/testify/assert"
@@ -82,6 +84,55 @@ func TestDockerSuccessMessageOmitsPassword(t *testing.T) {
 	out := captureStderr(t, func() { PrintSuccessMessageDockerInstall(canaryHost) })
 	require.Contains(t, out, loginBannerMark)
 	requirePasswordAbsent(t, out)
+}
+
+// The Docker banner must not point at the Kubernetes-only reset command, which cannot reach a
+// Docker deployment, and must name a recovery command that the start command really accepts.
+func TestDockerBannerRecoveryHintTargetsDocker(t *testing.T) {
+	out := captureStderr(t, func() { PrintSuccessMessageDockerInstall(canaryHost) })
+	assert.NotContains(t, out, "user reset-password")
+	assert.Contains(t, out, "devsy platform start --docker --upgrade --password")
+
+	startFlags := NewStartCmd(&platformflags.GlobalFlags{}).Flags()
+	for _, name := range []string{names.Docker, names.Upgrade, names.Password} {
+		assert.NotNil(t, startFlags.Lookup(name), "start has no --%s flag", name)
+	}
+}
+
+// The recovery command stops and removes the old container and starts a new one that carries
+// the new password hash, without logging the hash or the password.
+func TestDockerUpgradeRecreatesContainerWithNewPassword(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as a fake docker binary")
+	}
+	binDir := t.TempDir()
+	calls := filepath.Join(binDir, "calls.txt")
+	stub := []byte("#!/bin/sh\necho \"$@\" >> \"" + calls + "\"\nexit 0\n")
+	require.NoError(
+		t,
+		os.WriteFile(filepath.Join(binDir, "docker"), stub, 0o700),
+	) //nolint:gosec // test stub
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	observed := log.InitTestObserved(t, zapcore.DebugLevel)
+
+	cmd := &StartCmd{Docker: true, Upgrade: true, Password: canaryPassword}
+	ctx := context.Background()
+	containerID, err := cmd.resetExistingContainer(ctx, "old-container")
+	require.NoError(t, err)
+	assert.Empty(t, containerID, "upgrade must force a fresh container")
+	_, err = cmd.runInDocker(ctx, "devsy-test")
+	require.NoError(t, err)
+
+	recorded, err := os.ReadFile(calls) //nolint:gosec // test temp file
+	require.NoError(t, err)
+	assert.Contains(t, string(recorded), "stop old-container")
+	assert.Contains(t, string(recorded), "rm old-container")
+	assert.Contains(t, string(recorded), "ADMIN_PASSWORD_HASH="+hash.String(canaryPassword))
+
+	for _, entry := range observed.All() {
+		requirePasswordAbsent(t, entry.Message)
+		assert.NotContains(t, entry.Message, hash.String(canaryPassword))
+	}
 }
 
 func TestLoginUIDoesNotLogPassword(t *testing.T) {

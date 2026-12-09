@@ -29,6 +29,12 @@ const (
 	redactedValue        = "[REDACTED]"
 )
 
+// dockerPasswordHint replaces the admin password in the Docker banner. The Kubernetes-only
+// `devsy platform user reset-password` cannot reach a Docker deployment, so the hint points
+// at the Docker upgrade path, which recreates the container with the new password.
+const dockerPasswordHint = "(not shown) Use the --password value.\n" +
+	"          To set a new password: devsy platform start --docker --upgrade --password <new-password>"
+
 var (
 	ErrMissingContainer = errors.New("missing container")
 	//nolint:staticcheck // ST1005: "Devsy Platform" is a proper noun
@@ -183,7 +189,7 @@ func PrintSuccessMessageDockerInstall(host string) {
 ##########################   LOGIN   ############################
 
 Username: `+greenBold("admin")+`
-Password: `+passwordNotShownHint+`
+Password: `+dockerPasswordHint+`
 
 Login via UI:  %s
 Login via CLI: %s
