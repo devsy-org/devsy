@@ -24,6 +24,20 @@ import (
 	"k8s.io/apimachinery/pkg/util/wait"
 )
 
+const (
+	adminPasswordHashEnv = "ADMIN_PASSWORD_HASH"
+	redactedValue        = "[REDACTED]"
+)
+
+// dockerPasswordHint replaces the admin password in the Docker banner. The Kubernetes-only
+// `devsy platform user reset-password` cannot reach a Docker deployment, so the hint points
+// at the Docker upgrade path, which recreates the container with the new password. The
+// recreated container uses defaults, so the original install options must be repeated.
+const dockerPasswordHint = "(not shown) Use the --password value.\n" +
+	"          To set a new password: devsy platform start --docker --upgrade --password <new-password>\n" +
+	"          Repeat your original install options (--docker-image, --version, --docker-arg,\n" +
+	"          --no-tunnel) with that command, or the new container is created with defaults."
+
 var (
 	ErrMissingContainer = errors.New("missing container")
 	//nolint:staticcheck // ST1005: "Devsy Platform" is a proper noun
@@ -167,18 +181,18 @@ func (cmd *StartCmd) successDocker(ctx context.Context, containerID string) erro
 	}
 
 	// print success message
-	PrintSuccessMessageDockerInstall(host, cmd.Password)
+	PrintSuccessMessageDockerInstall(host)
 	return nil
 }
 
-func PrintSuccessMessageDockerInstall(host, password string) {
+func PrintSuccessMessageDockerInstall(host string) {
 	url := "https://" + host
 	fmt.Fprintf(os.Stderr, `
 
 ##########################   LOGIN   ############################
 
 Username: `+greenBold("admin")+`
-Password: `+greenBold(password)+`
+Password: `+dockerPasswordHint+`
 
 Login via UI:  %s
 Login via CLI: %s
@@ -285,13 +299,13 @@ func (cmd *StartCmd) uninstallDocker(ctx context.Context, id string) error {
 	return nil
 }
 
-func (cmd *StartCmd) runInDocker(ctx context.Context, name string) (string, error) {
+func (cmd *StartCmd) dockerRunArgs(name string) []string {
 	args := []string{"run", "-d", "--name", name}
 	if cmd.NoTunnel {
 		args = append(args, "--env", "DISABLE_DEVSY_ROUTER=true")
 	}
 	if cmd.Password != "" {
-		args = append(args, "--env", "ADMIN_PASSWORD_HASH="+hash.String(cmd.Password))
+		args = append(args, "--env", adminPasswordHashEnv+"="+hash.String(cmd.Password))
 	}
 
 	// run as root otherwise we get permission errors
@@ -318,7 +332,26 @@ func (cmd *StartCmd) runInDocker(ctx context.Context, name string) (string, erro
 		args = append(args, "ghcr.io/devsy-org/devsy-pro:latest")
 	}
 
-	log.Infof("Start Devsy Platform via 'docker %s'", strings.Join(args, " "))
+	return args
+}
+
+// redactDockerArgs masks the admin password hash so docker command lines are safe to log.
+func redactDockerArgs(args []string) []string {
+	redacted := make([]string, len(args))
+	for i, arg := range args {
+		redacted[i] = arg
+		if before, _, found := strings.Cut(arg, adminPasswordHashEnv+"="); found {
+			redacted[i] = before + adminPasswordHashEnv + "=" + redactedValue
+		}
+	}
+
+	return redacted
+}
+
+func (cmd *StartCmd) runInDocker(ctx context.Context, name string) (string, error) {
+	args := cmd.dockerRunArgs(name)
+
+	log.Infof("Start Devsy Platform via 'docker %s'", strings.Join(redactDockerArgs(args), " "))
 	runCmd := cmd.buildDockerCmd(ctx, args...)
 	runCmd.Stdout = os.Stdout
 	runCmd.Stderr = os.Stderr

@@ -52,13 +52,19 @@ const (
 
 const (
 	DevsyRouterDomainSecret = "loft-router-domain" // #nosec G101
-	passwordChangedHint     = "(has been changed)"
 	defaultUser             = adminValue
 
 	ingressNginx         = "ingress-nginx"
 	helmRepositoryConfig = "--repository-config=''"
 	trueString           = "true"
 )
+
+// passwordNotShownHint replaces the admin password in console output.
+const passwordNotShownHint = "(not shown) Use the --password value, " +
+	"or run: devsy platform user reset-password"
+
+// openLoginURL is a variable so tests do not launch a browser.
+var openLoginURL = devsyopen.Run
 
 var defaultReleaseName = config.PlatformReleaseName
 
@@ -478,17 +484,12 @@ func (cmd *StartCmd) successRemote(ctx context.Context, host string) error {
 func (cmd *StartCmd) printRemoteSuccessMessage(host string) {
 	url := "https://" + host
 
-	password := cmd.Password
-	if password == "" {
-		password = passwordChangedHint
-	}
-
 	fmt.Fprintf(os.Stderr, `
 
 ##########################   LOGIN   ############################
 
 Username: `+greenBold(adminValue)+`
-Password: `+greenBold(password)+`  # Change via UI or via: `+greenBold("devsy platform user reset-password")+`
+Password: `+passwordNotShownHint+`
 
 Login via UI:  %s
 Login via CLI: %s
@@ -558,17 +559,19 @@ func (cmd *StartCmd) successLocal() error {
 		}
 	}
 
-	password := cmd.Password
-	if password == "" {
-		password = passwordChangedHint
-	}
+	printLocalSuccessMessage(url)
+	blockChan := make(chan bool)
+	<-blockChan
+	return nil
+}
 
+func printLocalSuccessMessage(url string) {
 	fmt.Fprintf(os.Stderr, `
 
 ##########################   LOGIN   ############################
 
 Username: `+greenBold(adminValue)+`
-Password: `+greenBold(password)+`  # Change via UI or via: `+greenBold("devsy platform user reset-password")+`
+Password: `+passwordNotShownHint+`
 
 Login via UI:  %s
 Login via CLI: %s
@@ -581,9 +584,6 @@ Devsy Platform was successfully installed.
 
 Thanks for using Devsy Platform!
 `, greenBold(url), greenBold("devsy platform login"+" --insecure "+url))
-	blockChan := make(chan bool)
-	<-blockChan
-	return nil
 }
 
 func (cmd *StartCmd) prepareInstall(ctx context.Context) error {
@@ -957,17 +957,12 @@ func (cmd *StartCmd) successDevsyRouter(url string) error {
 
 	url = "https://" + url
 
-	password := cmd.Password
-	if password == "" {
-		password = passwordChangedHint
-	}
-
 	fmt.Fprintf(os.Stderr, `
 
 ##########################   LOGIN   ############################
 
 Username: `+greenBold(adminValue)+`
-Password: `+greenBold(password)+`  # Change via UI or via: `+greenBold("devsy platform user reset-password")+`
+Password: `+passwordNotShownHint+`
 
 Login via UI:  %s
 Login via CLI: %s
@@ -1088,12 +1083,12 @@ func (cmd *StartCmd) loginUI(url string) error {
 	)
 	loginURL := fmt.Sprintf("%s/login#%s", url, queryString)
 
-	err := devsyopen.Run(loginURL)
+	err := openLoginURL(loginURL)
 	if err != nil {
 		return fmt.Errorf("couldn't open the login page in a browser: %w", err)
 	}
 
-	log.Infof("If the browser does not open automatically, navigate to %s", loginURL)
+	log.Infof("If the browser does not open automatically, navigate to %s/login", url)
 
 	return nil
 }
