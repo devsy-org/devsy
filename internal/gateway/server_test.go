@@ -83,19 +83,44 @@ func (s *ServerSuite) TestDisabledSwitchesRefuseBeforeBackend() {
 
 func (s *ServerSuite) TestOnlyPublicKeyAuthIsOffered() {
 	e := newGatewayEnv(s.T(), nil)
-	e.grant(testUID1)
-	_, err := ssh.Dial("tcp", e.addr, &ssh.ClientConfig{
-		User:            "g-" + strings.Repeat("a", 32),
-		Auth:            []ssh.AuthMethod{ssh.Password("hunter2")},
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(), //nolint:gosec // loopback test peer
-	})
+	g := e.grant(testUID1)
+	stranger, _ := newTestKey(s.T())
+	dialWith := func(auth ...ssh.AuthMethod) error {
+		// A real grant ID: a refusal can only come from the method, not from an
+		// unknown user.
+		_, err := ssh.Dial("tcp", e.addr, &ssh.ClientConfig{
+			User:            g.Grant.ID,
+			Auth:            auth,
+			HostKeyCallback: ssh.InsecureIgnoreHostKey(), //nolint:gosec // loopback test peer
+		})
+
+		return err
+	}
+
+	// The client lists a method in "attempted methods" only after the server
+	// offered it, and none is always tried first.
+	err := dialWith(ssh.Password("hunter2"))
 	s.Require().Error(err)
-	_, err = ssh.Dial("tcp", e.addr, &ssh.ClientConfig{
-		User:            "g-" + strings.Repeat("a", 32),
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(), //nolint:gosec // loopback test peer
-	})
+	s.Contains(err.Error(), "attempted methods [none],", "the server must not offer password")
+	err = dialWith()
 	s.Require().Error(err, "the none method must never succeed")
+	s.Contains(err.Error(), "attempted methods [none],")
+	err = dialWith(
+		ssh.Password("hunter2"),
+		ssh.KeyboardInteractive(func(string, string, []string, []bool) ([]string, error) {
+			return nil, nil
+		}),
+		ssh.PublicKeys(stranger),
+	)
+	s.Require().Error(err)
+	s.Contains(err.Error(), "attempted methods [none publickey],",
+		"only public-key authentication is offered")
 	s.Zero(e.fc.opens.Load())
+	s.Empty(e.srv.Connections())
+
+	// The same grant ID and its own key still get in, so the refusals above
+	// were about the method and the key, not the user.
+	e.dialGrant(g)
 }
 
 func (s *ServerSuite) TestKeyCallbackStartsNoBackend() {
@@ -474,7 +499,9 @@ func (s *ServerSuite) TestRevokeDoesNotWaitForSlowBackendClose() {
 	a, b := e.grant(testUID1), e.grant(testUID2)
 	ca := e.dialGrant(a)
 	e.dialGrant(b)
-	eventually(s.T(), "both backends open", func() bool { return e.fc.opens.Load() == 2 })
+	// opens counts Open calls, not adopted backends. Revoke must meet two
+	// connected backends so the close runs through the background teardown.
+	eventually(s.T(), "both backends connected", func() bool { return connectedCount(e.srv) == 2 })
 
 	done := make(chan struct{})
 	go func() {
@@ -694,22 +721,45 @@ func (s *ServerSuite) TestHandshakeLimit() {
 		"a handshake over the limit is closed at once")
 }
 
+// connectedCount counts connections whose backend is adopted, as opposed to
+// merely listed.
+func connectedCount(srv *Server) int {
+	n := 0
+	for _, info := range srv.Connections() {
+		if info.Phase == "connected" {
+			n++
+		}
+	}
+
+	return n
+}
+
 func (s *ServerSuite) TestConnectionLimit() {
 	e := admissionEnv(s.T(), longDeadline)
 	g := e.grant(testUID1)
-	e.dialGrant(g)
-	e.dialGrant(g)
-	c3, err := e.dial(g.Grant.ID, g.Signer)
-	if err != nil {
-		return
-	}
-	defer func() { _ = c3.Close() }()
-	eventually(s.T(), "third connection dropped", func() bool {
-		_, _, err := c3.SendRequest("keepalive@openssh.com", true, nil)
+	c1, c2 := e.dialGrant(g), e.dialGrant(g)
+	eventually(s.T(), "both backends connected", func() bool { return connectedCount(e.srv) == 2 })
 
-		return err != nil
+	// The handshake finishes before the limit applies, so the third dial
+	// succeeds and the server then drops it. A dial error would be an auth or
+	// transport fault, not the limit.
+	c3, err := e.dial(g.Grant.ID, g.Signer)
+	s.Require().NoError(err, "the third connection authenticates; only the limit refuses it")
+	defer func() { _ = c3.Close() }()
+	eventually(s.T(), "third connection dropped", func() bool { return connClosed(c3) })
+	s.Len(e.srv.Connections(), 2, "the refused connection holds no slot")
+	s.False(connClosed(c1), "an admitted connection is not the one dropped")
+	s.False(connClosed(c2), "an admitted connection is not the one dropped")
+	s.Equal(int32(2), e.fc.opens.Load(), "the refused connection never started a backend")
+
+	// The same key and grant are admitted once a slot frees, so the refusal
+	// above was the limit and not the credentials.
+	s.Require().NoError(c1.Close())
+	eventually(s.T(), "a slot freed", func() bool { return len(e.srv.Connections()) == 1 })
+	again := e.dialGrant(g)
+	eventually(s.T(), "the freed slot is reused", func() bool {
+		return connectedCount(e.srv) == 2 && !connClosed(again)
 	})
-	s.Len(e.srv.Connections(), 2)
 }
 
 func (s *ServerSuite) TestChannelLimit() {
@@ -733,22 +783,30 @@ func (s *ServerSuite) TestChannelLimit() {
 
 func (s *ServerSuite) TestKeepAliveClosesUnresponsiveClient() {
 	e := newGatewayEnv(s.T(), func(o *ServerOptions) {
-		o.KeepAliveInterval = 50 * time.Millisecond
+		o.KeepAliveInterval = 100 * time.Millisecond
 		o.KeepAliveMax = 2
-		o.KeepAliveProbe = 60 * time.Millisecond
+		o.KeepAliveProbe = 120 * time.Millisecond
 	})
 	g := e.grant(testUID1)
 	raw, err := net.Dial("tcp", e.addr)
 	s.Require().NoError(err)
 	defer func() { _ = raw.Close() }()
-	conn, _, _, err := ssh.NewClientConn(raw, e.addr, &ssh.ClientConfig{
+	conn, _, reqs, err := ssh.NewClientConn(raw, e.addr, &ssh.ClientConfig{
 		User:            g.Grant.ID,
 		Auth:            []ssh.AuthMethod{ssh.PublicKeys(g.Signer)},
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(), //nolint:gosec // loopback test peer
 	})
 	s.Require().NoError(err)
 	defer func() { _ = conn.Close() }()
-	// The request channel is never read, so no keepalive is ever answered.
+	// A probe on the wire proves the server admitted and registered the
+	// connection. Without it an empty connection list proves nothing.
+	select {
+	case <-reqs:
+	case <-time.After(5 * time.Second):
+		s.FailNow("the connection was never admitted: no keepalive probe arrived")
+	}
+	s.Len(e.srv.Connections(), 1, "the connection is live before the teardown")
+	// The probe is never answered, nor are the ones after it.
 	eventually(s.T(), "unresponsive client closed", func() bool {
 		return len(e.srv.Connections()) == 0
 	})
