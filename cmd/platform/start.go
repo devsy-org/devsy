@@ -24,6 +24,8 @@ import (
 	platformflags "github.com/devsy-org/devsy/cmd/platform/flags"
 	"github.com/devsy-org/devsy/internal/diagnosticredact"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/flags/names"
+	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/log"
 	devsyopen "github.com/devsy-org/devsy/pkg/open"
 	"github.com/devsy-org/devsy/pkg/platform"
@@ -50,13 +52,19 @@ const (
 
 const (
 	DevsyRouterDomainSecret = "loft-router-domain" // #nosec G101
-	passwordChangedHint     = "(has been changed)"
 	defaultUser             = adminValue
 
 	ingressNginx         = "ingress-nginx"
 	helmRepositoryConfig = "--repository-config=''"
 	trueString           = "true"
 )
+
+// passwordNotShownHint replaces the admin password in console output.
+const passwordNotShownHint = "(not shown) Use the --password value, " +
+	"or run: devsy platform user reset-password"
+
+// openLoginURL is a variable so tests do not launch a browser.
+var openLoginURL = devsyopen.Run
 
 var defaultReleaseName = config.PlatformReleaseName
 
@@ -85,6 +93,7 @@ type StartCmd struct {
 	ChartPath        string
 	DockerArgs       []string
 	Reset            bool
+	Insecure         bool
 	NoPortForwarding bool
 	NoTunnel         bool
 	NoLogin          bool
@@ -475,17 +484,12 @@ func (cmd *StartCmd) successRemote(ctx context.Context, host string) error {
 func (cmd *StartCmd) printRemoteSuccessMessage(host string) {
 	url := "https://" + host
 
-	password := cmd.Password
-	if password == "" {
-		password = passwordChangedHint
-	}
-
 	fmt.Fprintf(os.Stderr, `
 
 ##########################   LOGIN   ############################
 
 Username: `+greenBold(adminValue)+`
-Password: `+greenBold(password)+`  # Change via UI or via: `+greenBold("devsy platform user reset-password")+`
+Password: `+passwordNotShownHint+`
 
 Login via UI:  %s
 Login via CLI: %s
@@ -555,17 +559,19 @@ func (cmd *StartCmd) successLocal() error {
 		}
 	}
 
-	password := cmd.Password
-	if password == "" {
-		password = passwordChangedHint
-	}
+	printLocalSuccessMessage(url)
+	blockChan := make(chan bool)
+	<-blockChan
+	return nil
+}
 
+func printLocalSuccessMessage(url string) {
 	fmt.Fprintf(os.Stderr, `
 
 ##########################   LOGIN   ############################
 
 Username: `+greenBold(adminValue)+`
-Password: `+greenBold(password)+`  # Change via UI or via: `+greenBold("devsy platform user reset-password")+`
+Password: `+passwordNotShownHint+`
 
 Login via UI:  %s
 Login via CLI: %s
@@ -578,9 +584,6 @@ Devsy Platform was successfully installed.
 
 Thanks for using Devsy Platform!
 `, greenBold(url), greenBold("devsy platform login"+" --insecure "+url))
-	blockChan := make(chan bool)
-	<-blockChan
-	return nil
 }
 
 func (cmd *StartCmd) prepareInstall(ctx context.Context) error {
@@ -903,12 +906,11 @@ func (cmd *StartCmd) pingDevsyRouter(ctx context.Context, devsyPod *corev1.Pod) 
 	// get the domain from secret
 	devsyRouterDomain := string(devsyRouterSecret.Data["domain"])
 
-	// wait until devsy is reachable at the given url
+	// Readiness probe only: no credentials are sent, so an untrusted
+	// certificate (fresh ingress, self-signed) must not read as "unreachable".
 	httpClient := &http.Client{
 		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{
-				InsecureSkipVerify: true, //nolint:gosec // self-signed platform cert
-			},
+			TLSClientConfig: devsyhttp.TLSConfig(true),
 		},
 	}
 	defer httpClient.CloseIdleConnections()
@@ -955,17 +957,12 @@ func (cmd *StartCmd) successDevsyRouter(url string) error {
 
 	url = "https://" + url
 
-	password := cmd.Password
-	if password == "" {
-		password = passwordChangedHint
-	}
-
 	fmt.Fprintf(os.Stderr, `
 
 ##########################   LOGIN   ############################
 
 Username: `+greenBold(adminValue)+`
-Password: `+greenBold(password)+`  # Change via UI or via: `+greenBold("devsy platform user reset-password")+`
+Password: `+passwordNotShownHint+`
 
 Login via UI:  %s
 Login via CLI: %s
@@ -1002,6 +999,14 @@ func (cmd *StartCmd) login(url string) error {
 	// log into the CLI
 	err := cmd.loginViaCLI(url)
 	if err != nil {
+		if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+			log.Warnf(
+				"Skipping automatic login, the certificate of %s is not trusted: %v. "+
+					"Re-run with --%s or set %s=true to accept a self-signed certificate",
+				url, err, names.Insecure, config.EnvInsecureTLS,
+			)
+			return nil
+		}
 		return err
 	}
 
@@ -1026,11 +1031,7 @@ func (cmd *StartCmd) loginViaCLI(url string) error {
 		return err
 	}
 	loginRequestBuf := bytes.NewBuffer(loginRequestBytes)
-	tr := &http.Transport{
-		TLSClientConfig: &tls.Config{
-			InsecureSkipVerify: true, //nolint:gosec // existing behaviour for self-signed platform endpoints
-		}, //nolint:gosec // self-signed platform cert
-	}
+	tr := &http.Transport{TLSClientConfig: devsyhttp.TLSConfig(cmd.insecureTLS())}
 	defer tr.CloseIdleConnections()
 	httpClient := &http.Client{Transport: tr}
 
@@ -1058,7 +1059,7 @@ func (cmd *StartCmd) loginViaCLI(url string) error {
 	}
 
 	url = strings.TrimSuffix(url, "/")
-	err = loader.LoginWithAccessKey(url, accessKey.AccessKey, true, false)
+	err = loader.LoginWithAccessKey(url, accessKey.AccessKey, cmd.insecureTLS(), false)
 	if err != nil {
 		return err
 	}
@@ -1066,6 +1067,12 @@ func (cmd *StartCmd) loginViaCLI(url string) error {
 	log.Infof("logged in via CLI: url=%s", url)
 
 	return nil
+}
+
+// insecureTLS reports whether the user opted in to skipping certificate
+// verification for the platform endpoint, via --insecure or DEVSY_INSECURE_TLS.
+func (cmd *StartCmd) insecureTLS() bool {
+	return cmd.Insecure || devsyhttp.InsecureTLSEnabled()
 }
 
 func (cmd *StartCmd) loginUI(url string) error {
@@ -1076,12 +1083,12 @@ func (cmd *StartCmd) loginUI(url string) error {
 	)
 	loginURL := fmt.Sprintf("%s/login#%s", url, queryString)
 
-	err := devsyopen.Run(loginURL)
+	err := openLoginURL(loginURL)
 	if err != nil {
 		return fmt.Errorf("couldn't open the login page in a browser: %w", err)
 	}
 
-	log.Infof("If the browser does not open automatically, navigate to %s", loginURL)
+	log.Infof("If the browser does not open automatically, navigate to %s/login", url)
 
 	return nil
 }
@@ -1438,9 +1445,8 @@ func isHostReachable(ctx context.Context, host string) (bool, error) {
 	defer transport.CloseIdleConnections()
 	// we disable http2 as Kubernetes has problems with this
 	transport.ForceAttemptHTTP2 = false
-	transport.TLSClientConfig = &tls.Config{
-		InsecureSkipVerify: true, //nolint:gosec // existing behaviour for self-signed platform endpoints
-	} //nolint:gosec // self-signed platform cert
+	// Readiness probe only: no credentials are sent, see pingDevsyRouter.
+	transport.TLSClientConfig = devsyhttp.TLSConfig(true)
 	// wait until devsy is reachable at the given url
 	client := &http.Client{Transport: transport}
 	url := "https://" + host + "/version"

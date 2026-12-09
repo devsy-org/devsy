@@ -348,6 +348,66 @@ func TestEnableDisableAndRevokeOffline(t *testing.T) {
 	require.True(t, g.Revoked)
 }
 
+func TestEnableDisableExpectedUID(t *testing.T) {
+	e := newCLIEnv(t)
+	e.saveWorkspace("horse-project", "uid-1")
+	e.seedGrant()
+	gen := func() uint64 {
+		p, err := e.store.Load()
+		require.NoError(t, err)
+
+		return p.Gateway.Generation
+	}
+	before := gen()
+
+	for _, verb := range []string{"enable", "disable"} {
+		_, err := e.run(verb, "horse-project", "--expected-uid", "uid-other")
+		require.ErrorContains(t, err, "was recreated since it was loaded", verb)
+	}
+	require.Equal(t, before, gen(), "a mismatch changes no policy")
+
+	out := e.mustRun("enable", "horse-project", "--expected-uid", "uid-1",
+		"--result-format", jsonFormat)
+	var res AccessResult
+	require.NoError(t, json.Unmarshal([]byte(out), &res))
+	require.True(t, res.Enabled)
+	require.Equal(t, "uid-1", res.WorkspaceUID)
+	p, err := e.store.Load()
+	require.NoError(t, err)
+	w, ok := p.FindWorkspace(testContext, "uid-1")
+	require.True(t, ok)
+	require.True(t, w.Enabled)
+
+	e.mustRun("disable", "horse-project", "--expected-uid", "uid-1")
+	p, err = e.store.Load()
+	require.NoError(t, err)
+	w, _ = p.FindWorkspace(testContext, "uid-1")
+	require.False(t, w.Enabled)
+}
+
+func TestGrantExpectedUIDMismatchFailsBeforeIdentityCheck(t *testing.T) {
+	e := newCLIEnv(t)
+	e.saveWorkspace("horse-project", "uid-1")
+	_, priv, err := ed25519.GenerateKey(bytes.NewReader(bytes.Repeat([]byte{3}, 64)))
+	require.NoError(t, err)
+	sshPub, err := ssh.NewPublicKey(priv.Public())
+	require.NoError(t, err)
+	pubFile := filepath.Join(t.TempDir(), "id.pub")
+	require.NoError(t, os.WriteFile(pubFile, ssh.MarshalAuthorizedKey(sshPub), 0o600))
+	args := []string{"grant", "horse-project", "--name", "w", "--public-key-file", pubFile}
+
+	// No --user and no configured user: a run that reaches identity
+	// verification fails with "pass --user", so only an earlier check can
+	// produce the mismatch error.
+	_, err = e.run(append(args, "--expected-uid", "uid-other")...)
+	require.ErrorContains(t, err, "was recreated since it was loaded")
+	_, err = e.store.Load()
+	require.ErrorIs(t, err, gateway.ErrNoPolicy, "a refused grant writes no policy")
+
+	_, err = e.run(append(args, "--expected-uid", "uid-1")...)
+	require.ErrorContains(t, err, "pass --user", "a matching UID proceeds as before")
+}
+
 func TestEnableRejectsUnknownAndPlatformWorkspaces(t *testing.T) {
 	e := newCLIEnv(t)
 	_, err := e.run("enable", "missing")

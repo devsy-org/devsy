@@ -2,7 +2,6 @@ package platform
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 
 	managementv1 "github.com/devsy-org/api/pkg/apis/management/v1"
 	storagev1 "github.com/devsy-org/api/pkg/apis/storage/v1"
+	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/platform/client"
 	"github.com/devsy-org/devsy/pkg/platform/kube"
@@ -188,8 +188,9 @@ func DialInstance(
 		devsyURL += "?" + values.Encode()
 	}
 
-	//nolint:gosec // platform instances commonly use self-signed certificates
-	tlsConfig := &tls.Config{InsecureSkipVerify: true}
+	// the bearer token below is only sent to a verified server, unless the
+	// login was made with --insecure or DEVSY_INSECURE_TLS is set
+	tlsConfig := devsyhttp.TLSConfig(restConfig.Insecure || devsyhttp.InsecureTLSEnabled())
 	dialer := websocket.Dialer{
 		TLSClientConfig:  tlsConfig,
 		Proxy:            http.ProxyFromEnvironment,

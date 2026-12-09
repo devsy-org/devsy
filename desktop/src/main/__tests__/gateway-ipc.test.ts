@@ -207,23 +207,19 @@ describe("gateway IPC trusted calls", () => {
     it("hands the renderer a token and a base name, and the token works once", async () => {
       const keyFile = join(dir, "work.pub")
       await writeFile(keyFile, `${KEY}\n`)
-      const { handlers, trusted, showOpenDialog, cli } = setup(async (args) =>
-        args[0] === "workspace"
-          ? [{ id: "app", uid: "uid-1" }]
-          : {
-              id: "g-1",
-              label: "laptop",
-              context: "default",
-              workspaceId: "app",
-              workspaceUid: "uid-1",
-              user: "vscode",
-              uid: 1000,
-              gid: 1000,
-              fingerprint: "SHA256:abc",
-              state: "workspace-disabled",
-              createdAt: "2026-01-01T00:00:00Z",
-            },
-      )
+      const { handlers, trusted, showOpenDialog, cli } = setup(async () => ({
+        id: "g-1",
+        label: "laptop",
+        context: "default",
+        workspaceId: "app",
+        workspaceUid: "uid-1",
+        user: "vscode",
+        uid: 1000,
+        gid: 1000,
+        fingerprint: "SHA256:abc",
+        state: "workspace-disabled",
+        createdAt: "2026-01-01T00:00:00Z",
+      }))
       showOpenDialog.mockResolvedValueOnce({
         canceled: false,
         filePaths: [keyFile],
@@ -274,8 +270,7 @@ describe("gateway IPC trusted calls", () => {
   })
 
   it("never returns a private key or a control socket path", async () => {
-    const { handlers, trusted } = setup(async (args) => {
-      if (args[0] === "workspace") return [{ id: "app", uid: "uid-1" }]
+    const { handlers, trusted } = setup(async () => {
       throw Object.assign(new Error("failed"), {
         cliError: { code: "X", message: "grant failed" },
       })

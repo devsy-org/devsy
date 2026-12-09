@@ -54,6 +54,8 @@ type connection struct {
 	channels slots
 	ready    chan struct{}
 	refused  chan struct{}
+	// transportDown closes once close has dropped the SSH transport.
+	transportDown chan struct{}
 
 	mu      sync.Mutex
 	backend *BackendConn
@@ -71,16 +73,17 @@ func newConnection(s *Server, sc *ssh.ServerConn, d Decision) *connection {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &connection{
-		id:       "c-" + id,
-		srv:      s,
-		sc:       sc,
-		decision: d,
-		started:  time.Now(),
-		ctx:      ctx,
-		cancel:   cancel,
-		channels: newSlots(s.limits.MaxChannels),
-		ready:    make(chan struct{}),
-		refused:  make(chan struct{}),
+		id:            "c-" + id,
+		srv:           s,
+		sc:            sc,
+		decision:      d,
+		started:       time.Now(),
+		ctx:           ctx,
+		cancel:        cancel,
+		channels:      newSlots(s.limits.MaxChannels),
+		ready:         make(chan struct{}),
+		refused:       make(chan struct{}),
+		transportDown: make(chan struct{}),
 	}
 }
 
@@ -107,11 +110,14 @@ func (c *connection) info() ConnInfo {
 // close tears the connection down: it cancels backend startup, drops the SSH
 // transport and then closes the backend in the background. The guest is cut
 // off before the slow backend close, and a caller such as ApplyPolicy never
-// waits on it. It is safe to call repeatedly.
+// waits on it. It is safe to call repeatedly: a repeat caller returns only
+// after the first one has dropped the transport, so a revocation never
+// returns while the guest can still send.
 func (c *connection) close(reason string) {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
+		<-c.transportDown
 
 		return
 	}
@@ -125,6 +131,7 @@ func (c *connection) close(reason string) {
 
 	c.cancel()
 	_ = c.sc.Close()
+	close(c.transportDown)
 	if backend != nil {
 		go func() {
 			defer c.teardown.Done()
@@ -274,13 +281,14 @@ func (c *connection) serveGlobalRequests(reqs <-chan *ssh.Request) {
 func (c *connection) keepAliveLoop() {
 	ticker := time.NewTicker(c.srv.keepAlive)
 	defer ticker.Stop()
+	var inflight chan error
 	failures := 0
 	for {
 		select {
 		case <-c.ctx.Done():
 			return
 		case <-ticker.C:
-			if c.probe() {
+			if c.probe(&inflight) {
 				failures = 0
 
 				continue
@@ -295,16 +303,26 @@ func (c *connection) keepAliveLoop() {
 	}
 }
 
-func (c *connection) probe() bool {
-	result := make(chan error, 1)
-	go func() {
-		_, _, err := c.sc.SendRequest(keepAliveRequest, true, nil)
-		result <- err
-	}()
+// probe waits up to the probe timeout for the client to answer the
+// outstanding keepalive request and sends one first when none is pending. A
+// request still unanswered is waited for again instead of being queued behind:
+// a second request would sit on the SSH mux lock unsent, and its timer would
+// count a miss against time it never had on the wire.
+func (c *connection) probe(inflight *chan error) bool {
+	if *inflight == nil {
+		reply := make(chan error, 1)
+		go func() {
+			_, _, err := c.sc.SendRequest(keepAliveRequest, true, nil)
+			reply <- err
+		}()
+		*inflight = reply
+	}
 	timer := time.NewTimer(c.srv.keepProbe)
 	defer timer.Stop()
 	select {
-	case err := <-result:
+	case err := <-*inflight:
+		*inflight = nil
+
 		return err == nil
 	case <-timer.C:
 		return false

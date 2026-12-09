@@ -38,8 +38,6 @@ func (w *Worker) reconcileLoop(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-w.stop:
-			return
 		case <-ticker.C:
 			w.reconcile(ctx)
 		}
@@ -123,7 +121,7 @@ func (w *Worker) reconcileWorkspace(ctx context.Context, ref workspaceRef) {
 }
 
 func (w *Worker) mutateQuiet(ctx context.Context, m Mutation) {
-	if _, _, err := w.Mutate(ctx, m); err != nil {
+	if _, _, err := w.Mutate(ctx, m); err != nil && !errors.Is(err, ErrWorkerStopping) {
 		log.Warnf("gateway reconcile %s failed: %v", m.Kind, err)
 	}
 }

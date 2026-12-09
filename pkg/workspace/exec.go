@@ -509,7 +509,7 @@ type ExecOneShotOptions struct {
 	Command               []string
 	Workdir               string
 	Env                   map[string]string
-	IDLabels              []string // additional id-labels for container lookup; nil uses defaults
+	IDLabels              []string // extra labels that narrow the lookup within the workspace
 	TimeoutSeconds        int
 	TimeoutSecondsDefault int
 	TimeoutSecondsMax     int
@@ -610,6 +610,21 @@ func execOneShotWithRuntime(
 	return runtime.Exec(ctx, req)
 }
 
+// findWorkspaceContainer looks up the running container of workspaceConfig.
+// Caller-supplied labels only narrow the match: the workspace's own identity
+// label is always required, so they cannot select another workspace's
+// container.
+func findWorkspaceContainer(
+	ctx context.Context,
+	runtime ContainerRuntime,
+	workspaceConfig *provider2.Workspace,
+	extraLabels []string,
+) (*devcconfig.ContainerDetails, error) {
+	runnerID := devcontainer.GetRunnerIDFromWorkspace(workspaceConfig)
+	labels := append(devcconfig.GetDockerLabelForID(runnerID), extraLabels...)
+	return runtime.FindRunning(ctx, runnerID, labels)
+}
+
 type resolvedExecTarget struct {
 	runtime ContainerRuntime
 	target  ContainerTarget
@@ -645,9 +660,7 @@ func resolveExecTarget(ctx context.Context, opts ExecOneShotOptions) (resolvedEx
 		return resolvedExecTarget{}, err
 	}
 
-	containerDetails, err := runtime.FindRunning(
-		ctx, devcontainer.GetRunnerIDFromWorkspace(workspaceConfig), opts.IDLabels,
-	)
+	containerDetails, err := findWorkspaceContainer(ctx, runtime, workspaceConfig, opts.IDLabels)
 	if err != nil {
 		unlock()
 		return resolvedExecTarget{}, err

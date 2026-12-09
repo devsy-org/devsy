@@ -463,29 +463,10 @@ export function createGatewayService(deps: GatewayServiceDeps): GatewayService {
     }
   }
 
-  /** The CLI resolves the workspace by ID. UID is the authorization key. */
-  async function verifyWorkspace(ref: GatewayWorkspaceRef): Promise<void> {
-    const raw = await exec<unknown>(
-      [
-        "workspace",
-        "list",
-        "--skip-platform",
-        flag("context", ref.context),
-        flag("result-format", "json"),
-      ],
-      READ_TIMEOUT_MS,
-    )
-    const found = array(raw, "workspaces").find(
-      (item) =>
-        item &&
-        typeof item === "object" &&
-        (item as { id?: unknown }).id === ref.workspaceId,
-    ) as { uid?: unknown } | undefined
-    if (!found)
-      throw invalid("The workspace was not found. Reload and try again.")
-    if (found.uid !== ref.expectedUid)
-      throw invalid("The workspace changed. Reload and try again.")
-  }
+  // The CLI resolves the workspace by ID and refuses a UID mismatch before it
+  // verifies an identity or changes policy, so no separate check can race it.
+  const uidFlag = (ref: GatewayWorkspaceRef) =>
+    flag("expected-uid", ref.expectedUid)
 
   async function keyLine(
     key: unknown,
@@ -571,13 +552,13 @@ export function createGatewayService(deps: GatewayServiceDeps): GatewayService {
         const label = text(r.label, "label", { max: MAX_LABEL, spaces: true })
         const user = optionalText(r.user, "user", { max: MAX_USER })
         const { line, pickToken } = await keyLine(r.key)
-        await verifyWorkspace(ref)
         const granted = await withKeyFile(line, async (path, dir) =>
           parseGrant(
             await exec(
               gw(["grant", ref.workspaceId], ref.context, [
                 flag("name", label),
                 flag("public-key-file", path),
+                uidFlag(ref),
                 ...(user ? [flag("user", user)] : []),
               ]),
               GRANT_TIMEOUT_MS,
@@ -595,12 +576,12 @@ export function createGatewayService(deps: GatewayServiceDeps): GatewayService {
         const ref = workspaceRef(r)
         if (typeof r.enabled !== "boolean")
           throw invalid("enabled is required.")
-        await verifyWorkspace(ref)
         return parseAccess(
           await exec(
             gw(
               [r.enabled ? "enable" : "disable", ref.workspaceId],
               ref.context,
+              [uidFlag(ref)],
             ),
             WRITE_TIMEOUT_MS,
           ),

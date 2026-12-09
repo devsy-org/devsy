@@ -360,12 +360,13 @@ func (c *client) Login(host string, insecure bool) error {
 }
 
 func (c *client) LoginRaw(host, accessKey string, insecure bool) error {
-	if c.config.Host == host && c.config.AccessKey == accessKey {
+	if c.config.Host == host && c.config.AccessKey == accessKey &&
+		c.config.matchesInsecure(insecure) {
 		return nil
 	}
 
 	c.config.Host = host
-	c.config.Insecure = insecure
+	c.config.SetInsecure(insecure)
 	c.config.AccessKey = accessKey
 	return c.Save()
 }
@@ -375,7 +376,8 @@ func (c *client) LoginWithAccessKey(host, accessKey string, insecure bool, force
 	if err != nil {
 		return err
 	}
-	if !force && c.config.Host == host && c.config.AccessKey == accessKey {
+	if !force && c.config.Host == host && c.config.AccessKey == accessKey &&
+		c.config.matchesInsecure(insecure) {
 		return nil
 	}
 
@@ -385,7 +387,7 @@ func (c *client) LoginWithAccessKey(host, accessKey string, insecure bool, force
 	}
 
 	c.config.Host = host
-	c.config.Insecure = insecure
+	c.config.SetInsecure(insecure)
 	c.config.AccessKey = accessKey
 
 	if err := c.verifyConnection(); err != nil {
@@ -484,7 +486,9 @@ func (c *client) restConfig(hostSuffix string) (*rest.Config, error) {
 	}
 
 	// build a rest config
-	config, err := GetRestConfig(c.config.Host+hostSuffix, c.config.AccessKey, c.config.Insecure)
+	config, err := GetRestConfig(
+		c.config.Host+hostSuffix, c.config.AccessKey, c.config.SkipTLSVerify(),
+	)
 	if err != nil {
 		return nil, err
 	}

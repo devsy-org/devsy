@@ -452,14 +452,18 @@ func (cmd *ApplyCmd) stageFeatures(
 
 		envVars := feature.GetFeatureEnvVariables(fs.Config, fs.Options)
 		envPath := filepath.Join(featureDir, "devcontainer-features.env")
-		if err := os.WriteFile(envPath, []byte(strings.Join(envVars, "\n")), 0o600); err != nil {
+		if err := feature.WriteStagedFile(
+			envPath,
+			[]byte(strings.Join(envVars, "\n")),
+			0o600,
+		); err != nil {
 			return fmt.Errorf("write env for feature %s: %w", fs.ConfigID, err)
 		}
 
 		installWrapper := feature.GetFeatureInstallWrapperScript(fs.ConfigID, fs.Config, envVars)
 		wrapperPath := filepath.Join(featureDir, "devcontainer-features-install.sh")
 		// #nosec G306 -- install scripts must be executable
-		if err := os.WriteFile(wrapperPath, []byte(installWrapper), 0o600); err != nil {
+		if err := feature.WriteStagedFile(wrapperPath, []byte(installWrapper), 0o600); err != nil {
 			return fmt.Errorf("write install wrapper for feature %s: %w", fs.ConfigID, err)
 		}
 	}
