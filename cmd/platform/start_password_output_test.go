@@ -1,12 +1,16 @@
 package platform
 
 import (
+	"context"
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/pkg/hash"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -110,4 +114,49 @@ func TestLoginUIDoesNotLogPassword(t *testing.T) {
 		requirePasswordAbsent(t, line.String())
 		assert.NotContains(t, line.String(), "password=")
 	}
+}
+
+func TestRedactDockerArgsMasksPasswordHash(t *testing.T) {
+	passwordHash := hash.String(canaryPassword)
+	cmd := &StartCmd{
+		Password:   canaryPassword,
+		DockerArgs: []string{"--env=ADMIN_PASSWORD_HASH=" + passwordHash, "--rm"},
+	}
+	args := cmd.dockerRunArgs("devsy-test")
+	require.Contains(t, strings.Join(args, " "), passwordHash, "docker must still receive the hash")
+
+	redacted := strings.Join(redactDockerArgs(args), " ")
+	assert.NotContains(t, redacted, passwordHash)
+	assert.Contains(t, redacted, "--env ADMIN_PASSWORD_HASH=[REDACTED]")
+	assert.Contains(t, redacted, "--env=ADMIN_PASSWORD_HASH=[REDACTED]")
+	assert.Contains(t, redacted, "--rm")
+}
+
+func TestRunInDockerDoesNotLogPasswordHash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as a fake docker binary")
+	}
+	// Fake docker so no real daemon is touched; it accepts every subcommand.
+	binDir := t.TempDir()
+	script := filepath.Join(binDir, "docker")
+	stub := []byte("#!/bin/sh\nexit 0\n")
+	require.NoError(t, os.WriteFile(script, stub, 0o700)) //nolint:gosec // executable test stub
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	observed := log.InitTestObserved(t, zapcore.DebugLevel)
+	cmd := &StartCmd{Password: canaryPassword}
+	_, err := cmd.runInDocker(context.Background(), "devsy-test")
+	require.NoError(t, err)
+
+	passwordHash := hash.String(canaryPassword)
+	require.NotZero(t, observed.Len())
+	found := false
+	for _, entry := range observed.All() {
+		assert.NotContains(t, entry.Message, passwordHash)
+		requirePasswordAbsent(t, entry.Message)
+		if strings.Contains(entry.Message, "ADMIN_PASSWORD_HASH=[REDACTED]") {
+			found = true
+		}
+	}
+	assert.True(t, found, "expected the redacted docker command line to be logged")
 }
