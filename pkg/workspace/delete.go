@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
@@ -60,6 +61,8 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Released early on the success path, so it must not unlock twice.
+	unlock = sync.OnceFunc(unlock)
 	defer unlock()
 
 	// Re-scan under the lock: a task may have become visible while lock
@@ -78,6 +81,11 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 		return id, err
 	}
 	revokeGatewayAccess(ctx, client)
+	// Rename takes the presentation lock and then this workspace lock. The sweep
+	// below takes the presentation lock, so holding the workspace lock across it
+	// is an AB-BA deadlock. The record is gone and the sweep only touches
+	// orphan dirs, so the workspace lock is not needed.
+	unlock()
 	return id, cleanupDeletedWorkspaceFiles(ctx, opts)
 }
 
@@ -163,11 +171,26 @@ func cleanupDeletedWorkspaceFiles(ctx context.Context, opts DeleteOptions) error
 		progress.PhaseDeletingWorkspace,
 		"Cleaning local files",
 		func(context.Context) error {
-			SweepOrphanWorkspaceDirs(opts.DevsyConfig.DefaultContext)
-			SweepOrphanContentDirs(opts.DevsyConfig.DefaultContext)
+			sweepOrphansUnderLock(opts.DevsyConfig.DefaultContext)
 			return nil
 		},
 	)
+}
+
+// sweepOrphansUnderLock runs the orphan sweeps while holding the presentation
+// lock that Rename holds across its content and workspace dir moves. Without
+// it a sweep can see the renamed content dir before its workspace dir has
+// moved and delete uncommitted files. The sweep is best-effort, so a lock
+// failure skips it instead of failing a delete that already succeeded.
+func sweepOrphansUnderLock(contextName string) {
+	err := WithPresentationLock(func() error {
+		SweepOrphanWorkspaceDirs(contextName)
+		SweepOrphanContentDirs(contextName)
+		return nil
+	})
+	if err != nil {
+		log.Warnf("skip orphan sweep: %v", err)
+	}
 }
 
 // stopIfRunning stops the workspace before deletion when it is currently

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,6 +43,34 @@ func moveWorkspace(devsyConfig *config.Config, oldName, newName string) error {
 	}
 
 	return nil
+}
+
+// moveWorkspaceContent moves the host-side content dir (contents/<id>) that
+// backs the workspace bind mount. It reports whether a dir was moved. The
+// content dir is keyed by workspace ID, so leaving it under the old ID makes
+// it an orphan that SweepOrphanContentDirs removes on the next delete.
+func moveWorkspaceContent(devsyConfig *config.Config, oldName, newName string) (bool, error) {
+	oldDir, err := provider.GetWorkspaceContentDir(devsyConfig.DefaultContext, oldName)
+	if err != nil {
+		return false, fmt.Errorf("get old content dir: %w", err)
+	}
+
+	if _, err := os.Lstat(oldDir); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, fmt.Errorf("stat old content dir: %w", err)
+	}
+
+	newDir, err := provider.GetWorkspaceContentDir(devsyConfig.DefaultContext, newName)
+	if err != nil {
+		return false, fmt.Errorf("get new content dir: %w", err)
+	}
+
+	if err := os.Rename(oldDir, newDir); err != nil {
+		return false, fmt.Errorf("rename content dir: %w", err)
+	}
+
+	return true, nil
 }
 
 // stopWorkspaceIfRunning acquires a lock on the workspace, checks its status,
@@ -182,10 +211,10 @@ func removeContainerForRename(
 }
 
 // Rename auto-stops the workspace, deletes the stale container, moves its
-// directory, and clears the old SSH entry. The container is rebuilt on the
-// next `up`. Container removal happens before the disk move so a failure
-// aborts cleanly with the workspace still intact under its old name. The
-// presentation lock is held for the whole operation so a concurrent
+// directory and content dir, and clears the old SSH entry. The container is
+// rebuilt on the next `up`. Container removal happens before the disk move so
+// a failure aborts cleanly with the workspace still intact under its old name.
+// The presentation lock is held for the whole operation so a concurrent
 // EditPresentation cannot claim the target name or alias between validation
 // and the final save.
 func Rename(ctx context.Context, opts RenameOptions) error {
@@ -257,6 +286,23 @@ func loadRenameSource(opts RenameOptions) (*provider.Workspace, error) {
 }
 
 func relocateWorkspace(opts RenameOptions, wsConfig *provider.Workspace) error {
+	movedContent, err := moveWorkspaceContent(opts.DevsyConfig, opts.OldName, opts.NewName)
+	if err != nil {
+		return fmt.Errorf("moving workspace content: %w", err)
+	}
+
+	if err := relocateWorkspaceDir(opts, wsConfig); err != nil {
+		if movedContent {
+			_, rollbackErr := moveWorkspaceContent(opts.DevsyConfig, opts.NewName, opts.OldName)
+			err = errors.Join(err, rollbackErr)
+		}
+		return err
+	}
+
+	return nil
+}
+
+func relocateWorkspaceDir(opts RenameOptions, wsConfig *provider.Workspace) error {
 	if err := moveWorkspace(opts.DevsyConfig, opts.OldName, opts.NewName); err != nil {
 		return fmt.Errorf("moving workspace: %w", err)
 	}

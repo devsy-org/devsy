@@ -29,6 +29,9 @@ func setupTestPathManager(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home) // Windows fallback used by os.UserHomeDir.
+	// The Windows path manager reads these for the data and config dirs.
+	t.Setenv("LOCALAPPDATA", home)
+	t.Setenv("APPDATA", home)
 
 	config.ResetPathManager()
 	t.Cleanup(config.ResetPathManager)
