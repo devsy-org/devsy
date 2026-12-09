@@ -24,6 +24,7 @@ const (
 	canaryPassword  = "s4-canary&pw=1" //nolint:gosec // test canary
 	canaryHost      = "platform.example.com"
 	loginBannerMark = "LOGIN"
+	goosWindows     = "windows"
 )
 
 func captureStderr(t *testing.T, fn func()) string {
@@ -102,16 +103,14 @@ func TestDockerBannerRecoveryHintTargetsDocker(t *testing.T) {
 // The recovery command stops and removes the old container and starts a new one that carries
 // the new password hash, without logging the hash or the password.
 func TestDockerUpgradeRecreatesContainerWithNewPassword(t *testing.T) {
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == goosWindows {
 		t.Skip("uses a shell script as a fake docker binary")
 	}
 	binDir := t.TempDir()
 	calls := filepath.Join(binDir, "calls.txt")
 	stub := []byte("#!/bin/sh\necho \"$@\" >> \"" + calls + "\"\nexit 0\n")
-	require.NoError(
-		t,
-		os.WriteFile(filepath.Join(binDir, "docker"), stub, 0o700),
-	) //nolint:gosec // test stub
+	dockerBin := filepath.Join(binDir, "docker")
+	require.NoError(t, os.WriteFile(dockerBin, stub, 0o700)) //nolint:gosec // test stub
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	observed := log.InitTestObserved(t, zapcore.DebugLevel)
 
@@ -184,7 +183,7 @@ func TestRedactDockerArgsMasksPasswordHash(t *testing.T) {
 }
 
 func TestRunInDockerDoesNotLogPasswordHash(t *testing.T) {
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == goosWindows {
 		t.Skip("uses a shell script as a fake docker binary")
 	}
 	// Fake docker so no real daemon is touched; it accepts every subcommand.
