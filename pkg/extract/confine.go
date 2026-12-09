@@ -77,16 +77,37 @@ func (c *confiner) checkEntryPaths(
 	case tar.TypeSymlink:
 		_, err = c.resolve(parent, header.Linkname)
 	case tar.TypeLink:
-		var linkTarget string
-		linkTarget, err = filepath.Abs(resolveLinkTarget(header, target, options))
-		if err == nil {
-			_, err = c.resolve("", linkTarget)
-		}
+		err = c.checkHardLinkSource(resolveLinkTarget(header, target, options))
 	default:
 		// os.OpenFile and os.MkdirAll follow a symlink at the leaf.
 		_, err = c.resolve("", out)
 	}
 	return err
+}
+
+// checkHardLinkSource confines the source of a hard link and rejects a symlink
+// source: on Linux os.Link links the symlink itself, so a relative target that
+// was inside the destination at its old location can resolve outside it at the
+// new one. Rejecting is simpler than re-resolving the target at the new path.
+func (c *confiner) checkHardLinkSource(source string) error {
+	source, err := filepath.Abs(source)
+	if err != nil {
+		return err
+	}
+	if _, err = c.resolve("", source); err != nil {
+		return err
+	}
+	info, err := os.Lstat(source)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("hard link source %s is a symlink", source)
+	}
+	return nil
 }
 
 // checkDirEntry validates a directory entry. Archives commonly open with an

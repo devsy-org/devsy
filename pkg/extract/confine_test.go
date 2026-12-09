@@ -148,6 +148,25 @@ func TestExtract_HardLinkThroughExistingSymlinkDirIsRejected(t *testing.T) {
 	}
 }
 
+func TestExtract_HardLinkToSymlinkIsRejected(t *testing.T) {
+	requireSymlinks(t)
+	dest, _ := extractLayout(t)
+
+	// inner/alias resolves inside dest, but on Linux os.Link links the symlink
+	// itself, and its relative target resolves above dest at the root.
+	extractExpectingRejection(t, []tarEntry{
+		{name: "existing", directory: true},
+		{name: "existing/workspace.json", body: payloadBody},
+		{name: "inner", directory: true},
+		{name: "inner/alias", linkTarget: "../existing/workspace.json", symlink: true},
+		{name: "workspace.json", linkTarget: "inner/alias"},
+	}, dest)
+
+	if _, err := os.Lstat(filepath.Join(dest, "workspace.json")); err == nil {
+		t.Error("hard link to a symlink was created")
+	}
+}
+
 func TestExtract_ParentReferenceEntriesAreRejected(t *testing.T) {
 	for _, name := range []string{
 		"../planted.txt",
