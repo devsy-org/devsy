@@ -349,6 +349,27 @@ func (s *WorkerSuite) TestReconcileRevokesDeletedWorkspaceAndKeepsRename() {
 	s.Require().Error(err)
 }
 
+func (s *WorkerSuite) TestReconcileDropsAccessRecordOfDeletedWorkspaceWithRevokedGrants() {
+	e := newWorkerEnv(s.T())
+	e.run()
+	e.must(Mutation{Kind: MutRevokeGrant, GrantID: e.grant.ID})
+	p, err := e.store.Load()
+	s.Require().NoError(err)
+	_, ok := p.FindWorkspace(testContext, testUID1)
+	s.Require().True(ok, "the access record outlives its revoked grants")
+
+	e.res.remove(testContext, testUID1)
+	eventually(s.T(), "access record dropped after deletion", func() bool {
+		p, err := e.store.Load()
+		if err != nil {
+			return false
+		}
+		_, ok := p.FindWorkspace(testContext, testUID1)
+
+		return !ok
+	})
+}
+
 func mustConnections(t testing.TB, e *workerEnv) []ConnInfo {
 	t.Helper()
 	conns, err := e.ctl.Connections(context.Background())
