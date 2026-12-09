@@ -17,7 +17,7 @@ const hookTimeout = 10 * time.Second
 // deleting a workspace or completing a command on a host that does not use the
 // gateway leaves no trace.
 func OpenIfConfigured() (*Store, error) {
-	dir, err := config.DefaultPathManager().GatewayDir()
+	dir, err := config.GatewayDir(config.DefaultPathManager())
 	if err != nil {
 		return nil, err
 	}

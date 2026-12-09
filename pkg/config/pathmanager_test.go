@@ -125,7 +125,7 @@ func TestGatewayDirIsUnderDataDirNotRuntimeDir(t *testing.T) {
 	home := t.TempDir()
 	pm := NewReadOnlyPathManagerForHome(home)
 
-	got, err := pm.GatewayDir()
+	got, err := GatewayDir(pm)
 	require.NoError(t, err)
 	require.Equal(t, filepath.Join(home, "gateway"), got)
 

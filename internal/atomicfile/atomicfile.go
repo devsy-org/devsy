@@ -6,14 +6,26 @@ import (
 	"path/filepath"
 )
 
+// PostCommitError reports a failure after the rename already replaced the
+// target. The new content is on disk but its durability is not confirmed, so
+// a caller that cares about the committed state can tell it from a write that
+// changed nothing.
+type PostCommitError struct{ Err error }
+
+func (e *PostCommitError) Error() string { return e.Err.Error() }
+
+func (e *PostCommitError) Unwrap() error { return e.Err }
+
 // Write writes data to path atomically via a same-directory temporary file and
-// rename, then fsyncs the parent directory on POSIX systems.
+// rename, then fsyncs the parent directory on POSIX systems. A failure of that
+// final sync is returned as a *PostCommitError, because the rename has
+// already replaced path by then; every other error leaves path unchanged.
 func Write(path string, data []byte, perm os.FileMode) error {
 	if err := writeAndRename(path, data, perm); err != nil {
 		return err
 	}
 	if err := SyncDir(filepath.Dir(path)); err != nil {
-		return fmt.Errorf("sync parent dir: %w", err)
+		return &PostCommitError{Err: fmt.Errorf("sync parent dir: %w", err)}
 	}
 	return nil
 }

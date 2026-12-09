@@ -5,11 +5,19 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/devsy-org/devsy/e2e/framework"
+	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
+	"github.com/gofrs/flock"
+	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 )
+
+// gwConnectingSettle is how long a revoked pending connection is watched after
+// the workspace lock is released.
+const gwConnectingSettle = 5 * time.Second
 
 // startOwnerSession runs the owner's ordinary `devsy workspace ssh` and keeps
 // it open. It is the local connection that revocation must not disturb.
@@ -78,11 +86,34 @@ func (h *gwHarness) revokeOneGrant(ctx context.Context) {
 	gomega.Expect(h.grantState(ctx, gA.ID)).To(gomega.Equal("revoked"))
 }
 
+// holdWorkspaceLock takes the workspace operation lock that the gateway
+// backend needs before it starts a workspace. It returns the release, which
+// also runs at the end of the spec. The harness shares this process's Devsy
+// home, so the lock path resolves to the one the worker waits on.
+func holdWorkspaceLock(contextName string, ws *gwWorkspace) func() {
+	ginkgo.GinkgoHelper()
+	path, err := clientimplementation.WorkspaceLockPath(contextName, ws.id)
+	framework.ExpectNoError(err)
+	fl := flock.New(path)
+	locked, err := fl.TryLock()
+	framework.ExpectNoError(err)
+	gomega.Expect(locked).To(gomega.BeTrue(), "the workspace lock must be free to take")
+	release := sync.OnceFunc(func() { _ = fl.Unlock() })
+	ginkgo.DeferCleanup(release)
+
+	return release
+}
+
+// revokeWhileStarting holds the workspace lock, so the backend cannot become
+// ready: the connection stays in the connecting phase until the revoke lands.
+// After the lock is released, a revoked connection must not start the
+// workspace or open any channel.
 func (h *gwHarness) revokeWhileStarting(ctx context.Context) {
 	key := newGwKey()
 	g := h.grant(ctx, h.wsL, key, "pending")
 	framework.ExpectNoError(h.f.DevsyStop(ctx, h.wsL.id))
 	gomega.Expect(h.wsL.state(ctx)).To(gomega.Equal("exited"))
+	release := holdWorkspaceLock(g.Context, h.wsL)
 
 	client := h.client(key).spawn(ctx, g.ID, nil)
 	gomega.Eventually(func() ([]string, error) {
@@ -95,14 +126,18 @@ func (h *gwHarness) revokeWhileStarting(ctx context.Context) {
 		return phases, err
 	}).WithTimeout(gwShortWait).WithPolling(100*time.Millisecond).
 		Should(gomega.ContainElement("connecting"),
-			"the connection is registered while the workspace starts")
+			"the connection is registered while the workspace lock is held")
 	h.revoke(ctx, g.ID)
 
 	gomega.Eventually(client.exited).WithTimeout(gwShortWait).WithPolling(gwPollEvery).
 		Should(gomega.BeTrue())
 	gomega.Expect(client.exitCode()).NotTo(gomega.BeZero())
-	gomega.Expect(client.out.String()).To(gomega.BeEmpty(), "no channel ever opened")
 	h.expectSessions(ctx, g.ID, 0)
+	release()
+	gomega.Consistently(func() string { return h.wsL.state(ctx) }).
+		WithTimeout(gwConnectingSettle).WithPolling(gwPollEvery).
+		Should(gomega.Equal("exited"), "the revoked connection never started the workspace")
+	gomega.Expect(client.out.String()).To(gomega.BeEmpty(), "no channel ever opened")
 	again := h.client(key).run(ctx, g.ID, "true")
 	gomega.Expect(again.err).To(gomega.HaveOccurred())
 }

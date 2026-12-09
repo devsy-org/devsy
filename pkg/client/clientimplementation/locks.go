@@ -93,13 +93,28 @@ func (l *clientLocks) ensureOpen() error {
 			return
 		}
 
-		l.workspace = flock.New(filepath.Join(dir, workspaceID+".workspace.lock"))
+		l.workspace = flock.New(workspaceLockFile(dir, workspaceID))
 		if machineID != "" {
 			l.machine = flock.New(filepath.Join(dir, machineID+".machine.lock"))
 		}
 	})
 
 	return l.initErr
+}
+
+func workspaceLockFile(locksDir, workspaceID string) string {
+	return filepath.Join(locksDir, workspaceID+".workspace.lock")
+}
+
+// WorkspaceLockPath is the file whose flock serializes operations on one
+// workspace. Tests hold it to keep a client operation waiting.
+func WorkspaceLockPath(contextName, workspaceID string) (string, error) {
+	dir, err := provider.GetLocksDir(contextName)
+	if err != nil {
+		return "", fmt.Errorf("get workspaces dir: %w", err)
+	}
+
+	return workspaceLockFile(dir, workspaceID), nil
 }
 
 // lockWorkspace blocks until the workspace lock is held. ensureOpen must have succeeded.

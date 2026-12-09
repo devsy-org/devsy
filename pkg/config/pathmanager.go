@@ -68,10 +68,6 @@ type PathManager interface {
 	PlatformInstanceDir(context, platformInstanceHost string) (string, error)
 	LocksDir(context string) (string, error)
 
-	// GatewayDir is the owner-only directory holding the remote access
-	// gateway policy, host key, worker state and control socket.
-	GatewayDir() (string, error)
-
 	// Cache sub-paths.
 	AgentCacheDir() (string, error)
 	ProviderDownloadCacheDir() (string, error)
@@ -199,12 +195,6 @@ func (b *basePathManager) PlatformInstanceDir(
 
 func (b *basePathManager) LocksDir(context string) (string, error) {
 	return b.inContext(context, "locks")
-}
-
-// GatewayDir lives under the data directory, never the shared runtime
-// directory, so a second local user cannot reach it through a temp path.
-func (b *basePathManager) GatewayDir() (string, error) {
-	return joinUnder(b.pm.DataDir, "gateway")
 }
 
 // --- Cache sub-paths ---
@@ -364,4 +354,13 @@ func ResetPathManager() {
 
 	defaultPM = nil
 	defaultPMOnce = sync.Once{}
+}
+
+// GatewayDir is the owner-only directory holding the remote access gateway
+// policy, host key, worker state and control socket. It lives under the data
+// directory, never the shared runtime directory, so a second local user cannot
+// reach it through a temp path. It is a helper over PathManager, not a method,
+// so out-of-tree PathManager implementations keep compiling.
+func GatewayDir(pm PathManager) (string, error) {
+	return joinUnder(pm.DataDir, "gateway")
 }

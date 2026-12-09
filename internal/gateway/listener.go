@@ -59,11 +59,13 @@ func (s *listenerSlot) Close() {
 }
 
 // Replace moves the listener to newAddr and runs commit once the new socket
-// is bound. commit persists the new endpoint; if it fails the old endpoint is
-// restored. When the two endpoints overlap on one port the old socket must be
-// closed before the new one can bind, so that path closes first and tries to
-// roll back on failure. If rollback also fails the slot is left closed and
-// both errors are returned.
+// is bound. commit persists the new endpoint and must return an error only
+// when nothing was committed: if it fails the old endpoint is restored, so an
+// error after the new endpoint reached disk would leave the two out of step.
+// When the two endpoints overlap on one port the old socket must be closed
+// before the new one can bind, so that path closes first and tries to roll back
+// on failure. If rollback also fails the slot is left closed and both errors
+// are returned.
 func (s *listenerSlot) Replace(newAddr string, commit func() error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

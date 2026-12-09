@@ -296,7 +296,7 @@ func TestContextDeletionRecoveryRefusesChangedDataDirectory(t *testing.T) {
 
 func TestContextDeletionResumeRevokesGatewayGrants(t *testing.T) {
 	cfg, _, _ := deletionRecoveryFixture(t)
-	dir, err := config.DefaultPathManager().GatewayDir()
+	dir, err := config.GatewayDir(config.DefaultPathManager())
 	require.NoError(t, err)
 	store, err := gateway.Open(dir)
 	require.NoError(t, err)
