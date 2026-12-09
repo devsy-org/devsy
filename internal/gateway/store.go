@@ -53,7 +53,7 @@ func Open(dir string) (*Store, error) {
 
 // OpenDefault opens the gateway directory of the selected Devsy home.
 func OpenDefault() (*Store, error) {
-	dir, err := config.GatewayDir(config.DefaultPathManager())
+	dir, err := config.DefaultPathManager().GatewayDir()
 	if err != nil {
 		return nil, fmt.Errorf("resolve gateway directory: %w", err)
 	}
