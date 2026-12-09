@@ -53,9 +53,11 @@ type Server struct {
 	handshakes slots
 	conns      slots
 
-	mu        sync.Mutex
-	live      map[string]*connection
-	listeners map[net.Listener]struct{}
+	mu   sync.Mutex
+	live map[string]*connection
+	// grantConns counts live connections per grant ID, guarded by mu.
+	grantConns map[string]int
+	listeners  map[net.Listener]struct{}
 	// pending holds accepted sockets that have not finished the handshake.
 	pending map[net.Conn]struct{}
 	closed  bool
@@ -77,6 +79,7 @@ func NewServer(opts ServerOptions) (*Server, error) {
 		handshakes:   newSlots(limits.MaxHandshakes),
 		conns:        newSlots(limits.MaxConnections),
 		live:         map[string]*connection{},
+		grantConns:   map[string]int{},
 		listeners:    map[net.Listener]struct{}{},
 		pending:      map[net.Conn]struct{}{},
 	}
@@ -330,12 +333,39 @@ func (s *Server) serveConn(hs accepted) {
 		return
 	}
 	defer s.conns.release()
+	if !s.acquireGrant(d.Grant.ID) {
+		log.Debugf("gateway refused %s: too many connections for grant %s",
+			sc.RemoteAddr(), d.Grant.ID)
+
+		return
+	}
+	defer s.releaseGrant(d.Grant.ID)
 	c := newConnection(s, sc, d)
 	if !s.register(c) {
 		return
 	}
 	defer s.unregister(c)
 	c.run(hs.chans, hs.reqs)
+}
+
+// acquireGrant takes one of the grant's connection slots without blocking.
+func (s *Server) acquireGrant(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.grantConns[id] >= s.limits.MaxConnectionsPerGrant {
+		return false
+	}
+	s.grantConns[id]++
+
+	return true
+}
+
+func (s *Server) releaseGrant(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.grantConns[id]--; s.grantConns[id] <= 0 {
+		delete(s.grantConns, id)
+	}
 }
 
 // pin repeats the authorization with the authenticated key against the

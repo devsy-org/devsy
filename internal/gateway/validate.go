@@ -8,12 +8,13 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/devsy-org/devsy/pkg/config"
 )
 
 var (
 	accountPattern  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
 	hostLabelRegexp = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
-	contextPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$`)
 )
 
 // ParseListenAddress validates an explicit IP:port bind address. A port scan
@@ -102,9 +103,12 @@ func validateLabel(label string) error {
 	return nil
 }
 
+// validateContextName accepts every context name the rest of the repo accepts
+// as one safe path component, including legacy names (non-ASCII, spaces), so a
+// user in such a context can still be granted access.
 func validateContextName(name string) error {
-	if !contextPattern.MatchString(name) {
-		return fmt.Errorf("invalid context name %q", name)
+	if err := config.ValidateContextPathName(name); err != nil {
+		return fmt.Errorf("invalid context name %q: %w", name, err)
 	}
 
 	return nil

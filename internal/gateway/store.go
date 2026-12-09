@@ -13,6 +13,7 @@ import (
 
 	"github.com/devsy-org/devsy/internal/atomicfile"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/gofrs/flock"
 )
 
@@ -28,6 +29,9 @@ const (
 	lockTimeout      = 10 * time.Second
 	fileMode         = 0o600
 )
+
+// atomicWrite is replaced in tests to inject a failure after the rename.
+var atomicWrite = atomicfile.Write
 
 // ErrNoPolicy is returned by Load when nothing has been configured yet.
 var ErrNoPolicy = errors.New("gateway is not configured")
@@ -117,7 +121,10 @@ func decodePolicy(data []byte) (*Policy, error) {
 
 // Update applies fn to the current policy under the cross-process lock and
 // writes the result atomically. fn returns false when nothing changed, which
-// skips the write. On any error the stored policy stays as it was.
+// skips the write. The result is either committed or not. A nil error means
+// the returned policy is the one in the file, even when a step after the
+// rename failed (that is logged). A non-nil error means the stored policy is
+// unchanged.
 func (s *Store) Update(ctx context.Context, fn func(*Policy) (bool, error)) (*Policy, error) {
 	unlock, err := s.Lock(ctx)
 	if err != nil {
@@ -175,19 +182,40 @@ func (s *Store) write(p *Policy) error {
 		return fmt.Errorf("gateway policy would exceed %d bytes", MaxPolicyBytes)
 	}
 
-	return s.writePrivate(policyFileName, data)
+	return s.commitPolicy(data)
 }
 
+// commitPolicy writes the policy file. Once the rename replaced it the policy
+// is committed: a later directory sync or permission step that fails is logged
+// and not returned, so the caller never rolls back state the file already
+// holds. Load checks the file's permissions again on the next read.
+func (s *Store) commitPolicy(data []byte) error {
+	err := s.writePrivate(policyFileName, data)
+	if pc, ok := errors.AsType[*atomicfile.PostCommitError](err); ok {
+		log.Warnf("gateway policy was written but a follow-up step failed: %v", pc)
+
+		return nil
+	}
+
+	return err
+}
+
+// writePrivate replaces name atomically and then checks it is private. A
+// failure after the rename is a *atomicfile.PostCommitError: the new content
+// is already on disk.
 func (s *Store) writePrivate(name string, data []byte) error {
 	path := s.path(name)
 	if err := rejectSymlink(path); err != nil {
 		return err
 	}
-	if err := atomicfile.Write(path, data, fileMode); err != nil {
+	if err := atomicWrite(path, data, fileMode); err != nil {
 		return fmt.Errorf("write %s: %w", name, err)
 	}
+	if err := secureFile(path); err != nil {
+		return &atomicfile.PostCommitError{Err: fmt.Errorf("secure %s: %w", name, err)}
+	}
 
-	return secureFile(path)
+	return nil
 }
 
 // readPrivateFile reads a regular file inside the private directory. It
