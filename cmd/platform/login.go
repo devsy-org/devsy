@@ -507,9 +507,11 @@ func login(
 
 	insecure := req.Insecure || devsyhttp.InsecureTLSEnabled()
 	if accessKey == "" {
-		// Only the key is reused. Older versions stored insecure=true on every
-		// login, so the stored value is not an opt-in to skip verification.
+		// Reuse the key and the explicit opt-in marker only. Older versions
+		// stored insecure=true on every login, so that value alone is not an
+		// opt-in to skip verification.
 		accessKey = loader.Config().AccessKey
+		insecure = insecure || loader.Config().SkipTLSVerify()
 	}
 
 	// log in

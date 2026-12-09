@@ -133,3 +133,34 @@ func (s *loginSuite) TestInsecureLoginStoresOptInMarker() {
 	s.Equal(true, fields["insecure"])
 	s.Equal(true, fields["tlsInsecureOptIn"])
 }
+
+// Reusing a saved key must also reuse the user's explicit opt-in, or a login
+// against a self-signed host they already accepted is rejected.
+func (s *loginSuite) TestLoginReusesStoredInsecureOptIn() {
+	s.T().Setenv(config.EnvInsecureTLS, "")
+	var hits atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	s.T().Cleanup(server.Close)
+	devsyConfig := &config.Config{DefaultContext: config.DefaultContext}
+	configPath, err := platform.DevsyConfigPath(
+		devsyConfig.DefaultContext,
+		testPlatformProviderName,
+	)
+	s.Require().NoError(err)
+	saved := `{"host":"` + server.URL +
+		`","accesskey":"stored-key","insecure":true,"tlsInsecureOptIn":true}`
+	s.Require().NoError(os.MkdirAll(filepath.Dir(configPath), 0o750))
+	s.Require().NoError(os.WriteFile(configPath, []byte(saved), 0o600))
+
+	err = login(context.Background(), devsyConfig, loginRequest{
+		URL:          server.URL,
+		ProviderName: testPlatformProviderName,
+	})
+
+	s.Require().Error(err)
+	s.NotContains(err.Error(), "unsafe login endpoint")
+	s.Positive(hits.Load())
+}
