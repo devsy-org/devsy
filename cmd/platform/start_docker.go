@@ -331,8 +331,8 @@ func redactDockerArgs(args []string) []string {
 	redacted := make([]string, len(args))
 	for i, arg := range args {
 		redacted[i] = arg
-		if idx := strings.Index(arg, adminPasswordHashEnv+"="); idx >= 0 {
-			redacted[i] = arg[:idx] + adminPasswordHashEnv + "=" + redactedValue
+		if before, _, found := strings.Cut(arg, adminPasswordHashEnv+"="); found {
+			redacted[i] = before + adminPasswordHashEnv + "=" + redactedValue
 		}
 	}
 
