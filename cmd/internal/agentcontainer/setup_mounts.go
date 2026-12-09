@@ -4,7 +4,6 @@ package agentcontainer
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,6 +17,7 @@ import (
 	config2 "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/extract"
+	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/ts"
@@ -131,12 +131,11 @@ func streamMountFromPlatform(
 		return err
 	}
 
+	// Verified unless the user opted out with DEVSY_INSECURE_TLS: the request
+	// carries the platform access key.
 	httpClient := &http.Client{
 		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{
-				//nolint:gosec // pre-existing, relocated by funlen extraction; out of scope for this PR
-				InsecureSkipVerify: true,
-			},
+			TLSClientConfig: devsyhttp.TLSConfig(devsyhttp.InsecureTLSEnabled()),
 		},
 	}
 	resp, err := httpClient.Do(req)

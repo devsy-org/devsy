@@ -51,7 +51,7 @@ func (cmd *CheckUpdateCmd) Run(
 	devsyConfig *config.Config,
 	provider *provider.ProviderConfig,
 ) error {
-	remoteVersion, err := platform.GetDevsyVersion(fmt.Sprintf("https://%s", cmd.Host))
+	remoteVersion, err := platform.GetDevsyVersion(fmt.Sprintf("https://%s", cmd.Host), false)
 	if err != nil {
 		return err
 	}

@@ -9,6 +9,7 @@ import (
 	managementv1 "github.com/devsy-org/api/pkg/apis/management/v1"
 	storagev1 "github.com/devsy-org/api/pkg/apis/storage/v1"
 	"github.com/devsy-org/api/pkg/devsy"
+	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/platform/client"
 	"github.com/devsy-org/devsy/pkg/platform/kube"
 	"github.com/devsy-org/devsy/pkg/platform/project"
@@ -39,11 +40,11 @@ func NewInstanceKubeConfig(
 	}
 
 	k8sOpts := platformOptions.Kubernetes
-	baseClient := client.NewClientFromConfig(&client.Config{
-		AccessKey: platformOptions.UserAccessKey,
-		Host:      "https://" + platformOptions.PlatformHost,
-		Insecure:  true,
-	})
+	clientConfig := client.NewConfig()
+	clientConfig.AccessKey = platformOptions.UserAccessKey
+	clientConfig.Host = "https://" + platformOptions.PlatformHost
+	clientConfig.SetInsecure(devsyhttp.InsecureTLSEnabled())
+	baseClient := client.NewClientFromConfig(clientConfig)
 	if err := baseClient.RefreshSelf(ctx); err != nil {
 		return nil, fmt.Errorf("refresh self: %w", err)
 	}

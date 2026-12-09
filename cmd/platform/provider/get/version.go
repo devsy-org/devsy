@@ -76,7 +76,7 @@ func (cmd *VersionCmd) Run(
 	providerVersion := providerConfig.Version
 
 	// get platform version
-	platformVersion, err := platform.GetPlatformVersion(baseClient.Config().Host)
+	platformVersion, err := platform.GetPlatformVersion(baseClient.Config().Host, false)
 	if err != nil {
 		return err
 	}

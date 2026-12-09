@@ -29,7 +29,8 @@ const (
 	EnvDebug = "DEVSY_DEBUG"
 
 	// EnvInsecureTLS, when truthy, disables TLS certificate verification for the
-	// shared HTTP client. Enabled by default.
+	// shared HTTP client and for connections to Devsy Platform that carry
+	// credentials. Verification is on by default.
 	EnvInsecureTLS = "DEVSY_INSECURE_TLS"
 
 	// EnvInsecureDockerInternal, when truthy, opts into treating a snapshot
