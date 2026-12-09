@@ -719,6 +719,25 @@ func (s *WorkerSuite) TestShutdownWaitsForReconcileBeforeReleasingWorkerLock() {
 	s.False(alive)
 }
 
+// A worker whose context ended while a lookup is slow is already leaving, so
+// it must refuse changes at once instead of letting a Start trust it.
+func (s *WorkerSuite) TestWorkerRefusesMutationsWhileShutdownWaitsForALookup() {
+	e := newWorkerEnv(s.T())
+	release := e.res.blockLookups()
+	s.T().Cleanup(release)
+	e.run()
+	s.T().Cleanup(release)
+	eventually(s.T(), "lookup in flight", func() bool { return e.res.lookupCount() > 0 })
+
+	e.cancel()
+
+	s.Eventually(func() bool {
+		_, _, err := e.worker.Mutate(context.Background(), setEnabled(true))
+
+		return errors.Is(err, ErrWorkerStopping)
+	}, 3*time.Second, 10*time.Millisecond, "the leaving worker must refuse mutations")
+}
+
 // teardownWorker stops a launched helper even when an assertion fails, and
 // waits for it before the directories it uses are removed. Register it after
 // the fixtures it depends on: cleanups run last in, first out.

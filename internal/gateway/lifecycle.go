@@ -350,7 +350,44 @@ func (c *Controller) Stop(ctx context.Context, timeout time.Duration) error {
 	if err != nil {
 		return err
 	}
+	launchID := c.savedLaunchID()
 	if c.waitStopped(ctx, timeout) {
+		return nil
+	}
+	if c.afterStopWait != nil {
+		c.afterStopWait()
+	}
+
+	return c.forceStopWaited(ctx, timeout, launchID)
+}
+
+// savedLaunchID is the launch ID of the worker the saved state names.
+func (c *Controller) savedLaunchID() string {
+	if st, _ := c.Store.LoadWorker(); st != nil {
+		return st.LaunchID
+	}
+
+	return ""
+}
+
+// forceStopWaited terminates the worker Stop waited on. It holds the start
+// lock, so no Start launches a replacement between the checks and the
+// signal, and it leaves the worker alone when a Start re-enabled the gateway
+// or the saved launch is not the one Stop waited on.
+func (c *Controller) forceStopWaited(
+	ctx context.Context,
+	timeout time.Duration,
+	launchID string,
+) error {
+	unlock, err := c.lockStart(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if c.enabled() {
+		return nil
+	}
+	if st, _ := c.Store.LoadWorker(); st != nil && st.LaunchID != launchID {
 		return nil
 	}
 

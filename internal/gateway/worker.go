@@ -232,13 +232,16 @@ func (w *Worker) commitStop() bool {
 // shutdown closes the listener, every connection and the control socket,
 // then publishes the stopped state. It tolerates a partly started worker.
 func (w *Worker) shutdown(final WorkerStatus) {
+	// Refuse mutations first. The reconcile wait below can be long, and a
+	// worker that is already leaving must not accept a Start's change or
+	// look like a worker that will keep serving.
+	w.mu.Lock()
+	w.closing = true
+	w.mu.Unlock()
 	// A reconcile pass may still be inside a lookup. It must return before
 	// the worker lock is released, or a late result could write the policy
 	// after another worker took ownership.
 	w.stopReconcile()
-	w.mu.Lock()
-	w.closing = true
-	w.mu.Unlock()
 	if w.slot != nil {
 		w.slot.Close()
 	}

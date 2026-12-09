@@ -14,6 +14,10 @@ import (
 // when there is one and the policy file only when there provably is none.
 type Controller struct {
 	Store *Store
+
+	// afterStopWait runs in Stop between its wait and its forced stop. Tests
+	// use it to place a Start exactly there.
+	afterStopWait func()
 }
 
 // Outcome is the result of one mutation.
