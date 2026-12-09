@@ -292,7 +292,11 @@ func (s *PolicySuite) TestCleanupUIDsListsLiveGrantsAndAccessRecordsInTheContext
 	}
 	s.Equal(1, p.RevokeWorkspace(testContext, "d"))
 
-	s.Equal([]string{"a", "b"}, p.CleanupUIDs(testContext), "names do not filter, revoked are skipped")
+	s.Equal(
+		[]string{"a", "b"},
+		p.CleanupUIDs(testContext),
+		"names do not filter, revoked are skipped",
+	)
 	s.Equal([]string{"c"}, p.CleanupUIDs(testOtherCtx))
 	s.Empty(p.CleanupUIDs("ctx-none"))
 

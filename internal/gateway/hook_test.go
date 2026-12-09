@@ -104,7 +104,10 @@ func TestRevokeGoneForContextRevokesOnlyUIDsThatAreGone(t *testing.T) {
 	require.Equal(t, map[string]bool{testUID1: false, testUID2: true, testUIDUnknown: true}, live)
 }
 
-func TestRevokeGoneForContextDropsAccessRecordsOfRevokedGrants(t *testing.T) {
+// revokedGrantsWithAccessRecords returns a controller whose grants are all
+// revoked while each enabled access record stays behind.
+func revokedGrantsWithAccessRecords(t *testing.T) *Controller {
+	t.Helper()
 	home, err := os.MkdirTemp("", "gh")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
@@ -123,7 +126,6 @@ func TestRevokeGoneForContextDropsAccessRecordsOfRevokedGrants(t *testing.T) {
 		})
 		require.NoError(t, err)
 	}
-	// Every grant is revoked, but each enabled access record stays behind.
 	p, err := store.Load()
 	require.NoError(t, err)
 	for _, g := range p.Grants {
@@ -136,11 +138,17 @@ func TestRevokeGoneForContextDropsAccessRecordsOfRevokedGrants(t *testing.T) {
 		require.True(t, g.Revoked)
 	}
 	require.Len(t, p.Workspaces, 2)
+	return ctl
+}
+
+func TestRevokeGoneForContextDropsAccessRecordsOfRevokedGrants(t *testing.T) {
+	ctl := revokedGrantsWithAccessRecords(t)
+	store := ctl.Store
 
 	resolver := uidResolver{testUID1: ErrWorkspaceGone, testUID2: nil}
 	require.NoError(t, RevokeGoneForContext(context.Background(), resolver, testContext))
 
-	p, err = store.Load()
+	p, err := store.Load()
 	require.NoError(t, err)
 	_, found := p.FindWorkspace(testContext, testUID1)
 	require.False(t, found, "the access record of a gone workspace is dropped")
