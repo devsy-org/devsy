@@ -232,6 +232,10 @@ type AgentWorkspaceInfo struct {
 	// Options holds the filled provider options for this workspace
 	Options map[string]config.OptionValue `json:"options,omitempty"`
 
+	// ExecIDLabels are the custom identity labels the container was started
+	// with. CLIOptions is never persisted, so exec reads them from here.
+	ExecIDLabels []string `json:"execIdLabels,omitempty"`
+
 	// ContentFolder holds the folder where the content is stored
 	ContentFolder string `json:"contentFolder,omitempty"`
 

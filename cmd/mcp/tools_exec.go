@@ -19,15 +19,13 @@ func durationToSeconds(d time.Duration) int {
 	return int(math.Ceil(d.Seconds()))
 }
 
-// execInput is the workspace_exec payload. IDLabels only narrow the match
-// inside the named workspace; the runner ID label is always required, so
-// custom --id-label workspaces are unreachable.
+// execInput is the workspace_exec payload.
 type execInput struct {
 	Name           string            `json:"name"                      jsonschema:"required"`
 	Command        []string          `json:"command"                   jsonschema:"required"`
 	Workdir        string            `json:"workdir,omitempty"`
 	Env            map[string]string `json:"env,omitempty"`
-	IDLabels       []string          `json:"id_labels,omitempty"       jsonschema:"Extra container labels (key=value) that only narrow the match within the named workspace; they never select a different workspace. Workspaces created with a custom --id-label are not reachable through MCP exec."` //nolint:lll // schema description must stay one struct tag
+	IDLabels       []string          `json:"id_labels,omitempty"       jsonschema:"Extra container labels (key=value) that only narrow the match within the named workspace. Local Docker workspaces started with a custom --id-label use their saved identity."` //nolint:lll // schema description must stay one struct tag
 	TimeoutSeconds int               `json:"timeout_seconds,omitempty"`
 }
 

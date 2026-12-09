@@ -293,7 +293,8 @@ type ContainerTarget struct {
 // DockerRuntime is the production ContainerRuntime, shelling out to a
 // docker-compatible binary.
 type DockerRuntime struct {
-	helper *docker.DockerHelper
+	helper             *docker.DockerHelper
+	localAgentDataPath *string
 }
 
 // NewDockerRuntime builds a DockerRuntime using ResolveDockerCommand to pick
@@ -325,6 +326,13 @@ func findRunningContainer(
 	if err != nil {
 		return nil, fmt.Errorf("find container: %w", err)
 	}
+	return checkRunningContainer(workspaceID, container)
+}
+
+func checkRunningContainer(
+	workspaceID string,
+	container *devcconfig.ContainerDetails,
+) (*devcconfig.ContainerDetails, error) {
 	if container == nil {
 		return nil, fmt.Errorf(
 			"no running container found for workspace %q",
@@ -610,10 +618,7 @@ func execOneShotWithRuntime(
 	return runtime.Exec(ctx, req)
 }
 
-// findWorkspaceContainer looks up the running container of workspaceConfig.
-// Caller-supplied labels only narrow the match: the workspace's own identity
-// label is always required, so they cannot select another workspace's
-// container.
+// findWorkspaceContainer uses the runner ID when no custom identity is known.
 func findWorkspaceContainer(
 	ctx context.Context,
 	runtime ContainerRuntime,
@@ -660,13 +665,14 @@ func resolveExecTarget(ctx context.Context, opts ExecOneShotOptions) (resolvedEx
 		return resolvedExecTarget{}, err
 	}
 
-	containerDetails, err := findWorkspaceContainer(ctx, runtime, workspaceConfig, opts.IDLabels)
+	containerDetails, execResult, err := resolveExecContainer(
+		ctx, runtime, workspaceConfig, opts.IDLabels,
+	)
 	if err != nil {
 		unlock()
 		return resolvedExecTarget{}, err
 	}
 
-	execResult := LoadExecResult(workspaceConfig, containerDetails)
 	target, workdir, envMap := buildExecTargetEnv(ctx, buildExecTargetEnvParams{
 		runtime:       runtime,
 		opts:          opts,
