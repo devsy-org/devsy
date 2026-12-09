@@ -163,11 +163,26 @@ func cleanupDeletedWorkspaceFiles(ctx context.Context, opts DeleteOptions) error
 		progress.PhaseDeletingWorkspace,
 		"Cleaning local files",
 		func(context.Context) error {
-			SweepOrphanWorkspaceDirs(opts.DevsyConfig.DefaultContext)
-			SweepOrphanContentDirs(opts.DevsyConfig.DefaultContext)
+			sweepOrphansUnderLock(opts.DevsyConfig.DefaultContext)
 			return nil
 		},
 	)
+}
+
+// sweepOrphansUnderLock runs the orphan sweeps while holding the presentation
+// lock that Rename holds across its content and workspace dir moves. Without
+// it a sweep can see the renamed content dir before its workspace dir has
+// moved and delete uncommitted files. The sweep is best-effort, so a lock
+// failure skips it instead of failing a delete that already succeeded.
+func sweepOrphansUnderLock(contextName string) {
+	err := WithPresentationLock(func() error {
+		SweepOrphanWorkspaceDirs(contextName)
+		SweepOrphanContentDirs(contextName)
+		return nil
+	})
+	if err != nil {
+		log.Warnf("skip orphan sweep: %v", err)
+	}
 }
 
 // stopIfRunning stops the workspace before deletion when it is currently

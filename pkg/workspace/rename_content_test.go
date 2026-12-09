@@ -1,9 +1,11 @@
 package workspace
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -102,4 +104,71 @@ func TestRelocateWorkspace_NoContentDirStillRenames(t *testing.T) {
 
 	require.True(t, provider.WorkspaceExists(testDefaultContext, renameNewID))
 	require.NoDirExists(t, contentPath(t, renameNewID))
+}
+
+func TestRelocateWorkspace_WorkspaceDirTargetTakenRollsContentBack(t *testing.T) {
+	opts, ws := seedRenameWorkspace(t, true)
+
+	// A non-empty target makes the workspace dir move fail after the content
+	// dir has already moved.
+	takenWorkspace, err := provider.GetWorkspaceDir(testDefaultContext, renameNewID)
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(takenWorkspace, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(takenWorkspace, "other.txt"), []byte("x"), 0o600))
+
+	require.Error(t, relocateWorkspace(opts, ws))
+
+	require.FileExists(t, filepath.Join(contentPath(t, renameOldID), renameFileName))
+	require.NoDirExists(t, contentPath(t, renameNewID))
+	require.True(t, provider.WorkspaceExists(testDefaultContext, renameOldID))
+}
+
+// A delete sweeps orphan content dirs. While a rename holds the presentation
+// lock between its content move and its workspace dir move, the sweep must
+// wait instead of treating the renamed content dir as an orphan.
+func TestDeleteCleanup_WaitsForRenameInFlight(t *testing.T) {
+	opts, _ := seedRenameWorkspace(t, true)
+
+	unlock, err := lockPresentation()
+	require.NoError(t, err)
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			unlock()
+		}
+	}
+	t.Cleanup(release)
+
+	// Rename midway: content is under the new ID, the workspace dir is not.
+	moved, err := moveWorkspaceContent(opts.DevsyConfig, renameOldID, renameNewID)
+	require.NoError(t, err)
+	require.True(t, moved)
+
+	done := make(chan error, 1)
+	go func() {
+		done <- cleanupDeletedWorkspaceFiles(
+			context.Background(),
+			DeleteOptions{DevsyConfig: opts.DevsyConfig},
+		)
+	}()
+
+	select {
+	case err := <-done:
+		require.FailNow(t, "cleanup finished while rename held the lock", "err: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	require.FileExists(t, filepath.Join(contentPath(t, renameNewID), renameFileName))
+
+	require.NoError(t, moveWorkspace(opts.DevsyConfig, renameOldID, renameNewID))
+	release()
+
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "cleanup did not resume after the lock was released")
+	}
+	require.FileExists(t, filepath.Join(contentPath(t, renameNewID), renameFileName))
+	require.True(t, provider.WorkspaceExists(testDefaultContext, renameNewID))
 }
