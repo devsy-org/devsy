@@ -64,6 +64,7 @@ const (
 	testTermSig   = "TERM"
 	testReserved  = "127.0.0.1:2222"
 	testOSWindows = "windows"
+	testTraversal = "../x"
 )
 
 var testNow = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)

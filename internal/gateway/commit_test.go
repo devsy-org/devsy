@@ -43,7 +43,7 @@ func (s *StoreSuite) TestPostCommitFailureIsCommitted() {
 
 func (s *StoreSuite) TestFailureBeforeRenameIsNotCommitted() {
 	addGrant(s)
-	before, err := os.ReadFile(filepath.Join(s.dir, policyFileName)) //nolint:gosec // test temp dir
+	before, err := os.ReadFile(filepath.Join(s.dir, policyFileName))
 	s.Require().NoError(err)
 	orig := atomicWrite
 	s.T().Cleanup(func() { atomicWrite = orig })
@@ -54,7 +54,7 @@ func (s *StoreSuite) TestFailureBeforeRenameIsNotCommitted() {
 	})
 
 	s.Require().ErrorContains(err, "disk full")
-	after, err := os.ReadFile(filepath.Join(s.dir, policyFileName)) //nolint:gosec // test temp dir
+	after, err := os.ReadFile(filepath.Join(s.dir, policyFileName))
 	s.Require().NoError(err)
 	s.Equal(string(before), string(after))
 }
@@ -89,7 +89,7 @@ func (s *PolicySuite) TestLegacyContextNamesAreAccepted() {
 }
 
 func (s *PolicySuite) TestUnsafeContextNamesAreRejected() {
-	for _, name := range []string{"", ".", "..", "../x", "a/b", `a\b`, "trailing.", "trailing ", "a\x00b"} {
+	for _, name := range []string{"", ".", "..", testTraversal, "a/b", `a\b`, "trailing.", "trailing ", "a\x00b"} {
 		p := mustPolicy(s.T())
 		spec, _ := testSpec(s.T(), testUID1)
 		spec.Context = name

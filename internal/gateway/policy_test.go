@@ -158,7 +158,7 @@ func (s *PolicySuite) TestAuthorizeMatrix() {
 	_, err = p.Authorize("g-"+strings.Repeat("0", 32), wrongSigner.PublicKey())
 	assertDenied(s, err, DenyUnknownGrant)
 
-	for _, user := range []string{testRoot, "", testUser, "g-xyz", "../x", strings.ToUpper(g.ID)} {
+	for _, user := range []string{testRoot, "", testUser, "g-xyz", testTraversal, strings.ToUpper(g.ID)} {
 		_, err = p.Authorize(user, wrongSigner.PublicKey())
 		assertDenied(s, err, DenyBadUser)
 	}
@@ -324,7 +324,7 @@ func (s *PolicySuite) TestValidateRejects() {
 		"listen":      func(p *Policy) { p.Gateway.ListenAddress = testReserved },
 		"generation":  func(p *Policy) { p.Gateway.Generation = 0 },
 		"advertised":  func(p *Policy) { p.Gateway.AdvertisedHost = "::" },
-		"workspace":   func(p *Policy) { p.Workspaces[0].Context = "../x" },
+		"workspace":   func(p *Policy) { p.Workspaces[0].Context = testTraversal },
 		"grant id":    func(p *Policy) { p.Grants[0].ID = "g-1" },
 		"fingerprint": func(p *Policy) { p.Grants[0].Fingerprint = "SHA256:bad" },
 		testRoot:      func(p *Policy) { p.Grants[0].RunAsUser = testRoot },
