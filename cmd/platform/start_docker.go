@@ -31,12 +31,17 @@ const (
 
 // dockerPasswordHint replaces the admin password in the Docker banner. The Kubernetes-only
 // `devsy platform user reset-password` cannot reach a Docker deployment, so the hint points
-// at the Docker upgrade path, which recreates the container with the new password. The
-// recreated container uses defaults, so the original install options must be repeated.
+// at the Docker upgrade path. That path recreates the container with a new
+// ADMIN_PASSWORD_HASH on the same loft-data volume. Whether the image applies the variable
+// to an admin already stored in that volume, or only seeds it on first boot, is not
+// verified, so the hint says so instead of promising a reset. The recreated container uses
+// defaults, so the original install options must be repeated.
 const dockerPasswordHint = "(not shown) Use the --password value.\n" +
-	"          To set a new password: devsy platform start --docker --upgrade --password <new-password>\n" +
+	"          To try a new password: devsy platform start --docker --upgrade --password <new-password>\n" +
 	"          Repeat your original install options (--docker-image, --version, --docker-arg,\n" +
-	"          --no-tunnel) with that command, or the new container is created with defaults."
+	"          --no-tunnel) with that command, or the new container is created with defaults.\n" +
+	"          Not verified: the image may apply the password only on first boot. If the old\n" +
+	"          password still works afterwards, the stored admin was kept."
 
 var (
 	ErrMissingContainer = errors.New("missing container")

@@ -94,6 +94,8 @@ func TestDockerBannerRecoveryHintTargetsDocker(t *testing.T) {
 	assert.NotContains(t, out, "user reset-password")
 	assert.Contains(t, out, "devsy platform start --docker --upgrade --password")
 	assert.Contains(t, out, "Repeat your original install options")
+	assert.Contains(t, out, "Not verified", "banner must not promise an unverified reset")
+	assert.NotContains(t, out, "To set a new password")
 	for _, name := range []string{names.DockerImage, names.Version, names.DockerArg, names.NoTunnel} {
 		assert.Contains(t, out, "--"+name)
 	}
