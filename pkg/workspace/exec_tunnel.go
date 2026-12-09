@@ -39,6 +39,10 @@ func NewWorkspaceRuntime(
 				return nil, errors.New("--docker-path cannot override an agent-side runtime")
 			}
 			return &tunnelRuntime{client: full, config: cfg}, nil
+		case info.Agent.Driver == provider.DockerDriver && info.Agent.Local == config.BoolTrue:
+			runtime := NewDockerRuntime(workspaceClient.WorkspaceConfig(), override)
+			runtime.localAgentDataPath = &info.Agent.DataPath
+			return runtime, nil
 		}
 	}
 	return NewContainerRuntime(workspaceClient.WorkspaceConfig(), override)
@@ -78,16 +82,33 @@ func validateTunnelExecResult(
 	result *devcconfig.Result,
 	idLabels []string,
 ) (*devcconfig.ContainerDetails, error) {
+	container, err := savedExecContainer(result)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireExecLabels(container, idLabels); err != nil {
+		return nil, err
+	}
+	return container, nil
+}
+
+func savedExecContainer(result *devcconfig.Result) (*devcconfig.ContainerDetails, error) {
 	if result == nil || result.ContainerDetails == nil || result.ContainerDetails.ID == "" {
 		return nil, errors.New("workspace has no saved container result; run workspace up first")
 	}
-	for _, label := range idLabels {
-		key, value, _ := strings.Cut(label, "=")
-		if actual, found := result.ContainerDetails.Config.Labels[key]; !found || actual != value {
-			return nil, fmt.Errorf("workspace container does not match label %q", key)
+	return result.ContainerDetails, nil
+}
+
+func requireExecLabels(container *devcconfig.ContainerDetails, groups ...[]string) error {
+	for _, labels := range groups {
+		for _, label := range labels {
+			key, value, _ := strings.Cut(label, "=")
+			if actual, found := container.Config.Labels[key]; !found || actual != value {
+				return fmt.Errorf("workspace container does not match label %q", key)
+			}
 		}
 	}
-	return result.ContainerDetails, nil
+	return nil
 }
 
 func (r *tunnelRuntime) Exec(ctx context.Context, req ExecRequest) (int, error) {
