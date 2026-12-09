@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"crypto/tls"
 	"errors"
 	"io"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/pkg/config"
 	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
@@ -68,7 +70,7 @@ func TestGetPlatformVersionClosesBody(t *testing.T) {
 					}, nil
 				},
 			)
-			_, err := GetPlatformVersion("http://example.test")
+			_, err := GetPlatformVersion("http://example.test", false)
 			if tt.wantErr {
 				require.Error(t, err)
 			} else {
@@ -90,7 +92,7 @@ func TestVersionSuite(t *testing.T) {
 func (s *versionSuite) TestGetPlatformVersionParsesBothFields() {
 	url := s.serve(http.StatusOK, `{"version":"1.2.3","devsyVersion":"v0.4.5"}`)
 
-	got, err := GetPlatformVersion(url)
+	got, err := GetPlatformVersion(url, false)
 	s.Require().NoError(err)
 	s.Equal("1.2.3", got.Version)
 	s.Equal("v0.4.5", got.DevsyVersion)
@@ -99,7 +101,7 @@ func (s *versionSuite) TestGetPlatformVersionParsesBothFields() {
 func (s *versionSuite) TestGetPlatformVersionOmitsAbsentFields() {
 	url := s.serve(http.StatusOK, `{}`)
 
-	got, err := GetPlatformVersion(url)
+	got, err := GetPlatformVersion(url, false)
 	s.Require().NoError(err)
 	s.Empty(got.Version)
 	s.Empty(got.DevsyVersion)
@@ -108,7 +110,7 @@ func (s *versionSuite) TestGetPlatformVersionOmitsAbsentFields() {
 func (s *versionSuite) TestGetPlatformVersionReportsStatusAndBody() {
 	url := s.serve(http.StatusForbidden, "nope")
 
-	_, err := GetPlatformVersion(url)
+	_, err := GetPlatformVersion(url, false)
 	s.Require().Error(err)
 	s.Contains(err.Error(), "nope")
 	s.Contains(err.Error(), "403")
@@ -117,7 +119,7 @@ func (s *versionSuite) TestGetPlatformVersionReportsStatusAndBody() {
 func (s *versionSuite) TestGetPlatformVersionRejectsMalformedJSON() {
 	url := s.serve(http.StatusOK, "not json")
 
-	_, err := GetPlatformVersion(url)
+	_, err := GetPlatformVersion(url, false)
 	s.Require().Error(err)
 	s.Contains(err.Error(), "parse")
 }
@@ -125,7 +127,7 @@ func (s *versionSuite) TestGetPlatformVersionRejectsMalformedJSON() {
 func (s *versionSuite) TestGetDevsyVersionAddsMissingVPrefix() {
 	url := s.serve(http.StatusOK, `{"devsyVersion":"0.4.5"}`)
 
-	got, err := GetDevsyVersion(url)
+	got, err := GetDevsyVersion(url, false)
 	s.Require().NoError(err)
 	s.Equal("v0.4.5", got)
 }
@@ -133,7 +135,7 @@ func (s *versionSuite) TestGetDevsyVersionAddsMissingVPrefix() {
 func (s *versionSuite) TestGetDevsyVersionKeepsExistingVPrefix() {
 	url := s.serve(http.StatusOK, `{"devsyVersion":"v0.4.5"}`)
 
-	got, err := GetDevsyVersion(url)
+	got, err := GetDevsyVersion(url, false)
 	s.Require().NoError(err)
 	s.Equal("v0.4.5", got)
 }
@@ -143,7 +145,7 @@ func (s *versionSuite) TestGetDevsyVersionKeepsExistingVPrefix() {
 func (s *versionSuite) TestGetDevsyVersionRequiresDevsyVersion() {
 	url := s.serve(http.StatusOK, `{"version":"1.2.3"}`)
 
-	_, err := GetDevsyVersion(url)
+	_, err := GetDevsyVersion(url, false)
 	s.Require().Error(err)
 	s.Contains(err.Error(), "--version")
 }
@@ -153,7 +155,7 @@ func (s *versionSuite) TestGetDevsyVersionPropagatesFetchError() {
 	url := server.URL
 	server.Close()
 
-	_, err := GetDevsyVersion(url)
+	_, err := GetDevsyVersion(url, false)
 	s.Require().Error(err)
 	s.Contains(err.Error(), "get")
 }
@@ -169,4 +171,20 @@ func (s *versionSuite) serve(status int, body string) string {
 	}))
 	s.T().Cleanup(server.Close)
 	return server.URL
+}
+
+func TestGetDevsyVersionTLSOptIn(t *testing.T) {
+	t.Setenv(config.EnvInsecureTLS, "")
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"devsyVersion":"0.5.0"}`))
+	}))
+	defer server.Close()
+
+	_, err := GetDevsyVersion(server.URL, false)
+	_, isCertErr := errors.AsType[*tls.CertificateVerificationError](err)
+	require.True(t, isCertErr, "got %v", err)
+
+	got, err := GetDevsyVersion(server.URL, true)
+	require.NoError(t, err)
+	require.Equal(t, "v0.5.0", got)
 }

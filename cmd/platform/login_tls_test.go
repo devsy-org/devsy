@@ -4,9 +4,12 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/platform"
 )
 
 func (s *loginSuite) TestLoginVerifiesCertificateUnlessOptedOut() {
@@ -37,4 +40,58 @@ func (s *loginSuite) TestLoginVerifiesCertificateUnlessOptedOut() {
 	s.Require().Error(err)
 	s.NotContains(err.Error(), "unsafe login endpoint")
 	s.Positive(hits.Load())
+}
+
+// Older versions saved insecure=true on every login. Reusing the stored key
+// must not carry that over as an opt-in.
+func (s *loginSuite) TestLoginIgnoresLegacyStoredInsecureFlag() {
+	s.T().Setenv(config.EnvInsecureTLS, "")
+	var hits atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	s.T().Cleanup(server.Close)
+	devsyConfig := &config.Config{DefaultContext: "default"}
+	configPath, err := platform.DevsyConfigPath(devsyConfig.DefaultContext, testPlatformProviderName)
+	s.Require().NoError(err)
+	legacy := `{"host":"` + server.URL + `","accesskey":"stored-key","insecure":true}`
+	s.Require().NoError(os.MkdirAll(filepath.Dir(configPath), 0o750))
+	s.Require().NoError(os.WriteFile(configPath, []byte(legacy), 0o600))
+
+	err = login(context.Background(), devsyConfig, loginRequest{
+		URL:          server.URL,
+		ProviderName: testPlatformProviderName,
+	})
+
+	s.Require().ErrorContains(err, "unsafe login endpoint")
+	s.Zero(hits.Load(), "stored access key was sent to an untrusted server")
+}
+
+func (s *loginSuite) TestFirstLoginVersionProbeHonorsInsecureFlag() {
+	s.T().Setenv(config.EnvInsecureTLS, "")
+	var hits atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte(`{"devsyVersion":"0.5.0"}`))
+	}))
+	s.T().Cleanup(server.Close)
+	newCmd := func(insecure bool) *LoginCmd {
+		return &LoginCmd{
+			Provider: testPlatformProviderName,
+			Insecure: insecure,
+		}
+	}
+
+	untrusted := newCmd(false)
+	err := untrusted.resolveProviderSource(server.URL)
+
+	s.Require().ErrorContains(err, "certificate")
+	s.Zero(hits.Load())
+
+	trusted := newCmd(true)
+	err = trusted.resolveProviderSource(server.URL)
+
+	s.Require().NoError(err)
+	s.Equal(config.RepoSlug+"@v0.5.0", trusted.ProviderSource)
 }

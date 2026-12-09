@@ -326,7 +326,7 @@ func (cmd *LoginCmd) addProviderByVersion(
 	devsyConfig *config.Config,
 	fullURL string,
 ) error {
-	remoteVersion, err := platform.GetDevsyVersion(fullURL)
+	remoteVersion, err := platform.GetDevsyVersion(fullURL, cmd.Insecure)
 	if err != nil {
 		return err
 	}
@@ -466,7 +466,7 @@ func (cmd *LoginCmd) resolveProviderSource(url string) error {
 		return nil
 	}
 
-	version, err := platform.GetDevsyVersion(url)
+	version, err := platform.GetDevsyVersion(url, cmd.Insecure)
 	if err != nil {
 		return fmt.Errorf("get version: %w", err)
 	}
@@ -507,9 +507,9 @@ func login(
 
 	insecure := req.Insecure || devsyhttp.InsecureTLSEnabled()
 	if accessKey == "" {
-		// reusing a stored key keeps the TLS setting it was stored with
+		// Only the key is reused. Older versions stored insecure=true on every
+		// login, so the stored value is not an opt-in to skip verification.
 		accessKey = loader.Config().AccessKey
-		insecure = insecure || loader.Config().Insecure
 	}
 
 	// log in
