@@ -84,7 +84,7 @@ func (s *WorkerSuite) TestRevokeWorkspaceDoesNotWaitForSlowBackendClose() {
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	releaseHook := func() { releaseOnce.Do(func() { close(release) }) }
-	e.fc.closeHook = func() { <-release }
+	e.fc.setCloseHook(func() { <-release })
 	e.run()
 	// Registered after run, so it runs before the worker cleanup waits for
 	// shutdown: a failed assertion cannot leave the backend close blocked.
