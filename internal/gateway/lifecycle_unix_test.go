@@ -167,7 +167,7 @@ func TestStopNeverTerminatesAReplacementLaunchedAfterItsWait(t *testing.T) {
 	require.NoError(t, e.store.SaveWorker(WorkerState{
 		GatewayID: id, Process: old.ref, LaunchID: "old", Status: WorkerStopped,
 	}))
-	e.ctl.afterStopWait = func() {
+	e.ctl.beforeForceStop = func() {
 		_, err := e.ctl.Mutate(ctx, setEnabled(true))
 		require.NoError(t, err)
 		require.NoError(t, e.store.SaveWorker(WorkerState{
