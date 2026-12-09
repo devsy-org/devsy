@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
@@ -60,6 +61,8 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Released early on the success path, so it must not unlock twice.
+	unlock = sync.OnceFunc(unlock)
 	defer unlock()
 
 	// Re-scan under the lock: a task may have become visible while lock
@@ -78,6 +81,11 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 		return id, err
 	}
 	revokeGatewayAccess(ctx, client)
+	// Rename takes the presentation lock and then this workspace lock. The sweep
+	// below takes the presentation lock, so holding the workspace lock across it
+	// is an AB-BA deadlock. The record is gone and the sweep only touches
+	// orphan dirs, so the workspace lock is not needed.
+	unlock()
 	return id, cleanupDeletedWorkspaceFiles(ctx, opts)
 }
 
