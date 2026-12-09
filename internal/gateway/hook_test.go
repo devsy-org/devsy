@@ -103,3 +103,58 @@ func TestRevokeGoneForContextRevokesOnlyUIDsThatAreGone(t *testing.T) {
 	}
 	require.Equal(t, map[string]bool{testUID1: false, testUID2: true, testUIDUnknown: true}, live)
 }
+
+func TestRevokeGoneForContextDropsAccessRecordsOfRevokedGrants(t *testing.T) {
+	home, err := os.MkdirTemp("", "gh")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	t.Setenv(config.EnvHome, home)
+	config.ResetPathManager()
+	t.Cleanup(config.ResetPathManager)
+	store, err := OpenDefault()
+	require.NoError(t, err)
+	ctl := &Controller{Store: store}
+	for _, uid := range []string{testUID1, testUID2} {
+		spec, _ := testSpec(t, uid)
+		_, err := ctl.Mutate(context.Background(), Mutation{Kind: MutAddGrant, Grant: &spec})
+		require.NoError(t, err)
+		_, err = ctl.Mutate(context.Background(), Mutation{
+			Kind: MutSetWorkspace, Context: testContext, WorkspaceUID: uid, Enabled: true,
+		})
+		require.NoError(t, err)
+	}
+	// Every grant is revoked, but each enabled access record stays behind.
+	p, err := store.Load()
+	require.NoError(t, err)
+	for _, g := range p.Grants {
+		_, err := ctl.Mutate(context.Background(), Mutation{Kind: MutRevokeGrant, GrantID: g.ID})
+		require.NoError(t, err)
+	}
+	p, err = store.Load()
+	require.NoError(t, err)
+	for _, g := range p.Grants {
+		require.True(t, g.Revoked)
+	}
+	require.Len(t, p.Workspaces, 2)
+
+	resolver := uidResolver{testUID1: ErrWorkspaceGone, testUID2: nil}
+	require.NoError(t, RevokeGoneForContext(context.Background(), resolver, testContext))
+
+	p, err = store.Load()
+	require.NoError(t, err)
+	_, found := p.FindWorkspace(testContext, testUID1)
+	require.False(t, found, "the access record of a gone workspace is dropped")
+	w, found := p.FindWorkspace(testContext, testUID2)
+	require.True(t, found, "a workspace that still exists keeps its access record")
+	require.True(t, w.Enabled)
+
+	// A re-import of the gone UID must start with access disabled.
+	spec, _ := testSpec(t, testUID1)
+	_, err = ctl.Mutate(context.Background(), Mutation{Kind: MutAddGrant, Grant: &spec})
+	require.NoError(t, err)
+	p, err = store.Load()
+	require.NoError(t, err)
+	w, found = p.FindWorkspace(testContext, testUID1)
+	require.True(t, found)
+	require.False(t, w.Enabled)
+}
