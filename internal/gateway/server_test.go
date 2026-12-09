@@ -368,9 +368,9 @@ func (s *ServerSuite) TestSFTPBinaryTransfer() {
 	s.True(bytes.Equal(data, got))
 	rf, err := client.Open(path)
 	s.Require().NoError(err)
-	defer func() { _ = rf.Close() }()
 	back, err := io.ReadAll(rf)
 	s.Require().NoError(err)
+	s.Require().NoError(rf.Close(), "the read handle must close cleanly")
 	s.True(bytes.Equal(data, back))
 }
 
@@ -495,7 +495,7 @@ func (s *ServerSuite) TestRevokeDoesNotWaitForSlowBackendClose() {
 	// A failed assertion must not leave the hook blocked: server cleanup
 	// would wait for it and the test would hang instead of failing.
 	s.T().Cleanup(releaseHook)
-	e.fc.closeHook = func() { <-release }
+	e.fc.setCloseHook(func() { <-release })
 	a, b := e.grant(testUID1), e.grant(testUID2)
 	ca := e.dialGrant(a)
 	e.dialGrant(b)
@@ -566,12 +566,12 @@ func (s *ServerSuite) TestNewChannelAfterRevokeIsNeverAccepted() {
 func (s *ServerSuite) TestRevokeDuringBackendStartup() {
 	e := newGatewayEnv(s.T(), nil)
 	started := make(chan struct{})
-	e.fc.openHook = func(ctx context.Context, _ Decision) error {
+	e.fc.setOpenHook(func(ctx context.Context, _ Decision) error {
 		close(started)
 		<-ctx.Done()
 
 		return ctx.Err()
-	}
+	})
 	g := e.grant(testUID1)
 	c := e.dialGrant(g)
 	<-started
@@ -595,9 +595,9 @@ func (s *ServerSuite) TestRevokeDuringBackendStartup() {
 func (s *ServerSuite) TestGuestErrorGivesAReadableRefusal() {
 	const msg = "the agent is too old"
 	e := newGatewayEnv(s.T(), nil)
-	e.fc.openHook = func(context.Context, Decision) error {
+	e.fc.setOpenHook(func(context.Context, Decision) error {
 		return &GuestError{Message: msg, Err: errTestBackend}
-	}
+	})
 	c := e.dialGrant(e.grant(testUID1))
 
 	for range 2 {
@@ -620,13 +620,13 @@ func (s *ServerSuite) TestGuestErrorGivesAReadableRefusal() {
 func (s *ServerSuite) TestBackendFailureClosesOnlyThatConnection() {
 	e := newGatewayEnv(s.T(), nil)
 	// Set before the grants are published, so no connection can read it early.
-	e.fc.openHook = func(_ context.Context, d Decision) error {
+	e.fc.setOpenHook(func(_ context.Context, d Decision) error {
 		if d.Grant.WorkspaceUID == "uid-bad" {
 			return errTestBackend
 		}
 
 		return nil
-	}
+	})
 	bad, good := e.grant("uid-bad"), e.grant("uid-good")
 	cBad, cGood := e.dialGrant(bad), e.dialGrant(good)
 	eventually(s.T(), "failed connection closed", func() bool {
@@ -1068,9 +1068,9 @@ func (s *ServerSuite) TestKeepAliveDoesNotQueueProbesBehindAnUnansweredOne() {
 func (s *ServerSuite) TestRefusedSessionAcknowledgesOnlyApprovedRequests() {
 	const msg = "the agent is too old"
 	e := newGatewayEnv(s.T(), nil)
-	e.fc.openHook = func(context.Context, Decision) error {
+	e.fc.setOpenHook(func(context.Context, Decision) error {
 		return &GuestError{Message: msg, Err: errTestBackend}
-	}
+	})
 	c := e.dialGrant(e.grant(testUID1))
 	ch, reqs, err := c.OpenChannel("session", nil)
 	s.Require().NoError(err)

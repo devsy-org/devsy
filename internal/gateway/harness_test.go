@@ -26,13 +26,15 @@ type fakeContainer struct {
 	opens  atomic.Int32
 	closes atomic.Int32
 
-	// openHook runs inside Open. A non-nil error fails the backend.
+	// openHook runs inside Open. A non-nil error fails the backend. Guarded
+	// by mu: use setOpenHook.
 	openHook func(ctx context.Context, d Decision) error
 
 	// refuseStart makes the next shell, exec or subsystem request fail once.
 	refuseStart atomic.Bool
 
 	// closeHook runs inside the backend close function, before it is counted.
+	// Guarded by mu: use setCloseHook.
 	closeHook func()
 
 	// loopbackAddr is the service the container's loopback resolves to. The
@@ -65,8 +67,8 @@ func newFakeContainer(t testing.TB) *fakeContainer {
 // Open implements Backend.
 func (f *fakeContainer) Open(ctx context.Context, d Decision) (*BackendConn, error) {
 	f.opens.Add(1)
-	if f.openHook != nil {
-		if err := f.openHook(ctx, d); err != nil {
+	if hook := f.loadOpenHook(); hook != nil {
+		if err := hook(ctx, d); err != nil {
 			return nil, err
 		}
 	}
@@ -86,13 +88,43 @@ func (f *fakeContainer) Open(ctx context.Context, d Decision) (*BackendConn, err
 	}
 
 	return NewBackendConn(ssh.NewClient(conn, chans, reqs), func() error {
-		if f.closeHook != nil {
-			f.closeHook()
+		if hook := f.loadCloseHook(); hook != nil {
+			hook()
 		}
 		f.closes.Add(1)
 
 		return nil
 	}), nil
+}
+
+// setOpenHook publishes h under mu, the lock Open reads it with. Tests still
+// set it before the first grant so no connection can see a half-built
+// harness, but a late call is race free instead of undefined.
+func (f *fakeContainer) setOpenHook(h func(ctx context.Context, d Decision) error) {
+	f.mu.Lock()
+	f.openHook = h
+	f.mu.Unlock()
+}
+
+func (f *fakeContainer) loadOpenHook() func(ctx context.Context, d Decision) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.openHook
+}
+
+// setCloseHook publishes h under mu, like setOpenHook.
+func (f *fakeContainer) setCloseHook(h func()) {
+	f.mu.Lock()
+	f.closeHook = h
+	f.mu.Unlock()
+}
+
+func (f *fakeContainer) loadCloseHook() func() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.closeHook
 }
 
 // socketPair returns two connected loopback sockets. net.Pipe cannot be used:
