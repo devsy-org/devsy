@@ -28,11 +28,11 @@ func newConfiner(dest string) (*confiner, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve destination %s: %w", dest, err)
 	}
-	real, err := resolvePhysical("", abs)
+	physical, err := resolvePhysical("", abs)
 	if err != nil {
 		return nil, fmt.Errorf("resolve destination %s: %w", dest, err)
 	}
-	return &confiner{real: real}, nil
+	return &confiner{real: physical}, nil
 }
 
 // resolve returns path (relative to base, or absolute) with existing symlinks

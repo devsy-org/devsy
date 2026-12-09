@@ -15,14 +15,14 @@ func TestPathManagerRejectsIDsThatAreNotSinglePathElements(t *testing.T) {
 	pm := NewReadOnlyPathManagerForHome(t.TempDir())
 
 	builders := map[string]func(id string) (string, error){
-		"WorkspaceDir":        func(id string) (string, error) { return pm.WorkspaceDir(testContext, id) },
-		"WorkspaceAgentDir":   func(id string) (string, error) { return pm.WorkspaceAgentDir(testContext, id) },
-		"WorkspaceLogDir":     func(id string) (string, error) { return pm.WorkspaceLogDir(testContext, id) },
-		"WorkspaceContentDir": func(id string) (string, error) { return pm.WorkspaceContentDir(testContext, id) },
-		"MachineDir":          func(id string) (string, error) { return pm.MachineDir(testContext, id) },
-		"ProviderDir":         func(id string) (string, error) { return pm.ProviderDir(testContext, id) },
-		"ProviderBinariesDir": func(id string) (string, error) { return pm.ProviderBinariesDir(testContext, id) },
-		"ContextDir":          pm.ContextDir,
+		"workspace dir":         func(id string) (string, error) { return pm.WorkspaceDir(testContext, id) },
+		"workspace agent dir":   func(id string) (string, error) { return pm.WorkspaceAgentDir(testContext, id) },
+		"workspace log dir":     func(id string) (string, error) { return pm.WorkspaceLogDir(testContext, id) },
+		"workspace content dir": func(id string) (string, error) { return pm.WorkspaceContentDir(testContext, id) },
+		"machine dir":           func(id string) (string, error) { return pm.MachineDir(testContext, id) },
+		"provider dir":          func(id string) (string, error) { return pm.ProviderDir(testContext, id) },
+		"provider binaries dir": func(id string) (string, error) { return pm.ProviderBinariesDir(testContext, id) },
+		"context dir":           pm.ContextDir,
 	}
 
 	for name, build := range builders {
