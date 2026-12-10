@@ -10,7 +10,7 @@ locked = true
 go = "1.27.4"
 node = "24"
 golangci-lint = "2.15.0"
-prek = "0.5.9"
+prek = "0.5.10"
 protoc = "36.2"
 gh = "2.103.3"
 
