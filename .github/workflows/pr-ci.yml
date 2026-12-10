@@ -112,6 +112,7 @@ jobs:
               - 'main.go'
               - 'cmd/**'
               - 'pkg/pool/**'
+              - 'internal/pooltest/**'
               - 'pkg/telemetry/**'
               - 'hack/ci/**'
               - '.github/workflows/pr-ci.yml'
