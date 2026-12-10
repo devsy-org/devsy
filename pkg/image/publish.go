@@ -19,6 +19,14 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/types"
 )
 
+const (
+	publishKindFeature = "feature"
+
+	// Media types from the devcontainers feature distribution spec.
+	featureLayerMediaType  types.MediaType = "application/vnd.devcontainers.layer.v1+tar"
+	featureConfigMediaType types.MediaType = "application/vnd.devcontainers"
+)
+
 func ResolvePublishVersion(version string) string {
 	if version == "" {
 		return "latest"
@@ -65,14 +73,24 @@ func BuildPublishImage(kind, sourceDir string) (v1.Image, error) {
 		return nil, fmt.Errorf("create %s archive: %w", kind, err)
 	}
 
+	layerMediaType := types.OCILayer
+	if kind == publishKindFeature {
+		layerMediaType = featureLayerMediaType
+	}
+
 	layer := stream.NewLayer(
 		io.NopCloser(bytes.NewReader(buf.Bytes())),
-		stream.WithMediaType(types.OCILayer),
+		stream.WithMediaType(layerMediaType),
 	)
 
 	img, err := mutate.AppendLayers(empty.Image, layer)
 	if err != nil {
 		return nil, fmt.Errorf("build %s image: %w", kind, err)
+	}
+
+	if kind == publishKindFeature {
+		img = mutate.MediaType(img, types.OCIManifestSchema1)
+		img = mutate.ConfigMediaType(img, featureConfigMediaType)
 	}
 
 	return img, nil
