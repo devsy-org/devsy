@@ -8,16 +8,22 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/devcontainer"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/provider"
+	"github.com/devsy-org/devsy/pkg/stdio"
 	"github.com/devsy-org/devsy/pkg/types"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
@@ -34,6 +40,7 @@ type tunnelWorkspaceClient struct {
 	client.WorkspaceClient
 	workspace *provider.Workspace
 	info      provider.ProviderAgentConfig
+	machine   *provider.Machine
 	state     client.Status
 	statusErr error
 }
@@ -44,7 +51,7 @@ func (c *tunnelWorkspaceClient) Workspace() string                    { return c
 func (c *tunnelWorkspaceClient) AgentInfo(
 	provider.CLIOptions,
 ) (string, *provider.AgentWorkspaceInfo, error) {
-	return "", &provider.AgentWorkspaceInfo{Agent: c.info}, nil
+	return "", &provider.AgentWorkspaceInfo{Agent: c.info, Machine: c.machine}, nil
 }
 
 func (c *tunnelWorkspaceClient) Status(
@@ -310,5 +317,187 @@ func serveExecTestSSHConn(conn net.Conn, cfg *ssh.ServerConfig, finish func(ssh.
 			_ = channel.Close()
 			break
 		}
+	}
+}
+
+func TestFindRunningContainerOnBoundHarvesterMachine(t *testing.T) {
+	if runtime.GOOS == execTestWindowsOS {
+		t.Skip("uses a POSIX Docker CLI fixture")
+	}
+	isolateByUIDHome(t)
+
+	const providerName = "harvester"
+	ws := &provider.Workspace{
+		ID:       "harvester-workspace",
+		UID:      "harvester-123456",
+		Context:  config.DefaultContext,
+		Provider: provider.WorkspaceProviderConfig{Name: providerName},
+		Machine:  provider.WorkspaceMachineConfig{ID: "fixture-machine"},
+	}
+	pc := &provider.ProviderConfig{Name: providerName}
+	pc.Agent.Driver = provider.DockerDriver
+	pc.Agent.Docker.Path = customExecDockerCLI(t)
+	pc.Exec.Create = []string{"exit 1"}
+	pc.Exec.Delete = pc.Exec.Create
+	pc.Exec.Status = []string{`[ "$MACHINE_ID" = fixture-machine ] && printf 'Running\n'`}
+	pc.Exec.Command = []string{`
+		[ "$MACHINE_ID" = fixture-machine ] || exit 1
+		case "$COMMAND" in
+			*"workspace status --workspace-info "*) printf 'Running\n' ;;
+			*) exit 1 ;;
+		esac
+	`}
+	require.NoError(t, provider.SaveProviderConfig(ws.Context, pc))
+	require.NoError(t, provider.SaveMachineConfig(&provider.Machine{
+		ID:       ws.Machine.ID,
+		Context:  ws.Context,
+		Provider: provider.MachineProviderConfig{Name: providerName},
+	}))
+	saveWorkspace(t, ws)
+	container := runningContainer(fixtureContainerID, ws.UID, "fixture")
+	require.NoError(t, provider.SaveWorkspaceResult(ws, &devcconfig.Result{
+		ContainerDetails: container,
+	}))
+
+	cfg, err := config.LoadConfig(ws.Context, providerName)
+	require.NoError(t, err)
+	workspaceClient, err := Get(t.Context(), GetOptions{
+		DevsyConfig: cfg,
+		Args:        []string{ws.ID},
+		LocalOnly:   true,
+	})
+	require.NoError(t, err)
+	runtime, err := NewWorkspaceRuntime(cfg, workspaceClient, "")
+	require.NoError(t, err)
+
+	found, err := runtime.FindRunning(t.Context(), ws.UID, nil)
+	require.NoError(t, err)
+	require.Equal(t, fixtureContainerID, found.ID)
+}
+
+// containerTunnelAgentEnv makes the test binary stand in for the provider
+// host's `devsy internal ssh-server --stdio`; see TestMain.
+const containerTunnelAgentEnv = "DEVSY_TEST_CONTAINER_TUNNEL_AGENT"
+
+const containerTunnelRecord = "container-tunnel"
+
+// boundAgentClient runs the host agent from a local path so that the real
+// container tunnel reaches serveContainerTunnelAgent.
+type boundAgentClient struct {
+	*tunnelWorkspaceClient
+	agentPath string
+}
+
+func (c *boundAgentClient) AgentLocal() bool  { return true }
+func (c *boundAgentClient) AgentPath() string { return c.agentPath }
+func (c *boundAgentClient) AgentURL() string  { return "" }
+func (c *boundAgentClient) Provider() string  { return "bound-fixture" }
+
+// serveContainerTunnelAgent answers the container tunnel as the agent does
+// when the workspace container is missing. It records the tunnel command, and
+// a require-existing tunnel fails with the agent's violation.
+func serveContainerTunnelAgent(recordDir string) int {
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return 1
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		return 1
+	}
+	cfg := &ssh.ServerConfig{NoClientAuth: true}
+	cfg.AddHostKey(signer)
+	conn := stdio.NewStdioStream(os.Stdin, os.Stdout)
+	server, channels, requests, err := ssh.NewServerConn(conn, cfg)
+	if err != nil {
+		return 1
+	}
+	defer func() { _ = server.Close() }()
+	go ssh.DiscardRequests(requests)
+	for incoming := range channels {
+		channel, channelRequests, acceptErr := incoming.Accept()
+		if acceptErr != nil {
+			return 1
+		}
+		go answerContainerTunnel(recordDir, channel, channelRequests)
+	}
+	return 0
+}
+
+func answerContainerTunnel(
+	recordDir string,
+	channel ssh.Channel,
+	requests <-chan *ssh.Request,
+) {
+	defer func() { _ = channel.Close() }()
+	for request := range requests {
+		if request.Type != "exec" {
+			_ = request.Reply(false, nil)
+			continue
+		}
+		var payload struct{ Command string }
+		_ = ssh.Unmarshal(request.Payload, &payload)
+		_ = request.Reply(true, nil)
+		record := filepath.Join(filepath.Clean(recordDir), containerTunnelRecord)
+		// #nosec G703 -- recordDir is the parent test's TempDir
+		_ = os.WriteFile(record, []byte(payload.Command), 0o600)
+		if strings.Contains(payload.Command, "--"+names.RequireExisting) {
+			_, _ = fmt.Fprintf(channel.Stderr(),
+				"%v: the workspace container does not exist\n",
+				devcontainer.ErrRequireExistingViolated,
+			)
+		}
+		_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{1}))
+		return
+	}
+}
+
+func (s *tunnelExecSuite) TestBoundDockerExecRequiresExistingUnlessLocalIsFalse() {
+	if runtime.GOOS == execTestWindowsOS {
+		s.T().Skip("re-executes the test binary as a POSIX host agent")
+	}
+	executable, err := os.Executable()
+	s.Require().NoError(err)
+	for _, tc := range []struct {
+		name            string
+		local           types.StrBool
+		requireExisting bool
+	}{
+		{name: "agent.local unset", local: "", requireExisting: true},
+		{name: "agent.local false", local: types.StrBool(config.BoolFalse)},
+	} {
+		s.Run(tc.name, func() {
+			recordDir := s.T().TempDir()
+			s.T().Setenv(containerTunnelAgentEnv, recordDir)
+			c := &boundAgentClient{
+				tunnelWorkspaceClient: &tunnelWorkspaceClient{
+					workspace: &provider.Workspace{ID: "bound-exec"},
+					info: provider.ProviderAgentConfig{
+						Driver: provider.DockerDriver,
+						Local:  tc.local,
+					},
+					machine: &provider.Machine{ID: "bound-machine"},
+				},
+				agentPath: executable,
+			}
+			resolved, err := NewWorkspaceRuntime(&config.Config{}, c, "")
+			s.Require().NoError(err)
+			s.Require().IsType(&tunnelRuntime{}, resolved)
+
+			// The tunnel's exit status surfaces as the exec status, so a refused
+			// tunnel never reports success.
+			code, _ := resolved.Exec(s.T().Context(), ExecRequest{Argv: []string{testExecCat}})
+			s.NotZero(code)
+			command, err := os.ReadFile(
+				filepath.Clean(filepath.Join(recordDir, containerTunnelRecord)),
+			)
+			s.Require().NoError(err)
+			s.Contains(string(command), "internal agent container-tunnel")
+			if tc.requireExisting {
+				s.Contains(string(command), "--"+names.RequireExisting)
+				return
+			}
+			s.NotContains(string(command), "--"+names.RequireExisting)
+		})
 	}
 }
