@@ -362,7 +362,11 @@ func (s *WorkerSuite) TestReconcileDropsAccessRecordOfDeletedWorkspaceWithRevoke
 	g, ok := p.FindGrant(e.grant.ID)
 	s.Require().True(ok)
 	s.True(g.Revoked)
-	s.Equal(e.grant.WorkspaceID, g.WorkspaceID, "an access-only lookup keeps the revoked display ID")
+	s.Equal(
+		e.grant.WorkspaceID,
+		g.WorkspaceID,
+		"an access-only lookup keeps the revoked display ID",
+	)
 	_, ok = p.FindWorkspace(testContext, testUID1)
 	s.Require().True(ok, "the access record outlives its revoked grants")
 
