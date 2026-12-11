@@ -351,23 +351,27 @@ func (s *WorkerSuite) TestReconcileRevokesDeletedWorkspaceAndKeepsRename() {
 
 func (s *WorkerSuite) TestReconcileDropsAccessRecordOfDeletedWorkspaceWithRevokedGrants() {
 	e := newWorkerEnv(s.T())
+	e.reconcileEvery = time.Hour
 	e.run()
 	e.must(Mutation{Kind: MutRevokeGrant, GrantID: e.grant.ID})
+
+	e.res.set(testContext, testUID1, "renamed")
+	e.worker.reconcile(s.T().Context())
 	p, err := e.store.Load()
 	s.Require().NoError(err)
-	_, ok := p.FindWorkspace(testContext, testUID1)
+	g, ok := p.FindGrant(e.grant.ID)
+	s.Require().True(ok)
+	s.True(g.Revoked)
+	s.Equal(e.grant.WorkspaceID, g.WorkspaceID, "an access-only lookup keeps the revoked display ID")
+	_, ok = p.FindWorkspace(testContext, testUID1)
 	s.Require().True(ok, "the access record outlives its revoked grants")
 
 	e.res.remove(testContext, testUID1)
-	eventually(s.T(), "access record dropped after deletion", func() bool {
-		p, err := e.store.Load()
-		if err != nil {
-			return false
-		}
-		_, ok := p.FindWorkspace(testContext, testUID1)
-
-		return !ok
-	})
+	e.worker.reconcile(s.T().Context())
+	p, err = e.store.Load()
+	s.Require().NoError(err)
+	_, ok = p.FindWorkspace(testContext, testUID1)
+	s.False(ok, "reconcile drops the access record after deletion")
 }
 
 func mustConnections(t testing.TB, e *workerEnv) []ConnInfo {

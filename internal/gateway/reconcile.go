@@ -116,7 +116,7 @@ func (w *Worker) reconcileWorkspace(ctx context.Context, ref workspaceRef) {
 		})
 	case err != nil:
 		log.Debugf("gateway reconcile could not look up workspace %s: %v", ref.uid, err)
-	case info.ID != "" && info.ID != ref.id:
+	case ref.id != "" && info.ID != "" && info.ID != ref.id:
 		w.mutateQuiet(ctx, Mutation{
 			Kind:         MutSetDisplayID,
 			Context:      ref.context,

@@ -801,7 +801,10 @@ func (s *ServerSuite) TestKeepAliveClosesUnresponsiveClient() {
 	// A probe on the wire proves the server admitted and registered the
 	// connection. Without it an empty connection list proves nothing.
 	select {
-	case <-reqs:
+	case req, ok := <-reqs:
+		s.Require().True(ok, "the request channel closed before the keepalive probe")
+		s.Require().NotNil(req)
+		s.Require().Equal(keepAliveRequest, req.Type)
 	case <-time.After(5 * time.Second):
 		s.FailNow("the connection was never admitted: no keepalive probe arrived")
 	}

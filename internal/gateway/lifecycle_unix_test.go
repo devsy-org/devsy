@@ -5,6 +5,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"strconv"
 	"sync"
@@ -179,4 +180,91 @@ func TestStopNeverTerminatesAReplacementLaunchedAfterItsWait(t *testing.T) {
 
 	require.True(t, replacement.running(), "Stop must not terminate a worker it did not wait on")
 	require.True(t, e.ctl.enabled(), "the Start that superseded Stop keeps the gateway enabled")
+}
+
+func (s *WorkerSuite) TestStopUnreachableSerializesStartThroughPolicyWrite() {
+	s.useTempHome()
+	e := newWorkerEnv(s.T())
+	child := startGroupChild(s.T())
+	s.teardownWorker(e)
+	s.Require().NoError(e.store.SaveWorker(WorkerState{
+		GatewayID: e.ctl.gatewayID(), Process: child.ref, LaunchID: "unreachable",
+		Status: WorkerListening,
+	}))
+	s.T().Setenv("GATEWAY_HELPER_DIR", e.store.Dir())
+	opts := StartOptions{Executable: os.Args[0], Args: []string{helperWorkerRunArg}}
+
+	// A missing control endpoint forces termination. Keep the worker lock
+	// held after the process exits to pause Stop in its exit check.
+	releaseWorker, err := e.ctl.holdWorkerLock()
+	s.Require().NoError(err)
+	policyWritten, releaseWrite := pauseAfterPolicyWrite(s.T(), e.store)
+	ctx := s.T().Context()
+	stopped := make(chan struct{})
+	var stopErr error
+	go func() {
+		defer close(stopped)
+		stopErr = e.ctl.Stop(ctx, 5*time.Second)
+	}()
+	defer func() {
+		releaseWorker()
+		releaseWrite()
+		<-stopped
+	}()
+
+	s.Require().True(waitExited(s.T(), child), "Stop must terminate the saved worker")
+	requireStartWaitsForStop(s.T(), e.ctl, opts, "while Stop waits for the worker lock")
+	releaseWorker()
+
+	select {
+	case <-policyWritten:
+	case <-stopped:
+		s.Require().FailNow("Stop returned before writing the policy", "%v", stopErr)
+	case <-time.After(5 * time.Second):
+		s.Require().FailNow("Stop did not write the policy")
+	}
+	p, err := e.store.Load()
+	s.Require().NoError(err)
+	s.False(p.Gateway.Enabled, "Stop wrote enabled=false")
+	requireStartWaitsForStop(s.T(), e.ctl, opts, "while the policy write is in progress")
+	releaseWrite()
+	<-stopped
+	s.Require().NoError(stopErr)
+
+	restarted, err := e.ctl.Start(ctx, opts)
+	s.Require().NoError(err)
+	s.Equal(WorkerListening, restarted.Status)
+	s.True(e.ctl.enabled())
+	s.Require().NoError(e.ctl.Stop(ctx, 5*time.Second))
+}
+
+func pauseAfterPolicyWrite(t *testing.T, store *Store) (<-chan struct{}, func()) {
+	t.Helper()
+	written := make(chan struct{})
+	released := make(chan struct{})
+	pause := sync.OnceFunc(func() {
+		close(written)
+		<-released
+	})
+	write := atomicWrite
+	atomicWrite = func(path string, data []byte, perm os.FileMode) error {
+		err := write(path, data, perm)
+		if err == nil && path == store.path(policyFileName) {
+			pause()
+		}
+
+		return err
+	}
+	t.Cleanup(func() { atomicWrite = write })
+
+	return written, sync.OnceFunc(func() { close(released) })
+}
+
+func requireStartWaitsForStop(t *testing.T, ctl *Controller, opts StartOptions, phase string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	_, err := ctl.Start(ctx, opts)
+	require.ErrorIs(t, err, context.DeadlineExceeded, phase)
+	require.ErrorContains(t, err, "another gateway start is in progress", phase)
 }
