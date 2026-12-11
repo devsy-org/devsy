@@ -312,3 +312,58 @@ func serveExecTestSSHConn(conn net.Conn, cfg *ssh.ServerConfig, finish func(ssh.
 		}
 	}
 }
+
+func TestFindRunningContainerOnBoundHarvesterMachine(t *testing.T) {
+	if runtime.GOOS == execTestWindowsOS {
+		t.Skip("uses a POSIX Docker CLI fixture")
+	}
+	isolateByUIDHome(t)
+
+	const providerName = "harvester"
+	ws := &provider.Workspace{
+		ID:       "harvester-workspace",
+		UID:      "harvester-123456",
+		Context:  config.DefaultContext,
+		Provider: provider.WorkspaceProviderConfig{Name: providerName},
+		Machine:  provider.WorkspaceMachineConfig{ID: "fixture-machine"},
+	}
+	pc := &provider.ProviderConfig{Name: providerName}
+	pc.Agent.Driver = provider.DockerDriver
+	pc.Agent.Docker.Path = customExecDockerCLI(t)
+	pc.Exec.Create = []string{"exit 1"}
+	pc.Exec.Delete = pc.Exec.Create
+	pc.Exec.Status = []string{`[ "$MACHINE_ID" = fixture-machine ] && printf 'Running\n'`}
+	pc.Exec.Command = []string{`
+		[ "$MACHINE_ID" = fixture-machine ] || exit 1
+		case "$COMMAND" in
+			*"workspace status --workspace-info "*) printf 'Running\n' ;;
+			*) exit 1 ;;
+		esac
+	`}
+	require.NoError(t, provider.SaveProviderConfig(ws.Context, pc))
+	require.NoError(t, provider.SaveMachineConfig(&provider.Machine{
+		ID:       ws.Machine.ID,
+		Context:  ws.Context,
+		Provider: provider.MachineProviderConfig{Name: providerName},
+	}))
+	saveWorkspace(t, ws)
+	container := runningContainer(fixtureContainerID, ws.UID, "fixture")
+	require.NoError(t, provider.SaveWorkspaceResult(ws, &devcconfig.Result{
+		ContainerDetails: container,
+	}))
+
+	cfg, err := config.LoadConfig(ws.Context, providerName)
+	require.NoError(t, err)
+	workspaceClient, err := Get(t.Context(), GetOptions{
+		DevsyConfig: cfg,
+		Args:        []string{ws.ID},
+		LocalOnly:   true,
+	})
+	require.NoError(t, err)
+	runtime, err := NewWorkspaceRuntime(cfg, workspaceClient, "")
+	require.NoError(t, err)
+
+	found, err := runtime.FindRunning(t.Context(), ws.UID, nil)
+	require.NoError(t, err)
+	require.Equal(t, fixtureContainerID, found.ID)
+}
