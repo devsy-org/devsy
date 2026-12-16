@@ -193,13 +193,17 @@ func (e *workerEnv) run() {
 	e.cancel = cancel
 	done := make(chan error, 1)
 	e.done = done
-	go func() { done <- w.Run(ctx) }()
+	ready := make(chan struct{})
+	go func() { done <- w.run(ctx, ready) }()
 	e.stopOnCleanup(cancel, done)
-	eventually(e.t, "worker listening", func() bool {
-		st, err := e.ctl.Status(context.Background())
-
-		return err == nil && st.Worker != nil && st.Worker.Status == WorkerListening
-	})
+	select {
+	case <-ready:
+	case err := <-done:
+		done <- err
+		e.t.Fatalf("worker exited before listening: %v", err)
+	case <-time.After(20 * time.Second):
+		e.t.Fatal("timed out waiting for worker listening")
+	}
 }
 
 // stopOnCleanup cancels the worker at test end and waits for Run to return.
