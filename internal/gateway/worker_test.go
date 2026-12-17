@@ -349,6 +349,21 @@ func (s *WorkerSuite) TestReconcileRevokesDeletedWorkspaceAndKeepsRename() {
 	s.Require().Error(err)
 }
 
+func (s *WorkerSuite) TestReconcileLeavesExistingAccessOnlyWorkspaceAlone() {
+	e := newWorkerEnv(s.T())
+	e.reconcileEvery = time.Hour
+	e.run()
+	e.must(Mutation{Kind: MutRevokeGrant, GrantID: e.grant.ID})
+
+	path := e.store.path(workerFileName)
+	marker := time.Unix(946684800, 0)
+	s.Require().NoError(os.Chtimes(path, marker, marker))
+	e.worker.reconcile(context.Background())
+	after, err := os.Stat(path)
+	s.Require().NoError(err)
+	s.True(after.ModTime().Equal(marker), "an access record alone needs no display-ID update")
+}
+
 func (s *WorkerSuite) TestReconcileDropsAccessRecordOfDeletedWorkspaceWithRevokedGrants() {
 	e := newWorkerEnv(s.T())
 	e.run()

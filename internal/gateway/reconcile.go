@@ -75,9 +75,10 @@ func (w *Worker) syncFromDisk() {
 }
 
 type workspaceRef struct {
-	context string
-	uid     string
-	id      string
+	accessOnly bool
+	context    string
+	uid        string
+	id         string
 }
 
 // liveWorkspaces lists each workspace that still has an unrevoked grant or an
@@ -101,7 +102,7 @@ func (w *Worker) liveWorkspaces() []workspaceRef {
 		}
 	}
 	for _, a := range w.policy.Workspaces {
-		add(workspaceRef{context: a.Context, uid: a.WorkspaceUID})
+		add(workspaceRef{context: a.Context, uid: a.WorkspaceUID, accessOnly: true})
 	}
 
 	return refs
@@ -116,7 +117,7 @@ func (w *Worker) reconcileWorkspace(ctx context.Context, ref workspaceRef) {
 		})
 	case err != nil:
 		log.Debugf("gateway reconcile could not look up workspace %s: %v", ref.uid, err)
-	case info.ID != "" && info.ID != ref.id:
+	case !ref.accessOnly && info.ID != "" && info.ID != ref.id:
 		w.mutateQuiet(ctx, Mutation{
 			Kind:         MutSetDisplayID,
 			Context:      ref.context,
