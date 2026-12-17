@@ -349,6 +349,41 @@ func (s *WorkerSuite) TestReconcileRevokesDeletedWorkspaceAndKeepsRename() {
 	s.Require().Error(err)
 }
 
+func (s *WorkerSuite) TestReconcileLeavesExistingAccessOnlyWorkspaceAlone() {
+	e := newWorkerEnv(s.T())
+	e.reconcileEvery = time.Hour
+	e.run()
+	e.must(Mutation{Kind: MutRevokeGrant, GrantID: e.grant.ID})
+
+	path := e.store.path(workerFileName)
+	marker := time.Unix(946684800, 0)
+	s.Require().NoError(os.Chtimes(path, marker, marker))
+	e.worker.reconcile(context.Background())
+	after, err := os.Stat(path)
+	s.Require().NoError(err)
+	s.True(after.ModTime().Equal(marker), "an access record alone needs no display-ID update")
+}
+
+func (s *WorkerSuite) TestReconcileRefreshesStaleRevokedGrantDisplayID() {
+	e := newWorkerEnv(s.T())
+	e.reconcileEvery = time.Hour
+	e.must(Mutation{Kind: MutRevokeGrant, GrantID: e.grant.ID})
+	spec, _ := testSpec(s.T(), testUID1)
+	spec.WorkspaceID = "old-name"
+	second := e.must(Mutation{Kind: MutAddGrant, Grant: &spec})
+	e.must(Mutation{Kind: MutRevokeGrant, GrantID: second.Result.Grant.ID})
+	e.run()
+
+	e.worker.reconcile(context.Background())
+
+	p, err := e.store.Load()
+	s.Require().NoError(err)
+	g, ok := p.FindGrant(second.Result.Grant.ID)
+	s.Require().True(ok)
+	s.True(g.Revoked)
+	s.Equal("project", g.WorkspaceID)
+}
+
 func (s *WorkerSuite) TestReconcileDropsAccessRecordOfDeletedWorkspaceWithRevokedGrants() {
 	e := newWorkerEnv(s.T())
 	e.run()

@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/log"
@@ -49,8 +50,8 @@ func (w *Worker) reconcile(ctx context.Context) {
 	if w.opts.Resolver == nil {
 		return
 	}
-	for _, ref := range w.liveWorkspaces() {
-		w.reconcileWorkspace(ctx, ref)
+	for ref, ids := range w.liveWorkspaces() {
+		w.reconcileWorkspace(ctx, ref, ids)
 	}
 }
 
@@ -77,37 +78,36 @@ func (w *Worker) syncFromDisk() {
 type workspaceRef struct {
 	context string
 	uid     string
-	id      string
 }
 
 // liveWorkspaces lists each workspace that still has an unrevoked grant or an
 // access record. The record stays after every grant of a workspace is revoked,
 // so a record alone must be checked too, or it outlives a deleted workspace.
-func (w *Worker) liveWorkspaces() []workspaceRef {
+func (w *Worker) liveWorkspaces() map[workspaceRef][]string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	seen := map[string]bool{}
-	var refs []workspaceRef
-	add := func(ref workspaceRef) {
-		key := ref.context + "\x00" + ref.uid
-		if !seen[key] {
-			seen[key] = true
-			refs = append(refs, ref)
-		}
+	refs := map[workspaceRef][]string{}
+	for _, a := range w.policy.Workspaces {
+		refs[workspaceRef{context: a.Context, uid: a.WorkspaceUID}] = nil
 	}
 	for _, g := range w.policy.Grants {
 		if !g.Revoked {
-			add(workspaceRef{context: g.Context, uid: g.WorkspaceUID, id: g.WorkspaceID})
+			refs[workspaceRef{context: g.Context, uid: g.WorkspaceUID}] = nil
 		}
 	}
-	for _, a := range w.policy.Workspaces {
-		add(workspaceRef{context: a.Context, uid: a.WorkspaceUID})
+	// Revoked grants remain visible in gateway list, but by themselves
+	// do not make a workspace eligible for a lookup.
+	for _, g := range w.policy.Grants {
+		ref := workspaceRef{context: g.Context, uid: g.WorkspaceUID}
+		if ids, ok := refs[ref]; ok {
+			refs[ref] = append(ids, g.WorkspaceID)
+		}
 	}
 
 	return refs
 }
 
-func (w *Worker) reconcileWorkspace(ctx context.Context, ref workspaceRef) {
+func (w *Worker) reconcileWorkspace(ctx context.Context, ref workspaceRef, ids []string) {
 	info, err := w.opts.Resolver.Lookup(ctx, ref.context, ref.uid)
 	switch {
 	case errors.Is(err, ErrWorkspaceGone):
@@ -116,7 +116,7 @@ func (w *Worker) reconcileWorkspace(ctx context.Context, ref workspaceRef) {
 		})
 	case err != nil:
 		log.Debugf("gateway reconcile could not look up workspace %s: %v", ref.uid, err)
-	case info.ID != "" && info.ID != ref.id:
+	case info.ID != "" && slices.ContainsFunc(ids, func(id string) bool { return id != info.ID }):
 		w.mutateQuiet(ctx, Mutation{
 			Kind:         MutSetDisplayID,
 			Context:      ref.context,
