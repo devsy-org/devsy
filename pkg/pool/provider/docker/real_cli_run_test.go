@@ -144,7 +144,7 @@ func (p *localCLIPool) buildFixtureImage(t *testing.T) string {
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOTOOLCHAIN=local", "GO111MODULE=off")
 	out, err := build.CombinedOutput()
 	require.NoError(t, err, "%s", out)
-	const dockerfile = "FROM scratch\nCOPY fixture /fixture\nWORKDIR /tmp\nENTRYPOINT [\"/fixture\", \"idle\"]\n"
+	const dockerfile = "FROM busybox:stable-musl\nCOPY fixture /fixture\nWORKDIR /tmp\n"
 	require.NoError(t, root.WriteFile("Dockerfile", []byte(dockerfile), 0o600))
 	image := "devsy-pool-cli-fixture:" + p.name
 	p.docker(t, "build", "--pull=false", "--network=none", "--tag", image, dir)

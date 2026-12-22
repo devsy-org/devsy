@@ -629,7 +629,7 @@ jobs:
       - name: Start DNS packet capture
         run: go run ./hack/ci pool-dns start
       - name: Test Docker isolation and CONNECT
-        run: go test ./pkg/pool/provider/docker -run 'TestRealInternalGatewayIsolation|TestRealEgress' -count=1 -v
+        run: go test ./pkg/pool/provider/docker ./pkg/pool/imagebuild -run 'TestRealInternalGatewayIsolation|TestRealEgress|TestRealWorkspaceImage' -count=1 -v
       - name: Verify DNS packet capture
         if: always()
         run: go run ./hack/ci pool-dns verify

@@ -85,12 +85,12 @@ func buildPolicyCases() []inheritedPolicyCase {
 		{
 			"build",
 			`{"context":"/outside"}`,
-			"{}",
+			"",
 			refusal(
 				spawnpolicy.ReasonBuild,
 				"build.context",
 			),
-			refusal(spawnpolicy.ReasonConfig, "build"),
+			spawnpolicy.Refusal{},
 		},
 		{
 			"context",
@@ -140,21 +140,26 @@ func TestPrepareDoesNotLoseInheritedPolicySettings(t *testing.T) {
 	}
 }
 
-func TestPrepareRefusesEnvironmentItCannotApply(t *testing.T) {
+func TestPreparePassesEnvironmentToTheResolver(t *testing.T) {
 	const parent = `{"image":"base:test","containerEnv":{"APP_MODE":"required"}}`
-	for _, tc := range []struct{ name, doc, field string }{
-		{fieldContainerEnv, parent, fieldContainerEnv},
-		{"remoteEnv", `{"image":"base:test","remoteEnv":{"APP_MODE":"required"}}`, "remoteEnv"},
-		{"inherited containerEnv", `{"extends":"parent.json"}`, fieldContainerEnv},
+	for _, tc := range []struct {
+		name, doc, container string
+		remote               bool
+	}{
+		{fieldContainerEnv, parent, "required", false},
+		{"remoteEnv", `{"image":"base:test","remoteEnv":{"APP_MODE":"required"}}`, "", true},
+		{"inherited containerEnv", `{"extends":"parent.json"}`, "required", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req, images := request(t), &fakeImages{}
 			put(t, req, "parent.json", parent)
 			put(t, req, req.DevcontainerPath, tc.doc)
-			built, err := Prepare(t.Context(), req, images)
-			checkRefusal(t, built, err, refusal(spawnpolicy.ReasonConfig, tc.field))
-			require.NotContains(t, err.Error(), "required")
-			require.Empty(t, images.calls)
+			_, err := Prepare(t.Context(), req, images)
+			require.NoError(t, err)
+			require.Len(t, images.calls, 1)
+			got := images.calls[0].Config
+			require.Equal(t, tc.container, got.ContainerEnv["APP_MODE"])
+			require.Equal(t, tc.remote, got.RemoteEnv["APP_MODE"] != nil)
 		})
 	}
 }
