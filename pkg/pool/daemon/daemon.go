@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/audit"
+	"github.com/devsy-org/devsy/pkg/pool/egress"
 	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
 	"github.com/devsy-org/devsy/pkg/pool/engine"
 	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
@@ -36,6 +37,7 @@ type Config struct {
 	NewBackend func(*session.Lock, *channel.Hub) Backend
 	// PrepareRun checks the workspace for the requested ref before admission.
 	PrepareRun func(context.Context, string) (specbuild.Built, error)
+	Routes     map[string]egress.Route
 	// SpawnSpec supplies unchecked specs for test fixtures only.
 	SpawnSpec       func(session.Session) provider.Spec
 	Handle          Handler
@@ -98,6 +100,7 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 		TTL:          lifecycle.TTL.Duration,
 		Stopping:     func() bool { return ctx.Err() != nil },
 		Now:          clock.Now,
+		WaitForSlot:  cfg.Pool.Spec.Capacity.MaxQueued > 0,
 	})
 	if err != nil {
 		return err
@@ -119,7 +122,7 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 		handle = (socketAPI{store: cfg.store, peerUID: peerUID, runs: cfg.runService(eng, backend)}).handle
 	}
 	stopSweep := sweep.start(ctx, next)
-	serveErr := accept(ctx, listener, eng, handle)
+	serveErr := slotsFor(cfg.Pool.Spec.Capacity).accept(ctx, listener, eng, handle)
 	stopSweep()
 	return errors.Join(serveErr, cfg.shutdown(eng, hub))
 }

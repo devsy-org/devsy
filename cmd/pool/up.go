@@ -14,18 +14,26 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/pool/daemon"
+	"github.com/devsy-org/devsy/pkg/pool/egress"
+	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 	"github.com/devsy-org/devsy/pkg/pool/provider/docker"
 	"github.com/spf13/cobra"
 )
 
-func NewUpCmd() *cobra.Command {
+func NewUpCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	return newUpCmd(
 		upOptions{
 			goos: runtime.GOOS, query: docker.CLI{MaxOutput: 64 << 10}, run: daemon.Run,
 			prepare: prepareLocalRuns,
+			routes: func(
+				ctx context.Context, pool *poolconfig.Pool,
+			) (map[string]egress.Route, error) {
+				return resolveRoutes(ctx, pool, globalFlags.Context)
+			},
 		},
 	)
 }
@@ -37,7 +45,9 @@ func newUpCmd(opts upOptions) *cobra.Command {
 		Long: "Start a local agent workspace pool on native Linux Docker.\n\n" +
 			"The pool clones spec.source at spec.source.ref, builds its devcontainer and copies the\n" +
 			"checkout into the workspace image. Image builds and create commands have normal network\n" +
-			"access, so use only commits you trust. Jobs are limited to spec.egress.",
+			"access, so use only commits you trust. Jobs are limited to spec.egress.\n\n" +
+			"An inject credential stays outside the workspace. An agent that lists it gets the URL\n" +
+			"of a route that adds the key to each request, through {{route.<name>}} in its env.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -73,6 +83,7 @@ type upOptions struct {
 	local      localRunOptions
 	log        io.Writer
 	prepare    func(context.Context, localRunOptions, prepareRequest) (prepareRun, error)
+	routes     func(context.Context, *poolconfig.Pool) (map[string]egress.Route, error)
 }
 
 type shutdownWatchdog struct {
@@ -126,22 +137,31 @@ func runPool(ctx context.Context, opts upOptions) error {
 	if pool.Spec.Provider.Name != "docker" {
 		return errors.New("pool up requires the docker provider")
 	}
-	var prepare prepareRun
-	if opts.prepare != nil {
-		prepare, err = opts.prepare(
-			ctx,
-			opts.local,
-			prepareRequest{pool: pool, root: root, log: opts.log},
-		)
-		if err != nil {
-			return err
-		}
+	config, err := opts.daemonConfig(ctx, pool, root)
+	if err != nil {
+		return err
 	}
-	err = opts.run(ctx, daemon.Config{Pool: pool, Root: root, PrepareRun: prepare})
+	err = opts.run(ctx, config)
 	if _, ok := errors.AsType[*docker.CommandError](err); ok {
 		return errors.New("pool Docker operation failed")
 	}
 	return err
+}
+
+func (o upOptions) daemonConfig(
+	ctx context.Context, pool *poolconfig.Pool, root string,
+) (cfg daemon.Config, err error) {
+	cfg = daemon.Config{Pool: pool, Root: root}
+	if o.routes != nil {
+		if cfg.Routes, err = o.routes(ctx, pool); err != nil {
+			return cfg, err
+		}
+	}
+	if o.prepare != nil {
+		cfg.PrepareRun, err = o.prepare(ctx, o.local,
+			prepareRequest{pool: pool, root: root, log: o.log})
+	}
+	return cfg, err
 }
 
 func poolRoot() (string, error) {

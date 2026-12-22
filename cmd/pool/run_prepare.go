@@ -42,9 +42,6 @@ type prepareRequest struct {
 
 func (o localRunOptions) preparer(ctx context.Context, req prepareRequest) (prepareRun, error) {
 	spec := req.pool.Spec
-	if len(spec.Credentials) != 0 {
-		return nil, errors.New("pool credentials are not supported yet; remove spec.credentials")
-	}
 	request, err := egressRequest(spec)
 	if err != nil {
 		return nil, err

@@ -21,6 +21,7 @@ const (
 	noPrivileges     = "no-new-privileges"
 	socketTarget     = "/events.sock"
 	configTarget     = "/egress.json"
+	routesTarget     = "/routes.json"
 	flagEnv          = "--env"
 	flagSecurityOpt  = "--security-opt"
 	sidecarRoleLabel = provider.LabelRole + "=" + provider.RoleSidecar
@@ -161,7 +162,7 @@ func (p *Provider) sidecarCreateArgs(
 	args = append(args,
 		"--label", sidecarRoleLabel, "--label", enforcedLabel+"="+egressEnabled,
 		"--label", workspaceImage+"="+spec.Image,
-		"--network", networkID, "--network-alias", "egress",
+		"--network", networkID, "--network-alias", provider.SidecarHost,
 		"--read-only", "--cap-drop", "ALL", flagSecurityOpt, noPrivileges,
 		"--ipc", "private", "--privileged=false", "--user", user,
 		flagPidsLimit, "64", flagMemory, "64m", flagCPUs, "0.5",
@@ -170,6 +171,10 @@ func (p *Provider) sidecarCreateArgs(
 		"--restart", "no", flagPullNever,
 		"--mount", bindMount(config, configTarget),
 		"--mount", bindMount(spec.Egress.EventsSocket, socketTarget))
+	if len(spec.Egress.Routes) != 0 {
+		routes := p.routesPath(scope{pool: spec.Pool, session: spec.Session})
+		args = append(args, "--mount", bindMount(routes, routesTarget))
+	}
 	for _, key := range sidecarProxyVars {
 		args = append(args, flagEnv, key, flagEnv, strings.ToLower(key))
 	}
@@ -245,7 +250,7 @@ func proxyEnvValue(name string, addr netip.Addr) string {
 	case provider.HTTPProxy, provider.HTTPSProxy:
 		return "=http://" + bindAddress(addr)
 	case provider.NoProxy:
-		return "=127.0.0.1,localhost,::1"
+		return "=127.0.0.1,localhost,::1," + provider.SidecarHost
 	default:
 		return ""
 	}

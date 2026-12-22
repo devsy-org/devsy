@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/devsy-org/devsy/pkg/pool/egress"
 	"github.com/devsy-org/devsy/pkg/pool/egress/sidecar"
 	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 )
@@ -90,6 +91,7 @@ type EgressSpec struct {
 	Image        string
 	Config       sidecar.Config
 	EventsSocket string
+	Routes       []egress.Route
 }
 
 // StartOptions supplies the audit callback for an enforced start.

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/pool/egress"
 	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/spawnpolicy"
@@ -57,6 +58,16 @@ type Built struct {
 	execPrefix []string
 }
 
+func (b Built) WorkspaceFolder() string { return b.spec.WorkspaceFolder }
+
+func (b Built) WithRoutes(routes []egress.Route) Built {
+	b.spec.Egress = cloneEgress(b.spec.Egress)
+	if b.spec.Egress != nil {
+		b.spec.Egress.Routes = slices.Clone(routes)
+	}
+	return b
+}
+
 func (b Built) ExecPrefix() []string {
 	return slices.Clone(b.execPrefix)
 }
@@ -73,6 +84,7 @@ func cloneEgress(egress *provider.EgressSpec) *provider.EgressSpec {
 		return nil
 	}
 	out := *egress
+	out.Routes = slices.Clone(egress.Routes)
 	out.Config.AlwaysDeny = slices.Clone(egress.Config.AlwaysDeny)
 	out.Config.Egress.Allow = slices.Clone(egress.Config.Egress.Allow)
 	for i := range out.Config.Egress.Allow {

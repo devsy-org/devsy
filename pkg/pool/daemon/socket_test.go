@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/engine"
+	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -91,4 +93,9 @@ func TestAcceptDropsConnectionsOverCap(t *testing.T) {
 		require.ErrorIs(t, err, io.EOF)
 		require.Empty(t, entered)
 	})
+}
+
+func TestSlotsLeaveRoomForControlWhileRunsWait(t *testing.T) {
+	slots := slotsFor(poolconfig.Capacity{MaxConcurrent: 1, MaxQueued: 64})
+	assert.Equal(t, maxConnections+65, cap(slots))
 }

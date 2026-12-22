@@ -4,13 +4,16 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/pool/egress"
 	"github.com/devsy-org/devsy/pkg/pool/engine"
+	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/session"
 	"github.com/devsy-org/devsy/pkg/pool/spawnpolicy"
@@ -39,6 +42,10 @@ type engineRunner struct {
 	timeout      time.Duration
 	spawnTimeout time.Duration
 	prepare      func(context.Context, string) (specbuild.Built, error)
+	scratch      string
+
+	routes           map[string]egress.Route
+	agentCredentials map[string][]string
 }
 
 func (r engineRunner) Run(
@@ -52,7 +59,8 @@ func (r engineRunner) Run(
 		var err error
 		req := req
 		req.Agent.Argv = append(built.ExecPrefix(), req.Agent.Argv...)
-		result, err = r.exec(ctx, id, req)
+		req.Agent.Env = routeEnv(req.Agent.Env, r.routesFor(req.AgentName))
+		result, err = r.execWithPatch(ctx, id, req, built.WorkspaceFolder())
 		return engine.JobResult{ExitCode: &result.ExitCode, TimedOut: result.TimedOut}, err
 	}
 	if r.prepare == nil {
@@ -64,6 +72,7 @@ func (r engineRunner) Run(
 	if err != nil {
 		return session.Admission{}, result, err
 	}
+	built = built.WithRoutes(r.routesFor(req.AgentName))
 	adm, err := r.engine.RunPrepared(ctx, req.RequestID, job,
 		engine.PreparedRun{Built: built, Observe: observe})
 	return adm, result, err
@@ -77,6 +86,24 @@ func (r engineRunner) prepareWithin(ctx context.Context, ref string) (specbuild.
 }
 
 var errJobTimeout = errors.New("pool job timeout expired")
+
+func (r engineRunner) execWithPatch(
+	ctx context.Context,
+	id string,
+	req request,
+	folder string,
+) (provider.ExecResult, error) {
+	if req.patchDone == nil {
+		return r.exec(ctx, id, req)
+	}
+	job, err := r.startPatch(ctx, id, folder)
+	if err != nil {
+		return provider.ExecResult{}, fmt.Errorf("record the starting workspace: %w", err)
+	}
+	result, err := r.exec(ctx, id, req)
+	req.patchDone(job.finish(ctx))
+	return result, err
+}
 
 func (r engineRunner) exec(
 	ctx context.Context,
@@ -124,9 +151,21 @@ func (cfg runtimeConfig) runService(eng *engine.Engine, backend Backend) *runSer
 			timeout:      cfg.Pool.Spec.Lifecycle.JobTimeout.Duration,
 			spawnTimeout: cfg.Pool.Spec.Lifecycle.SpawnTimeout.Duration,
 			prepare:      cfg.PrepareRun,
+			scratch:      cfg.lock.Dir(),
+
+			routes:           cfg.Routes,
+			agentCredentials: agentCredentials(cfg.Pool),
 		}
 	}
 	return service
+}
+
+func agentCredentials(pool *poolconfig.Pool) map[string][]string {
+	out := make(map[string][]string, len(pool.Spec.Agents))
+	for name, agent := range pool.Spec.Agents {
+		out[name] = agent.Credentials
+	}
+	return out
 }
 
 type wirePeer struct {
@@ -205,6 +244,7 @@ func (s *runService) startRequestedRun(ctx context.Context, req request, h *hist
 	if err := provider.CheckExec(execRequest(req)); err != nil {
 		return invalidFrame("invalid agent command")
 	}
+	sendPatch := collectPatch(&req, h)
 	adm, output, err := s.run.Run(ctx, req, progressFrames(req.RequestID, h))
 	if errors.Is(err, engine.ErrNotEndable) {
 		adm.Session = s.recorded(adm.Session)
@@ -217,6 +257,7 @@ func (s *runService) startRequestedRun(ctx context.Context, req request, h *hist
 	}
 	h.output("stdout", output.Stdout)
 	h.output("stderr", output.Stderr)
+	sendPatch()
 	return s.exit(adm.Session)
 }
 

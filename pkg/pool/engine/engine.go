@@ -99,6 +99,8 @@ type Config struct {
 	TTL          time.Duration
 	// Stopping hands canceled runs without an expired workspace to Shutdown.
 	Stopping func() bool
+	// WaitForSlot keeps an admitted run queued until an active slot is free.
+	WaitForSlot bool
 }
 
 // Engine applies state changes to the sessions of one pool.
@@ -122,6 +124,7 @@ type Engine struct {
 	spawnTimeout  time.Duration
 	idleTimeout   time.Duration
 	ttl           time.Duration
+	waitForSlot   bool
 }
 
 // New checks cfg and returns an Engine.
@@ -148,6 +151,7 @@ func New(cfg Config) (*Engine, error) {
 		spawnTimeout:  cfg.SpawnTimeout,
 		idleTimeout:   cfg.IdleTimeout,
 		ttl:           cfg.TTL,
+		waitForSlot:   cfg.WaitForSlot,
 	}, nil
 }
 

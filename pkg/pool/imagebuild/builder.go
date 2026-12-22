@@ -85,6 +85,8 @@ func (b Builder) Resolve(
 	return b.finish(ctx, plan)
 }
 
+const workspaceStage = "workspace"
+
 func (b Builder) tag(stage string) string {
 	return "devsy-pool/" + b.Pool + ":" + stage
 }
@@ -102,7 +104,10 @@ func (b Builder) publishTags(ctx context.Context, p *buildPlan) {
 	for _, stage := range p.built {
 		own := b.tag(stage) + "-" + hex.EncodeToString(sum[:])[:12]
 		if _, err := b.Docker.Output(ctx, "image", "tag", own, b.tag(stage)); err != nil {
-			continue
+			b.warn("could not publish the image tag " + b.tag(stage))
+			if stage == workspaceStage {
+				continue
+			}
 		}
 		if _, err := b.Docker.Output(ctx, "image", "rm", own); err != nil {
 			b.warn("could not remove the temporary image tag " + own)

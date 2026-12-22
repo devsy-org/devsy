@@ -62,6 +62,10 @@ func Run(ctx context.Context, cfg Config, opts Options) error {
 	if err != nil {
 		return err
 	}
+	stopRoutes, err := startRoutes(ctx, cfg, bind, sender)
+	if err != nil {
+		return err
+	}
 	if opts.Listening != nil {
 		opts.Listening(addr)
 	}
@@ -69,7 +73,7 @@ func Run(ctx context.Context, cfg Config, opts Options) error {
 	senderDone := make(chan error, 1)
 	go func() { senderDone <- sender.Run(senderCtx) }()
 	stopWatch := interruptAfterStop(ctx, opts.stopGrace(), sender)
-	serveErr := proxy.Serve(ctx)
+	serveErr := errors.Join(proxy.Serve(ctx), stopRoutes())
 	stopWatch()
 	stopSender()
 	if senderErr := <-senderDone; senderErr != nil {

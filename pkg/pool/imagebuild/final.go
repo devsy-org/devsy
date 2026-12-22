@@ -243,7 +243,7 @@ func (b Builder) buildFinal(
 	if err := os.Rename(p.req.SourceDir, workspace); err != nil {
 		return none, fmt.Errorf("stage workspace checkout: %w", err)
 	}
-	tag := b.ownTag(p, "workspace")
+	tag := b.ownTag(p, workspaceStage)
 	err = b.Docker.Stream(ctx, "build", "--tag", tag, "--file", dockerfile, contextDir)
 	if err != nil {
 		return none, fmt.Errorf("build workspace image (lifecycle commands run here): %w", err)

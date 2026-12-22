@@ -241,12 +241,8 @@ func (s *RunSuite) TestStopDrainsADecisionInFlightBeforeTheChannelCloses() {
 	// The proxy closes the client connection before it drains the held handler.
 	_, err = bufio.NewReader(conn).ReadByte()
 	s.Require().ErrorIs(err, io.EOF)
-	select {
-	case err := <-run.done:
-		run.done <- err
-		s.FailNow("Run returned with a decision still in flight", "Run result: %v", err)
-	default:
-	}
+	s.Require().Never(func() bool { return len(run.done) > 0 }, quiet, waitTick,
+		"Run returned with a decision still in flight")
 	release()
 	s.waitForExit(run.done)
 	p.cancel()

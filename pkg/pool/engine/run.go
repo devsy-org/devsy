@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/devsy-org/devsy-signals/attrkey"
@@ -221,7 +222,7 @@ func (e *Engine) startRunLocked(
 	if err := e.discardRemovedBeforeAdmit(keyHash); err != nil {
 		return runStart{}, err
 	}
-	adm, err := e.store.Admit(key)
+	adm, err := e.admit(ctx, key)
 	if err != nil {
 		return runStart{}, err
 	}
@@ -239,7 +240,7 @@ func (e *Engine) startRunLocked(
 	if err := ctx.Err(); err != nil {
 		return e.endUnpromotedRun(ctx, start, err)
 	}
-	cur, err := e.promoteRun(adm.Session)
+	cur, err := e.awaitSlot(ctx, adm.Session)
 	if err != nil {
 		return e.endUnpromotedRun(ctx, start, err)
 	}
@@ -255,6 +256,17 @@ func (e *Engine) startRunLocked(
 	defer e.bindExpiryKey(cur.ID, keyHash)
 	start.admission.Session, err = e.startWorkspaceWithin(ctx, cur, ch, opts)
 	return start, err
+}
+
+func (e *Engine) admit(ctx context.Context, key string) (session.Admission, error) {
+	adm, err := e.store.Admit(key)
+	if !e.waitForSlot || !errors.Is(err, session.ErrPoolFull) {
+		return adm, err
+	}
+	if err := e.endAbandoned(ctx, math.MaxUint64); err != nil {
+		return session.Admission{}, err
+	}
+	return e.store.Admit(key)
 }
 
 func (e *Engine) claimRun(adm session.Admission) bool {
@@ -276,6 +288,62 @@ func (e *Engine) endUnpromotedRun(
 	start.shouldEnd = false
 	delete(e.runOwners, start.admission.Session.ID)
 	return start, errors.Join(runErr, endErr)
+}
+
+const slotPoll = 100 * time.Millisecond
+
+// awaitSlot is called with e.mu held and releases it while it waits.
+func (e *Engine) awaitSlot(ctx context.Context, admitted session.Session) (session.Session, error) {
+	for {
+		cur, err := e.tryPromote(ctx, admitted)
+		if !e.waitForSlot || !errors.Is(err, session.ErrPoolFull) {
+			return cur, err
+		}
+		e.mu.Unlock()
+		select {
+		case <-ctx.Done():
+		case <-time.After(slotPoll):
+		}
+		e.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			return session.Session{}, err
+		}
+		if e.isStopping() {
+			return session.Session{}, ErrShuttingDown
+		}
+	}
+}
+
+func (e *Engine) tryPromote(
+	ctx context.Context, admitted session.Session,
+) (session.Session, error) {
+	if e.waitForSlot {
+		if err := e.endAbandoned(ctx, admitted.Seq); err != nil {
+			return session.Session{}, err
+		}
+	}
+	return e.promoteRun(admitted)
+}
+
+func (e *Engine) abandoned(s session.Session) bool {
+	return s.State == session.StateQueued && s.EndReason == "" && !e.runOwners[s.ID]
+}
+
+func (e *Engine) endAbandoned(ctx context.Context, beforeSeq uint64) error {
+	all, err := e.store.List()
+	if err != nil {
+		return err
+	}
+	for _, s := range all {
+		if s.Seq >= beforeSeq || !e.abandoned(s) {
+			continue
+		}
+		end := session.EndResult{Reason: string(EndPoolRestart)}
+		if _, err := e.endRunLocked(ctx, s.ID, end, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (e *Engine) promoteRun(admitted session.Session) (session.Session, error) {

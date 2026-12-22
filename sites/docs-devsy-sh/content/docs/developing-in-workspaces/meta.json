@@ -9,6 +9,7 @@
     "prebuild-a-workspace",
     "workspace-snapshots",
     "continuous-integration",
+    "agent-pools",
     "dotfiles-in-a-workspace",
     "credentials",
     "secrets",

@@ -11,6 +11,7 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
 	"github.com/devsy-org/devsy/pkg/pool/engine"
+	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 	"github.com/devsy-org/devsy/pkg/pool/session"
 )
 
@@ -36,7 +37,10 @@ func listen(lock *session.Lock, path string) (net.Listener, error) {
 	return channel.Listen(path)
 }
 
-const maxConnections = 64
+const (
+	maxConnections = 64
+	maxRunStreams  = 1 << 29
+)
 
 type connectionSlots chan struct{}
 
@@ -61,12 +65,23 @@ func (slots connectionSlots) dispatch(
 }
 
 func accept(ctx context.Context, ln net.Listener, eng *engine.Engine, handle Handler) error {
+	return make(connectionSlots, maxConnections).accept(ctx, ln, eng, handle)
+}
+
+func slotsFor(capacity poolconfig.Capacity) connectionSlots {
+	streams := min(max(capacity.MaxConcurrent, 0), maxRunStreams) +
+		min(max(capacity.MaxQueued, 0), maxRunStreams)
+	return make(connectionSlots, maxConnections+streams)
+}
+
+func (slots connectionSlots) accept(
+	ctx context.Context, ln net.Listener, eng *engine.Engine, handle Handler,
+) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
 	defer stop()
 	defer func() { _ = ln.Close() }()
-	slots := make(connectionSlots, maxConnections)
 	var delay time.Duration
 	for ctx.Err() == nil {
 		conn, err := ln.Accept()
