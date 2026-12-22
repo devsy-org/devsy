@@ -60,3 +60,19 @@ func (s *EngineSuite) TestRunDoesNotWaitBehindAnAbandonedRun() {
 		}
 	}
 }
+
+func (s *EngineSuite) TestAbandonedRunsDoNotFillTheQueue() {
+	f := s.setupRun()
+	f.eng.waitForSlot = true
+	for {
+		if _, err := f.eng.store.Admit(s.T().Name() + time.Now().String()); err != nil {
+			s.Require().ErrorIs(err, session.ErrPoolFull)
+			break
+		}
+	}
+	jobs := 0
+	_, err := f.eng.Run(s.T().Context(), runKey,
+		func(context.Context, string) error { jobs++; return nil })
+	s.Require().NoError(err)
+	s.Equal(1, jobs)
+}
