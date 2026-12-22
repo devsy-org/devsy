@@ -29,6 +29,7 @@ type ContainerTunnel struct {
 	updateConfigInterval time.Duration
 	user                 string
 	requireExisting      bool
+	requireRunning       bool
 }
 
 // NewContainerTunnel constructs a ContainerTunnel using the workspace client, if proxy is True then
@@ -58,6 +59,12 @@ func (c *ContainerTunnel) AsUser(user string) *ContainerTunnel {
 func (c *ContainerTunnel) RequireExisting() *ContainerTunnel {
 	selected := *c
 	selected.requireExisting = true
+	return &selected
+}
+
+func (c *ContainerTunnel) RequireRunning() *ContainerTunnel {
+	selected := *c
+	selected.requireRunning = true
 	return &selected
 }
 
@@ -251,6 +258,9 @@ func (c *ContainerTunnel) runInContainer(
 	defer closeAndDrain()
 
 	command := containerTunnelCommand(c.client.AgentPath(), workspaceInfo, c.requireExisting)
+	if c.requireRunning {
+		command += " --" + names.RequireRunning
+	}
 	command += log.ForwardFlagString()
 	containerConn, err := devssh.OpenSessionConn(ctx, sshClient, devssh.SessionConnOptions{
 		Command: command,

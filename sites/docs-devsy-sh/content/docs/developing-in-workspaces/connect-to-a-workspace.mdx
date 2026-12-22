@@ -69,6 +69,14 @@ devsy workspace ssh my-workspace
 devsy workspace ssh my-workspace --command "echo Hello World"
 ```
 
+`devsy workspace ssh` starts a stopped workspace before it connects. Scripts and tools that must not wake a stopped workspace can pass `--no-start`:
+
+```sh
+devsy workspace ssh my-workspace --no-start --command "git status"
+```
+
+If the workspace is not running, the command exits with code 69 and reports the error code `workspace_not_running`. `devsy workspace exec` never starts a workspace.
+
 SFTP uses the SSH username for file operations inside the workspace. Files you upload belong to that user, and access follows that user's permissions:
 
 ```sh

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/devcontainer"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/docker"
@@ -255,5 +256,31 @@ func TestStartDevContainerRequireExistingResumesWithoutRecreate(t *testing.T) {
 	}
 	if !received.RequireExisting || !received.NoBuild {
 		t.Fatal("a resume in require-existing mode must pass RequireExisting to Up")
+	}
+}
+
+func TestEnsureDevContainerRequireRunningNeverStarts(t *testing.T) {
+	stopped := &config.ContainerDetails{State: config.ContainerDetailsState{
+		Status: config.ContainerStatusExited,
+	}}
+	for name, found := range map[string]*config.ContainerDetails{"stopped": stopped, "missing": nil} {
+		t.Run(name, func(t *testing.T) {
+			ups := 0
+			runner := upCountingRunner{findResult: found, ups: &ups}
+			cmd := &ContainerTunnelCmd{RequireRunning: true}
+
+			err := cmd.ensureDevContainer(
+				context.Background(),
+				&provider2.AgentWorkspaceInfo{},
+				runner,
+			)
+
+			if !errors.Is(err, clierr.ErrWorkspaceNotRunning) {
+				t.Fatalf("got %v, want ErrWorkspaceNotRunning", err)
+			}
+			if ups != 0 {
+				t.Fatal("require-running must not reach Up")
+			}
+		})
 	}
 }

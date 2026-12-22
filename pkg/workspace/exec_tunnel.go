@@ -10,6 +10,7 @@ import (
 
 	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/pkg/client"
+	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -68,7 +69,8 @@ func (r *tunnelRuntime) FindRunning(
 	}
 	if state != client.StatusRunning {
 		return nil, fmt.Errorf(
-			"workspace %q is not running (status: %s)",
+			"%w: %q has status %s",
+			clierr.ErrWorkspaceNotRunning,
 			r.client.Workspace(),
 			state,
 		)

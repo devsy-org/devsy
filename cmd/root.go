@@ -316,6 +316,9 @@ func exitCodeForError(err error, machineMode bool) int {
 	if cliErr.Code == clierr.CodeBuildFailedRecoverable {
 		return exitcode.BuildFailedRecoverable
 	}
+	if cliErr.Code == clierr.CodeWorkspaceNotRunning {
+		return exitcode.WorkspaceNotRunning
+	}
 	return exitcode.Failure
 }
 
