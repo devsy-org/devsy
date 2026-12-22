@@ -357,7 +357,7 @@ jobs:
 
       - name: assemble this channel's manifests
         env:
-          IS_PRERELEASE: ${{ github.event.release.prerelease }}
+          IS_PRERELEASE: ${{ contains(inputs.tag || github.ref_name, '-') }}
         run: |
           set -euo pipefail
           mkdir -p upload
@@ -467,7 +467,7 @@ jobs:
   publish-homebrew:
     name: Publish Homebrew Formula & Cask
     needs: [build-desktop]
-    if: ${{ !github.event.release.prerelease }}
+    if: ${{ !contains(inputs.tag || github.ref_name, '-') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -571,17 +571,26 @@ jobs:
           git commit -m "devsy ${TAG}"
           git push -u origin HEAD
 
-  prerelease:
-    name: Publish Prerelease
-    needs: [build-desktop, build-flatpak, deploy-update-metadata]
+  finalize:
+    name: Finalize Release
+    needs: [build-desktop, build-flatpak, deploy-update-metadata, publish-homebrew]
+    if: >-
+      ${{ !cancelled() && !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled') && needs.build-flatpak.result == 'success' }}
     permissions:
       contents: write
-    if: github.event.release.prerelease
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
-        with:
-          tag_name: ${{ inputs.tag || github.ref_name }}
-          prerelease: true
-          draft: false
+      - name: publish with its final state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$TAG" == *-* ]]; then
+            gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease
+          else
+            gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease=false --latest
+          fi

@@ -291,6 +291,21 @@ The pull request template asks for three things:
 - Integration tests: CLI changes need Ginkgo e2e tests in `e2e/tests/`. Desktop changes need Playwright e2e tests in `desktop/e2e/`. Unit tests alone do not cover them. If no integration test applies, say why in the PR.
 - Conventional Commits title: the title becomes the squash commit subject.
 
+## Releasing
+
+Publish a GitHub release **as a pre-release** and not as latest, for stable
+versions too. The release workflow builds the downloads and, once they are all
+attached, turns a stable tag such as `v1.2.0` into the latest release. A tag
+with a suffix such as `v1.2.0-beta.1` stays a pre-release. Publishing a stable
+version as a full release would make `releases/latest` point at it before it has
+any downloads.
+
+```sh
+gh release create v1.2.0 --target <commit> --prerelease --generate-notes
+```
+
+If a build job fails, the release stays a pre-release. Re-run the failed jobs.
+
 ## Getting help
 
 - [Documentation](https://devsy.sh/docs)
