@@ -39,7 +39,7 @@ func listen(lock *session.Lock, path string) (net.Listener, error) {
 
 const (
 	maxConnections = 64
-	maxRunStreams  = 1 << 16
+	maxRunStreams  = 1 << 29
 )
 
 type connectionSlots chan struct{}
