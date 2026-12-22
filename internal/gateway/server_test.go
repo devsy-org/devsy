@@ -801,7 +801,9 @@ func (s *ServerSuite) TestKeepAliveClosesUnresponsiveClient() {
 	// A probe on the wire proves the server admitted and registered the
 	// connection. Without it an empty connection list proves nothing.
 	select {
-	case <-reqs:
+	case req := <-reqs:
+		s.Require().NotNil(req, "the connection closed before any keepalive probe arrived")
+		s.Require().Equal("keepalive@openssh.com", req.Type)
 	case <-time.After(5 * time.Second):
 		s.FailNow("the connection was never admitted: no keepalive probe arrived")
 	}

@@ -91,19 +91,7 @@ func NewWorker(opts WorkerOptions) (*Worker, error) {
 // Run serves until ctx ends or the gateway is disabled. It reloads the
 // persisted policy before listening, so a restart never serves stale grants.
 func (w *Worker) Run(ctx context.Context) error {
-	if err := w.acquire(); err != nil {
-		return err
-	}
-	defer w.release()
-	if err := w.start(ctx); err != nil {
-		w.shutdown(w.failureStatus())
-
-		return err
-	}
-	w.wait(ctx)
-	w.shutdown(WorkerStopped)
-
-	return nil
+	return w.run(ctx, nil)
 }
 
 // Mutate applies one change: it persists atomically, applies the result to
@@ -129,6 +117,25 @@ func (w *Worker) Mutate(ctx context.Context, m Mutation) (MutationResult, uint64
 	w.adopt(next)
 
 	return res, w.applied, nil
+}
+
+func (w *Worker) run(ctx context.Context, ready chan<- struct{}) error {
+	if err := w.acquire(); err != nil {
+		return err
+	}
+	defer w.release()
+	if err := w.start(ctx); err != nil {
+		w.shutdown(w.failureStatus())
+
+		return err
+	}
+	if ready != nil {
+		close(ready)
+	}
+	w.wait(ctx)
+	w.shutdown(WorkerStopped)
+
+	return nil
 }
 
 func (w *Worker) acquire() error {
