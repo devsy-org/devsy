@@ -15,6 +15,8 @@ connected owner.
 A run allows four followers, including pending `end` requests, with at most
 16 followers across the pool. If either limit is full, `end` returns
 `pool_full` without cancelling the owner's job.
+With `maxQueued` above zero, an admitted run waits in `queued` until a slot is free, and
+running and waiting jobs together are limited to `maxConcurrent` plus `maxQueued`.
 A session left in `reclaiming` still counts against capacity until cleanup succeeds.
 The daemon retries due reclaims while serving.
 The session TTL starts at promotion and includes time spent spawning.

@@ -239,7 +239,7 @@ func (e *Engine) startRunLocked(
 	if err := ctx.Err(); err != nil {
 		return e.endUnpromotedRun(ctx, start, err)
 	}
-	cur, err := e.promoteRun(adm.Session)
+	cur, err := e.awaitSlot(ctx, adm.Session)
 	if err != nil {
 		return e.endUnpromotedRun(ctx, start, err)
 	}
@@ -276,6 +276,30 @@ func (e *Engine) endUnpromotedRun(
 	start.shouldEnd = false
 	delete(e.runOwners, start.admission.Session.ID)
 	return start, errors.Join(runErr, endErr)
+}
+
+const slotPoll = 100 * time.Millisecond
+
+// awaitSlot is called with e.mu held and releases it while it waits.
+func (e *Engine) awaitSlot(ctx context.Context, admitted session.Session) (session.Session, error) {
+	for {
+		cur, err := e.promoteRun(admitted)
+		if !e.waitForSlot || !errors.Is(err, session.ErrPoolFull) {
+			return cur, err
+		}
+		e.mu.Unlock()
+		select {
+		case <-ctx.Done():
+		case <-time.After(slotPoll):
+		}
+		e.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			return session.Session{}, err
+		}
+		if e.isStopping() {
+			return session.Session{}, ErrShuttingDown
+		}
+	}
 }
 
 func (e *Engine) promoteRun(admitted session.Session) (session.Session, error) {

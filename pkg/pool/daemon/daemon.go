@@ -100,6 +100,7 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 		TTL:          lifecycle.TTL.Duration,
 		Stopping:     func() bool { return ctx.Err() != nil },
 		Now:          clock.Now,
+		WaitForSlot:  cfg.Pool.Spec.Capacity.MaxQueued > 0,
 	})
 	if err != nil {
 		return err
