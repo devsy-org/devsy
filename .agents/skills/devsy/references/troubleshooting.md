@@ -16,8 +16,7 @@ Without the CLI, `workspace_start` resumes the workspace but does not check
 state.
 
 Read runtime and command errors. A configuration lookup does not show
-readiness. Check events and logs. `workspace ping` works only for
-Platform workspaces. Logs do not support proxy providers. Do not default to delete,
+readiness. Check events and logs. Logs do not support proxy providers. Do not default to delete,
 recreate, or reset.
 
 ## Creation timed out
