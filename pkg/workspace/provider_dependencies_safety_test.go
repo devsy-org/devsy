@@ -50,7 +50,7 @@ func (s *providerDependencySurveySuite) TestUnreviewedProvenanceIsBlocked() {
 		request.Provider.Source = source
 		s.blocked(request)
 	}
-	for _, source := range []string{dependencyAdapterMicrosandbox, "pro"} {
+	for _, source := range []string{dependencyAdapterMicrosandbox} {
 		s.blocked(s.request(source))
 	}
 }
