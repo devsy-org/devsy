@@ -37,10 +37,7 @@ type BrowserTunnelParams struct {
 	// helper can skip net.Listen and avoid a probe-to-listen TOCTOU race.
 	ExtraListeners map[string]net.Listener
 
-	// DaemonStartFunc is called when the client is a DaemonClient.
-	// If nil, the SSH tunnel path is always used.
-	DaemonStartFunc func(ctx context.Context, prepared func()) error
-	OnPrepared      func(ctx context.Context)
+	OnPrepared func(ctx context.Context)
 
 	// DisableIdleTimeout opts forwarded ports out of the
 	// EXIT_AFTER_TIMEOUT idle shutdown. Set by callers whose lifecycle
@@ -49,7 +46,7 @@ type BrowserTunnelParams struct {
 	DisableIdleTimeout bool
 }
 
-// StartBrowserTunnel sets up a browser tunnel for IDE access, either via daemon or SSH.
+// StartBrowserTunnel sets up a browser tunnel for IDE access, over SSH.
 func StartBrowserTunnel(ctx context.Context, p BrowserTunnelParams) error {
 	if p.AuthSockID != "" {
 		go func() {
@@ -57,10 +54,6 @@ func StartBrowserTunnel(ctx context.Context, p BrowserTunnelParams) error {
 				log.Error("Failed to setup backhaul SSH connection: ", err)
 			}
 		}()
-	}
-
-	if p.DaemonStartFunc != nil {
-		return p.DaemonStartFunc(ctx, func() { notifyBrowserPrepared(ctx, p) })
 	}
 
 	return startBrowserTunnelSSH(ctx, p)

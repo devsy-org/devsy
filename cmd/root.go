@@ -26,7 +26,6 @@ import (
 	"github.com/devsy-org/devsy/cmd/logout"
 	"github.com/devsy-org/devsy/cmd/machine"
 	"github.com/devsy-org/devsy/cmd/mcp"
-	"github.com/devsy-org/devsy/cmd/platform"
 	poolcmd "github.com/devsy-org/devsy/cmd/pool"
 	"github.com/devsy-org/devsy/cmd/provider"
 	secretscmd "github.com/devsy-org/devsy/cmd/secrets"
@@ -81,12 +80,6 @@ const (
 
     $ devsy provider add docker`
 )
-
-// platformEnabled keeps the platform command tree off until DEVSY_PLATFORM_ENABLED=true;
-// the feature is not ready for general use.
-func platformEnabled() bool {
-	return config.IsPlatformEnabled()
-}
 
 // isMachineLogFormat reports whether the configured --log-format mode produces
 // a structured, machine-parseable stream (json or logfmt). Callers use this to
@@ -489,9 +482,6 @@ func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags)
 		wsCmdPkg.NewWorkspaceCmd(globalFlags),
 		cmdinternal.NewInternalCmd(globalFlags),
 	)
-	if platformEnabled() {
-		rootCmd.AddCommand(platform.NewPlatformCmd(globalFlags))
-	}
 }
 
 func rootPreRun(

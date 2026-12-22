@@ -12,7 +12,6 @@ import (
 	"github.com/devsy-org/devsy/cmd/provider"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
-	daemon "github.com/devsy-org/devsy/pkg/daemon/platform"
 	"github.com/devsy-org/devsy/pkg/platform"
 	pkgprovider "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/version"
@@ -65,7 +64,6 @@ type troubleshootInfo struct {
 	Workspace              *pkgprovider.Workspace
 	WorkspaceStatus        client.Status
 	WorkspaceTroubleshoot  *managementv1.DevsyWorkspaceInstanceTroubleshoot
-	DaemonStatus           *daemon.Status
 
 	Errors []PrintableError `json:",omitempty"`
 }
@@ -142,11 +140,6 @@ func (cmd *TroubleshootCmd) collectWorkspaceInfo(
 			info.addErr("collect platform workspace info", err)
 		}
 	}
-
-	info.DaemonStatus, err = collectDaemonStatus(ctx, workspaceClient)
-	if err != nil {
-		info.addErr("get daemon status", err)
-	}
 }
 
 // collectWorkspacePlatformTroubleshoot locates the platform instance that owns the given
@@ -177,23 +170,6 @@ func collectWorkspacePlatformTroubleshoot(
 		platformInstance.Host,
 		platform.FindInstanceOptions{UID: ws.UID, ProjectName: ws.Platform.Project},
 	)
-}
-
-// collectDaemonStatus returns the local daemon status when the client is a
-// daemon client, or (nil, nil) otherwise.
-func collectDaemonStatus(
-	ctx context.Context,
-	workspaceClient client.BaseWorkspaceClient,
-) (*daemon.Status, error) {
-	daemonClient, ok := workspaceClient.(client.DaemonClient)
-	if !ok {
-		return nil, nil
-	}
-	status, err := daemon.NewLocalClient(daemonClient.Provider()).Status(ctx, true)
-	if err != nil {
-		return nil, err
-	}
-	return &status, nil
 }
 
 // collectPlatformWorkspaceInfo collects troubleshooting information for a Devsy Platform instance.

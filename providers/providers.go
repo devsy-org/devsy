@@ -19,9 +19,6 @@ var MicrosandboxProvider string
 //go:embed podman/provider.yaml
 var PodmanProvider string
 
-//go:embed pro/provider.yaml
-var ProProvider string
-
 // GetBuiltInProviders retrieves the built in providers.
 func GetBuiltInProviders() map[string]string {
 	return map[string]string{
@@ -30,6 +27,5 @@ func GetBuiltInProviders() map[string]string {
 		"kubernetes":   KubernetesProvider,
 		"microsandbox": MicrosandboxProvider,
 		"podman":       PodmanProvider,
-		"pro":          ProProvider,
 	}
 }

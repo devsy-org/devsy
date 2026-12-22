@@ -2,6 +2,7 @@ package up
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -9,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/pkg/agent/tunnel"
+	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -23,8 +26,6 @@ import (
 const testRunWorkspaceID = "run-workspace-test"
 
 type fakeProxyRoute struct{ client2.ProxyClient }
-
-type fakeDaemonRoute struct{ client2.DaemonClient }
 
 type fakeMachineRoute struct {
 	client2.WorkspaceClient
@@ -55,32 +56,40 @@ func isolateDevsyHome(t *testing.T) {
 	t.Cleanup(config.ResetPathManager)
 }
 
-// fakeDaemonClient serves the calls runWorkspace makes on a daemon workspace.
-type fakeDaemonClient struct {
-	client2.DaemonClient
+type fakeRunClient struct {
+	client2.ProxyClient
 	workspace *provider.Workspace
 	result    *config2.Result
 	upOptions []client2.UpOptions
 }
 
-func (f *fakeDaemonClient) Provider() string                     { return "" }
-func (f *fakeDaemonClient) Context() string                      { return "" }
-func (f *fakeDaemonClient) Workspace() string                    { return f.workspace.ID }
-func (f *fakeDaemonClient) WorkspaceConfig() *provider.Workspace { return f.workspace }
-func (f *fakeDaemonClient) Lock(context.Context) error           { return nil }
-func (f *fakeDaemonClient) Unlock()                              {}
+func (f *fakeRunClient) Provider() string                     { return "" }
+func (f *fakeRunClient) Context() string                      { return "" }
+func (f *fakeRunClient) Workspace() string                    { return f.workspace.ID }
+func (f *fakeRunClient) WorkspaceConfig() *provider.Workspace { return f.workspace }
+func (f *fakeRunClient) Lock(context.Context) error           { return nil }
+func (f *fakeRunClient) Unlock()                              {}
 
-func (f *fakeDaemonClient) Up(
-	_ context.Context,
-	options client2.UpOptions,
-) (*config2.Result, error) {
+func (f *fakeRunClient) Up(ctx context.Context, options client2.UpOptions) error {
 	f.upOptions = append(f.upOptions, options)
-	return f.result, nil
+	tunnelClient, err := tunnelserver.NewTunnelClient(
+		options.Stdin,
+		options.Stdout.(io.WriteCloser),
+	)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(f.result)
+	if err != nil {
+		return err
+	}
+	_, err = tunnelClient.SendResult(ctx, &tunnel.Message{Message: string(data)})
+	return err
 }
 
-// newDaemonRunClient needs the isolated home that newRunWorkspaceCmd sets up,
+// newRunClient needs the isolated home that newRunWorkspaceCmd sets up,
 // because the saved result requires the workspace config on disk.
-func newDaemonRunClient(t *testing.T) *fakeDaemonClient {
+func newRunClient(t *testing.T) *fakeRunClient {
 	t.Helper()
 	workspace := &provider.Workspace{
 		ID:      testRunWorkspaceID,
@@ -88,7 +97,7 @@ func newDaemonRunClient(t *testing.T) *fakeDaemonClient {
 		Context: config.DefaultContext,
 	}
 	require.NoError(t, provider.SaveWorkspaceConfig(workspace))
-	return &fakeDaemonClient{
+	return &fakeRunClient{
 		workspace: workspace,
 		result: &config2.Result{
 			SubstitutionContext: &config2.SubstitutionContext{
@@ -124,7 +133,6 @@ func TestValidateInteractiveRouteMessages(t *testing.T) {
 		wantErr     string
 	}{
 		{name: "flag off allows a proxy client", client: &fakeProxyRoute{}},
-		{name: "flag off allows a daemon client", client: &fakeDaemonRoute{}},
 		{name: "machine client is allowed", interactive: true, client: &fakeMachineRoute{}},
 		{name: "unresolved client is allowed", interactive: true},
 		{
@@ -139,12 +147,6 @@ func TestValidateInteractiveRouteMessages(t *testing.T) {
 			interactive: true,
 			client:      &fakeProxyRoute{},
 			wantErr:     "--interactive-post-start is unsupported with proxy workspaces",
-		},
-		{
-			name:        "daemon client is rejected",
-			interactive: true,
-			client:      &fakeDaemonRoute{},
-			wantErr:     "--interactive-post-start is unsupported with daemon workspaces",
 		},
 	}
 	for _, tc := range tests {
@@ -163,7 +165,7 @@ func TestValidateInteractiveRouteMessages(t *testing.T) {
 
 func TestRunWorkspaceRecordsSuccessOnTask(t *testing.T) {
 	cmd, store := newRunWorkspaceCmd(t)
-	client := newDaemonRunClient(t)
+	client := newRunClient(t)
 
 	err := cmd.runWorkspace(context.Background(), testConfig(), client)
 
@@ -178,7 +180,7 @@ func TestRunWorkspaceRecordsSuccessOnTask(t *testing.T) {
 func TestRunWorkspaceWithoutInteractiveFlagSendsNoLifecycleTerminal(t *testing.T) {
 	cmd, _ := newRunWorkspaceCmd(t)
 	cmd.LifecycleTerminal = &provider.LifecycleTerminalRequest{Nonce: "stale"}
-	client := newDaemonRunClient(t)
+	client := newRunClient(t)
 
 	require.NoError(t, cmd.runWorkspace(context.Background(), testConfig(), client))
 
@@ -194,7 +196,7 @@ func TestRunWorkspaceReturnsFinalizeErrorWithoutSucceedingTask(t *testing.T) {
 	cmd.ConfigureSSH = true
 	cmd.SSHConfigPath = filepath.Join(blocker, "config")
 
-	err := cmd.runWorkspace(context.Background(), testConfig(), newDaemonRunClient(t))
+	err := cmd.runWorkspace(context.Background(), testConfig(), newRunClient(t))
 
 	require.ErrorContains(t, err, "not-a-directory")
 	state, getErr := store.Get(cmd.taskID)
@@ -202,12 +204,12 @@ func TestRunWorkspaceReturnsFinalizeErrorWithoutSucceedingTask(t *testing.T) {
 	require.NotEqual(t, task.StatusSucceeded, state.Status)
 }
 
-func TestRunWorkspaceRejectsInteractiveDaemonRouteBeforeAnySideEffect(t *testing.T) {
+func TestRunWorkspaceRejectsInteractiveProxyRouteBeforeAnySideEffect(t *testing.T) {
 	cmd, store := newRunWorkspaceCmd(t)
 	cmd.InteractivePostStart = true
 	stale := &provider.LifecycleTerminalRequest{Nonce: "stale"}
 	cmd.LifecycleTerminal = stale
-	client := newDaemonRunClient(t)
+	client := newRunClient(t)
 	before, err := store.Get(cmd.taskID)
 	require.NoError(t, err)
 
@@ -216,7 +218,7 @@ func TestRunWorkspaceRejectsInteractiveDaemonRouteBeforeAnySideEffect(t *testing
 	require.EqualError(
 		t,
 		err,
-		"--interactive-post-start is unsupported with daemon workspaces",
+		"--interactive-post-start is unsupported with proxy workspaces",
 	)
 	require.Same(t, stale, cmd.LifecycleTerminal, "the terminal request is left alone")
 	require.Nil(t, cmd.statusReporter, "no status reporter is configured")
@@ -231,7 +233,7 @@ func TestRunWorkspaceReturnsInvalidResultFormatError(t *testing.T) {
 	t.Setenv("DEVSY_UI", "")
 	cmd, store := newRunWorkspaceCmd(t)
 	cmd.ResultFormat = "unknown-format"
-	client := newDaemonRunClient(t)
+	client := newRunClient(t)
 	wantErr := func() string {
 		_, err := output.ResolveMode(cmd.ResultFormat)
 		require.Error(t, err)

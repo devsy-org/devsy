@@ -15,7 +15,6 @@ import (
 	storagev1 "github.com/devsy-org/api/pkg/apis/storage/v1"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
-	daemon "github.com/devsy-org/devsy/pkg/daemon/platform"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/platform"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
@@ -201,7 +200,7 @@ func listPlatformWorkspaces(
 		}
 
 		// only get platform providers
-		if !providerConfig.IsProxyProvider() && !providerConfig.IsDaemonProvider() {
+		if !providerConfig.IsProxyProvider() {
 			continue
 		}
 
@@ -276,19 +275,16 @@ func listPlatformInstances(
 	ctx context.Context,
 	params listPlatformInstancesParams,
 ) ([]managementv1.DevsyWorkspaceInstance, error) {
-	switch {
-	case params.providerConfig.IsProxyProvider():
-		return listInstancesProxyProvider(
-			ctx,
-			params.devsyConfig,
-			params.provider,
-			params.providerConfig,
-		)
-	case params.providerConfig.IsDaemonProvider():
-		return listInstancesDaemonProvider(ctx, params.provider, params.owner)
-	default:
+	if !params.providerConfig.IsProxyProvider() {
 		return nil, fmt.Errorf("cannot list platform workspaces with provider %s", params.provider)
 	}
+
+	return listInstancesProxyProvider(
+		ctx,
+		params.devsyConfig,
+		params.provider,
+		params.providerConfig,
+	)
 }
 
 func platformWorkspaceFromInstance(
@@ -398,13 +394,6 @@ func shouldDeleteLocalWorkspace(
 		return false
 	}
 
-	if localWorkspace.Imported {
-		// does remote still exist?
-		if ok := checkInstanceExists(ctx, localWorkspace); ok {
-			return false
-		}
-	}
-
 	hasPlatformCounterpart := slices.ContainsFunc(
 		res.workspaces,
 		func(w *providerpkg.Workspace) bool {
@@ -448,21 +437,4 @@ func listInstancesProxyProvider(
 	}
 
 	return instances, nil
-}
-
-func listInstancesDaemonProvider(
-	ctx context.Context,
-	provider string,
-	owner platform.OwnerFilter,
-) ([]managementv1.DevsyWorkspaceInstance, error) {
-	return daemon.NewLocalClient(provider).ListWorkspaces(ctx, owner)
-}
-
-func checkInstanceExists(ctx context.Context, workspace *providerpkg.Workspace) bool {
-	instance, err := daemon.NewLocalClient(workspace.Provider.Name).GetWorkspace(ctx, workspace.UID)
-	if err != nil || instance == nil {
-		return false
-	}
-
-	return true
 }

@@ -13,7 +13,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	pkglog "github.com/devsy-org/devsy/pkg/log"
@@ -171,9 +170,6 @@ type browserIDEInvocation struct {
 // detached background process so the CLI can return to the prompt while the
 // tunnel remains running.
 //
-// If params.Client is a DaemonClient (platform mode) this falls back to running
-// the tunnel inline because the daemon already runs out-of-process.
-//
 // If a tunnel is already running for this workspace, no new process is
 // spawned; the existing tunnel is reused and its recorded TargetURL is
 // returned (which may differ from tunnelParams.TargetURL when the caller
@@ -191,16 +187,6 @@ func startDetachedBrowserTunnel(
 	inv.RequirePreparation = params.DevsyConfig.ContextOption(
 		config.ContextOptionGitHubCLIForwarding,
 	) == config.BoolTrue
-
-	if _, ok := params.Client.(client.DaemonClient); ok {
-		return runDaemonBrowserTunnel(ctx, daemonTunnelArgs{
-			ContextName:  contextName,
-			WorkspaceID:  workspaceID,
-			TunnelParams: tunnelParams,
-			Inv:          inv,
-			OpenBrowser:  openBrowser,
-		})
-	}
 
 	// Serialize concurrent attempts (e.g. parallel `devsy up`) to avoid
 	// orphaning helper processes by racing on the state file.
@@ -508,52 +494,6 @@ func (inv browserIDEInvocation) openReusedBrowser(
 			"Browser tunnel preparation unavailable; restart the workspace connection before opening its URL",
 		)
 	}
-}
-
-// daemonTunnelArgs bundles the parameters for runDaemonBrowserTunnel to keep
-// its signature small.
-type daemonTunnelArgs struct {
-	ContextName  string
-	WorkspaceID  string
-	TunnelParams tunnel.BrowserTunnelParams
-	Inv          browserIDEInvocation
-	OpenBrowser  bool
-}
-
-// runDaemonBrowserTunnel handles the daemon-client path: reuse an existing
-// helper if one is live, otherwise start the in-process tunnel and open the
-// browser only once the target URL becomes reachable.
-func runDaemonBrowserTunnel(ctx context.Context, a daemonTunnelArgs) (string, error) {
-	unlock, err := acquireTunnelLock(a.ContextName, a.WorkspaceID)
-	if err != nil {
-		return "", fmt.Errorf(
-			"acquire tunnel lock (refusing to start unlocked to avoid orphan helpers): %w",
-			err,
-		)
-	}
-	unlock = sync.OnceFunc(unlock)
-	defer unlock()
-
-	if existing, ok := tryReuseExistingTunnel(a.ContextName, a.WorkspaceID, a.Inv); ok {
-		unlock()
-		a.Inv.openReusedBrowser(ctx, a.ContextName, a.WorkspaceID, existing)
-		return existing.TargetURL, nil
-	}
-
-	// Derive a cancellable context for the probe goroutine. When
-	// StartBrowserTunnel returns (success or failure) the deferred
-	// cancelProbe stops the probe so it does not keep polling a port that
-	// will never come up and emit a misleading "didn't come up" warning
-	// alongside the original error.
-	probeCtx, cancelProbe := context.WithCancel(ctx)
-	defer cancelProbe()
-
-	a.TunnelParams.OnPrepared = func(context.Context) {
-		if a.OpenBrowser {
-			go openBrowserWhenReachable(probeCtx, a.TunnelParams.TargetURL)
-		}
-	}
-	return a.TunnelParams.TargetURL, tunnel.StartBrowserTunnel(ctx, a.TunnelParams)
 }
 
 // OpenBrowserWhenReachable polls the target URL's TCP port until it accepts

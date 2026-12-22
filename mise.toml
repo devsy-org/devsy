@@ -99,11 +99,6 @@ description = "build devsy CLI for development"
 env = { GITHUB_REPOSITORY_OWNER = "devsy-org", DEVSY_CLI_VERSION = "v0.0.0" }
 run = "go tool goreleaser build --id devsy-dev --snapshot --clean"
 
-[tasks."cli:build:dev:pro"]
-description = "build devsy CLI for pro feature (namespace from NS, default: default)"
-env = { GITHUB_REPOSITORY_OWNER = "devsy-org" }
-run = 'DEVSY_PRO_NS="${NS:-default}" go tool goreleaser build --id devsy-pro-dev --snapshot --clean'
-
 [tasks."cli:build:setup-cache"]
 description = "setup cache for CLI builds"
 depends = ["cli:build:dev"]

@@ -6,7 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/client"
+	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/tunnel"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zapcore"
 )
@@ -61,10 +64,17 @@ func TestBrowserReuseReleasesLockWhilePreparationIsPending(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = runDaemonBrowserTunnel(ctx, daemonTunnelArgs{
-			ContextName: "ctx", WorkspaceID: "ws",
-			Inv: browserIDEInvocation{OpenBrowser: true, RequirePreparation: true},
-		})
+		_, _ = startDetachedBrowserTunnel(ctx, IDEParams{
+			Client: preparationClient{},
+			DevsyConfig: &config.Config{
+				DefaultContext: config.DefaultContext,
+				Contexts: map[string]*config.ContextConfig{
+					config.DefaultContext: {Options: map[string]config.OptionValue{
+						config.ContextOptionGitHubCLIForwarding: {Value: config.BoolTrue},
+					}},
+				},
+			},
+		}, tunnel.BrowserTunnelParams{}, browserIDEInvocation{OpenBrowser: true})
 	}()
 	require.Eventually(t, func() bool {
 		return logs.FilterMessageSnippet("browser tunnel already running").Len() == 1
@@ -100,3 +110,8 @@ func TestBrowserReuseReleasesLockWhilePreparationIsPending(t *testing.T) {
 		t.Fatal("browser reuse did not observe cancellation")
 	}
 }
+
+type preparationClient struct{ client.BaseWorkspaceClient }
+
+func (preparationClient) Context() string   { return "ctx" }
+func (preparationClient) Workspace() string { return "ws" }

@@ -6,8 +6,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"time"
 
@@ -17,10 +15,8 @@ import (
 	config2 "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/extract"
-	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/ts"
 )
 
 func (cmd *SetupContainerCmd) syncMounts(ctx context.Context, state *containerState) error {
@@ -112,83 +108,7 @@ func streamMount(
 	m *config.Mount,
 	tunnelClient tunnel.TunnelClient,
 ) error {
-	// if we have a platform workspace socket we connect directly to it
-	if workspaceInfo.CLIOptions.Platform.Enabled {
-		return streamMountFromPlatform(ctx, workspaceInfo, m)
-	}
-
 	return streamMountFromTunnel(ctx, m, tunnelClient)
-}
-
-func streamMountFromPlatform(
-	ctx context.Context,
-	workspaceInfo *provider2.ContainerWorkspaceInfo,
-	m *config.Mount,
-) error {
-	log.Infof("Download %s into DevContainer %s", m.Source, m.Target)
-	req, err := buildPlatformDownloadRequest(ctx, workspaceInfo, m)
-	if err != nil {
-		return err
-	}
-
-	// Verified unless the user opted out with DEVSY_INSECURE_TLS: the request
-	// carries the platform access key.
-	httpClient := &http.Client{
-		Transport: &http.Transport{
-			TLSClientConfig: devsyhttp.TLSConfig(devsyhttp.InsecureTLSEnabled()),
-		},
-	}
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("download workspace: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	// check if the response is ok
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf(
-			"download workspace: body = %s, status = %s",
-			string(body),
-			resp.Status,
-		)
-	}
-
-	progressReader := &progressReader{
-		Reader: resp.Body,
-	}
-
-	if err := extract.Extract(progressReader, m.Target); err != nil {
-		return fmt.Errorf("stream mount %s: %w", m.String(), err)
-	}
-
-	return nil
-}
-
-// buildPlatformDownloadRequest builds the authenticated request to the
-// runner proxy socket that serves m.Source for download.
-func buildPlatformDownloadRequest(
-	ctx context.Context,
-	workspaceInfo *provider2.ContainerWorkspaceInfo,
-	m *config.Mount,
-) (*http.Request, error) {
-	downloadURL := fmt.Sprintf(
-		"https://%s/kubernetes/management/apis/management.devsy.sh/v1/namespaces/%s/devsyworkspaceinstances/%s/download?path=%s", //nolint:lll // pre-existing, relocated by funlen extraction; out of scope for this PR
-		ts.RemoveProtocol(workspaceInfo.CLIOptions.Platform.PlatformHost),
-		workspaceInfo.CLIOptions.Platform.InstanceNamespace,
-		workspaceInfo.CLIOptions.Platform.InstanceName,
-		url.QueryEscape(m.Source),
-	)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
-	}
-	req.Header.Set(
-		"Authorization",
-		fmt.Sprintf("Bearer %s", workspaceInfo.CLIOptions.Platform.AccessKey),
-	)
-
-	return req, nil
 }
 
 func streamMountFromTunnel(

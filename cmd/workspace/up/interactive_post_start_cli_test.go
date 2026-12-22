@@ -79,18 +79,11 @@ func (s *InteractivePostStartCLISuite) TestDispatchRejectsInteractiveUnsupported
 	require.ErrorContains(t, err, "platform-managed")
 
 	cmd.Platform.Enabled = false
-	for _, client := range []client2.BaseWorkspaceClient{
-		interactiveProxyClient{}, interactiveDaemonClient{},
-	} {
-		_, err := cmd.dispatchClient(context.Background(), &config.Config{}, client)
-		require.ErrorContains(t, err, "unsupported")
-	}
+	_, err = cmd.dispatchClient(context.Background(), &config.Config{}, interactiveProxyClient{})
+	require.ErrorContains(t, err, "unsupported")
 }
 
-type (
-	interactiveProxyClient  struct{ client2.ProxyClient }
-	interactiveDaemonClient struct{ client2.DaemonClient }
-)
+type interactiveProxyClient struct{ client2.ProxyClient }
 
 func (s *InteractivePostStartCLISuite) TestInteractivePostStartTerminalDimensions() {
 	t := s.T()

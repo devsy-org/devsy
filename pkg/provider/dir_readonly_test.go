@@ -22,7 +22,6 @@ func TestLoadProviderConfigReadOnlyOverlay(t *testing.T) {
 		internal     bool
 	}{
 		{"custom-docker", DockerDriver, true},
-		{"devsy-pro", "pro", true},
 		{"custom-microsandbox", MicrosandboxDriver, true},
 		{DockerDriver, "retired-source", true},
 		{DockerDriver, DockerDriver, false},

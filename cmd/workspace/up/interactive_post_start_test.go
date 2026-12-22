@@ -685,7 +685,6 @@ func (s *InteractivePostStartSuite) TestUnsupportedRoutesBeforePreparation() {
 	}{
 		{name: "platform", platform: true},
 		{name: "proxy", client: interactiveProxyClient{}},
-		{name: "daemon", client: interactiveDaemonClient{}},
 	} {
 		s.Run(tc.name, func() {
 			calls := 0

@@ -6,19 +6,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/cmd/internal/agentcontainer"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/gitcredentials"
 	devsyhttp "github.com/devsy-org/devsy/pkg/http"
-	"github.com/devsy-org/devsy/pkg/ts"
 	"github.com/spf13/cobra"
 )
 
@@ -61,8 +57,8 @@ func (cmd *GitCredentialsCmd) Run(ctx context.Context, args []string) error {
 	}
 
 	credentialsReq := gitcredentials.ParseCredentials(string(raw))
-	credentials := getCredentialsFromWorkspaceServer(&credentialsReq)
-	if credentials == nil && cmd.Port != 0 {
+	var credentials *gitcredentials.GitCredentials
+	if cmd.Port != 0 {
 		credentials = getCredentialsFromLocalMachine(&credentialsReq, cmd.Port)
 	}
 
@@ -73,46 +69,6 @@ func (cmd *GitCredentialsCmd) Run(ctx context.Context, args []string) error {
 	// git's credential helper protocol reads the response from stdout verbatim.
 	_, _ = os.Stdout.WriteString(credentials.Encode())
 	return nil
-}
-
-func getCredentialsFromWorkspaceServer(
-	credentials *gitcredentials.GitCredentials,
-) *gitcredentials.GitCredentials {
-	if _, err := os.Stat(filepath.Join(agentcontainer.RootDir, ts.RunnerProxySocket)); err != nil {
-		// workspace server is not running
-		return nil
-	}
-
-	httpClient := &http.Client{
-		Transport: &http.Transport{
-			DialContext: func(_ context.Context, _, _ string) (net.Conn, error) {
-				return net.Dial("unix", filepath.Join(agentcontainer.RootDir, ts.RunnerProxySocket))
-			},
-		},
-	}
-
-	credentials, credentialsErr := doRequest(
-		httpClient,
-		credentials,
-		"http://runner-proxy/git-credentials",
-	)
-	if credentialsErr != nil {
-		// #nosec G302 -- TODO Consider using a more secure permission setting and ownership if needed.
-		file, err := os.OpenFile(
-			"/tmp/git-credentials-error.log",
-			os.O_APPEND|os.O_CREATE|os.O_WRONLY,
-			0o644,
-		)
-		if err != nil {
-			return nil
-		}
-		defer func() { _ = file.Close() }()
-
-		_, _ = fmt.Fprintf(file, "get credentials from workspace server: %v\n", credentialsErr)
-		return nil
-	}
-
-	return credentials
 }
 
 func getCredentialsFromLocalMachine(

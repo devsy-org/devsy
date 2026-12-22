@@ -70,28 +70,6 @@ func TestLoadProviderConfig_PreservesCustomizations(t *testing.T) {
 		"exec block must still be refreshed from embedded yaml")
 }
 
-// TestLoadProviderConfig_RefreshesProBySourceID guards the case where a
-// built-in's provider Name differs from its source id: pro is stored as
-// "devsy-pro" but keyed in the embedded map as "pro". Refresh must key off
-// Source.Raw (the source id), not Name, or the pro provider keeps a stale config.
-func TestLoadProviderConfig_RefreshesProBySourceID(t *testing.T) {
-	setupTestHome(t)
-
-	stale := &ProviderConfig{
-		Name:    "devsy-pro",
-		Version: staleVersion,
-		Source:  ProviderSource{Internal: true, Raw: "pro"},
-		Exec:    ProviderCommands{Daemon: &DaemonCommands{Start: []string{"stale start"}}},
-	}
-	require.NoError(t, SaveProviderConfig(config.DefaultContext, stale))
-
-	loaded, err := LoadProviderConfig(config.DefaultContext, "devsy-pro")
-	require.NoError(t, err)
-	require.NotNil(t, loaded.Exec.Daemon, "pro exec must be refreshed from embedded yaml")
-	require.NotEqual(t, []string{"stale start"}, []string(loaded.Exec.Daemon.Start),
-		"pro provider exec must be refreshed from embedded yaml via Source.Raw")
-}
-
 // TestLoadProviderConfig_UnknownInternalFallsBack ensures an internal provider
 // whose name is not a built-in (e.g. a removed/renamed provider lingering on
 // disk) falls back to the stored config rather than failing or returning empty.

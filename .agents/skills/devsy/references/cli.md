@@ -47,8 +47,6 @@ timeout limits.
   lifecycle journal for pending or failed creation, start, and stop.
 - `devsy workspace logs <name>`: agent logs. Proxy providers do not support
   them. Set a host timeout.
-- `devsy workspace ping <name>`: hidden command for Devsy Platform workspaces
-  only. It does not check container health.
 - `devsy workspace troubleshoot <name>`: hidden command. It prints JSON with
   config, provider, and workspace information, plus an optional `Errors` array.
   Read the `Errors` array even when the process exits with success. Redact

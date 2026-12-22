@@ -13,7 +13,6 @@ import (
 	"charm.land/huh/v2"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
-	"github.com/devsy-org/devsy/pkg/client/clientimplementation/daemonclient"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/encoding"
 	"github.com/devsy-org/devsy/pkg/file"
@@ -188,7 +187,10 @@ func getWorkspaceClient(
 	case provider.IsProxyProvider():
 		return clientimplementation.NewProxyClient(devsyConfig, provider, workspace)
 	case provider.IsDaemonProvider():
-		return daemonclient.New(devsyConfig, provider, workspace)
+		return nil, fmt.Errorf(
+			"provider %q is a daemon provider, which is no longer supported",
+			provider.Name,
+		)
 	default:
 		return clientimplementation.NewWorkspaceClient(devsyConfig, provider, workspace, machine)
 	}
