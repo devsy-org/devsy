@@ -1,9 +1,10 @@
-// Package specbuild prepares pool runs without building or pulling images.
 package specbuild
 
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -30,26 +31,34 @@ type Request struct {
 	Env                      map[string]string
 	Egress                   *provider.EgressSpec
 	Limits                   poolconfig.ResourceLimits
+	Warn                     func(string)
 }
 
 type ImageRequest struct {
 	SourceDir, Ref, Image string
+	ConfigPath            string
+	WorkspaceFolder       string
+	Config                *config.DevContainerConfig
 }
 
 type ImageInfo struct {
-	ID       string
-	Metadata json.RawMessage
+	ID         string
+	Metadata   json.RawMessage
+	ExecPrefix []string
 }
 
-// ImageResolver supplies an already available immutable image ID and its own
-// devcontainer.metadata label. It must not build, pull or fetch features.
 type ImageResolver interface {
 	Resolve(context.Context, ImageRequest) (ImageInfo, error)
 }
 
 // Built holds a spec checked by Prepare. Its zero value is invalid.
 type Built struct {
-	spec provider.Spec
+	spec       provider.Spec
+	execPrefix []string
+}
+
+func (b Built) ExecPrefix() []string {
+	return slices.Clone(b.execPrefix)
 }
 
 // Spec returns the prepared spec and reports whether Prepare produced it.
@@ -81,16 +90,17 @@ func Prepare(ctx context.Context, req Request, images ImageResolver) (Built, err
 	if err != nil {
 		return Built{}, err
 	}
+	req.SourceDir = source
+	req.DevcontainerPath = configPath(req)
 	raw, err := loadConfig(req, source)
 	if err != nil {
 		return Built{}, err
 	}
-	req.SourceDir = source
 	d, err := checkedConfig(req, raw, policy)
 	if err != nil {
 		return Built{}, err
 	}
-	if err := supported(d); err != nil {
+	if err := supported(d, req.Warn); err != nil {
 		return Built{}, err
 	}
 	d.WorkspaceFolder = workspaceFolder(req, d.WorkspaceFolder)
@@ -98,6 +108,27 @@ func Prepare(ctx context.Context, req Request, images ImageResolver) (Built, err
 		return Built{}, refusedWorkspaceFolder()
 	}
 	return imageSpec(ctx, req, d, images)
+}
+
+const (
+	defaultConfigPath = ".devcontainer/devcontainer.json"
+	rootConfigPath    = ".devcontainer.json"
+)
+
+func configPath(req Request) string {
+	if req.DevcontainerPath != "" {
+		return req.DevcontainerPath
+	}
+	if req.ReadConfig == nil && !exists(filepath.Join(req.SourceDir, defaultConfigPath)) &&
+		exists(filepath.Join(req.SourceDir, rootConfigPath)) {
+		return rootConfigPath
+	}
+	return defaultConfigPath
+}
+
+func exists(name string) bool {
+	_, err := os.Lstat(name)
+	return err == nil
 }
 
 func loadConfig(req Request, source string) (document, error) {
@@ -112,14 +143,15 @@ func checkedConfig(
 	raw document,
 	policy spawnpolicy.Settings,
 ) (config.DevContainerConfig, error) {
-	if _, err := check(raw, policy); err != nil {
-		return config.DevContainerConfig{}, err
+	var none config.DevContainerConfig
+	if _, err := checkContained(req, raw, policy); err != nil {
+		return none, err
 	}
 	folder := req.ContainerWorkspaceFolder
 	if folder == "" {
 		folder, _ = raw[fieldWorkspaceFolder].(string)
 		if strings.Contains(folder, "${localWorkspaceFolder}") {
-			return config.DevContainerConfig{}, refusedWorkspaceFolder()
+			return none, refusedWorkspaceFolder()
 		}
 	}
 	if folder == "" {
@@ -130,11 +162,15 @@ func checkedConfig(
 		ContainerWorkspaceFolder: folder,
 		Env:                      req.Env,
 	}
+	if strings.Contains(folder, "${localWorkspaceFolderBasename}") {
+		sub.ContainerWorkspaceFolder = strings.ReplaceAll(
+			folder, "${localWorkspaceFolderBasename}", filepath.Base(req.SourceDir))
+	}
 	var resolved document
 	if config.Substitute(&sub, raw, &resolved) != nil {
-		return config.DevContainerConfig{}, refused("config")
+		return none, refused("config")
 	}
-	return check(resolved, policy)
+	return checkContained(req, resolved, policy)
 }
 
 func imageSpec(
@@ -143,20 +179,24 @@ func imageSpec(
 	d config.DevContainerConfig,
 	images ImageResolver,
 ) (Built, error) {
-	if images == nil || d.Image == "" {
+	if images == nil || (d.Image == "" && d.GetDockerfile() == "") {
 		return Built{}, refused("image")
 	}
-	info, err := images.Resolve(
-		ctx,
-		ImageRequest{SourceDir: req.SourceDir, Ref: req.Ref, Image: d.Image},
-	)
-	if err != nil || !imageID.MatchString(info.ID) {
+	info, err := images.Resolve(ctx, ImageRequest{
+		SourceDir: req.SourceDir, Ref: req.Ref, Image: d.Image,
+		ConfigPath:      filepath.Join(req.SourceDir, req.DevcontainerPath),
+		WorkspaceFolder: d.WorkspaceFolder, Config: &d,
+	})
+	if err != nil {
+		return Built{}, fmt.Errorf("build pool workspace image: %w", err)
+	}
+	if !imageID.MatchString(info.ID) {
 		return Built{}, refused("image")
 	}
 	if len(info.Metadata) != 0 {
 		return Built{}, refused("image.metadata")
 	}
-	return Built{spec: provider.Spec{
+	return Built{execPrefix: slices.Clone(info.ExecPrefix), spec: provider.Spec{
 		Image: info.ID, WorkspaceFolder: d.WorkspaceFolder, Egress: cloneEgress(req.Egress),
 		Limits: req.Limits, LocalImagesOnly: true,
 	}}, nil

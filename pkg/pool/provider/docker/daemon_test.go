@@ -795,6 +795,7 @@ func hardenedFlagWidth(flag string) int {
 	case "--read-only", "--privileged=false", "--no-healthcheck":
 		return 1
 	case "--cap-drop",
+		"--cgroupns",
 		flagSecurityOpt,
 		"--ipc",
 		"--user",

@@ -43,14 +43,10 @@ func TestLocalInheritanceMatchesSharedParser(t *testing.T) {
 	require.JSONEq(t, string(golden), configJSON(t, pool))
 
 	images := &fakeImages{}
-	built, err := Prepare(t.Context(), req, images)
-	checkRefusal(
-		t,
-		built,
-		err,
-		spawnpolicy.Refusal{Reason: spawnpolicy.ReasonConfig, Field: fieldContainerEnv},
-	)
-	require.Empty(t, images.calls)
+	_, err = Prepare(t.Context(), req, images)
+	require.NoError(t, err)
+	require.Len(t, images.calls, 1)
+	require.Equal(t, resolved.ContainerEnv, images.calls[0].Config.ContainerEnv)
 }
 
 func TestPoolInheritanceDeliberateDifferences(t *testing.T) {
@@ -71,9 +67,9 @@ func TestPoolInheritanceDeliberateDifferences(t *testing.T) {
 			spawnpolicy.Refusal{Reason: spawnpolicy.ReasonHostEnvRef, Field: "config"},
 		},
 		{
-			"features are never fetched",
+			"features alone name no image",
 			`{"features":{"./missing-feature":{}}}`,
-			spawnpolicy.Refusal{Reason: spawnpolicy.ReasonConfig, Field: "features"},
+			spawnpolicy.Refusal{Reason: spawnpolicy.ReasonConfig, Field: fieldImage},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

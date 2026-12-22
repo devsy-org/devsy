@@ -79,7 +79,7 @@ func TestCheckBeforeAndAfterSubstitution(t *testing.T) {
 	require.NoError(t, err)
 	raw, err := load(source, req.DevcontainerPath)
 	require.NoError(t, err)
-	_, err = check(raw, policy)
+	err = check(raw, policy)
 	require.NoError(t, err)
 	built, err := Prepare(t.Context(), req, images)
 	checkRefusal(
@@ -231,7 +231,7 @@ func TestPrepareRefusesEmptyImageBeforeResolve(t *testing.T) {
 		t,
 		built,
 		err,
-		spawnpolicy.Refusal{Reason: spawnpolicy.ReasonConfig, Field: "image"},
+		spawnpolicy.Refusal{Reason: spawnpolicy.ReasonConfig, Field: fieldImage},
 	)
 	require.Empty(t, images.calls)
 }

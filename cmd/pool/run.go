@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 	"github.com/devsy-org/devsy/pkg/pool/session"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
@@ -86,7 +85,7 @@ type runAgent struct {
 }
 
 func (o runOptions) request(name string) (runRequest, error) {
-	conf, err := poolconfig.Load(o.file)
+	conf, err := loadPool(o.file)
 	if err != nil {
 		return runRequest{}, err
 	}

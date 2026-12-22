@@ -216,7 +216,7 @@ func egressContainerCreateArgs(
 	}
 	args := roleCreateFlags(spec, network.id, root, process.role)
 	args = append(args, flagLabel, enforcedLabel+"=true",
-		"--cap-drop", "NET_RAW", flagSecurityOpt, noPrivileges)
+		"--cap-drop", "NET_RAW", flagSecurityOpt, noPrivileges, "--cgroupns", "private")
 	for _, env := range workspaceImageProxyEnv(network.addr, process.imageEnv) {
 		args = append(args, flagEnv, env)
 	}

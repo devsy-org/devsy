@@ -47,8 +47,11 @@ func (r engineRunner) Run(
 	observe engine.RunObserver,
 ) (session.Admission, provider.ExecResult, error) {
 	var result provider.ExecResult
+	var built specbuild.Built
 	job := func(ctx context.Context, id string) (engine.JobResult, error) {
 		var err error
+		req := req
+		req.Agent.Argv = append(built.ExecPrefix(), req.Agent.Argv...)
 		result, err = r.exec(ctx, id, req)
 		return engine.JobResult{ExitCode: &result.ExitCode, TimedOut: result.TimedOut}, err
 	}
@@ -56,7 +59,8 @@ func (r engineRunner) Run(
 		adm, err := r.engine.RunObserved(ctx, req.RequestID, job, observe)
 		return adm, result, err
 	}
-	built, err := r.prepareWithin(ctx, req.Ref)
+	var err error
+	built, err = r.prepareWithin(ctx, req.Ref)
 	if err != nil {
 		return session.Admission{}, result, err
 	}

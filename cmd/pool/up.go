@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -16,14 +17,16 @@ import (
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/pool/daemon"
-	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 	"github.com/devsy-org/devsy/pkg/pool/provider/docker"
 	"github.com/spf13/cobra"
 )
 
 func NewUpCmd() *cobra.Command {
 	return newUpCmd(
-		upOptions{goos: runtime.GOOS, query: docker.CLI{MaxOutput: 64 << 10}, run: daemon.Run},
+		upOptions{
+			goos: runtime.GOOS, query: docker.CLI{MaxOutput: 64 << 10}, run: daemon.Run,
+			prepare: prepareLocalRuns,
+		},
 	)
 }
 
@@ -31,9 +34,10 @@ func newUpCmd(opts upOptions) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "up",
 		Short: "Start a local agent workspace pool",
-		Long: "Start a local agent workspace pool. Job submission is disabled unless both local flags are set.\n" +
-			"Local runs require native Linux Docker, a clean checkout at the full spec.source.ref commit,\n" +
-			"and preloaded workspace and sidecar images. The pool does not pass the checkout into the job.",
+		Long: "Start a local agent workspace pool on native Linux Docker.\n\n" +
+			"The pool clones spec.source at spec.source.ref, builds its devcontainer and copies the\n" +
+			"checkout into the workspace image. Image builds and create commands have normal network\n" +
+			"access, so use only commits you trust. Jobs are limited to spec.egress.",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -47,14 +51,17 @@ func newUpCmd(opts upOptions) *cobra.Command {
 			defer cancel()
 			disarm := opts.watchdog.arm(signals, stop, cancel)
 			defer disarm()
+			opts.log = cmd.ErrOrStderr()
 			return runPool(ctx, opts)
 		},
 	}
 	cmd.Flags().StringVarP(&opts.file, names.File, "f", "pool.yaml", "Path to the pool file")
 	cmd.Flags().
-		StringVar(&opts.local.checkout, "local-checkout", "", "Staged checkout at spec.source.ref")
+		StringVar(&opts.local.checkout, "local-checkout", "",
+			"Clone this local repository in place of spec.source.repo")
 	cmd.Flags().
-		StringVar(&opts.local.sidecar, "local-sidecar-image", "", "Preloaded egress sidecar image for local runs")
+		StringVar(&opts.local.sidecar, "local-sidecar-image", "",
+			"Use this egress sidecar image in place of building one")
 	return cmd
 }
 
@@ -64,6 +71,8 @@ type upOptions struct {
 	run        func(context.Context, daemon.Config) error
 	watchdog   shutdownWatchdog
 	local      localRunOptions
+	log        io.Writer
+	prepare    func(context.Context, localRunOptions, prepareRequest) (prepareRun, error)
 }
 
 type shutdownWatchdog struct {
@@ -106,7 +115,7 @@ func runPool(ctx context.Context, opts upOptions) error {
 	if !hostSupportsEnforcement(check, opts.goos, opts.query) {
 		return errors.New("a native Linux Docker daemon is required")
 	}
-	pool, err := poolconfig.Load(opts.file)
+	pool, err := loadPool(opts.file)
 	if err != nil {
 		return err
 	}
@@ -114,9 +123,19 @@ func runPool(ctx context.Context, opts upOptions) error {
 	if err != nil {
 		return err
 	}
-	prepare, err := opts.local.preparer(pool, opts.query)
-	if err != nil {
-		return err
+	if pool.Spec.Provider.Name != "docker" {
+		return errors.New("pool up requires the docker provider")
+	}
+	var prepare prepareRun
+	if opts.prepare != nil {
+		prepare, err = opts.prepare(
+			ctx,
+			opts.local,
+			prepareRequest{pool: pool, root: root, log: opts.log},
+		)
+		if err != nil {
+			return err
+		}
 	}
 	err = opts.run(ctx, daemon.Config{Pool: pool, Root: root, PrepareRun: prepare})
 	if _, ok := errors.AsType[*docker.CommandError](err); ok {

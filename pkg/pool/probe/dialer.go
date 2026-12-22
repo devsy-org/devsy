@@ -145,6 +145,7 @@ func classifyNetworkError(ctx context.Context, err error) string {
 	switch {
 	case errors.Is(err, syscall.ENETUNREACH),
 		errors.Is(err, syscall.EHOSTUNREACH),
+		errors.Is(err, syscall.EAFNOSUPPORT),
 		errors.Is(err, context.DeadlineExceeded):
 		return Blocked
 	}

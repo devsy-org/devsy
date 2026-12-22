@@ -17,7 +17,7 @@ func TestLoaderRefusesCaseVariantKeys(t *testing.T) {
 	const rootTemplate = `{%s,%s,}`
 	for _, tc := range []struct{ name, lower, upper, template string }{
 		{"privilege flag", `"privileged":false`, `"Privileged":true`, rootTemplate},
-		{"image", `"image":"a"`, `"Image":"b"`, rootTemplate},
+		{fieldImage, `"image":"a"`, `"Image":"b"`, rootTemplate},
 		{"run args", `"runArgs":["--init"]`, `"RunArgs":["--network=host"]`, rootTemplate},
 		{"nested build", `"context":"ok"`, `"Context":"/x"`, `{"build":{/* order */ %s,%s,},}`},
 	} {
