@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
 	"sync"
@@ -39,6 +40,7 @@ type engineRunner struct {
 	timeout      time.Duration
 	spawnTimeout time.Duration
 	prepare      func(context.Context, string) (specbuild.Built, error)
+	scratch      string
 }
 
 func (r engineRunner) Run(
@@ -52,7 +54,7 @@ func (r engineRunner) Run(
 		var err error
 		req := req
 		req.Agent.Argv = append(built.ExecPrefix(), req.Agent.Argv...)
-		result, err = r.exec(ctx, id, req)
+		result, err = r.execWithPatch(ctx, id, req, built.WorkspaceFolder())
 		return engine.JobResult{ExitCode: &result.ExitCode, TimedOut: result.TimedOut}, err
 	}
 	if r.prepare == nil {
@@ -77,6 +79,24 @@ func (r engineRunner) prepareWithin(ctx context.Context, ref string) (specbuild.
 }
 
 var errJobTimeout = errors.New("pool job timeout expired")
+
+func (r engineRunner) execWithPatch(
+	ctx context.Context,
+	id string,
+	req request,
+	folder string,
+) (provider.ExecResult, error) {
+	if req.patchDone == nil {
+		return r.exec(ctx, id, req)
+	}
+	job, err := r.startPatch(ctx, id, folder)
+	if err != nil {
+		return provider.ExecResult{}, fmt.Errorf("record the starting workspace: %w", err)
+	}
+	result, err := r.exec(ctx, id, req)
+	req.patchDone(job.finish(ctx))
+	return result, err
+}
 
 func (r engineRunner) exec(
 	ctx context.Context,
@@ -124,6 +144,7 @@ func (cfg runtimeConfig) runService(eng *engine.Engine, backend Backend) *runSer
 			timeout:      cfg.Pool.Spec.Lifecycle.JobTimeout.Duration,
 			spawnTimeout: cfg.Pool.Spec.Lifecycle.SpawnTimeout.Duration,
 			prepare:      cfg.PrepareRun,
+			scratch:      cfg.lock.Dir(),
 		}
 	}
 	return service
@@ -205,6 +226,7 @@ func (s *runService) startRequestedRun(ctx context.Context, req request, h *hist
 	if err := provider.CheckExec(execRequest(req)); err != nil {
 		return invalidFrame("invalid agent command")
 	}
+	sendPatch := collectPatch(&req, h)
 	adm, output, err := s.run.Run(ctx, req, progressFrames(req.RequestID, h))
 	if errors.Is(err, engine.ErrNotEndable) {
 		adm.Session = s.recorded(adm.Session)
@@ -217,6 +239,7 @@ func (s *runService) startRequestedRun(ctx context.Context, req request, h *hist
 	}
 	h.output("stdout", output.Stdout)
 	h.output("stderr", output.Stderr)
+	sendPatch()
 	return s.exit(adm.Session)
 }
 

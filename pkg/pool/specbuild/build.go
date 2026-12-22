@@ -57,6 +57,8 @@ type Built struct {
 	execPrefix []string
 }
 
+func (b Built) WorkspaceFolder() string { return b.spec.WorkspaceFolder }
+
 func (b Built) ExecPrefix() []string {
 	return slices.Clone(b.execPrefix)
 }

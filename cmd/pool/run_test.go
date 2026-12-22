@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/workspace"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -35,7 +36,7 @@ func TestPoolRunKeepsRequestConnectionOpen(t *testing.T) {
 		RequestID: "test-key",
 		Agent:     runAgent{Argv: []string{"echo"}},
 	}
-	require.NoError(t, submitRun(ctx, socket, req, runOutput{&out, &errOut}))
+	require.NoError(t, submitRun(ctx, socket, req, runOutput{stdout: &out, stderr: &errOut}))
 	require.NoError(t, <-result)
 	require.Equal(t, req, <-request)
 	require.Equal(t, "out", out.String())
@@ -90,9 +91,38 @@ func TestPoolRunTerminalResult(t *testing.T) {
 		{`{"type":"exit","code":124}` + "\n", 124},
 		{`{"type":"exit","code":130}` + "\n", 130},
 	} {
-		err := (runOutput{io.Discard, io.Discard}).readFrames(bytes.NewBufferString(tc.wire))
+		out := runOutput{stdout: io.Discard, stderr: io.Discard}
+		err := out.readFrames(bytes.NewBufferString(tc.wire))
 		status, ok := errors.AsType[*workspace.CommandExitError](err)
 		require.True(t, ok, "%v", err)
 		require.Equal(t, tc.code, status.Code)
+	}
+}
+
+func TestPatchFramesAreSaved(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "changes.patch")
+	out := runOutput{stdout: io.Discard, stderr: io.Discard, patch: &patchFile{path: path}}
+	wire := `{"type":"patch","data":"b25l"}
+{"type":"patch","data":"dHdv"}
+{"type":"exit","code":2}
+`
+	err := out.patch.save(out.readFrames(bytes.NewBufferString(wire)))
+	var exit *workspace.CommandExitError
+	require.ErrorAs(t, err, &exit)
+	got, err := os.ReadFile(filepath.Clean(path))
+	require.NoError(t, err)
+	assert.Equal(t, "onetwo", string(got))
+}
+
+func TestMissingPatchIsAnError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "changes.patch")
+	for wire, want := range map[string]string{
+		`{"type":"exit","code":0}`: "no patch",
+		`{"type":"patch_error","message":"too large"}` + "\n" + `{"type":"exit","code":0}`: "too large",
+	} {
+		out := runOutput{stdout: io.Discard, stderr: io.Discard, patch: &patchFile{path: path}}
+		err := out.patch.save(out.readFrames(bytes.NewBufferString(wire + "\n")))
+		require.ErrorContains(t, err, want)
+		assert.NoFileExists(t, path)
 	}
 }

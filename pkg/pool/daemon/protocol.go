@@ -24,8 +24,11 @@ type request struct {
 	Session    string       `json:"session,omitempty"`
 	Ref        string       `json:"ref,omitempty"`
 	PromptFile string       `json:"prompt_file,omitempty"`
+	Patch      bool         `json:"patch,omitempty"`
 	Agent      agentCommand `json:"agent"`
 	Stdin      []byte       `json:"-"`
+
+	patchDone func([]byte, error)
 }
 
 type agentCommand struct {

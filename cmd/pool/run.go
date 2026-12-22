@@ -26,7 +26,7 @@ const (
 )
 
 type runOptions struct {
-	file, agent, key, ref, prompt string
+	file, agent, key, ref, prompt, patch string
 }
 
 func newRunCmd() *cobra.Command {
@@ -39,7 +39,7 @@ func newRunCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()
-			return opts.run(ctx, args[0], runOutput{cmd.OutOrStdout(), cmd.ErrOrStderr()})
+			return opts.run(ctx, args[0], newRunOutput(cmd))
 		},
 	}
 	cmd.Flags().StringVarP(&opts.file, names.File, "f", "pool.yaml", "Path to the pool file")
@@ -47,6 +47,8 @@ func newRunCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.key, "request-id", "", "Request ID for replay")
 	cmd.Flags().StringVar(&opts.ref, "ref", "", "Pinned commit of the local checkout")
 	cmd.Flags().StringVar(&opts.prompt, "prompt-file", "", "Read agent stdin from this file")
+	cmd.Flags().StringVar(&opts.patch, "patch", "",
+		"Write the agent's file changes to this file, for use with git apply")
 	return cmd
 }
 
@@ -63,11 +65,33 @@ func (o runOptions) run(ctx context.Context, name string, out runOutput) error {
 	if err != nil {
 		return err
 	}
+	out.patch = &patchFile{path: o.patch}
 	err = submitRun(ctx, layout.SocketPath(), req, out)
 	if ctx.Err() != nil {
 		return &workspace.CommandExitError{Code: interruptCode}
 	}
-	return err
+	return out.patch.save(err)
+}
+
+type patchFile struct {
+	path     string
+	data     []byte
+	received bool
+	failure  string
+}
+
+func (p *patchFile) save(runErr error) error {
+	var exit *workspace.CommandExitError
+	if p.path == "" || runErr != nil && !errors.As(runErr, &exit) {
+		return runErr
+	}
+	switch {
+	case p.failure != "":
+		return errors.Join(runErr, fmt.Errorf("export workspace changes: %s", p.failure))
+	case !p.received:
+		return errors.Join(runErr, errors.New("the pool returned no patch for this run"))
+	}
+	return errors.Join(runErr, os.WriteFile(p.path, p.data, 0o600))
 }
 
 type runRequest struct {
@@ -76,6 +100,7 @@ type runRequest struct {
 	RequestID string   `json:"request_id,omitempty"`
 	Ref       string   `json:"ref,omitempty"`
 	Prompt    string   `json:"prompt_file,omitempty"`
+	Patch     bool     `json:"patch,omitempty"`
 	Agent     runAgent `json:"agent"`
 }
 
@@ -104,12 +129,19 @@ func (o runOptions) request(name string) (runRequest, error) {
 		}
 	}
 	return runRequest{
-		Version: 1, Op: "run", RequestID: o.key, Ref: o.ref, Prompt: prompt,
+		Version: 1, Op: "run", RequestID: o.key, Ref: o.ref, Prompt: prompt, Patch: o.patch != "",
 		Agent: runAgent{Argv: agent.Command, Env: agent.Env},
 	}, nil
 }
 
-type runOutput struct{ stdout, stderr io.Writer }
+func newRunOutput(cmd *cobra.Command) runOutput {
+	return runOutput{stdout: cmd.OutOrStdout(), stderr: cmd.ErrOrStderr()}
+}
+
+type runOutput struct {
+	stdout, stderr io.Writer
+	patch          *patchFile
+}
 
 func submitRun(ctx context.Context, socket string, req runRequest, out runOutput) error {
 	line, err := json.Marshal(req)
@@ -163,7 +195,8 @@ func (o runOutput) readFrames(r io.Reader) error {
 
 func (o runOutput) writeFrame(f runFrame) error {
 	switch f.Type {
-	case "accepted", "state":
+	case "accepted", "state", "patch", "patch_error":
+		o.patch.add(f)
 		return nil
 	case "stdout":
 		_, err := o.stdout.Write(f.Data)
@@ -179,6 +212,19 @@ func (o runOutput) writeFrame(f runFrame) error {
 		return fmt.Errorf("pool run: %s: %s", code, f.Message)
 	default:
 		return errors.New("unknown pool run frame")
+	}
+}
+
+func (p *patchFile) add(f runFrame) {
+	if p == nil {
+		return
+	}
+	switch f.Type {
+	case "patch_error":
+		p.failure = f.Message
+	case "patch":
+		p.received = true
+		p.data = append(p.data, f.Data...)
 	}
 }
 

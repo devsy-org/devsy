@@ -28,6 +28,8 @@ that outcome. A sweep finishes ending the session once the run owner is gone.
 | `accepted` | Session ID, request ID, state at acceptance, and whether the key already exists. |
 | `state` | Session ID and current state. |
 | `stdout`, `stderr` | Base64-encoded output tails emitted after execution. |
+| `patch` | Base64 chunks of a `git apply` patch, sent when the request has `"patch": true`. One empty frame means no changes. |
+| `patch_error` | `message` says why the requested patch could not be produced. |
 | `exit` | Terminal. Session ID, code, duration, end reason, and audit path. Job timeout is 124, interruption is 130, and session TTL expiry is 1. |
 | `error` | Terminal. `code` and `message`; see below. |
 | `list` | At most 1000 records. Active sessions come first, then newest first within each group. `truncated: true` means some records were omitted. |
