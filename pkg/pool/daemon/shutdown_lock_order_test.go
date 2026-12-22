@@ -144,13 +144,26 @@ func TestExpiredOwnerDoesNotReclaimAfterDaemonStops(t *testing.T) {
 	}
 }
 
+const lateOwnerTTL = 3 * time.Second
+
+func receiveExpiry(t *testing.T, expired <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-expired:
+		return err
+	case <-time.After(lateOwnerTTL + testWait):
+		t.Fatal("job did not start before its TTL, or never expired")
+		return nil
+	}
+}
+
 func checkLateOwner(t *testing.T, fault string) {
 	t.Helper()
 	f := newFixture(t)
 	if fault == "terminal write" {
 		installCollidingTempNames(t)
 	}
-	f.cfg.Pool.Spec.Lifecycle.TTL.Duration = time.Second
+	f.cfg.Pool.Spec.Lifecycle.TTL.Duration = lateOwnerTTL
 	attempts := make(chan error, 4)
 	f.cfg.NewBackend = func(lock *session.Lock, _ *channel.Hub) Backend {
 		return &shutdownLockBackend{backend: f.b, lock: lock, attempts: attempts}
@@ -164,7 +177,7 @@ func checkLateOwner(t *testing.T, fault string) {
 	defer expire()
 	stop, daemonDone := f.start(t, ShutdownGrace)
 	f.connect(t)
-	require.EqualError(t, receive(t, expired), "pool session TTL expired")
+	require.EqualError(t, receiveExpiry(t, expired), "pool session TTL expired")
 	wantErr := breakOwnerInventory(t, f, fault)
 	stop()
 	receive(t, shutdown)
