@@ -34,6 +34,7 @@ func ToEnvironment(
 	extraEnv map[string]string,
 ) []string {
 	env := ToOptions(workspace, machine, options)
+	keepInheritedForUnsetOptions(env, CombineOptions(workspace, machine, options))
 
 	// create environment variables for command
 	osEnviron := os.Environ()
@@ -45,6 +46,18 @@ func ToEnvironment(
 	}
 
 	return osEnviron
+}
+
+func keepInheritedForUnsetOptions(env map[string]string, options map[string]config.OptionValue) {
+	for name, option := range options {
+		key := strings.ToUpper(name)
+		if option.Value != "" || option.UserProvided || env[key] != "" {
+			continue
+		}
+		if _, inherited := os.LookupEnv(key); inherited {
+			delete(env, key)
+		}
+	}
 }
 
 func CombineOptions(
