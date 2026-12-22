@@ -14,10 +14,6 @@ type Callback func(ctx context.Context, stdin io.Reader, stdout io.Writer) error
 type CallbackConnOptions struct {
 	LocalAddr  net.Addr
 	RemoteAddr net.Addr
-	// CloseGrace, when positive, lets the callback finish on its own after
-	// Close: its stdin reports EOF at once and its context is cancelled only
-	// if it is still running when the grace period ends. Zero cancels
-	// immediately. Cancelling the parent context is always immediate.
 	CloseGrace time.Duration
 }
 
@@ -77,8 +73,6 @@ func (c *callbackConn) Close() error {
 	var err error
 	c.state.closeOnce.Do(func() {
 		if c.closeGrace > 0 {
-			// Closing only our end gives the callback EOF rather than a
-			// closed-pipe error on stdin.
 			err = c.local.Close()
 			go c.cancelAfterGrace()
 			return

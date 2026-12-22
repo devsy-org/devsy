@@ -31,8 +31,6 @@ func NewWorkspaceRuntime(
 		if err != nil {
 			return nil, err
 		}
-		// Machine providers can leave agent.local unset. Exec on their bound
-		// machine must resume the existing container, never replace it.
 		boundDocker := info.Machine != nil && info.Agent.IsDockerDriver() && info.Agent.Local == ""
 		switch {
 		case boundDocker,

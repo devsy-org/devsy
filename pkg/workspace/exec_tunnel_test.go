@@ -375,14 +375,10 @@ func TestFindRunningContainerOnBoundHarvesterMachine(t *testing.T) {
 	require.Equal(t, fixtureContainerID, found.ID)
 }
 
-// containerTunnelAgentEnv makes the test binary stand in for the provider
-// host's `devsy internal ssh-server --stdio`; see TestMain.
 const containerTunnelAgentEnv = "DEVSY_TEST_CONTAINER_TUNNEL_AGENT"
 
 const containerTunnelRecord = "container-tunnel"
 
-// boundAgentClient runs the host agent from a local path so that the real
-// container tunnel reaches serveContainerTunnelAgent.
 type boundAgentClient struct {
 	*tunnelWorkspaceClient
 	agentPath string
@@ -393,9 +389,6 @@ func (c *boundAgentClient) AgentPath() string { return c.agentPath }
 func (c *boundAgentClient) AgentURL() string  { return "" }
 func (c *boundAgentClient) Provider() string  { return "bound-fixture" }
 
-// serveContainerTunnelAgent answers the container tunnel as the agent does
-// when the workspace container is missing. It records the tunnel command, and
-// a require-existing tunnel fails with the agent's violation.
 func serveContainerTunnelAgent(recordDir string) int {
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -484,8 +477,6 @@ func (s *tunnelExecSuite) TestBoundDockerExecRequiresExistingUnlessLocalIsFalse(
 			s.Require().NoError(err)
 			s.Require().IsType(&tunnelRuntime{}, resolved)
 
-			// The tunnel's exit status surfaces as the exec status, so a refused
-			// tunnel never reports success.
 			code, _ := resolved.Exec(s.T().Context(), ExecRequest{Argv: []string{testExecCat}})
 			s.NotZero(code)
 			command, err := os.ReadFile(
