@@ -12,26 +12,32 @@ import (
 	"path/filepath"
 )
 
-const sidecarDockerfile = "FROM scratch\nCOPY devsy /devsy\nENV PATH=/\n"
+const (
+	sidecarDockerfile = "FROM scratch\nCOPY devsy /devsy\nENV PATH=/\n"
+	caName            = "ca.crt"
+	caCopy            = "COPY " + caName + " /etc/ssl/certs/ca-certificates.crt\n"
+)
+
+var hostCAFiles = []string{
+	"/etc/ssl/certs/ca-certificates.crt",
+	"/etc/pki/tls/certs/ca-bundle.crt",
+	"/etc/ssl/cert.pem",
+}
 
 func (b Builder) Sidecar(ctx context.Context, binary string) (string, error) {
 	if err := checkStatic(binary); err != nil {
 		return "", err
 	}
 	contextDir := filepath.Join(b.Dir, "sidecar")
-	if err := os.MkdirAll(contextDir, 0o750); err != nil {
-		return "", err
-	}
-	digest, err := copyBinary(binary, filepath.Join(contextDir, "devsy"))
+	dockerfileText, tag, err := stageSidecar(contextDir, binary)
 	if err != nil {
 		return "", err
 	}
-	tag := "devsy-pool-sidecar:" + digest[:12]
 	if details, err := b.inspect(ctx, tag); err == nil {
 		return details.ID, nil
 	}
 	dockerfile := filepath.Join(contextDir, "Dockerfile")
-	if err := os.WriteFile(dockerfile, []byte(sidecarDockerfile), 0o600); err != nil {
+	if err := os.WriteFile(dockerfile, []byte(dockerfileText), 0o600); err != nil {
 		return "", err
 	}
 	if err := b.Docker.Stream(
@@ -50,6 +56,46 @@ func (b Builder) Sidecar(ctx context.Context, binary string) (string, error) {
 		return "", err
 	}
 	return details.ID, nil
+}
+
+func stageSidecar(contextDir, binary string) (string, string, error) {
+	if err := os.MkdirAll(contextDir, 0o750); err != nil {
+		return "", "", err
+	}
+	digest, err := copyBinary(binary, filepath.Join(contextDir, "devsy"))
+	if err != nil {
+		return "", "", err
+	}
+	dockerfile, certs, err := stageCerts(contextDir)
+	sum := sha256.Sum256(append([]byte(digest+dockerfile), certs...))
+	return dockerfile, "devsy-pool-sidecar:" + hex.EncodeToString(sum[:])[:12], err
+}
+
+func stageCerts(contextDir string) (string, []byte, error) {
+	certs, err := hostCerts()
+	if err != nil || len(certs) == 0 {
+		return sidecarDockerfile, nil, err
+	}
+	path := filepath.Join(contextDir, caName)
+	if err := os.WriteFile(path, certs, 0o600); err != nil {
+		return "", nil, err
+	}
+	err = os.Chmod(path, 0o644) // #nosec G302 G703 -- public certificates the sidecar user reads.
+	return sidecarDockerfile + caCopy, certs, err
+}
+
+func hostCerts() ([]byte, error) {
+	for _, name := range append([]string{os.Getenv("SSL_CERT_FILE")}, hostCAFiles...) {
+		if name == "" {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Clean(name)) // #nosec G304 G703
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		return data, err
+	}
+	return nil, nil
 }
 
 func checkStatic(binary string) error {

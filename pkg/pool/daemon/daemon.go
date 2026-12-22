@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/pool/audit"
+	"github.com/devsy-org/devsy/pkg/pool/egress"
 	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
 	"github.com/devsy-org/devsy/pkg/pool/engine"
 	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
@@ -36,6 +37,7 @@ type Config struct {
 	NewBackend func(*session.Lock, *channel.Hub) Backend
 	// PrepareRun checks the workspace for the requested ref before admission.
 	PrepareRun func(context.Context, string) (specbuild.Built, error)
+	Routes     map[string]egress.Route
 	// SpawnSpec supplies unchecked specs for test fixtures only.
 	SpawnSpec       func(session.Session) provider.Spec
 	Handle          Handler

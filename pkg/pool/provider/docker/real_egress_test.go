@@ -152,7 +152,7 @@ func TestRealEgressWorkspaceIgnoresClientProxyConfig(t *testing.T) {
 	require.NotContains(t, env, "client-injected.test")
 	require.NotContains(t, env, "host-injected.test")
 	require.Contains(t, env, "HTTPS_PROXY=http://172.21.0.2:3128")
-	require.Contains(t, env, "NO_PROXY=127.0.0.1,localhost,::1")
+	require.Contains(t, env, "NO_PROXY=127.0.0.1,localhost,::1,egress")
 }
 
 func (h *realDocker) egressProvider(

@@ -3,7 +3,6 @@
 package pool
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -89,19 +88,10 @@ func TestPreparationRefusesBeforeAnyBuild(t *testing.T) {
 	}
 }
 
-func TestPreparationRefusesUnknownRefAndCredentials(t *testing.T) {
+func TestPreparationRefusesUnknownRef(t *testing.T) {
 	dir, _ := pooltest.Checkout(t, validConfig)
 	_, _, err := prepareLocal(t, dir, strings.Repeat("0", 40))
 	require.ErrorContains(t, err, "spec.source.ref")
-
-	pool, err := poolconfig.Load(writeUpConfig(t))
-	require.NoError(t, err)
-	pool.Spec.Credentials = []poolconfig.Credential{{Name: "github"}}
-	var log bytes.Buffer
-	_, err = localRunOptions{}.preparer(t.Context(), prepareRequest{
-		pool: pool, root: t.TempDir(), log: &log,
-	})
-	require.ErrorContains(t, err, "credentials are not supported")
 }
 
 func writePinnedPool(t *testing.T, pin string) string {

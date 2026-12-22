@@ -12,6 +12,7 @@ import (
 	"slices"
 	"syscall"
 
+	"github.com/devsy-org/devsy/pkg/pool/egress"
 	"github.com/devsy-org/devsy/pkg/pool/egress/sidecar"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/session"
@@ -19,6 +20,7 @@ import (
 
 const (
 	configName = "egress.json"
+	routesName = "routes.json"
 	configMode = 0o600
 )
 
@@ -33,6 +35,21 @@ func defaultStateDir() string {
 func (p *Provider) configDirs(s scope) []string {
 	pool := filepath.Join(p.stateDir, "pool-"+s.pool)
 	return []string{p.stateDir, pool, filepath.Join(pool, s.session)}
+}
+
+func (p *Provider) routesPath(s scope) string {
+	return filepath.Join(filepath.Dir(p.configPath(s)), routesName)
+}
+
+func (p *Provider) persistRoutes(s scope, routes []egress.Route) error {
+	if len(routes) == 0 {
+		return nil
+	}
+	data, err := json.Marshal(routes)
+	if err != nil {
+		return errors.New("encode egress routes")
+	}
+	return writePrivateConfig(p.routesPath(s), data)
 }
 
 func (p *Provider) configPath(s scope) string {
@@ -57,7 +74,10 @@ func (p *Provider) writeEgressConfig(spec provider.Spec, plan egressConfigPlan) 
 		return provider.ErrInvalidSession
 	}
 	s := scope{pool: spec.Pool, session: spec.Session}
-	return p.persistEgressConfig(s, plan.config(spec), plan)
+	if err := p.persistEgressConfig(s, plan.config(spec), plan); err != nil {
+		return err
+	}
+	return p.persistRoutes(s, spec.Egress.Routes)
 }
 
 func (plan egressConfigPlan) config(spec provider.Spec) sidecar.Config {
@@ -67,6 +87,10 @@ func (plan egressConfigPlan) config(spec provider.Spec) sidecar.Config {
 	cfg.BindNetwork = plan.session.prefix.String()
 	cfg.BindPort = proxyPort
 	cfg.EventsSocket = socketTarget
+	cfg.RoutesFile = ""
+	if len(spec.Egress.Routes) != 0 {
+		cfg.RoutesFile = routesTarget
+	}
 	cfg.AlwaysDeny = alwaysDeny(append(slices.Clone(plan.other), plan.session), plan.bridge)
 	return cfg
 }
@@ -239,8 +263,10 @@ func (p *Provider) removeEgressConfig(s scope, enforced bool) error {
 		}
 		existing = append(existing, dir)
 	}
-	if err := removeConfigFile(p.configPath(s)); err != nil {
-		return err
+	for _, path := range []string{p.routesPath(s), p.configPath(s)} {
+		if err := removeConfigFile(path); err != nil {
+			return err
+		}
 	}
 	return pruneConfigDirs(dirs)
 }

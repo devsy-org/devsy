@@ -101,6 +101,7 @@ type runRequest struct {
 	Ref       string   `json:"ref,omitempty"`
 	Prompt    string   `json:"prompt_file,omitempty"`
 	Patch     bool     `json:"patch,omitempty"`
+	AgentName string   `json:"agent_name,omitempty"`
 	Agent     runAgent `json:"agent"`
 }
 
@@ -130,7 +131,8 @@ func (o runOptions) request(name string) (runRequest, error) {
 	}
 	return runRequest{
 		Version: 1, Op: "run", RequestID: o.key, Ref: o.ref, Prompt: prompt, Patch: o.patch != "",
-		Agent: runAgent{Argv: agent.Command, Env: agent.Env},
+		AgentName: o.agent,
+		Agent:     runAgent{Argv: agent.Command, Env: agent.Env},
 	}, nil
 }
 

@@ -337,7 +337,7 @@ func (s *ProviderSuite) TestWorkspaceCreateArgsOverrideProxyVariants() {
 	s.Require().NoError(err)
 	s.Equal(append(workspaceProxyEnv(network.addr),
 		"Http_Proxy=http://172.21.0.2:3128", "Https_Proxy=http://172.21.0.2:3128",
-		"No_Proxy=127.0.0.1,localhost,::1", "All_Proxy", "Ftp_Proxy",
+		"No_Proxy=127.0.0.1,localhost,::1,egress", "All_Proxy", "Ftp_Proxy",
 	), createValues(args, flagEnv))
 }
 
@@ -436,7 +436,7 @@ container create --name devsy-pool-SESSION-workspace
 --cap-drop NET_RAW --security-opt no-new-privileges --cgroupns private
 --env HTTP_PROXY=http://172.21.0.2:3128 --env http_proxy=http://172.21.0.2:3128
 --env HTTPS_PROXY=http://172.21.0.2:3128 --env https_proxy=http://172.21.0.2:3128
---env NO_PROXY=127.0.0.1,localhost,::1 --env no_proxy=127.0.0.1,localhost,::1
+--env NO_PROXY=127.0.0.1,localhost,::1,egress --env no_proxy=127.0.0.1,localhost,::1,egress
 --env ALL_PROXY --env all_proxy --env FTP_PROXY --env ftp_proxy
 --memory 4294967296 --memory-swap 4294967296 --pids-limit 1024 --cpus 2 -- IMAGE`
 

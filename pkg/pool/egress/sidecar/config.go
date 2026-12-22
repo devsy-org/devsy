@@ -40,6 +40,7 @@ type Config struct {
 	// AlwaysDeny lists CIDR networks the proxy never dials, such as the pool
 	// networks and the host gateway, whatever the allow rules say.
 	AlwaysDeny []string `json:"alwaysDeny,omitempty"`
+	RoutesFile string   `json:"routesFile,omitempty"`
 	// MaxConns, IdleSeconds and LifetimeSeconds override the proxy limits.
 	// Zero keeps the proxy default.
 	MaxConns        int `json:"maxConns,omitempty"`
@@ -112,6 +113,9 @@ func (c Config) validate() error {
 	case len(c.AlwaysDeny) == 0:
 		return errors.New("egress config alwaysDeny must list the pool networks")
 	}
+	if err := c.validateRoutesFile(); err != nil {
+		return err
+	}
 	if err := c.validateLimits(); err != nil {
 		return err
 	}
@@ -124,6 +128,13 @@ func (c Config) validate() error {
 	// Use a documentation address to check proxy settings without binding.
 	_, _, err := assemble(c, Options{}, "192.0.2.1:1")
 	return err
+}
+
+func (c Config) validateRoutesFile() error {
+	if c.RoutesFile != "" && (!filepath.IsAbs(c.RoutesFile) || c.BindPort == 65535) {
+		return errors.New("egress config routesFile needs an absolute path and a free next port")
+	}
+	return nil
 }
 
 func (c Config) bindPrefix() (netip.Prefix, error) {
