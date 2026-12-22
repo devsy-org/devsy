@@ -68,7 +68,7 @@ func newUpCmd(opts upOptions) *cobra.Command {
 	cmd.Flags().StringVarP(&opts.file, names.File, "f", "pool.yaml", "Path to the pool file")
 	cmd.Flags().
 		StringVar(&opts.local.checkout, "local-checkout", "",
-			"Clone this local repository in place of spec.source.repo")
+			"Clone this local repository in place of spec.source.repo; spec.source.ref is read from it")
 	cmd.Flags().
 		StringVar(&opts.local.sidecar, "local-sidecar-image", "",
 			"Use this egress sidecar image in place of building one")

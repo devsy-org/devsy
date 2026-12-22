@@ -11,9 +11,11 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -125,4 +127,13 @@ func TestMissingPatchIsAnError(t *testing.T) {
 		require.ErrorContains(t, err, want)
 		assert.NoFileExists(t, path)
 	}
+}
+
+func TestRefusedRunCarriesTheDaemonCode(t *testing.T) {
+	frame := `{"type":"error","code":"pool_full","message":"pool capacity is full"}`
+	err := runOutput{}.readFrames(strings.NewReader(frame + "\n"))
+	var cliErr *clierr.CLIError
+	require.ErrorAs(t, err, &cliErr)
+	require.Equal(t, clierr.Code("pool_full"), cliErr.Code)
+	require.EqualError(t, err, "pool run: pool_full: pool capacity is full")
 }

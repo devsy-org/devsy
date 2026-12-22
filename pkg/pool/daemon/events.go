@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 
 	"github.com/devsy-org/devsy-signals/envelope"
@@ -42,7 +43,30 @@ func (c eventChannels) Open(s session.Session) (_ engine.SessionChannel, err err
 		return nil, err
 	}
 	opened = true
-	return ch, nil
+	remover, ok := c.backend.(eventsDirRemover)
+	if !ok {
+		return ch, nil
+	}
+	return cleanedChannel{SessionChannel: ch, remove: func() error {
+		return remover.RemoveEventsDir(s.Pool, s.ID)
+	}}, nil
+}
+
+type eventsDirRemover interface {
+	RemoveEventsDir(pool, sessionID string) error
+}
+
+type cleanedChannel struct {
+	engine.SessionChannel
+	remove func() error
+}
+
+func (c cleanedChannel) Close() error {
+	err := c.SessionChannel.Close()
+	if removeErr := c.remove(); removeErr != nil {
+		slog.Warn("could not remove a pool event socket directory")
+	}
+	return err
 }
 
 type recordingSink struct {

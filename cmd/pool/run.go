@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/pool/session"
 	"github.com/devsy-org/devsy/pkg/workspace"
@@ -243,7 +244,10 @@ func (o runOutput) writeFrame(f runFrame) error {
 		if err := json.Unmarshal(f.Code, &code); err != nil || code == "" {
 			return errors.New("invalid pool run error frame")
 		}
-		return fmt.Errorf("pool run: %s: %s", code, f.Message)
+		return &clierr.CLIError{
+			Code:    clierr.Code(code),
+			Message: fmt.Sprintf("pool run: %s: %s", code, f.Message),
+		}
 	default:
 		return errors.New("unknown pool run frame")
 	}

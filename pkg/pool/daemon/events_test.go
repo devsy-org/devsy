@@ -211,3 +211,29 @@ func TestEventOpenRollbackReportsTheCloseSessionError(t *testing.T) {
 	require.ErrorIs(t, err, syscall.ENOTDIR, "the socket cleanup failure must not be dropped")
 	require.NoError(t, b.sink.Close(), "the recorder itself flushed cleanly")
 }
+
+type dirRemovingBackend struct {
+	*backend
+	removed []string
+}
+
+func (b *dirRemovingBackend) RemoveEventsDir(pool, id string) error {
+	b.removed = append(b.removed, pool+"/"+id)
+	return nil
+}
+
+func TestClosingASessionChannelRemovesItsEventDirectory(t *testing.T) {
+	f := newFixture(t)
+	lock, err := f.layout.Lock()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, lock.Release()) })
+	writer, err := auditWriter(f.cfg.Pool, f.layout, lock)
+	require.NoError(t, err)
+	b := &dirRemovingBackend{backend: f.b}
+	channels := eventChannels{Hub: channel.NewHub(nil), backend: b, writer: writer}
+	ch, err := channels.Open(session.Session{ID: "closed", Pool: testPool})
+	require.NoError(t, err)
+	require.Empty(t, b.removed)
+	require.NoError(t, ch.Close())
+	require.Equal(t, []string{testPool + "/closed"}, b.removed)
+}
