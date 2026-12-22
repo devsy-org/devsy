@@ -592,5 +592,14 @@ jobs:
           if [[ "$TAG" == *-* ]]; then
             gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease
           else
-            gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease=false --latest
+            newest=$({
+              gh api "repos/$REPO/releases?per_page=100" \
+                --jq '.[] | select((.draft or .prerelease) | not) | .tag_name'
+              echo "$TAG"
+            } | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+            latest=false
+            if [[ "$newest" == "$TAG" ]]; then
+              latest=true
+            fi
+            gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease=false --latest="$latest"
           fi
