@@ -39,6 +39,7 @@ type volumeMount struct {
 	Source   string
 	Volume   string
 	Tmpfs    bool
+	File     bool
 	ReadOnly bool
 	Policy   mountPolicy
 }

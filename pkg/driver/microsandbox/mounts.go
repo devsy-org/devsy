@@ -2,6 +2,7 @@ package microsandbox
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	devcontainerconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -144,7 +145,17 @@ func bindMount(m *devcontainerconfig.Mount) *volumeMount {
 	if m.Source == "" || m.Target == "" {
 		return nil
 	}
-	return &volumeMount{Target: m.Target, Source: m.Source, ReadOnly: m.IsReadOnly()}
+	return &volumeMount{
+		Target:   m.Target,
+		Source:   m.Source,
+		File:     isRegularFile(m.Source),
+		ReadOnly: m.IsReadOnly(),
+	}
+}
+
+func isRegularFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 func mountOptions(m volumeMount) []string {
