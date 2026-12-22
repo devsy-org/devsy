@@ -370,6 +370,42 @@ func (s *WorkerSuite) TestReconcileDropsAccessRecordOfDeletedWorkspaceWithRevoke
 	})
 }
 
+func (s *WorkerSuite) TestReconcileWritesNothingWhenDisplayIDsAreCurrent() {
+	e := newWorkerEnv(s.T())
+	e.reconcileEvery = time.Hour
+	e.run()
+
+	assertQuiet := func(msg string) {
+		path := e.store.path(workerFileName)
+		marker := time.Unix(946684800, 0)
+		s.Require().NoError(os.Chtimes(path, marker, marker))
+		e.worker.reconcile(context.Background())
+		after, err := os.Stat(path)
+		s.Require().NoError(err)
+		s.True(after.ModTime().Equal(marker), msg)
+	}
+
+	assertQuiet("a live grant with a current name needs no write")
+	e.must(Mutation{Kind: MutRevokeGrant, GrantID: e.grant.ID})
+	assertQuiet("an access record with only revoked grants needs no write")
+}
+
+func (s *WorkerSuite) TestReconcileRenamesRevokedGrants() {
+	e := newWorkerEnv(s.T())
+	e.reconcileEvery = time.Hour
+	e.run()
+	e.must(Mutation{Kind: MutRevokeGrant, GrantID: e.grant.ID})
+	e.res.set(testContext, testUID1, "renamed")
+
+	e.worker.reconcile(context.Background())
+
+	p, err := e.store.Load()
+	s.Require().NoError(err)
+	g, ok := p.FindGrant(e.grant.ID)
+	s.Require().True(ok)
+	s.Equal("renamed", g.WorkspaceID)
+}
+
 func mustConnections(t testing.TB, e *workerEnv) []ConnInfo {
 	t.Helper()
 	conns, err := e.ctl.Connections(context.Background())

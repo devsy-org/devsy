@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/log"
@@ -77,7 +78,6 @@ func (w *Worker) syncFromDisk() {
 type workspaceRef struct {
 	context string
 	uid     string
-	id      string
 }
 
 // liveWorkspaces lists each workspace that still has an unrevoked grant or an
@@ -97,7 +97,7 @@ func (w *Worker) liveWorkspaces() []workspaceRef {
 	}
 	for _, g := range w.policy.Grants {
 		if !g.Revoked {
-			add(workspaceRef{context: g.Context, uid: g.WorkspaceUID, id: g.WorkspaceID})
+			add(workspaceRef{context: g.Context, uid: g.WorkspaceUID})
 		}
 	}
 	for _, a := range w.policy.Workspaces {
@@ -116,7 +116,7 @@ func (w *Worker) reconcileWorkspace(ctx context.Context, ref workspaceRef) {
 		})
 	case err != nil:
 		log.Debugf("gateway reconcile could not look up workspace %s: %v", ref.uid, err)
-	case info.ID != "" && info.ID != ref.id:
+	case info.ID != "" && w.displayIDStale(ref, info.ID):
 		w.mutateQuiet(ctx, Mutation{
 			Kind:         MutSetDisplayID,
 			Context:      ref.context,
@@ -124,6 +124,15 @@ func (w *Worker) reconcileWorkspace(ctx context.Context, ref workspaceRef) {
 			WorkspaceID:  info.ID,
 		})
 	}
+}
+
+func (w *Worker) displayIDStale(ref workspaceRef, id string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	return slices.ContainsFunc(w.policy.Grants, func(g Grant) bool {
+		return g.Context == ref.context && g.WorkspaceUID == ref.uid && g.WorkspaceID != id
+	})
 }
 
 func (w *Worker) mutateQuiet(ctx context.Context, m Mutation) {
