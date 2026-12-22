@@ -374,6 +374,11 @@ func (s *WorkerSuite) TestReconcileWritesNothingWhenDisplayIDsAreCurrent() {
 	e := newWorkerEnv(s.T())
 	e.reconcileEvery = time.Hour
 	e.run()
+	eventually(s.T(), "worker state published", func() bool {
+		st, err := e.store.LoadWorker()
+
+		return err == nil && st != nil
+	})
 
 	assertQuiet := func(msg string) {
 		path := e.store.path(workerFileName)
