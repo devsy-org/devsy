@@ -70,6 +70,9 @@ func (s *execLiveOutputSuite) TestMachineryErrorWithOutputError() {
 }
 
 func TestMain(m *testing.M) {
+	if dir := os.Getenv(containerTunnelAgentEnv); dir != "" {
+		os.Exit(serveContainerTunnelAgent(dir))
+	}
 	if os.Getenv("DEVSY_TEST_DOCKER_HELPER") == "1" {
 		_, _ = io.WriteString(os.Stdout, "secretprefixsecretsuffix")
 		os.Exit(0)
