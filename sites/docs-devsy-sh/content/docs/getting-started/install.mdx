@@ -66,6 +66,14 @@ brew install devsy-org/homebrew-tap/devsy
 
 Upgrade later with `brew upgrade devsy`.
 
+With [mise](https://mise.jdx.dev), install the CLI from the GitHub releases:
+
+```bash
+mise use -g 'github:devsy-org/devsy[matching_regex=^devsy-]@latest'
+```
+
+To pin a release, replace `latest` with a version such as `1.27.1`.
+
 To download a binary directly, use the command for your platform below.
 
 <Tabs items={['MacOS Silicon/ARM', 'MacOS Intel/AMD', 'Windows', 'Linux AMD', 'Linux ARM']}>
