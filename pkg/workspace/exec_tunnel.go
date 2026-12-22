@@ -31,14 +31,18 @@ func NewWorkspaceRuntime(
 		if err != nil {
 			return nil, err
 		}
+		// Machine providers can leave agent.local unset. Exec on their bound
+		// machine must resume the existing container, never replace it.
+		boundDocker := info.Machine != nil && info.Agent.IsDockerDriver() && info.Agent.Local == ""
 		switch {
-		case info.Agent.Driver == provider.ExternalDriver,
+		case boundDocker,
+			info.Agent.Driver == provider.ExternalDriver,
 			info.Agent.Driver == provider.MicrosandboxDriver,
 			info.Agent.Driver == provider.DockerDriver && info.Agent.Local == "false":
 			if override != "" {
 				return nil, errors.New("--docker-path cannot override an agent-side runtime")
 			}
-			return &tunnelRuntime{client: full, config: cfg}, nil
+			return &tunnelRuntime{client: full, config: cfg, requireExisting: boundDocker}, nil
 		case info.Agent.IsDockerDriver() && info.Agent.Local == config.BoolTrue:
 			runtime := NewDockerRuntime(workspaceClient.WorkspaceConfig(), override)
 			runtime.localAgentDataPath = &info.Agent.DataPath
@@ -49,8 +53,9 @@ func NewWorkspaceRuntime(
 }
 
 type tunnelRuntime struct {
-	client client.WorkspaceClient
-	config *config.Config
+	client          client.WorkspaceClient
+	config          *config.Config
+	requireExisting bool
 }
 
 func (r *tunnelRuntime) FindRunning(
@@ -120,10 +125,13 @@ func (r *tunnelRuntime) Exec(ctx context.Context, req ExecRequest) (int, error) 
 	if tunnelExecCredentialIdentity(req.Target.User) {
 		sshUser = req.Target.User
 	}
-	err = tunnel.NewContainerTunnel(r.client).AsUser(sshUser).
-		Run(ctx, func(ctx context.Context, conn *ssh.Client) error {
-			return runTunnelExec(ctx, conn, req, command)
-		}, r.config, nil)
+	containerTunnel := tunnel.NewContainerTunnel(r.client).AsUser(sshUser)
+	if r.requireExisting {
+		containerTunnel = containerTunnel.RequireExisting()
+	}
+	err = containerTunnel.Run(ctx, func(ctx context.Context, conn *ssh.Client) error {
+		return runTunnelExec(ctx, conn, req, command)
+	}, r.config, nil)
 	return resolveTunnelExecOutcome(ctx, err)
 }
 
