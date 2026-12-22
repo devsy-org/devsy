@@ -80,7 +80,7 @@ devsy pool run my-agents -f pool.yaml --agent test
 The command prints the job's output and exits with its exit code.
 
 - `--prompt-file task.txt` sends a file to the agent on standard input.
-- `--patch changes.patch` writes the agent's file changes to a file. Apply it with `git apply changes.patch`. New files that `.gitignore` excludes are left out, and a patch is limited to 16 MiB.
+- `--patch changes.patch` writes the agent's file changes to a file. Apply it with `git apply changes.patch`. New files that `.gitignore` excludes are left out, and a patch is limited to 16 MiB. Review a patch before you apply it, as you would any change from someone you do not trust.
 
 ## Give an agent an API key
 
@@ -115,6 +115,8 @@ spec:
 `{{route.anthropic}}` becomes the address of a route that adds the key. Only agents that list the credential can use it. For a service that expects `Authorization: Bearer`, set `header: Authorization` and `prefix: "Bearer "`.
 
 The pool reads secrets when it starts. It supports `inject` credentials only.
+
+A route allows every path on its upstream, so a job can do anything the key can do there. Use a key with only the permissions the job needs, and an upstream you trust not to send request headers back in its responses.
 
 The agent's program must be part of the dev container, for example through a feature or a Dockerfile.
 

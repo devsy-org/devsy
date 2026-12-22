@@ -14,7 +14,7 @@ import (
 const (
 	framePatch      = "patch"
 	framePatchError = "patch_error"
-	exportTimeout   = 2 * time.Minute
+	exportTimeout   = 5 * time.Minute
 )
 
 type workspaceExporter interface {
@@ -40,22 +40,26 @@ func (r engineRunner) startPatch(ctx context.Context, id, folder string) (*patch
 		exporter: exporter, recorder: recorder,
 		workspace: provider.Workspace{Pool: r.pool, Session: id, Folder: folder},
 	}
-	err = job.export(ctx, func(archive io.Reader) error { return recorder.Base(ctx, archive) })
+	err = job.export(ctx, recorder.Base)
 	if err != nil {
 		return nil, errors.Join(err, recorder.Close())
 	}
 	return job, nil
 }
 
-func (j *patchJob) export(ctx context.Context, consume func(io.Reader) error) error {
+func (j *patchJob) export(
+	ctx context.Context, consume func(context.Context, io.Reader) error,
+) error {
 	ctx, cancel := context.WithTimeout(ctx, exportTimeout)
 	defer cancel()
-	return j.exporter.ExportWorkspace(ctx, j.workspace, consume)
+	return j.exporter.ExportWorkspace(ctx, j.workspace, func(archive io.Reader) error {
+		return consume(ctx, archive)
+	})
 }
 
 func (j *patchJob) finish(ctx context.Context) ([]byte, error) {
 	var patch []byte
-	err := j.export(ctx, func(archive io.Reader) error {
+	err := j.export(ctx, func(ctx context.Context, archive io.Reader) error {
 		var err error
 		patch, err = j.recorder.Patch(ctx, archive)
 		return err

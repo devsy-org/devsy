@@ -10,6 +10,7 @@ import (
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,11 @@ const (
 )
 
 var agentCredentialHeaders = []string{"Authorization", "Cookie", "X-Api-Key", "Api-Key"}
+
+var routeMethods = []string{
+	http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
+	http.MethodPatch, http.MethodDelete, http.MethodOptions,
+}
 
 type Route struct {
 	Name     string `json:"name"`
@@ -95,18 +101,30 @@ func newRouteTarget(route Route, deny []netip.Prefix) (routeTarget, error) {
 			ForceAttemptHTTP2:   true,
 			TLSHandshakeTimeout: dialTimeout,
 		},
-		FlushInterval: -1,
-		Rewrite:       rewriteRoute(route, upstream),
-		ModifyResponse: func(res *http.Response) error {
-			res.Header.Del("Set-Cookie")
-			return nil
-		},
+		FlushInterval:  -1,
+		Rewrite:        rewriteRoute(route, upstream),
+		ModifyResponse: scrubResponse(route.Value),
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			slog.Warn("pool route upstream failed", "route", route.Name, "error", err.Error())
 			http.Error(w, "pool route could not reach its upstream", http.StatusBadGateway)
 		},
 	}
 	return routeTarget{proxy: proxy, host: host, port: port}, nil
+}
+
+func scrubResponse(secret string) func(*http.Response) error {
+	echoes := func(value string) bool { return secret != "" && strings.Contains(value, secret) }
+	return func(res *http.Response) error {
+		res.Header.Del("Set-Cookie")
+		for _, header := range []http.Header{res.Header, res.Trailer} {
+			for name, values := range header {
+				if slices.ContainsFunc(values, echoes) {
+					header.Del(name)
+				}
+			}
+		}
+		return nil
+	}
 }
 
 func rewriteRoute(route Route, upstream *url.URL) func(*httputil.ProxyRequest) {
@@ -152,7 +170,8 @@ func (h *routeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func plainRequest(r *http.Request) bool {
-	return r.Method != http.MethodConnect && !r.URL.IsAbs() && r.Header.Get("Upgrade") == ""
+	return slices.Contains(routeMethods, r.Method) && !r.URL.IsAbs() &&
+		r.Header.Get("Upgrade") == ""
 }
 
 func unavailable(w http.ResponseWriter) {

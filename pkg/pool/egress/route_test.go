@@ -68,3 +68,21 @@ func TestRouteNeedsAPublicHTTPSUpstream(t *testing.T) {
 	})
 	require.Error(t, err)
 }
+
+func TestRouteRefusesMethodsThatEchoTheRequest(t *testing.T) {
+	handler, seen := routeFixture(t, nil)
+	for _, method := range []string{http.MethodTrace, "TRACK", http.MethodConnect, "DEBUG"} {
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, httptest.NewRequest(method, "/llm/v1", nil))
+		assert.Equal(t, http.StatusBadRequest, res.Code, method)
+	}
+	assert.Nil(t, seen.URL)
+}
+
+func TestRouteDropsResponseHeadersThatEchoTheKey(t *testing.T) {
+	res := &http.Response{Header: http.Header{
+		"X-Echo": {"ok", "Bearer secret"}, "X-Other": {"ok"}, "Set-Cookie": {"a=1"},
+	}}
+	require.NoError(t, scrubResponse("secret")(res))
+	assert.Equal(t, http.Header{"X-Other": {"ok"}}, res.Header)
+}
