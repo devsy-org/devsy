@@ -192,6 +192,8 @@ func (cmd *SSHCmd) injectExec(
 
 type ExecFunc func(ctx context.Context, stdin io.Reader, stdout io.Writer, stderr io.Writer) error
 
+const helperExitGrace = time.Second
+
 func StartSSHSession(ctx context.Context, options StartSSHSessionOptions) error {
 	openTransport := options.OpenTransport
 	if openTransport == nil {
@@ -208,6 +210,7 @@ func StartSSHSession(ctx context.Context, options StartSSHSessionOptions) error 
 			}, transport.CallbackConnOptions{
 				LocalAddr:  transport.NewAddr("machine"),
 				RemoteAddr: transport.NewAddr("provider"),
+				CloseGrace: helperExitGrace,
 			})
 		}
 	}
