@@ -122,11 +122,6 @@ func (cmd *SSHCmd) Run(
 	if ok {
 		return cmd.startProxyTunnel(ctx, devsyConfig, proxyClient)
 	}
-	daemonClient, ok := client.(client2.DaemonClient)
-	if ok {
-		return cmd.jumpContainerTailscale(ctx, devsyConfig, daemonClient)
-	}
-
 	return nil
 }
 
@@ -264,84 +259,6 @@ func (cmd *SSHCmd) execute(ctx context.Context, args []string) error {
 		return err
 	}
 	return cmd.Run(ctx, devsyConfig, client)
-}
-
-func (cmd *SSHCmd) jumpContainerTailscale(
-	ctx context.Context,
-	devsyConfig *config.Config,
-	client client2.DaemonClient,
-) error {
-	log.Debugf("starting tailscale connection")
-
-	err := client.CheckWorkspaceReachable(ctx)
-	if err != nil {
-		return err
-	}
-
-	toolSSHClient, sshClient, err := client.SSHClients(ctx, cmd.User)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = toolSSHClient.Close() }()
-	defer func() { _ = sshClient.Close() }()
-
-	// Forward or reverse-forward ports if specified
-	if handled, err := cmd.forwardPortsIfRequested(ctx, toolSSHClient); handled {
-		return err
-	}
-
-	githubEnv := cmd.startServicesDaemon(ctx, devsyConfig, client, toolSSHClient)
-
-	gpgTunnel := newGPGTunnel(cmd, devsyConfig)
-	defer runGPGTunnelInBackground(ctx, gpgTunnel, toolSSHClient)()
-
-	// Handle ssh stdio mode
-	if cmd.Stdio {
-		if cmd.SSHKeepAliveInterval != DisableSSHKeepAlive {
-			go startSSHKeepAlive(ctx, toolSSHClient, cmd.SSHKeepAliveInterval)
-		}
-
-		return client.DirectTunnel(ctx, os.Stdin, os.Stdout)
-	}
-
-	// Connect to the inner server and handle user session
-	return machine.RunSSHSession(
-		ctx,
-		sshClient,
-		machine.RunSSHSessionOptions{
-			AgentForwarding: cmd.AgentForwarding,
-			Command:         cmd.Command,
-			SessionOptions: machine.SSHSessionOptions{
-				TermMode:        cmd.TermMode,
-				InstallTerminfo: cmd.InstallTerminfo,
-				EnvVars:         githubEnv,
-			},
-			Stderr: os.Stderr,
-		},
-	)
-}
-
-func (cmd *SSHCmd) startServicesDaemon(
-	ctx context.Context,
-	devsyConfig *config.Config,
-	client client2.DaemonClient,
-	sshClient *ssh.Client,
-) map[string]string {
-	if !cmd.StartServices {
-		return tunnel.GitHubSessionEnvironment(credentials.Readiness{GitHubState: "disabled"})
-	}
-	status := clientimplementation.StartPreparedServicesDaemon(
-		ctx,
-		clientimplementation.StartServicesDaemonOptions{
-			DevsyConfig:  devsyConfig,
-			Client:       client,
-			SSHClient:    sshClient,
-			User:         cmd.User,
-			ForwardPorts: false,
-			ExtraPorts:   nil,
-		},
-	)
-	return tunnel.GitHubSessionEnvironment(status)
 }
 
 func (cmd *SSHCmd) startProxyTunnel(

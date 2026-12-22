@@ -74,8 +74,6 @@ func (cmd *UpCmd) validateInteractiveRoute(client client2.BaseWorkspaceClient) e
 		return nil
 	case client2.ProxyClient:
 		return fmt.Errorf("--interactive-post-start is unsupported with proxy workspaces")
-	case client2.DaemonClient:
-		return fmt.Errorf("--interactive-post-start is unsupported with daemon workspaces")
 	}
 	return nil
 }
@@ -93,8 +91,6 @@ func (cmd *UpCmd) dispatchClient(
 		return cmd.devsyUpMachine(ctx, devsyConfig, client)
 	case client2.ProxyClient:
 		return cmd.devsyUpProxy(ctx, client)
-	case client2.DaemonClient:
-		return cmd.devsyUpDaemon(ctx, client)
 	default:
 		return nil, fmt.Errorf("unsupported client type: %T", client)
 	}
@@ -162,19 +158,6 @@ func (cmd *UpCmd) runProxyUpCommand(
 	}
 
 	return nil
-}
-
-func (cmd *UpCmd) devsyUpDaemon(
-	ctx context.Context,
-	client client2.DaemonClient,
-) (*config2.Result, error) {
-	baseOptions := cmd.buildWorkspaceOptions(client.WorkspaceConfig())
-
-	return client.Up(ctx, client2.UpOptions{
-		CLIOptions: baseOptions,
-		Debug:      log.DebugEnabled(),
-		Reporter:   cmd.reporter(),
-	})
 }
 
 func (cmd *UpCmd) buildWorkspaceOptions(workspace *provider2.Workspace) provider2.CLIOptions {

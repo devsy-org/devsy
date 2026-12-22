@@ -10,17 +10,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/devsy-org/api/pkg/devsy"
 	config2 "github.com/devsy-org/devsy/pkg/config"
 	agentd "github.com/devsy-org/devsy/pkg/daemon/agent"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
-	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/platform/client"
 	"github.com/devsy-org/devsy/pkg/sharedfile"
-	"github.com/devsy-org/devsy/pkg/ts"
 	"github.com/spf13/cobra"
 	"golang.org/x/sync/errgroup"
 )
@@ -133,14 +129,6 @@ func (cmd *DaemonCmd) startDaemonTasks(
 		})
 	}
 
-	// Start Tailscale networking server.
-	if cmd.shouldRunNetworkServer() {
-		tasksStarted = true
-		g.Go(func() error {
-			return runNetworkServer(ctx, cmd)
-		})
-	}
-
 	loop, err := cmd.newLifecycleLoop(timeoutDuration)
 	if err != nil {
 		return err
@@ -220,55 +208,9 @@ func (cmd *DaemonCmd) loadConfig() error {
 	return nil
 }
 
-// shouldRunNetworkServer returns true if the required platform parameters are present.
-func (cmd *DaemonCmd) shouldRunNetworkServer() bool {
-	return cmd.Config.Platform.AccessKey != "" &&
-		cmd.Config.Platform.PlatformHost != "" &&
-		cmd.Config.Platform.WorkspaceHost != ""
-}
-
 // shouldRunSsh returns true if at least one SSH configuration value is provided.
 func (cmd *DaemonCmd) shouldRunSsh() bool {
 	return cmd.Config.Ssh.Workdir != "" || cmd.Config.Ssh.User != ""
-}
-
-// runNetworkServer starts the network server.
-func runNetworkServer(
-	ctx context.Context,
-	cmd *DaemonCmd,
-) error {
-	//nolint:gosec // daemon directory must be readable by the container user
-	if err := os.MkdirAll(RootDir, os.ModePerm); err != nil {
-		return err
-	}
-	baseClient := newPlatformClient(cmd.Config.Platform)
-	if err := baseClient.RefreshSelf(ctx); err != nil {
-		return fmt.Errorf("failed to refresh client: %w", err)
-	}
-	tsServer := ts.NewWorkspaceServer(&ts.WorkspaceServerConfig{
-		AccessKey:     cmd.Config.Platform.AccessKey,
-		PlatformHost:  ts.RemoveProtocol(cmd.Config.Platform.PlatformHost),
-		WorkspaceHost: cmd.Config.Platform.WorkspaceHost,
-		RootDir:       RootDir,
-		Insecure:      devsyhttp.InsecureTLSEnabled(),
-		LogF: func(format string, args ...any) {
-			log.Infof(format, args...)
-		},
-	})
-	if err := tsServer.Start(ctx); err != nil {
-		return fmt.Errorf("network server: %w", err)
-	}
-	return nil
-}
-
-// newPlatformClient builds the client the daemon uses to reach Devsy Platform.
-// Certificates are verified unless the user opted out with DEVSY_INSECURE_TLS.
-func newPlatformClient(platform devsy.PlatformOptions) client.Client {
-	config := client.NewConfig()
-	config.AccessKey = platform.AccessKey
-	config.Host = "https://" + platform.PlatformHost
-	config.SetInsecure(devsyhttp.InsecureTLSEnabled())
-	return client.NewClientFromConfig(config)
 }
 
 // sshServerArgs builds the embedded SSH server command line. A managed daemon

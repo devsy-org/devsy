@@ -162,7 +162,6 @@ func TestSshServerArgs(t *testing.T) {
 
 	cmd := &DaemonCmd{Config: timeoutOnly}
 	assert.False(t, cmd.shouldRunSsh(), "a timeout-only config must not start an SSH server")
-	assert.False(t, cmd.shouldRunNetworkServer())
 
 	assert.Equal(t,
 		[]string{
@@ -170,7 +169,7 @@ func TestSshServerArgs(t *testing.T) {
 			"--workdir", "/w", "--remote-user", testRoot, "--track-activity",
 		},
 		sshServerArgs(platform),
-		"managed Platform routes record connection activity",
+		"managed SSH routes record connection activity",
 	)
 	assert.NotContains(
 		t,

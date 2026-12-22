@@ -10,10 +10,8 @@ import (
 	"strings"
 
 	client2 "github.com/devsy-org/devsy/pkg/client"
-	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/credentials"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/ide"
@@ -258,42 +256,6 @@ func openJetBrains(
 	return fmt.Errorf("unknown JetBrains IDE: %s", ideName)
 }
 
-func makeDaemonStartFunc(
-	params IDEParams,
-	forwardPorts bool,
-	extraPorts []string,
-) func(ctx context.Context, prepared func()) error {
-	daemonClient, ok := params.Client.(client2.DaemonClient)
-	if !ok {
-		return nil
-	}
-
-	return func(ctx context.Context, prepared func()) error {
-		toolClient, _, err := daemonClient.SSHClients(ctx, params.User)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = toolClient.Close() }()
-
-		return clientimplementation.RunPreparedServicesDaemon(
-			ctx,
-			clientimplementation.StartServicesDaemonOptions{
-				DevsyConfig:      params.DevsyConfig,
-				Client:           daemonClient,
-				SSHClient:        toolClient,
-				User:             params.User,
-				ForwardPorts:     forwardPorts,
-				ExtraPorts:       extraPorts,
-				GitSSHSigningKey: params.GitSSHSigningKey,
-			},
-			func(status credentials.Readiness) {
-				pkglog.Debugw("browser credentials prepared", "status", status.GitHubState)
-				prepared()
-			},
-		)
-	}
-}
-
 // browserIDESpec describes the per-IDE knobs needed to open a browser-based
 // IDE through the detached tunnel. The shared openBrowserIDE function below
 // consumes one of these to dispatch any of the four browser IDEs.
@@ -331,7 +293,6 @@ func openBrowserIDE(ctx context.Context, params IDEParams, spec browserIDESpec) 
 		AuthSockID:         params.SSHAuthSockID,
 		GitSSHSigningKey:   params.GitSSHSigningKey,
 		GPGAgentForwarding: params.GPGAgentForwarding,
-		DaemonStartFunc:    makeDaemonStartFunc(params, spec.ForwardPorts, extraPorts),
 	}, browserIDEInvocation{Label: spec.Label, OpenBrowser: openBrowser})
 	if err != nil {
 		return "", err
