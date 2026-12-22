@@ -2,6 +2,8 @@ package cmdinternal
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -18,6 +20,7 @@ import (
 	"github.com/devsy-org/ssh"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	cryptossh "golang.org/x/crypto/ssh"
 )
 
 func encodeTestToken(t *testing.T, tok token.Token) string {
@@ -81,6 +84,59 @@ func TestSSHServerTCPListen(t *testing.T) {
 			require.ErrorContains(t, cmd.ExecuteContext(t.Context()), tt.want)
 		})
 	}
+}
+
+func TestSSHServerTCPListenAuthorizedKeys(t *testing.T) {
+	newSigner := func() cryptossh.Signer {
+		_, private, err := ed25519.GenerateKey(rand.Reader)
+		require.NoError(t, err)
+		signer, err := cryptossh.NewSignerFromKey(private)
+		require.NoError(t, err)
+		return signer
+	}
+	accepted, rejected := newSigner(), newSigner()
+
+	probe, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	address := probe.Addr().String()
+	require.NoError(t, probe.Close())
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cmd := NewSSHServerCmd(&flags.GlobalFlags{})
+	cmd.SilenceErrors, cmd.SilenceUsage = true, true
+	cmd.SetArgs([]string{"--tcp-listen", address, "--token", encodeTestToken(t, token.Token{
+		AuthorizedKeys: base64.StdEncoding.EncodeToString(
+			cryptossh.MarshalAuthorizedKey(accepted.PublicKey())),
+	})})
+	served := make(chan error, 1)
+	go func() { served <- cmd.ExecuteContext(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-served:
+			assert.NoError(t, err)
+		case <-time.After(10 * time.Second):
+			assert.Fail(t, "ssh server did not stop")
+		}
+	})
+
+	dial := func(signer cryptossh.Signer) (*cryptossh.Client, error) {
+		return cryptossh.Dial("tcp", address, &cryptossh.ClientConfig{
+			User:            "devsy",
+			Auth:            []cryptossh.AuthMethod{cryptossh.PublicKeys(signer)},
+			HostKeyCallback: cryptossh.InsecureIgnoreHostKey(), //nolint:gosec // loopback test peer
+			Timeout:         5 * time.Second,
+		})
+	}
+	var client *cryptossh.Client
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		client, err = dial(accepted)
+		assert.NoError(c, err)
+	}, 10*time.Second, 50*time.Millisecond)
+	require.NoError(t, client.Close())
+
+	_, err = dial(rejected)
+	require.ErrorContains(t, err, "unable to authenticate")
 }
 
 func TestParseSSHTokenEmpty(t *testing.T) {

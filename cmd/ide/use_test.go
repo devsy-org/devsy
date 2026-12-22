@@ -15,7 +15,8 @@ import (
 
 func TestIDEUseMergesOptionsAndSelectsDefault(t *testing.T) {
 	isolateIDEConfig(t)
-	require.NoError(t, runIDE(t, "set", "openvscode", "-o", "FORWARD_PORTS=false"))
+	require.NoError(t, runIDE(t, "set", "openvscode",
+		"-o", "FORWARD_PORTS=false", "-o", "BIND_ADDRESS=127.0.0.1:2000"))
 	t.Setenv("DEVSY_IDE_OPENVSCODE_VERSION", "v1.90.0")
 	t.Setenv("DEVSY_IDE_OPENVSCODE_BIND_ADDRESS", "127.0.0.1:3000")
 

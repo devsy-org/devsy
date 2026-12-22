@@ -180,3 +180,49 @@ func TestStopNeverTerminatesAReplacementLaunchedAfterItsWait(t *testing.T) {
 	require.True(t, replacement.running(), "Stop must not terminate a worker it did not wait on")
 	require.True(t, e.ctl.enabled(), "the Start that superseded Stop keeps the gateway enabled")
 }
+
+func TestStopHoldsTheStartLockThroughTerminationAndPolicyWrite(t *testing.T) {
+	e := newWorkerEnv(t)
+	ctx := context.Background()
+	child := startGroupChild(t)
+	releaseWorker, err := e.ctl.holdWorkerLock()
+	require.NoError(t, err)
+	releaseWorker = sync.OnceFunc(releaseWorker)
+	t.Cleanup(releaseWorker)
+	require.NoError(t, e.store.SaveWorker(WorkerState{
+		GatewayID: e.ctl.gatewayID(), Process: child.ref, LaunchID: "old", Status: WorkerListening,
+	}))
+	startLockFree := func() bool {
+		l := flock.New(e.store.path(startLockFile))
+		ok, err := l.TryLock()
+		if err != nil || !ok {
+			return false
+		}
+
+		return l.Unlock() == nil
+	}
+
+	stopped := make(chan error, 1)
+	go func() { stopped <- e.ctl.Stop(ctx, 10*time.Second) }()
+
+	require.True(t, waitExited(t, child), "Stop terminates the unreachable worker")
+	require.False(t, startLockFree(), "Start is blocked until the worker is gone")
+
+	releasePolicy, err := lockFile(ctx, e.store.path(lockFileName), "gateway policy")
+	require.NoError(t, err)
+	releasePolicy = sync.OnceFunc(releasePolicy)
+	t.Cleanup(releasePolicy)
+	releaseWorker()
+	require.Never(t, startLockFree, 500*time.Millisecond, 10*time.Millisecond,
+		"Start is blocked until the policy write finishes")
+	releasePolicy()
+
+	select {
+	case err := <-stopped:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		require.FailNow(t, "Stop did not return")
+	}
+	require.True(t, startLockFree())
+	require.False(t, e.ctl.enabled())
+}
