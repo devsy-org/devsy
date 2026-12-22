@@ -24,7 +24,10 @@ import (
 	"github.com/devsy-org/devsy/pkg/pool/specbuild"
 )
 
-const cleanupTimeout = time.Minute
+const (
+	cleanupTimeout = time.Minute
+	dockerBuild    = "build"
+)
 
 type Docker interface {
 	Output(ctx context.Context, args ...string) ([]byte, error)
@@ -121,7 +124,7 @@ func (b Builder) buildBase(ctx context.Context, p *buildPlan) error {
 		}
 	}
 	p.base = b.ownTag(p, "base")
-	args := []string{"build", "--tag", p.base, "--file", file}
+	args := []string{dockerBuild, "--tag", p.base, "--file", file}
 	if target := p.conf.GetTarget(); target != "" {
 		args = append(args, "--target", target)
 	}
@@ -237,7 +240,7 @@ func (b Builder) buildFeatures(ctx context.Context, p *buildPlan, info *feature.
 	}
 	p.base = b.ownTag(p, "features")
 	args := []string{
-		"build", "--tag", p.base, "--file", dockerfile, "--target", info.OverrideTarget,
+		dockerBuild, "--tag", p.base, "--file", dockerfile, "--target", info.OverrideTarget,
 	}
 	args = appendBuildArgs(args, info.BuildArgs)
 	context := filepath.Dir(info.FeaturesFolder)
