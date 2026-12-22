@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/token"
 	"github.com/devsy-org/ssh"
 	"github.com/stretchr/testify/assert"
@@ -122,7 +123,7 @@ func TestSSHServerTCPListenAuthorizedKeys(t *testing.T) {
 
 	dial := func(signer cryptossh.Signer) (*cryptossh.Client, error) {
 		return cryptossh.Dial("tcp", address, &cryptossh.ClientConfig{
-			User:            "devsy",
+			User:            config.BinaryName,
 			Auth:            []cryptossh.AuthMethod{cryptossh.PublicKeys(signer)},
 			HostKeyCallback: cryptossh.InsecureIgnoreHostKey(), //nolint:gosec // loopback test peer
 			Timeout:         5 * time.Second,
