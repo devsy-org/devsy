@@ -298,7 +298,11 @@ func mountArgs(mounts []volumeMount) []string {
 		case m.Volume != "":
 			args = append(args, "--mount-named", m.Volume+":"+m.Target)
 		case m.Source != "":
-			args = append(args, "--mount-dir", bindMountSpec(m))
+			flag := "--mount-dir"
+			if m.File {
+				flag = "--mount-file"
+			}
+			args = append(args, flag, bindMountSpec(m))
 		}
 	}
 	return args
