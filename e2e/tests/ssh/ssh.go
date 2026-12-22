@@ -16,6 +16,7 @@ import (
 
 	"github.com/devsy-org/devsy/e2e/framework"
 	"github.com/devsy-org/devsy/logging/redact"
+	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -80,6 +81,27 @@ var _ = ginkgo.Describe("devsy ssh test suite", ginkgo.Label("ssh"), ginkgo.Orde
 			defer cancelSSH()
 			err = f.DevsySSHEchoTestString(devsySSHCtx, tempDir)
 			framework.ExpectNoError(err)
+		},
+	)
+
+	ginkgo.It(
+		"should not start a stopped workspace when asked not to",
+		ginkgo.SpecTimeout(framework.TimeoutModerate()),
+		func(ctx ginkgo.SpecContext) {
+			f, tempDir := setupSSHWorkspace(ctx, initialDir, "tests/ssh/testdata/local-test")
+			framework.ExpectNoError(f.DevsyUp(ctx, tempDir))
+			framework.ExpectNoError(f.DevsyStop(ctx, tempDir))
+
+			_, stderr, err := f.ExecCommandCapture(ctx, []string{
+				cmdWorkspace, cmdSSH, names.Flag(names.NoStart),
+				names.Flag(names.Command), "exit 0", tempDir,
+			})
+			gomega.Expect(err).To(gomega.HaveOccurred())
+			gomega.Expect(stderr).To(gomega.ContainSubstring("workspace_not_running"))
+
+			status, err := f.DevsyStatus(ctx, tempDir)
+			framework.ExpectNoError(err)
+			gomega.Expect(status.State).To(gomega.BeEquivalentTo(client.StatusStopped))
 		},
 	)
 

@@ -209,6 +209,8 @@ const (
 	Context              = "context"
 	User                 = "user"
 	RequireExisting      = "require-existing"
+	RequireRunning       = "require-running"
+	NoStart              = "no-start"
 	Workdir              = "workdir"
 	Home                 = "home"
 	LogLevel             = "log-level"

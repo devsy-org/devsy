@@ -30,6 +30,7 @@ const (
 	CodeSecretBackendUnavailable   Code = "secret_backend_unavailable"
 	CodeSecretStoreCorrupt         Code = "secret_store_corrupt"
 	CodeSecretNotFound             Code = "secret_not_found"
+	CodeWorkspaceNotRunning        Code = "workspace_not_running"
 )
 
 type CLIError struct {
@@ -88,6 +89,8 @@ func (e *CLIError) MarshalLogObject(enc zapcore.ObjectEncoder) error {
 }
 
 var ErrRateLimited = errors.New("rate limited")
+
+var ErrWorkspaceNotRunning = errors.New("workspace is not running")
 
 var ErrBuildFailedRecoverable = errors.New("dev container build failed")
 
@@ -149,6 +152,7 @@ var classifiers = []func(error) *CLIError{
 	classifySecretError,
 	classifyBuildFailure,
 	classifyRateLimit,
+	classifyNotRunning,
 	classifyContextError,
 	classifyDockerDaemonError,
 }
@@ -167,6 +171,18 @@ func classifyRateLimit(err error) *CLIError {
 	return &CLIError{
 		Code:    CodeRateLimited,
 		Message: "Rate limited by an upstream API. Wait and retry, or authenticate for a higher limit.",
+		wrapped: err,
+	}
+}
+
+func classifyNotRunning(err error) *CLIError {
+	if !errors.Is(err, ErrWorkspaceNotRunning) {
+		return nil
+	}
+	return &CLIError{
+		Code:    CodeWorkspaceNotRunning,
+		Message: err.Error(),
+		Hint:    "Start the workspace with 'devsy workspace up', then retry.",
 		wrapped: err,
 	}
 }

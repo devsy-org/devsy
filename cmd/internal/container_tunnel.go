@@ -12,6 +12,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/internal/agentworkspace"
 	"github.com/devsy-org/devsy/pkg/agent"
+	"github.com/devsy-org/devsy/pkg/clierr"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -42,6 +43,7 @@ type ContainerTunnelCmd struct {
 	WorkspaceInfo   string
 	User            string
 	RequireExisting bool
+	RequireRunning  bool
 }
 
 // NewContainerTunnelCmd creates the container-tunnel command, which brings a
@@ -67,6 +69,8 @@ func NewContainerTunnelCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cliflags.Add(containerTunnelCmd,
 		cliflags.Bool(&cmd.RequireExisting, names.RequireExisting, false,
 			"Resume the existing container only; fail instead of creating or recreating it"),
+		cliflags.Bool(&cmd.RequireRunning, names.RequireRunning, false,
+			"Fail instead of starting a container that is not running"),
 	)
 	_ = containerTunnelCmd.MarkFlagRequired(names.WorkspaceInfo)
 	return containerTunnelCmd
@@ -99,7 +103,7 @@ func (cmd *ContainerTunnelCmd) Run(cobraCtx context.Context) error {
 		return fmt.Errorf("create runner: %w", err)
 	}
 
-	if err := startDevContainer(ctx, workspaceInfo, runner, cmd.RequireExisting); err != nil {
+	if err := cmd.ensureDevContainer(ctx, workspaceInfo, runner); err != nil {
 		return err
 	}
 
@@ -123,6 +127,24 @@ func (cmd *ContainerTunnelCmd) Run(cobraCtx context.Context) error {
 		RemoteAgentPath:    workspaceInfo.Agent.ContainerInstallPath(),
 		DownloadURL:        workspaceInfo.Agent.DownloadURL,
 	})
+}
+
+func (cmd *ContainerTunnelCmd) ensureDevContainer(
+	ctx context.Context,
+	workspaceInfo *provider2.AgentWorkspaceInfo,
+	runner devcontainer.Runner,
+) error {
+	if !cmd.RequireRunning {
+		return startDevContainer(ctx, workspaceInfo, runner, cmd.RequireExisting)
+	}
+	containerDetails, err := findDevContainer(ctx, runner)
+	if err != nil {
+		return err
+	}
+	if !isRunning(containerDetails) {
+		return clierr.ErrWorkspaceNotRunning
+	}
+	return nil
 }
 
 func containerRuntimeHealthCheck(info *provider2.AgentWorkspaceInfo) func(context.Context) error {

@@ -14,6 +14,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/machine"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
+	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/credentials"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
@@ -56,6 +57,7 @@ type SSHCmd struct {
 	SSHKeepAliveInterval time.Duration `json:"sshKeepAliveInterval,omitempty"`
 
 	StartServices   bool
+	NoStart         bool
 	TermMode        string
 	InstallTerminfo bool
 
@@ -112,6 +114,9 @@ func (cmd *SSHCmd) Run(
 	workspaceClient, ok := client.(client2.WorkspaceClient)
 	if ok {
 		return cmd.jumpContainer(ctx, devsyConfig, workspaceClient)
+	}
+	if err := cmd.checkRunning(ctx, client); err != nil {
+		return err
 	}
 	proxyClient, ok := client.(client2.ProxyClient)
 	if ok {
@@ -189,6 +194,8 @@ func (cmd *SSHCmd) registerSessionFlags(sshCmd *cobra.Command) {
 			false,
 			"If true will tunnel connection through stdout and stdin",
 		),
+		cliflags.Bool(&cmd.NoStart, names.NoStart, false,
+			"Fail instead of starting a workspace that is not running"),
 	)
 }
 
@@ -387,6 +394,22 @@ func (cmd *SSHCmd) retrieveEnVars() (map[string]string, error) {
 	return envVars, nil
 }
 
+func (cmd *SSHCmd) checkRunning(ctx context.Context, client client2.BaseWorkspaceClient) error {
+	if !cmd.NoStart {
+		return nil
+	}
+	state, err := client.Status(ctx, client2.StatusOptions{ContainerStatus: true})
+	if err != nil {
+		return fmt.Errorf("check workspace status: %w", err)
+	}
+	if state != client2.StatusRunning {
+		return fmt.Errorf(
+			"%w: %q has status %s", clierr.ErrWorkspaceNotRunning, client.Workspace(), state,
+		)
+	}
+	return nil
+}
+
 func (cmd *SSHCmd) jumpContainer(
 	ctx context.Context,
 	devsyConfig *config.Config,
@@ -398,6 +421,10 @@ func (cmd *SSHCmd) jumpContainer(
 		return err
 	}
 	defer client.Unlock()
+
+	if err := cmd.checkRunning(ctx, client); err != nil {
+		return err
+	}
 
 	// start the workspace
 	err = clientimplementation.StartWait(ctx, client, false)
@@ -411,7 +438,11 @@ func (cmd *SSHCmd) jumpContainer(
 	}
 
 	// tunnel to container
-	return tunnel.NewContainerTunnel(client).
+	containerTunnel := tunnel.NewContainerTunnel(client)
+	if cmd.NoStart {
+		containerTunnel = containerTunnel.RequireRunning()
+	}
+	return containerTunnel.
 		Run(ctx, func(ctx context.Context, containerClient *ssh.Client) error {
 			// we have a connection to the container, make sure others can connect as well
 			client.Unlock()

@@ -10,6 +10,7 @@ import (
 
 	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/pkg/client"
+	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -65,7 +66,8 @@ func (r *tunnelRuntime) FindRunning(
 	}
 	if state != client.StatusRunning {
 		return nil, fmt.Errorf(
-			"workspace %q is not running (status: %s)",
+			"%w: %q has status %s",
+			clierr.ErrWorkspaceNotRunning,
 			r.client.Workspace(),
 			state,
 		)
@@ -120,7 +122,7 @@ func (r *tunnelRuntime) Exec(ctx context.Context, req ExecRequest) (int, error) 
 	if tunnelExecCredentialIdentity(req.Target.User) {
 		sshUser = req.Target.User
 	}
-	err = tunnel.NewContainerTunnel(r.client).AsUser(sshUser).
+	err = tunnel.NewContainerTunnel(r.client).AsUser(sshUser).RequireRunning().
 		Run(ctx, func(ctx context.Context, conn *ssh.Client) error {
 			return runTunnelExec(ctx, conn, req, command)
 		}, r.config, nil)

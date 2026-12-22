@@ -138,3 +138,9 @@ func TestContainerTunnelCommandRequireExisting(t *testing.T) {
 	require.True(t, base.RequireExisting().requireExisting)
 	require.False(t, base.requireExisting, "RequireExisting must not mutate the receiver")
 }
+
+func TestContainerTunnelRequireRunningDoesNotMutateTheReceiver(t *testing.T) {
+	base := NewContainerTunnel(nil)
+	require.True(t, base.RequireRunning().requireRunning)
+	require.False(t, base.requireRunning)
+}
