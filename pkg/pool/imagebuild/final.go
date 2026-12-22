@@ -75,6 +75,9 @@ func (b Builder) check(merged *config.MergedDevContainerConfig) error {
 	}); err != nil {
 		return fmt.Errorf("devcontainer image or feature settings: %w", err)
 	}
+	if slices.ContainsFunc(merged.Mounts, func(m *config.Mount) bool { return m.Type == "tmpfs" }) {
+		b.warn("tmpfs mounts are kept on disk for the length of the job, not in memory")
+	}
 	if len(merged.CapAdd) != 0 || len(merged.SecurityOpt) != 0 {
 		b.warn("capAdd and securityOpt from the image or features are not granted, " +
 			"so debuggers that need them will not work")
@@ -240,7 +243,7 @@ func (b Builder) buildFinal(
 	if err := os.Rename(p.req.SourceDir, workspace); err != nil {
 		return none, fmt.Errorf("stage workspace checkout: %w", err)
 	}
-	tag := b.tag("workspace")
+	tag := b.ownTag(p, "workspace")
 	err = b.Docker.Stream(ctx, "build", "--tag", tag, "--file", dockerfile, contextDir)
 	if err != nil {
 		return none, fmt.Errorf("build workspace image (lifecycle commands run here): %w", err)
@@ -258,6 +261,9 @@ func (b Builder) buildFinal(
 func stageContext(contextDir, base string, image finalImage) (string, error) {
 	scripts := filepath.Join(contextDir, "scripts")
 	if err := os.MkdirAll(scripts, 0o750); err != nil {
+		return "", err
+	}
+	if err := os.Chmod(scripts, 0o755); err != nil { // #nosec G302 -- the workspace user reads it.
 		return "", err
 	}
 	for name, content := range image.scripts() {

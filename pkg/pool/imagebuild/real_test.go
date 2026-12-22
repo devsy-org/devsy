@@ -3,6 +3,7 @@
 package imagebuild
 
 import (
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/pool/specbuild"
 	"github.com/devsy-org/devsy/pkg/types"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -41,8 +43,10 @@ func TestRealWorkspaceImage(t *testing.T) {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
+		defer cancel()
 		for _, stage := range []string{"workspace", "features"} {
-			_ = docker.Stream(t.Context(), "image", "rm", builder.tag(stage))
+			assert.NoError(t, docker.Stream(ctx, "image", "rm", builder.tag(stage)))
 		}
 	})
 	args := append(

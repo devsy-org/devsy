@@ -17,7 +17,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/pool/daemon"
-	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 	"github.com/devsy-org/devsy/pkg/pool/provider/docker"
 	"github.com/spf13/cobra"
 )
@@ -116,7 +115,7 @@ func runPool(ctx context.Context, opts upOptions) error {
 	if !hostSupportsEnforcement(check, opts.goos, opts.query) {
 		return errors.New("a native Linux Docker daemon is required")
 	}
-	pool, err := poolconfig.Load(opts.file)
+	pool, err := loadPool(opts.file)
 	if err != nil {
 		return err
 	}

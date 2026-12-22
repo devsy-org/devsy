@@ -433,7 +433,7 @@ container create --name devsy-pool-SESSION-workspace
 --label devsy.sh/pool=POOL --label devsy.sh/pool-session=SESSION
 --label devsy.sh/pool-root=ROOT --label devsy.sh/pool-role=workspace
 --network NETWORK --pull=never --label devsy.sh/pool-egress=true
---cap-drop NET_RAW --security-opt no-new-privileges
+--cap-drop NET_RAW --security-opt no-new-privileges --cgroupns private
 --env HTTP_PROXY=http://172.21.0.2:3128 --env http_proxy=http://172.21.0.2:3128
 --env HTTPS_PROXY=http://172.21.0.2:3128 --env https_proxy=http://172.21.0.2:3128
 --env NO_PROXY=127.0.0.1,localhost,::1 --env no_proxy=127.0.0.1,localhost,::1

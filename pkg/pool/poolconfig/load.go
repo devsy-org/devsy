@@ -71,10 +71,14 @@ func (p *Pool) ApplyDefaults() {
 	if s.Capacity.MaxConcurrent == 0 {
 		s.Capacity.MaxConcurrent = 1
 	}
-	defaultDuration(&s.Lifecycle.SpawnTimeout, defaultSpawnTimeout)
-	defaultDuration(&s.Lifecycle.IdleTimeout, defaultIdleTimeout)
 	defaultDuration(&s.Lifecycle.TTL, defaultTTL)
-	defaultDuration(&s.Lifecycle.JobTimeout, defaultJobTimeout)
+	ttl := s.Lifecycle.TTL.Duration
+	if ttl <= 0 {
+		ttl = defaultTTL
+	}
+	defaultDuration(&s.Lifecycle.SpawnTimeout, min(defaultSpawnTimeout, ttl))
+	defaultDuration(&s.Lifecycle.IdleTimeout, min(defaultIdleTimeout, ttl))
+	defaultDuration(&s.Lifecycle.JobTimeout, min(defaultJobTimeout, ttl))
 	s.applyEgressDefaults()
 	for i := range s.Credentials {
 		defaultCredential(&s.Credentials[i])

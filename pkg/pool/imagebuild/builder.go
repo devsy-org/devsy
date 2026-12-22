@@ -2,6 +2,8 @@ package imagebuild
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,13 +14,17 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/feature"
 	"github.com/devsy-org/devsy/pkg/devcontainer/metadata"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
+	"github.com/devsy-org/devsy/pkg/pool/spawnpolicy"
 	"github.com/devsy-org/devsy/pkg/pool/specbuild"
 )
+
+const cleanupTimeout = time.Minute
 
 type Docker interface {
 	Output(ctx context.Context, args ...string) ([]byte, error)
@@ -49,6 +55,7 @@ type buildPlan struct {
 	conf     config.DevContainerConfig
 	sub      config.SubstitutionContext
 	base     string
+	built    []string
 	metadata *config.ImageMetadataConfig
 }
 
@@ -66,6 +73,7 @@ func (b Builder) Resolve(
 		LocalWorkspaceFolder:     req.SourceDir,
 		ContainerWorkspaceFolder: req.WorkspaceFolder,
 	}
+	defer b.publishTags(ctx, plan)
 	for _, step := range []func(context.Context, *buildPlan) error{b.buildBase, b.addFeatures} {
 		if err := step(ctx, plan); err != nil {
 			return specbuild.ImageInfo{}, err
@@ -78,22 +86,64 @@ func (b Builder) tag(stage string) string {
 	return "devsy-pool/" + b.Pool + ":" + stage
 }
 
+func (b Builder) ownTag(p *buildPlan, stage string) string {
+	sum := sha256.Sum256([]byte(b.Dir))
+	p.built = append(p.built, stage)
+	return b.tag(stage) + "-" + hex.EncodeToString(sum[:])[:12]
+}
+
+func (b Builder) publishTags(ctx context.Context, p *buildPlan) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
+	sum := sha256.Sum256([]byte(b.Dir))
+	for _, stage := range p.built {
+		own := b.tag(stage) + "-" + hex.EncodeToString(sum[:])[:12]
+		if _, err := b.Docker.Output(ctx, "image", "tag", own, b.tag(stage)); err != nil {
+			continue
+		}
+		if _, err := b.Docker.Output(ctx, "image", "rm", own); err != nil {
+			b.warn("could not remove the temporary image tag " + own)
+		}
+	}
+}
+
 func (b Builder) buildBase(ctx context.Context, p *buildPlan) error {
 	dockerfile := p.conf.GetDockerfile()
 	if dockerfile == "" {
 		p.base = p.conf.Image
 		return b.ensureImage(ctx, p.base)
 	}
-	configDir := filepath.Dir(p.req.ConfigPath)
-	contextDir := filepath.Join(configDir, p.conf.GetContext())
-	p.base = b.tag("base")
-	args := []string{"build", "--tag", p.base, "--file", filepath.Join(configDir, dockerfile)}
+	file := filepath.Join(filepath.Dir(p.req.ConfigPath), dockerfile)
+	contextDir := config.GetContextPath(&p.conf)
+	for _, name := range []string{file, contextDir} {
+		if err := checkInside(p.req.SourceDir, name); err != nil {
+			return err
+		}
+	}
+	p.base = b.ownTag(p, "base")
+	args := []string{"build", "--tag", p.base, "--file", file}
 	if target := p.conf.GetTarget(); target != "" {
 		args = append(args, "--target", target)
 	}
 	args = appendBuildArgs(args, p.conf.GetArgs())
 	if err := b.Docker.Stream(ctx, append(args, contextDir)...); err != nil {
 		return fmt.Errorf("build devcontainer Dockerfile: %w", err)
+	}
+	return nil
+}
+
+func checkInside(root, name string) error {
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	resolved, err := filepath.EvalSymlinks(name)
+	if err != nil {
+		return fmt.Errorf("resolve devcontainer build path: %w", err)
+	}
+	rel, err := filepath.Rel(resolvedRoot, resolved)
+	if err != nil || !filepath.IsLocal(rel) {
+		return &spawnpolicy.Refusal{Reason: spawnpolicy.ReasonBuild, Field: "build"}
 	}
 	return nil
 }
@@ -185,7 +235,7 @@ func (b Builder) buildFeatures(ctx context.Context, p *buildPlan, info *feature.
 	if err := os.WriteFile(dockerfile, []byte(content), 0o600); err != nil {
 		return err
 	}
-	p.base = b.tag("features")
+	p.base = b.ownTag(p, "features")
 	args := []string{
 		"build", "--tag", p.base, "--file", dockerfile, "--target", info.OverrideTarget,
 	}

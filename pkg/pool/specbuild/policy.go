@@ -179,8 +179,12 @@ func (p buildPaths) contain(from document, key, field string) error {
 func (p buildPaths) containFeatures(view document) error {
 	features, _ := view["features"].(document)
 	for id := range features {
-		local := strings.HasPrefix(id, "./") || strings.HasPrefix(id, "../")
-		if local && !within(p.source, filepath.Join(p.configDir, id)) {
+		if !strings.HasPrefix(id, "./") && !strings.HasPrefix(id, "../") {
+			continue
+		}
+		dir := filepath.Join(p.configDir, id)
+		manifest := filepath.Join(dir, "devcontainer-feature.json")
+		if !within(p.source, dir) || !within(p.source, manifest) {
 			return refused("features")
 		}
 	}
