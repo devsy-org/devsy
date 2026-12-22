@@ -367,9 +367,8 @@ func loadProviderConfigWithReader(
 }
 
 // embeddedProviderConfig parses the built-in provider definition for the given
-// source key (e.g. "pro"), returning nil when it is not built-in or the YAML
-// fails to parse. The built-in map is keyed by source id, which differs from
-// the provider Name for some providers (pro -> name "devsy-pro").
+// source key (e.g. "docker"), returning nil when it is not built-in or the YAML
+// fails to parse.
 func embeddedProviderConfig(sourceID string) *ProviderConfig {
 	raw := providers.GetBuiltInProviders()[sourceID]
 	if raw == "" {

@@ -130,19 +130,12 @@ jobs:
             --dst-dir desktop/resources/bin \
             --goos "${{ matrix.go-os }}" --goarch "${{ matrix.go-arch }}"
 
-      - name: populate dist for pro provider generation
+      - name: copy CLI binaries into the release assets
         if: matrix.name == 'linux-x64'
         shell: bash
         run: |
           go run ./hack/release_artifacts populate-dist \
             --src-dir "${{ runner.temp }}/devsy-bin" --dst-dir dist
-
-      - name: generate pro provider
-        if: matrix.name == 'linux-x64'
-        working-directory: ./hack/pro
-        env:
-          PARTIAL: "true"
-        run: go run ./main.go ${{ inputs.tag || github.ref_name }} ../../dist > ../../dist/provider.yaml
 
       - name: configure Windows build tools
         if: runner.os == 'Windows'

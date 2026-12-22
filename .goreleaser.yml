@@ -72,23 +72,6 @@ builds:
       - netgo
       - osusergo
 
-  - id: devsy-pro-dev
-    goos: [linux]
-    goarch: [amd64]
-    binary: devsy-{{ .Os }}-{{ .Arch }}-pro
-    ldflags: -s -w -extldflags '-static' -X main.build={{ .Env.DEVSY_CLI_VERSION }} -X main.commit={{ .Commit }} -X main.date={{ .Date }} -X github.com/devsy-org/devsy/pkg/version.version={{ .Env.DEVSY_CLI_VERSION }} -X github.com/devsy-org/devsy/pkg/telemetry/analytics.posthogAPIKey={{ envOrDefault "DEVSY_POSTHOG_API_KEY" "" }}
-    env:
-      - CGO_ENABLED=0
-    tags:
-      - profile
-      - osusergo
-      - netgo
-    hooks:
-      post:
-        - cmd: kubectl -n "{{ .Env.DEVSY_PRO_NS | default "default" }}" cp --no-preserve=true dist/devsy-pro_linux_amd64_v1/devsy-{{ .Os }}-{{ .Arch }}-pro "$(kubectl -n "{{ .Env.DEVSY_PRO_NS | default "default" }}" get pods -l app=devsy -o jsonpath="{.items[0].metadata.name}")":/usr/local/bin/devsy
-          env:
-            - DEVSY_PRO_NS={{ .Env.DEVSY_PRO_NS | default "default" }}
-
 archives:
   - formats: [tar.gz]
     format_overrides:

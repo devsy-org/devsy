@@ -49,9 +49,6 @@ mise run cli:build:dev
 
 # Build CLI for production
 mise run cli:build
-
-# Build with Pro features
-mise run cli:build:dev:pro
 ```
 
 Using Go directly:
@@ -173,8 +170,7 @@ as well as successful calls.
 
 The browser tunnel regression in `pkg/ide/opener` injects a failing `/dev/null`
 open on Linux and macOS. It checks that a failed helper launch releases its
-reserved port. Platform reachability tests in `cmd/platform` use local HTTP servers
-to check connection cleanup between probes.
+reserved port.
 
 Cross-compilation checks platform buildability, not runtime behavior. Windows
 PTY tests run through the `windows-pty` step in `hack/ci/suites.yaml`.
