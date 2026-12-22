@@ -26,6 +26,14 @@ func requireRealGH(t *testing.T) {
 		}
 		t.Skip("real gh is not installed; CI requires this native test")
 	}
+	warmRealGH(t)
+}
+
+func warmRealGH(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	require.NoError(t, exec.CommandContext(ctx, "gh", "--version").Run())
 }
 
 const realGHTokenLookupFailed = "token_lookup_failed"
