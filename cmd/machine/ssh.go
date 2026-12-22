@@ -192,6 +192,11 @@ func (cmd *SSHCmd) injectExec(
 
 type ExecFunc func(ctx context.Context, stdin io.Reader, stdout io.Writer, stderr io.Writer) error
 
+// helperExitGrace is how long the SSH helper has to exit on stdin EOF before
+// it is signalled. Signalling a helper that runs under "su" costs su's 2s
+// kill delay, so a finished command must not be interrupted.
+const helperExitGrace = time.Second
+
 func StartSSHSession(ctx context.Context, options StartSSHSessionOptions) error {
 	openTransport := options.OpenTransport
 	if openTransport == nil {
@@ -208,6 +213,7 @@ func StartSSHSession(ctx context.Context, options StartSSHSessionOptions) error 
 			}, transport.CallbackConnOptions{
 				LocalAddr:  transport.NewAddr("machine"),
 				RemoteAddr: transport.NewAddr("provider"),
+				CloseGrace: helperExitGrace,
 			})
 		}
 	}

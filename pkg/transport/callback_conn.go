@@ -14,6 +14,11 @@ type Callback func(ctx context.Context, stdin io.Reader, stdout io.Writer) error
 type CallbackConnOptions struct {
 	LocalAddr  net.Addr
 	RemoteAddr net.Addr
+	// CloseGrace, when positive, lets the callback finish on its own after
+	// Close: its stdin reports EOF at once and its context is cancelled only
+	// if it is still running when the grace period ends. Zero cancels
+	// immediately. Cancelling the parent context is always immediate.
+	CloseGrace time.Duration
 }
 
 type callbackConn struct {
@@ -21,6 +26,9 @@ type callbackConn struct {
 	remote net.Conn
 	cancel context.CancelFunc
 	state  *managedState
+
+	closeGrace   time.Duration
+	callbackDone <-chan struct{}
 }
 
 func OpenCallbackConn(
@@ -37,13 +45,15 @@ func OpenCallbackConn(
 
 	local, remote := net.Pipe()
 	callbackCtx, cancel := context.WithCancel(ctx)
-	conn := &callbackConn{
-		local:  local,
-		remote: remote,
-		cancel: cancel,
-		state:  newManagedState(),
-	}
 	callbackDone := make(chan struct{})
+	conn := &callbackConn{
+		local:        local,
+		remote:       remote,
+		cancel:       cancel,
+		state:        newManagedState(),
+		closeGrace:   opts.CloseGrace,
+		callbackDone: callbackDone,
+	}
 	go func() {
 		select {
 		case <-callbackCtx.Done():
@@ -66,6 +76,13 @@ func (c *callbackConn) Write(p []byte) (int, error) { return c.local.Write(p) }
 func (c *callbackConn) Close() error {
 	var err error
 	c.state.closeOnce.Do(func() {
+		if c.closeGrace > 0 {
+			// Closing only our end gives the callback EOF rather than a
+			// closed-pipe error on stdin.
+			err = c.local.Close()
+			go c.cancelAfterGrace()
+			return
+		}
 		c.cancel()
 		if closeErr := c.local.Close(); closeErr != nil {
 			err = closeErr
@@ -83,6 +100,16 @@ func (c *callbackConn) SetDeadline(t time.Time) error      { return c.local.SetD
 func (c *callbackConn) SetReadDeadline(t time.Time) error  { return c.local.SetReadDeadline(t) }
 func (c *callbackConn) SetWriteDeadline(t time.Time) error { return c.local.SetWriteDeadline(t) }
 func (c *callbackConn) Wait() error                        { return c.state.wait() }
+
+func (c *callbackConn) cancelAfterGrace() {
+	timer := time.NewTimer(c.closeGrace)
+	defer timer.Stop()
+	select {
+	case <-c.callbackDone:
+	case <-timer.C:
+	}
+	c.cancel()
+}
 
 type netPipeAddr struct{}
 
