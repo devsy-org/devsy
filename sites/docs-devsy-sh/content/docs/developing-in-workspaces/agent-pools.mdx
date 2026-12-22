@@ -67,7 +67,7 @@ The pool clones `spec.source.repo` at `spec.source.ref`, builds its dev containe
 Image builds, features and create commands run with normal network access. Start a pool only on commits you trust. The egress rules apply to jobs.
 </Callout>
 
-To build from a repository on this machine, add `--local-checkout /path/to/repo`.
+To build from a repository on this machine, add `--local-checkout /path/to/repo`. The pool reads `spec.source.ref` from that repository, so `main` means its local `main` branch. Uncommitted changes are not included.
 
 ## Run a job
 
@@ -77,7 +77,7 @@ In a second terminal, as the same user:
 devsy pool run my-agents -f pool.yaml --agent test
 ```
 
-The command prints the job's output and exits with its exit code.
+The command prints the job's output and exits with its exit code. If the pool refuses a job, the error carries a code such as `pool_full`, which `--result-format json` reports in its `code` field.
 
 - `--prompt-file task.txt` sends a file to the agent on standard input.
 - `--patch changes.patch` writes the agent's file changes to a file. Apply it with `git apply changes.patch`. New files that `.gitignore` excludes are left out, and a patch is limited to 16 MiB. Review a patch before you apply it, as you would any change from someone you do not trust.

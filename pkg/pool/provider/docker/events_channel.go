@@ -86,6 +86,13 @@ func (p *Provider) eventDirs(s scope) []string {
 	return []string{p.stateDir, events, filepath.Join(events, hex.EncodeToString(sum[:8]))}
 }
 
+func (p *Provider) RemoveEventsDir(pool, sessionID string) error {
+	if _, err := p.EventsSocketPath(pool, sessionID); err != nil {
+		return err
+	}
+	return p.removeEgressSocket(scope{pool: pool, session: sessionID}, false)
+}
+
 func (p *Provider) requireEventsLease(s scope) error {
 	dirs := p.eventDirs(s)
 	l, err := probeLease(dirs[len(dirs)-1])

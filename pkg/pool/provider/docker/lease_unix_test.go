@@ -210,3 +210,14 @@ func TestEventsLeaseRefusesReplacedDirectory(t *testing.T) {
 	require.NoError(t, os.Mkdir(dir, 0o700))
 	require.ErrorContains(t, l.checkPath(dir), "replaced while acquiring lease")
 }
+
+func (s *ProviderSuite) TestRemoveEventsDirAfterChannelClose() {
+	hub, spec := s.setupEventsHub(), egressTestSpec()
+	ch := s.openEvents(hub, &spec, make(eventSink, 1))
+	dir := filepath.Dir(ch.Socket())
+	s.Require().NoError(s.p.RemoveEventsDir(spec.Pool, spec.Session))
+	s.DirExists(dir)
+	s.Require().NoError(ch.Close())
+	s.Require().NoError(s.p.RemoveEventsDir(spec.Pool, spec.Session))
+	s.NoDirExists(dir)
+}

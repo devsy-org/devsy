@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -71,8 +72,17 @@ func (o localRunOptions) preparer(ctx context.Context, req prepareRequest) (prep
 	if err != nil {
 		return nil, err
 	}
-	_, _ = fmt.Fprintf(req.log, "pool workspace is ready at commit %s\n", checkout.Commit)
+	_, _ = fmt.Fprintf(req.log, "pool workspace is ready at commit %s (%s)\n",
+		checkout.Commit, o.commitSource(spec))
 	return preparedRun(built, checkout.Commit), nil
+}
+
+func (o localRunOptions) commitSource(spec poolconfig.Spec) string {
+	ref := cmp.Or(spec.Source.Ref, "HEAD")
+	if o.checkout == "" {
+		return ref + " of " + spec.Source.Repo
+	}
+	return ref + " of local checkout " + o.checkout
 }
 
 func (o localRunOptions) clone(
