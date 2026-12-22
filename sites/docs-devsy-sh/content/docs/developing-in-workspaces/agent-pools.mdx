@@ -1,0 +1,139 @@
+---
+title: Agent Pools
+sidebar_label: Agent Pools
+---
+
+A pool runs coding agents, or any command, in disposable containers built from your repository's dev container. Each job gets a fresh workspace with its own copy of the checkout, reaches only the hosts you allow, and can return its file changes as a patch.
+
+<Callout type="warn" title="Experimental">
+Pools are experimental and run on one Linux host. Commands and the pool file format can change between releases. There is no support for several hosts or Kubernetes.
+</Callout>
+
+## Requirements
+
+- Linux with a native Docker Engine. Docker Desktop, Colima, OrbStack and Lima do not work.
+- A user that is not root and belongs to the `docker` group.
+- `git` on the host, with access to the repository you want to clone.
+
+## Write a pool file
+
+Save this as `pool.yaml`:
+
+```yaml
+apiVersion: devsy.sh/v1alpha1
+kind: Pool
+metadata:
+  name: my-agents
+spec:
+  source:
+    repo: https://github.com/my-org/my-repo
+    ref: main
+  provider:
+    name: docker
+  capacity:
+    maxConcurrent: 2
+    maxQueued: 4
+  lifecycle:
+    ttl: 8h
+    jobTimeout: 1h
+  egress:
+    allow:
+      - host: registry.npmjs.org
+        ports: [443]
+  agents:
+    test:
+      command: [npm, test]
+```
+
+- `maxConcurrent` is the number of jobs that run at the same time.
+- `maxQueued` is the number of further jobs that wait for a free slot. A job beyond that limit is refused.
+- `agents` are the commands you can run. A job's prompt or input is passed on standard input.
+
+Check the file without starting anything:
+
+```sh
+devsy pool validate -f pool.yaml
+```
+
+## Start the pool
+
+```sh
+devsy pool up -f pool.yaml
+```
+
+The pool clones `spec.source.repo` at `spec.source.ref`, builds its dev container and copies the checkout into the workspace image. It then serves jobs until you press Ctrl+C. Restart it to pick up new commits or a changed pool file.
+
+<Callout type="warn">
+Image builds, features and create commands run with normal network access. Start a pool only on commits you trust. The egress rules apply to jobs.
+</Callout>
+
+To build from a repository on this machine, add `--local-checkout /path/to/repo`.
+
+## Run a job
+
+In a second terminal, as the same user:
+
+```sh
+devsy pool run my-agents -f pool.yaml --agent test
+```
+
+The command prints the job's output and exits with its exit code.
+
+- `--prompt-file task.txt` sends a file to the agent on standard input.
+- `--patch changes.patch` writes the agent's file changes to a file. Apply it with `git apply changes.patch`. New files that `.gitignore` excludes are left out, and a patch is limited to 16 MiB.
+
+## Give an agent an API key
+
+A key stays outside the workspace. The pool adds it to requests on the way to the service, so the job can use the key but cannot read it.
+
+Store the key on the host:
+
+```sh
+devsy secret set ANTHROPIC_API_KEY --stdin < key.txt
+```
+
+Then add a credential and name it in the agent:
+
+```yaml
+spec:
+  credentials:
+    - name: anthropic
+      mode: inject
+      secret: local:local/ANTHROPIC_API_KEY
+      route:
+        name: anthropic
+        upstream: https://api.anthropic.com
+        header: x-api-key
+  agents:
+    claude:
+      command: [claude, -p]
+      env:
+        ANTHROPIC_BASE_URL: "{{route.anthropic}}"
+      credentials: [anthropic]
+```
+
+`{{route.anthropic}}` becomes the address of a route that adds the key. Only agents that list the credential can use it. For a service that expects `Authorization: Bearer`, set `header: Authorization` and `prefix: "Bearer "`.
+
+The pool reads secrets when it starts. It supports `inject` credentials only.
+
+The agent's program must be part of the dev container, for example through a feature or a Dockerfile.
+
+## What a pool refuses
+
+A pool shares one Docker host between jobs, so it refuses dev container settings that would weaken the isolation between a job and the host. These include:
+
+- privileged mode, added capabilities and Docker-in-Docker features
+- bind mounts
+- Docker Compose
+- `initializeCommand`
+- most `runArgs`
+
+Named volumes and `tmpfs` mounts are allowed. CPU, memory and process limits come from `spec.workspace.limits`, not from the dev container.
+
+## Audit records
+
+The pool records sessions and network decisions. By default the records are in `~/.devsy/pools/<name>/audit`, and `spec.audit.dir` sets another absolute path. Read them with:
+
+```sh
+devsy pool audit --dir ~/.devsy/pools/my-agents/audit
+```

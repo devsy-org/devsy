@@ -7,9 +7,8 @@ import (
 
 func NewPoolCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:    "pool",
-		Short:  "Manage pools of agent workspaces",
-		Hidden: true,
+		Use:   "pool",
+		Short: "Manage pools of agent workspaces (experimental, Linux only)",
 	}
 	cmd.AddCommand(NewValidateCmd(globalFlags))
 	cmd.AddCommand(NewAuditCmd())
