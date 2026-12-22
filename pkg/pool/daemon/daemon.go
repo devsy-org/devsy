@@ -122,7 +122,7 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 		handle = (socketAPI{store: cfg.store, peerUID: peerUID, runs: cfg.runService(eng, backend)}).handle
 	}
 	stopSweep := sweep.start(ctx, next)
-	serveErr := accept(ctx, listener, eng, handle)
+	serveErr := slotsFor(cfg.Pool.Spec.Capacity).accept(ctx, listener, eng, handle)
 	stopSweep()
 	return errors.Join(serveErr, cfg.shutdown(eng, hub))
 }

@@ -283,7 +283,7 @@ const slotPoll = 100 * time.Millisecond
 // awaitSlot is called with e.mu held and releases it while it waits.
 func (e *Engine) awaitSlot(ctx context.Context, admitted session.Session) (session.Session, error) {
 	for {
-		cur, err := e.promoteRun(admitted)
+		cur, err := e.tryPromote(ctx, admitted)
 		if !e.waitForSlot || !errors.Is(err, session.ErrPoolFull) {
 			return cur, err
 		}
@@ -300,6 +300,39 @@ func (e *Engine) awaitSlot(ctx context.Context, admitted session.Session) (sessi
 			return session.Session{}, ErrShuttingDown
 		}
 	}
+}
+
+func (e *Engine) tryPromote(
+	ctx context.Context, admitted session.Session,
+) (session.Session, error) {
+	if e.waitForSlot {
+		if err := e.endAbandonedAhead(ctx, admitted); err != nil {
+			return session.Session{}, err
+		}
+	}
+	return e.promoteRun(admitted)
+}
+
+func (e *Engine) abandonedAhead(s, admitted session.Session) bool {
+	return s.State == session.StateQueued && s.Seq < admitted.Seq &&
+		s.EndReason == "" && !e.runOwners[s.ID]
+}
+
+func (e *Engine) endAbandonedAhead(ctx context.Context, admitted session.Session) error {
+	all, err := e.store.List()
+	if err != nil {
+		return err
+	}
+	for _, s := range all {
+		if !e.abandonedAhead(s, admitted) {
+			continue
+		}
+		end := session.EndResult{Reason: string(EndPoolRestart)}
+		if _, err := e.endRunLocked(ctx, s.ID, end, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (e *Engine) promoteRun(admitted session.Session) (session.Session, error) {

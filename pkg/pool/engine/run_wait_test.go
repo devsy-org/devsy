@@ -1,3 +1,5 @@
+//go:build !windows
+
 package engine
 
 import (
@@ -11,6 +13,7 @@ func (s *EngineSuite) TestRunWaitsForItsTurnWhenAsked() {
 	f := s.setupRun()
 	f.eng.waitForSlot = true
 	older := s.sessionIn(session.StateQueued)
+	f.eng.runOwners[older.ID] = true
 	ran := make(chan error, 1)
 	jobs := 0
 	go func() {
@@ -23,8 +26,9 @@ func (s *EngineSuite) TestRunWaitsForItsTurnWhenAsked() {
 		s.Require().Failf("run did not wait", "%v", err)
 	case <-time.After(3 * slotPoll):
 	}
-	_, err := f.eng.Interrupt(s.T().Context(), older.ID)
-	s.Require().NoError(err)
+	f.eng.mu.Lock()
+	delete(f.eng.runOwners, older.ID)
+	f.eng.mu.Unlock()
 	s.Require().NoError(<-ran)
 	s.Equal(1, jobs)
 }
@@ -32,10 +36,27 @@ func (s *EngineSuite) TestRunWaitsForItsTurnWhenAsked() {
 func (s *EngineSuite) TestCancelledWaitEndsTheQueuedRun() {
 	f := s.setupRun()
 	f.eng.waitForSlot = true
-	s.sessionIn(session.StateQueued)
+	older := s.sessionIn(session.StateQueued)
+	f.eng.runOwners[older.ID] = true
 	ctx, cancel := context.WithTimeout(s.T().Context(), 3*slotPoll)
 	defer cancel()
 	adm, err := f.eng.Run(ctx, runKey, func(context.Context, string) error { return nil })
 	s.Require().ErrorIs(err, context.DeadlineExceeded)
 	s.Equal(session.StateDeleted, adm.Session.State)
+}
+
+func (s *EngineSuite) TestRunDoesNotWaitBehindAnAbandonedRun() {
+	f := s.setupRun()
+	f.eng.waitForSlot = true
+	older := s.sessionIn(session.StateQueued)
+	_, err := f.eng.Run(s.T().Context(), runKey,
+		func(context.Context, string) error { return nil })
+	s.Require().NoError(err)
+	all, err := f.eng.store.List()
+	s.Require().NoError(err)
+	for _, one := range all {
+		if one.ID == older.ID {
+			s.NotEqual(session.StateQueued, one.State)
+		}
+	}
 }

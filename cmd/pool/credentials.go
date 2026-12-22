@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/devsy-org/devsy/cmd/internal/secretstore"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/pool/egress"
 	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
@@ -15,16 +16,16 @@ import (
 type secretResolver func(context.Context, secrets.SecretRef) (string, error)
 
 func resolveRoutes(
-	ctx context.Context, pool *poolconfig.Pool,
+	ctx context.Context, pool *poolconfig.Pool, contextName string,
 ) (map[string]egress.Route, error) {
 	if len(pool.Spec.Credentials) == 0 {
 		return nil, nil
 	}
-	devsyConfig, err := config.LoadConfig("", "")
+	devsyConfig, err := config.LoadConfig(contextName, "")
 	if err != nil {
 		return nil, fmt.Errorf("load devsy config: %w", err)
 	}
-	resolver, err := secrets.NewResolverForConfig(devsyConfig)
+	resolver, err := secrets.NewResolverForConfig(devsyConfig, secretstore.Options())
 	if err != nil {
 		return nil, err
 	}

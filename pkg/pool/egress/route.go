@@ -51,9 +51,10 @@ type RouteConfig struct {
 }
 
 type routeTarget struct {
-	proxy *httputil.ReverseProxy
-	host  string
-	port  int
+	proxy  *httputil.ReverseProxy
+	host   string
+	port   int
+	secret string
 }
 
 type routeHandler struct {
@@ -101,29 +102,38 @@ func newRouteTarget(route Route, deny []netip.Prefix) (routeTarget, error) {
 			ForceAttemptHTTP2:   true,
 			TLSHandshakeTimeout: dialTimeout,
 		},
-		FlushInterval:  -1,
-		Rewrite:        rewriteRoute(route, upstream),
-		ModifyResponse: scrubResponse(route.Value),
+		FlushInterval: -1,
+		Rewrite:       rewriteRoute(route, upstream),
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			slog.Warn("pool route upstream failed", "route", route.Name, "error", err.Error())
 			http.Error(w, "pool route could not reach its upstream", http.StatusBadGateway)
 		},
 	}
-	return routeTarget{proxy: proxy, host: host, port: port}, nil
+	return routeTarget{proxy: proxy, host: host, port: port, secret: route.Value}, nil
 }
 
-func scrubResponse(secret string) func(*http.Response) error {
-	echoes := func(value string) bool { return secret != "" && strings.Contains(value, secret) }
-	return func(res *http.Response) error {
-		res.Header.Del("Set-Cookie")
-		for _, header := range []http.Header{res.Header, res.Trailer} {
-			for name, values := range header {
-				if slices.ContainsFunc(values, echoes) {
-					header.Del(name)
-				}
-			}
+type scrubbedWriter struct {
+	http.ResponseWriter
+	secret string
+}
+
+func (w scrubbedWriter) WriteHeader(status int) {
+	w.scrub()
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w scrubbedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w scrubbedWriter) scrub() {
+	header := w.Header()
+	header.Del("Set-Cookie")
+	echoes := func(value string) bool {
+		return w.secret != "" && strings.Contains(value, w.secret)
+	}
+	for name, values := range header {
+		if slices.ContainsFunc(values, echoes) {
+			delete(header, name)
 		}
-		return nil
 	}
 }
 
@@ -166,7 +176,9 @@ func (h *routeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		unavailable(w)
 		return
 	}
-	target.proxy.ServeHTTP(w, r)
+	scrubbed := scrubbedWriter{ResponseWriter: w, secret: target.secret}
+	target.proxy.ServeHTTP(scrubbed, r)
+	scrubbed.scrub()
 }
 
 func plainRequest(r *http.Request) bool {

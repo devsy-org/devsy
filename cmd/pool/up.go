@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/pool/daemon"
@@ -23,11 +24,16 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func NewUpCmd() *cobra.Command {
+func NewUpCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	return newUpCmd(
 		upOptions{
 			goos: runtime.GOOS, query: docker.CLI{MaxOutput: 64 << 10}, run: daemon.Run,
-			prepare: prepareLocalRuns, routes: resolveRoutes,
+			prepare: prepareLocalRuns,
+			routes: func(
+				ctx context.Context, pool *poolconfig.Pool,
+			) (map[string]egress.Route, error) {
+				return resolveRoutes(ctx, pool, globalFlags.Context)
+			},
 		},
 	)
 }

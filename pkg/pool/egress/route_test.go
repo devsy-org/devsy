@@ -1,14 +1,23 @@
 package egress
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"net/http/httputil"
+	"net/textproto"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+)
+
+const (
+	testRoute = "llm"
+	testKey   = "secret"
 )
 
 func routeFixture(t *testing.T, recorder Recorder) (*routeHandler, *http.Request) {
@@ -23,14 +32,14 @@ func routeFixture(t *testing.T, recorder Recorder) (*routeHandler, *http.Request
 	target, err := url.Parse(upstream.URL)
 	require.NoError(t, err)
 	route := Route{
-		Name: "llm", Upstream: upstream.URL, Header: "X-Api-Key", Value: "secret",
+		Name: testRoute, Upstream: upstream.URL, Header: "X-Api-Key", Value: testKey,
 	}
 	proxy := &httputil.ReverseProxy{
 		Transport: upstream.Client().Transport,
 		Rewrite:   rewriteRoute(route, target),
 	}
 	return &routeHandler{
-		routes:   map[string]routeTarget{"llm": {proxy: proxy, host: "h", port: 443}},
+		routes:   map[string]routeTarget{testRoute: {proxy: proxy, host: "h", port: 443}},
 		recorder: recorder,
 	}, seen
 }
@@ -79,10 +88,54 @@ func TestRouteRefusesMethodsThatEchoTheRequest(t *testing.T) {
 	assert.Nil(t, seen.URL)
 }
 
-func TestRouteDropsResponseHeadersThatEchoTheKey(t *testing.T) {
-	res := &http.Response{Header: http.Header{
-		"X-Echo": {"ok", "Bearer secret"}, "X-Other": {"ok"}, "Set-Cookie": {"a=1"},
-	}}
-	require.NoError(t, scrubResponse("secret")(res))
-	assert.Equal(t, http.Header{"X-Other": {"ok"}}, res.Header)
+func TestRouteDropsHeadersAndTrailersThatEchoTheKey(t *testing.T) {
+	upstream := httptest.NewTLSServer(http.HandlerFunc(
+		func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("X-Early", "Bearer secret")
+			w.WriteHeader(http.StatusEarlyHints)
+			w.Header().Del("X-Early")
+			w.Header().Set("Trailer", "X-Tail")
+			w.Header().Set("X-Echo", "Bearer secret")
+			w.Header().Set("X-Other", "ok")
+			w.Header().Set("Set-Cookie", "a=1")
+			_, _ = w.Write([]byte("body"))
+			w.Header().Set("X-Tail", "secret")
+			w.Header().Set(http.TrailerPrefix+"X-Late", "secret")
+		}))
+	t.Cleanup(upstream.Close)
+	target, err := url.Parse(upstream.URL)
+	require.NoError(t, err)
+	route := Route{Name: testRoute, Upstream: upstream.URL, Header: "X-Api-Key", Value: testKey}
+	proxy := &httputil.ReverseProxy{
+		Transport: upstream.Client().Transport, Rewrite: rewriteRoute(route, target),
+	}
+	front := httptest.NewServer(&routeHandler{routes: map[string]routeTarget{
+		route.Name: {proxy: proxy, host: "h", port: 443, secret: route.Value},
+	}})
+	t.Cleanup(front.Close)
+
+	var early []string
+	trace := &httptrace.ClientTrace{
+		Got1xxResponse: func(_ int, header textproto.MIMEHeader) error {
+			early = append(early, header.Get("X-Early"))
+			return nil
+		},
+	}
+	req, err := http.NewRequestWithContext(
+		httptrace.WithClientTrace(t.Context(), trace), http.MethodGet, front.URL+"/"+testRoute, nil)
+	require.NoError(t, err)
+	res, err := front.Client().Do(req)
+	require.NoError(t, err)
+	defer func() { _ = res.Body.Close() }()
+	body, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+
+	assert.Equal(t, "body", string(body))
+	assert.Equal(t, []string{""}, early)
+	assert.Equal(t, "ok", res.Header.Get("X-Other"))
+	assert.Empty(t, res.Header.Get("X-Echo"))
+	assert.Empty(t, res.Header.Get("Set-Cookie"))
+	for name, values := range res.Trailer {
+		assert.NotContains(t, strings.Join(values, ""), "secret", name)
+	}
 }

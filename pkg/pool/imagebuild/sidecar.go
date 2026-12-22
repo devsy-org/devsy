@@ -22,6 +22,7 @@ var hostCAFiles = []string{
 	"/etc/ssl/certs/ca-certificates.crt",
 	"/etc/pki/tls/certs/ca-bundle.crt",
 	"/etc/ssl/cert.pem",
+	"/etc/ssl/ca-bundle.pem",
 }
 
 func (b Builder) Sidecar(ctx context.Context, binary string) (string, error) {

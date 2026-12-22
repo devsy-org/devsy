@@ -12,7 +12,7 @@ func NewPoolCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	}
 	cmd.AddCommand(NewValidateCmd(globalFlags))
 	cmd.AddCommand(NewAuditCmd())
-	cmd.AddCommand(NewUpCmd())
+	cmd.AddCommand(NewUpCmd(globalFlags))
 	cmd.AddCommand(newRunCmd())
 	return cmd
 }

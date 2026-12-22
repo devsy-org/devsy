@@ -159,7 +159,7 @@ func (s *stream) add(header *tar.Header, content io.Reader) error {
 		return s.blob(name, modeLink, int64(len(header.Linkname)),
 			strings.NewReader(header.Linkname))
 	case tar.TypeLink:
-		s.link(name, header.Linkname)
+		return s.link(name, header.Linkname)
 	}
 	return nil
 }
@@ -171,11 +171,14 @@ func fileMode(header *tar.Header) string {
 	return modeFile
 }
 
-func (s *stream) link(name, linkname string) {
+func (s *stream) link(name, linkname string) error {
 	target, ok := workspacePath(linkname)
-	if linked, found := s.files[target]; ok && found {
-		s.files[name] = linked
+	linked, found := s.files[target]
+	if !ok || !found {
+		return fmt.Errorf("%q is a hard link to a file that a patch cannot include", name)
 	}
+	s.files[name] = linked
+	return nil
 }
 
 func (s *stream) blob(name, mode string, size int64, content io.Reader) error {

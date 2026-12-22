@@ -87,11 +87,43 @@ func (p *patchFile) save(runErr error) error {
 	}
 	switch {
 	case p.failure != "":
-		return errors.Join(runErr, fmt.Errorf("export workspace changes: %s", p.failure))
+		return withFailure(runErr, fmt.Errorf("export workspace changes: %s", p.failure))
 	case !p.received:
-		return errors.Join(runErr, errors.New("the pool returned no patch for this run"))
+		return withFailure(runErr, errors.New("the pool returned no patch for this run"))
 	}
-	return errors.Join(runErr, os.WriteFile(p.path, p.data, 0o600))
+	if err := writePatch(p.path, p.data); err != nil {
+		return withFailure(runErr, err)
+	}
+	return runErr
+}
+
+func withFailure(runErr, failure error) error {
+	if exit, ok := errors.AsType[*workspace.CommandExitError](runErr); ok {
+		return &workspace.CommandExitError{
+			Code: exit.Code, Cause: errors.Join(exit.Cause, failure),
+		}
+	}
+	return failure
+}
+
+func writePatch(path string, data []byte) (err error) {
+	if info, statErr := os.Stat(path); statErr == nil && !info.Mode().IsRegular() {
+		return os.WriteFile(path, data, 0o600)
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), ".patch-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.Remove(file.Name()))
+		}
+	}()
+	_, writeErr := file.Write(data)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
 }
 
 type runRequest struct {
