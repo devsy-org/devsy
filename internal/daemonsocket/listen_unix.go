@@ -27,7 +27,7 @@ func ListenUnix(addr string, perm os.FileMode) (net.Listener, error) {
 		//nolint:gosec // socket directory permissions match daemon socket requirements
 		_ = os.MkdirAll(sockDir, 0o755)
 	}
-	umask := syscall.Umask(0o177)
+	umask := syscall.Umask(0o077)
 	pipe, err := net.Listen("unix", addr)
 	syscall.Umask(umask)
 	if err != nil {

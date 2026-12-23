@@ -19,11 +19,19 @@ func RedactedArgs(args []string) []string {
 			}
 			continue
 		}
-		if flag, value, found := strings.Cut(redacted[i], "="); found && isAssignmentFlag(flag) {
-			redacted[i] = flag + "=" + maskAssignment(value)
-		}
+		redacted[i] = maskJoinedFlag(redacted[i])
 	}
 	return redacted
+}
+
+func maskJoinedFlag(arg string) string {
+	if flag, value, found := strings.Cut(arg, "="); found && isAssignmentFlag(flag) {
+		return flag + "=" + maskAssignment(value)
+	}
+	if attached, found := strings.CutPrefix(arg, "-e"); found && !strings.HasPrefix(attached, "=") {
+		return "-e" + maskAssignment(attached)
+	}
+	return arg
 }
 
 func isAssignmentFlag(arg string) bool {
