@@ -5,9 +5,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/logging/redact"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -131,11 +133,15 @@ const (
 )
 
 func (e *machineExecutor) executeReportingOutput(ctx context.Context, cfg execConfig) error {
+	passwords, options := e.providerSecrets()
 	output := log.NewJSONLogStreamer(log.StreamerOptions{
 		FallbackLevel: log.LevelInfo,
 		CaptureLines:  failureOutputLines,
 		CaptureBytes:  failureOutputBytes,
-		Redactor:      e.passwordRedactor(),
+		Redactor: secrets.Combine(
+			secrets.NewRedactor(passwords),
+			secrets.NewEnvironmentRedactor(options),
+		),
 	})
 	cfg.stdout = output
 	cfg.stderr = output
@@ -145,27 +151,41 @@ func (e *machineExecutor) executeReportingOutput(ctx context.Context, cfg execCo
 	if err == nil {
 		return nil
 	}
-	return withProviderOutput(err, output.ErrorOutput())
+	return withProviderOutput(err, output.ErrorOutput(), failureMasker(passwords, options))
 }
 
-func (e *machineExecutor) passwordRedactor() *secrets.Redactor {
+func (e *machineExecutor) providerSecrets() (passwords, options []string) {
 	values := provider.CombineOptions(
 		nil,
 		e.client.machine,
 		e.client.devsyConfig.ProviderOptions(e.client.config.Name),
 	)
-	var entries []string
-	for name, option := range e.client.config.Options {
-		if option != nil && option.Password {
-			entries = append(entries, name+"="+values[name].Value)
+	for name, value := range values {
+		entry := name + "=" + value.Value
+		options = append(options, entry)
+		if option := e.client.config.Options[name]; option != nil && option.Password {
+			passwords = append(passwords, entry)
 		}
 	}
-	return secrets.NewRedactor(entries)
+	return passwords, options
 }
 
-func withProviderOutput(err error, output string) error {
+func failureMasker(passwords, options []string) *redact.Redactor {
+	values := make([]string, 0, len(passwords))
+	for _, entry := range passwords {
+		_, value, _ := strings.Cut(entry, "=")
+		values = append(values, value)
+	}
+	return redact.New(redact.Options{
+		Values:             values,
+		Environment:        append(os.Environ(), options...),
+		SplitExplicitLines: true,
+	})
+}
+
+func withProviderOutput(err error, output string, masker *redact.Redactor) error {
 	var lines []string
-	for line := range strings.SplitSeq(output, "\n") {
+	for line := range strings.SplitSeq(masker.RedactDiagnostic(output), "\n") {
 		if text := strings.TrimSpace(log.PlainText(line)); text != "" {
 			lines = append(lines, text)
 		}
@@ -173,7 +193,11 @@ func withProviderOutput(err error, output string) error {
 	if len(lines) == 0 {
 		return err
 	}
-	return fmt.Errorf("%w\nprovider output:\n%s", err, strings.Join(lines, "\n"))
+	return fmt.Errorf(
+		"%w\nprovider output:\n%s",
+		err,
+		masker.RedactDiagnostic(strings.Join(lines, "\n")),
+	)
 }
 
 func (s *machineClient) Provider() string {
