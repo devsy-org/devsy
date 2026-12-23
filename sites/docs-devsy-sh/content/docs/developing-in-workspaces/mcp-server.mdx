@@ -27,7 +27,7 @@ Configure your MCP client to run that command. The config format depends on the 
 | Tool | Purpose |
 |---|---|
 | `workspace_list` | List workspaces with provider, IDE, and source. |
-| `workspace_status` | Get the saved workspace configuration. It does not report whether the workspace is running. |
+| `workspace_status` | Get the saved workspace configuration and its live `state`. |
 | `workspace_create` | Create and start a workspace. |
 | `workspace_start` | Start an existing workspace. |
 | `workspace_stop` | Stop a running workspace. |
@@ -37,8 +37,6 @@ Configure your MCP client to run that command. The config format depends on the 
 | `provider_add` | Add a provider from a registry name, GitHub URL, or local path. |
 | `provider_delete` | Remove a provider. |
 | `provider_use` | Set the default provider. |
-
-To check whether a workspace is running, use `devsy workspace status <name> --result-format json`.
 
 These flags on `devsy mcp serve` limit `workspace_exec`: `--exec-timeout-default` (5m), `--exec-timeout-max` (30m), and `--exec-output-cap` (100 KiB per stream). `--mcp-max-concurrent-ops` (8) limits concurrent exec, create, and start calls.
 

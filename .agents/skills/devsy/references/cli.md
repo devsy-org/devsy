@@ -36,7 +36,7 @@ devsy workspace events my-workspace --limit 20 --result-format json
 ```
 
 CLI `status` returns live `state`. `describe` adds live state to the full
-configuration. MCP `workspace_status` returns configuration only. Do not scrape
+configuration. MCP `workspace_status` returns both. Do not scrape
 tables when JSON exists. Exec stdout and stderr are command streams. Adding
 `--result-format json` does not give them MCP's bounded exec response or
 timeout limits.

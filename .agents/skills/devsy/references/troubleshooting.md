@@ -9,9 +9,8 @@ still be running.
 
 ## Configuration exists but commands cannot run
 
-MCP `workspace_status` confirms saved configuration, not live state. Use CLI
-`workspace status <name> --result-format json` or `describe` to check live
-state. Resume a stopped workspace with `workspace_start` when the task needs it.
+MCP `workspace_status` returns live `state`. With an older binary that omits it,
+use CLI `workspace status <name> --result-format json` or `describe`. Resume a stopped workspace with `workspace_start` when the task needs it.
 Without the CLI, `workspace_start` resumes the workspace but does not check
 state.
 

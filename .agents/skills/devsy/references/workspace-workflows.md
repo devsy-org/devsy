@@ -5,8 +5,7 @@
 Call `workspace_list` when the target is uncertain. Match the user's name first.
 Then match the source or project, if only one fits. Several workspaces can share
 a source on purpose, so do not pick one at random. Check saved configuration
-with `workspace_status` and live state with
-`devsy workspace status <name> --result-format json`.
+and live state with `workspace_status`.
 
 ## Create for a repository and run work
 

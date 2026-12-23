@@ -234,7 +234,9 @@ func buildUpCmd(g *flags.GlobalFlags, opts Options) *UpCmd {
 		Out:         io.Discard, // any callers wanting envelopes can set this themselves.
 	}
 	cmd.IDE = ide
-	cmd.Source = opts.Source
+	if provider2.ParseWorkspaceSource(opts.Source) != nil {
+		cmd.Source = opts.Source
+	}
 	cmd.DevContainerPath = opts.DevcontainerPath
 	cmd.DevContainerSource = opts.DevContainerSource
 	cmd.RunArgs = opts.RunArgs
