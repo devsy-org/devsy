@@ -116,7 +116,7 @@ func (s *dockerBuildxStrategy) buildStreamed(
 		return err
 	}
 	args = append(args, secretArgs...)
-	log.Debugf("running docker buildx build with args: %s", strings.Join(args, " "))
+	log.Debugf("running docker buildx build with args: %s", driver.RedactArgs(args))
 	stderrBuf := &tailBuffer{limit: maxStderrDiagnostics}
 	multiWriter := io.MultiWriter(streams.stderr, stderrBuf)
 	if err := s.driver.Docker.RunWithEnv(

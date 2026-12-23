@@ -19,5 +19,5 @@ func Dial() (net.Conn, error) {
 }
 
 func listen(addr string) (net.Listener, error) {
-	return daemonsocket.ListenUnix(addr, 0o666)
+	return daemonsocket.ListenUnix(addr, 0o600)
 }

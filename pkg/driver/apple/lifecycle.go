@@ -176,7 +176,7 @@ func (d *appleDriver) RunImageDevContainer(
 
 	log.Infof(
 		"running apple container command: command=%s, args=%s",
-		d.command, redactArgs(args),
+		d.command, driver.RedactArgs(args),
 	)
 	err := d.Apple.RunWithDir(ctx, params.LocalWorkspaceFolder, args,
 		apple.Streams{Stdout: writer, Stderr: writer})

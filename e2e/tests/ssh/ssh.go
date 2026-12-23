@@ -293,6 +293,32 @@ var _ = ginkgo.Describe("devsy ssh test suite", ginkgo.Label("ssh"), ginkgo.Orde
 			framework.ExpectNoError(err)
 			pubKey := strings.TrimSpace(string(pubKeyBytes))
 
+			otherKeyPath := filepath.Join(sshKeyDir, "other_ed25519")
+			// #nosec G204 -- test command with controlled arguments
+			err = exec.Command(
+				"ssh-keygen", "-t", "ed25519", "-f", otherKeyPath, "-N", "", "-q",
+			).Run()
+			framework.ExpectNoError(err)
+			// #nosec G204 -- test command with controlled arguments
+			err = exec.Command("ssh-add", otherKeyPath).Run()
+			framework.ExpectNoError(err)
+			otherPubKey, err := os.ReadFile(
+				otherKeyPath + ".pub",
+			) // #nosec G304 -- test file with controlled path
+			framework.ExpectNoError(err)
+
+			refusedCmd := strings.Join([]string{
+				"for i in $(seq 1 30); do test -x /usr/local/bin/devsy-ssh-signature && break; sleep 1; done",
+				"cd /tmp/test-sign-repo",
+				"echo '" + strings.TrimSpace(string(otherPubKey)) + "' > /tmp/other_key.pub",
+				"! git -c user.signingkey=/tmp/other_key.pub commit --allow-empty -m 'other key' 2>&1",
+			}, " && ")
+			stdout, stderr, err = f.ExecCommandDiagnosticCapture(ctx,
+				append(sshBase, flagCommand, refusedCmd),
+			)
+			reportSSHCommandOutput("refused", stdout, stderr)
+			framework.ExpectNoError(err)
+
 			verifyCmd := strings.Join([]string{
 				"cd /tmp/test-sign-repo",
 				"echo 'test@example.com " + pubKey + "' > /tmp/allowed_signers",
