@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/status"
@@ -151,13 +150,9 @@ type WorkspaceClient interface {
 	AgentInfo(options provider.CLIOptions) (string, *provider.AgentWorkspaceInfo, error)
 }
 
-type StopOptions struct {
-	Platform devsy.PlatformOptions `json:"platform"`
-}
+type StopOptions struct{}
 
 type DeleteOptions struct {
-	Platform devsy.PlatformOptions `json:"platform"`
-
 	IgnoreNotFound bool   `json:"ignoreNotFound,omitempty"`
 	Force          bool   `json:"force,omitempty"`
 	GracePeriod    string `json:"gracePeriod,omitempty"`

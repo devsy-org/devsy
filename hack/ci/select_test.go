@@ -233,7 +233,6 @@ func (s *selectionSuite) TestInactivityImplementationSelectsLongRunningSuite() {
 	s.Require().NoError(err)
 	for _, file := range []string{
 		"cmd/internal/agentcontainer/daemon.go",
-		"cmd/internal/agentcontainer/ssh_server.go",
 		"pkg/daemon/agent/lifecycle_monitor.go",
 	} {
 		opts := selectionOptions{

@@ -678,37 +678,21 @@ func (s *InteractivePostStartSuite) TestDefaultLoggerSilentDuringOwnership() {
 }
 
 func (s *InteractivePostStartSuite) TestUnsupportedRoutesBeforePreparation() {
-	for _, tc := range []struct {
-		name     string
-		client   client2.BaseWorkspaceClient
-		platform bool
-	}{
-		{name: "platform", platform: true},
-		{name: "proxy", client: interactiveProxyClient{}},
-	} {
-		s.Run(tc.name, func() {
-			calls := 0
-			cmd := &UpCmd{
-				GlobalFlags:          &flags.GlobalFlags{},
-				InteractivePostStart: true,
-				SecretsFile:          "/missing/secrets",
-				resolveWorkspace: func(
-					context.Context, *config.Config, workspace.ResolveParams,
-				) (client2.BaseWorkspaceClient, error) {
-					calls++
-					return tc.client, nil
-				},
-			}
-			cmd.Platform.Enabled = tc.platform
-			_, err := cmd.prepareClient(context.Background(), testConfig(), nil)
-			s.Require().ErrorContains(err, "unsupported")
-			if tc.platform {
-				s.Zero(calls)
-			} else {
-				s.Equal(1, calls)
-			}
-		})
+	calls := 0
+	cmd := &UpCmd{
+		GlobalFlags:          &flags.GlobalFlags{},
+		InteractivePostStart: true,
+		SecretsFile:          "/missing/secrets",
+		resolveWorkspace: func(
+			context.Context, *config.Config, workspace.ResolveParams,
+		) (client2.BaseWorkspaceClient, error) {
+			calls++
+			return interactiveProxyClient{}, nil
+		},
 	}
+	_, err := cmd.prepareClient(context.Background(), testConfig(), nil)
+	s.Require().ErrorContains(err, "unsupported")
+	s.Equal(1, calls)
 }
 
 func (s *InteractivePostStartSuite) TestCloseDrainsStatus() {

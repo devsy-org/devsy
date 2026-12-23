@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/pkg/agent/tunnel"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/netstat"
@@ -66,13 +65,6 @@ func WithAllowDockerCredentials(allowDockerCredentials bool) Option {
 func WithMounts(mounts []*config.Mount) Option {
 	return func(s *tunnelServer) *tunnelServer {
 		s.mounts = mounts
-		return s
-	}
-}
-
-func WithPlatformOptions(options *devsy.PlatformOptions) Option {
-	return func(s *tunnelServer) *tunnelServer {
-		s.platformOptions = options
 		return s
 	}
 }

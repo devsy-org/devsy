@@ -4,9 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -94,18 +92,15 @@ func TestResolveInactivityTimeoutRejectsBadConfiguration(t *testing.T) {
 	}
 }
 
-func TestBuildWorkspaceDaemonConfig_ManagedWithoutPlatform(t *testing.T) {
+func TestBuildWorkspaceDaemonConfig_Managed(t *testing.T) {
 	merged := &config.MergedDevContainerConfig{}
 	merged.ShutdownAction = config.ShutdownActionStopContainer
 	merged.RemoteUser = "vscode"
 
 	cfg, err := BuildWorkspaceDaemonConfig(
 		WorkspaceDaemonInput{
-			PlatformOptions:     devsy.PlatformOptions{},
-			Workspace:           &provider2.Workspace{},
-			SubstitutionContext: &config.SubstitutionContext{ContainerWorkspaceFolder: testWorkdir},
-			MergedConfig:        merged,
-			Lifecycle:           LifecycleOptions{Managed: true, Timeout: time.Minute},
+			MergedConfig: merged,
+			Lifecycle:    LifecycleOptions{Managed: true, Timeout: time.Minute},
 		},
 	)
 	require.NoError(t, err)
@@ -114,39 +109,10 @@ func TestBuildWorkspaceDaemonConfig_ManagedWithoutPlatform(t *testing.T) {
 	assert.Equal(t, config.ShutdownActionStopContainer, cfg.ShutdownAction)
 	assert.True(t, cfg.Lifecycle.Managed())
 	assert.True(t, cfg.Lifecycle.SetupArmsTimer)
-	assert.Empty(t, cfg.Ssh, "a timeout-only config must not request the embedded SSH server")
-	assert.Empty(t, cfg.Platform.AccessKey)
 }
 
-func TestBuildWorkspaceDaemonConfig_PlatformKeepsNetworking(t *testing.T) {
-	merged := &config.MergedDevContainerConfig{}
-	merged.ShutdownAction = config.ShutdownActionNone
-
-	cfg, err := BuildWorkspaceDaemonConfig(
-		WorkspaceDaemonInput{
-			PlatformOptions: devsy.PlatformOptions{
-				AccessKey:     "key",
-				PlatformHost:  "p",
-				WorkspaceHost: "w",
-			},
-			Workspace:           &provider2.Workspace{},
-			SubstitutionContext: &config.SubstitutionContext{ContainerWorkspaceFolder: testWorkdir},
-			MergedConfig:        merged,
-			Lifecycle:           LifecycleOptions{},
-		},
-	)
-	require.NoError(t, err)
-
-	assert.Equal(t, "key", cfg.Platform.AccessKey)
-	assert.Equal(t, SshConfig{Workdir: testWorkdir, User: "root"}, cfg.Ssh)
-	assert.Equal(t, config.ShutdownActionNone, cfg.ShutdownAction)
-	assert.False(t, cfg.Lifecycle.Managed())
-}
-
-func TestRefreshLifecycleKeepsPlatformAndReplacesPolicy(t *testing.T) {
+func TestRefreshLifecycleReplacesPolicy(t *testing.T) {
 	stored, err := EncodeDaemonConfig(&DaemonConfig{
-		Platform:       devsy.PlatformOptions{AccessKey: "key"},
-		Ssh:            SshConfig{User: "root"},
 		Timeout:        "5m",
 		ShutdownAction: config.ShutdownActionStopContainer,
 	})
@@ -162,8 +128,6 @@ func TestRefreshLifecycleKeepsPlatformAndReplacesPolicy(t *testing.T) {
 
 	assert.Equal(t, "2m0s", cfg.Timeout)
 	assert.True(t, cfg.Lifecycle.Managed())
-	assert.Equal(t, "key", cfg.Platform.AccessKey)
-	assert.Equal(t, "root", cfg.Ssh.User)
 	assert.Equal(t, config.ShutdownActionStopContainer, cfg.ShutdownAction)
 }
 
@@ -175,5 +139,4 @@ func TestRefreshLifecycleKeepsZeroTimeoutManaged(t *testing.T) {
 
 	assert.Empty(t, cfg.Timeout)
 	assert.True(t, cfg.Lifecycle.Managed())
-	assert.Empty(t, cfg.Ssh)
 }

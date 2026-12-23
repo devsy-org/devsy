@@ -128,20 +128,12 @@ func TestValidateInteractiveRouteMessages(t *testing.T) {
 	tests := []struct {
 		name        string
 		interactive bool
-		platform    bool
 		client      client2.BaseWorkspaceClient
 		wantErr     string
 	}{
 		{name: "flag off allows a proxy client", client: &fakeProxyRoute{}},
 		{name: "machine client is allowed", interactive: true, client: &fakeMachineRoute{}},
 		{name: "unresolved client is allowed", interactive: true},
-		{
-			name:        "platform mode is rejected",
-			interactive: true,
-			platform:    true,
-			client:      &fakeMachineRoute{},
-			wantErr:     "--interactive-post-start is unsupported with platform-managed workspaces",
-		},
 		{
 			name:        "proxy client is rejected",
 			interactive: true,
@@ -152,7 +144,6 @@ func TestValidateInteractiveRouteMessages(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := &UpCmd{InteractivePostStart: tc.interactive}
-			cmd.Platform.Enabled = tc.platform
 			err := cmd.validateInteractiveRoute(tc.client)
 			if tc.wantErr == "" {
 				require.NoError(t, err)

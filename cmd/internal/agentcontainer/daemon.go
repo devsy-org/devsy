@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"syscall"
 	"time"
@@ -34,7 +33,7 @@ func NewDaemonCmd() *cobra.Command {
 	}
 	daemonCmd := &cobra.Command{
 		Use:   "daemon",
-		Short: "Starts the Devsy network daemon, SSH server and monitors container activity if timeout is set",
+		Short: "Monitors container activity and enforces the inactivity timeout",
 		Args:  cobra.NoArgs,
 		RunE:  cmd.Run,
 	}
@@ -140,14 +139,6 @@ func (cmd *DaemonCmd) startDaemonTasks(
 		})
 	}
 
-	// Start ssh server.
-	if cmd.shouldRunSsh() {
-		tasksStarted = true
-		g.Go(func() error {
-			return runSshServer(ctx, cmd)
-		})
-	}
-
 	// In case no task is configured, just wait indefinitely.
 	if !tasksStarted {
 		g.Go(func() error {
@@ -205,51 +196,5 @@ func (cmd *DaemonCmd) loadConfig() error {
 		cfg.ShutdownAction = cmd.Config.ShutdownAction
 	}
 	cmd.Config = cfg
-	return nil
-}
-
-// shouldRunSsh returns true if at least one SSH configuration value is provided.
-func (cmd *DaemonCmd) shouldRunSsh() bool {
-	return cmd.Config.Ssh.Workdir != "" || cmd.Config.Ssh.User != ""
-}
-
-// sshServerArgs builds the embedded SSH server command line. A managed daemon
-// asks it to record connection activity so Platform and direct SSH routes keep
-// the workspace alive.
-func sshServerArgs(cfg *agentd.DaemonConfig) []string {
-	args := []string{cmdInternal, cmdAgent, cmdContainer, "ssh-server"}
-	if cfg.Ssh.Workdir != "" {
-		args = append(args, names.Flag(names.Workdir), cfg.Ssh.Workdir)
-	}
-	if cfg.Ssh.User != "" {
-		args = append(args, names.Flag(names.RemoteUser), cfg.Ssh.User)
-	}
-	if cfg.Lifecycle.Managed() {
-		args = append(args, names.Flag(names.TrackActivity))
-	}
-	return args
-}
-
-// runSshServer starts the SSH server, sending SIGTERM on context cancellation
-// with a grace period before force-killing.
-func runSshServer(ctx context.Context, cmd *DaemonCmd) error {
-	binaryPath, err := os.Executable()
-	if err != nil {
-		return err
-	}
-
-	args := sshServerArgs(cmd.Config)
-
-	sshCmd := exec.CommandContext(ctx, binaryPath, args...) // #nosec G204
-	sshCmd.Stdout = os.Stdout
-	sshCmd.Stderr = os.Stderr
-	sshCmd.Cancel = func() error {
-		return sshCmd.Process.Signal(syscall.SIGTERM)
-	}
-	sshCmd.WaitDelay = 5 * time.Second // Graceful shutdown before force-killing.
-
-	if err := sshCmd.Run(); err != nil && ctx.Err() == nil {
-		return fmt.Errorf("SSH server exited abnormally: %w", err)
-	}
 	return nil
 }

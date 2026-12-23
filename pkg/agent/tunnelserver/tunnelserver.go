@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/pkg/agent/tunnel"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/dockercredentials"
@@ -115,7 +114,6 @@ func newSetupServer(setupInfo *config.Result, options ...Option) (*tunnelServer,
 		WithWorkspaceMount(config.GetWorkspaceMount(setupInfo)),
 	)
 	tunnelServ := New(options...)
-	tunnelServ.allowPlatformOptions = true
 	tunnelServ.generatedBuildArtifacts = setupInfo.GeneratedBuildArtifacts
 	tunnelServ.generatedBuildContext = setupInfo.GeneratedBuildContext
 	if setupInfo.DevContainerConfigWithPath != nil &&
@@ -159,12 +157,10 @@ type tunnelServer struct {
 	allowGitHubCredentials bool
 	githubAccounts         func(context.Context) ghcredentials.HostResult
 	allowDockerCredentials bool
-	allowPlatformOptions   bool
 	resultMu               sync.Mutex
 	result                 *config.Result
 	workspace              *provider2.Workspace
 
-	platformOptions  *devsy.PlatformOptions
 	secrets          []*tunnel.Secret
 	gitToken         *provider2.GitToken
 	gitSSHSigningKey string
@@ -379,32 +375,6 @@ func (t *tunnelServer) GitCredentials(
 	return &tunnel.Message{Message: string(out)}, nil
 }
 
-func applyPlatformGitCredentials(
-	credentials *gitcredentials.GitCredentials,
-	platformOptions *devsy.PlatformOptions,
-) {
-	gitHttpCredentials := slices.Concat(
-		platformOptions.UserCredentials.GitHttp,
-		platformOptions.ProjectCredentials.GitHttp)
-	if len(gitHttpCredentials) == 0 {
-		return
-	}
-	if len(gitHttpCredentials) == 1 {
-		credentials.Username = gitHttpCredentials[0].User
-		credentials.Password = gitHttpCredentials[0].Password
-		credentials.Path = gitHttpCredentials[0].Path
-		return
-	}
-	for _, credential := range gitHttpCredentials {
-		if credential.Host == credentials.Host {
-			credentials.Username = credential.User
-			credentials.Password = credential.Password
-			credentials.Path = credential.Path
-			break
-		}
-	}
-}
-
 func (t *tunnelServer) GitSSHSignature(
 	ctx context.Context,
 	message *tunnel.Message,
@@ -530,12 +500,6 @@ func (t *tunnelServer) StreamWorkspace(
 	message *tunnel.Empty,
 	stream tunnel.Tunnel_StreamWorkspaceServer,
 ) error {
-	if t.platformOptions != nil && t.platformOptions.Enabled && !t.allowPlatformOptions {
-		return fmt.Errorf(
-			"streaming workspace from local computer to platform workspace is not supported. " +
-				"Specify a Git repository to clone instead",
-		)
-	}
 	if t.workspace == nil {
 		return fmt.Errorf("workspace is nil")
 	}
@@ -569,13 +533,6 @@ func (t *tunnelServer) StreamMount(
 	message *tunnel.StreamMountRequest,
 	stream tunnel.Tunnel_StreamMountServer,
 ) error {
-	if t.platformStreamBlocked() {
-		return fmt.Errorf(
-			"streaming mounts from local computer to platform workspace is not supported. " +
-				"Specify a Git repository to clone instead",
-		)
-	}
-
 	var mount *config.Mount
 	for _, m := range t.mounts {
 		if m != nil && m.String() == message.Mount {
@@ -607,12 +564,6 @@ func (t *tunnelServer) StreamSnapshotVolumes(
 	message *tunnel.Empty,
 	stream tunnel.Tunnel_StreamSnapshotVolumesServer,
 ) error {
-	if t.platformStreamBlocked() {
-		return fmt.Errorf(
-			"streaming snapshot volumes from a platform workspace is not supported",
-		)
-	}
-
 	// Invalid policies must fail before the combined stream sends any data.
 	policies := make([]extract.TarOptions, len(t.mounts))
 	for i, m := range t.mounts {
@@ -697,10 +648,6 @@ func (t *tunnelServer) populateGitCredentials(
 	ctx context.Context,
 	credentials *gitcredentials.GitCredentials,
 ) (*gitcredentials.GitCredentials, error) {
-	if t.platformOptions != nil && t.platformOptions.Enabled {
-		applyPlatformGitCredentials(credentials, t.platformOptions)
-		return credentials, nil
-	}
 	return t.resolveHostGitCredentials(ctx, credentials)
 }
 
@@ -730,10 +677,6 @@ func (t *tunnelServer) resolveHostGitCredentials(
 		return nil, fmt.Errorf("get git response: %w", err)
 	}
 	return response, nil
-}
-
-func (t *tunnelServer) platformStreamBlocked() bool {
-	return t.platformOptions != nil && t.platformOptions.Enabled && !t.allowPlatformOptions
 }
 
 func (t *tunnelServer) getResult() *config.Result {

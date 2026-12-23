@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/pkg/agent/delivery"
 	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/command"
@@ -18,7 +17,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/metadata"
 	"github.com/devsy-org/devsy/pkg/driver"
-	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/language"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/status"
@@ -730,32 +728,20 @@ func (r *runner) injectDaemonEntrypoint(
 	if err != nil {
 		return err
 	}
-	platform := p.options.Platform
-	if platform.AccessKey == "" {
-		platform = devsy.PlatformOptions{}
-	}
-	if !r.managedLifecycle() && platform.AccessKey == "" {
+	if !r.managedLifecycle() {
 		return nil
 	}
 
 	data, err := agent.GetEncodedWorkspaceDaemonConfig(
 		agent.WorkspaceDaemonInput{
-			PlatformOptions:     platform,
-			Workspace:           r.workspaceConfig.Workspace,
-			SubstitutionContext: p.substitutionContext,
-			MergedConfig:        mergedConfig,
-			Lifecycle:           lifecycle,
+			MergedConfig: mergedConfig,
+			Lifecycle:    lifecycle,
 		},
 	)
 	if err != nil {
 		return fmt.Errorf("build daemon config: %w", err)
 	}
 	mergedConfig.ContainerEnv[pkgconfig.EnvWorkspaceDaemonConfig] = data
-	// the daemon and setup inside the container verify platform certificates
-	// unless the user opted out on this machine
-	if platform.AccessKey != "" && devsyhttp.InsecureTLSEnabled() {
-		mergedConfig.ContainerEnv[pkgconfig.EnvInsecureTLS] = "true"
-	}
 	return nil
 }
 

@@ -405,7 +405,7 @@ func (s *workspaceClient) compressedAgentInfo(
 func agentPayload(info *provider.AgentWorkspaceInfo) *provider.AgentWorkspaceInfo {
 	payload := *info
 	if payload.Agent.Driver != provider.CustomDriver &&
-		(payload.CLIOptions.Platform.Enabled || payload.CLIOptions.DisableDaemon) {
+		payload.CLIOptions.DisableDaemon {
 		stripProviderOptions(&payload)
 	}
 	return &payload
@@ -425,11 +425,6 @@ func (s *workspaceClient) agentInfo(cliOptions provider.CLIOptions) *provider.Ag
 			config.ContextOptionAgentInjectTimeout,
 		),
 		RegistryCache: s.devsyConfig.ContextOption(config.ContextOptionRegistryCache),
-	}
-
-	if cliOptions.Platform.Enabled {
-		agentInfo.Agent.InjectGitCredentials = config.BoolTrue
-		agentInfo.Agent.InjectDockerCredentials = config.BoolTrue
 	}
 
 	return agentInfo

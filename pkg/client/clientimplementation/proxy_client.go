@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -361,13 +360,4 @@ func DecodeOptionsFromEnv(name string, into any) (bool, error) {
 	}
 
 	return true, json.Unmarshal([]byte(raw), into)
-}
-
-func DecodePlatformOptionsFromEnv(into *devsy.PlatformOptions) error {
-	raw := os.Getenv(config.EnvPlatformOptions)
-	if raw == "" {
-		return nil
-	}
-
-	return json.Unmarshal([]byte(raw), into)
 }

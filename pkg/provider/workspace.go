@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/internal/homedir"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcontainerconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -269,9 +268,6 @@ type LifecycleTerminalRequest struct {
 }
 
 type CLIOptions struct {
-	// Platform are the platform options
-	Platform devsy.PlatformOptions `json:"platformOptions"`
-
 	// SetupRunID names the retained setup history this invocation records to.
 	// It is non-secret, set fresh for every invocation, and never reused from
 	// persisted state.

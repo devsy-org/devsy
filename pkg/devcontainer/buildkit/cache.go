@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/devsy-org/devsy/pkg/devcontainer/build"
 	"github.com/moby/buildkit/client"
 )
 
@@ -92,4 +93,20 @@ func addGithubToken(ci *client.CacheOptionsEntry) bool {
 		}
 	}
 	return ci.Attrs["token"] != "" && ci.Attrs["url"] != ""
+}
+
+func setupCache(
+	buildOpts *build.BuildOptions,
+) ([]client.CacheOptionsEntry, []client.CacheOptionsEntry, error) {
+	cacheFrom, err := ParseCacheEntry(buildOpts.CacheFrom)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	cacheTo, err := ParseCacheEntry(buildOpts.CacheTo)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return cacheFrom, cacheTo, nil
 }

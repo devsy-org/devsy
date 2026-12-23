@@ -287,14 +287,12 @@ func handleStaleWorkspace(
 }
 
 // resolveContentFolder fills in workspaceInfo.ContentFolder, preferring a
-// LocalFolder source when accessible. Skipped under Platform.Enabled because
-// the host's local folder path is not addressable from the managed runner.
+// LocalFolder source when accessible.
 func resolveContentFolder(
 	workspaceInfo *provider2.AgentWorkspaceInfo,
 	workspaceDir string,
 ) {
-	if workspaceInfo.Workspace.Source.LocalFolder != "" &&
-		!workspaceInfo.CLIOptions.Platform.Enabled {
+	if workspaceInfo.Workspace.Source.LocalFolder != "" {
 		if _, err := os.Stat(workspaceInfo.WorkspaceOrigin); err == nil {
 			workspaceInfo.ContentFolder = workspaceInfo.Workspace.Source.LocalFolder
 		}

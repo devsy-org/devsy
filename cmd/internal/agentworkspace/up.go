@@ -25,7 +25,6 @@ import (
 	agentdaemon "github.com/devsy-org/devsy/pkg/daemon/agent"
 	"github.com/devsy-org/devsy/pkg/devcontainer"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/devcontainer/crane"
 	"github.com/devsy-org/devsy/pkg/dockercredentials"
 	"github.com/devsy-org/devsy/pkg/dockerinstall"
 	"github.com/devsy-org/devsy/pkg/extract"
@@ -91,10 +90,8 @@ func (cmd *UpCmd) Run(ctx context.Context) error {
 		return nil
 	}
 
-	if cmd.shouldPreventDaemonShutdown(workspaceInfo) {
-		agent.CreateWorkspaceBusyFile(workspaceInfo.Origin)
-		defer agent.DeleteWorkspaceBusyFile(workspaceInfo.Origin)
-	}
+	agent.CreateWorkspaceBusyFile(workspaceInfo.Origin)
+	defer agent.DeleteWorkspaceBusyFile(workspaceInfo.Origin)
 
 	cancelCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -142,12 +139,8 @@ func (cmd *UpCmd) loadWorkspaceInfo(ctx context.Context) (*provider.AgentWorkspa
 	return workspaceInfo, nil
 }
 
-func (cmd *UpCmd) shouldPreventDaemonShutdown(workspaceInfo *provider.AgentWorkspaceInfo) bool {
-	return !workspaceInfo.CLIOptions.Platform.Enabled
-}
-
 func (cmd *UpCmd) shouldInstallDaemon(workspaceInfo *provider.AgentWorkspaceInfo) bool {
-	return !workspaceInfo.CLIOptions.Platform.Enabled && !workspaceInfo.CLIOptions.DisableDaemon
+	return !workspaceInfo.CLIOptions.DisableDaemon
 }
 
 func (cmd *UpCmd) handleInitError(
@@ -632,10 +625,7 @@ type prepareWorkspaceParams struct {
 }
 
 // prepareWorkspace initializes the workspace content folder and downloads/prepares the workspace source.
-// Note: This function modifies params.workspaceInfo.ContentFolder when platform is enabled with a local folder.
 func prepareWorkspace(ctx context.Context, params prepareWorkspaceParams) error {
-	useAgentContentDir(params.workspaceInfo)
-
 	folder, err := initContentFolder(ctx, params.workspaceInfo)
 	if err != nil {
 		return err
@@ -658,13 +648,6 @@ func prepareWorkspace(ctx context.Context, params prepareWorkspaceParams) error 
 		}
 	}
 	return err
-}
-
-func useAgentContentDir(workspaceInfo *provider.AgentWorkspaceInfo) {
-	if workspaceInfo.CLIOptions.Platform.Enabled &&
-		workspaceInfo.Workspace.Source.LocalFolder != "" {
-		workspaceInfo.ContentFolder = agent.GetAgentWorkspaceContentDir(workspaceInfo.Origin)
-	}
 }
 
 func prepareWorkspacePhase(workspaceInfo *provider.AgentWorkspaceInfo) status.Phase {
@@ -745,14 +728,6 @@ func prepareGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) 
 		params.exists {
 		params.logger.Info(
 			"rebuilding without resetting a git based workspace, keeping old content folder",
-		)
-		return nil
-	}
-
-	if crane.ShouldUse(&params.workspaceInfo.CLIOptions) {
-		params.logger.Infof(
-			"pulling devcontainer spec from %v",
-			params.workspaceInfo.CLIOptions.Platform.EnvironmentTemplate,
 		)
 		return nil
 	}

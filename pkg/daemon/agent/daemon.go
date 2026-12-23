@@ -9,46 +9,31 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/pkg/command"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/machinediagnostics"
-	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/google/shlex"
 )
 
-type SshConfig struct {
-	Workdir string `json:"workdir,omitempty"`
-	User    string `json:"user,omitempty"`
-}
-
 type DaemonConfig struct {
-	Platform       devsy.PlatformOptions `json:"platform"`
-	Ssh            SshConfig             `json:"ssh"`
-	Timeout        string                `json:"timeout"`
-	ShutdownAction string                `json:"shutdownAction,omitempty"`
-	Lifecycle      LifecycleConfig       `json:"lifecycle,omitzero"`
+	Timeout        string          `json:"timeout"`
+	ShutdownAction string          `json:"shutdownAction,omitempty"`
+	Lifecycle      LifecycleConfig `json:"lifecycle,omitzero"`
 }
 
 // WorkspaceDaemonInput carries the inputs of the workspace daemon configuration.
 type WorkspaceDaemonInput struct {
-	PlatformOptions     devsy.PlatformOptions
-	Workspace           *provider2.Workspace
-	SubstitutionContext *config.SubstitutionContext
-	MergedConfig        *config.MergedDevContainerConfig
-	Lifecycle           LifecycleOptions
+	MergedConfig *config.MergedDevContainerConfig
+	Lifecycle    LifecycleOptions
 }
 
 func BuildWorkspaceDaemonConfig(in WorkspaceDaemonInput) (*DaemonConfig, error) {
-	platformOptions, workspaceConfig := in.PlatformOptions, in.Workspace
-	substitutionContext, mergedConfig, lifecycle := in.SubstitutionContext, in.MergedConfig, in.Lifecycle
-	workdir := containerWorkdir(workspaceConfig, substitutionContext, mergedConfig)
+	mergedConfig, lifecycle := in.MergedConfig, in.Lifecycle
 
 	daemonConfig := &DaemonConfig{
-		Platform:       platformOptions,
 		Timeout:        FormatTimeout(lifecycle.Timeout),
 		ShutdownAction: mergedConfig.ShutdownAction,
 	}
@@ -58,17 +43,6 @@ func BuildWorkspaceDaemonConfig(in WorkspaceDaemonInput) (*DaemonConfig, error) 
 			SetupArmsTimer: true,
 		}
 	}
-
-	// A timeout-only config must not request the embedded SSH or network server.
-	if platformOptions.AccessKey != "" {
-		user := mergedConfig.RemoteUser
-		if user == "" {
-			user = "root"
-		}
-		daemonConfig.Ssh = SshConfig{Workdir: workdir, User: user}
-	}
-	// build info isn't required in the workspace and can be omitted
-	daemonConfig.Platform.Build = nil
 
 	return daemonConfig, nil
 }
@@ -533,28 +507,4 @@ func isDaemonProcess(pid string) bool {
 	// Handle " (deleted)" suffix when binary was replaced during upgrade
 	baseName = strings.TrimSuffix(baseName, " (deleted)")
 	return baseName == pkgconfig.BinaryName
-}
-
-// containerWorkdir resolves the working directory inside the container, with
-// the git sub path applied to the substitution context when there is one.
-func containerWorkdir(
-	workspaceConfig *provider2.Workspace,
-	substitutionContext *config.SubstitutionContext,
-	mergedConfig *config.MergedDevContainerConfig,
-) string {
-	var workdir string
-	if workspaceConfig.Source.GitSubPath != "" {
-		substitutionContext.ContainerWorkspaceFolder = filepath.Join(
-			substitutionContext.ContainerWorkspaceFolder,
-			workspaceConfig.Source.GitSubPath,
-		)
-		workdir = substitutionContext.ContainerWorkspaceFolder
-	}
-	if workdir == "" && mergedConfig != nil {
-		workdir = mergedConfig.WorkspaceFolder
-	}
-	if workdir == "" && substitutionContext != nil {
-		workdir = substitutionContext.ContainerWorkspaceFolder
-	}
-	return workdir
 }

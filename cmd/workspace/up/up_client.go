@@ -42,11 +42,6 @@ func mergeDevsyUpOptions(baseOptions *provider2.CLIOptions) error {
 		baseOptions.IDEOptions = append(oldOptions.IDEOptions, baseOptions.IDEOptions...)
 	}
 
-	err = clientimplementation.DecodePlatformOptionsFromEnv(&baseOptions.Platform)
-	if err != nil {
-		return fmt.Errorf("decode platform options: %w", err)
-	}
-
 	return nil
 }
 
@@ -202,7 +197,7 @@ func (cmd *UpCmd) checkPresentation(
 	}
 
 	displayName := cmd.DisplayName
-	if !cmd.Platform.Enabled && strings.TrimSpace(displayName) == "" {
+	if strings.TrimSpace(displayName) == "" {
 		displayName = id
 	}
 	return workspace2.ValidatePresentation(
@@ -387,10 +382,6 @@ func (cmd *UpCmd) prepareClientEnvironment(
 	}
 	if err := workspace2.ValidateID(cmd.ID); err != nil {
 		return err
-	}
-	if cmd.Platform.Enabled {
-		log.Debug("running in platform mode")
-		config.MergeContextOptions(devsyConfig.Current(), os.Environ())
 	}
 	if err := cmd.preflightLocalValues(devsyConfig); err != nil {
 		return err
@@ -1059,10 +1050,6 @@ func (cmd *UpCmd) parseWorkspaceSource() (*provider2.WorkspaceSource, error) {
 	if source == nil {
 		return nil, fmt.Errorf("workspace source is missing")
 	}
-	if source.LocalFolder != "" && cmd.Platform.Enabled {
-		return nil, fmt.Errorf("local folder is not supported in platform mode. " +
-			"Specify a Git repository instead")
-	}
 
 	return source, nil
 }
@@ -1101,9 +1088,6 @@ func (cmd *UpCmd) validateFromSnapshot(ctx context.Context, args []string) error
 	}
 	if cmd.Source != "" || (len(args) > 0 && args[0] != "") {
 		return fmt.Errorf("cannot combine --from-snapshot with an explicit source")
-	}
-	if cmd.Platform.Enabled {
-		return fmt.Errorf("--from-snapshot is not supported in platform mode")
 	}
 	manifest, err := snapshotpkg.PullManifest(ctx, cmd.FromSnapshot)
 	if err != nil {

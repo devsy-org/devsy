@@ -122,12 +122,6 @@ const (
 	// EnvGitHelperPort is the git credential helper forwarding port.
 	EnvGitHelperPort = "DEVSY_GIT_HELPER_PORT"
 
-	// EnvCraneName overrides the crane binary name.
-	EnvCraneName = "DEVSY_CRANE_NAME"
-
-	// EnvPlatformOptions holds serialized platform options.
-	EnvPlatformOptions = "DEVSY_PLATFORM_OPTIONS"
-
 	// EnvFlagsUp holds extra flags for the up command.
 	EnvFlagsUp = "DEVSY_FLAGS_UP"
 

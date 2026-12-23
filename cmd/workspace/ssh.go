@@ -548,7 +548,6 @@ func (cmd *SSHCmd) startServices(
 				User:                           cmd.User,
 				ForwardPorts:                   false,
 				ExtraPorts:                     nil,
-				PlatformOptions:                nil,
 				Workspace:                      workspace,
 				ConfigureDockerCredentials:     opts.ConfigureDockerCredentials,
 				ConfigureGitCredentials:        opts.ConfigureGitCredentials,
