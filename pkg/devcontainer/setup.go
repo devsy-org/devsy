@@ -342,10 +342,13 @@ func (r *runner) buildResult(params *setupContainerParams) *config.Result {
 			Config: params.rawConfig,
 			Path:   getRelativeDevContainerJson(params.rawConfig.Origin, r.localWorkspaceFolder),
 		},
-		MergedConfig:        params.mergedConfig,
-		SubstitutionContext: params.substitutionContext,
-		ContainerDetails:    params.containerDetails,
-		HostWarnings:        params.hostWarnings,
+		MergedConfig: params.mergedConfig,
+		SubstitutionContext: config.ResultSubstitutionContext(
+			params.substitutionContext,
+			params.rawConfig,
+		),
+		ContainerDetails: params.containerDetails,
+		HostWarnings:     params.hostWarnings,
 	}
 
 	if r.workspaceConfig.CLIOptions.DefaultUserEnvProbe != "" {
