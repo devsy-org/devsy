@@ -3,21 +3,17 @@ package workspace
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
-	managementv1 "github.com/devsy-org/api/pkg/apis/management/v1"
 	"github.com/devsy-org/devsy/cmd/completion"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/provider"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/platform"
 	pkgprovider "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/version"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 type TroubleshootCmd struct {
@@ -57,13 +53,11 @@ func NewTroubleshootCmd(flags *flags.GlobalFlags) *cobra.Command {
 }
 
 type troubleshootInfo struct {
-	CLIVersion             string
-	Config                 *config.Config
-	Providers              map[string]provider.ProviderWithDefault
-	DevsyPlatformInstances []DevsyPlatformInstance
-	Workspace              *pkgprovider.Workspace
-	WorkspaceStatus        client.Status
-	WorkspaceTroubleshoot  *managementv1.DevsyWorkspaceInstanceTroubleshoot
+	CLIVersion      string
+	Config          *config.Config
+	Providers       map[string]provider.ProviderWithDefault
+	Workspace       *pkgprovider.Workspace
+	WorkspaceStatus client.Status
 
 	Errors []PrintableError `json:",omitempty"`
 }
@@ -103,11 +97,6 @@ func (cmd *TroubleshootCmd) Run(ctx context.Context, args []string) {
 		info.addErr("collect providers", err)
 	}
 
-	info.DevsyPlatformInstances, err = collectPlatformInfo(info.Config)
-	if err != nil {
-		info.addErr("collect platform info", err)
-	}
-
 	cmd.collectWorkspaceInfo(ctx, info, args)
 }
 
@@ -131,82 +120,6 @@ func (cmd *TroubleshootCmd) collectWorkspaceInfo(
 	if err != nil {
 		info.addErr("workspace status", err)
 	}
-
-	if info.Workspace.Platform != nil {
-		info.WorkspaceTroubleshoot, err = collectWorkspacePlatformTroubleshoot(
-			ctx, info.Config, info.Workspace, info.DevsyPlatformInstances,
-		)
-		if err != nil {
-			info.addErr("collect platform workspace info", err)
-		}
-	}
-}
-
-// collectWorkspacePlatformTroubleshoot locates the platform instance that owns the given
-// workspace and retrieves its troubleshooting info. It returns (nil, nil) when
-// no matching platform instance is configured.
-func collectWorkspacePlatformTroubleshoot(
-	ctx context.Context,
-	devsyConfig *config.Config,
-	ws *pkgprovider.Workspace,
-	platformInstances []DevsyPlatformInstance,
-) (*managementv1.DevsyWorkspaceInstanceTroubleshoot, error) {
-	// Multiple platform instances may be configured; locate the one that owns this workspace.
-	var platformInstance DevsyPlatformInstance
-	for _, instance := range platformInstances {
-		if instance.ProviderName == ws.Provider.Name {
-			platformInstance = instance
-			break
-		}
-	}
-
-	if platformInstance.ProviderName == "" {
-		return nil, nil
-	}
-
-	return collectPlatformWorkspaceInfo(
-		ctx,
-		devsyConfig,
-		platformInstance.Host,
-		platform.FindInstanceOptions{UID: ws.UID, ProjectName: ws.Platform.Project},
-	)
-}
-
-// collectPlatformWorkspaceInfo collects troubleshooting information for a Devsy Platform instance.
-// It initializes a client from the host, finds the workspace instance in the project, and retrieves
-// troubleshooting information using the management client.
-func collectPlatformWorkspaceInfo(
-	ctx context.Context,
-	devsyConfig *config.Config,
-	host string,
-	opts platform.FindInstanceOptions,
-) (*managementv1.DevsyWorkspaceInstanceTroubleshoot, error) {
-	baseClient, err := platform.InitClientFromHost(ctx, devsyConfig, host)
-	if err != nil {
-		return nil, fmt.Errorf("init client from host: %w", err)
-	}
-
-	workspace, err := platform.FindInstance(ctx, baseClient, opts)
-	if err != nil {
-		return nil, err
-	} else if workspace == nil {
-		return nil, fmt.Errorf("couldn't find workspace")
-	}
-
-	managementClient, err := baseClient.Management()
-	if err != nil {
-		return nil, fmt.Errorf("management: %w", err)
-	}
-
-	troubleshoot, err := managementClient.Devsy().
-		ManagementV1().
-		DevsyWorkspaceInstances(workspace.Namespace).
-		Troubleshoot(ctx, workspace.Name, metav1.GetOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("troubleshoot: %w", err)
-	}
-
-	return troubleshoot, nil
 }
 
 // collectProviders collects and configures providers based on the given devsyConfig.
@@ -242,42 +155,6 @@ func collectProviders(
 	}
 
 	return retMap, nil
-}
-
-type DevsyPlatformInstance struct {
-	Host         string
-	ProviderName string
-	Version      string
-}
-
-// collectPlatformInfo collects information about all platform instances in a given devsyConfig.
-// It iterates over the platform instances, retrieves their versions, and appends them to the PlatformInstance slice.
-// Any errors encountered during this process are combined and returned along with the PlatformInstance slice.
-// This means that even when an error value is returned, the platform instance slice will contain valid values.
-func collectPlatformInfo(
-	devsyConfig *config.Config,
-) ([]DevsyPlatformInstance, error) {
-	platformInstanceList, err := workspace.ListPlatformInstances(devsyConfig)
-	if err != nil {
-		return nil, fmt.Errorf("list platform instances: %w", err)
-	}
-
-	var platformInstances []DevsyPlatformInstance
-	var combinedErrs error
-
-	for _, platformInstance := range platformInstanceList {
-		version, err := platform.GetPlatformInstanceDevsyVersion(
-			&pkgprovider.PlatformInstance{Host: platformInstance.Host},
-		)
-		combinedErrs = errors.Join(combinedErrs, err)
-		platformInstances = append(platformInstances, DevsyPlatformInstance{
-			Host:         platformInstance.Host,
-			ProviderName: platformInstance.Provider,
-			Version:      version,
-		})
-	}
-
-	return platformInstances, combinedErrs
 }
 
 // PrintableError serialises a wrapped error's message via json.Marshal.

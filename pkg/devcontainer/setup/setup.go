@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,8 +26,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/secrets"
 	"github.com/devsy-org/devsy/pkg/sharedfile"
 	"github.com/devsy-org/devsy/pkg/workspacelogs"
-	"k8s.io/client-go/tools/clientcmd"
-	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
 
 // DotfilesConfig holds the parameters needed to install dotfiles inside
@@ -504,9 +501,6 @@ func setupEnvironment(cfg *ContainerSetupConfig) error {
 }
 
 func setupOptionalFeatures(ctx context.Context, cfg *ContainerSetupConfig) {
-	if err := setupKubeConfig(ctx, cfg.SetupInfo, cfg.TunnelClient); err != nil {
-		log.Errorf("setup KubeConfig: %v", err)
-	}
 
 	if cfg.PlatformOptions != nil {
 		if err := setupPlatformGitCredentials(
@@ -790,133 +784,6 @@ func chownAgentSock(setupInfo *config.Result) error {
 	}
 
 	return err
-}
-
-// setupKubeConfig retrieves and stores a KubeConfig file in the default location `$HOME/.kube/config`.
-// It merges our KubeConfig with existing ones.
-func setupKubeConfig(
-	ctx context.Context,
-	setupInfo *config.Result,
-	tunnelClient tunnel.TunnelClient,
-) error {
-	skip, err := shouldSkipKubeConfig(tunnelClient)
-	if err != nil {
-		return err
-	}
-	if skip {
-		return nil
-	}
-
-	kubeConfigRes, err := tunnelClient.KubeConfig(ctx, &tunnel.Message{})
-	if err != nil {
-		return err
-	}
-	if kubeConfigRes.Message == "" {
-		// Empty payload means the host had nothing to forward; trace at
-		// debug so a missing ~/.kube/config is diagnosable on demand.
-		log.Debug("kubeconfig RPC returned empty payload; skipping kubeconfig setup")
-		return nil
-	}
-
-	log.Debug("setup KubeConfig")
-	if err := writeKubeConfig(setupInfo, kubeConfigRes.Message); err != nil {
-		return err
-	}
-
-	if _, err := markerFileExists("setupKubeConfig", ""); err != nil {
-		log.Warnf("write kubeconfig marker: %v", err)
-	}
-	return nil
-}
-
-func shouldSkipKubeConfig(tunnelClient tunnel.TunnelClient) (bool, error) {
-	if tunnelClient == nil {
-		return true, nil
-	}
-
-	dir := containerDataDir()
-	if dir == "" {
-		return false, fmt.Errorf("container data directory is unavailable")
-	}
-	markerPath := filepath.Join(dir, "setupKubeConfig.marker")
-	info, err := os.Stat(markerPath)
-	if err == nil {
-		if info.Mode().Perm()&0o022 != 0 {
-			log.Warnf(
-				"ignoring insecure marker permissions: %s (%#o)",
-				markerPath,
-				info.Mode().Perm(),
-			)
-			return false, nil
-		}
-		return true, nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		log.Warnf("error checking marker file in shouldSkipKubeConfig: %v", err)
-	}
-	return false, nil
-}
-
-func writeKubeConfig(setupInfo *config.Result, configData string) error {
-	user := config.GetRemoteUser(setupInfo)
-	homeDir, err := command.GetHome(user)
-	if err != nil {
-		return err
-	}
-
-	kubeDir := filepath.Join(homeDir, ".kube")
-	if err := os.MkdirAll(
-		kubeDir,
-		0o700,
-	); err != nil { // #nosec G301 -- kube directory should be user-private
-		return err
-	}
-
-	configPath := filepath.Join(kubeDir, "config")
-	if err := mergeKubeConfig(configPath, configData); err != nil {
-		return err
-	}
-
-	return copy2.ChownR(kubeDir, user)
-}
-
-func mergeKubeConfig(configPath, newConfigData string) error {
-	existingConfig, err := clientcmd.LoadFromFile(configPath)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-
-	existingConfig = ensureKubeConfigMaps(existingConfig)
-
-	kubeConfig, err := clientcmd.Load([]byte(newConfigData))
-	if err != nil {
-		return err
-	}
-
-	maps.Copy(existingConfig.Clusters, kubeConfig.Clusters)
-	maps.Copy(existingConfig.AuthInfos, kubeConfig.AuthInfos)
-	maps.Copy(existingConfig.Contexts, kubeConfig.Contexts)
-	if kubeConfig.CurrentContext != "" {
-		existingConfig.CurrentContext = kubeConfig.CurrentContext
-	}
-
-	return clientcmd.WriteToFile(*existingConfig, configPath)
-}
-
-func ensureKubeConfigMaps(config *clientcmdapi.Config) *clientcmdapi.Config {
-	if config == nil {
-		config = clientcmdapi.NewConfig()
-	}
-	if config.Clusters == nil {
-		config.Clusters = map[string]*clientcmdapi.Cluster{}
-	}
-	if config.AuthInfos == nil {
-		config.AuthInfos = map[string]*clientcmdapi.AuthInfo{}
-	}
-	if config.Contexts == nil {
-		config.Contexts = map[string]*clientcmdapi.Context{}
-	}
-	return config
 }
 
 // markerExists reports whether the named marker exists with the expected

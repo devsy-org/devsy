@@ -63,13 +63,6 @@ func WithAllowDockerCredentials(allowDockerCredentials bool) Option {
 	}
 }
 
-func WithAllowKubeConfig(allow bool) Option {
-	return func(s *tunnelServer) *tunnelServer {
-		s.allowKubeConfig = allow
-		return s
-	}
-}
-
 func WithMounts(mounts []*config.Mount) Option {
 	return func(s *tunnelServer) *tunnelServer {
 		s.mounts = mounts

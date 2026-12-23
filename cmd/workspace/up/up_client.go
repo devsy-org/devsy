@@ -286,9 +286,6 @@ func (cmd *UpCmd) postResolveWorkspace(
 	if err := cmd.prepareResolvedWorkspaceSecrets(ctx, devsyConfig, client); err != nil {
 		return cleanupOnFailure(err)
 	}
-	if err := cmd.checkProviderUpdate(ctx, devsyConfig, client); err != nil {
-		return cleanupOnFailure(err)
-	}
 	if !existed {
 		if err := cmd.validateResolvedID(devsyConfig, client); err != nil {
 			return cleanupOnFailure(err)
@@ -418,19 +415,6 @@ func (cmd *UpCmd) prepareResolvedWorkspaceSecrets(
 		return err
 	}
 	return cmd.prepareSecretsWithProject(ctx, devsyConfig, projectSecrets)
-}
-
-// checkProviderUpdate checks for a provider update, unless running in platform mode.
-func (cmd *UpCmd) checkProviderUpdate(
-	ctx context.Context,
-	devsyConfig *config.Config,
-	client client2.BaseWorkspaceClient,
-) error {
-	if cmd.Platform.Enabled {
-		return nil
-	}
-	platformInstance := workspace2.GetPlatformInstance(devsyConfig, client.Provider())
-	return workspace2.CheckProviderUpdate(ctx, devsyConfig, platformInstance)
 }
 
 // ensureArgs returns args unchanged unless either --from-snapshot or --source is

@@ -7,17 +7,14 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/blang/semver/v4"
 	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/options"
-	platformclient "github.com/devsy-org/devsy/pkg/platform/client"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/terminal"
 	"github.com/devsy-org/devsy/pkg/transport"
@@ -245,11 +242,6 @@ func (s *proxyClient) Up(ctx context.Context, opt client.UpOptions) error {
 		opts["DEBUG"] = "true"
 	}
 
-	providerOptions := s.devsyConfig.ProviderOptions(s.config.Name)
-	if err := s.checkPlatformVersion(ctx, providerOptions); err != nil {
-		return err
-	}
-
 	return s.executor.executeWithJSONLog(ctx, execParams{
 		command:   s.config.Exec.Proxy.Up,
 		extraEnv:  opts,
@@ -340,41 +332,6 @@ func (s *proxyClient) lockIDs() (string, string, string) {
 	defer s.m.Unlock()
 
 	return s.workspace.Context, s.workspace.ID, ""
-}
-
-// checkPlatformVersion validates the platform provider version compatibility.
-func (s *proxyClient) checkPlatformVersion(
-	ctx context.Context,
-	providerOptions map[string]config.OptionValue,
-) error {
-	devsyConfigPath := providerOptions["DEVSY_CONFIG"].Value
-	if devsyConfigPath == "" {
-		return nil
-	}
-
-	baseClient, err := platformclient.InitClientFromPath(ctx, devsyConfigPath)
-	if err != nil {
-		return fmt.Errorf("error initializing platform client: %w", err)
-	}
-
-	version, err := baseClient.Version()
-	if err != nil {
-		return fmt.Errorf("error retrieving platform version: %w", err)
-	}
-
-	parsedVersion, err := semver.Parse(strings.TrimPrefix(version.DevsyVersion, "v"))
-	if err != nil {
-		return fmt.Errorf("error parsing platform version: %w", err)
-	}
-
-	if parsedVersion.GE(semver.MustParse("0.6.99")) {
-		return fmt.Errorf(
-			"you are using an outdated provider version for this platform. " +
-				"Disconnect and reconnect the platform to update the provider",
-		)
-	}
-
-	return nil
 }
 
 func (s *proxyClient) updateInstance(ctx context.Context) error {
