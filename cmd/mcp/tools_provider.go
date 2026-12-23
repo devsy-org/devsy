@@ -37,7 +37,8 @@ type providerNameInput struct {
 
 func registerProviderTools(s *sdkmcp.Server, g *flags.GlobalFlags) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name: "provider_list",
+		Name:        "provider_list",
+		Annotations: readOnlyTool(),
 		Description: "List configured Devsy providers. The 'name' field of each " +
 			"entry is what workspace_create accepts as its 'provider' argument; " +
 			"the 'default' field marks which one is used when 'provider' is omitted.",
@@ -51,7 +52,8 @@ func registerProviderTools(s *sdkmcp.Server, g *flags.GlobalFlags) {
 	}))
 
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name: "provider_add",
+		Name:        "provider_add",
+		Annotations: changingTool(false),
 		Description: "Add a provider from a source: a short registry name " +
 			"(e.g. 'docker', 'kubernetes'), a GitHub release URL, or a local path " +
 			"to a provider config file. Call provider_list afterward to confirm.",
@@ -66,6 +68,7 @@ func registerProviderTools(s *sdkmcp.Server, g *flags.GlobalFlags) {
 
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
 		Name:        "provider_delete",
+		Annotations: changingTool(true),
 		Description: "Delete a configured provider by name (must match provider_list).",
 	}, safeHandler(func(
 		ctx context.Context, _ *sdkmcp.CallToolRequest, in providerNameInput,
@@ -77,7 +80,8 @@ func registerProviderTools(s *sdkmcp.Server, g *flags.GlobalFlags) {
 	}))
 
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name: "provider_use",
+		Name:        "provider_use",
+		Annotations: changingTool(false),
 		Description: "Set a provider as the default for new workspaces. The name " +
 			"must match provider_list. After this, workspace_create calls without " +
 			"an explicit 'provider' use this provider.",

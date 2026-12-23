@@ -1,0 +1,291 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/pkg/config"
+	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/flags/names"
+	provider2 "github.com/devsy-org/devsy/pkg/provider"
+	"github.com/devsy-org/devsy/pkg/task"
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+const (
+	taskSubmitTimeout = 2 * time.Minute
+	taskLogDefaultCap = 16 * 1024
+	taskLogMaxCap     = 256 * 1024
+)
+
+type taskIDInput struct {
+	TaskID string `json:"task_id" jsonschema:"required"`
+}
+
+type taskLogsInput struct {
+	TaskID   string `json:"task_id"             jsonschema:"required"`
+	MaxBytes int    `json:"max_bytes,omitempty"`
+}
+
+type taskSubmitted struct {
+	TaskID    string `json:"task_id"`
+	RunID     string `json:"run_id,omitempty"`
+	Workspace string `json:"workspace,omitempty"`
+}
+
+type taskStatusOutput struct {
+	TaskID          string `json:"task_id"`
+	Workspace       string `json:"workspace,omitempty"`
+	Status          string `json:"status"`
+	Done            bool   `json:"done"`
+	Phase           string `json:"phase,omitempty"`
+	Step            string `json:"step,omitempty"`
+	Error           string `json:"error,omitempty"`
+	ErrorCode       string `json:"error_code,omitempty"`
+	ErrorHint       string `json:"error_hint,omitempty"`
+	ElapsedSeconds  int    `json:"elapsed_seconds"`
+	ContainerID     string `json:"container_id,omitempty"`
+	WorkspaceFolder string `json:"workspace_folder,omitempty"`
+}
+
+type taskLogsOutput struct {
+	Logs      string `json:"logs"`
+	Truncated bool   `json:"truncated"`
+}
+
+func registerTaskTools(s *sdkmcp.Server) {
+	sdkmcp.AddTool(s, &sdkmcp.Tool{
+		Name:        "task_status",
+		Annotations: readOnlyTool(),
+		Description: "Get the progress of a background task started by workspace_create " +
+			"or workspace_start with background=true. Poll until 'done' is true, then " +
+			"check 'status' (succeeded or failed).",
+	}, safeHandler(func(
+		ctx context.Context, _ *sdkmcp.CallToolRequest, in taskIDInput,
+	) (*sdkmcp.CallToolResult, any, error) {
+		out, err := handleTaskStatus(ctx, in.TaskID)
+		if err != nil {
+			return errorResult(err), nil, nil
+		}
+		return nil, out, nil
+	}))
+
+	sdkmcp.AddTool(s, &sdkmcp.Tool{
+		Name:        "task_logs",
+		Annotations: readOnlyTool(),
+		Description: "Read the newest output of a background task, such as image build " +
+			"and lifecycle command logs. 'max_bytes' defaults to 16384.",
+	}, safeHandler(func(
+		_ context.Context, _ *sdkmcp.CallToolRequest, in taskLogsInput,
+	) (*sdkmcp.CallToolResult, any, error) {
+		out, err := handleTaskLogs(in)
+		if err != nil {
+			return errorResult(err), nil, nil
+		}
+		return nil, out, nil
+	}))
+
+	sdkmcp.AddTool(s, &sdkmcp.Tool{
+		Name:        "task_cancel",
+		Annotations: changingTool(true),
+		Description: "Cancel a running background task.",
+	}, safeHandler(func(
+		ctx context.Context, _ *sdkmcp.CallToolRequest, in taskIDInput,
+	) (*sdkmcp.CallToolResult, opOK, error) {
+		return opResultHandler(func() error { return cancelTask(ctx, in.TaskID) })
+	}))
+}
+
+func openTaskState(taskID string) (*task.Store, *task.State, error) {
+	if err := requireField("task_id", taskID); err != nil {
+		return nil, nil, err
+	}
+	store, err := task.NewStore()
+	if err != nil {
+		return nil, nil, err
+	}
+	state, err := store.Get(taskID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return store, state, nil
+}
+
+func handleTaskStatus(ctx context.Context, taskID string) (taskStatusOutput, error) {
+	store, state, err := openTaskState(taskID)
+	if err != nil {
+		return taskStatusOutput{}, err
+	}
+	if reconciled, err := store.ReconcileTask(ctx, taskID); err == nil {
+		state = reconciled
+	}
+	return newTaskStatusOutput(state, time.Now()), nil
+}
+
+func newTaskStatusOutput(state *task.State, now time.Time) taskStatusOutput {
+	end := now
+	if state.Status.Terminal() {
+		end = state.UpdatedAt
+	}
+	out := taskStatusOutput{
+		TaskID:         state.ID,
+		Workspace:      state.WorkspaceID,
+		Status:         string(state.Status),
+		Done:           state.Status.Terminal(),
+		Phase:          state.Phase,
+		Step:           state.Step,
+		Error:          state.Error,
+		ErrorCode:      state.ErrorCode,
+		ErrorHint:      state.ErrorHint,
+		ElapsedSeconds: int(end.Sub(state.StartedAt).Seconds()),
+	}
+	if state.Result != nil {
+		if state.Result.ContainerDetails != nil {
+			out.ContainerID = state.Result.ContainerDetails.ID
+		}
+		if state.Result.SubstitutionContext != nil {
+			out.WorkspaceFolder = state.Result.SubstitutionContext.ContainerWorkspaceFolder
+		}
+	}
+	return out
+}
+
+func handleTaskLogs(in taskLogsInput) (taskLogsOutput, error) {
+	if _, _, err := openTaskState(in.TaskID); err != nil {
+		return taskLogsOutput{}, err
+	}
+	path, err := config.DefaultPathManager().ProcessStreamsFile(task.WorkerProcessName(in.TaskID))
+	if err != nil {
+		return taskLogsOutput{}, err
+	}
+	limit := in.MaxBytes
+	if limit <= 0 {
+		limit = taskLogDefaultCap
+	}
+	logs, truncated, err := tailFile(path, int64(min(limit, taskLogMaxCap)))
+	if err != nil {
+		return taskLogsOutput{}, err
+	}
+	return taskLogsOutput{Logs: logs, Truncated: truncated}, nil
+}
+
+func tailFile(path string, limit int64) (string, bool, error) {
+	f, err := os.Open(path) // #nosec G304 -- path derived from a validated task ID
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	defer func() { _ = f.Close() }()
+
+	info, err := f.Stat()
+	if err != nil {
+		return "", false, err
+	}
+	offset := max(info.Size()-limit, 0)
+	data, err := io.ReadAll(io.NewSectionReader(f, offset, limit))
+	if err != nil {
+		return "", false, err
+	}
+	return strings.ToValidUTF8(string(data), ""), offset > 0, nil
+}
+
+func cancelTask(ctx context.Context, taskID string) error {
+	store, state, err := openTaskState(taskID)
+	if err != nil {
+		return err
+	}
+	if state.Status.Terminal() {
+		return fmt.Errorf("task %s already %s", taskID, state.Status)
+	}
+	return store.Open(taskID).CancelContext(ctx)
+}
+
+func detachedUpArgs(g *flags.GlobalFlags, in createInput) ([]string, error) {
+	for field, value := range map[string]string{"source": in.Source, "name": in.Name} {
+		if strings.HasPrefix(value, "-") {
+			return nil, fmt.Errorf("%s must not start with '-'", field)
+		}
+	}
+	provider := in.Provider
+	if provider == "" {
+		provider = g.Provider
+	}
+	ide := in.IDE
+	if ide == "" {
+		ide = "none"
+	}
+	args := []string{"workspace", "up", in.Source}
+	if provider2.ParseWorkspaceSource(in.Source) != nil {
+		args[2] = names.Flag(names.Source) + "=" + in.Source
+	}
+	for _, flag := range []struct{ name, value string }{
+		{names.ID, in.Name},
+		{names.Provider, provider},
+		{names.Context, g.Context},
+		{names.IDE, ide},
+		{names.DevContainerPath, in.DevcontainerPath},
+		{names.ResultFormat, "json"},
+	} {
+		if flag.value != "" {
+			args = append(args, names.Flag(flag.name)+"="+flag.value)
+		}
+	}
+	return append(args, names.Flag(names.Detach)), nil
+}
+
+func submitDetachedUp(
+	ctx context.Context, g *flags.GlobalFlags, in createInput,
+) (taskSubmitted, error) {
+	args, err := detachedUpArgs(g, in)
+	if err != nil {
+		return taskSubmitted{}, err
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return taskSubmitted{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, taskSubmitTimeout)
+	defer cancel()
+
+	stdout := NewBoundedBuffer(taskLogDefaultCap)
+	stderr := NewBoundedBuffer(taskLogDefaultCap)
+	cmd := exec.CommandContext(ctx, executable, args...) // #nosec G204 -- own binary, flag values
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	runErr := cmd.Run()
+
+	submitted, err := parseTaskSubmission(stdout.String())
+	if err != nil {
+		if runErr != nil {
+			return taskSubmitted{}, fmt.Errorf("start background task: %w: %s",
+				runErr, strings.TrimSpace(stdout.String()+stderr.String()))
+		}
+		return taskSubmitted{}, err
+	}
+	if _, state, err := openTaskState(submitted.TaskID); err == nil {
+		submitted.Workspace = state.WorkspaceID
+	}
+	return submitted, nil
+}
+
+func parseTaskSubmission(output string) (taskSubmitted, error) {
+	for line := range strings.Lines(output) {
+		var envelope devcconfig.TaskEnvelope
+		if json.Unmarshal([]byte(line), &envelope) != nil {
+			continue
+		}
+		if envelope.Kind == devcconfig.KindTask && envelope.ID != "" {
+			return taskSubmitted{TaskID: envelope.ID, RunID: envelope.RunID}, nil
+		}
+	}
+	return taskSubmitted{}, errors.New("no background task was reported")
+}

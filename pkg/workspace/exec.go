@@ -524,6 +524,7 @@ type ExecOneShotOptions struct {
 	Owner                 platform.OwnerFilter
 	Context               string
 	Provider              string
+	Stdin                 io.Reader
 	Stdout                io.Writer
 	Stderr                io.Writer
 }
@@ -582,6 +583,7 @@ func ExecOneShot(ctx context.Context, opts ExecOneShotOptions) (*ExecOneShotResu
 		Workdir: resolved.workdir,
 		Env:     resolved.envMap,
 		Argv:    opts.Command,
+		Stdin:   opts.Stdin,
 		Stdout:  opts.Stdout,
 		Stderr:  opts.Stderr,
 	})

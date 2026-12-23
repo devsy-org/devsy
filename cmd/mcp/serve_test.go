@@ -48,10 +48,14 @@ func TestServer_ListsAllTools(t *testing.T) {
 		"workspace_list", "workspace_status", "workspace_start", "workspace_stop",
 		"workspace_delete", "workspace_create", workspaceExec,
 		"provider_list", "provider_add", "provider_delete", "provider_use",
+		"task_status", "task_logs", "task_cancel",
 	}
 	have := map[string]bool{}
 	for _, tool := range tools.Tools {
 		have[tool.Name] = true
+		if tool.Annotations == nil {
+			t.Errorf("tool without annotations: %s", tool.Name)
+		}
 	}
 	for _, name := range wantNames {
 		if !have[name] {

@@ -43,7 +43,8 @@ const statusQueryTimeout = 30 * time.Second
 
 func registerWorkspaceTools(s *sdkmcp.Server, g *flags.GlobalFlags, sem *opSemaphore) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name: "workspace_list",
+		Name:        "workspace_list",
+		Annotations: readOnlyTool(),
 		Description: "List all Devsy workspaces with their provider, IDE, and source. " +
 			"The 'source' field is the canonical workspace-source string and is valid " +
 			"input to workspace_create's 'source' argument.",
@@ -57,7 +58,8 @@ func registerWorkspaceTools(s *sdkmcp.Server, g *flags.GlobalFlags, sem *opSemap
 	}))
 
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name: "workspace_status",
+		Name:        "workspace_status",
+		Annotations: readOnlyTool(),
 		Description: "Get a workspace's saved configuration and live 'state' " +
 			"(Running, Stopped, Busy, NotFound, Provisioning or Failed). If the " +
 			"state cannot be queried, 'state_error' says why. Use this to check on " +
@@ -161,6 +163,13 @@ type createInput struct {
 	Provider         string `json:"provider,omitempty"`
 	IDE              string `json:"ide,omitempty"`
 	DevcontainerPath string `json:"devcontainer_path,omitempty"`
+	Background       bool   `json:"background,omitempty"`
+}
+
+type startInput struct {
+	Name       string `json:"name"                 jsonschema:"required"`
+	Force      bool   `json:"force,omitempty"`
+	Background bool   `json:"background,omitempty"`
 }
 
 func registerWorkspaceLifecycleTools(s *sdkmcp.Server, g *flags.GlobalFlags, sem *opSemaphore) {
@@ -172,32 +181,44 @@ func registerWorkspaceLifecycleTools(s *sdkmcp.Server, g *flags.GlobalFlags, sem
 
 func registerWorkspaceStartTool(s *sdkmcp.Server, g *flags.GlobalFlags, sem *opSemaphore) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name: "workspace_start",
+		Name:        "workspace_start",
+		Annotations: changingTool(false),
 		Description: "Start (or resume) an existing workspace by name. The name must " +
 			"match a workspace from workspace_list; use workspace_create to make a new one. " +
-			"May take a minute or more while the container starts.",
+			"May take a minute or more while the container starts. Set background=true " +
+			"to get a task_id back at once and poll task_status.",
 	}, safeHandler(func(
-		ctx context.Context, req *sdkmcp.CallToolRequest, in nameInput,
-	) (*sdkmcp.CallToolResult, opOK, error) {
+		ctx context.Context, req *sdkmcp.CallToolRequest, in startInput,
+	) (*sdkmcp.CallToolResult, any, error) {
 		if err := requireField("name", in.Name); err != nil {
-			return errorResult(err), opOK{}, nil
+			return errorResult(err), nil, nil
 		}
 		release, err := sem.acquire(ctx)
 		if err != nil {
-			return errorResult(err), opOK{}, nil
+			return errorResult(err), nil, nil
 		}
 		defer release()
-		return opResultHandler(func() error {
-			return streamLogsToSession(ctx, req.Session, func() error {
-				return startWorkspace(ctx, g, in.Name)
-			})
+		if in.Background {
+			out, err := startWorkspaceInBackground(ctx, g, in.Name)
+			if err != nil {
+				return errorResult(err), nil, nil
+			}
+			return nil, out, nil
+		}
+		err = streamLogsToSession(ctx, req.Session, func() error {
+			return startWorkspace(ctx, g, in.Name)
 		})
+		if err != nil {
+			return errorResult(err), nil, nil
+		}
+		return nil, opOK{OK: true}, nil
 	}))
 }
 
 func registerWorkspaceStopTool(s *sdkmcp.Server, g *flags.GlobalFlags) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
 		Name:        "workspace_stop",
+		Annotations: changingTool(false),
 		Description: "Stop a running workspace by name. The name must match a workspace from workspace_list.",
 	}, safeHandler(func(
 		ctx context.Context, _ *sdkmcp.CallToolRequest, in nameInput,
@@ -211,7 +232,8 @@ func registerWorkspaceStopTool(s *sdkmcp.Server, g *flags.GlobalFlags) {
 
 func registerWorkspaceDeleteTool(s *sdkmcp.Server, g *flags.GlobalFlags) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name: "workspace_delete",
+		Name:        "workspace_delete",
+		Annotations: changingTool(true),
 		Description: "Delete a workspace by name (must match workspace_list). " +
 			"Pass force=true to force-delete even if the remote state is missing.",
 	}, safeHandler(func(
@@ -226,11 +248,14 @@ func registerWorkspaceDeleteTool(s *sdkmcp.Server, g *flags.GlobalFlags) {
 
 func registerWorkspaceCreateTool(s *sdkmcp.Server, g *flags.GlobalFlags, sem *opSemaphore) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name: "workspace_create",
+		Name:        "workspace_create",
+		Annotations: changingTool(false),
 		Description: "Create and start a new workspace. May take several minutes on " +
 			"first use (image pull, git clone, post-create commands); if the call " +
 			"times out client-side, the server-side operation likely continued - " +
-			"poll workspace_status to check.\n" +
+			"poll workspace_status to check. Prefer background=true for anything " +
+			"that builds or pulls: it returns a task_id at once; poll task_status " +
+			"and read task_logs.\n" +
 			"\n" +
 			"source: a git URL (https://, git@host:repo, ssh://, or git:https://... " +
 			"as emitted by workspace_list), an absolute local path, or a container " +
@@ -248,6 +273,14 @@ func registerWorkspaceCreateTool(s *sdkmcp.Server, g *flags.GlobalFlags, sem *op
 			return errorResult(err), nil, nil
 		}
 		defer release()
+
+		if in.Background {
+			out, err := submitDetachedUp(ctx, g, in)
+			if err != nil {
+				return errorResult(err), nil, nil
+			}
+			return nil, out, nil
+		}
 
 		var out any
 		streamErr := streamLogsToSession(ctx, req.Session, func() error {
@@ -269,6 +302,15 @@ func startWorkspace(ctx context.Context, g *flags.GlobalFlags, name string) erro
 		return err
 	}
 	return runUp(ctx, g, createInput{Source: name})
+}
+
+func startWorkspaceInBackground(
+	ctx context.Context, g *flags.GlobalFlags, name string,
+) (taskSubmitted, error) {
+	if _, err := getWorkspaceClient(ctx, g, name); err != nil {
+		return taskSubmitted{}, err
+	}
+	return submitDetachedUp(ctx, g, createInput{Source: name})
 }
 
 func stopWorkspace(ctx context.Context, g *flags.GlobalFlags, name string) error {
