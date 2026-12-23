@@ -35,7 +35,7 @@ func TestContainerInfoFailureRendering(t *testing.T) {
 		require.NoError(t, pipeErr)
 		original := os.Stderr
 		os.Stderr = writer
-		code := cliruntime.ExitCodeForError(err, machine)
+		code := cliruntime.ExitCodeForError(err, cliruntime.MachineMode(machine))
 		os.Stderr = original
 		require.NoError(t, writer.Close())
 		raw, readErr := io.ReadAll(reader)

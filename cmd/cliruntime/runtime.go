@@ -40,6 +40,8 @@ const (
 	InternalCommand = "internal"
 )
 
+type MachineMode bool
+
 type PathManagerFunc func(target *cobra.Command, home string) config.PathManager
 
 type Program struct {
@@ -74,7 +76,7 @@ func Execute(program Program) {
 }
 
 func Run(program Program) (code int) {
-	machineMode := false
+	machineMode := MachineMode(false)
 	collector := telemetry.FromContext(gocontext.Background()) // noop until BootstrapCLI
 	defer func() {
 		if r := recover(); r != nil {
@@ -95,7 +97,9 @@ func Run(program Program) (code int) {
 	rootCmd.SetContext(telemetry.WithCollector(gocontext.Background(), collector))
 
 	isInternal := TopLevelCommand(target) == InternalCommand
-	machineMode = ConfigureOutput(rootCmd, globalFlags, isInternal, program.PathManager)
+	machineMode = MachineMode(
+		ConfigureOutput(rootCmd, globalFlags, isInternal, program.PathManager),
+	)
 
 	if !isInternal && program.HostReexec != nil {
 		if shouldExit, err := program.HostReexec(); err != nil {
@@ -142,10 +146,10 @@ func PreRun(cobraCmd *cobra.Command, globalFlags *flags.GlobalFlags, pm config.P
 		DefaultLevel: DefaultLogLevel(pm, globalFlags),
 		Format: ResolveLogFormat(
 			globalFlags.LogFormat,
-			IsMachineConsumer(
+			MachineMode(IsMachineConsumer(
 				globalFlags.LogFormat,
 				TopLevelCommand(cobraCmd) == InternalCommand,
-			),
+			)),
 		),
 		Redactor: secretmask.NewEnvironmentRedactor(os.Environ()),
 	})
@@ -243,7 +247,7 @@ func ConfigureOutput(
 			pathManager(ResolveTarget(rootCmd), globalFlags.DevsyHome),
 			globalFlags,
 		),
-		Format:   ResolveLogFormat(logFormat, machineMode),
+		Format:   ResolveLogFormat(logFormat, MachineMode(machineMode)),
 		Redactor: secretmask.NewEnvironmentRedactor(os.Environ()),
 	})
 	return machineMode
@@ -262,7 +266,7 @@ func TopLevelCommand(cmd *cobra.Command) string {
 	return ""
 }
 
-func ExitCodeForError(err error, machineMode bool) int {
+func ExitCodeForError(err error, machineMode MachineMode) int {
 	if err == nil {
 		return exitcode.Success
 	}
@@ -306,14 +310,14 @@ func unsafeOutputExitCode(err error) (int, bool) {
 	return exitcode.Failure, true
 }
 
-func commandExitCode(commandExit *clierr.CommandExitError, machineMode bool) int {
+func commandExitCode(commandExit *clierr.CommandExitError, machineMode MachineMode) int {
 	if machineMode || commandExit.Cause != nil {
 		RenderCLIError(clierr.Classify(commandExit), machineMode)
 	}
 	return commandExit.Code
 }
 
-func passthroughExitCode(err error, machineMode bool) (int, bool) {
+func passthroughExitCode(err error, machineMode MachineMode) (int, bool) {
 	if commandExit, ok := errors.AsType[*clierr.CommandExitError](err); ok {
 		return commandExitCode(commandExit, machineMode), true
 	}
@@ -344,7 +348,7 @@ func passthroughExitCode(err error, machineMode bool) (int, bool) {
 	return 0, false
 }
 
-func RenderCLIError(cliErr *clierr.CLIError, machineMode bool) {
+func RenderCLIError(cliErr *clierr.CLIError, machineMode MachineMode) {
 	if cliErr == nil {
 		return
 	}
@@ -391,7 +395,7 @@ func writeCLIErrorContext(errContext map[string]string, redactor *secretmask.Red
 
 // ResolveLogFormat turns auto into json for machine consumers and text
 // otherwise. An explicit format passes through, with plain mapped to text.
-func ResolveLogFormat(logFormat string, machineMode bool) string {
+func ResolveLogFormat(logFormat string, machineMode MachineMode) string {
 	switch logFormat {
 	case "", LogFormatAuto:
 		if machineMode {

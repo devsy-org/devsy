@@ -107,6 +107,7 @@ func runEgressProbeCLI(root *cobra.Command) int {
 // global flags struct so callers (Execute, tests) can inspect parsed state
 // without reaching for package-level mutable state.
 func BuildRoot() (*cobra.Command, *flags.GlobalFlags) {
+	wireHostLibraries()
 	rootCmd := &cobra.Command{
 		Use:     config.BinaryName,
 		Short:   "Devsy",

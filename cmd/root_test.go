@@ -368,6 +368,6 @@ func TestConfigureOutput_DefaultMachineModeUsesJSONLogs(t *testing.T) {
 func TestExitCodeForErrorPreservesWorkspaceCommandExit(t *testing.T) {
 	for _, machine := range []bool{false, true} {
 		err := fmt.Errorf("execute workspace command: %w", &workspace.CommandExitError{Code: 17})
-		assert.Equal(t, 17, cliruntime.ExitCodeForError(err, machine))
+		assert.Equal(t, 17, cliruntime.ExitCodeForError(err, cliruntime.MachineMode(machine)))
 	}
 }
