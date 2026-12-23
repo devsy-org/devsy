@@ -16,7 +16,11 @@ func writeDMGs(t *testing.T) string {
 			t.Fatalf("write %s: %v", a.DMG, err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, appImage), []byte("content-"+appImage), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, appImage),
+		[]byte("content-"+appImage),
+		0o644,
+	); err != nil {
 		t.Fatalf("write %s: %v", appImage, err)
 	}
 	return dir
