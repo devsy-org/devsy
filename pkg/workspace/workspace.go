@@ -54,6 +54,7 @@ type ResolveParams struct {
 	ProviderUserOptions  []string
 	ReconfigureProvider  bool
 	DevContainerImage    string
+	DevContainerFeatures string
 	DevContainerPath     string
 	DevContainerID       string
 	DevContainerSource   string
@@ -148,6 +149,11 @@ func applyDevContainerFields(workspace *providerpkg.Workspace, params ResolvePar
 	changed := applyDevContainerSelection(workspace, params)
 	if params.DevContainerImage != "" && workspace.DevContainerImage != params.DevContainerImage {
 		workspace.DevContainerImage = params.DevContainerImage
+		changed = true
+	}
+	if params.DevContainerFeatures != "" &&
+		workspace.DevContainerFeatures != params.DevContainerFeatures {
+		workspace.DevContainerFeatures = params.DevContainerFeatures
 		changed = true
 	}
 	return changed

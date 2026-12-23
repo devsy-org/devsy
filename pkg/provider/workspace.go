@@ -49,6 +49,8 @@ type Workspace struct {
 	// DevContainerImage is the container image to use, overriding whatever is in the devcontainer.json
 	DevContainerImage string `json:"devContainerImage,omitempty"`
 
+	DevContainerFeatures string `json:"devContainerFeatures,omitempty"`
+
 	// DevContainerPath is the path to the devcontainer.json relative to the
 	// workspace folder: the content root including the git subpath, if any.
 	DevContainerPath string `json:"devContainerPath,omitempty"`
