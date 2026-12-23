@@ -518,6 +518,24 @@ func TestInject_FailedHandshakeKeepsExecError(t *testing.T) {
 	}
 }
 
+func TestInject_FailedHandshakeRedactsExecError(t *testing.T) {
+	execErr := fmt.Errorf(
+		"%w: Authorization: Bearer synthetic-header-value",
+		docker.ErrContainerTerminal,
+	)
+
+	_, err := Inject(context.Background(), InjectOptions{
+		Exec: func(context.Context, string, io.Reader, io.Writer, io.Writer) error {
+			return execErr
+		},
+		ScriptParams: &Params{Command: testCommand, DownloadURLs: &DownloadURLs{}},
+		Timeout:      time.Minute,
+	})
+
+	require.ErrorIs(t, err, docker.ErrContainerTerminal)
+	assert.NotContains(t, err.Error(), "synthetic-header-value")
+}
+
 func TestResolveRunResult_ExecErrorSurvivesWhenBothChannelsAreReady(t *testing.T) {
 	wantErr := errors.New("boom: exec failed after done")
 	for i := range 200 {

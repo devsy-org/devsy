@@ -11,7 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/diagnosticredact"
 	"github.com/devsy-org/devsy/internal/iojoin"
+	"github.com/devsy-org/devsy/logging/redact"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/docker"
@@ -156,7 +158,7 @@ func (s *session) run(ctx context.Context, handshakeTimeout time.Duration) (bool
 
 	if result.err != nil {
 		if execErr != nil && !result.wasExecuted {
-			return false, fmt.Errorf("%w: %w", result.handshakeErr, execCause(execErr))
+			return false, redactError(fmt.Errorf("%w: %w", result.handshakeErr, execCause(execErr)))
 		}
 		return result.wasExecuted, result.err
 	}
@@ -164,6 +166,20 @@ func (s *session) run(ctx context.Context, handshakeTimeout time.Duration) (bool
 		return result.wasExecuted, execErr
 	}
 	return result.wasExecuted, nil
+}
+
+type redactedError struct {
+	message string
+	err     error
+}
+
+func (e redactedError) Error() string { return e.message }
+
+func (e redactedError) Unwrap() error { return e.err }
+
+func redactError(err error) error {
+	redactor := redact.New(redact.Options{Environment: os.Environ()})
+	return redactedError{message: diagnosticredact.Lines(redactor, err.Error()), err: err}
 }
 
 func execCause(execErr error) error {

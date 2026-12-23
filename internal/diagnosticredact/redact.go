@@ -109,3 +109,11 @@ func decodeObject(value string) map[string]json.RawMessage {
 	}
 	return result
 }
+
+func Lines(r *redact.Redactor, text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = Record(r, line)
+	}
+	return strings.Join(lines, "\n")
+}

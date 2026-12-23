@@ -1,20 +1,24 @@
 package docker
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
 
-func TestRedactLogLines(t *testing.T) {
-	line := "/opt/devsy/devsy: /lib/libc.so.6: version `GLIBC_2.38' not found (required by /opt/devsy/devsy)"
-	logs := strings.Repeat("Container started\n"+line+"\n", 6) +
-		"Authorization: Bearer synthetic-header-value\ntoken is synthetic-env-value"
+func TestTailContainerLogs_RedactsPerLine(t *testing.T) {
+	t.Setenv("API_TOKEN", "synthetic-env-value")
+	bin := writeScript(t, t.TempDir(), "docker-fake", `#!/bin/sh
+for i in 1 2 3 4 5 6; do echo "Container started"; echo "version GLIBC_2.38 not found"; done
+echo "Authorization: Bearer synthetic-header-value"
+echo "token is synthetic-env-value"
+`)
 
-	got := redactLogLines([]string{"API_TOKEN=synthetic-env-value"}, logs)
+	got := (&DockerHelper{DockerCommand: bin}).tailContainerLogs(context.Background(), "id", 20)
 
-	assert.Equal(t, 6, strings.Count(got, line))
+	assert.Equal(t, 6, strings.Count(got, "version GLIBC_2.38 not found"))
 	assert.NotContains(t, got, "synthetic-header-value")
 	assert.NotContains(t, got, "synthetic-env-value")
 }

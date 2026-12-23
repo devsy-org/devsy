@@ -144,16 +144,7 @@ func (r *DockerHelper) ClientVersion(ctx context.Context) string {
 	if err != nil {
 		return ""
 	}
-	return redactLogLines(os.Environ(), strings.TrimSpace(string(out)))
-}
-
-func redactLogLines(environment []string, logs string) string {
-	redactor := redact.New(redact.Options{Environment: environment})
-	lines := strings.Split(logs, "\n")
-	for i, line := range lines {
-		lines[i] = diagnosticredact.Record(redactor, line)
-	}
-	return strings.Join(lines, "\n")
+	return strings.TrimSpace(string(out))
 }
 
 func runCmdCombined(ctx context.Context, cmd *exec.Cmd) error {
@@ -839,7 +830,8 @@ func (r *DockerHelper) tailContainerLogs(
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(out))
+	redactor := redact.New(redact.Options{Environment: os.Environ()})
+	return diagnosticredact.Lines(redactor, strings.TrimSpace(string(out)))
 }
 
 // evaluateContainerState checks the container's state and returns true if it is running.
