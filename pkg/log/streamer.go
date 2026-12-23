@@ -210,13 +210,26 @@ type jsonLine struct {
 	Message string `json:"message,omitempty"`
 	Msg     string `json:"msg,omitempty"`
 	Level   string `json:"level,omitempty"`
+	Error   any    `json:"error,omitempty"`
 }
 
 func (l *jsonLine) text() string {
-	if l.Message != "" {
-		return l.Message
+	message := l.Message
+	if message == "" {
+		message = l.Msg
 	}
-	return l.Msg
+	detail, ok := l.Error.(string)
+	if message == "" || !ok || detail == "" || strings.Contains(message, detail) {
+		return message
+	}
+	return message + ": " + detail
+}
+
+func PlainText(line string) string {
+	if decoded, ok := decodeJSONLogLine([]byte(line)); ok {
+		return decoded.text
+	}
+	return line
 }
 
 type decodedJSONLogLine struct {

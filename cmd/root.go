@@ -15,7 +15,6 @@ import (
 	cliconfig "github.com/devsy-org/devsy/cmd/config"
 	"github.com/devsy-org/devsy/cmd/container"
 	"github.com/devsy-org/devsy/cmd/context"
-	"github.com/devsy-org/devsy/cmd/dependency"
 	envcmd "github.com/devsy-org/devsy/cmd/env"
 	"github.com/devsy-org/devsy/cmd/feature"
 	"github.com/devsy-org/devsy/cmd/flags"
@@ -88,22 +87,6 @@ func isMachineLogFormat(format string) bool {
 	return format == logFormatJSON || format == logFormatLogfmt
 }
 
-// validLogFormats lists the --log-format values; plain is an alias for text.
-var validLogFormats = []string{
-	logFormatAuto, logFormatText, logFormatPlain, logFormatJSON, logFormatLogfmt,
-}
-
-func validateLogFormat(format string) error {
-	if format == "" || slices.Contains(validLogFormats, format) {
-		return nil
-	}
-	return fmt.Errorf(
-		"invalid log format %q, expected one of: %s",
-		format,
-		strings.Join(validLogFormats, ", "),
-	)
-}
-
 // logFormatFromArgs reads --log-format before cobra parses flags, because the
 // output mode is needed to render flag errors. The environment variable wins
 // only when the flag is absent.
@@ -141,20 +124,6 @@ func defaultLogLevel(pm config.PathManager, globalFlags *flags.GlobalFlags) stri
 	return log.DefaultLevel
 }
 
-func validateLogLevel(level string) error {
-	if level == "" {
-		return nil
-	}
-	if _, ok := log.LevelFromString(level); !ok {
-		return fmt.Errorf(
-			"invalid log level %q, expected one of: %s",
-			level,
-			strings.Join(log.ValidLevels(), ", "),
-		)
-	}
-	return nil
-}
-
 func isMachineConsumer(logFormat string, isInternal bool) bool {
 	switch {
 	case isInternal:
@@ -164,7 +133,7 @@ func isMachineConsumer(logFormat string, isInternal bool) bool {
 	case logFormat != "" && logFormat != logFormatAuto:
 		return isMachineLogFormat(logFormat)
 	default:
-		return !term.IsTerminal(int(os.Stderr.Fd())) //nolint:gosec // fd fits in int
+		return !term.IsTerminal(int(os.Stderr.Fd()))
 	}
 }
 
@@ -186,9 +155,6 @@ func run() (code int) {
 		collector.Flush()
 	}()
 
-	if passiveCode, handled := runPassiveCLI(os.Args[1:]); handled {
-		return passiveCode
-	}
 	rootCmd, globalFlags := BuildRoot()
 	target := resolveTarget(rootCmd)
 	if isEgressProbe(target) {
@@ -416,10 +382,6 @@ func writeCLIErrorContext(errContext map[string]string, redactor *secrets.Redact
 // global flags struct so callers (Execute, tests) can inspect parsed state
 // without reaching for package-level mutable state.
 func BuildRoot() (*cobra.Command, *flags.GlobalFlags) {
-	return buildRoot(true)
-}
-
-func buildRoot(bindEnv bool) (*cobra.Command, *flags.GlobalFlags) {
 	rootCmd := &cobra.Command{
 		Use:     config.BinaryName,
 		Short:   "Devsy",
@@ -435,12 +397,7 @@ func buildRoot(bindEnv bool) (*cobra.Command, *flags.GlobalFlags) {
 	clihelp.Install(rootCmd)
 	persistentFlags := rootCmd.PersistentFlags()
 	globalFlags := flags.DefineGlobalFlags(persistentFlags)
-	if bindEnv {
-		flags.BindGlobalEnv(persistentFlags)
-	} else {
-		rootCmd.AddCommand(dependency.NewCommand(globalFlags))
-		return rootCmd, globalFlags
-	}
+	flags.BindGlobalEnv(persistentFlags)
 	_ = completion.RegisterFlagCompletionFuns(rootCmd, globalFlags)
 
 	rootCmd.PersistentPreRunE = func(cobraCmd *cobra.Command, _ []string) error {
@@ -464,7 +421,6 @@ func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags)
 		cliconfig.NewConfigCmd(globalFlags),
 		container.NewContainerCmd(globalFlags, rootCmd.PersistentPreRunE),
 		context.NewContextCmd(globalFlags),
-		dependency.NewCommand(globalFlags),
 		envcmd.NewEnvCmd(globalFlags),
 		feature.NewFeatureCmd(globalFlags),
 		gatewaycmd.NewGatewayCmd(globalFlags),
@@ -488,10 +444,10 @@ func rootPreRun(
 	cobraCmd *cobra.Command,
 	globalFlags *flags.GlobalFlags,
 ) error {
-	if err := validateLogLevel(globalFlags.LogLevel); err != nil {
+	if err := log.ValidateLevel(globalFlags.LogLevel); err != nil {
 		return err
 	}
-	if err := validateLogFormat(globalFlags.LogFormat); err != nil {
+	if err := log.ValidateFormat(globalFlags.LogFormat); err != nil {
 		return err
 	}
 	if globalFlags.DevsyHome != "" {

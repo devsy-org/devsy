@@ -36,6 +36,12 @@ func NewAgentCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 
 func agentPreRunE(globalFlags *flags.GlobalFlags) func(*cobra.Command, []string) error {
 	return func(cobraCmd *cobra.Command, _ []string) error {
+		if err := log.ValidateLevel(globalFlags.LogLevel); err != nil {
+			return err
+		}
+		if err := log.ValidateFormat(globalFlags.LogFormat); err != nil {
+			return err
+		}
 		root := cobraCmd
 		for root.Parent() != nil {
 			root = root.Parent()

@@ -254,12 +254,6 @@ func LoadConfigWithPathManager(
 	return loadConfigWithReader(pm, contextOverride, providerOverride, os.ReadFile)
 }
 
-func LoadConfigForPassiveInspection(pm PathManager, contextOverride string) (*Config, error) {
-	return loadConfigWithReader(pm, contextOverride, "", func(path string) ([]byte, error) {
-		return ReadPassiveMetadata(path, 8<<20)
-	})
-}
-
 func loadConfigWithReader(
 	pm PathManager,
 	contextOverride, providerOverride string,

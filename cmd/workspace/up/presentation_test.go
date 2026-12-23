@@ -318,7 +318,7 @@ func TestCheckDetachedPresentationReturnsLookupError(t *testing.T) {
 
 	require.NoError(t, cmd.checkDetachedPresentationContext(t.Context(), cfg, testFreshID))
 	unset := &UpCmd{GlobalFlags: &flags.GlobalFlags{}}
-	require.NoError(t, unset.checkDetachedPresentationContext(ctx, cfg, testFreshID))
+	require.NoError(t, unset.checkDetachedPresentationContext(t.Context(), cfg, testFreshID))
 }
 
 func TestCheckDetachedPresentationValidatesNewWorkspace(t *testing.T) {
@@ -335,4 +335,40 @@ func TestCheckDetachedPresentationValidatesNewWorkspace(t *testing.T) {
 
 	require.Error(t, cmd.checkDetachedPresentation(cfg, testFreshID))
 	require.NoError(t, cmd.checkDetachedPresentation(cfg, testWorkspaceWeb))
+}
+
+func TestCheckDetachedPresentationRejectsDuplicateDefaultLabel(t *testing.T) {
+	setupUpTestHome(t)
+	cfg := detachTestConfig()
+	require.NoError(t, provider.SaveWorkspaceConfig(&provider.Workspace{
+		ID:          testWorkspaceWeb,
+		UID:         testWebUID,
+		Context:     defaultValue,
+		DisplayName: testFreshID,
+	}))
+	cmd := &UpCmd{GlobalFlags: &flags.GlobalFlags{}}
+
+	require.Error(t, cmd.checkDetachedPresentation(cfg, testFreshID))
+}
+
+func TestValidateResolvedIDUsesCommittedLabel(t *testing.T) {
+	setupUpTestHome(t)
+	cfg := &config.Config{DefaultContext: defaultValue}
+	require.NoError(t, provider.SaveWorkspaceConfig(&provider.Workspace{
+		ID:          testWorkspaceWeb,
+		UID:         testWebUID,
+		Context:     defaultValue,
+		DisplayName: testFreshID,
+	}))
+	require.NoError(t, provider.SaveWorkspaceConfig(&provider.Workspace{
+		ID:          testFreshID,
+		UID:         "uid-fresh",
+		Context:     defaultValue,
+		DisplayName: "renamed",
+	}))
+	cmd := &UpCmd{}
+	cmd.SSHConfigPath = filepath.Join(t.TempDir(), "config")
+	stale := &provider.Workspace{ID: testFreshID, UID: "uid-fresh", Context: defaultValue}
+
+	require.NoError(t, cmd.validateResolvedID(cfg, presentationClient{ws: stale}))
 }
