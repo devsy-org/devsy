@@ -109,13 +109,13 @@ func TestRedactArgs(t *testing.T) {
 		"-e", "TOKEN=supersecret", "--build-arg", "NPM_AUTH=abc123",
 		"-l", "keep=visible", "alpine",
 	}
-	got := redactArgs(args)
+	got := driver.RedactArgs(args)
 	if strings.Contains(got, "supersecret") || strings.Contains(got, "abc123") {
-		t.Errorf("redactArgs leaked a secret: %s", got)
+		t.Errorf("RedactArgs leaked a secret: %s", got)
 	}
 	for _, want := range []string{"TOKEN=****", "NPM_AUTH=****", "keep=visible"} {
 		if !strings.Contains(got, want) {
-			t.Errorf("redactArgs = %q, missing %q", got, want)
+			t.Errorf("RedactArgs = %q, missing %q", got, want)
 		}
 	}
 }

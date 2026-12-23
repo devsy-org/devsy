@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 // ListenUnix binds a Unix domain socket at addr with the requested file mode.
@@ -26,11 +27,16 @@ func ListenUnix(addr string, perm os.FileMode) (net.Listener, error) {
 		//nolint:gosec // socket directory permissions match daemon socket requirements
 		_ = os.MkdirAll(sockDir, 0o755)
 	}
+	umask := syscall.Umask(0o077)
 	pipe, err := net.Listen("unix", addr)
+	syscall.Umask(umask)
 	if err != nil {
 		return nil, err
 	}
 	//nolint:gosec // socket permissions are explicitly chosen by caller (0600 or 0666)
-	_ = os.Chmod(addr, perm)
+	if err := os.Chmod(addr, perm); err != nil {
+		_ = pipe.Close()
+		return nil, fmt.Errorf("restrict socket permissions: %w", err)
+	}
 	return pipe, nil
 }

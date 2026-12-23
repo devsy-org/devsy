@@ -116,7 +116,7 @@ func (s *dockerBuildxStrategy) buildStreamed(
 		return err
 	}
 	args = append(args, secretArgs...)
-	log.Debugf("running docker buildx build with args: %s", strings.Join(args, " "))
+	log.Debugf("running docker buildx build with args: %s", driver.RedactArgs(args))
 	stderrBuf := &tailBuffer{limit: maxStderrDiagnostics}
 	multiWriter := io.MultiWriter(streams.stderr, stderrBuf)
 	if err := s.driver.Docker.RunWithEnv(
@@ -490,6 +490,11 @@ func (d *dockerDriver) prepareBuildOptions(
 
 func redactBuildSecrets(buildOptions *build.BuildOptions) build.BuildOptions {
 	redacted := *buildOptions
+	redacted.CliOpts = driver.RedactedArgs(buildOptions.CliOpts)
+	redacted.BuildArgs = make(map[string]string, len(buildOptions.BuildArgs))
+	for name := range buildOptions.BuildArgs {
+		redacted.BuildArgs[name] = "****"
+	}
 	if len(buildOptions.BuildSecrets) == 0 {
 		return redacted
 	}

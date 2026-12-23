@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/devsy-org/devsy/pkg/compose"
@@ -30,7 +32,10 @@ func makeEnvironment(env map[string]string) []string {
 
 	ret := config.ObjectToList(env)
 	if len(env) > 0 {
-		log.Debugf("using docker environment variables: variables=%v", ret)
+		log.Debugf(
+			"using docker environment variables: names=%v",
+			slices.Sorted(maps.Keys(env)),
+		)
 	}
 
 	return ret

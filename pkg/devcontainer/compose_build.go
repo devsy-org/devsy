@@ -19,6 +19,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/devcontainer/feature"
 	"github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/dockerfile"
+	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/workspacelogs"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -428,7 +429,7 @@ func (r *runner) runComposeBuild(
 	logWriter := log.Writer(log.LevelInfo)
 	step := buildkit.StartStep(ctx, "compose")
 	writer := step.Tee(io.Discard, workspacelogs.StreamCombined)
-	log.Debugf("Run %s %s", composeHelper.Command, strings.Join(buildArgs, " "))
+	log.Debugf("Run %s %s", composeHelper.Command, driver.RedactArgs(buildArgs))
 	err := composeHelper.RunWithOutput(ctx, buildArgs,
 		docker.Streams{Stdout: logWriter, Stderr: logWriter},
 		compose.Output{Capture: writer, Close: logWriter.Close})
