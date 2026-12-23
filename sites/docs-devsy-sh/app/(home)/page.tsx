@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
 import './home.css';
 import { ProductWalkthrough } from './product-walkthrough';
-import { PoolsSection, Roadmap } from './pools/pools-section';
-import { InterestForm } from './pools/interest-form';
+import { CopyCommand } from './copy-command';
+import { PoolsSection } from './pools/pools-section';
 
 function useMobileNavigation() {
   const [navOpen, setNavOpen] = useState(false);
@@ -71,17 +71,17 @@ function HomeHeader() {
         </button>
         <div className={`nav-menu${navOpen ? ' open' : ''}`} id="navMenu">
           <nav className="nav-links" aria-label="Main navigation">
+            <a href="#how" onClick={closeMenu}>
+              How it works
+            </a>
             <a href="#features" onClick={closeMenu}>
               Features
-            </a>
-            <a href="#agents" onClick={closeMenu}>
-              Agents
             </a>
             <a href="#anywhere" onClick={closeMenu}>
               Deploy anywhere
             </a>
-            <a href="#how" onClick={closeMenu}>
-              How it works
+            <a href="#agents" onClick={closeMenu}>
+              Agents
             </a>
             <a href="#services" onClick={closeMenu}>
               Services
@@ -161,6 +161,7 @@ function Hero() {
               Read the docs
             </a>
           </div>
+          <CopyCommand label="Install the CLI on macOS or Linux" command="curl -L https://devsy.sh/install.sh | sh" />
         </div>
         <ProductWalkthrough />
       </div>
@@ -255,6 +256,17 @@ function Agents() {
             </p>
           </article>
         </div>
+        <div className="agent-mcp">
+          <div>
+            <h3>Let your agent drive Devsy</h3>
+            <p>
+              The built-in MCP server lets an agent create workspaces and run commands in them.
+              It has the same authority as your CLI, so connect only clients you trust.
+            </p>
+            <a className="text-link" href="/docs/developing-in-workspaces/mcp-server">MCP setup and tools</a>
+          </div>
+          <CopyCommand label="Add it to Claude Code" command="claude mcp add devsy -- devsy mcp serve" />
+        </div>
       </div>
     </section>
   );
@@ -332,7 +344,7 @@ function Providers() {
 
 function HowItWorks() {
   return (
-    <section id="how">
+    <section id="how" className="soft">
       <div className="wrap">
         <div className="section-head">
           <h2>From definition to running workspace</h2>
@@ -538,33 +550,14 @@ export default function HomePage() {
       <HomeHeader />
 
       <div className="home-content" id="home-content" tabIndex={-1}>
-        {/* HERO */}
         <Hero />
-
-        {/* FEATURES */}
-        <Features />
-
-        {/* AGENTS */}
-        <Agents />
-
-        {/* DEVSY POOLS */}
-        <PoolsSection />
-        <Roadmap />
-        <InterestForm />
-
-        {/* DEPLOY ANYWHERE */}
-        <Providers />
-
-        {/* HOW IT WORKS */}
         <HowItWorks />
-
-        {/* SERVICES */}
+        <Features />
+        <Providers />
+        <Agents />
+        <PoolsSection />
         <Services />
-
-        {/* CONTACT */}
         <Contact />
-
-        {/* CTA */}
         <Download />
       </div>
 
