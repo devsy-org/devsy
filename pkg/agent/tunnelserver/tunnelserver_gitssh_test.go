@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestGitSSHSignature_DeserializesPublicKey(t *testing.T) {
+func TestGitSSHSignature_RefusesWithoutConfiguredSigningKey(t *testing.T) {
 	req := gitsshsigning.GitSSHSignatureRequest{
 		Content:   "tree abc\nauthor Test\n\ncommit",
 		KeyPath:   "/container/tmp/.git_signing_key_tmpXXX",
@@ -31,8 +31,7 @@ func TestGitSSHSignature_DeserializesPublicKey(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "git ssh sign request")
-	assert.NotContains(t, err.Error(), "resolve signing key")
-	assert.Contains(t, err.Error(), "failed to sign commit")
+	assert.Contains(t, err.Error(), "not the configured host signing key")
 }
 
 func TestGitSSHSignature_SignsWithHostKeyWithoutSSHAgent(t *testing.T) {

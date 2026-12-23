@@ -94,36 +94,21 @@ func TestSign_NonExistentKeyPath_ReturnsError(t *testing.T) {
 	require.ErrorContains(t, err, "no public key content or matching host signing key file")
 }
 
-func TestResolveKeyFile_PublicKey_CreatesAndCleansTempFile(t *testing.T) {
-	publicKey := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKey test@example.com"
+func TestResolveKeyFile_LiteralHostKey_CreatesAndCleansTempFile(t *testing.T) {
+	keyPath := filepath.Join(t.TempDir(), testSigningKeyName)
+	publicKey := strings.TrimSpace(generateEd25519TestKey(t, keyPath, ""))
 	req := &GitSSHSignatureRequest{
 		PublicKey: publicKey,
 		KeyPath:   "/nonexistent/original/key",
 	}
 
-	resolved, cleanup, err := req.resolveKeyFile("")
+	resolved, cleanup, err := req.resolveKeyFile("key::" + publicKey)
 	require.NoError(t, err)
-	defer cleanup()
-
 	require.NotEqual(t, req.KeyPath, resolved)
-	require.FileExists(t, resolved)
 
-	f, err := os.Open(resolved) //nolint:gosec // test-controlled temp file path
-	require.NoError(t, err)
-	defer func() { _ = f.Close() }()
-	got, err := io.ReadAll(f)
+	got, err := os.ReadFile(resolved) //nolint:gosec // test-controlled temp file path
 	require.NoError(t, err)
 	assert.Equal(t, publicKey+"\n", string(got))
-}
-
-func TestResolveKeyFile_PublicKey_CleanupRemovesTempFile(t *testing.T) {
-	req := &GitSSHSignatureRequest{
-		PublicKey: "ssh-ed25519 AAAAC3 test@example.com",
-	}
-
-	resolved, cleanup, err := req.resolveKeyFile("")
-	require.NoError(t, err)
-	require.FileExists(t, resolved)
 
 	cleanup()
 
@@ -254,23 +239,21 @@ func TestSignWithHostKey_CancelledContextStopsSigning(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 }
 
-func TestResolveKeyFile_DoesNotUseRequestKeyPath(t *testing.T) {
+func TestResolveKeyFile_RefusesOtherKeys(t *testing.T) {
 	hostKeyPath := filepath.Join(t.TempDir(), "host-signing-key")
 	requestKeyPath := filepath.Join(t.TempDir(), "container-selected-key")
-	_ = generateEd25519TestKey(t, hostKeyPath, "")
+	hostKey := strings.TrimSpace(generateEd25519TestKey(t, hostKeyPath, ""))
 	_ = generateEd25519TestKey(t, requestKeyPath, "")
 
 	req := &GitSSHSignatureRequest{
 		KeyPath:   requestKeyPath,
 		PublicKey: extractPublicKeyForRequest(requestKeyPath),
 	}
-	resolved, cleanup, err := req.resolveKeyFile(hostKeyPath)
-	require.NoError(t, err)
-	defer cleanup()
-
-	assert.NotEqual(t, hostKeyPath, resolved)
-	assert.NotEqual(t, requestKeyPath, resolved)
-	require.FileExists(t, resolved)
+	for _, configured := range []string{"", hostKeyPath, "key::" + hostKey} {
+		_, cleanup, err := req.resolveKeyFile(configured)
+		cleanup()
+		require.ErrorContains(t, err, "not the configured host signing key")
+	}
 }
 
 func generateEd25519TestKey(t *testing.T, keyPath, passphrase string) string {

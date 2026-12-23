@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/internal/diagnosticredact"
+	"golang.org/x/crypto/ssh"
 )
 
 const defaultSigningNamespace = "git"
@@ -90,11 +91,26 @@ func (req *GitSSHSignatureRequest) resolveKeyFile(hostSigningKey string) (string
 		return "", noop, errors.New("no public key content or matching host signing key file")
 	}
 
-	if hostKeyPath != "" && hostFileMatchesPublicKey(hostKeyPath, req.PublicKey) {
+	if !matchesHostSigningKey(hostKeyPath, req.PublicKey) {
+		return "", noop, errors.New("public key is not the configured host signing key")
+	}
+	if !IsLiteralSSHKey(hostKeyPath) {
 		return hostKeyPath, noop, nil
 	}
 
 	return writeTempPublicKeyFile(req.PublicKey)
+}
+
+func matchesHostSigningKey(hostKey, publicKey string) bool {
+	if !IsLiteralSSHKey(hostKey) {
+		return hostFileMatchesPublicKey(hostKey, publicKey)
+	}
+	configured, _, _, _, err := ssh.ParseAuthorizedKey([]byte(strings.TrimPrefix(hostKey, "key::")))
+	if err != nil {
+		return false
+	}
+	requested, _, _, _, err := ssh.ParseAuthorizedKey([]byte(publicKey))
+	return err == nil && bytes.Equal(configured.Marshal(), requested.Marshal())
 }
 
 func writeTempPublicKeyFile(publicKey string) (string, func(), error) {
