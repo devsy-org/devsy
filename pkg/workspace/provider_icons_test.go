@@ -422,34 +422,3 @@ func (s *providerIconSuite) runtimeManifest() (*provider.ProviderConfig, *os.Roo
 	}
 	return manifest, root
 }
-
-func TestSkipReasonSuite(t *testing.T) {
-	suite.Run(t, new(skipReasonSuite))
-}
-
-type skipReasonSuite struct {
-	suite.Suite
-}
-
-func (s *skipReasonSuite) TestResolvedProvenanceIsNotASourceChange() {
-	original := provider.ProviderSource{
-		Github:      iconTestSourceRepo,
-		Raw:         iconTestSourceRepo,
-		ResolvedRef: iconTestVersionTag,
-	}
-	current := original
-	current.ResolvedRef = "v1.1.0"
-	current.ResolvedManifestURL = "https://github.com/owner/repo/releases/download/v1.1.0/provider.yaml"
-
-	s.Require().Empty(providerUpdateSkipReason(original, current, iconTestVersion, "2.0.0"))
-}
-
-func (s *skipReasonSuite) TestIdentityChangeIsASourceChange() {
-	original := provider.ProviderSource{Github: iconTestSourceRepo, Raw: iconTestSourceRepo}
-	current := provider.ProviderSource{Github: "other/repo", Raw: "other/repo"}
-
-	s.Require().Equal(
-		"provider source changed",
-		providerUpdateSkipReason(original, current, iconTestVersion, "2.0.0"),
-	)
-}

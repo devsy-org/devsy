@@ -38,9 +38,6 @@ type CredentialsClient interface {
 	GPGPublicKeys(
 		ctx context.Context, in *tunnel.Message, opts ...grpc.CallOption,
 	) (*tunnel.Message, error)
-	DevsyConfig(
-		ctx context.Context, in *tunnel.Message, opts ...grpc.CallOption,
-	) (*tunnel.Message, error)
 }
 
 var _ CredentialsClient = tunnel.TunnelClient(nil)
@@ -162,11 +159,10 @@ func newPreparedHandler(
 			_, err := writer.Write([]byte(owner))
 			return err
 		},
-		"/git-credentials":            handleGitCredentialsRequest,
-		"/github-credentials":         pinnedGitHubHandler(status),
-		"/docker-credentials":         handleDockerCredentialsRequest,
-		"/git-ssh-signature":          handleGitSSHSignatureRequest,
-		"/devsy-platform-credentials": handleDevsyPlatformCredentialsRequest,
+		"/git-credentials":    handleGitCredentialsRequest,
+		"/github-credentials": pinnedGitHubHandler(status),
+		"/docker-credentials": handleDockerCredentialsRequest,
+		"/git-ssh-signature":  handleGitSSHSignatureRequest,
 		"/gpg-public-keys": func(
 			ctx context.Context, writer http.ResponseWriter, _ *http.Request, client CredentialsClient,
 		) error {
@@ -431,25 +427,6 @@ func handleGitSSHSignatureRequest(
 	writeJSONBytes(writer, http.StatusOK, []byte(response.Message))
 	log.Debugf("wrote git SSH signature response: bytes=%v", len(response.Message))
 	return nil
-}
-
-func handleDevsyPlatformCredentialsRequest(
-	ctx context.Context,
-	writer http.ResponseWriter,
-	request *http.Request,
-	client CredentialsClient,
-) error {
-	return handleCredentialsPost(ctx, writer, request, credentialsPostSpec{
-		receivedLog: "received devsy platform credentials post data: bytes=%d",
-		responseLog: "wrote platform credentials response: bytes=%v",
-		errorPrefix: "get platform credentials",
-		logError: func(err error) {
-			log.Errorf("error receiving platform credentials: error=%v", err)
-		},
-		call: func(ctx context.Context, msg *tunnel.Message) (*tunnel.Message, error) {
-			return client.DevsyConfig(ctx, msg)
-		},
-	})
 }
 
 func handleGPGPublicKeysRequest(

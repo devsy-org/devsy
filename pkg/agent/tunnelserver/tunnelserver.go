@@ -18,7 +18,6 @@ import (
 	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/pkg/agent/tunnel"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/devsyconfig"
 	"github.com/devsy-org/devsy/pkg/dockercredentials"
 	"github.com/devsy-org/devsy/pkg/extract"
 	"github.com/devsy-org/devsy/pkg/ghcredentials"
@@ -27,7 +26,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/gpg"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/netstat"
-	"github.com/devsy-org/devsy/pkg/platform"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/status"
 	"github.com/devsy-org/devsy/pkg/stdio"
@@ -115,7 +113,6 @@ func newSetupServer(setupInfo *config.Result, options ...Option) (*tunnelServer,
 	options = append(options,
 		WithMounts(config.GetMounts(setupInfo)),
 		WithWorkspaceMount(config.GetWorkspaceMount(setupInfo)),
-		WithAllowKubeConfig(true),
 	)
 	tunnelServ := New(options...)
 	tunnelServ.allowPlatformOptions = true
@@ -162,7 +159,6 @@ type tunnelServer struct {
 	allowGitHubCredentials bool
 	githubAccounts         func(context.Context) ghcredentials.HostResult
 	allowDockerCredentials bool
-	allowKubeConfig        bool
 	allowPlatformOptions   bool
 	resultMu               sync.Mutex
 	result                 *config.Result
@@ -430,43 +426,6 @@ func (t *tunnelServer) GitSSHSignature(
 	}
 
 	return &tunnel.Message{Message: string(out)}, nil
-}
-
-func (t *tunnelServer) DevsyConfig(
-	ctx context.Context,
-	message *tunnel.Message,
-) (*tunnel.Message, error) {
-	if t.workspace == nil {
-		return nil, fmt.Errorf("devsy platform config request: no workspace bound to tunnel")
-	}
-
-	response, err := devsyconfig.Read(t.workspace)
-	if err != nil {
-		return nil, fmt.Errorf("read devsy platform config: %w", err)
-	}
-
-	out, err := json.Marshal(response)
-	if err != nil {
-		return nil, err
-	}
-
-	return &tunnel.Message{Message: string(out)}, nil
-}
-
-func (t *tunnelServer) KubeConfig(
-	ctx context.Context,
-	message *tunnel.Message,
-) (*tunnel.Message, error) {
-	if !t.allowKubeConfig {
-		return nil, fmt.Errorf("kube config forbidden")
-	}
-
-	kubeConfig, err := platform.NewInstanceKubeConfig(ctx, t.platformOptions)
-	if err != nil {
-		return nil, fmt.Errorf("create kube config: %w", err)
-	}
-
-	return &tunnel.Message{Message: string(kubeConfig)}, nil
 }
 
 func (t *tunnelServer) GPGPublicKeys(

@@ -21,6 +21,6 @@ func TestSetupLogOptionsTravelInContext(t *testing.T) {
 	assert.Empty(t, SetupLogOptionsFrom(ctx))
 	assert.Equal(t, ctx, WithSetupLogOptions(ctx, nil))
 
-	opts := []Option{WithAllowKubeConfig(true)}
+	opts := []Option{WithAllowGitCredentials(true)}
 	assert.Len(t, SetupLogOptionsFrom(WithSetupLogOptions(ctx, opts)), 1)
 }
