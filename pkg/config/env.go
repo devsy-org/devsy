@@ -146,6 +146,8 @@ const (
 	// EnvProviderPrefix is the prefix for provider-specific option env vars (append provider name + "_").
 	EnvProviderPrefix = EnvPrefix + "PROVIDER_"
 
+	EnvProviderCatalogURL = EnvPrefix + "CATALOG_URL"
+
 	// EnvProviderWorkspaceID is the workspace identifier passed to providers.
 	EnvProviderWorkspaceID = "WORKSPACE_ID"
 
