@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs"
-import { isImageCatalog } from "../src/lib/catalog-schema.js"
+import { type CatalogAgent, isImageCatalog } from "../src/lib/catalog-schema.js"
 
 export function validateCatalog(data: unknown): string[] {
   if (!isImageCatalog(data)) return ["catalog does not match schema"]
@@ -15,6 +15,29 @@ export function validateCatalog(data: unknown): string[] {
       if (!categoryIds.has(cat)) {
         errors.push(`image ${image.id} references unknown category: ${cat}`)
       }
+    }
+  }
+  errors.push(...validateAgents(data.agents ?? []))
+  return errors
+}
+
+function validateAgents(agents: CatalogAgent[]): string[] {
+  const errors: string[] = []
+  const seen = new Set<string>()
+  const options = new Map<string, string>()
+
+  for (const agent of agents) {
+    if (seen.has(agent.id)) errors.push(`duplicate agent id: ${agent.id}`)
+    seen.add(agent.id)
+    for (const [ref, value] of Object.entries(agent.features)) {
+      if (!/^[^/\s]+\.[^/\s]+\/\S+:[^/:\s]+$/.test(ref)) {
+        errors.push(`agent ${agent.id} has an untagged feature: ${ref}`)
+      }
+      const encoded = JSON.stringify(value)
+      if (options.has(ref) && options.get(ref) !== encoded) {
+        errors.push(`agent ${agent.id} sets different options for: ${ref}`)
+      }
+      options.set(ref, encoded)
     }
   }
   return errors

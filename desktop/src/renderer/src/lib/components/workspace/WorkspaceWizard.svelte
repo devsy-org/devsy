@@ -28,6 +28,8 @@ import { Progress } from "$lib/components/ui/progress/index.js"
 import { badgeVariants } from "$lib/components/ui/badge/index.js"
 import LanguageIcon from "$lib/components/workspace/LanguageIcon.svelte"
 import ImagePicker from "$lib/components/workspace/ImagePicker.svelte"
+import AgentPicker from "$lib/components/workspace/AgentPicker.svelte"
+import { agentFeatures, imageCatalog } from "$lib/stores/imageCatalog.js"
 import ConfirmDialog from "$lib/components/layout/ConfirmDialog.svelte"
 import LogTable from "$lib/components/log/LogTable.svelte"
 import {
@@ -269,6 +271,10 @@ let prebuildRepository = $state("")
 let workspaceFolder = $state("")
 let advancedOpen = $state(false)
 let selectedIde = $state("none")
+let selectedAgents = $state<string[]>([])
+let chosenAgents = $derived(
+  $imageCatalog.agents.filter((agent) => selectedAgents.includes(agent.id)),
+)
 let workspaceName = $state("")
 let displayLabel = $state("")
 let displayLabelTouched = $state(false)
@@ -539,6 +545,7 @@ function reset() {
   workspaceFolder = ""
   advancedOpen = false
   selectedIde = "none"
+  selectedAgents = []
   workspaceName = ""
   displayLabel = ""
   displayLabelTouched = false
@@ -879,6 +886,7 @@ async function handleLaunch(recovery = false) {
         imageIncompatible && emulationEnabled && emulationTarget
           ? emulationTarget
           : undefined,
+      features: agentFeatures($imageCatalog.agents, selectedAgents),
       recovery,
     })
 
@@ -1384,6 +1392,8 @@ function selectTemplate(t: { name: string; source: string }) {
             <p class="text-xs text-muted-foreground">Choose an IDE to open after setup, or select “None” to open the workspace later.</p>
           </div>
 
+          <AgentPicker bind:selected={selectedAgents} />
+
         </div>
 
       {:else if currentStep === "review"}
@@ -1536,6 +1546,12 @@ function selectTemplate(t: { name: string; source: string }) {
                 <Button type="button" aria-label="Edit IDE" variant="ghost" size="sm" class="h-7 shrink-0 px-2" onclick={() => goToStep("ide")}>Edit</Button>
               </dd>
             </div>
+            {#if chosenAgents.length > 0}
+              <div class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-3">
+                <dt class="text-muted-foreground">Coding agents</dt>
+                <dd class="text-left font-medium [overflow-wrap:anywhere]">{chosenAgents.map((agent) => agent.name).join(", ")}</dd>
+              </div>
+            {/if}
             {#if launchLabel}
               <div class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-3">
                 <dt class="text-muted-foreground">Display label</dt>

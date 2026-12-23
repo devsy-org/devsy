@@ -88,5 +88,65 @@
       "categories": ["languages"],
       "icon": "Ruby"
     }
+  ],
+  "agents": [
+    {
+      "id": "claude-code",
+      "name": "Claude Code",
+      "description": "Anthropic's coding agent for the terminal.",
+      "publisher": "official",
+      "maintainer": "Anthropic",
+      "url": "https://github.com/anthropics/devcontainer-features/tree/main/src/claude-code",
+      "features": {
+        "ghcr.io/anthropics/devcontainer-features/claude-code:1": {}
+      }
+    },
+    {
+      "id": "copilot-cli",
+      "name": "GitHub Copilot CLI",
+      "description": "GitHub's coding agent for the terminal. Needs a Debian or Ubuntu image.",
+      "publisher": "official",
+      "maintainer": "Dev Containers",
+      "url": "https://github.com/devcontainers/features/tree/main/src/copilot-cli",
+      "features": {
+        "ghcr.io/devcontainers/features/copilot-cli:1": {}
+      }
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "description": "OpenAI's coding agent, installed from its npm package.",
+      "publisher": "community",
+      "maintainer": "devcontainers-extra",
+      "url": "https://github.com/devcontainers-extra/features/tree/main/src/npm-package",
+      "features": {
+        "ghcr.io/devcontainers/features/node:1": {},
+        "ghcr.io/devcontainers-extra/features/npm-package:1": {
+          "package": "@openai/codex"
+        }
+      }
+    },
+    {
+      "id": "gemini-cli",
+      "name": "Gemini CLI",
+      "description": "Google's coding agent. Needs a paid Gemini API key or a Code Assist Standard or Enterprise license.",
+      "publisher": "community",
+      "maintainer": "stu-bell",
+      "url": "https://github.com/stu-bell/devcontainer-features/tree/main/src/gemini-cli",
+      "features": {
+        "ghcr.io/stu-bell/devcontainer-features/gemini-cli:0": {}
+      }
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "description": "Open-source coding agent that works with many model providers. Needs a Debian or Ubuntu image.",
+      "publisher": "community",
+      "maintainer": "jsburckhardt",
+      "url": "https://github.com/jsburckhardt/devcontainer-features/tree/main/src/opencode",
+      "features": {
+        "ghcr.io/jsburckhardt/devcontainer-features/opencode:1": {}
+      }
+    }
   ]
 }

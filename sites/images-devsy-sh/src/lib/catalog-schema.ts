@@ -13,10 +13,21 @@ export interface CatalogImage {
   featured?: boolean
 }
 
+export interface CatalogAgent {
+  id: string
+  name: string
+  description?: string
+  publisher: "official" | "community"
+  maintainer: string
+  url: string
+  features: Record<string, Record<string, unknown>>
+}
+
 export interface ImageCatalog {
   version: number
   categories: CatalogCategory[]
   images: CatalogImage[]
+  agents?: CatalogAgent[]
 }
 
 function isCatalogCategory(value: unknown): value is CatalogCategory {
@@ -40,6 +51,26 @@ function isCatalogImage(value: unknown): value is CatalogImage {
   )
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value)
+}
+
+function isCatalogAgent(value: unknown): value is CatalogAgent {
+  if (!isPlainObject(value)) return false
+  const v = value as Partial<CatalogAgent>
+  return (
+    typeof v.id === "string" &&
+    typeof v.name === "string" &&
+    typeof v.maintainer === "string" &&
+    typeof v.url === "string" &&
+    (v.publisher === "official" || v.publisher === "community") &&
+    (v.description === undefined || typeof v.description === "string") &&
+    isPlainObject(v.features) &&
+    Object.keys(v.features).length > 0 &&
+    Object.values(v.features).every(isPlainObject)
+  )
+}
+
 export function isImageCatalog(value: unknown): value is ImageCatalog {
   if (!value || typeof value !== "object") return false
   const v = value as Partial<ImageCatalog>
@@ -48,6 +79,8 @@ export function isImageCatalog(value: unknown): value is ImageCatalog {
     Array.isArray(v.categories) &&
     v.categories.every(isCatalogCategory) &&
     Array.isArray(v.images) &&
-    v.images.every(isCatalogImage)
+    v.images.every(isCatalogImage) &&
+    (v.agents === undefined ||
+      (Array.isArray(v.agents) && v.agents.every(isCatalogAgent)))
   )
 }
