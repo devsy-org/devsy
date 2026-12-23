@@ -10,6 +10,12 @@ const labels: Record<CopyState, string> = {
   failed: 'Select to copy',
 };
 
+const announcements: Record<CopyState, string> = {
+  idle: '',
+  copied: 'Command copied',
+  failed: 'Copy failed. Select the command and copy it.',
+};
+
 export function CopyCommand({ label, command }: { label: string; command: string }) {
   const [state, setState] = useState<CopyState>('idle');
 
@@ -40,7 +46,7 @@ export function CopyCommand({ label, command }: { label: string; command: string
         </button>
       </div>
       <span className="copy-command-status" role="status">
-        {state === 'copied' ? 'Command copied' : ''}
+        {announcements[state]}
       </span>
     </div>
   );

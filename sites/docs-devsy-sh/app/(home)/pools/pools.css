@@ -75,6 +75,11 @@
 .home-page .pools-more[open] summary::after {
   transform: rotate(45deg);
 }
+@media (prefers-reduced-motion: reduce) {
+  .home-page .pools-more summary::after {
+    transition: none;
+  }
+}
 .home-page .pools-more[open] {
   padding-bottom: 24px;
 }

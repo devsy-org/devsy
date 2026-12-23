@@ -803,27 +803,6 @@ html:has(.home-page) {
     padding-inline: 17px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  html:has(.home-page) {
-    scroll-behavior: auto;
-  }
-  .home-page .btn,
-  .home-page .copy-command button,
-  .home-page .copy-command-state,
-  .home-page .pools-more summary::after,
-  .home-page .nav-menu.open {
-    transition: none;
-    animation: none;
-  }
-  .home-page .tour-image {
-    transition: none;
-  }
-  .home-page .btn:active,
-  .home-page .copy-command button:active {
-    transform: none;
-  }
-}
-
 .home-page .text-link {
   display: inline-flex;
   min-height: 44px;
@@ -927,5 +906,25 @@ html:has(.home-page) {
 @media (max-width: 991px) {
   .home-page .agent-mcp {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html:has(.home-page) {
+    scroll-behavior: auto;
+  }
+  .home-page .btn,
+  .home-page .copy-command button,
+  .home-page .copy-command-state,
+  .home-page .pools-more summary::after,
+  .home-page .nav-menu.open {
+    transition: none;
+    animation: none;
+  }
+  .home-page .tour-image {
+    transition: none;
+  }
+  .home-page .btn:active,
+  .home-page .copy-command button:active {
+    transform: none;
   }
 }
