@@ -4,15 +4,15 @@ package local
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestListenAllowsOnlyTheOwner(t *testing.T) {
-	t.Chdir(t.TempDir())
-	addr := "daemon.sock"
+func TestSocketMode(t *testing.T) {
+	addr := filepath.Join(t.TempDir(), "d.sock")
 
 	listener, err := listen(addr)
 	require.NoError(t, err)
@@ -21,4 +21,11 @@ func TestListenAllowsOnlyTheOwner(t *testing.T) {
 	info, err := os.Stat(addr)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+}
+
+func TestSocketPathIsInsideTheUsersHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	assert.Equal(t, filepath.Join(home, ".devsy", socketSuffix), GetSocketPath())
 }
