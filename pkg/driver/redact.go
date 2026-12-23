@@ -6,6 +6,10 @@ import (
 )
 
 func RedactArgs(args []string) string {
+	return strings.Join(RedactedArgs(args), " ")
+}
+
+func RedactedArgs(args []string) []string {
 	redacted := slices.Clone(args)
 	for i := 0; i < len(redacted); i++ {
 		if isAssignmentFlag(redacted[i]) {
@@ -19,7 +23,7 @@ func RedactArgs(args []string) string {
 			redacted[i] = flag + "=" + maskAssignment(value)
 		}
 	}
-	return strings.Join(redacted, " ")
+	return redacted
 }
 
 func isAssignmentFlag(arg string) bool {
