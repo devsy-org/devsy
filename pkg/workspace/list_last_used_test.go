@@ -1,11 +1,10 @@
 package workspace
 
 import (
+	"encoding/json"
 	"math"
 	"testing"
 
-	clusterv1 "github.com/devsy-org/agentapi/pkg/apis/devsy/cluster/v1"
-	managementv1 "github.com/devsy-org/api/pkg/apis/management/v1"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/types"
 	"github.com/stretchr/testify/require"
@@ -23,7 +22,7 @@ const (
 var lastUsedCases = []struct {
 	name        string
 	annotations map[string]string
-	sleepConfig *clusterv1.SleepModeConfig
+	sleepConfig *proxySleepModeConfig
 	want        int64
 	warning     bool
 }{
@@ -54,15 +53,15 @@ var lastUsedCases = []struct {
 	{
 		name:        "sleep config wins",
 		annotations: map[string]string{activityKey: validActivity},
-		sleepConfig: &clusterv1.SleepModeConfig{
-			Status: clusterv1.SleepModeConfigStatus{LastActivity: 1700000100},
+		sleepConfig: &proxySleepModeConfig{
+			Status: proxySleepModeStatus{LastActivity: 1700000100},
 		},
 		want: 1700000100,
 	},
 	{
 		name:        "zero sleep config wins",
 		annotations: map[string]string{activityKey: validActivity},
-		sleepConfig: &clusterv1.SleepModeConfig{},
+		sleepConfig: &proxySleepModeConfig{},
 	},
 }
 
@@ -70,12 +69,12 @@ func TestPlatformWorkspaceLastUsed(t *testing.T) {
 	for _, tt := range lastUsedCases {
 		t.Run(tt.name, func(t *testing.T) {
 			logs := log.InitTestObserved(t, zapcore.WarnLevel)
-			instance := managementv1.DevsyWorkspaceInstance{
+			instance := proxyInstance{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:        lastUsedInstanceName,
 					Annotations: tt.annotations,
 				},
-				Status: managementv1.DevsyWorkspaceInstanceStatus{
+				Status: proxyInstanceStatus{
 					SleepModeConfig: tt.sleepConfig,
 				},
 			}
@@ -85,6 +84,39 @@ func TestPlatformWorkspaceLastUsed(t *testing.T) {
 			requireLastUsedWarning(t, logs, tt.warning)
 		})
 	}
+}
+
+func TestProxyInstanceWireFormat(t *testing.T) {
+	const payload = `[{
+		"kind": "DevsyWorkspaceInstance",
+		"apiVersion": "management.devsy.sh/v1",
+		"metadata": {
+			"name": "test-workspace",
+			"creationTimestamp": "2026-01-02T03:04:05Z",
+			"labels": {
+				"devsy.sh/workspace-id": "id",
+				"devsy.sh/workspace-uid": "uid",
+				"devsy.sh/project": "project"
+			},
+			"annotations": {"devsy.sh/workspace-source": "image:alpine"}
+		},
+		"spec": {"displayName": "Display"},
+		"status": {"sleepModeConfig": {"status": {"lastActivity": 1700000100}}}
+	}]`
+	instances := []proxyInstance{}
+	require.NoError(t, json.Unmarshal([]byte(payload), &instances))
+	require.Len(t, instances, 1)
+
+	got := platformWorkspaceFromInstance(instances[0], "provider", "default")
+
+	require.NotNil(t, got)
+	require.Equal(t, "id", got.ID)
+	require.Equal(t, "uid", got.UID)
+	require.Equal(t, "alpine", got.Source.Image)
+	require.Equal(t, "project", got.Platform.Project)
+	require.Equal(t, "Display", got.Platform.DisplayName)
+	require.Equal(t, int64(1700000100), got.LastUsedTimestamp.Unix())
+	require.Equal(t, int64(1767323045), got.CreationTimestamp.Unix())
 }
 
 func requireLastUsedWarning(t *testing.T, logs *observer.ObservedLogs, warning bool) {
