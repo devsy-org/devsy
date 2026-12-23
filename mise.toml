@@ -60,6 +60,7 @@ patch="$(mktemp)"
 trap 'rm -f "$patch"' EXIT
 git diff "$(git merge-base HEAD origin/main)" > "$patch"
 golangci-lint run --new-from-patch="$patch" --new=false ./...
+xargs golangci-lint run < hack/lint-clean-packages.txt
 '''
 
 [tasks."cli:lint:fix"]
