@@ -145,6 +145,7 @@ unit:
     # with fixed package lists.
     - runner: macos-latest
       shards: 2
+      shards_without_race: 1
       timeout_minutes: 61
       save_reserve_minutes: 24
       race_pr_paths:
