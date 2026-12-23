@@ -334,6 +334,26 @@ func (s *HTTPDownloadSource) GetBinary(ctx context.Context, arch string) (io.Rea
 	return resp.Body, nil
 }
 
+func (s *HTTPDownloadSource) SourceName() string {
+	return "http download"
+}
+
+// AgentDownloadURL returns the URL to download the linux agent binary for
+// arch from baseURL, matching the naming HTTPDownloadSource resolves for the
+// host-side binary manager.
+func AgentDownloadURL(baseURL, arch string) (string, error) {
+	return binaryDownloadURL(baseURL, config.BinaryName, arch)
+}
+
+func binaryDownloadURL(baseURL, name, arch string) (string, error) {
+	binaryName := strings.Join([]string{name, osLinux, arch}, "-")
+	downloadURL, err := url.JoinPath(baseURL, binaryName)
+	if err != nil {
+		return "", fmt.Errorf("failed to construct download URL: %w", err)
+	}
+	return downloadURL, nil
+}
+
 var optionalDownloadResponseTimeout = 15 * time.Second
 
 func (s *HTTPDownloadSource) downloadWhole(
@@ -358,26 +378,6 @@ func (s *HTTPDownloadSource) downloadWhole(
 		s.Cache.WriteVersion(arch, s.Version)
 	}
 	return s.Cache.Get(arch)
-}
-
-func (s *HTTPDownloadSource) SourceName() string {
-	return "http download"
-}
-
-// AgentDownloadURL returns the URL to download the linux agent binary for
-// arch from baseURL, matching the naming HTTPDownloadSource resolves for the
-// host-side binary manager.
-func AgentDownloadURL(baseURL, arch string) (string, error) {
-	return binaryDownloadURL(baseURL, config.BinaryName, arch)
-}
-
-func binaryDownloadURL(baseURL, name, arch string) (string, error) {
-	binaryName := strings.Join([]string{name, osLinux, arch}, "-")
-	downloadURL, err := url.JoinPath(baseURL, binaryName)
-	if err != nil {
-		return "", fmt.Errorf("failed to construct download URL: %w", err)
-	}
-	return downloadURL, nil
 }
 
 func (s *HTTPDownloadSource) buildDownloadURL(arch string) (string, error) {

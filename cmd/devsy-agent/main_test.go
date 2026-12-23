@@ -4,16 +4,22 @@ import (
 	"io"
 	"testing"
 
+	"github.com/devsy-org/devsy/cmd/cliruntime"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	workspaceName = "workspace"
+	agentName     = "agent"
+)
+
 func TestMissingCommandsSayWhereToRunThem(t *testing.T) {
 	for _, args := range [][]string{
-		{"workspace", "up", ".", "--ide", "none"},
+		{workspaceName, "up", ".", "--ide", "none"},
 		{"provider"},
-		{"internal", "agent", "workspace", "up", "--workspace-info", "x"},
-		{"internal", "agent", "daemon"},
+		{cliruntime.InternalCommand, agentName, workspaceName, "up", "--workspace-info", "x"},
+		{cliruntime.InternalCommand, agentName, "daemon"},
 	} {
 		rootCmd, _ := buildRoot()
 		rootCmd.SetArgs(args)
@@ -29,13 +35,13 @@ func TestMissingCommandsSayWhereToRunThem(t *testing.T) {
 func TestWorkspaceCommandsAreRegistered(t *testing.T) {
 	for _, path := range [][]string{
 		{"container", "info"},
-		{"internal", "ssh-server"},
-		{"internal", "agent", "container", "setup"},
-		{"internal", "agent", "workspace", "setup-gpg"},
-		{"internal", "agent", "workspace", "install-dotfiles"},
-		{"internal", "agent", "git-credentials"},
-		{"internal", "agent", "docker-credentials"},
-		{"internal", "agent", "git-ssh-signature"},
+		{cliruntime.InternalCommand, "ssh-server"},
+		{cliruntime.InternalCommand, agentName, "container", "setup"},
+		{cliruntime.InternalCommand, agentName, workspaceName, "setup-gpg"},
+		{cliruntime.InternalCommand, agentName, workspaceName, "install-dotfiles"},
+		{cliruntime.InternalCommand, agentName, "git-credentials"},
+		{cliruntime.InternalCommand, agentName, "docker-credentials"},
+		{cliruntime.InternalCommand, agentName, "git-ssh-signature"},
 	} {
 		rootCmd, _ := buildRoot()
 
