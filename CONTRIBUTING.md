@@ -302,6 +302,16 @@ gh release create v1.2.0 --target <commit> --prerelease --generate-notes
 
 If a build job fails, the release stays a pre-release. Re-run the failed jobs.
 
+Without a local `gh` login that can create releases, run the **Publish Release**
+workflow instead. It takes the tag, the full commit SHA and the notes, creates
+the pre-release and starts the release build.
+It refuses a commit without a passing `CI Success` check unless you add
+`-f skip_checks=true`.
+
+```sh
+gh workflow run publish-release.yml -f tag=v1.2.0 -f commit=<full-sha> -f notes="$(cat notes.md)"
+```
+
 ## Getting help
 
 - [Documentation](https://devsy.sh/docs)

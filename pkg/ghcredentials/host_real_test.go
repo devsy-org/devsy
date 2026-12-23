@@ -34,6 +34,9 @@ func warmRealGH(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	require.NoError(t, exec.CommandContext(ctx, "gh", "--version").Run())
+	lookup := exec.CommandContext(ctx, "gh", "auth", "token", "--hostname", "warm.example.invalid")
+	lookup.Env = append(os.Environ(), "GH_CONFIG_DIR="+t.TempDir())
+	_ = lookup.Run()
 }
 
 const realGHTokenLookupFailed = "token_lookup_failed"

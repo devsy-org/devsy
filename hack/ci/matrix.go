@@ -325,6 +325,9 @@ func unitMatrixEntries(m *Manifest, opts selectionOptions) []matrixUnitEntry {
 	for _, r := range m.Unit.Runners {
 		race, reason := unitRace(r, opts)
 		shards := max(r.Shards, 1)
+		if !race && r.ShardsWithoutRace > 0 {
+			shards = r.ShardsWithoutRace
+		}
 		for shard := 1; shard <= shards; shard++ {
 			entries = append(entries, matrixUnitEntry{
 				UnitRunner:         r,

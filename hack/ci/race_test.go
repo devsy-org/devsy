@@ -218,3 +218,25 @@ func raceContext(goos, goarch string) build.Context {
 		ReleaseTags: build.Default.ReleaseTags,
 	}
 }
+
+func (s *raceSuite) TestShardsWithoutRace() {
+	m := &Manifest{Unit: UnitTier{Runners: []UnitRunner{{
+		Runner:            raceRunnerMacOS,
+		RacePRPaths:       []string{"go.mod"},
+		Shards:            2,
+		ShardsWithoutRace: 1,
+	}}}}
+	pr := func(file string) selectionOptions {
+		return selectionOptions{mode: selectionModePR, changedFiles: []string{file}}
+	}
+
+	plain := unitMatrixEntries(m, pr(racePlainSource))
+	s.Require().Len(plain, 1)
+	s.Equal(1, plain[0].Shards)
+	s.False(plain[0].Race)
+
+	raced := unitMatrixEntries(m, pr("go.mod"))
+	s.Require().Len(raced, 2)
+	s.Equal(2, raced[1].Shard)
+	s.True(raced[1].Race)
+}

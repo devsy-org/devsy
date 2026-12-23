@@ -122,23 +122,17 @@ jobs:
             go-os: linux
             go-arch: amd64
             builder-args: --linux
-          - name: macos-arm64
+          - name: macos
             os: macos-latest
             go-os: darwin
-            go-arch: arm64
-            builder-args: --mac --arm64
-          - name: macos-x64
-            os: macos-latest
-            go-os: darwin
-            go-arch: amd64
-            builder-args: --mac --x64
+            builder-args: --mac
           - name: windows-x64
             os: windows-2022
             go-os: windows
             go-arch: amd64
             builder-args: --win
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.go-os == 'darwin' && 80 || 45 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -177,6 +171,7 @@ jobs:
           go run ./hack/release_artifacts inventory --dir "${{ runner.temp }}/devsy-bin" --flatten
 
       - name: stage embedded CLI binary
+        if: runner.os != 'macOS'
         shell: bash
         run: |
           go run ./hack/release_artifacts stage \
@@ -230,8 +225,7 @@ jobs:
 
       - name: package and publish with electron-builder (macOS, signed)
         if: runner.os == 'macOS'
-        working-directory: desktop
-        run: npx electron-builder ${{ matrix.builder-args }} --publish always --config electron-builder.yml
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           CSC_LINK: ${{ secrets.DEVSY_APPLE_CSC_LINK }}
@@ -239,6 +233,33 @@ jobs:
           APPLE_ID: ${{ secrets.DEVSY_APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.DEVSY_APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.DEVSY_APPLE_TEAM_ID }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          for target in arm64:arm64:mac-arm64 x64:amd64:mac; do
+            IFS=: read -r arch goarch appdir <<<"$target"
+            echo "::group::package macOS $arch"
+            go run ./hack/release_artifacts stage \
+              --src-dir "${{ runner.temp }}/devsy-bin" \
+              --dst-dir desktop/resources/bin \
+              --goos darwin --goarch "$goarch"
+            (cd desktop && npx electron-builder --mac "--$arch" --publish always --config electron-builder.yml)
+            app="desktop/release/$appdir/Devsy.app"
+            if [ ! -d "$app" ]; then
+              echo "::error::Devsy.app bundle missing for $arch at $app"
+              ls -la desktop/release || true
+              exit 1
+            fi
+            go run ./hack/release_artifacts verify \
+              --file "$app/Contents/Resources/bin/devsy" \
+              --goos darwin --goarch "$goarch"
+            go run hack/rewrite_manifest_urls/main.go desktop/release/ "$REPO" "$TAG"
+            mkdir -p "desktop/release/metadata/$arch"
+            find desktop/release -maxdepth 1 \( -name 'latest*.yml' -o -name 'beta*.yml' \) \
+              -exec mv {} "desktop/release/metadata/$arch/" \;
+            echo "::endgroup::"
+          done
 
       - name: package and publish with electron-builder (non-macOS)
         if: runner.os != 'macOS'
@@ -246,32 +267,6 @@ jobs:
         run: npx electron-builder ${{ matrix.builder-args }} --publish always --config electron-builder.yml
         env:
           GH_TOKEN: ${{ github.token }}
-
-      # macOS-only because .app is a directory bundle the CLI can read
-      # directly. AppImage / deb / rpm / NSIS would need archive extractors.
-      # electron-builder emits arm64 under release/mac-arm64/ and x64 under
-      # release/mac/; pick the directory that matches the matrix arch.
-      - name: verify packaged macOS app embedded CLI arch
-        if: runner.os == 'macOS'
-        shell: bash
-        env:
-          MATRIX_GO_OS: ${{ matrix.go-os }}
-          MATRIX_GO_ARCH: ${{ matrix.go-arch }}
-        run: |
-          set -euo pipefail
-          case "$MATRIX_GO_ARCH" in
-            arm64) app=desktop/release/mac-arm64/Devsy.app ;;
-            amd64) app=desktop/release/mac/Devsy.app ;;
-            *) echo "::error::unsupported matrix arch: $MATRIX_GO_ARCH"; exit 1 ;;
-          esac
-          if [ ! -d "$app" ]; then
-            echo "::error::Devsy.app bundle missing for $MATRIX_GO_ARCH at $app"
-            ls -la desktop/release || true
-            exit 1
-          fi
-          go run ./hack/release_artifacts verify \
-            --file "$app/Contents/Resources/bin/devsy" \
-            --goos "$MATRIX_GO_OS" --goarch "$MATRIX_GO_ARCH"
 
       - name: install desktop-file-utils
         if: matrix.name == 'linux-x64'
@@ -362,6 +357,7 @@ jobs:
           path: |
             desktop/release/latest*.yml
             desktop/release/beta*.yml
+            desktop/release/metadata/*/*.yml
           if-no-files-found: ignore
 
       - name: upload cli assets
