@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -310,6 +311,10 @@ func resolveWorkspace(
 		return loadExistingWorkspace(devsyConfig, workspaceID, params.ChangeLastUsed)
 	}
 
+	if params.Source == nil && !isLocalPath && looksLikeLocalPath(params.Args[0]) {
+		return resolvedWorkspace{}, fmt.Errorf("local folder %q does not exist", params.Args[0])
+	}
+
 	resolved, err := createWorkspace(ctx, devsyConfig, createWorkspaceParams{
 		workspaceID:          workspaceID,
 		name:                 name,
@@ -334,6 +339,18 @@ func resolveWorkspace(
 	}
 
 	return resolved, nil
+}
+
+func looksLikeLocalPath(source string) bool {
+	if filepath.IsAbs(source) || source == "." || source == ".." {
+		return true
+	}
+	for _, prefix := range []string{"./", "../", "~/", `.\`, `..\`, `~\`} {
+		if strings.HasPrefix(source, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 type resolvedWorkspace struct {

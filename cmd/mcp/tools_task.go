@@ -81,8 +81,9 @@ func registerTaskTools(s *sdkmcp.Server) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
 		Name:        "task_logs",
 		Annotations: readOnlyTool(),
-		Description: "Read the newest output of a background task, such as image build " +
-			"and lifecycle command logs. 'max_bytes' defaults to 16384.",
+		Description: "Read the newest output of a background task while it runs. " +
+			"'max_bytes' defaults to 16384. For the result of each build and " +
+			"lifecycle step, use workspace_setup_logs.",
 	}, safeHandler(func(
 		_ context.Context, _ *sdkmcp.CallToolRequest, in taskLogsInput,
 	) (*sdkmcp.CallToolResult, any, error) {
@@ -174,7 +175,7 @@ func handleTaskLogs(in taskLogsInput) (taskLogsOutput, error) {
 	if err != nil {
 		return taskLogsOutput{}, err
 	}
-	return taskLogsOutput{Logs: logs, Truncated: truncated}, nil
+	return taskLogsOutput{Logs: withoutStatusEvents(logs), Truncated: truncated}, nil
 }
 
 func tailFile(path string, limit int64) (string, bool, error) {
@@ -197,6 +198,16 @@ func tailFile(path string, limit int64) (string, bool, error) {
 		return "", false, err
 	}
 	return strings.ToValidUTF8(string(data), ""), offset > 0, nil
+}
+
+func withoutStatusEvents(logs string) string {
+	var kept strings.Builder
+	for line := range strings.Lines(logs) {
+		if !strings.HasPrefix(line, `{"kind":"status",`) {
+			kept.WriteString(line)
+		}
+	}
+	return kept.String()
 }
 
 func cancelTask(ctx context.Context, taskID string) error {

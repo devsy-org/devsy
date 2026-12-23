@@ -9,7 +9,13 @@ sidebar_label: Agent Control (MCP)
 devsy mcp serve
 ```
 
-Configure your MCP client to run that command. The config format depends on the client. Example:
+Configure your MCP client to run that command. In Claude Code:
+
+```sh
+claude mcp add devsy -- devsy mcp serve
+```
+
+Other clients, such as Cursor and Claude Desktop, read a JSON config like this one:
 
 ```json
 {
@@ -36,6 +42,7 @@ Configure your MCP client to run that command. The config format depends on the 
 | `task_status` | Get the progress of a background create or start. |
 | `task_logs` | Read the newest output of a background task. |
 | `task_cancel` | Cancel a running background task. |
+| `workspace_setup_logs` | Get the result and output of each build and lifecycle step. |
 | `provider_list` | List configured providers. |
 | `provider_add` | Add a provider from a registry name, GitHub URL, or local path. |
 | `provider_delete` | Remove a provider. |
@@ -46,6 +53,10 @@ These flags on `devsy mcp serve` limit `workspace_exec`: `--exec-timeout-default
 ## Long builds
 
 Image builds and lifecycle commands can take longer than an MCP client waits for one call. Pass `background=true` to `workspace_create` or `workspace_start` to get a `task_id` back at once. Poll `task_status` until `done` is true, and read `task_logs` to see what the build is doing. These are the same tasks that `devsy workspace task list` shows.
+
+## Hooks that finish later
+
+`postCreateCommand` and later hooks can still be running after create returns, so a successful create does not mean they passed. Call `workspace_setup_logs` until `done` is true and check `failed`. Each step reports its state, exit code, and newest output.
 
 ## Agent skill
 
