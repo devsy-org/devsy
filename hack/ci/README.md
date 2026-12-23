@@ -28,6 +28,7 @@ unbalances the shards. When a package directory is removed or renamed, remove
 its entry too: `TestRealManifestWeightsNameRealPackages` fails on an entry for
 a directory that is gone. A shard with no discovered packages skips the step
 and runs no tests. Sharded jobs keep one Go cache per shard.
+`shards_without_race: M` uses M jobs instead on a run without the race detector.
 
 ## Change selection
 

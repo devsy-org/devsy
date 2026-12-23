@@ -52,6 +52,8 @@ These flags on `devsy mcp serve` limit `workspace_exec`: `--exec-timeout-default
 
 ## Long builds
 
+The background tasks and `workspace_setup_logs` described on this page, and `stdin` for `workspace_exec`, need Devsy 1.31.0 or later.
+
 Image builds and lifecycle commands can take longer than an MCP client waits for one call. Pass `background=true` to `workspace_create` or `workspace_start` to get a `task_id` back at once. Poll `task_status` until `done` is true, and read `task_logs` to see what the build is doing. These are the same tasks that `devsy workspace task list` shows.
 
 ## Hooks that finish later

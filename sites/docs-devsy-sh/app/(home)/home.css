@@ -12,6 +12,7 @@
   --soft: #f0edf5;
   --button-ink: #ffffff;
   --max: 1240px;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   color: var(--ink);
   background: var(--bg);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -86,7 +87,9 @@ html:has(.home-page) {
   cursor: pointer;
   transition:
     background-color 160ms ease,
-    border-color 160ms ease;
+    border-color 160ms ease,
+    color 160ms ease,
+    transform 140ms var(--ease-out);
 }
 .home-page .btn-primary {
   background: var(--accent);
@@ -96,8 +99,9 @@ html:has(.home-page) {
   background: var(--accent-hover);
   color: var(--button-ink);
 }
-.home-page .btn:active {
-  transform: translateY(1px);
+.home-page .btn:active,
+.home-page .copy-command button:active {
+  transform: scale(0.97);
 }
 .home-page .btn-ghost {
   background: transparent;
@@ -196,9 +200,6 @@ html:has(.home-page) {
   padding-top: 80px;
   padding-bottom: 48px;
 }
-.home-page #features {
-  padding-top: 48px;
-}
 .home-page .hero-grid {
   display: grid;
   grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
@@ -279,7 +280,7 @@ html:has(.home-page) {
   height: 100%;
   object-fit: contain;
   opacity: 0;
-  transition: opacity 350ms ease;
+  transition: opacity 250ms var(--ease-out);
 }
 .home-page .tour-image.is-current {
   opacity: 1;
@@ -429,9 +430,6 @@ html:has(.home-page) {
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
   gap: 32px;
 }
-.home-page #agents {
-  background: var(--soft);
-}
 .home-page .card {
   min-width: 0;
   padding: 0;
@@ -507,8 +505,11 @@ html:has(.home-page) {
   color: var(--muted);
   font-size: 15px;
 }
-.home-page #how {
+.home-page .soft {
   background: var(--soft);
+}
+.home-page #how {
+  padding-top: 72px;
 }
 .home-page .steps {
   display: grid;
@@ -680,6 +681,7 @@ html:has(.home-page) {
   }
   .home-page .nav-menu.open {
     display: flex;
+    animation: menu-in 180ms var(--ease-out);
   }
   .home-page .nav-links {
     flex-direction: column;
@@ -726,9 +728,6 @@ html:has(.home-page) {
   }
 }
 @media (max-width: 767px) {
-  .home-page #features {
-    padding-top: 24px;
-  }
   .home-page .wrap {
     padding-inline: 24px;
   }
@@ -804,21 +803,6 @@ html:has(.home-page) {
     padding-inline: 17px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  html:has(.home-page) {
-    scroll-behavior: auto;
-  }
-  .home-page .btn {
-    transition: none;
-  }
-  .home-page .tour-image {
-    transition: none;
-  }
-  .home-page .btn:active {
-    transform: none;
-  }
-}
-
 .home-page .text-link {
   display: inline-flex;
   min-height: 44px;
@@ -833,5 +817,114 @@ html:has(.home-page) {
   .home-page .feature-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
+  }
+}
+
+.home-page .copy-command {
+  margin-top: 28px;
+  min-width: 0;
+}
+.home-page .copy-command-label {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.home-page .copy-command-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 520px;
+  padding: 6px 6px 6px 16px;
+  border: 1px solid var(--input-line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.home-page .copy-command code {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow-wrap: break-word;
+  font: 13px / 1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.home-page .copy-command button {
+  flex: none;
+  min-width: 68px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 140ms var(--ease-out);
+}
+.home-page .copy-command-state {
+  display: inline-block;
+  animation: copy-in 160ms var(--ease-out);
+}
+.home-page .copy-command-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.home-page .agent-mcp {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 32px 52px;
+  margin-top: 44px;
+  padding-top: 32px;
+  border-top: 1px solid var(--line);
+}
+.home-page .agent-mcp p {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--muted);
+}
+.home-page .agent-mcp .copy-command {
+  margin-top: 0;
+}
+@keyframes copy-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@media (max-width: 991px) {
+  .home-page .agent-mcp {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html:has(.home-page) {
+    scroll-behavior: auto;
+  }
+  .home-page .btn,
+  .home-page .copy-command button,
+  .home-page .copy-command-state,
+  .home-page .pools-more summary::after,
+  .home-page .nav-menu.open {
+    transition: none;
+    animation: none;
+  }
+  .home-page .tour-image {
+    transition: none;
+  }
+  .home-page .btn:active,
+  .home-page .copy-command button:active {
+    transform: none;
   }
 }

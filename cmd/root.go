@@ -175,7 +175,7 @@ func run() (code int) {
 		}
 	}
 
-	err := rootCmd.Execute()
+	err := hintWorkspaceCommand(rootCmd, rootCmd.Execute())
 	if devsyConfig, cfgErr := config.LoadConfigWithPathManager(
 		rootPathManager(target, globalFlags.DevsyHome),
 		globalFlags.Context,
