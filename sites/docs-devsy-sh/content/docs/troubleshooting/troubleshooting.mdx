@@ -126,6 +126,10 @@ A failed hook is still a successful read. The command exits zero and returns the
 
 Pass `--no-status` to hide live progress messages. Diagnostics still follow `--log-level` and `--log-format`. A command's stdout and stderr stay on their original streams, and event and task recording continue. The flag does not turn off capture or history. `--log-level error` also leaves capture on, and setup history stays readable with both flags.
 
+### Output streams of `workspace exec`
+
+`devsy workspace exec` keeps stdout for the output of the command it runs. With `--result-format=json`, the JSON result goes to stderr after the command succeeds, next to any diagnostics. A failed command prints no result.
+
 ### VS Code editor launch diagnostics
 
 For VS Code, VSCodium and related editors, a failed CLI launch records the `flavor`, `operation`, `route`, failed `stage` and failure `class`, such as `exit status 1` or `permission denied`. A successful URI-handler fallback does not erase that CLI warning. With `--log-level debug`, the logs also record executable resolution, extension enumeration and installation, and dispatch stages. Use the `operation` value to match records in the workspace task's logs.

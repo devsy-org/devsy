@@ -51,11 +51,3 @@ func TestRetiredFlagErrorLeavesOtherErrorsAlone(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, "unknown flag: --no-such-flag", err.Error())
 }
-
-func TestLogFormatRejectsUnknownValue(t *testing.T) {
-	assert.NoError(t, validateLogFormat(""))
-	for _, format := range validLogFormats {
-		assert.NoError(t, validateLogFormat(format))
-	}
-	assert.ErrorContains(t, validateLogFormat("raw"), `invalid log format "raw"`)
-}

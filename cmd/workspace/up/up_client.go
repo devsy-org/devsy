@@ -356,12 +356,27 @@ func (cmd *UpCmd) validateResolvedID(
 
 	// An edit could have claimed the default label while the workspace was resolving.
 	return workspace2.WithPresentationLock(func() error {
+		label, err := committedDisplayName(devsyConfig.DefaultContext, ws)
+		if err != nil {
+			return err
+		}
 		return workspace2.ValidatePresentation(
 			devsyConfig,
-			workspace2.PresentationCandidate{ID: ws.ID, DisplayName: ws.EffectiveDisplayName()},
+			workspace2.PresentationCandidate{ID: ws.ID, DisplayName: label},
 			workspace2.SSHConfigLocation{},
 		)
 	})
+}
+
+func committedDisplayName(context string, ws *provider2.Workspace) (string, error) {
+	committed, err := provider2.LoadWorkspaceConfig(context, ws.ID)
+	if errors.Is(err, os.ErrNotExist) {
+		return ws.EffectiveDisplayName(), nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("load workspace %q: %w", ws.ID, err)
+	}
+	return committed.EffectiveDisplayName(), nil
 }
 
 func (cmd *UpCmd) prepareClientEnvironment(
