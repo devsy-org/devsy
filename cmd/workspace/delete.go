@@ -210,10 +210,6 @@ func (cmd *DeleteCmd) loadConfig() (*config.Config, error) {
 		return nil, fmt.Errorf("decode delete options: %w", err)
 	}
 
-	if err := clientimplementation.DecodePlatformOptionsFromEnv(&cmd.Platform); err != nil {
-		return nil, fmt.Errorf("decode platform options: %w", err)
-	}
-
 	return config.LoadConfig(cmd.Context, cmd.Provider)
 }
 

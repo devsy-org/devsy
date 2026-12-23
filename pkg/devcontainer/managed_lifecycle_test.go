@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/api/pkg/devsy"
 	pkgagent "github.com/devsy-org/devsy/pkg/agent"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	agentd "github.com/devsy-org/devsy/pkg/daemon/agent"
@@ -41,12 +40,11 @@ func managedRunner(timeout string) (*runner, *managedMockDriver) {
 	return r, d
 }
 
-func resolveParamsFor(platform devsy.PlatformOptions) *resolveParams {
+func daemonResolveParams() *resolveParams {
 	return &resolveParams{
 		substitutionContext: &config.SubstitutionContext{
 			ContainerWorkspaceFolder: managedWorkspaceFolder,
 		},
-		options: UpOptions{CLIOptions: provider.CLIOptions{Platform: platform}},
 	}
 }
 
@@ -66,44 +64,29 @@ func injectedConfig(t *testing.T, merged *config.MergedDevContainerConfig) *agen
 	return cfg
 }
 
-func TestInjectDaemonEntrypointManagedWithoutPlatform(t *testing.T) {
+func TestInjectDaemonEntrypointManaged(t *testing.T) {
 	r, _ := managedRunner("1m")
 	merged := mergedWithEnv()
 
 	require.NoError(
 		t,
-		r.injectDaemonEntrypoint(resolveParamsFor(devsy.PlatformOptions{}), merged, false, false),
+		r.injectDaemonEntrypoint(daemonResolveParams(), merged, false, false),
 	)
 
 	cfg := injectedConfig(t, merged)
 	assert.Equal(t, "1m0s", cfg.Timeout)
 	assert.Equal(t, config.ShutdownActionStopContainer, cfg.ShutdownAction)
 	assert.True(t, cfg.Lifecycle.Managed())
-	assert.Empty(t, cfg.Ssh, "no embedded SSH for a timeout-only config")
-	assert.Empty(t, cfg.Platform.AccessKey)
 }
 
-func TestInjectDaemonEntrypointManagedWithPlatformKeepsNetworking(t *testing.T) {
-	r, _ := managedRunner("1m")
-	merged := mergedWithEnv()
-	platform := devsy.PlatformOptions{AccessKey: "key", PlatformHost: "p", WorkspaceHost: "w"}
-
-	require.NoError(t, r.injectDaemonEntrypoint(resolveParamsFor(platform), merged, false, false))
-
-	cfg := injectedConfig(t, merged)
-	assert.Equal(t, "key", cfg.Platform.AccessKey)
-	assert.Equal(t, "root", cfg.Ssh.User)
-	assert.Equal(t, "1m0s", cfg.Timeout)
-}
-
-func TestInjectDaemonEntrypointUnmanagedWithoutPlatformIsUntouched(t *testing.T) {
+func TestInjectDaemonEntrypointUnmanagedIsUntouched(t *testing.T) {
 	r := newTestRunner(&mockDriver{})
 	r.workspaceConfig.Workspace = &provider.Workspace{}
 	merged := mergedWithEnv()
 
 	require.NoError(
 		t,
-		r.injectDaemonEntrypoint(resolveParamsFor(devsy.PlatformOptions{}), merged, false, false),
+		r.injectDaemonEntrypoint(daemonResolveParams(), merged, false, false),
 	)
 
 	assert.Empty(t, merged.ContainerEnv)
@@ -116,7 +99,7 @@ func TestInjectDaemonEntrypointResolvesLegacyAlias(t *testing.T) {
 
 	require.NoError(
 		t,
-		r.injectDaemonEntrypoint(resolveParamsFor(devsy.PlatformOptions{}), merged, false, false),
+		r.injectDaemonEntrypoint(daemonResolveParams(), merged, false, false),
 	)
 
 	assert.Equal(t, "5m0s", injectedConfig(t, merged).Timeout)
@@ -127,7 +110,7 @@ func TestInjectDaemonEntrypointPropagatesConfigErrors(t *testing.T) {
 	r.workspaceConfig.Agent.Kubernetes.InactivityTimeout = "2m"
 
 	err := r.injectDaemonEntrypoint(
-		resolveParamsFor(devsy.PlatformOptions{}),
+		daemonResolveParams(),
 		mergedWithEnv(),
 		false,
 		false,
@@ -143,7 +126,7 @@ func TestInjectDaemonEntrypointShutdownNoneDisablesTimeout(t *testing.T) {
 
 	require.NoError(
 		t,
-		r.injectDaemonEntrypoint(resolveParamsFor(devsy.PlatformOptions{}), merged, false, false),
+		r.injectDaemonEntrypoint(daemonResolveParams(), merged, false, false),
 	)
 
 	cfg := injectedConfig(t, merged)
@@ -225,55 +208,31 @@ func TestFindRunningContainerOrFailRejectsTerminalObjectsForManagedDrivers(t *te
 }
 
 func TestDockerlessBootstrapDoesNotRequireManagedOwner(t *testing.T) {
-	for _, platform := range []devsy.PlatformOptions{
-		{},
-		{AccessKey: "key", PlatformHost: "platform", WorkspaceHost: managedWorkspaceHost},
-	} {
-		name := "without platform"
-		if platform.AccessKey != "" {
-			name = "with platform"
-		}
-		t.Run(name, func(t *testing.T) {
-			r, _ := managedRunner("")
-			merged := mergedWithEnv()
-			params := resolveParamsFor(platform)
-			require.NoError(t, r.injectDaemonEntrypoint(params, merged, true, false))
+	r, _ := managedRunner("")
+	merged := mergedWithEnv()
+	params := daemonResolveParams()
+	require.NoError(t, r.injectDaemonEntrypoint(params, merged, true, false))
 
-			info, err := r.prepareSetupInfo(&setupContainerParams{
-				rawConfig: &config.DevContainerConfig{},
-				containerDetails: &config.ContainerDetails{
-					Dockerless: true,
-					State:      config.ContainerDetailsState{Status: config.ContainerStatusRunning},
-				},
-				mergedConfig:        merged,
-				substitutionContext: params.substitutionContext,
-			})
-			require.NoError(t, err)
-			workspace, _, err := pkgagent.DecodeContainerWorkspaceInfo(
-				info.workspaceConfigCompressed,
-			)
-			require.NoError(t, err)
-			assert.Empty(t, workspace.LifecycleOwner)
-			assert.Empty(t, workspace.ContainerTimeout)
+	info, err := r.prepareSetupInfo(&setupContainerParams{
+		rawConfig: &config.DevContainerConfig{},
+		containerDetails: &config.ContainerDetails{
+			Dockerless: true,
+			State:      config.ContainerDetailsState{Status: config.ContainerStatusRunning},
+		},
+		mergedConfig:        merged,
+		substitutionContext: params.substitutionContext,
+	})
+	require.NoError(t, err)
+	workspace, _, err := pkgagent.DecodeContainerWorkspaceInfo(info.workspaceConfigCompressed)
+	require.NoError(t, err)
+	assert.Empty(t, workspace.LifecycleOwner)
+	assert.Empty(t, workspace.ContainerTimeout)
 
-			daemon := injectedConfig(t, merged)
-			assert.Equal(t, merged.ShutdownAction, daemon.ShutdownAction)
-			assert.False(t, daemon.Lifecycle.Managed())
-			assert.False(t, daemon.Lifecycle.SetupArmsTimer)
-			assert.Empty(t, daemon.Timeout)
-			if platform.AccessKey == "" {
-				assert.Empty(t, daemon.Platform.AccessKey)
-				assert.Empty(t, daemon.Ssh)
-				return
-			}
-			assert.Equal(t, platform, daemon.Platform)
-			assert.Equal(
-				t,
-				agentd.SshConfig{User: containerRootUser, Workdir: managedWorkspaceFolder},
-				daemon.Ssh,
-			)
-		})
-	}
+	daemon := injectedConfig(t, merged)
+	assert.Equal(t, merged.ShutdownAction, daemon.ShutdownAction)
+	assert.False(t, daemon.Lifecycle.Managed())
+	assert.False(t, daemon.Lifecycle.SetupArmsTimer)
+	assert.Empty(t, daemon.Timeout)
 }
 
 func TestDockerlessProducerRejectsEnabledTimeout(t *testing.T) {
@@ -290,7 +249,7 @@ func TestDockerlessProducerRejectsEnabledTimeout(t *testing.T) {
 			}
 			merged := mergedWithEnv()
 			err := r.injectDaemonEntrypoint(
-				resolveParamsFor(devsy.PlatformOptions{}),
+				daemonResolveParams(),
 				merged,
 				true,
 				false,
@@ -321,7 +280,7 @@ func TestDockerlessProducerHonorsDisabledTimeout(t *testing.T) {
 			require.NoError(
 				t,
 				r.injectDaemonEntrypoint(
-					resolveParamsFor(devsy.PlatformOptions{}),
+					daemonResolveParams(),
 					merged,
 					true,
 					false,
@@ -346,7 +305,7 @@ func TestZeroTimeoutKubernetesStillRequiresManagedOwner(t *testing.T) {
 	merged := mergedWithEnv()
 	require.NoError(
 		t,
-		r.injectDaemonEntrypoint(resolveParamsFor(devsy.PlatformOptions{}), merged, false, false),
+		r.injectDaemonEntrypoint(daemonResolveParams(), merged, false, false),
 	)
 	assert.True(t, injectedConfig(t, merged).Lifecycle.Managed())
 
@@ -388,7 +347,7 @@ func TestZeroTimeoutOwnershipFollowsActualImageMain(t *testing.T) {
 			image := &config.ImageDetails{Config: tt.image}
 			external := usesImageEntrypoint(merged, image)
 			require.NoError(t, r.injectDaemonEntrypoint(
-				resolveParamsFor(devsy.PlatformOptions{}), merged, false, external,
+				daemonResolveParams(), merged, false, external,
 			))
 			assert.Equal(t, tt.managed, injectedConfig(t, merged).Lifecycle.Managed())
 
@@ -446,42 +405,4 @@ func TestUnsupportedManagedRecreatePreservesExistingContainer(t *testing.T) {
 	require.Error(t, err)
 	assert.False(t, d.stopCalled)
 	assert.False(t, d.deleteCalled)
-}
-
-func TestInjectDaemonEntrypointForwardsInsecureTLSOptIn(t *testing.T) {
-	platform := devsy.PlatformOptions{AccessKey: "tls-key", PlatformHost: "p", WorkspaceHost: "w"}
-	tests := []struct {
-		name     string
-		env      string
-		platform devsy.PlatformOptions
-		want     string
-	}{
-		{name: "default stays verified", env: "", platform: platform, want: ""},
-		{
-			name:     "opt-in reaches the container",
-			env:      stringTrue,
-			platform: platform,
-			want:     stringTrue,
-		},
-		{
-			name:     "no platform, no forwarding",
-			env:      stringTrue,
-			platform: devsy.PlatformOptions{},
-			want:     "",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(pkgconfig.EnvInsecureTLS, tt.env)
-			r, _ := managedRunner("1m")
-			merged := mergedWithEnv()
-
-			require.NoError(
-				t,
-				r.injectDaemonEntrypoint(resolveParamsFor(tt.platform), merged, false, false),
-			)
-
-			assert.Equal(t, tt.want, merged.ContainerEnv[pkgconfig.EnvInsecureTLS])
-		})
-	}
 }

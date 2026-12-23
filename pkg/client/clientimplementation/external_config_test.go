@@ -4,7 +4,6 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/pkg/agent"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/hash"
@@ -129,15 +128,6 @@ func providerOptionsCases() []providerOptionsCase {
 		{
 			name: "external daemon", driver: provider.ExternalDriver, local: config.BoolTrue,
 			hostOptions: true, payloadOptions: true,
-		},
-		{
-			name:   "external local platform",
-			driver: provider.ExternalDriver,
-			local:  config.BoolTrue,
-			cli: provider.CLIOptions{
-				Platform: devsy.PlatformOptions{Enabled: true},
-			},
-			hostOptions: true,
 		},
 	}
 }

@@ -709,14 +709,8 @@ func (cmd *UpCmd) prepareWorkspace(client client2.BaseWorkspaceClient) {
 	}
 
 	if ide.ReusesAuthSock(targetIDE) {
-		if cmd.Platform.Enabled {
-			log.Debug(
-				"reusing SSH_AUTH_SOCK is not supported with platform mode, consider launching the IDE from the platform UI",
-			)
-		} else {
-			cmd.SSHAuthSockID = randStringBytes(10)
-			log.Debug("reusing SSH_AUTH_SOCK", cmd.SSHAuthSockID)
-		}
+		cmd.SSHAuthSockID = randStringBytes(10)
+		log.Debug("reusing SSH_AUTH_SOCK", cmd.SSHAuthSockID)
 	}
 }
 
@@ -753,9 +747,6 @@ func (cmd *UpCmd) runDevsyUp(
 	result, err := cmd.devsyUp(ctx, devsyConfig, client)
 	if err := validateUpResult(result, err); err != nil {
 		return nil, err
-	}
-	if cmd.Platform.Enabled {
-		return nil, nil
 	}
 	// Guard against a result that lacks the substitution context - that
 	// indicates the agent returned a half-populated result (e.g. an inner

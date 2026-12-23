@@ -4,10 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/machinediagnostics"
-	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -152,11 +150,8 @@ func TestBuildWorkspaceDaemonConfig_ShutdownAction(t *testing.T) {
 
 			cfg, err := BuildWorkspaceDaemonConfig(
 				WorkspaceDaemonInput{
-					PlatformOptions:     devsy.PlatformOptions{},
-					Workspace:           &provider2.Workspace{},
-					SubstitutionContext: &config.SubstitutionContext{},
-					MergedConfig:        merged,
-					Lifecycle:           LifecycleOptions{},
+					MergedConfig: merged,
+					Lifecycle:    LifecycleOptions{},
 				},
 			)
 			if err != nil {

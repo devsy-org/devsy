@@ -14,7 +14,6 @@ import (
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	copypkg "github.com/devsy-org/devsy/pkg/copy"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/devcontainer/crane"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/language"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -54,9 +53,6 @@ func (r *runner) getRawConfigWithContext(
 	}
 	if conf := r.rawConfigFromContainer(); conf != nil {
 		return conf, nil
-	}
-	if crane.ShouldUse(&options) {
-		return r.rawConfigFromCraneWithContext(ctx, options, selection)
 	}
 	return r.rawConfigFromFilesystemWithContext(ctx, options, selection)
 }
@@ -248,36 +244,6 @@ func (r *runner) rawConfigFromContainer() *config.DevContainerConfig {
 		WorkspaceFolder: "/",
 		ContainerID:     containerID,
 	}
-}
-
-func (r *runner) rawConfigFromCraneWithContext(
-	ctx context.Context,
-	options provider.CLIOptions,
-	selection devContainerSelection,
-) (*config.DevContainerConfig, error) {
-	localWorkspaceFolder, err := crane.PullConfigFromSourceWithContext(
-		ctx,
-		r.workspaceConfig,
-		&options,
-	)
-	if err != nil {
-		return nil, err
-	}
-	opts := config.ParseOptions{}
-	if selection.id != "" {
-		// As on the filesystem path, an explicit id must not be shadowed by a
-		// root config, and a mismatch must error rather than fall back.
-		opts = config.ParseOptions{
-			Selector:    config.SelectByID(selection.id),
-			ForceSelect: true,
-		}
-	}
-	return config.ParseDevContainerJSONWithOptions(
-		ctx,
-		localWorkspaceFolder,
-		selection.path,
-		opts,
-	)
 }
 
 func (r *runner) rawConfigFromFilesystemWithContext(

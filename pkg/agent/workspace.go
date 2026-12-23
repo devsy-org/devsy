@@ -2,16 +2,11 @@ package agent
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
-	"time"
 
-	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/internal/homedir"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -21,8 +16,6 @@ import (
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/status"
 	"github.com/moby/patternmatcher/ignorefile"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 var extraSearchLocations = []string{
@@ -255,13 +248,7 @@ func cloneRepositoryForWorkspace(ctx context.Context, p CloneWorkspaceParams) er
 		}
 	}
 
-	extraEnv, cleanupSSH, err := setupGitSSH(p.Options, p.AgentConfig)
-	if err != nil {
-		return err
-	}
-	defer cleanupSSH()
-
-	if err := cloneRepository(ctx, p, extraEnv); err != nil {
+	if err := cloneViaGit(ctx, p); err != nil {
 		return err
 	}
 
@@ -317,95 +304,7 @@ func isLocalAgent(agentConfig *provider2.ProviderAgentConfig) bool {
 	return local
 }
 
-func setupGitSSH(
-	options provider2.CLIOptions,
-	agentConfig *provider2.ProviderAgentConfig,
-) ([]string, func(), error) {
-	noop := func() {}
-	credentials := slices.Concat(
-		options.Platform.UserCredentials.GitSsh,
-		options.Platform.ProjectCredentials.GitSsh,
-	)
-	if len(credentials) == 0 {
-		return nil, noop, nil
-	}
-
-	keys := make([]string, 0, len(credentials))
-	for _, key := range credentials {
-		keys = append(keys, key.Key)
-	}
-
-	extraEnv, cleanup, err := setupSSHKey(keys, agentConfig.Path)
-	if err != nil {
-		return nil, noop, err
-	}
-	return extraEnv, cleanup, nil
-}
-
-func cloneRepository(ctx context.Context, p CloneWorkspaceParams, extraEnv []string) error {
-	if usePlatformGitcache(p.Options) {
-		return cloneViaPlatformGitcache(ctx, p, extraEnv)
-	}
-	return cloneViaGit(ctx, p, extraEnv)
-}
-
-func usePlatformGitcache(options provider2.CLIOptions) bool {
-	if !options.Platform.Enabled || options.Platform.RunnerSocket == "" {
-		return false
-	}
-	_, err := os.Stat(options.Platform.RunnerSocket)
-	return err == nil
-}
-
-func cloneViaPlatformGitcache(
-	ctx context.Context,
-	p CloneWorkspaceParams,
-	extraEnv []string,
-) error {
-	grpcClient, err := grpc.NewClient(
-		"unix://"+p.Options.Platform.RunnerSocket,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithIdleTimeout(180*time.Minute),
-	)
-	if err != nil {
-		return fmt.Errorf("create platform gitcache client: %w", err)
-	}
-	defer func() { _ = grpcClient.Close() }()
-
-	jsonOptions, err := json.Marshal(&devsy.CloneOptions{
-		Repository:        p.Source.GitRepository,
-		Branch:            p.Source.GitBranch,
-		Commit:            p.Source.GitCommit,
-		PRReference:       p.Source.GitPRReference,
-		SubPath:           p.Source.GitSubPath,
-		CredentialsHelper: p.Helper,
-		ExtraEnv: append(
-			git.GetDefaultExtraEnv(p.Options.StrictHostKeyChecking),
-			extraEnv...),
-	})
-	if err != nil {
-		return fmt.Errorf("marshal git options: %w", err)
-	}
-
-	log.Debugf("cloning repository %s via platform gitcache", p.Source.GitRepository)
-	_, err = devsy.NewRunnerClient(grpcClient).Clone(ctx, &devsy.CloneRequest{
-		TargetPath: p.WorkspaceDir,
-		Options:    string(jsonOptions),
-	})
-	if err != nil {
-		return failedClone(p.WorkspaceDir, "clone repository (with gitcache)", err)
-	}
-	return nil
-}
-
-func cloneViaGit(ctx context.Context, p CloneWorkspaceParams, extraEnv []string) error {
-	if p.Options.Platform.GitCloneStrategy != "" {
-		log.Debugf("using %s clone strategy", p.Options.Platform.GitCloneStrategy)
-	}
-	if p.Options.Platform.GitSkipLFS {
-		log.Debug("skipping Git LFS")
-	}
-
+func cloneViaGit(ctx context.Context, p CloneWorkspaceParams) error {
 	gitInfo := &git.GitInfo{
 		Repository: p.Source.GitRepository,
 		Branch:     p.Source.GitBranch,
@@ -414,8 +313,7 @@ func cloneViaGit(ctx context.Context, p CloneWorkspaceParams, extraEnv []string)
 		SubPath:    p.Source.GitSubPath,
 	}
 	repo := git.At(p.WorkspaceDir,
-		git.WithStrictHostKeyChecking(p.Options.StrictHostKeyChecking),
-		git.WithEnv(extraEnv))
+		git.WithStrictHostKeyChecking(p.Options.StrictHostKeyChecking))
 	gitOpts := getGitOptions(p.Options, p.AgentConfig)
 	if err := repo.CloneFromInfo(ctx, gitInfo, p.Helper, gitOpts...); err != nil {
 		return failedClone(p.WorkspaceDir, "clone repository", err)
@@ -459,17 +357,7 @@ func getGitOptions(
 	if options.GitCloneStrategy != "" {
 		gitOpts = append(gitOpts, git.WithCloneStrategy(options.GitCloneStrategy))
 	}
-	if options.Platform.GitCloneStrategy != "" {
-		gitOpts = append(
-			gitOpts,
-			git.WithCloneStrategy(git.CloneStrategy(options.Platform.GitCloneStrategy)),
-		)
-	}
-	if options.Platform.GitSkipLFS {
-		gitOpts = append(gitOpts, git.WithLFSMode(git.LFSSkip))
-	} else {
-		gitOpts = append(gitOpts, git.WithLFSMode(options.GitLFSMode))
-	}
+	gitOpts = append(gitOpts, git.WithLFSMode(options.GitLFSMode))
 	gitOpts = append(gitOpts, git.WithAllowLFSInstall(!isLocalAgent(agentConfig)))
 	if options.GitCloneRecursiveSubmodules {
 		gitOpts = append(gitOpts, git.WithRecursiveSubmodules())
@@ -479,62 +367,6 @@ func getGitOptions(
 
 func cleanupWorkspaceDir(workspaceDir string) error {
 	return os.RemoveAll(workspaceDir)
-}
-
-func setupSSHKey(keys []string, agentPath string) ([]string, func(), error) {
-	keyFiles := make([]string, 0, len(keys))
-	cleanup := func() {
-		for _, keyFile := range keyFiles {
-			_ = os.Remove(keyFile)
-		}
-	}
-
-	for _, key := range keys {
-		keyFile, err := writeTempSSHKey(key)
-		if err != nil {
-			cleanup()
-			return nil, nil, err
-		}
-		keyFiles = append(keyFiles, keyFile)
-	}
-
-	gitSSHCmd := []string{agentPath, "internal", "ssh-git-clone"}
-	for _, keyFile := range keyFiles {
-		gitSSHCmd = append(gitSSHCmd, "--key-file="+keyFile)
-	}
-	env := []string{
-		"GIT_TERMINAL_PROMPT=0",
-		"GIT_SSH_COMMAND=" + command.Quote(gitSSHCmd),
-	}
-	return env, cleanup, nil
-}
-
-func writeTempSSHKey(key string) (string, error) {
-	keyFile, err := os.CreateTemp("", "")
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = keyFile.Close() }()
-
-	if err := writeSSHKey(keyFile, key); err != nil {
-		_ = os.Remove(keyFile.Name())
-		return "", err
-	}
-	if err := os.Chmod(keyFile.Name(), 0o400); err != nil {
-		_ = os.Remove(keyFile.Name())
-		return "", err
-	}
-	return keyFile.Name(), nil
-}
-
-func writeSSHKey(key *os.File, sshKey string) error {
-	data, err := base64.StdEncoding.DecodeString(sshKey)
-	if err != nil {
-		return err
-	}
-
-	_, err = key.Write(data)
-	return err
 }
 
 func removeDirContents(dirPath string) error {

@@ -713,7 +713,6 @@ func TestRefreshStoredLifecycleUsesCurrentProviderValues(t *testing.T) {
 	stored := daemonOptions(t, agentd.DaemonConfig{
 		Timeout:        "1m",
 		ShutdownAction: config.ShutdownActionStopContainer,
-		Ssh:            agentd.SshConfig{User: "root"},
 	})
 
 	refreshed, err := c.k.refreshStoredLifecycle(stored)
@@ -723,7 +722,6 @@ func TestRefreshStoredLifecycleUsesCurrentProviderValues(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "7m0s", cfg.Timeout)
 	assert.True(t, cfg.Lifecycle.Managed())
-	assert.Equal(t, "root", cfg.Ssh.User)
 	oldCfg, err := agentd.DecodeDaemonConfig(stored.Env["DEVSY_WORKSPACE_DAEMON_CONFIG"])
 	require.NoError(t, err)
 	assert.Equal(t, "1m", oldCfg.Timeout, "stored options are not mutated")
@@ -758,11 +756,7 @@ func TestStoredLifecycleOwnershipFollowsDockerlessTopology(t *testing.T) {
 				Lifecycle: agentd.LifecycleConfig{
 					Owner: agentd.LifecycleOwnerManagedDaemon, SetupArmsTimer: true,
 				},
-				Ssh: agentd.SshConfig{User: "vscode", Workdir: "/workspaces/app"},
 			}
-			cfg.Platform.AccessKey = "key"
-			cfg.Platform.PlatformHost = "platform"
-			cfg.Platform.WorkspaceHost = "workspace"
 			stored := daemonOptions(t, cfg)
 			stored.Dockerless = dockerless
 			original := stored.Env["DEVSY_WORKSPACE_DAEMON_CONFIG"]
@@ -774,8 +768,6 @@ func TestStoredLifecycleOwnershipFollowsDockerlessTopology(t *testing.T) {
 			assert.Equal(t, !dockerless, got.Lifecycle.Managed())
 			assert.Equal(t, !dockerless, got.Lifecycle.SetupArmsTimer)
 			assert.Empty(t, got.Timeout)
-			assert.Equal(t, cfg.Platform, got.Platform)
-			assert.Equal(t, cfg.Ssh, got.Ssh)
 			assert.Equal(t, cfg.ShutdownAction, got.ShutdownAction)
 			assert.Equal(t, original, stored.Env["DEVSY_WORKSPACE_DAEMON_CONFIG"])
 		})

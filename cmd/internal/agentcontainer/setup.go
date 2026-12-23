@@ -46,9 +46,6 @@ type SetupContainerCmd struct {
 	Prebuild                  bool
 	ContainerWorkspaceInfo    string
 	SetupInfo                 string
-	AccessKey                 string
-	PlatformHost              string
-	WorkspaceHost             string
 	DotfilesRepo              string
 	DotfilesSubmodules        bool
 	DotfilesScript            string
@@ -243,14 +240,8 @@ func (cmd *SetupContainerCmd) registerWorkspaceInfoFlags(setupContainerCmd *cobr
 			"The container workspace info",
 		),
 		cliflags.String(&cmd.SetupInfo, names.SetupInfo, "", "The container setup info"),
-		cliflags.String(&cmd.AccessKey, names.AccessKey, "", "Access Key to use"),
-		cliflags.String(&cmd.WorkspaceHost, names.WorkspaceHost, "", "Workspace hostname to use"),
-		cliflags.String(&cmd.PlatformHost, names.PlatformHost, "", "Platform host"),
 	)
 	_ = setupContainerCmd.MarkFlagRequired(names.SetupInfo)
-
-	cliflags.BindEnv(setupContainerCmd.Flags(), names.AccessKey)
-	cliflags.BindEnv(setupContainerCmd.Flags(), names.PlatformHost)
 }
 
 func (cmd *SetupContainerCmd) registerDotfilesFlags(setupContainerCmd *cobra.Command) {
@@ -359,7 +350,6 @@ func (cmd *SetupContainerCmd) finalizeSetup(ctx context.Context, state *containe
 		TerminalSecretEnvNames: state.workspaceInfo.CLIOptions.TerminalSecretEnvNames,
 		SecretsMount:           secretsMount,
 		ChownProjects:          cmd.ChownWorkspace,
-		PlatformOptions:        &state.workspaceInfo.CLIOptions.Platform,
 		TunnelClient:           state.tunnelClient,
 		Prebuild:               cmd.Prebuild,
 		SkipPostCreate:         state.workspaceInfo.CLIOptions.SkipPostCreate,
@@ -659,8 +649,7 @@ func (cmd *SetupContainerCmd) startContainerDaemon(
 	if isManagedLifecycle(workspaceInfo) {
 		return nil
 	}
-	if workspaceInfo.CLIOptions.Platform.Enabled ||
-		workspaceInfo.CLIOptions.DisableDaemon ||
+	if workspaceInfo.CLIOptions.DisableDaemon ||
 		workspaceInfo.ContainerTimeout == "" {
 		return nil
 	}

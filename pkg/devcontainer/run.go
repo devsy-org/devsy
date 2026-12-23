@@ -323,8 +323,8 @@ func (r *runner) afterInitialize(
 	return r.validateOverlayUpAssets(ctx, substitutedConfig, options)
 }
 
-// runInitializePhase skips initializeCommand in recovery and platform modes.
-// Recovery skips it so a failing host hook cannot block the recovery container.
+// runInitializePhase skips initializeCommand in recovery mode, so a failing
+// host hook cannot block the recovery container.
 func (r *runner) runInitializePhase(
 	ctx context.Context,
 	reporter status.Reporter,
@@ -335,12 +335,6 @@ func (r *runner) runInitializePhase(
 	case options.Recovery:
 		status.Skip(reporter, status.PhaseInitializeCommand, "recovery mode")
 		recordInitializeSkipped(ctx, "recovery_excluded")
-		return nil
-	case options.Platform.Enabled:
-		// Platform workspaces execute initialization remotely; this host-side
-		// phase is intentionally not run and must not appear successful.
-		status.Skip(reporter, status.PhaseInitializeCommand, "platform mode")
-		recordInitializeSkipped(ctx, "platform_excluded")
 		return nil
 	default:
 		return status.Run(
@@ -427,19 +421,12 @@ func recordInitializeSkipped(ctx context.Context, reason string) {
 	})
 }
 
-// runInitializeCommand runs the host-side initializeCommand hook. The hook is
-// never executed in platform mode.
+// runInitializeCommand runs the host-side initializeCommand hook.
 func (r *runner) runInitializeCommand(
 	ctx context.Context,
 	conf *config.DevContainerConfig,
 	options UpOptions,
 ) error {
-	if options.Platform.Enabled {
-		if len(conf.InitializeCommand) > 0 {
-			log.Debug("Skipping initializeCommand on platform")
-		}
-		return nil
-	}
 	return runInitializeCommand(ctx, r.localWorkspaceFolder, conf, options.InitEnv)
 }
 

@@ -161,9 +161,6 @@ const (
 	ChownWorkspace         = "chown-workspace"
 	StreamMounts           = "stream-mounts"
 	InjectGitCredentials   = "inject-git-credentials" //nolint:gosec // G101: flag name, not a credential
-	AccessKey              = "access-key"
-	WorkspaceHost          = "workspace-host"
-	PlatformHost           = "platform-host"
 )
 
 // Dotfiles.

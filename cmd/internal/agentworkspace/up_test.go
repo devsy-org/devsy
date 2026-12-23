@@ -147,34 +147,6 @@ func TestPrepareWorkspaceKeepsInitializationErrorAndResetPrecedence(t *testing.T
 	)
 }
 
-func TestPrepareWorkspaceRewritesPlatformLocalContentFolder(t *testing.T) {
-	origin := t.TempDir()
-	expectedContentFolder := filepath.Join(origin, "content")
-	if err := os.MkdirAll(expectedContentFolder, 0o750); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
-	}
-	workspaceInfo := &provider.AgentWorkspaceInfo{
-		Workspace: &provider.Workspace{
-			Source: provider.WorkspaceSource{LocalFolder: t.TempDir()},
-		},
-		ContentFolder: filepath.Join(t.TempDir(), "original-content"),
-		Origin:        origin,
-	}
-	workspaceInfo.CLIOptions.Platform.Enabled = true
-	if err := prepareWorkspace(context.Background(), prepareWorkspaceParams{
-		workspaceInfo: workspaceInfo,
-		logger:        workspaceTestLogger{},
-	}); err != nil {
-		t.Fatalf("prepareWorkspace() error = %v", err)
-	}
-	if workspaceInfo.ContentFolder != expectedContentFolder {
-		t.Errorf(
-			"ContentFolder = %q, want platform content folder %q",
-			workspaceInfo.ContentFolder, expectedContentFolder,
-		)
-	}
-}
-
 func assertWorkspaceStatusEvents(
 	t *testing.T,
 	events []status.Event,

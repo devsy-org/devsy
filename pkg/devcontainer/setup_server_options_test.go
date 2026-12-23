@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/pkg/agent/tunnel"
 	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
@@ -258,19 +257,6 @@ func requestSetupGitCredentials(
 	return got, nil
 }
 
-func setupPlatformOptions() devsy.PlatformOptions {
-	return devsy.PlatformOptions{
-		Enabled: true,
-		UserCredentials: devsy.PlatformWorkspaceCredentials{
-			GitHttp: []devsy.PlatformGitHttpCredentials{{
-				Host:     setupTestGitHost,
-				User:     setupTestPlatformUser,
-				Password: setupTestPlatformPass,
-			}},
-		},
-	}
-}
-
 func TestSetupServerGitCredentialSources(t *testing.T) {
 	isolateHostCredentials(t)
 	for _, tc := range []struct {
@@ -285,22 +271,10 @@ func TestSetupServerGitCredentialSources(t *testing.T) {
 			wantUser: setupTestTokenUser,
 			wantPass: setupTestTokenValue,
 		},
-		{
-			name:     "platform credentials without a git token",
-			wantUser: setupTestPlatformUser,
-			wantPass: setupTestPlatformPass,
-		},
-		{
-			name:     "git token is not offered to another host",
-			token:    &provider.GitToken{Host: "example.com", Username: setupTestTokenUser, Token: setupTestTokenValue},
-			wantUser: setupTestPlatformUser,
-			wantPass: setupTestPlatformPass,
-		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newSetupRunner()
 			r.workspaceConfig.CLIOptions.GitToken = tc.token
-			r.workspaceConfig.CLIOptions.Platform = setupPlatformOptions()
 			h := startSetupServer(t, r, setupSecrets{}, nil)
 
 			got, err := requestSetupGitCredentials(t, h, setupTestGitHost)

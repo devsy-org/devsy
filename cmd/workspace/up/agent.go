@@ -23,13 +23,10 @@ func (cmd *UpCmd) devsyUp(
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
 ) (*config2.Result, error) {
-	if !cmd.Platform.Enabled {
-		err := client.Lock(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("lock workspace: %w", err)
-		}
-		defer client.Unlock()
+	if err := client.Lock(ctx); err != nil {
+		return nil, fmt.Errorf("lock workspace: %w", err)
 	}
+	defer client.Unlock()
 
 	result, err := cmd.dispatchClient(ctx, devsyConfig, client)
 	if err != nil {
@@ -63,11 +60,6 @@ func saveResultError(result *config2.Result, err error) error {
 func (cmd *UpCmd) validateInteractiveRoute(client client2.BaseWorkspaceClient) error {
 	if !cmd.InteractivePostStart {
 		return nil
-	}
-	if cmd.Platform.Enabled {
-		return fmt.Errorf(
-			"--interactive-post-start is unsupported with platform-managed workspaces",
-		)
 	}
 	switch client.(type) {
 	case client2.WorkspaceClient:
@@ -194,23 +186,6 @@ func (cmd *UpCmd) devsyUpMachine(
 
 	log.Debug("creating devcontainer")
 	defer log.Debug("done creating devcontainer")
-
-	if cmd.Platform.Enabled {
-		cliOptions := withoutSecretValues(cmd.CLIOptions)
-		return clientimplementation.BuildAgentClient(
-			ctx,
-			clientimplementation.BuildAgentClientOptions{
-				WorkspaceClient: client,
-				CLIOptions:      cliOptions,
-				AgentCommand:    "up",
-				TunnelOptions: []tunnelserver.Option{
-					tunnelserver.WithPlatformOptions(&cmd.Platform),
-					tunnelserver.WithSecrets(cmd.SecretsEnv, cmd.SecretsMount),
-					tunnelserver.WithStatusReporter(cmd.reporter()),
-				},
-			},
-		)
-	}
 
 	return cmd.devsyUpMachineSSH(ctx, devsyConfig, client)
 }

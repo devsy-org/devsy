@@ -47,18 +47,6 @@ func TestOptInEnvFlags_AppliesEnvValueToFlag(t *testing.T) {
 			persistent: true,
 		},
 		{flagName: "no-status", envName: "DEVSY_NO_STATUS", want: "true", persistent: true},
-		{
-			cmdPath:  "internal agent container setup",
-			flagName: "access-key",
-			envName:  "DEVSY_ACCESS_KEY",
-			want:     "secret",
-		},
-		{
-			cmdPath:  "internal agent container setup",
-			flagName: "platform-host",
-			envName:  "DEVSY_PLATFORM_HOST",
-			want:     "p.example.com",
-		},
 	}
 
 	for _, tc := range cases {

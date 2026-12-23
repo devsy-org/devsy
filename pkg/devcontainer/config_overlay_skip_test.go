@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/status"
@@ -21,19 +20,12 @@ const (
 	overlaySkipBuildError = "intentional image inspection failure"
 )
 
-func TestUpSkipsOverlayInitializeCommandInPlatformAndRecovery(t *testing.T) {
+func TestUpSkipsOverlayInitializeCommandInRecovery(t *testing.T) {
 	tests := []struct {
 		name       string
 		options    UpOptions
 		wantReason string
 	}{
-		{
-			name: "platform mode",
-			options: UpOptions{CLIOptions: provider.CLIOptions{
-				Platform: devsy.PlatformOptions{Enabled: true},
-			}},
-			wantReason: "platform mode",
-		},
 		{
 			name:       "recovery mode",
 			options:    UpOptions{CLIOptions: provider.CLIOptions{Recovery: true}},

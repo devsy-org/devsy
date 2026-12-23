@@ -8,7 +8,6 @@ import (
 	"github.com/devsy-org/devsy/cmd/completion"
 	"github.com/devsy-org/devsy/cmd/flags"
 	client2 "github.com/devsy-org/devsy/pkg/client"
-	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/ide/opener"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -71,11 +70,6 @@ func (cmd *StopCmd) runArgs(ctx context.Context, args []string) error {
 			if err != nil {
 				return err
 			}
-			if err := clientimplementation.DecodePlatformOptionsFromEnv(
-				&cmd.Platform,
-			); err != nil {
-				return fmt.Errorf("decode platform options: %w", err)
-			}
 			client, err = workspace2.Get(ctx, workspace2.GetOptions{
 				DevsyConfig: devsyConfig, Args: args, Owner: cmd.Owner,
 			})
@@ -123,12 +117,10 @@ func (cmd *StopCmd) run(
 		return err
 	}
 
-	if !cmd.Platform.Enabled {
-		if err := waitForLock(ctx, client); err != nil {
-			return err
-		}
-		defer client.Unlock()
+	if err := waitForLock(ctx, client); err != nil {
+		return err
 	}
+	defer client.Unlock()
 
 	// Quiesce again under the lock: a task may have become visible while
 	// the lock wait blocked, and a surviving up worker can restart the

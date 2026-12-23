@@ -20,7 +20,6 @@ import (
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	agentd "github.com/devsy-org/devsy/pkg/daemon/agent"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/devcontainer/crane"
 	"github.com/devsy-org/devsy/pkg/devcontainer/sshtunnel"
 	"github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/driver"
@@ -43,16 +42,13 @@ const (
 	goosWindows = "windows"
 )
 
-// resolvePullFromInsideContainer: explicit override > crane+git > "".
+// resolvePullFromInsideContainer: explicit override > "".
 func resolvePullFromInsideContainer(opts provider2.CLIOptions, gitRepo string) types.StrBool {
 	if opts.PullFromInsideContainerOverride != nil {
 		if *opts.PullFromInsideContainerOverride {
 			return types.StrBool(stringTrue)
 		}
 		return types.StrBool(stringFalse)
-	}
-	if crane.ShouldUse(&opts) && gitRepo != "" {
-		return types.StrBool(stringTrue)
 	}
 	return ""
 }
@@ -362,14 +358,6 @@ func (r *runner) buildResult(params *setupContainerParams) *config.Result {
 		result.MergedConfig.RemoteUser = r.workspaceConfig.CLIOptions.RemoteUser
 	}
 
-	if r.workspaceConfig.Agent.Local == stringTrue &&
-		r.workspaceConfig.CLIOptions.Platform.Enabled {
-		result.MergedConfig.Mounts = filterWorkspaceMounts(
-			result.MergedConfig.Mounts,
-			r.workspaceConfig.ContentFolder,
-		)
-	}
-
 	return result
 }
 
@@ -463,7 +451,6 @@ func (r *runner) buildSetupCommand(compressed, workspaceConfigCompressed string)
 func (r *runner) addSetupFlags(args *[]string) {
 	r.addChownFlag(args)
 	r.addDriverFlags(args)
-	r.addPlatformFlags(args)
 	r.addDotfilesFlags(args)
 	r.addPrebuildFlag(args)
 	r.addDebugFlag(args)
@@ -503,31 +490,6 @@ func (r *runner) addDriverFlags(args *[]string) {
 	}
 	if r.workspaceConfig.Agent.InjectGitCredentials != stringFalse {
 		*args = append(*args, names.Flag(names.InjectGitCredentials))
-	}
-}
-
-func (r *runner) addPlatformFlags(args *[]string) {
-	platform := r.workspaceConfig.CLIOptions.Platform
-	if platform.AccessKey != "" {
-		*args = append(
-			*args,
-			names.Flag(names.AccessKey),
-			shellescape.Quote(platform.AccessKey),
-		)
-	}
-	if platform.WorkspaceHost != "" {
-		*args = append(
-			*args,
-			names.Flag(names.WorkspaceHost),
-			shellescape.Quote(platform.WorkspaceHost),
-		)
-	}
-	if platform.PlatformHost != "" {
-		*args = append(
-			*args,
-			names.Flag(names.PlatformHost),
-			shellescape.Quote(platform.PlatformHost),
-		)
 	}
 }
 
@@ -627,7 +589,6 @@ func (r *runner) setupServerFunc(
 			AllowDockerCredentials: r.workspaceConfig.Agent.InjectDockerCredentials != stringFalse,
 			SetupInfo:              result,
 			Options: append([]tunnelserver.Option{
-				tunnelserver.WithPlatformOptions(&r.workspaceConfig.CLIOptions.Platform),
 				tunnelserver.WithSecrets(
 					secretOpts.env,
 					secretOpts.mount,
@@ -700,27 +661,6 @@ func getRelativeDevContainerJson(origin, localWorkspaceFolder string) string {
 		filepath.ToSlash(localWorkspaceFolder),
 	)
 	return strings.TrimPrefix(relativePath, "/")
-}
-
-func filterWorkspaceMounts(
-	mounts []*config.Mount,
-	baseFolder string,
-) []*config.Mount {
-	retMounts := []*config.Mount{}
-	for _, mount := range mounts {
-		rel, err := filepath.Rel(baseFolder, mount.Source)
-		if err != nil || strings.Contains(rel, "..") {
-			log.Debugf(
-				"dropping workspace mount %s because it possibly accesses data outside of its content directory",
-				mount.Source,
-			)
-			continue
-		}
-
-		retMounts = append(retMounts, mount)
-	}
-
-	return retMounts
 }
 
 // setupRunRef describes the run this setup records into, or nil when the CLI

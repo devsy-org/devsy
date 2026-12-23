@@ -505,32 +505,13 @@ func (r *runner) buildImage(
 }
 
 // executeBuild dispatches the actual image build to the appropriate backend:
-// remote BuildKit (platform mode), the dockerless fallback (non-docker driver),
-// or the docker driver.
+// the dockerless fallback (non-docker driver) or the docker driver.
 func (r *runner) executeBuild(
 	ctx context.Context,
 	params *buildImageParams,
 	prebuildHash, targetArch string,
 ) (*config.BuildInfo, error) {
 	options := params.options
-
-	if options.CLIOptions.Platform.Enabled {
-		buildInfo, err := buildkit.BuildRemote(ctx, buildkit.BuildRemoteOptions{
-			PrebuildHash:         prebuildHash,
-			ParsedConfig:         params.parsedConfig,
-			ExtendedBuildInfo:    params.extendedBuildInfo,
-			DockerfilePath:       params.dockerfilePath,
-			DockerfileContent:    params.dockerfileContent,
-			LocalWorkspaceFolder: r.localWorkspaceFolder,
-			Options:              options,
-			TargetArch:           targetArch,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("(remote): %w", err)
-		}
-
-		return buildInfo, nil
-	}
 
 	// Without an image backend, builds use the existing dockerless fallback.
 	if options.ForceDockerless || r.imageBackend == nil {

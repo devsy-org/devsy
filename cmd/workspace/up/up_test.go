@@ -413,14 +413,6 @@ func TestUpCmd_ValidateFromSnapshotNoOpWhenUnset(t *testing.T) {
 	require.NoError(t, cmd.validateFromSnapshot(context.Background(), []string{"some-workspace"}))
 }
 
-func TestUpCmd_ValidateFromSnapshotRejectsPlatformMode(t *testing.T) {
-	cmd := &UpCmd{FromSnapshot: testSnapshotRef}
-	cmd.Platform.Enabled = true
-	err := cmd.validateFromSnapshot(context.Background(), nil)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "platform mode")
-}
-
 func TestUpCmd_ValidateFromSnapshotFailsOnMalformedRef(t *testing.T) {
 	cmd := &UpCmd{FromSnapshot: "not a valid ref!!"}
 	err := cmd.validateFromSnapshot(context.Background(), nil)
@@ -482,22 +474,15 @@ func TestUpCmd_PrepareWorkspaceSSHAuthSock(t *testing.T) {
 	tests := []struct {
 		name         string
 		ide          string
-		platformMode bool
 		wantAuthSock bool
 	}{
 		{name: "browser IDE", ide: string(config.IDEOpenVSCode), wantAuthSock: true},
-		{
-			name:         "browser IDE in platform mode",
-			ide:          string(config.IDEOpenVSCode),
-			platformMode: true,
-		},
 		{name: "IDE without auth socket reuse", ide: "none"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cmd := &UpCmd{}
-			cmd.Platform.Enabled = tt.platformMode
 			cmd.prepareWorkspace(prepareWorkspaceClient{
 				workspaceConfig: &provider2.Workspace{
 					IDE: provider2.WorkspaceIDEConfig{Name: tt.ide},

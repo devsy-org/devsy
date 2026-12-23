@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"al.essio.dev/pkg/shellescape"
-	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
 	"github.com/devsy-org/devsy/pkg/config"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -47,7 +46,6 @@ type RunServicesOptions struct {
 	User                           string
 	ForwardPorts                   bool
 	ExtraPorts                     []string
-	PlatformOptions                *devsy.PlatformOptions
 	Workspace                      *provider.Workspace
 	ConfigureDockerCredentials     bool
 	ConfigureGitCredentials        bool
@@ -114,7 +112,6 @@ func runTunnelServer(ctx context.Context, cancel context.CancelFunc, p tunnelSer
 		Forwarder:              p.forwarder,
 		Workspace:              p.opts.Workspace,
 		Options: []tunnelserver.Option{
-			tunnelserver.WithPlatformOptions(p.opts.PlatformOptions),
 			tunnelserver.WithAllowGitHubCredentials(p.opts.ConfigureGitHubCredentials),
 			tunnelserver.WithGitSSHSigningKey(p.gitSSHSigningKey),
 		},

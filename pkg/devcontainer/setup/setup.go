@@ -2,7 +2,6 @@ package setup
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,18 +9,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 
-	"github.com/devsy-org/api/pkg/devsy"
 	"github.com/devsy-org/devsy/pkg/agent/tunnel"
 	"github.com/devsy-org/devsy/pkg/command"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	copy2 "github.com/devsy-org/devsy/pkg/copy"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/envfile"
-	"github.com/devsy-org/devsy/pkg/gitcredentials"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/secrets"
 	"github.com/devsy-org/devsy/pkg/sharedfile"
@@ -45,7 +41,6 @@ type ContainerSetupConfig struct {
 	SecretsMount           []string
 	ChownProjects          bool
 	Prebuild               bool
-	PlatformOptions        *devsy.PlatformOptions
 	TunnelClient           tunnel.TunnelClient
 	Terminal               tunnel.TerminalSession
 	Dotfiles               DotfilesConfig
@@ -118,7 +113,6 @@ func prepareContainerBeforeHooks(ctx context.Context, cfg *ContainerSetupConfig)
 	if err := writeSecrets(cfg); err != nil {
 		return err
 	}
-	setupOptionalFeatures(ctx, cfg)
 	return nil
 }
 
@@ -500,18 +494,6 @@ func setupEnvironment(cfg *ContainerSetupConfig) error {
 	return nil
 }
 
-func setupOptionalFeatures(ctx context.Context, cfg *ContainerSetupConfig) {
-	if cfg.PlatformOptions != nil {
-		if err := setupPlatformGitCredentials(
-			ctx,
-			config.GetRemoteUser(cfg.SetupInfo),
-			cfg.PlatformOptions,
-		); err != nil {
-			log.Errorf("setup platform git credentials: %v", err)
-		}
-	}
-}
-
 func linkRootHome(setupInfo *config.Result) error {
 	user := config.GetRemoteUser(setupInfo)
 	if user != "root" {
@@ -886,179 +868,4 @@ func WorkspaceLogsRoot() string {
 	}
 
 	return filepath.Join(dir, workspacelogs.SpoolDirName)
-}
-
-func setupPlatformGitCredentials(
-	ctx context.Context,
-	userName string,
-	platformOptions *devsy.PlatformOptions,
-) error {
-	// platform is not enabled, skip
-	if !platformOptions.Enabled {
-		return nil
-	}
-
-	// setup platform git user
-	if err := setupPlatformGitUser(ctx, userName, platformOptions); err != nil {
-		return err
-	}
-
-	// setup platform git http credentials
-	err := setupPlatformGitHTTPCredentials(ctx, userName, platformOptions)
-	if err != nil {
-		log.Errorf("Error setting up platform git http credentials: %v", err)
-	}
-
-	// setup platform git ssh keys
-	err = setupPlatformGitSSHKeys(userName, platformOptions)
-	if err != nil {
-		log.Errorf("Error setting up platform git ssh keys: %v", err)
-	}
-
-	return nil
-}
-
-func setupPlatformGitUser(
-	ctx context.Context,
-	userName string,
-	platformOptions *devsy.PlatformOptions,
-) error {
-	if platformOptions.UserCredentials.GitUser == "" ||
-		platformOptions.UserCredentials.GitEmail == "" {
-		return nil
-	}
-
-	gitUser, err := gitcredentials.GetUser(ctx, userName, "")
-	if err == nil && gitUser.Name == "" && gitUser.Email == "" {
-		log.Debug("Setup workspace git user and email")
-		err := gitcredentials.SetUser(ctx, userName, &gitcredentials.GitUser{
-			Name:  platformOptions.UserCredentials.GitUser,
-			Email: platformOptions.UserCredentials.GitEmail,
-		})
-		if err != nil {
-			return fmt.Errorf("set git user: %w", err)
-		}
-	}
-
-	return nil
-}
-
-func setupPlatformGitHTTPCredentials(
-	ctx context.Context,
-	userName string,
-	platformOptions *devsy.PlatformOptions,
-) error {
-	if !platformOptions.Enabled || len(platformOptions.UserCredentials.GitHttp) == 0 {
-		return nil
-	}
-
-	log.Debug("Setup platform user git http credentials")
-	binaryPath, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	err = gitcredentials.ConfigureHelper(ctx, binaryPath, userName, -1)
-	if err != nil {
-		return fmt.Errorf("configure git helper: %w", err)
-	}
-
-	return nil
-}
-
-func setupPlatformGitSSHKeys(
-	userName string,
-	platformOptions *devsy.PlatformOptions,
-) error {
-	if !platformOptions.Enabled || len(platformOptions.UserCredentials.GitSsh) == 0 {
-		return nil
-	}
-
-	log.Debug("Setup platform user git ssh keys")
-	homeFolder, err := command.GetHome(userName)
-	if err != nil {
-		return err
-	}
-
-	// write ssh keys to ~/.ssh/id_rsa
-	sshFolder := filepath.Join(homeFolder, ".ssh")
-	err = os.MkdirAll(sshFolder, 0o700)
-	if err != nil && !errors.Is(err, os.ErrExist) {
-		return err
-	}
-	_ = copy2.Chown(sshFolder, userName)
-
-	// delete previous keys
-	if err := removeStalePlatformSSHKeys(
-		sshFolder,
-		len(platformOptions.UserCredentials.GitSsh),
-	); err != nil {
-		return err
-	}
-
-	// write new keys
-	writePlatformSSHKeys(sshFolder, userName, platformOptions.UserCredentials.GitSsh)
-
-	return nil
-}
-
-func removeStalePlatformSSHKeys(sshFolder string, keyCount int) error {
-	files, err := os.ReadDir(sshFolder)
-	if err != nil {
-		return err
-	}
-	for _, file := range files {
-		if !strings.HasPrefix(file.Name(), "platform_git_ssh_") {
-			continue
-		}
-
-		fileName := strings.TrimPrefix(file.Name(), "platform_git_ssh_")
-		index, err := strconv.Atoi(fileName)
-		if err != nil {
-			continue
-		}
-		if index < keyCount {
-			continue
-		}
-
-		err = os.Remove(filepath.Join(sshFolder, file.Name()))
-		if err != nil {
-			log.Warnf("Error removing previous platform git ssh key: %v", err)
-		}
-	}
-	return nil
-}
-
-func writePlatformSSHKeys(
-	sshFolder, userName string,
-	keys []devsy.PlatformGitSshCredentials,
-) {
-	for i, key := range keys {
-		fileName := filepath.Join(sshFolder, fmt.Sprintf("platform_git_ssh_%d", i))
-		if err := writePlatformSSHKey(fileName, key.Key, userName); err != nil {
-			log.Warnf("Error writing platform git ssh key: %v", err)
-			// remove any stale key file so we don't leave old credentials behind
-			if removeErr := os.Remove(
-				fileName,
-			); removeErr != nil &&
-				!errors.Is(removeErr, os.ErrNotExist) {
-				log.Warnf("Error removing stale platform git ssh key: %v", removeErr)
-			}
-		}
-	}
-}
-
-func writePlatformSSHKey(fileName, encodedKey, userName string) error {
-	decoded, err := base64.StdEncoding.DecodeString(encodedKey)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(fileName, decoded, 0o600); err != nil {
-		return err
-	}
-
-	// do not exit on error, we can have non-fatal errors
-	if err := copy2.Chown(fileName, userName); err != nil {
-		log.Warnf("Error chowning platform git ssh keys: %v", err)
-	}
-	return nil
 }

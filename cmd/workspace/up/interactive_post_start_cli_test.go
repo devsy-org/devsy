@@ -74,12 +74,7 @@ func (s *InteractivePostStartCLISuite) TestDefaultInvocationHasNoLifecycleTermin
 func (s *InteractivePostStartCLISuite) TestDispatchRejectsInteractiveUnsupportedRoutes() {
 	t := s.T()
 	cmd := &UpCmd{InteractivePostStart: true}
-	cmd.Platform.Enabled = true
-	_, err := cmd.dispatchClient(context.Background(), &config.Config{}, nil)
-	require.ErrorContains(t, err, "platform-managed")
-
-	cmd.Platform.Enabled = false
-	_, err = cmd.dispatchClient(context.Background(), &config.Config{}, interactiveProxyClient{})
+	_, err := cmd.dispatchClient(context.Background(), &config.Config{}, interactiveProxyClient{})
 	require.ErrorContains(t, err, "unsupported")
 }
 

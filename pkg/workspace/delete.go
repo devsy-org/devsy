@@ -227,7 +227,7 @@ func checkBeforeDelete(
 	client client2.BaseWorkspaceClient,
 	opts DeleteOptions,
 ) (func(), client2.Status, error) {
-	unlock, err := lockIfNeeded(ctx, client, opts)
+	unlock, err := lockWorkspace(ctx, client)
 	if err != nil {
 		return nil, "", err
 	}
@@ -264,18 +264,10 @@ func checkBeforeDelete(
 	return unlock, status, nil
 }
 
-// lockIfNeeded acquires the workspace lock when not running on a platform and
-// returns a function that releases it. When the platform is enabled the
-// returned function is a no-op.
-func lockIfNeeded(
+func lockWorkspace(
 	ctx context.Context,
 	client client2.BaseWorkspaceClient,
-	opts DeleteOptions,
 ) (func(), error) {
-	if opts.ClientDelete.Platform.Enabled {
-		return func() {}, nil
-	}
-
 	if err := progress.RunStep(
 		ctx,
 		progress.PhaseDeletingWorkspace,

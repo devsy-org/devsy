@@ -17,7 +17,7 @@ func (cmd *UpCmd) preflightWSLgContext(cfg *config.Config) error {
 	if !cfg.ContextOptionBool(config.ContextOptionWSLgEnabled) {
 		return nil
 	}
-	if runtime.GOOS != wslgGoosWindows || cmd.Platform.Enabled {
+	if runtime.GOOS != wslgGoosWindows {
 		return wslg.ErrUnsupported
 	}
 	return wslg.ValidateTarget(

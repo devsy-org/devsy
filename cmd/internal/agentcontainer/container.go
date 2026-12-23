@@ -29,7 +29,6 @@ func NewContainerCmd(flags *flags.GlobalFlags) *cobra.Command {
 	}
 	containerCmd.AddCommand(NewCredentialsServerCmd(flags))
 	containerCmd.AddCommand(NewCredentialsStatusCmd())
-	containerCmd.AddCommand(NewSSHServerCmd(flags))
 	containerCmd.AddCommand(NewSFTPServerCmd())
 	return containerCmd
 }
