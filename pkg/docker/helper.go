@@ -825,12 +825,12 @@ func (r *DockerHelper) tailContainerLogs(
 	containerID string,
 	lines int,
 ) string {
-	out, err := r.buildCmd(ctx, "logs", containerID, "--tail", fmt.Sprintf("%d", lines)).
-		CombinedOutput()
+	cmd := r.buildCmd(ctx, "logs", containerID, "--tail", fmt.Sprintf("%d", lines))
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return ""
 	}
-	redactor := redact.New(redact.Options{Environment: os.Environ()})
+	redactor := redact.New(redact.Options{Environment: cmd.Environ()})
 	return diagnosticredact.Lines(redactor, strings.TrimSpace(string(out)))
 }
 
