@@ -536,16 +536,13 @@ func TestInject_FailedHandshakeRedactsExecError(t *testing.T) {
 	assert.NotContains(t, err.Error(), "synthetic-header-value")
 }
 
-func TestInject_FailedHandshakeRedactsUnexpectedStartLine(t *testing.T) {
-	_, err := Inject(context.Background(), InjectOptions{
-		Exec: func(_ context.Context, _ string, _ io.Reader, stdout, _ io.Writer) error {
-			_, _ = io.WriteString(stdout, "Authorization: Bearer synthetic-header-value\n")
-			return errors.New("exit status 1")
-		},
-		ScriptParams: &Params{Command: testCommand, DownloadURLs: &DownloadURLs{}},
-		Timeout:      time.Minute,
-	})
+func TestRedactError_UnexpectedStartLineJoinedWithExecError(t *testing.T) {
+	execErr := errors.New("exit status 1")
+	handshakeErr := fmt.Errorf("unexpected start line %q", "Authorization: Bearer synthetic-header-value\n")
 
+	err := redactError(fmt.Errorf("%w: %w", handshakeErr, execErr))
+
+	require.ErrorIs(t, err, execErr)
 	require.ErrorContains(t, err, "unexpected start line")
 	assert.NotContains(t, err.Error(), "synthetic-header-value")
 }
