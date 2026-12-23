@@ -1,20 +1,29 @@
 {
   "schemaVersion": 1,
   "providers": [
-    {"name": "aws", "source": "devsy-org/devsy-provider-aws"},
-    {"name": "azure", "source": "devsy-org/devsy-provider-azure"},
-    {"name": "civo", "source": "devsy-org/devsy-provider-civo"},
-    {"name": "digitalocean", "source": "devsy-org/devsy-provider-digitalocean"},
-    {"name": "docker-sandbox", "source": "devsy-org/devsy-provider-docker-sandbox"},
-    {"name": "dockerless", "source": "devsy-org/devsy-provider-dockerless"},
-    {"name": "ecs", "source": "devsy-org/devsy-provider-ecs"},
-    {"name": "gcloud", "source": "devsy-org/devsy-provider-gcloud"},
-    {"name": "harvester", "source": "devsy-org/devsy-provider-harvester"},
-    {"name": "kubernetes", "source": "devsy-org/devsy-provider-kubernetes"},
-    {"name": "lima", "source": "devsy-org/devsy-provider-lima"},
-    {"name": "microsandbox", "source": "devsy-org/devsy-provider-microsandbox"},
-    {"name": "orbstack", "source": "devsy-org/devsy-provider-orbstack"},
-    {"name": "ssh", "source": "devsy-org/devsy-provider-ssh"},
-    {"name": "terraform", "source": "devsy-org/devsy-provider-terraform"}
+    { "name": "aws", "source": "devsy-org/devsy-provider-aws" },
+    { "name": "azure", "source": "devsy-org/devsy-provider-azure" },
+    { "name": "civo", "source": "devsy-org/devsy-provider-civo" },
+    {
+      "name": "digitalocean",
+      "source": "devsy-org/devsy-provider-digitalocean"
+    },
+    {
+      "name": "docker-sandbox",
+      "source": "devsy-org/devsy-provider-docker-sandbox"
+    },
+    { "name": "dockerless", "source": "devsy-org/devsy-provider-dockerless" },
+    { "name": "ecs", "source": "devsy-org/devsy-provider-ecs" },
+    { "name": "gcloud", "source": "devsy-org/devsy-provider-gcloud" },
+    { "name": "harvester", "source": "devsy-org/devsy-provider-harvester" },
+    { "name": "kubernetes", "source": "devsy-org/devsy-provider-kubernetes" },
+    { "name": "lima", "source": "devsy-org/devsy-provider-lima" },
+    {
+      "name": "microsandbox",
+      "source": "devsy-org/devsy-provider-microsandbox"
+    },
+    { "name": "orbstack", "source": "devsy-org/devsy-provider-orbstack" },
+    { "name": "ssh", "source": "devsy-org/devsy-provider-ssh" },
+    { "name": "terraform", "source": "devsy-org/devsy-provider-terraform" }
   ]
 }
