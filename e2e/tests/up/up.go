@@ -73,6 +73,13 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-workspaces"), fun
 		framework.ExpectNoError(err)
 		framework.ExpectEqual(out, value, "should still be set")
 
+		err = f.DevsyUpRecreate(ctx, name)
+		framework.ExpectNoError(err)
+
+		out, err = f.DevsySSH(ctx, name, "echo -n $TEST_VAR")
+		framework.ExpectNoError(err)
+		framework.ExpectEqual(out, value, "should survive a recreate")
+
 		// delete env var
 		err = f.DevsyUp(ctx, name, "--workspace-env", "TEST_VAR=")
 		framework.ExpectNoError(err)
