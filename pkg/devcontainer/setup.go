@@ -390,6 +390,7 @@ func (r *runner) compressWorkspaceConfig(
 	cliOptions.BuildSecretNames = nil
 	cliOptions.GitTokenSecret = ""
 	cliOptions.GitTokenUsername = ""
+	cliOptions.InitEnv = nil
 
 	workspaceConfig := &provider2.ContainerWorkspaceInfo{
 		IDE:              r.workspaceConfig.Workspace.IDE,
@@ -402,6 +403,8 @@ func (r *runner) compressWorkspaceConfig(
 		SetupRun:         r.setupRunRef(cliOptions),
 	}
 	workspaceConfig.Agent.Kubernetes.ImageConfigFile = ""
+	workspaceConfig.Agent.Docker.Env = nil
+	workspaceConfig.Agent.Apple.Env = nil
 	lifecycle, err := r.lifecycleOptions(mergedConfig, dockerless, imageEntrypoint)
 	if err != nil {
 		return "", err
