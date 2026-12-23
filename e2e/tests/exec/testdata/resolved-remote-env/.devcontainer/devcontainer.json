@@ -1,0 +1,7 @@
+{
+  "name": "resolved-remote-env",
+  "image": "ghcr.io/devsy-org/test-images/base:ubuntu",
+  "remoteEnv": {
+    "PATH": "${containerEnv:PATH}:/opt/devsy-test"
+  }
+}

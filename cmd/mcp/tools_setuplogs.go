@@ -56,7 +56,8 @@ func registerSetupLogsTool(s *sdkmcp.Server, g *flags.GlobalFlags) {
 		Description: "Get the result and output of each build and lifecycle step from the " +
 			"latest create or start of a workspace. postCreateCommand and later hooks " +
 			"can still be running, or have failed, after create returns success: poll " +
-			"until 'done' is true and check 'failed'. 'hook' selects one step such as " +
+			"until 'done' is true and check 'failed'. If 'incomplete' is true, a result " +
+			"without failures is not proof of success. 'hook' selects one step such as " +
 			"postCreateCommand; 'max_bytes' is the newest output kept per step, " +
 			"default 4096.",
 	}, safeHandler(func(

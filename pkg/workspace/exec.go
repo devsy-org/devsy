@@ -146,8 +146,8 @@ func BuildExecEnv(
 	env := make(map[string]string, len(probedEnv))
 	maps.Copy(env, probedEnv)
 
-	if result != nil {
-		applyRemoteEnv(env, mergedRemoteEnv(result))
+	if result != nil && result.MergedConfig != nil {
+		applyRemoteEnv(env, result.MergedConfig.RemoteEnv)
 	}
 
 	for _, e := range cliEnv {
@@ -157,17 +157,6 @@ func BuildExecEnv(
 	}
 
 	return env
-}
-
-func mergedRemoteEnv(result *devcconfig.Result) map[string]*string {
-	merged := map[string]*string{}
-	if result.MergedConfig != nil {
-		maps.Copy(merged, result.MergedConfig.RemoteEnv)
-	}
-	if result.DevContainerConfigWithPath != nil && result.DevContainerConfigWithPath.Config != nil {
-		maps.Copy(merged, result.DevContainerConfigWithPath.Config.RemoteEnv)
-	}
-	return merged
 }
 
 func applyRemoteEnv(env map[string]string, remoteEnv map[string]*string) {

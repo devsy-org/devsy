@@ -14,6 +14,7 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/config"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/stretchr/testify/assert"
 )
 
 func TestExpandWithOptions(t *testing.T) {
@@ -316,4 +317,21 @@ func TestExecOneShot_UnlocksAfterSuccessfulLock(t *testing.T) {
 	if lockClient.unlockCalls != 1 {
 		t.Fatalf("expected 1 unlock call, got %d", lockClient.unlockCalls)
 	}
+}
+
+func TestBuildExecEnvUsesResolvedRemoteEnv(t *testing.T) {
+	const pathKey = "PATH"
+	resolved, literal := "/usr/bin:/opt/bin", "${containerEnv:PATH}:/opt/bin"
+	result := &devcconfig.Result{
+		MergedConfig: &devcconfig.MergedDevContainerConfig{},
+		DevContainerConfigWithPath: &devcconfig.DevContainerConfigWithPath{
+			Config: &devcconfig.DevContainerConfig{},
+		},
+	}
+	result.MergedConfig.RemoteEnv = map[string]*string{pathKey: &resolved, "DROP": nil}
+	result.DevContainerConfigWithPath.Config.RemoteEnv = map[string]*string{pathKey: &literal}
+
+	env := BuildExecEnv(result, nil, map[string]string{"DROP": "x"})
+
+	assert.Equal(t, map[string]string{pathKey: resolved}, env)
 }

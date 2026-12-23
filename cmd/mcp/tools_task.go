@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +27,7 @@ const (
 	taskLogDefaultCap   = 16 * 1024
 	taskLogMaxCap       = 256 * 1024
 	taskLogLineLookback = 8 * 1024
+	statusEventPrefix   = `{"kind":"status",`
 )
 
 type taskIDInput struct {
@@ -203,13 +206,35 @@ func tailFile(path string, limit int64) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
+	data, err = withoutCutStatusEvent(f, offset, data)
+	if err != nil {
+		return "", false, err
+	}
 	return strings.ToValidUTF8(string(data), ""), offset > 0, nil
+}
+
+func withoutCutStatusEvent(f io.ReaderAt, offset int64, data []byte) ([]byte, error) {
+	before := min(offset, taskLogLineLookback)
+	head, err := io.ReadAll(io.NewSectionReader(f, offset-before, before))
+	if err != nil {
+		return nil, err
+	}
+	newline := bytes.LastIndexByte(head, '\n')
+	if newline < 0 && before < offset {
+		return data, nil
+	}
+	cut, rest, _ := bytes.Cut(data, []byte("\n"))
+	line := slices.Concat(head[newline+1:], cut)
+	if !bytes.HasPrefix(line, []byte(statusEventPrefix)) {
+		return data, nil
+	}
+	return rest, nil
 }
 
 func withoutStatusEvents(logs string) string {
 	var kept strings.Builder
 	for line := range strings.Lines(logs) {
-		if !strings.HasPrefix(line, `{"kind":"status",`) {
+		if !strings.HasPrefix(line, statusEventPrefix) {
 			kept.WriteString(line)
 		}
 	}

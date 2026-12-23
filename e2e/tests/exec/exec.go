@@ -69,6 +69,23 @@ var _ = ginkgo.Describe("devsy exec test suite", ginkgo.Label("exec"), ginkgo.Or
 			gomega.Expect(strings.TrimSpace(stdout)).To(gomega.Equal("test_value"))
 		}, ginkgo.SpecTimeout(framework.TimeoutShort()))
 
+	ginkgo.It("should resolve variables in the configured remoteEnv",
+		func(ctx context.Context) {
+			tempDir, f, err := framework.SetupDockerWorkspaceAndUp(
+				ctx, "tests/exec/testdata/resolved-remote-env", initialDir,
+			)
+			framework.ExpectNoError(err)
+
+			stdout, _, err := f.ExecCommandCapture(ctx, []string{
+				cmdWorkspace, execCommand,
+				workspaceFolderFlag, tempDir,
+				"--", "sh", "-c", "echo -n $PATH",
+			})
+			framework.ExpectNoError(err)
+			gomega.Expect(stdout).To(gomega.HaveSuffix(":/opt/devsy-test"))
+			gomega.Expect(stdout).NotTo(gomega.ContainSubstring("containerEnv"))
+		}, ginkgo.SpecTimeout(framework.TimeoutShort()))
+
 	ginkgo.It("should run commands in the workspace directory",
 		func(ctx context.Context) {
 			tempDir, f, err := framework.SetupDockerWorkspaceAndUp(
