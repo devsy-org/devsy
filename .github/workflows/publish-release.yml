@@ -68,4 +68,5 @@ jobs:
           printf '%s\n' "$NOTES" >"$RUNNER_TEMP/notes.md"
           gh release create "$TAG" --repo "$REPO" --target "$COMMIT" --title "$TAG" \
             --notes-file "$RUNNER_TEMP/notes.md" --prerelease --latest=false
-          gh workflow run release.yml --repo "$REPO" --ref "$TAG" -f tag="$TAG"
+          gh workflow run release.yml --repo "$REPO" --ref "$TAG" -f tag="$TAG" ||
+            fail "$TAG was created but its build did not start. Run: gh workflow run release.yml --ref $TAG -f tag=$TAG"

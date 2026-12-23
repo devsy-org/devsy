@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/devsy-org/devsy/internal/pathutil"
@@ -24,6 +25,11 @@ type ProjectConfig struct {
 	Secrets       []string       `json:"secrets,omitempty"       yaml:"secrets,omitempty"`
 }
 
+var (
+	errInvalidJSON    = errors.New("invalid JSON")
+	jsonErrorPosition = regexp.MustCompile(`line \d+, column \d+`)
+)
+
 type devContainerCustomizationsWrapper struct {
 	Customizations map[string]json.RawMessage `json:"customizations"`
 }
@@ -35,7 +41,7 @@ func ParseProjectConfig(data []byte) (*ProjectConfig, error) {
 	cfg := &ProjectConfig{}
 	if err := yaml.Unmarshal(data, cfg); err != nil {
 		if jsonErr := jsonSyntaxError(data); jsonErr != nil {
-			return nil, fmt.Errorf("invalid JSON: %w", jsonErr)
+			return nil, jsonErr
 		}
 		return nil, fmt.Errorf("parse project secret configuration: %w", err)
 	}
@@ -60,12 +66,22 @@ func parseDevContainerCustomizations(data []byte) (*ProjectConfig, bool, error) 
 	return cfg, true, err
 }
 
+func redactedJSONError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if position := jsonErrorPosition.FindString(err.Error()); position != "" {
+		return fmt.Errorf("%w at %s", errInvalidJSON, position)
+	}
+	return errInvalidJSON
+}
+
 func jsonSyntaxError(data []byte) error {
 	trimmed := bytes.TrimSpace(data)
 	for _, prefix := range []string{"{", "//", "/*"} {
 		if bytes.HasPrefix(trimmed, []byte(prefix)) {
-			_, err := hujson.Parse(bytes.Clone(trimmed))
-			return err
+			_, err := hujson.Parse(bytes.Clone(data))
+			return redactedJSONError(err)
 		}
 	}
 	return nil
