@@ -296,8 +296,18 @@ func handleDeleteLoadError(
 		)
 	}
 
-	workspaceID := Exists(ctx, opts.DevsyConfig, LookupOptions{Args: opts.Args, Owner: opts.Owner})
-	if workspaceID == "" {
+	lookup := LookupOptions{Args: opts.Args, Owner: opts.Owner}
+	found, err := findWorkspace(ctx, opts.DevsyConfig, lookup)
+	if err != nil {
+		return "", err
+	}
+
+	if found == nil {
+		id := ensureWorkspaceID(lookup.Args, lookup.ID)
+		if providerpkg.WorkspaceExists(opts.DevsyConfig.DefaultContext, id) {
+			return "", fmt.Errorf("workspace %s exists but could not be loaded", id)
+		}
+
 		if opts.IgnoreNotFound {
 			return "", nil
 		}
@@ -315,7 +325,7 @@ func handleDeleteLoadError(
 		return "", loadErr
 	}
 
-	return forceDeleteFolder(ctx, opts, workspaceID)
+	return forceDeleteFolder(ctx, opts, found.ID)
 }
 
 // deleteWorkspaceFolder is a seam so a test can fail the cleanup after the

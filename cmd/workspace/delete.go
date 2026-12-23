@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
+	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
@@ -261,15 +263,22 @@ func (cmd *DeleteCmd) deleteMultiple(
 		log.Debugf("deleted workspace %s", name)
 	}
 
-	if len(errs) > 0 {
-		return fmt.Errorf(
-			"%d workspace(s) failed to delete: %v",
-			len(errs),
-			errs,
-		)
+	return combineDeleteErrors(errs)
+}
+
+func combineDeleteErrors(errs []error) error {
+	if len(errs) == 0 {
+		return nil
 	}
 
-	return nil
+	message := fmt.Sprintf("%d workspace(s) failed to delete: %v", len(errs), errs)
+	for _, err := range errs {
+		if clierr.Classify(err).Code != clierr.CodeWorkspaceNotFound {
+			return errors.New(message)
+		}
+	}
+
+	return clierr.NewWorkspaceNotFound(message)
 }
 
 // deleteTarget deletes one workspace. When the target carries a pre-resolved

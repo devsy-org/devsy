@@ -2,11 +2,13 @@ package workspace
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/platform"
@@ -216,4 +218,21 @@ func TestResolveDeleteTargets_FallsBackToRawArgument(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, missingArg, target.ID)
 	assert.Nil(t, target.Client)
+}
+
+func TestCombineDeleteErrors(t *testing.T) {
+	missing := fmt.Errorf("delete a: %w", clierr.NewWorkspaceNotFound("workspace a not found"))
+	other := errors.New("provider failed")
+
+	require.NoError(t, combineDeleteErrors(nil))
+	assert.Equal(
+		t,
+		clierr.CodeWorkspaceNotFound,
+		clierr.Classify(combineDeleteErrors([]error{missing, missing})).Code,
+	)
+	assert.Equal(
+		t,
+		clierr.CodeUnknown,
+		clierr.Classify(combineDeleteErrors([]error{missing, other})).Code,
+	)
 }
