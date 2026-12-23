@@ -112,7 +112,7 @@ func decodeObject(value string) map[string]json.RawMessage {
 
 func Lines(r *redact.Redactor, text string) string {
 	var records []string
-	for line := range strings.SplitSeq(r.Redact(text), "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		folded := strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")
 		if folded && len(records) > 0 {
 			records[len(records)-1] += "\n" + line
@@ -123,5 +123,5 @@ func Lines(r *redact.Redactor, text string) string {
 	for i, record := range records {
 		records[i] = Record(r, record)
 	}
-	return strings.Join(records, "\n")
+	return r.Redact(strings.Join(records, "\n"))
 }

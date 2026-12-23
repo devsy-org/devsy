@@ -168,3 +168,13 @@ func TestLinesKeepsCrossLineMasking(t *testing.T) {
 	}
 	assert.Equal(t, 3, strings.Count(got, "public"))
 }
+
+func TestLinesMasksFoldedHeaderWhoseLabelIsRegistered(t *testing.T) {
+	r := redact.New(redact.Options{Environment: []string{"API_TOKEN=Authorization"}})
+
+	got := Lines(r, "Authorization: Bearer synthetic-initial\n synthetic-continuation\npublic")
+
+	assert.NotContains(t, got, "synthetic-initial")
+	assert.NotContains(t, got, "synthetic-continuation")
+	assert.Contains(t, got, "public")
+}
