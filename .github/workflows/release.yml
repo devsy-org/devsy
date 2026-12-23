@@ -19,7 +19,7 @@ jobs:
           - runner: macos-latest
           - runner: windows-latest
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ matrix.runner == 'windows-latest' && 40 || 20 }}
+    timeout-minutes: ${{ matrix.runner == 'ubuntu-latest' && 20 || 40 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/host-features
@@ -48,6 +48,60 @@ jobs:
         env:
           DEVSY_CLI_VERSION: ${{ inputs.tag || github.ref_name }}
           DEVSY_POSTHOG_API_KEY: ${{ secrets.DEVSY_POSTHOG_API_KEY }}
+
+      - name: sign and notarize macOS CLI binaries
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.DEVSY_APPLE_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.DEVSY_APPLE_CSC_PASSWORD }}
+          APPLE_ID: ${{ secrets.DEVSY_APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.DEVSY_APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.DEVSY_APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d "$RUNNER_TEMP/sign.XXXXXX")"
+          keychain="$work/signing.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          trap 'security delete-keychain "$keychain" || true; rm -f "$work/cert.p12"' EXIT
+
+          case "$CSC_LINK" in
+            https://*) curl -fsSL "$CSC_LINK" -o "$work/cert.p12" ;;
+            *) printf '%s' "${CSC_LINK#*base64,}" | base64 --decode >"$work/cert.p12" ;;
+          esac
+
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$work/cert.p12" -k "$keychain" -P "$CSC_KEY_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+
+          identity="$(security find-identity -v -p codesigning "$keychain" |
+            awk -F'"' '/Developer ID Application/ { print $2; exit }')"
+          if [ -z "$identity" ]; then
+            echo "::error::no Developer ID Application identity in the signing certificate"
+            exit 1
+          fi
+
+          mkdir "$work/notarize"
+          for binary in dist/devsy-darwin_*/devsy-darwin-*; do
+            codesign --force --options runtime --timestamp --identifier sh.devsy.cli \
+              --keychain "$keychain" --sign "$identity" "$binary"
+            codesign --verify --strict --verbose=2 "$binary"
+            cp "$binary" "$work/notarize/"
+          done
+          ditto -c -k "$work/notarize" "$work/notarize.zip"
+
+          xcrun notarytool submit "$work/notarize.zip" --wait --timeout 25m \
+            --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" --output-format json | tee "$work/notarization.json"
+          if [ "$(jq -r .status "$work/notarization.json")" != "Accepted" ]; then
+            xcrun notarytool log "$(jq -r .id "$work/notarization.json")" \
+              --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+              --team-id "$APPLE_TEAM_ID"
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
