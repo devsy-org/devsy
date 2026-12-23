@@ -13,7 +13,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/devcontainer/setup"
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/workspacelogs"
 )
 
@@ -79,10 +79,10 @@ func validParent(id string) string {
 	return ""
 }
 
-func runRedactor(secretEntries []string) *secrets.Redactor {
-	return secrets.Combine(
-		secrets.NewEnvironmentRedactor(os.Environ()),
-		secrets.NewRedactor(secretEntries),
+func runRedactor(secretEntries []string) *secretmask.Redactor {
+	return secretmask.Combine(
+		secretmask.NewEnvironmentRedactor(os.Environ()),
+		secretmask.NewRedactor(secretEntries),
 	)
 }
 

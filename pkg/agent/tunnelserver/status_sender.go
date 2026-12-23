@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/agent/tunnel"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/status"
 )
 
@@ -44,7 +44,7 @@ func (r *tunnelStatusReporter) Report(e status.Event) {
 }
 
 func (r *tunnelStatusReporter) statusUpdate(e status.Event) *tunnel.StatusUpdate {
-	redactor := secrets.NewEnvironmentRedactor(os.Environ())
+	redactor := secretmask.NewEnvironmentRedactor(os.Environ())
 	return &tunnel.StatusUpdate{
 		Phase:             redactor.Redact(string(e.Phase)),
 		Step:              redactor.Redact(e.Step),

@@ -42,7 +42,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/flatpak"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/pool/probe"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/telemetry"
 	"github.com/devsy-org/devsy/pkg/version"
 	"github.com/devsy-org/devsy/pkg/workspace"
@@ -238,7 +238,7 @@ func configureOutput(
 			globalFlags,
 		),
 		Format:   resolveLogFormat(logFormat, machineMode),
-		Redactor: secrets.NewEnvironmentRedactor(os.Environ()),
+		Redactor: secretmask.NewEnvironmentRedactor(os.Environ()),
 	})
 	return machineMode
 }
@@ -352,7 +352,7 @@ func renderCLIError(cliErr *clierr.CLIError, machineMode bool) {
 }
 
 func writeCLIErrorText(cliErr *clierr.CLIError) {
-	redactor := secrets.NewEnvironmentRedactor(os.Environ())
+	redactor := secretmask.NewEnvironmentRedactor(os.Environ())
 	fmt.Fprintf(os.Stderr, "Error: %s\n", redactor.Redact(cliErr.Message))
 	if cliErr.Code != "" && cliErr.Code != clierr.CodeUnknown {
 		fmt.Fprintf(os.Stderr, "Error code: %s\n", redactor.Redact(string(cliErr.Code)))
@@ -363,7 +363,7 @@ func writeCLIErrorText(cliErr *clierr.CLIError) {
 	}
 }
 
-func writeCLIErrorContext(errContext map[string]string, redactor *secrets.Redactor) {
+func writeCLIErrorContext(errContext map[string]string, redactor *secretmask.Redactor) {
 	if len(errContext) == 0 {
 		return
 	}
@@ -474,7 +474,7 @@ func rootPreRun(
 				topLevelCommand(cobraCmd) == internalCommand,
 			),
 		),
-		Redactor: secrets.NewEnvironmentRedactor(os.Environ()),
+		Redactor: secretmask.NewEnvironmentRedactor(os.Environ()),
 	})
 	klog.SetLogger(logr.New(log.LogrSink()))
 

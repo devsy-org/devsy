@@ -1,4 +1,4 @@
-package secrets
+package secretmask
 
 // An immutable byte trie matches the longest known secret without scanning
 // every retained value at each output position. Byte keys preserve binary data.

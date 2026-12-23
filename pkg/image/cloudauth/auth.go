@@ -1,4 +1,4 @@
-package image
+package cloudauth
 
 import (
 	"context"
@@ -47,7 +47,7 @@ type ref struct {
 	UID  string `json:"uid,omitempty"`
 }
 
-func GetKeychain(ctx context.Context) (authn.Keychain, error) {
+func Keychain(ctx context.Context) (authn.Keychain, error) {
 	tokenBytes, err := os.ReadFile(tokenFileLocation)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {

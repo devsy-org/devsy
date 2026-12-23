@@ -13,7 +13,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/status"
 	"github.com/gofrs/flock"
 )
@@ -548,7 +548,7 @@ func (t *Task) recordFailure(err error, failedLaunch bool) error {
 		}
 		message = classified.Message
 	}
-	redactor := secrets.NewEnvironmentRedactor(os.Environ())
+	redactor := secretmask.NewEnvironmentRedactor(os.Environ())
 	var runContext map[string]string
 	if current, readErr := t.store.readState(t.id); readErr == nil {
 		runContext = runFailureContext(current.RunID)
@@ -602,7 +602,7 @@ type taskReporter struct {
 }
 
 func (r taskReporter) Report(e status.Event) {
-	redactor := secrets.NewEnvironmentRedactor(os.Environ())
+	redactor := secretmask.NewEnvironmentRedactor(os.Environ())
 	_ = r.task.store.update(r.task.id, func(s *State) {
 		// A terminal task is done being described; late events from a worker
 		// still unwinding must not resurrect it or rewrite its outcome.
@@ -620,14 +620,14 @@ func (r taskReporter) Report(e status.Event) {
 	})
 }
 
-func applyEventIdentity(s *State, e status.Event, redactor *secrets.Redactor) {
+func applyEventIdentity(s *State, e status.Event, redactor *secretmask.Redactor) {
 	s.Phase = redactor.Redact(string(e.Phase))
 	s.Step = redactor.Redact(e.Step)
 	s.OperationID = redactor.Redact(e.OperationID)
 	s.ParentOperationID = redactor.Redact(e.ParentOperationID)
 }
 
-func recordFailedEvent(s *State, e status.Event, redactor *secrets.Redactor) {
+func recordFailedEvent(s *State, e status.Event, redactor *secretmask.Redactor) {
 	s.Status = StatusFailed
 	s.DurationMs = e.Duration.Milliseconds()
 	if e.Error != nil {
@@ -638,7 +638,7 @@ func recordFailedEvent(s *State, e status.Event, redactor *secrets.Redactor) {
 	}
 }
 
-func recordErrorInfo(s *State, info *status.ErrorInfo, redactor *secrets.Redactor) {
+func recordErrorInfo(s *State, info *status.ErrorInfo, redactor *secretmask.Redactor) {
 	s.Error = redactor.Redact(info.Message)
 	s.ErrorCode = redactor.Redact(info.Code)
 	s.ErrorHint = redactor.Redact(info.Hint)

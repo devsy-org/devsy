@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/workspacelogs"
 )
 
@@ -31,9 +31,9 @@ func startProviderRun(
 		RunID:            opts.SetupRunID,
 		ParentProducerID: parent,
 		Location:         workspacelogs.LocationProviderHost,
-		Redactor: secrets.Combine(
-			secrets.NewEnvironmentRedactor(os.Environ()),
-			secrets.NewRedactor(slices.Clone(secretEntries)),
+		Redactor: secretmask.Combine(
+			secretmask.NewEnvironmentRedactor(os.Environ()),
+			secretmask.NewRedactor(slices.Clone(secretEntries)),
 		),
 		Run: workspacelogs.RunSpec{
 			Context:            ws.Context,

@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"golang.org/x/term"
@@ -43,7 +43,7 @@ type Config struct {
 	Level        string // --log-level; empty falls back to DEVSY_LOG_LEVEL
 	DefaultLevel string // persisted default when no explicit level is set
 	Format       string // auto, text, plain, json or logfmt; empty falls back to DEVSY_LOG_FORMAT
-	Redactor     *secrets.Redactor
+	Redactor     *secretmask.Redactor
 }
 
 const (
@@ -72,7 +72,7 @@ func InitProvider(providerName string) {
 
 // Init configures the global logger. Called once in root command PersistentPreRunE.
 func Init(cfg Config) {
-	cfg.Redactor = secrets.Combine(cfg.Redactor, secrets.NewEnvironmentRedactor(os.Environ()))
+	cfg.Redactor = secretmask.Combine(cfg.Redactor, secretmask.NewEnvironmentRedactor(os.Environ()))
 	if cfg.Level == "" {
 		cfg.Level = os.Getenv(config.EnvLogLevel)
 	}
@@ -132,8 +132,8 @@ func SuppressConsoleOutput() func() {
 type redactingWriter struct {
 	mu       sync.Mutex
 	next     io.Writer
-	redactor *secrets.Redactor
-	stream   *secrets.StreamingRedactor
+	redactor *secretmask.Redactor
+	stream   *secretmask.StreamingRedactor
 }
 
 func (w *redactingWriter) Write(p []byte) (int, error) {
@@ -143,7 +143,7 @@ func (w *redactingWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.stream == nil {
-		w.stream = secrets.NewStreamingRedactor(w.redactor)
+		w.stream = secretmask.NewStreamingRedactor(w.redactor)
 	}
 	redacted := []byte(w.stream.RedactChunk(string(p)))
 	if len(redacted) == 0 {

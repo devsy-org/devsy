@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/pkg/driver"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/subprocess"
 	"github.com/stretchr/testify/require"
 )
@@ -23,7 +23,8 @@ func (d *protocolCommandDriver) CommandDevContainer(
 	params *driver.CommandParams,
 ) error {
 	redacted := &subprocess.StreamingRedactingWriter{
-		Next: params.Stdout, Redactor: secrets.NewRedactor([]string{"TOKEN=private-canary-value"}),
+		Next:     params.Stdout,
+		Redactor: secretmask.NewRedactor([]string{"TOKEN=private-canary-value"}),
 	}
 	output := params.Stdout
 	if !params.RawStdout {
