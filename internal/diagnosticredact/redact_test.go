@@ -178,3 +178,14 @@ func TestLinesMasksFoldedHeaderWhoseLabelIsRegistered(t *testing.T) {
 	assert.NotContains(t, got, "synthetic-continuation")
 	assert.Contains(t, got, "public")
 }
+
+func TestLinesMasksRegisteredValueAcrossAChangedLine(t *testing.T) {
+	value := "{\"Cookie\":\"synthetic-cookie\"}\nsynthetic-tail"
+	r := redact.New(redact.Options{Values: []string{value}})
+
+	got := Lines(r, "public\n"+value+"\npublic")
+
+	assert.NotContains(t, got, "synthetic-cookie")
+	assert.NotContains(t, got, "synthetic-tail")
+	assert.Equal(t, 2, strings.Count(got, "public"))
+}

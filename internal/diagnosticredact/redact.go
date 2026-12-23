@@ -112,7 +112,7 @@ func decodeObject(value string) map[string]json.RawMessage {
 
 func Lines(r *redact.Redactor, text string) string {
 	var records []string
-	for line := range strings.SplitSeq(text, "\n") {
+	for line := range strings.SplitSeq(maskCrossLineValues(r, text), "\n") {
 		folded := strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")
 		if folded && len(records) > 0 {
 			records[len(records)-1] += "\n" + line
@@ -124,4 +124,25 @@ func Lines(r *redact.Redactor, text string) string {
 		records[i] = Record(r, record)
 	}
 	return r.Redact(strings.Join(records, "\n"))
+}
+
+func maskCrossLineValues(r *redact.Redactor, text string) string {
+	masked := r.RedactRegistered(text)
+	if strings.Count(masked, "\n") == strings.Count(text, "\n") {
+		return text
+	}
+	prefix, suffix := sharedEdges(text, masked)
+	start := strings.LastIndexByte(text[:prefix], '\n') + 1
+	end := len(text) - suffix
+	for {
+		next := strings.IndexByte(text[end:], '\n')
+		if next < 0 {
+			return text[:start] + r.Mask()
+		}
+		end += next
+		if !strings.HasPrefix(text[end+1:], " ") && !strings.HasPrefix(text[end+1:], "\t") {
+			return text[:start] + r.Mask() + text[end:]
+		}
+		end++
+	}
 }
