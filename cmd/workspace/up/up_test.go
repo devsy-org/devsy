@@ -355,6 +355,7 @@ func TestBuildUpCmd_SourceForms(t *testing.T) {
 		{source: "my-workspace"},
 		{source: "https://github.com/example/repo"},
 		{source: "git@github.com:example/repo.git"},
+		{source: "git://example.com/repo.git"},
 		{source: "mcr.microsoft.com/devcontainers/base:bookworm"},
 		{source: "git:https://github.com/example/repo", explicit: true},
 		{source: "local:/tmp/project", explicit: true},
@@ -370,6 +371,14 @@ func TestBuildUpCmd_SourceForms(t *testing.T) {
 			assert.Equal(t, tc.explicit, source != nil)
 		})
 	}
+}
+
+func TestBuildUpCmd_MalformedGitSourceIsRejected(t *testing.T) {
+	cmd := buildUpCmd(&flags.GlobalFlags{}, Options{Source: "git:https:///repo", Name: "my-ws"})
+
+	_, err := cmd.parseWorkspaceSource()
+
+	require.Error(t, err)
 }
 
 func TestUpCmd_FromSnapshotSetsSource(t *testing.T) {

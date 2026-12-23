@@ -22,9 +22,9 @@ and live state with `workspace_status`.
 
 ## Resume and execute
 
-Find the target, then resume it with `workspace_start`. If the CLI is
-available, check live state first, because MCP status cannot show whether the
-workspace is stopped. Without the CLI, do not say that live state was checked.
+Find the target, check its live state with `workspace_status`, then resume it
+with `workspace_start`. An older binary returns no `state`. Check with the CLI
+then, and without the CLI do not say that live state was checked.
 
 Run direct argv commands. Check stderr and the exit status. Report truncation and
 timeouts separately.
@@ -32,7 +32,8 @@ timeouts separately.
 ## Stop compute
 
 Use `workspace_stop`. It keeps the workspace configuration and data for resume.
-To verify, check live state with the CLI. Do not delete a workspace to stop it.
+To verify, check `state` from `workspace_status`, or use the CLI if the binary
+returns no `state`. Do not delete a workspace to stop it.
 
 ## Delete
 
