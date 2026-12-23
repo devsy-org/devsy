@@ -501,7 +501,6 @@ func setupEnvironment(cfg *ContainerSetupConfig) error {
 }
 
 func setupOptionalFeatures(ctx context.Context, cfg *ContainerSetupConfig) {
-
 	if cfg.PlatformOptions != nil {
 		if err := setupPlatformGitCredentials(
 			ctx,
