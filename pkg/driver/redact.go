@@ -1,17 +1,35 @@
 package driver
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 func RedactArgs(args []string) string {
-	redacted := make([]string, len(args))
-	copy(redacted, args)
-	for i := range len(redacted) - 1 {
-		if redacted[i] != "-e" && redacted[i] != "--build-arg" {
+	redacted := slices.Clone(args)
+	for i := 0; i < len(redacted); i++ {
+		if isAssignmentFlag(redacted[i]) {
+			if i+1 < len(redacted) {
+				redacted[i+1] = maskAssignment(redacted[i+1])
+				i++
+			}
 			continue
 		}
-		if key, _, found := strings.Cut(redacted[i+1], "="); found {
-			redacted[i+1] = key + "=****"
+		if flag, value, found := strings.Cut(redacted[i], "="); found && isAssignmentFlag(flag) {
+			redacted[i] = flag + "=" + maskAssignment(value)
 		}
 	}
 	return strings.Join(redacted, " ")
+}
+
+func isAssignmentFlag(arg string) bool {
+	return arg == "-e" || arg == "--env" || arg == "--build-arg"
+}
+
+func maskAssignment(assignment string) string {
+	key, _, found := strings.Cut(assignment, "=")
+	if !found {
+		return assignment
+	}
+	return key + "=****"
 }
