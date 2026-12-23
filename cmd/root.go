@@ -164,7 +164,7 @@ func isMachineConsumer(logFormat string, isInternal bool) bool {
 	case logFormat != "" && logFormat != logFormatAuto:
 		return isMachineLogFormat(logFormat)
 	default:
-		return !term.IsTerminal(int(os.Stderr.Fd())) //nolint:gosec // fd fits in int
+		return !term.IsTerminal(int(os.Stderr.Fd()))
 	}
 }
 

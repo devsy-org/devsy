@@ -215,7 +215,7 @@ func (s *Sink) checkHeader(req BatchRequest) string {
 	case !ValidID(req.ProducerID):
 		return "invalid producer"
 	case n == 0 || req.FirstSequence == 0 || req.LastSequence < req.FirstSequence ||
-		req.LastSequence-req.FirstSequence+1 != uint64(n): //nolint:gosec // n is a slice length
+		req.LastSequence-req.FirstSequence+1 != uint64(n):
 		return "inconsistent sequence range"
 	}
 

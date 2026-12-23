@@ -30,7 +30,6 @@ func ListenUnix(addr string, perm os.FileMode) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	//nolint:gosec // socket permissions are explicitly chosen by caller (0600 or 0666)
 	_ = os.Chmod(addr, perm)
 	return pipe, nil
 }

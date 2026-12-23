@@ -113,7 +113,7 @@ func (cmd *GetCmd) Run(ctx context.Context, args []string) error {
 
 func (cmd *GetCmd) readInput() ([]byte, error) {
 	if cmd.File != "" {
-		return os.ReadFile(cmd.File) //nolint:gosec // file path comes from CLI flag
+		return os.ReadFile(cmd.File)
 	}
 	return io.ReadAll(os.Stdin)
 }

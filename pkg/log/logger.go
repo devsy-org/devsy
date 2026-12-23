@@ -306,7 +306,7 @@ func colorEnabled() bool {
 	if os.Getenv("NO_COLOR") != "" {
 		return false
 	}
-	return term.IsTerminal(int(os.Stderr.Fd())) //nolint:gosec // fd fits in int
+	return term.IsTerminal(int(os.Stderr.Fd()))
 }
 
 func jsonEncoderConfig() zapcore.EncoderConfig {

@@ -579,7 +579,7 @@ func TestInject_HangsAfterHandshakeAbortsOnTimeout(t *testing.T) {
 		if string(pong) != testPong {
 			return fmt.Errorf("expected pong, got %q", pong)
 		}
-		_, _ = io.Copy(io.Discard, stdin) //nolint:errcheck // test helper
+		_, _ = io.Copy(io.Discard, stdin)
 		return nil
 	}
 
@@ -686,7 +686,7 @@ func TestInject_AlreadyCancelledContextReturnsAndClosesResources(t *testing.T) {
 	execRan := make(chan struct{}, 1)
 	execFunc := func(_ context.Context, _ string, _ io.Reader, stdout io.Writer, _ io.Writer) error {
 		execRan <- struct{}{}
-		_, _ = stdout.Write([]byte("ping\n")) //nolint:errcheck
+		_, _ = stdout.Write([]byte("ping\n"))
 		<-time.After(time.Second)
 		return nil
 	}

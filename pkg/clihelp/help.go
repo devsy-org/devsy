@@ -61,7 +61,7 @@ func wrapWidth(out io.Writer) int {
 	if !ok {
 		return defaultWidth
 	}
-	cols, _, err := term.GetSize(int(f.Fd())) //nolint:gosec // fd fits in int
+	cols, _, err := term.GetSize(int(f.Fd()))
 	if err != nil || cols <= 0 {
 		return defaultWidth
 	}

@@ -32,7 +32,7 @@ func takeAgentDirLock(dir string) error {
 	if err != nil {
 		return fmt.Errorf("open lockfile: %w", err)
 	}
-	fd := int(f.Fd()) //nolint:gosec // os.File.Fd() fits in int on supported platforms
+	fd := int(f.Fd())
 	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
 		return fmt.Errorf("flock lockfile %s: %w", lockPath, err)
@@ -71,7 +71,7 @@ func agentDirIsStale(dir string) bool {
 		return false
 	}
 	defer func() { _ = f.Close() }()
-	fd := int(f.Fd()) //nolint:gosec // os.File.Fd() fits in int on supported platforms
+	fd := int(f.Fd())
 	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return false
 	}

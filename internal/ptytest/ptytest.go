@@ -73,7 +73,6 @@ func Start(t *testing.T, cmd *pty.Cmd, opts ...pty.StartOption) (*PTYCmd, pty.Pr
 	return r, ps
 }
 
-//nolint:funlen // Test helper with necessary setup/teardown plumbing.
 func newExpecter(t *testing.T, r io.Reader, name string) outExpecter {
 	logDone := make(chan struct{})
 	logr, logw := io.Pipe()
@@ -359,7 +358,6 @@ func (e *outExpecter) doMatchWithDeadline(
 		timeout := waitMedium
 		e.logf("%s ctx has no deadline, using %s", name, timeout)
 		var cancel context.CancelFunc
-		//nolint:gocritic // Rule guard doesn't detect that we're using wait constants.
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
