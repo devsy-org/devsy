@@ -234,6 +234,21 @@ func checkLocalWorkspace(workspaceConfig *provider.Workspace) error {
 	return nil
 }
 
+func checkNoStoredHostEnv(result *devcontainerconfig.Result) error {
+	var raw *devcontainerconfig.DevContainerConfig
+	if result.DevContainerConfigWithPath != nil {
+		raw = result.DevContainerConfigWithPath.Config
+	}
+	kept := devcontainerconfig.ResultSubstitutionContext(result.SubstitutionContext, raw)
+	if len(result.SubstitutionContext.Env) > len(kept.Env) {
+		return fmt.Errorf(
+			"an older Devsy stored host environment variables in this workspace; " +
+				"run `devsy workspace up` for it, then create the snapshot",
+		)
+	}
+	return nil
+}
+
 // checkSingleMount requires exactly one mount: RestoreVolumes
 // (pkg/agent/snapshot/restore.go) only supports a single mount, since the
 // combined volumes tar has no way to disambiguate which entries belong to
@@ -319,6 +334,9 @@ func (cmd *CreateCmd) pushVolumes(
 		return nil, fmt.Errorf("load workspace result: %w", err)
 	}
 	if err := validateSnapshotMountMetadata(result); err != nil {
+		return nil, err
+	}
+	if err := checkNoStoredHostEnv(result); err != nil {
 		return nil, err
 	}
 	mounts := devcontainerconfig.GetMounts(result)

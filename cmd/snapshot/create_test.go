@@ -147,3 +147,15 @@ func TestResolveRegistry_ErrorsWhenUnset(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "SNAPSHOT_REGISTRY")
 }
+
+func TestCheckNoStoredHostEnv(t *testing.T) {
+	result := &devcontainerconfig.Result{
+		SubstitutionContext: &devcontainerconfig.SubstitutionContext{
+			Env: map[string]string{"API_TOKEN": "value"},
+		},
+	}
+	require.ErrorContains(t, checkNoStoredHostEnv(result), "older Devsy")
+
+	result.SubstitutionContext.Env = nil
+	require.NoError(t, checkNoStoredHostEnv(result))
+}
