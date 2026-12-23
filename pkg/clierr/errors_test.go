@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/pkg/command"
+	"github.com/stretchr/testify/assert"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -196,4 +197,15 @@ func TestClassifyDockerDaemonUnreachable(t *testing.T) {
 	if got.Message != "Docker daemon is unavailable." || got.Hint == "" {
 		t.Fatalf("unexpected actionable error: %+v", got)
 	}
+}
+
+func TestClassifyWorkspaceNotFound(t *testing.T) {
+	err := fmt.Errorf("%w for args: [nope]", ErrWorkspaceNotFound)
+
+	classified := Classify(fmt.Errorf("resolve workspace: %w", err))
+
+	assert.Equal(t, CodeWorkspaceNotFound, classified.Code)
+	assert.Equal(t, "resolve workspace: workspace not found for args: [nope]", classified.Message)
+	assert.NotEmpty(t, classified.Hint)
+	assert.ErrorIs(t, classified, ErrWorkspaceNotFound)
 }

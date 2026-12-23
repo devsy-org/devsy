@@ -31,6 +31,7 @@ const (
 	CodeSecretStoreCorrupt         Code = "secret_store_corrupt"
 	CodeSecretNotFound             Code = "secret_not_found"
 	CodeWorkspaceNotRunning        Code = "workspace_not_running"
+	CodeWorkspaceNotFound          Code = "workspace_not_found"
 )
 
 type CLIError struct {
@@ -48,6 +49,10 @@ func NewPanic(recovered any) *CLIError {
 		Message: fmt.Sprintf("internal error: %v", recovered),
 		wrapped: fmt.Errorf("panic: %v", recovered),
 	}
+}
+
+func NewWorkspaceNotFound(message string) *CLIError {
+	return &CLIError{Code: CodeWorkspaceNotFound, Message: message, Hint: workspaceNotFoundHint}
 }
 
 func (e *CLIError) Error() string {
@@ -91,6 +96,10 @@ func (e *CLIError) MarshalLogObject(enc zapcore.ObjectEncoder) error {
 var ErrRateLimited = errors.New("rate limited")
 
 var ErrWorkspaceNotRunning = errors.New("workspace is not running")
+
+var ErrWorkspaceNotFound = errors.New("workspace not found")
+
+const workspaceNotFoundHint = "Run 'devsy workspace list' to see existing workspaces."
 
 var ErrBuildFailedRecoverable = errors.New("dev container build failed")
 
@@ -153,6 +162,7 @@ var classifiers = []func(error) *CLIError{
 	classifyBuildFailure,
 	classifyRateLimit,
 	classifyNotRunning,
+	classifyNotFound,
 	classifyContextError,
 	classifyDockerDaemonError,
 }
@@ -185,6 +195,15 @@ func classifyNotRunning(err error) *CLIError {
 		Hint:    "Start the workspace with 'devsy workspace up', then retry.",
 		wrapped: err,
 	}
+}
+
+func classifyNotFound(err error) *CLIError {
+	if !errors.Is(err, ErrWorkspaceNotFound) {
+		return nil
+	}
+	classified := NewWorkspaceNotFound(err.Error())
+	classified.wrapped = err
+	return classified
 }
 
 func classifyContextError(err error) *CLIError {
