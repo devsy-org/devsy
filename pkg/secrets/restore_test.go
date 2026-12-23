@@ -30,9 +30,9 @@ func (r *restoreRecordingRegistry) Open(
 func newRestoreTestStore(t *testing.T) (*secretOnlyStore, *restoreRecordingRegistry) {
 	t.Helper()
 	registry := &restoreRecordingRegistry{
-		mapBackendRegistry: mapBackendRegistry{backends: map[Backend]*mapBackend{
+		backends: map[Backend]*mapBackend{
 			BackendKeyring: newMapBackend(), BackendFile: newMapBackend(),
-		}},
+		},
 	}
 	store := newLocalStoreWithRegistry(
 		BackendFile,

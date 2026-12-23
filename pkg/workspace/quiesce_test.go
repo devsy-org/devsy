@@ -76,7 +76,7 @@ func TestQuiesceUpTasksAttemptsEveryTaskAndAggregatesFailures(t *testing.T) {
 	// Both workers stay active; cancellation of one task fails.
 	for _, tk := range []*task.Task{failing, succeeding} {
 		require.NoError(t, tk.HoldWorkerLock())
-		tk := tk
+
 		t.Cleanup(func() { _ = tk.ReleaseWorkerLock() })
 	}
 	err := quiesceUpTasks(

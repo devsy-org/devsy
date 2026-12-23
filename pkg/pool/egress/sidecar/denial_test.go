@@ -40,8 +40,8 @@ func (s *RunSuite) TestRunReportsRefusedCONNECTsToTheSessionSocket() {
 
 	s.Equal(2, p.server.Stats().Events)
 	s.Equal([]egress.Denial{
-		{Target: egress.Target{Host: "127.0.0.1", Port: port}, Reason: "ip_literal"},
-		{Target: egress.Target{Host: unlisted, Port: port}, Reason: "not_allowed"},
+		{Host: "127.0.0.1", Port: port, Reason: "ip_literal"},
+		{Host: unlisted, Port: port, Reason: "not_allowed"},
 	}, p.sink.denied())
 	s.Require().NoError(loopback.SetDeadline(time.Now().Add(100 * time.Millisecond)))
 	conn, err := loopback.AcceptTCP()

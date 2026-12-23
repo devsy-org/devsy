@@ -467,7 +467,7 @@ func TestUpCmd_ValidateFromSnapshotFailsOnMissingManifest(t *testing.T) {
 }
 
 func TestUpCmd_ApplyFromSnapshotOverridesKeepsExplicitRemoteUserFlag(t *testing.T) {
-	cmd := &UpCmd{CLIOptions: provider2.CLIOptions{RemoteUser: "explicit-user"}}
+	cmd := &UpCmd{RemoteUser: "explicit-user"}
 	manifest := mustBuildManifest(t, "snapshot-user")
 
 	require.NoError(t, cmd.applyFromSnapshotOverrides(manifest))

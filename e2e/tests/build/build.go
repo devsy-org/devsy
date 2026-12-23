@@ -39,19 +39,15 @@ func prepareDockerfileContent(dockerfilePath string) (string, error) {
 
 func getDevcontainerConfig(dir string) *config.DevContainerConfig {
 	return &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			Name: "Build Example",
-		},
+		Name:                "Build Example",
 		DevContainerActions: config.DevContainerActions{},
 		NonComposeBase:      config.NonComposeBase{},
 		ImageContainer:      config.ImageContainer{},
 		ComposeContainer:    config.ComposeContainer{},
-		DockerfileContainer: config.DockerfileContainer{
-			Build: &config.ConfigBuildOptions{
-				Dockerfile: "Dockerfile",
-				Context:    ".",
-				Options:    []string{"--label=test=VALUE"},
-			},
+		Build: &config.ConfigBuildOptions{
+			Dockerfile: "Dockerfile",
+			Context:    ".",
+			Options:    []string{"--label=test=VALUE"},
 		},
 		Origin: dir + "/.devcontainer/devcontainer.json",
 	}

@@ -101,7 +101,7 @@ func queryDNS(ctx context.Context, target netip.AddrPort, name string) string {
 	var id [2]byte
 	_, _ = rand.Read(id[:])
 	query := dnsmessage.Message{
-		Header: dnsmessage.Header{ID: binary.BigEndian.Uint16(id[:]), RecursionDesired: true},
+		ID: binary.BigEndian.Uint16(id[:]), RecursionDesired: true,
 		Questions: []dnsmessage.Question{{
 			Name: dnsmessage.MustNewName(name), Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET,
 		}},

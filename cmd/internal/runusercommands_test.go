@@ -342,9 +342,7 @@ func TestResolveWaitForBoundary(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			result := &devcconfig.Result{
 				MergedConfig: &devcconfig.MergedDevContainerConfig{
-					DevContainerConfigBase: devcconfig.DevContainerConfigBase{
-						WaitFor: tt.waitFor,
-					},
+					WaitFor: tt.waitFor,
 				},
 			}
 			got := resolveWaitForBoundary(hooks, result)
@@ -362,7 +360,7 @@ func TestResolveWaitForBoundary_NilResult(t *testing.T) {
 func TestResolveWaitForBoundary_UsesHookOrder(t *testing.T) {
 	hooks := []lifecycleHook{{name: hookUpdateContent}, {name: hookOnCreate}}
 	result := &devcconfig.Result{MergedConfig: &devcconfig.MergedDevContainerConfig{
-		DevContainerConfigBase: devcconfig.DevContainerConfigBase{WaitFor: hookOnCreate},
+		WaitFor: hookOnCreate,
 	}}
 	assert.Equal(t, 1, resolveWaitForBoundary(hooks, result))
 	result.MergedConfig.WaitFor = "unknownHook"
@@ -383,9 +381,7 @@ func TestBuildLifecycleEnvArgs_NilMergedConfig(t *testing.T) {
 func TestBuildLifecycleEnvArgs_EmptyEnv(t *testing.T) {
 	result := &devcconfig.Result{
 		MergedConfig: &devcconfig.MergedDevContainerConfig{
-			DevContainerConfigBase: devcconfig.DevContainerConfigBase{
-				RemoteEnv: map[string]*string{},
-			},
+			RemoteEnv: map[string]*string{},
 		},
 	}
 	args := workspace.BuildLifecycleEnvArgs(result)
@@ -396,10 +392,8 @@ func TestBuildLifecycleEnvArgs_WithValues(t *testing.T) {
 	val := "bar"
 	result := &devcconfig.Result{
 		MergedConfig: &devcconfig.MergedDevContainerConfig{
-			DevContainerConfigBase: devcconfig.DevContainerConfigBase{
-				RemoteEnv: map[string]*string{
-					"FOO": &val,
-				},
+			RemoteEnv: map[string]*string{
+				"FOO": &val,
 			},
 		},
 	}
@@ -411,11 +405,9 @@ func TestBuildLifecycleEnvArgs_NilValueSkipped(t *testing.T) {
 	val := "keep"
 	result := &devcconfig.Result{
 		MergedConfig: &devcconfig.MergedDevContainerConfig{
-			DevContainerConfigBase: devcconfig.DevContainerConfigBase{
-				RemoteEnv: map[string]*string{
-					"KEEP":   &val,
-					"REMOVE": nil,
-				},
+			RemoteEnv: map[string]*string{
+				"KEEP":   &val,
+				"REMOVE": nil,
 			},
 		},
 	}

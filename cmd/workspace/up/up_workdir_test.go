@@ -92,9 +92,7 @@ func assertUpResultFolder(t *testing.T, test workspaceFolderCase) {
 	}
 	if !test.noMergedConfig {
 		result.MergedConfig = &devcconfig.MergedDevContainerConfig{
-			DevContainerConfigBase: devcconfig.DevContainerConfigBase{
-				WorkspaceFolder: test.configFolder,
-			},
+			WorkspaceFolder: test.configFolder,
 		}
 	}
 	workspace := &provider.Workspace{

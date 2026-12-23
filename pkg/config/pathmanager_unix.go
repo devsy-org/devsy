@@ -13,7 +13,7 @@ type unixPathManager struct {
 }
 
 func newPlatformPathManager(settings pathManagerSettings) PathManager {
-	pm := &unixPathManager{basePathManager: basePathManager{pathManagerSettings: settings}}
+	pm := &unixPathManager{pathManagerSettings: settings}
 	pm.pm = pm
 	return pm
 }
