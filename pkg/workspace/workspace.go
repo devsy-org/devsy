@@ -13,6 +13,7 @@ import (
 	"charm.land/huh/v2"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
+	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/encoding"
 	"github.com/devsy-org/devsy/pkg/file"
@@ -34,7 +35,7 @@ var errProvideWorkspaceArg = errors.New(
 
 // ErrWorkspaceNotFound maps to the Retryable exit code, which the backhaul SSH
 // command retries on.
-var ErrWorkspaceNotFound = errors.New("workspace not found")
+var ErrWorkspaceNotFound = clierr.ErrWorkspaceNotFound
 
 // RemoteCreator is implemented by clients (ProxyClient, DaemonClient) that
 // create workspaces on a remote platform.

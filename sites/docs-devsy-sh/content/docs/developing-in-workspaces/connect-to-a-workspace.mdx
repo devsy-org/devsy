@@ -75,7 +75,7 @@ devsy workspace ssh my-workspace --command "echo Hello World"
 devsy workspace ssh my-workspace --no-start --command "git status"
 ```
 
-If the workspace is not running, the command exits with code 69 and reports the error code `workspace_not_running`. `devsy workspace exec` never starts a workspace.
+If the workspace is not running, the command exits with code 69 and reports the error code `workspace_not_running`. `devsy workspace exec` never starts a workspace. A command that names a workspace that does not exist reports the error code `workspace_not_found`.
 
 SFTP uses the SSH username for file operations inside the workspace. Files you upload belong to that user, and access follows that user's permissions:
 

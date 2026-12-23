@@ -10,6 +10,7 @@ import (
 
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
+	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/ide/opener"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -301,7 +302,9 @@ func handleDeleteLoadError(
 			return "", nil
 		}
 
-		return "", fmt.Errorf("workspace %s not found", opts.Args[0])
+		return "", clierr.NewWorkspaceNotFound(
+			fmt.Sprintf("workspace %s not found", opts.Args[0]),
+		)
 	}
 
 	if !opts.Force {
