@@ -4,7 +4,6 @@ package local
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,10 +11,8 @@ import (
 )
 
 func TestListenAllowsOnlyTheOwner(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "dl-*")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	addr := filepath.Join(dir, "daemon.sock")
+	t.Chdir(t.TempDir())
+	addr := "daemon.sock"
 
 	listener, err := listen(addr)
 	require.NoError(t, err)

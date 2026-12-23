@@ -5,7 +5,7 @@ import "strings"
 func RedactArgs(args []string) string {
 	redacted := make([]string, len(args))
 	copy(redacted, args)
-	for i := 0; i < len(redacted)-1; i++ {
+	for i := range len(redacted) - 1 {
 		if redacted[i] != "-e" && redacted[i] != "--build-arg" {
 			continue
 		}
