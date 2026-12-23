@@ -98,6 +98,7 @@ func (cmd *UpCmd) prepareClient(
 	// The early existence check can be stale: only a workspace this call created may be
 	// removed on failure, so anything resolved with another UID counts as existing.
 	existed = existed || !createdByUs(client, params.UID)
+	cmd.restoreFeatures(client.WorkspaceConfig())
 	if err := cmd.postResolveWorkspace(ctx, devsyConfig, client, existed); err != nil {
 		return nil, err
 	}
@@ -448,22 +449,29 @@ func (cmd *UpCmd) ensureArgsForFromSnapshot(args []string) []string {
 	return cmd.ensureArgs(args)
 }
 
+func (cmd *UpCmd) restoreFeatures(workspace *provider2.Workspace) {
+	if cmd.AdditionalFeatures == "" && workspace != nil {
+		cmd.AdditionalFeatures = workspace.DevContainerFeatures
+	}
+}
+
 func (cmd *UpCmd) resolveParams(
 	args []string, source *provider2.WorkspaceSource, devsyConfig *config.Config,
 ) workspace2.ResolveParams {
 	return workspace2.ResolveParams{
-		IDE:                 cmd.IDE,
-		IDEOptions:          cmd.IDEOptions,
-		Args:                args,
-		DesiredID:           cmd.ID,
-		DesiredMachine:      cmd.Machine,
-		ProviderUserOptions: cmd.ProviderOptions,
-		ReconfigureProvider: cmd.Reconfigure,
-		DevContainerImage:   cmd.DevContainerImage,
-		DevContainerPath:    cmd.DevContainerPath,
-		DevContainerID:      cmd.DevContainerID,
-		DevContainerSource:  cmd.DevContainerSource,
-		SSHConfigPath:       cmd.SSHConfigPath,
+		IDE:                  cmd.IDE,
+		IDEOptions:           cmd.IDEOptions,
+		Args:                 args,
+		DesiredID:            cmd.ID,
+		DesiredMachine:       cmd.Machine,
+		ProviderUserOptions:  cmd.ProviderOptions,
+		ReconfigureProvider:  cmd.Reconfigure,
+		DevContainerImage:    cmd.DevContainerImage,
+		DevContainerFeatures: cmd.AdditionalFeatures,
+		DevContainerPath:     cmd.DevContainerPath,
+		DevContainerID:       cmd.DevContainerID,
+		DevContainerSource:   cmd.DevContainerSource,
+		SSHConfigPath:        cmd.SSHConfigPath,
 		SSHConfigIncludePath: devsyConfig.ContextOption(
 			config.ContextOptionSSHConfigIncludePath,
 		),

@@ -1,6 +1,11 @@
 package up
 
-import "testing"
+import (
+	"testing"
+
+	provider2 "github.com/devsy-org/devsy/pkg/provider"
+	"github.com/stretchr/testify/assert"
+)
 
 const testSnapshotImage = "ghcr.io/acme/snapshots:my-ws-20260731150405-abcxyz"
 
@@ -61,4 +66,17 @@ func TestEnsureArgs_PrefersFromSnapshotOverSourceWhenBothEmptyArgs(t *testing.T)
 	if len(args) != 1 || args[0] != cmd.FromSnapshot {
 		t.Errorf("args = %v, want snapshot arg", args)
 	}
+}
+
+func TestRestoreFeatures(t *testing.T) {
+	saved := &provider2.Workspace{DevContainerFeatures: `{"saved":{}}`}
+
+	cmd := &UpCmd{}
+	cmd.restoreFeatures(saved)
+	assert.Equal(t, saved.DevContainerFeatures, cmd.AdditionalFeatures)
+
+	cmd = &UpCmd{}
+	cmd.AdditionalFeatures = `{"flag":{}}`
+	cmd.restoreFeatures(saved)
+	assert.Equal(t, `{"flag":{}}`, cmd.AdditionalFeatures)
 }
