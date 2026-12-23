@@ -198,4 +198,27 @@ describe("resolveCatalogUrl", () => {
     const url = "http://127.0.0.1:9/catalog.json"
     expect(resolveCatalogUrl({ DEVSY_IMAGE_CATALOG_URL: url })).toBe(url)
   })
+
+  it("keeps only well-formed agents", async () => {
+    const agent = {
+      id: "a",
+      name: "A",
+      publisher: "official",
+      maintainer: "A",
+      features: { "ghcr.io/x/a:1": {} },
+    }
+    const remote = {
+      ...REMOTE,
+      agents: [agent, { id: "broken" }, { ...agent, features: {} }],
+    }
+    __setFetchForTest(async () => new Response(JSON.stringify(remote)))
+    const result = await loadCatalog({
+      url: "https://example/catalog.json",
+      cachePath,
+      seedPath,
+      ttlMs: 1000,
+      force: true,
+    })
+    expect(result.catalog.agents).toEqual([agent])
+  })
 })

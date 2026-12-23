@@ -153,6 +153,7 @@ export interface ProviderVersionCheckResult {
 }
 
 export type {
+  CatalogAgent,
   CatalogCategory,
   CatalogImage,
   CatalogOrigin,

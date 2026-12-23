@@ -43,4 +43,32 @@ describe("validateCatalog", () => {
       validateCatalog(bad).some((e) => e.includes("unknown category")),
     ).toBe(true)
   })
+
+  it("flags agents that cannot be installed together", () => {
+    const agent = {
+      name: "A",
+      publisher: "community",
+      maintainer: "A",
+      url: "https://example.com",
+    }
+    const errors = validateCatalog({
+      ...OK,
+      agents: [
+        {
+          ...agent,
+          id: "a",
+          features: { "ghcr.io/x/npm:1": { package: "a" } },
+        },
+        {
+          ...agent,
+          id: "b",
+          features: { "ghcr.io/x/npm:1": { package: "b" }, "ghcr.io/x/c": {} },
+        },
+      ],
+    })
+    expect(errors).toEqual([
+      "agent b sets different options for: ghcr.io/x/npm:1",
+      "agent b has an untagged feature: ghcr.io/x/c",
+    ])
+  })
 })

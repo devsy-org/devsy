@@ -24,9 +24,15 @@ vi.mock("$lib/stores/imageCatalog.js", async () => {
     typeof import("$lib/stores/imageCatalog.js")
   >("$lib/stores/imageCatalog.js")
   return {
-    imageCatalog: writable({ images: [], categories: [], loading: false }),
+    imageCatalog: writable({
+      images: [],
+      categories: [],
+      agents: [],
+      loading: false,
+    }),
     loadImageCatalog: vi.fn(),
     filterImages: actual.filterImages,
+    agentFeatures: actual.agentFeatures,
     isImageCompatible: actual.isImageCompatible,
   }
 })
