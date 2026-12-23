@@ -15,6 +15,7 @@
     "secrets",
     "inactivity-timeout",
     "stop-and-delete-a-workspace",
-    "mcp-server"
+    "mcp-server",
+    "use-with-paseo"
   ]
 }
