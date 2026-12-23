@@ -206,3 +206,22 @@ func TestHandleDeleteLoadErrorOnUnloadableWorkspace(t *testing.T) {
 
 	require.ErrorContains(t, err, "could not be loaded")
 }
+
+func TestHandleDeleteLoadErrorTreatsDirectoryWithoutRecordAsMissing(t *testing.T) {
+	setupTestPathManager(t)
+
+	dir, err := provider.GetWorkspaceDir(config.DefaultContext, "leftover")
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "logs"), 0o700))
+
+	_, err = handleDeleteLoadError(context.Background(), DeleteOptions{
+		DevsyConfig: &config.Config{
+			DefaultContext: config.DefaultContext,
+			Contexts:       map[string]*config.ContextConfig{config.DefaultContext: {}},
+		},
+		Args:           []string{"leftover"},
+		IgnoreNotFound: true,
+	}, ErrWorkspaceNotFound)
+
+	require.NoError(t, err)
+}

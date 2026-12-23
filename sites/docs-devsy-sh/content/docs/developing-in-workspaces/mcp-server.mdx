@@ -56,7 +56,7 @@ Image builds and lifecycle commands can take longer than an MCP client waits for
 
 ## Hooks that finish later
 
-`postCreateCommand` and later hooks can still be running after create returns, so a successful create does not mean they passed. Call `workspace_setup_logs` until `done` is true and check `failed`. Each step reports its state, exit code, and newest output.
+`postCreateCommand` and later hooks can still be running after create returns, so a successful create does not mean they passed. Call `workspace_setup_logs` until `done` is true and check `failed`, which also covers canceled and abandoned steps. If `incomplete` is true, some logs were not captured, so do not treat a result without failures as proof of success. Each step reports its state, exit code, and newest output.
 
 ## Agent skill
 

@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -281,6 +282,17 @@ func lockWorkspace(
 	return client.Unlock, nil
 }
 
+func hasWorkspaceRecord(contextName, workspaceID string) bool {
+	workspaceDir, err := providerpkg.GetWorkspaceDir(contextName, workspaceID)
+	if err != nil {
+		return false
+	}
+
+	_, err = os.Stat(filepath.Join(workspaceDir, providerpkg.WorkspaceConfigFile))
+
+	return !errors.Is(err, os.ErrNotExist)
+}
+
 // handleDeleteLoadError handles the case where the workspace client could not
 // be loaded. It either force-deletes the folder or returns the original error.
 func handleDeleteLoadError(
@@ -304,7 +316,7 @@ func handleDeleteLoadError(
 
 	if found == nil {
 		id := ensureWorkspaceID(lookup.Args, lookup.ID)
-		if providerpkg.WorkspaceExists(opts.DevsyConfig.DefaultContext, id) {
+		if hasWorkspaceRecord(opts.DevsyConfig.DefaultContext, id) {
 			return "", fmt.Errorf("workspace %s exists but could not be loaded", id)
 		}
 

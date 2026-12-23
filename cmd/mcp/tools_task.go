@@ -21,9 +21,10 @@ import (
 )
 
 const (
-	taskSubmitTimeout = 2 * time.Minute
-	taskLogDefaultCap = 16 * 1024
-	taskLogMaxCap     = 256 * 1024
+	taskSubmitTimeout   = 2 * time.Minute
+	taskLogDefaultCap   = 16 * 1024
+	taskLogMaxCap       = 256 * 1024
+	taskLogLineLookback = 8 * 1024
 )
 
 type taskIDInput struct {
@@ -171,11 +172,16 @@ func handleTaskLogs(in taskLogsInput) (taskLogsOutput, error) {
 	if limit <= 0 {
 		limit = taskLogDefaultCap
 	}
-	logs, truncated, err := tailFile(path, int64(min(limit, taskLogMaxCap)))
+	limit = min(limit, taskLogMaxCap)
+	logs, truncated, err := tailFile(path, int64(limit)+taskLogLineLookback)
 	if err != nil {
 		return taskLogsOutput{}, err
 	}
-	return taskLogsOutput{Logs: withoutStatusEvents(logs), Truncated: truncated}, nil
+	logs = withoutStatusEvents(logs)
+	if excess := len(logs) - limit; excess > 0 {
+		logs, truncated = strings.ToValidUTF8(logs[excess:], ""), true
+	}
+	return taskLogsOutput{Logs: logs, Truncated: truncated}, nil
 }
 
 func tailFile(path string, limit int64) (string, bool, error) {

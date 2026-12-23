@@ -62,7 +62,7 @@ not `done`.
 
 A successful create or start does not mean every hook passed: `postCreateCommand`
 and later hooks can still be running. Before you run work that depends on them,
-call `workspace_setup_logs` with `name` until `done` is true, then check
+call `workspace_setup_logs` with `name` until `done` is true (and treat `incomplete` as inconclusive), then check
 `failed`. It returns `steps[]` with `step`, `state`, `exit_code`, and the newest
 `output` of each. Optional `hook` selects one step, and `max_bytes` sets the
 output kept per step (default 4096, at most 65536).

@@ -48,6 +48,7 @@ type ReadResponse struct {
 	HasMore       bool                 `json:"hasMore"`
 	Availability  []SourceAvailability `json:"availability,omitempty"`
 	Complete      bool                 `json:"complete"`
+	Active        bool                 `json:"active,omitempty"`
 }
 
 // Read returns the next page of a run. Output is read from disk in pages;
@@ -135,6 +136,7 @@ func (s *Store) response(m *RunManifest, f *filter, pg *page) (*ReadResponse, er
 		Records:       pg.records,
 		HasMore:       pg.full,
 		Complete:      m.Complete() && !pg.full && !pg.gaps,
+		Active:        m.Active(),
 	}
 	if resp.Records == nil {
 		resp.Records = []Record{}

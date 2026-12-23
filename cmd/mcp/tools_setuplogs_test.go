@@ -17,7 +17,8 @@ func invocation(id, hook string, state workspacelogs.InvocationState) workspacel
 func TestSetupStepsReportsFailedHookAfterSuccessfulCommand(t *testing.T) {
 	steps := newSetupSteps(8)
 	steps.add(&workspacelogs.ReadResponse{
-		Run: workspacelogs.RunSummary{CommandState: workspacelogs.CommandSucceeded},
+		Active: true,
+		Run:    workspacelogs.RunSummary{CommandState: workspacelogs.CommandSucceeded},
 		Records: []workspacelogs.Record{
 			invocation("a", "onCreateCommand", workspacelogs.InvocationSkipped),
 			invocation("b", "postCreateCommand", workspacelogs.InvocationDeferred),
@@ -43,6 +44,35 @@ func TestSetupStepsReportsFailedHookAfterSuccessfulCommand(t *testing.T) {
 	assert.Len(t, out.Steps, 1)
 	assert.Equal(t, "23456789", out.Steps[0].Output)
 	assert.True(t, out.Steps[0].Truncated)
+}
+
+func TestSetupStepsReportsAbandonedAndCanceledWork(t *testing.T) {
+	for name, state := range map[string]workspacelogs.InvocationState{
+		"abandoned": workspacelogs.InvocationDeferred,
+		"canceled":  workspacelogs.InvocationCanceled,
+	} {
+		t.Run(name, func(t *testing.T) {
+			steps := newSetupSteps(8)
+			steps.add(&workspacelogs.ReadResponse{
+				Run:     workspacelogs.RunSummary{CommandState: workspacelogs.CommandSucceeded},
+				Records: []workspacelogs.Record{invocation("a", "postCreateCommand", state)},
+			})
+			out := steps.result()
+
+			assert.True(t, out.Done)
+			assert.True(t, out.Failed)
+		})
+	}
+}
+
+func TestSetupStepsWaitsForActiveProducers(t *testing.T) {
+	steps := newSetupSteps(8)
+	steps.add(&workspacelogs.ReadResponse{
+		Active: true,
+		Run:    workspacelogs.RunSummary{CommandState: workspacelogs.CommandSucceeded},
+	})
+
+	assert.False(t, steps.result().Done)
 }
 
 func TestSetupLogsArgs(t *testing.T) {

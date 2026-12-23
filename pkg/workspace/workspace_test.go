@@ -3,6 +3,7 @@ package workspace
 import (
 	"cmp"
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -280,7 +281,7 @@ func TestApplyDevContainerOverrides_SelectorReplacement(t *testing.T) {
 }
 
 func TestLooksLikeLocalPath(t *testing.T) {
-	for _, source := range []string{"/tmp/missing", ".", "..", "./x", "../x", "~/x", `.\x`} {
+	for _, source := range []string{filepath.Join(t.TempDir(), "missing"), ".", "..", "./x", "../x", "~/x", `.\x`, `\x`} {
 		assert.True(t, looksLikeLocalPath(source), source)
 	}
 	for _, source := range []string{

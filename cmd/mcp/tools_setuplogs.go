@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"time"
 
@@ -147,6 +146,7 @@ type setupSteps struct {
 	byID       map[string]*setupStep
 	run        workspacelogs.RunSummary
 	incomplete bool
+	active     bool
 }
 
 func newSetupSteps(maxBytes int) *setupSteps {
@@ -162,6 +162,7 @@ func newSetupSteps(maxBytes int) *setupSteps {
 func (s *setupSteps) add(page *workspacelogs.ReadResponse) {
 	s.run = page.Run
 	s.incomplete = !page.Complete
+	s.active = page.Active
 	for i := range page.Records {
 		rec := &page.Records[i]
 		switch rec.Kind {
@@ -211,28 +212,54 @@ func (s *setupSteps) output(rec *workspacelogs.Record) {
 }
 
 func (s *setupSteps) result() setupLogsOutput {
-	out := setupLogsOutput{
-		RunID:        s.run.RunID,
-		CommandState: string(s.run.CommandState),
-		Done: s.run.CommandState != workspacelogs.CommandPending &&
-			s.run.CommandState != workspacelogs.CommandRunning,
-		Failed:     s.run.CommandState == workspacelogs.CommandFailed,
-		Incomplete: s.incomplete,
-		Steps:      []setupStep{},
-	}
-	unfinished := []string{
-		string(workspacelogs.InvocationPending),
-		string(workspacelogs.InvocationDeferred),
-		string(workspacelogs.InvocationRunning),
-	}
+	out := s.commandResult()
 	for _, id := range s.order {
-		step := s.byID[id]
+		step := *s.byID[id]
 		if step.State == string(workspacelogs.InvocationSkipped) && step.Output == "" {
 			continue
 		}
-		out.Done = out.Done && !slices.Contains(unfinished, step.State)
-		out.Failed = out.Failed || step.State == string(workspacelogs.InvocationFailed)
-		out.Steps = append(out.Steps, *step)
+		if !s.active && unfinishedState(step.State) {
+			step.State = string(workspacelogs.InvocationUnknown)
+		}
+		out.Failed = out.Failed || unsuccessfulState(step.State)
+		out.Steps = append(out.Steps, step)
 	}
 	return out
+}
+
+func (s *setupSteps) commandResult() setupLogsOutput {
+	state := s.run.CommandState
+	finished := state != workspacelogs.CommandPending && state != workspacelogs.CommandRunning
+
+	return setupLogsOutput{
+		RunID:        s.run.RunID,
+		CommandState: string(state),
+		Done:         finished && !s.active,
+		Failed: state == workspacelogs.CommandFailed ||
+			state == workspacelogs.CommandCanceled,
+		Incomplete: s.incomplete,
+		Steps:      []setupStep{},
+	}
+}
+
+func unfinishedState(state string) bool {
+	switch workspacelogs.InvocationState(state) {
+	case workspacelogs.InvocationPending,
+		workspacelogs.InvocationDeferred,
+		workspacelogs.InvocationRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+func unsuccessfulState(state string) bool {
+	switch workspacelogs.InvocationState(state) {
+	case workspacelogs.InvocationFailed,
+		workspacelogs.InvocationCanceled,
+		workspacelogs.InvocationUnknown:
+		return true
+	default:
+		return false
+	}
 }
