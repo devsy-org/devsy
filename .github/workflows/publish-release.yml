@@ -15,10 +15,16 @@ on:
         description: Release notes in Markdown
         required: true
         type: string
+      skip_checks:
+        description: Release a commit that has no passing CI Success check, such as a private security fix
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
   actions: write
+  checks: read
 
 concurrency:
   group: publish-release
@@ -37,6 +43,7 @@ jobs:
           TAG: ${{ inputs.tag }}
           COMMIT: ${{ inputs.commit }}
           NOTES: ${{ inputs.notes }}
+          SKIP_CHECKS: ${{ inputs.skip_checks }}
         run: |
           set -euo pipefail
           fail() {
@@ -48,6 +55,11 @@ jobs:
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "commit must be a full 40 character SHA"
           [[ -n "${NOTES//[[:space:]]/}" ]] || fail "release notes are empty"
           gh api "repos/$REPO/commits/$COMMIT" --silent || fail "commit $COMMIT is not in $REPO"
+          if [[ "$SKIP_CHECKS" != "true" ]]; then
+            passed=$(gh api "repos/$REPO/commits/$COMMIT/check-runs?check_name=CI%20Success&filter=latest" \
+              --jq '[.check_runs[] | select(.conclusion == "success")] | length')
+            [[ "$passed" -gt 0 ]] || fail "CI Success has not passed on $COMMIT"
+          fi
           tags=$(gh api "repos/$REPO/git/matching-refs/tags/$TAG" --jq '.[].ref')
           releases=$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[].tag_name')
           if grep -qxF "refs/tags/$TAG" <<<"$tags" || grep -qxF "$TAG" <<<"$releases"; then
