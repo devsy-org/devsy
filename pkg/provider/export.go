@@ -18,6 +18,7 @@ var excludedPaths = []string{
 	"temp/",
 	".tmp/",
 	"tmp/",
+	WorkspaceEnvFile,
 }
 
 type ExportConfig struct {
