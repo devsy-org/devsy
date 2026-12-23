@@ -345,6 +345,13 @@ jobs:
           name: desktop-dmg-${{ matrix.name }}
           path: desktop/release/*.dmg
 
+      - name: upload Linux AppImage for homebrew cask
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-appimage-${{ matrix.name }}
+          path: desktop/release/*.AppImage
+
       - name: rewrite manifest URLs to GitHub Release assets
         if: hashFiles('desktop/release/latest*.yml', 'desktop/release/beta*.yml') != ''
         # Windows defaults to pwsh; `$REPO`/`$TAG` would be empty PowerShell vars.
@@ -563,7 +570,14 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: desktop-dmg-*
-          path: ${{ runner.temp }}/devsy-dmg/
+          path: ${{ runner.temp }}/devsy-desktop/
+          merge-multiple: true
+
+      - name: download Linux AppImage artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: desktop-appimage-*
+          path: ${{ runner.temp }}/devsy-desktop/
           merge-multiple: true
 
       - name: flatten CLI artifacts
@@ -585,7 +599,7 @@ jobs:
           REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag || github.ref_name }}
           BIN_DIR: ${{ runner.temp }}/devsy-bin
-          DMG_DIR: ${{ runner.temp }}/devsy-dmg
+          DESKTOP_DIR: ${{ runner.temp }}/devsy-desktop
         run: |
           set -euo pipefail
 
@@ -602,7 +616,7 @@ jobs:
             --tag "$TAG" \
             --out tap/Formula/devsy.rb
           go run ./hack/homebrew_cask \
-            --dmg-dir "$DMG_DIR" \
+            --desktop-dir "$DESKTOP_DIR" \
             --repo "$REPO" \
             --tag "$TAG" \
             --out tap/Casks/devsy.rb
