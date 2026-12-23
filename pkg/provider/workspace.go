@@ -413,6 +413,22 @@ type CLIOptions struct {
 	ForceInternalBuildKit bool `json:"forceInternalBuildKit,omitempty"`
 }
 
+type GitCheckoutOptions struct {
+	CloneStrategy         git.CloneStrategy
+	LFSMode               git.LFSMode
+	RecursiveSubmodules   bool
+	StrictHostKeyChecking bool
+}
+
+func (o CLIOptions) GitCheckout() GitCheckoutOptions {
+	return GitCheckoutOptions{
+		CloneStrategy:         o.GitCloneStrategy,
+		LFSMode:               o.GitLFSMode,
+		RecursiveSubmodules:   o.GitCloneRecursiveSubmodules,
+		StrictHostKeyChecking: o.StrictHostKeyChecking,
+	}
+}
+
 // BuildOptions extends CLIOptions with additional build-specific configuration.
 type BuildOptions struct {
 	CLIOptions

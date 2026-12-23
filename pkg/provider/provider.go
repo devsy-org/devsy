@@ -150,6 +150,15 @@ type ProviderAgentConfig struct {
 	External ProviderExternalDriverConfig `json:"external,omitzero"`
 }
 
+type ContainerAgentConfig struct {
+	Local types.StrBool `json:"local,omitempty"`
+}
+
+func (c ContainerAgentConfig) IsLocal() bool {
+	local, _ := c.Local.Bool()
+	return local
+}
+
 type ProviderDockerlessOptions struct {
 	// Disabled signals if dockerless building is disabled
 	Disabled types.StrBool `json:"disabled,omitempty"`

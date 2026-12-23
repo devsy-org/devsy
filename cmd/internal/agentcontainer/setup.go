@@ -633,9 +633,9 @@ func (cmd *SetupContainerCmd) cloneRepositoryIfNeeded(
 
 	return agent.CloneRepositoryForWorkspace(ctx, agent.CloneWorkspaceParams{
 		Source:           &workspaceInfo.Source,
-		AgentConfig:      &workspaceInfo.Agent,
+		Agent:            provider2.ContainerAgentConfig{Local: workspaceInfo.Agent.Local},
 		WorkspaceDir:     setupInfo.SubstitutionContext.ContainerWorkspaceFolder,
-		Options:          workspaceInfo.CLIOptions,
+		Git:              workspaceInfo.CLIOptions.GitCheckout(),
 		OverwriteContent: true,
 		Reporter:         reporter,
 	})
