@@ -569,9 +569,9 @@ export class CliRunner {
     if (child.stdout) {
       const applyBackpressure = backpressureController(child.stdout)
       const rl = createInterface({ input: child.stdout })
-      rl.on("line", (line) => {
+      rl.on("line", (raw) => {
         if (suppressCallbacks) return
-        line = redact(line)
+        const line = redact(raw)
         const parsed = parseStderrLine(line)
         const direct = cliErrorFromEnvelope(parsed)
         const statusError = parsed?.error as
@@ -602,9 +602,9 @@ export class CliRunner {
     if (child.stderr) {
       const applyBackpressure = backpressureController(child.stderr)
       const rl = createInterface({ input: child.stderr })
-      rl.on("line", (line) => {
+      rl.on("line", (raw) => {
         if (suppressCallbacks) return
-        line = redact(line)
+        const line = redact(raw)
         const parsed = parseStderrLine(line)
         const direct = cliErrorFromEnvelope(parsed)
         const legacy = cliErrorFromLegacy(parsed)

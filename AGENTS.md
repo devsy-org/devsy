@@ -118,6 +118,9 @@ Run the real VM specs on Linux with KVM before claiming parity.
 - **Style Guide**: Use the Uber style guide https://github.com/uber-go/guide/blob/master/style.md.
 - **Unit Testing**: Prefer using [testify suite](https://github.com/stretchr/testify#suite-package) (`testify/suite`) for writing unit tests.
 - **Linter**: `golangci-lint` via `mise run cli:lint` (or `mise run cli:lint:fix`). Run `mise run cli:lint:ci` before pushing changes.
+- **New and changed code must pass every rule in `.golangci.yaml`.** CI reports only changed lines, so `mise run cli:lint` also lists older findings. Fix the older findings in code you are already changing when the fix stays small.
+- **Design limits**: keep functions within cognitive complexity 15 and cyclomatic complexity 8, at most 4 parameters, 3 results, 3 levels of nesting and 500 lines of code per non-test file. Split by responsibility instead of passing boolean control flags.
+- **Dependency direction** (`depguard`): only `cmd/` may import `pkg/pool`; Cobra stays in `cmd/`, `pkg/clihelp`, `pkg/flags` and `pkg/telemetry` among production code; `pkg/config` and `pkg/types` import no other Devsy package except `pkg/types` and `pkg/version`.
 
 ### TypeScript / Svelte Code Style
 

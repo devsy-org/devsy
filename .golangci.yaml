@@ -13,28 +13,51 @@ formatters:
       - ".*\\.pb\\.go$"
 linters:
   enable:
+    - bodyclose
+    - containedctx
+    - copyloopvar
     - cyclop
     - decorder
     - depguard
     - dupl
     - errcheck
+    - errname
+    - errorlint
+    - exhaustive
     - fatcontext
     - forbidigo
+    - forcetypeassert
     - funcorder
     - funlen
+    - gochecknoinits
+    - gocognit
     - goconst
     - gocritic
     - godot
     - gosec
+    - iface
+    - interfacebloat
+    - intrange
     - lll
     - misspell
     - modernize
+    - nakedret
     - nestif
+    - nilerr
+    - nilnil
+    - noctx
     - nolintlint
+    - predeclared
+    - recvcheck
     - revive
     - staticcheck
+    - testifylint
+    - thelper
+    - unconvert
     - unparam
     - unused
+    - usestdlibvars
+    - usetesting
     - whitespace
   exclusions:
     rules:
@@ -45,6 +68,23 @@ linters:
           - gosec
         text: "G101"
         path: "pkg/telemetry/analytics/client.go"
+      - path: "_test\\.go$|^e2e/"
+        linters:
+          - forcetypeassert
+          - gocognit
+          - noctx
+      - path: "_test\\.go$|^e2e/"
+        linters:
+          - revive
+        text: "^(file-length-limit|flag-parameter):"
+      - path: "^logging/"
+        linters:
+          - recvcheck
+      - path: "^logging/"
+        linters:
+          - gocritic
+          - revive
+        text: "^(unnamedResult|stringConcatSimplify|flag-parameter|confusing-results):"
       - path: "hack/"
         linters:
           - forbidigo
@@ -83,6 +123,38 @@ linters:
               desc: keep tooling imports out of production code
             - pkg: "github.com/devsy-org/devsy/hack/"
               desc: keep tooling imports out of production code
+        pool:
+          files:
+            - "!$test"
+            - "!**/cmd/**"
+            - "!**/pkg/pool/**"
+          deny:
+            - pkg: "github.com/devsy-org/devsy/pkg/pool/"
+              desc: only commands may depend on Pools
+        cobra:
+          files:
+            - "!$test"
+            - "!**/cmd/**"
+            - "!**/pkg/clihelp/**"
+            - "!**/pkg/flags/**"
+            - "!**/pkg/telemetry/**"
+            - "!**/hack/**"
+            - "!**/e2e/**"
+          deny:
+            - pkg: "github.com/spf13/cobra"
+              desc: keep command parsing in cmd
+        foundation:
+          list-mode: lax
+          files:
+            - "**/pkg/config/**"
+            - "**/pkg/types/**"
+            - "!$test"
+          allow:
+            - "github.com/devsy-org/devsy/pkg/types$"
+            - "github.com/devsy-org/devsy/pkg/version$"
+          deny:
+            - pkg: "github.com/devsy-org/devsy/"
+              desc: foundation packages must not depend on the rest of Devsy
         retired:
           deny:
             - pkg: "github.com/devsy-org/devsy/pkg/ssh/server/port$"
@@ -91,6 +163,19 @@ linters:
               desc: import the package that owns the helper
             - pkg: "github.com/devsy-org/devsy/pkg/util/"
               desc: import the package that owns the helper
+    exhaustive:
+      default-signifies-exhaustive: true
+    gocognit:
+      min-complexity: 15
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - style
+        - opinionated
+      disabled-checks:
+        - whyNoLint
+    nakedret:
+      max-func-lines: 5
     errorlint:
       errorf: false
       asserts: true
@@ -107,5 +192,37 @@ linters:
           arguments: [4]
         - name: function-result-limit
           arguments: [3]
+        - name: max-control-nesting
+          arguments: [3]
+        - name: file-length-limit
+          arguments:
+            - max: 500
+              skipComments: true
+              skipBlankLines: true
         - name: blank-imports
+        - name: confusing-results
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: early-return
+        - name: empty-block
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: flag-parameter
+        - name: import-shadowing
+        - name: increment-decrement
+        - name: indent-error-flow
         - name: nested-structs
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: use-any
+        - name: var-declaration
+        - name: var-naming
