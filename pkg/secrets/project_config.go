@@ -1,6 +1,7 @@
 package secrets
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,6 +34,9 @@ func ParseProjectConfig(data []byte) (*ProjectConfig, error) {
 	}
 	cfg := &ProjectConfig{}
 	if err := yaml.Unmarshal(data, cfg); err != nil {
+		if jsonErr := jsonSyntaxError(data); jsonErr != nil {
+			return nil, fmt.Errorf("invalid JSON: %w", jsonErr)
+		}
 		return nil, fmt.Errorf("parse project secret configuration: %w", err)
 	}
 	if err := ValidateProjectConfig(cfg); err != nil {
@@ -54,6 +58,17 @@ func parseDevContainerCustomizations(data []byte) (*ProjectConfig, bool, error) 
 	}
 	cfg, err := decodeDevsyCustomizations(rawDevsy)
 	return cfg, true, err
+}
+
+func jsonSyntaxError(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	for _, prefix := range []string{"{", "//", "/*"} {
+		if bytes.HasPrefix(trimmed, []byte(prefix)) {
+			_, err := hujson.Parse(bytes.Clone(trimmed))
+			return err
+		}
+	}
+	return nil
 }
 
 // devsyCustomizations returns the customizations.devsy value of a devcontainer
