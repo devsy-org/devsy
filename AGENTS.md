@@ -102,7 +102,7 @@ the release bundle cache in `.github/workflows/pr-ci.yml`, and the external
 provider minimum in `sites/docs-devsy-sh/content/docs/managing-providers/microsandbox.mdx`
 together. `TestMicrosandboxPins` checks those runtime values with
 `go test ./hack/microsandbox -run TestMicrosandboxPins`.
-The Linux CI bundle uses msb 0.7.13 and `libkrunfw.so.5.6.1`. Keep the
+The Linux CI bundle uses msb 0.8.7 and `libkrunfw.so.5.6.1`. Keep the
 built-in driver's ownership synchronization and explicit recreation minimums
 separate from the external provider minimum. The docs page lists each check.
 The prefetch helper reads runtime asset names and checksums from the published provider manifest.
