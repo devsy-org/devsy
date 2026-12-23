@@ -420,6 +420,9 @@ func (cmd *UpCmd) prepareResolvedWorkspaceSecrets(
 	if err != nil {
 		return err
 	}
+	if err := cmd.restoreWorkspaceEnv(client); err != nil {
+		return err
+	}
 	return cmd.prepareSecretsWithProject(ctx, devsyConfig, projectSecrets)
 }
 

@@ -185,6 +185,8 @@ Recreating keeps only the project folder and mounted volumes. Anything else in t
 devsy workspace up my-workspace --recreate
 ```
 
+Devsy saves the values you pass with `--workspace-env` and `--workspace-env-file`, and applies them again on later `up` and recreate runs. A new value for the same name replaces the saved one. To stop saving a variable, pass it with an empty value, such as `--workspace-env NAME=`. The values are stored as plain text in the workspace directory on your machine, so use `--secret` for sensitive values.
+
 ## Reset a workspace
 
 A reset recreates the container and prepares the source again. For a Git workspace, Devsy removes the existing project folder and clones the configured ref again. For a local-folder workspace, Devsy re-seeds its managed named volumes from the local folder. Bind mounts and unmanaged volumes stay.
