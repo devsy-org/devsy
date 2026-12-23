@@ -11,8 +11,6 @@ import (
 	"strings"
 	"sync"
 
-	managementv1 "github.com/devsy-org/api/pkg/apis/management/v1"
-	storagev1 "github.com/devsy-org/api/pkg/apis/storage/v1"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -274,7 +272,7 @@ type listPlatformInstancesParams struct {
 func listPlatformInstances(
 	ctx context.Context,
 	params listPlatformInstancesParams,
-) ([]managementv1.DevsyWorkspaceInstance, error) {
+) ([]proxyInstance, error) {
 	if !params.providerConfig.IsProxyProvider() {
 		return nil, fmt.Errorf("cannot list platform workspaces with provider %s", params.provider)
 	}
@@ -288,7 +286,7 @@ func listPlatformInstances(
 }
 
 func platformWorkspaceFromInstance(
-	instance managementv1.DevsyWorkspaceInstance,
+	instance proxyInstance,
 	provider string,
 	defaultContext string,
 ) *providerpkg.Workspace {
@@ -297,13 +295,13 @@ func platformWorkspaceFromInstance(
 		return nil
 	}
 
-	id := instance.GetLabels()[storagev1.DevsyWorkspaceIDLabel]
+	id := instance.GetLabels()[instanceIDLabel]
 	if id == "" {
 		log.Debugf("no ID label for platform workspace %q found, skipping", instance.GetName())
 		return nil
 	}
 
-	uid := instance.GetLabels()[storagev1.DevsyWorkspaceUIDLabel]
+	uid := instance.GetLabels()[instanceUIDLabel]
 	if uid == "" {
 		log.Debugf("no UID label for platform workspace %q found, skipping", instance.GetName())
 		return nil
@@ -328,15 +326,15 @@ func platformWorkspaceFromInstance(
 }
 
 func platformWorkspaceSource(
-	instance managementv1.DevsyWorkspaceInstance,
+	instance proxyInstance,
 ) providerpkg.WorkspaceSource {
 	source := providerpkg.WorkspaceSource{}
 	if instance.Annotations == nil ||
-		instance.Annotations[storagev1.DevsyWorkspaceSourceAnnotation] == "" {
+		instance.Annotations[instanceSourceAnnotation] == "" {
 		return source
 	}
 
-	rawSource := instance.Annotations[storagev1.DevsyWorkspaceSourceAnnotation]
+	rawSource := instance.Annotations[instanceSourceAnnotation]
 	s := providerpkg.ParseWorkspaceSource(rawSource)
 	if s == nil {
 		log.Warnf("unable to parse workspace source: source=%s", rawSource)
@@ -345,7 +343,7 @@ func platformWorkspaceSource(
 	return *s
 }
 
-func platformWorkspaceLastUsed(instance managementv1.DevsyWorkspaceInstance) types.Time {
+func platformWorkspaceLastUsed(instance proxyInstance) types.Time {
 	if sleepModeConfig := instance.Status.SleepModeConfig; sleepModeConfig != nil {
 		return types.Unix(sleepModeConfig.Status.LastActivity, 0)
 	}
@@ -353,7 +351,7 @@ func platformWorkspaceLastUsed(instance managementv1.DevsyWorkspaceInstance) typ
 	return types.Unix(parseLastActivity(instance), 0)
 }
 
-func parseLastActivity(instance managementv1.DevsyWorkspaceInstance) int64 {
+func parseLastActivity(instance proxyInstance) int64 {
 	val, ok := instance.Annotations[lastActivityAnnotation]
 	if !ok {
 		return 0
@@ -370,7 +368,7 @@ func parseLastActivity(instance managementv1.DevsyWorkspaceInstance) int64 {
 	return parsed
 }
 
-func platformWorkspaceCreationTimestamp(instance managementv1.DevsyWorkspaceInstance) types.Time {
+func platformWorkspaceCreationTimestamp(instance proxyInstance) types.Time {
 	if instance.CreationTimestamp.IsZero() {
 		return types.Time{}
 	}
@@ -408,7 +406,7 @@ func listInstancesProxyProvider(
 	devsyConfig *config.Config,
 	provider string,
 	providerConfig *providerpkg.ProviderConfig,
-) ([]managementv1.DevsyWorkspaceInstance, error) {
+) ([]proxyInstance, error) {
 	opts := devsyConfig.ProviderOptions(provider)
 	opts[config.EnvFilterByOwner] = config.OptionValue{Value: "true"}
 	var stdout bytes.Buffer
@@ -431,7 +429,7 @@ func listInstancesProxyProvider(
 		return nil, nil
 	}
 
-	instances := []managementv1.DevsyWorkspaceInstance{}
+	instances := []proxyInstance{}
 	if err := json.Unmarshal(stdout.Bytes(), &instances); err != nil {
 		return nil, err
 	}

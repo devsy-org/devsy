@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"strconv"
@@ -112,7 +113,10 @@ func (cmd *CredentialsServerCmd) Run(ctx context.Context, port int) error {
 	}
 	defer func() { _ = ln.Close() }()
 
-	tunnelClient, err := tunnelserver.NewTunnelClient(os.Stdin, os.Stdout)
+	tunnelClient, err := tunnelserver.NewTunnelClient(
+		cancelOnReadError(os.Stdin, cancel),
+		os.Stdout,
+	)
 	if err != nil {
 		return fmt.Errorf("error creating tunnel client: %w", err)
 	}
@@ -144,6 +148,23 @@ func (cmd *CredentialsServerCmd) Run(ctx context.Context, port int) error {
 	defer cleanupGitSigning()
 
 	return <-serverDone
+}
+
+type tunnelReader struct {
+	reader io.Reader
+	cancel context.CancelFunc
+}
+
+func cancelOnReadError(reader io.Reader, cancel context.CancelFunc) io.Reader {
+	return &tunnelReader{reader: reader, cancel: cancel}
+}
+
+func (r *tunnelReader) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	if err != nil {
+		r.cancel()
+	}
+	return n, err
 }
 
 func (cmd *CredentialsServerCmd) readiness(ctx context.Context, port int) credentials.Readiness {
