@@ -9,6 +9,7 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/pkg/clierr"
+	"github.com/devsy-org/devsy/pkg/config"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
@@ -170,16 +171,22 @@ func (cmd *taskLogsCmd) run(ctx context.Context, id string) error {
 		return fmt.Errorf("--interval must be positive, got %q", cmd.Interval)
 	}
 	return followTask(ctx, store, followTaskOptions{
-		id:       id,
-		interval: interval,
-		emitJSON: emitJSON,
+		id:             id,
+		interval:       interval,
+		emitJSON:       emitJSON,
+		suppressStatus: followStatusSuppressed(cmd.NoStatus),
 	})
 }
 
+func followStatusSuppressed(noStatus bool) bool {
+	return noStatus && os.Getenv(config.EnvUI) != "true"
+}
+
 type followTaskOptions struct {
-	id       string
-	interval time.Duration
-	emitJSON bool
+	id             string
+	interval       time.Duration
+	emitJSON       bool
+	suppressStatus bool
 }
 
 type taskFollowerStore interface {
@@ -193,10 +200,7 @@ func followTask(ctx context.Context, store taskFollowerStore, opts followTaskOpt
 	ticker := time.NewTicker(opts.interval)
 	defer ticker.Stop()
 
-	tailer := newLogTailer(opts.id)
-	if opts.emitJSON {
-		tailer.statusOut = os.Stdout
-	}
+	tailer := newFollowTailer(opts)
 	defer tailer.flush(os.Stderr)
 
 	for {
@@ -206,7 +210,9 @@ func followTask(ctx context.Context, store taskFollowerStore, opts followTaskOpt
 		if err != nil {
 			return err
 		}
-		emitTaskTransition(last, state, opts.emitJSON)
+		if !opts.suppressStatus {
+			emitTaskTransition(last, state, opts.emitJSON)
+		}
 		last = state
 
 		if state.Status.Terminal() {
@@ -221,6 +227,14 @@ func followTask(ctx context.Context, store taskFollowerStore, opts followTaskOpt
 		case <-ticker.C:
 		}
 	}
+}
+
+func newFollowTailer(opts followTaskOptions) *logTailer {
+	tailer := newLogTailer(opts.id)
+	if opts.emitJSON && !opts.suppressStatus {
+		tailer.statusOut = os.Stdout
+	}
+	return tailer
 }
 
 func readTaskForFollower(
