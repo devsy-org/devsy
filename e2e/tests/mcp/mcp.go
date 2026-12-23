@@ -51,7 +51,10 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 
 	ginkgo.It("creates, stops, starts and deletes a workspace with its own tools",
 		func(ctx context.Context) {
-			tempDir, f, err := framework.SetupDockerWorkspace("tests/mcp/testdata/basic", initialDir)
+			tempDir, f, err := framework.SetupDockerWorkspace(
+				"tests/mcp/testdata/basic",
+				initialDir,
+			)
 			framework.ExpectNoError(err)
 
 			client, err := f.StartMCPServer(ctx)
