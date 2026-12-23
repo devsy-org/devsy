@@ -1,8 +1,6 @@
 package flags
 
 import (
-	"errors"
-	"os"
 
 	pkgflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
@@ -111,25 +109,4 @@ func BindGlobalEnv(flags *flag.FlagSet) {
 	for _, name := range globalEnvFlags {
 		pkgflags.BindEnv(flags, name)
 	}
-}
-
-func BindPassiveGlobalEnv(flags *flag.FlagSet) error {
-	for _, name := range globalEnvFlags {
-		if err := bindPassiveEnvFlag(flags, name); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func bindPassiveEnvFlag(flags *flag.FlagSet, name string) error {
-	envName := pkgflags.EnvName(name)
-	if err := flags.SetAnnotation(name, pkgflags.EnvAnnotation, []string{envName}); err != nil {
-		return err
-	}
-	value := os.Getenv(envName)
-	if value != "" && flags.Set(name, value) != nil {
-		return errors.New("invalid inherited flag for dependency inspection")
-	}
-	return nil
 }

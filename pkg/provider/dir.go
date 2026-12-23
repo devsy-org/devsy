@@ -323,14 +323,6 @@ func LoadProviderConfigWithPathManager(
 	return loadProviderConfigWithReader(pm, context, provider, os.ReadFile)
 }
 
-func LoadProviderConfigForPassiveInspection(
-	pm config.PathManager, context, name string,
-) (*ProviderConfig, error) {
-	return loadProviderConfigWithReader(pm, context, name, func(path string) ([]byte, error) {
-		return config.ReadPassiveMetadata(path, 2<<20)
-	})
-}
-
 func loadProviderConfigWithReader(
 	pm config.PathManager, context, provider string, read func(string) ([]byte, error),
 ) (*ProviderConfig, error) {
