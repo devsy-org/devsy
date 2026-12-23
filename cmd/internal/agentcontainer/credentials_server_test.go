@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strings"
 	"sync"
@@ -184,4 +185,21 @@ func TestClaimPort_WrapsNonAddrInUseErrorsWithoutSentinel(t *testing.T) {
 	_, err := claimPort(-1)
 	require.Error(t, err)
 	assert.False(t, errors.Is(err, errPortOwnedByAnotherSession))
+}
+
+func TestCancelOnReadErrorStopsWhenTunnelCloses(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reader, writer := io.Pipe()
+	wrapped := cancelOnReadError(reader, cancel)
+
+	go func() { _, _ = writer.Write([]byte("x")) }()
+	_, err := wrapped.Read(make([]byte, 1))
+	require.NoError(t, err)
+	require.NoError(t, ctx.Err())
+
+	require.NoError(t, writer.Close())
+	_, err = wrapped.Read(make([]byte, 1))
+	require.ErrorIs(t, err, io.EOF)
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
 }
