@@ -480,6 +480,7 @@ func Tunnel(ctx context.Context, opts TunnelOptions) error {
 			})
 		},
 		IsLocal:                     false,
+		WorkspaceAgent:              true,
 		RemoteAgentPath:             remoteAgentPath,
 		DownloadURL:                 opts.DownloadURL,
 		PreferDownloadFromRemoteUrl: new(false),

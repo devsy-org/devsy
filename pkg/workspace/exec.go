@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -230,23 +231,7 @@ type ContainerRuntime interface {
 	ProbeEnv(ctx context.Context, target ContainerTarget, probeMode string) map[string]string
 }
 
-// CommandExitError preserves a guest command's exit status at the CLI boundary.
-type CommandExitError struct {
-	Code  int
-	Cause error
-}
-
-func (e *CommandExitError) Error() string {
-	if e.Cause != nil {
-		if e.Code == 0 {
-			return fmt.Sprintf("workspace command output: %v", e.Cause)
-		}
-		return fmt.Sprintf("workspace command failed with exit code %d: %v", e.Code, e.Cause)
-	}
-	return fmt.Sprintf("workspace command failed with exit code %d", e.Code)
-}
-
-func (e *CommandExitError) Unwrap() error { return e.Cause }
+type CommandExitError = clierr.CommandExitError
 
 // CommandRuntime exposes the native CLI used by legacy raw-command callers.
 type CommandRuntime interface {

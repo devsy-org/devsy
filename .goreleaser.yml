@@ -37,6 +37,18 @@ builds:
       - netgo
       - osusergo
 
+  - id: devsy-agent
+    main: ./cmd/devsy-agent
+    goos: [linux]
+    goarch: [amd64, arm64]
+    binary: devsy-agent-{{ .Os }}-{{ .Arch }}
+    ldflags: -s -w -extldflags '-static' -X main.build={{ .Env.DEVSY_CLI_VERSION }} -X main.commit={{ .Commit }} -X main.date={{ .Date }} -X github.com/devsy-org/devsy/pkg/version.version={{ .Env.DEVSY_CLI_VERSION }} -X github.com/devsy-org/devsy/pkg/telemetry/analytics.posthogAPIKey={{ envOrDefault "DEVSY_POSTHOG_API_KEY" "" }}
+    env:
+      - CGO_ENABLED=0
+    tags:
+      - netgo
+      - osusergo
+
   - id: devsy-darwin
     goos: [darwin]
     goarch: [amd64, arm64]
@@ -74,6 +86,7 @@ builds:
 
 archives:
   - formats: [tar.gz]
+    ids: [devsy, devsy-linux, devsy-darwin, devsy-windows, devsy-homebrew, devsy-dev]
     format_overrides:
       - goos: windows
         formats: [zip]

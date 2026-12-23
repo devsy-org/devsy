@@ -1,4 +1,4 @@
-package agentcontainer_test
+package main
 
 import (
 	"os/exec"
@@ -22,6 +22,10 @@ func TestContainerAgentStaysFreeOfHostOnlyLibraries(t *testing.T) {
 			"k8s.io/client-go/kubernetes",
 			"k8s.io/client-go/rest",
 			"k8s.io/client-go/tools/clientcmd",
+			"github.com/moby/buildkit/client",
+			"github.com/devsy-org/devsy/pkg/driver",
+			"github.com/devsy-org/devsy/pkg/workspace/",
+			"github.com/devsy-org/devsy/cmd/internal/agentworkspace",
 		} {
 			assert.False(
 				t,

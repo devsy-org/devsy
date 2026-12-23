@@ -1,4 +1,4 @@
-package cmdinternal
+package inworkspace
 
 import (
 	"context"

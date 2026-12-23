@@ -1,4 +1,4 @@
-package cmdinternal
+package inworkspace
 
 import (
 	"errors"
@@ -16,7 +16,8 @@ func TestGHCommandForwardsArgumentsAndConfiguresLogging(t *testing.T) {
 		t.Run(level, func(t *testing.T) {
 			t.Setenv(config.EnvLogLevel, level)
 			t.Cleanup(func() { log.Init(log.Config{DefaultLevel: log.DefaultLevel}) })
-			parent := NewInternalCmd(&flags.GlobalFlags{})
+			parent := &cobra.Command{Use: "internal"}
+			AddInternalCommands(parent, &flags.GlobalFlags{})
 			parent.PersistentPreRunE = func(*cobra.Command, []string) error {
 				return errors.New("parent initialization must not run")
 			}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/devsy-org/devsy/cmd/cliruntime"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -42,13 +43,13 @@ func TestRetiredFlagsFailWithReplacement(t *testing.T) {
 
 func TestLogOutputIsAnAliasForLogFormat(t *testing.T) {
 	for _, args := range [][]string{
-		{"--log-output", logFormatJSON},
+		{"--log-output", cliruntime.LogFormatJSON},
 		{"--log-output=json"},
 	} {
 		rootCmd, globalFlags := BuildRoot()
 		require.NoError(t, rootCmd.PersistentFlags().Parse(args))
-		assert.Equal(t, logFormatJSON, globalFlags.LogFormat)
-		assert.Equal(t, logFormatJSON, logFormatFromArgs(args))
+		assert.Equal(t, cliruntime.LogFormatJSON, globalFlags.LogFormat)
+		assert.Equal(t, cliruntime.LogFormatJSON, cliruntime.LogFormatFromArgs(args))
 	}
 }
 

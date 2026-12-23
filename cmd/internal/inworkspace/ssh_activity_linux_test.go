@@ -1,6 +1,6 @@
 //go:build linux
 
-package cmdinternal
+package inworkspace
 
 import (
 	"context"

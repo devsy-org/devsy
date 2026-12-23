@@ -806,6 +806,7 @@ jobs:
           version: "~> v2"
           args: >-
             build --id devsy-${{ matrix.os }} --snapshot
+            ${{ matrix.os == 'linux' && '--id devsy-agent' || '' }}
             ${{ matrix.os == 'linux' && '--single-target' || '' }}
         env:
           DEVSY_CLI_VERSION: v0.0.0
@@ -819,7 +820,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: devsy-${{ matrix.os }}
-          path: dist/devsy-${{ matrix.os }}_*/devsy-${{ matrix.os }}-*
+          path: |
+            dist/devsy-${{ matrix.os }}_*/devsy-${{ matrix.os }}-*
+            dist/devsy-agent_*/devsy-agent-*
 
       - name: build MicroSandbox CI helper
         if: matrix.os == 'linux' && matrix.build_microsandbox

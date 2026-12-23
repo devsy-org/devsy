@@ -15,7 +15,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/options"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/transport"
 	"github.com/devsy-org/devsy/pkg/types"
 )
@@ -138,9 +138,9 @@ func (e *machineExecutor) executeReportingOutput(ctx context.Context, cfg execCo
 		FallbackLevel: log.LevelInfo,
 		CaptureLines:  failureOutputLines,
 		CaptureBytes:  failureOutputBytes,
-		Redactor: secrets.Combine(
-			secrets.NewRedactor(passwords),
-			secrets.NewEnvironmentRedactor(options),
+		Redactor: secretmask.Combine(
+			secretmask.NewRedactor(passwords),
+			secretmask.NewEnvironmentRedactor(options),
 		),
 	})
 	cfg.stdout = output

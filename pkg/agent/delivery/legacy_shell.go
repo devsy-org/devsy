@@ -33,6 +33,7 @@ func (d *LegacyShellDelivery) DeliverPostStart(ctx context.Context, opts PostSta
 	}
 
 	if err := agent.InjectAgent(ctx, &agent.InjectOptions{
+		WorkspaceAgent:              true,
 		Exec:                        d.ExecFunc,
 		IsLocal:                     false,
 		RemoteAgentPath:             d.remoteAgentPath(),

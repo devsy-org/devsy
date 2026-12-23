@@ -1,4 +1,4 @@
-package agentworkspace
+package inworkspace
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/git"
+	devsygit "github.com/devsy-org/devsy/pkg/git"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/spf13/cobra"
 )
@@ -67,8 +67,8 @@ func (cmd *InstallDotfilesCmd) Run(ctx context.Context) error {
 	if err != nil {
 		log.Infof("Cloning dotfiles %s", cmd.Repository)
 
-		gitInfo := git.NormalizeRepository(cmd.Repository)
-		if err := git.At(targetDir, git.WithStrictHostKeyChecking(cmd.StrictHostKeyChecking)).
+		gitInfo := devsygit.NormalizeRepository(cmd.Repository)
+		if err := devsygit.At(targetDir, devsygit.WithStrictHostKeyChecking(cmd.StrictHostKeyChecking)).
 			CloneFromInfo(ctx, gitInfo, ""); err != nil {
 			return err
 		}

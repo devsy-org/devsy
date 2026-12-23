@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/cmd/cliruntime"
 	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -25,11 +26,11 @@ const (
 
 func TestExitCodeForError_WorkspaceNotFound(t *testing.T) {
 	err := fmt.Errorf("get workspace: %w", workspace.ErrWorkspaceNotFound)
-	assert.Equal(t, exitcode.Retryable, exitCodeForError(err, true))
+	assert.Equal(t, exitcode.Retryable, cliruntime.ExitCodeForError(err, true))
 }
 
 func TestExitCodeForError_GenericFailure(t *testing.T) {
-	assert.Equal(t, exitcode.Failure, exitCodeForError(fmt.Errorf("boom"), true))
+	assert.Equal(t, exitcode.Failure, cliruntime.ExitCodeForError(fmt.Errorf("boom"), true))
 }
 
 func TestRenderCLIErrorRedactsEnvironmentSecrets(t *testing.T) {
@@ -38,7 +39,7 @@ func TestRenderCLIErrorRedactsEnvironmentSecrets(t *testing.T) {
 	require.NoError(t, err)
 	original := os.Stderr
 	os.Stderr = w
-	renderCLIError(&clierr.CLIError{
+	cliruntime.RenderCLIError(&clierr.CLIError{
 		Code:    clierr.CodeUnknown,
 		Message: "failed with root-error-secret-846302",
 		Hint:    "remove root-error-secret-846302 and retry",
@@ -60,7 +61,10 @@ func TestRenderCLIErrorMachineModeWritesDirectEnvelope(t *testing.T) {
 	require.NoError(t, err)
 	original := os.Stderr
 	os.Stderr = w
-	renderCLIError(&clierr.CLIError{Code: clierr.CodeUnknown, Message: "machine failure"}, true)
+	cliruntime.RenderCLIError(
+		&clierr.CLIError{Code: clierr.CodeUnknown, Message: "machine failure"},
+		true,
+	)
 	require.NoError(t, w.Close())
 	os.Stderr = original
 	var envelope struct {
@@ -82,7 +86,7 @@ func TestRenderCLIErrorMachineModeIgnoresDiagnosticLevel(t *testing.T) {
 			require.NoError(t, err)
 			original := os.Stderr
 			os.Stderr = w
-			renderCLIError(
+			cliruntime.RenderCLIError(
 				&clierr.CLIError{Code: clierr.CodeUnknown, Message: "machine failure"},
 				true,
 			)
@@ -106,8 +110,16 @@ func TestTopLevelCommand(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"daemon stays in sandbox", []string{internalCommand, "daemon-local"}, internalCommand},
-		{"nested internal command", []string{internalCommand, "ssh-server"}, internalCommand},
+		{
+			"daemon stays in sandbox",
+			[]string{cliruntime.InternalCommand, "daemon-local"},
+			cliruntime.InternalCommand,
+		},
+		{
+			"nested internal command",
+			[]string{cliruntime.InternalCommand, "ssh-server"},
+			cliruntime.InternalCommand,
+		},
 		{"workspace up routes to host", []string{cmdWorkspace, "up", "."}, cmdWorkspace},
 		{"workspace ssh routes to host", []string{cmdWorkspace, "ssh", "my-ws"}, cmdWorkspace},
 		{"provider list routes to host", []string{cmdProvider, cmdList}, cmdProvider},
@@ -118,7 +130,7 @@ func TestTopLevelCommand(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			found, _, err := rootCmd.Find(tc.args)
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, topLevelCommand(found))
+			assert.Equal(t, tc.want, cliruntime.TopLevelCommand(found))
 		})
 	}
 }
@@ -131,47 +143,57 @@ func TestLogFormatFromArgs(t *testing.T) {
 		want string
 	}{
 		{"absent returns empty", []string{cmdProvider, cmdList}, "", ""},
-		{"space-separated", []string{"up", flagLogFormat, logFormatJSON}, "", logFormatJSON},
+		{
+			"space-separated",
+			[]string{"up", cliruntime.FlagLogFormat, cliruntime.LogFormatJSON},
+			"",
+			cliruntime.LogFormatJSON,
+		},
 		{
 			"equals-form",
-			[]string{flagLogFormat + "=" + logFormatJSON, "up"},
+			[]string{cliruntime.FlagLogFormat + "=" + cliruntime.LogFormatJSON, "up"},
 			"",
-			logFormatJSON,
+			cliruntime.LogFormatJSON,
 		},
 		{
 			"flag before unknown command",
-			[]string{flagLogFormat, logFormatLogfmt, "bogus"},
+			[]string{cliruntime.FlagLogFormat, cliruntime.LogFormatLogfmt, "bogus"},
 			"",
-			logFormatLogfmt,
+			cliruntime.LogFormatLogfmt,
 		},
-		{"trailing flag with no value returns empty", []string{"up", flagLogFormat}, "", ""},
+		{
+			"trailing flag with no value returns empty",
+			[]string{"up", cliruntime.FlagLogFormat},
+			"",
+			"",
+		},
 		{
 			"environment fills in when the flag is absent",
 			[]string{"up"},
-			logFormatJSON,
-			logFormatJSON,
+			cliruntime.LogFormatJSON,
+			cliruntime.LogFormatJSON,
 		},
 		{
 			"flag wins over environment",
-			[]string{"up", flagLogFormat, logFormatText},
-			logFormatJSON,
-			logFormatText,
+			[]string{"up", cliruntime.FlagLogFormat, cliruntime.LogFormatText},
+			cliruntime.LogFormatJSON,
+			cliruntime.LogFormatText,
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(config.EnvLogFormat, tc.env)
-			assert.Equal(t, tc.want, logFormatFromArgs(tc.args))
+			assert.Equal(t, tc.want, cliruntime.LogFormatFromArgs(tc.args))
 		})
 	}
 }
 
 func TestIsMachineLogFormat(t *testing.T) {
-	assert.True(t, isMachineLogFormat(logFormatJSON))
-	assert.True(t, isMachineLogFormat(logFormatLogfmt))
-	assert.False(t, isMachineLogFormat(logFormatText))
-	assert.False(t, isMachineLogFormat(""))
+	assert.True(t, cliruntime.IsMachineLogFormat(cliruntime.LogFormatJSON))
+	assert.True(t, cliruntime.IsMachineLogFormat(cliruntime.LogFormatLogfmt))
+	assert.False(t, cliruntime.IsMachineLogFormat(cliruntime.LogFormatText))
+	assert.False(t, cliruntime.IsMachineLogFormat(""))
 }
 
 func TestIsMachineConsumer(t *testing.T) {
@@ -184,24 +206,24 @@ func TestIsMachineConsumer(t *testing.T) {
 	}{
 		{"internal subtree", "", true, "", true},
 		{"desktop provenance", "", false, config.BoolTrue, true},
-		{"explicit json", logFormatJSON, false, "", true},
-		{"explicit logfmt", logFormatLogfmt, false, "", true},
-		{"explicit text is human", logFormatText, false, "", false},
-		{"internal wins over text", logFormatText, true, "", true},
-		{"desktop wins over text", logFormatText, false, config.BoolTrue, true},
+		{"explicit json", cliruntime.LogFormatJSON, false, "", true},
+		{"explicit logfmt", cliruntime.LogFormatLogfmt, false, "", true},
+		{"explicit text is human", cliruntime.LogFormatText, false, "", false},
+		{"internal wins over text", cliruntime.LogFormatText, true, "", true},
+		{"desktop wins over text", cliruntime.LogFormatText, false, config.BoolTrue, true},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(config.EnvUI, tc.devsyUI)
-			assert.Equal(t, tc.want, isMachineConsumer(tc.logFormat, tc.isInternal))
+			assert.Equal(t, tc.want, cliruntime.IsMachineConsumer(tc.logFormat, tc.isInternal))
 		})
 	}
 }
 
 func TestIsMachineConsumer_TTYFallback(t *testing.T) {
 	t.Setenv(config.EnvUI, "")
-	assert.True(t, isMachineConsumer("", false),
+	assert.True(t, cliruntime.IsMachineConsumer("", false),
 		"non-terminal stderr with no explicit format should be machine mode")
 }
 
@@ -212,10 +234,25 @@ func TestConfigureOutput_SilencesCobra(t *testing.T) {
 		isInternal bool
 		wantSilent bool
 	}{
-		{"json machine", []string{"up", flagLogFormat, logFormatJSON}, false, true},
-		{"logfmt machine", []string{"up", flagLogFormat, logFormatLogfmt}, false, true},
-		{"explicit text is human", []string{"up", flagLogFormat, logFormatText}, false, false},
-		{"internal stays silent", []string{internalCommand}, true, true},
+		{
+			"json machine",
+			[]string{"up", cliruntime.FlagLogFormat, cliruntime.LogFormatJSON},
+			false,
+			true,
+		},
+		{
+			"logfmt machine",
+			[]string{"up", cliruntime.FlagLogFormat, cliruntime.LogFormatLogfmt},
+			false,
+			true,
+		},
+		{
+			"explicit text is human",
+			[]string{"up", cliruntime.FlagLogFormat, cliruntime.LogFormatText},
+			false,
+			false,
+		},
+		{"internal stays silent", []string{cliruntime.InternalCommand}, true, true},
 	}
 
 	origArgs := os.Args
@@ -226,7 +263,12 @@ func TestConfigureOutput_SilencesCobra(t *testing.T) {
 			t.Setenv(config.EnvUI, "")
 			rootCmd, globalFlags := BuildRoot()
 			os.Args = append([]string{devsy}, tc.args...)
-			machineMode := configureOutput(rootCmd, globalFlags, tc.isInternal)
+			machineMode := cliruntime.ConfigureOutput(
+				rootCmd,
+				globalFlags,
+				tc.isInternal,
+				rootPathManager,
+			)
 			assert.Equal(t, tc.wantSilent, machineMode)
 			assert.True(t, rootCmd.SilenceErrors)
 			assert.Equal(t, tc.wantSilent, rootCmd.SilenceUsage)
@@ -242,17 +284,17 @@ func TestConfigureOutput_SelectsDiagnosticLogFormat(t *testing.T) {
 		name string
 		flag string
 	}{
-		{name: logFormatJSON, flag: logFormatJSON},
-		{name: "logfmt", flag: logFormatLogfmt},
-		{name: "text", flag: logFormatText},
+		{name: cliruntime.LogFormatJSON, flag: cliruntime.LogFormatJSON},
+		{name: "logfmt", flag: cliruntime.LogFormatLogfmt},
+		{name: "text", flag: cliruntime.LogFormatText},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rootCmd, globalFlags := BuildRoot()
 			globalFlags.LogLevel = log.LevelInfoName
-			os.Args = []string{devsy, flagLogFormat, tc.flag}
-			configureOutput(rootCmd, globalFlags, false)
+			os.Args = []string{devsy, cliruntime.FlagLogFormat, tc.flag}
+			cliruntime.ConfigureOutput(rootCmd, globalFlags, false, rootPathManager)
 
 			var sink bytes.Buffer
 			remove := log.AddSink(&sink)
@@ -271,9 +313,9 @@ func TestConfigureOutput_SelectsDiagnosticLogFormat(t *testing.T) {
 func assertDiagnosticLogFormat(t *testing.T, format, line string) {
 	t.Helper()
 	assertions := map[string]func(*testing.T, string){
-		logFormatJSON:   assertJSONLogLine,
-		logFormatLogfmt: assertLogfmtLine,
-		logFormatText:   assertTextLogLine,
+		cliruntime.LogFormatJSON:   assertJSONLogLine,
+		cliruntime.LogFormatLogfmt: assertLogfmtLine,
+		cliruntime.LogFormatText:   assertTextLogLine,
 	}
 	assertion, ok := assertions[format]
 	if !ok {
@@ -309,8 +351,8 @@ func TestConfigureOutput_DefaultMachineModeUsesJSONLogs(t *testing.T) {
 	t.Cleanup(func() { os.Args = originalArgs })
 	rootCmd, globalFlags := BuildRoot()
 	globalFlags.LogLevel = log.LevelInfoName
-	os.Args = []string{devsy, internalCommand}
-	assert.True(t, configureOutput(rootCmd, globalFlags, true))
+	os.Args = []string{devsy, cliruntime.InternalCommand}
+	assert.True(t, cliruntime.ConfigureOutput(rootCmd, globalFlags, true, rootPathManager))
 
 	var sink bytes.Buffer
 	remove := log.AddSink(&sink)
@@ -326,6 +368,6 @@ func TestConfigureOutput_DefaultMachineModeUsesJSONLogs(t *testing.T) {
 func TestExitCodeForErrorPreservesWorkspaceCommandExit(t *testing.T) {
 	for _, machine := range []bool{false, true} {
 		err := fmt.Errorf("execute workspace command: %w", &workspace.CommandExitError{Code: 17})
-		assert.Equal(t, 17, exitCodeForError(err, machine))
+		assert.Equal(t, 17, cliruntime.ExitCodeForError(err, machine))
 	}
 }
