@@ -252,7 +252,7 @@ exec dbus-run-session -- sh -c '
  printf "%s" "$DBUS_SESSION_BUS_ADDRESS" > /fixture/bus
  printf fixture-password | gnome-keyring-daemon --unlock >/dev/null 2>/tmp/keyring.log
  /fixture/ghfixture server >/dev/null 2>/tmp/api.log &
- /usr/local/bin/devsy internal agent container ssh-server --address 127.0.0.1:12050 >/tmp/ssh.log 2>&1 &
+ /usr/local/bin/devsy internal ssh-server --address 127.0.0.1:12050 >/tmp/ssh.log 2>&1 &
  /fixture/ghfixture probe
  /usr/sbin/runuser -u vscode -- sh -c "
   echo \$\$ > /home/vscode/gh-relay-server-pid
