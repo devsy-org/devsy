@@ -221,7 +221,9 @@ See [the docs](https://devsy.sh/docs/developing-providers/quickstart) to learn h
 
 When your provider is ready, document it in `sites/docs-devsy-sh/content/docs/managing-providers/manage-providers.mdx`.
 
-The Desktop provider wizard lists additional providers from `devsy-org` repositories whose names start with `devsy-provider-`.
+The source of the devsy-org providers is in [devsy-org/providers](https://github.com/devsy-org/providers). Each one publishes its releases to its own `devsy-provider-<name>` repository.
+
+`devsy provider list --available` and the Desktop provider wizard read [`providers.json`](https://github.com/devsy-org/providers/blob/main/providers.json) in that repository, and `devsy provider add <name>` resolves short names through it. Each entry maps a name to the GitHub `owner/repo` whose releases hold `provider.yaml`. `pkg/providercatalog/providers.json` is the built-in copy used when the catalog cannot be fetched. Set `DEVSY_CATALOG_URL` to use another catalog.
 
 ## Desktop deep links
 

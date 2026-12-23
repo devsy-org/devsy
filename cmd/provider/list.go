@@ -4,19 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"sort"
 	"strconv"
-	"strings"
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/pkg/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
-	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/output"
+	"github.com/devsy-org/devsy/pkg/providercatalog"
 	"github.com/devsy-org/devsy/pkg/table"
 	"github.com/devsy-org/devsy/pkg/telemetry"
 	"github.com/devsy-org/devsy/pkg/types"
@@ -178,12 +175,11 @@ func (cmd *ListCmd) runAvailable(ctx context.Context) error {
 		return err
 	}
 
-	jsonResult, err := fetchProviderRepos(ctx)
+	catalog, err := providercatalog.Load(ctx)
 	if err != nil {
 		return err
 	}
-
-	providers := availableProviderNames(jsonResult)
+	providers := catalog.Names()
 
 	switch mode {
 	case output.ModePlain:
@@ -193,22 +189,6 @@ func (cmd *ListCmd) runAvailable(ctx context.Context) error {
 	}
 
 	return nil
-}
-
-// availableProviderNames extracts provider names from repo JSON entries,
-// stripping the config.ProviderPrefix and skipping non-matching repos.
-func availableProviderNames(jsonResult []map[string]any) []string {
-	var providers []string
-	for _, v := range jsonResult {
-		name, ok := v["name"].(string)
-		if !ok || name == "" {
-			continue
-		}
-		if after, ok0 := strings.CutPrefix(name, config.ProviderPrefix); ok0 {
-			providers = append(providers, after)
-		}
-	}
-	return providers
 }
 
 // renderAvailablePlain renders available providers in plain text format.
@@ -236,46 +216,4 @@ func (cmd *ListCmd) renderAvailableJSON(providers []string) error {
 	fmt.Println(string(out))
 
 	return nil
-}
-
-func fetchProviderRepos(ctx context.Context) ([]map[string]any, error) {
-	const perPage = 100
-	var all []map[string]any
-	for page := 1; ; page++ {
-		pageRepos, err := fetchProviderReposPage(ctx, page, perPage)
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, pageRepos...)
-		if len(pageRepos) < perPage {
-			return all, nil
-		}
-	}
-}
-
-func fetchProviderReposPage(ctx context.Context, page, perPage int) ([]map[string]any, error) {
-	url := fmt.Sprintf("%s/repos?per_page=%d&page=%d", config.GitHubAPIUserURL, perPage, page)
-	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := devsyhttp.GetHTTPClient().Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("unexpected status code %d: %s", resp.StatusCode, string(body))
-	}
-
-	var pageRepos []map[string]any
-	if err := json.Unmarshal(body, &pageRepos); err != nil {
-		return nil, err
-	}
-	return pageRepos, nil
 }

@@ -272,6 +272,7 @@ func expectedMigrationWorkspaceAfterUp(
 	framework.ExpectNoError(json.Unmarshal(record["provider"], &providerConfig))
 	providerConfig.Options["MSB_PATH"] = config.OptionValue{}
 	providerConfig.Options["MSB_LIBKRUNFW_PATH"] = config.OptionValue{}
+	providerConfig.Options["MICROSANDBOX_IMAGE_BUILDER"] = config.OptionValue{Value: "docker"}
 	providerData, err := json.Marshal(providerConfig)
 	framework.ExpectNoError(err)
 	record["provider"] = providerData

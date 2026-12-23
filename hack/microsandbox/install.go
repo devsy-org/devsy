@@ -14,10 +14,10 @@ import (
 )
 
 const (
-	microsandboxVersion = "v0.7.13"
+	microsandboxVersion = "v0.8.7"
 	microsandboxURL     = "https://github.com/superradcompany/microsandbox/releases/download/" +
 		microsandboxVersion + "/microsandbox-linux-x86_64.tar.gz"
-	microsandboxSHA256  = "c41aeefc050e97f42cd55ce55cc139efc13c6ee2dc371e8d30c325a305a5c3b1"
+	microsandboxSHA256  = "7a7b6914f58bc0806585b128ce99b26088b2572a42be87531ef4424281b42572"
 	microsandboxArchive = "microsandbox-linux-x86_64-" + microsandboxVersion + ".tar.gz"
 	microsandboxLibrary = "libkrunfw.so.5.6.1"
 )

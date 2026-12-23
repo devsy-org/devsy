@@ -24,7 +24,7 @@ A successful add initializes the provider and makes it the default for the curre
 
 | Driver and operation | Minimum msb version |
 | --- | --- |
-| External provider | 0.7.13 |
+| External provider | 0.8.7 |
 | Built-in driver, workspace ownership synchronization | 0.7.2 |
 | Built-in driver, explicit recreation | 0.7.7 |
 
@@ -41,7 +41,7 @@ devsy workspace up . --provider microsandbox-external
 
 If you add with `--use=false`, run `devsy provider init microsandbox-external` before creating a workspace. Existing built-in configurations are not migrated automatically. The built-in provider is deprecated. Use `builtin:microsandbox` as the source in `devsy provider add` to select it explicitly.
 
-The provider's SDK upgrades the `MSB_HOME` database, by default `~/.microsandbox`, when a workspace first starts. Older `msb` versions refuse the upgraded database. Older provider SDKs cannot run commands after the database is upgraded either. Update the provider and `msb` together.
+The provider's SDK upgrades the `MSB_HOME` database, by default `~/.microsandbox`, when a workspace first starts. Older `msb` versions refuse the upgraded database. Older provider SDKs cannot run commands after the database is upgraded either. Update the provider and `msb` together. After updating, restart sandboxes that are already running so they use the new runtime.
 
 ## Configuration
 
@@ -75,6 +75,8 @@ An invalid option value stops the workspace from starting and Devsy shows the ca
 The external provider rejects an `msb` older than its minimum in two ways. When it creates a workspace, the error states the required version. If a newer `msb` already upgraded the `MSB_HOME` database, the older `msb` refuses it first, and the error includes the `msb inspect` output, for example `database schema is newer than this msb binary`. In both cases, update `msb` with `msb self update`.
 
 Devsy does not put devcontainer environment and label values on the `msb` command line, where other local users could read them with `ps`. The provider passes them through a private runtime configuration file that refers to host variables. The values remain visible in `msb inspect` output, because `msb` stores them with the VM.
+
+With `msb` 0.8.7, a sandbox cannot reach the host's own addresses or the networks the host is directly connected to, including public ones. Public internet access works unless `MICROSANDBOX_BLOCK_EGRESS` is `true`.
 
 The external runtime driver does not support Compose devcontainers. Use a Docker driver provider when your workspace requires Compose.
 

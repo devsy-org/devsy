@@ -13,7 +13,6 @@ const (
 	RepoSlug          = RepoOwner + "/" + RepoName
 	GitHubRepoURL     = "https://github.com/" + RepoSlug
 	GitHubReleasesURL = GitHubRepoURL + "/releases"
-	GitHubAPIUserURL  = "https://api.github.com/users/" + RepoOwner
 	ProviderPrefix    = RepoName + "-provider-"
 
 	// PlatformReleaseName is the Helm release / product name for Devsy Platform.
