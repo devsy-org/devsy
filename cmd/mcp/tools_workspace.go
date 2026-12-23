@@ -182,7 +182,7 @@ func registerWorkspaceLifecycleTools(s *sdkmcp.Server, g *flags.GlobalFlags, sem
 func registerWorkspaceStartTool(s *sdkmcp.Server, g *flags.GlobalFlags, sem *opSemaphore) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
 		Name:        "workspace_start",
-		Annotations: changingTool(false),
+		Annotations: changingTool(true),
 		Description: "Start (or resume) an existing workspace by name. The name must " +
 			"match a workspace from workspace_list; use workspace_create to make a new one. " +
 			"May take a minute or more while the container starts. Set background=true " +
@@ -249,7 +249,7 @@ func registerWorkspaceDeleteTool(s *sdkmcp.Server, g *flags.GlobalFlags) {
 func registerWorkspaceCreateTool(s *sdkmcp.Server, g *flags.GlobalFlags, sem *opSemaphore) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
 		Name:        "workspace_create",
-		Annotations: changingTool(false),
+		Annotations: changingTool(true),
 		Description: "Create and start a new workspace. May take several minutes on " +
 			"first use (image pull, git clone, post-create commands); if the call " +
 			"times out client-side, the server-side operation likely continued - " +

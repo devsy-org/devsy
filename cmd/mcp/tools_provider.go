@@ -53,7 +53,7 @@ func registerProviderTools(s *sdkmcp.Server, g *flags.GlobalFlags) {
 
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
 		Name:        "provider_add",
-		Annotations: changingTool(false),
+		Annotations: changingTool(true),
 		Description: "Add a provider from a source: a short registry name " +
 			"(e.g. 'docker', 'kubernetes'), a GitHub release URL, or a local path " +
 			"to a provider config file. Call provider_list afterward to confirm.",
@@ -81,7 +81,7 @@ func registerProviderTools(s *sdkmcp.Server, g *flags.GlobalFlags) {
 
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
 		Name:        "provider_use",
-		Annotations: changingTool(false),
+		Annotations: changingTool(true),
 		Description: "Set a provider as the default for new workspaces. The name " +
 			"must match provider_list. After this, workspace_create calls without " +
 			"an explicit 'provider' use this provider.",
