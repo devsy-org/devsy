@@ -67,3 +67,17 @@ func TestEmbeddedCatalog(t *testing.T) {
 		assert.Equal(t, "devsy-org/devsy-provider-"+name, source)
 	}
 }
+
+func TestLoadIgnoresUnknownFields(t *testing.T) {
+	t.Setenv(
+		config.EnvProviderCatalogURL,
+		serve(t, http.StatusOK, `{"schemaVersion":1,"generatedAt":"2027-01-01",
+		"providers":[{"name":"aws","source":"acme/releases","version":"v1.2.3","download":{"url":"https://example.com"}}]}`),
+	)
+
+	catalog, err := Load(context.Background())
+	require.NoError(t, err)
+	source, ok := catalog.Source("aws")
+	assert.True(t, ok)
+	assert.Equal(t, "acme/releases", source)
+}
