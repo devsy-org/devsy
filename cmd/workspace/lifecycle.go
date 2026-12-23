@@ -92,6 +92,9 @@ func ExecLifecycleHook(params *LifecycleExecParams, name string, hook types.Life
 		return nil
 	}
 
+	envArgs, cleanup := params.Helper.PrivateEnvArgs(params.EnvArgs)
+	defer cleanup()
+
 	for key, command := range hook {
 		if len(command) == 0 {
 			continue
@@ -101,7 +104,7 @@ func ExecLifecycleHook(params *LifecycleExecParams, name string, hook types.Life
 		args := BuildDockerExecArgs(DockerExecArgs{
 			Container:       params.ContainerID,
 			User:            params.User,
-			EnvArgs:         params.EnvArgs,
+			EnvArgs:         envArgs,
 			WorkspaceFolder: params.Workdir,
 			Command:         command,
 		})

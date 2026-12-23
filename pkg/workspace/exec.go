@@ -350,10 +350,11 @@ func (r *DockerRuntime) FindRunning(
 }
 
 func (r *DockerRuntime) Exec(ctx context.Context, req ExecRequest) (int, error) {
+	run := r.runner()
 	if req.LiveStdout || req.LiveStderr {
-		return execWithRunner(ctx, req, r.liveRunner(req.LiveStdout, req.LiveStderr, req.Env))
+		run = r.liveRunner(req.LiveStdout, req.LiveStderr, req.Env)
 	}
-	return execWithRunner(ctx, req, r.runner())
+	return execWithRunner(ctx, req, r.privateEnvRunner(len(req.Argv), run))
 }
 
 func (r *DockerRuntime) ProbeEnv(
@@ -362,6 +363,15 @@ func (r *DockerRuntime) ProbeEnv(
 	probe string,
 ) map[string]string {
 	return probeEnvWithRunner(ctx, target, probe, r.runner())
+}
+
+func (r *DockerRuntime) privateEnvRunner(argvLen int, run containerRunFunc) containerRunFunc {
+	return func(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+		split := len(args) - argvLen - 1
+		flags, cleanup := r.helper.PrivateEnvArgs(args[:split:split])
+		defer cleanup()
+		return run(ctx, append(flags, args[split:]...), stdin, stdout, stderr)
+	}
 }
 
 func (r *DockerRuntime) liveRunner(
