@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 
 	"github.com/devsy-org/devsy/cmd/cliruntime"
@@ -64,5 +65,24 @@ func buildRoot() (*cobra.Command, *flags.GlobalFlags) {
 		container.NewContainerCmd(globalFlags, rootCmd.PersistentPreRunE),
 		internalCmd,
 	)
+	for _, parent := range []*cobra.Command{rootCmd, internalCmd, agentCmd, workspaceCmd} {
+		explainMissingCommands(parent)
+	}
 	return rootCmd, globalFlags
+}
+
+func explainMissingCommands(parent *cobra.Command) {
+	parent.FParseErrWhitelist.UnknownFlags = true
+	parent.Args = func(cmd *cobra.Command, args []string) error {
+		if len(args) == 0 {
+			return nil
+		}
+		return fmt.Errorf(
+			"%q is not available inside a workspace; run it on the machine where Devsy is installed",
+			cmd.CommandPath()+" "+args[0],
+		)
+	}
+	parent.RunE = func(cmd *cobra.Command, _ []string) error {
+		return cmd.Help()
+	}
 }
