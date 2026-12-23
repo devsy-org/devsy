@@ -32,7 +32,7 @@ Configure your MCP client to run that command. The config format depends on the 
 | `workspace_start` | Start an existing workspace. |
 | `workspace_stop` | Stop a running workspace. |
 | `workspace_delete` | Delete a workspace. Accepts `force=true`. |
-| `workspace_exec` | Run a one-shot command in a running workspace. |
+| `workspace_exec` | Run a one-shot command in a running workspace. `stdin` is passed to the command. |
 | `task_status` | Get the progress of a background create or start. |
 | `task_logs` | Read the newest output of a background task. |
 | `task_cancel` | Cancel a running background task. |

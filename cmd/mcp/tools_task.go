@@ -63,7 +63,8 @@ type taskLogsOutput struct {
 
 func registerTaskTools(s *sdkmcp.Server) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name: "task_status",
+		Name:        "task_status",
+		Annotations: readOnlyTool(),
 		Description: "Get the progress of a background task started by workspace_create " +
 			"or workspace_start with background=true. Poll until 'done' is true, then " +
 			"check 'status' (succeeded or failed).",
@@ -78,7 +79,8 @@ func registerTaskTools(s *sdkmcp.Server) {
 	}))
 
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name: "task_logs",
+		Name:        "task_logs",
+		Annotations: readOnlyTool(),
 		Description: "Read the newest output of a background task, such as image build " +
 			"and lifecycle command logs. 'max_bytes' defaults to 16384.",
 	}, safeHandler(func(
@@ -93,6 +95,7 @@ func registerTaskTools(s *sdkmcp.Server) {
 
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
 		Name:        "task_cancel",
+		Annotations: changingTool(true),
 		Description: "Cancel a running background task.",
 	}, safeHandler(func(
 		ctx context.Context, _ *sdkmcp.CallToolRequest, in taskIDInput,

@@ -19,7 +19,7 @@ configuration.
 | `workspace_start` | `name` string | `force` boolean (ignored for start), `background` boolean | Existing target only. Resumes it, then exec or verify live state. |
 | `workspace_stop` | `name` string | `force` boolean (shared schema; ignored for stop) | Existing target only. Stops compute and keeps configuration and data for resume. |
 | `workspace_delete` | `name` string | `force` boolean, default false | Destructive. Confirm intent and target. List afterward to verify the configuration is gone. The list does not confirm remote cleanup after force. |
-| `workspace_exec` | `name` string, `command` array of strings | `workdir` string, `env` map of strings, `id_labels` array of strings, `timeout_seconds` integer | The workspace must be running on a runtime that supports exec. Check errors, exit status, and output flags. |
+| `workspace_exec` | `name` string, `command` array of strings | `workdir` string, `env` map of strings, `id_labels` array of strings, `timeout_seconds` integer, `stdin` string | The workspace must be running on a runtime that supports exec. Check errors, exit status, and output flags. |
 
 `workspace_list` returns `workspaces[]`. Each item has `name` and optional
 `provider`, `ide`, `source`, and `last_used` (RFC 3339 timestamp). Pass the
@@ -63,7 +63,8 @@ not `done`.
 Use direct argv, for example `["npm", "test"]`. For shell features, use an
 available shell, for example `["sh", "-c", "npm test && npm run lint"]`. A string
 such as `"npm test"` is not valid `command` input. `workdir` is inside the
-container. `id_labels` select the runtime container. Do not guess them.
+container. To write a file, run `["tee", "path"]` with the content in `stdin`;
+no shell quoting is needed. `id_labels` select the runtime container. Do not guess them.
 
 Results contain `stdout`, `stderr`, `exit_code`, `duration_ms`, `truncated`, and
 optional `timed_out`, `clamped`, `error` (`{code, message}`). Check the MCP

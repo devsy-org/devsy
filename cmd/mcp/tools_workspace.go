@@ -43,7 +43,8 @@ const statusQueryTimeout = 30 * time.Second
 
 func registerWorkspaceTools(s *sdkmcp.Server, g *flags.GlobalFlags, sem *opSemaphore) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name: "workspace_list",
+		Name:        "workspace_list",
+		Annotations: readOnlyTool(),
 		Description: "List all Devsy workspaces with their provider, IDE, and source. " +
 			"The 'source' field is the canonical workspace-source string and is valid " +
 			"input to workspace_create's 'source' argument.",
@@ -57,7 +58,8 @@ func registerWorkspaceTools(s *sdkmcp.Server, g *flags.GlobalFlags, sem *opSemap
 	}))
 
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name: "workspace_status",
+		Name:        "workspace_status",
+		Annotations: readOnlyTool(),
 		Description: "Get a workspace's saved configuration and live 'state' " +
 			"(Running, Stopped, Busy, NotFound, Provisioning or Failed). If the " +
 			"state cannot be queried, 'state_error' says why. Use this to check on " +
@@ -179,7 +181,8 @@ func registerWorkspaceLifecycleTools(s *sdkmcp.Server, g *flags.GlobalFlags, sem
 
 func registerWorkspaceStartTool(s *sdkmcp.Server, g *flags.GlobalFlags, sem *opSemaphore) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name: "workspace_start",
+		Name:        "workspace_start",
+		Annotations: changingTool(false),
 		Description: "Start (or resume) an existing workspace by name. The name must " +
 			"match a workspace from workspace_list; use workspace_create to make a new one. " +
 			"May take a minute or more while the container starts. Set background=true " +
@@ -215,6 +218,7 @@ func registerWorkspaceStartTool(s *sdkmcp.Server, g *flags.GlobalFlags, sem *opS
 func registerWorkspaceStopTool(s *sdkmcp.Server, g *flags.GlobalFlags) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
 		Name:        "workspace_stop",
+		Annotations: changingTool(false),
 		Description: "Stop a running workspace by name. The name must match a workspace from workspace_list.",
 	}, safeHandler(func(
 		ctx context.Context, _ *sdkmcp.CallToolRequest, in nameInput,
@@ -228,7 +232,8 @@ func registerWorkspaceStopTool(s *sdkmcp.Server, g *flags.GlobalFlags) {
 
 func registerWorkspaceDeleteTool(s *sdkmcp.Server, g *flags.GlobalFlags) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name: "workspace_delete",
+		Name:        "workspace_delete",
+		Annotations: changingTool(true),
 		Description: "Delete a workspace by name (must match workspace_list). " +
 			"Pass force=true to force-delete even if the remote state is missing.",
 	}, safeHandler(func(
@@ -243,7 +248,8 @@ func registerWorkspaceDeleteTool(s *sdkmcp.Server, g *flags.GlobalFlags) {
 
 func registerWorkspaceCreateTool(s *sdkmcp.Server, g *flags.GlobalFlags, sem *opSemaphore) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name: "workspace_create",
+		Name:        "workspace_create",
+		Annotations: changingTool(false),
 		Description: "Create and start a new workspace. May take several minutes on " +
 			"first use (image pull, git clone, post-create commands); if the call " +
 			"times out client-side, the server-side operation likely continued - " +

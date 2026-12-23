@@ -75,6 +75,10 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 
 			call("workspace_create", map[string]any{"source": tempDir, "name": name})
 			gomega.Expect(state()).To(gomega.Equal("Running"))
+			written := call("workspace_exec", map[string]any{
+				"name": name, "command": []string{"cat"}, "stdin": "it's $HOME\n",
+			})
+			gomega.Expect(written["stdout"]).To(gomega.Equal("it's $HOME\n"))
 			call("workspace_stop", map[string]any{"name": name})
 			gomega.Expect(state()).To(gomega.Equal("Stopped"))
 			call("workspace_start", map[string]any{"name": name})

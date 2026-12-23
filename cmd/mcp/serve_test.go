@@ -53,6 +53,9 @@ func TestServer_ListsAllTools(t *testing.T) {
 	have := map[string]bool{}
 	for _, tool := range tools.Tools {
 		have[tool.Name] = true
+		if tool.Annotations == nil {
+			t.Errorf("tool without annotations: %s", tool.Name)
+		}
 	}
 	for _, name := range wantNames {
 		if !have[name] {
