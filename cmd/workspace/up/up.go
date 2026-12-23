@@ -157,10 +157,14 @@ func RunHeadless(
 	if err != nil {
 		return nil, err
 	}
-	if err := cmd.restoreWorkspaceEnv(client); err != nil {
+	saveWorkspaceEnv, err := cmd.restoreWorkspaceEnv(client)
+	if err != nil {
 		return nil, err
 	}
 	if err := cmd.prepareSecretsWithProject(ctx, opts.DevsyConfig, project); err != nil {
+		return nil, err
+	}
+	if err := saveWorkspaceEnv(); err != nil {
 		return nil, err
 	}
 	cmd.prepareWorkspace(client)

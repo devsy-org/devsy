@@ -73,6 +73,7 @@ func fitsEnvFile(name, entry string) bool {
 		!strings.HasPrefix(name, "#") &&
 		!strings.ContainsFunc(name, unicode.IsSpace) &&
 		!strings.ContainsAny(entry, "\r\n\x00") &&
+		strings.TrimRightFunc(entry, unicode.IsSpace) == entry &&
 		utf8.ValidString(entry) &&
 		len(entry) < maxEnvFileLine
 }

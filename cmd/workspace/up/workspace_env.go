@@ -97,29 +97,34 @@ func composeWorkspaceEnv(
 	return result, nil
 }
 
-func (cmd *UpCmd) restoreWorkspaceEnv(client client2.BaseWorkspaceClient) error {
+func (cmd *UpCmd) restoreWorkspaceEnv(
+	client client2.BaseWorkspaceClient,
+) (save func() error, err error) {
+	unchanged := func() error { return nil }
 	workspace := client.WorkspaceConfig()
 	if workspace == nil || workspace.ID == "" {
-		return nil
+		return unchanged, nil
 	}
 	if err := mergeEnvFromFiles(&cmd.CLIOptions); err != nil {
-		return err
+		return nil, err
 	}
 	cmd.WorkspaceEnvFile = nil
 
 	saved, err := provider2.LoadWorkspaceEnv(workspace.Context, workspace.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	merged, keep, err := mergeSavedWorkspaceEnv(saved, cmd.WorkspaceEnv, cmd.EnvVars)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	cmd.WorkspaceEnv = merged
 	if slices.Equal(saved, keep) {
-		return nil
+		return unchanged, nil
 	}
-	return provider2.SaveWorkspaceEnv(workspace.Context, workspace.ID, keep)
+	return func() error {
+		return provider2.SaveWorkspaceEnv(workspace.Context, workspace.ID, keep)
+	}, nil
 }
 
 func mergeSavedWorkspaceEnv(saved, given, envFlags []string) (merged, keep []string, err error) {
