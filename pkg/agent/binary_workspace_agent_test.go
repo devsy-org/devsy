@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/stretchr/testify/assert"
@@ -86,4 +87,51 @@ func TestSiblingSourceReadsTheAgentForTheRequestedArch(t *testing.T) {
 
 	_, err = source.GetBinary(t.Context(), "amd64")
 	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func offlineBinary(t *testing.T, handler http.HandlerFunc) []byte {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	t.Setenv(config.EnvHome, t.TempDir())
+	t.Setenv(config.EnvAgentBinary, "")
+	t.Setenv(config.EnvAgentURL, server.URL)
+
+	manager, err := NewWorkspaceAgentBinaryManager(server.URL)
+	require.NoError(t, err)
+	binary, err := manager.AcquireBinary(t.Context(), runtime.GOARCH)
+	require.NoError(t, err)
+	defer func() { _ = binary.Close() }()
+	head := make([]byte, 4)
+	_, err = io.ReadFull(binary, head)
+	require.NoError(t, err)
+	return head
+}
+
+func TestWorkspaceAgentFallsBackToItsOwnProgramWhenTheDownloadIsCutOff(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only a Linux host can supply its own program")
+	}
+
+	head := offlineBinary(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		_, _ = io.WriteString(w, "partial")
+	})
+
+	assert.Equal(t, "\x7fELF", string(head))
+}
+
+func TestWorkspaceAgentFallsBackWhenTheServerNeverAnswers(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only a Linux host can supply its own program")
+	}
+	previous := optionalDownloadResponseTimeout
+	optionalDownloadResponseTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { optionalDownloadResponseTimeout = previous })
+
+	head := offlineBinary(t, func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	})
+
+	assert.Equal(t, "\x7fELF", string(head))
 }

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/devsy-org/devsy/pkg/config"
 	devsyhttp "github.com/devsy-org/devsy/pkg/http"
@@ -317,6 +318,10 @@ func (s *HTTPDownloadSource) GetBinary(ctx context.Context, arch string) (io.Rea
 		return nil, err
 	}
 
+	if s.Name != "" {
+		return s.downloadWhole(ctx, arch, downloadURL)
+	}
+
 	resp, err := s.downloadFile(ctx, downloadURL)
 	if err != nil {
 		return nil, err
@@ -327,6 +332,32 @@ func (s *HTTPDownloadSource) GetBinary(ctx context.Context, arch string) (io.Rea
 	}
 
 	return resp.Body, nil
+}
+
+var optionalDownloadResponseTimeout = 15 * time.Second
+
+func (s *HTTPDownloadSource) downloadWhole(
+	ctx context.Context,
+	arch, downloadURL string,
+) (io.ReadCloser, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	deadline := time.AfterFunc(optionalDownloadResponseTimeout, cancel)
+
+	resp, err := s.downloadFile(ctx, downloadURL)
+	deadline.Stop()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if err := s.Cache.Set(arch, resp.Body); err != nil {
+		return nil, fmt.Errorf("store downloaded agent: %w", err)
+	}
+	if s.Version != "" {
+		s.Cache.WriteVersion(arch, s.Version)
+	}
+	return s.Cache.Get(arch)
 }
 
 func (s *HTTPDownloadSource) SourceName() string {
