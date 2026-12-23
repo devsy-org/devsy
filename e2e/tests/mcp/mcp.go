@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/devsy-org/devsy/e2e/framework"
 	"github.com/onsi/ginkgo/v2"
@@ -77,6 +78,19 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 			call("workspace_stop", map[string]any{"name": name})
 			gomega.Expect(state()).To(gomega.Equal("Stopped"))
 			call("workspace_start", map[string]any{"name": name})
+			gomega.Expect(state()).To(gomega.Equal("Running"))
+			call("workspace_delete", map[string]any{"name": name})
+
+			submitted := call("workspace_create", map[string]any{
+				"source": tempDir, "name": name, "background": true,
+			})
+			task := map[string]any{"task_id": submitted["task_id"]}
+			gomega.Eventually(ctx, func() any {
+				return call("task_status", task)["done"]
+			}).WithPolling(time.Second).WithTimeout(framework.TimeoutShort()).
+				Should(gomega.BeTrue())
+			gomega.Expect(call("task_status", task)["status"]).To(gomega.Equal("succeeded"))
+			gomega.Expect(call("task_logs", task)["logs"]).NotTo(gomega.BeEmpty())
 			gomega.Expect(state()).To(gomega.Equal("Running"))
 			call("workspace_delete", map[string]any{"name": name})
 		}, ginkgo.SpecTimeout(framework.TimeoutModerate()))

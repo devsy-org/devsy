@@ -33,12 +33,19 @@ Configure your MCP client to run that command. The config format depends on the 
 | `workspace_stop` | Stop a running workspace. |
 | `workspace_delete` | Delete a workspace. Accepts `force=true`. |
 | `workspace_exec` | Run a one-shot command in a running workspace. |
+| `task_status` | Get the progress of a background create or start. |
+| `task_logs` | Read the newest output of a background task. |
+| `task_cancel` | Cancel a running background task. |
 | `provider_list` | List configured providers. |
 | `provider_add` | Add a provider from a registry name, GitHub URL, or local path. |
 | `provider_delete` | Remove a provider. |
 | `provider_use` | Set the default provider. |
 
 These flags on `devsy mcp serve` limit `workspace_exec`: `--exec-timeout-default` (5m), `--exec-timeout-max` (30m), and `--exec-output-cap` (100 KiB per stream). `--mcp-max-concurrent-ops` (8) limits concurrent exec, create, and start calls.
+
+## Long builds
+
+Image builds and lifecycle commands can take longer than an MCP client waits for one call. Pass `background=true` to `workspace_create` or `workspace_start` to get a `task_id` back at once. Poll `task_status` until `done` is true, and read `task_logs` to see what the build is doing. These are the same tasks that `devsy workspace task list` shows.
 
 ## Agent skill
 
