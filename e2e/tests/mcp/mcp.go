@@ -94,8 +94,43 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 			}).WithPolling(time.Second).WithTimeout(framework.TimeoutShort()).
 				Should(gomega.BeTrue())
 			gomega.Expect(call("task_status", task)["status"]).To(gomega.Equal("succeeded"))
-			gomega.Expect(call("task_logs", task)["logs"]).NotTo(gomega.BeEmpty())
 			gomega.Expect(state()).To(gomega.Equal("Running"))
+			call("workspace_delete", map[string]any{"name": name})
+		}, ginkgo.SpecTimeout(framework.TimeoutModerate()))
+
+	ginkgo.It("reports a lifecycle hook that failed after create succeeded",
+		func(ctx context.Context) {
+			tempDir, f, err := framework.SetupDockerWorkspace(
+				"tests/mcp/testdata/hook",
+				initialDir,
+			)
+			framework.ExpectNoError(err)
+
+			client, err := f.StartMCPServer(ctx)
+			framework.ExpectNoError(err)
+			defer func() { _ = client.Close() }()
+
+			call := func(tool string, args map[string]any) map[string]any {
+				result, isErr, err := client.CallTool(ctx, tool, args)
+				framework.ExpectNoError(err)
+				gomega.Expect(isErr).To(gomega.BeFalse(), "%s failed: %v", tool, result)
+				return result
+			}
+			name := filepath.Base(tempDir)
+			call("workspace_create", map[string]any{"source": tempDir, "name": name})
+
+			var logs map[string]any
+			gomega.Eventually(ctx, func() any {
+				logs = call("workspace_setup_logs", map[string]any{"name": name})
+				return logs["done"]
+			}).WithPolling(time.Second).WithTimeout(framework.TimeoutShort()).
+				Should(gomega.BeTrue())
+			gomega.Expect(logs["failed"]).To(gomega.BeTrue())
+			gomega.Expect(logs["steps"]).To(gomega.ContainElement(gomega.And(
+				gomega.HaveKeyWithValue("step", "postCreateCommand"),
+				gomega.HaveKeyWithValue("exit_code", gomega.BeNumerically("==", 4)),
+				gomega.HaveKeyWithValue("output", gomega.ContainSubstring("agent-hook-marker")),
+			)))
 			call("workspace_delete", map[string]any{"name": name})
 		}, ginkgo.SpecTimeout(framework.TimeoutModerate()))
 

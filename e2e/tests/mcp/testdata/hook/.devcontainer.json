@@ -1,0 +1,5 @@
+{
+  "name": "MCP Failing Hook",
+  "image": "ghcr.io/devsy-org/test-images/base:ubuntu",
+  "postCreateCommand": "echo agent-hook-marker; exit 4"
+}

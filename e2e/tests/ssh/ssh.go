@@ -85,6 +85,21 @@ var _ = ginkgo.Describe("devsy ssh test suite", ginkgo.Label("ssh"), ginkgo.Orde
 	)
 
 	ginkgo.It(
+		"should not copy host environment variables into the container",
+		ginkgo.SpecTimeout(framework.TimeoutModerate()),
+		func(ctx ginkgo.SpecContext) {
+			ginkgo.GinkgoT().Setenv("DEVSY_E2E_HOST_ONLY", "host-only-marker")
+			f, tempDir := setupSSHWorkspace(ctx, initialDir, "tests/ssh/testdata/local-test")
+			framework.ExpectNoError(f.DevsyUp(ctx, tempDir))
+
+			out, err := f.DevsySSH(ctx, tempDir, "cat /var/run/devsy/result.json")
+			framework.ExpectNoError(err)
+			gomega.Expect(out).To(gomega.ContainSubstring("SubstitutionContext"))
+			gomega.Expect(out).NotTo(gomega.ContainSubstring("host-only-marker"))
+		},
+	)
+
+	ginkgo.It(
 		"should not start a stopped workspace when asked not to",
 		ginkgo.SpecTimeout(framework.TimeoutModerate()),
 		func(ctx ginkgo.SpecContext) {

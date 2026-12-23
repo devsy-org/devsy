@@ -3,6 +3,7 @@ package workspace
 import (
 	"cmp"
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -277,4 +278,16 @@ func TestApplyDevContainerOverrides_SelectorReplacement(t *testing.T) {
 	assert.Empty(t, ws.DevContainerID)
 	assert.Empty(t, ws.DevContainerPath)
 	assert.Equal(t, "image:python", ws.DevContainerSource)
+}
+
+func TestLooksLikeLocalPath(t *testing.T) {
+	for _, source := range []string{filepath.Join(t.TempDir(), "missing"), ".", "..", "./x", "../x", "~/x", `.\x`, `\x`} {
+		assert.True(t, looksLikeLocalPath(source), source)
+	}
+	for _, source := range []string{
+		"github.com/org/repo", "https://github.com/org/repo", "git@github.com:org/repo",
+		"ubuntu:latest", "my-workspace", ".devcontainer-repo",
+	} {
+		assert.False(t, looksLikeLocalPath(source), source)
+	}
 }

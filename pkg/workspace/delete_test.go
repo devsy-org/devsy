@@ -183,3 +183,45 @@ func TestDeleteBlockedWhenActiveUpTaskCannotBeQuiesced(t *testing.T) {
 	require.Error(t, err)
 	require.False(t, fake.deleted, "delete must not proceed while a live up task survives")
 }
+
+func TestHandleDeleteLoadErrorOnUnloadableWorkspace(t *testing.T) {
+	setupTestPathManager(t)
+
+	dir, err := provider.GetWorkspaceDir(config.DefaultContext, "broken")
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(
+		t,
+		os.WriteFile(filepath.Join(dir, provider.WorkspaceConfigFile), []byte("{"), 0o600),
+	)
+
+	_, err = handleDeleteLoadError(context.Background(), DeleteOptions{
+		DevsyConfig: &config.Config{
+			DefaultContext: config.DefaultContext,
+			Contexts:       map[string]*config.ContextConfig{config.DefaultContext: {}},
+		},
+		Args:           []string{"broken"},
+		IgnoreNotFound: true,
+	}, ErrWorkspaceNotFound)
+
+	require.ErrorContains(t, err, "could not be loaded")
+}
+
+func TestHandleDeleteLoadErrorTreatsDirectoryWithoutRecordAsMissing(t *testing.T) {
+	setupTestPathManager(t)
+
+	dir, err := provider.GetWorkspaceDir(config.DefaultContext, "leftover")
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "logs"), 0o700))
+
+	_, err = handleDeleteLoadError(context.Background(), DeleteOptions{
+		DevsyConfig: &config.Config{
+			DefaultContext: config.DefaultContext,
+			Contexts:       map[string]*config.ContextConfig{config.DefaultContext: {}},
+		},
+		Args:           []string{"leftover"},
+		IgnoreNotFound: true,
+	}, ErrWorkspaceNotFound)
+
+	require.NoError(t, err)
+}

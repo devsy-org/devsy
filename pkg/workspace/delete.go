@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -281,6 +282,17 @@ func lockWorkspace(
 	return client.Unlock, nil
 }
 
+func hasWorkspaceRecord(contextName, workspaceID string) bool {
+	workspaceDir, err := providerpkg.GetWorkspaceDir(contextName, workspaceID)
+	if err != nil {
+		return false
+	}
+
+	_, err = os.Stat(filepath.Join(workspaceDir, providerpkg.WorkspaceConfigFile))
+
+	return !errors.Is(err, os.ErrNotExist)
+}
+
 // handleDeleteLoadError handles the case where the workspace client could not
 // be loaded. It either force-deletes the folder or returns the original error.
 func handleDeleteLoadError(
@@ -296,8 +308,18 @@ func handleDeleteLoadError(
 		)
 	}
 
-	workspaceID := Exists(ctx, opts.DevsyConfig, LookupOptions{Args: opts.Args, Owner: opts.Owner})
-	if workspaceID == "" {
+	lookup := LookupOptions{Args: opts.Args, Owner: opts.Owner}
+	found, err := findWorkspace(ctx, opts.DevsyConfig, lookup)
+	if err != nil {
+		return "", err
+	}
+
+	if found == nil {
+		id := ensureWorkspaceID(lookup.Args, lookup.ID)
+		if hasWorkspaceRecord(opts.DevsyConfig.DefaultContext, id) {
+			return "", fmt.Errorf("workspace %s exists but could not be loaded", id)
+		}
+
 		if opts.IgnoreNotFound {
 			return "", nil
 		}
@@ -315,7 +337,7 @@ func handleDeleteLoadError(
 		return "", loadErr
 	}
 
-	return forceDeleteFolder(ctx, opts, workspaceID)
+	return forceDeleteFolder(ctx, opts, found.ID)
 }
 
 // deleteWorkspaceFolder is a seam so a test can fail the cleanup after the
