@@ -121,3 +121,10 @@ func shortPoolTemp(t *testing.T) string {
 	t.Cleanup(func() { require.NoError(t, os.RemoveAll(dir)) })
 	return dir
 }
+
+func TestCommitSourceNamesTheRefInTheRepositoryURL(t *testing.T) {
+	spec := poolconfig.Spec{}
+	spec.Source.Repo = "github.com/acme/api@feature/x"
+	require.Equal(t, "feature/x of local checkout /src",
+		localRunOptions{checkout: "/src"}.commitSource(spec))
+}

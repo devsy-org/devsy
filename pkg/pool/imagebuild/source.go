@@ -61,6 +61,11 @@ func (s Source) Clone(ctx context.Context, parent string, log io.Writer) (Checko
 	return Checkout{Dir: dir, Commit: commit}, nil
 }
 
+func (s Source) RequestedRef() string {
+	info := git.NormalizeRepository(s.Repo)
+	return cmp.Or(s.Ref, info.Commit, info.Branch, "HEAD")
+}
+
 func (s Source) origin() (origin, error) {
 	info := git.NormalizeRepository(s.Repo)
 	o := origin{

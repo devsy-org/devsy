@@ -1,7 +1,6 @@
 package pool
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -78,7 +77,7 @@ func (o localRunOptions) preparer(ctx context.Context, req prepareRequest) (prep
 }
 
 func (o localRunOptions) commitSource(spec poolconfig.Spec) string {
-	ref := cmp.Or(spec.Source.Ref, "HEAD")
+	ref := imagebuild.Source{Repo: spec.Source.Repo, Ref: spec.Source.Ref}.RequestedRef()
 	if o.checkout == "" {
 		return ref + " of " + spec.Source.Repo
 	}
