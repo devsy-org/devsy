@@ -76,6 +76,8 @@ The external provider rejects an `msb` older than its minimum in two ways. When 
 
 Devsy does not put devcontainer environment and label values on the `msb` command line, where other local users could read them with `ps`. The provider passes them through a private runtime configuration file that refers to host variables. The values remain visible in `msb inspect` output, because `msb` stores them with the VM.
 
+With `msb` 0.8.7, a sandbox cannot reach the host's own addresses or the networks the host is directly connected to, including public ones. Public internet access works unless `MICROSANDBOX_BLOCK_EGRESS` is `true`.
+
 The external runtime driver does not support Compose devcontainers. Use a Docker driver provider when your workspace requires Compose.
 
 For a relocated runtime, `runtime-check` reads its process environment rather than saved provider options. Pass the same paths configured with `devsy provider set` to the installed adapter. For example, in a shell:

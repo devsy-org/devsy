@@ -231,7 +231,7 @@ func requireMicrosandboxEgressHost() {
 		ginkgo.Skip(message)
 	}
 	_, err := exec.LookPath("ip")
-	framework.ExpectNoError(err, "iproute2 is required for the test-owned egress interface")
+	framework.ExpectNoError(err, "iproute2 is required for the test-owned egress route")
 }
 
 func newMicrosandboxEgressEndpoint(ctx context.Context) *microsandboxEgressEndpoint {
@@ -239,9 +239,8 @@ func newMicrosandboxEgressEndpoint(ctx context.Context) *microsandboxEgressEndpo
 	_, err := rand.Read(random[:])
 	framework.ExpectNoError(err)
 	nonce := hex.EncodeToString(random[:])
-	name := "dse" + nonce[:10]
 	address := fmt.Sprintf("198.19.%d.%d", random[0], random[1])
-	createMicrosandboxEgressInterface(ctx, name, address)
+	createMicrosandboxEgressRoute(ctx, address)
 	listener, err := net.Listen("tcp4", net.JoinHostPort(address, "0"))
 	framework.ExpectNoError(err)
 	endpoint := &microsandboxEgressEndpoint{
@@ -280,13 +279,7 @@ func newMicrosandboxEgressEndpoint(ctx context.Context) *microsandboxEgressEndpo
 	return endpoint
 }
 
-func createMicrosandboxEgressInterface(ctx context.Context, name, address string) {
-	interfaces, err := net.Interfaces()
-	framework.ExpectNoError(err)
-	for _, existing := range interfaces {
-		gomega.Expect(existing.Name).
-			NotTo(gomega.Equal(name), "refuse to reuse an existing interface")
-	}
+func createMicrosandboxEgressRoute(ctx context.Context, address string) {
 	addresses, err := net.InterfaceAddrs()
 	framework.ExpectNoError(err)
 	for _, existing := range addresses {
@@ -294,21 +287,21 @@ func createMicrosandboxEgressInterface(ctx context.Context, name, address string
 		gomega.Expect(existingAddress).
 			NotTo(gomega.Equal(address), "refuse to reuse an existing address")
 	}
-	// v0.7.7 classifies this benchmark range as Public and dials non-gateway IPs directly.
-	framework.ExpectNoError(microsandboxEgressIP(ctx, "link", "add", "name", name, "type", "dummy"))
+	route := []string{"local", address + "/32", "dev", "lo"}
+	framework.ExpectNoError(
+		microsandboxEgressIP(ctx, append([]string{"route", "add"}, route...)...),
+	)
 	ginkgo.DeferCleanup(func(cleanupCtx context.Context) error {
 		cleanupCtx, cancel := framework.DetachedCleanupContext(cleanupCtx, time.Minute)
 		defer cancel()
-		return microsandboxEgressIP(cleanupCtx, "link", "delete", "dev", name)
+		return microsandboxEgressIP(cleanupCtx, append([]string{"route", "del"}, route...)...)
 	})
-	framework.ExpectNoError(microsandboxEgressIP(ctx, "address", "add", address+"/32", "dev", name))
-	framework.ExpectNoError(microsandboxEgressIP(ctx, "link", "set", "dev", name, "up"))
 }
 
 func microsandboxEgressIP(ctx context.Context, args ...string) error {
 	commandCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	// #nosec G204 -- fixed ip executable and generated test-owned interface/address arguments.
+	// #nosec G204 -- fixed ip executable and generated test-owned route arguments.
 	out, err := exec.CommandContext(commandCtx, "ip", args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("ip %v: %w: %s", args, err, fixtureDiagnostic(nil, string(out)))
