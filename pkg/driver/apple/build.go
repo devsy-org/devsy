@@ -106,7 +106,7 @@ func (d *appleDriver) executeBuild(
 	platform string,
 ) error {
 	args := buildArgs(options, platform)
-	log.Debugf("building image with: container %s", redactArgs(args))
+	log.Debugf("building image with: container %s", driver.RedactArgs(args))
 
 	writer := log.Writer(log.LevelInfo)
 	defer func() { _ = writer.Close() }()
