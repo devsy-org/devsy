@@ -14,7 +14,7 @@ configuration.
 | Tool | Required inputs | Optional inputs | Preconditions and next step |
 | --- | --- | --- | --- |
 | `workspace_list` | None | None | Lists workspaces in the server's scope. Use the returned names in later calls. |
-| `workspace_status` | `name` string | None | Target must exist. Returns saved configuration. Use it for identity and create-timeout checks. Use CLI status or describe for live state. |
+| `workspace_status` | `name` string | None | Target must exist. Returns saved configuration and live `state`. Use it for identity, readiness and create-timeout checks. |
 | `workspace_create` | `source` string | `name`, `provider`, `ide`, `devcontainer_path` strings | Choose the source and provider first. Creates and starts the workspace. Then exec if the user requested work. After a timeout, check status or list before you retry. |
 | `workspace_start` | `name` string | `force` boolean (shared schema; ignored for start) | Existing target only. Resumes it, then exec or verify live state. |
 | `workspace_stop` | `name` string | `force` boolean (shared schema; ignored for stop) | Existing target only. Stops compute and keeps configuration and data for resume. |
@@ -33,11 +33,11 @@ relative to the project. Set `ide` only when the user asks. Slow pulls, clones,
 and post-create commands can outlast client deadlines while the server keeps
 working. Saved configuration can appear before setup finishes.
 
-`workspace_status` returns the saved configuration without probing container or
-provider state, so success does not confirm readiness. CLI
-`workspace status --result-format json` probes live state.
-`workspace describe --result-format json` combines configuration with live
-state.
+`workspace_status` returns the saved configuration and a live `state`:
+`Running`, `Stopped`, `Busy`, `NotFound`, `Provisioning`, or `Failed`. If the
+state query fails, the result has `state_error` and no `state`. `Running` does
+not show that post-create commands finished. Older binaries return no `state`;
+use CLI `workspace status --result-format json` with those.
 
 Force-delete can remove local configuration when remote operations fail, which
 leaves provider resources behind. It also overrides the remote-deletion skip for

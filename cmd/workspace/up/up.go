@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/devsy-org/devsy/cmd/flags"
@@ -216,6 +217,13 @@ func recordWorkspaceGauge(ctx context.Context, devsyConfig *config.Config) {
 	telemetry.FromContext(ctx).RecordWorkspaceGauge(count)
 }
 
+func isExplicitSource(source string) bool {
+	if after, ok := strings.CutPrefix(source, provider2.WorkspaceSourceGit); ok {
+		return !strings.HasPrefix(after, "//")
+	}
+	return provider2.ParseWorkspaceSource(source) != nil
+}
+
 func buildUpCmd(g *flags.GlobalFlags, opts Options) *UpCmd {
 	ide := opts.IDE
 	if ide == "" {
@@ -234,7 +242,9 @@ func buildUpCmd(g *flags.GlobalFlags, opts Options) *UpCmd {
 		Out:         io.Discard, // any callers wanting envelopes can set this themselves.
 	}
 	cmd.IDE = ide
-	cmd.Source = opts.Source
+	if isExplicitSource(opts.Source) {
+		cmd.Source = opts.Source
+	}
 	cmd.DevContainerPath = opts.DevcontainerPath
 	cmd.DevContainerSource = opts.DevContainerSource
 	cmd.RunArgs = opts.RunArgs

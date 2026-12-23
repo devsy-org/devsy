@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"os"
+	"path/filepath"
 
 	"github.com/devsy-org/devsy/e2e/framework"
 	"github.com/onsi/ginkgo/v2"
@@ -47,6 +48,38 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 			gomega.Expect(execResult["stdout"]).To(gomega.Equal("hello-from-mcp"))
 			gomega.Expect(execResult["exit_code"]).To(gomega.BeNumerically("==", 0))
 		}, ginkgo.SpecTimeout(framework.TimeoutShort()))
+
+	ginkgo.It("creates, stops, starts and deletes a workspace with its own tools",
+		func(ctx context.Context) {
+			tempDir, f, err := framework.SetupDockerWorkspace(
+				"tests/mcp/testdata/basic",
+				initialDir,
+			)
+			framework.ExpectNoError(err)
+
+			client, err := f.StartMCPServer(ctx)
+			framework.ExpectNoError(err)
+			defer func() { _ = client.Close() }()
+
+			call := func(tool string, args map[string]any) map[string]any {
+				result, isErr, err := client.CallTool(ctx, tool, args)
+				framework.ExpectNoError(err)
+				gomega.Expect(isErr).To(gomega.BeFalse(), "%s failed: %v", tool, result)
+				return result
+			}
+			name := filepath.Base(tempDir)
+			state := func() any {
+				return call("workspace_status", map[string]any{"name": name})["state"]
+			}
+
+			call("workspace_create", map[string]any{"source": tempDir, "name": name})
+			gomega.Expect(state()).To(gomega.Equal("Running"))
+			call("workspace_stop", map[string]any{"name": name})
+			gomega.Expect(state()).To(gomega.Equal("Stopped"))
+			call("workspace_start", map[string]any{"name": name})
+			gomega.Expect(state()).To(gomega.Equal("Running"))
+			call("workspace_delete", map[string]any{"name": name})
+		}, ginkgo.SpecTimeout(framework.TimeoutModerate()))
 
 	ginkgo.It("returns an isError result for an unknown workspace name",
 		func(ctx context.Context) {

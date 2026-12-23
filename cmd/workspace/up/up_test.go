@@ -346,6 +346,41 @@ func TestBuildUpCmd_DefaultsIDEToNone(t *testing.T) {
 	)
 }
 
+func TestBuildUpCmd_SourceForms(t *testing.T) {
+	cases := []struct {
+		source   string
+		explicit bool
+	}{
+		{source: "/tmp/project"},
+		{source: "my-workspace"},
+		{source: "https://github.com/example/repo"},
+		{source: "git@github.com:example/repo.git"},
+		{source: "git://example.com/repo.git"},
+		{source: "mcr.microsoft.com/devcontainers/base:bookworm"},
+		{source: "git:https://github.com/example/repo", explicit: true},
+		{source: "local:/tmp/project", explicit: true},
+		{source: "image:alpine:3", explicit: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.source, func(t *testing.T) {
+			cmd := buildUpCmd(&flags.GlobalFlags{}, Options{Source: tc.source})
+
+			source, err := cmd.parseWorkspaceSource()
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.explicit, source != nil)
+		})
+	}
+}
+
+func TestBuildUpCmd_MalformedGitSourceIsRejected(t *testing.T) {
+	cmd := buildUpCmd(&flags.GlobalFlags{}, Options{Source: "git:https:///repo", Name: "my-ws"})
+
+	_, err := cmd.parseWorkspaceSource()
+
+	require.Error(t, err)
+}
+
 func TestUpCmd_FromSnapshotSetsSource(t *testing.T) {
 	cmd := &UpCmd{FromSnapshot: testSnapshotRef}
 	src, err := cmd.resolveExplicitSource()

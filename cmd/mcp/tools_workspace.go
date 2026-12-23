@@ -9,6 +9,7 @@ import (
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -32,6 +33,14 @@ type workspaceStatusInput struct {
 	Name string `json:"name" jsonschema:"required"`
 }
 
+type workspaceStatusOutput struct {
+	*provider.Workspace
+	State      string `json:"state,omitempty"`
+	StateError string `json:"state_error,omitempty"`
+}
+
+const statusQueryTimeout = 30 * time.Second
+
 func registerWorkspaceTools(s *sdkmcp.Server, g *flags.GlobalFlags, sem *opSemaphore) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
 		Name: "workspace_list",
@@ -49,10 +58,11 @@ func registerWorkspaceTools(s *sdkmcp.Server, g *flags.GlobalFlags, sem *opSemap
 
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
 		Name: "workspace_status",
-		Description: "Get detailed status for a workspace by name. Use this to check " +
-			"on a workspace after workspace_create returns or if a long-running " +
-			"workspace_create call timed out client-side (the server-side operation " +
-			"may have continued and succeeded).",
+		Description: "Get a workspace's saved configuration and live 'state' " +
+			"(Running, Stopped, Busy, NotFound, Provisioning or Failed). If the " +
+			"state cannot be queried, 'state_error' says why. Use this to check on " +
+			"a workspace if a long-running workspace_create call timed out " +
+			"client-side (the server-side operation may have continued).",
 	}, safeHandler(func(
 		ctx context.Context, _ *sdkmcp.CallToolRequest, in workspaceStatusInput,
 	) (*sdkmcp.CallToolResult, any, error) {
@@ -96,7 +106,16 @@ func handleWorkspaceStatus(ctx context.Context, g *flags.GlobalFlags, name strin
 	if err != nil {
 		return nil, err
 	}
-	return ws.WorkspaceConfig(), nil
+	out := workspaceStatusOutput{Workspace: ws.WorkspaceConfig()}
+	queryCtx, cancel := context.WithTimeout(ctx, statusQueryTimeout)
+	defer cancel()
+	state, err := ws.Status(queryCtx, client2.StatusOptions{ContainerStatus: true})
+	if err != nil {
+		out.StateError = ClassifyError(err).Message
+		return out, nil
+	}
+	out.State = string(state)
+	return out, nil
 }
 
 // getWorkspaceClient loads the devsy config and resolves an existing workspace by name.
