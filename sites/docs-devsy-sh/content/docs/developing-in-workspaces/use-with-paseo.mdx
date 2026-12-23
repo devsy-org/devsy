@@ -1,0 +1,60 @@
+---
+title: Use a Workspace with Paseo
+sidebar_label: Paseo
+---
+
+[Paseo](https://paseo.sh) runs coding agents through a daemon and connects to it from its desktop app or command line. Run that daemon inside a Devsy workspace and your agents work in the dev container, while you control them from your computer.
+
+Paseo connects over SSH using the `<workspace>.devsy` host name that Devsy adds to your SSH configuration. You don't need to publish a port or set a daemon password.
+
+## Before you start
+
+- Devsy with a [provider](../managing-providers/what-are-providers) set up.
+- Paseo on your computer, with an `ssh` command available.
+- A repository with a dev container that has Node.js.
+
+## Install Paseo in the dev container
+
+Add the daemon and an agent to `.devcontainer/devcontainer.json`. This example installs Claude Code:
+
+```json
+{
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
+  "postCreateCommand": "npm install -g @getpaseo/cli @anthropic-ai/claude-code",
+  "postStartCommand": "paseo daemon start"
+}
+```
+
+If you already have a dev container, add the two commands to it instead.
+
+## Start the workspace and sign in
+
+```sh
+devsy workspace up . --id my-project --ide none
+devsy workspace ssh my-project
+```
+
+Inside the workspace, run `claude` once and sign in, then exit.
+
+## Connect Paseo
+
+In the desktop app, open **Settings**, choose **Add host**, then **Remote SSH**, and enter:
+
+```text
+my-project.devsy
+```
+
+With the command line, pass the same name as an SSH host:
+
+```sh
+paseo --host ssh://my-project.devsy status
+paseo --host ssh://my-project.devsy project create /workspaces/my-project
+```
+
+Git commands run by your agents can use your computer's HTTPS credentials while Paseo is connected. See [Credentials](./credentials).
+
+## Stop, start and delete
+
+- Start a stopped workspace with `devsy workspace up my-project --ide none`. Connecting with Paseo alone starts the container but not the daemon.
+- Projects and sign-ins are kept when you stop and start the workspace.
+- Deleting or rebuilding the workspace removes them, so you have to sign in and add the project again.
