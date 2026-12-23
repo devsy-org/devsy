@@ -110,3 +110,9 @@ func TestNewCICmd_Flags(t *testing.T) {
 	}
 	assert.Equal(t, "false", ciCmd.Flags().Lookup("keep").DefValue)
 }
+
+func TestCIIDE(t *testing.T) {
+	assert.Equal(t, "none", ciIDE("./project", ""), "a new workspace needs no IDE")
+	assert.Empty(t, ciIDE("./project", "project"), "an existing workspace keeps its IDE")
+	assert.Empty(t, ciIDE("", ""), "an interactive pick keeps its IDE")
+}

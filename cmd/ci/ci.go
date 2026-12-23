@@ -300,6 +300,7 @@ func (cmd *CICmd) resolveWorkspace(
 
 	workspaceClient, err := workspace2.Resolve(ctx, devsyConfig, workspace2.ResolveParams{
 		Args:                args,
+		IDE:                 ciIDE(source, exists),
 		DesiredMachine:      cmd.Machine,
 		ProviderUserOptions: cmd.ProviderOptions,
 		DevContainerImage:   cmd.DevContainerImage,
@@ -324,6 +325,13 @@ func (cmd *CICmd) resolveWorkspace(
 		return nil
 	}
 	return &resolvedWorkspace{client: workspaceClient, cleanup: cleanup, teardown: teardown}, nil
+}
+
+func ciIDE(source, existing string) string {
+	if source != "" && existing == "" {
+		return string(config.IDENone)
+	}
+	return ""
 }
 
 // runInContainer runs the command inside the started container.

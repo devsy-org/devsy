@@ -153,3 +153,39 @@ func TestRecordsKeepFieldMaskingWhenARegisteredValueIsPresent(t *testing.T) {
 	assert.NotContains(t, output, "synthetic-registered-present\n")
 	assert.NotContains(t, output, canary)
 }
+
+func TestLinesKeepsCrossLineMasking(t *testing.T) {
+	r := redact.New(
+		redact.Options{Environment: []string{"API_TOKEN=synthetic-first\nsynthetic-second"}},
+	)
+	input := "public\nsynthetic-first\nsynthetic-second\n" +
+		"Authorization: Bearer synthetic-initial\n synthetic-continuation\npublic\npublic"
+
+	got := Lines(r, input)
+
+	for _, secret := range []string{"first", "second", "initial", "continuation"} {
+		assert.NotContains(t, got, "synthetic-"+secret)
+	}
+	assert.Equal(t, 3, strings.Count(got, "public"))
+}
+
+func TestLinesMasksFoldedHeaderWhoseLabelIsRegistered(t *testing.T) {
+	r := redact.New(redact.Options{Environment: []string{"API_TOKEN=Authorization"}})
+
+	got := Lines(r, "Authorization: Bearer synthetic-initial\n synthetic-continuation\npublic")
+
+	assert.NotContains(t, got, "synthetic-initial")
+	assert.NotContains(t, got, "synthetic-continuation")
+	assert.Contains(t, got, "public")
+}
+
+func TestLinesMasksRegisteredValueAcrossAChangedLine(t *testing.T) {
+	value := "{\"Cookie\":\"synthetic-cookie\"}\nsynthetic-tail"
+	r := redact.New(redact.Options{Values: []string{value}})
+
+	got := Lines(r, "public\n"+value+"\npublic")
+
+	assert.NotContains(t, got, "synthetic-cookie")
+	assert.NotContains(t, got, "synthetic-tail")
+	assert.Equal(t, 2, strings.Count(got, "public"))
+}

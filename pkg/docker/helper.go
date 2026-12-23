@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/diagnosticredact"
+	"github.com/devsy-org/devsy/logging/redact"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/livetee"
@@ -824,12 +825,13 @@ func (r *DockerHelper) tailContainerLogs(
 	containerID string,
 	lines int,
 ) string {
-	out, err := r.buildCmd(ctx, "logs", containerID, "--tail", fmt.Sprintf("%d", lines)).
-		CombinedOutput()
+	cmd := r.buildCmd(ctx, "logs", containerID, "--tail", fmt.Sprintf("%d", lines))
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(out))
+	redactor := redact.New(redact.Options{Environment: cmd.Environ()})
+	return diagnosticredact.Lines(redactor, strings.TrimSpace(string(out)))
 }
 
 // evaluateContainerState checks the container's state and returns true if it is running.
