@@ -79,3 +79,19 @@ func TestTailFile(t *testing.T) {
 	assert.Empty(t, got)
 	assert.False(t, truncated)
 }
+
+func TestTailFileDropsCutStatusEvent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log")
+	status := `{"kind":"status","phase":"ready"}` + "\n"
+	require.NoError(t, os.WriteFile(path, []byte("build\n"+status+status), 0o600))
+
+	got, truncated, err := tailFile(path, int64(len(status)+10))
+	require.NoError(t, err)
+	assert.Equal(t, status, got)
+	assert.True(t, truncated)
+
+	require.NoError(t, os.WriteFile(path, []byte("a long build line\n"), 0o600))
+	got, _, err = tailFile(path, 5)
+	require.NoError(t, err)
+	assert.Equal(t, "line\n", got)
+}
