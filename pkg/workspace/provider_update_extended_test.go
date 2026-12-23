@@ -6,11 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -210,7 +212,7 @@ func (f *preservationFixture) assertAssociation() *config.ProviderConfig {
 	f.t.Logf(
 		"workspace and default association retained; initialized=%v options=%v",
 		state.Initialized,
-		state.Options,
+		slices.Sorted(maps.Keys(state.Options)),
 	)
 	return state
 }
