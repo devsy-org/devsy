@@ -14,6 +14,7 @@ import (
 	"github.com/devsy-org/devsy/internal/iojoin"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/log"
 )
 
@@ -30,8 +31,9 @@ type ExecFunc func(ctx context.Context, command string, stdin io.Reader, stdout 
 type LocalFile func(arm bool) (io.ReadCloser, error)
 
 type injectResult struct {
-	wasExecuted bool
-	err         error
+	wasExecuted  bool
+	handshakeErr error
+	err          error
 }
 
 type InjectOptions struct {
@@ -143,8 +145,9 @@ func (s *session) run(ctx context.Context, handshakeTimeout time.Duration) (bool
 		defer log.Debug("done inject")
 		wasExecuted, err := s.handshakeAndBridge(ctx, handshakeTimeout)
 		injectChan <- injectResult{
-			wasExecuted: wasExecuted,
-			err:         command.WrapCommandError(s.delayedStderr.Buffer(), err),
+			wasExecuted:  wasExecuted,
+			handshakeErr: err,
+			err:          command.WrapCommandError(s.delayedStderr.Buffer(), err),
 		}
 	}()
 
@@ -152,12 +155,23 @@ func (s *session) run(ctx context.Context, handshakeTimeout time.Duration) (bool
 	log.Debugf("payload delivered elapsed=%s", time.Since(s.start))
 
 	if result.err != nil {
+		if execErr != nil && !result.wasExecuted {
+			return false, fmt.Errorf("%w: %w", result.handshakeErr, execCause(execErr))
+		}
 		return result.wasExecuted, result.err
 	}
 	if execErr != nil && result.wasExecuted {
 		return result.wasExecuted, execErr
 	}
 	return result.wasExecuted, nil
+}
+
+func execCause(execErr error) error {
+	cause := errors.Unwrap(execErr)
+	if errors.Is(cause, docker.ErrContainerTerminal) {
+		return cause
+	}
+	return execErr
 }
 
 // resolveRunResult waits for execErrChan and/or injectChan and decides which

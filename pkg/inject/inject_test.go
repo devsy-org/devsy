@@ -18,7 +18,9 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/goleaktest"
+	"github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 	"go.uber.org/zap/zapcore"
@@ -489,6 +491,30 @@ func TestInject_BinaryInjectSingleExec(t *testing.T) {
 		require.NoError(t, err, "Inject returned an error after teardown")
 	case <-time.After(8 * time.Second):
 		t.Fatal("Inject did not return after teardown")
+	}
+}
+
+func TestInject_FailedHandshakeKeepsExecError(t *testing.T) {
+	logs := strings.Repeat("Container started\n/opt/devsy/devsy: /lib/libc.so.6: "+
+		"version `GLIBC_2.38' not found (required by /opt/devsy/devsy)\n", 4)
+	for name, execErr := range map[string]error{
+		"any":      errors.New("permission denied"),
+		"terminal": fmt.Errorf("%w: exited\nlogs:\n%s", docker.ErrContainerTerminal, logs),
+	} {
+		t.Run(name, func(t *testing.T) {
+			wasExecuted, err := Inject(context.Background(), InjectOptions{
+				Exec: func(context.Context, string, io.Reader, io.Writer, io.Writer) error {
+					return execErr
+				},
+				ScriptParams: &Params{Command: testCommand, DownloadURLs: &DownloadURLs{}},
+				Timeout:      time.Minute,
+			})
+
+			require.False(t, wasExecuted)
+			require.ErrorIs(t, err, execErr)
+			require.ErrorIs(t, err, io.EOF)
+			assert.Contains(t, err.Error(), execErr.Error())
+		})
 	}
 }
 

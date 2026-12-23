@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/diagnosticredact"
+	"github.com/devsy-org/devsy/logging/redact"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/livetee"
@@ -143,7 +144,16 @@ func (r *DockerHelper) ClientVersion(ctx context.Context) string {
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(out))
+	return redactLogLines(os.Environ(), strings.TrimSpace(string(out)))
+}
+
+func redactLogLines(environment []string, logs string) string {
+	redactor := redact.New(redact.Options{Environment: environment})
+	lines := strings.Split(logs, "\n")
+	for i, line := range lines {
+		lines[i] = diagnosticredact.Record(redactor, line)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func runCmdCombined(ctx context.Context, cmd *exec.Cmd) error {
