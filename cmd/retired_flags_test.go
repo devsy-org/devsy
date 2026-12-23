@@ -22,8 +22,6 @@ func TestRetiredFlagsFailWithReplacement(t *testing.T) {
 		{"stacked v", []string{"ci", "-vv"}, replaceVerbosity},
 		{"quiet", []string{"ci", "--quiet"}, "use --log-level error"},
 		{"short q", []string{"ci", "-q"}, "use --log-level error"},
-		{"log-output", []string{"ci", "--log-output", logFormatJSON}, "use --log-format"},
-		{"log-output equals", []string{"--log-output=json", "ci"}, "use --log-format"},
 		{
 			"provider versions json",
 			[]string{"provider", "versions", "--json"},
@@ -39,6 +37,18 @@ func TestRetiredFlagsFailWithReplacement(t *testing.T) {
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.want)
 		})
+	}
+}
+
+func TestLogOutputIsAnAliasForLogFormat(t *testing.T) {
+	for _, args := range [][]string{
+		{"--log-output", logFormatJSON},
+		{"--log-output=json"},
+	} {
+		rootCmd, globalFlags := BuildRoot()
+		require.NoError(t, rootCmd.PersistentFlags().Parse(args))
+		assert.Equal(t, logFormatJSON, globalFlags.LogFormat)
+		assert.Equal(t, logFormatJSON, logFormatFromArgs(args))
 	}
 }
 

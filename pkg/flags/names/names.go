@@ -212,6 +212,7 @@ const (
 	Home                 = "home"
 	LogLevel             = "log-level"
 	LogFormat            = "log-format"
+	LogOutput            = "log-output"
 	ResultFormat         = "result-format"
 	NoStatus             = "no-status"
 	SetupInfo            = "setup-info"

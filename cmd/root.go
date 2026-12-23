@@ -61,6 +61,7 @@ const (
 	logFormatPlain  = "plain"
 
 	flagLogFormat = "--" + names.LogFormat
+	flagLogOutput = "--" + names.LogOutput
 
 	internalCommand = "internal"
 
@@ -92,10 +93,14 @@ func isMachineLogFormat(format string) bool {
 // only when the flag is absent.
 func logFormatFromArgs(args []string) string {
 	for i, arg := range args {
-		if val, ok := strings.CutPrefix(arg, flagLogFormat+"="); ok {
+		name, val, hasValue := strings.Cut(arg, "=")
+		if name != flagLogFormat && name != flagLogOutput {
+			continue
+		}
+		if hasValue {
 			return val
 		}
-		if arg == flagLogFormat && i+1 < len(args) {
+		if i+1 < len(args) {
 			return args[i+1]
 		}
 	}
