@@ -96,3 +96,29 @@ func TestCompressWorkspaceConfigKeepsImageConfigFileLocal(t *testing.T) {
 	require.Equal(t, testTransportArchitecture, info.Agent.Kubernetes.Architecture)
 	require.Equal(t, "cluster-account", info.Agent.Kubernetes.ServiceAccount)
 }
+
+func TestCompressWorkspaceConfigKeepsHostEnvironmentLocal(t *testing.T) {
+	const value = "host-only-value"
+	r := &runner{
+		workspaceConfig: &provider.AgentWorkspaceInfo{
+			Workspace:  &provider.Workspace{},
+			CLIOptions: provider.CLIOptions{InitEnv: []string{"TOKEN=" + value}},
+			Agent: provider.ProviderAgentConfig{
+				Docker: provider.ProviderDockerDriverConfig{
+					Env: map[string]string{"DOCKER_HOST": value},
+				},
+				Apple: provider.ProviderAppleDriverConfig{
+					Env: map[string]string{"TOKEN": value},
+				},
+			},
+		},
+	}
+	compressed, err := r.compressWorkspaceConfig(&config.MergedDevContainerConfig{}, false, false)
+	require.NoError(t, err)
+	_, raw, err := agent.DecodeContainerWorkspaceInfo(compressed)
+	require.NoError(t, err)
+	require.NotContains(t, raw, value)
+	require.Len(t, r.workspaceConfig.CLIOptions.InitEnv, 1)
+	require.Equal(t, value, r.workspaceConfig.Agent.Docker.Env["DOCKER_HOST"])
+	require.Equal(t, value, r.workspaceConfig.Agent.Apple.Env["TOKEN"])
+}
