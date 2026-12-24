@@ -181,7 +181,7 @@ func WriteWorkspaceInfo(
 
 func WriteWorkspaceInfoAndDeleteOld(
 	workspaceInfoEncoded string,
-	deleteWorkspace func(workspaceInfo *provider2.AgentWorkspaceInfo) error,
+	deleteWorkspace func(replaced, replacement *provider2.AgentWorkspaceInfo) error,
 ) (bool, *provider2.AgentWorkspaceInfo, error) {
 	return decodeWorkspaceInfoAndWrite(workspaceInfoEncoded, true, deleteWorkspace)
 }
@@ -189,7 +189,7 @@ func WriteWorkspaceInfoAndDeleteOld(
 func decodeWorkspaceInfoAndWrite(
 	workspaceInfoEncoded string,
 	writeInfo bool,
-	deleteWorkspace func(workspaceInfo *provider2.AgentWorkspaceInfo) error,
+	deleteWorkspace func(replaced, replacement *provider2.AgentWorkspaceInfo) error,
 ) (bool, *provider2.AgentWorkspaceInfo, error) {
 	workspaceInfo, _, err := DecodeWorkspaceInfo(workspaceInfoEncoded)
 	if err != nil {
@@ -251,7 +251,7 @@ func persistWorkspaceInfo(
 func handleStaleWorkspace(
 	workspaceInfo *provider2.AgentWorkspaceInfo,
 	workspaceDir, workspaceConfig string,
-	deleteWorkspace func(*provider2.AgentWorkspaceInfo) error,
+	deleteWorkspace func(replaced, replacement *provider2.AgentWorkspaceInfo) error,
 ) (string, error) {
 	oldWorkspaceInfo, _ := ParseAgentWorkspaceInfo(workspaceConfig)
 	if oldWorkspaceInfo == nil {
@@ -268,7 +268,7 @@ func handleStaleWorkspace(
 		oldWorkspaceInfo.Workspace.UID,
 		workspaceInfo.Workspace.UID,
 	)
-	if err := deleteWorkspace(oldWorkspaceInfo); err != nil {
+	if err := deleteWorkspace(oldWorkspaceInfo, workspaceInfo); err != nil {
 		return "", fmt.Errorf("delete old workspace: %w", err)
 	}
 

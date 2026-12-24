@@ -7,8 +7,10 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
+	config2 "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/extract"
 	pkgsnapshot "github.com/devsy-org/devsy/pkg/snapshot"
@@ -63,10 +65,8 @@ func RestoreVolumes(
 	defer func() { _ = rc.Close() }()
 
 	target := mounts[0].Target
-	if reset {
-		if err := clearDir(target); err != nil {
-			return fmt.Errorf("clear %s for --reset: %w", target, err)
-		}
+	if err := prepareTarget(target, reset); err != nil {
+		return err
 	}
 
 	levels := len(strings.Split(layer.MountPrefix, "/"))
@@ -75,6 +75,33 @@ func RestoreVolumes(
 		extract.StripLevels(levels), extract.PreserveHeaderOwnership(),
 	); err != nil {
 		return fmt.Errorf("extract snapshot volumes into %s: %w", target, err)
+	}
+	if err := os.Remove(filepath.Join(target, unfinishedMarker)); err != nil {
+		return fmt.Errorf("finish snapshot restore: %w", err)
+	}
+	return nil
+}
+
+const unfinishedMarker = "." + config2.BinaryName + "-restore-unfinished"
+
+func Unfinished(target string) bool {
+	_, err := os.Stat(filepath.Join(target, unfinishedMarker))
+	return err == nil
+}
+
+func prepareTarget(target string, reset bool) error {
+	clearFirst := reset || Unfinished(target)
+	if err := os.MkdirAll(target, 0o750); err != nil {
+		return fmt.Errorf("prepare snapshot restore: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(target, unfinishedMarker), nil, 0o600); err != nil {
+		return fmt.Errorf("prepare snapshot restore: %w", err)
+	}
+	if !clearFirst {
+		return nil
+	}
+	if err := clearDir(target); err != nil {
+		return fmt.Errorf("clear %s before restoring: %w", target, err)
 	}
 	return nil
 }
@@ -90,6 +117,9 @@ func clearDir(dir string) error {
 		return err
 	}
 	for _, entry := range entries {
+		if entry.Name() == unfinishedMarker {
+			continue
+		}
 		if err := os.RemoveAll(dir + "/" + entry.Name()); err != nil {
 			return err
 		}
