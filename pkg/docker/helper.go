@@ -879,12 +879,19 @@ func (r *DockerHelper) ping(ctx context.Context) (string, error) {
 	defer cancel()
 
 	cmd := r.buildCmd(cctx, "info")
-	out, err := captureCommandOutput(cctx, cmd)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := runCmd(cctx, cmd)
 	if err == nil {
 		return "", nil
 	}
-	rawFailure := out + "\n" + err.Error()
-	err = capturedCommandError(cmd, out, err)
+	rawFailure := stdout.String() + stderr.String() + "\n" + err.Error()
+	reason := stderr.String()
+	if strings.TrimSpace(reason) == "" {
+		reason = stdout.String()
+	}
+	err = capturedCommandError(cmd, reason, err)
 	if cctx.Err() != nil {
 		err = errors.Join(err, cctx.Err())
 	}
