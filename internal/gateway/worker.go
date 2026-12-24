@@ -16,6 +16,7 @@ import (
 
 const (
 	workerLockFile           = "worker.lock"
+	workerLockWait           = 2 * time.Second
 	defaultReconcileInterval = 30 * time.Second
 )
 
@@ -120,7 +121,7 @@ func (w *Worker) Mutate(ctx context.Context, m Mutation) (MutationResult, uint64
 }
 
 func (w *Worker) run(ctx context.Context, ready chan<- struct{}) error {
-	if err := w.acquire(); err != nil {
+	if err := w.acquire(ctx); err != nil {
 		return err
 	}
 	defer w.release()
@@ -138,10 +139,12 @@ func (w *Worker) run(ctx context.Context, ready chan<- struct{}) error {
 	return nil
 }
 
-func (w *Worker) acquire() error {
+func (w *Worker) acquire(ctx context.Context) error {
+	wait, cancel := context.WithTimeout(ctx, workerLockWait)
+	defer cancel()
 	w.lock = flock.New(w.store.path(workerLockFile))
-	ok, err := w.lock.TryLock()
-	if err != nil {
+	ok, err := w.lock.TryLockContext(wait, lockPollInterval)
+	if err != nil && (!errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil) {
 		return fmt.Errorf("lock gateway worker: %w", err)
 	}
 	if !ok {
