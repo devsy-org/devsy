@@ -197,6 +197,9 @@ func (r *runner) Up(
 	}
 	defer cleanupBuildInformation(substitutedConfig.Config)
 	defaultSelection := overlayConfigKind(substitutedConfig.Config) == overlayDefaultSelection
+	if err := r.checkRestrictedConfig(substitutedConfig, options); err != nil {
+		return nil, err
+	}
 	if err := r.checkSelectionBeforeInitialize(
 		ctx,
 		substitutedConfig,

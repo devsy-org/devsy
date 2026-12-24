@@ -19,8 +19,6 @@ const (
 	nodeValue = "node"
 )
 
-const mountTypeVolume = "volume"
-
 type provisioningPreflightMockDriver struct {
 	*mockDriver
 	provisioningCalled bool

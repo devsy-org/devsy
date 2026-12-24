@@ -579,6 +579,9 @@ func (r *runner) buildNewContainerConfig(
 		return nil, nil, err
 	}
 	config.MergeExtraRemoteEnvConfig(mergedConfig, overlay)
+	if err := checkRestrictedMerged(p.options, mergedConfig, buildInfo.ImageMetadata); err != nil {
+		return nil, nil, err
+	}
 	if err := r.validateImageRun(p, activeConfig.Config, mergedConfig, buildInfo); err != nil {
 		return nil, nil, err
 	}
@@ -830,6 +833,7 @@ func (r *runner) findRunningContainerOrFail(
 
 const (
 	mountTypeBind    = "bind"
+	mountTypeVolume  = "volume"
 	workspacesPrefix = "/workspaces/"
 )
 
