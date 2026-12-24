@@ -270,15 +270,12 @@ func (r *runner) runContainerWithStatus(
 	params *runContainerParams,
 	selectionWarning string,
 ) (*config.Result, error) {
-	var result *config.Result
-	err := status.Run(
+	result, err := runReportedPhase(
 		ctx,
 		r.reporter,
-		status.Operation{Phase: status.PhasePreparingDevContainer},
-		func(ctx context.Context) error {
-			var dispatchErr error
-			result, dispatchErr = r.dispatchByConfigKind(ctx, params.parsedConfig, params)
-			return dispatchErr
+		status.PhasePreparingDevContainer,
+		func(ctx context.Context) (*config.Result, error) {
+			return r.dispatchByConfigKind(ctx, params.parsedConfig, params)
 		},
 	)
 	r.annotateUpResult(result, selectionWarning)
