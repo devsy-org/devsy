@@ -133,8 +133,8 @@ func LoadExecResult(
 }
 
 func ResolveExecWorkdir(result *devcconfig.Result, workspaceName string) string {
-	if result != nil && result.MergedConfig != nil && result.MergedConfig.WorkspaceFolder != "" {
-		return result.MergedConfig.WorkspaceFolder
+	if folder := result.WorkspaceFolder(); folder != "" {
+		return folder
 	}
 	return path.Join("/workspaces", workspaceName)
 }

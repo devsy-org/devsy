@@ -196,3 +196,24 @@ func TestGeneratedArtifactsCannotBeGrantedBySerializedResult(t *testing.T) {
 		t.Fatal("remote result granted generated artifact authority")
 	}
 }
+
+func TestResultWorkspaceFolder(t *testing.T) {
+	const configured = "/src"
+	var missing *Result
+	if got := missing.WorkspaceFolder(); got != "" {
+		t.Errorf("nil result folder = %q", got)
+	}
+
+	result := &Result{
+		MergedConfig:        &MergedDevContainerConfig{},
+		SubstitutionContext: &SubstitutionContext{ContainerWorkspaceFolder: "/"},
+	}
+	if got := result.WorkspaceFolder(); got != "/" {
+		t.Errorf("resolved folder = %q, want /", got)
+	}
+
+	result.MergedConfig.WorkspaceFolder = configured
+	if got := result.WorkspaceFolder(); got != configured {
+		t.Errorf("configured folder = %q, want %s", got, configured)
+	}
+}

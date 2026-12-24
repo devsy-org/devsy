@@ -88,6 +88,19 @@ func GetContainerID(result *Result) string {
 	return ""
 }
 
+func (r *Result) WorkspaceFolder() string {
+	if r == nil {
+		return ""
+	}
+	if r.MergedConfig != nil && r.MergedConfig.WorkspaceFolder != "" {
+		return r.MergedConfig.WorkspaceFolder
+	}
+	if r.SubstitutionContext != nil {
+		return r.SubstitutionContext.ContainerWorkspaceFolder
+	}
+	return ""
+}
+
 // GetRemoteUser resolves the user tools and the IDE run as inside the
 // container, in spec priority order: remoteUser, then containerUser
 // (the spec's default is "the user the container as a whole is
