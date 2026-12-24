@@ -37,7 +37,7 @@ const (
 	ContextOptionWSLgUser                 = "WSLG_USER"
 )
 
-var hostCredentialOptions = []string{
+var HostCredentialOptions = []string{
 	ContextOptionSSHAddPrivateKeys,
 	ContextOptionGPGAgentForwarding,
 	ContextOptionGitSSHSignatureForwarding,

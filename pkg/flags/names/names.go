@@ -380,6 +380,7 @@ const (
 	Trust              = "trust"
 	RequireTrust       = "require-trust"
 	TrustRepositories  = "trust-repositories"
+	TrustRepository    = "trust-repository"
 	Yes                = "yes"
 	Merge              = "merge"
 	Method             = "method"

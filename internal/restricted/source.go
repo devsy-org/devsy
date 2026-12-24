@@ -54,15 +54,7 @@ func WithholdCredentials(devsyConfig *pkgconfig.Config) {
 	if current.Options == nil {
 		current.Options = map[string]pkgconfig.OptionValue{}
 	}
-	for _, option := range []string{
-		pkgconfig.ContextOptionSSHAgentForwarding,
-		pkgconfig.ContextOptionSSHAddPrivateKeys,
-		pkgconfig.ContextOptionGPGAgentForwarding,
-		pkgconfig.ContextOptionGitSSHSignatureForwarding,
-		pkgconfig.ContextOptionSSHInjectDockerCredentials,
-		pkgconfig.ContextOptionSSHInjectGitCredentials,
-		pkgconfig.ContextOptionGitHubCLIForwarding,
-	} {
+	for _, option := range pkgconfig.HostCredentialOptions {
 		current.Options[option] = pkgconfig.OptionValue{
 			Value: pkgconfig.BoolFalse, UserProvided: true,
 		}
