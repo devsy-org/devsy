@@ -38,6 +38,7 @@ function add(
   historyStore.update((list) => [toast, ...list].slice(0, MAX_HISTORY))
 
   const sonnerOptions = {
+    id,
     duration,
     ...(options?.action ? { action: options.action } : {}),
   }

@@ -55,6 +55,19 @@ let lifecycle = 0
 let revision = -1
 let seeded = false
 const notified = new Set<string>()
+const failureToasts = new Map<string, { commandId: string; toastId: string }>()
+
+function dismissStaleFailures(
+  listed: { id: string }[],
+  jobs: Record<string, WorkspaceJob>,
+) {
+  for (const [id, failure] of failureToasts) {
+    const superseded = jobs[id] && jobs[id].commandId !== failure.commandId
+    if (!superseded && listed.some((workspace) => workspace.id === id)) continue
+    toasts.dismiss(failure.toastId)
+    failureToasts.delete(id)
+  }
+}
 
 function apply(
   updated: Workspace[],
@@ -75,8 +88,10 @@ function apply(
         !!job.logError ||
         (job.activity === "creating" && job.state !== "succeeded")),
   )
-  workspaces.set([...updated, ...pending.map(([id]) => ({ id }))])
+  const listed = [...updated, ...pending.map(([id]) => ({ id }))]
+  workspaces.set(listed)
   workspaceJobs.set(jobs)
+  dismissStaleFailures(listed, jobs)
   for (const [id, job] of Object.entries(jobs)) {
     if (job.state === "running" || job.state === "reconciling") continue
     if (!shouldNotify || notified.has(job.commandId)) {
@@ -84,8 +99,8 @@ function apply(
       continue
     }
     notified.add(job.commandId)
-    if (job.state === "failed")
-      toasts.error(
+    if (job.state === "failed") {
+      const toastId = toasts.error(
         `${id}: ${workspaceFailedHeadline(job.activity)} - ${job.error ?? "Workspace operation failed"}`,
         {
           sticky: true,
@@ -95,7 +110,8 @@ function apply(
           },
         },
       )
-    else toasts.success(`${id}: ${workspaceConfirmedToast(job.activity)}`)
+      failureToasts.set(id, { commandId: job.commandId, toastId })
+    } else toasts.success(`${id}: ${workspaceConfirmedToast(job.activity)}`)
   }
 }
 
@@ -133,6 +149,7 @@ export async function initWorkspaces() {
 }
 
 export function destroyWorkspaces() {
+  failureToasts.clear()
   lifecycle++
   notified.clear()
   seeded = false

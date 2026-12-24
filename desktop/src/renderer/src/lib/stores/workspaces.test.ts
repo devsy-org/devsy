@@ -16,7 +16,12 @@ import {
 } from "./workspaces.js"
 
 vi.mock("./toasts.js", () => ({
-  toasts: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+  toasts: {
+    success: vi.fn(),
+    error: vi.fn(() => "toast-1"),
+    info: vi.fn(),
+    dismiss: vi.fn(),
+  },
   notificationHistory: {
     subscribe: () => () => {},
     remove: vi.fn(),
@@ -216,6 +221,29 @@ describe("workspace snapshot store", () => {
         action: { label: "View logs", onClick: expect.any(Function) },
       },
     )
+  })
+  it("dismisses a failure message once its workspace is deleted", async () => {
+    mockInvoke.mockResolvedValue({
+      revision: 1,
+      workspaces: [{ id: "ws", status: "Stopped" }],
+      jobs: {},
+    })
+    await initWorkspaces()
+    const failed = {
+      ...job,
+      activity: "starting",
+      commandId: "start",
+      state: "failed",
+      error: "boom",
+    }
+    event({
+      revision: 2,
+      workspaces: [{ id: "ws", status: "Stopped" }],
+      jobs: { ws: failed },
+    })
+    expect(toasts.dismiss).not.toHaveBeenCalled()
+    event({ revision: 3, workspaces: [], jobs: {} })
+    expect(toasts.dismiss).toHaveBeenCalledExactlyOnceWith("toast-1")
   })
   it("toasts when a terminal job is the first observation of its command", async () => {
     mockInvoke.mockResolvedValue({
