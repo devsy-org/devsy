@@ -41,6 +41,9 @@ export interface Workspace {
   source?: WorkspaceSource
   creationTimestamp?: string
   lastUsed?: string
+  expiresAt?: string
+  onExpiry?: OnExpiry
+  imported?: boolean
   context?: string
   status?: string
   displayName?: string
