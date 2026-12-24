@@ -116,6 +116,15 @@ export interface Provider {
   }
 }
 
+export interface MachineProfile {
+  name: string
+  origin: string
+  description?: string
+  options?: Record<string, string>
+}
+
+export type OnExpiry = "stop" | "delete"
+
 /**
  * In-flight provider work, tracked by the main process. Distinct from
  * `Provider.state.initialized`, which records whether the provider on disk
