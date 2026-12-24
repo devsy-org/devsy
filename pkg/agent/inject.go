@@ -350,7 +350,14 @@ func buildScriptParams(cfg *injectConfig) (*inject.Params, error) {
 	if err != nil {
 		return nil, err
 	}
+	var mountedCheck string
+	if opts.WorkspaceAgent {
+		if mountedCheck, err = cfg.vc.buildMountedCheck(); err != nil {
+			return nil, err
+		}
+	}
 	return &inject.Params{
+		MountedAgentCheck:   mountedCheck,
 		Command:             opts.Command,
 		AgentRemotePath:     opts.RemoteAgentPath,
 		DownloadURLs:        opts.downloadURLs(),
@@ -441,6 +448,17 @@ func (vc *versionChecker) buildExistsCheck(agentPath string) (string, error) {
 	}
 	return fmt.Sprintf(`! { [ -x %s ] && [ "$(%s --version 2>/dev/null)" = %s ]; }`,
 		quotedPath, quotedPath, quotedVersion), nil
+}
+
+func (vc *versionChecker) buildMountedCheck() (string, error) {
+	if vc.skipCheck {
+		return "true", nil
+	}
+	quotedVersion, err := inject.QuotePOSIXLiteral(vc.remoteVersion)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf(`[ "$("$mounted_agent" --version 2>/dev/null)" = %s ]`, quotedVersion), nil
 }
 
 // session encapsulates the state and resources for an injection session.

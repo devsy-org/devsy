@@ -15,13 +15,14 @@ func GenerateScript(script string, params *Params) (string, error) {
 		"InstallFilename": params.InstallFilename(),
 		"PreferDownload":  params.PreferDownload(),
 		"ChmodPath":       params.ChmodPath(),
+		"MountedCheck":    params.mountedAgentCheck(),
 		"DownloadBase":    params.DownloadURLs.Base,
 		"DownloadAmd":     params.DownloadURLs.Amd,
 		"DownloadArm":     params.DownloadURLs.Arm,
 		"PreferredAmd":    params.DownloadURLs.PreferredAmd,
 		"PreferredArm":    params.DownloadURLs.PreferredArm,
 	}
-	for _, name := range []string{"Command", "ExistsCheck"} {
+	for _, name := range []string{"Command", "ExistsCheck", "MountedCheck"} {
 		if strings.ContainsRune(values[name], 0) {
 			return "", fmt.Errorf("%s contains NUL", name)
 		}
@@ -60,6 +61,7 @@ type Params struct {
 	ExistsCheck         string
 	PreferAgentDownload bool
 	ShouldChmodPath     bool
+	MountedAgentCheck   string
 }
 
 func (p *Params) InstallDir() string {
@@ -76,6 +78,13 @@ func (p *Params) PreferDownload() string {
 
 func (p *Params) ChmodPath() string {
 	return strconv.FormatBool(p.ShouldChmodPath)
+}
+
+func (p *Params) mountedAgentCheck() string {
+	if p.MountedAgentCheck == "" {
+		return "false"
+	}
+	return p.MountedAgentCheck
 }
 
 func stripCarriageReturns(script string) string {
