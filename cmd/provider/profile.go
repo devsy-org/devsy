@@ -154,6 +154,10 @@ func (cmd *ProfileCmd) set(providerName, profileName string) error {
 	if err != nil {
 		return err
 	}
+	options, err = provider2.ResolveOptionNames(providerConfig, options)
+	if err != nil {
+		return err
+	}
 	profile := &provider2.MachineProfile{Description: cmd.Description, Options: options}
 	if err := provider2.ValidateMachineProfile(providerConfig, profileName, profile); err != nil {
 		return err

@@ -28,6 +28,9 @@ For example, `devsy workspace ssh nope --log-format json` reports a workspace th
 | `workspace_not_found` | No workspace matches the name or path. Devsy 1.31.0 or later. |
 | `workspace_not_running` | The workspace is not running and `--no-start` was set on `devsy workspace ssh`. Devsy 1.29.0 or later. |
 | `docker_daemon_unreachable` | Docker is not running or not reachable. |
+| `ssh_unreachable` | An SSH host could not be reached. |
+| `ssh_auth_failed` | The SSH host refused the offered credentials. |
+| `ssh_host_key_rejected` | The SSH host key is unknown, changed or revoked. |
 | `canceled` | The operation was canceled. |
 | `deadline_exceeded` | The operation timed out. |
 | `unlock_required`, `unlock_failed` | The secrets store is locked, or unlocking it failed. |
