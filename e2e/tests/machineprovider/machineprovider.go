@@ -225,5 +225,67 @@ var _ = ginkgo.Describe(
 					"workspace should stay running when shutdownAction is none",
 				)
 			})
+
+		ginkgo.It("test machine profile and expiry",
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+			func(ctx context.Context) {
+				f := framework.NewDefaultFramework(initialDir + "/bin")
+
+				tempDir, err := framework.CopyToTempDirWithoutChdir(
+					initialDir + "/tests/machineprovider/testdata/machineprovider4",
+				)
+				framework.ExpectNoError(err)
+				ginkgo.DeferCleanup(framework.CleanupTempDir, initialDir, tempDir)
+				machines := ginkgo.GinkgoT().TempDir()
+
+				_ = f.DevsyProviderDelete(ctx, "docker123")
+				err = f.DevsyProviderAdd(ctx, filepath.Join(tempDir, "provider.yaml"))
+				framework.ExpectNoError(err)
+				ginkgo.DeferCleanup(func(cleanupCtx context.Context) {
+					_ = f.DevsyWorkspaceDelete(cleanupCtx, tempDir)
+					err = f.DevsyProviderDelete(cleanupCtx, "docker123")
+					framework.ExpectNoError(err)
+				})
+
+				err = f.DevsyUp(ctx, tempDir,
+					"--provider-option", "LOCATION="+machines,
+					"--machine-profile", "large",
+					"--expires-after", "1s",
+				)
+				framework.ExpectNoError(err)
+
+				types, err := filepath.Glob(filepath.Join(machines, "*", "type.txt"))
+				framework.ExpectNoError(err)
+				gomega.Expect(types).To(gomega.HaveLen(1))
+				machineType, err := os.ReadFile(types[0])
+				framework.ExpectNoError(err)
+				framework.ExpectEqual(strings.TrimSpace(string(machineType)), "type-large")
+
+				pruneExpired(ctx, f, tempDir)
+				status, err := f.DevsyStatus(ctx, tempDir, "--container-status=false")
+				framework.ExpectNoError(err)
+				framework.ExpectEqual(strings.ToUpper(status.State), "STOPPED")
+
+				err = f.DevsyUp(ctx, tempDir, "--expires-after", "1s", "--on-expiry", "delete")
+				framework.ExpectNoError(err)
+
+				pruneExpired(ctx, f, tempDir)
+				workspaces, err := f.DevsyListParsed(ctx)
+				framework.ExpectNoError(err)
+				for _, entry := range workspaces {
+					gomega.Expect(entry.Provider.Name).NotTo(gomega.Equal("docker123"))
+				}
+				gomega.Expect(types[0]).NotTo(gomega.BeAnExistingFile())
+			})
 	},
 )
+
+func pruneExpired(ctx context.Context, f *framework.Framework, dir string) {
+	workspace, err := f.FindWorkspace(ctx, dir)
+	framework.ExpectNoError(err)
+	gomega.Expect(workspace.ExpiresAt).NotTo(gomega.BeNil())
+	gomega.Eventually(time.Now).Should(gomega.BeTemporally(">", workspace.ExpiresAt.Time))
+
+	err = f.ExecCommandStdout(ctx, []string{"workspace", "prune", "--expired"})
+	framework.ExpectNoError(err)
+}
