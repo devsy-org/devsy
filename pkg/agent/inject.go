@@ -378,7 +378,6 @@ func performVersionCheck(ctx context.Context, cfg *injectConfig) error {
 		opts.Exec,
 		opts.RemoteAgentPath,
 	)
-
 	if err != nil {
 		return &InjectError{Stage: InjectStageVersionCheck, Cause: err}
 	}
