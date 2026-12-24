@@ -107,6 +107,13 @@ pull request, or with no event, and any failure fail the gate.
 Confirmed macOS runner-acquisition failures receive up to five retries per head; superseded runs and test failures do not qualify.
 The recovery workflow reruns failed jobs so CI Success evaluates the recovered attempt.
 
+A unit runner with `optional_without_runner: true` in `suites.yaml` does not
+block a pull request or main push when GitHub gives its job no runner: `ci
+success` passes with a warning and the recovery workflow leaves the job alone.
+A test that ran and failed still blocks, and nightly and manual runs stay
+strict. It is set for macOS while hosted runners are short. Delete the line to
+make those jobs required again.
+
 ## Adding tests
 
 - **Go unit test in an ordinary package**: no change. The `packages` step finds

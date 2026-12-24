@@ -53,7 +53,6 @@ const (
 	winLabel   = "windows-latest"
 	wslStep    = "setup WSL2 Ubuntu"
 	longStuck  = 25 * time.Minute
-	pushEvent  = "push"
 	pullEvent  = "pull_request"
 	retryStep  = "setup WSL2 Ubuntu (retry)"
 	linuxLabel = "ubuntu-latest"

@@ -48,13 +48,26 @@ type successOptions struct {
 
 // successCheck folds the results of the needed jobs into one required status.
 type successCheck struct {
-	getenv func(string) string
-	stdout io.Writer
-	stderr io.Writer
+	getenv   func(string) string
+	stdout   io.Writer
+	stderr   io.Writer
+	runner   commandRunner
+	optional []string
 }
 
 func successCLI(args []string, stdout, stderr io.Writer) int {
-	check := successCheck{getenv: os.Getenv, stdout: stdout, stderr: stderr}
+	m, err := LoadManifest()
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "ci success: %v\n", err)
+		return 1
+	}
+	check := successCheck{
+		getenv:   os.Getenv,
+		stdout:   stdout,
+		stderr:   stderr,
+		runner:   execRunner{},
+		optional: optionalRunners(m),
+	}
 	return check.run(args)
 }
 
@@ -69,7 +82,7 @@ func (c successCheck) run(args []string) int {
 		_, _ = fmt.Fprintf(c.stdout, "::error::%v\n", err)
 		return 1
 	}
-	return c.report(needs, opts)
+	return c.report(c.waiveOptionalRunners(needs, opts.event), opts)
 }
 
 func parseSuccessArgs(args []string, output io.Writer) (successOptions, error) {

@@ -18,6 +18,7 @@ const (
 	matrixBuildGroup    = "build"
 	matrixUbuntuRunner  = "ubuntu-latest"
 	matrixWindowsRunner = "windows-latest"
+	pushEvent           = "push"
 )
 
 // matrixGroupNames lists the job groups in the order `ci matrix` prints them.

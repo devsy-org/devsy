@@ -82,6 +82,8 @@ type UnitRunner struct {
 	RacePRPaths        []string `yaml:"race_pr_paths"        json:"-"`
 	Shards             int      `yaml:"shards"               json:"-"`
 	ShardsWithoutRace  int      `yaml:"shards_without_race"  json:"-"`
+
+	OptionalWithoutRunner bool `yaml:"optional_without_runner" json:"-"`
 }
 
 func (r UnitRunner) validate() error {

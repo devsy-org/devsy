@@ -1451,6 +1451,8 @@ jobs:
     runs-on: ubuntu-latest
     if: always()
     permissions:
+      actions: read
+      checks: read
       contents: read
     needs:
       - changes
@@ -1480,4 +1482,5 @@ jobs:
       - name: Check required jobs
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
         run: go run ./hack/ci success --always-run changes,plan,precommit
