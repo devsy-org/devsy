@@ -52,6 +52,26 @@ describe("WorkspaceOperation", () => {
     },
   )
 
+  it("says what to do about a failure found after a restart", () => {
+    const ui = render(WorkspaceOperation, {
+      id: "ws",
+      status: "Failed",
+      density: "expanded",
+    })
+    expect(ui.getByText(/press Start to try again/)).toBeTruthy()
+    expect(ui.getByRole("button", { name: "View logs for ws" })).toBeTruthy()
+  })
+
+  it("shows the recorded reason for a failure found after a restart", () => {
+    const ui = render(WorkspaceOperation, {
+      id: "ws",
+      status: "Failed",
+      failureReason: "image not found",
+      density: "expanded",
+    })
+    expect(ui.getByText("The last start failed: image not found")).toBeTruthy()
+  })
+
   it("renders compact lifecycle status as a single-line badge", () => {
     const ui = render(WorkspaceOperation, {
       id: "ws",
