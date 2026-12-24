@@ -209,7 +209,7 @@ describe("resolveCatalogUrl", () => {
     }
     const remote = {
       ...REMOTE,
-      agents: [agent, { id: "broken" }, { ...agent, features: {} }],
+      agents: [agent, { id: "broken" }, { ...agent, features: {} }, agent],
     }
     __setFetchForTest(async () => new Response(JSON.stringify(remote)))
     const result = await loadCatalog({

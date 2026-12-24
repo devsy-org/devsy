@@ -15,4 +15,16 @@ describe("agentCommand", () => {
       `devsy workspace up . --features '{"ghcr.io/x/a:1":{}}'`,
     )
   })
+
+  it("escapes apostrophes for the shell", () => {
+    const command = agentCommand({
+      id: "a",
+      name: "A",
+      publisher: "official",
+      maintainer: "A",
+      url: "https://example.com",
+      features: { "ghcr.io/x/a:1": { label: "O'Reilly" } },
+    })
+    expect(command).toContain(`O'\\''Reilly`)
+  })
 })

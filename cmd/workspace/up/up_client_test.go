@@ -80,3 +80,10 @@ func TestRestoreFeatures(t *testing.T) {
 	cmd.restoreFeatures(saved)
 	assert.Equal(t, `{"flag":{}}`, cmd.AdditionalFeatures)
 }
+
+func TestCheckFeatures(t *testing.T) {
+	assert.NoError(t, checkFeatures(""))
+	assert.NoError(t, checkFeatures(`{"ghcr.io/x/a:1":{}}`))
+	assert.Error(t, checkFeatures("{"))
+	assert.Error(t, checkFeatures(`["ghcr.io/x/a:1"]`))
+}
