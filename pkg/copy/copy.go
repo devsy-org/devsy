@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -79,7 +80,7 @@ func (e ChownErrors) AllVanished() bool {
 	return true
 }
 
-func ChownR(path, userName string) error {
+func ChownR(path, userName string, skip ...string) error {
 	if userName == "" {
 		return nil
 	}
@@ -90,22 +91,45 @@ func ChownR(path, userName string) error {
 		return fmt.Errorf("lookup user: %w", err)
 	}
 
-	uidInt, _ := strconv.Atoi(userID.Uid)
-	gidInt, _ := strconv.Atoi(userID.Gid)
-	var failures ChownErrors
-	_ = filepath.WalkDir(path, func(name string, dirEntry fs.DirEntry, walkErr error) error {
-		if walkErr == nil {
-			walkErr = chownEntry(name, dirEntry, uidInt, gidInt)
+	owner := newTreeOwner(userID)
+	_ = filepath.WalkDir(path, func(name string, dirEntry fs.DirEntry, err error) error {
+		if slices.Contains(skip, name) {
+			return skipEntry(dirEntry)
 		}
-		if walkErr != nil {
-			failures = append(failures, ChownError{Path: name, Err: walkErr})
-		}
+		owner.claim(name, dirEntry, err)
 		return nil
 	})
-	if len(failures) == 0 {
+	if len(owner.failures) == 0 {
 		return nil
 	}
-	return failures
+	return owner.failures
+}
+
+type treeOwner struct {
+	uid, gid int
+	failures ChownErrors
+}
+
+func newTreeOwner(userID *user.User) *treeOwner {
+	uid, _ := strconv.Atoi(userID.Uid)
+	gid, _ := strconv.Atoi(userID.Gid)
+	return &treeOwner{uid: uid, gid: gid}
+}
+
+func (o *treeOwner) claim(name string, dirEntry fs.DirEntry, walkErr error) {
+	if walkErr == nil {
+		walkErr = chownEntry(name, dirEntry, o.uid, o.gid)
+	}
+	if walkErr != nil {
+		o.failures = append(o.failures, ChownError{Path: name, Err: walkErr})
+	}
+}
+
+func skipEntry(dirEntry fs.DirEntry) error {
+	if dirEntry != nil && dirEntry.IsDir() {
+		return filepath.SkipDir
+	}
+	return nil
 }
 
 func chownEntry(name string, dirEntry fs.DirEntry, uid, gid int) error {
