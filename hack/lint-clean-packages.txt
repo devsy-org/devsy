@@ -1,5 +1,7 @@
 .
+./cmd/cliruntime
 ./cmd/container
+./cmd/devsy-agent
 ./cmd/flags
 ./cmd/internal/clireporter
 ./cmd/internal/gatewayerr
@@ -51,8 +53,10 @@
 ./pkg/pool/changes
 ./pkg/pool/netcheck
 ./pkg/pool/provider
+./pkg/secretmask
 ./pkg/secrets/internal/scryptcost
 ./pkg/secrets/secretstest
+./pkg/secrets/sopsdecrypt
 ./pkg/subprocess
 ./pkg/survey
 ./pkg/telemetry/distinctid

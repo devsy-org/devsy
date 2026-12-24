@@ -12,7 +12,11 @@ import (
 )
 
 func makeTransportErrorWithBody(statusCode int, body string) error {
-	req, _ := http.NewRequest(http.MethodGet, "https://ghcr.io/v2/devsy-org/test-images/", nil)
+	req, _ := http.NewRequest(
+		http.MethodGet,
+		"https://ghcr.io/v2/devsy-org/test-images/",
+		http.NoBody,
+	)
 	resp := &http.Response{
 		StatusCode: statusCode,
 		Body:       io.NopCloser(strings.NewReader(body)),
