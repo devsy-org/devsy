@@ -67,7 +67,7 @@ Prebuilds are not looked up for Docker Compose configurations. An `image` withou
 
 ## Prebuild in GitHub Actions
 
-This workflow publishes a prebuild to the GitHub Container Registry on every push to `main`, for x86-64 and Arm machines. Its install and build commands were checked against a local registry, but the workflow itself has not yet run on GitHub Actions. Save it as `.github/workflows/devcontainer-prebuild.yml`:
+This workflow publishes a prebuild to the GitHub Container Registry on every push to `main`, for x86-64 and Arm machines. It needs Devsy v1.33.0 or later: earlier releases change the tag on each commit for Dockerfiles that do not copy files, so developers miss the prebuild. Save it as `.github/workflows/devcontainer-prebuild.yml`:
 
 ```yaml
 name: Prebuild dev container
