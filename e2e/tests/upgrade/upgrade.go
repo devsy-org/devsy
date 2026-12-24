@@ -179,6 +179,43 @@ var _ = ginkgo.Describe("upgrade command", ginkgo.Label("upgrade"), func() {
 	)
 
 	ginkgo.It(
+		"refreshes an existing lockfile",
+		func(ctx context.Context) {
+			f := framework.NewDefaultFramework(initialDir + "/bin")
+
+			srv := httptest.NewServer(registry.New())
+			ginkgo.DeferCleanup(func() { srv.Close() })
+
+			regHost := strings.TrimPrefix(srv.URL, "http://")
+			featureRepo := regHost + "/test/my-feature"
+
+			framework.PushFeatureTag(featureRepo + ":1.0.0")
+			framework.PushFeatureTag(featureRepo + ":2.0.0")
+
+			tempDir := framework.WriteTempDevcontainer("upgrade-test-*", fmt.Sprintf(`{
+	"image": "ubuntu:22.04",
+	"features": {"%s:1.0.0": {}}
+}`, featureRepo))
+			ginkgo.DeferCleanup(func() { _ = os.RemoveAll(tempDir) })
+
+			lockPath := filepath.Join(tempDir, ".devcontainer", "devcontainer-lock.json")
+			framework.ExpectNoError(os.WriteFile(lockPath, []byte(`{"features":{}}`), 0o600))
+
+			_, _, err := f.ExecCommandCapture(ctx, []string{
+				cmdFeature, cmdUpgrade,
+				flagWorkspaceFolder, tempDir,
+			})
+			framework.ExpectNoError(err)
+
+			// #nosec G304 -- path constructed from test temp directory
+			lock, err := os.ReadFile(lockPath)
+			framework.ExpectNoError(err)
+			gomega.Expect(string(lock)).To(gomega.ContainSubstring(featureRepo + ":2.0.0"))
+		},
+		ginkgo.SpecTimeout(framework.TimeoutShort()),
+	)
+
+	ginkgo.It(
 		"preserves JSONC comments when upgrading",
 		func(ctx context.Context) {
 			f := framework.NewDefaultFramework(initialDir + "/bin")

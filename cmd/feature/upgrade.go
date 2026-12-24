@@ -2,6 +2,7 @@ package feature
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -82,20 +83,60 @@ func (cmd *UpgradeCmd) Run(ctx context.Context, targets []string) error {
 		return nil
 	}
 
-	if err := cmd.applyUpgrades(parsedConfig.Origin, outdated); err != nil {
+	if _, err := os.Stat(pkgfeature.LockfilePath(parsedConfig.Origin)); err != nil {
+		return cmd.upgradeConfig(parsedConfig.Origin, outdated)
+	}
+	return cmd.upgradeLocked(ctx, parsedConfig.Origin, targets, outdated)
+}
+
+func (cmd *UpgradeCmd) upgradeConfig(configPath string, outdated []outdatedEntry) error {
+	raised := 0
+	for _, entry := range outdated {
+		if _, ok := raisedPin(entry); ok {
+			raised++
+		}
+	}
+	if raised == 0 {
+		_, _ = fmt.Fprintln(os.Stdout, allUpToDateMessage)
+		return nil
+	}
+	if err := cmd.applyUpgrades(configPath, outdated); err != nil {
 		return err
 	}
+	_, _ = fmt.Fprintf(os.Stdout, "Upgraded %d feature(s).\n", raised)
+	return nil
+}
 
-	parsedConfig, err = cmd.loadConfig(ctx)
+func (cmd *UpgradeCmd) upgradeLocked(
+	ctx context.Context,
+	configPath string,
+	targets []string,
+	outdated []outdatedEntry,
+) error {
+	locked := readLocked(configPath)
+	//nolint:gosec // G304 -- configPath is from parsed devcontainer config
+	original, err := os.ReadFile(configPath)
+	if err != nil {
+		return fmt.Errorf("read config file: %w", err)
+	}
+	if err := cmd.applyUpgrades(configPath, outdated); err != nil {
+		return err
+	}
+	if err := cmd.refreshLockfile(ctx, targets); err != nil {
+		//nolint:gosec // G306 -- matching existing file permissions in the codebase
+		restoreErr := os.WriteFile(configPath, original, 0o644)
+		return errors.Join(fmt.Errorf("refresh lockfile: %w", err), restoreErr)
+	}
+	reportUpgrades(locked, readLocked(configPath))
+	return nil
+}
+
+func (cmd *UpgradeCmd) refreshLockfile(ctx context.Context, targets []string) error {
+	parsedConfig, err := cmd.loadConfig(ctx)
 	if err != nil {
 		return err
 	}
-	if err := pkgfeature.RefreshLockfile(ctx, parsedConfig, targetFilter(targets)); err != nil {
-		return fmt.Errorf("refresh lockfile: %w", err)
-	}
-
-	reportUpgrades(locked, readLocked(parsedConfig.Origin))
-	return nil
+	return pkgfeature.RefreshLockfile(ctx, parsedConfig, targetFilter(targets))
 }
 
 func targetFilter(targets []string) func(string) bool {
