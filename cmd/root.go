@@ -23,6 +23,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/mcp"
 	poolcmd "github.com/devsy-org/devsy/cmd/pool"
 	"github.com/devsy-org/devsy/cmd/provider"
+	"github.com/devsy-org/devsy/cmd/repro"
 	secretscmd "github.com/devsy-org/devsy/cmd/secrets"
 	snapshotcmd "github.com/devsy-org/devsy/cmd/snapshot"
 	"github.com/devsy-org/devsy/cmd/template"
@@ -144,6 +145,7 @@ func BuildRoot() (*cobra.Command, *flags.GlobalFlags) {
 func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags) {
 	rootCmd.AddCommand(
 		ci.NewCICmd(globalFlags),
+		repro.NewReproCmd(globalFlags),
 		cliconfig.NewConfigCmd(globalFlags),
 		container.NewContainerCmd(globalFlags, rootCmd.PersistentPreRunE),
 		context.NewContextCmd(globalFlags),

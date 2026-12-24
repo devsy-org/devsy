@@ -15,6 +15,7 @@
     "prebuild-a-workspace",
     "workspace-snapshots",
     "continuous-integration",
+    "reproduce-a-bug",
     "share-a-workspace-over-ssh",
     "---Coding agents---",
     "mcp-server",
