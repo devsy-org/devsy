@@ -315,6 +315,13 @@ func (cmd *UpCmd) registerWorkspaceRuntimeFlags(upCmd *cobra.Command) {
 			Shorthand("d"),
 		flags.String(&cmd.WaitFor, names.WaitFor, "",
 			"Internal: lifecycle phase to finish before returning").Hidden(),
+		flags.Bool(
+			&cmd.RestrictHostAccess,
+			names.RestrictHostAccess,
+			false,
+			"Internal: refuse host access and give the workspace none of this machine's credentials",
+		).
+			Hidden(),
 		flags.String(&cmd.taskID, names.TaskID, "",
 			"Internal: report progress into this task ID instead of stdout").Hidden(),
 	)

@@ -361,15 +361,18 @@ const (
 
 // Batch.
 const (
-	Repo               = "repo"
-	ReposFile          = "repos-file"
-	Script             = "script"
-	RunCmd             = "run-cmd"
-	TestCmd            = "test-cmd"
-	Parallel           = "parallel"
-	KeepFailed         = "keep-failed"
-	PassEnv            = "pass-env"
-	WaitFor            = "wait-for"
+	Repo       = "repo"
+	ReposFile  = "repos-file"
+	Script     = "script"
+	RunCmd     = "run-cmd"
+	TestCmd    = "test-cmd"
+	Parallel   = "parallel"
+	KeepFailed = "keep-failed"
+	PassEnv    = "pass-env"
+	WaitFor    = "wait-for"
+
+	RestrictHostAccess = "restrict-host-access"
+	TrustRepositories  = "trust-repositories"
 	Yes                = "yes"
 	Merge              = "merge"
 	Method             = "method"

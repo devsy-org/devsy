@@ -97,7 +97,17 @@ environment, for example the API key of a coding agent. The value is not saved,
 is masked in the logs, and a diff that contains it is discarded. The script and
 the repository's own code can still read the value while it runs.
 
+## What a repository may use
+
+A batch treats repositories as untrusted unless you say otherwise. It refuses a
+devcontainer configuration that asks for access to your machine, such as
+`initializeCommand`, Docker Compose, `runArgs`, extra privileges or host mounts,
+and the workspace gets none of your Git, GitHub, Docker, SSH or GPG
+credentials, nor your dotfiles. So a test that downloads a private dependency
+fails unless you pass a token with `--pass-env`.
+
 <Callout type="warn">
-As with `devsy workspace up`, a repository's devcontainer configuration can run
-commands on your machine. Only list repositories you trust.
+`--trust-repositories` lets every repository in the batch run commands on your
+machine, mount its files and use the credentials Devsy forwards. Use it only when you trust all of them.
+Without it, a batch still is not a sandbox for hostile code.
 </Callout>

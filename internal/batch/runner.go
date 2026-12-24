@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/restricted"
+	"github.com/devsy-org/devsy/pkg/devcontainer"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -190,6 +192,9 @@ func (run *repoRun) start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := run.checkSource(); err != nil {
+		return err
+	}
 	if err := run.step("starting workspace"); err != nil {
 		return err
 	}
@@ -201,6 +206,21 @@ func (run *repoRun) start(ctx context.Context) error {
 		return fmt.Errorf("start workspace: %w", err)
 	}
 	return nil
+}
+
+func (run *repoRun) checkSource() error {
+	options := run.runner.batch.Options
+	if options.Trusted {
+		return nil
+	}
+	spec, err := devcontainer.ParseSourceSpec(options.Devcontainer)
+	if err != nil {
+		return err
+	}
+	if spec == nil {
+		spec = &devcontainer.SourceSpec{}
+	}
+	return restricted.CheckSource(run.paths.checkout, spec.Path, spec.ID)
 }
 
 func (run *repoRun) exec(ctx context.Context, script string, stdout io.Writer) error {
