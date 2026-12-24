@@ -174,6 +174,10 @@ export class ProviderJobs {
 
   private refresh?: () => Promise<void>
 
+  async refreshList(): Promise<void> {
+    await this.refresh?.()
+  }
+
   get(name: string): ProviderJob | undefined {
     return this.jobs.get(name)
   }
