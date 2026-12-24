@@ -219,7 +219,7 @@ func (r *lifecycleRecording) hint() string {
 	}
 
 	return fmt.Sprintf(
-		" (full output: devsy workspace logs <workspace> --source setup --run %s --hook %s)",
+		" (full output: devsy workspace logs --source setup --run %s --hook %s)",
 		r.rec.RunID(), r.inv.Hook,
 	)
 }

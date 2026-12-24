@@ -426,11 +426,12 @@ func insertDotfilesPhase(
 			content: created,
 		},
 		runFunc: func() error {
-			skip, err := shouldSkipHook("dotfilesInstall", created)
-			if err != nil || skip {
+			release, claimed, err := claimMarker(ctx, "dotfilesInstall", created)
+			if err != nil || !claimed {
 				return err
 			}
-			return RunDotfiles(ctx, cfg)
+			defer release()
+			return finishMarker("dotfilesInstall", created, RunDotfiles(ctx, cfg))
 		},
 	}
 
@@ -574,25 +575,19 @@ func runHook(p hookRunParams) error {
 	if p.terminal != nil {
 		return runInteractiveHook(p)
 	}
-	skip, err := shouldSkipHook(p.name, p.content)
+	release, claimed, err := claimMarker(p.ctx, p.name, p.content)
 	if err != nil {
 		p.recordAll(workspacelogs.InvocationFailed, reasonMarkerCheckFailed)
 		return err
 	}
-	if skip {
+	if !claimed {
 		p.recordSkipped(reasonAlreadyAttempted)
 		return nil
 	}
+	defer release()
 
 	envArr := buildEnvArr(p.env.remoteEnv)
-	return executeHookCommands(p.ctx, p, envArr)
-}
-
-func shouldSkipHook(name, content string) (bool, error) {
-	if content == "" {
-		return false, nil
-	}
-	return markerFileExists(name, content)
+	return finishMarker(p.name, p.content, executeHookCommands(p.ctx, p, envArr))
 }
 
 func buildEnvArr(remoteEnv map[string]string) []string {
@@ -694,7 +689,7 @@ func runSingleHookCommand(
 	return executeAndCapture(ctx, executeCaptureOptions{
 		binary: resolvedPath, args: args, phaseName: p.name, key: key,
 		command: c, dir: p.env.workspaceFolder, env: remoteEnvArr, redactor: p.redactor,
-		inv: inv,
+		inv: inv, tracked: p.content != "",
 	})
 }
 
@@ -703,6 +698,7 @@ type executeCaptureOptions struct {
 	args, command, env          []string
 	redactor                    *secretmask.Redactor
 	inv                         invocationRef
+	tracked                     bool
 }
 
 func executeAndCapture(ctx context.Context, options executeCaptureOptions) error {
@@ -711,7 +707,10 @@ func executeAndCapture(ctx context.Context, options executeCaptureOptions) error
 	}
 	sink, closeSink := options.inv.sink()
 	options.inv.record(workspacelogs.InvocationRunning, "")
+	track := newProcessTracker(options.phaseName, options.tracked)
+	defer track.done()
 	result, err := subprocess.Run(ctx, options.binary, options.args[1:], subprocess.Options{
+		OnStart:    track.started,
 		Dir:        options.dir,
 		Env:        options.env,
 		Redactor:   options.redactor,
@@ -1012,7 +1011,7 @@ func (r invocationRef) hint() string {
 	if r.rec == nil || r.rec.RunID() == "" {
 		return ""
 	}
-	hint := "full output: devsy workspace logs <workspace> --source setup --run " + r.rec.RunID()
+	hint := "full output: devsy workspace logs --source setup --run " + r.rec.RunID()
 	if r.inv.Hook != "" {
 		hint += " --hook " + r.inv.Hook
 	}

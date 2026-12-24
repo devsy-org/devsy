@@ -44,6 +44,7 @@ type Options struct {
 	// OperationID links diagnostics to the semantic operation that spawned
 	// the command. When empty, Run derives it from ctx.
 	OperationID string
+	OnStart     func(pid int)
 }
 
 // DiagnosticSink holds optional per-stream destinations for redacted output.
@@ -56,6 +57,7 @@ type DiagnosticSink struct {
 type streams struct {
 	stdout     io.Writer
 	diagnostic DiagnosticSink
+	onStart    func(pid int)
 }
 
 // bestEffortWriter drops write errors so a failing sink cannot fail the
@@ -202,7 +204,7 @@ func Run(ctx context.Context, binary string, args []string, options Options) (Re
 	cmd.Stdin = options.Stdin
 	redactor := commandRedactor(options)
 	result, err := runCommand(cmd, redactor, streams{
-		stdout: options.Stdout, diagnostic: options.Diagnostic,
+		stdout: options.Stdout, diagnostic: options.Diagnostic, onStart: options.OnStart,
 	})
 	err = withContextError(ctx, err)
 	result.OperationID = options.OperationID
@@ -245,6 +247,16 @@ func RunCommand(cmd *exec.Cmd, redactor *secretmask.Redactor) (Result, error) {
 	return runCommand(cmd, redactor, streams{})
 }
 
+func startAndWait(cmd *exec.Cmd, onStart func(pid int)) error {
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	if onStart != nil {
+		onStart(cmd.Process.Pid)
+	}
+	return cmd.Wait()
+}
+
 func runCommand(cmd *exec.Cmd, redactor *secretmask.Redactor, dest streams) (Result, error) {
 	if cmd == nil {
 		return Result{}, errors.New("subprocess command is nil")
@@ -265,7 +277,7 @@ func runCommand(cmd *exec.Cmd, redactor *secretmask.Redactor, dest streams) (Res
 	}
 
 	started := time.Now()
-	err := cmd.Run()
+	err := startAndWait(cmd, dest.onStart)
 	// Flush before publishing the outcome so trailing bytes are not lost on
 	// any exit path, including a failed start.
 	flushDiagnostic(outDiag)
