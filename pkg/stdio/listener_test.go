@@ -25,8 +25,7 @@ func acceptWithTimeout(t *testing.T, listener net.Listener) (net.Conn, error) {
 	case result := <-result:
 		return result.conn, result.err
 	case <-time.After(2 * time.Second):
-		t.Fatal("listener Accept timed out")
-		return nil, nil
+		return nil, errors.New("listener Accept timed out")
 	}
 }
 

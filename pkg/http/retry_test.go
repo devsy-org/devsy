@@ -39,11 +39,19 @@ func fastRetry() RetryConfig {
 
 func mustGet(t *testing.T, method string) *http.Request {
 	t.Helper()
-	req, err := http.NewRequest(method, "http://example.test", nil)
+	req, err := http.NewRequest(method, "http://example.test", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return req
+}
+
+func roundTripError(rt http.RoundTripper, req *http.Request) error {
+	resp, err := rt.RoundTrip(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	return err
 }
 
 func TestRetryTransportRetriesServerErrorThenSucceeds(t *testing.T) {
@@ -59,6 +67,7 @@ func TestRetryTransportRetriesServerErrorThenSucceeds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RoundTrip: %v", err)
 	}
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
@@ -77,6 +86,7 @@ func TestRetryTransportGivesUpAfterMaxAttempts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RoundTrip: %v", err)
 	}
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusBadGateway {
 		t.Fatalf("expected last 502 returned, got %d", resp.StatusCode)
 	}
@@ -91,9 +101,11 @@ func TestRetryTransportDoesNotRetryNonIdempotent(t *testing.T) {
 	}}
 	rt := NewRetryTransport(stub, fastRetry())
 
-	if _, err := rt.RoundTrip(mustGet(t, http.MethodPost)); err != nil {
+	resp, err := rt.RoundTrip(mustGet(t, http.MethodPost))
+	if err != nil {
 		t.Fatalf("RoundTrip: %v", err)
 	}
+	defer func() { _ = resp.Body.Close() }()
 	if stub.calls != 1 {
 		t.Fatalf("expected POST not retried, got %d attempts", stub.calls)
 	}
@@ -110,9 +122,11 @@ func TestRetryTransportDoesNotRetryRequestWithBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.GetBody = nil
-	if _, err := rt.RoundTrip(req); err != nil {
+	resp, err := rt.RoundTrip(req)
+	if err != nil {
 		t.Fatalf("RoundTrip: %v", err)
 	}
+	defer func() { _ = resp.Body.Close() }()
 	if stub.calls != 1 {
 		t.Fatalf("expected no retry for a request with a body, got %d attempts", stub.calls)
 	}
@@ -131,6 +145,7 @@ func TestRetryTransportRetriesConnectionError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RoundTrip: %v", err)
 	}
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 after retrying connection error, got %d", resp.StatusCode)
 	}
@@ -145,7 +160,7 @@ func TestRetryTransportGivesUpOnConnectionError(t *testing.T) {
 	}}
 	rt := NewRetryTransport(stub, fastRetry())
 
-	_, err := rt.RoundTrip(mustGet(t, http.MethodGet))
+	err := roundTripError(rt, mustGet(t, http.MethodGet))
 	if !errors.Is(err, errConnectionRefused) {
 		t.Fatalf("expected connection error returned, got %v", err)
 	}
@@ -160,7 +175,7 @@ func TestRetryTransportDoesNotRetryCancelledContext(t *testing.T) {
 	}}
 	rt := NewRetryTransport(stub, fastRetry())
 
-	_, err := rt.RoundTrip(mustGet(t, http.MethodGet))
+	err := roundTripError(rt, mustGet(t, http.MethodGet))
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
@@ -182,7 +197,7 @@ func TestRetryTransportHonorsRetryAfterAndContext(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	_, err := rt.RoundTrip(mustGet(t, http.MethodGet).WithContext(ctx))
+	err := roundTripError(rt, mustGet(t, http.MethodGet).WithContext(ctx))
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected deadline exceeded while honoring Retry-After, got %v", err)
 	}

@@ -76,7 +76,7 @@ func sanitizeURL(raw string) string {
 }
 
 func Head(ctx context.Context, rawURL string) (int, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, rawURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, rawURL, http.NoBody)
 	if err != nil {
 		return 0, err
 	}
@@ -102,12 +102,9 @@ func File(ctx context.Context, rawURL string, opts ...Option) (io.ReadCloser, er
 	}
 
 	if parsed.Host == "github.com" && cfg.resolver != nil {
-		body, err := fetchGithubPrivateRelease(ctx, parsed, cfg.resolver)
-		if err != nil {
-			return nil, err
-		}
-		if body != nil {
-			return body, nil
+		body, handled, err := fetchGithubPrivateRelease(ctx, parsed, cfg.resolver)
+		if err != nil || handled {
+			return body, err
 		}
 	}
 
@@ -117,7 +114,7 @@ func File(ctx context.Context, rawURL string, opts ...Option) (io.ReadCloser, er
 // getURL performs an anonymous GET and returns the response body, mapping
 // non-2xx/3xx responses to an HTTPStatusError.
 func getURL(ctx context.Context, rawURL string) (io.ReadCloser, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, http.NoBody)
 	if err != nil {
 		return nil, err
 	}
@@ -137,35 +134,45 @@ func getURL(ctx context.Context, rawURL string) (io.ReadCloser, error) {
 
 // fetchGithubPrivateRelease attempts to download a GitHub release asset using
 // credentials from the resolver when the URL returns a 404 (indicating a
-// private repo). Returns (nil, nil) if the URL is not a private GitHub release
-// or credentials are unavailable, allowing the caller to fall through to a
+// private repo). Reports handled as false if the URL is not a private GitHub
+// release or credentials are unavailable, allowing the caller to fall through to a
 // normal download.
 func fetchGithubPrivateRelease(
 	ctx context.Context,
 	parsed *url.URL,
 	resolver CredentialResolver,
-) (io.ReadCloser, error) {
+) (body io.ReadCloser, handled bool, err error) {
 	code, err := Head(ctx, parsed.String())
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if code != 404 {
-		return nil, nil
+		return nil, false, nil
 	}
 
 	ref, ok := parseGithubURL(parsed.Path)
 	if !ok {
-		return nil, nil
+		return nil, false, nil
 	}
 
-	log.Debugf("try to find credentials for github")
-	_, password, err := resolver.Resolve(ctx, parsed.Scheme, parsed.Host, parsed.Path)
-	if err != nil || password == "" {
-		return nil, nil
+	password := githubPassword(ctx, parsed, resolver)
+	if password == "" {
+		return nil, false, nil
 	}
 
 	log.Debugf("make request with credentials")
-	return downloadGithubRelease(ctx, ref, password)
+	body, err = downloadGithubRelease(ctx, ref, password)
+	return body, true, err
+}
+
+func githubPassword(ctx context.Context, parsed *url.URL, resolver CredentialResolver) string {
+	log.Debugf("try to find credentials for github")
+	_, password, err := resolver.Resolve(ctx, parsed.Scheme, parsed.Host, parsed.Path)
+	if err != nil {
+		log.Debugf("find credentials for github: %v", err)
+		return ""
+	}
+	return password
 }
 
 type githubReleaseRef struct {
@@ -219,7 +226,7 @@ func (ref githubReleaseRef) releaseURL() string {
 }
 
 func githubAPIGetJSON(ctx context.Context, apiURL, token string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, http.NoBody)
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +264,7 @@ func fetchGithubReleaseAssetID(
 	}
 
 	releaseObj := &GithubRelease{}
-	if err = json.Unmarshal(raw, releaseObj); err != nil {
+	if err := json.Unmarshal(raw, releaseObj); err != nil {
 		return 0, err
 	}
 
@@ -288,7 +295,7 @@ func downloadGithubAsset(
 		Path:   assetPath,
 	}).String()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, assetURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, assetURL, http.NoBody)
 	if err != nil {
 		return nil, err
 	}

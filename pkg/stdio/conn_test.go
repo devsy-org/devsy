@@ -1,6 +1,7 @@
 package stdio
 
 import (
+	"errors"
 	"io"
 	"strings"
 	"sync/atomic"
@@ -53,10 +54,10 @@ func TestStdioStreamCloseReturnsUnderlyingErrorOnce(t *testing.T) {
 	writer := &trackingWriteCloser{closeErr: wantErr}
 	stream := NewStdioStream(strings.NewReader(""), writer)
 
-	if err := stream.Close(); err != wantErr {
+	if err := stream.Close(); !errors.Is(err, wantErr) {
 		t.Fatalf("first Close() error = %v, want %v", err, wantErr)
 	}
-	if err := stream.Close(); err != wantErr {
+	if err := stream.Close(); !errors.Is(err, wantErr) {
 		t.Fatalf("second Close() error = %v, want %v", err, wantErr)
 	}
 }

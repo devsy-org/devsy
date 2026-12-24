@@ -607,7 +607,7 @@ func chownWorkspaceTree(user, workspaceFolder string) (bool, error) {
 		workspaceFolder,
 	)
 	err := copy2.ChownR(workspaceFolder, user)
-	var failures copy2.ChownFailures
+	var failures copy2.ChownErrors
 	switch {
 	case err == nil:
 		return true, nil
@@ -758,7 +758,7 @@ func chownAgentSock(setupInfo *config.Result) error {
 		return nil
 	}
 
-	var failures copy2.ChownFailures
+	var failures copy2.ChownErrors
 	if errors.As(err, &failures) && failures.AllVanished() {
 		log.Debugf("skip chown ssh agent socket directory %s: path vanished", socketDir)
 		return nil

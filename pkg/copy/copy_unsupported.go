@@ -8,7 +8,7 @@ import (
 	"syscall"
 )
 
-func IsUID(info os.FileInfo, uid uint32) bool {
+func IsUID(_ os.FileInfo, _ uint32) bool {
 	return true
 }
 
@@ -26,6 +26,6 @@ func Unsupported(err error) bool {
 	return errors.Is(err, syscall.EWINDOWS)
 }
 
-func Lchown(info os.FileInfo, sourcePath, destPath string) error {
+func Lchown(_ os.FileInfo, _, _ string) error {
 	return nil
 }
