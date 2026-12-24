@@ -3,7 +3,7 @@ title: How it works
 sidebar_label: Overview
 ---
 
-Devsy has a client and an agent. The client is the CLI or the desktop app on your machine. When you create a workspace, the client installs the agent on the host and inside the container, so you install only the client. The agent forwards ports and credentials, streams logs, and runs an SSH server that your IDE connects to.
+Devsy has a client and an agent. The client is the CLI or the desktop app on your machine. When you create a workspace, the client installs the agent on the host and inside the container, so you install only the client. In Devsy 1.32.0 or later, the container gets a smaller program, `devsy-agent`, instead of the whole CLI. The agent forwards ports and credentials, streams logs, and runs an SSH server that your IDE connects to.
 
 <figure>
   <img src="/docs/media/c4_workspaces.png" alt="Devsy Architecture" />

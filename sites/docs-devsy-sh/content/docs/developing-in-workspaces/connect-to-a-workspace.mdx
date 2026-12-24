@@ -5,12 +5,16 @@ sidebar_label: Connect to a Workspace
 
 After a workspace is created, it accepts SSH connections at `WORKSPACE_NAME.devsy`. If you chose an IDE, Devsy opens it after the workspace starts.
 
-Set the IDE with `--ide` when you start a workspace, or set a default for all workspaces:
+## Choose an IDE
+
+Set the IDE with `--ide` when you start a workspace, or set a default:
 
 ```sh
 devsy workspace up my-workspace --ide vscode
 devsy ide use vscode
 ```
+
+Without `--ide`, Devsy uses the IDE the workspace used last, then your default. If neither is set, it uses `vscode` when the `code` command is on your `PATH`, and `openvscode` otherwise. Use `--ide none` to open nothing.
 
 Run `devsy ide list` to see every supported IDE.
 
@@ -75,7 +79,7 @@ devsy workspace ssh my-workspace --command "echo Hello World"
 devsy workspace ssh my-workspace --no-start --command "git status"
 ```
 
-If the workspace is not running, the command exits with code 69 and reports the error code `workspace_not_running`. `devsy workspace exec` never starts a workspace. A command that names a workspace that does not exist reports the error code `workspace_not_found`.
+`--no-start` needs Devsy 1.29.0 or later. If the workspace is not running, the command exits with code 69 and reports the error code `workspace_not_running`. `devsy workspace exec` never starts a workspace. With Devsy 1.31.0 or later, `ssh` and `exec` report `workspace_not_found` for a workspace that does not exist. See [error codes](../troubleshooting/troubleshooting.mdx).
 
 SFTP uses the SSH username for file operations inside the workspace. Files you upload belong to that user, and access follows that user's permissions:
 
@@ -111,5 +115,5 @@ You can also set an option for a single workspace with `--ide-option VERSION=...
 
 - `Cmd/Ctrl + K` opens the command palette.
 - `Cmd/Ctrl + N` starts the New Workspace wizard.
-- `Cmd/Ctrl + 1` to `8` jumps between the main sections.
+- `Cmd/Ctrl + 1` to `9`, and `0`, jump between the main sections. `0` opens Settings.
 - `Esc` closes the open sheet, dialog, or palette.

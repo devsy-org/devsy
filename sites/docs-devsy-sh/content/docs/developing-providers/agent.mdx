@@ -5,7 +5,15 @@ sidebar_label: Provider Agent
 
 Devsy runs a copy of its CLI as an agent in the provider environment. For a remote provider, it places the binary on the remote machine. A local provider uses the host's binary. The agent deploys the workspace, forwards credentials, runs the SSH server, and manages inactivity shutdown.
 
-Configure it in the `agent` section of `provider.yaml`. This example uses a local Docker daemon:
+## The agent inside the workspace
+
+In Devsy 1.32.0 or later, the workspace container gets a smaller Linux program, `devsy-agent`, instead of the whole CLI. It exists for `amd64` and `arm64`. It is installed at the same path, `/usr/local/bin/devsy` by default, and contains only the commands that run inside a workspace. Other commands fail there with `is not available inside a workspace; run it on the machine where Devsy is installed`.
+
+Devsy falls back to the full CLI when it cannot get the small agent. If you serve binaries from your own mirror with `downloadURL` or `DEVSY_AGENT_URL`, publish `devsy-agent-linux-amd64.bin` and `devsy-agent-linux-arm64.bin` next to `devsy-linux-amd64` and `devsy-linux-arm64`. `DEVSY_AGENT_BINARY`, a local file path, overrides both.
+
+## The agent section
+
+Configure the agent in the `agent` section of `provider.yaml`. This example uses a local Docker daemon:
 
 ```yaml
 agent:
@@ -16,6 +24,8 @@ agent:
 This section can use option values.
 
 - **path**: path to the agent binary in the provider environment. If omitted, a local agent uses the current executable; a remote agent uses Devsy's default install path.
+- **dataPath**: where the agent stores its data in the provider environment.
+- **downloadURL**: base URL to download the agent binaries from. The default is the GitHub release that matches your Devsy version.
 - **local**: set to `true` when the agent runs on the user's machine. Leave it unset or `false` for a remote machine.
 - **driver**: how the container is deployed. One of `docker` (default), `kubernetes`, `apple`, `microsandbox`, `custom` or `external`. See [Drivers](./driver.mdx).
 - **inactivityTimeout**: how long an idle machine runs before Devsy stops it. Machine providers only.
