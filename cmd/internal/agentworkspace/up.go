@@ -718,10 +718,7 @@ type prepareGitWorkspaceParams struct {
 
 func prepareGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) error {
 	if params.workspaceInfo.CLIOptions.Reset {
-		params.logger.Info("resetting git based workspace, removing old content folder")
-		if err := os.RemoveAll(params.workspaceInfo.ContentFolder); err != nil {
-			params.logger.Warnf("failed to remove workspace folder, still proceeding: %v", err)
-		}
+		return resetGitWorkspace(ctx, params)
 	}
 
 	if params.workspaceInfo.CLIOptions.Recreate && !params.workspaceInfo.CLIOptions.Reset &&
@@ -732,6 +729,43 @@ func prepareGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) 
 		return nil
 	}
 
+	return cloneGitWorkspace(ctx, params)
+}
+
+func resetGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) error {
+	params.logger.Info("resetting git based workspace, replacing old content folder")
+	content := params.workspaceInfo.ContentFolder
+	previous := filepath.Join(filepath.Dir(content), "."+filepath.Base(content)+".before-reset")
+	if _, err := os.Stat(content); os.IsNotExist(err) {
+		return cloneGitWorkspace(ctx, params)
+	}
+	if err := forceRemoveAll(previous); err != nil {
+		return fmt.Errorf("remove files left by an earlier reset: %w", err)
+	}
+	if err := os.Rename(content, previous); err != nil {
+		return fmt.Errorf("set old workspace content aside: %w", err)
+	}
+
+	if err := cloneGitWorkspace(ctx, params); err != nil {
+		restoreErr := forceRemoveAll(content)
+		if restoreErr == nil {
+			restoreErr = os.Rename(previous, content)
+		}
+		if restoreErr != nil {
+			return errors.Join(err, fmt.Errorf(
+				"restore old workspace content, which is kept in %s: %w", previous, restoreErr,
+			))
+		}
+		return fmt.Errorf("reset failed and the workspace files were kept: %w", err)
+	}
+
+	if err := forceRemoveAll(previous); err != nil {
+		params.logger.Warnf("failed to remove old workspace content %s: %v", previous, err)
+	}
+	return nil
+}
+
+func cloneGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) error {
 	return agent.CloneRepositoryForWorkspace(ctx, agent.CloneWorkspaceParams{
 		Source:       &params.workspaceInfo.Workspace.Source,
 		Agent:        provider.ContainerAgentConfig{Local: params.workspaceInfo.Agent.Local},

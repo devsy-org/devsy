@@ -622,8 +622,8 @@ func (cmd *SetupContainerCmd) cloneRepositoryIfNeeded(
 		return nil
 	}
 
-	gitPath := filepath.Join(setupInfo.SubstitutionContext.ContainerWorkspaceFolder, ".git")
-	if _, err := os.Stat(gitPath); err == nil && !workspaceInfo.CLIOptions.Recreate {
+	if !workspaceInfo.CLIOptions.Reset &&
+		hasRepository(setupInfo.SubstitutionContext.ContainerWorkspaceFolder) {
 		log.Debugf(
 			"workspace repository already checked out %s, skipping clone",
 			setupInfo.SubstitutionContext.ContainerWorkspaceFolder,
@@ -640,6 +640,15 @@ func (cmd *SetupContainerCmd) cloneRepositoryIfNeeded(
 		OverwriteContent: true,
 		Reporter:         reporter,
 	})
+}
+
+func hasRepository(dir string) bool {
+	for _, marker := range []string{".git", "HEAD"} {
+		if _, err := os.Stat(filepath.Join(dir, marker)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (cmd *SetupContainerCmd) startContainerDaemon(
