@@ -128,7 +128,7 @@ func openLogFile(home string) *clilog.File {
 		log.Debugf("log file unavailable: %v", err)
 		return nil
 	}
-	file := clilog.New(clilog.Dir(dataDir))
+	file := clilog.New(dataDir)
 	log.AddJSONSink(file)
 	return file
 }

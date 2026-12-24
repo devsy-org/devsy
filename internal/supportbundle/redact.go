@@ -6,15 +6,22 @@ import (
 	"github.com/devsy-org/devsy/logging/redact"
 )
 
+const minPasswordBytes = 4
+
 type cleaner struct {
 	redactor *redact.Redactor
 	home     string
 }
 
-func newCleaner(environment []string, home string) cleaner {
+func newCleaner(environment, values []string, home string) cleaner {
 	return cleaner{
-		redactor: redact.New(redact.Options{Environment: environment}),
-		home:     home,
+		redactor: redact.New(redact.Options{
+			Environment:        environment,
+			Values:             values,
+			MinExplicitBytes:   minPasswordBytes,
+			SplitExplicitLines: true,
+		}),
+		home: home,
 	}
 }
 
