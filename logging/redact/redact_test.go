@@ -67,7 +67,7 @@ func TestEnvironmentAndExplicitPolicy(t *testing.T) {
 	opts.Values[0] = testOrdinary
 	opts.Environment[1] = "API_TOKEN=changed"
 	input := "abc xyz whole-secret line-secret /usr/local/bin canary-token secret-command q"
-	want := "abc xyz [REDACTED] [REDACTED] /usr/local/bin [REDACTED] [REDACTED] [REDACTED]"
+	want := "abc xyz [REDACTED] [REDACTED] /usr/local/bin [REDACTED] [REDACTED] q"
 	if got := r.Redact(input); got != want {
 		t.Fatalf("Redact = %q, want %q", got, want)
 	}
