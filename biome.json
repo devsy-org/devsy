@@ -69,7 +69,8 @@
         "desktop/src/renderer/src/lib/ipc/gateway-mock-fixtures.ts",
         "desktop/src/renderer/src/lib/utils/workspace-run-reader.ts",
         "desktop/src/renderer/src/pages/WorkspaceDetailPage.svelte",
-        "desktop/src/shared/workspace-logs.ts"
+        "desktop/src/shared/workspace-logs.ts",
+        "logging/desktop/diagnostic-redaction.ts"
       ],
       "linter": {
         "rules": {
