@@ -79,44 +79,59 @@ export class ExpiryGuard {
   }
 
   private async check(ws: ExpiringWorkspace): Promise<void> {
-    const expiresAt = ws.expiresAt as string
-    let entry = this.tracked.get(ws.id)
-    if (entry?.expiresAt !== expiresAt) {
-      entry = { expiresAt, asked: false }
-      this.tracked.set(ws.id, entry)
-    }
-    const remaining = Date.parse(expiresAt) - this.now()
+    const entry = this.track(ws.id, ws.expiresAt as string)
+    const remaining = Date.parse(entry.expiresAt) - this.now()
     const deletes = ws.onExpiry === "delete" && !ws.imported
 
     if (remaining > 0) {
-      if (deletes && remaining <= WARN_BEFORE_MS && !entry.warnedAt) {
-        const prompt = this.prompt(ws.id, expiresAt, "expiring")
-        entry.prompt = prompt
-        if (this.deps.announce(prompt)) entry.warnedAt = this.now()
-      }
+      if (deletes) this.warn(ws.id, entry, remaining)
       return
     }
     if (!deletes) {
       await this.run(ws.id, false)
       return
     }
-    if (entry.asked) return
+    if (!entry.asked) await this.expire(ws.id, entry, -remaining)
+  }
 
-    const open = this.deps.hasOpenSession(ws.id)
-    const noticed =
+  private track(workspaceId: string, expiresAt: string): Tracked {
+    const known = this.tracked.get(workspaceId)
+    if (known?.expiresAt === expiresAt) return known
+    const entry = { expiresAt, asked: false }
+    this.tracked.set(workspaceId, entry)
+    return entry
+  }
+
+  private warn(workspaceId: string, entry: Tracked, remaining: number): void {
+    if (remaining > WARN_BEFORE_MS || entry.warnedAt) return
+    entry.prompt = this.prompt(workspaceId, entry.expiresAt, "expiring")
+    if (this.deps.announce(entry.prompt)) entry.warnedAt = this.now()
+  }
+
+  private noticed(entry: Tracked, late: number): boolean {
+    return (
       entry.warnedAt !== undefined &&
-      Date.parse(expiresAt) - entry.warnedAt >= MIN_NOTICE_MS &&
-      -remaining <= LATE_LIMIT_MS
-    if (!open && noticed) {
+      Date.parse(entry.expiresAt) - entry.warnedAt >= MIN_NOTICE_MS &&
+      late <= LATE_LIMIT_MS
+    )
+  }
+
+  private async expire(
+    workspaceId: string,
+    entry: Tracked,
+    late: number,
+  ): Promise<void> {
+    const open = this.deps.hasOpenSession(workspaceId)
+    if (!open && this.noticed(entry, late)) {
       entry.prompt = undefined
-      await this.run(ws.id, false)
+      await this.run(workspaceId, false)
       return
     }
-    if (!open && !(await this.run(ws.id, true))) return
+    if (!open && !(await this.run(workspaceId, true))) return
     entry.asked = true
     entry.prompt = this.prompt(
-      ws.id,
-      expiresAt,
+      workspaceId,
+      entry.expiresAt,
       open ? "open-session" : "expired",
     )
     this.deps.announce(entry.prompt)
