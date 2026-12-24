@@ -340,7 +340,7 @@ func handleDeleteLoadError(
 	if found == nil {
 		id := ensureWorkspaceID(lookup.Args, lookup.ID)
 		if hasWorkspaceRecord(opts.DevsyConfig.DefaultContext, id) {
-			return "", fmt.Errorf("workspace %s exists but could not be loaded", id)
+			return deleteUnreadableWorkspace(ctx, opts, id)
 		}
 
 		if opts.IgnoreNotFound {
@@ -361,6 +361,18 @@ func handleDeleteLoadError(
 	}
 
 	return forceDeleteFolder(ctx, opts, found.ID)
+}
+
+func deleteUnreadableWorkspace(
+	ctx context.Context,
+	opts DeleteOptions,
+	id string,
+) (string, error) {
+	_, loadErr := providerpkg.LoadWorkspaceConfig(opts.DevsyConfig.DefaultContext, id)
+	if opts.Force && loadErr != nil {
+		return forceDeleteFolder(ctx, opts, id)
+	}
+	return "", fmt.Errorf("workspace %s exists but could not be loaded", id)
 }
 
 // deleteWorkspaceFolder is a seam so a test can fail the cleanup after the
