@@ -1,4 +1,4 @@
-package analytics
+package analyticsbackend
 
 import (
 	"errors"
@@ -158,9 +158,9 @@ func TestFlushTimeout_ReportsStuckTLSHandshake(t *testing.T) {
 		}
 	}()
 
-	c := newTestClient(t, "https://"+listener.Addr().String(), 300*time.Millisecond)
-	c.RecordEvent(testEvent())
-	c.Flush()
+	c := newTestBackend(t, "https://"+listener.Addr().String(), 300*time.Millisecond)
+	send(t, c)
+	_ = closeWithin(c, 300*time.Millisecond)
 
 	got := c.trace.summary()
 	// Whether the SDK's cancellation has reached the transport by now varies,
@@ -181,9 +181,9 @@ func TestFlushTimeout_ReportsStuckResponse(t *testing.T) {
 	t.Cleanup(srv.Close)
 	t.Cleanup(func() { close(release) })
 
-	c := newTestClient(t, srv.URL, 300*time.Millisecond)
-	c.RecordEvent(testEvent())
-	c.Flush()
+	c := newTestBackend(t, srv.URL, 300*time.Millisecond)
+	send(t, c)
+	_ = closeWithin(c, 300*time.Millisecond)
 
 	got := c.trace.summary()
 	if !strings.Contains(got, "send ") || !strings.Contains(got, "response ") {
@@ -227,9 +227,9 @@ func TestFlushTimeout_ReportsResponseStalls(t *testing.T) {
 	}
 	for name, reply := range tests {
 		t.Run(name, func(t *testing.T) {
-			c := newTestClient(t, stallingServer(t, reply), 300*time.Millisecond)
-			c.RecordEvent(testEvent())
-			c.Flush()
+			c := newTestBackend(t, stallingServer(t, reply), 300*time.Millisecond)
+			send(t, c)
+			_ = closeWithin(c, 300*time.Millisecond)
 
 			// Either still waiting or interrupted with an error, never a clean finish.
 			got := c.trace.summary()
@@ -248,9 +248,9 @@ func TestFlush_SuccessfulUploadLeavesNoOpenPhase(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	c := newTestClient(t, srv.URL, 5*time.Second)
-	c.RecordEvent(testEvent())
-	c.Flush()
+	c := newTestBackend(t, srv.URL, 5*time.Second)
+	send(t, c)
+	_ = closeWithin(c, 5*time.Second)
 
 	got := c.trace.summary()
 	if strings.Contains(got, "stuck in") || strings.Contains(got, "(") {

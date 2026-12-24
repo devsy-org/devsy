@@ -49,7 +49,7 @@ jobs:
             ${{ runner.os == 'Linux' && '--id devsy-agent' || '' }}
         env:
           DEVSY_CLI_VERSION: ${{ inputs.tag || github.ref_name }}
-          DEVSY_POSTHOG_API_KEY: ${{ secrets.DEVSY_POSTHOG_API_KEY }}
+          DEVSY_ANALYTICS_KEY: ${{ secrets.DEVSY_POSTHOG_API_KEY }}
 
       - name: sign and notarize macOS CLI binaries
         if: runner.os == 'macOS'
@@ -225,7 +225,7 @@ jobs:
         working-directory: desktop
         run: npx electron-vite build
         env:
-          DEVSY_POSTHOG_API_KEY: ${{ secrets.DEVSY_POSTHOG_API_KEY }}
+          DEVSY_ANALYTICS_KEY: ${{ secrets.DEVSY_POSTHOG_API_KEY }}
 
       - name: package and publish with electron-builder (macOS, signed)
         if: runner.os == 'macOS'
@@ -543,7 +543,7 @@ jobs:
           args: build --id devsy-homebrew --snapshot
         env:
           DEVSY_CLI_VERSION: ${{ inputs.tag || github.ref_name }}
-          DEVSY_POSTHOG_API_KEY: ${{ secrets.DEVSY_POSTHOG_API_KEY }}
+          DEVSY_ANALYTICS_KEY: ${{ secrets.DEVSY_POSTHOG_API_KEY }}
 
       - name: stage Homebrew-managed CLI artifacts
         run: |

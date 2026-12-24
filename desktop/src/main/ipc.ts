@@ -27,7 +27,7 @@ import {
   type WorkspacePresentationReply,
   type WorkspacePresentationRequest,
 } from "../shared/workspace-presentation.js"
-import { hashWorkspaceRef, trackEvent } from "./analytics.js"
+import { publicProviderName, rendererEvent, trackEvent } from "./analytics.js"
 import type { AppNavigationController } from "./app-navigation.js"
 import { sanitizeAppSettingsPatch } from "./app-settings.js"
 import type { CliInvocationOptions, CliRunner, StreamLine } from "./cli.js"
@@ -48,6 +48,7 @@ import { isTrustedSecretIpcSender } from "./secret-ipc-policy.js"
 import { SecretSession } from "./secret-session.js"
 import type { SettingsService } from "./settings-service.js"
 import type { DaemonState } from "./state.js"
+import { telemetryBlockedBy } from "./telemetry-env.js"
 import {
   checkForUpdates,
   downloadUpdate,
@@ -1181,9 +1182,7 @@ export function registerIpcHandlers(deps: IpcDependencies): {
   ipcMain.handle(
     "workspace_rename",
     async (_event, args: { workspaceId: string; newWorkspaceId: string }) => {
-      trackEvent("workspace_rename", {
-        workspace_ref: hashWorkspaceRef(args.workspaceId),
-      })
+      trackEvent("workspace_rename")
       await cli.runRaw([
         "workspace",
         "rename",
@@ -1201,9 +1200,7 @@ export function registerIpcHandlers(deps: IpcDependencies): {
     ): Promise<WorkspacePresentationReply> => {
       const invalid = validateWorkspacePresentationRequest(request)
       if (invalid) return { ok: false, ...invalid }
-      trackEvent("workspace_edit", {
-        workspace_ref: hashWorkspaceRef(request.workspaceId),
-      })
+      trackEvent("workspace_edit")
       const context =
         request.context || state.workspaceContext(request.workspaceId)
       try {
@@ -1258,7 +1255,6 @@ export function registerIpcHandlers(deps: IpcDependencies): {
     async (_event, args: { workspaceId: string; ide: string }) => {
       trackEvent("workspace_set_ide", {
         ide: args.ide,
-        workspace_ref: hashWorkspaceRef(args.workspaceId),
       })
       await cli.runRaw(["workspace", "set-ide", args.workspaceId, args.ide])
     },
@@ -2203,8 +2199,7 @@ export function registerIpcHandlers(deps: IpcDependencies): {
     commandId?: string
   }): { commandId: string; completion: Promise<void> } => {
     trackEvent("workspace_create", {
-      provider: args.provider,
-      workspace_ref: hashWorkspaceRef(args.workspaceId ?? args.source),
+      provider: publicProviderName(args.provider),
     })
     const cliArgs = ["workspace", "up", args.source]
     if (args.workspaceId) cliArgs.push("--id", args.workspaceId)
@@ -2592,7 +2587,7 @@ export function registerIpcHandlers(deps: IpcDependencies): {
       )
     trackEvent(
       `workspace_${{ stopping: "stop", deleting: "delete", rebuilding: "rebuild", resetting: "reset", starting: "up", creating: "create" }[activity]}`,
-      { workspace_ref: hashWorkspaceRef(args.workspaceId), source },
+      { source },
     )
     timing("accepted")
     const completion = (async () => {
@@ -2705,7 +2700,6 @@ export function registerIpcHandlers(deps: IpcDependencies): {
       commandId,
     )
     trackEvent(`workspace_${activity === "rebuilding" ? "rebuild" : "reset"}`, {
-      workspace_ref: hashWorkspaceRef(args.workspaceId),
       source: "renderer",
     })
     const completion = runDetachedUp({
@@ -3040,6 +3034,8 @@ export function registerIpcHandlers(deps: IpcDependencies): {
     },
   )
 
+  ipcMain.handle("usage_data_blocked_by", () => telemetryBlockedBy())
+
   ipcMain.handle("get_linux_desktop_integration", () => {
     if (!deps.linuxDesktopIntegration) {
       throw new Error("Linux desktop integration unavailable")
@@ -3068,14 +3064,8 @@ export function registerIpcHandlers(deps: IpcDependencies): {
       _event,
       args: { name: string; properties?: Record<string, unknown> },
     ) => {
-      if (
-        !args?.name ||
-        typeof args.name !== "string" ||
-        args.name.length > 64
-      ) {
-        return
-      }
-      trackEvent(args.name, sanitizeAnalyticsProperties(args.properties))
+      const event = rendererEvent(args?.name, args?.properties)
+      if (event) trackEvent(event.name, event.properties)
     },
   )
 
@@ -3111,17 +3101,4 @@ export function registerIpcHandlers(deps: IpcDependencies): {
       },
     },
   }
-}
-
-function sanitizeAnalyticsProperties(
-  input?: Record<string, unknown>,
-): Record<string, unknown> | undefined {
-  if (!input || typeof input !== "object") return undefined
-  const entries = Object.entries(input).slice(0, 20)
-  const out: Record<string, unknown> = {}
-  for (const [k, v] of entries) {
-    if (!k || k.length > 64) continue
-    out[k] = typeof v === "string" ? v.slice(0, 256) : v
-  }
-  return out
 }

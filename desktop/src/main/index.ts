@@ -36,6 +36,11 @@ import { ProviderJobs } from "./provider-jobs.js"
 import { PtyManager } from "./pty.js"
 import { SettingsService } from "./settings-service.js"
 import { DaemonState } from "./state.js"
+import {
+  refreshContextOptOut,
+  setContextOptOut,
+  setSettingOptOut,
+} from "./telemetry-env.js"
 import { AppTray } from "./tray.js"
 import { TrayNotifier } from "./tray-notifications.js"
 import { isTrayHostAvailable } from "./tray-support.js"
@@ -165,8 +170,7 @@ app.whenReady().then(async () => {
   }
   initializeMainLog(app.getPath("logs"))
 
-  initAnalytics()
-  trackEvent("app_open")
+  setSettingOptOut(!appSettingsStore.get().sendUsageData)
 
   // Linux packages and the AppImage integration advertise their handler in
   // desktop entries; registering at launch would replace another package's default.
@@ -198,6 +202,14 @@ app.whenReady().then(async () => {
       : CliRunner.resolveBinaryPath(join(__dirname, "../../resources")))
   const cli = new CliRunner(binaryPath)
   cli.setDiagnosticLogLevel(appSettingsStore.get().cliCaptureLogLevel)
+
+  setContextOptOut(true)
+  const refreshUsageDataPreference = () =>
+    refreshContextOptOut(() => cli.run(["context", "get"]))
+  void refreshUsageDataPreference().then(() => {
+    initAnalytics()
+    trackEvent("app_open")
+  })
 
   // Initialize log store. Logs live under ~/.devsy/desktop/logs/ - inside the
   // shared ~/.devsy root (no artifact sprawl) but outside the CLI-managed
@@ -264,6 +276,7 @@ app.whenReady().then(async () => {
     onChanged: (result) => {
       setMainLogLevel(result.settings.desktopLogLevel)
       cli.setDiagnosticLogLevel(result.settings.cliCaptureLogLevel)
+      setSettingOptOut(!result.settings.sendUsageData)
       appTray?.rebuildMenu()
       const win = mainWindow
       if (win && !win.isDestroyed()) {
@@ -353,6 +366,7 @@ app.whenReady().then(async () => {
     getMainWindow: () => mainWindow,
     providerJobs,
     workspaceJobs,
+    onContextConfigChange: () => void refreshUsageDataPreference(),
   })
   providerJobs.onChange(() => watcher?.broadcastProviders())
   providerJobs.setRefresh(() =>

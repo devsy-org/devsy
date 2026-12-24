@@ -36,6 +36,7 @@ function appState(enabled: boolean): AppSettingsState {
       desktopLogLevel: "info",
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
+      sendUsageData: true,
     },
     startup: {
       applied: true,
