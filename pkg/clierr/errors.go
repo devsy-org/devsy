@@ -154,7 +154,12 @@ func Classify(err error) *CLIError {
 		}
 	}
 
-	return &CLIError{Code: CodeUnknown, Message: err.Error(), wrapped: err}
+	return &CLIError{
+		Code:    CodeUnknown,
+		Message: err.Error(),
+		Hint:    startHint(err.Error()),
+		wrapped: err,
+	}
 }
 
 var classifiers = []func(error) *CLIError{
@@ -171,7 +176,12 @@ func classifyBuildFailure(err error) *CLIError {
 	if !errors.Is(err, ErrBuildFailedRecoverable) {
 		return nil
 	}
-	return &CLIError{Code: CodeBuildFailedRecoverable, Message: err.Error(), wrapped: err}
+	return &CLIError{
+		Code:    CodeBuildFailedRecoverable,
+		Message: err.Error(),
+		Hint:    startHint(err.Error()),
+		wrapped: err,
+	}
 }
 
 func classifyRateLimit(err error) *CLIError {

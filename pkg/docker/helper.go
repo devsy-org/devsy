@@ -403,9 +403,24 @@ func (r *DockerHelper) Pull(ctx context.Context, opts PullOptions) error {
 	args = append(args, opts.Image)
 	cmd := r.buildCmd(ctx, args...)
 	cmd.Stdin = opts.Stdin
-	cmd.Stdout = opts.Stdout
-	cmd.Stderr = opts.Stderr
-	return runCmd(ctx, cmd)
+	stderr := subprocess.NewBuffer(secretmask.NewEnvironmentRedactor(cmd.Environ()))
+	streams := synchronizedStreams(Streams{Stdout: opts.Stdout, Stderr: opts.Stderr})
+	cmd.Stdout = streams.Stdout
+	cmd.Stderr = io.Writer(stderr)
+	if streams.Stderr != nil {
+		cmd.Stderr = io.MultiWriter(streams.Stderr, stderr)
+	}
+	if err := runCmd(ctx, cmd); err != nil {
+		return pullError(opts.Image, stderr.String(), err)
+	}
+	return nil
+}
+
+func pullError(image, output string, err error) error {
+	if detail := strings.TrimSpace(output); detail != "" {
+		return fmt.Errorf("pull image %s: %w: %s", image, err, detail)
+	}
+	return fmt.Errorf("pull image %s: %w", image, err)
 }
 
 func (r *DockerHelper) Remove(ctx context.Context, id string) error {
