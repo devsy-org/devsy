@@ -93,7 +93,7 @@
     {
       "id": "claude-code",
       "name": "Claude Code",
-      "description": "Anthropic's coding agent for the terminal.",
+      "description": "Anthropic's coding agent for the terminal. Needs a Debian or Ubuntu image.",
       "publisher": "official",
       "maintainer": "Anthropic",
       "url": "https://github.com/anthropics/devcontainer-features/tree/main/src/claude-code",
@@ -116,7 +116,7 @@
     {
       "id": "codex",
       "name": "Codex",
-      "description": "OpenAI's coding agent, installed from its npm package.",
+      "description": "OpenAI's coding agent, installed from its npm package. Needs a Debian or Ubuntu image.",
       "publisher": "community",
       "maintainer": "devcontainers-extra",
       "url": "https://github.com/devcontainers-extra/features/tree/main/src/npm-package",
