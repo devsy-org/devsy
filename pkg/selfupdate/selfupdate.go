@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/creativeprojects/go-selfupdate"
@@ -76,7 +77,9 @@ func detectRelease(
 		return nil, nil, fmt.Errorf("initialize release source: %w", err)
 	}
 
-	updater, err := selfupdate.NewUpdater(updaterConfig(source, opts.IncludePrerelease))
+	updater, err := selfupdate.NewUpdater(
+		updaterConfig(source, opts.IncludePrerelease, runtime.GOOS, runtime.GOARCH),
+	)
 	if err != nil {
 		return nil, nil, fmt.Errorf("initialize updater: %w", err)
 	}
@@ -92,10 +95,19 @@ func detectRelease(
 	return release, updater, err
 }
 
-func updaterConfig(source selfupdate.Source, includePrerelease bool) selfupdate.Config {
+func updaterConfig(
+	source selfupdate.Source,
+	includePrerelease bool,
+	goos, goarch string,
+) selfupdate.Config {
 	return selfupdate.Config{
 		Source:     source,
 		Prerelease: includePrerelease,
+		OS:         goos,
+		Arch:       goarch,
+		Filters: []string{
+			fmt.Sprintf(`^%s-%s-%s(\.exe)?$`, config.BinaryName, goos, goarch),
+		},
 	}
 }
 

@@ -172,7 +172,7 @@ func (o *InjectOptions) binaryManager() (*BinaryManager, error) {
 func (o *InjectOptions) downloadURLs() *inject.DownloadURLs {
 	urls := inject.NewDownloadURLs(o.DownloadURL)
 	if o.WorkspaceAgent && hasWorkspaceAgentDownload(o.DownloadURL) {
-		urls.PreferBinary(o.DownloadURL, workspaceAgentName)
+		urls.PreferWorkspaceAgent(o.DownloadURL)
 	}
 	return urls
 }

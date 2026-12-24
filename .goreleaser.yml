@@ -41,7 +41,7 @@ builds:
     main: ./cmd/devsy-agent
     goos: [linux]
     goarch: [amd64, arm64]
-    binary: devsy-agent-{{ .Os }}-{{ .Arch }}
+    binary: devsy-agent-{{ .Os }}-{{ .Arch }}.bin
     ldflags: -s -w -extldflags '-static' -X main.build={{ .Env.DEVSY_CLI_VERSION }} -X main.commit={{ .Commit }} -X main.date={{ .Date }} -X github.com/devsy-org/devsy/pkg/version.version={{ .Env.DEVSY_CLI_VERSION }} -X github.com/devsy-org/devsy/pkg/telemetry/analytics.posthogAPIKey={{ envOrDefault "DEVSY_POSTHOG_API_KEY" "" }}
     env:
       - CGO_ENABLED=0

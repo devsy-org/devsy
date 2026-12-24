@@ -51,7 +51,7 @@ func acquireFromMirror(t *testing.T, published ...string) string {
 }
 
 func TestWorkspaceAgentBinaryPrefersTheAgent(t *testing.T) {
-	agentAsset := "devsy-agent-linux-" + foreignArch()
+	agentAsset := config.WorkspaceAgentFileName(foreignArch())
 	fullAsset := "devsy-linux-" + foreignArch()
 
 	assert.Equal(t, agentAsset, acquireFromMirror(t, agentAsset, fullAsset))
@@ -77,7 +77,7 @@ func TestSiblingSourceReadsTheAgentForTheRequestedArch(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(
 		t,
-		os.WriteFile(filepath.Join(dir, "devsy-agent-linux-arm64"), []byte("a"), 0o600),
+		os.WriteFile(filepath.Join(dir, "devsy-agent-linux-arm64.bin"), []byte("a"), 0o600),
 	)
 	source := &SiblingSource{Dir: dir}
 
