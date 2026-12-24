@@ -14,7 +14,7 @@ import (
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/types"
 	"github.com/devsy-org/devsy/pkg/workspacelogs"
 )
@@ -71,8 +71,8 @@ type LifecycleExecParams struct {
 }
 
 // EnvArgsRedactor masks sensitive values passed to docker exec as -e entries.
-func EnvArgsRedactor(envArgs []string) *secrets.Redactor {
-	return secrets.NewEnvironmentRedactor(envArgsEntries(envArgs))
+func EnvArgsRedactor(envArgs []string) *secretmask.Redactor {
+	return secretmask.NewEnvironmentRedactor(envArgsEntries(envArgs))
 }
 
 func envArgsEntries(envArgs []string) []string {

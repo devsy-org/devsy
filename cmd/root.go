@@ -1,16 +1,12 @@
 package cmd
 
 import (
-	gocontext "context"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"runtime/debug"
-	"slices"
-	"strings"
 
 	"github.com/devsy-org/devsy/cmd/ci"
+	"github.com/devsy-org/devsy/cmd/cliruntime"
 	"github.com/devsy-org/devsy/cmd/completion"
 	cliconfig "github.com/devsy-org/devsy/cmd/config"
 	"github.com/devsy-org/devsy/cmd/container"
@@ -32,39 +28,16 @@ import (
 	"github.com/devsy-org/devsy/cmd/template"
 	"github.com/devsy-org/devsy/cmd/update"
 	wsCmdPkg "github.com/devsy-org/devsy/cmd/workspace"
-	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/clihelp"
-	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
-	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/exitcode"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/flatpak"
-	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/pool/probe"
-	"github.com/devsy-org/devsy/pkg/secrets"
-	"github.com/devsy-org/devsy/pkg/telemetry"
 	"github.com/devsy-org/devsy/pkg/version"
-	"github.com/devsy-org/devsy/pkg/workspace"
-	"github.com/go-logr/logr"
 	"github.com/spf13/cobra"
-	"golang.org/x/crypto/ssh"
-	"golang.org/x/term"
-	"k8s.io/klog/v2"
 )
 
 const (
-	logFormatAuto   = "auto"
-	logFormatJSON   = "json"
-	logFormatLogfmt = "logfmt"
-	logFormatText   = "text"
-	logFormatPlain  = "plain"
-
-	flagLogFormat = "--" + names.LogFormat
-	flagLogOutput = "--" + names.LogOutput
-
-	internalCommand = "internal"
-
 	rootLong = "Devsy - standardized development workspaces built on devcontainers, " +
 		"running on Docker, Kubernetes, cloud providers, and SSH remote hosts."
 
@@ -81,124 +54,40 @@ const (
     $ devsy provider add docker`
 )
 
-// isMachineLogFormat reports whether the configured --log-format mode produces
-// a structured, machine-parseable stream (json or logfmt). Callers use this to
-// suppress decorative human-readable affordances that would corrupt the stream.
-func isMachineLogFormat(format string) bool {
-	return format == logFormatJSON || format == logFormatLogfmt
-}
-
-// logFormatFromArgs reads --log-format before cobra parses flags, because the
-// output mode is needed to render flag errors. The environment variable wins
-// only when the flag is absent.
-func logFormatFromArgs(args []string) string {
-	for i, arg := range args {
-		name, val, hasValue := strings.Cut(arg, "=")
-		if name != flagLogFormat && name != flagLogOutput {
-			continue
-		}
-		if hasValue {
-			return val
-		}
-		if i+1 < len(args) {
-			return args[i+1]
-		}
-	}
-	return os.Getenv(config.EnvLogFormat)
-}
-
 func rootPathManager(target *cobra.Command, home string) config.PathManager {
-	if target.Name() == "up" && topLevelCommand(target) == "pool" {
+	if target.Name() == "up" && cliruntime.TopLevelCommand(target) == "pool" {
 		return config.NewReadOnlyPathManagerForHome(home)
 	}
 	return config.DefaultPathManager()
 }
 
-func defaultLogLevel(pm config.PathManager, globalFlags *flags.GlobalFlags) string {
-	devsyConfig, err := config.LoadConfigWithPathManager(
-		pm,
-		globalFlags.Context,
-		globalFlags.Provider,
-	)
-	if err != nil {
-		return log.DefaultLevel
-	}
-	if level := devsyConfig.ContextOption(config.ContextOptionLogLevel); level != "" {
-		return level
-	}
-	return log.DefaultLevel
-}
-
-func isMachineConsumer(logFormat string, isInternal bool) bool {
-	switch {
-	case isInternal:
-		return true
-	case os.Getenv(config.EnvUI) == config.BoolTrue:
-		return true
-	case logFormat != "" && logFormat != logFormatAuto:
-		return isMachineLogFormat(logFormat)
-	default:
-		return !term.IsTerminal(int(os.Stderr.Fd()))
-	}
-}
-
 func Execute() {
-	command.MarkInheritedFDsCloseOnExec()
-	os.Exit(run())
+	cliruntime.Execute(program())
 }
 
-func run() (code int) {
-	machineMode := false
-	collector := telemetry.FromContext(gocontext.Background()) // noop until BootstrapCLI
-	defer func() {
-		if r := recover(); r != nil {
-			log.Errorf("panic: %v\n%s", r, debug.Stack())
-			panicErr := clierr.NewPanic(r)
-			collector.RecordCLI(panicErr)
-			code = exitCodeForError(panicErr, machineMode)
-		}
-		collector.Flush()
-	}()
+func run() int {
+	return cliruntime.Run(program())
+}
 
-	rootCmd, globalFlags := BuildRoot()
-	target := resolveTarget(rootCmd)
-	if isEgressProbe(target) {
-		return runEgressProbeCLI(rootCmd)
+func program() cliruntime.Program {
+	return cliruntime.Program{
+		Build:       BuildRoot,
+		PathManager: rootPathManager,
+		Hint:        hintWorkspaceCommand,
+		Standalone: func(root, target *cobra.Command) (int, bool) {
+			if !isEgressProbe(target) {
+				return 0, false
+			}
+			return runEgressProbeCLI(root), true
+		},
+		HostReexec: flatpak.ReexecOnHost,
 	}
-	collector = telemetry.BootstrapCLI(target)
-	rootCmd.SetContext(telemetry.WithCollector(gocontext.Background(), collector))
-
-	isInternal := topLevelCommand(target) == internalCommand
-	machineMode = configureOutput(rootCmd, globalFlags, isInternal)
-
-	if !isInternal {
-		if shouldExit, err := flatpak.ReexecOnHost(); err != nil {
-			collector.RecordCLI(err)
-			return exitCodeForError(err, machineMode)
-		} else if shouldExit {
-			return 0
-		}
-	}
-
-	err := hintWorkspaceCommand(rootCmd, rootCmd.Execute())
-	if devsyConfig, cfgErr := config.LoadConfigWithPathManager(
-		rootPathManager(target, globalFlags.DevsyHome),
-		globalFlags.Context,
-		globalFlags.Provider,
-	); cfgErr == nil {
-		collector = telemetry.ApplyCLIConfig(devsyConfig, collector)
-	}
-
-	collector.RecordCLI(err)
-	if err != nil {
-		return exitCodeForError(err, machineMode)
-	}
-	return 0
 }
 
 // The workspace probe has no config and uses a plain stderr usage message.
 func isEgressProbe(target *cobra.Command) bool {
-	return target.Name() == probe.CommandName && topLevelCommand(target) == internalCommand
+	return target.Name() == probe.CommandName &&
+		cliruntime.TopLevelCommand(target) == cliruntime.InternalCommand
 }
 
 func runEgressProbeCLI(root *cobra.Command) int {
@@ -214,179 +103,11 @@ func runEgressProbeCLI(root *cobra.Command) int {
 	}
 }
 
-func resolveTarget(rootCmd *cobra.Command) *cobra.Command {
-	if found, _, err := rootCmd.Find(os.Args[1:]); err == nil && found != nil {
-		return found
-	}
-	return rootCmd
-}
-
-func configureOutput(
-	rootCmd *cobra.Command,
-	globalFlags *flags.GlobalFlags,
-	isInternal bool,
-) bool {
-	logFormat := logFormatFromArgs(os.Args[1:])
-	machineMode := isMachineConsumer(logFormat, isInternal)
-	rootCmd.SilenceErrors = true
-	rootCmd.SilenceUsage = machineMode
-
-	log.Init(log.Config{
-		Level: globalFlags.LogLevel,
-		DefaultLevel: defaultLogLevel(
-			rootPathManager(resolveTarget(rootCmd), globalFlags.DevsyHome),
-			globalFlags,
-		),
-		Format:   resolveLogFormat(logFormat, machineMode),
-		Redactor: secrets.NewEnvironmentRedactor(os.Environ()),
-	})
-	return machineMode
-}
-
-func topLevelCommand(cmd *cobra.Command) string {
-	if cmd == nil {
-		return ""
-	}
-	for cmd.HasParent() {
-		if !cmd.Parent().HasParent() {
-			return cmd.Name()
-		}
-		cmd = cmd.Parent()
-	}
-	return ""
-}
-
-func exitCodeForError(err error, machineMode bool) int {
-	if err == nil {
-		return exitcode.Success
-	}
-
-	if code, ok := unsafeOutputExitCode(err); ok {
-		return code
-	}
-	cliErr := clierr.Classify(err)
-
-	// Stay transparent for unclassified child-process exits (e.g. `devsy ssh -- cmd`).
-	if cliErr.Code == clierr.CodeUnknown {
-		if code, ok := passthroughExitCode(err, machineMode); ok {
-			return code
-		}
-	}
-
-	renderCLIError(cliErr, machineMode)
-	if errors.Is(err, workspace.ErrWorkspaceNotFound) {
-		return exitcode.Retryable
-	}
-	if cliErr.Code == clierr.CodeBuildFailedRecoverable {
-		return exitcode.BuildFailedRecoverable
-	}
-	if cliErr.Code == clierr.CodeWorkspaceNotRunning {
-		return exitcode.WorkspaceNotRunning
-	}
-	return exitcode.Failure
-}
-
-func unsafeOutputExitCode(err error) (int, bool) {
-	unsafe, ok := errors.AsType[interface {
-		error
-		SkipFinalStatus() bool
-	}](err)
-	if !ok || !unsafe.SkipFinalStatus() {
-		return 0, false
-	}
-	if commandExit, ok := errors.AsType[*workspace.CommandExitError](err); ok {
-		return commandExit.Code, true
-	}
-	return exitcode.Failure, true
-}
-
-func commandExitCode(commandExit *workspace.CommandExitError, machineMode bool) int {
-	if machineMode || commandExit.Cause != nil {
-		renderCLIError(clierr.Classify(commandExit), machineMode)
-	}
-	return commandExit.Code
-}
-
-func passthroughExitCode(err error, machineMode bool) (int, bool) {
-	if commandExit, ok := errors.AsType[*workspace.CommandExitError](err); ok {
-		return commandExitCode(commandExit, machineMode), true
-	}
-	if sshExitErr, ok := errors.AsType[*ssh.ExitError](err); ok {
-		if machineMode {
-			renderCLIError(
-				clierr.Classify(fmt.Errorf(
-					"SSH command failed with exit code %d",
-					sshExitErr.ExitStatus(),
-				)),
-				true,
-			)
-		}
-		return sshExitErr.ExitStatus(), true
-	}
-	if execExitErr, ok := errors.AsType[*exec.ExitError](err); ok {
-		if machineMode {
-			renderCLIError(
-				clierr.Classify(fmt.Errorf(
-					"command failed with exit code %d",
-					execExitErr.ExitCode(),
-				)),
-				true,
-			)
-		}
-		return execExitErr.ExitCode(), true
-	}
-	return 0, false
-}
-
-func renderCLIError(cliErr *clierr.CLIError, machineMode bool) {
-	if cliErr == nil {
-		return
-	}
-	if machineMode {
-		if err := devcconfig.WriteCLIErrorJSON(os.Stderr, cliErr); err != nil {
-			log.Errorf("failed to write CLI error envelope: %v", err)
-		}
-		return
-	}
-	writeCLIErrorText(cliErr)
-}
-
-func writeCLIErrorText(cliErr *clierr.CLIError) {
-	redactor := secrets.NewEnvironmentRedactor(os.Environ())
-	fmt.Fprintf(os.Stderr, "Error: %s\n", redactor.Redact(cliErr.Message))
-	if cliErr.Code != "" && cliErr.Code != clierr.CodeUnknown {
-		fmt.Fprintf(os.Stderr, "Error code: %s\n", redactor.Redact(string(cliErr.Code)))
-	}
-	writeCLIErrorContext(cliErr.Context, redactor)
-	if cliErr.Hint != "" {
-		fmt.Fprintf(os.Stderr, "Try: %s\n", redactor.Redact(cliErr.Hint))
-	}
-}
-
-func writeCLIErrorContext(errContext map[string]string, redactor *secrets.Redactor) {
-	if len(errContext) == 0 {
-		return
-	}
-	fmt.Fprintln(os.Stderr, "Context:")
-	keys := make([]string, 0, len(errContext))
-	for key := range errContext {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	for _, key := range keys {
-		fmt.Fprintf(
-			os.Stderr,
-			"  %s: %s\n",
-			redactor.Redact(key),
-			redactor.Redact(errContext[key]),
-		)
-	}
-}
-
 // BuildRoot constructs the root command and returns it alongside the parsed
 // global flags struct so callers (Execute, tests) can inspect parsed state
 // without reaching for package-level mutable state.
 func BuildRoot() (*cobra.Command, *flags.GlobalFlags) {
+	wireHostLibraries()
 	rootCmd := &cobra.Command{
 		Use:     config.BinaryName,
 		Short:   "Devsy",
@@ -449,10 +170,7 @@ func rootPreRun(
 	cobraCmd *cobra.Command,
 	globalFlags *flags.GlobalFlags,
 ) error {
-	if err := log.ValidateLevel(globalFlags.LogLevel); err != nil {
-		return err
-	}
-	if err := log.ValidateFormat(globalFlags.LogFormat); err != nil {
+	if err := cliruntime.ValidateGlobalFlags(globalFlags); err != nil {
 		return err
 	}
 	if globalFlags.DevsyHome != "" {
@@ -463,33 +181,7 @@ func rootPreRun(
 		return err
 	}
 	cobraCmd.SilenceUsage = true
-
-	log.Init(log.Config{
-		Level:        globalFlags.LogLevel,
-		DefaultLevel: defaultLogLevel(pm, globalFlags),
-		Format: resolveLogFormat(
-			globalFlags.LogFormat,
-			isMachineConsumer(
-				globalFlags.LogFormat,
-				topLevelCommand(cobraCmd) == internalCommand,
-			),
-		),
-		Redactor: secrets.NewEnvironmentRedactor(os.Environ()),
-	})
-	klog.SetLogger(logr.New(log.LogrSink()))
-
-	devsyConfig, err := config.LoadConfigWithPathManager(
-		pm,
-		globalFlags.Context,
-		globalFlags.Provider,
-	)
-	if err == nil {
-		current := telemetry.FromContext(cobraCmd.Context())
-		cobraCmd.SetContext(telemetry.WithCollector(
-			cobraCmd.Context(),
-			telemetry.ApplyCLIConfig(devsyConfig, current),
-		))
-	}
+	cliruntime.PreRun(cobraCmd, globalFlags, pm)
 	return nil
 }
 
@@ -505,20 +197,4 @@ func checkPendingContextDeletion(cobraCmd *cobra.Command, pm config.PathManager)
 		return nil
 	}
 	return config.CheckPendingContextDeletionWithPathManager(pm)
-}
-
-// resolveLogFormat turns auto into json for machine consumers and text
-// otherwise. An explicit format passes through, with plain mapped to text.
-func resolveLogFormat(logFormat string, machineMode bool) string {
-	switch logFormat {
-	case "", logFormatAuto:
-		if machineMode {
-			return logFormatJSON
-		}
-		return logFormatText
-	case logFormatPlain:
-		return logFormatText
-	default:
-		return logFormat
-	}
 }

@@ -16,7 +16,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/config"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/status"
 	"github.com/devsy-org/devsy/pkg/task"
 	"github.com/stretchr/testify/require"
@@ -454,7 +454,7 @@ func TestFollowTaskReconciliationDiagnostics(t *testing.T) {
 				log.Config{
 					Level:    level,
 					Format:   formatJSON,
-					Redactor: secrets.NewRedactor([]string{"TOKEN=" + secret}),
+					Redactor: secretmask.NewRedactor([]string{"TOKEN=" + secret}),
 				},
 			)
 			var diagnostics bytes.Buffer

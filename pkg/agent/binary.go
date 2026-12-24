@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/devsy-org/devsy/pkg/config"
 	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/version"
 )
 
 type BinarySource interface {
@@ -43,6 +45,85 @@ func NewBinaryManager(downloadURL string) (*BinaryManager, error) {
 			&HTTPDownloadSource{BaseURL: downloadURL, Cache: cache, Version: expectedVersion},
 		},
 	}, nil
+}
+
+const workspaceAgentName = config.BinaryName + "-agent"
+
+func NewWorkspaceAgentBinaryManager(downloadURL string) (*BinaryManager, error) {
+	full, err := NewBinaryManager(downloadURL)
+	if err != nil {
+		return nil, err
+	}
+
+	sources := []BinarySource{&EnvPathSource{EnvVar: config.EnvAgentBinary}, &SiblingSource{}}
+	if hasWorkspaceAgentDownload(downloadURL) {
+		downloads, err := workspaceAgentDownloadSources(downloadURL)
+		if err != nil {
+			return nil, err
+		}
+		sources = append(sources, downloads...)
+	}
+	return &BinaryManager{sources: append(sources, full.sources[1:]...)}, nil
+}
+
+func workspaceAgentDownloadSources(downloadURL string) ([]BinarySource, error) {
+	cachePath, err := config.DefaultPathManager().AgentCacheDir()
+	if err != nil {
+		return nil, fmt.Errorf("agent cache dir: %w", err)
+	}
+
+	cache := &BinaryCache{BaseDir: cachePath, Name: workspaceAgentName}
+	expectedVersion := versionFromDownloadURL(downloadURL)
+
+	var sources []BinarySource
+	if expectedVersion != "" {
+		sources = append(sources, &FileCacheSource{Cache: cache, ExpectedVersion: expectedVersion})
+	}
+	return append(sources, &HTTPDownloadSource{
+		BaseURL: downloadURL,
+		Cache:   cache,
+		Version: expectedVersion,
+		Name:    workspaceAgentName,
+	}), nil
+}
+
+type SiblingSource struct {
+	Dir string
+}
+
+func (s *SiblingSource) GetBinary(_ context.Context, arch string) (io.ReadCloser, error) {
+	dir := s.Dir
+	if dir == "" {
+		executable, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		dir = filepath.Dir(executable)
+	}
+	name := strings.Join([]string{workspaceAgentName, osLinux, arch}, "-")
+	return os.Open(filepath.Join(dir, name)) // #nosec G304 -- next to the running program
+}
+
+func (s *SiblingSource) SourceName() string {
+	return "agent next to the devsy program"
+}
+
+func hasWorkspaceAgentDownload(downloadURL string) bool {
+	return version.GetVersion() != version.DevVersion ||
+		os.Getenv(config.EnvAgentURL) != "" ||
+		(downloadURL != "" && downloadURL != config.DefaultAgentDownloadURL())
+}
+
+func WorkspaceAgentDownloadURLs(baseURL, arch string) ([]string, error) {
+	full, err := AgentDownloadURL(baseURL, arch)
+	if err != nil || !hasWorkspaceAgentDownload(baseURL) {
+		return []string{full}, err
+	}
+	slim, err := binaryDownloadURL(baseURL, workspaceAgentName, arch)
+	if err != nil {
+		return nil, err
+	}
+	return []string{slim, full}, nil
 }
 
 // EnvPathSource injects an agent binary from a local path named by an
@@ -99,6 +180,7 @@ func (m *BinaryManager) HasLocalOverride(arch string) bool {
 
 type BinaryCache struct {
 	BaseDir string
+	Name    string
 }
 
 func (c *BinaryCache) Get(arch string) (io.ReadCloser, error) {
@@ -122,7 +204,11 @@ func (c *BinaryCache) ReadVersion(arch string) string {
 }
 
 func (c *BinaryCache) pathFor(arch string) string {
-	return filepath.Join(c.BaseDir, config.BinaryName+"-"+osLinux+"-"+arch)
+	name := c.Name
+	if name == "" {
+		name = config.BinaryName
+	}
+	return filepath.Join(c.BaseDir, name+"-"+osLinux+"-"+arch)
 }
 
 func (c *BinaryCache) versionPathFor(arch string) string {
@@ -223,12 +309,17 @@ type HTTPDownloadSource struct {
 	BaseURL string
 	Cache   *BinaryCache
 	Version string
+	Name    string
 }
 
 func (s *HTTPDownloadSource) GetBinary(ctx context.Context, arch string) (io.ReadCloser, error) {
 	downloadURL, err := s.buildDownloadURL(arch)
 	if err != nil {
 		return nil, err
+	}
+
+	if s.Name != "" {
+		return s.downloadWhole(ctx, arch, downloadURL)
 	}
 
 	resp, err := s.downloadFile(ctx, downloadURL)
@@ -251,7 +342,11 @@ func (s *HTTPDownloadSource) SourceName() string {
 // arch from baseURL, matching the naming HTTPDownloadSource resolves for the
 // host-side binary manager.
 func AgentDownloadURL(baseURL, arch string) (string, error) {
-	binaryName := strings.Join([]string{config.BinaryName, osLinux, arch}, "-")
+	return binaryDownloadURL(baseURL, config.BinaryName, arch)
+}
+
+func binaryDownloadURL(baseURL, name, arch string) (string, error) {
+	binaryName := strings.Join([]string{name, osLinux, arch}, "-")
 	downloadURL, err := url.JoinPath(baseURL, binaryName)
 	if err != nil {
 		return "", fmt.Errorf("failed to construct download URL: %w", err)
@@ -259,7 +354,36 @@ func AgentDownloadURL(baseURL, arch string) (string, error) {
 	return downloadURL, nil
 }
 
+var optionalDownloadResponseTimeout = 15 * time.Second
+
+func (s *HTTPDownloadSource) downloadWhole(
+	ctx context.Context,
+	arch, downloadURL string,
+) (io.ReadCloser, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	deadline := time.AfterFunc(optionalDownloadResponseTimeout, cancel)
+
+	resp, err := s.downloadFile(ctx, downloadURL)
+	deadline.Stop()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if err := s.Cache.Set(arch, resp.Body); err != nil {
+		return nil, fmt.Errorf("store downloaded agent: %w", err)
+	}
+	if s.Version != "" {
+		s.Cache.WriteVersion(arch, s.Version)
+	}
+	return s.Cache.Get(arch)
+}
+
 func (s *HTTPDownloadSource) buildDownloadURL(arch string) (string, error) {
+	if s.Name != "" {
+		return binaryDownloadURL(s.BaseURL, s.Name, arch)
+	}
 	return AgentDownloadURL(s.BaseURL, arch)
 }
 

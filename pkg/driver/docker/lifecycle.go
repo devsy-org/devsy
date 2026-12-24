@@ -14,7 +14,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/devsy-org/devsy/pkg/driver/runargs"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/subprocess"
 )
 
@@ -448,7 +448,7 @@ func (d *dockerDriver) startContainer(
 	logBindSources(args)
 
 	stderr := subprocess.NewBuffer(
-		secrets.NewEnvironmentRedactor(append(os.Environ(), d.Docker.Environment...)),
+		secretmask.NewEnvironmentRedactor(append(os.Environ(), d.Docker.Environment...)),
 	)
 	err := d.Docker.RunWithDir(
 		ctx,

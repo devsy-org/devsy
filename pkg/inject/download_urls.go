@@ -17,6 +17,22 @@ type DownloadURLs struct {
 	Base string
 	Amd  string
 	Arm  string
+
+	PreferredAmd string
+	PreferredArm string
+}
+
+func (u *DownloadURLs) PreferBinary(baseURL, name string) {
+	u.PreferredAmd = binaryURL(baseURL, name+"-linux-amd64")
+	u.PreferredArm = binaryURL(baseURL, name+"-linux-arm64")
+}
+
+func binaryURL(baseURL, binary string) string {
+	if strings.Contains(baseURL, BinNamePlaceholder) {
+		return strings.Replace(strings.TrimSuffix(baseURL, "/"), BinNamePlaceholder, binary, 1)
+	}
+	joined, _ := url.JoinPath(baseURL, binary)
+	return joined
 }
 
 func NewDownloadURLs(baseUrl string) *DownloadURLs {

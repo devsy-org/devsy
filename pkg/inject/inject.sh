@@ -129,7 +129,35 @@ inject_binary() {
     }
 }
 
+fetch_url() {
+    if command_exists curl; then
+        run_installer_script 'curl -fsSL --connect-timeout 10 --max-time 120 -o "$2" -- "$1"' "$1" "$temp_file"
+    elif command_exists wget; then
+        run_installer_script 'wget -q -T 120 -O "$2" -- "$1"' "$1" "$temp_file"
+    else
+        >&2 echo "Error: No download tool found (curl or wget required)"
+        return 127
+    fi
+}
+
+download_preferred() {
+    PREFERRED_URL={{ .PreferredAmd }}
+    if is_arm; then
+        PREFERRED_URL={{ .PreferredArm }}
+    fi
+    [ -n "$PREFERRED_URL" ] || return 1
+    prepare_temp || return 1
+    if fetch_url "$PREFERRED_URL" 2>/dev/null && publish_binary; then
+        return 0
+    fi
+    cleanup_temp || true
+    return 1
+}
+
 download_binary() {
+    if download_preferred; then
+        return 0
+    fi
     DOWNLOAD_URL={{ .DownloadAmd }}
     if is_arm; then
         DOWNLOAD_URL={{ .DownloadArm }}
@@ -138,14 +166,9 @@ download_binary() {
     max_iteration=3
     while [ "$iteration" -le "$max_iteration" ]; do
         prepare_temp || return 1
-        if command_exists curl; then
-            run_installer_script 'curl -fsSL --connect-timeout 10 --max-time 120 -o "$2" -- "$1"' "$DOWNLOAD_URL" "$temp_file" && break
-            cmd_status=$?
-        elif command_exists wget; then
-            run_installer_script 'wget -q -T 120 -O "$2" -- "$1"' "$DOWNLOAD_URL" "$temp_file" && break
-            cmd_status=$?
-        else
-            >&2 echo "Error: No download tool found (curl or wget required)"
+        fetch_url "$DOWNLOAD_URL" && break
+        cmd_status=$?
+        if [ "$cmd_status" -eq 127 ]; then
             cleanup_temp || true
             return 127
         fi

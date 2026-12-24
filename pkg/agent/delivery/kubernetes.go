@@ -140,12 +140,12 @@ func (d *KubernetesDelivery) deliverViaDownload(
 		return fmt.Errorf("no download URL configured")
 	}
 
-	fetchURL, err := agent.AgentDownloadURL(downloadURL, arch)
+	fetchURLs, err := agent.WorkspaceAgentDownloadURLs(downloadURL, arch)
 	if err != nil {
 		return fmt.Errorf("build download URL: %w", err)
 	}
 
-	script := downloadScript(destPath, fetchURL)
+	script := downloadScript(destPath, fetchURLs...)
 
 	var stderr bytes.Buffer
 	if err := d.Exec(
@@ -162,18 +162,28 @@ func (d *KubernetesDelivery) deliverViaDownload(
 	return nil
 }
 
-func downloadScript(destPath, downloadURL string) string {
+func downloadScript(destPath string, downloadURLs ...string) string {
 	quotedDest := shellescape.Quote(destPath)
-	quotedURL := shellescape.Quote(downloadURL)
+	curl := make([]string, 0, len(downloadURLs))
+	wget := make([]string, 0, len(downloadURLs))
+	for _, downloadURL := range downloadURLs {
+		quotedURL := shellescape.Quote(downloadURL)
+		curl = append(curl, fmt.Sprintf(
+			`curl -fsSL --max-time %d %s -o "$t"`, downloadTimeoutSeconds, quotedURL,
+		))
+		wget = append(wget, fmt.Sprintf(
+			`wget -q -T %d %s -O "$t"`, downloadTimeoutSeconds, quotedURL,
+		))
+	}
 	return fmt.Sprintf(
 		`set -e
 d=$(dirname %s); mkdir -p "$d"
 t=$(mktemp %s.XXXXXX)
 trap 'rm -f "$t"' EXIT
 if command -v curl >/dev/null 2>&1; then
-  curl -fsSL --max-time %d %s -o "$t"
+  %s
 elif command -v wget >/dev/null 2>&1; then
-  wget -q -T %d %s -O "$t"
+  %s
 else
   exit %d
 fi
@@ -181,8 +191,8 @@ chmod 0755 "$t"
 mv -f "$t" %s
 `,
 		quotedDest, quotedDest,
-		downloadTimeoutSeconds, quotedURL,
-		downloadTimeoutSeconds, quotedURL,
+		strings.Join(curl, " || "),
+		strings.Join(wget, " || "),
 		noDownloadToolExitCode,
 		quotedDest,
 	)

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 )
 
 func TestColorEnabledHonorsNoColor(t *testing.T) {
@@ -224,7 +224,7 @@ func TestInitRedactsSecretsBeforeWritingSinks(t *testing.T) {
 	Init(
 		Config{
 			Verbosity: 2,
-			Redactor:  secrets.NewRedactor([]string{"TOKEN=DEVSY_SECRET" + "_TEST_846297"}),
+			Redactor:  secretmask.NewRedactor([]string{"TOKEN=DEVSY_SECRET" + "_TEST_846297"}),
 		},
 	)
 
@@ -263,7 +263,7 @@ func TestRedactingWriterRedactsSecretSplitAcrossWrites(t *testing.T) {
 	var out syncBuffer
 	w := &redactingWriter{
 		next:     &out,
-		redactor: secrets.NewRedactor([]string{"TOKEN=DEVSY_LOG_SECRET_846297"}),
+		redactor: secretmask.NewRedactor([]string{"TOKEN=DEVSY_LOG_SECRET_846297"}),
 	}
 	_, _ = w.Write([]byte("token=DEVSY_LOG_"))
 	_, _ = w.Write([]byte("SECRET_846297"))

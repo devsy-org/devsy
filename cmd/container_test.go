@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/devsy-org/devsy/cmd/cliruntime"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/stretchr/testify/require"
 )
@@ -34,7 +35,7 @@ func TestContainerInfoFailureRendering(t *testing.T) {
 		require.NoError(t, pipeErr)
 		original := os.Stderr
 		os.Stderr = writer
-		code := exitCodeForError(err, machine)
+		code := cliruntime.ExitCodeForError(err, cliruntime.MachineMode(machine))
 		os.Stderr = original
 		require.NoError(t, writer.Close())
 		raw, readErr := io.ReadAll(reader)

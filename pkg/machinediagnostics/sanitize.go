@@ -4,13 +4,13 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 )
 
-type Sanitizer struct{ redactor *secrets.Redactor }
+type Sanitizer struct{ redactor *secretmask.Redactor }
 
 func NewSanitizer(env []string) *Sanitizer {
-	return &Sanitizer{redactor: secrets.NewEnvironmentRedactor(env)}
+	return &Sanitizer{redactor: secretmask.NewEnvironmentRedactor(env)}
 }
 
 func (s *Sanitizer) Message(value string) string {

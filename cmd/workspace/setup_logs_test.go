@@ -12,7 +12,7 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	clientpkg "github.com/devsy-org/devsy/pkg/client"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/workspacelogs"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -64,7 +64,7 @@ func seedRun(t *testing.T, s *workspacelogs.Store, uid string) *seededRun {
 	require.NoError(t, err)
 	rec, err := workspacelogs.NewRecorder(workspacelogs.RecorderOptions{
 		Backend: s, RunID: m.RunID, Location: workspacelogs.LocationContainer,
-		Redactor: secrets.NewRedactor([]string{"TOKEN=" + testSecret}),
+		Redactor: secretmask.NewRedactor([]string{"TOKEN=" + testSecret}),
 	})
 	require.NoError(t, err)
 
