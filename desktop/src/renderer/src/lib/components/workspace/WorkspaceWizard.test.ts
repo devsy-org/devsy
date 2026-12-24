@@ -344,6 +344,30 @@ describe("WorkspaceWizard", () => {
     unmount()
   })
 
+  it("rejects a repository URL with spaces and continues on Enter", async () => {
+    providers.set([makeProvider("docker")])
+    const { getByText, getByPlaceholderText, queryByText, unmount } = render(
+      WorkspaceWizard,
+      { props: { open: true } },
+    )
+    await flushAsync()
+    await fireEvent.click(getByText("docker"))
+    await fireEvent.click(getAllContinue()[0])
+    await flushAsync()
+    const url = getByPlaceholderText("github.com/org/repo")
+
+    await fireEvent.input(url, { target: { value: "not a url" } })
+    expect(getByText("A repository URL cannot contain spaces.")).toBeTruthy()
+    await fireEvent.keyDown(url, { key: "Enter" })
+    expect(queryByText("Choose an IDE")).toBeNull()
+
+    await fireEvent.input(url, { target: { value: "github.com/org/repo" } })
+    await fireEvent.keyDown(url, { key: "Enter" })
+    await flushAsync()
+    expect(getByText("Choose an IDE")).toBeTruthy()
+    unmount()
+  })
+
   it("template selection populates the source field", async () => {
     providers.set([makeProvider("docker")])
     const { getByText, unmount } = render(WorkspaceWizard, {

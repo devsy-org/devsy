@@ -315,6 +315,10 @@ let primarySourceValue = $derived(
       : imageRef.trim(),
 )
 
+let sourceHasSpaces = $derived(
+  sourceType !== "local" && /\s/.test(primarySourceValue),
+)
+
 // IDE combobox state
 let ideComboOpen = $state(false)
 let ideSearch = $state("")
@@ -1007,6 +1011,13 @@ async function handleBrowse() {
   }
 }
 
+function continueOnEnter(event: KeyboardEvent) {
+  if (event.key !== "Enter" || event.isComposing) return
+  if (!primarySourceValue || sourceHasSpaces) return
+  event.preventDefault()
+  continueFromSource()
+}
+
 function continueFromIde() {
   currentStep = "review"
 }
@@ -1299,7 +1310,12 @@ function selectTemplate(t: { name: string; source: string }) {
                   placeholder="github.com/org/repo"
                   value={repoUrl}
                   oninput={(e) => (repoUrl = e.currentTarget.value)}
+                  onkeydown={continueOnEnter}
+                  aria-invalid={sourceHasSpaces}
                 />
+                {#if sourceHasSpaces}
+                  <p class="text-xs font-medium text-destructive" role="alert">A repository URL cannot contain spaces.</p>
+                {/if}
                 <p id="workspace-repository-help" class="text-xs text-muted-foreground">Enter a repository URL, or choose a template below.</p>
               </div>
 
@@ -1335,6 +1351,7 @@ function selectTemplate(t: { name: string; source: string }) {
                     placeholder="/path/to/project"
                     value={localPath}
                     oninput={(e) => (localPath = e.currentTarget.value)}
+                    onkeydown={continueOnEnter}
                   />
                   <Button variant="outline" onclick={handleBrowse}>Browse...</Button>
                 </div>
@@ -1413,68 +1430,6 @@ function selectTemplate(t: { name: string; source: string }) {
             <h2 class="text-lg font-semibold">Review</h2>
             <p class="text-sm text-muted-foreground">Confirm your workspace configuration before launching.</p>
           </div>
-
-          <div class="space-y-1.5">
-            <Label for="workspace-display-label" class="text-sm">Display label</Label>
-            <Input
-              id="workspace-display-label"
-              aria-invalid={!!(labelError || labelConflict)}
-              aria-describedby={labelError || labelConflict ? "workspace-display-label-help workspace-display-label-error" : "workspace-display-label-help"}
-              autocomplete="off"
-              value={displayLabelValue}
-              oninput={(e) => { displayLabel = e.currentTarget.value; displayLabelTouched = true }}
-            />
-            <p id="workspace-display-label-help" class="text-xs text-muted-foreground">How this workspace is shown in Devsy. Does not change the ID or SSH host.</p>
-            {#if labelError || labelConflict}
-              <p id="workspace-display-label-error" class="text-xs font-medium text-destructive" role="alert">
-                {labelError ?? `Display label is already used by workspace "${labelConflict?.id}".`}
-              </p>
-            {/if}
-          </div>
-
-          <div class="space-y-1.5">
-            <Label for="workspace-ssh-alias" class="text-sm">SSH alias</Label>
-            <div class="flex items-center gap-2">
-              <Input
-                id="workspace-ssh-alias"
-                class="font-mono"
-                aria-invalid={!!(aliasError || aliasConflict)}
-                aria-describedby={aliasError || aliasConflict ? "workspace-ssh-alias-help workspace-ssh-alias-error" : "workspace-ssh-alias-help"}
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck={false}
-                value={sshAliasValue}
-                oninput={(e) => { sshAlias = e.currentTarget.value; sshAliasTouched = true }}
-              />
-              <span class="font-mono text-sm text-muted-foreground">{SSH_HOST_SUFFIX}</span>
-            </div>
-            <p id="workspace-ssh-alias-help" class="text-xs text-muted-foreground">Preferred SSH host. The workspace stays reachable as {resolvedId}{SSH_HOST_SUFFIX}.</p>
-            {#if aliasError || aliasConflict}
-              <p id="workspace-ssh-alias-error" class="text-xs font-medium text-destructive" role="alert">
-                {aliasError ?? `SSH host ${launchAlias}${SSH_HOST_SUFFIX} is already used by workspace "${aliasConflict?.id}".`}
-              </p>
-            {/if}
-          </div>
-
-          <div class="space-y-1.5">
-            <Label for="workspace-name" class="text-sm">Workspace ID</Label>
-            <Input
-              id="workspace-name"
-              aria-invalid={resolvedIdInvalid || nameConflict || !!idHostConflict}
-              aria-describedby={resolvedIdInvalid ? "workspace-name-invalid" : nameConflict ? "workspace-name-conflict" : idHostConflict ? "workspace-name-host-conflict" : "workspace-name-help"}
-              placeholder="Optional - derived from source if empty"
-              value={workspaceName}
-              oninput={(e) => (workspaceName = e.currentTarget.value)}
-            />
-            <p id="workspace-name-help" class="text-xs text-muted-foreground">Permanent internal identifier and canonical SSH host name. Leave blank to derive it from the source.</p>
-          </div>
-
-          <WorkspaceResources
-            provider={selectedProvider}
-            bind:machineProfile
-            bind:expiresAfter
-            bind:onExpiry
-          />
 
           {#if resolvedIdInvalid}
             <Alert.Root>
@@ -1587,6 +1542,68 @@ function selectTemplate(t: { name: string; source: string }) {
               <dd class="text-left font-medium font-mono [overflow-wrap:anywhere]">{resolvedId}</dd>
             </div>
           </dl>
+
+          <div class="space-y-1.5">
+            <Label for="workspace-display-label" class="text-sm">Display label</Label>
+            <Input
+              id="workspace-display-label"
+              aria-invalid={!!(labelError || labelConflict)}
+              aria-describedby={labelError || labelConflict ? "workspace-display-label-help workspace-display-label-error" : "workspace-display-label-help"}
+              autocomplete="off"
+              value={displayLabelValue}
+              oninput={(e) => { displayLabel = e.currentTarget.value; displayLabelTouched = true }}
+            />
+            <p id="workspace-display-label-help" class="text-xs text-muted-foreground">How this workspace is shown in Devsy. Does not change the ID or SSH host.</p>
+            {#if labelError || labelConflict}
+              <p id="workspace-display-label-error" class="text-xs font-medium text-destructive" role="alert">
+                {labelError ?? `Display label is already used by workspace "${labelConflict?.id}".`}
+              </p>
+            {/if}
+          </div>
+
+          <div class="space-y-1.5">
+            <Label for="workspace-ssh-alias" class="text-sm">SSH alias</Label>
+            <div class="flex items-center gap-2">
+              <Input
+                id="workspace-ssh-alias"
+                class="font-mono"
+                aria-invalid={!!(aliasError || aliasConflict)}
+                aria-describedby={aliasError || aliasConflict ? "workspace-ssh-alias-help workspace-ssh-alias-error" : "workspace-ssh-alias-help"}
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck={false}
+                value={sshAliasValue}
+                oninput={(e) => { sshAlias = e.currentTarget.value; sshAliasTouched = true }}
+              />
+              <span class="font-mono text-sm text-muted-foreground">{SSH_HOST_SUFFIX}</span>
+            </div>
+            <p id="workspace-ssh-alias-help" class="text-xs text-muted-foreground">Preferred SSH host. The workspace stays reachable as {resolvedId}{SSH_HOST_SUFFIX}.</p>
+            {#if aliasError || aliasConflict}
+              <p id="workspace-ssh-alias-error" class="text-xs font-medium text-destructive" role="alert">
+                {aliasError ?? `SSH host ${launchAlias}${SSH_HOST_SUFFIX} is already used by workspace "${aliasConflict?.id}".`}
+              </p>
+            {/if}
+          </div>
+
+          <div class="space-y-1.5">
+            <Label for="workspace-name" class="text-sm">Workspace ID</Label>
+            <Input
+              id="workspace-name"
+              aria-invalid={resolvedIdInvalid || nameConflict || !!idHostConflict}
+              aria-describedby={resolvedIdInvalid ? "workspace-name-invalid" : nameConflict ? "workspace-name-conflict" : idHostConflict ? "workspace-name-host-conflict" : "workspace-name-help"}
+              placeholder="Optional - derived from source if empty"
+              value={workspaceName}
+              oninput={(e) => (workspaceName = e.currentTarget.value)}
+            />
+            <p id="workspace-name-help" class="text-xs text-muted-foreground">Permanent internal identifier and canonical SSH host name. Leave blank to derive it from the source.</p>
+          </div>
+
+          <WorkspaceResources
+            provider={selectedProvider}
+            bind:machineProfile
+            bind:expiresAfter
+            bind:onExpiry
+          />
 
           {#if sourceType === "image" && compatLoading}
             <p class="flex items-center gap-2 text-sm text-muted-foreground">
@@ -1738,7 +1755,7 @@ function selectTemplate(t: { name: string; source: string }) {
           </Button>
         {:else if currentStep === "source"}
           <Button variant="outline" onclick={() => goToStep("provider")}>Back</Button>
-          <Button disabled={!primarySourceValue} onclick={continueFromSource}>Continue</Button>
+          <Button disabled={!primarySourceValue || sourceHasSpaces} onclick={continueFromSource}>Continue</Button>
         {:else if currentStep === "ide"}
           <Button variant="outline" onclick={() => goToStep("source")}>Back</Button>
           <Button onclick={continueFromIde}>Continue</Button>
