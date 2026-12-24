@@ -13,7 +13,10 @@ export class DaemonManager {
   private binaryPath: string
   private prefixArgs: string[]
 
-  constructor(binaryPath: string) {
+  private env: NodeJS.ProcessEnv
+
+  constructor(binaryPath: string, env: NodeJS.ProcessEnv = process.env) {
+    this.env = env
     this.client = new DaemonClient()
     if (/\.[cm]?js$/.test(binaryPath)) {
       this.binaryPath = "node"
@@ -62,7 +65,7 @@ export class DaemonManager {
       {
         detached: true,
         stdio: "ignore",
-        env: withTelemetryOptOut(process.env),
+        env: withTelemetryOptOut(this.env),
       },
     )
     child.unref()

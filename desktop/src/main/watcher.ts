@@ -267,15 +267,7 @@ export class Watcher {
           const id = ids[next++]
           const generation = this.deps.workspaceJobs.generation(id)
           try {
-            const raw = await this.deps.cli.runRaw([
-              "workspace",
-              "status",
-              id,
-              "--result-format",
-              "json",
-              "--timeout",
-              "15s",
-            ])
+            const raw = await this.readWorkspaceStatus(id)
             if (generation !== this.deps.workspaceJobs.generation(id)) {
               if (strict)
                 throw new Error("Workspace operation changed during refresh")
@@ -301,6 +293,23 @@ export class Watcher {
     } finally {
       this.workspaceStatusPolling = false
     }
+  }
+
+  private readWorkspaceStatus(id: string): Promise<string> {
+    const daemon = this.deps.daemon
+    return this.queryWithFallback(
+      daemon ? () => daemon.workspaceStatus(id) : undefined,
+      () =>
+        this.deps.cli.runRaw([
+          "workspace",
+          "status",
+          id,
+          "--result-format",
+          "json",
+          "--timeout",
+          "15s",
+        ]),
+    )
   }
 
   private queueWorkspacePoll(strict = false): Promise<void> {

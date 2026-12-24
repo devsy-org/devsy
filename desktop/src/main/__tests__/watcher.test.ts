@@ -549,6 +549,51 @@ describe("Watcher workspace list freshness", () => {
   })
 })
 
+describe("Watcher workspace status source", () => {
+  function makeStatusWatcher(workspaceStatus: ReturnType<typeof vi.fn>) {
+    const state = new DaemonState()
+    state.updateWorkspaces([{ id: "ws" }] as never)
+    const cli = {
+      runRaw: vi.fn(async () => JSON.stringify({ state: "Stopped" })),
+    }
+    const watcher = new Watcher({
+      cli: cli as never,
+      daemon: { workspaceStatus } as never,
+      state,
+      getMainWindow: () => null,
+      providerJobs: { snapshot: () => ({}) } as never,
+      workspaceJobs: new WorkspaceJobs(),
+    })
+    return { watcher, state, cli }
+  }
+
+  it("asks the daemon without starting a CLI process", async () => {
+    const workspaceStatus = vi.fn(async () =>
+      JSON.stringify({ state: "Running" }),
+    )
+    const { watcher, state, cli } = makeStatusWatcher(workspaceStatus)
+
+    await watcher.refreshWorkspaceStatus("ws")
+
+    expect(workspaceStatus).toHaveBeenCalledExactlyOnceWith("ws")
+    expect(cli.runRaw).not.toHaveBeenCalled()
+    expect(state.workspaceList()[0].status).toBe("Running")
+  })
+
+  it("falls back to the CLI when the daemon cannot answer", async () => {
+    const { watcher, state, cli } = makeStatusWatcher(
+      vi.fn(async () => {
+        throw new Error("daemon /status: 404")
+      }),
+    )
+
+    await watcher.refreshWorkspaceStatus("ws")
+
+    expect(cli.runRaw).toHaveBeenCalledOnce()
+    expect(state.workspaceList()[0].status).toBe("Stopped")
+  })
+})
+
 describe("Watcher scheduled status polling", () => {
   const visibleWindow = {
     isDestroyed: () => false,
