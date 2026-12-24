@@ -22,6 +22,7 @@ pkg/devcontainer/jsoncdepth
 pkg/devcontainer/metadata
 pkg/devcontainer/setup
 pkg/devcontainer/sshtunnel
+pkg/devpodimport
 pkg/docker
 pkg/dockercredentials
 pkg/dockerfile
@@ -128,6 +129,7 @@ pkg/telemetry/distinctid
 pkg/terminal
 pkg/token
 pkg/transport
+pkg/trust
 pkg/tunnel
 pkg/types
 pkg/workspacejournal
