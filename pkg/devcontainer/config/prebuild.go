@@ -106,7 +106,7 @@ func hashLocalFeatures(params PrebuildHashParams) (string, error) {
 	}
 
 	var combined strings.Builder
-	for _, dir := range localFeatureDirs(params.Config) {
+	for _, dir := range localFeatureDirs(params.Config, params.ContextPath) {
 		featureHash, err := hash.DirectoryHash(dir, nil, nil)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -136,14 +136,39 @@ func readFeatureLockfile(params PrebuildHashParams) (string, error) {
 	return string(content), err
 }
 
-func localFeatureDirs(config *DevContainerConfig) []string {
+func localFeatureDirs(config *DevContainerConfig, contextPath string) []string {
+	configDir := filepath.Dir(config.Origin)
+	roots := []string{configDir, contextPath}
+	if filepath.Base(configDir) == ".devcontainer" {
+		roots = append(roots, filepath.Dir(configDir))
+	}
+
 	var dirs []string
 	for _, id := range slices.Sorted(maps.Keys(config.Features)) {
-		if strings.HasPrefix(id, "./") || strings.HasPrefix(id, "../") {
-			dirs = append(dirs, filepath.Join(filepath.Dir(config.Origin), filepath.FromSlash(id)))
+		if !strings.HasPrefix(id, "./") && !strings.HasPrefix(id, "../") {
+			continue
+		}
+		dir := filepath.Join(configDir, filepath.FromSlash(id))
+		if isInsideAny(dir, roots) {
+			dirs = append(dirs, dir)
 		}
 	}
 	return dirs
+}
+
+func isInsideAny(dir string, roots []string) bool {
+	resolved := resolveSymlinks(dir)
+	return slices.ContainsFunc(roots, func(root string) bool {
+		relative, err := filepath.Rel(resolveSymlinks(root), resolved)
+		return err == nil && filepath.IsLocal(relative)
+	})
+}
+
+func resolveSymlinks(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return path
 }
 
 // normalizeArchitecture extracts architecture from platform string.
