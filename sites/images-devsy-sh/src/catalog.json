@@ -98,6 +98,7 @@
       "maintainer": "Anthropic",
       "url": "https://github.com/anthropics/devcontainer-features/tree/main/src/claude-code",
       "features": {
+        "ghcr.io/devcontainers/features/node:1": {},
         "ghcr.io/anthropics/devcontainer-features/claude-code:1": {}
       }
     },
