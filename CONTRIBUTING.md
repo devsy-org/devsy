@@ -102,6 +102,18 @@ mise run cli:test
 mise run cli:build:dev
 ```
 
+### Command speed
+
+To time the everyday commands, pass the binary to measure and, optionally, a
+workspace that is already started:
+
+```sh
+go run ./hack/clibench --binary ./devsy --workspace my-workspace
+```
+
+`TestNoPackageSlowsDownStartup` in `cmd` fails when one package makes every
+command noticeably slower to start.
+
 ### Desktop development
 
 In renderer code, use `$lib/...` for renderer library modules and `$shared/...`
