@@ -22,6 +22,7 @@ var (
 	extraSinks = &writerFanout{}
 	// atomicLevel backs both cores so SetLevel can change it after Init.
 	atomicLevel = zap.NewAtomicLevel()
+	jsonSinks   = &writerFanout{}
 )
 
 func init() {
@@ -90,7 +91,12 @@ func Init(cfg Config) {
 		&redactingWriter{next: extraSinks, redactor: cfg.Redactor},
 		atomicLevel,
 	)
-	core := zapcore.NewTee(stderrCore, sinkCore)
+	jsonCore := zapcore.NewCore(
+		zapcore.NewJSONEncoder(jsonEncoderConfig()),
+		&redactingWriter{next: jsonSinks, redactor: cfg.Redactor},
+		atomicLevel,
+	)
+	core := zapcore.NewTee(stderrCore, sinkCore, jsonCore)
 
 	logger := zap.New(core, zap.AddStacktrace(zapcore.FatalLevel))
 	sugar.Store(logger.Sugar())
@@ -184,6 +190,10 @@ func (w *redactingWriter) Sync() error {
 // pre-serialized destinations are both fine; bare bytes.Buffer is not.
 func AddSink(w io.Writer) (remove func()) {
 	return extraSinks.add(w)
+}
+
+func AddJSONSink(w io.Writer) (remove func()) {
+	return jsonSinks.add(w)
 }
 
 // writerFanout is a zapcore.WriteSyncer that dispatches every Write to a

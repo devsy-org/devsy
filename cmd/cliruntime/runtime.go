@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/clilog"
 	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -110,10 +111,38 @@ func Run(program Program) (code int) {
 		}
 	}
 
+	var logFile *clilog.File
+	if !isInternal {
+		logFile = openLogFile(globalFlags.DevsyHome)
+	}
 	err := program.hint(rootCmd, rootCmd.Execute())
+	recordFailure(logFile, target, err)
 	collector = applyCLIConfig(program, target, globalFlags, collector)
 	collector.RecordCLI(err)
 	return ExitCodeForError(err, machineMode)
+}
+
+func openLogFile(home string) *clilog.File {
+	dataDir, err := config.NewReadOnlyPathManagerForHome(home).DataDir()
+	if err != nil {
+		log.Debugf("log file unavailable: %v", err)
+		return nil
+	}
+	file := clilog.New(clilog.Dir(dataDir))
+	log.AddJSONSink(file)
+	return file
+}
+
+func recordFailure(file *clilog.File, target *cobra.Command, err error) {
+	if file == nil || err == nil {
+		return
+	}
+	classified := clierr.Classify(err)
+	file.RecordFailure(clilog.Failure{
+		Command: target.CommandPath(),
+		Code:    string(classified.Code),
+		Message: err.Error(),
+	}, os.Environ())
 }
 
 func applyCLIConfig(

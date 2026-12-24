@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/devsy-org/devsy/cmd/completion"
 	"github.com/devsy-org/devsy/cmd/flags"
@@ -19,7 +21,8 @@ import (
 
 type EventsCmd struct {
 	*flags.GlobalFlags
-	Limit int
+	Limit   int
+	Timings bool
 }
 
 func NewEventsCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
@@ -37,6 +40,12 @@ func NewEventsCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 			"limit",
 			workspacejournal.DefaultLimit,
 			"Maximum number of recent events",
+		),
+		cliflags.Bool(
+			&cmd.Timings,
+			"timings",
+			false,
+			"Show how long each step of the latest operation took",
 		),
 	)
 	return eventsCmd
@@ -58,11 +67,58 @@ func (cmd *EventsCmd) execute(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	events, err := workspacejournal.Read(dir, client.Workspace(), cmd.Limit)
+	limit := cmd.Limit
+	if cmd.Timings {
+		limit = workspacejournal.MaxLimit
+	}
+	events, err := workspacejournal.Read(dir, client.Workspace(), limit)
 	if err != nil {
 		return err
 	}
+	if cmd.Timings {
+		return cmd.printTimings(events)
+	}
 	return cmd.print(events)
+}
+
+func (cmd *EventsCmd) printTimings(events []workspacejournal.Event) error {
+	mode, err := output.ResolveMode(cmd.ResultFormat)
+	if err != nil {
+		return err
+	}
+	run, found := workspacejournal.LastRun(events)
+	if mode == output.ModeJSON {
+		result := struct {
+			SchemaVersion int                   `json:"schemaVersion"`
+			Run           *workspacejournal.Run `json:"run,omitempty"`
+		}{SchemaVersion: workspacejournal.SchemaVersion}
+		if found {
+			result.Run = &run
+		}
+		return json.NewEncoder(os.Stdout).Encode(result)
+	}
+	var rows [][]string
+	if found {
+		rows = timingRows(run)
+	}
+	table.Print([]string{"Step", "State", "Duration"}, rows)
+	return nil
+}
+
+func timingRows(run workspacejournal.Run) [][]string {
+	rows := make([][]string, 0, len(run.Steps)+1)
+	for _, step := range run.Steps {
+		name := strings.Repeat("  ", step.Depth) + string(step.Phase)
+		if step.Step != "" {
+			name += " (" + step.Step + ")"
+		}
+		rows = append(rows, []string{name, string(step.State), formatElapsed(step.DurationMillis)})
+	}
+	return append(rows, []string{"total", "", formatElapsed(run.DurationMillis)})
+}
+
+func formatElapsed(milliseconds int64) string {
+	return (time.Duration(milliseconds) * time.Millisecond).String()
 }
 
 func (cmd *EventsCmd) print(events []workspacejournal.Event) error {
