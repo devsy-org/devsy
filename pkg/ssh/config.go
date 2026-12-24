@@ -116,6 +116,11 @@ type addHostParams struct {
 }
 
 func addHost(params addHostParams) (string, error) {
+	params, err := checkHostValues(params)
+	if err != nil {
+		return "", err
+	}
+
 	newConfig, err := removeFromConfigOwned(params.path, params.host, params.policy)
 	if err != nil {
 		return "", err
