@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
@@ -42,21 +43,27 @@ type PruneResult struct {
 	Detail    string    `json:"detail,omitempty"`
 }
 
+type PruneOptions struct {
+	DryRun     bool
+	StopOnly   bool
+	Workspaces []string
+}
+
 type PruneCmd struct {
 	*flags.GlobalFlags
+	PruneOptions
 	Expired bool
-	DryRun  bool
 }
 
 func NewPruneCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd := &PruneCmd{GlobalFlags: globalFlags}
 	pruneCmd := &cobra.Command{
-		Use:   "prune --expired",
+		Use:   "prune --expired [workspace...]",
 		Short: "Stop or delete expired workspaces",
 		Long: "Stop workspaces whose expiry time has passed. A workspace created with " +
 			"--on-expiry delete is deleted instead, including any work that was not pushed.",
-		Args: cobra.NoArgs,
-		RunE: func(cobraCmd *cobra.Command, _ []string) error {
+		RunE: func(cobraCmd *cobra.Command, args []string) error {
+			cmd.Workspaces = args
 			return cmd.run(cobraCmd.Context(), os.Stdout)
 		},
 	}
@@ -65,6 +72,8 @@ func NewPruneCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		cliflags.Bool(&cmd.Expired, names.Expired, false, "Act on expired workspaces"),
 		cliflags.Bool(&cmd.DryRun, names.DryRun, false,
 			"Show what would happen without changing anything"),
+		cliflags.Bool(&cmd.StopOnly, names.StopOnly, false,
+			"Stop workspaces set to be deleted instead of deleting them"),
 	)
 	_ = pruneCmd.MarkFlagRequired(names.Expired)
 	return pruneCmd
@@ -78,7 +87,7 @@ func (cmd *PruneCmd) run(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	results, pruneErr := PruneExpired(ctx, cmd.GlobalFlags, cmd.DryRun)
+	results, pruneErr := PruneExpired(ctx, cmd.GlobalFlags, cmd.PruneOptions)
 	if mode == output.ModeJSON {
 		if err := json.NewEncoder(out).Encode(results); err != nil {
 			return err
@@ -102,7 +111,7 @@ func (cmd *PruneCmd) run(ctx context.Context, out io.Writer) error {
 func PruneExpired(
 	ctx context.Context,
 	globalFlags *flags.GlobalFlags,
-	dryRun bool,
+	options PruneOptions,
 ) ([]PruneResult, error) {
 	devsyConfig, err := config.LoadConfig(globalFlags.Context, globalFlags.Provider)
 	if err != nil {
@@ -113,11 +122,12 @@ func PruneExpired(
 		return nil, err
 	}
 
-	run := &pruner{globalFlags: globalFlags, devsyConfig: devsyConfig, dryRun: dryRun}
+	run := &pruner{globalFlags: globalFlags, devsyConfig: devsyConfig, options: options}
 	results := []PruneResult{}
 	var failures []error
 	for _, entry := range workspaces {
-		if entry.IsPlatform() || !workspace2.Expired(entry, time.Now()) {
+		if entry.IsPlatform() || !workspace2.Expired(entry, time.Now()) ||
+			!options.selects(entry.ID) {
 			continue
 		}
 		result := PruneResult{
@@ -138,14 +148,18 @@ func PruneExpired(
 type pruner struct {
 	globalFlags *flags.GlobalFlags
 	devsyConfig *config.Config
-	dryRun      bool
+	options     PruneOptions
+}
+
+func (o PruneOptions) selects(workspaceID string) bool {
+	return len(o.Workspaces) == 0 || slices.Contains(o.Workspaces, workspaceID)
 }
 
 func (p *pruner) skipReason(action string, status client2.Status) string {
 	if action == workspace2.OnExpiryStop && status != client2.StatusRunning {
 		return "not running"
 	}
-	if p.dryRun {
+	if p.options.DryRun {
 		return "dry run, would " + action
 	}
 	return ""
@@ -189,10 +203,14 @@ func (p *pruner) prune(ctx context.Context, entry *provider.Workspace) (string, 
 		return pruneSkipped, "busy", nil
 	}
 	action := workspace2.ExpiryAction(entry)
-	if reason := p.skipReason(action, status); reason != "" {
+	effective := action
+	if p.options.StopOnly {
+		effective = workspace2.OnExpiryStop
+	}
+	if reason := p.skipReason(effective, status); reason != "" {
 		return pruneSkipped, reason, nil
 	}
-	if action == workspace2.OnExpiryDelete {
+	if effective == workspace2.OnExpiryDelete {
 		return p.delete(ctx, entry)
 	}
 	quiet := *p.globalFlags

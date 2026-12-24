@@ -583,6 +583,14 @@ func saveExpiry(
 	return nil
 }
 
+func SetExpiry(ctx context.Context, workspace *providerpkg.Workspace, request ExpiryRequest) error {
+	if err := request.Validate(); err != nil {
+		return err
+	}
+	_, err := writeExpiry(ctx, workspace, request)
+	return err
+}
+
 func writeExpiry(
 	ctx context.Context,
 	workspace *providerpkg.Workspace,

@@ -25,3 +25,9 @@ func TestExpiryActionDeletesOnlyWhenAskedTo(t *testing.T) {
 		})
 	}
 }
+
+func TestPruneOptionsSelectWorkspaces(t *testing.T) {
+	assert.True(t, PruneOptions{}.selects("a"))
+	assert.True(t, PruneOptions{Workspaces: []string{"a"}}.selects("a"))
+	assert.False(t, PruneOptions{Workspaces: []string{"a"}}.selects("b"))
+}

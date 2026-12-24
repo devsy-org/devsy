@@ -113,7 +113,12 @@ func sweepExpiredWorkspaces(ctx context.Context, g *flags.GlobalFlags, interval 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		if _, err := workspacecmd.PruneExpired(ctx, g, false); err != nil && ctx.Err() == nil {
+		if _, err := workspacecmd.PruneExpired(
+			ctx,
+			g,
+			workspacecmd.PruneOptions{},
+		); err != nil &&
+			ctx.Err() == nil {
 			log.Warnf("prune expired workspaces: %v", err)
 		}
 		select {

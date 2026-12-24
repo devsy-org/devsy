@@ -49,6 +49,20 @@ devsy workspace up github.com/org/repo --expires-after 8h --on-expiry delete
 A workspace set to `delete` is removed after it expires, including work that was not pushed.
 </Callout>
 
+To change the time limit without starting the workspace, run:
+
+```sh
+devsy workspace expire my-workspace --expires-after 24h --on-expiry delete
+```
+
+Name workspaces to limit a run to them, and add `--stop-only` to stop expired workspaces without deleting any:
+
+```sh
+devsy workspace prune --expired --stop-only my-workspace
+```
+
+Devsy Desktop also enforces expiry while it is open. It warns you 30 minutes before it deletes a workspace and offers to extend it by a day. It stops the workspace and asks before deleting if you could not have seen that warning, for example because the app was closed. It does not delete a workspace with an open session without asking.
+
 `devsy workspace up` on an expired workspace starts it and removes the expiry. Platform workspaces from a proxy provider cannot have an expiry. Imported workspaces are stopped but never deleted.
 
 ## Delete a workspace

@@ -31,6 +31,9 @@ export class WorkspaceJobs {
   generation(id: string): number {
     return this.generations.get(id) ?? 0
   }
+  isRunning(id: string): boolean {
+    return this.jobs.get(id)?.state === "running"
+  }
   owns(id: string, commandId: string): boolean {
     return this.jobs.get(id)?.commandId === commandId
   }

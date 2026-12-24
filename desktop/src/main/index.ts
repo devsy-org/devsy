@@ -322,6 +322,24 @@ app.whenReady().then(async () => {
     getMainWindow: () => mainWindow,
     providerJobs,
     workspaceJobs,
+    announceExpiry: (prompt) => {
+      const visible = Boolean(
+        mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible(),
+      )
+      if (!Notification.isSupported()) return visible
+      const notification = new Notification({
+        title:
+          prompt.kind === "expiring"
+            ? `${prompt.workspaceId} will be deleted soon`
+            : `${prompt.workspaceId} has expired`,
+        body: "Open Devsy to extend it or decide what happens.",
+      })
+      notification.on("click", () =>
+        showDevsy(workspaceRoute(prompt.workspaceId)),
+      )
+      notification.show()
+      return true
+    },
     gateway: createGatewayService({
       cli,
       currentContext: () => state.currentContext(),

@@ -20,6 +20,7 @@ import type {
   Workspace,
 } from "$lib/types/index.js"
 import type { AppNavigationAcknowledgment } from "$shared/app-route.js"
+import type { ExpiryChoice, ExpiryPrompt } from "$shared/expiry.js"
 import type {
   LinuxDesktopIntegrationResult,
   LinuxDesktopIntegrationStatus,
@@ -256,6 +257,17 @@ export async function providerProfiles(
   return (
     (await invoke<MachineProfile[] | null>("provider_profiles", { name })) ?? []
   )
+}
+
+export async function expiryPrompts(): Promise<ExpiryPrompt[]> {
+  return invoke<ExpiryPrompt[]>("expiry_prompts")
+}
+
+export async function expiryResolve(
+  workspaceId: string,
+  choice: ExpiryChoice,
+): Promise<void> {
+  return invoke("expiry_resolve", { workspaceId, choice })
 }
 
 export async function providerAvailable(): Promise<string[]> {
