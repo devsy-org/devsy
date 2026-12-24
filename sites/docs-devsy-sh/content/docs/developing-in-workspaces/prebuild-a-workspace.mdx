@@ -62,7 +62,7 @@ Prebuilds are not looked up for Docker Compose configurations. An `image` withou
 
 ## Prebuild in GitHub Actions
 
-This workflow publishes a prebuild to the GitHub Container Registry on every push to `main`, for x86-64 and Arm machines. Save it as `.github/workflows/devcontainer-prebuild.yml`:
+This workflow publishes a prebuild to the GitHub Container Registry on every push to `main`, for x86-64 and Arm machines. Its install and build commands were checked against a local registry, but the workflow itself has not yet run on GitHub Actions. Save it as `.github/workflows/devcontainer-prebuild.yml`:
 
 ```yaml
 name: Prebuild dev container
@@ -84,7 +84,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
