@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -40,6 +41,7 @@ type ContainerSetupConfig struct {
 	TerminalSecretEnvNames []string
 	SecretsMount           []string
 	ChownProjects          bool
+	ChownVolumes           []string
 	Prebuild               bool
 	TunnelClient           tunnel.TunnelClient
 	Terminal               tunnel.TerminalSession
@@ -453,6 +455,9 @@ func setupWorkspaceOwnership(cfg *ContainerSetupConfig) error {
 	if err := chownWorkspace(cfg.SetupInfo, cfg.ChownProjects); err != nil {
 		return fmt.Errorf("failed to chown workspace: %w", err)
 	}
+	if err := chownVolumes(cfg.SetupInfo, cfg.ChownVolumes); err != nil {
+		return fmt.Errorf("failed to chown volumes: %w", err)
+	}
 
 	if err := linkRootHome(cfg.SetupInfo); err != nil {
 		log.Errorf("Error linking /home/root: %v", err)
@@ -536,18 +541,83 @@ func chownWorkspace(setupInfo *config.Result, recursive bool) error {
 	}
 
 	user := config.GetRemoteUser(setupInfo)
-	if err := chownWorkspaceRoot(user, workspaceFolder); err != nil {
-		return err
+	if recursive || !insideBindMount(setupInfo, filepath.Dir(workspaceFolder)) {
+		if err := chownWorkspaceRoot(user, workspaceFolder); err != nil {
+			return err
+		}
 	}
 
 	if recursive {
-		persist, err := chownWorkspaceTree(user, workspaceFolder)
+		persist, err := chownTree(user, workspaceFolder)
 		if err != nil || !persist {
 			return err
 		}
 	}
 
 	return recordWorkspaceChown(workspaceID)
+}
+
+func chownVolumes(setupInfo *config.Result, volumes []string) error {
+	workspaceID := os.Getenv(pkgconfig.EnvWorkspaceID)
+	if len(volumes) == 0 {
+		return nil
+	}
+	done, err := volumeChownLatched(workspaceID)
+	if err != nil || done {
+		return err
+	}
+
+	complete, err := chownEachVolume(setupInfo, volumes)
+	if err != nil || !complete || workspaceID == "" {
+		return err
+	}
+	return writeMarker("chownVolumes", workspaceID)
+}
+
+func volumeChownLatched(workspaceID string) (bool, error) {
+	if workspaceID == "" {
+		return false, nil
+	}
+	return markerExists("chownVolumes", workspaceID)
+}
+
+func chownEachVolume(setupInfo *config.Result, volumes []string) (bool, error) {
+	user := config.GetRemoteUser(setupInfo)
+	complete := true
+	for _, volume := range volumes {
+		persist, err := chownTree(user, volume, mountsBelow(setupInfo, volume)...)
+		if err != nil {
+			return false, err
+		}
+		complete = complete && persist
+	}
+	return complete, nil
+}
+
+func insideBindMount(setupInfo *config.Result, path string) bool {
+	if setupInfo.ContainerDetails == nil {
+		return false
+	}
+	return slices.ContainsFunc(
+		setupInfo.ContainerDetails.Mounts,
+		func(mount config.ContainerMount) bool {
+			return mount.Type == "bind" &&
+				(path == mount.Destination || strings.HasPrefix(path, mount.Destination+"/"))
+		},
+	)
+}
+
+func mountsBelow(setupInfo *config.Result, folder string) []string {
+	if setupInfo.ContainerDetails == nil {
+		return nil
+	}
+	var below []string
+	for _, mount := range setupInfo.ContainerDetails.Mounts {
+		if strings.HasPrefix(mount.Destination, folder+"/") {
+			below = append(below, mount.Destination)
+		}
+	}
+	return below
 }
 
 func skipWorkspaceChown(workspaceFolder, workspaceID string) (bool, error) {
@@ -601,15 +671,15 @@ func chownWorkspaceRoot(user, workspaceFolder string) error {
 	return nil
 }
 
-// chownWorkspaceTree reports false when every entry kept its owner, so the
+// chownTree reports false when every entry kept its owner, so the
 // marker is not written and a future container for this workspace retries.
-func chownWorkspaceTree(user, workspaceFolder string) (bool, error) {
+func chownTree(user, folder string, skip ...string) (bool, error) {
 	log.Debugf(
-		"chown workspace recursively: user=%s, workspaceFolder=%s",
+		"chown recursively: user=%s, folder=%s",
 		user,
-		workspaceFolder,
+		folder,
 	)
-	err := copy2.ChownR(workspaceFolder, user)
+	err := copy2.ChownR(folder, user, skip...)
 	var failures copy2.ChownFailures
 	switch {
 	case err == nil:
@@ -617,10 +687,10 @@ func chownWorkspaceTree(user, workspaceFolder string) (bool, error) {
 	case errors.As(err, &failures) && failures.AllDenied():
 		// Read-only shared files, such as virtiofs pack files, can refuse chown.
 		// A future container for this workspace may not share the same read-only mount.
-		log.Warnf("chown workspace: %d entries kept their owner: %v", len(failures), err)
+		log.Warnf("chown %s: %d entries kept their owner: %v", folder, len(failures), err)
 		return false, nil
 	default:
-		return false, fmt.Errorf("chown %s recursively: %w", workspaceFolder, err)
+		return false, fmt.Errorf("chown %s recursively: %w", folder, err)
 	}
 }
 

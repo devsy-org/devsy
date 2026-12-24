@@ -830,6 +830,7 @@ func (r *runner) findRunningContainerOrFail(
 
 const (
 	mountTypeBind    = "bind"
+	mountTypeVolume  = "volume"
 	workspacesPrefix = "/workspaces/"
 )
 

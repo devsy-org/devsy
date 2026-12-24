@@ -97,6 +97,7 @@ func (r *runner) setupContainer(
 		info.compressed,
 		info.workspaceConfigCompressed,
 		r.mountedWorkspaceFiles(params),
+		nestedVolumes(params),
 	)
 
 	var result *config.Result
@@ -425,6 +426,7 @@ func (r *runner) compressWorkspaceConfig(
 func (r *runner) buildSetupCommand(
 	compressed, workspaceConfigCompressed string,
 	files workspaceFiles,
+	volumes []string,
 ) string {
 	log.Debugf("setting up container")
 	args := []string{
@@ -444,19 +446,19 @@ func (r *runner) buildSetupCommand(
 	if r.workspaceConfig.CLIOptions.LifecycleTerminal != nil {
 		args = append(args, "--lifecycle-terminal-protocol=1")
 	}
-	r.addSetupFlags(&args, files)
+	r.addSetupFlags(&args, files, volumes)
 	return strings.Join(args, " ")
 }
 
-func (r *runner) addSetupFlags(args *[]string, files workspaceFiles) {
-	r.addChownFlag(args, files)
+func (r *runner) addSetupFlags(args *[]string, files workspaceFiles, volumes []string) {
+	r.addChownFlag(args, files, volumes)
 	r.addDriverFlags(args)
 	r.addDotfilesFlags(args)
 	r.addPrebuildFlag(args)
 	r.addDebugFlag(args)
 }
 
-func (r *runner) addChownFlag(args *[]string, files workspaceFiles) {
+func (r *runner) addChownFlag(args *[]string, files workspaceFiles, volumes []string) {
 	if shouldChownWorkspace(
 		runtime.GOOS,
 		r.isPodmanRuntime(),
@@ -464,6 +466,13 @@ func (r *runner) addChownFlag(args *[]string, files workspaceFiles) {
 		files,
 	) {
 		*args = append(*args, names.Flag(names.ChownWorkspace))
+		return
+	}
+	if runtime.GOOS != goosLinux {
+		return
+	}
+	for _, volume := range volumes {
+		*args = append(*args, names.Flag(names.ChownVolume), shellescape.Quote(volume))
 	}
 }
 
@@ -506,6 +515,30 @@ func (r *runner) usesLocalFolder() bool {
 	workspace := r.workspaceConfig.Workspace
 	return workspace != nil && workspace.Source.LocalFolder != "" &&
 		workspace.Source.LocalFolder == r.workspaceConfig.ContentFolder
+}
+
+func nestedVolumes(params *setupContainerParams) []string {
+	if params.containerDetails == nil || params.substitutionContext == nil {
+		return nil
+	}
+
+	folder := params.substitutionContext.ContainerWorkspaceFolder
+	mounts := params.containerDetails.Mounts
+	var volumes []string
+	for _, mount := range mounts {
+		if mount.Type == mountTypeVolume && pathContains(folder, mount.Destination) &&
+			insideBind(mounts, mount.Destination) {
+			volumes = append(volumes, mount.Destination)
+		}
+	}
+	return volumes
+}
+
+func insideBind(mounts []config.ContainerMount, path string) bool {
+	return slices.ContainsFunc(mounts, func(mount config.ContainerMount) bool {
+		return mount.Type == mountTypeBind && mount.Destination != path &&
+			pathContains(mount.Destination, path)
+	})
 }
 
 func pathContains(parent, child string) bool {
