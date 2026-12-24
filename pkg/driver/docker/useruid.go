@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/user"
 	"runtime"
+	"strconv"
 	"strings"
 
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
@@ -26,11 +27,16 @@ func (d *dockerDriver) UpdateContainerUserUID(
 	if err != nil || target == nil {
 		return err
 	}
-	// target.containerUser is guaranteed non-empty by shouldUpdateUserUID
 
 	container, err := d.requireDevContainer(ctx, workspaceId)
 	if err != nil {
 		return err
+	}
+	if target.containerUser == "" {
+		target.containerUser = namedImageUser(container.Config.User)
+	}
+	if target.containerUser == "" {
+		return nil
 	}
 
 	files, info, err := d.updateUserMappings(ctx, &userMappingParams{
@@ -152,7 +158,6 @@ func shouldSkipUpdate(localUser *user.User, info *user.User) bool {
 
 func (d *dockerDriver) shouldUpdateUserUID(parsedConfig *config.DevContainerConfig) bool {
 	isLinux := runtime.GOOS == osLinux
-	hasUser := parsedConfig.ContainerUser != "" || parsedConfig.RemoteUser != ""
 
 	var shouldUpdate bool
 	switch {
@@ -164,7 +169,7 @@ func (d *dockerDriver) shouldUpdateUserUID(parsedConfig *config.DevContainerConf
 		shouldUpdate = true
 	}
 
-	return isLinux && hasUser && shouldUpdate
+	return isLinux && shouldUpdate
 }
 
 func (d *dockerDriver) getContainerUser(parsedConfig *config.DevContainerConfig) string {
@@ -172,6 +177,14 @@ func (d *dockerDriver) getContainerUser(parsedConfig *config.DevContainerConfig)
 		return parsedConfig.RemoteUser
 	}
 	return parsedConfig.ContainerUser
+}
+
+func namedImageUser(imageUser string) string {
+	name, _, _ := strings.Cut(imageUser, ":")
+	if _, err := strconv.ParseUint(name, 10, 32); err == nil {
+		return ""
+	}
+	return name
 }
 
 // containerPath formats a `docker cp` operand referring to a path inside a

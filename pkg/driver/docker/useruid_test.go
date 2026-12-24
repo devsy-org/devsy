@@ -168,3 +168,16 @@ func (s *DockerDriverTestSuite) TestGatherUpdateRequirements_WithContainerUser()
 	s.NotNil(localUser)
 	s.Equal(testContainerUser, containerUser)
 }
+
+func (s *DockerDriverTestSuite) TestNamedImageUser() {
+	const name = "app"
+	for imageUser, want := range map[string]string{
+		"":          "",
+		name:        name,
+		"app:staff": name,
+		"1000":      "",
+		"1000:1000": "",
+	} {
+		s.Equal(want, namedImageUser(imageUser), imageUser)
+	}
+}
