@@ -15,6 +15,7 @@ import { normalizeWorkspaceStatus } from "./workspace-status.js"
 const WORKSPACE_POLL_INTERVAL_MS = 3000
 const WORKSPACE_STATUS_INTERVAL_MS = 10_000
 const STATUS_BACKOFF_MAX_MS = 300_000
+const PROVIDER_FALLBACK_INTERVAL_MS = 30_000
 interface WatcherDeps {
   cli: CliRunner
   daemon?: DaemonClient
@@ -95,6 +96,8 @@ export class Watcher {
   private providerLoadError: string | undefined
   private polling = false
   private pollQueued = false
+  private providerPollQueued = false
+  private providerPolledAt = 0
   // Serializes pollProviders so a manual refreshProviders() can never
   // overlap a scheduled poll; each queued call is guaranteed a fresh read
   // that starts after it was requested.
@@ -110,7 +113,7 @@ export class Watcher {
 
   start(): Promise<void> {
     this.pollTimer = setInterval(() => {
-      if (this.windowActive()) this.schedulePoll()
+      if (this.windowActive()) this.schedulePoll(this.providersStale())
       else this.retryReconcilingJobs()
     }, WORKSPACE_POLL_INTERVAL_MS)
     this.workspaceStatusTimer = setInterval(
@@ -151,20 +154,29 @@ export class Watcher {
     }
   }
 
-  private schedulePoll(): void {
-    if (this.polling) {
-      this.pollQueued = true
-      return
-    }
-    this.pollOnce()
+  private providersStale(): boolean {
+    return (
+      !this.fsWatcher ||
+      this.providerLoadError !== undefined ||
+      Date.now() - this.providerPolledAt >= PROVIDER_FALLBACK_INTERVAL_MS
+    )
   }
 
-  private async pollOnce(): Promise<void> {
+  private schedulePoll(providers = true): void {
+    if (this.polling) {
+      this.pollQueued = true
+      this.providerPollQueued ||= providers
+      return
+    }
+    this.pollOnce(providers)
+  }
+
+  private async pollOnce(providers = true): Promise<void> {
     this.polling = true
     try {
       await Promise.allSettled([
         this.queueWorkspacePoll(),
-        this.queueProviderPoll(),
+        providers ? this.queueProviderPoll() : undefined,
         this.pollMachines(),
         this.pollContexts(),
       ])
@@ -172,8 +184,10 @@ export class Watcher {
     } finally {
       this.polling = false
       if (this.pollQueued) {
+        const queuedProviders = this.providerPollQueued
         this.pollQueued = false
-        this.schedulePoll()
+        this.providerPollQueued = false
+        this.schedulePoll(queuedProviders)
       }
     }
   }
@@ -395,6 +409,7 @@ export class Watcher {
   }
 
   private async pollProviders(): Promise<void> {
+    this.providerPolledAt = Date.now()
     const readRevision = this.deps.state.providerReadRevision()
     try {
       // Provider settings are written through the CLI; the daemon's provider

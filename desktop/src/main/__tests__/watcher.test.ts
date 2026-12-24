@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { DaemonState } from "../state.js"
 import {
   isIgnoredWatchPath,
@@ -701,5 +702,45 @@ describe("load errors", () => {
 
     await watcher.refreshWorkspaces()
     expect(watcher.workspaceSnapshot().loadError).toBeUndefined()
+  })
+})
+
+describe("scheduled provider polls", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+  })
+
+  it("lists providers far less often than it polls, while files are watched", async () => {
+    const home = mkdtempSync(join(tmpdir(), "devsy-watcher-"))
+    mkdirSync(join(home, ".devsy"))
+    vi.stubEnv("HOME", home)
+    vi.stubEnv("USERPROFILE", home)
+    vi.useFakeTimers()
+    const window = {
+      isDestroyed: () => false,
+      isVisible: () => true,
+      isMinimized: () => false,
+      webContents: { send: vi.fn(), isDestroyed: () => false },
+    }
+    const { watcher, cli } = makeWatcher(
+      async () => ({}),
+      [],
+      undefined,
+      () => window,
+    )
+    const calls = (command: string) =>
+      cli.run.mock.calls.filter(([args]) => args[0] === command).length
+
+    await watcher.start()
+    await vi.advanceTimersByTimeAsync(27_000)
+    expect(calls("workspace")).toBe(10)
+    expect(calls("provider")).toBe(1)
+
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(calls("provider")).toBe(2)
+
+    watcher.stop()
+    rmSync(home, { recursive: true, force: true })
   })
 })
