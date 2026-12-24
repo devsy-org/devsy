@@ -32,7 +32,7 @@ export interface CreateOptions extends UpOptions {
   name: string
   source: string
   provider?: string
-  devcontainerPath?: string
+  devcontainer?: string
   machineProfile?: string
   env?: Record<string, string>
   expiresAfterSeconds?: number
@@ -405,7 +405,7 @@ function createFlags(options: CreateOptions): string[] {
     .map(([key, value]) => `--workspace-env=${key}=${value}`)
   return [
     `--id=${options.name}`,
-    ...flag("--devcontainer", options.devcontainerPath),
+    ...flag("--devcontainer", options.devcontainer),
     ...flag("--machine-profile", options.machineProfile),
     ...env,
     ...flag("--expires-after", duration(options.expiresAfterSeconds)),

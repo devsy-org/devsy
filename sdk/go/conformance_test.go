@@ -29,7 +29,7 @@ type conformanceInput struct {
 	Name                string            `json:"name"`
 	Source              string            `json:"source"`
 	Provider            string            `json:"provider"`
-	DevcontainerPath    string            `json:"devcontainerPath"`
+	Devcontainer        string            `json:"devcontainer"`
 	MachineProfile      string            `json:"machineProfile"`
 	Env                 map[string]string `json:"env"`
 	ExpiresAfterSeconds int               `json:"expiresAfterSeconds"`
@@ -136,15 +136,15 @@ func createOperation(
 	o *conformanceOutcome,
 ) error {
 	workspace, err := c.Create(ctx, CreateOptions{
-		Name:             in.Name,
-		Source:           in.Source,
-		Provider:         in.Provider,
-		DevcontainerPath: in.DevcontainerPath,
-		MachineProfile:   in.MachineProfile,
-		Env:              in.Env,
-		ExpiresAfter:     time.Duration(in.ExpiresAfterSeconds) * time.Second,
-		DeleteOnExpiry:   in.DeleteOnExpiry,
-		TrustSource:      in.TrustSource,
+		Name:           in.Name,
+		Source:         in.Source,
+		Provider:       in.Provider,
+		Devcontainer:   in.Devcontainer,
+		MachineProfile: in.MachineProfile,
+		Env:            in.Env,
+		ExpiresAfter:   time.Duration(in.ExpiresAfterSeconds) * time.Second,
+		DeleteOnExpiry: in.DeleteOnExpiry,
+		TrustSource:    in.TrustSource,
 	})
 	o.result = workspaceFields(workspace)
 	return err

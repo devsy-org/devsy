@@ -233,7 +233,7 @@
       "name": "ws",
       "source": "image:ubuntu",
       "provider": "aws",
-      "devcontainerPath": "id:api",
+      "devcontainer": "id:api",
       "machineProfile": "large",
       "env": {
         "B": "two words",
