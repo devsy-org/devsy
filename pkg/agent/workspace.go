@@ -324,9 +324,13 @@ func failedClone(workspaceDir, label string, cloneErr error) error {
 }
 
 func applyDevsyIgnore(workspaceDir string) error {
-	f, err := os.Open(
-		filepath.Join(workspaceDir, config.IgnoreFileName),
-	) // #nosec G304 -- path is controlled by the application, not user input
+	root, err := os.OpenRoot(workspaceDir)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = root.Close() }()
+
+	f, err := root.Open(config.IgnoreFileName)
 	if err != nil {
 		return nil
 	}
@@ -338,10 +342,24 @@ func applyDevsyIgnore(workspaceDir string) error {
 		return nil
 	}
 	for _, exclude := range excludes {
-		_ = os.RemoveAll(filepath.Join(workspaceDir, exclude))
+		removeIgnoredPath(root, exclude)
 	}
 	log.Debugf("ignoring files from %s: %v", config.IgnoreFileName, excludes)
 	return nil
+}
+
+func removeIgnoredPath(root *os.Root, exclude string) {
+	name := filepath.FromSlash(exclude)
+	if !filepath.IsLocal(name) || filepath.Clean(name) == "." {
+		log.Warnf(
+			"skipping %q in %s: it is not a path inside the repository",
+			exclude, config.IgnoreFileName,
+		)
+		return
+	}
+	if err := root.RemoveAll(name); err != nil {
+		log.Warnf("skipping %q in %s: %v", exclude, config.IgnoreFileName, err)
+	}
 }
 
 func getGitOptions(
