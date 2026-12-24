@@ -27,9 +27,3 @@ func ParseAuthorizedKey(
 ) (out PublicKey, comment string, options []string, rest []byte, err error) {
 	return gossh.ParseAuthorizedKey(in)
 }
-
-// ParsePublicKey parses an SSH public key formatted for use in
-// the SSH wire protocol according to RFC 4253, section 6.6.
-func ParsePublicKey(in []byte) (out PublicKey, err error) {
-	return gossh.ParsePublicKey(in)
-}
