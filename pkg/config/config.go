@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -142,7 +143,16 @@ func (c *Config) IDEOptions(ide string) map[string]OptionValue {
 	return c.Current().IDEOptions(ide)
 }
 
+func HostCredentialsDisabled() bool {
+	return os.Getenv(EnvNoHostCredentials) == BoolTrue
+}
+
 func (c *Config) ContextOption(option string) string {
+	if HostCredentialsDisabled() &&
+		slices.Contains(hostCredentialOptions, option) {
+		return BoolFalse
+	}
+
 	if v, ok := c.contextOptionValue(option); ok {
 		return v
 	}

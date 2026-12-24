@@ -35,6 +35,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/clihelp"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/exitcode"
+	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/flatpak"
 	"github.com/devsy-org/devsy/pkg/pool/probe"
 	"github.com/devsy-org/devsy/pkg/version"
@@ -184,6 +185,14 @@ func rootPreRun(
 	if globalFlags.DevsyHome != "" {
 		_ = os.Setenv(config.EnvHome, globalFlags.DevsyHome)
 	}
+	if globalFlags.NoHostCredentials {
+		_ = os.Setenv(config.EnvNoHostCredentials, config.BoolTrue)
+	}
+	if config.HostCredentialsDisabled() {
+		if err := dropCredentialFlags(cobraCmd); err != nil {
+			return err
+		}
+	}
 	pm := rootPathManager(cobraCmd, globalFlags.DevsyHome)
 	if err := checkPendingContextDeletion(cobraCmd, pm); err != nil {
 		return err
@@ -191,6 +200,20 @@ func rootPreRun(
 	cobraCmd.SilenceUsage = true
 	cliruntime.PreRun(cobraCmd, globalFlags, pm)
 	repairSSHConfigs()
+	return nil
+}
+
+func dropCredentialFlags(cobraCmd *cobra.Command) error {
+	for name, value := range map[string]string{
+		names.SSHGPGForwarding: config.BoolFalse,
+		names.GitSSHSigningKey: "",
+	} {
+		if flag := cobraCmd.Flags().Lookup(name); flag != nil {
+			if err := flag.Value.Set(value); err != nil {
+				return fmt.Errorf("clear --%s: %w", name, err)
+			}
+		}
+	}
 	return nil
 }
 

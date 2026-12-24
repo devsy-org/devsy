@@ -36,6 +36,16 @@ const (
 	ContextOptionWSLgUser                 = "WSLG_USER"
 )
 
+var hostCredentialOptions = []string{
+	ContextOptionSSHAddPrivateKeys,
+	ContextOptionGPGAgentForwarding,
+	ContextOptionGitSSHSignatureForwarding,
+	ContextOptionSSHInjectDockerCredentials,
+	ContextOptionSSHInjectGitCredentials,
+	ContextOptionGitHubCLIForwarding,
+	ContextOptionSSHAgentForwarding,
+}
+
 var ContextOptions = []ContextOption{
 	{
 		Name:        ContextOptionGitHubCLIForwarding,
