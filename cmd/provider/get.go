@@ -14,6 +14,7 @@ import (
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/output"
+	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/table"
 	"github.com/devsy-org/devsy/pkg/types"
 	"github.com/devsy-org/devsy/pkg/workspace"
@@ -117,15 +118,17 @@ func printOptionsPlain(
 		}
 
 		value := entryOptions[optionName].Value
-		if value != "" && entry.Password {
-			value = "********"
+		defaultValue := entry.Default
+		if entry.Password {
+			value = maskSet(value)
+			defaultValue = maskSet(defaultValue)
 		}
 
 		tableEntries = append(tableEntries, []string{
 			optionName,
 			strconv.FormatBool(entry.Required),
 			entry.Description,
-			entry.Default,
+			defaultValue,
 			value,
 		})
 	}
@@ -153,11 +156,16 @@ func printOptionsJSON(
 			continue
 		}
 
-		options[optionName] = optionWithValue{
+		option := optionWithValue{
 			Option:   *entry,
 			Children: entryOptions[optionName].Children,
 			Value:    entryOptions[optionName].Value,
 		}
+		if entry.Password {
+			option.Default = maskSet(option.Default)
+			option.Value = maskSet(option.Value)
+		}
+		options[optionName] = option
 	}
 
 	out, err := json.MarshalIndent(options, "", "  ")
@@ -178,4 +186,11 @@ func MergeDynamicOptions(
 	maps.Copy(retOptions, dynamicOptions)
 
 	return retOptions
+}
+
+func maskSet(value string) string {
+	if value == "" {
+		return ""
+	}
+	return provider2.MaskedOptionValue
 }
