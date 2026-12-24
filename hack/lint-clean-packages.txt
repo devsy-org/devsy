@@ -88,7 +88,7 @@
 ./pkg/flags/names
 ./pkg/flatpak
 ./pkg/http
-./pkg/id
+./internal/id
 ./pkg/ide
 ./pkg/ide/codeserver
 ./pkg/ide/fleet

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/task"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/task"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/stretchr/testify/require"
 )

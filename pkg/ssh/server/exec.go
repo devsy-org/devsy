@@ -7,9 +7,9 @@ import (
 	"os/exec"
 	"sync"
 
+	"github.com/devsy-org/devsy/internal/pty"
 	"github.com/devsy-org/devsy/internal/ssh"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/pty"
 )
 
 // execNonPTY executes a command without a PTY, wiring stdout/stderr directly

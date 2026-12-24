@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/platformclient/credstore"
+	"github.com/devsy-org/devsy/internal/platformclient/credstore"
 )
 
 const oldSession = "sess_old-token-77aa"

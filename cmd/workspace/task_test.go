@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/task"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/status"
-	"github.com/devsy-org/devsy/pkg/task"
 	"github.com/stretchr/testify/require"
 )
 

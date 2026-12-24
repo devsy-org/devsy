@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/inject"
+	"github.com/devsy-org/devsy/internal/inject"
 	"github.com/stretchr/testify/require"
 )
 

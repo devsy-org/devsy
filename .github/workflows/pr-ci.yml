@@ -433,7 +433,7 @@ jobs:
           DEVSY_TEST_REAL_GH: "1"
           DEVSY_TEST_NATIVE_KEYRING: "0"
         run: >-
-          go test -race -count=1 -v -timeout 5m ./pkg/ghcredentials
+          go test -race -count=1 -v -timeout 5m ./internal/ghcredentials
           -run '^(TestNative.*|TestHostLookupEnvironmentAndGuestEnvironmentAreIndependent|TestRegisteredGuestDeclinesAmbiguousKeyringResult)$'
       - name: test strict fixture report validation
         run: go test -race -count=1 -v ./e2e/framework/ghfixture
@@ -528,7 +528,7 @@ jobs:
           DEVSY_TEST_REAL_GH: "1"
           DEVSY_TEST_NATIVE_KEYRING: "1"
         run: >-
-          go test -race -count=1 -v -timeout 5m ./pkg/ghcredentials
+          go test -race -count=1 -v -timeout 5m ./internal/ghcredentials
           -run '^(TestNative.*|TestHostLookupEnvironmentAndGuestEnvironmentAreIndependent|TestRegisteredGuestDeclinesAmbiguousKeyringResult)$'
 
       - name: test strict fixture report validation

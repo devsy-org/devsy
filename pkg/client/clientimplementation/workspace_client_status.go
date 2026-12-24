@@ -7,10 +7,10 @@ import (
 	"io"
 	"os"
 
+	"github.com/devsy-org/devsy/internal/task"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/task"
 )
 
 func (s *workspaceClient) Status(
