@@ -193,6 +193,17 @@ let focusView = $derived(
     : undefined,
 )
 
+let output = $state<HTMLDivElement>()
+let revealed: string | undefined
+
+$effect(() => {
+  if (!pinnedInvocationId || selectedRunId !== pinnedRunId) return
+  if (focus.mode !== "invocation" || focus.id !== pinnedInvocationId) return
+  if (!output || transcript.length === 0 || revealed === focus.id) return
+  revealed = focus.id
+  setTimeout(() => output?.scrollIntoView?.({ block: "nearest" }), 150)
+})
+
 function presenceMessage(view: InvocationView): string | undefined {
   const presence = outputPresence(view)
   if (presence === "empty")
@@ -346,6 +357,7 @@ async function exportRun() {
       </p>
     {/if}
 
+    <div bind:this={output}>
     {#if focusView && presenceMessage(focusView) && transcript.length === 0}
       <p class="rounded-md border p-4 text-sm text-muted-foreground">{presenceMessage(focusView)}</p>
     {:else if transcript.length === 0}
@@ -355,6 +367,7 @@ async function exportRun() {
     {:else}
       <LogTable lines={[]} {transcript} follow maxHeightClass="max-h-96" />
     {/if}
+    </div>
 
     {#if reader.viewTruncated}
       <p class="text-xs text-muted-foreground">
