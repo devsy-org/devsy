@@ -302,9 +302,9 @@ func (c *gwClient) forward(
 	user string,
 	remotePort int,
 	extra ...string,
-) (*gwProc, string) {
+) (proc *gwProc, local string) {
 	ginkgo.GinkgoHelper()
-	local := gwFreePort()
+	local = gwFreePort()
 	opts := append([]string{
 		"-N", "-o", "ExitOnForwardFailure=yes",
 		"-L", fmt.Sprintf("%s:127.0.0.1:%d", local, remotePort),
@@ -331,9 +331,9 @@ func (c *gwClient) forward(
 func (c *gwClient) forwardSpec(
 	ctx context.Context,
 	user, remote string,
-) (*gwProc, string) {
+) (proc *gwProc, local string) {
 	ginkgo.GinkgoHelper()
-	local := gwFreePort()
+	local = gwFreePort()
 	p := c.spawn(ctx, user, []string{"-N", "-L", local + ":" + remote})
 	gomega.Eventually(func() error {
 		if p.exited() {

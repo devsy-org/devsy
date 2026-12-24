@@ -64,13 +64,13 @@ func reconcileText(redactor *redact.Redactor, left, right string) string {
 	return redactor.Mask()
 }
 
-func sharedEdges(left, right string) (int, int) {
+func sharedEdges(left, right string) (prefix, suffix int) {
 	limit := min(len(left), len(right))
-	prefix := 0
+	prefix = 0
 	for prefix < limit && left[prefix] == right[prefix] {
 		prefix++
 	}
-	suffix := 0
+	suffix = 0
 	for suffix < limit-prefix && left[len(left)-1-suffix] == right[len(right)-1-suffix] {
 		suffix++
 	}

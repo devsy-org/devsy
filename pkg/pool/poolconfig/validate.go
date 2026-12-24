@@ -69,9 +69,9 @@ func (e *fieldErrors) addAt(at fieldPath, format string, args ...any) {
 }
 
 // join adds the source line of each path that has one.
-func (e fieldErrors) join(lines map[string]int) error {
-	errs := make([]error, 0, len(e))
-	for _, f := range e {
+func (e *fieldErrors) join(lines map[string]int) error {
+	errs := make([]error, 0, len(*e))
+	for _, f := range *e {
 		if line, ok := lines[f.at.key]; ok {
 			errs = append(errs, fmt.Errorf("%s (line %d): %s", f.at.shown, line, f.msg))
 		} else {

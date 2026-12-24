@@ -87,7 +87,7 @@ func requireSingleRequest(t *testing.T, release *fakeRelease, want string) {
 	}
 }
 
-func runInstall(t *testing.T, extraEnv ...string) (string, string, error) {
+func runInstall(t *testing.T, extraEnv ...string) (out, errOut string, err error) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("install.sh is a POSIX sh script")
@@ -113,7 +113,7 @@ func runInstall(t *testing.T, extraEnv ...string) (string, string, error) {
 	cmd.Env = env
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
+	err = cmd.Run()
 	return stdout.String(), stderr.String(), err
 }
 

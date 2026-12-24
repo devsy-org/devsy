@@ -44,8 +44,8 @@ func (s *TextSuite) TestAcceptsOrdinaryText() {
 func (s *TextSuite) TestWorkspaceLimitIsInBytes() {
 	s.NoError(checkText(textEvent(strings.Repeat("w", 256), "a")))
 	s.NoError(checkText(textEvent(strings.Repeat("\u00e9", 128), "a")))
-	s.Error(checkText(textEvent(strings.Repeat("w", 257), "a")))
-	s.Error(checkText(textEvent(strings.Repeat("\u00e9", 129), "a")))
+	s.Require().Error(checkText(textEvent(strings.Repeat("w", 257), "a")))
+	s.Require().Error(checkText(textEvent(strings.Repeat("\u00e9", 129), "a")))
 	s.Error(checkText(textEvent(strings.Repeat("w", 255)+"\u00e9", "a")))
 }
 
@@ -53,8 +53,8 @@ func (s *TextSuite) TestActorIDLimitIsInCharacters() {
 	s.NoError(checkText(textEvent("", strings.Repeat("a", 128))))
 	s.NoError(checkText(textEvent("", strings.Repeat("\u00e9", 128))))
 	s.NoError(checkText(textEvent("", strings.Repeat("\U0001f600", 128))))
-	s.Error(checkText(textEvent("", strings.Repeat("a", 129))))
-	s.Error(checkText(textEvent("", strings.Repeat("\u00e9", 129))))
+	s.Require().Error(checkText(textEvent("", strings.Repeat("a", 129))))
+	s.Require().Error(checkText(textEvent("", strings.Repeat("\u00e9", 129))))
 	s.Error(checkText(textEvent("", strings.Repeat("\U0001f600", 129))))
 }
 

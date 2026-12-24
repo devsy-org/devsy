@@ -306,17 +306,29 @@ func (c *client) send(s *ProxySuite, data string) {
 	s.Require().NoError(err)
 }
 
-func (c *client) response(s *ProxySuite, method string) (*http.Response, string) {
+type proxyReply struct {
+	StatusCode int
+	Header     http.Header
+	Close      bool
+}
+
+func (c *client) response(s *ProxySuite, method string) (head proxyReply, body string) {
 	resp, err := http.ReadResponse(c.in, &http.Request{Method: method})
 	s.Require().NoError(err)
-	body, err := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(resp.Body)
 	s.Require().NoError(err)
 	s.Require().NoError(resp.Body.Close())
-	return resp, string(body)
+	return proxyReply{
+		StatusCode: resp.StatusCode,
+		Header:     resp.Header,
+		Close:      resp.Close,
+	}, string(
+		raw,
+	)
 }
 
 // request sends one raw request on a new connection and reads the answer.
-func doRequest(s *ProxySuite, env *proxyEnv, raw string) (*http.Response, string) {
+func doRequest(s *ProxySuite, env *proxyEnv, raw string) (head proxyReply, body string) {
 	c := dialProxy(s, env)
 	c.send(s, raw)
 	return c.response(s, http.MethodConnect)
@@ -350,7 +362,7 @@ func (c *client) closed(s *ProxySuite) {
 		if err == nil {
 			continue
 		}
-		s.False(errors.Is(err, os.ErrDeadlineExceeded), "the proxy left the connection open")
+		s.NotErrorIs(err, os.ErrDeadlineExceeded, "the proxy left the connection open")
 		return
 	}
 }
@@ -739,11 +751,11 @@ func (s *ProxySuite) TestNewProxyChecksItsConfig() {
 		"negative lifetime":  with(func(c *Config) { c.MaxLifetime = -time.Second }),
 	} {
 		_, err := NewProxy(cfg)
-		s.Error(err, name)
+		s.Require().Error(err, name)
 	}
 	for _, id := range []string{"p-a-b", "p" + strings.Repeat("a", 44)} {
 		_, err := NewProxy(with(func(c *Config) { c.SessionID = id }))
-		s.NoError(err, id)
+		s.Require().NoError(err, id)
 	}
 	_, err = NewProxy(with(func(c *Config) { c.MaxConns = maxConnsLimit }))
 	s.NoError(err)
@@ -775,14 +787,14 @@ func (s *ProxySuite) TestListenAndServeOrder() {
 	}
 	p, err := NewProxy(cfg)
 	s.Require().NoError(err)
-	s.Error(p.Serve(context.Background()), "serving before listening")
+	s.Require().Error(p.Serve(context.Background()), "serving before listening")
 	_, err = p.Listen()
 	s.Require().NoError(err)
 	_, err = p.Listen()
-	s.Error(err, "listening twice")
+	s.Require().Error(err, "listening twice")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	s.NoError(p.Serve(ctx))
+	s.Require().NoError(p.Serve(ctx))
 	s.Error(p.Serve(context.Background()), "serving twice")
 }
 
@@ -907,7 +919,7 @@ func (s *ProxySuite) TestAnUnhealthyProxyRefusesEveryNewRequestWithAFixed503() {
 
 // countingUpstream accepts connections and counts every byte they send. The
 // returned func waits for the first connection to end and returns the count.
-func countingUpstream(s *ProxySuite) (string, func() int) {
+func countingUpstream(s *ProxySuite) (addr string, count func() int) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	s.Require().NoError(err)
 	s.T().Cleanup(func() { _ = ln.Close() })
@@ -942,7 +954,8 @@ func (s *ProxySuite) TestATunnelWhoseAllowCannotBeRecordedCarriesNoBytes() {
 			ServerName: tunnelHost, RootCAs: x509.NewCertPool(), MinVersion: tls.VersionTLS12,
 		},
 	)
-	s.Error(conn.Handshake(), "no upstream byte reaches a client whose allow went unrecorded")
+	s.Require().
+		Error(conn.Handshake(), "no upstream byte reaches a client whose allow went unrecorded")
 	c.closed(s)
 	s.Equal(0, upstreamBytes(), "not even the ClientHello reaches the upstream")
 	_, allowed := env.rec.snapshot()

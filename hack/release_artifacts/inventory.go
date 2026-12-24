@@ -21,7 +21,7 @@ func inventoryCmd() *cobra.Command {
 		Use:   "inventory",
 		Short: "log size/sha256/arch for each file under --dir; optionally flatten",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			return runInventory(dir, flatten)
+			return inventory{dir: dir, flatten: flatten}.run()
 		},
 	}
 	cmd.Flags().StringVar(&dir, "dir", "", "directory to inventory")
@@ -31,7 +31,13 @@ func inventoryCmd() *cobra.Command {
 	return cmd
 }
 
-func runInventory(dir string, flatten bool) error {
+type inventory struct {
+	dir     string
+	flatten bool
+}
+
+func (i inventory) run() error {
+	dir := i.dir
 	files, err := walkFiles(dir)
 	if err != nil {
 		return fmt.Errorf("walk %s: %w", dir, err)
@@ -39,7 +45,7 @@ func runInventory(dir string, flatten bool) error {
 	if err := printGroup("CLI artifact inventory", dir, files); err != nil {
 		return err
 	}
-	if !flatten {
+	if !i.flatten {
 		return nil
 	}
 	if err := flattenInto(dir, files); err != nil {

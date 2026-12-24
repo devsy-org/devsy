@@ -256,8 +256,8 @@ func (s *ProtocolSuite) TestReadyForAnotherVersionIsAMismatch() {
 	} {
 		ev, err := Decode([]byte(raw))
 		s.Equal(Event{}, ev, raw)
-		s.ErrorIs(err, errVersion, raw)
-		s.ErrorIs(err, errInvalid, raw)
+		s.Require().ErrorIs(err, errVersion, raw)
+		s.Require().ErrorIs(err, errInvalid, raw)
 		s.Equal("invalid egress event", err.Error(), raw)
 	}
 }
@@ -308,7 +308,7 @@ func (s *ProtocolSuite) TestNonCanonicalMismatchReturnsOnlyInvalid() {
 		ev, err := Decode([]byte(raw))
 		s.Equal(Event{}, ev, raw)
 		s.Same(errInvalid, err, raw)
-		s.ErrorIs(err, errInvalid, raw)
+		s.Require().ErrorIs(err, errInvalid, raw)
 		s.NotErrorIs(err, errVersion, raw)
 	}
 }
@@ -343,8 +343,8 @@ func (s *ProtocolSuite) TestReadyHealthIsStrict() {
 		denyHdr + `,"healthy":false}`,
 	} {
 		ev, err := Decode([]byte(raw))
-		s.ErrorIs(err, errInvalid, raw)
-		s.NotErrorIs(err, errVersion, raw)
+		s.Require().ErrorIs(err, errInvalid, raw)
+		s.Require().NotErrorIs(err, errVersion, raw)
 		s.Equal(Event{}, ev, raw)
 	}
 }
@@ -361,9 +361,9 @@ func (s *ProtocolSuite) TestTheWorstCaseLineFits() {
 	s.Require().NoError(err)
 	s.LessOrEqual(len(raw), MaxLine)
 	_, err = Decode(raw)
-	s.NoError(err)
+	s.Require().NoError(err)
 	_, err = Decode(raw[:len(raw)-1])
-	s.NoError(err)
+	s.Require().NoError(err)
 
 	padded := strings.TrimSuffix(string(raw), "\n")
 	padded += strings.Repeat(" ", MaxLine-1-len(padded))
@@ -411,7 +411,7 @@ func (s *ProtocolSuite) TestEncodeRefusesWhatCannotBeRecorded() {
 		"negative port":  {Target: egress.Target{Host: hostA, Port: -1}, Reason: egress.NotAllowed},
 	} {
 		_, err := EncodeDenial(d)
-		s.Error(err, name)
+		s.Require().Error(err, name)
 	}
 	for _, port := range []int{0, -1, 65536} {
 		_, err := EncodeAllow(egress.Allow{Host: hostA, Port: port}, 1)

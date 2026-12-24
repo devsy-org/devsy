@@ -54,7 +54,7 @@ func (s *EngineSuite) TestShutdownReclaimsLaterQueuedRowAfterLiveWorkspace() {
 	result := s.runTimedShutdown(ids, seconds, func(id string) {
 		calls = append(calls, id)
 		row, err := s.store.Load(ids[1])
-		s.NoError(err)
+		s.Require().NoError(err)
 		s.Equal(session.StateReclaiming, row.State)
 	})
 	s.Equal(ids, calls)

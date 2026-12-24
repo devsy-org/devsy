@@ -27,7 +27,7 @@ func TestClassifyGitHubError_RateLimit(t *testing.T) {
 
 func TestClassifyGitHubError_Passthrough(t *testing.T) {
 	orig := fmt.Errorf("some other failure")
-	if got := classifyGitHubError(orig); got != orig {
+	if got := classifyGitHubError(orig); !stderrs.Is(got, orig) {
 		t.Fatalf("non-rate-limit error should pass through unchanged; got %v", got)
 	}
 	if classifyGitHubError(nil) != nil {

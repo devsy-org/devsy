@@ -115,14 +115,14 @@ func detectSpecificVersion(
 	ctx context.Context,
 	updater *selfupdate.Updater,
 	repo selfupdate.RepositorySlug,
-	version string,
+	target string,
 ) (*selfupdate.Release, error) {
-	release, found, err := updater.DetectVersion(ctx, repo, version)
+	release, found, err := updater.DetectVersion(ctx, repo, target)
 	if err != nil {
-		return nil, fmt.Errorf("detect version %s: %w", version, err)
+		return nil, fmt.Errorf("detect version %s: %w", target, err)
 	}
 	if !found {
-		return nil, fmt.Errorf("version %s not found", version)
+		return nil, fmt.Errorf("version %s not found", target)
 	}
 	return release, nil
 }

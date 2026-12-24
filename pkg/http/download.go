@@ -148,7 +148,7 @@ func downloadOnce(ctx context.Context, cfg *downloadConfig, url, destPath string
 }
 
 func (a *downloadAttempt) do(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.url, http.NoBody)
 	if err != nil {
 		return &permanentError{fmt.Errorf("download %s: %w", a.url, err)}
 	}

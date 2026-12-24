@@ -99,7 +99,7 @@ func (s *SenderSuite) TestInvalidAcksFailClosed() {
 			// The final byte can meet the close on an oversized frame.
 			_, _ = peer.conn.Write([]byte(raw))
 			_, err := peer.conn.Read(make([]byte, 1))
-			s.ErrorIs(err, io.EOF, "the peer must close before the ack timeout")
+			s.Require().ErrorIs(err, io.EOF, "the peer must close before the ack timeout")
 			s.False(s.allowResult(result))
 			s.Less(time.Since(started), ackWait)
 			s.False(sender.Healthy())

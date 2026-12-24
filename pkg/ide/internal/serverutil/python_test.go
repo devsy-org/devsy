@@ -36,7 +36,7 @@ func (s *PythonToolSuite) TestInstallSkippedWhenExecutableExists() {
 		Package:    "unused",
 		Executable: "sh",
 	})
-	s.NoError(err)
+	s.Require().NoError(err)
 	s.NoFileExists(filepath.Join(dir, fakeUvArgsFile))
 }
 

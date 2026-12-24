@@ -151,7 +151,10 @@ func labelContext(prefix string, bareEnd int) (string, labelClass) {
 	}
 	boundary := strings.LastIndexAny(window, "{}[],\r\n")
 	if boundary >= 0 {
-		return punctuationLabel(window, boundary, start+boundary <= bareEnd)
+		if start+boundary > bareEnd {
+			return "", unclassifiedLabel
+		}
+		return window[boundary+1:], labelFree
 	}
 	if window == "" || crossesLine(prefix) {
 		return "", unclassifiedLabel
@@ -166,13 +169,6 @@ func labelContext(prefix string, bareEnd int) (string, labelClass) {
 
 func localLabel(window string) string {
 	return window[strings.LastIndexAny(window, "{}[],\r\n")+1:]
-}
-
-func punctuationLabel(window string, boundary int, trusted bool) (string, labelClass) {
-	if !trusted {
-		return "", unclassifiedLabel
-	}
-	return window[boundary+1:], labelFree
 }
 
 func sharedLabel(label string, delimiter byte) bool {

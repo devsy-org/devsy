@@ -316,7 +316,7 @@ var _ = ginkgo.Describe("devsy ci test suite", ginkgo.Label("ci"), ginkgo.Ordere
 
 			framework.ExpectNoError(cmd.Process.Signal(os.Interrupt))
 			var timedOut bool
-			err, timedOut = waitCommandBounded(cmd)
+			timedOut, err = waitCommandBounded(cmd)
 			gomega.Expect(timedOut).To(gomega.BeFalse(), "CI command did not stop after interrupt")
 			gomega.Expect(err).To(gomega.HaveOccurred())
 			gomega.Expect(stderr.String()).NotTo(gomega.ContainSubstring("[RUN]"))
@@ -463,7 +463,7 @@ func setupCIFrom(initialDir, testdataPath string) (string, *framework.Framework)
 	return tempDir, f
 }
 
-func waitCommandBounded(cmd *exec.Cmd) (error, bool) {
+func waitCommandBounded(cmd *exec.Cmd) (timedOut bool, err error) {
 	done := make(chan error, 1)
 	go func() {
 		done <- cmd.Wait()
@@ -473,7 +473,7 @@ func waitCommandBounded(cmd *exec.Cmd) (error, bool) {
 	defer grace.Stop()
 	select {
 	case err := <-done:
-		return err, false
+		return false, err
 	case <-grace.C:
 		if cmd.Cancel != nil {
 			_ = cmd.Cancel()
@@ -486,8 +486,8 @@ func waitCommandBounded(cmd *exec.Cmd) (error, bool) {
 	defer forced.Stop()
 	select {
 	case err := <-done:
-		return err, true
+		return true, err
 	case <-forced.C:
-		return errors.New("CI command did not exit after forced termination"), true
+		return true, errors.New("CI command did not exit after forced termination")
 	}
 }

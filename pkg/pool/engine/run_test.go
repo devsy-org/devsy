@@ -214,7 +214,7 @@ func (s *EngineSuite) TestRunRecoversAdmitPanicWithoutStartingSession() {
 	s.Require().NoError(err)
 	s.Empty(sessions)
 	_, err = s.store.LookupKey(runKey)
-	s.ErrorIs(err, session.ErrNotFound)
+	s.Require().ErrorIs(err, session.ErrNotFound)
 
 	s.Require().True(f.eng.mu.TryLock())
 	f.eng.store = s.store
@@ -357,7 +357,7 @@ func (s *EngineSuite) TestRunReclaimPanicPreservesOutcome() {
 	})
 	adm, err := f.eng.RunWithResult(s.T().Context(), runKey, completedRunJob)
 	s.Require().ErrorIs(err, ErrReclaimIncomplete)
-	s.ErrorIs(err, ErrRunPanic)
+	s.Require().ErrorIs(err, ErrRunPanic)
 	s.NotContains(err.Error(), runPanicCanary)
 	s.Equal(session.StateReclaiming, adm.Session.State)
 	s.Equal(1, adm.Session.Attempts)
@@ -393,7 +393,7 @@ func (s *EngineSuite) TestRunRecoversPanicWhileSettlingReclaim() {
 	adm, err := f.eng.RunWithResult(s.T().Context(), runKey, completedRunJob)
 
 	s.Require().ErrorIs(err, ErrRunPanic)
-	s.ErrorIs(err, ErrReclaimIncomplete)
+	s.Require().ErrorIs(err, ErrReclaimIncomplete)
 	s.NotContains(err.Error(), runPanicCanary)
 	s.Equal(session.StateReclaiming, adm.Session.State)
 	cur := s.load(adm.Session.ID)
@@ -815,7 +815,7 @@ func (s *EngineSuite) TestRunCanceledWhileWaitingForEngineLockDoesNotAdmit() {
 		s.Require().FailNow("canceled run did not return")
 	}
 	_, err := s.store.LookupKey(runKey)
-	s.ErrorIs(err, session.ErrNotFound)
+	s.Require().ErrorIs(err, session.ErrNotFound)
 	s.Empty(f.channels.log)
 }
 

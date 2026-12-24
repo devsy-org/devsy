@@ -2,6 +2,6 @@
 
 package file
 
-func chown(userName string, target string) error {
+func chown(_, _ string) error {
 	return nil
 }

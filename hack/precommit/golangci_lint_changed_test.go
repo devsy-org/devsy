@@ -78,13 +78,13 @@ func (f *fixture) git(args ...string) {
 }
 
 // runHook runs the hook from the symlinked path and returns its exit code and output.
-func (f *fixture) runHook(files ...string) (int, string) {
+func (f *fixture) runHook(files ...string) (code int, output string) {
 	f.t.Helper()
 	return f.runHookIn(f.link, files...)
 }
 
 // runHookIn runs the hook with dir as the working directory and as PWD.
-func (f *fixture) runHookIn(dir string, files ...string) (int, string) {
+func (f *fixture) runHookIn(dir string, files ...string) (code int, output string) {
 	f.t.Helper()
 	script, err := filepath.Abs(hookScript)
 	require.NoError(f.t, err)
@@ -103,8 +103,8 @@ func (f *fixture) runHookIn(dir string, files ...string) (int, string) {
 	if err == nil {
 		return 0, out.String()
 	}
-	exit, ok := err.(*exec.ExitError)
-	require.True(f.t, ok, err)
+	var exit *exec.ExitError
+	require.ErrorAs(f.t, err, &exit)
 	return exit.ExitCode(), out.String()
 }
 

@@ -36,7 +36,7 @@ type Verdict struct {
 type Execer interface {
 	Exec(
 		ctx context.Context,
-		pool, session string,
+		pool, sessionID string,
 		req provider.ExecRequest,
 	) (provider.ExecResult, error)
 }
@@ -137,11 +137,7 @@ func RunWith(ctx context.Context, run Runner, opts RunOptions) (Verdict, error) 
 	if err != nil {
 		return failed, classifyExecError(err)
 	}
-	report, err := Parse(result)
-	if err != nil {
-		return failed, nil
-	}
-	return Judge(report, opts.Host), nil
+	return judgeResult(result, opts.Host, failed), nil
 }
 
 func classifyExecError(err error) error {
@@ -153,4 +149,12 @@ func classifyExecError(err error) error {
 		return errors.Join(ErrRefused, err)
 	}
 	return nil
+}
+
+func judgeResult(result provider.ExecResult, host Host, failed Verdict) Verdict {
+	report, err := Parse(result)
+	if err != nil {
+		return failed
+	}
+	return Judge(report, host)
 }

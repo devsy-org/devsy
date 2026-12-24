@@ -16,8 +16,8 @@ import (
 )
 
 func (p *publicGHFixture) testLiveServiceReuse(
-	t ginkgo.GinkgoTInterface,
 	ctx context.Context,
+	t ginkgo.GinkgoTInterface,
 	workspace string,
 ) context.CancelFunc {
 	t.Helper()

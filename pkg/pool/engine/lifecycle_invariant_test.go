@@ -138,7 +138,7 @@ func (s *EngineSuite) TestPreAdmissionTicketRetirementRequiresProofAndFreshAbsen
 	e.sweeping = &sweepAttempt{id: claimed}
 
 	e.store = expiryListOutage{s.store}
-	s.ErrorIs(e.discardRemovedBeforeAdmit(keyHash), errBoom)
+	s.Require().ErrorIs(e.discardRemovedBeforeAdmit(keyHash), errBoom)
 	s.Len(e.expiries, 6)
 
 	e.store = s.store
@@ -183,7 +183,7 @@ func (s *EngineSuite) TestSameKeyInventoryFailureLeavesNoReplayRow() {
 	f.eng.store = &absentInventoryOutage{Store: s.store}
 	ctx := s.T().Context()
 	first, err := f.eng.RunWithResult(ctx, runKey, unexpectedRunJob)
-	s.ErrorIs(err, errBoom)
+	s.Require().ErrorIs(err, errBoom)
 	s.Zero(first)
 	rows, err := s.store.List()
 	s.Require().NoError(err)
@@ -195,7 +195,7 @@ func (s *EngineSuite) TestSameKeyInventoryFailureLeavesNoReplayRow() {
 		return completedRunJob(ctx, id)
 	}
 	retry, err := f.eng.RunWithResult(ctx, runKey, job)
-	s.NoError(err)
+	s.Require().NoError(err)
 	s.True(ran)
 	s.True(retry.Existing)
 	s.Equal(id, retry.Session.ID)
@@ -217,12 +217,12 @@ func (s *EngineSuite) TestShutdownRetriesExpiryAfterSuccessfulList() {
 	cur := s.expiredReadyWorkspace()
 	store := &ttlWriteStore{Store: s.store, blocked: listSessions}
 	s.eng.store = store
-	s.ErrorIs(s.eng.Shutdown(s.T().Context()), errBoom)
+	s.Require().ErrorIs(s.eng.Shutdown(s.T().Context()), errBoom)
 	s.Zero(s.reclaimCalls())
 	s.NotEmpty(s.fake.Snapshot())
 
 	store.blocked = readSession
-	s.ErrorIs(s.eng.Shutdown(s.T().Context()), errBoom)
+	s.Require().ErrorIs(s.eng.Shutdown(s.T().Context()), errBoom)
 	s.Zero(s.reclaimCalls())
 	s.NotEmpty(s.fake.Snapshot())
 

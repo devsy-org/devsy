@@ -19,7 +19,10 @@ type fakeResolver struct {
 	calls int
 }
 
-func (r *fakeResolver) Resolve(_ context.Context, _, _, _ string) (string, string, error) {
+func (r *fakeResolver) Resolve(
+	_ context.Context,
+	_, _, _ string,
+) (user, password string, err error) {
 	r.calls++
 	return "user", r.cred, r.err
 }
@@ -159,28 +162,37 @@ func TestFetchGithubPrivateReleaseFallsThrough(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			srv := httptest.NewServer(
-				http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-					w.WriteHeader(tt.status)
-				}),
-			)
-			t.Cleanup(srv.Close)
-
-			parsed, err := url.Parse(srv.URL + tt.path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			body, err := fetchGithubPrivateRelease(context.Background(), parsed, tt.resolver)
-			if err != nil {
-				t.Fatalf("fetchGithubPrivateRelease() error = %v, want nil", err)
-			}
-			if body != nil {
-				_ = body.Close()
-				t.Fatal("fetchGithubPrivateRelease() returned a body, want nil")
-			}
-			if tt.resolver.calls != tt.wantCalls {
-				t.Errorf("resolver calls = %d, want %d", tt.resolver.calls, tt.wantCalls)
-			}
+			assertFallsThrough(t, serveStatus(t, tt.status)+tt.path, tt.resolver, tt.wantCalls)
 		})
+	}
+}
+
+func serveStatus(t *testing.T, status int) string {
+	t.Helper()
+	srv := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+		}),
+	)
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func assertFallsThrough(t *testing.T, rawURL string, resolver *fakeResolver, wantCalls int) {
+	t.Helper()
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, handled, err := fetchGithubPrivateRelease(context.Background(), parsed, resolver)
+	if err != nil {
+		t.Fatalf("fetchGithubPrivateRelease() error = %v, want nil", err)
+	}
+	if handled {
+		_ = body.Close()
+		t.Fatal("fetchGithubPrivateRelease() handled the download, want fall through")
+	}
+	if resolver.calls != wantCalls {
+		t.Errorf("resolver calls = %d, want %d", resolver.calls, wantCalls)
 	}
 }

@@ -46,7 +46,7 @@ func TestIsLocalDirRelativePathResolvesToAbsolute(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
 
-	//nolint:gosec
+	//nolint:gosec // test-owned permissions
 	if err := os.Mkdir("relsub", 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}

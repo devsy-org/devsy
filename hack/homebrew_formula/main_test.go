@@ -26,7 +26,6 @@ func TestRender(t *testing.T) {
 		t.Fatalf("render: %v", err)
 	}
 
-	// sha256("content-devsy-darwin-arm64-homebrew")
 	const wantARM = "8e5144bd62aa3a04fc0db2a9ed1e29f55e8b4248fae304586f9e0a99eb3a28de"
 
 	for _, want := range []string{
@@ -44,7 +43,7 @@ func TestRender(t *testing.T) {
 
 	for _, p := range platforms {
 		want := fmt.Sprintf(
-			`url "%s", using: :nounzip`,
+			`url %q, using: :nounzip`,
 			assetURL("devsy-org/devsy", "v1.2.3", p.Binary),
 		)
 		if !strings.Contains(out, want) {

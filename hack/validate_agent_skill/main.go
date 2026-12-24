@@ -14,6 +14,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -70,7 +71,7 @@ type command struct {
 type runner func(c command) error
 
 func execCommand(c command) error {
-	cmd := exec.Command(c.name, c.args...)
+	cmd := exec.CommandContext(context.Background(), c.name, c.args...)
 	cmd.Dir = c.dir
 	cmd.Env = c.env
 	cmd.Stdout = c.stdout
@@ -86,10 +87,10 @@ type validation struct {
 	stdout   io.Writer
 }
 
-// missingSkillFile reports a required source skill file that is absent or empty.
-type missingSkillFile string
+// missingSkillFileError reports a required source skill file that is absent or empty.
+type missingSkillFileError string
 
-func (m missingSkillFile) Error() string {
+func (m missingSkillFileError) Error() string {
 	return "Missing skill file: " + string(m)
 }
 
@@ -230,7 +231,7 @@ func venvExecutable(venvDir, goos, name string) string {
 func checkSourceFiles(skillDir string) error {
 	for _, rel := range requiredSkillFiles {
 		if !isNonEmptyFile(filepath.Join(skillDir, filepath.FromSlash(rel))) {
-			return missingSkillFile(rel)
+			return missingSkillFileError(rel)
 		}
 	}
 	return nil

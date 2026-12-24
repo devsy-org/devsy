@@ -32,7 +32,7 @@ var _ = ginkgo.Describe(
 		var composeHelper *compose.ComposeHelper
 		var initialDir string
 
-		ginkgo.BeforeEach(func(ctx context.Context) {
+		ginkgo.BeforeEach(func(_ context.Context) {
 			var err error
 			initialDir, err = os.Getwd()
 			framework.ExpectNoError(err)

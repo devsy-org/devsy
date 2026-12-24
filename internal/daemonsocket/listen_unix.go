@@ -3,6 +3,7 @@
 package daemonsocket
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -15,7 +16,7 @@ import (
 // It fails if another listener is already accepting connections on addr,
 // removes stale socket files, and creates missing parent directories.
 func ListenUnix(addr string, perm os.FileMode) (net.Listener, error) {
-	conn, err := net.Dial("unix", addr)
+	conn, err := (&net.Dialer{}).DialContext(context.Background(), "unix", addr)
 	if err == nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("%s: address already in use", addr)
@@ -28,12 +29,12 @@ func ListenUnix(addr string, perm os.FileMode) (net.Listener, error) {
 		_ = os.MkdirAll(sockDir, 0o755)
 	}
 	umask := syscall.Umask(0o077)
-	pipe, err := net.Listen("unix", addr)
+	pipe, err := (&net.ListenConfig{}).Listen(context.Background(), "unix", addr)
 	syscall.Umask(umask)
 	if err != nil {
 		return nil, err
 	}
-	//nolint:gosec // socket permissions are explicitly chosen by caller (0600 or 0666)
+	// #nosec G302 -- the caller chooses 0600 or 0666
 	if err := os.Chmod(addr, perm); err != nil {
 		_ = pipe.Close()
 		return nil, fmt.Errorf("restrict socket permissions: %w", err)

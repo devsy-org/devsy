@@ -41,7 +41,7 @@ func (s *EngineSuite) checkContradictoryIdentity(sweep bool) {
 	} else {
 		err = s.eng.Shutdown(s.T().Context())
 	}
-	s.ErrorContains(err, "session record is not valid")
+	s.Require().ErrorContains(err, "session record is not valid")
 	s.Zero(s.reclaimCalls())
 	s.NotEmpty(s.fake.Snapshot())
 }
@@ -103,12 +103,12 @@ func (s *EngineSuite) checkReloadParity(tc reloadParityCase) {
 	s.Equal(1, store.listed)
 	s.Equal(tc.wantLoads, store.loads)
 	if tc.wantLoads > 0 {
-		s.ErrorIs(err, errBoom)
+		s.Require().ErrorIs(err, errBoom)
 		s.Zero(s.reclaimCalls())
 		s.NotEmpty(s.fake.Snapshot())
 		return
 	}
-	s.NoError(err)
+	s.Require().NoError(err)
 	s.Equal(1, s.reclaimCalls())
 	s.Empty(s.fake.Snapshot())
 }

@@ -243,7 +243,7 @@ func (v *VSCodeWeb) installExtensions() error {
 // installSettings writes settings.json to serve-web's Machine config dir, which
 // lives under <server-data-dir>/data/Machine.
 func (v *VSCodeWeb) installSettings() error {
-	if len(v.settings) == 0 {
+	if v.settings == "" {
 		return nil
 	}
 

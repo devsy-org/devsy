@@ -213,7 +213,7 @@ func TestExtractArchiveErrors(t *testing.T) {
 
 		err := s.extractArchive(archive, dest)
 
-		assert.ErrorContains(t, err, "path traversal")
+		require.ErrorContains(t, err, "path traversal")
 		assert.NoFileExists(t, filepath.Join(base, "escape.sh"))
 	})
 }
@@ -266,7 +266,7 @@ func TestDownloadHTTPErrorLeavesNoArchive(t *testing.T) {
 
 	_, err := s.download(targetFolder)
 
-	assert.ErrorContains(t, err, "404")
+	require.ErrorContains(t, err, "404")
 	assert.NoFileExists(t, filepath.Join(targetFolder, testID+".tar.gz"))
 }
 
@@ -297,7 +297,7 @@ func TestPluginInstallerMasksSuccessfulDiagnosticOutput(t *testing.T) {
 	require.Zero(t, observed.FilterMessageSnippet("synthetic-plugin-value").Len())
 }
 
-func TestPluginInstallerOutputFixture(t *testing.T) {
+func TestPluginInstallerOutputFixture(_ *testing.T) {
 	if os.Getenv("DEVSY_JETBRAINS_DIAGNOSTIC_FIXTURE") == "1" {
 		_, _ = os.Stdout.WriteString(pluginInstallerFixture)
 		os.Exit(0)

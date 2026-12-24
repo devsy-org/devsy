@@ -16,8 +16,8 @@ func TestWithUserAgentSetsHeaderWhenAbsent(t *testing.T) {
 	rec := &recordingRoundTripper{}
 	rt := WithUserAgent(rec, "devsy/test")
 
-	req, _ := http.NewRequest(http.MethodGet, "http://example.test", nil)
-	if _, err := rt.RoundTrip(req); err != nil {
+	req, _ := http.NewRequest(http.MethodGet, "http://example.test", http.NoBody)
+	if err := roundTripError(rt, req); err != nil {
 		t.Fatal(err)
 	}
 	if rec.lastUA != "devsy/test" {
@@ -32,9 +32,9 @@ func TestWithUserAgentPreservesExisting(t *testing.T) {
 	rec := &recordingRoundTripper{}
 	rt := WithUserAgent(rec, "devsy/test")
 
-	req, _ := http.NewRequest(http.MethodGet, "http://example.test", nil)
+	req, _ := http.NewRequest(http.MethodGet, "http://example.test", http.NoBody)
 	req.Header.Set("User-Agent", "caller/1.0")
-	if _, err := rt.RoundTrip(req); err != nil {
+	if err := roundTripError(rt, req); err != nil {
 		t.Fatal(err)
 	}
 	if rec.lastUA != "caller/1.0" {

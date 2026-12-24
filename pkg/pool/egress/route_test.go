@@ -46,7 +46,7 @@ func routeFixture(t *testing.T, recorder Recorder) (*routeHandler, *http.Request
 
 func TestRouteAddsTheKeyAndDropsAgentCredentials(t *testing.T) {
 	handler, seen := routeFixture(t, nil)
-	req := httptest.NewRequest(http.MethodPost, "/llm/v1/a%2Fb?x=1", nil)
+	req := httptest.NewRequest(http.MethodPost, "/llm/v1/a%2Fb?x=1", http.NoBody)
 	req.Header.Set("x-api-key", "mine")
 	req.Header.Set("Authorization", "Bearer mine")
 	res := httptest.NewRecorder()
@@ -65,7 +65,7 @@ func TestRouteRefusals(t *testing.T) {
 		"http://elsewhere.example/llm": http.StatusBadRequest,
 	} {
 		res := httptest.NewRecorder()
-		handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, target, nil))
+		handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, target, http.NoBody))
 		assert.Equal(t, code, res.Code, target)
 	}
 	assert.Nil(t, seen.URL)
@@ -82,7 +82,7 @@ func TestRouteRefusesMethodsThatEchoTheRequest(t *testing.T) {
 	handler, seen := routeFixture(t, nil)
 	for _, method := range []string{http.MethodTrace, "TRACK", http.MethodConnect, "DEBUG"} {
 		res := httptest.NewRecorder()
-		handler.ServeHTTP(res, httptest.NewRequest(method, "/llm/v1", nil))
+		handler.ServeHTTP(res, httptest.NewRequest(method, "/llm/v1", http.NoBody))
 		assert.Equal(t, http.StatusBadRequest, res.Code, method)
 	}
 	assert.Nil(t, seen.URL)
@@ -122,7 +122,14 @@ func TestRouteDropsHeadersAndTrailersThatEchoTheKey(t *testing.T) {
 		},
 	}
 	req, err := http.NewRequestWithContext(
-		httptrace.WithClientTrace(t.Context(), trace), http.MethodGet, front.URL+"/"+testRoute, nil)
+		httptrace.WithClientTrace(
+			t.Context(),
+			trace,
+		),
+		http.MethodGet,
+		front.URL+"/"+testRoute,
+		http.NoBody,
+	)
 	require.NoError(t, err)
 	res, err := front.Client().Do(req)
 	require.NoError(t, err)

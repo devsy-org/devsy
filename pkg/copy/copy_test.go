@@ -16,22 +16,22 @@ import (
 func TestChownFailuresAllVanished(t *testing.T) {
 	for _, test := range []struct {
 		name     string
-		failures ChownFailures
+		failures ChownErrors
 		want     bool
 	}{
 		{name: "nil"},
-		{name: "empty", failures: ChownFailures{}},
-		{name: "missing", failures: ChownFailures{{Err: fs.ErrNotExist}}, want: true},
-		{name: "wrapped missing", failures: ChownFailures{{Err: fmt.Errorf("walk: %w", fs.ErrNotExist)}}, want: true},
-		{name: "multiple missing", failures: ChownFailures{{Err: fs.ErrNotExist}, {Err: syscall.ENOENT}}, want: true},
-		{name: "mixed permission", failures: ChownFailures{{Err: fs.ErrNotExist}, {Err: fs.ErrPermission}}},
-		{name: "mixed operation denied", failures: ChownFailures{{Err: fs.ErrNotExist}, {Err: syscall.EPERM}}},
-		{name: "mixed access denied", failures: ChownFailures{{Err: fs.ErrNotExist}, {Err: syscall.EACCES}}},
-		{name: "mixed IO", failures: ChownFailures{{Err: fs.ErrNotExist}, {Err: syscall.EIO}}},
-		{name: "mixed invalid path", failures: ChownFailures{{Err: fs.ErrNotExist}, {Err: syscall.ENOTDIR}}},
-		{name: "permission", failures: ChownFailures{{Err: fs.ErrPermission}}},
-		{name: "generic", failures: ChownFailures{{Err: errors.New("io failure")}}},
-		{name: "nil cause", failures: ChownFailures{{}}},
+		{name: "empty", failures: ChownErrors{}},
+		{name: "missing", failures: ChownErrors{{Err: fs.ErrNotExist}}, want: true},
+		{name: "wrapped missing", failures: ChownErrors{{Err: fmt.Errorf("walk: %w", fs.ErrNotExist)}}, want: true},
+		{name: "multiple missing", failures: ChownErrors{{Err: fs.ErrNotExist}, {Err: syscall.ENOENT}}, want: true},
+		{name: "mixed permission", failures: ChownErrors{{Err: fs.ErrNotExist}, {Err: fs.ErrPermission}}},
+		{name: "mixed operation denied", failures: ChownErrors{{Err: fs.ErrNotExist}, {Err: syscall.EPERM}}},
+		{name: "mixed access denied", failures: ChownErrors{{Err: fs.ErrNotExist}, {Err: syscall.EACCES}}},
+		{name: "mixed IO", failures: ChownErrors{{Err: fs.ErrNotExist}, {Err: syscall.EIO}}},
+		{name: "mixed invalid path", failures: ChownErrors{{Err: fs.ErrNotExist}, {Err: syscall.ENOTDIR}}},
+		{name: "permission", failures: ChownErrors{{Err: fs.ErrPermission}}},
+		{name: "generic", failures: ChownErrors{{Err: errors.New("io failure")}}},
+		{name: "nil cause", failures: ChownErrors{{}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := test.failures.AllVanished(); got != test.want {
@@ -44,9 +44,9 @@ func TestChownFailuresAllVanished(t *testing.T) {
 func TestChownRMissingRootReturnsAllVanished(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "removed-agent-dir")
 	err := ChownR(missing, currentUserName(t))
-	var failures ChownFailures
+	var failures ChownErrors
 	if !errors.As(err, &failures) {
-		t.Fatalf("ChownR missing directory error = %v; want ChownFailures", err)
+		t.Fatalf("ChownR missing directory error = %v; want ChownErrors", err)
 	}
 	if !failures.AllVanished() {
 		t.Fatalf("ChownR missing directory failures = %v; want all vanished", failures)
@@ -289,9 +289,9 @@ func TestChownRDeniedFailuresAreTyped(t *testing.T) {
 	}
 
 	err := ChownR(root, "root")
-	var failures ChownFailures
+	var failures ChownErrors
 	if !errors.As(err, &failures) {
-		t.Fatalf("ChownR err = %v, want ChownFailures", err)
+		t.Fatalf("ChownR err = %v, want ChownErrors", err)
 	}
 	if !failures.AllDenied() {
 		t.Errorf("AllDenied() = false for %v", failures)

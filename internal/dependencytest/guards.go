@@ -87,17 +87,17 @@ func snapshotEntry(root *os.Root, path string) (Entry, error) {
 // Preserve records the environment and the tree under root, and fails the test
 // at cleanup if either changed. It detects changes only. It does not restore
 // them, and a failed test leaves the changed state in place.
-func Preserve(t testing.TB, root string) {
-	t.Helper()
+func Preserve(tb testing.TB, root string) {
+	tb.Helper()
 	env := Environment()
 	tree, err := Tree(root)
-	require.NoError(t, err)
-	t.Cleanup(func() {
+	require.NoError(tb, err)
+	tb.Cleanup(func() {
 		if !slices.Equal(env, Environment()) {
-			t.Error("process environment changed")
+			tb.Error("process environment changed")
 		}
 		after, err := Tree(root)
-		require.NoError(t, err)
-		require.Equal(t, tree, after, "external tree changed")
+		require.NoError(tb, err)
+		require.Equal(tb, tree, after, "external tree changed")
 	})
 }

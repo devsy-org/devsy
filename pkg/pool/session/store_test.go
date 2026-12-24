@@ -149,7 +149,7 @@ func (s *StoreSuite) TestPromoteRefusesAQueuedSessionWithEndIntent() {
 	s.Require().NoError(err)
 	before := s.snapshot()
 	_, promoted, err := s.store.Promote()
-	s.ErrorIs(err, ErrStateConflict)
+	s.Require().ErrorIs(err, ErrStateConflict)
 	s.False(promoted)
 	s.Equal(before, s.snapshot())
 }
@@ -167,7 +167,7 @@ func (s *StoreSuite) TestBusyToIdleRefusesASessionWithEndIntent() {
 	s.Require().NoError(err)
 	before := s.snapshot()
 	_, err = s.store.Transition(sess.ID, StateBusy, StateIdle, "")
-	s.ErrorIs(err, ErrStateConflict)
+	s.Require().ErrorIs(err, ErrStateConflict)
 	s.Equal(before, s.snapshot())
 }
 
@@ -256,7 +256,7 @@ func (s *StoreSuite) TestLoadRefusesSequencedPostPromotionStatesWithoutStarted()
 		s.Require().NoError(err)
 		s.writeFile(fileName(sess.ID), string(data))
 		got, err := s.store.Load(sess.ID)
-		s.ErrorIs(err, errInvalidSession, "%s", state)
+		s.Require().ErrorIs(err, errInvalidSession, "%s", state)
 		s.Zero(got, "%s", state)
 	}
 }
@@ -308,7 +308,7 @@ func (s *StoreSuite) TestLoadRefusesUnsafeFiles() {
 	s.Require().NoError(os.Symlink(path, filepath.Join(s.dir, link+fileExt)))
 	_, err = s.store.Load(link)
 	s.Require().Error(err, "an absolute link is refused")
-	s.NotErrorIs(err, ErrNotFound)
+	s.Require().NotErrorIs(err, ErrNotFound)
 
 	inside := "p-pool-gggggggggg"
 	s.Require().NoError(os.Symlink(sess.ID+fileExt, filepath.Join(s.dir, inside+fileExt)))
@@ -561,7 +561,7 @@ func (s *StoreSuite) TestReadsNeverFailWhileSessionsAreTransitioning() {
 		wg.Go(func() {
 			for range 100 {
 				_, err := s.store.Load(sess.ID)
-				s.NoError(err)
+				s.Require().NoError(err)
 				_, err = s.store.List()
 				s.NoError(err)
 			}

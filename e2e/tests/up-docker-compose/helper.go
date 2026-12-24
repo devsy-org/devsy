@@ -286,7 +286,7 @@ type userIDs struct {
 	uid, gid int
 }
 
-func expectedUIDMapping(goos string, host, defaults userIDs) (int, int) {
+func expectedUIDMapping(goos string, host, defaults userIDs) (uid, gid int) {
 	if goos == "linux" && host.uid != 0 {
 		return host.uid, host.gid
 	}

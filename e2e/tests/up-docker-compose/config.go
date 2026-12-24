@@ -31,7 +31,7 @@ var _ = ginkgo.Describe(
 	func() {
 		var tc *testContext
 
-		ginkgo.BeforeEach(func(ctx context.Context) {
+		ginkgo.BeforeEach(func(_ context.Context) {
 			var err error
 			tc = &testContext{}
 			tc.initialDir, err = os.Getwd()
@@ -113,11 +113,11 @@ var _ = ginkgo.Describe(
 			err = tc.f.DevsyUp(ctx, tempDir)
 			framework.ExpectNoError(err)
 
-			restartIds, err := tc.findComposeContainer(ctx, workspace.UID,
+			restartIDs, err := tc.findComposeContainer(ctx, workspace.UID,
 				"app",
 			)
 			framework.ExpectNoError(err)
-			gomega.Expect(restartIds).To(gomega.HaveLen(1), "1 compose container after restart")
+			gomega.Expect(restartIDs).To(gomega.HaveLen(1), "1 compose container after restart")
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 
 		ginkgo.It("multi-profile lifecycle retains selected profile", func(ctx context.Context) {
@@ -753,7 +753,7 @@ var _ = ginkgo.Describe(
 		ginkgo.Context("host requirements enforcement", func() {
 			var btc *baseTestContext
 
-			ginkgo.BeforeEach(func(ctx context.Context) {
+			ginkgo.BeforeEach(func(_ context.Context) {
 				var err error
 				btc = &baseTestContext{}
 				btc.initialDir, err = os.Getwd()

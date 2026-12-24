@@ -48,9 +48,9 @@ func TestCreateIfMissing_LeavesExistingFileUntouched(t *testing.T) {
 
 func TestWidenIfNeeded_SkipsChmodWhenModeAlreadyCorrect(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "coord")
-	//nolint:gosec
+	//nolint:gosec // test-owned permissions
 	require.NoError(t, os.WriteFile(path, nil, 0o666))
-	//nolint:gosec
+	//nolint:gosec // test-owned permissions
 	require.NoError(t, os.Chmod(path, 0o666))
 
 	require.NoError(t, WidenIfNeeded(path, 0o666))
@@ -69,7 +69,7 @@ func TestWidenIfNeeded_SucceedsOnAlreadyCorrectModeWithoutWriteAccess(t *testing
 
 func TestWidenIfNeeded_WidensNarrowerMode(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "coord")
-	require.NoError(t, os.WriteFile(path, nil, 0o644)) //nolint:gosec
+	require.NoError(t, os.WriteFile(path, nil, 0o644)) //nolint:gosec // test-owned permissions
 	require.NoError(t, WidenIfNeeded(path, 0o666))
 
 	info, err := os.Stat(path)
@@ -102,7 +102,7 @@ func TestWidenIfNeeded_SymlinkSwappedAfterOpenCannotRedirectChmod(t *testing.T) 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "coord")
 	decoyTarget := filepath.Join(dir, "decoy")
-	require.NoError(t, os.WriteFile(path, nil, 0o644)) //nolint:gosec
+	require.NoError(t, os.WriteFile(path, nil, 0o644)) //nolint:gosec // test-owned permissions
 	require.NoError(t, os.WriteFile(decoyTarget, nil, 0o600))
 
 	f, err := os.OpenFile(path, os.O_WRONLY, 0) //nolint:gosec // test-owned temp path

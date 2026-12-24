@@ -90,12 +90,12 @@ func (s *ServerSuite) TestListenCreatesAPrivateSocketAndNeverReplacesAPath() {
 	s.Equal(os.ModeSocket|socketMode, info.Mode())
 
 	_, err = Listen(path)
-	s.Error(err, "a live socket")
+	s.Require().Error(err, "a live socket")
 
 	file := filepath.Join(s.dir, "file")
 	s.Require().NoError(os.WriteFile(file, []byte("keep"), 0o600))
 	_, err = Listen(file)
-	s.ErrorContains(err, "already exists", "a stale file")
+	s.Require().ErrorContains(err, "already exists", "a stale file")
 	kept, err := os.Stat(file)
 	s.Require().NoError(err)
 	s.Equal(int64(len("keep")), kept.Size())
@@ -112,7 +112,7 @@ func (s *ServerSuite) TestListenRefusesADirectoryOthersCanReach() {
 	open := filepath.Join(s.dir, "open")
 	s.Require().NoError(os.Mkdir(open, 0o750))
 	_, err := Listen(filepath.Join(open, "a.sock"))
-	s.ErrorIs(err, errParentNotPrivate)
+	s.Require().ErrorIs(err, errParentNotPrivate)
 	_, err = Listen(filepath.Join(s.dir, "missing", "a.sock"))
 	s.ErrorIs(err, errParentNotPrivate)
 }
@@ -214,7 +214,7 @@ func (s *ServerSuite) TestIdleConnectionsAreClosedAndTheirSlotsReused() {
 	for _, c := range idle {
 		s.Require().NoError(c.SetReadDeadline(time.Now().Add(waitFor)))
 		_, err := c.Read(make([]byte, 1))
-		s.ErrorIs(err, io.EOF, "the server closes an idle connection")
+		s.Require().ErrorIs(err, io.EOF, "the server closes an idle connection")
 	}
 	c, err := net.Dial("unix", path)
 	s.Require().NoError(err)
@@ -314,7 +314,7 @@ func (s *ServerSuite) TestMismatchWarningNamesBothVersions() {
 		s.Nil(srv.dispatch([]byte(raw), &ready))
 		s.False(ready)
 		s.Contains(out.String(), want)
-		s.ErrorContains(srv.mismatchError(), want)
+		s.Require().ErrorContains(srv.mismatchError(), want)
 		select {
 		case <-srv.Mismatch():
 		default:
@@ -416,7 +416,7 @@ func (s *ServerSuite) TestOnlyMaxConnsReadersRunAtOnce() {
 	s.Eventually(func() bool { return env.server.Stats().Refused == 1 }, waitFor, waitTick)
 	s.Require().NoError(extra.SetReadDeadline(time.Now().Add(waitFor)))
 	_, err := extra.Read(make([]byte, 1))
-	s.Error(err, "the refused connection is closed")
+	s.Require().Error(err, "the refused connection is closed")
 
 	s.Require().NoError(conns[0].Close())
 	s.Require().Eventually(func() bool { return probeAllowAck(env.path) }, waitFor, waitTick)

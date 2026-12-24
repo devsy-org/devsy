@@ -260,7 +260,7 @@ func (r *Recorder) flush(final bool) error {
 	retries, pending := r.take(final)
 	dests := slices.SortedFunc(maps.Keys(pending), compareDest)
 	if err := r.flushDenials(retries); err != nil {
-		r.restore(dests, pending, false)
+		r.restore(dests, pending)
 		return err
 	}
 	return r.flushSummaries(dests, pending)
@@ -282,7 +282,10 @@ func (r *Recorder) flushSummaries(dests []dest, pending map[dest]tally) error {
 	for i, d := range dests {
 		err := r.write(envelope.AuditEgressAllowSummary, summaryData(d, pending[d]))
 		if err != nil && !r.refused(envelope.AuditEgressAllowSummary, err) {
-			r.restore(dests[i:], pending, true)
+			failed := pending[d]
+			failed.tries++
+			pending[d] = failed
+			r.restore(dests[i:], pending)
 			return err
 		}
 	}
@@ -446,11 +449,11 @@ func (r *Recorder) addLocked(d dest, t tally) {
 	r.allowed[d] = cur
 }
 
-func (r *Recorder) take(final bool) (map[denyKey]pendingDeny, map[dest]tally) {
+func (r *Recorder) take(final bool) (retries map[denyKey]pendingDeny, pending map[dest]tally) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.closed = r.closed || final
-	retries, pending := r.retry, r.allowed
+	retries, pending = r.retry, r.allowed
 	r.retry = map[denyKey]pendingDeny{}
 	r.allowed = map[dest]tally{}
 	r.seen = map[denyKey]struct{}{}
@@ -458,16 +461,12 @@ func (r *Recorder) take(final bool) (map[denyKey]pendingDeny, map[dest]tally) {
 	return retries, pending
 }
 
-// restore puts counts back for the next flush. When failed is set the first
-// destination is the one whose write failed, so it has used another attempt.
-func (r *Recorder) restore(dests []dest, pending map[dest]tally, failed bool) {
+// restore puts counts back for the next flush.
+func (r *Recorder) restore(dests []dest, pending map[dest]tally) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for i, d := range dests {
+	for _, d := range dests {
 		t := pending[d]
-		if failed && i == 0 {
-			t.tries++
-		}
 		if t.tries >= maxAttempts {
 			r.loseLocked(envelope.AuditEgressAllowSummary)
 			continue
