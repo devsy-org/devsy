@@ -11,6 +11,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/devcontainer/setup"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/ide/opener"
 	"github.com/devsy-org/devsy/pkg/output"
@@ -32,6 +33,10 @@ func (cmd *UpCmd) validate() error {
 	}
 	cmd.applySkipLaunchIDEDefault()
 
+	if err := cmd.validateWaitFor(); err != nil {
+		return err
+	}
+
 	if err := devcontainer.ResolveSourceSpec(&cmd.CLIOptions); err != nil {
 		return err
 	}
@@ -49,6 +54,20 @@ func (cmd *UpCmd) validate() error {
 	}
 
 	return cmd.validateMountOptions()
+}
+
+func (cmd *UpCmd) validateWaitFor() error {
+	allowed := []setup.LifecyclePhase{
+		setup.PhaseOnCreate,
+		setup.PhaseUpdateContent,
+		setup.PhasePostCreate,
+		setup.PhasePostStart,
+	}
+	if cmd.WaitFor == "" || slices.Contains(allowed, setup.LifecyclePhase(cmd.WaitFor)) {
+		return nil
+	}
+	return fmt.Errorf("invalid %s value %q: expected one of %v",
+		names.Flag(names.WaitFor), cmd.WaitFor, allowed)
 }
 
 func (cmd *UpCmd) validateLabels() error {
