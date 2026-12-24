@@ -7,6 +7,7 @@
 ./cmd/internal/gatewayerr
 ./cmd/internal/managedvalue
 ./cmd/internal/secretstore
+./cmd/migrate
 ./e2e/cmd/ghfixture
 ./e2e/tests/build
 ./e2e/tests/configapply
@@ -42,6 +43,7 @@
 ./pkg/compress
 ./pkg/devcontainer/jsoncdepth
 ./pkg/devcontainer/metadata
+./pkg/devpodimport
 ./pkg/encoding
 ./pkg/envfile
 ./pkg/exitcode

@@ -207,6 +207,8 @@ const (
 
 // Miscellaneous.
 const (
+	Apply                = "apply"
+	DevPodHome           = "devpod-home"
 	Command              = "command"
 	Context              = "context"
 	User                 = "user"

@@ -9,13 +9,33 @@ This page is for users of [loft-sh/devpod](https://github.com/loft-sh/devpod) or
 
 Your `devcontainer.json`, Dockerfiles, Compose files, features and lifecycle scripts stay as they are. Run `devsy workspace up .` in the project and Devsy reads the same configuration. With several `.devcontainer/` configurations and no root `devcontainer.json`, pick the profile: `devsy workspace up . --devcontainer 'id:<name>'`.
 
+## Import your DevPod setup
+
+`devsy migrate devpod` reads your DevPod directory and shows what it can bring over. It changes nothing until you add `--apply`, and it never writes to DevPod's files.
+
+```bash
+devsy migrate devpod
+devsy migrate devpod --apply
+```
+
+This command is available from Devsy 1.33.0. It reads `$DEVPOD_HOME`, or `~/.devpod`. Use `--devpod-home` for another directory, and `--result-format json` for machine-readable output.
+
+| From DevPod | What happens |
+| --- | --- |
+| Contexts | Created with the same names. |
+| Context settings | Copied when Devsy has the same setting and you have not set it in Devsy. |
+| Providers | Added under the same names. A DevPod provider such as `aws` is replaced by the Devsy provider. A third-party provider is added from where DevPod got it. |
+| Provider options you set | Copied when the provider has the same option, including tokens. Tokens are masked in the output. |
+| Default provider | Kept, unless Devsy already has one for that context. |
+| Workspaces | Not created. The plan prints the command that recreates each one. |
+
+Providers that Devsy already has are left as they are. Providers that run the DevPod program itself are skipped. Providers are added but not initialized, so run `devsy provider init <name>` before you use one, with `--context` for a context other than the current one.
+
 ## What does not carry over
 
-The Devsy source has no reference to DevPod directories or `DEVPOD_*` environment variables. Devsy does not read DevPod's local state. On first run it does not import, convert or modify existing DevPod workspaces, providers, contexts or settings. Start with a clean Devsy configuration and recreate each workspace and provider.
+Devsy does not take over DevPod's containers or machines. They keep running under DevPod. Data stored only inside a DevPod container, volume or machine is not moved, so push your work to Git first. Then run the printed command, and delete the DevPod workspace when you no longer need it.
 
-Existing DevPod workspaces keep running under DevPod. Devsy does not manage them. To avoid two tools managing one container, stop or delete the DevPod workspace before you create the Devsy one. Data stored only inside a DevPod container or volume is not moved. Push your work to Git first.
-
-Importing provider options or contexts from DevPod is not documented.
+IDE settings and DevPod Pro workspaces are not imported.
 
 ## Command mapping
 
@@ -36,12 +56,12 @@ Run `devsy workspace --help` and `devsy provider --help` for the full command li
 
 ## Providers
 
+The import command handles providers for you. To set one up by hand:
+
 1. List your DevPod providers and note their options.
 2. Find the same target in [Provider compatibility](../managing-providers/provider-compatibility.mdx).
-3. Install it, for example `devsy provider add aws`, then `devsy provider use aws`.
+3. Install it, for example `devsy provider add aws`.
 4. Set the options again with `devsy provider set <provider> -o KEY=VALUE`. Option names differ between providers, so use the options table in each provider README.
-
-Whether a provider published for DevPod works in Devsy unchanged is not documented. Use the Devsy provider for each target.
 
 ### Provider compatibility
 
@@ -59,6 +79,22 @@ The following Devsy providers cover common targets. This table identifies Devsy 
 | SSH | `devsy provider add ssh -o HOST=user@host` |
 
 See [Provider compatibility](../managing-providers/provider-compatibility.mdx) and [Manage Providers](../managing-providers/manage-providers.mdx) for other providers and setup requirements.
+
+## Hetzner
+
+Devsy has no Hetzner provider of its own. The community DevPod provider [mrsimonemms/devpod-provider-hetzner](https://github.com/mrsimonemms/devpod-provider-hetzner) v1.0.1 installs unchanged:
+
+```bash
+devsy provider add https://github.com/mrsimonemms/devpod-provider-hetzner/releases/download/v1.0.1/provider.yaml \
+  -o TOKEN=<your Hetzner API token> \
+  -o DISK_SIZE=30 \
+  -o DISK_IMAGE=docker-ce \
+  -o MACHINE_TYPE=cx33
+```
+
+Give all four options. Without the last three the provider fails while initializing, and its default machine type is not in its own list.
+
+With these options, creating, stopping, starting and deleting a workspace worked against a local stand-in for the Hetzner API and server. It has not been tested on a real Hetzner account.
 
 ## Relocate the data directory
 
