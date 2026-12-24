@@ -14,6 +14,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
 	config2 "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/devcontainer/setup"
 	"github.com/devsy-org/devsy/pkg/extract"
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
@@ -72,7 +73,7 @@ func restoreSnapshotMounts(
 	); err != nil {
 		return fmt.Errorf("restore snapshot volumes: %w", err)
 	}
-	return nil
+	return setup.ForgetWorkspaceOwnership()
 }
 
 // synthesizedDevContainerName is the devcontainer.json devsy synthesizes for

@@ -13,7 +13,7 @@ optionGroups:
     name: "Advanced Options"
 options:
   INACTIVITY_TIMEOUT:
-    description: "If defined, will automatically stop the container after the inactivity period. Examples: 10m, 1h"
+    description: "Inactivity period, for example 10m or 1h. It does not stop the container on this provider yet."
   PODMAN_PATH:
     description: The path where to find the podman binary.
     default: podman

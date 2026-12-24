@@ -21,6 +21,8 @@ type InitCmd struct {
 	SingleMachine bool
 	Options       []string
 	SkipInit      bool
+
+	singleMachine *bool
 }
 
 // NewInitCmd creates the cobra command for `provider init`.
@@ -31,6 +33,7 @@ func NewInitCmd(f *flags.GlobalFlags) *cobra.Command {
 		Short: "Initialize a provider and resolve its options",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cobraCmd *cobra.Command, args []string) error {
+			cmd.singleMachine = explicitSingleMachine(cobraCmd.Flags())
 			return cmd.run(cobraCmd.Context(), args)
 		},
 		ValidArgsFunction: completion.ProviderCompleter(cmd.GlobalFlags),
@@ -83,7 +86,7 @@ func (cmd *InitCmd) run(ctx context.Context, args []string) error {
 				UserOptions:        cmd.Options,
 				DiscardPriorValues: cmd.Reset,
 				SkipInit:           cmd.SkipInit,
-				SingleMachine:      &cmd.SingleMachine,
+				SingleMachine:      cmd.singleMachine,
 				Reporter:           reporter,
 			})
 		},

@@ -4,9 +4,13 @@ import (
 	"context"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/pkg/client"
+	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/pkg/log"
+	provider "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 )
@@ -49,6 +53,9 @@ func (cmd *CreateCmd) Run(ctx context.Context, args []string) error {
 		return err
 	}
 
+	created := len(args) > 0 &&
+		!provider.MachineExists(devsyConfig.DefaultContext, workspace.ToID(args[0]))
+
 	machineClient, err := workspace.ResolveMachine(
 		devsyConfig,
 		args,
@@ -60,8 +67,37 @@ func (cmd *CreateCmd) Run(ctx context.Context, args []string) error {
 
 	err = machineClient.Create(ctx)
 	if err != nil {
+		if created {
+			forgetMissingMachine(
+				context.WithoutCancel(ctx),
+				devsyConfig.DefaultContext,
+				machineClient,
+			)
+		}
 		return err
 	}
 
 	return nil
+}
+
+func forgetMissingMachine(ctx context.Context, contextName string, machine client.Client) {
+	machineClient, ok := machine.(client.MachineClient)
+	if !ok {
+		return
+	}
+	status, err := machineClient.Status(ctx, client.StatusOptions{})
+	if err != nil || status != client.StatusNotFound {
+		log.Warnf(
+			"machine %s may exist at the provider, so it stays listed; remove it with 'devsy machine delete %s'",
+			machineClient.Machine(),
+			machineClient.Machine(),
+		)
+		return
+	}
+	if err := clientimplementation.DeleteMachineFolder(
+		contextName,
+		machineClient.Machine(),
+	); err != nil {
+		log.Warnf("remove machine %s: %v", machineClient.Machine(), err)
+	}
 }

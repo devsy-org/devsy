@@ -86,6 +86,10 @@ func (cmd *RestoreCmd) Run(
 		return err
 	}
 
+	if err := checkRestoreTarget(cmd.Context, ws.ID, snapshotRef); err != nil {
+		return err
+	}
+
 	runArgs, err := manifest.RunArgs()
 	if err != nil {
 		return fmt.Errorf("read snapshot run args: %w", err)
@@ -108,6 +112,23 @@ func (cmd *RestoreCmd) Run(
 		ContainerEnv:       containerEnv,
 		RemoteUser:         remoteUser,
 	})
+}
+
+func checkRestoreTarget(contextName, workspaceID, snapshotRef string) error {
+	if !provider.WorkspaceExists(contextName, workspaceID) {
+		return nil
+	}
+	existing, err := provider.LoadWorkspaceConfig(contextName, workspaceID)
+	if err != nil {
+		return fmt.Errorf("load workspace %s: %w", workspaceID, err)
+	}
+	if existing.Source.Snapshot == snapshotRef {
+		return nil
+	}
+	return fmt.Errorf(
+		"workspace %s already exists; pass --workspace-id with a new name or delete it first",
+		workspaceID,
+	)
 }
 
 // devContainerSource is the (already "image:"-prefixed) ref from
