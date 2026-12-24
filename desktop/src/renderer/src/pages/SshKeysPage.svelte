@@ -106,17 +106,18 @@ async function copyPublicKey(key: SshKeyInfo) {
 
       <div class="grid gap-4 sm:grid-cols-2">
         <div class="space-y-2">
-          <Label>Key Name</Label>
+          <Label for="ssh-key-name">Key Name</Label>
           <Input
+            id="ssh-key-name"
             placeholder="e.g. devsy-aws"
             value={newKeyName}
             oninput={(e) => (newKeyName = e.currentTarget.value)}
           />
         </div>
         <div class="space-y-2">
-          <Label>Key Type</Label>
+          <Label for="ssh-key-type">Key Type</Label>
           <Select.Root type="single" bind:value={newKeyType}>
-            <Select.Trigger class="w-full">
+            <Select.Trigger id="ssh-key-type" class="w-full">
               <span>
                 {newKeyType === "ed25519" ? "Ed25519 (recommended)" : newKeyType === "rsa" ? "RSA (4096-bit)" : "ECDSA"}
               </span>
@@ -131,8 +132,9 @@ async function copyPublicKey(key: SshKeyInfo) {
       </div>
 
       <div class="space-y-2">
-        <Label>Comment (optional)</Label>
+        <Label for="ssh-key-comment">Comment (optional)</Label>
         <Input
+          id="ssh-key-comment"
           placeholder="e.g. your-email@example.com"
           value={newKeyComment}
           oninput={(e) => (newKeyComment = e.currentTarget.value)}
@@ -175,9 +177,15 @@ async function copyPublicKey(key: SshKeyInfo) {
                 <span class="font-semibold">{key.name}</span>
                 <span class={badgeVariants({ variant: "secondary" })}>{key.keyType}</span>
                 {#if key.hasPassphrase}
-                  <ShieldCheck class="h-4 w-4 text-green-600 dark:text-green-400" />
+                  <span class="inline-flex items-center gap-1 text-xs text-green-700 dark:text-green-400">
+                    <ShieldCheck class="h-4 w-4" aria-hidden="true" />
+                    Passphrase
+                  </span>
                 {:else}
-                  <ShieldAlert class="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                  <span class="inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
+                    <ShieldAlert class="h-4 w-4" aria-hidden="true" />
+                    No passphrase
+                  </span>
                 {/if}
               </div>
               {#if key.comment}
@@ -203,9 +211,5 @@ async function copyPublicKey(key: SshKeyInfo) {
       </div>
     </ScrollArea>
 
-    <p class="text-xs text-muted-foreground">
-      Keys with <ShieldCheck class="inline h-3 w-3 text-green-600 dark:text-green-400" /> have a passphrase.
-      Keys with <ShieldAlert class="inline h-3 w-3 text-amber-600 dark:text-amber-400" /> do not.
-    </p>
   {/if}
 </div>
