@@ -214,6 +214,7 @@
         "--ide=none",
         "--ssh-configure=false",
         "--id=ws",
+        "--require-trust",
         "--",
         "https://example.com/repo"
       ]
@@ -279,6 +280,7 @@
         "--workspace-env=B=two words",
         "--expires-after=1h30m0s",
         "--on-expiry=delete",
+        "--require-trust",
         "--source=image:ubuntu"
       ]
     ],
@@ -352,6 +354,7 @@
         "up",
         "--ide=none",
         "--ssh-configure=false",
+        "--require-trust",
         "--",
         "ws"
       ]
@@ -662,6 +665,166 @@
     "calls": [],
     "error": {
       "invalid": true
+    }
+  },
+  {
+    "name": "create with a trusted source",
+    "operation": "create",
+    "input": {
+      "name": "ws",
+      "source": "https://example.com/repo",
+      "trustSource": true
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"workspace_not_found\",\"message\":\"workspace not found\"}\n",
+        "exit": 75
+      },
+      {
+        "stdout": "{\"kind\":\"result\",\"outcome\":\"success\",\"containerId\":\"c1\",\"remoteUser\":\"vscode\",\"remoteWorkspaceFolder\":\"/workspaces/ws\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "status",
+        "ws"
+      ],
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "up",
+        "--ide=none",
+        "--ssh-configure=false",
+        "--id=ws",
+        "--trust",
+        "--",
+        "https://example.com/repo"
+      ]
+    ],
+    "result": {
+      "name": "ws",
+      "containerId": "c1",
+      "user": "vscode",
+      "folder": "/workspaces/ws"
+    }
+  },
+  {
+    "name": "create refuses an untrusted source and removes the workspace",
+    "operation": "create",
+    "input": {
+      "name": "ws",
+      "source": "https://example.com/repo"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"workspace_not_found\",\"message\":\"workspace not found\"}\n",
+        "exit": 75
+      },
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"workspace_untrusted\",\"message\":\"the source is not trusted\"}\n",
+        "exit": 1
+      },
+      {}
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "status",
+        "ws"
+      ],
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "up",
+        "--ide=none",
+        "--ssh-configure=false",
+        "--id=ws",
+        "--require-trust",
+        "--",
+        "https://example.com/repo"
+      ],
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "delete",
+        "ws",
+        "--force"
+      ]
+    ],
+    "error": {
+      "code": "workspace_untrusted",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "start with a trusted source",
+    "operation": "start",
+    "input": {
+      "name": "ws",
+      "trustSource": true
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"ws\",\"state\":\"Running\"}"
+      },
+      {
+        "stdout": "{\"kind\":\"result\",\"outcome\":\"success\",\"containerId\":\"c1\",\"remoteUser\":\"vscode\",\"remoteWorkspaceFolder\":\"/workspaces/ws\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "status",
+        "ws"
+      ],
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "up",
+        "--ide=none",
+        "--ssh-configure=false",
+        "--trust",
+        "--",
+        "ws"
+      ]
+    ],
+    "result": {
+      "name": "ws",
+      "containerId": "c1",
+      "user": "vscode",
+      "folder": "/workspaces/ws"
     }
   }
 ]
