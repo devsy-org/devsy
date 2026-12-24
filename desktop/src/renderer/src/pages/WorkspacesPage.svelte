@@ -213,15 +213,26 @@ async function handleDelete() {
               class="cursor-pointer"
               onclick={() => goto(`/workspaces/${ws.id}`)}
             >
-              <Table.Cell class="font-medium">
-                {workspaceLabel(ws)}
+              <Table.Cell class="min-w-40 whitespace-normal font-medium [overflow-wrap:anywhere]">
+                <button
+                  type="button"
+                  class="text-left hover:underline"
+                  onclick={(e: MouseEvent) => {
+                    e.stopPropagation()
+                    goto(`/workspaces/${ws.id}`)
+                  }}
+                >
+                  {workspaceLabel(ws)}
+                </button>
                 {#if ws.displayName}
                   <span class="block text-xs font-normal text-muted-foreground">{ws.id}</span>
                 {/if}
               </Table.Cell>
               <Table.Cell>
                 {#if ws.provider?.name}
-                  <span class={badgeVariants({ variant: "secondary" })}>{ws.provider.name}</span>
+                  <span class="{badgeVariants({ variant: 'secondary' })} max-w-32" title={ws.provider.name}>
+                    <span class="truncate">{ws.provider.name}</span>
+                  </span>
                 {/if}
               </Table.Cell>
               <Table.Cell>

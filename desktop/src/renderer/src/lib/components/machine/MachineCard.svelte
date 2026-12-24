@@ -66,13 +66,19 @@ async function handleDelete() {
 }
 </script>
 
-<button
-  type="button"
-  class="rounded-lg border bg-card p-4 text-left text-card-foreground shadow-sm transition-colors hover:bg-accent/50 w-full"
-  onclick={() => goto(`/machines/${machine.id}`)}
+<div
+  class="relative w-full rounded-lg border bg-card p-4 text-card-foreground shadow-sm transition-colors hover:bg-accent/50"
 >
   <div class="flex items-start justify-between gap-2">
-    <h3 class="font-semibold truncate">{machine.id}</h3>
+    <h3 class="min-w-0 font-semibold">
+      <button
+        type="button"
+        class="block max-w-full truncate text-left after:absolute after:inset-0 after:rounded-lg"
+        onclick={() => goto(`/machines/${machine.id}`)}
+      >
+        {machine.id}
+      </button>
+    </h3>
     {#if machine.status}
       <span class={badgeVariants({ variant: isRunning ? "default" : "outline" })}>{machine.status}</span>
     {/if}
@@ -87,7 +93,7 @@ async function handleDelete() {
     </span>
   </div>
 
-  <div class="mt-3 flex gap-2">
+  <div class="relative mt-3 flex w-fit gap-2">
     {#if isStopped}
       <Button size="sm" onclick={handleStart} disabled={acting}>
         {acting ? "Starting..." : "Start"}
@@ -100,7 +106,7 @@ async function handleDelete() {
     {/if}
     <Button variant="destructive" size="sm" onclick={openDeleteConfirm} disabled={acting || isRunning} title={isRunning ? "Stop the machine before deleting" : undefined}>Delete</Button>
   </div>
-</button>
+</div>
 
 <ConfirmDialog
   bind:open={confirmDeleteOpen}
