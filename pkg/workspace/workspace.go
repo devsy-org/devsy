@@ -327,6 +327,14 @@ func resolveWorkspace(
 	isLocalPath, name := file.IsLocalDir(params.Args[0])
 	workspaceID := ToID(name)
 
+	unlock, err := lockWorkspaceCreation(
+		ctx, devsyConfig.DefaultContext, cmp.Or(params.DesiredID, workspaceID),
+	)
+	if err != nil {
+		return resolvedWorkspace{}, err
+	}
+	defer unlock()
+
 	if params.DesiredID != "" {
 		if Exists(
 			ctx,
@@ -334,12 +342,20 @@ func resolveWorkspace(
 			LookupOptions{ID: params.DesiredID, Owner: params.Owner},
 		) != "" {
 			log.Debugf("workspace id already exists: desiredID=%s", params.DesiredID)
-			return loadExistingWorkspace(devsyConfig, params.DesiredID, params.ChangeLastUsed)
+			return reuseWorkspace(devsyConfig, params.DesiredID, params)
 		}
 		workspaceID = params.DesiredID
 	} else if Exists(ctx, devsyConfig, LookupOptions{ID: workspaceID, Owner: params.Owner}) != "" {
 		log.Debugf("workspace already exists: workspaceID=%s", workspaceID)
-		return loadExistingWorkspace(devsyConfig, workspaceID, params.ChangeLastUsed)
+		return reuseWorkspace(devsyConfig, workspaceID, params)
+	}
+
+	if hasWorkspaceRecord(devsyConfig.DefaultContext, workspaceID) {
+		return resolvedWorkspace{}, fmt.Errorf(
+			"workspace %s exists but could not be loaded, so it was left untouched. "+
+				"Run 'devsy workspace delete %s --force' to remove it",
+			workspaceID, workspaceID,
+		)
 	}
 
 	if params.Source == nil && !isLocalPath && looksLikeLocalPath(params.Args[0]) {
@@ -372,6 +388,47 @@ func resolveWorkspace(
 	}
 
 	return resolved, nil
+}
+
+func reuseWorkspace(
+	devsyConfig *config.Config,
+	workspaceID string,
+	params ResolveParams,
+) (resolvedWorkspace, error) {
+	if params.Source != nil && params.Source.Snapshot != "" {
+		current, err := providerpkg.LoadWorkspaceConfig(devsyConfig.DefaultContext, workspaceID)
+		if err != nil {
+			return resolvedWorkspace{}, err
+		}
+		if current.Source.Snapshot != params.Source.Snapshot {
+			return resolvedWorkspace{}, fmt.Errorf(
+				"workspace %s already exists and was not created from this snapshot, "+
+					"so it was left untouched. Restore into a new workspace ID instead",
+				workspaceID,
+			)
+		}
+	}
+	return loadExistingWorkspace(devsyConfig, workspaceID, params.ChangeLastUsed)
+}
+
+func lockWorkspaceCreation(ctx context.Context, contextName, workspaceID string) (func(), error) {
+	path, err := clientimplementation.WorkspaceLockPath(contextName, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return nil, fmt.Errorf("create workspace locks dir: %w", err)
+	}
+	lock := flock.New(path + ".create")
+	locked, err := lock.TryLock()
+	if err == nil && !locked {
+		log.Infof("waiting for another command that is creating workspace %s", workspaceID)
+		_, err = lock.TryLockContext(ctx, time.Second)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lock workspace creation: %w", err)
+	}
+	return func() { _ = lock.Unlock() }, nil
 }
 
 func localFolderError(source string) error {
