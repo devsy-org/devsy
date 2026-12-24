@@ -183,6 +183,7 @@ type Suite struct {
 
 	// Resolved is the effective privilege after group inheritance.
 	Resolved bool `yaml:"-"`
+	Minutes  int  `yaml:"minutes"`
 }
 
 // LoadManifest parses and validates the embedded manifest.
