@@ -49,7 +49,7 @@ func devpodHome(t *testing.T) string {
 	base := filepath.Join(home, "contexts", "default")
 	for name, record := range map[string]string{
 		"cloud":  `{"name":"cloud","source":{"github":"loft-sh/devpod-provider-aws"}}`,
-		"helper": `{"name":"helper","source":{"url":"https://example.com/helper.yaml?token=hidden"}}`,
+		"helper": `{"name":"helper","source":{"url":"https://example.com/helper.yaml?token=qs-4711"}}`,
 		"gone":   `{"name":"gone","source":{"file":"/does/not/exist.yaml"}}`,
 		"broken": `{`,
 	} {
@@ -75,7 +75,7 @@ func fakeResolve(_ context.Context, source string) (*Manifest, error) {
 	switch source {
 	case "aws":
 		return manifest, nil
-	case "https://example.com/helper.yaml?token=hidden":
+	case "https://example.com/helper.yaml?token=qs-4711":
 		manifest.Raw = []byte(`command: ["${DEVPOD} helper"]`)
 		return manifest, nil
 	}
@@ -122,7 +122,7 @@ func TestPlanCarriesSettingsAndProviders(t *testing.T) {
 	encoded, err := json.Marshal(planned)
 	require.NoError(t, err)
 	assert.NotContains(t, string(encoded), "s3cret")
-	assert.NotContains(t, string(encoded), "hidden")
+	assert.NotContains(t, string(encoded), "qs-4711")
 	assert.NotContains(t, string(encoded), "me@")
 }
 
