@@ -5,6 +5,8 @@ import type {
   LoadCatalogResult,
   LogEntry,
   Machine,
+  MachineProfile,
+  OnExpiry,
   OptionValue,
   Provider,
   ProviderOption,
@@ -93,6 +95,9 @@ export async function workspaceUp(params: {
   prebuildRepository?: string
   platform?: string
   features?: string
+  machineProfile?: string
+  expiresAfter?: string
+  onExpiry?: OnExpiry
   recovery?: boolean
   commandId?: string
 }): Promise<string> {
@@ -243,6 +248,14 @@ export async function providerOptions(
   name: string,
 ): Promise<Record<string, ProviderOption>> {
   return invoke<Record<string, ProviderOption>>("provider_options", { name })
+}
+
+export async function providerProfiles(
+  name: string,
+): Promise<MachineProfile[]> {
+  return (
+    (await invoke<MachineProfile[] | null>("provider_profiles", { name })) ?? []
+  )
 }
 
 export async function providerAvailable(): Promise<string[]> {

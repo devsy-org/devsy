@@ -31,6 +31,7 @@ import { hashWorkspaceRef, trackEvent } from "./analytics.js"
 import type { AppNavigationController } from "./app-navigation.js"
 import { sanitizeAppSettingsPatch } from "./app-settings.js"
 import type { CliInvocationOptions, CliRunner, StreamLine } from "./cli.js"
+import { createExpirySweep } from "./expiry-sweep.js"
 import type { GatewayService } from "./gateway.js"
 import { registerGatewayIpc } from "./gateway-ipc.js"
 import { loadCatalog, resolveCatalogUrl } from "./image-catalog.js"
@@ -411,6 +412,7 @@ function createLogSink(
 export function registerIpcHandlers(deps: IpcDependencies): {
   tunnelProcesses: Map<string, import("node:child_process").ChildProcess>
   scheduleProviderUpdateCheck: () => void
+  scheduleExpirySweep: () => void
   runInitialProviderUpdateCheck: () => void
   workspaceActions: {
     stop: (workspaceId: string) => Promise<void>
@@ -1630,6 +1632,13 @@ export function registerIpcHandlers(deps: IpcDependencies): {
   })
 
   ipcMain.handle(
+    "provider_profiles",
+    async (_event, args: { name: string }) => {
+      return cli.run(["provider", "profile", "list", args.name])
+    },
+  )
+
+  ipcMain.handle(
     "provider_set_options",
     async (
       _event,
@@ -2199,6 +2208,9 @@ export function registerIpcHandlers(deps: IpcDependencies): {
     prebuildRepository?: string
     platform?: string
     features?: string
+    machineProfile?: string
+    expiresAfter?: string
+    onExpiry?: "stop" | "delete"
     recovery?: boolean
     commandId?: string
   }): { commandId: string; completion: Promise<void> } => {
@@ -2219,6 +2231,10 @@ export function registerIpcHandlers(deps: IpcDependencies): {
       cliArgs.push("--prebuild-repo", args.prebuildRepository)
     if (args.platform) cliArgs.push("--platform", args.platform)
     if (args.features) cliArgs.push("--features", args.features)
+    if (args.machineProfile)
+      cliArgs.push("--machine-profile", args.machineProfile)
+    if (args.expiresAfter) cliArgs.push("--expires-after", args.expiresAfter)
+    if (args.onExpiry) cliArgs.push("--on-expiry", args.onExpiry)
     if (args.recovery) cliArgs.push("--recovery")
 
     const wsId = args.workspaceId ?? args.source
@@ -3094,9 +3110,21 @@ export function registerIpcHandlers(deps: IpcDependencies): {
     setInterval(runUpdateCheck, 6 * 60 * 60 * 1000)
   }
 
+  const sweepExpired = createExpirySweep({
+    workspaces: () => state.workspaceList(),
+    prune: () => cli.runRaw(["workspace", "prune", "--expired"]),
+    onError: (error) =>
+      mainLog.warn(`Expired workspace cleanup failed: ${String(error)}`),
+  })
+
+  function scheduleExpirySweep(): void {
+    setInterval(() => void sweepExpired(), 60 * 1000)
+  }
+
   return {
     tunnelProcesses,
     scheduleProviderUpdateCheck: scheduleUpdates,
+    scheduleExpirySweep,
     runInitialProviderUpdateCheck: runUpdateCheck,
     workspaceActions: {
       async stop(workspaceId: string): Promise<void> {

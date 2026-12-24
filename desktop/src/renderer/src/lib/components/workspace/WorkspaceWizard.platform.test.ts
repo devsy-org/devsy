@@ -9,6 +9,7 @@ const workspaceUp = vi.fn().mockResolvedValue("cmd-1")
 
 vi.mock("$lib/ipc/commands.js", () => ({
   getImagePlatforms: (...args: unknown[]) => getImagePlatforms(...args),
+  providerProfiles: vi.fn().mockResolvedValue([]),
   getHostPlatform: (...args: unknown[]) => getHostPlatform(...args),
   workspaceUp: (...args: unknown[]) => workspaceUp(...args),
   openDirectoryDialog: vi.fn(),

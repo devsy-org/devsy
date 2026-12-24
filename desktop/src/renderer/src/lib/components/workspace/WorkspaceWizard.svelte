@@ -29,6 +29,7 @@ import { badgeVariants } from "$lib/components/ui/badge/index.js"
 import LanguageIcon from "$lib/components/workspace/LanguageIcon.svelte"
 import ImagePicker from "$lib/components/workspace/ImagePicker.svelte"
 import AgentPicker from "$lib/components/workspace/AgentPicker.svelte"
+import WorkspaceResources from "$lib/components/workspace/WorkspaceResources.svelte"
 import { agentFeatures, imageCatalog } from "$lib/stores/imageCatalog.js"
 import ConfirmDialog from "$lib/components/layout/ConfirmDialog.svelte"
 import LogTable from "$lib/components/log/LogTable.svelte"
@@ -54,6 +55,7 @@ import type {
 import { onCommandProgress, onWorkspaceStatus } from "$lib/ipc/events.js"
 import type {
   CommandProgress,
+  OnExpiry,
   WorkspaceJob,
   WorkspaceStatus,
 } from "$lib/types/index.js"
@@ -272,6 +274,9 @@ let workspaceFolder = $state("")
 let advancedOpen = $state(false)
 let selectedIde = $state("none")
 let selectedAgents = $state<string[]>([])
+let machineProfile = $state("")
+let expiresAfter = $state("")
+let onExpiry = $state<OnExpiry>("stop")
 let chosenAgents = $derived(
   $imageCatalog.agents.filter((agent) => selectedAgents.includes(agent.id)),
 )
@@ -546,6 +551,9 @@ function reset() {
   advancedOpen = false
   selectedIde = "none"
   selectedAgents = []
+  machineProfile = ""
+  expiresAfter = ""
+  onExpiry = "stop"
   workspaceName = ""
   displayLabel = ""
   displayLabelTouched = false
@@ -887,6 +895,9 @@ async function handleLaunch(recovery = false) {
           ? emulationTarget
           : undefined,
       features: agentFeatures($imageCatalog.agents, selectedAgents),
+      machineProfile: machineProfile || undefined,
+      expiresAfter: expiresAfter || undefined,
+      onExpiry: expiresAfter ? onExpiry : undefined,
       recovery,
     })
 
@@ -1457,6 +1468,13 @@ function selectTemplate(t: { name: string; source: string }) {
             />
             <p id="workspace-name-help" class="text-xs text-muted-foreground">Permanent internal identifier and canonical SSH host name. Leave blank to derive it from the source.</p>
           </div>
+
+          <WorkspaceResources
+            provider={selectedProvider}
+            bind:machineProfile
+            bind:expiresAfter
+            bind:onExpiry
+          />
 
           {#if resolvedIdInvalid}
             <Alert.Root>

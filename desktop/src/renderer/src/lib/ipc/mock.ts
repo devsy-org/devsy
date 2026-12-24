@@ -657,6 +657,7 @@ const COMMANDS: Record<string, Handler> = {
   provider_refresh_state: () => ({ ok: true }),
   provider_get_update_cache: () => ({ updates: {}, lastCheckedAt: hourAgo }),
   provider_options: () => PROVIDER_OPTIONS,
+  provider_profiles: () => [],
   provider_set_options: () => undefined,
   provider_release_job: () => undefined,
 
