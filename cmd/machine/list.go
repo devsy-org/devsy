@@ -120,6 +120,13 @@ func printMachinesJSON(devsyConfig *config.Config, entries []os.DirEntry) error 
 		return err
 	}
 
+	for _, machine := range machines {
+		machine.Provider.Options = provider.MaskPasswordValues(
+			machine.Provider.Options,
+			provider.OptionDefinitionsFor(devsyConfig, machine.Provider.Name),
+		)
+	}
+
 	out, err := json.Marshal(machines)
 	if err != nil {
 		return err

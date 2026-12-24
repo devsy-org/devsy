@@ -75,7 +75,7 @@ func (cmd *ListCmd) Run(ctx context.Context) error {
 	}
 	switch mode {
 	case output.ModeJSON:
-		if err := printJSONWorkspaces(workspaces); err != nil {
+		if err := printJSONWorkspaces(devsyConfig, workspaces); err != nil {
 			return err
 		}
 	case output.ModePlain:
@@ -91,9 +91,18 @@ func sortWorkspacesByLastUsed(workspaces []*provider.Workspace) {
 	})
 }
 
-func printJSONWorkspaces(workspaces []*provider.Workspace) error {
+func printJSONWorkspaces(devsyConfig *config.Config, workspaces []*provider.Workspace) error {
 	sortWorkspacesByLastUsed(workspaces)
-	out, err := json.Marshal(provider.NewWorkspaceListEntries(workspaces))
+	entries := provider.NewWorkspaceListEntries(workspaces)
+	for _, entry := range entries {
+		masked := *entry.Workspace
+		masked.Provider.Options = provider.MaskPasswordValues(
+			masked.Provider.Options,
+			provider.OptionDefinitionsFor(devsyConfig, masked.Provider.Name),
+		)
+		entry.Workspace = &masked
+	}
+	out, err := json.Marshal(entries)
 	if err != nil {
 		return err
 	}
