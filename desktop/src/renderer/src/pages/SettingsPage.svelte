@@ -217,7 +217,7 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
       <div class="mt-4 space-y-6">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <Label>Desktop Application Logging</Label>
+            <Label for="setting-desktop-application-logging">Desktop Application Logging</Label>
             <p class="text-xs text-muted-foreground">Controls diagnostic detail emitted by the desktop application</p>
           </div>
           <Select.Root
@@ -225,7 +225,7 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
             value={$desktopLogLevel}
             onValueChange={(v) => { if (v) updateDesktopSettings({ desktopLogLevel: v as LogLevel }) }}
           >
-            <Select.Trigger class="h-9 w-full sm:w-[280px]"><span>{LOG_LEVEL_OPTIONS.find((o) => o.value === $desktopLogLevel)?.label ?? "Info"}</span></Select.Trigger>
+            <Select.Trigger id="setting-desktop-application-logging" class="h-9 w-full sm:w-[280px]"><span>{LOG_LEVEL_OPTIONS.find((o) => o.value === $desktopLogLevel)?.label ?? "Info"}</span></Select.Trigger>
             <Select.Content>
               {#each LOG_LEVEL_OPTIONS as o (o.value)}
                 <Select.Item value={o.value} label={o.label} />
@@ -236,11 +236,11 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
 
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <Label>CLI Capture Logging</Label>
+            <Label for="setting-cli-capture-logging">CLI Capture Logging</Label>
             <p class="text-xs text-muted-foreground">Controls diagnostic detail captured from CLI commands launched by the desktop</p>
           </div>
           <Select.Root type="single" value={$cliCaptureLogLevel} onValueChange={(v) => { if (v) updateDesktopSettings({ cliCaptureLogLevel: v as LogLevel }) }}>
-            <Select.Trigger class="h-9 w-full sm:w-[280px]"><span>{LOG_LEVEL_OPTIONS.find((o) => o.value === $cliCaptureLogLevel)?.label ?? "Info"}</span></Select.Trigger>
+            <Select.Trigger id="setting-cli-capture-logging" class="h-9 w-full sm:w-[280px]"><span>{LOG_LEVEL_OPTIONS.find((o) => o.value === $cliCaptureLogLevel)?.label ?? "Info"}</span></Select.Trigger>
             <Select.Content>{#each LOG_LEVEL_OPTIONS as o (o.value)}<Select.Item value={o.value} label={o.label} />{/each}</Select.Content>
           </Select.Root>
         </div>
@@ -249,7 +249,7 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
 
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <Label>On Build Failure</Label>
+            <Label for="setting-on-build-failure">On Build Failure</Label>
             <p class="text-xs text-muted-foreground">What to do when a dev container build fails</p>
           </div>
           <Select.Root
@@ -262,7 +262,7 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
               }
             }}
           >
-            <Select.Trigger class="h-9 w-full sm:w-[280px]">
+            <Select.Trigger id="setting-on-build-failure" class="h-9 w-full sm:w-[280px]">
               <span>{ON_BUILD_FAILURE_OPTIONS.find((o) => o.value === local.onBuildFailure)?.label ?? "Prompt with recovery options"}</span>
             </Select.Trigger>
             <Select.Content>
@@ -274,9 +274,9 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
         </div>
 
         <div class="space-y-2">
-          <Label>SSH Key for Git Commit Signing</Label>
+          <Label for="setting-ssh-key-for-git-commit-signing">SSH Key for Git Commit Signing</Label>
           <p class="text-xs text-muted-foreground">Path to SSH key for signing Git commits</p>
-          <Input
+          <Input id="setting-ssh-key-for-git-commit-signing"
             value={local.sshKeyPath}
             placeholder="~/.ssh/id_ed25519"
             oninput={(e) => (local.sshKeyPath = e.currentTarget.value)}
@@ -290,8 +290,8 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
         <div class="space-y-4">
           <h2 class="text-lg font-semibold">Proxy Configuration</h2>
           <div class="space-y-2">
-            <Label>HTTP Proxy</Label>
-            <Input
+            <Label for="setting-http-proxy">HTTP Proxy</Label>
+            <Input id="setting-http-proxy"
               value={local.httpProxy}
               placeholder="http://proxy:8080"
               oninput={(e) => (local.httpProxy = e.currentTarget.value)}
@@ -300,8 +300,8 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
             />
           </div>
           <div class="space-y-2">
-            <Label>HTTPS Proxy</Label>
-            <Input
+            <Label for="setting-https-proxy">HTTPS Proxy</Label>
+            <Input id="setting-https-proxy"
               value={local.httpsProxy}
               placeholder="https://proxy:8443"
               oninput={(e) => (local.httpsProxy = e.currentTarget.value)}
@@ -310,8 +310,8 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
             />
           </div>
           <div class="space-y-2">
-            <Label>No Proxy</Label>
-            <Input
+            <Label for="setting-no-proxy">No Proxy</Label>
+            <Input id="setting-no-proxy"
               value={local.noProxy}
               placeholder="localhost,127.0.0.1,.internal"
               oninput={(e) => (local.noProxy = e.currentTarget.value)}
@@ -416,7 +416,7 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
         <div class="mt-4 space-y-6">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <Label>Workspace Notifications</Label>
+              <Label for="setting-workspace-notifications">Workspace Notifications</Label>
               <p class="text-xs text-muted-foreground">System notifications when workspace start and stop operations finish</p>
             </div>
             <Select.Root
@@ -426,7 +426,7 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
                 if (v) updateDesktopSettings({ trayNotifications: v as TrayNotificationLevel })
               }}
             >
-              <Select.Trigger class="h-9 w-full sm:w-[280px]">
+              <Select.Trigger id="setting-workspace-notifications" class="h-9 w-full sm:w-[280px]">
                 <span>{NOTIFICATION_OPTIONS.find((o) => o.value === $trayNotifications)?.label ?? "Failures only"}</span>
               </Select.Trigger>
               <Select.Content>
