@@ -47,7 +47,10 @@ import {
   workspaces,
   workspaceJobs,
   reloadWorkspaces,
+  workspacesLoadError,
+  workspacesLoading,
 } from "$lib/stores/workspaces.js"
+import LoadError from "$lib/components/LoadError.svelte"
 import { addTerminal, removeTerminal } from "$lib/stores/terminals.js"
 import { destroyTerminalInstance } from "$lib/stores/terminal-instances.js"
 import { terminalCreateSsh, terminalClose } from "$lib/ipc/terminal.js"
@@ -844,13 +847,21 @@ async function savePresentation() {
     </section>
   {:else if workspace && linkOwnership === "pending"}
     <p class="text-sm text-muted-foreground">Checking run history...</p>
+  {:else if !workspace && $workspacesLoading}
+    <p class="text-sm text-muted-foreground" role="status">Loading workspace...</p>
+  {:else if !workspace && $workspacesLoadError}
+    <LoadError title="Could not load this workspace" message={$workspacesLoadError} />
   {:else if !workspace}
-    <p class="text-muted-foreground">Workspace not found.</p>
+    <div class="space-y-3">
+      <p class="text-muted-foreground">Workspace not found. It may have been deleted or belong to another context.</p>
+      <Button variant="outline" size="sm" onclick={() => goto("/workspaces")}>Show all workspaces</Button>
+    </div>
   {:else}
     <section aria-label="Workspace status and actions" class="rounded-xl border bg-card p-5 sm:p-6">
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div class="w-full min-w-0 space-y-3">
           <div class="flex flex-wrap items-center gap-3">
+            <div class="flex min-w-0 max-w-full items-center gap-2">
             <h1 class="min-w-0 text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{workspaceDisplayLabel}</h1>
             {#if !isPlatformWorkspace && !editingPresentation}
               <Button data-slot="workspace-presentation-edit-btn" variant="ghost" size="icon-sm" onclick={startPresentationEdit}>
@@ -858,6 +869,7 @@ async function savePresentation() {
                 <span class="sr-only">Edit display label and SSH alias</span>
               </Button>
             {/if}
+            </div>
             {#if inRecovery}
               <span class="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
                 <LifeBuoy class="h-3 w-3" />
@@ -1408,7 +1420,7 @@ async function savePresentation() {
           {:else}
             <div class="flex min-h-0 flex-1 items-center justify-center rounded-md border bg-muted/50">
               <div class="text-center">
-                <p class="text-muted-foreground">No active terminal session.</p>
+                <p class="text-muted-foreground">{isStopped ? "Start the workspace to open a terminal." : "No active terminal session."}</p>
                 <Button size="sm" class="mt-3" onclick={handleConnect} disabled={connecting || isStopped}>
                   {connecting ? "Connecting..." : "Connect to workspace"}
                 </Button>
