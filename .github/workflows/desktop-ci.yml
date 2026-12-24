@@ -18,6 +18,7 @@ jobs:
       pull-requests: read
     outputs:
       desktop: ${{ steps.filter.outputs.desktop }}
+      builds: ${{ steps.builds.outputs.builds }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
@@ -28,6 +29,13 @@ jobs:
               - 'desktop/**'
               - 'logging/desktop/**'
               - '.github/workflows/desktop-ci.yml'
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+
+      - id: builds
+        run: go run ./hack/ci desktop-matrix --event="$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
 
   lint-and-test:
     needs: changes
@@ -78,20 +86,7 @@ jobs:
     if: needs.changes.outputs.desktop == 'true'
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            go-os: darwin
-            go-arch: universal
-            builder-args: --mac
-          - os: windows-2022
-            go-os: windows
-            go-arch: amd64
-            builder-args: --win
-          - os: ubuntu-latest
-            go-os: linux
-            go-arch: amd64
-            builder-args: --linux
+      matrix: ${{ fromJSON(needs.changes.outputs.builds) }}
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45

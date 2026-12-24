@@ -128,6 +128,12 @@ A test that ran and failed still blocks, and nightly and manual runs stay
 strict. It is set for macOS while hosted runners are short. Delete the line to
 make those jobs required again.
 
+`skip_on_pull_request_and_push: true` on a unit runner leaves its jobs out of
+pull request and main push runs altogether, including the desktop build for the
+same runner label in `desktop_builds`. Nightly, manual and release runs keep
+them. It is set for macOS while hosted runners are short; delete the line to run
+those jobs again.
+
 ## Adding tests
 
 - **Go unit test in an ordinary package**: no change. The `packages` step finds

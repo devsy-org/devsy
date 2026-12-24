@@ -331,6 +331,9 @@ func matrixInclude(m *Manifest, group string, opts selectionOptions) (any, error
 func unitMatrixEntries(m *Manifest, opts selectionOptions) []matrixUnitEntry {
 	entries := make([]matrixUnitEntry, 0, len(m.Unit.Runners))
 	for _, r := range m.Unit.Runners {
+		if r.skipped(opts.event) {
+			continue
+		}
 		race, reason := unitRace(r, opts)
 		shards := max(r.Shards, 1)
 		if !race && r.ShardsWithoutRace > 0 {
