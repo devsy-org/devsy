@@ -42,8 +42,9 @@ type collector struct {
 }
 
 func Collect(opts Options) ([]File, error) {
-	secrets := append(slices.Clone(opts.Environment), storedOptions(opts.DataDir)...)
-	c := &collector{opts: opts, cleaner: newCleaner(secrets, opts.Home)}
+	stored := storedSecrets(opts.DataDir)
+	environment := append(slices.Clone(opts.Environment), stored.environment...)
+	c := &collector{opts: opts, cleaner: newCleaner(environment, stored.passwords, opts.Home)}
 
 	c.add("about.txt", c.cleaner.text([]byte(opts.About)))
 
