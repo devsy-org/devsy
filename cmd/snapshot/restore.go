@@ -86,7 +86,7 @@ func (cmd *RestoreCmd) Run(
 		return err
 	}
 
-	if err := checkRestoreTarget(cmd.Context, ws.ID, snapshotRef); err != nil {
+	if err := checkRestoreTarget(devsyConfig.DefaultContext, ws.ID, snapshotRef); err != nil {
 		return err
 	}
 
