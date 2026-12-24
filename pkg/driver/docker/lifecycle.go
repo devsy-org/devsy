@@ -42,7 +42,9 @@ func (d *dockerDriver) requireDevContainer(
 func (d *dockerDriver) CommandDevContainer(
 	ctx context.Context,
 	params *driver.CommandParams,
-) error {
+) (err error) {
+	defer func() { err = withContextErr(ctx, err) }()
+
 	container, err := d.requireDevContainer(ctx, params.WorkspaceID)
 	if err != nil {
 		return err
@@ -70,6 +72,14 @@ func (d *dockerDriver) CommandDevContainer(
 		return fmt.Errorf("run command in container: %w", err)
 	}
 	return nil
+}
+
+func withContextErr(ctx context.Context, err error) error {
+	cause := ctx.Err()
+	if err == nil || cause == nil || errors.Is(err, cause) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", cause, err)
 }
 
 // SupportsRequireRunning reports that CommandDevContainer honors RequireRunning.
