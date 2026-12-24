@@ -190,9 +190,9 @@ func (r *tunnelRuntime) ProbeEnv(
 	target ContainerTarget,
 	probe string,
 ) map[string]string {
-	return probeEnvWithCommand(ctx, probe, func(script string, stdout io.Writer) error {
+	return probeEnvWithCommand(ctx, probe, func(flag, command string, stdout io.Writer) error {
 		code, err := r.Exec(ctx, ExecRequest{
-			Target: target, Argv: []string{"sh", "-c", script}, Stdout: stdout, Stderr: io.Discard,
+			Target: target, Argv: []string{"sh", flag, command}, Stdout: stdout, Stderr: io.Discard,
 		})
 		if err == nil && code != 0 {
 			return fmt.Errorf("environment probe exited with code %d", code)

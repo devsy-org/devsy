@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -763,9 +764,43 @@ func mergeRemoteEnv(
 		}
 	}
 
-	config.MergePATH(retEnv, remoteEnv, probedEnv, remoteUser)
+	mergePATH(retEnv, remoteEnv, probedEnv, remoteUser)
 
 	return retEnv
+}
+
+func mergePATH(
+	retEnv map[string]string,
+	remoteEnv map[string]*string,
+	probedEnv map[string]string,
+	remoteUser string,
+) {
+	remotePath, remoteOk := remoteEnv["PATH"]
+	if !remoteOk {
+		return
+	}
+	// nil PATH means unset - already handled by the delete above.
+	if remotePath == nil {
+		return
+	}
+	probedPath, probeOk := probedEnv["PATH"]
+	if !probeOk {
+		return
+	}
+	sbinRegex := regexp.MustCompile(`/sbin(/|$)`)
+	probedTokens := strings.Split(probedPath, ":")
+	insertAt := 0
+	for e := range strings.SplitSeq(*remotePath, ":") {
+		i := slices.Index(probedTokens, e)
+		if i == -1 {
+			if remoteUser == "root" || !sbinRegex.MatchString(e) {
+				probedTokens = slices.Insert(probedTokens, insertAt, e)
+			}
+		} else {
+			insertAt = i + 1
+		}
+	}
+	retEnv["PATH"] = strings.Join(probedTokens, ":")
 }
 
 func buildCommandArgs(c []string, remoteUser, currentUsername string) []string {
