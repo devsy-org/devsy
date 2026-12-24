@@ -18,6 +18,7 @@ describe("toasts store", () => {
   it("success calls sonner.success and adds to history", () => {
     toasts.success("It worked!")
     expect(sonnerToast.success).toHaveBeenCalledWith("It worked!", {
+      id: expect.any(String),
       duration: 5000,
     })
     const history = get(notificationHistory)
@@ -29,6 +30,7 @@ describe("toasts store", () => {
   it("error calls sonner.error and adds to history", () => {
     toasts.error("Something failed")
     expect(sonnerToast.error).toHaveBeenCalledWith("Something failed", {
+      id: expect.any(String),
       duration: 8000,
     })
     const history = get(notificationHistory)
@@ -38,7 +40,10 @@ describe("toasts store", () => {
 
   it("info calls sonner.info and adds to history", () => {
     toasts.info("FYI")
-    expect(sonnerToast.info).toHaveBeenCalledWith("FYI", { duration: 5000 })
+    expect(sonnerToast.info).toHaveBeenCalledWith("FYI", {
+      id: expect.any(String),
+      duration: 5000,
+    })
     const history = get(notificationHistory)
     expect(history[0].message).toBe("FYI")
     expect(history[0].variant).toBe("default")
