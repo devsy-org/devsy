@@ -47,6 +47,15 @@ func isRecoveryContainer(details *config.ContainerDetails) bool {
 		details.Config.Labels[pkgconfig.DockerRecoveryLabel] == pkgconfig.LabelValueTrue
 }
 
+func (r *runner) noteRecoveryContainer(details *config.ContainerDetails) {
+	if !isRecoveryContainer(details) {
+		return
+	}
+	r.recovering = true
+	log.Warn("this workspace is still running the recovery container; " +
+		"after fixing devcontainer.json, run up with --recreate to rebuild it")
+}
+
 func recoveryDevContainerConfig(parsed *config.SubstitutedConfig) *config.SubstitutedConfig {
 	cloned := config.CloneDevContainerConfig(parsed.Config)
 	cloned.Features = nil
