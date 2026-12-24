@@ -20,7 +20,11 @@ func StartCredentialsServer(
 		return 0, err
 	}
 
-	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", net.JoinHostPort("localhost", strconv.Itoa(port)))
+	ln, err := (&net.ListenConfig{}).Listen(
+		ctx,
+		"tcp",
+		net.JoinHostPort("localhost", strconv.Itoa(port)),
+	)
 	if err != nil {
 		return 0, fmt.Errorf("listen on port %d: %w", port, err)
 	}
