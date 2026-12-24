@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/devsy-org/devsy/cmd/batch"
 	"github.com/devsy-org/devsy/cmd/ci"
 	"github.com/devsy-org/devsy/cmd/cliruntime"
 	"github.com/devsy-org/devsy/cmd/completion"
@@ -144,6 +145,7 @@ func BuildRoot() (*cobra.Command, *flags.GlobalFlags) {
 
 func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags) {
 	rootCmd.AddCommand(
+		batch.NewBatchCmd(globalFlags),
 		ci.NewCICmd(globalFlags),
 		repro.NewReproCmd(globalFlags),
 		cliconfig.NewConfigCmd(globalFlags),

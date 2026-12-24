@@ -1,4 +1,5 @@
 .
+./cmd/batch
 ./cmd/cliruntime
 ./cmd/container
 ./cmd/devsy-agent
@@ -34,6 +35,7 @@
 ./hack/merge_mac_metadata
 ./hack/rewrite_manifest_urls
 ./internal/atomicfile
+./internal/batch
 ./internal/goleaktest
 ./internal/optionvalidate
 ./internal/pathutil
