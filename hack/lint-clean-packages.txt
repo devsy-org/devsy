@@ -9,6 +9,7 @@
 ./cmd/internal/managedvalue
 ./cmd/internal/secretstore
 ./cmd/migrate
+./cmd/support
 ./e2e/cmd/ghfixture
 ./e2e/tests/build
 ./e2e/tests/configapply
@@ -38,9 +39,11 @@
 ./internal/analyticsbackend
 ./internal/atomicfile
 ./internal/batch
+./internal/clilog
 ./internal/goleaktest
 ./internal/optionvalidate
 ./internal/pathutil
+./internal/supportbundle
 ./pkg/client/proxycmd
 ./pkg/clierr
 ./pkg/compress
