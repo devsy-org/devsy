@@ -249,6 +249,23 @@ func (s *HashTestSuite) TestDirectoryHash_LargeDirectoryHashesEveryFile() {
 	s.NotEqual(before, after)
 }
 
+func (s *HashTestSuite) TestDirectoryHash_Symlinks() {
+	s.createFile("assets/one.txt", "1")
+	s.Require().NoError(os.Symlink("assets", filepath.Join(s.tempDir, "current")))
+	s.Require().NoError(os.Symlink("missing", filepath.Join(s.tempDir, "dangling")))
+
+	for _, include := range [][]string{nil, {"current"}} {
+		before, err := DirectoryHash(s.tempDir, nil, include)
+		s.Require().NoError(err)
+
+		s.createFile("assets/one.txt", fmt.Sprint("changed", include))
+		after, err := DirectoryHash(s.tempDir, nil, include)
+		s.Require().NoError(err)
+
+		s.NotEqual(before, after, include)
+	}
+}
+
 func (s *HashTestSuite) TestDirectoryHash_IncludePatterns() {
 	const sourceFile = "src/main.go"
 	s.createFile(includeFilePackageJSON, "1")
