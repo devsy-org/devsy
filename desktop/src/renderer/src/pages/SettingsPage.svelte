@@ -347,7 +347,7 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
               <Label>Run at Startup</Label>
               <p class="text-xs text-muted-foreground">Launch Devsy automatically after you sign in</p>
             </div>
-            <Switch
+            <Switch aria-label="Run at Startup"
               checked={$runAtStartup}
               onCheckedChange={(v) => updateDesktopSettings({ runAtStartup: v })}
               disabled={loading}
@@ -355,7 +355,7 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
           </div>
 
           {#if $startupStatus?.status === "denied" || $startupStatus?.status === "error"}
-            <p class="text-xs text-yellow-600 dark:text-yellow-400">{$startupStatus.detail}</p>
+            <p class="text-xs text-yellow-700 dark:text-yellow-400">{$startupStatus.detail}</p>
           {/if}
 
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -363,7 +363,7 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
               <Label>Open to Tray on Startup</Label>
               <p class="text-xs text-muted-foreground">Start in the system tray without opening a window. Applies only when Devsy starts automatically; clicking Devsy yourself always opens the window.</p>
             </div>
-            <Switch
+            <Switch aria-label="Open to Tray on Startup"
               checked={$openToTrayOnStartup}
               onCheckedChange={(v) => updateDesktopSettings({ openToTrayOnStartup: v })}
               disabled={loading || !$runAtStartup}
@@ -405,7 +405,7 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
               </div>
             </div>
             {#if $integrationError}
-              <p role="alert" class="text-xs text-yellow-600 dark:text-yellow-400">{$integrationError}</p>
+              <p role="alert" class="text-xs text-yellow-700 dark:text-yellow-400">{$integrationError}</p>
             {/if}
           </div>
         </section>
