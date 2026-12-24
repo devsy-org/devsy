@@ -9,10 +9,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/devsy-org/devsy/internal/netstat"
+	portpkg "github.com/devsy-org/devsy/internal/port"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/netstat"
-	portpkg "github.com/devsy-org/devsy/pkg/port"
 	devssh "github.com/devsy-org/devsy/pkg/ssh"
 	"golang.org/x/crypto/ssh"
 )

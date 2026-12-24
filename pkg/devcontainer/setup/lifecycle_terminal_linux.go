@@ -17,10 +17,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/pty"
 	"github.com/devsy-org/devsy/internal/ssh"
 	"github.com/devsy-org/devsy/pkg/agent/tunnel"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/pty"
 	"github.com/devsy-org/devsy/pkg/ssh/server"
 	"github.com/devsy-org/devsy/pkg/subprocess"
 	"golang.org/x/sys/unix"

@@ -6,9 +6,9 @@ import (
 	"io"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/inject"
 	"github.com/devsy-org/devsy/pkg/agent"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/inject"
 	"github.com/devsy-org/devsy/pkg/log"
 )
 

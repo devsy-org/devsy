@@ -79,7 +79,7 @@ selection:
     - pkg/flags/**
     - pkg/git/**
     - pkg/image/**
-    - pkg/inject/**
+    - internal/inject/**
     - pkg/language/**
     - pkg/log/**
     - pkg/options/**
@@ -114,16 +114,16 @@ unit:
     pkg/pool/egress/channel: 11.1
     cmd/context: 10.4
     pkg/docker: 10.2
-    pkg/ghcredentials: 8.8
+    internal/ghcredentials: 8.8
     pkg/devcontainer: 8.4
     pkg/client/clientimplementation: 7.8
     pkg/tunnel: 7.7
-    pkg/inject: 7.4
+    internal/inject: 7.4
     pkg/provider: 7.4
     pkg/pool/egress: 5.6
     hack/ci: 5.4
-    pkg/gpg: 5.2
-    pkg/task: 5
+    internal/gpg: 5.2
+    internal/task: 5
     pkg/pool/provider/docker: 4.8
     pkg/workspacelogs: 4.4
     pkg/pool/session: 4.4
@@ -179,17 +179,17 @@ unit:
         - pkg/devcontainer/setup/*.go
         - pkg/driver/microsandbox/*.go
         - pkg/file/*.go
-        - pkg/ghcredentials/*.go
-        - pkg/gpg/*.go
+        - internal/ghcredentials/*.go
+        - internal/gpg/*.go
         - pkg/ide/opener/*.go
         - pkg/ide/zed/*.go
-        - pkg/machineid/*.go
+        - internal/machineid/*.go
         - pkg/open/*.go
         - pkg/pool/audit/*.go
         - pkg/pool/daemon/*.go
         - pkg/provider/*.go
         - pkg/sharedfile/*.go
-        - pkg/task/*.go
+        - internal/task/*.go
     - { runner: windows-latest, timeout_minutes: 40, save_reserve_minutes: 10 }
 
   # Steps run in order on each runner. `os` uses GOOS values; empty means all.
@@ -204,7 +204,7 @@ unit:
       description: agent bootstrap script under BusyBox sh
       os: [linux]
       host_shell: busybox
-      packages: [./pkg/inject]
+      packages: [./internal/inject]
       run: '^(TestBootstrapSuite|TestInjectScript_RealShell.*)$'
       args: [-race, -count=1, -timeout=90s]
 
@@ -212,7 +212,7 @@ unit:
       description: E2E runtime helper packages
       packages:
         - ./e2e/framework/runenv/...
-        - ./pkg/livetee
+        - ./internal/livetee
         - ./e2e/framework/dockerwsl
         - ./e2e/framework/ginkgoreport
         - ./e2e/framework/recordmask
@@ -256,7 +256,7 @@ unit:
     - name: windows-detached-task-storage
       description: native Windows detached task storage and process ownership
       os: [windows]
-      packages: [./pkg/command, ./pkg/task, ./pkg/workspace]
+      packages: [./pkg/command, ./internal/task, ./pkg/workspace]
       require_tests: [TestTaskQueriesRejectUncertainRecords, TestGetWaitsForWriterHoldingExclusiveFileHandle]
       args: [-race, -count=1, -timeout=10m]
 
@@ -271,7 +271,7 @@ unit:
     - name: windows-pty
       description: native Windows pseudoconsole and PTY test helpers
       os: [windows]
-      packages: [./pkg/pty, ./internal/ptytest, ./pkg/terminal]
+      packages: [./internal/pty, ./internal/ptytest, ./pkg/terminal]
       require_tests: [TestStartWindowsSuite, TestPtytestSuite]
       args: [-race, -short, -count=1, -timeout=5m]
 
@@ -424,20 +424,20 @@ e2e:
     - { group: integration, label: ide, paths: ["e2e/tests/ide/**", "cmd/ide/**", "cmd/workspace/set_ide.go", "cmd/internal/browser_tunnel.go", "pkg/ide/**", "pkg/ide/opener/**", "pkg/open/**"] }
     - { group: integration, label: machine-provider, paths: ["e2e/tests/machineprovider/**", "cmd/machine/**", "cmd/provider/**", "pkg/driver/custom/**"] }
     - { group: integration, label: integration, paths: ["e2e/tests/integration/**", "cmd/workspace/**", "pkg/workspace/**"] }
-    - { group: integration, label: tunnel, flake_attempts: 2, paths: ["e2e/tests/tunnel/**", "cmd/workspace/**", "pkg/tunnel/**", "pkg/port/**", "pkg/credentials/**"] }
+    - { group: integration, label: tunnel, flake_attempts: 2, paths: ["e2e/tests/tunnel/**", "cmd/workspace/**", "pkg/tunnel/**", "internal/port/**", "pkg/credentials/**"] }
     - { group: integration, label: mcp, paths: ["e2e/tests/mcp/**", "cmd/mcp/**"] }
     - { group: integration, label: provider, free_disk_space: true, install_kind: true, flake_attempts: 2, paths: ["e2e/tests/provider/**", "cmd/provider/**", "pkg/provider/**", "pkg/options/**", "providers/**"] }
-    - { group: integration, label: ssh, fixtures: [ghfixture-linux], pr_smoke: true, paths: ["e2e/tests/ssh/**", "cmd/workspace/ssh.go", "cmd/workspace/port_forward.go", "cmd/workspace/gpg_tunnel.go", "cmd/internal/inworkspace/ssh_*.go", "cmd/internal/container_tunnel.go", "cmd/internal/inworkspace/gh.go", "cmd/internal/inworkspace/install_gh_wrapper.go", "cmd/internal/inworkspace/git_*.go", "pkg/ssh/**", "pkg/gpg/**", "pkg/credentials/**", "pkg/ghcredentials/**", "pkg/gitcredentials/**", "pkg/gitsshsigning/**", "pkg/port/**"] }
+    - { group: integration, label: ssh, fixtures: [ghfixture-linux], pr_smoke: true, paths: ["e2e/tests/ssh/**", "cmd/workspace/ssh.go", "cmd/workspace/port_forward.go", "cmd/workspace/gpg_tunnel.go", "cmd/internal/inworkspace/ssh_*.go", "cmd/internal/container_tunnel.go", "cmd/internal/inworkspace/gh.go", "cmd/internal/inworkspace/install_gh_wrapper.go", "cmd/internal/inworkspace/git_*.go", "pkg/ssh/**", "internal/gpg/**", "pkg/credentials/**", "internal/ghcredentials/**", "internal/gitcredentials/**", "pkg/gitsshsigning/**", "internal/port/**"] }
     - { group: integration, label: ssh-agent-forward, paths: ["e2e/tests/ssh/**", "cmd/internal/inworkspace/ssh_*.go", "pkg/ssh/**"] }
     - { group: integration, label: ssh-gateway, paths: ["e2e/tests/ssh/**", "cmd/gateway/**", "internal/gateway/**", "cmd/workspace/ssh.go", "cmd/internal/inworkspace/ssh_*.go", "pkg/ssh/**", "pkg/tunnel/**"] }
-    - { group: integration, label: ssh-ports-attributes, paths: ["e2e/tests/ssh/**", "cmd/internal/container_tunnel.go", "pkg/port/**", "pkg/netstat/**", "pkg/devcontainer/config/**"] }
-    - { group: integration, label: ssh-tunnel-mode, paths: ["e2e/tests/ssh/**", "cmd/workspace/up/**", "cmd/workspace/task*.go", "pkg/ssh/**", "pkg/task/**", "pkg/command/**"] }
-    - { group: integration, label: task-cancel, paths: ["e2e/tests/ssh/**", "cmd/workspace/task*.go", "cmd/workspace/stop.go", "pkg/task/**", "pkg/command/**"] }
+    - { group: integration, label: ssh-ports-attributes, paths: ["e2e/tests/ssh/**", "cmd/internal/container_tunnel.go", "internal/port/**", "internal/netstat/**", "pkg/devcontainer/config/**"] }
+    - { group: integration, label: ssh-tunnel-mode, paths: ["e2e/tests/ssh/**", "cmd/workspace/up/**", "cmd/workspace/task*.go", "pkg/ssh/**", "internal/task/**", "pkg/command/**"] }
+    - { group: integration, label: task-cancel, paths: ["e2e/tests/ssh/**", "cmd/workspace/task*.go", "cmd/workspace/stop.go", "internal/task/**", "pkg/command/**"] }
     - { group: integration, label: ssh-credentials-server-race, paths: ["e2e/tests/ssh/**", "cmd/workspace/ssh.go", "cmd/internal/container_tunnel.go", "pkg/credentials/**"] }
     - { group: integration, label: build, install_kind: true, requires_secret: true, pr_smoke: true, paths: ["e2e/tests/build/**", "cmd/workspace/build.go", "pkg/devcontainer/build/**", "pkg/devcontainer/feature/**", "pkg/dockerfile/**", "pkg/devcontainer/metadata/**", "pkg/devcontainer/buildkit/**", "pkg/driver/docker/**"] }
     - group: integration
       label: docker-install
-      paths: ["e2e/tests/dockerinstall/**", "pkg/dockerinstall/**", "pkg/docker/**", "pkg/driver/docker/**", "providers/docker/**"]
+      paths: ["e2e/tests/dockerinstall/**", "internal/dockerinstall/**", "pkg/docker/**", "pkg/driver/docker/**", "providers/docker/**"]
       host_setup: [remove-docker]
       post_checks: [docker-installed]
     - { group: integration, label: exec, paths: ["e2e/tests/exec/**", "cmd/workspace/exec.go", "pkg/driver/docker/**", "pkg/ssh/**"] }
@@ -448,14 +448,14 @@ e2e:
     - { group: integration, label: rename, paths: ["e2e/tests/rename/**", "cmd/workspace/rename.go", "pkg/workspace/**", "pkg/ssh/**", "pkg/ide/vscode/**"] }
     - { group: integration, label: delivery, paths: ["e2e/tests/delivery/**", "cmd/workspace/up/up.go", "cmd/workspace/up/**", "pkg/devcontainer/**", "pkg/driver/docker/**"] }
     - { group: integration, label: logs, paths: ["e2e/tests/logs/**", "cmd/workspace/logs.go", "cmd/workspace/setup_logs.go", "cmd/internal/logs_daemon.go", "cmd/internal/runusercommands.go", "pkg/devcontainer/setup/**"] }
-    - { group: integration, label: templates, paths: ["e2e/tests/template/**", "cmd/template/**", "pkg/inject/fill*.go"] }
+    - { group: integration, label: templates, paths: ["e2e/tests/template/**", "cmd/template/**", "internal/inject/fill*.go"] }
     - { group: integration, label: config-apply, paths: ["e2e/tests/configapply/**", "pkg/devcontainer/config/**", "pkg/driver/docker/**"] }
     - { group: integration, label: run-user-commands, paths: ["e2e/tests/runusercommands/**", "cmd/internal/runusercommands.go", "pkg/devcontainer/setup/**"] }
     - { group: integration, label: config-read, paths: ["e2e/tests/configread/**", "cmd/workspace/describe.go", "pkg/devcontainer/config/**", "pkg/compose/**"] }
     - { group: integration, label: up-workspaces, free_disk_space: true, install_kind: true, pr_smoke: true, paths: ["e2e/tests/up/**", "cmd/workspace/up/up.go", "cmd/workspace/events.go", "cmd/container/**", "pkg/git/**", "pkg/language/**", "pkg/envfile/**"] }
-    - { group: integration, label: up-behaviors, paths: ["e2e/tests/up/**", "pkg/dotfiles/**", "pkg/ide/openvscode/**", "pkg/devcontainer/**"] }
+    - { group: integration, label: up-behaviors, paths: ["e2e/tests/up/**", "internal/dotfiles/**", "pkg/ide/openvscode/**", "pkg/devcontainer/**"] }
     - { group: integration, label: up-handle-errors, free_disk_space: true, install_kind: true, paths: ["e2e/tests/up/**", "cmd/workspace/up/**", "pkg/exitcode/**", "pkg/devcontainer/**"] }
-    - { group: integration, label: up-private-token, requires_secret: true, paths: ["e2e/tests/up/up_private_token.go", "cmd/internal/inworkspace/git_credentials.go", "pkg/git/**", "pkg/gitcredentials/**"] }
+    - { group: integration, label: up-private-token, requires_secret: true, paths: ["e2e/tests/up/up_private_token.go", "cmd/internal/inworkspace/git_credentials.go", "pkg/git/**", "internal/gitcredentials/**"] }
     - { group: integration, label: up-provider-kubernetes, free_disk_space: true, install_kind: true, pr_smoke: true, paths: ["e2e/tests/up/provider_kubernetes*.go", "pkg/driver/kubernetes/**", "providers/kubernetes/**", "cmd/internal/inworkspace/ssh_git_clone.go"] }
     - { group: integration, label: up-provider-kubernetes-restricted-scc, free_disk_space: true, install_kind: true, paths: ["e2e/tests/up/provider_kubernetes*.go", "pkg/driver/kubernetes/**", "providers/kubernetes/**", "cmd/internal/inworkspace/ssh_git_clone.go"] }
     - { group: integration, label: up-provider-kubernetes-inactivity, free_disk_space: true, install_kind: true, test_timeout: 60m, job_timeout_minutes: 75, paths: ["e2e/tests/up/provider_kubernetes_inactivity.go", "pkg/driver/kubernetes/**", "providers/kubernetes/**", "cmd/internal/agent_daemon.go", "cmd/internal/inworkspace/ssh_server.go", "cmd/internal/agentcontainer/daemon.go", "pkg/daemon/agent/**"] }
@@ -491,8 +491,8 @@ e2e:
     - { group: integration, label: up-docker-wsl, runner: windows-latest, install_kind: true, test_timeout: 900s, job_timeout_minutes: 14, pr_smoke: true, paths: ["e2e/tests/up/docker_wsl.go", "pkg/driver/docker/**", "pkg/docker/**", "providers/docker/**", "e2e/framework/dockerwsl/**", "hack/podman_ci/**"] }
     - { group: integration, label: up-features, runner: windows-latest, install_kind: true, test_timeout: 900s, job_timeout_minutes: 12, paths: ["e2e/tests/up-features/**", "pkg/devcontainer/feature/**", "pkg/devcontainer/build/**"] }
     - { group: integration, label: ssh-proxy-command, runner: windows-latest, install_kind: true, test_timeout: 900s, job_timeout_minutes: 12, paths: ["e2e/tests/ssh/**", "cmd/workspace/ssh.go", "cmd/internal/inworkspace/ssh_*.go", "pkg/ssh/**", "e2e/framework/dockerwsl/**", "hack/podman_ci/**"] }
-    - { group: integration, label: ssh-tunnel-mode, runner: windows-latest, install_kind: true, test_timeout: 900s, job_timeout_minutes: 12, paths: ["e2e/tests/ssh/**", "cmd/workspace/up/**", "cmd/workspace/task*.go", "pkg/ssh/**", "pkg/task/**", "pkg/command/**", "e2e/framework/dockerwsl/**", "hack/podman_ci/**"] }
-    - { group: integration, label: task-cancel, runner: windows-latest, install_podman: rootful, test_timeout: 900s, job_timeout_minutes: 12, paths: ["e2e/tests/ssh/**", "cmd/workspace/task*.go", "cmd/workspace/stop.go", "pkg/task/**", "pkg/command/**"] }
+    - { group: integration, label: ssh-tunnel-mode, runner: windows-latest, install_kind: true, test_timeout: 900s, job_timeout_minutes: 12, paths: ["e2e/tests/ssh/**", "cmd/workspace/up/**", "cmd/workspace/task*.go", "pkg/ssh/**", "internal/task/**", "pkg/command/**", "e2e/framework/dockerwsl/**", "hack/podman_ci/**"] }
+    - { group: integration, label: task-cancel, runner: windows-latest, install_podman: rootful, test_timeout: 900s, job_timeout_minutes: 12, paths: ["e2e/tests/ssh/**", "cmd/workspace/task*.go", "cmd/workspace/stop.go", "internal/task/**", "pkg/command/**"] }
 
     # --- integration: Windows with a Docker Engine in WSL2, reached over SSH ---
     # The workflow provisions the daemon with `devsy-ci docker-wsl setup`; the

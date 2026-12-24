@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/task"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/task"
 	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 )
 

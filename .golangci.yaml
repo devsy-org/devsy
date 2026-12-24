@@ -161,7 +161,7 @@ linters:
         retired:
           deny:
             - pkg: "github.com/devsy-org/devsy/pkg/ssh/server/port$"
-              desc: use github.com/devsy-org/devsy/pkg/port
+              desc: use github.com/devsy-org/devsy/internal/port
             - pkg: "github.com/devsy-org/devsy/pkg/util$"
               desc: import the package that owns the helper
             - pkg: "github.com/devsy-org/devsy/pkg/util/"

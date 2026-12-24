@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/pty"
+	"github.com/devsy-org/devsy/internal/pty"
 	"github.com/stretchr/testify/suite"
 )
 

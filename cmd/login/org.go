@@ -6,8 +6,8 @@ import (
 	"fmt"
 
 	"github.com/devsy-org/devsy/cmd/internal/gatewayerr"
-	"github.com/devsy-org/devsy/pkg/platformclient"
-	"github.com/devsy-org/devsy/pkg/platformclient/credstore"
+	"github.com/devsy-org/devsy/internal/platformclient"
+	"github.com/devsy-org/devsy/internal/platformclient/credstore"
 )
 
 // orgChoice is the result of resolving the organization at login. selected is

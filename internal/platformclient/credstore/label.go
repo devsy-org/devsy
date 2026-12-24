@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/devsy-org/devsy/pkg/platformclient"
+	"github.com/devsy-org/devsy/internal/platformclient"
 )
 
 // GatewayLabelFallback stands for a stored gateway URL that cannot be shown.
