@@ -18,7 +18,10 @@ const volumeMount = "volume"
 var ErrHostAccess = errors.New("dev container asks for access to the host")
 
 var (
-	allowedCapabilities    = []string{"SYS_PTRACE"}
+	allowedCapabilities = []string{"SYS_PTRACE"}
+	allowedMountOptions = []string{
+		"readonly", "ro", "consistency", "volume-nocopy", "nocopy", "tmpfs-size", "tmpfs-mode",
+	}
 	allowedSecurityOptions = []string{
 		"seccomp=unconfined", "seccomp:unconfined",
 		"no-new-privileges", "no-new-privileges=true", "no-new-privileges:true",
@@ -188,10 +191,14 @@ func isolatedMount(mount *config.Mount, devContainerID string) bool {
 		(mount.Type == volumeMount && !ownVolumeName(mount.Source, devContainerID)) {
 		return false
 	}
-	return !slices.ContainsFunc(append([]string{mount.Source, mount.Target}, mount.Other...),
-		func(token string) bool {
-			return strings.ContainsAny(token, ",\"") || strings.HasPrefix(token, "volume-")
-		})
+	if slices.ContainsFunc(append([]string{mount.Source, mount.Target}, mount.Other...),
+		func(token string) bool { return strings.ContainsAny(token, ",\"") }) {
+		return false
+	}
+	return !slices.ContainsFunc(mount.Other, func(option string) bool {
+		key, _, _ := strings.Cut(option, "=")
+		return !slices.Contains(allowedMountOptions, strings.ToLower(key))
+	})
 }
 
 func CheckMerged(

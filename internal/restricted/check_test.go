@@ -89,3 +89,20 @@ func TestCheckMergedRefusesImageMetadata(t *testing.T) {
 
 	require.ErrorIs(t, CheckMerged(merged, nil, ""), ErrHostAccess)
 }
+
+func TestCheckSettingsMountOptions(t *testing.T) {
+	check := func(option string) error {
+		conf := &config.DevContainerConfig{}
+		conf.Mounts = []*config.Mount{{Type: "volume", Target: "/data", Other: []string{option}}}
+		return checkSettings(conf, Scope{WorkspaceFolder: t.TempDir()})
+	}
+	for _, option := range []string{
+		"readonly", "RO", "consistency=cached", "volume-nocopy=true", "nocopy",
+		"tmpfs-size=1m", "tmpfs-mode=1777",
+	} {
+		require.NoError(t, check(option), option)
+	}
+	for _, option := range []string{"", "unknown", "Unknown=1", " readonly", "readonly "} {
+		assert.ErrorIs(t, check(option), ErrHostAccess, option)
+	}
+}
