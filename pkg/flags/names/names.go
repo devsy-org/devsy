@@ -52,6 +52,7 @@ const (
 	MachineProfile            = "machine-profile"
 	ExpiresAfter              = "expires-after"
 	OnExpiry                  = "on-expiry"
+	StopOnly                  = "stop-only"
 	Expired                   = "expired"
 	Description               = "description"
 	ProviderReuse             = "provider-reuse"

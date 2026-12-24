@@ -117,7 +117,7 @@ $effect(() => {
     {#if onExpiry === "delete"}
       <Alert.Root variant="destructive">
         <Alert.Description>
-          The workspace is deleted when it expires, including any work that was not pushed.
+          Unsaved work in the workspace is lost when it is deleted. The app warns you first and lets you extend it.
         </Alert.Description>
       </Alert.Root>
     {/if}

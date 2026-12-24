@@ -15,6 +15,7 @@ import {
   runIdentityFromContext,
   runIdFromPayload,
 } from "../shared/cli-error.js"
+import type { ExpiryChoice, ExpiryPrompt } from "../shared/expiry.js"
 import type { ProviderIconRequest } from "../shared/provider-icon.js"
 import type { LogRunExportResult } from "../shared/workspace-logs.js"
 import type { WorkspaceActivity } from "../shared/workspace-operation.js"
@@ -31,7 +32,7 @@ import { hashWorkspaceRef, trackEvent } from "./analytics.js"
 import type { AppNavigationController } from "./app-navigation.js"
 import { sanitizeAppSettingsPatch } from "./app-settings.js"
 import type { CliInvocationOptions, CliRunner, StreamLine } from "./cli.js"
-import { createExpirySweep } from "./expiry-sweep.js"
+import { ExpiryGuard } from "./expiry-guard.js"
 import type { GatewayService } from "./gateway.js"
 import { registerGatewayIpc } from "./gateway-ipc.js"
 import { loadCatalog, resolveCatalogUrl } from "./image-catalog.js"
@@ -234,6 +235,7 @@ interface IpcDependencies {
   linuxDesktopIntegration?: LinuxDesktopIntegration
   secretSessionTimeoutMs?: number
   gateway?: GatewayService
+  announceExpiry?: (prompt: ExpiryPrompt) => boolean
 }
 
 /** Format a line in zap console format so log-parser.ts can parse it. */
@@ -3110,15 +3112,52 @@ export function registerIpcHandlers(deps: IpcDependencies): {
     setInterval(runUpdateCheck, 6 * 60 * 60 * 1000)
   }
 
-  const sweepExpired = createExpirySweep({
+  const expiryGuard = new ExpiryGuard({
     workspaces: () => state.workspaceList(),
-    prune: () => cli.runRaw(["workspace", "prune", "--expired"]),
+    prune: async (workspaceId, stopOnly) => {
+      await cli.runRaw([
+        "workspace",
+        "prune",
+        "--expired",
+        ...(stopOnly ? ["--stop-only"] : []),
+        workspaceId,
+      ])
+      await deps.refreshWorkspaces?.()
+    },
+    extend: async (workspaceId, onExpiry) => {
+      await cli.runRaw([
+        "workspace",
+        "expire",
+        workspaceId,
+        "--expires-after",
+        "24h",
+        "--on-expiry",
+        onExpiry,
+      ])
+      await deps.refreshWorkspaces?.()
+    },
+    hasOpenSession: (workspaceId) =>
+      deps.pty.hasWorkspaceSessions(workspaceId) ||
+      tunnelProcesses.has(workspaceId) ||
+      workspaceJobs.isRunning(workspaceId),
+    closeSessions: (workspaceId) => deps.pty.cancelFor(workspaceId),
+    announce: (prompt) => deps.announceExpiry?.(prompt) ?? false,
+    changed: (prompts) =>
+      getMainWindow()?.webContents.send("expiry-prompts-changed", prompts),
     onError: (error) =>
       mainLog.warn(`Expired workspace cleanup failed: ${String(error)}`),
   })
 
+  ipcMain.handle("expiry_prompts", () => expiryGuard.prompts())
+  ipcMain.handle(
+    "expiry_resolve",
+    async (_event, args: { workspaceId: string; choice: ExpiryChoice }) => {
+      await expiryGuard.resolve(args.workspaceId, args.choice)
+    },
+  )
+
   function scheduleExpirySweep(): void {
-    setInterval(() => void sweepExpired(), 60 * 1000)
+    setInterval(() => void expiryGuard.tick(), 60 * 1000)
   }
 
   return {

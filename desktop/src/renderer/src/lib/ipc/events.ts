@@ -9,6 +9,7 @@ import type {
   WorkspaceStatus,
 } from "$lib/types/index.js"
 import type { AppNavigationRequest } from "$shared/app-route.js"
+import type { ExpiryPrompt } from "$shared/expiry.js"
 import { listen } from "./bridge.js"
 import type { UnlistenFn } from "./types.js"
 
@@ -180,6 +181,14 @@ export function onAppNavigationRequest(
     EVENT_NAMES.APP_NAVIGATION_REQUEST,
     (event) => callback(event.payload),
   )
+}
+
+export function onExpiryPrompts(
+  callback: (prompts: ExpiryPrompt[]) => void,
+): Promise<UnlistenFn> {
+  return listen<ExpiryPrompt[]>("expiry-prompts-changed", (event) => {
+    callback(event.payload)
+  })
 }
 
 export function onWorkspaceStatus(
