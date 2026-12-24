@@ -731,6 +731,7 @@ const COMMANDS: Record<string, Handler> = {
   workspace_log_runs: (args) => mockLogRuns(args),
   workspace_log_run_read: (args) => mockLogRunRead(args),
   workspace_log_run_cancel: () => undefined,
+  workspace_log_latest_hooks: () => ({ settled: true }),
   workspace_log_run_export: () => ({ status: "canceled" }),
 
   // SSH Keys
