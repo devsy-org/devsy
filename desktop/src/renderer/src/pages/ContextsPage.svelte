@@ -159,7 +159,7 @@ async function handleCreate() {
           <div class="flex items-start justify-between gap-3">
             <div class="flex items-center gap-3 min-w-0">
               <Layers class="size-8 shrink-0 text-muted-foreground" />
-              <h3 class="text-lg font-semibold truncate">{ctx.name}</h3>
+              <h3 class="min-w-0 text-lg font-semibold [overflow-wrap:anywhere]">{ctx.name}</h3>
             </div>
             <div class="flex gap-1.5 shrink-0">
               {#if ctx.name === $activeContext}
