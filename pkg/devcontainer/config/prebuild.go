@@ -60,7 +60,13 @@ func CalculatePrebuildHash(params PrebuildHashParams) (string, error) {
 		return "", fmt.Errorf("failed to compute local feature hash: %w", err)
 	}
 
-	combined := arch + string(configJSON) + params.DockerfileContent + contextHash + featureHash
+	lockfile, err := readFeatureLockfile(params)
+	if err != nil {
+		return "", fmt.Errorf("failed to read feature lockfile: %w", err)
+	}
+
+	combined := arch + string(configJSON) + params.DockerfileContent +
+		contextHash + featureHash + lockfile
 	finalHash := pkgconfig.BinaryName + "-" + hash.String(combined)[:32]
 
 	log.Debugf(
@@ -111,6 +117,23 @@ func hashLocalFeatures(params PrebuildHashParams) (string, error) {
 		combined.WriteString(featureHash)
 	}
 	return combined.String(), nil
+}
+
+func readFeatureLockfile(params PrebuildHashParams) (string, error) {
+	if params.BuildInfo == nil || params.BuildInfo.Dockerfile == nil ||
+		len(params.Config.Features) == 0 {
+		return "", nil
+	}
+	path := LockfilePath(params.Config.Origin)
+	if path == "" {
+		return "", nil
+	}
+
+	content, err := os.ReadFile(filepath.Clean(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return string(content), err
 }
 
 func localFeatureDirs(config *DevContainerConfig) []string {

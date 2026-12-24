@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -36,14 +35,7 @@ var (
 
 // LockfilePath returns the lockfile path for a devcontainer config origin.
 func LockfilePath(configOrigin string) string {
-	if configOrigin == "" || strings.Contains(configOrigin, "://") {
-		return ""
-	}
-	name := "devcontainer-lock.json"
-	if strings.HasPrefix(filepath.Base(configOrigin), ".") {
-		name = ".devcontainer-lock.json"
-	}
-	return filepath.Join(filepath.Dir(configOrigin), name)
+	return config.LockfilePath(configOrigin)
 }
 
 // ReadLockfile loads the lockfile at path. A missing or empty file yields an
