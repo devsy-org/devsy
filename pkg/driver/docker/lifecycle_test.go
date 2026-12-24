@@ -355,6 +355,19 @@ esac
 	assert.ErrorIs(t, err, context.Canceled)
 }
 
+func TestCommandDevContainer_CancelledBeforeInspectWrapsCtxErr(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "docker-fake")
+	script := []byte("#!/bin/sh\nexit 1\n")
+	require.NoError(t, os.WriteFile(bin, script, 0o755)) //nolint:gosec // fake CLI
+	d := &dockerDriver{Docker: &docker.DockerHelper{DockerCommand: bin, ContainerID: "c1"}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := d.CommandDevContainer(ctx, &driver.CommandParams{User: rootUser, Command: "true"})
+
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
 func TestDeleteDevContainer_StopsRunningContainerBeforeRemove(t *testing.T) {
 	dir := t.TempDir()
 	calls := filepath.Join(dir, "calls")
