@@ -340,6 +340,7 @@ func TestBuildExecEnvKeepsPathEntriesAddedByTheUserShell(t *testing.T) {
 	const pathName = "PATH"
 	containerPath := "/usr/local/bin:/usr/bin"
 	result := &devcconfig.Result{MergedConfig: &devcconfig.MergedDevContainerConfig{}}
+	result.DefaultRemotePath = true
 	result.MergedConfig.RemoteUser = "vscode"
 	result.MergedConfig.RemoteEnv = map[string]*string{pathName: &containerPath}
 	probed := map[string]string{pathName: "/usr/local/bin:/usr/bin:/home/vscode/.local/bin"}
@@ -347,6 +348,18 @@ func TestBuildExecEnvKeepsPathEntriesAddedByTheUserShell(t *testing.T) {
 	env := BuildExecEnv(result, nil, probed)
 
 	assert.Equal(t, "/usr/local/bin:/usr/bin:/home/vscode/.local/bin", env[pathName])
+}
+
+func TestBuildExecEnvConfiguredPathReplacesTheShellPath(t *testing.T) {
+	const pathName = "PATH"
+	configured := "/usr/local/bin:/usr/bin:/opt/tool"
+	result := &devcconfig.Result{MergedConfig: &devcconfig.MergedDevContainerConfig{}}
+	result.MergedConfig.RemoteEnv = map[string]*string{pathName: &configured}
+	probed := map[string]string{pathName: "/usr/local/bin:/usr/bin:/home/vscode/.local/bin"}
+
+	env := BuildExecEnv(result, nil, probed)
+
+	assert.Equal(t, configured, env[pathName])
 }
 
 func TestBuildExecEnvCallerPathWins(t *testing.T) {

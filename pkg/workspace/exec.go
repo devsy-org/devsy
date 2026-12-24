@@ -151,7 +151,9 @@ func BuildExecEnv(
 	if result != nil && result.MergedConfig != nil {
 		remoteEnv := result.MergedConfig.RemoteEnv
 		applyRemoteEnv(env, remoteEnv)
-		devcconfig.MergePATH(env, remoteEnv, probedEnv, devcconfig.GetRemoteUser(result))
+		if result.DefaultRemotePath {
+			devcconfig.MergePATH(env, remoteEnv, probedEnv, devcconfig.GetRemoteUser(result))
+		}
 	}
 
 	for _, e := range cliEnv {
