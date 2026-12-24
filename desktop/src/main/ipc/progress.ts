@@ -20,6 +20,7 @@ export function displayCliLine(line: string, meta?: StreamLine): string {
 
 export interface ProgressSink {
   line(formatted: string): boolean
+  close(): Promise<void>
   done(
     finalLine: string,
     extra?: {
@@ -155,6 +156,16 @@ export function createLogSink(
       if (buf.length >= MAX_BATCH) post(false)
       else if (!timer) timer = setTimeout(() => post(false), FLUSH_MS)
       return ok
+    },
+    async close() {
+      if (finished) return
+      finished = true
+      post(false)
+      try {
+        await flush?.()
+      } catch (error) {
+        mainLog.warn("[workspace-operation] log flush failed", error)
+      }
     },
     async done(finalLine, extra) {
       if (finished) return
