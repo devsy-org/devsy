@@ -278,51 +278,11 @@ jobs:
 
       - name: verify Linux desktop identity and icons in packages
         if: matrix.name == 'linux-x64'
-        shell: bash
-        run: |
-          set -euo pipefail
-          app_id=sh.devsy.app
-          work="$RUNNER_TEMP/linux-package-check"
-          rm -rf "$work"
-          mkdir -p "$work"
-
-          appimage=$(find desktop/release -maxdepth 1 -name '*.AppImage' -print -quit)
-          deb=$(find desktop/release -maxdepth 1 -name '*.deb' -print -quit)
-          rpm=$(find desktop/release -maxdepth 1 -name '*.rpm' -print -quit)
-          for pkg in "$appimage" "$deb" "$rpm"; do
-            [ -n "$pkg" ] || { echo "::error::missing Linux package in desktop/release"; exit 1; }
-          done
-
-          rpm_size=$(rpm -qp --qf '%{SIZE}' "$rpm")
-          [ "$rpm_size" -gt 0 ] 2>/dev/null || { echo "::error::rpm header has no SIZE tag: $rpm_size"; exit 1; }
-
-          mkdir "$work/appimage" && (cd "$work/appimage" && chmod +x "$GITHUB_WORKSPACE/$appimage" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract >/dev/null)
-          mkdir "$work/deb" && dpkg-deb -x "$deb" "$work/deb"
-          mkdir "$work/rpm" && (cd "$work/rpm" && rpm2cpio "$GITHUB_WORKSPACE/$rpm" | cpio -idm --quiet)
-
-          appimage_root="$work/appimage/squashfs-root"
-          go run ./hack/release_artifacts verify-linux-desktop \
-            --app-id "$app_id" \
-            --desktop-file "$appimage_root/$app_id.desktop" \
-            --icon-root "$appimage_root/usr/share/icons/hicolor" \
-            --require-file "$appimage_root/resources/app-icon.png" \
-            --require-file "$appimage_root/devsy-desktop.png"
-          for root in "$work/deb" "$work/rpm"; do
-            go run ./hack/release_artifacts verify-linux-desktop \
-              --app-id "$app_id" \
-              --desktop-file "$root/usr/share/applications/$app_id.desktop" \
-              --icon-root "$root/usr/share/icons/hicolor" \
-              --require-file "$root/opt/Devsy/resources/app-icon.png"
-          done
-
-          desktop-file-validate \
-            "$appimage_root/$app_id.desktop" \
-            "$work/deb/usr/share/applications/$app_id.desktop" \
-            "$work/rpm/usr/share/applications/$app_id.desktop"
-
-          # The version step rewrites package.json in CI, so check what shipped.
-          packaged_name=$(cd desktop && node -e 'process.stdout.write(require("@electron/asar").extractFile(process.argv[1], "package.json"))' "$appimage_root/resources/app.asar" | jq -r .desktopName)
-          [ "$packaged_name" = "$app_id.desktop" ] || { echo "::error::bundled desktopName is '$packaged_name', expected $app_id.desktop"; exit 1; }
+        run: >
+          go run ./hack/release_artifacts verify-linux-packages
+          --app-id sh.devsy.app
+          --release-dir desktop/release
+          --work-dir "$RUNNER_TEMP/linux-package-check"
 
       - name: upload desktop artifacts to release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
