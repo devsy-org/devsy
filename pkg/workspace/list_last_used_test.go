@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 const (
@@ -70,10 +69,8 @@ func TestPlatformWorkspaceLastUsed(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			logs := log.InitTestObserved(t, zapcore.WarnLevel)
 			instance := proxyInstance{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:        lastUsedInstanceName,
-					Annotations: tt.annotations,
-				},
+				Name:        lastUsedInstanceName,
+				Annotations: tt.annotations,
 				Status: proxyInstanceStatus{
 					SleepModeConfig: tt.sleepConfig,
 				},

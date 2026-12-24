@@ -126,9 +126,7 @@ func TestDefaultConfigGoProject(t *testing.T) {
 
 	got := DefaultConfig(dir)
 	want := &config.DevContainerConfig{
-		ImageContainer: config.ImageContainer{
-			Image: "mcr.microsoft.com/devcontainers/go",
-		},
+		Image: "mcr.microsoft.com/devcontainers/go",
 	}
 	if got == nil {
 		t.Fatal("got nil config")

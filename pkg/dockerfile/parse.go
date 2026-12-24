@@ -503,11 +503,9 @@ func parseStage(instruction *parser.Node) *Stage {
 		}
 	}
 	return &Stage{
-		BaseStage: BaseStage{
-			Image:        image,
-			Target:       target,
-			Instructions: []*parser.Node{instruction},
-		},
+		Image:        image,
+		Target:       target,
+		Instructions: []*parser.Node{instruction},
 	}
 }
 

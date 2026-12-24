@@ -23,7 +23,7 @@ func (p *plainRecord) write(output *strings.Builder, text string, redactor *Reda
 		text = text[:boundary]
 	}
 	mask := redactor.Mask()
-	for len(text) > 0 {
+	for text != "" {
 		size := min(len(text), streamLineLimit)
 		limit := p.scan(text[:size], redactor.matcher)
 		p.emit(output, limit, mask)

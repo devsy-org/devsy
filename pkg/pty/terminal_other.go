@@ -28,5 +28,5 @@ func restoreTerminal(fd uintptr, state *TerminalState) error {
 		return nil
 	}
 
-	return term.Restore(int(fd), state.state) //nolint:gosec // G115
+	return term.Restore(int(fd), state.state)
 }

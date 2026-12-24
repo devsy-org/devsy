@@ -44,7 +44,7 @@ func versionGte(version, target string) bool {
 	vParts := strings.Split(version, ".")
 	tParts := strings.Split(target, ".")
 
-	for i := range len(tParts) {
+	for i := range tParts {
 		vNum := 0
 		if i < len(vParts) {
 			// Silently treat non-numeric components as 0 for robustness

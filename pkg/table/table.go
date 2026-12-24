@@ -26,7 +26,7 @@ func Render(headers []string, rows [][]string) string {
 		})
 
 	width, _, err := term.GetSize(
-		int(os.Stdout.Fd()), //nolint:gosec // G115: safe int conversion of stdout fd
+		int(os.Stdout.Fd()),
 	)
 	if err == nil && width > 0 {
 		t = t.Width(width)
@@ -37,7 +37,7 @@ func Render(headers []string, rows [][]string) string {
 
 // Print renders a table to stdout.
 func Print(headers []string, rows [][]string) {
-	_, _ = os.Stdout.WriteString(Render(headers, rows) + "\n") //nolint:gosec // G104
+	_, _ = os.Stdout.WriteString(Render(headers, rows) + "\n")
 }
 
 // Markdown renders headers and rows as a GitHub-flavored Markdown table.

@@ -150,7 +150,7 @@ func checkPodmanHealth(ctx context.Context, wrapperPath string) (podmanHealthCla
 	healthCtx, cancel := context.WithTimeout(ctx, podmanHealthCheckTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext( //nolint:gosec // G204: test-controlled path
+	cmd := exec.CommandContext(
 		healthCtx,
 		wrapperPath,
 		"ps",
@@ -286,7 +286,7 @@ func attemptPodmanRecovery(ctx context.Context, wrapperPath string) (podmanHealt
 	)
 	restartCtx, cancel := context.WithTimeout(ctx, podmanRecoveryTimeout)
 	defer cancel()
-	cmd := exec.CommandContext( //nolint:gosec // G204: fixed recovery command
+	cmd := exec.CommandContext(
 		restartCtx,
 		podmanSudoCommand,
 		"systemctl",

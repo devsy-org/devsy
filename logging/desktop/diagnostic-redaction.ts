@@ -106,16 +106,17 @@ function compoundKeyEnd(value: string, start: number, end: number): number {
   const leafStart = start + value.slice(start, end).lastIndexOf(".") + 1
   const suffix = /[ \t]+[a-z0-9_.-]+/iy
   suffix.lastIndex = end
+  let keyEnd = end
   for (let part = 0; part < 2 && suffix.exec(value); part++) {
     if (
       compoundCredentialKey.test(
         normalizeKey(value.slice(leafStart, suffix.lastIndex)),
       )
     ) {
-      end = suffix.lastIndex
+      keyEnd = suffix.lastIndex
     }
   }
-  return end
+  return keyEnd
 }
 
 function isQuote(value: string | undefined): boolean {
@@ -138,7 +139,8 @@ function assignmentValueStart(
   return -1
 }
 
-function skipWhitespace(value: string, next: number): number {
+function skipWhitespace(value: string, start: number): number {
+  let next = start
   while (next < value.length && /\s/.test(value[next])) next++
   return next
 }

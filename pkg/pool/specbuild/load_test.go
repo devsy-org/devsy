@@ -52,7 +52,7 @@ func TestLoaderChainDepthBoundaries(t *testing.T) {
 	for _, n := range []int{8, 9} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
 			root := loaderRoot(t)
-			for i := 0; i < n-1; i++ {
+			for i := range n - 1 {
 				writeDocument(
 					t,
 					root,

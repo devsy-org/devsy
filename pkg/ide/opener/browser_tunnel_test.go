@@ -24,7 +24,7 @@ const (
 // containsAdjacent reports whether flag appears immediately followed by
 // value in args, e.g. ["--user", "vscode"].
 func containsAdjacent(args []string, flag, value string) bool {
-	for i := 0; i < len(args)-1; i++ {
+	for i := range len(args) - 1 {
 		if args[i] == flag && args[i+1] == value {
 			return true
 		}

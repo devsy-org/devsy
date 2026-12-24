@@ -162,7 +162,7 @@ func (h *realDocker) assertConnectTraffic(
 	)
 	require.Len(t, ev.allowed, 1)
 	require.Equal(t, egress.Allow{
-		Target: egress.Target{Host: connectHost, Port: int(port)}, Rule: egress.RuleAt(0),
+		Host: connectHost, Port: int(port), Rule: egress.RuleAt(0),
 	}, <-ev.allowed)
 	denyURL := fmt.Sprintf("https://%s:%d/proof", refusedHost, port)
 	_, err := h.run(t, 20*time.Second, nounContainer, "exec", "--", workspace, "curl",
@@ -176,7 +176,7 @@ func (h *realDocker) assertConnectTraffic(
 	)
 	require.Len(t, ev.denied, 1)
 	require.Equal(t, egress.Denial{
-		Target: egress.Target{Host: refusedHost, Port: int(port)}, Reason: egress.NotAllowed,
+		Host: refusedHost, Port: int(port), Reason: egress.NotAllowed,
 	}, <-ev.denied)
 	require.Empty(t, ev.allowed)
 	require.Equal(t, int32(1), origin.tcpConnections.Load(), "a denied host must never be dialed")

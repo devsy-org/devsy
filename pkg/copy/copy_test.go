@@ -284,7 +284,6 @@ func TestChownRDeniedFailuresAreTyped(t *testing.T) {
 	}
 	root := t.TempDir()
 	file := filepath.Join(root, "f.txt")
-	//nolint:gosec // G306 - test temp file
 	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -307,7 +306,6 @@ func TestChownRDeniedFailuresAreTyped(t *testing.T) {
 func TestChownRSameOwnerSucceeds(t *testing.T) {
 	root := t.TempDir()
 	file := filepath.Join(root, "f.txt")
-	//nolint:gosec // G306 - test temp file
 	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}

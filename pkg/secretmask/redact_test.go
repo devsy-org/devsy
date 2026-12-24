@@ -98,7 +98,6 @@ func TestCombineMasksValuesFromEveryRedactor(t *testing.T) {
 }
 
 func TestRedactor_MasksCredentialBearingURLsAndAuthorizationHeaders(t *testing.T) {
-	//nolint:gosec // redaction fixture intentionally contains credential-shaped text
 	input := "clone https://git-user:git-token@example.com/repo " +
 		"and Authorization: Bearer api-token"
 	got := secretmask.NewRedactor(nil).Redact(input)

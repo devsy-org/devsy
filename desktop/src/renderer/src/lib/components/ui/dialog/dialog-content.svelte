@@ -2,7 +2,7 @@
 import { Dialog as DialogPrimitive } from "bits-ui"
 import DialogPortal from "./dialog-portal.svelte"
 import type { Snippet } from "svelte"
-import * as Dialog from "./index.js"
+import DialogOverlay from "./dialog-overlay.svelte"
 import { cn, type WithoutChildrenOrChild } from "$lib/utils.js"
 import type { ComponentProps } from "svelte"
 import { Button } from "$lib/components/ui/button/index.js"
@@ -23,7 +23,7 @@ let {
 </script>
 
 <DialogPortal {...portalProps}>
-	<Dialog.Overlay />
+	<DialogOverlay />
 	<DialogPrimitive.Content
 		bind:ref
 		data-slot="dialog-content"

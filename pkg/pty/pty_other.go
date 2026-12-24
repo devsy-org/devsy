@@ -13,7 +13,6 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/u-root/u-root/pkg/termios"
-	"golang.org/x/sys/unix"
 )
 
 func newPty(opt ...Option) (retPTY *otherPty, err error) {
@@ -95,10 +94,8 @@ func (p *otherPty) OutputReader() io.Reader {
 func (p *otherPty) Resize(height uint16, width uint16) error {
 	return p.control(p.pty, func(fd uintptr) error {
 		return termios.SetWinSize(fd, &termios.Winsize{
-			Winsize: unix.Winsize{
-				Row: height,
-				Col: width,
-			},
+			Row: height,
+			Col: width,
 		})
 	})
 }
