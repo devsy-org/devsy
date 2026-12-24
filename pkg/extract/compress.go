@@ -31,6 +31,7 @@ type TarOptions struct {
 	ProtectedSymlinks map[string]string
 	// Exact directory headers bypass exclusions; their children retain normal filtering.
 	ProtectedDirectories []string
+	DirectoryHeaders     bool
 }
 
 type ProtectedFile struct {
@@ -91,6 +92,7 @@ func configuredArchiver(basePath string, opts TarOptions) (*Archiver, error) {
 		}
 	}
 	archiver := newArchiver(basePath, nil, matcher)
+	archiver.directoryHeaders = opts.DirectoryHeaders
 	if err := archiver.configureProtection(opts); err != nil {
 		return nil, err
 	}
@@ -126,6 +128,7 @@ type Archiver struct {
 	protectedFiles       map[string]ProtectedFile
 	protectedSymlinks    map[string]string
 	protectedDirectories []string
+	directoryHeaders     bool
 }
 
 func NewArchiver(basePath string, writer *tar.Writer, excludedPaths []string) (*Archiver, error) {
@@ -341,7 +344,7 @@ func (a *Archiver) writeProtectedDirectory(relative string, info os.FileInfo) er
 	if !info.IsDir() {
 		return fmt.Errorf("protected directory %q is no longer a directory", relative)
 	}
-	return a.tarEmptyFolder(relative, info)
+	return a.tarDirectoryHeader(relative, info)
 }
 
 func (a *Archiver) tarProtectedEntry(relativePath string, stat os.FileInfo) (bool, error) {
@@ -420,6 +423,7 @@ func (a *Archiver) tarFolderWhole(relativePath string, stat os.FileInfo) error {
 		protectedFiles:       a.protectedFiles,
 		protectedSymlinks:    a.protectedSymlinks,
 		protectedDirectories: a.protectedDirectories,
+		directoryHeaders:     a.directoryHeaders,
 	}
 	return whole.tarFolder(relativePath, stat, false, patternmatcher.MatchInfo{})
 }
@@ -489,8 +493,11 @@ func (a *Archiver) tarFolder(
 		return fmt.Errorf("read archive directory %q: %w", target, err)
 	}
 
-	if len(files) == 0 && target != "" && !excluded && !a.writtenFiles[target] {
-		return a.tarEmptyFolder(target, targetStat)
+	if (len(files) == 0 || a.directoryHeaders) && target != "" && !excluded &&
+		!a.writtenFiles[target] {
+		if err := a.tarDirectoryHeader(target, targetStat); err != nil {
+			return err
+		}
 	}
 
 	for _, dirEntry := range files {
@@ -502,7 +509,7 @@ func (a *Archiver) tarFolder(
 	return nil
 }
 
-func (a *Archiver) tarEmptyFolder(target string, targetStat os.FileInfo) error {
+func (a *Archiver) tarDirectoryHeader(target string, targetStat os.FileInfo) error {
 	hdr, err := tar.FileInfoHeader(targetStat, "")
 	if err != nil {
 		return fmt.Errorf("create tar directory header: %w", err)
