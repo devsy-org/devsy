@@ -1,0 +1,103 @@
+# Devsy Go SDK (experimental)
+
+Create devcontainer workspaces from Go, on any provider the Devsy CLI supports.
+The API may change between releases.
+
+```sh
+go get github.com/devsy-org/devsy/sdk/go@main
+```
+
+It needs the `devsy` CLI, 1.33.0 or later, with a provider already added
+(`devsy provider add docker`).
+
+```go
+client, err := devsy.New(devsy.Options{})
+if err != nil {
+	return err
+}
+workspace, err := client.Create(ctx, devsy.CreateOptions{
+	Name:   "task-42",
+	Source: "https://github.com/devsy-org/devsy-provider-docker",
+})
+if err != nil {
+	return err
+}
+defer client.Delete(ctx, workspace.Name, devsy.DeleteOptions{})
+
+out, err := client.Output(ctx, workspace.Name, "git", "log", "--oneline", "-1")
+```
+
+Import it as `devsy "github.com/devsy-org/devsy/sdk/go"`. A runnable program is in
+[examples/quickstart](examples/quickstart/main.go).
+
+## What you can do
+
+| Call | Effect |
+| --- | --- |
+| `Create` | Build a workspace from a repository URL, a folder or `image:<ref>`, and wait until it is ready |
+| `Start`, `Stop`, `Delete` | Change an existing workspace |
+| `Status`, `List` | Read state |
+| `Exec`, `Output` | Run a command, with separate stdin, stdout and stderr |
+| `CopyTo`, `CopyFrom` | Copy a file or folder in or out |
+| `Terminal` | Get an `*exec.Cmd` for an interactive shell |
+
+Errors from Devsy are `*devsy.Error` with a stable `Code`; use `errors.Is` with
+`ErrNotFound`, `ErrNotRunning`, `ErrExists` and `ErrCLITooOld`. A command that runs
+and fails is an `*devsy.ExitError`.
+
+Canceling the context stops the local `devsy` process. Work already started in the
+workspace or on the provider can continue, so check `Status` before retrying.
+
+## Security
+
+By default a workspace gets none of your credentials: no git or registry logins,
+no GitHub CLI token, and no SSH or GPG agent. Set `ShareHostCredentials` to forward
+them as the CLI normally does.
+
+This does not make an untrusted repository safe. A `devcontainer.json` can run
+commands on your computer (`initializeCommand`), read your environment variables
+(`${localEnv:NAME}`) and mount host folders. Only create workspaces from sources you
+trust, or set `Options.Env` to limit what the CLI process sees.
+
+`CopyFrom` treats the workspace as untrusted: it never writes outside the
+destination and skips links.
+
+`Command.Env` and `CreateOptions.Env` are passed as command arguments, visible to
+other users of this computer. `CreateOptions.Env` is also saved as plain text. Do
+not put secrets in them.
+
+## Design
+
+The SDK runs the installed CLI instead of importing Devsy's Go packages.
+
+- The module has no dependencies. Devsy itself has hundreds.
+- The CLI you already use does the work, so workspaces, providers and settings are
+  the same ones you see in the terminal and the desktop app.
+- The CLI's JSON output and error codes are a smaller contract to keep stable than
+  its internal packages.
+
+Related pieces: `devsy mcp` serves coding agents, this SDK serves programs, and
+[devsy-runtime-sdk](https://github.com/devsy-org/devsy-runtime-sdk) is the other
+direction, for writing new runtimes that Devsy launches.
+
+## Other languages
+
+Run the CLI with `--result-format=json --no-status --no-host-credentials`.
+
+| Command | Output |
+| --- | --- |
+| `workspace up <source> --id <name> --ide none --ssh-configure=false` | A `"kind":"result"` line on stdout |
+| `workspace status <name>` | An object with `state` |
+| `workspace list` | An array of workspaces |
+| `workspace ssh <name> --no-start --agent-forwarding=false --start-services=false --command <cmd>` | The command's own stdin, stdout, stderr and exit status |
+| `workspace stop <name>`, `workspace delete <name>` | Exit status |
+
+A failure writes a `"kind":"error"` line with `code`, `message` and `hint` as the
+last line of stderr.
+
+## Test
+
+```sh
+go test ./...
+DEVSY_SDK_E2E_BINARY=/path/to/devsy go test -run Lifecycle .
+```

@@ -19,6 +19,8 @@ type GlobalFlags struct {
 	LogFormat    string
 	ResultFormat string
 	NoStatus     bool
+
+	NoHostCredentials bool
 }
 
 // SetGlobalFlags applies the global flags.
@@ -56,6 +58,10 @@ func registerCoreFlags(flags *flag.FlagSet, globalFlags *GlobalFlags) {
 		names.Provider,
 		"",
 		"The provider to use. Needs to be configured for the selected context",
+	)
+	flags.BoolVar(
+		&globalFlags.NoHostCredentials, names.NoHostCredentials, false,
+		"Do not forward or copy this computer's credentials into workspaces",
 	)
 }
 
@@ -104,6 +110,7 @@ var globalEnvFlags = [...]string{
 	names.LogFormat,
 	names.ResultFormat,
 	names.NoStatus,
+	names.NoHostCredentials,
 }
 
 func BindGlobalEnv(flags *flag.FlagSet) {

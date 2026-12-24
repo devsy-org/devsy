@@ -176,6 +176,9 @@ func rootPreRun(
 	if globalFlags.DevsyHome != "" {
 		_ = os.Setenv(config.EnvHome, globalFlags.DevsyHome)
 	}
+	if globalFlags.NoHostCredentials {
+		_ = os.Setenv(config.EnvNoHostCredentials, config.BoolTrue)
+	}
 	pm := rootPathManager(cobraCmd, globalFlags.DevsyHome)
 	if err := checkPendingContextDeletion(cobraCmd, pm); err != nil {
 		return err

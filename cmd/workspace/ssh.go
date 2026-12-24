@@ -17,6 +17,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/credentials"
+	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -85,6 +86,18 @@ func NewSSHCmd(f *flags.GlobalFlags) *cobra.Command {
 	return sshCmd
 }
 
+func sshUser(ws *provider.Workspace) (string, error) {
+	user, err := devssh.GetUser(ws.ID, ws.SSHConfigPath, ws.SSHConfigIncludePath)
+	if err != nil || user != "root" {
+		return user, err
+	}
+	result, err := provider.LoadWorkspaceResult(ws.Context, ws.ID)
+	if err != nil || result == nil {
+		return user, nil //nolint:nilerr // without a saved result the default user stands
+	}
+	return devcconfig.GetRemoteUser(result), nil
+}
+
 // Run runs the command logic.
 func (cmd *SSHCmd) Run(
 	ctx context.Context,
@@ -96,11 +109,7 @@ func (cmd *SSHCmd) Run(
 	// get user
 	if cmd.User == "" {
 		var err error
-		cmd.User, err = devssh.GetUser(
-			client.WorkspaceConfig().ID,
-			client.WorkspaceConfig().SSHConfigPath,
-			client.WorkspaceConfig().SSHConfigIncludePath,
-		)
+		cmd.User, err = sshUser(client.WorkspaceConfig())
 		if err != nil {
 			return err
 		}
