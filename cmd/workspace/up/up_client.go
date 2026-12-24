@@ -2,6 +2,7 @@ package up
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -66,6 +67,10 @@ func (cmd *UpCmd) prepareClient(
 ) (client2.BaseWorkspaceClient, error) {
 	source, err := cmd.prepareSource(ctx, devsyConfig, args)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := checkFeatures(cmd.AdditionalFeatures); err != nil {
 		return nil, err
 	}
 
@@ -447,6 +452,17 @@ func (cmd *UpCmd) ensureArgs(args []string) []string {
 
 func (cmd *UpCmd) ensureArgsForFromSnapshot(args []string) []string {
 	return cmd.ensureArgs(args)
+}
+
+func checkFeatures(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	features := map[string]any{}
+	if err := json.Unmarshal([]byte(raw), &features); err != nil {
+		return fmt.Errorf("parse %s JSON: %w", names.Flag(names.Features), err)
+	}
+	return nil
 }
 
 func (cmd *UpCmd) restoreFeatures(workspace *provider2.Workspace) {

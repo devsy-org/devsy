@@ -81,9 +81,10 @@ function isCatalogAgent(value: unknown): value is CatalogAgent {
 
 function withValidAgents(catalog: ImageCatalog): ImageCatalog {
   const agents: unknown = catalog.agents
+  const valid = Array.isArray(agents) ? agents.filter(isCatalogAgent) : []
   return {
     ...catalog,
-    agents: Array.isArray(agents) ? agents.filter(isCatalogAgent) : [],
+    agents: [...new Map(valid.map((agent) => [agent.id, agent])).values()],
   }
 }
 
