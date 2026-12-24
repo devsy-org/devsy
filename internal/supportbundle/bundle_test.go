@@ -17,6 +17,8 @@ const (
 	providerValue = "provider-value-5c2e"
 	urlValue      = "url-value-9d41"
 	labelValue    = "label-value-2b88"
+	markedValue   = "marked-value-6a17"
+	dynamicValue  = "dynamic-value-0d52"
 	plainOption   = "eu-private-region"
 )
 
@@ -40,17 +42,32 @@ func putConfig(t *testing.T, data string) {
             value: `+providerValue+`
           AWS_REGION:
             value: `+plainOption+`
+          UNLOCK_WORDS:
+            value: `+markedValue+`
+          LOGIN:
+            value: `+dynamicValue+`
+        dynamicOptions:
+          LOGIN:
+            password: true
 `)
+}
+
+func putProvider(t *testing.T, data string) {
+	t.Helper()
+	put(t, filepath.Join(data, "contexts", "default", "providers", "aws", "provider.json"),
+		`{"name":"aws","options":{"UNLOCK_WORDS":{"password":true},"AWS_REGION":{}}}`)
 }
 
 func fixture(t *testing.T) Options {
 	t.Helper()
 	home := t.TempDir()
 	data := filepath.Join(home, ".devsy")
-	leak := "used " + envValue + " and " + providerValue +
+	leak := "used " + envValue + " and " + providerValue + " then " + markedValue +
+		" then " + dynamicValue +
 		" from https://bob:" + urlValue + "@example.invalid/r.git in " + home
 
 	putConfig(t, data)
+	putProvider(t, data)
 	put(
 		t,
 		filepath.Join(data, "contexts", "default", "workspaces", "api", "workspace.json"),
@@ -110,7 +127,7 @@ func TestCollectLeavesNoSecretBehind(t *testing.T) {
 		names = append(names, file.Name)
 		content := string(file.Data)
 		for _, secret := range []string{
-			envValue, providerValue, urlValue, labelValue, plainOption, opts.Home,
+			envValue, providerValue, urlValue, labelValue, markedValue, dynamicValue, opts.Home,
 		} {
 			assert.NotContains(t, content, secret, file.Name)
 		}

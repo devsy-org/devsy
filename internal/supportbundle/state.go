@@ -152,29 +152,109 @@ func (c *collector) addWorkspaces() error {
 	return nil
 }
 
-func storedOptions(dataDir string) []string {
-	var entries []string
-	add := func(name, value string) {
-		if value != "" {
-			entries = append(entries, name+"="+value)
-		}
-	}
-	for _, record := range workspaceRecords(dataDir) {
-		for name, option := range record.Provider.Options {
-			add(name, option.Value)
-		}
-	}
-	document, err := readYAML(filepath.Join(dataDir, "config.yaml"))
-	if err != nil {
-		return entries
-	}
-	for _, context := range object(document["contexts"]) {
-		for _, provider := range object(object(context)["providers"]) {
-			for name, option := range object(object(provider)["options"]) {
-				value, _ := object(option)["value"].(string)
-				add(name, value)
+type optionDefinition struct {
+	Password bool `json:"password"`
+}
+
+type providerDefinition struct {
+	Options map[string]optionDefinition `json:"options"`
+}
+
+type storedOption struct {
+	name  string
+	value string
+}
+
+type secrets struct {
+	environment []string
+	passwords   []string
+}
+
+func passwordOptions(document map[string]any, dataDir string) map[string]bool {
+	names := map[string]bool{}
+	addNames := func(definitions map[string]optionDefinition) {
+		for name, definition := range definitions {
+			if definition.Password {
+				names[name] = true
 			}
 		}
 	}
-	return entries
+	files, err := filepath.Glob(
+		filepath.Join(dataDir, "contexts", "*", "providers", "*", "provider.json"),
+	)
+	if err == nil {
+		for _, file := range files {
+			addNames(readDefinition(file).Options)
+		}
+	}
+	for _, provider := range configProviders(document) {
+		addNames(decodeDefinitions(provider["dynamicOptions"]))
+	}
+	return names
+}
+
+func readDefinition(file string) providerDefinition {
+	var definition providerDefinition
+	data, err := readTail(file)
+	if err != nil || json.Unmarshal(data, &definition) != nil {
+		return providerDefinition{}
+	}
+	return definition
+}
+
+func decodeDefinitions(value any) map[string]optionDefinition {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil
+	}
+	definitions := map[string]optionDefinition{}
+	if json.Unmarshal(data, &definitions) != nil {
+		return nil
+	}
+	return definitions
+}
+
+func configProviders(document map[string]any) []map[string]any {
+	var providers []map[string]any
+	for _, context := range object(document["contexts"]) {
+		for _, provider := range object(object(context)["providers"]) {
+			providers = append(providers, object(provider))
+		}
+	}
+	return providers
+}
+
+func storedOptions(document map[string]any, dataDir string) []storedOption {
+	var options []storedOption
+	for _, record := range workspaceRecords(dataDir) {
+		for name, option := range record.Provider.Options {
+			options = append(options, storedOption{name: name, value: option.Value})
+		}
+	}
+	for _, provider := range configProviders(document) {
+		for name, option := range object(provider["options"]) {
+			value, _ := object(option)["value"].(string)
+			options = append(options, storedOption{name: name, value: value})
+		}
+	}
+	return options
+}
+
+func storedSecrets(dataDir string) secrets {
+	document, err := readYAML(filepath.Join(dataDir, "config.yaml"))
+	if err != nil {
+		document = map[string]any{}
+	}
+	passwords := passwordOptions(document, dataDir)
+	var result secrets
+	for _, option := range storedOptions(document, dataDir) {
+		if option.value == "" {
+			continue
+		}
+		result.environment = append(result.environment, option.name+"="+option.value)
+		if passwords[option.name] {
+			result.passwords = append(result.passwords, option.value)
+		}
+	}
+	return result
 }
