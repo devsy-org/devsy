@@ -22,6 +22,7 @@ import (
 
 const (
 	statusDone           = "done"
+	statusCurrent        = "current"
 	defaultInjectTimeout = 20 * time.Second
 )
 
@@ -46,6 +47,7 @@ type InjectOptions struct {
 	Stdout       io.Writer
 	Stderr       io.Writer
 	Timeout      time.Duration
+	OnCurrent    func()
 }
 
 // Inject runs the inject.sh handshake and bridges the caller's stdio to the exec's stdio.
@@ -264,6 +266,10 @@ func (s *session) handshakeAndBridge(
 		log.Debug("inject binary")
 		if err := s.sendBinary(handshakeCtx, signal); err != nil {
 			return false, err
+		}
+	} else if signal == statusCurrent {
+		if s.opts.OnCurrent != nil {
+			s.opts.OnCurrent()
 		}
 	} else if signal != statusDone {
 		return false, fmt.Errorf("unexpected message during inject %q", signal)

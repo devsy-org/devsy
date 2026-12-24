@@ -120,9 +120,6 @@ const ownerPath = "/owner"
 // newCredentialsHandler returns an http.Handler that routes requests to the
 // appropriate handler function, which calls the CredentialsClient to get the
 // credentials and writes them to the response.
-//
-// Root is a readiness probe (see waitForServer); it must return 200 so the
-// server is detected as up. Unknown paths still 404 below.
 func newCredentialsHandler(
 	client CredentialsClient,
 	owner string,
