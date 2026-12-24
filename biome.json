@@ -50,6 +50,112 @@
           }
         }
       }
+    },
+    {
+      "includes": [
+        "desktop/e2e/workspaces.e2e.ts",
+        "desktop/src/main/app-settings.ts",
+        "desktop/src/main/cli.ts",
+        "desktop/src/main/ipc.ts",
+        "desktop/src/main/linux-desktop-integration.ts",
+        "desktop/src/main/log-store.ts",
+        "desktop/src/main/pty.ts",
+        "desktop/src/main/settings-service.ts",
+        "desktop/src/main/tray.ts",
+        "desktop/src/main/watcher.ts",
+        "desktop/src/main/workspace-jobs.ts",
+        "desktop/src/renderer/src/lib/components/gateway/gateway-poller.ts",
+        "desktop/src/renderer/src/lib/components/layout/SecretUnlockDialog.svelte",
+        "desktop/src/renderer/src/lib/components/provider/ProviderWizard.svelte",
+        "desktop/src/renderer/src/lib/components/variables/SecretProtectionActionDialog.svelte",
+        "desktop/src/renderer/src/lib/components/workspace/WorkspaceWizard.svelte",
+        "desktop/src/renderer/src/lib/ipc/gateway-mock-fixtures.ts",
+        "desktop/src/renderer/src/lib/utils/workspace-run-reader.ts",
+        "desktop/src/renderer/src/pages/WorkspaceDetailPage.svelte",
+        "desktop/src/shared/workspace-logs.ts",
+        "logging/desktop/diagnostic-redaction.ts"
+      ],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noExcessiveCognitiveComplexity": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "desktop/src/main/__tests__/ipc-secret-session.test.ts",
+        "desktop/src/main/__tests__/linux-desktop-integration.test.ts",
+        "desktop/src/main/logging.ts",
+        "desktop/src/main/settings-service.ts",
+        "desktop/src/main/tray.ts",
+        "desktop/src/main/updater.ts",
+        "desktop/src/main/workspace-jobs.ts",
+        "desktop/src/renderer/src/lib/components/variables/secret-presentation.ts",
+        "desktop/src/renderer/src/lib/components/workspace/WorkspaceLaunchProgress.svelte",
+        "desktop/src/renderer/src/lib/components/workspace/WorkspaceWizard.svelte",
+        "desktop/src/renderer/src/lib/stores/providerVersions.ts",
+        "desktop/src/renderer/src/lib/stores/settings.ts",
+        "desktop/src/renderer/src/pages/WorkspaceDetailPage.svelte"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noNestedTernary": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["desktop/src/renderer/**", "desktop/src/shared/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["electron", "**/main/**", "**/preload/**"],
+                    "message": "The renderer and shared code reach the main process only through IPC."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
-  ]
+  ],
+  "linter": {
+    "rules": {
+      "complexity": {
+        "noExcessiveCognitiveComplexity": {
+          "level": "error",
+          "options": {
+            "maxAllowedComplexity": 15
+          }
+        }
+      },
+      "style": {
+        "noNonNullAssertion": "error",
+        "noParameterAssign": "error",
+        "useDefaultParameterLast": "error",
+        "noUselessElse": "error",
+        "useCollapsedElseIf": "error",
+        "noNestedTernary": "error"
+      },
+      "suspicious": {
+        "noExplicitAny": "error",
+        "noEvolvingTypes": "error",
+        "noImportCycles": "error"
+      },
+      "correctness": {
+        "noUnusedImports": "error",
+        "noUnusedVariables": "error",
+        "noUnusedFunctionParameters": "error"
+      }
+    }
+  }
 }

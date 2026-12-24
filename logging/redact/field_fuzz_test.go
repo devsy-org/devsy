@@ -29,6 +29,7 @@ func FuzzSanitizeJSONFields(f *testing.F) {
 }
 
 func fuzzFieldPath(f *testing.F, redact func(*Redactor, string, uint64)) {
+	f.Helper()
 	for _, seed := range []string{
 		`log {"pass\u002eword":"value","public":1}`,
 		`log {"\uD801\uDC00_token":"value","public":1}`,

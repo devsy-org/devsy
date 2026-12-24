@@ -33,7 +33,6 @@ func AddPrivateKeysToAgent(ctx context.Context) error {
 		//nolint:gosec // key path comes from the ssh config
 		out, err := exec.CommandContext(timeoutCtx, "ssh-add", privateKey).
 			CombinedOutput()
-			//nolint:gosec // key path comes from the ssh config
 		cancel()
 		if err != nil {
 			log.Debugf(

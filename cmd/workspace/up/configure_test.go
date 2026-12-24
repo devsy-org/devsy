@@ -7,7 +7,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/config"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/ide/opener"
-	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -43,11 +42,9 @@ func TestBuildIDEParams_GPGAgentForwardingParity(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cmd := &UpCmd{
-				GlobalFlags: &flags.GlobalFlags{},
-				CLIOptions: provider2.CLIOptions{
-					SSHAuthSockID:    "sock-id",
-					GitSSHSigningKey: "ssh-sign-key",
-				},
+				GlobalFlags:        &flags.GlobalFlags{},
+				SSHAuthSockID:      "sock-id",
+				GitSSHSigningKey:   "ssh-sign-key",
 				GPGAgentForwarding: tt.cmdFlag,
 				IDELaunch:          opener.LaunchAuto,
 			}

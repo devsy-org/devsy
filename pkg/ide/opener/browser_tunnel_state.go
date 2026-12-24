@@ -202,7 +202,6 @@ func helperCreateTime(pid int) (int64, error) {
 	if pid <= 0 || pid > math.MaxInt32 {
 		return 0, fmt.Errorf("pid %d out of int32 range", pid)
 	}
-	//nolint:gosec // pid is bounds-checked above
 	p, err := process.NewProcess(int32(pid))
 	if err != nil {
 		return 0, fmt.Errorf("lookup process: %w", err)
@@ -222,7 +221,6 @@ func helperMatchesState(state *TunnelState) bool {
 	if state == nil || state.PID <= 0 || state.PID > math.MaxInt32 {
 		return false
 	}
-	//nolint:gosec // PID is bounds-checked above
 	p, err := process.NewProcess(int32(state.PID))
 	if err != nil {
 		if errors.Is(err, process.ErrorProcessNotRunning) {

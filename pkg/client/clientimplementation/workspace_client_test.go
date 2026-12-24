@@ -223,7 +223,7 @@ func TestRunCommand_RawStdoutDoesNotHoldProtocolBytes(t *testing.T) {
 
 func TestRunCommand_RawStdoutStillRedactsStderr(t *testing.T) {
 	requirePOSIXShell(t)
-	const secret = "protocol-test-secret-846307" //nolint:gosec // test credential fixture
+	const secret = "protocol-test-secret-846307"
 	var stdout, stderr bytes.Buffer
 	err := RunCommand(context.Background(), RunCommandOptions{
 		Command: types.StrArray{
@@ -248,7 +248,7 @@ func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }
 
 func TestRunCommand_ReportsFlushFailureWithoutReplacingCommandError(t *testing.T) {
 	requirePOSIXShell(t)
-	const secret = "hidden-flush-" + "secret-846307" //nolint:gosec // test credential fixture
+	const secret = "hidden-flush-" + "secret-846307"
 	flushErr := errors.New("flush failed")
 	tests := []struct {
 		name       string

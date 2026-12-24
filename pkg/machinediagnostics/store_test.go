@@ -229,9 +229,7 @@ func TestReadActiveLocatorCandidates(t *testing.T) {
 			systemDir := t.TempDir()
 			system := writeTestLocator(t, systemDir, newTestDiagnosticsStore(t, DaemonStopping))
 			require.NoError(t, os.Chmod(system, 0o000))
-			t.Cleanup(func() {
-				_ = os.Chmod(system, 0o600) //nolint:gosec // restore test fixture access.
-			})
+			t.Cleanup(func() { _ = os.Chmod(system, 0o600) })
 			if _, err := ReadLocator(system); !os.IsPermission(err) {
 				t.Skip("platform does not expose permission-denied file reads")
 			}

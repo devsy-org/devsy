@@ -83,9 +83,9 @@ type interactiveProxyClient struct{ client2.ProxyClient }
 func (s *InteractivePostStartCLISuite) TestInteractivePostStartTerminalDimensions() {
 	t := s.T()
 	for _, value := range []int{-1, 65536} {
-		cmd := &UpCmd{CLIOptions: provider.CLIOptions{TerminalRows: value}}
+		cmd := &UpCmd{TerminalRows: value}
 		require.ErrorContains(t, cmd.validateInteractivePostStart(), "between 0 and 65535")
-		cmd = &UpCmd{CLIOptions: provider.CLIOptions{TerminalColumns: value}}
+		cmd = &UpCmd{TerminalColumns: value}
 		require.ErrorContains(t, cmd.validateInteractivePostStart(), "between 0 and 65535")
 	}
 	require.NoError(t, (&UpCmd{}).validateInteractivePostStart())

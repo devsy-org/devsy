@@ -32,7 +32,7 @@ type recordSkipper struct {
 
 // consume returns the text after the record's end and whether the record closed.
 func (s *recordSkipper) consume(text string) (string, bool) {
-	for i := 0; i < len(text); i++ {
+	for i := range len(text) {
 		if s.advance(text[i]) {
 			return text[i+1:], true
 		}

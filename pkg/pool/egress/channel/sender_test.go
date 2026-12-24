@@ -28,12 +28,12 @@ const (
 
 var (
 	senderDeny = egress.Denial{
-		Target: egress.Target{Host: "a.example.com", Port: 443},
+		Host: "a.example.com", Port: 443,
 		Reason: egress.NotAllowed,
 	}
 	senderAllow = egress.Allow{
-		Target: egress.Target{Host: "b.example.com", Port: 443},
-		Rule:   egress.RuleAt(0),
+		Host: "b.example.com", Port: 443,
+		Rule: egress.RuleAt(0),
 	}
 )
 

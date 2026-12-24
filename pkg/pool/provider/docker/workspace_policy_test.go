@@ -354,10 +354,8 @@ func goodWorkspacePolicy() (container.InspectResponse, workspacePolicy) {
 			HostConfig: &container.HostConfig{
 				NetworkMode: container.NetworkMode(n.ID), CapDrop: []string{"CAP_NET_RAW"},
 				SecurityOpt: []string{noPrivileges}, IpcMode: "private", CgroupnsMode: "private",
-				Resources: container.Resources{
-					Memory: l.MemoryBytes, MemorySwap: l.MemoryBytes,
-					PidsLimit: &l.Pids, NanoCPUs: l.NanoCPUs,
-				},
+				Memory: l.MemoryBytes, MemorySwap: l.MemoryBytes,
+				PidsLimit: &l.Pids, NanoCPUs: l.NanoCPUs,
 			},
 		},
 		NetworkSettings: &container.NetworkSettings{

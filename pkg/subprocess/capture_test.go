@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	captureTestSecret = "DEVSY_SECRET" + "_TEST_846297" //nolint:gosec // test credential fixture
+	captureTestSecret = "DEVSY_SECRET" + "_TEST_846297"
 	testWindows       = "windows"
 	captureToken      = "TOKEN="
 )
@@ -23,7 +23,7 @@ const (
 func TestBoundedBufferRedactsAndCapsLines(t *testing.T) {
 	b := NewBuffer(
 		secretmask.NewRedactor([]string{"TOKEN=" + captureTestSecret}),
-	) //nolint:gosec // test-only redaction fixture
+	)
 	for range MaxCapturedLines + 5 {
 		_, _ = b.Write([]byte("DEVSY_SECRET_TEST_846297\n"))
 	}
@@ -211,7 +211,7 @@ func TestRunRedactsSensitiveEnvironmentAndArgvValues(t *testing.T) {
 		t.Skip("test command uses sh")
 	}
 	secretFromEnv := captureTestSecret
-	secretFromArgs := "DEVSY_ARG_S" + "ECRET_846298" //nolint:gosec // test-only redaction fixture
+	secretFromArgs := "DEVSY_ARG_S" + "ECRET_846298"
 	result, err := Run(
 		context.Background(),
 		"sh",

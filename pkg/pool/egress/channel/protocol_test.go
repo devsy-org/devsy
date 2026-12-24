@@ -35,7 +35,7 @@ func TestProtocolSuite(t *testing.T) {
 
 func (s *ProtocolSuite) TestGoldenLines() {
 	deny, err := EncodeDenial(egress.Denial{
-		Target: egress.Target{Host: hostA, Port: 443},
+		Host: hostA, Port: 443,
 		Reason: egress.PoolNetwork,
 		Peer:   netip.MustParseAddr(peerV4),
 	})
@@ -46,15 +46,15 @@ func (s *ProtocolSuite) TestGoldenLines() {
 	)
 
 	redacted, err := EncodeDenial(egress.Denial{
-		Target: egress.Target{Port: 443, AddressRedacted: true},
+		Port: 443, AddressRedacted: true,
 		Reason: egress.BadRequest,
 	})
 	s.Require().NoError(err)
 	s.Equal(`{"t":"deny","redacted":true,"port":443,"reason":"bad_request"}`+"\n", string(redacted))
 
 	allow, err := EncodeAllow(egress.Allow{
-		Target: egress.Target{Host: hostA, Port: 443},
-		Rule:   egress.RuleAt(2),
+		Host: hostA, Port: 443,
+		Rule: egress.RuleAt(2),
 	}, 1)
 	s.Require().NoError(err)
 	s.Equal(`{"t":"allow","host":"a.example.com","port":443,"rule":2,"seq":1}`+"\n", string(allow))
@@ -65,13 +65,13 @@ func (s *ProtocolSuite) TestGoldenLines() {
 
 func (s *ProtocolSuite) TestEveryLineRoundTrips() {
 	for _, d := range []egress.Denial{
-		{Target: egress.Target{Host: hostA, Port: 443}, Reason: egress.NotAllowed},
-		{Target: egress.Target{Host: "203.0.113.7", Port: 8443}, Reason: egress.IPLiteral},
-		{Target: egress.Target{Host: "::ffff:10.0.0.1", Port: 443}, Reason: egress.IPLiteral},
-		{Target: egress.Target{Host: peerV6, Port: 1}, Reason: egress.IPLiteral},
-		{Target: egress.Target{Port: 0, AddressRedacted: true}, Reason: egress.BadRequest},
+		{Host: hostA, Port: 443, Reason: egress.NotAllowed},
+		{Host: "203.0.113.7", Port: 8443, Reason: egress.IPLiteral},
+		{Host: "::ffff:10.0.0.1", Port: 443, Reason: egress.IPLiteral},
+		{Host: peerV6, Port: 1, Reason: egress.IPLiteral},
+		{Port: 0, AddressRedacted: true, Reason: egress.BadRequest},
 		{
-			Target: egress.Target{Host: hostA, Port: 443}, Reason: egress.PoolNetwork,
+			Host: hostA, Port: 443, Reason: egress.PoolNetwork,
 			Peer: netip.MustParseAddr(peerV6),
 		},
 	} {
@@ -83,9 +83,9 @@ func (s *ProtocolSuite) TestEveryLineRoundTrips() {
 		s.Equal(d, ev.Denial, string(raw))
 	}
 	for _, a := range []egress.Allow{
-		{Target: egress.Target{Host: hostA, Port: 443}},
-		{Target: egress.Target{Host: hostA, Port: 65535}, Rule: egress.RuleAt(0)},
-		{Target: egress.Target{Port: 443, AddressRedacted: true}, Rule: egress.RuleAt(MaxRule)},
+		{Host: hostA, Port: 443},
+		{Host: hostA, Port: 65535, Rule: egress.RuleAt(0)},
+		{Port: 443, AddressRedacted: true, Rule: egress.RuleAt(MaxRule)},
 	} {
 		raw, err := EncodeAllow(a, 1)
 		s.Require().NoError(err)
@@ -354,7 +354,7 @@ func (s *ProtocolSuite) TestTheWorstCaseLineFits() {
 		strings.Repeat("c", 63) + "." + strings.Repeat("d", 61)
 	s.Len(host, 253)
 	raw, err := EncodeDenial(egress.Denial{
-		Target: egress.Target{Host: host, Port: 65535},
+		Host: host, Port: 65535,
 		Reason: egress.ResolveFailed,
 		Peer:   netip.MustParseAddr("2001:db8:1111:2222:3333:4444:5555:6666"),
 	})
@@ -375,7 +375,7 @@ func (s *ProtocolSuite) TestTheWorstCaseLineFits() {
 
 func (s *ProtocolSuite) TestEncodeKeepsOnlyWhatThePoolWouldAccept() {
 	raw, err := EncodeDenial(egress.Denial{
-		Target: egress.Target{Host: "A b.COM", Port: 443},
+		Host: "A b.COM", Port: 443,
 		Reason: egress.NotAllowed,
 		Peer:   netip.MustParseAddr("fe80::1%eth0"),
 	})
@@ -383,7 +383,7 @@ func (s *ProtocolSuite) TestEncodeKeepsOnlyWhatThePoolWouldAccept() {
 	s.Equal(`{"t":"deny","redacted":true,"port":443,"reason":"not_allowed"}`+"\n", string(raw))
 
 	raw, err = EncodeDenial(egress.Denial{
-		Target: egress.Target{Host: hostA, Port: 443},
+		Host: hostA, Port: 443,
 		Reason: egress.NotAllowed,
 		Peer:   netip.MustParseAddr("::ffff:1.2.3.4"),
 	})
@@ -391,13 +391,13 @@ func (s *ProtocolSuite) TestEncodeKeepsOnlyWhatThePoolWouldAccept() {
 	s.NotContains(string(raw), "peer")
 
 	raw, err = EncodeAllow(egress.Allow{
-		Target: egress.Target{Host: hostA, Port: 443}, Rule: egress.RuleAt(MaxRule + 1),
+		Host: hostA, Port: 443, Rule: egress.RuleAt(MaxRule + 1),
 	}, 1)
 	s.Require().NoError(err)
 	s.NotContains(string(raw), "rule")
 
 	raw, err = EncodeDenial(egress.Denial{
-		Target: egress.Target{Host: "", Port: 443}, Reason: egress.BadRequest,
+		Host: "", Port: 443, Reason: egress.BadRequest,
 	})
 	s.Require().NoError(err)
 	s.Contains(string(raw), `"redacted":true`)
@@ -414,7 +414,7 @@ func (s *ProtocolSuite) TestEncodeRefusesWhatCannotBeRecorded() {
 		s.Error(err, name)
 	}
 	for _, port := range []int{0, -1, 65536} {
-		_, err := EncodeAllow(egress.Allow{Target: egress.Target{Host: hostA, Port: port}}, 1)
+		_, err := EncodeAllow(egress.Allow{Host: hostA, Port: port}, 1)
 		s.Error(err, port)
 	}
 }

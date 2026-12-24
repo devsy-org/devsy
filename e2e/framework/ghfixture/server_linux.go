@@ -144,7 +144,7 @@ func (s *APIServer) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	hijacker, ok := w.(http.Hijacker)
 	if !ok {
-		http.Error(w, "unavailable", 500)
+		http.Error(w, "unavailable", http.StatusInternalServerError)
 		return
 	}
 	conn, rw, err := hijacker.Hijack()

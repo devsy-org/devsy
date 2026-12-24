@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -384,7 +385,7 @@ func TestColorWriterCountsAndErrors(t *testing.T) {
 	} {
 		writer := colorWriter{writer: limitedColorWriter{limit: tc.limit, err: failure}}
 		n, err := writer.Write(input)
-		if n != tc.want || err != failure {
+		if n != tc.want || !errors.Is(err, failure) {
 			t.Fatalf("limit %d: count %d, error %v", tc.limit, n, err)
 		}
 	}
