@@ -55,14 +55,26 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 		}
 	}()
 
-	if err := opts.stillWanted(); err != nil {
-		rejected = true
-		return "", err
+	quiesceIfWanted := func() error {
+		var stillWanted func() error
+		if opts.StillWanted != nil {
+			stillWanted = func() error {
+				err := opts.StillWanted()
+				rejected = err != nil
+				return err
+			}
+		}
+		return GuardedQuiesce{
+			Context:     client.Context(),
+			WorkspaceID: client.Workspace(),
+			StillWanted: stillWanted,
+			Quiesce:     opts.quiesce,
+		}.Run(ctx)
 	}
 
 	// A surviving detached up worker can recreate resources during or after
 	// the delete, so quiescence failure blocks even a forced delete.
-	if err := opts.quiesce(ctx, client.Workspace()); err != nil {
+	if err := quiesceIfWanted(); err != nil {
 		return "", err
 	}
 
@@ -78,14 +90,9 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 	unlock = sync.OnceFunc(unlock)
 	defer unlock()
 
-	if err := opts.stillWanted(); err != nil {
-		rejected = true
-		return "", err
-	}
-
 	// Re-scan under the lock: a task may have become visible while lock
 	// acquisition waited.
-	if err := opts.quiesce(ctx, client.Workspace()); err != nil {
+	if err := quiesceIfWanted(); err != nil {
 		return "", err
 	}
 
@@ -609,13 +616,6 @@ func removeIfContentOrphan(contextName, contentsDir string, entry os.DirEntry) {
 		return
 	}
 	log.Debugf("removed orphan content dir with no matching workspace: workspace=%s", entry.Name())
-}
-
-func (opts DeleteOptions) stillWanted() error {
-	if opts.StillWanted == nil {
-		return nil
-	}
-	return opts.StillWanted()
 }
 
 func (opts DeleteOptions) quiesce(ctx context.Context, workspaceID string) error {

@@ -135,7 +135,7 @@ func Resolve(
 		return nil, err
 	}
 
-	if err := saveExpiry(ctx, workspace, resolved.provider, params.Expiry); err != nil {
+	if err := saveExpiry(ctx, workspaceClient, resolved.provider, params.Expiry); err != nil {
 		return nil, err
 	}
 
@@ -553,9 +553,13 @@ func profileOptions(
 	)
 }
 
+type expirySetter interface {
+	SetExpiry(expiresAt *types.Time, onExpiry string)
+}
+
 func saveExpiry(
 	ctx context.Context,
-	workspace *providerpkg.Workspace,
+	workspaceClient client.BaseWorkspaceClient,
 	provider *providerpkg.ProviderConfig,
 	request *ExpiryRequest,
 ) error {
@@ -565,30 +569,53 @@ func saveExpiry(
 	if request.After > 0 && provider.IsProxyProvider() {
 		return errPlatformExpiry
 	}
+	workspace := workspaceClient.WorkspaceConfig()
 	if !request.changes(workspace, time.Now()) {
 		return nil
 	}
-	return writeExpiry(ctx, workspace, *request)
+	saved, err := writeExpiry(ctx, workspace, *request)
+	if err != nil {
+		return err
+	}
+	if setter, ok := workspaceClient.(expirySetter); ok {
+		setter.SetExpiry(saved.ExpiresAt, saved.OnExpiry)
+	}
+	return nil
 }
 
 func writeExpiry(
 	ctx context.Context,
 	workspace *providerpkg.Workspace,
 	request ExpiryRequest,
-) error {
+) (*providerpkg.Workspace, error) {
 	unlock, err := lockWorkspaceLifecycle(ctx, workspace)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer unlock()
-	changed, err := applyExpiry(workspace, request, time.Now())
-	if err != nil || !changed {
-		return err
+	unlockExpiry, err := lockExpiry(ctx, workspace.Context, workspace.ID)
+	if err != nil {
+		return nil, err
 	}
-	if err := providerpkg.SaveWorkspaceConfig(workspace); err != nil {
-		return fmt.Errorf("save workspace expiry: %w", err)
+	defer unlockExpiry()
+
+	current, err := providerpkg.LoadWorkspaceConfig(workspace.Context, workspace.ID)
+	if err != nil {
+		return nil, fmt.Errorf("load workspace to change its expiry: %w", err)
 	}
-	return nil
+	if current.UID != workspace.UID {
+		return nil, fmt.Errorf("workspace %s was replaced", workspace.ID)
+	}
+	changed, err := applyExpiry(current, request, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if changed {
+		if err := providerpkg.SaveWorkspaceConfig(current); err != nil {
+			return nil, fmt.Errorf("save workspace expiry: %w", err)
+		}
+	}
+	return current, nil
 }
 
 func lockWorkspaceLifecycle(

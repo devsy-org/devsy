@@ -1,9 +1,12 @@
 package workspace
 
 import (
+	"context"
+	"math"
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/config"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/types"
 	"github.com/stretchr/testify/assert"
@@ -103,4 +106,32 @@ func TestNewWorkspaceRequestIsCheckedBeforeProvisioning(t *testing.T) {
 	assert.NoError(t, checkNewWorkspaceRequest(cloud, createWorkspaceParams{
 		expiry: &ExpiryRequest{After: time.Hour, OnExpiry: OnExpiryDelete},
 	}))
+}
+
+func TestDeadlineDoesNotOverflow(t *testing.T) {
+	longest := time.Duration(math.MaxInt64)
+
+	assert.True(t, deadline(expiryNow, longest).After(expiryNow))
+}
+
+func TestWriteExpiryKeepsTheCommittedWorkspace(t *testing.T) {
+	t.Setenv(config.EnvHome, t.TempDir())
+	committed := &providerpkg.Workspace{
+		ID: "ws", UID: "one", Context: config.DefaultContext, DevContainerImage: "newer",
+	}
+	require.NoError(t, providerpkg.SaveWorkspaceConfig(committed))
+	stale := providerpkg.CloneWorkspace(committed)
+	stale.DevContainerImage = "older"
+
+	_, err := writeExpiry(context.Background(), stale, ExpiryRequest{After: time.Hour})
+	require.NoError(t, err)
+
+	saved, err := providerpkg.LoadWorkspaceConfig(config.DefaultContext, "ws")
+	require.NoError(t, err)
+	assert.Equal(t, "newer", saved.DevContainerImage)
+	assert.NotNil(t, saved.ExpiresAt)
+
+	stale.UID = "two"
+	_, err = writeExpiry(context.Background(), stale, ExpiryRequest{After: time.Hour})
+	assert.ErrorContains(t, err, "was replaced")
 }

@@ -54,7 +54,12 @@ func (r ExpiryRequest) actionWithoutTime() bool {
 }
 
 func deadline(now time.Time, after time.Duration) types.Time {
-	return types.NewTime(now.Add(after + time.Second - 1).UTC().Truncate(time.Second))
+	exact := now.Add(after).UTC()
+	rounded := exact.Truncate(time.Second)
+	if rounded.Before(exact) {
+		rounded = rounded.Add(time.Second)
+	}
+	return types.NewTime(rounded)
 }
 
 var errExpiryNeedsTime = errors.New("set an expiry time together with the expiry action")

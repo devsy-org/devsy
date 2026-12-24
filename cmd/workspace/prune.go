@@ -17,6 +17,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/output"
 	"github.com/devsy-org/devsy/pkg/provider"
+	"github.com/devsy-org/devsy/pkg/status"
 	"github.com/devsy-org/devsy/pkg/table"
 	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
@@ -31,7 +32,7 @@ const (
 
 const pruneTimeout = 15 * time.Minute
 
-var errExpiryChanged = errors.New("the expiry changed, so the workspace was kept")
+var errExpiryChanged = status.NewSkip("the expiry changed, so the workspace was kept")
 
 type PruneResult struct {
 	Workspace string    `json:"workspace"`
