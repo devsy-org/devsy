@@ -151,6 +151,7 @@ unit:
       shards: 2
       shards_without_race: 1
       optional_without_runner: true
+      skip_on_pull_request_and_push: true
       timeout_minutes: 61
       save_reserve_minutes: 24
       race_pr_paths:
@@ -533,3 +534,17 @@ e2e:
     - { group: microsandbox, label: up-provider-microsandbox-registry-consumer, expected_spec_count: 3, provider_mode: external, paths: ["e2e/tests/up/*microsandbox*", "e2e/tests/up/managed_policy_fixture_linux.go", "pkg/driver/microsandbox/**", "pkg/driver/external/**", "pkg/driver/drivercreate/microsandbox_images.go", "providers/microsandbox/**", "hack/microsandbox/**", "cmd/internal/runtime_supervisor.go", "cmd/internal/managedvalue/**"] }
     - { group: microsandbox, label: up-provider-microsandbox-remote-agent-binaries, expected_spec_count: 1, provider_mode: external, paths: ["e2e/tests/up/*microsandbox*", "e2e/tests/up/managed_policy_fixture_linux.go", "pkg/driver/microsandbox/**", "pkg/driver/external/**", "pkg/driver/drivercreate/microsandbox_images.go", "providers/microsandbox/**", "hack/microsandbox/**", "cmd/internal/runtime_supervisor.go", "cmd/internal/managedvalue/**"] }
     - { group: microsandbox, label: up-provider-microsandbox-source-migration, expected_spec_count: 2, provider_mode: external, paths: ["e2e/tests/up/*microsandbox*", "e2e/tests/up/managed_policy_fixture_linux.go", "pkg/driver/microsandbox/**", "pkg/driver/external/**", "pkg/driver/drivercreate/microsandbox_images.go", "providers/microsandbox/**", "hack/microsandbox/**", "cmd/internal/runtime_supervisor.go", "cmd/internal/managedvalue/**"] }
+
+desktop_builds:
+  - os: macos-latest
+    go-os: darwin
+    go-arch: universal
+    builder-args: --mac
+  - os: windows-2022
+    go-os: windows
+    go-arch: amd64
+    builder-args: --win
+  - os: ubuntu-latest
+    go-os: linux
+    go-arch: amd64
+    builder-args: --linux

@@ -47,6 +47,7 @@ type Manifest struct {
 	Unit      UnitTier        `yaml:"unit"`
 	E2E       E2ETier         `yaml:"e2e"`
 	Selection SelectionConfig `yaml:"selection"`
+	Desktop   []DesktopBuild  `yaml:"desktop_builds"`
 }
 
 type SelectionConfig struct {
@@ -83,7 +84,8 @@ type UnitRunner struct {
 	Shards             int      `yaml:"shards"               json:"-"`
 	ShardsWithoutRace  int      `yaml:"shards_without_race"  json:"-"`
 
-	OptionalWithoutRunner bool `yaml:"optional_without_runner" json:"-"`
+	OptionalWithoutRunner bool `yaml:"optional_without_runner"       json:"-"`
+	SkipOnPullRequestPush bool `yaml:"skip_on_pull_request_and_push" json:"-"`
 }
 
 func (r UnitRunner) validate() error {

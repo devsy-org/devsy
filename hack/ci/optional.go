@@ -28,6 +28,20 @@ func optionalEvent(event string) bool {
 	return event == pushEvent || event == pullRequestEvent
 }
 
+func (r UnitRunner) skipped(event string) bool {
+	return r.SkipOnPullRequestPush && optionalEvent(event)
+}
+
+func skippedRunners(m *Manifest, event string) []string {
+	var labels []string
+	for _, r := range m.Unit.Runners {
+		if r.skipped(event) {
+			labels = append(labels, r.Runner)
+		}
+	}
+	return labels
+}
+
 func markOptional(jobs []ghJob, labels []string, event string) {
 	if !optionalEvent(event) {
 		return
