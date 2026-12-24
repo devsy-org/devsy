@@ -37,15 +37,16 @@ func writeProjectFile(t *testing.T, root, name, content string) {
 }
 
 func TestPrebuildHashFollowsWhatTheBuildReads(t *testing.T) {
-	const readme, gitIndex = "README.md", ".git/index"
+	const base, readme, gitIndex = "FROM alpine", "README.md", ".git/index"
 	cases := []struct {
 		name       string
 		dockerfile string
 		changed    string
 		rebuild    bool
 	}{
-		{"unread file", "FROM alpine", readme, false},
-		{"local feature", "FROM alpine", ".devcontainer/local/install.sh", true},
+		{"unread file", base, readme, false},
+		{"feature lockfile", base, ".devcontainer/devcontainer-lock.json", true},
+		{"local feature", base, ".devcontainer/local/install.sh", true},
 		{"whole context", "FROM alpine\nCOPY . /src", readme, true},
 		{"git data", "FROM alpine\nCOPY . /src", gitIndex, false},
 		{"copied git data", "FROM alpine\nCOPY .git /src", gitIndex, true},
