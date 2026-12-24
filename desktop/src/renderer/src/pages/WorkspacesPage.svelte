@@ -230,9 +230,7 @@ async function handleDelete() {
               </Table.Cell>
               <Table.Cell>
                 {#if ws.provider?.name}
-                  <span class="{badgeVariants({ variant: 'secondary' })} max-w-32" title={ws.provider.name}>
-                    <span class="truncate">{ws.provider.name}</span>
-                  </span>
+                  <span class="{badgeVariants({ variant: 'secondary' })} h-auto max-w-32 whitespace-normal [overflow-wrap:anywhere]">{ws.provider.name}</span>
                 {/if}
               </Table.Cell>
               <Table.Cell>
