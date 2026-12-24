@@ -3,12 +3,14 @@ package cmdinternal
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/internal/agentworkspace"
 	"github.com/devsy-org/devsy/pkg/agent"
@@ -23,6 +25,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/status"
+	"github.com/devsy-org/devsy/pkg/trust"
 	"github.com/spf13/cobra"
 )
 
@@ -254,6 +257,17 @@ func lacksDevContainerResult(
 		!hasDevContainerResult(ctx, runner)
 }
 
+func withTrustHint(err error, workspaceConfig *provider2.AgentWorkspaceInfo) error {
+	if _, untrusted := errors.AsType[*trust.UntrustedError](err); !untrusted {
+		return err
+	}
+	return fmt.Errorf(
+		"%w. Devsy did not start it. If you trust this source, run `devsy trust add %s`",
+		err,
+		shellescape.Quote(trust.Key(workspaceConfig.Workspace.Source)),
+	)
+}
+
 // hasDevContainerResult reports whether the devcontainer result file is
 // readable inside the running container.
 func hasDevContainerResult(ctx context.Context, runner devcontainer.Runner) bool {
@@ -278,11 +292,15 @@ func startContainer(
 	log.Debug("starting container")
 	if _, err := runner.Up(
 		ctx,
-		devcontainer.UpOptions{NoBuild: true, RequireExisting: requireExisting},
+		devcontainer.UpOptions{
+			HostTrust:       workspaceConfig.CLIOptions.HostTrust,
+			NoBuild:         true,
+			RequireExisting: requireExisting,
+		},
 		workspaceConfig.InjectTimeout,
 		status.Nop(),
 	); err != nil {
-		return fmt.Errorf("up devcontainer: %w", err)
+		return fmt.Errorf("up devcontainer: %w", withTrustHint(err, workspaceConfig))
 	}
 	log.Debug("started container")
 	return nil

@@ -56,6 +56,11 @@ type UpCmd struct {
 	DisplayName  string
 	SSHHostAlias string
 
+	Trust        bool
+	RequireTrust bool
+
+	workerRequiresTrust bool
+
 	ConfigureSSH       bool
 	GPGAgentForwarding bool
 	SSHTunnelMode      bool
@@ -121,6 +126,7 @@ type Options struct {
 	MachineProfile string
 	ExpiresAfter   time.Duration
 	OnExpiry       string
+	RequireTrust   bool
 }
 
 type HeadlessOptions struct {
@@ -262,6 +268,7 @@ func buildUpCmd(g *flags.GlobalFlags, opts Options) *UpCmd {
 	}
 	cmd.DevContainerPath = opts.DevcontainerPath
 	cmd.DevContainerSource = opts.DevContainerSource
+	cmd.RequireTrust = opts.RequireTrust
 	cmd.RunArgs = opts.RunArgs
 	cmd.ContainerEnv = opts.ContainerEnv
 	cmd.RemoteUser = opts.RemoteUser

@@ -21,6 +21,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/output"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/status"
+	"github.com/devsy-org/devsy/pkg/trust"
 	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 )
@@ -378,6 +379,7 @@ func (cmd *CICmd) startWorkspace(
 	}
 
 	cmd.WaitFor = string(setup.PhasePostCreate)
+	cmd.HostTrust = trust.Granted
 
 	if _, err := up.RunHeadless(ctx, workspaceClient, up.HeadlessOptions{
 		GlobalFlags:        cmd.GlobalFlags,

@@ -28,7 +28,7 @@ func (cmd *UpCmd) devsyUp(
 	}
 	defer client.Unlock()
 
-	result, err := cmd.dispatchClient(ctx, devsyConfig, client)
+	result, err := cmd.dispatchTrusted(ctx, devsyConfig, client)
 	if err != nil {
 		// Preserve a structured error envelope the agent may have forwarded
 		// over the tunnel before exiting non-zero (e.g. host requirements

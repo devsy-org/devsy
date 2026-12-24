@@ -376,6 +376,8 @@ const (
 	WaitFor    = "wait-for"
 
 	RestrictHostAccess = "restrict-host-access"
+	Trust              = "trust"
+	RequireTrust       = "require-trust"
 	TrustRepositories  = "trust-repositories"
 	Yes                = "yes"
 	Merge              = "merge"

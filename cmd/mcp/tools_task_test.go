@@ -21,7 +21,7 @@ func TestDetachedUpArgs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{
 		"workspace", "up", "/tmp/project", "--id=one", "--provider=docker", "--context=work",
-		"--ide=none", "--result-format=json", "--detach",
+		"--ide=none", "--result-format=json", "--require-trust", "--detach",
 	}, args)
 }
 

@@ -30,6 +30,7 @@ import (
 	snapshotcmd "github.com/devsy-org/devsy/cmd/snapshot"
 	supportcmd "github.com/devsy-org/devsy/cmd/support"
 	"github.com/devsy-org/devsy/cmd/template"
+	trustcmd "github.com/devsy-org/devsy/cmd/trust"
 	"github.com/devsy-org/devsy/cmd/update"
 	wsCmdPkg "github.com/devsy-org/devsy/cmd/workspace"
 	"github.com/devsy-org/devsy/pkg/clihelp"
@@ -169,6 +170,7 @@ func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags)
 		snapshotcmd.NewSnapshotCmd(globalFlags),
 		supportcmd.NewSupportCmd(globalFlags),
 		template.NewTemplateCmd(globalFlags),
+		trustcmd.NewTrustCmd(),
 		update.NewUpdateCmd(),
 		wsCmdPkg.NewWorkspaceCmd(globalFlags),
 		cmdinternal.NewInternalCmd(globalFlags),

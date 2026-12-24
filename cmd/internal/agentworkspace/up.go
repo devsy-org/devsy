@@ -33,6 +33,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/status"
+	"github.com/devsy-org/devsy/pkg/trust"
 	"github.com/devsy-org/devsy/pkg/workspacelogs"
 	"github.com/spf13/cobra"
 )
@@ -189,10 +190,14 @@ func (cmd *UpCmd) up(
 		func(ctx context.Context) (*config2.Result, error) {
 			result, err := cmd.devsyUp(ctx, workspaceInfo, tunnelClient)
 			if err != nil {
-				return &config2.Result{
+				failed := &config2.Result{
 					Error:             err.Error(),
 					RecoveryAvailable: errors.Is(err, clierr.ErrBuildFailedRecoverable),
-				}, err
+				}
+				if untrusted, ok := errors.AsType[*trust.UntrustedError](err); ok {
+					failed.UntrustedSettings = untrusted.Settings
+				}
+				return failed, err
 			}
 			// Persist so the daemon, started before the build resolved the
 			// config, can read the workspace's shutdownAction on the first up.
