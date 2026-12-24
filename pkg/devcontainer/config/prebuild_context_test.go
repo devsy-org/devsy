@@ -74,3 +74,19 @@ func TestPrebuildHashFollowsWhatTheBuildReads(t *testing.T) {
 		})
 	}
 }
+
+func TestLocalFeatureDirsStayInsideTheProject(t *testing.T) {
+	root := t.TempDir()
+	devcontainer := filepath.Join(root, ".devcontainer")
+	writeProjectFile(t, root, ".devcontainer/inside/install.sh", "x")
+	require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(devcontainer, "link")))
+
+	config := &DevContainerConfig{Origin: filepath.Join(devcontainer, "devcontainer.json")}
+	config.Features = map[string]any{
+		"./inside": nil, "../sibling": nil, "../../..": nil, "./link": nil,
+	}
+
+	require.ElementsMatch(t, []string{
+		filepath.Join(devcontainer, "inside"), filepath.Join(root, "sibling"),
+	}, localFeatureDirs(config, devcontainer))
+}
