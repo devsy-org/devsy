@@ -7,6 +7,7 @@
 ./cmd/internal/gatewayerr
 ./cmd/internal/managedvalue
 ./cmd/internal/secretstore
+./cmd/support
 ./e2e/cmd/ghfixture
 ./e2e/tests/build
 ./e2e/tests/configapply
@@ -35,9 +36,11 @@
 ./hack/rewrite_manifest_urls
 ./internal/analyticsbackend
 ./internal/atomicfile
+./internal/clilog
 ./internal/goleaktest
 ./internal/optionvalidate
 ./internal/pathutil
+./internal/supportbundle
 ./pkg/client/proxycmd
 ./pkg/clierr
 ./pkg/compress

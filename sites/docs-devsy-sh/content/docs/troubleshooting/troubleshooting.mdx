@@ -33,6 +33,20 @@ Each kind of output has one flag, and each flag has an environment variable.
 
 The verbosity flags `-v`, `-vv`, `-vvv`, `--verbose`, `-q`, `--quiet` and `--debug`, and `--json` on `devsy provider versions`, were removed. Using one fails with an error that names the replacement, for example `unknown flag: --debug (removed, use --log-level debug)`. At the root, `devsy -v` still prints the version. `DEVSY_DEBUG` is no longer read. `--log-output` is accepted as another name for `--log-format`, so older scripts keep working.
 
+### Report a bug
+
+To collect what a bug report needs, run:
+
+```sh
+devsy support bundle
+```
+
+The command lists the files, asks before it writes them to a zip file and sends nothing anywhere. The zip holds versions, your settings with provider option values hidden, a summary of your workspaces, recent operations and logs. Known secrets are removed, but logs contain output from your builds and commands, so read the files before you share them. Use `--dry-run` to only list them and `--yes` to skip the prompt.
+
+To see where a slow workspace start spent its time, run `devsy workspace events WORKSPACE_NAME --timings`.
+
+The CLI keeps its warnings and failed commands in `state/logs/cli.log` under the Devsy home directory, at most 2 MiB plus one older file.
+
 ### Reading CLI errors
 
 Pass `--log-format json` to get errors as JSON with a stable `code` and a `message`. Some errors also include a `hint` and a `context` object.
