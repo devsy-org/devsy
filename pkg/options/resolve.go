@@ -512,22 +512,21 @@ func resolveAgentCredentials(
 	options map[string]string,
 	devConfig *config.Config,
 ) {
-	agentConfig.InjectGitCredentials = types.StrBool(
+	agentConfig.InjectGitCredentials = resolveCredentialForwarding(
 		resolver.ResolveDefaultValue(string(agentConfig.InjectGitCredentials), options),
+		devConfig.ContextOption(config.ContextOptionSSHInjectGitCredentials),
 	)
-	if devConfig.ContextOption(config.ContextOptionSSHInjectGitCredentials) != "" {
-		agentConfig.InjectGitCredentials = types.StrBool(
-			devConfig.ContextOption(config.ContextOptionSSHInjectGitCredentials),
-		)
-	}
-	agentConfig.InjectDockerCredentials = types.StrBool(
+	agentConfig.InjectDockerCredentials = resolveCredentialForwarding(
 		resolver.ResolveDefaultValue(string(agentConfig.InjectDockerCredentials), options),
+		devConfig.ContextOption(config.ContextOptionSSHInjectDockerCredentials),
 	)
-	if dockerCredOpt := devConfig.ContextOption(
-		config.ContextOptionSSHInjectDockerCredentials,
-	); dockerCredOpt != "" {
-		agentConfig.InjectDockerCredentials = types.StrBool(dockerCredOpt)
+}
+
+func resolveCredentialForwarding(providerValue, contextValue string) types.StrBool {
+	if strings.EqualFold(providerValue, config.BoolFalse) {
+		return config.BoolFalse
 	}
+	return types.StrBool(contextValue)
 }
 
 // resolveAgentDownloadURL resolves the agent download URL (env -> context -> default).
