@@ -398,3 +398,20 @@ func TestUpOptionsToBuildOptions(t *testing.T) {
 		t.Errorf("RegistryCache = %q, want registry.example.com/cache", got.RegistryCache)
 	}
 }
+
+func TestGetWorkspace_ComposeDefaultsToRoot(t *testing.T) {
+	conf := &config.DevContainerConfig{}
+	conf.DockerComposeFile = []string{"compose.yml"}
+	conf.Service = "app"
+
+	mount, folder := getWorkspace("/home/user/project", "ws-id", conf)
+
+	if mount != "" || folder != "/" {
+		t.Fatalf("got mount %q and folder %q, want no mount and /", mount, folder)
+	}
+
+	conf.WorkspaceFolder = "/src"
+	if _, folder = getWorkspace("/home/user/project", "ws-id", conf); folder != "/src" {
+		t.Fatalf("got folder %q, want /src", folder)
+	}
+}

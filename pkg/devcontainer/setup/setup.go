@@ -553,6 +553,9 @@ func chownWorkspace(setupInfo *config.Result, recursive bool) error {
 }
 
 func skipWorkspaceChown(workspaceFolder, workspaceID string) (bool, error) {
+	if filepath.Clean(workspaceFolder) == "/" {
+		return true, nil
+	}
 	present, err := workspaceFolderPresent(workspaceFolder)
 	if err != nil || !present {
 		return true, err

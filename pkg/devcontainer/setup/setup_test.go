@@ -432,3 +432,10 @@ func TestChownWorkspaceDeniedWorkspaceRootChownFails(t *testing.T) {
 		t.Fatal("chownWorkspace latched the marker despite a denied workspace-root chown")
 	}
 }
+
+func TestChownWorkspaceNeverChownsTheFilesystemRoot(t *testing.T) {
+	skip, err := skipWorkspaceChown("/", "")
+
+	require.NoError(t, err)
+	assert.True(t, skip)
+}
