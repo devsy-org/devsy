@@ -22,7 +22,7 @@ Open **Workspaces** and click **Create Workspace**. The wizard has five steps:
 1. **Provider.** Pick an initialized provider. You cannot change it later.
 2. **Source.** Pick a template or an image, or enter a Git URL, image, or local path. For Git and local sources, **Show advanced options** lets you set the folder to open, the `devcontainer.json` path, and a prebuild repository. Git sources also get a branch, commit, or PR, and a project subfolder.
 3. **IDE.** Optional. The default is none. With Devsy 1.32.0 or later, you can also pick [coding agents](#coding-agents) here.
-4. **Review.** Check the workspace name and configuration. If the image has no build for your architecture, you can turn on **Run under emulation**.
+4. **Review.** Check the workspace name and configuration. If the image has no build for your architecture, you can turn on **Run under emulation**. With Devsy 1.33.0 or later, you can also set **Expires after**, and **Machine size** if the provider has [machine profiles](../managing-providers/manage-providers.mdx#machine-profiles). See [Expire a workspace](./stop-and-delete-a-workspace.mdx#expire-a-workspace).
 5. **Launch.** Devsy creates the workspace and streams progress, then opens your IDE if you selected one.
 
 The desktop app runs `devsy workspace up` for you. Desktop launches run without a terminal, so if a `postStartCommand` needs input, create or start the workspace in an attached CLI terminal and open it from Desktop afterward.

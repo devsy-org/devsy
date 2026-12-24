@@ -7,6 +7,8 @@ A prebuild is an image built ahead of time from `devcontainer.json`, its feature
 
 ## How it works
 
+This section describes Devsy 1.33.0. Earlier versions include more of your project in the tag, so both sides need the same version.
+
 Devsy computes a prebuild hash from these inputs:
 
 - The target architecture.
@@ -55,7 +57,7 @@ You can also set it in `devcontainer.json`. The value can be a string or an arra
 
 If a repository lookup fails, including on missing credentials, Devsy tries the next repository. If no repository has a usable image, Devsy builds the image.
 
-The workspace log says what happened. It reports `using prebuilt image` with the image name, or `prebuild not used` with the reason:
+With Devsy 1.33.0 or later, the workspace log says what happened. It reports `using prebuilt image` with the image name, or `prebuild not used` with the reason:
 
 | Reason | What to do |
 | --- | --- |
