@@ -15,10 +15,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/ssh"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/shell"
-	"github.com/devsy-org/ssh"
 	gossh "golang.org/x/crypto/ssh"
 )
 

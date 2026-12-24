@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/ssh"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/ssh"
 	"github.com/stretchr/testify/require"
 )
 
