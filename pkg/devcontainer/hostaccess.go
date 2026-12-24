@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -29,6 +30,7 @@ func refuseHostAccess(setting string) error {
 func (r *runner) checkRestrictedConfig(
 	substituted *config.SubstitutedConfig,
 	options UpOptions,
+	devContainerID string,
 ) error {
 	if !options.RestrictHostAccess {
 		return nil
@@ -36,7 +38,10 @@ func (r *runner) checkRestrictedConfig(
 	if substituted.Raw != nil && readsHostEnvironment(substituted.Raw) {
 		return refuseHostAccess("${localEnv:...} reads the host environment")
 	}
-	return checkRestrictedSettings(substituted.Config, r.localWorkspaceFolder)
+	return checkRestrictedSettings(substituted.Config, restrictedScope{
+		workspaceFolder: r.localWorkspaceFolder,
+		devContainerID:  devContainerID,
+	})
 }
 
 func readsHostEnvironment(value any) bool {
@@ -48,7 +53,28 @@ func readsHostEnvironment(value any) bool {
 	return strings.Contains(text, "${localenv:") || strings.Contains(text, "${env:")
 }
 
-func checkRestrictedSettings(conf *config.DevContainerConfig, workspaceFolder string) error {
+type restrictedScope struct {
+	workspaceFolder string
+	devContainerID  string
+}
+
+func checkRestrictedSettings(conf *config.DevContainerConfig, scope restrictedScope) error {
+	if err := checkRestrictedHostSettings(conf); err != nil {
+		return err
+	}
+	if err := checkRestrictedRuntime(runtimeSettings{
+		privileged: conf.Privileged, capAdd: conf.CapAdd, securityOpt: conf.SecurityOpt,
+		mounts: conf.Mounts,
+	}, scope.devContainerID); err != nil {
+		return err
+	}
+	if err := checkRestrictedPorts(conf.AppPort); err != nil {
+		return err
+	}
+	return checkRestrictedPaths(conf, scope.workspaceFolder)
+}
+
+func checkRestrictedHostSettings(conf *config.DevContainerConfig) error {
 	switch {
 	case len(conf.InitializeCommand) > 0:
 		return refuseHostAccess("initializeCommand runs on the host")
@@ -61,12 +87,16 @@ func checkRestrictedSettings(conf *config.DevContainerConfig, workspaceFolder st
 	case len(conf.Secrets) > 0:
 		return refuseHostAccess("secrets are read from the host environment")
 	}
-	if err := checkRestrictedRuntime(
-		conf.Privileged, conf.CapAdd, conf.SecurityOpt, conf.Mounts,
-	); err != nil {
-		return err
+	return nil
+}
+
+func checkRestrictedPorts(ports []string) error {
+	for _, port := range ports {
+		if _, err := strconv.Atoi(port); err != nil && !strings.HasPrefix(port, "127.0.0.1:") {
+			return refuseHostAccess("appPort " + port + " is published on every network interface")
+		}
 	}
-	return checkRestrictedPaths(conf, workspaceFolder)
+	return nil
 }
 
 func checkRestrictedPaths(conf *config.DevContainerConfig, workspaceFolder string) error {
@@ -117,19 +147,21 @@ func insideFolder(root, dir, value string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
-func checkRestrictedRuntime(
-	privileged *bool,
-	capAdd, securityOpt []string,
-	mounts []*config.Mount,
-) error {
-	if privileged != nil && *privileged {
+type runtimeSettings struct {
+	privileged          *bool
+	capAdd, securityOpt []string
+	mounts              []*config.Mount
+}
+
+func checkRestrictedRuntime(settings runtimeSettings, devContainerID string) error {
+	if settings.privileged != nil && *settings.privileged {
 		return refuseHostAccess("privileged")
 	}
-	if err := checkRestrictedPrivileges(capAdd, securityOpt); err != nil {
+	if err := checkRestrictedPrivileges(settings.capAdd, settings.securityOpt); err != nil {
 		return err
 	}
-	for _, mount := range mounts {
-		if mount != nil && !isolatedMount(mount) {
+	for _, mount := range settings.mounts {
+		if mount != nil && !isolatedMount(mount, devContainerID) {
 			return refuseHostAccess("mount of " + mount.Target)
 		}
 	}
@@ -151,11 +183,17 @@ func checkRestrictedPrivileges(capAdd, securityOpt []string) error {
 	return nil
 }
 
-func isolatedMount(mount *config.Mount) bool {
+func ownVolumeName(name, devContainerID string) bool {
+	return name == "" || strings.Contains(name, "${devcontainerId}") ||
+		(devContainerID != "" && strings.Contains(name, devContainerID))
+}
+
+func isolatedMount(mount *config.Mount, devContainerID string) bool {
 	if mount.Type != mountTypeVolume && mount.Type != "tmpfs" {
 		return false
 	}
-	if strings.ContainsAny(mount.Source, `/\`) {
+	if strings.ContainsAny(mount.Source, `/\`) ||
+		(mount.Type == mountTypeVolume && !ownVolumeName(mount.Source, devContainerID)) {
 		return false
 	}
 	return !slices.ContainsFunc(append([]string{mount.Source, mount.Target}, mount.Other...),
@@ -168,6 +206,7 @@ func checkRestrictedMerged(
 	options UpOptions,
 	merged *config.MergedDevContainerConfig,
 	metadata *config.ImageMetadataConfig,
+	devContainerID string,
 ) error {
 	if !options.RestrictHostAccess {
 		return nil
@@ -175,7 +214,8 @@ func checkRestrictedMerged(
 	if metadata != nil && readsHostEnvironment(metadata.Raw) {
 		return refuseHostAccess("image metadata reads the host environment")
 	}
-	return checkRestrictedRuntime(
-		merged.Privileged, merged.CapAdd, merged.SecurityOpt, merged.Mounts,
-	)
+	return checkRestrictedRuntime(runtimeSettings{
+		privileged: merged.Privileged, capAdd: merged.CapAdd, securityOpt: merged.SecurityOpt,
+		mounts: merged.Mounts,
+	}, devContainerID)
 }

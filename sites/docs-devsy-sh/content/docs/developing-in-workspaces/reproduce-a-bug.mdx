@@ -73,7 +73,7 @@ devsy mcp serve --allow-trust-repository
 
 Read every command before you run it. Devsy never takes commands from an issue: `--issue` only saves the link.
 
-`devsy repro` does not forward your Git, Docker, GitHub CLI, SSH or GPG credentials into the workspace, and does not install your dotfiles. It refuses a dev container that asks for access to your machine, including `initializeCommand`, `dockerComposeFile`, `runArgs`, bind mounts, privileged mode and `${localEnv:...}`. Pass `--trust-repository` to allow these settings for a repository you trust.
+`devsy repro` does not forward your Git, Docker, GitHub CLI, SSH or GPG credentials into the workspace, and does not install your dotfiles. It refuses a dev container that asks for access to your machine, including `initializeCommand`, `dockerComposeFile`, `runArgs`, bind mounts, privileged mode, `${localEnv:...}`, `appPort` values published beyond `127.0.0.1`, volumes whose name lacks `${devcontainerId}`, and `extends` references other than relative files in the repository. Pass `--trust-repository` to allow these settings for a repository you trust.
 
 This is not a sandbox for hostile code. The container shares your kernel and has network access.
 
