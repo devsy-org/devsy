@@ -32,7 +32,7 @@ func TestOnlyTheClientAndTheStoreRevealACredential(t *testing.T) {
 	require.NoError(t, err)
 
 	var found []string
-	for _, dir := range []string{"cmd", "pkg"} {
+	for _, dir := range []string{"cmd", "internal", "pkg"} {
 		walk := func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !isProductionGo(path) {
 				return err

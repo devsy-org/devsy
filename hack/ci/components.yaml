@@ -15,6 +15,7 @@ components:
     paths:
       - "**/*.go"
       - cmd/**
+      - internal/**
       - pkg/**
       - providers/**
       - e2e/**
