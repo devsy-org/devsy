@@ -16,6 +16,7 @@
     "inactivity-timeout",
     "stop-and-delete-a-workspace",
     "mcp-server",
-    "use-with-paseo"
+    "use-with-paseo",
+    "use-with-orca"
   ]
 }

@@ -15,12 +15,11 @@ var (
 // retiredFlags maps each removed flag to what replaces it. The flags stay
 // unregistered so they fail; this only makes the failure say what to use.
 var retiredFlags = map[string]string{
-	"debug":      "--log-level debug",
-	"verbose":    "--log-level info, debug or trace",
-	"v":          "--log-level info, debug or trace",
-	"quiet":      "--log-level error",
-	"q":          "--log-level error",
-	"log-output": "--log-format",
+	"debug":   "--log-level debug",
+	"verbose": "--log-level info, debug or trace",
+	"v":       "--log-level info, debug or trace",
+	"quiet":   "--log-level error",
+	"q":       "--log-level error",
 }
 
 const retiredVersionsJSONPath = "devsy provider versions"
