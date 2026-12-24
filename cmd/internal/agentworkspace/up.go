@@ -740,7 +740,7 @@ func prepareGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) 
 func resetGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) error {
 	params.logger.Info("resetting git based workspace, replacing old content folder")
 	content := params.workspaceInfo.ContentFolder
-	previous := filepath.Join(filepath.Dir(content), "."+filepath.Base(content)+".before-reset")
+	previous := beforeResetPath(content)
 	if _, err := os.Stat(content); os.IsNotExist(err) {
 		return cloneGitWorkspace(ctx, params)
 	}
@@ -771,7 +771,15 @@ func resetGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) er
 }
 
 func cloneGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) error {
-	return agent.CloneRepositoryForWorkspace(ctx, agent.CloneWorkspaceParams{
+	marker := cloneMarkerPath(params.workspaceInfo.ContentFolder)
+	if err := os.MkdirAll(filepath.Dir(marker), 0o750); err != nil {
+		return fmt.Errorf("prepare clone: %w", err)
+	}
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		return fmt.Errorf("prepare clone: %w", err)
+	}
+
+	err := agent.CloneRepositoryForWorkspace(ctx, agent.CloneWorkspaceParams{
 		Source:       &params.workspaceInfo.Workspace.Source,
 		Agent:        provider.ContainerAgentConfig{Local: params.workspaceInfo.Agent.Local},
 		WorkspaceDir: params.workspaceInfo.ContentFolder,
@@ -779,6 +787,10 @@ func cloneGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) er
 		Git:          params.workspaceInfo.CLIOptions.GitCheckout(),
 		Reporter:     params.reporter,
 	})
+	if removeErr := os.Remove(marker); removeErr != nil && err == nil {
+		return fmt.Errorf("finish clone: %w", removeErr)
+	}
+	return err
 }
 
 func prepareLocalWorkspace(

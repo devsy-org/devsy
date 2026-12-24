@@ -73,3 +73,39 @@ func TestReplacingAWorkspaceLeavesTheUsersOwnFolder(t *testing.T) {
 	require.NoError(t, keepReplacedContent(info))
 	assert.FileExists(t, work)
 }
+
+func gitContentInfo(content string) *provider.AgentWorkspaceInfo {
+	return &provider.AgentWorkspaceInfo{
+		Workspace: &provider.Workspace{Source: provider.WorkspaceSource{
+			GitRepository: "https://example.com/repo",
+		}},
+		ContentFolder: content,
+	}
+}
+
+func TestAnInterruptedCloneIsNotReused(t *testing.T) {
+	content := filepath.Join(t.TempDir(), "content")
+	partial := writeWork(t, content)
+	require.NoError(t, os.WriteFile(cloneMarkerPath(content), nil, 0o600))
+
+	state, err := initContentFolder(context.Background(), gitContentInfo(content))
+
+	require.NoError(t, err)
+	assert.False(t, state.skipSource)
+	assert.NoFileExists(t, partial)
+	assert.NoFileExists(t, cloneMarkerPath(content))
+}
+
+func TestAnInterruptedResetRestoresTheOldFiles(t *testing.T) {
+	content := filepath.Join(t.TempDir(), "content")
+	writeWork(t, beforeResetPath(content))
+	writeWork(t, content)
+	require.NoError(t, os.Remove(filepath.Join(content, "uncommitted.txt")))
+	require.NoError(t, os.WriteFile(cloneMarkerPath(content), nil, 0o600))
+
+	state, err := initContentFolder(context.Background(), gitContentInfo(content))
+
+	require.NoError(t, err)
+	assert.True(t, state.skipSource)
+	assert.FileExists(t, filepath.Join(content, "uncommitted.txt"))
+}
