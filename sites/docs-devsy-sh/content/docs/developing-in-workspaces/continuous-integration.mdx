@@ -16,6 +16,8 @@ If you omit the workspace argument and select an existing workspace interactivel
 3. Devsy runs the command inside the container.
 4. Unless you pass `--keep`, Devsy attempts cleanup when its initial lookup finds no existing workspace, even when the command fails. This can delete an existing workspace selected interactively after that lookup.
 
+Before it runs your command, `devsy ci` waits for the lifecycle commands up to `postStartCommand`, and fails if one of them fails.
+
 `devsy ci` exits with the exit code of your command, so a failing command fails the CI job. Workspace setup or cleanup errors also cause `devsy ci` to fail.
 
 ## GitHub Actions
