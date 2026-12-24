@@ -128,7 +128,6 @@ func TestFetchOwner_ReturnsConfiguredOwner(t *testing.T) {
 	go func() {
 		_ = RunCredentialsServerWithListener(ctx, ln, &mockCredentialsClient{}, "bob")
 	}()
-	require.NoError(t, waitForServer(ctx, port))
 
 	owner, err := FetchOwner(context.Background(), port)
 	require.NoError(t, err)
