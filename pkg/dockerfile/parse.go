@@ -2,6 +2,8 @@ package dockerfile
 
 import (
 	"fmt"
+	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -75,15 +77,60 @@ func (d *Dockerfile) BuildContextFiles() []string {
 			if err != nil {
 				continue
 			}
-			switch cmd := cmd.(type) {
-			case *instructions.AddCommand:
-				files = append(files, cmd.SourcePaths...)
-			case *instructions.CopyCommand:
-				files = append(files, cmd.SourcePaths...)
+			for _, source := range contextSources(cmd) {
+				files = append(files, contextPath(source))
 			}
 		}
 	}
 	return files
+}
+
+func contextSources(cmd any) []string {
+	switch cmd := cmd.(type) {
+	case *instructions.AddCommand:
+		return localSources(cmd.SourcePaths)
+	case *instructions.CopyCommand:
+		if cmd.From != "" {
+			return nil
+		}
+		return cmd.SourcePaths
+	case *instructions.RunCommand:
+		return bindMountSources(cmd)
+	default:
+		return nil
+	}
+}
+
+func localSources(sources []string) []string {
+	return slices.DeleteFunc(slices.Clone(sources), func(source string) bool {
+		return strings.Contains(source, "://") || strings.HasPrefix(source, "git@")
+	})
+}
+
+func bindMountSources(cmd *instructions.RunCommand) []string {
+	keep := func(word string) (string, error) { return word, nil }
+	if err := cmd.Expand(keep); err != nil {
+		return []string{"."}
+	}
+
+	var sources []string
+	for _, mount := range instructions.GetMounts(cmd) {
+		if mount.Type == instructions.MountTypeBind && mount.From == "" {
+			sources = append(sources, mount.Source)
+		}
+	}
+	return sources
+}
+
+func contextPath(source string) string {
+	if strings.Contains(source, "$") || strings.Contains(source, "**") {
+		return "."
+	}
+	cleaned := strings.TrimPrefix(path.Clean("/"+filepath.ToSlash(source)), "/")
+	if cleaned == "" {
+		return "."
+	}
+	return cleaned
 }
 
 var defaultShellLexer = shell.NewLex('\\')

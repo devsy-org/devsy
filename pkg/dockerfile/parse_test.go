@@ -2,6 +2,7 @@ package dockerfile
 
 import (
 	_ "embed"
+	"strings"
 	"testing"
 
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
@@ -52,10 +53,32 @@ ADD assets /app/assets`)
 		&parser.Node{Value: "INVALID"})
 
 	s.Equal([]string{
-		"archive.tar", "config.json", sourceFile, "other.txt", "/build/tool",
+		"archive.tar", "config.json", sourceFile, "other.txt",
 		sourceFile, sourceFile, "assets",
 	},
 		dockerFile.BuildContextFiles())
+}
+
+func (s *ParseTestSuite) TestBuildContextFilesCoversEveryContextRead() {
+	cases := map[string][]string{
+		"RUN echo hi": {},
+		"RUN --mount=type=cache,target=/c echo hi":           {},
+		"RUN --mount=type=bind,from=other,target=/o echo hi": {},
+		"RUN --mount=type=bind,source=./go.mod,target=/m ls": {"go.mod"},
+		"RUN --mount=target=/src make":                       {"."},
+		"COPY . /app":                                        {"."},
+		"COPY ./src/ /app/":                                  {"src"},
+		"COPY ${DIR}/x /app":                                 {"."},
+		"COPY src/**/*.go /app/":                             {"."},
+		"ADD https://example.com/a.tar /a":                   {},
+		"ADD git@github.com:devsy-org/devsy.git /a":          {},
+		"COPY --from=build /out /out\nCOPY pack*.json ./":    {"pack*.json"},
+	}
+	for instruction, expected := range cases {
+		parsed, err := Parse("FROM alpine\n" + strings.ReplaceAll(instruction, "\\n", "\n"))
+		s.Require().NoError(err, instruction)
+		s.Equal(expected, parsed.BuildContextFiles(), instruction)
+	}
 }
 
 func (s *ParseTestSuite) TestFindBaseImage() {
