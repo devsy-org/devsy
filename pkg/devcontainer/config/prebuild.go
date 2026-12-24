@@ -144,16 +144,32 @@ func localFeatureDirs(config *DevContainerConfig, contextPath string) []string {
 	}
 
 	var dirs []string
-	for _, id := range slices.Sorted(maps.Keys(config.Features)) {
+	seen := map[string]bool{}
+	pending := slices.Sorted(maps.Keys(config.Features))
+	for len(pending) > 0 {
+		id := pending[0]
+		pending = pending[1:]
 		if !strings.HasPrefix(id, "./") && !strings.HasPrefix(id, "../") {
 			continue
 		}
 		dir := filepath.Join(configDir, filepath.FromSlash(id))
-		if isInsideAny(dir, roots) {
-			dirs = append(dirs, dir)
+		if seen[dir] || !isInsideAny(dir, roots) {
+			continue
 		}
+		seen[dir] = true
+		dirs = append(dirs, dir)
+		pending = append(pending, featureDependencies(dir)...)
 	}
 	return dirs
+}
+
+func featureDependencies(dir string) []string {
+	feature, err := ParseDevContainerFeature(dir)
+	if err != nil {
+		log.Debugf("failed to read feature dependencies in %s: %v", dir, err)
+		return nil
+	}
+	return slices.Sorted(maps.Keys(feature.DependsOn))
 }
 
 func isInsideAny(dir string, roots []string) bool {
