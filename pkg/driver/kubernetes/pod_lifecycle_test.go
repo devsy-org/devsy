@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/e2e/framework/runenv"
+	"github.com/devsy-org/devsy/internal/dockercredentials"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	agentd "github.com/devsy-org/devsy/pkg/daemon/agent"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/dockercredentials"
 	"github.com/devsy-org/devsy/pkg/driver"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/assert"

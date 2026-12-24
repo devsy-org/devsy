@@ -6,7 +6,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/devsy-org/devsy/pkg/pty"
+	"github.com/devsy-org/devsy/internal/pty"
 )
 
 var restores = struct {

@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/gpg"
-	"github.com/devsy-org/devsy/pkg/port"
+	"github.com/devsy-org/devsy/internal/gpg"
+	"github.com/devsy-org/devsy/internal/port"
 	"golang.org/x/crypto/ssh"
 )
 

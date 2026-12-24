@@ -3,8 +3,8 @@ package logout
 import (
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/platformclient/credstore"
-	"github.com/devsy-org/devsy/pkg/platformclient/tlstest"
+	"github.com/devsy-org/devsy/internal/platformclient/credstore"
+	"github.com/devsy-org/devsy/internal/platformclient/tlstest"
 )
 
 const (
