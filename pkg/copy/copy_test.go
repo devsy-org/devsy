@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestChownFailuresAllVanished(t *testing.T) {
@@ -313,4 +316,20 @@ func TestChownRSameOwnerSucceeds(t *testing.T) {
 	if err := ChownR(root, currentUserName(t)); err != nil {
 		t.Fatalf("ChownR same owner: %v", err)
 	}
+}
+
+func TestLookupUserAcceptsAnIDWithoutAPasswdEntry(t *testing.T) {
+	const unlisted = "3999999999"
+
+	found, err := lookupUser(unlisted)
+
+	require.NoError(t, err)
+	assert.Equal(t, unlisted, found.Uid)
+	assert.Equal(t, unlisted, found.Gid)
+}
+
+func TestLookupUserRejectsAnUnknownName(t *testing.T) {
+	_, err := lookupUser("no-such-user-here")
+
+	assert.Error(t, err)
 }
