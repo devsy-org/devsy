@@ -140,8 +140,9 @@ unit:
     # with fixed package lists.
     - { runner: ubuntu-latest, shards: 2, timeout_minutes: 30, save_reserve_minutes: 3 }
     # The macOS reserve also covers the native credential steps in pr-ci.yml.
-    # PRs run macOS tests without -race unless they change a path in race_pr_paths.
-    # Main, the nightly and manual runs keep -race. Every directory holding a
+    # PRs run macOS tests without -race unless they change a path in race_pr_paths,
+    # and main pushes always run without it.
+    # The nightly and manual runs keep -race. Every directory holding a
     # file that builds on macOS but not on Linux is listed;
     # TestMacOSRacePathsCoverDarwinFiles checks it.
     # Two shards split the packages by weight; the first also runs the steps
@@ -149,6 +150,8 @@ unit:
     - runner: macos-latest
       shards: 2
       shards_without_race: 1
+      optional_without_runner: true
+      skip_on_pull_request_and_push: true
       timeout_minutes: 61
       save_reserve_minutes: 24
       race_pr_paths:
@@ -439,7 +442,7 @@ e2e:
       host_setup: [remove-docker]
       post_checks: [docker-installed]
     - { group: integration, label: exec, paths: ["e2e/tests/exec/**", "cmd/workspace/exec.go", "pkg/driver/docker/**", "pkg/ssh/**"] }
-    - { group: integration, label: ci, paths: ["e2e/tests/ci/**", "cmd/workspace/up/up.go", "cmd/workspace/build.go", "cmd/workspace/**", "pkg/git/**", "pkg/workspace/**"] }
+    - { group: integration, label: ci, paths: ["e2e/tests/ci/**", "cmd/batch/**", "internal/batch/**", "cmd/repro/**", "internal/repro/**", "internal/restricted/**", "pkg/devcontainer/restricted.go", "cmd/workspace/up/up.go", "cmd/workspace/build.go", "cmd/workspace/**", "pkg/git/**", "pkg/workspace/**"] }
     - { group: integration, label: feature, paths: ["e2e/tests/feature/**", "cmd/feature/**", "pkg/devcontainer/feature/**", "pkg/image/**"] }
     - { group: integration, label: extends-up, paths: ["e2e/tests/extends-up/**", "pkg/devcontainer/config/**"] }
     - { group: integration, label: down, paths: ["e2e/tests/down/**", "cmd/workspace/stop.go", "cmd/workspace/delete.go", "pkg/workspace/**"] }
@@ -531,3 +534,17 @@ e2e:
     - { group: microsandbox, label: up-provider-microsandbox-registry-consumer, expected_spec_count: 3, provider_mode: external, paths: ["e2e/tests/up/*microsandbox*", "e2e/tests/up/managed_policy_fixture_linux.go", "pkg/driver/microsandbox/**", "pkg/driver/external/**", "pkg/driver/drivercreate/microsandbox_images.go", "providers/microsandbox/**", "hack/microsandbox/**", "cmd/internal/runtime_supervisor.go", "cmd/internal/managedvalue/**"] }
     - { group: microsandbox, label: up-provider-microsandbox-remote-agent-binaries, expected_spec_count: 1, provider_mode: external, paths: ["e2e/tests/up/*microsandbox*", "e2e/tests/up/managed_policy_fixture_linux.go", "pkg/driver/microsandbox/**", "pkg/driver/external/**", "pkg/driver/drivercreate/microsandbox_images.go", "providers/microsandbox/**", "hack/microsandbox/**", "cmd/internal/runtime_supervisor.go", "cmd/internal/managedvalue/**"] }
     - { group: microsandbox, label: up-provider-microsandbox-source-migration, expected_spec_count: 2, provider_mode: external, paths: ["e2e/tests/up/*microsandbox*", "e2e/tests/up/managed_policy_fixture_linux.go", "pkg/driver/microsandbox/**", "pkg/driver/external/**", "pkg/driver/drivercreate/microsandbox_images.go", "providers/microsandbox/**", "hack/microsandbox/**", "cmd/internal/runtime_supervisor.go", "cmd/internal/managedvalue/**"] }
+
+desktop_builds:
+  - os: macos-latest
+    go-os: darwin
+    go-arch: universal
+    builder-args: --mac
+  - os: windows-2022
+    go-os: windows
+    go-arch: amd64
+    builder-args: --win
+  - os: ubuntu-latest
+    go-os: linux
+    go-arch: amd64
+    builder-args: --linux

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/devsy-org/devsy/cmd/batch"
 	"github.com/devsy-org/devsy/cmd/ci"
 	"github.com/devsy-org/devsy/cmd/cliruntime"
 	"github.com/devsy-org/devsy/cmd/completion"
@@ -21,8 +22,10 @@ import (
 	"github.com/devsy-org/devsy/cmd/logout"
 	"github.com/devsy-org/devsy/cmd/machine"
 	"github.com/devsy-org/devsy/cmd/mcp"
+	"github.com/devsy-org/devsy/cmd/migrate"
 	poolcmd "github.com/devsy-org/devsy/cmd/pool"
 	"github.com/devsy-org/devsy/cmd/provider"
+	"github.com/devsy-org/devsy/cmd/repro"
 	secretscmd "github.com/devsy-org/devsy/cmd/secrets"
 	snapshotcmd "github.com/devsy-org/devsy/cmd/snapshot"
 	"github.com/devsy-org/devsy/cmd/template"
@@ -143,7 +146,9 @@ func BuildRoot() (*cobra.Command, *flags.GlobalFlags) {
 
 func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags) {
 	rootCmd.AddCommand(
+		batch.NewBatchCmd(globalFlags),
 		ci.NewCICmd(globalFlags),
+		repro.NewReproCmd(globalFlags),
 		cliconfig.NewConfigCmd(globalFlags),
 		container.NewContainerCmd(globalFlags, rootCmd.PersistentPreRunE),
 		context.NewContextCmd(globalFlags),
@@ -155,6 +160,7 @@ func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags)
 		logout.NewLogoutCmd(),
 		machine.NewMachineCmd(globalFlags),
 		mcp.NewMCPCmd(globalFlags),
+		migrate.NewMigrateCmd(globalFlags),
 		poolcmd.NewPoolCmd(globalFlags),
 		provider.NewProviderCmd(globalFlags),
 		secretscmd.NewSecretsCmd(globalFlags),
@@ -182,6 +188,7 @@ func rootPreRun(
 	}
 	cobraCmd.SilenceUsage = true
 	cliruntime.PreRun(cobraCmd, globalFlags, pm)
+	repairSSHConfigs()
 	return nil
 }
 

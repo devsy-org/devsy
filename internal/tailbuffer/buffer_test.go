@@ -1,12 +1,12 @@
-package mcp
+package tailbuffer
 
 import (
 	"strings"
 	"testing"
 )
 
-func TestBoundedBuffer_NoTruncation(t *testing.T) {
-	b := NewBoundedBuffer(100)
+func TestBuffer_NoTruncation(t *testing.T) {
+	b := New(100)
 	_, _ = b.Write([]byte("hello"))
 	if got := b.String(); got != "hello" {
 		t.Fatalf("got %q", got)
@@ -16,9 +16,9 @@ func TestBoundedBuffer_NoTruncation(t *testing.T) {
 	}
 }
 
-func TestBoundedBuffer_TruncatesHead(t *testing.T) {
+func TestBuffer_TruncatesHead(t *testing.T) {
 	// Write 130 bytes into a cap-64 buffer: only the last 64 bytes (tail) should survive.
-	b := NewBoundedBuffer(64)
+	b := New(64)
 	_, _ = b.Write([]byte(strings.Repeat("a", 66) + strings.Repeat("b", 64)))
 	s := b.String()
 	if !b.Truncated() {
@@ -37,8 +37,8 @@ func TestBoundedBuffer_TruncatesHead(t *testing.T) {
 	}
 }
 
-func TestBoundedBuffer_MultipleWritesAccumulate(t *testing.T) {
-	b := NewBoundedBuffer(64) // min cap is 64
+func TestBuffer_MultipleWritesAccumulate(t *testing.T) {
+	b := New(64) // min cap is 64
 	for range 5 {
 		_, _ = b.Write([]byte(strings.Repeat("x", 20)))
 	}
@@ -48,9 +48,9 @@ func TestBoundedBuffer_MultipleWritesAccumulate(t *testing.T) {
 	}
 }
 
-func TestBoundedBuffer_TailPreservedAcrossSmallWrites(t *testing.T) {
+func TestBuffer_TailPreservedAcrossSmallWrites(t *testing.T) {
 	// Write many small chunks; the buffer should hold the most recent cap bytes.
-	b := NewBoundedBuffer(64)
+	b := New(64)
 	for i := range 200 {
 		_, _ = b.Write([]byte{byte('a' + (i % 26))})
 	}
@@ -72,9 +72,9 @@ func TestBoundedBuffer_TailPreservedAcrossSmallWrites(t *testing.T) {
 	}
 }
 
-func TestBoundedBuffer_LargeChunkOverwrite(t *testing.T) {
+func TestBuffer_LargeChunkOverwrite(t *testing.T) {
 	// A single write larger than cap should keep only the last cap bytes.
-	b := NewBoundedBuffer(64)
+	b := New(64)
 	data := strings.Repeat("a", 30) + strings.Repeat("b", 64)
 	_, _ = b.Write([]byte(data))
 	s := b.String()

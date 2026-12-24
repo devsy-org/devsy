@@ -25,6 +25,8 @@ type SetCmd struct {
 
 	SingleMachine bool
 	Options       []string
+
+	singleMachine *bool
 }
 
 // NewSetCmd creates a new command.
@@ -36,6 +38,7 @@ func NewSetCmd(f *flags.GlobalFlags) *cobra.Command {
 		Use:   "set [provider]",
 		Short: "Set provider options",
 		RunE: func(cobraCmd *cobra.Command, args []string) error {
+			cmd.singleMachine = explicitSingleMachine(cobraCmd.Flags())
 			return cmd.Run(cobraCmd.Context(), args)
 		},
 		ValidArgsFunction: func(
@@ -96,7 +99,7 @@ func (cmd *SetCmd) Run(ctx context.Context, args []string) error {
 		UserOptions:   cmd.Options,
 		SkipRequired:  cmd.Dry,
 		SkipInit:      cmd.Dry || cmd.SkipInit,
-		SingleMachine: &cmd.SingleMachine,
+		SingleMachine: cmd.singleMachine,
 		Dry:           cmd.Dry,
 	})
 	if err != nil {

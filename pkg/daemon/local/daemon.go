@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/core"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
@@ -62,6 +63,7 @@ func New(devsyConfig *config.Config) (*Daemon, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", d.handleHealth)
 	mux.HandleFunc("GET /list", d.handleList)
+	mux.HandleFunc("GET /status", d.handleStatus)
 	mux.HandleFunc("GET /provider/list", d.handleProviderList)
 	mux.HandleFunc("GET /machine/list", d.handleMachineList)
 	mux.HandleFunc("GET /context/list", d.handleContextList)
@@ -79,6 +81,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 
+	binary := runningBinary()
+	started := stampOf(binary)
+
 	for {
 		select {
 		case err := <-errCh:
@@ -86,6 +91,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return d.shutdown()
 		case <-ticker.C:
+			if stampOf(binary) != started {
+				log.Infof("devsy binary changed, shutting down")
+				return d.shutdown()
+			}
 			d.mu.RLock()
 			idle := time.Since(d.lastActivity) > idleTimeout
 			d.mu.RUnlock()
@@ -130,13 +139,11 @@ func (d *Daemon) handleList(w http.ResponseWriter, r *http.Request) {
 		d.cacheMu.RUnlock()
 	}
 
-	workspaces, err := workspace.ListLocalWorkspaces(d.config.DefaultContext, true)
+	entries, err := core.ListLocal(d.config.DefaultContext)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-
-	entries := providerpkg.NewWorkspaceListEntries(workspaces)
 
 	d.cacheMu.Lock()
 	d.workspaces = entries

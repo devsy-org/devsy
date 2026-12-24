@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 
 	"github.com/devsy-org/devsy/e2e/framework"
 	"github.com/onsi/ginkgo/v2"
@@ -136,6 +137,34 @@ var _ = ginkgo.Describe(
 					gomega.BeTrue(),
 					"DEVSY_CONTEXT env var should select context-b with intellij as default IDE",
 				)
+			},
+		)
+
+		ginkgo.It(
+			"imports a DevPod setup without changing it",
+			ginkgo.SpecTimeout(framework.TimeoutShort()),
+			func(ctx context.Context) {
+				f := framework.NewDefaultFramework(initialDir + "/bin")
+				devpodHome := ginkgo.GinkgoT().TempDir()
+				devpodConfig := filepath.Join(devpodHome, "config.yaml")
+				original := []byte("contexts:\n  e2e-devpod:\n    options:\n" +
+					"      TELEMETRY: {value: \"false\"}\n")
+				framework.ExpectNoError(os.WriteFile(devpodConfig, original, 0o600))
+				ginkgo.GinkgoT().Setenv("DEVSY_HOME", ginkgo.GinkgoT().TempDir())
+
+				args := []string{"migrate", "devpod", "--devpod-home", devpodHome}
+				plan, err := f.ExecCommandOutput(ctx, args)
+				framework.ExpectNoError(err)
+				gomega.Expect(plan).To(gomega.ContainSubstring(`"applied":false`))
+
+				framework.ExpectNoError(f.ExecCommandStdout(ctx, append(args, "--apply")))
+				contexts, err := f.ExecCommandOutput(ctx, []string{"context", "list"})
+				framework.ExpectNoError(err)
+				gomega.Expect(contexts).To(gomega.ContainSubstring("e2e-devpod"))
+
+				after, err := os.ReadFile(filepath.Clean(devpodConfig))
+				framework.ExpectNoError(err)
+				gomega.Expect(after).To(gomega.Equal(original))
 			},
 		)
 	},

@@ -1,10 +1,19 @@
 <script lang="ts">
 import { Box, Plug, Server } from "@lucide/svelte"
+import LoadError from "$lib/components/LoadError.svelte"
 import { goto } from "$lib/router.js"
 import { Button } from "$lib/components/ui/button/index.js"
 import { badgeVariants } from "$lib/components/ui/badge/index.js"
-import { workspaces, workspacesLoading } from "$lib/stores/workspaces.js"
-import { providers, providersLoading } from "$lib/stores/providers.js"
+import {
+  workspaces,
+  workspacesLoadError,
+  workspacesLoading,
+} from "$lib/stores/workspaces.js"
+import {
+  providers,
+  providersLoadError,
+  providersLoading,
+} from "$lib/stores/providers.js"
 import { machines, machinesLoading } from "$lib/stores/machines.js"
 import { Skeleton } from "$lib/components/ui/skeleton/index.js"
 import { activeContext } from "$lib/stores/contexts.js"
@@ -22,6 +31,11 @@ let runningWorkspaces = $derived(
 )
 let runningMachines = $derived(
   $machines.filter((m) => m.status?.toLowerCase() === "running"),
+)
+
+let needsProvider = $derived(
+  !($providersLoadError && $providers.length === 0) &&
+    !$providers.some((p) => p.state?.initialized === true),
 )
 
 const stats = $derived([
@@ -74,6 +88,13 @@ async function quickStop(wsId: string) {
     {/if}
   </div>
 
+  {#if $workspacesLoadError}
+    <LoadError title="Could not load workspaces" message={$workspacesLoadError} />
+  {/if}
+  {#if $providersLoadError}
+    <LoadError title="Could not load providers" message={$providersLoadError} />
+  {/if}
+
   {#if loading}
     <div class="grid gap-4 sm:grid-cols-3">
       {#each Array(3) as _}
@@ -111,10 +132,24 @@ async function quickStop(wsId: string) {
       {/each}
     </div>
 
-    <div class="flex gap-2">
-      <Button onclick={() => goto("/workspaces?create=true")}>New Workspace</Button>
-      <Button variant="outline" onclick={() => goto("/providers/add")}>Add Provider</Button>
-    </div>
+    {#if needsProvider}
+      <div class="rounded-lg border bg-card p-6 shadow-sm">
+        <h2 class="text-lg font-semibold">
+          {$providers.length === 0 ? "Add a provider to get started" : "Finish setting up a provider"}
+        </h2>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">
+          A provider is where your workspaces run, such as Docker on this computer, a remote machine or a cloud account. You need one before you can create a workspace.
+        </p>
+        <Button class="mt-4" onclick={() => goto($providers.length === 0 ? "/providers/add" : "/providers")}>
+          {$providers.length === 0 ? "Add Provider" : "Open Providers"}
+        </Button>
+      </div>
+    {:else}
+      <div class="flex gap-2">
+        <Button onclick={() => goto("/workspaces?create=true")}>New Workspace</Button>
+        <Button variant="outline" onclick={() => goto("/providers/add")}>Add Provider</Button>
+      </div>
+    {/if}
 
     {#if runningWorkspaces.length > 0}
       <div class="space-y-3">

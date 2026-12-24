@@ -1,0 +1,80 @@
+---
+title: Reproduce a Bug
+sidebar_label: Reproduce a Bug
+---
+
+`devsy repro` runs the steps of a bug report in a clean dev container and writes a record you can attach to the report. It clones the repository at the ref you name, builds its dev container, runs each step, and deletes the workspace.
+
+It needs a provider that runs containers on your machine, such as `docker`.
+
+```sh
+devsy repro --repo https://github.com/org/project --ref v1.4.0 \
+  --run "npm ci" \
+  --run "npm test" --expect-exit 1 --expect-output "TypeError" \
+  --report repro.md
+```
+
+Use `devsy ci` instead to run one command against the project you have checked out and pass its exit code to your pipeline.
+
+## Recipe files
+
+A recipe keeps the same settings in a YAML or JSON file:
+
+```yaml
+repository: https://github.com/org/project
+ref: v1.4.0
+issue: https://github.com/org/project/issues/12
+env:
+  NODE_ENV: test
+steps:
+  - name: install
+    run: npm ci
+  - name: failing test
+    run: npm test
+    expectExit: 1
+    expectOutput: TypeError
+    timeout: 5m
+```
+
+```sh
+devsy repro repro.yaml --report repro.md
+```
+
+`ref` accepts a branch, a tag, a commit, or `pull/<number>/head`. Without it, Devsy uses the default branch.
+
+`devcontainer`, or `--devcontainer`, takes a `devcontainer.json` path in the repository, `id:<name>`, `image:<ref>`, or `none`. Use `image:<ref>` when the repository's own configuration needs access to your machine or does not build at that ref.
+
+Steps run with `sh -c` in the workspace folder. Each step starts a new shell, so a `cd` or `export` does not carry over to the next one.
+
+## Results
+
+A step with `expectExit` or `expectOutput` is a check for the bug. Any other step is setup and must succeed.
+
+| Result | Meaning | Exit code |
+| --- | --- | --- |
+| reproduced | Every check matched | 0 |
+| recorded | All steps succeeded and there was no check | 0 |
+| not reproduced | A check did not match | 1 |
+| incomplete | A setup step failed or a check timed out | 2 |
+
+A failure to clone the repository or start the dev container also exits with a non-zero code and writes no record.
+
+The record holds the commit, image, image digest, operating system and tool versions, and each command with its output and exit code. It ends with a recipe pinned to the commit. Use `--report record.json` for JSON.
+
+## Coding agents
+
+The `reproduce` tool of the [MCP server](./mcp-server) takes the same fields as a recipe and returns the record. An agent cannot trust a repository unless you start the server with `--allow-trust-repository`:
+
+```sh
+devsy mcp serve --allow-trust-repository
+```
+
+## Untrusted bug reports
+
+Read every command before you run it. Devsy never takes commands from an issue: `--issue` only saves the link.
+
+`devsy repro` does not forward your Git, Docker, GitHub CLI, SSH or GPG credentials into the workspace, and does not install your dotfiles. It refuses a dev container that asks for access to your machine, including `initializeCommand`, `dockerComposeFile`, `runArgs`, bind mounts, privileged mode, `${localEnv:...}`, `appPort` values published beyond `127.0.0.1`, volumes whose name lacks `${devcontainerId}`, and `extends` references other than relative files in the repository. Pass `--trust-repository` to allow these settings for a repository you trust.
+
+This is not a sandbox for hostile code. The container shares your kernel and has network access.
+
+Devsy masks common token formats and the values of secret environment variables in the record. Check the record before you share it.

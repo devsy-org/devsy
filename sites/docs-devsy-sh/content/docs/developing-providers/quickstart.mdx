@@ -24,14 +24,38 @@ exec:
     "${DEVSY}" internal sh -c "${COMMAND}"
 ```
 
-Save it as `provider.yaml`. Run these commands in your host terminal:
+Save it as `provider.yaml`. From the same folder, add the provider:
 
 ```sh
 devsy provider add ./provider.yaml
-devsy workspace up github.com/microsoft/vscode-remote-try-go
 ```
 
-Adding the provider makes it the default for new workspaces. The second command clones the sample repository and starts its devcontainer. Existing workspaces keep their provider.
+Adding the provider initializes it and makes it the default for new workspaces. Existing workspaces keep their provider.
+
+Create a workspace from a sample repository. `--ide none` skips the editor, so you test only the provider:
+
+```sh
+devsy workspace up github.com/microsoft/vscode-remote-try-go --ide none
+```
+
+The command clones the repository and starts its devcontainer. Run a command inside it:
+
+```sh
+devsy workspace ssh vscode-remote-try-go --command "go version"
+```
+
+After you edit `provider.yaml`, reload it:
+
+```sh
+devsy provider set-source my-first-provider
+```
+
+When you are done, delete the workspace first, then the provider. Devsy refuses to delete a provider that a workspace still uses.
+
+```sh
+devsy workspace delete vscode-remote-try-go
+devsy provider delete my-first-provider
+```
 
 ## Sections of provider.yaml
 

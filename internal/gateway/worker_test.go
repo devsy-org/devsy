@@ -737,6 +737,19 @@ func (s *WorkerSuite) TestStopUnreachableLeavesReplacementRunning() {
 	s.True(st.Policy.Gateway.Enabled, "the earlier Stop must not disable the gateway")
 }
 
+func (s *WorkerSuite) TestWorkerStartsAfterAShortLockProbe() {
+	e := newWorkerEnv(s.T())
+	unlock, err := e.ctl.holdWorkerLock()
+	s.Require().NoError(err)
+	time.AfterFunc(200*time.Millisecond, unlock)
+
+	e.run()
+
+	alive, err := e.ctl.workerAlive()
+	s.Require().NoError(err)
+	s.True(alive)
+}
+
 func (s *WorkerSuite) TestWorkerReportsLaunchIDFromEnvironment() {
 	s.T().Setenv(LaunchIDEnv, "launch-from-env")
 	e := newWorkerEnv(s.T())

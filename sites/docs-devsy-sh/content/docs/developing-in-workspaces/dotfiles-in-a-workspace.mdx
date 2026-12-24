@@ -25,9 +25,11 @@ To run a different script, pass its path:
 devsy workspace up https://github.com/example/repo --dotfiles https://github.com/my-user/my-dotfiles-repo --dotfiles-script custom/location/install.sh
 ```
 
+To pass variables to the install script, use `--dotfiles-script-env KEY=VALUE`, which you can repeat.
+
 ## Set defaults for all workspaces
 
-Set the options on the context so every new workspace uses them:
+Set the options on the context so that you don't have to pass the flags each time:
 
 ```sh
 devsy context set -o DOTFILES_URL=https://github.com/my-user/my-dotfiles-repo -o DOTFILES_SCRIPT=bin/install.sh

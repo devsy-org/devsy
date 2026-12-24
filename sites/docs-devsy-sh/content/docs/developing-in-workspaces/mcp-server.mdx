@@ -5,11 +5,11 @@ sidebar_label: Agent Control (MCP)
 
 `devsy mcp serve` runs a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. MCP clients can use it to list, create, and run commands in workspaces.
 
-```sh
-devsy mcp serve
-```
+## Connect a client
 
-Configure your MCP client to run that command. In Claude Code:
+First set up a provider. See [Manage providers](../managing-providers/manage-providers.mdx).
+
+Your MCP client starts the server itself. Configure it to run `devsy mcp serve`. In Claude Code, this adds the server for the current project. Add `--scope user` for all projects:
 
 ```sh
 claude mcp add devsy -- devsy mcp serve
@@ -28,6 +28,8 @@ Other clients, such as Cursor and Claude Desktop, read a JSON config like this o
 }
 ```
 
+If the client cannot find `devsy`, use its full path as the command.
+
 ## Tools
 
 | Tool | Purpose |
@@ -38,32 +40,33 @@ Other clients, such as Cursor and Claude Desktop, read a JSON config like this o
 | `workspace_start` | Start an existing workspace. |
 | `workspace_stop` | Stop a running workspace. |
 | `workspace_delete` | Delete a workspace. Accepts `force=true`. |
-| `workspace_exec` | Run a one-shot command in a running workspace. `stdin` is passed to the command. |
+| `workspace_exec` | Run a one-shot command in a running workspace. `command` is a list of arguments, not a shell string. `stdin` is passed to the command. |
 | `task_status` | Get the progress of a background create or start. |
 | `task_logs` | Read the newest output of a background task. |
 | `task_cancel` | Cancel a running background task. |
 | `workspace_setup_logs` | Get the result and output of each build and lifecycle step. |
+| `reproduce` | Run the steps of a bug report in a clean dev container and return the record. See [Reproduce a Bug](./reproduce-a-bug). |
 | `provider_list` | List configured providers. |
-| `provider_profiles` | List the machine profiles of a provider. |
+| `provider_profiles` | List the machine profiles of a provider. Devsy 1.32.0 or later. |
 | `provider_add` | Add a provider from a registry name, GitHub URL, or local path. |
 | `provider_delete` | Remove a provider. |
 | `provider_use` | Set the default provider. |
 
-These flags on `devsy mcp serve` limit `workspace_exec`: `--exec-timeout-default` (5m), `--exec-timeout-max` (30m), and `--exec-output-cap` (100 KiB per stream). `--mcp-max-concurrent-ops` (8) limits concurrent exec, create, and start calls.
-
-## Machine size and expiry
-
-With Devsy 1.32.0 or later, `workspace_create` accepts `machine_profile`, a name from `provider_profiles`, and `expires_after`, a duration such as `8h`. `on_expiry` is `stop` by default. With `delete`, the workspace is removed after it expires, including work that was not pushed. The server checks for [expired workspaces](./stop-and-delete-a-workspace.mdx#expire-a-workspace) every minute while it runs.
+These flags on `devsy mcp serve` limit `workspace_exec`: `--exec-timeout-default` (5m), `--exec-timeout-max` (30m), and `--exec-output-cap` (100 KiB per stream). `--mcp-max-concurrent-ops` (8) limits concurrent exec, create, start, and reproduce calls.
 
 ## Long builds
 
-The background tasks and `workspace_setup_logs` described on this page, and `stdin` for `workspace_exec`, need Devsy 1.31.0 or later.
+Background tasks, `workspace_setup_logs`, and `stdin` for `workspace_exec` need Devsy 1.31.0 or later.
 
 Image builds and lifecycle commands can take longer than an MCP client waits for one call. Pass `background=true` to `workspace_create` or `workspace_start` to get a `task_id` back at once. Poll `task_status` until `done` is true, and read `task_logs` to see what the build is doing. These are the same tasks that `devsy workspace task list` shows.
 
 ## Hooks that finish later
 
 `postCreateCommand` and later hooks can still be running after create returns, so a successful create does not mean they passed. Call `workspace_setup_logs` until `done` is true and check `failed`, which also covers canceled steps and steps left in `completion_unknown` because nothing can report their result anymore. If `incomplete` is true, some logs were not captured, so do not treat a result without failures as proof of success. Each step reports its state, exit code, and newest output.
+
+## Machine size and expiry
+
+With Devsy 1.32.0 or later, `workspace_create` accepts `machine_profile`, a name from `provider_profiles`, and `expires_after`, a duration such as `8h`. `on_expiry` is `stop` by default. With `delete`, the workspace is removed after it expires, including work that was not pushed. The server checks for [expired workspaces](./stop-and-delete-a-workspace.mdx#expire-a-workspace) every minute while it runs.
 
 ## Agent skill
 

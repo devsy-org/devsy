@@ -7,6 +7,8 @@ A snapshot saves your container filesystem, with its installed packages and conf
 
 <Callout title="Registry required">
 You need push and pull access to an OCI registry. Devsy keeps the committed container image on your machine after the push, but the snapshot manifest and workspace files live in the registry.
+
+On restore, the workspace files are downloaded from inside the new container. The registry address must work there too, so a registry on your machine's `localhost` is not enough.
 </Callout>
 
 ## Limitations
@@ -38,15 +40,15 @@ devsy context set -o SNAPSHOT_REGISTRY=ghcr.io/my-org/snapshots
 devsy snapshot list my-workspace --registry ghcr.io/my-org/snapshots
 ```
 
-The newest snapshot comes first.
+The newest snapshot comes first. To build the reference for `restore` or `delete`, join the repository and the tag with a colon.
 
 ## Restore a snapshot
 
 ```sh
-devsy snapshot restore <snapshot-ref>
+devsy snapshot restore <snapshot-ref> --workspace-id my-restored-workspace
 ```
 
-Devsy creates a workspace from the saved filesystem and files, without a devcontainer build. It uses the original workspace ID. Pass `--target-provider` to restore onto a different provider.
+Devsy creates a workspace from the saved filesystem and files, without a devcontainer build. Without `--workspace-id`, it uses the original workspace ID. Pass `--target-provider` to restore onto a different provider.
 
 <Callout type="warn">
 Restore to an unused ID. If the ID belongs to an existing workspace, Devsy does not restore into it, but it does save the snapshot image as that workspace's dev container source. Pass `--workspace-id` to `snapshot restore`, or `--id` to `workspace up`.
@@ -55,8 +57,10 @@ Restore to an unused ID. If the ID belongs to an existing workspace, Devsy does 
 You can also restore with `workspace up`. Leave out the source argument and `--source`:
 
 ```sh
-devsy workspace up --from-snapshot <snapshot-ref>
+devsy workspace up --from-snapshot <snapshot-ref> --id my-restored-workspace
 ```
+
+A failed restore can leave the new workspace in `devsy workspace list`. Remove it with `devsy workspace delete` before you retry.
 
 ## Delete a snapshot
 
@@ -64,7 +68,7 @@ devsy workspace up --from-snapshot <snapshot-ref>
 devsy snapshot delete <snapshot-ref>
 ```
 
-This removes the snapshot manifest. Your workspace files stay in the registry until its garbage collection runs. The container image stays in your registry under the snapshot tag with `-fs` on the end. Delete that tag with your registry's tools to free the space.
+This removes the snapshot manifest. The registry must allow manifest deletion. Your workspace files stay in the registry until its garbage collection runs. The container image stays in your registry under the snapshot tag with `-fs` on the end. Delete that tag with your registry's tools to free the space.
 
 ## Export and import
 

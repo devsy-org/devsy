@@ -9,15 +9,14 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/completion"
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/core"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/output"
-	"github.com/devsy-org/devsy/pkg/provider"
 	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
-	"github.com/devsy-org/devsy/pkg/workspacejournal"
 	"github.com/spf13/cobra"
 )
 
@@ -73,8 +72,10 @@ func (cmd *StatusCmd) Run(
 		defer cancel()
 	}
 
-	// get instance status
-	instanceStatus, err := client.Status(ctx, cmd.StatusOptions)
+	workspaceStatus, err := core.Status(ctx, client, core.StatusOptions{
+		StatusOptions: cmd.StatusOptions,
+		Recovery:      cmd.Recovery,
+	})
 	if err != nil {
 		return err
 	}
@@ -85,17 +86,9 @@ func (cmd *StatusCmd) Run(
 	}
 	switch mode {
 	case output.ModePlain:
-		_, _ = fmt.Fprintln(os.Stdout, string(instanceStatus))
+		_, _ = fmt.Fprintln(os.Stdout, workspaceStatus.State)
 	case output.ModeJSON:
-		status := client2.WorkspaceStatus{
-			ID:            client.Workspace(),
-			Context:       client.Context(),
-			Provider:      client.Provider(),
-			State:         string(instanceStatus),
-			Recovery:      cmd.resolveRecovery(client, instanceStatus),
-			LastOperation: cmd.lastOperation(client.Workspace()),
-		}
-		out, err := json.Marshal(&status)
+		out, err := json.Marshal(&workspaceStatus)
 		if err != nil {
 			return err
 		}
@@ -104,50 +97,6 @@ func (cmd *StatusCmd) Run(
 	}
 
 	return nil
-}
-
-// resolveRecovery reports whether the running container was built in recovery
-// mode, looked up from the persisted workspace result. It is opt-in (--recovery)
-// so the frequent status poll pays no extra disk read.
-func (cmd *StatusCmd) resolveRecovery(
-	c client2.BaseWorkspaceClient,
-	status client2.Status,
-) bool {
-	if !cmd.Recovery || status != client2.StatusRunning {
-		return false
-	}
-	result, err := provider.LoadWorkspaceResult(c.Context(), c.Workspace())
-	if err != nil || result == nil {
-		return false
-	}
-	return result.RecoveryContainer
-}
-
-func (cmd *StatusCmd) lastOperation(workspaceID string) *client2.OperationSummary {
-	dir, err := workspacejournal.DefaultDir()
-	if err != nil {
-		return nil
-	}
-	event, err := workspacejournal.Last(dir, workspaceID)
-	if err != nil || event == nil {
-		return nil
-	}
-	summary := &client2.OperationSummary{
-		Timestamp:      event.Timestamp,
-		Pipeline:       string(event.Pipeline),
-		Phase:          string(event.Phase),
-		State:          string(event.State),
-		DurationMillis: event.DurationMillis,
-	}
-	if event.Error != nil {
-		summary.Error = &client2.ErrorInfo{
-			Code:    event.Error.Code,
-			Message: event.Error.Message,
-			Hint:    event.Error.Hint,
-			Context: event.Error.Context,
-		}
-	}
-	return summary
 }
 
 func (cmd *StatusCmd) execute(ctx context.Context, args []string) error {

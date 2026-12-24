@@ -70,10 +70,11 @@ var ContextOptions = []ContextOption{
 		Enum:        []string{BoolTrue, BoolFalse},
 	},
 	{
-		Name:        ContextOptionGPGAgentForwarding,
-		Description: "Specifies if Devsy should do gpg-agent forwarding by default for ssh",
-		Default:     BoolFalse,
-		Enum:        []string{BoolTrue, BoolFalse},
+		Name: ContextOptionGPGAgentForwarding,
+		Description: "Specifies if Devsy should do gpg-agent forwarding by default for ssh. " +
+			"Off by default because it lets processes in the workspace use your host GPG keys",
+		Default: BoolFalse,
+		Enum:    []string{BoolTrue, BoolFalse},
 	},
 	{
 		Name: ContextOptionGitSSHSignatureForwarding,

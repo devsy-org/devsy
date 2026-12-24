@@ -7,10 +7,12 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	up "github.com/devsy-org/devsy/cmd/workspace/up"
+	"github.com/devsy-org/devsy/internal/core"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
+	"github.com/devsy-org/devsy/pkg/status"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -84,7 +86,7 @@ func handleWorkspaceList(ctx context.Context, g *flags.GlobalFlags) (workspaceLi
 	if err != nil {
 		return workspaceListOutput{}, err
 	}
-	entries, err := workspace.List(ctx, devsyConfig, false, g.Owner)
+	entries, err := core.List(ctx, devsyConfig, core.ListOptions{Owner: g.Owner})
 	if err != nil {
 		return workspaceListOutput{}, err
 	}
@@ -112,12 +114,14 @@ func handleWorkspaceStatus(ctx context.Context, g *flags.GlobalFlags, name strin
 	out := workspaceStatusOutput{Workspace: ws.WorkspaceConfig()}
 	queryCtx, cancel := context.WithTimeout(ctx, statusQueryTimeout)
 	defer cancel()
-	state, err := ws.Status(queryCtx, client2.StatusOptions{ContainerStatus: true})
+	current, err := core.Status(queryCtx, ws, core.StatusOptions{
+		ContainerStatus: true,
+	})
 	if err != nil {
 		out.StateError = ClassifyError(err).Message
 		return out, nil
 	}
-	out.State = string(state)
+	out.State = current.State
 	return out, nil
 }
 
@@ -129,11 +133,7 @@ func getWorkspaceClient(
 	if err != nil {
 		return nil, err
 	}
-	return workspace.Get(ctx, workspace.GetOptions{
-		DevsyConfig: devsyConfig,
-		Args:        []string{name},
-		Owner:       g.Owner,
-	})
+	return core.Open(ctx, devsyConfig, name, g.Owner)
 }
 
 // errorResult builds an isError CallToolResult carrying the classified payload.
@@ -324,11 +324,20 @@ func startWorkspaceInBackground(
 }
 
 func stopWorkspace(ctx context.Context, g *flags.GlobalFlags, name string) error {
-	ws, err := getWorkspaceClient(ctx, g, name)
+	devsyConfig, err := config.LoadConfig(g.Context, g.Provider)
 	if err != nil {
 		return err
 	}
-	return ws.Stop(ctx, client2.StopOptions{})
+	workspaceClient, err := core.Open(ctx, devsyConfig, name, g.Owner)
+	if err != nil {
+		return err
+	}
+	return core.Stop(ctx, core.StopRequest{
+		Config:   devsyConfig,
+		Client:   workspaceClient,
+		Reporter: status.NewLogReporter(),
+		Owner:    g.Owner,
+	})
 }
 
 func deleteWorkspace(ctx context.Context, g *flags.GlobalFlags, name string, force bool) error {

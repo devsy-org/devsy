@@ -3,9 +3,11 @@ package devcontainer
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -23,6 +25,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/status"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 )
 
 func (r *runner) build(
@@ -90,6 +93,9 @@ func (r *runner) extendImage(
 
 	// no need to build here
 	if extendedBuildInfo == nil || extendedBuildInfo.FeaturesBuildInfo == nil {
+		if hasPrebuildRepository(parsedConfig, options) {
+			log.Infof("prebuild not needed: %s is used as it is, with nothing to build", imageBase)
+		}
 		return &config.BuildInfo{
 			ImageDetails:  imageBuildInfo.ImageDetails,
 			ImageMetadata: extendedBuildInfo.MetadataConfig,
@@ -407,21 +413,23 @@ func (r *runner) findPrebuildImage(
 	)
 	for _, prebuildRepo := range options.PrebuildRepositories {
 		prebuildImage := prebuildRepo + ":" + params.prebuildHash
-		img, err := image.GetImageForArch(ctx, prebuildImage, params.targetArch)
+		imageDetails, err := r.lookupPrebuildImage(ctx, prebuildImage, params.targetArch)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if err != nil {
-			log.Debugf("Error trying to find prebuild image %s: %v", prebuildImage, err)
+			log.Infof(
+				"prebuild not used: %s: %s",
+				prebuildImage, prebuildMissReason(err, params.targetArch),
+			)
+			log.Debugf("prebuild lookup error: %v", err)
 			continue
 		}
-		if img == nil {
+		if imageDetails == nil {
 			continue
 		}
 
-		log.Debugf("Found existing prebuilt image %s", prebuildImage)
-		imageDetails, err := r.inspectImage(ctx, prebuildImage)
-		if err != nil {
-			return nil, fmt.Errorf("get image details: %w", err)
-		}
-
+		log.Infof("using prebuilt image %s, skipping the build", prebuildImage)
 		return &config.BuildInfo{
 			ImageDetails:  imageDetails,
 			ImageMetadata: params.extendedBuildInfo.MetadataConfig,
@@ -433,7 +441,48 @@ func (r *runner) findPrebuildImage(
 		}, nil
 	}
 
+	log.Info("no usable prebuilt image, building the image")
 	return nil, nil
+}
+
+func (r *runner) lookupPrebuildImage(
+	ctx context.Context,
+	prebuildImage, targetArch string,
+) (*config.ImageDetails, error) {
+	img, err := image.GetImageForArch(ctx, prebuildImage, targetArch)
+	if err != nil || img == nil {
+		return nil, err
+	}
+
+	imageDetails, err := r.inspectImage(ctx, prebuildImage)
+	if err != nil {
+		return nil, fmt.Errorf("get image details: %w", err)
+	}
+	return imageDetails, nil
+}
+
+func prebuildMissReason(err error, targetArch string) string {
+	if registryErr, ok := errors.AsType[*transport.Error](err); ok {
+		switch registryErr.StatusCode {
+		case http.StatusNotFound:
+			return "no image with this tag; the configuration or its build inputs " +
+				"differ from what was prebuilt, or nothing was prebuilt yet"
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return "the registry refused access; log in to it with docker login"
+		}
+	}
+	if strings.Contains(err.Error(), "no child with platform") {
+		return "the prebuilt image has no linux/" + targetArch + " variant"
+	}
+	return err.Error()
+}
+
+func hasPrebuildRepository(
+	parsedConfig *config.SubstitutedConfig,
+	options provider.BuildOptions,
+) bool {
+	return len(options.PrebuildRepositories) > 0 ||
+		len(config.GetDevsyCustomizations(parsedConfig.Config).PrebuildRepository) > 0
 }
 
 // buildImageParams groups the inputs for building a dockerfile-backed image.
@@ -554,6 +603,10 @@ func (r *runner) buildDevImageCompose(
 	substitutionContext *config.SubstitutionContext,
 	options provider.BuildOptions,
 ) (*config.BuildInfo, error) {
+	if hasPrebuildRepository(parsedConfig, options) {
+		log.Info("prebuild not used: prebuilt images are not looked up for Docker Compose")
+	}
+
 	composeHelper, err := r.composeHelper()
 	if err != nil {
 		return nil, fmt.Errorf("find docker compose: %w", err)

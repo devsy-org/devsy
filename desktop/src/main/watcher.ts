@@ -58,6 +58,13 @@ export function isIgnoredWatchPath(
   )
 }
 
+function loadErrorMessage(error: unknown): string {
+  const cliMessage = (error as { cliError?: { message?: string } } | null)
+    ?.cliError?.message
+  if (cliMessage) return cliMessage
+  return error instanceof Error ? error.message : String(error)
+}
+
 export function parseProviderEntries(raw: Record<string, ProviderEntry>) {
   return Object.values(raw).map((entry) => ({
     name: entry.config.name ?? "",
@@ -84,6 +91,8 @@ export class Watcher {
   private workspaceStatusTimer: ReturnType<typeof setInterval> | null = null
   private fsWatcher: ReturnType<typeof watch> | null = null
   private workspaceRevision = 0
+  private workspaceLoadError: string | undefined
+  private providerLoadError: string | undefined
   private polling = false
   private pollQueued = false
   // Serializes pollProviders so a manual refreshProviders() can never
@@ -267,15 +276,7 @@ export class Watcher {
           const id = ids[next++]
           const generation = this.deps.workspaceJobs.generation(id)
           try {
-            const raw = await this.deps.cli.runRaw([
-              "workspace",
-              "status",
-              id,
-              "--result-format",
-              "json",
-              "--timeout",
-              "15s",
-            ])
+            const raw = await this.readWorkspaceStatus(id)
             if (generation !== this.deps.workspaceJobs.generation(id)) {
               if (strict)
                 throw new Error("Workspace operation changed during refresh")
@@ -301,6 +302,23 @@ export class Watcher {
     } finally {
       this.workspaceStatusPolling = false
     }
+  }
+
+  private readWorkspaceStatus(id: string): Promise<string> {
+    const daemon = this.deps.daemon
+    return this.queryWithFallback(
+      daemon ? () => daemon.workspaceStatus(id) : undefined,
+      () =>
+        this.deps.cli.runRaw([
+          "workspace",
+          "status",
+          id,
+          "--result-format",
+          "json",
+          "--timeout",
+          "15s",
+        ]),
+    )
   }
 
   private queueWorkspacePoll(strict = false): Promise<void> {
@@ -331,13 +349,20 @@ export class Watcher {
       }
       this.pruneStatusFailures(workspaces)
       const changed = this.deps.state.updateWorkspaces(workspaces)
-      if (changed) {
+      const recovered = this.workspaceLoadError !== undefined
+      this.workspaceLoadError = undefined
+      if (changed || recovered) {
         this.broadcastWorkspaces()
       }
     } catch (error) {
       // Polling is best-effort, but retain diagnostics so a broken CLI or
       // daemon cannot make the desktop appear empty without explanation.
       mainLog.warn("[watcher] workspace poll failed", error)
+      const message = loadErrorMessage(error)
+      if (message !== this.workspaceLoadError) {
+        this.workspaceLoadError = message
+        this.broadcastWorkspaces()
+      }
       if (strict) throw error
     }
   }
@@ -363,6 +388,7 @@ export class Watcher {
       revision: ++this.workspaceRevision,
       workspaces: this.deps.state.workspaceList(),
       jobs: this.deps.workspaceJobs.snapshot(),
+      loadError: this.workspaceLoadError,
     }
   }
 
@@ -388,11 +414,15 @@ export class Watcher {
       ])
       const providers = parseProviderEntries(raw)
       const changed = this.deps.state.updateProviders(providers, readRevision)
-      if (changed) {
+      const recovered = this.providerLoadError !== undefined
+      this.providerLoadError = undefined
+      if (changed || recovered) {
         this.broadcastProviders()
       }
     } catch (error) {
       mainLog.warn("[watcher] provider poll failed", error)
+      this.providerLoadError = loadErrorMessage(error)
+      this.broadcastProviders()
     }
   }
 
@@ -405,6 +435,7 @@ export class Watcher {
     this.send("providers-changed", {
       providers: this.deps.state.providerList(),
       jobs: this.deps.providerJobs.snapshot(),
+      loadError: this.providerLoadError,
     })
   }
 

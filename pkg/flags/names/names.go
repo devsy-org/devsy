@@ -207,6 +207,8 @@ const (
 
 // Miscellaneous.
 const (
+	Apply                = "apply"
+	DevPodHome           = "devpod-home"
 	Command              = "command"
 	Context              = "context"
 	User                 = "user"
@@ -342,6 +344,7 @@ const (
 	Interval              = "interval"
 	KeyFile               = "key-file"
 	MaxConcurrentOps      = "mcp-max-concurrent-ops"
+	AllowTrustRepository  = "allow-trust-repository"
 	MaxDepth              = "max-depth"
 	Namespace             = "namespace"
 	Port                  = "port"
@@ -356,4 +359,26 @@ const (
 	WorkspaceInfo         = "workspace-info"
 	WorkspaceProject      = "workspace-project"
 	WorkspaceUID          = "workspace-uid"
+)
+
+// Batch.
+const (
+	Repo       = "repo"
+	ReposFile  = "repos-file"
+	Script     = "script"
+	RunCmd     = "run-cmd"
+	TestCmd    = "test-cmd"
+	Parallel   = "parallel"
+	KeepFailed = "keep-failed"
+	PassEnv    = "pass-env"
+	WaitFor    = "wait-for"
+
+	RestrictHostAccess = "restrict-host-access"
+	TrustRepositories  = "trust-repositories"
+	Yes                = "yes"
+	Merge              = "merge"
+	Method             = "method"
+	Title              = "title"
+	Body               = "body"
+	IncludeFailedTests = "include-failed-tests"
 )

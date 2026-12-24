@@ -1,12 +1,13 @@
 package hash
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/docker/docker/pkg/longpath"
@@ -14,25 +15,19 @@ import (
 	"golang.org/x/mod/sumdb/dirhash"
 )
 
-const maxFilesToRead = 5000
-
-var errFileReadOverLimit = errors.New("read files over limit")
-
 // DirectoryHash computes a hash of the directory contents using the standard dirhash.Hash1 algorithm.
 // It supports filtering via exclude patterns (.dockerignore) and include filters (specific subdirectories).
-// It processes up to maxFilesToRead files. If this limit is exceeded, it returns
-// a warning error along with a partial hash computed from the first 5000 files.
 //
 // The hash format is "h1:" followed by base64-encoded SHA-256, compatible with go.sum format.
 //
 // Parameters:
 //   - srcPath: The directory path to hash
 //   - excludePatterns: Patterns to exclude from hashing (e.g., .dockerignore patterns)
-//   - includeFiles: Specific files to include in the hash
+//   - includeFiles: Paths or glob patterns to include; a matched directory includes its contents
 //
 // Returns:
-//   - hash: "h1:" format hash of the directory contents (may be partial if limit exceeded)
-//   - error: nil on success, warning error if file limit exceeded, or actual error on failure
+//   - hash: "h1:" format hash of the directory contents
+//   - error: nil on success
 func DirectoryHash(srcPath string, excludePatterns, includeFiles []string) (string, error) {
 	srcPath, err := validateAndPreparePath(srcPath)
 	if err != nil {
@@ -44,27 +39,59 @@ func DirectoryHash(srcPath string, excludePatterns, includeFiles []string) (stri
 		return "", err
 	}
 
-	files, err := collectFiles(srcPath, pm, includeFiles)
-	if err != nil && !errors.Is(err, errFileReadOverLimit) {
+	files, err := collectFiles(srcPath, pm, withSymlinkTargets(srcPath, includeFiles))
+	if err != nil {
 		return "", err
 	}
 
 	// Use dirhash.Hash1 for standard hashing
-	hash, hashErr := dirhash.Hash1(files, func(name string) (io.ReadCloser, error) {
-		// #nosec G304 - file path is constructed from validated srcPath and filtered file list
-		return os.Open(filepath.Join(srcPath, filepath.FromSlash(name)))
+	return dirhash.Hash1(files, func(name string) (io.ReadCloser, error) {
+		return openEntry(srcPath, filepath.Join(srcPath, filepath.FromSlash(name)))
 	})
+}
 
-	if hashErr != nil {
-		return "", hashErr
-	}
-
-	// If file limit was exceeded, return hash with warning
+func openEntry(srcPath, entry string) (io.ReadCloser, error) {
+	info, err := os.Lstat(entry)
 	if err != nil {
-		return hash, err
+		return nil, err
 	}
+	if info.Mode()&os.ModeSymlink != 0 && !isRegularFileInside(srcPath, entry) {
+		target, err := os.Readlink(entry)
+		if err != nil {
+			return nil, err
+		}
+		return io.NopCloser(strings.NewReader("symlink:" + filepath.ToSlash(target))), nil
+	}
+	// #nosec G304 - file path is constructed from validated srcPath and filtered file list
+	return os.Open(entry)
+}
 
-	return hash, nil
+func isRegularFileInside(srcPath, entry string) bool {
+	resolved, err := filepath.EvalSymlinks(entry)
+	if err != nil {
+		return false
+	}
+	relative, err := filepath.Rel(srcPath, resolved)
+	if err != nil || !filepath.IsLocal(relative) {
+		return false
+	}
+	info, err := os.Stat(resolved)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func withSymlinkTargets(srcPath string, includeFiles []string) []string {
+	expanded := slices.Clone(includeFiles)
+	for _, include := range includeFiles {
+		resolved, err := filepath.EvalSymlinks(filepath.Join(srcPath, filepath.FromSlash(include)))
+		if err != nil {
+			continue
+		}
+		relative, err := filepath.Rel(srcPath, resolved)
+		if err == nil && filepath.IsLocal(relative) {
+			expanded = append(expanded, filepath.ToSlash(relative))
+		}
+	}
+	return expanded
 }
 
 func validateAndPreparePath(srcPath string) (string, error) {
@@ -114,16 +141,7 @@ func collectFiles(
 		retFiles:     &retFiles,
 	}
 
-	err := filepath.WalkDir(srcPath, walker.walkDirFunc)
-	if err != nil {
-		if errors.Is(err, errFileReadOverLimit) {
-			return retFiles, fmt.Errorf(
-				"directory hash incomplete: exceeded limit of %d files (partial hash computed from first %d files): %w",
-				maxFilesToRead,
-				len(retFiles),
-				errFileReadOverLimit,
-			)
-		}
+	if err := filepath.WalkDir(srcPath, walker.walkDirFunc); err != nil {
 		return nil, fmt.Errorf("failed to hash %s: %w", srcPath, err)
 	}
 
@@ -140,10 +158,6 @@ type fileWalker struct {
 func (w *fileWalker) walkDirFunc(filePath string, d os.DirEntry, err error) error {
 	if err != nil {
 		return fmt.Errorf("error walking %s: %w", filePath, err)
-	}
-
-	if len(*w.retFiles) >= maxFilesToRead {
-		return errFileReadOverLimit
 	}
 
 	relFilePath, err := w.getRelativePath(filePath)
@@ -165,7 +179,7 @@ func (w *fileWalker) processEntry(relFilePath string, d os.DirEntry) error {
 		return nil
 	}
 
-	if !d.IsDir() {
+	if d.Type().IsRegular() || d.Type()&os.ModeSymlink != 0 {
 		*w.retFiles = append(*w.retFiles, relFilePath)
 	}
 
@@ -199,11 +213,22 @@ func (w *fileWalker) shouldIncludeFile(relFilePath string) bool {
 		return true
 	}
 
-	relFilePath = filepath.Clean(relFilePath)
+	relFilePath = filepath.ToSlash(filepath.Clean(relFilePath))
 
-	for _, f := range w.includeFiles {
-		// includeFiles are already normalized to forward slashes in collectFiles
-		if f == relFilePath || strings.HasPrefix(relFilePath, f+"/") {
+	return slices.ContainsFunc(w.includeFiles, func(pattern string) bool {
+		return matchesPathOrParent(pattern, relFilePath)
+	})
+}
+
+func matchesPathOrParent(pattern, relFilePath string) bool {
+	if pattern == "." {
+		return true
+	}
+	for candidate := relFilePath; candidate != "."; candidate = path.Dir(candidate) {
+		if candidate == pattern {
+			return true
+		}
+		if matched, err := path.Match(pattern, candidate); err == nil && matched {
 			return true
 		}
 	}

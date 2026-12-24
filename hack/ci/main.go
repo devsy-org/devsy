@@ -30,6 +30,9 @@ func main() {
 
 var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"matrix":          matrixCLI,
+	"desktop-matrix":  desktopMatrixCLI,
+	"changes":         changesCLI,
+	"explain":         explainCLI,
 	"unit":            unitCLI,
 	"e2e":             e2eCLI,
 	"wslg":            wslgCLI,
@@ -42,14 +45,15 @@ var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"lint-report":     lintReportCLI,
 	"rerun-no-runner": rerunCLI,
 	"cache-prune":     cachePruneCLI,
+	"cancel-stale":    cancelStaleCLI,
 }
 
 func runCLI(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		_, _ = fmt.Fprintln(
 			stderr,
-			"usage: ci <matrix|unit|e2e|wslg|setup|scope|ensure-tip|success|pool-dns|"+
-				"lint-patch|lint-report|rerun-no-runner|cache-prune> [args]",
+			"usage: ci <changes|explain|matrix|desktop-matrix|unit|e2e|wslg|setup|scope|ensure-tip|success|pool-dns|"+
+				"lint-patch|lint-report|rerun-no-runner|cache-prune|cancel-stale> [args]",
 		)
 		return 2
 	}

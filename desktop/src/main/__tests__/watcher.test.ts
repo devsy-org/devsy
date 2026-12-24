@@ -549,6 +549,51 @@ describe("Watcher workspace list freshness", () => {
   })
 })
 
+describe("Watcher workspace status source", () => {
+  function makeStatusWatcher(workspaceStatus: ReturnType<typeof vi.fn>) {
+    const state = new DaemonState()
+    state.updateWorkspaces([{ id: "ws" }] as never)
+    const cli = {
+      runRaw: vi.fn(async () => JSON.stringify({ state: "Stopped" })),
+    }
+    const watcher = new Watcher({
+      cli: cli as never,
+      daemon: { workspaceStatus } as never,
+      state,
+      getMainWindow: () => null,
+      providerJobs: { snapshot: () => ({}) } as never,
+      workspaceJobs: new WorkspaceJobs(),
+    })
+    return { watcher, state, cli }
+  }
+
+  it("asks the daemon without starting a CLI process", async () => {
+    const workspaceStatus = vi.fn(async () =>
+      JSON.stringify({ state: "Running" }),
+    )
+    const { watcher, state, cli } = makeStatusWatcher(workspaceStatus)
+
+    await watcher.refreshWorkspaceStatus("ws")
+
+    expect(workspaceStatus).toHaveBeenCalledExactlyOnceWith("ws")
+    expect(cli.runRaw).not.toHaveBeenCalled()
+    expect(state.workspaceList()[0].status).toBe("Running")
+  })
+
+  it("falls back to the CLI when the daemon cannot answer", async () => {
+    const { watcher, state, cli } = makeStatusWatcher(
+      vi.fn(async () => {
+        throw new Error("daemon /status: 404")
+      }),
+    )
+
+    await watcher.refreshWorkspaceStatus("ws")
+
+    expect(cli.runRaw).toHaveBeenCalledOnce()
+    expect(state.workspaceList()[0].status).toBe("Stopped")
+  })
+})
+
 describe("Watcher scheduled status polling", () => {
   const visibleWindow = {
     isDestroyed: () => false,
@@ -659,5 +704,47 @@ describe("Watcher scheduled status polling", () => {
     await settle()
 
     expect(cli.runRaw).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("load errors", () => {
+  it("reports a failed provider poll and clears it on recovery", async () => {
+    let fail = true
+    const send = vi.fn()
+    const window = {
+      isDestroyed: () => false,
+      webContents: { send, isDestroyed: () => false },
+    }
+    const { watcher } = makeWatcher(
+      async () => {
+        if (fail) throw new Error("cli is broken")
+        return {}
+      },
+      [],
+      undefined,
+      () => window,
+    )
+    const last = () =>
+      send.mock.calls
+        .filter(([channel]) => channel === "providers-changed")
+        .at(-1)?.[1]
+
+    await watcher.refreshProviders()
+    expect(last()).toMatchObject({ loadError: "cli is broken" })
+
+    fail = false
+    await watcher.refreshProviders()
+    expect(last()?.loadError).toBeUndefined()
+  })
+
+  it("puts a failed workspace poll in the snapshot until it recovers", async () => {
+    const { watcher, cli } = makeWatcher(async () => ({}))
+    cli.run.mockRejectedValueOnce(new Error("cli is broken"))
+
+    await expect(watcher.refreshWorkspaces()).rejects.toThrow("cli is broken")
+    expect(watcher.workspaceSnapshot().loadError).toBe("cli is broken")
+
+    await watcher.refreshWorkspaces()
+    expect(watcher.workspaceSnapshot().loadError).toBeUndefined()
   })
 })

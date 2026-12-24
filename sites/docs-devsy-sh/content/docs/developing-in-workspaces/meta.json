@@ -3,20 +3,25 @@
   "pages": [
     "create-a-workspace",
     "connect-to-a-workspace",
-    "share-a-workspace-over-ssh",
+    "stop-and-delete-a-workspace",
+    "inactivity-timeout",
+    "---Configure---",
     "devcontainer-json",
     "devcontainer-overlay",
-    "prebuild-a-workspace",
-    "workspace-snapshots",
-    "continuous-integration",
-    "agent-pools",
     "dotfiles-in-a-workspace",
     "credentials",
     "secrets",
-    "inactivity-timeout",
-    "stop-and-delete-a-workspace",
+    "---Build and share---",
+    "prebuild-a-workspace",
+    "workspace-snapshots",
+    "continuous-integration",
+    "change-many-repositories",
+    "reproduce-a-bug",
+    "share-a-workspace-over-ssh",
+    "---Coding agents---",
     "mcp-server",
     "use-with-paseo",
-    "use-with-orca"
+    "use-with-orca",
+    "agent-pools"
   ]
 }

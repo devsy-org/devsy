@@ -49,6 +49,17 @@ test.describe("Workspaces Page", () => {
     await expect(table).toContainText("Running")
     await expect(table).toContainText("Stopped")
   })
+
+  test("should open a workspace from the list with the keyboard", async () => {
+    const name = page
+      .locator("table")
+      .getByRole("button", { name: "test-workspace", exact: true })
+    await name.focus()
+    await page.keyboard.press("Enter")
+    await expect(page).toHaveURL(/#\/workspaces\/test-workspace$/)
+    await page.click('[data-sidebar="sidebar"] a[href="#/workspaces"]')
+    await page.locator("table").waitFor({ timeout: 10000 })
+  })
 })
 
 test.describe("Workspace lifecycle badges", () => {

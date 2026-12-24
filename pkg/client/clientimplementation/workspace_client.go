@@ -133,9 +133,9 @@ func (s *workspaceClient) RefreshOptions(
 	s.m.Lock()
 	defer s.m.Unlock()
 
-	userOptions, err := provider.ParseOptions(userOptionsRaw)
+	userOptions, err := parseProviderOptions(s.providerConfig, userOptionsRaw)
 	if err != nil {
-		return fmt.Errorf("parse options: %w", err)
+		return err
 	}
 
 	if s.isMachineProvider() {

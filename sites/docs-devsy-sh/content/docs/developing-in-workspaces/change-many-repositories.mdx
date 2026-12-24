@@ -1,0 +1,113 @@
+---
+title: Change many repositories at once
+sidebar_label: Change many repositories
+---
+
+`devsy batch` applies one change to many repositories. Each repository gets its
+own workspace from its own `devcontainer.json`, so the change and the tests run
+with that project's tools. Nothing is pushed until you have seen the diffs and
+confirmed them.
+
+This command is in Devsy 1.33.0 and later.
+
+## Write the change
+
+The change is a script that runs in the repository folder of each workspace. It
+can edit files directly, run a package manager, or start a coding agent. The
+variable `DEVSY_BATCH_REPO` holds the repository address.
+
+```sh
+#!/bin/sh
+set -e
+[ -f go.mod ] || exit 0
+go get golang.org/x/net@latest
+go mod tidy
+```
+
+List the repositories in a file, one a line. A line can name a branch with
+`@branch`, and can give that repository's test command after ` -- `.
+
+```text
+https://github.com/acme/api -- go test ./...
+https://github.com/acme/worker@release -- make test
+git@github.com:acme/tools.git
+```
+
+## Run it
+
+```sh
+devsy batch run bump-net --repos-file repos.txt --script bump.sh --parallel 4
+```
+
+`--test-cmd` sets a test command for every repository that has none of its own.
+Two repositories run at once unless you set `--parallel`, up to 16, and each has
+one hour unless you set `--timeout`.
+
+Each repository ends in one of these states:
+
+| State | Meaning |
+| --- | --- |
+| `changed` | There is a diff and the tests passed, or there are no tests |
+| `unchanged` | The script changed nothing |
+| `tests_failed` | There is a diff, but the tests failed |
+| `failed` | The repository could not be cloned or built, or the script failed |
+
+To retry what did not succeed, run `devsy batch run bump-net` again. It uses the
+saved script and options, and leaves the other repositories alone. The note
+column of `devsy batch status bump-net` names the log file of each failure. Add
+`--keep-failed` to keep a failed workspace so you can look inside it.
+
+## Review and publish
+
+```sh
+devsy batch diff bump-net
+devsy batch publish bump-net --title "Update golang.org/x/net"
+```
+
+`publish` shows each diff and asks before it pushes the branch `devsy/bump-net`
+and opens a pull request. Pull requests are opened with the
+[GitHub CLI](https://cli.github.com), so sign in with `gh auth login` first. For
+repositories on other hosts the branch is pushed and you open the pull request
+yourself.
+
+Cloning and pushing use the Git credentials of your own machine.
+
+## Follow the pull requests
+
+```sh
+devsy batch follow bump-net
+devsy batch follow bump-net --wait --merge
+```
+
+`--merge` asks before each merge. It merges only pull requests that have no
+failing or pending checks, need no review, and still point at the commit Devsy
+pushed. When you are done, `devsy batch delete bump-net` removes the batch.
+
+## Use it from a coding agent
+
+Every command prints JSON when its output is not a terminal. Without a terminal,
+`publish` and `follow --merge` refuse to act unless `--yes` is given. Have the
+agent show you the output of `devsy batch diff` first, and allow `--yes` only
+after you have agreed.
+
+## Secrets
+
+`--pass-env NAME` gives the change and test scripts a variable from your own
+environment, for example the API key of a coding agent. The value is not saved,
+is masked in the logs, and a diff that contains it is discarded. The script and
+the repository's own code can still read the value while it runs.
+
+## What a repository may use
+
+A batch treats repositories as untrusted unless you say otherwise. It refuses a
+devcontainer configuration that asks for access to your machine, such as
+`initializeCommand`, Docker Compose, `runArgs`, extra privileges or host mounts,
+and the workspace gets none of your Git, GitHub, Docker, SSH or GPG
+credentials, nor your dotfiles. So a test that downloads a private dependency
+fails unless you pass a token with `--pass-env`.
+
+<Callout type="warn">
+`--trust-repositories` lets every repository in the batch run commands on your
+machine, mount its files and use the credentials Devsy forwards. Use it only when you trust all of them.
+Without it, a batch still is not a sandbox for hostile code.
+</Callout>

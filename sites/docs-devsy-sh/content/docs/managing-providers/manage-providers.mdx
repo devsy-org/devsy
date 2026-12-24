@@ -3,51 +3,45 @@ title: Manage Providers
 sidebar_label: Manage Providers
 ---
 
-Providers you can add:
+A provider tells Devsy where to run workspaces. See [What are providers](./what-are-providers.mdx).
 
-- [Docker (docker)](https://github.com/devsy-org/devsy/tree/main/providers/docker)
-- [Podman (podman)](https://github.com/devsy-org/devsy/tree/main/providers/podman)
-- [Kubernetes (kubernetes)](https://github.com/devsy-org/devsy/tree/main/providers/kubernetes)
-- [Harvester (harvester)](https://github.com/devsy-org/devsy-provider-harvester)
-- [Apple (apple)](https://github.com/devsy-org/devsy/tree/main/providers/apple)
-- [MicroSandbox (microsandbox)](./microsandbox.mdx)
-- [Docker Sandboxes (docker-sandbox)](./docker-sandbox.mdx)
-- [Lima (lima)](https://github.com/devsy-org/devsy-provider-lima)
-- [OrbStack (orbstack)](https://github.com/devsy-org/devsy-provider-orbstack)
-- [SSH (ssh)](https://github.com/devsy-org/devsy-provider-ssh)
-- [AWS (aws)](https://github.com/devsy-org/devsy-provider-aws)
-- [Google Cloud (gcloud)](https://github.com/devsy-org/devsy-provider-gcloud)
-- [Azure (azure)](https://github.com/devsy-org/devsy-provider-azure)
-- [Digital Ocean (digitalocean)](https://github.com/devsy-org/devsy-provider-digitalocean)
+## Find a provider
 
+These providers are built into Devsy:
 
+- [docker](https://github.com/devsy-org/devsy/tree/main/providers/docker)
+- [podman](https://github.com/devsy-org/devsy/tree/main/providers/podman)
+- [kubernetes](https://github.com/devsy-org/devsy/tree/main/providers/kubernetes)
+- [apple](https://github.com/devsy-org/devsy/tree/main/providers/apple)
 
-List the available providers:
+Other providers, such as AWS or SSH, are downloaded from their own repositories. List them by name:
 
 ```sh
 devsy provider list --available
 ```
 
-The list comes from the [provider catalog](https://github.com/devsy-org/providers/blob/main/providers.json). Devsy uses its built-in copy when it can't fetch the catalog. To use your own catalog, set `DEVSY_CATALOG_URL` to its URL.
+The [compatibility table](./provider-compatibility.mdx) describes each one. To see the providers you have already added, run `devsy provider list`.
+
+In Devsy 1.31.0 or later, the available list comes from the [provider catalog](https://github.com/devsy-org/providers/blob/main/providers.json). Devsy uses its built-in copy when it can't fetch the catalog. To use your own catalog, set `DEVSY_CATALOG_URL` to its URL. If Devsy can't load your catalog, `provider list --available` fails.
 
 ## Add a provider
 
 ### Devsy Desktop
 
-Open **Providers** and click **Add**. The wizard has four steps:
+Open **Providers** and click **Add Provider**. The wizard has four steps:
 
-1. **Select.** Pick a preset, or enter a GitHub link, a `provider.yaml` URL, or a local path under **Provider Source**.
+1. **Select.** Pick a preset, or enter a GitHub link, a `provider.yaml` URL, or a local path as the provider source.
 2. **Configure.** Fill in the options. The form comes from the provider's schema.
 3. **Initialize.** Devsy runs the provider init and streams the logs.
 4. **Done.** Review the result. A failure shows the underlying error.
-
-Click a provider in the list to edit its settings, change its version, update, re-initialize, rename, set it as default or delete it.
 
 ### Devsy CLI
 
 ```sh
 devsy provider add docker
 ```
+
+Adding a provider also initializes it and makes it the default for the current context. Add `--use=false` to keep your current default. Then run `devsy provider init <provider-name>` before you create a workspace with it.
 
 Use `--name` to add the same provider more than once with different options:
 
@@ -66,7 +60,7 @@ devsy provider add my-org/my-repo@v0.0.1
 
 ```sh
 devsy provider add ../devsy-provider-mock/provider.yaml
-devsy provider add https://github.com/devsy-org/devsy-provider-ssh/releases/download/v0.0.3/provider.yaml
+devsy provider add https://github.com/devsy-org/devsy-provider-ssh/releases/download/v1.1.51/provider.yaml
 ```
 
 ### Harvester
@@ -75,10 +69,7 @@ devsy provider add https://github.com/devsy-org/devsy-provider-ssh/releases/down
 devsy provider add harvester
 ```
 
-The [Harvester provider](https://github.com/devsy-org/devsy-provider-harvester)
-needs a cluster kubeconfig, an imported guest image, and a VM network
-reachable from the Devsy client. The guest must run SSH and Docker. See the
-provider repository for cloud-init and image selection setup.
+The [Harvester provider](https://github.com/devsy-org/devsy-provider-harvester) needs a cluster kubeconfig, an imported guest image, and a VM network reachable from the Devsy client. The guest must run SSH and Docker. See the provider repository for cloud-init and image selection setup.
 
 ### MicroSandbox
 
@@ -89,20 +80,11 @@ devsy provider add microsandbox
 devsy workspace up . --provider microsandbox
 ```
 
-A successful add initializes the provider and makes it the default for the current context. To keep the current default, add `--use=false` and run `devsy provider init microsandbox` before creating a workspace.
-
-If the built-in provider is already configured as `microsandbox`, adding the external provider with that name fails. Add it under another name:
-
-```sh
-devsy provider add --name microsandbox-external https://github.com/devsy-org/devsy-provider-microsandbox/releases/latest/download/provider.yaml
-devsy workspace up . --provider microsandbox-external
-```
-
-If you add with `--use=false`, run `devsy provider init microsandbox-external` before creating a workspace. Existing built-in configurations are not migrated automatically. The built-in provider is deprecated. Use `builtin:microsandbox` as the source in `devsy provider add` to select it explicitly. The [MicroSandbox guide](./microsandbox.mdx) covers requirements, configuration and runtime compatibility.
+The built-in `microsandbox` provider is deprecated. If you already have it configured under that name, or want to keep using it, see the [MicroSandbox guide](./microsandbox.mdx#existing-built-in-installations). The guide also covers requirements and configuration.
 
 ### Docker Sandboxes
 
-Install the standalone `sbx` CLI and sign in. See the [Docker Sandboxes guide](./docker-sandbox.mdx) for host availability, and recovery instructions.
+Install the standalone `sbx` CLI and sign in. See the [Docker Sandboxes guide](./docker-sandbox.mdx) for host availability and recovery instructions.
 
 ### Windows provider launch errors
 
@@ -112,7 +94,7 @@ If initialization reports `ERROR_INVALID_PARAMETER` while starting the executabl
 
 ## Set provider options
 
-Each provider has its own options. In the desktop app, open **Providers** and click **Edit** on a provider. With the CLI, set options when you add or initialize:
+Each provider has its own options. In the desktop app, open **Providers** and click a provider to edit them. With the CLI, set options when you add or initialize:
 
 ```sh
 devsy provider add <provider-name> -o KEY=value
@@ -166,15 +148,17 @@ devsy provider set docker -o DOCKER_CONTEXT=rancher-desktop
 
 ## Single machine
 
-By default each workspace gets its own machine. To share one machine between all workspaces on a provider, turn on **Reuse machine** in the provider's options in the desktop app, or run:
+By default each workspace gets its own machine. To share one machine between all workspaces on a provider, turn on **Reuse machine** for the provider in the desktop app, or run:
 
 ```sh
 devsy provider init <provider-name> --single-machine
 ```
 
+This applies to providers that create machines. Before Devsy 1.33.0, pass `--single-machine` again whenever you run `provider init` or `provider set` for this provider, or those commands turn reuse off.
+
 ## Default provider
 
-Devsy uses the default provider for workspaces that do not name one. Set it in the provider's options in the desktop app, or run:
+Devsy uses the default provider for workspaces that do not name one. In the desktop app, open the provider and click **Set Default**. With the CLI, run:
 
 ```sh
 devsy provider use <provider-name>
@@ -194,6 +178,8 @@ Fetch the provider's source again. Registry entries and unpinned GitHub reposito
 devsy provider set-source <name>
 ```
 
+`set-source` also makes the provider the default. Add `--use=false` to keep your current default, then run `devsy provider init <name>`.
+
 Pin a version, or replace the source:
 
 ```sh
@@ -203,7 +189,7 @@ devsy provider set-source <name> https://path/to/provider.yaml
 devsy provider set-source <name> ../path-to/provider.yaml
 ```
 
-In the desktop app, use the provider's **Select version**, **Update** and **Initialize** actions.
+In the desktop app, open the provider. Use the version menu or **Update**. **Initialize** appears when the provider is not ready.
 
 Workspaces reference a provider by name and do not pin its version. Devsy looks up the named provider when it loads a workspace.
 
@@ -239,25 +225,31 @@ devsy provider rename <current-name> <new-name>
 Workspaces, machines, options and the default setting move to the new name. If a step fails, Devsy rolls back the rename.
 
 - The new name must be unique and can use lowercase letters, numbers, and dashes, up to 32 characters.
-- Platform providers cannot be renamed.
+- Proxy and daemon providers cannot be renamed.
 - Renaming can stop running workspaces that use the provider.
 
 In the desktop app, click **Rename** on the provider, enter the new name, and submit.
 
 ## Machine profiles
 
-A machine profile is a name for a set of provider options, such as a machine size. It needs Devsy 1.32.0 or later. List a provider's profiles and create a workspace with one:
+A machine profile is a name for a set of provider options, such as a machine size. It needs Devsy 1.32.0 or later.
+
+List a provider's profiles, then create a workspace with one:
 
 ```sh
 devsy provider profile list aws
 devsy workspace up github.com/org/repo --provider aws --machine-profile large
 ```
 
-A provider can ship its own profiles. You can also define yours, which replace a shipped profile of the same name:
+A provider can ship its own profiles. If it ships none, the list is empty until you define your own. A profile of yours replaces a shipped profile with the same name:
 
 ```sh
 devsy provider profile set aws gpu --provider-option AWS_INSTANCE_TYPE=g5.xlarge
 devsy provider profile delete aws gpu
 ```
 
-A `--provider-option` passed to `devsy workspace up` overrides the profile. A profile applies only when a new machine or workspace is created.
+- A profile can set only options that the provider defines, and no password options.
+- `delete` removes only your own profiles.
+- A `--provider-option` passed to `devsy workspace up` overrides the profile.
+- A profile applies to a new workspace. For an existing workspace, Devsy warns and does not apply it.
+- A profile cannot resize an existing machine. If the workspace would use a machine that already exists, such as a shared one, the command fails.

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -191,22 +190,18 @@ func TestBuildMatrixFollowsSmokeAndFullSelection(t *testing.T) {
 	require.Len(t, buildMatrixEntries(m, opts), 3)
 }
 
-func TestSmokePathsAreCoveredByTheWorkflowFullFilter(t *testing.T) {
+func TestSelectionPathsAreCoveredByComponentFullRun(t *testing.T) {
 	t.Parallel()
 	m, err := LoadManifest()
 	require.NoError(t, err)
-	raw, err := readWorkflow()
+	components, err := LoadComponents()
 	require.NoError(t, err)
-	fullFilter := regexp.MustCompile("(?s)            full:\n(.*?)\n            [a-z_]+:\n")
-	block := fullFilter.FindStringSubmatch(raw)
-	require.Len(t, block, 2, "the full filter moved; update this test")
-	filter := block[1]
 	paths := append(append([]string{}, m.Selection.FullRunPaths...), m.Selection.SmokeRunPaths...)
 	for _, p := range paths {
-		require.Contains(t, filter, "'"+p+"'", "the full paths filter must list "+p)
+		require.Contains(t, components.FullRun, p)
 	}
 	require.Contains(t, m.Selection.SmokeRunPaths, "hack/ci/**",
-		"planner edits run the smoke suites, and the full filter runs the planner tests")
+		"planner edits run the smoke suites, and full_run runs the planner tests")
 }
 
 func TestPlannerRunsEverythingWhenItCannotReadGitHub(t *testing.T) {

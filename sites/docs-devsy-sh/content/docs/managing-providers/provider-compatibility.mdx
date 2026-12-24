@@ -5,6 +5,8 @@ sidebar_label: Provider compatibility
 
 This page lists the providers in the [devsy-org](https://github.com/devsy-org) GitHub organization. Their source is in [devsy-org/providers](https://github.com/devsy-org/providers), one directory each. Releases are published to the per-provider repositories linked below. Status and versions come from each provider's README and GitHub releases, checked on 2026-12-23. "Not documented" means the README states nothing on that point.
 
+The docker, podman, kubernetes and apple providers are built into Devsy and are not in this table. `devsy provider add kubernetes` adds the built-in one. Use the full repository name, as below, for the separate Kubernetes provider. See [Find a provider](./manage-providers.mdx#find-a-provider) to list the names your Devsy knows.
+
 None of the 15 repositories is archived. Each has at least one non-prerelease release.
 
 | Provider | Install | Latest release | Minimum Devsy | Host or platform notes |
@@ -33,4 +35,4 @@ None of the 15 repositories is archived. Each has at least one non-prerelease re
 
 ## DevPod providers
 
-The provider READMEs make no statement about DevPod compatibility. Whether a provider published for DevPod works in Devsy unchanged is not documented. Use the Devsy provider for the same target. For the move from DevPod, see [Migrate from DevPod](../getting-started/migrate-from-devpod.mdx).
+The provider READMEs make no statement about DevPod compatibility. Whether a provider published for DevPod works in Devsy unchanged is not documented. Use the Devsy provider for the same target. `devsy migrate devpod` can add the providers you had in DevPod. For the move from DevPod, see [Migrate from DevPod](../getting-started/migrate-from-devpod.mdx).

@@ -32,6 +32,20 @@ and runs no tests. Sharded jobs keep one Go cache per shard.
 
 ## Change selection
 
+`components.yaml` says which non-e2e jobs a change needs. Each component lists
+the workflow `jobs` it gates, `paths` globs, and `packages`: Go directories
+whose imports, tests included, are read from `go list`. A change under
+`full_run`, or one the tool cannot resolve, selects everything. `ci changes`
+prints the workflow outputs, and `ci explain` says why each component and e2e
+suite would run or be skipped for your branch:
+
+```sh
+go run ./hack/ci explain --base origin/main
+```
+
+To add a component, add an entry to `components.yaml`, an output to the
+`changes` job and the job that reads it.
+
 Pushes to main and manual workflow runs use `--mode=full`. They run every
 suite whose required secret is available and build Linux, macOS, and Windows
 binaries.
@@ -104,8 +118,21 @@ gate. `mask-scan` runs only on pull requests, so `ci success` accepts its skip
 only when `GITHUB_EVENT_NAME` is set and is not `pull_request`. A skip on a
 pull request, or with no event, and any failure fail the gate.
 
-Confirmed macOS runner-acquisition failures receive up to two retries per head; superseded runs and test failures do not qualify.
+Confirmed macOS runner-acquisition failures receive up to five retries per head; superseded runs, runs a person cancelled and test failures do not qualify.
 The recovery workflow reruns failed jobs so CI Success evaluates the recovered attempt.
+
+A unit runner with `optional_without_runner: true` in `suites.yaml` does not
+block a pull request or main push when GitHub gives its job no runner: `ci
+success` passes with a warning and the recovery workflow leaves the job alone.
+A test that ran and failed still blocks, and nightly and manual runs stay
+strict. It is set for macOS while hosted runners are short. Delete the line to
+make those jobs required again.
+
+`skip_on_pull_request_and_push: true` on a unit runner leaves its jobs out of
+pull request and main push runs altogether, including the desktop build for the
+same runner label in `desktop_builds`. Nightly, manual and release runs keep
+them. It is set for macOS while hosted runners are short; delete the line to run
+those jobs again.
 
 ## Adding tests
 
@@ -151,6 +178,7 @@ workflow edits.
 | `ci e2e run --label L --runner R` | Run a suite, with its focused checks, sudo and environment setup, and post checks. |
 | `ci setup host --label L --runner R` | Run the suite's `host_setup` actions: `remove-docker` and `insecure-registry`. |
 | `ci setup podman-linux ...` | Download, verify, and install the pinned static Podman build. |
+| `ci cancel-stale --sha SHA` | Cancel the unfinished pull request runs of a commit whose pull request closed. |
 | `ci success --always-run JOBS` | Fold the `needs` results into the required `CI Success` check. |
 | `ci rerun-no-runner --run-id ID [--ignore JOBS] [--dry-run]` | Rerun the failed jobs of a run's first attempt once when every failure is a macOS job GitHub cancelled before assigning a runner, or a Windows job whose log shows a Go runtime fatal error (`fatal error:` or `0xc0000005`) and `XTILEDATA=True`. |
 | `ci lint-report [--report FILE] [--summary FILE]` | Run golangci-lint over the whole tree without only-new-issues, write the full JSON report, and append per-linter and per-file counts to the job summary. Findings do not fail it. A run that does not finish (config or build error, timeout, missing binary) does. Used by `.github/workflows/lint-report.yml`, which runs weekly and on manual dispatch. |
