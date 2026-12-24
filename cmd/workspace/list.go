@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/core"
 	"github.com/devsy-org/devsy/pkg/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
@@ -64,7 +64,10 @@ func (cmd *ListCmd) Run(ctx context.Context) error {
 		return err
 	}
 
-	workspaces, err := workspace.List(ctx, devsyConfig, cmd.SkipPlatform, cmd.Owner)
+	workspaces, err := core.List(ctx, devsyConfig, core.ListOptions{
+		SkipPlatform: cmd.SkipPlatform,
+		Owner:        cmd.Owner,
+	})
 	if err != nil {
 		return err
 	}
@@ -85,14 +88,7 @@ func (cmd *ListCmd) Run(ctx context.Context) error {
 	return nil
 }
 
-func sortWorkspacesByLastUsed(workspaces []*provider.Workspace) {
-	sort.SliceStable(workspaces, func(i, j int) bool {
-		return workspaces[i].LastUsedTimestamp.Unix() > workspaces[j].LastUsedTimestamp.Unix()
-	})
-}
-
 func printJSONWorkspaces(workspaces []*provider.Workspace) error {
-	sortWorkspacesByLastUsed(workspaces)
 	out, err := json.Marshal(provider.NewWorkspaceListEntries(workspaces))
 	if err != nil {
 		return err
@@ -110,7 +106,6 @@ func workspaceListName(ws *provider.Workspace) string {
 }
 
 func printPlainWorkspaces(workspaces []*provider.Workspace) {
-	sortWorkspacesByLastUsed(workspaces)
 	showExpiry := slices.ContainsFunc(workspaces, func(entry *provider.Workspace) bool {
 		return entry.ExpiresAt != nil
 	})

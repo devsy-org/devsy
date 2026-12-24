@@ -8,6 +8,7 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/completion"
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/core"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/clierr"
@@ -102,7 +103,7 @@ func (cmd *DeleteCmd) Run(cobraCmd *cobra.Command, args []string) error {
 	}
 	targets := resolveDeleteTargets(ctx, devsyConfig, cmd.Owner, args)
 	if len(args) <= 1 {
-		reporter = withWorkspaceJournal(reporter, targets[journalWorkspaceKey(args)].ID)
+		reporter = core.Journal(reporter, targets[journalWorkspaceKey(args)].ID)
 	}
 	deleteErr := status.Run(
 		ctx,
@@ -166,7 +167,7 @@ func (cmd *DeleteCmd) deleteResolved(
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
 ) error {
-	reporter = withWorkspaceJournal(reporter, client.Workspace())
+	reporter = core.Journal(reporter, client.Workspace())
 	return status.Run(
 		ctx,
 		reporter,
@@ -247,7 +248,7 @@ func (cmd *DeleteCmd) deleteMultiple(
 	var errs []error
 	for _, arg := range args {
 		target := targets[arg]
-		targetReporter := withWorkspaceJournal(reporter, target.ID)
+		targetReporter := core.Journal(reporter, target.ID)
 		name, err := cmd.deleteTarget(
 			status.WithReporter(ctx, targetReporter),
 			devsyConfig,
