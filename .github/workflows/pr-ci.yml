@@ -1338,7 +1338,7 @@ jobs:
         if: matrix.setup_docker_wsl
         continue-on-error: true
         timeout-minutes: 5
-        uses: Vampire/setup-wsl@614202866847d986a4f737ae6020b760283d3f5a # v7.1.1
+        uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
         with:
           distribution: Ubuntu-24.04
           use-cache: true
@@ -1346,7 +1346,7 @@ jobs:
       - name: setup WSL2 Ubuntu (retry)
         if: matrix.setup_docker_wsl && steps.setup_wsl.outcome != 'success'
         timeout-minutes: 5
-        uses: Vampire/setup-wsl@614202866847d986a4f737ae6020b760283d3f5a # v7.1.1
+        uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
         with:
           distribution: Ubuntu-24.04
           use-cache: true
