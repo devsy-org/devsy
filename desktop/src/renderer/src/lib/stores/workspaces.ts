@@ -18,6 +18,7 @@ import { toasts } from "./toasts.js"
 
 export const workspaces = writable<Workspace[]>([])
 export const workspacesLoading = writable(true)
+export const workspacesLoadError = writable<string | undefined>(undefined)
 export const workspaceJobs = writable<Record<string, WorkspaceJob>>({})
 export const workspaceStatuses = derived(workspaceJobs, ($jobs) => {
   const statuses: Record<string, WorkspaceStatus> = {}
@@ -60,9 +61,11 @@ function apply(
   jobs: Record<string, WorkspaceJob>,
   nextRevision: number,
   notify: boolean,
+  loadError?: string,
 ) {
   if (nextRevision <= revision) return
   revision = nextRevision
+  workspacesLoadError.set(loadError)
   const shouldNotify = notify && seeded
   seeded = true
   const pending = Object.entries(jobs).filter(
@@ -102,9 +105,12 @@ export async function initWorkspaces() {
   revision = -1
   workspacesLoading.set(true)
   try {
-    const stop = await onWorkspacesChanged((updated, jobs, nextRevision) => {
-      if (epoch === lifecycle) apply(updated, jobs, nextRevision, true)
-    })
+    const stop = await onWorkspacesChanged(
+      (updated, jobs, nextRevision, loadError) => {
+        if (epoch === lifecycle)
+          apply(updated, jobs, nextRevision, true, loadError)
+      },
+    )
     if (epoch !== lifecycle) {
       stop()
       return
@@ -112,7 +118,13 @@ export async function initWorkspaces() {
     unlisten = stop
     const snapshot = await workspaceSnapshot()
     if (epoch === lifecycle)
-      apply(snapshot.workspaces, snapshot.jobs, snapshot.revision, false)
+      apply(
+        snapshot.workspaces,
+        snapshot.jobs,
+        snapshot.revision,
+        false,
+        snapshot.loadError,
+      )
   } catch {
     // Main process may be unavailable during shutdown/browser preview.
   } finally {
@@ -133,7 +145,13 @@ export async function reloadWorkspaces() {
   try {
     const snapshot = await workspaceSnapshot()
     if (epoch === lifecycle)
-      apply(snapshot.workspaces, snapshot.jobs, snapshot.revision, false)
+      apply(
+        snapshot.workspaces,
+        snapshot.jobs,
+        snapshot.revision,
+        false,
+        snapshot.loadError,
+      )
   } catch {
     return
   }

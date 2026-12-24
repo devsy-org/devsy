@@ -72,6 +72,7 @@ export interface WorkspaceSnapshot {
   revision: number
   workspaces: Workspace[]
   jobs: Record<string, import("$shared/workspace-operation.js").WorkspaceJob>
+  loadError?: string
 }
 export function workspaceSnapshot(): Promise<WorkspaceSnapshot> {
   return invoke<WorkspaceSnapshot>("workspace_snapshot")

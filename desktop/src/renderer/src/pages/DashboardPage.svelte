@@ -1,10 +1,19 @@
 <script lang="ts">
 import { Box, Plug, Server } from "@lucide/svelte"
+import LoadError from "$lib/components/LoadError.svelte"
 import { goto } from "$lib/router.js"
 import { Button } from "$lib/components/ui/button/index.js"
 import { badgeVariants } from "$lib/components/ui/badge/index.js"
-import { workspaces, workspacesLoading } from "$lib/stores/workspaces.js"
-import { providers, providersLoading } from "$lib/stores/providers.js"
+import {
+  workspaces,
+  workspacesLoadError,
+  workspacesLoading,
+} from "$lib/stores/workspaces.js"
+import {
+  providers,
+  providersLoadError,
+  providersLoading,
+} from "$lib/stores/providers.js"
 import { machines, machinesLoading } from "$lib/stores/machines.js"
 import { Skeleton } from "$lib/components/ui/skeleton/index.js"
 import { activeContext } from "$lib/stores/contexts.js"
@@ -25,7 +34,8 @@ let runningMachines = $derived(
 )
 
 let needsProvider = $derived(
-  !$providers.some((p) => p.state?.initialized === true),
+  !($providersLoadError && $providers.length === 0) &&
+    !$providers.some((p) => p.state?.initialized === true),
 )
 
 const stats = $derived([
@@ -77,6 +87,13 @@ async function quickStop(wsId: string) {
       </p>
     {/if}
   </div>
+
+  {#if $workspacesLoadError}
+    <LoadError title="Could not load workspaces" message={$workspacesLoadError} />
+  {/if}
+  {#if $providersLoadError}
+    <LoadError title="Could not load providers" message={$providersLoadError} />
+  {/if}
 
   {#if loading}
     <div class="grid gap-4 sm:grid-cols-3">

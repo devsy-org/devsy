@@ -1,4 +1,5 @@
 <script lang="ts">
+import LoadError from "$lib/components/LoadError.svelte"
 import {
   AlertCircle,
   ArrowDownAZ,
@@ -17,7 +18,11 @@ import { providerSourceReference } from "$lib/utils/provider-source.js"
 import CardSkeleton from "$lib/components/ui/skeleton/CardSkeleton.svelte"
 import ProviderCard from "$lib/components/provider/ProviderCard.svelte"
 import ProviderSheet from "$lib/components/provider/ProviderSheet.svelte"
-import { providers, providersLoading } from "$lib/stores/providers.js"
+import {
+  providers,
+  providersLoadError,
+  providersLoading,
+} from "$lib/stores/providers.js"
 import {
   loadCachedUpdates,
   providerVersions,
@@ -142,12 +147,18 @@ let filtered = $derived.by(() => {
 
   <p class="text-sm text-muted-foreground" aria-live="polite">{filtered.length} of {$providers.length} installed providers</p>
 
+  {#if $providersLoadError && $providers.length > 0}
+    <LoadError title="Could not refresh providers. This list may be out of date." message={$providersLoadError} />
+  {/if}
+
   {#if $providersLoading}
     <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
       {#each Array(3) as _}
         <CardSkeleton />
       {/each}
     </div>
+  {:else if $providersLoadError && $providers.length === 0}
+    <LoadError title="Could not load providers" message={$providersLoadError} />
   {:else if filtered.length === 0}
     <div class="flex flex-col items-center justify-center gap-4 py-16 text-center">
       {#if search}
