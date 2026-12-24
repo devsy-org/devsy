@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
+	hostssh "github.com/devsy-org/devsy/internal/ssh"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/shell"
 	devssh "github.com/devsy-org/devsy/pkg/ssh"
-	hostssh "github.com/devsy-org/ssh"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 )

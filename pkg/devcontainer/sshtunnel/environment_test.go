@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	sshserver "github.com/devsy-org/ssh"
+	sshserver "github.com/devsy-org/devsy/internal/ssh"
 	"github.com/stretchr/testify/suite"
 	"golang.org/x/crypto/ssh"
 )

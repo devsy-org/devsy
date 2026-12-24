@@ -5,7 +5,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/devsy-org/ssh"
+	"github.com/devsy-org/devsy/internal/ssh"
 )
 
 // ErrClosed is returned when a PTY is used after it has been closed.

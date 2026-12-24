@@ -379,8 +379,6 @@ github.com/devsy-org/devsy-signals v0.1.0-rc.2 h1:0TU/a85qKlRHNc0Bi33n1lHleSa132
 github.com/devsy-org/devsy-signals v0.1.0-rc.2/go.mod h1:0ABcpLu5ulYlD0ufqfCzTeFIrV5Cm0bEovUUqtnCcQs=
 github.com/devsy-org/devsy/logging v0.0.0-20261224063040-3a33b7c78ab6 h1:59s5+IFHwQwiyEAbleAkBalu3GljdPGrZCFURr54+0w=
 github.com/devsy-org/devsy/logging v0.0.0-20261224063040-3a33b7c78ab6/go.mod h1:kpwoMhSdrhnJfTJ014ht04BLw0DS7FyF33RqIIe8CKs=
-github.com/devsy-org/ssh v1.2.10 h1:fCxyqx8ti6qzKhVts55q0zDpx72q1YHNM7VK6TGkAps=
-github.com/devsy-org/ssh v1.2.10/go.mod h1:IiIPdjt/ilk08Z+I6ofwUaH52I/1PmVnp+0pOVQXlwI=
 github.com/dghubble/go-twitter v0.0.0-20211115160449-93a8679adecb h1:7ENzkH+O3juL+yj2undESLTaAeRllHwCs/b8z6aWSfc=
 github.com/dghubble/go-twitter v0.0.0-20211115160449-93a8679adecb/go.mod h1:qhZBgV9e4WyB1JNjHpcXVkUe3knWUwYuAPB1hITdm50=
 github.com/dghubble/oauth1 v0.7.3 h1:EkEM/zMDMp3zOsX2DC/ZQ2vnEX3ELK0/l9kb+vs4ptE=

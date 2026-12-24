@@ -558,6 +558,10 @@ jobs:
           echo "::notice title=Unit Tests ($RUNNER, shard $SHARD)::$RACE_REASON"
           go run ./hack/ci unit --race="$RACE" --shard="$SHARD"
 
+      - name: run OpenSSH client interoperability tests
+        if: ${{ !cancelled() && steps.gocache.outcome == 'success' && matrix.os == 'linux' && matrix.shard == 1 }}
+        run: go test -tags=openssh_integration -count=1 ./internal/ssh
+
       # macOS runners are scarce, so the native credential host tests share
       # this job instead of queueing for a second macOS runner.
       - name: record native host and available CLI versions

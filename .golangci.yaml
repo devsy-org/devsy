@@ -11,6 +11,7 @@ formatters:
   exclusions:
     paths:
       - ".*\\.pb\\.go$"
+      - "^internal/ssh/"
 linters:
   enable:
     - bodyclose
@@ -60,6 +61,8 @@ linters:
     - usetesting
     - whitespace
   exclusions:
+    paths:
+      - "^internal/ssh/"
     rules:
       - path: ".*\\.pb\\.go$"
         linters:
