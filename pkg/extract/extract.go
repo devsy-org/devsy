@@ -219,7 +219,7 @@ func createEntry(
 ) error {
 	switch header.Typeflag {
 	case tar.TypeDir:
-		return os.MkdirAll(target.outFileName, dirMode(options))
+		return extractDir(header, target.outFileName, options)
 	case tar.TypeSymlink:
 		return os.Symlink(header.Linkname, target.outFileName)
 	case tar.TypeLink:
@@ -227,6 +227,17 @@ func createEntry(
 	default:
 		return extractRegularFile(tarReader, header, target.outFileName, options)
 	}
+}
+
+func extractDir(header *tar.Header, outFileName string, options *Options) error {
+	if err := os.MkdirAll(outFileName, dirMode(options)); err != nil {
+		return err
+	}
+	if !options.PreserveOwnership {
+		return nil
+	}
+	mode := header.FileInfo().Mode() & (os.ModePerm | os.ModeSetgid | os.ModeSticky)
+	return os.Chmod(outFileName, mode|0o700)
 }
 
 // dirMode returns the directory permission mode to extract with.

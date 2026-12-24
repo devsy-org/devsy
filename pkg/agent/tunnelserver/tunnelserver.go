@@ -575,6 +575,7 @@ func (t *tunnelServer) StreamSnapshotVolumes(
 			return err
 		}
 		defer closeTransferPolicy(closePolicy)
+		opts.DirectoryHeaders = true
 		policies[i] = opts
 	}
 	buf := bufio.NewWriterSize(NewStreamWriter(stream), 10*1024)
