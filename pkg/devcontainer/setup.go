@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -92,7 +93,11 @@ func (r *runner) setupContainer(
 		return nil, err
 	}
 
-	setupCommand := r.buildSetupCommand(info.compressed, info.workspaceConfigCompressed)
+	setupCommand := r.buildSetupCommand(
+		info.compressed,
+		info.workspaceConfigCompressed,
+		r.mountedWorkspaceFiles(params),
+	)
 
 	var result *config.Result
 	err = status.Run(
@@ -417,7 +422,10 @@ func (r *runner) compressWorkspaceConfig(
 	return compressed, nil
 }
 
-func (r *runner) buildSetupCommand(compressed, workspaceConfigCompressed string) string {
+func (r *runner) buildSetupCommand(
+	compressed, workspaceConfigCompressed string,
+	files workspaceFiles,
+) string {
 	log.Debugf("setting up container")
 	args := []string{
 		shellescape.Quote(r.agentContainerPath()),
@@ -436,34 +444,73 @@ func (r *runner) buildSetupCommand(compressed, workspaceConfigCompressed string)
 	if r.workspaceConfig.CLIOptions.LifecycleTerminal != nil {
 		args = append(args, "--lifecycle-terminal-protocol=1")
 	}
-	r.addSetupFlags(&args)
+	r.addSetupFlags(&args, files)
 	return strings.Join(args, " ")
 }
 
-func (r *runner) addSetupFlags(args *[]string) {
-	r.addChownFlag(args)
+func (r *runner) addSetupFlags(args *[]string, files workspaceFiles) {
+	r.addChownFlag(args, files)
 	r.addDriverFlags(args)
 	r.addDotfilesFlags(args)
 	r.addPrebuildFlag(args)
 	r.addDebugFlag(args)
 }
 
-func (r *runner) addChownFlag(args *[]string) {
+func (r *runner) addChownFlag(args *[]string, files workspaceFiles) {
 	if shouldChownWorkspace(
 		runtime.GOOS,
 		r.isPodmanRuntime(),
 		r.driverRequiresWorkspaceChown(),
+		files,
 	) {
 		*args = append(*args, names.Flag(names.ChownWorkspace))
 	}
 }
 
-// shouldChownWorkspace reports whether the agent should chown the workspace
-// folder to the remote user during setup. Podman and drivers reporting
-// driverNeedsChown expose bind mounts as root-owned in the guest, so a non-root
-// remote user can't enter the workspace folder otherwise.
-func shouldChownWorkspace(goos string, isPodman, driverNeedsChown bool) bool {
-	return goos == goosLinux || isPodman || driverNeedsChown
+type workspaceFiles bool
+
+const (
+	devsyFiles workspaceFiles = false
+	userFiles  workspaceFiles = true
+)
+
+func shouldChownWorkspace(
+	goos string,
+	isPodman, driverNeedsChown bool,
+	files workspaceFiles,
+) bool {
+	return isPodman || driverNeedsChown || (goos == goosLinux && files == devsyFiles)
+}
+
+func (r *runner) mountedWorkspaceFiles(params *setupContainerParams) workspaceFiles {
+	if !r.usesLocalFolder() ||
+		params.containerDetails == nil || params.substitutionContext == nil {
+		return devsyFiles
+	}
+
+	folder := params.substitutionContext.ContainerWorkspaceFolder
+	mounted := slices.ContainsFunc(
+		params.containerDetails.Mounts,
+		func(mount config.ContainerMount) bool {
+			return mount.Type == mountTypeBind &&
+				(pathContains(mount.Destination, folder) || pathContains(folder, mount.Destination))
+		},
+	)
+	if mounted {
+		return userFiles
+	}
+	return devsyFiles
+}
+
+func (r *runner) usesLocalFolder() bool {
+	workspace := r.workspaceConfig.Workspace
+	return workspace != nil && workspace.Source.LocalFolder != "" &&
+		workspace.Source.LocalFolder == r.workspaceConfig.ContentFolder
+}
+
+func pathContains(parent, child string) bool {
+	relative, err := filepath.Rel(parent, child)
+	return err == nil && relative != ".." && !strings.HasPrefix(relative, "../")
 }
 
 func (r *runner) driverRequiresWorkspaceChown() bool {
