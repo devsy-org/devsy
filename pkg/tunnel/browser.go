@@ -90,25 +90,22 @@ func runBrowserTunnelServices(
 	p BrowserTunnelParams,
 	containerClient *ssh.Client,
 ) error {
+	gitCredentials, dockerCredentials := CredentialForwarding(p.DevsyConfig, p.Client)
 	return runPreparedBrowserServices(ctx, p, func(prepared func(credentials.Readiness)) error {
 		return RunPreparedServices(
 			ctx,
 			RunServicesOptions{
-				DevsyConfig:     p.DevsyConfig,
-				ContainerClient: containerClient,
-				User:            p.User,
-				ForwardPorts:    p.ForwardPorts,
-				ExtraPorts:      p.ExtraPorts,
-				Workspace:       p.Client.WorkspaceConfig(),
-				ConfigureDockerCredentials: p.DevsyConfig.ContextOption(
-					config.ContextOptionSSHInjectDockerCredentials,
-				) == config.BoolTrue,
+				DevsyConfig:                p.DevsyConfig,
+				ContainerClient:            containerClient,
+				User:                       p.User,
+				ForwardPorts:               p.ForwardPorts,
+				ExtraPorts:                 p.ExtraPorts,
+				Workspace:                  p.Client.WorkspaceConfig(),
+				ConfigureDockerCredentials: dockerCredentials,
 				ConfigureGitHubCredentials: p.DevsyConfig.ContextOption(
 					config.ContextOptionGitHubCLIForwarding,
 				) == config.BoolTrue,
-				ConfigureGitCredentials: p.DevsyConfig.ContextOption(
-					config.ContextOptionSSHInjectGitCredentials,
-				) == config.BoolTrue,
+				ConfigureGitCredentials: gitCredentials,
 				ConfigureGitSSHSignatureHelper: p.DevsyConfig.ContextOption(
 					config.ContextOptionGitSSHSignatureForwarding,
 				) == config.BoolTrue,
