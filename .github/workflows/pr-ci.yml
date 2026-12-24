@@ -50,6 +50,7 @@ jobs:
       pool_docker: ${{ steps.components.outputs.pool_docker != 'false' }}
       shared_logging: ${{ steps.components.outputs.shared_logging != 'false' }}
       sdk: ${{ steps.components.outputs.sdk != 'false' }}
+      signals: ${{ steps.components.outputs.signals != 'false' }}
       mode: ${{ github.event_name == 'pull_request' && 'pr' || 'full' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -294,6 +295,59 @@ jobs:
           node-version: 26
       - name: Test shared Desktop masking
         run: node --test desktop/*.test.ts
+
+  signals:
+    name: Signals
+    needs: [changes]
+    if: needs.changes.outputs.signals == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: signals
+    env:
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: 1.26.x
+          cache-dependency-path: signals/tools/go.sum
+      - name: Test Go floor
+        run: go test ./... && go vet ./...
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: signals/tools/go.sum
+      - name: Test current Go
+        run: go test -race ./...
+      - name: Test tools module
+        run: cd tools && go test -race ./...
+      - name: Check published error codes are append-only
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          REQUIRE_BASE: ${{ github.event_name == 'pull_request' && '-require-base' || '' }}
+        run: cd tools && go run ./cmd/checkpublished ${REQUIRE_BASE:+"$REQUIRE_BASE"} -base "$BASE_SHA"
+      - name: Check generated files are current
+        run: |
+          cd tools && go run ./cmd/gencodes && go run ./cmd/genauditschema
+          go run ./cmd/gendepthschema
+          cd .. && { test -z "$(git status --porcelain .)" || { git status --porcelain .; git diff .; exit 1; }; }
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a
+        with:
+          version: v2.15.0
+          working-directory: signals
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a
+        with:
+          version: v2.15.0
+          working-directory: signals/tools
+      - name: Check Go formatting
+        run: golangci-lint fmt --diff && (cd tools && golangci-lint fmt --diff)
 
   lint:
     name: Lint
@@ -1416,6 +1470,7 @@ jobs:
       - lint
       - shared-logging
       - sdk
+      - signals
       - agent-skill
       - mask-scan
       - unit-tests

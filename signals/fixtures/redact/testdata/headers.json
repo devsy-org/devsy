@@ -1,0 +1,486 @@
+[
+  {
+    "name": "Authorization single line (redact)",
+    "rule": "headers",
+    "mode": "redact",
+    "input": "req: Authorization: Bearer {{canary:hdr0}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr0}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "Authorization single line (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "req: Authorization: Bearer {{canary:hdr0}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr0}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "Proxy-Authorization single line (redact)",
+    "rule": "headers",
+    "mode": "redact",
+    "input": "req: Proxy-Authorization: Bearer {{canary:hdr1}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr1}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "Proxy-Authorization single line (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "req: Proxy-Authorization: Bearer {{canary:hdr1}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr1}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "Cookie single line (redact)",
+    "rule": "headers",
+    "mode": "redact",
+    "input": "req: Cookie: Bearer {{canary:hdr2}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr2}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "Cookie single line (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "req: Cookie: Bearer {{canary:hdr2}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr2}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "Set-Cookie single line (redact)",
+    "rule": "headers",
+    "mode": "redact",
+    "input": "req: Set-Cookie: Bearer {{canary:hdr3}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr3}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "Set-Cookie single line (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "req: Set-Cookie: Bearer {{canary:hdr3}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr3}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "X-Api-Key single line (redact)",
+    "rule": "headers",
+    "mode": "redact",
+    "input": "req: X-Api-Key: Bearer {{canary:hdr4}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr4}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "X-Api-Key single line (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "req: X-Api-Key: Bearer {{canary:hdr4}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr4}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "authorization single line (redact)",
+    "rule": "headers",
+    "mode": "redact",
+    "input": "req: authorization: Bearer {{canary:hdr5}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr5}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "authorization single line (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "req: authorization: Bearer {{canary:hdr5}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr5}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "COOKIE single line (redact)",
+    "rule": "headers",
+    "mode": "redact",
+    "input": "req: COOKIE: Bearer {{canary:hdr6}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr6}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "COOKIE single line (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "req: COOKIE: Bearer {{canary:hdr6}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr6}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "x-api-key single line (redact)",
+    "rule": "headers",
+    "mode": "redact",
+    "input": "req: x-api-key: Bearer {{canary:hdr7}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr7}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "x-api-key single line (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "req: x-api-key: Bearer {{canary:hdr7}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr7}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "set-cookie single line (redact)",
+    "rule": "headers",
+    "mode": "redact",
+    "input": "req: set-cookie: Bearer {{canary:hdr8}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr8}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "set-cookie single line (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "req: set-cookie: Bearer {{canary:hdr8}}; a=b\nnext line public",
+    "must_not_contain": [
+      "{{canary:hdr8}}"
+    ],
+    "must_contain": [
+      "next line public"
+    ]
+  },
+  {
+    "name": "Authorization with equals sign",
+    "rule": "headers",
+    "mode": "redact",
+    "input": "Authorization=Bearer {{canary:hdr-eq}}\nnext",
+    "must_not_contain": [
+      "{{canary:hdr-eq}}"
+    ],
+    "must_contain": [
+      "next"
+    ]
+  },
+  {
+    "name": "folded Authorization with tab-indented Bearer continuation (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "GET /x HTTP/1.1\nAuthorization:\n\tBearer {{canary:fold-tab}}\nHost: example.test\n",
+    "must_not_contain": [
+      "{{canary:fold-tab}}"
+    ],
+    "must_contain": [
+      "Host: example.test"
+    ]
+  },
+  {
+    "name": "folded Authorization with tab-indented Bearer continuation (stream)",
+    "rule": "headers",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "GET /x HTTP/1.1\nAuthorization:\n\tBearer {{canary:fold-tab}}\nHost: example.test\n",
+    "must_not_contain": [
+      "{{canary:fold-tab}}"
+    ],
+    "must_contain": [
+      "Host: example.test"
+    ]
+  },
+  {
+    "name": "Authorization with several continuation lines over CRLF",
+    "rule": "headers",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "Authorization: Bearer first\r\n\t{{canary:fold-crlf}}\r\n  more-{{canary:fold-crlf}}\r\nHost: example.test\r\n",
+    "must_not_contain": [
+      "{{canary:fold-crlf}}"
+    ],
+    "must_contain": [
+      "Host: example.test"
+    ]
+  },
+  {
+    "name": "folded Cookie (stream)",
+    "rule": "headers",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "Cookie: first=1;\r\n second={{canary:fold-cookie}}\r\n\tthird={{canary:fold-cookie}}\r\nHost: example.test\r\n",
+    "must_not_contain": [
+      "{{canary:fold-cookie}}"
+    ],
+    "must_contain": [
+      "Host: example.test"
+    ]
+  },
+  {
+    "name": "folded Cookie (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "Cookie: first=1;\r\n second={{canary:fold-cookie}}\r\n\tthird={{canary:fold-cookie}}\r\nHost: example.test\r\n",
+    "must_not_contain": [
+      "{{canary:fold-cookie}}"
+    ],
+    "must_contain": [
+      "Host: example.test"
+    ]
+  },
+  {
+    "name": "folded Set-Cookie (stream)",
+    "rule": "headers",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "Set-Cookie: first=1;\r\n second={{canary:fold-set-cookie}}\r\n\tthird={{canary:fold-set-cookie}}\r\nHost: example.test\r\n",
+    "must_not_contain": [
+      "{{canary:fold-set-cookie}}"
+    ],
+    "must_contain": [
+      "Host: example.test"
+    ]
+  },
+  {
+    "name": "folded Set-Cookie (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "Set-Cookie: first=1;\r\n second={{canary:fold-set-cookie}}\r\n\tthird={{canary:fold-set-cookie}}\r\nHost: example.test\r\n",
+    "must_not_contain": [
+      "{{canary:fold-set-cookie}}"
+    ],
+    "must_contain": [
+      "Host: example.test"
+    ]
+  },
+  {
+    "name": "folded X-Api-Key (stream)",
+    "rule": "headers",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "X-Api-Key: first=1;\r\n second={{canary:fold-x-api-key}}\r\n\tthird={{canary:fold-x-api-key}}\r\nHost: example.test\r\n",
+    "must_not_contain": [
+      "{{canary:fold-x-api-key}}"
+    ],
+    "must_contain": [
+      "Host: example.test"
+    ]
+  },
+  {
+    "name": "folded X-Api-Key (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "X-Api-Key: first=1;\r\n second={{canary:fold-x-api-key}}\r\n\tthird={{canary:fold-x-api-key}}\r\nHost: example.test\r\n",
+    "must_not_contain": [
+      "{{canary:fold-x-api-key}}"
+    ],
+    "must_contain": [
+      "Host: example.test"
+    ]
+  },
+  {
+    "name": "folded Proxy-Authorization (stream)",
+    "rule": "headers",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "Proxy-Authorization: first=1;\r\n second={{canary:fold-proxy-authorization}}\r\n\tthird={{canary:fold-proxy-authorization}}\r\nHost: example.test\r\n",
+    "must_not_contain": [
+      "{{canary:fold-proxy-authorization}}"
+    ],
+    "must_contain": [
+      "Host: example.test"
+    ]
+  },
+  {
+    "name": "folded Proxy-Authorization (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "Proxy-Authorization: first=1;\r\n second={{canary:fold-proxy-authorization}}\r\n\tthird={{canary:fold-proxy-authorization}}\r\nHost: example.test\r\n",
+    "must_not_contain": [
+      "{{canary:fold-proxy-authorization}}"
+    ],
+    "must_contain": [
+      "Host: example.test"
+    ]
+  },
+  {
+    "name": "header quoted inside a log message",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "level=debug msg=\"Authorization: Bearer {{canary:hdr-quoted}}\"",
+    "must_not_contain": [
+      "{{canary:hdr-quoted}}"
+    ]
+  },
+  {
+    "name": "empty Authorization then scheme line",
+    "rule": "headers",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "Authorization: \r\nBasic {{canary:hdr-empty}}\r\nserver: public\r\n",
+    "must_not_contain": [
+      "{{canary:hdr-empty}}"
+    ],
+    "must_contain": [
+      "server: public"
+    ]
+  },
+  {
+    "name": "boundary key failed:password=X (redact)",
+    "rule": "headers",
+    "mode": "redact",
+    "input": "failed:password={{canary:bk1}} next",
+    "must_not_contain": [
+      "{{canary:bk1}}"
+    ],
+    "must_contain": [
+      "next"
+    ]
+  },
+  {
+    "name": "boundary key failed:password=X (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "failed:password={{canary:bk1}} next",
+    "must_not_contain": [
+      "{{canary:bk1}}"
+    ],
+    "must_contain": [
+      "next"
+    ]
+  },
+  {
+    "name": "boundary key cfg.token=X (redact)",
+    "rule": "headers",
+    "mode": "redact",
+    "input": "cfg.token={{canary:bk2}} next",
+    "must_not_contain": [
+      "{{canary:bk2}}"
+    ],
+    "must_contain": [
+      "next"
+    ]
+  },
+  {
+    "name": "boundary key cfg.token=X (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "cfg.token={{canary:bk2}} next",
+    "must_not_contain": [
+      "{{canary:bk2}}"
+    ],
+    "must_contain": [
+      "next"
+    ]
+  },
+  {
+    "name": "boundary key cookie=X (redact)",
+    "rule": "headers",
+    "mode": "redact",
+    "input": "cookie={{canary:bk3}}\nnext",
+    "must_not_contain": [
+      "{{canary:bk3}}"
+    ],
+    "must_contain": [
+      "next"
+    ]
+  },
+  {
+    "name": "boundary key cookie=X (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "cookie={{canary:bk3}}\nnext",
+    "must_not_contain": [
+      "{{canary:bk3}}"
+    ],
+    "must_contain": [
+      "next"
+    ]
+  },
+  {
+    "name": "boundary key x-api-key=X (redact)",
+    "rule": "headers",
+    "mode": "redact",
+    "input": "x-api-key={{canary:bk4}}\nnext",
+    "must_not_contain": [
+      "{{canary:bk4}}"
+    ],
+    "must_contain": [
+      "next"
+    ]
+  },
+  {
+    "name": "boundary key x-api-key=X (diagnostic)",
+    "rule": "headers",
+    "mode": "diagnostic",
+    "input": "x-api-key={{canary:bk4}}\nnext",
+    "must_not_contain": [
+      "{{canary:bk4}}"
+    ],
+    "must_contain": [
+      "next"
+    ]
+  }
+]

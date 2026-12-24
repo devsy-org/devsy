@@ -1,0 +1,1294 @@
+[
+  {
+    "name": "closed block between log lines (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "before\n-----BEGIN RSA PRIVATE KEY-----\n{{canary:pem-a}}\n{{canary:pem-b}}\n-----END RSA PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}",
+      "-----BEGIN RSA PRIVATE KEY-----",
+      "-----END RSA PRIVATE KEY-----",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "before\n",
+      "after\n"
+    ]
+  },
+  {
+    "name": "closed block between log lines (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "before\n-----BEGIN RSA PRIVATE KEY-----\n{{canary:pem-a}}\n{{canary:pem-b}}\n-----END RSA PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}",
+      "-----BEGIN RSA PRIVATE KEY-----",
+      "-----END RSA PRIVATE KEY-----",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "before\n",
+      "after\n"
+    ]
+  },
+  {
+    "name": "unterminated block with newline (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN PRIVATE KEY-----\n{{canary:pem-open-a}}\n{{canary:pem-open-b}}\n",
+    "must_not_contain": [
+      "{{canary:pem-open-a}}",
+      "{{canary:pem-open-b}}",
+      "-----BEGIN PRIVATE KEY-----"
+    ],
+    "must_contain": [
+      "*** [unterminated private key block]"
+    ]
+  },
+  {
+    "name": "unterminated block with newline (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN PRIVATE KEY-----\n{{canary:pem-open-a}}\n{{canary:pem-open-b}}\n",
+    "must_not_contain": [
+      "{{canary:pem-open-a}}",
+      "{{canary:pem-open-b}}",
+      "-----BEGIN PRIVATE KEY-----"
+    ],
+    "must_contain": [
+      "*** [unterminated private key block]"
+    ]
+  },
+  {
+    "name": "unterminated block without final newline (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "head\n-----BEGIN PRIVATE KEY-----\n{{canary:pem-open-a}}\n{{canary:pem-open-b}}",
+    "must_not_contain": [
+      "{{canary:pem-open-a}}",
+      "{{canary:pem-open-b}}"
+    ],
+    "must_contain": [
+      "head\n",
+      "*** [unterminated private key block]"
+    ]
+  },
+  {
+    "name": "unterminated block without final newline (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "head\n-----BEGIN PRIVATE KEY-----\n{{canary:pem-open-a}}\n{{canary:pem-open-b}}",
+    "must_not_contain": [
+      "{{canary:pem-open-a}}",
+      "{{canary:pem-open-b}}"
+    ],
+    "must_contain": [
+      "head\n",
+      "*** [unterminated private key block]"
+    ]
+  },
+  {
+    "name": "closed block with CRLF (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "before\r\n-----BEGIN RSA PRIVATE KEY-----\r\n{{canary:pem-a}}\r\n{{canary:pem-b}}\r\n-----END RSA PRIVATE KEY-----\r\nafter\r\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "before\r\n",
+      "after\r\n"
+    ]
+  },
+  {
+    "name": "closed block with CRLF (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "before\r\n-----BEGIN RSA PRIVATE KEY-----\r\n{{canary:pem-a}}\r\n{{canary:pem-b}}\r\n-----END RSA PRIVATE KEY-----\r\nafter\r\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "before\r\n",
+      "after\r\n"
+    ]
+  },
+  {
+    "name": "unterminated block with CRLF (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN PRIVATE KEY-----\r\n{{canary:pem-open-a}}\r\n{{canary:pem-open-b}}\r\n",
+    "must_not_contain": [
+      "{{canary:pem-open-a}}",
+      "{{canary:pem-open-b}}"
+    ],
+    "must_contain": [
+      "*** [unterminated private key block]"
+    ]
+  },
+  {
+    "name": "unterminated block with CRLF (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN PRIVATE KEY-----\r\n{{canary:pem-open-a}}\r\n{{canary:pem-open-b}}\r\n",
+    "must_not_contain": [
+      "{{canary:pem-open-a}}",
+      "{{canary:pem-open-b}}"
+    ],
+    "must_contain": [
+      "*** [unterminated private key block]"
+    ]
+  },
+  {
+    "name": "unlabeled label (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "pre\n-----BEGIN PRIVATE KEY-----\n{{canary:pem-unlabeled}}\n-----END PRIVATE KEY-----\npost\n",
+    "must_not_contain": [
+      "{{canary:pem-unlabeled}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "pre\n",
+      "post\n"
+    ]
+  },
+  {
+    "name": "unlabeled label (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "pre\n-----BEGIN PRIVATE KEY-----\n{{canary:pem-unlabeled}}\n-----END PRIVATE KEY-----\npost\n",
+    "must_not_contain": [
+      "{{canary:pem-unlabeled}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "pre\n",
+      "post\n"
+    ]
+  },
+  {
+    "name": "encrypted label (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "pre\n-----BEGIN ENCRYPTED PRIVATE KEY-----\n{{canary:pem-encrypted}}\n-----END ENCRYPTED PRIVATE KEY-----\npost\n",
+    "must_not_contain": [
+      "{{canary:pem-encrypted}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "pre\n",
+      "post\n"
+    ]
+  },
+  {
+    "name": "encrypted label (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "pre\n-----BEGIN ENCRYPTED PRIVATE KEY-----\n{{canary:pem-encrypted}}\n-----END ENCRYPTED PRIVATE KEY-----\npost\n",
+    "must_not_contain": [
+      "{{canary:pem-encrypted}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "pre\n",
+      "post\n"
+    ]
+  },
+  {
+    "name": "ec label (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "pre\n-----BEGIN EC PRIVATE KEY-----\n{{canary:pem-ec}}\n-----END EC PRIVATE KEY-----\npost\n",
+    "must_not_contain": [
+      "{{canary:pem-ec}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "pre\n",
+      "post\n"
+    ]
+  },
+  {
+    "name": "ec label (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "pre\n-----BEGIN EC PRIVATE KEY-----\n{{canary:pem-ec}}\n-----END EC PRIVATE KEY-----\npost\n",
+    "must_not_contain": [
+      "{{canary:pem-ec}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "pre\n",
+      "post\n"
+    ]
+  },
+  {
+    "name": "openssh label (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "pre\n-----BEGIN OPENSSH PRIVATE KEY-----\n{{canary:pem-openssh}}\n-----END OPENSSH PRIVATE KEY-----\npost\n",
+    "must_not_contain": [
+      "{{canary:pem-openssh}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "pre\n",
+      "post\n"
+    ]
+  },
+  {
+    "name": "openssh label (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "pre\n-----BEGIN OPENSSH PRIVATE KEY-----\n{{canary:pem-openssh}}\n-----END OPENSSH PRIVATE KEY-----\npost\n",
+    "must_not_contain": [
+      "{{canary:pem-openssh}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "pre\n",
+      "post\n"
+    ]
+  },
+  {
+    "name": "dsa label (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "pre\n-----BEGIN DSA PRIVATE KEY-----\n{{canary:pem-dsa}}\n-----END DSA PRIVATE KEY-----\npost\n",
+    "must_not_contain": [
+      "{{canary:pem-dsa}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "pre\n",
+      "post\n"
+    ]
+  },
+  {
+    "name": "dsa label (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "pre\n-----BEGIN DSA PRIVATE KEY-----\n{{canary:pem-dsa}}\n-----END DSA PRIVATE KEY-----\npost\n",
+    "must_not_contain": [
+      "{{canary:pem-dsa}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "pre\n",
+      "post\n"
+    ]
+  },
+  {
+    "name": "log prefix and indentation (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "  2025-01-01T00:00:00Z app | -----BEGIN EC PRIVATE KEY-----\n    {{canary:pem-a}}\n\t{{canary:pem-b}}\n  -----END EC PRIVATE KEY-----\nnext\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}"
+    ],
+    "must_contain": [
+      "next\n"
+    ]
+  },
+  {
+    "name": "log prefix and indentation (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "  2025-01-01T00:00:00Z app | -----BEGIN EC PRIVATE KEY-----\n    {{canary:pem-a}}\n\t{{canary:pem-b}}\n  -----END EC PRIVATE KEY-----\nnext\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}"
+    ],
+    "must_contain": [
+      "next\n"
+    ]
+  },
+  {
+    "name": "text after the end label is kept (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN RSA PRIVATE KEY-----\n{{canary:pem-a}}\n-----END RSA PRIVATE KEY----- trailing note\nnext\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      " trailing note\n",
+      "next\n"
+    ]
+  },
+  {
+    "name": "text after the end label is kept (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN RSA PRIVATE KEY-----\n{{canary:pem-a}}\n-----END RSA PRIVATE KEY----- trailing note\nnext\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      " trailing note\n",
+      "next\n"
+    ]
+  },
+  {
+    "name": "two blocks with a line between (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN RSA PRIVATE KEY-----\n{{canary:pem-a}}\n-----END RSA PRIVATE KEY-----\nbetween\n-----BEGIN EC PRIVATE KEY-----\n{{canary:pem-b}}\n-----END EC PRIVATE KEY-----\ndone\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "between\n",
+      "done\n"
+    ]
+  },
+  {
+    "name": "two blocks with a line between (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN RSA PRIVATE KEY-----\n{{canary:pem-a}}\n-----END RSA PRIVATE KEY-----\nbetween\n-----BEGIN EC PRIVATE KEY-----\n{{canary:pem-b}}\n-----END EC PRIVATE KEY-----\ndone\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "between\n",
+      "done\n"
+    ]
+  },
+  {
+    "name": "blank line inside the block (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN PRIVATE KEY-----\n{{canary:pem-a}}\n\n{{canary:pem-b}}\n-----END PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "blank line inside the block (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN PRIVATE KEY-----\n{{canary:pem-a}}\n\n{{canary:pem-b}}\n-----END PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "body lines that look like records (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN PRIVATE KEY-----\n{{canary:pem-a}}\n{\"k\": \"{{canary:pem-b}}\"}\n-----END PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "body lines that look like records (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN PRIVATE KEY-----\n{{canary:pem-a}}\n{\"k\": \"{{canary:pem-b}}\"}\n-----END PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "public key block is kept (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN PUBLIC KEY-----\n{{canary:pem-public}}\n-----END PUBLIC KEY-----\n",
+    "must_contain": [
+      "{{canary:pem-public}}"
+    ]
+  },
+  {
+    "name": "public key block is kept (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN PUBLIC KEY-----\n{{canary:pem-public}}\n-----END PUBLIC KEY-----\n",
+    "must_contain": [
+      "{{canary:pem-public}}"
+    ]
+  },
+  {
+    "name": "certificate block is kept (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN CERTIFICATE-----\n{{canary:pem-cert}}\n-----END CERTIFICATE-----\n",
+    "must_contain": [
+      "{{canary:pem-cert}}"
+    ]
+  },
+  {
+    "name": "certificate block is kept (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN CERTIFICATE-----\n{{canary:pem-cert}}\n-----END CERTIFICATE-----\n",
+    "must_contain": [
+      "{{canary:pem-cert}}"
+    ]
+  },
+  {
+    "name": "end label without a begin is kept (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----END RSA PRIVATE KEY-----\nplain\n",
+    "must_contain": [
+      "plain\n"
+    ],
+    "expect_input": true
+  },
+  {
+    "name": "end label without a begin is kept (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----END RSA PRIVATE KEY-----\nplain\n",
+    "must_contain": [
+      "plain\n"
+    ],
+    "expect_input": true
+  },
+  {
+    "name": "empty body block is unterminated (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "head\n-----BEGIN PRIVATE KEY-----\n",
+    "must_contain": [
+      "head\n",
+      "*** [unterminated private key block]\n"
+    ],
+    "must_not_contain": [
+      "-----BEGIN PRIVATE KEY-----"
+    ]
+  },
+  {
+    "name": "empty body block that ends is not marked (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----\nafter\n",
+    "must_contain": [
+      "after\n"
+    ],
+    "must_not_contain": [
+      "unterminated private key block"
+    ]
+  },
+  {
+    "name": "unterminated block with no final line break (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN PRIVATE KEY-----\n{{canary:pem-open-a}}",
+    "must_contain": [
+      "\n*** [unterminated private key block]"
+    ],
+    "must_not_contain": [
+      "{{canary:pem-open-a}}"
+    ]
+  },
+  {
+    "name": "body cap emits one marker and resumes (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "generate": {
+      "prefix": "-----BEGIN PRIVATE KEY-----\n",
+      "pad": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-\n",
+      "bytes": 1100,
+      "suffix": "plain after the cap\n"
+    },
+    "must_contain": [
+      "*** [private key block passed 64 KiB: later lines are not masked as a block]\n",
+      "plain after the cap\n"
+    ],
+    "expect_prefix": "{{masklines:1025}}*** [private key block passed 64 KiB: later lines are not masked as a block]\n",
+    "must_appear_once": ["*** [private key block passed 64 KiB: later lines are not masked as a block]\n"]
+  },
+  {
+    "name": "empty body block is unterminated (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "head\n-----BEGIN PRIVATE KEY-----\n",
+    "must_contain": [
+      "head\n",
+      "*** [unterminated private key block]\n"
+    ],
+    "must_not_contain": [
+      "-----BEGIN PRIVATE KEY-----"
+    ]
+  },
+  {
+    "name": "empty body block that ends is not marked (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----\nafter\n",
+    "must_contain": [
+      "after\n"
+    ],
+    "must_not_contain": [
+      "unterminated private key block"
+    ]
+  },
+  {
+    "name": "unterminated block with no final line break (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN PRIVATE KEY-----\n{{canary:pem-open-a}}",
+    "must_contain": [
+      "\n*** [unterminated private key block]"
+    ],
+    "must_not_contain": [
+      "{{canary:pem-open-a}}"
+    ]
+  },
+  {
+    "name": "body cap emits one marker and resumes (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "generate": {
+      "prefix": "-----BEGIN PRIVATE KEY-----\n",
+      "pad": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-\n",
+      "bytes": 1100,
+      "suffix": "plain after the cap\n"
+    },
+    "must_contain": [
+      "*** [private key block passed 64 KiB: later lines are not masked as a block]\n",
+      "plain after the cap\n"
+    ],
+    "expect_prefix": "{{masklines:1025}}*** [private key block passed 64 KiB: later lines are not masked as a block]\n",
+    "must_appear_once": ["*** [private key block passed 64 KiB: later lines are not masked as a block]\n"]
+  },
+  {
+    "name": "pgp closed block (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "before\n-----BEGIN PGP PRIVATE KEY BLOCK-----\nVersion: {{canary:pgp-version}}\nComment: placeholder\n\n{{canary:pgp-body-a}}\n{{canary:pgp-body-b}}\n={{canary:pgp-crc}}\n-----END PGP PRIVATE KEY BLOCK-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pgp-version}}",
+      "{{canary:pgp-body-a}}",
+      "{{canary:pgp-body-b}}",
+      "{{canary:pgp-crc}}",
+      "-----BEGIN PGP PRIVATE KEY BLOCK-----",
+      "-----END PGP PRIVATE KEY BLOCK-----",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "before\n",
+      "after\n"
+    ]
+  },
+  {
+    "name": "pgp closed block with CRLF (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "before\r\n-----BEGIN PGP PRIVATE KEY BLOCK-----\r\nVersion: {{canary:pgp-version}}\r\nComment: placeholder\r\n\r\n{{canary:pgp-body-a}}\r\n{{canary:pgp-body-b}}\r\n={{canary:pgp-crc}}\r\n-----END PGP PRIVATE KEY BLOCK-----\r\nafter\r\n",
+    "must_not_contain": [
+      "{{canary:pgp-version}}",
+      "{{canary:pgp-body-a}}",
+      "{{canary:pgp-body-b}}",
+      "{{canary:pgp-crc}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "before\r\n",
+      "after\r\n"
+    ]
+  },
+  {
+    "name": "pgp unterminated block marks at flush (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN PGP PRIVATE KEY BLOCK-----\nVersion: {{canary:pgp-version}}\nComment: placeholder\n\n{{canary:pgp-body-a}}\n{{canary:pgp-body-b}}\n={{canary:pgp-crc}}\n",
+    "must_not_contain": [
+      "{{canary:pgp-version}}",
+      "{{canary:pgp-body-a}}",
+      "{{canary:pgp-body-b}}",
+      "{{canary:pgp-crc}}"
+    ],
+    "must_contain": [
+      "*** [unterminated private key block]\n"
+    ]
+  },
+  {
+    "name": "pgp unterminated block with CRLF (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN PGP PRIVATE KEY BLOCK-----\r\nVersion: {{canary:pgp-version}}\r\nComment: placeholder\r\n\r\n{{canary:pgp-body-a}}\r\n{{canary:pgp-body-b}}\r\n={{canary:pgp-crc}}\r\n",
+    "must_not_contain": [
+      "{{canary:pgp-version}}",
+      "{{canary:pgp-body-a}}",
+      "{{canary:pgp-body-b}}",
+      "{{canary:pgp-crc}}"
+    ],
+    "must_contain": [
+      "*** [unterminated private key block]"
+    ]
+  },
+  {
+    "name": "pgp unterminated block without final line break (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN PGP PRIVATE KEY BLOCK-----\n{{canary:pgp-body-a}}",
+    "must_not_contain": [
+      "{{canary:pgp-body-a}}"
+    ],
+    "must_contain": [
+      "\n*** [unterminated private key block]"
+    ]
+  },
+  {
+    "name": "pgp body cap emits one marker and resumes (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "generate": {
+      "prefix": "-----BEGIN PGP PRIVATE KEY BLOCK-----\nVersion: placeholder\n\n",
+      "pad": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-\n",
+      "bytes": 1100,
+      "suffix": "plain after the cap\n"
+    },
+    "must_contain": [
+      "*** [private key block passed 64 KiB: later lines are not masked as a block]\n",
+      "plain after the cap\n"
+    ],
+    "expect_prefix": "{{masklines:1027}}*** [private key block passed 64 KiB: later lines are not masked as a block]\n",
+    "must_appear_once": ["*** [private key block passed 64 KiB: later lines are not masked as a block]\n"]
+  },
+  {
+    "name": "pgp public key block is kept (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n{{canary:pgp-public}}\n-----END PGP PUBLIC KEY BLOCK-----\n",
+    "must_contain": [
+      "{{canary:pgp-public}}"
+    ]
+  },
+  {
+    "name": "pgp signature and message are kept (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN PGP SIGNATURE-----\n{{canary:pgp-signature}}\n-----END PGP SIGNATURE-----\n-----BEGIN PGP MESSAGE-----\n{{canary:pgp-message}}\n-----END PGP MESSAGE-----\n",
+    "must_contain": [
+      "{{canary:pgp-signature}}",
+      "{{canary:pgp-message}}"
+    ]
+  },
+  {
+    "name": "pgp closed block (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "before\n-----BEGIN PGP PRIVATE KEY BLOCK-----\nVersion: {{canary:pgp-version}}\nComment: placeholder\n\n{{canary:pgp-body-a}}\n{{canary:pgp-body-b}}\n={{canary:pgp-crc}}\n-----END PGP PRIVATE KEY BLOCK-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pgp-version}}",
+      "{{canary:pgp-body-a}}",
+      "{{canary:pgp-body-b}}",
+      "{{canary:pgp-crc}}",
+      "-----BEGIN PGP PRIVATE KEY BLOCK-----",
+      "-----END PGP PRIVATE KEY BLOCK-----",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "before\n",
+      "after\n"
+    ]
+  },
+  {
+    "name": "pgp closed block with CRLF (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "before\r\n-----BEGIN PGP PRIVATE KEY BLOCK-----\r\nVersion: {{canary:pgp-version}}\r\nComment: placeholder\r\n\r\n{{canary:pgp-body-a}}\r\n{{canary:pgp-body-b}}\r\n={{canary:pgp-crc}}\r\n-----END PGP PRIVATE KEY BLOCK-----\r\nafter\r\n",
+    "must_not_contain": [
+      "{{canary:pgp-version}}",
+      "{{canary:pgp-body-a}}",
+      "{{canary:pgp-body-b}}",
+      "{{canary:pgp-crc}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "before\r\n",
+      "after\r\n"
+    ]
+  },
+  {
+    "name": "pgp unterminated block marks at flush (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN PGP PRIVATE KEY BLOCK-----\nVersion: {{canary:pgp-version}}\nComment: placeholder\n\n{{canary:pgp-body-a}}\n{{canary:pgp-body-b}}\n={{canary:pgp-crc}}\n",
+    "must_not_contain": [
+      "{{canary:pgp-version}}",
+      "{{canary:pgp-body-a}}",
+      "{{canary:pgp-body-b}}",
+      "{{canary:pgp-crc}}"
+    ],
+    "must_contain": [
+      "*** [unterminated private key block]\n"
+    ]
+  },
+  {
+    "name": "pgp unterminated block with CRLF (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN PGP PRIVATE KEY BLOCK-----\r\nVersion: {{canary:pgp-version}}\r\nComment: placeholder\r\n\r\n{{canary:pgp-body-a}}\r\n{{canary:pgp-body-b}}\r\n={{canary:pgp-crc}}\r\n",
+    "must_not_contain": [
+      "{{canary:pgp-version}}",
+      "{{canary:pgp-body-a}}",
+      "{{canary:pgp-body-b}}",
+      "{{canary:pgp-crc}}"
+    ],
+    "must_contain": [
+      "*** [unterminated private key block]"
+    ]
+  },
+  {
+    "name": "pgp unterminated block without final line break (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN PGP PRIVATE KEY BLOCK-----\n{{canary:pgp-body-a}}",
+    "must_not_contain": [
+      "{{canary:pgp-body-a}}"
+    ],
+    "must_contain": [
+      "\n*** [unterminated private key block]"
+    ]
+  },
+  {
+    "name": "pgp body cap emits one marker and resumes (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "generate": {
+      "prefix": "-----BEGIN PGP PRIVATE KEY BLOCK-----\nVersion: placeholder\n\n",
+      "pad": "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-\n",
+      "bytes": 1100,
+      "suffix": "plain after the cap\n"
+    },
+    "must_contain": [
+      "*** [private key block passed 64 KiB: later lines are not masked as a block]\n",
+      "plain after the cap\n"
+    ],
+    "expect_prefix": "{{masklines:1027}}*** [private key block passed 64 KiB: later lines are not masked as a block]\n",
+    "must_appear_once": ["*** [private key block passed 64 KiB: later lines are not masked as a block]\n"]
+  },
+  {
+    "name": "pgp public key block is kept (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n{{canary:pgp-public}}\n-----END PGP PUBLIC KEY BLOCK-----\n",
+    "must_contain": [
+      "{{canary:pgp-public}}"
+    ]
+  },
+  {
+    "name": "pgp signature and message are kept (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN PGP SIGNATURE-----\n{{canary:pgp-signature}}\n-----END PGP SIGNATURE-----\n-----BEGIN PGP MESSAGE-----\n{{canary:pgp-message}}\n-----END PGP MESSAGE-----\n",
+    "must_contain": [
+      "{{canary:pgp-signature}}",
+      "{{canary:pgp-message}}"
+    ]
+  },
+  {
+    "name": "rsa begin with ec end is body (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN RSA PRIVATE KEY-----\n{{canary:pem-a}}\n-----END EC PRIVATE KEY-----\n{{canary:pem-remain}}\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-remain}}",
+      "-----END EC PRIVATE KEY-----"
+    ],
+    "must_contain": [
+      "*** [unterminated private key block]\n"
+    ]
+  },
+  {
+    "name": "rsa begin with pgp end is body (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN RSA PRIVATE KEY-----\n{{canary:pem-a}}\n-----END PGP PRIVATE KEY BLOCK-----\n{{canary:pem-remain}}\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-remain}}",
+      "-----END PGP PRIVATE KEY BLOCK-----"
+    ],
+    "must_contain": [
+      "*** [unterminated private key block]\n"
+    ]
+  },
+  {
+    "name": "pgp begin with rsa end is body (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN PGP PRIVATE KEY BLOCK-----\n{{canary:pem-a}}\n-----END RSA PRIVATE KEY-----\n{{canary:pem-remain}}\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-remain}}",
+      "-----END RSA PRIVATE KEY-----"
+    ],
+    "must_contain": [
+      "*** [unterminated private key block]\n"
+    ]
+  },
+  {
+    "name": "pgp begin with ec end is body (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN PGP PRIVATE KEY BLOCK-----\n{{canary:pem-a}}\n-----END EC PRIVATE KEY-----\n{{canary:pem-remain}}\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-remain}}",
+      "-----END EC PRIVATE KEY-----"
+    ],
+    "must_contain": [
+      "*** [unterminated private key block]\n"
+    ]
+  },
+  {
+    "name": "matching end after a mismatched end closes the block (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN RSA PRIVATE KEY-----\n{{canary:pem-a}}\n-----END EC PRIVATE KEY-----\n{{canary:pem-b}}\n-----END RSA PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "nested begin is body (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN RSA PRIVATE KEY-----\n-----BEGIN EC PRIVATE KEY-----\n{{canary:pem-a}}\n-----END EC PRIVATE KEY-----\n{{canary:pem-b}}\n-----END RSA PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "rsa begin with ec end is body (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN RSA PRIVATE KEY-----\n{{canary:pem-a}}\n-----END EC PRIVATE KEY-----\n{{canary:pem-remain}}\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-remain}}",
+      "-----END EC PRIVATE KEY-----"
+    ],
+    "must_contain": [
+      "*** [unterminated private key block]\n"
+    ]
+  },
+  {
+    "name": "rsa begin with pgp end is body (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN RSA PRIVATE KEY-----\n{{canary:pem-a}}\n-----END PGP PRIVATE KEY BLOCK-----\n{{canary:pem-remain}}\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-remain}}",
+      "-----END PGP PRIVATE KEY BLOCK-----"
+    ],
+    "must_contain": [
+      "*** [unterminated private key block]\n"
+    ]
+  },
+  {
+    "name": "pgp begin with rsa end is body (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN PGP PRIVATE KEY BLOCK-----\n{{canary:pem-a}}\n-----END RSA PRIVATE KEY-----\n{{canary:pem-remain}}\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-remain}}",
+      "-----END RSA PRIVATE KEY-----"
+    ],
+    "must_contain": [
+      "*** [unterminated private key block]\n"
+    ]
+  },
+  {
+    "name": "pgp begin with ec end is body (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN PGP PRIVATE KEY BLOCK-----\n{{canary:pem-a}}\n-----END EC PRIVATE KEY-----\n{{canary:pem-remain}}\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-remain}}",
+      "-----END EC PRIVATE KEY-----"
+    ],
+    "must_contain": [
+      "*** [unterminated private key block]\n"
+    ]
+  },
+  {
+    "name": "matching end after a mismatched end closes the block (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN RSA PRIVATE KEY-----\n{{canary:pem-a}}\n-----END EC PRIVATE KEY-----\n{{canary:pem-b}}\n-----END RSA PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "nested begin is body (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN RSA PRIVATE KEY-----\n-----BEGIN EC PRIVATE KEY-----\n{{canary:pem-a}}\n-----END EC PRIVATE KEY-----\n{{canary:pem-b}}\n-----END RSA PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "hyphenated label RSA-PSS (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "before\n-----BEGIN RSA-PSS PRIVATE KEY-----\n{{canary:pem-h1}}\n{{canary:pem-h2}}\n-----END RSA-PSS PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-h1}}",
+      "{{canary:pem-h2}}",
+      "-----BEGIN RSA-PSS PRIVATE KEY-----",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "before\n",
+      "after\n"
+    ]
+  },
+  {
+    "name": "hyphenated label ML-DSA-44 (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "before\n-----BEGIN ML-DSA-44 PRIVATE KEY-----\n{{canary:pem-h1}}\n{{canary:pem-h2}}\n-----END ML-DSA-44 PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-h1}}",
+      "{{canary:pem-h2}}",
+      "-----BEGIN ML-DSA-44 PRIVATE KEY-----",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "before\n",
+      "after\n"
+    ]
+  },
+  {
+    "name": "hyphenated label needs its own END (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN RSA-PSS PRIVATE KEY-----\n{{canary:pem-a}}\n-----END RSA PRIVATE KEY-----\n{{canary:pem-b}}\n-----END RSA-PSS PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "label word starting with a hyphen is masked (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----BEGIN -RSA PRIVATE KEY-----\n{{canary:pem-neg}}\n-----END -RSA PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-neg}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "hyphenated label RSA-PSS (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "before\n-----BEGIN RSA-PSS PRIVATE KEY-----\n{{canary:pem-h1}}\n{{canary:pem-h2}}\n-----END RSA-PSS PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-h1}}",
+      "{{canary:pem-h2}}",
+      "-----BEGIN RSA-PSS PRIVATE KEY-----",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "before\n",
+      "after\n"
+    ]
+  },
+  {
+    "name": "hyphenated label ML-DSA-44 (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "before\n-----BEGIN ML-DSA-44 PRIVATE KEY-----\n{{canary:pem-h1}}\n{{canary:pem-h2}}\n-----END ML-DSA-44 PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-h1}}",
+      "{{canary:pem-h2}}",
+      "-----BEGIN ML-DSA-44 PRIVATE KEY-----",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "before\n",
+      "after\n"
+    ]
+  },
+  {
+    "name": "hyphenated label needs its own END (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN RSA-PSS PRIVATE KEY-----\n{{canary:pem-a}}\n-----END RSA PRIVATE KEY-----\n{{canary:pem-b}}\n-----END RSA-PSS PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-a}}",
+      "{{canary:pem-b}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "label word starting with a hyphen is masked (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----BEGIN -RSA PRIVATE KEY-----\n{{canary:pem-neg}}\n-----END -RSA PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-neg}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "four dashes (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "----BEGIN RSA PRIVATE KEY----\n{{canary:pem-v0}}\n----END RSA PRIVATE KEY----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-v0}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "lower case with tabs (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "-----begin\t rsa   private\tkey-----\n{{canary:pem-v1}}\n-----END RSA PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-v1}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "SSH2 spaces inside the dashes (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----\n{{canary:pem-v2}}\n---- END SSH2 ENCRYPTED PRIVATE KEY ----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-v2}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "unterminated four dash lower case block (stream)",
+    "rule": "pem-stream",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "before\n----begin foo private key----\n{{canary:pem-vu}}\n",
+    "must_not_contain": [
+      "{{canary:pem-vu}}"
+    ],
+    "must_contain": [
+      "before\n",
+      "[unterminated private key block]"
+    ]
+  },
+  {
+    "name": "four dashes (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "----BEGIN RSA PRIVATE KEY----\n{{canary:pem-v0}}\n----END RSA PRIVATE KEY----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-v0}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "lower case with tabs (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "-----begin\t rsa   private\tkey-----\n{{canary:pem-v1}}\n-----END RSA PRIVATE KEY-----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-v1}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "SSH2 spaces inside the dashes (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----\n{{canary:pem-v2}}\n---- END SSH2 ENCRYPTED PRIVATE KEY ----\nafter\n",
+    "must_not_contain": [
+      "{{canary:pem-v2}}",
+      "unterminated private key block"
+    ],
+    "must_contain": [
+      "after\n"
+    ]
+  },
+  {
+    "name": "unterminated four dash lower case block (stream_plain)",
+    "rule": "pem-stream",
+    "mode": "stream_plain",
+    "all_splits": true,
+    "input": "before\n----begin foo private key----\n{{canary:pem-vu}}\n",
+    "must_not_contain": [
+      "{{canary:pem-vu}}"
+    ],
+    "must_contain": [
+      "before\n",
+      "[unterminated private key block]"
+    ]
+  }
+]

@@ -1,0 +1,299 @@
+[
+  {
+    "name": "raw value",
+    "rule": "registered",
+    "mode": "redact",
+    "input": "value={{canary:reg}} end",
+    "registered": [
+      "{{canary:reg}}"
+    ],
+    "must_not_contain": [
+      "{{canary:reg}}"
+    ],
+    "expect": "value=*** end"
+  },
+  {
+    "name": "json escaped inside a JSON document",
+    "rule": "registered",
+    "mode": "redact",
+    "input": "{\"msg\":\"{{canary:esc}}-\\\"q\\\"-\\\\z<\u00e9>\\n-x\",\"note\":\"public\"}",
+    "registered": [
+      "{{canary:esc}}-\"q\"-\\z<\u00e9>\n-x"
+    ],
+    "must_not_contain": [
+      "{{canary:esc}}-\"q\"-\\z<\u00e9>\n-x",
+      "{{head8:{{canary:esc}}}}"
+    ],
+    "must_contain": [
+      "\"note\":\"public\""
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "json escaped inside plain text",
+    "rule": "registered",
+    "mode": "diagnostic",
+    "input": "failed with \"{{canary:esc}}-\\\"q\\\"-\\\\z<\u00e9>\\n-x\" at step 3",
+    "registered": [
+      "{{canary:esc}}-\"q\"-\\z<\u00e9>\n-x"
+    ],
+    "must_not_contain": [
+      "{{canary:esc}}-\"q\"-\\z<\u00e9>\n-x",
+      "{{head8:{{canary:esc}}}}"
+    ],
+    "must_contain": [
+      "at step 3"
+    ]
+  },
+  {
+    "name": "go quoted form",
+    "rule": "registered",
+    "mode": "redact",
+    "input": "err: \"{{canary:goq}}\\x1b\\u00e9-x\" bad",
+    "registered": [
+      "{{canary:goq}}\u001b\u00e9-x"
+    ],
+    "must_not_contain": [
+      "{{canary:goq}}"
+    ],
+    "must_contain": [
+      "bad"
+    ]
+  },
+  {
+    "name": "url encoded query form",
+    "rule": "registered",
+    "mode": "redact",
+    "input": "GET /cb?code={{urlq:{{canary:urlf}} p/w&x=y+z%}} ok",
+    "registered": [
+      "{{canary:urlf}} p/w&x=y+z%"
+    ],
+    "must_not_contain": [
+      "{{canary:urlf}}",
+      "{{head8:{{canary:urlf}}}}"
+    ],
+    "must_contain": [
+      "ok"
+    ]
+  },
+  {
+    "name": "url encoded path form",
+    "rule": "registered",
+    "mode": "redact",
+    "input": "GET /a/{{urlp:{{canary:urlf}} p/w&x=y+z%}}/b ok",
+    "registered": [
+      "{{canary:urlf}} p/w&x=y+z%"
+    ],
+    "must_not_contain": [
+      "{{canary:urlf}}"
+    ],
+    "must_contain": [
+      "ok"
+    ]
+  },
+  {
+    "name": "url encoded lowercase hex",
+    "rule": "registered",
+    "mode": "redact",
+    "input": "GET /a/{{urlplower:{{canary:urlf}} p/w&x=y+z%}}/b ok",
+    "registered": [
+      "{{canary:urlf}} p/w&x=y+z%"
+    ],
+    "must_not_contain": [
+      "{{canary:urlf}}",
+      "%2f",
+      "%2F"
+    ],
+    "must_contain": [
+      "ok"
+    ]
+  },
+  {
+    "name": "base64 std padded",
+    "rule": "registered",
+    "mode": "redact",
+    "input": "blob={{b64:{{canary:b64}}>>>???x}} done",
+    "registered": [
+      "{{canary:b64}}>>>???x"
+    ],
+    "must_not_contain": [
+      "{{canary:b64}}>>>???x",
+      "{{b64:{{canary:b64}}>>>???x}}"
+    ],
+    "must_contain": [
+      "done"
+    ]
+  },
+  {
+    "name": "base64 std unpadded",
+    "rule": "registered",
+    "mode": "redact",
+    "input": "blob={{b64raw:{{canary:b64}}>>>???x}} done",
+    "registered": [
+      "{{canary:b64}}>>>???x"
+    ],
+    "must_not_contain": [
+      "{{canary:b64}}>>>???x",
+      "{{b64raw:{{canary:b64}}>>>???x}}"
+    ],
+    "must_contain": [
+      "done"
+    ]
+  },
+  {
+    "name": "base64 url padded",
+    "rule": "registered",
+    "mode": "redact",
+    "input": "blob={{b64u:{{canary:b64}}>>>???x}} done",
+    "registered": [
+      "{{canary:b64}}>>>???x"
+    ],
+    "must_not_contain": [
+      "{{canary:b64}}>>>???x",
+      "{{b64u:{{canary:b64}}>>>???x}}"
+    ],
+    "must_contain": [
+      "done"
+    ]
+  },
+  {
+    "name": "base64 url unpadded",
+    "rule": "registered",
+    "mode": "redact",
+    "input": "blob={{b64uraw:{{canary:b64}}>>>???x}} done",
+    "registered": [
+      "{{canary:b64}}>>>???x"
+    ],
+    "must_not_contain": [
+      "{{canary:b64}}>>>???x",
+      "{{b64uraw:{{canary:b64}}>>>???x}}"
+    ],
+    "must_contain": [
+      "done"
+    ]
+  },
+  {
+    "name": "base64 std embedded at alignment 1",
+    "rule": "registered",
+    "mode": "redact",
+    "input": "blob={{embed1:{{canary:align}}>>>>>>}} done",
+    "registered": [
+      "{{canary:align}}>>>>>>"
+    ],
+    "must_not_contain": [
+      "{{stable1:{{canary:align}}>>>>>>}}"
+    ],
+    "must_contain": [
+      "done"
+    ]
+  },
+  {
+    "name": "base64 url embedded at alignment 1",
+    "rule": "registered",
+    "mode": "redact",
+    "input": "blob={{embedu1:{{canary:align}}>>>>>>}} done",
+    "registered": [
+      "{{canary:align}}>>>>>>"
+    ],
+    "must_not_contain": [
+      "{{stableu1:{{canary:align}}>>>>>>}}"
+    ],
+    "must_contain": [
+      "done"
+    ]
+  },
+  {
+    "name": "base64 std embedded at alignment 2",
+    "rule": "registered",
+    "mode": "redact",
+    "input": "blob={{embed2:{{canary:align}}>>>>>>}} done",
+    "registered": [
+      "{{canary:align}}>>>>>>"
+    ],
+    "must_not_contain": [
+      "{{stable2:{{canary:align}}>>>>>>}}"
+    ],
+    "must_contain": [
+      "done"
+    ]
+  },
+  {
+    "name": "base64 url embedded at alignment 2",
+    "rule": "registered",
+    "mode": "redact",
+    "input": "blob={{embedu2:{{canary:align}}>>>>>>}} done",
+    "registered": [
+      "{{canary:align}}>>>>>>"
+    ],
+    "must_not_contain": [
+      "{{stableu2:{{canary:align}}>>>>>>}}"
+    ],
+    "must_contain": [
+      "done"
+    ]
+  },
+  {
+    "name": "multi-line value across separators",
+    "rule": "registered",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "public head\n{{canary:line1}}\n{{canary:line2}}\npublic tail\n",
+    "registered": [
+      "{{canary:line1}}\n{{canary:line2}}"
+    ],
+    "must_not_contain": [
+      "{{canary:line1}}",
+      "{{canary:line2}}"
+    ],
+    "must_contain": [
+      "public head",
+      "public tail"
+    ]
+  },
+  {
+    "name": "multi-line value in one diagnostic string",
+    "rule": "registered",
+    "mode": "diagnostic",
+    "input": "public head\r\n{{canary:line1}}\n{{canary:line2}}\r\npublic tail",
+    "registered": [
+      "{{canary:line1}}\n{{canary:line2}}"
+    ],
+    "must_not_contain": [
+      "{{canary:line1}}",
+      "{{canary:line2}}"
+    ],
+    "must_contain": [
+      "public head",
+      "public tail"
+    ]
+  },
+  {
+    "name": "secret-named environment value",
+    "rule": "registered",
+    "mode": "redact",
+    "input": "tok {{canary:env}} path /usr/bin:/bin",
+    "env": {
+      "API_TOKEN": "{{canary:env}}",
+      "PATH": "/usr/bin:/bin"
+    },
+    "must_not_contain": [
+      "{{canary:env}}"
+    ],
+    "must_contain": [
+      "path /usr/bin:/bin"
+    ]
+  },
+  {
+    "name": "secret-named environment value in base64url",
+    "rule": "registered",
+    "mode": "redact",
+    "input": "x={{b64uraw:{{canary:env}}}}",
+    "env": {
+      "DB_PASSWORD": "{{canary:env}}"
+    },
+    "must_not_contain": [
+      "{{canary:env}}",
+      "{{b64uraw:{{canary:env}}}}"
+    ]
+  }
+]

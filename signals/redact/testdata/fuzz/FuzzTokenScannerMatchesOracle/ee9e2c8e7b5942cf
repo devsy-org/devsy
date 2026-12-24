@@ -1,0 +1,2 @@
+go test fuzz v1
+string("BAsiC 00+BAsiC 00060000")

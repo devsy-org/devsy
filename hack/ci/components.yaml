@@ -31,6 +31,9 @@ components:
   shared_logging:
     jobs: [shared-logging]
     paths: [logging/**, .golangci.yaml]
+  signals:
+    jobs: [signals]
+    paths: [signals/**]
   agent_skill:
     jobs: [agent-skill]
     paths: [.agents/skills/devsy/**]
