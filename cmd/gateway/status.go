@@ -7,6 +7,7 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/gateway"
+	"github.com/devsy-org/devsy/pkg/telemetry"
 	"github.com/spf13/cobra"
 )
 
@@ -21,8 +22,9 @@ func newStatusCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		Long: `Show the saved settings next to the live state of the worker. "enabled" is the
 saved choice; "worker.state" is what the worker says it is doing, which is what
 decides whether clients can connect.`,
-		Args: cobra.NoArgs,
-		RunE: func(cobraCmd *cobra.Command, _ []string) error { return c.run(cobraCmd) },
+		Args:        cobra.NoArgs,
+		Annotations: telemetry.SkipInUIAnnotation(),
+		RunE:        func(cobraCmd *cobra.Command, _ []string) error { return c.run(cobraCmd) },
 	}
 }
 
