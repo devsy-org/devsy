@@ -31,6 +31,7 @@ import type {
   ProviderIconRequest,
 } from "$shared/provider-icon.js"
 import type {
+  LatestRunHooks,
   LogIndexResponse,
   LogReadResponse,
   LogRunExportRequest,
@@ -607,6 +608,14 @@ export async function workspaceLogRuns(
   request: LogRunsRequest,
 ): Promise<LogIndexResponse | null> {
   return invoke<LogIndexResponse | null>("workspace_log_runs", { ...request })
+}
+
+export async function workspaceLogLatestHooks(
+  request: LogRunsRequest,
+): Promise<LatestRunHooks | null> {
+  return invoke<LatestRunHooks | null>("workspace_log_latest_hooks", {
+    ...request,
+  })
 }
 
 export async function workspaceLogRunRead(

@@ -4,10 +4,12 @@ import {
   captureNotes,
   checkIndexIdentity,
   checkReadIdentity,
+  failedInvocations,
   InvocationTable,
   type InvocationView,
   invocationStateLabel,
   invocationTitle,
+  type LatestRunHooks,
   type LogIndexResponse,
   type LogReadResponse,
   type LogRecord,
@@ -114,6 +116,40 @@ export class WorkspaceLogReader {
       return await this.readPage(req, signal)
     } finally {
       this.release("read", signal)
+    }
+  }
+
+  async latestRunHooks(raw: unknown): Promise<LatestRunHooks> {
+    const req = this.validated(() => validateRunsRequest(raw))
+    const [run] = (await this.runs(req)).runs
+    if (!run) return { settled: true }
+    const table = new InvocationTable()
+    let after: string | undefined
+    let settled = false
+    for (let page = 0; page < MAX_EXPORT_PAGES; page++) {
+      const res = await this.read({
+        context: req.context,
+        workspaceId: req.workspaceId,
+        workspaceUid: req.workspaceUid,
+        runId: run.runId,
+        after,
+        limit: EXPORT_PAGE_LIMIT,
+      })
+      table.apply(res.records)
+      settled = res.complete
+      if (!res.hasMore || !res.nextCursor || res.nextCursor === after) break
+      after = res.nextCursor
+    }
+    const failed = failedInvocations(table.list()).find((view) => view.hook)
+    if (!failed?.hook) return { settled }
+    return {
+      settled,
+      failure: {
+        runId: run.runId,
+        invocationId: failed.id,
+        hook: failed.hook,
+        exitCode: failed.exitCode,
+      },
     }
   }
 
