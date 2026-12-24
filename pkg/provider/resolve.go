@@ -16,6 +16,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/gitcredentials"
 	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/providercatalog"
 	"github.com/devsy-org/devsy/providers"
 )
 
@@ -106,7 +107,7 @@ func downloadProviderGithub(
 
 	splitted := strings.Split(strings.TrimSuffix(path, "/"), "/")
 	if len(splitted) == 1 {
-		path = config.RepoOwner + "/" + config.ProviderPrefix + path
+		path = shortNameSource(ctx, splitted[0])
 	} else if len(splitted) != 2 {
 		return nil, nil, fmt.Errorf(
 			"invalid github path format: expected 'owner/repo' or 'provider-name', got %q",
@@ -145,6 +146,16 @@ func downloadProviderGithub(
 	}
 
 	return out, source, nil
+}
+
+func shortNameSource(ctx context.Context, name string) string {
+	catalog, err := providercatalog.Load(ctx)
+	if err != nil {
+		log.Debugf("load provider catalog: %v", err)
+	} else if source, ok := catalog.Source(name); ok {
+		return source
+	}
+	return config.RepoOwner + "/" + config.ProviderPrefix + name
 }
 
 // resolveLatestGithubRelease pins an unversioned source to the release GitHub

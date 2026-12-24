@@ -13,10 +13,21 @@ export interface CatalogImage {
   featured?: boolean
 }
 
+export interface CatalogAgent {
+  id: string
+  name: string
+  description?: string
+  publisher: "official" | "community"
+  maintainer: string
+  url?: string
+  features: Record<string, Record<string, unknown>>
+}
+
 export interface ImageCatalog {
   version: number
   categories: CatalogCategory[]
   images: CatalogImage[]
+  agents?: CatalogAgent[]
 }
 
 export type CatalogOrigin = "remote" | "cache" | "seed"

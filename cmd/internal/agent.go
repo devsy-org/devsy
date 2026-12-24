@@ -1,14 +1,9 @@
 package cmdinternal
 
 import (
-	"os"
-
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/cmd/internal/agentcontainer"
 	"github.com/devsy-org/devsy/cmd/internal/agentworkspace"
-	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/envfile"
-	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/cmd/internal/inworkspace"
 	"github.com/spf13/cobra"
 )
 
@@ -18,43 +13,14 @@ func NewAgentCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	agentCmd := &cobra.Command{
 		Use:               "agent",
 		Short:             "Devsy Agent",
-		PersistentPreRunE: agentPreRunE(globalFlags),
+		PersistentPreRunE: inworkspace.PreRunE(globalFlags),
 		Hidden:            true,
 	}
 
 	agentCmd.AddCommand(agentworkspace.NewWorkspaceCmd(globalFlags))
-	agentCmd.AddCommand(agentcontainer.NewContainerCmd(globalFlags))
+	inworkspace.AddAgentCommands(agentCmd, globalFlags)
 	agentCmd.AddCommand(NewDaemonCmd(globalFlags))
 	agentCmd.AddCommand(NewDaemonDiagnosticsCmd(globalFlags))
 	agentCmd.AddCommand(NewContainerTunnelCmd(globalFlags))
-	agentCmd.AddCommand(NewGitCredentialsCmd(globalFlags))
-	agentCmd.AddCommand(NewGitSSHSignatureCmd(globalFlags))
-	agentCmd.AddCommand(NewGitSSHSignatureHelperCmd(globalFlags))
-	agentCmd.AddCommand(NewDockerCredentialsCmd(globalFlags))
 	return agentCmd
-}
-
-func agentPreRunE(globalFlags *flags.GlobalFlags) func(*cobra.Command, []string) error {
-	return func(cobraCmd *cobra.Command, _ []string) error {
-		root := cobraCmd
-		for root.Parent() != nil {
-			root = root.Parent()
-		}
-		if root.Annotations == nil {
-			root.Annotations = map[string]string{}
-		}
-		root.Annotations[config.AgentExecutedAnnotation] = "true"
-
-		log.Init(log.Config{
-			Level:  globalFlags.LogLevel,
-			Format: "json",
-		})
-
-		if globalFlags.DevsyHome != "" {
-			_ = os.Setenv(config.EnvHome, globalFlags.DevsyHome)
-		}
-
-		envfile.Apply()
-		return nil
-	}
 }

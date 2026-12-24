@@ -3,6 +3,7 @@ package cmd
 import (
 	"testing"
 
+	"github.com/devsy-org/devsy/cmd/cliruntime"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -14,5 +15,5 @@ func TestLogoutIsATopLevelCommand(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "logout", found.Name())
-	assert.Equal(t, "logout", topLevelCommand(found))
+	assert.Equal(t, "logout", cliruntime.TopLevelCommand(found))
 }

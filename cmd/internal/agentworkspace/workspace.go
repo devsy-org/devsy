@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/cmd/internal/inworkspace"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/spf13/cobra"
@@ -23,8 +24,7 @@ func NewWorkspaceCmd(flags *flags.GlobalFlags) *cobra.Command {
 	workspaceCmd.AddCommand(NewUpdateConfigCmd(flags))
 	workspaceCmd.AddCommand(NewBuildCmd(flags))
 	workspaceCmd.AddCommand(NewLogsDaemonCmd(flags))
-	workspaceCmd.AddCommand(NewInstallDotfilesCmd(flags))
-	workspaceCmd.AddCommand(NewSetupGPGCmd(flags))
+	inworkspace.AddWorkspaceCommands(workspaceCmd, flags)
 	workspaceCmd.AddCommand(NewLogsCmd(flags))
 	workspaceCmd.AddCommand(NewCleanCmd(flags))
 	return workspaceCmd

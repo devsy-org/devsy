@@ -183,9 +183,7 @@ export class PtyManager {
   }
 
   resizeSession(sessionId: string, cols: number, rows: number): void {
-    const proc = this.sessions.get(sessionId)
-    if (!proc) throw new Error(`Session not found: ${sessionId}`)
-    proc.resize(cols, rows)
+    this.sessions.get(sessionId)?.resize(cols, rows)
   }
 
   closeSession(sessionId: string): void {

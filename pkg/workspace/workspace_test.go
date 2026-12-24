@@ -226,6 +226,20 @@ func TestApplyDevContainerOverrides_SetsImageAndPath(t *testing.T) {
 	assert.Equal(t, testDevContainerPath, loaded.DevContainerPath)
 }
 
+func TestApplyDevContainerOverrides_PersistsFeatures(t *testing.T) {
+	setupTestPathManager(t)
+
+	features := `{"ghcr.io/acme/features/agent:1":{}}`
+	ws := &providerpkg.Workspace{ID: "ws-features", Context: testDefaultContext}
+	params := ResolveParams{DevContainerFeatures: features}
+	require.NoError(t, applyDevContainerOverrides(ws, params))
+	require.NoError(t, applyDevContainerOverrides(ws, ResolveParams{}))
+
+	loaded, err := providerpkg.LoadWorkspaceConfig(testDefaultContext, ws.ID)
+	require.NoError(t, err)
+	assert.Equal(t, features, loaded.DevContainerFeatures)
+}
+
 func TestApplyDevContainerOverrides_PersistsSource(t *testing.T) {
 	setupTestPathManager(t)
 

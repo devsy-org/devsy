@@ -10,20 +10,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/status"
 )
 
 const (
-	captureTestSecret = "DEVSY_SECRET" + "_TEST_846297"
+	captureTestSecret = "DEVSY_SECRET" + "_TEST_846297" //nolint:gosec // test credential fixture
 	testWindows       = "windows"
 	captureToken      = "TOKEN="
 )
 
 func TestBoundedBufferRedactsAndCapsLines(t *testing.T) {
 	b := NewBuffer(
-		secrets.NewRedactor([]string{"TOKEN=" + captureTestSecret}),
-	)
+		secretmask.NewRedactor([]string{"TOKEN=" + captureTestSecret}),
+	) //nolint:gosec // test-only redaction fixture
 	for range MaxCapturedLines + 5 {
 		_, _ = b.Write([]byte("DEVSY_SECRET_TEST_846297\n"))
 	}
@@ -45,7 +45,7 @@ func TestBoundedBufferRedactsAndCapsLines(t *testing.T) {
 }
 
 func TestDisplayCommandRedactsAndQuotes(t *testing.T) {
-	redactor := secrets.NewRedactor([]string{captureToken + captureTestSecret})
+	redactor := secretmask.NewRedactor([]string{captureToken + captureTestSecret})
 	got := displayCommand(
 		"docker",
 		[]string{"run", "token=DEVSY_SECRET" + "_TEST_846297", "hello world"},
@@ -61,7 +61,7 @@ func TestRedactingWriterRedactsStreamedOutput(t *testing.T) {
 	var out bytes.Buffer
 	w := &StreamingRedactingWriter{
 		Next:     &out,
-		Redactor: secrets.NewRedactor([]string{"TOKEN=DEVSY_SECRET" + "_TEST_846297"}),
+		Redactor: secretmask.NewRedactor([]string{"TOKEN=DEVSY_SECRET" + "_TEST_846297"}),
 	}
 	_, _ = w.Write([]byte("token=DEVSY_SECRET" + "_TEST_846297"))
 	_ = w.Flush()
@@ -74,7 +74,7 @@ func TestRedactingWriterRedactsSecretSplitAcrossWrites(t *testing.T) {
 	var out bytes.Buffer
 	w := &StreamingRedactingWriter{
 		Next:     &out,
-		Redactor: secrets.NewRedactor([]string{"TOKEN=DEVSY_SECRET" + "_TEST_846297"}),
+		Redactor: secretmask.NewRedactor([]string{"TOKEN=DEVSY_SECRET" + "_TEST_846297"}),
 	}
 	secret := captureTestSecret
 	_, _ = w.Write([]byte("token=" + secret[:7]))
@@ -97,7 +97,7 @@ func (w *countingWriter) Write(p []byte) (int, error) {
 }
 
 func TestRedactingWritersReportShortWrites(t *testing.T) {
-	redactor := secrets.NewRedactor(nil)
+	redactor := secretmask.NewRedactor(nil)
 	writers := []struct {
 		name   string
 		writer io.Writer
@@ -117,7 +117,7 @@ func TestRedactingWritersReportShortWrites(t *testing.T) {
 
 func TestStreamingRedactingWriterFlushOnlyWritesPendingBytes(t *testing.T) {
 	var next countingWriter
-	w := &StreamingRedactingWriter{Next: &next, Redactor: secrets.NewRedactor(nil)}
+	w := &StreamingRedactingWriter{Next: &next, Redactor: secretmask.NewRedactor(nil)}
 	_, err := w.Write([]byte("plain text"))
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func TestStreamingRedactingWriterFlushOnlyWritesPendingBytes(t *testing.T) {
 func TestStreamingRedactingWriterFlushReportsShortWrite(t *testing.T) {
 	w := &StreamingRedactingWriter{
 		Next:     shortWriter{},
-		Redactor: secrets.NewRedactor([]string{"hidden"}),
+		Redactor: secretmask.NewRedactor([]string{"hidden"}),
 	}
 	_, err := w.Write([]byte("h"))
 	if err != nil {
@@ -146,7 +146,7 @@ func TestStreamingRedactingWriterFlushReportsShortWrite(t *testing.T) {
 
 func TestBoundedBufferRedactsSecretSplitAcrossWrites(t *testing.T) {
 	secret := captureTestSecret
-	b := NewBuffer(secrets.NewRedactor([]string{"TOKEN=" + secret}))
+	b := NewBuffer(secretmask.NewRedactor([]string{"TOKEN=" + secret}))
 	_, _ = b.Write([]byte("prefix=" + secret[:8]))
 	_, _ = b.Write([]byte(secret[8:] + " suffix"))
 
@@ -190,7 +190,7 @@ func TestRunKeepsFunctionalStdoutIndependentOfDiagnosticLimits(t *testing.T) {
 	result, err := Run(context.Background(), "sh", []string{"-c", "cat"}, Options{
 		Stdin:    strings.NewReader(payload),
 		Stdout:   &stdout,
-		Redactor: secrets.NewRedactor([]string{captureToken + captureTestSecret}),
+		Redactor: secretmask.NewRedactor([]string{captureToken + captureTestSecret}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -211,7 +211,7 @@ func TestRunRedactsSensitiveEnvironmentAndArgvValues(t *testing.T) {
 		t.Skip("test command uses sh")
 	}
 	secretFromEnv := captureTestSecret
-	secretFromArgs := "DEVSY_ARG_S" + "ECRET_846298"
+	secretFromArgs := "DEVSY_ARG_S" + "ECRET_846298" //nolint:gosec // test-only redaction fixture
 	result, err := Run(
 		context.Background(),
 		"sh",

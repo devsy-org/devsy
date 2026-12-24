@@ -200,7 +200,7 @@ func (r *runner) deliverPostStart(ctx context.Context, strategy delivery.AgentDe
 		DownloadURL: r.resolvedAgentDownloadURL(),
 	}
 	if delivery.UsesBinarySource(strategy) {
-		mgr, err := agent.NewBinaryManager(opts.DownloadURL)
+		mgr, err := agent.NewWorkspaceAgentBinaryManager(opts.DownloadURL)
 		if err != nil {
 			return fmt.Errorf("create binary source: %w", err)
 		}
@@ -261,7 +261,7 @@ func (r *runner) agentContainerPath() string {
 }
 
 func (r *runner) newBinarySource() (delivery.BinarySourceFunc, error) {
-	mgr, err := agent.NewBinaryManager(r.resolvedAgentDownloadURL())
+	mgr, err := agent.NewWorkspaceAgentBinaryManager(r.resolvedAgentDownloadURL())
 	if err != nil {
 		return nil, err
 	}
@@ -292,6 +292,7 @@ func (r *runner) legacyInject(ctx context.Context, timeout time.Duration) error 
 			})
 		},
 		IsLocal:                     false,
+		WorkspaceAgent:              true,
 		RemoteAgentPath:             r.agentContainerPath(),
 		DownloadURL:                 r.resolvedAgentDownloadURL(),
 		PreferDownloadFromRemoteUrl: new(false),
@@ -381,27 +382,15 @@ func (r *runner) compressWorkspaceConfig(
 	dockerless, imageEntrypoint bool,
 ) (string, error) {
 	cliOptions := r.workspaceConfig.CLIOptions
-	cliOptions.SecretsEnv = nil
-	cliOptions.SecretsMount = nil
-	cliOptions.BuildSecrets = nil
-	cliOptions.GitToken = nil
-	cliOptions.Secrets = nil
-	cliOptions.EnvVars = nil
-	cliOptions.BuildSecretNames = nil
-	cliOptions.GitTokenSecret = ""
-	cliOptions.GitTokenUsername = ""
-
 	workspaceConfig := &provider2.ContainerWorkspaceInfo{
 		IDE:              r.workspaceConfig.Workspace.IDE,
-		CLIOptions:       cliOptions,
+		CLIOptions:       provider2.NewContainerOptions(cliOptions),
 		Dockerless:       r.workspaceConfig.Agent.Dockerless,
 		ContainerTimeout: r.workspaceConfig.Agent.ContainerTimeout,
-		Source:           r.workspaceConfig.Workspace.Source,
-		Agent:            r.workspaceConfig.Agent,
-		ContentFolder:    r.workspaceConfig.ContentFolder,
+		Source:           provider2.NewContainerSource(r.workspaceConfig.Workspace.Source),
+		Agent:            provider2.ContainerAgentConfig{Local: r.workspaceConfig.Agent.Local},
 		SetupRun:         r.setupRunRef(cliOptions),
 	}
-	workspaceConfig.Agent.Kubernetes.ImageConfigFile = ""
 	lifecycle, err := r.lifecycleOptions(mergedConfig, dockerless, imageEntrypoint)
 	if err != nil {
 		return "", err

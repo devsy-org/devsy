@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/devsy-org/devsy/cmd/cliruntime"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -22,8 +23,6 @@ func TestRetiredFlagsFailWithReplacement(t *testing.T) {
 		{"stacked v", []string{"ci", "-vv"}, replaceVerbosity},
 		{"quiet", []string{"ci", "--quiet"}, "use --log-level error"},
 		{"short q", []string{"ci", "-q"}, "use --log-level error"},
-		{"log-output", []string{"ci", "--log-output", logFormatJSON}, "use --log-format"},
-		{"log-output equals", []string{"--log-output=json", "ci"}, "use --log-format"},
 		{
 			"provider versions json",
 			[]string{"provider", "versions", "--json"},
@@ -42,6 +41,18 @@ func TestRetiredFlagsFailWithReplacement(t *testing.T) {
 	}
 }
 
+func TestLogOutputIsAnAliasForLogFormat(t *testing.T) {
+	for _, args := range [][]string{
+		{"--log-output", cliruntime.LogFormatJSON},
+		{"--log-output=json"},
+	} {
+		rootCmd, globalFlags := BuildRoot()
+		require.NoError(t, rootCmd.PersistentFlags().Parse(args))
+		assert.Equal(t, cliruntime.LogFormatJSON, globalFlags.LogFormat)
+		assert.Equal(t, cliruntime.LogFormatJSON, cliruntime.LogFormatFromArgs(args))
+	}
+}
+
 func TestRetiredFlagErrorLeavesOtherErrorsAlone(t *testing.T) {
 	rootCmd, _ := BuildRoot()
 	rootCmd.SetOut(&bytes.Buffer{})
@@ -50,12 +61,4 @@ func TestRetiredFlagErrorLeavesOtherErrorsAlone(t *testing.T) {
 	err := rootCmd.Execute()
 	require.Error(t, err)
 	assert.Equal(t, "unknown flag: --no-such-flag", err.Error())
-}
-
-func TestLogFormatRejectsUnknownValue(t *testing.T) {
-	assert.NoError(t, validateLogFormat(""))
-	for _, format := range validLogFormats {
-		assert.NoError(t, validateLogFormat(format))
-	}
-	assert.ErrorContains(t, validateLogFormat("raw"), `invalid log format "raw"`)
 }

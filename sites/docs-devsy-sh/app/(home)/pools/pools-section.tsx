@@ -1,4 +1,5 @@
 import { interestMode } from './interest';
+import { InterestForm } from './interest-form';
 import './pools.css';
 
 const BENEFITS = [
@@ -81,6 +82,7 @@ function withCode(text: string) {
 
 export function PoolsSection() {
   return (
+    <>
     <section id="pools" aria-labelledby="pools-title">
       <div className="wrap">
         <div className="section-head">
@@ -102,15 +104,6 @@ export function PoolsSection() {
             </li>
           ))}
         </ul>
-        <h3 className="pools-subhead">How it is planned to work</h3>
-        <ol className="pools-steps">
-          {STEPS.map((step) => (
-            <li key={step.title}>
-              <h4>{step.title}</h4>
-              <p>{withCode(step.text)}</p>
-            </li>
-          ))}
-        </ol>
         <div className="pools-facts">
           <p>
             <strong>Who it is for.</strong> Platform and developer-experience teams that run coding agents on
@@ -127,19 +120,19 @@ export function PoolsSection() {
             ) : null}
           </div>
         </div>
-      </div>
-    </section>
-  );
-}
-
-export function Roadmap() {
-  return (
-    <section id="roadmap" className="pools-roadmap" aria-labelledby="roadmap-title">
-      <div className="wrap">
-        <div className="section-head">
-          <p className="kicker">Roadmap</p>
-          <h2 id="roadmap-title">What we are building, in order</h2>
-        </div>
+        <details className="pools-more">
+          <summary>How it is planned to work</summary>
+        <ol className="pools-steps">
+          {STEPS.map((step) => (
+            <li key={step.title}>
+              <h4>{step.title}</h4>
+              <p>{withCode(step.text)}</p>
+            </li>
+          ))}
+        </ol>
+        </details>
+        <details className="pools-more">
+          <summary>Roadmap</summary>
         <div className="roadmap-grid">
           {ROADMAP.map((column) => (
             <div key={column.id} className="roadmap-col" data-column={column.id}>
@@ -152,18 +145,11 @@ export function Roadmap() {
             </div>
           ))}
         </div>
-        <p className="roadmap-note">
-          Plans change. This is what we intend to build, in this order.
-          {interestMode() === 'on' ? (
-            <>
-              {' '}
-              <a className="text-link" href="#pools-interest">
-                Register interest
-              </a>
-            </>
-          ) : null}
-        </p>
+          <p className="roadmap-note">Plans change. This is what we intend to build, in this order.</p>
+        </details>
       </div>
     </section>
+    <InterestForm />
+    </>
   );
 }

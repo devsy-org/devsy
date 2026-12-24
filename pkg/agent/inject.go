@@ -63,6 +63,7 @@ type InjectOptions struct {
 	// SkipVersionCheck disables the validation of the remote agent's version.
 	// Defaults to false, unless DEVSY_AGENT_URL is set.
 	SkipVersionCheck bool
+	WorkspaceAgent   bool
 	// Command is the command to execute upon successful injection.
 	Command string
 	Stdin   io.Reader
@@ -161,6 +162,21 @@ func (o *InjectOptions) applyEnvPreference(preferDownloadEnv string) {
 	o.SkipVersionCheck = true
 }
 
+func (o *InjectOptions) binaryManager() (*BinaryManager, error) {
+	if o.WorkspaceAgent {
+		return NewWorkspaceAgentBinaryManager(o.DownloadURL)
+	}
+	return NewBinaryManager(o.DownloadURL)
+}
+
+func (o *InjectOptions) downloadURLs() *inject.DownloadURLs {
+	urls := inject.NewDownloadURLs(o.DownloadURL)
+	if o.WorkspaceAgent && hasWorkspaceAgentDownload(o.DownloadURL) {
+		urls.PreferBinary(o.DownloadURL, workspaceAgentName)
+	}
+	return urls
+}
+
 func InjectAgent(ctx context.Context, opts *InjectOptions) error {
 	opts.ApplyDefaults()
 	if err := opts.Validate(); err != nil {
@@ -172,7 +188,7 @@ func InjectAgent(ctx context.Context, opts *InjectOptions) error {
 	}
 
 	vc := newVersionChecker(opts)
-	bm, err := NewBinaryManager(opts.DownloadURL)
+	bm, err := opts.binaryManager()
 	if err != nil {
 		return fmt.Errorf("create binary manager: %w", err)
 	}
@@ -331,7 +347,7 @@ func buildScriptParams(cfg *injectConfig) (*inject.Params, error) {
 	return &inject.Params{
 		Command:             opts.Command,
 		AgentRemotePath:     opts.RemoteAgentPath,
-		DownloadURLs:        inject.NewDownloadURLs(opts.DownloadURL),
+		DownloadURLs:        opts.downloadURLs(),
 		ExistsCheck:         existsCheck,
 		PreferAgentDownload: *opts.PreferDownloadFromRemoteUrl,
 		ShouldChmodPath:     true,

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/terminal"
 )
 
@@ -147,7 +147,7 @@ type PlainReporter struct {
 	labels                 map[Phase]string
 	showDurations          bool
 	suppressFailureDetails bool
-	redactor               *secrets.Redactor
+	redactor               *secretmask.Redactor
 }
 
 // HumanReporter is the interactive human presentation.
@@ -186,7 +186,7 @@ func newPlainReporter(config reporterConfig) PlainReporter {
 		labels:                 config.labels,
 		showDurations:          config.verbose,
 		suppressFailureDetails: config.suppressFailureDetails,
-		redactor:               secrets.NewEnvironmentRedactor(os.Environ()),
+		redactor:               secretmask.NewEnvironmentRedactor(os.Environ()),
 	}
 }
 

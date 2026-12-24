@@ -215,10 +215,10 @@ func CreateAgentWorkspaceDir(agentDir, context, workspaceID string) (string, err
 
 type CloneWorkspaceParams struct {
 	Source           *provider2.WorkspaceSource
-	AgentConfig      *provider2.ProviderAgentConfig
+	Agent            provider2.ContainerAgentConfig
 	WorkspaceDir     string
 	Helper           string
-	Options          provider2.CLIOptions
+	Git              provider2.GitCheckoutOptions
 	OverwriteContent bool
 	Reporter         status.Reporter
 }
@@ -238,7 +238,7 @@ func cloneRepositoryForWorkspace(ctx context.Context, p CloneWorkspaceParams) er
 	logCloneSource(p.Source)
 	defer removeGitCredentialHelper(ctx, p.Helper, p.WorkspaceDir)
 
-	if err := ensureGit(ctx, p.AgentConfig); err != nil {
+	if err := ensureGit(ctx, p.Agent); err != nil {
 		return err
 	}
 
@@ -289,19 +289,14 @@ func removeGitCredentialHelper(ctx context.Context, helper, workspaceDir string)
 	}
 }
 
-func ensureGit(ctx context.Context, agentConfig *provider2.ProviderAgentConfig) error {
+func ensureGit(ctx context.Context, agentConfig provider2.ContainerAgentConfig) error {
 	if command.Exists("git") {
 		return nil
 	}
-	if isLocalAgent(agentConfig) {
+	if agentConfig.IsLocal() {
 		return errors.New("git not installed: install git and add it to PATH")
 	}
 	return git.InstallBinary(ctx)
-}
-
-func isLocalAgent(agentConfig *provider2.ProviderAgentConfig) bool {
-	local, _ := agentConfig.Local.Bool()
-	return local
 }
 
 func cloneViaGit(ctx context.Context, p CloneWorkspaceParams) error {
@@ -313,8 +308,8 @@ func cloneViaGit(ctx context.Context, p CloneWorkspaceParams) error {
 		SubPath:    p.Source.GitSubPath,
 	}
 	repo := git.At(p.WorkspaceDir,
-		git.WithStrictHostKeyChecking(p.Options.StrictHostKeyChecking))
-	gitOpts := getGitOptions(p.Options, p.AgentConfig)
+		git.WithStrictHostKeyChecking(p.Git.StrictHostKeyChecking))
+	gitOpts := getGitOptions(p.Git, p.Agent)
 	if err := repo.CloneFromInfo(ctx, gitInfo, p.Helper, gitOpts...); err != nil {
 		return failedClone(p.WorkspaceDir, "clone repository", err)
 	}
@@ -350,16 +345,16 @@ func applyDevsyIgnore(workspaceDir string) error {
 }
 
 func getGitOptions(
-	options provider2.CLIOptions,
-	agentConfig *provider2.ProviderAgentConfig,
+	options provider2.GitCheckoutOptions,
+	agentConfig provider2.ContainerAgentConfig,
 ) []git.Option {
 	var gitOpts []git.Option
-	if options.GitCloneStrategy != "" {
-		gitOpts = append(gitOpts, git.WithCloneStrategy(options.GitCloneStrategy))
+	if options.CloneStrategy != "" {
+		gitOpts = append(gitOpts, git.WithCloneStrategy(options.CloneStrategy))
 	}
-	gitOpts = append(gitOpts, git.WithLFSMode(options.GitLFSMode))
-	gitOpts = append(gitOpts, git.WithAllowLFSInstall(!isLocalAgent(agentConfig)))
-	if options.GitCloneRecursiveSubmodules {
+	gitOpts = append(gitOpts, git.WithLFSMode(options.LFSMode))
+	gitOpts = append(gitOpts, git.WithAllowLFSInstall(!agentConfig.IsLocal()))
+	if options.RecursiveSubmodules {
 		gitOpts = append(gitOpts, git.WithRecursiveSubmodules())
 	}
 	return gitOpts

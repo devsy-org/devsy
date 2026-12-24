@@ -41,6 +41,12 @@ Toolchain is managed by mise. Install mise using `curl https://mise.run | sh`. I
 - **Run desktop unit tests**: `mise run desktop:test`
 - **Run desktop E2E (Playwright) tests**: `mise run desktop:test:e2e`
 
+### The two Linux binaries
+
+Workspaces get `devsy-agent-linux-<arch>`, built from `cmd/devsy-agent`. It holds only the commands that run inside a workspace, so register such a command in `cmd/internal/inworkspace`. Remote machines get the full `devsy-linux-<arch>`.
+
+The host looks for the workspace agent in this order: `DEVSY_AGENT_BINARY`, a `devsy-agent-linux-<arch>` file next to the running `devsy` program, a download from the agent URL, then the full binary. Development builds with no agent URL skip the download.
+
 ### Local Development: Agent Binary URL (`DEVSY_AGENT_URL`)
 
 `DEVSY_AGENT_URL` overrides the URL the host downloads the agent binary from. By default the host fetches the agent binary from the published GitHub release; for local development testing, point it at a locally served binary instead.
@@ -55,9 +61,10 @@ Local setup:
 # 1. Build the agent binary for the workspace's Linux arch (output: dist/devsy-dev_linux_amd64_v1/devsy-linux-amd64).
 mise run cli:build:dev
 
-# 2. Serve the built binary over HTTP.
+# 2. Serve the built binaries over HTTP.
 mkdir -p bin
 cp dist/devsy-dev_linux_amd64_v1/devsy-linux-amd64 bin/
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/devsy-agent-linux-amd64 ./cmd/devsy-agent
 python3 -m http.server 8080 --directory bin
 
 # 3. Point Devsy at the local server.
@@ -102,7 +109,7 @@ the release bundle cache in `.github/workflows/pr-ci.yml`, and the external
 provider minimum in `sites/docs-devsy-sh/content/docs/managing-providers/microsandbox.mdx`
 together. `TestMicrosandboxPins` checks those runtime values with
 `go test ./hack/microsandbox -run TestMicrosandboxPins`.
-The Linux CI bundle uses msb 0.7.13 and `libkrunfw.so.5.6.1`. Keep the
+The Linux CI bundle uses msb 0.8.7 and `libkrunfw.so.5.6.1`. Keep the
 built-in driver's ownership synchronization and explicit recreation minimums
 separate from the external provider minimum. The docs page lists each check.
 The prefetch helper reads runtime asset names and checksums from the published provider manifest.

@@ -16,6 +16,13 @@ func writeDMGs(t *testing.T) string {
 			t.Fatalf("write %s: %v", a.DMG, err)
 		}
 	}
+	if err := os.WriteFile(
+		filepath.Join(dir, appImage),
+		[]byte("content-"+appImage),
+		0o644,
+	); err != nil {
+		t.Fatalf("write %s: %v", appImage, err)
+	}
 	return dir
 }
 
@@ -39,6 +46,9 @@ func TestRender(t *testing.T) {
 		`homepage "https://www.devsy.sh"`,
 		`sha256 arm:   "` + wantARM + `"`,
 		`intel: "` + wantIntel + `"`,
+		"on_linux do",
+		`app_image "Devsy_linux_x86_64.AppImage", target: "Devsy.AppImage"`,
+		"releases/download/v#{version}/Devsy_linux_x86_64.AppImage",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("cask missing %q\n---\n%s", want, out)
@@ -53,5 +63,15 @@ func TestRenderMissingDMG(t *testing.T) {
 	}
 	if _, err := render(dir, "devsy-org/devsy", "v1.2.3"); err == nil {
 		t.Fatal("expected error for missing dmg, got nil")
+	}
+}
+
+func TestRenderMissingAppImage(t *testing.T) {
+	dir := writeDMGs(t)
+	if err := os.Remove(filepath.Join(dir, appImage)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := render(dir, "devsy-org/devsy", "v1.2.3"); err == nil {
+		t.Fatal("expected error for missing AppImage, got nil")
 	}
 }

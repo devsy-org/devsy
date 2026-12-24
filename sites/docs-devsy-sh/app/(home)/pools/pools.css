@@ -39,11 +39,49 @@
   font-size: 16px;
 }
 .home-page .pools-subhead {
-  margin: 40px 0 0;
+  margin: 0 0 16px;
   font-size: 24px;
 }
-.home-page .pools-subhead-first {
-  margin: 0 0 16px;
+.home-page .pools-more {
+  border-top: 1px solid var(--line);
+}
+.home-page .pools-facts + .pools-more {
+  margin-top: 28px;
+}
+.home-page .pools-more:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.home-page .pools-more summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 60px;
+  gap: 16px;
+  font-size: 18px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+.home-page .pools-more summary::-webkit-details-marker {
+  display: none;
+}
+.home-page .pools-more summary::after {
+  content: "+";
+  color: var(--accent);
+  font-size: 22px;
+  font-weight: 400;
+  transition: transform 180ms var(--ease-out);
+}
+.home-page .pools-more[open] summary::after {
+  transform: rotate(45deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-page .pools-more summary::after {
+    transition: none;
+  }
+}
+.home-page .pools-more[open] {
+  padding-bottom: 24px;
 }
 .home-page .pools-steps {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -82,12 +120,6 @@
 }
 .home-page .pools-facts strong {
   color: var(--ink);
-}
-.home-page #pools {
-  padding-bottom: 48px;
-}
-.home-page .pools-roadmap {
-  padding-top: 40px;
 }
 .home-page .roadmap-grid {
   display: grid;

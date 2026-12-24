@@ -2,6 +2,7 @@ package provider
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 const (
 	WorkspaceConfigFile        = "workspace.json"
 	WorkspaceResultFile        = "workspace_result.json"
+	WorkspaceEnvFile           = "workspace_env.json"
 	MachineConfigFile          = "machine.json"
 	PlatformInstanceConfigFile = "pro.json"
 	ProviderConfigFile         = "provider.json"
@@ -199,6 +201,35 @@ func SaveWorkspaceResult(workspace *Workspace, result *config2.Result) error {
 	return writeJSONFile(filepath.Join(workspaceDir, WorkspaceResultFile), result, 0o600)
 }
 
+func LoadWorkspaceEnv(context, workspaceID string) ([]string, error) {
+	workspaceDir, err := GetWorkspaceDir(context, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	assignments, err := loadJSON[[]string](filepath.Join(workspaceDir, WorkspaceEnvFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("read saved workspace environment: %w", err)
+	}
+	return *assignments, nil
+}
+
+func SaveWorkspaceEnv(context, workspaceID string, assignments []string) error {
+	workspaceDir, err := GetWorkspaceDir(context, workspaceID)
+	if err != nil {
+		return err
+	}
+	if len(assignments) == 0 {
+		err := os.Remove(filepath.Join(workspaceDir, WorkspaceEnvFile))
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	return writeJSONFile(filepath.Join(workspaceDir, WorkspaceEnvFile), assignments, 0o600)
+}
+
 func SaveWorkspaceConfig(workspace *Workspace) error {
 	workspaceDir, err := GetWorkspaceDir(workspace.Context, workspace.ID)
 	if err != nil {
@@ -321,14 +352,6 @@ func LoadProviderConfigWithPathManager(
 	context, provider string,
 ) (*ProviderConfig, error) {
 	return loadProviderConfigWithReader(pm, context, provider, os.ReadFile)
-}
-
-func LoadProviderConfigForPassiveInspection(
-	pm config.PathManager, context, name string,
-) (*ProviderConfig, error) {
-	return loadProviderConfigWithReader(pm, context, name, func(path string) ([]byte, error) {
-		return config.ReadPassiveMetadata(path, 2<<20)
-	})
 }
 
 func loadProviderConfigWithReader(

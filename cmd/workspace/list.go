@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -110,10 +111,13 @@ func workspaceListName(ws *provider.Workspace) string {
 
 func printPlainWorkspaces(workspaces []*provider.Workspace) {
 	sortWorkspacesByLastUsed(workspaces)
+	showExpiry := slices.ContainsFunc(workspaces, func(entry *provider.Workspace) bool {
+		return entry.ExpiresAt != nil
+	})
 	tableEntries := [][]string{}
 	for _, entry := range workspaces {
 		name := workspaceListName(entry)
-		tableEntries = append(tableEntries, []string{
+		row := []string{
 			name,
 			entry.Source.String(),
 			entry.Machine.ID,
@@ -122,10 +126,14 @@ func printPlainWorkspaces(workspaces []*provider.Workspace) {
 			time.Since(entry.LastUsedTimestamp.Time).Round(1 * time.Second).String(),
 			time.Since(entry.CreationTimestamp.Time).Round(1 * time.Second).String(),
 			fmt.Sprintf("%t", entry.IsPlatform()),
-		})
+		}
+		if showExpiry {
+			row = append(row, workspaceExpiry(entry, time.Now()))
+		}
+		tableEntries = append(tableEntries, row)
 	}
 
-	table.Print([]string{
+	headers := []string{
 		"Name",
 		"Source",
 		"Machine",
@@ -134,5 +142,23 @@ func printPlainWorkspaces(workspaces []*provider.Workspace) {
 		"Last Used",
 		"Age",
 		"Platform",
-	}, tableEntries)
+	}
+	if showExpiry {
+		headers = append(headers, "Expires")
+	}
+	table.Print(headers, tableEntries)
+}
+
+func workspaceExpiry(entry *provider.Workspace, now time.Time) string {
+	if entry.ExpiresAt == nil {
+		return ""
+	}
+	value := entry.ExpiresAt.Format(time.RFC3339)
+	if workspace.Expired(entry, now) {
+		value = "overdue since " + value
+	}
+	if workspace.ExpiryAction(entry) == workspace.OnExpiryDelete {
+		value += " (DELETE)"
+	}
+	return value
 }

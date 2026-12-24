@@ -14,7 +14,7 @@ import (
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/types"
 	"github.com/devsy-org/devsy/pkg/workspacelogs"
 )
@@ -71,8 +71,8 @@ type LifecycleExecParams struct {
 }
 
 // EnvArgsRedactor masks sensitive values passed to docker exec as -e entries.
-func EnvArgsRedactor(envArgs []string) *secrets.Redactor {
-	return secrets.NewEnvironmentRedactor(envArgsEntries(envArgs))
+func EnvArgsRedactor(envArgs []string) *secretmask.Redactor {
+	return secretmask.NewEnvironmentRedactor(envArgsEntries(envArgs))
 }
 
 func envArgsEntries(envArgs []string) []string {
@@ -92,6 +92,9 @@ func ExecLifecycleHook(params *LifecycleExecParams, name string, hook types.Life
 		return nil
 	}
 
+	envArgs, cleanup := params.Helper.PrivateEnvArgs(params.EnvArgs)
+	defer cleanup()
+
 	for key, command := range hook {
 		if len(command) == 0 {
 			continue
@@ -101,7 +104,7 @@ func ExecLifecycleHook(params *LifecycleExecParams, name string, hook types.Life
 		args := BuildDockerExecArgs(DockerExecArgs{
 			Container:       params.ContainerID,
 			User:            params.User,
-			EnvArgs:         params.EnvArgs,
+			EnvArgs:         envArgs,
 			WorkspaceFolder: params.Workdir,
 			Command:         command,
 		})

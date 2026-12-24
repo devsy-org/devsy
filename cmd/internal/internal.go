@@ -2,6 +2,7 @@ package cmdinternal
 
 import (
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/cmd/internal/inworkspace"
 	"github.com/spf13/cobra"
 )
 
@@ -19,8 +20,6 @@ func NewInternalCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd.AddCommand(NewEgressProxyCmd())
 	cmd.AddCommand(NewEgressProbeCmd())
 	cmd.AddCommand(NewProviderShellCmd())
-	cmd.AddCommand(NewGHCmd())
-	cmd.AddCommand(NewGHBackendCmd())
 	cmd.AddCommand(NewDaemonLocalCmd(globalFlags))
 	cmd.AddCommand(NewLogsDaemonCmd(globalFlags))
 	cmd.AddCommand(NewRunUserCommandsCmd(globalFlags))
@@ -30,7 +29,7 @@ func NewInternalCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	// (not on the `internal` parent) so the daemon-local/logs-daemon/
 	// run-user-commands children keep inheriting the root command's
 	// PersistentPreRunE instead.
-	preRun := agentPreRunE(globalFlags)
+	preRun := inworkspace.PreRunE(globalFlags)
 	withPreRun := func(c *cobra.Command) *cobra.Command {
 		c.PersistentPreRunE = preRun
 		return c
@@ -38,22 +37,16 @@ func NewInternalCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd.AddCommand(withPreRun(NewHTTPCmd(globalFlags)))
 	cmd.AddCommand(withPreRun(NewJSONCmd(globalFlags)))
 	cmd.AddCommand(withPreRun(NewStringsCmd(globalFlags)))
-	cmd.AddCommand(withPreRun(NewSSHServerCmd(globalFlags)))
 	cmd.AddCommand(withPreRun(NewGetWorkspaceNameCmd(globalFlags)))
 	cmd.AddCommand(withPreRun(NewGetWorkspaceUIDCmd(globalFlags)))
 	cmd.AddCommand(withPreRun(NewGetWorkspaceConfigCommand(globalFlags)))
 	cmd.AddCommand(withPreRun(NewGetProviderNameCmd(globalFlags)))
 	cmd.AddCommand(withPreRun(NewCheckProviderUpdateCmd(globalFlags)))
-	cmd.AddCommand(withPreRun(NewSSHClientCmd()))
-	cmd.AddCommand(withPreRun(NewShellCmd()))
-	cmd.AddCommand(withPreRun(NewSSHGitCloneCmd()))
-	cmd.AddCommand(withPreRun(NewFleetServerCmd(globalFlags)))
-	cmd.AddCommand(withPreRun(NewDockerCredentialsHelperCmd(globalFlags)))
 	cmd.AddCommand(withPreRun(NewGetImageCmd(globalFlags)))
 	cmd.AddCommand(withPreRun(NewGetImagePlatformsCmd(globalFlags)))
 	cmd.AddCommand(withPreRun(NewBrowserTunnelCmd(globalFlags)))
-	cmd.AddCommand(withPreRun(NewWidenSharedFileCmd(globalFlags)))
-	cmd.AddCommand(withPreRun(NewInstallGHWrapperCmd()))
+
+	inworkspace.AddInternalCommands(cmd, globalFlags)
 
 	return cmd
 }

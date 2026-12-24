@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/cmd/cliruntime"
 	pkgflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/spf13/cobra"
@@ -37,13 +38,13 @@ func TestOptInEnvFlags_AppliesEnvValueToFlag(t *testing.T) {
 		{
 			flagName:   "log-format",
 			envName:    "DEVSY_LOG_FORMAT",
-			want:       logFormatJSON,
+			want:       cliruntime.LogFormatJSON,
 			persistent: true,
 		},
 		{
 			flagName:   "result-format",
 			envName:    "DEVSY_RESULT_FORMAT",
-			want:       logFormatJSON,
+			want:       cliruntime.LogFormatJSON,
 			persistent: true,
 		},
 		{flagName: "no-status", envName: "DEVSY_NO_STATUS", want: "true", persistent: true},

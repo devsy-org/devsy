@@ -48,6 +48,7 @@ func TestServer_ListsAllTools(t *testing.T) {
 		"workspace_list", "workspace_status", "workspace_start", "workspace_stop",
 		"workspace_delete", "workspace_create", workspaceExec,
 		"provider_list", "provider_add", "provider_delete", "provider_use",
+		"provider_profiles",
 		"task_status", "task_logs", "task_cancel", "workspace_setup_logs",
 	}
 	have := map[string]bool{}

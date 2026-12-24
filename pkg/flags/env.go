@@ -1,11 +1,11 @@
 package flags
 
 import (
+	"fmt"
 	"os"
 	"strings"
 
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/log"
 	pflag "github.com/spf13/pflag"
 )
 
@@ -29,7 +29,7 @@ const EnvAnnotation = "devsy_env"
 //
 // Failure modes are loud by design:
 //   - panics if the flag is not registered (programmer bug at startup);
-//   - log.Fatalf if the env value is rejected by the flag's type (operator bug;
+//   - exits with a message if the env value is rejected by the flag's type (operator bug;
 //     e.g. DEVSY_DEBUG=garbage on a bool flag). This matches the contract of
 //     the prior inheritFlagsFromEnvironment loop so misconfigured env vars are
 //     never silently ignored.
@@ -48,7 +48,15 @@ func BindEnv(fs *pflag.FlagSet, flagName string) {
 		return
 	}
 	if err := fs.Set(flagName, value); err != nil {
-		log.Fatalf("invalid value %q for %s (flag --%s): %v", value, envName, flagName, err)
+		_, _ = fmt.Fprintf(
+			os.Stderr,
+			"invalid value %q for %s (flag --%s): %v\n",
+			value,
+			envName,
+			flagName,
+			err,
+		)
+		os.Exit(1)
 	}
 	f.DefValue = value
 }

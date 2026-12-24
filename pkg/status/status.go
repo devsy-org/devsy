@@ -166,6 +166,16 @@ type skipFinalStatus interface {
 	SkipFinalStatus() bool
 }
 
+var ErrSkipped = errors.New("operation skipped")
+
+type skipError struct{ reason string }
+
+func (e *skipError) Error() string { return e.reason }
+
+func (e *skipError) Is(target error) bool { return target == ErrSkipped }
+
+func NewSkip(reason string) error { return &skipError{reason: reason} }
+
 // Run reports an operation lifecycle and returns the callback error.
 func Run(
 	ctx context.Context,
@@ -215,10 +225,13 @@ func Run(
 		Step:              operation.Step,
 		Duration:          time.Since(start),
 	}
-	if err != nil {
+	switch {
+	case errors.Is(err, ErrSkipped):
+		done.State = StateSkipped
+	case err != nil:
 		done.State = StateFailed
 		done.Error = ErrorFrom(err)
-	} else {
+	default:
 		done.State = StateSucceeded
 	}
 	reporter.Report(done)

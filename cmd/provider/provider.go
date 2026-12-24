@@ -18,6 +18,7 @@ func NewProviderCmd(flags *flags.GlobalFlags) *cobra.Command {
 	providerCmd.AddCommand(NewIconCmd(flags))
 	providerCmd.AddCommand(NewInitCmd(flags))
 	providerCmd.AddCommand(NewListCmd(flags))
+	providerCmd.AddCommand(NewProfileCmd(flags))
 	providerCmd.AddCommand(NewRenameCmd(flags))
 	providerCmd.AddCommand(NewSetCmd(flags))
 	providerCmd.AddCommand(NewSetSourceCmd(flags))

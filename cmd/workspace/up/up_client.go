@@ -2,6 +2,7 @@ package up
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -69,6 +70,10 @@ func (cmd *UpCmd) prepareClient(
 		return nil, err
 	}
 
+	if err := checkFeatures(cmd.AdditionalFeatures); err != nil {
+		return nil, err
+	}
+
 	cmd.resolveSSHConfig(devsyConfig)
 	args = cmd.ensureArgs(args)
 
@@ -98,6 +103,7 @@ func (cmd *UpCmd) prepareClient(
 	// The early existence check can be stale: only a workspace this call created may be
 	// removed on failure, so anything resolved with another UID counts as existing.
 	existed = existed || !createdByUs(client, params.UID)
+	cmd.restoreFeatures(client.WorkspaceConfig())
 	if err := cmd.postResolveWorkspace(ctx, devsyConfig, client, existed); err != nil {
 		return nil, err
 	}
@@ -356,12 +362,27 @@ func (cmd *UpCmd) validateResolvedID(
 
 	// An edit could have claimed the default label while the workspace was resolving.
 	return workspace2.WithPresentationLock(func() error {
+		label, err := committedDisplayName(devsyConfig.DefaultContext, ws)
+		if err != nil {
+			return err
+		}
 		return workspace2.ValidatePresentation(
 			devsyConfig,
-			workspace2.PresentationCandidate{ID: ws.ID, DisplayName: ws.EffectiveDisplayName()},
+			workspace2.PresentationCandidate{ID: ws.ID, DisplayName: label},
 			workspace2.SSHConfigLocation{},
 		)
 	})
+}
+
+func committedDisplayName(context string, ws *provider2.Workspace) (string, error) {
+	committed, err := provider2.LoadWorkspaceConfig(context, ws.ID)
+	if errors.Is(err, os.ErrNotExist) {
+		return ws.EffectiveDisplayName(), nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("load workspace %q: %w", ws.ID, err)
+	}
+	return committed.EffectiveDisplayName(), nil
 }
 
 func (cmd *UpCmd) prepareClientEnvironment(
@@ -405,7 +426,14 @@ func (cmd *UpCmd) prepareResolvedWorkspaceSecrets(
 	if err != nil {
 		return err
 	}
-	return cmd.prepareSecretsWithProject(ctx, devsyConfig, projectSecrets)
+	saveWorkspaceEnv, err := cmd.restoreWorkspaceEnv(client)
+	if err != nil {
+		return err
+	}
+	if err := cmd.prepareSecretsWithProject(ctx, devsyConfig, projectSecrets); err != nil {
+		return err
+	}
+	return saveWorkspaceEnv()
 }
 
 // ensureArgs returns args unchanged unless either --from-snapshot or --source is
@@ -426,6 +454,26 @@ func (cmd *UpCmd) ensureArgsForFromSnapshot(args []string) []string {
 	return cmd.ensureArgs(args)
 }
 
+func checkFeatures(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	var features map[string]any
+	if err := json.Unmarshal([]byte(raw), &features); err != nil {
+		return fmt.Errorf("parse %s JSON: %w", names.Flag(names.Features), err)
+	}
+	if features == nil {
+		return fmt.Errorf("%s must be a JSON object", names.Flag(names.Features))
+	}
+	return nil
+}
+
+func (cmd *UpCmd) restoreFeatures(workspace *provider2.Workspace) {
+	if cmd.AdditionalFeatures == "" && workspace != nil {
+		cmd.AdditionalFeatures = workspace.DevContainerFeatures
+	}
+}
+
 func (cmd *UpCmd) resolveParams(
 	args []string, source *provider2.WorkspaceSource, devsyConfig *config.Config,
 ) workspace2.ResolveParams {
@@ -436,12 +484,18 @@ func (cmd *UpCmd) resolveParams(
 		DesiredID:           cmd.ID,
 		DesiredMachine:      cmd.Machine,
 		ProviderUserOptions: cmd.ProviderOptions,
-		ReconfigureProvider: cmd.Reconfigure,
-		DevContainerImage:   cmd.DevContainerImage,
-		DevContainerPath:    cmd.DevContainerPath,
-		DevContainerID:      cmd.DevContainerID,
-		DevContainerSource:  cmd.DevContainerSource,
-		SSHConfigPath:       cmd.SSHConfigPath,
+		MachineProfile:      cmd.MachineProfile,
+		Expiry: &workspace2.ExpiryRequest{
+			After:    cmd.ExpiresAfter,
+			OnExpiry: cmd.OnExpiry,
+		},
+		ReconfigureProvider:  cmd.Reconfigure,
+		DevContainerImage:    cmd.DevContainerImage,
+		DevContainerFeatures: cmd.AdditionalFeatures,
+		DevContainerPath:     cmd.DevContainerPath,
+		DevContainerID:       cmd.DevContainerID,
+		DevContainerSource:   cmd.DevContainerSource,
+		SSHConfigPath:        cmd.SSHConfigPath,
 		SSHConfigIncludePath: devsyConfig.ContextOption(
 			config.ContextOptionSSHConfigIncludePath,
 		),

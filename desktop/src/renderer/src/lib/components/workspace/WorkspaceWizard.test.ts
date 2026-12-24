@@ -29,10 +29,22 @@ vi.mock("$lib/stores/imageCatalog.js", async () => {
     imageCatalog: writable({
       images: [],
       categories: [],
+      agents: [
+        {
+          id: "claude-code",
+          name: "Claude Code",
+          publisher: "official",
+          maintainer: "Anthropic",
+          features: {
+            "ghcr.io/anthropics/devcontainer-features/claude-code:1": {},
+          },
+        },
+      ],
       loading: false,
     }),
     loadImageCatalog: vi.fn(),
     filterImages: actual.filterImages,
+    agentFeatures: actual.agentFeatures,
     isImageCompatible: actual.isImageCompatible,
   }
 })
@@ -1201,6 +1213,32 @@ describe("WorkspaceWizard", () => {
         devcontainer: undefined,
         prebuildRepository: "ghcr.io/org/prebuilds",
       }),
+    )
+    unmount()
+  })
+
+  it("forwards the features of a ticked coding agent to workspaceUp", async () => {
+    providers.set([makeProvider("docker")])
+    const { getByText, getByRole, unmount } = render(WorkspaceWizard, {
+      props: { open: true },
+    })
+    await flushAsync()
+    await fireEvent.click(getByText("docker"))
+    await flushAsync()
+    await fireEvent.click(getAllContinue()[0])
+    await flushAsync()
+    await fireEvent.click(getByText("Python"))
+    await flushAsync()
+    await fireEvent.click(getActiveContinue(getByText))
+    await flushAsync()
+    await fireEvent.click(getByRole("checkbox", { name: /Claude Code/ }))
+    await fireEvent.click(getActiveContinue(getByText))
+    await flushAsync()
+    await fireEvent.click(getLaunchButton())
+    await flushAsync()
+
+    expect(workspaceUp.mock.calls[0][0].features).toBe(
+      '{"ghcr.io/anthropics/devcontainer-features/claude-code:1":{}}',
     )
     unmount()
   })

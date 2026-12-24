@@ -45,6 +45,8 @@ type ProviderConfig struct {
 	// Options are the provider options.
 	Options map[string]*types.Option `json:"options,omitempty"`
 
+	MachineProfiles map[string]*MachineProfile `json:"machineProfiles,omitempty"`
+
 	// Agent allows you to override agent configuration
 	Agent ProviderAgentConfig `json:"agent"`
 
@@ -148,6 +150,15 @@ type ProviderAgentConfig struct {
 	Microsandbox ProviderMicrosandboxDriverConfig `json:"microsandbox"`
 
 	External ProviderExternalDriverConfig `json:"external,omitzero"`
+}
+
+type ContainerAgentConfig struct {
+	Local types.StrBool `json:"local,omitempty"`
+}
+
+func (c ContainerAgentConfig) IsLocal() bool {
+	local, _ := c.Local.Bool()
+	return local
 }
 
 type ProviderDockerlessOptions struct {

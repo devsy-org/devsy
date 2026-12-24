@@ -217,6 +217,13 @@ func (cmd *UpCmd) registerWorkspaceIdentityFlags(upCmd *cobra.Command) {
 			"Create the workspace from a snapshot ref instead of the given source"),
 		flags.StringArray(&cmd.ProviderOptions, names.ProviderOption, nil,
 			"Provider option (KEY=VALUE, repeatable)"),
+		flags.String(&cmd.MachineProfile, names.MachineProfile, "",
+			"Machine profile for a new workspace (see 'devsy provider profile list')"),
+		flags.Duration(&cmd.ExpiresAfter, names.ExpiresAfter, 0,
+			"How long until the workspace expires, for example 8h"),
+		flags.String(&cmd.OnExpiry, names.OnExpiry, "",
+			"What pruning does to an expired workspace: stop (default) or delete. "+
+				"delete removes the workspace and any work that was not pushed"),
 		flags.Bool(&cmd.Reconfigure, names.Reconfigure, false,
 			"Reconfigure this workspace's options (Devsy Platform only)"),
 		flags.Bool(&cmd.Prebuild, names.Prebuild, false,
@@ -243,9 +250,11 @@ func (cmd *UpCmd) registerWorkspaceSecretsFlags(upCmd *cobra.Command) {
 	flags.Add(
 		upCmd,
 		flags.StringArray(&cmd.WorkspaceEnv, names.WorkspaceEnv, nil,
-			"Env var for the workspace (KEY=VALUE, repeatable)"),
+			"Env var for the workspace (KEY=VALUE, repeatable). "+
+				"Saved as plain text on this machine and reused; pass KEY= to stop saving it"),
 		flags.StringSlice(&cmd.WorkspaceEnvFile, names.WorkspaceEnvFile, nil,
-			"File of env vars for the workspace"),
+			"File of env vars for the workspace. "+
+				"Values are saved on this machine like --workspace-env"),
 		flags.String(&cmd.SecretsFile, names.SecretsFile, "",
 			`JSON file ({"KEY":"value"}) of secrets for lifecycle commands`),
 		flags.StringArray(

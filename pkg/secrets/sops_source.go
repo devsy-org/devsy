@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/getsops/sops/v3/decrypt"
 	"github.com/joho/godotenv"
 	"gopkg.in/yaml.v3"
 )
@@ -27,6 +26,22 @@ const (
 // SOPSSource resolves values from one SOPS-encrypted document. A source is
 // command-scoped: decrypted values are cached in memory for the lifetime of the
 // source instance.
+type SOPSDecryptor struct {
+	Data func(encrypted []byte, format string) ([]byte, error)
+	File func(path, format string) ([]byte, error)
+}
+
+var sopsDecryptor = SOPSDecryptor{
+	Data: func([]byte, string) ([]byte, error) { return nil, errSOPSUnavailable },
+	File: func(string, string) ([]byte, error) { return nil, errSOPSUnavailable },
+}
+
+var errSOPSUnavailable = errors.New("SOPS decryption is not available in this program")
+
+func SetSOPSDecryptor(decryptor SOPSDecryptor) {
+	sopsDecryptor = decryptor
+}
+
 type SOPSSource struct {
 	name      string
 	path      string
@@ -119,7 +134,7 @@ func (s *SOPSSource) decrypt(format string) ([]byte, error) {
 		err       error
 	)
 	if s.encrypted != nil {
-		plaintext, err = decrypt.Data(s.encrypted, format)
+		plaintext, err = sopsDecryptor.Data(s.encrypted, format)
 	} else {
 		if s.path == "" {
 			return nil, fmt.Errorf("SOPS source %q has no path", s.name)
@@ -127,7 +142,7 @@ func (s *SOPSSource) decrypt(format string) ([]byte, error) {
 		if _, statErr := os.Stat(s.path); statErr != nil {
 			return nil, fmt.Errorf("read SOPS source %q: %w", s.name, statErr)
 		}
-		plaintext, err = decrypt.File(s.path, format)
+		plaintext, err = sopsDecryptor.File(s.path, format)
 	}
 	if err != nil {
 		// Error must not include encrypted/decrypted document contents.

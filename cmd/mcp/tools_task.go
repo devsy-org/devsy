@@ -258,6 +258,9 @@ func detachedUpArgs(g *flags.GlobalFlags, in createInput) ([]string, error) {
 			return nil, fmt.Errorf("%s must not start with '-'", field)
 		}
 	}
+	if _, err := parseExpiresAfter(in.ExpiresAfter); err != nil {
+		return nil, err
+	}
 	provider := in.Provider
 	if provider == "" {
 		provider = g.Provider
@@ -276,6 +279,9 @@ func detachedUpArgs(g *flags.GlobalFlags, in createInput) ([]string, error) {
 		{names.Context, g.Context},
 		{names.IDE, ide},
 		{names.DevContainerPath, in.DevcontainerPath},
+		{names.MachineProfile, in.MachineProfile},
+		{names.ExpiresAfter, in.ExpiresAfter},
+		{names.OnExpiry, in.OnExpiry},
 		{names.ResultFormat, "json"},
 	} {
 		if flag.value != "" {

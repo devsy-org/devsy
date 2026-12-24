@@ -1,6 +1,7 @@
 import { writable } from "svelte/store"
 import { imageCatalogGet, imageCatalogRefresh } from "$lib/ipc/commands.js"
 import type {
+  CatalogAgent,
   CatalogCategory,
   CatalogImage,
   CatalogOrigin,
@@ -10,6 +11,7 @@ import type {
 type State = {
   images: CatalogImage[]
   categories: CatalogCategory[]
+  agents: CatalogAgent[]
   loading: boolean
   error?: string
   origin?: CatalogOrigin
@@ -18,6 +20,7 @@ type State = {
 const initial: State = {
   images: [],
   categories: [],
+  agents: [],
   loading: false,
   error: undefined,
   origin: undefined,
@@ -30,6 +33,7 @@ function apply(result: LoadCatalogResult): void {
   internal.set({
     images: result.catalog.images,
     categories: result.catalog.categories,
+    agents: result.catalog.agents ?? [],
     loading: false,
     error: undefined,
     origin: result.origin,
@@ -76,6 +80,19 @@ export function isImageCompatible(
 ): boolean {
   if (platforms.length === 0) return true
   return platforms.includes(hostPlatform)
+}
+
+export function agentFeatures(
+  agents: CatalogAgent[],
+  selected: string[],
+): string | undefined {
+  const features = Object.assign(
+    {},
+    ...agents
+      .filter((agent) => selected.includes(agent.id))
+      .map((agent) => agent.features),
+  )
+  return Object.keys(features).length > 0 ? JSON.stringify(features) : undefined
 }
 
 export function filterImages(

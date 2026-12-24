@@ -49,6 +49,8 @@ type Workspace struct {
 	// DevContainerImage is the container image to use, overriding whatever is in the devcontainer.json
 	DevContainerImage string `json:"devContainerImage,omitempty"`
 
+	DevContainerFeatures string `json:"devContainerFeatures,omitempty"`
+
 	// DevContainerPath is the path to the devcontainer.json relative to the
 	// workspace folder: the content root including the git subpath, if any.
 	DevContainerPath string `json:"devContainerPath,omitempty"`
@@ -70,6 +72,10 @@ type Workspace struct {
 
 	// LastUsedTimestamp holds the timestamp when this workspace was last accessed
 	LastUsedTimestamp types.Time `json:"lastUsed"`
+
+	ExpiresAt *types.Time `json:"expiresAt,omitempty"`
+
+	OnExpiry string `json:"onExpiry,omitempty"`
 
 	// Context is the context where this config file was loaded from
 	Context string `json:"context,omitempty"`
@@ -162,41 +168,6 @@ type ContainerLifecycleOwner string
 // ContainerLifecycleOwnerManagedDaemon means the container's main process is the
 // Devsy daemon, which owns the inactivity timer.
 const ContainerLifecycleOwnerManagedDaemon ContainerLifecycleOwner = "managedDaemon"
-
-type ContainerWorkspaceInfo struct {
-	// IDE holds the ide config options
-	IDE WorkspaceIDEConfig `json:"ide"`
-
-	// CLIOptions holds the cli options
-	CLIOptions CLIOptions `json:"cliOptions"`
-
-	// Dockerless holds custom dockerless configuration
-	Dockerless ProviderDockerlessOptions `json:"dockerless"`
-
-	// ContainerTimeout is the effective Go duration of inactivity after which
-	// the container is stopped. Empty disables it.
-	ContainerTimeout string `json:"containerInactivityTimeout,omitempty"`
-
-	// LifecycleOwner names the process that owns inactivity shutdown inside the
-	// container. Empty means the legacy detached daemon.
-	LifecycleOwner ContainerLifecycleOwner `json:"lifecycleOwner,omitempty"`
-
-	// Source is a WorkspaceSource to be used inside the container
-	Source WorkspaceSource `json:"source"`
-
-	// ContentFolder holds the folder where the content is stored
-	ContentFolder string `json:"contentFolder,omitempty"`
-
-	// PullFromInsideContainer determines if project should be pulled from Source when container starts
-	PullFromInsideContainer types.StrBool `json:"pullFromInsideContainer,omitempty"`
-
-	// Agent holds the agent info
-	Agent ProviderAgentConfig `json:"agent"`
-
-	// SetupRun names the retained setup history this container setup records
-	// into. Nil when no history is requested.
-	SetupRun *SetupRunRef `json:"setupRun,omitempty"`
-}
 
 // SetupRunRef identifies a retained setup history run and the workspace
 // generation it belongs to. It holds no secrets.
@@ -409,6 +380,22 @@ type CLIOptions struct {
 	ForceDockerless bool `json:"forceDockerless,omitempty"`
 	// ForceInternalBuildKit forces the use of internal BuildKit instead of docker buildx.
 	ForceInternalBuildKit bool `json:"forceInternalBuildKit,omitempty"`
+}
+
+type GitCheckoutOptions struct {
+	CloneStrategy         git.CloneStrategy
+	LFSMode               git.LFSMode
+	RecursiveSubmodules   bool
+	StrictHostKeyChecking bool
+}
+
+func (o CLIOptions) GitCheckout() GitCheckoutOptions {
+	return GitCheckoutOptions{
+		CloneStrategy:         o.GitCloneStrategy,
+		LFSMode:               o.GitLFSMode,
+		RecursiveSubmodules:   o.GitCloneRecursiveSubmodules,
+		StrictHostKeyChecking: o.StrictHostKeyChecking,
+	}
 }
 
 // BuildOptions extends CLIOptions with additional build-specific configuration.

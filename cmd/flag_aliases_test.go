@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/cmd/cliruntime"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -18,7 +19,7 @@ func TestGlobalFlags_LogFormat(t *testing.T) {
 	t.Setenv("DEVSY_LOG_FORMAT", "")
 	rootCmd, globalFlags := BuildRoot()
 	assert.Equal(t, "auto", globalFlags.LogFormat)
-	rootCmd.SetArgs([]string{flagLogFormat, formatJSON, "--version"})
+	rootCmd.SetArgs([]string{cliruntime.FlagLogFormat, formatJSON, "--version"})
 	require.NoError(t, rootCmd.Execute())
 	assert.Equal(t, formatJSON, globalFlags.LogFormat)
 }

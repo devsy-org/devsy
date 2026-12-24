@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
@@ -163,6 +164,9 @@ type createInput struct {
 	Provider         string `json:"provider,omitempty"`
 	IDE              string `json:"ide,omitempty"`
 	DevcontainerPath string `json:"devcontainer_path,omitempty"`
+	MachineProfile   string `json:"machine_profile,omitempty"`
+	ExpiresAfter     string `json:"expires_after,omitempty"`
+	OnExpiry         string `json:"on_expiry,omitempty"`
 	Background       bool   `json:"background,omitempty"`
 }
 
@@ -261,7 +265,13 @@ func registerWorkspaceCreateTool(s *sdkmcp.Server, g *flags.GlobalFlags, sem *op
 			"as emitted by workspace_list), an absolute local path, or a container " +
 			"image reference.\n" +
 			"provider: the name of a configured provider; see provider_list. " +
-			"Defaults to the active context's default provider.",
+			"Defaults to the active context's default provider.\n" +
+			"machine_profile: a named machine size from provider_profiles. It only " +
+			"applies when the workspace is new.\n" +
+			"expires_after: a duration such as 8h after which the workspace expires. " +
+			"on_expiry is 'stop' (default) or 'delete'. 'delete' permanently destroys " +
+			"the workspace, including work that was not pushed, so set it only when " +
+			"the user asked for that.",
 	}, safeHandler(func(
 		ctx context.Context, req *sdkmcp.CallToolRequest, in createInput,
 	) (*sdkmcp.CallToolResult, any, error) {
@@ -350,8 +360,26 @@ func createWorkspace(ctx context.Context, g *flags.GlobalFlags, in createInput) 
 	return ws.WorkspaceConfig(), nil
 }
 
+func parseExpiresAfter(value string) (time.Duration, error) {
+	if value == "" {
+		return 0, nil
+	}
+	after, err := time.ParseDuration(value)
+	if err != nil || after <= 0 {
+		return 0, fmt.Errorf("invalid expires_after %q, use a duration such as 8h", value)
+	}
+	return after, nil
+}
+
 func runUp(ctx context.Context, g *flags.GlobalFlags, in createInput) error {
+	expiresAfter, err := parseExpiresAfter(in.ExpiresAfter)
+	if err != nil {
+		return err
+	}
 	return up.RunFromOptions(ctx, g, up.Options{
+		MachineProfile:   in.MachineProfile,
+		ExpiresAfter:     expiresAfter,
+		OnExpiry:         in.OnExpiry,
 		Source:           in.Source,
 		Name:             in.Name,
 		Provider:         in.Provider,

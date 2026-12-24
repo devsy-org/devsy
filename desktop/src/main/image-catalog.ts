@@ -1,5 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises"
 import type {
+  CatalogAgent,
   CatalogCategory,
   CatalogImage,
   CatalogOrigin,
@@ -59,6 +60,34 @@ function isCatalogImage(value: unknown): value is CatalogImage {
   )
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value)
+}
+
+function isCatalogAgent(value: unknown): value is CatalogAgent {
+  if (!isPlainObject(value)) return false
+  const v = value as Partial<CatalogAgent>
+  return (
+    typeof v.id === "string" &&
+    typeof v.name === "string" &&
+    typeof v.maintainer === "string" &&
+    (v.publisher === "official" || v.publisher === "community") &&
+    (v.description === undefined || typeof v.description === "string") &&
+    isPlainObject(v.features) &&
+    Object.keys(v.features).length > 0 &&
+    Object.values(v.features).every(isPlainObject)
+  )
+}
+
+function withValidAgents(catalog: ImageCatalog): ImageCatalog {
+  const agents: unknown = catalog.agents
+  const valid = Array.isArray(agents) ? agents.filter(isCatalogAgent) : []
+  return {
+    ...catalog,
+    agents: [...new Map(valid.map((agent) => [agent.id, agent])).values()],
+  }
+}
+
 function isImageCatalog(value: unknown): value is ImageCatalog {
   if (!value || typeof value !== "object") return false
   const v = value as Partial<ImageCatalog>
@@ -108,6 +137,13 @@ async function readSeed(seedPath: string): Promise<ImageCatalog> {
 }
 
 export async function loadCatalog(
+  opts: LoadCatalogOptions,
+): Promise<LoadCatalogResult> {
+  const result = await loadRawCatalog(opts)
+  return { ...result, catalog: withValidAgents(result.catalog) }
+}
+
+async function loadRawCatalog(
   opts: LoadCatalogOptions,
 ): Promise<LoadCatalogResult> {
   const cache = await readCache(opts.cachePath)

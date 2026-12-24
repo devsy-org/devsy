@@ -178,7 +178,7 @@ func TestSyncMounts_SnapshotRestoresEvenWithStreamMountsFalse(t *testing.T) {
 	state := &containerState{
 		setupInfo: setupInfo,
 		workspaceInfo: &provider2.ContainerWorkspaceInfo{
-			Source: provider2.WorkspaceSource{Snapshot: ref.String()},
+			Source: provider2.ContainerSource{Snapshot: ref.String()},
 		},
 	}
 
@@ -213,7 +213,7 @@ func TestSyncMounts_SnapshotSkipsRestoreWhenMountNotEmpty(t *testing.T) {
 	state := &containerState{
 		setupInfo: setupInfo,
 		workspaceInfo: &provider2.ContainerWorkspaceInfo{
-			Source: provider2.WorkspaceSource{Snapshot: ref.String()},
+			Source: provider2.ContainerSource{Snapshot: ref.String()},
 		},
 	}
 
@@ -244,7 +244,7 @@ func TestSyncMounts_SnapshotMultiMountFailsLoudly(t *testing.T) {
 	state := &containerState{
 		setupInfo: setupInfo,
 		workspaceInfo: &provider2.ContainerWorkspaceInfo{
-			Source: provider2.WorkspaceSource{
+			Source: provider2.ContainerSource{
 				Snapshot: "example.com/acme/snapshots:my-ws-20260101000000",
 			},
 		},

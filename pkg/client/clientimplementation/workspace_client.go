@@ -28,7 +28,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/options"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/shell"
 	"github.com/devsy-org/devsy/pkg/ssh"
 	"github.com/devsy-org/devsy/pkg/status"
@@ -92,6 +92,16 @@ func (s *workspaceClient) WorkspaceConfig() *provider.Workspace {
 	defer s.m.Unlock()
 
 	return provider.CloneWorkspace(s.providerWorkspace)
+}
+
+func (s *workspaceClient) SetExpiry(expiresAt *types.Time, onExpiry string) {
+	s.m.Lock()
+	defer s.m.Unlock()
+
+	workspace := provider.CloneWorkspace(s.providerWorkspace)
+	workspace.ExpiresAt = expiresAt
+	workspace.OnExpiry = onExpiry
+	s.providerWorkspace = workspace
 }
 
 func (s *workspaceClient) AgentLocal() bool {
@@ -711,7 +721,7 @@ func runCommandExecution(ctx context.Context, opts RunCommandOptions) (retErr er
 
 	opts.Environ = append(opts.Environ, providerLogEnv()...)
 
-	redactor := secrets.NewEnvironmentRedactor(opts.Environ)
+	redactor := secretmask.NewEnvironmentRedactor(opts.Environ)
 	stdout := opts.Stdout
 	var redactingStdout *subprocess.StreamingRedactingWriter
 	if !opts.RawStdout {

@@ -81,10 +81,12 @@ type UnitRunner struct {
 	SaveReserveMinutes int      `yaml:"save_reserve_minutes" json:"-"`
 	RacePRPaths        []string `yaml:"race_pr_paths"        json:"-"`
 	Shards             int      `yaml:"shards"               json:"-"`
+	ShardsWithoutRace  int      `yaml:"shards_without_race"  json:"-"`
 }
 
 func (r UnitRunner) validate() error {
 	if r.Runner == "" || r.TimeoutMinutes <= 0 || r.Shards < 0 ||
+		r.ShardsWithoutRace < 0 ||
 		r.SaveReserveMinutes < 0 || r.SaveReserveMinutes >= r.TimeoutMinutes {
 		return fmt.Errorf(
 			"%w: %q needs a timeout above its save reserve",

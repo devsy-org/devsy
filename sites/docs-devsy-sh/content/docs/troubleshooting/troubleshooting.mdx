@@ -31,7 +31,7 @@ Each kind of output has one flag, and each flag has an environment variable.
 
 `auto` picks text on a terminal and JSON when the output is piped or `DEVSY_UI=true`. `plain` is an alias for `text`.
 
-The verbosity flags `-v`, `-vv`, `-vvv`, `--verbose`, `-q`, `--quiet`, `--debug` and `--log-output`, and `--json` on `devsy provider versions`, were removed. Using one fails with an error that names the replacement, for example `unknown flag: --debug (removed, use --log-level debug)`. At the root, `devsy -v` still prints the version. `DEVSY_DEBUG` is no longer read.
+The verbosity flags `-v`, `-vv`, `-vvv`, `--verbose`, `-q`, `--quiet` and `--debug`, and `--json` on `devsy provider versions`, were removed. Using one fails with an error that names the replacement, for example `unknown flag: --debug (removed, use --log-level debug)`. At the root, `devsy -v` still prints the version. `DEVSY_DEBUG` is no longer read. `--log-output` is accepted as another name for `--log-format`, so older scripts keep working.
 
 ### Reading CLI errors
 
@@ -125,6 +125,10 @@ A failed hook is still a successful read. The command exits zero and returns the
 ### Hide live progress while keeping diagnostics
 
 Pass `--no-status` to hide live progress messages. Diagnostics still follow `--log-level` and `--log-format`. A command's stdout and stderr stay on their original streams, and event and task recording continue. The flag does not turn off capture or history. `--log-level error` also leaves capture on, and setup history stays readable with both flags.
+
+### Output streams of `workspace exec`
+
+`devsy workspace exec` keeps stdout for the output of the command it runs. With `--result-format=json`, the JSON result goes to stderr after the command succeeds, next to any diagnostics. A failed command prints no result.
 
 ### VS Code editor launch diagnostics
 

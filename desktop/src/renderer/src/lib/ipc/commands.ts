@@ -92,6 +92,7 @@ export async function workspaceUp(params: {
   devcontainer?: string
   prebuildRepository?: string
   platform?: string
+  features?: string
   recovery?: boolean
   commandId?: string
 }): Promise<string> {

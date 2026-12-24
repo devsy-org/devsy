@@ -5,14 +5,17 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/logging/redact"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/options"
 	"github.com/devsy-org/devsy/pkg/provider"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/transport"
 	"github.com/devsy-org/devsy/pkg/types"
 )
@@ -115,18 +118,86 @@ type lifecycleStep struct {
 func (e *machineExecutor) lifecycleCommand(ctx context.Context, step lifecycleStep) error {
 	name, command := step.name, step.command
 	verb, pastVerb := step.verb, step.pastVerb
-	writer := log.Writer(log.LevelInfo)
-	defer func() { _ = writer.Close() }()
-
-	return e.execute(ctx, execConfig{
+	return e.executeReportingOutput(ctx, execConfig{
 		name:         name,
 		command:      command,
-		stdout:       writer,
-		stderr:       writer,
 		withProgress: true,
 		startMsg:     verb + " machine",
 		doneMsg:      pastVerb + " machine",
 	})
+}
+
+const (
+	failureOutputLines = 5
+	failureOutputBytes = 2048
+)
+
+func (e *machineExecutor) executeReportingOutput(ctx context.Context, cfg execConfig) error {
+	passwords, options := e.providerSecrets()
+	output := log.NewJSONLogStreamer(log.StreamerOptions{
+		FallbackLevel: log.LevelInfo,
+		CaptureLines:  failureOutputLines,
+		CaptureBytes:  failureOutputBytes,
+		Redactor: secretmask.Combine(
+			secretmask.NewRedactor(passwords),
+			secretmask.NewEnvironmentRedactor(options),
+		),
+	})
+	cfg.stdout = output
+	cfg.stderr = output
+
+	err := e.execute(ctx, cfg)
+	_ = output.Close()
+	if err == nil {
+		return nil
+	}
+	return withProviderOutput(err, output.ErrorOutput(), failureMasker(passwords, options))
+}
+
+func (e *machineExecutor) providerSecrets() (passwords, options []string) {
+	values := provider.CombineOptions(
+		nil,
+		e.client.machine,
+		e.client.devsyConfig.ProviderOptions(e.client.config.Name),
+	)
+	for name, value := range values {
+		entry := name + "=" + value.Value
+		options = append(options, entry)
+		if option := e.client.config.Options[name]; option != nil && option.Password {
+			passwords = append(passwords, entry)
+		}
+	}
+	return passwords, options
+}
+
+func failureMasker(passwords, options []string) *redact.Redactor {
+	values := make([]string, 0, len(passwords))
+	for _, entry := range passwords {
+		_, value, _ := strings.Cut(entry, "=")
+		values = append(values, value)
+	}
+	return redact.New(redact.Options{
+		Values:             values,
+		Environment:        append(os.Environ(), options...),
+		SplitExplicitLines: true,
+	})
+}
+
+func withProviderOutput(err error, output string, masker *redact.Redactor) error {
+	var lines []string
+	for line := range strings.SplitSeq(masker.RedactDiagnostic(output), "\n") {
+		if text := strings.TrimSpace(log.PlainText(line)); text != "" {
+			lines = append(lines, text)
+		}
+	}
+	if len(lines) == 0 {
+		return err
+	}
+	return fmt.Errorf(
+		"%w\nprovider output:\n%s",
+		err,
+		masker.RedactDiagnostic(strings.Join(lines, "\n")),
+	)
 }
 
 func (s *machineClient) Provider() string {
@@ -322,14 +393,9 @@ func (s *machineClient) Delete(ctx context.Context, options client.DeleteOptions
 		}
 	}
 
-	writer := log.Writer(log.LevelInfo)
-	defer func() { _ = writer.Close() }()
-
-	err := s.executor.execute(ctx, execConfig{
+	err := s.executor.executeReportingOutput(ctx, execConfig{
 		name:         "delete",
 		command:      s.config.Exec.Delete,
-		stdout:       writer,
-		stderr:       writer,
 		withProgress: true,
 		startMsg:     "deleting machine",
 		doneMsg:      "deleted machine",

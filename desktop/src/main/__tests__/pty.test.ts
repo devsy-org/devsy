@@ -65,6 +65,16 @@ describe("PtyManager", () => {
     },
   )
 
+  it("ignores a resize for a session that has already ended", () => {
+    const manager = new PtyManager({
+      binaryPath: "/devsy",
+      getMainWindow: () => null,
+      spawnPty: vi.fn(),
+    })
+
+    expect(() => manager.resizeSession("gone", 80, 24)).not.toThrow()
+  })
+
   it("starts local shells in the user's home directory", () => {
     const proc = {
       onData: vi.fn(),

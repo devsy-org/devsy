@@ -18,13 +18,18 @@ func GenerateScript(script string, params *Params) (string, error) {
 		"DownloadBase":    params.DownloadURLs.Base,
 		"DownloadAmd":     params.DownloadURLs.Amd,
 		"DownloadArm":     params.DownloadURLs.Arm,
+		"PreferredAmd":    params.DownloadURLs.PreferredAmd,
+		"PreferredArm":    params.DownloadURLs.PreferredArm,
 	}
 	for _, name := range []string{"Command", "ExistsCheck"} {
 		if strings.ContainsRune(values[name], 0) {
 			return "", fmt.Errorf("%s contains NUL", name)
 		}
 	}
-	for _, name := range []string{"InstallDir", "InstallFilename", "DownloadBase", "DownloadAmd", "DownloadArm"} {
+	for _, name := range []string{
+		"InstallDir", "InstallFilename", "DownloadBase",
+		"DownloadAmd", "DownloadArm", "PreferredAmd", "PreferredArm",
+	} {
 		quoted, err := QuotePOSIXLiteral(values[name])
 		if err != nil {
 			return "", fmt.Errorf("quote %s: %w", name, err)

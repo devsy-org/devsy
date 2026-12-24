@@ -2,6 +2,7 @@ package log
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -54,11 +55,24 @@ func TestInitFormatFromEnvironmentAndAliases(t *testing.T) {
 	}
 }
 
+func pipeStderr(t *testing.T) {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	original := os.Stderr
+	os.Stderr = writer
+	t.Cleanup(func() {
+		os.Stderr = original
+		_ = writer.Close()
+		_ = reader.Close()
+	})
+}
+
 func TestResolveFormat(t *testing.T) {
+	pipeStderr(t)
 	assert.Equal(t, "text", resolveFormat("plain"))
 	assert.Equal(t, "json", resolveFormat("json"))
 	assert.Equal(t, "logfmt", resolveFormat("logfmt"))
-	// Test stderr is not a terminal, so auto means json.
 	assert.Equal(t, "json", resolveFormat(FormatAuto))
 	assert.Equal(t, "json", resolveFormat(""))
 }

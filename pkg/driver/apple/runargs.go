@@ -173,22 +173,6 @@ func addPlatform(
 	return append(args, "--platform="+options.Platform)
 }
 
-// redactArgs masks the values of secret-bearing flags (-e, --build-arg) for
-// logging, so env vars and build args carrying tokens are not written in plaintext.
-func redactArgs(args []string) string {
-	redacted := make([]string, len(args))
-	copy(redacted, args)
-	for i := 0; i < len(redacted)-1; i++ {
-		if redacted[i] != "-e" && redacted[i] != "--build-arg" {
-			continue
-		}
-		if key, _, found := strings.Cut(redacted[i+1], "="); found {
-			redacted[i+1] = key + "=****"
-		}
-	}
-	return strings.Join(redacted, " ")
-}
-
 // cleanMount strips Docker Desktop-only mount options (consistency=, bind-create-src=)
 // that Apple's `container` rejects.
 func cleanMount(mount string) string {

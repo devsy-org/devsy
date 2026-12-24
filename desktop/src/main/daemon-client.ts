@@ -1,13 +1,15 @@
 import http from "node:http"
+import { homedir } from "node:os"
+import { join } from "node:path"
 
 const SOCKET_SUFFIX = "devsy-local.sock"
 const REQUEST_TIMEOUT = 3000
 
-function getDefaultSocketPath(): string {
+export function getDefaultSocketPath(): string {
   if (process.platform === "win32") {
     return `\\\\.\\pipe\\${SOCKET_SUFFIX}`
   }
-  return `/tmp/${SOCKET_SUFFIX}`
+  return join(homedir(), ".devsy", SOCKET_SUFFIX)
 }
 
 export class DaemonClient {

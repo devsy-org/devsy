@@ -56,7 +56,7 @@ jobs:
       # Only a push to main can skip the heavy jobs, and only when the previous
       # main commit had a finished run. Scheduled and manual runs never skip,
       # and a failed or missing result here means a full run.
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         id: scope_go
         if: github.event_name == 'push' && !github.event.forced
         continue-on-error: true
@@ -177,7 +177,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
 
@@ -209,7 +209,7 @@ jobs:
         with:
           fetch-depth: 2
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
 
@@ -246,7 +246,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -295,11 +295,11 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 26
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.15"
       - name: setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
       - name: Validate skill and installer compatibility
@@ -360,7 +360,7 @@ jobs:
 
       - name: setup Go
         id: go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache: false
@@ -450,7 +450,7 @@ jobs:
       - uses: ./.github/actions/relocate-tmp
       - name: setup Go
         id: go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache: false
@@ -518,7 +518,7 @@ jobs:
 
       - name: setup Go
         id: go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache: false
@@ -620,7 +620,7 @@ jobs:
       DEVSY_POOL_SIDECAR_IMAGE: devsy-pool-sidecar:ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
       - name: Build local sidecar
@@ -652,7 +652,7 @@ jobs:
 
       - name: setup Go
         id: go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache: false
@@ -755,7 +755,7 @@ jobs:
 
       # A restored cache costs more than it saves here: Windows restore takes
       # about 3 min and goreleaser builds are no faster with it.
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache: false
@@ -810,6 +810,7 @@ jobs:
           version: "~> v2"
           args: >-
             build --id devsy-${{ matrix.os }} --snapshot
+            ${{ matrix.os == 'linux' && '--id devsy-agent' || '' }}
             ${{ matrix.os == 'linux' && '--single-target' || '' }}
         env:
           DEVSY_CLI_VERSION: v0.0.0
@@ -823,7 +824,9 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: devsy-${{ matrix.os }}
-          path: dist/devsy-${{ matrix.os }}_*/devsy-${{ matrix.os }}-*
+          path: |
+            dist/devsy-${{ matrix.os }}_*/devsy-${{ matrix.os }}-*
+            dist/devsy-agent_*/devsy-agent-*
 
       - name: build MicroSandbox CI helper
         if: matrix.os == 'linux' && matrix.build_microsandbox
@@ -895,7 +898,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
 
@@ -1096,8 +1099,8 @@ jobs:
       - name: cache microsandbox release bundle (Linux)
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/microsandbox-linux-x86_64-v0.7.13.tar.gz
-          key: ${{ runner.os }}-${{ runner.arch }}-microsandbox-bundle-v0.7.13
+          path: ${{ runner.temp }}/microsandbox-linux-x86_64-v0.8.7.tar.gz
+          key: ${{ runner.os }}-${{ runner.arch }}-microsandbox-bundle-v0.8.7
 
       - name: install checksum-pinned microsandbox (Linux)
         timeout-minutes: 5
@@ -1324,7 +1327,7 @@ jobs:
 
       - name: setup Go for WSLg tests
         if: matrix.setup_docker_wsl
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           # Restoring the roughly 2 GB unit cache takes about 5 minutes on Windows.
@@ -1339,7 +1342,7 @@ jobs:
         if: matrix.setup_docker_wsl
         continue-on-error: true
         timeout-minutes: 5
-        uses: Vampire/setup-wsl@614202866847d986a4f737ae6020b760283d3f5a # v7.1.1
+        uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
         with:
           distribution: Ubuntu-24.04
           use-cache: true
@@ -1347,7 +1350,7 @@ jobs:
       - name: setup WSL2 Ubuntu (retry)
         if: matrix.setup_docker_wsl && steps.setup_wsl.outcome != 'success'
         timeout-minutes: 5
-        uses: Vampire/setup-wsl@614202866847d986a4f737ae6020b760283d3f5a # v7.1.1
+        uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
         with:
           distribution: Ubuntu-24.04
           use-cache: true
@@ -1471,7 +1474,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
 

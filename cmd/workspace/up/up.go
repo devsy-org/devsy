@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/pkg/agent/tunnel"
@@ -45,6 +46,9 @@ type UpCmd struct {
 	Machine string
 
 	ProviderOptions []string
+	MachineProfile  string
+	ExpiresAfter    time.Duration
+	OnExpiry        string
 
 	FromSnapshot string // snapshot ref to restore from, e.g. ghcr.io/acme/s:my-ws-20260731150405-abcxyz
 
@@ -112,7 +116,10 @@ type Options struct {
 	ContainerEnv map[string]string
 	// RemoteUser is the remoteUser to replay under the same
 	// suppressed-discovery circumstances as RunArgs. Used by snapshot restore.
-	RemoteUser string
+	RemoteUser     string
+	MachineProfile string
+	ExpiresAfter   time.Duration
+	OnExpiry       string
 }
 
 type HeadlessOptions struct {
@@ -157,7 +164,14 @@ func RunHeadless(
 	if err != nil {
 		return nil, err
 	}
+	saveWorkspaceEnv, err := cmd.restoreWorkspaceEnv(client)
+	if err != nil {
+		return nil, err
+	}
 	if err := cmd.prepareSecretsWithProject(ctx, opts.DevsyConfig, project); err != nil {
+		return nil, err
+	}
+	if err := saveWorkspaceEnv(); err != nil {
 		return nil, err
 	}
 	cmd.prepareWorkspace(client)
@@ -250,6 +264,9 @@ func buildUpCmd(g *flags.GlobalFlags, opts Options) *UpCmd {
 	cmd.RunArgs = opts.RunArgs
 	cmd.ContainerEnv = opts.ContainerEnv
 	cmd.RemoteUser = opts.RemoteUser
+	cmd.MachineProfile = opts.MachineProfile
+	cmd.ExpiresAfter = opts.ExpiresAfter
+	cmd.OnExpiry = opts.OnExpiry
 	if opts.Name != "" {
 		cmd.ID = opts.Name
 	}

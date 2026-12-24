@@ -20,7 +20,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/subprocess"
 )
 
@@ -480,6 +480,7 @@ func Tunnel(ctx context.Context, opts TunnelOptions) error {
 			})
 		},
 		IsLocal:                     false,
+		WorkspaceAgent:              true,
 		RemoteAgentPath:             remoteAgentPath,
 		DownloadURL:                 opts.DownloadURL,
 		PreferDownloadFromRemoteUrl: new(false),
@@ -536,7 +537,7 @@ func dockerReachable(dockerOverride string, envs map[string]string) (bool, error
 	redactionEnv := append(os.Environ(), env...)
 	result, err := subprocess.Run(context.Background(), docker, args, subprocess.Options{
 		Env:      env,
-		Redactor: secrets.NewEnvironmentRedactor(redactionEnv),
+		Redactor: secretmask.NewEnvironmentRedactor(redactionEnv),
 	})
 	if err != nil {
 		return dockerPSError(docker, dockerOverride, result.DiagnosticOutput(), err)

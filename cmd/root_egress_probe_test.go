@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/devsy-org/devsy/cmd/cliruntime"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/pool/probe"
@@ -30,7 +31,9 @@ func (s *EgressProbeCLISuite) assertProbeUsage(proxy string, args ...string) {
 
 	originalArgs, originalStderr := os.Args, os.Stderr
 	t.Cleanup(func() { os.Args, os.Stderr = originalArgs, originalStderr })
-	os.Args = append([]string{devsy, internalCommand, probe.CommandName, "--proxy", proxy}, args...)
+	os.Args = append(
+		[]string{devsy, cliruntime.InternalCommand, probe.CommandName, "--proxy", proxy},
+		args...)
 
 	read, write, err := os.Pipe()
 	s.Require().NoError(err)

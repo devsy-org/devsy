@@ -1,9 +1,6 @@
 package flags
 
 import (
-	"errors"
-	"os"
-
 	pkgflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/platform"
@@ -84,6 +81,8 @@ func registerOutputFlags(flags *flag.FlagSet, globalFlags *GlobalFlags) {
 }
 
 func registerHiddenFlags(flags *flag.FlagSet, globalFlags *GlobalFlags) {
+	flags.StringVar(&globalFlags.LogFormat, names.LogOutput, "auto", "Alias for --log-format")
+	_ = flags.MarkHidden(names.LogOutput)
 	flags.Var(&globalFlags.Owner, names.Owner, "Show platform workspaces for owner")
 	_ = flags.MarkHidden(names.Owner)
 	flags.StringVar(&globalFlags.UID, names.UID, "", "Set UID for workspace")
@@ -111,25 +110,4 @@ func BindGlobalEnv(flags *flag.FlagSet) {
 	for _, name := range globalEnvFlags {
 		pkgflags.BindEnv(flags, name)
 	}
-}
-
-func BindPassiveGlobalEnv(flags *flag.FlagSet) error {
-	for _, name := range globalEnvFlags {
-		if err := bindPassiveEnvFlag(flags, name); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func bindPassiveEnvFlag(flags *flag.FlagSet, name string) error {
-	envName := pkgflags.EnvName(name)
-	if err := flags.SetAnnotation(name, pkgflags.EnvAnnotation, []string{envName}); err != nil {
-		return err
-	}
-	value := os.Getenv(envName)
-	if value != "" && flags.Set(name, value) != nil {
-		return errors.New("invalid inherited flag for dependency inspection")
-	}
-	return nil
 }

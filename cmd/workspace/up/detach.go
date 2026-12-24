@@ -76,9 +76,6 @@ func (cmd *UpCmd) checkDetachedPresentationContext(
 	cfg *config.Config,
 	workspaceID string,
 ) error {
-	if !cmd.hasPresentation() {
-		return nil
-	}
 	existed := workspaceID == ""
 	if !existed {
 		found, err := workspace2.CheckExists(

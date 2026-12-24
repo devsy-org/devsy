@@ -5,7 +5,7 @@ import (
 
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/workspacelogs"
 )
 
@@ -27,7 +27,7 @@ func (cmd *UpCmd) startSetupRun(client client2.BaseWorkspaceClient) *workspacelo
 	opts := workspacelogs.SessionOptions{
 		Run:      spec,
 		Location: workspacelogs.LocationHost,
-		Redactor: secrets.NewEnvironmentRedactor(os.Environ()),
+		Redactor: secretmask.NewEnvironmentRedactor(os.Environ()),
 	}
 	if cmd.workerTask != nil {
 		opts.RunID = cmd.workerTask.RunID()

@@ -7,8 +7,9 @@ vi.mock("$lib/ipc/commands.js", () => ({
 }))
 
 import { imageCatalogGet } from "$lib/ipc/commands.js"
-import type { CatalogImage } from "$lib/types/index.js"
+import type { CatalogAgent, CatalogImage } from "$lib/types/index.js"
 import {
+  agentFeatures,
   filterImages,
   imageCatalog,
   isImageCompatible,
@@ -95,5 +96,36 @@ describe("imageCatalog store", () => {
 
   it("isImageCompatible: missing host platform is incompatible", () => {
     expect(isImageCompatible(["linux/amd64"], "linux/arm64")).toBe(false)
+  })
+})
+
+describe("agentFeatures", () => {
+  const agents: CatalogAgent[] = [
+    {
+      id: "a",
+      name: "A",
+      publisher: "official",
+      maintainer: "A",
+      features: { "ghcr.io/x/node:1": {}, "ghcr.io/x/a:1": {} },
+    },
+    {
+      id: "b",
+      name: "B",
+      publisher: "community",
+      maintainer: "B",
+      features: { "ghcr.io/x/node:1": {}, "ghcr.io/x/b:1": { package: "b" } },
+    },
+  ]
+
+  it("merges the features of the selected agents", () => {
+    expect(JSON.parse(agentFeatures(agents, ["a", "b"]) ?? "")).toEqual({
+      "ghcr.io/x/node:1": {},
+      "ghcr.io/x/a:1": {},
+      "ghcr.io/x/b:1": { package: "b" },
+    })
+  })
+
+  it("returns nothing when no agent is selected", () => {
+    expect(agentFeatures(agents, [])).toBeUndefined()
   })
 })

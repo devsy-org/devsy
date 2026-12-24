@@ -44,13 +44,20 @@ Other clients, such as Cursor and Claude Desktop, read a JSON config like this o
 | `task_cancel` | Cancel a running background task. |
 | `workspace_setup_logs` | Get the result and output of each build and lifecycle step. |
 | `provider_list` | List configured providers. |
+| `provider_profiles` | List the machine profiles of a provider. |
 | `provider_add` | Add a provider from a registry name, GitHub URL, or local path. |
 | `provider_delete` | Remove a provider. |
 | `provider_use` | Set the default provider. |
 
 These flags on `devsy mcp serve` limit `workspace_exec`: `--exec-timeout-default` (5m), `--exec-timeout-max` (30m), and `--exec-output-cap` (100 KiB per stream). `--mcp-max-concurrent-ops` (8) limits concurrent exec, create, and start calls.
 
+## Machine size and expiry
+
+With Devsy 1.32.0 or later, `workspace_create` accepts `machine_profile`, a name from `provider_profiles`, and `expires_after`, a duration such as `8h`. `on_expiry` is `stop` by default. With `delete`, the workspace is removed after it expires, including work that was not pushed. The server checks for [expired workspaces](./stop-and-delete-a-workspace.mdx#expire-a-workspace) every minute while it runs.
+
 ## Long builds
+
+The background tasks and `workspace_setup_logs` described on this page, and `stdin` for `workspace_exec`, need Devsy 1.31.0 or later.
 
 Image builds and lifecycle commands can take longer than an MCP client waits for one call. Pass `background=true` to `workspace_create` or `workspace_start` to get a `task_id` back at once. Poll `task_status` until `done` is true, and read `task_logs` to see what the build is doing. These are the same tasks that `devsy workspace task list` shows.
 
