@@ -1,0 +1,219 @@
+package devsy
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+type conformanceCase struct {
+	Name      string            `json:"name"`
+	Operation string            `json:"operation"`
+	Input     conformanceInput  `json:"input"`
+	Client    conformanceClient `json:"client"`
+	Replies   []fakeReply       `json:"replies"`
+	Calls     [][]string        `json:"calls"`
+	Result    json.RawMessage   `json:"result"`
+	Error     *conformanceError `json:"error"`
+	Stderr    *string           `json:"stderr"`
+}
+
+type conformanceInput struct {
+	Name                string            `json:"name"`
+	Source              string            `json:"source"`
+	Provider            string            `json:"provider"`
+	DevcontainerPath    string            `json:"devcontainerPath"`
+	MachineProfile      string            `json:"machineProfile"`
+	Env                 map[string]string `json:"env"`
+	ExpiresAfterSeconds int               `json:"expiresAfterSeconds"`
+	DeleteOnExpiry      bool              `json:"deleteOnExpiry"`
+	Force               bool              `json:"force"`
+	Args                []string          `json:"args"`
+	Cwd                 string            `json:"cwd"`
+}
+
+type conformanceClient struct {
+	Home                 string `json:"home"`
+	Context              string `json:"context"`
+	ShareHostCredentials bool   `json:"shareHostCredentials"`
+}
+
+type conformanceError struct {
+	Code        string `json:"code"`
+	ExitCode    int    `json:"exitCode"`
+	CommandExit int    `json:"commandExit"`
+	Invalid     bool   `json:"invalid"`
+}
+
+type conformanceOutcome struct {
+	result any
+	stderr bytes.Buffer
+}
+
+func TestConformance(t *testing.T) {
+	data, err := os.ReadFile("../conformance/cases.json")
+	check(t, err)
+	var cases []conformanceCase
+	check(t, json.Unmarshal(data, &cases))
+	for _, c := range cases {
+		t.Run(c.Name, func(t *testing.T) { runCase(t, c) })
+	}
+}
+
+func runCase(t *testing.T, c conformanceCase) {
+	t.Helper()
+	script := newScript(t, c.Replies)
+	client, err := New(Options{
+		Binary:               os.Args[0],
+		Home:                 c.Client.Home,
+		Context:              c.Client.Context,
+		ShareHostCredentials: c.Client.ShareHostCredentials,
+		Env:                  append(os.Environ(), fakeDir+"="+script),
+	})
+	check(t, err)
+
+	var outcome conformanceOutcome
+	err = operate(context.Background(), client, c, &outcome)
+
+	expectError(t, err, c.Error)
+	expectCalls(t, script, c.Calls)
+	if c.Stderr != nil && outcome.stderr.String() != *c.Stderr {
+		t.Fatalf("stderr = %q, want %q", outcome.stderr.String(), *c.Stderr)
+	}
+	if c.Result != nil {
+		expectResult(t, outcome.result, c.Result)
+	}
+}
+
+type operation func(context.Context, *Client, conformanceInput, *conformanceOutcome) error
+
+var operations = map[string]operation{
+	"status": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
+		state, err := c.Status(ctx, in.Name)
+		o.result = state
+		return err
+	},
+	"list": func(ctx context.Context, c *Client, _ conformanceInput, o *conformanceOutcome) error {
+		list, err := c.List(ctx)
+		names := []map[string]string{}
+		for _, entry := range list {
+			names = append(names, map[string]string{"name": entry.Name, "provider": entry.Provider})
+		}
+		o.result = names
+		return err
+	},
+	"stop": func(ctx context.Context, c *Client, in conformanceInput, _ *conformanceOutcome) error {
+		return c.Stop(ctx, in.Name)
+	},
+	"delete": func(ctx context.Context, c *Client, in conformanceInput, _ *conformanceOutcome) error {
+		return c.Delete(ctx, in.Name, DeleteOptions{Force: in.Force})
+	},
+	"create": createOperation,
+	"start": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
+		workspace, err := c.Start(ctx, in.Name)
+		o.result = workspaceFields(workspace)
+		return err
+	},
+	"exec": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
+		return c.Exec(ctx, in.Name, Command{
+			Args: in.Args, Dir: in.Cwd, Env: in.Env, Stderr: &o.stderr,
+		})
+	},
+}
+
+func createOperation(
+	ctx context.Context,
+	c *Client,
+	in conformanceInput,
+	o *conformanceOutcome,
+) error {
+	workspace, err := c.Create(ctx, CreateOptions{
+		Name:             in.Name,
+		Source:           in.Source,
+		Provider:         in.Provider,
+		DevcontainerPath: in.DevcontainerPath,
+		MachineProfile:   in.MachineProfile,
+		Env:              in.Env,
+		ExpiresAfter:     time.Duration(in.ExpiresAfterSeconds) * time.Second,
+		DeleteOnExpiry:   in.DeleteOnExpiry,
+	})
+	o.result = workspaceFields(workspace)
+	return err
+}
+
+func operate(ctx context.Context, c *Client, test conformanceCase, o *conformanceOutcome) error {
+	run, ok := operations[test.Operation]
+	if !ok {
+		return errors.New("unknown operation " + test.Operation)
+	}
+	return run(ctx, c, test.Input, o)
+}
+
+func workspaceFields(w *Workspace) any {
+	if w == nil {
+		return nil
+	}
+	return map[string]string{
+		"name": w.Name, "containerId": w.ContainerID, "user": w.User, "folder": w.Folder,
+	}
+}
+
+func expectError(t *testing.T, err error, want *conformanceError) {
+	t.Helper()
+	switch {
+	case want == nil:
+		check(t, err)
+	case !want.matches(err):
+		t.Fatalf("got %#v, want %+v", err, *want)
+	}
+}
+
+func (want *conformanceError) matches(err error) bool {
+	var reported *Error
+	var exit *ExitError
+	isExit := errors.As(err, &exit)
+	isReported := errors.As(err, &reported)
+	if want.Invalid {
+		return err != nil && !isReported && !isExit
+	}
+	if want.CommandExit != 0 {
+		return isExit && exit.Code == want.CommandExit
+	}
+	return isReported && reported.Code == want.Code && reported.ExitCode == want.ExitCode
+}
+
+func expectCalls(t *testing.T, script string, want [][]string) {
+	t.Helper()
+	calls := [][]string{}
+	data, err := fs.ReadFile(os.DirFS(script), fakeCalls)
+	if !errors.Is(err, os.ErrNotExist) {
+		check(t, err)
+	}
+	for line := range strings.Lines(string(data)) {
+		var args []string
+		check(t, json.Unmarshal([]byte(line), &args))
+		calls = append(calls, args)
+	}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("calls = %q\nwant    %q", calls, want)
+	}
+}
+
+func expectResult(t *testing.T, got any, want json.RawMessage) {
+	t.Helper()
+	encoded, err := json.Marshal(got)
+	check(t, err)
+	var gotValue, wantValue any
+	check(t, json.Unmarshal(encoded, &gotValue))
+	check(t, json.Unmarshal(want, &wantValue))
+	if !reflect.DeepEqual(gotValue, wantValue) {
+		t.Fatalf("result = %s, want %s", encoded, want)
+	}
+}
