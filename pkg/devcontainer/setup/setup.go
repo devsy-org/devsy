@@ -24,6 +24,8 @@ import (
 	"github.com/devsy-org/devsy/pkg/workspacelogs"
 )
 
+const chownWorkspaceMarker = "chownWorkspace"
+
 // DotfilesConfig holds the parameters needed to install dotfiles inside
 // the container as part of the lifecycle.
 type DotfilesConfig struct {
@@ -560,6 +562,10 @@ func skipWorkspaceChown(workspaceFolder, workspaceID string) (bool, error) {
 
 // Compose services are not guaranteed a workspaceMount.
 func workspaceFolderPresent(workspaceFolder string) (bool, error) {
+	if filepath.Clean(workspaceFolder) == string(filepath.Separator) {
+		log.Debugf("skip chown: workspace folder is the filesystem root")
+		return false, nil
+	}
 	_, err := os.Lstat(workspaceFolder)
 	if err == nil {
 		return true, nil
@@ -578,7 +584,7 @@ func workspaceChownLatched(workspaceID string) (bool, error) {
 	if workspaceID == "" {
 		return false, nil
 	}
-	return markerExists("chownWorkspace", workspaceID)
+	return markerExists(chownWorkspaceMarker, workspaceID)
 }
 
 func chownWorkspaceRoot(user, workspaceFolder string) error {
@@ -765,6 +771,18 @@ func chownAgentSock(setupInfo *config.Result) error {
 	}
 
 	return err
+}
+
+func ForgetWorkspaceOwnership() error {
+	dir := containerDataDir()
+	if dir == "" {
+		return nil
+	}
+	err := os.Remove(filepath.Join(dir, chownWorkspaceMarker+".marker"))
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove workspace ownership marker: %w", err)
+	}
+	return nil
 }
 
 // markerExists reports whether the named marker exists with the expected

@@ -259,6 +259,11 @@ func TestClassifyDockerDaemonMessageMatching(t *testing.T) {
 	}{
 		{"connect phrase", "cannot connect to the docker daemon", CodeDockerDaemonUnreachable},
 		{"running phrase", "is the docker daemon running?", CodeDockerDaemonUnreachable},
+		{
+			"api phrase",
+			"failed to connect to the docker API at unix:///nonexist",
+			CodeDockerDaemonUnreachable,
+		},
 		{"upper case", "CANNOT CONNECT TO THE DOCKER DAEMON", CodeDockerDaemonUnreachable},
 		{"embedded in prefix and suffix", "x: Is The Docker Daemon Running? y", CodeDockerDaemonUnreachable},
 		{"partial connect phrase", "cannot connect to the docker", CodeUnknown},

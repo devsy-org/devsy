@@ -7,10 +7,12 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
 	options2 "github.com/devsy-org/devsy/pkg/options"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/status"
+	"github.com/spf13/pflag"
 )
 
 // ProviderOptionsConfig parameterizes ConfigureProvider.
@@ -333,4 +335,15 @@ func truncateInitError(msg string) string {
 		return msg
 	}
 	return string(runes[:maxInitErrorLen]) + "..."
+}
+
+func explicitSingleMachine(flags *pflag.FlagSet) *bool {
+	if !flags.Changed(names.SingleMachine) {
+		return nil
+	}
+	value, err := flags.GetBool(names.SingleMachine)
+	if err != nil {
+		return nil
+	}
+	return &value
 }

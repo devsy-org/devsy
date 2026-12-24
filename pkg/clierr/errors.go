@@ -241,7 +241,8 @@ func classifyDockerDaemonError(err error) *CLIError {
 func matchesDockerDaemonError(message string) bool {
 	message = strings.ToLower(message)
 	return strings.Contains(message, "cannot connect to the docker daemon") ||
-		strings.Contains(message, "is the docker daemon running")
+		strings.Contains(message, "is the docker daemon running") ||
+		strings.Contains(message, "failed to connect to the docker api")
 }
 
 func classifySecretError(err error) *CLIError {
