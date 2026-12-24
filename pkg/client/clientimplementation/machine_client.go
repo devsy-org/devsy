@@ -217,9 +217,9 @@ func (s *machineClient) RefreshOptions(
 	userOptionsRaw []string,
 	reconfigure bool,
 ) error {
-	userOptions, err := provider.ParseOptions(userOptionsRaw)
+	userOptions, err := parseProviderOptions(s.config, userOptionsRaw)
 	if err != nil {
-		return fmt.Errorf("parse options: %w", err)
+		return err
 	}
 
 	machine, err := options.ResolveAndSaveOptionsMachine(ctx, options.ResolveMachineRequest{

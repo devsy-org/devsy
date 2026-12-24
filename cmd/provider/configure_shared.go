@@ -200,6 +200,10 @@ func parseAndMergeOptions(
 	if err != nil {
 		return nil, fmt.Errorf("parse options: %w", err)
 	}
+	options, err = provider2.ResolveOptionNames(cfg.Provider, options)
+	if err != nil {
+		return nil, err
+	}
 
 	if !cfg.DiscardPriorValues {
 		mergeExistingOptions(options, devsyConfig.ProviderOptions(cfg.Provider.Name))
