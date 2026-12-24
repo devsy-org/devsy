@@ -37,7 +37,7 @@ devsy workspace up github.com/org/repo --expires-after 8h
 devsy workspace prune --expired
 ```
 
-Add `--dry-run` to see what would happen. Schedule the command with cron or a similar tool to enforce expiry without the MCP server.
+Add `--dry-run` to see what would happen. A busy workspace is skipped and picked up by a later run. Schedule the command with cron or a similar tool to enforce expiry without the MCP server.
 
 To delete the workspace instead of stopping it, pass `--on-expiry delete`:
 
@@ -49,7 +49,7 @@ devsy workspace up github.com/org/repo --expires-after 8h --on-expiry delete
 A workspace set to `delete` is removed after it expires, including work that was not pushed.
 </Callout>
 
-`devsy workspace up` on an expired workspace starts it and removes the expiry. Workspaces on Devsy Platform and imported workspaces are never deleted by expiry.
+`devsy workspace up` on an expired workspace starts it and removes the expiry. Platform workspaces from a proxy provider cannot have an expiry. Imported workspaces are stopped but never deleted.
 
 ## Delete a workspace
 

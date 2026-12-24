@@ -157,7 +157,7 @@ func workspaceExpiry(entry *provider.Workspace, now time.Time) string {
 	if workspace.Expired(entry, now) {
 		value = "overdue since " + value
 	}
-	if entry.OnExpiry == workspace.OnExpiryDelete {
+	if workspace.ExpiryAction(entry) == workspace.OnExpiryDelete {
 		value += " (DELETE)"
 	}
 	return value

@@ -48,9 +48,15 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 		client = loaded
 	}
 
-	defer opener.KillBrowserTunnel(client.Context(), client.Workspace())
+	rejected := false
+	defer func() {
+		if !rejected {
+			opener.KillBrowserTunnel(client.Context(), client.Workspace())
+		}
+	}()
 
 	if err := opts.stillWanted(); err != nil {
+		rejected = true
 		return "", err
 	}
 
@@ -73,6 +79,7 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 	defer unlock()
 
 	if err := opts.stillWanted(); err != nil {
+		rejected = true
 		return "", err
 	}
 

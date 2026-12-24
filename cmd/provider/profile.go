@@ -158,11 +158,6 @@ func (cmd *ProfileCmd) set(providerName, profileName string) error {
 	if err := provider2.ValidateMachineProfile(providerConfig, profileName, profile); err != nil {
 		return err
 	}
-	for key := range options {
-		if providerConfig.Options[key].Password {
-			return fmt.Errorf("%s is a secret, so a machine profile cannot hold it", key)
-		}
-	}
 	profiles, err := provider2.LoadUserMachineProfiles(
 		devsyConfig.DefaultContext, providerConfig.Name,
 	)

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -37,6 +38,27 @@ func Expired(workspace *providerpkg.Workspace, now time.Time) bool {
 	return workspace.ExpiresAt != nil && !workspace.ExpiresAt.After(now)
 }
 
+func ExpiryAction(workspace *providerpkg.Workspace) string {
+	if workspace.OnExpiry == OnExpiryDelete && !workspace.Imported {
+		return OnExpiryDelete
+	}
+	return OnExpiryStop
+}
+
+func (r ExpiryRequest) changes(workspace *providerpkg.Workspace, now time.Time) bool {
+	return r.After > 0 || r.OnExpiry != "" || Expired(workspace, now)
+}
+
+func (r ExpiryRequest) actionWithoutTime() bool {
+	return r.After == 0 && r.OnExpiry != ""
+}
+
+func deadline(now time.Time, after time.Duration) types.Time {
+	return types.NewTime(now.Add(after + time.Second - 1).UTC().Truncate(time.Second))
+}
+
+var errExpiryNeedsTime = errors.New("set an expiry time together with the expiry action")
+
 func applyExpiry(
 	workspace *providerpkg.Workspace,
 	request ExpiryRequest,
@@ -44,7 +66,7 @@ func applyExpiry(
 ) (bool, error) {
 	switch {
 	case request.After > 0:
-		expiresAt := types.NewTime(now.Add(request.After).UTC().Truncate(time.Second))
+		expiresAt := deadline(now, request.After)
 		workspace.ExpiresAt = &expiresAt
 		workspace.OnExpiry = OnExpiryStop
 		if request.OnExpiry != "" {
@@ -52,7 +74,7 @@ func applyExpiry(
 		}
 	case request.OnExpiry != "":
 		if workspace.ExpiresAt == nil || Expired(workspace, now) {
-			return false, fmt.Errorf("set an expiry time together with the expiry action")
+			return false, errExpiryNeedsTime
 		}
 		workspace.OnExpiry = request.OnExpiry
 	case Expired(workspace, now):

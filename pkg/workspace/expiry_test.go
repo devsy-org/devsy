@@ -81,3 +81,26 @@ func TestExpired(t *testing.T) {
 	assert.False(t, Expired(expiringWorkspace(time.Second, ""), expiryNow))
 	assert.True(t, Expired(expiringWorkspace(0, ""), expiryNow))
 }
+
+func TestApplyExpiryNeverRoundsTheDeadlineDown(t *testing.T) {
+	workspace := &providerpkg.Workspace{ID: "ws"}
+	now := expiryNow.Add(900 * time.Millisecond)
+
+	_, err := applyExpiry(workspace, ExpiryRequest{After: 50 * time.Millisecond}, now)
+
+	require.NoError(t, err)
+	assert.False(t, Expired(workspace, now))
+}
+
+func TestNewWorkspaceRequestIsCheckedBeforeProvisioning(t *testing.T) {
+	cloud := &providerpkg.ProviderConfig{Name: "cloud"}
+
+	err := checkNewWorkspaceRequest(cloud, createWorkspaceParams{
+		expiry: &ExpiryRequest{OnExpiry: OnExpiryDelete},
+	})
+
+	assert.ErrorIs(t, err, errExpiryNeedsTime)
+	assert.NoError(t, checkNewWorkspaceRequest(cloud, createWorkspaceParams{
+		expiry: &ExpiryRequest{After: time.Hour, OnExpiry: OnExpiryDelete},
+	}))
+}

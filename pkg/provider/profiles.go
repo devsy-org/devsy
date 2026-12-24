@@ -49,10 +49,17 @@ func ValidateMachineProfile(
 		return fmt.Errorf("machine profile %q sets no options", name)
 	}
 	for _, option := range slices.Sorted(maps.Keys(profile.Options)) {
-		if _, ok := config.Options[option]; !ok {
+		definition, ok := config.Options[option]
+		if !ok {
 			return fmt.Errorf(
 				"machine profile %q sets %s, which provider %s does not have",
 				name, option, config.Name,
+			)
+		}
+		if definition != nil && definition.Password {
+			return fmt.Errorf(
+				"machine profile %q sets %s, which is a secret and cannot be in a profile",
+				name, option,
 			)
 		}
 	}
@@ -110,10 +117,25 @@ func SaveUserMachineProfiles(
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return fmt.Errorf("create provider directory: %w", err)
 	}
-	return os.WriteFile(path, payload, 0o600)
+	return WriteFileAtomic(path, payload, 0o600)
 }
 
 func ListMachineProfiles(context string, config *ProviderConfig) ([]NamedMachineProfile, error) {
+	profiles, err := machineProfiles(context, config)
+	if err != nil {
+		return nil, err
+	}
+	for i := range profiles {
+		profiles[i].Options = maps.Clone(profiles[i].Options)
+		maps.DeleteFunc(profiles[i].Options, func(option, _ string) bool {
+			definition := config.Options[option]
+			return definition != nil && definition.Password
+		})
+	}
+	return profiles, nil
+}
+
+func machineProfiles(context string, config *ProviderConfig) ([]NamedMachineProfile, error) {
 	user, err := LoadUserMachineProfiles(context, config.Name)
 	if err != nil {
 		return nil, err
@@ -144,7 +166,7 @@ func ApplyMachineProfile(
 	name string,
 	explicit []string,
 ) ([]string, error) {
-	profiles, err := ListMachineProfiles(context, config)
+	profiles, err := machineProfiles(context, config)
 	if err != nil {
 		return nil, err
 	}

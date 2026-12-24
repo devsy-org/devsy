@@ -29,6 +29,8 @@ const (
 	pruneFailed  = "failed"
 )
 
+const pruneTimeout = 15 * time.Minute
+
 var errExpiryChanged = errors.New("the expiry changed, so the workspace was kept")
 
 type PruneResult struct {
@@ -120,9 +122,9 @@ func PruneExpired(
 		result := PruneResult{
 			Workspace: entry.ID,
 			ExpiresAt: entry.ExpiresAt.Time,
-			OnExpiry:  expiryAction(entry),
+			OnExpiry:  workspace2.ExpiryAction(entry),
 		}
-		result.Result, result.Detail, err = run.prune(ctx, entry)
+		result.Result, result.Detail, err = run.pruneWithin(ctx, entry)
 		if err != nil {
 			result.Result, result.Detail = pruneFailed, err.Error()
 			failures = append(failures, fmt.Errorf("prune %s: %w", entry.ID, err))
@@ -130,13 +132,6 @@ func PruneExpired(
 		results = append(results, result)
 	}
 	return results, errors.Join(failures...)
-}
-
-func expiryAction(entry *provider.Workspace) string {
-	if entry.OnExpiry == workspace2.OnExpiryDelete && !entry.Imported {
-		return workspace2.OnExpiryDelete
-	}
-	return workspace2.OnExpiryStop
 }
 
 type pruner struct {
@@ -155,6 +150,29 @@ func (p *pruner) skipReason(action string, status client2.Status) string {
 	return ""
 }
 
+func (p *pruner) pruneWithin(
+	ctx context.Context,
+	entry *provider.Workspace,
+) (string, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, pruneTimeout)
+	defer cancel()
+	return p.prune(ctx, entry)
+}
+
+func (p *pruner) stillExpired(entry *provider.Workspace, action string) func() error {
+	return func() error {
+		current, err := provider.LoadWorkspaceConfig(entry.Context, entry.ID)
+		if err != nil {
+			return err
+		}
+		if current.UID != entry.UID || !workspace2.Expired(current, time.Now()) ||
+			workspace2.ExpiryAction(current) != action {
+			return errExpiryChanged
+		}
+		return nil
+	}
+}
+
 func (p *pruner) prune(ctx context.Context, entry *provider.Workspace) (string, string, error) {
 	client, err := workspace2.Get(ctx, workspace2.GetOptions{
 		DevsyConfig: p.devsyConfig, Args: []string{entry.ID}, Owner: p.globalFlags.Owner,
@@ -169,15 +187,21 @@ func (p *pruner) prune(ctx context.Context, entry *provider.Workspace) (string, 
 	if status == client2.StatusBusy {
 		return pruneSkipped, "busy", nil
 	}
-	action := expiryAction(entry)
+	action := workspace2.ExpiryAction(entry)
 	if reason := p.skipReason(action, status); reason != "" {
 		return pruneSkipped, reason, nil
 	}
 	if action == workspace2.OnExpiryDelete {
 		return p.delete(ctx, entry)
 	}
-	stop := &StopCmd{GlobalFlags: p.globalFlags}
-	if err := stop.Run(ctx, p.devsyConfig, client); err != nil {
+	quiet := *p.globalFlags
+	quiet.NoStatus = true
+	stop := &StopCmd{GlobalFlags: &quiet, stillWanted: p.stillExpired(entry, action)}
+	err = stop.Run(ctx, p.devsyConfig, client)
+	if errors.Is(err, errExpiryChanged) {
+		return pruneSkipped, errExpiryChanged.Error(), nil
+	}
+	if err != nil {
 		return "", "", err
 	}
 	return pruneStopped, "", nil
@@ -190,17 +214,7 @@ func (p *pruner) delete(ctx context.Context, entry *provider.Workspace) (string,
 		Args:           []string{entry.ID},
 		Owner:          p.globalFlags.Owner,
 		IgnoreNotFound: true,
-		StillWanted: func() error {
-			current, err := provider.LoadWorkspaceConfig(entry.Context, entry.ID)
-			if err != nil {
-				return err
-			}
-			if current.UID != entry.UID || !workspace2.Expired(current, time.Now()) ||
-				expiryAction(current) != workspace2.OnExpiryDelete {
-				return errExpiryChanged
-			}
-			return nil
-		},
+		StillWanted:    p.stillExpired(entry, workspace2.OnExpiryDelete),
 	})
 	if errors.Is(err, errExpiryChanged) {
 		return pruneSkipped, err.Error(), nil

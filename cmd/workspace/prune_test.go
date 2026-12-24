@@ -21,7 +21,7 @@ func TestExpiryActionDeletesOnlyWhenAskedTo(t *testing.T) {
 		"imported": {provider.Workspace{OnExpiry: remove, Imported: true}, stop},
 	} {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, test.want, expiryAction(&test.workspace))
+			assert.Equal(t, test.want, workspace2.ExpiryAction(&test.workspace))
 		})
 	}
 }

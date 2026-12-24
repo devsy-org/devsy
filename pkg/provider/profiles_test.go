@@ -90,3 +90,21 @@ func TestValidateMachineProfiles(t *testing.T) {
 	}
 	assert.NoError(t, validateMachineProfiles(profileTestConfig()))
 }
+
+func TestMachineProfilesNeverExposeSecrets(t *testing.T) {
+	t.Setenv(config.EnvHome, t.TempDir())
+	providerConfig := profileTestConfig()
+	providerConfig.Options["TOKEN"] = &types.Option{Password: true}
+	require.NoError(t, SaveUserMachineProfiles("default", "cloud", map[string]*MachineProfile{
+		"old": {Options: map[string]string{"TOKEN": "hidden", typeKey: "s1"}},
+	}))
+
+	profiles, err := ListMachineProfiles("default", providerConfig)
+	require.NoError(t, err)
+	for _, profile := range profiles {
+		assert.NotContains(t, profile.Options, "TOKEN")
+	}
+
+	_, err = ApplyMachineProfile("default", providerConfig, "old", nil)
+	assert.ErrorContains(t, err, "secret")
+}

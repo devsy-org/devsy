@@ -93,7 +93,16 @@ func (cmd *ServeCmd) Run(ctx context.Context) error {
 	cmd.opSem = newOpSemaphore(cmd.MaxConcurrentOps)
 	cmd.registerTools(server, cmd.opSem)
 
-	go sweepExpiredWorkspaces(ctx, cmd.GlobalFlags, expirySweepInterval)
+	sweepCtx, stopSweep := context.WithCancel(ctx)
+	swept := make(chan struct{})
+	go func() {
+		defer close(swept)
+		sweepExpiredWorkspaces(sweepCtx, cmd.GlobalFlags, expirySweepInterval)
+	}()
+	defer func() {
+		stopSweep()
+		<-swept
+	}()
 
 	return server.Run(ctx, transport)
 }
