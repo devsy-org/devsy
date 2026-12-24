@@ -979,6 +979,7 @@ async function savePresentation() {
             <span>Provider <span class="font-medium text-foreground">{workspace.provider?.name ?? "Not configured"}</span></span>
             {#if workspace.machine?.id}<span>Machine <span class="font-medium text-foreground [overflow-wrap:anywhere]">{workspace.machine.id}</span></span>{/if}
             {#if workspace.context}<span>Context <span class="font-medium text-foreground">{workspace.context}</span></span>{/if}
+            {#if workspace.expiresAt}<span data-slot="workspace-expiry">{workspace.onExpiry === "delete" && !workspace.imported ? "Deletes" : "Stops"} after <span class="font-medium text-foreground">{formatTimestamp(workspace.expiresAt)}</span></span>{/if}
           </div>
 
         </div>
