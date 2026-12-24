@@ -35,6 +35,7 @@ type conformanceInput struct {
 	ExpiresAfterSeconds int               `json:"expiresAfterSeconds"`
 	DeleteOnExpiry      bool              `json:"deleteOnExpiry"`
 	Force               bool              `json:"force"`
+	TrustSource         bool              `json:"trustSource"`
 	Args                []string          `json:"args"`
 	Cwd                 string            `json:"cwd"`
 }
@@ -117,7 +118,7 @@ var operations = map[string]operation{
 	},
 	"create": createOperation,
 	"start": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
-		workspace, err := c.Start(ctx, in.Name)
+		workspace, err := c.Start(ctx, in.Name, StartOptions{TrustSource: in.TrustSource})
 		o.result = workspaceFields(workspace)
 		return err
 	},
@@ -143,6 +144,7 @@ func createOperation(
 		Env:              in.Env,
 		ExpiresAfter:     time.Duration(in.ExpiresAfterSeconds) * time.Second,
 		DeleteOnExpiry:   in.DeleteOnExpiry,
+		TrustSource:      in.TrustSource,
 	})
 	o.result = workspaceFields(workspace)
 	return err

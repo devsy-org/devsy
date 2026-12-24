@@ -51,6 +51,7 @@ The defaults and limits are the same as in the
 not shared unless you set `shareHostCredentials`; only create workspaces from
 sources you trust; `env` values are visible in the process list; and `copyFrom`
 skips links and everything under `.git`.
+Set `trustSource` to let a source run commands on your computer.
 
 ## Test
 

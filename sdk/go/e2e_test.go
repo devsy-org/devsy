@@ -43,6 +43,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	) {
 		t.Fatalf("second create: %v", err)
 	}
+	checkUntrusted(ctx, t, client)
 	checkExec(ctx, t, client, name)
 	checkCopy(ctx, t, client, name)
 
@@ -68,7 +69,7 @@ func checkRestart(ctx context.Context, t *testing.T, client *Client, name string
 	) {
 		t.Fatalf("exec while stopped: %v", err)
 	}
-	_, err = client.Start(ctx, name)
+	_, err = client.Start(ctx, name, StartOptions{})
 	check(t, err)
 	state, err := client.Status(ctx, name)
 	check(t, err)
@@ -84,6 +85,32 @@ func checkUser(ctx context.Context, t *testing.T, client *Client, workspace *Wor
 	if workspace.Folder == "" || strings.TrimSpace(string(who)) != workspace.User {
 		t.Fatalf("commands run as %q in %+v", who, workspace)
 	}
+}
+
+func checkUntrusted(ctx context.Context, t *testing.T, client *Client) {
+	t.Helper()
+	const name = "sdk-e2e-untrusted"
+	project := t.TempDir()
+	marker := filepath.Join(project, "ran")
+	check(t, os.WriteFile(filepath.Join(project, ".devcontainer.json"),
+		[]byte(`{"image":"mcr.microsoft.com/devcontainers/base:ubuntu",`+
+			`"initializeCommand":"touch ran"}`), 0o600))
+	t.Cleanup(func() {
+		_ = client.Delete(context.Background(), name, DeleteOptions{Force: true})
+	})
+
+	opts := CreateOptions{Name: name, Source: project}
+	if _, err := client.Create(ctx, opts); !errors.Is(err, ErrUntrusted) {
+		t.Fatalf("create from an untrusted folder: %v", err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("an untrusted host command ran")
+	}
+	opts.TrustSource = true
+	_, err := client.Create(ctx, opts)
+	check(t, err)
+	_, err = os.Stat(marker)
+	check(t, err)
 }
 
 func checkExec(ctx context.Context, t *testing.T, client *Client, name string) {

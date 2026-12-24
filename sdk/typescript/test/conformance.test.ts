@@ -21,6 +21,7 @@ interface Input {
   expiresAfterSeconds?: number
   deleteOnExpiry?: boolean
   force?: boolean
+  trustSource?: boolean
   args?: string[]
   cwd?: string
 }
@@ -58,7 +59,7 @@ const operations = {
   delete: (client, { name, force }) => client.delete(name, { force }),
   create: (client, input) =>
     client.create({ ...input, source: input.source ?? "" }),
-  start: (client, { name }) => client.start(name),
+  start: (client, { name, trustSource }) => client.start(name, { trustSource }),
   exec: (client, { name, args = [], cwd, env }, stderr) =>
     client.exec(name, args, {
       cwd,
