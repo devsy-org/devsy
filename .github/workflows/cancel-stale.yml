@@ -27,4 +27,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: go run ./hack/ci cancel-stale --sha "$HEAD_SHA"
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          CLOSED_AT: ${{ github.event.pull_request.closed_at }}
+        run: go run ./hack/ci cancel-stale --sha "$HEAD_SHA" --branch "$HEAD_REF" --closed-at "$CLOSED_AT"

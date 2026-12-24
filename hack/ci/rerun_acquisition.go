@@ -47,19 +47,22 @@ func (c rerunCommand) cancelledOnPurpose(
 	ctx context.Context,
 	opts rerunOptions,
 	jobs []ghJob,
-) bool {
-	return slices.ContainsFunc(jobs, func(job ghJob) bool {
+) (bool, error) {
+	for _, job := range jobs {
 		if job.Conclusion != cancelledState || opts.ignore[job.Name] {
-			return false
+			continue
 		}
 		pages, err := c.annotations(ctx, opts, job.ID)
 		if err != nil {
-			return false
+			return false, fmt.Errorf("read why job %d was cancelled: %w", job.ID, err)
 		}
-		return slices.ContainsFunc(slices.Concat(pages...), func(a jobAnnotation) bool {
+		if slices.ContainsFunc(slices.Concat(pages...), func(a jobAnnotation) bool {
 			return strings.HasPrefix(a.Message, cancelledByPerson)
-		})
-	})
+		}) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (c rerunCommand) annotations(
