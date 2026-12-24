@@ -242,24 +242,22 @@ func (r *scriptedRunner) Run(_ context.Context, spec commandSpec) error {
 	return nil
 }
 
-// The path outputs must all honour the scope step, and that step must fail
-// open: if it errors, its light output is empty and every job still runs.
 func (s *scopeSuite) TestWorkflowWiresScopeAndSchedule() {
 	workflow, err := readWorkflow()
 	s.Require().NoError(err)
+	components, err := LoadComponents()
+	s.Require().NoError(err)
 
-	s.Equal(7, strings.Count(workflow, "steps.scope.outputs.light != 'true'"))
+	for _, name := range components.names() {
+		s.Contains(workflow,
+			name+": ${{ steps.components.outputs."+name+" != 'false' }}\n")
+	}
+	s.Contains(workflow, "LIGHT: ${{ steps.scope.outputs.light == 'true' }}")
 	s.Contains(workflow, "go run ./hack/ci scope")
-	s.Contains(
-		workflow,
-		"id: scope\n        if: github.event_name == 'push' && !github.event.forced && "+
-			"steps.scope_go.outcome == 'success'\n        continue-on-error: true",
-	)
-	s.Contains(
-		workflow,
-		"id: scope_go\n        if: github.event_name == 'push' && !github.event.forced\n"+
-			"        continue-on-error: true",
-	)
+	s.Contains(workflow, "go run ./hack/ci changes")
+	for _, id := range []string{"go", "scope", "components"} {
+		s.Regexp("id: "+id+"\n(        if: .*\n)?        continue-on-error: true", workflow)
+	}
 	s.Contains(workflow, "schedule:\n    - cron:")
 }
 

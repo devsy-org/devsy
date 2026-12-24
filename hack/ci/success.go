@@ -195,7 +195,7 @@ func skippedAllowed(job string, needs map[string]neededJob, alwaysRun bool, even
 		return false
 	}
 
-	if output, ok := domainOutputForJob(job); ok {
+	if output, ok := componentOutputForJob(job); ok {
 		return outputIsFalse(changes, output)
 	}
 	if group, ok := matrixGroupForJob(job); ok {
@@ -210,23 +210,12 @@ func maskScanSkipAllowed(event string) bool {
 	return event != "" && event != "pull_request"
 }
 
-func domainOutputForJob(job string) (string, bool) {
-	switch job {
-	case "agent-skill":
-		return "agent_skill", true
-	case "licenses":
-		return "licenses", true
-	case "github-credential-host-tests":
-		return "gh_credentials", true
-	case "provider-update-windows":
-		return "provider_update", true
-	case "pool-docker":
-		return "pool_docker", true
-	case "shared-logging":
-		return "shared_logging", true
-	default:
+func componentOutputForJob(job string) (string, bool) {
+	components, err := LoadComponents()
+	if err != nil {
 		return "", false
 	}
+	return components.outputForJob(job)
 }
 
 func matrixGroupForJob(job string) (string, bool) {

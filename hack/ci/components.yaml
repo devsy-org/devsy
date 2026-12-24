@@ -1,0 +1,52 @@
+full_run:
+  - .github/workflows/pr-ci.yml
+  - .github/actions/**
+  - hack/ci/**
+  - go.mod
+  - go.sum
+  - .goreleaser.yml
+  - e2e/framework/**
+  - e2e/cmd/**
+  - e2e/*.go
+
+components:
+  go:
+    jobs: [lint, unit-tests]
+    paths:
+      - "**/*.go"
+      - cmd/**
+      - pkg/**
+      - providers/**
+      - e2e/**
+      - hack/microsandbox/**
+      - hack/provider_update_ci/**
+      - hack/licenses/**
+      - hack/podman_ci/**
+      - .golangci.yaml
+      - hack/lint-clean-packages.txt
+  shared_logging:
+    jobs: [shared-logging]
+    paths: [logging/**, .golangci.yaml]
+  agent_skill:
+    jobs: [agent-skill]
+    paths: [.agents/skills/devsy/**]
+    packages: [./hack/validate_agent_skill]
+  licenses:
+    jobs: [licenses]
+    paths: ["**/*.go", hack/licenses/**, THIRD_PARTY_LICENSES.md]
+  pool_docker:
+    jobs: [pool-docker]
+    paths: [main.go]
+    packages: [./pkg/pool/provider/docker, ./pkg/pool/imagebuild]
+  gh_credentials:
+    jobs: [github-credential-host-tests]
+    paths: [e2e/cmd/ghfixture/**]
+    packages:
+      - ./pkg/ghcredentials
+      - ./pkg/credentials
+      - ./pkg/tunnel
+      - ./e2e/framework/ghfixture
+  provider_update:
+    jobs: [provider-update-windows]
+    paths: [providers/**]
+    packages: [./pkg/workspace, ./pkg/provider, ./hack/provider_update_ci]

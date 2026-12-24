@@ -32,6 +32,20 @@ and runs no tests. Sharded jobs keep one Go cache per shard.
 
 ## Change selection
 
+`components.yaml` says which non-e2e jobs a change needs. Each component lists
+the workflow `jobs` it gates, `paths` globs, and `packages`: Go directories
+whose imports, tests included, are read from `go list`. A change under
+`full_run`, or one the tool cannot resolve, selects everything. `ci changes`
+prints the workflow outputs, and `ci explain` says why each component and e2e
+suite would run or be skipped for your branch:
+
+```sh
+go run ./hack/ci explain --base origin/main
+```
+
+To add a component, add an entry to `components.yaml`, an output to the
+`changes` job and the job that reads it.
+
 Pushes to main and manual workflow runs use `--mode=full`. They run every
 suite whose required secret is available and build Linux, macOS, and Windows
 binaries.
