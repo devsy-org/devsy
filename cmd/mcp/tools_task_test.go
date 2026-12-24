@@ -95,3 +95,18 @@ func TestTailFileDropsCutStatusEvent(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "line\n", got)
 }
+
+func TestDetachedUpArgsPassesProfileAndExpiry(t *testing.T) {
+	args, err := detachedUpArgs(&flags.GlobalFlags{}, createInput{
+		Source: "image", MachineProfile: "large", ExpiresAfter: "8h", OnExpiry: "delete",
+	})
+
+	require.NoError(t, err)
+	assert.Subset(t, args, []string{
+		"--machine-profile=large", "--expires-after=8h", "--on-expiry=delete",
+	})
+
+	invalid := createInput{Source: "image", ExpiresAfter: "soon"}
+	_, err = detachedUpArgs(&flags.GlobalFlags{}, invalid)
+	assert.ErrorContains(t, err, "expires_after")
+}

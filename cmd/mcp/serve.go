@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	workspacecmd "github.com/devsy-org/devsy/cmd/workspace"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -92,7 +93,35 @@ func (cmd *ServeCmd) Run(ctx context.Context) error {
 	cmd.opSem = newOpSemaphore(cmd.MaxConcurrentOps)
 	cmd.registerTools(server, cmd.opSem)
 
+	sweepCtx, stopSweep := context.WithCancel(ctx)
+	swept := make(chan struct{})
+	go func() {
+		defer close(swept)
+		sweepExpiredWorkspaces(sweepCtx, cmd.GlobalFlags, expirySweepInterval)
+	}()
+	defer func() {
+		stopSweep()
+		<-swept
+	}()
+
 	return server.Run(ctx, transport)
+}
+
+const expirySweepInterval = time.Minute
+
+func sweepExpiredWorkspaces(ctx context.Context, g *flags.GlobalFlags, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		if _, err := workspacecmd.PruneExpired(ctx, g, false); err != nil && ctx.Err() == nil {
+			log.Warnf("prune expired workspaces: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (cmd *ServeCmd) registerTools(s *sdkmcp.Server, sem *opSemaphore) {

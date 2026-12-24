@@ -35,7 +35,58 @@ type providerNameInput struct {
 	Name string `json:"name" jsonschema:"required"`
 }
 
+type providerProfilesInput struct {
+	Name string `json:"name,omitempty"`
+}
+
+type providerProfilesOutput struct {
+	Provider string                         `json:"provider"`
+	Profiles []provider.NamedMachineProfile `json:"profiles"`
+}
+
+func handleProviderProfiles(g *flags.GlobalFlags, name string) (providerProfilesOutput, error) {
+	devsyConfig, err := config.LoadConfig(g.Context, g.Provider)
+	if err != nil {
+		return providerProfilesOutput{}, err
+	}
+	if name == "" {
+		name = devsyConfig.Current().DefaultProvider
+	}
+	if err := requireField("name", name); err != nil {
+		return providerProfilesOutput{}, err
+	}
+	found, err := workspace.FindProvider(devsyConfig, name)
+	if err != nil {
+		return providerProfilesOutput{}, err
+	}
+	profiles, err := provider.ListMachineProfiles(devsyConfig.DefaultContext, found.Config)
+	if err != nil {
+		return providerProfilesOutput{}, err
+	}
+	return providerProfilesOutput{Provider: found.Config.Name, Profiles: profiles}, nil
+}
+
+func registerProviderProfilesTool(s *sdkmcp.Server, g *flags.GlobalFlags) {
+	sdkmcp.AddTool(s, &sdkmcp.Tool{
+		Name:        "provider_profiles",
+		Annotations: readOnlyTool(),
+		Description: "List the named machine sizes of a provider (the default provider " +
+			"when 'name' is omitted). A profile's name is what workspace_create " +
+			"accepts as 'machine_profile'.",
+	}, safeHandler(func(
+		_ context.Context, _ *sdkmcp.CallToolRequest, in providerProfilesInput,
+	) (*sdkmcp.CallToolResult, any, error) {
+		out, err := handleProviderProfiles(g, in.Name)
+		if err != nil {
+			return errorResult(err), nil, nil
+		}
+		return nil, out, nil
+	}))
+}
+
 func registerProviderTools(s *sdkmcp.Server, g *flags.GlobalFlags) {
+	registerProviderProfilesTool(s, g)
+
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
 		Name:        "provider_list",
 		Annotations: readOnlyTool(),

@@ -89,6 +89,10 @@ func validate(config *ProviderConfig) error {
 		return err
 	}
 
+	if err := validateMachineProfiles(config); err != nil {
+		return err
+	}
+
 	err = validateOptionGroups(config)
 	if err != nil {
 		return err

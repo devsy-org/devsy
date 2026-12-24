@@ -94,6 +94,16 @@ func (s *workspaceClient) WorkspaceConfig() *provider.Workspace {
 	return provider.CloneWorkspace(s.providerWorkspace)
 }
 
+func (s *workspaceClient) SetExpiry(expiresAt *types.Time, onExpiry string) {
+	s.m.Lock()
+	defer s.m.Unlock()
+
+	workspace := provider.CloneWorkspace(s.providerWorkspace)
+	workspace.ExpiresAt = expiresAt
+	workspace.OnExpiry = onExpiry
+	s.providerWorkspace = workspace
+}
+
 func (s *workspaceClient) AgentLocal() bool {
 	s.m.Lock()
 	defer s.m.Unlock()

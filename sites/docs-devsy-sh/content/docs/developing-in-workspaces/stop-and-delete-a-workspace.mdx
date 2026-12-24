@@ -23,6 +23,34 @@ Some providers stop idle workspaces on their own. See [Auto-inactivity timeout](
 
 Stopping or deleting a workspace first cancels its running `devsy workspace up --detach` task. To cancel a task yourself, run `devsy workspace task cancel <task-id>`.
 
+## Expire a workspace
+
+Expiry needs Devsy 1.32.0 or later. Give a workspace a time limit when you create or start it:
+
+```sh
+devsy workspace up github.com/org/repo --expires-after 8h
+```
+
+`devsy workspace list` shows the expiry time. Devsy has no background service that watches it. Expired workspaces are stopped when you run this command, or by `devsy mcp serve`, which checks every minute:
+
+```sh
+devsy workspace prune --expired
+```
+
+Add `--dry-run` to see what would happen. A busy workspace is skipped and picked up by a later run. Schedule the command with cron or a similar tool to enforce expiry without the MCP server.
+
+To delete the workspace instead of stopping it, pass `--on-expiry delete`:
+
+```sh
+devsy workspace up github.com/org/repo --expires-after 8h --on-expiry delete
+```
+
+<Callout type="warn">
+A workspace set to `delete` is removed after it expires, including work that was not pushed.
+</Callout>
+
+`devsy workspace up` on an expired workspace starts it and removes the expiry. Platform workspaces from a proxy provider cannot have an expiry. Imported workspaces are stopped but never deleted.
+
 ## Delete a workspace
 
 Deleting removes the workspace and its local workspace data. Depending on the provider, Devsy removes the container or deletes the VM. Build and lifecycle output in [setup history](../troubleshooting/setup-history.mdx) stays in the local store until retention prunes it.

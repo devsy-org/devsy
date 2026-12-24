@@ -71,6 +71,20 @@ Use these in `default` and `command`. Some work only in `local` options, because
 - **WORKSPACE_ID**, **WORKSPACE_FOLDER**, **WORKSPACE_CONTEXT**, **WORKSPACE_PROVIDER**: the same for a workspace. Non-machine providers only.
 - **PROVIDER_ID**, **PROVIDER_CONTEXT**, **PROVIDER_FOLDER**: the provider's name, context and config folder. The folder can hold provider-wide data such as session tokens.
 
+## Machine profiles
+
+Machine profiles give names to common choices, such as machine sizes. Users pick one with `--machine-profile`:
+
+```yaml
+machineProfiles:
+  small:
+    description: "2 vCPUs, 8 GB memory"
+    options:
+      AWS_INSTANCE_TYPE: t3.large
+```
+
+A name has up to 32 lowercase letters, numbers, or dashes. Each profile must set at least one option, and only options that the provider defines. Use `small`, `medium`, and `large` for sizes so that the same name works across providers. Devsy versions before 1.32.0 ignore the field.
+
 ## Option groups
 
 Option groups organize options in the Desktop app. The CLI ignores them.

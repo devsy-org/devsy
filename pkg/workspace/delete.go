@@ -29,6 +29,7 @@ type DeleteOptions struct {
 	Force          bool
 	ClientDelete   client2.DeleteOptions
 	Owner          platform.OwnerFilter
+	StillWanted    func() error
 	quiescer       UpTaskQuiescer
 }
 
@@ -47,11 +48,33 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 		client = loaded
 	}
 
-	defer opener.KillBrowserTunnel(client.Context(), client.Workspace())
+	rejected := false
+	defer func() {
+		if !rejected {
+			opener.KillBrowserTunnel(client.Context(), client.Workspace())
+		}
+	}()
+
+	quiesceIfWanted := func() error {
+		var stillWanted func() error
+		if opts.StillWanted != nil {
+			stillWanted = func() error {
+				err := opts.StillWanted()
+				rejected = err != nil
+				return err
+			}
+		}
+		return GuardedQuiesce{
+			Context:     client.Context(),
+			WorkspaceID: client.Workspace(),
+			StillWanted: stillWanted,
+			Quiesce:     opts.quiesce,
+		}.Run(ctx)
+	}
 
 	// A surviving detached up worker can recreate resources during or after
 	// the delete, so quiescence failure blocks even a forced delete.
-	if err := opts.quiesce(ctx, client.Workspace()); err != nil {
+	if err := quiesceIfWanted(); err != nil {
 		return "", err
 	}
 
@@ -69,7 +92,7 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 
 	// Re-scan under the lock: a task may have become visible while lock
 	// acquisition waited.
-	if err := opts.quiesce(ctx, client.Workspace()); err != nil {
+	if err := quiesceIfWanted(); err != nil {
 		return "", err
 	}
 

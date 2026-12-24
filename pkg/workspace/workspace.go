@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"charm.land/huh/v2"
 	"github.com/devsy-org/devsy/pkg/client"
@@ -26,6 +27,7 @@ import (
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/terminal"
 	"github.com/devsy-org/devsy/pkg/types"
+	"github.com/gofrs/flock"
 )
 
 const maxWorkspaceIDLength = 48
@@ -64,6 +66,8 @@ type ResolveParams struct {
 	UID                  string
 	ChangeLastUsed       bool
 	Owner                platform.OwnerFilter
+	MachineProfile       string
+	Expiry               *ExpiryRequest
 }
 
 // Resolve finds an existing workspace matching the params or creates a new one,
@@ -75,6 +79,12 @@ func Resolve(
 ) (client.BaseWorkspaceClient, error) {
 	if err := ValidateID(params.DesiredID); err != nil {
 		return nil, err
+	}
+
+	if params.Expiry != nil {
+		if err := params.Expiry.Validate(); err != nil {
+			return nil, err
+		}
 	}
 
 	resolved, err := resolveWorkspace(ctx, devsyConfig, params)
@@ -106,11 +116,26 @@ func Resolve(
 		return nil, err
 	}
 
+	userOptions := params.ProviderUserOptions
+	switch {
+	case resolved.created:
+		userOptions = resolved.userOptions
+	case params.MachineProfile != "":
+		log.Warnf(
+			"workspace %s already exists, so machine profile %q was not applied",
+			workspace.ID, params.MachineProfile,
+		)
+	}
+
 	if err := workspaceClient.RefreshOptions(
 		ctx,
-		params.ProviderUserOptions,
+		userOptions,
 		params.ReconfigureProvider,
 	); err != nil {
+		return nil, err
+	}
+
+	if err := saveExpiry(ctx, workspaceClient, resolved.provider, params.Expiry); err != nil {
 		return nil, err
 	}
 
@@ -331,6 +356,8 @@ func resolveWorkspace(
 		source:               params.Source,
 		isLocalPath:          isLocalPath,
 		uid:                  params.UID,
+		machineProfile:       params.MachineProfile,
+		expiry:               params.Expiry,
 	})
 	if err != nil {
 		_ = clientimplementation.DeleteWorkspaceFolder(
@@ -371,6 +398,9 @@ type resolvedWorkspace struct {
 	provider  *providerpkg.ProviderConfig
 	workspace *providerpkg.Workspace
 	machine   *providerpkg.Machine
+
+	created     bool
+	userOptions []string
 }
 
 func resolveWorkspaceWithoutArgs(
@@ -411,6 +441,8 @@ type createWorkspaceParams struct {
 	source               *providerpkg.WorkspaceSource
 	isLocalPath          bool
 	uid                  string
+	machineProfile       string
+	expiry               *ExpiryRequest
 }
 
 // createWorkspace builds a new workspace config and provisions any backing
@@ -422,6 +454,9 @@ func createWorkspace(
 ) (resolvedWorkspace, error) {
 	provider, err := loadInitializedProvider(devsyConfig)
 	if err != nil {
+		return resolvedWorkspace{}, err
+	}
+	if err := checkNewWorkspaceRequest(provider.Config, params); err != nil {
 		return resolvedWorkspace{}, err
 	}
 
@@ -439,11 +474,16 @@ func createWorkspace(
 		return resolvedWorkspace{}, err
 	}
 
+	userOptions, err := profileOptions(devsyConfig, provider, workspace, params)
+	if err != nil {
+		return resolvedWorkspace{}, err
+	}
+
 	workspace, machineConfig, err := provisionWorkspaceBacking(ctx, machineProvisionParams{
 		devsyConfig:         devsyConfig,
 		provider:            provider,
 		workspace:           workspace,
-		providerUserOptions: params.providerUserOptions,
+		providerUserOptions: userOptions,
 	})
 	if err != nil {
 		return resolvedWorkspace{}, err
@@ -453,7 +493,152 @@ func createWorkspace(
 		provider:  provider.Config,
 		workspace: workspace,
 		machine:   machineConfig,
+
+		created:     true,
+		userOptions: userOptions,
 	}, nil
+}
+
+var (
+	errPlatformExpiry  = errors.New("expiry is not supported for platform workspaces")
+	errPlatformProfile = errors.New("machine profiles are not supported for platform workspaces")
+)
+
+func checkNewWorkspaceRequest(
+	provider *providerpkg.ProviderConfig,
+	params createWorkspaceParams,
+) error {
+	platform := provider.IsProxyProvider() || provider.IsDaemonProvider()
+	if platform && params.machineProfile != "" {
+		return errPlatformProfile
+	}
+	if params.expiry == nil {
+		return nil
+	}
+	if params.expiry.After > 0 && provider.IsProxyProvider() {
+		return errPlatformExpiry
+	}
+	if params.expiry.actionWithoutTime() {
+		return errExpiryNeedsTime
+	}
+	return nil
+}
+
+func profileOptions(
+	devsyConfig *config.Config,
+	provider *ProviderWithOptions,
+	workspace *providerpkg.Workspace,
+	params createWorkspaceParams,
+) ([]string, error) {
+	if params.machineProfile == "" {
+		return params.providerUserOptions, nil
+	}
+	if provider.Config.IsMachineProvider() {
+		server := workspace.Machine.ID
+		if server == "" && provider.State != nil && provider.State.SingleMachine {
+			server = SingleMachineName(devsyConfig, provider.Config.Name)
+		}
+		if server != "" && providerpkg.MachineExists(devsyConfig.DefaultContext, server) {
+			return nil, fmt.Errorf(
+				"server %s already exists, so machine profile %q cannot change its size",
+				server, params.machineProfile,
+			)
+		}
+	}
+	return providerpkg.ApplyMachineProfile(
+		devsyConfig.DefaultContext,
+		provider.Config,
+		params.machineProfile,
+		params.providerUserOptions,
+	)
+}
+
+type expirySetter interface {
+	SetExpiry(expiresAt *types.Time, onExpiry string)
+}
+
+func saveExpiry(
+	ctx context.Context,
+	workspaceClient client.BaseWorkspaceClient,
+	provider *providerpkg.ProviderConfig,
+	request *ExpiryRequest,
+) error {
+	if request == nil {
+		return nil
+	}
+	if request.After > 0 && provider.IsProxyProvider() {
+		return errPlatformExpiry
+	}
+	workspace := workspaceClient.WorkspaceConfig()
+	if !request.changes(workspace, time.Now()) {
+		return nil
+	}
+	saved, err := writeExpiry(ctx, workspace, *request)
+	if err != nil {
+		return err
+	}
+	if setter, ok := workspaceClient.(expirySetter); ok {
+		setter.SetExpiry(saved.ExpiresAt, saved.OnExpiry)
+	}
+	return nil
+}
+
+func writeExpiry(
+	ctx context.Context,
+	workspace *providerpkg.Workspace,
+	request ExpiryRequest,
+) (*providerpkg.Workspace, error) {
+	unlock, err := lockWorkspaceLifecycle(ctx, workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	unlockExpiry, err := lockExpiry(ctx, workspace.Context, workspace.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer unlockExpiry()
+
+	current, err := providerpkg.LoadWorkspaceConfig(workspace.Context, workspace.ID)
+	if err != nil {
+		return nil, fmt.Errorf("load workspace to change its expiry: %w", err)
+	}
+	if current.UID != workspace.UID {
+		return nil, fmt.Errorf("workspace %s was replaced", workspace.ID)
+	}
+	changed, err := applyExpiry(current, request, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if changed {
+		if err := providerpkg.SaveWorkspaceConfig(current); err != nil {
+			return nil, fmt.Errorf("save workspace expiry: %w", err)
+		}
+	}
+	return current, nil
+}
+
+func lockWorkspaceLifecycle(
+	ctx context.Context,
+	workspace *providerpkg.Workspace,
+) (func(), error) {
+	path, err := clientimplementation.WorkspaceLockPath(workspace.Context, workspace.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return nil, fmt.Errorf("create workspace locks dir: %w", err)
+	}
+	lock := flock.New(path)
+	if _, err := lock.TryLockContext(ctx, time.Second); err != nil {
+		return nil, fmt.Errorf("lock workspace to change its expiry: %w", err)
+	}
+	unlock := func() { _ = lock.Unlock() }
+	if !providerpkg.WorkspaceExists(workspace.Context, workspace.ID) {
+		unlock()
+		return nil, fmt.Errorf("workspace %s was deleted", workspace.ID)
+	}
+	return unlock, nil
 }
 
 func provisionWorkspaceBacking(

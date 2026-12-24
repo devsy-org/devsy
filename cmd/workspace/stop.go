@@ -21,7 +21,8 @@ import (
 type StopCmd struct {
 	*flags.GlobalFlags
 	client2.StopOptions
-	quiescer workspace2.UpTaskQuiescer
+	quiescer    workspace2.UpTaskQuiescer
+	stillWanted func() error
 }
 
 // NewStopCmd creates a new destroy command.
@@ -113,7 +114,7 @@ func (cmd *StopCmd) run(
 ) error {
 	// Quiesce before waiting for the workspace lock: a still-provisioning up
 	// worker can be the one holding it.
-	if err := cmd.quiesce(ctx, client.Workspace()); err != nil {
+	if err := cmd.quiesceIfWanted(ctx, client); err != nil {
 		return err
 	}
 
@@ -125,7 +126,7 @@ func (cmd *StopCmd) run(
 	// Quiesce again under the lock: a task may have become visible while
 	// the lock wait blocked, and a surviving up worker can restart the
 	// workspace after the stop.
-	if err := cmd.quiesce(ctx, client.Workspace()); err != nil {
+	if err := cmd.quiesceIfWanted(ctx, client); err != nil {
 		return err
 	}
 
@@ -279,6 +280,18 @@ func otherWorkspaceUsesMachine(
 		return true
 	}
 	return false
+}
+
+func (cmd *StopCmd) quiesceIfWanted(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+) error {
+	return workspace2.GuardedQuiesce{
+		Context:     client.Context(),
+		WorkspaceID: client.Workspace(),
+		StillWanted: cmd.stillWanted,
+		Quiesce:     cmd.quiesce,
+	}.Run(ctx)
 }
 
 func (cmd *StopCmd) quiesce(ctx context.Context, workspaceID string) error {
