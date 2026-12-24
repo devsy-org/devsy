@@ -1,4 +1,4 @@
-import { dialog, ipcMain } from "electron"
+import { dialog, ipcMain, type MessageBoxOptions } from "electron"
 import type { CLIError } from "../../shared/cli-error.js"
 import {
   normalizeOperationStatus,
@@ -23,6 +23,12 @@ import { sendRendererEvent } from "../renderer-events.js"
 import { isTrustedSecretIpcSender } from "../secret-ipc-policy.js"
 import { WorkspaceLogError, WorkspaceLogReader } from "../workspace-logs.js"
 import { normalizeWorkspaceStatus } from "../workspace-status.js"
+import {
+  askToTrust,
+  TRUST_DECLINED_MESSAGE,
+  trustPrompt,
+  WORKSPACE_UNTRUSTED,
+} from "../workspace-trust.js"
 import type { IpcDependencies } from "./dependencies.js"
 import {
   cliErrorOrFallback,
@@ -520,7 +526,7 @@ export function registerWorkspaceIpc(
             kind: string
             id: string
             runId?: string
-          }>([...cliArgs, "--detach"])
+          }>([...cliArgs, "--require-trust", "--detach"])
           if (!submitted?.id) {
             throw new Error("workspace up --detach returned no task id")
           }
@@ -554,6 +560,28 @@ export function registerWorkspaceIpc(
         let signalledDone = false
         let suppressCallbacks = false
         let child: import("node:child_process").ChildProcess
+        const failTask = (safe: CLIError, line: string) => {
+          const fail = (message: string) =>
+            finishUp(
+              line,
+              {
+                level: "error",
+                success: false,
+                cliError: { ...safe, message, hint: undefined },
+              },
+              message,
+            )
+          const prompt = cliArgs.includes("--trust") ? null : trustPrompt(safe)
+          if (prompt) {
+            void retryWhenTrusted(run, prompt, sink, fail)
+            return
+          }
+          void finishUp(
+            line,
+            { level: "error", success: false, cliError: safe },
+            safe.message,
+          )
+        }
         try {
           child = await cli.runStreaming(
             ["workspace", "task", "logs", taskId, "--follow"],
@@ -614,21 +642,13 @@ export function registerWorkspaceIpc(
                   hint: envelope.hint,
                   context: envelope.context,
                 })
-                void finishUp(
-                  formatted,
-                  {
-                    level: "error",
-                    success: false,
-                    cliError: safe,
-                  },
-                  safe.message,
-                )
+                failTask(safe, formatted)
                 return
               }
 
               if (!sink.line(formatted)) return logStore.onDrain(logPath)
             },
-            (_code, _cliError) => {
+            (_code, cliError) => {
               // No releaseTask: the follower dying says nothing about the
               // detached worker, and would orphan a still-running task.
               if (tunnelProcesses.get(wsId) === child) {
@@ -640,6 +660,18 @@ export function registerWorkspaceIpc(
                 !workspaceJobs.owns(wsId, cmdId)
               )
                 return
+              if (cliError?.code === WORKSPACE_UNTRUSTED) {
+                signalledDone = true
+                workspaceJobs.setRun(
+                  wsId,
+                  cmdId,
+                  runIdentityFromContext(cliError.context),
+                )
+                releaseTask()
+                const safe = redactCLIError(cliError)
+                failTask(safe, formatLogLine(safe.message, "ERROR"))
+                return
+              }
               // A follower exiting is not evidence that the detached task finished.
               void reconcileDetachedTask(
                 wsId,
@@ -688,6 +720,29 @@ export function registerWorkspaceIpc(
         )
       }
       await workspaceJobs.finish(wsId, generation, safe.message, flushError)
+    })
+  }
+  async function retryWhenTrusted(
+    run: DetachedUpRun,
+    prompt: MessageBoxOptions,
+    sink: ProgressSink,
+    fail: (message: string) => Promise<void>,
+  ): Promise<void> {
+    const { wsId, cmdId } = run
+    workspaceJobs.phase(wsId, cmdId, "Waiting for your answer")
+    const trusted = await askToTrust(deps.getMainWindow(), prompt).catch(
+      (error) => {
+        mainLog.warn("[workspace-operation] trust prompt failed", error)
+        return false
+      },
+    )
+    if (!workspaceJobs.owns(wsId, cmdId)) return sink.close()
+    if (!trusted) return fail(TRUST_DECLINED_MESSAGE)
+    await sink.close()
+    await runDetachedUp({
+      ...run,
+      cliArgs: [...run.cliArgs, "--trust"],
+      prepare: async () => {},
     })
   }
   ipcMain.handle(

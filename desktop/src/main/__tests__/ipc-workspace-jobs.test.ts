@@ -2,6 +2,7 @@
 import { EventEmitter } from "node:events"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
+import { dialog } from "electron"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProviderJobs } from "../provider-jobs.js"
 import { WorkspaceJobs } from "../workspace-jobs.js"
@@ -626,6 +627,7 @@ describe("workspace lifecycle IPC", () => {
           "up",
           "ws",
           flag,
+          "--require-trust",
           "--detach",
         ])
         expect(ctx.cli.runStreaming.mock.calls[0][0]).toEqual([
@@ -693,6 +695,61 @@ describe("workspace lifecycle IPC", () => {
       invoke("workspace_rebuild")
       await flush()
       expect(ctx.jobs.get("ws")?.runId).toBeUndefined()
+    })
+  })
+
+  describe("workspace trust", () => {
+    const untrusted = JSON.stringify({
+      kind: "error",
+      outcome: "error",
+      code: "workspace_untrusted",
+      message: "not trusted",
+      context: { source: "github.com/acme/api", settings: "use your files" },
+    })
+    const answer = (response: number) => {
+      const showMessageBox = vi.fn(async () => ({ response }))
+      Object.assign(dialog, { showMessageBox })
+      return showMessageBox
+    }
+
+    it("runs the same up again with --trust once the user agrees", async () => {
+      const ctx = setup()
+      const prompt = answer(1)
+      invoke("workspace_rebuild")
+      await flush()
+      ctx.line(untrusted)
+      await vi.waitFor(() => expect(ctx.cli.run).toHaveBeenCalledTimes(2))
+      await flush()
+
+      expect(prompt).toHaveBeenCalledOnce()
+      expect(ctx.cli.run).toHaveBeenLastCalledWith([
+        "workspace",
+        "up",
+        "ws",
+        "--recreate",
+        "--trust",
+        "--require-trust",
+        "--detach",
+      ])
+      ctx.line(RESULT_LINE)
+      await flush()
+      expect(ctx.jobs.get("ws")?.state).toBe("succeeded")
+    })
+
+    it("fails the job and does not rerun when the user cancels", async () => {
+      const ctx = setup()
+      answer(0)
+      invoke("workspace_rebuild")
+      await flush()
+      ctx.line(untrusted)
+      await flush()
+
+      expect(ctx.cli.run).toHaveBeenCalledOnce()
+      expect(ctx.jobs.get("ws")).toMatchObject({
+        state: "failed",
+        error:
+          "Devsy did not start the workspace because you did not trust its source.",
+      })
     })
   })
 
