@@ -30,6 +30,13 @@ a directory that is gone. A shard with no discovered packages skips the step
 and runs no tests. Sharded jobs keep one Go cache per shard.
 `shards_without_race: M` uses M jobs instead on a run without the race detector.
 
+## Job order
+
+`minutes` on a suite is its measured job time. The matrices list the longest
+suites first, so GitHub starts them first and a long suite does not begin when
+the others are finishing. Unlisted suites count as zero and keep their manifest
+order. Refresh the values when a suite's time changes a lot.
+
 ## Change selection
 
 `components.yaml` says which non-e2e jobs a change needs. Each component lists

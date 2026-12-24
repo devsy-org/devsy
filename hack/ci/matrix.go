@@ -355,7 +355,8 @@ func unitMatrixEntries(m *Manifest, opts selectionOptions) []matrixUnitEntry {
 }
 
 func e2eMatrixEntries(m *Manifest, group string, opts selectionOptions) []matrixEntry {
-	suites := selectSuites(m, group, opts)
+	suites := slices.Clone(selectSuites(m, group, opts))
+	slices.SortStableFunc(suites, func(a, b Suite) int { return b.Minutes - a.Minutes })
 	entries := make([]matrixEntry, 0, len(suites))
 	for _, s := range suites {
 		entries = append(entries, newMatrixEntry(s))

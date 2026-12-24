@@ -17,11 +17,12 @@ import (
 )
 
 const (
-	flagIDEOption       = "--ide"
-	inactivityLabel     = "up-provider-kubernetes-inactivity"
-	inactivityImage     = "ghcr.io/devsy-org/test-images/go:1"
-	inactivityPollEvery = 3 * time.Second
-	sentinelName        = "idle-sentinel"
+	flagIDEOption          = "--ide"
+	inactivityLabel        = "up-provider-kubernetes-inactivity"
+	inactivityOptionsLabel = "up-provider-kubernetes-inactivity-options"
+	inactivityImage        = "ghcr.io/devsy-org/test-images/go:1"
+	inactivityPollEvery    = 3 * time.Second
+	sentinelName           = "idle-sentinel"
 )
 
 // idleEnv is one isolated namespace, provider and workspace.
@@ -261,6 +262,78 @@ var _ = ginkgo.Describe(
 				e.waitStopped(ctx, string(pod.UID), 3*time.Minute)
 			}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 
+		ginkgo.It(
+			"stops the whole pod when a native sidecar is present",
+			func(ctx context.Context) {
+				e := newIdleEnv(
+					ctx,
+					initialDir,
+					"INACTIVITY_TIMEOUT=30s",
+					"POD_MANIFEST_TEMPLATE="+nativeSidecarTemplate,
+				)
+				framework.ExpectNoError(e.up(ctx))
+				pod, err := e.pod(ctx)
+				framework.ExpectNoError(err)
+
+				stopped := e.waitStopped(ctx, string(pod.UID), 4*time.Minute)
+				for _, c := range stopped.Status.InitContainerStatuses {
+					gomega.Expect(c.State.Terminated).
+						ToNot(gomega.BeNil(), "sidecar %s should end with the pod", c.Name)
+				}
+			},
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+
+		ginkgo.It(
+			"rejects extra regular containers only when a timeout is enabled",
+			func(ctx context.Context) {
+				e := newIdleEnv(
+					ctx,
+					initialDir,
+					"INACTIVITY_TIMEOUT=30s",
+					"POD_MANIFEST_TEMPLATE="+sidecarTemplate,
+				)
+
+				_, stderr, err := e.f.ExecCommandCapture(ctx,
+					[]string{cmdWorkspace, "up", e.dir, flagIDEOption, kubernetesIgnoreIDE})
+				gomega.Expect(err).To(gomega.HaveOccurred())
+				gomega.Expect(stderr).To(gomega.ContainSubstring("sidecar"))
+				pvcs := &corev1.PersistentVolumeClaimList{}
+				framework.ExpectNoError(e.kubectlJSON(ctx, pvcs, "get", "pvc"))
+				gomega.Expect(pvcs.Items).
+					To(gomega.BeEmpty(), "nothing is created for a rejected pod")
+
+				framework.ExpectNoError(e.f.DevsyWorkspaceDelete(ctx, e.dir))
+				framework.ExpectNoError(os.Chdir(initialDir))
+				e = newIdleEnv(
+					ctx,
+					initialDir,
+					"INACTIVITY_TIMEOUT=0",
+					"POD_MANIFEST_TEMPLATE="+sidecarTemplate,
+				)
+				framework.ExpectNoError(e.up(ctx))
+				pod, err := e.pod(ctx)
+				framework.ExpectNoError(err)
+				gomega.Expect(pod.Spec.Containers).To(gomega.HaveLen(2))
+			},
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+		)
+	},
+)
+
+var _ = ginkgo.Describe(
+	"kubernetes workspace inactivity options",
+	ginkgo.Label(inactivityOptionsLabel),
+	ginkgo.Serial,
+	func() {
+		var initialDir string
+
+		ginkgo.BeforeEach(func() {
+			var err error
+			initialDir, err = os.Getwd()
+			framework.ExpectNoError(err)
+		})
+
 		ginkgo.It("does not stop when shutdownAction is none", func(ctx context.Context) {
 			e := newIdleEnv(ctx, initialDir, "INACTIVITY_TIMEOUT=30s")
 			e.writeDevcontainer(devcontainerWith(`,"shutdownAction":"none"`))
@@ -315,63 +388,6 @@ var _ = ginkgo.Describe(
 				framework.ExpectNoError(err)
 				gomega.Expect(fresh.UID).ToNot(gomega.Equal(pod.UID))
 				gomega.Expect(e.pvcUID(ctx)).To(gomega.Equal(pvc))
-			},
-			ginkgo.SpecTimeout(framework.TimeoutLong()),
-		)
-
-		ginkgo.It(
-			"stops the whole pod when a native sidecar is present",
-			func(ctx context.Context) {
-				e := newIdleEnv(
-					ctx,
-					initialDir,
-					"INACTIVITY_TIMEOUT=30s",
-					"POD_MANIFEST_TEMPLATE="+nativeSidecarTemplate,
-				)
-				framework.ExpectNoError(e.up(ctx))
-				pod, err := e.pod(ctx)
-				framework.ExpectNoError(err)
-
-				stopped := e.waitStopped(ctx, string(pod.UID), 4*time.Minute)
-				for _, c := range stopped.Status.InitContainerStatuses {
-					gomega.Expect(c.State.Terminated).
-						ToNot(gomega.BeNil(), "sidecar %s should end with the pod", c.Name)
-				}
-			},
-			ginkgo.SpecTimeout(framework.TimeoutLong()),
-		)
-
-		ginkgo.It(
-			"rejects extra regular containers only when a timeout is enabled",
-			func(ctx context.Context) {
-				e := newIdleEnv(
-					ctx,
-					initialDir,
-					"INACTIVITY_TIMEOUT=30s",
-					"POD_MANIFEST_TEMPLATE="+sidecarTemplate,
-				)
-
-				_, stderr, err := e.f.ExecCommandCapture(ctx,
-					[]string{cmdWorkspace, "up", e.dir, flagIDEOption, kubernetesIgnoreIDE})
-				gomega.Expect(err).To(gomega.HaveOccurred())
-				gomega.Expect(stderr).To(gomega.ContainSubstring("sidecar"))
-				pvcs := &corev1.PersistentVolumeClaimList{}
-				framework.ExpectNoError(e.kubectlJSON(ctx, pvcs, "get", "pvc"))
-				gomega.Expect(pvcs.Items).
-					To(gomega.BeEmpty(), "nothing is created for a rejected pod")
-
-				framework.ExpectNoError(e.f.DevsyWorkspaceDelete(ctx, e.dir))
-				framework.ExpectNoError(os.Chdir(initialDir))
-				e = newIdleEnv(
-					ctx,
-					initialDir,
-					"INACTIVITY_TIMEOUT=0",
-					"POD_MANIFEST_TEMPLATE="+sidecarTemplate,
-				)
-				framework.ExpectNoError(e.up(ctx))
-				pod, err := e.pod(ctx)
-				framework.ExpectNoError(err)
-				gomega.Expect(pod.Spec.Containers).To(gomega.HaveLen(2))
 			},
 			ginkgo.SpecTimeout(framework.TimeoutLong()),
 		)
