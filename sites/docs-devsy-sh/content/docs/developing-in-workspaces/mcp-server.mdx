@@ -80,4 +80,4 @@ Add `-g` to install it for all projects. Add `--agent` to pick one agent.
 
 ## Security
 
-The MCP server has the same authority as your local Devsy CLI. A connected client can create and delete workspaces, run any command in them, and add or remove providers. Connect only clients you trust.
+The MCP server has the same authority as your local Devsy CLI. A connected client can create and delete workspaces, run any command in them, and add or remove providers. Connect only clients you trust. With Devsy 1.33.0 or later, the server does not start a workspace from a source you have not [trusted](./workspace-trust.mdx) if its dev container asks for access to your computer.

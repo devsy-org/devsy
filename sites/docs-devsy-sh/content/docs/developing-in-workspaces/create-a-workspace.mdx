@@ -91,11 +91,15 @@ Desktop also lists ready-made images. The **Review** step checks that the image 
 devsy workspace up my-workspace --source container:$CONTAINER_ID
 ```
 
-Only providers that use the Docker or Apple driver support this, such as `docker`, `podman`, and `apple`. The container needs a working directory other than `/`, or setup fails with `failed to chown workspace`. You cannot use `--recreate` on these workspaces. Deleting the workspace stops the container but does not remove it.
+Only providers that use the Docker or Apple driver support this, such as `docker`, `podman`, and `apple`. Before Devsy 1.33.0, the container needs a working directory other than `/`, or setup fails with `failed to chown workspace`. You cannot use `--recreate` on these workspaces. Deleting the workspace stops the container but does not remove it.
 
 <Callout title="Devsy home">
 Pass `--home=PATH` or set `DEVSY_HOME` to change where Devsy keeps its data. Use this on WSL if a workspace tries to mount a Windows path instead of a path inside WSL.
 </Callout>
+
+With Devsy 1.33.0 or later, Devsy asks before an unknown repository or folder gets access to your computer. See [Workspace trust](./workspace-trust.mdx).
+
+Also from 1.33.0, setup on Linux keeps the owner of your own files in a local folder or host mount. Earlier versions change their owner to the container user.
 
 ## Add features and coding agents
 
