@@ -42,21 +42,7 @@ type CredentialsClient interface {
 
 var _ CredentialsClient = tunnel.TunnelClient(nil)
 
-func RunCredentialsServer(
-	ctx context.Context,
-	port int,
-	client CredentialsClient,
-	owner string,
-) error {
-	ln, err := net.Listen("tcp", net.JoinHostPort("localhost", strconv.Itoa(port)))
-	if err != nil {
-		return fmt.Errorf("listen on port %d: %w", port, err)
-	}
-	return RunCredentialsServerWithListener(ctx, ln, client, owner)
-}
-
-// RunCredentialsServerWithListener is like RunCredentialsServer, but takes an
-// already-bound listener. Use this when the caller must hold the port
+// RunCredentialsServerWithListener serves on an already-bound listener. Use this when the caller must hold the port
 // exclusively (via net.Listen) from before startup through to serving, so no
 // other process can bind the same port in between.
 func RunCredentialsServerWithListener(

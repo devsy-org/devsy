@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/core"
 	"github.com/devsy-org/devsy/internal/task"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -37,6 +38,11 @@ func newStopTestConfig() *config.Config {
 	}
 }
 
+func stopWorkspace(t *testing.T, cmd *StopCmd, client client2.BaseWorkspaceClient) error {
+	t.Helper()
+	return core.StopWorkspace(t.Context(), newStopTestConfig(), client, cmd.stopOptions())
+}
+
 func TestStopCancelsPersistedUpTaskBeforeProviderStop(t *testing.T) {
 	var calls []string
 	fake := &fakeWorkspaceClient{
@@ -54,7 +60,7 @@ func TestStopCancelsPersistedUpTaskBeforeProviderStop(t *testing.T) {
 		return nil
 	})
 
-	require.NoError(t, cmd.run(t.Context(), newStopTestConfig(), client))
+	require.NoError(t, stopWorkspace(t, cmd, client))
 
 	require.NotEmpty(t, calls)
 	assert.Equal(t, "quiesce", calls[0])
@@ -90,7 +96,7 @@ func TestStopDoesNotProceedWhenActiveTaskCannotBeKilled(t *testing.T) {
 		return errors.New("boom")
 	})
 
-	err := cmd.run(t.Context(), newStopTestConfig(), client)
+	err := stopWorkspace(t, cmd, client)
 	require.Error(t, err)
 	assert.NotContains(t, calls, "stop")
 }
@@ -121,7 +127,7 @@ func TestStopFindsTaskWithoutDesktopState(t *testing.T) {
 	client := &stopRecordingClient{fakeWorkspaceClient: fake, calls: &calls}
 	cmd := &StopCmd{GlobalFlags: &flags.GlobalFlags{ResultFormat: formatPlain}}
 
-	require.NoError(t, cmd.run(t.Context(), newStopTestConfig(), client))
+	require.NoError(t, stopWorkspace(t, cmd, client))
 	assert.Contains(t, calls, "stop")
 
 	state, err := store.Get(tk.ID())

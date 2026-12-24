@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/logging/redact"
+	"github.com/devsy-org/devsy/pkg/secretmask"
 )
 
 const minPasswordBytes = 4
@@ -26,7 +27,8 @@ func newCleaner(environment, values []string, home string) cleaner {
 }
 
 func (c cleaner) text(data []byte) []byte {
-	return []byte(c.hideHome(c.redactor.RedactDiagnostic(string(data))))
+	masked := secretmask.MaskTokens(c.redactor.RedactDiagnostic(string(data)))
+	return []byte(c.hideHome(masked))
 }
 
 func (c cleaner) records(data []byte) []byte {
@@ -35,7 +37,7 @@ func (c cleaner) records(data []byte) []byte {
 		record := strings.TrimRight(line, "\r\n")
 		lines[i] = c.redactor.RedactDiagnostic(record) + line[len(record):]
 	}
-	return []byte(c.hideHome(strings.Join(lines, "")))
+	return []byte(c.hideHome(secretmask.MaskTokens(strings.Join(lines, ""))))
 }
 
 func (c cleaner) hideHome(text string) string {

@@ -115,7 +115,7 @@ func (cmd *ReproCmd) registerFlags(reproCmd *cobra.Command) {
 		cliflags.Duration(&cmd.StepTimeout, "step-timeout", defaultStepTimeout,
 			"Time limit for a step that does not set its own"),
 		cliflags.Bool(&cmd.Keep, "keep", false, "Keep the workspace and checkout afterwards"),
-		cliflags.Bool(&cmd.TrustRepository, "trust-repository", false,
+		cliflags.Bool(&cmd.TrustRepository, names.TrustRepository, false,
 			"Allow dev container settings that reach the host, such as initializeCommand, "+
 				"bind mounts and privileged mode"),
 	)

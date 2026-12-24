@@ -149,7 +149,7 @@ func HostCredentialsDisabled() bool {
 
 func (c *Config) ContextOption(option string) string {
 	if HostCredentialsDisabled() &&
-		slices.Contains(hostCredentialOptions, option) {
+		slices.Contains(HostCredentialOptions, option) {
 		return BoolFalse
 	}
 
