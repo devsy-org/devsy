@@ -9,16 +9,17 @@ import (
 )
 
 const (
-	secretOption = "TOKEN"
-	plainOption  = "PLAIN"
+	secretOption  = "TOKEN"
+	plainOption   = "PLAIN"
+	unknownOption = "UNKNOWN"
 )
 
 func TestMaskPasswordValuesHidesSecretsAndUnknownOptions(t *testing.T) {
 	values := map[string]config.OptionValue{
-		secretOption: {Value: "typed"},
-		plainOption:  {Value: "visible"},
-		"EMPTY":      {},
-		"UNKNOWN":    {Value: "maybe-secret"},
+		secretOption:  {Value: "typed"},
+		plainOption:   {Value: "visible"},
+		"EMPTY":       {},
+		unknownOption: {Value: "maybe-secret"},
 	}
 	definitions := map[string]*types.Option{
 		secretOption: {Password: true},
@@ -31,7 +32,7 @@ func TestMaskPasswordValuesHidesSecretsAndUnknownOptions(t *testing.T) {
 	assert.Equal(t, MaskedOptionValue, masked[secretOption].Value)
 	assert.Equal(t, "visible", masked[plainOption].Value)
 	assert.Empty(t, masked["EMPTY"].Value)
-	assert.Equal(t, MaskedOptionValue, masked["UNKNOWN"].Value)
+	assert.Equal(t, MaskedOptionValue, masked[unknownOption].Value)
 	assert.Equal(t, "typed", values[secretOption].Value)
 }
 

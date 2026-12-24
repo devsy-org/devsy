@@ -12,11 +12,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func writeIgnoreFixture(t *testing.T, lines ...string) (string, string) {
+const windowsOS = "windows"
+
+func writeIgnoreFixture(t *testing.T, lines ...string) (workspaceDir, outside string) {
 	t.Helper()
 	base := t.TempDir()
-	workspaceDir := filepath.Join(base, "a", "b", "workspace")
-	outside := filepath.Join(base, "outside")
+	workspaceDir = filepath.Join(base, "a", "b", "workspace")
+	outside = filepath.Join(base, "outside")
 	require.NoError(t, os.MkdirAll(filepath.Join(workspaceDir, "dist", "nested"), 0o750))
 	require.NoError(t, os.MkdirAll(outside, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(outside, "keep.txt"), []byte("keep"), 0o600))
@@ -62,7 +64,7 @@ func TestApplyDevsyIgnoreKeepsPathsOutsideTheRepository(t *testing.T) {
 }
 
 func TestApplyDevsyIgnoreDoesNotFollowLinksOutOfTheRepository(t *testing.T) {
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == windowsOS {
 		t.Skip("creating symlinks needs extra rights on Windows")
 	}
 	workspaceDir, outside := writeIgnoreFixture(t, "link/keep.txt", "link/.", "dist/out/keep.txt")
@@ -75,7 +77,7 @@ func TestApplyDevsyIgnoreDoesNotFollowLinksOutOfTheRepository(t *testing.T) {
 }
 
 func TestApplyDevsyIgnoreRemovesALinkItselfNotItsTarget(t *testing.T) {
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == windowsOS {
 		t.Skip("creating symlinks needs extra rights on Windows")
 	}
 	workspaceDir, outside := writeIgnoreFixture(t, "link")
@@ -89,7 +91,7 @@ func TestApplyDevsyIgnoreRemovesALinkItselfNotItsTarget(t *testing.T) {
 }
 
 func TestApplyDevsyIgnoreDoesNotReadAnIgnoreFileLinkedFromOutside(t *testing.T) {
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == windowsOS {
 		t.Skip("creating symlinks needs extra rights on Windows")
 	}
 	workspaceDir, outside := writeIgnoreFixture(t, "unused")
