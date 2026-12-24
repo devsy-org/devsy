@@ -165,7 +165,7 @@ func dropReason(value string, definition *types.Option, official bool) string {
 func newOption(name, value string, definition *types.Option) *Option {
 	option := &Option{Name: name, Value: value, raw: value}
 	if secretName.MatchString(name) || definition != nil && definition.Password {
-		option.Value, option.Secret = "********", true
+		option.Value, option.Secret = "(hidden)", true
 	}
 	return option
 }
