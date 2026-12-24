@@ -33,6 +33,22 @@ test("workspace lifecycle", { skip: !binary, timeout: 900_000 }, async (t) => {
     client.create({ name, source: project }),
     code(ErrorCode.WorkspaceExists),
   )
+  const untrusted = join(root, "untrusted")
+  await mkdir(untrusted)
+  await writeFile(
+    join(untrusted, ".devcontainer.json"),
+    '{"image":"mcr.microsoft.com/devcontainers/base:ubuntu","initializeCommand":"touch ran"}',
+  )
+  const other = `${name}-untrusted`
+  t.after(() => client.delete(other, { force: true }).catch(() => {}))
+  await assert.rejects(
+    client.create({ name: other, source: untrusted }),
+    code(ErrorCode.WorkspaceUntrusted),
+  )
+  await assert.rejects(readFile(join(untrusted, "ran")))
+  await client.create({ name: other, source: untrusted, trustSource: true })
+  await readFile(join(untrusted, "ran"))
+
   const who = await client.output(name, ["id", "-un"])
   assert.equal(who.toString().trim(), workspace.user)
 

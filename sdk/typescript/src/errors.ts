@@ -2,6 +2,7 @@ export const ErrorCode = {
   WorkspaceNotFound: "workspace_not_found",
   WorkspaceNotRunning: "workspace_not_running",
   WorkspaceExists: "workspace_exists",
+  WorkspaceUntrusted: "workspace_untrusted",
   BuildFailed: "build_failed_recoverable",
   DockerNotReachable: "docker_daemon_unreachable",
   CLITooOld: "cli_too_old",
@@ -46,7 +47,7 @@ export interface Envelope {
 }
 
 const commandExitPrefix = "SSH command failed with exit code "
-const oldCLIMarker = "unknown flag: --no-host-credentials"
+const oldCLIMarker = /unknown flag: --(no-host-credentials|require-trust|trust)/
 
 export function toError(
   envelope: Envelope | undefined,
@@ -54,7 +55,7 @@ export function toError(
   stderr: string,
 ): Error {
   const message = envelope?.message ?? stderr.trim()
-  if (message.includes(oldCLIMarker)) {
+  if (oldCLIMarker.test(message)) {
     return new DevsyError(
       ErrorCode.CLITooOld,
       "the devsy CLI is too old for this SDK",

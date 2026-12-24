@@ -42,7 +42,7 @@ Import it as `devsy "github.com/devsy-org/devsy/sdk/go"`. A runnable program is 
 | `Terminal` | Get an `*exec.Cmd` for an interactive shell |
 
 Errors from Devsy are `*devsy.Error` with a stable `Code`; use `errors.Is` with
-`ErrNotFound`, `ErrNotRunning`, `ErrExists` and `ErrCLITooOld`. A command that runs
+`ErrNotFound`, `ErrNotRunning`, `ErrExists`, `ErrUntrusted` and `ErrCLITooOld`. A command that runs
 and fails is an `*devsy.ExitError`.
 
 Canceling the context stops the local `devsy` process. Work already started in the
@@ -58,10 +58,11 @@ The CLI's `--no-host-credentials` applies to the command it is given. An SSH ent
 written by `devsy workspace up` does not carry it, so a later `ssh <name>.devsy`
 forwards logins as usual. The SDK never writes SSH entries.
 
-This does not make an untrusted repository safe. A `devcontainer.json` can run
-commands on your computer (`initializeCommand`), read your environment variables
-(`${localEnv:NAME}`) and mount host folders. Only create workspaces from sources you
-trust, or set `Options.Env` to limit what the CLI process sees.
+A `devcontainer.json` can ask to run commands on your computer
+(`initializeCommand`), read your environment variables or mount host folders.
+`Create` and `Start` refuse such a source with `ErrUntrusted` unless you set
+`TrustSource`, which also records the source as trusted for the CLI and desktop
+app. A refused `Create` removes the workspace it started.
 
 `CopyFrom` treats the workspace as untrusted: it never writes outside the
 destination, and it skips links and everything under `.git`, so a workspace cannot
@@ -94,7 +95,7 @@ Run the CLI with `--result-format=json --no-status --no-host-credentials`.
 
 | Command | Output |
 | --- | --- |
-| `workspace up <source> --id <name> --ide none --ssh-configure=false` | A `"kind":"result"` line on stdout |
+| `workspace up <source> --id <name> --ide none --ssh-configure=false --require-trust` | A `"kind":"result"` line on stdout |
 | `workspace status <name>` | An object with `state` |
 | `workspace list` | An array of workspaces |
 | `workspace ssh <name> --no-start --agent-forwarding=false --start-services=false --command <cmd>` | The command's own stdin, stdout, stderr and exit status |
