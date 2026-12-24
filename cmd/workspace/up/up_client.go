@@ -458,9 +458,12 @@ func checkFeatures(raw string) error {
 	if raw == "" {
 		return nil
 	}
-	features := map[string]any{}
+	var features map[string]any
 	if err := json.Unmarshal([]byte(raw), &features); err != nil {
 		return fmt.Errorf("parse %s JSON: %w", names.Flag(names.Features), err)
+	}
+	if features == nil {
+		return fmt.Errorf("%s must be a JSON object", names.Flag(names.Features))
 	}
 	return nil
 }
