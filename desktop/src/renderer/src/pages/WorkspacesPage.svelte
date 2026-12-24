@@ -102,7 +102,8 @@ function isStopped(ws: Workspace) {
   return (
     !ws.status ||
     ws.status.toLowerCase() === "stopped" ||
-    ws.status.toLowerCase() === "notfound"
+    ws.status.toLowerCase() === "notfound" ||
+    ws.status.toLowerCase() === "failed"
   )
 }
 

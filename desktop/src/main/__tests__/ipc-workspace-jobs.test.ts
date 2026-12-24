@@ -736,6 +736,18 @@ describe("workspace lifecycle IPC", () => {
       expect(ctx.jobs.get("ws")?.state).toBe("succeeded")
     })
 
+    it("asks when the follower reports it only through its exit", async () => {
+      const ctx = setup()
+      const prompt = answer(0)
+      invoke("workspace_rebuild")
+      await flush()
+      ctx.exit(1, JSON.parse(untrusted))
+      await vi.waitFor(() => expect(ctx.jobs.get("ws")?.state).toBe("failed"))
+
+      expect(prompt).toHaveBeenCalledOnce()
+      expect(ctx.cli.runRaw).not.toHaveBeenCalled()
+    })
+
     it("fails the job and does not rerun when the user cancels", async () => {
       const ctx = setup()
       answer(0)

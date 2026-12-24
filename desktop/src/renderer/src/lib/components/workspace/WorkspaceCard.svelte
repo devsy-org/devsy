@@ -26,7 +26,8 @@ let isRunning = $derived(workspace.status?.toLowerCase() === "running")
 let isStopped = $derived(
   !workspace.status ||
     workspace.status.toLowerCase() === "stopped" ||
-    workspace.status.toLowerCase() === "notfound",
+    workspace.status.toLowerCase() === "notfound" ||
+    workspace.status.toLowerCase() === "failed",
 )
 let isBusy = $derived(workspace.status?.toLowerCase() === "busy")
 
