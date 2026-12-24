@@ -871,7 +871,7 @@ async function savePresentation() {
             {/if}
             </div>
             {#if inRecovery}
-              <span class="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+              <span class="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400">
                 <LifeBuoy class="h-3 w-3" />
                 Recovery mode
               </span>
@@ -1057,9 +1057,9 @@ async function savePresentation() {
     {:else if inRecovery}
       <div class="flex flex-col gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div class="flex items-start gap-2 text-sm">
-          <LifeBuoy class="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <LifeBuoy class="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
           <div>
-            <p class="font-medium text-amber-600 dark:text-amber-400">Running in recovery mode</p>
+            <p class="font-medium text-amber-700 dark:text-amber-400">Running in recovery mode</p>
             <p class="text-muted-foreground">Features and lifecycle commands are disabled. Fix devcontainer.json, then rebuild the full container.</p>
           </div>
         </div>

@@ -119,7 +119,7 @@ onMount(async () => {
           {:else if s.state === "idle" || s.code === "dev-mode" || s.code === "channel-missing"}
             <CheckCircle2 class="h-5 w-5 text-muted-foreground" />
           {:else}
-            <CheckCircle2 class="h-5 w-5 text-green-600 dark:text-green-500" />
+            <CheckCircle2 class="h-5 w-5 text-green-700 dark:text-green-500" />
           {/if}
         </div>
 

@@ -253,7 +253,7 @@ function onGranted(grant: GatewayGrant) {
             <p class="text-xs">{accessNotice}</p>
           {/if}
           {#if readError}
-            <p class="text-xs text-yellow-600 dark:text-yellow-400">Could not refresh remote access: {readError}. Showing the last known state.</p>
+            <p class="text-xs text-yellow-700 dark:text-yellow-400">Could not refresh remote access: {readError}. Showing the last known state.</p>
           {/if}
         </div>
       </div>

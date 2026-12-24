@@ -177,12 +177,12 @@ async function runAction(kind: "start" | "stop") {
         </p>
       {/if}
       {#if loopback}
-        <p class="text-sm text-yellow-600 dark:text-yellow-400" data-testid="gateway-loopback-note">
+        <p class="text-sm text-yellow-700 dark:text-yellow-400" data-testid="gateway-loopback-note">
           This address is loopback: this machine only. Other computers cannot connect. Pick a non-loopback IP to allow them.
         </p>
       {/if}
       {#if readError}
-        <p class="text-xs text-yellow-600 dark:text-yellow-400">Could not refresh the worker state: {readError}. Showing the last known state.</p>
+        <p class="text-xs text-yellow-700 dark:text-yellow-400">Could not refresh the worker state: {readError}. Showing the last known state.</p>
       {/if}
     </div>
 
@@ -222,7 +222,7 @@ async function runAction(kind: "start" | "stop") {
           <p class="text-xs text-destructive" data-testid="gateway-listen-invalid">{listenInvalid}</p>
         {/if}
         {#if warnInterrupt}
-          <p role="status" class="text-xs text-yellow-600 dark:text-yellow-400" data-testid="gateway-interrupt-warning">
+          <p role="status" class="text-xs text-yellow-700 dark:text-yellow-400" data-testid="gateway-interrupt-warning">
             The worker is {worker?.state}. Changing the address can interrupt acceptance and disconnect active sessions.
           </p>
         {/if}

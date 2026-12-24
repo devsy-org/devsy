@@ -126,7 +126,7 @@ async function quickStop(wsId: string) {
           </div>
           <div class="mt-1 text-sm text-muted-foreground">{stat.label}</div>
           {#if stat.sub}
-            <div class="mt-1 text-xs text-green-600 dark:text-green-400">{stat.sub}</div>
+            <div class="mt-1 text-xs text-green-700 dark:text-green-400">{stat.sub}</div>
           {/if}
         </button>
       {/each}

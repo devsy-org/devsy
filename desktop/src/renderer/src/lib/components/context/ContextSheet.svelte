@@ -289,7 +289,7 @@ async function handleSaveAll() {
               <Label>Exit After Timeout</Label>
               <p class="text-xs text-muted-foreground">Shut down workspace after inactivity timeout</p>
             </div>
-            <Switch checked={opts.exitAfterTimeout} onCheckedChange={() => toggleOption("exitAfterTimeout")} disabled={saving || loading} />
+            <Switch aria-label="Exit After Timeout" checked={opts.exitAfterTimeout} onCheckedChange={() => toggleOption("exitAfterTimeout")} disabled={saving || loading} />
           </div>
         </div>
 
@@ -335,7 +335,7 @@ async function handleSaveAll() {
               <Label>SSH Agent Forwarding</Label>
               <p class="text-xs text-muted-foreground">Forward SSH agent to workspaces</p>
             </div>
-            <Switch checked={opts.sshAgentForwarding} onCheckedChange={() => toggleOption("sshAgentForwarding")} disabled={saving || loading} />
+            <Switch aria-label="SSH Agent Forwarding" checked={opts.sshAgentForwarding} onCheckedChange={() => toggleOption("sshAgentForwarding")} disabled={saving || loading} />
           </div>
 
           <div class="flex items-center justify-between">
@@ -343,7 +343,7 @@ async function handleSaveAll() {
               <Label>SSH Add Private Keys</Label>
               <p class="text-xs text-muted-foreground">Automatically add private SSH keys to agent</p>
             </div>
-            <Switch checked={opts.sshAddPrivateKeys} onCheckedChange={() => toggleOption("sshAddPrivateKeys")} disabled={saving || loading} />
+            <Switch aria-label="SSH Add Private Keys" checked={opts.sshAddPrivateKeys} onCheckedChange={() => toggleOption("sshAddPrivateKeys")} disabled={saving || loading} />
           </div>
 
           <div class="flex items-center justify-between">
@@ -351,7 +351,7 @@ async function handleSaveAll() {
               <Label>Strict Host Key Checking</Label>
               <p class="text-xs text-muted-foreground">Enable strict SSH host key verification</p>
             </div>
-            <Switch checked={opts.sshStrictHostKeyChecking} onCheckedChange={() => toggleOption("sshStrictHostKeyChecking")} disabled={saving || loading} />
+            <Switch aria-label="Strict Host Key Checking" checked={opts.sshStrictHostKeyChecking} onCheckedChange={() => toggleOption("sshStrictHostKeyChecking")} disabled={saving || loading} />
           </div>
 
           <div class="flex items-center justify-between">
@@ -359,7 +359,7 @@ async function handleSaveAll() {
               <Label>SSH Tunnel Mode</Label>
               <p class="text-xs text-muted-foreground">Use local TCP tunnel instead of ProxyCommand for VS Code compatibility</p>
             </div>
-            <Switch checked={opts.sshTunnelMode} onCheckedChange={() => toggleOption("sshTunnelMode")} disabled={saving || loading} />
+            <Switch aria-label="SSH Tunnel Mode" checked={opts.sshTunnelMode} onCheckedChange={() => toggleOption("sshTunnelMode")} disabled={saving || loading} />
           </div>
 
           <div class="space-y-1.5">
@@ -398,7 +398,7 @@ async function handleSaveAll() {
               <Label>Docker Credentials</Label>
               <p class="text-xs text-muted-foreground">Forward Docker credentials to workspaces</p>
             </div>
-            <Switch checked={opts.dockerCredentialForwarding} onCheckedChange={() => toggleOption("dockerCredentialForwarding")} disabled={saving || loading} />
+            <Switch aria-label="Docker Credentials" checked={opts.dockerCredentialForwarding} onCheckedChange={() => toggleOption("dockerCredentialForwarding")} disabled={saving || loading} />
           </div>
 
           <div class="flex items-center justify-between">
@@ -406,7 +406,7 @@ async function handleSaveAll() {
               <Label>Git Credentials</Label>
               <p class="text-xs text-muted-foreground">Forward Git credential helper to workspaces</p>
             </div>
-            <Switch checked={opts.gitCredentialForwarding} onCheckedChange={() => toggleOption("gitCredentialForwarding")} disabled={saving || loading} />
+            <Switch aria-label="Git Credentials" checked={opts.gitCredentialForwarding} onCheckedChange={() => toggleOption("gitCredentialForwarding")} disabled={saving || loading} />
           </div>
 
           <div class="flex items-center justify-between gap-4">
@@ -414,7 +414,7 @@ async function handleSaveAll() {
               <Label for="github-cli-credentials">GitHub CLI Credentials</Label>
               <p id="github-cli-credentials-description" class="text-xs text-muted-foreground">Let workspaces use active host accounts on all GitHub hosts. Reconnect to apply.</p>
             </div>
-            <Switch id="github-cli-credentials" aria-describedby="github-cli-credentials-description" checked={opts.githubCliCredentialForwarding} onCheckedChange={() => toggleOption("githubCliCredentialForwarding")} disabled={saving || loading} />
+            <Switch aria-label="GitHub CLI Credentials" id="github-cli-credentials" aria-describedby="github-cli-credentials-description" checked={opts.githubCliCredentialForwarding} onCheckedChange={() => toggleOption("githubCliCredentialForwarding")} disabled={saving || loading} />
           </div>
 
           <div class="flex items-center justify-between">
@@ -422,7 +422,7 @@ async function handleSaveAll() {
               <Label>Git SSH Signature</Label>
               <p class="text-xs text-muted-foreground">Forward Git SSH signature to workspaces</p>
             </div>
-            <Switch checked={opts.gitSshSignatureForwarding} onCheckedChange={() => toggleOption("gitSshSignatureForwarding")} disabled={saving || loading} />
+            <Switch aria-label="Git SSH Signature" checked={opts.gitSshSignatureForwarding} onCheckedChange={() => toggleOption("gitSshSignatureForwarding")} disabled={saving || loading} />
           </div>
 
           <div class="flex items-center justify-between">
@@ -430,7 +430,7 @@ async function handleSaveAll() {
               <Label>GPG Agent</Label>
               <p class="text-xs text-muted-foreground">Forward GPG agent to workspaces</p>
             </div>
-            <Switch checked={opts.gpgAgentForwarding} onCheckedChange={() => toggleOption("gpgAgentForwarding")} disabled={saving || loading} />
+            <Switch aria-label="GPG Agent" checked={opts.gpgAgentForwarding} onCheckedChange={() => toggleOption("gpgAgentForwarding")} disabled={saving || loading} />
           </div>
         </div>
 

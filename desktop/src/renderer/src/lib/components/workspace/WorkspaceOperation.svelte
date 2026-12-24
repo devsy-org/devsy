@@ -78,7 +78,7 @@ const badgeVariant = $derived(
       class="max-w-full whitespace-normal text-sm leading-6 [overflow-wrap:anywhere] {view.error
         ? 'text-destructive'
         : view.recovery
-          ? 'text-amber-600 dark:text-amber-400'
+          ? 'text-amber-700 dark:text-amber-400'
           : 'text-muted-foreground'}"
       title={view.error ?? view.recovery?.message ?? view.phase ?? undefined}
     >
@@ -103,6 +103,6 @@ const badgeVariant = $derived(
     </span>
   {/if}
   {#if density === "expanded" && view.error && job?.logError}
-    <p class="text-sm text-amber-600 dark:text-amber-400">{job.logError}</p>
+    <p class="text-sm text-amber-700 dark:text-amber-400">{job.logError}</p>
   {/if}
 </div>
