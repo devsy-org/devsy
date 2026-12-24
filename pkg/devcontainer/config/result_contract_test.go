@@ -20,6 +20,7 @@ func TestSavedResultContract(t *testing.T) {
 			"Error",
 			"RecoveryAvailable",
 			"UntrustedSettings",
+			"DefaultRemotePath",
 		},
 		reflect.TypeFor[SubstitutionContext](): {
 			"DevContainerID",

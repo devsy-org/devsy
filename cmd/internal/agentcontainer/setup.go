@@ -767,6 +767,7 @@ func fillContainerEnv(setupInfo *config.Result) error {
 	if _, ok := setupInfo.MergedConfig.RemoteEnv["PATH"]; !ok {
 		pathVal := "${containerEnv:PATH}"
 		setupInfo.MergedConfig.RemoteEnv["PATH"] = &pathVal
+		setupInfo.DefaultRemotePath = true
 	}
 
 	// merge config
