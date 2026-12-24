@@ -7,15 +7,15 @@ import (
 )
 
 const (
-	CodeWorkspaceNotFound    = "workspace_not_found"
-	CodeWorkspaceNotRunning  = "workspace_not_running"
-	CodeBuildFailed          = "build_failed_recoverable"
-	CodeDockerNotReachable   = "docker_daemon_unreachable"
-	CodeWorkspaceNameTaken   = "workspace_exists"
-	CodeWorkspaceUntrusted   = "workspace_untrusted"
-	CodeCLITooOld            = "cli_too_old"
-	codeUnknown              = "UNKNOWN"
-	commandExitMessagePrefix = "SSH command failed with exit code "
+	CodeWorkspaceNotFound       = "workspace_not_found"
+	CodeWorkspaceNotRunning     = "workspace_not_running"
+	CodeBuildFailedRecoverable  = "BUILD_FAILED_RECOVERABLE"
+	CodeDockerDaemonUnreachable = "docker_daemon_unreachable"
+	CodeWorkspaceNameTaken      = "workspace_exists"
+	CodeWorkspaceUntrusted      = "workspace_untrusted"
+	CodeCLITooOld               = "cli_too_old"
+	codeUnknown                 = "UNKNOWN"
+	commandExitMessagePrefix    = "SSH command failed with exit code "
 )
 
 var (

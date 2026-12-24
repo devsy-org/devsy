@@ -3,8 +3,8 @@ export const ErrorCode = {
   WorkspaceNotRunning: "workspace_not_running",
   WorkspaceExists: "workspace_exists",
   WorkspaceUntrusted: "workspace_untrusted",
-  BuildFailed: "build_failed_recoverable",
-  DockerNotReachable: "docker_daemon_unreachable",
+  BuildFailedRecoverable: "BUILD_FAILED_RECOVERABLE",
+  DockerDaemonUnreachable: "docker_daemon_unreachable",
   CLITooOld: "cli_too_old",
   Unknown: "UNKNOWN",
 } as const
