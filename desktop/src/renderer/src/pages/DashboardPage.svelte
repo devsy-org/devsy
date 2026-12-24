@@ -29,6 +29,9 @@ let loading = $derived(
 let runningWorkspaces = $derived(
   $workspaces.filter((ws) => ws.status?.toLowerCase() === "running"),
 )
+let failedWorkspaces = $derived(
+  $workspaces.filter((ws) => ws.status?.toLowerCase() === "failed"),
+)
 let runningMachines = $derived(
   $machines.filter((m) => m.status?.toLowerCase() === "running"),
 )
@@ -47,6 +50,10 @@ const stats = $derived([
     sub:
       runningWorkspaces.length > 0
         ? `${runningWorkspaces.length} running`
+        : undefined,
+    alert:
+      failedWorkspaces.length > 0
+        ? `${failedWorkspaces.length} failed`
         : undefined,
   },
   {
@@ -127,6 +134,9 @@ async function quickStop(wsId: string) {
           <div class="mt-1 text-sm text-muted-foreground">{stat.label}</div>
           {#if stat.sub}
             <div class="mt-1 text-xs text-green-700 dark:text-green-400">{stat.sub}</div>
+          {/if}
+          {#if stat.alert}
+            <div class="mt-1 text-xs text-destructive">{stat.alert}</div>
           {/if}
         </button>
       {/each}
