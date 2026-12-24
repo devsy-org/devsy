@@ -207,7 +207,8 @@ func removeContainerForRename(
 		return nil
 	}
 
-	log.Infof("removing stale container %s before workspace rename", container.ID)
+	log.Warn("removing the container so the renamed workspace can be rebuilt on the next up; " +
+		"files changed in the container are lost unless they are in the workspace folder or a volume")
 	return helper.Remove(ctx, container.ID)
 }
 
