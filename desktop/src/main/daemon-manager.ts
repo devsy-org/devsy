@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process"
+import { type ChildProcess, spawn } from "node:child_process"
 import { DaemonClient } from "./daemon-client.js"
 import { withTelemetryOptOut } from "./telemetry-env.js"
 
@@ -10,6 +10,7 @@ export class DaemonManager {
   private client: DaemonClient
   private healthTimer: ReturnType<typeof setInterval> | null = null
   private running = false
+  private spawned = new Set<ChildProcess>()
   private binaryPath: string
   private prefixArgs: string[]
 
@@ -43,6 +44,8 @@ export class DaemonManager {
       clearInterval(this.healthTimer)
       this.healthTimer = null
     }
+    for (const child of this.spawned) child.kill("SIGTERM")
+    this.spawned.clear()
   }
 
   private async ensureRunning(): Promise<void> {
@@ -52,6 +55,7 @@ export class DaemonManager {
     if (alive) return
 
     for (let i = 0; i < MAX_SPAWN_RETRIES; i++) {
+      if (!this.running) return
       this.spawnDaemon()
       await sleep(SPAWN_RETRY_DELAY)
       if (await this.client.health()) return
@@ -68,6 +72,9 @@ export class DaemonManager {
         env: withTelemetryOptOut(this.env),
       },
     )
+    this.spawned.add(child)
+    child.once("exit", () => this.spawned.delete(child))
+    child.on("error", () => this.spawned.delete(child))
     child.unref()
   }
 }
