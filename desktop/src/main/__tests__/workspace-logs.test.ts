@@ -321,3 +321,32 @@ describe("export", () => {
     expect(await readdir(dir)).toEqual([])
   })
 })
+
+describe("WorkspaceLogReader.latestRunHooks", () => {
+  const answer = (runId: string) => async (args: string[]) =>
+    args.includes("--list")
+      ? {
+          ...mockLogRuns({ context: "default" }),
+          runs: mockLogRuns({ context: "default" }).runs.filter(
+            (run) => run.runId === runId,
+          ),
+        }
+      : mockLogRunRead({ runId })
+
+  it("returns the hook that failed in the latest run", async () => {
+    const { reader: r } = reader(answer(MOCK_RUN_FAILED))
+
+    const res = await r.latestRunHooks({ context: "default" })
+
+    expect(res.failure?.runId).toBe(MOCK_RUN_FAILED)
+    expect(res.failure?.hook).toBeTruthy()
+  })
+
+  it("reports no failure for a run that succeeded", async () => {
+    const { reader: r } = reader(answer(MOCK_RUN_OK))
+
+    const res = await r.latestRunHooks({ context: "default" })
+
+    expect(res.failure).toBeUndefined()
+  })
+})

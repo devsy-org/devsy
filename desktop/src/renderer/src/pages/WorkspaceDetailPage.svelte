@@ -37,6 +37,7 @@ import ConfirmDialog from "$lib/components/layout/ConfirmDialog.svelte"
 import LogTable from "$lib/components/log/LogTable.svelte"
 import WorkspaceRunLogs from "$lib/components/log/WorkspaceRunLogs.svelte"
 import TerminalComponent from "$lib/components/terminal/Terminal.svelte"
+import FailedHookNotice from "$lib/components/workspace/FailedHookNotice.svelte"
 import WorkspaceOperation from "$lib/components/workspace/WorkspaceOperation.svelte"
 import ExposeRemotely from "$lib/components/gateway/ExposeRemotely.svelte"
 import {
@@ -1069,6 +1070,8 @@ async function savePresentation() {
         </Button>
       </div>
     {/if}
+
+    <FailedHookNotice context={logContext} workspaceId={id} workspaceUid={workspace.uid} busy={operationRunning} />
 
     <Tabs.Root bind:value={activeTab} class="min-h-0 flex-1 overflow-hidden">
       <Tabs.List class="h-9 w-fit">

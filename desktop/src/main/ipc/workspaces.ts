@@ -381,6 +381,9 @@ export function registerWorkspaceIpc(
     cancelledAsNull(logReader.read(args)),
   )
   ipcMain.handle("workspace_log_run_cancel", () => logReader.cancel())
+  ipcMain.handle("workspace_log_latest_hooks", (_event, args: unknown) =>
+    cancelledAsNull(new WorkspaceLogReader(cli).latestRunHooks(args)),
+  )
   ipcMain.handle(
     "workspace_log_run_export",
     async (_event, args: unknown): Promise<LogRunExportResult> => {
