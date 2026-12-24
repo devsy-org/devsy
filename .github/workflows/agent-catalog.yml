@@ -1,0 +1,75 @@
+name: Agent Catalog
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - sites/images-devsy-sh/src/catalog.json
+      - desktop/resources/image-catalog-seed.json
+      - .github/workflows/agent-catalog.yml
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CATALOG: sites/images-devsy-sh/src/catalog.json
+  DEVSY_DISABLE_TELEMETRY: "true"
+
+jobs:
+  plan:
+    name: List Agents
+    runs-on: ubuntu-latest
+    outputs:
+      agents: ${{ steps.list.outputs.agents }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Check the desktop copy matches the catalog
+        run: diff <(jq -S .agents "$CATALOG") <(jq -S .agents desktop/resources/image-catalog-seed.json)
+      - name: List agents
+        id: list
+        run: echo "agents=$(jq -c '[.agents[].id]' "$CATALOG")" >> "$GITHUB_OUTPUT"
+
+  install:
+    name: Install ${{ matrix.agent }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        agent: ${{ fromJSON(needs.plan.outputs.agents) }}
+    env:
+      AGENT: ${{ matrix.agent }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Download the latest Devsy release
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/devsy" \
+            https://github.com/devsy-org/devsy/releases/latest/download/devsy-linux-amd64
+          chmod +x "$RUNNER_TEMP/devsy"
+      - name: Start a workspace with the agent
+        run: |
+          mkdir -p "$RUNNER_TEMP/project/.devcontainer"
+          echo '{"image":"mcr.microsoft.com/devcontainers/base:ubuntu"}' \
+            > "$RUNNER_TEMP/project/.devcontainer/devcontainer.json"
+          features="$(jq -ce --arg id "$AGENT" '.agents[] | select(.id == $id) | .features' "$CATALOG")"
+          "$RUNNER_TEMP/devsy" provider add docker
+          "$RUNNER_TEMP/devsy" workspace up "$RUNNER_TEMP/project" \
+            --id agent-check --features "$features" --ide none
+      - name: Run the agent
+        run: |
+          case "$AGENT" in
+            claude-code) command=claude ;;
+            copilot-cli) command=copilot ;;
+            codex) command=codex ;;
+            gemini-cli) command=gemini ;;
+            opencode) command=opencode ;;
+            *)
+              echo "::error::Add the command for $AGENT to this workflow"
+              exit 1
+              ;;
+          esac
+          "$RUNNER_TEMP/devsy" workspace exec agent-check -- "$command" --version
