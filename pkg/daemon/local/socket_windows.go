@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Microsoft/go-winio"
+	"golang.org/x/sys/windows"
 )
 
 func GetSocketPath() string {
@@ -20,5 +21,11 @@ func Dial() (net.Conn, error) {
 }
 
 func listen(addr string) (net.Listener, error) {
-	return winio.ListenPipe(addr, nil)
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return nil, fmt.Errorf("identify current user: %w", err)
+	}
+	return winio.ListenPipe(addr, &winio.PipeConfig{
+		SecurityDescriptor: fmt.Sprintf("D:P(A;;GA;;;SY)(A;;GA;;;%s)", user.User.Sid),
+	})
 }

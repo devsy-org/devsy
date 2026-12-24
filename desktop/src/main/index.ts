@@ -1,6 +1,13 @@
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { app, BrowserWindow, ipcMain, Notification, session } from "electron"
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Notification,
+  session,
+  shell,
+} from "electron"
 import {
   settingsRoute,
   workspaceLogsRoute,
@@ -32,6 +39,7 @@ import { LogStore } from "./log-store.js"
 import { initializeMainLog, mainLog, setMainLogLevel } from "./logging.js"
 import { MachineDiagnosticsManager } from "./machine-diagnostics-manager.js"
 import { MachineDiagnosticsStore } from "./machine-diagnostics-store.js"
+import { guardNavigation } from "./navigation-guard.js"
 import { ProviderJobs } from "./provider-jobs.js"
 import { PtyManager } from "./pty.js"
 import { SettingsService } from "./settings-service.js"
@@ -129,6 +137,8 @@ function createWindow(): void {
       nodeIntegration: false,
     },
   })
+
+  guardNavigation(mainWindow.webContents, (url) => shell.openExternal(url))
 
   mainWindow.on("close", (event) => {
     if (mainWindow && !isAppQuitting()) {
