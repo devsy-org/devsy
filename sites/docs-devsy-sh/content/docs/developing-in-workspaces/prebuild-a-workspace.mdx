@@ -14,6 +14,7 @@ Devsy computes a prebuild hash from these inputs:
 - The Dockerfile contents.
 - The files the Dockerfile reads from the build context: the sources of `COPY`, `ADD` and `RUN --mount=type=bind`, excluding files matched by `.dockerignore`. A Dockerfile that reads none is not affected by other changes in your project. `.git` is left out unless the Dockerfile names it.
 - Local features referenced by a path, such as `./my-feature`.
+- The feature lockfile, `devcontainer-lock.json`, so a feature update gets a new image.
 
 Without a Dockerfile, Devsy hashes the folder that holds `devcontainer.json`.
 
