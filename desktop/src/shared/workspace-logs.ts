@@ -139,6 +139,18 @@ export interface LogRunSummary {
   conditions?: CaptureCondition[]
 }
 
+export interface LatestHookFailure {
+  runId: string
+  invocationId: string
+  hook: string
+  exitCode?: number
+}
+
+export interface LatestRunHooks {
+  settled: boolean
+  failure?: LatestHookFailure
+}
+
 export interface LogSourceAvailability {
   producerId: string
   available: boolean
