@@ -199,16 +199,11 @@ func TestShouldChownWorkspace(t *testing.T) {
 		isDockerDriver   bool
 		isPodman         bool
 		driverNeedsChown bool
-		files            workspaceFiles
 		want             bool
 	}{
 		{
-			name: "linux docker host chowns files devsy placed there",
+			name: "linux docker host always chowns",
 			goos: goosLinux, isDockerDriver: true, isPodman: false, want: true,
-		},
-		{
-			name: "linux docker host keeps the owner of the user's own files",
-			goos: goosLinux, isDockerDriver: true, files: userFiles, want: false,
 		},
 		{
 			name: "non-docker driver always chowns (stream mounts)",
@@ -249,9 +244,7 @@ func TestShouldChownWorkspace(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := shouldChownWorkspace(
-				c.goos, c.isPodman, !c.isDockerDriver || c.driverNeedsChown, c.files,
-			)
+			got := shouldChownWorkspace(c.goos, c.isPodman, !c.isDockerDriver || c.driverNeedsChown)
 			if got != c.want {
 				t.Errorf("shouldChownWorkspace(%q, %v, %v) = %v, want %v",
 					c.goos, c.isPodman, !c.isDockerDriver || c.driverNeedsChown, got, c.want)
@@ -752,7 +745,7 @@ func TestExecSetupSSHServerArgvActivityRetainsCallerCancellation(t *testing.T) {
 
 func TestBuildSetupCommandKeepsQuotedAgentPath(t *testing.T) {
 	r := setupSSHArgvRunner(&mockDriver{})
-	command := r.buildSetupCommand("setup info", "workspace info", devsyFiles)
+	command := r.buildSetupCommand("setup info", "workspace info")
 	assert.Contains(
 		t,
 		command,
@@ -778,47 +771,4 @@ func TestExecSetupSSHServerWithoutGeneratedArgvKeepsShell(t *testing.T) {
 	}, agent.ExecStartupWatchdogOptions{}))
 	assert.Equal(t, 1, shellCalls)
 	assert.Zero(t, argvCalls)
-}
-
-func TestMountedWorkspaceFiles(t *testing.T) {
-	const local, folder = "/home/dev/project", "/workspaces/project"
-	bind := func(destination string) config.ContainerMount {
-		return config.ContainerMount{Type: mountTypeBind, Destination: destination}
-	}
-	cases := map[string]struct {
-		content string
-		mount   config.ContainerMount
-		want    workspaceFiles
-	}{
-		"local folder bound in place": {local, bind(folder), userFiles},
-		"parent of the folder bound":  {local, bind("/workspaces"), userFiles},
-		"bind inside the folder":      {local, bind(folder + "/data"), userFiles},
-		"unrelated bind":              {local, bind("/var/run/docker.sock"), devsyFiles},
-		"sibling with a shared name":  {local, bind(folder + "-other"), devsyFiles},
-		"named volume": {
-			local,
-			config.ContainerMount{Type: mountTypeVolume, Destination: folder},
-			false,
-		},
-		"uploaded copy": {"/var/devsy/content", bind(folder), devsyFiles},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			r := &runner{workspaceConfig: &provider2.AgentWorkspaceInfo{
-				ContentFolder: c.content,
-				Workspace: &provider2.Workspace{
-					Source: provider2.WorkspaceSource{LocalFolder: local},
-				},
-			}}
-
-			got := r.mountedWorkspaceFiles(&setupContainerParams{
-				containerDetails: &config.ContainerDetails{
-					Mounts: []config.ContainerMount{c.mount},
-				},
-				substitutionContext: &config.SubstitutionContext{ContainerWorkspaceFolder: folder},
-			})
-
-			assert.Equal(t, c.want, got)
-		})
-	}
 }
