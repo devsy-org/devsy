@@ -16,11 +16,15 @@ Devsy computes a prebuild hash from these inputs:
 
 The image tag is `devsy-` followed by 32 hex characters. Devsy looks for that tag in each prebuild repository and uses the image it finds.
 
+## Build a prebuild
+
 To build and push a prebuild, run:
 
 ```sh
 devsy workspace build github.com/my-org/my-repo --repository ghcr.io/my-org/my-repo
 ```
+
+Add `--skip-push` to test the build without pushing. Add `--platform` to build for other architectures, for example `--platform linux/amd64,linux/arm64`.
 
 If the repository already has the matching tag, Devsy skips the build and pushes nothing. Otherwise Devsy builds and pushes the image. Pushing needs write access to the repository. If the push permission check fails, the build fails with `cannot push to repository`.
 

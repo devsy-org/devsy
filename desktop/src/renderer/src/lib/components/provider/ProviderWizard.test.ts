@@ -1016,3 +1016,22 @@ describe("ProviderWizard", () => {
     await waitFor(() => expect(stopListening).toHaveBeenCalledOnce())
   })
 })
+
+describe("ProviderWizard presets", () => {
+  afterEach(cleanup)
+
+  it("hides macOS-only providers elsewhere and marks added ones", () => {
+    providerAvailable.mockResolvedValue([])
+    onCommandProgress.mockResolvedValue(() => {})
+    providers.set([makeProvider("docker")])
+    render(ProviderWizard, { open: true })
+
+    expect(screen.queryByRole("button", { name: /orbstack/ })).toBeNull()
+    expect(
+      screen.getByRole("button", {
+        name: /docker Local Docker containers Added/,
+      }),
+    ).toBeTruthy()
+    providers.set([])
+  })
+})

@@ -1,4 +1,9 @@
 {
   "title": "Getting Started",
-  "pages": ["install", "update", "quickstart", "migrate-from-devpod"]
+  "pages": [
+    "install",
+    "quickstart",
+    "update",
+    "migrate-from-devpod"
+  ]
 }

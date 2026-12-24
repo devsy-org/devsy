@@ -6,7 +6,7 @@ sidebar_label: Agent Pools
 A pool runs coding agents, or any command, in disposable containers built from your repository's dev container. Each job gets a fresh workspace with its own copy of the checkout, reaches only the hosts you allow, and can return its file changes as a patch.
 
 <Callout type="warn" title="Experimental">
-Pools are experimental and run on one Linux host. Commands and the pool file format can change between releases. There is no support for several hosts or Kubernetes.
+Pools are experimental and run on one Linux host. Commands and the pool file format can change between releases. There is no support for several hosts or Kubernetes. Pools need Devsy 1.30.0 or later.
 </Callout>
 
 ## Requirements
@@ -139,3 +139,7 @@ The pool records sessions and network decisions. By default the records are in `
 ```sh
 devsy pool audit --dir ~/.devsy/pools/my-agents/audit
 ```
+
+Add `--session` or `--since` to filter the records.
+
+If a pool refuses to start because of files in its directory, see [Pool records](../troubleshooting/pool-records.mdx). That page also covers CPU, memory, and process limits.

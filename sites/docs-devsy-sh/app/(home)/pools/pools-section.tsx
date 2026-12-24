@@ -44,6 +44,8 @@ const ROADMAP = [
       'Open-source workspaces from devcontainer.json on Docker, Kubernetes, cloud machines and SSH hosts',
       'Pool configuration and validation in the open-source repository',
       'A local audit log file and a command to read it, in the open-source repository',
+      'Run a pool on one Linux Docker host with deny-by-default network access (experimental)',
+      'Run an agent CLI headless inside a pool, with its API key kept outside the workspace (experimental)',
       'Control plane foundations: organizations, members and API keys, not public yet',
     ],
   },
@@ -51,9 +53,7 @@ const ROADMAP = [
     id: 'next',
     title: 'Next',
     items: [
-      'Run a pool on one Docker host with deny-by-default network access',
       'Short-lived credentials for agents',
-      'Run an agent CLI headless inside a pool',
       'A read-only web view of pools and sessions',
     ],
   },
@@ -86,9 +86,9 @@ export function PoolsSection() {
     <section id="pools" aria-labelledby="pools-title">
       <div className="wrap">
         <div className="section-head">
-          <p className="kicker">Coming next</p>
+          <p className="kicker">Experimental</p>
           <h2 id="pools-title">Devsy Pools</h2>
-          <p className="pools-badge">In development. Some parts are in the open-source repository today.</p>
+          <p className="pools-badge">An early version works on one Linux host with Devsy 1.30.0 or later. The rest is planned.</p>
           <p className="pools-sub">It will be a governed place for coding agents to run, on your own machines.</p>
           <p className="pools-lede">
             Devsy Pools will run coding agents in a fresh workspace per session, with limited network access,
@@ -110,7 +110,7 @@ export function PoolsSection() {
             their own infrastructure, and the security teams that must sign off on them.
           </p>
           <div className="pools-links">
-            <a className="text-link" href="/docs/what-is-devsy">
+            <a className="text-link" href="/docs/developing-in-workspaces/agent-pools">
               Read the docs
             </a>
             {interestMode() === 'on' ? (
