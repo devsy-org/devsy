@@ -1,0 +1,507 @@
+[
+  {
+    "name": "overflow inside a nested object",
+    "rule": "bounds",
+    "mode": "stream",
+    "generate": {
+      "prefix": "{\"a\":{\"pad\":\"",
+      "pad": "a",
+      "bytes": 70000,
+      "suffix": "\",\"c\":1},\n\"Cookie\":\"{{canary:bound}}\"}\npublic tail\n"
+    },
+    "must_not_contain": [
+      "{{canary:bound}}"
+    ],
+    "must_contain": [
+      "public tail"
+    ],
+    "splits": [
+      [
+        65535
+      ],
+      [
+        65536
+      ],
+      [
+        65537
+      ],
+      [
+        65535,
+        65536,
+        65537
+      ],
+      [
+        1000,
+        67536
+      ]
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "overflow inside a string with brackets and an escaped quote",
+    "rule": "bounds",
+    "mode": "stream",
+    "generate": {
+      "prefix": "{\"pad\":\"",
+      "pad": "a",
+      "bytes": 70000,
+      "suffix": " } \\\" ] still in string\",\n\"Cookie\":\"{{canary:bound}}\"}\npublic tail\n"
+    },
+    "must_not_contain": [
+      "{{canary:bound}}"
+    ],
+    "must_contain": [
+      "public tail"
+    ],
+    "splits": [
+      [
+        65535
+      ],
+      [
+        65536
+      ],
+      [
+        65537
+      ],
+      [
+        65535,
+        65536,
+        65537
+      ],
+      [
+        1000,
+        67536
+      ]
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "overflow right after a backslash",
+    "rule": "bounds",
+    "mode": "stream",
+    "generate": {
+      "prefix": "{\"pad\":\"",
+      "pad": "a",
+      "bytes": 65527,
+      "suffix": "\\\"}\",\n\"Cookie\":\"{{canary:bound}}\"}\npublic tail\n"
+    },
+    "must_not_contain": [
+      "{{canary:bound}}"
+    ],
+    "must_contain": [
+      "public tail"
+    ],
+    "splits": [
+      [
+        65534
+      ],
+      [
+        65535
+      ],
+      [
+        65536
+      ],
+      [
+        65537
+      ],
+      [
+        65535,
+        65536
+      ]
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "overflow after an escaped backslash closes the string",
+    "rule": "bounds",
+    "mode": "stream",
+    "generate": {
+      "prefix": "{\"pad\":\"",
+      "pad": "a",
+      "bytes": 65527,
+      "suffix": "\\\\\",\"Cookie\":\"{{canary:bound}}\"}\npublic tail\n"
+    },
+    "must_not_contain": [
+      "{{canary:bound}}"
+    ],
+    "must_contain": [
+      "public tail"
+    ],
+    "splits": [
+      [
+        65534
+      ],
+      [
+        65535
+      ],
+      [
+        65536
+      ],
+      [
+        65537
+      ],
+      [
+        65535,
+        65536
+      ]
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "overflow inside a nested array",
+    "rule": "bounds",
+    "mode": "stream",
+    "generate": {
+      "prefix": "{\"a\":[{\"pad\":\"",
+      "pad": "a",
+      "bytes": 70000,
+      "suffix": "\"}],\n\"Cookie\":\"{{canary:bound}}\"}\npublic tail\n"
+    },
+    "must_not_contain": [
+      "{{canary:bound}}"
+    ],
+    "must_contain": [
+      "public tail"
+    ],
+    "splits": [
+      [
+        65535
+      ],
+      [
+        65536
+      ],
+      [
+        65537
+      ],
+      [
+        65535,
+        65536,
+        65537
+      ],
+      [
+        1000,
+        67536
+      ]
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "overflow keeps masking a registered value later in the record",
+    "rule": "bounds",
+    "mode": "stream",
+    "generate": {
+      "prefix": "{\"pad\":\"",
+      "pad": "a",
+      "bytes": 70000,
+      "suffix": "\",\n\"note\":\"{{canary:bound}}\"}\npublic tail\n"
+    },
+    "must_not_contain": [
+      "{{canary:bound}}"
+    ],
+    "must_contain": [
+      "public tail"
+    ],
+    "splits": [
+      [
+        65535
+      ],
+      [
+        65536
+      ],
+      [
+        65537
+      ],
+      [
+        65535,
+        65536,
+        65537
+      ],
+      [
+        1000,
+        67536
+      ]
+    ],
+    "all_splits": true,
+    "registered": [
+      "{{canary:bound}}"
+    ]
+  },
+  {
+    "name": "overflow record is followed by another record",
+    "rule": "bounds",
+    "mode": "stream",
+    "generate": {
+      "prefix": "{\"pad\":\"",
+      "pad": "a",
+      "bytes": 65546,
+      "suffix": "\",\"Cookie\":\"{{canary:bound}}\"}\n{\"Cookie\":\"next-{{canary:bound}}\"}\npublic tail\n"
+    },
+    "must_not_contain": [
+      "{{canary:bound}}"
+    ],
+    "must_contain": [
+      "public tail"
+    ],
+    "splits": [
+      [
+        65536
+      ],
+      [
+        65537
+      ]
+    ],
+    "all_splits": true,
+    "expect": "\"{{stars:3}}\"\n{\"Cookie\":\"{{stars:3}}\"}\npublic tail\n"
+  },
+  {
+    "name": "overflow record that never closes",
+    "rule": "bounds",
+    "mode": "stream",
+    "generate": {
+      "prefix": "{\"pad\":\"",
+      "pad": "a",
+      "bytes": 65546,
+      "suffix": "\",\"Cookie\":\"{{canary:bound}}"
+    },
+    "must_not_contain": [
+      "{{canary:bound}}"
+    ],
+    "splits": [
+      [
+        65536
+      ],
+      [
+        65537
+      ]
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "oversized plain line is not dropped",
+    "rule": "bounds",
+    "mode": "stream",
+    "generate": {
+      "prefix": "",
+      "pad": "x",
+      "bytes": 66536,
+      "suffix": "\nsafe after\n"
+    },
+    "must_contain": [
+      "safe after"
+    ],
+    "splits": [
+      [
+        65536
+      ],
+      [
+        65537
+      ]
+    ],
+    "all_splits": true,
+    "expect": "\"{{stars:3}}\"\nsafe after\n"
+  },
+  {
+    "name": "record at the bound is kept",
+    "rule": "bounds",
+    "mode": "stream",
+    "generate": {
+      "prefix": "{\"pad\":\"",
+      "pad": "a",
+      "bytes": 65526,
+      "suffix": "\"}"
+    },
+    "must_contain": [
+      "\"pad\":\"aaaa"
+    ],
+    "valid_json": true,
+    "expect_input": true,
+    "splits": [[65535],[65535,65536]]
+  },
+  {
+    "name": "bracketed progress text over the bound keeps later lines (LF)",
+    "rule": "bounds",
+    "mode": "stream",
+    "generate": {
+      "prefix": "[progress 12%] ",
+      "pad": "x",
+      "bytes": 66036,
+      "suffix": "\nlater line one\nlater line two\n"
+    },
+    "must_contain": [
+      "later line one",
+      "later line two"
+    ],
+    "splits": [
+      [
+        65536
+      ],
+      [
+        65537
+      ],
+      [
+        66051
+      ],
+      [
+        66052
+      ],
+      [
+        66053
+      ]
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "bracketed progress text over the bound keeps later lines (CRLF)",
+    "rule": "bounds",
+    "mode": "stream",
+    "generate": {
+      "prefix": "[progress 12%] ",
+      "pad": "x",
+      "bytes": 66036,
+      "suffix": "\r\nlater line one\r\nlater line two\r\n"
+    },
+    "must_contain": [
+      "later line one",
+      "later line two"
+    ],
+    "splits": [
+      [
+        65536
+      ],
+      [
+        65537
+      ],
+      [
+        66051
+      ],
+      [
+        66052
+      ],
+      [
+        66053
+      ]
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "bracketed progress text over the bound keeps later lines (CR)",
+    "rule": "bounds",
+    "mode": "stream",
+    "generate": {
+      "prefix": "[progress 12%] ",
+      "pad": "x",
+      "bytes": 66036,
+      "suffix": "\rlater line one\rlater line two\r"
+    },
+    "must_contain": [
+      "later line one",
+      "later line two"
+    ],
+    "splits": [
+      [
+        65536
+      ],
+      [
+        65537
+      ],
+      [
+        66051
+      ],
+      [
+        66052
+      ],
+      [
+        66053
+      ]
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "brace text over the bound is not JSON and keeps later lines",
+    "rule": "bounds",
+    "mode": "stream",
+    "generate": {
+      "prefix": "{not json at all} ",
+      "pad": "y",
+      "bytes": 66036,
+      "suffix": "\nlater line one\n"
+    },
+    "must_contain": [
+      "later line one"
+    ],
+    "splits": [
+      [
+        65536
+      ],
+      [
+        65537
+      ]
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "bracketed text over the bound still masks a registered value",
+    "rule": "bounds",
+    "mode": "stream",
+    "registered": [
+      "{{canary:prog2}}"
+    ],
+    "generate": {
+      "prefix": "[progress 12%] ",
+      "pad": "x",
+      "bytes": 66036,
+      "suffix": " {{canary:prog2}}\nlater line\n"
+    },
+    "must_not_contain": [
+      "{{canary:prog2}}"
+    ],
+    "must_contain": [
+      "later line"
+    ],
+    "splits": [
+      [
+        65536
+      ],
+      [
+        65537
+      ]
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "DSN cut at the bound leaves no credential bytes",
+    "rule": "bounds",
+    "mode": "stream",
+    "generate": {
+      "prefix": "",
+      "pad": "x",
+      "bytes": 65515,
+      "suffix": "postgres://u:{{canary:dsncut}}@db.internal:5432/x\nafter line\n"
+    },
+    "must_not_contain": [
+      "{{canary:dsncut}}",
+      "{{head8:{{canary:dsncut}}}}",
+      "{{tail8:{{canary:dsncut}}}}"
+    ],
+    "must_contain": [
+      "after line"
+    ],
+    "splits": [
+      [
+        65536
+      ],
+      [
+        65532
+      ],
+      [
+        65540
+      ],
+      [
+        65535,
+        65537
+      ]
+    ],
+    "all_splits": true,
+    "expect": "\"{{stars:3}}\"\nafter line\n"
+  }
+]

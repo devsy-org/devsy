@@ -1,0 +1,263 @@
+[
+  {
+    "name": "key Authorization",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"user\":\"ann\",\"Authorization\":\"{{canary:key0}}\",\"note\":\"public\"}",
+    "must_not_contain": [
+      "{{canary:key0}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\"",
+      "\"note\":\"public\""
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "key password",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"user\":\"ann\",\"password\":\"{{canary:key1}}\",\"note\":\"public\"}",
+    "must_not_contain": [
+      "{{canary:key1}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\"",
+      "\"note\":\"public\""
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "key secret_key",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"user\":\"ann\",\"secret_key\":\"{{canary:key2}}\",\"note\":\"public\"}",
+    "must_not_contain": [
+      "{{canary:key2}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\"",
+      "\"note\":\"public\""
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "key apiKey",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"user\":\"ann\",\"apiKey\":\"{{canary:key3}}\",\"note\":\"public\"}",
+    "must_not_contain": [
+      "{{canary:key3}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\"",
+      "\"note\":\"public\""
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "key x-api-key",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"user\":\"ann\",\"x-api-key\":\"{{canary:key4}}\",\"note\":\"public\"}",
+    "must_not_contain": [
+      "{{canary:key4}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\"",
+      "\"note\":\"public\""
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "key client_secret",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"user\":\"ann\",\"client_secret\":\"{{canary:key5}}\",\"note\":\"public\"}",
+    "must_not_contain": [
+      "{{canary:key5}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\"",
+      "\"note\":\"public\""
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "key access_token",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"user\":\"ann\",\"access_token\":\"{{canary:key6}}\",\"note\":\"public\"}",
+    "must_not_contain": [
+      "{{canary:key6}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\"",
+      "\"note\":\"public\""
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "key Cookie",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"user\":\"ann\",\"Cookie\":\"{{canary:key7}}\",\"note\":\"public\"}",
+    "must_not_contain": [
+      "{{canary:key7}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\"",
+      "\"note\":\"public\""
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "key privateKey",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"user\":\"ann\",\"privateKey\":\"{{canary:key8}}\",\"note\":\"public\"}",
+    "must_not_contain": [
+      "{{canary:key8}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\"",
+      "\"note\":\"public\""
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "key credentials",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"user\":\"ann\",\"credentials\":\"{{canary:key9}}\",\"note\":\"public\"}",
+    "must_not_contain": [
+      "{{canary:key9}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\"",
+      "\"note\":\"public\""
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "key X-Authorization",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"user\":\"ann\",\"X-Authorization\":\"{{canary:key10}}\",\"note\":\"public\"}",
+    "must_not_contain": [
+      "{{canary:key10}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\"",
+      "\"note\":\"public\""
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "key db_passwd",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"user\":\"ann\",\"db_passwd\":\"{{canary:key11}}\",\"note\":\"public\"}",
+    "must_not_contain": [
+      "{{canary:key11}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\"",
+      "\"note\":\"public\""
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "credential key at depth 40",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"l39\":{\"l38\":{\"l37\":{\"l36\":{\"l35\":{\"l34\":{\"l33\":{\"l32\":{\"l31\":{\"l30\":{\"l29\":{\"l28\":{\"l27\":{\"l26\":{\"l25\":{\"l24\":{\"l23\":{\"l22\":{\"l21\":{\"l20\":{\"l19\":{\"l18\":{\"l17\":{\"l16\":{\"l15\":{\"l14\":{\"l13\":{\"l12\":{\"l11\":{\"l10\":{\"l9\":{\"l8\":{\"l7\":{\"l6\":{\"l5\":{\"l4\":{\"l3\":{\"l2\":{\"l1\":{\"l0\":{\"password\":\"{{canary:deep}}\",\"keep\":\"public\"},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]},\"arr\":[1]}",
+    "must_not_contain": [
+      "{{canary:deep}}"
+    ],
+    "must_contain": [
+      "\"keep\":\"public\""
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "credential key inside arrays of objects",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"items\":[{\"id\":1},{\"headers\":{\"Authorization\":\"Bearer {{canary:arr}}\"}},[{\"token\":\"{{canary:arr}}\"}]]}",
+    "must_not_contain": [
+      "{{canary:arr}}"
+    ],
+    "must_contain": [
+      "\"id\":1"
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "escaped credential key",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"\\u0070assword\":\"{{canary:esc}}\",\"\\u0041uthorization\":[\"{{canary:esc}}\",{\"x\":\"{{canary:esc}}\"}],\"ok\":1}",
+    "must_not_contain": [
+      "{{canary:esc}}"
+    ],
+    "must_contain": [
+      "\"ok\":1"
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "credential key with number and object values",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"token\":98765432101234,\"secret\":{\"a\":\"{{canary:num}}\"},\"big\":9007199254740993}",
+    "must_not_contain": [
+      "{{canary:num}}",
+      "98765432101234"
+    ],
+    "must_contain": [
+      "9007199254740993"
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "ordinary keys keep values",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"author\":\"public-a\",\"request_id\":\"public-b\",\"password\":\"{{canary:ord}}\"}",
+    "must_not_contain": [
+      "{{canary:ord}}"
+    ],
+    "must_contain": [
+      "\"author\":\"public-a\"",
+      "\"request_id\":\"public-b\""
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "credential key in a diagnostic record",
+    "rule": "json_keys",
+    "mode": "diagnostic",
+    "input": "{\"level\":\"info\",\"Authorization\":\"Bearer {{canary:diag}}\",\"msg\":\"hi\"}",
+    "must_not_contain": [
+      "{{canary:diag}}"
+    ],
+    "must_contain": [
+      "\"msg\":\"hi\""
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "duplicate credential keys",
+    "rule": "json_keys",
+    "mode": "redact",
+    "input": "{\"password\":\"{{canary:dupe}}\",\"password\":\"other-{{canary:dupe}}\",\"note\":\"public\"}",
+    "must_not_contain": [
+      "{{canary:dupe}}"
+    ],
+    "must_contain": [
+      "\"note\":\"public\""
+    ],
+    "valid_json": true
+  }
+]
