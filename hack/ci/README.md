@@ -35,7 +35,8 @@ and runs no tests. Sharded jobs keep one Go cache per shard.
 `components.yaml` says which non-e2e jobs a change needs. Each component lists
 the workflow `jobs` it gates, `paths` globs, and `packages`: Go directories
 whose imports, tests included, are read from `go list`. A change under
-`full_run`, or one the tool cannot resolve, selects everything. `ci changes`
+`full_run` selects everything, as does a changed-file list that cannot be read. A
+component whose imports cannot be resolved is selected. `ci changes`
 prints the workflow outputs, and `ci explain` says why each component and e2e
 suite would run or be skipped for your branch:
 

@@ -36,6 +36,7 @@ type ghRun struct {
 	HeadBranch string `json:"head_branch"`
 	HeadSHA    string `json:"head_sha"`
 	WorkflowID int64  `json:"workflow_id"`
+	CreatedAt  string `json:"created_at"`
 }
 
 // ghJob holds the job fields the rerun decision reads.
@@ -154,7 +155,11 @@ func (c rerunCommand) plan(ctx context.Context, opts rerunOptions, run ghRun) (r
 		return rerunPlan{}, err
 	}
 	c.cache = map[int64][][]jobAnnotation{}
-	if c.cancelledOnPurpose(ctx, opts, jobs) {
+	cancelled, err := c.cancelledOnPurpose(ctx, opts, jobs)
+	if err != nil {
+		return rerunPlan{reason: logSafe(err.Error())}, nil
+	}
+	if cancelled {
 		return rerunPlan{reason: "the run was cancelled on purpose"}, nil
 	}
 	if err := c.classifyAcquisitionFailures(ctx, opts, run.Attempt, jobs); err != nil {

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"strings"
 )
 
@@ -256,4 +258,16 @@ func (s *rerunSuite) TestCarriedAcquisitionFailure() {
 			}
 		})
 	}
+}
+
+func (s *rerunSuite) TestUnreadableCancellationReasonIsAnError() {
+	fake := &rerunFakeRunner{outputs: map[string]string{testAnnotationPath: `{}`}}
+	cmd := rerunCommand{runner: fake, stdout: io.Discard}
+	cancelled := job(macUnitTests, cancelledState, "", "macos-latest")
+	cancelled.ID = 21
+
+	_, err := cmd.cancelledOnPurpose(
+		context.Background(), rerunOptions{repo: testRepo}, []ghJob{cancelled})
+
+	s.Error(err)
 }

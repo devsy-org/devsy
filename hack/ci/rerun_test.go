@@ -65,6 +65,10 @@ func (f *rerunFakeRunner) Run(_ context.Context, spec commandSpec) error {
 			return err
 		}
 	}
+	if strings.HasSuffix(call, "/annotations") {
+		_, err := io.WriteString(spec.Stdout, `[[]]`)
+		return err
+	}
 	if slices.Contains(spec.Args, "POST") {
 		return nil
 	}
