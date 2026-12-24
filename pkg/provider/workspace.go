@@ -273,6 +273,7 @@ type CLIOptions struct {
 	InitEnv                     []string          `json:"initEnv,omitempty"`
 	Recreate                    bool              `json:"recreate,omitempty"`
 	Recovery                    bool              `json:"recovery,omitempty"`
+	RestrictHostAccess          bool              `json:"restrictHostAccess,omitempty"`
 	Prebuild                    bool              `json:"prebuild,omitempty"`
 	Reset                       bool              `json:"reset,omitempty"`
 	NoAutoStart                 bool              `json:"noAutoStart,omitempty"`
