@@ -73,6 +73,11 @@ func restoreSnapshotMounts(
 	); err != nil {
 		return fmt.Errorf("restore snapshot volumes: %w", err)
 	}
+	for _, mount := range mounts {
+		if err := config.ExcludeFromGit(mount.Target, synthesizedDevContainerName); err != nil {
+			log.Debugf("could not add synthesized devcontainer to git exclude: %v", err)
+		}
+	}
 	return setup.ForgetWorkspaceOwnership()
 }
 
