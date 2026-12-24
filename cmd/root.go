@@ -490,6 +490,7 @@ func rootPreRun(
 			telemetry.ApplyCLIConfig(devsyConfig, current),
 		))
 	}
+	repairSSHConfigs()
 	return nil
 }
 

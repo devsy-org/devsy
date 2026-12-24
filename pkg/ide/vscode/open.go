@@ -501,8 +501,13 @@ func buildOpenArgs(sshHost, folder string, newWindow, hasContainersExtension boo
 		Host:   "ssh-remote+" + sshHost,
 		Path:   strings.TrimPrefix(folder, "/"),
 	}
-	folderURI := u.String()
-	args = append(args, "--folder-uri", folderURI)
+	args = append(args, "--folder-uri", shellSafeURI(u))
 
 	return args
+}
+
+var batchMetaEscapes = strings.NewReplacer("&", "%26", "(", "%28", ")", "%29", "!", "%21")
+
+func shellSafeURI(u *url.URL) string {
+	return batchMetaEscapes.Replace(u.String())
 }
