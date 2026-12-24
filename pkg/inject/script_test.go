@@ -249,3 +249,39 @@ func (s *BootstrapSuite) TestInvalidLiteralDoesNotReportExecution() {
 	s.Error(err)
 	s.False(executed)
 }
+
+func (s *BootstrapSuite) TestInstallsFromMountedAgent() {
+	dir := s.T().TempDir()
+	mounted := filepath.Join(dir, "mounted")
+	s.Require().NoError(os.WriteFile(mounted, []byte("mounted-agent"), 0o700))
+	s.T().Setenv("DEVSY_AGENT_PATH", mounted)
+	installPath := filepath.Join(dir, "installed", "agent")
+	params := bootstrapParams(installPath)
+	params.MountedAgentCheck = "true"
+
+	stdout, stderr, err := runBootstrap(s.T(), params, []byte("pong\nlive\n"))
+
+	s.Require().NoError(err, stderr)
+	s.Equal("ping\ndone\nlive\n", stdout)
+	installed, err := os.ReadFile(installPath)
+	s.Require().NoError(err)
+	s.Equal("mounted-agent", string(installed))
+}
+
+func (s *BootstrapSuite) TestIgnoresMountedAgentThatFailsItsCheck() {
+	dir := s.T().TempDir()
+	mounted := filepath.Join(dir, "mounted")
+	s.Require().NoError(os.WriteFile(mounted, []byte("stale"), 0o700))
+	s.T().Setenv("DEVSY_AGENT_PATH", mounted)
+	installPath := filepath.Join(dir, "agent")
+	params := bootstrapParams(installPath)
+	params.MountedAgentCheck = "false"
+	input := binaryInput([]byte("sent"))
+
+	_, stderr, err := runBootstrap(s.T(), params, input)
+
+	s.Require().NoError(err, stderr)
+	installed, err := os.ReadFile(installPath)
+	s.Require().NoError(err)
+	s.Equal("sent", string(installed))
+}

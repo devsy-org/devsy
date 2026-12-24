@@ -216,7 +216,22 @@ setup_sudo() {
     fi
 }
 
+copy_mounted_agent() {
+    mounted_agent=${DEVSY_AGENT_PATH:-}
+    [ -n "$mounted_agent" ] && [ "$mounted_agent" != "$INSTALL_PATH" ] && [ -x "$mounted_agent" ] || return 1
+    {{ .MountedCheck }} || return 1
+    prepare_temp || return 1
+    if run_installer_script 'cp -- "$1" "$2"' "$mounted_agent" "$temp_file" && publish_binary; then
+        return 0
+    fi
+    cleanup_temp || true
+    return 1
+}
+
 install_agent() {
+    if copy_mounted_agent; then
+        return 0
+    fi
     if [ "$PREFER_DOWNLOAD" = "true" ]; then
         if ! download_binary; then
             >&2 echo "Download failed, attempting stdin injection"
