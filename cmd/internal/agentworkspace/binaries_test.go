@@ -239,7 +239,7 @@ func TestReusedWorkspaceWithoutContentPreservesState(t *testing.T) {
 	require.NoError(t, err)
 	shouldExit, loaded, err := agent.WriteWorkspaceInfoAndDeleteOld(
 		encoded,
-		func(*provider.AgentWorkspaceInfo) error {
+		func(_, _ *provider.AgentWorkspaceInfo) error {
 			t.Fatal("same-UID workspace must not be replaced")
 			return nil
 		},

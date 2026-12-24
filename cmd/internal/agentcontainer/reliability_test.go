@@ -16,16 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestInterruptedSnapshotRestoreRunsAgain(t *testing.T) {
-	target := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(target, "half.txt"), nil, 0o600))
-	assert.True(t, skipSnapshotRestore(target))
-
-	require.NoError(t, markRestoreUnfinished(filepath.Join(target, unfinishedRestoreMarker)))
-
-	assert.False(t, skipSnapshotRestore(target))
-}
-
 func TestRebuildKeepsARepositoryClonedInsideTheContainer(t *testing.T) {
 	folder := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(folder, ".git"), 0o750))

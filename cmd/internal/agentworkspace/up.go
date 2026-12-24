@@ -126,8 +126,8 @@ func (cmd *UpCmd) validateTerminal(request *provider.LifecycleTerminalRequest) e
 func (cmd *UpCmd) loadWorkspaceInfo(ctx context.Context) (*provider.AgentWorkspaceInfo, error) {
 	shouldExit, workspaceInfo, err := agent.WriteWorkspaceInfoAndDeleteOld(
 		cmd.WorkspaceInfo,
-		func(workspaceInfo *provider.AgentWorkspaceInfo) error {
-			return deleteWorkspace(ctx, workspaceInfo)
+		func(replaced, replacement *provider.AgentWorkspaceInfo) error {
+			return deleteWorkspace(ctx, replaced, replacement)
 		},
 	)
 	if err != nil {
@@ -729,7 +729,11 @@ func prepareGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) 
 		return nil
 	}
 
-	return cloneGitWorkspace(ctx, params)
+	err := cloneGitWorkspace(ctx, params)
+	if err != nil {
+		_ = os.Remove(cloneMarkerPath(params.workspaceInfo.ContentFolder))
+	}
+	return err
 }
 
 func resetGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) error {
@@ -756,6 +760,7 @@ func resetGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) er
 				"restore old workspace content, which is kept in %s: %w", previous, restoreErr,
 			))
 		}
+		_ = os.Remove(cloneMarkerPath(content))
 		return fmt.Errorf("reset failed and the workspace files were kept: %w", err)
 	}
 
@@ -782,10 +787,13 @@ func cloneGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) er
 		Git:          params.workspaceInfo.CLIOptions.GitCheckout(),
 		Reporter:     params.reporter,
 	})
-	if removeErr := os.Remove(marker); removeErr != nil && err == nil {
-		return fmt.Errorf("finish clone: %w", removeErr)
+	if err != nil {
+		return err
 	}
-	return err
+	if err := os.Remove(marker); err != nil {
+		return fmt.Errorf("finish clone: %w", err)
+	}
+	return nil
 }
 
 func prepareLocalWorkspace(
