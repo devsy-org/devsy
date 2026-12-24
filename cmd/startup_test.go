@@ -18,7 +18,7 @@ const (
 
 func packageInitMillis(t *testing.T) map[string]float64 {
 	t.Helper()
-	child := exec.Command(os.Args[0], "-test.run=^$") //nolint:gosec
+	child := exec.Command(os.Args[0], "-test.run=^$") //nolint:gosec // reruns this test binary
 	child.Env = append(os.Environ(), "GODEBUG=inittrace=1")
 	output, err := child.CombinedOutput()
 	require.NoError(t, err, string(output))
