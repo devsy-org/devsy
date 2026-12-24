@@ -14,8 +14,9 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	mcpcmd "github.com/devsy-org/devsy/cmd/mcp"
+	"github.com/devsy-org/devsy/cmd/workspace/up"
 	"github.com/devsy-org/devsy/internal/repro"
+	"github.com/devsy-org/devsy/internal/tailbuffer"
 	"github.com/devsy-org/devsy/pkg/clierr"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
@@ -72,9 +73,23 @@ timed out.`,
 			if err != nil {
 				return err
 			}
-			return cmd.execute(cobraCmd.Context(), recipe, cobraCmd.OutOrStdout())
+			ctx, cancel := up.WithSignals(cobraCmd.Context())
+			defer cancel()
+			record, err := Run(ctx, cmd.options(recipe))
+			if err != nil {
+				return err
+			}
+			if err := cmd.writeRecord(record, cobraCmd.OutOrStdout()); err != nil {
+				return err
+			}
+			return exitFor(record.Verdict)
 		},
 	}
+	cmd.registerFlags(reproCmd)
+	return reproCmd
+}
+
+func (cmd *ReproCmd) registerFlags(reproCmd *cobra.Command) {
 	cliflags.Add(
 		reproCmd,
 		cliflags.String(&cmd.Repository, "repo", "", "Git URL of the repository"),
@@ -86,7 +101,8 @@ timed out.`,
 		),
 		cliflags.String(&cmd.Issue, "issue", "", "Link to the bug report, saved in the record"),
 		cliflags.String(&cmd.DevContainer, names.DevContainer, "",
-			"Path to the devcontainer.json inside the repository"),
+			"Config to use: a devcontainer.json path inside the repository, id:<name>, "+
+				`image:<ref> or "none"`),
 		cliflags.StringArray(&cmd.Run, "run", nil, "Shell command to run as a step (repeatable)"),
 		cliflags.Int(&cmd.ExpectExit, "expect-exit", 0,
 			"Exit code of the last --run step when the bug is present"),
@@ -103,7 +119,6 @@ timed out.`,
 			"Allow dev container settings that reach the host, such as initializeCommand, "+
 				"bind mounts and privileged mode"),
 	)
-	return reproCmd
 }
 
 func (cmd *ReproCmd) recipe(args []string) (repro.Recipe, error) {
@@ -168,7 +183,7 @@ func (cmd *ReproCmd) addSteps(recipe *repro.Recipe) error {
 
 type lockedOutput struct {
 	mu     sync.Mutex
-	buffer *mcpcmd.BoundedBuffer
+	buffer *tailbuffer.Buffer
 }
 
 func (o *lockedOutput) Write(p []byte) (int, error) {
@@ -184,11 +199,20 @@ func (o *lockedOutput) String() string {
 }
 
 func newOutput() repro.Output {
-	return &lockedOutput{buffer: mcpcmd.NewBoundedBuffer(outputCap)}
+	return &lockedOutput{buffer: tailbuffer.New(outputCap)}
+}
+
+func (cmd *ReproCmd) options(recipe repro.Recipe) Options {
+	return Options{
+		GlobalFlags:     cmd.GlobalFlags,
+		Recipe:          recipe,
+		StepTimeout:     cmd.StepTimeout,
+		Keep:            cmd.Keep,
+		TrustRepository: cmd.TrustRepository,
+	}
 }
 
 func (cmd *ReproCmd) writeRecord(record repro.Record, stdout io.Writer) error {
-	record = record.Scrubbed(os.Environ())
 	var data []byte
 	if strings.EqualFold(filepath.Ext(cmd.Report), ".json") {
 		encoded, err := record.JSON()

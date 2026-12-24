@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/secretmask"
 )
 
@@ -77,6 +78,7 @@ func (r Runner) Run(ctx context.Context, record *Record) error {
 			record.Steps = append(record.Steps, result)
 			continue
 		}
+		log.Infof("running step %s of %d", stepLabel(i, step.Name), len(record.Recipe.Steps))
 		out := r.NewOutput()
 		execution, err := r.Exec(ctx, step.Run, step.timeout(r.StepTimeout), out)
 		if err != nil {
