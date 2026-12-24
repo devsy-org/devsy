@@ -7,6 +7,10 @@ import {
   KeyRound,
   Lock,
   Braces,
+  Layers,
+  Plus,
+  Settings,
+  SquareTerminal,
 } from "@lucide/svelte"
 import { goto } from "$lib/router.js"
 import { paletteOpen } from "$lib/stores/command-palette.js"
@@ -28,6 +32,21 @@ const CATEGORY_ICONS: Record<string, typeof LayoutDashboard> = {
   Secrets: Lock,
   "Environment Variables": Braces,
   "SSH Keys": KeyRound,
+}
+
+const NAV_ICONS: Record<string, typeof LayoutDashboard> = {
+  "nav-dashboard": LayoutDashboard,
+  "nav-workspaces": Box,
+  "nav-new-workspace": Plus,
+  "nav-providers": Plug,
+  "nav-add-provider": Plus,
+  "nav-machines": Server,
+  "nav-contexts": Layers,
+  "nav-secrets": Lock,
+  "nav-env": Braces,
+  "nav-terminals": SquareTerminal,
+  "nav-ssh-keys": KeyRound,
+  "nav-settings": Settings,
 }
 
 // Build items list from navigation + dynamic resources
@@ -205,7 +224,7 @@ function selectItem(item: PaletteItem) {
     {#each grouped as group}
       <Command.Group heading={group.category}>
         {#each group.items as item (item.id)}
-          {@const Icon = item.category ? CATEGORY_ICONS[item.category] : undefined}
+          {@const Icon = NAV_ICONS[item.id] ?? CATEGORY_ICONS[item.category ?? ""]}
           <Command.Item
             value="{item.label} {item.description ?? ''} {(item.keywords ?? []).join(' ')}"
             onSelect={() => selectItem(item)}
