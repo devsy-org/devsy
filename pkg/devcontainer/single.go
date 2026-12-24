@@ -277,9 +277,7 @@ func (r *runner) resolveExistingContainer(
 	containerDetails *config.ContainerDetails,
 	p *resolveParams,
 ) (*resolvedContainer, error) {
-	if isRecoveryContainer(containerDetails) {
-		r.recovering = true
-	}
+	r.noteRecoveryContainer(containerDetails)
 
 	var mergedConfig *config.MergedDevContainerConfig
 	var err error
