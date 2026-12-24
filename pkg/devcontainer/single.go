@@ -579,7 +579,9 @@ func (r *runner) buildNewContainerConfig(
 		return nil, nil, err
 	}
 	config.MergeExtraRemoteEnvConfig(mergedConfig, overlay)
-	if err := checkRestrictedMerged(p.options, mergedConfig, buildInfo.ImageMetadata); err != nil {
+	if err := checkRestrictedMerged(
+		p.options, mergedConfig, buildInfo.ImageMetadata, p.substitutionContext.DevContainerID,
+	); err != nil {
 		return nil, nil, err
 	}
 	if err := r.validateImageRun(p, activeConfig.Config, mergedConfig, buildInfo); err != nil {

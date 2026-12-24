@@ -150,6 +150,9 @@ func (r *runner) prepareSource(source string) error {
 	if err := r.chooseDevContainer(source); err != nil || r.TrustRepository {
 		return err
 	}
+	if err := checkExtends(source, r.config.DevContainerPath); err != nil {
+		return err
+	}
 	_, found, err := secrets.LoadProjectConfigFromRootWithOptions(
 		source, r.config.DevContainerPath, r.config.DevContainerID)
 	if err != nil {
@@ -158,6 +161,30 @@ func (r *runner) prepareSource(source string) error {
 	if found {
 		return errors.New("the repository asks for secrets from your machine, " +
 			"which needs the repository to be trusted")
+	}
+	return nil
+}
+
+func checkExtends(source, chosen string) error {
+	profiles, err := filepath.Glob(filepath.Join(source, ".devcontainer", "*", "devcontainer.json"))
+	if err != nil {
+		return err
+	}
+	candidates := []string{chosen, ".devcontainer/devcontainer.json", ".devcontainer.json"}
+	for _, profile := range profiles {
+		relative, err := filepath.Rel(source, profile)
+		if err != nil {
+			return err
+		}
+		candidates = append(candidates, relative)
+	}
+	for _, candidate := range candidates {
+		if candidate == "" {
+			continue
+		}
+		if err := devcconfig.CheckExtendsContained(source, candidate); err != nil {
+			return err
+		}
 	}
 	return nil
 }

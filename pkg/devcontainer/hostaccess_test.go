@@ -21,6 +21,7 @@ func TestCheckRestrictedSettings(t *testing.T) {
 		conf.Origin = filepath.Join(workspace, ".devcontainer", "devcontainer.json")
 		return conf
 	}
+	scope := restrictedScope{workspaceFolder: workspace, devContainerID: "abc123"}
 	refused := map[string]func(*config.DevContainerConfig){
 		"initializeCommand": func(c *config.DevContainerConfig) {
 			c.InitializeCommand = types.LifecycleHook{"": []string{"id"}}
@@ -44,6 +45,10 @@ func TestCheckRestrictedSettings(t *testing.T) {
 				{Type: mountTypeVolume, Target: "/s", Other: []string{"volume-opt=device=/"}},
 			}
 		},
+		"volume of another workspace": func(c *config.DevContainerConfig) {
+			c.Mounts = []*config.Mount{{Type: mountTypeVolume, Source: "other-cache", Target: "/s"}}
+		},
+		"published port": func(c *config.DevContainerConfig) { c.AppPort = []string{"8080:80"} },
 		"context outside": func(c *config.DevContainerConfig) {
 			c.Build = &config.ConfigBuildOptions{Context: "../.."}
 		},
@@ -56,16 +61,24 @@ func TestCheckRestrictedSettings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			conf := base()
 			change(conf)
-			assert.ErrorIs(t, checkRestrictedSettings(conf, workspace), ErrHostAccess)
+			assert.ErrorIs(t, checkRestrictedSettings(conf, scope), ErrHostAccess)
 		})
 	}
+}
 
-	allowed := base()
+func TestCheckRestrictedSettingsAllows(t *testing.T) {
+	workspace := t.TempDir()
+	scope := restrictedScope{workspaceFolder: workspace, devContainerID: "abc123"}
+	allowed := &config.DevContainerConfig{}
+	allowed.Origin = filepath.Join(workspace, ".devcontainer", "devcontainer.json")
 	allowed.CapAdd = []string{"SYS_PTRACE"}
 	allowed.SecurityOpt = []string{"seccomp=unconfined"}
-	allowed.Mounts = []*config.Mount{{Type: mountTypeVolume, Source: "cache", Target: "/cache"}}
+	allowed.Mounts = []*config.Mount{
+		{Type: mountTypeVolume, Source: "cache-abc123", Target: "/cache"},
+	}
+	allowed.AppPort = []string{"3000", "127.0.0.1:8080:80"}
 	allowed.Build = &config.ConfigBuildOptions{Context: "..", Dockerfile: structuralDockerfile}
-	assert.NoError(t, checkRestrictedSettings(allowed, workspace))
+	assert.NoError(t, checkRestrictedSettings(allowed, scope))
 }
 
 func TestCheckRestrictedMergedOnlyWhenRequested(t *testing.T) {
@@ -75,8 +88,8 @@ func TestCheckRestrictedMergedOnlyWhenRequested(t *testing.T) {
 
 	restricted := provider.CLIOptions{RestrictHostAccess: true}
 
-	require.NoError(t, checkRestrictedMerged(UpOptions{}, merged, nil))
+	require.NoError(t, checkRestrictedMerged(UpOptions{}, merged, nil, ""))
 	assert.ErrorIs(t, checkRestrictedMerged(
-		UpOptions{CLIOptions: restricted}, merged, nil,
+		UpOptions{CLIOptions: restricted}, merged, nil, "",
 	), ErrHostAccess)
 }
