@@ -563,10 +563,12 @@ export function registerWorkspaceIpc(
         let signalledDone = false
         let suppressCallbacks = false
         let child: import("node:child_process").ChildProcess
+        const asksForTrust = (code?: string) =>
+          code === WORKSPACE_UNTRUSTED && !cliArgs.includes("--trust")
         const failTask = (safe: CLIError, line: string) => {
           const fail = (message: string) =>
             finishUp(
-              line,
+              formatLogLine(message, "ERROR"),
               {
                 level: "error",
                 success: false,
@@ -609,6 +611,7 @@ export function registerWorkspaceIpc(
                 const status = redactOperationStatus(
                   normalizeOperationStatus(envelope),
                 )
+                if (asksForTrust(status.error?.code)) return
                 workspaceJobs.progress(wsId, cmdId, status)
                 sendRendererEvent(deps.getMainWindow, "workspace-status", {
                   commandId: cmdId,
@@ -617,6 +620,8 @@ export function registerWorkspaceIpc(
                 })
                 return
               }
+
+              if (!envelope && asksForTrust(meta?.cliError?.code)) return
 
               const formatted = displayCliLine(line, meta)
 

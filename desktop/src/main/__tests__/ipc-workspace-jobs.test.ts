@@ -763,6 +763,26 @@ describe("workspace lifecycle IPC", () => {
           "Devsy did not start the workspace because you did not trust its source.",
       })
     })
+
+    it("does not show the CLI refusal as a failed step while it asks", async () => {
+      const ctx = setup()
+      answer(0)
+      invoke("workspace_rebuild")
+      await flush()
+      ctx.line(
+        JSON.stringify({
+          kind: "status",
+          schemaVersion: 1,
+          operationId: "op-1",
+          phase: "resolving_config",
+          state: "failed",
+          error: { code: "workspace_untrusted", message: "not trusted" },
+        }),
+      )
+      await flush()
+
+      expect(ctx.jobs.get("ws")?.status).toBeUndefined()
+    })
   })
 
   describe("history reader", () => {
