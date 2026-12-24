@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,7 +13,7 @@ import (
 func TestProbeEnvWithRunnerAppliesContainerEnvFile(t *testing.T) {
 	const pathName = "PATH"
 	run := func(_ context.Context, args []string, _ io.Reader, stdout, _ io.Writer) error {
-		if strings.Contains(args[len(args)-1], "cat /proc/self/environ") {
+		if slices.Contains(args, "cat /proc/self/environ") {
 			_, err := io.WriteString(
 				stdout,
 				pathName+"=/usr/bin\x00KEPT=probed\x00SHARED=probed\x00",
