@@ -169,16 +169,10 @@ func PreRun(cobraCmd *cobra.Command, globalFlags *flags.GlobalFlags, pm config.P
 	}
 }
 
-// IsMachineLogFormat reports whether the configured --log-format mode produces
-// a structured, machine-parseable stream (json or logfmt). Callers use this to
-// suppress decorative human-readable affordances that would corrupt the stream.
 func IsMachineLogFormat(format string) bool {
 	return format == LogFormatJSON || format == LogFormatLogfmt
 }
 
-// LogFormatFromArgs reads --log-format before cobra parses flags, because the
-// output mode is needed to render flag errors. The environment variable wins
-// only when the flag is absent.
 func LogFormatFromArgs(args []string) string {
 	for i, arg := range args {
 		name, val, hasValue := strings.Cut(arg, "=")
@@ -276,7 +270,6 @@ func ExitCodeForError(err error, machineMode MachineMode) int {
 	}
 	cliErr := clierr.Classify(err)
 
-	// Stay transparent for unclassified child-process exits (e.g. `devsy ssh -- cmd`).
 	if cliErr.Code == clierr.CodeUnknown {
 		if code, ok := passthroughExitCode(err, machineMode); ok {
 			return code
@@ -393,8 +386,6 @@ func writeCLIErrorContext(errContext map[string]string, redactor *secretmask.Red
 	}
 }
 
-// ResolveLogFormat turns auto into json for machine consumers and text
-// otherwise. An explicit format passes through, with plain mapped to text.
 func ResolveLogFormat(logFormat string, machineMode MachineMode) string {
 	switch logFormat {
 	case "", LogFormatAuto:

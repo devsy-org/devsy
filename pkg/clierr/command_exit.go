@@ -2,7 +2,6 @@ package clierr
 
 import "fmt"
 
-// CommandExitError preserves a guest command's exit status at the CLI boundary.
 type CommandExitError struct {
 	Code  int
 	Cause error
