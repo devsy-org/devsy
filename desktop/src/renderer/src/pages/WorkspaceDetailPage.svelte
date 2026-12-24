@@ -307,6 +307,29 @@ async function reconcileRecoveryFromStatus() {
   }
 }
 
+let lastFailure = $state<{ id: string; message: string }>()
+let failedStatus = $derived(workspace?.status?.toLowerCase() === "failed")
+
+async function loadLastFailure(workspaceId: string) {
+  try {
+    const status = JSON.parse(await workspaceStatus(workspaceId)) as {
+      lastOperation?: { error?: { message?: string } }
+    }
+    const message = status.lastOperation?.error?.message
+    if (message) lastFailure = { id: workspaceId, message }
+  } catch {
+    lastFailure = undefined
+  }
+}
+
+$effect(() => {
+  if (!failedStatus) {
+    lastFailure = undefined
+    return
+  }
+  void loadLastFailure(id)
+})
+
 $effect(() => {
   if (staleReconcilePending && isRunning && !operationRunning) {
     staleReconcilePending = false
@@ -950,7 +973,7 @@ async function savePresentation() {
             </form>
           {/if}
 
-          <WorkspaceOperation {id} status={workspace.status} density="expanded" onViewLogs={() => { viewLogsPinned = true; activeTab = "logs" }} />
+          <WorkspaceOperation {id} status={workspace.status} failureReason={lastFailure?.id === id ? lastFailure.message : undefined} density="expanded" onViewLogs={() => { viewLogsPinned = true; activeTab = "logs" }} />
 
           <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
             <span>Provider <span class="font-medium text-foreground">{workspace.provider?.name ?? "Not configured"}</span></span>
