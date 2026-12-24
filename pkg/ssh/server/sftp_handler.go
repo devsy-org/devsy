@@ -11,8 +11,8 @@ import (
 	"runtime"
 	"strconv"
 
+	"github.com/devsy-org/devsy/internal/ssh"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/ssh"
 	"github.com/pkg/sftp"
 )
 

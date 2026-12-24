@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/devsy-org/ssh"
+	"github.com/devsy-org/devsy/internal/ssh"
 	"github.com/stretchr/testify/require"
 )
 

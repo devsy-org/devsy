@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/ssh"
+	"github.com/devsy-org/devsy/internal/ssh"
 	"github.com/pkg/sftp"
 	"github.com/stretchr/testify/require"
 	gossh "golang.org/x/crypto/ssh"

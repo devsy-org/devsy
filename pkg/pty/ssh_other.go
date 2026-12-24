@@ -5,7 +5,7 @@ package pty
 import (
 	"fmt"
 
-	"github.com/devsy-org/ssh"
+	"github.com/devsy-org/devsy/internal/ssh"
 	"github.com/u-root/u-root/pkg/termios"
 	gossh "golang.org/x/crypto/ssh"
 )
