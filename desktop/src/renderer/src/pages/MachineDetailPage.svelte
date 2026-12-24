@@ -9,7 +9,7 @@ import * as DropdownMenu from "$lib/components/ui/dropdown-menu/index.js"
 import * as Tabs from "$lib/components/ui/tabs/index.js"
 import { ScrollArea } from "$lib/components/ui/scroll-area/index.js"
 import ConfirmDialog from "$lib/components/layout/ConfirmDialog.svelte"
-import { machines } from "$lib/stores/machines.js"
+import { machines, machinesLoading } from "$lib/stores/machines.js"
 import {
   machineStart,
   machineStop,
@@ -242,8 +242,13 @@ async function handleDelete(force = false) {
 
   <Separator />
 
-  {#if !machine}
-    <p class="text-muted-foreground">Machine not found.</p>
+  {#if !machine && $machinesLoading}
+    <p class="text-sm text-muted-foreground" role="status">Loading machine...</p>
+  {:else if !machine}
+    <div class="space-y-3">
+      <p class="text-muted-foreground">Machine not found.</p>
+      <Button variant="outline" size="sm" onclick={() => goto("/machines")}>Show all machines</Button>
+    </div>
   {:else}
     <Tabs.Root value="details">
       <Tabs.List variant="line">
