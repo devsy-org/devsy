@@ -108,6 +108,10 @@ export class PtyManager {
     return sessionId
   }
 
+  hasWorkspaceSessions(workspaceId: string): boolean {
+    return (this.sessionsByWorkspace.get(workspaceId)?.size ?? 0) > 0
+  }
+
   /**
    * Kill every SSH session for a workspace and resolve once all PTY children
    * have exited. Resolves immediately if no sessions are tracked.

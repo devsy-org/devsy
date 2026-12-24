@@ -4,6 +4,8 @@ export interface Workspace {
   id: string
   lastUsed?: string
   expiresAt?: string
+  onExpiry?: string
+  imported?: boolean
   status?: string
   displayName?: string
   effectiveDisplayName?: string
