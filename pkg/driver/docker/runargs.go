@@ -430,11 +430,24 @@ func (d *dockerDriver) addKeepIdArgs(
 		return args
 	}
 
-	remoteUser := d.getRemoteUser(options, parsedConfig)
-	if remoteUser != rootUser && remoteUser != "0" && os.Getuid() != 0 {
-		args = append(args, "--userns=keep-id")
+	if needsKeepID(d.getRemoteUser(options, parsedConfig)) {
+		args = append(args, "--userns="+keepIDNamespace)
 	}
 	return args
+}
+
+const keepIDNamespace = "keep-id"
+
+func needsKeepID(user string) bool {
+	name, _, _ := strings.Cut(user, ":")
+	return name != "" && name != rootUser && name != "0" && os.Getuid() != 0
+}
+
+func (d *dockerDriver) ComposeUserNamespace(ctx context.Context, user string) string {
+	if !needsKeepID(user) || !d.Docker.RootlessPodman(ctx) {
+		return ""
+	}
+	return keepIDNamespace
 }
 
 func (d *dockerDriver) hasIdMapping(

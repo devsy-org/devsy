@@ -26,6 +26,18 @@ func (r *DockerHelper) LingerWarning(ctx context.Context) string {
 	return ""
 }
 
+func (r *DockerHelper) RootlessPodman(ctx context.Context) bool {
+	if !r.IsPodman() {
+		return false
+	}
+
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	rootless, ok := probeRootlessPodman(cctx, r.buildCmd)
+	return ok && rootless
+}
+
 var lingerDir = "/var/lib/systemd/linger"
 
 func lingerEnabled() bool {
