@@ -26,6 +26,7 @@ For example, `devsy workspace ssh nope --log-format json` reports a workspace th
 | `RATE_LIMITED` | An upstream API rate-limited the request. Wait and retry, or authenticate. |
 | `BUILD_FAILED_RECOVERABLE` | The devcontainer build failed in a way that can be retried, for example with `--recovery`. |
 | `workspace_not_found` | No workspace matches the name or path. Devsy 1.31.0 or later. |
+| `workspace_untrusted` | The source is not trusted and the dev container asks for access to your computer. See [Workspace trust](../developing-in-workspaces/workspace-trust.mdx). Devsy 1.33.0 or later. |
 | `workspace_not_running` | The workspace is not running and `--no-start` was set on `devsy workspace ssh`. Devsy 1.29.0 or later. |
 | `docker_daemon_unreachable` | Docker is not running or not reachable. |
 | `ssh_unreachable` | An SSH host could not be reached. Devsy 1.33.0 or later. |
