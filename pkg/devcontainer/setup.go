@@ -94,23 +94,19 @@ func (r *runner) setupContainer(
 
 	setupCommand := r.buildSetupCommand(info.compressed, info.workspaceConfigCompressed)
 
-	var result *config.Result
-	err = status.Run(
+	return runReportedPhase(
 		ctx,
 		r.reporter,
-		status.Operation{Phase: status.PhaseRunningLifecycleHook},
-		func(ctx context.Context) error {
-			var executeErr error
-			result, executeErr = r.executeSetup(
+		status.PhaseRunningLifecycleHook,
+		func(ctx context.Context) (*config.Result, error) {
+			return r.executeSetup(
 				ctx,
 				info.result,
 				setupCommand,
 				setupSecrets{env: params.secretsEnv, mount: params.secretsMount},
 			)
-			return executeErr
 		},
 	)
-	return result, err
 }
 
 func (r *runner) injectAgentIntoContainer(ctx context.Context, timeout time.Duration) error {
