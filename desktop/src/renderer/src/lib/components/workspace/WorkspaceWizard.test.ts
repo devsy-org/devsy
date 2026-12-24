@@ -9,12 +9,14 @@ import type {
 
 const workspaceUp = vi.fn()
 const workspaceRefresh = vi.fn()
+const providerProfiles = vi.fn().mockResolvedValue([])
 const onCommandProgress = vi.fn()
 const onWorkspaceStatus = vi.fn()
 
 vi.mock("$lib/ipc/commands.js", () => ({
   workspaceUp: (...args: unknown[]) => workspaceUp(...args),
   workspaceRefresh: (...args: unknown[]) => workspaceRefresh(...args),
+  providerProfiles: (...args: unknown[]) => providerProfiles(...args),
   openDirectoryDialog: vi.fn(),
   getHostPlatform: vi.fn().mockResolvedValue("linux/arm64"),
   getImagePlatforms: vi.fn().mockResolvedValue(["linux/amd64", "linux/arm64"]),
@@ -1214,6 +1216,41 @@ describe("WorkspaceWizard", () => {
         prebuildRepository: "ghcr.io/org/prebuilds",
       }),
     )
+    unmount()
+  })
+
+  it("forwards the chosen machine profile and expiry to workspaceUp", async () => {
+    providerProfiles.mockResolvedValueOnce([
+      { name: "large", origin: "provider", description: "8 vCPUs" },
+    ])
+    providers.set([makeProvider("docker")])
+    const { getByText, unmount } = render(WorkspaceWizard, {
+      props: { open: true },
+    })
+    await flushAsync()
+    await fireEvent.click(getByText("docker"))
+    await flushAsync()
+    await fireEvent.click(getAllContinue()[0])
+    await flushAsync()
+    await fireEvent.click(getByText("Python"))
+    await flushAsync()
+    await fireEvent.click(getActiveContinue(getByText))
+    await flushAsync()
+    await fireEvent.click(getActiveContinue(getByText))
+    await flushAsync()
+    await fireEvent.click(getByText("large"))
+    await fireEvent.click(getByText("1 day"))
+    await flushAsync()
+    await fireEvent.click(getByText("Delete it"))
+    await flushAsync()
+    await fireEvent.click(getLaunchButton())
+    await flushAsync()
+
+    expect(workspaceUp.mock.calls[0][0]).toMatchObject({
+      machineProfile: "large",
+      expiresAfter: "24h",
+      onExpiry: "delete",
+    })
     unmount()
   })
 

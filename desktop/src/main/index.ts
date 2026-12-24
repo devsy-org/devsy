@@ -309,6 +309,7 @@ app.whenReady().then(async () => {
   const {
     tunnelProcesses,
     scheduleProviderUpdateCheck,
+    scheduleExpirySweep,
     runInitialProviderUpdateCheck,
     workspaceActions,
   } = registerIpcHandlers({
@@ -377,6 +378,7 @@ app.whenReady().then(async () => {
 
   void watcher.start().then(runInitialProviderUpdateCheck)
   scheduleProviderUpdateCheck()
+  scheduleExpirySweep()
 
   // Set up system tray
   appTray = new AppTray({

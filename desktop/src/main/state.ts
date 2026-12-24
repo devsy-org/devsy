@@ -3,6 +3,7 @@ import { mainLog } from "./logging.js"
 export interface Workspace {
   id: string
   lastUsed?: string
+  expiresAt?: string
   status?: string
   displayName?: string
   effectiveDisplayName?: string
