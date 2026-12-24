@@ -2,12 +2,13 @@ package provider
 
 import (
 	"maps"
+	"strings"
 
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/types"
 )
 
-const MaskedOptionValue = "********"
+var MaskedOptionValue = strings.Repeat("*", 8)
 
 func MaskPasswordValues(
 	values map[string]config.OptionValue,
