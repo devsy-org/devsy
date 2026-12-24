@@ -1,0 +1,667 @@
+[
+  {
+    "name": "status",
+    "operation": "status",
+    "input": {
+      "name": "ws"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"ws\",\"state\":\"Running\"}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "status",
+        "ws"
+      ]
+    ],
+    "result": "Running"
+  },
+  {
+    "name": "status of a missing workspace",
+    "operation": "status",
+    "input": {
+      "name": "ws"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"workspace_not_found\",\"message\":\"workspace not found\"}\n",
+        "exit": 75
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "status",
+        "ws"
+      ]
+    ],
+    "error": {
+      "code": "workspace_not_found",
+      "exitCode": 75
+    }
+  },
+  {
+    "name": "global options",
+    "operation": "status",
+    "input": {
+      "name": "ws"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"ws\",\"state\":\"Running\"}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--context=work",
+        "--home=/h",
+        "--no-host-credentials=true",
+        "workspace",
+        "status",
+        "ws"
+      ]
+    ],
+    "client": {
+      "context": "work",
+      "home": "/h"
+    },
+    "result": "Running"
+  },
+  {
+    "name": "list",
+    "operation": "list",
+    "input": {
+      "name": "ws"
+    },
+    "replies": [
+      {
+        "stdout": "[{\"id\":\"ws\",\"provider\":{\"name\":\"docker\"},\"creationTimestamp\":\"2026-01-02T03:04:05Z\",\"lastUsed\":\"2026-01-02T03:04:05Z\"}]"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "list",
+        "--skip-platform"
+      ]
+    ],
+    "result": [
+      {
+        "name": "ws",
+        "provider": "docker"
+      }
+    ]
+  },
+  {
+    "name": "stop",
+    "operation": "stop",
+    "input": {
+      "name": "ws"
+    },
+    "replies": [{}],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "stop",
+        "ws"
+      ]
+    ]
+  },
+  {
+    "name": "delete",
+    "operation": "delete",
+    "input": {
+      "name": "ws"
+    },
+    "replies": [{}],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "delete",
+        "ws"
+      ]
+    ]
+  },
+  {
+    "name": "forced delete",
+    "operation": "delete",
+    "input": {
+      "name": "ws",
+      "force": true
+    },
+    "replies": [{}],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "delete",
+        "ws",
+        "--force"
+      ]
+    ]
+  },
+  {
+    "name": "create",
+    "operation": "create",
+    "input": {
+      "name": "ws",
+      "source": "https://example.com/repo"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"workspace_not_found\",\"message\":\"workspace not found\"}\n",
+        "exit": 75
+      },
+      {
+        "stdout": "{\"kind\":\"result\",\"outcome\":\"success\",\"containerId\":\"c1\",\"remoteUser\":\"vscode\",\"remoteWorkspaceFolder\":\"/workspaces/ws\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "status",
+        "ws"
+      ],
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "up",
+        "--ide=none",
+        "--ssh-configure=false",
+        "--id=ws",
+        "--",
+        "https://example.com/repo"
+      ]
+    ],
+    "result": {
+      "name": "ws",
+      "containerId": "c1",
+      "user": "vscode",
+      "folder": "/workspaces/ws"
+    }
+  },
+  {
+    "name": "create with every option",
+    "operation": "create",
+    "input": {
+      "name": "ws",
+      "source": "image:ubuntu",
+      "provider": "aws",
+      "devcontainerPath": "id:api",
+      "machineProfile": "large",
+      "env": {
+        "B": "two words",
+        "A": "1"
+      },
+      "expiresAfterSeconds": 5400,
+      "deleteOnExpiry": true
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"workspace_not_found\",\"message\":\"workspace not found\"}\n",
+        "exit": 75
+      },
+      {
+        "stdout": "{\"kind\":\"result\",\"outcome\":\"success\",\"containerId\":\"c1\",\"remoteUser\":\"vscode\",\"remoteWorkspaceFolder\":\"/workspaces/ws\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "status",
+        "ws"
+      ],
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--provider=aws",
+        "--no-host-credentials=true",
+        "workspace",
+        "up",
+        "--ide=none",
+        "--ssh-configure=false",
+        "--id=ws",
+        "--devcontainer=id:api",
+        "--machine-profile=large",
+        "--workspace-env=A=1",
+        "--workspace-env=B=two words",
+        "--expires-after=1h30m0s",
+        "--on-expiry=delete",
+        "--source=image:ubuntu"
+      ]
+    ],
+    "result": {
+      "name": "ws",
+      "containerId": "c1",
+      "user": "vscode",
+      "folder": "/workspaces/ws"
+    }
+  },
+  {
+    "name": "create refuses an existing workspace",
+    "operation": "create",
+    "input": {
+      "name": "ws",
+      "source": "."
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"ws\",\"state\":\"Running\"}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "status",
+        "ws"
+      ]
+    ],
+    "error": {
+      "code": "workspace_exists"
+    }
+  },
+  {
+    "name": "start",
+    "operation": "start",
+    "input": {
+      "name": "ws"
+    },
+    "replies": [
+      {
+        "stdout": "{\"id\":\"ws\",\"state\":\"Running\"}"
+      },
+      {
+        "stdout": "{\"kind\":\"result\",\"outcome\":\"success\",\"containerId\":\"c1\",\"remoteUser\":\"vscode\",\"remoteWorkspaceFolder\":\"/workspaces/ws\"}\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "status",
+        "ws"
+      ],
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "up",
+        "--ide=none",
+        "--ssh-configure=false",
+        "--",
+        "ws"
+      ]
+    ],
+    "result": {
+      "name": "ws",
+      "containerId": "c1",
+      "user": "vscode",
+      "folder": "/workspaces/ws"
+    }
+  },
+  {
+    "name": "start a missing workspace",
+    "operation": "start",
+    "input": {
+      "name": "ws"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"workspace_not_found\",\"message\":\"workspace not found\"}\n",
+        "exit": 75
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "status",
+        "ws"
+      ]
+    ],
+    "error": {
+      "code": "workspace_not_found",
+      "exitCode": 75
+    }
+  },
+  {
+    "name": "exec quotes the command",
+    "operation": "exec",
+    "input": {
+      "name": "ws",
+      "args": ["echo", "it's $HOME; rm"],
+      "cwd": "/a b",
+      "env": {
+        "K": "v w"
+      }
+    },
+    "replies": [{}],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--no-host-credentials=true",
+        "workspace",
+        "ssh",
+        "ws",
+        "--no-start",
+        "--agent-forwarding=false",
+        "--start-services=false",
+        "--command=cd -- '/a b' && exec env 'K=v w' 'echo' 'it'\\''s $HOME; rm'"
+      ]
+    ],
+    "stderr": ""
+  },
+  {
+    "name": "exec reports the command status",
+    "operation": "exec",
+    "input": {
+      "name": "ws",
+      "args": ["false"]
+    },
+    "replies": [
+      {
+        "stderr": "partial{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"SSH command failed with exit code 7\"}\n",
+        "exit": 7
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--no-host-credentials=true",
+        "workspace",
+        "ssh",
+        "ws",
+        "--no-start",
+        "--agent-forwarding=false",
+        "--start-services=false",
+        "--command=exec 'false'"
+      ]
+    ],
+    "error": {
+      "commandExit": 7
+    },
+    "stderr": "partial"
+  },
+  {
+    "name": "exec keeps output that looks like an envelope",
+    "operation": "exec",
+    "input": {
+      "name": "ws",
+      "args": ["true"]
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"other\"}\ntail {\"ki"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--no-host-credentials=true",
+        "workspace",
+        "ssh",
+        "ws",
+        "--no-start",
+        "--agent-forwarding=false",
+        "--start-services=false",
+        "--command=exec 'true'"
+      ]
+    ],
+    "stderr": "{\"kind\":\"other\"}\ntail {\"ki"
+  },
+  {
+    "name": "exec on a stopped workspace",
+    "operation": "exec",
+    "input": {
+      "name": "ws",
+      "args": ["true"]
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"workspace_not_running\",\"message\":\"workspace is not running\"}\n",
+        "exit": 69
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--no-host-credentials=true",
+        "workspace",
+        "ssh",
+        "ws",
+        "--no-start",
+        "--agent-forwarding=false",
+        "--start-services=false",
+        "--command=exec 'true'"
+      ]
+    ],
+    "error": {
+      "code": "workspace_not_running",
+      "exitCode": 69
+    },
+    "stderr": ""
+  },
+  {
+    "name": "shared credentials",
+    "operation": "exec",
+    "input": {
+      "name": "ws",
+      "args": ["true"]
+    },
+    "replies": [{}],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--no-host-credentials=false",
+        "workspace",
+        "ssh",
+        "ws",
+        "--no-start",
+        "--command=exec 'true'"
+      ]
+    ],
+    "client": {
+      "shareHostCredentials": true
+    }
+  },
+  {
+    "name": "an old CLI fails closed",
+    "operation": "stop",
+    "input": {
+      "name": "ws"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"UNKNOWN\",\"message\":\"unknown flag: --no-host-credentials\"}\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "stop",
+        "ws"
+      ]
+    ],
+    "error": {
+      "code": "cli_too_old",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "a failure without a report",
+    "operation": "stop",
+    "input": {
+      "name": "ws"
+    },
+    "replies": [
+      {
+        "stderr": "boom\n",
+        "exit": 1
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "workspace",
+        "stop",
+        "ws"
+      ]
+    ],
+    "error": {
+      "code": "UNKNOWN",
+      "exitCode": 1
+    }
+  },
+  {
+    "name": "refuses the name ''",
+    "operation": "delete",
+    "input": {
+      "name": ""
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "refuses the name '--force'",
+    "operation": "delete",
+    "input": {
+      "name": "--force"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "refuses the name 'a b'",
+    "operation": "delete",
+    "input": {
+      "name": "a b"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "refuses the name '../x'",
+    "operation": "delete",
+    "input": {
+      "name": "../x"
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  },
+  {
+    "name": "refuses a bad variable name",
+    "operation": "exec",
+    "input": {
+      "name": "ws",
+      "args": ["x"],
+      "env": {
+        "A B": ""
+      }
+    },
+    "replies": [],
+    "calls": [],
+    "error": {
+      "invalid": true
+    }
+  }
+]

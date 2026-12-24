@@ -1,0 +1,434 @@
+import { createReadStream } from "node:fs"
+import { stat } from "node:fs/promises"
+import { Readable } from "node:stream"
+import { DevsyError, ErrorCode, ExitError } from "./errors.ts"
+import {
+  type Input,
+  type Invocation,
+  lastEnvelope,
+  run,
+  type Sink,
+} from "./process.ts"
+import { pack, type Received, receive } from "./tar.ts"
+
+export interface ClientOptions {
+  binary?: string
+  home?: string
+  context?: string
+  env?: Record<string, string>
+  shareHostCredentials?: boolean
+}
+
+export interface CallOptions {
+  signal?: AbortSignal
+}
+
+export interface UpOptions extends CallOptions {
+  log?: Sink
+}
+
+export interface CreateOptions extends UpOptions {
+  name: string
+  source: string
+  provider?: string
+  devcontainerPath?: string
+  machineProfile?: string
+  env?: Record<string, string>
+  expiresAfterSeconds?: number
+  deleteOnExpiry?: boolean
+}
+
+export interface DeleteOptions extends CallOptions {
+  force?: boolean
+}
+
+export interface ExecOptions extends CallOptions {
+  cwd?: string
+  env?: Record<string, string>
+  stdin?: Input
+  stdout?: Sink
+  stderr?: Sink
+}
+
+export interface Workspace {
+  name: string
+  containerId: string
+  user: string
+  folder: string
+}
+
+export interface Summary {
+  name: string
+  provider: string
+  created: Date
+  lastUsed: Date
+}
+
+export type State =
+  | "Running"
+  | "Stopped"
+  | "Busy"
+  | "NotFound"
+  | "Provisioning"
+  | "Failed"
+
+export interface TerminalCommand {
+  command: string
+  args: string[]
+  env?: Record<string, string>
+}
+
+interface ListEntry {
+  id: string
+  provider: { name: string }
+  creationTimestamp: string
+  lastUsed: string
+}
+
+const workspaceName = /^[a-z0-9][a-z0-9-]*$/
+const envName = /^[A-Za-z_][A-Za-z0-9_]*$/
+const typedSource = /^(git|image|local|container|snapshot):/
+
+const putFile = `mkdir -p -- "$(dirname -- "$1")" && cat > "$1" && chmod "$2" "$1"`
+const putDir = `mkdir -p -- "$1" && tar -xf - -C "$1"`
+const getPath = `if [ -d "$1" ]; then printf d && tar -cf - -C "$1" .; else printf f && cat -- "$1"; fi`
+
+export class Client {
+  private readonly options: ClientOptions
+
+  constructor(options: ClientOptions = {}) {
+    this.options = { ...options }
+  }
+
+  async version(call: CallOptions = {}): Promise<string> {
+    const out = await this.spawn({ args: ["--version"], signal: call.signal })
+    return out.trim()
+  }
+
+  async create(options: CreateOptions): Promise<Workspace> {
+    checkName(options.name)
+    if (!options.source) {
+      throw new Error(
+        "a source is required: a repository URL, a folder or image:<ref>",
+      )
+    }
+    await this.checkAbsent(options.name, options)
+    const args = [...createFlags(options), ...sourceArgs(options.source)]
+    return this.up(options.name, args, options, options.provider)
+  }
+
+  async start(name: string, options: UpOptions = {}): Promise<Workspace> {
+    await this.status(name, options)
+    return this.up(name, ["--", name], options)
+  }
+
+  async status(name: string, call: CallOptions = {}): Promise<State> {
+    checkName(name)
+    const out = await this.invoke({
+      args: ["workspace", "status", name],
+      signal: call.signal,
+    })
+    return (JSON.parse(out) as { state: State }).state
+  }
+
+  async list(call: CallOptions = {}): Promise<Summary[]> {
+    const out = await this.invoke({
+      args: ["workspace", "list", "--skip-platform"],
+      signal: call.signal,
+    })
+    return (JSON.parse(out) as ListEntry[]).map((entry) => ({
+      name: entry.id,
+      provider: entry.provider.name,
+      created: new Date(entry.creationTimestamp),
+      lastUsed: new Date(entry.lastUsed),
+    }))
+  }
+
+  async stop(name: string, call: CallOptions = {}): Promise<void> {
+    checkName(name)
+    await this.invoke({
+      args: ["workspace", "stop", name],
+      signal: call.signal,
+    })
+  }
+
+  async delete(name: string, options: DeleteOptions = {}): Promise<void> {
+    checkName(name)
+    const force = options.force ? ["--force"] : []
+    await this.invoke({
+      args: ["workspace", "delete", name, ...force],
+      signal: options.signal,
+    })
+  }
+
+  async exec(
+    name: string,
+    command: string[],
+    options: ExecOptions = {},
+  ): Promise<void> {
+    const { stdout } = options
+    await this.ssh(name, command, options, async (out) => {
+      for await (const chunk of out) stdout?.(chunk as Buffer)
+    })
+  }
+
+  async output(
+    name: string,
+    command: string[],
+    options: Omit<ExecOptions, "stdout" | "stderr"> = {},
+  ): Promise<Buffer> {
+    const stdout: Buffer[] = []
+    const stderr: Buffer[] = []
+    try {
+      await this.exec(name, command, {
+        ...options,
+        stdout: (chunk) => stdout.push(chunk),
+        stderr: (chunk) => stderr.push(chunk),
+      })
+    } catch (error) {
+      if (!(error instanceof ExitError)) throw error
+      throw new ExitError(error.code, Buffer.concat(stderr).toString().trim())
+    }
+    return Buffer.concat(stdout)
+  }
+
+  terminal(name: string): TerminalCommand {
+    checkName(name)
+    const global = [this.credentialsFlag()]
+    if (this.options.context) {
+      global.unshift(`--context=${this.options.context}`)
+    }
+    if (this.options.home) global.unshift(`--home=${this.options.home}`)
+    return {
+      command: this.binary(),
+      args: [...global, ...this.sshArgs(name)],
+      env: this.options.env,
+    }
+  }
+
+  async copyTo(
+    name: string,
+    hostPath: string,
+    workspacePath: string,
+    call: CallOptions = {},
+  ): Promise<void> {
+    const info = await stat(hostPath)
+    const command = info.isDirectory()
+      ? ["sh", "-c", putDir, "sh", workspacePath]
+      : [
+          "sh",
+          "-c",
+          putFile,
+          "sh",
+          workspacePath,
+          (info.mode & 0o777).toString(8),
+        ]
+    const stdin: Readable = info.isDirectory()
+      ? Readable.from(pack(hostPath), { objectMode: false })
+      : createReadStream(hostPath)
+    let packFailure: unknown
+    stdin.on("error", (error) => {
+      packFailure = error
+    })
+    try {
+      await this.exec(name, command, { stdin, signal: call.signal })
+    } catch (error) {
+      throw packFailure ?? error
+    } finally {
+      stdin.destroy()
+    }
+    if (packFailure) throw packFailure
+  }
+
+  async copyFrom(
+    name: string,
+    workspacePath: string,
+    hostPath: string,
+    call: CallOptions = {},
+  ): Promise<void> {
+    const command = ["sh", "-c", getPath, "sh", workspacePath]
+    let received: Received | undefined
+    try {
+      await this.ssh(name, command, { signal: call.signal }, async (stdout) => {
+        received = await receive(stdout, hostPath)
+      })
+      await received?.commit()
+    } finally {
+      await received?.discard()
+    }
+  }
+
+  private async ssh(
+    name: string,
+    command: string[],
+    options: ExecOptions,
+    consume: Invocation["consume"],
+  ): Promise<void> {
+    checkName(name)
+    const script = shellScript(command, options)
+    await this.invoke({
+      args: this.sshArgs(name, `--command=${script}`),
+      signal: options.signal,
+      stdin: options.stdin,
+      stderr: options.stderr ?? (() => {}),
+      consume,
+    })
+  }
+
+  private sshArgs(name: string, ...extra: string[]): string[] {
+    const isolation = this.options.shareHostCredentials
+      ? []
+      : ["--agent-forwarding=false", "--start-services=false"]
+    return ["workspace", "ssh", name, "--no-start", ...isolation, ...extra]
+  }
+
+  private async checkAbsent(name: string, call: CallOptions): Promise<void> {
+    try {
+      await this.status(name, call)
+    } catch (error) {
+      if (
+        error instanceof DevsyError &&
+        error.code === ErrorCode.WorkspaceNotFound
+      ) {
+        return
+      }
+      throw error
+    }
+    throw new DevsyError(
+      ErrorCode.WorkspaceExists,
+      `workspace "${name}" already exists`,
+      "use start, or delete it first",
+    )
+  }
+
+  private async up(
+    name: string,
+    args: string[],
+    options: UpOptions,
+    provider?: string,
+  ): Promise<Workspace> {
+    const out = await this.invoke(
+      {
+        args: [
+          "workspace",
+          "up",
+          "--ide=none",
+          "--ssh-configure=false",
+          ...args,
+        ],
+        signal: options.signal,
+        stderr: options.log,
+      },
+      provider,
+    )
+    const result = lastEnvelope(out, "result")
+    if (!result) throw new Error("devsy: workspace up returned no result")
+    return {
+      name,
+      containerId: result.containerId ?? "",
+      user: result.remoteUser ?? "",
+      folder: result.remoteWorkspaceFolder ?? "",
+    }
+  }
+
+  private invoke(
+    invocation: Omit<Invocation, "binary" | "env">,
+    provider?: string,
+  ): Promise<string> {
+    const global = ["--result-format=json", "--no-status", "--log-format=json"]
+    if (!invocation.stderr) global.push("--log-level=error")
+    if (this.options.context) {
+      global.push(`--context=${this.options.context}`)
+    }
+    if (this.options.home) global.push(`--home=${this.options.home}`)
+    if (provider) global.push(`--provider=${provider}`)
+    global.push(this.credentialsFlag())
+    return this.spawn({
+      ...invocation,
+      args: [...global, ...invocation.args],
+    })
+  }
+
+  private spawn(
+    invocation: Omit<Invocation, "binary" | "env">,
+  ): Promise<string> {
+    return run({
+      ...invocation,
+      binary: this.binary(),
+      env: this.options.env,
+    })
+  }
+
+  private binary(): string {
+    return this.options.binary ?? "devsy"
+  }
+
+  private credentialsFlag(): string {
+    return `--no-host-credentials=${!this.options.shareHostCredentials}`
+  }
+}
+
+function checkName(name: string): void {
+  if (!workspaceName.test(name)) {
+    throw new Error(
+      `invalid workspace name "${name}": use lowercase letters, digits and dashes`,
+    )
+  }
+}
+
+function sourceArgs(source: string): string[] {
+  return typedSource.test(source) ? [`--source=${source}`] : ["--", source]
+}
+
+function createFlags(options: CreateOptions): string[] {
+  const env = Object.entries(options.env ?? {})
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([key, value]) => `--workspace-env=${key}=${value}`)
+  return [
+    `--id=${options.name}`,
+    ...flag("--devcontainer", options.devcontainerPath),
+    ...flag("--machine-profile", options.machineProfile),
+    ...env,
+    ...flag("--expires-after", duration(options.expiresAfterSeconds)),
+    ...(options.deleteOnExpiry ? ["--on-expiry=delete"] : []),
+  ]
+}
+
+function flag(name: string, value: string | undefined): string[] {
+  return value ? [`${name}=${value}`] : []
+}
+
+function duration(seconds: number | undefined): string | undefined {
+  if (seconds === undefined || seconds <= 0) return undefined
+  if (!Number.isInteger(seconds)) {
+    throw new Error("expiresAfterSeconds must be a whole number")
+  }
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const rest = `${seconds % 60}s`
+  if (hours > 0) return `${hours}h${minutes}m${rest}`
+  return minutes > 0 ? `${minutes}m${rest}` : rest
+}
+
+function quote(arg: string): string {
+  return `'${arg.replaceAll("'", `'\\''`)}'`
+}
+
+function shellScript(command: string[], options: ExecOptions): string {
+  if (command.length === 0) throw new Error("a command is required")
+  const env = Object.entries(options.env ?? {}).sort(([a], [b]) =>
+    a < b ? -1 : 1,
+  )
+  for (const [key] of env) {
+    if (!envName.test(key)) {
+      throw new Error(`invalid environment variable name "${key}"`)
+    }
+  }
+  return [
+    ...(options.cwd ? [`cd -- ${quote(options.cwd)} &&`] : []),
+    "exec",
+    ...(env.length > 0 ? ["env"] : []),
+    ...env.map(([key, value]) => quote(`${key}=${value}`)),
+    ...command.map(quote),
+  ].join(" ")
+}
