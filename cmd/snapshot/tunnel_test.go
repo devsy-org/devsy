@@ -143,9 +143,7 @@ func TestSnapshotBuildContext_RequiresMetadata(t *testing.T) {
 				DevContainerConfigWithPath: &devcontainerconfig.DevContainerConfigWithPath{
 					Path: tc.path,
 					Config: &devcontainerconfig.DevContainerConfig{
-						DockerfileContainer: devcontainerconfig.DockerfileContainer{
-							Build: &devcontainerconfig.ConfigBuildOptions{Context: tc.context},
-						},
+						Build: &devcontainerconfig.ConfigBuildOptions{Context: tc.context},
 					},
 				},
 				SubstitutionContext: &devcontainerconfig.SubstitutionContext{
@@ -182,10 +180,8 @@ func persistedSnapshotResult(t *testing.T, root, contextPath string) *devcontain
 		DevContainerConfigWithPath: &devcontainerconfig.DevContainerConfigWithPath{
 			Path: "devcontainer.json",
 			Config: &devcontainerconfig.DevContainerConfig{
-				DockerfileContainer: devcontainerconfig.DockerfileContainer{
-					Build: &devcontainerconfig.ConfigBuildOptions{
-						Context: "${localEnv:BUILD_CONTEXT}",
-					},
+				Build: &devcontainerconfig.ConfigBuildOptions{
+					Context: "${localEnv:BUILD_CONTEXT}",
 				},
 			},
 		},

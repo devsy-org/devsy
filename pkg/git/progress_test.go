@@ -44,7 +44,7 @@ func TestProgressWriter_ThinsIntermediatePercentages(t *testing.T) {
 	var out bytes.Buffer
 	w := newProgressWriter(&out)
 
-	for pct := 0; pct <= 100; pct++ {
+	for pct := range 101 {
 		_, _ = w.Write(fmt.Appendf(nil, "Receiving objects: %3d%% (1/1)\r", pct))
 	}
 	_ = w.Close()

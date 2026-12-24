@@ -92,7 +92,7 @@ func parseGitHubSourcePath(canonical string) (org, repo string, ok bool) {
 		return "", "", false
 	}
 	rest := base[len(prefix):]
-	for i := 0; i < len(rest); i++ {
+	for i := range len(rest) {
 		if rest[i] == '/' {
 			return rest[:i], rest[i+1:], true
 		}

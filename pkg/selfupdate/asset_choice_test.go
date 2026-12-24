@@ -52,9 +52,7 @@ func detectAssetName(t *testing.T, goos, goarch string, assetNames ...string) st
 	t.Helper()
 	cfg := updaterConfig(staticReleaseSource{
 		releases: []selfupdate.SourceRelease{releaseWithAssets(assetNames...)},
-	}, false)
-	cfg.OS = goos
-	cfg.Arch = goarch
+	}, false, goos, goarch)
 	updater, err := selfupdate.NewUpdater(cfg)
 	require.NoError(t, err)
 

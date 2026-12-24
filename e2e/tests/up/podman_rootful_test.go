@@ -315,7 +315,6 @@ exit 1
 	assert.Contains(t, diagnostics, "cannot connect")
 }
 
-//nolint:gosec // Synthetic credentials cover noncanonical URL escaping.
 func TestPodmanDiagnosticsRedactOriginalURLEscaping(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "ssh://fixture-user:fixture%4apassword@podman.example/run/podman.sock")
 	text := redactPodmanDiagnostics(

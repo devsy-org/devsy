@@ -52,13 +52,12 @@ func writeAndRename(path string, data []byte, perm os.FileMode) error {
 		return fmt.Errorf("create temp file: %w", err)
 	}
 	tmpName := tmp.Name()
-	cleanup := func() { _ = os.Remove(tmpName) } //nolint:gosec // temp file created in target dir
+	cleanup := func() { _ = os.Remove(tmpName) }
 
 	if err := populateTempFile(tmp, data, perm); err != nil {
 		cleanup()
 		return err
 	}
-	//nolint:gosec // atomic replace within target directory
 	if err := os.Rename(tmpName, path); err != nil {
 		cleanup()
 		return fmt.Errorf("rename temp file: %w", err)

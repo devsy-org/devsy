@@ -120,7 +120,7 @@ func workspaceWithShutdownAction(action string) *provider2.AgentWorkspaceInfo {
 	if action != "" {
 		ws.LastDevContainerConfig = &config.DevContainerConfigWithPath{
 			Config: &config.DevContainerConfig{
-				DevContainerConfigBase: config.DevContainerConfigBase{ShutdownAction: action},
+				ShutdownAction: action,
 			},
 		}
 	}

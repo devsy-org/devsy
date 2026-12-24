@@ -341,13 +341,11 @@ func assertMicrosandboxHostEntries(
 	for name, mode := range map[string]os.FileMode{prefix + "-file": 0o644, prefix + "-dir": 0o755} {
 		hostEntry := filepath.Join(hostPath, name)
 		if mode == 0o644 {
-			//nolint:gosec // permission mirroring is the behavior under test
 			err = os.WriteFile(hostEntry, []byte("host"), mode)
 		} else {
 			err = os.Mkdir(hostEntry, mode)
 		}
 		framework.ExpectNoError(err)
-		//nolint:gosec // normalize host umask before checking guest-visible modes
 		framework.ExpectNoError(os.Chmod(hostEntry, mode))
 		ownerBefore := microsandboxHostOwner(ctx, hostEntry)
 		result, err := f.DevsySSHOnce(

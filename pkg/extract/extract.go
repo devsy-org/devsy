@@ -97,7 +97,7 @@ func withinDir(resolved, destFolder string) bool {
 // resolveRelativePath strips levels and builds the output path.
 func resolveRelativePath(header *tar.Header, opts *Options) string {
 	rel := getRelativeFromFullPath("/"+header.Name, "")
-	for i := 0; i < opts.StripLevels; i++ {
+	for range opts.StripLevels {
 		rel = strings.TrimPrefix(rel, "/")
 		idx := strings.Index(rel, "/")
 		if idx == -1 {

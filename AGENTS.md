@@ -43,9 +43,11 @@ Toolchain is managed by mise. Install mise using `curl https://mise.run | sh`. I
 
 ### The two Linux binaries
 
-Workspaces get `devsy-agent-linux-<arch>`, built from `cmd/devsy-agent`. It holds only the commands that run inside a workspace, so register such a command in `cmd/internal/inworkspace`. Remote machines get the full `devsy-linux-<arch>`.
+Workspaces get `devsy-agent-linux-<arch>.bin`, built from `cmd/devsy-agent`. It holds only the commands that run inside a workspace, so register such a command in `cmd/internal/inworkspace`. Remote machines get the full `devsy-linux-<arch>`.
 
-The host looks for the workspace agent in this order: `DEVSY_AGENT_BINARY`, a `devsy-agent-linux-<arch>` file next to the running `devsy` program, a download from the agent URL, then the full binary. Development builds with no agent URL skip the download.
+A release asset whose name ends in `<os>-<arch>` is taken for the CLI by `devsy update`, so only the CLI may have such a name.
+
+The host looks for the workspace agent in this order: `DEVSY_AGENT_BINARY`, a `devsy-agent-linux-<arch>.bin` file next to the running `devsy` program, a download from the agent URL, then the full binary. Development builds with no agent URL skip the download.
 
 ### Local Development: Agent Binary URL (`DEVSY_AGENT_URL`)
 
@@ -64,7 +66,7 @@ mise run cli:build:dev
 # 2. Serve the built binaries over HTTP.
 mkdir -p bin
 cp dist/devsy-dev_linux_amd64_v1/devsy-linux-amd64 bin/
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/devsy-agent-linux-amd64 ./cmd/devsy-agent
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/devsy-agent-linux-amd64.bin ./cmd/devsy-agent
 python3 -m http.server 8080 --directory bin
 
 # 3. Point Devsy at the local server.
@@ -125,6 +127,9 @@ Run the real VM specs on Linux with KVM before claiming parity.
 - **Style Guide**: Use the Uber style guide https://github.com/uber-go/guide/blob/master/style.md.
 - **Unit Testing**: Prefer using [testify suite](https://github.com/stretchr/testify#suite-package) (`testify/suite`) for writing unit tests.
 - **Linter**: `golangci-lint` via `mise run cli:lint` (or `mise run cli:lint:fix`). Run `mise run cli:lint:ci` before pushing changes.
+- **New and changed code must pass every rule in `.golangci.yaml`.** CI reports only changed lines, so `mise run cli:lint` also lists older findings. Fix the older findings in code you are already changing when the fix stays small. Packages listed in `hack/lint-clean-packages.txt` must have no findings at all; add a package to the list when you clear its last one.
+- **Design limits**: keep functions within cognitive complexity 15 and cyclomatic complexity 8, at most 4 parameters, 3 results, 3 levels of nesting and 500 lines of code per non-test file. Split by responsibility instead of passing boolean control flags.
+- **Dependency direction** (`depguard`): only `cmd/` may import `pkg/pool`; Cobra stays in `cmd/`, `pkg/clihelp`, `pkg/flags` and `pkg/telemetry` among production code; `pkg/config` and `pkg/types` import no other Devsy package except `pkg/types` and `pkg/version`.
 
 ### TypeScript / Svelte Code Style
 

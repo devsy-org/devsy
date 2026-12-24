@@ -47,8 +47,6 @@ func NewBinaryManager(downloadURL string) (*BinaryManager, error) {
 	}, nil
 }
 
-const workspaceAgentName = config.BinaryName + "-agent"
-
 func NewWorkspaceAgentBinaryManager(downloadURL string) (*BinaryManager, error) {
 	full, err := NewBinaryManager(downloadURL)
 	if err != nil {
@@ -72,7 +70,7 @@ func workspaceAgentDownloadSources(downloadURL string) ([]BinarySource, error) {
 		return nil, fmt.Errorf("agent cache dir: %w", err)
 	}
 
-	cache := &BinaryCache{BaseDir: cachePath, Name: workspaceAgentName}
+	cache := &BinaryCache{BaseDir: cachePath, Name: config.WorkspaceAgentName}
 	expectedVersion := versionFromDownloadURL(downloadURL)
 
 	var sources []BinarySource
@@ -83,7 +81,7 @@ func workspaceAgentDownloadSources(downloadURL string) ([]BinarySource, error) {
 		BaseURL: downloadURL,
 		Cache:   cache,
 		Version: expectedVersion,
-		Name:    workspaceAgentName,
+		Name:    config.WorkspaceAgentName,
 	}), nil
 }
 
@@ -100,8 +98,8 @@ func (s *SiblingSource) GetBinary(_ context.Context, arch string) (io.ReadCloser
 		}
 		dir = filepath.Dir(executable)
 	}
-	name := strings.Join([]string{workspaceAgentName, osLinux, arch}, "-")
-	return os.Open(filepath.Join(dir, name)) // #nosec G304 -- next to the running program
+	path := filepath.Join(dir, config.WorkspaceAgentFileName(arch))
+	return os.Open(path) // #nosec G304 -- next to the running program
 }
 
 func (s *SiblingSource) SourceName() string {
@@ -119,7 +117,7 @@ func WorkspaceAgentDownloadURLs(baseURL, arch string) ([]string, error) {
 	if err != nil || !hasWorkspaceAgentDownload(baseURL) {
 		return []string{full}, err
 	}
-	slim, err := binaryDownloadURL(baseURL, workspaceAgentName, arch)
+	slim, err := url.JoinPath(baseURL, config.WorkspaceAgentFileName(arch))
 	if err != nil {
 		return nil, err
 	}
@@ -342,11 +340,7 @@ func (s *HTTPDownloadSource) SourceName() string {
 // arch from baseURL, matching the naming HTTPDownloadSource resolves for the
 // host-side binary manager.
 func AgentDownloadURL(baseURL, arch string) (string, error) {
-	return binaryDownloadURL(baseURL, config.BinaryName, arch)
-}
-
-func binaryDownloadURL(baseURL, name, arch string) (string, error) {
-	binaryName := strings.Join([]string{name, osLinux, arch}, "-")
+	binaryName := strings.Join([]string{config.BinaryName, osLinux, arch}, "-")
 	downloadURL, err := url.JoinPath(baseURL, binaryName)
 	if err != nil {
 		return "", fmt.Errorf("failed to construct download URL: %w", err)
@@ -382,7 +376,7 @@ func (s *HTTPDownloadSource) downloadWhole(
 
 func (s *HTTPDownloadSource) buildDownloadURL(arch string) (string, error) {
 	if s.Name != "" {
-		return binaryDownloadURL(s.BaseURL, s.Name, arch)
+		return url.JoinPath(s.BaseURL, config.WorkspaceAgentFileName(arch))
 	}
 	return AgentDownloadURL(s.BaseURL, arch)
 }
