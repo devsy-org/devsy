@@ -1,10 +1,17 @@
 package up
 
 import (
+	"context"
+	"errors"
 	"testing"
 
+	"github.com/devsy-org/devsy/cmd/flags"
+	client2 "github.com/devsy-org/devsy/pkg/client"
+	"github.com/devsy-org/devsy/pkg/config"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
+	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const testSnapshotImage = "ghcr.io/acme/snapshots:my-ws-20260731150405-abcxyz"
@@ -87,4 +94,23 @@ func TestCheckFeatures(t *testing.T) {
 	assert.Error(t, checkFeatures("{"))
 	assert.Error(t, checkFeatures("null"))
 	assert.Error(t, checkFeatures(`["ghcr.io/x/a:1"]`))
+}
+
+func TestPrepareClientRejectsBadFeaturesBeforeSaving(t *testing.T) {
+	resolved := false
+	cmd := &UpCmd{
+		GlobalFlags: &flags.GlobalFlags{},
+		resolveWorkspace: func(
+			context.Context, *config.Config, workspace2.ResolveParams,
+		) (client2.BaseWorkspaceClient, error) {
+			resolved = true
+			return nil, errors.New("unexpected resolve")
+		},
+	}
+	cmd.AdditionalFeatures = "null"
+
+	_, err := cmd.prepareClient(context.Background(), testConfig(), nil)
+
+	require.ErrorContains(t, err, "must be a JSON object")
+	assert.False(t, resolved)
 }
