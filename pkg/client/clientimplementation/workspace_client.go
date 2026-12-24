@@ -422,6 +422,9 @@ func agentPayload(info *provider.AgentWorkspaceInfo) *provider.AgentWorkspaceInf
 }
 
 func (s *workspaceClient) agentInfo(cliOptions provider.CLIOptions) *provider.AgentWorkspaceInfo {
+	cliOptions.DisableSSHAgentForwarding = s.devsyConfig.ContextOption(
+		config.ContextOptionSSHAgentForwarding,
+	) == config.BoolFalse
 	agentInfo := &provider.AgentWorkspaceInfo{
 		WorkspaceOrigin:        s.workspaceOrigin(),
 		Workspace:              s.providerWorkspace,

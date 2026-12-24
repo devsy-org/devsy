@@ -27,13 +27,14 @@ type (
 )
 
 type ExecuteCommandOptions struct {
-	Client           client2.WorkspaceClient
-	AddPrivateKeys   bool
-	AgentInject      AgentInjectFunc
-	SSHCommand       string
-	Command          string
-	EnvVars          map[string]string
-	TunnelServerFunc TunnelServerFunc
+	Client                 client2.WorkspaceClient
+	AddPrivateKeys         bool
+	DisableAgentForwarding bool
+	AgentInject            AgentInjectFunc
+	SSHCommand             string
+	Command                string
+	EnvVars                map[string]string
+	TunnelServerFunc       TunnelServerFunc
 }
 
 // ExecuteCommand runs the command in an SSH Tunnel and returns the result.
@@ -150,7 +151,9 @@ func runSSHTunnel(ctx context.Context, p sshTunnelParams) (*config2.Result, erro
 		log.Debug("SSH session closed")
 	}()
 
-	setupSSHAgentForwarding(sshClient, sess)
+	if !p.opts.DisableAgentForwarding {
+		setupSSHAgentForwarding(sshClient, sess)
+	}
 
 	return runTunnelPair(ctx, p.grpcBridge, tunnelPairFuncs{
 		agent: func(ctx context.Context, stdin, stdout *os.File) error {

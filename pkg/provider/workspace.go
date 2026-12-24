@@ -297,6 +297,7 @@ type CLIOptions struct {
 	// SSHAuthSockID is used when looking for SSH_AUTH_SOCK, defaults to a new
 	// random ID if not set (only used for browser IDEs).
 	SSHAuthSockID              string   `json:"sshAuthSockID,omitempty"`
+	DisableSSHAgentForwarding  bool     `json:"disableSshAgentForwarding,omitempty"`
 	StrictHostKeyChecking      bool     `json:"strictHostKeyChecking,omitempty"`
 	AdditionalFeatures         string   `json:"additionalFeatures,omitempty"`
 	ExtraDevContainerPath      string   `json:"extraDevContainerPath,omitempty"`
