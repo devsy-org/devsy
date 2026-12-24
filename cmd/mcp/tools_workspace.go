@@ -395,5 +395,6 @@ func runUp(ctx context.Context, g *flags.GlobalFlags, in createInput) error {
 		Provider:         in.Provider,
 		IDE:              in.IDE,
 		DevcontainerPath: in.DevcontainerPath,
+		RequireTrust:     true,
 	})
 }

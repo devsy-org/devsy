@@ -288,7 +288,7 @@ func detachedUpArgs(g *flags.GlobalFlags, in createInput) ([]string, error) {
 			args = append(args, names.Flag(flag.name)+"="+flag.value)
 		}
 	}
-	return append(args, names.Flag(names.Detach)), nil
+	return append(args, names.Flag(names.RequireTrust), names.Flag(names.Detach)), nil
 }
 
 func submitDetachedUp(

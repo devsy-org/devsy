@@ -31,6 +31,7 @@ const (
 	CodeSecretStoreCorrupt         Code = "secret_store_corrupt"
 	CodeSecretNotFound             Code = "secret_not_found"
 	CodeWorkspaceNotRunning        Code = "workspace_not_running"
+	CodeWorkspaceUntrusted         Code = "workspace_untrusted"
 	CodeWorkspaceNotFound          Code = "workspace_not_found"
 	CodeVersionListUnsupported     Code = "provider_version_listing_unsupported"
 )

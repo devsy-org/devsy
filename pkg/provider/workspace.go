@@ -274,6 +274,8 @@ type CLIOptions struct {
 	Recreate                    bool              `json:"recreate,omitempty"`
 	Recovery                    bool              `json:"recovery,omitempty"`
 	RestrictHostAccess          bool              `json:"restrictHostAccess,omitempty"`
+	HostTrust                   string            `json:"hostTrust,omitempty"`
+	TrustCheckOnly              bool              `json:"trustCheckOnly,omitempty"`
 	Prebuild                    bool              `json:"prebuild,omitempty"`
 	Reset                       bool              `json:"reset,omitempty"`
 	NoAutoStart                 bool              `json:"noAutoStart,omitempty"`

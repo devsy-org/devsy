@@ -1,0 +1,48 @@
+---
+title: Workspace trust
+sidebar_label: Workspace trust
+---
+
+A repository's dev container can ask for access to the computer that builds it. When that computer is yours, Devsy asks you to trust the repository or folder first.
+
+## When Devsy asks
+
+Devsy asks only when the workspace runs on your computer, you have not trusted its source yet, and the dev container does at least one of these:
+
+- runs `initializeCommand`, which executes directly on your computer
+- uses Docker Compose, its own Docker arguments or its own build options
+- runs privileged, adds system permissions or changes container security settings
+- shares folders or volumes from your computer
+- reads secrets from your environment, or builds from files outside the repository
+
+A dev container that only picks an image or a Dockerfile and runs commands inside the container does not ask. Neither do workspaces on remote machines or on the platform. With Kubernetes, only `initializeCommand` asks.
+
+The question lists what the repository wants to do. If you answer yes, Devsy remembers the source and does not ask again, including for new workspaces from the same source and for later changes to it. A pull request source is trusted separately from its repository.
+
+Sources of workspaces you already started before upgrading are trusted automatically.
+
+## Manage trusted sources
+
+```sh
+devsy trust list
+devsy trust add github.com/acme/app
+devsy trust remove github.com/acme/app
+```
+
+If you answer no, or Devsy stops because it cannot ask, the source stays blocked. A later `devsy workspace up`, `devsy ssh` or editor start asks again or stops, even without a terminal, until you trust the source. `devsy trust remove` blocks a source the same way.
+
+With `--detach`, Devsy asks before the work moves to the background.
+
+To trust a source while creating the workspace, run `devsy workspace up <source> --trust`.
+
+## Scripts, CI and agents
+
+When there is no terminal to ask in and you have not declined the source, this release continues and prints a warning. A later release will stop instead. To stop now, set:
+
+```sh
+devsy context set default -o WORKSPACE_TRUST=ask
+```
+
+To never ask, set `WORKSPACE_TRUST=always`.
+
+`devsy ci` treats the repository it runs on as trusted. The [MCP server](mcp-server) always stops for an untrusted source, and tells the agent to ask you to run `devsy trust add`.
