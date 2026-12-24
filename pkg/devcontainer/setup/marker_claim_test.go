@@ -66,8 +66,8 @@ func (s *MarkerClaimSuite) TestRunningHookIsWaitedForAndNotRepeated() {
 	go func() { finished <- runHook(s.params) }()
 
 	select {
-	case <-finished:
-		s.FailNow("returned while the hook was still running")
+	case err := <-finished:
+		s.FailNow("returned while the hook was still running", "%v", err)
 	case <-time.After(300 * time.Millisecond):
 	}
 	s.Require().NoError(finishMarker(s.params.name, s.params.content, nil))
