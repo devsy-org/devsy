@@ -81,6 +81,9 @@ The SDK runs the installed CLI instead of importing Devsy's Go packages.
 - The CLI's JSON output and error codes are a smaller contract to keep stable than
   its internal packages.
 
+There is also a [TypeScript SDK](../typescript/README.md). Both are held to the
+same [cases](../conformance/README.md).
+
 Related pieces: `devsy mcp` serves coding agents, this SDK serves programs, and
 [devsy-runtime-sdk](https://github.com/devsy-org/devsy-runtime-sdk) is the other
 direction, for writing new runtimes that Devsy launches.

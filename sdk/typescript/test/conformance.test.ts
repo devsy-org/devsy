@@ -1,0 +1,130 @@
+import assert from "node:assert/strict"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import { fileURLToPath } from "node:url"
+import {
+  Client,
+  type ClientOptions,
+  DevsyError,
+  ExitError,
+} from "../src/index.ts"
+
+interface Input {
+  name: string
+  source?: string
+  provider?: string
+  devcontainerPath?: string
+  machineProfile?: string
+  env?: Record<string, string>
+  expiresAfterSeconds?: number
+  deleteOnExpiry?: boolean
+  force?: boolean
+  args?: string[]
+  cwd?: string
+}
+
+interface Expected {
+  code?: string
+  exitCode?: number
+  commandExit?: number
+  invalid?: boolean
+}
+
+interface Case {
+  name: string
+  operation: keyof typeof operations
+  input: Input
+  client?: ClientOptions
+  replies: unknown[]
+  calls: string[][]
+  result?: unknown
+  error?: Expected
+  stderr?: string
+}
+
+type Operation = (
+  client: Client,
+  input: Input,
+  stderr: Buffer[],
+) => Promise<unknown>
+
+const operations = {
+  status: (client, { name }) => client.status(name),
+  list: async (client) =>
+    (await client.list()).map(({ name, provider }) => ({ name, provider })),
+  stop: (client, { name }) => client.stop(name),
+  delete: (client, { name, force }) => client.delete(name, { force }),
+  create: (client, input) =>
+    client.create({ ...input, source: input.source ?? "" }),
+  start: (client, { name }) => client.start(name),
+  exec: (client, { name, args = [], cwd, env }, stderr) =>
+    client.exec(name, args, {
+      cwd,
+      env,
+      stderr: (chunk) => stderr.push(chunk),
+    }),
+} satisfies Record<string, Operation>
+
+const binary = fileURLToPath(new URL("fake-devsy.ts", import.meta.url))
+const cases: Case[] = JSON.parse(
+  await readFile(
+    new URL("../../conformance/cases.json", import.meta.url),
+    "utf8",
+  ),
+)
+
+function matches(error: unknown, want: Expected): boolean {
+  if (want.invalid) {
+    return !(error instanceof DevsyError || error instanceof ExitError)
+  }
+  if (want.commandExit) {
+    return error instanceof ExitError && error.code === want.commandExit
+  }
+  return (
+    error instanceof DevsyError &&
+    error.code === want.code &&
+    error.exitCode === (want.exitCode ?? 0)
+  )
+}
+
+for (const item of cases) {
+  test(item.name, async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "devsy-conformance-"))
+    t.after(() => rm(dir, { recursive: true, force: true }))
+    await writeFile(join(dir, "replies.json"), JSON.stringify(item.replies))
+    const env = { ...process.env, FAKE_DEVSY_DIR: dir } as Record<
+      string,
+      string
+    >
+    const client = new Client({ ...item.client, binary, env })
+    const stderr: Buffer[] = []
+
+    let result: unknown
+    let failure: unknown
+    try {
+      result = await operations[item.operation](client, item.input, stderr)
+    } catch (error) {
+      failure = error
+    }
+
+    if (item.error) {
+      assert.ok(failure && matches(failure, item.error), String(failure))
+    } else {
+      assert.ifError(failure)
+    }
+    const calls = await readFile(join(dir, "calls"), "utf8").catch(() => "")
+    assert.deepEqual(
+      calls
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line)),
+      item.calls,
+    )
+    if (item.stderr !== undefined) {
+      assert.equal(Buffer.concat(stderr).toString(), item.stderr)
+    }
+    if (item.result !== undefined) assert.deepEqual(result, item.result)
+  })
+}
