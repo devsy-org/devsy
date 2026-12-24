@@ -75,7 +75,9 @@ func remoteRepo(t *testing.T, name string, files map[string]string) string {
 	require.NoError(t, os.MkdirAll(source, 0o700))
 	runGit(t, source, "init", "--quiet", "--initial-branch=main")
 	for file, content := range files {
-		require.NoError(t, os.WriteFile(filepath.Join(source, file), []byte(content), 0o600))
+		path := filepath.Join(source, filepath.FromSlash(file))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	}
 	runGit(t, source, "add", "-A")
 	runGit(t, source, "commit", "--quiet", "-m", "init")
@@ -272,4 +274,24 @@ func TestStoreAllowsOneProcessPerBatch(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotFound)
 	_, err = store.Load("../escape")
 	require.Error(t, err)
+}
+
+func TestRunRefusesAnEscapingConfigUnlessTrusted(t *testing.T) {
+	files := map[string]string{
+		"version":                         "1\n",
+		".devcontainer/devcontainer.json": `{"image":"x","extends":"../../outside.json"}`,
+	}
+	f := newFixture(t)
+	remote := remoteRepo(t, "escaping", files)
+	b, err := New("restricted", options(bump), []RepoSpec{{URL: remote}})
+	require.NoError(t, err)
+	require.NoError(t, f.runner.Run(context.Background(), b))
+	assert.Equal(t, StatusFailed, b.Repos[0].Status)
+
+	opts := options(bump)
+	opts.Trusted = true
+	trusted, err := New("trusted", opts, []RepoSpec{{URL: remote}})
+	require.NoError(t, err)
+	require.NoError(t, f.runner.Run(context.Background(), trusted))
+	assert.Equal(t, StatusChanged, trusted.Repos[0].Status)
 }

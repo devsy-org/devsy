@@ -69,6 +69,8 @@ func (cmd *runCmd) registerInputFlags(c *cobra.Command) {
 
 func (cmd *runCmd) registerWorkspaceFlags(c *cobra.Command) {
 	cliflags.Add(c,
+		cliflags.Bool(&cmd.options.Trusted, names.TrustRepositories, false,
+			"Let the repositories use this machine: host commands, mounts and your credentials"),
 		cliflags.StringArray(&cmd.options.PassEnv, names.PassEnv, nil,
 			"Host environment variable the change and tests receive; its value is not saved"),
 		cliflags.StringArray(&cmd.options.Secrets, names.Secret, nil,
@@ -152,6 +154,7 @@ func (cmd *runCmd) override(c *cobra.Command, b *batch.Batch) error {
 	var changed []string
 	for _, name := range []string{
 		names.Repo, names.ReposFile, names.Script, names.RunCmd, names.TestCmd, names.PassEnv,
+		names.TrustRepositories,
 		names.Secret, names.Env, names.DevContainer, names.MachineProfile, names.ProviderOption,
 	} {
 		if c.Flags().Changed(name) {

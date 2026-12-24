@@ -38,6 +38,7 @@ type Options struct {
 	Secrets         []string      `json:"secrets,omitempty"`
 	Env             []string      `json:"env,omitempty"`
 	PassEnv         []string      `json:"passEnv,omitempty"`
+	Trusted         bool          `json:"trusted,omitempty"`
 	Parallel        int           `json:"parallel"`
 	Timeout         time.Duration `json:"timeout"`
 }

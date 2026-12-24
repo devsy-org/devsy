@@ -56,13 +56,19 @@ batch and repository, so a resumed run first deletes what a killed run left.
 
 ## Trust
 
+A batch runs unattended over many repositories, so each is untrusted by
+default, as in `devsy repro`: a devcontainer configuration that asks for access
+to the host is refused (`initializeCommand`, Compose, `runArgs`, extra
+privileges or mounts, host environment variables), and the workspace gets none
+of this machine's Git, GitHub, Docker, SSH or GPG credentials, nor dotfiles.
+`--trust-repositories` lifts both for the whole batch. This is not a sandbox for
+hostile code.
+
 * A patch comes from a container, so it is treated as untrusted: Git applies it
   to an index only, and control characters are removed before it is printed.
 * The host never runs Git in `checkout` after a container has seen it.
 * Pushing and merging ask first. Without a terminal they refuse unless `--yes`
   is given. Merging is limited to the commit that Devsy pushed.
-* As with `devsy workspace up`, a repository's devcontainer configuration can
-  run commands on the host. Only list repositories you trust.
 
 ## Not included
 

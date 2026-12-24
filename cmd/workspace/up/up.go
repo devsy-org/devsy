@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/restricted"
 	"github.com/devsy-org/devsy/pkg/agent/tunnel"
 	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
 	client2 "github.com/devsy-org/devsy/pkg/client"
@@ -655,6 +656,9 @@ func (cmd *UpCmd) executeUp(cobraCmd *cobra.Command, args []string) error {
 	devsyConfig, err := config.LoadConfig(cmd.Context, cmd.Provider)
 	if err != nil {
 		return fmt.Errorf("load devsy config: %w", err)
+	}
+	if cmd.RestrictHostAccess {
+		restricted.WithholdCredentials(devsyConfig)
 	}
 	cmd.applyConfig(devsyConfig)
 	if cmd.Detach && cmd.taskID == "" {
