@@ -149,7 +149,9 @@ func BuildExecEnv(
 	maps.Copy(env, probedEnv)
 
 	if result != nil && result.MergedConfig != nil {
-		applyRemoteEnv(env, result.MergedConfig.RemoteEnv)
+		remoteEnv := result.MergedConfig.RemoteEnv
+		applyRemoteEnv(env, remoteEnv)
+		devcconfig.MergePATH(env, remoteEnv, probedEnv, devcconfig.GetRemoteUser(result))
 	}
 
 	for _, e := range cliEnv {
@@ -184,12 +186,19 @@ func probeShellFlag(probe devcconfig.UserEnvProbe) string {
 	}
 }
 
-func buildProbeArgs(target ContainerTarget, shellFlag string, cmd string) []string {
+func userShellScript(shellFlag, command string) string {
+	return `shell=$( (getent passwd "$(id -un)" || grep "^$(id -un):" /etc/passwd) | cut -d: -f7 )
+case "$shell" in ""|*/nologin|*/false) shell=sh ;; esac
+command -v "$shell" >/dev/null 2>&1 || shell=sh
+exec "$shell" ` + shellFlag + ` '` + command + `'`
+}
+
+func buildProbeArgs(target ContainerTarget, script string) []string {
 	args := []string{"exec"}
 	if target.User != "" {
 		args = append(args, "--user", target.User)
 	}
-	args = append(args, target.ContainerID, "sh", shellFlag, cmd)
+	args = append(args, target.ContainerID, "sh", "-c", script)
 	return args
 }
 
@@ -462,8 +471,8 @@ func probeEnvWithRunner(
 	probe string,
 	run containerRunFunc,
 ) map[string]string {
-	env := probeEnvWithCommand(ctx, probe, func(flag, command string, stdout io.Writer) error {
-		return run(ctx, buildProbeArgs(target, flag, command), nil, stdout, io.Discard)
+	env := probeEnvWithCommand(ctx, probe, func(script string, stdout io.Writer) error {
+		return run(ctx, buildProbeArgs(target, script), nil, stdout, io.Discard)
 	})
 	applyContainerEnvFile(ctx, target, env, run)
 	return env
@@ -495,7 +504,7 @@ func applyContainerEnvFile(
 	}
 }
 
-type probeCommand func(flag, command string, stdout io.Writer) error
+type probeCommand func(script string, stdout io.Writer) error
 
 func probeEnvWithCommand(ctx context.Context, probe string, run probeCommand) map[string]string {
 	userEnvProbe, err := devcconfig.NewUserEnvProbe(probe)
@@ -509,12 +518,12 @@ func probeEnvWithCommand(ctx context.Context, probe string, run probeCommand) ma
 	shellFlag := probeShellFlag(userEnvProbe)
 	var stdout bytes.Buffer
 	sep := byte(0)
-	if err := run(shellFlag, "cat /proc/self/environ", &stdout); err != nil {
+	if err := run(userShellScript(shellFlag, "cat /proc/self/environ"), &stdout); err != nil {
 		if ctx.Err() != nil {
 			return map[string]string{}
 		}
 		stdout.Reset()
-		if err := run(shellFlag, "printenv", &stdout); err != nil {
+		if err := run(userShellScript(shellFlag, "printenv"), &stdout); err != nil {
 			log.Warnf("Failed to probe user env: %v", err)
 			return map[string]string{}
 		}
