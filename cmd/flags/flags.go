@@ -61,7 +61,7 @@ func registerCoreFlags(flags *flag.FlagSet, globalFlags *GlobalFlags) {
 	)
 	flags.BoolVar(
 		&globalFlags.NoHostCredentials, names.NoHostCredentials, false,
-		"Do not forward or copy this computer's credentials into workspaces",
+		"Do not forward or copy this computer's credentials into workspaces during this command",
 	)
 }
 

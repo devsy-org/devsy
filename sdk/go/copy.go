@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 )
 
 const (
@@ -139,10 +140,23 @@ func unpack(in io.Reader, dir string) error {
 	}
 }
 
+func inGitFolder(name string) bool {
+	for part := range strings.SplitSeq(filepath.ToSlash(name), "/") {
+		part = strings.TrimRight(part, " .")
+		if strings.EqualFold(part, ".git") || strings.EqualFold(part, "git~1") {
+			return true
+		}
+	}
+	return false
+}
+
 func extract(root *os.Root, header *tar.Header, content io.Reader) error {
 	name := filepath.FromSlash(path.Clean(header.Name))
 	if !filepath.IsLocal(name) {
 		return errors.New("path leaves the destination folder")
+	}
+	if inGitFolder(name) {
+		return nil
 	}
 	mode := header.FileInfo().Mode().Perm()
 	switch header.Typeflag {

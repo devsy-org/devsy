@@ -213,3 +213,28 @@ func TestUnpackStaysInsideTheDestination(t *testing.T) {
 }
 
 func second(_ int, err error) error { return err }
+
+func TestUnpackSkipsGitFolders(t *testing.T) {
+	var archive bytes.Buffer
+	writer := tar.NewWriter(&archive)
+	for _, name := range []string{".git/config", "a/.GIT/hooks/pre-commit", ".git./config", "kept"} {
+		header := &tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o700, Size: 1}
+		if err := errors.Join(
+			writer.WriteHeader(header),
+			second(writer.Write([]byte("x"))),
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := unpack(&archive, dir); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "kept" {
+		t.Fatalf("entries = %v, %v", entries, err)
+	}
+}

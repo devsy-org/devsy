@@ -1,14 +1,16 @@
 package cmd
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestNoHostCredentialsTurnsOffEveryForwarding(t *testing.T) {
+func TestNoHostCredentialsTurnsOffForwardingOptions(t *testing.T) {
 	for _, set := range []struct {
 		name string
 		args []string
@@ -42,4 +44,19 @@ func TestNoHostCredentialsTurnsOffEveryForwarding(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNoHostCredentialsOverridesForwardingFlags(t *testing.T) {
+	t.Setenv(config.EnvHome, t.TempDir())
+	t.Setenv(config.EnvNoHostCredentials, "")
+	root, _ := BuildRoot()
+	ssh, _, err := root.Find(strings.Fields("workspace ssh"))
+	require.NoError(t, err)
+	require.NoError(t, ssh.Flags().Set(names.SSHGPGForwarding, config.BoolTrue))
+	require.NoError(t, ssh.Flags().Set(names.GitSSHSigningKey, "key.pub"))
+
+	require.NoError(t, dropCredentialFlags(ssh))
+
+	assert.Equal(t, config.BoolFalse, ssh.Flags().Lookup(names.SSHGPGForwarding).Value.String())
+	assert.Empty(t, ssh.Flags().Lookup(names.GitSSHSigningKey).Value.String())
 }

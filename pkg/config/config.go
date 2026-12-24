@@ -143,8 +143,12 @@ func (c *Config) IDEOptions(ide string) map[string]OptionValue {
 	return c.Current().IDEOptions(ide)
 }
 
+func HostCredentialsDisabled() bool {
+	return os.Getenv(EnvNoHostCredentials) == BoolTrue
+}
+
 func (c *Config) ContextOption(option string) string {
-	if os.Getenv(EnvNoHostCredentials) == BoolTrue &&
+	if HostCredentialsDisabled() &&
 		slices.Contains(hostCredentialOptions, option) {
 		return BoolFalse
 	}

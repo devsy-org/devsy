@@ -50,9 +50,13 @@ workspace or on the provider can continue, so check `Status` before retrying.
 
 ## Security
 
-By default a workspace gets none of your credentials: no git or registry logins,
-no GitHub CLI token, and no SSH or GPG agent. Set `ShareHostCredentials` to forward
-them as the CLI normally does.
+By default the SDK asks the CLI not to share your git or registry logins, GitHub
+CLI token, GPG agent or git signing key with a workspace. Set
+`ShareHostCredentials` to forward them as the CLI normally does.
+
+The CLI's `--no-host-credentials` applies to the command it is given. An SSH entry
+written by `devsy workspace up` does not carry it, so a later `ssh <name>.devsy`
+forwards logins as usual. The SDK never writes SSH entries.
 
 This does not make an untrusted repository safe. A `devcontainer.json` can run
 commands on your computer (`initializeCommand`), read your environment variables
@@ -60,7 +64,8 @@ commands on your computer (`initializeCommand`), read your environment variables
 trust, or set `Options.Env` to limit what the CLI process sees.
 
 `CopyFrom` treats the workspace as untrusted: it never writes outside the
-destination and skips links.
+destination, and it skips links and everything under `.git`, so a workspace cannot
+plant git hooks or settings in a folder on your computer.
 
 `Command.Env` and `CreateOptions.Env` are passed as command arguments, visible to
 other users of this computer. `CreateOptions.Env` is also saved as plain text. Do
