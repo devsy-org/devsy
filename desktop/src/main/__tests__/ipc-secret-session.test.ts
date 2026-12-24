@@ -30,7 +30,8 @@ vi.mock("electron", () => ({
 }))
 
 vi.mock("../analytics.js", () => ({
-  hashWorkspaceRef: (value: string) => value,
+  publicProviderName: (name?: string) => name,
+  rendererEvent: () => null,
   trackEvent: vi.fn(),
 }))
 

@@ -72,6 +72,14 @@ func Load(ctx context.Context) (*Catalog, error) {
 	return parse(embedded)
 }
 
+func EmbeddedNames() []string {
+	catalog, err := parse(embedded)
+	if err != nil {
+		return nil
+	}
+	return catalog.Names()
+}
+
 func (c *Catalog) Names() []string {
 	names := make([]string, 0, len(c.entries))
 	for _, entry := range c.entries {

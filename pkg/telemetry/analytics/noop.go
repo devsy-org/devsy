@@ -6,6 +6,6 @@ func NewNoopClient() Client {
 
 type noopClient struct{}
 
-func (n *noopClient) RecordEvent(event Event) {}
+func (n *noopClient) RecordEvent(Event) {}
 
 func (n *noopClient) Flush() {}

@@ -1,13 +1,13 @@
 ---
-title: Telemetry
-sidebar_label: Telemetry
+title: Devsy analytics
+sidebar_label: Devsy analytics
 ---
 
-The Devsy CLI and the desktop app send usage data to PostHog (`us.i.posthog.com`). It shows which commands, providers and IDEs people use and which errors they hit. Each event carries an ID that links events from the same installation, and PostHog can estimate a location from the IP address of the request.
+Devsy analytics is on by default. The Devsy CLI and the desktop app send usage data to an outside analytics service. It shows which commands, providers and IDEs people use and which errors they hit. Each event carries an ID that links events from the same installation, and the service can estimate a location from the IP address of the request.
 
-The CLI sends the command path without arguments, the kind of workspace source and a short error code. It does not send workspace names, paths, source URLs, secrets or error messages. A test pins its field lists.
+Devsy analytics does not send workspace names, paths, hostnames, source URLs, command arguments, secrets or error messages. A provider that you named yourself is reported as `custom`.
 
-### Turn telemetry off
+### Turn Devsy analytics off
 
 Set one of these in the environment of the CLI:
 
@@ -32,7 +32,7 @@ The CLI also sends nothing in these cases:
 - A well-known CI variable is set: `CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `CIRCLECI`, `TRAVIS`, `TEAMCITY_VERSION` or `BITBUCKET_BUILD_NUMBER`. This does not apply to a command that the desktop app or a platform runner starts.
 - The binary is a development build.
 
-The desktop app sends its own events. It stops when `DO_NOT_TRACK` is `1` or `true` in any letter case, or when `DEVSY_DISABLE_TELEMETRY` is `true`. To turn them off, start the app with either variable set. Either variable also turns off the CLI commands the app starts.
+In the desktop app, turn off **Send usage data** under **Settings > Privacy**. This covers the app and the CLI commands it starts, but not the CLI in your terminal. The app also sends nothing when the current context has `TELEMETRY=false`, or when `DO_NOT_TRACK` or `DEVSY_DISABLE_TELEMETRY` is set as above.
 
 ### Workspaces
 
@@ -51,14 +51,14 @@ When recorded, the command event is `devsy_cli`, or `devsy_cli_runner` on a plat
 
 | Field | Meaning |
 | --- | --- |
-| `type`, `machine_id` | The event name and the distinct ID that PostHog receives. |
+| `type`, `machine_id` | The event name and the distinct ID that the service receives. |
 | `timestamp` | Set by the CLI. It is not sent as a property. |
 | `command` | The command path, such as `devsy workspace up`, without arguments. |
 | `version` | The Devsy version. |
 | `desktop` | Whether the desktop app started the command. |
 | `is_ci` | Whether a well-known CI variable is set. It is always false for commands the desktop app starts. A plain CLI run in CI sends nothing, so it is true only on a platform runner. |
 | `is_interactive` | Whether standard input is a terminal. It is always false for commands the desktop app starts. |
-| `provider`, `source_type`, `ide` | The provider name, the kind of source and the IDE of the workspace. |
+| `provider`, `source_type`, `ide` | The provider name (`custom` for a provider you named yourself), the kind of source and the IDE of the workspace. |
 | `error_code` | A short error class when the command failed, never the error text. |
 | `in_container`, `workspace_id` | Set inside a workspace container. `workspace_id` is a keyed hash of the workspace ID. |
 
@@ -70,8 +70,6 @@ Every desktop event carries the app version, the OS name and the CPU architectur
 
 - App events: `app_open` and `app_close`.
 - Update events: `update_check`, update availability and download events, which include the new version, and update errors, which include the error type.
-- Workspace actions: create, start, stop, rebuild, reset, rename, edit, delete and set IDE. Depending on the action, they carry the provider name, the IDE, a keyed hash of the workspace ID or source, and where the action started. They never carry the workspace name.
+- Workspace actions: create, start, stop, rebuild, reset, rename, edit, delete and set IDE. Depending on the action, they carry the provider name (`custom` for a provider you named yourself), the IDE and where the action started.
 - Provider, secret and environment variable actions: no action-specific properties.
-- Interface events: `session_start`, `session_end`, `page_view` and `engagement`. `page_view` records the first path and later path changes, without the query string. It replaces IDs in workspace, provider and machine detail paths (such as `/workspaces/:id`) and includes the screen name, or the path if no screen name is defined. Engagement events name a feature: opening a terminal, opening an IDE, changing a setting or switching context. Depending on the feature, an event can also carry the terminal type (`shell` or `ssh`), the IDE name or the key of the setting that changed. A context switch adds only the feature name. Only `session_end` carries the session length.
-
-The desktop app does not pin its fields with a test. Interface event names can be 1 to 64 characters long. The app considers the first 20 extra properties, keeps keys 1 to 64 characters long, and cuts string values to 256 characters. Treat this list as what the app sends today, not as a limit.
+- Interface events: `session_start`, `session_end`, `page_view` and `engagement`. They carry only `path`, `screen`, `feature`, `type`, `ide`, `setting` and `duration_ms`. `page_view` records the screen you opened, with IDs replaced, such as `/workspaces/:id`. Engagement events name a feature: opening a terminal, opening an IDE, changing a setting or switching context. Only `session_end` carries the session length. The app drops any other event name, any other property and any value that does not look like a short identifier.

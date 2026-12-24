@@ -35,6 +35,7 @@
 ./hack/internal/homebrew
 ./hack/merge_mac_metadata
 ./hack/rewrite_manifest_urls
+./internal/analyticsbackend
 ./internal/atomicfile
 ./internal/batch
 ./internal/goleaktest
@@ -63,6 +64,8 @@
 ./pkg/secrets/sopsdecrypt
 ./pkg/subprocess
 ./pkg/survey
+./pkg/telemetry
+./pkg/telemetry/analytics
 ./pkg/telemetry/distinctid
 ./pkg/token
 ./pkg/version

@@ -185,6 +185,7 @@ describe("SettingsService", () => {
       desktopLogLevel: "info",
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
+      sendUsageData: true,
     })
     expect(onChanged).not.toHaveBeenCalled()
   })
@@ -220,6 +221,7 @@ describe("SettingsService", () => {
       desktopLogLevel: "info",
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
+      sendUsageData: true,
     })
     expect(result.startup.status).toBe("disabled")
   })
@@ -246,6 +248,7 @@ describe("SettingsService", () => {
       desktopLogLevel: "info",
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
+      sendUsageData: true,
     })
     expect(result.startup.status).toBe("error")
     expect(store.get()).toEqual({
@@ -255,6 +258,7 @@ describe("SettingsService", () => {
       desktopLogLevel: "info",
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
+      sendUsageData: true,
     })
     expect(onChanged).toHaveBeenCalledTimes(1)
     expect(onChanged).toHaveBeenCalledWith({
@@ -288,6 +292,7 @@ describe("SettingsService", () => {
       desktopLogLevel: "info",
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
+      sendUsageData: true,
     })
     expect(result.startup).toMatchObject({ applied: false, enabled: true })
     expect(store.get().runAtStartup).toBe(true)

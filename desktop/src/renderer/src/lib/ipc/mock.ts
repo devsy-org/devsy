@@ -395,6 +395,7 @@ let MOCK_APP_SETTINGS = {
     desktopLogLevel: "info",
     cliCaptureLogLevel: "info",
     appImageIntegrationPromptDismissed: false,
+    sendUsageData: true,
   },
   startup: { applied: true, enabled: false, status: "disabled" },
 } as {
@@ -806,6 +807,7 @@ const COMMANDS: Record<string, Handler> = {
 
   // Analytics
   analytics_track: () => undefined,
+  usage_data_blocked_by: () => null,
 
   // Remote access (gateway)
   ...gatewayMockHandlers,
