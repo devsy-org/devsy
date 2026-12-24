@@ -3,204 +3,82 @@ title: Kubernetes Provider with Minikube and VS Code Browser
 sidebar_label: Kubernetes Provider with Minikube
 ---
 
-import SetupVirtualbox from '../fragments/setup-virtualbox.mdx'
+This tutorial runs a small Kubernetes cluster on your machine with minikube. Then it starts a Devsy workspace in that cluster and opens VS Code in your browser. Use it to try the Kubernetes provider before you point it at a real cluster.
 
-import VirtualboxUbuntu2204 from '../fragments/virtualbox-ubuntu-22.04.mdx'
+## Before you start
 
-## Purpose
+You need:
 
-This quickstart sets up a small Kubernetes cluster that stands in for an on-premise one, then configures a Kubernetes provider.
+- A Linux x86-64 machine with at least 2 CPUs, 2 GB of free memory and 20 GB of free disk space. A real build needs more.
+- [Docker Engine](https://docs.docker.com/engine/install/), usable by your user without `sudo`. See [Linux post-installation steps](https://docs.docker.com/engine/install/linux-postinstall/).
+- The [Devsy CLI](../getting-started/install.mdx).
 
-<SetupVirtualbox />
+For other systems, follow the [minikube start guide](https://minikube.sigs.k8s.io/docs/start/), then continue at [Add the Kubernetes provider](#add-the-kubernetes-provider).
 
-<VirtualboxUbuntu2204 />
+## Start minikube
 
-## Install Minikube on Ubuntu 22.04
-
-Install the packages for Minikube and VS Code:
-```sh
-sudo apt update
-sudo apt install git vim gpg wget -y
-```
-
-### Install VSCODE
-
-Follow the [VS Code Linux setup guide](https://code.visualstudio.com/docs/setup/linux).
-
-### Install Minikube
-
-Clone Sander van Vugt's CKAD repository from the [Installing Minikube on Ubuntu](https://learning.oreilly.com/videos/certified-kubernetes-application/9780137841509/9780137841509-CKAD_01_04_03/) lesson:
+Install the latest minikube:
 
 ```sh
-git clone https://github.com/sandervanvugt/ckad.git
-cd ./ckad
-./minikube-docker-setup.sh
+curl -LO https://github.com/kubernetes/minikube/releases/latest/download/minikube-linux-amd64
+sudo install minikube-linux-amd64 /usr/local/bin/minikube && rm minikube-linux-amd64
 ```
 
-#### Create startup script
+Start a cluster with the Docker driver. Do not run this as root:
 
 ```sh
-cd ~
-touch minikube-start.sh
-sudo chmod u+x minikube-start.sh
+minikube start --driver=docker
 ```
 
-Add the following contents to minikube-start.sh:
-
-```bash
-#!/bin/bash
-
-minikube start --driver=docker --cni=calico
-```
-
-Start Minikube from your home directory:
+Check that the node is ready. `minikube kubectl` downloads a matching `kubectl`, so you do not need to install one:
 
 ```sh
-~/minikube-start.sh
+minikube kubectl -- get nodes
 ```
 
-Run the script again after each VM shutdown or reboot.
+After a reboot, run `minikube start` again.
 
-#### Test your install
+## Add the Kubernetes provider
 
-Check the install:
-```sh
-kubectl get all
-```
-
-Expected output:
-```sh
-kubectl get all
-NAME                 TYPE        CLUSTER-IP   EXTERNAL-IP   PORT(S)   AGE
-service/kubernetes   ClusterIP   10.96.0.1        <none>        443/TCP   4d14h
-```
-
-## Install Devsy
-
-Download and install the Linux DEB package, as described in [Install Devsy](../getting-started/install.mdx):
+`minikube start` adds a context named `minikube` to your kubeconfig. Point the provider at it:
 
 ```sh
-cd ~/
-wget https://github.com/devsy-org/devsy/releases/latest/download/Devsy_linux_amd64.deb
-sudo dpkg -i Devsy_linux_amd64.deb
+devsy provider add kubernetes -o KUBERNETES_CONTEXT=minikube
 ```
 
-### Test the Devsy install
+The provider reads `KUBECONFIG` or `~/.kube/config`. To use another file, set `KUBERNETES_CONFIG` to its path.
 
-Start Devsy:
+| Option | Default | Description |
+|---|---|---|
+| `KUBERNETES_NAMESPACE` | `devsy` | Namespace for workspaces. Devsy creates it if it is missing. |
+| `DISK_SIZE` | `10Gi` | Size of each workspace volume. |
+| `STORAGE_CLASS` | unset | Storage class for the volume. Unset uses the cluster default, which minikube provides. |
+
+You do not need to create a persistent volume by hand.
+
+In Devsy Desktop, add the Kubernetes provider from **Providers** > **Add Provider** instead, with the same options.
+
+## Start a workspace
+
+Start a workspace and open it in OpenVSCode Server, which is VS Code in the browser:
 
 ```sh
-devsy
+devsy workspace up https://github.com/microsoft/vscode-remote-try-node --id try-node --ide openvscode
 ```
 
-## Configure Minikube for the provider
+The first start takes longer because the cluster pulls images. When the workspace is ready, your browser opens VS Code connected to the dev container.
 
-Before you configure the Kubernetes provider, create a persistent volume for the devcontainer and find a kubeconfig.
+In Devsy Desktop, select **Create Workspace**, enter the repository URL and choose OpenVSCode Server as the IDE.
 
-### Create a Kubernetes persistent volume for devcontainers
-
-See the [Kubernetes persistent volume docs](https://kubernetes.io/docs/concepts/storage/persistent-volumes/).
-
-```
-mkdir ~/devsys
-cd ~/devsys
-touch devsy-pv.yml
-vim devsy-pv.yml # or your preferred text editor
-```
-
-Edit `devsy-pv.yml` and save it:
-```yaml
-kind: PersistentVolume
-apiVersion: v1
-metadata:
-  name: devsy-pv
-  labels:
-    type: devsy
-spec:
-  capacity:
-    storage: 1Gi
-  accessModes:
-    - ReadWriteOnce
-  hostPath:
-    path: "/mnt/data/devsy"
-```
-
-The `hostPath` directory must exist inside the Minikube node, not on your host machine. Create it with `minikube ssh`:
+## Clean up
 
 ```sh
-minikube ssh -- sudo mkdir -p /mnt/data/devsy
+devsy workspace delete try-node
+minikube stop
 ```
 
-Create the persistent volume:
+`minikube delete` removes the whole cluster and its volumes.
 
-```sh
-kubectl create -f ~/devsys/devsy-pv.yml
-```
+## Next steps
 
-Confirm that the volume exists:
-
-```sh
-kubectl get pv
-NAME                                       CAPACITY   ACCESS MODES   RECLAIM POLICY   STATUS      CLAIM   STORAGECLASS   REASON   AGE
-devsy-pv                                  1Gi        RWO            Retain           Available                                   12d
-```
-
-### Locate your kubeconfig
-
-List the `~/.kube` directory:
-
-```sh
-ls ~/.kube
-cache  completion.bash.inc  config
-```
-
-The `config` file in `~/.kube` is the kubeconfig for the Kubernetes provider. Print its absolute path and use the output when configuring the provider:
-
-```sh
-echo ~/.kube/config
-```
-
-In production, give the kubeconfig a specific context, namespace, and user. Install kubectl on the machine where the Devsy client runs, because the Kubernetes provider runs kubectl with the local kubeconfig to reach a remote cluster.
-
-### Identify your namespaces
-
-The Kubernetes provider needs a namespace. This example uses `default`.
-
-```sh
-kubectl get ns
-NAME              STATUS   AGE
-default           Active   12d
-kube-node-lease   Active   12d
-kube-public       Active   12d
-kube-system       Active   12d
-```
-
-## Add Provider
-
-Go to **Providers** > **+ Add** and select the Kubernetes provider.
-
-<figure>
-  <img src="/docs/media/add-provider-1.png" alt="Devsy Flow" />
-  <figcaption>Select Provider</figcaption>
-</figure>
-
-
-### Configure the Kubernetes Provider
-
-| Setting | Value |
-|---|---|
-| Kubernetes Namespace | default |
-| Disk Size | 1Gi |
-| Kubernetes Config | The absolute path printed by `echo ~/.kube/config` |
-
-Select **Add Provider**
-
-### Add a Workspace
-
-#### Start a workspace with VS Code Browser
-
-Go to **Workspaces** > **+ Create**. Enter your project URL or pick one of the quickstart examples. Under **Default IDE**, select **VS Code Browser**.
-
-Click **Create Workspace**.
-
-Devsy shows the workspace starting in a new window. When the workspace is ready, VS Code opens connected to the devcontainer.
+For a shared or production cluster, give the kubeconfig its own context, namespace and user. See [Kubernetes registry access](../managing-providers/kubernetes-registry-access.mdx) for private images.

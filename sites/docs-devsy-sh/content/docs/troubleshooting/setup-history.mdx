@@ -5,7 +5,7 @@ sidebar_label: Setup history
 
 Devsy saves the build and lifecycle output of your workspace runs on your machine, with secrets masked. Read it with `devsy workspace logs --source setup` or in the **Logs** tab of Devsy Desktop. For the commands, see [Troubleshooting](./troubleshooting.mdx#find-the-right-log).
 
-Runs from before your Devsy version recorded history have none.
+Runs made with a Devsy version that did not record history have none.
 
 ## Retention and limits
 
@@ -28,6 +28,8 @@ Devsy masks secrets before it writes output to disk or sends it between machines
 - Values of environment variables with names that suggest a secret, such as ones containing `TOKEN`, `SECRET`, `PASSWORD`, or `AUTH`.
 - Runtime, mount, and build secrets.
 - Credentials inside `http` and `https` URLs, and `Authorization` headers that use `Bearer` or `Basic`.
+
+A value of `true` or `false` is not masked by its variable name. With Devsy 1.32.0 or later, neither is any value shorter than 4 bytes.
 
 History does not record environment snapshots, command arguments, resolved configuration that contains secrets, or the contents of secret files. It does record what your commands print. Devsy cannot recognize a secret that a script decodes, reformats, or makes up, so do not print secrets in lifecycle commands.
 

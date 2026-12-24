@@ -3,20 +3,41 @@ title: Troubleshooting
 sidebar_label: Troubleshooting
 ---
 
-Known issues and workarounds. For Linux problems, see [Linux troubleshooting](./linux-troubleshooting.mdx).
+Start with the [error message](#reading-cli-errors) and the [logs](#find-the-right-log). Then check the known problems below. For Linux problems, see [Linux troubleshooting](./linux-troubleshooting.mdx).
 
-### Utilities not found in PATH
+### Reading CLI errors
 
-If Devsy Desktop cannot find tools such as `docker` in your `PATH`, start it through your shell. On macOS:
+Pass `--log-format json` to get errors as JSON with a stable `code` and a `message`. Some errors also include a `hint` and a `context` object.
 
-```sh
-#!/usr/bin/env sh
-exec "$SHELL" -lic 'exec /Applications/Devsy.app/Contents/MacOS/Devsy'
+For example, `devsy workspace ssh nope --log-format json` reports a workspace that does not exist:
+
+```json
+{
+  "kind": "error",
+  "outcome": "error",
+  "code": "workspace_not_found",
+  "message": "workspace not found for args: [nope]",
+  "hint": "Run 'devsy workspace list' to see existing workspaces."
+}
 ```
 
-### Port forwarding does not work without an IDE
+| Code | Meaning |
+|---|---|
+| `RATE_LIMITED` | An upstream API rate-limited the request. Wait and retry, or authenticate. |
+| `BUILD_FAILED_RECOVERABLE` | The devcontainer build failed in a way that can be retried, for example with `--recovery`. |
+| `workspace_not_found` | No workspace matches the name or path. Devsy 1.31.0 or later. |
+| `workspace_not_running` | The workspace is not running and `--no-start` was set on `devsy workspace ssh`. Devsy 1.29.0 or later. |
+| `docker_daemon_unreachable` | Docker is not running or not reachable. |
+| `canceled` | The operation was canceled. |
+| `deadline_exceeded` | The operation timed out. |
+| `unlock_required`, `unlock_failed` | The secrets store is locked, or unlocking it failed. |
+| `secret_backend_unavailable` | The secrets backend could not be reached. |
+| `secret_store_corrupt` | The secrets store could not be read. |
+| `secret_not_found` | The requested secret does not exist. |
+| `PANIC` | Devsy hit an internal error. Report it. |
+| `UNKNOWN` | The error was not classified. The original text is in `message`. |
 
-Port forwarding needs an open SSH session. With `--ide none`, keep one open with `devsy workspace ssh WORKSPACE_NAME`. Ports declared in Docker Compose do not need it.
+Run with `--log-level debug` to see the full error chain.
 
 ### Output flags
 
@@ -33,33 +54,6 @@ Each kind of output has one flag, and each flag has an environment variable.
 
 The verbosity flags `-v`, `-vv`, `-vvv`, `--verbose`, `-q`, `--quiet` and `--debug`, and `--json` on `devsy provider versions`, were removed. Using one fails with an error that names the replacement, for example `unknown flag: --debug (removed, use --log-level debug)`. At the root, `devsy -v` still prints the version. `DEVSY_DEBUG` is no longer read. `--log-output` is accepted as another name for `--log-format`, so older scripts keep working.
 
-### Reading CLI errors
-
-Pass `--log-format json` to get errors as JSON with a stable `code` and a `message`. Some errors also include a `hint` and a `context` object.
-
-```json
-{
-  "code": "UNKNOWN",
-  "message": "exit status 1: something failed"
-}
-```
-
-| Code | Meaning |
-|---|---|
-| `RATE_LIMITED` | An upstream API rate-limited the request. Wait and retry, or authenticate. |
-| `BUILD_FAILED_RECOVERABLE` | The devcontainer build failed in a way that can be retried, for example with `--recovery`. |
-| `docker_daemon_unreachable` | Docker is not running or not reachable. |
-| `canceled` | The operation was canceled. |
-| `deadline_exceeded` | The operation timed out. |
-| `unlock_required`, `unlock_failed` | The secrets store is locked, or unlocking it failed. |
-| `secret_backend_unavailable` | The secrets backend could not be reached. |
-| `secret_store_corrupt` | The secrets store could not be read. |
-| `secret_not_found` | The requested secret does not exist. |
-| `PANIC` | Devsy hit an internal error. Report it. |
-| `UNKNOWN` | The error was not classified. The original text is in `message`. |
-
-Run with `--log-level debug` to see the full error chain.
-
 ### Find the right log
 
 Devsy keeps four kinds of logs. Pick one by the question you have.
@@ -69,16 +63,24 @@ Devsy keeps four kinds of logs. Pick one by the question you have.
 | What is the container or runtime printing now? | Container and runtime logs | `devsy workspace logs WORKSPACE_NAME` |
 | What did the build and each lifecycle hook print, and how did each end? | Retained setup history | `devsy workspace logs WORKSPACE_NAME --source setup` |
 | What state changes did the workspace go through? | Status events | `devsy workspace events` |
-| What did a background task print? | Task logs | `devsy workspace task logs` |
+| How is a background task doing? | Task status | `devsy workspace task logs TASK_ID` |
+
+A background task is one you start with `devsy workspace up --detach`. List task IDs with `devsy workspace task list`.
 
 Reading logs never reruns lifecycle commands or starts, unpauses, rebuilds or installs anything. Stored history shows without a running workspace.
 
 ### Read setup history
 
-List retained runs in the selected context, newest first. This works for removed workspaces too:
+List the retained runs of a workspace, newest first:
 
 ```sh
 devsy workspace logs my-workspace --source setup --list
+```
+
+After you delete a workspace, its name no longer resolves. Leave the name out to list every retained run in the context:
+
+```sh
+devsy workspace logs --source setup --list
 ```
 
 Read the latest run, including output of hooks that succeeded:
@@ -138,6 +140,19 @@ Diagnostics omit executable paths, command arguments, folder URIs, editor output
 
 A dispatched launch request means the editor CLI or OS URI handler accepted it. Devsy does not track whether the editor stayed running or connected over SSH. If the editor closes or does not connect, collect its own logs and check them for private data before you share them.
 
+### Utilities not found in PATH
+
+If Devsy Desktop cannot find tools such as `docker` in your `PATH`, start it through your shell. On macOS:
+
+```sh
+#!/usr/bin/env sh
+exec "$SHELL" -lic 'exec /Applications/Devsy.app/Contents/MacOS/Devsy'
+```
+
+### Port forwarding does not work without an IDE
+
+Port forwarding needs an open SSH session. With `--ide none`, keep one open with `devsy workspace ssh WORKSPACE_NAME`. Ports declared in Docker Compose do not need it.
+
 ### Interactive postStartCommand errors
 
 `devsy workspace up --interactive-post-start` checks the request before it starts work. It fails with one of these messages:
@@ -145,7 +160,7 @@ A dispatched launch request means the editor CLI or OS URI handler accepted it. 
 | Message | Fix |
 | --- | --- |
 | `--interactive-post-start cannot be combined with --detach, --prebuild, --recovery, --skip-post-start, or --skip-non-blocking-commands` | Remove the conflicting flag, or drop `--interactive-post-start`. |
-| `--interactive-post-start requires plain output; JSON result output cannot share the terminal` | Remove the JSON result format. |
+| `--interactive-post-start requires plain output; JSON result output cannot share the terminal` | Remove the JSON result format. You also get this message when stdout is piped or redirected, because `auto` then picks JSON. |
 | `--interactive-post-start requires an attached terminal and is unavailable in DEVSY_UI mode` | Run the command in a terminal. Devsy Desktop sets this mode. |
 | `--interactive-post-start requires attached stdin and stdout terminals: ...` | Run the command in a terminal, not in a script, a pipe, or with redirected output. |
 | `--interactive-post-start is unsupported with proxy workspaces`, `... with daemon workspaces`, or `... with platform-managed workspaces` | Run without the option. These routes do not support it yet. |
@@ -167,4 +182,8 @@ Windows line endings break shell scripts inside the container. Add this to `.git
 
 ### Neovim: `$TERM` issues over SSH
 
-See [issue #1187](https://github.com/devsy-org/devsy/issues/1187) for a workaround.
+If Neovim or another terminal program draws wrongly, the container may not know your `TERM` value. Copy your terminal's definition into the workspace:
+
+```sh
+devsy workspace ssh WORKSPACE_NAME --install-terminfo
+```

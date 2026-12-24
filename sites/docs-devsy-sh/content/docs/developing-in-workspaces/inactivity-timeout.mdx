@@ -7,7 +7,15 @@ Providers can stop idle workspaces to save resources. Start a stopped workspace 
 
 ## Configure the timeout
 
-Apple, Docker, Kubernetes, Microsandbox, and Podman have an `INACTIVITY_TIMEOUT` option. Values use Go duration format, such as `10m` or `1h`. See [Set provider options](../managing-providers/manage-providers.mdx#set-provider-options).
+Apple, Docker, Kubernetes, Microsandbox, and Podman have an `INACTIVITY_TIMEOUT` option. Values use Go duration format, such as `10m` or `1h`. For example, on the Kubernetes provider:
+
+```sh
+devsy provider set kubernetes -o INACTIVITY_TIMEOUT=1h
+```
+
+See [Set provider options](../managing-providers/manage-providers.mdx#set-provider-options). Docker and Podman containers do not stop on this timeout. See [How it works](#how-it-works).
+
+To stop or delete a workspace after a fixed time, whether or not it is idle, use [workspace expiry](./stop-and-delete-a-workspace.mdx#expire-a-workspace) (Devsy 1.32.0 or later).
 
 Defaults when the option is unset:
 
@@ -79,7 +87,7 @@ Pod layout rules:
 Devsy checks the pod manifest template against the merged shutdown action and `--disable-daemon` before an explicit `--recreate` stops the existing pod. It can check admission-webhook changes only after it creates the pod.
 
 <Callout type="warn" title="Layout validation">
-The rules above do not cover every pod layout. Test these on a non-production workspace before you rely on the timeout: restricted non-root security, native sidecars or extra init containers, admission-webhook layouts, Devsy Platform routes, and upgrades from an earlier Devsy version.
+The rules above do not cover every pod layout. Test these on a non-production workspace before you rely on the timeout: restricted non-root security, native sidecars or extra init containers, admission-webhook layouts, and upgrades from an earlier Devsy version.
 </Callout>
 
 A pod whose daemon uses an older lifecycle protocol must be replaced once. `devsy workspace up` reports the incompatible owner and asks you to restart the workspace. Run `devsy workspace stop`, then `devsy workspace up`. The persistent volume stays. Replacing the agent binary alone does not upgrade a daemon that already runs in the pod.

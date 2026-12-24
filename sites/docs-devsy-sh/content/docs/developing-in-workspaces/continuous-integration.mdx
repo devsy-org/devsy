@@ -16,9 +16,37 @@ If you omit the workspace argument and select an existing workspace interactivel
 3. Devsy runs the command inside the container.
 4. Unless you pass `--keep`, Devsy attempts cleanup when its initial lookup finds no existing workspace, even when the command fails. This can delete an existing workspace selected interactively after that lookup.
 
-A failing command fails the CI job. Workspace setup or cleanup errors also cause `devsy ci` to fail.
+`devsy ci` exits with the exit code of your command, so a failing command fails the CI job. Workspace setup or cleanup errors also cause `devsy ci` to fail.
+
+## GitHub Actions
+
+The workflow installs the CLI, sets up the Docker provider, and runs `devsy ci`:
+
+```yaml
+name: Devcontainer CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  devcontainer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Devsy
+        run: |
+          sudo curl -fsSL https://github.com/devsy-org/devsy/releases/latest/download/devsy-linux-amd64 -o /usr/local/bin/devsy
+          sudo chmod +x /usr/local/bin/devsy
+      - name: Run CI in devcontainer
+        run: |
+          devsy provider add docker && devsy provider use docker
+          devsy ci . -- make test
+```
 
 ## Usage
+
+You need a provider first. See [Manage providers](../managing-providers/manage-providers.mdx).
 
 ```sh
 devsy ci [flags] [workspace-path|workspace-name] -- <cmd> [args...]
@@ -97,7 +125,7 @@ devsy workspace logs --source setup --list
 devsy workspace logs --source setup --run RUN_ID --context CONTEXT --result-format=plain
 ```
 
-Retention is limited. See [Setup history](../troubleshooting/setup-history.mdx). The history covers the build and lifecycle hooks. The stdout and stderr of your command after `--` stay on their normal streams. Devsy does not wait for hooks still running when the command ends.
+Retention is limited. See [Setup history](../troubleshooting/setup-history.mdx). The history covers the build and lifecycle hooks. The stdout and stderr of your command after `--` stay on their normal streams. Devsy does not wait for hooks still running when the command ends, so do not rely on `postStartCommand` having finished before your command starts. Such a step can show as `pending` or `deferred`. After cleanup, the CLI can also report the history as incomplete with `unavailable: no_workspace`.
 
 ## Hooks cannot ask for input
 
@@ -124,28 +152,3 @@ devsy workspace build --repository ghcr.io/my-org/my-devcontainer --tag latest -
 
 Later CI jobs can pass that image to `--cache-from`.
 
-## GitHub Actions
-
-The workflow installs the CLI, sets up the Docker provider, and runs `devsy ci`:
-
-```yaml
-name: Devcontainer CI
-on:
-  push:
-    branches: [main]
-  pull_request:
-
-jobs:
-  devcontainer:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install Devsy
-        run: |
-          sudo curl -fsSL https://github.com/devsy-org/devsy/releases/latest/download/devsy-linux-amd64 -o /usr/local/bin/devsy
-          sudo chmod +x /usr/local/bin/devsy
-      - name: Run CI in devcontainer
-        run: |
-          devsy provider add docker && devsy provider use docker
-          devsy ci . -- make test
-```
