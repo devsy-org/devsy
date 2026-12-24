@@ -54,9 +54,10 @@ type Store struct {
 	// manifestFault fails manifest writes in tests. Nil keeps the default.
 	manifestFault func() error
 
-	mu    sync.Mutex
-	tails map[string]tail
-	usage *storeUsage
+	mu      sync.Mutex
+	tails   map[string]tail
+	usageMu sync.Mutex
+	usage   *storeUsage
 }
 
 // Open creates the storage root if needed and returns a Store. It also removes
