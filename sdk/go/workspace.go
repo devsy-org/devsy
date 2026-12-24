@@ -26,16 +26,16 @@ const (
 )
 
 type CreateOptions struct {
-	Name             string
-	Source           string
-	Provider         string
-	DevcontainerPath string
-	MachineProfile   string
-	Env              map[string]string
-	ExpiresAfter     time.Duration
-	DeleteOnExpiry   bool
-	TrustSource      bool
-	Log              io.Writer
+	Name           string
+	Source         string
+	Provider       string
+	Devcontainer   string
+	MachineProfile string
+	Env            map[string]string
+	ExpiresAfter   time.Duration
+	DeleteOnExpiry bool
+	TrustSource    bool
+	Log            io.Writer
 }
 
 type StartOptions struct {
@@ -124,8 +124,8 @@ func (opts CreateOptions) sourceArgs() []string {
 
 func (opts CreateOptions) flags() []string {
 	args := []string{"--id=" + opts.Name}
-	if opts.DevcontainerPath != "" {
-		args = append(args, "--devcontainer="+opts.DevcontainerPath)
+	if opts.Devcontainer != "" {
+		args = append(args, "--devcontainer="+opts.Devcontainer)
 	}
 	if opts.MachineProfile != "" {
 		args = append(args, "--machine-profile="+opts.MachineProfile)
