@@ -21,6 +21,8 @@ const (
 	// EnvConfig overrides the default config file path.
 	EnvConfig = "DEVSY_CONFIG"
 
+	EnvNoHostCredentials = "DEVSY_NO_HOST_CREDENTIALS" // #nosec G101
+
 	// EnvUI indicates the desktop UI is active.
 	EnvUI = "DEVSY_UI"
 
