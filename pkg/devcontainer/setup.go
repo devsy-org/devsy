@@ -487,8 +487,10 @@ func shouldChownWorkspace(
 	return isPodman || driverNeedsChown || (goos == goosLinux && files == devsyFiles)
 }
 
+var hostUID = os.Getuid
+
 func (r *runner) mountedWorkspaceFiles(params *setupContainerParams) workspaceFiles {
-	if !r.usesLocalFolder() ||
+	if hostUID() == 0 || !r.usesLocalFolder() ||
 		params.containerDetails == nil || params.substitutionContext == nil {
 		return devsyFiles
 	}
