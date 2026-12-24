@@ -15,7 +15,7 @@ interface Input {
   name: string
   source?: string
   provider?: string
-  devcontainerPath?: string
+  devcontainer?: string
   machineProfile?: string
   env?: Record<string, string>
   expiresAfterSeconds?: number
