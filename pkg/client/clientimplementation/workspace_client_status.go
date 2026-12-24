@@ -162,6 +162,9 @@ func (s *workspaceClient) getContainerStatus(ctx context.Context) (client.Status
 	}
 
 	if err := s.runProviderCommand(ctx, command, io.MultiWriter(stdout, buf), buf); err != nil {
+		if reported := reportedError(buf.String()); reported != nil {
+			return client.StatusNotFound, reported
+		}
 		return client.StatusNotFound, fmt.Errorf(
 			"retrieve container status: %s: %w",
 			buf.String(),
