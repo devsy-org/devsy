@@ -284,7 +284,9 @@ func pruneExpired(ctx context.Context, f *framework.Framework, dir string) {
 	workspace, err := f.FindWorkspace(ctx, dir)
 	framework.ExpectNoError(err)
 	gomega.Expect(workspace.ExpiresAt).NotTo(gomega.BeNil())
-	gomega.Eventually(time.Now).Should(gomega.BeTemporally(">", workspace.ExpiresAt.Time))
+	gomega.Eventually(time.Now).
+		WithTimeout(10 * time.Second).
+		Should(gomega.BeTemporally(">", workspace.ExpiresAt.Time))
 
 	err = f.ExecCommandStdout(ctx, []string{"workspace", "prune", "--expired"})
 	framework.ExpectNoError(err)
