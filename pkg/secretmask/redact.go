@@ -8,7 +8,10 @@ import (
 	"sync"
 )
 
-const redactMask = "***"
+const (
+	redactMask                = "***"
+	minEnvironmentSecretBytes = 4
+)
 
 var (
 	credentialURLPattern = regexp.MustCompile(`(?i)(https?://)[^\s/@]+@`)
@@ -87,8 +90,11 @@ func NewEnvironmentRedactor(env []string) *Redactor {
 // NATIVE_CREDENTIAL_TESTS=true carries no secret, and masking "true" or "1"
 // would corrupt unrelated command output such as `git config --get`.
 func isFlagValue(value string) bool {
+	if len(value) < minEnvironmentSecretBytes {
+		return true
+	}
 	switch strings.ToLower(value) {
-	case "true", "false", "yes", "no", "on", "off", "0", "1":
+	case "true", "false", "null":
 		return true
 	}
 	return false

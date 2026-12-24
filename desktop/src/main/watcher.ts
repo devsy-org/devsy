@@ -47,6 +47,17 @@ export interface ProviderEntry {
   deprecated?: boolean
 }
 
+export function isIgnoredWatchPath(
+  path: string,
+  stats?: { isSocket(): boolean },
+): boolean {
+  return (
+    /[\\/]logs[\\/]/.test(path) ||
+    path.endsWith(".sock") ||
+    (stats?.isSocket() ?? false)
+  )
+}
+
 export function parseProviderEntries(raw: Record<string, ProviderEntry>) {
   return Object.values(raw).map((entry) => ({
     name: entry.config.name ?? "",
@@ -102,10 +113,13 @@ export class Watcher {
     if (existsSync(devsyDir)) {
       this.fsWatcher = watch(devsyDir, {
         ignoreInitial: true,
-        ignored: /[\\/]logs[\\/]/,
+        ignored: isIgnoredWatchPath,
         awaitWriteFinish: { stabilityThreshold: 500 },
       })
       this.fsWatcher.on("all", () => this.schedulePoll())
+      this.fsWatcher.on("error", (error) =>
+        mainLog.warn("Devsy directory watcher failed", error),
+      )
     }
 
     return this.pollOnce().then(() => {

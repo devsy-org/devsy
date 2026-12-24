@@ -7,9 +7,10 @@ import (
 )
 
 const (
-	defaultMask         = "***"
-	lineBreak           = `(?:\r\n|\r|\n)`
-	authorizationScheme = `(?:basic|bearer)\b`
+	defaultMask               = "***"
+	minEnvironmentSecretBytes = 4
+	lineBreak                 = `(?:\r\n|\r|\n)`
+	authorizationScheme       = `(?:basic|bearer)\b`
 )
 
 type Options struct {
@@ -187,14 +188,18 @@ var unguardedEnvironmentMarkers = slices.DeleteFunc(
 
 func sensitiveEnvironmentValue(key, value string, additional []string) bool {
 	key = strings.ToUpper(key)
-	if hasEnvironmentMarker(key, unguardedEnvironmentMarkers) ||
-		slices.ContainsFunc(additional, func(extra string) bool {
-			return strings.EqualFold(key, extra)
-		}) {
+	if slices.ContainsFunc(additional, func(extra string) bool {
+		return strings.EqualFold(key, extra)
+	}) {
 		return true
 	}
-	return hasEnvironmentMarker(key, guardedEnvironmentMarkers) &&
-		guardedEnvironmentValue(key, value)
+	if isTrivialValue(value) {
+		return false
+	}
+	if hasEnvironmentMarker(key, unguardedEnvironmentMarkers) {
+		return true
+	}
+	return hasEnvironmentMarker(key, guardedEnvironmentMarkers) && !namesLocation(key)
 }
 
 func hasEnvironmentMarker(key string, markers []string) bool {
@@ -206,16 +211,20 @@ func hasEnvironmentMarker(key string, markers []string) bool {
 	return false
 }
 
-func guardedEnvironmentValue(key, value string) bool {
-	if len(value) < 4 || strings.HasSuffix(key, "_FILE") || strings.HasSuffix(key, "_PATH") ||
-		strings.HasSuffix(key, "_DIR") {
-		return false
+func namesLocation(key string) bool {
+	return strings.HasSuffix(key, "_FILE") || strings.HasSuffix(key, "_PATH") ||
+		strings.HasSuffix(key, "_DIR")
+}
+
+func isTrivialValue(value string) bool {
+	if len(value) < minEnvironmentSecretBytes {
+		return true
 	}
 	switch strings.ToLower(value) {
-	case "true", "false", "yes", "no", "on", "off", "null":
-		return false
-	default:
+	case "true", "false", "null":
 		return true
+	default:
+		return false
 	}
 }
 

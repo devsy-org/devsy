@@ -37,7 +37,7 @@ JSON records use `ts`, `level`, and `msg` with structured attributes. The handle
 
 ## Redaction contract
 
-Register secrets as literal values or supply the environment entries that contain them. The environment policy uses credential-like names and explicitly configured additional names. Use a mask that contains no secret values.
+Register secrets as literal values or supply the environment entries that contain them. The environment policy uses credential-like names and explicitly configured additional names. For credential-like names it ignores values shorter than 4 bytes and `true`, `false` and `null`, because masking them would blank out ordinary text. Registered values and additional names have no such limit. Use a mask that contains no secret values.
 
 The handler masks the whole value of any Authorization, Proxy-Authorization, Cookie, Set-Cookie, Cookie2, Set-Cookie2, X-Api-Key, X-Auth-Token, or X-Amz-Security-Token field. Text, JSON and attribute masking share this one list. Name matching is exact and case insensitive at every attribute and decoded JSON depth. A structured scalar becomes a mask string when it matches a registered value or cannot be encoded as JSON. The redactor checks string leaves and rendered representations of other scalars, including duration nanoseconds and JSON representations of numbers and times. Nonmatching scalars that can be encoded keep their type. The handler drops an attribute if flattening its group path or generating a reserved-key alias would expose a registered value.
 
