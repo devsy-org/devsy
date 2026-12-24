@@ -13,7 +13,6 @@ import (
 	"github.com/blang/semver/v4"
 	"github.com/devsy-org/devsy/cmd/flags"
 	devconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	pkgfeature "github.com/devsy-org/devsy/pkg/devcontainer/feature"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -79,7 +78,7 @@ func (cmd *OutdatedCmd) Run(ctx context.Context) error {
 
 	var outdated []outdatedEntry
 	if len(parsedConfig.Features) > 0 {
-		outdated = checkOutdatedFeatures(parsedConfig.Features, readLocked(parsedConfig.Origin))
+		outdated = checkOutdatedFeatures(parsedConfig.Features)
 	}
 	if mode == output.ModeJSON {
 		return printOutdatedJSON(os.Stdout, outdated)
@@ -103,7 +102,6 @@ func printOutdatedJSON(w io.Writer, outdated []outdatedEntry) error {
 		entries = append(entries, outdatedJSON{
 			Feature: entry.repo,
 			Current: entry.current,
-			Wanted:  entry.wanted,
 			Latest:  entry.latest,
 		})
 	}
@@ -113,7 +111,6 @@ func printOutdatedJSON(w io.Writer, outdated []outdatedEntry) error {
 type outdatedJSON struct {
 	Feature string `json:"feature"`
 	Current string `json:"current"`
-	Wanted  string `json:"wanted"`
 	Latest  string `json:"latest"`
 }
 
@@ -166,42 +163,34 @@ func printOutdatedTable(outdated []outdatedEntry) {
 
 	rows := make([][]string, 0, len(outdated))
 	for _, entry := range outdated {
-		rows = append(rows, []string{entry.repo, entry.current, entry.wanted, entry.latest})
+		rows = append(rows, []string{entry.repo, entry.current, entry.latest})
 	}
 
-	table.Print([]string{"Feature", "Current", "Wanted", "Latest"}, rows)
+	table.Print([]string{"Feature", "Current", "Latest"}, rows)
 }
 
 type outdatedEntry struct {
-	id      string
 	repo    string
-	pin     string
 	current string
-	wanted  string
 	latest  string
 }
 
-func readLocked(configOrigin string) map[string]pkgfeature.LockedFeature {
-	lf, err := pkgfeature.ReadLockfile(pkgfeature.LockfilePath(configOrigin))
-	if err != nil {
-		log.Warnf("ignoring unreadable devcontainer lockfile: %v", err)
-		return nil
-	}
-	return lf.Features
-}
-
-func checkOutdatedFeatures(
-	features map[string]any,
-	locked map[string]pkgfeature.LockedFeature,
-) []outdatedEntry {
+func checkOutdatedFeatures(features map[string]any) []outdatedEntry {
 	var results []outdatedEntry
 	for featureID := range features {
-		entry, ok := checkFeatureVersion(featureID, locked[featureID].Version)
+		entry, ok := checkFeatureVersion(featureID)
 		if ok {
 			results = append(results, entry)
 		}
 	}
 	return results
+}
+
+func isNonOCIFeature(featureID string) bool {
+	if strings.HasPrefix(featureID, "./") || strings.HasPrefix(featureID, "../") {
+		return true
+	}
+	return strings.HasPrefix(featureID, "https://") || strings.HasPrefix(featureID, "http://")
 }
 
 func parseFeatureTag(featureID string) (name.Tag, bool) {
@@ -212,11 +201,19 @@ func parseFeatureTag(featureID string) (name.Tag, bool) {
 	}
 
 	tag, ok := ref.(name.Tag)
-	return tag, ok
+	if !ok {
+		return name.Tag{}, false
+	}
+
+	if tag.TagStr() == tagLatest {
+		return name.Tag{}, false
+	}
+
+	return tag, true
 }
 
-func checkFeatureVersion(featureID, locked string) (outdatedEntry, bool) {
-	if !pkgfeature.IsOCIFeatureID(featureID) {
+func checkFeatureVersion(featureID string) (outdatedEntry, bool) {
+	if isNonOCIFeature(featureID) {
 		return outdatedEntry{}, false
 	}
 
@@ -225,93 +222,55 @@ func checkFeatureVersion(featureID, locked string) (outdatedEntry, bool) {
 		return outdatedEntry{}, false
 	}
 
+	currentTag := tag.TagStr()
 	repo := tag.Repository
+
 	tags, err := remote.List(repo, remote.WithAuthFromKeychain(authn.DefaultKeychain))
 	if err != nil {
 		log.Warnf("failed to list tags for %s: %v", repo.Name(), err)
 		return outdatedEntry{}, false
 	}
 
-	entry, ok := compareVersions(tag.TagStr(), locked, tags)
-	entry.id = featureID
-	entry.repo = repo.Name()
-	return entry, ok
-}
-
-func compareVersions(pin, locked string, tags []string) (outdatedEntry, bool) {
-	if pin == tagLatest {
-		pin = ""
-	}
-	latest, wanted := highestVersion(tags, ""), pinnedVersion(tags, pin)
-	if latest == "" || wanted == "" {
+	latestTag := findLatestVersion(currentTag, tags)
+	if latestTag == "" || latestTag == currentTag {
 		return outdatedEntry{}, false
 	}
 
-	current := locked
-	if current == "" {
-		current = wanted
-	}
-
-	if !newer(latest, current) {
-		return outdatedEntry{}, false
-	}
-	return outdatedEntry{pin: pin, current: current, wanted: wanted, latest: latest}, true
+	return outdatedEntry{
+		repo:    repo.Name(),
+		current: currentTag,
+		latest:  latestTag,
+	}, true
 }
 
-func pinnedVersion(tags []string, pin string) string {
-	if pin == "" {
-		return highestVersion(tags, "")
-	}
-	if _, err := parseSemver(pin); err != nil {
+// findLatestVersion finds the highest semver tag from the list that is newer
+// than the current tag. Returns empty string if current is already the latest.
+func findLatestVersion(current string, tags []string) string {
+	currentVer, err := parseSemver(current)
+	if err != nil {
 		return ""
 	}
-	if wanted := highestVersion(tags, pin); wanted != "" {
-		return wanted
-	}
-	return pin
-}
 
-func newer(candidate, current string) bool {
-	candidateVersion, candidateErr := parseSemver(candidate)
-	currentVersion, currentErr := parseSemver(current)
-	return candidateErr == nil && currentErr == nil && candidateVersion.GT(currentVersion)
-}
-
-func highestVersion(tags []string, pin string) string {
+	best := currentVer
 	var bestTag string
+
 	for _, t := range tags {
-		if eligibleTag(t, pin) && preferredTag(t, bestTag) {
+		if t == tagLatest {
+			continue
+		}
+
+		ver, err := parseSemver(t)
+		if err != nil {
+			continue
+		}
+
+		if ver.GT(best) {
+			best = ver
 			bestTag = t
 		}
 	}
+
 	return bestTag
-}
-
-func eligibleTag(tag, pin string) bool {
-	if pin != "" && tag != pin && !strings.HasPrefix(tag, pin+".") {
-		return false
-	}
-	version, err := parseSemver(tag)
-	return err == nil && (pin != "" || len(version.Pre) == 0)
-}
-
-func preferredTag(candidate, best string) bool {
-	if best == "" || newer(candidate, best) {
-		return true
-	}
-	return !newer(best, candidate) && len(candidate) > len(best)
-}
-
-func raisedPin(entry outdatedEntry) (string, bool) {
-	if entry.pin == "" || entry.latest == entry.pin ||
-		strings.HasPrefix(entry.latest, entry.pin+".") {
-		return "", false
-	}
-	parts := strings.Split(entry.latest, ".")
-	if precision := len(strings.Split(entry.pin, ".")); precision < len(parts) {
-		parts = parts[:precision]
-	}
-	return strings.Join(parts, "."), true
 }
 
 // parseSemver parses a version string that may be a bare major ("1"),
