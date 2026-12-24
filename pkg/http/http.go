@@ -19,15 +19,12 @@ var (
 
 	httpClientOnce sync.Once
 	httpClientInst *http.Client
-
-	insecureClientOnce sync.Once
-	insecureClientInst *http.Client
 )
 
 // baseRoundTripper is the shared transport that purpose-built clients wrap.
 func baseRoundTripper() *http.Transport {
 	baseTransportOnce.Do(func() {
-		t := http.DefaultTransport.(*http.Transport).Clone()
+		t := cloneDefaultTransport()
 		if InsecureTLSEnabled() {
 			// #nosec G402 -- enabled with DEVSY_INSECURE_TLS env
 			t.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
@@ -42,6 +39,13 @@ func baseRoundTripper() *http.Transport {
 	return baseTransportInst
 }
 
+func cloneDefaultTransport() *http.Transport {
+	if t, ok := http.DefaultTransport.(*http.Transport); ok {
+		return t.Clone()
+	}
+	return &http.Transport{Proxy: http.ProxyFromEnvironment}
+}
+
 // GetHTTPClient returns the shared client: base transport, stall guard,
 // user-agent, and retry of idempotent requests. The stall guard bounds idle
 // header/body waits, so it must not be used for intentionally-idle streams.
@@ -50,21 +54,6 @@ func GetHTTPClient() *http.Client {
 		httpClientInst = wrapClient(baseRoundTripper())
 	})
 	return httpClientInst
-}
-
-// GetHTTPClientForTLS returns the shared client, or when insecure is true a
-// client with the same wrappers that skips certificate verification. Callers
-// must only pass insecure from an explicit opt-in such as a --insecure flag.
-func GetHTTPClientForTLS(insecure bool) *http.Client {
-	if !insecure {
-		return GetHTTPClient()
-	}
-	insecureClientOnce.Do(func() {
-		t := http.DefaultTransport.(*http.Transport).Clone()
-		t.TLSClientConfig = TLSConfig(true)
-		insecureClientInst = wrapClient(t)
-	})
-	return insecureClientInst
 }
 
 func wrapClient(base http.RoundTripper) *http.Client {
@@ -94,16 +83,4 @@ func UserAgent() string {
 func InsecureTLSEnabled() bool {
 	enabled, _ := strconv.ParseBool(os.Getenv(config.EnvInsecureTLS))
 	return enabled
-}
-
-// TLSConfig returns the client TLS configuration for connections to Devsy
-// Platform. Certificates are verified unless insecure is true, which callers
-// must only derive from an explicit opt-in (a flag, a stored login setting or
-// InsecureTLSEnabled).
-func TLSConfig(insecure bool) *tls.Config {
-	return &tls.Config{
-		MinVersion: tls.VersionTLS12,
-		// #nosec G402 -- verification is skipped only on explicit opt-in
-		InsecureSkipVerify: insecure,
-	}
 }

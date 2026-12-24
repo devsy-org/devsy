@@ -112,7 +112,7 @@ func (s *StoreSuite) TestOpenFileDoesNotBlockOnAFifo() {
 	select {
 	case f := <-done:
 		s.Require().NotNil(f)
-		s.NoError(f.Close())
+		s.Require().NoError(f.Close())
 	case <-time.After(3 * time.Second):
 		s.FailNow("O_NONBLOCK must keep the open from waiting for a writer")
 	}
@@ -135,7 +135,7 @@ func (s *StoreSuite) TestHostIDFifoIsRefusedWithoutHanging() {
 	}()
 	select {
 	case err := <-done:
-		s.Error(err)
+		s.Require().Error(err)
 	case <-time.After(3 * time.Second):
 		s.FailNow("host id read blocked on a FIFO")
 	}
@@ -148,11 +148,11 @@ func (s *StoreSuite) TestHostIDSymlinkIsRefusedAndKept() {
 	s.Require().NoError(os.WriteFile(target, []byte("h_01ARZ3NDEKTSV4RRFFQ69G5FAV\n"), fileMode))
 	s.Require().NoError(os.Symlink(target, path))
 	_, err := LoadOrCreateHostID(path)
-	s.Error(err, "a linked host id file must not be read")
+	s.Require().Error(err, "a linked host id file must not be read")
 	s.Require().NoError(os.Remove(path))
 	s.Require().NoError(os.Symlink(filepath.Join(dir, "missing"), path))
 	_, err = LoadOrCreateHostID(path)
-	s.Error(err)
+	s.Require().Error(err)
 	linked, err := os.Readlink(path)
 	s.Require().NoError(err)
 	s.Equal(filepath.Join(dir, "missing"), linked, "a dangling link must not be replaced")
@@ -175,7 +175,7 @@ func (s *StoreSuite) TestOpenSnapshotRefusesFifo() {
 	}()
 	select {
 	case err := <-done:
-		s.Error(err)
+		s.Require().Error(err)
 	case <-time.After(3 * time.Second):
 		s.FailNow("snapshot open blocked on a FIFO")
 	}

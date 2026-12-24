@@ -59,7 +59,7 @@ func (b Builder) Sidecar(ctx context.Context, binary string) (string, error) {
 	return details.ID, nil
 }
 
-func stageSidecar(contextDir, binary string) (string, string, error) {
+func stageSidecar(contextDir, binary string) (dockerfile, tag string, err error) {
 	if err := os.MkdirAll(contextDir, 0o750); err != nil {
 		return "", "", err
 	}
@@ -72,8 +72,8 @@ func stageSidecar(contextDir, binary string) (string, string, error) {
 	return dockerfile, "devsy-pool-sidecar:" + hex.EncodeToString(sum[:])[:12], err
 }
 
-func stageCerts(contextDir string) (string, []byte, error) {
-	certs, err := hostCerts()
+func stageCerts(contextDir string) (dockerfile string, certs []byte, err error) {
+	certs, err = hostCerts()
 	if err != nil || len(certs) == 0 {
 		return sidecarDockerfile, nil, err
 	}

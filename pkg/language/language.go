@@ -190,7 +190,7 @@ func countLanguageFiles(root string, maxFiles int) map[ProgrammingLanguage]int {
 
 	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return nil
+			return filepath.SkipDir
 		}
 
 		if fileCount >= maxFiles {

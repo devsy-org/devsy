@@ -121,7 +121,7 @@ func (s *AllowAckSuite) TestHelloWaitsForRecorderAndAck() {
 	close(releaseAck)
 
 	got := take(s.T(), probe.read)
-	s.NoError(got.err)
+	s.Require().NoError(got.err)
 	s.Equal(probe.hello, got.got)
 	s.False(take(s.T(), earlyWrite), "upstream write preceded the acknowledgement")
 }
@@ -159,7 +159,7 @@ func (s *AllowAckSuite) mustNotRead(read <-chan upstreamRead) {
 func (s *AllowAckSuite) requireRefused(probe tunnelProbe) {
 	s.T().Helper()
 	_, err := probe.client.ReadByte()
-	s.ErrorIs(err, io.EOF, "client tunnel must close")
+	s.Require().ErrorIs(err, io.EOF, "client tunnel must close")
 	take(s.T(), probe.accepted)
 	got := take(s.T(), probe.read)
 	s.Empty(got.got, "a refused tunnel must never write upstream")

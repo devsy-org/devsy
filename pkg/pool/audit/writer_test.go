@@ -238,9 +238,9 @@ func (s *WriterSuite) TestMissingSession() {
 		event.Session = ""
 		err := w.Write(event)
 		if typ == envelope.AuditPolicyApply || typ == envelope.AuditPoolStart {
-			s.NoError(err, typ)
+			s.Require().NoError(err, typ)
 		} else {
-			s.ErrorContains(err, "session is required", typ)
+			s.Require().ErrorContains(err, "session is required", typ)
 		}
 	}
 	s.Len(s.lines(), 2)
@@ -293,7 +293,7 @@ func (s *WriterSuite) TestRefusesInvalidDataWithoutLeakingValues() {
 		err := s.writer().Write(event)
 		s.Require().ErrorContains(err, "validation failed", name)
 		s.NotContains(err.Error(), writerTestCanary, name)
-		s.NoError(errors.Unwrap(err), name)
+		s.Require().NoError(errors.Unwrap(err), name)
 	}
 	s.Empty(s.lines())
 }
@@ -303,7 +303,7 @@ func (s *WriterSuite) TestRefusesEmptyDataForEveryType() {
 	for _, typ := range envelope.AuditTypes() {
 		event := writerTestEvent(typ)
 		event.Data = map[string]any{}
-		s.ErrorContains(w.Write(event), "validation failed", typ)
+		s.Require().ErrorContains(w.Write(event), "validation failed", typ)
 	}
 	s.Empty(s.lines())
 }
@@ -314,14 +314,14 @@ func (s *WriterSuite) TestRefusesCustomMarshalerWithoutLeakingValues() {
 	err := s.writer().Write(event)
 	s.Require().ErrorContains(err, "validation failed")
 	s.NotContains(err.Error(), writerTestCanary)
-	s.NoError(errors.Unwrap(err))
+	s.Require().NoError(errors.Unwrap(err))
 	s.Empty(s.lines())
 }
 
 func (s *WriterSuite) TestRefusesNilData() {
 	event := writerTestEvent(envelope.AuditSessionRequest)
 	event.Data = nil
-	s.ErrorContains(s.writer().Write(event), "validation failed")
+	s.Require().ErrorContains(s.writer().Write(event), "validation failed")
 	s.Empty(s.lines())
 }
 
@@ -372,14 +372,14 @@ func (s *WriterSuite) TestRefusesAnEmptyActorID() {
 	event := writerTestEvent(envelope.AuditSessionRequest)
 	event.Actor.ID = ""
 	err := s.writer().Write(event)
-	s.ErrorContains(err, "actor id is empty")
+	s.Require().ErrorContains(err, "actor id is empty")
 	s.Empty(s.lines())
 }
 
 func (s *WriterSuite) TestRefusesAnEmptyID() {
 	s.cfg.NewID = func() string { return "" }
 	err := s.writer().Write(writerTestEvent(envelope.AuditSessionRequest))
-	s.ErrorContains(err, "id is empty")
+	s.Require().ErrorContains(err, "id is empty")
 	s.Empty(s.lines())
 }
 
@@ -393,11 +393,11 @@ func (s *WriterSuite) TestRefusesIncompleteConfig() {
 		cfg := s.cfg
 		clearField(&cfg)
 		w, err := NewWriter(s.store, cfg)
-		s.ErrorContains(err, field)
+		s.Require().ErrorContains(err, field)
 		s.Nil(w)
 	}
 	w, err := NewWriter(nil, s.cfg)
-	s.ErrorContains(err, "requires a store")
+	s.Require().ErrorContains(err, "requires a store")
 	s.Nil(w)
 }
 
@@ -448,14 +448,14 @@ func (s *WriterSuite) TestOnlyAnEventRefusalMatchesErrInvalidEvent() {
 		mutate(&event)
 		err := w.Write(event)
 		s.Require().Error(err, name)
-		s.ErrorIs(err, ErrInvalidEvent, name)
+		s.Require().ErrorIs(err, ErrInvalidEvent, name)
 	}
 	s.Empty(s.lines())
 
 	failSyncOnce(s.T())
 	err := w.Write(writerTestEvent(envelope.AuditSessionRequest))
 	s.Require().Error(err)
-	s.NotErrorIs(err, ErrInvalidEvent, "a store fault")
+	s.Require().NotErrorIs(err, ErrInvalidEvent, "a store fault")
 
 	s.Require().NoError(os.RemoveAll(s.store.dir))
 	s.NotErrorIs(w.Write(writerTestEvent(envelope.AuditSessionRequest)), ErrInvalidEvent)

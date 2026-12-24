@@ -43,7 +43,7 @@ var _ = ginkgo.Describe(
 	func() {
 		var tc *testContext
 
-		ginkgo.BeforeEach(func(ctx context.Context) {
+		ginkgo.BeforeEach(func(_ context.Context) {
 			var err error
 			tc = &testContext{}
 			tc.initialDir, err = os.Getwd()

@@ -58,7 +58,7 @@ var _ = ginkgo.Describe(
 					if err != nil {
 						return statusError
 					}
-					return string(status.State)
+					return status.State
 				}).WithTimeout(30 * time.Second).
 					WithPolling(1 * time.Second).
 					Should(gomega.Equal("Running"))
@@ -87,7 +87,7 @@ var _ = ginkgo.Describe(
 					if err != nil {
 						return statusError
 					}
-					return string(status.State)
+					return status.State
 				}).WithTimeout(30 * time.Second).
 					WithPolling(1 * time.Second).
 					Should(gomega.Equal("Running"))
@@ -122,7 +122,7 @@ var _ = ginkgo.Describe(
 					if err != nil {
 						return statusError
 					}
-					return string(status.State)
+					return status.State
 				}).WithTimeout(30 * time.Second).
 					WithPolling(1 * time.Second).
 					Should(gomega.Equal("Running"))
@@ -306,7 +306,7 @@ var _ = ginkgo.Describe(
 
 				status, err := f.DevsyStatus(ctx, workspaceName)
 				framework.ExpectNoError(err)
-				gomega.Expect(string(status.State)).To(gomega.Equal("Running"))
+				gomega.Expect(status.State).To(gomega.Equal("Running"))
 
 				err = f.DevsyUp(ctx, before.Source.LocalFolder, "--id", otherWorkspaceName)
 				framework.ExpectNoError(err)
@@ -553,7 +553,7 @@ func expectStable(ctx context.Context, f *framework.Framework, before workspaceS
 
 	status, err := f.DevsyStatus(ctx, before.id)
 	framework.ExpectNoError(err)
-	gomega.Expect(string(status.State)).To(gomega.Equal("Running"))
+	gomega.Expect(status.State).To(gomega.Equal("Running"))
 }
 
 func expectPresentation(

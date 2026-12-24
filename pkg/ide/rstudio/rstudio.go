@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -75,7 +76,7 @@ func (o *RStudioServer) Install() error {
 	debPath := filepath.Join(filepath.ToSlash(downloadFolder), "rstudio-server.deb")
 	// R has to be installed
 	if !command.ExistsForUser("R", o.userName) {
-		return fmt.Errorf("R has to be available in image to use RStudio") //nolint:all
+		return errors.New("the R runtime has to be available in the image to use RStudio")
 	}
 
 	// Skip if already installed
@@ -103,7 +104,8 @@ func (o *RStudioServer) Start() error {
 		} else {
 			args = append(args, "sh", "-l", "-c", runCommand)
 		}
-		cmd := exec.Command(
+		cmd := exec.CommandContext(
+			context.Background(),
 			args[0],
 			args[1:]...) // #nosec G204 -- args internally constructed, not user-tainted
 		cmd.Dir = o.workspaceFolder
@@ -143,11 +145,23 @@ func (o *RStudioServer) installSteps(debPath string) error {
 func ensureGdebi() error {
 	if !command.Exists("gdebi") {
 		log.Info("Installing dependency gdebi-core")
-		if err := runInstallerCommand("apt update", exec.Command("apt", "update")); err != nil {
+		if err := runInstallerCommand(
+			"apt update",
+			exec.CommandContext(context.Background(), "apt", "update"),
+		); err != nil {
 			return err
 		}
-		return runInstallerCommand("install gdebi core",
-			exec.Command("apt", "-y", "install", "--no-install-recommends", "gdebi-core"))
+		return runInstallerCommand(
+			"install gdebi core",
+			exec.CommandContext(
+				context.Background(),
+				"apt",
+				"-y",
+				"install",
+				"--no-install-recommends",
+				"gdebi-core",
+			),
+		)
 	}
 
 	return nil
@@ -240,7 +254,7 @@ func installDeb(debPath string) error {
 	log.Info("Installing deb")
 
 	//nolint:gosec // debPath is the file this process just downloaded into its own install folder
-	install := exec.Command("gdebi", "--non-interactive", debPath)
+	install := exec.CommandContext(context.Background(), "gdebi", "--non-interactive", debPath)
 	if err := runInstallerCommand("install deb", install); err != nil {
 		return err
 	}
@@ -249,7 +263,7 @@ func installDeb(debPath string) error {
 	// We're stopping that so that our process can take over later on
 	if err := runInstallerCommand(
 		"stop initial RStudio process",
-		exec.Command(defaultBinaryPathRStudioServer, "stop"),
+		exec.CommandContext(context.Background(), defaultBinaryPathRStudioServer, "stop"),
 	); err != nil {
 		return err
 	}

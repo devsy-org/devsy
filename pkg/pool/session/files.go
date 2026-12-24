@@ -25,7 +25,7 @@ var (
 )
 
 // tempPattern matches the names stage gives its temp files.
-var tempPattern = regexp.MustCompile(`^\.tmp-[0-9]+$`)
+var tempPattern = regexp.MustCompile(`^\.tmp-\d+$`)
 
 func entries(root *os.Root) ([]fs.DirEntry, error) {
 	dir, err := root.Open(".")

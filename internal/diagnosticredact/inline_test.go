@@ -387,6 +387,7 @@ func BenchmarkDiagnosticInlineRecords(b *testing.B) {
 }
 
 func benchmarkDiagnosticMask(b *testing.B, raw string, r *redact.Redactor) {
+	b.Helper()
 	for name, mask := range map[string]func(*redact.Redactor, string) string{
 		"multi_record": Records, "complete_input": Record,
 	} {

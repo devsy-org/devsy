@@ -27,7 +27,7 @@ func testPublicGitHubCLIForwarding(ctx context.Context) {
 	t := ginkgo.GinkgoT()
 	dir := t.TempDir()
 	prepareHostAuthentication(t, dir)
-	fixture := prepareFixture(t, ctx, dir)
+	fixture := prepareFixture(ctx, t, dir)
 	t.Setenv("DEVSY_HOME", publicTestHome(t))
 	t.Setenv("DEVSY_CONFIG", filepath.Join(t.TempDir(), "config.yaml"))
 	bin, err := filepath.Abs("bin")
@@ -35,16 +35,16 @@ func testPublicGitHubCLIForwarding(ctx context.Context) {
 	f := framework.NewDefaultFramework(bin)
 	require.NoError(t, f.DevsyProviderAdd(ctx, "docker"))
 	require.NoError(t, f.DevsyProviderUse(ctx, "docker"))
-	setPublicForwarding(t, ctx, f, false)
+	setPublicForwarding(ctx, t, f, false)
 	for _, user := range []string{"root", "vscode"} {
 		t.Logf("public SSH guest user: %s", user)
-		(&publicGHFixture{f: f, dir: dir, fixture: fixture}).testUser(t, ctx, user)
+		(&publicGHFixture{f: f, dir: dir, fixture: fixture}).testUser(ctx, t, user)
 	}
 }
 
 func setPublicForwarding(
-	t ginkgo.GinkgoTInterface,
 	ctx context.Context,
+	t ginkgo.GinkgoTInterface,
 	f *framework.Framework,
 	enabled bool,
 ) {
@@ -67,7 +67,7 @@ type publicGHFixture struct {
 	fixture ghRelayFixture
 }
 
-func (p *publicGHFixture) testUser(t ginkgo.GinkgoTInterface, ctx context.Context, user string) {
+func (p *publicGHFixture) testUser(ctx context.Context, t ginkgo.GinkgoTInterface, user string) {
 	t.Helper()
 	workspace := t.TempDir()
 	apiDir := p.apiDirectory(t)
@@ -100,9 +100,9 @@ exit 1`,
 		"test ! -e /usr/local/bin/gh.devsy-original",
 	})
 	require.NoError(t, err)
-	setPublicForwarding(t, ctx, p.f, true)
-	stop := p.testLiveServiceReuse(t, ctx, workspace)
-	setPublicForwarding(t, ctx, p.f, false)
+	setPublicForwarding(ctx, t, p.f, true)
+	stop := p.testLiveServiceReuse(ctx, t, workspace)
+	setPublicForwarding(ctx, t, p.f, false)
 	out, err := p.f.DevsySSHOnce(
 		ctx,
 		workspace,
@@ -111,7 +111,7 @@ exit 1`,
 	require.NoError(t, err)
 	require.Equal(t, "nano", strings.TrimSpace(out))
 	stop()
-	p.testMissingCLI(t, ctx, workspace)
+	p.testMissingCLI(ctx, t, workspace)
 	require.NoError(t, p.f.DevsyWorkspaceDelete(ctx, workspace))
 	deleted = true
 }
@@ -134,8 +134,8 @@ func (p *publicGHFixture) apiDirectory(t ginkgo.GinkgoTInterface) string {
 }
 
 func (p *publicGHFixture) testMissingCLI(
-	t ginkgo.GinkgoTInterface,
 	ctx context.Context,
+	t ginkgo.GinkgoTInterface,
 	workspace string,
 ) {
 	t.Helper()
@@ -145,7 +145,7 @@ func (p *publicGHFixture) testMissingCLI(
 		"sudo -n rm -f /usr/local/bin/gh /usr/local/bin/gh.devsy-original /usr/bin/gh",
 	})
 	require.NoError(t, err)
-	setPublicForwarding(t, ctx, p.f, true)
+	setPublicForwarding(ctx, t, p.f, true)
 	_, err = p.f.DevsySSHOnce(ctx, workspace, "test ! -e /usr/local/bin/gh && ! command -v gh")
 	require.NoError(t, err, "missing backend must not manufacture a gh command")
 	_, err = p.f.DevsySSHOnce(
@@ -157,7 +157,7 @@ func (p *publicGHFixture) testMissingCLI(
 	out, err := p.f.DevsySSHOnce(ctx, workspace, publicGHAPICommand)
 	require.NoError(t, err, "a later connection must retry installation after gh becomes available")
 	require.Equal(t, publicGHUser, strings.TrimSpace(out))
-	setPublicForwarding(t, ctx, p.f, false)
+	setPublicForwarding(ctx, t, p.f, false)
 }
 
 func publicTestHome(t ginkgo.GinkgoTInterface) string {

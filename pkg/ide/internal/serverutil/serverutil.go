@@ -3,6 +3,7 @@
 package serverutil
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -24,10 +25,10 @@ func SuOrSh(userName, runCommand, workingDir string) *exec.Cmd {
 	var cmd *exec.Cmd
 	if userName != "" {
 		// #nosec G204 -- args are fixed constants; runCommand is internally built.
-		cmd = exec.Command("su", userName, "-c", runCommand)
+		cmd = exec.CommandContext(context.Background(), "su", userName, "-c", runCommand)
 	} else {
 		// #nosec G204 -- args are fixed constants; runCommand is internally built.
-		cmd = exec.Command("sh", "-c", runCommand)
+		cmd = exec.CommandContext(context.Background(), "sh", "-c", runCommand)
 	}
 	if workingDir != "" {
 		cmd.Dir = workingDir
@@ -155,7 +156,7 @@ type SettingsInstall struct {
 // Run creates SettingsDir, writes settings.json, and recursively chowns ChownDir
 // when UserName is non-empty. It is a no-op when Settings is empty.
 func (s SettingsInstall) Run() error {
-	if len(s.Settings) == 0 {
+	if s.Settings == "" {
 		return nil
 	}
 

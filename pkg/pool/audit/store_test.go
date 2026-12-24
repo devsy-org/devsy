@@ -47,7 +47,7 @@ func (s *StoreSuite) TestAppendWritesOneLinePerRecord() {
 	st := s.open()
 	s.Require().NoError(st.Append([]byte(`{"a":1}`)))
 	s.Require().NoError(st.Append([]byte(`{"b":"x y"}`)))
-	s.Equal("{\"a\":1}\n{\"b\":\"x y\"}\n", s.read(dayOne))
+	s.Equal([]string{`{"a":1}`, `{"b":"x y"}`, ""}, strings.Split(s.read(dayOne), "\n"))
 	info, err := os.Stat(filepath.Join(s.dir, dayOne+fileExt))
 	s.Require().NoError(err)
 	s.Equal(os.FileMode(fileMode), info.Mode().Perm())
@@ -102,7 +102,7 @@ func (s *StoreSuite) TestTornTailBoundary() {
 	s.Require().NoError(os.WriteFile(path, over, fileMode))
 	s.Require().ErrorIs(st.Append([]byte(`{"a":1}`)), errTornTail)
 	s.Equal(string(over), s.read(dayOne))
-	s.ErrorIs(st.Scan("", "", func(string, []byte) error { return nil }), errTornTail)
+	s.Require().ErrorIs(st.Scan("", "", func(string, []byte) error { return nil }), errTornTail)
 	atLimit := bytes.Repeat([]byte("x"), MaxLineBytes)
 	s.Require().NoError(os.WriteFile(path, atLimit, fileMode))
 	s.Require().NoError(st.Append([]byte(`{"a":1}`)))
@@ -135,7 +135,7 @@ func (s *StoreSuite) TestAppendLockWaitIsBounded() {
 	start := time.Now()
 	err := st.Append([]byte(`{"a":1}`))
 	s.Require().ErrorIs(err, errLockTimeout)
-	s.ErrorContains(err, "waited 50ms")
+	s.Require().ErrorContains(err, "waited 50ms")
 	s.Less(time.Since(start), 5*time.Second)
 	_, statErr := os.Stat(filepath.Join(s.dir, dayOne+fileExt))
 	s.True(os.IsNotExist(statErr), "a timed out append must not create a file")
@@ -151,8 +151,8 @@ func (s *StoreSuite) TestScanLockWaitIsBounded() {
 	s.Require().NoError(lock.Lock())
 	defer func() { _ = lock.Unlock() }()
 	err := st.Scan("", "", func(string, []byte) error { return nil })
-	s.ErrorIs(err, errLockTimeout)
-	s.ErrorContains(err, "waited 50ms")
+	s.Require().ErrorIs(err, errLockTimeout)
+	s.Require().ErrorContains(err, "waited 50ms")
 	s.ErrorContains(err, dayOne)
 }
 
@@ -164,7 +164,7 @@ func (s *StoreSuite) TestScanErrorsNameTheDay() {
 		filepath.Join(s.dir, dayTwo+fileExt), []byte("{\"a\":1}\n{\"b\""), fileMode))
 	err := st.Scan("", "", func(string, []byte) error { return nil })
 	s.Require().ErrorIs(err, io.ErrUnexpectedEOF)
-	s.ErrorContains(err, dayTwo)
+	s.Require().ErrorContains(err, dayTwo)
 	s.NotContains(err.Error(), dayOne)
 }
 
@@ -290,7 +290,7 @@ func (s *StoreSuite) TestScanKeepsRepairedTailOutOfSnapshot() {
 		got = append(got, string(rec))
 		return st.Append([]byte(`{"n":1}`))
 	})
-	s.ErrorIs(err, io.ErrUnexpectedEOF)
+	s.Require().ErrorIs(err, io.ErrUnexpectedEOF)
 	s.Equal([]string{first}, got)
 }
 
@@ -299,11 +299,11 @@ func (s *StoreSuite) TestSymlinksAreRefused() {
 	target := filepath.Join(s.T().TempDir(), "target")
 	s.Require().NoError(os.WriteFile(target, nil, fileMode))
 	s.Require().NoError(os.Symlink(target, filepath.Join(s.dir, dayOne+fileExt)))
-	s.Error(st.Append([]byte(`{"a":1}`)))
+	s.Require().Error(st.Append([]byte(`{"a":1}`)))
 	s.Require().NoError(os.Remove(filepath.Join(s.dir, dayOne+fileExt)))
 	s.Require().NoError(os.Remove(filepath.Join(s.dir, lockName)))
 	s.Require().NoError(os.Symlink(target, filepath.Join(s.dir, lockName)))
-	s.Error(st.Append([]byte(`{"a":1}`)))
+	s.Require().Error(st.Append([]byte(`{"a":1}`)))
 	info, err := os.Stat(target)
 	s.Require().NoError(err)
 	s.Zero(info.Size(), "a symlinked path must not be written through")
@@ -321,7 +321,7 @@ func (s *StoreSuite) TestRefusesBadRecords() {
 		"too long":  []byte(`{"a":"` + strings.Repeat("x", MaxLineBytes) + `"}`),
 	}
 	for name, record := range cases {
-		s.Error(st.Append(record), name)
+		s.Require().Error(st.Append(record), name)
 	}
 	_, err := os.Stat(filepath.Join(s.dir, dayOne+fileExt))
 	s.True(os.IsNotExist(err), "a refused record must not create a file")
@@ -344,7 +344,7 @@ func (s *StoreSuite) TestConcurrentWritersDoNotInterleave() {
 			// disk can make eight writers queue behind each other's fsync.
 			st.lockWait = time.Minute
 			for i := range perWriter {
-				rec := fmt.Sprintf(`{"w":%d,"i":%d,"pad":"%s"}`, w, i, pad)
+				rec := fmt.Sprintf(`{"w":%d,"i":%d,"pad":%q}`, w, i, pad)
 				s.NoError(st.Append([]byte(rec)))
 			}
 		})
@@ -392,7 +392,7 @@ func (s *StoreSuite) TestScanReportsPartialLine() {
 		got = append(got, string(rec))
 		return nil
 	})
-	s.ErrorIs(err, io.ErrUnexpectedEOF)
+	s.Require().ErrorIs(err, io.ErrUnexpectedEOF)
 	s.Equal([]string{"{\"a\":1}"}, got)
 }
 
@@ -483,7 +483,7 @@ func (s *StoreSuite) TestHostIDPartialDoesNotMatchOtherContent() {
 		path := filepath.Join(s.T().TempDir(), "host-id")
 		s.Require().NoError(os.WriteFile(path, []byte(content), fileMode))
 		_, err := LoadOrCreateHostID(path)
-		s.Error(err, content)
+		s.Require().Error(err, content)
 		data, readErr := os.ReadFile(filepath.Clean(path))
 		s.Require().NoError(readErr)
 		s.Equal(content, string(data), "other content must be left alone")
@@ -585,7 +585,7 @@ func TestHostIDLockHolderHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := acquire(lock, defaultLockWait, false); err != nil {
+	if err := acquire(lock, defaultLockWait); err != nil {
 		t.Fatal(err)
 	}
 	_, _ = os.Stdout.WriteString("locked\n")
@@ -610,7 +610,7 @@ func (s *StoreSuite) TestHostIDRefusesLockNamesAndKeepsTheLockExclusive() {
 
 	for _, name := range []string{"host-id.lock", "host-id.LOCK", "host-id.loc\u212a", ".lock"} {
 		_, err := LoadOrCreateHostID(filepath.Join(dir, name))
-		s.ErrorIs(err, errReservedHostIDName, name)
+		s.Require().ErrorIs(err, errReservedHostIDName, name)
 	}
 
 	after, err := os.Stat(lockPath)
@@ -625,9 +625,10 @@ func (s *StoreSuite) TestHostIDRefusesLockNamesAndKeepsTheLockExclusive() {
 
 	contender, err := newFlock(lockPath)
 	s.Require().NoError(err)
-	s.Error(acquire(contender, 100*time.Millisecond, false), "the child still holds the lock")
+	s.Require().
+		Error(acquire(contender, 100*time.Millisecond), "the child still holds the lock")
 	release()
-	s.Require().NoError(acquire(contender, defaultLockWait, false))
+	s.Require().NoError(acquire(contender, defaultLockWait))
 	s.Require().NoError(contender.Close())
 
 	id, err := LoadOrCreateHostID(path)
@@ -682,6 +683,7 @@ func (s *StoreSuite) TestNewIDIsULID() {
 
 // failSyncOnce makes the next directory sync fail and records every call.
 func failSyncOnce(t *testing.T) *[]string {
+	t.Helper()
 	var calls []string
 	failed := false
 	orig := syncDirFunc
@@ -698,6 +700,7 @@ func failSyncOnce(t *testing.T) *[]string {
 }
 
 func recordSyncs(t *testing.T) *[]string {
+	t.Helper()
 	var calls []string
 	orig := syncDirFunc
 	t.Cleanup(func() { syncDirFunc = orig })
@@ -772,7 +775,7 @@ func (s *StoreSuite) TestHostIDBlankAndPrefixShapes() {
 		path := filepath.Join(s.T().TempDir(), "host-id")
 		s.Require().NoError(os.WriteFile(path, []byte(content), fileMode))
 		_, err := LoadOrCreateHostID(path)
-		s.Error(err, "%q", content)
+		s.Require().Error(err, "%q", content)
 		data, readErr := os.ReadFile(filepath.Clean(path))
 		s.Require().NoError(readErr)
 		s.Equal(content, string(data))

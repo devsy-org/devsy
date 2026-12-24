@@ -54,7 +54,7 @@ func (s *SessionSuite) TestDecodeRefusesSequencedPostPromotionStatesWithoutStart
 		data, err := json.Marshal(sess)
 		s.Require().NoError(err)
 		got, err := decode(data)
-		s.ErrorIs(err, errInvalidSession, "%s", state)
+		s.Require().ErrorIs(err, errInvalidSession, "%s", state)
 		s.Zero(got, "%s", state)
 	}
 }
@@ -82,7 +82,7 @@ func (s *SessionSuite) TestDecodeRefusesStartedQueuedRecord() {
 		data, err := json.Marshal(sess)
 		s.Require().NoError(err)
 		got, err := decode(data)
-		s.ErrorIs(err, errInvalidSession, "seq %d", seq)
+		s.Require().ErrorIs(err, errInvalidSession, "seq %d", seq)
 		s.Zero(got)
 	}
 }

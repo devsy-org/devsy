@@ -1,6 +1,7 @@
 package open
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"strings"
@@ -39,7 +40,7 @@ func openURLSanitized(url string) error {
 	}
 
 	//nolint:gosec // xdgOpen is either "/usr/bin/xdg-open" or "xdg-open"
-	cmd := exec.Command(xdgOpen, url)
+	cmd := exec.CommandContext(context.Background(), xdgOpen, url)
 	cmd.Env = sanitizedEnv()
 	return cmd.Run()
 }

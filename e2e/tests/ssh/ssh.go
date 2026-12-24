@@ -612,13 +612,13 @@ var _ = ginkgo.Describe("devsy ssh test suite", ginkgo.Label("ssh"), ginkgo.Orde
 func setupSSHWorkspace(
 	ctx context.Context,
 	initialDir, fixture string,
-) (*framework.Framework, string) {
+) (f *framework.Framework, tempDir string) {
 	ginkgo.GinkgoHelper()
 
 	tempDir, err := framework.CopyToTempDir(fixture)
 	framework.ExpectNoError(err)
 
-	f := framework.NewDefaultFramework(initialDir + "/bin")
+	f = framework.NewDefaultFramework(initialDir + "/bin")
 	_ = f.DevsyProviderAdd(ctx, "docker")
 	err = f.DevsyProviderUse(ctx, "docker")
 	framework.ExpectNoError(err)
@@ -631,7 +631,7 @@ func setupSSHWorkspace(
 	return f, tempDir
 }
 
-func setupIsolatedTildeSigningHome() (string, string) {
+func setupIsolatedTildeSigningHome() (origHome, hostHome string) {
 	t := ginkgo.GinkgoT()
 	origHome, err := os.UserHomeDir()
 	framework.ExpectNoError(err)
@@ -639,7 +639,7 @@ func setupIsolatedTildeSigningHome() (string, string) {
 		t.Setenv("DOCKER_CONFIG", filepath.Join(origHome, ".docker"))
 	}
 
-	hostHome := t.TempDir()
+	hostHome = t.TempDir()
 	t.Setenv("HOME", hostHome)
 	t.Setenv("DEVSY_HOME", filepath.Join(hostHome, ".devsy"))
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -650,11 +650,11 @@ func setupIsolatedTildeSigningHome() (string, string) {
 	return writeTildeSigningKeyAndGitConfig(hostHome)
 }
 
-func writeTildeSigningKeyAndGitConfig(hostHome string) (string, string) {
+func writeTildeSigningKeyAndGitConfig(hostHome string) (keyPath, configPath string) {
 	sshDir := filepath.Join(hostHome, ".ssh")
 	framework.ExpectNoError(os.MkdirAll(sshDir, 0o700))
 
-	keyPath := filepath.Join(sshDir, "git_signing_ed25519")
+	keyPath = filepath.Join(sshDir, "git_signing_ed25519")
 	// #nosec G204 -- test command with controlled arguments
 	err := exec.Command(
 		"ssh-keygen", "-t", "ed25519", "-f", keyPath, "-N", "", "-q",

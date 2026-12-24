@@ -434,7 +434,7 @@ func (s *EndIndexSuite) TestLogsAreWrittenAfterTheDirectoryLockIsReleased() {
 			return
 		}
 		defer func() { _ = lock.Close() }()
-		if acquire(lock, 200*time.Millisecond, false) != nil {
+		if acquire(lock, 200*time.Millisecond) != nil {
 			blocked.Add(1)
 			return
 		}

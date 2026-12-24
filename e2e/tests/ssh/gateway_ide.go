@@ -105,10 +105,10 @@ type gwMuxJob struct {
 
 // run starts exec sessions, forward reads and an sftp upload together while the
 // connection's shell stays open.
-func (j gwMuxJob) run(ctx context.Context) ([]gwResult, []gwResult, gwResult) {
+func (j gwMuxJob) run(ctx context.Context) (sessions, replies []gwResult, upload gwResult) {
 	var wg sync.WaitGroup
-	sessions := make([]gwResult, gwMuxSessions)
-	replies := make([]gwResult, gwMuxSessions)
+	sessions = make([]gwResult, gwMuxSessions)
+	replies = make([]gwResult, gwMuxSessions)
 	for i := range gwMuxSessions {
 		wg.Go(func() {
 			cmd := fmt.Sprintf("echo session-%d:$(id -u)", i)

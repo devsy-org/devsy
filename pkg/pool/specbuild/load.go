@@ -36,10 +36,10 @@ func load(workspace, name string) (document, error) {
 		return nil, refused(fieldDevcontainerPath)
 	}
 	defer func() { _ = root.Close() }()
-	return (loader{root: root}).load(name)
+	return (&loader{root: root}).load(name)
 }
 
-func (l loader) load(name string) (document, error) {
+func (l *loader) load(name string) (document, error) {
 	if name == "" {
 		name = ".devcontainer/devcontainer.json"
 	}

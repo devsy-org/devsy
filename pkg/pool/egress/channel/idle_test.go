@@ -103,7 +103,7 @@ func (s *SenderSuite) TestInterruptCancelsIdleAllowReconnect() {
 	s.waitForSignal(started, "idle reconnect did not dial")
 	sender.Interrupt()
 	s.False(s.allowResult(result))
-	s.ErrorIs(<-canceled, context.Canceled)
+	s.Require().ErrorIs(<-canceled, context.Canceled)
 	s.False(sender.Healthy())
 }
 

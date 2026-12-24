@@ -12,8 +12,8 @@ import (
 
 // Open first finds the zed binary for the local platform and then opens the zed editor with the given workspace folder.
 func Open(
-	ctx context.Context,
-	values map[string]config.OptionValue,
+	_ context.Context,
+	_ map[string]config.OptionValue,
 	target Target,
 ) error {
 	log.Info("Opening Zed editor")

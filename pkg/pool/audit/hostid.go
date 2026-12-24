@@ -91,7 +91,7 @@ func loadOrCreateHostID(path string) (id string, repaired bool, err error) {
 		return "", false, err
 	}
 	defer func() { _ = lock.Close() }()
-	if err := acquire(lock, defaultLockWait, false); err != nil {
+	if err := acquire(lock, defaultLockWait); err != nil {
 		return "", false, err
 	}
 	return resolveHostID(path)

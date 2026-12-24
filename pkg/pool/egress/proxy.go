@@ -161,7 +161,7 @@ func (p *Proxy) Listen() (net.Addr, error) {
 	if p.ln != nil {
 		return nil, errors.New("egress proxy is already listening")
 	}
-	ln, err := net.Listen("tcp", p.bind.String())
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", p.bind.String())
 	if err != nil {
 		return nil, fmt.Errorf("egress proxy listen: %w", err)
 	}
@@ -407,7 +407,7 @@ func parseConnect(authority string) (connectRequest, Reason) {
 
 // parsePort returns 0 unless text is 1 to 65535 in plain digits.
 func parsePort(text string) int {
-	if len(text) == 0 || len(text) > 5 || text[0] == '0' {
+	if text == "" || len(text) > 5 || text[0] == '0' {
 		return 0
 	}
 	port := 0

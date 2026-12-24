@@ -66,17 +66,17 @@ func (s *StdioStream) Close() error {
 }
 
 // SetDeadline implements interface.
-func (s *StdioStream) SetDeadline(t time.Time) error {
+func (s *StdioStream) SetDeadline(_ time.Time) error {
 	return nil
 }
 
 // SetReadDeadline implements interface.
-func (s *StdioStream) SetReadDeadline(t time.Time) error {
+func (s *StdioStream) SetReadDeadline(_ time.Time) error {
 	return nil
 }
 
 // SetWriteDeadline implements interface.
-func (s *StdioStream) SetWriteDeadline(t time.Time) error {
+func (s *StdioStream) SetWriteDeadline(_ time.Time) error {
 	return nil
 }
 

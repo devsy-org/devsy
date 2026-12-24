@@ -103,11 +103,11 @@ func (s *PolicySuite) TestNewRefusesMalformedRules() {
 	}
 	for i, cfg := range bad {
 		_, err := New(cfg, nil)
-		s.Error(err, "case %d", i)
+		s.Require().Error(err, "case %d", i)
 	}
 	for _, deny := range [][]netip.Prefix{{{}}, prefixes("::ffff:10.0.0.0/104")} {
 		_, err := New(poolconfig.Egress{}, deny)
-		s.Error(err)
+		s.Require().Error(err)
 	}
 	_, err := New(poolconfig.Egress{}, nil)
 	s.NoError(err)

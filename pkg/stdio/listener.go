@@ -27,7 +27,7 @@ func NewStdioListener(reader io.Reader, writer io.WriteCloser) *StdioListener {
 }
 
 // Ready implements interface.
-func (lis *StdioListener) Ready(conn net.Conn) {
+func (lis *StdioListener) Ready(_ net.Conn) {
 }
 
 // Accept implements interface.

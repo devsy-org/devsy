@@ -87,7 +87,7 @@ var _ = ginkgo.Describe(
 
 				if workspace.Source.LocalFolder != "" {
 					folder := workspace.Source.LocalFolder
-					err = os.Chmod(folder, 0o500) //nolint:gosec
+					err = os.Chmod(folder, 0o500) //nolint:gosec // read-only
 					framework.ExpectNoError(err)
 				}
 

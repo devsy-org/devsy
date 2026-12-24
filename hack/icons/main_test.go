@@ -100,6 +100,7 @@ func TestPackICNS(t *testing.T) {
 }
 
 func checkICOEntry(t *testing.T, data []byte, idx, size int) {
+	t.Helper()
 	entryOffset := 6 + idx*16
 	w := int(data[entryOffset])
 	if size == 256 && w != 0 {

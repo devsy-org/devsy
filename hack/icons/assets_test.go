@@ -390,7 +390,7 @@ func pngChunk(kind string, body []byte) []byte {
 	return binary.BigEndian.AppendUint32(out, crc32.ChecksumIEEE(append([]byte(kind), body...)))
 }
 
-func withChunkBeforeIEND(data []byte, chunk []byte) []byte {
+func withChunkBeforeIEND(data, chunk []byte) []byte {
 	iend := len(data) - pngChunkOverhead
 	return slices.Concat(data[:iend], chunk, data[iend:])
 }
@@ -578,7 +578,7 @@ func TestICNSAllowlistRejectsMetadata(t *testing.T) {
 
 func icnsWithFrame(t *testing.T, icns, frame []byte) []byte {
 	t.Helper()
-	out := slices.Concat(icns[:icnsHeaderSize], []byte(icns[icnsHeaderSize:icnsHeaderSize+4]),
+	out := slices.Concat(icns[:icnsHeaderSize], icns[icnsHeaderSize:icnsHeaderSize+4],
 		binary.BigEndian.AppendUint32(nil, uint32(icnsChunkOverhead+len(frame))), frame)
 	binary.BigEndian.PutUint32(out[4:8], uint32(len(out)))
 	return out

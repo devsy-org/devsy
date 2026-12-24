@@ -1,6 +1,7 @@
 package flatpak
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -64,8 +65,8 @@ func ReexecOnHost() (bool, error) {
 	spawnArgs := buildSpawnArgs(hostBinary, cwd, os.Getenv("HOME"), os.Args[1:])
 	log.Debugf("re-executing on host via flatpak-spawn: args=%v", os.Args[1:])
 
-	//nolint:gosec
-	cmd := exec.Command(flatpakSpawn, spawnArgs...)
+	//nolint:gosec // flatpak-spawn re-executes this binary with its own arguments
+	cmd := exec.CommandContext(context.Background(), flatpakSpawn, spawnArgs...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

@@ -11,6 +11,12 @@ import (
 	"github.com/onsi/gomega"
 )
 
+const (
+	argName    = "name"
+	argCommand = "command"
+	argSource  = "source"
+)
+
 var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, func() {
 	var initialDir string
 
@@ -41,8 +47,8 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 			gomega.Expect(workspaces).NotTo(gomega.BeEmpty())
 
 			execResult, isErr, err := client.CallTool(ctx, "workspace_exec", map[string]any{
-				"name":    tempDir,
-				"command": []string{"echo", "-n", "hello-from-mcp"},
+				argName:    tempDir,
+				argCommand: []string{"echo", "-n", "hello-from-mcp"},
 			})
 			framework.ExpectNoError(err)
 			gomega.Expect(isErr).To(gomega.BeFalse())
@@ -70,23 +76,23 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 			}
 			name := filepath.Base(tempDir)
 			state := func() any {
-				return call("workspace_status", map[string]any{"name": name})["state"]
+				return call("workspace_status", map[string]any{argName: name})["state"]
 			}
 
-			call("workspace_create", map[string]any{"source": tempDir, "name": name})
+			call("workspace_create", map[string]any{argSource: tempDir, argName: name})
 			gomega.Expect(state()).To(gomega.Equal("Running"))
 			written := call("workspace_exec", map[string]any{
-				"name": name, "command": []string{"cat"}, "stdin": "it's $HOME\n",
+				argName: name, argCommand: []string{"cat"}, "stdin": "it's $HOME\n",
 			})
 			gomega.Expect(written["stdout"]).To(gomega.Equal("it's $HOME\n"))
-			call("workspace_stop", map[string]any{"name": name})
+			call("workspace_stop", map[string]any{argName: name})
 			gomega.Expect(state()).To(gomega.Equal("Stopped"))
-			call("workspace_start", map[string]any{"name": name})
+			call("workspace_start", map[string]any{argName: name})
 			gomega.Expect(state()).To(gomega.Equal("Running"))
-			call("workspace_delete", map[string]any{"name": name})
+			call("workspace_delete", map[string]any{argName: name})
 
 			submitted := call("workspace_create", map[string]any{
-				"source": tempDir, "name": name, "background": true,
+				argSource: tempDir, argName: name, "background": true,
 			})
 			task := map[string]any{"task_id": submitted["task_id"]}
 			gomega.Eventually(ctx, func() any {
@@ -95,7 +101,7 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 				Should(gomega.BeTrue())
 			gomega.Expect(call("task_status", task)["status"]).To(gomega.Equal("succeeded"))
 			gomega.Expect(state()).To(gomega.Equal("Running"))
-			call("workspace_delete", map[string]any{"name": name})
+			call("workspace_delete", map[string]any{argName: name})
 		}, ginkgo.SpecTimeout(framework.TimeoutModerate()))
 
 	ginkgo.It("reports a lifecycle hook that failed after create succeeded",
@@ -117,11 +123,11 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 				return result
 			}
 			name := filepath.Base(tempDir)
-			call("workspace_create", map[string]any{"source": tempDir, "name": name})
+			call("workspace_create", map[string]any{argSource: tempDir, argName: name})
 
 			var logs map[string]any
 			gomega.Eventually(ctx, func() any {
-				logs = call("workspace_setup_logs", map[string]any{"name": name})
+				logs = call("workspace_setup_logs", map[string]any{argName: name})
 				return logs["done"]
 			}).WithPolling(time.Second).WithTimeout(framework.TimeoutShort()).
 				Should(gomega.BeTrue())
@@ -131,7 +137,7 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 				gomega.HaveKeyWithValue("exit_code", gomega.BeNumerically("==", 4)),
 				gomega.HaveKeyWithValue("output", gomega.ContainSubstring("agent-hook-marker")),
 			)))
-			call("workspace_delete", map[string]any{"name": name})
+			call("workspace_delete", map[string]any{argName: name})
 		}, ginkgo.SpecTimeout(framework.TimeoutModerate()))
 
 	ginkgo.It("returns an isError result for an unknown workspace name",
@@ -142,8 +148,8 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 			defer func() { _ = client.Close() }()
 
 			_, isErr, err := client.CallTool(ctx, "workspace_exec", map[string]any{
-				"name":    "definitely-not-a-real-workspace",
-				"command": []string{"echo", "hi"},
+				"name":     "definitely-not-a-real-workspace",
+				argCommand: []string{"echo", "hi"},
 			})
 			framework.ExpectNoError(err)
 			gomega.Expect(isErr).To(gomega.BeTrue())

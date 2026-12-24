@@ -23,19 +23,19 @@ func (s *EngineSuite) TestShutdownListOutageDoesNotReclaimLiveOwner() {
 		expire(errSessionTTL)
 		shutdown, cancel := context.WithTimeout(s.T().Context(), 100*time.Millisecond)
 		defer cancel()
-		s.ErrorIs(f.eng.Shutdown(shutdown), errBoom)
+		s.Require().ErrorIs(f.eng.Shutdown(shutdown), errBoom)
 		s.Len(f.provider.Snapshot(), 3)
 		s.Zero(s.reclaimCalls())
 		code := 7
 		return JobResult{ExitCode: &code}, nil
 	})
-	s.ErrorIs(err, ErrShuttingDown)
+	s.Require().ErrorIs(err, ErrShuttingDown)
 	s.Len(f.provider.Snapshot(), 3)
 	s.Zero(s.reclaimCalls())
 	s.Equal(session.StateBusy, s.load(adm.Session.ID).State)
 	f.eng.store = s.store
 	f.provider.FailNext(providertest.MethodReclaim, errBoom)
-	s.NoError(f.eng.Shutdown(s.T().Context()))
+	s.Require().NoError(f.eng.Shutdown(s.T().Context()))
 	s.Equal(2, s.reclaimCalls())
 	s.Empty(f.provider.Snapshot())
 	s.Equal(7, ReplayExitCode(s.load(adm.Session.ID)))
@@ -57,10 +57,10 @@ func (s *EngineSuite) TestRunDoesNotEnterReclaimWhenStoppingDuringAttemptWrite()
 	f.eng.stopRequested = func() bool { return stopping }
 	f.eng.store = stopOnReclaimAttempt{Store: s.store, stop: func() { stopping = true }}
 	adm, err := f.eng.RunWithResult(s.T().Context(), runKey, completedRunJob)
-	s.ErrorIs(err, ErrShuttingDown)
+	s.Require().ErrorIs(err, ErrShuttingDown)
 	s.Zero(s.reclaimCalls())
 	s.Equal(session.StateReclaiming, s.load(adm.Session.ID).State)
-	s.NoError(f.eng.Shutdown(s.T().Context()))
+	s.Require().NoError(f.eng.Shutdown(s.T().Context()))
 	s.Equal(1, s.reclaimCalls())
 	s.Empty(f.provider.Snapshot())
 }
@@ -101,8 +101,8 @@ func (s *EngineSuite) TestCanceledStartupCleanupSerializesSweep() {
 	case <-time.After(125 * time.Millisecond):
 	}
 	resume()
-	s.ErrorIs(<-runDone, context.Canceled)
-	s.NoError(<-sweepDone)
+	s.Require().ErrorIs(<-runDone, context.Canceled)
+	s.Require().NoError(<-sweepDone)
 	s.Equal(session.StateDeleted, s.load(id).State)
 	s.Equal(session.StateDeleted, s.load(other.ID).State)
 	s.Equal(2, s.reclaimCalls())

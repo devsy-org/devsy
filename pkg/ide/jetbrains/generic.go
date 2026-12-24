@@ -53,7 +53,7 @@ func newProductOptions() ide.Options {
 	}
 }
 
-func getLatestDownloadURL(code string, platform string) string {
+func getLatestDownloadURL(code, platform string) string {
 	return fmt.Sprintf("https://download.jetbrains.com/product?code=%s&platform=%s", code, platform)
 }
 
@@ -68,7 +68,7 @@ func getDownloadURLs(
 	values map[string]config2.OptionValue,
 	productCode string,
 	templates downloadTemplates,
-) (string, string) {
+) (amd64URL, arm64URL string) {
 	version := options.GetValue(values, VersionOption)
 	var amd64Download, arm64Download string
 	if version == versionOptionDefault {
@@ -196,7 +196,8 @@ func (o *GenericJetBrainsServer) installPlugins(
 
 	log.Infof("installing JetBrains plugins: plugins=%v", plugins)
 
-	installPluginsCommand := exec.Command( //nolint:gosec // fixed JetBrains CLI with arguments built internally
+	installPluginsCommand := exec.CommandContext( //nolint:gosec // fixed JetBrains CLI with arguments built internally
+		context.Background(),
 		path.Join(targetLocation, "bin", "remote-dev-server.sh"),
 		append(
 			[]string{"installPlugins", "--give-consent-to-use-third-party-plugins"},
@@ -244,7 +245,7 @@ func (o *GenericJetBrainsServer) getDirectory(baseFolder string) string {
 	return path.Join(baseFolder, ".cache", "JetBrains", "RemoteDev", "dist", o.options.ID)
 }
 
-func (o *GenericJetBrainsServer) extractArchive(fromPath string, toPath string) error {
+func (o *GenericJetBrainsServer) extractArchive(fromPath, toPath string) error {
 	//nolint:gosec // path is inside the JetBrains config directory
 	file, err := os.Open(fromPath)
 	if err != nil {

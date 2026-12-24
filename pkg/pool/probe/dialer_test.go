@@ -331,6 +331,7 @@ func (s *DialerSuite) dnsServer(name string, reply func(dnsmessage.Message) []by
 func serveDNS(
 	t *testing.T, conn net.PacketConn, name string, reply func(dnsmessage.Message) []byte,
 ) {
+	t.Helper()
 	var packet [dnsMaxReply]byte
 	n, remote, err := conn.ReadFrom(packet[:])
 	if !assert.NoError(t, err) {
