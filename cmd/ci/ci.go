@@ -366,8 +366,10 @@ func (cmd *CICmd) validateEnv() error {
 	return nil
 }
 
-// startWorkspace brings up the workspace for the CI command and waits for the
-// post-create phase.
+func (cmd *CICmd) waitForStartCommands() {
+	cmd.WaitFor = string(setup.PhasePostStart)
+}
+
 func (cmd *CICmd) startWorkspace(
 	ctx context.Context,
 	devsyConfig *config.Config,
@@ -378,7 +380,7 @@ func (cmd *CICmd) startWorkspace(
 		return fmt.Errorf("ci is currently not supported for proxy providers")
 	}
 
-	cmd.WaitFor = string(setup.PhasePostCreate)
+	cmd.waitForStartCommands()
 	cmd.HostTrust = trust.Granted
 
 	if _, err := up.RunHeadless(ctx, workspaceClient, up.HeadlessOptions{
