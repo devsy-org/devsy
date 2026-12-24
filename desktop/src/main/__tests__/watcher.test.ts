@@ -3,7 +3,11 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it, vi } from "vitest"
 import { DaemonState } from "../state.js"
-import { parseProviderEntries, Watcher } from "../watcher.js"
+import {
+  isIgnoredWatchPath,
+  parseProviderEntries,
+  Watcher,
+} from "../watcher.js"
 import { WorkspaceJobs } from "../workspace-jobs.js"
 
 const fixtureDir = join(
@@ -50,6 +54,18 @@ function makeWatcher(
   })
   return { watcher, cli, state, workspaceJobs }
 }
+
+describe("isIgnoredWatchPath", () => {
+  it("skips sockets and log directories but not state files", () => {
+    const socket = { isSocket: () => true }
+    const file = { isSocket: () => false }
+
+    expect(isIgnoredWatchPath("/home/u/.devsy/devsy-local.sock")).toBe(true)
+    expect(isIgnoredWatchPath("/home/u/.devsy/agent", socket)).toBe(true)
+    expect(isIgnoredWatchPath("/home/u/.devsy/logs/a.log", file)).toBe(true)
+    expect(isIgnoredWatchPath("/home/u/.devsy/config.yaml", file)).toBe(false)
+  })
+})
 
 describe("parseProviderEntries", () => {
   it("maps the authoritative deprecation flag and defaults it for older CLI output", () => {
