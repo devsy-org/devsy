@@ -100,13 +100,13 @@ func printPlainRefs(refs []*snapshotpkg.Ref) {
 	tableEntries := [][]string{}
 	for _, ref := range refs {
 		tableEntries = append(tableEntries, []string{
-			ref.Tag,
+			ref.Reference,
 			ref.Timestamp.Format("2006-01-02 15:04:05"),
 		})
 	}
 
 	table.Print([]string{
-		"Tag",
+		"Reference",
 		"Created",
 	}, tableEntries)
 }

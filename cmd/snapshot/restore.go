@@ -2,7 +2,10 @@ package snapshot
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
+	"strings"
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	up "github.com/devsy-org/devsy/cmd/workspace/up"
@@ -12,6 +15,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/snapshot"
 	"github.com/devsy-org/devsy/pkg/types"
+	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 )
 
@@ -102,7 +106,8 @@ func (cmd *RestoreCmd) Run(
 
 	log.Infof("restoring snapshot: ref=%s workspaceId=%s", snapshotRef, ws.ID)
 
-	return up.RunFromOptions(ctx, cmd.GlobalFlags, up.Options{
+	existed := provider.WorkspaceExists(devsyConfig.DefaultContext, ws.ID)
+	err = up.RunFromOptions(ctx, cmd.GlobalFlags, up.Options{
 		Source:             source,
 		Name:               ws.ID,
 		Provider:           ws.Provider.Name,
@@ -112,6 +117,46 @@ func (cmd *RestoreCmd) Run(
 		ContainerEnv:       containerEnv,
 		RemoteUser:         remoteUser,
 	})
+	if err != nil && !existed && provider.WorkspaceExists(devsyConfig.DefaultContext, ws.ID) {
+		return removeFailedRestore(ctx, devsyConfig, ws, err)
+	}
+	return err
+}
+
+var deleteWorkspace = workspace.Delete
+
+func removeFailedRestore(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	ws *provider.Workspace,
+	cause error,
+) error {
+	workspaceID := ws.ID
+	if isLoopbackRegistry(ws.Source.Snapshot) {
+		log.Warn("the snapshot is pulled from inside the workspace, where localhost " +
+			"is the workspace itself; use a registry address it can reach")
+	}
+	log.Warnf("restore failed, removing the incomplete workspace %s", workspaceID)
+	if _, err := deleteWorkspace(ctx, workspace.DeleteOptions{
+		DevsyConfig: devsyConfig,
+		Args:        []string{workspaceID},
+		Force:       true,
+	}); err != nil {
+		return errors.Join(
+			cause,
+			fmt.Errorf("remove incomplete workspace %s: %w", workspaceID, err),
+		)
+	}
+	return cause
+}
+
+func isLoopbackRegistry(snapshotRef string) bool {
+	host, _, _ := strings.Cut(snapshotRef, "/")
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
 }
 
 func checkRestoreTarget(contextName, workspaceID, snapshotRef string) error {
