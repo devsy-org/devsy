@@ -40,7 +40,8 @@ func PushFeatureTag(refStr string) {
 		types.OCILayer,
 	)
 
-	img, err := mutate.AppendLayers(empty.Image, layer)
+	base := mutate.ConfigMediaType(empty.Image, "application/vnd.devcontainers")
+	img, err := mutate.AppendLayers(base, layer)
 	ExpectNoError(err)
 
 	ref, err := name.ParseReference(refStr, name.Insecure)
