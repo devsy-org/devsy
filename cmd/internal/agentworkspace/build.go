@@ -2,8 +2,10 @@ package agentworkspace
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/pkg/agent"
@@ -136,8 +138,62 @@ func deleteWorkspace(
 		log.Errorf("Removing container: %v", err)
 	}
 
+	if err := keepReplacedContent(workspaceInfo); err != nil {
+		return fmt.Errorf("keep the files of the workspace being replaced: %w", err)
+	}
+
 	if err := forceRemoveAll(workspaceInfo.Origin); err != nil {
 		log.Errorf("remove workspace folder: %v", err)
 	}
 	return nil
+}
+
+func keepReplacedContent(workspaceInfo *provider2.AgentWorkspaceInfo) error {
+	content := workspaceInfo.ContentFolder
+	keep, err := hasOwnedContent(content, workspaceInfo.Workspace.Source.LocalFolder)
+	if err != nil || !keep {
+		return err
+	}
+
+	contextDir, err := contextDirOf(workspaceInfo.Origin)
+	if err != nil {
+		return err
+	}
+	keepDir := filepath.Join(contextDir, "replaced-workspaces")
+	if err := os.MkdirAll(keepDir, 0o750); err != nil {
+		return err
+	}
+	target, err := os.MkdirTemp(keepDir, workspaceInfo.Workspace.ID+"-")
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(content, filepath.Join(target, "content")); err != nil {
+		return err
+	}
+	log.Warnf(
+		"workspace %s on this machine belonged to a different setup and is being replaced. "+
+			"Its files were kept in %s",
+		workspaceInfo.Workspace.ID, target,
+	)
+	return nil
+}
+
+func hasOwnedContent(content, localFolder string) (bool, error) {
+	if content == "" || content == localFolder {
+		return false, nil
+	}
+	entries, err := os.ReadDir(content)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return len(entries) > 0, err
+}
+
+func contextDirOf(workspaceDir string) (string, error) {
+	for dir := workspaceDir; dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if filepath.Base(dir) == "workspaces" {
+			return filepath.Dir(dir), nil
+		}
+	}
+	return "", fmt.Errorf("unexpected workspace directory %s", workspaceDir)
 }

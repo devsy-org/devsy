@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 
 	agentsnapshot "github.com/devsy-org/devsy/pkg/agent/snapshot"
@@ -65,6 +66,13 @@ func restoreSnapshotMounts(
 		return nil
 	}
 	log.Infof("restoring snapshot volumes from %s", state.workspaceInfo.Source.Snapshot)
+	marker := ""
+	if len(mounts) == 1 {
+		marker = filepath.Join(mounts[0].Target, unfinishedRestoreMarker)
+		if err := markRestoreUnfinished(marker); err != nil {
+			return err
+		}
+	}
 	if err := agentsnapshot.RestoreVolumes(
 		ctx,
 		state.workspaceInfo.Source.Snapshot,
@@ -73,7 +81,24 @@ func restoreSnapshotMounts(
 	); err != nil {
 		return fmt.Errorf("restore snapshot volumes: %w", err)
 	}
+	if marker != "" {
+		if err := os.Remove(marker); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("finish snapshot restore: %w", err)
+		}
+	}
 	return setup.ForgetWorkspaceOwnership()
+}
+
+const unfinishedRestoreMarker = "." + config2.BinaryName + "-restore-unfinished"
+
+func markRestoreUnfinished(marker string) error {
+	if err := os.MkdirAll(filepath.Dir(marker), 0o750); err != nil {
+		return fmt.Errorf("prepare snapshot restore: %w", err)
+	}
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		return fmt.Errorf("prepare snapshot restore: %w", err)
+	}
+	return nil
 }
 
 // synthesizedDevContainerName is the devcontainer.json devsy synthesizes for
@@ -87,6 +112,9 @@ var synthesizedDevContainerName = ".devcontainer." + config2.BinaryName + ".json
 func skipSnapshotRestore(target string) bool {
 	files, err := os.ReadDir(target)
 	if err != nil {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(target, unfinishedRestoreMarker)); err == nil {
 		return false
 	}
 	var names []string
