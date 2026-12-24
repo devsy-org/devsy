@@ -106,10 +106,6 @@ func Resolve(
 		return nil, err
 	}
 
-	if err := saveExpiry(ctx, workspace, resolved.provider, params.Expiry); err != nil {
-		return nil, err
-	}
-
 	workspaceClient, err := getWorkspaceClient(
 		devsyConfig,
 		resolved.provider,
@@ -136,6 +132,10 @@ func Resolve(
 		userOptions,
 		params.ReconfigureProvider,
 	); err != nil {
+		return nil, err
+	}
+
+	if err := saveExpiry(ctx, workspace, resolved.provider, params.Expiry); err != nil {
 		return nil, err
 	}
 
