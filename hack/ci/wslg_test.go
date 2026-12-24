@@ -49,7 +49,7 @@ func TestWSLgTestRunsBothBinariesEvenAfterFailure(t *testing.T) {
 		},
 		{
 			Name: wslgBinary,
-			Dir:  filepath.Join("pkg", "wslg"),
+			Dir:  filepath.FromSlash("pkg/wslg"),
 			Args: []string{
 				"-test.count=1",
 				focusedTestV,
@@ -62,7 +62,7 @@ func TestWSLgTestRunsBothBinariesEvenAfterFailure(t *testing.T) {
 		},
 		{
 			Name: composeBinary,
-			Dir:  filepath.Join("pkg", "compose"),
+			Dir:  filepath.FromSlash("pkg/compose"),
 			Args: []string{
 				"-test.count=1",
 				focusedTestV,
