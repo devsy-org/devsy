@@ -237,14 +237,16 @@ install_agent() {
 }
 
 execute_command() {
-    echo "done"
+    echo "$agent_signal"
     export DEVSY_AGENT_URL={{ .DownloadBase }}
     {{ .Command }}
 }
 
 main() {
     handshake || return 1
+    agent_signal=current
     if {{ .ExistsCheck }}; then
+        agent_signal=done
         setup_sudo || return 1
         check_noexec || return 1
         install_agent || return 1

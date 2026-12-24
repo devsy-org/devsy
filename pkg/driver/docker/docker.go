@@ -235,7 +235,7 @@ func runPreflight(ctx context.Context, opts driver.PreflightOptions, p dockerPro
 }
 
 func logRuntimeDiagnostics(ctx context.Context, p dockerProbe) {
-	if p.diagnostics == nil {
+	if p.diagnostics == nil || !log.DebugEnabled() {
 		return
 	}
 	diag := p.diagnostics(ctx)

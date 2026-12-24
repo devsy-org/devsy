@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/config"
@@ -304,6 +305,7 @@ func injectAgent(ctx context.Context, cfg *injectConfig) error {
 		return err
 	}
 	buf := &bytes.Buffer{}
+	var current atomic.Bool
 	//nolint:staticcheck
 	wasExecuted, err := inject.Inject(ctx, inject.InjectOptions{
 		Exec:         cfg.opts.Exec,
@@ -313,11 +315,15 @@ func injectAgent(ctx context.Context, cfg *injectConfig) error {
 		Stdout:       cfg.opts.Stdout,
 		Stderr:       setupStderr(cfg.opts, buf),
 		Timeout:      cfg.opts.Timeout,
+		OnCurrent:    func() { current.Store(true) },
 	})
 	if err != nil {
 		return handleInjectError(err, wasExecuted, buf)
 	}
 
+	if current.Load() || cfg.opts.SkipVersionCheck {
+		return nil
+	}
 	return performVersionCheck(ctx, cfg)
 }
 
@@ -373,13 +379,11 @@ func performVersionCheck(ctx context.Context, cfg *injectConfig) error {
 		opts.RemoteAgentPath,
 	)
 
-	if !opts.SkipVersionCheck {
-		if err != nil {
-			return &InjectError{Stage: InjectStageVersionCheck, Cause: err}
-		}
+	if err != nil {
+		return &InjectError{Stage: InjectStageVersionCheck, Cause: err}
 	}
 
-	if detectedVersion != "" && !opts.SkipVersionCheck {
+	if detectedVersion != "" {
 		log.Debugf("detected remote agent version: %s", detectedVersion)
 	}
 

@@ -209,7 +209,7 @@ func (s *BootstrapSuite) TestWarmAgentDoesNotInstall() {
 	params.ExistsCheck = "false"
 	stdout, stderr, err := runBootstrap(s.T(), params, []byte("pong\nlive\n"))
 	s.Require().NoError(err, stderr)
-	s.Equal("ping\ndone\nlive\n", stdout)
+	s.Equal("ping\ncurrent\nlive\n", stdout)
 }
 
 func (s *BootstrapSuite) TestGenerateRejectsNULAndParses() {
