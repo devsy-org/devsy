@@ -173,7 +173,6 @@ unit:
         - pkg/config/*.go
         - pkg/copy/*.go
         - pkg/daemon/agent/*.go
-        - pkg/daemon/platform/*.go
         - pkg/devcontainer/setup/*.go
         - pkg/driver/microsandbox/*.go
         - pkg/file/*.go

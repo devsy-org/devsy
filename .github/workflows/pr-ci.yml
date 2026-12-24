@@ -95,6 +95,7 @@ jobs:
             go:
               - '**/*.go'
               - 'cmd/**'
+              - 'internal/**'
               - 'pkg/**'
               - 'providers/**'
               - 'e2e/**'

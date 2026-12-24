@@ -15,7 +15,7 @@ Toolchain is managed by mise. Install mise using `curl https://mise.run | sh`. I
 ## Repository layout
 
 - Keep `main.go` as the entry point that calls `cmd.Execute()`. Keep Cobra commands in `cmd/` focused on parsing flags, calling packages, and presenting results.
-- Put new library code in `internal/` unless another repository needs to import it. Use `pkg/` for shared packages that need a public import path.
+- Put new library code in `internal/` unless another repository needs to import it. Use `pkg/` for shared packages that need a public import path. `go test ./hack/layout` enforces this; `hack/layout/pkg-pending.txt` lists the packages still to move and only shrinks. Move one with `go run ./hack/movepkg pkg/name`.
 - Preserve these import paths and their exported APIs: `cmd`, `e2e/framework`, `logging`, `logging/redact`, `pkg/client`, `pkg/client/clientimplementation`, `pkg/command`, `pkg/config`, `pkg/devcontainer/config`, `pkg/driver`, `pkg/encoding`, `pkg/log`, `pkg/provider`, `pkg/random`, `pkg/ssh`, `pkg/ssh/server`, `pkg/version`, and `pkg/workspace`. Keep `logging/` as a separate Go module.
 - Keep imports pointing from commands to libraries. Production code in `pkg/` and `internal/` must not import `cmd/`; production code in `cmd/`, `pkg/`, and `internal/` must not import tooling in `hack/` or suites in `e2e/`.
 - Put test fixtures in `testdata/` and shared test helpers in `internal/`. Keep CI, release, and license tooling in `hack/`.
