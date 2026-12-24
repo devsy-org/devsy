@@ -2,9 +2,13 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
@@ -45,30 +49,78 @@ func CalculatePrebuildHash(params PrebuildHashParams) (string, error) {
 		excludes = append(excludes, artifact+"/")
 	}
 
-	var includes []string
-	if params.BuildInfo != nil && params.BuildInfo.Dockerfile != nil {
-		includes = params.BuildInfo.Dockerfile.BuildContextFiles()
-	}
-
-	contextHash, err := hash.DirectoryHash(params.ContextPath, excludes, includes)
+	contextHash, err := hashBuildContext(params, excludes)
 	if err != nil {
 		log.Debugf("failed to compute context hash for %s: %v", params.ContextPath, err)
 		return "", fmt.Errorf("failed to compute context hash: %w", err)
 	}
 
-	combined := arch + string(configJSON) + params.DockerfileContent + contextHash
+	featureHash, err := hashLocalFeatures(params)
+	if err != nil {
+		return "", fmt.Errorf("failed to compute local feature hash: %w", err)
+	}
+
+	combined := arch + string(configJSON) + params.DockerfileContent + contextHash + featureHash
 	finalHash := pkgconfig.BinaryName + "-" + hash.String(combined)[:32]
 
 	log.Debugf(
-		"prebuild hash calculated: architecture=%s, contextHash=%s, finalHash=%s, excludeCount=%v, includeCount=%v",
+		"prebuild hash calculated: architecture=%s, contextHash=%s, finalHash=%s, excludeCount=%v",
 		arch,
 		contextHash,
 		finalHash,
 		len(excludes),
-		len(includes),
 	)
 
 	return finalHash, nil
+}
+
+func hashBuildContext(params PrebuildHashParams, excludes []string) (string, error) {
+	if params.BuildInfo == nil || params.BuildInfo.Dockerfile == nil {
+		return hash.DirectoryHash(params.ContextPath, excludes, nil)
+	}
+
+	includes := params.BuildInfo.Dockerfile.BuildContextFiles()
+	if len(includes) == 0 {
+		return "", nil
+	}
+	if !slices.ContainsFunc(includes, namesGitData) {
+		excludes = append(excludes, "**/.git")
+	}
+
+	return hash.DirectoryHash(params.ContextPath, excludes, includes)
+}
+
+func namesGitData(include string) bool {
+	return slices.Contains(strings.Split(include, "/"), ".git")
+}
+
+func hashLocalFeatures(params PrebuildHashParams) (string, error) {
+	if params.BuildInfo == nil || params.BuildInfo.Dockerfile == nil || params.Config.Origin == "" {
+		return "", nil
+	}
+
+	var combined strings.Builder
+	for _, dir := range localFeatureDirs(params.Config) {
+		featureHash, err := hash.DirectoryHash(dir, nil, nil)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		combined.WriteString(featureHash)
+	}
+	return combined.String(), nil
+}
+
+func localFeatureDirs(config *DevContainerConfig) []string {
+	var dirs []string
+	for _, id := range slices.Sorted(maps.Keys(config.Features)) {
+		if strings.HasPrefix(id, "./") || strings.HasPrefix(id, "../") {
+			dirs = append(dirs, filepath.Join(filepath.Dir(config.Origin), filepath.FromSlash(id)))
+		}
+	}
+	return dirs
 }
 
 // normalizeArchitecture extracts architecture from platform string.

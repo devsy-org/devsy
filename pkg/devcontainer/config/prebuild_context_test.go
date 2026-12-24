@@ -1,0 +1,75 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/devsy-org/devsy/pkg/dockerfile"
+	"github.com/stretchr/testify/require"
+)
+
+func prebuildProjectHash(t *testing.T, root, content string) string {
+	t.Helper()
+	parsed, err := dockerfile.Parse(content)
+	require.NoError(t, err)
+
+	config := &DevContainerConfig{Origin: filepath.Join(root, ".devcontainer", "devcontainer.json")}
+	config.Features = map[string]any{"./local": map[string]any{}}
+
+	result, err := CalculatePrebuildHash(PrebuildHashParams{
+		Config:            config,
+		Architecture:      "amd64",
+		ContextPath:       root,
+		DockerfilePath:    filepath.Join(root, ".devcontainer", "Dockerfile"),
+		DockerfileContent: content,
+		BuildInfo:         &ImageBuildInfo{Dockerfile: parsed},
+	})
+	require.NoError(t, err)
+	return result
+}
+
+func writeProjectFile(t *testing.T, root, name, content string) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(name))
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+}
+
+func TestPrebuildHashFollowsWhatTheBuildReads(t *testing.T) {
+	const readme, gitIndex = "README.md", ".git/index"
+	cases := []struct {
+		name       string
+		dockerfile string
+		changed    string
+		rebuild    bool
+	}{
+		{"unread file", "FROM alpine", readme, false},
+		{"local feature", "FROM alpine", ".devcontainer/local/install.sh", true},
+		{"whole context", "FROM alpine\nCOPY . /src", readme, true},
+		{"git data", "FROM alpine\nCOPY . /src", gitIndex, false},
+		{"copied git data", "FROM alpine\nCOPY .git /src", gitIndex, true},
+		{"glob", "FROM alpine\nCOPY pack*.json /src/", "package.json", true},
+		{"outside glob", "FROM alpine\nCOPY pack*.json /src/", readme, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			for _, name := range []string{
+				".devcontainer/local/install.sh", gitIndex, "package.json", readme,
+			} {
+				writeProjectFile(t, root, name, "before")
+			}
+
+			before := prebuildProjectHash(t, root, c.dockerfile)
+			writeProjectFile(t, root, c.changed, "after")
+			after := prebuildProjectHash(t, root, c.dockerfile)
+
+			if c.rebuild {
+				require.NotEqual(t, before, after)
+			} else {
+				require.Equal(t, before, after)
+			}
+		})
+	}
+}

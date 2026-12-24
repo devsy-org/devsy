@@ -234,42 +234,42 @@ func (s *HashTestSuite) TestDirectoryHash_IncludeFiles_Multiple() {
 	assert.NotEqual(s.T(), hash1, hash3)
 }
 
-func (s *HashTestSuite) TestDirectoryHash_FileLimitExceeded() {
-	// Create 5001 files
+func (s *HashTestSuite) TestDirectoryHash_LargeDirectoryHashesEveryFile() {
 	for i := range 5001 {
-		s.createFile(filepath.Join("files", fmt.Sprintf("file%d.txt", i)), "content")
+		s.createFile(filepath.Join("files", fmt.Sprintf("file%04d.txt", i)), "content")
 	}
 
-	hash, err := DirectoryHash(s.tempDir, nil, nil)
+	before, err := DirectoryHash(s.tempDir, nil, nil)
+	s.Require().NoError(err)
 
-	// Should return partial hash
-	assert.NotEmpty(s.T(), hash, "hash should not be empty, got error: %v", err)
+	s.createFile(filepath.Join("files", "file5000.txt"), "changed")
+	after, err := DirectoryHash(s.tempDir, nil, nil)
+	s.Require().NoError(err)
 
-	// Should return error
-	require.Error(s.T(), err)
-	assert.Contains(s.T(), err.Error(), "exceeded limit")
+	s.NotEqual(before, after)
 }
 
-func (s *HashTestSuite) TestDirectoryHash_FileLimitExact() {
-	// Create exactly 5000 files
-	for i := range 5000 {
-		s.createFile(filepath.Join("files", fmt.Sprintf("file%d.txt", i)), "content")
+func (s *HashTestSuite) TestDirectoryHash_IncludePatterns() {
+	const sourceFile = "src/main.go"
+	s.createFile(includeFilePackageJSON, "1")
+	s.createFile(sourceFile, "1")
+
+	for include, changed := range map[string]string{
+		".":                    sourceFile,
+		"pack*.json":           includeFilePackageJSON,
+		"s?c":                  sourceFile,
+		"src/*.go":             sourceFile,
+		includeFilePackageJSON: includeFilePackageJSON,
+	} {
+		before, err := DirectoryHash(s.tempDir, nil, []string{include})
+		s.Require().NoError(err)
+
+		s.createFile(changed, "changed for "+include)
+		after, err := DirectoryHash(s.tempDir, nil, []string{include})
+		s.Require().NoError(err)
+
+		s.NotEqual(before, after, include)
 	}
-
-	hash, err := DirectoryHash(s.tempDir, nil, nil)
-	require.NoError(s.T(), err)
-	assert.NotEmpty(s.T(), hash)
-}
-
-func (s *HashTestSuite) TestDirectoryHash_FileLimitUnder() {
-	// Create 100 files
-	for i := range 100 {
-		s.createFile(filepath.Join("files", fmt.Sprintf("file%d.txt", i)), "content")
-	}
-
-	hash, err := DirectoryHash(s.tempDir, nil, nil)
-	require.NoError(s.T(), err)
-	assert.NotEmpty(s.T(), hash)
 }
 
 func (s *HashTestSuite) TestDirectoryHash_SymlinkDirectory() {

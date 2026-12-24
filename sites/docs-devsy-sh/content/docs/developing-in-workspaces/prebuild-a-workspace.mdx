@@ -12,7 +12,10 @@ Devsy computes a prebuild hash from these inputs:
 - The target architecture.
 - The build-relevant parts of `devcontainer.json`: name, features, image, Dockerfile, and build settings.
 - The Dockerfile contents.
-- The build context, excluding files matched by `.dockerignore`.
+- The files the Dockerfile reads from the build context: the sources of `COPY`, `ADD` and `RUN --mount=type=bind`, excluding files matched by `.dockerignore`. A Dockerfile that reads none is not affected by other changes in your project. `.git` is left out unless the Dockerfile names it.
+- Local features referenced by a path, such as `./my-feature`.
+
+Without a Dockerfile, Devsy hashes the folder that holds `devcontainer.json`.
 
 The image tag is `devsy-` followed by 32 hex characters. Devsy looks for that tag in each prebuild repository and uses the image it finds.
 
@@ -49,4 +52,67 @@ You can also set it in `devcontainer.json`. The value can be a string or an arra
 }
 ```
 
-If a repository lookup fails, including on missing credentials, Devsy tries the next repository. If no repository has a matching image, Devsy builds the image. If Devsy finds an image but cannot inspect it, the build fails.
+If a repository lookup fails, including on missing credentials, Devsy tries the next repository. If no repository has a usable image, Devsy builds the image.
+
+The workspace log says what happened. It reports `using prebuilt image` with the image name, or `prebuild not used` with the reason:
+
+| Reason | What to do |
+| --- | --- |
+| No image with this tag | Run the prebuild for this commit. If it already ran, check that both sides use the same Devsy version and CPU architecture. |
+| The registry refused access | Run `docker login` for the registry. |
+| No `linux/<arch>` variant | Prebuild on that architecture. |
+
+Prebuilds are not looked up for Docker Compose configurations. An `image` without features has nothing to build.
+
+## Prebuild in GitHub Actions
+
+This workflow publishes a prebuild to the GitHub Container Registry on every push to `main`, for x86-64 and Arm machines. Save it as `.github/workflows/devcontainer-prebuild.yml`:
+
+```yaml
+name: Prebuild dev container
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  prebuild:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install Devsy
+        run: curl -fsSL https://devsy.sh/install.sh | sh
+      - name: Build and push the prebuild
+        run: |
+          devsy provider add docker
+          devsy workspace build . --repository "ghcr.io/${GITHUB_REPOSITORY,,}-devcontainer"
+```
+
+When the matching tag already exists, the job builds and pushes nothing.
+
+Then add the same repository to `devcontainer.json`, in lowercase:
+
+```json
+"customizations": {
+  "devsy": {
+    "prebuildRepository": "ghcr.io/my-org/my-repo-devcontainer"
+  }
+}
+```
+
+New packages on GitHub are private. Developers need to run `docker login ghcr.io` once, or you can make the package public in its settings.
+
+A newer Devsy release can change how the tag is computed. To keep CI and developers in step, pin the installer with `DEVSY_VERSION` to the version your team uses.
