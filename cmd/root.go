@@ -182,6 +182,7 @@ func rootPreRun(
 	}
 	cobraCmd.SilenceUsage = true
 	cliruntime.PreRun(cobraCmd, globalFlags, pm)
+	repairSSHConfigs()
 	return nil
 }
 

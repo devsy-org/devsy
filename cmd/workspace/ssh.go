@@ -496,16 +496,13 @@ func (cmd *SSHCmd) startTunnelServices(
 		return tunnel.GitHubSessionEnvironment(credentials.Readiness{GitHubState: "disabled"})
 	}
 
+	gitCredentials, dockerCredentials := tunnel.CredentialForwarding(devsyConfig, workspaceClient)
 	opts := startServicesOptions{
-		ConfigureDockerCredentials: devsyConfig.ContextOption(
-			config.ContextOptionSSHInjectDockerCredentials,
-		) == config.BoolTrue,
+		ConfigureDockerCredentials: dockerCredentials,
 		ConfigureGitHubCredentials: devsyConfig.ContextOption(
 			config.ContextOptionGitHubCLIForwarding,
 		) == config.BoolTrue,
-		ConfigureGitCredentials: devsyConfig.ContextOption(
-			config.ContextOptionSSHInjectGitCredentials,
-		) == config.BoolTrue,
+		ConfigureGitCredentials: gitCredentials,
 		ConfigureGitSSHSignatureHelper: devsyConfig.ContextOption(
 			config.ContextOptionGitSSHSignatureForwarding,
 		) == config.BoolTrue,
