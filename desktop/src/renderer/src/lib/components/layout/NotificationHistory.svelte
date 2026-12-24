@@ -57,7 +57,7 @@ const unreadCount = notificationHistory.unreadCount
               <Info class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             {/if}
             <div class="min-w-0 flex-1">
-              <p class="text-sm break-words {item.variant === 'error' ? 'text-destructive' : ''}">{item.message}</p>
+              <p class="line-clamp-4 text-sm break-words {item.variant === 'error' ? 'text-destructive' : ''}" title={item.message}>{item.message}</p>
               <p class="text-xs text-muted-foreground">{timeAgoMs(item.timestamp)}</p>
             </div>
             <button

@@ -5,6 +5,7 @@ import { extractErrorMessage } from "$lib/utils/error.js"
 import { workspaceRefresh } from "$lib/ipc/commands.js"
 import { Loader2 } from "@lucide/svelte"
 import {
+  LAST_START_FAILED,
   presentWorkspaceStatus,
   type WorkspaceJob,
 } from "$shared/workspace-operation.js"
@@ -18,16 +19,23 @@ let {
   status,
   job: jobOverride,
   density = "compact",
+  failureReason,
   onViewLogs,
 }: {
   id: string
   status?: string
   job?: WorkspaceJob
   density?: "compact" | "expanded"
+  failureReason?: string
   onViewLogs?: () => void
 } = $props()
 let job = $derived(jobOverride ?? $workspaceJobs[id])
 let view = $derived(presentWorkspaceStatus({ lifecycle: status, job }))
+let error = $derived(
+  view.error === LAST_START_FAILED && failureReason
+    ? `The last start failed: ${failureReason}`
+    : view.error,
+)
 let refreshing = $state(false)
 function viewLogs(event: MouseEvent) {
   event.stopPropagation()
@@ -80,10 +88,10 @@ const badgeVariant = $derived(
         : view.recovery
           ? 'text-amber-700 dark:text-amber-400'
           : 'text-muted-foreground'}"
-      title={view.error ?? view.recovery?.message ?? view.phase ?? undefined}
+      title={error ?? view.recovery?.message ?? view.phase ?? undefined}
     >
       {#if view.error}
-        {view.error}{" · "}<button
+        <span class="line-clamp-3">{error}</span><button
           type="button"
           class="font-medium text-foreground underline underline-offset-2"
           aria-label="View logs for {id}"
