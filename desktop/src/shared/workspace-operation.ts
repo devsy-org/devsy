@@ -120,6 +120,9 @@ export function humanPhase(raw?: string): string | undefined {
   return spaced[0].toUpperCase() + spaced.slice(1)
 }
 
+export const LAST_START_FAILED =
+  "The last start did not finish. View logs to see why, or press Start to try again."
+
 function confirmingPhase(activity: WorkspaceActivity): string {
   return activity === "deleting" ? "Confirming removal" : "Confirming status"
 }
@@ -130,21 +133,32 @@ function stalledMessage(activity: WorkspaceActivity): string {
     : "Status may be out of date"
 }
 
+function lifecycleStatusView(lifecycle?: string): WorkspaceStatusView {
+  const headline = lifecycle ?? "Checking"
+  const view: WorkspaceStatusView = {
+    headline,
+    tone: "outline",
+    busy: false,
+    announce: headline,
+    detailsAvailable: false,
+  }
+  const state = lifecycle?.toLowerCase()
+  if (state === "running") return { ...view, tone: "default" }
+  if (state !== "failed") return view
+  return {
+    ...view,
+    tone: "destructive",
+    error: LAST_START_FAILED,
+    detailsAvailable: true,
+  }
+}
+
 export function presentWorkspaceStatus(input: {
   lifecycle?: string
   job?: WorkspaceJob
 }): WorkspaceStatusView {
   const { lifecycle, job } = input
-  if (!job || job.state === "succeeded") {
-    const headline = lifecycle ?? "Checking"
-    return {
-      headline,
-      tone: lifecycle?.toLowerCase() === "running" ? "default" : "outline",
-      busy: false,
-      announce: headline,
-      detailsAvailable: false,
-    }
-  }
+  if (!job || job.state === "succeeded") return lifecycleStatusView(lifecycle)
   if (job.state === "failed") {
     const headline = FAILED_HEADLINE[job.activity]
     return {
