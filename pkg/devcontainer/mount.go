@@ -22,6 +22,10 @@ func getWorkspace(
 	workspaceFolder, workspaceID string,
 	conf *config.DevContainerConfig,
 ) (mount, containerFolder string) {
+	if isDockerComposeConfig(conf) && conf.WorkspaceFolder == "" {
+		return "", "/"
+	}
+
 	if conf.WorkspaceMount == nil {
 		containerFolder = containerMountFolder(conf, workspaceID)
 		return withDefaultConsistency(fmt.Sprintf(

@@ -28,7 +28,7 @@ func ResolveAgentConfig(workspaceClient client.BaseWorkspaceClient) provider.Pro
 }
 
 // ResolveWorkdir returns the container working directory: the explicit one,
-// else the merged devcontainer workspace folder, else /workspaces/<name>.
+// else the resolved devcontainer workspace folder, else /workspaces/<name>.
 func ResolveWorkdir(workdir string, workspaceClient client.BaseWorkspaceClient) string {
 	if workdir != "" {
 		return workdir
@@ -50,9 +50,5 @@ func mergedWorkspaceFolder(workspaceClient client.BaseWorkspaceClient) string {
 		log.Warnf("error loading workspace result for workdir resolution: %v", err)
 		return ""
 	}
-	if result == nil || result.MergedConfig == nil {
-		return ""
-	}
-
-	return result.MergedConfig.WorkspaceFolder
+	return result.WorkspaceFolder()
 }
