@@ -314,7 +314,9 @@ func (cmd *UpCmd) registerWorkspaceRuntimeFlags(upCmd *cobra.Command) {
 				"poll progress with 'workspace task get <id>' or 'workspace task logs <id> -f'").
 			Shorthand("d"),
 		flags.String(&cmd.WaitFor, names.WaitFor, "",
-			"Internal: lifecycle phase to finish before returning").Hidden(),
+			"Lifecycle command to finish before returning, so that its failure fails up: "+
+				"onCreateCommand, updateContentCommand, postCreateCommand or postStartCommand. "+
+				"A later waitFor in devcontainer.json still applies"),
 		flags.Bool(
 			&cmd.RestrictHostAccess,
 			names.RestrictHostAccess,

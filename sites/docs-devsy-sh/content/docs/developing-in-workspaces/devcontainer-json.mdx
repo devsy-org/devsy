@@ -116,6 +116,12 @@ A `postStartCommand` that asks for input needs an attached terminal. Add `--inte
 
 `onCreateCommand`, `updateContentCommand`, `postCreateCommand`, and `postStartCommand` count as done only after they succeed. If one fails or is interrupted, the next `devsy workspace up` runs it again, so write these commands to be safe to run twice. An interrupted command that is still running in the container is waited for first.
 
+`devsy workspace up` exits with an error when a command it waits for fails, and the workspace stays so you can fix it. A script that needs a later command to succeed can wait for it:
+
+```sh
+devsy workspace up . --wait-for postCreateCommand
+```
+
 A command that runs after `up` returns reports its failure in the setup logs, and the next `up` warns that it failed. Read the logs with `devsy workspace logs <workspace> --source setup`.
 
 ## Environment variables in devcontainer.json
