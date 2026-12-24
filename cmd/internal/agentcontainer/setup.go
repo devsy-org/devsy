@@ -422,6 +422,7 @@ func (cmd *SetupContainerCmd) launchWorkers(
 	workers *workerReadiness,
 ) {
 	if !deferred.Empty() {
+		reportDeferredHooks(state, deferred)
 		if err := cmd.startDeferredHooks(state, resolvedSetupInfo, workers); err != nil {
 			log.Errorf("failed to start deferred lifecycle hooks: %v", err)
 		}
@@ -429,6 +430,27 @@ func (cmd *SetupContainerCmd) launchWorkers(
 
 	if err := cmd.startPostAttachHooks(state, workers); err != nil {
 		log.Errorf("failed to start postAttachCommand: %v", err)
+	}
+}
+
+func reportDeferredHooks(state *containerState, deferred setup.DeferredHooks) {
+	workspaceID := "<workspace>"
+	if ref := state.workspaceInfo.SetupRun; ref != nil && ref.WorkspaceID != "" {
+		workspaceID = ref.WorkspaceID
+	}
+	followLogs := "devsy workspace logs " + workspaceID + " --source setup --follow"
+	if failed := deferred.FailedEarlier(); len(failed) > 0 {
+		log.Warnf(
+			"%s failed on an earlier start and is running again; check it with: %s",
+			strings.Join(failed, ", "), followLogs,
+		)
+		return
+	}
+	if pending := deferred.Pending(); len(pending) > 0 {
+		log.Warnf(
+			"%s still running in the background; follow with: %s",
+			strings.Join(pending, ", "), followLogs,
+		)
 	}
 }
 

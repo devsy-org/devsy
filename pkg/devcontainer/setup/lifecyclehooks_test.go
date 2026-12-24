@@ -740,12 +740,9 @@ func (s *LifecycleHookTestSuite) TestPostAttachHooksRunEveryTime() {
 func (s *LifecycleHookTestSuite) TestPostCreateHookUsesOnceSemantics() {
 	t := s.T()
 
-	// postCreateCommand passes container.Created as content to shouldSkipHook.
-	// When content is non-empty, shouldSkipHook uses a marker file to ensure
-	// the hook runs only once per container creation.
-	skip, err := shouldSkipHook("test-postCreate", "")
+	_, claimed, err := claimMarker(context.Background(), "test-postCreate", "")
 	assert.NoError(t, err)
-	assert.False(t, skip, "empty content should never skip")
+	assert.True(t, claimed, "empty content should never skip")
 
 	// Verify that preAttachPhaseParams sets content for postCreate and postStart.
 	env := lifecycleEnv{remoteUser: "test", workspaceFolder: "/tmp"}
@@ -782,17 +779,10 @@ func (s *LifecycleHookTestSuite) TestPostCreateHookUsesOnceSemantics() {
 func (s *LifecycleHookTestSuite) TestPostAttachHookHasNoOnceGuard() {
 	t := s.T()
 
-	// RunPostAttachHooks passes content="" which means shouldSkipHook always
-	// returns false - the hook runs every time. Verify the contract.
-	skip, err := shouldSkipHook("postAttachCommands", "")
-	assert.NoError(t, err)
-	assert.False(t, skip, "postAttachCommand must never be skipped (content is always empty)")
-
-	// Call shouldSkipHook multiple times with empty content - must never skip.
 	for i := range 5 {
-		skip, err := shouldSkipHook("postAttachCommands", "")
+		_, claimed, err := claimMarker(context.Background(), "postAttachCommands", "")
 		assert.NoError(t, err)
-		assert.False(t, skip, "postAttachCommand must not skip on call %d", i)
+		assert.True(t, claimed, "postAttachCommand must not skip on call %d", i)
 	}
 }
 
