@@ -39,16 +39,59 @@ func DirectoryHash(srcPath string, excludePatterns, includeFiles []string) (stri
 		return "", err
 	}
 
-	files, err := collectFiles(srcPath, pm, includeFiles)
+	files, err := collectFiles(srcPath, pm, withSymlinkTargets(srcPath, includeFiles))
 	if err != nil {
 		return "", err
 	}
 
 	// Use dirhash.Hash1 for standard hashing
 	return dirhash.Hash1(files, func(name string) (io.ReadCloser, error) {
-		// #nosec G304 - file path is constructed from validated srcPath and filtered file list
-		return os.Open(filepath.Join(srcPath, filepath.FromSlash(name)))
+		return openEntry(srcPath, filepath.Join(srcPath, filepath.FromSlash(name)))
 	})
+}
+
+func openEntry(srcPath, entry string) (io.ReadCloser, error) {
+	info, err := os.Lstat(entry)
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 && !isRegularFileInside(srcPath, entry) {
+		target, err := os.Readlink(entry)
+		if err != nil {
+			return nil, err
+		}
+		return io.NopCloser(strings.NewReader("symlink:" + filepath.ToSlash(target))), nil
+	}
+	// #nosec G304 - file path is constructed from validated srcPath and filtered file list
+	return os.Open(entry)
+}
+
+func isRegularFileInside(srcPath, entry string) bool {
+	resolved, err := filepath.EvalSymlinks(entry)
+	if err != nil {
+		return false
+	}
+	relative, err := filepath.Rel(srcPath, resolved)
+	if err != nil || !filepath.IsLocal(relative) {
+		return false
+	}
+	info, err := os.Stat(resolved)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func withSymlinkTargets(srcPath string, includeFiles []string) []string {
+	expanded := slices.Clone(includeFiles)
+	for _, include := range includeFiles {
+		resolved, err := filepath.EvalSymlinks(filepath.Join(srcPath, filepath.FromSlash(include)))
+		if err != nil {
+			continue
+		}
+		relative, err := filepath.Rel(srcPath, resolved)
+		if err == nil && filepath.IsLocal(relative) {
+			expanded = append(expanded, filepath.ToSlash(relative))
+		}
+	}
+	return expanded
 }
 
 func validateAndPreparePath(srcPath string) (string, error) {
@@ -136,7 +179,7 @@ func (w *fileWalker) processEntry(relFilePath string, d os.DirEntry) error {
 		return nil
 	}
 
-	if !d.IsDir() {
+	if d.Type().IsRegular() || d.Type()&os.ModeSymlink != 0 {
 		*w.retFiles = append(*w.retFiles, relFilePath)
 	}
 

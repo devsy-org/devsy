@@ -414,6 +414,9 @@ func (r *runner) findPrebuildImage(
 	for _, prebuildRepo := range options.PrebuildRepositories {
 		prebuildImage := prebuildRepo + ":" + params.prebuildHash
 		imageDetails, err := r.lookupPrebuildImage(ctx, prebuildImage, params.targetArch)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if err != nil {
 			log.Infof(
 				"prebuild not used: %s: %s",

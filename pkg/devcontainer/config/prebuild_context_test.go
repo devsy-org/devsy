@@ -90,3 +90,18 @@ func TestLocalFeatureDirsStayInsideTheProject(t *testing.T) {
 		filepath.Join(devcontainer, "inside"), filepath.Join(root, "sibling"),
 	}, localFeatureDirs(config, devcontainer))
 }
+
+func TestLocalFeatureDirsFollowDependencies(t *testing.T) {
+	root := t.TempDir()
+	writeProjectFile(t, root, "a/devcontainer-feature.json",
+		`{"id":"a","version":"1.0.0","dependsOn":{"./b":{}}}`)
+	writeProjectFile(t, root, "b/devcontainer-feature.json",
+		`{"id":"b","version":"1.0.0","dependsOn":{"./a":{}}}`)
+
+	config := &DevContainerConfig{Origin: filepath.Join(root, "devcontainer.json")}
+	config.Features = map[string]any{"./a": nil}
+
+	require.Equal(t,
+		[]string{filepath.Join(root, "a"), filepath.Join(root, "b")},
+		localFeatureDirs(config, root))
+}
