@@ -79,7 +79,7 @@ func (s *AgentContainerLifecycleTerminalSuite) TestPreAttachClosesSessionOnInval
 	state := &containerState{
 		setupInfo: info,
 		workspaceInfo: &provider.ContainerWorkspaceInfo{
-			CLIOptions: provider.CLIOptions{
+			CLIOptions: provider.ContainerOptions{
 				LifecycleTerminal: &provider.LifecycleTerminalRequest{},
 			},
 		},
@@ -124,7 +124,7 @@ func (s *AgentContainerLifecycleTerminalSuite) TestSetupSignalContext() {
 func (s *AgentContainerLifecycleTerminalSuite) TestRunRejectsRequestVersionBeforeInitialization() {
 	t := s.T()
 	info := provider.ContainerWorkspaceInfo{
-		CLIOptions: provider.CLIOptions{
+		CLIOptions: provider.ContainerOptions{
 			LifecycleTerminal: &provider.LifecycleTerminalRequest{ProtocolVersion: 2},
 		},
 	}

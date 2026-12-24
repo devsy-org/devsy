@@ -165,41 +165,6 @@ type ContainerLifecycleOwner string
 // Devsy daemon, which owns the inactivity timer.
 const ContainerLifecycleOwnerManagedDaemon ContainerLifecycleOwner = "managedDaemon"
 
-type ContainerWorkspaceInfo struct {
-	// IDE holds the ide config options
-	IDE WorkspaceIDEConfig `json:"ide"`
-
-	// CLIOptions holds the cli options
-	CLIOptions CLIOptions `json:"cliOptions"`
-
-	// Dockerless holds custom dockerless configuration
-	Dockerless ProviderDockerlessOptions `json:"dockerless"`
-
-	// ContainerTimeout is the effective Go duration of inactivity after which
-	// the container is stopped. Empty disables it.
-	ContainerTimeout string `json:"containerInactivityTimeout,omitempty"`
-
-	// LifecycleOwner names the process that owns inactivity shutdown inside the
-	// container. Empty means the legacy detached daemon.
-	LifecycleOwner ContainerLifecycleOwner `json:"lifecycleOwner,omitempty"`
-
-	// Source is a WorkspaceSource to be used inside the container
-	Source WorkspaceSource `json:"source"`
-
-	// ContentFolder holds the folder where the content is stored
-	ContentFolder string `json:"contentFolder,omitempty"`
-
-	// PullFromInsideContainer determines if project should be pulled from Source when container starts
-	PullFromInsideContainer types.StrBool `json:"pullFromInsideContainer,omitempty"`
-
-	// Agent holds the agent info
-	Agent ProviderAgentConfig `json:"agent"`
-
-	// SetupRun names the retained setup history this container setup records
-	// into. Nil when no history is requested.
-	SetupRun *SetupRunRef `json:"setupRun,omitempty"`
-}
-
 // SetupRunRef identifies a retained setup history run and the workspace
 // generation it belongs to. It holds no secrets.
 type SetupRunRef struct {
@@ -411,6 +376,22 @@ type CLIOptions struct {
 	ForceDockerless bool `json:"forceDockerless,omitempty"`
 	// ForceInternalBuildKit forces the use of internal BuildKit instead of docker buildx.
 	ForceInternalBuildKit bool `json:"forceInternalBuildKit,omitempty"`
+}
+
+type GitCheckoutOptions struct {
+	CloneStrategy         git.CloneStrategy
+	LFSMode               git.LFSMode
+	RecursiveSubmodules   bool
+	StrictHostKeyChecking bool
+}
+
+func (o CLIOptions) GitCheckout() GitCheckoutOptions {
+	return GitCheckoutOptions{
+		CloneStrategy:         o.GitCloneStrategy,
+		LFSMode:               o.GitLFSMode,
+		RecursiveSubmodules:   o.GitCloneRecursiveSubmodules,
+		StrictHostKeyChecking: o.StrictHostKeyChecking,
+	}
 }
 
 // BuildOptions extends CLIOptions with additional build-specific configuration.

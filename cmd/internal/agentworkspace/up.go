@@ -734,10 +734,10 @@ func prepareGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) 
 
 	return agent.CloneRepositoryForWorkspace(ctx, agent.CloneWorkspaceParams{
 		Source:       &params.workspaceInfo.Workspace.Source,
-		AgentConfig:  &params.workspaceInfo.Agent,
+		Agent:        provider.ContainerAgentConfig{Local: params.workspaceInfo.Agent.Local},
 		WorkspaceDir: params.workspaceInfo.ContentFolder,
 		Helper:       params.gitHelper,
-		Options:      params.workspaceInfo.CLIOptions,
+		Git:          params.workspaceInfo.CLIOptions.GitCheckout(),
 		Reporter:     params.reporter,
 	})
 }

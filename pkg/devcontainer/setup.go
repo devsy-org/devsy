@@ -382,30 +382,15 @@ func (r *runner) compressWorkspaceConfig(
 	dockerless, imageEntrypoint bool,
 ) (string, error) {
 	cliOptions := r.workspaceConfig.CLIOptions
-	cliOptions.SecretsEnv = nil
-	cliOptions.SecretsMount = nil
-	cliOptions.BuildSecrets = nil
-	cliOptions.GitToken = nil
-	cliOptions.Secrets = nil
-	cliOptions.EnvVars = nil
-	cliOptions.BuildSecretNames = nil
-	cliOptions.GitTokenSecret = ""
-	cliOptions.GitTokenUsername = ""
-	cliOptions.InitEnv = nil
-
 	workspaceConfig := &provider2.ContainerWorkspaceInfo{
 		IDE:              r.workspaceConfig.Workspace.IDE,
-		CLIOptions:       cliOptions,
+		CLIOptions:       provider2.NewContainerOptions(cliOptions),
 		Dockerless:       r.workspaceConfig.Agent.Dockerless,
 		ContainerTimeout: r.workspaceConfig.Agent.ContainerTimeout,
-		Source:           r.workspaceConfig.Workspace.Source,
-		Agent:            r.workspaceConfig.Agent,
-		ContentFolder:    r.workspaceConfig.ContentFolder,
+		Source:           provider2.NewContainerSource(r.workspaceConfig.Workspace.Source),
+		Agent:            provider2.ContainerAgentConfig{Local: r.workspaceConfig.Agent.Local},
 		SetupRun:         r.setupRunRef(cliOptions),
 	}
-	workspaceConfig.Agent.Kubernetes.ImageConfigFile = ""
-	workspaceConfig.Agent.Docker.Env = nil
-	workspaceConfig.Agent.Apple.Env = nil
 	lifecycle, err := r.lifecycleOptions(mergedConfig, dockerless, imageEntrypoint)
 	if err != nil {
 		return "", err
