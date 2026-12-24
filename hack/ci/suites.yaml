@@ -441,7 +441,7 @@ e2e:
       host_setup: [remove-docker]
       post_checks: [docker-installed]
     - { group: integration, label: exec, paths: ["e2e/tests/exec/**", "cmd/workspace/exec.go", "pkg/driver/docker/**", "pkg/ssh/**"] }
-    - { group: integration, label: ci, paths: ["e2e/tests/ci/**", "cmd/repro/**", "internal/repro/**", "pkg/devcontainer/hostaccess.go", "cmd/workspace/up/up.go", "cmd/workspace/build.go", "cmd/workspace/**", "pkg/git/**", "pkg/workspace/**"] }
+    - { group: integration, label: ci, paths: ["e2e/tests/ci/**", "cmd/repro/**", "internal/repro/**", "internal/restricted/**", "pkg/devcontainer/restricted.go", "cmd/workspace/up/up.go", "cmd/workspace/build.go", "cmd/workspace/**", "pkg/git/**", "pkg/workspace/**"] }
     - { group: integration, label: feature, paths: ["e2e/tests/feature/**", "cmd/feature/**", "pkg/devcontainer/feature/**", "pkg/image/**"] }
     - { group: integration, label: extends-up, paths: ["e2e/tests/extends-up/**", "pkg/devcontainer/config/**"] }
     - { group: integration, label: down, paths: ["e2e/tests/down/**", "cmd/workspace/stop.go", "cmd/workspace/delete.go", "pkg/workspace/**"] }

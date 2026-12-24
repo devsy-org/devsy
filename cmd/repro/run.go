@@ -15,6 +15,7 @@ import (
 	workspacecmd "github.com/devsy-org/devsy/cmd/workspace"
 	"github.com/devsy-org/devsy/cmd/workspace/up"
 	"github.com/devsy-org/devsy/internal/repro"
+	"github.com/devsy-org/devsy/internal/restricted"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer"
@@ -24,7 +25,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/random"
-	"github.com/devsy-org/devsy/pkg/secrets"
 	"github.com/devsy-org/devsy/pkg/status"
 	"github.com/devsy-org/devsy/pkg/version"
 	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
@@ -62,7 +62,7 @@ func Run(ctx context.Context, options Options) (record repro.Record, err error) 
 	if err != nil {
 		return record, err
 	}
-	withholdCredentials(run.devsyConfig)
+	restricted.WithholdCredentials(run.devsyConfig)
 
 	source, discard, err := run.checkoutDirectory(recipe.Repository)
 	if err != nil {
@@ -150,43 +150,7 @@ func (r *runner) prepareSource(source string) error {
 	if err := r.chooseDevContainer(source); err != nil || r.TrustRepository {
 		return err
 	}
-	if err := checkExtends(source, r.config.DevContainerPath); err != nil {
-		return err
-	}
-	_, found, err := secrets.LoadProjectConfigFromRootWithOptions(
-		source, r.config.DevContainerPath, r.config.DevContainerID)
-	if err != nil {
-		return err
-	}
-	if found {
-		return errors.New("the repository asks for secrets from your machine, " +
-			"which needs the repository to be trusted")
-	}
-	return nil
-}
-
-func checkExtends(source, chosen string) error {
-	profiles, err := filepath.Glob(filepath.Join(source, ".devcontainer", "*", "devcontainer.json"))
-	if err != nil {
-		return err
-	}
-	candidates := []string{chosen, ".devcontainer/devcontainer.json", ".devcontainer.json"}
-	for _, profile := range profiles {
-		relative, err := filepath.Rel(source, profile)
-		if err != nil {
-			return err
-		}
-		candidates = append(candidates, relative)
-	}
-	for _, candidate := range candidates {
-		if candidate == "" {
-			continue
-		}
-		if err := devcconfig.CheckExtendsContained(source, candidate); err != nil {
-			return err
-		}
-	}
-	return nil
+	return restricted.CheckSource(source, r.config.DevContainerPath, r.config.DevContainerID)
 }
 
 func (r *runner) chooseDevContainer(source string) error {
@@ -200,30 +164,6 @@ func (r *runner) chooseDevContainer(source string) error {
 	}
 	r.config.DevContainerSource = r.Recipe.DevContainer
 	return devcontainer.ResolveSourceSpec(&r.config)
-}
-
-func withholdCredentials(devsyConfig *config.Config) {
-	current := devsyConfig.Current()
-	if current.Options == nil {
-		current.Options = map[string]config.OptionValue{}
-	}
-	for _, option := range []string{
-		config.ContextOptionSSHAgentForwarding,
-		config.ContextOptionSSHAddPrivateKeys,
-		config.ContextOptionGPGAgentForwarding,
-		config.ContextOptionGitSSHSignatureForwarding,
-		config.ContextOptionSSHInjectDockerCredentials,
-		config.ContextOptionSSHInjectGitCredentials,
-		config.ContextOptionGitHubCLIForwarding,
-	} {
-		current.Options[option] = config.OptionValue{Value: config.BoolFalse, UserProvided: true}
-	}
-	for _, option := range []string{
-		config.ContextOptionDotfilesURL,
-		config.ContextOptionDotfilesScript,
-	} {
-		current.Options[option] = config.OptionValue{UserProvided: true}
-	}
 }
 
 func (r *runner) createWorkspace(
