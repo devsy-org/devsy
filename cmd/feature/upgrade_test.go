@@ -105,85 +105,8 @@ func TestUpgradeCmd_FindUpgradeable_FiltersTargets(t *testing.T) {
 		"./local-feature": map[string]any{},
 	}
 
-	results := cmd.findUpgradeable(features, nil, nil)
+	results := cmd.findUpgradeable(features, nil)
 	assert.Empty(t, results)
-}
-
-func goEntry() outdatedEntry {
-	return outdatedEntry{
-		id:     testFeatureGo + ":" + testFeatureGoV121,
-		pin:    testFeatureGoV121,
-		latest: "1.23.4",
-	}
-}
-
-const (
-	testMinorRelease = "1.2.0"
-	testNextRelease  = "1.3.1"
-	testMajorRelease = "2.0.0"
-)
-
-type compareCase struct {
-	name, pin, locked string
-	outdated          bool
-	current, wanted   string
-	raised            string
-}
-
-var compareCases = []compareCase{
-	{
-		name: "major pin behind a new major", pin: "1", locked: testMinorRelease, outdated: true,
-		current: testMinorRelease, wanted: testNextRelease, raised: "2",
-	},
-	{name: "newest major already locked", pin: "2", locked: testMajorRelease},
-	{name: "newest major without a lockfile", pin: "2"},
-	{
-		name: "stale lock under the newest major", pin: "2", locked: "1.9.0", outdated: true,
-		current: "1.9.0", wanted: testMajorRelease,
-	},
-	{
-		name: "minor pin keeps its precision", pin: "1.2", outdated: true,
-		current: testMinorRelease, wanted: testMinorRelease, raised: "2.0",
-	},
-	{
-		name: "exact pin", pin: testNextRelease, outdated: true,
-		current: testNextRelease, wanted: testNextRelease, raised: testMajorRelease,
-	},
-	{
-		name: "latest tag follows the lockfile", pin: tagLatest, locked: testNextRelease,
-		outdated: true, current: testNextRelease, wanted: testMajorRelease,
-	},
-	{name: "named tag is left alone", pin: "nightly"},
-}
-
-func TestCompareVersions(t *testing.T) {
-	tags := []string{
-		"1", "1.2", testMinorRelease, "1.3", testNextRelease,
-		"2", "2.0", testMajorRelease, "3.0.0-rc.1", tagLatest,
-	}
-	for _, tt := range compareCases {
-		t.Run(tt.name, func(t *testing.T) {
-			entry, outdated := compareVersions(tt.pin, tt.locked, tags)
-			assert.Equal(t, tt.outdated, outdated)
-			assert.Equal(t, tt.current, entry.current)
-			assert.Equal(t, tt.wanted, entry.wanted)
-			raised, _ := raisedPin(entry)
-			assert.Equal(t, tt.raised, raised)
-		})
-	}
-}
-
-func TestUpgradeCmd_ApplyUpgrades_LeavesLongerTagsAlone(t *testing.T) {
-	configPath := writeTestConfig(t, `{"features": {"a/b:1": {}, "a/b:1.2.3": {}}}`)
-
-	cmd := &UpgradeCmd{}
-	require.NoError(t, cmd.applyUpgrades(configPath, []outdatedEntry{
-		{id: "a/b:1", pin: "1", latest: "2.0.0"},
-	}))
-
-	result, err := os.ReadFile(configPath) //nolint:gosec // G304 -- test file
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"features": {"a/b:2": {}, "a/b:1.2.3": {}}}`, string(result))
 }
 
 func writeTestConfig(t *testing.T, content string) string {
@@ -207,7 +130,7 @@ func TestUpgradeCmd_ApplyUpgrades_WritesFile(t *testing.T) {
 
 	cmd := &UpgradeCmd{}
 	outdated := []outdatedEntry{
-		goEntry(),
+		{repo: testFeatureGo, current: testFeatureGoV121, latest: testFeatureGoV123},
 	}
 
 	err := cmd.applyUpgrades(configPath, outdated)
@@ -216,7 +139,7 @@ func TestUpgradeCmd_ApplyUpgrades_WritesFile(t *testing.T) {
 	result, err := os.ReadFile(configPath) //nolint:gosec // G304 -- test file
 	require.NoError(t, err)
 
-	assert.Contains(t, string(result), testFeatureGo+":"+testFeatureGoV123+`"`)
+	assert.Contains(t, string(result), testFeatureGo+":"+testFeatureGoV123)
 	assert.Contains(t, string(result), "ghcr.io/devcontainers/features/node:18")
 	assert.NotContains(t, string(result), testFeatureGo+":"+testFeatureGoV121)
 }
@@ -231,7 +154,7 @@ func TestUpgradeCmd_ApplyUpgrades_PreservesFormatting(t *testing.T) {
 
 	cmd := &UpgradeCmd{}
 	outdated := []outdatedEntry{
-		goEntry(),
+		{repo: testFeatureGo, current: testFeatureGoV121, latest: testFeatureGoV123},
 	}
 
 	err := cmd.applyUpgrades(configPath, outdated)
@@ -241,7 +164,7 @@ func TestUpgradeCmd_ApplyUpgrades_PreservesFormatting(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Contains(t, string(result), "// This is a comment")
-	assert.Contains(t, string(result), testFeatureGo+":"+testFeatureGoV123+`"`)
+	assert.Contains(t, string(result), testFeatureGo+":"+testFeatureGoV123)
 }
 
 func TestUpgradeCmd_ApplyUpgrades_MultipleFeatures(t *testing.T) {
@@ -254,8 +177,8 @@ func TestUpgradeCmd_ApplyUpgrades_MultipleFeatures(t *testing.T) {
 
 	cmd := &UpgradeCmd{}
 	outdated := []outdatedEntry{
-		goEntry(),
-		{id: "ghcr.io/devcontainers/features/node:18", pin: "18", latest: "22.1.0"},
+		{repo: testFeatureGo, current: testFeatureGoV121, latest: testFeatureGoV123},
+		{repo: "ghcr.io/devcontainers/features/node", current: "18", latest: "22"},
 	}
 
 	err := cmd.applyUpgrades(configPath, outdated)
@@ -264,6 +187,6 @@ func TestUpgradeCmd_ApplyUpgrades_MultipleFeatures(t *testing.T) {
 	result, err := os.ReadFile(configPath) //nolint:gosec // G304 -- test file
 	require.NoError(t, err)
 
-	assert.Contains(t, string(result), testFeatureGo+":"+testFeatureGoV123+`"`)
-	assert.Contains(t, string(result), `ghcr.io/devcontainers/features/node:22"`)
+	assert.Contains(t, string(result), testFeatureGo+":"+testFeatureGoV123)
+	assert.Contains(t, string(result), "ghcr.io/devcontainers/features/node:22")
 }

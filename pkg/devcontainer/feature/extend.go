@@ -449,7 +449,6 @@ type featureProcessor struct {
 	secretOpts         *SecretOptions
 	lock               *lockfileState
 	ctx                context.Context
-	skipSecrets        bool
 }
 
 // featureKind identifies how a feature is sourced, which determines whether it
@@ -568,17 +567,14 @@ func (p *featureProcessor) processFeature(
 		return nil, err
 	}
 
-	resolvedOptions := featureOptions
-	if !p.skipSecrets {
-		resolvedOptions, err = resolveSecretsForFeature(
-			featureID,
-			featureConfig,
-			featureOptions,
-			p.secretOpts,
-		)
-		if err != nil {
-			return nil, err
-		}
+	resolvedOptions, err := resolveSecretsForFeature(
+		featureID,
+		featureConfig,
+		featureOptions,
+		p.secretOpts,
+	)
+	if err != nil {
+		return nil, err
 	}
 
 	p.recordLockEntry(featureID, res, featureConfig)
