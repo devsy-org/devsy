@@ -32,6 +32,7 @@ const (
 	CodeSecretNotFound             Code = "secret_not_found"
 	CodeWorkspaceNotRunning        Code = "workspace_not_running"
 	CodeWorkspaceNotFound          Code = "workspace_not_found"
+	CodeVersionListUnsupported     Code = "provider_version_listing_unsupported"
 )
 
 type CLIError struct {
@@ -98,6 +99,8 @@ var ErrRateLimited = errors.New("rate limited")
 var ErrWorkspaceNotRunning = errors.New("workspace is not running")
 
 var ErrWorkspaceNotFound = errors.New("workspace not found")
+
+var ErrVersionListUnsupported = errors.New("provider source does not support version listing")
 
 const workspaceNotFoundHint = "Run 'devsy workspace list' to see existing workspaces."
 
@@ -168,6 +171,7 @@ var classifiers = []func(error) *CLIError{
 	classifyRateLimit,
 	classifyNotRunning,
 	classifyNotFound,
+	classifyVersionListUnsupported,
 	classifyContextError,
 	classifyDockerDaemonError,
 }
@@ -214,6 +218,13 @@ func classifyNotFound(err error) *CLIError {
 	classified := NewWorkspaceNotFound(err.Error())
 	classified.wrapped = err
 	return classified
+}
+
+func classifyVersionListUnsupported(err error) *CLIError {
+	if !errors.Is(err, ErrVersionListUnsupported) {
+		return nil
+	}
+	return &CLIError{Code: CodeVersionListUnsupported, Message: err.Error(), wrapped: err}
 }
 
 func classifyContextError(err error) *CLIError {
