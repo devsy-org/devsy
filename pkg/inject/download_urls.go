@@ -22,9 +22,9 @@ type DownloadURLs struct {
 	PreferredArm string
 }
 
-func (u *DownloadURLs) PreferBinary(baseURL, name string) {
-	u.PreferredAmd = binaryURL(baseURL, name+"-linux-amd64")
-	u.PreferredArm = binaryURL(baseURL, name+"-linux-arm64")
+func (u *DownloadURLs) PreferWorkspaceAgent(baseURL string) {
+	u.PreferredAmd = binaryURL(baseURL, config.WorkspaceAgentFileName("amd64"))
+	u.PreferredArm = binaryURL(baseURL, config.WorkspaceAgentFileName("arm64"))
 }
 
 func binaryURL(baseURL, binary string) string {
