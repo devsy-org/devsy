@@ -21,11 +21,14 @@ Add the daemon and an agent to `.devcontainer/devcontainer.json`. This example i
 {
   "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
   "postCreateCommand": "npm install -g @getpaseo/cli @anthropic-ai/claude-code",
-  "postStartCommand": "paseo daemon start"
+  "postStartCommand": "paseo daemon start",
+  "waitFor": "postCreateCommand"
 }
 ```
 
-If you already have a dev container, add the two commands to it instead.
+`waitFor` makes `devsy workspace up` wait until the install finishes.
+
+If you already have a dev container, add the two commands and `waitFor` to it instead. With Devsy 1.32.0 or later, you can also install an agent with [`--features`](./create-a-workspace.mdx#coding-agents).
 
 ## Start the workspace and sign in
 

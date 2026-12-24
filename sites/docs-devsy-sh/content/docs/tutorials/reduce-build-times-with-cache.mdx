@@ -7,13 +7,15 @@ Devsy can use a container registry as a remote build cache. Later builds reuse t
 
 ## Set up
 
-Point Devsy at a registry path, in the form `domain/project/repo`:
+You need a registry that you can push to. Log in to it first with `docker login`.
+
+Point Devsy at a repository in that registry, in the form `domain/project/repo`:
 
 ```
 devsy context set -o REGISTRY_CACHE=gcr.io/my-project/my-dev-env
 ```
 
-The Docker provider needs the containerd image store in the Docker daemon. Add this to your existing `/etc/docker/daemon.json`, or use **Settings > Docker Engine** in Docker Desktop. Keep the other settings in the file:
+The Docker provider needs the containerd image store in the Docker daemon. New installs of Docker Engine 29 or later use it by default. To enable it, add this to your existing `/etc/docker/daemon.json`, or use **Settings > Docker Engine** in Docker Desktop. Keep the other settings in the file:
 
 ```json
 {
@@ -38,10 +40,10 @@ Switching the storage backend keeps images and containers. Items stored under th
 Build the workspace image once to fill the cache:
 
 ```
-devsy workspace build my-workspace
+devsy workspace build .
 ```
 
-Later builds pull cached layers and rebuild only what changed.
+Run this in your project folder, or pass a workspace name. Only `devsy workspace build` writes to the cache. `devsy workspace up` and later builds read it and rebuild only what changed. Run the build again, for example in CI, to refresh the cache.
 
 ## How Devsy detects changes
 
@@ -49,4 +51,4 @@ Devsy finds the files that affect the build from your Dockerfile and `devcontain
 
 ## Builds in Kubernetes
 
-With the Kubernetes driver and no container runtime on your machine, Devsy builds the image in the cluster with Kaniko. Kaniko builds without a Docker daemon. Whether the build runs without root depends on the base image and Dockerfile commands.
+With the Kubernetes driver and no container runtime on your machine, Devsy builds the image in the cluster with its dockerless builder, which is based on Kaniko. It builds without a Docker daemon. Whether the build runs without root depends on the base image and Dockerfile commands.

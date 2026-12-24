@@ -23,4 +23,14 @@ If you installed with Homebrew, upgrade with:
 brew upgrade devsy
 ```
 
-Otherwise, run the install script again (`curl -L https://devsy.sh/install.sh | sh`), or repeat the manual download from [Install Devsy CLI](./install.mdx#install-devsy-cli).
+If you used the install script or downloaded the binary, run:
+
+```sh
+devsy update
+```
+
+Add `--dry-run` to see which version it would download, `--version` to pick a release, or `--channel beta` to include prereleases. The command needs write access to the `devsy` binary. It does not update a Homebrew installation.
+
+You can also run the install script again (`curl -L https://devsy.sh/install.sh | sh`), or repeat the manual download from [Install Devsy CLI](./install.mdx#install-devsy-cli). If you installed with mise, upgrade with mise.
+
+Check the result with `devsy --version`.

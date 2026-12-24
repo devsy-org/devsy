@@ -661,3 +661,45 @@ describe("Watcher scheduled status polling", () => {
     expect(cli.runRaw).toHaveBeenCalledTimes(1)
   })
 })
+
+describe("load errors", () => {
+  it("reports a failed provider poll and clears it on recovery", async () => {
+    let fail = true
+    const send = vi.fn()
+    const window = {
+      isDestroyed: () => false,
+      webContents: { send, isDestroyed: () => false },
+    }
+    const { watcher } = makeWatcher(
+      async () => {
+        if (fail) throw new Error("cli is broken")
+        return {}
+      },
+      [],
+      undefined,
+      () => window,
+    )
+    const last = () =>
+      send.mock.calls
+        .filter(([channel]) => channel === "providers-changed")
+        .at(-1)?.[1]
+
+    await watcher.refreshProviders()
+    expect(last()).toMatchObject({ loadError: "cli is broken" })
+
+    fail = false
+    await watcher.refreshProviders()
+    expect(last()?.loadError).toBeUndefined()
+  })
+
+  it("puts a failed workspace poll in the snapshot until it recovers", async () => {
+    const { watcher, cli } = makeWatcher(async () => ({}))
+    cli.run.mockRejectedValueOnce(new Error("cli is broken"))
+
+    await expect(watcher.refreshWorkspaces()).rejects.toThrow("cli is broken")
+    expect(watcher.workspaceSnapshot().loadError).toBe("cli is broken")
+
+    await watcher.refreshWorkspaces()
+    expect(watcher.workspaceSnapshot().loadError).toBeUndefined()
+  })
+})

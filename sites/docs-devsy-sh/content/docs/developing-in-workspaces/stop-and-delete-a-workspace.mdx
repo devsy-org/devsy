@@ -49,6 +49,8 @@ devsy workspace up github.com/org/repo --expires-after 8h --on-expiry delete
 A workspace set to `delete` is removed after it expires, including work that was not pushed.
 </Callout>
 
+To change the time, pass `--expires-after` again on `devsy workspace up`. The new time counts from now. `--on-expiry` changes only the action of an expiry that has not passed.
+
 `devsy workspace up` on an expired workspace starts it and removes the expiry. Platform workspaces from a proxy provider cannot have an expiry. Imported workspaces are stopped but never deleted.
 
 ## Delete a workspace
@@ -63,7 +65,9 @@ From the CLI, run:
 devsy workspace delete my-workspace
 ```
 
-`devsy workspace down` and `devsy workspace rm` are aliases for the same command.
+`devsy workspace down` and `devsy workspace rm` are aliases for the same command. Scripts can add `--ignore-not-found` so that a missing workspace counts as success. For Docker Compose workspaces, add `--remove-volumes` to remove named volumes too.
+
+For a workspace created from an [existing container](./create-a-workspace.mdx#devsy-cli), delete stops the container but does not remove it.
 
 If the provider is unreachable, force the delete:
 

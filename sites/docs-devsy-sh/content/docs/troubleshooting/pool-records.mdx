@@ -3,6 +3,8 @@ title: Pool records
 sidebar_label: Pool records
 ---
 
+This page helps when an [agent pool](../developing-in-workspaces/agent-pools.mdx) does not start, and describes its workspace limits.
+
 A pool keeps its records in the `sessions/` and `keys/` folders of the pool directory. If it finds a file it does not expect there, it refuses it with a message such as `sessions: unexpected entry in the record directory: "notes.txt"`. The message names the folder and the file.
 
 Open that folder and check the file. The pool does not delete it for you. Once you are sure it is not a pool record, remove it and restart the pool.

@@ -12,6 +12,8 @@ devsy machine create <name> --provider <provider-name>
 devsy machine list
 ```
 
+The provider must be a machine provider that is already [added](../managing-providers/manage-providers.mdx#add-a-provider). To choose a machine size, see [set provider options](../managing-providers/manage-providers.mdx#set-provider-options). To put a workspace on this machine, run `devsy workspace up <source> --provider <provider-name> --machine <name>`.
+
 ## Check and inspect
 
 ```sh
@@ -20,7 +22,7 @@ devsy machine describe <name>
 devsy machine inspect <name>
 ```
 
-`describe` prints the provider's summary. `inspect` prints the machine configuration as JSON. Sensitive options are redacted, and hidden options are left out.
+`describe` prints the provider's summary. `inspect` prints the machine configuration as JSON. It masks password options and leaves out hidden options.
 
 ## Connect
 
@@ -35,6 +37,10 @@ devsy machine stop <name>
 devsy machine start <name>
 devsy machine delete <name>
 ```
+
+## When a command fails
+
+In Devsy 1.31.0 or later, a failed machine create, start, stop or delete ends its error with the last lines the provider printed, under `provider output:`. Devsy masks password values in those lines. Check them first for quota, permission or sign-in errors.
 
 <Callout type="warn">
 Deleting a machine cannot be undone. You lose all workspace containers and data on it.

@@ -100,10 +100,12 @@ interface WorkspacesPayload {
   revision: number
   workspaces: Workspace[]
   jobs?: Record<string, WorkspaceJob>
+  loadError?: string
 }
 interface ProvidersPayload {
   providers: Provider[]
   jobs?: Record<string, ProviderJob>
+  loadError?: string
 }
 interface MachinesPayload {
   machines: Machine[]
@@ -118,6 +120,7 @@ export function onWorkspacesChanged(
     workspaces: Workspace[],
     jobs: Record<string, WorkspaceJob>,
     revision: number,
+    loadError?: string,
   ) => void,
 ): Promise<UnlistenFn> {
   return listen<WorkspacesPayload>(EVENT_NAMES.WORKSPACES_CHANGED, (event) => {
@@ -125,15 +128,24 @@ export function onWorkspacesChanged(
       event.payload.workspaces,
       event.payload.jobs ?? {},
       event.payload.revision,
+      event.payload.loadError,
     )
   })
 }
 
 export function onProvidersChanged(
-  callback: (providers: Provider[], jobs: Record<string, ProviderJob>) => void,
+  callback: (
+    providers: Provider[],
+    jobs: Record<string, ProviderJob>,
+    loadError?: string,
+  ) => void,
 ): Promise<UnlistenFn> {
   return listen<ProvidersPayload>(EVENT_NAMES.PROVIDERS_CHANGED, (event) => {
-    callback(event.payload.providers, event.payload.jobs ?? {})
+    callback(
+      event.payload.providers,
+      event.payload.jobs ?? {},
+      event.payload.loadError,
+    )
   })
 }
 

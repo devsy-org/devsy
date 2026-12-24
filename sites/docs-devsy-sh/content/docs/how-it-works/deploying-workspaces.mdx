@@ -14,7 +14,8 @@ sidebar_label: Deploying workspaces
 2. Devsy pulls the source and the `devcontainer.json` from Git or a local folder.
 3. The agent builds the workspace image. See [Building](#building).
 4. The agent starts the devcontainer through the driver, such as the Docker daemon or the Kubernetes API.
-5. Devsy starts a daemon that stops the machine or container when it is idle. It also sets up credentials and opens your IDE.
+5. Devsy installs the [agent](../developing-providers/agent.mdx#the-agent-inside-the-workspace) in the container.
+6. Devsy starts a daemon that stops the machine or container when it is idle. It also sets up credentials and opens your IDE.
 
 With `devsy workspace up --from-snapshot <ref>`, Devsy restores a [snapshot](../developing-in-workspaces/workspace-snapshots.mdx) and skips the build.
 

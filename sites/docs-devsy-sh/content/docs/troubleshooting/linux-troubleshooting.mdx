@@ -29,7 +29,13 @@ For locked-down accounts, ask the administrator to permit `/bin/sh` and the requ
 
 ### VS Code SSH connection timeout
 
-If Remote - SSH reports `Connection timed out during banner exchange`, a slow provider connection can exceed the default timeout. Increase `remote.SSH.connectTimeout` in VS Code user settings, for example to `60` seconds, and reconnect. The setting applies to all Remote - SSH hosts.
+If Remote - SSH reports `Connection timed out during banner exchange`, a slow provider connection can exceed the default timeout. Raise the timeout, for example to 60 seconds:
+
+```sh
+devsy ide set vscode -o SSH_CONNECT_TIMEOUT=60
+```
+
+Then run `devsy workspace up` again. The setting applies to all Remote - SSH hosts in that editor. You can also change `remote.SSH.connectTimeout` in the VS Code user settings yourself.
 
 ### Workspace waits for the Devsy agent
 
@@ -126,7 +132,7 @@ Install it on the host that runs Podman to support Compose-based workspaces. If 
 
 #### BuildKit syntax
 
-`podman build` uses buildah, so Dockerfiles with the `# syntax=docker/dockerfile:1` line or `RUN --mount` fail. Remove the syntax line and avoid BuildKit mounts.
+`podman build` uses Buildah, not BuildKit. Buildah ignores the `# syntax=` line and supports common `RUN --mount` types, but newer BuildKit-only features can fail. Rewrite those steps.
 
 #### Volume permissions in rootless mode
 

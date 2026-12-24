@@ -3,10 +3,11 @@ title: What are Machines?
 sidebar_label: What are Machines?
 ---
 
-A machine is the VM that a [machine provider](../managing-providers/what-are-providers.mdx) creates to host your workspace. Devsy creates a dedicated machine with its workspace and deletes it with the workspace. A shared machine can host several workspaces. It stays until its last workspace is deleted.
+A machine is the VM that a [machine provider](../managing-providers/what-are-providers.mdx) creates to host your workspace. Only machine providers, such as AWS, have machines. With Docker or Kubernetes you can skip this section.
 
-To work with machines directly, run:
+By default, Devsy creates a dedicated machine for each workspace and deletes it with the workspace. You can also share one machine:
 
-```sh
-devsy machine
-```
+- With [single machine mode](../managing-providers/manage-providers.mdx#single-machine), workspaces share a machine that Devsy deletes with the last workspace.
+- A machine you create yourself and pass to `devsy workspace up --machine <name>` is kept until you delete it.
+
+To work with machines directly, see [Manage machines](./manage-machines.mdx).

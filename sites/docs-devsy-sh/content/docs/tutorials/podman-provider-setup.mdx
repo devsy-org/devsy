@@ -7,29 +7,33 @@ Podman is a built-in Devsy provider. It runs containers without a background dae
 
 ## Install Podman
 
+See the [Podman installation guide](https://podman.io/docs/installation) for other systems and current steps.
+
 ### Linux
 
 Use your package manager:
 
 ```bash
 sudo apt-get install -y podman   # Debian / Ubuntu
-sudo dnf install -y podman       # Fedora / RHEL / CentOS
+sudo dnf install -y podman       # Fedora
 sudo pacman -S podman            # Arch
 ```
 
 ### macOS
 
+Install Podman with the installer from [podman.io](https://podman.io) or the [Podman releases page](https://github.com/podman-container-tools/podman/releases). The Podman project does not recommend the Homebrew package. Then create and start a machine:
+
 ```bash
-brew install podman
 podman machine init
 podman machine start
+podman info
 ```
 
 [Podman Desktop](https://podman-desktop.io) also works.
 
 ### Windows
 
-Install the [Windows Podman client](https://podman.io/docs/installation) and create a WSL2-backed machine. Run Podman and Devsy from Windows, not from an executable installed only inside a WSL distribution.
+Follow the [Podman for Windows guide](https://github.com/podman-container-tools/podman/blob/main/docs/tutorials/podman-for-windows.md) to install the client. The machine runs on WSL2. Run Podman and Devsy from Windows, not from an executable installed only inside a WSL distribution.
 
 In PowerShell, create and start the machine if it does not exist:
 
@@ -109,6 +113,8 @@ Run `podman system connection list`, then select the connection for the same mac
 devsy workspace up --provider podman --id my-workspace https://github.com/my-org/my-repo
 devsy workspace ssh my-workspace
 ```
+
+If the Podman machine is stopped, Devsy starts it. To get an error instead, pass `--no-auto-start` or set `DEVSY_NO_AUTOSTART=true`.
 
 ## Troubleshooting
 

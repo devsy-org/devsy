@@ -1,4 +1,5 @@
 <script lang="ts">
+import { badgeVariants } from "$lib/components/ui/badge/index.js"
 import { onMount, onDestroy } from "svelte"
 import { get } from "svelte/store"
 import { Check, Circle, AlertCircle, Loader2 } from "@lucide/svelte"
@@ -41,6 +42,7 @@ type ProviderPreset = {
   name: string
   description: string
   category: "Local" | "Remote" | "Cloud"
+  macOnly?: boolean
 }
 
 const PRESETS: ProviderPreset[] = [
@@ -50,6 +52,7 @@ const PRESETS: ProviderPreset[] = [
     name: "apple",
     description: "Apple containers (macOS 26+, Apple silicon)",
     category: "Local",
+    macOnly: true,
   },
   {
     name: "microsandbox",
@@ -60,11 +63,13 @@ const PRESETS: ProviderPreset[] = [
     name: "lima",
     description: "Linux VMs via Lima (macOS)",
     category: "Local",
+    macOnly: true,
   },
   {
     name: "orbstack",
     description: "Fast containers and VMs via OrbStack (macOS)",
     category: "Local",
+    macOnly: true,
   },
   { name: "ssh", description: "Remote SSH machines", category: "Remote" },
   {
@@ -113,6 +118,11 @@ const STEPS: { id: Step; label: string }[] = [
   { id: "initialize", label: "Initialize" },
   { id: "complete", label: "Done" },
 ]
+
+const visiblePresets = PRESETS.filter(
+  (preset) => !preset.macOnly || navigator.userAgent.includes("Mac"),
+)
+let addedNames = $derived(new Set($providers.map((p) => p.name)))
 
 const footerPrimaryButtonClass = "mx-auto flex h-11 min-w-44 px-10 text-base"
 
@@ -571,7 +581,7 @@ function handleDone() {
             <section aria-labelledby="preset-{category.toLowerCase()}" class="space-y-2">
               <h3 id="preset-{category.toLowerCase()}" class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{category}</h3>
               <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {#each PRESETS.filter((preset) => preset.category === category) as p (p.name)}
+                {#each visiblePresets.filter((preset) => preset.category === category) as p (p.name)}
                   <button
                     type="button"
                     aria-pressed={selectedProviderOption && source === p.name}
@@ -585,6 +595,9 @@ function handleDone() {
                       <span class="block text-sm font-medium">{p.name}</span>
                       <span class="block text-xs text-muted-foreground">{p.description}</span>
                     </span>
+                    {#if addedNames.has(p.name)}
+                      <span class="{badgeVariants({ variant: 'secondary' })} ml-auto">Added</span>
+                    {/if}
                   </button>
                 {/each}
               </div>

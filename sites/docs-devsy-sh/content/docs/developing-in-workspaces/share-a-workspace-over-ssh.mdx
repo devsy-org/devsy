@@ -30,6 +30,8 @@ Closing Devsy does not stop the gateway. Open it again and the section shows the
 
 ### Share from the command line
 
+The `devsy gateway` commands print JSON when their output is piped. Add `--result-format=text` to get text.
+
 1. Choose the address. The default is `127.0.0.1:22022`, which only your computer can reach. To accept other machines, pick one of your IP addresses and the name clients use:
 
    ```sh
@@ -55,16 +57,16 @@ Closing Devsy does not stop the gateway. Open it again and the section shows the
 
    `start` returns after the worker reports that it is listening. Run `devsy gateway status` to see what the worker says. The worker keeps running until `devsy gateway stop`, even if you close Devsy.
 
-4. Print the client configuration for the grant and send it to the guest:
+4. Print the client configuration for the grant and send it to the guest. `GRANT_ID` is the `g-...` ID that `grant` printed. `devsy gateway list` shows it again:
 
    ```sh
    devsy gateway config GRANT_ID
    ```
 
-   The output has a `~/.ssh/config` block, one line for `~/.ssh/devsy-gateway-known-hosts` and the host key fingerprint. The block turns on strict host key checking and keeps agent forwarding off. The guest replaces `YOUR_PRIVATE_KEY` with the key that matches the grant.
+   The output has a `~/.ssh/config` block, one line for `~/.ssh/devsy-gateway-known-hosts` and the host key fingerprint. The block turns on strict host key checking and keeps agent forwarding off. The guest replaces `YOUR_PRIVATE_KEY` with the key that matches the grant, then connects with `ssh` and the name on the `Host` line.
 
    ```text
-   Host my-workspace
+   Host my-workspace-g-0123456789abcdef0123456789abcdef
      HostName devbox.example.net
      Port 22022
      User g-0123456789abcdef0123456789abcdef
