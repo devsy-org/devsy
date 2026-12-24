@@ -74,6 +74,7 @@ type rerunCommand struct {
 	runner   commandRunner
 	stdout   io.Writer
 	optional []string
+	cache    map[int64][][]jobAnnotation
 }
 
 func rerunCLI(args []string, stdout, stderr io.Writer) int {
@@ -151,6 +152,10 @@ func (c rerunCommand) plan(ctx context.Context, opts rerunOptions, run ghRun) (r
 	jobs, err := c.attemptJobs(ctx, opts, run.Attempt)
 	if err != nil {
 		return rerunPlan{}, err
+	}
+	c.cache = map[int64][][]jobAnnotation{}
+	if c.cancelledOnPurpose(ctx, opts, jobs) {
+		return rerunPlan{reason: "the run was cancelled on purpose"}, nil
 	}
 	if err := c.classifyAcquisitionFailures(ctx, opts, run.Attempt, jobs); err != nil {
 		return rerunPlan{}, err

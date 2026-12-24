@@ -118,7 +118,7 @@ gate. `mask-scan` runs only on pull requests, so `ci success` accepts its skip
 only when `GITHUB_EVENT_NAME` is set and is not `pull_request`. A skip on a
 pull request, or with no event, and any failure fail the gate.
 
-Confirmed macOS runner-acquisition failures receive up to five retries per head; superseded runs and test failures do not qualify.
+Confirmed macOS runner-acquisition failures receive up to five retries per head; superseded runs, runs a person cancelled and test failures do not qualify.
 The recovery workflow reruns failed jobs so CI Success evaluates the recovered attempt.
 
 A unit runner with `optional_without_runner: true` in `suites.yaml` does not
@@ -172,6 +172,7 @@ workflow edits.
 | `ci e2e run --label L --runner R` | Run a suite, with its focused checks, sudo and environment setup, and post checks. |
 | `ci setup host --label L --runner R` | Run the suite's `host_setup` actions: `remove-docker` and `insecure-registry`. |
 | `ci setup podman-linux ...` | Download, verify, and install the pinned static Podman build. |
+| `ci cancel-stale --sha SHA` | Cancel the unfinished pull request runs of a commit whose pull request closed. |
 | `ci success --always-run JOBS` | Fold the `needs` results into the required `CI Success` check. |
 | `ci rerun-no-runner --run-id ID [--ignore JOBS] [--dry-run]` | Rerun the failed jobs of a run's first attempt once when every failure is a macOS job GitHub cancelled before assigning a runner, or a Windows job whose log shows a Go runtime fatal error (`fatal error:` or `0xc0000005`) and `XTILEDATA=True`. |
 | `ci lint-report [--report FILE] [--summary FILE]` | Run golangci-lint over the whole tree without only-new-issues, write the full JSON report, and append per-linter and per-file counts to the job summary. Findings do not fail it. A run that does not finish (config or build error, timeout, missing binary) does. Used by `.github/workflows/lint-report.yml`, which runs weekly and on manual dispatch. |

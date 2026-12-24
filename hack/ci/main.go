@@ -44,6 +44,7 @@ var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"lint-report":     lintReportCLI,
 	"rerun-no-runner": rerunCLI,
 	"cache-prune":     cachePruneCLI,
+	"cancel-stale":    cancelStaleCLI,
 }
 
 func runCLI(args []string, stdout, stderr io.Writer) int {
@@ -51,7 +52,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(
 			stderr,
 			"usage: ci <changes|explain|matrix|unit|e2e|wslg|setup|scope|ensure-tip|success|pool-dns|"+
-				"lint-patch|lint-report|rerun-no-runner|cache-prune> [args]",
+				"lint-patch|lint-report|rerun-no-runner|cache-prune|cancel-stale> [args]",
 		)
 		return 2
 	}

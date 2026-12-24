@@ -11,6 +11,7 @@ const (
 	maxAcquisitionRetries = 5
 	acquisitionFailure    = "The job was not acquired by Runner of type hosted even after multiple attempts"
 	supersededRequest     = "Canceling since a higher priority waiting request"
+	cancelledByPerson     = "The run was canceled by "
 )
 
 func (job ghJob) macOSWithoutRunner() bool {
@@ -40,6 +41,42 @@ func acquisitionConfirmed(pages [][]jobAnnotation) bool {
 		}
 	}
 	return found
+}
+
+func (c rerunCommand) cancelledOnPurpose(
+	ctx context.Context,
+	opts rerunOptions,
+	jobs []ghJob,
+) bool {
+	return slices.ContainsFunc(jobs, func(job ghJob) bool {
+		if job.Conclusion != cancelledState || opts.ignore[job.Name] {
+			return false
+		}
+		pages, err := c.annotations(ctx, opts, job.ID)
+		if err != nil {
+			return false
+		}
+		return slices.ContainsFunc(slices.Concat(pages...), func(a jobAnnotation) bool {
+			return strings.HasPrefix(a.Message, cancelledByPerson)
+		})
+	})
+}
+
+func (c rerunCommand) annotations(
+	ctx context.Context,
+	opts rerunOptions,
+	jobID int64,
+) ([][]jobAnnotation, error) {
+	if pages, ok := c.cache[jobID]; ok {
+		return pages, nil
+	}
+	path := fmt.Sprintf("repos/%s/check-runs/%d/annotations", opts.repo, jobID)
+	var pages [][]jobAnnotation
+	err := c.getJSON(ctx, &pages, path, "--paginate", "--slurp")
+	if err == nil && c.cache != nil {
+		c.cache[jobID] = pages
+	}
+	return pages, err
 }
 
 func (c rerunCommand) markAcquisitionFailures(
@@ -92,9 +129,7 @@ func (c rerunCommand) checkAcquisition(
 	opts rerunOptions,
 	jobID int64,
 ) (bool, bool) {
-	path := fmt.Sprintf("repos/%s/check-runs/%d/annotations", opts.repo, jobID)
-	var pages [][]jobAnnotation
-	err := c.getJSON(ctx, &pages, path, "--paginate", "--slurp")
+	pages, err := c.annotations(ctx, opts, jobID)
 	if err != nil {
 		_, _ = fmt.Fprintf(
 			c.stdout,

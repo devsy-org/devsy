@@ -144,6 +144,21 @@ func retryWindowCases() []retryWindowCase {
 	}
 }
 
+func (s *rerunSuite) TestCancelledOnPurposeIsNotRetried() {
+	fake := &rerunFakeRunner{outputs: map[string]string{
+		testRunPath:  failedRun,
+		testJobsPath: noRunnerJob + "\n" + aggregatorJob,
+		testAnnotationPath: `[[` + testAcquisitionAnnotation + `,` +
+			`{"annotation_level":"failure","message":"The run was canceled by @someone."}]]`,
+	}}
+
+	out, err := s.runRerun(fake, "--ignore", aggregator, "--attempt", "1")
+
+	s.Require().NoError(err)
+	s.False(postedFailedJobs(fake), out)
+	s.Contains(out, "cancelled on purpose")
+}
+
 func (s *rerunSuite) TestRetryWindowAndHeadBudget() {
 	for _, tt := range retryWindowCases() {
 		s.Run(tt.name, func() {
