@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/core"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/extract"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
@@ -106,7 +107,7 @@ func (cmd *ImportCmd) execute(ctx context.Context) error {
 	exportConfig, parseErr := cmd.parseExportConfig()
 	if parseErr == nil {
 		cmd.setDefaultIDs(exportConfig)
-		reporter = withWorkspaceJournal(reporter, cmd.WorkspaceID)
+		reporter = core.Journal(reporter, cmd.WorkspaceID)
 	}
 	return status.Run(
 		ctx,
