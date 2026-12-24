@@ -108,7 +108,6 @@ var wireNames = []struct {
 	{names.RemoteEnv, "remote-env"},
 	{names.ContainerWorkspaceInfo, "container-workspace-info"},
 	{names.ChownWorkspace, "chown-workspace"},
-	{names.ChownVolume, "chown-volume"},
 	{names.StreamMounts, "stream-mounts"},
 	{names.InjectGitCredentials, "inject-git-credentials"},
 	{names.Repository, "repository"},

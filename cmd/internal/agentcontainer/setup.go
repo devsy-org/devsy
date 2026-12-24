@@ -41,7 +41,6 @@ type SetupContainerCmd struct {
 	LifecycleTerminalProtocol int
 	protocolSet               bool
 	ChownWorkspace            bool
-	ChownVolumes              []string
 	StreamMounts              bool
 	InjectGitCredentials      bool
 	Prebuild                  bool
@@ -222,12 +221,6 @@ func (cmd *SetupContainerCmd) registerBehaviorFlags(setupContainerCmd *cobra.Com
 			false,
 			"If Devsy should chown the workspace to the remote user",
 		),
-		cliflags.StringArray(
-			&cmd.ChownVolumes,
-			names.ChownVolume,
-			nil,
-			"Volume mounted inside the workspace to chown to the remote user",
-		),
 		cliflags.Bool(
 			&cmd.InjectGitCredentials,
 			names.InjectGitCredentials,
@@ -357,7 +350,6 @@ func (cmd *SetupContainerCmd) finalizeSetup(ctx context.Context, state *containe
 		TerminalSecretEnvNames: state.workspaceInfo.CLIOptions.TerminalSecretEnvNames,
 		SecretsMount:           secretsMount,
 		ChownProjects:          cmd.ChownWorkspace,
-		ChownVolumes:           cmd.ChownVolumes,
 		TunnelClient:           state.tunnelClient,
 		Prebuild:               cmd.Prebuild,
 		SkipPostCreate:         state.workspaceInfo.CLIOptions.SkipPostCreate,

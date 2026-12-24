@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"reflect"
-	"runtime"
 	"testing"
 	"time"
 
@@ -753,7 +752,7 @@ func TestExecSetupSSHServerArgvActivityRetainsCallerCancellation(t *testing.T) {
 
 func TestBuildSetupCommandKeepsQuotedAgentPath(t *testing.T) {
 	r := setupSSHArgvRunner(&mockDriver{})
-	command := r.buildSetupCommand("setup info", "workspace info", devsyFiles, nil)
+	command := r.buildSetupCommand("setup info", "workspace info", devsyFiles)
 	assert.Contains(
 		t,
 		command,
@@ -822,44 +821,4 @@ func TestMountedWorkspaceFiles(t *testing.T) {
 			assert.Equal(t, c.want, got)
 		})
 	}
-}
-
-func TestNestedVolumes(t *testing.T) {
-	const folder, modules = "/workspaces/project", "/workspaces/project/node_modules"
-	mount := func(kind, destination string) config.ContainerMount {
-		return config.ContainerMount{Type: kind, Destination: destination}
-	}
-
-	got := nestedVolumes(&setupContainerParams{
-		containerDetails: &config.ContainerDetails{Mounts: []config.ContainerMount{
-			mount(mountTypeBind, folder),
-			mount(mountTypeVolume, modules),
-			mount(mountTypeVolume, "/var/lib/db"),
-			mount(mountTypeBind, folder+"/shared"),
-			mount("tmpfs", folder+"/tmp"),
-		}},
-		substitutionContext: &config.SubstitutionContext{ContainerWorkspaceFolder: folder},
-	})
-
-	assert.Equal(t, []string{modules}, got)
-}
-
-type hostOwnedDriver struct{ *mockDriver }
-
-func (hostOwnedDriver) RequiresWorkspaceChown() bool { return false }
-
-func TestSetupCommandChownsOnlyNestedVolumesOfUserFiles(t *testing.T) {
-	if runtime.GOOS != goosLinux {
-		t.Skip("volumes are only handed over on a Linux host")
-	}
-	r := &runner{
-		workspaceConfig: &provider2.AgentWorkspaceInfo{},
-		driver:          hostOwnedDriver{&mockDriver{}},
-	}
-	args := []string{}
-
-	r.addChownFlag(&args, userFiles, []string{"/workspaces/my app/node_modules"})
-
-	assert.NotContains(t, args, "--chown-workspace")
-	assert.Equal(t, []string{"--chown-volume", "'/workspaces/my app/node_modules'"}, args)
 }
