@@ -45,6 +45,7 @@ type Result struct {
 	Error                      string                      `json:"Error,omitempty"`
 	RecoveryAvailable          bool                        `json:"RecoveryAvailable,omitempty"`
 	UntrustedSettings          []string                    `json:"UntrustedSettings,omitempty"`
+	DefaultRemotePath          bool                        `json:"DefaultRemotePath,omitempty"`
 }
 
 type DevContainerConfigWithPath struct {
