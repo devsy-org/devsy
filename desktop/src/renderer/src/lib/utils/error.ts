@@ -1,5 +1,7 @@
 import type { CLIError } from "$shared/cli-error.js"
 
+const IPC_ERROR_PREFIX = /^Error invoking remote method '[^']*': (?:Error: )?/
+
 /**
  * Extract a structured CLIError from a thrown IPC error, if the main process
  * attached one in cli.ts/wrapError. Electron's structured-clone-based IPC
@@ -28,5 +30,6 @@ export function extractCliError(err: unknown): CLIError | null {
 export function extractErrorMessage(err: unknown): string {
   const cliError = extractCliError(err)
   if (cliError) return cliError.message
-  return err instanceof Error ? err.message : String(err)
+  const message = err instanceof Error ? err.message : String(err)
+  return message.replace(IPC_ERROR_PREFIX, "")
 }

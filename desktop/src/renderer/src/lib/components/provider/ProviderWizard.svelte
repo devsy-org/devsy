@@ -570,13 +570,6 @@ function handleDone() {
             <p class="text-sm text-muted-foreground">Choose a preset or enter a custom provider source.</p>
           </div>
 
-          {#if error}
-            <Alert.Root variant="destructive">
-              <AlertCircle class="h-4 w-4" />
-              <Alert.Description>{error}</Alert.Description>
-            </Alert.Root>
-          {/if}
-
           {#each ["Local", "Remote", "Cloud"] as category}
             <section aria-labelledby="preset-{category.toLowerCase()}" class="space-y-2">
               <h3 id="preset-{category.toLowerCase()}" class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{category}</h3>
@@ -697,13 +690,6 @@ function handleDone() {
             <h2 class="text-lg font-semibold">Configure {providerName}</h2>
             <p class="text-sm text-muted-foreground">Review provider settings before initialization. Required fields are marked with an asterisk.</p>
           </div>
-
-          {#if error}
-            <Alert.Root variant="destructive">
-              <AlertCircle class="h-4 w-4" />
-              <Alert.Description>{error}</Alert.Description>
-            </Alert.Root>
-          {/if}
 
           {#if loadingOptions}
             <div class="flex items-center justify-center py-8">
@@ -877,7 +863,13 @@ function handleDone() {
       {/if}
     </div>
 
-    <footer class="shrink-0 border-t bg-background px-6 py-4">
+    <footer class="shrink-0 space-y-3 border-t bg-background px-6 py-4">
+      {#if error && (currentStep === "select" || currentStep === "configure")}
+        <Alert.Root variant="destructive">
+          <AlertCircle class="h-4 w-4" />
+          <Alert.Description class="max-h-24 overflow-y-auto [overflow-wrap:anywhere]">{error}</Alert.Description>
+        </Alert.Root>
+      {/if}
       {#if currentStep === "select"}
         <Button class={footerPrimaryButtonClass} disabled={adding || !source.trim()} onclick={handleSelect}>
           {#if adding}<Loader2 class="mr-2 h-4 w-4 animate-spin" />Adding...{:else}Continue{/if}

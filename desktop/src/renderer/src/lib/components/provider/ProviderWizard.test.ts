@@ -846,6 +846,18 @@ describe("ProviderWizard", () => {
     page.unmount()
   })
 
+  it("shows an add failure beside the Continue button", async () => {
+    providerAdd.mockRejectedValue(new Error("download failed"))
+    renderWizard()
+
+    await fireEvent.click(screen.getByRole("button", { name: /^podman/i }))
+    await fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toContain("download failed")
+    expect(alert.closest("footer")).not.toBeNull()
+  })
+
   it("releases an installed provider when the wizard is unmounted during configuration", async () => {
     providerOptions.mockResolvedValue({ TOKEN: { name: "TOKEN" } })
     const page = renderWizard()
