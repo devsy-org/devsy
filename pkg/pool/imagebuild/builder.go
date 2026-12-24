@@ -248,8 +248,8 @@ func (b Builder) buildFeatures(ctx context.Context, p *buildPlan, info *feature.
 		dockerBuild, "--tag", p.base, "--file", dockerfile, "--target", info.OverrideTarget,
 	}
 	args = appendBuildArgs(args, info.BuildArgs)
-	context := filepath.Dir(info.FeaturesFolder)
-	if err := b.Docker.Stream(ctx, append(args, context)...); err != nil {
+	contextDir := filepath.Dir(info.FeaturesFolder)
+	if err := b.Docker.Stream(ctx, append(args, contextDir)...); err != nil {
 		return fmt.Errorf("build devcontainer features: %w", err)
 	}
 	return nil

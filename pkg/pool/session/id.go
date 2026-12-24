@@ -28,7 +28,7 @@ var (
 
 // randomSource feeds session ID suffixes. It is crypto/rand, and a variable
 // only so a test can make it fail.
-var randomSource io.Reader = rand.Reader
+var randomSource = rand.Reader
 
 // NewID returns p-<pool>-<10 random base32 characters>. The suffix is an
 // unguessable name for the session's workspace and files.

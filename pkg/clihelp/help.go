@@ -137,10 +137,10 @@ func listedSubcommands(cmd *cobra.Command) []*cobra.Command {
 
 // Keep the description column inside the terminal so wrapped text never
 // runs past the right edge.
-func commandColumn(subs []*cobra.Command, width int) ([]string, int) {
+func commandColumn(subs []*cobra.Command, width int) (labels []string, col int) {
 	limit := clamp(width/3, nameColumn, maxNameCol)
-	labels := make([]string, len(subs))
-	col := nameColumn
+	labels = make([]string, len(subs))
+	col = nameColumn
 	for i, sub := range subs {
 		labels[i] = commandLabel(sub)
 		col = clamp(len(labels[i])+2, col, limit)

@@ -207,12 +207,12 @@ func (s *PoolConfigSuite) TestCredentialErrorsDoNotEchoValues() {
 	p.Spec.Credentials[0].GitHubApp.Scope.Permissions["ghp_CANARY_PERMISSION"] = permRead
 	allow(p, AllowRule{Host: "canary-host.example.com"})
 	err := p.Validate()
-	s.ErrorContains(err, "deliver[0]: unknown target")
-	s.ErrorContains(err, "repositories[1]: must be owner/repo")
-	s.ErrorContains(err, "port must be a plain number")
-	s.ErrorContains(err, "must not also be matched")
-	s.ErrorContains(err, "must reference a declared credential")
-	s.ErrorContains(err, wantDeniedPermission)
+	s.Require().ErrorContains(err, "deliver[0]: unknown target")
+	s.Require().ErrorContains(err, "repositories[1]: must be owner/repo")
+	s.Require().ErrorContains(err, "port must be a plain number")
+	s.Require().ErrorContains(err, "must not also be matched")
+	s.Require().ErrorContains(err, "must reference a declared credential")
+	s.Require().ErrorContains(err, wantDeniedPermission)
 	for _, v := range []string{"CANARY_DELIVERY", "CANARY_REPO", "987654321", "CANARY"} {
 		s.NotContains(err.Error(), v)
 	}
@@ -231,10 +231,10 @@ func (s *PoolConfigSuite) TestCredentialErrorsDoNotEchoNames() {
 		Env:     map[string]string{"X": "{{route.none}}", "ghp CANARY": "{{x}}"},
 	}
 	err := p.Validate()
-	s.ErrorContains(err, "levels must be read or write")
-	s.ErrorContains(err, "duplicates another credential name")
-	s.ErrorContains(err, "duplicates another route name")
-	s.ErrorContains(err, "spec.agents.<key>.env.<key>: names undeclared route")
+	s.Require().ErrorContains(err, "levels must be read or write")
+	s.Require().ErrorContains(err, "duplicates another credential name")
+	s.Require().ErrorContains(err, "duplicates another route name")
+	s.Require().ErrorContains(err, "spec.agents.<key>.env.<key>: names undeclared route")
 	s.NotContains(strings.ToLower(err.Error()), "canary")
 }
 
@@ -268,13 +268,13 @@ func (s *PoolConfigSuite) TestAllowedPermissions() {
 		for _, level := range []string{permRead, permWrite} {
 			p := s.loadExample()
 			p.Spec.Credentials[0].GitHubApp.Scope.Permissions = map[string]string{name: level}
-			s.NoError(p.Validate(), name+" "+level)
+			s.Require().NoError(p.Validate(), name+" "+level)
 		}
 	}
 	for _, name := range []string{"actions", "attestations", "environments", permMetadata} {
 		p := s.loadExample()
 		p.Spec.Credentials[0].GitHubApp.Scope.Permissions = map[string]string{name: permRead}
-		s.NoError(p.Validate(), name)
+		s.Require().NoError(p.Validate(), name)
 		p.Spec.Credentials[0].GitHubApp.Scope.Permissions[name] = permWrite
 		s.ErrorContains(
 			p.Validate(),
@@ -300,7 +300,7 @@ func (s *PoolConfigSuite) TestMintRepositoryLimit() {
 		repos[i] = fmt.Sprintf("acme/repo-%d", i)
 	}
 	p.Spec.Credentials[0].GitHubApp.Scope.Repositories = repos[:500]
-	s.NoError(p.Validate())
+	s.Require().NoError(p.Validate())
 	p.Spec.Credentials[0].GitHubApp.Scope.Repositories = repos
 	s.ErrorContains(p.Validate(), "scope.repositories: must list at most 500 repositories")
 }
@@ -320,7 +320,7 @@ func (s *PoolConfigSuite) TestGrantErrorsGiveLinesWithoutKeys() {
 		"spec.agents.<key>.env.<key> (line 48): names undeclared route",
 		"spec.agents.<key>.env.<key> (line 48): unknown placeholder",
 	} {
-		s.ErrorContains(err, want)
+		s.Require().ErrorContains(err, want)
 	}
 	s.NotContains(err.Error(), "CANARY")
 }
@@ -329,7 +329,7 @@ func (s *PoolConfigSuite) TestDuplicateRouteKeepsFirstOwner() {
 	p := s.loadExample()
 	p.Spec.Credentials[2].Route.Name = p.Spec.Credentials[1].Route.Name
 	err := p.Validate()
-	s.ErrorContains(err, "spec.credentials[2].route.name: duplicates another route name")
+	s.Require().ErrorContains(err, "spec.credentials[2].route.name: duplicates another route name")
 	s.NotContains(err.Error(), "uses a route whose credential")
 }
 
@@ -367,7 +367,7 @@ func (s *PoolConfigSuite) TestSecretRefsMustBeQualified() {
 		err := p.Validate()
 		s.Require().
 			ErrorContains(err, "spec.credentials[1].secret: must be a TYPE:SOURCE/NAME", ref)
-		s.ErrorContains(
+		s.Require().ErrorContains(
 			err,
 			"spec.credentials[0].githubApp.privateKey: must be a TYPE:SOURCE/NAME",
 			ref,
@@ -394,7 +394,7 @@ func (s *PoolConfigSuite) TestPaddedUpstreamPortsRefused() {
 	for _, port := range []string{"0443", "00443", "0", "65536"} {
 		p := s.loadExample()
 		p.Spec.Credentials[1].Route.Upstream = "https://api.anthropic.com:" + port
-		s.ErrorContains(p.Validate(), "route.upstream: port must be a plain number", port)
+		s.Require().ErrorContains(p.Validate(), "route.upstream: port must be a plain number", port)
 	}
 	for _, port := range []string{"1", "443", "8443", "65535"} {
 		p := s.loadExample()
@@ -416,9 +416,9 @@ func (s *PoolConfigSuite) TestPermissionErrorsGiveEntryLine() {
 	)
 	_, err = Parse([]byte(yaml))
 	s.Require().Error(err)
-	s.ErrorContains(err, "permissions.<key> (line 36): names must be one of")
-	s.ErrorContains(err, "permissions.<key> (line 37): actions, attestations")
-	s.ErrorContains(err, "permissions.<key> (line 38): levels must be read or write")
+	s.Require().ErrorContains(err, "permissions.<key> (line 36): names must be one of")
+	s.Require().ErrorContains(err, "permissions.<key> (line 37): actions, attestations")
+	s.Require().ErrorContains(err, "permissions.<key> (line 38): levels must be read or write")
 	s.NotContains(err.Error(), "CANARY")
 }
 
@@ -432,7 +432,7 @@ func (s *PoolConfigSuite) TestCredentialDecodeErrorsDoNotEchoKeys() {
 		{perms, perms + " canary_password: read, canary_password: write,", "permissions (line 34): duplicate"},
 	} {
 		_, err := Parse([]byte(strings.Replace(string(data), tc.old, tc.new, 1)))
-		s.ErrorContains(err, tc.want, tc.new)
+		s.Require().ErrorContains(err, tc.want, tc.new)
 		s.NotContains(strings.ToLower(err.Error()), "canary", tc.new)
 	}
 }
@@ -442,7 +442,7 @@ func (s *PoolConfigSuite) TestInvalidRouteNameNotEchoedFromEnv() {
 	p.Spec.Credentials[2].Route.Name = "CANARY_ROUTE"
 	setAgent(p, func(a *Agent) { a.Env["X"] = "{{route.CANARY_ROUTE}}" })
 	err := p.Validate()
-	s.ErrorContains(err, "route.name")
+	s.Require().ErrorContains(err, "route.name")
 	s.NotContains(err.Error(), "CANARY")
 }
 
@@ -532,6 +532,6 @@ func (s *PoolConfigSuite) TestScopeReportsRepositoriesAndPermissions() {
 	p := s.loadExample()
 	p.Spec.Credentials[0].GitHubApp.Scope = &MintScope{}
 	err := p.Validate()
-	s.ErrorContains(err, "scope.repositories")
+	s.Require().ErrorContains(err, "scope.repositories")
 	s.ErrorContains(err, "scope.permissions")
 }

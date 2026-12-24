@@ -84,6 +84,7 @@ func TestDialerSuite(t *testing.T) {
 func newTestDialer(
 	tb testing.TB, answers []netip.Addr, rules ...poolconfig.AllowRule,
 ) (*Dialer, *fakeResolver, *fakeNet) {
+	tb.Helper()
 	res := &fakeResolver{answers: answers}
 	sock := &fakeNet{fail: map[netip.AddrPort]error{}}
 	d := &Dialer{
@@ -346,6 +347,7 @@ func (s *DialerSuite) TestACancelledContextStopsTheAddressLoop() {
 }
 
 func loopbackListener(tb testing.TB) *net.TCPListener {
+	tb.Helper()
 	ln, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		tb.Fatal(err)

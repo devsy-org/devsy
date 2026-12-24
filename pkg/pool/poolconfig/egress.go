@@ -147,7 +147,7 @@ func validateAllowRule(errs *fieldErrors, path string, rule AllowRule) {
 	addDuplicates(errs, plainPath(path+".ports"), duplicates(rule.Ports, strconv.Itoa), "port")
 }
 
-func checkAllowTarget(rule AllowRule) (string, string) {
+func checkAllowTarget(rule AllowRule) (field, problem string) {
 	switch {
 	case (rule.Host == "") == (rule.CIDR == ""):
 		return "", "must set exactly one of host or cidr"

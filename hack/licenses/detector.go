@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -35,7 +36,16 @@ func (g generator) checkInSync(hackDir, outFile string, deps []byte) error {
 		return err
 	}
 	if !bytes.Equal(current, generated) {
-		diff := exec.Command("git", "--no-pager", "diff", "--no-index", "--", outFile, target)
+		diff := exec.CommandContext(
+			context.Background(),
+			"git",
+			"--no-pager",
+			"diff",
+			"--no-index",
+			"--",
+			outFile,
+			target,
+		)
 		diff.Stdout = g.stderr
 		diff.Stderr = g.stderr
 		_ = g.runCmd(diff)
@@ -57,7 +67,7 @@ func (g generator) runDetector(hackDir string, deps []byte, outPath string) erro
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
-	cmd := exec.Command("go", "run",
+	cmd := exec.CommandContext(context.Background(), "go", "run",
 		"go.elastic.co/go-licence-detector@"+detectorVersion,
 		"-rules", filepath.Join(hackDir, "rules.json"),
 		"-overrides", filepath.Join(hackDir, "overrides.ndjson"),

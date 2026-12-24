@@ -95,7 +95,7 @@ func (s *EngineSuite) TestSweepReclaimsUnownedWorkspaceDuringEndAuditOutage() {
 		s.eng.mu.Unlock()
 		s.fake.SetHook(nil)
 		ending, err := s.eng.Interrupt(ctx, cur.ID)
-		s.ErrorIs(err, ErrReclaimIncomplete)
+		s.Require().ErrorIs(err, ErrReclaimIncomplete)
 		s.Equal(string(EndInterrupted), ending.EndReason)
 	})
 	ctx := s.T().Context()
@@ -188,7 +188,7 @@ func (s *EngineSuite) TestSweepReleasesEngineLockForBoundedProviderCalls() {
 		s.LessOrEqual(time.Until(deadline), 30*time.Second)
 		if call.Method == providertest.MethodReclaim {
 			reclaiming, err := s.eng.Reclaim(ctx, cur.ID)
-			s.ErrorIs(err, ErrReclaimIncomplete)
+			s.Require().ErrorIs(err, ErrReclaimIncomplete)
 			s.Equal(1, reclaiming.Attempts)
 			_, err = s.eng.BeginReclaim(other.ID, EndInterrupted)
 			s.NoError(err, "another session can advance during provider reclaim")

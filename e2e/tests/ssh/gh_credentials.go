@@ -33,11 +33,11 @@ var fixtureFiles embed.FS
 func testGitHubCLIForwarding(ctx context.Context) {
 	t := ginkgo.GinkgoT()
 	dir := t.TempDir()
-	fixture := prepareFixture(t, ctx, dir)
+	fixture := prepareFixture(ctx, t, dir)
 	prepareHostAuthentication(t, dir)
-	stop, done := startFixture(t, ctx, dir, fixture)
+	stop, done := startFixture(ctx, t, dir, fixture)
 	defer stop()
-	waitFixture(t, ctx, fixture.name, done)
+	waitFixture(ctx, t, fixture.name, done)
 	// stdout contains only boolean test results. Raw gh streams and credentials
 	// stay inside the disposable fixture and are never attached to failures.
 	//nolint:gosec // name is the generated test container.
@@ -54,7 +54,7 @@ func testGitHubCLIForwarding(ctx context.Context) {
 	require.NoError(t, err, "real gh checks: %s", report)
 	verifyRealGHReport(t, report)
 
-	verifyRelayFallback(t, ctx, fixture.name, stop)
+	verifyRelayFallback(ctx, t, fixture.name, stop)
 	//nolint:gosec // The container name belongs to this generated, isolated fixture.
 	after := exec.CommandContext(
 		ctx,
@@ -70,7 +70,7 @@ func testGitHubCLIForwarding(ctx context.Context) {
 	require.NoError(t, err)
 }
 
-func downloadGH(t ginkgo.GinkgoTInterface, ctx context.Context, dir, arch string) {
+func downloadGH(ctx context.Context, t ginkgo.GinkgoTInterface, dir, arch string) {
 	t.Helper()
 	const version = "2.101.0"
 	filename := "gh_" + version + "_linux_" + arch + ".tar.gz"
@@ -124,12 +124,12 @@ type ghRelayFixture struct {
 	arch string
 }
 
-func prepareFixture(t ginkgo.GinkgoTInterface, ctx context.Context, dir string) ghRelayFixture {
+func prepareFixture(ctx context.Context, t ginkgo.GinkgoTInterface, dir string) ghRelayFixture {
 	t.Helper()
 	agents, err := os.OpenRoot("bin")
 	require.NoError(t, err)
 	defer func() { _ = agents.Close() }()
-	arch := fixtureArchitecture(t, ctx)
+	arch := fixtureArchitecture(ctx, t)
 	agent := "devsy-linux-" + arch
 	data, err := agents.ReadFile(agent)
 	require.NoError(t, err)
@@ -150,7 +150,7 @@ func prepareFixture(t ginkgo.GinkgoTInterface, ctx context.Context, dir string) 
 	require.NoError(t, err)
 	name := "devsy-gh-test-" + hex.EncodeToString(random)
 	image := name + ":test"
-	downloadGH(t, ctx, dir, arch)
+	downloadGH(ctx, t, dir, arch)
 	//nolint:gosec // image and directory are generated fixture resources.
 	buildImage := exec.CommandContext(
 		ctx,
@@ -174,7 +174,7 @@ func prepareFixture(t ginkgo.GinkgoTInterface, ctx context.Context, dir string) 
 	return ghRelayFixture{name: name, arch: arch}
 }
 
-func fixtureArchitecture(t ginkgo.GinkgoTInterface, ctx context.Context) string {
+func fixtureArchitecture(ctx context.Context, t ginkgo.GinkgoTInterface) string {
 	t.Helper()
 	info := exec.CommandContext(ctx, "docker", "info", "--format", "{{.OSType}} {{.Architecture}}")
 	data, err := info.Output()
@@ -262,11 +262,11 @@ exec dbus-run-session -- sh -c '
 '`
 
 func startFixture(
-	t ginkgo.GinkgoTInterface,
 	ctx context.Context,
+	t ginkgo.GinkgoTInterface,
 	dir string,
 	fixture ghRelayFixture,
-) (context.CancelFunc, <-chan error) {
+) (cancelRelay context.CancelFunc, exited <-chan error) {
 	t.Helper()
 	name := fixture.name
 	image := name + ":test"
@@ -311,15 +311,15 @@ func startFixture(
 			t.Error("fixture container process did not exit during cleanup")
 		}
 	})
-	return startFixtureRelay(t, ctx, reader, writer)
+	return startFixtureRelay(ctx, t, reader, writer)
 }
 
 func startFixtureRelay(
-	t ginkgo.GinkgoTInterface,
 	ctx context.Context,
+	t ginkgo.GinkgoTInterface,
 	reader io.ReadCloser,
 	writer io.WriteCloser,
-) (context.CancelFunc, <-chan error) {
+) (cancelRelay context.CancelFunc, exited <-chan error) {
 	tunnelCtx, tunnelCancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	joined := make(chan struct{})
@@ -351,7 +351,7 @@ func startFixtureRelay(
 	return stop, done
 }
 
-func waitFixture(t ginkgo.GinkgoTInterface, ctx context.Context, name string, done <-chan error) {
+func waitFixture(ctx context.Context, t ginkgo.GinkgoTInterface, name string, done <-chan error) {
 	t.Helper()
 	ready := false
 	for range 150 {
@@ -379,8 +379,8 @@ func waitFixture(t ginkgo.GinkgoTInterface, ctx context.Context, name string, do
 }
 
 func verifyRelayFallback(
-	t ginkgo.GinkgoTInterface,
 	ctx context.Context,
+	t ginkgo.GinkgoTInterface,
 	name string,
 	stop context.CancelFunc,
 ) {

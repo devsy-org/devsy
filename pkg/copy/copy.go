@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-func Chown(path string, userName string) error {
+func Chown(path, userName string) error {
 	if userName == "" {
 		return nil
 	}
@@ -28,27 +28,27 @@ func Chown(path string, userName string) error {
 	return os.Lchown(path, uidInt, gidInt)
 }
 
-// ChownFailure is one entry a recursive chown could not reassign.
-type ChownFailure struct {
+// ChownError is one entry a recursive chown could not reassign.
+type ChownError struct {
 	Path string
 	Err  error
 }
 
-func (f ChownFailure) Error() string { return fmt.Sprintf("%s: %v", f.Path, f.Err) }
+func (e ChownError) Error() string { return fmt.Sprintf("%s: %v", e.Path, e.Err) }
 
-func (f ChownFailure) Unwrap() error { return f.Err }
+func (e ChownError) Unwrap() error { return e.Err }
 
-// ChownFailures aggregates the entries ChownR could not chown.
-type ChownFailures []ChownFailure
+// ChownErrors aggregates the entries ChownR could not chown.
+type ChownErrors []ChownError
 
-func (fs ChownFailures) Error() string {
-	return fmt.Sprintf("%d entries could not be chowned, first: %v", len(fs), fs[0])
+func (e ChownErrors) Error() string {
+	return fmt.Sprintf("%d entries could not be chowned, first: %v", len(e), e[0])
 }
 
-func (fs ChownFailures) Unwrap() []error {
-	errs := make([]error, len(fs))
-	for i, f := range fs {
-		errs[i] = f
+func (e ChownErrors) Unwrap() []error {
+	errs := make([]error, len(e))
+	for i, failure := range e {
+		errs[i] = failure
 	}
 	return errs
 }
@@ -56,22 +56,22 @@ func (fs ChownFailures) Unwrap() []error {
 // AllDenied reports whether every failure was refused by the filesystem
 // (permission denied or read-only share); the expected case for entries on
 // virtiofs shares such as read-only .git pack files.
-func (fs ChownFailures) AllDenied() bool {
-	for _, f := range fs {
-		if !DeniedByFilesystem(f.Err) {
+func (e ChownErrors) AllDenied() bool {
+	for _, failure := range e {
+		if !DeniedByFilesystem(failure.Err) {
 			return false
 		}
 	}
-	return len(fs) > 0
+	return len(e) > 0
 }
 
 // AllVanished reports whether every recorded failure is for a missing entry.
 // Empty lists and mixed failures must not be suppressed as transient cleanup.
-func (failures ChownFailures) AllVanished() bool {
-	if len(failures) == 0 {
+func (e ChownErrors) AllVanished() bool {
+	if len(e) == 0 {
 		return false
 	}
-	for _, failure := range failures {
+	for _, failure := range e {
 		if !errors.Is(failure.Err, fs.ErrNotExist) {
 			return false
 		}
@@ -79,7 +79,7 @@ func (failures ChownFailures) AllVanished() bool {
 	return true
 }
 
-func ChownR(path string, userName string) error {
+func ChownR(path, userName string) error {
 	if userName == "" {
 		return nil
 	}
@@ -92,26 +92,13 @@ func ChownR(path string, userName string) error {
 
 	uidInt, _ := strconv.Atoi(userID.Uid)
 	gidInt, _ := strconv.Atoi(userID.Gid)
-	// #nosec G115 -- a resolved system uid is non-negative and fits uint32.
-	uidU32 := uint32(uidInt)
-
-	var failures ChownFailures
-	_ = filepath.WalkDir(path, func(name string, dirEntry fs.DirEntry, err error) error {
-		if err != nil {
-			failures = append(failures, ChownFailure{Path: name, Err: err})
-			return nil
+	var failures ChownErrors
+	_ = filepath.WalkDir(path, func(name string, dirEntry fs.DirEntry, walkErr error) error {
+		if walkErr == nil {
+			walkErr = chownEntry(name, dirEntry, uidInt, gidInt)
 		}
-		info, err := dirEntry.Info()
-		if err != nil {
-			failures = append(failures, ChownFailure{Path: name, Err: err})
-			return nil
-		}
-		if IsUID(info, uidU32) {
-			return nil
-		}
-		// #nosec G122 -- best-effort chown of a freshly provisioned tree we own; WalkDir yields real paths.
-		if lerr := os.Lchown(name, uidInt, gidInt); lerr != nil {
-			failures = append(failures, ChownFailure{Path: name, Err: lerr})
+		if walkErr != nil {
+			failures = append(failures, ChownError{Path: name, Err: walkErr})
 		}
 		return nil
 	})
@@ -119,6 +106,19 @@ func ChownR(path string, userName string) error {
 		return nil
 	}
 	return failures
+}
+
+func chownEntry(name string, dirEntry fs.DirEntry, uid, gid int) error {
+	info, err := dirEntry.Info()
+	if err != nil {
+		return err
+	}
+	// #nosec G115 -- a resolved system uid is non-negative and fits uint32.
+	if IsUID(info, uint32(uid)) {
+		return nil
+	}
+	// #nosec G122 -- best-effort chown of a freshly provisioned tree we own; WalkDir yields real paths.
+	return os.Lchown(name, uid, gid)
 }
 
 func MkdirAllChown(path string, perm os.FileMode, userName string) error {

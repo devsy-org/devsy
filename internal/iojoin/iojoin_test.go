@@ -35,10 +35,10 @@ func TestJoinBothErrorsReported(t *testing.T) {
 	errA := errors.New("a failed")
 	errB := errors.New("b failed")
 	aErr, bErr := Join(immediateSide(errA), immediateSide(errB), time.Second, nil)
-	if aErr != errA {
+	if !errors.Is(aErr, errA) {
 		t.Errorf("aErr = %v, want %v", aErr, errA)
 	}
-	if bErr != errB {
+	if !errors.Is(bErr, errB) {
 		t.Errorf("bErr = %v, want %v", bErr, errB)
 	}
 }

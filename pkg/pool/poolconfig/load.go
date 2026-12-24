@@ -90,7 +90,7 @@ func (p *Pool) ApplyDefaults() {
 
 // decodeDocument reads exactly one YAML document into JSON values and the
 // line of each field path.
-func decodeDocument(data []byte) (any, map[string]int, error) {
+func decodeDocument(data []byte) (doc any, lines map[string]int, err error) {
 	dec := yamlv3.NewDecoder(bytes.NewReader(data))
 	var node yamlv3.Node
 	if err := dec.Decode(&node); err != nil {

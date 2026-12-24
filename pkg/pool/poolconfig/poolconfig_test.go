@@ -219,7 +219,7 @@ func (s *PoolConfigSuite) TestSourceRef() {
 	} {
 		p := s.loadExample()
 		p.Spec.Source.Ref = ref
-		s.NoError(p.Validate(), ref)
+		s.Require().NoError(p.Validate(), ref)
 	}
 	for _, ref := range []string{
 		"-CANARY", "--upload-pack=CANARY", "CANARY..x", "CANARY x", "CANARY~1", "CANARY^", "CANARY:x",
@@ -229,7 +229,7 @@ func (s *PoolConfigSuite) TestSourceRef() {
 		p := s.loadExample()
 		p.Spec.Source.Ref = ref
 		err := p.Validate()
-		s.ErrorContains(err, "spec.source.ref: must be a valid git ref name", ref)
+		s.Require().ErrorContains(err, "spec.source.ref: must be a valid git ref name", ref)
 		s.NotContains(err.Error(), "CANARY")
 	}
 }
@@ -237,9 +237,9 @@ func (s *PoolConfigSuite) TestSourceRef() {
 func (s *PoolConfigSuite) TestDevcontainerPathWithDots() {
 	p := s.loadExample()
 	p.Spec.Source.DevcontainerPath = ".devcontainer/a..b/devcontainer.json"
-	s.NoError(p.Validate())
+	s.Require().NoError(p.Validate())
 	p.Spec.Source.DevcontainerPath = "a/../../x.json"
-	s.ErrorContains(p.Validate(), "devcontainerPath")
+	s.Require().ErrorContains(p.Validate(), "devcontainerPath")
 	p.Spec.Source.DevcontainerPath = `.devcontainer\devcontainer.json`
 	s.ErrorContains(p.Validate(), "devcontainerPath")
 }
@@ -360,7 +360,7 @@ func (s *PoolConfigSuite) TestRepoBlockedRangesPinned() {
 		for _, a := range []netip.Addr{prefix.Masked().Addr(), lastAddr(prefix)} {
 			p := s.loadExample()
 			p.Spec.Source.Repo = repoURLFor(a)
-			s.ErrorContains(p.Validate(), "spec.source.repo: "+errRepoHost, a.String())
+			s.Require().ErrorContains(p.Validate(), "spec.source.repo: "+errRepoHost, a.String())
 		}
 		for _, outside := range outsides {
 			p := s.loadExample()
@@ -459,7 +459,7 @@ func (s *PoolConfigSuite) TestRepoCredentialsRefused() {
 		p := s.loadExample()
 		p.Spec.Source.Repo = repo
 		err := p.Validate()
-		s.ErrorContains(err, "spec.source.repo: must not contain credentials", repo)
+		s.Require().ErrorContains(err, "spec.source.repo: must not contain credentials", repo)
 		s.NotContains(err.Error(), "CANARY")
 	}
 	for _, repo := range []string{
@@ -472,7 +472,7 @@ func (s *PoolConfigSuite) TestRepoCredentialsRefused() {
 	} {
 		p := s.loadExample()
 		p.Spec.Source.Repo = repo
-		s.NoError(p.Validate(), repo)
+		s.Require().NoError(p.Validate(), repo)
 	}
 	p := s.loadExample()
 	for _, repo := range []string{
@@ -482,7 +482,7 @@ func (s *PoolConfigSuite) TestRepoCredentialsRefused() {
 	} {
 		p.Spec.Source.Repo = repo
 		err := p.Validate()
-		s.ErrorContains(err, "spec.source.repo: must be a valid repository URL", repo)
+		s.Require().ErrorContains(err, "spec.source.repo: must be a valid repository URL", repo)
 		s.NotContains(err.Error(), "CANARY")
 	}
 	for _, repo := range []string{
@@ -491,26 +491,26 @@ func (s *PoolConfigSuite) TestRepoCredentialsRefused() {
 	} {
 		p.Spec.Source.Repo = repo
 		err := p.Validate()
-		s.ErrorContains(err, "spec.source.repo: must not contain a query or fragment")
+		s.Require().ErrorContains(err, "spec.source.repo: must not contain a query or fragment")
 		s.NotContains(err.Error(), "CANARY")
 	}
 }
 
 func (s *PoolConfigSuite) TestStrictParsing() {
 	_, err := Parse([]byte("apiVersion: devsy.sh/v1alpha1\nkind: Pool\nspec:\n  egres: {}\n"))
-	s.ErrorContains(err, "spec (line 4): unknown field")
+	s.Require().ErrorContains(err, "spec (line 4): unknown field")
 	_, err = Parse([]byte("spec:\n  lifecycle:\n    ttl: 8 hours\n"))
-	s.ErrorContains(err, "parse pool config")
+	s.Require().ErrorContains(err, "parse pool config")
 	_, err = Parse([]byte("spec:\n  lifecycle:\n    ttl: 8\n"))
-	s.ErrorContains(err, "spec.lifecycle.ttl (line 3): must be a duration")
+	s.Require().ErrorContains(err, "spec.lifecycle.ttl (line 3): must be a duration")
 	_, err = Parse([]byte("spec:\n  lifecycle:\n    ttl: synthetic-secret-marker\n"))
-	s.ErrorContains(err, "spec.lifecycle.ttl")
+	s.Require().ErrorContains(err, "spec.lifecycle.ttl")
 	s.NotContains(err.Error(), "synthetic-secret-marker")
 	_, err = Parse([]byte("spec:\n  lifecycle:\n    ttl: !!null synthetic-secret-marker\n"))
-	s.ErrorContains(err, "spec.lifecycle.ttl (line 3): must be a duration")
+	s.Require().ErrorContains(err, "spec.lifecycle.ttl (line 3): must be a duration")
 	s.NotContains(err.Error(), "synthetic-secret-marker")
 	_, err = Parse(append(s.readMinimal(), []byte("  provider: {name: x}\n")...))
-	s.ErrorContains(err, "spec (line 13): duplicate key")
+	s.Require().ErrorContains(err, "spec (line 13): duplicate key")
 	var d Duration
 	err = d.UnmarshalJSON([]byte(`"synthetic-secret-marker"`))
 	s.Require().Error(err)
@@ -555,7 +555,7 @@ func (s *PoolConfigSuite) TestRejectsAmbiguousYAML() {
 	for _, tc := range cases {
 		s.Run(tc.name, func() {
 			_, err := Parse(append(s.readMinimal(), []byte(tc.extra)...))
-			s.ErrorContains(err, tc.want)
+			s.Require().ErrorContains(err, tc.want)
 			s.NotContains(err.Error(), "secret-token")
 		})
 	}
@@ -662,7 +662,7 @@ func (s *PoolConfigSuite) TestRejectsWrongShapes() {
 				want = strings.Replace(want, "line 13", "line 12", 1)
 			}
 			_, err := Parse([]byte(data + tc.extra))
-			s.ErrorContains(err, want)
+			s.Require().ErrorContains(err, want)
 			s.NotContains(err.Error(), "synthetic-secret")
 		})
 	}
@@ -721,16 +721,16 @@ func (s *PoolConfigSuite) TestReportsEveryError() {
 func (s *PoolConfigSuite) TestRejectsExtraDocuments() {
 	data := s.readMinimal()
 	_, err := Parse(append(data, []byte("---\napiVersion: v0\n")...))
-	s.ErrorContains(err, "exactly one YAML document")
+	s.Require().ErrorContains(err, "exactly one YAML document")
 	_, err = Parse(append([]byte("---\n"), data...))
 	s.NoError(err)
 }
 
 func (s *PoolConfigSuite) TestRequiresExactFieldNames() {
 	_, err := Parse(append(s.readMinimal(), []byte("  Agents: {}\n")...))
-	s.ErrorContains(err, "spec (line 13): unknown field")
+	s.Require().ErrorContains(err, "spec (line 13): unknown field")
 	_, err = Parse(append(s.readMinimal(), []byte("  audit: {RetainDays: 3}\n")...))
-	s.ErrorContains(err, "spec.audit (line 13): unknown field")
+	s.Require().ErrorContains(err, "spec.audit (line 13): unknown field")
 	p := s.parseMinimal("      env: {Foo: a, foo: b}\n")
 	s.Len(p.Spec.Agents["claude"].Env, 2)
 }
@@ -759,28 +759,28 @@ func (s *PoolConfigSuite) TestReservedEnvNames() {
 
 func (s *PoolConfigSuite) TestValidationErrorsGiveLines() {
 	_, err := Parse(append(s.readMinimal(), []byte("  capacity: {maxQueued: -1}\n")...))
-	s.ErrorContains(err, "spec.capacity.maxQueued (line 13): must not be negative")
+	s.Require().ErrorContains(err, "spec.capacity.maxQueued (line 13): must not be negative")
 	_, err = Parse(append(s.readMinimal(), []byte("      env: {HTTP_PROXY: x}\n")...))
-	s.ErrorContains(err, "spec.agents.<key>.env.HTTP_PROXY (line 13): is set by the pool")
+	s.Require().ErrorContains(err, "spec.agents.<key>.env.HTTP_PROXY (line 13): is set by the pool")
 	_, err = Parse(append(s.readMinimal(), []byte("      env: {GIT_SSL_CANARY: x}\n")...))
-	s.ErrorContains(err, "spec.agents.<key>.env.<key> (line 13): is set by the pool")
+	s.Require().ErrorContains(err, "spec.agents.<key>.env.<key> (line 13): is set by the pool")
 	s.NotContains(err.Error(), "CANARY")
 	_, err = Parse(append(s.readMinimal(), []byte("      env: {ghp_CANARY: x}\n")...))
-	s.NoError(err)
+	s.Require().NoError(err)
 	_, err = Parse(append(s.readMinimal(), []byte("      env: {'CANARY x': y}\n")...))
-	s.ErrorContains(err, "spec.agents.<key>.env.<key> (line 13): names must start")
+	s.Require().ErrorContains(err, "spec.agents.<key>.env.<key> (line 13): names must start")
 	s.NotContains(err.Error(), "CANARY")
 	_, err = Parse(
 		append(s.readMinimal(), []byte("    0123456789abcdef0123456789abcdef: {command: []}\n")...),
 	)
-	s.ErrorContains(err, "spec.agents.<key>.command (line 13): is required")
+	s.Require().ErrorContains(err, "spec.agents.<key>.command (line 13): is required")
 	s.NotContains(err.Error(), "0123456789abcdef")
 	_, err = Parse(append(s.readMinimal(), []byte("    CANARY: {command: [x]}\n")...))
-	s.ErrorContains(err, "spec.agents.<key> (line 13): must be 1 to 63")
+	s.Require().ErrorContains(err, "spec.agents.<key> (line 13): must be 1 to 63")
 	s.NotContains(err.Error(), "CANARY")
 	bad := strings.Replace(string(s.readMinimal()), "command: [claude, -p]", "command: []", 1)
 	_, err = Parse([]byte(bad + "    'claude.command': {command: [x]}\n"))
-	s.ErrorContains(err, "spec.agents.<key>.command (line 12): is required")
+	s.Require().ErrorContains(err, "spec.agents.<key>.command (line 12): is required")
 	p := s.loadExample()
 	p.Spec.Capacity.MaxQueued = -1
 	s.ErrorContains(p.Validate(), "spec.capacity.maxQueued: must not be negative")
@@ -814,7 +814,7 @@ func (s *PoolConfigSuite) TestDecoderErrorsDoNotEchoValues() {
 	for _, tc := range cases {
 		s.Run(tc.name, func() {
 			_, err := Parse(append(s.readMinimal(), []byte(tc.extra)...))
-			s.ErrorContains(err, tc.want)
+			s.Require().ErrorContains(err, tc.want)
 			s.NotContains(err.Error(), "CANARY")
 			s.NotContains(err.Error(), "9223372036854775987")
 			s.NotContains(err.Error(), "987654321")
@@ -897,10 +897,10 @@ func (s *PoolConfigSuite) parseMinimal(extra string) *Pool {
 	return p
 }
 
-func (s *PoolConfigSuite) versions(p *Pool) (string, string) {
+func (s *PoolConfigSuite) versions(p *Pool) (policy, config string) {
 	policy, err := p.PolicyVersion()
 	s.Require().NoError(err)
-	config, err := p.ConfigVersion()
+	config, err = p.ConfigVersion()
 	s.Require().NoError(err)
 	return policy, config
 }

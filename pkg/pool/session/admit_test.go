@@ -325,7 +325,7 @@ func (s *StoreSuite) TestConcurrentAdmitDoesNotOverfillPool() {
 		if err == nil {
 			admitted++
 		} else {
-			s.ErrorIs(err, ErrPoolFull)
+			s.Require().ErrorIs(err, ErrPoolFull)
 		}
 	}
 	s.Equal(3, admitted)

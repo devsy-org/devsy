@@ -8,7 +8,7 @@ import (
 	"strconv"
 )
 
-func chown(userName string, target string) error {
+func chown(userName, target string) error {
 	if userName == "" {
 		return nil
 	}

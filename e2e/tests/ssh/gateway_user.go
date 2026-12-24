@@ -123,7 +123,7 @@ func (h *gwHarness) userPayloads(ctx context.Context) {
 		gomega.Expect(res.stdout).To(gomega.BeEmpty(), name)
 	}
 
-	hostMarker := filepath.Join("/tmp", "gw-host-marker-"+gwRandom(6))
+	hostMarker := "/tmp/gw-host-marker-" + gwRandom(6)
 	payload := client.run(ctx, gA.ID,
 		"echo $(id -u):$(hostname):`id -un`; cat ~/marker; touch "+hostMarker+"; id")
 	h.requirePayloadStayedInContainer(ctx, payload, hostMarker)

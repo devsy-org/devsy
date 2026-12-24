@@ -30,7 +30,7 @@ func TestEnsureRuntimeDirRepairsSharedPermissions(t *testing.T) {
 	require.NoError(t, os.MkdirAll(dir, 0o750))
 	err := os.Chmod(dir, 0o750) //nolint:gosec // regression fixture.
 	require.NoError(t, err)
-	require.NoError(t, EnsureRuntimeDir(dir, true))
+	require.NoError(t, EnsureSharedRuntimeDir(dir))
 
 	info, err := os.Stat(dir)
 	require.NoError(t, err)
@@ -39,7 +39,7 @@ func TestEnsureRuntimeDirRepairsSharedPermissions(t *testing.T) {
 
 func TestEnsureRuntimeDirKeepsUserRuntimePrivate(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "runtime")
-	require.NoError(t, EnsureRuntimeDir(dir, false))
+	require.NoError(t, EnsureRuntimeDir(dir))
 
 	info, err := os.Stat(dir)
 	require.NoError(t, err)

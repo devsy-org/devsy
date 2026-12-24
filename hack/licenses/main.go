@@ -38,6 +38,7 @@ type generator struct {
 	root   string
 	runCmd commandRunner
 	stderr io.Writer
+	check  bool
 }
 
 func main() {
@@ -60,11 +61,11 @@ func run(check bool) error {
 	if err != nil {
 		return err
 	}
-	g := generator{root: root, runCmd: execCommand, stderr: os.Stderr}
-	return g.generate(check)
+	g := generator{root: root, runCmd: execCommand, stderr: os.Stderr, check: check}
+	return g.generate()
 }
 
-func (g generator) generate(check bool) error {
+func (g generator) generate() error {
 	hackDir := filepath.Join(g.root, "hack", "licenses")
 	outFile := filepath.Join(g.root, "THIRD_PARTY_LICENSES.md")
 
@@ -73,7 +74,7 @@ func (g generator) generate(check bool) error {
 		return fmt.Errorf("collecting module dependencies: %w", err)
 	}
 
-	if check {
+	if g.check {
 		return g.checkInSync(hackDir, outFile, deps)
 	}
 

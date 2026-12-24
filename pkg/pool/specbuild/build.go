@@ -79,16 +79,16 @@ func (b Built) Spec() (provider.Spec, bool) {
 	return spec, spec.Image != ""
 }
 
-func cloneEgress(egress *provider.EgressSpec) *provider.EgressSpec {
-	if egress == nil {
+func cloneEgress(spec *provider.EgressSpec) *provider.EgressSpec {
+	if spec == nil {
 		return nil
 	}
-	out := *egress
-	out.Routes = slices.Clone(egress.Routes)
-	out.Config.AlwaysDeny = slices.Clone(egress.Config.AlwaysDeny)
-	out.Config.Egress.Allow = slices.Clone(egress.Config.Egress.Allow)
+	out := *spec
+	out.Routes = slices.Clone(spec.Routes)
+	out.Config.AlwaysDeny = slices.Clone(spec.Config.AlwaysDeny)
+	out.Config.Egress.Allow = slices.Clone(spec.Config.Egress.Allow)
 	for i := range out.Config.Egress.Allow {
-		out.Config.Egress.Allow[i].Ports = slices.Clone(egress.Config.Egress.Allow[i].Ports)
+		out.Config.Egress.Allow[i].Ports = slices.Clone(spec.Config.Egress.Allow[i].Ports)
 	}
 	return &out
 }
@@ -145,7 +145,7 @@ func exists(name string) bool {
 
 func loadConfig(req Request, source string) (document, error) {
 	if req.ReadConfig != nil {
-		return (loader{readConfig: req.ReadConfig}).load(req.DevcontainerPath)
+		return (&loader{readConfig: req.ReadConfig}).load(req.DevcontainerPath)
 	}
 	return load(source, req.DevcontainerPath)
 }

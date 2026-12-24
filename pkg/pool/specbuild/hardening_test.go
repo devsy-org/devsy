@@ -187,7 +187,7 @@ func TestSymlinkedParentUsesLogicalDeclaringDirectory(t *testing.T) {
 	writeDocument(t, req.SourceDir, ".devcontainer/b.json", `{"privileged":true}`)
 	writeDocument(t, req.SourceDir, "x/a.json", `{"extends":"b.json"}`)
 	writeDocument(t, req.SourceDir, "x/b.json", `{}`)
-	link := filepath.Join(req.SourceDir, ".devcontainer/a.json")
+	link := filepath.Join(req.SourceDir, ".devcontainer", "a.json")
 	require.NoError(t, os.Symlink(filepath.Join("..", "x", "a.json"), link))
 	built, err := Prepare(t.Context(), req, images)
 	checkRefusal(

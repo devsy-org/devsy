@@ -30,7 +30,7 @@ func (s *EngineSuite) TestSpawnDeadlineCoversBuildingTheSpec() {
 			t.Error("job started after spawn deadline")
 			return nil
 		})
-		s.ErrorIs(err, ErrSpawnTimeout)
+		s.Require().ErrorIs(err, ErrSpawnTimeout)
 		s.Equal(string(EndFailed), adm.Session.EndReason)
 		s.Equal(session.StateDeleted, adm.Session.State)
 		s.Empty(f.provider.Snapshot())
@@ -53,7 +53,7 @@ func (s *EngineSuite) TestSpawnDeadlineEndsAndReclaimsWithoutRunningJob() {
 			t.Error("job started after spawn deadline")
 			return nil
 		})
-		s.ErrorIs(err, ErrSpawnTimeout)
+		s.Require().ErrorIs(err, ErrSpawnTimeout)
 		s.Equal(time.Minute, time.Since(start))
 		s.Equal(string(EndFailed), adm.Session.EndReason)
 		s.Equal(session.StateDeleted, adm.Session.State)
@@ -92,7 +92,7 @@ func (s *EngineSuite) checkExecReclaim(mode string) {
 				return JobResult{TimedOut: true}, nil
 			case runInterruptCase:
 				_, err := f.eng.Interrupt(ctx, id)
-				s.ErrorIs(err, ErrHasOwner)
+				s.Require().ErrorIs(err, ErrHasOwner)
 			}
 			cancel()
 			return JobResult{}, ctx.Err()
@@ -100,7 +100,7 @@ func (s *EngineSuite) checkExecReclaim(mode string) {
 		func(adm session.Admission, _ bool) { states = append(states, adm.Session.State) },
 	)
 	if mode == runInterruptCase {
-		s.ErrorIs(err, context.Canceled)
+		s.Require().ErrorIs(err, context.Canceled)
 	}
 	s.Contains(states, session.StateReclaiming)
 	s.Equal(session.StateDeleted, adm.Session.State)

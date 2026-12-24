@@ -36,7 +36,7 @@ func TestInstallerErrorMasksFoldedAuthorization(t *testing.T) {
 	require.NotContains(t, err.Error(), installerFoldedValue)
 }
 
-func TestInstallerOutputFixture(t *testing.T) {
+func TestInstallerOutputFixture(_ *testing.T) {
 	if os.Args[len(os.Args)-1] != installerFixtureMode {
 		return
 	}

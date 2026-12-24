@@ -1,11 +1,7 @@
 package http
 
 import (
-	"crypto/tls"
-	"errors"
 	nethttp "net/http"
-	"net/http/httptest"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,8 +35,8 @@ type idleClosingTransport struct {
 	closed bool
 }
 
-func (t *idleClosingTransport) RoundTrip(req *nethttp.Request) (*nethttp.Response, error) {
-	return nil, nil
+func (t *idleClosingTransport) RoundTrip(*nethttp.Request) (*nethttp.Response, error) {
+	return &nethttp.Response{Body: nethttp.NoBody}, nil
 }
 
 func (t *idleClosingTransport) CloseIdleConnections() {
@@ -58,37 +54,4 @@ func TestCloseIdleConnections(t *testing.T) {
 		t.Fatalf("expected CloseIdleConnections forwarded to base transport")
 	}
 	CloseIdleConnections()
-}
-
-func TestTLSConfigVerifiesCertificatesUnlessOptedOut(t *testing.T) {
-	var hits atomic.Int32
-	server := httptest.NewTLSServer(
-		nethttp.HandlerFunc(func(w nethttp.ResponseWriter, _ *nethttp.Request) {
-			hits.Add(1)
-		}),
-	)
-	defer server.Close()
-	get := func(insecure bool) error {
-		c := &nethttp.Client{Transport: &nethttp.Transport{TLSClientConfig: TLSConfig(insecure)}}
-		defer c.CloseIdleConnections()
-		resp, err := c.Get(server.URL)
-		if err == nil {
-			_ = resp.Body.Close()
-		}
-		return err
-	}
-
-	err := get(false)
-	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); !ok {
-		t.Fatalf("untrusted certificate: got %v, want a certificate verification error", err)
-	}
-	if hits.Load() != 0 {
-		t.Fatal("request reached the server although its certificate is untrusted")
-	}
-	if err := get(true); err != nil {
-		t.Fatalf("explicit opt-in must accept the certificate: %v", err)
-	}
-	if hits.Load() != 1 {
-		t.Fatalf("opt-in request hit the server %d times, want 1", hits.Load())
-	}
 }

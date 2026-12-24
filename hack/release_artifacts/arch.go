@@ -78,8 +78,9 @@ func machoArch(f *os.File) (Arch, error) {
 		return Arch{GOOS: OSDarwin, GOARCH: ArchAMD64}, nil
 	case macho.CpuArm64:
 		return Arch{GOOS: OSDarwin, GOARCH: ArchARM64}, nil
+	default:
+		return Arch{}, fmt.Errorf("unsupported mach-o cpu: %v", mf.Cpu)
 	}
-	return Arch{}, fmt.Errorf("unsupported mach-o cpu: %v", mf.Cpu)
 }
 
 func elfArch(f *os.File) (Arch, error) {
@@ -93,8 +94,9 @@ func elfArch(f *os.File) (Arch, error) {
 		return Arch{GOOS: OSLinux, GOARCH: ArchAMD64}, nil
 	case elf.EM_AARCH64:
 		return Arch{GOOS: OSLinux, GOARCH: ArchARM64}, nil
+	default:
+		return Arch{}, fmt.Errorf("unsupported elf machine: %v", ef.Machine)
 	}
-	return Arch{}, fmt.Errorf("unsupported elf machine: %v", ef.Machine)
 }
 
 func peArch(f *os.File) (Arch, error) {

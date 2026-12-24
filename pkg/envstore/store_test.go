@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gofrs/flock"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"sigs.k8s.io/yaml"
 )
@@ -271,7 +272,7 @@ func TestConcurrentWritesPreserveEveryValue(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, name := range []string{"A", "B", "C", "D"} {
 		wg.Add(1)
-		go func(name string) { defer wg.Done(); require.NoError(t, store.Set("default", name, name)) }(
+		go func(name string) { defer wg.Done(); assert.NoError(t, store.Set("default", name, name)) }(
 			name,
 		)
 	}

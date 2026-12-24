@@ -236,13 +236,13 @@ var AllowedIDEs = []AllowedIDE{
 func RefreshIDEOptions(
 	devsyConfig *config.Config,
 	workspace *provider.Workspace,
-	ide string,
+	ideName string,
 	options []string,
 ) (*provider.Workspace, error) {
-	ide = resolveIDEName(devsyConfig, workspace, strings.ToLower(ide))
+	ideName = resolveIDEName(devsyConfig, workspace, strings.ToLower(ideName))
 
-	// get ide options
-	ideOptions, err := GetIDEOptions(ide)
+	// get ideName options
+	ideOptions, err := GetIDEOptions(ideName)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +250,7 @@ func RefreshIDEOptions(
 	retValues, err := buildIDEValues(buildIDEValuesParams{
 		devsyConfig: devsyConfig,
 		workspace:   workspace,
-		ide:         ide,
+		ide:         ideName,
 		options:     options,
 		ideOptions:  ideOptions,
 	})
@@ -259,8 +259,8 @@ func RefreshIDEOptions(
 	}
 
 	// check if we need to modify workspace
-	if workspace.IDE.Name != ide || !reflect.DeepEqual(workspace.IDE.Options, retValues) {
-		workspace.IDE.Name = ide
+	if workspace.IDE.Name != ideName || !reflect.DeepEqual(workspace.IDE.Options, retValues) {
+		workspace.IDE.Name = ideName
 		workspace.IDE.Options = retValues
 		err = provider.SaveWorkspaceConfig(workspace)
 		if err != nil {
@@ -271,9 +271,13 @@ func RefreshIDEOptions(
 	return workspace, nil
 }
 
-func resolveIDEName(devsyConfig *config.Config, workspace *provider.Workspace, ide string) string {
-	if ide != "" {
-		return ide
+func resolveIDEName(
+	devsyConfig *config.Config,
+	workspace *provider.Workspace,
+	ideName string,
+) string {
+	if ideName != "" {
+		return ideName
 	}
 	switch {
 	case workspace.IDE.Name != "":
@@ -323,10 +327,10 @@ func buildIDEValues(p buildIDEValuesParams) (map[string]config.OptionValue, erro
 	return retValues, nil
 }
 
-func GetIDEOptions(ide string) (ide.Options, error) {
+func GetIDEOptions(ideName string) (ide.Options, error) {
 	var match *AllowedIDE
 	for _, m := range AllowedIDEs {
-		if string(m.Name) == ide {
+		if string(m.Name) == ideName {
 			match = &m
 			break
 		}
@@ -337,7 +341,7 @@ func GetIDEOptions(ide string) (ide.Options, error) {
 			allowedIDEArray = append(allowedIDEArray, string(a.Name))
 		}
 
-		return nil, fmt.Errorf("unrecognized ide %q, use one of: %v", ide, allowedIDEArray)
+		return nil, fmt.Errorf("unrecognized ideName %q, use one of: %v", ideName, allowedIDEArray)
 	}
 
 	return match.Options, nil

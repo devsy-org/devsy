@@ -466,7 +466,7 @@ func (s *EngineSuite) TestReconcileReturnsCancellationFromAnOrphanDelete() {
 	})
 	_, err := s.eng.Reconcile(ctx)
 	s.Require().ErrorIs(err, context.Canceled)
-	s.NotErrorIs(err, ErrReclaimIncomplete)
+	s.Require().NotErrorIs(err, ErrReclaimIncomplete)
 	s.Len(s.fake.Snapshot(), 1)
 }
 

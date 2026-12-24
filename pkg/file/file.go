@@ -5,11 +5,11 @@ import (
 	"path/filepath"
 )
 
-func Chown(userName string, target string) error {
+func Chown(userName, target string) error {
 	return chown(userName, target)
 }
 
-func MkdirAll(userName string, dir string, perm os.FileMode) error {
+func MkdirAll(userName, dir string, perm os.FileMode) error {
 	_, err := os.Stat(dir)
 	if err == nil {
 		return nil
@@ -23,7 +23,7 @@ func MkdirAll(userName string, dir string, perm os.FileMode) error {
 	return chown(userName, dir)
 }
 
-func IsLocalDir(name string) (bool, string) {
+func IsLocalDir(name string) (isDir bool, path string) {
 	_, err := os.Stat(name)
 	if err == nil {
 		absPath, _ := filepath.Abs(name)

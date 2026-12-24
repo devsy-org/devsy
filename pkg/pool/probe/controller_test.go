@@ -82,7 +82,7 @@ func (s *ProbeSuite) TestParseMalformedDocument() {
 	for name, stdout := range tests {
 		s.Run(name, func() {
 			report, err := Parse(provider.ExecResult{Stdout: []byte(stdout)})
-			s.ErrorIs(err, errReport)
+			s.Require().ErrorIs(err, errReport)
 			s.Empty(report.Checks)
 		})
 	}
@@ -99,7 +99,7 @@ func (s *ProbeSuite) TestParseFailedExec() {
 		s.Run(name, func() {
 			result.Stdout = []byte(goodOutput)
 			_, err := Parse(result)
-			s.ErrorIs(err, errReport)
+			s.Require().ErrorIs(err, errReport)
 		})
 	}
 }
@@ -170,7 +170,7 @@ func (s *ProbeSuite) TestRequestRejectsInvalidInputs() {
 	proxy := netip.MustParseAddrPort("192.168.1.5:3128")
 	for _, path := range []string{"devsy", "/", "/../devsy", "/devsy\x00probe", "/devsy=probe"} {
 		_, err := Request(path, proxy)
-		s.ErrorIs(err, provider.ErrInvalidExec)
+		s.Require().ErrorIs(err, provider.ErrInvalidExec)
 	}
 	for _, addr := range []string{
 		"8.8.8.8:1", "127.0.0.1:1", "169.254.169.254:80", "[fe80::1]:1", "[::1]:1",
@@ -232,9 +232,9 @@ func (s *ProbeSuite) TestRunPreservesRefusals() {
 			fake.QueueExec(provider.ExecResult{}, wrapped)
 			got, err := Run(s.T().Context(), fake, opts)
 			s.Equal(Verdict{Status: Failed}, got)
-			s.ErrorIs(err, ErrRefused)
-			s.ErrorIs(err, wrapped)
-			s.ErrorIs(err, refusal)
+			s.Require().ErrorIs(err, ErrRefused)
+			s.Require().ErrorIs(err, wrapped)
+			s.Require().ErrorIs(err, refusal)
 			s.ErrorIs(err, cause)
 		})
 	}
@@ -251,11 +251,11 @@ func (s *ProbeSuite) TestRunReportsCancellationAndBadArguments() {
 		}
 	})
 	got, err := Run(ctx, fake, opts)
-	s.ErrorIs(err, context.Canceled)
+	s.Require().ErrorIs(err, context.Canceled)
 	s.Equal(Verdict{Status: Failed}, got)
 	opts.BinaryPath = "relative"
 	got, err = Run(s.T().Context(), fake, opts)
-	s.ErrorIs(err, provider.ErrInvalidExec)
+	s.Require().ErrorIs(err, provider.ErrInvalidExec)
 	s.Equal(Verdict{Status: Failed}, got)
 }
 

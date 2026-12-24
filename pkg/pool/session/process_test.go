@@ -100,7 +100,7 @@ func race(layout Layout) int {
 }
 
 // raceRound reports how many sessions it moved and whether any were queued.
-func raceRound(layout Layout) (int, bool, error) {
+func raceRound(layout Layout) (admitted int, done bool, err error) {
 	lock, err := layout.Lock()
 	if errors.Is(err, ErrPoolLocked) {
 		time.Sleep(time.Millisecond)
@@ -134,10 +134,14 @@ func raceAdmit(layout Layout) int {
 		if err != nil {
 			return failHelper(err)
 		}
-		defer func() { _ = lock.Release() }()
-		return admitUnderLock(layout, lock)
+		return admitAndRelease(layout, lock)
 	}
 	return failHelper(errors.New("timed out"))
+}
+
+func admitAndRelease(layout Layout, lock *Lock) int {
+	defer func() { _ = lock.Release() }()
+	return admitUnderLock(layout, lock)
 }
 
 func admitUnderLock(layout Layout, lock *Lock) int {
@@ -156,7 +160,7 @@ func admitUnderLock(layout Layout, lock *Lock) int {
 
 // moveQueued moves up to perRound queued sessions and reports whether more
 // are left.
-func moveQueued(store *Store) (int, bool, error) {
+func moveQueued(store *Store) (moved int, done bool, err error) {
 	for wins := range perRound {
 		_, ok, err := store.Promote()
 		if err != nil || !ok {

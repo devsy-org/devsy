@@ -1,13 +1,10 @@
 package homedir
 
 import (
-	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 	gotoolsassert "gotest.tools/assert"
 )
@@ -15,14 +12,6 @@ import (
 const userProfileValue = "userProfile"
 
 func TestUserHomeDir(t *testing.T) {
-	// Remember to reset environment variables after the test
-	origHome := os.Getenv("HOME")
-	origUserProfile := os.Getenv("USERPROFILE")
-	t.Cleanup(func() {
-		_ = os.Setenv("HOME", origHome)
-		_ = os.Setenv("USERPROFILE", origUserProfile)
-	})
-
 	type input struct {
 		home, userProfile string
 	}
@@ -58,8 +47,8 @@ func TestUserHomeDir(t *testing.T) {
 
 	for _, test := range testCases {
 		t.Run(test.Name, func(t *testing.T) {
-			_ = os.Setenv("HOME", test.Input.home)
-			_ = os.Setenv("USERPROFILE", test.Input.userProfile)
+			t.Setenv("HOME", test.Input.home)
+			t.Setenv("USERPROFILE", test.Input.userProfile)
 
 			got, err := UserHomeDir()
 			gotoolsassert.NilError(t, err, test.Name)
@@ -79,48 +68,48 @@ func TestExpandTildeSuite(t *testing.T) {
 
 func (s *ExpandTildeSuite) SetupSuite() {
 	home, err := UserHomeDir()
-	require.NoError(s.T(), err)
+	s.Require().NoError(err)
 	s.home = home
 }
 
 func (s *ExpandTildeSuite) TestExpandsTildeSlash() {
 	got := ExpandTilde("~/foo.sock")
-	assert.Equal(s.T(), filepath.Join(s.home, "foo.sock"), got)
+	s.Equal(filepath.Join(s.home, "foo.sock"), got)
 }
 
 func (s *ExpandTildeSuite) TestExpandsBareTilde() {
 	got := ExpandTilde("~")
-	assert.Equal(s.T(), s.home, got)
+	s.Equal(s.home, got)
 }
 
 func (s *ExpandTildeSuite) TestNoExpansionForAbsolutePath() {
 	got := ExpandTilde("/tmp/ssh-agent.sock")
-	assert.Equal(s.T(), "/tmp/ssh-agent.sock", got)
+	s.Equal("/tmp/ssh-agent.sock", got)
 }
 
 func (s *ExpandTildeSuite) TestEmptyReturnsEmpty() {
 	got := ExpandTilde("")
-	assert.Empty(s.T(), got)
+	s.Empty(got)
 }
 
 func (s *ExpandTildeSuite) TestNoExpansionForRelativePath() {
 	got := ExpandTilde("./local.sock")
-	assert.Equal(s.T(), "./local.sock", got)
+	s.Equal("./local.sock", got)
 }
 
 func (s *ExpandTildeSuite) TestNoExpansionForTildeUser() {
 	got := ExpandTilde("~otheruser/foo")
-	assert.Equal(s.T(), "~otheruser/foo", got)
+	s.Equal("~otheruser/foo", got)
 }
 
 func (s *ExpandTildeSuite) TestExpandsHomeEnvVar() {
 	s.T().Setenv("HOME", s.home)
 	got := ExpandTilde("$HOME/foo.sock")
-	assert.Equal(s.T(), filepath.Join(s.home, "foo.sock"), got)
+	s.Equal(filepath.Join(s.home, "foo.sock"), got)
 }
 
 func (s *ExpandTildeSuite) TestExpandsBracedHomeEnvVar() {
 	s.T().Setenv("HOME", s.home)
 	got := ExpandTilde("${HOME}/foo.sock")
-	assert.Equal(s.T(), filepath.Join(s.home, "foo.sock"), got)
+	s.Equal(filepath.Join(s.home, "foo.sock"), got)
 }

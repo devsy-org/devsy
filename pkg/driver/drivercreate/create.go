@@ -24,11 +24,11 @@ func New(ctx context.Context, workspaceInfo *provider2.AgentWorkspaceInfo) (*Bun
 	if err != nil {
 		return nil, err
 	}
-	images, err := newImageBackend(runtimeDriver, workspaceInfo)
-	if err != nil {
+	bundle := &Bundle{Runtime: runtimeDriver}
+	if err := bundle.attachImageBackend(workspaceInfo); err != nil {
 		return nil, err
 	}
-	return &Bundle{Runtime: runtimeDriver, Images: images}, nil
+	return bundle, nil
 }
 
 // NewDriver retains the runtime-only constructor for existing callers.
@@ -47,8 +47,8 @@ func newRuntime(
 	ctx context.Context,
 	workspaceInfo *provider2.AgentWorkspaceInfo,
 ) (driver.Driver, error) {
-	driver := workspaceInfo.Agent.Driver
-	switch driver {
+	name := workspaceInfo.Agent.Driver
+	switch name {
 	case "", provider2.DockerDriver:
 		return docker.NewDockerDriver(workspaceInfo)
 	case provider2.CustomDriver:
@@ -65,41 +65,41 @@ func newRuntime(
 
 	return nil, fmt.Errorf(
 		"unrecognized driver %q, possible values are %s, %s, %s, %s, %s or %s",
-		driver, provider2.DockerDriver, provider2.CustomDriver, provider2.KubernetesDriver,
+		name, provider2.DockerDriver, provider2.CustomDriver, provider2.KubernetesDriver,
 		provider2.AppleDriver, provider2.MicrosandboxDriver, provider2.ExternalDriver)
 }
 
-func newImageBackend(
-	runtimeDriver driver.Driver,
-	workspaceInfo *provider2.AgentWorkspaceInfo,
-) (driver.ImageBackend, error) {
+func (b *Bundle) attachImageBackend(workspaceInfo *provider2.AgentWorkspaceInfo) error {
 	switch workspaceInfo.Agent.Driver {
 	case provider2.ExternalDriver:
-		switch workspaceInfo.Agent.External.ImageBackend {
-		case "", provider2.DockerDriver:
-			images, err := docker.NewDockerDriver(workspaceInfo)
-			if err != nil {
-				return nil, fmt.Errorf("external runtime image backend: %w", err)
-			}
-			return images, nil
-		case "none":
-			// Image-only workspaces can opt out of host-side builds and publication.
-			return nil, nil
-		default:
-			return nil, fmt.Errorf(
-				"unsupported external runtime image backend %q",
-				workspaceInfo.Agent.External.ImageBackend,
-			)
-		}
+		return b.attachExternalImageBackend(workspaceInfo)
 	case provider2.MicrosandboxDriver:
 		// Preserve registry inspection and defer Docker setup until a build or publish.
-		return &microsandboxImages{
-			ImageInspector: runtimeDriver.(driver.ImageInspector),
-			workspaceInfo:  workspaceInfo,
-		}, nil
+		inspector, ok := b.Runtime.(driver.ImageInspector)
+		if !ok {
+			return fmt.Errorf("microsandbox runtime %T cannot inspect images", b.Runtime)
+		}
+		b.Images = &microsandboxImages{ImageInspector: inspector, workspaceInfo: workspaceInfo}
+	default:
+		if images, ok := b.Runtime.(driver.ImageBackend); ok {
+			b.Images = images
+		}
 	}
-	if images, ok := runtimeDriver.(driver.ImageBackend); ok {
-		return images, nil
+	return nil
+}
+
+func (b *Bundle) attachExternalImageBackend(workspaceInfo *provider2.AgentWorkspaceInfo) error {
+	switch backend := workspaceInfo.Agent.External.ImageBackend; backend {
+	case "", provider2.DockerDriver:
+		images, err := docker.NewDockerDriver(workspaceInfo)
+		if err != nil {
+			return fmt.Errorf("external runtime image backend: %w", err)
+		}
+		b.Images = images
+	case "none":
+		// Image-only workspaces can opt out of host-side builds and publication.
+	default:
+		return fmt.Errorf("unsupported external runtime image backend %q", backend)
 	}
-	return nil, nil
+	return nil
 }

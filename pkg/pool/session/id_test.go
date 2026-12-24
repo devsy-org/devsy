@@ -39,10 +39,11 @@ func (r *shortReader) Read(p []byte) (int, error) {
 
 type source interface{ Read([]byte) (int, error) }
 
-func useSource(t testing.TB, src source) {
+func useSource(tb testing.TB, src source) {
+	tb.Helper()
 	old := randomSource
 	randomSource = src
-	t.Cleanup(func() { randomSource = old })
+	tb.Cleanup(func() { randomSource = old })
 }
 
 func (s *IDSuite) TestFormatAndUniqueness() {

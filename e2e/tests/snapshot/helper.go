@@ -58,13 +58,13 @@ var registryHost = "host.docker.internal:" + registryHostPort
 
 func startLocalRegistry(
 	ctx context.Context, dockerHelper *docker.DockerHelper,
-) (string, func(), error) {
+) (ref string, cleanup func(), err error) {
 	id, err := runRegistryContainerWithRetry(ctx, dockerHelper)
 	if err != nil {
 		return "", nil, err
 	}
 	// cleanup is idempotent: the early-kill spec calls it before teardown.
-	cleanup := sync.OnceFunc(func() {
+	cleanup = sync.OnceFunc(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		_ = dockerHelper.Stop(cleanupCtx, id)
@@ -95,16 +95,7 @@ func waitForRegistryReady(ctx context.Context) error {
 	err := wait.PollUntilContextTimeout(
 		ctx, 500*time.Millisecond, registryReadyTimeout, true,
 		func(ctx context.Context) (bool, error) {
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-			if err != nil {
-				return false, nil
-			}
-			resp, err := client.Do(req)
-			if err != nil {
-				return false, nil
-			}
-			_ = resp.Body.Close()
-			return resp.StatusCode == http.StatusOK, nil
+			return registryReady(ctx, client, url), nil
 		},
 	)
 	if err != nil {
@@ -192,4 +183,17 @@ func runRegistryContainerWithRetry(
 		return "", err
 	}
 	return id, nil
+}
+
+func registryReady(ctx context.Context, client *http.Client, url string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+	if err != nil {
+		return false
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }

@@ -13,8 +13,8 @@ func (s *EngineSuite) TestCanceledShutdownKeepsPendingReclaims() {
 	ctx, cancel := context.WithCancel(s.T().Context())
 	cancel()
 	err := s.eng.Shutdown(ctx)
-	s.ErrorIs(err, context.Canceled)
-	s.ErrorIs(err, ErrReclaimIncomplete)
+	s.Require().ErrorIs(err, context.Canceled)
+	s.Require().ErrorIs(err, ErrReclaimIncomplete)
 	s.Zero(s.load(cur.ID).Attempts)
 	s.Zero(s.reclaimCalls())
 }
@@ -32,7 +32,7 @@ func (f foreignListing) List() ([]session.Session, error) {
 func (s *EngineSuite) TestShutdownRefusesForeignReclaimingSession() {
 	cur := s.sessionIn(session.StateReclaiming)
 	eng := s.build(foreignListing{s.store})
-	s.ErrorIs(eng.Shutdown(s.T().Context()), ErrForeignPool)
+	s.Require().ErrorIs(eng.Shutdown(s.T().Context()), ErrForeignPool)
 	s.Equal(cur, s.load(cur.ID))
 	s.Zero(s.reclaimCalls())
 }
@@ -53,7 +53,7 @@ func (s *EngineSuite) TestRunRefusesForeignAdmission() {
 		s.Fail("foreign job ran")
 		return nil
 	})
-	s.ErrorIs(err, ErrForeignPool)
+	s.Require().ErrorIs(err, ErrForeignPool)
 	s.Empty(s.events())
 }
 
@@ -64,7 +64,7 @@ func (s *EngineSuite) TestStartRunRefusesBeforeShutdownTakesLock() {
 		s.Fail("job ran while stopping")
 		return nil
 	})
-	s.ErrorIs(err, ErrShuttingDown)
+	s.Require().ErrorIs(err, ErrShuttingDown)
 	s.Empty(s.states())
 	s.Empty(f.channels.log)
 }

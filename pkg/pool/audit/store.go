@@ -151,14 +151,18 @@ func (s *Store) AppendUnique(record []byte, match func([]byte) bool, fromDay str
 	})
 }
 
-// acquire takes the lock, polling until wait runs out.
-func acquire(lock *flock.Flock, wait time.Duration, shared bool) error {
+// acquire takes the exclusive lock, polling until wait runs out.
+func acquire(lock *flock.Flock, wait time.Duration) error {
+	return poll(lock.TryLockContext, wait)
+}
+
+func acquireShared(lock *flock.Flock, wait time.Duration) error {
+	return poll(lock.TryRLockContext, wait)
+}
+
+func poll(try func(context.Context, time.Duration) (bool, error), wait time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	try := lock.TryLockContext
-	if shared {
-		try = lock.TryRLockContext
-	}
 	ok, err := try(ctx, lockRetry)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) || (err == nil && !ok):
@@ -380,7 +384,7 @@ func (s *Store) withAppendLock(record []byte, fn func() error) error {
 		return err
 	}
 	defer func() { _ = lock.Close() }()
-	if err := acquire(lock, s.lockWait, false); err != nil {
+	if err := acquire(lock, s.lockWait); err != nil {
 		return err
 	}
 	return fn()
@@ -493,7 +497,7 @@ func (s *Store) openSnapshot(day string) (*snapshot, error) {
 		return nil, err
 	}
 	defer func() { _ = lock.Close() }()
-	if err := acquire(lock, s.lockWait, true); err != nil {
+	if err := acquireShared(lock, s.lockWait); err != nil {
 		return nil, err
 	}
 	return s.openSnapshotUnlocked(day)

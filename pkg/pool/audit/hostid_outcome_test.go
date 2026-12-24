@@ -48,8 +48,8 @@ func (s *StoreSuite) TestHostIDExistingIDIsNotReturnedWhenItsDirectoryCannotBeSy
 
 	id, repaired, err := loadOrCreateHostID(path)
 
-	s.ErrorContains(err, "sync host id directory")
-	s.ErrorContains(err, "injected sync failure")
+	s.Require().ErrorContains(err, "sync host id directory")
+	s.Require().ErrorContains(err, "injected sync failure")
 	s.Empty(id)
 	s.False(repaired)
 	s.Equal([]string{dir}, *calls)
@@ -68,8 +68,8 @@ func (s *StoreSuite) TestHostIDRepairPublishFailureKeepsThePartialFileAndLeavesN
 
 	id, repaired, err := loadOrCreateHostID(path)
 
-	s.ErrorContains(err, "publish host id file")
-	s.ErrorContains(err, "injected rename failure")
+	s.Require().ErrorContains(err, "publish host id file")
+	s.Require().ErrorContains(err, "injected rename failure")
 	s.Empty(id)
 	s.False(repaired)
 	data, readErr := os.ReadFile(filepath.Clean(path))
@@ -90,7 +90,7 @@ func (s *StoreSuite) TestHostIDUnreadableFileIsAnErrorAndStaysUntouched() {
 
 	id, repaired, err := loadOrCreateHostID(path)
 
-	s.ErrorIs(err, fs.ErrPermission)
+	s.Require().ErrorIs(err, fs.ErrPermission)
 	s.Empty(id)
 	s.False(repaired)
 	s.Require().NoError(os.Chmod(path, fileMode))
@@ -109,11 +109,11 @@ func (s *StoreSuite) TestCheckRegularOutcomes() {
 	s.NoError(checkRegular(regular))
 	s.NoError(checkRegular(filepath.Join(dir, "missing")))
 	s.NoError(checkRegular(filepath.Join(dir, "missing-dir", "file")))
-	s.ErrorContains(checkRegular(link), "not a regular file")
-	s.ErrorContains(checkRegular(dir), "not a regular file")
+	s.Require().ErrorContains(checkRegular(link), "not a regular file")
+	s.Require().ErrorContains(checkRegular(dir), "not a regular file")
 	relative := filepath.Join(dir, "relative")
 	s.Require().NoError(os.Symlink("regular", relative))
-	s.ErrorContains(checkRegular(relative), "not a regular file")
+	s.Require().ErrorContains(checkRegular(relative), "not a regular file")
 	s.ErrorContains(checkRegular(dir+string(filepath.Separator)), "not a regular file")
 }
 
@@ -178,7 +178,7 @@ func (s *StoreSuite) TestHostIDRefusesAPathThatNamesNoFileWithoutCreatingALock()
 	for _, path := range paths {
 		_, err := LoadOrCreateHostID(path)
 
-		s.ErrorIs(err, errHostIDNotAFile, "%q", path)
+		s.Require().ErrorIs(err, errHostIDNotAFile, "%q", path)
 	}
 	s.Empty(dirNames(s, dir), "no lock file may be created")
 	s.NoFileExists(dir + hostIDLockSuffix)
@@ -190,7 +190,7 @@ func (s *StoreSuite) TestHostIDRefusesALockNameWithoutCreatingALockFile() {
 	for _, name := range []string{"host-id" + hostIDLockSuffix, hostIDLockSuffix} {
 		_, err := LoadOrCreateHostID(filepath.Join(dir, name))
 
-		s.ErrorIs(err, errReservedHostIDName, name)
+		s.Require().ErrorIs(err, errReservedHostIDName, name)
 	}
 	s.Empty(dirNames(s, dir), "no lock file may be created")
 }
@@ -203,7 +203,7 @@ func (s *StoreSuite) TestHostIDRefusesAnEntryAtTheCleanedPathNotTheLinkedOne() {
 
 	_, err := LoadOrCreateHostID(path)
 
-	s.ErrorContains(err, "not a regular file: "+filepath.Join(root, hostIDFile))
+	s.Require().ErrorContains(err, "not a regular file: "+filepath.Join(root, hostIDFile))
 	s.Equal(realBefore, dirNames(s, filepath.Join(root, "real")), untouched)
 	s.Equal(subBefore, dirNames(s, filepath.Join(root, "real", "sub")), untouched)
 }
@@ -220,7 +220,7 @@ func (s *StoreSuite) TestCheckRegularReportsAnUnsearchableDirectory() {
 
 	err := checkRegular(path)
 
-	s.ErrorIs(err, fs.ErrPermission)
+	s.Require().ErrorIs(err, fs.ErrPermission)
 	s.ErrorContains(err, "stat audit file")
 }
 

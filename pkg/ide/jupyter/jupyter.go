@@ -1,6 +1,7 @@
 package jupyter
 
 import (
+	"context"
 	"fmt"
 	"os/exec"
 	"strconv"
@@ -71,7 +72,7 @@ func (o *JupyterNotbookServer) Start() error {
 			args = append(args, "sh", "-l", "-c", runCommand)
 		}
 		//nolint:gosec // args are constructed from trusted inputs
-		cmd := exec.Command(args[0], args[1:]...)
+		cmd := exec.CommandContext(context.Background(), args[0], args[1:]...)
 		cmd.Dir = o.workspaceFolder
 		return cmd, nil
 	})

@@ -28,9 +28,12 @@ const gpgTestKeyFingerprint = "07F681B9FD6C3411F679" + "BFD1F51769DB572DDD3F"
 
 // setupBrowserIDE prepares a docker provider and workspace tempdir and registers
 // the standard cleanup deferred to DeferCleanup.
-func setupBrowserIDE(ctx context.Context, initialDir string) (*framework.Framework, string) {
-	f := framework.NewDefaultFramework(initialDir + "/bin")
-	tempDir := framework.CopyTestdata("tests/ide/testdata", initialDir)
+func setupBrowserIDE(
+	ctx context.Context,
+	initialDir string,
+) (f *framework.Framework, tempDir string) {
+	f = framework.NewDefaultFramework(initialDir + "/bin")
+	tempDir = framework.CopyTestdata("tests/ide/testdata", initialDir)
 
 	err := f.DevsyProviderAdd(ctx, "docker")
 	framework.ExpectNoError(err)
@@ -336,7 +339,7 @@ var _ = ginkgo.Describe(
 					framework.ImportGpgKey(
 						filepath.Join(
 							initialDir,
-							"tests/ssh/testdata/gpg-forwarding/gpg-private.key",
+							"tests", "ssh", "testdata", "gpg-forwarding", "gpg-private.key",
 						),
 					),
 				)
@@ -412,7 +415,7 @@ var _ = ginkgo.Describe(
 					framework.ImportGpgKey(
 						filepath.Join(
 							initialDir,
-							"tests/ssh/testdata/gpg-forwarding/gpg-private.key",
+							"tests", "ssh", "testdata", "gpg-forwarding", "gpg-private.key",
 						),
 					),
 				)
