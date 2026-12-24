@@ -803,6 +803,7 @@ func TestMountedWorkspaceFiles(t *testing.T) {
 		},
 		"uploaded copy": {"/var/devsy/content", bind(folder), devsyFiles},
 	}
+	fakeHostUID(t, 1000)
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			r := &runner{workspaceConfig: &provider2.AgentWorkspaceInfo{
@@ -822,6 +823,33 @@ func TestMountedWorkspaceFiles(t *testing.T) {
 			assert.Equal(t, c.want, got)
 		})
 	}
+}
+
+func fakeHostUID(t *testing.T, uid int) {
+	t.Helper()
+	previous := hostUID
+	hostUID = func() int { return uid }
+	t.Cleanup(func() { hostUID = previous })
+}
+
+func TestMountedWorkspaceFilesOnRootHost(t *testing.T) {
+	const local, folder = "/home/dev/project", "/workspaces/project"
+	fakeHostUID(t, 0)
+	r := &runner{workspaceConfig: &provider2.AgentWorkspaceInfo{
+		ContentFolder: local,
+		Workspace: &provider2.Workspace{
+			Source: provider2.WorkspaceSource{LocalFolder: local},
+		},
+	}}
+
+	got := r.mountedWorkspaceFiles(&setupContainerParams{
+		containerDetails: &config.ContainerDetails{
+			Mounts: []config.ContainerMount{{Type: mountTypeBind, Destination: folder}},
+		},
+		substitutionContext: &config.SubstitutionContext{ContainerWorkspaceFolder: folder},
+	})
+
+	assert.Equal(t, devsyFiles, got)
 }
 
 func TestNestedVolumes(t *testing.T) {
