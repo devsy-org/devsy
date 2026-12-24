@@ -63,6 +63,7 @@ func New(devsyConfig *config.Config) (*Daemon, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", d.handleHealth)
 	mux.HandleFunc("GET /list", d.handleList)
+	mux.HandleFunc("GET /status", d.handleStatus)
 	mux.HandleFunc("GET /provider/list", d.handleProviderList)
 	mux.HandleFunc("GET /machine/list", d.handleMachineList)
 	mux.HandleFunc("GET /context/list", d.handleContextList)
@@ -80,6 +81,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 
+	binary := runningBinary()
+	started := stampOf(binary)
+
 	for {
 		select {
 		case err := <-errCh:
@@ -87,6 +91,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return d.shutdown()
 		case <-ticker.C:
+			if stampOf(binary) != started {
+				log.Infof("devsy binary changed, shutting down")
+				return d.shutdown()
+			}
 			d.mu.RLock()
 			idle := time.Since(d.lastActivity) > idleTimeout
 			d.mu.RUnlock()

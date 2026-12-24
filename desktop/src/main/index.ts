@@ -225,7 +225,7 @@ app.whenReady().then(async () => {
   })
 
   // Start local daemon for efficient polling
-  const daemonManager = new DaemonManager(binaryPath)
+  const daemonManager = new DaemonManager(binaryPath, cli.daemonEnv())
   const daemonDisabled = process.env.DEVSY_DISABLE_DAEMON === "true"
   if (!daemonDisabled) {
     daemonManager.start()

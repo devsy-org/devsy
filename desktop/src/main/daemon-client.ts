@@ -4,6 +4,7 @@ import { join } from "node:path"
 
 const SOCKET_SUFFIX = "devsy-local.sock"
 const REQUEST_TIMEOUT = 3000
+const STATUS_REQUEST_TIMEOUT = 17_000
 
 export function getDefaultSocketPath(): string {
   if (process.platform === "win32") {
@@ -44,10 +45,18 @@ export class DaemonClient {
     return this.get<T>("/context/list")
   }
 
-  private get<T>(path: string): Promise<T> {
+  async workspaceStatus(id: string): Promise<string> {
+    const status = await this.get<unknown>(
+      `/status?name=${encodeURIComponent(id)}`,
+      STATUS_REQUEST_TIMEOUT,
+    )
+    return JSON.stringify(status)
+  }
+
+  private get<T>(path: string, timeout = REQUEST_TIMEOUT): Promise<T> {
     return new Promise((resolve, reject) => {
       const req = http.get(
-        { socketPath: this.socketPath, path, timeout: REQUEST_TIMEOUT },
+        { socketPath: this.socketPath, path, timeout },
         (res) => {
           const chunks: Buffer[] = []
           res.on("data", (chunk: Buffer) => chunks.push(chunk))

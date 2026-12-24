@@ -264,6 +264,10 @@ export class CliRunner {
     )
   }
 
+  daemonEnv(): NodeJS.ProcessEnv {
+    return this.invocationEnv([], {})
+  }
+
   private invocationEnv(
     args: string[],
     options: CliInvocationOptions,
