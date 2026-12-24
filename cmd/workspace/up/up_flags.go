@@ -243,9 +243,11 @@ func (cmd *UpCmd) registerWorkspaceSecretsFlags(upCmd *cobra.Command) {
 	flags.Add(
 		upCmd,
 		flags.StringArray(&cmd.WorkspaceEnv, names.WorkspaceEnv, nil,
-			"Env var for the workspace (KEY=VALUE, repeatable)"),
+			"Env var for the workspace (KEY=VALUE, repeatable). "+
+				"Saved as plain text on this machine and reused; pass KEY= to stop saving it"),
 		flags.StringSlice(&cmd.WorkspaceEnvFile, names.WorkspaceEnvFile, nil,
-			"File of env vars for the workspace"),
+			"File of env vars for the workspace. "+
+				"Values are saved on this machine like --workspace-env"),
 		flags.String(&cmd.SecretsFile, names.SecretsFile, "",
 			`JSON file ({"KEY":"value"}) of secrets for lifecycle commands`),
 		flags.StringArray(

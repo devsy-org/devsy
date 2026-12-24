@@ -420,7 +420,14 @@ func (cmd *UpCmd) prepareResolvedWorkspaceSecrets(
 	if err != nil {
 		return err
 	}
-	return cmd.prepareSecretsWithProject(ctx, devsyConfig, projectSecrets)
+	saveWorkspaceEnv, err := cmd.restoreWorkspaceEnv(client)
+	if err != nil {
+		return err
+	}
+	if err := cmd.prepareSecretsWithProject(ctx, devsyConfig, projectSecrets); err != nil {
+		return err
+	}
+	return saveWorkspaceEnv()
 }
 
 // ensureArgs returns args unchanged unless either --from-snapshot or --source is

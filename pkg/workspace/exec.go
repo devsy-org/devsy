@@ -17,6 +17,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/devcontainer"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/docker"
+	"github.com/devsy-org/devsy/pkg/envfile"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/platform"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
@@ -349,10 +350,11 @@ func (r *DockerRuntime) FindRunning(
 }
 
 func (r *DockerRuntime) Exec(ctx context.Context, req ExecRequest) (int, error) {
+	run := r.runner()
 	if req.LiveStdout || req.LiveStderr {
-		return execWithRunner(ctx, req, r.liveRunner(req.LiveStdout, req.LiveStderr, req.Env))
+		run = r.liveRunner(req.LiveStdout, req.LiveStderr, req.Env)
 	}
-	return execWithRunner(ctx, req, r.runner())
+	return execWithRunner(ctx, req, r.privateEnvRunner(len(req.Argv), run))
 }
 
 func (r *DockerRuntime) ProbeEnv(
@@ -361,6 +363,15 @@ func (r *DockerRuntime) ProbeEnv(
 	probe string,
 ) map[string]string {
 	return probeEnvWithRunner(ctx, target, probe, r.runner())
+}
+
+func (r *DockerRuntime) privateEnvRunner(argvLen int, run containerRunFunc) containerRunFunc {
+	return func(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+		split := len(args) - argvLen - 1
+		flags, cleanup := r.helper.PrivateEnvArgs(args[:split:split])
+		defer cleanup()
+		return run(ctx, append(flags, args[split:]...), stdin, stdout, stderr)
+	}
 }
 
 func (r *DockerRuntime) liveRunner(
@@ -466,9 +477,37 @@ func probeEnvWithRunner(
 	probe string,
 	run containerRunFunc,
 ) map[string]string {
-	return probeEnvWithCommand(ctx, probe, func(flag, command string, stdout io.Writer) error {
+	env := probeEnvWithCommand(ctx, probe, func(flag, command string, stdout io.Writer) error {
 		return run(ctx, buildProbeArgs(target, flag, command), nil, stdout, io.Discard)
 	})
+	applyContainerEnvFile(ctx, target, env, run)
+	return env
+}
+
+func applyContainerEnvFile(
+	ctx context.Context,
+	target ContainerTarget,
+	env map[string]string,
+	run containerRunFunc,
+) {
+	args := execFlags(ExecRequest{Target: target})
+	args = append(args, target.ContainerID, "cat", envfile.Location())
+	var stdout bytes.Buffer
+	if err := run(ctx, args, nil, &stdout, io.Discard); err != nil {
+		log.Debugf("no workspace environment file in the container: %v", err)
+		return
+	}
+	values, err := envfile.Parse(stdout.Bytes())
+	if err != nil {
+		log.Debugf("ignoring unreadable workspace environment file: %v", err)
+		return
+	}
+	for name, value := range values {
+		if _, probed := env[name]; name == "PATH" && probed {
+			continue
+		}
+		env[name] = value
+	}
 }
 
 type probeCommand func(flag, command string, stdout io.Writer) error

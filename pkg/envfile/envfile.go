@@ -10,6 +10,16 @@ import (
 
 var location = "/etc/envfile.json"
 
+func Location() string { return location }
+
+func Parse(data []byte) (map[string]string, error) {
+	var envFile EnvFile
+	if err := json.Unmarshal(data, &envFile); err != nil {
+		return nil, err
+	}
+	return envFile.Env, nil
+}
+
 type EnvFile struct {
 	// Env holds the environment variables to set
 	Env map[string]string `json:"env,omitempty"`

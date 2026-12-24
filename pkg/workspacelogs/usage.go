@@ -23,6 +23,8 @@ func (u *storeUsage) add(runID string, n int64) {
 
 func (s *Store) withStoreLock(seed bool, fn func() error) error {
 	return withLock(filepath.Join(s.root, "store-append.lock"), func() error {
+		s.usageMu.Lock()
+		defer s.usageMu.Unlock()
 		path := filepath.Join(s.root, usageFileName)
 		if err := s.loadUsage(path, seed); err != nil {
 			return err
