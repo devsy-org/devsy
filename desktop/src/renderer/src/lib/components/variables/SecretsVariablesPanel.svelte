@@ -127,15 +127,15 @@ async function remove() {
   {:else}
     <div class="overflow-x-auto rounded-md border"><Table.Root>
       <Table.Header><Table.Row>
-        <Table.Head class="min-w-60">Name</Table.Head><Table.Head class="min-w-35">Context</Table.Head><Table.Head class="min-w-35">Storage</Table.Head><Table.Head class="min-w-37">Status</Table.Head>
-        <Table.Head class="min-w-22"><Tooltip.Provider><Tooltip.Root><Tooltip.Trigger>Inject</Tooltip.Trigger><Tooltip.Content>Inject automatically into workspace setup and new Devsy-managed terminal/SSH sessions. Changes apply on the next applicable workspace start/recreation or new session.</Tooltip.Content></Tooltip.Root></Tooltip.Provider></Table.Head>
+        <Table.Head class="min-w-40">Name</Table.Head><Table.Head class="min-w-24">Context</Table.Head><Table.Head class="min-w-24">Storage</Table.Head><Table.Head class="min-w-28">Status</Table.Head>
+        <Table.Head class="min-w-16"><Tooltip.Provider><Tooltip.Root><Tooltip.Trigger>Inject</Tooltip.Trigger><Tooltip.Content>Inject automatically into workspace setup and new Devsy-managed terminal/SSH sessions. Changes apply on the next applicable workspace start/recreation or new session.</Tooltip.Content></Tooltip.Root></Tooltip.Provider></Table.Head>
         <Table.Head><span class="sr-only">Actions</span></Table.Head>
       </Table.Row></Table.Header>
       <Table.Body>{#each filtered as secret (variableIdentity(secret.context, secret.name))}
         {@const key = variableIdentity(secret.context, secret.name)}
         <Table.Row class="cursor-pointer" onclick={() => details(secret)}>
-          <Table.Cell class="font-medium"><button class="text-left hover:underline" onclick={(e) => { e.stopPropagation(); details(secret) }}>{secret.name}</button></Table.Cell>
-          <Table.Cell>{secret.context}</Table.Cell><Table.Cell>{secretStorage(secret)}</Table.Cell>
+          <Table.Cell class="whitespace-normal font-medium [overflow-wrap:anywhere]"><button class="text-left hover:underline" onclick={(e) => { e.stopPropagation(); details(secret) }}>{secret.name}</button></Table.Cell>
+          <Table.Cell class="whitespace-normal [overflow-wrap:anywhere]">{secret.context}</Table.Cell><Table.Cell class="whitespace-normal">{secretStorage(secret)}</Table.Cell>
           <Table.Cell><span class={badgeVariants({ variant: secret.availability === "missing" || secret.availability === "backend_unavailable" ? "destructive" : "secondary" })}>{secretAvailability(secret)}</span></Table.Cell>
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <Table.Cell onclick={(e: MouseEvent) => e.stopPropagation()}>
