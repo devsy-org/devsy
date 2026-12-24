@@ -1,0 +1,146 @@
+[
+  {
+    "name": "registered value split across 2 writes",
+    "rule": "registered_splits",
+    "mode": "stream",
+    "registered": [
+      "{{canary:split}}"
+    ],
+    "input": "before {{canary:split}} after\n",
+    "splits": [
+      [
+        12
+      ],
+      [
+        8
+      ],
+      [
+        29
+      ]
+    ],
+    "all_splits": true,
+    "must_not_contain": [
+      "{{canary:split}}"
+    ],
+    "must_contain": [
+      "before ",
+      "after"
+    ]
+  },
+  {
+    "name": "registered value split across 3 writes",
+    "rule": "registered_splits",
+    "mode": "stream",
+    "registered": [
+      "{{canary:split}}"
+    ],
+    "input": "before {{canary:split}} after\n",
+    "splits": [
+      [
+        10,
+        16
+      ],
+      [
+        8,
+        9
+      ],
+      [
+        28,
+        29
+      ]
+    ],
+    "all_splits": true,
+    "must_not_contain": [
+      "{{canary:split}}"
+    ],
+    "must_contain": [
+      "before ",
+      "after"
+    ]
+  },
+  {
+    "name": "registered value split inside a JSON escape",
+    "rule": "registered_splits",
+    "mode": "stream",
+    "registered": [
+      "{{canary:splitq}}-\"q\"-x"
+    ],
+    "input": "{\"msg\":\"{{canary:splitq}}-\\\"q\\\"-x\",\"ok\":1}\n",
+    "splits": [
+      [
+        34
+      ],
+      [
+        33
+      ],
+      [
+        35
+      ],
+      [
+        34,
+        35
+      ],
+      [
+        33,
+        34,
+        35
+      ]
+    ],
+    "all_splits": true,
+    "must_not_contain": [
+      "{{canary:splitq}}-\"q\"-x",
+      "{{canary:splitq}}"
+    ],
+    "must_contain": [
+      "\"ok\":1"
+    ]
+  },
+  {
+    "name": "registered value written as unicode escapes in JSON",
+    "rule": "registered_splits",
+    "mode": "stream",
+    "registered": [
+      "{{canary:uni}}-\u00e9-end"
+    ],
+    "input": "{\"msg\":\"{{canary:uni}}-\\u00e9-end\"}\n",
+    "splits": [
+      [
+        20
+      ],
+      [
+        32,
+        34
+      ]
+    ],
+    "all_splits": true,
+    "must_not_contain": [
+      "{{canary:uni}}"
+    ]
+  },
+  {
+    "name": "registered base64 form split across writes",
+    "rule": "registered_splits",
+    "mode": "stream",
+    "registered": [
+      "{{canary:splitb}}"
+    ],
+    "input": "x={{b64raw:{{canary:splitb}}}} y\n",
+    "splits": [
+      [
+        8
+      ],
+      [
+        12,
+        20
+      ]
+    ],
+    "all_splits": true,
+    "must_not_contain": [
+      "{{canary:splitb}}",
+      "{{b64raw:{{canary:splitb}}}}"
+    ],
+    "must_contain": [
+      " y"
+    ]
+  }
+]

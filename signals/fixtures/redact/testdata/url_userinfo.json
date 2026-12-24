@@ -1,0 +1,1355 @@
+[
+  {
+    "name": "https userinfo (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "dial https://svc:{{canary:url0}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url0}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "https userinfo (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "dial https://svc:{{canary:url0}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url0}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "http userinfo (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "dial http://svc:{{canary:url1}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url1}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "http userinfo (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "dial http://svc:{{canary:url1}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url1}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "postgres userinfo (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "dial postgres://svc:{{canary:url2}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url2}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "postgres userinfo (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "dial postgres://svc:{{canary:url2}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url2}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "postgresql userinfo (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "dial postgresql://svc:{{canary:url3}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url3}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "postgresql userinfo (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "dial postgresql://svc:{{canary:url3}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url3}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "mysql userinfo (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "dial mysql://svc:{{canary:url4}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url4}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "mysql userinfo (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "dial mysql://svc:{{canary:url4}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url4}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "redis userinfo (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "dial redis://svc:{{canary:url5}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url5}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "redis userinfo (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "dial redis://svc:{{canary:url5}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url5}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "rediss userinfo (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "dial rediss://svc:{{canary:url6}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url6}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "rediss userinfo (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "dial rediss://svc:{{canary:url6}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url6}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "amqp userinfo (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "dial amqp://svc:{{canary:url7}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url7}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "amqp userinfo (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "dial amqp://svc:{{canary:url7}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url7}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "mongodb+srv userinfo (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "dial mongodb+srv://svc:{{canary:url8}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url8}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "mongodb+srv userinfo (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "dial mongodb+srv://svc:{{canary:url8}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url8}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "ssh userinfo (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "dial ssh://svc:{{canary:url9}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url9}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "ssh userinfo (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "dial ssh://svc:{{canary:url9}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url9}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "ftp userinfo (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "dial ftp://svc:{{canary:url10}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url10}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "ftp userinfo (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "dial ftp://svc:{{canary:url10}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url10}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "git+ssh userinfo (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "dial git+ssh://svc:{{canary:url11}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url11}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "git+ssh userinfo (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "dial git+ssh://svc:{{canary:url11}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url11}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "custom-scheme.v2 userinfo (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "dial custom-scheme.v2://svc:{{canary:url12}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url12}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "custom-scheme.v2 userinfo (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "dial custom-scheme.v2://svc:{{canary:url12}}@db.internal:5432/devsy?sslmode=require ok",
+    "must_not_contain": [
+      "{{canary:url12}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "ok"
+    ]
+  },
+  {
+    "name": "DSN password with raw slash (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "connect postgres://app:{{canary:dsn0}}pa/ss@db.internal:5432/devsy failed",
+    "must_not_contain": [
+      "{{canary:dsn0}}",
+      "pa/ss"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "failed"
+    ]
+  },
+  {
+    "name": "DSN password with raw slash (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "connect postgres://app:{{canary:dsn0}}pa/ss@db.internal:5432/devsy failed",
+    "must_not_contain": [
+      "{{canary:dsn0}}",
+      "pa/ss"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "failed"
+    ]
+  },
+  {
+    "name": "DSN password with raw at (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "connect postgres://app:{{canary:dsn1}}pa@ss@db.internal:5432/devsy failed",
+    "must_not_contain": [
+      "{{canary:dsn1}}",
+      "pa@ss"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "failed"
+    ]
+  },
+  {
+    "name": "DSN password with raw at (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "connect postgres://app:{{canary:dsn1}}pa@ss@db.internal:5432/devsy failed",
+    "must_not_contain": [
+      "{{canary:dsn1}}",
+      "pa@ss"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "failed"
+    ]
+  },
+  {
+    "name": "DSN password with raw slash and at (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "connect postgres://app:{{canary:dsn2}}p@a/s@s@db.internal:5432/devsy failed",
+    "must_not_contain": [
+      "{{canary:dsn2}}",
+      "p@a/s@s"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "failed"
+    ]
+  },
+  {
+    "name": "DSN password with raw slash and at (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "connect postgres://app:{{canary:dsn2}}p@a/s@s@db.internal:5432/devsy failed",
+    "must_not_contain": [
+      "{{canary:dsn2}}",
+      "p@a/s@s"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "failed"
+    ]
+  },
+  {
+    "name": "DSN password with raw question mark (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "connect postgres://app:{{canary:dsn3}}pa?ss@db.internal:5432/devsy failed",
+    "must_not_contain": [
+      "{{canary:dsn3}}",
+      "pa?ss"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "failed"
+    ]
+  },
+  {
+    "name": "DSN password with raw question mark (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "connect postgres://app:{{canary:dsn3}}pa?ss@db.internal:5432/devsy failed",
+    "must_not_contain": [
+      "{{canary:dsn3}}",
+      "pa?ss"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "failed"
+    ]
+  },
+  {
+    "name": "DSN password with raw hash (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "connect postgres://app:{{canary:dsn4}}pa#ss@db.internal:5432/devsy failed",
+    "must_not_contain": [
+      "{{canary:dsn4}}",
+      "pa#ss"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "failed"
+    ]
+  },
+  {
+    "name": "DSN password with raw hash (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "connect postgres://app:{{canary:dsn4}}pa#ss@db.internal:5432/devsy failed",
+    "must_not_contain": [
+      "{{canary:dsn4}}",
+      "pa#ss"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "failed"
+    ]
+  },
+  {
+    "name": "DSN password with raw slash with digits (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "connect postgres://app:{{canary:dsn5}}1234/5678@db.internal:5432/devsy failed",
+    "must_not_contain": [
+      "{{canary:dsn5}}",
+      "1234/5678"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "failed"
+    ]
+  },
+  {
+    "name": "DSN password with raw slash with digits (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "connect postgres://app:{{canary:dsn5}}1234/5678@db.internal:5432/devsy failed",
+    "must_not_contain": [
+      "{{canary:dsn5}}",
+      "1234/5678"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy",
+      "failed"
+    ]
+  },
+  {
+    "name": "password only userinfo",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "redis://:{{canary:url-only}}@cache.internal:6379/0",
+    "must_not_contain": [
+      "{{canary:url-only}}"
+    ],
+    "must_contain": [
+      "@cache.internal:6379/0"
+    ]
+  },
+  {
+    "name": "userinfo inside a JSON string",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "{\"url\":\"https:\\/\\/u:{{canary:url-esc}}@host.test/x\",\"ok\":1}",
+    "must_not_contain": [
+      "{{canary:url-esc}}"
+    ],
+    "must_contain": [
+      "\"ok\":1"
+    ],
+    "valid_json": true
+  },
+  {
+    "name": "path with at sign is masked through the last at",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "ssh://node.test/path/@name?email=repo@example.test",
+    "expect": "ssh://***@example.test"
+  },
+  {
+    "name": "port with at sign in path is masked through the last at",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "see https://example.test:8443/users/@alice for details",
+    "expect": "see https://***@alice for details"
+  },
+  {
+    "name": "digits and slash in the password without a letter (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "connect postgres://app:1234/5678@db.test/db failed",
+    "must_not_contain": [
+      "1234/5678"
+    ],
+    "must_contain": [
+      "@db.test/db",
+      "failed"
+    ]
+  },
+  {
+    "name": "space in the password without a letter (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "https://user:12 34@host/x",
+    "must_not_contain": [
+      "12 34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "expect": "https://{{stars:3}}@host/x"
+  },
+  {
+    "name": "tab in the password without a letter (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "https://user:12\t34@host/x",
+    "must_not_contain": [
+      "12\t34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "no-break space in the password without a letter (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "https://user:12\u00a034@host/x",
+    "must_not_contain": [
+      "12\u00a034"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "em space in the password without a letter (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "https://user:12\u200334@host/x",
+    "must_not_contain": [
+      "12\u200334"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "next line in the password without a letter (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "https://user:12\u008534@host/x",
+    "must_not_contain": [
+      "12\u008534"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "vertical tab in the password without a letter (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "https://user:12\u000b34@host/x",
+    "must_not_contain": [
+      "12\u000b34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "quote in the password without a letter (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "https://user:12\"34@host/x",
+    "must_not_contain": [
+      "12\"34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "less-than in the password without a letter (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "https://user:12<34@host/x",
+    "must_not_contain": [
+      "12<34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "greater-than in the password without a letter (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "https://user:12>34@host/x",
+    "must_not_contain": [
+      "12>34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "port-like password then slash without a letter (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "https://user:12345/6789@host/x",
+    "must_not_contain": [
+      "12345/6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "port-like password then hash without a letter (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "https://user:12345#6789@host/x",
+    "must_not_contain": [
+      "12345#6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "port-like password then question mark without a letter (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "https://user:12345?6789@host/x",
+    "must_not_contain": [
+      "12345?6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "empty password then slash without a letter (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "https://user:/6789@host/x",
+    "must_not_contain": [
+      "6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "empty password then hash without a letter (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "https://user:#6789@host/x",
+    "must_not_contain": [
+      "6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "password with a space in a DSN without a letter (redact)",
+    "rule": "url_userinfo",
+    "mode": "redact",
+    "input": "postgres://u:12 34@h/db",
+    "must_not_contain": [
+      "12 34"
+    ],
+    "must_contain": [
+      "@h/db"
+    ]
+  },
+  {
+    "name": "digits and slash in the password without a letter (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "connect postgres://app:1234/5678@db.test/db failed",
+    "must_not_contain": [
+      "1234/5678"
+    ],
+    "must_contain": [
+      "@db.test/db",
+      "failed"
+    ]
+  },
+  {
+    "name": "space in the password without a letter (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "https://user:12 34@host/x",
+    "must_not_contain": [
+      "12 34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "expect": "https://{{stars:3}}@host/x"
+  },
+  {
+    "name": "tab in the password without a letter (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "https://user:12\t34@host/x",
+    "must_not_contain": [
+      "12\t34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "no-break space in the password without a letter (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "https://user:12\u00a034@host/x",
+    "must_not_contain": [
+      "12\u00a034"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "em space in the password without a letter (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "https://user:12\u200334@host/x",
+    "must_not_contain": [
+      "12\u200334"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "next line in the password without a letter (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "https://user:12\u008534@host/x",
+    "must_not_contain": [
+      "12\u008534"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "vertical tab in the password without a letter (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "https://user:12\u000b34@host/x",
+    "must_not_contain": [
+      "12\u000b34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "quote in the password without a letter (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "https://user:12\"34@host/x",
+    "must_not_contain": [
+      "12\"34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "less-than in the password without a letter (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "https://user:12<34@host/x",
+    "must_not_contain": [
+      "12<34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "greater-than in the password without a letter (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "https://user:12>34@host/x",
+    "must_not_contain": [
+      "12>34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "port-like password then slash without a letter (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "https://user:12345/6789@host/x",
+    "must_not_contain": [
+      "12345/6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "port-like password then hash without a letter (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "https://user:12345#6789@host/x",
+    "must_not_contain": [
+      "12345#6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "port-like password then question mark without a letter (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "https://user:12345?6789@host/x",
+    "must_not_contain": [
+      "12345?6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "empty password then slash without a letter (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "https://user:/6789@host/x",
+    "must_not_contain": [
+      "6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "empty password then hash without a letter (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "https://user:#6789@host/x",
+    "must_not_contain": [
+      "6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ]
+  },
+  {
+    "name": "password with a space in a DSN without a letter (diagnostic)",
+    "rule": "url_userinfo",
+    "mode": "diagnostic",
+    "input": "postgres://u:12 34@h/db",
+    "must_not_contain": [
+      "12 34"
+    ],
+    "must_contain": [
+      "@h/db"
+    ]
+  },
+  {
+    "name": "digits and slash in the password without a letter (stream)",
+    "rule": "url_userinfo",
+    "mode": "stream",
+    "input": "connect postgres://app:1234/5678@db.test/db failed",
+    "must_not_contain": [
+      "1234/5678"
+    ],
+    "must_contain": [
+      "@db.test/db",
+      "failed"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "space in the password without a letter (stream)",
+    "rule": "url_userinfo",
+    "mode": "stream",
+    "input": "https://user:12 34@host/x",
+    "must_not_contain": [
+      "12 34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true,
+    "expect": "https://{{stars:3}}@host/x"
+  },
+  {
+    "name": "tab in the password without a letter (stream)",
+    "rule": "url_userinfo",
+    "mode": "stream",
+    "input": "https://user:12\t34@host/x",
+    "must_not_contain": [
+      "12\t34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "no-break space in the password without a letter (stream)",
+    "rule": "url_userinfo",
+    "mode": "stream",
+    "input": "https://user:12\u00a034@host/x",
+    "must_not_contain": [
+      "12\u00a034"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "em space in the password without a letter (stream)",
+    "rule": "url_userinfo",
+    "mode": "stream",
+    "input": "https://user:12\u200334@host/x",
+    "must_not_contain": [
+      "12\u200334"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "next line in the password without a letter (stream)",
+    "rule": "url_userinfo",
+    "mode": "stream",
+    "input": "https://user:12\u008534@host/x",
+    "must_not_contain": [
+      "12\u008534"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "vertical tab in the password without a letter (stream)",
+    "rule": "url_userinfo",
+    "mode": "stream",
+    "input": "https://user:12\u000b34@host/x",
+    "must_not_contain": [
+      "12\u000b34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "quote in the password without a letter (stream)",
+    "rule": "url_userinfo",
+    "mode": "stream",
+    "input": "https://user:12\"34@host/x",
+    "must_not_contain": [
+      "12\"34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "less-than in the password without a letter (stream)",
+    "rule": "url_userinfo",
+    "mode": "stream",
+    "input": "https://user:12<34@host/x",
+    "must_not_contain": [
+      "12<34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "greater-than in the password without a letter (stream)",
+    "rule": "url_userinfo",
+    "mode": "stream",
+    "input": "https://user:12>34@host/x",
+    "must_not_contain": [
+      "12>34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "port-like password then slash without a letter (stream)",
+    "rule": "url_userinfo",
+    "mode": "stream",
+    "input": "https://user:12345/6789@host/x",
+    "must_not_contain": [
+      "12345/6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "port-like password then hash without a letter (stream)",
+    "rule": "url_userinfo",
+    "mode": "stream",
+    "input": "https://user:12345#6789@host/x",
+    "must_not_contain": [
+      "12345#6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "port-like password then question mark without a letter (stream)",
+    "rule": "url_userinfo",
+    "mode": "stream",
+    "input": "https://user:12345?6789@host/x",
+    "must_not_contain": [
+      "12345?6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "empty password then slash without a letter (stream)",
+    "rule": "url_userinfo",
+    "mode": "stream",
+    "input": "https://user:/6789@host/x",
+    "must_not_contain": [
+      "6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "empty password then hash without a letter (stream)",
+    "rule": "url_userinfo",
+    "mode": "stream",
+    "input": "https://user:#6789@host/x",
+    "must_not_contain": [
+      "6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "password with a space in a DSN without a letter (stream)",
+    "rule": "url_userinfo",
+    "mode": "stream",
+    "input": "postgres://u:12 34@h/db",
+    "must_not_contain": [
+      "12 34"
+    ],
+    "must_contain": [
+      "@h/db"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "digits and slash in the password without a letter (stream_plain)",
+    "rule": "url_userinfo",
+    "mode": "stream_plain",
+    "input": "connect postgres://app:1234/5678@db.test/db failed",
+    "must_not_contain": [
+      "1234/5678"
+    ],
+    "must_contain": [
+      "@db.test/db",
+      "failed"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "space in the password without a letter (stream_plain)",
+    "rule": "url_userinfo",
+    "mode": "stream_plain",
+    "input": "https://user:12 34@host/x",
+    "must_not_contain": [
+      "12 34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true,
+    "expect": "https://{{stars:3}}@host/x"
+  },
+  {
+    "name": "tab in the password without a letter (stream_plain)",
+    "rule": "url_userinfo",
+    "mode": "stream_plain",
+    "input": "https://user:12\t34@host/x",
+    "must_not_contain": [
+      "12\t34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "no-break space in the password without a letter (stream_plain)",
+    "rule": "url_userinfo",
+    "mode": "stream_plain",
+    "input": "https://user:12\u00a034@host/x",
+    "must_not_contain": [
+      "12\u00a034"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "em space in the password without a letter (stream_plain)",
+    "rule": "url_userinfo",
+    "mode": "stream_plain",
+    "input": "https://user:12\u200334@host/x",
+    "must_not_contain": [
+      "12\u200334"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "next line in the password without a letter (stream_plain)",
+    "rule": "url_userinfo",
+    "mode": "stream_plain",
+    "input": "https://user:12\u008534@host/x",
+    "must_not_contain": [
+      "12\u008534"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "vertical tab in the password without a letter (stream_plain)",
+    "rule": "url_userinfo",
+    "mode": "stream_plain",
+    "input": "https://user:12\u000b34@host/x",
+    "must_not_contain": [
+      "12\u000b34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "quote in the password without a letter (stream_plain)",
+    "rule": "url_userinfo",
+    "mode": "stream_plain",
+    "input": "https://user:12\"34@host/x",
+    "must_not_contain": [
+      "12\"34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "less-than in the password without a letter (stream_plain)",
+    "rule": "url_userinfo",
+    "mode": "stream_plain",
+    "input": "https://user:12<34@host/x",
+    "must_not_contain": [
+      "12<34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "greater-than in the password without a letter (stream_plain)",
+    "rule": "url_userinfo",
+    "mode": "stream_plain",
+    "input": "https://user:12>34@host/x",
+    "must_not_contain": [
+      "12>34"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "port-like password then slash without a letter (stream_plain)",
+    "rule": "url_userinfo",
+    "mode": "stream_plain",
+    "input": "https://user:12345/6789@host/x",
+    "must_not_contain": [
+      "12345/6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "port-like password then hash without a letter (stream_plain)",
+    "rule": "url_userinfo",
+    "mode": "stream_plain",
+    "input": "https://user:12345#6789@host/x",
+    "must_not_contain": [
+      "12345#6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "port-like password then question mark without a letter (stream_plain)",
+    "rule": "url_userinfo",
+    "mode": "stream_plain",
+    "input": "https://user:12345?6789@host/x",
+    "must_not_contain": [
+      "12345?6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "empty password then slash without a letter (stream_plain)",
+    "rule": "url_userinfo",
+    "mode": "stream_plain",
+    "input": "https://user:/6789@host/x",
+    "must_not_contain": [
+      "6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "empty password then hash without a letter (stream_plain)",
+    "rule": "url_userinfo",
+    "mode": "stream_plain",
+    "input": "https://user:#6789@host/x",
+    "must_not_contain": [
+      "6789"
+    ],
+    "must_contain": [
+      "@host/x"
+    ],
+    "all_splits": true
+  },
+  {
+    "name": "password with a space in a DSN without a letter (stream_plain)",
+    "rule": "url_userinfo",
+    "mode": "stream_plain",
+    "input": "postgres://u:12 34@h/db",
+    "must_not_contain": [
+      "12 34"
+    ],
+    "must_contain": [
+      "@h/db"
+    ],
+    "all_splits": true
+  }
+]
