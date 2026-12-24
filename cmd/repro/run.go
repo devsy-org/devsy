@@ -11,11 +11,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/cmd/flags"
 	workspacecmd "github.com/devsy-org/devsy/cmd/workspace"
 	"github.com/devsy-org/devsy/cmd/workspace/up"
 	"github.com/devsy-org/devsy/internal/repro"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/devcontainer"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/setup"
 	"github.com/devsy-org/devsy/pkg/id"
@@ -30,81 +32,94 @@ import (
 
 const teardownTimeout = 2 * time.Minute
 
-func (cmd *ReproCmd) execute(
-	ctx context.Context,
-	recipe repro.Recipe,
-	stdout io.Writer,
-) (err error) {
-	ctx, cancel := up.WithSignals(ctx)
-	defer cancel()
+type Options struct {
+	GlobalFlags     *flags.GlobalFlags
+	Recipe          repro.Recipe
+	StepTimeout     time.Duration
+	Keep            bool
+	TrustRepository bool
+}
 
-	devsyConfig, err := config.LoadConfig(cmd.Context, cmd.Provider)
-	if err != nil {
-		return err
+type runner struct {
+	Options
+	devsyConfig *config.Config
+	config      provider.CLIOptions
+}
+
+func Run(ctx context.Context, options Options) (record repro.Record, err error) {
+	recipe := options.Recipe
+	if err := recipe.Validate(); err != nil {
+		return record, err
 	}
-	withholdCredentials(devsyConfig)
-
-	source, discard, err := cmd.checkoutDirectory(recipe.Repository)
+	if options.StepTimeout <= 0 {
+		options.StepTimeout = defaultStepTimeout
+	}
+	run := &runner{Options: options}
+	run.devsyConfig, err = config.LoadConfig(
+		options.GlobalFlags.Context,
+		options.GlobalFlags.Provider,
+	)
 	if err != nil {
-		return err
+		return record, err
+	}
+	withholdCredentials(run.devsyConfig)
+
+	source, discard, err := run.checkoutDirectory(recipe.Repository)
+	if err != nil {
+		return record, err
 	}
 	defer discard()
 
-	record := repro.Record{StartedAt: time.Now(), Recipe: recipe}
+	record = repro.Record{StartedAt: time.Now(), Recipe: recipe}
 	log.Infof("cloning %s", repro.Scrub(recipe.Repository))
 	if record.Commit, err = repro.Checkout(ctx, recipe.Repository, recipe.Ref, source); err != nil {
-		return cancelled(ctx, err)
+		return record, cancelled(ctx, err)
 	}
-	devContainerPath, err := cmd.prepareSource(source, recipe)
-	if err != nil {
-		return err
+	if err := run.prepareSource(source); err != nil {
+		return record, err
 	}
 
-	workspaceClient, cleanupSSH, err := cmd.createWorkspace(
-		ctx,
-		devsyConfig,
-		source,
-		devContainerPath,
-	)
+	if err := run.inWorkspace(ctx, source, &record); err != nil {
+		return record, cancelled(ctx, err)
+	}
+	return record.Scrubbed(os.Environ()), nil
+}
+
+func (r *runner) inWorkspace(ctx context.Context, source string, record *repro.Record) (err error) {
+	workspaceClient, cleanupSSH, err := r.createWorkspace(ctx, source)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		defer cleanupSSH()
-		if cmd.Keep {
+		if r.Keep {
 			log.Infof("workspace %s kept", workspaceClient.Workspace())
 			return
 		}
 		err = errors.Join(err, deleteWorkspace(workspaceClient))
 	}()
-
-	result, err := cmd.start(ctx, devsyConfig, workspaceClient, devContainerPath)
-	if err != nil {
-		return cancelled(ctx, err)
-	}
-	record.Environment = describe(ctx,
-		cmd.executor(workspaceClient, devsyConfig, nil), result, workspaceClient)
-	execute := cmd.executor(workspaceClient, devsyConfig, recipe.Env)
-	return cmd.runSteps(ctx, execute, &record, stdout)
+	return r.record(ctx, workspaceClient, record)
 }
 
-func (cmd *ReproCmd) runSteps(
+func (r *runner) record(
 	ctx context.Context,
-	execute executeFunc,
+	workspaceClient client.WorkspaceClient,
 	record *repro.Record,
-	stdout io.Writer,
 ) error {
-	runner := repro.Runner{Exec: execute, NewOutput: newOutput, StepTimeout: cmd.StepTimeout}
-	if err := runner.Run(ctx, record); err != nil {
-		return cancelled(ctx, err)
-	}
-	if err := cmd.writeRecord(*record, stdout); err != nil {
+	result, err := r.start(ctx, workspaceClient)
+	if err != nil {
 		return err
 	}
-	return exitFor(record.Verdict)
+	record.Environment = describe(ctx, r.executor(workspaceClient, nil), result, workspaceClient)
+	steps := repro.Runner{
+		Exec:        r.executor(workspaceClient, r.Recipe.Env),
+		NewOutput:   newOutput,
+		StepTimeout: r.StepTimeout,
+	}
+	return steps.Run(ctx, record)
 }
 
-func (cmd *ReproCmd) checkoutDirectory(
+func (r *runner) checkoutDirectory(
 	repository string,
 ) (source string, discard func(), err error) {
 	directory, err := os.MkdirTemp("", "devsy-repro-")
@@ -113,7 +128,7 @@ func (cmd *ReproCmd) checkoutDirectory(
 	}
 	source = filepath.Join(directory, repositoryName(repository))
 	discard = func() {
-		if cmd.Keep {
+		if r.Keep {
 			log.Infof("checkout kept at %s", source)
 			return
 		}
@@ -131,20 +146,33 @@ func (cmd *ReproCmd) checkoutDirectory(
 	return source, discard, nil
 }
 
-func (cmd *ReproCmd) prepareSource(source string, recipe repro.Recipe) (string, error) {
-	devContainerPath, err := chooseConfig(source, recipe.DevContainer)
-	if err != nil || cmd.TrustRepository {
-		return devContainerPath, err
+func (r *runner) prepareSource(source string) error {
+	if err := r.chooseDevContainer(source); err != nil || r.TrustRepository {
+		return err
 	}
-	_, found, err := secrets.LoadProjectConfigFromRootWithOptions(source, devContainerPath, "")
+	_, found, err := secrets.LoadProjectConfigFromRootWithOptions(
+		source, r.config.DevContainerPath, r.config.DevContainerID)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if found {
-		return "", errors.New("the repository asks for secrets from your machine, " +
-			"pass --trust-repository to allow it")
+		return errors.New("the repository asks for secrets from your machine, " +
+			"which needs the repository to be trusted")
 	}
-	return devContainerPath, nil
+	return nil
+}
+
+func (r *runner) chooseDevContainer(source string) error {
+	spec, err := devcontainer.ParseSourceSpec(r.Recipe.DevContainer)
+	if err != nil {
+		return err
+	}
+	if spec == nil || spec.Kind == devcontainer.SourcePath {
+		r.config.DevContainerPath, err = chooseConfig(source, r.Recipe.DevContainer)
+		return err
+	}
+	r.config.DevContainerSource = r.Recipe.DevContainer
+	return devcontainer.ResolveSourceSpec(&r.config)
 }
 
 func withholdCredentials(devsyConfig *config.Config) {
@@ -171,22 +199,23 @@ func withholdCredentials(devsyConfig *config.Config) {
 	}
 }
 
-func (cmd *ReproCmd) createWorkspace(
+func (r *runner) createWorkspace(
 	ctx context.Context,
-	devsyConfig *config.Config,
-	source, devContainerPath string,
+	source string,
 ) (client.WorkspaceClient, func(), error) {
 	sshConfigPath, cleanupSSH, err := workspacecmd.NewTempSSHConfig()
 	if err != nil {
 		return nil, nil, err
 	}
-	base, err := workspace2.Resolve(ctx, devsyConfig, workspace2.ResolveParams{
-		Args:             []string{source},
-		DesiredID:        "repro-" + id.ToDockerImageName(strings.ToLower(random.String(8))),
-		IDE:              string(config.IDENone),
-		DevContainerPath: devContainerPath,
-		SSHConfigPath:    sshConfigPath,
-		Owner:            cmd.Owner,
+	base, err := workspace2.Resolve(ctx, r.devsyConfig, workspace2.ResolveParams{
+		Args:               []string{source},
+		DesiredID:          "repro-" + id.ToDockerImageName(strings.ToLower(random.String(8))),
+		IDE:                string(config.IDENone),
+		DevContainerPath:   r.config.DevContainerPath,
+		DevContainerID:     r.config.DevContainerID,
+		DevContainerSource: r.config.DevContainerSource,
+		SSHConfigPath:      sshConfigPath,
+		Owner:              r.GlobalFlags.Owner,
 	})
 	if err != nil {
 		cleanupSSH()
@@ -215,11 +244,9 @@ func deleteWorkspace(workspaceClient client.BaseWorkspaceClient) error {
 	return nil
 }
 
-func (cmd *ReproCmd) start(
+func (r *runner) start(
 	ctx context.Context,
-	devsyConfig *config.Config,
 	workspaceClient client.WorkspaceClient,
-	devContainerPath string,
 ) (*devcconfig.Result, error) {
 	reporter, err := status.NewCLIReporter(status.CLIOptions{
 		Format:   "plain",
@@ -232,14 +259,12 @@ func (cmd *ReproCmd) start(
 	if err != nil {
 		return nil, err
 	}
-	options := provider.CLIOptions{
-		RestrictHostAccess: !cmd.TrustRepository,
-		DevContainerPath:   devContainerPath,
-		WaitFor:            string(setup.PhasePostCreate),
-	}
+	options := r.config
+	options.RestrictHostAccess = !r.TrustRepository
+	options.WaitFor = string(setup.PhasePostCreate)
 	result, err := up.RunHeadless(ctx, workspaceClient, up.HeadlessOptions{
-		GlobalFlags: cmd.GlobalFlags,
-		DevsyConfig: devsyConfig,
+		GlobalFlags: r.GlobalFlags,
+		DevsyConfig: r.devsyConfig,
 		CLIOptions:  options,
 		Reporter:    reporter,
 	})
@@ -251,9 +276,8 @@ func (cmd *ReproCmd) start(
 
 type executeFunc = func(context.Context, string, time.Duration, io.Writer) (repro.Execution, error)
 
-func (cmd *ReproCmd) executor(
+func (r *runner) executor(
 	workspaceClient client.BaseWorkspaceClient,
-	devsyConfig *config.Config,
 	env map[string]string,
 ) executeFunc {
 	return func(
@@ -267,8 +291,8 @@ func (cmd *ReproCmd) executor(
 			Command:        []string{"sh", "-c", command},
 			Env:            env,
 			TimeoutSeconds: max(1, int(timeout.Seconds())),
-			Owner:          cmd.Owner,
-			Context:        devsyConfig.DefaultContext,
+			Owner:          r.GlobalFlags.Owner,
+			Context:        r.devsyConfig.DefaultContext,
 			Stdout:         out,
 			Stderr:         out,
 		})

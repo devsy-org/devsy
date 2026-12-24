@@ -42,6 +42,8 @@ devsy repro repro.yaml --report repro.md
 
 `ref` accepts a branch, a tag, a commit, or `pull/<number>/head`. Without it, Devsy uses the default branch.
 
+`devcontainer`, or `--devcontainer`, takes a `devcontainer.json` path in the repository, `id:<name>`, `image:<ref>`, or `none`. Use `image:<ref>` when the repository's own configuration needs access to your machine or does not build at that ref.
+
 Steps run with `sh -c` in the workspace folder. Each step starts a new shell, so a `cd` or `export` does not carry over to the next one.
 
 ## Results
@@ -58,6 +60,14 @@ A step with `expectExit` or `expectOutput` is a check for the bug. Any other ste
 A failure to clone the repository or start the dev container also exits with a non-zero code and writes no record.
 
 The record holds the commit, image, image digest, operating system and tool versions, and each command with its output and exit code. It ends with a recipe pinned to the commit. Use `--report record.json` for JSON.
+
+## Coding agents
+
+The `reproduce` tool of the [MCP server](./mcp-server) takes the same fields as a recipe and returns the record. An agent cannot trust a repository unless you start the server with `--allow-trust-repository`:
+
+```sh
+devsy mcp serve --allow-trust-repository
+```
 
 ## Untrusted bug reports
 
