@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const capture = vi.fn()
@@ -20,7 +22,7 @@ const OPT_OUT_VARS = ["DEVSY_DISABLE_TELEMETRY", "DO_NOT_TRACK"] as const
 
 async function loadAnalytics() {
   vi.resetModules()
-  vi.stubGlobal("__DEVSY_POSTHOG_API_KEY__", "test-key")
+  vi.stubGlobal("__DEVSY_ANALYTICS_KEY__", "test-key")
   return import("../analytics.js")
 }
 
@@ -86,13 +88,83 @@ describe("analytics opt-out", () => {
     expect(analytics.getAnalyticsDistinctId()).toBe("")
   })
 
-  it("hashes a workspace reference only while telemetry is on", async () => {
+  it("follows the app switch in both directions", async () => {
     const analytics = await loadAnalytics()
-    expect(analytics.hashWorkspaceRef("ws")).toBe("")
+    const env = await import("../telemetry-env.js")
+    env.setSettingOptOut(true)
     analytics.initAnalytics()
-    expect(analytics.hashWorkspaceRef("ws")).toMatch(/^[0-9a-f]{16}$/)
-    vi.stubEnv("DO_NOT_TRACK", "1")
-    expect(analytics.hashWorkspaceRef("ws")).toBe("")
+    analytics.trackEvent("app_open")
+    expect(postHogCtor).not.toHaveBeenCalled()
+
+    env.setSettingOptOut(false)
+    analytics.trackEvent("app_open")
+    expect(capture).toHaveBeenCalledTimes(1)
+  })
+
+  it("sends nothing when the current context opts out", async () => {
+    const analytics = await loadAnalytics()
+    const env = await import("../telemetry-env.js")
+    await env.refreshContextOptOut(async () => ({
+      TELEMETRY: { value: "false" },
+    }))
+    analytics.trackEvent("app_open")
+    expect(capture).not.toHaveBeenCalled()
+    expect(env.telemetryBlockedBy()).toBe("context")
+
+    await env.refreshContextOptOut(async () => ({
+      TELEMETRY: { value: "true" },
+    }))
+    analytics.trackEvent("app_open")
+    expect(capture).toHaveBeenCalledTimes(1)
+  })
+
+  it("sends nothing when the context cannot be read", async () => {
+    const analytics = await loadAnalytics()
+    const env = await import("../telemetry-env.js")
+    await env.refreshContextOptOut(async () => {
+      throw new Error("no CLI")
+    })
+    analytics.trackEvent("app_open")
+    expect(capture).not.toHaveBeenCalled()
+  })
+
+  it("reports a provider the user named as custom", async () => {
+    const analytics = await loadAnalytics()
+    expect(analytics.publicProviderName("docker")).toBe("docker")
+    expect(analytics.publicProviderName("acme-prod-host")).toBe("custom")
+    expect(analytics.publicProviderName(undefined)).toBeUndefined()
+  })
+
+  it("lists every provider in the catalog as public", async () => {
+    const analytics = await loadAnalytics()
+    const catalog = JSON.parse(
+      readFileSync(
+        join(__dirname, "../../../../pkg/providercatalog/providers.json"),
+        "utf-8",
+      ),
+    ) as { providers: { name: string }[] }
+    expect(analytics.PUBLIC_PROVIDER_NAMES).toEqual(
+      expect.arrayContaining(catalog.providers.map((entry) => entry.name)),
+    )
+  })
+
+  it("keeps names and paths out of renderer events", async () => {
+    const analytics = await loadAnalytics()
+    expect(
+      analytics.rendererEvent("page_view", {
+        path: "/workspaces/:id",
+        screen: "workspace_detail",
+        source: "github.com/acme/app",
+        ide: "/home/me/editor",
+      }),
+    ).toEqual({
+      name: "page_view",
+      properties: { path: "/workspaces/:id", screen: "workspace_detail" },
+    })
+    expect(
+      analytics.rendererEvent("page_view", { path: "/workspaces/my app" }),
+    ).toEqual({ name: "page_view", properties: {} })
+    expect(analytics.rendererEvent("acme_project", {})).toBeNull()
   })
 
   it("stops sending when the opt-out is set after init", async () => {

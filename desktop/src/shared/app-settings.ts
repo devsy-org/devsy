@@ -9,6 +9,7 @@ export interface AppSettings {
   cliCaptureLogLevel: LogLevel
   /** The one-time "Add to applications" prompt was shown for an AppImage. */
   appImageIntegrationPromptDismissed: boolean
+  sendUsageData: boolean
   /** Removed after migration; accepted only when reading older settings files. */
   logLevel?: LogLevel
 }

@@ -84,7 +84,7 @@ func BootstrapCLI(cmd *cobra.Command) CLICollector {
 	isUI := os.Getenv(config.EnvUI) == config.BoolTrue
 	isPlatformRunner := config.IsPlatformRunner()
 	if !isUI && !isPlatformRunner && isCIEnvironment() {
-		log.Debug("telemetry: disabled in CI environment")
+		log.Debug("Devsy analytics: off in CI")
 		return &noopCollector{}
 	}
 
@@ -201,7 +201,7 @@ func (d *cliCollector) buildEventProperties(p eventPropertiesParams) map[string]
 		"is_interactive": p.isInteractive,
 	}
 	if d.client != nil {
-		eventProperties["provider"] = d.client.Provider()
+		eventProperties["provider"] = publicProviderName(d.client.Provider())
 
 		if workspaceConfig := d.client.WorkspaceConfig(); workspaceConfig != nil {
 			eventProperties["source_type"] = workspaceConfig.Source.Type()

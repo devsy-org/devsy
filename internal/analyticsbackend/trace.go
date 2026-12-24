@@ -1,4 +1,4 @@
-package analytics
+package analyticsbackend
 
 import (
 	"crypto/tls"
@@ -235,7 +235,10 @@ func (b *tracedBody) Close() error {
 // newTracingTransport mirrors the SDK's default transport, which a custom
 // Config.Transport replaces.
 func newTracingTransport() (http.RoundTripper, *phaseTrace) {
-	base := http.DefaultTransport.(*http.Transport).Clone()
+	base := &http.Transport{Proxy: http.ProxyFromEnvironment}
+	if standard, ok := http.DefaultTransport.(*http.Transport); ok {
+		base = standard.Clone()
+	}
 	base.MaxIdleConns = posthog.DefaultIdleConns
 	base.MaxIdleConnsPerHost = posthog.DefaultIdleConnsPerHost
 	trace := &phaseTrace{}

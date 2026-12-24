@@ -14,6 +14,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   desktopLogLevel: "info",
   cliCaptureLogLevel: "info",
   appImageIntegrationPromptDismissed: false,
+  sendUsageData: true,
 }
 
 const LEVELS: readonly TrayNotificationLevel[] = ["off", "failures", "all"]
@@ -56,6 +57,7 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
     cliCaptureLogLevel,
     appImageIntegrationPromptDismissed:
       input.appImageIntegrationPromptDismissed === true,
+    sendUsageData: input.sendUsageData !== false,
   }
 }
 
@@ -87,6 +89,11 @@ export function sanitizeAppSettingsPatch(raw: unknown): Partial<AppSettings> {
       throw new Error("appImageIntegrationPromptDismissed must be boolean")
     patch.appImageIntegrationPromptDismissed =
       input.appImageIntegrationPromptDismissed
+  }
+  if ("sendUsageData" in input) {
+    if (typeof input.sendUsageData !== "boolean")
+      throw new Error("sendUsageData must be boolean")
+    patch.sendUsageData = input.sendUsageData
   }
   if ("trayNotifications" in input) {
     if (!LEVELS.includes(input.trayNotifications as TrayNotificationLevel))

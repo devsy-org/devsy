@@ -360,6 +360,7 @@ export const trayNotifications = writable<TrayNotificationLevel>("failures")
 export const desktopLogLevel = writable<LogLevel>("info")
 export const cliCaptureLogLevel = writable<LogLevel>("info")
 export const appImageIntegrationPromptDismissed = writable(false)
+export const sendUsageData = writable<boolean>(true)
 export const startupStatus = writable<StartupStatus | null>(null)
 
 let desktopSettingsQueue: Promise<unknown> = Promise.resolve()
@@ -374,6 +375,7 @@ function applyAppSettingsState(state: AppSettingsState): void {
   appImageIntegrationPromptDismissed.set(
     state.settings.appImageIntegrationPromptDismissed,
   )
+  sendUsageData.set(state.settings.sendUsageData)
   startupStatus.set(state.startup)
 }
 

@@ -43,6 +43,7 @@ import {
   trayNotifications,
   desktopLogLevel,
   cliCaptureLogLevel,
+  sendUsageData,
   startupStatus,
   syncDesktopSettingsFromMain,
   updateDesktopSettings,
@@ -59,6 +60,7 @@ import UpdatesPanel from "$lib/components/update/UpdatesPanel.svelte"
 import RemoteAccessSettings from "$lib/components/gateway/RemoteAccessSettings.svelte"
 import { Skeleton } from "$lib/components/ui/skeleton/index.js"
 import { trackEngagement } from "$lib/analytics.js"
+import { usageDataBlockedBy } from "$lib/ipc/commands.js"
 
 const THEMES: { value: Theme; label: string }[] = [
   { value: "light", label: "Light" },
@@ -113,6 +115,7 @@ const IDE_OPTIONS = [
 ]
 
 let securityOpen = $state(false)
+let usageBlockedBy = $state<"environment" | "context" | null>(null)
 let loading = $state(true)
 let saving = $state(false)
 let ideComboOpen = $state(false)
@@ -172,6 +175,11 @@ onMount(() => {
   loading = false
   void syncDesktopSettingsFromMain()
   void refreshIntegrationStatus()
+  usageDataBlockedBy()
+    .then((blockedBy) => {
+      usageBlockedBy = blockedBy ?? null
+    })
+    .catch(() => {})
 })
 
 function saveLocal(key: keyof LocalOptions, value: string | boolean) {
@@ -490,6 +498,27 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
         <Button variant="outline" onclick={() => (securityOpen = true)}>Manage secret security</Button>
       </section>
       <SecretSecuritySheet bind:open={securityOpen} />
+
+      <section id="privacy" aria-labelledby="privacy-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
+        <h2 id="privacy-heading" class="text-lg font-semibold">Privacy</h2>
+        <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <Label>Send usage data</Label>
+            <p class="text-xs text-muted-foreground">Which features and providers are used and which errors happen. Covers this app and the commands it runs.</p>
+            {#if usageBlockedBy === "environment"}
+              <p class="text-xs text-muted-foreground">Off because DO_NOT_TRACK or DEVSY_DISABLE_TELEMETRY is set.</p>
+            {:else if usageBlockedBy === "context"}
+              <p class="text-xs text-muted-foreground">Off because the current context sets TELEMETRY=false.</p>
+            {/if}
+          </div>
+          <Switch
+            aria-label="Send usage data"
+            checked={usageBlockedBy === null && $sendUsageData}
+            onCheckedChange={(v) => updateDesktopSettings({ sendUsageData: v })}
+            disabled={loading || usageBlockedBy !== null}
+          />
+        </div>
+      </section>
 
       <section id="updates" aria-labelledby="updates-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
         <h2 id="updates-heading" class="text-lg font-semibold">Updates</h2>

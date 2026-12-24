@@ -681,6 +681,12 @@ export async function setAutoDownload(enabled: boolean): Promise<void> {
 }
 
 // Analytics
+export async function usageDataBlockedBy(): Promise<
+  "environment" | "context" | null
+> {
+  return invoke<"environment" | "context" | null>("usage_data_blocked_by")
+}
+
 export function analyticsTrack(
   name: string,
   properties?: Record<string, unknown>,

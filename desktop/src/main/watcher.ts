@@ -16,6 +16,7 @@ const WORKSPACE_POLL_INTERVAL_MS = 3000
 const WORKSPACE_STATUS_INTERVAL_MS = 10_000
 const STATUS_BACKOFF_MAX_MS = 300_000
 interface WatcherDeps {
+  onContextConfigChange?: () => void
   cli: CliRunner
   daemon?: DaemonClient
   state: DaemonState
@@ -63,6 +64,10 @@ function loadErrorMessage(error: unknown): string {
     ?.cliError?.message
   if (cliMessage) return cliMessage
   return error instanceof Error ? error.message : String(error)
+}
+
+export function isContextConfigPath(path: string): boolean {
+  return path === join(homedir(), ".devsy", "config.yaml")
 }
 
 export function parseProviderEntries(raw: Record<string, ProviderEntry>) {
@@ -125,7 +130,10 @@ export class Watcher {
         ignored: isIgnoredWatchPath,
         awaitWriteFinish: { stabilityThreshold: 500 },
       })
-      this.fsWatcher.on("all", () => this.schedulePoll())
+      this.fsWatcher.on("all", (_event, path) => {
+        if (isContextConfigPath(path)) this.deps.onContextConfigChange?.()
+        this.schedulePoll()
+      })
       this.fsWatcher.on("error", (error) =>
         mainLog.warn("Devsy directory watcher failed", error),
       )

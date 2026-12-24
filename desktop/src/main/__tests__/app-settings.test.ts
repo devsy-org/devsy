@@ -32,6 +32,7 @@ describe("normalizeAppSettings", () => {
       desktopLogLevel: "info",
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
+      sendUsageData: true,
     })
   })
 
@@ -45,6 +46,7 @@ describe("normalizeAppSettings", () => {
       desktopLogLevel: "info",
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
+      sendUsageData: true,
     })
   })
 
@@ -82,6 +84,7 @@ describe("patchAppSettings", () => {
       desktopLogLevel: "info" as const,
       cliCaptureLogLevel: "info" as const,
       appImageIntegrationPromptDismissed: false,
+      sendUsageData: true,
     }
     expect(patchAppSettings(current, { runAtStartup: false })).toEqual({
       runAtStartup: false,
@@ -90,6 +93,7 @@ describe("patchAppSettings", () => {
       desktopLogLevel: "info",
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
+      sendUsageData: true,
     })
   })
 
@@ -101,6 +105,7 @@ describe("patchAppSettings", () => {
       desktopLogLevel: "info" as const,
       cliCaptureLogLevel: "info" as const,
       appImageIntegrationPromptDismissed: false,
+      sendUsageData: true,
     }
     expect(patchAppSettings(current, { openToTrayOnStartup: true })).toEqual({
       runAtStartup: true,
@@ -109,6 +114,7 @@ describe("patchAppSettings", () => {
       desktopLogLevel: "info",
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
+      sendUsageData: true,
     })
   })
 })
@@ -177,6 +183,7 @@ describe("AppSettingsStore", () => {
       desktopLogLevel: "info",
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
+      sendUsageData: true,
     })
   })
 
@@ -196,6 +203,7 @@ describe("AppSettingsStore", () => {
       desktopLogLevel: "info",
       cliCaptureLogLevel: "info",
       appImageIntegrationPromptDismissed: false,
+      sendUsageData: true,
     })
   })
 
