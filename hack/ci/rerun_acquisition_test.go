@@ -110,7 +110,7 @@ func retryWindowCases() []retryWindowCase {
 			run:     secondAttempt,
 			attempt: "2",
 			jobs:    noRunnerJob,
-			head:    `[{"workflow_runs":[{"id":7,"run_attempt":2}]},{"workflow_runs":[{"id":8,"run_attempt":2}]}]`,
+			head:    `[{"workflow_runs":[{"id":7,"run_attempt":2}]},{"workflow_runs":[{"id":8,"run_attempt":5}]}]`,
 		},
 		{
 			name:    "current run is not counted twice",
@@ -121,16 +121,16 @@ func retryWindowCases() []retryWindowCase {
 			retry:   true,
 		},
 		{
-			name:    "two prior retries on the same head",
+			name:    "retry budget spent on the same head",
 			run:     failedRun,
 			attempt: "1",
 			jobs:    noRunnerJob,
-			head:    `[{"workflow_runs":[{"id":8,"run_attempt":3}]}]`,
+			head:    `[{"workflow_runs":[{"id":8,"run_attempt":6}]}]`,
 		},
 		{
-			name:    "third attempt",
-			run:     strings.Replace(secondAttempt, `"run_attempt":2`, `"run_attempt":3`, 1),
-			attempt: "3",
+			name:    "past the retry window",
+			run:     strings.Replace(secondAttempt, `"run_attempt":2`, `"run_attempt":6`, 1),
+			attempt: "6",
 			jobs:    noRunnerJob,
 		},
 		{
@@ -142,6 +142,21 @@ func retryWindowCases() []retryWindowCase {
 			jobs: noRunnerJob + "\n" + linuxFailJSON,
 		},
 	}
+}
+
+func (s *rerunSuite) TestCancelledOnPurposeIsNotRetried() {
+	fake := &rerunFakeRunner{outputs: map[string]string{
+		testRunPath:  failedRun,
+		testJobsPath: noRunnerJob + "\n" + aggregatorJob,
+		testAnnotationPath: `[[` + testAcquisitionAnnotation + `,` +
+			`{"annotation_level":"failure","message":"The run was canceled by @someone."}]]`,
+	}}
+
+	out, err := s.runRerun(fake, "--ignore", aggregator, "--attempt", "1")
+
+	s.Require().NoError(err)
+	s.False(postedFailedJobs(fake), out)
+	s.Contains(out, "cancelled on purpose")
 }
 
 func (s *rerunSuite) TestRetryWindowAndHeadBudget() {

@@ -52,6 +52,7 @@ type ghJob struct {
 	// amxCrash is set from the job log, not from the API.
 	amxCrash          bool
 	acquisitionFailed bool
+	optional          bool
 }
 
 type rerunPlan struct {
@@ -70,8 +71,10 @@ type rerunOptions struct {
 }
 
 type rerunCommand struct {
-	runner commandRunner
-	stdout io.Writer
+	runner   commandRunner
+	stdout   io.Writer
+	optional []string
+	cache    map[int64][][]jobAnnotation
 }
 
 func rerunCLI(args []string, stdout, stderr io.Writer) int {
@@ -79,7 +82,12 @@ func rerunCLI(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 2
 	}
-	cmd := rerunCommand{runner: execRunner{}, stdout: stdout}
+	m, err := LoadManifest()
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "ci rerun-no-runner: %v\n", err)
+		return 1
+	}
+	cmd := rerunCommand{runner: execRunner{}, stdout: stdout, optional: optionalRunners(m)}
 	if err := cmd.run(context.Background(), opts); err != nil {
 		_, _ = fmt.Fprintf(stdout, "::error::%v\n", err)
 		return 1
@@ -145,12 +153,17 @@ func (c rerunCommand) plan(ctx context.Context, opts rerunOptions, run ghRun) (r
 	if err != nil {
 		return rerunPlan{}, err
 	}
+	c.cache = map[int64][][]jobAnnotation{}
+	if c.cancelledOnPurpose(ctx, opts, jobs) {
+		return rerunPlan{reason: "the run was cancelled on purpose"}, nil
+	}
 	if err := c.classifyAcquisitionFailures(ctx, opts, run.Attempt, jobs); err != nil {
 		return rerunPlan{}, err
 	}
 	if !acquisitionOnly(run) {
 		c.markAMXCrashes(ctx, opts, jobs)
 	}
+	markOptional(jobs, c.optional, run.Event)
 	return c.guardRetry(ctx, opts, run, selectRerun(run, jobs, opts.ignore))
 }
 
@@ -249,7 +262,7 @@ func retryableJobs(
 ) (retryableSet, string) {
 	var set retryableSet
 	for _, job := range jobs {
-		if ignore[job.Name] || passed(job.Conclusion) {
+		if ignore[job.Name] || job.optional || passed(job.Conclusion) {
 			continue
 		}
 		if !set.add(job, acquisitionOnly) {

@@ -48,13 +48,26 @@ type successOptions struct {
 
 // successCheck folds the results of the needed jobs into one required status.
 type successCheck struct {
-	getenv func(string) string
-	stdout io.Writer
-	stderr io.Writer
+	getenv   func(string) string
+	stdout   io.Writer
+	stderr   io.Writer
+	runner   commandRunner
+	optional []string
 }
 
 func successCLI(args []string, stdout, stderr io.Writer) int {
-	check := successCheck{getenv: os.Getenv, stdout: stdout, stderr: stderr}
+	m, err := LoadManifest()
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "ci success: %v\n", err)
+		return 1
+	}
+	check := successCheck{
+		getenv:   os.Getenv,
+		stdout:   stdout,
+		stderr:   stderr,
+		runner:   execRunner{},
+		optional: optionalRunners(m),
+	}
 	return check.run(args)
 }
 
@@ -69,7 +82,7 @@ func (c successCheck) run(args []string) int {
 		_, _ = fmt.Fprintf(c.stdout, "::error::%v\n", err)
 		return 1
 	}
-	return c.report(needs, opts)
+	return c.report(c.waiveOptionalRunners(needs, opts.event), opts)
 }
 
 func parseSuccessArgs(args []string, output io.Writer) (successOptions, error) {
@@ -182,7 +195,7 @@ func skippedAllowed(job string, needs map[string]neededJob, alwaysRun bool, even
 		return false
 	}
 
-	if output, ok := domainOutputForJob(job); ok {
+	if output, ok := componentOutputForJob(job); ok {
 		return outputIsFalse(changes, output)
 	}
 	if group, ok := matrixGroupForJob(job); ok {
@@ -197,23 +210,12 @@ func maskScanSkipAllowed(event string) bool {
 	return event != "" && event != "pull_request"
 }
 
-func domainOutputForJob(job string) (string, bool) {
-	switch job {
-	case "agent-skill":
-		return "agent_skill", true
-	case "licenses":
-		return "licenses", true
-	case "github-credential-host-tests":
-		return "gh_credentials", true
-	case "provider-update-windows":
-		return "provider_update", true
-	case "pool-docker":
-		return "pool_docker", true
-	case "shared-logging":
-		return "shared_logging", true
-	default:
+func componentOutputForJob(job string) (string, bool) {
+	components, err := LoadComponents()
+	if err != nil {
 		return "", false
 	}
+	return components.outputForJob(job)
 }
 
 func matrixGroupForJob(job string) (string, bool) {

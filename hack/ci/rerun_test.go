@@ -124,10 +124,10 @@ func selectionCases() []selectionCase {
 			},
 		},
 		{
-			name:   "third attempt",
-			run:    ghRun{Attempt: 3, Status: statusDone, Conclusion: failureState},
+			name:   "past the retry window",
+			run:    ghRun{Attempt: 6, Status: statusDone, Conclusion: failureState},
 			jobs:   []ghJob{noRunner},
-			reason: "attempt 3 is outside the automatic retry window",
+			reason: "attempt 6 is outside the automatic retry window",
 		},
 		{
 			name:   "cancelled run",

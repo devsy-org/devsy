@@ -49,6 +49,20 @@ func (s *raceSuite) TestUnitRace() {
 		race   bool
 		reason string
 	}{
+		{
+			"main push drops race on macOS",
+			mac,
+			selectionOptions{mode: selectionModeFull, event: pushEvent},
+			false,
+			raceReasonPush,
+		},
+		{
+			"main push keeps race on linux",
+			linux,
+			selectionOptions{mode: selectionModeFull, event: pushEvent},
+			true,
+			raceReasonAlways,
+		},
 		{"linux keeps race on PRs", linux, pr(racePlainSource), true, raceReasonAlways},
 		{"pr without darwin changes drops race", mac, pr(racePlainSource), false, raceReasonSkip},
 		{
