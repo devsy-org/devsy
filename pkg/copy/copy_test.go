@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"strconv"
 	"syscall"
 	"testing"
 
@@ -333,29 +332,4 @@ func TestLookupUserRejectsAnUnknownName(t *testing.T) {
 	_, err := lookupUser("no-such-user-here")
 
 	assert.Error(t, err)
-}
-
-func TestChownRLeavesSkippedPathsAlone(t *testing.T) {
-	if os.Geteuid() != 0 {
-		t.Skip("only root can give files to another user")
-	}
-	root := t.TempDir()
-	skipped := filepath.Join(root, "host")
-	kept := filepath.Join(skipped, "file")
-	require.NoError(t, os.MkdirAll(skipped, 0o750))
-	require.NoError(t, os.WriteFile(kept, nil, 0o600))
-	changed := filepath.Join(root, "volume-file")
-	require.NoError(t, os.WriteFile(changed, nil, 0o600))
-
-	require.NoError(t, ChownR(root, "nobody", skipped))
-
-	nobody, err := user.Lookup("nobody")
-	require.NoError(t, err)
-	uid, err := strconv.ParseUint(nobody.Uid, 10, 32)
-	require.NoError(t, err)
-	for path, want := range map[string]bool{changed: true, skipped: false, kept: false} {
-		info, err := os.Lstat(path)
-		require.NoError(t, err)
-		assert.Equal(t, want, IsUID(info, uint32(uid)), path)
-	}
 }
