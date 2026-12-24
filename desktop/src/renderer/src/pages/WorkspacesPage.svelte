@@ -15,6 +15,7 @@ import {
   Square,
   Trash2,
 } from "@lucide/svelte"
+import LoadError from "$lib/components/LoadError.svelte"
 import { goto, querystring } from "$lib/router.js"
 import { Button } from "$lib/components/ui/button/index.js"
 import { badgeVariants } from "$lib/components/ui/badge/index.js"
@@ -34,6 +35,7 @@ import { extractErrorMessage } from "$lib/utils/error.js"
 import {
   workspaceJobs,
   workspaces,
+  workspacesLoadError,
   workspacesLoading,
 } from "$lib/stores/workspaces.js"
 import type { Workspace } from "$lib/types/index.js"
@@ -180,8 +182,14 @@ async function handleDelete() {
     </DropdownMenu.Root>
   </div>
 
+  {#if $workspacesLoadError && $workspaces.length > 0}
+    <LoadError title="Could not refresh workspaces. This list may be out of date." message={$workspacesLoadError} />
+  {/if}
+
   {#if $workspacesLoading}
     <TableSkeleton rows={5} columns={6} />
+  {:else if $workspacesLoadError && $workspaces.length === 0}
+    <LoadError title="Could not load workspaces" message={$workspacesLoadError} />
   {:else if filtered.length === 0}
     <div class="flex flex-col items-center justify-center gap-4 py-16 text-center">
       {#if search}

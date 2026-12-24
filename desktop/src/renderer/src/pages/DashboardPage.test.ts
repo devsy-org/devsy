@@ -5,7 +5,11 @@ vi.mock("$lib/router.js", () => ({ goto: vi.fn() }))
 vi.mock("$lib/ipc/commands.js", () => ({ workspaceStop: vi.fn() }))
 
 import { machinesLoading } from "$lib/stores/machines.js"
-import { providers, providersLoading } from "$lib/stores/providers.js"
+import {
+  providers,
+  providersLoadError,
+  providersLoading,
+} from "$lib/stores/providers.js"
 import { workspacesLoading } from "$lib/stores/workspaces.js"
 import DashboardPage from "./DashboardPage.svelte"
 
@@ -17,7 +21,10 @@ function show(list: Parameters<typeof providers.set>[0]) {
   render(DashboardPage)
 }
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  providersLoadError.set(undefined)
+})
 
 describe("DashboardPage first run", () => {
   it("asks for a provider when there are none", () => {
@@ -35,5 +42,12 @@ describe("DashboardPage first run", () => {
   it("offers a new workspace once a provider is ready", () => {
     show([{ name: "docker", state: { initialized: true } }])
     expect(screen.getByRole("button", { name: "New Workspace" })).toBeTruthy()
+  })
+
+  it("shows a load failure instead of asking for a first provider", () => {
+    providersLoadError.set("cli is broken")
+    show([])
+    expect(screen.getByText("Could not load providers")).toBeTruthy()
+    expect(screen.queryByText("Add a provider to get started")).toBeNull()
   })
 })

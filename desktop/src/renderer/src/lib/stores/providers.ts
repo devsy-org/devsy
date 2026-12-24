@@ -6,6 +6,7 @@ import type { Provider, ProviderJob } from "$lib/types/index.js"
 
 export const providers = writable<Provider[]>([])
 export const providersLoading = writable(true)
+export const providersLoadError = writable<string | undefined>(undefined)
 
 // In-flight provider work, keyed by provider name. Owned by the main process
 // so it survives the wizard closing, navigation, and window reload.
@@ -25,9 +26,10 @@ export async function initProviders() {
   }
 
   try {
-    unlisten = await onProvidersChanged((updated, jobs) => {
+    unlisten = await onProvidersChanged((updated, jobs, loadError) => {
       providers.set(updated)
       providerJobs.set(jobs)
+      providersLoadError.set(loadError)
     })
   } catch {
     // Event listener setup failed
