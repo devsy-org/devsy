@@ -24,6 +24,10 @@ let runningMachines = $derived(
   $machines.filter((m) => m.status?.toLowerCase() === "running"),
 )
 
+let needsProvider = $derived(
+  !$providers.some((p) => p.state?.initialized === true),
+)
+
 const stats = $derived([
   {
     label: "Workspaces",
@@ -111,10 +115,24 @@ async function quickStop(wsId: string) {
       {/each}
     </div>
 
-    <div class="flex gap-2">
-      <Button onclick={() => goto("/workspaces?create=true")}>New Workspace</Button>
-      <Button variant="outline" onclick={() => goto("/providers/add")}>Add Provider</Button>
-    </div>
+    {#if needsProvider}
+      <div class="rounded-lg border bg-card p-6 shadow-sm">
+        <h2 class="text-lg font-semibold">
+          {$providers.length === 0 ? "Add a provider to get started" : "Finish setting up a provider"}
+        </h2>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">
+          A provider is where your workspaces run, such as Docker on this computer, a remote machine or a cloud account. You need one before you can create a workspace.
+        </p>
+        <Button class="mt-4" onclick={() => goto($providers.length === 0 ? "/providers/add" : "/providers")}>
+          {$providers.length === 0 ? "Add Provider" : "Open Providers"}
+        </Button>
+      </div>
+    {:else}
+      <div class="flex gap-2">
+        <Button onclick={() => goto("/workspaces?create=true")}>New Workspace</Button>
+        <Button variant="outline" onclick={() => goto("/providers/add")}>Add Provider</Button>
+      </div>
+    {/if}
 
     {#if runningWorkspaces.length > 0}
       <div class="space-y-3">

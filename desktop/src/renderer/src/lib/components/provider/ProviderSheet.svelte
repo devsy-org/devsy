@@ -149,7 +149,7 @@ function handleUpdateProgress(progress: CommandProgress) {
       if (targetName !== provider.name) return
       updateError = {
         code: "provider_refresh_failed",
-        message: `The update completed, but DevSy could not refresh ${targetName}: ${extractErrorMessage(error)}`,
+        message: `The update completed, but Devsy could not refresh ${targetName}: ${extractErrorMessage(error)}`,
       }
     })
   } else if (targetName === provider.name) {
@@ -400,7 +400,7 @@ async function retryProviderStateRefresh() {
   } catch (error) {
     updateError = {
       code: "provider_refresh_failed",
-      message: `DevSy could not refresh ${name}: ${extractErrorMessage(error)}`,
+      message: `Devsy could not refresh ${name}: ${extractErrorMessage(error)}`,
     }
   } finally {
     refreshingProviderState = false
@@ -708,7 +708,7 @@ async function handleSaveOptions() {
             {#if updating}
               {updatePhase}
             {:else if refreshRecovery}
-              The update completed, but DevSy could not refresh the provider's current state.
+              The update completed, but Devsy could not refresh the provider's current state.
             {:else if visibleUpdateError || updateStartError}
               The update did not complete. Review the error and try again.
             {:else}
@@ -863,7 +863,7 @@ async function handleSaveOptions() {
 <ConfirmDialog
   bind:open={confirmSwitchOpen}
   title={`Switch '${provider.name}' from ${provider.version ?? ""} to ${targetTag}`}
-  description={`Workspaces created with ${provider.version ?? ""} may behave differently after this change. Existing workspaces will run against ${targetTag} the next time DevSy uses them.`}
+  description={`Workspaces created with ${provider.version ?? ""} may behave differently after this change. Existing workspaces will run against ${targetTag} the next time Devsy uses them.`}
   confirmLabel="Switch"
   loading={switching}
   onconfirm={runSwitch}

@@ -91,7 +91,7 @@ let filtered = $derived.by(() => {
       {#if $providerVersions.refreshError}
         <div class="mt-0.5 flex items-center gap-1 text-destructive">
           <AlertCircle class="size-3.5 shrink-0" />
-          <span>DevSy could not check for updates. Cached results may be out of date.</span>
+          <span>Devsy could not check for updates. Cached results may be out of date.</span>
         </div>
       {/if}
     </div>
