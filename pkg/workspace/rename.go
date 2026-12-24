@@ -15,6 +15,7 @@ import (
 	devcontainerconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/options"
 	"github.com/devsy-org/devsy/pkg/platform"
 	"github.com/devsy-org/devsy/pkg/provider"
 	devssh "github.com/devsy-org/devsy/pkg/ssh"
@@ -270,6 +271,10 @@ func loadRenameSource(opts RenameOptions) (*provider.Workspace, error) {
 		)
 	}
 
+	if err := checkRenameKeepsFiles(opts.DevsyConfig, wsConfig); err != nil {
+		return nil, err
+	}
+
 	if err := ValidateRenameTarget(
 		opts.DevsyConfig,
 		opts.OldName,
@@ -283,6 +288,31 @@ func loadRenameSource(opts RenameOptions) (*provider.Workspace, error) {
 	}
 
 	return wsConfig, nil
+}
+
+func checkRenameKeepsFiles(devsyConfig *config.Config, wsConfig *provider.Workspace) error {
+	result, err := provider.LoadWorkspaceResult(wsConfig.Context, wsConfig.ID)
+	if err != nil {
+		return fmt.Errorf("load workspace result: %w", err)
+	}
+	if result == nil {
+		return nil
+	}
+	providerWithOptions, err := FindProvider(devsyConfig, wsConfig.Provider.Name)
+	if err != nil {
+		return fmt.Errorf("load provider %s: %w", wsConfig.Provider.Name, err)
+	}
+	agentConfig := options.ResolveAgentConfig(
+		devsyConfig, providerWithOptions.Config, wsConfig, nil,
+	)
+	if local, err := agentConfig.Local.Bool(); err == nil && local {
+		return nil
+	}
+	return fmt.Errorf(
+		"cannot rename workspace %s: its files are stored under this name by the %s provider, "+
+			"and renaming would leave them behind",
+		wsConfig.ID, wsConfig.Provider.Name,
+	)
 }
 
 func relocateWorkspace(opts RenameOptions, wsConfig *provider.Workspace) error {
