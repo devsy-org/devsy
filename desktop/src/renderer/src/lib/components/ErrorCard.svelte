@@ -33,7 +33,7 @@ let {
             {#each Object.entries(cliError.context) as [key, value]}
               <div class="flex gap-2 break-words">
                 <dt class="shrink-0">{key}:</dt>
-                <dd>{value}</dd>
+                <dd class="min-w-0 [overflow-wrap:anywhere]">{value}</dd>
               </div>
             {/each}
           </dl>
