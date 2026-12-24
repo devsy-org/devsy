@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/internal/platformclient/credstore"
+	"github.com/devsy-org/devsy/pkg/platformclient/credstore"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )

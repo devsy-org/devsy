@@ -11,8 +11,8 @@ import (
 	"sync"
 
 	"github.com/devsy-org/devsy/internal/homedir"
-	"github.com/devsy-org/devsy/internal/machineid"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/machineid"
 )
 
 var (

@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devsy-org/devsy/internal/gitcredentials"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/download"
+	"github.com/devsy-org/devsy/pkg/gitcredentials"
 	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 )
 

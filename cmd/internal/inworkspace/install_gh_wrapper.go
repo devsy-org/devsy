@@ -5,7 +5,7 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/devsy-org/devsy/internal/ghcredentials"
+	"github.com/devsy-org/devsy/pkg/ghcredentials"
 	"github.com/spf13/cobra"
 )
 

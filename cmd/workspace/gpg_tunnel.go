@@ -15,9 +15,9 @@ import (
 	"time"
 
 	"al.essio.dev/pkg/shellescape"
-	"github.com/devsy-org/devsy/internal/gpg"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/pkg/gpg"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/secretmask"
 	devssh "github.com/devsy-org/devsy/pkg/ssh"

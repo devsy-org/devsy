@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/internal/ghcredentials"
 	"github.com/devsy-org/devsy/pkg/agent/tunnel"
 	"github.com/devsy-org/devsy/pkg/credentials"
+	"github.com/devsy-org/devsy/pkg/ghcredentials"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"

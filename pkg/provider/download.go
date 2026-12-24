@@ -13,11 +13,11 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/devsy-org/devsy/internal/gitcredentials"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/copy"
 	"github.com/devsy-org/devsy/pkg/download"
 	"github.com/devsy-org/devsy/pkg/extract"
+	"github.com/devsy-org/devsy/pkg/gitcredentials"
 	"github.com/devsy-org/devsy/pkg/hash"
 	"github.com/devsy-org/devsy/pkg/log"
 	"k8s.io/client-go/util/retry"

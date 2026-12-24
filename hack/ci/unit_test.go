@@ -25,7 +25,7 @@ unit:
       description: busybox shell
       os: [linux]
       host_shell: busybox
-      packages: [./internal/inject]
+      packages: [./pkg/inject]
       run: '^TestBootstrap$'
       args: [-race, -count=1]
     - name: windows-transport
@@ -324,7 +324,7 @@ func (s *unitSuite) TestBusyboxRestoresShellWhenTestFails() {
 		"sudo apt-get install -y busybox-static",
 		"readlink /bin/sh",
 		"sudo ln -sf /bin/busybox /bin/sh",
-		"go test -race -count=1 -run ^TestBootstrap$ ./internal/inject",
+		"go test -race -count=1 -run ^TestBootstrap$ ./pkg/inject",
 		"sudo ln -sf dash /bin/sh",
 	}, h.fake.calls)
 	s.Contains(h.stderr.String(), "FAILED: linux-busybox: ")
@@ -369,7 +369,7 @@ func (s *unitSuite) TestBusyboxSkippedOutsideActions() {
 	s.NoError(h.runner.runStep(s.step("linux-busybox")))
 	s.NotContains(h.fake.calls, "sudo apt-get update -qq")
 	s.NotContains(h.fake.calls, "sudo ln -sf /bin/busybox /bin/sh")
-	s.NotContains(h.fake.calls, "go test -race -count=1 -run ^TestBootstrap$ ./internal/inject")
+	s.NotContains(h.fake.calls, "go test -race -count=1 -run ^TestBootstrap$ ./pkg/inject")
 	s.Contains(
 		h.stdout.String(),
 		"skipping linux-busybox: host_shell busybox runs only in GitHub Actions",

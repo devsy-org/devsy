@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/internal/gitcredentials"
-	"github.com/devsy-org/devsy/internal/gpg"
 	"github.com/devsy-org/devsy/pkg/credentials"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/pkg/gitcredentials"
+	"github.com/devsy-org/devsy/pkg/gpg"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/sharedfile"
 	"github.com/gofrs/flock"

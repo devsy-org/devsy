@@ -47,7 +47,7 @@
 ./pkg/exitcode
 ./pkg/flags
 ./pkg/flags/names
-./internal/id
+./pkg/id
 ./pkg/ide
 ./pkg/output
 ./pkg/pool/changes

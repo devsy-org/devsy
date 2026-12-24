@@ -9,9 +9,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/devsy-org/devsy/internal/id"
 	"github.com/devsy-org/devsy/pkg/config"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/id"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/providers"
 	"github.com/gofrs/flock"

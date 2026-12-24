@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/internal/livetee"
+	"github.com/devsy-org/devsy/pkg/livetee"
 	"github.com/devsy-org/devsy/pkg/secretmask"
 	"github.com/devsy-org/devsy/pkg/subprocess"
 	"github.com/stretchr/testify/suite"

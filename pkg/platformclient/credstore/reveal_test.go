@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const storePkgPath = `"github.com/devsy-org/devsy/internal/platformclient/credstore"`
+const storePkgPath = `"github.com/devsy-org/devsy/pkg/platformclient/credstore"`
 
 // revealers are the functions that may turn a stored token or gateway URL back
 // into text: the code that sends the token to the gateway and the code that
@@ -21,10 +21,10 @@ const storePkgPath = `"github.com/devsy-org/devsy/internal/platformclient/credst
 var revealers = []string{
 	"cmd/login/login.go:revokePrevious",
 	"cmd/logout/logout.go:revoke",
-	"internal/platformclient/credstore/redact.go:Equal",
-	"internal/platformclient/credstore/redact.go:IsZero",
-	"internal/platformclient/credstore/redact.go:String",
-	"internal/platformclient/credstore/wire.go:wire",
+	"pkg/platformclient/credstore/redact.go:Equal",
+	"pkg/platformclient/credstore/redact.go:IsZero",
+	"pkg/platformclient/credstore/redact.go:String",
+	"pkg/platformclient/credstore/wire.go:wire",
 }
 
 func TestOnlyTheClientAndTheStoreRevealACredential(t *testing.T) {
@@ -32,7 +32,7 @@ func TestOnlyTheClientAndTheStoreRevealACredential(t *testing.T) {
 	require.NoError(t, err)
 
 	var found []string
-	for _, dir := range []string{"cmd", "internal", "pkg"} {
+	for _, dir := range []string{"cmd", "pkg"} {
 		walk := func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !isProductionGo(path) {
 				return err
@@ -63,7 +63,7 @@ func revealingFuncs(t *testing.T, path, rel string) []string {
 	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
 	require.NoError(t, err)
 
-	inScope := strings.HasPrefix(rel, "internal/platformclient/credstore/")
+	inScope := strings.HasPrefix(rel, "pkg/platformclient/credstore/")
 	for _, spec := range file.Imports {
 		inScope = inScope || spec.Path.Value == storePkgPath
 	}

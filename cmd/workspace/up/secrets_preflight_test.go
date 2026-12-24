@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/devsy-org/devsy/internal/task"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/envstore"
 	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/pkg/task"
 	"github.com/stretchr/testify/require"
 )
 

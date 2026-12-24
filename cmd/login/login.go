@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/internal/gatewayerr"
-	"github.com/devsy-org/devsy/internal/platformclient"
-	"github.com/devsy-org/devsy/internal/platformclient/credstore"
+	"github.com/devsy-org/devsy/pkg/platformclient"
+	"github.com/devsy-org/devsy/pkg/platformclient/credstore"
 	"github.com/spf13/cobra"
 )
 

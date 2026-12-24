@@ -95,7 +95,6 @@ jobs:
             go:
               - '**/*.go'
               - 'cmd/**'
-              - 'internal/**'
               - 'pkg/**'
               - 'providers/**'
               - 'e2e/**'
@@ -126,7 +125,7 @@ jobs:
               - 'hack/licenses/**'
               - 'THIRD_PARTY_LICENSES.md'
             gh_credentials:
-              - 'internal/ghcredentials/**'
+              - 'pkg/ghcredentials/**'
               - 'pkg/credentials/**'
               - 'pkg/tunnel/**'
               - 'pkg/agent/tunnel/**'
@@ -134,8 +133,8 @@ jobs:
               - 'pkg/config/**'
               - 'pkg/log/**'
               - 'pkg/http/**'
-              - 'internal/port/**'
-              - 'internal/netstat/**'
+              - 'pkg/port/**'
+              - 'pkg/netstat/**'
               - 'pkg/random/**'
               - 'pkg/gitsshsigning/**'
               - 'pkg/transport/**'
@@ -152,10 +151,10 @@ jobs:
               - 'pkg/copy/**'
               - 'pkg/download/**'
               - 'pkg/http/**'
-              - 'internal/gitcredentials/**'
+              - 'pkg/gitcredentials/**'
               - 'pkg/hash/**'
               - 'pkg/log/**'
-              - 'internal/id/**'
+              - 'pkg/id/**'
               - 'pkg/types/**'
               - 'providers/**'
               - 'hack/provider_update_ci/**'
@@ -483,7 +482,7 @@ jobs:
           DEVSY_TEST_REAL_GH: "1"
           DEVSY_TEST_NATIVE_KEYRING: "0"
         run: >-
-          go test -race -count=1 -v -timeout 5m ./internal/ghcredentials
+          go test -race -count=1 -v -timeout 5m ./pkg/ghcredentials
           -run '^(TestNative.*|TestHostLookupEnvironmentAndGuestEnvironmentAreIndependent|TestRegisteredGuestDeclinesAmbiguousKeyringResult)$'
       - name: test strict fixture report validation
         run: go test -race -count=1 -v ./e2e/framework/ghfixture
@@ -574,7 +573,7 @@ jobs:
           DEVSY_TEST_REAL_GH: "1"
           DEVSY_TEST_NATIVE_KEYRING: "1"
         run: >-
-          go test -race -count=1 -v -timeout 5m ./internal/ghcredentials
+          go test -race -count=1 -v -timeout 5m ./pkg/ghcredentials
           -run '^(TestNative.*|TestHostLookupEnvironmentAndGuestEnvironmentAreIndependent|TestRegisteredGuestDeclinesAmbiguousKeyringResult)$'
 
       - name: test strict fixture report validation

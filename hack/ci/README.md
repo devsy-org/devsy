@@ -134,7 +134,7 @@ If a healthy Windows job ever runs past 10 minutes, raise its limit instead of
 rerunning.
 
 Keep suite paths aligned with implementation packages when code moves.
-Include runtime helpers such as `internal/dockerinstall/**`, not only provider wrappers.
+Include runtime helpers such as `pkg/dockerinstall/**`, not only provider wrappers.
 Include direct compile dependencies in native host job filters.
 
 `go test ./hack/ci` fails when a Ginkgo label or Go test package has no tier, or

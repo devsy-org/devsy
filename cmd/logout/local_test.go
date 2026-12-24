@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devsy-org/devsy/internal/platformclient/credstore"
+	"github.com/devsy-org/devsy/pkg/platformclient/credstore"
 )
 
 // failingTransport fails the test when anything tries to reach a gateway.

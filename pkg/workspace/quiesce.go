@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/devsy-org/devsy/internal/task"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/task"
 )
 
 // upTaskCommand is the command label detached up workers are created with.

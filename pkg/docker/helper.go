@@ -17,10 +17,10 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/diagnosticredact"
-	"github.com/devsy-org/devsy/internal/livetee"
 	"github.com/devsy-org/devsy/logging/redact"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/livetee"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/scanner"
 	"github.com/devsy-org/devsy/pkg/secretmask"

@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/internal/netstat"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/netstat"
 	"github.com/stretchr/testify/assert"
 )
 

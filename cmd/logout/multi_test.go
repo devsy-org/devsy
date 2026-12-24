@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devsy-org/devsy/internal/platformclient/credstore"
+	"github.com/devsy-org/devsy/pkg/platformclient/credstore"
 )
 
 // otherGateway is a second gateway. deletesAtCall records how many times the

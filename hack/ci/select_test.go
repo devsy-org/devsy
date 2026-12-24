@@ -168,7 +168,7 @@ func (s *selectionSuite) TestDockerInstallerChangesSelectInstallationSuite() {
 	s.Require().NoError(err)
 	opts := selectionOptions{
 		mode:         selectionModePR,
-		changedFiles: []string{"internal/dockerinstall/install.go"},
+		changedFiles: []string{"pkg/dockerinstall/install.go"},
 	}
 	for _, group := range []string{groupUnprivileged, groupIntegration, groupMicrosandbox} {
 		want := []string{}
