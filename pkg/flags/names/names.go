@@ -165,6 +165,7 @@ const (
 const (
 	ContainerWorkspaceInfo = "container-workspace-info"
 	ChownWorkspace         = "chown-workspace"
+	ChownVolume            = "chown-volume"
 	StreamMounts           = "stream-mounts"
 	InjectGitCredentials   = "inject-git-credentials" //nolint:gosec // G101: flag name, not a credential
 	NoHostCredentials      = "no-host-credentials"    //nolint:gosec // G101: flag name, not a credential

@@ -439,3 +439,21 @@ func TestChownWorkspaceNeverChownsTheFilesystemRoot(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, skip)
 }
+
+func TestMountsBelowAndInsideBindMount(t *testing.T) {
+	info := &config.Result{
+		ContainerDetails: &config.ContainerDetails{Mounts: []config.ContainerMount{
+			{Type: "bind", Destination: "/workspaces"},
+			{Type: "volume", Destination: "/workspaces/app/node_modules"},
+			{Type: "bind", Destination: "/workspaces/app/node_modules/linked"},
+		}},
+	}
+
+	assert.Equal(
+		t,
+		[]string{"/workspaces/app/node_modules/linked"},
+		mountsBelow(info, "/workspaces/app/node_modules"),
+	)
+	assert.True(t, insideBindMount(info, "/workspaces"))
+	assert.False(t, insideBindMount(info, "/srv"))
+}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -79,7 +80,7 @@ func (failures ChownFailures) AllVanished() bool {
 	return true
 }
 
-func ChownR(path string, userName string) error {
+func ChownR(path, userName string, skip ...string) error {
 	if userName == "" {
 		return nil
 	}
@@ -90,35 +91,56 @@ func ChownR(path string, userName string) error {
 		return fmt.Errorf("lookup user: %w", err)
 	}
 
-	uidInt, _ := strconv.Atoi(userID.Uid)
-	gidInt, _ := strconv.Atoi(userID.Gid)
-	// #nosec G115 -- a resolved system uid is non-negative and fits uint32.
-	uidU32 := uint32(uidInt)
-
-	var failures ChownFailures
+	owner := newTreeOwner(userID)
 	_ = filepath.WalkDir(path, func(name string, dirEntry fs.DirEntry, err error) error {
-		if err != nil {
-			failures = append(failures, ChownFailure{Path: name, Err: err})
-			return nil
+		if slices.Contains(skip, name) {
+			return skipEntry(dirEntry)
 		}
-		info, err := dirEntry.Info()
-		if err != nil {
-			failures = append(failures, ChownFailure{Path: name, Err: err})
-			return nil
-		}
-		if IsUID(info, uidU32) {
-			return nil
-		}
-		// #nosec G122 -- best-effort chown of a freshly provisioned tree we own; WalkDir yields real paths.
-		if lerr := os.Lchown(name, uidInt, gidInt); lerr != nil {
-			failures = append(failures, ChownFailure{Path: name, Err: lerr})
-		}
+		owner.claim(name, dirEntry, err)
 		return nil
 	})
-	if len(failures) == 0 {
+	if len(owner.failures) == 0 {
 		return nil
 	}
-	return failures
+	return owner.failures
+}
+
+type treeOwner struct {
+	uid, gid int
+	failures ChownFailures
+}
+
+func newTreeOwner(userID *user.User) *treeOwner {
+	uid, _ := strconv.Atoi(userID.Uid)
+	gid, _ := strconv.Atoi(userID.Gid)
+	return &treeOwner{uid: uid, gid: gid}
+}
+
+func (o *treeOwner) claim(name string, dirEntry fs.DirEntry, walkErr error) {
+	if walkErr != nil {
+		o.failures = append(o.failures, ChownFailure{Path: name, Err: walkErr})
+		return
+	}
+	info, err := dirEntry.Info()
+	if err != nil {
+		o.failures = append(o.failures, ChownFailure{Path: name, Err: err})
+		return
+	}
+	// #nosec G115 -- a resolved system uid is non-negative and fits uint32.
+	if IsUID(info, uint32(o.uid)) {
+		return
+	}
+	// #nosec G122 -- best-effort chown of a freshly provisioned tree we own; WalkDir yields real paths.
+	if lerr := os.Lchown(name, o.uid, o.gid); lerr != nil {
+		o.failures = append(o.failures, ChownFailure{Path: name, Err: lerr})
+	}
+}
+
+func skipEntry(dirEntry fs.DirEntry) error {
+	if dirEntry != nil && dirEntry.IsDir() {
+		return filepath.SkipDir
+	}
+	return nil
 }
 
 func MkdirAllChown(path string, perm os.FileMode, userName string) error {
