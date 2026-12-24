@@ -54,9 +54,11 @@ const (
 	raceReasonAlways = "race detector on for every run of this runner"
 	raceReasonFull   = "race detector on: not a pull request run, or the changed files are unknown"
 	raceReasonPaths  = "race detector on: the pull request changes a path listed in race_pr_paths"
-	raceReasonSkip   = "race detector off: this pull request changes no path listed in " +
+	raceReasonPush   = "race detector off: a main push repeats what its pull request tested. " +
+		"Tests still run in full, and the nightly and manual runs use the race detector"
+	raceReasonSkip = "race detector off: this pull request changes no path listed in " +
 		"race_pr_paths (hack/ci/suites.yaml). Tests still run in full. The race detector " +
-		"runs on every main push and nightly run, and on a pull request that changes a " +
+		"runs on every nightly and manual run, and on a pull request that changes a " +
 		"darwin file, go.mod, hack/ci or the workflow"
 )
 
@@ -65,6 +67,8 @@ func unitRace(r UnitRunner, opts selectionOptions) (bool, string) {
 	switch {
 	case len(r.RacePRPaths) == 0:
 		return true, raceReasonAlways
+	case opts.event == pushEvent:
+		return false, raceReasonPush
 	case opts.mode != selectionModePR || len(opts.changedFiles) == 0:
 		return true, raceReasonFull
 	case matchesAny(opts.changedFiles, r.RacePRPaths):
@@ -152,6 +156,7 @@ func matrixWith(runner commandRunner, args []string, stdout, stderr io.Writer) i
 type matrixFlags struct {
 	group            string
 	mode             string
+	event            string
 	changedFilesPath string
 	secretAvailable  bool
 	pr               pullRequestRef
@@ -170,6 +175,7 @@ func newMatrixFlagSet(f *matrixFlags, stderr io.Writer) *flag.FlagSet {
 		&f.secretAvailable, "secret-available", false, "include suites that require a secret",
 	)
 	fs.StringVar(&f.mode, "mode", selectionModeFull, "suite selection mode: full or pr")
+	fs.StringVar(&f.event, "event", "", "GitHub event that started the run")
 	fs.StringVar(
 		&f.changedFilesPath,
 		"changed-files",
@@ -226,6 +232,7 @@ func parseMatrixOptions(args []string, stderr io.Writer) (string, selectionOptio
 	return f.group, selectionOptions{
 		secretAvailable: f.secretAvailable,
 		mode:            f.mode,
+		event:           f.event,
 		changedFiles:    changedFiles,
 		pr:              f.pr,
 	}, -1

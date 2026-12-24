@@ -104,7 +104,7 @@ gate. `mask-scan` runs only on pull requests, so `ci success` accepts its skip
 only when `GITHUB_EVENT_NAME` is set and is not `pull_request`. A skip on a
 pull request, or with no event, and any failure fail the gate.
 
-Confirmed macOS runner-acquisition failures receive up to two retries per head; superseded runs and test failures do not qualify.
+Confirmed macOS runner-acquisition failures receive up to five retries per head; superseded runs and test failures do not qualify.
 The recovery workflow reruns failed jobs so CI Success evaluates the recovered attempt.
 
 ## Adding tests

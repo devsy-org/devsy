@@ -140,8 +140,9 @@ unit:
     # with fixed package lists.
     - { runner: ubuntu-latest, shards: 2, timeout_minutes: 30, save_reserve_minutes: 3 }
     # The macOS reserve also covers the native credential steps in pr-ci.yml.
-    # PRs run macOS tests without -race unless they change a path in race_pr_paths.
-    # Main, the nightly and manual runs keep -race. Every directory holding a
+    # PRs run macOS tests without -race unless they change a path in race_pr_paths,
+    # and main pushes always run without it.
+    # The nightly and manual runs keep -race. Every directory holding a
     # file that builds on macOS but not on Linux is listed;
     # TestMacOSRacePathsCoverDarwinFiles checks it.
     # Two shards split the packages by weight; the first also runs the steps

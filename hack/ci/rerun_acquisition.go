@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	maxAcquisitionRetries = 2
+	maxAcquisitionRetries = 5
 	acquisitionFailure    = "The job was not acquired by Runner of type hosted even after multiple attempts"
 	supersededRequest     = "Canceling since a higher priority waiting request"
 )
