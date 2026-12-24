@@ -24,6 +24,7 @@ type Ref struct {
 	WorkspaceID string
 	Timestamp   time.Time
 	Tag         string
+	Reference   string
 }
 
 func NewRef(repository, workspaceID string, at time.Time) (*Ref, error) {
