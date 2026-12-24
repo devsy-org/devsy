@@ -21,7 +21,7 @@ Devsy validates the option definitions when the provider is added. It resolves t
 - `description`: shown by `devsy provider get` and in the Desktop app.
 - `default`: default value, as a string. It can reference other options, for example `${OTHER}-suffix`. Devsy resolves them in order. Cannot be combined with `command`.
 - `required`: the value must be non-empty. The CLI prompts for it, and the Desktop app asks for it.
-- `password`: treat the value as a secret. `devsy provider get` hides it, and the Desktop app shows a password field.
+- `password`: treat the value as a secret. The Desktop app shows a password field.
 - `type`: `string` (default), `multiline`, `duration`, `number` or `boolean`. Devsy validates the value against it. `number` accepts integers, not decimals; `duration` accepts Go durations such as `30s` or `10m`.
 - `enum`: the only allowed values. Devsy rejects anything else.
 - `suggestions`: values offered as autocomplete in the Desktop app. Not enforced, and not shown in the CLI.
@@ -73,7 +73,7 @@ Use these in `default` and `command`. Some work only in `local` options, because
 
 ## Machine profiles
 
-Machine profiles give names to common choices, such as machine sizes. Users pick one with `--machine-profile`:
+In Devsy 1.32.0 or later, machine profiles give names to common choices, such as machine sizes. Users pick one with `--machine-profile`:
 
 ```yaml
 machineProfiles:
@@ -83,7 +83,7 @@ machineProfiles:
       AWS_INSTANCE_TYPE: t3.large
 ```
 
-A name has up to 32 lowercase letters, numbers, or dashes. Each profile must set at least one option, and only options that the provider defines. Use `small`, `medium`, and `large` for sizes so that the same name works across providers. Devsy versions before 1.32.0 ignore the field.
+A name starts with a lowercase letter or number and has up to 32 lowercase letters, numbers, or dashes. Each profile must set at least one option. It can set only options that the provider defines, and no password options. Use `small`, `medium`, and `large` for sizes so that the same name works across providers. Devsy versions before 1.32.0 ignore the field. See [how users use profiles](../managing-providers/manage-providers.mdx#machine-profiles).
 
 ## Option groups
 

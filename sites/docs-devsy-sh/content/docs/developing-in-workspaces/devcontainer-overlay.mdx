@@ -3,10 +3,20 @@ title: Devcontainer overlays
 sidebar_label: Devcontainer overlays
 ---
 
-`--devcontainer-overlay` layers a second `devcontainer.json` over the config selected for a workspace:
+Use an overlay to change a project's dev container without editing its files, for example to add a personal feature. `--devcontainer-overlay` layers a second `devcontainer.json` over the config selected for a workspace:
 
 ```sh
 devsy workspace up <workspace> --devcontainer-overlay ./devcontainer/overlay.json
+```
+
+A small overlay can be:
+
+```json
+{
+  "features": {
+    "ghcr.io/devcontainers/features/git-lfs:1": {}
+  }
+}
 ```
 
 The overlay supports these fields: `image`, `dockerFile`, `context`, `build`, `dockerComposeFile`, `service`, `runServices`, `initializeCommand`, `features` and `overrideFeatureInstallOrder`. Paths in the overlay, including local features, are relative to the overlay file.

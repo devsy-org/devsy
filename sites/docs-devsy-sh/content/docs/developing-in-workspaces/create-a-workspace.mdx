@@ -9,6 +9,8 @@ Devsy uses the [devcontainer.json](https://containers.dev/) format, which VS Cod
 
 A workspace keeps its state when you stop and restart it. While it runs, it accepts SSH connections at `WORKSPACE_NAME.devsy`. Devsy opens it in a local IDE if you select one.
 
+To limit how long a workspace lives, see [Expire a workspace](./stop-and-delete-a-workspace.mdx#expire-a-workspace). To pick a machine size from a saved set of options, see [Manage providers](../managing-providers/manage-providers.mdx) (`--machine-profile`, Devsy 1.32.0 or later).
+
 ## Create a workspace
 
 The source can be a Git repository, a local folder, or an image such as `golang:latest`.
@@ -19,7 +21,7 @@ Open **Workspaces** and click **Create Workspace**. The wizard has five steps:
 
 1. **Provider.** Pick an initialized provider. You cannot change it later.
 2. **Source.** Pick a template or an image, or enter a Git URL, image, or local path. For Git and local sources, **Show advanced options** lets you set the folder to open, the `devcontainer.json` path, and a prebuild repository. Git sources also get a branch, commit, or PR, and a project subfolder.
-3. **IDE.** Optional. The default is none.
+3. **IDE.** Optional. The default is none. With Devsy 1.32.0 or later, you can also pick [coding agents](#coding-agents) here.
 4. **Review.** Check the workspace name and configuration. If the image has no build for your architecture, you can turn on **Run under emulation**.
 5. **Launch.** Devsy creates the workspace and streams progress, then opens your IDE if you selected one.
 
@@ -52,6 +54,8 @@ devsy provider add docker
 ```sh
 devsy workspace up github.com/microsoft/vscode-remote-try-node
 ```
+
+Without `--ide`, Devsy opens VS Code if the `code` command is on your `PATH`, and VS Code in the browser otherwise. See [Choose an IDE](./connect-to-a-workspace.mdx#choose-an-ide). Add `--ide none` to open nothing.
 
 Add `@` and a ref to pick a branch, commit, or pull request:
 
@@ -87,79 +91,39 @@ Desktop also lists ready-made images. The **Review** step checks that the image 
 devsy workspace up my-workspace --source container:$CONTAINER_ID
 ```
 
-Only providers that use the Docker or Apple driver support this, such as `docker`, `podman`, and `apple`. You cannot use `--recreate` on these workspaces.
+Only providers that use the Docker or Apple driver support this, such as `docker`, `podman`, and `apple`. The container needs a working directory other than `/`, or setup fails with `failed to chown workspace`. You cannot use `--recreate` on these workspaces. Deleting the workspace stops the container but does not remove it.
 
 <Callout title="Devsy home">
 Pass `--home=PATH` or set `DEVSY_HOME` to change where Devsy keeps its data. Use this on WSL if a workspace tries to mount a Windows path instead of a path inside WSL.
 </Callout>
 
-## Read setup output
+## Add features and coding agents
 
-Devsy keeps the output of the build and each lifecycle hook, such as `postCreateCommand`, after `devsy workspace up` finishes. To read it:
-
-```sh
-devsy workspace logs WORKSPACE_NAME --source setup --list
-devsy workspace logs WORKSPACE_NAME --source setup --run RUN_ID --result-format=plain
-```
-
-The run ID appears in the result of `devsy workspace up` and in the output of a detached creation task. Use `--list` to find IDs for earlier runs.
-
-For a detached creation, Devsy waits up to 30 seconds for the background worker to register. Workspace setup continues after the command returns. If the worker cannot register within that time, the launch fails and Devsy cleans it up.
-
-- Hooks that run after `waitFor` (default `updateContentCommand`) can finish after `up` returns. Their output joins the same run. Add `--follow` to watch them.
-- Devsy skips a hook that an earlier attempt already marked, with the reason `already_attempted`. Check that earlier run, because the hook may have failed.
-- `postAttachCommand` runs on every attach, and Devsy records each run.
-
-See [Troubleshooting](../troubleshooting/troubleshooting.mdx#find-the-right-log) for all options and [Setup history](../troubleshooting/setup-history.mdx) for limits and redaction.
-
-## Answer prompts in postStartCommand
-
-Some `postStartCommand` hooks ask for input, such as a name or a token. Add `--interactive-post-start` to connect your terminal to that hook:
+`--features` adds [Dev Container Features](https://containers.dev/features) without editing your `devcontainer.json`. It takes the same JSON as the `features` section:
 
 ```sh
-devsy workspace up ./project --interactive-post-start --ide none
+devsy workspace up ./project --features '{"ghcr.io/devcontainers/features/git-lfs:1":{}}'
 ```
 
-This `devcontainer.json` asks for a name when the workspace starts:
+To add features to a workspace that already exists, also pass `--recreate`.
 
-```json
-{
-  "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
-  "postStartCommand": "read -r -p 'Name: ' NAME && echo \"Hello, $NAME\""
-}
-```
-
-`read -p` works only in Bash. If the hook runs under `sh`, use `printf 'Name: '` and then `read -r NAME`.
-
-The prompt appears as soon as the hook asks for it. Type your answer in the terminal.
-
-For that run, `devsy workspace up` waits for `postStartCommand` to finish before it returns, even if your project sets an earlier `waitFor`. Hooks before `postStartCommand` still run in their usual order. Devsy does not change `waitFor` in your project, and a later `waitFor` value still applies. Only `postStartCommand` gets input. `postAttachCommand` and the other hooks still run without input.
-
-`postStartCommand` can be a string, an array of arguments, or an object with one named command. An object with two or more named commands fails before any post-start command runs. The error gives the object's position, for example `postStartCommand merged index 0 has multiple nonempty named commands`. Without the option, the named commands in one object still run in parallel.
-
-Running `devsy workspace up` on a workspace that has already started does not run `postStartCommand` again, with or without the option. No prompt appears and the start finishes as usual. Devsy records the skip reason in [Setup history](../troubleshooting/setup-history.mdx). Stopping and starting the workspace runs `postStartCommand` again. Start it with the option to answer the prompt:
+With Devsy 1.32.0 or later, Devsy saves the value with the workspace and applies it again on later `up`, `--recreate` and `--reset` runs. A new value replaces the whole saved set. It is saved even if the build fails. To remove the saved features, run:
 
 ```sh
-devsy workspace up my-workspace --interactive-post-start
+devsy workspace up my-workspace --recreate --features '{}'
 ```
 
-The option needs an attached terminal for stdin and stdout, and plain output. Devsy rejects it before it starts the workspace when you combine it with `--detach`, `--prebuild`, `--recovery`, `--skip-post-start`, or `--skip-non-blocking-commands`. It also rejects it for JSON output, for a script or pipe without a terminal, for Devsy Desktop launches, and for platform, proxy, and daemon workspaces. [Troubleshooting](../troubleshooting/troubleshooting.mdx#interactive-poststartcommand-errors) lists each error message.
+In earlier versions, the value applies only to the run that passes it.
 
-## .devsyignore
+### Coding agents
 
-Put a `.devsyignore` file in the root of a local workspace folder to leave files out of the upload when Devsy uploads the folder to the provider, as it does for Kubernetes. The file uses [Docker ignore syntax](https://docs.docker.com/build/concepts/context/#dockerignore-files). Paths are relative to the folder. The last matching rule wins.
+With Devsy 1.32.0 or later, the **IDE** step of the desktop wizard lists **Coding agents**: Claude Code, GitHub Copilot CLI, Codex, Gemini CLI and OpenCode. Devsy installs the ones you select as features. Some come from community maintainers, and the wizard labels them. You sign in to each agent inside the workspace.
 
-```text
-big/
-**/node_modules/
-docs/*.tgz
-build/
-!build/keep.txt
+From the CLI, pass the features yourself. This installs Claude Code, which needs Node.js:
+
+```sh
+devsy workspace up ./project --features '{"ghcr.io/devcontainers/features/node:1":{},"ghcr.io/anthropics/devcontainer-features/claude-code:1":{}}'
 ```
-
-- A missing or empty file uploads everything.
-- An unreadable file or invalid pattern stops the upload with an error naming the file.
-- The file filters only the workspace folder upload. Extra bind mounts, local Docker bind mounts, and image builds follow their own rules. After a Git clone, Devsy deletes the paths the file lists as literal paths. A negated rule such as `!build/keep.txt` cannot restore a file deleted with `build/` after a Git clone. Devsy does not read `.gitignore` or `.dockerignore`.
 
 ## Inspect a workspace
 
@@ -198,3 +162,71 @@ Back up changes in the workspace before resetting. Removing a Git workspace's pr
 ```sh
 devsy workspace up my-workspace --reset
 ```
+
+## Read setup output
+
+Devsy keeps the output of the build and each lifecycle hook, such as `postCreateCommand`, after `devsy workspace up` finishes. To read it:
+
+```sh
+devsy workspace logs WORKSPACE_NAME --source setup --list
+devsy workspace logs WORKSPACE_NAME --source setup --run RUN_ID --result-format=plain
+```
+
+The run ID appears in the result of `devsy workspace up` and in the output of a detached creation task. Use `--list` to find IDs for earlier runs.
+
+For a detached creation, Devsy waits up to 30 seconds for the background worker to register. Workspace setup continues after the command returns. If the worker cannot register within that time, the launch fails and Devsy cleans it up.
+
+- Hooks that run after `waitFor` (default `updateContentCommand`) can finish after `up` returns. Their output joins the same run. Add `--follow` to watch them.
+- Devsy skips a hook that an earlier attempt already marked, with the reason `already_attempted`. Check that earlier run, because the hook may have failed.
+- `postAttachCommand` runs on every attach, and Devsy records each run.
+
+See [Troubleshooting](../troubleshooting/troubleshooting.mdx#find-the-right-log) for all options and [Setup history](../troubleshooting/setup-history.mdx) for limits and redaction.
+
+## .devsyignore
+
+Put a `.devsyignore` file in the root of a local workspace folder to leave files out of the upload when Devsy uploads the folder to the provider, as it does for Kubernetes. The file uses [Docker ignore syntax](https://docs.docker.com/build/concepts/context/#dockerignore-files). Paths are relative to the folder. The last matching rule wins.
+
+```text
+big/
+**/node_modules/
+docs/*.tgz
+build/
+!build/keep.txt
+```
+
+- A missing or empty file uploads everything.
+- An unreadable file or invalid pattern stops the upload with an error naming the file.
+- The file filters only the workspace folder upload. Extra bind mounts, local Docker bind mounts, and image builds follow their own rules. After a Git clone, Devsy deletes the paths the file lists as literal paths. A negated rule such as `!build/keep.txt` cannot restore a file deleted with `build/` after a Git clone. Devsy does not read `.gitignore` or `.dockerignore`.
+
+## Answer prompts in postStartCommand
+
+Some `postStartCommand` hooks ask for input, such as a name or a token. Add `--interactive-post-start` to connect your terminal to that hook:
+
+```sh
+devsy workspace up ./project --interactive-post-start --ide none
+```
+
+This `devcontainer.json` asks for a name when the workspace starts:
+
+```json
+{
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
+  "postStartCommand": "read -r -p 'Name: ' NAME && echo \"Hello, $NAME\""
+}
+```
+
+`read -p` works only in Bash. If the hook runs under `sh`, use `printf 'Name: '` and then `read -r NAME`.
+
+The prompt appears as soon as the hook asks for it. Type your answer in the terminal.
+
+For that run, `devsy workspace up` waits for `postStartCommand` to finish before it returns, even if your project sets an earlier `waitFor`. Hooks before `postStartCommand` still run in their usual order. Devsy does not change `waitFor` in your project, and a later `waitFor` value still applies. Only `postStartCommand` gets input. `postAttachCommand` and the other hooks still run without input.
+
+`postStartCommand` can be a string, an array of arguments, or an object with one named command. An object with two or more named commands fails before any post-start command runs. The error gives the object's position, for example `postStartCommand merged index 0 has multiple nonempty named commands`. Without the option, the named commands in one object still run in parallel.
+
+Running `devsy workspace up` on a workspace that has already started does not run `postStartCommand` again, with or without the option. No prompt appears and the start finishes as usual. Devsy records the skip reason in [Setup history](../troubleshooting/setup-history.mdx). Stopping and starting the workspace runs `postStartCommand` again. Start it with the option to answer the prompt:
+
+```sh
+devsy workspace up my-workspace --interactive-post-start
+```
+
+The option needs an attached terminal for stdin and stdout, and plain output. Devsy rejects it before it starts the workspace when you combine it with `--detach`, `--prebuild`, `--recovery`, `--skip-post-start`, or `--skip-non-blocking-commands`. It also rejects it for JSON output, for a script or pipe without a terminal, for Devsy Desktop launches, and for platform, proxy, and daemon workspaces. [Troubleshooting](../troubleshooting/troubleshooting.mdx#interactive-poststartcommand-errors) lists each error message.

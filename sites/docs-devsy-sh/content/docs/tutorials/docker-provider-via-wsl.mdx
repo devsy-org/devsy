@@ -3,7 +3,7 @@ title: Docker provider via WSL
 sidebar_label: Docker provider via WSL
 ---
 
-This tutorial runs Docker Engine in WSL2 and connects Devsy on Windows to it over SSH. Devsy and the editor run on Windows. Keep project files on a Windows drive so Devsy can translate their mount paths into WSL paths.
+This tutorial runs Docker Engine in WSL2 and connects Devsy on Windows to it over SSH. Devsy and the editor run on Windows. Keep project files on the `C:` drive so Devsy can translate their mount paths into WSL paths. If you use Docker Desktop, you do not need this tutorial: add the `docker` provider and start a workspace.
 
 ## Install Docker in WSL
 
@@ -20,7 +20,7 @@ wsl --install
 To install a specific distribution, run `wsl --install Ubuntu-24.04` and set a username and password. Open its shell with `wsl`.
 
 <Callout type="info">
-The steps below use `systemctl`, which needs systemd. If systemd is missing, add this to `/etc/wsl.conf`, run `wsl --shutdown` from PowerShell, and start `wsl` again:
+The steps below use `systemctl`, which needs systemd. Ubuntu installed with `wsl --install` has it on by default. If systemd is missing, add this to `/etc/wsl.conf`, run `wsl --shutdown` from PowerShell, and start `wsl` again:
 
 ```ini
 [boot]
@@ -36,6 +36,8 @@ Follow the [official Docker Engine installation for Ubuntu](https://docs.docker.
 sudo usermod -aG docker $USER
 sudo systemctl enable --now docker.service containerd.service
 ```
+
+Close the WSL shell and open it again so the group change applies.
 
 Behind a corporate proxy, also [configure the Docker daemon proxy](https://docs.docker.com/engine/daemon/proxy/).
 
@@ -76,24 +78,20 @@ If the provider already exists, use `devsy provider set docker -o ...` with the 
 `DOCKER_HOST` accepts anything the Docker CLI accepts.
 
 <Callout type="info" title="How Devsy mounts project files">
-When `DOCKER_HOST` is not a local socket, Devsy converts Windows drive paths in mounts to their WSL form. A project at `C:\Users\me\repo` is mounted as `/mnt/c/Users/me/repo`. Keep project files on a Windows drive. Paths under `\\wsl.localhost\...` are not supported for mounts.
+When `DOCKER_HOST` is not a local socket, Devsy converts `C:` paths in mounts to their WSL form. A project at `C:\Users\me\repo` is mounted as `/mnt/c/Users/me/repo`. Projects on other drive letters are not converted. Paths under `\\wsl.localhost\...` are not supported for mounts.
 </Callout>
 
 ## Connect your editor
 
-Create the workspace. Devsy adds an SSH config entry named `<workspace-name>.devsy`:
+Run this in your project folder to create the workspace. Devsy adds an SSH config entry named `<workspace-name>.devsy`:
 
 ```bash
-devsy workspace up
+devsy workspace up .
 ```
 
-In VS Code or VSCodium with the [Open Remote - SSH](https://marketplace.visualstudio.com/items?itemName=jeanp413.open-remote-ssh) extension, choose **Open Folder in Remote...** and select that host. Devsy tunnels the session into the dev container, so you need no jump host.
+In VS Code with the [Remote - SSH](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-ssh) extension, or VSCodium with [Open Remote - SSH](https://open-vsx.org/extension/jeanp413/open-remote-ssh), choose **Open Folder in Remote...** and select that host. Devsy tunnels the session into the dev container, so you need no jump host.
 
 The tunnel uses your local SSH keys and agent. If the editor log shows `write EPIPE`, run `devsy workspace up` with `DEVSY_LOG_LEVEL=debug` to see the cause, such as a stopped WSL SSH server or an untrusted host key.
-
-## Next steps
-
-See [Create a Workspace](../developing-in-workspaces/create-a-workspace.mdx).
 
 ## Experimental WSLg display discovery
 
@@ -183,3 +181,7 @@ devsy context set -o WSLG_ENABLED=false
 ```
 
 Recreate existing WSLg workspaces after you change this setting. With discovery disabled, Devsy resolves the environment as usual and does not call WSL.
+
+## Next steps
+
+See [Create a Workspace](../developing-in-workspaces/create-a-workspace.mdx).
