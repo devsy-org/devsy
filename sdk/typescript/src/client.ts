@@ -25,6 +25,7 @@ export interface CallOptions {
 
 export interface UpOptions extends CallOptions {
   log?: Sink
+  trustSource?: boolean
 }
 
 export interface CreateOptions extends UpOptions {
@@ -113,13 +114,27 @@ export class Client {
       )
     }
     await this.checkAbsent(options.name, options)
-    const args = [...createFlags(options), ...sourceArgs(options.source)]
-    return this.up(options.name, args, options, options.provider)
+    const args = [
+      ...createFlags(options),
+      trustFlag(options.trustSource),
+      ...sourceArgs(options.source),
+    ]
+    try {
+      return await this.up(options.name, args, options, options.provider)
+    } catch (error) {
+      if (
+        error instanceof DevsyError &&
+        error.code === ErrorCode.WorkspaceUntrusted
+      ) {
+        await this.delete(options.name, { force: true }).catch(() => {})
+      }
+      throw error
+    }
   }
 
   async start(name: string, options: UpOptions = {}): Promise<Workspace> {
     await this.status(name, options)
-    return this.up(name, ["--", name], options)
+    return this.up(name, [trustFlag(options.trustSource), "--", name], options)
   }
 
   async status(name: string, call: CallOptions = {}): Promise<State> {
@@ -374,6 +389,10 @@ function checkName(name: string): void {
       `invalid workspace name "${name}": use lowercase letters, digits and dashes`,
     )
   }
+}
+
+function trustFlag(trusted: boolean | undefined): string {
+  return trusted ? "--trust" : "--require-trust"
 }
 
 function sourceArgs(source: string): string[] {
