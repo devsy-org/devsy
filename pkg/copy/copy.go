@@ -264,10 +264,15 @@ func Symlink(source, dest string) error {
 
 func lookupUser(uid string) (*user.User, error) {
 	userID, err := user.Lookup(uid)
-	if err != nil {
-		if _, parseErr := strconv.Atoi(uid); parseErr == nil {
-			userID, err = user.LookupId(uid)
-		}
+	if err == nil {
+		return userID, nil
+	}
+	if _, parseErr := strconv.ParseUint(uid, 10, 32); parseErr != nil {
+		return nil, err
+	}
+	userID, err = user.LookupId(uid)
+	if _, unlisted := errors.AsType[user.UnknownUserIdError](err); unlisted {
+		return &user.User{Uid: uid, Gid: uid}, nil
 	}
 	return userID, err
 }
