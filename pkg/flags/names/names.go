@@ -342,6 +342,7 @@ const (
 	Interval              = "interval"
 	KeyFile               = "key-file"
 	MaxConcurrentOps      = "mcp-max-concurrent-ops"
+	AllowTrustRepository  = "allow-trust-repository"
 	MaxDepth              = "max-depth"
 	Namespace             = "namespace"
 	Port                  = "port"

@@ -24,6 +24,8 @@ type ServeCmd struct {
 	ExecOutputCap      int
 	MaxConcurrentOps   int
 
+	AllowTrustRepository bool
+
 	opSem *opSemaphore
 }
 
@@ -64,6 +66,13 @@ func NewServeCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 			8,
 			"Maximum number of concurrent workspace_exec/workspace_create/workspace_start "+
 				"operations; excess calls wait for a free slot",
+		),
+		cliflags.Bool(
+			&cmd.AllowTrustRepository,
+			names.AllowTrustRepository,
+			false,
+			"Let the reproduce tool trust repositories, so their dev container "+
+				"settings can reach this machine",
 		),
 	)
 	return cobraCmd
@@ -130,4 +139,5 @@ func (cmd *ServeCmd) registerTools(s *sdkmcp.Server, sem *opSemaphore) {
 	registerProviderTools(s, cmd.GlobalFlags)
 	registerTaskTools(s)
 	registerSetupLogsTool(s, cmd.GlobalFlags)
+	registerReproTool(s, cmd, sem)
 }

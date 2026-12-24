@@ -49,7 +49,7 @@ func TestServer_ListsAllTools(t *testing.T) {
 		"workspace_delete", "workspace_create", workspaceExec,
 		"provider_list", "provider_add", "provider_delete", "provider_use",
 		"provider_profiles",
-		"task_status", "task_logs", "task_cancel", "workspace_setup_logs",
+		"task_status", "task_logs", "task_cancel", "workspace_setup_logs", "reproduce",
 	}
 	have := map[string]bool{}
 	for _, tool := range tools.Tools {
