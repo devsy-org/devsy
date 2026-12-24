@@ -29,6 +29,7 @@ type DeleteOptions struct {
 	Force          bool
 	ClientDelete   client2.DeleteOptions
 	Owner          platform.OwnerFilter
+	StillWanted    func() error
 	quiescer       UpTaskQuiescer
 }
 
@@ -49,6 +50,10 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 
 	defer opener.KillBrowserTunnel(client.Context(), client.Workspace())
 
+	if err := opts.stillWanted(); err != nil {
+		return "", err
+	}
+
 	// A surviving detached up worker can recreate resources during or after
 	// the delete, so quiescence failure blocks even a forced delete.
 	if err := opts.quiesce(ctx, client.Workspace()); err != nil {
@@ -66,6 +71,10 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 	// Released early on the success path, so it must not unlock twice.
 	unlock = sync.OnceFunc(unlock)
 	defer unlock()
+
+	if err := opts.stillWanted(); err != nil {
+		return "", err
+	}
 
 	// Re-scan under the lock: a task may have become visible while lock
 	// acquisition waited.
@@ -593,6 +602,13 @@ func removeIfContentOrphan(contextName, contentsDir string, entry os.DirEntry) {
 		return
 	}
 	log.Debugf("removed orphan content dir with no matching workspace: workspace=%s", entry.Name())
+}
+
+func (opts DeleteOptions) stillWanted() error {
+	if opts.StillWanted == nil {
+		return nil
+	}
+	return opts.StillWanted()
 }
 
 func (opts DeleteOptions) quiesce(ctx context.Context, workspaceID string) error {

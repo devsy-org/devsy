@@ -478,12 +478,17 @@ func (cmd *UpCmd) resolveParams(
 	args []string, source *provider2.WorkspaceSource, devsyConfig *config.Config,
 ) workspace2.ResolveParams {
 	return workspace2.ResolveParams{
-		IDE:                  cmd.IDE,
-		IDEOptions:           cmd.IDEOptions,
-		Args:                 args,
-		DesiredID:            cmd.ID,
-		DesiredMachine:       cmd.Machine,
-		ProviderUserOptions:  cmd.ProviderOptions,
+		IDE:                 cmd.IDE,
+		IDEOptions:          cmd.IDEOptions,
+		Args:                args,
+		DesiredID:           cmd.ID,
+		DesiredMachine:      cmd.Machine,
+		ProviderUserOptions: cmd.ProviderOptions,
+		MachineProfile:      cmd.MachineProfile,
+		Expiry: &workspace2.ExpiryRequest{
+			After:    cmd.ExpiresAfter,
+			OnExpiry: cmd.OnExpiry,
+		},
 		ReconfigureProvider:  cmd.Reconfigure,
 		DevContainerImage:    cmd.DevContainerImage,
 		DevContainerFeatures: cmd.AdditionalFeatures,

@@ -217,6 +217,13 @@ func (cmd *UpCmd) registerWorkspaceIdentityFlags(upCmd *cobra.Command) {
 			"Create the workspace from a snapshot ref instead of the given source"),
 		flags.StringArray(&cmd.ProviderOptions, names.ProviderOption, nil,
 			"Provider option (KEY=VALUE, repeatable)"),
+		flags.String(&cmd.MachineProfile, names.MachineProfile, "",
+			"Machine profile for a new workspace (see 'devsy provider profile list')"),
+		flags.Duration(&cmd.ExpiresAfter, names.ExpiresAfter, 0,
+			"How long until the workspace expires, for example 8h"),
+		flags.String(&cmd.OnExpiry, names.OnExpiry, "",
+			"What pruning does to an expired workspace: stop (default) or delete. "+
+				"delete removes the workspace and any work that was not pushed"),
 		flags.Bool(&cmd.Reconfigure, names.Reconfigure, false,
 			"Reconfigure this workspace's options (Devsy Platform only)"),
 		flags.Bool(&cmd.Prebuild, names.Prebuild, false,

@@ -45,6 +45,8 @@ type ProviderConfig struct {
 	// Options are the provider options.
 	Options map[string]*types.Option `json:"options,omitempty"`
 
+	MachineProfiles map[string]*MachineProfile `json:"machineProfiles,omitempty"`
+
 	// Agent allows you to override agent configuration
 	Agent ProviderAgentConfig `json:"agent"`
 

@@ -73,6 +73,10 @@ type Workspace struct {
 	// LastUsedTimestamp holds the timestamp when this workspace was last accessed
 	LastUsedTimestamp types.Time `json:"lastUsed"`
 
+	ExpiresAt *types.Time `json:"expiresAt,omitempty"`
+
+	OnExpiry string `json:"onExpiry,omitempty"`
+
 	// Context is the context where this config file was loaded from
 	Context string `json:"context,omitempty"`
 
