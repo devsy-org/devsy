@@ -8,8 +8,8 @@ import (
 	"net"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/port"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/port"
 	devssh "github.com/devsy-org/devsy/pkg/ssh"
 	"golang.org/x/crypto/ssh"
 )

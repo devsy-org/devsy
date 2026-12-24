@@ -7,8 +7,8 @@ import (
 	"os/exec"
 	"sync"
 
+	"github.com/devsy-org/devsy/internal/pty"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/pty"
 	"github.com/devsy-org/ssh"
 )
 

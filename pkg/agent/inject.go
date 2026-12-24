@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/inject"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/docker"
-	"github.com/devsy-org/devsy/pkg/inject"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/shell"
 	"github.com/devsy-org/devsy/pkg/version"

@@ -15,8 +15,8 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/gitcredentials"
 	"github.com/devsy-org/devsy/pkg/download"
-	"github.com/devsy-org/devsy/pkg/gitcredentials"
 	"github.com/devsy-org/devsy/pkg/hash"
 	"github.com/google/uuid"
 )

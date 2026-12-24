@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"time"
 
+	portpkg "github.com/devsy-org/devsy/internal/port"
 	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/log"
-	portpkg "github.com/devsy-org/devsy/pkg/port"
 	"github.com/devsy-org/devsy/pkg/random"
 )
 

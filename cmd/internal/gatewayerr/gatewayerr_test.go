@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/platformclient"
+	"github.com/devsy-org/devsy/internal/platformclient"
 	"github.com/stretchr/testify/require"
 )
 

@@ -6,9 +6,9 @@ import (
 	"io"
 	"os"
 
+	"github.com/devsy-org/devsy/internal/task"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/task"
 )
 
 // logTailer streams a detached worker's captured stdout/stderr as it's written.
