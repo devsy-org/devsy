@@ -230,6 +230,9 @@ func (cmd *UpCmd) devsyUpMachineSSH(
 		AddPrivateKeys: devsyConfig.ContextOption(
 			config.ContextOptionSSHAddPrivateKeys,
 		) == config.BoolTrue,
+		DisableAgentForwarding: devsyConfig.ContextOption(
+			config.ContextOptionSSHAgentForwarding,
+		) == config.BoolFalse,
 		AgentInject: newAgentInjectFunc(client, wInfo),
 		SSHCommand:  sshTunnelCmd,
 		Command:     agentCommand,

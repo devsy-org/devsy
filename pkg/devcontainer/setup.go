@@ -630,12 +630,13 @@ func (r *runner) executeSetup(
 	}
 
 	return sshtunnel.ExecuteCommand(ctx, sshtunnel.ExecuteCommandOptions{
-		Client:           nil,
-		AddPrivateKeys:   false,
-		AgentInject:      agentInjectFunc,
-		SSHCommand:       sshTunnelCmd,
-		Command:          setupCommand,
-		TunnelServerFunc: runSetupServer,
+		Client:                 nil,
+		AddPrivateKeys:         false,
+		DisableAgentForwarding: r.workspaceConfig.CLIOptions.DisableSSHAgentForwarding,
+		AgentInject:            agentInjectFunc,
+		SSHCommand:             sshTunnelCmd,
+		Command:                setupCommand,
+		TunnelServerFunc:       runSetupServer,
 	})
 }
 
