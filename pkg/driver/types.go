@@ -125,6 +125,17 @@ func DriverRecreateMode(d Driver) RecreateMode {
 	return RecreateStop
 }
 
+type ComposeUserNamespacer interface {
+	ComposeUserNamespace(ctx context.Context, user string) string
+}
+
+func ComposeUserNamespace(ctx context.Context, d Driver, user string) string {
+	if namespacer, ok := d.(ComposeUserNamespacer); ok {
+		return namespacer.ComposeUserNamespace(ctx, user)
+	}
+	return ""
+}
+
 // Drivers without an explicit ownership policy retain workspace chown.
 func DriverRequiresWorkspaceChown(d Driver) bool {
 	if policy, ok := d.(WorkspaceChowner); ok {

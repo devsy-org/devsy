@@ -1,6 +1,7 @@
 package devcontainer
 
 import (
+	"cmp"
 	"maps"
 	"reflect"
 	"strings"
@@ -104,12 +105,36 @@ func (r *runner) generateDockerComposeUpProject(params *composeUpParams) *compos
 		)
 	}
 
-	return &composetypes.Project{
-		Services: map[string]composetypes.ServiceConfig{
-			overrideService.Name: *overrideService,
-		},
+	project := &composetypes.Project{
 		Volumes: namedVolumesFromMounts(mergedConfig.Mounts),
 	}
+	if params.userNamespace != "" && composeService.UserNSMode == "" {
+		overrideService.UserNSMode = params.userNamespace
+		project.Extensions = composetypes.Extensions{
+			"x-podman": map[string]bool{"in_pod": false},
+		}
+	}
+	project.Services = map[string]composetypes.ServiceConfig{
+		overrideService.Name: *overrideService,
+	}
+	return project
+}
+
+func composeContainerUser(
+	mergedConfig *config.MergedDevContainerConfig,
+	composeService *composetypes.ServiceConfig,
+	imageDetails *config.ImageDetails,
+) string {
+	imageUser := ""
+	if imageDetails != nil {
+		imageUser = imageDetails.Config.User
+	}
+	return cmp.Or(
+		mergedConfig.RemoteUser,
+		mergedConfig.ContainerUser,
+		composeService.User,
+		imageUser,
+	)
 }
 
 // overrideContainerEnv copies the env so the workspace identity does not leak
