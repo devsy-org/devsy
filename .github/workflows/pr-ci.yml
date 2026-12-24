@@ -49,6 +49,7 @@ jobs:
       provider_update: ${{ steps.components.outputs.provider_update != 'false' }}
       pool_docker: ${{ steps.components.outputs.pool_docker != 'false' }}
       shared_logging: ${{ steps.components.outputs.shared_logging != 'false' }}
+      sdk: ${{ steps.components.outputs.sdk != 'false' }}
       mode: ${{ github.event_name == 'pull_request' && 'pr' || 'full' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -229,6 +230,31 @@ jobs:
           go-version-file: go.mod
       - name: Validate skill and installer compatibility
         run: go run ./hack/validate_agent_skill
+
+  sdk:
+    name: Go SDK
+    needs: [changes]
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: test
+        working-directory: sdk/go
+        run: go test -race ./...
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        with:
+          version: v2.15.0
+          working-directory: sdk/go
+          only-new-issues: false
 
   shared-logging:
     name: Shared Logging
@@ -1385,6 +1411,7 @@ jobs:
       - precommit
       - lint
       - shared-logging
+      - sdk
       - agent-skill
       - mask-scan
       - unit-tests

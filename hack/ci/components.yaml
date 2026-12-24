@@ -24,6 +24,9 @@ components:
       - hack/podman_ci/**
       - .golangci.yaml
       - hack/lint-clean-packages.txt
+  sdk:
+    jobs: [sdk]
+    paths: [sdk/**, .golangci.yaml]
   shared_logging:
     jobs: [shared-logging]
     paths: [logging/**, .golangci.yaml]
