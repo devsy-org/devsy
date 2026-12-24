@@ -148,6 +148,21 @@ describe("workspace detail presentation editing", () => {
     expect(document.body.textContent).toContain("ssh api.devsy")
   })
 
+  it("says when a workspace expires and what happens then", () => {
+    workspaces.set([
+      {
+        id: "api",
+        status: "Stopped",
+        expiresAt: "2030-01-02T03:04:05Z",
+        onExpiry: "delete",
+      },
+    ])
+    render(WorkspaceDetailPage, { params: { id: "api" } })
+    expect(
+      document.querySelector('[data-slot="workspace-expiry"]')?.textContent,
+    ).toContain("Deletes after")
+  })
+
   it("shows Expose remotely off and disabled for a workspace with no key access", async () => {
     render(WorkspaceDetailPage, { params: { id: "api" } })
     expect(
