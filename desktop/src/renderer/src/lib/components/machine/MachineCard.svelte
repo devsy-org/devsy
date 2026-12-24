@@ -73,7 +73,7 @@ async function handleDelete() {
     <h3 class="min-w-0 font-semibold">
       <button
         type="button"
-        class="block max-w-full truncate text-left after:absolute after:inset-0 after:rounded-lg"
+        class="block max-w-full text-left [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-lg"
         onclick={() => goto(`/machines/${machine.id}`)}
       >
         {machine.id}
