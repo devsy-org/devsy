@@ -43,6 +43,11 @@ import type { MachineDiagnosticsManager } from "./machine-diagnostics-manager.js
 import type { MachineDiagnosticsStore } from "./machine-diagnostics-store.js"
 import { ProviderIconReader } from "./provider-icons.js"
 import type { ProviderActivity, ProviderJobs } from "./provider-jobs.js"
+import {
+  checkProviderUpdates,
+  listProviderVersions,
+  type UpdateInfo,
+} from "./provider-versions.js"
 import type { PtyManager } from "./pty.js"
 import { createRendererErrorHandler } from "./renderer-error.js"
 import { sendRendererEvent } from "./renderer-events.js"
@@ -185,14 +190,6 @@ function dockerArch(nodeArch: string): string {
 }
 
 // Cache for provider update checks. Seeded on launch and refreshed every 6 hours.
-type UpdateInfo = {
-  current: string
-  latest: string
-  updateAvailable: boolean
-  unsupported: boolean
-  error?: string
-}
-
 let providerUpdateCache: Record<string, UpdateInfo> = {}
 let providerUpdateCacheCheckedAt: string | null = null
 
@@ -1093,52 +1090,6 @@ export function registerIpcHandlers(deps: IpcDependencies): {
     })
   }
 
-  /**
-   * Compute provider update information by querying the CLI for all installed providers.
-   */
-  async function computeUpdateChecks(): Promise<Record<string, UpdateInfo>> {
-    const providers = state.providerList()
-    const out: Record<string, UpdateInfo> = {}
-    await Promise.all(
-      providers.map(async (p) => {
-        const version = typeof p.version === "string" ? p.version : ""
-        try {
-          const versions = await cli.run<
-            Array<{ tag: string; current?: boolean }>
-          >(["provider", "versions", p.name, "--no-cache"])
-          const list = versions ?? []
-          const current = list.find((v) => v.current)?.tag ?? version
-          const latest = list[0]?.tag ?? ""
-          out[p.name] = {
-            current,
-            latest,
-            updateAvailable: latest !== "" && latest !== current,
-            unsupported: false,
-          }
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err)
-          if (msg.includes("does not support version listing")) {
-            out[p.name] = {
-              current: version,
-              latest: "",
-              updateAvailable: false,
-              unsupported: true,
-            }
-          } else {
-            out[p.name] = {
-              current: version,
-              latest: "",
-              updateAvailable: false,
-              unsupported: false,
-              error: msg,
-            }
-          }
-        }
-      }),
-    )
-    return out
-  }
-
   // ── Workspaces ──
   ipcMain.handle("workspace_list", () => state.workspaceList())
   ipcMain.handle(
@@ -1687,20 +1638,8 @@ export function registerIpcHandlers(deps: IpcDependencies): {
 
   ipcMain.handle(
     "provider_list_versions",
-    async (_event, args: { name: string; noCache?: boolean }) => {
-      const cliArgs = ["provider", "versions", args.name]
-      if (args.noCache) cliArgs.push("--no-cache")
-      try {
-        const versions = await cli.run<unknown[]>(cliArgs)
-        return { versions: versions ?? [], unsupported: false }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        if (msg.includes("does not support version listing")) {
-          return { versions: [], unsupported: true }
-        }
-        return { versions: [], unsupported: false, error: msg }
-      }
-    },
+    async (_event, args: { name: string; noCache?: boolean }) =>
+      listProviderVersions(cli, args.name, args.noCache ?? false),
   )
 
   ipcMain.handle(
@@ -1722,7 +1661,7 @@ export function registerIpcHandlers(deps: IpcDependencies): {
   )
 
   ipcMain.handle("provider_check_updates", async () => {
-    const out = await computeUpdateChecks()
+    const out = await checkProviderUpdates(cli, state.providerList())
     providerUpdateCache = out
     providerUpdateCacheCheckedAt = new Date().toISOString()
     return out
@@ -3090,7 +3029,10 @@ export function registerIpcHandlers(deps: IpcDependencies): {
   function runUpdateCheck(): void {
     void (async () => {
       try {
-        providerUpdateCache = await computeUpdateChecks()
+        providerUpdateCache = await checkProviderUpdates(
+          cli,
+          state.providerList(),
+        )
         providerUpdateCacheCheckedAt = new Date().toISOString()
       } catch {
         // Silently swallow background errors.

@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 )
 
-// ErrVersionListUnsupported indicates the provider's source type does not expose a list of versions.
-var ErrVersionListUnsupported = errors.New("provider source does not support version listing")
+var ErrVersionListUnsupported = clierr.ErrVersionListUnsupported
 
 // ProviderVersion describes one upstream release.
 type ProviderVersion struct {

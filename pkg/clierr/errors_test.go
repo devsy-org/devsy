@@ -209,3 +209,9 @@ func TestClassifyWorkspaceNotFound(t *testing.T) {
 	assert.NotEmpty(t, classified.Hint)
 	assert.ErrorIs(t, classified, ErrWorkspaceNotFound)
 }
+
+func TestClassifyVersionListUnsupported(t *testing.T) {
+	err := fmt.Errorf("list versions for local: %w", ErrVersionListUnsupported)
+
+	assert.Equal(t, CodeVersionListUnsupported, Classify(err).Code)
+}
