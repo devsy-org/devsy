@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,7 +33,9 @@ type fakeReadAPI struct {
 func (f *fakeReadAPI) ContainerList(
 	_ context.Context, opts container.ListOptions,
 ) ([]container.Summary, error) {
-	f.lists = append(f.lists, strings.Join(opts.Filters.Get("label"), ","))
+	labels := opts.Filters.Get("label")
+	slices.Sort(labels)
+	f.lists = append(f.lists, strings.Join(labels, ","))
 	return []container.Summary{{ID: otherReadID}, {ID: readID}}, f.err
 }
 
