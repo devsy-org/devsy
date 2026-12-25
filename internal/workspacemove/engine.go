@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -88,6 +90,14 @@ func (e *Engine) Run(ctx context.Context) error {
 	if j.State != StatePlanned && j.State != StateInProgress {
 		return fmt.Errorf("move %s is %s and cannot be run", j.ID, j.State)
 	}
+	if err := os.MkdirAll(filepath.Dir(j.path), 0o700); err != nil {
+		return err
+	}
+	unlock, err := j.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if j.StartedAt.IsZero() {
 		j.StartedAt = time.Now().UTC()
 	}
@@ -146,7 +156,7 @@ func (e *Engine) fail(ctx context.Context, name string, cause error) error {
 	e.logf("step %s failed, undoing the move: %v", name, cause)
 	undoCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 	defer cancel()
-	if err := e.Abort(undoCtx); err != nil {
+	if err := e.abort(undoCtx); err != nil {
 		return errors.Join(
 			fmt.Errorf("step %s: %w", name, cause),
 			fmt.Errorf("undo was incomplete, run abort again: %w", err),
@@ -249,13 +259,21 @@ func (e *Engine) checkSpace(ctx context.Context) error {
 }
 
 func (e *Engine) stopSource(ctx context.Context, _ *Step) error {
-	for _, c := range e.Journal.Containers {
+	j := e.Journal
+	for _, c := range j.Containers {
 		if !c.WasRunning {
 			continue
 		}
-		if _, err := e.Journal.Source.Run(ctx, "stop", c.ID); err != nil {
+		if _, err := j.Source.Run(ctx, "stop", c.ID); err != nil {
 			return err
 		}
+	}
+	now, err := Fingerprint(ctx, j.Source, j.Selector)
+	if err != nil {
+		return err
+	}
+	if now != j.Fingerprint {
+		return fmt.Errorf("the workspace's containers or mounts changed after the move was planned; start the move again")
 	}
 	return nil
 }
