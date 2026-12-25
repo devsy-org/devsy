@@ -7,7 +7,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"hash"
 	"io"
+	"net"
 	"path"
 	"sort"
 	"strings"
@@ -18,40 +20,63 @@ import (
 )
 
 func (h Host) api() (*client.Client, error) {
-	opts := []client.Opt{client.FromEnv, client.WithAPIVersionNegotiation()}
-	if h.DockerHost != "" {
-		opts = append(opts, client.WithHost(h.DockerHost))
-	}
-	return client.NewClientWithOpts(opts...)
+	return client.NewClientWithOpts(
+		client.WithHost("http://docker.invalid"),
+		client.WithDialContext(func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return h.dial(ctx)
+		}),
+		client.WithAPIVersionNegotiation(),
+	)
 }
 
-func (e *Engine) clients() (*client.Client, *client.Client, func(), error) {
+type clientPair struct {
+	source, target *client.Client
+}
+
+func (p clientPair) Close() {
+	_ = p.source.Close()
+	_ = p.target.Close()
+}
+
+func (e *Engine) clients() (clientPair, error) {
 	source, err := e.Journal.Source.api()
 	if err != nil {
-		return nil, nil, nil, err
+		return clientPair{}, err
 	}
 	target, err := e.Journal.Target.api()
 	if err != nil {
 		_ = source.Close()
-		return nil, nil, nil, err
+		return clientPair{}, err
 	}
-	return source, target, func() {
-		_ = source.Close()
-		_ = target.Close()
-	}, nil
+	return clientPair{source: source, target: target}, nil
 }
 
 func (e *Engine) createExact(ctx context.Context, c ContainerPlan) error {
-	source, target, done, err := e.clients()
+	pair, err := e.clients()
 	if err != nil {
 		return err
 	}
-	defer done()
-	inspected, err := source.ContainerInspect(ctx, c.ID)
+	defer pair.Close()
+	inspected, err := pair.source.ContainerInspect(ctx, c.ID)
 	if err != nil {
 		return err
 	}
-	config, hostConfig := inspected.Config, inspected.HostConfig
+	hostConfig := inspected.HostConfig
+	e.remapMounts(hostConfig, c)
+
+	endpoints := map[string]*network.EndpointSettings{}
+	for _, attachment := range c.Networks {
+		endpoints[attachment.Name] = &network.EndpointSettings{Aliases: attachment.Aliases}
+	}
+	_, err = pair.target.ContainerCreate(ctx, e.targetConfig(inspected.Config, c), hostConfig,
+		&network.NetworkingConfig{EndpointsConfig: endpoints}, nil, c.Name)
+	if err != nil {
+		return fmt.Errorf("create %s on %s: %w", c.Name, e.Journal.Target.Name, err)
+	}
+	return nil
+}
+
+func (e *Engine) targetConfig(config *container.Config, c ContainerPlan) *container.Config {
 	config.Image = c.MoveImage
 	if strings.HasPrefix(c.ID, config.Hostname) {
 		config.Hostname = ""
@@ -65,18 +90,7 @@ func (e *Engine) createExact(ctx context.Context, c ContainerPlan) error {
 			config.Labels[key] = value
 		}
 	}
-	e.remapMounts(hostConfig, c)
-
-	endpoints := map[string]*network.EndpointSettings{}
-	for _, attachment := range c.Networks {
-		endpoints[attachment.Name] = &network.EndpointSettings{Aliases: attachment.Aliases}
-	}
-	_, err = target.ContainerCreate(ctx, config, hostConfig,
-		&network.NetworkingConfig{EndpointsConfig: endpoints}, nil, c.Name)
-	if err != nil {
-		return fmt.Errorf("create %s on %s: %w", c.Name, e.Journal.Target.Name, err)
-	}
-	return nil
+	return config
 }
 
 func (e *Engine) remapMounts(hostConfig *container.HostConfig, c ContainerPlan) {
@@ -112,43 +126,65 @@ type layerChanges struct {
 	skipped []string
 }
 
-func (e *Engine) layerChanges(ctx context.Context, source *client.Client, c ContainerPlan) (*layerChanges, error) {
+func (e *Engine) layerChanges(
+	ctx context.Context,
+	source *client.Client,
+	c ContainerPlan,
+) (*layerChanges, error) {
 	diff, err := source.ContainerDiff(ctx, c.ID)
 	if err != nil {
 		return nil, err
 	}
-	copiedWhole := map[string]bool{}
-	for _, change := range diff {
-		if change.Kind == container.ChangeAdd && !holdsMount(change.Path, c.Mounts) {
-			copiedWhole[change.Path] = true
-		}
-	}
-	changes := &layerChanges{}
+	sorter := &changeSorter{source: source, container: c, whole: addedWhole(diff, c.Mounts)}
 	for _, change := range diff {
 		if underMount(change.Path, c.Mounts) {
 			continue
 		}
-		switch change.Kind {
-		case container.ChangeDelete:
-			changes.deleted = append(changes.deleted, change.Path)
-		case container.ChangeAdd:
-			if copiedWhole[change.Path] && !copiedWhole[path.Dir(change.Path)] {
-				changes.roots = append(changes.roots, change.Path)
-			}
-		case container.ChangeModify:
-			stat, err := source.ContainerStatPath(ctx, c.ID, change.Path)
-			if err != nil {
-				return nil, err
-			}
-			if stat.Mode.IsDir() {
-				changes.skipped = append(changes.skipped, change.Path)
-				continue
-			}
-			changes.roots = append(changes.roots, change.Path)
+		if err := sorter.add(ctx, change); err != nil {
+			return nil, err
 		}
 	}
-	sort.Strings(changes.roots)
-	return changes, nil
+	sort.Strings(sorter.changes.roots)
+	return &sorter.changes, nil
+}
+
+func addedWhole(diff []container.FilesystemChange, mounts []MountPlan) map[string]bool {
+	whole := map[string]bool{}
+	for _, change := range diff {
+		if change.Kind == container.ChangeAdd && !holdsMount(change.Path, mounts) {
+			whole[change.Path] = true
+		}
+	}
+	return whole
+}
+
+type changeSorter struct {
+	source    *client.Client
+	container ContainerPlan
+	whole     map[string]bool
+	changes   layerChanges
+}
+
+func (s *changeSorter) add(ctx context.Context, change container.FilesystemChange) error {
+	switch change.Kind {
+	case container.ChangeDelete:
+		s.changes.deleted = append(s.changes.deleted, change.Path)
+	case container.ChangeAdd:
+		if s.whole[change.Path] && !s.whole[path.Dir(change.Path)] {
+			s.changes.roots = append(s.changes.roots, change.Path)
+		}
+	case container.ChangeModify:
+		stat, err := s.source.ContainerStatPath(ctx, s.container.ID, change.Path)
+		if err != nil {
+			return err
+		}
+		if stat.Mode.IsDir() {
+			s.changes.skipped = append(s.changes.skipped, change.Path)
+			return nil
+		}
+		s.changes.roots = append(s.changes.roots, change.Path)
+	}
+	return nil
 }
 
 func holdsMount(p string, mounts []MountPlan) bool {
@@ -169,77 +205,113 @@ func underMount(p string, mounts []MountPlan) bool {
 	return false
 }
 
+type layerCopy struct {
+	clientPair
+
+	container ContainerPlan
+	step      *Step
+	hasher    hash.Hash
+	limit     int64
+}
+
 func (e *Engine) copyLayer(ctx context.Context, c ContainerPlan, step *Step) error {
-	source, target, done, err := e.clients()
+	pair, err := e.clients()
 	if err != nil {
 		return err
 	}
-	defer done()
-	changes, err := e.layerChanges(ctx, source, c)
+	defer pair.Close()
+	changes, err := e.layerChanges(ctx, pair.source, c)
 	if err != nil {
 		return err
 	}
-	hasher := sha256.New()
-	limit := e.cut("copy-layer:" + c.Name)
+	layer := &layerCopy{
+		clientPair: pair, container: c, step: step,
+		hasher: sha256.New(), limit: e.cut("copy-layer:" + c.Name),
+	}
+	if err := layer.copy(ctx, changes); err != nil {
+		return err
+	}
+	step.SHA256 = hex.EncodeToString(layer.hasher.Sum(nil))
+	return layer.check(ctx, changes)
+}
+
+func (l *layerCopy) copy(ctx context.Context, changes *layerChanges) error {
 	for _, root := range changes.roots {
-		stream, _, err := source.CopyFromContainer(ctx, c.ID, root)
-		if err != nil {
-			return fmt.Errorf("read %s from %s: %w", root, c.Name, err)
-		}
-		counted := &countingReader{reader: io.TeeReader(stream, hasher), limit: limit}
-		err = target.CopyToContainer(ctx, c.Name, path.Dir(root), counted,
-			container.CopyToContainerOptions{AllowOverwriteDirWithFile: true})
-		_ = stream.Close()
-		if err == nil && counted.cut {
-			err = ErrStreamCut
-		}
-		if err != nil {
-			return fmt.Errorf("write %s into %s: %w", root, c.Name, err)
-		}
-		step.Bytes += counted.read
-	}
-	for _, dir := range changes.skipped {
-		if err := copyDirectoryEntry(ctx, source, target, c, dir); err != nil {
+		if err := l.copyRoot(ctx, root); err != nil {
 			return err
 		}
 	}
-	step.SHA256 = hex.EncodeToString(hasher.Sum(nil))
-	return e.checkLayer(ctx, target, c, changes, step)
-}
-
-func copyDirectoryEntry(ctx context.Context, source, target *client.Client, c ContainerPlan, dir string) error {
-	if dir == "/" {
-		return nil
-	}
-	stream, _, err := source.CopyFromContainer(ctx, c.ID, dir)
-	if err != nil {
-		return fmt.Errorf("read %s from %s: %w", dir, c.Name, err)
-	}
-	header, err := tar.NewReader(stream).Next()
-	_ = stream.Close()
-	if err != nil {
-		return fmt.Errorf("read %s from %s: %w", dir, c.Name, err)
-	}
-	header.Name = path.Base(dir) + "/"
-	var entry bytes.Buffer
-	writer := tar.NewWriter(&entry)
-	if err := writer.WriteHeader(header); err != nil {
-		return err
-	}
-	if err := writer.Close(); err != nil {
-		return err
-	}
-	err = target.CopyToContainer(ctx, c.Name, path.Dir(dir), &entry, container.CopyToContainerOptions{})
-	if err != nil {
-		return fmt.Errorf("set owner and mode of %s in %s: %w", dir, c.Name, err)
+	for _, dir := range changes.skipped {
+		if err := l.copyDirectoryEntry(ctx, dir); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func (e *Engine) checkLayer(
-	ctx context.Context, target *client.Client, c ContainerPlan, changes *layerChanges, step *Step,
-) error {
-	arrived, err := target.ContainerDiff(ctx, c.Name)
+func (l *layerCopy) copyRoot(ctx context.Context, root string) error {
+	name := l.container.Name
+	stream, _, err := l.source.CopyFromContainer(ctx, l.container.ID, root)
+	if err != nil {
+		return fmt.Errorf("read %s from %s: %w", root, name, err)
+	}
+	counted := &countingReader{reader: io.TeeReader(stream, l.hasher), limit: l.limit}
+	err = l.target.CopyToContainer(ctx, name, path.Dir(root), counted,
+		container.CopyToContainerOptions{AllowOverwriteDirWithFile: true})
+	_ = stream.Close()
+	if err == nil && counted.cut {
+		err = ErrStreamCut
+	}
+	if err != nil {
+		return fmt.Errorf("write %s into %s: %w", root, name, err)
+	}
+	l.step.Bytes += counted.read
+	return nil
+}
+
+func (l *layerCopy) copyDirectoryEntry(ctx context.Context, dir string) error {
+	if dir == "/" {
+		return nil
+	}
+	name := l.container.Name
+	entry, err := l.directoryHeader(ctx, dir)
+	if err != nil {
+		return fmt.Errorf("read %s from %s: %w", dir, name, err)
+	}
+	err = l.target.CopyToContainer(
+		ctx,
+		name,
+		path.Dir(dir),
+		entry,
+		container.CopyToContainerOptions{},
+	)
+	if err != nil {
+		return fmt.Errorf("set owner and mode of %s in %s: %w", dir, name, err)
+	}
+	return nil
+}
+
+func (l *layerCopy) directoryHeader(ctx context.Context, dir string) (*bytes.Buffer, error) {
+	stream, _, err := l.source.CopyFromContainer(ctx, l.container.ID, dir)
+	if err != nil {
+		return nil, err
+	}
+	header, err := tar.NewReader(stream).Next()
+	_ = stream.Close()
+	if err != nil {
+		return nil, err
+	}
+	header.Name = path.Base(dir) + "/"
+	entry := &bytes.Buffer{}
+	writer := tar.NewWriter(entry)
+	if err := writer.WriteHeader(header); err != nil {
+		return nil, err
+	}
+	return entry, writer.Close()
+}
+
+func (l *layerCopy) check(ctx context.Context, changes *layerChanges) error {
+	arrived, err := l.target.ContainerDiff(ctx, l.container.Name)
 	if err != nil {
 		return err
 	}
@@ -251,20 +323,22 @@ func (e *Engine) checkLayer(
 	}
 	for _, root := range changes.roots {
 		if !present[root] {
-			return fmt.Errorf("%s did not arrive in %s", root, c.Name)
+			return fmt.Errorf("%s did not arrive in %s", root, l.container.Name)
 		}
 	}
-	step.Proof = fmt.Sprintf("%d paths copied, %d to delete after start", len(changes.roots), len(changes.deleted))
+	l.step.Proof = fmt.Sprintf(
+		"%d paths copied, %d to delete after start", len(changes.roots), len(changes.deleted),
+	)
 	return nil
 }
 
 func (e *Engine) applyDeletes(ctx context.Context, c ContainerPlan) error {
-	source, _, done, err := e.clients()
+	pair, err := e.clients()
 	if err != nil {
 		return err
 	}
-	defer done()
-	changes, err := e.layerChanges(ctx, source, c)
+	defer pair.Close()
+	changes, err := e.layerChanges(ctx, pair.source, c)
 	if err != nil || len(changes.deleted) == 0 {
 		return err
 	}
