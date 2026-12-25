@@ -30,6 +30,7 @@ type request struct {
 	Stdin      []byte       `json:"-"`
 
 	patchDone func([]byte, error)
+	execDone  func(provider.ExecResult)
 }
 
 type agentCommand struct {
