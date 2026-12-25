@@ -3,11 +3,17 @@ package docker
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/network"
+	"github.com/docker/docker/api/types/system"
+	dockerclient "github.com/docker/docker/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -15,6 +21,7 @@ import (
 var (
 	readID      = strings.Repeat("a", idLength)
 	otherReadID = strings.Repeat("b", idLength)
+	readDigest  = imageDigestPrefix + readID
 )
 
 type fakeReadAPI struct {
@@ -50,6 +57,32 @@ func (f *fakeReadAPI) NetworkInspectWithRaw(
 	return network.Inspect{}, []byte(`{"Id": "` + id + `"}`), f.err
 }
 
+func (f *fakeReadAPI) Info(context.Context) (system.Info, error) {
+	return system.Info{OperatingSystem: "Some Linux", DefaultRuntime: "runc"}, f.err
+}
+
+func (f *fakeReadAPI) ServerVersion(context.Context) (types.Version, error) {
+	return types.Version{Version: "29.1.0"}, f.err
+}
+
+func (f *fakeReadAPI) ImageInspect(
+	ctx context.Context, id string, opts ...dockerclient.ImageInspectOption,
+) (image.InspectResponse, error) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"Id": "` + id + `", "Config": {"User": "vscode"}}`))
+	}))
+	defer server.Close()
+	client, err := dockerclient.NewClientWithOpts(
+		dockerclient.WithHost("tcp://"+server.Listener.Addr().String()),
+		dockerclient.WithVersion("1.51"),
+	)
+	if err != nil {
+		return image.InspectResponse{}, err
+	}
+	found, err := client.ImageInspect(ctx, id, opts...)
+	return found, errors.Join(err, f.err)
+}
+
 func readsWith(api *fakeReadAPI) *APIReads {
 	return &APIReads{open: func(context.Context) (readAPI, error) { return api, nil }}
 }
@@ -75,6 +108,18 @@ func TestAPIReadsAnswerInTheCLIsFormat(t *testing.T) {
 		{`{"Id":"` + readID + `"}` + "\n", []string{
 			kindNetwork, verbImageInspect, flagFormat, formatJSON, "--", readID,
 		}},
+		{"29.1.0\n", []string{verbVersion, flagFormat, formatServerVersion}},
+		{"Some Linux\n", []string{verbInfo, flagFormat, formatOS}},
+		{"runc\n", []string{verbInfo, flagFormat, formatRuntime}},
+		{readDigest + "\n", []string{
+			nounImage, verbImageInspect, flagFormat, formatImageID, "--", readDigest,
+		}},
+		{`{"User":"vscode"}` + "\n", []string{
+			nounImage, verbImageInspect, flagFormat, formatImageConfig, "--", readDigest,
+		}},
+		{`[{"Id":"` + readDigest + `","Config":{"User":"vscode"}}]` + "\n", []string{
+			nounImage, verbImageInspect, "--", readDigest,
+		}},
 	} {
 		out, err := reads.Run(t.Context(), c.args...)
 		require.NoError(t, err, c.args)
@@ -94,7 +139,10 @@ func TestAPIReadsLeaveEverythingElseToTheCLI(t *testing.T) {
 		{nounContainer, verbImageInspect, "--", readID, otherReadID},
 		{kindNetwork, verbImageInspect, "--", readID},
 		{kindNetwork, "create", "--", "n"},
-		{"info"},
+		{verbInfo},
+		{verbInfo, flagFormat, "{{.Driver}}"},
+		{nounImage, verbImageInspect, "--", "ubuntu:24.04"},
+		{nounImage, verbImageInspect, "--", readDigest, readDigest},
 	} {
 		_, ok := parseRead(args)
 		assert.False(t, ok, args)
