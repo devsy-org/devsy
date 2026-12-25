@@ -1,0 +1,70 @@
+# Devsy Python SDK (experimental)
+
+Create devcontainer workspaces from Python, on any provider the Devsy CLI supports.
+The API may change between releases. The package is not on PyPI yet.
+
+It needs Python 3.10 or later, and the `devsy` CLI, 1.33.0 or later, with a
+provider already added (`devsy provider add docker`).
+
+Install it from a checkout of this repository:
+
+```sh
+pip install ./sdk/python
+```
+
+```python
+from devsy_sdk import Client
+
+client = Client()
+workspace = client.create(
+    "task-42", "https://github.com/devsy-org/devsy-provider-docker"
+)
+try:
+    log = client.output(workspace.name, ["git", "log", "--oneline", "-1"])
+finally:
+    client.delete(workspace.name)
+```
+
+A runnable program is in [examples/quickstart.py](examples/quickstart.py):
+`python examples/quickstart.py <source> <name>`.
+
+## What you can do
+
+| Call | Effect |
+| --- | --- |
+| `create` | Build a workspace from a repository URL, a folder or `image:<ref>`, and wait until it is ready |
+| `start`, `stop`, `delete` | Change an existing workspace |
+| `status`, `list` | Read state |
+| `exec`, `output` | Run a command, with separate stdin, stdout and stderr |
+| `copy_to`, `copy_from` | Copy a file or folder in or out |
+| `terminal` | Get the command and arguments for an interactive shell |
+
+Errors from Devsy are `DevsyError` with a stable `code`; compare it with
+`ErrorCode`. A command that runs and fails is an `ExitError`. Every call that runs
+the CLI accepts `timeout` in seconds and raises `TimeoutError`. A timeout stops
+the local `devsy` process; work already started in the workspace can continue.
+
+`compare` runs several coding agents on one task, each in its own copy of a
+local Git repository (experimental). `compare_status`, `compare_answer`,
+`compare_diff`, `compare_keep`, and `compare_delete` work on the result. When a
+candidate does not finish, `compare` raises a `DevsyError` whose `comparison`
+holds the result.
+
+## Security
+
+The defaults and limits are the same as in the
+[Go SDK](../go/README.md#security): logins, the GPG agent and the signing key are
+not shared unless you set `share_host_credentials`; only create workspaces from
+sources you trust; `env` values are visible in the process list; and `copy_from`
+skips links and everything under `.git`.
+Set `trust_source` to let a source run commands on your computer.
+
+## Test
+
+```sh
+uv run ruff check . && uv run ruff format --check . && uv run mypy
+uv run pytest
+DEVSY_SDK_E2E_BINARY=/path/to/devsy uv run pytest tests/test_e2e.py
+```
+
+All SDKs run the shared cases in [../conformance](../conformance/README.md).

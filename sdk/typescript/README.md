@@ -67,4 +67,4 @@ npm test
 DEVSY_SDK_E2E_BINARY=/path/to/devsy node --test test/e2e.test.ts
 ```
 
-Both SDKs run the shared cases in [../conformance](../conformance/README.md).
+All SDKs run the shared cases in [../conformance](../conformance/README.md).
