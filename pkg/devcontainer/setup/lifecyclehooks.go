@@ -677,7 +677,9 @@ func runSingleHookCommand(
 		inv.record(workspacelogs.InvocationSkipped, reasonNoCommand)
 		return nil
 	}
-	args := buildCommandArgs(c, p.env.remoteUser, currentUser.Username)
+	args := buildCommandArgs(c, commandUser{
+		name: p.env.remoteUser, current: currentUser.Username, path: p.env.remoteEnv["PATH"],
+	})
 
 	resolvedPath, err := exec.LookPath(args[0])
 	if err != nil {
@@ -768,17 +770,29 @@ func mergeRemoteEnv(
 	return retEnv
 }
 
-func buildCommandArgs(c []string, remoteUser, currentUsername string) []string {
-	if len(c) == 1 {
-		if remoteUser != currentUsername {
-			return []string{"su", remoteUser, "-c", c[0]}
+type commandUser struct {
+	name, current, path string
+}
+
+func buildCommandArgs(c []string, run commandUser) []string {
+	if run.name == run.current {
+		if len(c) == 1 {
+			return []string{"sh", "-c", c[0]}
 		}
-		return []string{"sh", "-c", c[0]}
+		return c
 	}
-	if remoteUser != currentUsername {
-		return []string{"su", remoteUser, "-c", shellescape.QuoteCommand(c)}
+	script := c[0]
+	if len(c) > 1 {
+		script = shellescape.QuoteCommand(c)
 	}
-	return c
+	return []string{"su", run.name, "-c", withPATH(script, run.path)}
+}
+
+func withPATH(script, path string) string {
+	if path == "" {
+		return script
+	}
+	return "export PATH=" + shellescape.Quote(path) + "; " + script
 }
 
 // Skip and failure reasons recorded without command text or environment.
