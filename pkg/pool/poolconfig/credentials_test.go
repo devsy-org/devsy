@@ -5,14 +5,17 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/stretchr/testify/assert"
 )
 
 const (
-	wantHeader = "route.header"
-	wantRepo   = "owner/repo"
+	wantHeader    = "route.header"
+	wantRoutePath = "route.allow[0].paths: must be paths such as"
+	wantRepo      = "owner/repo"
 )
 
 var credentialRejections = []rejection{
@@ -122,6 +125,23 @@ var credentialRejections = []rejection{
 		func(p *Pool) { p.Spec.Credentials[2].Route.Prefix = strings.Repeat("a", 65) },
 		"spec.credentials[2].route.prefix: must be at most 64",
 	},
+	{"route rule method", func(p *Pool) {
+		p.Spec.Credentials[1].Route.Allow = []RouteRule{
+			{Methods: []string{"post"}, Paths: []string{"/v1"}},
+		}
+	}, "route.allow[0].methods: must be any of GET"},
+	{"route rule without paths", func(p *Pool) {
+		p.Spec.Credentials[1].Route.Allow = []RouteRule{{Methods: []string{"POST"}}}
+	}, "route.allow[0].paths: needs between 1 and 64 paths"},
+	{"route rule dot segment", func(p *Pool) {
+		p.Spec.Credentials[1].Route.Allow = []RouteRule{{Paths: []string{"/v1/../keys"}}}
+	}, wantRoutePath},
+	{"route rule escape", func(p *Pool) {
+		p.Spec.Credentials[1].Route.Allow = []RouteRule{{Paths: []string{"/v1/a%2Fb"}}}
+	}, wantRoutePath},
+	{"route rule inner wildcard", func(p *Pool) {
+		p.Spec.Credentials[1].Route.Allow = []RouteRule{{Paths: []string{"/v1/*/keys"}}}
+	}, wantRoutePath},
 	{
 		"duplicate route",
 		func(p *Pool) { p.Spec.Credentials[2].Route.Name = credAnthropic },
@@ -534,4 +554,19 @@ func (s *PoolConfigSuite) TestScopeReportsRepositoriesAndPermissions() {
 	err := p.Validate()
 	s.Require().ErrorContains(err, "scope.repositories")
 	s.ErrorContains(err, "scope.permissions")
+}
+
+func TestRouteRulesAcceptPlainPathsAndPrefixes(t *testing.T) {
+	var errs fieldErrors
+	validateRouteRules(&errs, "allow", []RouteRule{
+		{
+			Methods: []string{"POST"},
+			Paths:   []string{"/v1/messages", "/v1/models/*", "/", "/*", "/v1/"},
+		},
+	})
+	assert.Empty(t, errs)
+	rule := RouteRule{Paths: []string{"/*"}}
+	assert.True(t, rule.Matches("GET", "/anything/below"))
+	assert.True(t, PlainRoutePath("/"))
+	assert.False(t, PlainRoutePath("//"))
 }
