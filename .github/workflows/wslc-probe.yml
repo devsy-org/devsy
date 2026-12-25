@@ -1,0 +1,42 @@
+name: WSLC probe
+on:
+  push:
+    branches: [sk/project-thread-eu9fu9]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      WSL_UTF8: "1"
+    steps:
+      - name: Probe
+        shell: pwsh
+        run: |
+          function t($c) { Write-Host "`n>>> $c"; try { Invoke-Expression "$c 2>&1" | Out-String -Width 300 | Write-Host } catch { Write-Host "ERR $_" }; Write-Host "exit $LASTEXITCODE" }
+          t 'wsl --version'
+          t 'wsl --status'
+          t 'wsl --update'
+          t 'wsl --version'
+          $env:Path += ";C:\Program Files\WSL"
+          t 'Get-Command wslc'
+          t 'wslc --version'
+          t 'wslc -v'
+          t 'wslc --help'
+          t 'wslc run --help'
+          t 'wslc build --help'
+          t 'wslc exec --help'
+          t 'wslc inspect --help'
+          t 'wslc ps --help'
+          t 'wslc rm --help'
+          t 'wslc stop --help'
+          t 'wslc image --help'
+          t 'wslc volume --help'
+          t 'wslc info'
+          t 'wslc version'
+          t 'wslc run --rm public.ecr.aws/docker/library/alpine:3.20 uname -a'
