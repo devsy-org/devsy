@@ -202,7 +202,8 @@ func (run *candidateRun) settle(result outcome, saveErr error) outcome {
 	case saveErr != nil && result.state != StateCancelled:
 		run.note("error: " + saveErr.Error())
 		result.state = StateFailed
-		result.text = "the changes were not saved, so the copy is kept: " + saveErr.Error()
+		result.text = "the changes were not saved, so the copy is kept (is the workspace " +
+			"still running?): " + saveErr.Error()
 	case saveErr != nil:
 		run.note("error: " + saveErr.Error())
 	case result.state == StateChanged && run.cand.Files == 0:
@@ -251,11 +252,19 @@ func (run *candidateRun) save(parent, timed context.Context) error {
 	if run.cand.Before == "" {
 		return nil
 	}
-	ctx, cancel := timed, func() {}
-	if timed.Err() != nil {
-		ctx, cancel = context.WithTimeout(context.WithoutCancel(parent), captureTimeout)
+	if timed.Err() == nil {
+		err := run.capture(timed)
+		if err == nil || timed.Err() == nil {
+			return err
+		}
+		run.note("saving was interrupted, trying once more")
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), captureTimeout)
 	defer cancel()
+	return run.capture(ctx)
+}
+
+func (run *candidateRun) capture(ctx context.Context) error {
 	after, err := run.snapshot(ctx)
 	if err != nil {
 		return err
@@ -304,6 +313,10 @@ func (run *candidateRun) test(ctx context.Context) (result string, seconds float
 	started := time.Now()
 	err := run.userExec(ctx, run.runner.c.Options.TestCommand, nil)
 	seconds = time.Since(started).Seconds()
+	if err != nil && ctx.Err() != nil {
+		run.note("tests were interrupted")
+		return "", seconds
+	}
 	if err != nil {
 		run.note("tests failed: " + err.Error())
 		return TestsFailed, seconds
