@@ -169,18 +169,7 @@ func RunHeadless(
 	if err := cmd.validate(); err != nil {
 		return nil, err
 	}
-	project, err := cmd.headlessProjectSecrets(ctx, opts.DevsyConfig, client)
-	if err != nil {
-		return nil, err
-	}
-	saveWorkspaceEnv, err := cmd.restoreWorkspaceEnv(client)
-	if err != nil {
-		return nil, err
-	}
-	if err := cmd.prepareSecretsWithProject(ctx, opts.DevsyConfig, project); err != nil {
-		return nil, err
-	}
-	if err := saveWorkspaceEnv(); err != nil {
+	if err := cmd.prepareHeadlessSecrets(ctx, opts.DevsyConfig, client); err != nil {
 		return nil, err
 	}
 	cmd.prepareWorkspace(client)
@@ -215,7 +204,14 @@ func RunFromOptions(ctx context.Context, g *flags.GlobalFlags, opts Options) err
 			cmd.Context)
 	}
 
-	args := []string{opts.Source}
+	return cmd.resolveAndRun(ctx, devsyConfig, []string{opts.Source})
+}
+
+func (cmd *UpCmd) resolveAndRun(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	args []string,
+) error {
 	client, err := cmd.prepareClient(ctx, devsyConfig, args)
 	if err != nil {
 		return fmt.Errorf("prepare workspace client: %w", err)
@@ -320,21 +316,27 @@ func (cmd *UpCmd) Run(
 	return cmd.runWorkspace(ctx, devsyConfig, client)
 }
 
-func (cmd *UpCmd) headlessProjectSecrets(
+func (cmd *UpCmd) prepareHeadlessSecrets(
 	ctx context.Context,
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
-) (*projectSecretContext, error) {
+) error {
+	if err := cmd.prepareBootstrapForHeadless(ctx, devsyConfig, client); err != nil {
+		return err
+	}
+	return cmd.prepareResolvedWorkspaceSecrets(ctx, devsyConfig, client)
+}
+
+func (cmd *UpCmd) prepareBootstrapForHeadless(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	client client2.BaseWorkspaceClient,
+) error {
 	cfg := client.WorkspaceConfig()
 	if cfg == nil {
-		return nil, nil
+		return nil
 	}
-	// Bootstrap credentials must be resolved before repository-owned
-	// secret sources are discovered
-	if err := cmd.prepareBootstrapGitToken(ctx, devsyConfig, &cfg.Source); err != nil {
-		return nil, err
-	}
-	return cmd.discoverProjectSecrets(ctx, &cfg.Source)
+	return cmd.prepareBootstrapGitToken(ctx, devsyConfig, &cfg.Source)
 }
 
 func (cmd *UpCmd) runWorkspace(
@@ -677,20 +679,7 @@ func (cmd *UpCmd) executeUp(cobraCmd *cobra.Command, args []string) error {
 	ctx, cancel := WithSignals(cobraCmd.Context())
 	defer cancel()
 
-	client, err := cmd.prepareClient(ctx, devsyConfig, args)
-	if err != nil {
-		return fmt.Errorf("prepare workspace client: %w", err)
-	}
-	if err := cmd.checkExtraDevContainerProvider(client); err != nil {
-		return err
-	}
-
-	telemetry.FromContext(cobraCmd.Context()).SetClient(client)
-	if err := cmd.Run(ctx, devsyConfig, client, args); err != nil {
-		return err
-	}
-	recordWorkspaceGauge(ctx, devsyConfig)
-	return nil
+	return cmd.resolveAndRun(ctx, devsyConfig, args)
 }
 
 // workspaceContext holds the result of workspace preparation.
