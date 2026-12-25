@@ -41,6 +41,7 @@ export function compareRunArgs(request: CompareStartRequest): string[] {
     "--tries",
     String(request.tries),
   ]
+  if (request.provider) args.push("--provider", request.provider)
   for (const agent of request.agents) args.push("--agent", agent)
   if (request.testCommand) args.push("--test-cmd", request.testCommand)
   if (request.includeUncommitted) args.push("--include-uncommitted")

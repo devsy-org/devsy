@@ -132,3 +132,34 @@ test.describe("Compare agents", () => {
     )
   })
 })
+
+test.describe("Compare agents without a default provider", () => {
+  let app: ElectronApplication | undefined
+
+  test.beforeEach(() => {
+    resetMockState()
+    try {
+      unlinkSync(STATE)
+    } catch {}
+    process.env.MOCK_NO_DEFAULT_PROVIDER = "1"
+  })
+
+  test.afterEach(async () => {
+    delete process.env.MOCK_NO_DEFAULT_PROVIDER
+    await app?.close()
+    app = undefined
+  })
+
+  test("starts on the only ready provider of a fresh app", async () => {
+    const launched = await launchApp()
+    app = launched.app
+    await start(launched.page, "Fresh app")
+    await expect(
+      launched.page.locator('[data-slot="compare-summary"]'),
+    ).toHaveText("0 of 2 finished")
+    release()
+    await expect(
+      launched.page.locator('[data-slot="compare-summary"]'),
+    ).toHaveText("2 of 2 ready to review")
+  })
+})

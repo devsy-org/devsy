@@ -38,7 +38,7 @@ function defaultState() {
           ],
         },
         state: { initialized: true },
-        default: true,
+        default: !process.env.MOCK_NO_DEFAULT_PROVIDER,
       },
       kubernetes: {
         config: {

@@ -69,6 +69,9 @@ function finish(name, state) {
 function run(args, name) {
   const state = load()
   if (state.comparisons[name]) fail("comparison already exists")
+  const provider = values(args, "--provider")[0]
+  if (process.env.MOCK_NO_DEFAULT_PROVIDER && !provider)
+    fail("prepare workspace client: no default provider found")
   const agents = values(args, "--agent").map((entry) => entry.split("=")[0])
   state.comparisons[name] = {
     name,
@@ -76,6 +79,7 @@ function run(args, name) {
     pid: process.pid,
     options: {
       task: values(args, "--task")[0] ?? "",
+      provider,
       source: values(args, "--source")[0] ?? "",
       agents: agents.map((agent) => ({ name: agent, command: "" })),
       tries: Number(values(args, "--tries")[0] ?? 1),
