@@ -175,6 +175,9 @@ func (s *session) print(w io.Writer, c *compare.Comparison) error {
 }
 
 func changes(candidate *compare.Candidate) string {
+	if candidate.Unsaved {
+		return "not saved"
+	}
 	if candidate.Files == 0 {
 		return ""
 	}

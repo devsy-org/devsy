@@ -13,6 +13,7 @@ import (
 
 const (
 	compareCommand = "compare"
+	agentFlag      = "--agent"
 	compareName    = "e2e-compare"
 	standIn        = "stand-in-agent.sh"
 )
@@ -46,7 +47,8 @@ var _ = ginkgo.Describe("devsy compare", ginkgo.Label("ci"), ginkgo.Ordered, fun
 		func(ctx context.Context) {
 			initialDir, err := os.Getwd()
 			framework.ExpectNoError(err)
-			script, err := os.ReadFile(filepath.Join(initialDir, "tests/ci/testdata", standIn))
+			script, err := os.ReadFile( //nolint:gosec // test data
+				filepath.Join(initialDir, "tests", "ci", "testdata", standIn))
 			framework.ExpectNoError(err)
 			source, f := setupCI(initialDir)
 			framework.ExpectNoError(
@@ -68,12 +70,12 @@ var _ = ginkgo.Describe("devsy compare", ginkgo.Label("ci"), ginkgo.Ordered, fun
 			})
 
 			_, _, err = f.ExecCommandCapture(ctx, []string{
-				compareCommand, "run", compareName,
+				compareCommand, runSub, compareName,
 				"--source", source,
 				"--task", "add notes",
-				"--agent", `good=sh stand-in-agent.sh "$DEVSY_TASK"`,
-				"--agent", `broken=STANDIN_MODE=fail sh stand-in-agent.sh "$DEVSY_TASK"`,
-				"--agent", `asks=STANDIN_MODE=wait sh stand-in-agent.sh "$DEVSY_TASK"`,
+				agentFlag, `good=sh stand-in-agent.sh "$DEVSY_TASK"`,
+				agentFlag, `broken=STANDIN_MODE=fail sh stand-in-agent.sh "$DEVSY_TASK"`,
+				agentFlag, `asks=STANDIN_MODE=wait sh stand-in-agent.sh "$DEVSY_TASK"`,
 				"--waiting-exit", "3",
 				"--test-cmd", "grep -q 'add notes' stand-in/task.txt",
 			})

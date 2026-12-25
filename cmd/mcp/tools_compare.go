@@ -119,14 +119,9 @@ func (cmd *ServeCmd) compareStart(
 	if err != nil {
 		return compareStartOutput{}, err
 	}
-	if _, err := store.Load(in.Name); !errors.Is(err, compare.ErrNotFound) {
-		return compareStartOutput{}, fmt.Errorf(
-			"comparison %s already exists: read it with compare_status or choose another name",
-			in.Name)
-	}
-	logPath := filepath.Join(store.Root, in.Name+".run.log")
-	if err := os.MkdirAll(store.Root, batch.DirPerm); err != nil {
-		return compareStartOutput{}, fmt.Errorf("create comparison directory: %w", err)
+	logPath, err := newRunLog(store, in.Name)
+	if err != nil {
+		return compareStartOutput{}, err
 	}
 	exited, err := start(append(cmd.globalArgs(), in.args()...), logPath)
 	if err != nil {
@@ -139,6 +134,18 @@ func (cmd *ServeCmd) compareStart(
 		Name: in.Name, Log: logPath,
 		Next: "Started in the background. Poll compare_status until running is false.",
 	}, nil
+}
+
+func newRunLog(store compare.Store, name string) (string, error) {
+	if _, err := store.Load(name); !errors.Is(err, compare.ErrNotFound) {
+		return "", fmt.Errorf(
+			"comparison %s already exists: read it with compare_status or choose another name",
+			name)
+	}
+	if err := os.MkdirAll(store.Root, batch.DirPerm); err != nil {
+		return "", fmt.Errorf("create comparison directory: %w", err)
+	}
+	return filepath.Join(store.Root, name+".run.log"), nil
 }
 
 const (
@@ -154,11 +161,11 @@ func waitForComparison(store compare.Store, name, logPath string, exited <-chan 
 			return nil
 		}
 		select {
-		case <-exited:
+		case exit := <-exited:
 			if _, err := store.Load(name); err == nil {
 				return nil
 			}
-			return fmt.Errorf("the comparison did not start: %s", logTail(logPath))
+			return fmt.Errorf("the comparison did not start (%v): %s", exit, logTail(logPath))
 		case <-timeout:
 			return nil
 		case <-time.After(compareStartPoll):
