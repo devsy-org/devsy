@@ -299,7 +299,8 @@ func ExitCodeForError(err error, machineMode MachineMode) int {
 	}
 	cliErr := clierr.Classify(err)
 
-	if cliErr.Code == clierr.CodeUnknown {
+	if cliErr.Code == clierr.CodeUnknown ||
+		(!bool(machineMode) && clierr.IsStartFailure(cliErr.Code)) {
 		if code, ok := passthroughExitCode(err, machineMode); ok {
 			return code
 		}
