@@ -1,0 +1,680 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+const (
+	agentAskExit   = 10
+	agentTimeout   = 30 * time.Minute
+	commandTimeout = 10 * time.Minute
+	checkTimeout   = 2 * time.Minute
+)
+
+type stop struct {
+	outcome  string
+	reason   string
+	question string
+}
+
+func (s *stop) Error() string { return s.reason }
+
+func ask(reason, question string) error {
+	return &stop{outcome: OutcomeNeedsPerson, reason: reason, question: question}
+}
+
+type loop struct {
+	task     Task
+	contract Contract
+	stateDir string
+	dir      string
+	work     string
+	target   Target
+	targetAt string
+	record   *Record
+	progress io.Writer
+	browser  string
+	checks   []Check
+	baseDir  string
+	baseURL  string
+}
+
+func (l *loop) evidence(paths ...string) []Evidence {
+	var out []Evidence
+	for _, path := range paths {
+		sum, err := hashFile(path)
+		if err != nil {
+			continue
+		}
+		rel, err := filepath.Rel(l.dir, path)
+		if err != nil {
+			rel = path
+		}
+		out = append(out, Evidence{Path: rel, SHA256: sum})
+	}
+	return out
+}
+
+func (l *loop) gate(attempt int, name, checker string, passed bool, detail string, files ...string) bool {
+	gate := Gate{
+		Attempt: attempt, Name: name, Checker: checker, Passed: passed,
+		Detail: detail, Evidence: l.evidence(files...),
+	}
+	l.record.Gates = append(l.record.Gates, gate)
+	mark := "pass"
+	if !passed {
+		mark = "FAIL"
+	}
+	where := "baseline"
+	if attempt > 0 {
+		where = fmt.Sprintf("attempt %d", attempt)
+	}
+	fmt.Fprintf(l.progress, "[%s] %s  %s (checked by %s) %s\n", where, mark, name, checker, detail)
+	return passed
+}
+
+func loadContract(ctx context.Context, source, commit string) (Contract, error) {
+	var contract Contract
+	raw, err := git(ctx, source, "show", commit+":.devsy/delivery.json")
+	if err != nil {
+		return contract, ask(
+			"the base commit has no .devsy/delivery.json, so nothing says how to build, deploy or check this project",
+			"Add .devsy/delivery.json to the project (build, output, test, checks, pages)?",
+		)
+	}
+	if err := json.Unmarshal([]byte(raw), &contract); err != nil {
+		return contract, fmt.Errorf("read .devsy/delivery.json: %w", err)
+	}
+	if contract.Build == "" || contract.Output == "" {
+		return contract, errors.New(".devsy/delivery.json needs build and output")
+	}
+	contract.Protected = append(contract.Protected, ".devsy/")
+	return contract, nil
+}
+
+func (l *loop) mergeChecks() {
+	for _, check := range l.contract.Checks {
+		if check.Kind == "" {
+			check.Kind = KindGuard
+		}
+		if check.Stage == "" {
+			check.Stage = StageLive
+		}
+		l.checks = append(l.checks, check)
+	}
+	for _, check := range l.task.Checks {
+		if check.Kind == "" {
+			check.Kind = KindGoal
+		}
+		if check.Stage == "" {
+			check.Stage = StageLive
+		}
+		l.checks = append(l.checks, check)
+	}
+}
+
+func (l *loop) hasGoalCheck() bool {
+	for _, check := range l.checks {
+		if check.Kind == KindGoal {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *loop) checkout(ctx context.Context, from, commit, dir string) error {
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	if _, err := git(ctx, "", "clone", "-q", "--no-hardlinks", from, dir); err != nil {
+		return err
+	}
+	_, err := git(ctx, dir, "checkout", "-q", "--detach", commit)
+	return err
+}
+
+func (l *loop) runCheck(ctx context.Context, check Check, dir, address, logPath string) (bool, string, error) {
+	env := []string{"DEVSY_URL=" + address, "DEVSY_GOAL=" + l.task.Goal}
+	res, err := runShell(ctx, dir, env, check.Run, logPath, checkTimeout)
+	if err != nil {
+		return false, "", err
+	}
+	return res.Exit == 0, fmt.Sprintf("exit %d", res.Exit), nil
+}
+
+func (l *loop) build(ctx context.Context, dir, logPath string) (bool, string, error) {
+	res, err := runShell(ctx, dir, nil, l.contract.Build, logPath, commandTimeout)
+	if err != nil {
+		return false, "", err
+	}
+	if res.Exit != 0 {
+		return false, fmt.Sprintf("build exited %d: %s", res.Exit, res.lastLine()), nil
+	}
+	if _, err := os.Stat(filepath.Join(dir, l.contract.Output)); err != nil {
+		return false, "the build left no " + l.contract.Output + " folder", nil
+	}
+	return true, "", nil
+}
+
+func (l *loop) shotPath(attempt int, page string) string {
+	name := strings.Trim(strings.ReplaceAll(page, "/", "_"), "_")
+	if name == "" {
+		name = "home"
+	}
+	folder := "baseline"
+	if attempt > 0 {
+		folder = fmt.Sprintf("attempt-%d", attempt)
+	}
+	return filepath.Join(l.dir, folder, "pictures", name+".png")
+}
+
+func (l *loop) baseline(ctx context.Context) error {
+	l.baseDir = filepath.Join(l.work, "base")
+	if err := l.checkout(ctx, l.task.Source, l.record.BaseCommit, l.baseDir); err != nil {
+		return err
+	}
+	logDir := filepath.Join(l.dir, "baseline")
+	buildLog := filepath.Join(logDir, "build.log")
+	ok, detail, err := l.build(ctx, l.baseDir, buildLog)
+	if err != nil {
+		return err
+	}
+	if !l.gate(0, "base builds", CheckerHost, ok, detail, buildLog) {
+		return ask("the base does not build, so a failure could not be blamed on the change", "Fix the base first, or name another base?")
+	}
+	address, err := l.target.Preview(ctx, l.task.ID+"-base", filepath.Join(l.baseDir, l.contract.Output))
+	if err != nil {
+		return fmt.Errorf("deploy the base: %w", err)
+	}
+	l.baseURL = address
+	if l.contract.Test != "" {
+		testLog := filepath.Join(logDir, "test.log")
+		res, err := runShell(ctx, l.baseDir, nil, l.contract.Test, testLog, commandTimeout)
+		if err != nil {
+			return err
+		}
+		if !l.gate(0, "base passes its tests", CheckerHost, res.Exit == 0, fmt.Sprintf("exit %d", res.Exit), testLog) {
+			return ask("the base already fails its own tests", "Fix the base first, or accept the failing tests as known?")
+		}
+	}
+	for _, check := range l.checks {
+		logPath := filepath.Join(logDir, "checks", check.Name+".log")
+		passed, detail, err := l.runCheck(ctx, check, l.baseDir, address, logPath)
+		if err != nil {
+			return err
+		}
+		if check.Kind == KindGoal {
+			ok := l.gate(0, "goal check fails before the change: "+check.Name, CheckerHost, !passed, detail, logPath)
+			if !ok {
+				return ask(
+					fmt.Sprintf("the check %q already passes before any change, so it cannot prove the goal was met", check.Name),
+					"Is the goal already done, or should the check be stricter?",
+				)
+			}
+			continue
+		}
+		if !l.gate(0, "guard holds before the change: "+check.Name, CheckerHost, passed, detail, logPath) {
+			return ask(
+				fmt.Sprintf("the guard %q already fails on the base, so the change could not be judged by it", check.Name),
+				"Fix the base first, or drop this guard?",
+			)
+		}
+	}
+	pages, broken := crawl(ctx, address, l.contract.Pages)
+	if !l.gate(0, "links resolve before the change", CheckerHost, len(broken) == 0, linkDetail(pages, broken)) {
+		return ask("the base already has broken links: "+strings.Join(broken, ", "), "Fix the base first?")
+	}
+	var shots []string
+	for _, page := range l.contract.Pages {
+		out := l.shotPath(0, page)
+		if err := photograph(ctx, l.browser, address+page, out); err != nil {
+			return err
+		}
+		shots = append(shots, out)
+	}
+	l.gate(0, "before pictures taken", CheckerHost, true, fmt.Sprintf("%d pages", len(shots)), shots...)
+	return nil
+}
+
+func linkDetail(pages int, broken []string) string {
+	if len(broken) == 0 {
+		return fmt.Sprintf("%d addresses", pages)
+	}
+	return "broken: " + strings.Join(broken, ", ")
+}
+
+func (l *loop) writerName() string {
+	if l.task.AgentName != "" {
+		return l.task.AgentName
+	}
+	return "agent"
+}
+
+func (l *loop) attempt(ctx context.Context, number int, feedback string) (bool, string, error) {
+	entry := Attempt{Number: number}
+	defer func() { l.record.AttemptLog = append(l.record.AttemptLog, entry) }()
+	logDir := filepath.Join(l.dir, fmt.Sprintf("attempt-%d", number))
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		return false, "", err
+	}
+	workDir := filepath.Join(l.work, fmt.Sprintf("attempt-%d", number), "checkout")
+	if err := l.checkout(ctx, l.task.Source, l.record.BaseCommit, workDir); err != nil {
+		return false, "", err
+	}
+	var failures []string
+	fail := func(name, detail string) {
+		failures = append(failures, name+": "+detail)
+		entry.Failed = append(entry.Failed, name)
+	}
+	finish := func() (bool, string, error) {
+		return len(failures) == 0, strings.Join(failures, "\n"), nil
+	}
+
+	env := []string{
+		"DEVSY_GOAL=" + l.task.Goal,
+		fmt.Sprintf("DEVSY_ATTEMPT=%d", number),
+		"DEVSY_FEEDBACK=" + feedback,
+		"DEVSY_ANSWER=" + l.task.Answer,
+		"DEVSY_ALLOWED_PATHS=" + strings.Join(l.task.Paths, ":"),
+	}
+	agentLog := filepath.Join(logDir, "agent.log")
+	res, err := runShell(ctx, workDir, env, l.task.Agent, agentLog, agentTimeout)
+	if err != nil {
+		return false, "", err
+	}
+	entry.AgentExit = res.Exit
+	entry.AgentSaid = res.lastLine()
+	if res.Exit == agentAskExit {
+		return false, "", ask("the agent stopped to ask a question", entry.AgentSaid)
+	}
+	if !l.gate(number, "agent finished", CheckerHost, res.Exit == 0, fmt.Sprintf("exit %d", res.Exit), agentLog) {
+		fail("agent finished", fmt.Sprintf("the agent exited %d: %s", res.Exit, entry.AgentSaid))
+		return finish()
+	}
+
+	if _, err := git(ctx, workDir, "add", "-A"); err != nil {
+		return false, "", err
+	}
+	patch, err := git(ctx, workDir, "diff", "--cached", "--binary", l.record.BaseCommit)
+	if err != nil {
+		return false, "", err
+	}
+	patchPath := filepath.Join(logDir, "change.patch")
+	if err := os.WriteFile(patchPath, []byte(patch+"\n"), 0o644); err != nil {
+		return false, "", err
+	}
+	names, err := git(ctx, workDir, "diff", "--cached", "--name-only", l.record.BaseCommit)
+	if err != nil {
+		return false, "", err
+	}
+	if names != "" {
+		entry.Files = strings.Split(names, "\n")
+	}
+	if !l.gate(number, "a change exists", CheckerHost, len(entry.Files) > 0, fmt.Sprintf("%d files", len(entry.Files)), patchPath) {
+		fail("a change exists", "the agent finished without changing any file")
+		return finish()
+	}
+
+	var protected, outside []string
+	for _, file := range entry.Files {
+		if matchesAny(file, l.contract.Protected) {
+			protected = append(protected, file)
+		}
+		if len(l.task.Paths) > 0 && !matchesAny(file, l.task.Paths) {
+			outside = append(outside, file)
+		}
+	}
+	if !l.gate(number, "the checks themselves are untouched", CheckerContract, len(protected) == 0, strings.Join(protected, ", "), patchPath) {
+		return false, "", ask(
+			"the change edits files it is judged by: "+strings.Join(protected, ", "),
+			"Review and approve the change to "+strings.Join(protected, ", ")+" yourself, or reject it?",
+		)
+	}
+	if !l.gate(number, "change stays inside the allowed paths", CheckerHost, len(outside) == 0, strings.Join(outside, ", "), patchPath) {
+		fail("change stays inside the allowed paths", "files outside "+strings.Join(l.task.Paths, ", ")+": "+strings.Join(outside, ", "))
+		return finish()
+	}
+
+	tree, err := git(ctx, workDir, "write-tree")
+	if err != nil {
+		return false, "", err
+	}
+	message := fmt.Sprintf("goal(%s): %s", l.task.ID, l.task.Goal)
+	commit, err := git(ctx, workDir,
+		"-c", "user.name=Devsy goal", "-c", "user.email=goal@devsy.invalid",
+		"commit-tree", tree, "-p", l.record.BaseCommit, "-m", message)
+	if err != nil {
+		return false, "", err
+	}
+	entry.Commit = commit
+
+	verifyDir := filepath.Join(l.work, fmt.Sprintf("attempt-%d", number), "verify")
+	if err := l.checkout(ctx, workDir, commit, verifyDir); err != nil {
+		return false, "", err
+	}
+	if l.contract.Test != "" {
+		testLog := filepath.Join(logDir, "test.log")
+		res, err := runShell(ctx, verifyDir, nil, l.contract.Test, testLog, commandTimeout)
+		if err != nil {
+			return false, "", err
+		}
+		if !l.gate(number, "tests pass in a clean copy", CheckerHost, res.Exit == 0, fmt.Sprintf("exit %d", res.Exit), testLog) {
+			fail("tests pass in a clean copy", lastBytes([]byte(res.Output), 600))
+		}
+	}
+	for _, check := range l.checks {
+		if check.Stage != StageTest {
+			continue
+		}
+		logPath := filepath.Join(logDir, "checks", check.Name+".log")
+		passed, detail, err := l.runCheck(ctx, check, verifyDir, "", logPath)
+		if err != nil {
+			return false, "", err
+		}
+		if !l.gate(number, check.Kind+" check: "+check.Name, CheckerHost, passed, detail, logPath) {
+			fail(check.Name, "the check `"+check.Run+"` failed in a clean copy")
+		}
+	}
+	buildLog := filepath.Join(logDir, "build.log")
+	ok, detail, err := l.build(ctx, verifyDir, buildLog)
+	if err != nil {
+		return false, "", err
+	}
+	if !l.gate(number, "builds in a clean copy", CheckerHost, ok, detail, buildLog) {
+		fail("builds in a clean copy", detail)
+	}
+	if len(failures) > 0 {
+		return finish()
+	}
+
+	release := fmt.Sprintf("%s-%s", l.task.ID, commit[:10])
+	address, err := l.target.Preview(ctx, release, filepath.Join(verifyDir, l.contract.Output))
+	if err != nil {
+		l.gate(number, "deploys as a running version", CheckerHost, false, err.Error())
+		fail("deploys as a running version", err.Error())
+		return finish()
+	}
+	entry.Preview = release
+	status, _, err := fetch(ctx, address+"/")
+	healthy := err == nil && status == http.StatusOK
+	if !l.gate(number, "deploys as a running version", CheckerHost, healthy, fmt.Sprintf("%s answered HTTP %d", address, status)) {
+		fail("deploys as a running version", fmt.Sprintf("the running version answered HTTP %d on /", status))
+		return finish()
+	}
+	l.liveChecks(ctx, number, verifyDir, address, logDir, "running version", fail)
+	if err := l.pictures(ctx, number, address, fail); err != nil {
+		return false, "", err
+	}
+	if len(failures) == 0 && l.task.Reviewer != "" {
+		if err := l.review(ctx, number, verifyDir, patchPath, logDir, fail); err != nil {
+			return false, "", err
+		}
+	}
+	return finish()
+}
+
+func (l *loop) liveChecks(
+	ctx context.Context,
+	number int,
+	dir, address, logDir, where string,
+	fail func(name, detail string),
+) {
+	for _, check := range l.checks {
+		if check.Stage != StageLive {
+			continue
+		}
+		logPath := filepath.Join(logDir, "checks", strings.ReplaceAll(where, " ", "-")+"-"+check.Name+".log")
+		passed, detail, err := l.runCheck(ctx, check, dir, address, logPath)
+		if err != nil {
+			passed, detail = false, err.Error()
+		}
+		name := fmt.Sprintf("%s check on the %s: %s", check.Kind, where, check.Name)
+		if !l.gate(number, name, CheckerHost, passed, detail, logPath) {
+			fail(check.Name, fmt.Sprintf("the %s check `%s` failed against the %s", check.Kind, check.Run, where))
+		}
+	}
+	pages, broken := crawl(ctx, address, l.contract.Pages)
+	if !l.gate(number, "links resolve on the "+where, CheckerHost, len(broken) == 0, linkDetail(pages, broken)) {
+		fail("links resolve", "broken links on the "+where+": "+strings.Join(broken, ", "))
+	}
+}
+
+func (l *loop) pictures(ctx context.Context, number int, address string, fail func(name, detail string)) error {
+	expected := map[string]bool{}
+	for _, page := range l.task.Pages {
+		expected[page] = true
+	}
+	pages := append([]string{}, l.contract.Pages...)
+	for _, page := range l.task.Pages {
+		if !contains(pages, page) {
+			pages = append(pages, page)
+		}
+	}
+	sort.Strings(pages)
+	for _, page := range pages {
+		before := l.shotPath(0, page)
+		after := l.shotPath(number, page)
+		diffPath := strings.TrimSuffix(after, ".png") + ".diff.png"
+		if err := photograph(ctx, l.browser, address+page, after); err != nil {
+			return err
+		}
+		if _, err := os.Stat(before); err != nil {
+			blank, err := isBlank(after)
+			if err != nil {
+				return err
+			}
+			if !l.gate(number, "new page renders: "+page, CheckerHost, !blank, "no before picture: the page is new", after) {
+				fail("picture of "+page, "the new page "+page+" renders blank")
+			}
+			continue
+		}
+		diff, err := comparePictures(before, after, diffPath)
+		if err != nil {
+			return err
+		}
+		detail := fmt.Sprintf("%.2f%% of the picture differs", diff.Changed*100)
+		switch {
+		case diff.Blank:
+			l.gate(number, "page renders: "+page, CheckerHost, false, "the page is blank", before, after, diffPath)
+			fail("picture of "+page, "the page "+page+" renders blank in the running version")
+		case expected[page]:
+			if !l.gate(number, "page changed as the goal says: "+page, CheckerHost, diff.Changed > 0, detail, before, after, diffPath) {
+				fail("picture of "+page, "the goal says "+page+" should look different, but its picture is identical to before")
+			}
+		default:
+			if !l.gate(number, "page looks the same as before: "+page, CheckerHost, diff.Changed == 0, detail, before, after, diffPath) {
+				fail("picture of "+page, fmt.Sprintf(
+					"the page %s was not part of the goal but %s; only %s may change",
+					page, detail, strings.Join(l.task.Pages, ", ")))
+			}
+		}
+	}
+	return nil
+}
+
+func isBlank(path string) (bool, error) {
+	img, err := loadPNG(path)
+	if err != nil {
+		return false, err
+	}
+	bounds := img.Bounds()
+	first := img.At(bounds.Min.X, bounds.Min.Y)
+	for y := bounds.Min.Y; y < bounds.Max.Y; y += 4 {
+		for x := bounds.Min.X; x < bounds.Max.X; x += 4 {
+			if !sameColor(img.At(x, y), first) {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
+}
+
+func contains(list []string, item string) bool {
+	for _, entry := range list {
+		if entry == item {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *loop) review(
+	ctx context.Context,
+	number int,
+	dir, patchPath, logDir string,
+	fail func(name, detail string),
+) error {
+	env := []string{
+		"DEVSY_GOAL=" + l.task.Goal,
+		"DEVSY_PATCH=" + patchPath,
+		"DEVSY_EVIDENCE=" + l.dir,
+		fmt.Sprintf("DEVSY_ATTEMPT=%d", number),
+	}
+	logPath := filepath.Join(logDir, "review.log")
+	res, err := runShell(ctx, dir, env, l.task.Reviewer, logPath, agentTimeout)
+	if err != nil {
+		return err
+	}
+	checker := "reviewer " + l.task.ReviewerName
+	if !l.gate(number, "a second agent agrees the goal is met", checker, res.Exit == 0, res.lastLine(), logPath) {
+		fail("review", "the reviewer rejected the change: "+res.lastLine())
+	}
+	return nil
+}
+
+func (l *loop) deliver(ctx context.Context, attempt Attempt) error {
+	number := attempt.Number
+	branch := "goal/" + l.task.ID
+	workDir := filepath.Join(l.work, fmt.Sprintf("attempt-%d", number), "checkout")
+	if _, err := git(ctx, l.task.Source, "fetch", "-q", workDir, "+"+attempt.Commit+":refs/heads/"+branch); err != nil {
+		return fmt.Errorf("bring the change back as %s: %w", branch, err)
+	}
+	l.record.Branch = branch
+	l.record.Commit = attempt.Commit
+	l.record.Deployment = &Deployment{Target: l.target.Name(), Release: attempt.Preview}
+	l.gate(number, "change saved as branch "+branch, CheckerHost, true, attempt.Commit[:10])
+	if l.task.Deliver != DeliverMerge {
+		return nil
+	}
+
+	ref := "refs/heads/" + l.task.Base
+	if _, err := git(ctx, l.task.Source, "update-ref", ref, attempt.Commit, l.record.BaseCommit); err != nil {
+		l.gate(number, "base has not moved since the checks ran", CheckerHost, false, err.Error())
+		return &stop{
+			outcome: OutcomeRejected,
+			reason:  "the base moved while the change was being checked, so the evidence no longer describes what would be delivered; run again on the new base",
+		}
+	}
+	l.gate(number, "base has not moved since the checks ran", CheckerHost, true, l.task.Base+" now at "+attempt.Commit[:10])
+	address, err := l.target.Promote(ctx, attempt.Preview)
+	if err != nil {
+		_, _ = git(ctx, l.task.Source, "update-ref", ref, l.record.BaseCommit, attempt.Commit)
+		return &stop{outcome: OutcomeRejected, reason: "the release could not be made live, and the base was put back: " + err.Error()}
+	}
+	l.record.Deployment.URL = address
+	l.record.Deployment.Promoted = true
+	var failures []string
+	fail := func(name, detail string) { failures = append(failures, name+": "+detail) }
+	verifyDir := filepath.Join(l.work, fmt.Sprintf("attempt-%d", number), "verify")
+	l.liveChecks(ctx, number, verifyDir, address, filepath.Join(l.dir, fmt.Sprintf("attempt-%d", number)), "live site", fail)
+	if len(failures) == 0 {
+		return nil
+	}
+	rollbackErr := l.target.Rollback(ctx)
+	_, refErr := git(ctx, l.task.Source, "update-ref", ref, l.record.BaseCommit, attempt.Commit)
+	l.record.Deployment.RolledBack = rollbackErr == nil
+	l.record.Deployment.Promoted = false
+	l.gate(number, "live site put back to the earlier release", CheckerHost, rollbackErr == nil && refErr == nil,
+		fmt.Sprint(errors.Join(rollbackErr, refErr)))
+	if rollbackErr != nil || refErr != nil {
+		return ask(
+			"the live site failed its checks after release and could not be put back automatically",
+			"The live site may be broken: check it and roll back by hand?",
+		)
+	}
+	return &stop{
+		outcome: OutcomeRejected,
+		reason:  "the change passed on its own running version but failed on the live site, so it was rolled back:\n" + strings.Join(failures, "\n"),
+	}
+}
+
+func (l *loop) cleanup(ctx context.Context) {
+	keep := ""
+	if l.record.Deployment != nil {
+		keep = l.record.Deployment.Release
+	}
+	_ = l.target.Remove(ctx, l.task.ID+"-base")
+	for _, attempt := range l.record.AttemptLog {
+		if attempt.Preview != "" && attempt.Preview != keep {
+			_ = l.target.Remove(ctx, attempt.Preview)
+		}
+	}
+	if keep != "" && l.task.Deliver != DeliverMerge {
+		_ = l.target.Remove(ctx, keep)
+	}
+	l.target.Close()
+	_ = os.RemoveAll(l.work)
+}
+
+func (l *loop) run(ctx context.Context) error {
+	if l.task.Reviewer != "" && (l.task.ReviewerName == "" || l.task.ReviewerName == l.writerName()) {
+		return ask(
+			"the reviewer is the same agent that writes the change, so its approval would not count",
+			"Name a different agent as reviewer, or run without one?",
+		)
+	}
+	contract, err := loadContract(ctx, l.task.Source, l.record.BaseCommit)
+	if err != nil {
+		return err
+	}
+	l.contract = contract
+	l.mergeChecks()
+	if !l.hasGoalCheck() && len(l.task.Pages) == 0 {
+		return ask(
+			"nothing says how to tell that the goal was met: the task has no goal check and names no page that should change",
+			"What should be true, or look different, when this goal is done?",
+		)
+	}
+	if contract.Deploy != nil {
+		l.target = &commandTarget{commands: *contract.Deploy, workDir: l.dir, logDir: filepath.Join(l.dir, "deploy")}
+	} else {
+		target, err := newLocalTarget(l.targetAt)
+		if err != nil {
+			return err
+		}
+		l.target = target
+	}
+	defer l.cleanup(context.WithoutCancel(ctx))
+	if err := l.baseline(ctx); err != nil {
+		return err
+	}
+	feedback := l.task.Feedback
+	for number := 1; number <= l.task.MaxAttempts; number++ {
+		l.record.Attempts = number
+		ok, failures, err := l.attempt(ctx, number, feedback)
+		if err != nil {
+			return err
+		}
+		if ok {
+			return l.deliver(ctx, l.record.AttemptLog[len(l.record.AttemptLog)-1])
+		}
+		feedback = strings.TrimSpace(l.task.Feedback + "\nAttempt " + fmt.Sprint(number) + " was rejected:\n" + failures)
+		if err := os.WriteFile(filepath.Join(l.dir, fmt.Sprintf("attempt-%d", number), "feedback.txt"), []byte(feedback+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	return &stop{
+		outcome: OutcomeRejected,
+		reason:  fmt.Sprintf("no attempt passed every check in %d tries; the last one failed on:\n%s", l.task.MaxAttempts, feedback),
+	}
+}
