@@ -177,7 +177,7 @@ The answer is one record:
 | `already_added` | 0 | nothing to do | |
 | `conflict` | 2 | `files` collided; `reason` names whose work got there first | merge the branch, keep what was added, hand in again |
 | `fails_combined` | 2 | the checks pass on the branch and fail with this result; `check` and `output` say how | merge the branch, make both work, hand in again |
-| `checks_unstable` | 3 | the branch fails by itself | nothing; a person looks |
+| `checks_unstable` | 3 | the branch fails by itself, or the check failed once and passed when run again on the same code | hand in again; a person looks at the branch or the check |
 | `refused` | 3 | no such branch, branch checked out somewhere, no checks, checks changed, or timed out | see `reason` |
 
 For `conflict` and `fails_combined` the record carries `addedSinceYourBase` (each piece of work that joined after this one was started: its task, its goal, the files it changed) and `advice`, a sentence the coordinator can forward to the worker unchanged. That is the short description of the other change that the STALE study found to remove most combined failures.
@@ -189,6 +189,9 @@ Design choices worth knowing:
 - **The shared branch must not be checked out anywhere**, because moving it would make that folder look changed. The call refuses instead.
 - **One workspace is kept per shared branch.** The first call builds it (about 12 seconds on Docker with the image local); later calls replace the files in it and cost only the checks (1.2 seconds on the sample). Build caches inside it stay warm, so `--fresh-workspace` exists for a call that must start from nothing, and `--remove-workspace` removes the kept one.
 - **Killed in the middle, nothing has happened.** The branch moves in one step at the very end.
+- **A failing check is run a second time before anyone is blamed.** A check that passes the second time is unreliable, and the answer says so instead of sending the worker to fix code that may be fine. It costs one extra run of one check, and only on a failure.
+- **A check has a time limit** (`--timeout`, ten minutes by default). A check that runs past it is stopped with everything it started and counts as failed, so one hung test cannot hold the queue for every other worker. In a workspace the kept workspace is thrown away with it, because the stopped command may still be running inside.
+- **If a person pushes to the shared branch while the checks run, the call starts over on the new tip** once, instead of sending the worker away. Nothing is ever added on top of a state it was not checked with.
 
 Shown with a stand-in coordinator and workers in their own git worktrees (`TestCoordinatorWithTwoWorkersWhoseResultsFailTogether`): `discount` and `tax` each add a function called `Total` and hand in at the same moment. One is added. The other gets `fails_combined` with the compiler's message and the description of the first, is told so by the coordinator, redoes its change and is added. The same was run by hand with the checks in real Devsy workspaces (`demo-hand-in.txt`).
 
