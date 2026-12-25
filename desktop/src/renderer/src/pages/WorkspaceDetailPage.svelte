@@ -54,7 +54,15 @@ import {
 import LoadError from "$lib/components/LoadError.svelte"
 import { addTerminal, removeTerminal } from "$lib/stores/terminals.js"
 import { destroyTerminalInstance } from "$lib/stores/terminal-instances.js"
-import { terminalCreateSsh, terminalClose } from "$lib/ipc/terminal.js"
+import {
+  terminalClose,
+  onTerminalOutput,
+  terminalCreateSsh,
+  terminalWrite,
+} from "$lib/ipc/terminal.js"
+import AgentLauncher from "$lib/components/workspace/AgentLauncher.svelte"
+import { imageCatalog, loadImageCatalog } from "$lib/stores/imageCatalog.js"
+import { installedAgents, type LaunchableAgent } from "$lib/utils/agents.js"
 import {
   workspaceUp,
   workspaceStop,
@@ -458,14 +466,16 @@ onMount(async () => {
   inRecovery = rec.inRecovery ?? false
   staleReconcilePending = buildFailed
   void reconcileRecoveryFromStatus()
+  void loadImageCatalog()
 
   const qs = new URLSearchParams($querystring ?? "")
   const tab = qs.get("tab")
   if (tab === "logs" || tab === "terminal" || tab === "overview") {
     activeTab = tab
   }
+  requestedAgent = qs.get("agent")
   const action = qs.get("action")
-  if (action === "open-ide" || action === "start") {
+  if (requestedAgent || action === "open-ide" || action === "start") {
     // Clear query param so refresh doesn't re-trigger
     history.replaceState(
       {},
@@ -474,7 +484,7 @@ onMount(async () => {
     )
     if (action === "open-ide") {
       handleOpenIde()
-    } else {
+    } else if (action === "start") {
       handleStart()
     }
   }
@@ -554,6 +564,52 @@ async function handleConnect() {
   }
 }
 
+let agents = $derived(
+  installedAgents(workspace?.devContainerFeatures, $imageCatalog.agents),
+)
+let requestedAgent = $state<string | null>(null)
+
+let openedAgent = $state<LaunchableAgent>()
+const SHELL_WAIT_MS = 10_000
+
+async function openAgent(agent: LaunchableAgent) {
+  if (sshSessionId) await handleDisconnect()
+  let prompted: (sessionId: string) => void = () => {}
+  const ready = new Set<string>()
+  const stop = await onTerminalOutput((sessionId) => {
+    ready.add(sessionId)
+    prompted(sessionId)
+  })
+  try {
+    await handleConnect()
+    const session = sshSessionId
+    if (!session) return
+    openedAgent = agent
+    await new Promise<void>((resolve) => {
+      if (ready.has(session)) return resolve()
+      prompted = (sessionId) => {
+        if (sessionId === session) resolve()
+      }
+      setTimeout(resolve, SHELL_WAIT_MS)
+    })
+    if (sshSessionId !== session || sshExited) return
+    await terminalWrite(
+      session,
+      Array.from(new TextEncoder().encode(`${agent.command}\r`)),
+    )
+  } finally {
+    stop()
+  }
+}
+
+$effect(() => {
+  if (!requestedAgent || !isRunning) return
+  const agent = agents.find((candidate) => candidate.id === requestedAgent)
+  if (!agent) return
+  requestedAgent = null
+  void openAgent(agent)
+})
+
 async function handleDisconnect() {
   if (!sshSessionId) return
   if (!sshExited) {
@@ -568,6 +624,7 @@ async function handleDisconnect() {
   sshSessionId = null
   sshExited = false
   sshConnectionFailed = false
+  openedAgent = undefined
 }
 
 function handleSshExit(exitCode?: number, _signal?: number) {
@@ -1107,6 +1164,11 @@ async function savePresentation() {
       </Tabs.List>
 
       <Tabs.Content value="overview" class="min-h-0 overflow-y-auto">
+        {#if isRunning && agents.length > 0}
+          <div class="mt-4">
+            <AgentLauncher {agents} disabled={connecting || operationRunning} onOpen={openAgent} />
+          </div>
+        {/if}
         <div class="mt-4 grid gap-5 lg:grid-cols-2">
           <section aria-labelledby="workspace-project-title" class="min-w-0 rounded-xl border bg-card p-5">
             <div class="mb-5 flex items-center gap-2">
@@ -1417,9 +1479,12 @@ async function savePresentation() {
         </div>
       </Tabs.Content>
 
-      <Tabs.Content value="terminal" class="relative min-h-0 flex-1 overflow-hidden">
+      <Tabs.Content value="terminal" class="relative min-h-80 flex-1 overflow-hidden">
         <div class="absolute inset-0 mt-4 flex flex-col">
           {#if sshSessionId}
+            {#if openedAgent}
+              <p class="mb-2 shrink-0 text-xs text-muted-foreground">{openedAgent.name}. {openedAgent.signIn}</p>
+            {/if}
             <div class="min-h-0 flex-1 rounded-md border overflow-hidden">
               {#if sshConnectionFailed}
                 <div class="flex h-full items-center justify-center bg-muted/50">
