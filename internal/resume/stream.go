@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"sync"
 	"time"
 )
@@ -170,10 +169,6 @@ func (s *Stream) Finished() bool {
 	return s.finishedLocked()
 }
 
-func (s *Stream) finishedLocked() bool {
-	return s.remoteClosed || s.failed != nil || (s.localClosed && s.closeSent)
-}
-
 func (s *Stream) RemoteClosed() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -208,24 +203,7 @@ func (s *Stream) Attach(transport io.ReadWriteCloser) error {
 		close(detached)
 	}()
 
-	s.mu.Lock()
-	received := s.received
-	s.mu.Unlock()
-
-	helloErr := make(chan error, 1)
-	go func() { helloErr <- writeFrame(transport, frameHello, received, nil) }()
-	kind, peerReceived, err := readHeader(transport)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrTransportLost, err)
-	}
-	if err := <-helloErr; err != nil {
-		return fmt.Errorf("%w: %w", ErrTransportLost, err)
-	}
-	if kind != frameHello {
-		return fmt.Errorf("%w: unexpected first frame %q", ErrTransportLost, kind)
-	}
-	if err := s.resumeFrom(peerReceived); err != nil {
-		s.Fail(err)
+	if err := s.handshake(transport); err != nil {
 		return err
 	}
 
@@ -257,6 +235,30 @@ func (s *Stream) Attach(transport io.ReadWriteCloser) error {
 		return failed
 	}
 	return fmt.Errorf("%w: %w", ErrTransportLost, errors.Join(writeErr, rerr))
+}
+
+func (s *Stream) handshake(transport io.ReadWriter) error {
+	s.mu.Lock()
+	received := s.received
+	s.mu.Unlock()
+
+	helloErr := make(chan error, 1)
+	go func() { helloErr <- writeFrame(transport, frameHello, received, nil) }()
+	kind, peerReceived, err := readHeader(transport)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrTransportLost, err)
+	}
+	if err := <-helloErr; err != nil {
+		return fmt.Errorf("%w: %w", ErrTransportLost, err)
+	}
+	if kind != frameHello {
+		return fmt.Errorf("%w: unexpected first frame %q", ErrTransportLost, kind)
+	}
+	if err := s.resumeFrom(peerReceived); err != nil {
+		s.Fail(err)
+		return err
+	}
+	return nil
 }
 
 func (s *Stream) takeOver(transport io.ReadWriteCloser, detached chan struct{}) (uint64, error) {
@@ -295,7 +297,9 @@ func (s *Stream) resumeFrom(peerReceived uint64) error {
 	defer s.mu.Unlock()
 	end := s.outBase + uint64(len(s.out))
 	if peerReceived < s.outBase || peerReceived > end {
-		return fmt.Errorf("%w (kept %d to %d, asked %d)", ErrOutOfSync, s.outBase, end, peerReceived)
+		return fmt.Errorf(
+			"%w (kept %d to %d, asked %d)", ErrOutOfSync, s.outBase, end, peerReceived,
+		)
 	}
 	s.out = s.out[peerReceived-s.outBase:]
 	s.outBase = peerReceived
@@ -321,29 +325,43 @@ func (s *Stream) nextWrite(generation uint64) (pendingWrite, bool) {
 		if s.generation != generation || s.broken == generation || s.failed != nil {
 			return pendingWrite{}, false
 		}
-		if s.needPong {
-			s.needPong = false
-			return pendingWrite{kind: framePong}, true
-		}
-		if s.needAck {
-			s.needAck = false
-			return pendingWrite{kind: frameAck, value: s.received}, true
-		}
-		if data, ok := s.nextDataLocked(); ok {
-			return data, true
-		}
-		if s.localClosed && !s.closeSent {
-			return pendingWrite{kind: frameClose, close: true}, true
+		if next, ok := s.nextFrameLocked(); ok {
+			return next, true
 		}
 		if s.closingDoneLocked() {
 			return pendingWrite{}, false
 		}
-		if s.opts.PingInterval > 0 && time.Since(s.lastPing) >= s.opts.PingInterval {
-			s.lastPing = time.Now()
-			return pendingWrite{kind: framePing}, true
-		}
 		s.cond.Wait()
 	}
+}
+
+func (s *Stream) nextFrameLocked() (pendingWrite, bool) {
+	if control, ok := s.nextControlLocked(); ok {
+		return control, true
+	}
+	if data, ok := s.nextDataLocked(); ok {
+		return data, true
+	}
+	if s.localClosed && !s.closeSent {
+		return pendingWrite{kind: frameClose, close: true}, true
+	}
+	return pendingWrite{}, false
+}
+
+func (s *Stream) nextControlLocked() (pendingWrite, bool) {
+	if s.needPong {
+		s.needPong = false
+		return pendingWrite{kind: framePong}, true
+	}
+	if s.needAck {
+		s.needAck = false
+		return pendingWrite{kind: frameAck, value: s.received}, true
+	}
+	if s.opts.PingInterval > 0 && time.Since(s.lastPing) >= s.opts.PingInterval {
+		s.lastPing = time.Now()
+		return pendingWrite{kind: framePing}, true
+	}
+	return pendingWrite{}, false
 }
 
 func (s *Stream) nextDataLocked() (pendingWrite, bool) {
@@ -422,38 +440,58 @@ func (s *Stream) accept(generation uint64, kind byte, value uint64, data []byte)
 		return true, nil
 	}
 	s.lastSeen = time.Now()
+	done, err := s.acceptLocked(generation, kind, value, data)
+	s.cond.Broadcast()
+	return done, err
+}
+
+func (s *Stream) acceptLocked(
+	generation uint64,
+	kind byte,
+	value uint64,
+	data []byte,
+) (bool, error) {
 	switch kind {
 	case frameData:
-		for len(s.in) >= s.opts.ReceiveBuffer && s.generation == generation && !s.localClosed {
-			s.cond.Wait()
-		}
-		if s.generation != generation {
-			return true, nil
-		}
-		s.lastSeen = time.Now()
-		s.in = append(s.in, data...)
-		s.received += uint64(len(data))
-		s.needAck = true
+		return !s.acceptDataLocked(generation, data), nil
 	case frameAck:
-		end := s.outBase + uint64(len(s.out))
-		if value < s.outBase || value > end {
-			return true, fmt.Errorf("%w: acknowledged %d outside %d to %d", ErrOutOfSync, value, s.outBase, end)
-		}
-		s.out = s.out[value-s.outBase:]
-		s.outBase = value
-	case framePing:
-		s.needPong = true
-	case framePong:
+		err := s.acceptAckLocked(value)
+		return err != nil, err
+	case framePing, framePong:
+		s.needPong = s.needPong || kind == framePing
+		return false, nil
 	case frameClose:
 		s.remoteClosed = true
 		s.remoteClosedAt = time.Now()
-		s.cond.Broadcast()
 		return true, nil
-	default:
-		return true, fmt.Errorf("unknown frame %q", kind)
 	}
-	s.cond.Broadcast()
-	return false, nil
+	return true, fmt.Errorf("unknown frame %q", kind)
+}
+
+func (s *Stream) acceptDataLocked(generation uint64, data []byte) bool {
+	for len(s.in) >= s.opts.ReceiveBuffer && s.generation == generation && !s.localClosed {
+		s.cond.Wait()
+	}
+	if s.generation != generation {
+		return false
+	}
+	s.lastSeen = time.Now()
+	s.in = append(s.in, data...)
+	s.received += uint64(len(data))
+	s.needAck = true
+	return true
+}
+
+func (s *Stream) acceptAckLocked(value uint64) error {
+	end := s.outBase + uint64(len(s.out))
+	if value < s.outBase || value > end {
+		return fmt.Errorf(
+			"%w: acknowledged %d outside %d to %d", ErrOutOfSync, value, s.outBase, end,
+		)
+	}
+	s.out = s.out[value-s.outBase:]
+	s.outBase = value
+	return nil
 }
 
 func (s *Stream) watch(transport io.Closer, generation uint64, stop <-chan struct{}) {
@@ -490,31 +528,15 @@ func writeFrame(w io.Writer, kind byte, value uint64, data []byte) error {
 	return err
 }
 
-func readHeader(r io.Reader) (byte, uint64, error) {
+func readHeader(r io.Reader) (kind byte, value uint64, err error) {
 	var header [headerSize]byte
 	if _, err := io.ReadFull(r, header[:]); err != nil {
 		return 0, 0, err
 	}
-	return header[0], binary.BigEndian.Uint64(header[1:]), nil
+	kind, value = header[0], binary.BigEndian.Uint64(header[1:])
+	return kind, value, nil
 }
 
-type Conn struct {
-	*Stream
-	local  net.Addr
-	remote net.Addr
+func (s *Stream) finishedLocked() bool {
+	return s.remoteClosed || s.failed != nil || (s.localClosed && s.closeSent)
 }
-
-type addr string
-
-func (a addr) Network() string { return "resume" }
-func (a addr) String() string  { return string(a) }
-
-func NewConn(stream *Stream, name string) *Conn {
-	return &Conn{Stream: stream, local: addr(name), remote: addr("client")}
-}
-
-func (c *Conn) LocalAddr() net.Addr                { return c.local }
-func (c *Conn) RemoteAddr() net.Addr               { return c.remote }
-func (c *Conn) SetDeadline(_ time.Time) error      { return nil }
-func (c *Conn) SetReadDeadline(_ time.Time) error  { return nil }
-func (c *Conn) SetWriteDeadline(_ time.Time) error { return nil }

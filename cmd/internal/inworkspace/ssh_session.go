@@ -106,7 +106,7 @@ func (cmd *sshServerCmd) relaySession() error {
 
 func (cmd *sshServerCmd) openSession(path string) (net.Conn, error) {
 	if !cmd.sessionNew {
-		return net.Dial("unix", path)
+		return dialSession(path)
 	}
 	if _, err := os.Stat(path); err == nil {
 		return nil, fmt.Errorf("session %s already exists", cmd.session)
@@ -116,7 +116,7 @@ func (cmd *sshServerCmd) openSession(path string) (net.Conn, error) {
 	}
 	deadline := time.Now().Add(sessionStartTimeout)
 	for {
-		conn, err := net.Dial("unix", path)
+		conn, err := dialSession(path)
 		if err == nil {
 			return conn, nil
 		}
@@ -125,6 +125,12 @@ func (cmd *sshServerCmd) openSession(path string) (net.Conn, error) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+func dialSession(path string) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), sessionStartTimeout)
+	defer cancel()
+	return (&net.Dialer{}).DialContext(ctx, "unix", path)
 }
 
 func sessionHostArgs(args []string) []string {
@@ -142,7 +148,7 @@ func (cmd *sshServerCmd) hostSession(ctx context.Context, server sshserver.Serve
 	if err != nil {
 		return err
 	}
-	listener, err := net.Listen("unix", path)
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "unix", path)
 	if err != nil {
 		return fmt.Errorf("listen for session: %w", err)
 	}
