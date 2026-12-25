@@ -13,12 +13,12 @@ import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/internal/clireporter"
 	"github.com/devsy-org/devsy/cmd/workspace"
-	"github.com/devsy-org/devsy/pkg/copy"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/feature"
 	"github.com/devsy-org/devsy/pkg/docker"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/pkg/fscopy"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/output"
 	"github.com/devsy-org/devsy/pkg/status"
@@ -446,7 +446,7 @@ func (cmd *ApplyCmd) stageFeatures(
 			return fmt.Errorf("create feature dir %d: %w", i, err)
 		}
 
-		if err := copy.Directory(fs.Folder, featureDir); err != nil {
+		if err := fscopy.Directory(fs.Folder, featureDir); err != nil {
 			return fmt.Errorf("copy feature %s: %w", fs.ConfigID, err)
 		}
 

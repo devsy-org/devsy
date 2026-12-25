@@ -15,9 +15,9 @@ import (
 
 	"github.com/devsy-org/devsy/internal/gitcredentials"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/copy"
 	"github.com/devsy-org/devsy/pkg/download"
 	"github.com/devsy-org/devsy/pkg/extract"
+	"github.com/devsy-org/devsy/pkg/fscopy"
 	"github.com/devsy-org/devsy/pkg/hash"
 	"github.com/devsy-org/devsy/pkg/log"
 	"k8s.io/client-go/util/retry"
@@ -349,7 +349,7 @@ func toCache(binary *ProviderBinary, binaryPath string) {
 		return
 	}
 
-	if err := copy.File(binaryPath, cachedBinaryPath, filePerms); err != nil {
+	if err := fscopy.File(binaryPath, cachedBinaryPath, filePerms); err != nil {
 		log.Warnf("error copying binary to cache: %v", err)
 	}
 }
@@ -375,7 +375,7 @@ func fromCache(binary *ProviderBinary, targetFolder string) bool {
 		return false
 	}
 
-	if err := copy.File(cachedBinaryPath, binaryPath, filePerms); err != nil {
+	if err := fscopy.File(cachedBinaryPath, binaryPath, filePerms); err != nil {
 		log.Warnf(
 			"error copying cached binary from %s to %s: %v",
 			cachedBinaryPath,
@@ -736,5 +736,5 @@ func copyLocal(binary *ProviderBinary, targetPath string) error {
 		}
 	}
 
-	return copy.File(binary.Path, targetPath, filePerms)
+	return fscopy.File(binary.Path, targetPath, filePerms)
 }

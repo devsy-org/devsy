@@ -1,6 +1,6 @@
 //go:build windows
 
-package copy
+package fscopy
 
 import (
 	"errors"
