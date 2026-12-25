@@ -203,7 +203,8 @@ func (l *lander) export(commit string) error {
 		return fmt.Errorf("copy the files for the checks: %w", err)
 	}
 	l.exported = sha
-	return os.WriteFile(filepath.Join(l.copy, markerFile), []byte(sha+"\n"), 0o600)
+	//nolint:gosec // the workspace's own user must be able to read it
+	return os.WriteFile(filepath.Join(l.copy, markerFile), []byte(sha+"\n"), 0o644)
 }
 
 func git(dir string, args ...string) (string, error) {
