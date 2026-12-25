@@ -5,7 +5,6 @@ import (
 	"maps"
 	"slices"
 	"sort"
-	"strings"
 )
 
 type Graph[T comparable] struct {
@@ -66,25 +65,6 @@ func (g *Graph[T]) AddEdge(from, to string) error {
 
 	g.edges[from] = append(g.edges[from], to)
 	g.inDegree[to]++
-	return nil
-}
-
-func (g *Graph[T]) RemoveEdge(from, to string) error {
-	if _, exists := g.nodes[from]; !exists {
-		return fmt.Errorf("source node %s does not exist", from)
-	}
-	if _, exists := g.nodes[to]; !exists {
-		return fmt.Errorf("target node %s does not exist", to)
-	}
-
-	oldLen := len(g.edges[from])
-	g.edges[from] = slices.DeleteFunc(g.edges[from], func(child string) bool {
-		return child == to
-	})
-	if len(g.edges[from]) < oldLen && g.inDegree[to] > 0 {
-		g.inDegree[to]--
-	}
-
 	return nil
 }
 
@@ -242,40 +222,10 @@ func (g *Graph[T]) EdgeCount() int {
 	return totalEdges
 }
 
-func (g *Graph[T]) IsEmpty() bool {
-	return len(g.nodes) == 0
-}
-
 func (g *Graph[T]) GetNodes() map[string]T {
 	result := make(map[string]T, len(g.nodes))
 	maps.Copy(result, g.nodes)
 	return result
-}
-
-func (g *Graph[T]) String() string {
-	if g.IsEmpty() {
-		return "Graph: empty"
-	}
-
-	var output strings.Builder
-	fmt.Fprintf(&output, "Graph: %d nodes, %d edges\n", g.NodeCount(), g.EdgeCount())
-
-	sortedNodeIDs := make([]string, 0, len(g.nodes))
-	for id := range g.nodes {
-		sortedNodeIDs = append(sortedNodeIDs, id)
-	}
-	sort.Strings(sortedNodeIDs)
-
-	for _, id := range sortedNodeIDs {
-		children := g.GetChildren(id)
-		if len(children) > 0 {
-			fmt.Fprintf(&output, "  %s -> %v\n", id, children)
-		} else {
-			fmt.Fprintf(&output, "  %s\n", id)
-		}
-	}
-
-	return output.String()
 }
 
 func (g *Graph[T]) Sort() ([]T, error) {
@@ -308,20 +258,6 @@ func (g *Graph[T]) SortWithPriority(priority map[string]int) ([]T, error) {
 
 func (g *Graph[T]) SortNodeIDs() ([]string, error) {
 	return g.sortNodeIDs()
-}
-
-func (g *Graph[T]) HasCircularDependency() bool {
-	workingInDegree := copyInDegreeMap(g.inDegree)
-	zeroInDegreeQueue := initializeQueue(workingInDegree)
-	processedCount := 0
-
-	for len(zeroInDegreeQueue) > 0 {
-		currentNode := dequeue(&zeroInDegreeQueue)
-		processedCount++
-		processNeighbors(g.edges, currentNode, workingInDegree, &zeroInDegreeQueue)
-	}
-
-	return processedCount != len(g.nodes)
 }
 
 func (g *Graph[T]) sortNodeIDs() ([]string, error) {
@@ -395,38 +331,6 @@ func copyInDegreeMap(original map[string]int) map[string]int {
 	copied := make(map[string]int, len(original))
 	maps.Copy(copied, original)
 	return copied
-}
-
-func initializeQueue(inDegree map[string]int) []string {
-	zeroInDegreeNodes := make([]string, 0)
-	for nodeID, degree := range inDegree {
-		if degree == 0 {
-			zeroInDegreeNodes = append(zeroInDegreeNodes, nodeID)
-		}
-	}
-	sort.Strings(zeroInDegreeNodes)
-	return zeroInDegreeNodes
-}
-
-func dequeue(queue *[]string) string {
-	firstNode := (*queue)[0]
-	*queue = (*queue)[1:]
-	return firstNode
-}
-
-func processNeighbors(
-	edges map[string][]string,
-	currentNode string,
-	inDegree map[string]int,
-	queue *[]string,
-) {
-	for _, neighborNode := range edges[currentNode] {
-		inDegree[neighborNode]--
-		if inDegree[neighborNode] == 0 {
-			insertPosition := sort.SearchStrings(*queue, neighborNode)
-			*queue = slices.Insert(*queue, insertPosition, neighborNode)
-		}
-	}
 }
 
 func (g *Graph[T]) sortNodeIDsWithPriority(priority map[string]int) ([]string, error) {

@@ -140,11 +140,6 @@ func (r *secretResolver) lookupFileSecret(name string) (string, bool) {
 	return val, ok
 }
 
-// IsSecretOption returns true if the given option has type "secret".
-func IsSecretOption(option config.FeatureConfigOption) bool {
-	return option.Type == optionTypeSecret
-}
-
 func parseFeatureSecretsFile(path string) (map[string]map[string]string, error) {
 	data, err := os.ReadFile(
 		path,

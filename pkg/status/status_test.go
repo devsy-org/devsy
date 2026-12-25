@@ -353,7 +353,13 @@ func TestRunReportsPanicBeforeRethrowing(t *testing.T) {
 
 func TestPlainReporterUsesASCIILifecycleMarkers(t *testing.T) {
 	var buf bytes.Buffer
-	r := NewPlainReporter(&buf, "up", map[Phase]string{PhaseBuildingImage: "Build image"})
+	r := newPlainReporter(
+		reporterConfig{
+			out:    &buf,
+			prefix: "up",
+			labels: map[Phase]string{PhaseBuildingImage: "Build image"},
+		},
+	)
 	r.Report(Event{Phase: PhaseBuildingImage, State: StateStarted})
 	r.Report(
 		Event{Phase: PhaseBuildingImage, State: StateSucceeded, Duration: 1500 * time.Millisecond},
@@ -374,7 +380,7 @@ func TestPlainReporterUsesASCIILifecycleMarkers(t *testing.T) {
 func TestPlainReporterRedactsEnvironmentSecrets(t *testing.T) {
 	t.Setenv("DEVSY_TEST_TOKEN", statusTestSecret)
 	var buf bytes.Buffer
-	r := NewPlainReporter(&buf, "up", nil)
+	r := newPlainReporter(reporterConfig{out: &buf, prefix: "up", labels: nil})
 	r.Report(Event{
 		Phase: PhaseFailed,
 		State: StateFailed,

@@ -101,12 +101,6 @@ func WithLFSMode(mode LFSMode) Option {
 	return func(c *cloneConfig) { c.lfsMode = mode }
 }
 
-// WithSkipLFS disables Git LFS smudge and hydration for the clone. Equivalent
-// to WithLFSMode(LFSSkip).
-func WithSkipLFS() Option {
-	return WithLFSMode(LFSSkip)
-}
-
 // WithAllowLFSInstall permits SetupLFS to install the git-lfs binary itself.
 func WithAllowLFSInstall(allow bool) Option {
 	return func(c *cloneConfig) { c.allowLFSInstall = allow }

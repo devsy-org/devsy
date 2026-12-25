@@ -31,13 +31,6 @@ const (
 	importedProfileName       = pkgconfig.BinaryName
 )
 
-// getRawConfig resolves the raw devcontainer config for the workspace, trying
-// each supported source in order and falling back to an auto-detected default
-// when none applies.
-func (r *runner) getRawConfig(options provider.CLIOptions) (*config.DevContainerConfig, error) {
-	return r.getRawConfigWithContext(context.Background(), options)
-}
-
 func (r *runner) getRawConfigWithContext(
 	ctx context.Context,
 	options provider.CLIOptions,
@@ -349,10 +342,6 @@ func (r *runner) rawConfigFromSourceWithContext(
 	default:
 		return nil, fmt.Errorf("unsupported devcontainer source kind %q", spec.Kind)
 	}
-}
-
-func (r *runner) importExternalDevContainer(srcPath string) (*config.DevContainerConfig, error) {
-	return r.importExternalDevContainerWithContext(context.Background(), srcPath)
 }
 
 func (r *runner) importExternalDevContainerWithContext(

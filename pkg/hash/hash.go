@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"hash/fnv"
 	"io"
 	"os"
 )
@@ -15,13 +14,6 @@ func String(s string) string {
 	_, _ = io.WriteString(hash, s)
 
 	return fmt.Sprintf("%x", hash.Sum(nil))
-}
-
-// StringToNumber hashes a given string to a number.
-func StringToNumber(s string) uint32 {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(s))
-	return h.Sum32()
 }
 
 // File hashes a given file to a sha256 string.
