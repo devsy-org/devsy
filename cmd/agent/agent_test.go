@@ -152,3 +152,79 @@ func TestSlug(t *testing.T) {
 	assert.Equal(t, "task", slug("???"))
 	assert.NoError(t, agenttask.ValidName(slug(strings.Repeat("Very long words ", 10))))
 }
+
+func hostGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := batch.GitOutput(t.Context(), batch.GitCall{Dir: dir}, args...)
+	require.NoError(t, err, strings.Join(args, " "))
+	return strings.TrimSpace(out)
+}
+
+func hostRepo(t *testing.T) (dir, head string) {
+	t.Helper()
+	dir = t.TempDir()
+	hostGit(t, dir, "init", "-q", "-b", "main")
+	hostGit(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.com",
+		"commit", "-q", "--allow-empty", "-m", "start")
+	return dir, hostGit(t, dir, "rev-parse", "HEAD")
+}
+
+func keptElsewhere(
+	t *testing.T,
+	from, base string,
+) (state *agenttask.State, bundle func(batch.Streams) error) {
+	t.Helper()
+	far := t.TempDir()
+	hostGit(t, far, "clone", "-q", from, ".")
+	hostGit(t, far, "-c", "user.name=t", "-c", "user.email=t@example.com",
+		"commit", "-q", "--allow-empty", "-m", "result")
+	commit := hostGit(t, far, "rev-parse", "HEAD")
+	hostGit(t, far, "update-ref", agenttask.KeptRef(fixName), commit)
+	state = &agenttask.State{
+		Name: fixName, BaseHead: base, Kept: true, KeptBranch: "agent/fix", KeptCommit: commit,
+	}
+	return state, func(streams batch.Streams) error {
+		return batch.Git(t.Context(), batch.GitCall{Dir: far, Stdout: streams.Stdout},
+			"bundle", "create", "--quiet", "-", agenttask.KeptRef(fixName))
+	}
+}
+
+func TestKeepBringsTheBranchToTheLocalRepositoryWithoutOverwriting(t *testing.T) {
+	local, base := hostRepo(t)
+	state, bundle := keptElsewhere(t, local, base)
+	kept := reply(agenttask.Reply{State: state})
+	before := reply(agenttask.Reply{State: &agenttask.State{Name: fixName, BaseHead: base}})
+
+	c, fake := testClient(before, kept, bundle)
+	require.NoError(t, c.keep(t.Context(), [2]string{"ws", fixName}, "agent/fix", local))
+	assert.Equal(t, state.KeptCommit, hostGit(t, local, "rev-parse", "agent/fix"))
+	assert.Equal(t, "main", hostGit(t, local, "rev-parse", "--abbrev-ref", "HEAD"))
+	assert.Contains(t, fake.scripts[2], "'bundle' '--have' '"+base+"'")
+
+	c, fake = testClient(kept, reply(agenttask.Reply{State: state}))
+	require.NoError(t, c.keep(t.Context(), [2]string{"ws", fixName}, "agent/fix", local))
+	assert.Len(t, fake.scripts, 2)
+
+	hostGit(t, local, "branch", "mine", base)
+	c, fake = testClient(before)
+	err := c.keep(t.Context(), [2]string{"ws", fixName}, "mine", local)
+	require.ErrorContains(t, err, "already exists")
+	assert.Len(t, fake.scripts, 1)
+	assert.Equal(t, base, hostGit(t, local, "rev-parse", "mine"))
+}
+
+func TestKeepLeavesAnUnrelatedCurrentFolderAlone(t *testing.T) {
+	local, base := hostRepo(t)
+	state, _ := keptElsewhere(t, local, base)
+	unrelated, _ := hostRepo(t)
+	hostGit(t, unrelated, "commit", "-q", "--amend", "--allow-empty", "-m", "another start",
+		"--author", "t <t@example.com>", "--date", "2001-01-01T00:00:00Z")
+	t.Chdir(unrelated)
+	c, fake := testClient(
+		reply(agenttask.Reply{State: &agenttask.State{Name: fixName, BaseHead: base}}),
+		reply(agenttask.Reply{State: state}),
+	)
+	require.NoError(t, c.keep(t.Context(), [2]string{"ws", fixName}, "agent/fix", ""))
+	assert.Len(t, fake.scripts, 2)
+	assert.Empty(t, hostGit(t, unrelated, "branch", "--list", "agent/fix"))
+}
