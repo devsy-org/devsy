@@ -11,6 +11,7 @@ interface Crumb {
 
 const LABELS: Record<string, string> = {
   workspaces: "Workspaces",
+  compare: "Compare agents",
   providers: "Providers",
   machines: "Machines",
   contexts: "Contexts",
