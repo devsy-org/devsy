@@ -155,8 +155,10 @@ func state(t *testing.T, c *Comparison, id string) *Candidate {
 
 func TestRunComparesTriesAndKeepsOneAsBranch(t *testing.T) {
 	f := newFixture(t)
-	opts := f.options(Agent{Name: writerAgent, Command: `echo "try $DEVSY_TRY: $DEVSY_TASK" > out.txt
-git add -A && git commit --quiet -m agent`})
+	opts := f.options(
+		Agent{Name: writerAgent, Command: `echo "try $DEVSY_TRY: $DEVSY_TASK" > out.txt
+git add -A && git commit --quiet -m agent`},
+	)
 	opts.Tries = 3
 	opts.TestCommand = `test "$DEVSY_TRY" != 2`
 	require.NoError(t, os.WriteFile(filepath.Join(f.source, "README.md"), []byte("mine\n"), 0o600))
