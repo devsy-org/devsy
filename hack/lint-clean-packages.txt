@@ -72,7 +72,7 @@
 ./pkg/clierr
 ./pkg/clihelp
 ./pkg/compress
-./pkg/copy
+./pkg/fscopy
 ./pkg/devcontainer/jsoncdepth
 ./pkg/devcontainer/metadata
 ./pkg/devpodimport

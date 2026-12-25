@@ -63,7 +63,7 @@ selection:
     - pkg/client/**
     - pkg/command/**
     - pkg/config/**
-    - pkg/copy/**
+    - pkg/fscopy/**
     - pkg/devcontainer/*.go
     - pkg/devcontainer/build/**
     - pkg/devcontainer/config/**
@@ -174,7 +174,7 @@ unit:
         - pkg/agent/delivery/*.go
         - pkg/command/*.go
         - pkg/config/*.go
-        - pkg/copy/*.go
+        - pkg/fscopy/*.go
         - pkg/daemon/agent/*.go
         - pkg/devcontainer/setup/*.go
         - pkg/driver/microsandbox/*.go
