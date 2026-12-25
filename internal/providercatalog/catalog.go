@@ -40,7 +40,16 @@ type Entry struct {
 	Name     string        `json:"name"`
 	Source   string        `json:"source"`
 	Requires []Requirement `json:"requires,omitempty"`
+
+	Status     string `json:"status,omitempty"`
+	ReplacedBy string `json:"replacedBy,omitempty"`
+	Message    string `json:"message,omitempty"`
 }
+
+const (
+	StatusDeprecated = "deprecated"
+	StatusRetired    = "retired"
+)
 
 type Requirement struct {
 	From  string `json:"from"`
@@ -90,9 +99,21 @@ func EmbeddedNames() []string {
 func (c *Catalog) Names() []string {
 	names := make([]string, 0, len(c.entries))
 	for _, entry := range c.entries {
+		if entry.Status == StatusRetired {
+			continue
+		}
 		names = append(names, entry.Name)
 	}
 	return names
+}
+
+func (c *Catalog) Entry(name string) (Entry, bool) {
+	for _, entry := range c.entries {
+		if entry.Name == name {
+			return entry, true
+		}
+	}
+	return Entry{}, false
 }
 
 func (c *Catalog) Source(name string) (string, bool) {
@@ -183,6 +204,11 @@ func parse(data []byte) (*Catalog, error) {
 	}
 	if len(entries) == 0 {
 		return nil, errors.New("provider catalog has no usable entries")
+	}
+	for i := range entries {
+		if entries[i].ReplacedBy == entries[i].Name || !seen[entries[i].ReplacedBy] {
+			entries[i].ReplacedBy = ""
+		}
 	}
 	slices.SortFunc(entries, func(a, b Entry) int { return strings.Compare(a.Name, b.Name) })
 	return &Catalog{entries: entries}, nil
