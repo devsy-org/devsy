@@ -204,6 +204,7 @@ export const compareMockCommands: Record<string, Handler> = {
     return found
   },
   compare_diff: () => MOCK_DIFF,
+  compare_log: () => "",
   compare_start: (args) => {
     const request = args as unknown as CompareStartRequest
     const agents = request.agents.map(parseAgentEntry)
