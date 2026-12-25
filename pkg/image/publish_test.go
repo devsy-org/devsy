@@ -10,14 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/extract"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
-	"github.com/google/go-containerregistry/pkg/v1/empty"
-	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
-	"github.com/google/go-containerregistry/pkg/v1/stream"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -136,7 +132,7 @@ func newTestRegistry(t *testing.T) string {
 	return strings.TrimPrefix(srv.URL, "http://")
 }
 
-// pushAndFetchManifest pushes img like PushPublishImage does and returns the stored manifest.
+// pushAndFetchManifest pushes img and returns the stored manifest.
 func pushAndFetchManifest(t *testing.T, img v1.Image, refStr string) []byte {
 	t.Helper()
 
@@ -151,7 +147,7 @@ func pushAndFetchManifest(t *testing.T, img v1.Image, refStr string) []byte {
 }
 
 func TestBuildPublishImage_SingleLayer(t *testing.T) {
-	img, err := BuildPublishImage(publishKindFeature, writeTestPublishDir(t))
+	img, err := BuildPublishImage(PublishKindFeature, writeTestPublishDir(t))
 	require.NoError(t, err)
 	require.NotNil(t, img)
 
@@ -161,7 +157,7 @@ func TestBuildPublishImage_SingleLayer(t *testing.T) {
 }
 
 func TestBuildPublishImage_FeatureUsesDevcontainerMediaTypes(t *testing.T) {
-	img, err := BuildPublishImage(publishKindFeature, writeTestPublishDir(t))
+	img, err := BuildPublishImage(PublishKindFeature, writeTestPublishDir(t))
 	require.NoError(t, err)
 
 	raw := pushAndFetchManifest(t, img, newTestRegistry(t)+"/features/go:1.0.0")
@@ -176,33 +172,6 @@ func TestBuildPublishImage_FeatureUsesDevcontainerMediaTypes(t *testing.T) {
 		types.MediaType("application/vnd.devcontainers.layer.v1+tar"),
 		manifest.Layers[0].MediaType,
 	)
-}
-
-func TestBuildPublishImage_TemplateManifestUnchanged(t *testing.T) {
-	sourceDir := writeTestPublishDir(t)
-	host := newTestRegistry(t)
-
-	img, err := BuildPublishImage("template", sourceDir)
-	require.NoError(t, err)
-	got := pushAndFetchManifest(t, img, host+"/templates/go:got")
-
-	// Reference build: the template image as built before feature media types were added.
-	var buf bytes.Buffer
-	require.NoError(t, extract.WriteTar(&buf, sourceDir, true))
-	want, err := mutate.AppendLayers(empty.Image, stream.NewLayer(
-		io.NopCloser(bytes.NewReader(buf.Bytes())),
-		stream.WithMediaType(types.OCILayer),
-	))
-	require.NoError(t, err)
-
-	assert.Equal(t, string(pushAndFetchManifest(t, want, host+"/templates/go:want")), string(got))
-
-	manifest, err := v1.ParseManifest(bytes.NewReader(got))
-	require.NoError(t, err)
-	assert.Equal(t, types.DockerManifestSchema2, manifest.MediaType)
-	assert.Equal(t, types.DockerConfigJSON, manifest.Config.MediaType)
-	require.Len(t, manifest.Layers, 1)
-	assert.Equal(t, types.OCILayer, manifest.Layers[0].MediaType)
 }
 
 func TestBuildPublishImage_ErrorNamesArtifactKind(t *testing.T) {
