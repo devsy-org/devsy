@@ -185,6 +185,9 @@ func (e *Engine) preflight(ctx context.Context, _ *Step) error {
 	if err := samePlatform(j.Source.Name, srcArch, j.Target.Name, dstArch); err != nil {
 		return err
 	}
+	if err := e.differentDaemons(ctx); err != nil {
+		return err
+	}
 	var taken []string
 	for _, c := range j.Containers {
 		if j.Target.Exists(ctx, "container", c.Name) {
@@ -580,4 +583,24 @@ func samePlatform(source, sourcePlatform, target, targetPlatform string) error {
 		"%s is %s and %s is %s: the container cannot move as it is and has to be rebuilt there",
 		source, sourcePlatform, target, targetPlatform,
 	)
+}
+
+func (e *Engine) differentDaemons(ctx context.Context) error {
+	j := e.Journal
+	source, err := j.Source.Run(ctx, "info", "--format", "{{.ID}}")
+	if err != nil {
+		return err
+	}
+	target, err := j.Target.Run(ctx, "info", "--format", "{{.ID}}")
+	if err != nil {
+		return err
+	}
+	return sameDaemon(j.Source.Name, source, j.Target.Name, target)
+}
+
+func sameDaemon(source, sourceID, target, targetID string) error {
+	if sourceID == "" || sourceID != targetID {
+		return nil
+	}
+	return fmt.Errorf("%s and %s are the same Docker host: there is nowhere to move to", source, target)
 }

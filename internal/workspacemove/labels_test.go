@@ -22,3 +22,9 @@ func TestSamePlatformRefusesAnotherProcessorType(t *testing.T) {
 	err := samePlatform("laptop", "linux/aarch64", "server", "linux/x86_64")
 	require.ErrorContains(t, err, "laptop is linux/aarch64 and server is linux/x86_64")
 }
+
+func TestSameDaemonIsRefused(t *testing.T) {
+	require.NoError(t, sameDaemon("laptop", "aaa", "server", "bbb"))
+	require.NoError(t, sameDaemon("laptop", "", "server", ""))
+	require.ErrorContains(t, sameDaemon("laptop", "aaa", "server", "aaa"), "same Docker host")
+}
