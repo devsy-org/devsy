@@ -224,8 +224,17 @@ func hint(store compare.Store, c *compare.Comparison, candidate *compare.Candida
 	case logged:
 		parts = append(parts, "log: "+store.LogPath(c.Name, candidate))
 	}
+	parts = append(parts, startHint(c, candidate)...)
 	if candidate.WorkspaceKept {
 		parts = append(parts, "workspace "+candidate.Workspace+" is kept")
 	}
 	return strings.Join(parts, "; ")
+}
+
+func startHint(c *compare.Comparison, candidate *compare.Candidate) []string {
+	if !strings.HasPrefix(candidate.Error, "start workspace") || len(c.Candidates) < 2 {
+		return nil
+	}
+	return []string{"if the project fixes a port or a container name, run with " +
+		names.FlagValue(names.Parallel, "1")}
 }
