@@ -324,3 +324,36 @@ func TestNewRejectsBadInput(t *testing.T) {
 	assert.Equal(t, []string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"},
 		MissingLogin(Agent{Name: "claude", Command: presets["claude"].Command}, nil))
 }
+
+func TestReviewPointsAtRiskyChanges(t *testing.T) {
+	f := newFixture(t)
+	require.NoError(
+		t,
+		os.WriteFile(filepath.Join(f.source, "a_test.go"), []byte("package a\n"), 0o600),
+	)
+	runGit(t, f.source, "add", "-A")
+	runGit(t, f.source, "commit", "--quiet", "-m", "tests")
+	opts := f.options(Agent{Name: "agent", Command: `echo more >> README.md
+if [ "$DEVSY_TRY" = 2 ]; then rm a_test.go; echo x > go.mod; fi`})
+	opts.Tries = 2
+	c, err := New("review", opts)
+	require.NoError(t, err)
+	require.NoError(t, f.runner.Run(context.Background(), c))
+
+	reviews, err := f.runner.Store.Review(context.Background(), c)
+
+	require.NoError(t, err)
+	require.Len(t, reviews, 2)
+	assert.Equal(t, []string{"not tested"}, reviews[0].Watch)
+	assert.Equal(t, []string{
+		"not tested",
+		"removes or rewrites lines in test files",
+		"deletes files",
+		"changes dependencies",
+	}, reviews[1].Watch)
+	only := map[string]bool{}
+	for _, file := range reviews[1].Files {
+		only[file.Path] = file.Only
+	}
+	assert.Equal(t, map[string]bool{"README.md": false, "a_test.go": true, "go.mod": true}, only)
+}
