@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/devsy-org/devsy/pkg/platformclient"
+	"github.com/devsy-org/devsy/internal/platformclient"
 )
 
 // certificateText replaces every certificate failure. The underlying error

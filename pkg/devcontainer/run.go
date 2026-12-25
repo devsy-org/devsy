@@ -106,6 +106,7 @@ type runner struct {
 	agentPath        string
 	agentDownloadURL string
 
+	warnedSettings          []string
 	localWorkspaceFolder    string
 	generatedBuildArtifacts []config.GeneratedBuildArtifact
 	generatedBuildContext   string
@@ -201,6 +202,14 @@ func (r *runner) Up(
 		substitutedConfig, options, substitutionContext.DevContainerID,
 	); err != nil {
 		return nil, err
+	}
+	if err := r.checkTrust(options.HostTrust, r.hostSettings(
+		substitutedConfig, substitutionContext.DevContainerID,
+	)); err != nil {
+		return nil, err
+	}
+	if options.TrustCheckOnly {
+		return &config.Result{}, nil
 	}
 	if err := r.checkSelectionBeforeInitialize(
 		ctx,

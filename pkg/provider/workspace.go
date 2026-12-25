@@ -274,6 +274,8 @@ type CLIOptions struct {
 	Recreate                    bool              `json:"recreate,omitempty"`
 	Recovery                    bool              `json:"recovery,omitempty"`
 	RestrictHostAccess          bool              `json:"restrictHostAccess,omitempty"`
+	HostTrust                   string            `json:"hostTrust,omitempty"`
+	TrustCheckOnly              bool              `json:"trustCheckOnly,omitempty"`
 	Prebuild                    bool              `json:"prebuild,omitempty"`
 	Reset                       bool              `json:"reset,omitempty"`
 	NoAutoStart                 bool              `json:"noAutoStart,omitempty"`
@@ -298,6 +300,7 @@ type CLIOptions struct {
 	// SSHAuthSockID is used when looking for SSH_AUTH_SOCK, defaults to a new
 	// random ID if not set (only used for browser IDEs).
 	SSHAuthSockID              string   `json:"sshAuthSockID,omitempty"`
+	DisableSSHAgentForwarding  bool     `json:"disableSshAgentForwarding,omitempty"`
 	StrictHostKeyChecking      bool     `json:"strictHostKeyChecking,omitempty"`
 	AdditionalFeatures         string   `json:"additionalFeatures,omitempty"`
 	ExtraDevContainerPath      string   `json:"extraDevContainerPath,omitempty"`

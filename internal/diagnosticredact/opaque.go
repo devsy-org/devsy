@@ -24,7 +24,7 @@ func maskDiagnostic(redactor *redact.Redactor, raw string, fallback maskRecord) 
 	}
 	registered := redactor.RedactRegistered(raw)
 	if opener := strings.IndexAny(raw, "{["); opener >= 0 {
-		return retainedPrefix(redactor.Mask(), raw[:opener], registered, raw != registered)
+		return retainedPrefix(redactor.Mask(), raw, raw[:opener], registered)
 	}
 	if class == unclassifiedLabel {
 		return redactor.Mask()
@@ -34,9 +34,9 @@ func maskDiagnostic(redactor *redact.Redactor, raw string, fallback maskRecord) 
 
 type maskRecord func(*redact.Redactor, string) string
 
-func retainedPrefix(mask, prefix, registered string, changed bool) string {
+func retainedPrefix(mask, raw, prefix, registered string) string {
 	// An unchanged-looking prefix can include the start of a replacement marker.
-	if changed &&
+	if raw != registered &&
 		(!strings.HasPrefix(registered, prefix) || strings.IndexByte(prefix, mask[0]) >= 0) {
 		return mask
 	}

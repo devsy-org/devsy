@@ -11,6 +11,7 @@ formatters:
   exclusions:
     paths:
       - ".*\\.pb\\.go$"
+      - "^internal/ssh/"
 linters:
   enable:
     - bodyclose
@@ -60,6 +61,8 @@ linters:
     - usetesting
     - whitespace
   exclusions:
+    paths:
+      - "^internal/ssh/"
     rules:
       - path: ".*\\.pb\\.go$"
         linters:
@@ -158,7 +161,7 @@ linters:
         retired:
           deny:
             - pkg: "github.com/devsy-org/devsy/pkg/ssh/server/port$"
-              desc: use github.com/devsy-org/devsy/pkg/port
+              desc: use github.com/devsy-org/devsy/internal/port
             - pkg: "github.com/devsy-org/devsy/pkg/util$"
               desc: import the package that owns the helper
             - pkg: "github.com/devsy-org/devsy/pkg/util/"

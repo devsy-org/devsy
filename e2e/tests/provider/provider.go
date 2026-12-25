@@ -343,7 +343,7 @@ spec:
 					if err != nil {
 						return "error"
 					}
-					return string(status.State)
+					return status.State
 				}).WithTimeout(30 * time.Second).
 					WithPolling(1 * time.Second).
 					Should(gomega.Equal("Running"))

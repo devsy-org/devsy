@@ -121,7 +121,7 @@ func (s *Store) reserve(previous keyRecord, now time.Time, records []keyRecord) 
 	}
 	// The key must survive a crash before the session is published.
 	record := keyRecord{V: keySchemaVersion, Hash: previous.Hash, Session: id, Created: now}
-	if err := s.writeKey(record, previous.Session != ""); err != nil {
+	if err := s.writeKey(record, previous.Session); err != nil {
 		return Admission{}, err
 	}
 	sess, err := s.createQueued(id, now, seq)
@@ -181,7 +181,7 @@ type capacity struct {
 	maxSeq         uint64
 }
 
-func (c capacity) nextSeq() (uint64, error) {
+func (c *capacity) nextSeq() (uint64, error) {
 	if c.maxSeq == math.MaxUint64 {
 		return 0, errSeqExhausted
 	}

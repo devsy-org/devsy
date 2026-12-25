@@ -6,8 +6,8 @@ import (
 	"net"
 	"strconv"
 
+	portpkg "github.com/devsy-org/devsy/internal/port"
 	"github.com/devsy-org/devsy/pkg/log"
-	portpkg "github.com/devsy-org/devsy/pkg/port"
 	"github.com/devsy-org/devsy/pkg/random"
 )
 

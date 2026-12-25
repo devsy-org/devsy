@@ -191,7 +191,7 @@ func (s *localStore) Delete(contextName, name string) error {
 // environment operations need only the env lock. The catalog is read while
 // holding that lock; only a catalog containing legacy env entries requires
 // reacquiring both locks in the established order.
-func (s *localStore) locked() (func(), map[string]any, error) {
+func (s *localStore) locked() (unlock func(), catalog map[string]any, err error) {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return nil, nil, err
 	}
@@ -199,7 +199,7 @@ func (s *localStore) locked() (func(), map[string]any, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	catalog, err := loadMigrationCatalog(filepath.Join(s.dir, "secrets.yaml"))
+	catalog, err = loadMigrationCatalog(filepath.Join(s.dir, "secrets.yaml"))
 	if err != nil {
 		releaseLocks(envReleases)
 		return nil, nil, err
@@ -326,21 +326,22 @@ func loadMigrationCatalog(path string) (map[string]any, error) {
 	// #nosec G304 -- path is secrets.yaml under the selected config directory.
 	raw, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return nil, nil
+		return map[string]any{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	return parseMigrationCatalog(raw), nil
+}
+
+func parseMigrationCatalog(raw []byte) map[string]any {
 	var catalog map[string]any
 	// Independent env operations remain usable if the secret catalog is corrupt
 	// or its schema semantics are unknown to this implementation.
-	if err := yaml.Unmarshal(raw, &catalog); err != nil {
-		return nil, nil
+	if err := yaml.Unmarshal(raw, &catalog); err != nil || !supportedMigrationSchema(catalog) {
+		return map[string]any{}
 	}
-	if !supportedMigrationSchema(catalog) {
-		return nil, nil
-	}
-	return catalog, nil
+	return catalog
 }
 
 func supportedMigrationSchema(catalog map[string]any) bool {

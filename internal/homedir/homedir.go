@@ -2,6 +2,7 @@ package homedir
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -49,7 +50,7 @@ func homeFromEnv() string {
 // homeFromPlatform resolves the home directory using platform-specific
 // mechanisms. done reports whether the resolution is authoritative; when
 // false the caller should fall back to the shell.
-func homeFromPlatform() (string, bool, error) {
+func homeFromPlatform() (home string, done bool, err error) {
 	switch runtime.GOOS {
 	case "windows":
 		home, err := homeFromWindows()
@@ -77,7 +78,7 @@ func homeFromWindows() (string, error) {
 
 func homeFromDarwin() string {
 	var stdout bytes.Buffer
-	cmd := exec.Command(
+	cmd := exec.CommandContext(context.Background(),
 		"sh",
 		"-c",
 		`dscl -q . -read /Users/"$(whoami)" NFSHomeDirectory | sed 's/^[^ ]*: //'`,
@@ -92,7 +93,7 @@ func homeFromDarwin() string {
 func homeFromGetent() (home string, done bool, err error) {
 	var stdout bytes.Buffer
 	// #nosec G204 -- shell/utility path resolved internally, arguments are not user-tainted
-	cmd := exec.Command("getent", "passwd", strconv.Itoa(os.Getuid()))
+	cmd := exec.CommandContext(context.Background(), "getent", "passwd", strconv.Itoa(os.Getuid()))
 	cmd.Stdout = &stdout
 	if runErr := cmd.Run(); runErr != nil {
 		// If the error is ErrNotFound, we return it. Otherwise, we ignore it.
@@ -119,7 +120,7 @@ func homeFromShell() (string, error) {
 	}
 
 	var stdout bytes.Buffer
-	cmd := exec.Command("sh", "-c", "cd && pwd")
+	cmd := exec.CommandContext(context.Background(), "sh", "-c", "cd && pwd")
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {
 		return "", err

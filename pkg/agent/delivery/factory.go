@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/devsy-org/devsy/internal/inject"
 	"github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/driver"
-	"github.com/devsy-org/devsy/pkg/inject"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 )

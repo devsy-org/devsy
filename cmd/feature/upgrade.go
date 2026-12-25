@@ -2,12 +2,16 @@ package feature
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	devconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
+	pkgfeature "github.com/devsy-org/devsy/pkg/devcontainer/feature"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -31,8 +35,10 @@ func NewUpgradeCmd(f *flags.GlobalFlags) *cobra.Command {
 		Short: "Upgrade devcontainer feature versions to the latest available",
 		Long: `Upgrade devcontainer feature versions to the latest available.
 
-Versions are updated in devcontainer.json. Pass feature names to upgrade only
-those features, or none to upgrade all outdated features.`,
+The lockfile is refreshed to the newest release each version in
+devcontainer.json allows. A version in devcontainer.json changes only when a
+newer release falls outside it, and keeps the same precision. Pass feature
+names to upgrade only those features, or none to upgrade all of them.`,
 		RunE: func(cobraCmd *cobra.Command, args []string) error {
 			return cmd.Run(cobraCmd.Context(), args)
 		},
@@ -65,18 +71,101 @@ func (cmd *UpgradeCmd) Run(ctx context.Context, targets []string) error {
 		return nil
 	}
 
-	outdated := cmd.findUpgradeable(parsedConfig.Features, targets)
-	if len(outdated) == 0 {
-		_, _ = fmt.Fprintln(os.Stdout, allUpToDateMessage)
-		return nil
-	}
+	locked := readLocked(parsedConfig.Origin)
+	outdated := cmd.findUpgradeable(parsedConfig.Features, targets, locked)
 
 	if cmd.DryRun {
+		if len(outdated) == 0 {
+			_, _ = fmt.Fprintln(os.Stdout, allUpToDateMessage)
+			return nil
+		}
 		printOutdatedTable(outdated)
 		return nil
 	}
 
-	return cmd.applyUpgrades(parsedConfig.Origin, outdated)
+	if _, err := os.Stat(pkgfeature.LockfilePath(parsedConfig.Origin)); err != nil {
+		return cmd.upgradeConfig(parsedConfig.Origin, outdated)
+	}
+	return cmd.upgradeLocked(ctx, parsedConfig.Origin, targets, outdated)
+}
+
+func (cmd *UpgradeCmd) upgradeConfig(configPath string, outdated []outdatedEntry) error {
+	raised := 0
+	for _, entry := range outdated {
+		if _, ok := raisedPin(entry); ok {
+			raised++
+		}
+	}
+	if raised == 0 {
+		_, _ = fmt.Fprintln(os.Stdout, allUpToDateMessage)
+		return nil
+	}
+	if err := cmd.applyUpgrades(configPath, outdated); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(os.Stdout, "Upgraded %d feature(s).\n", raised)
+	return nil
+}
+
+func (cmd *UpgradeCmd) upgradeLocked(
+	ctx context.Context,
+	configPath string,
+	targets []string,
+	outdated []outdatedEntry,
+) error {
+	locked := readLocked(configPath)
+	//nolint:gosec // G304 -- configPath is from parsed devcontainer config
+	original, err := os.ReadFile(configPath)
+	if err != nil {
+		return fmt.Errorf("read config file: %w", err)
+	}
+	if err := cmd.applyUpgrades(configPath, outdated); err != nil {
+		return err
+	}
+	if err := cmd.refreshLockfile(ctx, targets); err != nil {
+		//nolint:gosec // G306 -- matching existing file permissions in the codebase
+		restoreErr := os.WriteFile(configPath, original, 0o644)
+		return errors.Join(fmt.Errorf("refresh lockfile: %w", err), restoreErr)
+	}
+	reportUpgrades(locked, readLocked(configPath))
+	return nil
+}
+
+func (cmd *UpgradeCmd) refreshLockfile(ctx context.Context, targets []string) error {
+	parsedConfig, err := cmd.loadConfig(ctx)
+	if err != nil {
+		return err
+	}
+	return pkgfeature.RefreshLockfile(ctx, parsedConfig, targetFilter(targets))
+}
+
+func targetFilter(targets []string) func(string) bool {
+	targetSet := make(map[string]bool, len(targets))
+	for _, t := range targets {
+		targetSet[normalizeFeatureRef(t)] = true
+	}
+	return func(featureID string) bool {
+		return len(targetSet) == 0 || matchesTarget(featureID, targetSet)
+	}
+}
+
+func reportUpgrades(before, after map[string]pkgfeature.LockedFeature) {
+	changed := 0
+	for _, id := range slices.Sorted(maps.Keys(after)) {
+		old, existed := before[id]
+		if existed && old.Integrity == after[id].Integrity {
+			continue
+		}
+		changed++
+		if existed {
+			_, _ = fmt.Fprintf(os.Stdout, "%s: %s -> %s\n", id, old.Version, after[id].Version)
+		} else {
+			_, _ = fmt.Fprintf(os.Stdout, "%s: locked %s\n", id, after[id].Version)
+		}
+	}
+	if changed == 0 {
+		_, _ = fmt.Fprintln(os.Stdout, allUpToDateMessage)
+	}
 }
 
 func (cmd *UpgradeCmd) loadConfig(ctx context.Context) (*devconfig.DevContainerConfig, error) {
@@ -88,24 +177,19 @@ func (cmd *UpgradeCmd) loadConfig(ctx context.Context) (*devconfig.DevContainerC
 	return loader.loadConfig(ctx)
 }
 
-func (cmd *UpgradeCmd) findUpgradeable(features map[string]any, targets []string) []outdatedEntry {
-	targetSet := make(map[string]bool, len(targets))
-	for _, t := range targets {
-		targetSet[normalizeFeatureRef(t)] = true
-	}
-
-	var results []outdatedEntry
-	for featureID := range features {
-		if len(targetSet) > 0 && !matchesTarget(featureID, targetSet) {
-			continue
-		}
-
-		entry, ok := checkFeatureVersion(featureID)
-		if ok {
-			results = append(results, entry)
+func (cmd *UpgradeCmd) findUpgradeable(
+	features map[string]any,
+	targets []string,
+	locked map[string]pkgfeature.LockedFeature,
+) []outdatedEntry {
+	wanted := targetFilter(targets)
+	selected := map[string]any{}
+	for featureID, options := range features {
+		if wanted(featureID) {
+			selected[featureID] = options
 		}
 	}
-	return results
+	return checkOutdatedFeatures(selected, locked)
 }
 
 // normalizeFeatureRef strips the tag from a feature reference for matching.
@@ -130,18 +214,24 @@ func (cmd *UpgradeCmd) applyUpgrades(configPath string, outdated []outdatedEntry
 	}
 
 	content := string(raw)
+	rewritten := 0
 	for _, entry := range outdated {
-		old := entry.repo + ":" + entry.current
-		updated := entry.repo + ":" + entry.latest
-		content = strings.ReplaceAll(content, old, updated)
-		log.Infof("upgraded %s: %s to %s", entry.repo, entry.current, entry.latest)
+		pin, ok := raisedPin(entry)
+		if !ok {
+			continue
+		}
+		updated := normalizeFeatureRef(entry.id) + ":" + pin
+		content = strings.ReplaceAll(content, `"`+entry.id+`"`, `"`+updated+`"`)
+		log.Infof("upgraded %s to %s in devcontainer.json", entry.id, updated)
+		rewritten++
+	}
+	if rewritten == 0 {
+		return nil
 	}
 
 	//nolint:gosec // G306 -- matching existing file permissions in the codebase
 	if err := os.WriteFile(configPath, []byte(content), 0o644); err != nil {
 		return fmt.Errorf("write config file: %w", err)
 	}
-
-	_, _ = fmt.Fprintf(os.Stdout, "Upgraded %d feature(s).\n", len(outdated))
 	return nil
 }

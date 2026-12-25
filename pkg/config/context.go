@@ -24,6 +24,7 @@ const (
 	ContextOptionSSHAgentForwarding       = "SSH_AGENT_FORWARDING"
 	ContextOptionSSHConfigPath            = "SSH_CONFIG_PATH"
 	ContextOptionSSHConfigIncludePath     = "SSH_CONFIG_INCLUDE_PATH"
+	ContextOptionWorkspaceTrust           = "WORKSPACE_TRUST"
 	ContextOptionAgentInjectTimeout       = "AGENT_INJECT_TIMEOUT"
 	ContextOptionRegistryCache            = "REGISTRY_CACHE"
 	ContextOptionSSHStrictHostKeyChecking = "SSH_STRICT_HOST_KEY_CHECKING"
@@ -52,6 +53,12 @@ var ContextOptions = []ContextOption{
 		Description: "Specifies if Devsy should forward host GitHub CLI authentication into the workspace",
 		Default:     BoolFalse,
 		Enum:        []string{BoolTrue, BoolFalse},
+	},
+	{
+		Name: ContextOptionWorkspaceTrust,
+		Description: "Specifies what happens before an unknown repository gets access to this computer: " +
+			"ask stops until you trust it, always never asks",
+		Enum: []string{"ask", "always"},
 	},
 	{
 		Name:        ContextOptionWSLgEnabled,

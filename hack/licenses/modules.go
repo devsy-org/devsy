@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,7 +58,15 @@ func encodeModules(modules map[string]goModule) ([]byte, error) {
 }
 
 func (g generator) buildModules(goos, goarch string) (map[string]goModule, error) {
-	cmd := exec.Command("go", "list", "-deps", "-mod=readonly", "-json", "./...")
+	cmd := exec.CommandContext(
+		context.Background(),
+		"go",
+		"list",
+		"-deps",
+		"-mod=readonly",
+		"-json",
+		"./...",
+	)
 	cmd.Dir = g.root
 	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch)
 	var out bytes.Buffer

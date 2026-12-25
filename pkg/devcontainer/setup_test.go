@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"reflect"
+	"runtime"
 	"testing"
 	"time"
 
@@ -199,11 +200,16 @@ func TestShouldChownWorkspace(t *testing.T) {
 		isDockerDriver   bool
 		isPodman         bool
 		driverNeedsChown bool
+		files            workspaceFiles
 		want             bool
 	}{
 		{
-			name: "linux docker host always chowns",
+			name: "linux docker host chowns files devsy placed there",
 			goos: goosLinux, isDockerDriver: true, isPodman: false, want: true,
+		},
+		{
+			name: "linux docker host keeps the owner of the user's own files",
+			goos: goosLinux, isDockerDriver: true, files: userFiles, want: false,
 		},
 		{
 			name: "non-docker driver always chowns (stream mounts)",
@@ -244,7 +250,9 @@ func TestShouldChownWorkspace(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := shouldChownWorkspace(c.goos, c.isPodman, !c.isDockerDriver || c.driverNeedsChown)
+			got := shouldChownWorkspace(
+				c.goos, c.isPodman, !c.isDockerDriver || c.driverNeedsChown, c.files,
+			)
 			if got != c.want {
 				t.Errorf("shouldChownWorkspace(%q, %v, %v) = %v, want %v",
 					c.goos, c.isPodman, !c.isDockerDriver || c.driverNeedsChown, got, c.want)
@@ -745,7 +753,7 @@ func TestExecSetupSSHServerArgvActivityRetainsCallerCancellation(t *testing.T) {
 
 func TestBuildSetupCommandKeepsQuotedAgentPath(t *testing.T) {
 	r := setupSSHArgvRunner(&mockDriver{})
-	command := r.buildSetupCommand("setup info", "workspace info")
+	command := r.buildSetupCommand("setup info", "workspace info", devsyFiles, nil)
 	assert.Contains(
 		t,
 		command,
@@ -771,4 +779,115 @@ func TestExecSetupSSHServerWithoutGeneratedArgvKeepsShell(t *testing.T) {
 	}, agent.ExecStartupWatchdogOptions{}))
 	assert.Equal(t, 1, shellCalls)
 	assert.Zero(t, argvCalls)
+}
+
+func TestMountedWorkspaceFiles(t *testing.T) {
+	const local, folder = "/home/dev/project", "/workspaces/project"
+	bind := func(destination string) config.ContainerMount {
+		return config.ContainerMount{Type: mountTypeBind, Destination: destination}
+	}
+	cases := map[string]struct {
+		content string
+		mount   config.ContainerMount
+		want    workspaceFiles
+	}{
+		"local folder bound in place": {local, bind(folder), userFiles},
+		"parent of the folder bound":  {local, bind("/workspaces"), userFiles},
+		"bind inside the folder":      {local, bind(folder + "/data"), userFiles},
+		"unrelated bind":              {local, bind("/var/run/docker.sock"), devsyFiles},
+		"sibling with a shared name":  {local, bind(folder + "-other"), devsyFiles},
+		"named volume": {
+			local,
+			config.ContainerMount{Type: mountTypeVolume, Destination: folder},
+			false,
+		},
+		"uploaded copy": {"/var/devsy/content", bind(folder), devsyFiles},
+	}
+	fakeHostUID(t, 1000)
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			r := &runner{workspaceConfig: &provider2.AgentWorkspaceInfo{
+				ContentFolder: c.content,
+				Workspace: &provider2.Workspace{
+					Source: provider2.WorkspaceSource{LocalFolder: local},
+				},
+			}}
+
+			got := r.mountedWorkspaceFiles(&setupContainerParams{
+				containerDetails: &config.ContainerDetails{
+					Mounts: []config.ContainerMount{c.mount},
+				},
+				substitutionContext: &config.SubstitutionContext{ContainerWorkspaceFolder: folder},
+			})
+
+			assert.Equal(t, c.want, got)
+		})
+	}
+}
+
+func fakeHostUID(t *testing.T, uid int) {
+	t.Helper()
+	previous := hostUID
+	hostUID = func() int { return uid }
+	t.Cleanup(func() { hostUID = previous })
+}
+
+func TestMountedWorkspaceFilesOnRootHost(t *testing.T) {
+	const local, folder = "/home/dev/project", "/workspaces/project"
+	fakeHostUID(t, 0)
+	r := &runner{workspaceConfig: &provider2.AgentWorkspaceInfo{
+		ContentFolder: local,
+		Workspace: &provider2.Workspace{
+			Source: provider2.WorkspaceSource{LocalFolder: local},
+		},
+	}}
+
+	got := r.mountedWorkspaceFiles(&setupContainerParams{
+		containerDetails: &config.ContainerDetails{
+			Mounts: []config.ContainerMount{{Type: mountTypeBind, Destination: folder}},
+		},
+		substitutionContext: &config.SubstitutionContext{ContainerWorkspaceFolder: folder},
+	})
+
+	assert.Equal(t, devsyFiles, got)
+}
+
+func TestNestedVolumes(t *testing.T) {
+	const folder, modules = "/workspaces/project", "/workspaces/project/node_modules"
+	mount := func(kind, destination string) config.ContainerMount {
+		return config.ContainerMount{Type: kind, Destination: destination}
+	}
+
+	got := nestedVolumes(&setupContainerParams{
+		containerDetails: &config.ContainerDetails{Mounts: []config.ContainerMount{
+			mount(mountTypeBind, folder),
+			mount(mountTypeVolume, modules),
+			mount(mountTypeVolume, "/var/lib/db"),
+			mount(mountTypeBind, folder+"/shared"),
+			mount("tmpfs", folder+"/tmp"),
+		}},
+		substitutionContext: &config.SubstitutionContext{ContainerWorkspaceFolder: folder},
+	})
+
+	assert.Equal(t, []string{modules}, got)
+}
+
+type hostOwnedDriver struct{ *mockDriver }
+
+func (hostOwnedDriver) RequiresWorkspaceChown() bool { return false }
+
+func TestSetupCommandChownsOnlyNestedVolumesOfUserFiles(t *testing.T) {
+	if runtime.GOOS != goosLinux {
+		t.Skip("volumes are only handed over on a Linux host")
+	}
+	r := &runner{
+		workspaceConfig: &provider2.AgentWorkspaceInfo{},
+		driver:          hostOwnedDriver{&mockDriver{}},
+	}
+	args := []string{}
+
+	r.addChownFlag(&args, userFiles, []string{"/workspaces/my app/node_modules"})
+
+	assert.NotContains(t, args, "--chown-workspace")
+	assert.Equal(t, []string{"--chown-volume", "'/workspaces/my app/node_modules'"}, args)
 }

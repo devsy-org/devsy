@@ -72,7 +72,7 @@ func fillBenchDay(w *bufio.Writer, day string, mib int) error {
 	pad := strings.Repeat("x", 250)
 	for written, n := 0, 0; written < mib<<20; n++ {
 		line := fmt.Sprintf(
-			`{"id":"%s-%d","type":"egress.allow_summary","session":"p-bench","data":{"pad":"%s"}}`,
+			`{"id":"%s-%d","type":"egress.allow_summary","session":"p-bench","data":{"pad":%q}}`,
 			day,
 			n,
 			pad,

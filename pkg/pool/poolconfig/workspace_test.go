@@ -76,7 +76,7 @@ func (s *PoolConfigSuite) TestWorkspaceLimitRejections() {
 
 func (s *PoolConfigSuite) TestWorkspaceLimitsUseStrictSchema() {
 	_, err := Parse(append(s.readMinimal(), workspaceLimitYAML("CPUs: 2")...))
-	s.ErrorContains(err, "spec.workspace.limits")
+	s.Require().ErrorContains(err, "spec.workspace.limits")
 	s.ErrorContains(err, "unknown field")
 }
 

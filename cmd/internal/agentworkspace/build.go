@@ -34,8 +34,8 @@ func (cmd *BuildCmd) Run(ctx context.Context) error {
 	// write workspace info
 	shouldExit, workspaceInfo, err := agent.WriteWorkspaceInfoAndDeleteOld(
 		cmd.WorkspaceInfo,
-		func(workspaceInfo *provider2.AgentWorkspaceInfo) error {
-			return deleteWorkspace(ctx, workspaceInfo)
+		func(replaced, replacement *provider2.AgentWorkspaceInfo) error {
+			return deleteWorkspace(ctx, replaced, replacement)
 		},
 	)
 	if err != nil {
@@ -129,15 +129,12 @@ func buildAndPushImages(
 
 func deleteWorkspace(
 	ctx context.Context,
-	workspaceInfo *provider2.AgentWorkspaceInfo,
+	replaced, replacement *provider2.AgentWorkspaceInfo,
 ) error {
-	err := removeContainer(ctx, workspaceInfo, false)
+	err := removeContainer(ctx, replaced, false)
 	if err != nil {
 		log.Errorf("Removing container: %v", err)
 	}
 
-	if err := forceRemoveAll(workspaceInfo.Origin); err != nil {
-		log.Errorf("remove workspace folder: %v", err)
-	}
-	return nil
+	return removeReplacedFolder(replaced, replacement)
 }

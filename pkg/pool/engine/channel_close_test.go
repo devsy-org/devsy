@@ -69,7 +69,7 @@ func (s *EngineSuite) checkRealChannelClose(fail func() error, want error) {
 	adm, err := f.eng.RunWithResult(ctx, runKey, completedRunJob)
 	s.Require().ErrorIs(err, want)
 	s.NotContains(err.Error(), runPanicCanary)
-	s.NotErrorIs(err, ErrReclaimIncomplete)
+	s.Require().NotErrorIs(err, ErrReclaimIncomplete)
 	s.Empty(f.eng.openChannels)
 	s.NoFileExists(ch.path)
 	s.Equal(1, ch.released)

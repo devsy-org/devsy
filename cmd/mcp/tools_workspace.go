@@ -13,7 +13,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/status"
-	"github.com/devsy-org/devsy/pkg/workspace"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -345,13 +344,15 @@ func deleteWorkspace(ctx context.Context, g *flags.GlobalFlags, name string, for
 	if err != nil {
 		return err
 	}
-	_, err = workspace.Delete(ctx, workspace.DeleteOptions{
-		DevsyConfig: devsyConfig,
-		Args:        []string{name},
-		Force:       force,
-		Owner:       g.Owner,
+	return core.Delete(ctx, core.DeleteRequest{
+		Config:   devsyConfig,
+		Name:     name,
+		Reporter: status.NewLogReporter(),
+		DeleteOptions: core.DeleteOptions{
+			DeleteOptions: client2.DeleteOptions{Force: force},
+			Owner:         g.Owner,
+		},
 	})
-	return err
 }
 
 func createWorkspace(ctx context.Context, g *flags.GlobalFlags, in createInput) (any, error) {
@@ -394,5 +395,6 @@ func runUp(ctx context.Context, g *flags.GlobalFlags, in createInput) error {
 		Provider:         in.Provider,
 		IDE:              in.IDE,
 		DevcontainerPath: in.DevcontainerPath,
+		RequireTrust:     true,
 	})
 }

@@ -166,8 +166,8 @@ func (s *PoolConfigSuite) TestEgressErrorsDoNotEchoValues() {
 	allow(p, AllowRule{Host: "a.com", Ports: []int{987654321}})
 	allow(p, AllowRule{CIDR: "10.1.2.3/16"})
 	err := p.Validate()
-	s.ErrorContains(err, "ports[0]: is outside")
-	s.ErrorContains(err, "must be canonical")
+	s.Require().ErrorContains(err, "ports[0]: is outside")
+	s.Require().ErrorContains(err, "must be canonical")
 	for _, v := range []string{"987654321", "10.1.2.3", "10.1.0.0"} {
 		s.NotContains(err.Error(), v)
 	}
@@ -176,7 +176,8 @@ func (s *PoolConfigSuite) TestEgressErrorsDoNotEchoValues() {
 func (s *PoolConfigSuite) TestEgressDecodeErrorsDoNotEchoValues() {
 	extra := "  egress: {allow: [{host: a.com, ports: [!!int CANARY]}]}\n"
 	_, err := Parse(append(s.readMinimal(), []byte(extra)...))
-	s.ErrorContains(err, "spec.egress.allow[0].ports[0] (line 13): must be a whole number")
+	s.Require().
+		ErrorContains(err, "spec.egress.allow[0].ports[0] (line 13): must be a whole number")
 	s.NotContains(err.Error(), "CANARY")
 }
 
@@ -202,7 +203,8 @@ func (s *PoolConfigSuite) TestInternalNamesRefused() {
 		p.Spec.Credentials[1].Route.Upstream = "https://" + strings.TrimPrefix(host, "*.")
 		err := p.Validate()
 		s.Require().ErrorContains(err, "host: must not be an internal or metadata name", host)
-		s.ErrorContains(err, "route.upstream: host must not be an internal or metadata name", host)
+		s.Require().
+			ErrorContains(err, "route.upstream: host must not be an internal or metadata name", host)
 		s.False(HostMatches("*.example.com", strings.TrimPrefix(host, "*.")), host)
 	}
 	for _, host := range []string{"internal.example.com", "local.example.com", "svc.example.com"} {

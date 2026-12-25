@@ -13,6 +13,8 @@ import (
 	"strconv"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/dockercredentials"
+	"github.com/devsy-org/devsy/internal/dockerinstall"
 	"github.com/devsy-org/devsy/internal/homedir"
 	"github.com/devsy-org/devsy/pkg/agent"
 	"github.com/devsy-org/devsy/pkg/agent/tunnel"
@@ -25,14 +27,13 @@ import (
 	agentdaemon "github.com/devsy-org/devsy/pkg/daemon/agent"
 	"github.com/devsy-org/devsy/pkg/devcontainer"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/dockercredentials"
-	"github.com/devsy-org/devsy/pkg/dockerinstall"
 	"github.com/devsy-org/devsy/pkg/extract"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/status"
+	"github.com/devsy-org/devsy/pkg/trust"
 	"github.com/devsy-org/devsy/pkg/workspacelogs"
 	"github.com/spf13/cobra"
 )
@@ -126,8 +127,8 @@ func (cmd *UpCmd) validateTerminal(request *provider.LifecycleTerminalRequest) e
 func (cmd *UpCmd) loadWorkspaceInfo(ctx context.Context) (*provider.AgentWorkspaceInfo, error) {
 	shouldExit, workspaceInfo, err := agent.WriteWorkspaceInfoAndDeleteOld(
 		cmd.WorkspaceInfo,
-		func(workspaceInfo *provider.AgentWorkspaceInfo) error {
-			return deleteWorkspace(ctx, workspaceInfo)
+		func(replaced, replacement *provider.AgentWorkspaceInfo) error {
+			return deleteWorkspace(ctx, replaced, replacement)
 		},
 	)
 	if err != nil {
@@ -189,10 +190,14 @@ func (cmd *UpCmd) up(
 		func(ctx context.Context) (*config2.Result, error) {
 			result, err := cmd.devsyUp(ctx, workspaceInfo, tunnelClient)
 			if err != nil {
-				return &config2.Result{
+				failed := &config2.Result{
 					Error:             err.Error(),
 					RecoveryAvailable: errors.Is(err, clierr.ErrBuildFailedRecoverable),
-				}, err
+				}
+				if untrusted, ok := errors.AsType[*trust.UntrustedError](err); ok {
+					failed.UntrustedSettings = untrusted.Settings
+				}
+				return failed, err
 			}
 			// Persist so the daemon, started before the build resolved the
 			// config, can read the workspace's shutdownAction on the first up.
@@ -718,10 +723,7 @@ type prepareGitWorkspaceParams struct {
 
 func prepareGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) error {
 	if params.workspaceInfo.CLIOptions.Reset {
-		params.logger.Info("resetting git based workspace, removing old content folder")
-		if err := os.RemoveAll(params.workspaceInfo.ContentFolder); err != nil {
-			params.logger.Warnf("failed to remove workspace folder, still proceeding: %v", err)
-		}
+		return resetGitWorkspace(ctx, params)
 	}
 
 	if params.workspaceInfo.CLIOptions.Recreate && !params.workspaceInfo.CLIOptions.Reset &&
@@ -732,7 +734,57 @@ func prepareGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) 
 		return nil
 	}
 
-	return agent.CloneRepositoryForWorkspace(ctx, agent.CloneWorkspaceParams{
+	err := cloneGitWorkspace(ctx, params)
+	if err != nil {
+		_ = os.Remove(cloneMarkerPath(params.workspaceInfo.ContentFolder))
+	}
+	return err
+}
+
+func resetGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) error {
+	params.logger.Info("resetting git based workspace, replacing old content folder")
+	content := params.workspaceInfo.ContentFolder
+	previous := beforeResetPath(content)
+	if _, err := os.Stat(content); os.IsNotExist(err) {
+		return cloneGitWorkspace(ctx, params)
+	}
+	if err := forceRemoveAll(previous); err != nil {
+		return fmt.Errorf("remove files left by an earlier reset: %w", err)
+	}
+	if err := os.Rename(content, previous); err != nil {
+		return fmt.Errorf("set old workspace content aside: %w", err)
+	}
+
+	if err := cloneGitWorkspace(ctx, params); err != nil {
+		restoreErr := forceRemoveAll(content)
+		if restoreErr == nil {
+			restoreErr = os.Rename(previous, content)
+		}
+		if restoreErr != nil {
+			return errors.Join(err, fmt.Errorf(
+				"restore old workspace content, which is kept in %s: %w", previous, restoreErr,
+			))
+		}
+		_ = os.Remove(cloneMarkerPath(content))
+		return fmt.Errorf("reset failed and the workspace files were kept: %w", err)
+	}
+
+	if err := forceRemoveAll(previous); err != nil {
+		params.logger.Warnf("failed to remove old workspace content %s: %v", previous, err)
+	}
+	return nil
+}
+
+func cloneGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) error {
+	marker := cloneMarkerPath(params.workspaceInfo.ContentFolder)
+	if err := os.MkdirAll(filepath.Dir(marker), 0o750); err != nil {
+		return fmt.Errorf("prepare clone: %w", err)
+	}
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		return fmt.Errorf("prepare clone: %w", err)
+	}
+
+	err := agent.CloneRepositoryForWorkspace(ctx, agent.CloneWorkspaceParams{
 		Source:       &params.workspaceInfo.Workspace.Source,
 		Agent:        provider.ContainerAgentConfig{Local: params.workspaceInfo.Agent.Local},
 		WorkspaceDir: params.workspaceInfo.ContentFolder,
@@ -740,6 +792,13 @@ func prepareGitWorkspace(ctx context.Context, params prepareGitWorkspaceParams) 
 		Git:          params.workspaceInfo.CLIOptions.GitCheckout(),
 		Reporter:     params.reporter,
 	})
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(marker); err != nil {
+		return fmt.Errorf("finish clone: %w", err)
+	}
+	return nil
 }
 
 func prepareLocalWorkspace(

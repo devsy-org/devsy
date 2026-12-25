@@ -11,6 +11,7 @@
     "dotfiles-in-a-workspace",
     "credentials",
     "secrets",
+    "workspace-trust",
     "---Build and share---",
     "prebuild-a-workspace",
     "workspace-snapshots",

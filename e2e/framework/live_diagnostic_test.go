@@ -6,8 +6,8 @@ import (
 
 	"github.com/devsy-org/devsy/e2e/framework/recordmask"
 	"github.com/devsy-org/devsy/internal/diagnosticredact"
+	"github.com/devsy-org/devsy/internal/livetee"
 	"github.com/devsy-org/devsy/logging/redact"
-	"github.com/devsy-org/devsy/pkg/livetee"
 	"github.com/stretchr/testify/assert"
 )
 

@@ -18,7 +18,7 @@ func Render(headers []string, rows [][]string) string {
 		Headers(headers...).
 		Rows(rows...).
 		BorderStyle(lipgloss.NewStyle().Foreground(lipgloss.Color("238"))).
-		StyleFunc(func(row, col int) lipgloss.Style {
+		StyleFunc(func(row, _ int) lipgloss.Style {
 			if row == table.HeaderRow {
 				return headerStyle
 			}

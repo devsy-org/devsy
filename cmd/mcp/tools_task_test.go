@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/task"
+	"github.com/devsy-org/devsy/internal/task"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -21,7 +21,7 @@ func TestDetachedUpArgs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{
 		"workspace", "up", "/tmp/project", "--id=one", "--provider=docker", "--context=work",
-		"--ide=none", "--result-format=json", "--detach",
+		"--ide=none", "--result-format=json", "--require-trust", "--detach",
 	}, args)
 }
 

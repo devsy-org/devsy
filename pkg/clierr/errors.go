@@ -31,6 +31,7 @@ const (
 	CodeSecretStoreCorrupt         Code = "secret_store_corrupt"
 	CodeSecretNotFound             Code = "secret_not_found"
 	CodeWorkspaceNotRunning        Code = "workspace_not_running"
+	CodeWorkspaceUntrusted         Code = "workspace_untrusted"
 	CodeWorkspaceNotFound          Code = "workspace_not_found"
 	CodeVersionListUnsupported     Code = "provider_version_listing_unsupported"
 )
@@ -157,12 +158,11 @@ func Classify(err error) *CLIError {
 		}
 	}
 
-	return &CLIError{
-		Code:    CodeUnknown,
-		Message: err.Error(),
-		Hint:    startHint(err.Error()),
-		wrapped: err,
+	code, hint := matchStartFailure(err.Error())
+	if code == "" {
+		code = CodeUnknown
 	}
+	return &CLIError{Code: code, Message: err.Error(), Hint: hint, wrapped: err}
 }
 
 var classifiers = []func(error) *CLIError{
@@ -180,12 +180,16 @@ func classifyBuildFailure(err error) *CLIError {
 	if !errors.Is(err, ErrBuildFailedRecoverable) {
 		return nil
 	}
-	return &CLIError{
+	classified := &CLIError{
 		Code:    CodeBuildFailedRecoverable,
 		Message: err.Error(),
-		Hint:    startHint(err.Error()),
 		wrapped: err,
 	}
+	if cause, hint := matchStartFailure(err.Error()); cause != "" {
+		classified.Hint = hint
+		classified.Context = map[string]string{causeContextKey: string(cause)}
+	}
+	return classified
 }
 
 func classifyRateLimit(err error) *CLIError {
@@ -254,7 +258,7 @@ func classifyDockerDaemonError(err error) *CLIError {
 	return &CLIError{
 		Code:    CodeDockerDaemonUnreachable,
 		Message: dockerDaemonUnavailableMessage,
-		Hint:    "Start the Docker daemon for the selected context and retry.",
+		Hint:    "Start Docker for the selected context, then try again.",
 		wrapped: err,
 	}
 }

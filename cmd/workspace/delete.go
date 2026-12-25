@@ -184,13 +184,17 @@ func (cmd *DeleteCmd) deleteClient(
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
 ) (string, error) {
-	return workspace.Delete(ctx, workspace.DeleteOptions{
-		DevsyConfig:    devsyConfig,
-		Client:         client,
-		IgnoreNotFound: cmd.IgnoreNotFound,
-		Force:          cmd.Force,
-		ClientDelete:   cmd.DeleteOptions,
-		Owner:          cmd.Owner,
+	return cmd.deleteThroughCore(ctx, devsyConfig, core.DeleteTarget{Client: client})
+}
+
+func (cmd *DeleteCmd) deleteThroughCore(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	target core.DeleteTarget,
+) (string, error) {
+	return core.DeleteWorkspace(ctx, devsyConfig, target, core.DeleteOptions{
+		DeleteOptions: cmd.DeleteOptions,
+		Owner:         cmd.Owner,
 	})
 }
 
@@ -294,20 +298,5 @@ func (cmd *DeleteCmd) deleteTarget(
 	if target.Client != nil {
 		return cmd.deleteClient(ctx, devsyConfig, target.Client)
 	}
-	return cmd.deleteWorkspace(ctx, devsyConfig, args)
-}
-
-func (cmd *DeleteCmd) deleteWorkspace(
-	ctx context.Context,
-	devsyConfig *config.Config,
-	args []string,
-) (string, error) {
-	return workspace.Delete(ctx, workspace.DeleteOptions{
-		DevsyConfig:    devsyConfig,
-		Args:           args,
-		IgnoreNotFound: cmd.IgnoreNotFound,
-		Force:          cmd.Force,
-		ClientDelete:   cmd.DeleteOptions,
-		Owner:          cmd.Owner,
-	})
+	return cmd.deleteThroughCore(ctx, devsyConfig, core.DeleteTarget{Args: args})
 }

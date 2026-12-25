@@ -93,7 +93,7 @@ func TestEventsPassTheAuditWriter(t *testing.T) {
 	files, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	require.NotEmpty(t, files)
-	require.True(t, strings.Contains(lines[len(lines)-1], "egress.allow.summary"))
+	require.Contains(t, lines[len(lines)-1], "egress.allow.summary")
 }
 
 // A peer address and a rule index must pass the real writer's checks.

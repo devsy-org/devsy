@@ -34,6 +34,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/status"
 	"github.com/devsy-org/devsy/pkg/subprocess"
 	"github.com/devsy-org/devsy/pkg/transport"
+	"github.com/devsy-org/devsy/pkg/trust"
 	"github.com/devsy-org/devsy/pkg/types"
 	"mvdan.cc/sh/v3/interp"
 )
@@ -164,6 +165,7 @@ func (s *workspaceClient) AgentInfo(
 	s.m.Lock()
 	defer s.m.Unlock()
 
+	cliOptions.HostTrust = s.hostTrust(cliOptions)
 	return s.compressedAgentInfo(cliOptions)
 }
 
@@ -383,6 +385,17 @@ func (s *workspaceClient) refreshWorkspaceOptions(
 	return nil
 }
 
+func (s *workspaceClient) hostTrust(cliOptions provider.CLIOptions) string {
+	if cliOptions.RestrictHostAccess || !s.agentLocal() || s.providerWorkspace == nil {
+		return ""
+	}
+	return trust.Mode(
+		cliOptions.HostTrust,
+		s.devsyConfig.ContextOption(config.ContextOptionWorkspaceTrust),
+		s.providerWorkspace.Source,
+	)
+}
+
 func (s *workspaceClient) compressedAgentInfo(
 	cliOptions provider.CLIOptions,
 ) (string, *provider.AgentWorkspaceInfo, error) {
@@ -422,6 +435,9 @@ func agentPayload(info *provider.AgentWorkspaceInfo) *provider.AgentWorkspaceInf
 }
 
 func (s *workspaceClient) agentInfo(cliOptions provider.CLIOptions) *provider.AgentWorkspaceInfo {
+	cliOptions.DisableSSHAgentForwarding = s.devsyConfig.ContextOption(
+		config.ContextOptionSSHAgentForwarding,
+	) == config.BoolFalse
 	agentInfo := &provider.AgentWorkspaceInfo{
 		WorkspaceOrigin:        s.workspaceOrigin(),
 		Workspace:              s.providerWorkspace,

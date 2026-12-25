@@ -103,7 +103,7 @@ func (s *ServerUtilSuite) TestExtensionInstallEmptyListSkipsCommand() {
 		},
 		FailOnTotalFailure: true,
 	}.Run()
-	s.NoError(err)
+	s.Require().NoError(err)
 	s.False(called)
 }
 
@@ -150,7 +150,7 @@ func (s *ServerUtilSuite) TestExtensionInstallPartialFailureTolerated() {
 
 func (s *ServerUtilSuite) TestSettingsInstallNoopWhenEmpty() {
 	dir := filepath.Join(s.T().TempDir(), "should-not-exist")
-	s.NoError(SettingsInstall{SettingsDir: dir}.Run())
+	s.Require().NoError(SettingsInstall{SettingsDir: dir}.Run())
 	_, err := os.Stat(dir)
 	s.True(os.IsNotExist(err))
 }

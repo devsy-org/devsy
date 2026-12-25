@@ -20,6 +20,8 @@ func NewScanner(r io.Reader) *bufio.Scanner {
 // by one mandatory newline. In regular expression notation, it is `\r?\n`.
 // The last non-empty line of input will be returned even if it has no
 // newline.
+//
+//nolint:revive // bufio.SplitFunc fixes this signature
 func ScanLines(data []byte, atEOF bool) (advance int, token []byte, err error) {
 	if atEOF && len(data) == 0 {
 		return 0, nil, nil

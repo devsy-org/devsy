@@ -3,7 +3,7 @@ package telemetry
 import (
 	"slices"
 
-	"github.com/devsy-org/devsy/pkg/providercatalog"
+	"github.com/devsy-org/devsy/internal/providercatalog"
 	"github.com/devsy-org/devsy/providers"
 )
 

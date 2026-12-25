@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -17,7 +16,7 @@ func (s *StoreSuite) TestKeyFileNameUsesPersistentPoolSecret() {
 	first := s.admit(canaryKey)
 	want := s.keyFile(canaryKey)
 	s.Equal([]string{want}, dirNames(s, s.layout.KeysDir()))
-	s.NotEqual(fmt.Sprintf("%x.json", sha256.Sum256([]byte(canaryKey))), want)
+	s.NotEqual(want, fmt.Sprintf("%x.json", sha256.Sum256([]byte(canaryKey))))
 	file, err := s.lock.root.Stat(keySecretName)
 	s.Require().NoError(err)
 	s.Equal(os.FileMode(fileMode), file.Mode().Perm())
@@ -26,7 +25,7 @@ func (s *StoreSuite) TestKeyFileNameUsesPersistentPoolSecret() {
 	s.Require().Len(secret, keySecretSize)
 	mac := hmac.New(sha256.New, secret)
 	_, _ = mac.Write([]byte(canaryKey))
-	s.Equal(fmt.Sprintf("%x.json", mac.Sum(nil)), want)
+	s.Equal(want, fmt.Sprintf("%x.json", mac.Sum(nil)))
 
 	s.store = s.open()
 	s.Equal(want, s.keyFile(canaryKey))
@@ -66,13 +65,11 @@ func (s *StoreSuite) TestOpenStoreRefusesInvalidKeySecrets() {
 			got, err := OpenStore(s.dir, storePool, s.lock, Limits{MaxConcurrent: 1})
 			s.Require().ErrorContains(err, "pool key secret")
 			s.Nil(got)
-			s.False(strings.Contains(err.Error(), string(short)), "error leaked raw secret bytes")
-			s.False(
-				strings.Contains(err.Error(), fmt.Sprintf("%x", short)),
+			s.NotContains(err.Error(), string(short), "error leaked raw secret bytes")
+			s.NotContains(err.Error(), fmt.Sprintf("%x", short),
 				"error leaked hex secret bytes",
 			)
-			s.False(
-				strings.Contains(err.Error(), fmt.Sprintf("%q", short)),
+			s.NotContains(err.Error(), fmt.Sprintf("%q", short),
 				"error leaked quoted secret bytes",
 			)
 			s.Require().NoError(root.Remove(keySecretName))
@@ -119,7 +116,7 @@ func (s *StoreSuite) TestOpenStoreRequires0600SecretMode() {
 			s.Require().NoError(got.Close())
 		}
 		s.Require().ErrorContains(err, "key-secret")
-		s.ErrorContains(err, "0600")
+		s.Require().ErrorContains(err, "0600")
 		s.assertNoSecretBytes(err, s.store.secret)
 	}
 	s.changeKeySecretMode(fileMode)
@@ -179,7 +176,7 @@ func (s *StoreSuite) TestAdmitRefusesModeChangedAfterOpen() {
 	before := s.poolSnapshot()
 	_, err := s.store.Admit(canaryKey)
 	s.Require().ErrorIs(err, ErrKeyLayout)
-	s.ErrorContains(err, "0600")
+	s.Require().ErrorContains(err, "0600")
 	s.assertNoSecretBytes(err, s.store.secret)
 	s.Equal(before, s.poolSnapshot())
 }
@@ -191,10 +188,9 @@ func (s *StoreSuite) changeKeySecretMode(mode os.FileMode) {
 func (s *StoreSuite) assertNoSecretBytes(err error, secrets ...[]byte) {
 	for _, secret := range secrets {
 		text := err.Error()
-		s.False(strings.Contains(text, string(secret)), "error leaked raw secret bytes")
-		s.False(strings.Contains(text, fmt.Sprintf("%x", secret)), "error leaked hex secret bytes")
-		s.False(
-			strings.Contains(text, fmt.Sprintf("%q", secret)),
+		s.NotContains(text, string(secret), "error leaked raw secret bytes")
+		s.NotContains(text, fmt.Sprintf("%x", secret), "error leaked hex secret bytes")
+		s.NotContains(text, fmt.Sprintf("%q", secret),
 			"error leaked quoted secret bytes",
 		)
 	}
@@ -338,7 +334,7 @@ func (s *StoreSuite) assertKeyLayoutError(err error, name string) {
 	const guidance = "pool store uses the old key layout or is missing key-secret; " +
 		"remove the keys/ directory after confirming no session still needs its idempotency key, then restart the pool"
 	s.Require().ErrorIs(err, ErrKeyLayout)
-	s.EqualError(err, fmt.Sprintf("keys: %q: %s", name, guidance))
+	s.Require().EqualError(err, fmt.Sprintf("keys: %q: %s", name, guidance))
 	s.NotContains(err.Error(), canaryKey)
 }
 

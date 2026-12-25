@@ -29,7 +29,7 @@ func (s *EngineSuite) TestShutdownRecordsEveryEndBeforeReclaimDeadline() {
 			<-ctx.Done()
 		}
 	})
-	s.ErrorIs(s.eng.Shutdown(ctx), context.DeadlineExceeded)
+	s.Require().ErrorIs(s.eng.Shutdown(ctx), context.DeadlineExceeded)
 	s.Equal(1, s.reclaimCalls())
 	for _, id := range ids {
 		s.Equal(session.StateReclaiming, s.load(id).State)

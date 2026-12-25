@@ -139,7 +139,7 @@ describe("analytics opt-out", () => {
     const analytics = await loadAnalytics()
     const catalog = JSON.parse(
       readFileSync(
-        join(__dirname, "../../../../pkg/providercatalog/providers.json"),
+        join(__dirname, "../../../../internal/providercatalog/providers.json"),
         "utf-8",
       ),
     ) as { providers: { name: string }[] }

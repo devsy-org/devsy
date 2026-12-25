@@ -10,7 +10,7 @@ import (
 
 func TestGetReleaseURLDefaultVersion(t *testing.T) {
 	o := NewOpenVSCodeServer(ServerConfig{})
-	url := o.getReleaseUrl()
+	url := o.getReleaseURL()
 
 	wantVersion := Options[VersionOption].Default
 	if !strings.Contains(url, wantVersion) {
@@ -36,7 +36,7 @@ func TestGetReleaseURLVersionOverride(t *testing.T) {
 	o := NewOpenVSCodeServer(ServerConfig{Values: map[string]config.OptionValue{
 		VersionOption: {Value: "v1.99.0"},
 	}})
-	url := o.getReleaseUrl()
+	url := o.getReleaseURL()
 	if !strings.Contains(url, "v1.99.0") {
 		t.Fatalf("expected url to honor VERSION override, got %q", url)
 	}
@@ -51,7 +51,7 @@ func TestGetReleaseURLDownloadOverride(t *testing.T) {
 	o := NewOpenVSCodeServer(ServerConfig{Values: map[string]config.OptionValue{
 		opt: {Value: custom},
 	}})
-	if got := o.getReleaseUrl(); got != custom {
+	if got := o.getReleaseURL(); got != custom {
 		t.Fatalf("expected explicit download url %q, got %q", custom, got)
 	}
 }

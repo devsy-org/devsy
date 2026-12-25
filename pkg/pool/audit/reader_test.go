@@ -237,9 +237,9 @@ func (s *ReaderSuite) TestSnapshotDoesNotReadRepairedTail() {
 		return nil
 	}, nil)
 	s.Require().NoError(err)
-	s.Require().Equal(1, len(got))
-	s.True(got[0] == first, "the scan did not emit the first complete record")
-	s.True(s.readFile(path) == first+"\n"+replacement+"\n", "writer did not repair the tail")
+	s.Require().Len(got, 1)
+	s.Equal(first, got[0], "the scan did not emit the first complete record")
+	s.Equal(first+"\n"+replacement+"\n", s.readFile(path), "writer did not repair the tail")
 }
 
 func (s *ReaderSuite) TestShrinkDuringScanReportsOffset() {
@@ -339,7 +339,7 @@ func (s *ReaderSuite) TestSymlinkDayIsRefused() {
 	s.Require().NoError(os.Symlink(target, filepath.Join(s.dir, dayTwo+fileExt)))
 	got, err := s.scan(ReaderFilter{})
 	s.Require().ErrorContains(err, "not a regular file")
-	s.ErrorContains(err, dayTwo+fileExt)
+	s.Require().ErrorContains(err, dayTwo+fileExt)
 	s.Empty(got)
 }
 

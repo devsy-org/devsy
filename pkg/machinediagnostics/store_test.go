@@ -155,6 +155,7 @@ func TestLocatorRoundTrip(t *testing.T) {
 }
 
 func newTestDiagnosticsStore(t *testing.T, state DaemonState) string {
+	t.Helper()
 	return newTestDiagnosticsStoreAt(t, state, time.Now().UTC())
 }
 

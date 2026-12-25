@@ -219,7 +219,7 @@ func (c *CodeServer) installExtensions() error {
 // scoping chown to the code-server subtree to avoid clobbering other ~/.local
 // ownership.
 func (c *CodeServer) installSettings() error {
-	if len(c.settings) == 0 {
+	if c.settings == "" {
 		return nil
 	}
 

@@ -8,11 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/devsy-org/devsy/internal/ssh"
 	copypkg "github.com/devsy-org/devsy/pkg/copy"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	shellpkg "github.com/devsy-org/devsy/pkg/shell"
-	"github.com/devsy-org/ssh"
 )
 
 func NewContainerServer(addr string, workdir string) (Server, error) {

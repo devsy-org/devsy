@@ -56,12 +56,18 @@ func (d *LocalDockerDelivery) DeliverPreStart(ctx context.Context, opts PreStart
 
 	volumeName := volumePrefix + opts.WorkspaceID
 
+	isNewVolume := !d.volumeExists(ctx, volumeName)
+
 	labels := pkgconfig.DockerVolumeLabels(opts.WorkspaceID, pkgconfig.VolumeRoleAgent)
 	if err := d.createVolume(ctx, volumeName, labels); err != nil {
 		return fmt.Errorf("create agent volume: %w", err)
 	}
 
-	if err := d.ensureCurrentBinary(ctx, volumeName, opts.BinarySource, opts.Arch); err != nil {
+	deliver := d.ensureCurrentBinary
+	if isNewVolume {
+		deliver = d.fillVolume
+	}
+	if err := deliver(ctx, volumeName, opts.BinarySource, opts.Arch); err != nil {
 		return err
 	}
 
@@ -142,6 +148,15 @@ func (d *LocalDockerDelivery) ensureCurrentBinary(
 		log.Debugf("upgraded remote agent from %s to %s", actual, expected)
 	}
 
+	return d.fillVolume(ctx, volumeName, binarySource, arch)
+}
+
+func (d *LocalDockerDelivery) fillVolume(
+	ctx context.Context,
+	volumeName string,
+	binarySource BinarySourceFunc,
+	arch string,
+) error {
 	if err := d.populateVolume(ctx, volumeName, binarySource, arch); err != nil {
 		if removeErr := d.removeVolume(ctx, volumeName); removeErr != nil {
 			log.Debugf("failed to clean up volume after populate failure: %v", removeErr)

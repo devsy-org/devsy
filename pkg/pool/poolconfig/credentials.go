@@ -70,7 +70,7 @@ type Route struct {
 var (
 	placeholderRegex  = regexp.MustCompile(`\{\{\s*([^{}]*?)\s*\}\}`)
 	strayRouteRegex   = regexp.MustCompile(`\{\s*route\.`)
-	digitsPattern     = regexp.MustCompile(`^[0-9]+$`)
+	digitsPattern     = regexp.MustCompile(`^\d+$`)
 	repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 	prefixPattern     = regexp.MustCompile(`^[\x20-\x7e]{0,64}$`)
 	// permissionLevels maps each repository permission a pool agent may hold
@@ -277,7 +277,7 @@ func (s *Spec) validateUpstream(errs *fieldErrors, path, upstream string) {
 	}
 }
 
-func checkUpstreamURL(upstream string) (string, string) {
+func checkUpstreamURL(upstream string) (host, problem string) {
 	u, err := url.Parse(upstream)
 	if err != nil || !plainHTTPSOrigin(u, upstream) {
 		return "", "must be https://host[:port] with no credentials, path, query or fragment"
@@ -383,7 +383,11 @@ func checkEnvValue(value string, agent Agent, routes map[string]string) string {
 }
 
 // stripPlaceholders checks each {{route.<name>}} and returns the text around them.
-func stripPlaceholders(value string, agent Agent, routes map[string]string) (string, string) {
+func stripPlaceholders(
+	value string,
+	agent Agent,
+	routes map[string]string,
+) (literal, problem string) {
 	var rest strings.Builder
 	last := 0
 	for _, m := range placeholderRegex.FindAllStringSubmatchIndex(value, -1) {

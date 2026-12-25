@@ -44,6 +44,7 @@ export interface Workspace {
   expiresAt?: string
   onExpiry?: OnExpiry
   imported?: boolean
+  devContainerFeatures?: string
   context?: string
   status?: string
   displayName?: string

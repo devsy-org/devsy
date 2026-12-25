@@ -81,7 +81,7 @@ func (s *EngineSuite) TestSpawnDeadlineAfterReadyAuditFailsStartup() {
 			t.Error("job started after spawn deadline")
 			return nil
 		})
-		s.ErrorIs(err, ErrSpawnTimeout)
+		s.Require().ErrorIs(err, ErrSpawnTimeout)
 		s.Equal(string(EndFailed), adm.Session.EndReason)
 		s.Equal(session.StateDeleted, adm.Session.State)
 		s.Empty(f.provider.Snapshot())
@@ -100,7 +100,7 @@ func (s *EngineSuite) TestRunCompletedWhileStoppingKeepsItsExitCode() {
 			return JobResult{ExitCode: &code}, nil
 		},
 	)
-	s.ErrorIs(err, ErrShuttingDown)
+	s.Require().ErrorIs(err, ErrShuttingDown)
 	s.Equal(id, adm.Session.ID)
 	got := s.load(id)
 	s.Equal(session.StateBusy, got.State)
@@ -134,8 +134,8 @@ func (s *EngineSuite) TestRunFailedWhileStoppingRecordsFailureOnce() {
 		f.eng.stopRequested = func() bool { return true }
 		return errBoom
 	})
-	s.ErrorIs(err, ErrShuttingDown)
-	s.ErrorIs(err, errBoom)
+	s.Require().ErrorIs(err, ErrShuttingDown)
+	s.Require().ErrorIs(err, errBoom)
 	s.Equal(string(EndFailed), s.load(id).EndReason)
 	s.Require().NoError(f.eng.Shutdown(s.T().Context()))
 	s.Equal(session.StateDeleted, s.load(id).State)

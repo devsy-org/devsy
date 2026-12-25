@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 )
@@ -22,7 +23,7 @@ const (
 	wslgTestVerbose = "-test.v"
 )
 
-var wslgPackages = [...]string{"wslg", "compose"}
+var wslgPackages = [...]string{"pkg/wslg", "pkg/compose"}
 
 func wslgCLI(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 || (args[0] != "build" && args[0] != wslgTestMode) {
@@ -60,7 +61,7 @@ func (w wslgTests) build(ctx context.Context) error {
 	}
 	args := []string{wslgTestMode, "-c", "-o", w.dir}
 	for _, pkg := range wslgPackages {
-		args = append(args, "./pkg/"+pkg)
+		args = append(args, "./"+pkg)
 	}
 	return w.exec(ctx, commandSpec{Name: "go", Args: args})
 }
@@ -79,8 +80,8 @@ func (w wslgTests) test(ctx context.Context) error {
 	var failures error
 	for _, pkg := range wslgPackages {
 		failures = errors.Join(failures, w.exec(ctx, commandSpec{
-			Name: filepath.Join(w.dir, pkg+suffix),
-			Dir:  filepath.Join("pkg", pkg),
+			Name: filepath.Join(w.dir, path.Base(pkg)+suffix),
+			Dir:  filepath.FromSlash(pkg),
 			Args: []string{
 				"-test.count=1",
 				wslgTestVerbose,

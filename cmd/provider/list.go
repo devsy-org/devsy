@@ -9,11 +9,12 @@ import (
 	"strconv"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/providercatalog"
 	"github.com/devsy-org/devsy/pkg/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/output"
-	"github.com/devsy-org/devsy/pkg/providercatalog"
+	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/table"
 	"github.com/devsy-org/devsy/pkg/telemetry"
 	"github.com/devsy-org/devsy/pkg/types"
@@ -151,9 +152,8 @@ func (cmd *ListCmd) renderInstalledJSON(
 		}
 
 		srcOptions := MergeDynamicOptions(entry.Config.Options, dynamicOptions)
-		entry.Config.Options = srcOptions
 		retMap[k] = ProviderWithDefault{
-			ProviderWithOptions: *entry,
+			ProviderWithOptions: withoutPasswords(*entry, srcOptions),
 			Default:             devsyConfig.Current().DefaultProvider == entry.Config.Name,
 		}
 	}
@@ -216,4 +216,20 @@ func (cmd *ListCmd) renderAvailableJSON(providers []string) error {
 	fmt.Println(string(out))
 
 	return nil
+}
+
+func withoutPasswords(
+	entry workspace.ProviderWithOptions,
+	definitions map[string]*types.Option,
+) workspace.ProviderWithOptions {
+	providerConfig := *entry.Config
+	providerConfig.Options = provider2.MaskPasswordDefaults(definitions)
+	entry.Config = &providerConfig
+	if entry.State != nil {
+		state := *entry.State
+		state.Options = provider2.MaskPasswordValues(state.Options, definitions)
+		state.DynamicOptions = provider2.MaskPasswordDefaults(state.DynamicOptions)
+		entry.State = &state
+	}
+	return entry
 }

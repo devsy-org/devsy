@@ -29,6 +29,8 @@ import { badgeVariants } from "$lib/components/ui/badge/index.js"
 import LanguageIcon from "$lib/components/workspace/LanguageIcon.svelte"
 import ImagePicker from "$lib/components/workspace/ImagePicker.svelte"
 import AgentPicker from "$lib/components/workspace/AgentPicker.svelte"
+import AgentLauncher from "$lib/components/workspace/AgentLauncher.svelte"
+import { launchableAgents } from "$lib/utils/agents.js"
 import WorkspaceResources from "$lib/components/workspace/WorkspaceResources.svelte"
 import { agentFeatures, imageCatalog } from "$lib/stores/imageCatalog.js"
 import ConfirmDialog from "$lib/components/layout/ConfirmDialog.svelte"
@@ -62,6 +64,7 @@ import type {
 import { providers } from "$lib/stores/providers.js"
 import { workspaces } from "$lib/stores/workspaces.js"
 import { activeContext } from "$lib/stores/contexts.js"
+import { type ErrorFailure, friendlyError } from "$shared/friendly-error.js"
 import FailedHookNotice from "$lib/components/workspace/FailedHookNotice.svelte"
 import { workspaceLogsRoute } from "$shared/app-route.js"
 import { runIdentityFromContext } from "$shared/cli-error.js"
@@ -329,6 +332,7 @@ let commandId = $state<string | null>(null)
 let outputLines = $state<string[]>([])
 let launchRunning = $state(false)
 let launchError = $state("")
+let launchFailure = $state<ErrorFailure>()
 let launchBuildFailed = $state(false)
 let launchIsRecovery = $state(false)
 let lastAttemptedId = $state("")
@@ -791,6 +795,7 @@ function finishFailedLaunch(progress: CommandProgress) {
   clearWatchdog()
   stopLaunchTimer()
   const cliError = progress.cliError
+  launchFailure = cliError
   launchFailureContext = cliError?.context
   launchError = cliError?.message
     ? `${cliError.message}${cliError.hint ? ` Try: ${cliError.hint}` : ""}`
@@ -828,6 +833,7 @@ async function handleLaunch(recovery = false) {
   launchStatusRefreshError = null
   launchRefreshRetrying = false
   launchRunning = true
+  launchFailure = undefined
   launchTimeline = createWorkspaceLaunchTimeline()
   launchStartedAtMs = performance.now()
   launchElapsedMs = 0
@@ -1666,6 +1672,16 @@ function selectTemplate(t: { name: string; source: string }) {
 
       {:else if currentStep === "launch"}
         <div class="space-y-4">
+          {#if launchSuccess && launchedWorkspaceId && chosenAgents.length > 0}
+            <AgentLauncher
+              agents={launchableAgents(chosenAgents)}
+              onOpen={(agent) => {
+                const id = launchedWorkspaceId
+                open = false
+                if (id) goto(`/workspaces/${id}?agent=${agent.id}`)
+              }}
+            />
+          {/if}
           {#if launchSuccess && launchedWorkspaceId}
             {@const launched = $workspaces.find((ws) => ws.id === launchedWorkspaceId)}
             <FailedHookNotice
@@ -1683,6 +1699,7 @@ function selectTemplate(t: { name: string; source: string }) {
             timeline={launchTimeline}
             running={launchRunning || launchConfirmationState === "confirming"}
             error={launchError || undefined}
+            friendly={launchError ? friendlyError((jobMatchesAttempt ? launchJob?.failure : undefined) ?? launchFailure) : undefined}
             confirmationState={launchConfirmationState}
             logError={launchLogError}
             refreshError={launchStatusRefreshError ?? undefined}

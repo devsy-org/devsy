@@ -168,7 +168,7 @@ func applyLocatorCandidate(
 	candidate locatorCandidate,
 	index int,
 	permissionResponse ReadResponse,
-) (ReadResponse, bool, ReadResponse) {
+) (response ReadResponse, done bool, permission ReadResponse) {
 	switch candidate.state {
 	case locatorCandidateSuccess:
 		return candidate.response, true, permissionResponse
@@ -181,8 +181,7 @@ func applyLocatorCandidate(
 		if permissionResponse.Availability == "" {
 			permissionResponse = candidate.response
 		}
-	case locatorCandidateStale:
-		return ReadResponse{}, false, permissionResponse
+	case locatorCandidateMissing, locatorCandidateStale:
 	}
 	return ReadResponse{}, false, permissionResponse
 }

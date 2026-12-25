@@ -159,10 +159,11 @@ func (s *InheritFromEnvironmentTestSuite) TestPreservesWorkspaceAssignment() {
 		GitIdentityEnvVars,
 		"",
 	)
-	s.Assert().Equal([]string{"GIT_AUTHOR_NAME=workspace"}, got)
+	s.Equal([]string{"GIT_AUTHOR_NAME=workspace"}, got)
 }
 
 func runInheritFromEnvironmentTestCase(t *testing.T, testCase assignmentTestCase) {
+	t.Helper()
 	for _, k := range testCase.NotInEnvironment {
 		err := os.Unsetenv(k)
 		if err != nil {
@@ -170,10 +171,7 @@ func runInheritFromEnvironmentTestCase(t *testing.T, testCase assignmentTestCase
 		}
 	}
 	for k, v := range testCase.Environment {
-		err := os.Setenv(k, v)
-		if err != nil {
-			t.Fatalf("unexpected error %v in %s", err, testCase.Name)
-		}
+		t.Setenv(k, v)
 	}
 
 	result := InheritFromEnvironment(

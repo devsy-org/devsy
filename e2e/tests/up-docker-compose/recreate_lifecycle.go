@@ -54,7 +54,10 @@ var _ = ginkgo.Describe(
 				func(ctx context.Context) {
 					fixturePath := filepath.Join(
 						tc.initialDir,
-						"tests/up-docker-compose/testdata/docker-compose-recreate-lifecycle",
+						"tests",
+						"up-docker-compose",
+						"testdata",
+						"docker-compose-recreate-lifecycle",
 					)
 					imageTag := fmt.Sprintf(
 						"devsy-e2e-recreate-lifecycle:%d",

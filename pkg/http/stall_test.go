@@ -1,7 +1,6 @@
 package http
 
 import (
-	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -24,7 +23,7 @@ func TestStallTransportAbortsIdleBody(t *testing.T) {
 	base := stallTestRoundTripper(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusOK,
-			Body:       &stallTestBody{ctx: req.Context()},
+			Body:       &stallTestBody{done: req.Context().Done(), cause: req.Context().Err},
 			Request:    req,
 		}, nil
 	})
@@ -48,8 +47,9 @@ func (fn stallTestRoundTripper) RoundTrip(req *http.Request) (*http.Response, er
 }
 
 type stallTestBody struct {
-	ctx  context.Context
-	sent bool
+	done  <-chan struct{}
+	cause func() error
+	sent  bool
 }
 
 func (b *stallTestBody) Read(p []byte) (int, error) {
@@ -57,8 +57,8 @@ func (b *stallTestBody) Read(p []byte) (int, error) {
 		b.sent = true
 		return copy(p, "partial"), nil
 	}
-	<-b.ctx.Done()
-	return 0, b.ctx.Err()
+	<-b.done
+	return 0, b.cause()
 }
 
 func (b *stallTestBody) Close() error { return nil }
@@ -123,7 +123,10 @@ func TestStallTransportHeaderStall(t *testing.T) {
 	defer close(release)
 
 	client := &http.Client{Transport: NewStallTransport(http.DefaultTransport, 50*time.Millisecond)}
-	_, err := client.Get(srv.URL)
+	resp, err := client.Get(srv.URL)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
 	if !errors.Is(err, ErrStalled) {
 		t.Fatalf("expected ErrStalled when headers never arrive, got %v", err)
 	}

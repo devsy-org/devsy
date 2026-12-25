@@ -95,7 +95,7 @@ func validRepoPort(port string) bool {
 	return err == nil && n >= 1 && n <= maxPort
 }
 
-func parseRepoTarget(normalized string) (repoTarget, string) {
+func parseRepoTarget(normalized string) (target repoTarget, problem string) {
 	if rest, ok := strings.CutPrefix(normalized, scpPrefix); ok {
 		t := repoTarget{user: "git"}
 		if bracketed, ok := strings.CutPrefix(rest, "["); ok {

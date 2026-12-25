@@ -15,6 +15,7 @@ components:
     paths:
       - "**/*.go"
       - cmd/**
+      - internal/**
       - pkg/**
       - providers/**
       - e2e/**
@@ -45,7 +46,7 @@ components:
     jobs: [github-credential-host-tests]
     paths: [e2e/cmd/ghfixture/**]
     packages:
-      - ./pkg/ghcredentials
+      - ./internal/ghcredentials
       - ./pkg/credentials
       - ./pkg/tunnel
       - ./e2e/framework/ghfixture

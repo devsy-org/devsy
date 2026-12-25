@@ -98,7 +98,7 @@ func (s *EngineSuite) TestSweepTracksDeadlineWhenJobEndsBeforeTTLAndStoreGoesOff
 	s.now = deadline.Add(-time.Nanosecond)
 	_, err = f.eng.Sweep(s.T().Context())
 	s.Require().ErrorIs(err, errBoom)
-	s.NotErrorIs(err, ErrReclaimIncomplete)
+	s.Require().NotErrorIs(err, ErrReclaimIncomplete)
 	s.NotEmpty(f.provider.Snapshot())
 
 	s.now = deadline

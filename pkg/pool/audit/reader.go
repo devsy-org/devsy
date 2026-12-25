@@ -74,7 +74,7 @@ func (r *Reader) Scan(filter ReaderFilter, emit func([]byte) error, warn func(er
 			continue
 		}
 		err := scanReaderDay(filepath.Join(r.dir, name), filter, emit)
-		if err := handleReaderDay(err, name == newest, warn); err != nil {
+		if err := handleReaderDay(err, name, newest, warn); err != nil {
 			return err
 		}
 	}
@@ -90,11 +90,11 @@ func newestReaderDay(entries []os.DirEntry) string {
 	return ""
 }
 
-func handleReaderDay(err error, newest bool, warn func(error)) error {
+func handleReaderDay(err error, name, newest string, warn func(error)) error {
 	if !errors.Is(err, errReaderTornTail) {
 		return err
 	}
-	if !newest && warn != nil {
+	if name != newest && warn != nil {
 		warn(err)
 	}
 	return nil

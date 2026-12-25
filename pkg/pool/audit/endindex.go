@@ -181,14 +181,15 @@ type indexRun struct {
 	scanTime    time.Duration
 }
 
-func (r *indexRun) add(rebuilt bool, scanned int64, took time.Duration) {
+func (r *indexRun) addScan(scanned int64, took time.Duration) {
 	r.bytes += scanned
-	if rebuilt {
-		r.rebuilds++
-		r.rebuildTime += took
-		return
-	}
 	r.scanTime += took
+}
+
+func (r *indexRun) addRebuild(scanned int64, took time.Duration) {
+	r.bytes += scanned
+	r.rebuilds++
+	r.rebuildTime += took
 }
 
 func (x *endIndex) logger() *slog.Logger {
@@ -276,7 +277,11 @@ func (x *endIndex) catchUp(day string, snap *snapshot, run *indexRun) (*dayIndex
 		return nil, false
 	}
 	x.setDay(day, d)
-	run.add(rebuilt, snap.end-from, time.Since(began))
+	record := run.addScan
+	if rebuilt {
+		record = run.addRebuild
+	}
+	record(snap.end-from, time.Since(began))
 	return d, true
 }
 
@@ -508,7 +513,11 @@ func (s *Store) endFind(days []string, want *endKey) (found, ok bool, err error)
 
 // endSyncDays syncs each day in turn and stops at the first one that holds
 // want.
-func (s *Store) endSyncDays(days []string, want *endKey, run *indexRun) (bool, bool, error) {
+func (s *Store) endSyncDays(
+	days []string,
+	want *endKey,
+	run *indexRun,
+) (found, usableAll bool, err error) {
 	for _, day := range days {
 		hit, usable, err := s.endSyncDay(day, want, run)
 		switch {
@@ -561,7 +570,7 @@ func (s *Store) warmEndIndex() {
 	var logs []func(*slog.Logger)
 	defer func() { s.ended.emitLogs(logs) }()
 	defer func() { _ = lock.Close() }()
-	if acquire(lock, s.lockWait, true) != nil {
+	if acquireShared(lock, s.lockWait) != nil {
 		return
 	}
 	_, _, _ = s.endFind(days, nil)

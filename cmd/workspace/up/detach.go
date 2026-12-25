@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/task"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -16,7 +17,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/output"
 	"github.com/devsy-org/devsy/pkg/secrets"
-	"github.com/devsy-org/devsy/pkg/task"
 	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 )
 
@@ -40,6 +40,9 @@ func (cmd *UpCmd) runDetached(args []string, cfg *config.Config) error {
 	if err := cmd.checkDetachedPresentation(cfg, workspaceID); err != nil {
 		return err
 	}
+	if err := cmd.askBeforeDetach(cfg, args); err != nil {
+		return err
+	}
 	runID := provisionalRun(cfg, workspaceID)
 	t, err := store.CreateLaunch(task.CreateOptions{
 		Command:     "up",
@@ -52,7 +55,11 @@ func (cmd *UpCmd) runDetached(args []string, cfg *config.Config) error {
 	}
 	linkRunToTask(runID, t.ID(), nil)
 
-	if err := launchDetached(t, cmd.detachedInvocationEnvironment()); err != nil {
+	var extraArgs []string
+	if cmd.workerRequiresTrust {
+		extraArgs = append(extraArgs, names.Flag(names.RequireTrust))
+	}
+	if err := launchDetached(t, cmd.detachedInvocationEnvironment(), extraArgs...); err != nil {
 		linkRunToTask(runID, t.ID(), err)
 		return errors.Join(fmt.Errorf("launch detached up: %w", err), t.FailLaunch(err))
 	}
@@ -120,13 +127,14 @@ func (cmd *UpCmd) prepareDetached(cfg *config.Config) error {
 	return cmd.preflightLocalValues(cfg)
 }
 
-func launchDetached(t *task.Task, invocationEnv []string) error {
+func launchDetached(t *task.Task, invocationEnv []string, extraArgs ...string) error {
 	execPath, err := os.Executable()
 	if err != nil {
 		return err
 	}
 
-	args := append(detachedArgs(os.Args[1:]), names.Flag(names.TaskID), t.ID())
+	args := append(detachedArgs(os.Args[1:]), extraArgs...)
+	args = append(args, names.Flag(names.TaskID), t.ID())
 	return command.StartSupervisedBackground(command.SupervisedStartOptions{
 		Name:            task.WorkerProcessName(t.ID()),
 		Lease:           t.LaunchLease(),

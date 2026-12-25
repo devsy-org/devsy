@@ -181,7 +181,7 @@ func (r keyRecord) valid(hash, pool string) bool {
 		strings.HasPrefix(r.Session, prefix) && ValidID(r.Session)
 }
 
-func (s *Store) writeKey(record keyRecord, overwrite bool) error {
+func (s *Store) writeKey(record keyRecord, previousSession string) error {
 	if err := s.verifyKeySecret(); err != nil {
 		return err
 	}
@@ -192,7 +192,7 @@ func (s *Store) writeKey(record keyRecord, overwrite bool) error {
 	if err != nil {
 		return errInvalidKeyRecord
 	}
-	if overwrite {
+	if previousSession != "" {
 		return replace(s.keys, fileName(record.Hash), data)
 	}
 	return publish(s.keys, fileName(record.Hash), data)

@@ -38,25 +38,24 @@ func runtimePaths(dir string) RuntimePaths {
 	}
 }
 
-// EnsureRuntimeDir creates a runtime directory, repairing permissions on
-// shared system directories that predate them.
-func EnsureRuntimeDir(path string, shared bool) error {
-	mode := os.FileMode(0o750)
-	if shared {
-		mode = 0o755
-	}
-	if err := os.MkdirAll(path, mode); err != nil {
+// EnsureRuntimeDir creates a private per-user runtime directory.
+func EnsureRuntimeDir(path string) error {
+	return os.MkdirAll(path, 0o750)
+}
+
+// EnsureSharedRuntimeDir creates a shared system runtime directory, repairing
+// permissions on directories that predate it.
+func EnsureSharedRuntimeDir(path string) error {
+	if err := os.MkdirAll(path, 0o755); err != nil { //nolint:gosec // shared by all users
 		return err
 	}
-	if shared {
-		if err := os.Chmod(path, mode); err != nil {
-			return err
-		}
-	}
-	return nil
+	return os.Chmod(path, 0o755) //nolint:gosec // shared by all users
 }
 
 func ensureRuntimeDirForPath(path string) error {
 	dir := filepath.Dir(path)
-	return EnsureRuntimeDir(dir, filepath.Clean(dir) == DefaultRuntimeDir)
+	if filepath.Clean(dir) == DefaultRuntimeDir {
+		return EnsureSharedRuntimeDir(dir)
+	}
+	return EnsureRuntimeDir(dir)
 }

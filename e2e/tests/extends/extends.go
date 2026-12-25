@@ -421,7 +421,7 @@ func readConfiguration(
 	ctx context.Context,
 	f *framework.Framework,
 	workspaceFolder string,
-) (string, string, error) {
+) (stdout, stderr string, err error) {
 	return f.ExecCommandCapture(ctx, []string{
 		"config", "read",
 		"--workspace-folder", workspaceFolder,

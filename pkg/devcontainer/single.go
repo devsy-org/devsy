@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/restricted"
 	"github.com/devsy-org/devsy/pkg/agent/delivery"
 	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/command"
@@ -579,6 +580,11 @@ func (r *runner) buildNewContainerConfig(
 		return nil, nil, err
 	}
 	config.MergeExtraRemoteEnvConfig(mergedConfig, overlay)
+	if err := r.checkTrust(p.options.HostTrust, restricted.MergedHostSettings(
+		mergedConfig, p.substitutionContext.DevContainerID,
+	)); err != nil {
+		return nil, nil, err
+	}
 	if err := checkRestrictedMerged(
 		p.options, mergedConfig, buildInfo.ImageMetadata, p.substitutionContext.DevContainerID,
 	); err != nil {

@@ -52,9 +52,9 @@ func (s *SenderSuite) SetupTest() {
 
 func (s *SenderSuite) TestNewSenderChecksItsConfig() {
 	_, err := NewSender(SenderConfig{})
-	s.Error(err)
+	s.Require().Error(err)
 	_, err = NewSender(SenderConfig{Path: "/x", Retry: -time.Second})
-	s.Error(err)
+	s.Require().Error(err)
 	sender, err := NewSender(SenderConfig{Path: "/x"})
 	s.Require().NoError(err)
 	s.Equal(defaultRetry, sender.cfg.Retry)
@@ -352,7 +352,7 @@ func (s *SenderSuite) TestRunEndsAndClosesOnCancel() {
 	cancel()
 	select {
 	case err := <-done:
-		s.NoError(err)
+		s.Require().NoError(err)
 	case <-time.After(waitFor):
 		s.Fail("Run did not end")
 	}
@@ -553,7 +553,7 @@ func (s *SenderSuite) TestInterruptCancelsAnInFlightSendDial() {
 	s.waitForSignal(interrupted, "Interrupt did not return")
 	select {
 	case err := <-dialErr:
-		s.ErrorIs(err, context.Canceled)
+		s.Require().ErrorIs(err, context.Canceled)
 	case <-time.After(waitFor):
 		s.FailNow("the dial context did not end")
 	}

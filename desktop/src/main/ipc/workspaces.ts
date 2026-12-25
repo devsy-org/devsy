@@ -510,6 +510,8 @@ export function registerWorkspaceIpc(
         extra: Parameters<ProgressSink["done"]>[1],
         error?: string,
       ) => {
+        if (extra?.cliError)
+          workspaceJobs.setFailure(wsId, cmdId, redactCLIError(extra.cliError))
         const flushError = await sink.done(line, extra)
         await workspaceJobs.finish(wsId, generation, error, flushError)
       }
@@ -688,6 +690,7 @@ export function registerWorkspaceIpc(
                 taskId,
                 sink,
                 releaseTask,
+                cliError,
               )
             },
             wsId,
@@ -769,6 +772,7 @@ export function registerWorkspaceIpc(
     taskId: string,
     sink: ProgressSink,
     release: () => void,
+    followed?: CLIError,
   ): Promise<void> {
     while (
       workspaceJobs.owns(wsId, commandId) &&
@@ -814,6 +818,7 @@ export function registerWorkspaceIpc(
               status: string
               error?: string
               errorCode?: string
+              errorContext?: Record<string, string>
               runId?: string
             }>
           >(["workspace", "task", "list"])
@@ -826,10 +831,16 @@ export function registerWorkspaceIpc(
               runId: runIdFromPayload(task),
             })
             release()
-            const safe = redactCLIError({
-              code: task.errorCode ?? "up_failed",
-              message: task.error || "Workspace task failed",
-            })
+            const safe = redactCLIError(
+              followed && followed.code === task.errorCode
+                ? followed
+                : {
+                    code: task.errorCode ?? "up_failed",
+                    message: task.error || "Workspace task failed",
+                    context: task.errorContext,
+                  },
+            )
+            workspaceJobs.setFailure(wsId, commandId, safe)
             const flushError = await sink.done(
               formatLogLine(safe.message, "ERROR"),
               {

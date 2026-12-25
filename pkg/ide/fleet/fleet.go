@@ -177,7 +177,7 @@ func (o *FleetServer) commandForShell(runCommand string) *exec.Cmd {
 	}
 	// #nosec G204 -- runCommand is assembled from a fixed template with validated/quoted
 	// arguments (version is regex-validated, paths are %q-quoted), so it cannot be exploited.
-	return exec.Command(args[0], args[1:]...)
+	return exec.CommandContext(context.Background(), args[0], args[1:]...)
 }
 
 func (o *FleetServer) waitForFleetURL(

@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/dockercredentials"
 	"github.com/devsy-org/devsy/pkg/agent"
 	"github.com/devsy-org/devsy/pkg/agent/tunnel"
 	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
@@ -24,7 +25,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/credentials"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/setup"
-	"github.com/devsy-org/devsy/pkg/dockercredentials"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/git"
@@ -41,6 +41,7 @@ type SetupContainerCmd struct {
 	LifecycleTerminalProtocol int
 	protocolSet               bool
 	ChownWorkspace            bool
+	ChownVolumes              []string
 	StreamMounts              bool
 	InjectGitCredentials      bool
 	Prebuild                  bool
@@ -221,6 +222,12 @@ func (cmd *SetupContainerCmd) registerBehaviorFlags(setupContainerCmd *cobra.Com
 			false,
 			"If Devsy should chown the workspace to the remote user",
 		),
+		cliflags.StringArray(
+			&cmd.ChownVolumes,
+			names.ChownVolume,
+			nil,
+			"Volume mounted inside the workspace to chown to the remote user",
+		),
 		cliflags.Bool(
 			&cmd.InjectGitCredentials,
 			names.InjectGitCredentials,
@@ -350,6 +357,7 @@ func (cmd *SetupContainerCmd) finalizeSetup(ctx context.Context, state *containe
 		TerminalSecretEnvNames: state.workspaceInfo.CLIOptions.TerminalSecretEnvNames,
 		SecretsMount:           secretsMount,
 		ChownProjects:          cmd.ChownWorkspace,
+		ChownVolumes:           cmd.ChownVolumes,
 		TunnelClient:           state.tunnelClient,
 		Prebuild:               cmd.Prebuild,
 		SkipPostCreate:         state.workspaceInfo.CLIOptions.SkipPostCreate,
@@ -644,8 +652,8 @@ func (cmd *SetupContainerCmd) cloneRepositoryIfNeeded(
 		return nil
 	}
 
-	gitPath := filepath.Join(setupInfo.SubstitutionContext.ContainerWorkspaceFolder, ".git")
-	if _, err := os.Stat(gitPath); err == nil && !workspaceInfo.CLIOptions.Recreate {
+	if !workspaceInfo.CLIOptions.Reset &&
+		hasRepository(setupInfo.SubstitutionContext.ContainerWorkspaceFolder) {
 		log.Debugf(
 			"workspace repository already checked out %s, skipping clone",
 			setupInfo.SubstitutionContext.ContainerWorkspaceFolder,
@@ -662,6 +670,15 @@ func (cmd *SetupContainerCmd) cloneRepositoryIfNeeded(
 		OverwriteContent: true,
 		Reporter:         reporter,
 	})
+}
+
+func hasRepository(dir string) bool {
+	for _, marker := range []string{".git", "HEAD"} {
+		if _, err := os.Stat(filepath.Join(dir, marker)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (cmd *SetupContainerCmd) startContainerDaemon(
@@ -750,6 +767,7 @@ func fillContainerEnv(setupInfo *config.Result) error {
 	if _, ok := setupInfo.MergedConfig.RemoteEnv["PATH"]; !ok {
 		pathVal := "${containerEnv:PATH}"
 		setupInfo.MergedConfig.RemoteEnv["PATH"] = &pathVal
+		setupInfo.DefaultRemotePath = true
 	}
 
 	// merge config

@@ -89,6 +89,9 @@ func skipSnapshotRestore(target string) bool {
 	if err != nil {
 		return false
 	}
+	if agentsnapshot.Unfinished(target) {
+		return false
+	}
 	var names []string
 	for _, f := range files {
 		if f.Name() == synthesizedDevContainerName {

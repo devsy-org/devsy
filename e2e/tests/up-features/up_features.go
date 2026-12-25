@@ -694,12 +694,12 @@ var _ = ginkgo.Describe("testing up command", ginkgo.Label("up-features"), func(
 
 func prepareFeatureWorkspace(
 	initialDir, fixture string,
-) (*framework.Framework, string, string) {
+) (f *framework.Framework, tempDir, wsName string) {
 	f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
 	framework.ExpectNoError(err)
 
-	tempDir := framework.CopyTestdata(fixture, initialDir)
-	wsName := filepath.Base(tempDir)
+	tempDir = framework.CopyTestdata(fixture, initialDir)
+	wsName = filepath.Base(tempDir)
 	ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, wsName)
 	return f, tempDir, wsName
 }
@@ -707,7 +707,7 @@ func prepareFeatureWorkspace(
 func upFeatureWorkspace(
 	ctx context.Context,
 	initialDir, fixture string,
-) (*framework.Framework, string) {
+) (f *framework.Framework, wsName string) {
 	f, tempDir, wsName := prepareFeatureWorkspace(initialDir, fixture)
 	err := f.DevsyUp(ctx, tempDir)
 	framework.ExpectNoError(err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
@@ -28,6 +29,10 @@ func initContentFolder(
 	ctx context.Context,
 	workspaceInfo *provider.AgentWorkspaceInfo,
 ) (contentFolderState, error) {
+	if err := recoverInterruptedClone(workspaceInfo); err != nil {
+		return contentFolderState{}, err
+	}
+
 	exists, err := contentFolderExists(workspaceInfo.ContentFolder)
 	state := contentFolderState{existed: exists, skipSource: exists}
 	if err != nil {
@@ -58,6 +63,55 @@ func initContentFolder(
 	}
 
 	return state, nil
+}
+
+func cloneMarkerPath(content string) string {
+	return filepath.Join(filepath.Dir(content), "."+filepath.Base(content)+".clone-unfinished")
+}
+
+func beforeResetPath(content string) string {
+	return filepath.Join(filepath.Dir(content), "."+filepath.Base(content)+".before-reset")
+}
+
+func recoverInterruptedClone(workspaceInfo *provider.AgentWorkspaceInfo) error {
+	content := workspaceInfo.ContentFolder
+	if content == "" || workspaceInfo.Workspace == nil ||
+		workspaceInfo.Workspace.Source.GitRepository == "" {
+		return nil
+	}
+
+	_, markerErr := os.Stat(cloneMarkerPath(content))
+	unfinished := markerErr == nil
+	if unfinished {
+		log.Warnf("an earlier clone was interrupted, removing its partial files")
+		if err := forceRemoveAll(content); err != nil {
+			return fmt.Errorf("remove partial clone: %w", err)
+		}
+	}
+	if err := restoreBeforeReset(content); err != nil {
+		return err
+	}
+	if !unfinished {
+		return nil
+	}
+	return os.Remove(cloneMarkerPath(content))
+}
+
+func restoreBeforeReset(content string) error {
+	previous := beforeResetPath(content)
+	kept, err := contentFolderExists(previous)
+	if err != nil || !kept {
+		return err
+	}
+	occupied, err := contentFolderExists(content)
+	if err != nil || occupied {
+		return err
+	}
+	log.Warnf("an earlier reset was interrupted, restoring the files from before it")
+	if err := os.Rename(previous, content); err != nil {
+		return fmt.Errorf("restore files from before the reset: %w", err)
+	}
+	return nil
 }
 
 type existingContentPreparationError struct {

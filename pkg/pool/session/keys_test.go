@@ -154,7 +154,7 @@ func (s *StoreSuite) TestPruneKeysRemovesOnlyExpiredRecords() {
 	s.Require().NoError(err)
 	s.Equal(2, removed)
 	_, err = s.store.Load(deleted.ID)
-	s.ErrorIs(err, ErrNotFound)
+	s.Require().ErrorIs(err, ErrNotFound)
 	s.FileExists(filepath.Join(s.dir, fileName(recent.ID)))
 	s.ElementsMatch(
 		[]string{s.keyFile("live"), s.keyFile("recent missing"), s.keyFile("recently deleted")},

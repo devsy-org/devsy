@@ -28,8 +28,8 @@ var (
 		"true": true, "True": true, "TRUE": true,
 		"false": false, "False": false, "FALSE": false,
 	}
-	decimalPattern = regexp.MustCompile(`^(0|-?[1-9][0-9]*)$`)
-	cpuDecimal     = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?$`)
+	decimalPattern = regexp.MustCompile(`^(0|-?[1-9]\d*)$`)
+	cpuDecimal     = regexp.MustCompile(`^-?(0|[1-9]\d*)(\.\d+)?$`)
 )
 
 // fieldPath locates a node. key holds map keys as written, for the line
@@ -70,7 +70,7 @@ func (d *decoder) value(n *yamlv3.Node, t reflect.Type, path fieldPath) (any, er
 		return workspaceLimitValue(n, field)
 	}
 	if isNull(n) {
-		return nil, nil
+		return nil, nil //nolint:nilnil // a YAML null decodes to a nil value
 	}
 	return d.nonNullValue(n, t, path)
 }
@@ -149,7 +149,7 @@ func (d *decoder) object(
 		if out[name], err = decode(
 			n.Content[i],
 			t,
-			childPath(path, name, fields != nil),
+			childPath(path, name, fields),
 		); err != nil {
 			return nil, err
 		}
@@ -157,8 +157,8 @@ func (d *decoder) object(
 	return out, nil
 }
 
-func childPath(path fieldPath, name string, isField bool) fieldPath {
-	if isField {
+func childPath(path fieldPath, name string, fields map[string]reflect.Type) fieldPath {
+	if fields != nil {
 		return path.field(name)
 	}
 	return path.entry(name, hiddenKey)

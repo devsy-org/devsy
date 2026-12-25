@@ -16,6 +16,7 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/restricted"
+	"github.com/devsy-org/devsy/internal/task"
 	"github.com/devsy-org/devsy/pkg/agent/tunnel"
 	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
 	client2 "github.com/devsy-org/devsy/pkg/client"
@@ -30,7 +31,6 @@ import (
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/secrets"
 	"github.com/devsy-org/devsy/pkg/status"
-	"github.com/devsy-org/devsy/pkg/task"
 	"github.com/devsy-org/devsy/pkg/telemetry"
 	"github.com/devsy-org/devsy/pkg/terminal"
 	"github.com/devsy-org/devsy/pkg/workspace"
@@ -55,6 +55,11 @@ type UpCmd struct {
 
 	DisplayName  string
 	SSHHostAlias string
+
+	Trust        bool
+	RequireTrust bool
+
+	workerRequiresTrust bool
 
 	ConfigureSSH       bool
 	GPGAgentForwarding bool
@@ -121,6 +126,7 @@ type Options struct {
 	MachineProfile string
 	ExpiresAfter   time.Duration
 	OnExpiry       string
+	RequireTrust   bool
 }
 
 type HeadlessOptions struct {
@@ -262,6 +268,7 @@ func buildUpCmd(g *flags.GlobalFlags, opts Options) *UpCmd {
 	}
 	cmd.DevContainerPath = opts.DevcontainerPath
 	cmd.DevContainerSource = opts.DevContainerSource
+	cmd.RequireTrust = opts.RequireTrust
 	cmd.RunArgs = opts.RunArgs
 	cmd.ContainerEnv = opts.ContainerEnv
 	cmd.RemoteUser = opts.RemoteUser

@@ -59,7 +59,7 @@ func (cmd *StatusCmd) Run(ctx context.Context) error {
 	case config2.ContainerStatusRunning:
 		_, _ = fmt.Fprint(os.Stdout, client.StatusRunning)
 		return nil
-	case config2.ContainerStatusExited:
+	case config2.ContainerStatusExited, config2.ContainerStatusCreated:
 		_, _ = fmt.Fprint(os.Stdout, client.StatusStopped)
 		return nil
 	}

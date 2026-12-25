@@ -128,7 +128,7 @@ func (o *OpenVSCodeServer) Install() error {
 	}
 
 	// check what release we need to download
-	url := o.getReleaseUrl()
+	url := o.getReleaseURL()
 
 	vscode.InstallAPKRequirements()
 
@@ -180,7 +180,7 @@ func (o *OpenVSCodeServer) Start() error {
 	})
 }
 
-func (o *OpenVSCodeServer) getReleaseUrl() string {
+func (o *OpenVSCodeServer) getReleaseURL() string {
 	version := Options.GetValue(o.values, VersionOption)
 	return downloadSpec.URL(o.values, runtime.GOARCH, version, version)
 }
@@ -206,7 +206,7 @@ func (o *OpenVSCodeServer) installExtensions() error {
 }
 
 func (o *OpenVSCodeServer) installSettings() error {
-	if len(o.settings) == 0 {
+	if o.settings == "" {
 		return nil
 	}
 

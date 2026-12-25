@@ -29,7 +29,7 @@ func (s *EngineSuite) TestPrePublicationDeleteErrorCapacity() {
 				job, wantErr = unexpectedRunJob, session.ErrPoolFull
 			}
 			next, err := f.eng.RunWithResult(s.T().Context(), "unrelated", job)
-			s.ErrorIs(err, wantErr)
+			s.Require().ErrorIs(err, wantErr)
 			if tc.proven {
 				s.Equal(session.StateDeleted, next.Session.State)
 			}

@@ -51,7 +51,7 @@ func TestWorkspaceInitializationOwnership(t *testing.T) {
 			deletions := 0
 			shouldExit, loaded, err := WriteWorkspaceInfoAndDeleteOld(
 				encoded,
-				func(old *provider.AgentWorkspaceInfo) error {
+				func(old, _ *provider.AgentWorkspaceInfo) error {
 					deletions++
 					require.Equal(t, tc.oldUID, old.Workspace.UID)
 					return os.RemoveAll(old.Origin)

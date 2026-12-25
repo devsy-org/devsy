@@ -16,11 +16,11 @@ func String(length int) string {
 	return string(b)
 }
 
-func InRange(min, max int) int {
-	if max <= min {
-		return min
+func InRange(low, high int) int {
+	if high <= low {
+		return low
 	}
-	return intn(max-min) + min
+	return intn(high-low) + low
 }
 
 // intn returns a uniform value in [0, n). rand.Int never fails with the
