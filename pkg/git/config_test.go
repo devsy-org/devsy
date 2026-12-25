@@ -73,17 +73,6 @@ func TestConfigSetGlobalScope(t *testing.T) {
 		fake.lastArgs())
 }
 
-func TestConfigUnsetSystemScope(t *testing.T) {
-	fake := &fakeRunner{}
-	config := At("", WithRunner(fake)).Config()
-
-	err := config.Unset(context.Background(), credentialHelperKey, ScopeSystem)
-	assert.NilError(t, err)
-	assert.DeepEqual(t,
-		[]string{subConfig, flagSystem, "--unset", credentialHelperKey},
-		fake.lastArgs())
-}
-
 func TestConfigUnsetValueScopesToExactValue(t *testing.T) {
 	fake := &fakeRunner{}
 	config := At("", WithRunner(fake)).Config()

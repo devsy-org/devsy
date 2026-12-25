@@ -206,12 +206,6 @@ func validateRelativePath(value string) error {
 	return nil
 }
 
-// LoadProjectConfigFromRoot loads repository-owned config from a local checkout.
-// A missing configuration is not an error.
-func LoadProjectConfigFromRoot(root string) (*ProjectConfig, bool, error) {
-	return LoadProjectConfigFromRootWithOptions(root, "", "")
-}
-
 // LoadProjectConfigFromRootWithOptions loads repository-owned config from a local checkout,
 // checking the specified devcontainer path, conventional root devcontainer locations,
 // and profile-specific devcontainer directories for customizations.devsy.

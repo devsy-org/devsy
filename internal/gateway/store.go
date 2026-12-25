@@ -135,11 +135,6 @@ func (s *Store) Update(ctx context.Context, fn func(*Policy) (bool, error)) (*Po
 	return s.updateLocked(fn)
 }
 
-// UpdateLocked is Update for callers that already hold the lock.
-func (s *Store) UpdateLocked(fn func(*Policy) (bool, error)) (*Policy, error) {
-	return s.updateLocked(fn)
-}
-
 func (s *Store) updateLocked(fn func(*Policy) (bool, error)) (*Policy, error) {
 	current, err := s.loadOrInit()
 	if err != nil {

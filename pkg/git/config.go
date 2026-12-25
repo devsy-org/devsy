@@ -84,16 +84,6 @@ func (c *Config) Set(ctx context.Context, key, value string, scope ConfigScope) 
 	return nil
 }
 
-// Unset removes a config key in the given scope.
-func (c *Config) Unset(ctx context.Context, key string, scope ConfigScope) error {
-	args := append([]string{subConfig}, scope.args()...)
-	args = append(args, "--unset", key)
-	if _, err := c.repo.run(ctx, args...); err != nil {
-		return fmt.Errorf("unset git config %q: %w", key, err)
-	}
-	return nil
-}
-
 // UnsetValue removes all exact matching values from a config key.
 func (c *Config) UnsetValue(ctx context.Context, key, value string, scope ConfigScope) error {
 	args := append([]string{subConfig}, scope.args()...)
