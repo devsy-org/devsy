@@ -1,0 +1,120 @@
+---
+title: Give Devsy a goal and get a checked change back
+sidebar_label: Deliver a goal
+---
+
+`devsy goal run` takes one goal in words and has a coding agent reach it. Then
+Devsy checks the result itself: in a clean copy, as a running version of your
+site, and in pictures of every page before and after. You get a branch, a
+report page, and a record of every check and who made it.
+
+<Callout type="warn" title="Experimental">
+This command comes after Devsy 1.33.0. Its flags, files and output can change between releases.
+</Callout>
+
+Nothing the writing agent says counts as proof. An agent that reports "done, and
+I tested it" has made a claim. Devsy records the claim and then looks for itself.
+
+## Describe how your project is checked
+
+Add `.devsy/delivery.json` to the project and commit it:
+
+```json
+{
+  "build": "npm ci && npm run build",
+  "output": "dist",
+  "test": "npm test",
+  "pages": ["/index.html", "/pricing.html", "/about.html"],
+  "checks": [
+    {"name": "home-loads", "run": "curl -fsS \"$DEVSY_URL/index.html\" | grep -q 'Welcome'"}
+  ],
+  "protected": ["scripts/"],
+  "askBefore": ["package.json", "migrations/"],
+  "maxChangedLines": 400
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `build`, `output` | How to build the site and where the result is. Leave both out for a project with nothing to deploy; it is then judged by `test` alone |
+| `test` | The project's own tests |
+| `pages` | Address paths Devsy photographs before and after, at desktop and phone size |
+| `checks` | Guards: commands that must pass before and after every change. `DEVSY_URL` is the address of the running version |
+| `protected` | Files a change may never touch. The contract itself is always protected |
+| `askBefore` | Files a change may touch only after you say yes |
+| `maxChangedLines` | Larger changes stop and wait for you |
+| `deploy` | Optional `preview`, `promote`, `rollback` and `remove` commands for your own hosting. Each prints the address |
+
+Devsy reads this file from the branch you start from, never from the change, so
+an agent cannot loosen the rules it is judged by.
+
+## Run a goal
+
+```sh
+devsy goal run --goal "Show a yearly price of $90 a year on the pricing page" \
+  --agent claude --planner codex \
+  --pass-env ANTHROPIC_API_KEY --pass-env CODEX_API_KEY
+```
+
+- `--agent` writes the change. `--planner` is a different agent that turns the
+  goal into checks before any code is written. Both take a built-in name or
+  `name=command`, as in [`devsy agent`](./background-agents).
+- Instead of a planner you can give the checks yourself:
+
+  ```sh
+  devsy goal run --goal "Show a yearly price on the pricing page" --agent claude \
+    --check 'yearly=curl -fsS "$DEVSY_URL/pricing.html" | grep -q "a year"' \
+    --page /pricing.html
+  ```
+
+- `--page` names a page that should look different afterwards. Every other page
+  in the contract must look exactly the same.
+- The agent works in its own workspace. Build and tests run in a second, clean
+  workspace the agent never saw.
+
+## What Devsy checks
+
+1. The untouched project builds, passes its tests and guards, and has no broken links. Otherwise a failure could not be blamed on the change.
+2. Every goal check **fails** before the change. A check that already passes proves nothing.
+3. The agent finished, changed something, and stayed away from protected files.
+4. Tests pass and the project builds in a clean copy.
+5. The change runs as a preview. Guards and goal checks pass against it, and every link resolves.
+6. Pages the goal names look different. Every other page looks the same.
+
+If a check fails, the attempt is thrown away and the agent tries again from the
+start, told in words what failed. `--attempts` sets how often (default 2).
+
+## The result
+
+| Exit code | Outcome | Meaning |
+| --- | --- | --- |
+| 0 | `delivered` | Every check passed. The change is on the branch `goal/<id>` |
+| 2 | `rejected` | No attempt passed. Nothing was delivered |
+| 3 | `needs_person` | Devsy stopped to ask you something. Run again with `--answer "..."` |
+
+The report is at `~/.devsy/goals/<id>/report.html`, with the pictures, the
+change and every check. The same files are saved in the repository under
+`refs/devsy/goals/<id>/evidence`, so you can push the proof with the branch:
+
+```sh
+git push origin goal/<id> refs/devsy/goals/<id>/evidence
+```
+
+`devsy goal verify ~/.devsy/goals/<id>` checks that a record still matches its
+files.
+
+## When Devsy stops and asks
+
+- Nothing could show that the goal was met, or a goal check already passes.
+- The untouched project is already broken, or a page looks different every time it loads.
+- The change edits the contract, a protected file, or a file under `askBefore`.
+- The change is larger than `maxChangedLines`.
+- The agent asked a question, or is not signed in.
+- The planner or reviewer is the same agent as the writer.
+
+## Limits
+
+- Pictures are compared exactly. Pages with dates, animation or random content are reported as unsteady instead of compared.
+- Sign-in walls, forms and multi-step flows are not checked. Write a check command for them.
+- The proof is as good as the checks. Read the planner's checks in the report before you rely on a result.
+- `--deliver merge` moves the base branch and makes the preview live. It works on a bare repository only and is off by default.

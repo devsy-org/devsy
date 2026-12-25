@@ -27,6 +27,7 @@
     "use-with-orca",
     "compare-coding-agents",
     "background-agents",
+    "deliver-a-goal",
     "agent-pools"
   ]
 }
