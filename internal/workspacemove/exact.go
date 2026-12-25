@@ -58,6 +58,11 @@ func (e *Engine) createExact(ctx context.Context, c ContainerPlan) error {
 		config.Labels = map[string]string{}
 	}
 	config.Labels[LabelMoveID] = e.Journal.ID
+	for key, value := range e.Journal.Labels {
+		if _, ok := config.Labels[key]; ok {
+			config.Labels[key] = value
+		}
+	}
 	e.remapMounts(hostConfig, c)
 
 	endpoints := map[string]*network.EndpointSettings{}
