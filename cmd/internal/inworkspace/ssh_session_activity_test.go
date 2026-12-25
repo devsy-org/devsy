@@ -36,3 +36,34 @@ func TestSessionActivityIsHeldOnlyWhileAClientIsAttached(t *testing.T) {
 	assert.Equal(t, []int{2, 2}, []int{started, stopped})
 	assert.Empty(t, lost)
 }
+
+type recordedWaits []time.Duration
+
+func (r *recordedWaits) noteWaiting(waiting time.Duration) { *r = append(*r, waiting) }
+
+func TestReattachClearsWaitingAndRegistersActivityAtOnce(t *testing.T) {
+	started := 0
+	activity := &sessionActivity{
+		enabled: true,
+		start: func(ctx context.Context, _ time.Duration) (context.Context, func(), error) {
+			started++
+			return ctx, func() {}, nil
+		},
+		lost: func(error) {},
+	}
+	detached := time.Minute
+	waits := &recordedWaits{}
+	presence := &sessionPresence{
+		detachedFor: func() time.Duration { return detached },
+		files:       waits,
+		activity:    activity,
+	}
+	presence.note(t.Context())
+
+	detached = 0
+	presence.note(t.Context())
+
+	assert.Equal(t, recordedWaits{time.Minute, 0}, *waits)
+	assert.Equal(t, 1, started)
+	activity.close()
+}

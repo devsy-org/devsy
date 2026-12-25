@@ -7,6 +7,7 @@ import (
 	"time"
 
 	agentd "github.com/devsy-org/devsy/pkg/daemon/agent"
+	"github.com/devsy-org/devsy/pkg/log"
 )
 
 const sessionActivityLinger = 5 * time.Second
@@ -59,4 +60,26 @@ func (a *sessionActivity) stopLocked() {
 		a.release()
 		a.release = nil
 	}
+}
+
+type waitingNoter interface {
+	noteWaiting(time.Duration)
+}
+
+type sessionPresence struct {
+	mu          sync.Mutex
+	detachedFor func() time.Duration
+	files       waitingNoter
+	activity    *sessionActivity
+}
+
+func (p *sessionPresence) note(ctx context.Context) time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	waiting := p.detachedFor()
+	p.files.noteWaiting(waiting)
+	if err := p.activity.follow(ctx, waiting); err != nil {
+		log.Warnf("%v", err)
+	}
+	return waiting
 }
