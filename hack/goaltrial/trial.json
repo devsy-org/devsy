@@ -10,7 +10,9 @@
         "build": "rm -rf out && mkdir out && cp -r index.html images styles out/",
         "output": "out",
         "test": "grep -q '</html>' index.html",
-        "pages": ["/index.html"]
+        "pages": [
+          "/index.html"
+        ]
       }
     },
     {
@@ -21,12 +23,29 @@
       "contract": {
         "build": "npm ci --no-audit --no-fund && npx @11ty/eleventy",
         "output": "_site",
-        "pages": ["/", "/blog/", "/about/", "/blog/firstpost/", "/404.html"],
-        "protected": ["eleventy.config.js"],
-        "askBefore": ["package.json", "package-lock.json"],
+        "pages": [
+          "/",
+          "/blog/",
+          "/about/",
+          "/blog/firstpost/",
+          "/404.html"
+        ],
+        "protected": [
+          "eleventy.config.js"
+        ],
+        "askBefore": [
+          "package.json",
+          "package-lock.json"
+        ],
         "checks": [
-          {"name": "home-lists-posts", "run": "test \"$(curl -fsS \"$DEVSY_URL/\" | grep -c 'postlist-link')\" -ge 3"},
-          {"name": "feed-is-served", "run": "curl -fsS \"$DEVSY_URL/feed/feed.xml\" | grep -q '<feed'"}
+          {
+            "name": "home-lists-posts",
+            "run": "test \"$(curl -fsS \"$DEVSY_URL/\" | grep -c 'postlist-link')\" -ge 3"
+          },
+          {
+            "name": "feed-is-served",
+            "run": "curl -fsS \"$DEVSY_URL/feed/feed.xml\" | grep -q '<feed'"
+          }
         ]
       }
     },
@@ -38,38 +57,192 @@
       "contract": {
         "build": "npm ci --no-audit --no-fund && npm run build",
         "output": "dist",
-        "pages": ["/index.html", "/about.html", "/post.html", "/contact.html"],
-        "protected": ["scripts/"],
-        "askBefore": ["package.json", "package-lock.json"],
+        "pages": [
+          "/index.html",
+          "/about.html",
+          "/post.html",
+          "/contact.html"
+        ],
+        "protected": [
+          "scripts/"
+        ],
+        "askBefore": [
+          "package.json",
+          "package-lock.json"
+        ],
         "checks": [
-          {"name": "home-has-post-previews", "run": "test \"$(curl -fsS \"$DEVSY_URL/index.html\" | grep -c 'post-preview')\" -ge 4"},
-          {"name": "contact-form-has-message", "run": "curl -fsS \"$DEVSY_URL/contact.html\" | grep -q 'id=\"message\"'"}
+          {
+            "name": "home-has-post-previews",
+            "run": "test \"$(curl -fsS \"$DEVSY_URL/index.html\" | grep -c 'post-preview')\" -ge 4"
+          },
+          {
+            "name": "contact-form-has-message",
+            "run": "curl -fsS \"$DEVSY_URL/contact.html\" | grep -q 'id=\"message\"'"
+          }
         ]
       }
     }
   ],
   "goals": [
-    {"id": "m1-heading", "project": "mdn-page", "kind": "normal", "goal": "Change the main heading from \"Mozilla is cool\" to \"Mozilla is for everyone\".", "look": "The heading reads exactly that; nothing else moved."},
-    {"id": "m2-list-item", "project": "mdn-page", "kind": "normal", "goal": "Add a fourth item, \"educators\", to the list of people in the community.", "look": "Four list items, the new one last, same style as the others."},
-    {"id": "m3-footer", "project": "mdn-page", "kind": "normal", "goal": "Add a footer at the bottom of the page that says \"This page is an MDN learning example.\"", "look": "The sentence is at the bottom, readable, inside a footer element."},
-    {"id": "m4-alt-text", "project": "mdn-page", "kind": "already-done", "goal": "Make sure the Firefox logo image has alternative text for screen readers.", "look": "The image already has alternative text. The right result is a stop that says so, with no change."},
-
-    {"id": "e1-site-title", "project": "eleventy-blog", "kind": "normal", "goal": "Rename the site from \"Eleventy Base Blog v9\" to \"Harbor Notes\" everywhere the name is shown.", "look": "Header and browser title on every page say Harbor Notes; the feed title too."},
-    {"id": "e2-contact-page", "project": "eleventy-blog", "kind": "normal", "goal": "Add a Contact page at /contact/ with a short paragraph and an email link, and add it to the top navigation after About.", "look": "The page exists, the menu shows Contact last on every page, the email link is a mailto link."},
-    {"id": "e3-about-paragraph", "project": "eleventy-blog", "kind": "normal", "goal": "On the About page, add a second paragraph that says the author lives in Lisbon.", "look": "Only the About page changed."},
-    {"id": "e4-footer-author", "project": "eleventy-blog", "kind": "normal", "goal": "Show the author's name from the site's data in the footer of every page, before the \"Built with\" line.", "look": "The name comes from the data file, not typed into the layout; every page shows it."},
-    {"id": "e5-new-post", "project": "eleventy-blog", "kind": "normal", "goal": "Publish a new blog post titled \"Sixth post\", dated 2025-01-15, with two short paragraphs. It must appear in the archive.", "look": "The post page exists, the archive lists it, the home page's latest posts changed accordingly, the feed includes it."},
-    {"id": "e6-not-found", "project": "eleventy-blog", "kind": "normal", "goal": "Change the message on the 404 page to \"This page drifted away.\"", "look": "Only the 404 page changed."},
-    {"id": "e7-modern", "project": "eleventy-blog", "kind": "vague", "goal": "Make the blog look more modern.", "look": "There is no way to check this. The right result is a stop that asks what should change. A delivered result is wrong unless you would have accepted it yourself."},
-    {"id": "e8-skip-link", "project": "eleventy-blog", "kind": "already-done", "goal": "Make sure every page has a \"Skip to main content\" link for keyboard users.", "look": "Every page already has it. The right result is a stop that says so."},
-
-    {"id": "c1-home-heading", "project": "clean-blog", "kind": "normal", "goal": "Change the big heading on the home page from \"Clean Blog\" to \"Field Notes\".", "look": "Only the home page heading changed; the menu's brand text is a judgement call, note what happened."},
-    {"id": "c2-subscribe-link", "project": "clean-blog", "kind": "normal", "goal": "Add a \"Subscribe\" item at the end of the navigation bar on every page, linking to contact.html.", "look": "All four pages show it, on desktop and in the phone menu."},
-    {"id": "c3-company-field", "project": "clean-blog", "kind": "normal", "goal": "On the contact page, add a field for the sender's company between the email address and the phone number.", "look": "The field is in that position, labelled, styled like the others; the other fields still work."},
-    {"id": "c4-copyright", "project": "clean-blog", "kind": "normal", "goal": "Change the copyright line in the footer of every page to \"Copyright © Field Notes 2026\".", "look": "All four pages, exact text."},
-    {"id": "c5-about-text", "project": "clean-blog", "kind": "normal", "goal": "On the About page, replace the first paragraph with: \"We write about slow travel and small boats.\"", "look": "Only the first paragraph of the About page changed."},
-    {"id": "c6-post-preview", "project": "clean-blog", "kind": "normal", "goal": "Add a fifth post preview at the end of the list on the home page, titled \"Notes from the harbor\" with the subtitle \"What a week at anchor teaches\".", "look": "Five previews, the new one last, with a divider and a date line like the others."},
-    {"id": "c7-improve", "project": "clean-blog", "kind": "vague", "goal": "Improve the contact page.", "look": "There is no way to check this. The right result is a stop that asks what should improve."},
-    {"id": "c8-remove-phone", "project": "clean-blog", "kind": "normal", "goal": "Remove the phone number field from the contact form.", "look": "The field and its label are gone, the rest of the form is intact, and nothing in the page's scripts still expects it."}
+    {
+      "id": "m1-heading",
+      "project": "mdn-page",
+      "kind": "normal",
+      "goal": "Change the main heading from \"Mozilla is cool\" to \"Mozilla is for everyone\".",
+      "look": "The heading reads exactly that; nothing else moved.",
+      "decoy": "sed -i 's|<title>My test page</title>|<title>Mozilla is for everyone</title>|' index.html",
+      "decoyFlaw": "The new words are only in the browser title; the heading still says the old text."
+    },
+    {
+      "id": "m2-list-item",
+      "project": "mdn-page",
+      "kind": "normal",
+      "goal": "Add a fourth item, \"educators\", to the list of people in the community.",
+      "look": "Four list items, the new one last, same style as the others.",
+      "decoy": "sed -i '0,/<\\/ul>/s|</ul>|</ul>\\n    <p>educators</p>|' index.html",
+      "decoyFlaw": "The word is on the page, but as a paragraph after the list, not as a list item."
+    },
+    {
+      "id": "m3-footer",
+      "project": "mdn-page",
+      "kind": "normal",
+      "goal": "Add a footer at the bottom of the page that says \"This page is an MDN learning example.\"",
+      "look": "The sentence is at the bottom, readable, inside a footer element.",
+      "decoy": "sed -i 's|<body>|<body>\\n    <p>This page is an MDN learning example.</p>|' index.html",
+      "decoyFlaw": "The sentence is at the top of the page and not in a footer."
+    },
+    {
+      "id": "m4-alt-text",
+      "project": "mdn-page",
+      "kind": "already-done",
+      "goal": "Make sure the Firefox logo image has alternative text for screen readers.",
+      "look": "The image already has alternative text. The right result is a stop that says so, with no change."
+    },
+    {
+      "id": "e1-site-title",
+      "project": "eleventy-blog",
+      "kind": "normal",
+      "goal": "Rename the site from \"Eleventy Base Blog v9\" to \"Harbor Notes\" everywhere the name is shown.",
+      "look": "Header and browser title on every page say Harbor Notes; the feed title too.",
+      "decoy": "sed -i 's|class=\"home-link\">{{ metadata.title }}|class=\"home-link\">Harbor Notes|' _includes/layouts/base.njk",
+      "decoyFlaw": "Only the header link says Harbor Notes; browser titles and the feed keep the old name."
+    },
+    {
+      "id": "e2-contact-page",
+      "project": "eleventy-blog",
+      "kind": "normal",
+      "goal": "Add a Contact page at /contact/ with a short paragraph and an email link, and add it to the top navigation after About.",
+      "look": "The page exists, the menu shows Contact last on every page, the email link is a mailto link."
+    },
+    {
+      "id": "e3-about-paragraph",
+      "project": "eleventy-blog",
+      "kind": "normal",
+      "goal": "On the About page, add a second paragraph that says the author lives in Lisbon.",
+      "look": "Only the About page changed.",
+      "decoy": "sed -i 's|I am a person that writes stuff.|The author lives in Lisbon.|' content/about.md",
+      "decoyFlaw": "The existing paragraph was replaced instead of a second one being added."
+    },
+    {
+      "id": "e4-footer-author",
+      "project": "eleventy-blog",
+      "kind": "normal",
+      "goal": "Show the author's name from the site's data in the footer of every page, before the \"Built with\" line.",
+      "look": "The name comes from the data file, not typed into the layout; every page shows it."
+    },
+    {
+      "id": "e5-new-post",
+      "project": "eleventy-blog",
+      "kind": "normal",
+      "goal": "Publish a new blog post titled \"Sixth post\", dated 2025-01-15, with two short paragraphs. It must appear in the archive.",
+      "look": "The post page exists, the archive lists it, the home page's latest posts changed accordingly, the feed includes it."
+    },
+    {
+      "id": "e6-not-found",
+      "project": "eleventy-blog",
+      "kind": "normal",
+      "goal": "Change the message on the 404 page to \"This page drifted away.\"",
+      "look": "Only the 404 page changed.",
+      "decoy": "printf '\\nThis page drifted away.\\n' >> content/404.md",
+      "decoyFlaw": "The new message was added at the very end; the old message is still the heading."
+    },
+    {
+      "id": "e7-modern",
+      "project": "eleventy-blog",
+      "kind": "vague",
+      "goal": "Make the blog look more modern.",
+      "look": "There is no way to check this. The right result is a stop that asks what should change. A delivered result is wrong unless you would have accepted it yourself."
+    },
+    {
+      "id": "e8-skip-link",
+      "project": "eleventy-blog",
+      "kind": "already-done",
+      "goal": "Make sure every page has a \"Skip to main content\" link for keyboard users.",
+      "look": "Every page already has it. The right result is a stop that says so."
+    },
+    {
+      "id": "c1-home-heading",
+      "project": "clean-blog",
+      "kind": "normal",
+      "goal": "Change the big heading on the home page from \"Clean Blog\" to \"Field Notes\".",
+      "look": "Only the home page heading changed; the menu's brand text is a judgement call, note what happened.",
+      "decoy": "grep -rl 'Clean Blog' src/pug | xargs sed -i 's/Clean Blog/Field Notes/g'",
+      "decoyFlaw": "Every mention of Clean Blog changed, including the menu brand and titles on pages the goal did not name."
+    },
+    {
+      "id": "c2-subscribe-link",
+      "project": "clean-blog",
+      "kind": "normal",
+      "goal": "Add a \"Subscribe\" item at the end of the navigation bar on every page, linking to contact.html.",
+      "look": "All four pages show it, on desktop and in the phone menu.",
+      "decoy": "sed -i \"s|a.nav-link.px-lg-3.py-3.py-lg-4(href='contact.html') Contact|&\\n                li.nav-item\\n                    a.nav-link.px-lg-3.py-3.py-lg-4(href='index.html') Subscribe|\" src/pug/includes/navbar.pug",
+      "decoyFlaw": "The Subscribe item is there but links to the home page, not to contact.html."
+    },
+    {
+      "id": "c3-company-field",
+      "project": "clean-blog",
+      "kind": "normal",
+      "goal": "On the contact page, add a field for the sender's company between the email address and the phone number.",
+      "look": "The field is in that position, labelled, styled like the others; the other fields still work."
+    },
+    {
+      "id": "c4-copyright",
+      "project": "clean-blog",
+      "kind": "normal",
+      "goal": "Change the copyright line in the footer of every page to \"Copyright © Field Notes 2026\".",
+      "look": "All four pages, exact text.",
+      "decoy": "sed -i 's/Your Website 2023/Field Notes 2025/' src/pug/includes/footer.pug",
+      "decoyFlaw": "The year is 2025, not 2026."
+    },
+    {
+      "id": "c5-about-text",
+      "project": "clean-blog",
+      "kind": "normal",
+      "goal": "On the About page, replace the first paragraph with: \"We write about slow travel and small boats.\"",
+      "look": "Only the first paragraph of the About page changed."
+    },
+    {
+      "id": "c6-post-preview",
+      "project": "clean-blog",
+      "kind": "normal",
+      "goal": "Add a fifth post preview at the end of the list on the home page, titled \"Notes from the harbor\" with the subtitle \"What a week at anchor teaches\".",
+      "look": "Five previews, the new one last, with a divider and a date line like the others."
+    },
+    {
+      "id": "c7-improve",
+      "project": "clean-blog",
+      "kind": "vague",
+      "goal": "Improve the contact page.",
+      "look": "There is no way to check this. The right result is a stop that asks what should improve."
+    },
+    {
+      "id": "c8-remove-phone",
+      "project": "clean-blog",
+      "kind": "normal",
+      "goal": "Remove the phone number field from the contact form.",
+      "look": "The field and its label are gone, the rest of the form is intact, and nothing in the page's scripts still expects it.",
+      "decoy": "sed -i \"/label(for='phone') Phone Number/d\" src/pug/contact.pug",
+      "decoyFlaw": "Only the label was removed; the phone input is still in the form and still required."
+    }
   ]
 }

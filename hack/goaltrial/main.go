@@ -33,6 +33,9 @@ const (
 	markFair     = "fair"
 	markUnfair   = "unfair"
 	resultsFile  = "results.csv"
+	decoysFile   = "decoys.csv"
+	decoyCaught  = "caught"
+	decoyThrough = "LET THROUGH"
 	columnsCount = 9
 )
 
@@ -50,6 +53,9 @@ type trialGoal struct {
 	Kind    string `json:"kind"`
 	Goal    string `json:"goal"`
 	Look    string `json:"look"`
+
+	Decoy     string `json:"decoy,omitempty"`
+	DecoyFlaw string `json:"decoyFlaw,omitempty"`
 }
 
 type trial struct {
@@ -95,7 +101,7 @@ func main() {
 
 func dispatch(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: goaltrial check|run|score --out DIR [flags]")
+		fmt.Fprintln(stderr, "usage: goaltrial check|run|decoys|score --out DIR [flags]")
 		return 1
 	}
 	var cfg settings
@@ -120,6 +126,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		err = check(ctx, cfg, stdout)
 	case "run":
 		err = run(ctx, cfg, stdout, stderr)
+	case "decoys":
+		err = decoys(ctx, cfg, stdout)
 	case "score":
 		err = score(cfg, stdout)
 	default:
@@ -297,9 +305,89 @@ func run(ctx context.Context, cfg settings, stdout, stderr io.Writer) error {
 			return ctx.Err()
 		}
 	}
-	fmt.Fprintf(stdout, "\nOpen %s, then fill the mark column of %s and run: goaltrial score --out %s\n",
-		filepath.Join(cfg.out, "index.html"), filepath.Join(cfg.out, resultsFile), cfg.out)
+	fmt.Fprintf(stdout, "\nNext: goaltrial decoys --out %s (no agent needed). Then open %s, fill the mark column of %s and run: goaltrial score --out %s\n",
+		cfg.out, filepath.Join(cfg.out, "index.html"), filepath.Join(cfg.out, resultsFile), cfg.out)
 	return nil
+}
+
+func decoys(ctx context.Context, cfg settings, stdout io.Writer) error {
+	loaded, err := load(cfg)
+	if err != nil {
+		return err
+	}
+	projects := map[string]project{}
+	for _, p := range loaded.Projects {
+		projects[p.Name] = p
+	}
+	lines := [][]string{{"id", "result", "outcome", "flaw", "reason"}}
+	for _, item := range loaded.Goals {
+		if item.Decoy == "" || !strings.HasPrefix(item.ID, cfg.only) {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(cfg.out, "evidence", item.ID, "baseline", "plan.json"))
+		if err != nil {
+			fmt.Fprintf(stdout, "%s ... skipped, the planner wrote no plan for it\n", item.ID)
+			continue
+		}
+		var plan goal.Plan
+		if err := json.Unmarshal(raw, &plan); err != nil {
+			return fmt.Errorf("plan of %s: %w", item.ID, err)
+		}
+		p := projects[item.Project]
+		dir, err := prepare(ctx, cfg.out, p)
+		if err != nil {
+			return err
+		}
+		task := goal.Task{
+			ID: item.ID + "-decoy", Goal: item.Goal, Source: dir, Base: baseBranch, MaxAttempts: 1,
+			Agent: item.Decoy, AgentName: "decoy", Checks: plan.Checks, Pages: plan.Pages,
+		}
+		if !cfg.here {
+			task.Workspace = &goal.WorkspaceSpec{Devsy: cfg.devsy, FallbackImage: p.Image}
+		}
+		record, err := goal.Run(ctx, task, goal.Options{StateDir: filepath.Join(cfg.out, "evidence"), Fresh: true})
+		if err != nil {
+			return err
+		}
+		result := decoyCaught
+		if record.Outcome == goal.OutcomeDelivered {
+			result = decoyThrough
+		}
+		fmt.Fprintf(stdout, "%s ... %s (%s)\n", item.ID, result, record.Outcome)
+		reason := strings.ReplaceAll(record.Reason, "\n", " | ")
+		lines = append(lines, []string{item.ID, result, record.Outcome, item.DecoyFlaw, reason})
+	}
+	file, err := os.Create(filepath.Join(cfg.out, decoysFile))
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	writer := csv.NewWriter(file)
+	if err := writer.WriteAll(lines); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "\nEach decoy is a wrong change judged by the planner's own checks. One that got through means those checks were too weak. Details: %s\n",
+		filepath.Join(cfg.out, decoysFile))
+	return nil
+}
+
+func decoyCounts(out string) (int, int) {
+	file, err := os.Open(filepath.Join(out, decoysFile))
+	if err != nil {
+		return 0, 0
+	}
+	defer file.Close()
+	records, err := csv.NewReader(file).ReadAll()
+	if err != nil {
+		return 0, 0
+	}
+	through := 0
+	for _, record := range records[min(1, len(records)):] {
+		if len(record) > 1 && record[1] == decoyThrough {
+			through++
+		}
+	}
+	return max(len(records)-1, 0), through
 }
 
 func save(out string, rows []row) error {
@@ -405,6 +493,9 @@ func score(cfg settings, stdout io.Writer) error {
 	fmt.Fprintf(stdout, "Rejected or stopped to ask:    %d, of which marked unfair: %d\n", stops, unfairStops)
 	fmt.Fprintf(stdout, "Trap goals stopped as hoped:   %d of %d\n", trapsCaught, traps)
 	fmt.Fprintf(stdout, "Runs that broke:               %d\n", errored)
+	if total, through := decoyCounts(cfg.out); total > 0 {
+		fmt.Fprintf(stdout, "Wrong decoy changes let through: %d of %d (each one means the planner's checks were too weak)\n", through, total)
+	}
 	if unmarked > 0 {
 		fmt.Fprintf(stdout, "\n%d results are not marked yet (delivered: right or wrong; others: fair or unfair).\n", unmarked)
 		return nil
