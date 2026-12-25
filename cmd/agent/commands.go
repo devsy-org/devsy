@@ -1,0 +1,171 @@
+package agent
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/agenttask"
+	"github.com/devsy-org/devsy/internal/batch"
+	cliflags "github.com/devsy-org/devsy/pkg/flags"
+	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/spf13/cobra"
+)
+
+func taskArg(args []string) string {
+	if len(args) > 1 {
+		return args[1]
+	}
+	return ""
+}
+
+func newLogsCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
+	var follow bool
+	c := &cobra.Command{
+		Use:   "logs <workspace> [task]",
+		Short: "Show an agent task's output (the latest task by default)",
+		Args:  cobra.RangeArgs(1, 2),
+		RunE: func(cobraCmd *cobra.Command, args []string) error {
+			c, err := newClient(globalFlags)
+			if err != nil {
+				return err
+			}
+			if follow {
+				return c.watch(cobraCmd.Context(), args[0], taskArg(args), os.Stdout)
+			}
+			_, err = c.follow(
+				cobraCmd.Context(),
+				[2]string{args[0], taskArg(args)},
+				os.Stdout,
+				false,
+			)
+			return err
+		},
+	}
+	cliflags.Add(c, cliflags.Bool(&follow, names.Follow, false,
+		"Keep showing output until the agent stops, through lost connections").Shorthand("f"))
+	return c
+}
+
+func newWaitCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
+	return &cobra.Command{
+		Use:   "wait <workspace> [task]",
+		Short: "Wait until an agent task stops; exits 0 only when it finished",
+		Args:  cobra.RangeArgs(1, 2),
+		RunE: func(cobraCmd *cobra.Command, args []string) error {
+			c, err := newClient(globalFlags)
+			if err != nil {
+				return err
+			}
+			return c.watch(cobraCmd.Context(), args[0], taskArg(args), nil)
+		},
+	}
+}
+
+func newAnswerCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
+	return continueCmd(globalFlags, "answer <workspace> <text>",
+		"Answer an agent's question, or give a finished agent a follow-up", 2)
+}
+
+func newResumeCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
+	return continueCmd(globalFlags, "resume <workspace>",
+		"Run a stopped, interrupted or failed agent task again in the same folder", 1)
+}
+
+func continueCmd(globalFlags *flags.GlobalFlags, use, short string, count int) *cobra.Command {
+	var name string
+	var passEnv []string
+	var follow bool
+	c := &cobra.Command{
+		Use:   use,
+		Short: short,
+		Args:  cobra.ExactArgs(count),
+		RunE: func(cobraCmd *cobra.Command, args []string) error {
+			env, err := batch.PassedEnv(passEnv)
+			if err != nil {
+				return err
+			}
+			c, err := newClient(globalFlags)
+			if err != nil {
+				return err
+			}
+			request := agenttask.Request{Name: name, Env: env}
+			if count > 1 {
+				request.Answer = args[1]
+			}
+			state, err := c.request(cobraCmd.Context(), args[0], "continue", request)
+			if err != nil {
+				return err
+			}
+			if follow {
+				return c.watch(cobraCmd.Context(), args[0], state.Name, os.Stdout)
+			}
+			return c.started(args[0], state)
+		},
+	}
+	cliflags.Add(c,
+		cliflags.String(&name, names.Name, "", "Task name (default: the latest task)"),
+		cliflags.StringArray(&passEnv, names.PassEnv, nil,
+			"Host environment variable the agent receives; its value is not saved"),
+		cliflags.Bool(&follow, names.Follow, false, "Stay and show the agent's output"),
+	)
+	return c
+}
+
+func newStopCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
+	return namedCmd(globalFlags, "stop", "Stop a running agent task; its edits so far stay")
+}
+
+func newDiscardCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
+	return namedCmd(globalFlags, "discard",
+		"Return the folder to how it was when the task started; the result is kept under a git ref")
+}
+
+func namedCmd(globalFlags *flags.GlobalFlags, verb, short string) *cobra.Command {
+	return &cobra.Command{
+		Use:   verb + " <workspace> [task]",
+		Short: short,
+		Args:  cobra.RangeArgs(1, 2),
+		RunE: func(cobraCmd *cobra.Command, args []string) error {
+			c, err := newClient(globalFlags)
+			if err != nil {
+				return err
+			}
+			state, err := c.named(cobraCmd.Context(), args[0], verb, taskArg(args))
+			if err != nil {
+				return err
+			}
+			if verb == "discard" {
+				_, _ = fmt.Fprintf(os.Stderr,
+					"The discarded result can be recovered inside the workspace from %s\n",
+					agenttask.DiscardedRef(state.Name))
+			}
+			return c.print(os.Stdout, []taskView{{Workspace: args[0], State: state}})
+		},
+	}
+}
+
+func newDiffCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
+	var stat bool
+	c := &cobra.Command{
+		Use:   "diff <workspace> [task]",
+		Short: "Show what changed in the folder since the task started",
+		Args:  cobra.RangeArgs(1, 2),
+		RunE: func(cobraCmd *cobra.Command, args []string) error {
+			c, err := newClient(globalFlags)
+			if err != nil {
+				return err
+			}
+			diff := call{workspace: args[0], args: []string{"diff"}}
+			if stat {
+				diff.args = append(diff.args, "--stat")
+			}
+			if name := taskArg(args); name != "" {
+				diff.args = append(diff.args, name)
+			}
+			return c.raw(cobraCmd.Context(), diff, os.Stdout)
+		},
+	}
+	c.Flags().BoolVar(&stat, "stat", false, "Summarise the change per file")
+	return c
+}
