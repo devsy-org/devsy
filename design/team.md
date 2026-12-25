@@ -99,10 +99,10 @@ Timing with every stand-in agent taking 5 seconds:
 
 | | Time | Agent runs | Conflicts | Failed only when combined |
 | --- | --- | --- | --- | --- |
-| One task at a time | 45s | 8 | 0 | 0 |
-| Four at a time | 29s | 9 | 1 | 1 |
+| One task at a time | 44s | 8 | 0 | 0 |
+| Four at a time | 28s | 9 | 1 | 1 |
 
-Running one at a time, the same two collisions still cost a retry each, but as ordinary test failures inside the task. The team was 1.6 times faster for one extra agent run. The plan's shape allows at most about 2.5 times.
+Running one at a time, the same two collisions still cost a retry each, but as ordinary test failures inside the task. The team was 1.6 times faster for one extra agent run. The plan's shape allows at most 2 times: three steps instead of six.
 
 ## What Devsy should own, and what it should leave
 
