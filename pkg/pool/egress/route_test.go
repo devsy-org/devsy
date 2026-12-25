@@ -21,7 +21,7 @@ const (
 	testKey   = "secret"
 )
 
-func routeFixture(t *testing.T, recorder Recorder) (*routeHandler, *http.Request) {
+func routeFixture(t *testing.T) (*routeHandler, *http.Request) {
 	t.Helper()
 	seen := &http.Request{}
 	upstream := httptest.NewTLSServer(http.HandlerFunc(
@@ -40,13 +40,12 @@ func routeFixture(t *testing.T, recorder Recorder) (*routeHandler, *http.Request
 		Rewrite:   rewriteRoute(route, target),
 	}
 	return &routeHandler{
-		routes:   map[string]routeTarget{testRoute: {proxy: proxy, host: "h", port: 443}},
-		recorder: recorder,
+		routes: map[string]routeTarget{testRoute: {proxy: proxy, host: "h", port: 443}},
 	}, seen
 }
 
 func TestRouteAddsTheKeyAndDropsAgentCredentials(t *testing.T) {
-	handler, seen := routeFixture(t, nil)
+	handler, seen := routeFixture(t)
 	req := httptest.NewRequest(http.MethodPost, "/llm/v1/a%2Fb?x=1", http.NoBody)
 	req.Header.Set("x-api-key", "mine")
 	req.Header.Set("Authorization", "Bearer mine")
@@ -60,7 +59,7 @@ func TestRouteAddsTheKeyAndDropsAgentCredentials(t *testing.T) {
 }
 
 func TestRouteRefusals(t *testing.T) {
-	handler, seen := routeFixture(t, nil)
+	handler, seen := routeFixture(t)
 	for target, code := range map[string]int{
 		"/other/v1": http.StatusNotFound, "/llmx": http.StatusNotFound,
 		"http://elsewhere.example/llm": http.StatusBadRequest,
@@ -80,7 +79,7 @@ func TestRouteNeedsAPublicHTTPSUpstream(t *testing.T) {
 }
 
 func TestRouteRefusesMethodsThatEchoTheRequest(t *testing.T) {
-	handler, seen := routeFixture(t, nil)
+	handler, seen := routeFixture(t)
 	for _, method := range []string{http.MethodTrace, "TRACK", http.MethodConnect, "DEBUG"} {
 		res := httptest.NewRecorder()
 		handler.ServeHTTP(res, httptest.NewRequest(method, "/llm/v1", http.NoBody))
@@ -149,7 +148,7 @@ func TestRouteDropsHeadersAndTrailersThatEchoTheKey(t *testing.T) {
 }
 
 func TestRouteAllowRulesLimitMethodAndPath(t *testing.T) {
-	handler, seen := routeFixture(t, nil)
+	handler, seen := routeFixture(t)
 	target := handler.routes[testRoute]
 	target.route = Route{Allow: []poolconfig.RouteRule{
 		{Methods: []string{http.MethodPost}, Paths: []string{"/v1/messages"}},

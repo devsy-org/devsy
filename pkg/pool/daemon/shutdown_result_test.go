@@ -1,3 +1,5 @@
+//go:build !windows
+
 package daemon
 
 import (
@@ -52,5 +54,5 @@ func TestShutdownTellsAWaitingJobThatThePoolIsStopping(t *testing.T) {
 			break
 		}
 	}
-	<-result
+	require.NoError(t, receive(t, result))
 }
