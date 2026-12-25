@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -196,11 +197,15 @@ func (cmd *sshServerCmd) hostSession(ctx context.Context, server sshserver.Serve
 
 	stream := resume.NewStream(resume.Options{SilenceLimit: sessionSilenceLimit})
 	go acceptSessionTransports(listener, stream)
-	go cmd.endAbandonedSession(ctx, stream, files)
+	var abandoned atomic.Bool
+	go func() { abandoned.Store(cmd.endAbandonedSession(ctx, stream, files)) }()
 
 	_ = server.Serve(newSingleConnListener(resume.NewConn(stream, "session:"+cmd.session)))
 	_ = stream.Close()
 	waitSessionClose(stream)
+	if abandoned.Load() || ctx.Err() != nil {
+		hangUpSessionProcesses()
+	}
 	return nil
 }
 
@@ -222,24 +227,24 @@ func (cmd *sshServerCmd) endAbandonedSession(
 	ctx context.Context,
 	stream *resume.Stream,
 	files *sessionFiles,
-) {
+) bool {
 	ticker := time.NewTicker(sessionGraceInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			stream.Fail(context.Cause(ctx))
-			return
+			return true
 		case <-ticker.C:
 		}
 		if stream.Finished() {
-			return
+			return false
 		}
 		waiting := stream.DetachedFor()
 		files.noteWaiting(waiting)
 		if waiting > cmd.sessionGrace {
 			stream.Fail(errSessionGrace)
-			return
+			return true
 		}
 	}
 }

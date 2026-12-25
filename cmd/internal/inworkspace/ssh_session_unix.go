@@ -7,7 +7,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 func spawnSessionHost() error {
@@ -36,4 +41,54 @@ func verifyPrivateDir(dir string) error {
 		return fmt.Errorf("session directory %s is not a private directory of this user", dir)
 	}
 	return nil
+}
+
+func hangUpSessionProcesses() {
+	self := os.Getpid()
+	session, err := unix.Getsid(self)
+	if err != nil || session != self {
+		return
+	}
+	stats, err := filepath.Glob("/proc/[0-9]*/stat")
+	if err != nil {
+		return
+	}
+	for _, stat := range stats {
+		pid, member := sessionMember(stat, session)
+		if !member || pid == self {
+			continue
+		}
+		_ = syscall.Kill(pid, syscall.SIGHUP)
+		_ = syscall.Kill(pid, syscall.SIGTERM)
+	}
+}
+
+func sessionMember(statPath string, session int) (pid int, member bool) {
+	pid, err := strconv.Atoi(filepath.Base(filepath.Dir(statPath)))
+	if err != nil {
+		return 0, false
+	}
+	//nolint:gosec // G304: a /proc path built from a numeric directory name
+	raw, err := os.ReadFile(statPath)
+	if err != nil {
+		return 0, false
+	}
+	return pid, statSession(string(raw)) == session
+}
+
+func statSession(stat string) int {
+	_, rest, found := strings.CutLast(stat, ")")
+	if !found {
+		return -1
+	}
+	fields := strings.Fields(rest)
+	const sessionField = 3
+	if len(fields) <= sessionField {
+		return -1
+	}
+	session, err := strconv.Atoi(fields[sessionField])
+	if err != nil {
+		return -1
+	}
+	return session
 }
