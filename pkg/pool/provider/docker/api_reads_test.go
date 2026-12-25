@@ -1,0 +1,114 @@
+package docker
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/network"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+var (
+	readID      = strings.Repeat("a", idLength)
+	otherReadID = strings.Repeat("b", idLength)
+)
+
+type fakeReadAPI struct {
+	err   error
+	lists []string
+}
+
+func (f *fakeReadAPI) ContainerList(
+	_ context.Context, opts container.ListOptions,
+) ([]container.Summary, error) {
+	f.lists = append(f.lists, strings.Join(opts.Filters.Get("label"), ","))
+	return []container.Summary{{ID: otherReadID}, {ID: readID}}, f.err
+}
+
+func (f *fakeReadAPI) ContainerInspectWithRaw(
+	_ context.Context, id string, _ bool,
+) (container.InspectResponse, []byte, error) {
+	state := &container.State{Running: id == readID}
+	base := &container.ContainerJSONBase{State: state}
+	raw := "{\n  \"Id\": \"" + id + "\"\n}\n"
+	return container.InspectResponse{ContainerJSONBase: base}, []byte(raw), f.err
+}
+
+func (f *fakeReadAPI) NetworkList(
+	context.Context, network.ListOptions,
+) ([]network.Summary, error) {
+	return []network.Summary{{ID: readID, Name: "b"}, {ID: otherReadID, Name: "a"}}, f.err
+}
+
+func (f *fakeReadAPI) NetworkInspectWithRaw(
+	_ context.Context, id string, _ network.InspectOptions,
+) (network.Inspect, []byte, error) {
+	return network.Inspect{}, []byte(`{"Id": "` + id + `"}`), f.err
+}
+
+func readsWith(api *fakeReadAPI) *APIReads {
+	return &APIReads{open: func(context.Context) (readAPI, error) { return api, nil }}
+}
+
+func TestAPIReadsAnswerInTheCLIsFormat(t *testing.T) {
+	api := &fakeReadAPI{}
+	reads := readsWith(api)
+	for _, c := range []struct {
+		want string
+		args []string
+	}{
+		{otherReadID + "\n" + readID + "\n", []string{
+			nounContainer, "ls", flagAll, "--quiet", flagNoTrunc,
+			flagFilter, "label=devsy.sh/pool=p", flagFilter, "label=x=y=z",
+		}},
+		{otherReadID + "\n" + readID + "\n", []string{kindNetwork, "ls", "--quiet", flagNoTrunc}},
+		{`{"Id":"` + readID + `"}` + "\n" + `{"Id":"` + otherReadID + `"}` + "\n", []string{
+			nounContainer, verbImageInspect, flagFormat, formatJSON, "--", readID, otherReadID,
+		}},
+		{`[{"Id":"` + readID + `"}]` + "\n", []string{nounContainer, verbImageInspect, "--", readID}},
+		{"true\n", []string{nounContainer, verbImageInspect, flagFormat, formatRunning, "--", readID}},
+		{"false\n", []string{nounContainer, verbImageInspect, flagFormat, formatRunning, "--", otherReadID}},
+		{`{"Id":"` + readID + `"}` + "\n", []string{
+			kindNetwork, verbImageInspect, flagFormat, formatJSON, "--", readID,
+		}},
+	} {
+		out, err := reads.Run(t.Context(), c.args...)
+		require.NoError(t, err, c.args)
+		assert.Equal(t, c.want, string(out), c.args)
+	}
+	assert.Equal(t, []string{"devsy.sh/pool=p,x=y=z"}, api.lists)
+}
+
+func TestAPIReadsLeaveEverythingElseToTheCLI(t *testing.T) {
+	for _, args := range [][]string{
+		{nounContainer, "rm", "--force", "--", readID},
+		{nounContainer, "ls", "--quiet", flagNoTrunc},
+		{nounContainer, "ls", flagAll, "--quiet", flagNoTrunc, flagFilter, "nofilter"},
+		{nounContainer, "ls", flagAll, "--quiet", flagNoTrunc, "--format", "x"},
+		{nounContainer, verbImageInspect, flagFormat, "{{.Name}}", "--", readID},
+		{nounContainer, verbImageInspect, flagFormat, formatJSON, "--", "by-name"},
+		{nounContainer, verbImageInspect, "--", readID, otherReadID},
+		{kindNetwork, verbImageInspect, "--", readID},
+		{kindNetwork, "create", "--", "n"},
+		{"info"},
+	} {
+		_, ok := parseRead(args)
+		assert.False(t, ok, args)
+	}
+}
+
+func TestAPIReadsFallBackWhenTheAPIFails(t *testing.T) {
+	reads := readsWith(&fakeReadAPI{err: errors.New("no such container")})
+	call, ok := parseRead([]string{nounContainer, verbImageInspect, "--", readID})
+	require.True(t, ok)
+	_, ok = reads.read(t.Context(), call)
+	assert.False(t, ok)
+	reads.open = func(context.Context) (readAPI, error) { return nil, errors.New("no docker") }
+	reads.client = nil
+	_, ok = reads.read(t.Context(), call)
+	assert.False(t, ok)
+}
