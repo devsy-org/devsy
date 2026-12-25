@@ -17,6 +17,7 @@ import { initProviders, destroyProviders } from "$lib/stores/providers.js"
 import { initMachines, destroyMachines } from "$lib/stores/machines.js"
 import { initContexts, destroyContexts } from "$lib/stores/contexts.js"
 import { initSecrets } from "$lib/stores/secrets.js"
+import { destroyComparisons, initComparisons } from "$lib/stores/comparisons.js"
 import { initEnv } from "$lib/stores/env.js"
 import { loadImageCatalog } from "$lib/stores/imageCatalog.js"
 import {
@@ -168,6 +169,7 @@ onMount(async () => {
   initSecrets()
   initEnv()
   void loadImageCatalog()
+  initComparisons()
   destroySettings = initSettings()
 
   stopSessionTracking = initSessionTracking()
@@ -213,6 +215,7 @@ onDestroy(() => {
   stopSessionTracking?.()
   unsubLocation?.()
   unsubNavigate?.()
+  destroyComparisons()
   destroyWorkspaces()
   destroyProviders()
   destroyMachines()
