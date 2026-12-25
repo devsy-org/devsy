@@ -158,10 +158,7 @@ func TestNewConnAgentState_LifecycleAndSockPath(t *testing.T) {
 }
 
 func TestLongHomeFallsBackToShortAgentSocket(t *testing.T) {
-	short, err := os.MkdirTemp(
-		"/tmp",
-		"s",
-	) //nolint:usetesting // t.TempDir is too long for a socket path on macOS
+	short, err := os.MkdirTemp("/tmp", "s") //nolint:usetesting // macOS socket paths are short
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(short) })
 	previous := shortSocketRoot
