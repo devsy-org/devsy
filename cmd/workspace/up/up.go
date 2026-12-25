@@ -205,26 +205,6 @@ func RunFromOptions(ctx context.Context, g *flags.GlobalFlags, opts Options) err
 	return cmd.resolveAndRun(ctx, devsyConfig, []string{opts.Source})
 }
 
-func (cmd *UpCmd) resolveAndRun(
-	ctx context.Context,
-	devsyConfig *config.Config,
-	args []string,
-) error {
-	client, err := cmd.prepareClient(ctx, devsyConfig, args)
-	if err != nil {
-		return fmt.Errorf("prepare workspace client: %w", err)
-	}
-	if err := cmd.checkExtraDevContainerProvider(client); err != nil {
-		return err
-	}
-	telemetry.FromContext(ctx).SetClient(client)
-	if err := cmd.Run(ctx, devsyConfig, client, args); err != nil {
-		return err
-	}
-	recordWorkspaceGauge(ctx, devsyConfig)
-	return nil
-}
-
 func recordWorkspaceGauge(ctx context.Context, devsyConfig *config.Config) {
 	count, err := workspace.CountLocalWorkspaces(devsyConfig.DefaultContext)
 	if err != nil {
@@ -312,6 +292,26 @@ func (cmd *UpCmd) Run(
 		}()
 	}
 	return cmd.runWorkspace(ctx, devsyConfig, client)
+}
+
+func (cmd *UpCmd) resolveAndRun(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	args []string,
+) error {
+	client, err := cmd.prepareClient(ctx, devsyConfig, args)
+	if err != nil {
+		return fmt.Errorf("prepare workspace client: %w", err)
+	}
+	if err := cmd.checkExtraDevContainerProvider(client); err != nil {
+		return err
+	}
+	telemetry.FromContext(ctx).SetClient(client)
+	if err := cmd.Run(ctx, devsyConfig, client, args); err != nil {
+		return err
+	}
+	recordWorkspaceGauge(ctx, devsyConfig)
+	return nil
 }
 
 func (cmd *UpCmd) prepareHeadlessSecrets(
