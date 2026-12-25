@@ -1,0 +1,120 @@
+---
+title: Combine the work of several agents on one tested branch
+sidebar_label: Land agent results
+---
+
+`devsy land` adds a finished piece of work to a shared branch, but only if the
+project's checks pass with it. Several agents can work on one project at once,
+each on its own branch, and hand their results in as they finish. The shared
+branch always passes its checks, because results are added one at a time and
+each is tested together with everything added before it.
+
+It does not plan the work or run the agents. A coordinator does that: Orca,
+an agent tool's own team feature, a script, or you.
+
+<Callout type="warn" title="Experimental">
+This command is planned for the release after Devsy 1.33.0. Its flags and output can change between releases. It has been run with stand-in workers, not yet with real agents.
+</Callout>
+
+## Before you start
+
+You need a local Git repository with a working `devcontainer.json`, and a file
+`.devsy/delivery.json` on the shared branch that names the checks:
+
+```json
+{ "test": "make test" }
+```
+
+The checks run in a workspace built from a clean copy of the merged files, with
+[restricted host access](./workspace-trust.mdx). They never run on your
+machine, and never in a folder you work in.
+
+## Hand in a result
+
+A worker that has committed its work on a branch runs:
+
+```bash
+devsy land --onto team/checkout --result work/discount \
+  --task discount --goal "Total after a percentage discount"
+```
+
+Add `--from main` on the first call to start the shared branch from `main`.
+`--task` and `--goal` are shown to other workers whose results meet this one.
+
+Devsy merges the result onto the shared branch in a copy of its own, runs the
+checks, and moves the shared branch only if they pass. With
+`--result-format json` the answer is one record:
+
+| `outcome` | Exit status | Meaning | What the worker does |
+| --- | --- | --- | --- |
+| `added` | 0 | The shared branch holds the result. | Start further work from the shared branch. |
+| `already_added` | 0 | Nothing to do. | |
+| `conflict` | 2 | `files` collided, and `reason` names whose work got there first. | Merge the shared branch, keep what was added, hand in again. |
+| `fails_combined` | 2 | The checks pass on the shared branch and fail with this result. `check` and `output` say how. | Merge the shared branch, make both work, hand in again. |
+| `checks_unstable` | 3 | The shared branch fails by itself, or a check failed once and passed when run again. The result is not at fault. | Hand in again later. A person looks at the branch or the check. |
+| `refused` | 3 | See `reason`: no such branch, the branch is checked out, no checks, or the result changes `.devsy/`. | |
+
+For `conflict` and `fails_combined` the record also holds
+`addedSinceYourBase`, the work that joined after this result was started with
+each task's goal and files, and `advice`, a sentence the coordinator can pass
+to the worker unchanged.
+
+## What keeps the shared branch safe
+
+- The shared branch only moves forward, to a merge that contains its previous
+  commit, and only if nobody moved it while the checks ran. If someone did, the
+  call starts over on the new commit.
+- Only one result is added at a time. A second call waits (`--wait`).
+- The call refuses a shared branch that is checked out in a working folder.
+- A result may not change `.devsy/`, so an agent cannot weaken the checks.
+  `--allow-check-changes` is for a person.
+- A check that runs longer than `--timeout` is stopped and counts as failed.
+- Stopped in the middle, nothing has happened.
+
+A task that was sent back has the next turn for ten minutes (`--turn`): other
+tasks' calls wait for it, so that it is not overtaken again and again. Give each
+piece of work its own `--task` name, and hand a sent-back result in again soon.
+
+## Slow checks
+
+One workspace is kept per shared branch, so only the first call pays for
+building it. `--fresh-workspace` builds a new one for a call, and
+`--remove-workspace` removes the kept one when the work is finished.
+
+To pay for the checks once for several results, hand them in together:
+
+```bash
+devsy land --onto team/checkout --results-file results.json --result-format json
+```
+
+```json
+[
+  { "result": "work/discount", "task": "discount", "goal": "Total after a percentage discount" },
+  { "result": "work/csv", "task": "csv", "goal": "Add a csv format" }
+]
+```
+
+They are checked together, and in smaller groups only if that fails.
+
+## With an outside coordinator
+
+A coordinator such as [Orca](./use-with-orca.mdx) gives each worker its own
+working folder and branch. Add this to what every worker is told:
+
+```text
+When your change is committed, run:
+  devsy land --onto team/checkout --result HEAD --task <your task name> \
+    --goal "<one sentence on what you did>" --result-format json
+If outcome is added, report that you are done.
+If outcome is conflict or fails_combined, follow advice, read addedSinceYourBase,
+fix your change and run the command again.
+For any other outcome, report the reason and stop.
+```
+
+The coordinator creates the shared branch once with `--from`, and can forward
+`advice` and `addedSinceYourBase` to a worker itself, in Orca with
+`orca orchestration send`. When every task is added, the shared branch is the
+tested result: open a pull request from it or merge it.
+
+Agents that use the [MCP server](./mcp-server.mdx) can call the `land_results`
+tool instead, which takes the same values and returns the same records.
