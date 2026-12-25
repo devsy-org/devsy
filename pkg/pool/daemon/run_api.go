@@ -61,6 +61,9 @@ func (r engineRunner) Run(
 		req.Agent.Argv = append(built.ExecPrefix(), req.Agent.Argv...)
 		req.Agent.Env = routeEnv(req.Agent.Env, r.routesFor(req.AgentName))
 		result, err = r.execWithPatch(ctx, id, req, built.WorkspaceFolder())
+		if err == nil && req.execDone != nil {
+			req.execDone(result)
+		}
 		return engine.JobResult{ExitCode: &result.ExitCode, TimedOut: result.TimedOut}, err
 	}
 	if r.prepare == nil {
@@ -233,7 +236,9 @@ func (s *runService) execute(ctx context.Context, req request, h *history) {
 	defer func() {
 		_ = recover()
 		s.active.Delete(req.RequestID)
-		h.add(terminal)
+		if terminal.Type != "" {
+			h.add(terminal)
+		}
 	}()
 	terminal = s.runRequest(ctx, req, h)
 }
@@ -261,7 +266,12 @@ func (s *runService) startRequestedRun(ctx context.Context, req request, h *hist
 		return invalidFrame("invalid agent command")
 	}
 	sendPatch := collectPatch(&req, h)
-	adm, output, err := s.run.Run(ctx, req, progressFrames(req.RequestID, h))
+	early := &earlyResult{history: h, sendPatch: sendPatch, exit: s.exit}
+	req.execDone = early.finished
+	adm, output, err := s.run.Run(ctx, req, early.observe(progressFrames(req.RequestID, h)))
+	if early.sent {
+		return frame{}
+	}
 	stopped := errors.Is(err, engine.ErrShuttingDown) && adm.Session.State == session.StateBusy
 	if stopped || errors.Is(err, engine.ErrNotEndable) {
 		adm.Session = s.recorded(adm.Session)
