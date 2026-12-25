@@ -36,7 +36,7 @@ const NEXT_STEPS: Record<string, string> = {
   RATE_LIMITED:
     "Wait a few minutes, or sign in to that service, then try again.",
   deadline_exceeded: "Try again.",
-  workspace_untrusted: "Press Start to be asked again.",
+  workspace_untrusted: "Start it again to be asked again.",
 }
 
 function effectiveCode(failure: ErrorFailure): string | undefined {
