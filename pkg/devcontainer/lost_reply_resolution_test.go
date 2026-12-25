@@ -17,6 +17,7 @@ import (
 
 	"github.com/devsy-org/devsy-runtime-sdk/runtimev1"
 	"github.com/devsy-org/devsy-runtime-sdk/supervisor"
+	"github.com/devsy-org/devsy/internal/shorttemp"
 	"github.com/devsy-org/devsy/pkg/agent"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
@@ -36,7 +37,7 @@ func TestMain(m *testing.M) {
 		supervisor.Main(os.Args[3:])
 		return
 	}
-	os.Exit(m.Run())
+	shorttemp.Run(m)
 }
 
 const (
