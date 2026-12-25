@@ -13,11 +13,15 @@ const providerProfiles = vi.fn().mockResolvedValue([])
 const onCommandProgress = vi.fn()
 const onWorkspaceStatus = vi.fn()
 
+const latestHooks = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ settled: true })),
+)
 vi.mock("$lib/ipc/commands.js", () => ({
   workspaceUp: (...args: unknown[]) => workspaceUp(...args),
   workspaceRefresh: (...args: unknown[]) => workspaceRefresh(...args),
   providerProfiles: (...args: unknown[]) => providerProfiles(...args),
   openDirectoryDialog: vi.fn(),
+  workspaceLogLatestHooks: (...args: unknown[]) => latestHooks(...args),
   getHostPlatform: vi.fn().mockResolvedValue("linux/arm64"),
   getImagePlatforms: vi.fn().mockResolvedValue(["linux/amd64", "linux/arm64"]),
 }))
@@ -1089,6 +1093,10 @@ describe("WorkspaceWizard", () => {
   })
 
   it("shows Open Workspace on success", async () => {
+    latestHooks.mockResolvedValueOnce({
+      settled: true,
+      failure: { hook: "postCreateCommand", exitCode: 7, runId: "r" },
+    })
     providers.set([makeProvider("docker")])
     const { getByText, queryByText, unmount } = render(WorkspaceWizard, {
       props: { open: true },
@@ -1117,6 +1125,7 @@ describe("WorkspaceWizard", () => {
     await flushAsync()
 
     expect(queryByText("Open Workspace")).not.toBeNull()
+    expect(queryByText("postCreateCommand failed (exit 7)")).not.toBeNull()
     unmount()
   })
 
