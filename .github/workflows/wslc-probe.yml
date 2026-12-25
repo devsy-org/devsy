@@ -43,31 +43,23 @@ jobs:
             Set-Content "C:\devsy\$name\hello.txt" "hello from windows"
           }
           t provider 'devsy provider add docker --name wslc -o DOCKER_PATH=wslc'
-
-          proj plain '{"image":"mcr.microsoft.com/devcontainers/base:alpine","init":true,"capAdd":["SYS_PTRACE"],"securityOpt":["seccomp=unconfined"],"mounts":["source=plainvol,target=/data,type=volume,consistency=cached"],"forwardPorts":[3000],"postCreateCommand":"echo created > /tmp/created"}'
-          t up 'devsy workspace up C:\devsy\plain --ide none --log-level debug'
-          t exec 'devsy workspace exec plain -- sh -c "id; pwd; cat hello.txt; cat /tmp/created; echo made > made-inside.txt; ls -ln"'
-          t hostfile 'Get-Content C:\devsy\plain\made-inside.txt'
-          t ssh 'ssh plain.devsy "echo over-ssh; whoami"'
-          t status 'devsy workspace status plain'
-          t stop 'devsy workspace stop plain'
-          t restart 'devsy workspace up plain --ide none'
-          t exec2 'devsy workspace exec plain -- cat /tmp/created'
-          t recreate 'devsy workspace up plain --ide none --recreate'
-          t delete 'devsy workspace delete plain'
-
-          proj built '{"build":{"dockerfile":"Dockerfile","args":{"WHO":"a b"}},"features":{"ghcr.io/devcontainers/features/common-utils:2":{"installZsh":false,"upgradePackages":false}},"remoteUser":"dev","containerEnv":{"QUOTED":"say \"hi\""}}'
-          Set-Content C:\devsy\built\.devcontainer\Dockerfile "FROM public.ecr.aws/docker/library/debian:bookworm-slim`nARG WHO`nRUN echo `"`$WHO`" > /who && useradd -m dev"
-          t build-up 'devsy workspace up C:\devsy\built --ide none --log-level debug'
-          t build-exec 'devsy workspace exec built -- sh -c "id; cat /who; echo $QUOTED; which sudo git"'
-          t build-again 'devsy workspace up built --ide none --recreate'
-          t build-delete 'devsy workspace delete built'
-
-          proj priv '{"image":"public.ecr.aws/docker/library/alpine:3.20","privileged":true}'
-          t privileged 'devsy workspace up C:\devsy\priv --ide none' 1
-          proj comp '{"dockerComposeFile":"compose.yml","service":"app","workspaceFolder":"/w"}'
-          Set-Content C:\devsy\comp\.devcontainer\compose.yml "services:`n  app:`n    image: public.ecr.aws/docker/library/alpine:3.20`n    command: sleep 600"
-          t compose 'devsy workspace up C:\devsy\comp --ide none' 1
+          proj 'my port' '{"image":"public.ecr.aws/docker/library/python:3.13-alpine","appPort":[8000],"containerEnv":{"QUOTED":"say \"hi\" $x"}}'
+          t up 'devsy workspace up "C:\devsy\my port" --id port --ide none'
+          t quoted 'devsy workspace exec port -- printenv QUOTED'
+          $id = (wslc ps -q) | Select-Object -First 1
+          t serve 'wslc exec -d $id python -m http.server -d /workspaces/port 8000'
+          Start-Sleep 5
+          t publish 'curl.exe -sf http://127.0.0.1:8000/hello.txt'
+          t mounts 'wslc exec $id sh -c "ls /workspaces; ls /workspaces/*"'
+          t label 'wslc inspect --type container $id'
+          t logs 'devsy workspace logs port'
+          t delete 'devsy workspace delete port'
+          proj copied '{"image":"mcr.microsoft.com/devcontainers/base:ubuntu","hostRequirements":{"gpu":"optional"},"build":{"cacheFrom":"example.invalid/cache"}}'
+          t path-up 'devsy provider set wslc -o "DOCKER_PATH=C:\Program Files\WSL\wslc.exe"'
+          t fullpath 'devsy workspace up C:\devsy\copied --ide none'
+          t fullpath-exec 'devsy workspace exec copied -- id'
+          t snapshot 'devsy snapshot create copied' 1
+          t fullpath-delete 'devsy workspace delete copied'
           t left 'wslc ps -a'
           t volumes 'wslc volume ls'
           Write-Host "FAILED: $($script:failed -join ', ')"
