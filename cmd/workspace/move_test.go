@@ -32,8 +32,8 @@ func (s *MoveSuite) TestRefusesRunningProgramsUnlessAsked() {
 		Processes: []string{"1 /sbin/docker-init -- sleep infinity", "9 npm run dev"},
 	}}}
 	err := (&MoveCmd{}).refuseUnsafe(journal)
-	s.ErrorContains(err, "npm run dev")
-	s.ErrorContains(err, "--stop-running")
+	s.Require().ErrorContains(err, "npm run dev")
+	s.Require().ErrorContains(err, "--stop-running")
 	s.NoError((&MoveCmd{StopRunning: true}).refuseUnsafe(journal))
 }
 
