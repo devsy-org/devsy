@@ -62,10 +62,10 @@ func TestAPIReadsAnswerInTheCLIsFormat(t *testing.T) {
 		args []string
 	}{
 		{otherReadID + "\n" + readID + "\n", []string{
-			nounContainer, "ls", flagAll, "--quiet", flagNoTrunc,
+			nounContainer, "ls", flagAll, flagQuiet, flagNoTrunc,
 			flagFilter, "label=devsy.sh/pool=p", flagFilter, "label=x=y=z",
 		}},
-		{otherReadID + "\n" + readID + "\n", []string{kindNetwork, "ls", "--quiet", flagNoTrunc}},
+		{otherReadID + "\n" + readID + "\n", []string{kindNetwork, "ls", flagQuiet, flagNoTrunc}},
 		{`{"Id":"` + readID + `"}` + "\n" + `{"Id":"` + otherReadID + `"}` + "\n", []string{
 			nounContainer, verbImageInspect, flagFormat, formatJSON, "--", readID, otherReadID,
 		}},
@@ -86,9 +86,9 @@ func TestAPIReadsAnswerInTheCLIsFormat(t *testing.T) {
 func TestAPIReadsLeaveEverythingElseToTheCLI(t *testing.T) {
 	for _, args := range [][]string{
 		{nounContainer, "rm", "--force", "--", readID},
-		{nounContainer, "ls", "--quiet", flagNoTrunc},
-		{nounContainer, "ls", flagAll, "--quiet", flagNoTrunc, flagFilter, "nofilter"},
-		{nounContainer, "ls", flagAll, "--quiet", flagNoTrunc, "--format", "x"},
+		{nounContainer, "ls", flagQuiet, flagNoTrunc},
+		{nounContainer, "ls", flagAll, flagQuiet, flagNoTrunc, flagFilter, "nofilter"},
+		{nounContainer, "ls", flagAll, flagQuiet, flagNoTrunc, "--format", "x"},
 		{nounContainer, verbImageInspect, flagFormat, "{{.Name}}", "--", readID},
 		{nounContainer, verbImageInspect, flagFormat, formatJSON, "--", "by-name"},
 		{nounContainer, verbImageInspect, "--", readID, otherReadID},

@@ -120,6 +120,7 @@ type Engine struct {
 	runtimeLimit  int
 	sweeping      *sweepAttempt
 	unlocked      map[string]chan struct{}
+	removals      map[string]bool
 	sweepRetries  map[string]time.Time
 	spawnSpec     func(session.Session) provider.Spec
 	spawnTimeout  time.Duration
@@ -146,6 +147,7 @@ func New(cfg Config) (*Engine, error) {
 		openChannels:  make(map[string]SessionChannel),
 		runOwners:     make(map[string]bool),
 		unlocked:      make(map[string]chan struct{}),
+		removals:      make(map[string]bool),
 		expiries:      make(map[string]sessionExpiry),
 		runtimeLimit:  limits.MaxConcurrent,
 		sweepRetries:  make(map[string]time.Time),
