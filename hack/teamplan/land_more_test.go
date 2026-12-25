@@ -170,6 +170,9 @@ func TestHandInWithChecksInARealWorkspace(t *testing.T) {
 		t.Skip("set TEAMPLAN_DEVSY to a devsy program with Docker available")
 	}
 	s := newLandSample(t)
+	t.Cleanup(func() {
+		_ = exec.Command(os.Getenv("TEAMPLAN"), "land", "--repo", s.repo, "--onto", "team/shop", "--devsy", devsy, "--remove-workspace").Run()
+	})
 	s.mustAdd(s.startWorker("price", "Give every item a price", "main"), "--from", "main", "--devsy", devsy)
 	s.mustAdd(s.startWorker("discount", "Total after a percentage discount", "team/shop"), "--devsy", devsy)
 	tax := s.startWorker("tax", "Total with sales tax added", "team/shop~1")

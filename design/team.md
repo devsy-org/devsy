@@ -166,7 +166,7 @@ What it does, under a lock so that only one result is added at a time:
 
 1. Reads the checks from `.devsy/delivery.json` **as it is on the shared branch**, not as the result has it, so a result cannot loosen the checks it is judged by. A result that changes `.devsy/` is refused. (`--check name=command` overrides, for projects without the file.) This is the same file the goal loop uses.
 2. Merges the result onto the tip of the shared branch in a clean checkout of its own. Nobody's working folder is touched.
-3. Runs the checks there, on the host or with `--devsy` in a fresh workspace built from the project's devcontainer.
+3. Copies the merged files, without any git data, into a second folder and runs the checks there: on the host, or with `--devsy` in a workspace built from the project's devcontainer. The host never runs git in a folder a workspace could write to, which is the rule `compare` and `batch` follow, and nothing the checks do can change the commit that is about to be added.
 4. If they pass, moves the shared branch to the merge, and only if the branch is still where it was.
 
 The answer is one record:
@@ -187,11 +187,12 @@ Design choices worth knowing:
 - **No side file holds the history.** Every addition is one merge commit on the shared branch, named after the task, with the goal as its body. "What joined since your base" is read from git, so it is right after a crash and right when someone else moved the branch.
 - **A task that was sent back has the next turn.** For ten minutes (`--turn`), other tasks' calls wait for it. Without this, eight workers on one file needed up to four hand-ins each; with it, never more than two. If the worker does not come back, the turn expires.
 - **The shared branch must not be checked out anywhere**, because moving it would make that folder look changed. The call refuses instead.
+- **One workspace is kept per shared branch.** The first call builds it (about 12 seconds on Docker with the image local); later calls replace the files in it and cost only the checks (1.2 seconds on the sample). Build caches inside it stay warm, so `--fresh-workspace` exists for a call that must start from nothing, and `--remove-workspace` removes the kept one.
 - **Killed in the middle, nothing has happened.** The branch moves in one step at the very end.
 
-Shown with a stand-in coordinator and workers in their own git worktrees (`TestCoordinatorWithTwoWorkersWhoseResultsFailTogether`): `discount` and `tax` each add a function called `Total` and hand in at the same moment. One is added. The other gets `fails_combined` with the compiler's message and the description of the first, is told so by the coordinator, redoes its change and is added. The same was run by hand with the checks in real Devsy workspaces (`demo-hand-in.txt`, about 13 seconds a call).
+Shown with a stand-in coordinator and workers in their own git worktrees (`TestCoordinatorWithTwoWorkersWhoseResultsFailTogether`): `discount` and `tax` each add a function called `Total` and hand in at the same moment. One is added. The other gets `fails_combined` with the compiler's message and the description of the first, is told so by the coordinator, redoes its change and is added. The same was run by hand with the checks in real Devsy workspaces (`demo-hand-in.txt`).
 
-What it does not do yet: test several results in one go (the plan runner does), take the result out of a workspace as a patch, or restrict the workspace's host access.
+What it does not do yet: test several results in one go (the plan runner does), or restrict the workspace's host access.
 
 ## Not built
 

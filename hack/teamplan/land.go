@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +39,8 @@ type LandRequest struct {
 	AllowContract bool          `json:"allowContractChange,omitempty"`
 	Wait          time.Duration `json:"-"`
 	Turn          time.Duration `json:"-"`
+	Fresh         bool          `json:"-"`
+	Remove        bool          `json:"-"`
 }
 
 type Landing struct {
@@ -80,6 +84,7 @@ type lander struct {
 	req     LandRequest
 	dir     string
 	scratch string
+	copy    string
 	log     landLog
 	record  LandRecord
 	space   *devsyWorkspace
@@ -92,7 +97,8 @@ func Land(ctx context.Context, req LandRequest) (LandRecord, error) {
 	}
 	l := &lander{req: req, record: LandRecord{Onto: req.Onto, Task: req.Task}}
 	l.dir = filepath.Join(common, "devsy-land", strings.ReplaceAll(req.Onto, "/", "__"))
-	l.scratch = filepath.Join(l.dir, "checkout")
+	l.scratch = filepath.Join(l.dir, "merge")
+	l.copy = filepath.Join(l.dir, "checks")
 	if err := os.MkdirAll(filepath.Join(l.dir, "logs"), 0o755); err != nil {
 		return LandRecord{}, err
 	}
@@ -127,6 +133,14 @@ func Land(ctx context.Context, req LandRequest) (LandRecord, error) {
 	}
 	defer func() { _ = lock.Unlock() }()
 	defer l.close()
+	if req.Remove {
+		if req.Devsy != "" {
+			if ws, wsErr := l.workspace(ctx); wsErr == nil {
+				ws.remove()
+			}
+		}
+		return l.answer(landRefused, "the kept workspace was removed; nothing was added", ""), nil
+	}
 	record, err := l.land(ctx)
 	if err == nil {
 		l.keepTurn(record.Outcome)
@@ -187,7 +201,7 @@ func (l *lander) answer(outcome, reason, advice string) LandRecord {
 }
 
 func (l *lander) close() {
-	if l.space != nil {
+	if l.space != nil && l.req.Fresh {
 		l.space.remove()
 	}
 	for _, name := range []string{"result", "tip", "candidate"} {
@@ -259,6 +273,9 @@ func (l *lander) land(ctx context.Context) (LandRecord, error) {
 		return l.answer(landConflict,
 			fmt.Sprintf("%s changed on %s since your base%s", strings.Join(conflicted, ", "), req.Onto, who),
 			fmt.Sprintf("Merge %s into your work, keep what was added there, run your checks and hand the result in again.", req.Onto)), nil
+	}
+	if err := l.export("HEAD"); err != nil {
+		return LandRecord{}, err
 	}
 	failed, out, ok := l.runChecks(ctx, checks, short(result))
 	if ctx.Err() != nil {
@@ -386,26 +403,62 @@ func (l *lander) merge(result string) []string {
 	return strings.Split(files, "\n")
 }
 
+func (l *lander) export(commit string) error {
+	if err := os.MkdirAll(l.copy, 0o755); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(l.copy)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := os.RemoveAll(filepath.Join(l.copy, entry.Name())); err != nil {
+			return fmt.Errorf("empty the folder the checks run in: %w", err)
+		}
+	}
+	command := "git archive --format=tar " + shQuote(commit) + " | tar -x -C " + shQuote(l.copy)
+	if out, code, err := runShell(context.Background(), l.scratch, command, nil, ""); err != nil || code != 0 {
+		return fmt.Errorf("copy the files for the checks: %s", tail(out, 5))
+	}
+	return nil
+}
+
+func (l *lander) workspace(ctx context.Context) (*devsyWorkspace, error) {
+	if l.space != nil {
+		return l.space, nil
+	}
+	home := filepath.Join(l.dir, "devsy-home")
+	if _, err := os.Stat(home); err != nil {
+		_, _, _ = runShell(ctx, l.dir, shQuote(l.req.Devsy)+" provider add docker", []string{"DEVSY_HOME=" + home}, "")
+	}
+	sum := sha256.Sum256([]byte(l.dir))
+	ws := &devsyWorkspace{
+		binary: l.req.Devsy, home: home, dir: l.copy,
+		id: "land-" + hex.EncodeToString(sum[:5]), log: filepath.Join(l.dir, "logs", "workspace.log"),
+	}
+	if !l.req.Fresh {
+		if _, code, err := ws.run(ctx, "true", nil, ""); err == nil && code == 0 {
+			l.space = ws
+			return ws, nil
+		}
+	}
+	ws.remove()
+	if err := ws.up(ctx); err != nil {
+		return nil, err
+	}
+	l.space = ws
+	return ws, nil
+}
+
 func (l *lander) run(ctx context.Context, command, logFile string) (string, int, error) {
 	if l.req.Devsy == "" {
-		return runShell(ctx, l.scratch, command, nil, logFile)
+		return runShell(ctx, l.copy, command, nil, logFile)
 	}
-	if l.space == nil {
-		home := filepath.Join(l.dir, "devsy-home")
-		if _, err := os.Stat(home); err != nil {
-			_, _, _ = runShell(ctx, l.dir, shQuote(l.req.Devsy)+" provider add docker", []string{"DEVSY_HOME=" + home}, "")
-		}
-		ws := &devsyWorkspace{
-			binary: l.req.Devsy, home: home, dir: l.scratch,
-			id: "land-" + short(l.record.Result), log: filepath.Join(l.dir, "logs", "workspace.log"),
-		}
-		ws.remove()
-		if err := ws.up(ctx); err != nil {
-			return err.Error(), -1, err
-		}
-		l.space = ws
+	ws, err := l.workspace(ctx)
+	if err != nil {
+		return err.Error(), -1, err
 	}
-	return l.space.run(ctx, command, nil, logFile)
+	return ws.run(ctx, command, nil, logFile)
 }
 
 func (l *lander) runChecks(ctx context.Context, checks []Check, label string) (Check, string, bool) {
@@ -424,7 +477,7 @@ func (l *lander) failed(ctx context.Context, tip string, failed Check, out strin
 	l.record.Check = failed.Name
 	l.record.Output = tail(out, 20)
 	if l.log.Verified != tip || time.Since(l.log.VerifiedAt) > recheckValid {
-		if err := l.reset(tip); err == nil {
+		if err := l.export(tip); err == nil {
 			if _, _, ok := l.runChecks(ctx, []Check{failed}, "recheck-"+short(tip)); !ok {
 				return l.answer(landUnstable,
 					fmt.Sprintf("%s fails on %s itself, without your result", failed.Name, l.req.Onto),
