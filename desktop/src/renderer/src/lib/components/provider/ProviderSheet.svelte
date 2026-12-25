@@ -37,6 +37,7 @@ import {
   refreshUpdates,
 } from "$lib/stores/providerVersions.js"
 import { toasts } from "$lib/stores/toasts.js"
+import { workspaces } from "$lib/stores/workspaces.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
 import {
   initialProviderOptionValue,
@@ -868,6 +869,7 @@ async function handleSaveOptions() {
   providerName={provider.name}
   currentVersion={provider.version}
   latestVersion={$providerVersions.updates[provider.name]?.latest}
+  workspaceCount={$workspaces.filter((workspace) => workspace.provider?.name === provider.name).length}
   loading={updating}
   onconfirm={runUpdate}
 />
