@@ -133,7 +133,10 @@ describe("compare_start", () => {
         return 2 ** 30
       },
     )
-    await expect(start()).rejects.toThrow("no such agent")
-    rmSync(`/tmp/comparisons/${request.name}.log`)
+    try {
+      await expect(start()).rejects.toThrow("no such agent")
+    } finally {
+      rmSync(`/tmp/comparisons/${request.name}.log`, { force: true })
+    }
   })
 })
