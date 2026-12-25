@@ -72,3 +72,54 @@ func TestScoreReadsThePersonsMarks(t *testing.T) {
 		t.Fatalf("score = %s", got)
 	}
 }
+
+func TestUsageAddsUpWhatTheAgentLogsReport(t *testing.T) {
+	out := t.TempDir()
+	logs := map[string]string{
+		"evidence/a/baseline/planner.log":  `{"type":"result","total_cost_usd":0.25}`,
+		"evidence/a/attempt-1/agent.log":   `{"type":"result","total_cost_usd": 0.5}`,
+		"evidence/b/attempt-1/agent.log":   `{"total_cost_usd":1}`,
+		"evidence/c/attempt-1/agent.log":   "no usage here",
+		"evidence/a/attempt-1/ignored.txt": `{"total_cost_usd":9}`,
+	}
+	for name, body := range logs {
+		path := filepath.Join(out, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var printed strings.Builder
+	if err := usage(settings{out: out}, &printed); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(out, usageFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "id,agent_runs,usd\na,2,0.7500\nb,1,1.0000\n"
+	if string(raw) != want {
+		t.Fatalf("usage file = %q, want %q", raw, want)
+	}
+	if !strings.Contains(printed.String(), "$1.75") {
+		t.Fatalf("summary = %q", printed.String())
+	}
+}
+
+func TestClaudeModeKeepsBuildsInWorkspaces(t *testing.T) {
+	cfg := settings{claude: true, here: true}
+	if err := cfg.apply(); err == nil {
+		t.Fatal("expected --claude with --on-this-machine to be refused")
+	}
+	cfg = settings{claude: true}
+	if err := cfg.apply(); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{cfg.writer, cfg.planner} {
+		if !strings.Contains(command, `--disallowedTools "Bash,`) {
+			t.Fatalf("agent command may run a shell: %s", command)
+		}
+	}
+}

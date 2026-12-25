@@ -247,10 +247,10 @@ func (l *loop) plan(ctx context.Context) error {
 	logPath := filepath.Join(l.dir, "baseline", "planner.log")
 	var res result
 	var err error
-	if l.task.Workspace != nil {
-		res, err = l.planInWorkspace(ctx, logPath)
+	if l.agentsOnHost() {
+		res, err = l.planOnHost(ctx, env, logPath)
 	} else {
-		res, err = runShell(ctx, l.neutralDir(), env, l.task.Planner, logPath, agentTimeout)
+		res, err = l.planInWorkspace(ctx, logPath)
 	}
 	if err != nil {
 		return err

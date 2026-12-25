@@ -55,6 +55,7 @@ type WorkspaceSpec struct {
 	FallbackImage string   `json:"fallbackImage,omitempty"`
 	Provider      string   `json:"provider,omitempty"`
 	Tools         []string `json:"tools,omitempty"`
+	AgentsOnHost  bool     `json:"agentsOnHost,omitempty"`
 }
 
 type DeployCommands struct {

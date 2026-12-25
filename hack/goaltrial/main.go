@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -84,6 +85,9 @@ type settings struct {
 	only    string
 	passEnv multi
 	here    bool
+	claude  bool
+	home    string
+	helper  string
 }
 
 type multi []string
@@ -101,7 +105,7 @@ func main() {
 
 func dispatch(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: goaltrial check|run|decoys|score --out DIR [flags]")
+		fmt.Fprintln(stderr, "usage: goaltrial preflight|check|run|decoys|score|usage --out DIR [flags]")
 		return 1
 	}
 	var cfg settings
@@ -115,7 +119,15 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 	flags.StringVar(&cfg.only, "only", "", "run only the goals whose id starts with this")
 	flags.Var(&cfg.passEnv, "pass-env", "host environment variable the agents receive (repeatable)")
 	flags.BoolVar(&cfg.here, "on-this-machine", false, "run agents and builds here instead of in workspaces")
+	flags.BoolVar(&cfg.claude, "claude", false,
+		"use the Claude Code signed in on this machine as writer and planner, with file tools only; builds stay in workspaces")
+	flags.StringVar(&cfg.home, "home", "", "separate devsy home folder for the trial")
+	flags.StringVar(&cfg.helper, "helper", "", "devsy-agent program for the workspaces, when devsy is a local build")
 	if err := flags.Parse(args[1:]); err != nil {
+		return 1
+	}
+	if err := cfg.apply(); err != nil {
+		fmt.Fprintln(stderr, err)
 		return 1
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -130,6 +142,10 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		err = decoys(ctx, cfg, stdout)
 	case "score":
 		err = score(cfg, stdout)
+	case "preflight":
+		err = preflight(ctx, cfg, stdout)
+	case "usage":
+		err = usage(cfg, stdout)
 	default:
 		err = fmt.Errorf("unknown command %q", args[0])
 	}
@@ -280,7 +296,7 @@ func run(ctx context.Context, cfg settings, stdout, stderr io.Writer) error {
 		task.AgentName, task.Agent = splitAgent(cfg.writer)
 		task.PlannerName, task.Planner = splitAgent(cfg.planner)
 		if !cfg.here {
-			task.Workspace = &goal.WorkspaceSpec{Devsy: cfg.devsy, FallbackImage: p.Image}
+			task.Workspace = &goal.WorkspaceSpec{Devsy: cfg.devsy, FallbackImage: p.Image, AgentsOnHost: cfg.claude}
 		}
 		started := time.Now()
 		fmt.Fprintf(stdout, "%s (%s) ... ", item.ID, item.Project)
@@ -303,6 +319,11 @@ func run(ctx context.Context, cfg settings, stdout, stderr io.Writer) error {
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+	}
+	if cfg.claude {
+		if err := usage(cfg, stdout); err != nil {
+			return err
 		}
 	}
 	fmt.Fprintf(stdout, "\nNext: goaltrial decoys --out %s (no agent needed). Then open %s, fill the mark column of %s and run: goaltrial score --out %s\n",
@@ -558,3 +579,169 @@ small{color:#5d5b55}
 <td>{{.Goal.Look}}</td><td>{{.Mark}} <small>{{.Note}}</small></td></tr>
 {{end}}</table></main></body></html>
 `))
+
+const (
+	claudeTools  = `--permission-mode acceptEdits --disallowedTools "Bash,WebFetch,WebSearch,Task,NotebookEdit"`
+	claudeWriter = `claude=claude -p "$DEVSY_TASK" --output-format json --allowedTools "Read,Edit,Write,Glob,Grep" ` + claudeTools
+	claudePlan   = `claude-planner=claude -p "$DEVSY_TASK" --output-format json --allowedTools "Read,Write,Glob,Grep" ` + claudeTools
+	usageFile    = "usage.csv"
+)
+
+var costPattern = regexp.MustCompile(`"total_cost_usd":\s*([0-9.eE+-]+)`)
+
+func (cfg *settings) apply() error {
+	if cfg.claude {
+		if cfg.here {
+			return errors.New("--claude keeps builds in workspaces; leave out --on-this-machine")
+		}
+		cfg.writer, cfg.planner = claudeWriter, claudePlan
+	}
+	if cfg.home != "" {
+		home, err := filepath.Abs(cfg.home)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(home, 0o755); err != nil {
+			return err
+		}
+		if err := os.Setenv("DEVSY_HOME", home); err != nil {
+			return err
+		}
+	}
+	if cfg.helper != "" {
+		helper, err := filepath.Abs(cfg.helper)
+		if err != nil {
+			return err
+		}
+		if err := os.Setenv("DEVSY_AGENT_BINARY", helper); err != nil {
+			return err
+		}
+	}
+	if cfg.devsy != "" && strings.ContainsRune(cfg.devsy, filepath.Separator) {
+		devsy, err := filepath.Abs(cfg.devsy)
+		if err != nil {
+			return err
+		}
+		cfg.devsy = devsy
+	}
+	return nil
+}
+
+func preflight(ctx context.Context, cfg settings, stdout io.Writer) error {
+	steps := []struct {
+		name string
+		args []string
+	}{
+		{"git", []string{"git", "--version"}},
+		{"docker", []string{"docker", "version", "--format", "{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}"}},
+		{"devsy", []string{cfg.devsy, "--version"}},
+		{"docker provider", []string{cfg.devsy, "provider", "add", "docker"}},
+		{"claude", []string{"claude", "--version"}},
+		{"claude sign-in", []string{"claude", "-p", "Reply with the single word ready.", "--output-format", "json"}},
+	}
+	failed := 0
+	for _, step := range steps {
+		stepCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+		out, err := exec.CommandContext(stepCtx, step.args[0], step.args[1:]...).CombinedOutput()
+		cancel()
+		text := strings.TrimSpace(string(out))
+		switch {
+		case step.name == "docker provider" && err != nil && strings.Contains(text, "already exists"):
+			fmt.Fprintf(stdout, "ok      %s (already added)\n", step.name)
+		case step.name == "claude sign-in" && err == nil:
+			fmt.Fprintf(stdout, "ok      %s, usage of this check: $%s\n", step.name, cost(text))
+		case err != nil:
+			failed++
+			fmt.Fprintf(stdout, "FAILED  %s: %v: %s\n", step.name, err, lastLines(text, 3))
+		default:
+			fmt.Fprintf(stdout, "ok      %s: %s\n", step.name, lastLines(text, 1))
+		}
+	}
+	if browser, err := goal.Browser(); err != nil {
+		failed++
+		fmt.Fprintf(stdout, "FAILED  browser: %v\n", err)
+	} else {
+		fmt.Fprintf(stdout, "ok      browser: %s\n", browser)
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d checks failed", failed)
+	}
+	return nil
+}
+
+func lastLines(text string, count int) string {
+	lines := strings.Split(text, "\n")
+	if len(lines) > count {
+		lines = lines[len(lines)-count:]
+	}
+	joined := strings.Join(lines, " | ")
+	if len(joined) > 400 {
+		joined = joined[len(joined)-400:]
+	}
+	return joined
+}
+
+func cost(text string) string {
+	total := 0.0
+	for _, match := range costPattern.FindAllStringSubmatch(text, -1) {
+		value, err := strconv.ParseFloat(match[1], 64)
+		if err == nil {
+			total += value
+		}
+	}
+	return strconv.FormatFloat(total, 'f', 4, 64)
+}
+
+func usage(cfg settings, stdout io.Writer) error {
+	root := filepath.Join(cfg.out, "evidence")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return err
+	}
+	lines := [][]string{{"id", "agent_runs", "usd"}}
+	total, goals := 0.0, 0
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		runs, spent := 0, 0.0
+		_ = filepath.WalkDir(filepath.Join(root, entry.Name()), func(path string, item os.DirEntry, err error) error {
+			if err != nil || item.IsDir() || !strings.HasSuffix(path, ".log") {
+				return nil
+			}
+			raw, readErr := os.ReadFile(path)
+			if readErr != nil {
+				return nil
+			}
+			for _, match := range costPattern.FindAllStringSubmatch(string(raw), -1) {
+				if value, parseErr := strconv.ParseFloat(match[1], 64); parseErr == nil {
+					runs++
+					spent += value
+				}
+			}
+			return nil
+		})
+		if runs == 0 {
+			continue
+		}
+		goals++
+		total += spent
+		lines = append(lines, []string{entry.Name(), strconv.Itoa(runs), strconv.FormatFloat(spent, 'f', 4, 64)})
+	}
+	file, err := os.Create(filepath.Join(cfg.out, usageFile))
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	writer := csv.NewWriter(file)
+	if err := writer.WriteAll(lines); err != nil {
+		return err
+	}
+	if goals == 0 {
+		fmt.Fprintln(stdout, "No agent usage was recorded.")
+		return nil
+	}
+	fmt.Fprintf(stdout, "\nUsage so far: $%.2f at API prices over %d goals, $%.2f a goal on average (%s).\n",
+		total, goals, total/float64(goals), filepath.Join(cfg.out, usageFile))
+	return nil
+}

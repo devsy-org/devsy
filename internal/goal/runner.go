@@ -14,6 +14,7 @@ import (
 
 const (
 	toolsDir          = ".git/goal-tools"
+	hostPlanFile      = "goal-plan.json"
 	workspaceIDLength = 36
 )
 
@@ -35,7 +36,8 @@ func quote(value string) string {
 }
 
 func (l *loop) runAgent(ctx context.Context, number int, dir string, env []string, logPath string) (agentResult, error) {
-	if l.task.Workspace == nil {
+	if l.agentsOnHost() {
+		env = append(env, "DEVSY_TASK="+l.writerPrompt(env))
 		res, err := runShell(ctx, dir, env, l.task.Agent, logPath, agentTimeout)
 		if err != nil {
 			return agentResult{}, err
@@ -43,6 +45,39 @@ func (l *loop) runAgent(ctx context.Context, number int, dir string, env []strin
 		return agentResult{Exit: res.Exit, Said: res.lastLine(), Asked: res.Exit == agentAskExit}, nil
 	}
 	return l.runInWorkspace(ctx, number, dir, env, logPath)
+}
+
+func (l *loop) agentsOnHost() bool {
+	return l.task.Workspace == nil || l.task.Workspace.AgentsOnHost
+}
+
+func (l *loop) planOnHost(ctx context.Context, env []string, logPath string) (result, error) {
+	if l.task.Workspace == nil {
+		return runShell(ctx, l.neutralDir(), env, l.task.Planner, logPath, agentTimeout)
+	}
+	before, err := git(ctx, l.baseDir, "status", "--porcelain")
+	if err != nil {
+		return result{}, err
+	}
+	planPath := filepath.Join(l.baseDir, hostPlanFile)
+	env = append(env, "DEVSY_PLAN_FILE="+hostPlanFile, "DEVSY_TASK="+l.plannerPrompt(hostPlanFile))
+	res, err := runShell(ctx, l.baseDir, env, l.task.Planner, logPath, agentTimeout)
+	if err != nil {
+		return result{}, err
+	}
+	raw, readErr := os.ReadFile(planPath)
+	_ = os.Remove(planPath)
+	after, err := git(ctx, l.baseDir, "status", "--porcelain")
+	if err != nil {
+		return result{}, err
+	}
+	if after != before {
+		return result{Exit: 1, Output: "the planner changed project files, which it may not do: " + after}, nil
+	}
+	if readErr != nil {
+		return result{Exit: 1, Output: "the planner wrote no plan: " + res.lastLine()}, nil
+	}
+	return result{Output: string(raw)}, nil
 }
 
 func (l *loop) prepareTools(dir string, env []string) error {
@@ -220,14 +255,14 @@ func (l *loop) writerPrompt(env []string) string {
 	return strings.Join(lines, "\n")
 }
 
-func (l *loop) plannerPrompt() string {
+func (l *loop) plannerPrompt(planFile string) string {
 	return strings.Join([]string{
 		"Another agent will change this project to reach the goal below. You write the checks that decide whether it did. Do not change any project file.",
 		"",
 		"Goal: " + l.task.Goal,
 		"",
 		"The site is built with `" + l.contract.Build + "` into `" + l.contract.Output + "` and served from the root of a web address.",
-		"Write the file " + toolsDir + "/plan.json with this JSON shape:",
+		"Write the file " + planFile + " with this JSON shape:",
 		`{"checks": [{"name": "short-name", "run": "shell command"}], "pages": ["/page.html"], "notes": "one sentence"}`,
 		"Each check runs later on another machine with DEVSY_URL set to the address of the running site, for example",
 		`curl -fsS "$DEVSY_URL/page.html" | grep -q 'text'. Only sh, curl and grep are available there.`,
@@ -254,7 +289,7 @@ func (l *loop) planInWorkspace(ctx context.Context, logPath string) (result, err
 	run := func(label string, timeout time.Duration, args ...string) (result, error) {
 		return runShell(ctx, l.baseDir, nil, l.devsyCommand(args...), filepath.Join(logDir, "planner-"+label+".log"), timeout)
 	}
-	start := l.agentStart(workspace, "plan", l.task.Planner, l.task.PlannerName, l.plannerPrompt())
+	start := l.agentStart(workspace, "plan", l.task.Planner, l.task.PlannerName, l.plannerPrompt(toolsDir+"/plan.json"))
 	if res, err := run("start", commandTimeout, start...); err != nil || res.Exit != 0 {
 		return res, err
 	}

@@ -32,8 +32,10 @@ func Normalize(task Task) (Task, error) {
 		return task, errors.New("id must be lower-case letters, digits, dots, dashes or underscores")
 	case task.Goal == "" || task.Source == "" || task.Base == "" || (task.Agent == "" && task.AgentName == ""):
 		return task, errors.New("goal, source, base and agent are required")
-	case task.Agent == "" && task.Workspace == nil:
+	case task.Agent == "" && (task.Workspace == nil || task.Workspace.AgentsOnHost):
 		return task, errors.New("a built-in agent name needs a workspace; give a command to run on this machine")
+	case task.Workspace != nil && task.Workspace.AgentsOnHost && task.PlannerName != "" && task.Planner == "":
+		return task, errors.New("a built-in planner name needs a workspace; give a command to run on this machine")
 	}
 	if task.Deliver == "" {
 		task.Deliver = DeliverBranch

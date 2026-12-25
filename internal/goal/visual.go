@@ -14,8 +14,17 @@ import (
 	"time"
 )
 
+func Browser() (string, error) { return findBrowser() }
+
 func findBrowser() (string, error) {
-	candidates := []string{os.Getenv("DEVSY_BROWSER"), "/opt/pw-browsers/chromium"}
+	candidates := []string{
+		os.Getenv("DEVSY_BROWSER"),
+		"/opt/pw-browsers/chromium",
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+		"/Applications/Chromium.app/Contents/MacOS/Chromium",
+		"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+	}
 	for _, name := range []string{"chromium", "chromium-browser", "google-chrome"} {
 		if found, err := exec.LookPath(name); err == nil {
 			candidates = append(candidates, found)
