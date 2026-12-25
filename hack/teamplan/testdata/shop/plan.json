@@ -1,0 +1,142 @@
+{
+  "name": "shop",
+  "goal": "Sell items: prices, two export formats, discount and tax totals, and documentation of the formats.",
+  "source": "project",
+  "parallel": 4,
+  "maxAttempts": 3,
+  "timeout": "2m",
+  "checks": [
+    {
+      "name": "vet",
+      "run": "go vet ./..."
+    },
+    {
+      "name": "test",
+      "run": "go test ./..."
+    }
+  ],
+  "agents": {
+    "alpha": "\"$TEAMPLAN\" standin --fixtures \"$TEAMPLAN_PLAN_DIR/agents\" --as alpha",
+    "beta": "\"$TEAMPLAN\" standin --fixtures \"$TEAMPLAN_PLAN_DIR/agents\" --as beta"
+  },
+  "tasks": [
+    {
+      "id": "price",
+      "goal": "Give every item a price and add Subtotal, the sum of quantity times price.",
+      "checks": [
+        {
+          "name": "build",
+          "run": "go build ./..."
+        },
+        {
+          "name": "test",
+          "run": "go test ./..."
+        }
+      ],
+      "agents": [
+        "alpha"
+      ]
+    },
+    {
+      "id": "csv",
+      "goal": "Add a csv format to Render with the columns name, qty and price.",
+      "needs": [
+        "price"
+      ],
+      "checks": [
+        {
+          "name": "build",
+          "run": "go build ./..."
+        },
+        {
+          "name": "test",
+          "run": "go test ./..."
+        }
+      ],
+      "agents": [
+        "alpha"
+      ]
+    },
+    {
+      "id": "json",
+      "goal": "Add a json format to Render.",
+      "needs": [
+        "price"
+      ],
+      "checks": [
+        {
+          "name": "build",
+          "run": "go build ./..."
+        },
+        {
+          "name": "test",
+          "run": "go test ./..."
+        }
+      ],
+      "agents": [
+        "beta"
+      ]
+    },
+    {
+      "id": "discount",
+      "goal": "Add a function that returns the total after a percentage discount.",
+      "needs": [
+        "price"
+      ],
+      "checks": [
+        {
+          "name": "build",
+          "run": "go build ./..."
+        },
+        {
+          "name": "test",
+          "run": "go test ./..."
+        }
+      ],
+      "agents": [
+        "alpha"
+      ]
+    },
+    {
+      "id": "tax",
+      "goal": "Add a function that returns the total with sales tax added.",
+      "needs": [
+        "price"
+      ],
+      "checks": [
+        {
+          "name": "build",
+          "run": "go build ./..."
+        },
+        {
+          "name": "test",
+          "run": "go test ./..."
+        }
+      ],
+      "agents": [
+        "beta"
+      ]
+    },
+    {
+      "id": "docs",
+      "goal": "Document every format that Render supports in docs/formats.md.",
+      "needs": [
+        "csv",
+        "json"
+      ],
+      "paths": [
+        "docs/**"
+      ],
+      "checks": [
+        {
+          "name": "mentions-every-format",
+          "run": "grep -q csv docs/formats.md && grep -q json docs/formats.md"
+        }
+      ],
+      "agents": [
+        "alpha",
+        "beta"
+      ]
+    }
+  ]
+}

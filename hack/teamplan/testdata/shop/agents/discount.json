@@ -1,0 +1,30 @@
+[
+  {
+    "write": {
+      "path": "store/discount.go",
+      "content": "package store\n\nfunc Total(items []Item, percent float64) float64 {\n\treturn Subtotal(items) * (1 - percent/100)\n}\n"
+    },
+    "unless": "redeclared"
+  },
+  {
+    "write": {
+      "path": "store/discount_test.go",
+      "content": "package store\n\nimport \"testing\"\n\nfunc TestDiscountTotal(t *testing.T) {\n\tif got := Total([]Item{{Name: \"nut\", Qty: 2, Price: 50}}, 10); got != 90 {\n\t\tt.Fatalf(\"Total = %v\", got)\n\t}\n}\n"
+    },
+    "unless": "redeclared"
+  },
+  {
+    "write": {
+      "path": "store/discount.go",
+      "content": "package store\n\nfunc TotalAfterDiscount(items []Item, percent float64) float64 {\n\treturn Subtotal(items) * (1 - percent/100)\n}\n"
+    },
+    "when": "redeclared"
+  },
+  {
+    "write": {
+      "path": "store/discount_test.go",
+      "content": "package store\n\nimport \"testing\"\n\nfunc TestDiscountTotalAfterDiscountAfterDiscount(t *testing.T) {\n\tif got := TotalAfterDiscount([]Item{{Name: \"nut\", Qty: 2, Price: 50}}, 10); got != 90 {\n\t\tt.Fatalf(\"TotalAfterDiscount = %v\", got)\n\t}\n}\n"
+    },
+    "when": "redeclared"
+  }
+]

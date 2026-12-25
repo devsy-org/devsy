@@ -1,0 +1,8 @@
+[
+  {
+    "write": {
+      "path": "CHANGELOG.md",
+      "content": "# Changelog\n\n- Prices, exports, discounts and tax.\n"
+    }
+  }
+]

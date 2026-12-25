@@ -1,0 +1,31 @@
+[
+  {
+    "sleep": "0ms"
+  },
+  {
+    "insertAfter": {
+      "path": "store/format.go",
+      "after": "[]string{\"text\"",
+      "text": ", \"csv\""
+    }
+  },
+  {
+    "insertAfter": {
+      "path": "store/format.go",
+      "after": "\tcase \"text\":\n\t\treturn renderText(items), nil\n",
+      "text": "\tcase \"csv\":\n\t\treturn renderCSV(items), nil\n"
+    }
+  },
+  {
+    "write": {
+      "path": "store/export_csv.go",
+      "content": "package store\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc renderCSV(items []Item) string {\n\tvar b strings.Builder\n\tb.WriteString(\"name,qty,price\\n\")\n\tfor _, item := range items {\n\t\tfmt.Fprintf(&b, \"%s,%d,%.2f\\n\", item.Name, item.Qty, item.Price)\n\t}\n\treturn b.String()\n}\n"
+    }
+  },
+  {
+    "write": {
+      "path": "store/export_csv_test.go",
+      "content": "package store\n\nimport \"testing\"\n\nfunc TestRenderCSV(t *testing.T) {\n\tgot, err := Render(\"csv\", []Item{{Name: \"nut\", Qty: 2, Price: 1.5}})\n\tif err != nil || got != \"name,qty,price\\nnut,2,1.50\\n\" {\n\t\tt.Fatalf(\"got %q, %v\", got, err)\n\t}\n}\n"
+    }
+  }
+]

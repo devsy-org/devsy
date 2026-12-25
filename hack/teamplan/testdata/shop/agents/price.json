@@ -1,0 +1,28 @@
+[
+  {
+    "replace": {
+      "path": "store/item.go",
+      "old": "\tQty  int\n",
+      "new": "\tQty  int\n\tPrice float64\n"
+    }
+  },
+  {
+    "replace": {
+      "path": "store/item.go",
+      "old": "\tName string\n\tQty  int\n\tPrice float64\n",
+      "new": "\tName  string\n\tQty   int\n\tPrice float64\n"
+    }
+  },
+  {
+    "write": {
+      "path": "store/price.go",
+      "content": "package store\n\nfunc Subtotal(items []Item) float64 {\n\tsum := 0.0\n\tfor _, item := range items {\n\t\tsum += float64(item.Qty) * item.Price\n\t}\n\treturn sum\n}\n"
+    }
+  },
+  {
+    "write": {
+      "path": "store/price_test.go",
+      "content": "package store\n\nimport \"testing\"\n\nfunc TestSubtotal(t *testing.T) {\n\tif got := Subtotal([]Item{{Name: \"nut\", Qty: 2, Price: 1.5}}); got != 3 {\n\t\tt.Fatalf(\"Subtotal = %v\", got)\n\t}\n}\n"
+    }
+  }
+]

@@ -1,0 +1,33 @@
+[
+  {
+    "sleep": "600ms"
+  },
+  {
+    "write": {
+      "path": "store/tax.go",
+      "content": "package store\n\nfunc Total(items []Item, rate float64) float64 {\n\treturn Subtotal(items) * (1 + rate/100)\n}\n"
+    },
+    "unless": "redeclared"
+  },
+  {
+    "write": {
+      "path": "store/tax_test.go",
+      "content": "package store\n\nimport \"testing\"\n\nfunc TestTaxTotal(t *testing.T) {\n\tif got := Total([]Item{{Name: \"nut\", Qty: 2, Price: 50}}, 50); got != 150 {\n\t\tt.Fatalf(\"Total = %v\", got)\n\t}\n}\n"
+    },
+    "unless": "redeclared"
+  },
+  {
+    "write": {
+      "path": "store/tax.go",
+      "content": "package store\n\nfunc TotalWithTax(items []Item, rate float64) float64 {\n\treturn Subtotal(items) * (1 + rate/100)\n}\n"
+    },
+    "when": "redeclared"
+  },
+  {
+    "write": {
+      "path": "store/tax_test.go",
+      "content": "package store\n\nimport \"testing\"\n\nfunc TestTaxTotalWithTax(t *testing.T) {\n\tif got := TotalWithTax([]Item{{Name: \"nut\", Qty: 2, Price: 50}}, 50); got != 150 {\n\t\tt.Fatalf(\"TotalWithTax = %v\", got)\n\t}\n}\n"
+    },
+    "when": "redeclared"
+  }
+]

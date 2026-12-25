@@ -1,0 +1,31 @@
+[
+  {
+    "sleep": "300ms"
+  },
+  {
+    "insertAfter": {
+      "path": "store/format.go",
+      "after": "[]string{\"text\"",
+      "text": ", \"json\""
+    }
+  },
+  {
+    "insertAfter": {
+      "path": "store/format.go",
+      "after": "\tcase \"text\":\n\t\treturn renderText(items), nil\n",
+      "text": "\tcase \"json\":\n\t\treturn renderJSON(items), nil\n"
+    }
+  },
+  {
+    "write": {
+      "path": "store/export_json.go",
+      "content": "package store\n\nimport \"encoding/json\"\n\nfunc renderJSON(items []Item) string {\n\traw, _ := json.Marshal(items)\n\treturn string(raw)\n}\n"
+    }
+  },
+  {
+    "write": {
+      "path": "store/export_json_test.go",
+      "content": "package store\n\nimport \"testing\"\n\nfunc TestRenderJSON(t *testing.T) {\n\tgot, err := Render(\"json\", []Item{{Name: \"nut\", Qty: 2, Price: 1.5}})\n\tif err != nil || got != \"[{\\\"Name\\\":\\\"nut\\\",\\\"Qty\\\":2,\\\"Price\\\":1.5}]\" {\n\t\tt.Fatalf(\"got %q, %v\", got, err)\n\t}\n}\n"
+    }
+  }
+]

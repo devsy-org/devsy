@@ -1,0 +1,16 @@
+[
+  {
+    "agent": "alpha",
+    "write": {
+      "path": "docs/formats.md",
+      "content": "# Formats\n\n`Render` supports text and csv.\n"
+    }
+  },
+  {
+    "agent": "beta",
+    "write": {
+      "path": "docs/formats.md",
+      "content": "# Formats\n\n`Render` supports text, csv and json. Prices are shown with two decimals in csv.\n"
+    }
+  }
+]
