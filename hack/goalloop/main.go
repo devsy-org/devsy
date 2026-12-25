@@ -205,6 +205,7 @@ func execute(ctx context.Context, task Task, opts options) (*Record, error) {
 	run := &loop{
 		task: task, stateDir: stateDir, dir: dir, work: filepath.Join(dir, "work"),
 		targetAt: targetDir, record: record, progress: progress, browser: browser, wrap: opts.wrap,
+		workspaces: map[string]string{},
 	}
 	record.Writer = run.writerName()
 	err = run.run(ctx)

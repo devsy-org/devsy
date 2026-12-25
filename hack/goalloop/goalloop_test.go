@@ -493,4 +493,18 @@ func TestAgentRunsInADevsyWorkspace(t *testing.T) {
 	if !strings.Contains(record.Question, "$90 or $99") {
 		t.Fatalf("question = %q", record.Question)
 	}
+	failing := f.task("fails-in-workspace", "breaks-tests")
+	failing.Goal = "Add a second yearly plan"
+	failing.Checks = asking.Checks
+	failing.MaxAttempts = 1
+	failing.Agent = "STANDIN_MODE=breaks-tests sh " + toolsDir + "/standin-agent.sh"
+	failing.Workspace = task.Workspace
+	record = f.run(failing, nil)
+	wantOutcome(t, record, OutcomeRejected)
+	if failed := failedGates(record, 1); !strings.Contains(failed, "tests pass in a clean copy") {
+		t.Fatalf("failed on %q", failed)
+	}
+	if refs := f.git(f.source, "for-each-ref", "refs/devsy"); refs != "" {
+		t.Fatalf("leftover refs: %s", refs)
+	}
 }

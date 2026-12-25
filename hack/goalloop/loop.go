@@ -35,21 +35,22 @@ func ask(reason, question string) error {
 }
 
 type loop struct {
-	task     Task
-	contract Contract
-	stateDir string
-	dir      string
-	work     string
-	target   Target
-	targetAt string
-	record   *Record
-	progress io.Writer
-	browser  string
-	checks   []Check
-	baseDir  string
-	baseURL  string
-	noise    map[string]float64
-	wrap     func(Target) Target
+	task       Task
+	contract   Contract
+	stateDir   string
+	dir        string
+	work       string
+	target     Target
+	targetAt   string
+	record     *Record
+	progress   io.Writer
+	browser    string
+	checks     []Check
+	baseDir    string
+	baseURL    string
+	noise      map[string]float64
+	workspaces map[string]string
+	wrap       func(Target) Target
 }
 
 func (l *loop) evidence(paths ...string) []Evidence {
@@ -148,15 +149,27 @@ func (l *loop) checkout(ctx context.Context, from, commit, dir string) error {
 
 func (l *loop) runCheck(ctx context.Context, check Check, dir, address, logPath string) (bool, string, error) {
 	env := []string{"DEVSY_URL=" + address, "DEVSY_GOAL=" + l.task.Goal}
-	res, err := runShell(ctx, dir, env, check.Run, logPath, checkTimeout)
+	var res result
+	var err error
+	if check.Stage == StageTest {
+		res, err = l.projectShell(ctx, dir, check.Run, logPath, checkTimeout)
+	} else {
+		res, err = runShell(ctx, l.neutralDir(), env, check.Run, logPath, checkTimeout)
+	}
 	if err != nil {
 		return false, "", err
 	}
 	return res.Exit == 0, fmt.Sprintf("exit %d", res.Exit), nil
 }
 
+func (l *loop) neutralDir() string {
+	dir := filepath.Join(l.work, "checks")
+	_ = os.MkdirAll(dir, 0o755)
+	return dir
+}
+
 func (l *loop) build(ctx context.Context, dir, logPath string) (bool, string, error) {
-	res, err := runShell(ctx, dir, nil, l.contract.Build, logPath, commandTimeout)
+	res, err := l.projectShell(ctx, dir, l.contract.Build, logPath, commandTimeout)
 	if err != nil {
 		return false, "", err
 	}
@@ -202,7 +215,7 @@ func (l *loop) baseline(ctx context.Context) error {
 	l.baseURL = address
 	if l.contract.Test != "" {
 		testLog := filepath.Join(logDir, "test.log")
-		res, err := runShell(ctx, l.baseDir, nil, l.contract.Test, testLog, commandTimeout)
+		res, err := l.projectShell(ctx, l.baseDir, l.contract.Test, testLog, commandTimeout)
 		if err != nil {
 			return err
 		}
@@ -388,9 +401,12 @@ func (l *loop) attempt(ctx context.Context, number int, feedback string) (bool, 
 	if _, err := git(ctx, verifyDir, "checkout", "-q", "--detach", commit); err != nil {
 		return false, "", err
 	}
+	if _, err := git(ctx, l.task.Source, "fetch", "-q", verifyDir, "+"+commit+":"+l.attemptRef(number)); err != nil {
+		return false, "", fmt.Errorf("save the change beside the source: %w", err)
+	}
 	if l.contract.Test != "" {
 		testLog := filepath.Join(logDir, "test.log")
-		res, err := runShell(ctx, verifyDir, nil, l.contract.Test, testLog, commandTimeout)
+		res, err := l.projectShell(ctx, verifyDir, l.contract.Test, testLog, commandTimeout)
 		if err != nil {
 			return false, "", err
 		}
@@ -585,8 +601,7 @@ func (l *loop) review(
 func (l *loop) deliver(ctx context.Context, attempt Attempt) error {
 	number := attempt.Number
 	branch := "goal/" + l.task.ID
-	workDir := filepath.Join(l.work, fmt.Sprintf("attempt-%d", number), "verify")
-	if _, err := git(ctx, l.task.Source, "fetch", "-q", workDir, "+"+attempt.Commit+":refs/heads/"+branch); err != nil {
+	if _, err := git(ctx, l.task.Source, "update-ref", "refs/heads/"+branch, attempt.Commit); err != nil {
 		return fmt.Errorf("bring the change back as %s: %w", branch, err)
 	}
 	l.record.Branch = branch
@@ -638,7 +653,15 @@ func (l *loop) deliver(ctx context.Context, attempt Attempt) error {
 	}
 }
 
+func (l *loop) attemptRef(number int) string {
+	return fmt.Sprintf("refs/devsy/goals/%s/attempt-%d", l.task.ID, number)
+}
+
 func (l *loop) cleanup(ctx context.Context) {
+	l.deleteWorkspaces(ctx)
+	for number := 1; number <= l.record.Attempts; number++ {
+		_, _ = git(ctx, l.task.Source, "update-ref", "-d", l.attemptRef(number))
+	}
 	keep := ""
 	if l.record.Deployment != nil {
 		keep = l.record.Deployment.Release

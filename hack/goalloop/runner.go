@@ -155,3 +155,55 @@ func (l *loop) runInWorkspace(
 	}
 	return agentResult{Exit: 1, Said: "the agent task is missing from the workspace"}, nil
 }
+
+func (l *loop) devsyCommand(args ...string) string {
+	devsy := l.task.Workspace.Devsy
+	if devsy == "" {
+		devsy = "devsy"
+	}
+	quoted := []string{quote(devsy)}
+	for _, arg := range args {
+		quoted = append(quoted, quote(arg))
+	}
+	return strings.Join(quoted, " ")
+}
+
+func (l *loop) projectShell(
+	ctx context.Context,
+	dir, command, logPath string,
+	timeout time.Duration,
+) (result, error) {
+	if l.task.Workspace == nil {
+		return runShell(ctx, dir, nil, command, logPath, timeout)
+	}
+	workspace, ok := l.workspaces[dir]
+	if !ok {
+		workspace = fmt.Sprintf("goal-%s-check-%d",
+			strings.NewReplacer(".", "-", "_", "-").Replace(l.task.ID), len(l.workspaces))
+		up := []string{"workspace", "up", dir, "--id", workspace, "--ide", "none", "--no-status"}
+		if l.task.Workspace.FallbackImage != "" {
+			up = append(up, "--fallback-image", l.task.Workspace.FallbackImage)
+		}
+		upLog := filepath.Join(filepath.Dir(logPath), "workspace-check-up.log")
+		l.workspaces[dir] = workspace
+		res, err := runShell(ctx, dir, nil, l.devsyCommand(up...), upLog, agentTimeout)
+		if err != nil {
+			return res, err
+		}
+		if res.Exit != 0 {
+			delete(l.workspaces, dir)
+			_, _ = runShell(ctx, dir, nil, l.devsyCommand("workspace", "delete", workspace, "--force"), "", commandTimeout)
+			res.Output = "the workspace for the checks did not start: " + res.lastLine()
+			return res, nil
+		}
+	}
+	return runShell(ctx, dir, nil,
+		l.devsyCommand("workspace", "exec", workspace, "--no-status", "--", "sh", "-c", command), logPath, timeout)
+}
+
+func (l *loop) deleteWorkspaces(ctx context.Context) {
+	for dir, workspace := range l.workspaces {
+		_, _ = runShell(ctx, dir, nil, l.devsyCommand("workspace", "delete", workspace, "--force"), "", commandTimeout)
+		delete(l.workspaces, dir)
+	}
+}
