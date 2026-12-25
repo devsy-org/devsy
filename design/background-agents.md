@@ -86,7 +86,7 @@ One task runs in a folder at a time. Several agents on one task is `devsy compar
 ## Limits
 
 - The machine the workspace is on must stay awake.
-- Cloud machines that shut themselves down when idle are NOT covered. The supervisor holds the timer inside the container (Docker, Podman, Kubernetes, Apple, Microsandbox). A machine provider with a shutdown command runs a second timer on the machine, which reads the machine's own activity file and the workspace record. A task in the container does not reach it, so such a machine shuts down after its timeout (20 minutes by default) once no client is connected. The SSH provider defines no shutdown, so a server of your own is fine. Until this is closed, `agent start` should warn on such providers.
+- Cloud machines that shut themselves down when idle are NOT covered. The supervisor holds the timer inside the container (Docker, Podman, Kubernetes, Apple, Microsandbox). A machine provider with a shutdown command runs a second timer on the machine, which reads the machine's own activity file and the workspace record. A task in the container does not reach it, so such a machine shuts down after its timeout (20 minutes by default) once no client is connected. The SSH provider defines no shutdown, so a server of your own is fine. Until this is closed, `agent start` warns on such providers.
 - If the supervisor alone is killed, the agent can keep running unsupervised until the container stops. Status says `interrupted`.
 - Status across all workspaces runs `exec` in each. Docker refuses a stopped one without starting it; machine providers were not checked.
 - Real agents were not run: none can sign in on the build machine.
