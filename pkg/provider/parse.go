@@ -73,6 +73,10 @@ func validate(config *ProviderConfig) error {
 		return err
 	}
 
+	if err := validateRequirements(config.Requires); err != nil {
+		return err
+	}
+
 	for optionName, optionValue := range config.Options {
 		if err := validateProviderOption(optionName, optionValue); err != nil {
 			return err

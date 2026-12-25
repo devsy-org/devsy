@@ -15,6 +15,8 @@ type ProviderVersionCheckResult struct {
 	UpdateAvailable bool   `json:"updateAvailable"`
 	Unsupported     bool   `json:"unsupported"`
 	Error           string `json:"error,omitempty"`
+	Blocked         string `json:"blocked,omitempty"`
+	BlockedRequires string `json:"blockedRequires,omitempty"`
 }
 
 type sourceKind int
@@ -85,4 +87,33 @@ func RewriteSourceTag(source, tag string) (string, error) {
 	}
 	base, _ := SplitSourceAndTag(source)
 	return base + "@" + tag, nil
+}
+
+// BuildVersionCheckResult constructs a ProviderVersionCheckResult from a current tag and list of versions.
+func BuildVersionCheckResult(
+	currentTag string,
+	versions []ProviderVersion,
+) ProviderVersionCheckResult {
+	result := ProviderVersionCheckResult{Current: currentTag}
+	for _, candidate := range versions {
+		if candidate.Tag == currentTag {
+			break
+		}
+		if !candidate.Incompatible() {
+			break
+		}
+		if result.Blocked == "" {
+			result.Blocked = candidate.Tag
+			result.BlockedRequires = candidate.Requires
+		}
+	}
+	for _, candidate := range versions {
+		if candidate.Incompatible() {
+			continue
+		}
+		result.Latest = candidate.Tag
+		break
+	}
+	result.UpdateAvailable = result.Latest != "" && result.Latest != currentTag
+	return result
 }
