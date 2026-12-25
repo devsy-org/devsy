@@ -1,0 +1,90 @@
+---
+title: Use Devsy from Another Tool
+sidebar_label: Other tools
+---
+
+An orchestrator, an editor or a script can use Devsy to create a workspace, connect to it, stop it and delete it. This page lists what such a tool can depend on, from Devsy 1.34.0.
+
+The full list of commands, flags, JSON fields, error codes and exit codes is in [`contract.yaml`](https://github.com/devsy-org/devsy/blob/main/internal/toolcontract/contract.yaml). Devsy's CI fails when a change breaks it.
+
+## Run commands
+
+Pass `--result-format json`, and `--no-status` to leave progress lines out of standard output. Results are on standard output. Errors and logs are on standard error.
+
+```sh
+devsy --result-format json --no-status workspace up <source> --id <id> --ide-launch skip
+devsy --result-format json workspace list
+devsy --result-format json workspace status <id>
+devsy --result-format json workspace describe <id>
+devsy workspace ssh <id> --command 'make test'
+devsy --result-format json --no-status workspace stop <id>
+devsy --result-format json --no-status workspace up <id> --ide-launch skip
+devsy --result-format json --no-status workspace delete <id> --ignore-not-found
+```
+
+`workspace up` ends with one result line:
+
+```json
+{"kind":"result","outcome":"success","containerId":"3f2c","remoteUser":"vscode","remoteWorkspaceFolder":"/workspaces/app"}
+```
+
+Without `--no-status`, `up`, `stop` and `delete` also print one JSON object per line with `"kind":"status"`. Read these as progress only. The names of phases and steps can change.
+
+`workspace status` returns `state` as `Running`, `Stopped`, `Busy` or `NotFound`.
+
+## Handle errors
+
+A failed command ends standard error with one JSON object:
+
+```json
+{"kind":"error","outcome":"error","code":"workspace_not_found","message":"workspace app not found"}
+```
+
+Decide what to do from `code` and the exit code. The text of `message` and `hint` can change.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Any other failure |
+| 69 | The workspace is not running (`workspace_not_running`) |
+| 75 | The workspace does not exist (`workspace_not_found`) |
+| 76 | The connection was lost (`connection_lost`) |
+| 79 | The build failed and `--recovery` can help (`BUILD_FAILED_RECOVERABLE`) |
+
+`workspace ssh --command` and `workspace exec` exit with the code of your command, which can be one of the numbers above. A nonzero exit then adds an error line with the code `UNKNOWN` to standard error.
+
+## Connect over SSH
+
+`workspace up` adds the host `<id>.devsy` to your SSH configuration, so any SSH client can connect:
+
+```sh
+ssh <id>.devsy 'make test'
+```
+
+The exit code is the remote command's. Pass `--ssh-config <path>` to write the host to a file of your own, or `--ssh-configure=false` to write none. To build your own `ProxyCommand`, use `devsy workspace ssh <id> --stdio --user <user>`.
+
+## Limit a workspace
+
+| To | Use |
+| --- | --- |
+| Stop or delete it after a time | `--expires-after 8h --on-expiry delete` on `workspace up` or `workspace expire` |
+| Keep your computer's credentials out | `--no-host-credentials` on every command |
+| Keep your SSH agent out of one session | `--agent-forwarding=false` on `workspace ssh` |
+| Start no credential services for one session | `--start-services=false` on `workspace ssh` |
+
+Devsy has no flags that limit a workspace's CPU, memory or network access. No background service watches an expiry. Run `devsy workspace prune --expired` on a schedule, or see [expire a workspace](./stop-and-delete-a-workspace#expire-a-workspace) for what else enforces it.
+
+A tool that creates workspaces from local folders should pass `--trust` only when its user has agreed. See [workspace trust](./workspace-trust).
+
+## What can change
+
+These are breaking changes. A release that makes one says so in its release notes, and the change edits `contract.yaml`:
+
+- A listed command or flag is removed or renamed, or a flag changes its type or default.
+- A listed JSON field is removed, renamed or changes its type.
+- A listed exit code, error code or workspace state is removed or changes its meaning.
+- The `<id>.devsy` SSH host form changes.
+
+These are not breaking, so write your tool to accept them: new commands, flags, JSON fields, error codes and states.
+
+Not covered: human-readable output, log lines, message texts, progress phase names and anything not listed. `devsy agent` is new and can still change.

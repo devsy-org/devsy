@@ -1,0 +1,196 @@
+package toolcontract
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/devsy-org/devsy/e2e/framework"
+	"github.com/devsy-org/devsy/internal/toolcontract"
+	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
+)
+
+type outcome struct {
+	stdout string
+	stderr string
+	exit   int
+}
+
+type tool struct {
+	binary    string
+	contract  toolcontract.Contract
+	workspace string
+	sshConfig string
+}
+
+var _ = ginkgo.Describe(
+	"the contract for tools that call devsy",
+	ginkgo.Label("tool-contract"),
+	func() {
+		var caller *tool
+		var project string
+
+		ginkgo.BeforeEach(func() {
+			initialDir, err := os.Getwd()
+			framework.ExpectNoError(err)
+			f, err := framework.SetupDockerProvider(initialDir+"/bin", "docker")
+			framework.ExpectNoError(err)
+			contract, err := toolcontract.Load()
+			framework.ExpectNoError(err)
+			project = framework.CopyTestdata("tests/toolcontract/testdata", initialDir)
+			caller = &tool{
+				binary:    filepath.Join(f.DevsyBinDir, f.DevsyBinName),
+				contract:  contract,
+				workspace: "tool-contract",
+				sshConfig: filepath.Join(ginkgo.GinkgoT().TempDir(), "ssh_config"),
+			}
+			ginkgo.DeferCleanup(func(ctx context.Context) {
+				caller.succeed(ctx, "workspace", "delete", caller.workspace, "--ignore-not-found")
+			})
+		})
+
+		ginkgo.It("creates, connects, stops, resumes and deletes", func(ctx context.Context) {
+			caller.create(ctx, project)
+			caller.inspect(ctx)
+			caller.connect(ctx)
+			caller.stopAndResume(ctx)
+			caller.delete(ctx)
+		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
+	},
+)
+
+func (t *tool) run(ctx context.Context, args ...string) outcome {
+	var stdout, stderr bytes.Buffer
+	//nolint:gosec // the binary under test
+	command := exec.CommandContext(
+		ctx,
+		t.binary,
+		append([]string{"--result-format", "json"}, args...)...,
+	)
+	command.Stdout, command.Stderr = &stdout, &stderr
+	err := command.Run()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		framework.ExpectNoError(err)
+	}
+	return outcome{
+		stdout: stdout.String(),
+		stderr: stderr.String(),
+		exit:   command.ProcessState.ExitCode(),
+	}
+}
+
+func (t *tool) succeed(ctx context.Context, args ...string) string {
+	got := t.run(ctx, args...)
+	gomega.ExpectWithOffset(1, got.exit).To(gomega.Equal(0), "%v: %s", args, got.stderr)
+	return got.stdout
+}
+
+func (t *tool) expectOutput(name string, value map[string]any) {
+	gomega.ExpectWithOffset(1, t.contract.CheckOutput(name, value)).To(gomega.Succeed())
+}
+
+func (t *tool) expectFailure(got outcome, code string) {
+	gomega.ExpectWithOffset(1, got.exit).
+		To(gomega.Equal(t.contract.ErrorExitCodes[code]), got.stderr)
+	envelope := lastObject(got.stderr)
+	t.expectOutput("error", envelope)
+	gomega.ExpectWithOffset(1, envelope["code"]).To(gomega.Equal(code))
+}
+
+func decode[T any](text string) T {
+	var value T
+	gomega.ExpectWithOffset(1, json.Unmarshal([]byte(text), &value)).To(gomega.Succeed(), text)
+	return value
+}
+
+func lines(text string) []string {
+	return strings.Split(strings.TrimSpace(text), "\n")
+}
+
+func lastObject(text string) map[string]any {
+	all := lines(text)
+	return decode[map[string]any](all[len(all)-1])
+}
+
+func (t *tool) create(ctx context.Context, project string) {
+	result := lastObject(t.succeed(
+		ctx,
+		"--no-status", "workspace", "up", project,
+		"--id", t.workspace, "--ide-launch", "skip", "--ssh-config", t.sshConfig,
+	))
+	t.expectOutput("upResult", result)
+	gomega.Expect(result["kind"]).To(gomega.Equal("result"))
+	gomega.Expect(result["outcome"]).To(gomega.Equal("success"))
+}
+
+func (t *tool) inspect(ctx context.Context) {
+	contexts := decode[[]map[string]any](t.succeed(ctx, "context", "list"))
+	gomega.Expect(contexts).NotTo(gomega.BeEmpty())
+	t.expectOutput("contextListEntry", contexts[0])
+
+	t.expectOutput("workspaceListEntry", t.listed(ctx))
+	described := decode[map[string]any](t.succeed(ctx, "workspace", "describe", t.workspace))
+	t.expectOutput("workspaceListEntry", described)
+	t.expectState(ctx, "Running")
+}
+
+func (t *tool) listed(ctx context.Context) map[string]any {
+	entries := decode[[]map[string]any](t.succeed(ctx, "workspace", "list", "--skip-platform"))
+	for _, entry := range entries {
+		if entry["id"] == t.workspace {
+			return entry
+		}
+	}
+	return nil
+}
+
+func (t *tool) expectState(ctx context.Context, state string) {
+	status := decode[map[string]any](t.succeed(ctx, "workspace", "status", t.workspace))
+	t.expectOutput("workspaceStatus", status)
+	gomega.ExpectWithOffset(1, status["state"]).To(gomega.Equal(state))
+}
+
+func (t *tool) connect(ctx context.Context) {
+	got := t.run(ctx, "workspace", "ssh", t.workspace, "--command", "echo out; exit 7")
+	gomega.Expect(got.exit).To(gomega.Equal(7), got.stderr)
+	gomega.Expect(got.stdout).To(gomega.Equal("out\n"))
+
+	//nolint:gosec // fixed arguments and a temporary ssh config
+	command := exec.CommandContext(ctx, "ssh", "-F", t.sshConfig, "-o", "BatchMode=yes",
+		t.workspace+t.contract.SSHHostSuffix, "echo out; exit 9")
+	output, err := command.Output()
+	var exit *exec.ExitError
+	gomega.Expect(errors.As(err, &exit)).To(gomega.BeTrue(), "%v", err)
+	gomega.Expect(exit.ExitCode()).To(gomega.Equal(9), string(exit.Stderr))
+	gomega.Expect(string(output)).To(gomega.Equal("out\n"))
+}
+
+func (t *tool) stopAndResume(ctx context.Context) {
+	for _, line := range lines(t.succeed(ctx, "workspace", "stop", t.workspace)) {
+		t.expectOutput("statusLine", decode[map[string]any](line))
+	}
+	t.expectState(ctx, "Stopped")
+	t.expectFailure(
+		t.run(ctx, "workspace", "ssh", t.workspace, "--command", "true", "--no-start"),
+		"workspace_not_running",
+	)
+	t.succeed(ctx, "--no-status", "workspace", "up", t.workspace,
+		"--ide-launch", "skip", "--ssh-config", t.sshConfig)
+	t.expectState(ctx, "Running")
+}
+
+func (t *tool) delete(ctx context.Context) {
+	t.succeed(ctx, "workspace", "delete", t.workspace)
+	gomega.Expect(t.listed(ctx)).To(gomega.BeNil())
+	for _, verb := range []string{"status", "stop", "delete"} {
+		t.expectFailure(t.run(ctx, "workspace", verb, t.workspace), "workspace_not_found")
+	}
+	t.succeed(ctx, "workspace", "delete", t.workspace, "--ignore-not-found")
+}
