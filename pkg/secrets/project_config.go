@@ -87,17 +87,14 @@ func jsonSyntaxError(data []byte) error {
 	return nil
 }
 
-// devsyCustomizations returns the customizations.devsy value of a devcontainer
-// document. It reports false when data is not a devcontainer document with a
-// customizations object.
 func devsyCustomizations(data []byte) (json.RawMessage, bool) {
 	normalized, err := hujson.Standardize(data)
-	if err != nil {
+	if err != nil || !bytes.HasPrefix(bytes.TrimSpace(normalized), []byte("{")) {
 		return nil, false
 	}
 	var wrapper devContainerCustomizationsWrapper
 	if err := json.Unmarshal(normalized, &wrapper); err != nil || wrapper.Customizations == nil {
-		return nil, false
+		return nil, true
 	}
 	rawDevsy := wrapper.Customizations["devsy"]
 	if len(rawDevsy) == 0 {

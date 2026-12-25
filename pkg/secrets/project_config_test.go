@@ -89,12 +89,19 @@ func TestParseProjectConfigDevContainerOutcomes(t *testing.T) {
 			wantNil: true,
 			wantErr: "undefined source",
 		},
-		{name: "json without customizations reads as yaml", input: `{"name": "x"}`},
+		{name: "json without customizations", input: `{"name": "x"}`, wantNil: true},
 		{
-			name:  "customizations that is not an object reads as yaml",
-			input: `{"customizations": 5}`,
+			name:    "customizations that is not an object",
+			input:   `{"customizations": 5}`,
+			wantNil: true,
 		},
-		{name: "null customizations reads as yaml", input: `{"customizations": null}`},
+		{name: "null customizations", input: `{"customizations": null}`, wantNil: true},
+		{
+			name:    "specification secrets without customizations",
+			input:   `{"image": "ubuntu", "secrets": {"API_TOKEN": {"description": "token"}}}`,
+			wantNil: true,
+		},
+		{name: "empty specification secrets", input: `{"secrets": {}}`, wantNil: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
