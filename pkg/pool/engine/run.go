@@ -260,6 +260,9 @@ func (e *Engine) startRunLocked(
 
 func (e *Engine) admit(ctx context.Context, key string) (session.Admission, error) {
 	adm, err := e.store.Admit(key)
+	for errors.Is(err, session.ErrPoolFull) && e.waitForRemoval(ctx) {
+		adm, err = e.store.Admit(key)
+	}
 	if !e.waitForSlot || !errors.Is(err, session.ErrPoolFull) {
 		return adm, err
 	}
@@ -545,6 +548,8 @@ func (e *Engine) removeWhileRunning(ctx context.Context, id string) (outcome, er
 		return e.tryRemoveResources(ctx, id)
 	}
 	var out outcome
+	e.removals[id] = true
+	defer delete(e.removals, id)
 	err := e.outsideLock(id, func() (err error) {
 		out, err = e.tryRemoveProviderResources(ctx, id)
 		return err

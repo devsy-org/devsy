@@ -1,5 +1,7 @@
 package engine
 
+import "context"
+
 func (e *Engine) outsideLock(id string, work func() error) error {
 	done := make(chan struct{})
 	e.unlocked[id] = done
@@ -26,4 +28,21 @@ func (e *Engine) waitForUnlockedWork() {
 		<-done
 		e.mu.Lock()
 	}
+}
+
+func (e *Engine) waitForRemoval(ctx context.Context) bool {
+	for id := range e.removals {
+		done := e.unlocked[id]
+		if done == nil {
+			continue
+		}
+		e.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+		e.mu.Lock()
+		return ctx.Err() == nil && !e.isStopping()
+	}
+	return false
 }
