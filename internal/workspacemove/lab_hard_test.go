@@ -163,3 +163,63 @@ func TestLabHardCases(t *testing.T) {
 		l.requireTargetClean()
 	})
 }
+
+func TestLabKeepImages(t *testing.T) {
+	l := newLab(t)
+	l.keep = true
+	l.requireWorkspace(l.source)
+	dev := "copy-layer:" + labProject + "-dev-1"
+
+	t.Run("stops dead before the container files are copied, then abort", func(t *testing.T) {
+		l.t = t
+		journal := l.plan()
+		require.ErrorIs(t, l.engine(journal, crashBefore(dev)).Run(l.ctx()), ErrCrash)
+		require.NoError(t, l.reload(journal).Abort(l.ctx()))
+		l.requireWorkspace(l.source)
+		l.requireTargetClean()
+	})
+
+	t.Run("stops dead before the container files are copied, then resume and undo", func(t *testing.T) {
+		l.t = t
+		journal := l.plan()
+		require.ErrorIs(t, l.engine(journal, crashBefore(dev)).Run(l.ctx()), ErrCrash)
+		require.NoError(t, l.reload(journal).Run(l.ctx()))
+		l.requireWorkspace(l.target)
+		require.NoError(t, l.reload(journal).Abort(l.ctx()))
+		l.requireWorkspace(l.source)
+		l.requireTargetClean()
+	})
+
+	t.Run("connection drops while the container files are copied", func(t *testing.T) {
+		l.t = t
+		journal := l.plan()
+		err := l.engine(journal, Hooks{CutStream: func(name string) int64 {
+			if name == dev {
+				return 100
+			}
+			return 0
+		}}).Run(l.ctx())
+		require.ErrorContains(t, err, "the move was undone")
+		l.requireWorkspace(l.source)
+		l.requireTargetClean()
+	})
+
+	t.Run("moves with the original images, then finish", func(t *testing.T) {
+		l.t = t
+		journal := l.plan()
+		require.NoError(t, l.engine(journal, Hooks{}).Run(l.ctx()))
+		l.requireWorkspace(l.target)
+		for _, service := range []string{"db", "dev"} {
+			want, err := l.source.Run(l.ctx(), "inspect", "--format", "{{.Image}}", l.container(l.source, service))
+			require.NoError(t, err)
+			got, err := l.target.Run(l.ctx(), "inspect", "--format", "{{.Image}}", l.container(l.target, service))
+			require.NoError(t, err)
+			require.Equal(t, want, got)
+		}
+		raw, err := os.ReadFile(journal.Path())
+		require.NoError(t, err)
+		require.NotContains(t, string(raw), "lab-secret")
+		require.NoError(t, l.reload(journal).Finish(l.ctx()))
+		l.requireWorkspace(l.target)
+	})
+}
