@@ -46,6 +46,9 @@ func (e *Engine) steps() []namedStep {
 		{"stop-source", e.stopSource},
 	}
 	for i := range j.Containers {
+		if j.KeepImages {
+			break
+		}
 		c := &j.Containers[i]
 		steps = append(steps, namedStep{"commit:" + c.Name, func(ctx context.Context, step *Step) error {
 			return e.commit(ctx, c, step)
@@ -263,8 +266,12 @@ func imageLayers(ctx context.Context, host Host, image string) (string, error) {
 func (e *Engine) copyImages(ctx context.Context, step *Step) error {
 	j := e.Journal
 	args := []string{"save"}
+	sent := map[string]bool{}
 	for _, c := range j.Containers {
-		args = append(args, c.MoveImage)
+		if !sent[c.MoveImage] {
+			args = append(args, c.MoveImage)
+		}
+		sent[c.MoveImage] = true
 	}
 	result, err := Stream(ctx, j.Source, args, j.Target, []string{"load"}, e.cut("copy-images"))
 	if err != nil {
@@ -272,7 +279,10 @@ func (e *Engine) copyImages(ctx context.Context, step *Step) error {
 	}
 	step.Bytes, step.SHA256 = result.Bytes, result.SHA256
 	for _, c := range j.Containers {
-		want := j.step("commit:" + c.Name).Proof
+		want, err := imageLayers(ctx, j.Source, c.MoveImage)
+		if err != nil {
+			return err
+		}
 		got, err := imageLayers(ctx, j.Target, c.MoveImage)
 		if err != nil {
 			return err
