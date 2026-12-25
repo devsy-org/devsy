@@ -33,8 +33,8 @@ const (
 	resumeReattachLimit  = 20 * time.Second
 	resumeTeardownLimit  = 5 * time.Second
 	resumeOutcomeLimit   = 15 * time.Second
-	resumeRetryMin       = time.Second
-	resumeRetryMax       = 5 * time.Second
+	resumeRetryFirst     = time.Second
+	resumeRetryCap       = 5 * time.Second
 	resumeDefaultGiveUp  = time.Hour
 	resumeSessionIDBytes = 16
 	resumeCloseLimit     = 2 * time.Second
@@ -318,7 +318,7 @@ func (cmd *SSHCmd) runResumable(
 	defer stopSignals()
 	stopFail := context.AfterFunc(ctx, func() { session.stream.Fail(context.Cause(ctx)) })
 	defer stopFail()
-	retry := resumeRetry{giveUp: resumeGiveUp(), delay: resumeRetryMin}
+	retry := resumeRetry{giveUp: resumeGiveUp(), delay: resumeRetryFirst}
 	for {
 		attached, err := cmd.resumeAttempt(ctx, devsyConfig, client)
 		if done, result := cmd.resumeVerdict(ctx, err); done {
@@ -344,7 +344,7 @@ type resumeRetry struct {
 
 func (r *resumeRetry) lost() {
 	r.lostAt = time.Now()
-	r.delay = resumeRetryMin
+	r.delay = resumeRetryFirst
 	log.Warnf("Lost the connection to the workspace. Reconnecting, the session is kept.")
 }
 
@@ -358,7 +358,7 @@ func (r *resumeRetry) wait(ctx context.Context) error {
 		return ctx.Err()
 	case <-time.After(r.delay):
 	}
-	r.delay = min(r.delay*2, resumeRetryMax)
+	r.delay = min(r.delay*2, resumeRetryCap)
 	return nil
 }
 
