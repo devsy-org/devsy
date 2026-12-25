@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"slices"
+
 	"github.com/devsy-org/devsy/pkg/pool/engine"
 	"github.com/devsy-org/devsy/pkg/pool/provider"
 	"github.com/devsy-org/devsy/pkg/pool/session"
@@ -11,6 +13,7 @@ type earlyResult struct {
 	sendPatch func()
 	exit      func(session.Session) frame
 	result    *provider.ExecResult
+	live      *liveOutput
 	sent      bool
 }
 
@@ -29,9 +32,28 @@ func (e *earlyResult) observe(next engine.RunObserver) engine.RunObserver {
 			return
 		}
 		e.sent = true
-		e.history.output("stdout", e.result.Stdout)
-		e.history.output("stderr", e.result.Stderr)
+		e.live.finish(*e.result)
 		e.sendPatch()
 		e.history.add(e.exit(cur))
 	}
+}
+
+type liveOutput struct {
+	history *history
+	used    bool
+}
+
+func (l *liveOutput) write(stream string, data []byte) {
+	l.used = true
+	for chunk := range slices.Chunk(data, maxOutputChunk) {
+		l.history.addLive(frame{Type: stream, Data: chunk})
+	}
+}
+
+func (l *liveOutput) finish(result provider.ExecResult) {
+	if l.used {
+		return
+	}
+	l.history.output("stdout", result.Stdout)
+	l.history.output("stderr", result.Stderr)
 }

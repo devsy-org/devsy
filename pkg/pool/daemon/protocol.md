@@ -29,7 +29,7 @@ that outcome. A sweep finishes ending the session once the run owner is gone.
 | --- | --- |
 | `accepted` | Session ID, request ID, state at acceptance, and whether the key already exists. |
 | `state` | Session ID and current state. |
-| `stdout`, `stderr` | Base64-encoded output tails emitted after execution. |
+| `stdout`, `stderr` | Base64-encoded output, sent while the job runs. The pool keeps the newest 2 MiB for a connection that joins later. A provider that cannot report output as it arrives sends the last 1 MiB of each stream after execution. |
 | `patch` | Base64 chunks of a `git apply` patch, sent when the request has `"patch": true`. One empty frame means no changes. |
 | `patch_error` | `message` says why the requested patch could not be produced. |
 | `exit` | Terminal. Session ID, code, duration, end reason, and audit path. `message` is set when the pool shut down while the job ran; the output so far precedes it. Job timeout is 124, interruption is 130, and session TTL expiry is 1. |

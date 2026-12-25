@@ -39,6 +39,7 @@ type ExecRequest struct {
 	MaxStdout          int
 	MaxStderr          int
 	Stdin              []byte
+	Output             func(stream string, data []byte)
 }
 
 // ExecResult contains the last bytes of each stream, up to the requested cap.

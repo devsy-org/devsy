@@ -26,6 +26,7 @@ type StreamRequest struct {
 	MaxStdout int
 	MaxStderr int
 	Stdin     []byte
+	Output    func(stream string, data []byte)
 }
 
 // StreamRunner is the optional Runner extension needed by Provider.Exec.
@@ -155,7 +156,11 @@ func readExecStreams(
 	out := &tailBuffer{limit: provider.ClampExecOutputCap(req.MaxStdout)}
 	stderr := &tailBuffer{limit: provider.ClampExecOutputCap(req.MaxStderr)}
 	input := writeExecInput(attached, req.Stdin)
-	err := copyExecFrames(attached.Reader, out, stderr)
+	err := copyExecFrames(
+		attached.Reader,
+		liveWriter{tail: out, stream: "stdout", output: req.Output},
+		liveWriter{tail: stderr, stream: "stderr", output: req.Output},
+	)
 	attached.Close()
 	var stdin execInputResult
 	if input != nil {
@@ -172,6 +177,19 @@ func readExecStreams(
 		return result, stdin, &CommandError{Command: "exec stream", Err: err}
 	}
 	return result, stdin, nil
+}
+
+type liveWriter struct {
+	tail   *tailBuffer
+	stream string
+	output func(stream string, data []byte)
+}
+
+func (w liveWriter) Write(p []byte) (int, error) {
+	if w.output != nil && len(p) > 0 {
+		w.output(w.stream, slices.Clone(p))
+	}
+	return w.tail.Write(p)
 }
 
 func writeExecInput(attached types.HijackedResponse, stdin []byte) <-chan execInputResult {
