@@ -59,3 +59,9 @@ func TestCompareStartReportsARunThatExitsAtOnce(t *testing.T) {
 
 	assert.ErrorContains(t, err, "unknown agent")
 }
+
+func TestCompareStartPassesOnlySignInSecrets(t *testing.T) {
+	require.NoError(t, checkAgentSecrets([]string{"ANTHROPIC_API_KEY", "CODEX_API_KEY"}))
+	require.ErrorContains(t, checkAgentSecrets([]string{"DEPLOY_KEY"}), "not an agent sign-in")
+	assert.Error(t, checkAgentSecrets([]string{"DEPLOY_KEY,target=GH_TOKEN"}))
+}
