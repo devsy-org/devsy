@@ -13,6 +13,7 @@ import (
 var imageNotFoundMarkers = []string{
 	"no such image",
 	"no such object",
+	"object not found",
 	"image not known",
 	"manifest unknown",
 	"name unknown",
@@ -20,6 +21,17 @@ var imageNotFoundMarkers = []string{
 }
 
 func (r *DockerHelper) GetImageTag(ctx context.Context, imageID string) (string, error) {
+	if r.IsWSLC() {
+		details := []struct{ RepoTags []string }{}
+		if err := r.Inspect(ctx, []string{imageID}, "image", &details); err != nil {
+			return "", fmt.Errorf("inspect image: %w", err)
+		}
+		if len(details) == 0 || len(details[0].RepoTags) == 0 {
+			return "", nil
+		}
+		return tagOfReference(details[0].RepoTags[0]), nil
+	}
+
 	args := []string{
 		"inspect",
 		"--type",
@@ -37,17 +49,17 @@ func (r *DockerHelper) GetImageTag(ctx context.Context, imageID string) (string,
 		)
 	}
 
-	repoTag := strings.TrimSpace(string(out))
-	if repoTag == "" {
-		return "", nil
-	}
+	return tagOfReference(strings.TrimSpace(string(out))), nil
+}
+
+func tagOfReference(repoTag string) string {
 	lastSegment := repoTag[strings.LastIndex(repoTag, "/")+1:]
 	lastSegment, _, _ = strings.Cut(lastSegment, "@")
 	_, tag, found := strings.Cut(lastSegment, ":")
 	if !found {
-		return "", nil
+		return ""
 	}
-	return tag, nil
+	return tag
 }
 
 func (r *DockerHelper) InspectImage(

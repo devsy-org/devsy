@@ -437,6 +437,10 @@ type buildOrchestrator struct {
 }
 
 func (o *buildOrchestrator) selectStrategy(options provider.BuildOptions) buildStrategy {
+	if o.driver.Docker.IsWSLC() {
+		return &wslcBuildStrategy{driver: o.driver}
+	}
+
 	if !o.driver.Docker.GetRuntime().SupportsInternalBuildKit() {
 		log.Debugf(
 			"%s detected, forcing docker buildx strategy",
