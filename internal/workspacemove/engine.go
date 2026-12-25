@@ -1,0 +1,490 @@
+package workspacemove
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"sort"
+	"strings"
+	"time"
+)
+
+var ErrCrash = errors.New("simulated crash")
+
+type Hooks struct {
+	BeforeStep func(name string) error
+	AfterStep  func(name string) error
+	CutStream  func(name string) int64
+}
+
+type Engine struct {
+	Journal        *Journal
+	Hooks          Hooks
+	Logf           func(format string, args ...any)
+	VerifyCommands map[string]string
+	HealthTimeout  time.Duration
+}
+
+type stepFunc func(ctx context.Context, step *Step) error
+
+type namedStep struct {
+	name string
+	run  stepFunc
+}
+
+func (e *Engine) logf(format string, args ...any) {
+	if e.Logf != nil {
+		e.Logf(format, args...)
+	}
+}
+
+func (e *Engine) steps() []namedStep {
+	j := e.Journal
+	steps := []namedStep{
+		{"preflight", e.preflight},
+		{"stop-source", e.stopSource},
+	}
+	for i := range j.Containers {
+		c := &j.Containers[i]
+		steps = append(steps, namedStep{"commit:" + c.Name, func(ctx context.Context, step *Step) error {
+			return e.commit(ctx, c, step)
+		}})
+	}
+	steps = append(steps, namedStep{"copy-images", e.copyImages})
+	for _, v := range j.Volumes {
+		steps = append(steps, namedStep{"copy-volume:" + v.Name, func(ctx context.Context, step *Step) error {
+			return e.copyVolume(ctx, v, step)
+		}})
+	}
+	for _, b := range j.Binds {
+		steps = append(steps, namedStep{"copy-bind:" + b.Source, func(ctx context.Context, step *Step) error {
+			return e.copyBind(ctx, b, step)
+		}})
+	}
+	return append(steps,
+		namedStep{"create-networks", e.createNetworks},
+		namedStep{"create-containers", e.createContainers},
+		namedStep{"start-target", e.startTarget},
+		namedStep{"check-target", e.checkTarget},
+	)
+}
+
+func (e *Engine) Run(ctx context.Context) error {
+	j := e.Journal
+	if j.State != StatePlanned && j.State != StateInProgress {
+		return fmt.Errorf("move %s is %s and cannot be run", j.ID, j.State)
+	}
+	if j.StartedAt.IsZero() {
+		j.StartedAt = time.Now().UTC()
+	}
+	j.State = StateInProgress
+	if err := j.Save(); err != nil {
+		return err
+	}
+	for _, s := range e.steps() {
+		step := j.step(s.name)
+		if step.Done {
+			e.logf("skip %s (already done)", s.name)
+			continue
+		}
+		if err := e.runStep(ctx, s, step); err != nil {
+			return e.fail(ctx, s.name, err)
+		}
+	}
+	j.State = StateMoved
+	j.LastError = ""
+	return j.Save()
+}
+
+func (e *Engine) runStep(ctx context.Context, s namedStep, step *Step) error {
+	if err := e.Journal.Save(); err != nil {
+		return err
+	}
+	if e.Hooks.BeforeStep != nil {
+		if err := e.Hooks.BeforeStep(s.name); err != nil {
+			return err
+		}
+	}
+	e.logf("step %s", s.name)
+	if err := s.run(ctx, step); err != nil {
+		return err
+	}
+	e.Journal.step(s.name).Done = true
+	if err := e.Journal.Save(); err != nil {
+		return err
+	}
+	if e.Hooks.AfterStep != nil {
+		return e.Hooks.AfterStep(s.name)
+	}
+	return nil
+}
+
+func (e *Engine) fail(ctx context.Context, name string, cause error) error {
+	if errors.Is(cause, ErrCrash) {
+		return cause
+	}
+	e.Journal.LastError = fmt.Sprintf("%s: %v", name, cause)
+	e.logf("step %s failed, undoing the move: %v", name, cause)
+	undoCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+	defer cancel()
+	if err := e.Abort(undoCtx); err != nil {
+		return errors.Join(
+			fmt.Errorf("step %s: %w", name, cause),
+			fmt.Errorf("undo was incomplete, run abort again: %w", err),
+		)
+	}
+	return fmt.Errorf("step %s failed and the move was undone: %w", name, cause)
+}
+
+func (e *Engine) cut(name string) int64 {
+	if e.Hooks.CutStream == nil {
+		return 0
+	}
+	return e.Hooks.CutStream(name)
+}
+
+func (e *Engine) preflight(ctx context.Context, _ *Step) error {
+	j := e.Journal
+	srcArch, err := j.Source.Run(ctx, "info", "--format", "{{.OSType}}/{{.Architecture}}")
+	if err != nil {
+		return err
+	}
+	dstArch, err := j.Target.Run(ctx, "info", "--format", "{{.OSType}}/{{.Architecture}}")
+	if err != nil {
+		return err
+	}
+	if srcArch != dstArch {
+		return fmt.Errorf(
+			"%s is %s and %s is %s: the container cannot move as it is and has to be rebuilt there",
+			j.Source.Name, srcArch, j.Target.Name, dstArch,
+		)
+	}
+	var taken []string
+	for _, c := range j.Containers {
+		if j.Target.Exists(ctx, "container", c.Name) {
+			taken = append(taken, "container "+c.Name)
+		}
+	}
+	for _, v := range j.Volumes {
+		if j.Target.Exists(ctx, "volume", v.Name) {
+			taken = append(taken, "volume "+v.Name)
+		}
+	}
+	for _, n := range j.Networks {
+		if j.Target.Exists(ctx, "network", n.Name) {
+			taken = append(taken, "network "+n.Name)
+		}
+	}
+	if len(taken) > 0 {
+		return fmt.Errorf("%s already has %s", j.Target.Name, strings.Join(taken, ", "))
+	}
+	if !j.Target.Exists(ctx, "image", j.HelperImage) {
+		if _, err := Stream(ctx, j.Source, []string{"save", j.HelperImage}, j.Target, []string{"load"}, 0); err != nil {
+			return fmt.Errorf("send helper image: %w", err)
+		}
+	}
+	for _, b := range j.Binds {
+		_, err := j.Target.Run(ctx, "run", "--rm", "--network", "none",
+			"-v", path.Dir(b.Target)+":/p", j.HelperImage,
+			"sh", "-c", `[ ! -e "/p/$0" ] || [ -z "$(ls -A "/p/$0")" ]`, path.Base(b.Target))
+		if err != nil {
+			return fmt.Errorf("%s already has files in %s", j.Target.Name, b.Target)
+		}
+	}
+	return e.checkSpace(ctx)
+}
+
+func (e *Engine) checkSpace(ctx context.Context) error {
+	j := e.Journal
+	args := []string{"run", "--rm", "--network", "none"}
+	script := "du -sk"
+	for i, v := range j.Volumes {
+		args = append(args, "-v", fmt.Sprintf("%s:/m/v%d:ro", v.Name, i))
+	}
+	for i, b := range j.Binds {
+		args = append(args, "-v", fmt.Sprintf("%s:/m/b%d:ro", b.Source, i))
+	}
+	if len(j.Volumes)+len(j.Binds) == 0 {
+		return nil
+	}
+	args = append(args, j.HelperImage, "sh", "-c", script+" /m | cut -f1")
+	needRaw, err := j.Source.Run(ctx, args...)
+	if err != nil {
+		return err
+	}
+	availRaw, err := j.Target.Run(ctx, "run", "--rm", "--network", "none", j.HelperImage,
+		"sh", "-c", "df -k / | tail -1 | awk '{print $4}'")
+	if err != nil {
+		return err
+	}
+	var need, avail int64
+	_, _ = fmt.Sscan(needRaw, &need)
+	_, _ = fmt.Sscan(availRaw, &avail)
+	if avail > 0 && need*2 > avail {
+		return fmt.Errorf(
+			"%s has %d MB free and the data is %d MB; the move keeps twice that free",
+			j.Target.Name, avail/1024, need/1024,
+		)
+	}
+	return nil
+}
+
+func (e *Engine) stopSource(ctx context.Context, _ *Step) error {
+	for _, c := range e.Journal.Containers {
+		if !c.WasRunning {
+			continue
+		}
+		if _, err := e.Journal.Source.Run(ctx, "stop", c.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Engine) commit(ctx context.Context, c *ContainerPlan, step *Step) error {
+	if _, err := e.Journal.Source.Run(ctx, "commit", c.ID, c.MoveImage); err != nil {
+		return err
+	}
+	layers, err := imageLayers(ctx, e.Journal.Source, c.MoveImage)
+	step.Proof = layers
+	return err
+}
+
+func imageLayers(ctx context.Context, host Host, image string) (string, error) {
+	return host.Run(ctx, "image", "inspect", "--format", "{{json .RootFS.Layers}}", image)
+}
+
+func (e *Engine) copyImages(ctx context.Context, step *Step) error {
+	j := e.Journal
+	args := []string{"save"}
+	for _, c := range j.Containers {
+		args = append(args, c.MoveImage)
+	}
+	result, err := Stream(ctx, j.Source, args, j.Target, []string{"load"}, e.cut("copy-images"))
+	if err != nil {
+		return err
+	}
+	step.Bytes, step.SHA256 = result.Bytes, result.SHA256
+	for _, c := range j.Containers {
+		want := j.step("commit:" + c.Name).Proof
+		got, err := imageLayers(ctx, j.Target, c.MoveImage)
+		if err != nil {
+			return err
+		}
+		if want == "" || got != want {
+			return fmt.Errorf("image for %s arrived with different layers", c.Name)
+		}
+	}
+	return nil
+}
+
+const manifestScript = `cd /v || exit 1
+find . -type f -print0 | xargs -0 -r sha256sum | sort | sha256sum | cut -d' ' -f1
+find . ! -type s ! -type l -print0 | xargs -0 -r stat -c '%n %a %u %g %F' | sort | sha256sum | cut -d' ' -f1
+find . -type f -print0 | xargs -0 -r stat -c '%n %s' | sort | sha256sum | cut -d' ' -f1
+find . -type l | sort | while IFS= read -r l; do printf '%s %s\n' "$l" "$(readlink "$l")"; done | sha256sum | cut -d' ' -f1
+find . ! -type s | wc -l`
+
+func manifest(ctx context.Context, host Host, helper, source string) (string, error) {
+	out, err := host.Run(ctx, "run", "--rm", "--network", "none",
+		"-v", source+":/v:ro", helper, "sh", "-c", manifestScript)
+	if err != nil {
+		return "", err
+	}
+	return strings.Join(strings.Fields(out), " "), nil
+}
+
+func (e *Engine) copyTree(ctx context.Context, name, source, target string, step *Step) error {
+	j := e.Journal
+	result, err := Stream(ctx,
+		j.Source, []string{"run", "--rm", "--network", "none", "-v", source + ":/v:ro",
+			j.HelperImage, "tar", "-C", "/v", "--numeric-owner", "-cf", "-", "."},
+		j.Target, []string{"run", "--rm", "-i", "--network", "none", "-v", target + ":/v",
+			j.HelperImage, "tar", "-C", "/v", "--numeric-owner", "-xf", "-"},
+		e.cut(name),
+	)
+	if err != nil {
+		return err
+	}
+	step.Bytes, step.SHA256 = result.Bytes, result.SHA256
+	want, err := manifest(ctx, j.Source, j.HelperImage, source)
+	if err != nil {
+		return err
+	}
+	got, err := manifest(ctx, j.Target, j.HelperImage, target)
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return fmt.Errorf("%s differs after the copy (source %s, target %s)", source, want, got)
+	}
+	step.Proof = got
+	return nil
+}
+
+func (e *Engine) copyVolume(ctx context.Context, v VolumePlan, step *Step) error {
+	j := e.Journal
+	if err := e.removeOwned(ctx, "volume", v.Name); err != nil {
+		return err
+	}
+	args := []string{"volume", "create", "--label", LabelMoveID + "=" + j.ID}
+	for _, key := range sortedKeys(v.Labels) {
+		args = append(args, "--label", key+"="+v.Labels[key])
+	}
+	if _, err := j.Target.Run(ctx, append(args, v.Name)...); err != nil {
+		return err
+	}
+	return e.copyTree(ctx, "copy-volume:"+v.Name, v.Name, v.Name, step)
+}
+
+func (e *Engine) copyBind(ctx context.Context, b BindPlan, step *Step) error {
+	if err := e.removeBind(ctx, b); err != nil {
+		return err
+	}
+	return e.copyTree(ctx, "copy-bind:"+b.Source, b.Source, b.Target, step)
+}
+
+func (e *Engine) removeBind(ctx context.Context, b BindPlan) error {
+	j := e.Journal
+	_, err := j.Target.Run(ctx, "run", "--rm", "--network", "none",
+		"-v", path.Dir(b.Target)+":/p", j.HelperImage,
+		"sh", "-c", `rm -rf -- "/p/$0"`, path.Base(b.Target))
+	return err
+}
+
+func (e *Engine) removeOwned(ctx context.Context, kind, name string) error {
+	j := e.Journal
+	if !j.Target.Exists(ctx, kind, name) {
+		return nil
+	}
+	owner, err := j.Target.Run(ctx, kind, "inspect", "--format",
+		`{{with .Labels}}{{index . "`+LabelMoveID+`"}}{{end}}`, name)
+	if kind == "container" {
+		owner, err = j.Target.Run(ctx, kind, "inspect", "--format",
+			`{{index .Config.Labels "`+LabelMoveID+`"}}`, name)
+	}
+	if err != nil {
+		return err
+	}
+	if owner != j.ID {
+		return fmt.Errorf("%s %s on %s does not belong to this move", kind, name, j.Target.Name)
+	}
+	args := []string{kind, "rm", name}
+	if kind == "container" {
+		args = []string{"rm", "-f", name}
+	}
+	_, err = j.Target.Run(ctx, args...)
+	return err
+}
+
+func (e *Engine) createNetworks(ctx context.Context, _ *Step) error {
+	j := e.Journal
+	for _, n := range j.Networks {
+		if err := e.removeOwned(ctx, "network", n.Name); err != nil {
+			return err
+		}
+		args := []string{"network", "create", "--driver", n.Driver, "--label", LabelMoveID + "=" + j.ID}
+		for _, key := range sortedKeys(n.Labels) {
+			args = append(args, "--label", key+"="+n.Labels[key])
+		}
+		if _, err := j.Target.Run(ctx, append(args, n.Name)...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Engine) createContainers(ctx context.Context, _ *Step) error {
+	j := e.Journal
+	for _, c := range j.Containers {
+		if err := e.removeOwned(ctx, "container", c.Name); err != nil {
+			return err
+		}
+		if _, err := j.Target.Run(ctx, c.CreateArgs...); err != nil {
+			return err
+		}
+		for _, attachment := range c.Networks[min(1, len(c.Networks)):] {
+			args := []string{"network", "connect"}
+			for _, alias := range attachment.Aliases {
+				args = append(args, "--alias", alias)
+			}
+			if _, err := j.Target.Run(ctx, append(args, attachment.Name, c.Name)...); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (e *Engine) startOrder() []ContainerPlan {
+	var order []ContainerPlan
+	for _, c := range e.Journal.Containers {
+		if c.WasRunning {
+			order = append(order, c)
+		}
+	}
+	sort.SliceStable(order, func(a, b int) bool { return order[a].HasHealth && !order[b].HasHealth })
+	return order
+}
+
+func (e *Engine) startTarget(ctx context.Context, _ *Step) error {
+	for _, c := range e.startOrder() {
+		if _, err := e.Journal.Target.Run(ctx, "start", c.Name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Engine) checkTarget(ctx context.Context, _ *Step) error {
+	timeout := e.HealthTimeout
+	if timeout == 0 {
+		timeout = 90 * time.Second
+	}
+	if err := waitHealthy(ctx, e.Journal.Target, e.startOrder(), timeout); err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(2 * time.Second):
+	}
+	if err := waitHealthy(ctx, e.Journal.Target, e.startOrder(), time.Second); err != nil {
+		return fmt.Errorf("did not stay up: %w", err)
+	}
+	for _, name := range sortedKeys(e.VerifyCommands) {
+		if _, err := e.Journal.Target.Run(ctx, "exec", name, "sh", "-c", e.VerifyCommands[name]); err != nil {
+			return fmt.Errorf("check in %s failed: %w", name, err)
+		}
+	}
+	return nil
+}
+
+func waitHealthy(ctx context.Context, host Host, containers []ContainerPlan, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		pending := ""
+		for _, c := range containers {
+			status, err := host.Run(ctx, "inspect", "--format",
+				"{{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}}", c.Name)
+			if err != nil {
+				return err
+			}
+			if status != "true healthy 0" && status != "true none 0" {
+				pending = fmt.Sprintf("%s on %s is %q", c.Name, host.Name, status)
+			}
+		}
+		if pending == "" {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return errors.New(pending)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
