@@ -524,6 +524,22 @@ func TestAgentRunsInADevsyWorkspace(t *testing.T) {
 	if !strings.Contains(report, "two-yearly-plans") {
 		t.Fatalf("the evidence ref holds no plan: %s", report)
 	}
+
+	onHost := f.task("agents-on-host", "good")
+	onHost.Goal = "Add a second yearly plan, with the agents on this machine and the builds in workspaces"
+	onHost.Checks, onHost.Pages = nil, nil
+	onHost.Deliver = DeliverBranch
+	onHost.Agent = "test -n \"$DEVSY_TASK\" && STANDIN_MODE=good sh " + script
+	onHost.Planner, onHost.PlannerName = "test -n \"$DEVSY_TASK\" && STANDIN_PLAN=second sh "+planner, "planner-agent"
+	onHost.Workspace = &WorkspaceSpec{Devsy: devsy, FallbackImage: task.Workspace.FallbackImage, AgentsOnHost: true}
+	record = f.run(onHost, nil)
+	wantOutcome(t, record, OutcomeDelivered)
+
+	meddling := onHost
+	meddling.ID = "planner-edits-project"
+	meddling.Planner = "echo changed >> src/index.html; STANDIN_PLAN=second sh " + planner
+	record = f.run(meddling, nil)
+	wantOutcome(t, record, OutcomeNeedsPerson)
 }
 
 func TestPlannerTurnsTheGoalIntoChecks(t *testing.T) {
