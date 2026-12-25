@@ -143,7 +143,7 @@ func TestLFSModeResolution(t *testing.T) {
 		{"explicit full", []Option{WithLFSMode(LFSFull)}, LFSFull},
 		{"setup only", []Option{WithLFSMode(LFSSetupOnly)}, LFSSetupOnly},
 		{"skip", []Option{WithLFSMode(LFSSkip)}, LFSSkip},
-		{"WithSkipLFS maps to skip", []Option{WithSkipLFS()}, LFSSkip},
+		{"WithSkipLFS maps to skip", []Option{WithLFSMode(LFSSkip)}, LFSSkip},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

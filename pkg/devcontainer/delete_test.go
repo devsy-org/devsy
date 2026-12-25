@@ -220,7 +220,10 @@ func TestDelete_RequiredFailure_StillRunsLeftoverSteps(t *testing.T) {
 		Source: provider.WorkspaceSource{LocalFolder: ws},
 	}
 
-	if _, err := r.importExternalDevContainer(external); err != nil {
+	if _, err := r.importExternalDevContainerWithContext(
+		context.Background(),
+		external,
+	); err != nil {
 		t.Fatalf("import failed: %v", err)
 	}
 
@@ -244,7 +247,10 @@ func TestDelete_RemovesImportedDevContainer(t *testing.T) {
 		Source: provider.WorkspaceSource{LocalFolder: ws},
 	}
 
-	if _, err := r.importExternalDevContainer(external); err != nil {
+	if _, err := r.importExternalDevContainerWithContext(
+		context.Background(),
+		external,
+	); err != nil {
 		t.Fatalf("import failed: %v", err)
 	}
 	if !dirExists(importedProfilePath(ws)) {

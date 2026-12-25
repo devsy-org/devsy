@@ -29,7 +29,7 @@ func (s *WSLgSuite) TestLoaderRequiredInterpolationAndEmptyValues() {
       ABSENT: ${DEVSY_WSLG_WAYLAND_DISPLAY-default}
 `,
 	)
-	_, err := LoadDockerComposeProject(context.Background(), []string{path}, nil)
+	_, err := LoadDockerComposeProjectWithEnv(context.Background(), []string{path}, nil, nil)
 	s.Error(err)
 	project, err := LoadDockerComposeProjectWithEnv(
 		context.Background(),
@@ -66,7 +66,12 @@ func (s *WSLgSuite) TestDotenvCollisionsIncludingEmptyAndShadowed() {
 				s.NotContains(err.Error(), "hidden")
 			}
 		}
-		_, err := LoadDockerComposeProject(context.Background(), []string{path}, []string{file})
+		_, err := LoadDockerComposeProjectWithEnv(
+			context.Background(),
+			[]string{path},
+			[]string{file},
+			nil,
+		)
 		s.NoError(err, "disabled path preserves normal dotenv precedence")
 	}
 }
@@ -157,7 +162,12 @@ services:
 	// that document once to compare runtime values, not its serialized escaping.
 	rendered := filepath.Join(s.T().TempDir(), "rendered.json")
 	s.Require().NoError(os.WriteFile(rendered, stdout.Bytes(), 0o600))
-	actual, err := LoadDockerComposeProject(context.Background(), []string{rendered}, nil)
+	actual, err := LoadDockerComposeProjectWithEnv(
+		context.Background(),
+		[]string{rendered},
+		nil,
+		nil,
+	)
 	s.Require().NoError(err)
 	for _, key := range []string{"DISPLAY", "EMPTY"} {
 		s.Equal(*project.Services["dev"].Environment[key], *actual.Services["dev"].Environment[key])

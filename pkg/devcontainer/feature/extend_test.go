@@ -7,6 +7,8 @@ import (
 	"github.com/stretchr/testify/suite"
 )
 
+const testFeatureNode = "node"
+
 const (
 	testFeatureA = "feature-a"
 	testFeatureB = "feature-b"
@@ -575,38 +577,6 @@ func (suite *ExtendTestSuite) TestOverridePriorityAffectsSortOrder() {
 	suite.Equal(testFeatureB, order[2].ConfigID)
 }
 
-func (suite *ExtendTestSuite) TestExtractFeatureByID() {
-	features := []*config.FeatureSet{
-		{ConfigID: testFeatureA},
-		{ConfigID: testFeatureB},
-	}
-
-	found := extractFeatureByID(features, testFeatureB)
-	if found == nil || found.ConfigID != testFeatureB {
-		suite.Fail("Expected to find feature-b")
-	}
-
-	notFound := extractFeatureByID(features, testFeatureC)
-	if notFound != nil {
-		suite.Fail("Expected not to find feature-c")
-	}
-}
-
-func (suite *ExtendTestSuite) TestContainsFeature() {
-	features := []*config.FeatureSet{
-		{ConfigID: testFeatureA},
-		{ConfigID: testFeatureB},
-	}
-
-	if !containsFeature(features, testFeatureA) {
-		suite.Fail("Expected to contain feature-a")
-	}
-
-	if containsFeature(features, testFeatureC) {
-		suite.Fail("Expected not to contain feature-c")
-	}
-}
-
 func (suite *ExtendTestSuite) TestFindContainerUsersUsesMetadataAndImageUserFallbacks() {
 	effectiveMetadata := &config.ImageMetadataConfig{
 		Config: []*config.ImageMetadata{{
@@ -811,36 +781,4 @@ func (suite *ExtendTestSuite) TestNormalizeVersion() {
 			suite.Equal(tc.expected, normalizeVersion(tc.input))
 		})
 	}
-}
-
-func (suite *ExtendTestSuite) TestContainsFeature_VersionAware() {
-	featureID := "ghcr.io/devcontainers/features/node" //nolint:goconst
-	features := []*config.FeatureSet{
-		{ConfigID: featureID, Version: "1"},
-		{ConfigID: featureID, Version: "2"},
-	}
-
-	suite.True(containsFeature(features, "ghcr.io/devcontainers/features/node:1"))
-	suite.True(containsFeature(features, "ghcr.io/devcontainers/features/node:2"))
-	suite.False(containsFeature(features, "ghcr.io/devcontainers/features/node:3"))
-	suite.False(containsFeature(features, "ghcr.io/devcontainers/features/node:latest"))
-}
-
-func (suite *ExtendTestSuite) TestExtractFeatureByID_VersionAware() {
-	featureID := "ghcr.io/devcontainers/features/node" //nolint:goconst
-	features := []*config.FeatureSet{
-		{ConfigID: featureID, Version: "1"},
-		{ConfigID: featureID, Version: "2"},
-	}
-
-	found := extractFeatureByID(features, "ghcr.io/devcontainers/features/node:1")
-	suite.NotNil(found)
-	suite.Equal("1", found.Version)
-
-	found = extractFeatureByID(features, "ghcr.io/devcontainers/features/node:2")
-	suite.NotNil(found)
-	suite.Equal("2", found.Version)
-
-	notFound := extractFeatureByID(features, "ghcr.io/devcontainers/features/node:3")
-	suite.Nil(notFound)
 }

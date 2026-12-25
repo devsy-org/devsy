@@ -1,6 +1,7 @@
 package devcontainer
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -488,7 +489,10 @@ func TestGetRawConfig_SourceImageBypassesDiscovery(t *testing.T) {
 	r := newRunnerAt(folder)
 
 	const image = "python"
-	conf, err := r.getRawConfig(provider2.CLIOptions{DevContainerSource: "image:" + image})
+	conf, err := r.getRawConfigWithContext(
+		context.Background(),
+		provider2.CLIOptions{DevContainerSource: "image:" + image},
+	)
 	if err != nil {
 		t.Fatalf("getRawConfig: %v", err)
 	}
@@ -504,7 +508,7 @@ func TestGetRawConfig_SourceImageCarriesRunArgs(t *testing.T) {
 	folder := t.TempDir()
 	r := newRunnerAt(folder)
 
-	conf, err := r.getRawConfig(provider2.CLIOptions{
+	conf, err := r.getRawConfigWithContext(context.Background(), provider2.CLIOptions{
 		DevContainerSource: testImgSrc,
 		RunArgs:            []string{"--add-host=host.docker.internal:host-gateway"},
 	})
@@ -524,7 +528,7 @@ func TestGetRawConfig_SourceImageCarriesContainerEnv(t *testing.T) {
 	folder := t.TempDir()
 	r := newRunnerAt(folder)
 
-	conf, err := r.getRawConfig(provider2.CLIOptions{
+	conf, err := r.getRawConfigWithContext(context.Background(), provider2.CLIOptions{
 		DevContainerSource: testImgSrc,
 		ContainerEnv:       map[string]string{"DEVSY_INSECURE_DOCKER_INTERNAL": stringTrue},
 	})
@@ -549,7 +553,7 @@ func TestGetRawConfig_PersistedSourceImageBypassesDiscovery(t *testing.T) {
 	const image = "python"
 	r.workspaceConfig.Workspace.DevContainerSource = "image:" + image
 
-	conf, err := r.getRawConfig(provider2.CLIOptions{})
+	conf, err := r.getRawConfigWithContext(context.Background(), provider2.CLIOptions{})
 	if err != nil {
 		t.Fatalf("getRawConfig: %v", err)
 	}
@@ -566,7 +570,10 @@ func TestGetRawConfig_CLISourceOverridesPersisted(t *testing.T) {
 	r := newRunnerAt(folder)
 	r.workspaceConfig.Workspace.DevContainerSource = "image:persisted"
 
-	conf, err := r.getRawConfig(provider2.CLIOptions{DevContainerSource: "image:cli"})
+	conf, err := r.getRawConfigWithContext(
+		context.Background(),
+		provider2.CLIOptions{DevContainerSource: "image:cli"},
+	)
 	if err != nil {
 		t.Fatalf("getRawConfig: %v", err)
 	}
@@ -581,7 +588,7 @@ func TestGetRawConfig_PersistedIDSelectsProfile(t *testing.T) {
 	r := newRunnerAt(folder)
 	r.workspaceConfig.Workspace.DevContainerID = testDevContainerProfile
 
-	conf, err := r.getRawConfig(provider2.CLIOptions{})
+	conf, err := r.getRawConfigWithContext(context.Background(), provider2.CLIOptions{})
 	if err != nil {
 		t.Fatalf("getRawConfig: %v", err)
 	}
@@ -596,7 +603,10 @@ func TestGetRawConfig_ExplicitSelectorOverridesPersistedSelector(t *testing.T) {
 	r := newRunnerAt(folder)
 	r.workspaceConfig.Workspace.DevContainerSource = "image:persisted"
 
-	conf, err := r.getRawConfig(provider2.CLIOptions{DevContainerID: "max-nvidia"})
+	conf, err := r.getRawConfigWithContext(
+		context.Background(),
+		provider2.CLIOptions{DevContainerID: "max-nvidia"},
+	)
 	if err != nil {
 		t.Fatalf("getRawConfig: %v", err)
 	}
@@ -611,7 +621,7 @@ func TestGetRawConfig_ExplicitPathOverridesPersistedID(t *testing.T) {
 	r := newRunnerAt(folder)
 	r.workspaceConfig.Workspace.DevContainerID = testDevContainerProfile
 
-	conf, err := r.getRawConfig(provider2.CLIOptions{
+	conf, err := r.getRawConfigWithContext(context.Background(), provider2.CLIOptions{
 		DevContainerPath: ".devcontainer/max-vaapi/devcontainer.json",
 	})
 	if err != nil {
@@ -630,7 +640,7 @@ func TestGetRawConfig_LastConfigPathCompatibilityFallback(t *testing.T) {
 		Path: ".devcontainer/" + testDevContainerProfile + "/devcontainer.json",
 	}
 
-	conf, err := r.getRawConfig(provider2.CLIOptions{})
+	conf, err := r.getRawConfigWithContext(context.Background(), provider2.CLIOptions{})
 	if err != nil {
 		t.Fatalf("getRawConfig: %v", err)
 	}
@@ -814,7 +824,7 @@ func TestCompatibilitySelectionWarning_MissingPathFallsBackToDiscovery(t *testin
 	if warning := r.compatibilitySelectionWarning(selection); warning != "" {
 		t.Fatalf("warning = %q, want empty", warning)
 	}
-	resolved, err := r.getRawConfig(provider2.CLIOptions{})
+	resolved, err := r.getRawConfigWithContext(context.Background(), provider2.CLIOptions{})
 	if err != nil {
 		t.Fatalf("getRawConfig(): %v", err)
 	}
@@ -923,7 +933,7 @@ func TestGetRawConfig_EmbeddedConfigWinsOverPersistedPath(t *testing.T) {
 	r.workspaceConfig.Workspace.DevContainerPath =
 		".devcontainer/" + testDevContainerProfile + "/devcontainer.json"
 
-	conf, err := r.getRawConfig(provider2.CLIOptions{})
+	conf, err := r.getRawConfigWithContext(context.Background(), provider2.CLIOptions{})
 	if err != nil {
 		t.Fatalf("getRawConfig: %v", err)
 	}
@@ -944,7 +954,7 @@ func TestGetRawConfig_EmbeddedConfigWinsOverPersistedID(t *testing.T) {
 	}
 	r.workspaceConfig.Workspace.DevContainerID = testDevContainerProfile
 
-	conf, err := r.getRawConfig(provider2.CLIOptions{})
+	conf, err := r.getRawConfigWithContext(context.Background(), provider2.CLIOptions{})
 	if err != nil {
 		t.Fatalf("getRawConfig: %v", err)
 	}
@@ -982,7 +992,7 @@ func TestGetRawConfig_LastPathFallbackSkipsMissingFile(t *testing.T) {
 		Path: "devsy/jupyter-notebook-hello-world/.devcontainer.json",
 	}
 
-	conf, err := r.getRawConfig(provider2.CLIOptions{})
+	conf, err := r.getRawConfigWithContext(context.Background(), provider2.CLIOptions{})
 	if err != nil {
 		t.Fatalf("getRawConfig: %v", err)
 	}
@@ -1003,7 +1013,7 @@ func TestGetRawConfig_EmbeddedConfigWinsOverLastPathFallback(t *testing.T) {
 		Path: ".devcontainer/" + testDevContainerProfile + "/devcontainer.json",
 	}
 
-	conf, err := r.getRawConfig(provider2.CLIOptions{})
+	conf, err := r.getRawConfigWithContext(context.Background(), provider2.CLIOptions{})
 	if err != nil {
 		t.Fatalf("getRawConfig: %v", err)
 	}
@@ -1030,7 +1040,7 @@ func TestGetRawConfig_PersistedPathRepeatedSubPathSegment(t *testing.T) {
 	r.workspaceConfig.Workspace.Source.GitSubPath = testNestedSubPath
 	r.workspaceConfig.Workspace.DevContainerPath = "app/.devcontainer/devcontainer.json"
 
-	conf, err := r.getRawConfig(provider2.CLIOptions{})
+	conf, err := r.getRawConfigWithContext(context.Background(), provider2.CLIOptions{})
 	if err != nil {
 		t.Fatalf("getRawConfig: %v", err)
 	}
@@ -1045,7 +1055,7 @@ func TestGetRawConfig_InvalidPersistedID(t *testing.T) {
 	r := newRunnerAt(folder)
 	r.workspaceConfig.Workspace.DevContainerID = "missing"
 
-	_, err := r.getRawConfig(provider2.CLIOptions{})
+	_, err := r.getRawConfigWithContext(context.Background(), provider2.CLIOptions{})
 	if err == nil {
 		t.Fatal("expected invalid persisted ID to fail")
 	}
@@ -1059,7 +1069,7 @@ func TestGetRawConfig_SourceNoneWithImageBypassesDiscovery(t *testing.T) {
 	seedAmbiguousProfiles(t, folder)
 	r := newRunnerAt(folder)
 
-	conf, err := r.getRawConfig(provider2.CLIOptions{
+	conf, err := r.getRawConfigWithContext(context.Background(), provider2.CLIOptions{
 		DevContainerSource: string(SourceNone),
 		FallbackImage:      "ubuntu",
 	})
@@ -1073,7 +1083,10 @@ func TestGetRawConfig_SourceNoneWithImageBypassesDiscovery(t *testing.T) {
 
 func TestGetRawConfig_InvalidSource(t *testing.T) {
 	r := newRunnerAt(t.TempDir())
-	if _, err := r.getRawConfig(provider2.CLIOptions{DevContainerSource: "bogus"}); err == nil {
+	if _, err := r.getRawConfigWithContext(
+		context.Background(),
+		provider2.CLIOptions{DevContainerSource: "bogus"},
+	); err == nil {
 		t.Fatal("expected error for invalid source spec")
 	}
 }
@@ -1088,7 +1101,7 @@ func TestGetRawConfig_SourcePreservesRootDevcontainerJSON(t *testing.T) {
 	r := newRunnerAt(folder)
 
 	opts := provider2.CLIOptions{DevContainerSource: testImgSrc}
-	if _, err := r.getRawConfig(opts); err != nil {
+	if _, err := r.getRawConfigWithContext(context.Background(), opts); err != nil {
 		t.Fatalf("getRawConfig: %v", err)
 	}
 

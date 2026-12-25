@@ -886,27 +886,3 @@ func resolveDepConfigID(depID string, featureLookup map[string]*config.FeatureSe
 	normalizedID := normalizeFeatureID(depID)
 	return findKeyInLookupByConfigID(normalizedID, featureLookup)
 }
-
-func extractFeatureByID(features []*config.FeatureSet, featureID string) *config.FeatureSet {
-	version := extractVersionFromFeatureID(featureID)
-	normalizedID := normalizeFeatureID(featureID)
-	for _, feature := range features {
-		if (feature.ConfigID == featureID || feature.ConfigID == normalizedID) &&
-			feature.Version == version {
-			return feature
-		}
-	}
-	return nil
-}
-
-func containsFeature(features []*config.FeatureSet, featureID string) bool {
-	version := extractVersionFromFeatureID(featureID)
-	normalizedID := normalizeFeatureID(featureID)
-	for _, feature := range features {
-		if (feature.ConfigID == featureID || feature.ConfigID == normalizedID) &&
-			feature.Version == version {
-			return true
-		}
-	}
-	return false
-}

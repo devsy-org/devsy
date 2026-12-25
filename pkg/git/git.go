@@ -88,16 +88,6 @@ func PingRepository(str string, extraEnv []string) bool {
 	return At("", WithEnv(extraEnv)).LsRemote(timeoutCtx, str) == nil
 }
 
-// GetBranchNameForPR returns the local branch name for a request ref, using the
-// provider convention encoded in the ref (PR<n> for GitHub, MR<n> for GitLab).
-func GetBranchNameForPR(ref string) string {
-	number := prNumber(ref)
-	if number == "" {
-		return ref
-	}
-	return hostForRef(ref).BranchName(number)
-}
-
 // GetIDForPR returns the lowercased request identifier used in workspace IDs.
 func GetIDForPR(ref string) string {
 	number := prNumber(ref)

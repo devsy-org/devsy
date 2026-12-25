@@ -43,14 +43,6 @@ var (
 	composeVersionPattern    = regexp.MustCompile(`(\d+\.\d+\.\d+)`)
 )
 
-func LoadDockerComposeProject(
-	ctx context.Context,
-	paths []string,
-	envFiles []string,
-) (*composetypes.Project, error) {
-	return LoadDockerComposeProjectWithEnv(ctx, paths, envFiles, nil)
-}
-
 func LoadDockerComposeProjectWithEnv(
 	ctx context.Context,
 	paths, envFiles []string,

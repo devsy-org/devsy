@@ -261,25 +261,3 @@ func TestNormalizeRepository(t *testing.T) {
 		assert.Check(t, cmp.Equal(testCase.expectedSubpath, got.SubPath))
 	}
 }
-
-func TestGetBranchNameForPRReference(t *testing.T) {
-	testCases := []testCaseGetBranchNameForPR{
-		{
-			in:             testPRRef,
-			expectedBranch: "PR996",
-		},
-		{
-			in:             "merge-requests/7125/head",
-			expectedBranch: "MR7125",
-		},
-		{
-			in:             "pull/abc/head",
-			expectedBranch: "pull/abc/head",
-		},
-	}
-
-	for _, testCase := range testCases {
-		outBranch := GetBranchNameForPR(testCase.in)
-		assert.Check(t, cmp.Equal(testCase.expectedBranch, outBranch))
-	}
-}

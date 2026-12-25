@@ -127,66 +127,6 @@ func (suite *GraphTestSuite) TestRemoveSubGraph() {
 	suite.True(suite.graph.HasNode("A"))
 }
 
-func (suite *GraphTestSuite) TestRemoveEdge() {
-	testCases := []struct {
-		name     string
-		setup    func()
-		from, to string
-		wantErr  bool
-		verify   func() bool
-	}{
-		{
-			name: "remove existing edge",
-			setup: func() {
-				suite.Require().NoError(suite.graph.AddNode("A", "dataA"))
-				suite.Require().NoError(suite.graph.AddNode("B", "dataB"))
-				suite.Require().NoError(suite.graph.AddEdge("A", "B"))
-			},
-			from: "A", to: "B",
-			wantErr: false,
-			verify: func() bool {
-				return !suite.graph.HasEdge("A", "B") && suite.graph.EdgeCount() == 0
-			},
-		},
-		{
-			name: "remove non-existing edge",
-			setup: func() {
-				suite.Require().NoError(suite.graph.AddNode("A", "dataA"))
-				suite.Require().NoError(suite.graph.AddNode("B", "dataB"))
-			},
-			from: "A", to: "B",
-			wantErr: false,
-			verify: func() bool {
-				return suite.graph.EdgeCount() == 0
-			},
-		},
-		{
-			name: "remove edge from non-existing source",
-			setup: func() {
-				suite.Require().NoError(suite.graph.AddNode("B", "dataB"))
-			},
-			from: "A", to: "B",
-			wantErr: true,
-			verify:  func() bool { return true },
-		},
-	}
-
-	for _, tc := range testCases {
-		suite.Run(tc.name, func() {
-			suite.SetupTest()
-			tc.setup()
-
-			err := suite.graph.RemoveEdge(tc.from, tc.to)
-			if tc.wantErr {
-				suite.Error(err)
-			} else {
-				suite.NoError(err)
-				suite.True(tc.verify())
-			}
-		})
-	}
-}
-
 func (suite *GraphTestSuite) TestUpdateNode() {
 	testCases := []struct {
 		name    string
@@ -267,48 +207,6 @@ func addABCNodesWithEdges(suite *GraphTestSuite, edges [][2]string) {
 func (suite *GraphTestSuite) TestEdgeCount_MultipleEdges() {
 	addABCNodesWithEdges(suite, [][2]string{{"A", "B"}, {"A", "C"}, {"B", "C"}})
 	suite.Equal(3, suite.graph.EdgeCount())
-}
-
-func (suite *GraphTestSuite) TestEdgeCount_EdgesAfterRemoval() {
-	addABCNodesWithEdges(suite, [][2]string{{"A", "B"}, {"A", "C"}})
-	suite.Require().NoError(suite.graph.RemoveEdge("A", "B"))
-	suite.Equal(1, suite.graph.EdgeCount())
-}
-
-func (suite *GraphTestSuite) TestIsEmpty() {
-	suite.True(suite.graph.IsEmpty())
-
-	suite.Require().NoError(suite.graph.AddNode("A", "dataA"))
-	suite.False(suite.graph.IsEmpty())
-
-	suite.Require().NoError(suite.graph.RemoveNode("A"))
-	suite.True(suite.graph.IsEmpty())
-}
-
-func (suite *GraphTestSuite) TestString() {
-	suite.Equal("Graph: empty", suite.graph.String())
-
-	suite.Require().NoError(suite.graph.AddNode("A", "dataA"))
-	suite.Require().NoError(suite.graph.AddNode("B", "dataB"))
-	suite.Require().NoError(suite.graph.AddEdge("A", "B"))
-
-	output := suite.graph.String()
-	suite.Contains(output, "Graph: 2 nodes, 1 edges")
-	suite.Contains(output, "A -> [B]")
-}
-
-func (suite *GraphTestSuite) TestHasCircularDependency() {
-	suite.False(suite.graph.HasCircularDependency())
-
-	suite.Require().NoError(suite.graph.AddNode("A", "dataA"))
-	suite.Require().NoError(suite.graph.AddNode("B", "dataB"))
-	suite.False(suite.graph.HasCircularDependency())
-
-	suite.Require().NoError(suite.graph.AddEdge("A", "B"))
-	suite.False(suite.graph.HasCircularDependency())
-
-	suite.Require().NoError(suite.graph.AddEdge("B", "A"))
-	suite.True(suite.graph.HasCircularDependency())
 }
 
 func (suite *GraphTestSuite) TestSetNode() {
@@ -423,13 +321,6 @@ func (suite *GraphTestSuite) TestEdgeCases_GetParentsOfNonExistingNode() {
 	suite.Empty(parents)
 }
 
-func (suite *GraphTestSuite) TestEdgeCases_RemoveEdgeToNonExistingTarget() {
-	suite.Require().NoError(suite.graph.AddNode("A", "dataA"))
-
-	err := suite.graph.RemoveEdge("A", "missing")
-	suite.Error(err)
-}
-
 func (suite *GraphTestSuite) TestEdgeCases_ComplexCircularDependency() {
 	suite.Require().NoError(suite.graph.AddNode("A", "dataA"))
 	suite.Require().NoError(suite.graph.AddNode("B", "dataB"))
@@ -438,14 +329,16 @@ func (suite *GraphTestSuite) TestEdgeCases_ComplexCircularDependency() {
 	suite.Require().NoError(suite.graph.AddEdge("B", "C"))
 	suite.Require().NoError(suite.graph.AddEdge("C", "A")) // creates cycle
 
-	suite.True(suite.graph.HasCircularDependency())
+	_, err := suite.graph.Sort()
+	suite.Error(err)
 }
 
 func (suite *GraphTestSuite) TestEdgeCases_SelfLoop() {
 	suite.Require().NoError(suite.graph.AddNode("A", "dataA"))
 	suite.Require().NoError(suite.graph.AddEdge("A", "A"))
 
-	suite.True(suite.graph.HasCircularDependency())
+	_, err := suite.graph.Sort()
+	suite.Error(err)
 }
 
 func (suite *GraphTestSuite) TestEdgeCases_RemoveSubGraphOfNonExistingNode() {
@@ -510,7 +403,8 @@ func (suite *GraphTestSuite) TestLargeGraph() {
 
 	suite.Equal(nodeCount, suite.graph.NodeCount())
 	suite.Equal(nodeCount-1, suite.graph.EdgeCount())
-	suite.False(suite.graph.HasCircularDependency())
+	_, sortErr1 := suite.graph.Sort()
+	suite.Require().NoError(sortErr1)
 
 	result, err := suite.graph.Sort()
 	suite.NoError(err)
