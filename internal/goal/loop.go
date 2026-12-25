@@ -49,6 +49,8 @@ type loop struct {
 	baseDir       string
 	baseURL       string
 	noise         map[string]float64
+	baseText      map[string]string
+	planned       map[string]bool
 	workspaces    map[string]string
 	beforeRelease func() error
 	wrap          func(Target) Target
@@ -202,7 +204,7 @@ func (l *loop) viewports() []string {
 	if len(l.contract.Viewports) > 0 {
 		return l.contract.Viewports
 	}
-	return []string{"1280x1400", "390x844"}
+	return []string{"1280x1400", "390x844", "1280x6000", "390x8000"}
 }
 
 func (l *loop) baseline(ctx context.Context) error {
@@ -270,7 +272,9 @@ func (l *loop) plan(ctx context.Context) error {
 	if err := os.WriteFile(planPath, append(raw, '\n'), 0o644); err != nil {
 		return err
 	}
+	l.planned = map[string]bool{}
 	for _, check := range plan.Checks {
+		l.planned[check.Name] = true
 		check.Kind = KindGoal
 		if check.Stage == "" {
 			check.Stage = StageLive
@@ -306,13 +310,21 @@ func (l *loop) baselineChecks(ctx context.Context) error {
 				"Drop the pages, or add build and output to .devsy/delivery.json?")
 		}
 	}
-	for _, check := range l.checks {
+	demoted, proving := "", 0
+	for index, check := range l.checks {
 		logPath := filepath.Join(logDir, "checks", check.Name+".log")
 		passed, detail, err := l.runCheck(ctx, check, l.baseDir, address, logPath)
 		if err != nil {
 			return err
 		}
+		if check.Kind == KindGoal && passed && l.planned[check.Name] {
+			l.checks[index].Kind = KindGuard
+			demoted = check.Name
+			l.gate(0, "planner's check already holds, kept as a guard: "+check.Name, CheckerHost, true, detail, logPath)
+			continue
+		}
 		if check.Kind == KindGoal {
+			proving++
 			ok := l.gate(0, "goal check fails before the change: "+check.Name, CheckerHost, !passed, detail, logPath)
 			if !ok {
 				return ask(
@@ -329,6 +341,12 @@ func (l *loop) baselineChecks(ctx context.Context) error {
 			)
 		}
 	}
+	if demoted != "" && proving == 0 {
+		return ask(
+			fmt.Sprintf("every check the planner wrote already passes before any change (for example %q), so nothing can prove the goal was met", demoted),
+			"Is the goal already done, or should the checks be stricter?",
+		)
+	}
 	if !l.deploys() {
 		return nil
 	}
@@ -338,7 +356,13 @@ func (l *loop) baselineChecks(ctx context.Context) error {
 	}
 	var shots []string
 	l.noise = map[string]float64{}
+	l.baseText = map[string]string{}
 	for _, page := range l.contract.Pages {
+		if status, body, err := fetch(ctx, address+page); err == nil && status == http.StatusOK {
+			if _, again, err := fetch(ctx, address+page); err == nil && pageText(again) == pageText(body) {
+				l.baseText[page] = pageText(body)
+			}
+		}
 		for _, viewport := range l.viewports() {
 			out := l.shotPath(0, page, viewport)
 			if err := photograph(ctx, l.browser, address+page, out, viewport); err != nil {
@@ -626,11 +650,49 @@ func (l *loop) pictures(ctx context.Context, number int, address string, fail fa
 	}
 	sort.Strings(pages)
 	for _, page := range pages {
+		changed, compared := false, false
+		var shots []string
 		for _, viewport := range l.viewports() {
-			if err := l.picture(ctx, number, address, page, viewport, expected[page], fail); err != nil {
+			differs, had, err := l.picture(ctx, number, address, page, viewport, expected[page], fail)
+			if err != nil {
 				return err
 			}
+			changed = changed || differs
+			compared = compared || had
+			shots = append(shots, l.shotPath(number, page, viewport))
 		}
+		if expected[page] && compared {
+			if !l.gate(number, "page changed as the goal says: "+page, CheckerHost, changed,
+				"compared at "+strings.Join(l.viewports(), ", "), shots...) {
+				fail("picture of "+page, "the goal says "+page+" should look different, but its pictures are identical to before at every size")
+			}
+		}
+		if err := l.sameText(ctx, number, address, page, expected[page], fail); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (l *loop) sameText(ctx context.Context, number int, address, page string, expected bool, fail failFunc) error {
+	before, known := l.baseText[page]
+	if expected || !known {
+		return nil
+	}
+	status, body, err := fetch(ctx, address+page)
+	if err != nil {
+		return err
+	}
+	after := pageText(body)
+	same := status == http.StatusOK && after == before
+	detail := "title and text are the same as before"
+	if !same {
+		detail = "differs: " + firstDifference(before, after)
+	}
+	if !l.gate(number, "page reads the same as before: "+page, CheckerHost, same, detail) {
+		fail("text of "+page, fmt.Sprintf(
+			"the page %s was not part of the goal but its title or text changed (%s); only %s may change",
+			page, detail, strings.Join(l.task.Pages, ", ")))
 	}
 	return nil
 }
@@ -643,27 +705,27 @@ func (l *loop) picture(
 	address, page, viewport string,
 	expected bool,
 	fail failFunc,
-) error {
+) (bool, bool, error) {
 	label := page + " at " + viewport
 	before := l.shotPath(0, page, viewport)
 	after := l.shotPath(number, page, viewport)
 	diffPath := strings.TrimSuffix(after, ".png") + ".diff.png"
 	if err := photograph(ctx, l.browser, address+page, after, viewport); err != nil {
-		return err
+		return false, false, err
 	}
 	if _, err := os.Stat(before); err != nil {
 		blank, err := isBlank(after)
 		if err != nil {
-			return err
+			return false, false, err
 		}
 		if !l.gate(number, "new page renders: "+label, CheckerHost, !blank, "no before picture: the page is new", after) {
 			fail("picture of "+label, "the new page "+page+" renders blank")
 		}
-		return nil
+		return false, false, nil
 	}
 	diff, err := comparePictures(before, after, diffPath)
 	if err != nil {
-		return err
+		return false, false, err
 	}
 	allowed := l.noise[page+"@"+viewport] * 2
 	detail := fmt.Sprintf("%.2f%% of the picture differs", diff.Changed*100)
@@ -675,9 +737,6 @@ func (l *loop) picture(
 		l.gate(number, "page renders: "+label, CheckerHost, false, "the page is blank", before, after, diffPath)
 		fail("picture of "+label, "the page "+page+" renders blank in the running version")
 	case expected:
-		if !l.gate(number, "page changed as the goal says: "+label, CheckerHost, diff.Changed > allowed, detail, before, after, diffPath) {
-			fail("picture of "+label, "the goal says "+page+" should look different, but its picture is identical to before")
-		}
 	default:
 		if !l.gate(number, "page looks the same as before: "+label, CheckerHost, diff.Changed <= allowed, detail, before, after, diffPath) {
 			fail("picture of "+label, fmt.Sprintf(
@@ -685,7 +744,7 @@ func (l *loop) picture(
 				page, detail, strings.Join(l.task.Pages, ", ")))
 		}
 	}
-	return nil
+	return diff.Changed > allowed, true, nil
 }
 
 func isBlank(path string) (bool, error) {

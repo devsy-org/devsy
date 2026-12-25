@@ -54,6 +54,20 @@ large)
 	sed -i 's|<p>Two months free.</p>|<p>Two months free. <a href="yearly-terms.html">Terms</a></p>|' src/pricing.html
 	sed 's|Pricing|Yearly terms|g' src/about.html >src/yearly-terms.html
 	;;
+titles)
+	add_price
+	sed -i 's|<title>About - Lantern Notes</title>|<title>Yearly plan - Lantern Notes</title>|' src/about.html
+	;;
+far-down)
+	i=0
+	while [ "$i" -lt 60 ]; do
+		printf '<p>&nbsp;</p>\n' >>src/spacer.txt
+		i=$((i + 1))
+	done
+	printf '<p>$90 a year</p>\n' >>src/spacer.txt
+	sed -i -e '/<\/main>/{r src/spacer.txt' -e 'N}' src/pricing.html
+	rm src/spacer.txt
+	;;
 blank-edges)
 	add_price
 	printf '\n<p>trailing</p>\n\n \n' >>src/about.html

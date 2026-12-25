@@ -565,9 +565,13 @@ func TestPlannerTurnsTheGoalIntoChecks(t *testing.T) {
 	weak.Planner, weak.PlannerName = "STANDIN_PLAN=weak sh "+planner, "planner-agent"
 	record = f.run(weak, nil)
 	wantOutcome(t, record, OutcomeNeedsPerson)
-	if !strings.Contains(record.Reason, `"pricing-page-loads" already passes before any change`) || record.Attempts != 0 {
+	if !strings.Contains(record.Reason, `already passes before any change (for example "pricing-page-loads")`) || record.Attempts != 0 {
 		t.Fatalf("reason = %q", record.Reason)
 	}
+	mixed := bare("mixed-plan")
+	mixed.Planner, mixed.PlannerName = "STANDIN_PLAN=mixed sh "+planner, "planner-agent"
+	record = f.run(mixed, nil)
+	wantOutcome(t, record, OutcomeDelivered)
 	planned := bare("planned")
 	planned.Planner, planned.PlannerName = "sh "+planner, "planner-agent"
 	record = f.run(planned, nil)
@@ -683,4 +687,35 @@ func TestChangeEndingInBlankLinesOrWithoutANewlineIsCarriedOverExactly(t *testin
 	if err != nil || !strings.Contains(about, "<p>trailing</p>") {
 		t.Fatalf("about.html = %q, %v", about, err)
 	}
+}
+
+func TestTitleOfAnotherPageMayNotChange(t *testing.T) {
+	f := newFixture(t)
+	task := f.task("titles", "titles")
+	task.Deliver = DeliverBranch
+	task.MaxAttempts = 1
+	record := f.run(task, nil)
+	wantOutcome(t, record, OutcomeRejected)
+	if !strings.Contains(record.Reason, "text of /about.html") {
+		t.Fatalf("reason = %q", record.Reason)
+	}
+}
+
+func TestPageText(t *testing.T) {
+	got := pageText("<html><head><title>A &amp; B</title><style>p{}</style></head><body><!-- x --><p>One\n two</p><script>var a = 1</script></body></html>")
+	if got != "A & B One two" {
+		t.Fatalf("pageText = %q", got)
+	}
+	if diff := firstDifference("a b c d", "a b x d"); !strings.Contains(diff, "now \"a b x d\"") {
+		t.Fatalf("firstDifference = %q", diff)
+	}
+}
+
+func TestChangeFarDownAPageCountsAsAVisibleChange(t *testing.T) {
+	f := newFixture(t)
+	task := f.task("far-down", "far-down")
+	task.Deliver = DeliverBranch
+	task.MaxAttempts = 1
+	record := f.run(task, nil)
+	wantOutcome(t, record, OutcomeDelivered)
 }
