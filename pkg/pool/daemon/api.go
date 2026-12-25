@@ -65,6 +65,9 @@ func (s socketAPI) handle(ctx context.Context, conn net.Conn, _ *engine.Engine) 
 		return
 	}
 	if conn.SetReadDeadline(time.Time{}) == nil {
+		if req.Op == opRun {
+			stop()
+		}
 		s.respond(ctx, req, wirePeer{input, send})
 	}
 }

@@ -219,6 +219,9 @@ func (o runOutput) readFrames(r io.Reader) error {
 			return errors.New("invalid pool run frame")
 		}
 		if frame.Type == "exit" {
+			if frame.Message != "" {
+				_, _ = fmt.Fprintln(o.stderr, "pool run: "+frame.Message)
+			}
 			return frame.exit()
 		}
 		if err := o.writeFrame(frame); err != nil {

@@ -129,6 +129,7 @@ func execRequest(req request) provider.ExecRequest {
 }
 
 type runService struct {
+	owners    atomic.Int32
 	followers atomic.Int32
 	run       runner
 	active    sync.Map
@@ -189,7 +190,19 @@ func watchDisconnect(input io.Reader, cancel context.CancelFunc) {
 	cancel()
 }
 
+func (s *runService) waitDelivered(limit time.Duration) {
+	if s == nil {
+		return
+	}
+	deadline := time.Now().Add(limit)
+	for s.owners.Load() > 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func (s *runService) serveRun(ctx context.Context, req request, send func(frame) error) {
+	s.owners.Add(1)
+	defer s.owners.Add(-1)
 	if req.RequestID == "" {
 		req.RequestID = uuid.NewString()
 	}
@@ -207,9 +220,12 @@ func (s *runService) serveRun(ctx context.Context, req request, send func(frame)
 		defer close(done)
 		s.execute(job, req, h)
 	}()
-	h.follow(ctx, send)
+	offset, finished := h.followFrom(ctx, 0, send)
 	stopJob()
 	<-done
+	if !finished {
+		h.flush(offset, send)
+	}
 }
 
 func (s *runService) execute(ctx context.Context, req request, h *history) {
@@ -246,7 +262,8 @@ func (s *runService) startRequestedRun(ctx context.Context, req request, h *hist
 	}
 	sendPatch := collectPatch(&req, h)
 	adm, output, err := s.run.Run(ctx, req, progressFrames(req.RequestID, h))
-	if errors.Is(err, engine.ErrNotEndable) {
+	stopped := errors.Is(err, engine.ErrShuttingDown) && adm.Session.State == session.StateBusy
+	if stopped || errors.Is(err, engine.ErrNotEndable) {
 		adm.Session = s.recorded(adm.Session)
 	}
 	if err != nil && !recordedJob(adm.Session) {
@@ -258,7 +275,11 @@ func (s *runService) startRequestedRun(ctx context.Context, req request, h *hist
 	h.output("stdout", output.Stdout)
 	h.output("stderr", output.Stderr)
 	sendPatch()
-	return s.exit(adm.Session)
+	terminal := s.exit(adm.Session)
+	if stopped {
+		terminal.Message = "the pool shut down before the job finished"
+	}
+	return terminal
 }
 
 // recorded returns the stored session after an end request ended it first, so
