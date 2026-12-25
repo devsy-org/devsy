@@ -3,7 +3,6 @@ package workspace
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"testing"
 
@@ -16,6 +15,7 @@ import (
 const (
 	compatibilityRange    = ">=1.34.0"
 	compatibilityProvider = "needs-newer"
+	compatibilityFile     = "/tmp/provider.yaml"
 )
 
 func runAsDevsy(t *testing.T, devsyVersion string) {
@@ -37,10 +37,14 @@ func requiringManifest(t *testing.T, name string) []byte {
 	return raw
 }
 
+func compatibilitySource() *provider.ProviderSource {
+	return &provider.ProviderSource{File: compatibilityFile, Raw: compatibilityFile}
+}
+
 func requireIncompatible(t *testing.T, err error) {
 	t.Helper()
 	var cliErr *clierr.CLIError
-	require.True(t, errors.As(err, &cliErr), "got %v", err)
+	require.ErrorAs(t, err, &cliErr)
 	require.Equal(t, clierr.CodeProviderIncompatible, cliErr.Code)
 	require.Equal(t, compatibilityRange, cliErr.Context["requires"])
 	require.Equal(t, "1.33.0", cliErr.Context["devsyVersion"])
@@ -54,7 +58,7 @@ func TestUpdateRefusesProviderThatNeedsNewerDevsy(t *testing.T) {
 		DevsyConfig:  f.config,
 		ProviderName: f.name,
 		Raw:          requiringManifest(t, f.name),
-		Source:       &provider.ProviderSource{File: "/tmp/provider.yaml", Raw: "/tmp/provider.yaml"},
+		Source:       compatibilitySource(),
 	})
 
 	requireIncompatible(t, err)
@@ -69,7 +73,7 @@ func TestUpdateAcceptsProviderOnceDevsyIsNewEnough(t *testing.T) {
 		DevsyConfig:  f.config,
 		ProviderName: f.name,
 		Raw:          requiringManifest(t, f.name),
-		Source:       &provider.ProviderSource{File: "/tmp/provider.yaml", Raw: "/tmp/provider.yaml"},
+		Source:       compatibilitySource(),
 	})
 
 	require.NoError(t, err)
@@ -87,7 +91,7 @@ func TestAddRefusesProviderThatNeedsNewerDevsyAndLeavesNothing(t *testing.T) {
 	_, err := AddProviderRaw(context.Background(), ProviderParams{
 		DevsyConfig: devsyConfig,
 		Raw:         requiringManifest(t, compatibilityProvider),
-		Source:      &provider.ProviderSource{File: "/tmp/provider.yaml", Raw: "/tmp/provider.yaml"},
+		Source:      compatibilitySource(),
 	})
 
 	requireIncompatible(t, err)
