@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	client2 "github.com/devsy-org/devsy/pkg/client"
@@ -112,6 +114,10 @@ func stopWorkspaceIfRunning(
 	return nil
 }
 
+const defaultContainerWorkspaces = "/workspaces"
+
+var mountTargetKeys = []string{"target", "dst", "destination"}
+
 type pathReplacer struct {
 	pairs   [][2]string
 	changed bool
@@ -156,9 +162,7 @@ func (r *pathReplacer) applyToMergedConfig(mc *devcontainerconfig.MergedDevConta
 }
 
 // updateWorkspaceResult rewrites workspace_result.json to replace host-side
-// references to the old workspace name with the new one. Only LocalWorkspaceFolder
-// and WorkspaceMount are updated - ContainerWorkspaceFolder is an in-container
-// path that does not change when the host workspace is renamed.
+// references to the old workspace name with the new one.
 func updateWorkspaceResult(devsyConfig *config.Config, oldName, newName string) {
 	context := devsyConfig.DefaultContext
 	result, err := provider.LoadWorkspaceResult(context, newName)
@@ -178,6 +182,9 @@ func updateWorkspaceResult(devsyConfig *config.Config, oldName, newName string) 
 		sc.WorkspaceMount = r.replace(sc.WorkspaceMount)
 	}
 	r.applyToMergedConfig(result.MergedConfig)
+	if renameDefaultContainerFolder(result, oldName, newName) {
+		r.changed = true
+	}
 
 	if !r.changed {
 		return
@@ -187,6 +194,34 @@ func updateWorkspaceResult(devsyConfig *config.Config, oldName, newName string) 
 	if err := provider.SaveWorkspaceResult(ws, result); err != nil {
 		log.Warnf("failed to update workspace result after rename: %v", err)
 	}
+}
+
+func renameDefaultContainerFolder(
+	result *devcontainerconfig.Result,
+	oldName, newName string,
+) bool {
+	sc := result.SubstitutionContext
+	if sc == nil || oldName == newName {
+		return false
+	}
+	if result.MergedConfig != nil && result.MergedConfig.WorkspaceFolder != "" {
+		return false
+	}
+	oldFolder := path.Join(defaultContainerWorkspaces, oldName)
+	if sc.ContainerWorkspaceFolder != oldFolder {
+		return false
+	}
+	newFolder := path.Join(defaultContainerWorkspaces, newName)
+	sc.ContainerWorkspaceFolder = newFolder
+	parts := strings.Split(sc.WorkspaceMount, ",")
+	for i, part := range parts {
+		key, value, ok := strings.Cut(part, "=")
+		if ok && value == oldFolder && slices.Contains(mountTargetKeys, key) {
+			parts[i] = key + "=" + newFolder
+		}
+	}
+	sc.WorkspaceMount = strings.Join(parts, ",")
+	return true
 }
 
 func removeContainerForRename(
