@@ -92,6 +92,7 @@ type lander struct {
 	ctx      context.Context
 	ready    bool
 	exported string
+	broken   error
 	moved    bool
 	lock     *flock.Flock
 }
@@ -235,6 +236,9 @@ func (l *lander) together(ctx context.Context, items []Item) ([]Record, bool, er
 		return nil, false, ctx.Err()
 	}
 	evidence := l.record.Evidence
+	if l.broken != nil {
+		return nil, false, l.broken
+	}
 	if !ok {
 		return nil, false, nil
 	}
@@ -447,8 +451,12 @@ func (l *lander) land(ctx context.Context) (Record, error) {
 	if ctx.Err() != nil {
 		return Record{}, ctx.Err()
 	}
+	if l.broken != nil {
+		return Record{}, l.broken
+	}
 	if !ok {
-		return l.failed(ctx, tip, failed, out), nil
+		record := l.failed(ctx, tip, failed, out)
+		return record, l.broken
 	}
 	return l.publish(tip)
 }

@@ -99,11 +99,13 @@ func (l *lander) run(ctx context.Context, command, logFile string) (string, int,
 	out, code, err := l.runOnce(ctx, command, logFile)
 	if err == nil && code == staleExit {
 		if err := l.rebuild(ctx, l.setup()); err != nil {
+			l.broken = err
 			return err.Error(), -1, err
 		}
 		out, code, err = l.runOnce(ctx, command, logFile)
 		if err == nil && code == staleExit {
 			err = errors.New("the workspace does not show the files that are being checked")
+			l.broken = err
 			return err.Error(), -1, err
 		}
 	}
@@ -116,6 +118,7 @@ func (l *lander) runOnce(ctx context.Context, command, logFile string) (string, 
 		limit = defaultCheckLimit
 	}
 	if err := l.workspace(ctx); err != nil {
+		l.broken = err
 		return err.Error(), -1, err
 	}
 	limited, cancel := context.WithTimeout(ctx, limit)
