@@ -1,4 +1,5 @@
 import type { OperationStatus } from "../shared/cli-error.js"
+import type { ErrorFailure } from "../shared/friendly-error.js"
 import {
   type WorkspaceActivity,
   type WorkspaceJob,
@@ -77,6 +78,11 @@ export class WorkspaceJobs {
         : job.phase
     this.jobs.set(id, { ...job, status, phase })
     this.emit()
+  }
+  setFailure(id: string, commandId: string, failure: ErrorFailure): void {
+    const job = this.jobs.get(id)
+    if (!job || job.commandId !== commandId || job.state !== "running") return
+    this.jobs.set(id, { ...job, failure })
   }
   /** Associates durable history with the job that still owns the command. */
   setRun(

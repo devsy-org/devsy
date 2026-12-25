@@ -13,27 +13,35 @@ import { goto } from "$lib/router.js"
 import { activeContext } from "$lib/stores/contexts.js"
 import { workspaceLogsRoute } from "$shared/app-route.js"
 import { badgeVariants } from "$lib/components/ui/badge/index.js"
+import ErrorSummary from "$lib/components/ErrorSummary.svelte"
+import { type ErrorFailure, friendlyError } from "$shared/friendly-error.js"
 
 let {
   id,
   status,
   job: jobOverride,
   density = "compact",
-  failureReason,
+  lastFailure,
   onViewLogs,
 }: {
   id: string
   status?: string
   job?: WorkspaceJob
   density?: "compact" | "expanded"
-  failureReason?: string
+  lastFailure?: ErrorFailure
   onViewLogs?: () => void
 } = $props()
 let job = $derived(jobOverride ?? $workspaceJobs[id])
 let view = $derived(presentWorkspaceStatus({ lifecycle: status, job }))
+let foundLater = $derived(view.error === LAST_START_FAILED)
+let friendly = $derived(
+  view.error
+    ? friendlyError(foundLater ? lastFailure : job?.failure)
+    : undefined,
+)
 let error = $derived(
-  view.error === LAST_START_FAILED && failureReason
-    ? `The last start failed: ${failureReason}`
+  foundLater && lastFailure
+    ? `The last start failed: ${lastFailure.message}`
     : view.error,
 )
 let refreshing = $state(false)
@@ -88,10 +96,10 @@ const badgeVariant = $derived(
         : view.recovery
           ? 'text-amber-700 dark:text-amber-400'
           : 'text-muted-foreground'}"
-      title={error ?? view.recovery?.message ?? view.phase ?? undefined}
+      title={friendly ? undefined : (error ?? view.recovery?.message ?? view.phase ?? undefined)}
     >
       {#if view.error}
-        <span class="line-clamp-3">{error}</span><button
+        {#if friendly}<ErrorSummary error={friendly} />{:else}<span class="line-clamp-3">{error}</span>{/if}<button
           type="button"
           class="font-medium text-foreground underline underline-offset-2"
           aria-label="View logs for {id}"
