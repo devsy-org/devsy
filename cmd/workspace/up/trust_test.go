@@ -32,3 +32,21 @@ func TestConfirmTrustStripsTerminalControlCharacters(t *testing.T) {
 	assert.NotContains(t, out.String(), "\x1b")
 	assert.NotContains(t, out.String(), "\r")
 }
+
+func TestOnlyARefusedNewWorkspaceIsRemoved(t *testing.T) {
+	for _, test := range []struct {
+		name             string
+		created, refused bool
+	}{
+		{name: "refused new", created: true, refused: true},
+		{name: "refused existing", refused: true},
+		{name: "trusted new", created: true},
+	} {
+		client := &recordingDeleteClient{}
+		cmd := &UpCmd{createdWorkspace: test.created, trustRefused: test.refused}
+
+		require.NoError(t, cmd.removeRefused(context.Background(), client))
+
+		assert.Equal(t, test.created && test.refused, client.deleted, test.name)
+	}
+}

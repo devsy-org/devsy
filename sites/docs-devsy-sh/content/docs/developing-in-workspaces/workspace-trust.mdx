@@ -33,7 +33,7 @@ devsy trust add github.com/acme/app
 devsy trust remove github.com/acme/app
 ```
 
-If you answer no, or Devsy stops because it cannot ask, the source stays blocked. A later `devsy workspace up`, `devsy workspace ssh` or editor start asks again or stops, even without a terminal, until you trust the source. `devsy trust remove` blocks a source the same way.
+If you answer no, or Devsy stops because it cannot ask, the source stays blocked. A workspace that was being created is removed, and your folder is left alone. An existing workspace stays. A later `devsy workspace up`, `devsy workspace ssh` or editor start asks again or stops, even without a terminal, until you trust the source. `devsy trust remove` blocks a source the same way.
 
 With `--detach`, Devsy asks before the work moves to the background.
 
