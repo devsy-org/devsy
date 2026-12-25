@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
+	devsysecrets "github.com/devsy-org/devsy/internal/secrets"
 	"github.com/devsy-org/devsy/pkg/config"
-	devsysecrets "github.com/devsy-org/devsy/pkg/secrets"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )

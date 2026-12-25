@@ -11,10 +11,10 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/completion"
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/devcontainer"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
 	"github.com/devsy-org/devsy/internal/workspacemove"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/devcontainer"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/spf13/cobra"

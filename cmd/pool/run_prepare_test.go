@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/pool/poolconfig"
+	"github.com/devsy-org/devsy/internal/pool/spawnpolicy"
 	"github.com/devsy-org/devsy/internal/pooltest"
-	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
-	"github.com/devsy-org/devsy/pkg/pool/spawnpolicy"
 	"github.com/stretchr/testify/require"
 )
 

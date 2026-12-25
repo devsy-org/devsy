@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/clierr"
-	"github.com/devsy-org/devsy/pkg/secretmask"
-	"github.com/devsy-org/devsy/pkg/status"
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/secretmask"
+	"github.com/devsy-org/devsy/internal/status"
 )
 
 const (

@@ -6,8 +6,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/devsy-org/devsy/pkg/devpodimport"
-	"github.com/devsy-org/devsy/pkg/output"
+	"github.com/devsy-org/devsy/internal/devpodimport"
+	"github.com/devsy-org/devsy/internal/output"
 )
 
 func writePlan(w io.Writer, mode string, plan *devpodimport.Plan) error {

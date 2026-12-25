@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/blang/semver/v4"
+	devsyhttp "github.com/devsy-org/devsy/internal/http"
 	"github.com/devsy-org/devsy/pkg/config"
-	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/log"
 )
 

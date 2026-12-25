@@ -5,8 +5,8 @@ import (
 	"sort"
 	"testing"
 
+	secretspkg "github.com/devsy-org/devsy/internal/secrets"
 	"github.com/devsy-org/devsy/pkg/config"
-	secretspkg "github.com/devsy-org/devsy/pkg/secrets"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

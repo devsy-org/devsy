@@ -11,12 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/docker"
+	"github.com/devsy-org/devsy/internal/secretmask"
+	"github.com/devsy-org/devsy/internal/types"
+	"github.com/devsy-org/devsy/internal/workspacelogs"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/secretmask"
-	"github.com/devsy-org/devsy/pkg/types"
-	"github.com/devsy-org/devsy/pkg/workspacelogs"
 )
 
 // DockerExecSubcommand is the docker subcommand used to exec into a container.

@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/internal/secrets"
 )
 
 func mergeSessionEnvironment(

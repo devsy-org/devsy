@@ -12,11 +12,11 @@ import (
 
 	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/clierr"
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/output"
+	"github.com/devsy-org/devsy/internal/table"
 	"github.com/devsy-org/devsy/pkg/config"
 	devconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/output"
-	"github.com/devsy-org/devsy/pkg/table"
 	"github.com/spf13/cobra"
 )
 

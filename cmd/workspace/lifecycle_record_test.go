@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/docker"
-	"github.com/devsy-org/devsy/pkg/types"
-	"github.com/devsy-org/devsy/pkg/workspacelogs"
+	"github.com/devsy-org/devsy/internal/docker"
+	"github.com/devsy-org/devsy/internal/types"
+	"github.com/devsy-org/devsy/internal/workspacelogs"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"

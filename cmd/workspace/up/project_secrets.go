@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"path/filepath"
 
-	gitpkg "github.com/devsy-org/devsy/pkg/git"
+	gitpkg "github.com/devsy-org/devsy/internal/git"
+	"github.com/devsy-org/devsy/internal/secrets"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/secrets"
 )
 
 type projectSecretContext struct {

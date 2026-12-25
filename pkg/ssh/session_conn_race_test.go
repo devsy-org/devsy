@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/transport"
+	"github.com/devsy-org/devsy/internal/transport"
 	"github.com/stretchr/testify/require"
 	xssh "golang.org/x/crypto/ssh"
 )

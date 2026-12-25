@@ -5,11 +5,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/git"
 	"github.com/devsy-org/devsy/internal/homedir"
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcontainerconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/git"
-	"github.com/devsy-org/devsy/pkg/types"
 )
 
 var (

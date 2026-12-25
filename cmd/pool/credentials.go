@@ -7,10 +7,10 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/cmd/internal/secretstore"
+	"github.com/devsy-org/devsy/internal/pool/egress"
+	"github.com/devsy-org/devsy/internal/pool/poolconfig"
+	"github.com/devsy-org/devsy/internal/secrets"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/pool/egress"
-	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
-	"github.com/devsy-org/devsy/pkg/secrets"
 )
 
 type secretResolver func(context.Context, secrets.SecretRef) (string, error)

@@ -9,14 +9,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/file"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/output"
+	"github.com/devsy-org/devsy/internal/secrets"
 	"github.com/devsy-org/devsy/internal/task"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/file"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/output"
-	"github.com/devsy-org/devsy/pkg/secrets"
 	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 )
 

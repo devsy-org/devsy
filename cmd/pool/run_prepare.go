@@ -9,12 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/devsy-org/devsy/pkg/pool/egress/sidecar"
-	"github.com/devsy-org/devsy/pkg/pool/imagebuild"
-	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
-	"github.com/devsy-org/devsy/pkg/pool/provider"
-	"github.com/devsy-org/devsy/pkg/pool/spawnpolicy"
-	"github.com/devsy-org/devsy/pkg/pool/specbuild"
+	"github.com/devsy-org/devsy/internal/pool/egress/sidecar"
+	"github.com/devsy-org/devsy/internal/pool/imagebuild"
+	"github.com/devsy-org/devsy/internal/pool/poolconfig"
+	"github.com/devsy-org/devsy/internal/pool/provider"
+	"github.com/devsy-org/devsy/internal/pool/spawnpolicy"
+	"github.com/devsy-org/devsy/internal/pool/specbuild"
 )
 
 type localRunOptions struct {

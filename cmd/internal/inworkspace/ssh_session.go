@@ -16,8 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	agentd "github.com/devsy-org/devsy/internal/daemon/agent"
 	"github.com/devsy-org/devsy/internal/resume"
-	agentd "github.com/devsy-org/devsy/pkg/daemon/agent"
 	"github.com/devsy-org/devsy/pkg/log"
 	sshserver "github.com/devsy-org/devsy/pkg/ssh/server"
 	"github.com/spf13/pflag"

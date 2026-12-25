@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/pkg/client"
-	"github.com/devsy-org/devsy/pkg/status"
 	"github.com/stretchr/testify/require"
 )
 

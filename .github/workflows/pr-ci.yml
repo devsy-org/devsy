@@ -529,8 +529,8 @@ jobs:
       # reach main unnoticed.
       - name: go vet (build-tagged files)
         run: |
-          go vet -tags microsandbox_integration ./pkg/driver/microsandbox/...
-          go vet -tags integration ./pkg/agent/delivery/...
+          go vet -tags microsandbox_integration ./internal/driver/microsandbox/...
+          go vet -tags integration ./internal/agent/delivery/...
           go vet -tags profile ./cmd/...
 
       # golangci-lint runs dupl per package and per build tag. Running standalone
@@ -608,7 +608,7 @@ jobs:
         run: go test -race -count=1 -v ./e2e/framework/ghfixture
       - name: test native credential service boundaries
         run: >-
-          go test -race -count=1 -v -timeout 2m ./pkg/tunnel ./pkg/credentials
+          go test -race -count=1 -v -timeout 2m ./internal/tunnel ./internal/credentials
           -run '^(TestCredentials.*Host.*|TestOptionalGitHubService.*|TestServicesStartup.*)$'
 
   # Unit tier: every Go test that needs no running workspace. The steps per
@@ -709,7 +709,7 @@ jobs:
         if: ${{ !cancelled() && steps.gocache.outcome == 'success' && env.NATIVE_CREDENTIAL_TESTS == 'true' }}
         timeout-minutes: 5
         run: >-
-          go test -race -count=1 -v -timeout 2m ./pkg/tunnel ./pkg/credentials
+          go test -race -count=1 -v -timeout 2m ./internal/tunnel ./internal/credentials
           -run '^(TestCredentials.*Host.*|TestOptionalGitHubService.*|TestServicesStartup.*)$'
 
       - name: save Go caches
@@ -757,7 +757,7 @@ jobs:
       - name: Start DNS packet capture
         run: go run ./hack/ci pool-dns start
       - name: Test Docker isolation and CONNECT
-        run: go test ./pkg/pool/provider/docker ./pkg/pool/imagebuild -run 'TestRealInternalGatewayIsolation|TestRealEgress|TestRealWorkspaceImage' -count=1 -v
+        run: go test ./internal/pool/provider/docker ./internal/pool/imagebuild -run 'TestRealInternalGatewayIsolation|TestRealEgress|TestRealWorkspaceImage' -count=1 -v
       - name: Verify DNS packet capture
         if: always()
         run: go run ./hack/ci pool-dns verify

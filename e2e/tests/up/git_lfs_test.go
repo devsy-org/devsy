@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/git"
 	"github.com/devsy-org/devsy/pkg/command"
-	"github.com/devsy-org/devsy/pkg/git"
 )
 
 const lfsPointer = "version https://git-lfs.github.com/spec/v1\n" +

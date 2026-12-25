@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/batch"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/land"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

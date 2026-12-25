@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/transport"
+	"github.com/devsy-org/devsy/internal/transport"
 	xssh "golang.org/x/crypto/ssh"
 )
 

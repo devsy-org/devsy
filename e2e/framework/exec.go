@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/docker"
 	"github.com/devsy-org/devsy/internal/livetee"
 	"github.com/devsy-org/devsy/logging/redact"
-	"github.com/devsy-org/devsy/pkg/docker"
 )
 
 // execWaitDelay bounds how long Wait may block on I/O after the process exits
