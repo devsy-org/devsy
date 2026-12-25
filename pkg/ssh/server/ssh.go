@@ -450,7 +450,10 @@ func buildShellArgs(shellArgs []string, sess ssh.Session, isPty bool) []string {
 	return args
 }
 
-func (s *server) configureAgent(sess ssh.Session, cmd *exec.Cmd) (func(), bool, error) {
+func (s *server) configureAgent(
+	sess ssh.Session,
+	cmd *exec.Cmd,
+) (cleanup func(), exit bool, err error) {
 	if s.reuseSock != "" {
 		// openvscode backhaul / explicit shared-socket mode: keep the
 		// existing per-session listener behavior.
