@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/internal/workspacemove"
+	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -29,6 +30,7 @@ func (s *MoveSuite) TestUserProcessesLeavesOutTheContainersOwn() {
 func (s *MoveSuite) TestRefusesRunningProgramsUnlessAsked() {
 	journal := &workspacemove.Journal{Containers: []workspacemove.ContainerPlan{{
 		Name:      "devsy-x",
+		Labels:    map[string]string{config.DevcontainerIDLabel: "x"},
 		Processes: []string{"1 /sbin/docker-init -- sleep infinity", "9 npm run dev"},
 	}}}
 	err := (&MoveCmd{}).refuseUnsafe(journal)
@@ -37,10 +39,12 @@ func (s *MoveSuite) TestRefusesRunningProgramsUnlessAsked() {
 	s.NoError((&MoveCmd{StopRunning: true}).refuseUnsafe(journal))
 }
 
-func (s *MoveSuite) TestRefusesComposeWorkspaces() {
+func (s *MoveSuite) TestComposeServicesDoNotCountAsRunningPrograms() {
 	journal := &workspacemove.Journal{Containers: []workspacemove.ContainerPlan{{
-		Name:   "app",
-		Labels: map[string]string{composeLabel: "shop"},
+		Name:      "shop-db-1",
+		Labels:    map[string]string{composeLabel: "shop"},
+		Processes: []string{"PID CMD", "9 postgres"},
 	}}}
-	s.ErrorContains((&MoveCmd{StopRunning: true}).refuseUnsafe(journal), "Docker Compose")
+	s.Require().NoError((&MoveCmd{}).refuseUnsafe(journal))
+	s.Equal("shop", composeProject(journal))
 }

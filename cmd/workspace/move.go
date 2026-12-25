@@ -186,20 +186,9 @@ func (cmd *MoveCmd) start(
 	if err != nil {
 		return err
 	}
-	journal, err := workspacemove.BuildPlan(ctx, workspacemove.PlanOptions{
-		ID:          fmt.Sprintf("%s-%x", ws.ID, time.Now().Unix()),
-		Selector:    config.DevcontainerIDLabel + "=" + devcontainer.GetRunnerIDFromWorkspace(ws),
-		Source:      ends.source,
-		Target:      ends.target,
-		HelperImage: moveHelperImage,
-		JournalPath: target.journal,
-	})
+	journal, err := cmd.plan(ctx, target, ends)
 	if err != nil {
-		return fmt.Errorf(
-			"%w; start the workspace once with `devsy workspace up %s` before moving it",
-			err,
-			ws.ID,
-		)
+		return err
 	}
 	if err := cmd.refuseUnsafe(journal); err != nil {
 		return err
@@ -238,13 +227,57 @@ func dockerHostOf(
 	return workspacemove.Host{Name: name, DockerHost: options[dockerHostOption].Value}, nil
 }
 
+func (cmd *MoveCmd) plan(
+	ctx context.Context,
+	target *moveTarget,
+	ends *moveEnds,
+) (*workspacemove.Journal, error) {
+	ws := target.workspace
+	opts := workspacemove.PlanOptions{
+		ID:          fmt.Sprintf("%s-%x", ws.ID, time.Now().Unix()),
+		Selector:    config.DevcontainerIDLabel + "=" + devcontainer.GetRunnerIDFromWorkspace(ws),
+		Source:      ends.source,
+		Target:      ends.target,
+		HelperImage: moveHelperImage,
+		JournalPath: target.journal,
+	}
+	journal, err := workspacemove.BuildPlan(ctx, opts)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"%w; start the workspace once with `devsy workspace up %s` before moving it",
+			err,
+			ws.ID,
+		)
+	}
+	project := composeProject(journal)
+	if project == "" {
+		return journal, nil
+	}
+	if strings.HasPrefix(ends.source.DockerHost, "ssh://") ||
+		strings.HasPrefix(ends.target.DockerHost, "ssh://") {
+		return nil, fmt.Errorf(
+			"this is a Docker Compose workspace; it cannot move over an ssh:// Docker host for now",
+		)
+	}
+	opts.Selector = composeLabel + "=" + project
+	opts.KeepImages = true
+	return workspacemove.BuildPlan(ctx, opts)
+}
+
+func composeProject(journal *workspacemove.Journal) string {
+	for _, c := range journal.Containers {
+		if project := c.Labels[composeLabel]; project != "" {
+			return project
+		}
+	}
+	return ""
+}
+
 func (cmd *MoveCmd) refuseUnsafe(journal *workspacemove.Journal) error {
 	var running []string
 	for _, c := range journal.Containers {
-		if c.Labels[composeLabel] != "" {
-			return fmt.Errorf(
-				"this is a Docker Compose workspace; only single-container workspaces can move for now",
-			)
+		if _, workspace := c.Labels[config.DevcontainerIDLabel]; !workspace {
+			continue
 		}
 		running = append(running, userProcesses(c.Processes)...)
 	}
