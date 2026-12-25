@@ -59,6 +59,8 @@ import VariablesPage from "./pages/VariablesPage.svelte"
 import SettingsPage from "./pages/SettingsPage.svelte"
 import SshKeysPage from "./pages/SshKeysPage.svelte"
 import TerminalsPage from "./pages/TerminalsPage.svelte"
+import ComparePage from "./pages/ComparePage.svelte"
+import CompareDetailPage from "./pages/CompareDetailPage.svelte"
 import NotFoundPage from "./pages/NotFoundPage.svelte"
 
 const routes = {
@@ -78,6 +80,8 @@ const routes = {
   "/settings": SettingsPage,
   "/ssh-keys": SshKeysPage,
   "/terminals": TerminalsPage,
+  "/compare": ComparePage,
+  "/compare/:name": CompareDetailPage,
   "*": NotFoundPage,
 }
 
@@ -127,6 +131,7 @@ function normalizeAnalyticsPath(path: string): string {
   if (path !== "/providers/add" && /^\/providers\/[^/]+$/.test(path))
     return "/providers/:id"
   if (/^\/machines\/[^/]+$/.test(path)) return "/machines/:id"
+  if (/^\/compare\/[^/]+$/.test(path)) return "/compare/:name"
   return path
 }
 
@@ -148,6 +153,8 @@ function screenName(path: string): string {
     "/settings": "settings",
     "/ssh-keys": "ssh_keys",
     "/terminals": "terminals",
+    "/compare": "compare",
+    "/compare/:name": "compare_detail",
   }
   return names[path] ?? path
 }
