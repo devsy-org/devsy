@@ -37,7 +37,7 @@ func (s *LifecycleHookTestSuite) TestStringCommandWithQuotes() {
 	s.Require().NoError(err)
 
 	c := []string{`echo "hello world"`}
-	args := buildCommandArgs(c, currentUser.Username, currentUser.Username)
+	args := buildCommandArgs(c, sameUser(currentUser.Username))
 	assert.Equal(s.T(), []string{"sh", "-c", `echo "hello world"`}, args)
 }
 
@@ -46,7 +46,7 @@ func (s *LifecycleHookTestSuite) TestArrayCommand() {
 	s.Require().NoError(err)
 
 	c := []string{testEchoCmd, hello, "world"}
-	args := buildCommandArgs(c, currentUser.Username, currentUser.Username)
+	args := buildCommandArgs(c, sameUser(currentUser.Username))
 	assert.Equal(s.T(), []string{testEchoCmd, hello, "world"}, args)
 }
 
@@ -55,7 +55,7 @@ func (s *LifecycleHookTestSuite) TestArrayCommandWithShellWrapper() {
 	s.Require().NoError(err)
 
 	c := []string{"sh", "-c", `echo "test"`}
-	args := buildCommandArgs(c, currentUser.Username, currentUser.Username)
+	args := buildCommandArgs(c, sameUser(currentUser.Username))
 	assert.Equal(s.T(), []string{"sh", "-c", `echo "test"`}, args)
 }
 
@@ -64,8 +64,8 @@ func (s *LifecycleHookTestSuite) TestStringCommandWithUserSwitch() {
 	s.Require().NoError(err)
 
 	c := []string{`echo "hello"`}
-	args := buildCommandArgs(c, "otheruser", currentUser.Username)
-	assert.Equal(s.T(), []string{"su", "otheruser", "-c", `echo "hello"`}, args)
+	args := buildCommandArgs(c, commandUser{name: otherUser, current: currentUser.Username})
+	s.Equal([]string{"su", otherUser, "-c", `echo "hello"`}, args)
 }
 
 func (s *LifecycleHookTestSuite) TestArrayCommandWithUserSwitch() {
@@ -73,8 +73,8 @@ func (s *LifecycleHookTestSuite) TestArrayCommandWithUserSwitch() {
 	s.Require().NoError(err)
 
 	c := []string{testEchoCmd, hello}
-	args := buildCommandArgs(c, "otheruser", currentUser.Username)
-	assert.Equal(s.T(), []string{"su", "otheruser", "-c", "echo hello"}, args)
+	args := buildCommandArgs(c, commandUser{name: otherUser, current: currentUser.Username})
+	s.Equal([]string{"su", otherUser, "-c", "echo hello"}, args)
 }
 
 func (s *LifecycleHookTestSuite) TestSymlinkWithQuotes() {
@@ -788,4 +788,32 @@ func (s *LifecycleHookTestSuite) TestPostAttachHookHasNoOnceGuard() {
 
 func TestLifecycleHookTestSuite(t *testing.T) {
 	suite.Run(t, new(LifecycleHookTestSuite))
+}
+
+const otherUser = "otheruser"
+
+func sameUser(name string) commandUser {
+	return commandUser{name: name, current: name}
+}
+
+func TestBuildCommandArgsKeepsPATHWhenSwitchingUsers(t *testing.T) {
+	const name = "vscode"
+	run := commandUser{name: name, current: "root", path: "/opt/tool/bin:/usr/bin"}
+
+	assert.Equal(
+		t,
+		[]string{"su", name, "-c", "export PATH=/opt/tool/bin:/usr/bin; pnpm -v"},
+		buildCommandArgs([]string{"pnpm -v"}, run),
+	)
+	assert.Equal(
+		t,
+		[]string{"su", name, "-c", "export PATH=/opt/tool/bin:/usr/bin; pnpm install"},
+		buildCommandArgs([]string{"pnpm", "install"}, run),
+	)
+	run.path = "/opt/my tool/bin"
+	assert.Equal(
+		t,
+		"export PATH='/opt/my tool/bin'; pnpm -v",
+		buildCommandArgs([]string{"pnpm -v"}, run)[3],
+	)
 }
