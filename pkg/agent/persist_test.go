@@ -17,9 +17,7 @@ func TestPersistAgentWorkspaceInfo_RoundTripsResolvedConfig(t *testing.T) {
 		Workspace: &provider2.Workspace{ID: "ws-test"},
 		LastDevContainerConfig: &config.DevContainerConfigWithPath{
 			Config: &config.DevContainerConfig{
-				DevContainerConfigBase: config.DevContainerConfigBase{
-					ShutdownAction: config.ShutdownActionNone,
-				},
+				ShutdownAction: config.ShutdownActionNone,
 			},
 		},
 	}
