@@ -115,6 +115,10 @@ func (c *processConn) Write(p []byte) (int, error) {
 	return c.stdin.Write(p)
 }
 
+func (c *processConn) CloseWrite() error {
+	return c.stdin.Close()
+}
+
 func (c *processConn) Close() error {
 	var closeErr error
 	c.once.Do(func() {
