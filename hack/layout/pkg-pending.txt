@@ -113,6 +113,7 @@ pkg/transport
 pkg/trust
 pkg/tunnel
 pkg/types
+pkg/version
 pkg/workspacejournal
 pkg/workspacelogs
 pkg/wslg
