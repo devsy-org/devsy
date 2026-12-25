@@ -9,6 +9,7 @@ vi.mock("$lib/ipc/commands.js", () => ({
 }))
 
 import { compareList } from "$lib/ipc/commands.js"
+import { comparisons } from "$lib/stores/comparisons.js"
 import { machinesLoading } from "$lib/stores/machines.js"
 import {
   providers,
@@ -29,6 +30,8 @@ function show(list: Parameters<typeof providers.set>[0]) {
 afterEach(() => {
   cleanup()
   workspaces.set([])
+  comparisons.set([])
+  vi.mocked(compareList).mockResolvedValue([])
   providersLoadError.set(undefined)
 })
 
