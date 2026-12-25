@@ -15,6 +15,7 @@
     "---Build and share---",
     "prebuild-a-workspace",
     "workspace-snapshots",
+    "move-a-workspace",
     "share-a-workspace-over-ssh",
     "---Automate---",
     "continuous-integration",
