@@ -387,3 +387,19 @@ const (
 	Body               = "body"
 	IncludeFailedTests = "include-failed-tests"
 )
+
+// Compare.
+const (
+	Task               = "task"
+	Agent              = "agent"
+	Tries              = "tries"
+	SetupCmd           = "setup-cmd"
+	IncludeUncommitted = "include-uncommitted"
+	KeepWorkspaces     = "keep-workspaces"
+	WaitingExit        = "waiting-exit"
+	LoginExit          = "login-exit"
+	RetryFailed        = "retry-failed"
+	TrustRepository    = "trust-repository"
+	Branch             = "branch"
+	Message            = "message"
+)
