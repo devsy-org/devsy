@@ -75,6 +75,31 @@ var _ = ginkgo.Describe(
 		)
 
 		ginkgo.It(
+			"starts a project that declares specification secrets without customizations",
+			func(ctx context.Context) {
+				tempDir, err := setupWorkspace(
+					"tests/up/testdata/docker-spec-secrets",
+					dtc.initialDir,
+					dtc.f,
+				)
+				framework.ExpectNoError(err)
+				secretsFile := filepath.Join(ginkgo.GinkgoT().TempDir(), "secrets.json")
+				framework.ExpectNoError(os.WriteFile(
+					secretsFile,
+					[]byte(`{"SPEC_SECRET":"from-secrets-file"}`),
+					0o600,
+				))
+
+				framework.ExpectNoError(dtc.f.DevsyUp(ctx, tempDir, "--secrets-file", secretsFile))
+
+				value, err := dtc.f.DevsySSH(ctx, tempDir, "cat /tmp/spec-secret-check.out")
+				framework.ExpectNoError(err)
+				gomega.Expect(strings.TrimSpace(value)).To(gomega.Equal("from-secrets-file"))
+			},
+			ginkgo.SpecTimeout(framework.TimeoutShort()),
+		)
+
+		ginkgo.It(
 			"discovers repository-owned SOPS sources and attached secrets",
 			func(ctx context.Context) {
 				useSOPSAgeIdentity()
