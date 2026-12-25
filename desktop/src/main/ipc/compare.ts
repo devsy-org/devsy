@@ -47,6 +47,17 @@ export function registerCompareIpc(deps: IpcDependencies): void {
     return join(dir, `${name}.log`)
   }
 
+  const untilSaved = async (name: string): Promise<void> => {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      try {
+        await cli.run<Comparison>(["compare", "status", name])
+        return
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 500))
+      }
+    }
+  }
+
   ipcMain.handle("compare_list", async () => {
     const all = await cli.run<Comparison[]>(["compare", "status"])
     return (all ?? []).map(withRunning)
@@ -84,6 +95,7 @@ export function registerCompareIpc(deps: IpcDependencies): void {
         tries: request.tries,
       })
       await cli.startDetached(compareRunArgs(request), logPath(request.name))
+      await untilSaved(request.name)
     },
   )
 

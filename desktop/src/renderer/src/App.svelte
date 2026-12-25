@@ -18,6 +18,7 @@ import { initMachines, destroyMachines } from "$lib/stores/machines.js"
 import { initContexts, destroyContexts } from "$lib/stores/contexts.js"
 import { initSecrets } from "$lib/stores/secrets.js"
 import { initEnv } from "$lib/stores/env.js"
+import { loadImageCatalog } from "$lib/stores/imageCatalog.js"
 import {
   initDesktopSettingsListener,
   initSettings,
@@ -166,6 +167,7 @@ onMount(async () => {
   initContexts()
   initSecrets()
   initEnv()
+  void loadImageCatalog()
   destroySettings = initSettings()
 
   stopSessionTracking = initSessionTracking()

@@ -73,6 +73,7 @@ function review(id: string) {
 
 function duration(seconds: number | undefined): string {
   if (!seconds) return ""
+  if (seconds < 1) return "under 1s"
   if (seconds < 60) return `${Math.round(seconds)}s`
   return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`
 }
