@@ -140,8 +140,20 @@ and in DEVSY_ANSWER.`,
 			ctx, cancel := up.WithSignals(c.Context())
 			defer cancel()
 			runErr := runner.Answer(ctx, comparison, candidate, args[2])
-			return errors.Join(runErr, s.print(os.Stdout, comparison))
+			if err := errors.Join(runErr, s.print(os.Stdout, comparison)); err != nil {
+				return err
+			}
+			return answerResult(candidate)
 		},
+	}
+}
+
+func answerResult(candidate *compare.Candidate) error {
+	switch candidate.State {
+	case compare.StateChanged, compare.StateUnchanged, compare.StateWaiting:
+		return nil
+	default:
+		return fmt.Errorf("candidate %s did not finish: %s", candidate.ID, candidate.Error)
 	}
 }
 
@@ -182,6 +194,11 @@ they are.`,
 				"Created branch %s in %s. Your working folder is unchanged.\n"+
 					"Look at it with 'git diff HEAD...%s' and merge it with 'git merge %s'.\n",
 				candidate.Branch, comparison.Options.Source, candidate.Branch, candidate.Branch)
+			if err == nil && comparison.Base != comparison.Head {
+				_, err = fmt.Fprintln(os.Stdout,
+					"The branch also holds the uncommitted work the agents started from. "+
+						"Commit or stash that work before you merge.")
+			}
 			return err
 		},
 	}

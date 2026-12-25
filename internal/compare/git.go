@@ -2,7 +2,9 @@ package compare
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -27,6 +29,9 @@ func ResolveSource(ctx context.Context, path string) (string, error) {
 	top, err := gitOutput(ctx, abs, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", fmt.Errorf("%s is not a git repository with a working folder: %w", abs, err)
+	}
+	if _, err := gitOutput(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+		return "", fmt.Errorf("%s has no commit yet: commit something first", top)
 	}
 	return top, nil
 }
@@ -93,7 +98,11 @@ func snapshotWorkingTree(ctx context.Context, c *Comparison, bare, head string) 
 	env := append(identity(ctx, c.Options.Source),
 		"GIT_INDEX_FILE="+index, "GIT_OPTIONAL_LOCKS=0")
 	call := batch.GitCall{Dir: c.Options.Source, Env: env}
-	prefix := []string{"--git-dir=" + bare, "--work-tree=" + c.Options.Source}
+	if err := copyExcludes(ctx, c.Options.Source, bare); err != nil {
+		return "", err
+	}
+	prefix := append(sourceSettings(ctx, c.Options.Source, "core.excludesFile", "core.autocrlf"),
+		"--git-dir="+bare, "--work-tree="+c.Options.Source)
 	run := func(args ...string) (string, error) {
 		return batch.GitOutput(ctx, call, append(append([]string{}, prefix...), args...)...)
 	}
@@ -110,6 +119,42 @@ func snapshotWorkingTree(ctx context.Context, c *Comparison, bare, head string) 
 	message := "Uncommitted work when devsy compare " + c.Name + " started"
 	return batch.GitOutput(ctx, batch.GitCall{Dir: bare, Env: env},
 		"commit-tree", tree, "-p", head, "-m", message)
+}
+
+func sourceSettings(ctx context.Context, source string, keys ...string) []string {
+	var args []string
+	for _, key := range keys {
+		value, err := gitOutput(ctx, source, "config", "--get", key)
+		if err == nil {
+			args = append(args, "-c", key+"="+value)
+		}
+	}
+	return args
+}
+
+func copyExcludes(ctx context.Context, source, bare string) error {
+	path, err := gitOutput(ctx, source, "rev-parse", "--git-path", "info/exclude")
+	if err != nil {
+		return err
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(source, path)
+	}
+	data, err := os.ReadFile(path) //nolint:gosec // the path git reports for this repository
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read the repository's exclude list: %w", err)
+	}
+	info := filepath.Join(bare, "info")
+	if err := os.MkdirAll(info, batch.DirPerm); err != nil {
+		return fmt.Errorf("copy the exclude list: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(info, "exclude"), data, batch.FilePerm); err != nil {
+		return fmt.Errorf("copy the exclude list: %w", err)
+	}
+	return nil
 }
 
 func (r *Runner) checkout(ctx context.Context, c *Comparison, p paths) error {
@@ -245,7 +290,9 @@ func (s Store) commitCandidate(
 		message = firstLine(c.Options.Task, 72) + "\n\nCandidate " + cand.ID +
 			" of devsy compare " + c.Name + ".\n\nTask:\n" + c.Options.Task
 	}
-	args := []string{"commit-tree", cand.Tree, "-p", c.Base, "-m", message}
+	args := sourceSettings(ctx, source,
+		"user.signingKey", "gpg.format", "gpg.program", "gpg.ssh.program")
+	args = append(args, "commit-tree", cand.Tree, "-p", c.Base, "-m", message)
 	if sign, _ := gitOutput(ctx, source, "config", "--bool", "commit.gpgsign"); sign == "true" {
 		args = append(args, "-S")
 	}
@@ -254,8 +301,5 @@ func (s Store) commitCandidate(
 
 func firstLine(text string, limit int) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	if len(line) > limit {
-		line = strings.TrimSpace(line[:limit])
-	}
-	return line
+	return strings.TrimSpace(shorten(line, limit))
 }
