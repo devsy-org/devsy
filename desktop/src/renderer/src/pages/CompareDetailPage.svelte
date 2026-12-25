@@ -1,0 +1,351 @@
+<script lang="ts">
+import { onDestroy } from "svelte"
+import {
+  ArrowLeft,
+  Check,
+  GitBranch,
+  Play,
+  Square,
+  Trash2,
+  TriangleAlert,
+} from "@lucide/svelte"
+import { Button } from "$lib/components/ui/button/index.js"
+import { Input } from "$lib/components/ui/input/index.js"
+import { Spinner } from "$lib/components/ui/spinner/index.js"
+import ConfirmDialog from "$lib/components/layout/ConfirmDialog.svelte"
+import LoadError from "$lib/components/LoadError.svelte"
+import CandidateState from "$lib/components/compare/CandidateState.svelte"
+import DiffView from "$lib/components/compare/DiffView.svelte"
+import {
+  compareAnswer,
+  compareCancel,
+  compareDelete,
+  compareDiff,
+  compareKeep,
+  compareResume,
+  compareStatus,
+} from "$lib/ipc/commands.js"
+import { goto } from "$lib/router.js"
+import { toasts } from "$lib/stores/toasts.js"
+import { extractErrorMessage } from "$lib/utils/error.js"
+import {
+  type CompareCandidate,
+  type Comparison,
+  candidateFinished,
+  comparisonSummary,
+  presentCandidate,
+} from "$shared/compare.js"
+
+let { params = {} }: { params?: Record<string, string> } = $props()
+
+let name = $derived(params.name ?? "")
+let comparison = $state<Comparison>()
+let loadError = $state("")
+let timer: ReturnType<typeof setInterval> | undefined
+
+let selected = $state("")
+let against = $state("")
+let diff = $state("")
+let diffLoading = $state(false)
+let diffError = $state("")
+let diffSeq = 0
+
+let busy = $state("")
+let answers = $state<Record<string, string>>({})
+let confirmDeleteOpen = $state(false)
+let confirmKeep = $state("")
+let confirmKeepOpen = $state(false)
+
+let kept = $derived(comparison?.candidates.find((c) => c.branch))
+let unfinished = $derived(
+  comparison?.candidates.filter((c) => !candidateFinished(c)).length ?? 0,
+)
+let hasChanges = $derived(
+  comparison?.candidates.some((c) => c.state === "changed") ?? false,
+)
+let withChanges = $derived(
+  comparison?.candidates.filter((c) => (c.files ?? 0) > 0) ?? [],
+)
+
+function review(id: string) {
+  return comparison?.review?.find((entry) => entry.id === id)
+}
+
+function duration(seconds: number | undefined): string {
+  if (!seconds) return ""
+  if (seconds < 60) return `${Math.round(seconds)}s`
+  return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`
+}
+
+function testsTone(tests: string | undefined): string {
+  if (tests === "passed") return "text-emerald-700 dark:text-emerald-300"
+  if (tests === "failed") return "text-destructive"
+  return "text-muted-foreground"
+}
+
+async function load() {
+  if (!name) return
+  try {
+    comparison = await compareStatus(name)
+    loadError = ""
+  } catch (error) {
+    loadError = extractErrorMessage(error)
+  }
+}
+
+async function showDiff(candidate: string, other = "") {
+  selected = candidate
+  against = other
+  const seq = ++diffSeq
+  diffLoading = true
+  diffError = ""
+  try {
+    const text = await compareDiff(name, candidate, other || undefined)
+    if (seq !== diffSeq) return
+    diff = text
+  } catch (error) {
+    if (seq !== diffSeq) return
+    diff = ""
+    diffError = extractErrorMessage(error)
+  } finally {
+    if (seq === diffSeq) diffLoading = false
+  }
+}
+
+async function act(label: string, work: () => Promise<void>, done?: string) {
+  busy = label
+  try {
+    await work()
+    if (done) toasts.success(done)
+    await load()
+  } catch (error) {
+    toasts.error(extractErrorMessage(error))
+  } finally {
+    busy = ""
+  }
+}
+
+function keep(candidate: CompareCandidate) {
+  confirmKeep = candidate.id
+  confirmKeepOpen = true
+}
+
+$effect(() => {
+  name
+  comparison = undefined
+  selected = ""
+  diff = ""
+  load()
+  clearInterval(timer)
+  timer = setInterval(load, 3000)
+  return () => clearInterval(timer)
+})
+
+$effect(() => {
+  if (selected || !comparison) return
+  const first = comparison.candidates.find((c) => (c.files ?? 0) > 0)
+  if (first) showDiff(first.id)
+})
+
+onDestroy(() => clearInterval(timer))
+</script>
+
+<div class="mx-auto flex w-full min-h-0 max-w-6xl flex-1 flex-col gap-5 overflow-y-auto">
+  <Button variant="ghost" size="sm" class="w-fit" onclick={() => goto("/compare")}>
+    <ArrowLeft class="size-4" aria-hidden="true" />
+    Compare agents
+  </Button>
+
+  {#if !comparison && loadError}
+    <LoadError title="Could not load this comparison" message={loadError} />
+  {:else if !comparison}
+    <p class="text-sm text-muted-foreground" role="status">Loading comparison...</p>
+  {:else}
+    <section aria-label="Comparison" class="space-y-4 rounded-xl border bg-card p-5">
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div class="min-w-0 space-y-2">
+          <div class="flex flex-wrap items-center gap-3">
+            <h1 class="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{comparison.name}</h1>
+            {#if comparison.running}
+              <span class="inline-flex items-center gap-1.5 rounded-md border border-blue-500/40 bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-700 dark:text-blue-300"><Spinner class="size-3" />Running</span>
+            {/if}
+            <span class="text-sm text-muted-foreground" data-slot="compare-summary">{comparisonSummary(comparison)}</span>
+          </div>
+          <p class="max-w-3xl text-sm leading-6 [overflow-wrap:anywhere]">{comparison.options.task}</p>
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            <span>Repository <span class="font-mono text-foreground">{comparison.options.source}</span></span>
+            {#if comparison.baseBranch}<span>From <span class="font-mono text-foreground">{comparison.baseBranch}</span></span>{/if}
+            {#if comparison.options.testCommand}<span>Tests <span class="font-mono text-foreground">{comparison.options.testCommand}</span></span>{/if}
+          </div>
+        </div>
+        <div class="flex shrink-0 items-center gap-2">
+          {#if comparison.running}
+            <Button variant="outline" size="sm" disabled={busy !== ""} onclick={() => act("stop", () => compareCancel(name), "Stopping the comparison")}>
+              {#if busy === "stop"}<Spinner />{:else}<Square class="size-4" />{/if}
+              Stop
+            </Button>
+          {:else if unfinished > 0}
+            <Button size="sm" disabled={busy !== ""} onclick={() => act("resume", () => compareResume(name), "Running the unfinished candidates")}>
+              {#if busy === "resume"}<Spinner />{:else}<Play class="size-4" />{/if}
+              Finish the rest
+            </Button>
+          {/if}
+          <Button variant="outline" size="sm" disabled={busy !== "" || comparison.running} onclick={() => (confirmDeleteOpen = true)}>
+            <Trash2 class="size-4" />
+            Delete
+          </Button>
+        </div>
+      </div>
+
+      {#if comparison.warning}
+        <p class="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300"><TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />{comparison.warning}</p>
+      {/if}
+      {#if kept}
+        <p class="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm" data-slot="compare-kept">
+          <GitBranch class="size-4 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />
+          <span>Kept <span class="font-mono">{kept.id}</span> as branch <span class="select-text font-mono">{kept.branch}</span> in your repository. Merge it when you are ready.</span>
+        </p>
+      {/if}
+    </section>
+
+    <section aria-label="Candidates" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {#each comparison.candidates as candidate (candidate.id)}
+        {@const shown = presentCandidate(candidate)}
+        {@const files = review(candidate.id)}
+        <article
+          data-slot="candidate"
+          data-candidate={candidate.id}
+          class="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 {selected === candidate.id ? 'ring-2 ring-ring/60' : ''}"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <h2 class="font-mono font-semibold [overflow-wrap:anywhere]">{candidate.id}</h2>
+              {#if candidate.id !== candidate.agent}<p class="text-xs text-muted-foreground">{candidate.agent}, try {candidate.try}</p>{/if}
+            </div>
+            <CandidateState {candidate} />
+          </div>
+
+          {#if candidate.state === "running" && candidate.step}
+            <p class="text-sm text-muted-foreground">{candidate.step}</p>
+          {/if}
+          {#if candidate.error}
+            <p class="text-sm text-destructive [overflow-wrap:anywhere]">{candidate.error}</p>
+          {:else if shown.hint}
+            <p class="text-sm text-muted-foreground">{shown.hint}</p>
+          {/if}
+          {#if candidate.lastOutput && (candidate.state === "waiting" || candidate.state === "unchanged")}
+            <p class="rounded-md bg-muted/50 p-2 font-mono text-xs [overflow-wrap:anywhere]">{candidate.lastOutput}</p>
+          {/if}
+          {#if candidate.unsaved}
+            <p class="text-sm text-amber-700 dark:text-amber-300">Its change is not saved yet. {candidate.outcomeError ?? ""}</p>
+          {/if}
+
+          {#if (candidate.files ?? 0) > 0}
+            <dl class="grid grid-cols-3 gap-2 text-sm">
+              <div><dt class="text-xs text-muted-foreground">Files</dt><dd class="font-medium">{candidate.files}</dd></div>
+              <div><dt class="text-xs text-muted-foreground">Lines</dt><dd class="font-mono"><span class="text-emerald-700 dark:text-emerald-300">+{candidate.insertions ?? 0}</span> <span class="text-red-700 dark:text-red-300">-{candidate.deletions ?? 0}</span></dd></div>
+              <div><dt class="text-xs text-muted-foreground">Tests</dt><dd class="font-medium {testsTone(candidate.tests)}">{candidate.tests || "Not run"}</dd></div>
+            </dl>
+          {/if}
+          {#if candidate.agentSeconds}
+            <p class="text-xs text-muted-foreground">Agent time {duration(candidate.agentSeconds)}</p>
+          {/if}
+
+          {#if files?.watch?.length}
+            <div class="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+              <p class="font-medium text-amber-700 dark:text-amber-300">Look at</p>
+              <ul class="mt-1 list-inside list-disc text-foreground/90">
+                {#each files.watch as item (item)}<li>{item}</li>{/each}
+              </ul>
+            </div>
+          {/if}
+
+          {#if files?.files.length}
+            <ul class="space-y-1 text-xs" aria-label="Files changed by {candidate.id}">
+              {#each files.files.slice(0, 6) as file (file.path)}
+                <li class="flex items-baseline justify-between gap-2">
+                  <span class="min-w-0 truncate font-mono" title={file.path}>{file.path}</span>
+                  <span class="shrink-0 font-mono text-muted-foreground">
+                    {#if file.only}<span class="mr-1 rounded bg-muted px-1 font-sans">only here</span>{/if}
+                    {#if file.status === "deleted"}deleted{:else}+{file.added} -{file.removed}{/if}
+                  </span>
+                </li>
+              {/each}
+              {#if files.files.length > 6}<li class="text-muted-foreground">and {files.files.length - 6} more</li>{/if}
+            </ul>
+          {/if}
+
+          {#if candidate.state === "waiting"}
+            <form class="flex gap-2" onsubmit={(event) => { event.preventDefault(); const text = (answers[candidate.id] ?? "").trim(); if (text) act(`answer-${candidate.id}`, () => compareAnswer(name, candidate.id, text), "Answer sent") }}>
+              <Input aria-label="Answer for {candidate.id}" value={answers[candidate.id] ?? ""} oninput={(event) => (answers = { ...answers, [candidate.id]: event.currentTarget.value })} placeholder="Your answer" class="h-8 text-sm" />
+              <Button type="submit" size="sm" variant="outline" disabled={busy !== ""}>Send</Button>
+            </form>
+          {/if}
+
+          <div class="mt-auto flex flex-wrap items-center gap-2 pt-1">
+            {#if (candidate.files ?? 0) > 0}
+              <Button size="sm" variant={selected === candidate.id ? "secondary" : "outline"} onclick={() => showDiff(candidate.id)}>View change</Button>
+            {/if}
+            {#if candidate.branch}
+              <span class="inline-flex items-center gap-1 text-sm font-medium text-emerald-700 dark:text-emerald-300"><Check class="size-4" aria-hidden="true" />Kept</span>
+            {:else if candidate.state === "changed" && !kept}
+              <Button size="sm" disabled={busy !== ""} onclick={() => keep(candidate)}>
+                {#if busy === `keep-${candidate.id}`}<Spinner />{/if}
+                Keep this one
+              </Button>
+            {/if}
+          </div>
+        </article>
+      {/each}
+    </section>
+
+    {#if !hasChanges && !comparison.running && unfinished === 0}
+      <p class="text-sm text-muted-foreground">No candidate produced a change to keep.</p>
+    {/if}
+
+    {#if selected}
+      <section aria-label="Change" class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="font-semibold">
+            {against ? `${selected} compared with ${against}` : `What ${selected} changed`}
+          </h2>
+          {#if withChanges.length > 1}
+            <div class="flex flex-wrap items-center gap-1 text-sm">
+              <span class="mr-1 text-muted-foreground">Compare with</span>
+              <Button size="sm" variant={against === "" ? "secondary" : "ghost"} onclick={() => showDiff(selected)}>Your code</Button>
+              {#each withChanges.filter((c) => c.id !== selected) as other (other.id)}
+                <Button size="sm" variant={against === other.id ? "secondary" : "ghost"} onclick={() => showDiff(selected, other.id)}>{other.id}</Button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+        {#if diffLoading}
+          <p class="text-sm text-muted-foreground" role="status">Loading change...</p>
+        {:else if diffError}
+          <p class="text-sm text-destructive [overflow-wrap:anywhere]" role="alert">{diffError}</p>
+        {:else if diff.trim()}
+          <DiffView {diff} />
+        {:else}
+          <p class="text-sm text-muted-foreground">These two are identical.</p>
+        {/if}
+      </section>
+    {/if}
+  {/if}
+</div>
+
+<ConfirmDialog
+  bind:open={confirmKeepOpen}
+  title="Keep {confirmKeep}"
+  description="This adds the branch compare/{name}-{confirmKeep} to your repository with this candidate's change as one commit. Nothing is checked out or merged, and your uncommitted work is not touched."
+  confirmLabel="Keep"
+  variant="default"
+  onconfirm={() => act(`keep-${confirmKeep}`, () => compareKeep(name, confirmKeep), `Kept ${confirmKeep} as a branch`)}
+/>
+
+<ConfirmDialog
+  bind:open={confirmDeleteOpen}
+  title="Delete comparison"
+  description={kept || !hasChanges ? `This removes the copies and saved changes of '${name}'. Branches you kept stay in your repository.` : `No candidate of '${name}' was kept. Deleting removes every candidate's change for good.`}
+  confirmLabel="Delete"
+  onconfirm={async () => { try { await compareDelete(name, true); goto("/compare") } catch (error) { toasts.error(extractErrorMessage(error)) } }}
+/>

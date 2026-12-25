@@ -26,3 +26,14 @@ export function formatTimestamp(ts: string): string {
     return ts
   }
 }
+
+export function timeUntil(timestamp: string): string {
+  const diff = new Date(timestamp).getTime() - Date.now()
+  if (Number.isNaN(diff)) return ""
+  if (diff <= 0) return "now"
+  const minutes = Math.ceil(diff / 60000)
+  if (minutes < 60) return `in ${minutes}m`
+  const hours = Math.round(minutes / 60)
+  if (hours < 48) return `in ${hours}h`
+  return `in ${Math.round(hours / 24)}d`
+}

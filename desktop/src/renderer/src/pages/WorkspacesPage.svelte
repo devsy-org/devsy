@@ -1,4 +1,5 @@
 <script lang="ts">
+import WorkspaceSignals from "$lib/components/workspace/WorkspaceSignals.svelte"
 import WorkspaceOperation from "$lib/components/workspace/WorkspaceOperation.svelte"
 import {
   workspaceJobBusy,
@@ -248,7 +249,10 @@ async function handleDelete() {
                 {/if}
               </Table.Cell>
               <Table.Cell>
-                <WorkspaceOperation id={ws.id} status={ws.status} density="compact" />
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <WorkspaceOperation id={ws.id} status={ws.status} density="compact" />
+                  <WorkspaceSignals workspace={ws} />
+                </div>
               </Table.Cell>
               <Table.Cell class="text-sm text-muted-foreground">{timeAgo(ws.lastUsed)}</Table.Cell>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
