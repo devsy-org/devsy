@@ -173,6 +173,11 @@ they are.`,
 			if err := s.store.Keep(c.Context(), comparison, candidate, request); err != nil {
 				return err
 			}
+			if comparison.Base != comparison.Head {
+				_, _ = fmt.Fprintln(os.Stdout, "The branch starts from a commit that holds your "+
+					"uncommitted work from when the comparison began. If that work has changed "+
+					"since, cherry-pick the branch's last commit instead of merging.")
+			}
 			_, err = fmt.Fprintf(os.Stdout,
 				"Created branch %s in %s. Your working folder is unchanged.\n"+
 					"Look at it with 'git diff HEAD...%s' and merge it with 'git merge %s'.\n",

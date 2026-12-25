@@ -195,6 +195,10 @@ func (s Store) Keep(ctx context.Context, c *Comparison, cand *Candidate, req Kee
 		return fmt.Errorf("candidate %s has no saved change to keep", cand.ID)
 	}
 	source, bare := c.Options.Source, s.source(c.Name)
+	if _, err := gitOutput(ctx, source, "rev-parse", "--git-dir"); err != nil {
+		return fmt.Errorf("the repository %s is no longer there or is not a git repository; "+
+			"the change is still saved, see 'devsy compare diff %s %s'", source, c.Name, cand.ID)
+	}
 	branch, err := newBranch(ctx, source, req.Branch, "compare/"+c.Name+"-"+cand.ID)
 	if err != nil {
 		return err
