@@ -241,21 +241,20 @@ func TestRunWorkspaceReturnsInvalidResultFormatError(t *testing.T) {
 	require.NotEqual(t, task.StatusSucceeded, state.Status)
 }
 
-func TestHeadlessProjectSecretsSkipsMissingWorkspaceConfig(t *testing.T) {
+func TestHeadlessBootstrapSkipsMissingWorkspaceConfig(t *testing.T) {
 	cmd := &UpCmd{}
 	cmd.GitTokenSecret = "env:BOOTSTRAP_TOKEN"
 
-	project, err := cmd.headlessProjectSecrets(
+	err := cmd.prepareBootstrapForHeadless(
 		context.Background(),
 		testConfig(),
 		&fakeWorkspaceClient{},
 	)
 
 	require.NoError(t, err)
-	require.Nil(t, project)
 }
 
-func TestHeadlessProjectSecretsResolvesBootstrapTokenBeforeDiscovery(t *testing.T) {
+func TestHeadlessSecretsResolveBootstrapTokenBeforeDiscovery(t *testing.T) {
 	isolateDevsyHome(t)
 	client := newFailingProjectWorkspace(t)
 	require.NoError(t, os.WriteFile(
@@ -268,7 +267,7 @@ func TestHeadlessProjectSecretsResolvesBootstrapTokenBeforeDiscovery(t *testing.
 	cmd := &UpCmd{}
 	cmd.GitTokenSecret = "sops:p/TOKEN"
 
-	_, err := cmd.headlessProjectSecrets(context.Background(), testConfig(), client)
+	err := cmd.prepareHeadlessSecrets(context.Background(), testConfig(), client)
 
 	require.ErrorContains(t, err, "cannot resolve bootstrap secret")
 	require.NotContains(t, err.Error(), "load project secret source")
