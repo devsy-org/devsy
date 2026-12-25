@@ -1,0 +1,296 @@
+// Runtime Protocol v1. Field numbers are stable once released.
+syntax = "proto3";
+
+package devsy.runtime.v1;
+
+option go_package = "github.com/devsy-org/devsy/runtime-sdk/runtimev1;runtimev1";
+
+service RuntimeDriver {
+  rpc Info(InfoRequest) returns (InfoResponse);
+  rpc Preflight(PreflightRequest) returns (PreflightResponse);
+  rpc ProvisioningPreflight(ProvisioningPreflightRequest) returns (ProvisioningPreflightResponse);
+  // Read-only validation before reusing an existing workspace (API 1.2).
+  // FailedPrecondition requires explicit recreation; never mutate the workspace.
+  rpc ReusePreflight(ReusePreflightRequest) returns (ReusePreflightResponse);
+
+  rpc Find(FindRequest) returns (FindResponse);
+  rpc TargetArchitecture(TargetArchitectureRequest) returns (TargetArchitectureResponse);
+
+  rpc RunImage(RunImageRequest) returns (RunImageResponse);
+  rpc Start(StartRequest) returns (StartResponse);
+  rpc Stop(StopRequest) returns (StopResponse);
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+
+  rpc Exec(stream ExecClientMessage) returns (stream ExecServerMessage);
+
+  rpc Logs(LogsRequest) returns (stream OutputChunk);
+}
+
+message InfoRequest {
+  // The host understands RECREATE_MODE_ON_RUN (API 1.3). This is capability
+  // negotiation, not permission to replace any workspace. An ON_RUN-capable
+  // runtime must report RECREATE_MODE_DELETE when this field is false or absent.
+  bool supports_recreate_on_run = 1;
+}
+
+message InfoResponse {
+  uint32 api_major = 1;
+  uint32 api_minor = 2;
+
+  string driver_name = 3;
+  string driver_version = 4;
+
+  string runtime_name = 5;
+  string runtime_version = 6;
+
+  Capabilities capabilities = 7;
+}
+
+message Capabilities {
+  repeated MountType mount_types = 1;
+
+  bool requires_mount_streaming = 2;
+  bool requires_workspace_chown = 3;
+
+  RecreateMode recreate_mode = 4;
+
+  bool provisioning_preflight = 5;
+  bool reprovision = 6;
+
+  bool logs = 7;
+
+  // Validate an existing workspace's creation-time contract without mutation.
+  bool reuse_preflight = 8;
+}
+
+enum MountType {
+  MOUNT_TYPE_UNSPECIFIED = 0;
+  MOUNT_TYPE_BIND = 1;
+  MOUNT_TYPE_VOLUME = 2;
+  MOUNT_TYPE_TMPFS = 3;
+}
+
+enum RecreateMode {
+  RECREATE_MODE_UNSPECIFIED = 0;
+  RECREATE_MODE_DELETE = 1;
+  RECREATE_MODE_STOP = 2;
+  // The host leaves an existing workspace intact before RunImage. Replacement
+  // requires allow_recreate and validation of the complete effective config
+  // before destruction. Advertise only to opted-in hosts; requires runtime API 1.3.
+  RECREATE_MODE_ON_RUN = 3;
+}
+
+message PreflightRequest {
+  bool disable_auto_start = 1;
+}
+
+message PreflightResponse {}
+
+message ProvisioningPreflightRequest {}
+
+message ProvisioningPreflightResponse {}
+
+message ReusePreflightRequest {
+  string workspace_id = 1;
+  // Resolved, nonempty developer identity for the requested reuse.
+  string remote_user = 2;
+}
+
+message ReusePreflightResponse {}
+
+message FindRequest {
+  string workspace_id = 1;
+}
+
+message FindResponse {
+  bool found = 1;
+  ContainerDetails container = 2;
+}
+
+message ContainerDetails {
+  string id = 1;
+  string created_at = 2;
+
+  ContainerState state = 3;
+  ContainerConfig config = 4;
+  repeated ContainerMount mounts = 5;
+}
+
+message ContainerState {
+  string status = 1;
+  string started_at = 2;
+  int32 exit_code = 3;
+  string error = 4;
+}
+
+message ContainerConfig {
+  map<string, string> labels = 1;
+  string working_dir = 2;
+  string user = 3;
+}
+
+message ContainerMount {
+  string type = 1;
+  string source = 2;
+  string destination = 3;
+}
+
+message TargetArchitectureRequest {
+  string workspace_id = 1;
+}
+
+message TargetArchitectureResponse {
+  string architecture = 1;
+}
+
+message RunImageRequest {
+  string workspace_id = 1;
+
+  string image = 2;
+  bool image_built_locally = 3;
+
+  string user = 4;
+  string entrypoint = 5;
+  repeated string args = 6;
+
+  map<string, string> environment = 7;
+  repeated string labels = 8;
+
+  repeated string cap_add = 9;
+  repeated string security_opt = 10;
+
+  optional bool privileged = 11;
+  optional bool init = 12;
+
+  Mount workspace_mount = 13;
+  repeated Mount mounts = 14;
+
+  string userns = 15;
+  repeated string uid_map = 16;
+  repeated string gid_map = 17;
+
+  string platform = 18;
+
+  HostRequirements host_requirements = 19;
+
+  // Developer identity for workspace ownership, distinct from the container user.
+  // When empty, use user if set, otherwise root.
+  string remote_user = 20;
+  // The host will provision the developer environment after starting this image.
+  // Runtimes must not assume the final developer identity exists in the image.
+  bool dockerless = 21;
+  // Explicit permission for an ON_RUN runtime to replace an existing workspace
+  // (API 1.3). False or absent never authorizes replacement. Even when true, the
+  // complete effective config must pass validation before destruction. Later
+  // materialization or launch failure does not promise rollback of the old resource.
+  bool allow_recreate = 22;
+}
+
+message Mount {
+  MountType type = 1;
+  string source = 2;
+  string target = 3;
+  bool read_only = 4;
+  repeated string options = 5;
+}
+
+message HostRequirements {
+  int32 cpus = 1;
+  uint64 memory_bytes = 2;
+  uint64 storage_bytes = 3;
+
+  GpuRequirement gpu = 4;
+}
+
+message GpuRequirement {
+  GpuRequirementValue value = 1;
+}
+
+enum GpuRequirementValue {
+  GPU_UNSPECIFIED = 0;
+  GPU_FALSE = 1;
+  GPU_OPTIONAL = 2;
+  GPU_REQUIRED = 3;
+}
+
+message StartRequest {
+  string workspace_id = 1;
+}
+message StartResponse {}
+
+message StopRequest {
+  string workspace_id = 1;
+}
+message StopResponse {}
+
+message DeleteRequest {
+  string workspace_id = 1;
+}
+message DeleteResponse {}
+
+message ExecClientMessage {
+  oneof payload {
+    ExecStart start = 1;
+    bytes stdin = 2;
+    CloseStdin close_stdin = 3;
+  }
+}
+
+message ExecStart {
+  string workspace_id = 1;
+  repeated string argv = 2;
+  string user = 3;
+  string workdir = 4;
+  map<string, string> environment = 5;
+  bool tty = 6;
+}
+
+message CloseStdin {}
+
+message ExecServerMessage {
+  oneof payload {
+    OutputChunk stdout = 1;
+    OutputChunk stderr = 2;
+    ExecExit exit = 3;
+  }
+}
+
+message OutputChunk {
+  bytes data = 1;
+}
+
+message ExecExit {
+  // Command success requires exit_code == 0 AND an empty signal.
+  int32 exit_code = 1;
+  // A nonempty signal means failure regardless of exit_code, whose default is 0.
+  string signal = 2;
+}
+
+message LogsRequest {
+  string workspace_id = 1;
+}
+
+message RuntimeError {
+  RuntimeErrorCode code = 1;
+  string message = 2;
+  string runtime_message = 3;
+  bool retryable = 4;
+  map<string, string> details = 5;
+}
+
+enum RuntimeErrorCode {
+  RUNTIME_ERROR_CODE_UNKNOWN = 0;
+  RUNTIME_ERROR_CODE_NOT_FOUND = 1;
+  RUNTIME_ERROR_CODE_ALREADY_EXISTS = 2;
+  RUNTIME_ERROR_CODE_INVALID_ARGUMENT = 3;
+  RUNTIME_ERROR_CODE_UNSUPPORTED = 4;
+  RUNTIME_ERROR_CODE_UNAVAILABLE = 5;
+  RUNTIME_ERROR_CODE_FAILED_PRECONDITION = 6;
+  RUNTIME_ERROR_CODE_PERMISSION_DENIED = 7;
+  RUNTIME_ERROR_CODE_TIMEOUT = 8;
+  RUNTIME_ERROR_CODE_CANCELLED = 9;
+  RUNTIME_ERROR_CODE_RUNTIME_FAILURE = 10;
+  RUNTIME_ERROR_CODE_INCOMPATIBLE_VERSION = 11;
+}
+
+message RunImageResponse {}
