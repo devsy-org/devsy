@@ -3,6 +3,8 @@
 package inworkspace
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -56,14 +58,17 @@ func (f *sessionFiles) noteWaiting(waitingFor time.Duration) {
 	if waiting == f.waiting {
 		return
 	}
-	f.waiting = waiting
 	if !waiting {
-		_ = os.Remove(f.base + sessionWaitingSuffix)
+		err := os.Remove(f.base + sessionWaitingSuffix)
+		f.waiting = err != nil && !errors.Is(err, fs.ErrNotExist)
 		return
 	}
 	if err := os.WriteFile(f.base+sessionWaitingSuffix, nil, sessionFileMode); err != nil {
 		log.Debugf("mark session as waiting: %v", err)
+		return
 	}
+	f.waiting = true
+	sweepSessions(filepath.Dir(f.base), sessionMaxWaiting())
 }
 
 func (f *sessionFiles) release() {
@@ -128,5 +133,5 @@ func endSession(base string) {
 		return
 	}
 	log.Debugf("ending waiting session %s to stay within the limit", filepath.Base(base))
-	_ = syscall.Kill(pid, syscall.SIGTERM)
+	_ = syscall.Kill(pid, syscall.SIGUSR1)
 }

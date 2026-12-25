@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -41,6 +42,10 @@ func verifyPrivateDir(dir string) error {
 		return fmt.Errorf("session directory %s is not a private directory of this user", dir)
 	}
 	return nil
+}
+
+func notifyEviction(evictions chan<- os.Signal) {
+	signal.Notify(evictions, syscall.SIGUSR1)
 }
 
 func hangUpSessionProcesses() {
