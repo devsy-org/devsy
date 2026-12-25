@@ -90,7 +90,7 @@ func (e *Engine) Reclaim(ctx context.Context, id string) (session.Session, error
 	if err != nil {
 		return cur, err
 	}
-	if e.sweeps(cur.ID) {
+	if e.sweeps(cur.ID) || e.worksOutsideLock(cur.ID) {
 		return cur, ErrReclaimIncomplete
 	}
 	return e.reclaimDue(ctx, cur, e.tryRemoveResources)
