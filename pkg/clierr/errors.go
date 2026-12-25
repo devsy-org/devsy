@@ -252,12 +252,22 @@ func classifyDockerDaemonError(err error) *CLIError {
 	if !command.MatchErrorOutput(err, matchesDockerDaemonError) {
 		return nil
 	}
-	return &CLIError{
+	classified := &CLIError{
 		Code:    CodeDockerDaemonUnreachable,
 		Message: dockerDaemonUnavailableMessage,
 		Hint:    "Start the Docker daemon for the selected context and retry.",
 		wrapped: err,
 	}
+	if command.MatchErrorOutput(err, namesPodmanSocket) {
+		classified.Message = "Podman's API socket is unavailable."
+		classified.Hint = "Start it with 'systemctl --user start podman.socket' " +
+			"(as root, without --user) and retry."
+	}
+	return classified
+}
+
+func namesPodmanSocket(message string) bool {
+	return strings.Contains(message, "/podman/podman.sock")
 }
 
 func matchesDockerDaemonError(message string) bool {
