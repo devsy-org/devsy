@@ -134,7 +134,7 @@ func AddProvider(
 	devsyConfig *config.Config,
 	providerName, providerSourceRaw string,
 ) (*provider.ProviderConfig, error) {
-	providerRaw, providerSource, err := provider.ResolveProvider(ctx, providerSourceRaw)
+	providerRaw, providerSource, err := resolveCompatibleProvider(ctx, providerSourceRaw)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +188,7 @@ func UpdateProvider(
 		providerSourceRaw = s
 	}
 
-	providerRaw, providerSource, err := provider.ResolveProvider(ctx, providerSourceRaw)
+	providerRaw, providerSource, err := resolveCompatibleProvider(ctx, providerSourceRaw)
 	if err != nil {
 		return nil, err
 	}
