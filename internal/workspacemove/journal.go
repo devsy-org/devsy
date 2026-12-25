@@ -81,6 +81,7 @@ type Journal struct {
 	HelperImage string            `json:"helperImage"`
 	KeepImages  bool              `json:"keepImages,omitempty"`
 	Labels      map[string]string `json:"labels,omitempty"`
+	Fingerprint string            `json:"fingerprint"`
 	State       string            `json:"state"`
 	StartedAt   time.Time         `json:"startedAt"`
 	UpdatedAt   time.Time         `json:"updatedAt"`
