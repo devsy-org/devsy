@@ -116,6 +116,9 @@ func (s *raceSuite) TestMacOSRacePathsCoverDarwinFiles() {
 			return err
 		}
 		if d.IsDir() {
+			if p != coverageRepoRoot && isNestedModule(p) {
+				return filepath.SkipDir
+			}
 			return skipRaceWalkDir(d.Name())
 		}
 		rel, relErr := filepath.Rel(coverageRepoRoot, p)
@@ -148,6 +151,11 @@ func racePathsCoverSiblings(patterns []string, rel string, existing []string) bo
 		}
 	}
 	return true
+}
+
+func isNestedModule(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, "go.mod"))
+	return err == nil
 }
 
 func goFilesIn(dir string) []string {
