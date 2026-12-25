@@ -24,6 +24,8 @@ import (
 // ShutdownGrace is the time allowed for cooperative shutdown work.
 const ShutdownGrace = 30 * time.Second
 
+const resultGrace = 2 * time.Second
+
 // Backend adds leased event sockets to the pool provider.
 type Backend interface {
 	provider.Provider
@@ -118,13 +120,17 @@ func serve(ctx context.Context, cfg runtimeConfig) error {
 		return err
 	}
 	handle := cfg.Handle
+	var runs *runService
 	if handle == nil {
-		handle = (socketAPI{store: cfg.store, peerUID: peerUID, runs: cfg.runService(eng, backend)}).handle
+		runs = cfg.runService(eng, backend)
+		handle = (socketAPI{store: cfg.store, peerUID: peerUID, runs: runs}).handle
 	}
 	stopSweep := sweep.start(ctx, next)
 	serveErr := slotsFor(cfg.Pool.Spec.Capacity).accept(ctx, listener, eng, handle)
 	stopSweep()
-	return errors.Join(serveErr, cfg.shutdown(eng, hub))
+	shutdownErr := cfg.shutdown(eng, hub)
+	runs.waitDelivered(resultGrace)
+	return errors.Join(serveErr, shutdownErr)
 }
 
 func (cfg runtimeConfig) shutdown(eng *engine.Engine, hub *channel.Hub) error {
