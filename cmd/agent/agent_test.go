@@ -217,8 +217,9 @@ func TestKeepLeavesAnUnrelatedCurrentFolderAlone(t *testing.T) {
 	local, base := hostRepo(t)
 	state, _ := keptElsewhere(t, local, base)
 	unrelated, _ := hostRepo(t)
-	hostGit(t, unrelated, "commit", "-q", "--amend", "--allow-empty", "-m", "another start",
-		"--author", "t <t@example.com>", "--date", "2001-01-01T00:00:00Z")
+	hostGit(t, unrelated, "-c", "user.name=t", "-c", "user.email=t@example.com",
+		"commit", "-q", "--amend", "--allow-empty", "-m", "another start",
+		"--date", "2001-01-01T00:00:00Z")
 	t.Chdir(unrelated)
 	c, fake := testClient(
 		reply(agenttask.Reply{State: &agenttask.State{Name: fixName, BaseHead: base}}),

@@ -199,7 +199,7 @@ func (s Store) spawn(ctx context.Context, state *State, env []string) (*State, e
 	if err := cmd.Start(); err != nil {
 		return nil, s.failStart(state, err)
 	}
-	_ = cmd.Process.Release()
+	go func() { _ = cmd.Wait() }()
 	return s.awaitSupervisor(state)
 }
 
