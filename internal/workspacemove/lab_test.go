@@ -153,6 +153,7 @@ func (l *lab) seed() {
 		"touch -d '2020-01-02 03:04:05' /home/vscode/hard",
 		"rm /etc/motd && echo 'export LAB=1' >> /etc/profile && mkdir -p /opt/lab/deep && echo nested > /opt/lab/deep/file",
 		"chown -R 1000:1000 /opt/lab && chmod 700 /opt/lab/deep",
+		"chmod 700 /etc/apk && chown 1000:1000 /etc/apk",
 	}, " && "))
 	require.NoError(l.t, syscall.Setxattr(filepath.Join(l.srcBind, "app.txt"), "user.note", []byte("keep me"), 0))
 	require.NoError(l.t, syscall.Setxattr(
@@ -211,8 +212,9 @@ func (l *lab) requireWorkspace(host Host) {
 	require.Equal(l.t, "200000|20000100000",
 		l.exec(host, "db", "psql", "-U", "postgres", "-tAc", "select count(*), sum(id) from orders"))
 	require.Equal(l.t, "labtool ok", l.exec(host, "dev", "labtool"))
-	require.Equal(l.t, "gone export LAB=1 nested 1000 700", l.exec(host, "dev", "sh", "-c",
-		"echo $(test -e /etc/motd || echo gone) $(tail -1 /etc/profile) $(cat /opt/lab/deep/file) $(stat -c '%u %a' /opt/lab/deep)"))
+	require.Equal(l.t, "gone export LAB=1 nested 1000 700 1000 700", l.exec(host, "dev", "sh", "-c",
+		"echo $(test -e /etc/motd || echo gone) $(tail -1 /etc/profile) $(cat /opt/lab/deep/file) "+
+			"$(stat -c '%u %a' /opt/lab/deep) $(stat -c '%u %a' /etc/apk)"))
 	require.Equal(l.t, "M app.txt\n?? new.txt",
 		l.exec(host, "dev", "git", "-c", "safe.directory=*", "-C", "/workspaces/shop", "status", "--porcelain"))
 	require.Equal(l.t, "version 2, not committed", l.exec(host, "dev", "cat", "/workspaces/shop/app.txt"))
