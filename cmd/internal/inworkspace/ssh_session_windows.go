@@ -3,6 +3,7 @@
 package inworkspace
 
 import (
+	"os"
 	"errors"
 	"time"
 )
@@ -22,5 +23,7 @@ func (f *sessionFiles) noteWaiting(_ time.Duration) {}
 func (f *sessionFiles) release() {}
 
 func sweepSessions(_ string, _ int) {}
+
+func notifyEviction(chan<- os.Signal) {}
 
 func hangUpSessionProcesses() {}

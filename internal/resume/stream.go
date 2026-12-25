@@ -39,6 +39,7 @@ type Options struct {
 	ReceiveBuffer int
 	PingInterval  time.Duration
 	SilenceLimit  time.Duration
+	OnResume      func(count uint64)
 }
 
 func (o Options) withDefaults() Options {
@@ -82,6 +83,7 @@ type Stream struct {
 	broken     uint64
 	detached   chan struct{}
 	attachedAt time.Time
+	resumes    uint64
 
 	closeSentAt    time.Time
 	remoteClosedAt time.Time
@@ -184,6 +186,12 @@ func (s *Stream) DetachedFor() time.Duration {
 	return time.Since(s.detachedAt)
 }
 
+func (s *Stream) Resumes() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.resumes
+}
+
 func (s *Stream) Attach(transport io.ReadWriteCloser) error {
 	detached := make(chan struct{})
 	generation, err := s.takeOver(transport, detached)
@@ -203,7 +211,7 @@ func (s *Stream) Attach(transport io.ReadWriteCloser) error {
 		close(detached)
 	}()
 
-	if err := s.handshake(transport); err != nil {
+	if err := s.handshake(transport, generation); err != nil {
 		return err
 	}
 
@@ -224,6 +232,7 @@ func (s *Stream) Attach(transport io.ReadWriteCloser) error {
 	close(stop)
 	_ = transport.Close()
 	s.mu.Lock()
+	s.broken = generation
 	s.cond.Broadcast()
 	s.mu.Unlock()
 	rerr := <-readErr
@@ -237,7 +246,7 @@ func (s *Stream) Attach(transport io.ReadWriteCloser) error {
 	return fmt.Errorf("%w: %w", ErrTransportLost, errors.Join(writeErr, rerr))
 }
 
-func (s *Stream) handshake(transport io.ReadWriteCloser) error {
+func (s *Stream) handshake(transport io.ReadWriteCloser, generation uint64) error {
 	stuck := time.AfterFunc(s.opts.SilenceLimit, func() { _ = transport.Close() })
 	defer stuck.Stop()
 	s.mu.Lock()
@@ -256,9 +265,15 @@ func (s *Stream) handshake(transport io.ReadWriteCloser) error {
 	if kind != frameHello {
 		return fmt.Errorf("%w: unexpected first frame %q", ErrTransportLost, kind)
 	}
-	if err := s.resumeFrom(peerReceived); err != nil {
-		s.Fail(err)
+	count, err := s.resumeFrom(generation, peerReceived)
+	if err != nil {
+		if !errors.Is(err, ErrTransportLost) {
+			s.Fail(err)
+		}
 		return err
+	}
+	if s.opts.OnResume != nil {
+		s.opts.OnResume(count)
 	}
 	return nil
 }
@@ -294,12 +309,15 @@ func (s *Stream) takeOver(transport io.ReadWriteCloser, detached chan struct{}) 
 	}
 }
 
-func (s *Stream) resumeFrom(peerReceived uint64) error {
+func (s *Stream) resumeFrom(generation, peerReceived uint64) (uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.generation != generation {
+		return 0, fmt.Errorf("%w: a newer connection took over", ErrTransportLost)
+	}
 	end := s.outBase + uint64(len(s.out))
 	if peerReceived < s.outBase || peerReceived > end {
-		return fmt.Errorf(
+		return 0, fmt.Errorf(
 			"%w (kept %d to %d, asked %d)", ErrOutOfSync, s.outBase, end, peerReceived,
 		)
 	}
@@ -309,8 +327,9 @@ func (s *Stream) resumeFrom(peerReceived uint64) error {
 	s.needAck = false
 	s.needPong = false
 	s.closeSent = false
+	s.resumes++
 	s.cond.Broadcast()
-	return nil
+	return s.resumes, nil
 }
 
 type pendingWrite struct {
@@ -471,10 +490,10 @@ func (s *Stream) acceptLocked(
 }
 
 func (s *Stream) acceptDataLocked(generation uint64, data []byte) bool {
-	for len(s.in) >= s.opts.ReceiveBuffer && s.generation == generation && !s.localClosed {
+	for len(s.in) >= s.opts.ReceiveBuffer && s.attachmentAliveLocked(generation) && !s.localClosed {
 		s.cond.Wait()
 	}
-	if s.generation != generation {
+	if !s.attachmentAliveLocked(generation) {
 		return false
 	}
 	s.lastSeen = time.Now()
@@ -482,6 +501,10 @@ func (s *Stream) acceptDataLocked(generation uint64, data []byte) bool {
 	s.received += uint64(len(data))
 	s.needAck = true
 	return true
+}
+
+func (s *Stream) attachmentAliveLocked(generation uint64) bool {
+	return s.generation == generation && s.broken != generation && s.failed == nil
 }
 
 func (s *Stream) acceptAckLocked(value uint64) error {

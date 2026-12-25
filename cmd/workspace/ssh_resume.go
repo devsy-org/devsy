@@ -113,6 +113,7 @@ func newStdioResume(stdin io.Reader, stdout io.Writer) (*stdioResume, error) {
 		id: hex.EncodeToString(raw),
 		stream: resume.NewStream(resume.Options{
 			PingInterval: resume.DefaultPingInterval,
+			OnResume:     logReconnect,
 		}),
 		done:   make(chan struct{}),
 		stdin:  stdin,
@@ -209,8 +210,6 @@ func (r *stdioResume) markAttached(attempt *attemptState) {
 	r.mu.Unlock()
 	if first {
 		go r.runStart()
-	} else {
-		log.Infof("Reconnected to the workspace")
 	}
 	attempt.markAttached()
 }
@@ -259,6 +258,12 @@ func (r *stdioResume) markLegacy(attempt *attemptState) {
 	r.legacy = true
 	r.mu.Unlock()
 	attempt.markAttached()
+}
+
+func logReconnect(count uint64) {
+	if count > 1 {
+		log.Infof("Reconnected to the workspace")
+	}
 }
 
 func readResumeBanner(reader io.Reader) (string, error) {
@@ -386,6 +391,8 @@ func (cmd *SSHCmd) resumeAttempt(
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
 ) (bool, error) {
+	before := cmd.resume.stream.Resumes()
+	resumed := func() bool { return cmd.resume.stream.Resumes() > before }
 	attempt := newAttemptState()
 	attached, detached := attempt.attached, attempt.detached
 	started, _, _ := cmd.resume.state()
@@ -405,7 +412,7 @@ func (cmd *SSHCmd) resumeAttempt(
 	}
 	select {
 	case err := <-result:
-		return wasClosed(attached), err
+		return resumed(), err
 	case <-limit:
 		cancel(resume.ErrTransportLost)
 		return false, waitAttempt(result, resume.ErrTransportLost)
@@ -413,7 +420,7 @@ func (cmd *SSHCmd) resumeAttempt(
 	}
 	select {
 	case err := <-result:
-		return true, err
+		return resumed(), err
 	case <-detached:
 		if legacy := cmd.resumeIsLegacy(); legacy {
 			return true, <-result
