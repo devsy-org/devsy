@@ -111,6 +111,7 @@ func (s Store) Remove(name string) error {
 		return fmt.Errorf("remove comparison %s: %w", name, err)
 	}
 	_ = os.Remove(filepath.Join(s.Root, name+".lock"))
+	_ = os.Remove(filepath.Join(s.Root, name+".run.log"))
 	return nil
 }
 
