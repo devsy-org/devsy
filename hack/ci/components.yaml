@@ -47,14 +47,14 @@ components:
   pool_docker:
     jobs: [pool-docker]
     paths: [main.go]
-    packages: [./pkg/pool/provider/docker, ./pkg/pool/imagebuild]
+    packages: [./internal/pool/provider/docker, ./internal/pool/imagebuild]
   gh_credentials:
     jobs: [github-credential-host-tests]
     paths: [e2e/cmd/ghfixture/**]
     packages:
       - ./internal/ghcredentials
-      - ./pkg/credentials
-      - ./pkg/tunnel
+      - ./internal/credentials
+      - ./internal/tunnel
       - ./e2e/framework/ghfixture
   provider_update:
     jobs: [provider-update-windows]

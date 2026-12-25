@@ -1,7 +1,7 @@
 package mcp
 
 import (
-	"github.com/devsy-org/devsy/pkg/clierr"
+	"github.com/devsy-org/devsy/internal/clierr"
 )
 
 type ErrorPayload struct {

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/types"
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/gofrs/flock"
 	"sigs.k8s.io/yaml"
 )

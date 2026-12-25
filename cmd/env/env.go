@@ -2,8 +2,8 @@ package env
 
 import (
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/envstore"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/envstore"
 	"github.com/spf13/cobra"
 )
 

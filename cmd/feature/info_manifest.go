@@ -6,9 +6,9 @@ import (
 	"strconv"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/devcontainer/feature"
-	"github.com/devsy-org/devsy/pkg/output"
-	"github.com/devsy-org/devsy/pkg/table"
+	"github.com/devsy-org/devsy/internal/devcontainer/feature"
+	"github.com/devsy-org/devsy/internal/output"
+	"github.com/devsy-org/devsy/internal/table"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/spf13/cobra"

@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/providercatalog"
-	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

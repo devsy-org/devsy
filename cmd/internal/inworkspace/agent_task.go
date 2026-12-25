@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/agenttask"
-	agentd "github.com/devsy-org/devsy/pkg/daemon/agent"
+	agentd "github.com/devsy-org/devsy/internal/daemon/agent"
 	"github.com/spf13/cobra"
 )
 

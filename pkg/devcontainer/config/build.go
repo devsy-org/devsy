@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/dockerfile"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/dockerfile"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 )
 
 const (

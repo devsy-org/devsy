@@ -10,9 +10,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/devcontainer"
 	"github.com/devsy-org/devsy/internal/workspacemove"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/devcontainer"
 	"github.com/devsy-org/devsy/pkg/provider"
 )
 

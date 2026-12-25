@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/providercatalog"
+	"github.com/devsy-org/devsy/internal/version"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/version"
 )
 
 const catalogTimeout = 5 * time.Second

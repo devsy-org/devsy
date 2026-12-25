@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/exitcode"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/exitcode"
 	"github.com/stretchr/testify/require"
 )
 

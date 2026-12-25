@@ -1,8 +1,8 @@
 package provider
 
 import (
-	"github.com/devsy-org/devsy/pkg/git"
-	"github.com/devsy-org/devsy/pkg/types"
+	"github.com/devsy-org/devsy/internal/git"
+	"github.com/devsy-org/devsy/internal/types"
 )
 
 type ContainerWorkspaceInfo struct {

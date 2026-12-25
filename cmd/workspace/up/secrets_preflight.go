@@ -7,10 +7,10 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/cmd/internal/secretstore"
+	"github.com/devsy-org/devsy/internal/envstore"
+	"github.com/devsy-org/devsy/internal/secrets"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcontainerconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/envstore"
-	"github.com/devsy-org/devsy/pkg/secrets"
 )
 
 func (cmd *UpCmd) unlockOptions() secrets.StoreOptions {

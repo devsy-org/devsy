@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"os"
 
-	agentsnapshot "github.com/devsy-org/devsy/pkg/agent/snapshot"
-	"github.com/devsy-org/devsy/pkg/agent/tunnel"
-	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
+	agentsnapshot "github.com/devsy-org/devsy/internal/agent/snapshot"
+	"github.com/devsy-org/devsy/internal/agent/tunnel"
+	"github.com/devsy-org/devsy/internal/agent/tunnelserver"
+	"github.com/devsy-org/devsy/internal/devcontainer/setup"
+	"github.com/devsy-org/devsy/internal/extract"
 	config2 "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/devcontainer/setup"
-	"github.com/devsy-org/devsy/pkg/extract"
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 )
@@ -80,7 +80,7 @@ func restoreSnapshotMounts(
 }
 
 // synthesizedDevContainerName is the devcontainer.json devsy synthesizes for
-// image/none-sourced workspaces (pkg/devcontainer's saveSynthesizedConfig). A
+// image/none-sourced workspaces (internal/devcontainer's saveSynthesizedConfig). A
 // snapshot-sourced restore gets one too, written into the mount target before
 // syncMounts ever runs, so it must not count as "already has content" below.
 var synthesizedDevContainerName = ".devcontainer." + config2.BinaryName + ".json"

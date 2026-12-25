@@ -11,13 +11,13 @@ import (
 	"strings"
 
 	"al.essio.dev/pkg/shellescape"
+	devagent "github.com/devsy-org/devsy/internal/agent"
+	"github.com/devsy-org/devsy/internal/options"
 	"github.com/devsy-org/devsy/internal/workspacemove"
-	devagent "github.com/devsy-org/devsy/pkg/agent"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/options"
 	"github.com/devsy-org/devsy/pkg/provider"
 	workspacepkg "github.com/devsy-org/devsy/pkg/workspace"
 )

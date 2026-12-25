@@ -8,9 +8,9 @@ import (
 	"os"
 	"strings"
 
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	devsyhttp "github.com/devsy-org/devsy/pkg/http"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	devsyhttp "github.com/devsy-org/devsy/internal/http"
 	"github.com/spf13/cobra"
 )
 

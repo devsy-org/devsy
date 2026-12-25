@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/devsy-org/devsy/pkg/apple"
+	"github.com/devsy-org/devsy/internal/apple"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"

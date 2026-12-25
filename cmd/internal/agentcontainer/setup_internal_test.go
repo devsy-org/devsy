@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/compress"
+	"github.com/devsy-org/devsy/internal/compress"
+	pkgsnapshot "github.com/devsy-org/devsy/internal/snapshot"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
-	pkgsnapshot "github.com/devsy-org/devsy/pkg/snapshot"
 	"github.com/google/go-containerregistry/pkg/registry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

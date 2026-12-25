@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/clierr"
-	"github.com/devsy-org/devsy/pkg/download"
-	devsyhttp "github.com/devsy-org/devsy/pkg/http"
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/download"
+	devsyhttp "github.com/devsy-org/devsy/internal/http"
 )
 
 type githubRelease struct {

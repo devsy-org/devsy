@@ -6,9 +6,9 @@ import (
 	"io"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/output"
-	"github.com/devsy-org/devsy/pkg/pool/audit"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/output"
+	"github.com/devsy-org/devsy/internal/pool/audit"
 	"github.com/spf13/cobra"
 )
 

@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/gateway"
-	"github.com/devsy-org/devsy/pkg/tunnel"
+	"github.com/devsy-org/devsy/internal/tunnel"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 )

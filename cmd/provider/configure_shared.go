@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/devsy-org/devsy/internal/flags/names"
+	options2 "github.com/devsy-org/devsy/internal/options"
+	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
-	options2 "github.com/devsy-org/devsy/pkg/options"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/status"
 	"github.com/spf13/pflag"
 )
 
@@ -23,7 +23,7 @@ import (
 // the new prompts; when true, the user is asked from scratch.
 //
 // Note: this does NOT control stale-data pruning. The downstream
-// resolver (pkg/options/resolver) always prunes keys absent from the
+// resolver (internal/options/resolver) always prunes keys absent from the
 // new schema and re-resolves values that fail validation, regardless
 // of this flag.
 type ProviderOptionsConfig struct {

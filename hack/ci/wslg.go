@@ -23,7 +23,7 @@ const (
 	wslgTestVerbose = "-test.v"
 )
 
-var wslgPackages = [...]string{"pkg/wslg", "pkg/compose"}
+var wslgPackages = [...]string{"internal/wslg", "internal/compose"}
 
 func wslgCLI(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 || (args[0] != "build" && args[0] != wslgTestMode) {

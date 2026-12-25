@@ -5,7 +5,7 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/internal/ocipublish"
-	"github.com/devsy-org/devsy/pkg/image"
+	"github.com/devsy-org/devsy/internal/image"
 	"github.com/spf13/cobra"
 )
 

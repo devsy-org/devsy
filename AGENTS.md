@@ -54,9 +54,9 @@ The host looks for the workspace agent in this order: `DEVSY_AGENT_BINARY`, a `d
 
 `DEVSY_AGENT_URL` overrides the URL the host downloads the agent binary from. By default the host fetches the agent binary from the published GitHub release; for local development testing, point it at a locally served binary instead.
 
-Resolution order (`pkg/options/resolve.go`): the `DEVSY_AGENT_URL` environment variable, then the `AGENT_URL` context option, then the GitHub release default.
+Resolution order (`internal/options/resolve.go`): the `DEVSY_AGENT_URL` environment variable, then the `AGENT_URL` context option, then the GitHub release default.
 
-Setting `DEVSY_AGENT_URL` has two side effects in `pkg/agent/inject.go`: the host downloads the agent binary from the override URL (`PreferDownloadFromRemoteUrl = true`) and skips the remote version check (`SkipVersionCheck = true`), so a locally built development binary works without a matching released version.
+Setting `DEVSY_AGENT_URL` has two side effects in `internal/agent/inject.go`: the host downloads the agent binary from the override URL (`PreferDownloadFromRemoteUrl = true`) and skips the remote version check (`SkipVersionCheck = true`), so a locally built development binary works without a matching released version.
 
 Local setup:
 
@@ -130,7 +130,7 @@ Run the real VM specs on Linux with KVM before claiming parity.
 - **Linter**: `golangci-lint` via `mise run cli:lint` (or `mise run cli:lint:fix`). Run `mise run cli:lint:ci` before pushing changes.
 - **New and changed code must pass every rule in `.golangci.yaml`.** CI reports only changed lines, so `mise run cli:lint` also lists older findings. Fix the older findings in code you are already changing when the fix stays small. Packages listed in `hack/lint-clean-packages.txt` must have no findings at all; add a package to the list when you clear its last one.
 - **Design limits**: keep functions within cognitive complexity 15 and cyclomatic complexity 8, at most 4 parameters, 3 results, 3 levels of nesting and 500 lines of code per non-test file. Split by responsibility instead of passing boolean control flags.
-- **Dependency direction** (`depguard`): only `cmd/` may import `pkg/pool`; Cobra stays in `cmd/`, `pkg/clihelp`, `pkg/flags` and `pkg/telemetry` among production code; `pkg/config` and `pkg/types` import no other Devsy package except `pkg/types` and `pkg/version`.
+- **Dependency direction** (`depguard`): only `cmd/` may import `internal/pool`; Cobra stays in `cmd/`, `internal/clihelp`, `internal/flags` and `internal/telemetry` among production code; `pkg/config` and `internal/types` import no other Devsy package except `internal/types` and `internal/version`.
 
 ### TypeScript / Svelte Code Style
 

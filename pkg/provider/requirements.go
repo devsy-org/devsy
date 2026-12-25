@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/blang/semver/v4"
-	"github.com/devsy-org/devsy/pkg/clierr"
+	"github.com/devsy-org/devsy/internal/clierr"
 )
 
 type ProviderRequirements struct {

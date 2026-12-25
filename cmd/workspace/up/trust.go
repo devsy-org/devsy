@@ -11,14 +11,14 @@ import (
 	"unicode"
 
 	"al.essio.dev/pkg/shellescape"
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/restricted"
+	"github.com/devsy-org/devsy/internal/terminal"
+	"github.com/devsy-org/devsy/internal/trust"
 	client2 "github.com/devsy-org/devsy/pkg/client"
-	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/terminal"
-	"github.com/devsy-org/devsy/pkg/trust"
 )
 
 var canAskForTrust = func() bool {

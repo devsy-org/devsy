@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/homedir"
+	devsshagent "github.com/devsy-org/devsy/internal/ssh/agent"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/log"
-	devsshagent "github.com/devsy-org/devsy/pkg/ssh/agent"
 	"golang.org/x/crypto/ssh"
 )
 

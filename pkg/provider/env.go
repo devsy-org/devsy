@@ -8,9 +8,9 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/version"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/version"
 )
 
 func combineOptions(

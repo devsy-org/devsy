@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
+	agentd "github.com/devsy-org/devsy/internal/daemon/agent"
 	"github.com/devsy-org/devsy/pkg/config"
-	agentd "github.com/devsy-org/devsy/pkg/daemon/agent"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

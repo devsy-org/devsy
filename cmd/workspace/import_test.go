@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	snapshotpkg "github.com/devsy-org/devsy/internal/snapshot"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/provider"
-	snapshotpkg "github.com/devsy-org/devsy/pkg/snapshot"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

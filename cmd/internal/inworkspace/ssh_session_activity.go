@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	agentd "github.com/devsy-org/devsy/pkg/daemon/agent"
+	agentd "github.com/devsy-org/devsy/internal/daemon/agent"
 	"github.com/devsy-org/devsy/pkg/log"
 )
 

@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/cliruntime"
-	"github.com/devsy-org/devsy/pkg/docker"
+	"github.com/devsy-org/devsy/internal/docker"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/stretchr/testify/suite"
 )

@@ -22,7 +22,7 @@ import (
 
 	"github.com/devsy-org/devsy/e2e/framework"
 	"github.com/devsy-org/devsy/e2e/framework/ghfixture"
-	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
+	"github.com/devsy-org/devsy/internal/agent/tunnelserver"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/stretchr/testify/require"
 )

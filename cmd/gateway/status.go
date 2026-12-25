@@ -7,7 +7,7 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/gateway"
-	"github.com/devsy-org/devsy/pkg/telemetry"
+	"github.com/devsy-org/devsy/internal/telemetry"
 	"github.com/spf13/cobra"
 )
 

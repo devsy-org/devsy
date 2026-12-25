@@ -7,10 +7,10 @@ import (
 	"os"
 
 	"github.com/devsy-org/devsy/cmd/machine"
+	"github.com/devsy-org/devsy/internal/tunnel"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	devssh "github.com/devsy-org/devsy/pkg/ssh"
-	"github.com/devsy-org/devsy/pkg/tunnel"
 )
 
 func (cmd *SSHCmd) runInteractiveResumable(

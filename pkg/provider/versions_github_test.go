@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/clierr"
+	"github.com/devsy-org/devsy/internal/clierr"
 )
 
 func TestListGitHubReleases_Success(t *testing.T) {

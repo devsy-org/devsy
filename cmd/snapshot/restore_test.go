@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
+	pkgsnapshot "github.com/devsy-org/devsy/internal/snapshot"
 	"github.com/devsy-org/devsy/pkg/provider"
-	pkgsnapshot "github.com/devsy-org/devsy/pkg/snapshot"
 	"github.com/stretchr/testify/require"
 )
 

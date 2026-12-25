@@ -4,8 +4,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/types"
 	"sigs.k8s.io/yaml"
 )
 
@@ -207,7 +207,7 @@ type runAsFields struct {
 // unmarshalInlineOrFile parses raw as inline YAML into out, falling back to
 // treating raw as a file path on failure. It mirrors the Kubernetes driver's
 // own dual-mode parsing of AGENT_SECURITY_CONTEXT and POD_MANIFEST_TEMPLATE
-// (pkg/driver/kubernetes: parseSecurityContext, getPodTemplate).
+// (internal/driver/kubernetes: parseSecurityContext, getPodTemplate).
 func unmarshalInlineOrFile(raw string, out any) error {
 	if err := yaml.Unmarshal([]byte(raw), out); err == nil {
 		return nil
@@ -264,7 +264,7 @@ func podManifestRunAsFields(podManifestTemplate string) (pod, container *runAsFi
 // effectiveKubernetesRunAsFields resolves the run-as fields Devsy's
 // Kubernetes driver actually applies to the "devsy" container. Container-level
 // fields from podManifestTemplate override AGENT_SECURITY_CONTEXT fields,
-// which override pod-level fields (pkg/driver/kubernetes: resolveContainer-
+// which override pod-level fields (internal/driver/kubernetes: resolveContainer-
 // SecurityContext, mergeContainer). The generated default container security
 // context explicitly runs as root, so pod-level fields are effective only when
 // strict security or an agent security context removes those defaults.
