@@ -451,10 +451,6 @@ func (cmd *UpCmd) ensureArgs(args []string) []string {
 	return args
 }
 
-func (cmd *UpCmd) ensureArgsForFromSnapshot(args []string) []string {
-	return cmd.ensureArgs(args)
-}
-
 func checkFeatures(raw string) error {
 	if raw == "" {
 		return nil

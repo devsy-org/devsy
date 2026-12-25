@@ -816,10 +816,6 @@ func blockedWorkspaceStatus(
 	}
 }
 
-func diagnosticsWorkspaceStatuses(configs []string) []machinediagnostics.WorkspaceStatus {
-	return evaluateMachineInactivity(configs, activityHeartbeat(), "", time.Now()).statuses
-}
-
 func workspaceIDFromConfig(path string) string {
 	parent := filepath.Dir(path)
 	if filepath.Base(parent) == "agent" {

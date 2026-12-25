@@ -75,7 +75,7 @@ func TestProviderExecHandlerExportsUnsetAndWorkingDirectory(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	err = RunEmulatedShell(context.Background(), &CommandRunner{
-		Command: command, ExecHandler: ProviderExecHandler(),
+		Command: command, ExecHandler: providerExecHandler(nil),
 		Environ: append(os.Environ(), "DEVSY_PROVIDER_EXEC_HELPER=1", "MISSING=should-be-unset"),
 		Stdout:  &stdout, Stderr: &stderr,
 	})
@@ -104,7 +104,7 @@ func TestProviderExecHandlerKeepsOutputAfterInputEOF(t *testing.T) {
 			"DEVSY_PROVIDER_EXEC_HELPER=1",
 			"DEVSY_PROVIDER_EXEC_EXIT=read-eof",
 		),
-		ExecHandler: ProviderExecHandler(),
+		ExecHandler: providerExecHandler(nil),
 		Stdin:       strings.NewReader("payload"),
 		Stdout:      &stdout,
 	})
@@ -124,7 +124,7 @@ func TestProviderExecHandlerExitStatuses(t *testing.T) {
 		var stderr bytes.Buffer
 		err := RunEmulatedShell(context.Background(), &CommandRunner{
 			Command:     tc.command,
-			ExecHandler: ProviderExecHandler(),
+			ExecHandler: providerExecHandler(nil),
 			Environ:     os.Environ(),
 			Stderr:      &stderr,
 		})
@@ -148,7 +148,7 @@ func TestProviderExecHandlerCancellationReturnsCause(t *testing.T) {
 		finished <- RunEmulatedShell(ctx, &CommandRunner{
 			Command:     strconv.Quote(binary) + " -test.run=^TestProviderExecHelper$",
 			Environ:     append(os.Environ(), "DEVSY_PROVIDER_EXEC_HELPER=1", "DEVSY_PROVIDER_EXEC_EXIT=wait"),
-			ExecHandler: ProviderExecHandler(), Stdout: &shellReadyWriter{ready: ready},
+			ExecHandler: providerExecHandler(nil), Stdout: &shellReadyWriter{ready: ready},
 		})
 	}()
 	select {
