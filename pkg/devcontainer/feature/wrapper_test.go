@@ -33,7 +33,9 @@ func TestInstallWrapperSaysWhenBashIsMissing(t *testing.T) {
 		filepath.Join(featureDir, "devcontainer-features.env"):  "",
 		filepath.Join(featureDir, "install.sh"):                 "#!/usr/bin/env bash\n",
 		filepath.Join(featureDir, "devcontainer-features-install.sh"): GetFeatureInstallWrapperScript(
-			"node", &config.FeatureConfig{Name: "Node.js"}, nil,
+			"node",
+			&config.FeatureConfig{Name: "Node"},
+			nil,
 		),
 	}
 	for path, content := range files {

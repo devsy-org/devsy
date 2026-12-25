@@ -84,7 +84,8 @@ echo '` + optionsIndented + `'
 echo ===========================================================================
 
 if ! command -v bash >/dev/null 2>&1 && head -n 1 ./install.sh | grep -qw bash; then
-	echo 'ERROR: This Feature needs bash, which this image does not have. Use an image that includes bash, such as a Debian or Ubuntu one.'
+	echo 'ERROR: This Feature needs bash, which this image does not have.'
+	echo 'Use an image that includes bash, such as a Debian or Ubuntu one.'
 	exit 127
 fi
 
