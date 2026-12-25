@@ -13,6 +13,7 @@ const (
 	maxOutputChunk    = 32 << 10
 	maxRunFollowers   = 4
 	maxTotalFollowers = 16
+	maxLiveOutput     = 2 * provider.MaxExecOutputCap
 )
 
 type history struct {
@@ -21,6 +22,8 @@ type history struct {
 	frames    []frame
 	changed   chan struct{}
 	cancel    context.CancelFunc
+	liveBytes int
+	liveFrom  int
 }
 
 func (f frame) terminal() bool { return f.Type == frameExit || f.Type == frameError }
@@ -42,6 +45,22 @@ func (h *history) add(f frame) {
 	h.changed = make(chan struct{})
 }
 
+func (h *history) addLive(f frame) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.frames = append(h.frames, f)
+	h.liveBytes += len(f.Data)
+	for ; h.liveBytes > maxLiveOutput && h.liveFrom < len(h.frames)-1; h.liveFrom++ {
+		old := h.frames[h.liveFrom]
+		if old.Type == "stdout" || old.Type == "stderr" {
+			h.liveBytes -= len(old.Data)
+			h.frames[h.liveFrom] = frame{}
+		}
+	}
+	close(h.changed)
+	h.changed = make(chan struct{})
+}
+
 func (h *history) output(kind string, data []byte) {
 	for chunk := range slices.Chunk(data[max(len(data)-provider.MaxExecOutputCap, 0):], maxOutputChunk) {
 		h.add(frame{Type: kind, Data: chunk})
@@ -57,10 +76,10 @@ func (h *history) followFrom(
 ) (next int, finished bool) {
 	for {
 		h.mu.Lock()
-		frames, changed := h.frames[offset:], h.changed
+		frames, changed := slices.Clone(h.frames[offset:]), h.changed
 		h.mu.Unlock()
 		for _, f := range frames {
-			if send(f) != nil || f.terminal() {
+			if f.Type != "" && (send(f) != nil || f.terminal()) {
 				return offset, true
 			}
 			offset++
@@ -78,7 +97,7 @@ func (h *history) flush(offset int, send func(frame) error) {
 	frames := slices.Clone(h.frames[offset:])
 	h.mu.Unlock()
 	for _, f := range frames {
-		if send(f) != nil || f.terminal() {
+		if f.Type != "" && (send(f) != nil || f.terminal()) {
 			return
 		}
 	}

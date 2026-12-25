@@ -112,3 +112,20 @@ func TestAPIReadsFallBackWhenTheAPIFails(t *testing.T) {
 	_, ok = reads.read(t.Context(), call)
 	assert.False(t, ok)
 }
+
+func TestLiveWriterReportsEachWriteAndKeepsTheTail(t *testing.T) {
+	var seen []string
+	tail := &tailBuffer{limit: 4}
+	w := liveWriter{tail: tail, stream: "stderr", output: func(stream string, data []byte) {
+		seen = append(seen, stream+":"+string(data))
+	}}
+	for _, part := range []string{"abc", "", "def"} {
+		n, err := w.Write([]byte(part))
+		require.NoError(t, err)
+		assert.Equal(t, len(part), n)
+	}
+	assert.Equal(t, []string{"stderr:abc", "stderr:def"}, seen)
+	assert.Equal(t, "cdef", string(tail.bytes()))
+	_, err := liveWriter{tail: tail}.Write([]byte("g"))
+	require.NoError(t, err)
+}

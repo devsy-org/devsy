@@ -115,6 +115,7 @@ func execStreamRequest(req provider.ExecRequest) StreamRequest {
 		Argv: req.Argv, MaxStdout: provider.ClampExecOutputCap(req.MaxStdout),
 		MaxStderr: provider.ClampExecOutputCap(req.MaxStderr),
 		Stdin:     req.Stdin,
+		Output:    req.Output,
 	}
 	for _, name := range slices.Sorted(maps.Keys(req.Env)) {
 		out.Env = append(out.Env, name+"="+req.Env[name])
