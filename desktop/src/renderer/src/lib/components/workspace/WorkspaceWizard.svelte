@@ -1687,7 +1687,7 @@ function selectTemplate(t: { name: string; source: string }) {
             timeline={launchTimeline}
             running={launchRunning || launchConfirmationState === "confirming"}
             error={launchError || undefined}
-            friendly={launchError ? friendlyError(launchFailure) : undefined}
+            friendly={launchError ? friendlyError((jobMatchesAttempt ? launchJob?.failure : undefined) ?? launchFailure) : undefined}
             confirmationState={launchConfirmationState}
             logError={launchLogError}
             refreshError={launchStatusRefreshError ?? undefined}
