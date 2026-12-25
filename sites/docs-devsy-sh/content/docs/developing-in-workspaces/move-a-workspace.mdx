@@ -39,7 +39,8 @@ If a step fails, Devsy removes the copy and starts the original again. If the co
 ## Limits
 
 - Both sides must be Docker providers (`devsy provider add docker`, with `DOCKER_HOST` for the other machine). SSH and cloud machine providers are not supported yet.
-- Single-container workspaces only. Docker Compose workspaces are refused.
+- Docker Compose workspaces move with all their services and volumes, but not over an `ssh://` Docker host.
+- Undoing a move discards anything you did on the copy after it started.
 - The same processor type on both machines. A move from an Apple Silicon Mac to an x86 server is refused.
 - Data travels through your computer, and the workspace is down while it is copied.
 - The project folder is created at the same path on the other machine.
