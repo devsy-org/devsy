@@ -102,7 +102,11 @@ func registerLandTool(s *sdkmcp.Server, cmd *ServeCmd) {
 	) (*sdkmcp.CallToolResult, any, error) {
 		out, err := cmd.land(ctx, in)
 		if err != nil {
-			return errorResult(err), nil, nil
+			failed := errorResult(err)
+			if len(out.Results) > 0 {
+				failed.Content = append(failed.Content, jsonText(out).Content...)
+			}
+			return failed, nil, nil
 		}
 		return jsonText(out), out, nil
 	}))

@@ -20,6 +20,7 @@ const (
 	defaultCheckLimit = 10 * time.Minute
 	markerFile        = ".devsy-land"
 	staleExit         = 97
+	staleNotice       = "devsy-land: the workspace shows other files"
 )
 
 func (l *lander) workspaceID() string {
@@ -27,14 +28,27 @@ func (l *lander) workspaceID() string {
 	return "land-" + hex.EncodeToString(sum[:5])
 }
 
-func (l *lander) removeWorkspace(ctx context.Context) {
+func (l *lander) removeWorkspace(ctx context.Context) error {
 	l.ready = false
 	if l.req.Workspaces == nil {
-		return
+		return nil
 	}
 	log, closeLog := l.openLog("workspace.log")
 	defer closeLog()
-	_ = l.req.Workspaces.Delete(ctx, l.workspaceID(), log)
+	if err := l.req.Workspaces.Delete(ctx, l.workspaceID(), log); err != nil {
+		return fmt.Errorf(
+			"remove the workspace for the checks (see %s): %w",
+			filepath.Join(l.dir, "logs", "workspace.log"),
+			err,
+		)
+	}
+	return nil
+}
+
+func (l *lander) dropWorkspace(ctx context.Context) {
+	_ = l.removeWorkspace(ctx)
+	l.log.Setup = ""
+	_ = l.saveLog()
 }
 
 func (l *lander) openLog(name string) (log *os.File, closeLog func()) {
@@ -48,19 +62,19 @@ func (l *lander) openLog(name string) (log *os.File, closeLog func()) {
 }
 
 func (l *lander) setup() string {
-	tree, _ := git(l.scratch, "rev-parse", "-q", "--verify", "HEAD:.devcontainer")
-	file, _ := git(l.scratch, "rev-parse", "-q", "--verify", "HEAD:.devcontainer.json")
+	tree, _ := git(l.scratch, "rev-parse", "-q", "--verify", l.exported+":.devcontainer")
+	file, _ := git(l.scratch, "rev-parse", "-q", "--verify", l.exported+":.devcontainer.json")
 	return fmt.Sprintf("%s %s trusted=%t", tree, file, l.req.Trust)
 }
 
 func (l *lander) workspace(ctx context.Context) error {
-	if l.ready {
-		return nil
-	}
 	if l.req.Workspaces == nil {
 		return errors.New("no way to start a workspace for the checks")
 	}
 	setup := l.setup()
+	if l.ready && l.log.Setup == setup {
+		return nil
+	}
 	if !l.req.Fresh && l.log.Setup == setup && l.exec(ctx, "true", nil) == nil {
 		l.ready = true
 		return nil
@@ -69,7 +83,9 @@ func (l *lander) workspace(ctx context.Context) error {
 }
 
 func (l *lander) rebuild(ctx context.Context, setup string) error {
-	l.removeWorkspace(ctx)
+	if err := l.removeWorkspace(ctx); err != nil {
+		return err
+	}
 	log, closeLog := l.openLog("workspace.log")
 	defer closeLog()
 	err := l.req.Workspaces.Up(ctx, batch.UpRequest{
@@ -99,9 +115,10 @@ func (l *lander) exec(ctx context.Context, script string, out *bytes.Buffer) err
 
 func (l *lander) guarded(command string) string {
 	return fmt.Sprintf(
-		"test \"$(cat %s 2>/dev/null)\" = %s || exit %d\n%s",
+		"test \"$(cat %s 2>/dev/null)\" = %s || { echo '%s'; exit %d; }\n%s",
 		markerFile,
 		l.exported,
+		staleNotice,
 		staleExit,
 		command,
 	)
@@ -112,19 +129,23 @@ func (l *lander) run(
 	command, logFile string,
 ) (out string, code int, err error) {
 	out, code, err = l.runOnce(ctx, command, logFile)
-	if err == nil && code == staleExit {
+	if err == nil && stale(out, code) {
 		if err := l.rebuild(ctx, l.setup()); err != nil {
 			l.broken = err
 			return err.Error(), -1, err
 		}
 		out, code, err = l.runOnce(ctx, command, logFile)
-		if err == nil && code == staleExit {
+		if err == nil && stale(out, code) {
 			err = errors.New("the workspace does not show the files that are being checked")
 			l.broken = err
 			return err.Error(), -1, err
 		}
 	}
 	return out, code, err
+}
+
+func stale(out string, code int) bool {
+	return code == staleExit && strings.Contains(out, staleNotice)
 }
 
 func (l *lander) runOnce(
@@ -151,9 +172,7 @@ func (l *lander) runOnce(
 		return out.String(), -1, ctx.Err()
 	}
 	if limited.Err() != nil {
-		l.removeWorkspace(context.WithoutCancel(ctx))
-		l.log.Setup = ""
-		_ = l.saveLog()
+		l.dropWorkspace(context.WithoutCancel(ctx))
 		return out.String() + "\nstopped: the check ran longer than " + limit.String(), -1, nil
 	}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
@@ -186,28 +205,43 @@ func (l *lander) export(commit string) error {
 	if err := l.emptyCopy(); err != nil {
 		return err
 	}
-	//nolint:gosec // sha comes from git rev-parse
-	archive := exec.CommandContext(context.Background(), "git", "archive", "--format=tar", sha)
-	archive.Dir = l.scratch
-	//nolint:gosec // the folder is in the state folder
-	unpack := exec.CommandContext(context.Background(), "tar", "-x", "-C", l.copy)
-	pipe, err := archive.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	unpack.Stdin = pipe
-	if err := unpack.Start(); err != nil {
-		return err
-	}
-	if err := errors.Join(archive.Run(), unpack.Wait()); err != nil {
+	if err := l.checkOut(sha); err != nil {
 		return fmt.Errorf("copy the files for the checks: %w", err)
 	}
 	l.exported = sha
+	return writeMarker(filepath.Join(l.copy, markerFile), sha)
+}
+
+func (l *lander) checkOut(sha string) error {
+	index := []string{"GIT_INDEX_FILE=" + filepath.Join(l.dir, "export-index")}
+	if _, err := gitWith(l.scratch, index, "read-tree", sha); err != nil {
+		return err
+	}
+	_, err := gitWith(l.scratch, index, "checkout-index", "-a", "-f", "--prefix="+l.copy+"/")
+	return err
+}
+
+func writeMarker(path, sha string) error {
 	//nolint:gosec // the workspace's own user must be able to read it
-	return os.WriteFile(filepath.Join(l.copy, markerFile), []byte(sha+"\n"), 0o644)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf(
+			"the files to check contain %s, which devsy land writes itself",
+			markerFile,
+		)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = file.WriteString(sha + "\n")
+	return errors.Join(err, file.Close())
 }
 
 func git(dir string, args ...string) (string, error) {
+	return gitWith(dir, nil, args...)
+}
+
+func gitWith(dir string, env []string, args ...string) (string, error) {
 	full := append(
 		[]string{"-c", "commit.gpgsign=false", "-c", "advice.detachedHead=false"},
 		args...)
@@ -217,6 +251,7 @@ func git(dir string, args ...string) (string, error) {
 	cmd.Env = append(os.Environ(),
 		"GIT_AUTHOR_NAME=devsy land", "GIT_AUTHOR_EMAIL=land@devsy.invalid",
 		"GIT_COMMITTER_NAME=devsy land", "GIT_COMMITTER_EMAIL=land@devsy.invalid")
+	cmd.Env = append(cmd.Env, env...)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out

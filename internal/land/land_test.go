@@ -65,6 +65,7 @@ func TestLandSuite(t *testing.T) {
 const (
 	sharedBranch = "team/shop"
 	taxFile      = "tax.txt"
+	discountFile = "discount.txt"
 	listFile     = "list.txt"
 	csvFile      = "csv.txt"
 	jsonFile     = "json.txt"
@@ -84,7 +85,7 @@ func (s *LandSuite) SetupTest() {
 }
 
 func (s *LandSuite) TestResultsThatPassAloneAndFailTogether() {
-	s.branch("discount", "main", map[string]string{"discount.txt": "d\n"})
+	s.branch("discount", "main", map[string]string{discountFile: "d\n"})
 	s.branch("tax", "main", map[string]string{taxFile: "t\n"})
 	s.Equal(Added, s.add("discount").Outcome)
 	before := s.tip()
@@ -188,7 +189,7 @@ func (s *LandSuite) TestSeveralResultsAreCheckedTogetherAndToldApart() {
 	s.branch("price", "main", map[string]string{"price.txt": "p\n"})
 	s.Equal(Added, s.add("price").Outcome)
 	s.branch("csv", sharedBranch, map[string]string{listFile: "one\ncsv\n"})
-	s.branch("discount", sharedBranch, map[string]string{"discount.txt": "d\n"})
+	s.branch("discount", sharedBranch, map[string]string{discountFile: "d\n"})
 	s.branch("tax", sharedBranch, map[string]string{taxFile: "t\n"})
 	s.branch("json", sharedBranch, map[string]string{listFile: "one\njson\n"})
 	var items []Item
@@ -244,6 +245,74 @@ func (s *LandSuite) TestRecordIsJSONAnAgentCanRead() {
 	s.Require().NoError(err)
 	s.Contains(string(raw), `"outcome":"added"`)
 	s.NotContains(string(raw), "Workspaces")
+}
+
+func (s *LandSuite) TestResultCannotWriteThroughTheMarker() {
+	outside := filepath.Join(s.T().TempDir(), "outside")
+	s.Require().NoError(os.WriteFile(outside, []byte("keep"), 0o600))
+	s.git("checkout", "-q", "-b", "work/evil", "main")
+	s.Require().NoError(os.Symlink(outside, filepath.Join(s.repo, markerFile)))
+	s.commit("marker")
+	s.git("checkout", "-q", "main")
+	_, err := Add(context.Background(), s.request("evil"))
+	s.Require().ErrorContains(err, markerFile)
+	raw, err := os.ReadFile(outside) //nolint:gosec // a file the test wrote
+	s.Require().NoError(err)
+	s.Equal("keep", string(raw))
+}
+
+func (s *LandSuite) TestChecksSeeFilesThatArchivesLeaveOut() {
+	s.branch("hidden", "main", map[string]string{
+		".gitattributes": "both.txt export-ignore\n",
+		"both.txt":       "b\n",
+		discountFile:     "d\n",
+		taxFile:          "t\n",
+	})
+	s.Equal(Added, s.add("hidden").Outcome)
+}
+
+func (s *LandSuite) TestRenamingTheChecksAwayIsRefused() {
+	s.git("checkout", "-q", "-b", "work/rename", "main")
+	s.git("mv", ".devsy/delivery.json", "delivery.json")
+	s.commit("rename")
+	s.git("checkout", "-q", "main")
+	record := s.add("rename")
+	s.Equal(Refused, record.Outcome)
+	s.Contains(record.Reason, ".devsy/")
+}
+
+func (s *LandSuite) TestCheckExitingWithTheStaleCodeFails() {
+	s.branch("csv", "main", map[string]string{csvFile: "c\n"})
+	request := s.request("csv")
+	request.Checks = []Check{{Name: "code", Run: "exit 97"}}
+	record, err := Add(context.Background(), request)
+	s.Require().NoError(err)
+	s.Equal(Unstable, record.Outcome)
+	s.Equal(1, s.workspaces.ups)
+}
+
+func (s *LandSuite) TestCheckingOutTheSharedBranchDuringChecksStopsTheMove() {
+	s.branch("csv", "main", map[string]string{csvFile: "c\n"})
+	s.Equal(Added, s.add("csv").Outcome)
+	before := s.tip()
+	s.branch("json", sharedBranch, map[string]string{jsonFile: "j\n"})
+	other := filepath.Join(s.T().TempDir(), "other")
+	request := s.request("json")
+	request.Checks = []Check{{Name: "test", Run: "git -C " + s.repo + " worktree add -q " +
+		other + " " + sharedBranch}}
+	record, err := Add(context.Background(), request)
+	s.Require().NoError(err)
+	s.Equal(Refused, record.Outcome)
+	s.Equal(before, s.tip())
+}
+
+func (s *LandSuite) TestNamedResultsWaitForTheTaskWithTheTurn() {
+	l := &lander{req: Request{Turn: time.Minute}, dir: s.T().TempDir()}
+	l.log.Turns = []landTurn{{Task: "first", Until: time.Now().Add(time.Minute)}}
+	l.queued = namedTasks([]Item{{Task: "other"}})
+	s.Equal("first", l.turnAhead())
+	l.queued = namedTasks([]Item{{Task: "other"}, {Task: "first"}})
+	s.Empty(l.turnAhead())
 }
 
 func (s *LandSuite) git(args ...string) string {

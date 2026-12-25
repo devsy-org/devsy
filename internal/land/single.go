@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 )
@@ -87,11 +86,7 @@ func (l *lander) admit(tip string) (string, error) {
 		return "", l.stop(AlreadyAdded, "", "")
 	}
 	l.record.Since = l.since(base, tip)
-	changed, _ := git(l.req.Repo, "diff", "--name-only", base, result)
-	touchesChecks := slices.ContainsFunc(strings.Split(changed, "\n"), func(f string) bool {
-		return strings.HasPrefix(f, ".devsy/")
-	})
-	if touchesChecks && !l.req.AllowContract {
+	if !l.req.AllowContract && l.touchesChecks(base, result) {
 		return "", l.stop(Refused, "the result changes the project's own checks in .devsy/",
 			"Leave .devsy/ as it is; a person changes the checks.")
 	}
@@ -191,7 +186,8 @@ func (l *lander) failed(ctx context.Context, tip string, f failure) Record {
 }
 
 func (l *lander) branchFails(ctx context.Context, tip string, check Check) bool {
-	if l.log.Verified == tip && time.Since(l.log.VerifiedAt) <= recheckValid {
+	verified := fmt.Sprintf("%s %q %q", tip, check.Name, check.Run)
+	if l.log.Verified == verified && time.Since(l.log.VerifiedAt) <= recheckValid {
 		return false
 	}
 	if err := l.export(tip); err != nil {
@@ -200,7 +196,7 @@ func (l *lander) branchFails(ctx context.Context, tip string, check Check) bool 
 	if _, _, ok := l.runChecks(ctx, []Check{check}, "recheck-"+short(tip)); !ok {
 		return true
 	}
-	l.log.Verified, l.log.VerifiedAt = tip, time.Now()
+	l.log.Verified, l.log.VerifiedAt = verified, time.Now()
 	_ = l.saveLog()
 	return false
 }
@@ -217,6 +213,13 @@ func (l *lander) met() string {
 }
 
 func (l *lander) publish(tip string) (Record, error) {
+	if l.checkedOut("refs/heads/" + l.req.Onto) {
+		return l.answer(
+			Refused,
+			"branch "+l.req.Onto+" was checked out in a working folder while the checks ran",
+			"Use a shared branch that nobody has checked out.",
+		), nil
+	}
 	candidate, moved, err := l.advance(tip)
 	if err != nil {
 		return Record{}, err

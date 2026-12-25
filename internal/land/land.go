@@ -17,7 +17,7 @@ const handInAgain = "Hand the result in again."
 
 func Add(ctx context.Context, req Request) (Record, error) {
 	records, err := AddMany(ctx, req, []Item{{Result: req.Result, Task: req.Task, Goal: req.Goal}})
-	if err != nil {
+	if err != nil || len(records) == 0 {
 		return Record{}, err
 	}
 	return records[0], nil
@@ -30,7 +30,7 @@ func AddMany(ctx context.Context, req Request, items []Item) ([]Record, error) {
 	if len(items) > 1 {
 		req.Task = ""
 	}
-	l, refused, err := acquire(ctx, req)
+	l, refused, err := acquire(ctx, req, namedTasks(items))
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +45,9 @@ func AddMany(ctx context.Context, req Request, items []Item) ([]Record, error) {
 	defer func() { _ = l.lock.Unlock() }()
 	defer l.close(ctx)
 	if req.Remove {
-		l.removeWorkspace(ctx)
+		if err := l.removeWorkspace(ctx); err != nil {
+			return nil, err
+		}
 		l.log.Setup = ""
 		_ = l.saveLog()
 		return []Record{
@@ -77,7 +79,10 @@ func (l *lander) one(ctx context.Context, item Item) (Record, error) {
 func (l *lander) many(ctx context.Context, items []Item) ([]Record, error) {
 	if len(items) == 1 {
 		record, err := l.one(ctx, items[0])
-		return []Record{record}, err
+		if err != nil {
+			return nil, err
+		}
+		return []Record{record}, nil
 	}
 	records, done, err := l.together(ctx, items)
 	if err != nil || done {
@@ -86,13 +91,10 @@ func (l *lander) many(ctx context.Context, items []Item) ([]Record, error) {
 	half := len(items) / 2
 	first, err := l.many(ctx, items[:half])
 	if err != nil {
-		return nil, err
+		return first, err
 	}
 	second, err := l.many(ctx, items[half:])
-	if err != nil {
-		return nil, err
-	}
-	return append(first, second...), nil
+	return append(first, second...), err
 }
 
 func newLander(req Request) (*lander, error) {
@@ -111,11 +113,22 @@ func newLander(req Request) (*lander, error) {
 	return l, nil
 }
 
-func acquire(ctx context.Context, req Request) (*lander, Record, error) {
+func namedTasks(items []Item) []string {
+	var tasks []string
+	for _, item := range items {
+		if item.Task != "" {
+			tasks = append(tasks, item.Task)
+		}
+	}
+	return tasks
+}
+
+func acquire(ctx context.Context, req Request, tasks []string) (*lander, Record, error) {
 	l, err := newLander(req)
 	if err != nil {
 		return nil, Record{}, err
 	}
+	l.queued = tasks
 	deadline := time.Now().Add(max(req.Wait, time.Second))
 	for {
 		ahead, locked := l.tryLock(ctx, deadline)
@@ -185,10 +198,10 @@ func (l *lander) expireTurns() {
 
 func (l *lander) turnAhead() string {
 	l.expireTurns()
-	if len(l.log.Turns) == 0 || l.req.Task == "" || l.req.Turn <= 0 {
+	if len(l.log.Turns) == 0 || len(l.queued) == 0 || l.req.Turn <= 0 {
 		return ""
 	}
-	if l.log.Turns[0].Task == l.req.Task {
+	if slices.Contains(l.queued, l.log.Turns[0].Task) {
 		return ""
 	}
 	return l.log.Turns[0].Task
@@ -225,9 +238,7 @@ func (l *lander) answer(outcome, reason, advice string) Record {
 
 func (l *lander) close(ctx context.Context) {
 	if l.req.Fresh {
-		l.removeWorkspace(context.WithoutCancel(ctx))
-		l.log.Setup = ""
-		_ = l.saveLog()
+		l.dropWorkspace(context.WithoutCancel(ctx))
 	}
 	refs, _ := git(l.req.Repo, "for-each-ref", "--format=%(refname)", "refs/devsy/land/")
 	for name := range strings.FieldsSeq(refs) {
