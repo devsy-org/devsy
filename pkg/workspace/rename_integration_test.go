@@ -417,6 +417,29 @@ func TestUpdateWorkspaceResult_DefaultContainerFolderFollowsTheName(t *testing.T
 	assert.Equal(t, "/home/user/project", got.SubstitutionContext.LocalWorkspaceFolder)
 }
 
+func TestUpdateWorkspaceResult_ConfiguredMountTargetIsKept(t *testing.T) {
+	setupTestPathManager(t)
+
+	mount := "type=bind,source=/home/user/project,target=/workspaces/t1"
+	raw := &devcontainerconfig.DevContainerConfig{}
+	raw.WorkspaceMount = &mount
+	writeWorkspaceResult(t, "renamed", &devcontainerconfig.Result{
+		DevContainerConfigWithPath: &devcontainerconfig.DevContainerConfigWithPath{Config: raw},
+		SubstitutionContext: &devcontainerconfig.SubstitutionContext{
+			ContainerWorkspaceFolder: "/workspaces/t1",
+			LocalWorkspaceFolder:     testProjectPath,
+			WorkspaceMount:           mount,
+		},
+		MergedConfig: &devcontainerconfig.MergedDevContainerConfig{},
+	})
+
+	updateWorkspaceResult(&config.Config{DefaultContext: testDefaultContext}, "t1", "renamed")
+
+	got := loadWorkspaceResult(t, "renamed")
+	assert.Equal(t, "/workspaces/t1", got.SubstitutionContext.ContainerWorkspaceFolder)
+	assert.Equal(t, mount, got.SubstitutionContext.WorkspaceMount)
+}
+
 func TestUpdateWorkspaceResult_LongerNameWithSamePrefixKeepsItsFolder(t *testing.T) {
 	setupTestPathManager(t)
 

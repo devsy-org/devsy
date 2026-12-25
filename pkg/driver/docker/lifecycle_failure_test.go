@@ -1,10 +1,12 @@
 package docker
 
 import (
+	"context"
 	"errors"
 	"os/exec"
 	"testing"
 
+	"github.com/devsy-org/devsy/pkg/docker"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -35,6 +37,15 @@ func TestOutputTailKeepsOnlyTheEnd(t *testing.T) {
 	tail := &outputTail{limit: 8}
 	_, _ = tail.Write([]byte("first line\nlast"))
 	assert.Equal(t, "last", tail.lastLine())
+}
+
+func TestCanceledDockerCommandStillReportsTheCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	d := &dockerDriver{Docker: &docker.DockerHelper{DockerCommand: "sh"}}
+	err := d.runLoggedDockerCommand(ctx, "push", []string{"-c", "exit 1"})
+	assert.ErrorIs(t, err, context.Canceled)
 }
 
 func TestOtherDockerErrorsPassUnchanged(t *testing.T) {
