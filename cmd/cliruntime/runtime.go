@@ -315,6 +315,9 @@ func ExitCodeForError(err error, machineMode MachineMode) int {
 	if cliErr.Code == clierr.CodeWorkspaceNotRunning {
 		return exitcode.WorkspaceNotRunning
 	}
+	if cliErr.Code == clierr.CodeConnectionLost {
+		return exitcode.ConnectionLost
+	}
 	return exitcode.Failure
 }
 

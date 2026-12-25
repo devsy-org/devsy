@@ -10,6 +10,8 @@ const (
 
 	WorkspaceNotRunning = 69
 
+	ConnectionLost = 76
+
 	// BuildFailedRecoverable marks a build failure retryable with --recovery.
 	// 79 is just past the sysexits range (64–78).
 	BuildFailedRecoverable = 79

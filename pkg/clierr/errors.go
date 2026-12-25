@@ -31,6 +31,7 @@ const (
 	CodeSecretStoreCorrupt         Code = "secret_store_corrupt"
 	CodeSecretNotFound             Code = "secret_not_found"
 	CodeWorkspaceNotRunning        Code = "workspace_not_running"
+	CodeConnectionLost             Code = "connection_lost"
 	CodeWorkspaceUntrusted         Code = "workspace_untrusted"
 	CodeWorkspaceNotFound          Code = "workspace_not_found"
 	CodeVersionListUnsupported     Code = "provider_version_listing_unsupported"
@@ -98,6 +99,8 @@ func (e *CLIError) MarshalLogObject(enc zapcore.ObjectEncoder) error {
 var ErrRateLimited = errors.New("rate limited")
 
 var ErrWorkspaceNotRunning = errors.New("workspace is not running")
+
+var ErrConnectionLost = errors.New("lost the connection to the workspace")
 
 var ErrWorkspaceNotFound = errors.New("workspace not found")
 
@@ -171,6 +174,7 @@ var classifiers = []func(error) *CLIError{
 	classifyBuildFailure,
 	classifyRateLimit,
 	classifyNotRunning,
+	classifyConnectionLost,
 	classifyNotFound,
 	classifyVersionListUnsupported,
 	classifyContextError,
@@ -185,6 +189,18 @@ func classifyBuildFailure(err error) *CLIError {
 		Code:    CodeBuildFailedRecoverable,
 		Message: err.Error(),
 		Hint:    startHint(err.Error()),
+		wrapped: err,
+	}
+}
+
+func classifyConnectionLost(err error) *CLIError {
+	if !errors.Is(err, ErrConnectionLost) {
+		return nil
+	}
+	return &CLIError{
+		Code:    CodeConnectionLost,
+		Message: err.Error(),
+		Hint:    "Connect again. A command that was running may have been stopped.",
 		wrapped: err,
 	}
 }
