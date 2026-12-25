@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,7 @@ const (
 	resumeRetryMax       = 5 * time.Second
 	resumeDefaultGiveUp  = time.Hour
 	resumeSessionIDBytes = 16
+	resumeCloseLimit     = 2 * time.Second
 )
 
 var errResumeUnsupported = errors.New("the workspace agent cannot resume sessions")
@@ -240,6 +242,8 @@ func (cmd *SSHCmd) runResumable(
 		return err
 	}
 	cmd.resume = session
+	stopSignals := closeSessionOnSignal(session.stream, cmd.exitFunc())
+	defer stopSignals()
 	giveUp := resumeGiveUp()
 	delay := resumeRetryMin
 	var lostAt time.Time
@@ -338,5 +342,35 @@ func waitAttempt(result <-chan error, fallback error) error {
 		return err
 	case <-time.After(resumeTeardownLimit):
 		return fallback
+	}
+}
+
+func (cmd *SSHCmd) exitFunc() func(int) {
+	if cmd.exit != nil {
+		return cmd.exit
+	}
+	return os.Exit
+}
+
+func closeSessionOnSignal(stream *resume.Stream, exit func(int)) func() {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, sessionEndSignals()...)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-done:
+			return
+		case <-signals:
+		}
+		_ = stream.Close()
+		deadline := time.Now().Add(resumeCloseLimit)
+		for !stream.RemoteClosed() && stream.DetachedFor() == 0 && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+		}
+		exit(0)
+	}()
+	return func() {
+		signal.Stop(signals)
+		close(done)
 	}
 }
