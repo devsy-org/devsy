@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/hack/internal/homebrew"
+	"github.com/devsy-org/devsy/pkg/config"
 )
 
 type platform struct {
@@ -54,7 +55,8 @@ const formulaTmpl = `class Devsy < Formula
   end
 
   def install
-    bin.install Dir["devsy-*-homebrew"].first => "devsy"
+    system "gunzip", Dir["devsy-*-homebrew-compressed.gz"].first
+    bin.install Dir["devsy-*-homebrew-compressed"].first => "devsy"
   end
 
   test do
@@ -70,11 +72,12 @@ func assetURL(repo, tag, filename string) string {
 func render(binDir, repo, tag string) (string, error) {
 	byKey := make(map[string]platform, len(platforms))
 	for _, p := range platforms {
-		sum, err := homebrew.FileSHA256(filepath.Join(binDir, p.Binary))
+		served := p.Binary + config.CompressedAssetSuffix
+		sum, err := homebrew.FileSHA256(filepath.Join(binDir, served))
 		if err != nil {
-			return "", fmt.Errorf("checksum %s: %w", p.Binary, err)
+			return "", fmt.Errorf("checksum %s: %w", served, err)
 		}
-		p.URL = assetURL(repo, tag, p.Binary)
+		p.URL = assetURL(repo, tag, served)
 		p.SHA256 = sum
 		byKey[p.OS+"/"+p.Arch] = p
 	}

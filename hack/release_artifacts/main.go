@@ -21,6 +21,7 @@ func main() {
 		populateDistCmd(),
 		stageCmd(),
 		verifyCmd(),
+		compressCmd(),
 		verifyMacBundleCmd(),
 		verifyLinuxDesktopCmd(),
 		verifyLinuxPackagesCmd(),
