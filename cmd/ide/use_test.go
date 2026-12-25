@@ -8,8 +8,8 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/ide"
+	"github.com/devsy-org/devsy/internal/ide/openvscode"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/ide/openvscode"
 	"github.com/stretchr/testify/require"
 )
 

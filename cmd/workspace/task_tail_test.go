@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/secretmask"
+	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/internal/task"
-	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/secretmask"
-	"github.com/devsy-org/devsy/pkg/status"
 	"github.com/stretchr/testify/require"
 )
 

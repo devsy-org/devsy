@@ -11,18 +11,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/file"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	options2 "github.com/devsy-org/devsy/internal/options"
+	"github.com/devsy-org/devsy/internal/secrets"
+	snapshotpkg "github.com/devsy-org/devsy/internal/snapshot"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/encoding"
-	"github.com/devsy-org/devsy/pkg/file"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
-	options2 "github.com/devsy-org/devsy/pkg/options"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/secrets"
-	snapshotpkg "github.com/devsy-org/devsy/pkg/snapshot"
 	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 )
 

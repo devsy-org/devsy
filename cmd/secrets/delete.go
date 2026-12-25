@@ -7,9 +7,9 @@ import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/internal/managedvalue"
 	"github.com/devsy-org/devsy/cmd/internal/secretstore"
+	devsysecrets "github.com/devsy-org/devsy/internal/secrets"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
-	devsysecrets "github.com/devsy-org/devsy/pkg/secrets"
 	"github.com/spf13/cobra"
 )
 

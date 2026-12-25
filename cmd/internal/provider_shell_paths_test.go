@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/shell"
+	"github.com/devsy-org/devsy/internal/shell"
 	"github.com/stretchr/testify/require"
 )
 

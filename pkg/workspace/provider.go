@@ -8,13 +8,13 @@ import (
 	"os"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/options/resolver"
+	"github.com/devsy-org/devsy/internal/platform"
+	"github.com/devsy-org/devsy/internal/types"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/options/resolver"
-	"github.com/devsy-org/devsy/pkg/platform"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/types"
 )
 
 var ErrNoWorkspaceFound = errors.New("no workspace found")

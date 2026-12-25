@@ -1,0 +1,431 @@
+package opener
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/ide"
+	"github.com/devsy-org/devsy/internal/ide/codeserver"
+	"github.com/devsy-org/devsy/internal/ide/fleet"
+	"github.com/devsy-org/devsy/internal/ide/jetbrains"
+	"github.com/devsy-org/devsy/internal/ide/jupyter"
+	"github.com/devsy-org/devsy/internal/ide/marimo"
+	"github.com/devsy-org/devsy/internal/ide/openvscode"
+	"github.com/devsy-org/devsy/internal/ide/rstudio"
+	"github.com/devsy-org/devsy/internal/ide/vscode"
+	"github.com/devsy-org/devsy/internal/ide/vscodeweb"
+	"github.com/devsy-org/devsy/internal/ide/zed"
+	open2 "github.com/devsy-org/devsy/internal/open"
+	"github.com/devsy-org/devsy/internal/port"
+	"github.com/devsy-org/devsy/internal/tunnel"
+	client2 "github.com/devsy-org/devsy/pkg/client"
+	"github.com/devsy-org/devsy/pkg/command"
+	"github.com/devsy-org/devsy/pkg/config"
+	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
+	pkglog "github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/provider"
+)
+
+// IDEParams holds the parameters needed to open an IDE.
+type IDEParams struct {
+	GPGAgentForwarding bool
+	SSHAuthSockID      string
+	GitSSHSigningKey   string
+	DevsyConfig        *config.Config
+	Client             client2.BaseWorkspaceClient
+	User               string
+	Result             *config2.Result
+	TunnelMode         bool
+	Launch             IDELaunchMode
+}
+
+// Open dispatches to the correct IDE opener based on ideName. It returns the
+// IDE URL (when meaningful - see per-IDE openers) along with any error.
+func Open(
+	ctx context.Context,
+	ideName string,
+	ideOptions map[string]config.OptionValue,
+	params IDEParams,
+) (string, error) {
+	if ideName == string(config.IDENone) {
+		return "", nil
+	}
+
+	if err := validateOpenParams(ideName, params); err != nil {
+		return "", err
+	}
+
+	if fn, ok := browserIDEOpener(ideName); ok {
+		return fn(ctx, ideOptions, params)
+	}
+
+	return openDesktopIDE(ctx, ideName, ideOptions, params)
+}
+
+// validateOpenParams ensures the fields downstream openers depend on are
+// populated. A nil Result or SubstitutionContext means workspace setup did
+// not complete and we should surface a clear error instead of panicking on
+// a field access deep inside an IDE opener.
+func validateOpenParams(ideName string, params IDEParams) error {
+	if params.Result == nil || params.Result.SubstitutionContext == nil {
+		return fmt.Errorf(
+			"cannot open IDE %q: workspace setup did not complete (missing substitution context)",
+			ideName,
+		)
+	}
+	return nil
+}
+
+// browserIDEOpener returns a handler for browser-based IDEs if ideName matches.
+func browserIDEOpener(
+	ideName string,
+) (func(context.Context, map[string]config.OptionValue, IDEParams) (string, error), bool) {
+	def, ok := browserIDEDefs[ideName]
+	if !ok {
+		return nil, false
+	}
+	return func(
+		ctx context.Context,
+		ideOptions map[string]config.OptionValue,
+		params IDEParams,
+	) (string, error) {
+		return openBrowserIDE(ctx, params, def.spec(ideOptions))
+	}, true
+}
+
+func openDesktopIDE(
+	ctx context.Context,
+	ideName string,
+	ideOptions map[string]config.OptionValue,
+	params IDEParams,
+) (string, error) {
+	// Fleet is special: its opener retrieves a workspace-side URL even in
+	// headless mode (just doesn't pop a host browser). Route to startFleet
+	// before the headless short-circuit so the URL still gets logged.
+	if ideName == string(config.IDEFleet) {
+		return startFleet(ctx, params)
+	}
+
+	// For other desktop IDEs (VSCode flavors, JetBrains, Zed), headless and
+	// skip are equivalent at the opener layer: backend install (if any)
+	// happens during workspace setup; the opener phase only does the host
+	// launch, which headless suppresses.
+	if params.Launch == LaunchHeadless {
+		return "", nil
+	}
+
+	switch ideName {
+	case string(config.IDEVSCode), string(config.IDEVSCodeInsiders), string(config.IDECursor),
+		string(config.IDECodium), string(config.IDEPositron), string(config.IDEWindsurf),
+		string(config.IDEAntigravity), string(config.IDEBob):
+		return "", openVSCodeFlavor(ctx, ideName, ideOptions, params)
+
+	case string(config.IDERustRover), string(config.IDEGoland), string(config.IDEPyCharm),
+		string(config.IDEPhpStorm), string(config.IDEIntellij), string(config.IDECLion),
+		string(config.IDERider), string(config.IDERubyMine), string(config.IDEWebStorm),
+		string(config.IDEDataSpell):
+		return "", openJetBrains(ideName, ideOptions, params)
+
+	case string(config.IDEZed):
+		return "", zed.Open(ctx, ideOptions, zed.Target{
+			UserName:        params.User,
+			WorkspaceFolder: params.Result.SubstitutionContext.ContainerWorkspaceFolder,
+			SSHHost:         resolveSSHHost(params.Client),
+		})
+
+	default:
+		return "", nil
+	}
+}
+
+// ParseAddressAndPort parses a bind address option into host address and port.
+// If bindAddressOption is empty, it finds an available port starting from defaultPort.
+func ParseAddressAndPort(bindAddressOption string, defaultPort int) (string, int, error) {
+	if bindAddressOption == "" {
+		return parseDefaultPort(defaultPort)
+	}
+
+	return parseExplicitAddress(bindAddressOption)
+}
+
+func parseDefaultPort(defaultPort int) (string, int, error) {
+	portName, err := port.FindAvailablePort(defaultPort)
+	if err != nil {
+		return "", 0, err
+	}
+
+	return fmt.Sprintf("%d", portName), portName, nil
+}
+
+func parseExplicitAddress(address string) (string, int, error) {
+	_, p, err := net.SplitHostPort(address)
+	if err != nil {
+		return "", 0, fmt.Errorf("parse host:port: %w", err)
+	}
+	if p == "" {
+		return "", 0, fmt.Errorf("parse ADDRESS: expected host:port, got %s", address)
+	}
+
+	portName, err := strconv.Atoi(p)
+	if err != nil {
+		return "", 0, fmt.Errorf("parse host:port: %w", err)
+	}
+
+	return address, portName, nil
+}
+
+var vsCodeFlavorMap = map[string]vscode.Flavor{
+	string(config.IDEVSCode):         vscode.FlavorStable,
+	string(config.IDEVSCodeInsiders): vscode.FlavorInsiders,
+	string(config.IDECursor):         vscode.FlavorCursor,
+	string(config.IDECodium):         vscode.FlavorCodium,
+	string(config.IDEPositron):       vscode.FlavorPositron,
+	string(config.IDEWindsurf):       vscode.FlavorWindsurf,
+	string(config.IDEAntigravity):    vscode.FlavorAntigravity,
+	string(config.IDEBob):            vscode.FlavorBob,
+}
+
+func resolveSSHHost(c client2.BaseWorkspaceClient) string {
+	ws := c.WorkspaceConfig()
+	if ws == nil {
+		return sshHostFor(nil, c.Workspace())
+	}
+
+	return ws.PreferredSSHHostCommitted()
+}
+
+func sshHostFor(ws *provider.Workspace, id string) string {
+	if ws == nil {
+		return id + config.SSHHostSuffix
+	}
+
+	return ws.PreferredSSHHost()
+}
+
+func openVSCodeFlavor(
+	ctx context.Context,
+	ideName string,
+	ideOptions map[string]config.OptionValue,
+	params IDEParams,
+) error {
+	return vscode.Open(ctx, vscode.OpenParams{
+		SSHHost: resolveSSHHost(params.Client),
+		Folder:  params.Result.SubstitutionContext.ContainerWorkspaceFolder,
+		NewWindow: vscode.Options.GetValue(
+			ideOptions,
+			vscode.OpenNewWindow,
+		) == config.BoolTrue,
+		Flavor:            vsCodeFlavorMap[ideName],
+		TunnelMode:        params.TunnelMode,
+		SSHConnectTimeout: vscode.Options.GetValue(ideOptions, vscode.SSHConnectTimeout),
+	})
+}
+
+func openJetBrains(
+	ideName string,
+	ideOptions map[string]config.OptionValue,
+	params IDEParams,
+) error {
+	folder := params.Result.SubstitutionContext.ContainerWorkspaceFolder
+	sshHost := resolveSSHHost(params.Client)
+	user := params.User
+	type jetbrainsFactory func(string, map[string]config.OptionValue) *jetbrains.GenericJetBrainsServer
+
+	jetbrainsMap := map[string]jetbrainsFactory{
+		string(config.IDERustRover): jetbrains.NewRustRoverServer,
+		string(config.IDEGoland):    jetbrains.NewGolandServer,
+		string(config.IDEPyCharm):   jetbrains.NewPyCharmServer,
+		string(config.IDEPhpStorm):  jetbrains.NewPhpStorm,
+		string(config.IDEIntellij):  jetbrains.NewIntellij,
+		string(config.IDECLion):     jetbrains.NewCLionServer,
+		string(config.IDERider):     jetbrains.NewRiderServer,
+		string(config.IDERubyMine):  jetbrains.NewRubyMineServer,
+		string(config.IDEWebStorm):  jetbrains.NewWebStormServer,
+		string(config.IDEDataSpell): jetbrains.NewDataSpellServer,
+	}
+
+	if factory, ok := jetbrainsMap[ideName]; ok {
+		return factory(user, ideOptions).OpenGateway(folder, sshHost)
+	}
+	return fmt.Errorf("unknown JetBrains IDE: %s", ideName)
+}
+
+// browserIDESpec describes the per-IDE knobs needed to open a browser-based
+// IDE through the detached tunnel. The shared openBrowserIDE function below
+// consumes one of these to dispatch any of the four browser IDEs.
+type browserIDESpec struct {
+	BindAddrOption string
+	DefaultPort    int
+	ForwardPorts   bool
+	Label          string
+	LogName        string
+	// TargetURLFn builds the host-side URL once the bound port is known.
+	// folder is the container workspace folder (relevant for VS Code-style
+	// IDEs that take it as a query param; jupyter / rstudio ignore it).
+	TargetURLFn func(port int, folder string) string
+}
+
+func openBrowserIDE(ctx context.Context, params IDEParams, spec browserIDESpec) (string, error) {
+	addr, port, err := ParseAddressAndPort(spec.BindAddrOption, spec.DefaultPort)
+	if err != nil {
+		return "", err
+	}
+
+	folder := params.Result.SubstitutionContext.ContainerWorkspaceFolder
+	targetURL := spec.TargetURLFn(port, folder)
+	openBrowser := params.Launch == LaunchAuto
+
+	pkglog.Infof("starting %s in browser mode at %s", spec.LogName, targetURL)
+	extraPorts := []string{fmt.Sprintf("%s:%d", addr, spec.DefaultPort)}
+	effectiveURL, err := startDetachedBrowserTunnel(ctx, params, tunnel.BrowserTunnelParams{
+		DevsyConfig:        params.DevsyConfig,
+		Client:             params.Client,
+		User:               params.User,
+		TargetURL:          targetURL,
+		ForwardPorts:       spec.ForwardPorts,
+		ExtraPorts:         extraPorts,
+		AuthSockID:         params.SSHAuthSockID,
+		GitSSHSigningKey:   params.GitSSHSigningKey,
+		GPGAgentForwarding: params.GPGAgentForwarding,
+	}, browserIDEInvocation{Label: spec.Label, OpenBrowser: openBrowser})
+	if err != nil {
+		return "", err
+	}
+	return effectiveURL, nil
+}
+
+type browserIDEDef struct {
+	options            ide.Options
+	bindAddrOption     string
+	forwardPortsOption string
+	defaultPort        int
+	label              string
+	logName            string
+	targetURLFn        func(port int, folder string) string
+}
+
+func (d browserIDEDef) spec(ideOptions map[string]config.OptionValue) browserIDESpec {
+	var forwardPorts bool
+	if d.forwardPortsOption != "" {
+		forwardPorts = d.options.GetValue(ideOptions, d.forwardPortsOption) == config.BoolTrue
+	}
+	return browserIDESpec{
+		BindAddrOption: d.options.GetValue(ideOptions, d.bindAddrOption),
+		DefaultPort:    d.defaultPort,
+		ForwardPorts:   forwardPorts,
+		Label:          d.label,
+		LogName:        d.logName,
+		TargetURLFn:    d.targetURLFn,
+	}
+}
+
+func folderQueryURL(port int, folder string) string {
+	return fmt.Sprintf("http://localhost:%d/?folder=%s", port, url.QueryEscape(folder))
+}
+
+var browserIDEDefs = map[string]browserIDEDef{
+	string(config.IDEJupyterNotebook): {
+		options:        jupyter.Options,
+		bindAddrOption: jupyter.BindAddressOption,
+		defaultPort:    jupyter.DefaultServerPort,
+		label:          "jupyter",
+		logName:        "jupyter notebook",
+		targetURLFn: func(port int, _ string) string {
+			return fmt.Sprintf("http://localhost:%d/lab", port)
+		},
+	},
+	string(config.IDEMarimo): {
+		options:            marimo.Options,
+		bindAddrOption:     marimo.BindAddressOption,
+		forwardPortsOption: marimo.ForwardPortsOption,
+		defaultPort:        marimo.DefaultServerPort,
+		label:              "marimo",
+		logName:            "marimo",
+		targetURLFn: func(port int, _ string) string {
+			return fmt.Sprintf("http://localhost:%d/", port)
+		},
+	},
+	string(config.IDERStudio): {
+		options:        rstudio.Options,
+		bindAddrOption: rstudio.BindAddressOption,
+		defaultPort:    rstudio.DefaultServerPort,
+		label:          "rstudio",
+		logName:        "RStudio server",
+		targetURLFn: func(port int, _ string) string {
+			return fmt.Sprintf("http://localhost:%d", port)
+		},
+	},
+	string(config.IDEOpenVSCode): {
+		options:            openvscode.Options,
+		bindAddrOption:     openvscode.BindAddressOption,
+		forwardPortsOption: openvscode.ForwardPortsOption,
+		defaultPort:        openvscode.DefaultVSCodePort,
+		label:              LabelVSCodeBrowser,
+		logName:            "vscode",
+		targetURLFn:        folderQueryURL,
+	},
+	string(config.IDECodeServer): {
+		options:            codeserver.Options,
+		bindAddrOption:     codeserver.BindAddressOption,
+		forwardPortsOption: codeserver.ForwardPortsOption,
+		defaultPort:        codeserver.DefaultCodeServerPort,
+		label:              LabelCodeServer,
+		logName:            "code-server",
+		targetURLFn:        folderQueryURL,
+	},
+	string(config.IDEVSCodeWeb): {
+		options:            vscodeweb.Options,
+		bindAddrOption:     vscodeweb.BindAddressOption,
+		forwardPortsOption: vscodeweb.ForwardPortsOption,
+		defaultPort:        vscodeweb.DefaultVSCodeWebPort,
+		label:              LabelVSCodeWeb,
+		logName:            "vscode-web",
+		targetURLFn:        folderQueryURL,
+	},
+}
+
+func startFleet(ctx context.Context, params IDEParams) (string, error) {
+	stdout := &bytes.Buffer{}
+	sshCmd, err := tunnel.CreateSSHCommand(
+		ctx,
+		params.Client,
+		params.User,
+		[]string{names.Flag(names.Command), "cat " + fleet.FleetURLFileName},
+	)
+	if err != nil {
+		return "", err
+	}
+	sshCmd.Stdout = stdout
+	err = sshCmd.Run()
+	if err != nil {
+		return "", command.WrapCommandError(stdout.Bytes(), err)
+	}
+
+	url := strings.TrimSpace(stdout.String())
+	if len(url) == 0 {
+		return "", fmt.Errorf("seems like fleet is not running within the container")
+	}
+
+	if params.Launch == LaunchHeadless {
+		// Headless: surface the URL so the caller can grab it. Skip the
+		// public-URL warning since the caller explicitly opted out of the
+		// interactive flow.
+		pkglog.Infof("Fleet is available at %s", url)
+		return url, nil
+	}
+	pkglog.Warnf(
+		"Fleet is exposed at a publicly reachable URL, make sure to not disclose this URL " +
+			"to anyone as they will be able to reach your workspace from that",
+	)
+	pkglog.Infof("Starting Fleet at %s ", url)
+	if err := open2.Run(url); err != nil {
+		return "", err
+	}
+	return url, nil
+}

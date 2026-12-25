@@ -4,7 +4,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/devsy-org/devsy/pkg/version"
+	"github.com/devsy-org/devsy/internal/version"
 )
 
 const (

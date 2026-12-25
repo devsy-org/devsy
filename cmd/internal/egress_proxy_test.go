@@ -15,11 +15,11 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/pool/egress/channel"
+	"github.com/devsy-org/devsy/internal/pool/egress/sidecar"
+	"github.com/devsy-org/devsy/internal/pool/poolconfig"
+	"github.com/devsy-org/devsy/internal/telemetry"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
-	"github.com/devsy-org/devsy/pkg/pool/egress/sidecar"
-	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
-	"github.com/devsy-org/devsy/pkg/telemetry"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/suite"
 )

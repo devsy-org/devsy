@@ -3,7 +3,7 @@ package ci
 import (
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/devcontainer/setup"
+	"github.com/devsy-org/devsy/internal/devcontainer/setup"
 	"github.com/stretchr/testify/assert"
 )
 

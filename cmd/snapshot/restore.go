@@ -9,12 +9,12 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	up "github.com/devsy-org/devsy/cmd/workspace/up"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/snapshot"
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/config"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/snapshot"
-	"github.com/devsy-org/devsy/pkg/types"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 )
@@ -178,7 +178,7 @@ func checkRestoreTarget(contextName, workspaceID, snapshotRef string) error {
 
 // devContainerSource is the (already "image:"-prefixed) ref from
 // snapshot.RestoreComposition, routing the restored workspace through
-// devcontainer.SourceImage (pkg/devcontainer/source.go) to run the committed
+// devcontainer.SourceImage (internal/devcontainer/source.go) to run the committed
 // image directly instead of rebuilding it.
 func (cmd *RestoreCmd) buildWorkspace(
 	manifest *snapshot.Manifest, snapshotRef, devContainerSource string,

@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/envstore"
+	devsysecrets "github.com/devsy-org/devsy/internal/secrets"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/envstore"
-	devsysecrets "github.com/devsy-org/devsy/pkg/secrets"
 	"github.com/stretchr/testify/require"
 )
 

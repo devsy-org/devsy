@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/workspacelogs"
+	"github.com/devsy-org/devsy/internal/workspacelogs"
 	"github.com/spf13/cobra"
 )
 

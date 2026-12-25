@@ -3,7 +3,7 @@ package provider
 import (
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/types"
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

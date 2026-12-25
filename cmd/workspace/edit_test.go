@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/clierr"
-	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	workspace "github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/stretchr/testify/suite"
 )

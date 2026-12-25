@@ -72,7 +72,7 @@ linters:
       - linters:
           - gosec
         text: "G101"
-        path: "pkg/telemetry/analytics/client.go"
+        path: "internal/telemetry/analytics/client.go"
       - path: "_test\\.go$|^e2e/"
         linters:
           - forcetypeassert
@@ -132,17 +132,17 @@ linters:
           files:
             - "!$test"
             - "!**/cmd/**"
-            - "!**/pkg/pool/**"
+            - "!**/internal/pool/**"
           deny:
-            - pkg: "github.com/devsy-org/devsy/pkg/pool/"
+            - pkg: "github.com/devsy-org/devsy/internal/pool/"
               desc: only commands may depend on Pools
         cobra:
           files:
             - "!$test"
             - "!**/cmd/**"
-            - "!**/pkg/clihelp/**"
-            - "!**/pkg/flags/**"
-            - "!**/pkg/telemetry/**"
+            - "!**/internal/clihelp/**"
+            - "!**/internal/flags/**"
+            - "!**/internal/telemetry/**"
             - "!**/hack/**"
             - "!**/e2e/**"
           deny:
@@ -152,11 +152,11 @@ linters:
           list-mode: lax
           files:
             - "**/pkg/config/**"
-            - "**/pkg/types/**"
+            - "**/internal/types/**"
             - "!$test"
           allow:
-            - "github.com/devsy-org/devsy/pkg/types$"
-            - "github.com/devsy-org/devsy/pkg/version$"
+            - "github.com/devsy-org/devsy/internal/types$"
+            - "github.com/devsy-org/devsy/internal/version$"
           deny:
             - pkg: "github.com/devsy-org/devsy/"
               desc: foundation packages must not depend on the rest of Devsy

@@ -8,8 +8,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/devsy-org/devsy/pkg/pool/egress/sidecar"
-	"github.com/devsy-org/devsy/pkg/telemetry"
+	"github.com/devsy-org/devsy/internal/pool/egress/sidecar"
+	"github.com/devsy-org/devsy/internal/telemetry"
 	"github.com/spf13/cobra"
 )
 

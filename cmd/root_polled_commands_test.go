@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/telemetry"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/telemetry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

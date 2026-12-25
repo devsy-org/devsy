@@ -2,7 +2,7 @@ package ide
 
 import (
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/ide/ideparse"
+	"github.com/devsy-org/devsy/internal/ide/ideparse"
 	"github.com/spf13/cobra"
 )
 

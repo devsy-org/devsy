@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	devsyhttp "github.com/devsy-org/devsy/internal/http"
 	"github.com/devsy-org/devsy/pkg/config"
-	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/suite"
 )

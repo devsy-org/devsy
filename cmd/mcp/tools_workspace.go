@@ -8,11 +8,11 @@ import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	up "github.com/devsy-org/devsy/cmd/workspace/up"
 	"github.com/devsy-org/devsy/internal/core"
+	"github.com/devsy-org/devsy/internal/status"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/status"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

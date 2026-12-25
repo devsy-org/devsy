@@ -4,10 +4,10 @@ import (
 	"context"
 
 	"github.com/devsy-org/devsy/internal/gateway"
+	"github.com/devsy-org/devsy/internal/transport"
+	"github.com/devsy-org/devsy/internal/tunnel"
 	"github.com/devsy-org/devsy/pkg/client"
 	devssh "github.com/devsy-org/devsy/pkg/ssh"
-	"github.com/devsy-org/devsy/pkg/transport"
-	"github.com/devsy-org/devsy/pkg/tunnel"
 )
 
 // openProxy connects through a proxy provider's SSH transport. That contract

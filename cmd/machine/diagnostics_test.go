@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/machinediagnostics"
 	"github.com/devsy-org/devsy/pkg/client"
-	"github.com/devsy-org/devsy/pkg/machinediagnostics"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

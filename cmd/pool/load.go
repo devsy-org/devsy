@@ -1,8 +1,8 @@
 package pool
 
 import (
-	"github.com/devsy-org/devsy/pkg/clierr"
-	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/pool/poolconfig"
 )
 
 const codeInvalidPoolConfig clierr.Code = "invalid_pool_config"

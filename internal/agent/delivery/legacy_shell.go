@@ -1,0 +1,77 @@
+package delivery
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/devsy-org/devsy/internal/agent"
+	"github.com/devsy-org/devsy/internal/inject"
+	pkgconfig "github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/log"
+)
+
+type LegacyShellDelivery struct {
+	ExecFunc        inject.ExecFunc //nolint:staticcheck
+	DownloadURL     string
+	RemoteAgentPath string
+	Timeout         func() time.Duration
+}
+
+func (d *LegacyShellDelivery) Phase() DeliveryPhase {
+	return PhasePostStart
+}
+
+func (d *LegacyShellDelivery) DeliverPreStart(_ context.Context, _ PreStartOptions) error {
+	return fmt.Errorf("LegacyShellDelivery does not support pre-start delivery")
+}
+
+func (d *LegacyShellDelivery) DeliverPostStart(ctx context.Context, opts PostStartOptions) error {
+	if d.ExecFunc == nil {
+		return fmt.Errorf("exec function is required for legacy shell delivery")
+	}
+
+	if err := agent.InjectAgent(ctx, &agent.InjectOptions{
+		WorkspaceAgent:              true,
+		Exec:                        d.ExecFunc,
+		IsLocal:                     false,
+		RemoteAgentPath:             d.remoteAgentPath(),
+		DownloadURL:                 d.downloadURL(),
+		PreferDownloadFromRemoteUrl: new(false),
+		Timeout:                     d.timeout(),
+	}); err != nil {
+		return fmt.Errorf("legacy shell inject: %w", err)
+	}
+
+	log.Debugf("delivered agent binary via legacy shell injection")
+	return nil
+}
+
+func (d *LegacyShellDelivery) Cleanup(_ context.Context, _ string) error {
+	return nil
+}
+
+func (d *LegacyShellDelivery) UsesBinarySource() bool {
+	return false
+}
+
+func (d *LegacyShellDelivery) timeout() time.Duration {
+	if d.Timeout == nil {
+		return 0
+	}
+	return d.Timeout()
+}
+
+func (d *LegacyShellDelivery) downloadURL() string {
+	if d.DownloadURL != "" {
+		return d.DownloadURL
+	}
+	return pkgconfig.DefaultAgentDownloadURL()
+}
+
+func (d *LegacyShellDelivery) remoteAgentPath() string {
+	if d.RemoteAgentPath != "" {
+		return d.RemoteAgentPath
+	}
+	return pkgconfig.ContainerDevsyHelperLocation
+}

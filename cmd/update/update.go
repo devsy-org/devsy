@@ -3,10 +3,10 @@ package update
 import (
 	"fmt"
 
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/selfupdate"
-	"github.com/devsy-org/devsy/pkg/version"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/selfupdate"
+	"github.com/devsy-org/devsy/internal/version"
 	"github.com/spf13/cobra"
 )
 

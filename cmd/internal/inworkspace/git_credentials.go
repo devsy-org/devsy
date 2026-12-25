@@ -11,10 +11,10 @@ import (
 	"strconv"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/gitcredentials"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	devsyhttp "github.com/devsy-org/devsy/pkg/http"
+	devsyhttp "github.com/devsy-org/devsy/internal/http"
 	"github.com/spf13/cobra"
 )
 

@@ -3,8 +3,8 @@ package supportbundle
 import (
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/secretmask"
 	"github.com/devsy-org/devsy/logging/redact"
-	"github.com/devsy-org/devsy/pkg/secretmask"
 )
 
 const minPasswordBytes = 4

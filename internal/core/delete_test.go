@@ -4,10 +4,10 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/status"
+	"github.com/devsy-org/devsy/internal/workspacejournal"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/status"
-	"github.com/devsy-org/devsy/pkg/workspacejournal"
 	"github.com/stretchr/testify/require"
 )
 
