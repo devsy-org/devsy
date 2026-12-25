@@ -120,22 +120,6 @@ func prepareContainerBeforeHooks(ctx context.Context, cfg *ContainerSetupConfig)
 	return nil
 }
 
-// SetupContainerPostAttach runs postAttachCommand only.
-// Called after the IDE has been opened.
-func SetupContainerPostAttach(ctx context.Context, cfg *ContainerSetupConfig) error {
-	log.Debugf("running post-attach lifecycle hooks")
-	if err := RunPostAttachHooks(ctx, cfg.SetupInfo, PostAttachOptions{
-		SecretsEnv:   cfg.SecretsEnv,
-		SecretsMount: cfg.SecretsMount,
-		Skip:         cfg.SkipPostAttach,
-	}); err != nil {
-		return fmt.Errorf("lifecycle hooks post-attach: %w", err)
-	}
-
-	log.Debugf("devcontainer setup completed")
-	return nil
-}
-
 func validateContainerSetupConfig(cfg *ContainerSetupConfig) error {
 	if cfg == nil {
 		return fmt.Errorf("container setup config is nil")

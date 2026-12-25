@@ -4,7 +4,6 @@ pkg/agent/snapshot
 pkg/agent/tunnel
 pkg/agent/tunnelserver
 pkg/apple
-pkg/client/proxycmd
 pkg/clierr
 pkg/clihelp
 pkg/compose

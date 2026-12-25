@@ -45,10 +45,6 @@ func At(path string, opts ...RepoOption) *Repo {
 	return r
 }
 
-func (r *Repo) Path() string {
-	return r.path
-}
-
 // ResetMode selects how Reset updates the index and working tree.
 type ResetMode string
 

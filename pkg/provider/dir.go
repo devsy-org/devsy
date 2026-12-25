@@ -62,10 +62,6 @@ func GetProviderDir(context, providerName string) (string, error) {
 	return config.DefaultPathManager().ProviderDir(context, providerName)
 }
 
-func GetDaemonDir(context, providerName string) (string, error) {
-	return config.DefaultPathManager().ProviderDaemonDir(context, providerName)
-}
-
 func GetProviderBinariesDir(context, providerName string) (string, error) {
 	return config.DefaultPathManager().ProviderBinariesDir(context, providerName)
 }
@@ -113,16 +109,6 @@ func GetWorkspaceContentDir(context, workspaceID string) (string, error) {
 	return config.DefaultPathManager().WorkspaceContentDir(context, workspaceID)
 }
 
-// GetWorkspaceLogDir returns the per-workspace log dir
-// (.../workspaces/<id>/logs) used by the desktop's streaming-log store.
-func GetWorkspaceLogDir(context, workspaceID string) (string, error) {
-	if err := requireID("workspace id", workspaceID); err != nil {
-		return "", err
-	}
-
-	return config.DefaultPathManager().WorkspaceLogDir(context, workspaceID)
-}
-
 func GetPlatformInstanceDir(context, platformInstanceHost string) (string, error) {
 	if err := requireID("platform instance host", platformInstanceHost); err != nil {
 		return "", err
@@ -155,16 +141,6 @@ func WorkspaceExists(context, workspaceID string) bool {
 	}
 
 	_, err = os.Stat(workspaceDir)
-	return err == nil
-}
-
-func PlatformInstanceExists(context, platformInstanceID string) bool {
-	platformInstanceDir, err := GetPlatformInstanceDir(context, platformInstanceID)
-	if err != nil {
-		return false
-	}
-
-	_, err = os.Stat(platformInstanceDir)
 	return err == nil
 }
 

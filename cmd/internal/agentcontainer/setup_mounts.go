@@ -5,9 +5,7 @@ package agentcontainer
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
-	"time"
 
 	agentsnapshot "github.com/devsy-org/devsy/pkg/agent/snapshot"
 	"github.com/devsy-org/devsy/pkg/agent/tunnel"
@@ -136,22 +134,4 @@ func streamMountFromTunnel(
 	}
 
 	return nil
-}
-
-type progressReader struct {
-	Reader io.Reader
-
-	lastMessage time.Time
-	bytesRead   int64
-}
-
-func (p *progressReader) Read(b []byte) (n int, err error) {
-	n, err = p.Reader.Read(b)
-	p.bytesRead += int64(n)
-	if time.Since(p.lastMessage) > time.Second*4 {
-		log.Infof("downloaded %.2f MB", float64(p.bytesRead)/1024/1024)
-		p.lastMessage = time.Now()
-	}
-
-	return n, err
 }

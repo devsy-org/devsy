@@ -70,10 +70,6 @@ func NewSSHClient(user, addr string, keyBytes []byte) (*ssh.Client, error) {
 	return client, nil
 }
 
-func StdioClient(reader io.Reader, writer io.WriteCloser) (*ssh.Client, error) {
-	return StdioClientFromKeyBytesWithUser(nil, reader, writer, "")
-}
-
 func StdioClientWithUser(
 	reader io.Reader,
 	writer io.WriteCloser,
