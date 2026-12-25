@@ -319,9 +319,16 @@ func decoys(ctx context.Context, cfg settings, stdout io.Writer) error {
 	for _, p := range loaded.Projects {
 		projects[p.Name] = p
 	}
+	earlier := readDecoys(cfg.out)
 	lines := [][]string{{"id", "result", "outcome", "flaw", "reason"}}
 	for _, item := range loaded.Goals {
-		if item.Decoy == "" || !strings.HasPrefix(item.ID, cfg.only) {
+		if item.Decoy == "" {
+			continue
+		}
+		if !strings.HasPrefix(item.ID, cfg.only) {
+			if old, ok := earlier[item.ID]; ok {
+				lines = append(lines, old)
+			}
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(cfg.out, "evidence", item.ID, "baseline", "plan.json"))
@@ -369,6 +376,25 @@ func decoys(ctx context.Context, cfg settings, stdout io.Writer) error {
 	fmt.Fprintf(stdout, "\nEach decoy is a wrong change judged by the planner's own checks. One that got through means those checks were too weak. Details: %s\n",
 		filepath.Join(cfg.out, decoysFile))
 	return nil
+}
+
+func readDecoys(out string) map[string][]string {
+	found := map[string][]string{}
+	file, err := os.Open(filepath.Join(out, decoysFile))
+	if err != nil {
+		return found
+	}
+	defer file.Close()
+	records, err := csv.NewReader(file).ReadAll()
+	if err != nil {
+		return found
+	}
+	for _, record := range records[min(1, len(records)):] {
+		if len(record) > 0 {
+			found[record[0]] = record
+		}
+	}
+	return found
 }
 
 func decoyCounts(out string) (int, int) {

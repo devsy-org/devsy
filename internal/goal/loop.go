@@ -429,14 +429,15 @@ func (l *loop) attempt(ctx context.Context, number int, feedback string) (bool, 
 	if _, err := git(ctx, workDir, "add", "-A"); err != nil {
 		return false, "", err
 	}
-	patch, err := git(ctx, workDir, "diff", "--cached", "--binary", l.record.BaseCommit)
+	patchPath := filepath.Join(logDir, "change.patch")
+	if _, err := git(ctx, workDir, "diff", "--cached", "--binary", "--output="+patchPath, l.record.BaseCommit); err != nil {
+		return false, "", err
+	}
+	rawPatch, err := os.ReadFile(patchPath)
 	if err != nil {
 		return false, "", err
 	}
-	patchPath := filepath.Join(logDir, "change.patch")
-	if err := os.WriteFile(patchPath, []byte(patch+"\n"), 0o644); err != nil {
-		return false, "", err
-	}
+	patch := string(rawPatch)
 	names, err := git(ctx, workDir, "diff", "--cached", "--name-only", l.record.BaseCommit)
 	if err != nil {
 		return false, "", err

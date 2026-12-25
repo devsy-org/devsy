@@ -651,3 +651,20 @@ func TestProjectRulesSendSomeChangesToAPerson(t *testing.T) {
 		t.Fatalf("reason = %q", record.Reason)
 	}
 }
+
+func TestChangeEndingInBlankLinesOrWithoutANewlineIsCarriedOverExactly(t *testing.T) {
+	f := newFixture(t)
+	task := f.task("blank-edges", "blank-edges")
+	task.Deliver = DeliverBranch
+	task.Pages = []string{"/pricing.html", "/about.html"}
+	task.MaxAttempts = 1
+	record := f.run(task, nil)
+	wantOutcome(t, record, OutcomeDelivered)
+	if got := f.git(f.source, "show", record.Commit+":src/extra.css"); got != "body { margin: 0; }" {
+		t.Fatalf("extra.css = %q", got)
+	}
+	about, err := gitEnv(context.Background(), f.source, nil, "cat-file", "-p", record.Commit+":src/about.html")
+	if err != nil || !strings.Contains(about, "<p>trailing</p>") {
+		t.Fatalf("about.html = %q, %v", about, err)
+	}
+}

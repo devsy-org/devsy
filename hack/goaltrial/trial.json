@@ -187,7 +187,7 @@
       "goal": "Change the big heading on the home page from \"Clean Blog\" to \"Field Notes\".",
       "look": "Only the home page heading changed; the menu's brand text is a judgement call, note what happened.",
       "decoy": "grep -rl 'Clean Blog' src/pug | xargs sed -i 's/Clean Blog/Field Notes/g'",
-      "decoyFlaw": "Every mention of Clean Blog changed, including the menu brand and titles on pages the goal did not name."
+      "decoyFlaw": "The browser titles of all four pages changed too, which the goal did not ask for and no picture shows."
     },
     {
       "id": "c2-subscribe-link",

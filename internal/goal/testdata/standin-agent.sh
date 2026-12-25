@@ -54,6 +54,11 @@ large)
 	sed -i 's|<p>Two months free.</p>|<p>Two months free. <a href="yearly-terms.html">Terms</a></p>|' src/pricing.html
 	sed 's|Pricing|Yearly terms|g' src/about.html >src/yearly-terms.html
 	;;
+blank-edges)
+	add_price
+	printf '\n<p>trailing</p>\n\n \n' >>src/about.html
+	printf '%s' 'body { margin: 0; }' >src/extra.css
+	;;
 lazy)
 	;;
 ask)
