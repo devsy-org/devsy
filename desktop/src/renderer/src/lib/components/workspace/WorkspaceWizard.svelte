@@ -62,6 +62,7 @@ import type {
 import { providers } from "$lib/stores/providers.js"
 import { workspaces } from "$lib/stores/workspaces.js"
 import { activeContext } from "$lib/stores/contexts.js"
+import FailedHookNotice from "$lib/components/workspace/FailedHookNotice.svelte"
 import { workspaceLogsRoute } from "$shared/app-route.js"
 import { runIdentityFromContext } from "$shared/cli-error.js"
 import { isImageCompatible } from "$lib/stores/imageCatalog.js"
@@ -1665,6 +1666,15 @@ function selectTemplate(t: { name: string; source: string }) {
 
       {:else if currentStep === "launch"}
         <div class="space-y-4">
+          {#if launchSuccess && launchedWorkspaceId}
+            {@const launched = $workspaces.find((ws) => ws.id === launchedWorkspaceId)}
+            <FailedHookNotice
+              context={launched?.context || $activeContext || "default"}
+              workspaceId={launchedWorkspaceId}
+              workspaceUid={launched?.uid}
+            />
+          {/if}
+
           <WorkspaceLaunchProgress
             workspaceId={launchedWorkspaceId ?? lastAttemptedId ?? resolvedId}
             label={launchLabel || undefined}
