@@ -753,6 +753,10 @@ export async function compareDiff(
   return invoke<string>("compare_diff", { name, candidate, other })
 }
 
+export async function compareLog(name: string): Promise<string> {
+  return invoke<string>("compare_log", { name })
+}
+
 export async function compareStart(
   request: CompareStartRequest,
 ): Promise<void> {

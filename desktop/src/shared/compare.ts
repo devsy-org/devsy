@@ -131,10 +131,16 @@ export function comparisonSummary(comparison: Comparison): string {
   const done = comparison.candidates.filter(candidateFinished).length
   if (comparison.running) return `${done} of ${total} finished`
   if (done < total) return `Stopped with ${done} of ${total} finished`
-  const changed = comparison.candidates.filter(
-    (c) => c.state === "changed",
-  ).length
-  if (changed === 0) return "No candidate made a change"
+  const count = (state: CandidateState) =>
+    comparison.candidates.filter((c) => c.state === state).length
+  const waiting = count("waiting")
+  if (waiting > 0) return `${waiting} of ${total} waiting for an answer`
+  const changed = count("changed")
+  if (changed === 0) {
+    const signedOut = count("no_login")
+    if (signedOut > 0) return `${signedOut} of ${total} not signed in`
+    return "No candidate made a change"
+  }
   return `${changed} of ${total} ready to review`
 }
 

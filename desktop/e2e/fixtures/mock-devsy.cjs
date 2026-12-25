@@ -1280,6 +1280,11 @@ if (rawArgs[0] === "gateway") {
 const cmd = rawArgs[0] || ""
 emitDiagnostics(parseArgs(rawArgs).logLevel)
 
+if (cmd === "compare") {
+  require("./mock-compare.cjs")(rawArgs.slice(1), out)
+  return
+}
+
 // Canonical form: `devsy feature <verb> ...`
 if (cmd === "feature") {
   const verb = rawArgs[1]

@@ -22,6 +22,7 @@ import {
   compareDelete,
   compareDiff,
   compareKeep,
+  compareLog,
   compareResume,
   compareStatus,
 } from "$lib/ipc/commands.js"
@@ -52,6 +53,9 @@ let diffError = $state("")
 let diffSeq = 0
 
 let busy = $state("")
+let stopping = $state(false)
+let output = $state("")
+let outputOpen = $state(false)
 let answers = $state<Record<string, string>>({})
 let confirmDeleteOpen = $state(false)
 let confirmKeep = $state("")
@@ -89,6 +93,7 @@ async function load() {
   if (!name) return
   try {
     comparison = await compareStatus(name)
+    if (!comparison.running) stopping = false
     loadError = ""
   } catch (error) {
     loadError = extractErrorMessage(error)
@@ -127,6 +132,33 @@ async function act(label: string, work: () => Promise<void>, done?: string) {
   }
 }
 
+function stop() {
+  stopping = true
+  act("stop", async () => {
+    try {
+      await compareCancel(name)
+    } catch (error) {
+      stopping = false
+      throw error
+    }
+  })
+}
+
+async function showOutput() {
+  outputOpen = !outputOpen
+  if (!outputOpen) return
+  try {
+    output = await compareLog(name)
+  } catch (error) {
+    output = extractErrorMessage(error)
+  }
+}
+
+function lastWords(candidate: CompareCandidate): string {
+  const text = candidate.lastOutput?.trim() ?? ""
+  return text.startsWith("{") ? "" : text
+}
+
 function keep(candidate: CompareCandidate) {
   confirmKeep = candidate.id
   confirmKeepOpen = true
@@ -137,6 +169,11 @@ $effect(() => {
   comparison = undefined
   selected = ""
   diff = ""
+  stopping = false
+  output = ""
+  outputOpen = false
+  confirmKeepOpen = false
+  confirmDeleteOpen = false
   load()
   clearInterval(timer)
   timer = setInterval(load, 3000)
@@ -182,9 +219,9 @@ onDestroy(() => clearInterval(timer))
         </div>
         <div class="flex shrink-0 items-center gap-2">
           {#if comparison.running}
-            <Button variant="outline" size="sm" disabled={busy !== ""} onclick={() => act("stop", () => compareCancel(name), "Stopping the comparison")}>
-              {#if busy === "stop"}<Spinner />{:else}<Square class="size-4" />{/if}
-              Stop
+            <Button variant="outline" size="sm" disabled={busy !== "" || stopping} onclick={stop}>
+              {#if stopping}<Spinner />{:else}<Square class="size-4" />{/if}
+              {stopping ? "Stopping" : "Stop"}
             </Button>
           {:else if unfinished > 0}
             <Button size="sm" disabled={busy !== ""} onclick={() => act("resume", () => compareResume(name), "Running the unfinished candidates")}>
@@ -235,8 +272,8 @@ onDestroy(() => clearInterval(timer))
           {:else if shown.hint}
             <p class="text-sm text-muted-foreground">{shown.hint}</p>
           {/if}
-          {#if candidate.lastOutput && (candidate.state === "waiting" || candidate.state === "unchanged")}
-            <p class="rounded-md bg-muted/50 p-2 font-mono text-xs [overflow-wrap:anywhere]">{candidate.lastOutput}</p>
+          {#if lastWords(candidate) && (candidate.state === "waiting" || candidate.state === "unchanged")}
+            <p class="rounded-md bg-muted/50 p-2 font-mono text-xs [overflow-wrap:anywhere]">{lastWords(candidate)}</p>
           {/if}
           {#if candidate.unsaved}
             <p class="text-sm text-amber-700 dark:text-amber-300">Its change is not saved yet. {candidate.outcomeError ?? ""}</p>
@@ -286,7 +323,7 @@ onDestroy(() => clearInterval(timer))
           {#if candidate.state === "waiting"}
             <form class="flex gap-2" onsubmit={(event) => { event.preventDefault(); const text = (answers[candidate.id] ?? "").trim(); if (text) act(`answer-${candidate.id}`, () => compareAnswer(name, candidate.id, text), "Answer sent") }}>
               <Input aria-label="Answer for {candidate.id}" value={answers[candidate.id] ?? ""} oninput={(event) => (answers = { ...answers, [candidate.id]: event.currentTarget.value })} placeholder="Your answer" class="h-8 text-sm" />
-              <Button type="submit" size="sm" variant="outline" disabled={busy !== ""}>Send</Button>
+              <Button type="submit" size="sm" variant="outline" disabled={busy !== "" || comparison.running}>Send</Button>
             </form>
           {/if}
 
@@ -297,7 +334,7 @@ onDestroy(() => clearInterval(timer))
             {#if candidate.branch}
               <span class="inline-flex items-center gap-1 text-sm font-medium text-emerald-700 dark:text-emerald-300"><Check class="size-4" aria-hidden="true" />Kept</span>
             {:else if candidate.state === "changed" && !kept}
-              <Button size="sm" disabled={busy !== ""} onclick={() => keep(candidate)}>
+              <Button size="sm" disabled={busy !== "" || comparison.running} onclick={() => keep(candidate)}>
                 {#if busy === `keep-${candidate.id}`}<Spinner />{/if}
                 Keep this one
               </Button>
@@ -307,7 +344,20 @@ onDestroy(() => clearInterval(timer))
       {/each}
     </section>
 
-    {#if !hasChanges && !comparison.running && unfinished === 0}
+    {#if comparison.running && (hasChanges || comparison.candidates.some((c) => c.state === "waiting"))}
+      <p class="text-sm text-muted-foreground" data-slot="compare-wait">You can keep or answer once the other candidates finish, or after you stop the run.</p>
+    {/if}
+
+    {#if comparison.candidates.some((c) => c.state === "failed" || c.state === "no_login")}
+      <div class="space-y-2">
+        <Button variant="link" size="sm" class="h-auto px-0" aria-expanded={outputOpen} onclick={showOutput}>{outputOpen ? "Hide run output" : "Show run output"}</Button>
+        {#if outputOpen}
+          <pre data-slot="compare-output" class="max-h-72 overflow-auto rounded-lg border bg-muted/30 p-3 font-mono text-xs leading-5 whitespace-pre-wrap select-text [overflow-wrap:anywhere]">{output || "This comparison was not started from the app, so there is no saved output."}</pre>
+        {/if}
+      </div>
+    {/if}
+
+    {#if !hasChanges && !comparison.running && unfinished === 0 && !comparison.candidates.some((c) => c.state === "waiting")}
       <p class="text-sm text-muted-foreground">No candidate produced a change to keep.</p>
     {/if}
 
@@ -347,7 +397,7 @@ onDestroy(() => clearInterval(timer))
   description="This adds the branch compare/{name}-{confirmKeep} to your repository with this candidate's change as one commit. Nothing is checked out or merged, and your uncommitted work is not touched."
   confirmLabel="Keep"
   variant="default"
-  onconfirm={() => act(`keep-${confirmKeep}`, () => compareKeep(name, confirmKeep), `Kept ${confirmKeep} as a branch`)}
+  onconfirm={() => { confirmKeepOpen = false; act(`keep-${confirmKeep}`, () => compareKeep(name, confirmKeep), `Kept ${confirmKeep} as a branch`) }}
 />
 
 <ConfirmDialog
@@ -355,5 +405,5 @@ onDestroy(() => clearInterval(timer))
   title="Delete comparison"
   description={kept || !hasChanges ? `This removes the copies and saved changes of '${name}'. Branches you kept stay in your repository.` : `No candidate of '${name}' was kept. Deleting removes every candidate's change for good.`}
   confirmLabel="Delete"
-  onconfirm={async () => { try { await compareDelete(name, true); goto("/compare") } catch (error) { toasts.error(extractErrorMessage(error)) } }}
+  onconfirm={async () => { confirmDeleteOpen = false; try { await compareDelete(name, true); goto("/compare") } catch (error) { toasts.error(extractErrorMessage(error)) } }}
 />
