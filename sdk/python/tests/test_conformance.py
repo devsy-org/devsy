@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import sys
+from collections.abc import Callable
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from devsy_sdk import Client, Comparison, DevsyError, ExitError
+
+HERE = Path(__file__).parent
+CASES = json.loads((HERE.parent.parent / "conformance" / "cases.json").read_text())
+OPTIONS = {"shareHostCredentials": "share_host_credentials"}
+
+Operation = Callable[[Client, dict[str, Any], bytearray], Any]
+
+
+def states(comparison: Comparison) -> dict[str, str]:
+    return {item.id: item.state for item in comparison.candidates}
+
+
+def create(client: Client, given: dict[str, Any], _: bytearray) -> Any:
+    seconds = given.get("expiresAfterSeconds")
+    return client.create(
+        given["name"],
+        given.get("source", ""),
+        provider=given.get("provider"),
+        devcontainer=given.get("devcontainer"),
+        machine_profile=given.get("machineProfile"),
+        env=given.get("env"),
+        expires_after=timedelta(seconds=seconds) if seconds else None,
+        delete_on_expiry=given.get("deleteOnExpiry", False),
+        trust_source=given.get("trustSource", False),
+    )
+
+
+OPERATIONS: dict[str, Operation] = {
+    "status": lambda c, i, _: c.status(i["name"]),
+    "list": lambda c, i, _: [
+        {"name": each.name, "provider": each.provider} for each in c.list()
+    ],
+    "stop": lambda c, i, _: c.stop(i["name"]),
+    "delete": lambda c, i, _: c.delete(i["name"], force=i.get("force", False)),
+    "create": create,
+    "start": lambda c, i, _: c.start(
+        i["name"], trust_source=i.get("trustSource", False)
+    ),
+    "exec": lambda c, i, err: c.exec(
+        i["name"],
+        i.get("args", []),
+        cwd=i.get("cwd"),
+        env=i.get("env"),
+        stderr=err.extend,
+    ),
+    "compare": lambda c, i, _: states(
+        c.compare(
+            i["name"],
+            i.get("source", ""),
+            i.get("task", ""),
+            i.get("agents", []),
+            tries=i.get("tries"),
+            test_command=i.get("testCommand"),
+            trust_source=i.get("trustSource", False),
+        )
+    ),
+    "compareStatus": lambda c, i, _: states(c.compare_status(i["name"])),
+    "compareDiff": lambda c, i, _: c.compare_diff(
+        i["name"], i.get("candidate", ""), i.get("other")
+    ),
+    "compareKeep": lambda c, i, _: c.compare_keep(
+        i["name"], i.get("candidate", ""), i.get("branch")
+    ),
+    "compareDelete": lambda c, i, _: c.compare_delete(
+        i["name"], force=i.get("force", False)
+    ),
+}
+
+
+def fake(folder: Path) -> str:
+    script = HERE / "fake_devsy.py"
+    wrapper = folder / "devsy"
+    wrapper.write_text(
+        f"#!/bin/sh\nexec {shlex.quote(sys.executable)} "
+        f'{shlex.quote(str(script))} "$@"\n'
+    )
+    wrapper.chmod(0o755)
+    return str(wrapper)
+
+
+def check(failure: BaseException, want: dict[str, Any]) -> None:
+    if want.get("invalid"):
+        assert not isinstance(failure, DevsyError | ExitError), failure
+    elif want.get("commandExit"):
+        assert isinstance(failure, ExitError), failure
+        assert failure.code == want["commandExit"]
+    else:
+        assert isinstance(failure, DevsyError), failure
+        assert failure.code == want["code"]
+        assert failure.exit_code == want.get("exitCode", 0)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the fake CLI is a shell wrapper")
+@pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
+def test_case(case: dict[str, Any], tmp_path: Path) -> None:
+    (tmp_path / "replies.json").write_text(json.dumps(case["replies"]))
+    given = {OPTIONS.get(k, k): v for k, v in case.get("client", {}).items()}
+    env = {**os.environ, "FAKE_DEVSY_DIR": str(tmp_path)}
+    client = Client(binary=fake(tmp_path), env=env, **given)
+    stderr = bytearray()
+    result: Any = None
+    failure: Exception | None = None
+    try:
+        result = OPERATIONS[case["operation"]](client, case["input"], stderr)
+    except Exception as error:
+        failure = error
+        if isinstance(error, DevsyError) and error.comparison:
+            result = states(error.comparison)
+
+    if "error" in case:
+        assert failure is not None
+        check(failure, case["error"])
+    elif failure:
+        raise failure
+    calls = tmp_path / "calls"
+    made = calls.read_text().splitlines() if calls.exists() else []
+    assert [json.loads(line) for line in made] == case["calls"]
+    if "stderr" in case:
+        assert stderr.decode() == case["stderr"]
+    if "result" in case:
+        if case["operation"] in ("create", "start"):
+            result = {
+                "name": result.name,
+                "containerId": result.container_id,
+                "user": result.user,
+                "folder": result.folder,
+            }
+        assert result == case["result"]
