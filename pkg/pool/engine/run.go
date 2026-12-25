@@ -441,14 +441,17 @@ func (e *Engine) startProvider(ctx context.Context, cur session.Session, spec pr
 	if err := e.reserveExpiry(cur); err != nil {
 		return err
 	}
-	if err := e.provider.Spawn(ctx, spec); err != nil {
+	spawn := func() error { return e.provider.Spawn(ctx, spec) }
+	if err := e.outsideLock(cur.ID, spawn); err != nil {
 		return err
 	}
 	if e.isStopping() {
 		return ErrShuttingDown
 	}
 	opts := provider.StartOptions{Policy: e.recordPolicy(len(spec.Egress.Config.Egress.Allow))}
-	return e.provider.Start(ctx, cur.Pool, cur.ID, opts)
+	return e.outsideLock(cur.ID, func() error {
+		return e.provider.Start(ctx, cur.Pool, cur.ID, opts)
+	})
 }
 
 func (e *Engine) markRunBusy(cur session.Session, observe RunObserver) (session.Session, error) {
@@ -470,6 +473,8 @@ func (e *Engine) recordPolicy(ruleCount int) provider.PolicyRecorder {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
 		return e.audit(envelope.AuditPolicyApply, "", map[string]any{
 			attrkey.PolicyAllowRuleCount: ruleCount,
 			attrkey.PolicyGrantNames:     []string{},
@@ -536,7 +541,15 @@ func (e *Engine) removeWhileRunning(ctx context.Context, id string) (outcome, er
 	if e.isStopping() {
 		return outcome{result: resultFailed}, ErrShuttingDown
 	}
-	return e.tryRemoveResources(ctx, id)
+	if !e.runOwners[id] {
+		return e.tryRemoveResources(ctx, id)
+	}
+	var out outcome
+	err := e.outsideLock(id, func() (err error) {
+		out, err = e.tryRemoveProviderResources(ctx, id)
+		return err
+	})
+	return e.closeReclaimed(id, out), err
 }
 
 func (e *Engine) commitRunEnd(id string, result session.EndResult) (_ session.Session, err error) {
