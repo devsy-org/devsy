@@ -142,7 +142,7 @@ func TestBrokenFirstAttemptIsCaughtAndSecondIsDelivered(t *testing.T) {
 	if err != nil || !strings.Contains(string(feedback), "/about.html was not part of the goal") {
 		t.Fatalf("feedback = %q, %v", feedback, err)
 	}
-	for _, name := range []string{"report.html", "attempt-2/pictures/pricing.html.diff.png", "attempt-2/change.patch"} {
+	for _, name := range []string{"report.html", "attempt-2/pictures/pricing.html.390x844.diff.png", "attempt-2/change.patch"} {
 		if _, err := os.Stat(filepath.Join(record.EvidenceDir, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -506,5 +506,68 @@ func TestAgentRunsInADevsyWorkspace(t *testing.T) {
 	}
 	if refs := f.git(f.source, "for-each-ref", "refs/devsy"); refs != "" {
 		t.Fatalf("leftover refs: %s", refs)
+	}
+}
+
+func TestPlannerTurnsTheGoalIntoChecks(t *testing.T) {
+	f := newFixture(t)
+	planner, err := filepath.Abs(filepath.Join("testdata", "standin-planner.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bare := func(id string) Task {
+		task := f.task(id, "broken-then-fixed")
+		task.Checks, task.Pages = nil, nil
+		task.Deliver = DeliverBranch
+		return task
+	}
+	own := bare("own-exam")
+	own.Planner, own.PlannerName = "sh "+planner, "stand-in"
+	record := f.run(own, nil)
+	wantOutcome(t, record, OutcomeNeedsPerson)
+	if !strings.Contains(record.Reason, "writing its own exam") {
+		t.Fatalf("reason = %q", record.Reason)
+	}
+	weak := bare("weak-plan")
+	weak.Planner, weak.PlannerName = "STANDIN_PLAN=weak sh "+planner, "planner-agent"
+	record = f.run(weak, nil)
+	wantOutcome(t, record, OutcomeNeedsPerson)
+	if !strings.Contains(record.Reason, `"pricing-page-loads" already passes before any change`) || record.Attempts != 0 {
+		t.Fatalf("reason = %q", record.Reason)
+	}
+	planned := bare("planned")
+	planned.Planner, planned.PlannerName = "sh "+planner, "planner-agent"
+	record = f.run(planned, nil)
+	wantOutcome(t, record, OutcomeDelivered)
+	if record.Attempts != 2 {
+		t.Fatalf("attempts = %d, want the broken first attempt caught by the planner's pages", record.Attempts)
+	}
+	if _, err := os.Stat(filepath.Join(record.EvidenceDir, "baseline", "plan.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProjectWithNothingToDeployIsJudgedByItsTests(t *testing.T) {
+	f := newFixture(t)
+	f.change("library contract", func(dir string) {
+		contract := `{"test": "sh test.sh", "protected": ["test.sh"]}` + "\n"
+		if err := os.WriteFile(filepath.Join(dir, ".devsy", "delivery.json"), []byte(contract), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
+	task := f.task("library", "good")
+	task.Pages = nil
+	task.Checks = []Check{{Name: "yearly-in-source", Run: "grep -q '90 a year' src/pricing.html", Stage: StageTest}}
+	record := f.run(task, nil)
+	wantOutcome(t, record, OutcomeDelivered)
+	if f.main() != record.Commit || record.Deployment != nil || f.live() != "" {
+		t.Fatalf("main %s commit %s deployment %+v", f.main(), record.Commit, record.Deployment)
+	}
+	live := f.task("library-live", "good")
+	live.Pages = nil
+	record = f.run(live, nil)
+	wantOutcome(t, record, OutcomeNeedsPerson)
+	if !strings.Contains(record.Reason, "needs a running version") {
+		t.Fatalf("reason = %q", record.Reason)
 	}
 }

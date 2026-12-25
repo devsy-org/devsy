@@ -99,8 +99,11 @@ func loadContract(ctx context.Context, source, commit string) (Contract, error) 
 	if err := json.Unmarshal([]byte(raw), &contract); err != nil {
 		return contract, fmt.Errorf("read .devsy/delivery.json: %w", err)
 	}
-	if contract.Build == "" || contract.Output == "" {
-		return contract, errors.New(".devsy/delivery.json needs build and output")
+	if (contract.Build == "") != (contract.Output == "") {
+		return contract, errors.New(".devsy/delivery.json needs build and output together, or neither for a project with nothing to deploy")
+	}
+	if contract.Build == "" && contract.Test == "" {
+		return contract, errors.New(".devsy/delivery.json needs a test command when there is nothing to deploy")
 	}
 	contract.Protected = append(contract.Protected, ".devsy/")
 	return contract, nil
@@ -182,7 +185,7 @@ func (l *loop) build(ctx context.Context, dir, logPath string) (bool, string, er
 	return true, "", nil
 }
 
-func (l *loop) shotPath(attempt int, page string) string {
+func (l *loop) shotPath(attempt int, page, viewport string) string {
 	name := strings.Trim(strings.ReplaceAll(page, "/", "_"), "_")
 	if name == "" {
 		name = "home"
@@ -191,7 +194,14 @@ func (l *loop) shotPath(attempt int, page string) string {
 	if attempt > 0 {
 		folder = fmt.Sprintf("attempt-%d", attempt)
 	}
-	return filepath.Join(l.dir, folder, "pictures", name+".png")
+	return filepath.Join(l.dir, folder, "pictures", name+"."+viewport+".png")
+}
+
+func (l *loop) viewports() []string {
+	if len(l.contract.Viewports) > 0 {
+		return l.contract.Viewports
+	}
+	return []string{"1280x1400", "390x844"}
 }
 
 func (l *loop) baseline(ctx context.Context) error {
@@ -200,19 +210,21 @@ func (l *loop) baseline(ctx context.Context) error {
 		return err
 	}
 	logDir := filepath.Join(l.dir, "baseline")
-	buildLog := filepath.Join(logDir, "build.log")
-	ok, detail, err := l.build(ctx, l.baseDir, buildLog)
-	if err != nil {
-		return err
+	if l.deploys() {
+		buildLog := filepath.Join(logDir, "build.log")
+		ok, detail, err := l.build(ctx, l.baseDir, buildLog)
+		if err != nil {
+			return err
+		}
+		if !l.gate(0, "base builds", CheckerHost, ok, detail, buildLog) {
+			return ask("the base does not build, so a failure could not be blamed on the change", "Fix the base first, or name another base?")
+		}
+		address, err := l.target.Preview(ctx, l.task.ID+"-base", filepath.Join(l.baseDir, l.contract.Output))
+		if err != nil {
+			return fmt.Errorf("deploy the base: %w", err)
+		}
+		l.baseURL = address
 	}
-	if !l.gate(0, "base builds", CheckerHost, ok, detail, buildLog) {
-		return ask("the base does not build, so a failure could not be blamed on the change", "Fix the base first, or name another base?")
-	}
-	address, err := l.target.Preview(ctx, l.task.ID+"-base", filepath.Join(l.baseDir, l.contract.Output))
-	if err != nil {
-		return fmt.Errorf("deploy the base: %w", err)
-	}
-	l.baseURL = address
 	if l.contract.Test != "" {
 		testLog := filepath.Join(logDir, "test.log")
 		res, err := l.projectShell(ctx, l.baseDir, l.contract.Test, testLog, commandTimeout)
@@ -221,6 +233,70 @@ func (l *loop) baseline(ctx context.Context) error {
 		}
 		if !l.gate(0, "base passes its tests", CheckerHost, res.Exit == 0, fmt.Sprintf("exit %d", res.Exit), testLog) {
 			return ask("the base already fails its own tests", "Fix the base first, or accept the failing tests as known?")
+		}
+	}
+	return nil
+}
+
+func (l *loop) plan(ctx context.Context) error {
+	if l.task.Planner == "" {
+		return nil
+	}
+	env := []string{"DEVSY_GOAL=" + l.task.Goal, "DEVSY_URL=" + l.baseURL, "DEVSY_SOURCE_DIR=" + l.baseDir}
+	logPath := filepath.Join(l.dir, "baseline", "planner.log")
+	res, err := runShell(ctx, l.neutralDir(), env, l.task.Planner, logPath, agentTimeout)
+	if err != nil {
+		return err
+	}
+	checker := "planner " + l.task.PlannerName
+	var plan Plan
+	start := strings.Index(res.Output, "{")
+	if res.Exit != 0 || start < 0 || json.Unmarshal([]byte(res.Output[start:]), &plan) != nil {
+		l.gate(0, "the goal is turned into checks", checker, false, fmt.Sprintf("exit %d", res.Exit), logPath)
+		return ask("the planner could not turn the goal into checks: "+res.lastLine(), "What should be true when this goal is done?")
+	}
+	raw, err := json.MarshalIndent(plan, "", "  ")
+	if err != nil {
+		return err
+	}
+	planPath := filepath.Join(l.dir, "baseline", "plan.json")
+	if err := os.WriteFile(planPath, append(raw, '\n'), 0o644); err != nil {
+		return err
+	}
+	for _, check := range plan.Checks {
+		check.Kind = KindGoal
+		if check.Stage == "" {
+			check.Stage = StageLive
+		}
+		l.checks = append(l.checks, check)
+	}
+	for _, page := range plan.Pages {
+		if !contains(l.task.Pages, page) {
+			l.task.Pages = append(l.task.Pages, page)
+		}
+	}
+	l.gate(0, "the goal is turned into checks", checker, len(plan.Checks)+len(plan.Pages) > 0,
+		fmt.Sprintf("%d checks, %d pages that should change", len(plan.Checks), len(plan.Pages)), planPath, logPath)
+	return nil
+}
+
+func (l *loop) deploys() bool { return l.contract.Build != "" }
+
+func (l *loop) baselineChecks(ctx context.Context) error {
+	address := l.baseURL
+	logDir := filepath.Join(l.dir, "baseline")
+	if !l.deploys() {
+		for _, check := range l.checks {
+			if check.Stage == StageLive {
+				return ask(
+					fmt.Sprintf("the check %q needs a running version, but this project's contract has no build to deploy", check.Name),
+					"Mark the check as stage test, or add build and output to .devsy/delivery.json?",
+				)
+			}
+		}
+		if len(l.task.Pages) > 0 {
+			return ask("the task names pages that should change, but this project has nothing to deploy and photograph",
+				"Drop the pages, or add build and output to .devsy/delivery.json?")
 		}
 	}
 	for _, check := range l.checks {
@@ -246,6 +322,9 @@ func (l *loop) baseline(ctx context.Context) error {
 			)
 		}
 	}
+	if !l.deploys() {
+		return nil
+	}
 	pages, broken := crawl(ctx, address, l.contract.Pages)
 	if !l.gate(0, "links resolve before the change", CheckerHost, len(broken) == 0, linkDetail(pages, broken)) {
 		return ask("the base already has broken links: "+strings.Join(broken, ", "), "Fix the base first?")
@@ -253,30 +332,33 @@ func (l *loop) baseline(ctx context.Context) error {
 	var shots []string
 	l.noise = map[string]float64{}
 	for _, page := range l.contract.Pages {
-		out := l.shotPath(0, page)
-		if err := photograph(ctx, l.browser, address+page, out); err != nil {
-			return err
-		}
-		again := strings.TrimSuffix(out, ".png") + ".again.png"
-		if err := photograph(ctx, l.browser, address+page, again); err != nil {
-			return err
-		}
-		diff, err := comparePictures(out, again, strings.TrimSuffix(out, ".png")+".noise.png")
-		if err != nil {
-			return err
-		}
-		l.noise[page] = diff.Changed
-		shots = append(shots, out)
-		if diff.Changed > maxNoise {
-			l.gate(0, "page is steady enough to compare: "+page, CheckerHost, false,
-				fmt.Sprintf("two pictures of the unchanged page differ by %.2f%%", diff.Changed*100), out, again)
-			return ask(
-				fmt.Sprintf("the page %s looks different each time it loads, so a picture cannot show whether a change broke it", page),
-				"Drop "+page+" from the pictures, or make it steady (fixed dates, no animation)?",
-			)
+		for _, viewport := range l.viewports() {
+			out := l.shotPath(0, page, viewport)
+			if err := photograph(ctx, l.browser, address+page, out, viewport); err != nil {
+				return err
+			}
+			again := strings.TrimSuffix(out, ".png") + ".again.png"
+			if err := photograph(ctx, l.browser, address+page, again, viewport); err != nil {
+				return err
+			}
+			diff, err := comparePictures(out, again, strings.TrimSuffix(out, ".png")+".noise.png")
+			if err != nil {
+				return err
+			}
+			l.noise[page+"@"+viewport] = diff.Changed
+			shots = append(shots, out)
+			if diff.Changed > maxNoise {
+				l.gate(0, "page is steady enough to compare: "+page, CheckerHost, false,
+					fmt.Sprintf("two pictures of the unchanged page differ by %.2f%%", diff.Changed*100), out, again)
+				return ask(
+					fmt.Sprintf("the page %s looks different each time it loads, so a picture cannot show whether a change broke it", page),
+					"Drop "+page+" from the pictures, or make it steady (fixed dates, no animation)?",
+				)
+			}
 		}
 	}
-	l.gate(0, "before pictures taken", CheckerHost, true, fmt.Sprintf("%d pages, each taken twice to measure noise", len(shots)), shots...)
+	l.gate(0, "before pictures taken", CheckerHost, true,
+		fmt.Sprintf("%d pictures (%s), each taken twice to measure noise", len(shots), strings.Join(l.viewports(), " and ")), shots...)
 	return nil
 }
 
@@ -316,6 +398,7 @@ func (l *loop) attempt(ctx context.Context, number int, feedback string) (bool, 
 
 	env := []string{
 		"DEVSY_GOAL=" + l.task.Goal,
+		"DEVSY_TASK_ID=" + l.task.ID,
 		fmt.Sprintf("DEVSY_ATTEMPT=%d", number),
 		"DEVSY_FEEDBACK=" + feedback,
 		"DEVSY_ANSWER=" + l.task.Answer,
@@ -427,6 +510,14 @@ func (l *loop) attempt(ctx context.Context, number int, feedback string) (bool, 
 			fail(check.Name, "the check `"+check.Run+"` failed in a clean copy")
 		}
 	}
+	if !l.deploys() {
+		if len(failures) == 0 && l.task.Reviewer != "" {
+			if err := l.review(ctx, number, verifyDir, patchPath, logDir, fail); err != nil {
+				return false, "", err
+			}
+		}
+		return finish()
+	}
 	buildLog := filepath.Join(logDir, "build.log")
 	ok, detail, err := l.build(ctx, verifyDir, buildLog)
 	if err != nil {
@@ -469,7 +560,7 @@ func (l *loop) liveChecks(
 	ctx context.Context,
 	number int,
 	dir, address, logDir, where string,
-	fail func(name, detail string),
+	fail failFunc,
 ) {
 	for _, check := range l.checks {
 		if check.Stage != StageLive {
@@ -491,7 +582,7 @@ func (l *loop) liveChecks(
 	}
 }
 
-func (l *loop) pictures(ctx context.Context, number int, address string, fail func(name, detail string)) error {
+func (l *loop) pictures(ctx context.Context, number int, address string, fail failFunc) error {
 	expected := map[string]bool{}
 	for _, page := range l.task.Pages {
 		expected[page] = true
@@ -504,45 +595,63 @@ func (l *loop) pictures(ctx context.Context, number int, address string, fail fu
 	}
 	sort.Strings(pages)
 	for _, page := range pages {
-		before := l.shotPath(0, page)
-		after := l.shotPath(number, page)
-		diffPath := strings.TrimSuffix(after, ".png") + ".diff.png"
-		if err := photograph(ctx, l.browser, address+page, after); err != nil {
-			return err
-		}
-		if _, err := os.Stat(before); err != nil {
-			blank, err := isBlank(after)
-			if err != nil {
+		for _, viewport := range l.viewports() {
+			if err := l.picture(ctx, number, address, page, viewport, expected[page], fail); err != nil {
 				return err
 			}
-			if !l.gate(number, "new page renders: "+page, CheckerHost, !blank, "no before picture: the page is new", after) {
-				fail("picture of "+page, "the new page "+page+" renders blank")
-			}
-			continue
 		}
-		diff, err := comparePictures(before, after, diffPath)
+	}
+	return nil
+}
+
+type failFunc func(name, detail string)
+
+func (l *loop) picture(
+	ctx context.Context,
+	number int,
+	address, page, viewport string,
+	expected bool,
+	fail failFunc,
+) error {
+	label := page + " at " + viewport
+	before := l.shotPath(0, page, viewport)
+	after := l.shotPath(number, page, viewport)
+	diffPath := strings.TrimSuffix(after, ".png") + ".diff.png"
+	if err := photograph(ctx, l.browser, address+page, after, viewport); err != nil {
+		return err
+	}
+	if _, err := os.Stat(before); err != nil {
+		blank, err := isBlank(after)
 		if err != nil {
 			return err
 		}
-		detail := fmt.Sprintf("%.2f%% of the picture differs", diff.Changed*100)
-		switch {
-		case diff.Blank:
-			l.gate(number, "page renders: "+page, CheckerHost, false, "the page is blank", before, after, diffPath)
-			fail("picture of "+page, "the page "+page+" renders blank in the running version")
-		case expected[page]:
-			if !l.gate(number, "page changed as the goal says: "+page, CheckerHost, diff.Changed > l.noise[page]*2, detail, before, after, diffPath) {
-				fail("picture of "+page, "the goal says "+page+" should look different, but its picture is identical to before")
-			}
-		default:
-			allowed := l.noise[page] * 2
-			if allowed > 0 {
-				detail += fmt.Sprintf(" (up to %.2f%% is this page's own noise)", allowed*100)
-			}
-			if !l.gate(number, "page looks the same as before: "+page, CheckerHost, diff.Changed <= allowed, detail, before, after, diffPath) {
-				fail("picture of "+page, fmt.Sprintf(
-					"the page %s was not part of the goal but %s; only %s may change",
-					page, detail, strings.Join(l.task.Pages, ", ")))
-			}
+		if !l.gate(number, "new page renders: "+label, CheckerHost, !blank, "no before picture: the page is new", after) {
+			fail("picture of "+label, "the new page "+page+" renders blank")
+		}
+		return nil
+	}
+	diff, err := comparePictures(before, after, diffPath)
+	if err != nil {
+		return err
+	}
+	allowed := l.noise[page+"@"+viewport] * 2
+	detail := fmt.Sprintf("%.2f%% of the picture differs", diff.Changed*100)
+	if allowed > 0 {
+		detail += fmt.Sprintf(" (up to %.2f%% is this page's own noise)", allowed*100)
+	}
+	switch {
+	case diff.Blank:
+		l.gate(number, "page renders: "+label, CheckerHost, false, "the page is blank", before, after, diffPath)
+		fail("picture of "+label, "the page "+page+" renders blank in the running version")
+	case expected:
+		if !l.gate(number, "page changed as the goal says: "+label, CheckerHost, diff.Changed > allowed, detail, before, after, diffPath) {
+			fail("picture of "+label, "the goal says "+page+" should look different, but its picture is identical to before")
+		}
+	default:
+		if !l.gate(number, "page looks the same as before: "+label, CheckerHost, diff.Changed <= allowed, detail, before, after, diffPath) {
+			fail("picture of "+label, fmt.Sprintf(
+				"the page %s was not part of the goal but %s; only %s may change",
+				page, detail, strings.Join(l.task.Pages, ", ")))
 		}
 	}
 	return nil
@@ -578,7 +687,7 @@ func (l *loop) review(
 	ctx context.Context,
 	number int,
 	dir, patchPath, logDir string,
-	fail func(name, detail string),
+	fail failFunc,
 ) error {
 	env := []string{
 		"DEVSY_GOAL=" + l.task.Goal,
@@ -621,6 +730,10 @@ func (l *loop) deliver(ctx context.Context, attempt Attempt) error {
 		}
 	}
 	l.gate(number, "base has not moved since the checks ran", CheckerHost, true, l.task.Base+" now at "+attempt.Commit[:10])
+	if !l.deploys() {
+		l.record.Deployment = nil
+		return nil
+	}
 	address, err := l.target.Promote(ctx, attempt.Preview)
 	if err != nil {
 		_, _ = git(ctx, l.task.Source, "update-ref", ref, l.record.BaseCommit, attempt.Commit)
@@ -679,11 +792,24 @@ func (l *loop) cleanup(ctx context.Context) {
 	_ = os.RemoveAll(l.work)
 }
 
+func (l *loop) unprovable() error {
+	return ask(
+		"nothing says how to tell that the goal was met: there is no goal check and no page that should change",
+		"What should be true, or look different, when this goal is done?",
+	)
+}
+
 func (l *loop) run(ctx context.Context) error {
 	if l.task.Reviewer != "" && (l.task.ReviewerName == "" || l.task.ReviewerName == l.writerName()) {
 		return ask(
 			"the reviewer is the same agent that writes the change, so its approval would not count",
 			"Name a different agent as reviewer, or run without one?",
+		)
+	}
+	if l.task.Planner != "" && (l.task.PlannerName == "" || l.task.PlannerName == l.writerName()) {
+		return ask(
+			"the planner is the same agent that writes the change, so it would be writing its own exam",
+			"Name a different agent as planner, or give the checks yourself?",
 		)
 	}
 	contract, err := loadContract(ctx, l.task.Source, l.record.BaseCommit)
@@ -692,11 +818,8 @@ func (l *loop) run(ctx context.Context) error {
 	}
 	l.contract = contract
 	l.mergeChecks()
-	if !l.hasGoalCheck() && len(l.task.Pages) == 0 {
-		return ask(
-			"nothing says how to tell that the goal was met: the task has no goal check and names no page that should change",
-			"What should be true, or look different, when this goal is done?",
-		)
+	if !l.hasGoalCheck() && len(l.task.Pages) == 0 && l.task.Planner == "" {
+		return l.unprovable()
 	}
 	if contract.Deploy != nil {
 		l.target = &commandTarget{commands: *contract.Deploy, workDir: l.dir, logDir: filepath.Join(l.dir, "deploy")}
@@ -712,6 +835,15 @@ func (l *loop) run(ctx context.Context) error {
 	}
 	defer l.cleanup(context.WithoutCancel(ctx))
 	if err := l.baseline(ctx); err != nil {
+		return err
+	}
+	if err := l.plan(ctx); err != nil {
+		return err
+	}
+	if !l.hasGoalCheck() && len(l.task.Pages) == 0 {
+		return l.unprovable()
+	}
+	if err := l.baselineChecks(ctx); err != nil {
 		return err
 	}
 	feedback := l.task.Feedback

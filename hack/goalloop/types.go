@@ -43,6 +43,8 @@ type Task struct {
 	AgentName    string   `json:"agentName,omitempty"`
 	Reviewer     string   `json:"reviewer,omitempty"`
 	ReviewerName string   `json:"reviewerName,omitempty"`
+	Planner      string   `json:"planner,omitempty"`
+	PlannerName  string   `json:"plannerName,omitempty"`
 
 	Workspace *WorkspaceSpec `json:"workspace,omitempty"`
 }
@@ -67,6 +69,7 @@ type Contract struct {
 	Checks    []Check         `json:"checks,omitempty"`
 	Pages     []string        `json:"pages,omitempty"`
 	Protected []string        `json:"protected,omitempty"`
+	Viewports []string        `json:"viewports,omitempty"`
 	Deploy    *DeployCommands `json:"deploy,omitempty"`
 }
 
@@ -119,4 +122,10 @@ type Record struct {
 	EvidenceDir string      `json:"evidenceDir"`
 	StartedAt   time.Time   `json:"startedAt"`
 	FinishedAt  time.Time   `json:"finishedAt"`
+}
+
+type Plan struct {
+	Checks []Check  `json:"checks"`
+	Pages  []string `json:"pages"`
+	Notes  string   `json:"notes,omitempty"`
 }
