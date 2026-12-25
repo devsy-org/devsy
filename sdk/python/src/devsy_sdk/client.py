@@ -6,10 +6,10 @@ import os
 import re
 import stat
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import partial
-from typing import IO, Any, Literal
+from typing import IO, Literal
 
 from ._process import Input, Invocation, Outcome, Sink, Stdout, last_envelope, run
 from ._tar import Received, pack
@@ -32,45 +32,6 @@ class Summary:
     provider: str
     created: datetime
     last_used: datetime
-
-
-@dataclass(frozen=True)
-class Candidate:
-    id: str
-    agent: str
-    state: str
-    tests: str | None = None
-    error: str | None = None
-    last_output: str | None = None
-    branch: str | None = None
-    files: int | None = None
-    insertions: int | None = None
-    deletions: int | None = None
-    unsaved: bool | None = None
-
-
-@dataclass(frozen=True)
-class FileChange:
-    path: str
-    status: str
-    added: int = 0
-    removed: int = 0
-    binary: bool = False
-    only: bool = False
-
-
-@dataclass(frozen=True)
-class CandidateReview:
-    id: str
-    files: list[FileChange] = field(default_factory=list)
-    watch: list[str] = field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class Comparison:
-    name: str
-    candidates: list[Candidate]
-    review: list[CandidateReview] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -199,107 +160,6 @@ class Client:
         _check_name(name)
         flags = ["--force"] if force else []
         self._call(["workspace", "delete", name, *flags], timeout)
-
-    def compare(
-        self,
-        name: str,
-        source: str,
-        task: str,
-        agents: Sequence[str],
-        *,
-        tries: int | None = None,
-        waiting_exit: int | None = None,
-        login_exit: int | None = None,
-        test_command: str | None = None,
-        setup_command: str | None = None,
-        pass_env: Sequence[str] = (),
-        secrets: Sequence[str] = (),
-        parallel: int | None = None,
-        candidate_timeout: timedelta | None = None,
-        include_uncommitted: bool = False,
-        trust_source: bool = False,
-        provider: str | None = None,
-        log: Sink | None = None,
-        timeout: float | None = None,
-    ) -> Comparison:
-        _check_name(name)
-        if not source or not task or not agents:
-            raise ValueError(
-                "a source folder, a task and at least one agent are required"
-            )
-        optional = (
-            ("--tries", tries),
-            ("--waiting-exit", waiting_exit),
-            ("--login-exit", login_exit),
-            ("--test-cmd", test_command),
-            ("--setup-cmd", setup_command),
-            ("--parallel", parallel),
-            ("--timeout", _seconds(candidate_timeout)),
-        )
-        args = [
-            "compare",
-            "run",
-            name,
-            f"--source={source}",
-            f"--task={task}",
-            *(f"--agent={value}" for value in agents),
-            *(f"--pass-env={value}" for value in pass_env),
-            *(f"--secret={value}" for value in secrets),
-            *(f"{flag}={value}" for flag, value in optional if value),
-            *(["--include-uncommitted"] if include_uncommitted else []),
-            *(["--trust-repository"] if trust_source else []),
-        ]
-        return self._comparison(Invocation(args, timeout, stderr=log), provider)
-
-    def compare_status(self, name: str, *, timeout: float | None = None) -> Comparison:
-        _check_name(name)
-        return self._comparison(Invocation(["compare", "status", name], timeout))
-
-    def compare_answer(
-        self,
-        name: str,
-        candidate: str,
-        answer: str,
-        *,
-        timeout: float | None = None,
-    ) -> Comparison:
-        _check_name(name)
-        _check_name(candidate)
-        args = ["compare", "answer", "--", name, candidate, answer]
-        return self._comparison(Invocation(args, timeout))
-
-    def compare_diff(
-        self,
-        name: str,
-        candidate: str,
-        other: str | None = None,
-        *,
-        timeout: float | None = None,
-    ) -> str:
-        names = [name, candidate, *([other] if other else [])]
-        for each in names:
-            _check_name(each)
-        return self._call(["compare", "diff", *names], timeout).decode()
-
-    def compare_keep(
-        self,
-        name: str,
-        candidate: str,
-        branch: str | None = None,
-        *,
-        timeout: float | None = None,
-    ) -> None:
-        _check_name(name)
-        _check_name(candidate)
-        flags = _flag("--branch", branch)
-        self._call(["compare", "keep", name, candidate, *flags], timeout)
-
-    def compare_delete(
-        self, name: str, *, force: bool = False, timeout: float | None = None
-    ) -> None:
-        _check_name(name)
-        flags = ["--force"] if force else []
-        self._call(["compare", "delete", name, *flags], timeout)
 
     def exec(
         self,
@@ -459,19 +319,6 @@ class Client:
             folder=result.get("remoteWorkspaceFolder", ""),
         )
 
-    def _comparison(
-        self, invocation: Invocation, provider: str | None = None
-    ) -> Comparison:
-        outcome = self._invoke(invocation, provider)
-        comparison = _parse_comparison(outcome.stdout)
-        if outcome.error:
-            if isinstance(outcome.error, DevsyError):
-                outcome.error.comparison = comparison
-            raise outcome.error
-        if not comparison:
-            raise RuntimeError("devsy: compare returned no result")
-        return comparison
-
     def _call(self, args: Sequence[str], timeout: float | None) -> bytes:
         outcome = self._invoke(Invocation(args, timeout))
         if outcome.error:
@@ -569,44 +416,3 @@ def _time(value: str) -> datetime:
     value = re.sub(r"(\.\d{6})\d+", r"\1", value.replace("Z", "+00:00"))
     value = re.sub(r"\.(\d{1,5})(?=[+-])", lambda m: f".{m[1]:0<6}", value)
     return datetime.fromisoformat(value)
-
-
-def _parse_comparison(out: bytes) -> Comparison | None:
-    try:
-        parsed = json.loads(out)
-        if not parsed["name"]:
-            return None
-        return Comparison(
-            name=parsed["name"],
-            candidates=[
-                Candidate(
-                    id=item["id"],
-                    agent=item.get("agent", ""),
-                    state=item.get("state", ""),
-                    tests=item.get("tests"),
-                    error=item.get("error"),
-                    last_output=item.get("lastOutput"),
-                    branch=item.get("branch"),
-                    files=item.get("files"),
-                    insertions=item.get("insertions"),
-                    deletions=item.get("deletions"),
-                    unsaved=item.get("unsaved"),
-                )
-                for item in parsed.get("candidates") or []
-            ],
-            review=[
-                CandidateReview(
-                    id=item["id"],
-                    files=[FileChange(**_change(each)) for each in item["files"] or []],
-                    watch=item.get("watch") or [],
-                )
-                for item in parsed.get("review") or []
-            ],
-        )
-    except (ValueError, KeyError, TypeError):
-        return None
-
-
-def _change(item: Mapping[str, Any]) -> dict[str, Any]:
-    keys = ("path", "status", "added", "removed", "binary", "only")
-    return {key: item[key] for key in keys if key in item}

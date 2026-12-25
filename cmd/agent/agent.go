@@ -14,7 +14,6 @@ import (
 	"github.com/devsy-org/devsy/cmd/workspace/up"
 	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/batch"
-	"github.com/devsy-org/devsy/internal/compare"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/spf13/cobra"
@@ -178,16 +177,16 @@ func (cmd *startCmd) request() (agenttask.Request, error) {
 	return request, agenttask.ValidName(request.Name)
 }
 
-func (cmd *startCmd) parseAgent() (compare.Agent, error) {
+func (cmd *startCmd) parseAgent() (agenttask.Agent, error) {
 	if cmd.agent == "" {
-		return compare.Agent{}, fmt.Errorf("choose an agent with %s: one of %s, or name=command",
-			names.Flag(names.Agent), strings.Join(compare.PresetNames(), ", "))
+		return agenttask.Agent{}, fmt.Errorf("choose an agent with %s: one of %s, or name=command",
+			names.Flag(names.Agent), strings.Join(agenttask.PresetNames(), ", "))
 	}
-	agent, err := compare.ParseAgent(cmd.agent)
+	agent, err := agenttask.ParseAgent(cmd.agent)
 	if err != nil {
 		return agent, err
 	}
-	if missing := compare.MissingLogin(agent, cmd.passEnv); len(missing) > 0 {
+	if missing := agenttask.MissingLogin(agent, cmd.passEnv); len(missing) > 0 {
 		_, _ = fmt.Fprintf(os.Stderr,
 			"devsy: %s usually needs a sign-in; pass one with %s %s\n",
 			agent.Name, names.Flag(names.PassEnv), strings.Join(missing, " or "))

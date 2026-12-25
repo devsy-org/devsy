@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -106,4 +107,14 @@ func registerLandTool(s *sdkmcp.Server, cmd *ServeCmd) {
 		}
 		return jsonText(out), out, nil
 	}))
+}
+
+func jsonText(value any) *sdkmcp.CallToolResult {
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return errorResult(err)
+	}
+	return &sdkmcp.CallToolResult{
+		Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: string(data)}},
+	}
 }

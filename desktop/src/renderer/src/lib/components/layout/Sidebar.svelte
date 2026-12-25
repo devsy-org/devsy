@@ -10,12 +10,11 @@ import {
   Server,
   Settings,
   SquareTerminal,
-  GitCompareArrows,
 } from "@lucide/svelte"
 import AppLogo from "$lib/components/layout/AppLogo.svelte"
 import { location } from "$lib/router.js"
 import * as Sidebar from "$lib/components/ui/sidebar/index.js"
-import { userWorkspaces as workspaces } from "$lib/stores/comparisons.js"
+import { workspaces } from "$lib/stores/workspaces.js"
 import { providers } from "$lib/stores/providers.js"
 import { machines } from "$lib/stores/machines.js"
 import { contexts } from "$lib/stores/contexts.js"
@@ -65,11 +64,6 @@ let mainNav: NavItem[] = $derived([
     icon: Box,
     badge: $workspaces.length,
     shortcut: SHORTCUT_BY_HREF["/workspaces"],
-  },
-  {
-    href: "/compare",
-    label: "Compare agents",
-    icon: GitCompareArrows,
   },
   {
     href: "/terminals",

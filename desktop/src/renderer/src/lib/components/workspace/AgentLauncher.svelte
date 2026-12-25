@@ -7,9 +7,7 @@ let {
   agents,
   disabled = false,
   onOpen,
-  compareSource = "",
 }: {
-  compareSource?: string
   agents: LaunchableAgent[]
   disabled?: boolean
   onOpen: (agent: LaunchableAgent) => void
@@ -31,10 +29,4 @@ let {
       </li>
     {/each}
   </ul>
-  {#if compareSource}
-    <p class="border-t pt-3 text-xs text-muted-foreground">
-      Not sure which agent does this best?
-      <a class="font-medium text-foreground underline underline-offset-2" href="#/compare?source={encodeURIComponent(compareSource)}">Give several the same task and compare</a>
-    </p>
-  {/if}
 </section>

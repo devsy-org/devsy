@@ -10,7 +10,7 @@ import (
 )
 
 func TestGitFailureIsAMessageNotAnExitCode(t *testing.T) {
-	_, err := GitOutput(t.Context(), GitCall{Dir: t.TempDir()}, "rev-parse", "--show-toplevel")
+	_, err := hostGit{}.output(t.Context(), gitCall{dir: t.TempDir()}, "rev-parse", "--show-toplevel")
 	require.Error(t, err)
 	_, passesThrough := errors.AsType[*exec.ExitError](err)
 	assert.False(t, passesThrough)

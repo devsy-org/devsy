@@ -1,7 +1,7 @@
 <script lang="ts">
 import { AlertTriangle, Bot, Clock } from "@lucide/svelte"
 import { clock } from "$lib/stores/clock.js"
-import StateBadge from "$lib/components/compare/StateBadge.svelte"
+import StateBadge from "$lib/components/workspace/StateBadge.svelte"
 import { agentTasks, latestAgentTasks } from "$lib/stores/agent-tasks.js"
 import { imageCatalog } from "$lib/stores/imageCatalog.js"
 import {

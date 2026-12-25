@@ -3,7 +3,6 @@ import { pathToFileURL } from "node:url"
 import { app, dialog, ipcMain } from "electron"
 import { registerGatewayIpc } from "./gateway-ipc.js"
 import { registerAppIpc } from "./ipc/app.js"
-import { registerCompareIpc } from "./ipc/compare.js"
 import type { IpcDependencies } from "./ipc/dependencies.js"
 import { registerExpiryIpc } from "./ipc/expiry.js"
 import { registerMachineIpc } from "./ipc/machines.js"
@@ -54,7 +53,6 @@ export function registerIpcHandlers(deps: IpcDependencies): {
   registerMachineIpc(deps, secretDocumentURL, providerIcons)
   registerTerminalIpc(deps)
   registerAppIpc(deps, secretSession)
-  registerCompareIpc(deps)
   const expiry = registerExpiryIpc(deps, workspaces.tunnelProcesses)
 
   return { ...workspaces, ...updates, ...expiry }

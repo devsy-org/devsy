@@ -31,7 +31,7 @@ sh -c "<agent command>"                          (own process group, output to o
 | `devsy agent keep WS [TASK] [--branch B]` | Mark the result kept and record it as a commit; with `--branch`, also as a new branch |
 | `devsy agent discard WS [TASK]` | Put the folder back as it was at the start |
 
-Agents are compare's: `--agent claude` and the other built-in names, or `name=command`, with the same `--pass-env`, `--waiting-exit` and `--login-exit`. The task defaults to the latest one in the workspace.
+`--agent` takes `claude` and the other built-in names, or `name=command`, with the same `--pass-env`, `--waiting-exit` and `--login-exit`. The task defaults to the latest one in the workspace.
 
 ## State in the workspace
 
@@ -74,13 +74,13 @@ It lives in the git directory because that is in the workspace's persistent stor
 
 The agent works in the workspace's own folder, so the result is already there. `keep` marks the task as kept and records the folder as one commit on the starting commit, under `refs/devsy/agent-tasks/<name>/kept`; `--branch` also makes a branch from it. It never checks out or commits on the current branch, so the folder and the index stay as they are. For a local folder workspace the branch is in the user's own repository. Before the first turn the supervisor records the commit and a tree of the folder as it is, uncommitted work included, through a temporary index. `diff` compares that tree with the folder now. `discard` first saves the current folder as a commit under `refs/devsy/agent-tasks/<name>/discarded`, then returns the files and the branch to the recorded start. The index is reset to the commit, so what was staged before becomes unstaged; contents are the same. Ignored files are not touched.
 
-One task runs in a folder at a time. Several agents on one task is `devsy compare`.
+One task runs in a folder at a time.
 
 ## Decisions
 
 - No session host from the connection recovery work: a task needs no live stream, only files, so polling with a byte offset is enough and works with any transport. Recovery makes `workspace exec` itself sturdier underneath.
 - No `internal/task`: that keeps a host process alive for `up --detach`. Here the host keeps nothing.
-- Compare's agent definitions are reused on the host and sent with the request, so the small helper does not link compare.
+- The built-in agent definitions are resolved on the host and sent with the request, so a running helper does not need to know them.
 - Polling waits inside the workspace for up to 20 seconds per call, so following costs one `exec` per burst of output, not one per second.
 
 ## Limits

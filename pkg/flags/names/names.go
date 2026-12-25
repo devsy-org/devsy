@@ -389,20 +389,14 @@ const (
 	IncludeFailedTests = "include-failed-tests"
 )
 
-// Compare.
+// Agent tasks.
 const (
-	Task               = "task"
-	TaskFile           = "task-file"
-	Agent              = "agent"
-	Tries              = "tries"
-	SetupCmd           = "setup-cmd"
-	IncludeUncommitted = "include-uncommitted"
-	KeepWorkspaces     = "keep-workspaces"
-	WaitingExit        = "waiting-exit"
-	LoginExit          = "login-exit"
-	RetryFailed        = "retry-failed"
-	Branch             = "branch"
-	Message            = "message"
+	Task        = "task"
+	TaskFile    = "task-file"
+	Agent       = "agent"
+	WaitingExit = "waiting-exit"
+	LoginExit   = "login-exit"
+	Branch      = "branch"
 )
 
 // Land.

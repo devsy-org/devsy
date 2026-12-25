@@ -1,7 +1,5 @@
 <script lang="ts">
 import { Moon, Plus, Square, Trash2 } from "@lucide/svelte"
-import DiffView from "$lib/components/compare/DiffView.svelte"
-import StateBadge from "$lib/components/compare/StateBadge.svelte"
 import ConfirmDialog from "$lib/components/layout/ConfirmDialog.svelte"
 import { Button } from "$lib/components/ui/button/index.js"
 import { Input } from "$lib/components/ui/input/index.js"
@@ -16,6 +14,8 @@ import {
   agentTaskStop,
   agentTaskDiscard,
 } from "$lib/ipc/commands.js"
+import DiffView from "$lib/components/workspace/DiffView.svelte"
+import StateBadge from "$lib/components/workspace/StateBadge.svelte"
 import { agentTasks } from "$lib/stores/agent-tasks.js"
 import { toasts } from "$lib/stores/toasts.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
@@ -26,8 +26,8 @@ import {
   needsReview,
   OWN_WAITING_EXIT,
   presentAgentTask,
+  suggestTaskName,
 } from "$shared/agent-tasks.js"
-import { suggestCompareName } from "$shared/compare.js"
 
 let {
   workspaceId,
@@ -125,7 +125,7 @@ async function start(event: SubmitEvent) {
       workspace: workspaceId,
       task,
       agent: selected === OWN ? `custom=${command}` : selected,
-      name: suggestCompareName(
+      name: suggestTaskName(
         task,
         tasks.map((entry) => entry.name),
       ),

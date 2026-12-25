@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url"
 import {
   Client,
   type ClientOptions,
-  type Comparison,
   DevsyError,
   ExitError,
 } from "../src/index.ts"
@@ -59,12 +58,6 @@ type Operation = (
   stderr: Buffer[],
 ) => Promise<unknown>
 
-function states(comparison: Comparison) {
-  return Object.fromEntries(
-    comparison.candidates.map(({ id, state }) => [id, state]),
-  )
-}
-
 const operations = {
   status: (client, { name }) => client.status(name),
   list: async (client) =>
@@ -80,16 +73,6 @@ const operations = {
       env,
       stderr: (chunk) => stderr.push(chunk),
     }),
-  compare: async (client, { source = "", task = "", agents = [], ...input }) =>
-    states(await client.compare({ ...input, source, task, agents })),
-  compareStatus: async (client, { name }) =>
-    states(await client.compareStatus(name)),
-  compareDiff: (client, { name, candidate = "", other }) =>
-    client.compareDiff(name, candidate, other),
-  compareKeep: (client, { name, candidate = "", branch }) =>
-    client.compareKeep(name, candidate, branch),
-  compareDelete: (client, { name, force }) =>
-    client.compareDelete(name, { force }),
 } satisfies Record<string, Operation>
 
 const binary = fileURLToPath(new URL("fake-devsy.ts", import.meta.url))
@@ -132,9 +115,6 @@ for (const item of cases) {
       result = await operations[item.operation](client, item.input, stderr)
     } catch (error) {
       failure = error
-      if (error instanceof DevsyError && error.comparison) {
-        result = states(error.comparison)
-      }
     }
 
     if (item.error) {

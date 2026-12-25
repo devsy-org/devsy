@@ -38,13 +38,6 @@ type conformanceInput struct {
 	TrustSource         bool              `json:"trustSource"`
 	Args                []string          `json:"args"`
 	Cwd                 string            `json:"cwd"`
-	Task                string            `json:"task"`
-	Agents              []string          `json:"agents"`
-	Tries               int               `json:"tries"`
-	TestCommand         string            `json:"testCommand"`
-	Candidate           string            `json:"candidate"`
-	Other               string            `json:"other"`
-	Branch              string            `json:"branch"`
 }
 
 type conformanceClient struct {
@@ -103,19 +96,6 @@ func runCase(t *testing.T, c conformanceCase) {
 type operation func(context.Context, *Client, conformanceInput, *conformanceOutcome) error
 
 var operations = map[string]operation{
-	"compare":       compareOperation,
-	"compareStatus": compareStatusOperation,
-	"compareDiff": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
-		diff, err := c.CompareDiff(ctx, in.Name, in.Candidate, in.Other)
-		o.result = diff
-		return err
-	},
-	"compareKeep": func(ctx context.Context, c *Client, in conformanceInput, _ *conformanceOutcome) error {
-		return c.CompareKeep(ctx, in.Name, in.Candidate, in.Branch)
-	},
-	"compareDelete": func(ctx context.Context, c *Client, in conformanceInput, _ *conformanceOutcome) error {
-		return c.CompareDelete(ctx, in.Name, DeleteOptions{Force: in.Force})
-	},
 	"status": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
 		state, err := c.Status(ctx, in.Name)
 		o.result = state
@@ -147,35 +127,6 @@ var operations = map[string]operation{
 			Args: in.Args, Dir: in.Cwd, Env: in.Env, Stderr: &o.stderr,
 		})
 	},
-}
-
-func compareOperation(
-	ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome,
-) error {
-	result, err := c.Compare(ctx, CompareOptions{
-		Name: in.Name, Source: in.Source, Task: in.Task, Agents: in.Agents, Tries: in.Tries,
-		TestCommand: in.TestCommand, TrustSource: in.TrustSource,
-	})
-	o.result = candidateStates(result)
-	return err
-}
-
-func compareStatusOperation(
-	ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome,
-) error {
-	result, err := c.CompareStatus(ctx, in.Name)
-	o.result = candidateStates(result)
-	return err
-}
-
-func candidateStates(result *Comparison) map[string]string {
-	states := map[string]string{}
-	if result != nil {
-		for _, candidate := range result.Candidates {
-			states[candidate.ID] = candidate.State
-		}
-	}
-	return states
 }
 
 func createOperation(

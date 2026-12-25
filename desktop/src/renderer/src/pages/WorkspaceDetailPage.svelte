@@ -1158,7 +1158,7 @@ async function savePresentation() {
         {/if}
         {#if isRunning && agents.length > 0}
           <div class="mt-4">
-            <AgentLauncher {agents} disabled={connecting || operationRunning} onOpen={openAgent} compareSource={workspace.source?.localFolder ?? ""} />
+            <AgentLauncher {agents} disabled={connecting || operationRunning} onOpen={openAgent} />
           </div>
         {/if}
         <div class="mt-4 grid gap-5 lg:grid-cols-2">

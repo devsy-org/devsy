@@ -44,12 +44,6 @@ Errors from Devsy are `DevsyError` with a stable `code`; compare it with
 the CLI accepts `timeout` in seconds and raises `TimeoutError`. A timeout stops
 the local `devsy` process; work already started in the workspace can continue.
 
-`compare` runs several coding agents on one task, each in its own copy of a
-local Git repository (experimental). `compare_status`, `compare_answer`,
-`compare_diff`, `compare_keep`, and `compare_delete` work on the result. When a
-candidate does not finish, `compare` raises a `DevsyError` whose `comparison`
-holds the result.
-
 ## Security
 
 The defaults and limits are the same as in the

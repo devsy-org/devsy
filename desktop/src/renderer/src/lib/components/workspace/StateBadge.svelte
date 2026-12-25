@@ -1,6 +1,6 @@
 <script lang="ts">
 import { Spinner } from "$lib/components/ui/spinner/index.js"
-import type { CompareTone } from "$shared/compare.js"
+import type { StateTone } from "$shared/agent-tasks.js"
 
 let {
   label,
@@ -9,12 +9,12 @@ let {
   state = "",
 }: {
   label: string
-  tone: CompareTone
+  tone: StateTone
   slot?: string
   state?: string
 } = $props()
 
-const TONES: Record<CompareTone, string> = {
+const TONES: Record<StateTone, string> = {
   active: "border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300",
   good: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
   attention:

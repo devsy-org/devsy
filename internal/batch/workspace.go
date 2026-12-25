@@ -23,7 +23,6 @@ type UpRequest struct {
 	ID      string
 	Dir     string
 	Options Options
-	Extra   []string
 	Log     io.Writer
 }
 
@@ -55,7 +54,6 @@ func (c CLIWorkspaces) Up(ctx context.Context, request UpRequest) error {
 	args = appendValues(args, names.ProviderOption, opts.ProviderOptions)
 	args = appendValues(args, names.Secret, opts.Secrets)
 	args = appendValues(args, names.Env, opts.Env)
-	args = append(args, request.Extra...)
 	return c.run(ctx, Streams{Stdout: request.Log, Stderr: request.Log}, args...)
 }
 

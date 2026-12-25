@@ -11,17 +11,13 @@ from typing import Any
 
 import pytest
 
-from devsy_sdk import Client, Comparison, DevsyError, ExitError
+from devsy_sdk import Client, DevsyError, ExitError
 
 HERE = Path(__file__).parent
 CASES = json.loads((HERE.parent.parent / "conformance" / "cases.json").read_text())
 OPTIONS = {"shareHostCredentials": "share_host_credentials"}
 
 Operation = Callable[[Client, dict[str, Any], bytearray], Any]
-
-
-def states(comparison: Comparison) -> dict[str, str]:
-    return {item.id: item.state for item in comparison.candidates}
 
 
 def create(client: Client, given: dict[str, Any], _: bytearray) -> Any:
@@ -56,27 +52,6 @@ OPERATIONS: dict[str, Operation] = {
         cwd=i.get("cwd"),
         env=i.get("env"),
         stderr=err.extend,
-    ),
-    "compare": lambda c, i, _: states(
-        c.compare(
-            i["name"],
-            i.get("source", ""),
-            i.get("task", ""),
-            i.get("agents", []),
-            tries=i.get("tries"),
-            test_command=i.get("testCommand"),
-            trust_source=i.get("trustSource", False),
-        )
-    ),
-    "compareStatus": lambda c, i, _: states(c.compare_status(i["name"])),
-    "compareDiff": lambda c, i, _: c.compare_diff(
-        i["name"], i.get("candidate", ""), i.get("other")
-    ),
-    "compareKeep": lambda c, i, _: c.compare_keep(
-        i["name"], i.get("candidate", ""), i.get("branch")
-    ),
-    "compareDelete": lambda c, i, _: c.compare_delete(
-        i["name"], force=i.get("force", False)
     ),
 }
 
@@ -118,8 +93,6 @@ def test_case(case: dict[str, Any], tmp_path: Path) -> None:
         result = OPERATIONS[case["operation"]](client, case["input"], stderr)
     except Exception as error:
         failure = error
-        if isinstance(error, DevsyError) and error.comparison:
-            result = states(error.comparison)
 
     if "error" in case:
         assert failure is not None

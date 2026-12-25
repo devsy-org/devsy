@@ -48,11 +48,6 @@ and fails is an `*devsy.ExitError`.
 Canceling the context stops the local `devsy` process. Work already started in the
 workspace or on the provider can continue, so check `Status` before retrying.
 
-`Compare` runs several coding agents on one task, each in its own copy of a
-local Git repository (experimental). `CompareStatus`, `CompareAnswer`,
-`CompareDiff`, `CompareKeep`, and `CompareDelete` work on the result. When a
-candidate does not finish, `Compare` returns the comparison and an error.
-
 ## Security
 
 By default the SDK asks the CLI not to share your git or registry logins, GitHub

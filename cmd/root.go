@@ -9,7 +9,6 @@ import (
 	"github.com/devsy-org/devsy/cmd/batch"
 	"github.com/devsy-org/devsy/cmd/ci"
 	"github.com/devsy-org/devsy/cmd/cliruntime"
-	"github.com/devsy-org/devsy/cmd/compare"
 	"github.com/devsy-org/devsy/cmd/completion"
 	cliconfig "github.com/devsy-org/devsy/cmd/config"
 	"github.com/devsy-org/devsy/cmd/container"
@@ -156,7 +155,6 @@ func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags)
 	rootCmd.AddCommand(
 		agentcmd.NewAgentCmd(globalFlags),
 		batch.NewBatchCmd(globalFlags),
-		compare.NewCompareCmd(globalFlags),
 		land.NewLandCmd(globalFlags),
 		ci.NewCICmd(globalFlags),
 		repro.NewReproCmd(globalFlags),

@@ -1,5 +1,6 @@
 import type { TrayNotificationLevel } from "./app-settings.js"
-import type { CompareTone } from "./compare.js"
+
+export type StateTone = "active" | "good" | "attention" | "bad" | "idle"
 
 export type AgentTaskStatus =
   | "running"
@@ -43,7 +44,7 @@ export interface AgentTaskStartRequest {
   name: string
 }
 
-const STATES: Record<AgentTaskStatus, { label: string; tone: CompareTone }> = {
+const STATES: Record<AgentTaskStatus, { label: string; tone: StateTone }> = {
   running: { label: "Working", tone: "active" },
   waiting: { label: "Needs an answer", tone: "attention" },
   done: { label: "Finished", tone: "good" },
@@ -55,7 +56,7 @@ const STATES: Record<AgentTaskStatus, { label: string; tone: CompareTone }> = {
 
 export function presentAgentTask(task: Pick<AgentTask, "status">): {
   label: string
-  tone: CompareTone
+  tone: StateTone
 } {
   return STATES[task.status] ?? { label: task.status, tone: "idle" }
 }
@@ -108,4 +109,20 @@ export function agentTaskNotices(
       },
     ]
   })
+}
+
+export function suggestTaskName(task: string, taken: string[]): string {
+  const words = task
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 3)
+  const base = (words.join("-") || "task").slice(0, 24)
+  if (!taken.includes(base)) return base
+  for (let n = 2; n < 100; n++) {
+    if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`
+  }
+  return `${base.slice(0, 16)}-${Date.now()}`
 }

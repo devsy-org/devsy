@@ -1285,11 +1285,6 @@ if (cmd === "agent") {
   return
 }
 
-if (cmd === "compare") {
-  require("./mock-compare.cjs")(rawArgs.slice(1), out)
-  return
-}
-
 // Canonical form: `devsy feature <verb> ...`
 if (cmd === "feature") {
   const verb = rawArgs[1]

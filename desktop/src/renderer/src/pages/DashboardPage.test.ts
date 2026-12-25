@@ -4,12 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 vi.mock("$lib/router.js", () => ({ goto: vi.fn() }))
 vi.mock("$lib/ipc/commands.js", () => ({
   workspaceStop: vi.fn(),
-  compareList: vi.fn(async () => []),
   workspaceLogLatestHooks: vi.fn(async () => null),
 }))
 
-import { compareList } from "$lib/ipc/commands.js"
-import { comparisons } from "$lib/stores/comparisons.js"
 import { machinesLoading } from "$lib/stores/machines.js"
 import {
   providers,
@@ -30,8 +27,6 @@ function show(list: Parameters<typeof providers.set>[0]) {
 afterEach(() => {
   cleanup()
   workspaces.set([])
-  comparisons.set([])
-  vi.mocked(compareList).mockResolvedValue([])
   providersLoadError.set(undefined)
 })
 
@@ -62,7 +57,7 @@ describe("DashboardPage first run", () => {
 })
 
 describe("DashboardPage needs attention", () => {
-  it("lists failed starts, near expiry and comparisons to review", async () => {
+  it("lists failed starts and near expiry", () => {
     workspaces.set([
       { id: "payments", status: "Failed" },
       {
@@ -73,25 +68,12 @@ describe("DashboardPage needs attention", () => {
       },
       { id: "fine", status: "Running" },
     ] as Parameters<typeof workspaces.set>[0])
-    vi.mocked(compareList).mockResolvedValue([
-      {
-        name: "tax",
-        created: "2026-01-01T00:00:00Z",
-        options: { task: "t", agents: [], tries: 1, source: "/repo" },
-        candidates: [{ id: "a", agent: "a", try: 1, state: "changed" }],
-      },
-    ])
     show([{ name: "docker", state: { initialized: true } }])
     expect(screen.getByText("The last start failed")).toBeTruthy()
     expect(screen.getByText("Will be deleted within a day")).toBeTruthy()
     expect(
-      await screen.findByText(
-        "Agents finished. Review the results and keep one",
-      ),
-    ).toBeTruthy()
-    expect(
       document.querySelectorAll('[data-slot="dashboard-attention-item"]'),
-    ).toHaveLength(3)
+    ).toHaveLength(2)
   })
 
   it("stays out of the way when nothing is wrong", () => {

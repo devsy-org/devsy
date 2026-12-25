@@ -33,7 +33,7 @@ type Runner struct {
 }
 
 func (r *Runner) Run(ctx context.Context, b *Batch) error {
-	env, err := passedEnv(b.Options.PassEnv)
+	env, err := PassedEnv(b.Options.PassEnv)
 	if err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ func (r *Runner) Run(ctx context.Context, b *Batch) error {
 	return err
 }
 
-func passedEnv(names []string) ([]string, error) {
+func PassedEnv(names []string) ([]string, error) {
 	env := make([]string, 0, len(names))
 	for _, name := range names {
 		value, ok := os.LookupEnv(name)

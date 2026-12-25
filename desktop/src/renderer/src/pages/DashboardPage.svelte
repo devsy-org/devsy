@@ -7,15 +7,10 @@ import LoadError from "$lib/components/LoadError.svelte"
 import { goto } from "$lib/router.js"
 import { Button } from "$lib/components/ui/button/index.js"
 import {
+  workspaces,
   workspacesLoadError,
   workspacesLoading,
 } from "$lib/stores/workspaces.js"
-import {
-  comparisons,
-  refreshComparisons,
-  userWorkspaces as workspaces,
-  comparisonsReady,
-} from "$lib/stores/comparisons.js"
 import {
   providers,
   providersLoadError,
@@ -24,21 +19,16 @@ import {
 import { machines, machinesLoading } from "$lib/stores/machines.js"
 import { Skeleton } from "$lib/components/ui/skeleton/index.js"
 import { activeContext } from "$lib/stores/contexts.js"
-import { onMount } from "svelte"
 import WorkspaceOperation from "$lib/components/workspace/WorkspaceOperation.svelte"
 import WorkspaceSignals from "$lib/components/workspace/WorkspaceSignals.svelte"
 import { workspaceStop } from "$lib/ipc/commands.js"
 import { setupFailures } from "$lib/stores/workspace-health.js"
-import { type Comparison, comparisonNeedsReview } from "$shared/compare.js"
 import { toasts } from "$lib/stores/toasts.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
 import { workspaceLabel } from "$lib/utils/workspaceLabel.js"
 
 let loading = $derived(
-  $workspacesLoading ||
-    $providersLoading ||
-    $machinesLoading ||
-    !$comparisonsReady,
+  $workspacesLoading || $providersLoading || $machinesLoading,
 )
 
 let runningWorkspaces = $derived(
@@ -59,31 +49,6 @@ interface Attention {
   detail: string
   href: string
   tone: "bad" | "warn"
-}
-
-function comparisonAttention(comparison: Comparison): Attention[] {
-  const href = `/compare/${comparison.name}`
-  const waiting = comparison.candidates.filter((c) => c.state === "waiting")
-  if (waiting.length > 0)
-    return [
-      {
-        key: `compare-wait-${comparison.name}`,
-        title: comparison.name,
-        detail: `${waiting[0].id} is waiting for your answer`,
-        href,
-        tone: "warn",
-      },
-    ]
-  if (!comparisonNeedsReview(comparison)) return []
-  return [
-    {
-      key: `compare-${comparison.name}`,
-      title: comparison.name,
-      detail: "Agents finished. Review the results and keep one",
-      href,
-      tone: "warn",
-    },
-  ]
 }
 
 function taskAttention(
@@ -152,11 +117,7 @@ let attention = $derived.by(() => {
       })
     items.push(...expiryAttention(ws))
   }
-  return [...items, ...$comparisons.flatMap(comparisonAttention)]
-})
-
-onMount(() => {
-  void refreshComparisons()
+  return items
 })
 
 let needsProvider = $derived(

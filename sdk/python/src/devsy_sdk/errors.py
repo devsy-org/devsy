@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Any, Final
-
-if TYPE_CHECKING:
-    from .client import Comparison
+from typing import Any, Final
 
 
 class ErrorCode:
@@ -26,7 +23,6 @@ class DevsyError(Exception):
         self.code = code
         self.hint = hint
         self.exit_code = exit_code
-        self.comparison: Comparison | None = None
 
 
 class ExitError(Exception):
