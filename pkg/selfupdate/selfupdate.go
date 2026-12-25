@@ -39,19 +39,7 @@ func Upgrade(ctx context.Context, opts Options) error {
 	}
 
 	if opts.DryRun {
-		dryRunOutput := fmt.Sprintf(
-			"asset_name=%s\nversion=%s\nos=%s\narch=%s\nurl=%s\nsize=%d\n",
-			release.AssetName,
-			release.Version(),
-			release.OS,
-			release.Arch,
-			release.AssetURL,
-			release.AssetByteSize,
-		)
-		if _, err := fmt.Fprint(os.Stdout, dryRunOutput); err != nil {
-			return fmt.Errorf("write dry-run output: %w", err)
-		}
-		return nil
+		return printDryRun(release)
 	}
 
 	cmdPath, err := os.Executable()
@@ -69,6 +57,22 @@ func Upgrade(ctx context.Context, opts Options) error {
 	}
 
 	log.Infof("updated devsy to version %s", release.Version())
+	return nil
+}
+
+func printDryRun(release *selfupdate.Release) error {
+	dryRunOutput := fmt.Sprintf(
+		"asset_name=%s\nversion=%s\nos=%s\narch=%s\nurl=%s\nsize=%d\n",
+		release.AssetName,
+		release.Version(),
+		release.OS,
+		release.Arch,
+		release.AssetURL,
+		release.AssetByteSize,
+	)
+	if _, err := fmt.Fprint(os.Stdout, dryRunOutput); err != nil {
+		return fmt.Errorf("write dry-run output: %w", err)
+	}
 	return nil
 }
 
