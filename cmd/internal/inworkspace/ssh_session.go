@@ -7,9 +7,12 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/devsy-org/devsy/internal/resume"
@@ -27,6 +30,15 @@ const (
 
 	envSessionGrace     = "DEVSY_SSH_SESSION_GRACE"
 	defaultSessionGrace = time.Hour
+
+	envSessionMaxWaiting     = "DEVSY_SSH_SESSION_MAX_WAITING"
+	defaultSessionMaxWaiting = 8
+
+	sessionLockSuffix    = ".lock"
+	sessionPIDSuffix     = ".pid"
+	sessionWaitingSuffix = ".waiting"
+	sessionSocketSuffix  = ".sock"
+	sessionFileMode      = 0o600
 
 	sessionStartTimeout  = 10 * time.Second
 	sessionSilenceLimit  = 30 * time.Second
@@ -58,6 +70,13 @@ func sessionGraceDefault() time.Duration {
 	return defaultSessionGrace
 }
 
+func sessionMaxWaiting() int {
+	if n, err := strconv.Atoi(os.Getenv(envSessionMaxWaiting)); err == nil && n >= 0 {
+		return n
+	}
+	return defaultSessionMaxWaiting
+}
+
 func sessionSocketPath(id string) (string, error) {
 	if !sessionIDPattern.MatchString(id) {
 		return "", fmt.Errorf("invalid session id %q", id)
@@ -69,7 +88,7 @@ func sessionSocketPath(id string) (string, error) {
 	if err := verifyPrivateDir(dir); err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, id+".sock"), nil
+	return filepath.Join(dir, id+sessionSocketSuffix), nil
 }
 
 func (cmd *sshServerCmd) relaySession() error {
@@ -148,6 +167,15 @@ func (cmd *sshServerCmd) hostSession(ctx context.Context, server sshserver.Serve
 	if err != nil {
 		return err
 	}
+	sweepSessions(filepath.Dir(path), sessionMaxWaiting())
+	files, err := claimSession(path)
+	if err != nil {
+		return fmt.Errorf("claim session: %w", err)
+	}
+	defer files.release()
+	ctx, stopSignals := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGHUP)
+	defer stopSignals()
+
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "unix", path)
 	if err != nil {
 		return fmt.Errorf("listen for session: %w", err)
@@ -168,7 +196,7 @@ func (cmd *sshServerCmd) hostSession(ctx context.Context, server sshserver.Serve
 
 	stream := resume.NewStream(resume.Options{SilenceLimit: sessionSilenceLimit})
 	go acceptSessionTransports(listener, stream)
-	go cmd.endAbandonedSession(ctx, stream)
+	go cmd.endAbandonedSession(ctx, stream, files)
 
 	_ = server.Serve(newSingleConnListener(resume.NewConn(stream, "session:"+cmd.session)))
 	_ = stream.Close()
@@ -190,7 +218,11 @@ func acceptSessionTransports(listener net.Listener, stream *resume.Stream) {
 	}
 }
 
-func (cmd *sshServerCmd) endAbandonedSession(ctx context.Context, stream *resume.Stream) {
+func (cmd *sshServerCmd) endAbandonedSession(
+	ctx context.Context,
+	stream *resume.Stream,
+	files *sessionFiles,
+) {
 	ticker := time.NewTicker(sessionGraceInterval)
 	defer ticker.Stop()
 	for {
@@ -203,7 +235,9 @@ func (cmd *sshServerCmd) endAbandonedSession(ctx context.Context, stream *resume
 		if stream.Finished() {
 			return
 		}
-		if stream.DetachedFor() > cmd.sessionGrace {
+		waiting := stream.DetachedFor()
+		files.noteWaiting(waiting)
+		if waiting > cmd.sessionGrace {
 			stream.Fail(errSessionGrace)
 			return
 		}
