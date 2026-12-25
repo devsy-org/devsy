@@ -105,12 +105,18 @@ again.
 
 ## In the desktop app
 
-**Compare agents** in the sidebar lists every comparison in the current context, including ones started with `devsy compare` in a terminal.
+From Devsy 1.33.0, **Compare agents** in the sidebar lists every comparison in the current context, including ones started with `devsy compare` in a terminal. It needs a provider, because each candidate runs in its own workspace.
+
+![A finished comparison in the desktop app, with three candidates and one kept as a branch](/docs/media/desktop-compare.webp)
 
 1. Select **New comparison**, choose the repository, describe the task, and pick the agents. **Own command** adds an agent as a name and a shell command.
 2. Select **Start comparison**. The comparison keeps running if you close the app, and is there when you open it again.
 3. Each candidate shows what it changed, its test result, and what to look at. **View change** shows its change, or the difference from another candidate.
 4. **Keep this one** adds the candidate's change to your repository as a branch. Nothing is checked out or merged.
+
+You can keep a result, or answer a candidate that stopped to ask, once the other candidates finish or after you select **Stop**. If a candidate fails, **Show run output** shows what the run printed.
+
+A candidate that stops to ask is recognized only for the built-in agents. For your own command, start the comparison in a terminal with `--waiting-exit`.
 
 A workspace made from a local folder links to this screen from its coding agents card, with the folder filled in.
 
