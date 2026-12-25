@@ -32,8 +32,7 @@ jobs:
           $script:failed = @()
           function t($name, $c, $want = 0) {
             Write-Host "`n>>> [$name] $c"
-            $o = Invoke-Expression "$c 2>&1" | Out-String -Width 4000
-            Write-Host $o
+            Invoke-Expression "$c 2>&1" | ForEach-Object { Write-Host "$_" }
             Write-Host "exit $LASTEXITCODE"
             if (($LASTEXITCODE -eq 0) -ne ($want -eq 0)) { $script:failed += $name }
           }
@@ -44,7 +43,7 @@ jobs:
           }
           t provider 'devsy provider add docker --name wslc -o DOCKER_PATH=wslc'
           proj 'my port' '{"image":"public.ecr.aws/docker/library/python:3.13-alpine","appPort":[8000],"containerEnv":{"QUOTED":"say \"hi\" $x"}}'
-          t up 'devsy workspace up "C:\devsy\my port" --id port --ide none'
+          t up 'devsy workspace up "C:\devsy\my port" --id port --ide none --log-level debug'
           t quoted 'devsy workspace exec port -- printenv QUOTED'
           $id = (wslc ps -q) | Select-Object -First 1
           Start-Process wslc -ArgumentList "exec $id python -m http.server -d /workspaces/port 8000" -WindowStyle Hidden
