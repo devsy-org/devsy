@@ -1,0 +1,46 @@
+---
+title: Move a Workspace to Another Machine
+sidebar_label: Move a Workspace
+---
+
+`devsy workspace move` takes a workspace you are working in to another machine: the project files with uncommitted and untracked changes, volumes, tools you installed inside the container, and the container's settings. It is experimental.
+
+```bash
+devsy provider add docker --name vps -o DOCKER_HOST=ssh://me@vps.example.com
+devsy workspace move my-project --to vps
+```
+
+## What a move does
+
+1. Checks that the move can work: both machines have the same processor type, the other machine has none of the workspace's names and enough disk, and its project folder is empty. A refusal here leaves the workspace running.
+2. Stops the workspace.
+3. Copies the image, volumes and project folder, and compares what arrived with what was sent.
+4. Creates the container on the other machine, starts it and waits until it is running and healthy.
+5. Points the workspace at the new provider. `devsy workspace ssh` and `devsy workspace up` now use the copy.
+
+The original stays where it was, stopped, until you delete it:
+
+```bash
+devsy workspace move my-project --finish   # delete the original
+devsy workspace move my-project --undo     # remove the copy and start the original again
+devsy workspace move my-project --status
+```
+
+`--undo` discards anything you did in the copy.
+
+If a step fails, Devsy removes the copy and starts the original again. If the command itself is interrupted, the workspace stays stopped and nothing is lost: continue with `--resume` or go back with `--undo`.
+
+## What does not move
+
+- **Running programs.** A move stops the workspace, so terminals, servers and coding agents in it stop too. Devsy refuses when it sees programs running and lists them. Let an agent finish, or pass `--stop-running` and start them again afterwards.
+- The original project folder. `--finish` leaves it in place.
+- Sockets and single files mounted from the machine.
+
+## Limits
+
+- Both sides must be Docker providers (`devsy provider add docker`, with `DOCKER_HOST` for the other machine). SSH and cloud machine providers are not supported yet.
+- Single-container workspaces only. Docker Compose workspaces are refused.
+- The same processor type on both machines. A move from an Apple Silicon Mac to an x86 server is refused.
+- Data travels through your computer, and the workspace is down while it is copied.
+- The project folder is created at the same path on the other machine.
+- Secrets in the container's environment and in files move with the workspace. Anyone who administers the other machine can read them.
