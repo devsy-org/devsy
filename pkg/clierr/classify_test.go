@@ -293,3 +293,14 @@ func TestClassifySecretMessagesDoNotLeakCause(t *testing.T) {
 		require.NotContains(t, got.Hint, "sentinel")
 	}
 }
+
+func TestClassifyPodmanSocketNamesPodman(t *testing.T) {
+	got := Classify(errors.New(
+		"failed to connect to the docker API at unix:///run/user/1000/podman/podman.sock",
+	))
+
+	require.NotNil(t, got)
+	require.Equal(t, CodeDockerDaemonUnreachable, got.Code)
+	require.Contains(t, got.Message, "Podman")
+	require.Contains(t, got.Hint, "podman.socket")
+}
