@@ -210,7 +210,10 @@ func extractEntry(
 		return err
 	}
 
-	return applyOwnership(target.outFileName, header, options)
+	if err := applyOwnership(target.outFileName, header, options); err != nil {
+		return err
+	}
+	return applyDirMode(target.outFileName, header, options)
 }
 
 // createEntry materializes one tar entry on disk according to its type.
@@ -219,7 +222,7 @@ func createEntry(
 ) error {
 	switch header.Typeflag {
 	case tar.TypeDir:
-		return extractDir(header, target.outFileName, options)
+		return os.MkdirAll(target.outFileName, dirMode(options))
 	case tar.TypeSymlink:
 		return os.Symlink(header.Linkname, target.outFileName)
 	case tar.TypeLink:
@@ -229,11 +232,8 @@ func createEntry(
 	}
 }
 
-func extractDir(header *tar.Header, outFileName string, options *Options) error {
-	if err := os.MkdirAll(outFileName, dirMode(options)); err != nil {
-		return err
-	}
-	if !options.PreserveOwnership {
+func applyDirMode(outFileName string, header *tar.Header, options *Options) error {
+	if header.Typeflag != tar.TypeDir || !options.PreserveOwnership {
 		return nil
 	}
 	mode := header.FileInfo().Mode() & (os.ModePerm | os.ModeSetgid | os.ModeSticky)
