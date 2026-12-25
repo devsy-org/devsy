@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"path"
+	"slices"
 	"strings"
 
 	"al.essio.dev/pkg/shellescape"
@@ -124,7 +125,12 @@ func (end *moveEndpoint) newHost() (workspacemove.Host, error) {
 	if values == nil {
 		values = end.job.config.Current().ProviderOptions(end.side.Provider.Name)
 	}
-	return workspacemove.Host{Name: name, DockerHost: values[dockerHostOption].Value}, nil
+	return workspacemove.Host{
+		Name:       name,
+		DockerHost: values[dockerHostOption].Value,
+		Docker:     []string{end.dockerPath()},
+		Env:        end.dockerEnv(),
+	}, nil
 }
 
 func (end *moveEndpoint) exec(
@@ -190,13 +196,19 @@ func (end *moveEndpoint) dockerPath() string {
 	return "docker"
 }
 
-func (end *moveEndpoint) dockerCandidates() [][]string {
+func (end *moveEndpoint) dockerEnv() []string {
 	var environment []string
 	for key, value := range end.agent.Docker.Env {
 		if value != "" && !strings.Contains(value, "${") {
 			environment = append(environment, key+"="+value)
 		}
 	}
+	slices.Sort(environment)
+	return environment
+}
+
+func (end *moveEndpoint) dockerCandidates() [][]string {
+	environment := end.dockerEnv()
 	docker := []string{end.dockerPath()}
 	if len(environment) > 0 {
 		docker = append(append([]string{"env"}, environment...), docker...)

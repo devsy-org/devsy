@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/completion"
@@ -204,13 +205,18 @@ func (job *moveJob) prepare(
 	return journal, record.save(job.dir)
 }
 
+func sameInvocation(a, b workspacemove.Host) bool {
+	return !a.Remote && !b.Remote && a.DockerHost == b.DockerHost &&
+		slices.Equal(a.Docker, b.Docker) &&
+		slices.Equal(a.Env, b.Env)
+}
+
 func (job *moveJob) plan(
 	ctx context.Context,
 	source, target *moveEndpoint,
 ) (*workspacemove.Journal, *composeMove, error) {
 	ws := job.workspace
-	if source.host.DockerHost == target.host.DockerHost && !source.host.Remote &&
-		!target.host.Remote {
+	if sameInvocation(source.host, target.host) {
 		return nil, nil, fmt.Errorf("providers %s and %s use the same Docker host",
 			source.host.Name, target.host.Name)
 	}
@@ -290,8 +296,14 @@ func (job *moveJob) refuseUnsafe(journal *workspacemove.Journal) error {
 }
 
 func (job *moveJob) run(ctx context.Context, journal *workspacemove.Journal) error {
-	if journal.State == workspacemove.StateMoved {
+	switch journal.State {
+	case workspacemove.StateMoved:
 		return job.switchProvider(journal)
+	case workspacemove.StateUndoing:
+		return fmt.Errorf(
+			"the move is being undone; run `devsy workspace move %s --undo` again",
+			job.workspace.ID,
+		)
 	}
 	engine, err := job.engine(journal)
 	if err != nil {
@@ -455,6 +467,13 @@ func (job *moveJob) finish(ctx context.Context) error {
 	engine, err := job.engine(journal)
 	if err != nil {
 		return err
+	}
+	if journal.State == workspacemove.StateMoved {
+		if err := job.apply(record.After); err != nil {
+			return fmt.Errorf(
+				"the workspace record could not be updated, so the original is kept: %w", err,
+			)
+		}
 	}
 	if err := engine.Finish(ctx); err != nil {
 		return err

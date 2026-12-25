@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -25,6 +24,7 @@ const (
 	composeEnvFiles     = "com.docker.compose.project.environment_file"
 	composeHashLabel    = "com.docker.compose.config-hash"
 	composeFileBoundary = "/\\\"',: \t\r\n"
+	composeFileLead     = "\\\"'=:,[{( \t\r\n>"
 )
 
 type composeMove struct {
@@ -35,9 +35,10 @@ type composeMove struct {
 }
 
 type movedFile struct {
-	From    string `json:"from"`
-	To      string `json:"to"`
-	Existed bool   `json:"existed,omitempty"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Existed  bool   `json:"existed,omitempty"`
+	Original []byte `json:"original,omitempty"`
 }
 
 type replacement struct {
@@ -48,6 +49,7 @@ type replacement struct {
 
 func replacePrefix(text, old, replacement string) string {
 	var out strings.Builder
+	before := byte(0)
 	for {
 		at := strings.Index(text, old)
 		if at < 0 {
@@ -56,7 +58,12 @@ func replacePrefix(text, old, replacement string) string {
 		}
 		end := at + len(old)
 		out.WriteString(text[:at])
-		if end == len(text) || strings.IndexByte(composeFileBoundary, text[end]) >= 0 {
+		if at > 0 {
+			before = text[at-1]
+		}
+		starts := before == 0 || strings.IndexByte(composeFileLead, before) >= 0
+		before = text[end-1]
+		if starts && (end == len(text) || strings.IndexByte(composeFileBoundary, text[end]) >= 0) {
 			out.WriteString(replacement)
 		} else {
 			out.WriteString(old)
@@ -86,7 +93,9 @@ func (m *composeMove) Prepare(ctx context.Context, journal *workspacemove.Journa
 func (m *composeMove) Remove(ctx context.Context, journal *workspacemove.Journal) error {
 	var errs []error
 	for _, file := range m.Files {
-		if !file.Existed {
+		if file.Existed {
+			errs = append(errs, journal.Target.WriteFile(ctx, file.To, file.Original))
+		} else {
 			errs = append(errs, journal.Target.RemoveFile(ctx, file.To))
 		}
 	}
@@ -230,6 +239,7 @@ func (job *moveJob) relocateCompose(
 }
 
 func (s *composeSides) addFiles(ctx context.Context, move *composeMove) error {
+	envFiles := strings.Split(composeLabelValue(s.journal, composeEnvFiles), ",")
 	for _, file := range composeFilesOf(s.journal) {
 		override := filepath.Base(filepath.Dir(file)) == composeOverrideDir
 		if !override && !within(s.from.content, file) {
@@ -240,12 +250,8 @@ func (s *composeSides) addFiles(ctx context.Context, move *composeMove) error {
 				s.target.host.Name,
 			)
 		}
-		data, err := s.source.host.ReadFile(ctx, file)
-		if err != nil || len(data) == 0 {
-			return errors.Join(fmt.Errorf(
-				"the Compose file %s cannot be read; run `devsy workspace up` once before moving",
-				file,
-			), err)
+		if err := s.checkReadable(ctx, file, envFiles); err != nil {
+			return err
 		}
 		if override {
 			if err := s.addOverride(ctx, move, file); err != nil {
@@ -254,6 +260,17 @@ func (s *composeSides) addFiles(ctx context.Context, move *composeMove) error {
 		}
 	}
 	return nil
+}
+
+func (s *composeSides) checkReadable(ctx context.Context, file string, mayBeEmpty []string) error {
+	data, err := s.source.host.ReadFile(ctx, file)
+	if err == nil && (len(data) > 0 || slices.Contains(mayBeEmpty, file)) {
+		return nil
+	}
+	return errors.Join(fmt.Errorf(
+		"the Compose file %s cannot be read; run `devsy workspace up` once before moving",
+		file,
+	), err)
 }
 
 func (s *composeSides) addOverride(ctx context.Context, move *composeMove, file string) error {
@@ -266,12 +283,18 @@ func (s *composeSides) addOverride(ctx context.Context, move *composeMove, file 
 		)
 	}
 	to := path.Join(s.to.overrides, filepath.Base(file))
-	_, err := s.target.host.ReadFile(ctx, to)
-	existed := err == nil
-	if err != nil && !s.target.host.Remote && !errors.Is(err, fs.ErrNotExist) {
+	moved := movedFile{From: file, To: to}
+	existed, err := s.target.host.FileExists(ctx, to)
+	if err != nil {
 		return err
 	}
-	move.Files = append(move.Files, movedFile{From: file, To: to, Existed: existed})
+	if existed {
+		if moved.Original, err = s.target.host.ReadFile(ctx, to); err != nil {
+			return err
+		}
+		moved.Existed = true
+	}
+	move.Files = append(move.Files, moved)
 	return nil
 }
 
@@ -285,11 +308,12 @@ func (job *moveJob) relocateOverlay(move *composeMove, sides *composeSides) erro
 		return errors.Join(fmt.Errorf("read what the workspace started with"), err)
 	}
 	moved, err := devcontainer.RelocateOverlayStructure(devcontainer.RelocateOverlayOptions{
-		Last:     result.DevContainerConfigWithPath,
-		Recorded: recorded,
-		From:     sides.from.content,
-		To:       sides.to.content,
-		Rewrite:  move.rewrite,
+		Last:         result.DevContainerConfigWithPath,
+		Substitution: result.SubstitutionContext,
+		Recorded:     recorded,
+		From:         sides.from.content,
+		To:           sides.to.content,
+		Rewrite:      move.rewrite,
 	})
 	if err != nil {
 		return fmt.Errorf(

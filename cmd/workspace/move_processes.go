@@ -2,6 +2,8 @@ package workspace
 
 import (
 	"fmt"
+	"path"
+	"slices"
 	"strings"
 )
 
@@ -27,11 +29,24 @@ func userProcesses(processes []string) []string {
 }
 
 func idleCommand(command string) bool {
-	if strings.Contains(command, "devsy") {
+	if devsyCommand(strings.Fields(command)) {
 		return true
 	}
 	for _, prefix := range idleCommands {
 		if strings.HasPrefix(command, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+var devsySubcommands = []string{"internal", "helper"}
+
+func devsyCommand(fields []string) bool {
+	for i := 0; i+1 < len(fields); i++ {
+		name := path.Base(strings.Trim(fields[i], "'\""))
+		if strings.HasPrefix(name, "devsy") &&
+			slices.Contains(devsySubcommands, fields[i+1]) {
 			return true
 		}
 	}

@@ -37,8 +37,14 @@ func (e *Engine) Abort(ctx context.Context) error {
 
 func (e *Engine) abort(ctx context.Context) error {
 	j := e.Journal
-	if j.State == StateFinished {
-		return fmt.Errorf("move %s is finished; the copy on %s is gone", j.ID, j.Source.Name)
+	if j.State == StateFinished || j.State == StateFinishing {
+		return fmt.Errorf(
+			"move %s is being finished; the original on %s is being deleted", j.ID, j.Source.Name,
+		)
+	}
+	j.State = StateUndoing
+	if err := j.Save(); err != nil {
+		return err
 	}
 	var errs []error
 	errs = append(errs, e.removeHelpers(ctx, j.Target), e.removeHelpers(ctx, j.Source))
@@ -159,7 +165,10 @@ func (e *Engine) restoreSource(ctx context.Context) []error {
 
 func (e *Engine) Finish(ctx context.Context) error {
 	j := e.Journal
-	if j.State != StateMoved {
+	if j.State == StateFinished {
+		return nil
+	}
+	if j.State != StateMoved && j.State != StateFinishing {
 		return fmt.Errorf("move %s is %s; only a completed move can be finished", j.ID, j.State)
 	}
 	unlock, err := j.Lock()
@@ -168,6 +177,10 @@ func (e *Engine) Finish(ctx context.Context) error {
 	}
 	defer unlock()
 	if err := e.checkFinish(ctx); err != nil {
+		return err
+	}
+	j.State = StateFinishing
+	if err := j.Save(); err != nil {
 		return err
 	}
 	if err := errors.Join(e.removeSource(ctx)...); err != nil {

@@ -27,17 +27,32 @@ func (e *Engine) setAside(ctx context.Context, b BindPlan, step *Step) error {
 	aside := j.AsidePath(b.Target)
 	out, err := j.Target.Run(ctx, e.onParent(
 		b.Target,
-		`if [ ! -e "/p/$1" ] && [ -n "$(ls -A "/p/$0" 2>/dev/null)" ]; then mv "/p/$0" "/p/$1"; echo moved; fi`,
+		`if [ ! -e "/p/$1" ] && [ -n "$(ls -A "/p/$0" 2>/dev/null)" ]; then echo occupied; fi`,
 		path.Base(aside),
 	)...)
-	if err != nil {
+	if err != nil || out == "" {
 		return err
 	}
-	if out != "" {
-		step.Proof = aside
-		e.logf("kept the folder that was at %s as %s", b.Target, aside)
+	step.Proof = aside
+	if err := j.Save(); err != nil {
+		return err
 	}
+	if _, err := j.Target.Run(ctx, e.onParent(
+		b.Target, `mv "/p/$0" "/p/$1"`, path.Base(aside),
+	)...); err != nil {
+		return err
+	}
+	e.logf("kept the folder that was at %s as %s", b.Target, aside)
 	return nil
+}
+
+func (j *Journal) wasSetAside(folder string) bool {
+	for _, step := range j.Steps {
+		if step.Name == stepSetAside+folder {
+			return step.Proof != ""
+		}
+	}
+	return false
 }
 
 func (e *Engine) putBack(ctx context.Context, b BindPlan) error {

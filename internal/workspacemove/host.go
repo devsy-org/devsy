@@ -14,6 +14,8 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 
 	"al.essio.dev/pkg/shellescape"
@@ -34,6 +36,7 @@ type Host struct {
 	DockerHost string   `json:"dockerHost,omitempty"`
 	Remote     bool     `json:"remote,omitempty"`
 	Docker     []string `json:"docker,omitempty"`
+	Env        []string `json:"env,omitempty"`
 
 	Exec Runner `json:"-"`
 	Dial Dialer `json:"-"`
@@ -65,6 +68,24 @@ func (h Host) Shell(ctx context.Context, script string) (string, error) {
 		return "", fmt.Errorf("%s: %v: %s", h.Name, err, strings.TrimSpace(stderr.String()))
 	}
 	return strings.TrimSpace(stdout.String()), nil
+}
+
+func (h Host) FileExists(ctx context.Context, file string) (bool, error) {
+	if !h.Remote {
+		_, err := os.Stat(file)
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	out, err := h.Shell(ctx, "if [ -e "+quote(file)+" ]; then echo yes; else echo no; fi")
+	if err != nil {
+		return false, err
+	}
+	if out != "yes" && out != "no" {
+		return false, fmt.Errorf("%s: could not tell whether %s exists", h.Name, file)
+	}
+	return out == "yes", nil
 }
 
 func (h Host) ReadFile(ctx context.Context, file string) ([]byte, error) {
@@ -129,13 +150,21 @@ func (h Host) run(ctx context.Context, args []string, pipes Pipes) error {
 		}
 		return h.Exec(ctx, h.remoteCommand(args), pipes)
 	}
-	cmd := exec.CommandContext(ctx, "docker", args...) //nolint:gosec // arguments built by the move
-	cmd.Env = os.Environ()
+	//nolint:gosec // the provider's docker and arguments built by the move
+	cmd := exec.CommandContext(ctx, h.localDocker(), args...)
+	cmd.Env = append(os.Environ(), h.Env...)
 	if h.DockerHost != "" {
 		cmd.Env = append(cmd.Env, "DOCKER_HOST="+h.DockerHost)
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = pipes.Stdin, pipes.Stdout, pipes.Stderr
 	return cmd.Run()
+}
+
+func (h Host) localDocker() string {
+	if len(h.Docker) == 0 {
+		return "docker"
+	}
+	return h.Docker[0]
 }
 
 func (h Host) remoteCommand(args []string) string {
@@ -157,7 +186,11 @@ func (h Host) dial(ctx context.Context) (net.Conn, error) {
 	if h.DockerHost != "" {
 		args = append([]string{"--host", h.DockerHost}, args...)
 	}
-	return commandconn.New(ctx, "docker", args...)
+	if len(h.Env) > 0 && runtime.GOOS != "windows" {
+		return commandconn.New(ctx, "env", append(append(slices.Clip(h.Env),
+			h.localDocker()), args...)...)
+	}
+	return commandconn.New(ctx, h.localDocker(), args...)
 }
 
 type StreamResult struct {
