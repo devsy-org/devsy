@@ -6,8 +6,16 @@ The API may change between releases. The package is not published to npm yet.
 It needs Node 22.18 or later, and the `devsy` CLI, 1.33.0 or later, with a
 provider already added (`devsy provider add docker`).
 
+Build it from a checkout of this repository, then install the folder in your
+project:
+
 ```sh
-npm ci && npm run build
+git clone https://github.com/devsy-org/devsy
+cd devsy/sdk/typescript && npm ci && npm run build
+```
+
+```sh
+npm install /path/to/devsy/sdk/typescript
 ```
 
 ```ts

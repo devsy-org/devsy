@@ -1,12 +1,13 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 var versionPattern = regexp.MustCompile(`^[01]\.(0|[1-9]\d*)\.(0|[1-9]\d*)$`)
@@ -54,21 +55,37 @@ func (m manifest) stamp(root, version string) error {
 	return os.WriteFile(path, stamped, 0o600)
 }
 
-func run(args []string) error {
+func resolve(root, version string) (string, error) {
+	if version != "" {
+		return version, nil
+	}
+	data, err := os.ReadFile(filepath.Join(filepath.Clean(root), "sdk", "VERSION"))
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(data)), nil
+}
+
+func run(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("sdk_release", flag.ContinueOnError)
-	version := flags.String("version", "", "SDK version to write, such as 0.1.0")
+	version := flags.String("version", "", "SDK version to write, default sdk/VERSION")
 	root := flags.String("root", ".", "repository root")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if *version == "" {
-		return errors.New("--version is required")
+	resolved, err := resolve(*root, *version)
+	if err != nil {
+		return err
 	}
-	return stamp(*root, *version)
+	if err := stamp(*root, resolved); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, resolved)
+	return err
 }
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

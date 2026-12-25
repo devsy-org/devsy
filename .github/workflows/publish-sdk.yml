@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: SDK version, such as 0.1.0
-        required: true
+        description: SDK version, default the one in sdk/VERSION
+        required: false
         type: string
       go:
         description: Tag the Go module
@@ -30,11 +30,11 @@ concurrency:
 jobs:
   build:
     name: Build and install each package
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      VERSION: ${{ inputs.version }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -48,7 +48,12 @@ jobs:
           package-manager-cache: false
 
       - name: write the version
-        run: go run ./hack/sdk_release --version "${VERSION}"
+        id: version
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          version="$(go run ./hack/sdk_release --version "${REQUESTED}")"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
       - name: test and pack the npm package
         working-directory: sdk/typescript
@@ -122,10 +127,14 @@ jobs:
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-        run: >-
-          gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs"
-          -f "ref=refs/tags/sdk/go/v${VERSION}" -f "sha=${GITHUB_SHA}"
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/sdk/go/v${VERSION}" --silent; then
+            echo "sdk/go/v${VERSION} exists; nothing to tag"
+          else
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+              -f "ref=refs/tags/sdk/go/v${VERSION}" -f "sha=${GITHUB_SHA}"
+          fi
 
   pypi:
     name: Publish to PyPI
@@ -145,6 +154,8 @@ jobs:
           path: dist
 
       - uses: pypa/gh-action-pypi-publish@ed0c53931b1dc9bd32cbe73a98c7f6766f8a527e # v1.13.0
+        with:
+          skip-existing: true
 
   npm:
     name: Stage on npm
@@ -171,4 +182,11 @@ jobs:
           name: sdk-npm
           path: dist
 
-      - run: npm stage publish ./dist/*.tgz --access public
+      - env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if [ -n "$(npm view "@devsy-org/sdk@${VERSION}" version 2>/dev/null)" ]; then
+            echo "@devsy-org/sdk ${VERSION} is already published"
+          else
+            npm stage publish ./dist/*.tgz --access public
+          fi

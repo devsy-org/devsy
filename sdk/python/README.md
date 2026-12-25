@@ -6,10 +6,10 @@ The API may change between releases. The package is not on PyPI yet.
 It needs Python 3.10 or later, and the `devsy` CLI, 1.33.0 or later, with a
 provider already added (`devsy provider add docker`).
 
-Install it from a checkout of this repository:
+Install it from the repository:
 
 ```sh
-pip install ./sdk/python
+pip install "devsy-sdk @ git+https://github.com/devsy-org/devsy#subdirectory=sdk/python"
 ```
 
 ```python

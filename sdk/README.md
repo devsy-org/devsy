@@ -9,6 +9,35 @@
 All three drive the installed `devsy` CLI and share the cases in
 [conformance](conformance/README.md).
 
+## Install from this repository
+
+The packages are not on npm or PyPI yet. Until then, use them from the repository.
+
+Go:
+
+```sh
+go get github.com/devsy-org/devsy/sdk/go@main
+```
+
+TypeScript (Node 22.18 or later):
+
+```sh
+git clone https://github.com/devsy-org/devsy
+cd devsy/sdk/typescript && npm ci && npm run build
+```
+
+Then, in your project:
+
+```sh
+npm install /path/to/devsy/sdk/typescript
+```
+
+Python (3.10 or later):
+
+```sh
+pip install "devsy-sdk @ git+https://github.com/devsy-org/devsy#subdirectory=sdk/python"
+```
+
 ## Versions
 
 The SDKs have their own version number, the same for all three, separate from the
@@ -20,9 +49,18 @@ you to update.
 
 ## Release
 
-The [Publish SDKs](../.github/workflows/publish-sdk.yml) workflow runs from `main`
-with a version such as `0.1.0`. It tests and packs each SDK, installs each package
-in an empty project, then:
+The version to release is in [VERSION](VERSION). Change it in a pull request when
+the SDKs have changes to publish.
+
+Each stable Devsy release starts the
+[Publish SDKs](../.github/workflows/publish-sdk.yml) workflow from the release tag
+once the repository variable `SDK_PUBLISH` is `true`. Until then the release skips
+this step. A version that is already published is left alone, and a failure in
+this workflow does not fail the Devsy release. You can also run the workflow by
+hand from `main`.
+
+The workflow tests and packs each SDK, installs each package in an empty project,
+then:
 
 - tags the Go module as `sdk/go/vX.Y.Z`
 - publishes to PyPI with trusted publishing and attestations
@@ -38,7 +76,7 @@ Do this after `devsy` 1.33.0 is released.
 ### GitHub
 
 In the repository's Settings, Environments, create `pypi` and `npm`. Add yourself
-as a required reviewer and limit both to the `main` branch.
+as a required reviewer, and limit both to the `main` branch and `v*` tags.
 
 ### PyPI
 
@@ -77,10 +115,15 @@ version is published by hand.
 5. On the package's Settings page, add a trusted publisher for GitHub Actions:
    organization `devsy-org`, repository `devsy`, workflow `publish-sdk.yml`,
    environment `npm`, allowing `npm stage publish` only.
-6. Within two days, run the workflow with `0.1.0`. npm drops a trusted publisher
+6. Within two days, run the workflow from `main`, which publishes `0.1.0`. npm drops a trusted publisher
    that is not used in that time. Then approve the staged version on npmjs.com.
 7. Under Publishing access, choose to require two-factor authentication and
    disallow tokens.
+
+### Turn on publishing with releases
+
+In Settings, Secrets and variables, Actions, Variables, set `SDK_PUBLISH` to
+`true`.
 
 ### After the first release
 
