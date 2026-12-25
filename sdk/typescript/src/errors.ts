@@ -1,3 +1,5 @@
+import type { Comparison } from "./client.ts"
+
 export const ErrorCode = {
   WorkspaceNotFound: "workspace_not_found",
   WorkspaceNotRunning: "workspace_not_running",
@@ -13,6 +15,7 @@ export class DevsyError extends Error {
   readonly code: string
   readonly hint: string
   readonly exitCode: number
+  comparison?: Comparison
 
   constructor(code: string, message: string, hint = "", exitCode = 0) {
     super(hint ? `${message} (${hint})` : message)
