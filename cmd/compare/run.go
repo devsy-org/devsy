@@ -91,7 +91,8 @@ func (cmd *runCmd) registerWorkspaceFlags(c *cobra.Command) {
 		cliflags.StringArray(&cmd.options.PassEnv, names.PassEnv, nil,
 			"Host environment variable the agents and tests receive; its value is not saved"),
 		cliflags.StringArray(&cmd.options.Secrets, names.Secret, nil,
-			"Secret to inject when the workspace starts (see 'devsy workspace up')"),
+			"Secret for the workspace (see 'devsy workspace up'); "+
+				"a stored secret is also given to the agent and tests"),
 		cliflags.StringArray(&cmd.options.Env, names.Env, nil,
 			"Stored Devsy env var to inject as NAME[=TARGET]"),
 		cliflags.String(&cmd.options.Devcontainer, names.DevContainer, "",

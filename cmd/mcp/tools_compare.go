@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -112,7 +113,10 @@ func (cmd *ServeCmd) compareStart(
 	if in.TrustRepository && !cmd.AllowTrustRepository {
 		return compareStartOutput{}, errTrustNotAllowed
 	}
-	if err := compare.ValidateName(in.Name); err != nil {
+	if err := errors.Join(
+		checkAgentSecrets(in.Secrets),
+		compare.ValidateName(in.Name),
+	); err != nil {
 		return compareStartOutput{}, err
 	}
 	store, err := comparecmd.OpenStore(cmd.GlobalFlags)
@@ -134,6 +138,23 @@ func (cmd *ServeCmd) compareStart(
 		Name: in.Name, Log: logPath,
 		Next: "Started in the background. Poll compare_status until running is false.",
 	}, nil
+}
+
+func checkAgentSecrets(specs []string) error {
+	var allowed []string
+	for _, agent := range compare.PresetNames() {
+		allowed = append(allowed, compare.LoginVariables(agent)...)
+	}
+	for _, spec := range specs {
+		name, target, ok := compare.SecretTarget(spec)
+		if !ok || !slices.Contains(allowed, name) || !slices.Contains(allowed, target) {
+			return fmt.Errorf(
+				"secret %q is not an agent sign-in: this tool passes only %s. "+
+					"The person can pass others with devsy compare run",
+				spec, strings.Join(allowed, ", "))
+		}
+	}
+	return nil
 }
 
 func newRunLog(store compare.Store, name string) (string, error) {
@@ -297,7 +318,8 @@ func registerCompareTools(s *sdkmcp.Server, cmd *ServeCmd) {
 			"source: path of a local git repository. agents: built-in names (claude, codex, " +
 			"gemini, copilot, opencode) or name=command; the command runs in the copy with " +
 			"DEVSY_TASK, DEVSY_CANDIDATE and DEVSY_TRY set and no input.\n" +
-			"secrets: names of stored Devsy secrets the agents need to sign in.\n" +
+			"secrets: stored Devsy secrets the agents sign in with; only the built-in " +
+			"agents' sign-in variables, such as ANTHROPIC_API_KEY.\n" +
 			"There is no tool to keep a result: choosing one is the person's decision.\n" +
 			"trust_repository: only works if the person allowed it when starting the server.",
 	}, safeHandler(func(
