@@ -4,10 +4,14 @@ import LoadError from "$lib/components/LoadError.svelte"
 import { goto } from "$lib/router.js"
 import { Button } from "$lib/components/ui/button/index.js"
 import {
-  workspaces,
   workspacesLoadError,
   workspacesLoading,
 } from "$lib/stores/workspaces.js"
+import {
+  comparisons,
+  refreshComparisons,
+  userWorkspaces as workspaces,
+} from "$lib/stores/comparisons.js"
 import {
   providers,
   providersLoadError,
@@ -19,7 +23,7 @@ import { activeContext } from "$lib/stores/contexts.js"
 import { onMount } from "svelte"
 import WorkspaceOperation from "$lib/components/workspace/WorkspaceOperation.svelte"
 import WorkspaceSignals from "$lib/components/workspace/WorkspaceSignals.svelte"
-import { compareList, workspaceStop } from "$lib/ipc/commands.js"
+import { workspaceStop } from "$lib/ipc/commands.js"
 import { setupFailures } from "$lib/stores/workspace-health.js"
 import { type Comparison, comparisonNeedsReview } from "$shared/compare.js"
 import { toasts } from "$lib/stores/toasts.js"
@@ -41,8 +45,6 @@ let runningMachines = $derived(
 )
 
 const SOON_MS = 24 * 60 * 60 * 1000
-
-let comparisons = $state<Comparison[]>([])
 
 interface Attention {
   key: string
@@ -114,15 +116,11 @@ let attention = $derived.by(() => {
         })
     }
   }
-  return [...items, ...comparisons.flatMap(comparisonAttention)]
+  return [...items, ...$comparisons.flatMap(comparisonAttention)]
 })
 
 onMount(() => {
-  compareList()
-    .then((all) => {
-      comparisons = all
-    })
-    .catch(() => undefined)
+  void refreshComparisons()
 })
 
 let needsProvider = $derived(
