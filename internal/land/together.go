@@ -83,8 +83,14 @@ func (l *lander) publishGroup(ctx context.Context, g group, items []Item) ([]Rec
 		l.use(items[i])
 		l.keepTurn(Added)
 		records[i] = Record{
-			Outcome: Added, Onto: l.req.Onto, Tip: candidate, Previous: g.tip, Result: g.commits[i],
-			Task: items[i].Task, Advice: "Start further work from " + l.req.Onto + ".", Evidence: evidence,
+			Outcome:  Added,
+			Onto:     l.req.Onto,
+			Tip:      candidate,
+			Previous: g.tip,
+			Result:   g.commits[i],
+			Task:     items[i].Task,
+			Advice:   "Start further work from " + l.req.Onto + ".",
+			Evidence: evidence,
 		}
 	}
 	for _, i := range g.alone {

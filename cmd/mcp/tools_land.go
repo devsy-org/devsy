@@ -28,6 +28,22 @@ type landOutput struct {
 	Results []land.Record `json:"results"`
 }
 
+func (cmd *ServeCmd) landWorkspaces() (batch.Workspaces, error) {
+	devsyConfig, err := config.LoadConfig(cmd.Context, cmd.Provider)
+	if err != nil {
+		return nil, err
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		return nil, fmt.Errorf("find the devsy program: %w", err)
+	}
+	global := []string{names.FlagValue(names.Context, devsyConfig.DefaultContext)}
+	if cmd.Provider != "" {
+		global = append(global, names.FlagValue(names.Provider, cmd.Provider))
+	}
+	return batch.CLIWorkspaces{Binary: binary, Global: global}, nil
+}
+
 func (cmd *ServeCmd) land(ctx context.Context, in landInput) (landOutput, error) {
 	if in.Source == "" || in.Onto == "" || len(in.Results) == 0 {
 		return landOutput{}, errors.New("source, onto and at least one result are required")
@@ -36,24 +52,22 @@ func (cmd *ServeCmd) land(ctx context.Context, in landInput) (landOutput, error)
 	if err != nil {
 		return landOutput{}, err
 	}
-	devsyConfig, err := config.LoadConfig(cmd.Context, cmd.Provider)
+	workspaces, err := cmd.landWorkspaces()
 	if err != nil {
 		return landOutput{}, err
 	}
-	binary, err := os.Executable()
-	if err != nil {
-		return landOutput{}, fmt.Errorf("find the devsy program: %w", err)
-	}
-	global := []string{names.FlagValue(names.Context, devsyConfig.DefaultContext)}
-	if cmd.Provider != "" {
-		global = append(global, names.FlagValue(names.Provider, cmd.Provider))
-	}
+	first := in.Results[0]
 	request := land.Request{
-		Repo: in.Source, Onto: in.Onto, From: in.From, Checks: checks, Wait: landWait, Turn: landWait,
-		Workspaces: batch.CLIWorkspaces{Binary: binary, Global: global},
-	}
-	if len(in.Results) == 1 {
-		request.Result, request.Task, request.Goal = in.Results[0].Result, in.Results[0].Task, in.Results[0].Goal
+		Repo:       in.Source,
+		Onto:       in.Onto,
+		From:       in.From,
+		Checks:     checks,
+		Wait:       landWait,
+		Turn:       landWait,
+		Workspaces: workspaces,
+		Result:     first.Result,
+		Task:       first.Task,
+		Goal:       first.Goal,
 	}
 	records, err := land.AddMany(ctx, request, in.Results)
 	return landOutput{Results: records}, err

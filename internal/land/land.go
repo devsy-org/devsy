@@ -48,7 +48,9 @@ func AddMany(ctx context.Context, req Request, items []Item) ([]Record, error) {
 		l.removeWorkspace(ctx)
 		l.log.Setup = ""
 		_ = l.saveLog()
-		return []Record{l.answer(Refused, "the kept workspace was removed; nothing was added", "")}, nil
+		return []Record{
+			l.answer(Refused, "the kept workspace was removed; nothing was added", ""),
+		}, nil
 	}
 	return l.many(ctx, items)
 }
@@ -206,7 +208,10 @@ func (l *lander) keepTurn(outcome string) {
 			l.log.Turns[0].Until = time.Now().Add(l.req.Turn)
 		}
 	default:
-		l.log.Turns = slices.DeleteFunc(l.log.Turns, func(turn landTurn) bool { return turn.Task == task })
+		l.log.Turns = slices.DeleteFunc(
+			l.log.Turns,
+			func(turn landTurn) bool { return turn.Task == task },
+		)
 	}
 	_ = l.saveLog()
 }
@@ -225,7 +230,7 @@ func (l *lander) close(ctx context.Context) {
 		_ = l.saveLog()
 	}
 	refs, _ := git(l.req.Repo, "for-each-ref", "--format=%(refname)", "refs/devsy/land/")
-	for _, name := range strings.Fields(refs) {
+	for name := range strings.FieldsSeq(refs) {
 		_, _ = git(l.req.Repo, "update-ref", "-d", name)
 	}
 }

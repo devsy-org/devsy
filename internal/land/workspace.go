@@ -37,8 +37,10 @@ func (l *lander) removeWorkspace(ctx context.Context) {
 	_ = l.req.Workspaces.Delete(ctx, l.workspaceID(), log)
 }
 
-func (l *lander) openLog(name string) (*os.File, func()) {
-	file, err := os.OpenFile(filepath.Join(l.dir, "logs", name), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+func (l *lander) openLog(name string) (log *os.File, closeLog func()) {
+	path := filepath.Join(l.dir, "logs", name)
+	//nolint:gosec // a file in the state folder
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return nil, func() {}
 	}
@@ -76,7 +78,11 @@ func (l *lander) rebuild(ctx context.Context, setup string) error {
 	if err != nil {
 		l.log.Setup = ""
 		_ = l.saveLog()
-		return fmt.Errorf("start the workspace for the checks (see %s): %w", filepath.Join(l.dir, "logs", "workspace.log"), err)
+		return fmt.Errorf(
+			"start the workspace for the checks (see %s): %w",
+			filepath.Join(l.dir, "logs", "workspace.log"),
+			err,
+		)
 	}
 	l.log.Setup = setup
 	l.ready = true
@@ -92,11 +98,20 @@ func (l *lander) exec(ctx context.Context, script string, out *bytes.Buffer) err
 }
 
 func (l *lander) guarded(command string) string {
-	return fmt.Sprintf("test \"$(cat %s 2>/dev/null)\" = %s || exit %d\n%s", markerFile, l.exported, staleExit, command)
+	return fmt.Sprintf(
+		"test \"$(cat %s 2>/dev/null)\" = %s || exit %d\n%s",
+		markerFile,
+		l.exported,
+		staleExit,
+		command,
+	)
 }
 
-func (l *lander) run(ctx context.Context, command, logFile string) (string, int, error) {
-	out, code, err := l.runOnce(ctx, command, logFile)
+func (l *lander) run(
+	ctx context.Context,
+	command, logFile string,
+) (out string, code int, err error) {
+	out, code, err = l.runOnce(ctx, command, logFile)
 	if err == nil && code == staleExit {
 		if err := l.rebuild(ctx, l.setup()); err != nil {
 			l.broken = err
@@ -112,7 +127,10 @@ func (l *lander) run(ctx context.Context, command, logFile string) (string, int,
 	return out, code, err
 }
 
-func (l *lander) runOnce(ctx context.Context, command, logFile string) (string, int, error) {
+func (l *lander) runOnce(
+	ctx context.Context,
+	command, logFile string,
+) (text string, code int, err error) {
 	limit := l.req.Timeout
 	if limit <= 0 {
 		limit = defaultCheckLimit
@@ -124,7 +142,7 @@ func (l *lander) runOnce(ctx context.Context, command, logFile string) (string, 
 	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var out bytes.Buffer
-	err := l.exec(limited, l.guarded(command), &out)
+	err = l.exec(limited, l.guarded(command), &out)
 	_ = os.WriteFile(logFile, []byte("$ "+command+"\n"+out.String()), 0o600)
 	if err == nil {
 		return out.String(), 0, nil
@@ -138,19 +156,14 @@ func (l *lander) runOnce(ctx context.Context, command, logFile string) (string, 
 		_ = l.saveLog()
 		return out.String() + "\nstopped: the check ran longer than " + limit.String(), -1, nil
 	}
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		return out.String(), exit.ExitCode(), nil
 	}
 	return out.String(), 1, nil
 }
 
-func (l *lander) export(commit string) error {
-	sha, err := git(l.scratch, "rev-parse", "--verify", commit+"^{commit}")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(l.copy, 0o755); err != nil {
+func (l *lander) emptyCopy() error {
+	if err := os.MkdirAll(l.copy, 0o750); err != nil {
 		return err
 	}
 	entries, err := os.ReadDir(l.copy)
@@ -162,9 +175,22 @@ func (l *lander) export(commit string) error {
 			return fmt.Errorf("empty the folder the checks run in: %w", err)
 		}
 	}
-	archive := exec.Command("git", "archive", "--format=tar", sha)
+	return nil
+}
+
+func (l *lander) export(commit string) error {
+	sha, err := git(l.scratch, "rev-parse", "--verify", commit+"^{commit}")
+	if err != nil {
+		return err
+	}
+	if err := l.emptyCopy(); err != nil {
+		return err
+	}
+	//nolint:gosec // sha comes from git rev-parse
+	archive := exec.CommandContext(context.Background(), "git", "archive", "--format=tar", sha)
 	archive.Dir = l.scratch
-	unpack := exec.Command("tar", "-x", "-C", l.copy)
+	//nolint:gosec // the folder is in the state folder
+	unpack := exec.CommandContext(context.Background(), "tar", "-x", "-C", l.copy)
 	pipe, err := archive.StdoutPipe()
 	if err != nil {
 		return err
@@ -177,12 +203,15 @@ func (l *lander) export(commit string) error {
 		return fmt.Errorf("copy the files for the checks: %w", err)
 	}
 	l.exported = sha
-	return os.WriteFile(filepath.Join(l.copy, markerFile), []byte(sha+"\n"), 0o644)
+	return os.WriteFile(filepath.Join(l.copy, markerFile), []byte(sha+"\n"), 0o600)
 }
 
 func git(dir string, args ...string) (string, error) {
-	full := append([]string{"-c", "commit.gpgsign=false", "-c", "advice.detachedHead=false"}, args...)
-	cmd := exec.Command("git", full...)
+	full := append(
+		[]string{"-c", "commit.gpgsign=false", "-c", "advice.detachedHead=false"},
+		args...)
+	//nolint:gosec // git with arguments built here
+	cmd := exec.CommandContext(context.Background(), "git", full...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),
 		"GIT_AUTHOR_NAME=devsy land", "GIT_AUTHOR_EMAIL=land@devsy.invalid",

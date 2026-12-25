@@ -18,8 +18,7 @@ func (l *lander) stop(outcome, reason, advice string) error {
 }
 
 func settle(err error) (Record, error) {
-	var done answered
-	if errors.As(err, &done) {
+	if done, ok := errors.AsType[answered](err); ok {
 		return done.record, nil
 	}
 	return Record{}, err
@@ -41,9 +40,11 @@ func (l *lander) sharedTip() (string, error) {
 	}
 	l.record.Tip = tip
 	if l.checkedOut(ref) {
-		return "", l.stop(Refused,
+		return "", l.stop(
+			Refused,
 			"branch "+l.req.Onto+" is checked out in a working folder, and moving it would make that folder look changed",
-			"Use a shared branch that nobody has checked out.")
+			"Use a shared branch that nobody has checked out.",
+		)
 	}
 	return tip, nil
 }
@@ -66,12 +67,20 @@ func (l *lander) startBranch(ref string) (string, error) {
 func (l *lander) admit(tip string) (string, error) {
 	result, err := git(l.req.Repo, "rev-parse", "--verify", l.req.Result+"^{commit}")
 	if err != nil {
-		return "", l.stop(Refused, "cannot find the result "+l.req.Result, "Pass a branch or commit of this repository.")
+		return "", l.stop(
+			Refused,
+			"cannot find the result "+l.req.Result,
+			"Pass a branch or commit of this repository.",
+		)
 	}
 	l.record.Result = result
 	base, err := git(l.req.Repo, "merge-base", tip, result)
 	if err != nil {
-		return "", l.stop(Refused, "the result shares no history with "+l.req.Onto, "Start the work from "+l.req.Onto+".")
+		return "", l.stop(
+			Refused,
+			"the result shares no history with "+l.req.Onto,
+			"Start the work from "+l.req.Onto+".",
+		)
 	}
 	l.record.Base = base
 	if base == result {
@@ -116,11 +125,15 @@ func (l *lander) land(ctx context.Context) (Record, error) {
 	}
 	if conflicted := l.merge(in.result); len(conflicted) > 0 {
 		l.record.Files = conflicted
-		return l.answer(Conflict,
+		return l.answer(
+			Conflict,
 			fmt.Sprintf("%s changed on %s since your base%s",
 				strings.Join(conflicted, ", "), l.req.Onto, l.whoTouched(conflicted)),
-			fmt.Sprintf("Merge %s into your work, keep what was added there, run your checks and hand the result in again.",
-				l.req.Onto)), nil
+			fmt.Sprintf(
+				"Merge %s into your work, keep what was added there, run your checks and hand the result in again.",
+				l.req.Onto,
+			),
+		), nil
 	}
 	if err := l.export("HEAD"); err != nil {
 		return Record{}, err
@@ -146,25 +159,35 @@ func (l *lander) failed(ctx context.Context, tip string, f failure) Record {
 	l.record.Check = name
 	l.record.Output = tail(f.out, 20)
 	if _, _, ok := l.runChecks(ctx, []Check{f.check}, "again-"+short(l.record.Result)); ok {
-		return l.answer(Unstable,
+		return l.answer(
+			Unstable,
 			name+" failed once and passed when run again on the same code, so it does not give the same answer every time",
 			"Hand the result in again. If your result made the check unreliable, fix that first; "+
-				"otherwise a person should look at the check.")
+				"otherwise a person should look at the check.",
+		)
 	}
 	if ctx.Err() != nil {
 		return l.answer(Refused, "stopped while checking", handInAgain)
 	}
 	if l.branchFails(ctx, tip, f.check) {
-		return l.answer(Unstable,
+		return l.answer(
+			Unstable,
 			fmt.Sprintf("%s fails on %s itself, without your result", name, l.req.Onto),
 			"Nothing is wrong with this result as far as Devsy can tell. A person should look at the branch "+
-				"or the environment; hand the result in again afterwards.")
+				"or the environment; hand the result in again afterwards.",
+		)
 	}
-	return l.answer(FailsCombined,
+	return l.answer(
+		FailsCombined,
 		fmt.Sprintf("%s passes on %s alone and fails with your result added; it meets %s there",
 			name, l.req.Onto, l.met()),
-		fmt.Sprintf("Merge %s into your work, change it so that %s passes together with what was added "+
-			"since your base, and hand the result in again.", l.req.Onto, name))
+		fmt.Sprintf(
+			"Merge %s into your work, change it so that %s passes together with what was added "+
+				"since your base, and hand the result in again.",
+			l.req.Onto,
+			name,
+		),
+	)
 }
 
 func (l *lander) branchFails(ctx context.Context, tip string, check Check) bool {
@@ -200,7 +223,11 @@ func (l *lander) publish(tip string) (Record, error) {
 	}
 	if !moved {
 		l.moved = true
-		return l.answer(Refused, l.req.Onto+" was moved by someone else while the checks ran, twice", handInAgain), nil
+		return l.answer(
+			Refused,
+			l.req.Onto+" was moved by someone else while the checks ran, twice",
+			handInAgain,
+		), nil
 	}
 	l.record.Previous = tip
 	l.record.Tip = candidate

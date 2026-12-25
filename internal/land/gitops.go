@@ -22,7 +22,10 @@ func (l *lander) fitsBatch(tip, commit string) bool {
 		return false
 	}
 	changed, _ := git(l.req.Repo, "diff", "--name-only", base, commit)
-	touchesChecks := slices.ContainsFunc(strings.Split(changed, "\n"), func(f string) bool { return strings.HasPrefix(f, ".devsy/") })
+	touchesChecks := slices.ContainsFunc(
+		strings.Split(changed, "\n"),
+		func(f string) bool { return strings.HasPrefix(f, ".devsy/") },
+	)
 	return l.req.AllowContract || !touchesChecks
 }
 
@@ -59,7 +62,7 @@ func (l *lander) since(base, tip string) []Landing {
 		return nil
 	}
 	var since []Landing
-	for _, commit := range strings.Split(commits, "\n") {
+	for commit := range strings.SplitSeq(commits, "\n") {
 		landing := Landing{Tip: commit}
 		message, _ := git(l.req.Repo, "log", "-1", "--format=%B", commit)
 		subject, body, _ := strings.Cut(message, "\n")
@@ -83,7 +86,10 @@ func (l *lander) since(base, tip string) []Landing {
 func (l *lander) whoTouched(files []string) string {
 	var who []string
 	for _, landing := range l.record.Since {
-		if slices.ContainsFunc(landing.Files, func(f string) bool { return slices.Contains(files, f) }) {
+		if slices.ContainsFunc(
+			landing.Files,
+			func(f string) bool { return slices.Contains(files, f) },
+		) {
 			who = append(who, landing.Task)
 		}
 	}
@@ -96,7 +102,12 @@ func (l *lander) whoTouched(files []string) string {
 func (l *lander) prepare(tip string, results ...string) error {
 	repo := l.req.Repo
 	for i, result := range results {
-		if _, err := git(repo, "update-ref", fmt.Sprintf("refs/devsy/land/result-%d", i), result); err != nil {
+		if _, err := git(
+			repo,
+			"update-ref",
+			fmt.Sprintf("refs/devsy/land/result-%d", i),
+			result,
+		); err != nil {
 			return err
 		}
 	}
@@ -114,7 +125,13 @@ func (l *lander) prepare(tip string, results ...string) error {
 		}
 	}
 	_, _ = git(l.scratch, "merge", "--abort")
-	if _, err := git(l.scratch, "fetch", "-q", "origin", "+refs/devsy/land/*:refs/devsy/land/*"); err != nil {
+	if _, err := git(
+		l.scratch,
+		"fetch",
+		"-q",
+		"origin",
+		"+refs/devsy/land/*:refs/devsy/land/*",
+	); err != nil {
 		return err
 	}
 	return l.reset(tip)
@@ -133,7 +150,18 @@ func (l *lander) merge(result string) []string {
 	if label == "" {
 		label = short(result)
 	}
-	if _, err := git(l.scratch, "merge", "-q", "--no-ff", "--no-edit", "-m", "Add "+label, "-m", l.req.Goal, result); err == nil {
+	if _, err := git(
+		l.scratch,
+		"merge",
+		"-q",
+		"--no-ff",
+		"--no-edit",
+		"-m",
+		"Add "+label,
+		"-m",
+		l.req.Goal,
+		result,
+	); err == nil {
 		return nil
 	}
 	files, _ := git(l.scratch, "diff", "--name-only", "--diff-filter=U")
@@ -144,9 +172,18 @@ func (l *lander) merge(result string) []string {
 	return strings.Split(files, "\n")
 }
 
-func (l *lander) runChecks(ctx context.Context, checks []Check, label string) (failed Check, out string, ok bool) {
+func (l *lander) runChecks(
+	ctx context.Context,
+	checks []Check,
+	label string,
+) (failed Check, out string, ok bool) {
 	for _, check := range checks {
-		name := fmt.Sprintf("%s-%s-%s.log", time.Now().UTC().Format("150405.000"), label, check.Name)
+		name := fmt.Sprintf(
+			"%s-%s-%s.log",
+			time.Now().UTC().Format("150405.000"),
+			label,
+			check.Name,
+		)
 		logFile := filepath.Join(l.dir, "logs", name)
 		l.record.Evidence = append(l.record.Evidence, logFile)
 		out, code, err := l.run(ctx, check.Run, logFile)
@@ -161,7 +198,14 @@ func (l *lander) advance(tip string) (candidate string, moved bool, err error) {
 	if candidate, err = git(l.scratch, "rev-parse", "HEAD"); err != nil {
 		return "", false, err
 	}
-	if _, err = git(l.scratch, "push", "-q", "-f", "origin", candidate+":refs/devsy/land/candidate"); err != nil {
+	if _, err = git(
+		l.scratch,
+		"push",
+		"-q",
+		"-f",
+		"origin",
+		candidate+":refs/devsy/land/candidate",
+	); err != nil {
 		return "", false, err
 	}
 	if _, err = git(l.req.Repo, "merge-base", "--is-ancestor", tip, candidate); err != nil {

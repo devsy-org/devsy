@@ -83,8 +83,14 @@ func NewLandCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 }
 
 func (cmd *landCmd) registerResultFlags(c *cobra.Command) {
-	cliflags.Add(c,
-		cliflags.String(&cmd.source, names.Source, ".", "The git repository, or any working folder of it"),
+	cliflags.Add(
+		c,
+		cliflags.String(
+			&cmd.source,
+			names.Source,
+			".",
+			"The git repository, or any working folder of it",
+		),
 		cliflags.String(&cmd.request.Onto, names.Onto, "", "The shared branch"),
 		cliflags.String(&cmd.request.Result, names.Result, "HEAD", "Branch or commit to add"),
 		cliflags.String(&cmd.request.Task, names.Task, "",
@@ -103,16 +109,30 @@ func (cmd *landCmd) registerResultFlags(c *cobra.Command) {
 }
 
 func (cmd *landCmd) registerCheckFlags(c *cobra.Command) {
-	cliflags.Add(c,
-		cliflags.StringArray(&cmd.checks, names.Check, nil,
-			"Check as name=command (repeatable); default: those of .devsy/delivery.json on the shared branch"),
-		cliflags.Duration(&cmd.request.Timeout, names.Timeout, 10*time.Minute, "Time limit for one check"),
+	cliflags.Add(
+		c,
+		cliflags.StringArray(
+			&cmd.checks,
+			names.Check,
+			nil,
+			"Check as name=command (repeatable); default: those of .devsy/delivery.json on the shared branch",
+		),
+		cliflags.Duration(
+			&cmd.request.Timeout,
+			names.Timeout,
+			10*time.Minute,
+			"Time limit for one check",
+		),
 		cliflags.Bool(&cmd.request.AllowContract, names.AllowCheckChanges, false,
 			"Accept a result that changes .devsy/"),
 		cliflags.Bool(&cmd.request.Trust, names.TrustRepository, false,
 			"Let the repository use this machine: host commands, mounts and your credentials"),
-		cliflags.Bool(&cmd.request.Fresh, names.FreshWorkspace, false,
-			"Build a new workspace for this call and remove it afterwards, instead of keeping one per shared branch"),
+		cliflags.Bool(
+			&cmd.request.Fresh,
+			names.FreshWorkspace,
+			false,
+			"Build a new workspace for this call and remove it afterwards, instead of keeping one per shared branch",
+		),
 		cliflags.Bool(&cmd.request.Remove, names.RemoveWorkspace, false,
 			"Remove the workspace kept for this shared branch and add nothing"),
 	)
@@ -136,7 +156,9 @@ func (cmd *landCmd) workspaces() (batch.Workspaces, error) {
 
 func (cmd *landCmd) items() ([]land.Item, error) {
 	if cmd.file == "" {
-		return []land.Item{{Result: cmd.request.Result, Task: cmd.request.Task, Goal: cmd.request.Goal}}, nil
+		return []land.Item{
+			{Result: cmd.request.Result, Task: cmd.request.Task, Goal: cmd.request.Goal},
+		}, nil
 	}
 	raw, err := os.ReadFile(cmd.file)
 	if err != nil {
@@ -191,44 +213,46 @@ func (cmd *landCmd) run(ctx context.Context) error {
 }
 
 func (cmd *landCmd) print(records []land.Record) error {
-	if cmd.json {
-		var value any = records
-		if cmd.file == "" {
-			value = records[0]
+	if !cmd.json {
+		var text strings.Builder
+		for _, record := range records {
+			if len(records) > 1 {
+				text.WriteString(record.Task + ": ")
+			}
+			describe(&text, record)
 		}
-		raw, err := json.MarshalIndent(value, "", "  ")
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Println(string(raw))
+		_, err := fmt.Fprint(os.Stdout, text.String())
 		return err
 	}
-	for _, record := range records {
-		printRecord(record, len(records) > 1)
+	var value any = records
+	if cmd.file == "" {
+		value = records[0]
 	}
-	return nil
+	raw, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(os.Stdout, string(raw))
+	return err
 }
 
-func printRecord(record land.Record, named bool) {
-	if named {
-		fmt.Printf("%s: ", record.Task)
-	}
+func describe(text *strings.Builder, record land.Record) {
 	switch record.Outcome {
 	case land.Added:
-		fmt.Printf("Added to %s, which is now %.8s.\n", record.Onto, record.Tip)
+		fmt.Fprintf(text, "Added to %s, which is now %.8s.\n", record.Onto, record.Tip)
 	case land.AlreadyAdded:
-		fmt.Printf("%s already holds this result.\n", record.Onto)
+		fmt.Fprintf(text, "%s already holds this result.\n", record.Onto)
 	default:
-		fmt.Printf("Not added (%s): %s\n", record.Outcome, record.Reason)
+		fmt.Fprintf(text, "Not added (%s): %s\n", record.Outcome, record.Reason)
 	}
 	if record.Output != "" {
-		fmt.Println(record.Output)
+		text.WriteString(record.Output + "\n")
 	}
 	for _, landing := range record.Since {
-		fmt.Printf("Added since your base: %s (%s) changed %s\n",
+		fmt.Fprintf(text, "Added since your base: %s (%s) changed %s\n",
 			landing.Task, landing.Goal, strings.Join(landing.Files, ", "))
 	}
 	if record.Advice != "" {
-		fmt.Println(record.Advice)
+		text.WriteString(record.Advice + "\n")
 	}
 }
