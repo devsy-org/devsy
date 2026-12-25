@@ -84,11 +84,11 @@ rev = "v2.6.8"
 hooks = [
   {
     id = "biome-format",
-    exclude = '^(\.github/actions/|\.vscode/|sites/|examples/)'
+    exclude = '^(\.github/actions/|\.vscode/|sites/|examples/|signals/|runtime-sdk/)'
   },
   {
     id = "biome-ci",
-    exclude = '^(\.github/actions/|\.vscode/|sites/|examples/)'
+    exclude = '^(\.github/actions/|\.vscode/|sites/|examples/|signals/|runtime-sdk/)'
   }
 ]
 

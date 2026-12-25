@@ -12,6 +12,8 @@ formatters:
     paths:
       - ".*\\.pb\\.go$"
       - "^internal/ssh/"
+      - "^signals/"
+      - "^runtime-sdk/"
 linters:
   enable:
     - bodyclose
