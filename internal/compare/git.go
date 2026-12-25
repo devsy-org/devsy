@@ -49,6 +49,18 @@ func identity(ctx context.Context, source string) []string {
 	return env
 }
 
+func requireIdentity(ctx context.Context, source, repository string) error {
+	call := batch.GitCall{Dir: repository, Env: identity(ctx, source)}
+	for _, variable := range []string{"GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"} {
+		if _, err := batch.GitOutput(ctx, call, "var", variable); err != nil {
+			return fmt.Errorf("git does not know who you are, and a commit needs that. " +
+				"Set it with 'git config --global user.name \"Your Name\"' and " +
+				"'git config --global user.email you@example.com', then try again")
+		}
+	}
+	return nil
+}
+
 func (r *Runner) prepareSource(ctx context.Context, c *Comparison) error {
 	bare := r.Store.source(c.Name)
 	if err := os.RemoveAll(bare); err != nil {
@@ -93,6 +105,9 @@ func startingPoint(
 }
 
 func snapshotWorkingTree(ctx context.Context, c *Comparison, bare, head string) (string, error) {
+	if err := requireIdentity(ctx, c.Options.Source, bare); err != nil {
+		return "", err
+	}
 	index := filepath.Join(filepath.Dir(bare), "source.index")
 	defer func() { _ = os.Remove(index) }()
 	env := append(identity(ctx, c.Options.Source),
@@ -244,6 +259,9 @@ func (s Store) Keep(ctx context.Context, c *Comparison, cand *Candidate, req Kee
 	if _, err := gitOutput(ctx, source, "rev-parse", "--git-dir"); err != nil {
 		return fmt.Errorf("the repository %s is no longer there or is not a git repository; "+
 			"the change is still saved, see 'devsy compare diff %s %s'", source, c.Name, cand.ID)
+	}
+	if err := requireIdentity(ctx, source, bare); err != nil {
+		return err
 	}
 	branch, err := newBranch(ctx, source, req.Branch, "compare/"+c.Name+"-"+cand.ID)
 	if err != nil {
