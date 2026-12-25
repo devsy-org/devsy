@@ -15,10 +15,6 @@ import (
 	"mvdan.cc/sh/v3/interp"
 )
 
-func ProviderExecHandler() interp.ExecHandlerFunc {
-	return providerExecHandler(nil)
-}
-
 func providerExecHandler(supervisor *providerProcessSupervisor) interp.ExecHandlerFunc {
 	return func(ctx context.Context, args []string) error {
 		hc := interp.HandlerCtx(ctx)

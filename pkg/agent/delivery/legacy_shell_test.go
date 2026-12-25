@@ -2,7 +2,6 @@ package delivery
 
 import (
 	"context"
-	"io"
 	"testing"
 
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
@@ -55,19 +54,4 @@ func TestLegacyShellDelivery_RemoteAgentPath_Default(t *testing.T) {
 func TestLegacyShellDelivery_RemoteAgentPath_Custom(t *testing.T) {
 	d := &LegacyShellDelivery{RemoteAgentPath: testKubernetesInstallPath}
 	assert.Equal(t, testKubernetesInstallPath, d.remoteAgentPath())
-}
-
-func TestExecFuncFromDriver(t *testing.T) {
-	var capturedUser, capturedCmd string
-	cmdFn := func(ctx context.Context, user, command string, stdin io.Reader, stdout io.Writer, stderr io.Writer) error {
-		capturedUser = user
-		capturedCmd = command
-		return nil
-	}
-
-	execFn := ExecFuncFromDriver(cmdFn, "root")
-	err := execFn(context.Background(), "echo hello", nil, nil, nil)
-	require.NoError(t, err)
-	assert.Equal(t, "root", capturedUser)
-	assert.Equal(t, "echo hello", capturedCmd)
 }

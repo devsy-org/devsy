@@ -410,17 +410,6 @@ func writeResultPathSelector(activePath string) error {
 	return nil
 }
 
-// writeResultFileTo writes rawBytes to path at 0644: readable by any
-// container user, not just root, since getContainerResult and
-// portOptionsFromResult read it over sessions authenticated as either.
-// Goes through sharedfile rather than raw os.ReadFile/os.WriteFile so a
-// symlink or FIFO planted at this fixed, predictable path is rejected
-// rather than followed or hung on, matching the coordination files this
-// package's other callers protect the same way.
-func writeResultFileTo(path string, rawBytes []byte) error {
-	return writeResultFileToWithContext(context.Background(), path, rawBytes)
-}
-
 func writeResultFileToWithContext(ctx context.Context, path string, rawBytes []byte) error {
 	existing, _ := sharedfile.ReadFile(path)
 	if string(rawBytes) == string(existing) {
