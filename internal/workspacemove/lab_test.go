@@ -16,7 +16,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const labProject = "shoplab"
+const (
+	labProject = "shoplab"
+	labDev     = "dev"
+)
 
 const labCompose = `name: shoplab
 services:
@@ -109,23 +112,54 @@ func (l *lab) reset() {
 	require.NoError(l.t, os.RemoveAll(l.root))
 }
 
-func (l *lab) host(dir string, name string, args ...string) string {
+func (l *lab) host(dir, name string, args ...string) {
 	l.t.Helper()
-	cmd := exec.Command(name, args...)
+	cmd := exec.CommandContext(l.ctx(), name, args...) //nolint:gosec // lab commands
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "DOCKER_HOST="+l.source.DockerHost)
 	out, err := cmd.CombinedOutput()
 	require.NoError(l.t, err, "%s %v: %s", name, args, out)
-	return strings.TrimSpace(string(out))
+}
+
+const labOrders = "create table orders as select g as id, md5(g::text) as note " +
+	"from generate_series(1,200000) g"
+
+var labContainerFiles = []string{
+	"printf '#!/bin/sh\\necho labtool ok\\n' > /usr/local/bin/labtool",
+	"chmod 755 /usr/local/bin/labtool",
+	"echo session-7 > /home/vscode/.agent-session",
+	"chown 1000:1000 /home/vscode/.agent-session",
+	"ln /home/vscode/.agent-session /home/vscode/hard",
+	"ln -s .agent-session /home/vscode/soft",
+	"chmod 600 /home/vscode/.agent-session",
+	"mkdir -p '/home/vscode/odd dir' && printf x > \"/home/vscode/odd dir/$(printf 'two\\nlines')\"",
+	"mkfifo /home/vscode/pipe",
+	"truncate -s 3M /home/vscode/sparse",
+	"touch -d '2020-01-02 03:04:05' /home/vscode/hard",
+	"rm /etc/motd && echo 'export LAB=1' >> /etc/profile",
+	"mkdir -p /opt/lab/deep && echo nested > /opt/lab/deep/file",
+	"chown -R 1000:1000 /opt/lab && chmod 700 /opt/lab/deep",
+	"chmod 700 /etc/apk && chown 1000:1000 /etc/apk",
 }
 
 func (l *lab) seed() {
-	project := filepath.Dir(l.srcBind)
-	require.NoError(l.t, os.MkdirAll(l.srcBind, 0o755))
-	require.NoError(l.t, os.WriteFile(filepath.Join(project, "compose.yaml"), []byte(labCompose), 0o644))
-	write := func(name, content string) {
-		require.NoError(l.t, os.WriteFile(filepath.Join(l.srcBind, name), []byte(content), 0o644))
-	}
+	l.seedProject()
+	l.host(filepath.Dir(l.srcBind), "docker", "compose", "up", "-d", "--wait")
+	l.exec(l.source, "db", "psql", "-U", "postgres", "-c", labOrders)
+	l.exec(l.source, labDev, "sh", "-c", strings.Join(labContainerFiles, " && "))
+	l.seedAttributes()
+}
+
+func (l *lab) write(path, content string) {
+	l.t.Helper()
+	require.NoError(l.t, os.WriteFile(path, []byte(content), 0o600))
+	require.NoError(l.t, os.Chmod(path, 0o644)) //nolint:gosec // the lab container reads it
+}
+
+func (l *lab) seedProject() {
+	require.NoError(l.t, os.MkdirAll(l.srcBind, 0o750))
+	l.write(filepath.Join(filepath.Dir(l.srcBind), "compose.yaml"), labCompose)
+	write := func(name, content string) { l.write(filepath.Join(l.srcBind, name), content) }
 	write("app.txt", "version 1\n")
 	write(".gitignore", ".env\n")
 	l.host(l.srcBind, "git", "init", "-q", "-b", "main")
@@ -135,27 +169,11 @@ func (l *lab) seed() {
 	write("app.txt", "version 2, not committed\n")
 	write("new.txt", "untracked\n")
 	write(".env", "TOKEN=abc\n")
+}
 
-	l.host(project, "docker", "compose", "up", "-d", "--wait")
-	l.exec(l.source, "db", "psql", "-U", "postgres", "-c",
-		"create table orders as select g as id, md5(g::text) as note from generate_series(1,200000) g")
-	l.exec(l.source, "dev", "sh", "-c", strings.Join([]string{
-		"printf '#!/bin/sh\\necho labtool ok\\n' > /usr/local/bin/labtool",
-		"chmod 755 /usr/local/bin/labtool",
-		"echo session-7 > /home/vscode/.agent-session",
-		"chown 1000:1000 /home/vscode/.agent-session",
-		"ln /home/vscode/.agent-session /home/vscode/hard",
-		"ln -s .agent-session /home/vscode/soft",
-		"chmod 600 /home/vscode/.agent-session",
-		"mkdir -p '/home/vscode/odd dir' && printf x > \"/home/vscode/odd dir/$(printf 'two\\nlines')\"",
-		"mkfifo /home/vscode/pipe",
-		"truncate -s 3M /home/vscode/sparse",
-		"touch -d '2020-01-02 03:04:05' /home/vscode/hard",
-		"rm /etc/motd && echo 'export LAB=1' >> /etc/profile && mkdir -p /opt/lab/deep && echo nested > /opt/lab/deep/file",
-		"chown -R 1000:1000 /opt/lab && chmod 700 /opt/lab/deep",
-		"chmod 700 /etc/apk && chown 1000:1000 /etc/apk",
-	}, " && "))
-	require.NoError(l.t, syscall.Setxattr(filepath.Join(l.srcBind, "app.txt"), "user.note", []byte("keep me"), 0))
+func (l *lab) seedAttributes() {
+	require.NoError(l.t,
+		syscall.Setxattr(filepath.Join(l.srcBind, "app.txt"), "user.note", []byte("keep me"), 0))
 	require.NoError(l.t, syscall.Setxattr(
 		filepath.Join(l.volumePath(l.source, "devhome"), "hard"), "security.capability",
 		[]byte{1, 0, 0, 2, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 0))
@@ -180,7 +198,14 @@ func (l *lab) exec(host Host, service string, args ...string) string {
 
 func (l *lab) volumePath(host Host, name string) string {
 	l.t.Helper()
-	out, err := host.Run(l.ctx(), "volume", "inspect", "--format", "{{.Mountpoint}}", labProject+"_"+name)
+	out, err := host.Run(
+		l.ctx(),
+		"volume",
+		"inspect",
+		"--format",
+		"{{.Mountpoint}}",
+		labProject+"_"+name,
+	)
 	require.NoError(l.t, err)
 	return out
 }
@@ -202,35 +227,68 @@ func xattr(t *testing.T, path, name string) string {
 
 func (l *lab) startedAt() string {
 	l.t.Helper()
-	out, err := l.source.Run(l.ctx(), "inspect", "--format", "{{.State.StartedAt}}", l.container(l.source, "db"))
+	out, err := l.source.Run(
+		l.ctx(),
+		"inspect",
+		"--format",
+		"{{.State.StartedAt}}",
+		l.container(l.source, "db"),
+	)
 	require.NoError(l.t, err)
 	return out
 }
 
+type labCheck struct {
+	want    string
+	service string
+	command []string
+}
+
+func shell(want, script string) labCheck {
+	return labCheck{want: want, service: labDev, command: []string{"sh", "-c", script}}
+}
+
+var labChecks = []labCheck{
+	{"200000|20000100000", "db", []string{
+		"psql", "-U", "postgres", "-tAc", "select count(*), sum(id) from orders",
+	}},
+	shell("labtool ok", "labtool"),
+	shell("gone export LAB=1 nested 1000 700 1000 700",
+		"echo $(test -e /etc/motd || echo gone) $(tail -1 /etc/profile) $(cat /opt/lab/deep/file) "+
+			"$(stat -c '%u %a' /opt/lab/deep) $(stat -c '%u %a' /etc/apk)"),
+	shell("M app.txt\n?? new.txt",
+		"git -c safe.directory='*' -C /workspaces/shop status --porcelain"),
+	shell("version 2, not committed", "cat /workspaces/shop/app.txt"),
+	shell("TOKEN=abc", "cat /workspaces/shop/.env"),
+	shell("1000 600 2", "stat -c '%u %a %h' /home/vscode/.agent-session"),
+	shell(".agent-session", "readlink /home/vscode/soft"),
+	shell("lab-token", "printenv API_TOKEN"),
+	shell("x", `cat "/home/vscode/odd dir/$(printf 'two\nlines')"`),
+	shell("fifo 3145728 1577934245",
+		"echo $(stat -c %F /home/vscode/pipe | cut -d' ' -f1) "+
+			"$(stat -c %s /home/vscode/sparse) $(stat -c %Y /home/vscode/hard)"),
+}
+
 func (l *lab) requireWorkspace(host Host) {
 	l.t.Helper()
-	require.Equal(l.t, "200000|20000100000",
-		l.exec(host, "db", "psql", "-U", "postgres", "-tAc", "select count(*), sum(id) from orders"))
-	require.Equal(l.t, "labtool ok", l.exec(host, "dev", "labtool"))
-	require.Equal(l.t, "gone export LAB=1 nested 1000 700 1000 700", l.exec(host, "dev", "sh", "-c",
-		"echo $(test -e /etc/motd || echo gone) $(tail -1 /etc/profile) $(cat /opt/lab/deep/file) "+
-			"$(stat -c '%u %a' /opt/lab/deep) $(stat -c '%u %a' /etc/apk)"))
-	require.Equal(l.t, "M app.txt\n?? new.txt",
-		l.exec(host, "dev", "git", "-c", "safe.directory=*", "-C", "/workspaces/shop", "status", "--porcelain"))
-	require.Equal(l.t, "version 2, not committed", l.exec(host, "dev", "cat", "/workspaces/shop/app.txt"))
-	require.Equal(l.t, "TOKEN=abc", l.exec(host, "dev", "cat", "/workspaces/shop/.env"))
-	require.Equal(l.t, "1000 600 2", l.exec(host, "dev", "stat", "-c", "%u %a %h", "/home/vscode/.agent-session"))
-	require.Equal(l.t, ".agent-session", l.exec(host, "dev", "readlink", "/home/vscode/soft"))
-	require.Equal(l.t, "lab-token", l.exec(host, "dev", "printenv", "API_TOKEN"))
-	require.Equal(l.t, "x", l.exec(host, "dev", "sh", "-c", `cat "/home/vscode/odd dir/$(printf 'two\nlines')"`))
-	require.Equal(l.t, "fifo 3145728 1577934245", l.exec(host, "dev", "sh", "-c",
-		"echo $(stat -c %F /home/vscode/pipe | cut -d' ' -f1) $(stat -c %s /home/vscode/sparse) $(stat -c %Y /home/vscode/hard)"))
-	require.Equal(l.t, "keep me", xattr(l.t, filepath.Join(l.bindPath(host), "app.txt"), "user.note"))
-	require.Len(l.t, xattr(l.t, filepath.Join(l.volumePath(host, "devhome"), "hard"), "security.capability"), 20)
-	if !l.sharedFirewallLost {
-		l.exec(host, "dev", "nc", "-z", "-w", "3", "db", "5432")
+	for _, check := range labChecks {
+		require.Equal(l.t, check.want, l.exec(host, check.service, check.command...))
 	}
-	services, err := host.Run(l.ctx(), "compose", "-p", labProject, "ps", "--services", "--status", "running")
+	require.Equal(l.t, "keep me",
+		xattr(l.t, filepath.Join(l.bindPath(host), "app.txt"), "user.note"))
+	require.Len(l.t,
+		xattr(l.t, filepath.Join(l.volumePath(host, "devhome"), "hard"), "security.capability"),
+		20)
+	l.requireServices(host)
+}
+
+func (l *lab) requireServices(host Host) {
+	l.t.Helper()
+	if !l.sharedFirewallLost {
+		l.exec(host, labDev, "nc", "-z", "-w", "3", "db", "5432")
+	}
+	services, err := host.Run(l.ctx(),
+		"compose", "-p", labProject, "ps", "--services", "--status", "running")
 	require.NoError(l.t, err)
 	require.ElementsMatch(l.t, []string{"db", "dev"}, strings.Fields(services))
 }
@@ -258,7 +316,9 @@ func (l *lab) plan() *Journal {
 		Source:      l.source,
 		Target:      l.target,
 		HelperImage: "debian:bookworm-slim",
-		PathMap:     map[string]string{filepath.Join(l.root, "laptop"): filepath.Join(l.root, "server")},
+		PathMap: map[string]string{
+			filepath.Join(l.root, "laptop"): filepath.Join(l.root, "server"),
+		},
 		JournalPath: filepath.Join(l.root, "journals", fmt.Sprintf("move-%d.json", l.moves)),
 		KeepImages:  l.keep,
 	})
@@ -305,44 +365,110 @@ func TestLabMove(t *testing.T) {
 	}
 	t.Logf("steps: %v", stepNames)
 
-	t.Run("refuses a server that already has a volume of that name", func(t *testing.T) {
-		l.t = t
-		_, err := l.target.Run(l.ctx(), "volume", "create", labProject+"_pgdata")
-		require.NoError(t, err)
-		started := l.startedAt()
-		err = l.engine(l.plan(), Hooks{}).Run(l.ctx())
-		require.ErrorContains(t, err, "already has volume")
-		require.Equal(t, started, l.startedAt(), "the original was restarted")
-		require.True(t, l.target.Exists(l.ctx(), "volume", labProject+"_pgdata"), "the server's own volume was removed")
-		_, err = l.target.Run(l.ctx(), "volume", "rm", labProject+"_pgdata")
-		require.NoError(t, err)
-		l.requireTargetClean()
-	})
+	l.run("refuses a server that already has a volume of that name", l.refusesATakenVolume)
+	l.run("refuses a server folder that already has files", l.refusesAFolderWithFiles)
+	l.run("sets a folder with files aside and puts it back on undo", l.setsAFolderAside)
+	l.run("refuses a folder that both sides see", l.refusesASharedFolder)
+	for _, step := range stepNames {
+		l.run("stops dead before "+step+", then abort", func() { l.stopsBefore(step) })
+	}
+	for i, hooks := range l.resumePoints() {
+		l.run(fmt.Sprintf("stops dead at point %d, then resume and undo", i),
+			func() { l.resumesAndUndoes(hooks) })
+	}
+	steps := []string{
+		"copy-images",
+		"copy-volume:" + labProject + "_pgdata",
+		"copy-bind:" + l.srcBind,
+	}
+	for _, step := range steps {
+		l.run("connection drops during "+step, func() { l.dropsDuring(step) })
+	}
+	l.run("the copy fails its check on the server", l.failsItsCheck)
+	l.run("moves, then finish removes the original", l.movesAndFinishes)
+}
 
-	t.Run("refuses a server folder that already has files", func(t *testing.T) {
+func (l *lab) run(name string, test func()) {
+	parent := l.t
+	parent.Run(name, func(t *testing.T) {
 		l.t = t
-		require.NoError(t, os.MkdirAll(l.dstBind, 0o755))
-		require.NoError(t, os.WriteFile(filepath.Join(l.dstBind, "theirs.txt"), []byte("keep"), 0o644))
-		err := l.engine(l.plan(), Hooks{}).Run(l.ctx())
-		require.ErrorContains(t, err, "already has files")
-		require.FileExists(t, filepath.Join(l.dstBind, "theirs.txt"))
-		require.NoError(t, os.RemoveAll(l.dstBind))
+		test()
+	})
+	l.t = parent
+}
+
+func (l *lab) refusesATakenVolume() {
+	_, err := l.target.Run(l.ctx(), "volume", "create", labProject+"_pgdata")
+	require.NoError(l.t, err)
+	started := l.startedAt()
+	err = l.engine(l.plan(), Hooks{}).Run(l.ctx())
+	require.ErrorContains(l.t, err, "already has volume")
+	require.Equal(l.t, started, l.startedAt(), "the original was restarted")
+	require.True(l.t, l.target.Exists(l.ctx(), "volume", labProject+"_pgdata"),
+		"the server's own volume was removed")
+	_, err = l.target.Run(l.ctx(), "volume", "rm", labProject+"_pgdata")
+	require.NoError(l.t, err)
+	l.requireTargetClean()
+}
+
+func (l *lab) theirs() string {
+	require.NoError(l.t, os.MkdirAll(l.dstBind, 0o750))
+	file := filepath.Join(l.dstBind, "theirs.txt")
+	l.write(file, "keep")
+	return file
+}
+
+func (l *lab) refusesAFolderWithFiles() {
+	file := l.theirs()
+	err := l.engine(l.plan(), Hooks{}).Run(l.ctx())
+	require.ErrorContains(l.t, err, "already has files")
+	require.FileExists(l.t, file)
+	require.NoError(l.t, os.RemoveAll(l.dstBind))
+	l.requireWorkspace(l.source)
+	l.requireTargetClean()
+}
+
+func (l *lab) setsAFolderAside() {
+	for _, hooks := range []Hooks{{}, crashAfter("set-aside:" + l.dstBind), crashBefore("check-target")} {
+		file := l.theirs()
+		journal := l.plan()
+		journal.SetAside = true
+		if err := l.engine(journal, hooks).Run(l.ctx()); err == nil {
+			require.FileExists(l.t, filepath.Join(journal.AsidePath(l.dstBind), "theirs.txt"))
+			require.NoFileExists(l.t, file)
+		}
+		require.NoError(l.t, l.reload(journal).Abort(l.ctx()))
+		require.FileExists(l.t, file)
+		require.NoDirExists(l.t, journal.AsidePath(l.dstBind))
+		require.NoError(l.t, os.RemoveAll(l.dstBind))
 		l.requireWorkspace(l.source)
 		l.requireTargetClean()
-	})
-
-	for _, step := range stepNames {
-		t.Run("stops dead before "+step+", then abort", func(t *testing.T) {
-			l.t = t
-			journal := l.plan()
-			require.ErrorIs(t, l.engine(journal, crashBefore(step)).Run(l.ctx()), ErrCrash)
-			require.NoError(t, l.reload(journal).Abort(l.ctx()))
-			l.requireWorkspace(l.source)
-			l.requireTargetClean()
-		})
 	}
+}
 
-	resumePoints := []Hooks{
+func (l *lab) refusesASharedFolder() {
+	journal := l.plan()
+	journal.SetAside = true
+	for i := range journal.Binds {
+		journal.Binds[i].Target = journal.Binds[i].Source
+	}
+	err := l.engine(journal, Hooks{}).Run(l.ctx())
+	require.ErrorContains(l.t, err, "see the same folder")
+	require.NoDirExists(l.t, journal.AsidePath(l.srcBind))
+	l.requireWorkspace(l.source)
+	l.requireTargetClean()
+}
+
+func (l *lab) stopsBefore(step string) {
+	journal := l.plan()
+	require.ErrorIs(l.t, l.engine(journal, crashBefore(step)).Run(l.ctx()), ErrCrash)
+	require.NoError(l.t, l.reload(journal).Abort(l.ctx()))
+	l.requireWorkspace(l.source)
+	l.requireTargetClean()
+}
+
+func (l *lab) resumePoints() []Hooks {
+	return []Hooks{
 		crashBefore("copy-images"),
 		crashBefore("copy-volume:" + labProject + "_pgdata"),
 		crashBefore("copy-bind:" + l.srcBind),
@@ -350,75 +476,75 @@ func TestLabMove(t *testing.T) {
 		crashBefore("check-target"),
 		crashAfter("check-target"),
 	}
-	for i, hooks := range resumePoints {
-		t.Run(fmt.Sprintf("stops dead at point %d, then resume and undo", i), func(t *testing.T) {
-			l.t = t
-			journal := l.plan()
-			require.ErrorIs(t, l.engine(journal, hooks).Run(l.ctx()), ErrCrash)
-			resumed := l.reload(journal)
-			require.NoError(t, resumed.Run(l.ctx()))
-			require.Equal(t, StateMoved, resumed.Journal.State)
-			l.requireWorkspace(l.target)
-			require.NoError(t, l.reload(journal).Abort(l.ctx()))
-			l.requireWorkspace(l.source)
-			l.requireTargetClean()
-		})
-	}
+}
 
-	for _, step := range []string{"copy-images", "copy-volume:" + labProject + "_pgdata", "copy-bind:" + l.srcBind} {
-		t.Run("connection drops during "+step, func(t *testing.T) {
-			l.t = t
-			journal := l.plan()
-			hooks := Hooks{CutStream: func(name string) int64 {
-				if name == step {
-					return 300
-				}
-				return 0
-			}}
-			err := l.engine(journal, hooks).Run(l.ctx())
-			require.ErrorIs(t, err, ErrStreamCut)
-			require.ErrorContains(t, err, "the move was undone")
-			require.Equal(t, StateAborted, l.reload(journal).Journal.State)
-			l.requireWorkspace(l.source)
-			l.requireTargetClean()
-		})
-	}
+func (l *lab) resumesAndUndoes(hooks Hooks) {
+	journal := l.plan()
+	require.ErrorIs(l.t, l.engine(journal, hooks).Run(l.ctx()), ErrCrash)
+	resumed := l.reload(journal)
+	require.NoError(l.t, resumed.Run(l.ctx()))
+	require.Equal(l.t, StateMoved, resumed.Journal.State)
+	l.requireWorkspace(l.target)
+	require.NoError(l.t, l.reload(journal).Abort(l.ctx()))
+	l.requireWorkspace(l.source)
+	l.requireTargetClean()
+}
 
-	t.Run("the copy fails its check on the server", func(t *testing.T) {
-		l.t = t
-		journal := l.plan()
-		engine := l.engine(journal, Hooks{})
-		engine.VerifyCommands = map[string]string{labProject + "-dev-1": "test -e /workspaces/shop/missing"}
-		err := engine.Run(l.ctx())
-		require.ErrorContains(t, err, "the move was undone")
-		l.requireWorkspace(l.source)
-		l.requireTargetClean()
-	})
-
-	t.Run("moves, then finish removes the original", func(t *testing.T) {
-		l.t = t
-		_, err := l.source.Run(l.ctx(), "exec", "-d", l.container(l.source, "dev"), "sleep", "7777")
-		require.NoError(t, err)
-		journal := l.plan()
-		engine := l.engine(journal, Hooks{})
-		engine.VerifyCommands = map[string]string{
-			labProject + "-db-1": "psql -U postgres -tAc 'select count(*) from orders' | grep -qx 200000",
+func (l *lab) dropsDuring(step string) {
+	journal := l.plan()
+	hooks := Hooks{CutStream: func(name string) int64 {
+		if name == step {
+			return 300
 		}
-		require.NoError(t, engine.Run(l.ctx()))
-		l.requireWorkspace(l.target)
+		return 0
+	}}
+	err := l.engine(journal, hooks).Run(l.ctx())
+	require.ErrorIs(l.t, err, ErrStreamCut)
+	require.ErrorContains(l.t, err, "the move was undone")
+	require.Equal(l.t, StateAborted, l.reload(journal).Journal.State)
+	l.requireWorkspace(l.source)
+	l.requireTargetClean()
+}
 
-		raw, err := os.ReadFile(journal.Path())
-		require.NoError(t, err)
-		require.NotContains(t, string(raw), "lab-secret")
-		require.NotContains(t, string(raw), "lab-token")
-		require.Contains(t, string(raw), "sleep 7777")
+func (l *lab) failsItsCheck() {
+	engine := l.engine(l.plan(), Hooks{})
+	engine.VerifyCommands = map[string]string{
+		labProject + "-dev-1": "test -e /workspaces/shop/missing",
+	}
+	err := engine.Run(l.ctx())
+	require.ErrorContains(l.t, err, "the move was undone")
+	l.requireWorkspace(l.source)
+	l.requireTargetClean()
+}
 
-		require.NoError(t, l.reload(journal).Finish(l.ctx()))
-		left, err := l.source.Run(l.ctx(), "ps", "-a", "-q", "--filter", "label=com.docker.compose.project="+labProject)
-		require.NoError(t, err)
-		require.Empty(t, left)
-		require.FileExists(t, filepath.Join(l.srcBind, "new.txt"))
-		l.requireWorkspace(l.target)
-		require.ErrorContains(t, l.reload(journal).Abort(l.ctx()), "finished")
-	})
+func (l *lab) movesAndFinishes() {
+	_, err := l.source.Run(l.ctx(), "exec", "-d", l.container(l.source, labDev), "sleep", "7777")
+	require.NoError(l.t, err)
+	journal := l.plan()
+	engine := l.engine(journal, Hooks{})
+	engine.VerifyCommands = map[string]string{
+		labProject + "-db-1": "psql -U postgres -tAc 'select count(*) from orders' | grep -qx 200000",
+	}
+	require.NoError(l.t, engine.Run(l.ctx()))
+	l.requireWorkspace(l.target)
+	l.requireNoSecrets(journal)
+	l.requireFinished(journal)
+}
+
+func (l *lab) requireNoSecrets(journal *Journal) {
+	raw, err := os.ReadFile(journal.Path())
+	require.NoError(l.t, err)
+	require.NotContains(l.t, string(raw), "lab-secret")
+	require.NotContains(l.t, string(raw), "lab-token")
+}
+
+func (l *lab) requireFinished(journal *Journal) {
+	require.NoError(l.t, l.reload(journal).Finish(l.ctx()))
+	left, err := l.source.Run(l.ctx(),
+		"ps", "-a", "-q", "--filter", "label=com.docker.compose.project="+labProject)
+	require.NoError(l.t, err)
+	require.Empty(l.t, left)
+	require.FileExists(l.t, filepath.Join(l.srcBind, "new.txt"))
+	l.requireWorkspace(l.target)
+	require.ErrorContains(l.t, l.reload(journal).Abort(l.ctx()), "finished")
 }

@@ -7,38 +7,44 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"strings"
+
+	"al.essio.dev/pkg/shellescape"
+	"github.com/docker/cli/cli/connhelper/commandconn"
 )
 
+type Pipes struct {
+	Stdin          io.Reader
+	Stdout, Stderr io.Writer
+}
+
+type Runner func(ctx context.Context, command string, pipes Pipes) error
+
+type Dialer func(ctx context.Context, command string) (net.Conn, error)
+
 type Host struct {
-	Name       string `json:"name"`
-	DockerHost string `json:"dockerHost"`
+	Name       string   `json:"name"`
+	DockerHost string   `json:"dockerHost,omitempty"`
+	Remote     bool     `json:"remote,omitempty"`
+	Docker     []string `json:"docker,omitempty"`
+
+	Exec Runner `json:"-"`
+	Dial Dialer `json:"-"`
 }
 
 var ErrStreamCut = errors.New("stream cut")
 
-func (h Host) command(ctx context.Context, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "docker", args...)
-	cmd.Env = os.Environ()
-	if h.DockerHost != "" {
-		cmd.Env = append(cmd.Env, "DOCKER_HOST="+h.DockerHost)
-	}
-	return cmd
-}
+var errNoChannel = errors.New("no connection to the machine")
 
 func (h Host) Run(ctx context.Context, args ...string) (string, error) {
-	cmd := h.command(ctx, args...)
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return stdout.String(), fmt.Errorf(
-			"%s: docker %s: %v: %s",
-			h.Name, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()),
-		)
+	if err := h.run(ctx, args, Pipes{Stdout: &stdout, Stderr: &stderr}); err != nil {
+		return stdout.String(), h.failure(args, err, stderr.String())
 	}
 	return strings.TrimSpace(stdout.String()), nil
 }
@@ -48,89 +54,134 @@ func (h Host) Exists(ctx context.Context, kind, name string) bool {
 	return err == nil
 }
 
+func (h Host) Shell(ctx context.Context, script string) (string, error) {
+	if h.Exec == nil {
+		return "", fmt.Errorf("%s: %w", h.Name, errNoChannel)
+	}
+	var stdout, stderr bytes.Buffer
+	if err := h.Exec(ctx, script, Pipes{Stdout: &stdout, Stderr: &stderr}); err != nil {
+		return "", fmt.Errorf("%s: %v: %s", h.Name, err, strings.TrimSpace(stderr.String()))
+	}
+	return strings.TrimSpace(stdout.String()), nil
+}
+
+func (h Host) failure(args []string, err error, stderr string) error {
+	return fmt.Errorf(
+		"%s: docker %s: %v: %s",
+		h.Name, strings.Join(args, " "), err, strings.TrimSpace(stderr),
+	)
+}
+
+func (h Host) run(ctx context.Context, args []string, pipes Pipes) error {
+	if h.Remote {
+		if h.Exec == nil {
+			return errNoChannel
+		}
+		return h.Exec(ctx, h.remoteCommand(args), pipes)
+	}
+	cmd := exec.CommandContext(ctx, "docker", args...) //nolint:gosec // arguments built by the move
+	cmd.Env = os.Environ()
+	if h.DockerHost != "" {
+		cmd.Env = append(cmd.Env, "DOCKER_HOST="+h.DockerHost)
+	}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = pipes.Stdin, pipes.Stdout, pipes.Stderr
+	return cmd.Run()
+}
+
+func (h Host) remoteCommand(args []string) string {
+	docker := h.Docker
+	if len(docker) == 0 {
+		docker = []string{"docker"}
+	}
+	return shellescape.QuoteCommand(append(append([]string{}, docker...), args...))
+}
+
+func (h Host) dial(ctx context.Context) (net.Conn, error) {
+	args := []string{"system", "dial-stdio"}
+	if h.Remote {
+		if h.Dial == nil {
+			return nil, errNoChannel
+		}
+		return h.Dial(ctx, h.remoteCommand(args))
+	}
+	if h.DockerHost != "" {
+		args = append([]string{"--host", h.DockerHost}, args...)
+	}
+	return commandconn.New(ctx, "docker", args...)
+}
+
 type StreamResult struct {
 	Bytes  int64
 	SHA256 string
 }
 
-type cutWriter struct {
-	w     io.Writer
-	left  int64
-	limit bool
+type streamEnd struct {
+	host Host
+	args []string
 }
 
-func (c *cutWriter) Write(p []byte) (int, error) {
-	if c.limit {
-		if c.left <= 0 {
-			return 0, ErrStreamCut
-		}
-		if int64(len(p)) > c.left {
-			n, _ := c.w.Write(p[:c.left])
-			c.left = 0
-			return n, ErrStreamCut
-		}
-		c.left -= int64(len(p))
+type countingWriter struct {
+	w       io.Writer
+	written int64
+	limit   int64
+	broken  bool
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	if c.limit > 0 && c.written+int64(len(p)) > c.limit {
+		n, _ := c.w.Write(p[:max(c.limit-c.written, 0)])
+		c.written += int64(n)
+		return n, ErrStreamCut
 	}
-	return c.w.Write(p)
+	n, err := c.w.Write(p)
+	c.broken = c.broken || err != nil
+	c.written += int64(n)
+	return n, err
 }
 
-func Stream(
-	ctx context.Context,
-	from Host, fromArgs []string,
-	to Host, toArgs []string,
-	cutAfter int64,
-) (StreamResult, error) {
+type transfer struct {
+	sink               *countingWriter
+	hasher             hash.Hash
+	srcErr, dstErr     bytes.Buffer
+	srcFailed, dstFail error
+}
+
+func stream(ctx context.Context, from, to streamEnd, cutAfter int64) (StreamResult, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	src := from.command(ctx, fromArgs...)
-	dst := to.command(ctx, toArgs...)
-	var srcErr, dstErr bytes.Buffer
-	src.Stderr = &srcErr
-	dst.Stderr = &dstErr
-	dst.Stdout = io.Discard
+	reader, writer := io.Pipe()
+	t := &transfer{hasher: sha256.New()}
+	t.sink = &countingWriter{w: io.MultiWriter(writer, t.hasher), limit: cutAfter}
 
-	out, err := src.StdoutPipe()
-	if err != nil {
-		return StreamResult{}, err
-	}
-	in, err := dst.StdinPipe()
-	if err != nil {
-		return StreamResult{}, err
-	}
-	if err := src.Start(); err != nil {
-		return StreamResult{}, err
-	}
-	if err := dst.Start(); err != nil {
-		cancel()
-		_ = src.Wait()
-		return StreamResult{}, err
-	}
+	sent := make(chan error, 1)
+	go func() {
+		err := from.host.run(ctx, from.args, Pipes{Stdout: t.sink, Stderr: &t.srcErr})
+		if err != nil {
+			cancel()
+		}
+		_ = writer.CloseWithError(err)
+		sent <- err
+	}()
 
-	hasher := sha256.New()
-	sink := &cutWriter{w: io.MultiWriter(in, hasher), left: cutAfter, limit: cutAfter > 0}
-	n, copyErr := io.Copy(sink, out)
-	_ = in.Close()
-	if copyErr != nil {
-		cancel()
-	}
-	srcWait := src.Wait()
-	dstWait := dst.Wait()
+	t.dstFail = to.host.run(
+		ctx, to.args, Pipes{Stdin: reader, Stdout: io.Discard, Stderr: &t.dstErr},
+	)
+	_ = reader.CloseWithError(io.ErrClosedPipe)
+	t.srcFailed = <-sent
 
-	result := StreamResult{Bytes: n, SHA256: hex.EncodeToString(hasher.Sum(nil))}
+	result := StreamResult{Bytes: t.sink.written, SHA256: hex.EncodeToString(t.hasher.Sum(nil))}
+	return result, t.failure(from, to)
+}
+
+func (t *transfer) failure(from, to streamEnd) error {
 	switch {
-	case copyErr != nil:
-		return result, fmt.Errorf("copy %s to %s: %w", from.Name, to.Name, copyErr)
-	case srcWait != nil:
-		return result, fmt.Errorf(
-			"%s: docker %s: %v: %s",
-			from.Name, strings.Join(fromArgs, " "), srcWait, strings.TrimSpace(srcErr.String()),
-		)
-	case dstWait != nil:
-		return result, fmt.Errorf(
-			"%s: docker %s: %v: %s",
-			to.Name, strings.Join(toArgs, " "), dstWait, strings.TrimSpace(dstErr.String()),
-		)
+	case t.srcFailed != nil && t.sink.limit > 0 && t.sink.written >= t.sink.limit:
+		return fmt.Errorf("copy %s to %s: %w", from.host.Name, to.host.Name, ErrStreamCut)
+	case t.srcFailed != nil && (!t.sink.broken || t.dstFail == nil):
+		return from.host.failure(from.args, t.srcFailed, t.srcErr.String())
+	case t.dstFail != nil:
+		return to.host.failure(to.args, t.dstFail, t.dstErr.String())
 	}
-	return result, nil
+	return nil
 }
