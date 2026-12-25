@@ -33,7 +33,7 @@ func TestStreamSurvivesRepeatedCuts(t *testing.T) {
 			var pair sync.WaitGroup
 			pair.Go(func() { _ = client.Attach(a) })
 			pair.Go(func() { _ = server.Attach(b) })
-			time.Sleep(30 * time.Millisecond)
+			time.Sleep(4 * time.Millisecond)
 			_ = a.Close()
 			_ = b.Close()
 			pair.Wait()
