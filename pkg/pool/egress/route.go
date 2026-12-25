@@ -37,11 +37,25 @@ type Route struct {
 	Header   string `json:"header"`
 	Prefix   string `json:"prefix,omitempty"`
 	Value    string `json:"value"`
+
+	Allow []poolconfig.RouteRule `json:"allow,omitempty"`
 }
 
 func (r Route) String() string { return "route " + r.Name }
 
 func (r Route) LogValue() slog.Value { return slog.StringValue(r.String()) }
+
+func (r Route) permits(method, escapedPath string) bool {
+	if len(r.Allow) == 0 {
+		return true
+	}
+	if !poolconfig.PlainRoutePath(escapedPath) {
+		return false
+	}
+	return slices.ContainsFunc(r.Allow, func(rule poolconfig.RouteRule) bool {
+		return rule.Matches(method, escapedPath)
+	})
+}
 
 type RouteConfig struct {
 	Routes   []Route
@@ -55,6 +69,7 @@ type routeTarget struct {
 	host   string
 	port   int
 	secret string
+	route  Route
 }
 
 type routeHandler struct {
@@ -109,7 +124,7 @@ func newRouteTarget(route Route, deny []netip.Prefix) (routeTarget, error) {
 			http.Error(w, "pool route could not reach its upstream", http.StatusBadGateway)
 		},
 	}
-	return routeTarget{proxy: proxy, host: host, port: port, secret: route.Value}, nil
+	return routeTarget{proxy: proxy, host: host, port: port, secret: route.Value, route: route}, nil
 }
 
 type scrubbedWriter struct {
@@ -169,6 +184,13 @@ func (h *routeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	target, ok := h.routes[name]
 	if !ok {
 		http.Error(w, "no such pool route", http.StatusNotFound)
+		return
+	}
+	upstreamPath := cmp.Or(strings.TrimPrefix(r.URL.EscapedPath(), "/"+name), "/")
+	if !target.route.permits(r.Method, upstreamPath) {
+		slog.Warn("pool route refused a request outside its allow rules",
+			"route", name, "method", r.Method)
+		http.Error(w, "pool route does not allow this request", http.StatusForbidden)
 		return
 	}
 	allow := Allow{Host: target.host, Port: target.port}

@@ -61,10 +61,84 @@ type MintScope struct {
 // Route is an inject endpoint on the egress sidecar that forwards to a fixed
 // upstream and adds the credential as a header.
 type Route struct {
-	Name     string `json:"name"`
-	Upstream string `json:"upstream"`
-	Header   string `json:"header"`
-	Prefix   string `json:"prefix,omitempty"`
+	Name     string      `json:"name"`
+	Upstream string      `json:"upstream"`
+	Header   string      `json:"header"`
+	Prefix   string      `json:"prefix,omitempty"`
+	Allow    []RouteRule `json:"allow,omitempty"`
+}
+
+type RouteRule struct {
+	Methods []string `json:"methods,omitempty"`
+	Paths   []string `json:"paths"`
+}
+
+const (
+	maxRouteRules     = 32
+	maxRoutePaths     = 64
+	maxRoutePathBytes = 256
+)
+
+var routeRuleMethods = []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
+
+var routePathPattern = regexp.MustCompile(`^(/[A-Za-z0-9._~:@!$&'()+,;=-]+)*(/\*|/)?$`)
+
+func (r RouteRule) Matches(method, requestPath string) bool {
+	if len(r.Methods) > 0 && !slices.Contains(r.Methods, method) {
+		return false
+	}
+	return slices.ContainsFunc(r.Paths, func(pattern string) bool {
+		if prefix, ok := strings.CutSuffix(pattern, "/*"); ok {
+			return strings.HasPrefix(requestPath, prefix+"/")
+		}
+		return requestPath == pattern
+	})
+}
+
+func PlainRoutePath(escaped string) bool {
+	if !strings.HasPrefix(escaped, "/") || strings.ContainsAny(escaped, "%\\") {
+		return false
+	}
+	for segment := range strings.SplitSeq(strings.TrimSuffix(escaped[1:], "/"), "/") {
+		if escaped != "/" && (segment == "" || segment == "." || segment == "..") {
+			return false
+		}
+	}
+	return true
+}
+
+func validateRouteRules(errs *fieldErrors, path string, rules []RouteRule) {
+	if len(rules) > maxRouteRules {
+		errs.add(path, "has more than %d rules", maxRouteRules)
+		return
+	}
+	for i, rule := range rules {
+		validateRouteRule(errs, fmt.Sprintf("%s[%d]", path, i), rule)
+	}
+}
+
+func validateRouteRule(errs *fieldErrors, at string, rule RouteRule) {
+	unknown := func(method string) bool { return !slices.Contains(routeRuleMethods, method) }
+	if slices.ContainsFunc(rule.Methods, unknown) {
+		errs.add(at+".methods", "must be any of %s", strings.Join(routeRuleMethods, ", "))
+	}
+	if len(rule.Paths) == 0 || len(rule.Paths) > maxRoutePaths {
+		errs.add(at+".paths", "needs between 1 and %d paths", maxRoutePaths)
+	}
+	invalid := func(pattern string) bool { return !validRoutePattern(pattern) }
+	if slices.ContainsFunc(rule.Paths, invalid) {
+		errs.add(at+".paths", routePathHelp)
+	}
+}
+
+const routePathHelp = "must be paths such as /v1/messages or /v1/models/* " +
+	"without escapes or dot segments"
+
+func validRoutePattern(pattern string) bool {
+	if pattern == "" || len(pattern) > maxRoutePathBytes || !routePathPattern.MatchString(pattern) {
+		return false
+	}
+	return PlainRoutePath(strings.TrimSuffix(pattern, "*"))
 }
 
 var (
@@ -243,6 +317,7 @@ func (s *Spec) validateInject(
 		}
 	}
 	validateHeader(errs, path+".route", r)
+	validateRouteRules(errs, path+".route.allow", r.Allow)
 	s.validateUpstream(errs, path+".route.upstream", r.Upstream)
 }
 

@@ -61,6 +61,7 @@ func routesFrom(
 		routes[c.Name] = egress.Route{
 			Name: c.Route.Name, Upstream: c.Route.Upstream,
 			Header: c.Route.Header, Prefix: c.Route.Prefix, Value: value,
+			Allow: c.Route.Allow,
 		}
 	}
 	return routes, nil

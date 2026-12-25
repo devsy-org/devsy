@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -145,4 +146,48 @@ func TestRouteDropsHeadersAndTrailersThatEchoTheKey(t *testing.T) {
 	for name, values := range res.Trailer {
 		assert.NotContains(t, strings.Join(values, ""), "secret", name)
 	}
+}
+
+func TestRouteAllowRulesLimitMethodAndPath(t *testing.T) {
+	handler, seen := routeFixture(t, nil)
+	target := handler.routes[testRoute]
+	target.route = Route{Allow: []poolconfig.RouteRule{
+		{Methods: []string{http.MethodPost}, Paths: []string{"/v1/messages"}},
+		{Paths: []string{"/v1/models/*"}},
+	}}
+	handler.routes[testRoute] = target
+	cases := []struct {
+		method, target string
+		code           int
+	}{
+		{http.MethodPost, "/llm/v1/messages?beta=1", http.StatusOK},
+		{http.MethodGet, "/llm/v1/models/a/b", http.StatusOK},
+		{http.MethodDelete, "/llm/v1/models/a", http.StatusOK},
+		{http.MethodGet, "/llm/v1/messages", http.StatusForbidden},
+		{http.MethodPost, "/llm/v1/messages/batches", http.StatusForbidden},
+		{http.MethodPost, "/llm/v1/messagesx", http.StatusForbidden},
+		{http.MethodGet, "/llm/v1/models", http.StatusForbidden},
+		{http.MethodGet, "/llm/v1/models/../keys", http.StatusForbidden},
+		{http.MethodGet, "/llm/v1/models/%2e%2e/keys", http.StatusForbidden},
+		{http.MethodGet, "/llm/v1/models/a%2Fb", http.StatusForbidden},
+		{http.MethodGet, "/llm/v1/models//a", http.StatusForbidden},
+		{http.MethodGet, "/llm/v1/models/./a", http.StatusForbidden},
+		{http.MethodGet, `/llm/v1/models/..\keys`, http.StatusForbidden},
+		{http.MethodGet, "/llm", http.StatusForbidden},
+	}
+	for _, c := range cases {
+		*seen = http.Request{}
+		req := httptest.NewRequest(c.method, "/", http.NoBody)
+		parsed, err := url.ParseRequestURI(c.target)
+		require.NoError(t, err, c.target)
+		req.URL = parsed
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		assert.Equal(t, c.code, res.Code, c.method+" "+c.target)
+		assert.Equal(t, c.code == http.StatusOK, seen.URL != nil, c.method+" "+c.target)
+	}
+}
+
+func TestRouteWithoutAllowRulesForwardsEverything(t *testing.T) {
+	assert.True(t, Route{}.permits(http.MethodDelete, "/a/%2e%2e/b"))
 }
