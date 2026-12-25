@@ -156,6 +156,8 @@ type options struct {
 	fresh     bool
 	progress  io.Writer
 	wrap      func(Target) Target
+
+	beforeRelease func() error
 }
 
 func execute(ctx context.Context, task Task, opts options) (*Record, error) {
@@ -204,11 +206,17 @@ func execute(ctx context.Context, task Task, opts options) (*Record, error) {
 	}
 	run := &loop{
 		task: task, stateDir: stateDir, dir: dir, work: filepath.Join(dir, "work"),
-		targetAt: targetDir, record: record, progress: progress, browser: browser, wrap: opts.wrap,
+		targetAt: targetDir, record: record, progress: progress, browser: browser, wrap: opts.wrap, beforeRelease: opts.beforeRelease,
 		workspaces: map[string]string{},
 	}
 	record.Writer = run.writerName()
-	err = run.run(ctx)
+	if fresh {
+		_ = os.Remove(journalPath(stateDir, task.ID))
+	}
+	err = interruptedRelease(ctx, stateDir, task)
+	if err == nil {
+		err = run.run(ctx)
+	}
 	var stopped *stop
 	switch {
 	case err == nil:

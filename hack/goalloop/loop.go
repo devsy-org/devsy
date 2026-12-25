@@ -35,22 +35,23 @@ func ask(reason, question string) error {
 }
 
 type loop struct {
-	task       Task
-	contract   Contract
-	stateDir   string
-	dir        string
-	work       string
-	target     Target
-	targetAt   string
-	record     *Record
-	progress   io.Writer
-	browser    string
-	checks     []Check
-	baseDir    string
-	baseURL    string
-	noise      map[string]float64
-	workspaces map[string]string
-	wrap       func(Target) Target
+	task          Task
+	contract      Contract
+	stateDir      string
+	dir           string
+	work          string
+	target        Target
+	targetAt      string
+	record        *Record
+	progress      io.Writer
+	browser       string
+	checks        []Check
+	baseDir       string
+	baseURL       string
+	noise         map[string]float64
+	workspaces    map[string]string
+	beforeRelease func() error
+	wrap          func(Target) Target
 }
 
 func (l *loop) evidence(paths ...string) []Evidence {
@@ -722,6 +723,21 @@ func (l *loop) deliver(ctx context.Context, attempt Attempt) error {
 	}
 
 	ref := "refs/heads/" + l.task.Base
+	journal, err := json.Marshal(releaseJournal{
+		Base: l.task.Base, BaseCommit: l.record.BaseCommit, Commit: attempt.Commit, Release: attempt.Preview,
+	})
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(journalPath(l.stateDir, l.task.ID), journal, 0o644); err != nil {
+		return err
+	}
+	defer os.Remove(journalPath(l.stateDir, l.task.ID))
+	if l.beforeRelease != nil {
+		if err := l.beforeRelease(); err != nil {
+			return err
+		}
+	}
 	if _, err := git(ctx, l.task.Source, "update-ref", ref, attempt.Commit, l.record.BaseCommit); err != nil {
 		l.gate(number, "base has not moved since the checks ran", CheckerHost, false, err.Error())
 		return &stop{
@@ -865,4 +881,40 @@ func (l *loop) run(ctx context.Context) error {
 		outcome: OutcomeRejected,
 		reason:  fmt.Sprintf("no attempt passed every check in %d tries; the last one failed on:\n%s", l.task.MaxAttempts, feedback),
 	}
+}
+
+type releaseJournal struct {
+	Base       string `json:"base"`
+	BaseCommit string `json:"baseCommit"`
+	Commit     string `json:"commit"`
+	Release    string `json:"release"`
+}
+
+func journalPath(stateDir, id string) string {
+	return filepath.Join(stateDir, id+".releasing.json")
+}
+
+func interruptedRelease(ctx context.Context, stateDir string, task Task) error {
+	raw, err := os.ReadFile(journalPath(stateDir, task.ID))
+	if err != nil {
+		return nil
+	}
+	var journal releaseJournal
+	if err := json.Unmarshal(raw, &journal); err != nil {
+		return fmt.Errorf("read %s: %w", journalPath(stateDir, task.ID), err)
+	}
+	now, _ := git(ctx, task.Source, "rev-parse", "--verify", "refs/heads/"+journal.Base)
+	where := "the base is somewhere else (" + now + ")"
+	switch now {
+	case journal.Commit:
+		where = "the base already points at the change"
+	case journal.BaseCommit:
+		where = "the base still points at the commit before the change"
+	}
+	return ask(
+		fmt.Sprintf(
+			"an earlier run of this task was stopped while it was releasing %s (commit %s); %s, and the live site was not checked",
+			journal.Release, journal.Commit, where),
+		"Check the live site and the base, then run again with --fresh to start over?",
+	)
 }

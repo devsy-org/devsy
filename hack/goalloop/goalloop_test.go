@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http/httptest"
 	"os"
@@ -570,4 +571,29 @@ func TestProjectWithNothingToDeployIsJudgedByItsTests(t *testing.T) {
 	if !strings.Contains(record.Reason, "needs a running version") {
 		t.Fatalf("reason = %q", record.Reason)
 	}
+}
+
+func TestRunKilledWhileReleasingIsNotQuietlyRepeated(t *testing.T) {
+	f := newFixture(t)
+	task := f.task("killed", "good")
+	died := errors.New("the machine went away")
+	_, err := execute(context.Background(), task, options{
+		stateDir: f.state, progress: io.Discard, beforeRelease: func() error { return died },
+	})
+	if !errors.Is(err, died) {
+		t.Fatalf("err = %v", err)
+	}
+	if err := os.WriteFile(journalPath(f.state, task.ID), []byte(`{"base":"main","commit":"abc","release":"killed-abc"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	record := f.run(task, nil)
+	wantOutcome(t, record, OutcomeNeedsPerson)
+	if !strings.Contains(record.Reason, "was stopped while it was releasing killed-abc") {
+		t.Fatalf("reason = %q", record.Reason)
+	}
+	record, err = execute(context.Background(), task, options{stateDir: f.state, progress: io.Discard, fresh: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantOutcome(t, record, OutcomeDelivered)
 }
