@@ -116,30 +116,3 @@ func CommandFunc(
 		})
 	}
 }
-
-// Deliver calls the appropriate delivery method based on the strategy's phase.
-func Deliver(
-	ctx context.Context,
-	strategy AgentDelivery,
-	preOpts *PreStartOptions,
-	postOpts *PostStartOptions,
-) error {
-	switch strategy.Phase() {
-	case PhasePreStart:
-		if preOpts == nil {
-			return fmt.Errorf(
-				"pre-start options required for %s delivery", strategy.Phase(),
-			)
-		}
-		return strategy.DeliverPreStart(ctx, *preOpts)
-	case PhasePostStart:
-		if postOpts == nil {
-			return fmt.Errorf(
-				"post-start options required for %s delivery", strategy.Phase(),
-			)
-		}
-		return strategy.DeliverPostStart(ctx, *postOpts)
-	default:
-		return fmt.Errorf("unknown delivery phase: %s", strategy.Phase())
-	}
-}

@@ -169,7 +169,7 @@ func TestLoadProjectConfigFromRoot_DevContainerCustomizations(t *testing.T) {
 		0o600,
 	))
 
-	cfg, found, err := LoadProjectConfigFromRoot(root)
+	cfg, found, err := LoadProjectConfigFromRootWithOptions(root, "", "")
 	require.NoError(t, err)
 	require.True(t, found)
 	require.NotNil(t, cfg)
