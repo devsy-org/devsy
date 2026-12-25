@@ -21,6 +21,8 @@ type localWorkspaces struct {
 	dirs    map[string]string
 	deleted []string
 	ups     int
+
+	slowSnapshots time.Duration
 }
 
 func (w *localWorkspaces) Up(_ context.Context, request batch.UpRequest) error {
@@ -35,6 +37,13 @@ func (w *localWorkspaces) Exec(ctx context.Context, id string, streams batch.Str
 	w.mu.Lock()
 	dir := w.dirs[id]
 	w.mu.Unlock()
+	if w.slowSnapshots > 0 && streams.Script == batch.SnapshotScript {
+		select {
+		case <-time.After(w.slowSnapshots):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	cmd := exec.CommandContext(ctx, "sh", "-s")
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(streams.Script)
@@ -356,4 +365,28 @@ if [ "$DEVSY_TRY" = 2 ]; then rm a_test.go; echo x > go.mod; fi`})
 		only[file.Path] = file.Only
 	}
 	assert.Equal(t, map[string]bool{"README.md": false, "a_test.go": true, "go.mod": true}, only)
+}
+
+func TestCancelWhileSavingStillSavesTheChange(t *testing.T) {
+	f := newFixture(t)
+	c, err := New("late", f.options(Agent{Name: "quick", Command: "echo done > done.txt"}))
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	f.runner.Progress = func(_ Candidate, step string) {
+		if step == "running agent" {
+			time.AfterFunc(150*time.Millisecond, cancel)
+		}
+	}
+	f.workspaces.slowSnapshots = 400 * time.Millisecond
+
+	_ = f.runner.Run(ctx, c)
+
+	cand := state(t, c, "quick")
+	assert.Equal(t, 1, cand.Files, cand.Error)
+	assert.NotEqual(t, StateFailed, cand.State, cand.Error)
+
+	moved := f.source + "-moved"
+	require.NoError(t, os.Rename(f.source, moved))
+	err = f.runner.Store.Keep(context.Background(), c, cand, KeepRequest{})
+	assert.ErrorContains(t, err, "no longer there")
 }
