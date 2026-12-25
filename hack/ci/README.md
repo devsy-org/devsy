@@ -30,6 +30,10 @@ a directory that is gone. A shard with no discovered packages skips the step
 and runs no tests. Sharded jobs keep one Go cache per shard.
 `shards_without_race: M` uses M jobs instead on a run without the race detector.
 
+A pull request that changes Go code under `cmd`, `internal` or `pkg` that no
+suite lists in its `paths` runs the `pr_smoke` suites, as a `core_paths` change
+does.
+
 ## Job order
 
 `minutes` on a suite is its measured job time. The matrices list the longest

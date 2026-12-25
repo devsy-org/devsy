@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -127,7 +128,7 @@ func matchesAny(changedFiles, patterns []string) bool {
 func selectSuites(m *Manifest, group string, opts selectionOptions) []Suite {
 	suites := m.SuitesIn(group)
 	selected := make([]Suite, 0, len(suites))
-	full, coreChanged := opts.scope(m.Selection)
+	full, coreChanged := opts.scope(m)
 	for _, s := range suites {
 		if s.RequiresSecret && !opts.secretAvailable {
 			continue
@@ -139,7 +140,8 @@ func selectSuites(m *Manifest, group string, opts selectionOptions) []Suite {
 	return selected
 }
 
-func (opts selectionOptions) scope(config SelectionConfig) (bool, bool) {
+func (opts selectionOptions) scope(m *Manifest) (full, core bool) {
+	config := m.Selection
 	if opts.mode == "" || opts.mode == selectionModeFull {
 		return true, false
 	}
@@ -150,11 +152,22 @@ func (opts selectionOptions) scope(config SelectionConfig) (bool, bool) {
 		return true, false
 	}
 	return false, matchesAny(opts.changedFiles, config.CorePaths) ||
-		matchesAny(opts.changedFiles, config.SmokeRunPaths)
+		matchesAny(opts.changedFiles, config.SmokeRunPaths) ||
+		slices.ContainsFunc(opts.changedFiles, m.unclaimedCode)
 }
 
 func (opts selectionOptions) includes(s Suite, full, coreChanged bool) bool {
 	return full ||
 		(opts.mode == selectionModePR &&
 			((coreChanged && s.PRSmoke) || opts.editedSuites[suiteKey(s)] || matchesAny(opts.changedFiles, s.Paths)))
+}
+
+func (m *Manifest) unclaimedCode(file string) bool {
+	if !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") ||
+		!matchesAny([]string{file}, []string{"cmd/**", "internal/**", "pkg/**"}) {
+		return false
+	}
+	return !slices.ContainsFunc(m.E2E.Suites, func(s Suite) bool {
+		return matchesAny([]string{file}, s.Paths)
+	})
 }

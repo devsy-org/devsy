@@ -209,7 +209,7 @@ func firstMatch(files, patterns []string) (file, pattern string, ok bool) {
 
 func suiteDecisions(m *Manifest, files []string) []decision {
 	opts := selectionOptions{mode: selectionModePR, changedFiles: files, secretAvailable: true}
-	full, core := opts.scope(m.Selection)
+	full, core := opts.scope(m)
 	decisions := []decision{}
 	for _, group := range []string{groupUnprivileged, groupIntegration, groupMicrosandbox} {
 		for _, s := range m.SuitesIn(group) {
@@ -218,7 +218,7 @@ func suiteDecisions(m *Manifest, files []string) []decision {
 			case full:
 				d.reason = "a changed file matches selection.full_run_paths"
 			case core && s.PRSmoke:
-				d.reason = "smoke suite, and a core or CI path changed"
+				d.reason = "smoke suite, and a core, CI or unclaimed Go path changed"
 			case d.selected:
 				file, pattern, _ := firstMatch(files, s.Paths)
 				d.reason = file + " matches " + pattern
