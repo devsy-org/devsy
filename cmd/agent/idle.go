@@ -12,9 +12,9 @@ import (
 	"github.com/devsy-org/devsy/pkg/workspace"
 )
 
-const idleShutdownWarning = "Note: the machine of workspace %s shuts itself down when idle, " +
-	"and a background agent does not count as activity there yet. " +
-	"Raise the provider's inactivity timeout or keep a connection open for a long task.\n"
+const idleShutdownWarning = "Note: the machine of workspace %s shuts itself down when idle. " +
+	"A working agent holds it for up to 12 hours; a machine whose Devsy helper is older than " +
+	"this feature does not wait, so run 'devsy workspace up' there first.\n"
 
 func shutsDownWhenIdle(ctx context.Context, globalFlags *flags.GlobalFlags, ws string) bool {
 	devsyConfig, err := config.LoadConfig(globalFlags.Context, globalFlags.Provider)
