@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -218,7 +219,41 @@ func (d *dockerDriver) runLoggedDockerCommand(
 		d.Docker.DockerCommand,
 		strings.Join(args, " "),
 	)
-	return d.Docker.Run(ctx, args, docker.Streams{Stdout: writer, Stderr: writer})
+	tail := &outputTail{limit: outputTailBytes}
+	out := io.MultiWriter(writer, tail)
+	err := d.Docker.Run(ctx, args, docker.Streams{Stdout: out, Stderr: out})
+	return describeDockerFailure(subcommand, err, tail.lastLine())
+}
+
+const outputTailBytes = 2048
+
+type outputTail struct {
+	limit int
+	data  []byte
+}
+
+func (t *outputTail) Write(p []byte) (int, error) {
+	t.data = append(t.data, p...)
+	if len(t.data) > t.limit {
+		t.data = t.data[len(t.data)-t.limit:]
+	}
+	return len(p), nil
+}
+
+func (t *outputTail) lastLine() string {
+	lines := strings.Split(strings.TrimSpace(string(t.data)), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+func describeDockerFailure(subcommand string, err error, lastLine string) error {
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	if !ok {
+		return err
+	}
+	if lastLine == "" {
+		return fmt.Errorf("docker %s: %s", subcommand, exit)
+	}
+	return fmt.Errorf("docker %s: %s: %s", subcommand, exit, lastLine)
 }
 
 func (d *dockerDriver) PushDevContainer(ctx context.Context, image string) error {
