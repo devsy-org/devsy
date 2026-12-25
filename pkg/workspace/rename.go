@@ -208,10 +208,21 @@ func renameDefaultContainerFolder(
 	if result.MergedConfig != nil && result.MergedConfig.WorkspaceFolder != "" {
 		return false
 	}
+	if hasExplicitWorkspaceMount(result) {
+		return false
+	}
 	newFolder := path.Join(defaultContainerWorkspaces, newName)
 	sc.ContainerWorkspaceFolder = newFolder
 	sc.WorkspaceMount = retargetMount(sc.WorkspaceMount, oldFolder, newFolder)
 	return true
+}
+
+func hasExplicitWorkspaceMount(result *devcontainerconfig.Result) bool {
+	raw := result.DevContainerConfigWithPath
+	if raw == nil || raw.Config == nil || raw.Config.WorkspaceMount == nil {
+		return false
+	}
+	return *raw.Config.WorkspaceMount != ""
 }
 
 func retargetMount(mount, oldFolder, newFolder string) string {
