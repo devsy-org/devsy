@@ -286,9 +286,11 @@ func (cmd *MoveCmd) undo(ctx context.Context, target *moveTarget) error {
 		return fmt.Errorf("the original runs again, but its provider record is missing: %w", err)
 	}
 	ws := target.workspace
-	if err := json.Unmarshal(raw, &ws.Provider); err != nil {
+	before := provider.WorkspaceProviderConfig{}
+	if err := json.Unmarshal(raw, &before); err != nil {
 		return err
 	}
+	ws.Provider = before
 	if err := provider.SaveWorkspaceConfig(ws); err != nil {
 		return err
 	}
