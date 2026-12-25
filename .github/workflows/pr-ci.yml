@@ -346,14 +346,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
-          go-version: 1.23.x
-          cache-dependency-path: logging/go.mod
-      - name: Test Go floor
-        run: go test -race ./... && go vet ./... && test -z "$(gofmt -l .)"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
-        with:
           go-version-file: go.mod
           cache-dependency-path: logging/go.mod
+      - name: Test
+        run: go test -race ./... && go vet ./... && test -z "$(gofmt -l .)"
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a
         with:
           version: v2.15.0
@@ -387,16 +383,10 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
-          go-version: 1.26.x
-          cache-dependency-path: signals/tools/go.sum
-      - name: Test Go floor
-        run: go test ./... && go vet ./...
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
-        with:
           go-version-file: go.mod
           cache-dependency-path: signals/tools/go.sum
-      - name: Test current Go
-        run: go test -race ./...
+      - name: Test
+        run: go test -race ./... && go vet ./...
       - name: Test tools module
         run: cd tools && go test -race ./...
       - name: Check published error codes are append-only
@@ -442,7 +432,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
-          go-version: 1.26.x
+          go-version-file: go.mod
           cache-dependency-path: runtime-sdk/go.sum
       - name: Test
         run: go test -race ./... && go vet ./...

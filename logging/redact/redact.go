@@ -79,7 +79,7 @@ func (c *valueCollector) explicit(values []string, minimum int, splitLines bool)
 	for _, value := range values {
 		c.add(value, minimum)
 		if splitLines {
-			for _, line := range strings.Split(value, "\n") {
+			for line := range strings.SplitSeq(value, "\n") {
 				c.add(line, minimum)
 			}
 		}
