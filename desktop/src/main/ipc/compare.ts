@@ -46,6 +46,24 @@ export function compareRunArgs(request: CompareStartRequest): string[] {
   return args
 }
 
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function failure(log: string): string {
+  try {
+    const tail = readFileSync(log, "utf8").trim().split("\n").slice(-5)
+    return lastLogMessage(tail) || "The comparison did not start."
+  } catch {
+    return "The comparison did not start."
+  }
+}
+
 export function registerCompareIpc(deps: IpcDependencies): void {
   const { cli, getMainWindow } = deps
 
@@ -64,11 +82,18 @@ export function registerCompareIpc(deps: IpcDependencies): void {
     }
   }
 
-  const untilSaved = async (name: string): Promise<void> => {
-    for (let attempt = 0; attempt < 20; attempt++) {
+  const untilSaved = async (name: string, pid: number): Promise<void> => {
+    for (let attempt = 0; attempt < 120; attempt++) {
       if (await saved(name)) return
+      if (!alive(pid)) {
+        if (await saved(name)) return
+        throw new Error(failure(logPath(name)))
+      }
       await new Promise((resolve) => setTimeout(resolve, 500))
     }
+    throw new Error(
+      "The comparison has not started yet. Check the list in a moment.",
+    )
   }
 
   ipcMain.handle("compare_list", async () => {
@@ -118,13 +143,17 @@ export function registerCompareIpc(deps: IpcDependencies): void {
         agents: request.agents.length,
         tries: request.tries,
       })
+      let pid: number
       try {
-        await cli.startDetached(compareRunArgs(request), logPath(request.name))
+        pid = await cli.startDetached(
+          compareRunArgs(request),
+          logPath(request.name),
+        )
       } catch (error) {
         if (await saved(request.name)) return
         throw error
       }
-      await untilSaved(request.name)
+      await untilSaved(request.name, pid)
     },
   )
 

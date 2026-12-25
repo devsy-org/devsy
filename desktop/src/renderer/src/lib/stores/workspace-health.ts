@@ -5,6 +5,8 @@ import type { LatestHookFailure } from "$shared/workspace-logs.js"
 import { workspaces } from "./workspaces.js"
 
 const REFRESH_MS = 60_000
+const FIRST_RETRY_MS = 5_000
+const MAX_RETRIES = 10
 
 interface Entry {
   key: string
@@ -14,6 +16,10 @@ interface Entry {
 
 const entries = writable<Record<string, Entry>>({})
 const pending = new Set<string>()
+const retries = new Map<
+  string,
+  { attempt: number; timer: ReturnType<typeof setTimeout> }
+>()
 
 function keyOf(workspace: Workspace): string {
   return `${workspace.context ?? "default"}|${workspace.id}|${workspace.uid ?? ""}`
@@ -34,6 +40,18 @@ export function recordHookFailure(
   }))
 }
 
+function retryLater(key: string): void {
+  const attempt = retries.get(key)?.attempt ?? 0
+  if (attempt >= MAX_RETRIES) return
+  clearTimeout(retries.get(key)?.timer)
+  const delay = Math.min(FIRST_RETRY_MS * 2 ** attempt, REFRESH_MS)
+  const timer = setTimeout(() => {
+    const current = get(workspaces).find((item) => keyOf(item) === key)
+    if (current) void checkWorkspaceHealth(current, Date.now() + REFRESH_MS)
+  }, delay)
+  retries.set(key, { attempt: attempt + 1, timer })
+}
+
 export async function checkWorkspaceHealth(
   workspace: Workspace,
   now = Date.now(),
@@ -44,13 +62,17 @@ export async function checkWorkspaceHealth(
   if (known?.key === key && now - known.checkedAt < REFRESH_MS) return
   if (pending.has(key)) return
   pending.add(key)
+  const before = known
   try {
     const latest = await workspaceLogLatestHooks({
       context: workspace.context ?? "default",
       workspaceId: workspace.id,
       workspaceUid: workspace.uid,
     })
-    if (latest) recordHookFailure(workspace, latest.failure)
+    if (!latest || get(entries)[workspace.id] !== before) return
+    recordHookFailure(workspace, latest.failure)
+    if (latest.settled) retries.delete(key)
+    else retryLater(key)
   } catch {
     return
   } finally {
@@ -78,4 +100,6 @@ export const setupFailures = derived(
 export function resetWorkspaceHealth(): void {
   entries.set({})
   pending.clear()
+  for (const retry of retries.values()) clearTimeout(retry.timer)
+  retries.clear()
 }
