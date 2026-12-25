@@ -18,7 +18,7 @@ const (
 )
 
 const (
-	containerID = "--container-id"
+	flagContainerID = "--container-id"
 )
 
 const (
@@ -303,7 +303,7 @@ var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func
 
 			result, err := f.ExecCommandJSON(ctx, []string{
 				cmdConfig, cmdRead,
-				containerID, containerID,
+				flagContainerID, containerID,
 			})
 			framework.ExpectNoError(err)
 
@@ -325,7 +325,7 @@ var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func
 
 			_, _, err := f.ExecCommandCapture(ctx, []string{
 				cmdConfig, cmdRead,
-				containerID, "nonexistent-container-id-12345",
+				flagContainerID, "nonexistent-container-id-12345",
 			})
 			framework.ExpectError(err)
 		}, ginkgo.SpecTimeout(framework.TimeoutShort()))
@@ -352,7 +352,7 @@ var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func
 
 			stdout, _, err := f.ExecCommandCapture(ctx, []string{
 				cmdConfig, cmdRead,
-				containerID, containerID,
+				flagContainerID, containerID,
 			})
 			if err == nil {
 				var result map[string]any
@@ -385,7 +385,7 @@ var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func
 
 			result, err := f.ExecCommandJSON(ctx, []string{
 				cmdConfig, cmdRead,
-				containerID, containerID,
+				flagContainerID, containerID,
 				"--docker-path", "docker",
 			})
 			framework.ExpectNoError(err)
@@ -403,7 +403,7 @@ var _ = ginkgo.Describe("config read command", ginkgo.Label("config-read"), func
 
 			_, _, err := f.ExecCommandCapture(ctx, []string{
 				cmdConfig, cmdRead,
-				containerID, "any-container",
+				flagContainerID, "any-container",
 				"--docker-path", "/nonexistent/path/to/docker",
 			})
 			framework.ExpectError(err)
