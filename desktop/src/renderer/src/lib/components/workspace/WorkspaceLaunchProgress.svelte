@@ -1,6 +1,8 @@
 <script lang="ts">
 import { Check, Clock3, Loader2, Minus, Terminal, X } from "@lucide/svelte"
 import { Button } from "$lib/components/ui/button/index.js"
+import ErrorSummary from "$lib/components/ErrorSummary.svelte"
+import type { FriendlyError } from "$shared/friendly-error.js"
 import { humanPhase } from "$shared/workspace-operation.js"
 import type { WorkspaceLaunchTimeline } from "$lib/utils/workspace-launch-timeline.js"
 import type { LaunchConfirmationState } from "$lib/utils/workspace-launch-presentation.js"
@@ -17,6 +19,7 @@ interface Props {
   timeline: WorkspaceLaunchTimeline
   running: boolean
   error?: string
+  friendly?: FriendlyError
   confirmationState: LaunchConfirmationState
   logError?: string
   refreshError?: string
@@ -38,6 +41,7 @@ let {
   timeline,
   running,
   error,
+  friendly,
   confirmationState,
   logError,
   refreshError,
@@ -52,6 +56,15 @@ let {
 
 const visibleOperations = $derived(topLevelLaunchOperations(timeline))
 const operationRows = $derived.by(() => {
+  if (friendly) {
+    return visibleOperations.map((operation) => ({
+      operation,
+      presentation: {
+        ...presentLaunchOperation(operation, timeline, error),
+        errorMessage: undefined,
+      },
+    }))
+  }
   const shownErrors = new Set<string>()
   return visibleOperations.map((operation) => {
     const presentation = presentLaunchOperation(operation, timeline, error)
@@ -217,14 +230,16 @@ function elapsed(value: number): string {
           </li>
         {/each}
       </ol>
-    {:else if error}
+    {:else if error && !friendly}
       <p class="break-words text-sm text-destructive" aria-live="assertive">{error}</p>
     {:else if running}
       <p class="text-sm text-muted-foreground" aria-live="polite">Launching workspace {label ?? workspaceId}…</p>
     {/if}
   </div>
 
-  {#if error && !visibleFailure && visibleOperations.length > 0}
+  {#if friendly}
+    <div role="alert"><ErrorSummary error={friendly} /></div>
+  {:else if error && !visibleFailure && visibleOperations.length > 0}
     <p class="break-words text-sm text-destructive" aria-live="assertive">{error}</p>
   {/if}
 

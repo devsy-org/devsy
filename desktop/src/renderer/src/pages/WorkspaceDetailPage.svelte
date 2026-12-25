@@ -99,6 +99,7 @@ import {
   type WorkspacePresentationBase,
   type WorkspacePresentationField,
 } from "$shared/workspace-presentation.js"
+import type { ErrorFailure } from "$shared/friendly-error.js"
 import { formatTimestamp } from "$lib/utils/time.js"
 import {
   isRecoverableBuildFailure,
@@ -307,16 +308,16 @@ async function reconcileRecoveryFromStatus() {
   }
 }
 
-let lastFailure = $state<{ id: string; message: string }>()
+let lastFailure = $state<{ id: string; failure: ErrorFailure }>()
 let failedStatus = $derived(workspace?.status?.toLowerCase() === "failed")
 
 async function loadLastFailure(workspaceId: string) {
   try {
     const status = JSON.parse(await workspaceStatus(workspaceId)) as {
-      lastOperation?: { error?: { message?: string } }
+      lastOperation?: { error?: ErrorFailure }
     }
-    const message = status.lastOperation?.error?.message
-    if (message) lastFailure = { id: workspaceId, message }
+    const failure = status.lastOperation?.error
+    if (failure?.message) lastFailure = { id: workspaceId, failure }
   } catch {
     lastFailure = undefined
   }
@@ -973,7 +974,7 @@ async function savePresentation() {
             </form>
           {/if}
 
-          <WorkspaceOperation {id} status={workspace.status} failureReason={lastFailure?.id === id ? lastFailure.message : undefined} density="expanded" onViewLogs={() => { viewLogsPinned = true; activeTab = "logs" }} />
+          <WorkspaceOperation {id} status={workspace.status} lastFailure={lastFailure?.id === id ? lastFailure.failure : undefined} density="expanded" onViewLogs={() => { viewLogsPinned = true; activeTab = "logs" }} />
 
           <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
             <span>Provider <span class="font-medium text-foreground">{workspace.provider?.name ?? "Not configured"}</span></span>
