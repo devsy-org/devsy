@@ -83,6 +83,7 @@ type Stream struct {
 	detached   chan struct{}
 	attachedAt time.Time
 	resumes    uint64
+	attaching  int
 
 	closeSentAt    time.Time
 	remoteClosedAt time.Time
@@ -162,6 +163,18 @@ func (s *Stream) Fail(err error) {
 		_ = s.transport.Close()
 	}
 	s.cond.Broadcast()
+}
+
+func (s *Stream) FailIfDetached(err error, before func()) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.transport != nil || s.attaching > 0 || s.finishedLocked() {
+		return false
+	}
+	before()
+	s.failed = err
+	s.cond.Broadcast()
+	return true
 }
 
 func (s *Stream) Finished() bool {
@@ -283,6 +296,14 @@ func (s *Stream) handshake(transport io.ReadWriteCloser, generation uint64) erro
 }
 
 func (s *Stream) takeOver(transport io.ReadWriteCloser, detached chan struct{}) (uint64, error) {
+	s.mu.Lock()
+	s.attaching++
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.attaching--
+		s.mu.Unlock()
+	}()
 	for {
 		s.mu.Lock()
 		if s.finishedLocked() {

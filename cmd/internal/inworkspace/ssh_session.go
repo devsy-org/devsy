@@ -241,9 +241,7 @@ func (cmd *sshServerCmd) endAbandonedSession(
 			stream.Fail(context.Cause(ctx))
 			return
 		case <-evictions:
-			if stream.DetachedFor() > 0 {
-				abandoned.Store(true)
-				stream.Fail(errSessionGrace)
+			if stream.FailIfDetached(errSessionGrace, func() { abandoned.Store(true) }) {
 				return
 			}
 			continue
@@ -254,9 +252,8 @@ func (cmd *sshServerCmd) endAbandonedSession(
 		}
 		waiting := stream.DetachedFor()
 		files.noteWaiting(waiting)
-		if waiting > cmd.sessionGrace {
-			abandoned.Store(true)
-			stream.Fail(errSessionGrace)
+		if waiting > cmd.sessionGrace &&
+			stream.FailIfDetached(errSessionGrace, func() { abandoned.Store(true) }) {
 			return
 		}
 	}

@@ -426,7 +426,7 @@ func (cmd *SSHCmd) resumeAttempt(
 			return true, <-result
 		}
 		cancel(resume.ErrTransportLost)
-		return true, waitAttempt(result, resume.ErrTransportLost)
+		return resumed(), waitAttempt(result, resume.ErrTransportLost)
 	}
 }
 
