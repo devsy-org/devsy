@@ -23,7 +23,7 @@ devsy workspace move my-project --to vps
 
 ## What a move does
 
-1. Checks that the move can work: both machines have the same processor type, the other machine has none of the workspace's names and enough disk, and its project folder is empty. A refusal here leaves the workspace running. If the other machine has no Docker and the provider allows it, Devsy installs it.
+1. Checks that the move can work: both machines have the same processor type, the other machine has none of the workspace's names and enough disk, and its project folder is empty. A refusal here leaves the workspace running. If the other machine has no Docker, Devsy installs it when the provider allows that, as `devsy workspace up` does. Otherwise the move is refused and you install Docker there first.
 2. Stops the workspace.
 3. Copies the image, volumes and project folder, and compares what arrived with what was sent.
 4. Creates the container on the other machine, starts it and waits until it is running and healthy.
@@ -55,7 +55,12 @@ If a step fails, Devsy removes the copy and starts the original again. If the co
 
 ## Limits
 
-- Docker Compose workspaces move only between Docker providers, not to or from SSH or machine providers.
+- A Docker Compose workspace moving to or from an SSH or machine provider needs:
+  - `docker compose` on the other machine.
+  - Every Compose and env file inside the project folder.
+  - Variables the Compose file requires to be set on the other machine too. If one is missing, the move is undone.
+  - No different image under the same name on the other machine.
+- Compose workspaces cannot make such a move from Windows yet.
 - Kubernetes and other providers that do not run workspaces with Docker cannot take part.
 - The same processor type on both machines. A move from an Apple Silicon Mac to an x86 server is refused.
 - Data travels through your computer, and the workspace is down while it is copied.

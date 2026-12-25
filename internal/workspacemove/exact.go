@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"maps"
 	"net"
 	"path"
 	"sort"
@@ -90,6 +91,7 @@ func (e *Engine) targetConfig(config *container.Config, c ContainerPlan) *contai
 			config.Labels[key] = value
 		}
 	}
+	maps.Copy(config.Labels, c.Relabel)
 	return config
 }
 
