@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 type group struct {
@@ -46,6 +47,10 @@ func (l *lander) mergeGroup(g *group, items []Item) {
 	}
 }
 
+func completed(records []Record) []Record {
+	return slices.DeleteFunc(records, func(record Record) bool { return record.Outcome == "" })
+}
+
 func (l *lander) together(ctx context.Context, items []Item) ([]Record, bool, error) {
 	g, ok := l.gather(items)
 	if !ok {
@@ -73,6 +78,9 @@ func (l *lander) together(ctx context.Context, items []Item) ([]Record, bool, er
 }
 
 func (l *lander) publishGroup(ctx context.Context, g group, items []Item) ([]Record, bool, error) {
+	if l.checkedOut("refs/heads/" + l.req.Onto) {
+		return nil, false, nil
+	}
 	evidence := l.record.Evidence
 	candidate, moved, err := l.advance(g.tip)
 	if err != nil || !moved {
@@ -82,7 +90,10 @@ func (l *lander) publishGroup(ctx context.Context, g group, items []Item) ([]Rec
 	for _, i := range g.merged {
 		l.use(items[i])
 		l.keepTurn(Added)
+		base, _ := git(l.req.Repo, "merge-base", g.tip, g.commits[i])
 		records[i] = Record{
+			Base:     base,
+			Since:    l.since(base, g.tip),
 			Outcome:  Added,
 			Onto:     l.req.Onto,
 			Tip:      candidate,
@@ -95,7 +106,7 @@ func (l *lander) publishGroup(ctx context.Context, g group, items []Item) ([]Rec
 	}
 	for _, i := range g.alone {
 		if records[i], err = l.one(ctx, items[i]); err != nil {
-			return nil, false, err
+			return completed(records), true, err
 		}
 	}
 	return records, true, nil

@@ -197,6 +197,9 @@ func (cmd *landCmd) run(ctx context.Context) error {
 	}
 	records, err := land.AddMany(ctx, cmd.request, items)
 	if err != nil {
+		if len(records) > 0 {
+			return errors.Join(cmd.print(records), err)
+		}
 		return err
 	}
 	code := 0

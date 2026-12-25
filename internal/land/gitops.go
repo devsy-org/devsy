@@ -21,12 +21,15 @@ func (l *lander) fitsBatch(tip, commit string) bool {
 	if err != nil || base == commit {
 		return false
 	}
-	changed, _ := git(l.req.Repo, "diff", "--name-only", base, commit)
-	touchesChecks := slices.ContainsFunc(
-		strings.Split(changed, "\n"),
+	return l.req.AllowContract || !l.touchesChecks(base, commit)
+}
+
+func (l *lander) touchesChecks(base, commit string) bool {
+	changed, err := git(l.req.Repo, "diff", "--no-renames", "--name-only", "-z", base, commit)
+	return err != nil || slices.ContainsFunc(
+		strings.Split(changed, "\x00"),
 		func(f string) bool { return strings.HasPrefix(f, ".devsy/") },
 	)
-	return l.req.AllowContract || !touchesChecks
 }
 
 func (l *lander) checks(tip string) ([]Check, error) {

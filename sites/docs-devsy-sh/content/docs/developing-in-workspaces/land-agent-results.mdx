@@ -66,10 +66,13 @@ to the worker unchanged.
   call starts over on the new commit.
 - Only one result is added at a time. A second call waits (`--wait`).
 - The call refuses a shared branch that is checked out in a working folder.
-- A result may not change `.devsy/`, so an agent cannot weaken the checks.
-  `--allow-check-changes` is for a person.
+- A result may not change `.devsy/`, which holds the check definitions. This
+  does not protect the scripts, build targets or tests that the checks run, so
+  an agent can still weaken those. `--allow-check-changes` is for a person.
 - A check that runs longer than `--timeout` is stopped and counts as failed.
-- Stopped in the middle, nothing has happened.
+- A call that stops in the middle can already have added some results. Look at
+  the shared branch or hand them in again; a result that is on it answers
+  `already_added`.
 
 A task that was sent back has the next turn for ten minutes (`--turn`): other
 tasks' calls wait for it, so that it is not overtaken again and again. Give each

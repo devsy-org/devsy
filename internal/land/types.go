@@ -87,6 +87,7 @@ type lander struct {
 	exported string
 	broken   error
 	moved    bool
+	queued   []string
 	lock     *flock.Flock
 }
 
