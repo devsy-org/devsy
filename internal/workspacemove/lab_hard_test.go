@@ -146,7 +146,7 @@ func (l *lab) serverGoesAway() {
 		l.t.Skip("set DEVSY_TEST_MOVE_TARGET_PIDFILE and DEVSY_TEST_MOVE_TARGET_START")
 	}
 	journal := l.plan()
-	err := l.engine(journal, killOnCopy(pidFile)).Run(l.ctx())
+	err := l.engine(journal, killOnCopy(l.daemonPid(pidFile))).Run(l.ctx())
 	require.ErrorContains(l.t, err, "undo was incomplete")
 	l.requireWorkspace(l.source)
 
@@ -156,15 +156,22 @@ func (l *lab) serverGoesAway() {
 	l.requireTargetClean()
 }
 
-func killOnCopy(pidFile string) Hooks {
+func (l *lab) daemonPid(pidFile string) int {
+	raw, err := os.ReadFile(filepath.Clean(pidFile)) //nolint:gosec // lab path
+	require.NoError(l.t, err)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	require.NoError(l.t, err)
+	require.Greater(l.t, pid, 1)
+	return pid
+}
+
+func killOnCopy(pid int) Hooks {
 	return Hooks{CutStream: func(name string) int64 {
 		if name != pgdataStep {
 			return 0
 		}
 		go func() {
 			time.Sleep(300 * time.Millisecond)
-			raw, _ := os.ReadFile(filepath.Clean(pidFile)) //nolint:gosec // lab path
-			pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
 			_ = syscall.Kill(pid, syscall.SIGKILL)
 		}()
 		return 0
