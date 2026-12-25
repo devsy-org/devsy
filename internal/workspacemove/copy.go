@@ -3,6 +3,7 @@ package workspacemove
 import (
 	"context"
 	"fmt"
+	"path"
 	"strings"
 	"time"
 )
@@ -36,6 +37,9 @@ func imageLayers(ctx context.Context, host Host, image string) (string, error) {
 
 func (e *Engine) copyImages(ctx context.Context, step *Step) error {
 	j := e.Journal
+	if err := e.checkReferences(ctx); err != nil {
+		return err
+	}
 	args := []string{"save"}
 	sent := map[string]bool{}
 	for _, c := range j.Containers {
@@ -56,10 +60,41 @@ func (e *Engine) copyImages(ctx context.Context, step *Step) error {
 	return e.checkImages(ctx)
 }
 
+func (j *Journal) recordedImage(c ContainerPlan) string {
+	if j.KeepImages {
+		return c.Image
+	}
+	return c.MoveImage
+}
+
+func (e *Engine) checkReferences(ctx context.Context) error {
+	j := e.Journal
+	if !j.KeepImages {
+		return nil
+	}
+	for _, c := range j.Containers {
+		if c.MoveImage == c.Image {
+			continue
+		}
+		id, err := j.Source.Run(ctx, kindImage, "inspect", "--format", "{{.Id}}", c.MoveImage)
+		if err != nil {
+			return err
+		}
+		if id != c.Image {
+			return fmt.Errorf(
+				"%s now names another image on %s; start the move again",
+				c.MoveImage,
+				j.Source.Name,
+			)
+		}
+	}
+	return nil
+}
+
 func (e *Engine) checkImages(ctx context.Context) error {
 	j := e.Journal
 	for _, c := range j.Containers {
-		want, err := imageLayers(ctx, j.Source, c.MoveImage)
+		want, err := imageLayers(ctx, j.Source, j.recordedImage(c))
 		if err != nil {
 			return err
 		}
@@ -168,6 +203,11 @@ func (e *Engine) copyBind(ctx context.Context, b BindPlan, step *Step) error {
 }
 
 func (e *Engine) removeBind(ctx context.Context, b BindPlan) error {
-	_, err := e.Journal.Target.Run(ctx, e.onParent(b.Target, `rm -rf -- "/p/$0"`)...)
+	script, args := `rm -rf -- "/p/$0"`, []string{}
+	if e.Journal.wasSetAside(b.Target) {
+		script = `[ ! -e "/p/$1" ] || rm -rf -- "/p/$0"`
+		args = append(args, path.Base(e.Journal.AsidePath(b.Target)))
+	}
+	_, err := e.Journal.Target.Run(ctx, e.onParent(b.Target, script, args...)...)
 	return err
 }

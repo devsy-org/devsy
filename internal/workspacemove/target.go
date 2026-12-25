@@ -8,7 +8,10 @@ import (
 	"time"
 )
 
-const removalTries = 10
+const (
+	removalTries = 10
+	inspectGrace = 30 * time.Second
+)
 
 func (e *Engine) removeOwned(ctx context.Context, kind, name string) error {
 	j := e.Journal
@@ -93,6 +96,9 @@ func (e *Engine) createNetworks(ctx context.Context, _ *Step) error {
 			argLabel,
 			LabelMoveID + "=" + j.ID,
 		}
+		if n.Internal {
+			args = append(args, "--internal")
+		}
 		for _, key := range carriedLabels(n.Labels) {
 			args = append(args, argLabel, key+"="+n.Labels[key])
 		}
@@ -155,12 +161,21 @@ func (e *Engine) startTarget(ctx context.Context, _ *Step) error {
 			return err
 		}
 		if e.Journal.KeepImages {
-			if err := e.applyDeletes(ctx, c); err != nil {
+			if err := e.repeatDeletes(ctx, c); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+func (e *Engine) repeatDeletes(ctx context.Context, c ContainerPlan) error {
+	pair, err := e.clients()
+	if err != nil {
+		return err
+	}
+	defer pair.Close()
+	return e.applyDeletes(ctx, pair.source, c)
 }
 
 func (e *Engine) checkTarget(ctx context.Context, _ *Step) error {
@@ -197,8 +212,10 @@ func waitHealthy(
 	timeout time.Duration,
 ) error {
 	deadline := time.Now().Add(timeout)
+	bounded, cancel := context.WithDeadline(ctx, deadline.Add(inspectGrace))
+	defer cancel()
 	for {
-		pending, err := unhealthy(ctx, host, containers)
+		pending, err := unhealthy(bounded, host, containers)
 		if err != nil || pending == "" {
 			return err
 		}

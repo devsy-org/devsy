@@ -46,10 +46,21 @@ type inspectedHost struct {
 	ShmSize       int64                      `json:"ShmSize"`
 	RestartPolicy inspectedRestart           `json:"RestartPolicy"`
 	CapAdd        []string                   `json:"CapAdd"`
+	CapDrop       []string                   `json:"CapDrop"`
+	ReadOnlyRoot  bool                       `json:"ReadonlyRootfs"`
+	Memory        int64                      `json:"Memory"`
+	NanoCpus      int64                      `json:"NanoCpus"`
+	Devices       []inspectedDevice          `json:"Devices"`
 	SecurityOpt   []string                   `json:"SecurityOpt"`
 	ExtraHosts    []string                   `json:"ExtraHosts"`
 	Tmpfs         map[string]string          `json:"Tmpfs"`
 	PortBindings  map[string][]inspectedPort `json:"PortBindings"`
+}
+
+type inspectedDevice struct {
+	PathOnHost        string `json:"PathOnHost"`
+	PathInContainer   string `json:"PathInContainer"`
+	CgroupPermissions string `json:"CgroupPermissions"`
 }
 
 type inspectedRestart struct {
@@ -93,6 +104,10 @@ type PlanOptions struct {
 }
 
 func BuildPlan(ctx context.Context, opts PlanOptions) (*Journal, error) {
+	fingerprint, err := Fingerprint(ctx, opts.Source, opts.Selector)
+	if err != nil {
+		return nil, err
+	}
 	ids, err := opts.Source.Run(
 		ctx,
 		"ps",
@@ -131,12 +146,9 @@ func BuildPlan(ctx context.Context, opts PlanOptions) (*Journal, error) {
 		SetAside:    opts.SetAside,
 		Labels:      opts.Labels,
 		Relocate:    opts.Relocate,
+		Fingerprint: fingerprint,
 		State:       StatePlanned,
 		path:        opts.JournalPath,
-	}
-	journal.Fingerprint, err = Fingerprint(ctx, opts.Source, opts.Selector)
-	if err != nil {
-		return nil, err
 	}
 	builder := &planBuilder{journal: journal, opts: opts, seen: map[string]bool{}}
 	for i := range inspected {
@@ -270,22 +282,26 @@ func (b *planBuilder) addNetwork(ctx context.Context, name string) error {
 		return nil
 	}
 	b.seen["network:"+name] = true
-	raw, err := b.opts.Source.Run(ctx,
-		kindNetwork, "inspect", "--format", "{{json .Labels}}|{{.Driver}}", name)
+	raw, err := b.opts.Source.Run(ctx, kindNetwork, "inspect", "--format",
+		`{"driver":{{json .Driver}},"internal":{{json .Internal}},"labels":{{json .Labels}}}`, name)
 	if err != nil {
 		return err
 	}
-	labelsJSON, driver, _ := strings.Cut(raw, "|")
-	labels := map[string]string{}
-	_ = json.Unmarshal([]byte(labelsJSON), &labels)
-	b.journal.Networks = append(b.journal.Networks,
-		NetworkPlan{Name: name, Driver: driver, Labels: labels})
+	plan := NetworkPlan{Name: name}
+	if err := json.Unmarshal([]byte(raw), &plan); err != nil {
+		return fmt.Errorf("parse network %s: %w", name, err)
+	}
+	b.journal.Networks = append(b.journal.Networks, plan)
 	return nil
+}
+
+func generatedHostname(id, hostname string) bool {
+	return len(id) >= 12 && hostname == id[:12]
 }
 
 func createArgs(c *inspectedContainer, plan *ContainerPlan, moveID string) []string {
 	args := []string{argCreate, "--name", plan.Name, "--label", LabelMoveID + "=" + moveID}
-	if c.Config.Hostname != "" && !strings.HasPrefix(c.ID, c.Config.Hostname) {
+	if c.Config.Hostname != "" && !generatedHostname(c.ID, c.Config.Hostname) {
 		args = append(args, "--hostname", c.Config.Hostname)
 	}
 	if c.Config.Tty {
@@ -315,6 +331,13 @@ func hostConfigArgs(c *inspectedContainer) []string {
 	for _, capability := range host.CapAdd {
 		args = append(args, "--cap-add", capability)
 	}
+	for _, capability := range host.CapDrop {
+		args = append(args, "--cap-drop", capability)
+	}
+	for _, device := range host.Devices {
+		args = append(args, "--device",
+			device.PathOnHost+":"+device.PathInContainer+":"+device.CgroupPermissions)
+	}
 	for _, opt := range host.SecurityOpt {
 		args = append(args, "--security-opt", opt)
 	}
@@ -339,11 +362,26 @@ func flagArgs(host *inspectedHost) []string {
 	if host.Init != nil && *host.Init {
 		args = append(args, "--init")
 	}
+	args = append(args, limitArgs(host)...)
 	if host.ShmSize > 0 {
 		args = append(args, "--shm-size", fmt.Sprint(host.ShmSize))
 	}
 	if policy := host.RestartPolicy.Name; policy != "" && policy != "no" {
 		args = append(args, "--restart", policy)
+	}
+	return args
+}
+
+func limitArgs(host *inspectedHost) []string {
+	var args []string
+	if host.ReadOnlyRoot {
+		args = append(args, "--read-only")
+	}
+	if host.Memory > 0 {
+		args = append(args, "--memory", fmt.Sprint(host.Memory))
+	}
+	if host.NanoCpus > 0 {
+		args = append(args, "--cpus", fmt.Sprintf("%g", float64(host.NanoCpus)/1e9))
 	}
 	return args
 }
@@ -365,12 +403,12 @@ func publishArgs(bindings map[string][]inspectedPort) []string {
 func networkArgs(plan *ContainerPlan) []string {
 	switch {
 	case plan.NetworkMode == "host" || plan.NetworkMode == argNone:
-		return []string{"--network", plan.NetworkMode}
+		return []string{argNetwork, plan.NetworkMode}
 	case len(plan.Networks) == 0:
 		return nil
 	}
 	first := plan.Networks[0]
-	args := []string{"--network", first.Name}
+	args := []string{argNetwork, first.Name}
 	for _, alias := range first.Aliases {
 		args = append(args, "--network-alias", alias)
 	}

@@ -54,18 +54,24 @@ func (b *planBuilder) addVolume(ctx context.Context, name string) error {
 		return nil
 	}
 	b.seen["volume:"+name] = true
-	raw, err := b.opts.Source.Run(ctx,
-		kindVolume, "inspect", "--format", "{{json .Labels}}|{{.Driver}}", name)
+	raw, err := b.opts.Source.Run(ctx, kindVolume, "inspect", "--format",
+		`{"driver":{{json .Driver}},"labels":{{json .Labels}}}`, name)
 	if err != nil {
 		return err
 	}
-	labelsJSON, driver, _ := strings.Cut(raw, "|")
-	if driver != "local" {
-		return fmt.Errorf("volume %s uses driver %s; only local volumes can move", name, driver)
+	var volume struct {
+		Driver string            `json:"driver"`
+		Labels map[string]string `json:"labels"`
 	}
-	labels := map[string]string{}
-	_ = json.Unmarshal([]byte(labelsJSON), &labels)
-	b.journal.Volumes = append(b.journal.Volumes, VolumePlan{Name: name, Labels: labels})
+	if err := json.Unmarshal([]byte(raw), &volume); err != nil {
+		return fmt.Errorf("parse volume %s: %w", name, err)
+	}
+	if volume.Driver != "local" {
+		return fmt.Errorf(
+			"volume %s uses driver %s; only local volumes can move", name, volume.Driver,
+		)
+	}
+	b.journal.Volumes = append(b.journal.Volumes, VolumePlan{Name: name, Labels: volume.Labels})
 	return nil
 }
 
@@ -200,5 +206,5 @@ func mapPath(source string, pathMap map[string]string) string {
 	if best == "" {
 		return source
 	}
-	return pathMap[best] + strings.TrimPrefix(source, best)
+	return path.Join(pathMap[best], strings.TrimPrefix(source, strings.TrimSuffix(best, "/")))
 }

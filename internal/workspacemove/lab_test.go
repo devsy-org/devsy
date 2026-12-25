@@ -433,7 +433,14 @@ func (l *lab) setsAFolderAside() {
 		file := l.theirs()
 		journal := l.plan()
 		journal.SetAside = true
-		if err := l.engine(journal, hooks).Run(l.ctx()); err == nil {
+		err := l.engine(journal, hooks).Run(l.ctx())
+		if hooks.BeforeStep == nil && hooks.AfterStep == nil {
+			require.NoError(l.t, err)
+		} else {
+			require.ErrorIs(l.t, err, ErrCrash)
+			require.DirExists(l.t, journal.AsidePath(l.dstBind))
+		}
+		if err == nil {
 			require.FileExists(l.t, filepath.Join(journal.AsidePath(l.dstBind), "theirs.txt"))
 			require.NoFileExists(l.t, file)
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"strconv"
 	"strings"
 )
 
@@ -119,7 +120,7 @@ func (e *Engine) checkTags(ctx context.Context) error {
 		if c.MoveImage == c.Image || !j.Target.Exists(ctx, kindImage, c.MoveImage) {
 			continue
 		}
-		want, err := imageLayers(ctx, j.Source, c.MoveImage)
+		want, err := imageLayers(ctx, j.Source, c.Image)
 		if err != nil {
 			return err
 		}
@@ -221,31 +222,81 @@ func (e *Engine) checkSpace(ctx context.Context) error {
 	if len(j.Volumes)+len(j.Binds) == 0 {
 		return nil
 	}
+	need, err := e.sizes(ctx)
+	if err != nil {
+		return err
+	}
+	perDisk, err := e.neededPerDisk(ctx, need)
+	if err != nil {
+		return err
+	}
+	for avail, needed := range perDisk {
+		if needed*2 > avail {
+			return fmt.Errorf(
+				"%s has %d MB free and the data is %d MB; the move keeps twice that free",
+				j.Target.Name, avail/1024, needed/1024,
+			)
+		}
+	}
+	return nil
+}
+
+func (e *Engine) neededPerDisk(
+	ctx context.Context,
+	need map[string]int64,
+) (map[int64]int64, error) {
+	j := e.Journal
+	free := map[string][]string{}
+	for i := range j.Volumes {
+		free[fmt.Sprintf("v%d", i)] = []string{
+			argRun, argRemove, argNetwork, argNone, j.HelperImage,
+			"sh", "-c", "df -Pk / | awk 'NR==2{print $4}'",
+		}
+	}
+	for i, b := range j.Binds {
+		free[fmt.Sprintf("b%d", i)] = e.onParent(b.Target, "df -Pk /p | awk 'NR==2{print $4}'")
+	}
+	perDisk := map[int64]int64{}
+	for _, name := range sortedKeys(free) {
+		raw, err := j.Target.Run(ctx, free[name]...)
+		if err != nil {
+			return nil, err
+		}
+		avail, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("read the free space on %s: %q", j.Target.Name, raw)
+		}
+		perDisk[avail] += need[name]
+	}
+	return perDisk, nil
+}
+
+func (e *Engine) sizes(ctx context.Context) (map[string]int64, error) {
+	j := e.Journal
 	args := []string{argRun, argRemove, argNetwork, argNone}
+	want := len(j.Volumes) + len(j.Binds)
 	for i, v := range j.Volumes {
 		args = append(args, "-v", fmt.Sprintf("%s:/m/v%d:ro", v.Name, i))
 	}
 	for i, b := range j.Binds {
 		args = append(args, "-v", fmt.Sprintf("%s:/m/b%d:ro", b.Source, i))
 	}
-	args = append(args, j.HelperImage, "sh", "-c", "du -sk --apparent-size /m | cut -f1")
-	needRaw, err := j.Source.Run(ctx, args...)
+	args = append(args, j.HelperImage, "sh", "-c", "cd /m && du -sk --apparent-size *")
+	raw, err := j.Source.Run(ctx, args...)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	availRaw, err := j.Target.Run(ctx, argRun, argRemove, argNetwork, argNone, j.HelperImage,
-		"sh", "-c", "df -k / | tail -1 | awk '{print $4}'")
-	if err != nil {
-		return err
+	need := map[string]int64{}
+	for line := range strings.SplitSeq(raw, "\n") {
+		var size int64
+		var name string
+		if _, err := fmt.Sscan(line, &size, &name); err != nil {
+			return nil, fmt.Errorf("read the size of the data on %s: %q", j.Source.Name, raw)
+		}
+		need[name] = size
 	}
-	var need, avail int64
-	_, _ = fmt.Sscan(needRaw, &need)
-	_, _ = fmt.Sscan(availRaw, &avail)
-	if avail > 0 && need*2 > avail {
-		return fmt.Errorf(
-			"%s has %d MB free and the data is %d MB; the move keeps twice that free",
-			j.Target.Name, avail/1024, need/1024,
-		)
+	if len(need) != want {
+		return nil, fmt.Errorf("read the size of the data on %s: %q", j.Source.Name, raw)
 	}
-	return nil
+	return need, nil
 }

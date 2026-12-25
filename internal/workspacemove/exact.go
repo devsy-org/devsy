@@ -64,6 +64,9 @@ func (e *Engine) createExact(ctx context.Context, c ContainerPlan) error {
 	}
 	hostConfig := inspected.HostConfig
 	e.remapMounts(hostConfig, c)
+	if err := e.checkDeletes(ctx, pair.source, c); err != nil {
+		return err
+	}
 
 	endpoints := map[string]*network.EndpointSettings{}
 	for _, attachment := range c.Networks {
@@ -79,7 +82,7 @@ func (e *Engine) createExact(ctx context.Context, c ContainerPlan) error {
 
 func (e *Engine) targetConfig(config *container.Config, c ContainerPlan) *container.Config {
 	config.Image = c.MoveImage
-	if strings.HasPrefix(c.ID, config.Hostname) {
+	if generatedHostname(c.ID, config.Hostname) {
 		config.Hostname = ""
 	}
 	if config.Labels == nil {
@@ -329,23 +332,35 @@ func (l *layerCopy) check(ctx context.Context, changes *layerChanges) error {
 		}
 	}
 	l.step.Proof = fmt.Sprintf(
-		"%d paths copied, %d to delete after start", len(changes.roots), len(changes.deleted),
+		"%d paths copied, %d deleted from the image", len(changes.roots), len(changes.deleted),
 	)
 	return nil
 }
 
-func (e *Engine) applyDeletes(ctx context.Context, c ContainerPlan) error {
-	pair, err := e.clients()
-	if err != nil {
+func (e *Engine) checkDeletes(ctx context.Context, source *client.Client, c ContainerPlan) error {
+	if c.WasRunning {
+		return nil
+	}
+	changes, err := e.layerChanges(ctx, source, c)
+	if err != nil || len(changes.deleted) == 0 {
 		return err
 	}
-	defer pair.Close()
-	changes, err := e.layerChanges(ctx, pair.source, c)
+	return fmt.Errorf(
+		"%s is stopped and has files deleted from its image, which cannot be repeated "+
+			"on a kept image: start it first, or move without --keep-images", c.Name,
+	)
+}
+
+func (e *Engine) applyDeletes(ctx context.Context, source *client.Client, c ContainerPlan) error {
+	changes, err := e.layerChanges(ctx, source, c)
 	if err != nil || len(changes.deleted) == 0 {
 		return err
 	}
 	args := append([]string{"exec", "--user", "0", c.Name, "rm", "-rf", "--"}, changes.deleted...)
-	_, err = e.Journal.Target.Run(ctx, args...)
+	if _, err := e.Journal.Target.Run(ctx, args...); err != nil {
+		return fmt.Errorf("delete the files %s had deleted from its image: %w", c.Name, err)
+	}
+	_, err = e.Journal.Target.Run(ctx, "restart", c.Name)
 	return err
 }
 

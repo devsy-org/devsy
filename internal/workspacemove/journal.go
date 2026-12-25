@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/gofrs/flock"
 )
 
 const (
@@ -14,6 +16,8 @@ const (
 	StateMoved      = "moved"
 	StateAborted    = "aborted"
 	StateFinished   = "finished"
+	StateUndoing    = "undoing"
+	StateFinishing  = "finishing"
 )
 
 const (
@@ -59,9 +63,10 @@ type ContainerPlan struct {
 }
 
 type NetworkPlan struct {
-	Name   string            `json:"name"`
-	Driver string            `json:"driver"`
-	Labels map[string]string `json:"labels,omitempty"`
+	Name     string            `json:"name"`
+	Driver   string            `json:"driver"`
+	Internal bool              `json:"internal,omitempty"`
+	Labels   map[string]string `json:"labels,omitempty"`
 }
 
 type VolumePlan struct {
@@ -139,7 +144,32 @@ func (j *Journal) Save() error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), j.path)
+	if err := os.Rename(tmp.Name(), j.path); err != nil {
+		return err
+	}
+	syncDir(filepath.Dir(j.path))
+	return nil
+}
+
+func syncDir(dir string) {
+	handle, err := os.Open(filepath.Clean(dir))
+	if err != nil {
+		return
+	}
+	_ = handle.Sync()
+	_ = handle.Close()
+}
+
+func (j *Journal) Lock() (func(), error) {
+	lock := flock.New(j.path + ".lock")
+	locked, err := lock.TryLock()
+	if err != nil {
+		return nil, err
+	}
+	if !locked {
+		return nil, fmt.Errorf("another command is working on move %s", j.ID)
+	}
+	return func() { _ = lock.Unlock() }, nil
 }
 
 func (j *Journal) StepNames() []string {
