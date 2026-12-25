@@ -1,6 +1,6 @@
 # devsy goal: one goal in, one delivered change out, with the proof attached
 
-Experimental. A prototype of the whole loop is in `hack/goalloop` (19 tests, run on a sample website with a stand-in agent, a local deploy target and, on Docker, real Devsy workspaces through `devsy agent`). Nothing here has run with a real coding agent or a real hosting account.
+Experimental. The loop is in `internal/goal`, with the command in `cmd/goal` (19 tests, run on a sample website with a stand-in agent, a local deploy target and, on Docker, real Devsy workspaces through `devsy agent`). Nothing here has run with a real coding agent or a real hosting account.
 
 ## The idea
 
@@ -52,7 +52,7 @@ goal ─► contract ─► baseline ─► plan ─► [ write ─► capture �
 | going live | the base has not moved since the checks ran | host (compare-and-swap on the ref) | reject; run again on the new base |
 | finishing | guards, goal checks and links pass on the live address | host | roll back site and base, reject |
 
-A record may say `delivered` only if every gate of the delivering attempt passed and none of them names the writer as its checker. `goalloop verify` re-reads a record and its files (each has a SHA-256 in the record) and says whether they still match, so a caller does not have to trust the exit code.
+A record may say `delivered` only if every gate of the delivering attempt passed and none of them names the writer as its checker. `devsy goal verify` re-reads a record and its files (each has a SHA-256 in the record) and says whether they still match, so a caller does not have to trust the exit code.
 
 The two rules that do most of the work:
 
@@ -92,7 +92,7 @@ A target does four things: put a build somewhere with its own address, make one 
 
 ## One task, and the team above it
 
-"Coordinate a team of agents" splits a large goal into tasks and calls this loop once per task: `goalloop run --file task.json --json`, one JSON record back. In branch mode the loop never touches the base; the change is left as `goal/<id>`. The team thread has already run its six-task plan through this loop. Its record proves a task alone; the team reruns the checks after combining tasks.
+"Coordinate a team of agents" splits a large goal into tasks and calls this loop once per task: `devsy goal run --file task.json --json` (it used the earlier `hack/goalloop` program, same task file and record), one JSON record back. In branch mode the loop never touches the base; the change is left as `goal/<id>`. The team thread has already run its six-task plan through this loop. Its record proves a task alone; the team reruns the checks after combining tasks.
 
 ## What the prototype is not
 

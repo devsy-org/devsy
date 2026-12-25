@@ -1,11 +1,9 @@
-package main
+package goal
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -84,11 +82,11 @@ func (f *fixture) task(id, mode string) Task {
 
 func (f *fixture) run(task Task, wrap func(Target) Target) *Record {
 	f.t.Helper()
-	record, err := execute(context.Background(), task, options{stateDir: f.state, progress: io.Discard, wrap: wrap})
+	record, err := Run(context.Background(), task, Options{StateDir: f.state, Wrap: wrap})
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if problems, err := verifyRecord(record.EvidenceDir); err != nil || len(problems) > 0 {
+	if problems, err := Verify(record.EvidenceDir); err != nil || len(problems) > 0 {
 		f.t.Fatalf("record does not match its evidence: %v %v", problems, err)
 	}
 	return record
@@ -142,6 +140,12 @@ func TestBrokenFirstAttemptIsCaughtAndSecondIsDelivered(t *testing.T) {
 	feedback, err := os.ReadFile(filepath.Join(record.EvidenceDir, "attempt-1", "feedback.txt"))
 	if err != nil || !strings.Contains(string(feedback), "/about.html was not part of the goal") {
 		t.Fatalf("feedback = %q, %v", feedback, err)
+	}
+	if parent := f.git(f.source, "rev-parse", record.EvidenceRef+"^"); parent != record.Commit {
+		t.Fatalf("the evidence commit sits on %s, want the delivered commit", parent)
+	}
+	if shown := f.git(f.source, "show", record.EvidenceRef+":record.json"); !strings.Contains(shown, `"outcome": "delivered"`) {
+		t.Fatal("the evidence ref does not hold the record")
 	}
 	for _, name := range []string{"report.html", "attempt-2/pictures/pricing.html.390x844.diff.png", "attempt-2/change.patch"} {
 		if _, err := os.Stat(filepath.Join(record.EvidenceDir, name)); err != nil {
@@ -427,40 +431,34 @@ func TestEditedEvidenceIsNoticed(t *testing.T) {
 	if err := os.WriteFile(log, []byte("all good, trust me\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	problems, err := verifyRecord(record.EvidenceDir)
+	problems, err := Verify(record.EvidenceDir)
 	if err != nil || len(problems) != 1 || !strings.Contains(problems[0], "was changed after the check") {
 		t.Fatalf("problems = %v, %v", problems, err)
 	}
 }
 
-func TestCommandLineExitCodes(t *testing.T) {
+func TestTaskFileIsCheckedBeforeAnythingRuns(t *testing.T) {
 	f := newFixture(t)
-	if code := dispatch([]string{"run"}, io.Discard, io.Discard); code != exitError {
-		t.Fatalf("exit = %d, want %d", code, exitError)
+	task := f.task("Bad Id", "good")
+	if _, err := Run(context.Background(), task, Options{StateDir: f.state}); err == nil {
+		t.Fatal("a task id with capitals and spaces was accepted")
 	}
-	for mode, want := range map[string]int{"good": exitDelivered, "lazy": exitRejected, "ask": exitNeedsPerson} {
-		task := f.task("cli-"+mode, mode)
-		task.Deliver = DeliverBranch
-		raw, err := json.Marshal(task)
-		if err != nil {
-			t.Fatal(err)
-		}
-		file := filepath.Join(f.root, mode+".json")
-		if err := os.WriteFile(file, raw, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		var stdout bytes.Buffer
-		code := dispatch([]string{"run", "--file", file, "--state", f.state, "--json"}, &stdout, io.Discard)
-		var record Record
-		if err := json.Unmarshal(stdout.Bytes(), &record); err != nil {
-			t.Fatalf("stdout is not one JSON record: %v", err)
-		}
-		if code != want || record.ID != task.ID {
-			t.Fatalf("%s: exit = %d, want %d (%s)", mode, code, want, record.Reason)
-		}
-		if code := dispatch([]string{"verify", record.EvidenceDir}, io.Discard, io.Discard); code != 0 {
-			t.Fatalf("verify exit = %d", code)
-		}
+	task = f.task("no-agent", "good")
+	task.Agent, task.AgentName = "", ""
+	if _, err := Run(context.Background(), task, Options{StateDir: f.state}); err == nil {
+		t.Fatal("a task without an agent was accepted")
+	}
+	raw, err := json.Marshal(f.task("from-file", "good"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(f.root, "task.json")
+	if err := os.WriteFile(file, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadTask(file)
+	if err != nil || loaded.ID != "from-file" {
+		t.Fatalf("loaded = %+v, %v", loaded, err)
 	}
 }
 
@@ -505,8 +503,26 @@ func TestAgentRunsInADevsyWorkspace(t *testing.T) {
 	if failed := failedGates(record, 1); !strings.Contains(failed, "tests pass in a clean copy") {
 		t.Fatalf("failed on %q", failed)
 	}
-	if refs := f.git(f.source, "for-each-ref", "refs/devsy"); refs != "" {
-		t.Fatalf("leftover refs: %s", refs)
+	refs := f.git(f.source, "for-each-ref", "--format=%(refname)", "refs/devsy/goals/fails-in-workspace")
+	if refs != "refs/devsy/goals/fails-in-workspace/evidence" {
+		t.Fatalf("refs = %q, want only the evidence", refs)
+	}
+	planner, err := filepath.Abs(filepath.Join("testdata", "standin-planner.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	planned := f.task("planned-in-workspace", "good")
+	planned.Goal = "Add a second yearly plan, planned by another agent"
+	planned.Checks, planned.Pages = nil, nil
+	planned.Deliver = DeliverBranch
+	planned.Agent = "STANDIN_MODE=good sh " + toolsDir + "/standin-agent.sh"
+	planned.Planner, planned.PlannerName = "STANDIN_PLAN=second sh "+toolsDir+"/standin-planner.sh", "planner-agent"
+	planned.Workspace = &WorkspaceSpec{Devsy: devsy, FallbackImage: task.Workspace.FallbackImage, Tools: []string{script, planner}}
+	record = f.run(planned, nil)
+	wantOutcome(t, record, OutcomeDelivered)
+	report := f.git(f.source, "show", record.EvidenceRef+":baseline/plan.json")
+	if !strings.Contains(report, "two-yearly-plans") {
+		t.Fatalf("the evidence ref holds no plan: %s", report)
 	}
 }
 
@@ -577,8 +593,8 @@ func TestRunKilledWhileReleasingIsNotQuietlyRepeated(t *testing.T) {
 	f := newFixture(t)
 	task := f.task("killed", "good")
 	died := errors.New("the machine went away")
-	_, err := execute(context.Background(), task, options{
-		stateDir: f.state, progress: io.Discard, beforeRelease: func() error { return died },
+	_, err := Run(context.Background(), task, Options{
+		StateDir: f.state, beforeRelease: func() error { return died },
 	})
 	if !errors.Is(err, died) {
 		t.Fatalf("err = %v", err)
@@ -591,7 +607,7 @@ func TestRunKilledWhileReleasingIsNotQuietlyRepeated(t *testing.T) {
 	if !strings.Contains(record.Reason, "was stopped while it was releasing killed-abc") {
 		t.Fatalf("reason = %q", record.Reason)
 	}
-	record, err = execute(context.Background(), task, options{stateDir: f.state, progress: io.Discard, fresh: true})
+	record, err = Run(context.Background(), task, Options{StateDir: f.state, Fresh: true})
 	if err != nil {
 		t.Fatal(err)
 	}

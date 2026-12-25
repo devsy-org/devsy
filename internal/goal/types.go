@@ -1,4 +1,4 @@
-package main
+package goal
 
 import "time"
 
@@ -43,6 +43,7 @@ type Task struct {
 	AgentName    string   `json:"agentName,omitempty"`
 	Reviewer     string   `json:"reviewer,omitempty"`
 	ReviewerName string   `json:"reviewerName,omitempty"`
+	PassEnv      []string `json:"passEnv,omitempty"`
 	Planner      string   `json:"planner,omitempty"`
 	PlannerName  string   `json:"plannerName,omitempty"`
 
@@ -52,6 +53,7 @@ type Task struct {
 type WorkspaceSpec struct {
 	Devsy         string   `json:"devsy,omitempty"`
 	FallbackImage string   `json:"fallbackImage,omitempty"`
+	Provider      string   `json:"provider,omitempty"`
 	Tools         []string `json:"tools,omitempty"`
 }
 
@@ -122,6 +124,7 @@ type Record struct {
 	Gates       []Gate      `json:"gates"`
 	Deployment  *Deployment `json:"deployment,omitempty"`
 	EvidenceDir string      `json:"evidenceDir"`
+	EvidenceRef string      `json:"evidenceRef,omitempty"`
 	StartedAt   time.Time   `json:"startedAt"`
 	FinishedAt  time.Time   `json:"finishedAt"`
 }

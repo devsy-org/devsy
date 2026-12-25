@@ -1,72 +1,20 @@
-package main
+package goal
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"regexp"
-	"syscall"
 	"time"
-)
-
-const (
-	exitDelivered   = 0
-	exitError       = 1
-	exitRejected    = 2
-	exitNeedsPerson = 3
 )
 
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
-func main() {
-	os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
-}
-
-func dispatch(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: goalloop run --file task.json | goalloop verify DIR | goalloop serve --target-dir DIR")
-		return exitError
-	}
-	switch args[0] {
-	case "run":
-		return runCommand(args[1:], stdout, stderr)
-	case "serve":
-		return serveCommand(args[1:], stderr)
-	case "verify":
-		return verifyCommand(args[1:], stdout, stderr)
-	}
-	fmt.Fprintf(stderr, "unknown command %q\n", args[0])
-	return exitError
-}
-
-func serveCommand(args []string, stderr io.Writer) int {
-	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
-	targetDir := flags.String("target-dir", "", "folder of the local deploy target")
-	addr := flags.String("addr", "127.0.0.1:8080", "address to serve the live release on")
-	if err := flags.Parse(args); err != nil || *targetDir == "" {
-		return exitError
-	}
-	server := &http.Server{
-		Addr:              *addr,
-		Handler:           liveHandler(filepath.Join(*targetDir, "live")),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-	fmt.Fprintf(stderr, "serving the live release on http://%s\n", *addr)
-	if err := server.ListenAndServe(); err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitError
-	}
-	return 0
-}
-
-func loadTask(path string) (Task, error) {
+func LoadTask(path string) (Task, error) {
 	var task Task
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -75,11 +23,17 @@ func loadTask(path string) (Task, error) {
 	if err := json.Unmarshal(raw, &task); err != nil {
 		return task, fmt.Errorf("read %s: %w", path, err)
 	}
+	return task, nil
+}
+
+func Normalize(task Task) (Task, error) {
 	switch {
 	case !idPattern.MatchString(task.ID):
 		return task, errors.New("id must be lower-case letters, digits, dots, dashes or underscores")
-	case task.Goal == "" || task.Source == "" || task.Base == "" || task.Agent == "":
+	case task.Goal == "" || task.Source == "" || task.Base == "" || (task.Agent == "" && task.AgentName == ""):
 		return task, errors.New("goal, source, base and agent are required")
+	case task.Agent == "" && task.Workspace == nil:
+		return task, errors.New("a built-in agent name needs a workspace; give a command to run on this machine")
 	}
 	if task.Deliver == "" {
 		task.Deliver = DeliverBranch
@@ -110,59 +64,26 @@ func savedRecord(dir string, task Task, baseCommit string) *Record {
 	return &record
 }
 
-func runCommand(args []string, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("run", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	file := flags.String("file", "", "task file")
-	stateDir := flags.String("state", filepath.Join(os.TempDir(), "devsy-goals"), "where evidence is kept")
-	targetDir := flags.String("target-dir", "", "folder of the local deploy target (default: <state>/target)")
-	asJSON := flags.Bool("json", false, "print the record as JSON")
-	fresh := flags.Bool("fresh", false, "ignore a saved record for this task")
-	if err := flags.Parse(args); err != nil || *file == "" {
-		return exitError
-	}
-	task, err := loadTask(*file)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitError
-	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-	record, err := execute(ctx, task, options{stateDir: *stateDir, targetDir: *targetDir, fresh: *fresh, progress: stderr})
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitError
-	}
-	if *asJSON {
-		encoder := json.NewEncoder(stdout)
-		encoder.SetIndent("", "  ")
-		_ = encoder.Encode(record)
-	} else {
-		fmt.Fprintf(stdout, "%s: %s\n%s\nEvidence: %s\n", record.ID, record.Outcome, record.Reason,
-			filepath.Join(record.EvidenceDir, "report.html"))
-	}
-	switch record.Outcome {
-	case OutcomeDelivered:
-		return exitDelivered
-	case OutcomeRejected:
-		return exitRejected
-	}
-	return exitNeedsPerson
-}
-
-type options struct {
-	stateDir  string
-	targetDir string
-	fresh     bool
-	progress  io.Writer
-	wrap      func(Target) Target
+type Options struct {
+	StateDir  string
+	TargetDir string
+	Fresh     bool
+	Progress  io.Writer
+	Wrap      func(Target) Target
 
 	beforeRelease func() error
 }
 
-func execute(ctx context.Context, task Task, opts options) (*Record, error) {
-	progress, fresh, targetDir := opts.progress, opts.fresh, opts.targetDir
-	stateDir, err := filepath.Abs(opts.stateDir)
+func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
+	task, err := Normalize(task)
+	if err != nil {
+		return nil, err
+	}
+	if opts.Progress == nil {
+		opts.Progress = io.Discard
+	}
+	progress, fresh, targetDir := opts.Progress, opts.Fresh, opts.TargetDir
+	stateDir, err := filepath.Abs(opts.StateDir)
 	if err != nil {
 		return nil, err
 	}
@@ -172,6 +93,14 @@ func execute(ctx context.Context, task Task, opts options) (*Record, error) {
 	baseCommit, err := git(ctx, task.Source, "rev-parse", "--verify", task.Base+"^{commit}")
 	if err != nil {
 		return nil, err
+	}
+	if task.Deliver == DeliverMerge {
+		bare, _ := git(ctx, task.Source, "rev-parse", "--is-bare-repository")
+		head, _ := git(ctx, task.Source, "symbolic-ref", "--short", "HEAD")
+		if bare != "true" && head == task.Base {
+			return nil, errors.New("deliver merge would move the branch that is checked out in " + task.Source +
+				"; use deliver branch there, or point source at a bare repository")
+		}
 	}
 	dir := filepath.Join(stateDir, task.ID)
 	if !fresh {
@@ -206,7 +135,7 @@ func execute(ctx context.Context, task Task, opts options) (*Record, error) {
 	}
 	run := &loop{
 		task: task, stateDir: stateDir, dir: dir, work: filepath.Join(dir, "work"),
-		targetAt: targetDir, record: record, progress: progress, browser: browser, wrap: opts.wrap, beforeRelease: opts.beforeRelease,
+		targetAt: targetDir, record: record, progress: progress, browser: browser, wrap: opts.Wrap, beforeRelease: opts.beforeRelease,
 		workspaces: map[string]string{},
 	}
 	record.Writer = run.writerName()
@@ -243,6 +172,7 @@ func execute(ctx context.Context, task Task, opts options) (*Record, error) {
 		}
 	}
 	record.FinishedAt = time.Now().UTC()
+	record.EvidenceRef = "refs/devsy/goals/" + task.ID + "/evidence"
 	raw, err := json.MarshalIndent(record, "", "  ")
 	if err != nil {
 		return nil, err
@@ -252,6 +182,9 @@ func execute(ctx context.Context, task Task, opts options) (*Record, error) {
 	}
 	if err := writeReport(record, dir); err != nil {
 		return nil, err
+	}
+	if err := attachEvidence(context.WithoutCancel(ctx), task.Source, dir, record); err != nil {
+		fmt.Fprintf(progress, "the evidence could not be attached to the repository: %v\n", err)
 	}
 	return record, nil
 }
@@ -281,27 +214,7 @@ func independence(record *Record) string {
 	return ""
 }
 
-func verifyCommand(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 {
-		fmt.Fprintln(stderr, "usage: goalloop verify EVIDENCE_DIR")
-		return exitError
-	}
-	problems, err := verifyRecord(args[0])
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return exitError
-	}
-	if len(problems) == 0 {
-		fmt.Fprintln(stdout, "the record matches its evidence")
-		return 0
-	}
-	for _, problem := range problems {
-		fmt.Fprintln(stdout, problem)
-	}
-	return exitRejected
-}
-
-func verifyRecord(dir string) ([]string, error) {
+func Verify(dir string) ([]string, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "record.json"))
 	if err != nil {
 		return nil, err
@@ -331,4 +244,37 @@ func verifyRecord(dir string) ([]string, error) {
 		}
 	}
 	return problems, nil
+}
+
+func attachEvidence(ctx context.Context, source, dir string, record *Record) error {
+	gitDir, err := git(ctx, source, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return err
+	}
+	index, err := os.CreateTemp("", "goal-evidence-index-")
+	if err != nil {
+		return err
+	}
+	_ = index.Close()
+	_ = os.Remove(index.Name())
+	defer os.Remove(index.Name())
+	env := []string{"GIT_INDEX_FILE=" + index.Name(), "GIT_DIR=" + gitDir, "GIT_WORK_TREE=" + dir}
+	if _, err := gitEnv(ctx, dir, env, "add", "-A", "--force", "."); err != nil {
+		return err
+	}
+	tree, err := gitEnv(ctx, dir, env, "write-tree")
+	if err != nil {
+		return err
+	}
+	message := fmt.Sprintf("evidence for goal %s: %s", record.ID, record.Outcome)
+	args := []string{"-c", "user.name=Devsy goal", "-c", "user.email=goal@devsy.invalid", "commit-tree", tree, "-m", message}
+	if record.Commit != "" {
+		args = append(args, "-p", record.Commit)
+	}
+	commit, err := git(ctx, source, args...)
+	if err != nil {
+		return err
+	}
+	_, err = git(ctx, source, "update-ref", record.EvidenceRef, commit)
+	return err
 }

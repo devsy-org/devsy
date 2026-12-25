@@ -1,9 +1,20 @@
 #!/bin/sh
 set -eu
-curl -fsS "$DEVSY_URL/pricing.html" >/dev/null
+if [ -n "${DEVSY_URL:-}" ]; then
+	curl -fsS "$DEVSY_URL/pricing.html" >/dev/null
+fi
+if [ -n "${DEVSY_PLAN_FILE:-}" ]; then
+	exec >"$DEVSY_PLAN_FILE"
+fi
 if [ "${STANDIN_PLAN:-good}" = weak ]; then
 	cat <<'JSON'
 {"checks": [{"name": "pricing-page-loads", "run": "curl -fsS \"$DEVSY_URL/pricing.html\" | grep -q Pricing"}], "pages": []}
+JSON
+	exit 0
+fi
+if [ "${STANDIN_PLAN:-good}" = second ]; then
+	cat <<'JSON'
+{"checks": [{"name": "two-yearly-plans", "run": "test \"$(curl -fsS \"$DEVSY_URL/pricing.html\" | grep -c '90 a year')\" = 2"}], "pages": ["/pricing.html"]}
 JSON
 	exit 0
 fi

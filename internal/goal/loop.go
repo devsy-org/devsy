@@ -1,4 +1,4 @@
-package main
+package goal
 
 import (
 	"context"
@@ -240,12 +240,18 @@ func (l *loop) baseline(ctx context.Context) error {
 }
 
 func (l *loop) plan(ctx context.Context) error {
-	if l.task.Planner == "" {
+	if !l.hasPlanner() {
 		return nil
 	}
 	env := []string{"DEVSY_GOAL=" + l.task.Goal, "DEVSY_URL=" + l.baseURL, "DEVSY_SOURCE_DIR=" + l.baseDir}
 	logPath := filepath.Join(l.dir, "baseline", "planner.log")
-	res, err := runShell(ctx, l.neutralDir(), env, l.task.Planner, logPath, agentTimeout)
+	var res result
+	var err error
+	if l.task.Workspace != nil {
+		res, err = l.planInWorkspace(ctx, logPath)
+	} else {
+		res, err = runShell(ctx, l.neutralDir(), env, l.task.Planner, logPath, agentTimeout)
+	}
 	if err != nil {
 		return err
 	}
@@ -831,6 +837,10 @@ func (l *loop) cleanup(ctx context.Context) {
 	_ = os.RemoveAll(l.work)
 }
 
+func (l *loop) hasPlanner() bool {
+	return l.task.Planner != "" || (l.task.PlannerName != "" && l.task.Workspace != nil)
+}
+
 func (l *loop) unprovable() error {
 	return ask(
 		"nothing says how to tell that the goal was met: there is no goal check and no page that should change",
@@ -845,7 +855,7 @@ func (l *loop) run(ctx context.Context) error {
 			"Name a different agent as reviewer, or run without one?",
 		)
 	}
-	if l.task.Planner != "" && (l.task.PlannerName == "" || l.task.PlannerName == l.writerName()) {
+	if l.hasPlanner() && (l.task.PlannerName == "" || l.task.PlannerName == l.writerName()) {
 		return ask(
 			"the planner is the same agent that writes the change, so it would be writing its own exam",
 			"Name a different agent as planner, or give the checks yourself?",
@@ -857,7 +867,7 @@ func (l *loop) run(ctx context.Context) error {
 	}
 	l.contract = contract
 	l.mergeChecks()
-	if !l.hasGoalCheck() && len(l.task.Pages) == 0 && l.task.Planner == "" {
+	if !l.hasGoalCheck() && len(l.task.Pages) == 0 && !l.hasPlanner() {
 		return l.unprovable()
 	}
 	if contract.Deploy != nil {
