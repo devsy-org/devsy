@@ -46,7 +46,7 @@ type stdioResume struct {
 	stdin  io.Reader
 	stdout io.Writer
 
-	ctx    context.Context
+	base   func() context.Context
 	start  func()
 	done   chan struct{}
 	result error
@@ -241,7 +241,7 @@ func (cmd *SSHCmd) runInteractiveOverStream(
 	session *stdioResume,
 	params runInteractiveTunnelSessionParams,
 ) error {
-	return machine.StartSSHSession(session.ctx, machine.StartSSHSessionOptions{
+	return machine.StartSSHSession(session.base(), machine.StartSSHSessionOptions{
 		User:    cmd.User,
 		Command: cmd.Command,
 		AgentForwarding: cmd.AgentForwarding &&
@@ -329,7 +329,7 @@ func (cmd *SSHCmd) runResumable(
 	if err != nil {
 		return err
 	}
-	session.ctx = ctx
+	session.base = func() context.Context { return ctx }
 	cmd.resume = session
 	if cmd.Stdio {
 		session.start = session.pump
@@ -338,44 +338,67 @@ func (cmd *SSHCmd) runResumable(
 	}
 	stopFail := context.AfterFunc(ctx, func() { session.stream.Fail(context.Cause(ctx)) })
 	defer stopFail()
-	giveUp := resumeGiveUp()
-	delay := resumeRetryMin
-	var lostAt time.Time
+	retry := resumeRetry{giveUp: resumeGiveUp(), delay: resumeRetryMin}
 	for {
 		attached, err := cmd.resumeAttempt(ctx, devsyConfig, client)
-		started, legacy, gone := session.state()
-		switch {
-		case legacy || !started:
-			return err
-		case session.stream.Finished() && ctx.Err() == nil:
-			return session.outcome()
-		case ctx.Err() != nil:
-			return ctx.Err()
-		case gone || errors.Is(err, clierr.ErrWorkspaceNotRunning):
-			cmd.restoreLostTerminal()
-			log.Errorf("The session in the workspace has ended, so it cannot be resumed. " +
-				"Connect again to start a new one.")
-			return clierr.ErrConnectionLost
-		}
-		if attached || lostAt.IsZero() {
-			lostAt = time.Now()
-			delay = resumeRetryMin
-			log.Warnf("Lost the connection to the workspace. Reconnecting, the session is kept.")
-		}
-		if time.Since(lostAt) > giveUp {
-			cmd.restoreLostTerminal()
-			log.Errorf("Could not reconnect to the workspace within %s.", giveUp)
-			return clierr.ErrConnectionLost
+		if done, result := cmd.resumeVerdict(ctx, err); done {
+			return result
 		}
 		log.Debugf("reconnect attempt ended: %v", err)
 		cmd.NoStart = true
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(delay):
+		if attached || retry.lostAt.IsZero() {
+			retry.lost()
 		}
-		delay = min(delay*2, resumeRetryMax)
+		if err := retry.wait(ctx); err != nil {
+			cmd.restoreLostTerminal()
+			return err
+		}
 	}
+}
+
+type resumeRetry struct {
+	giveUp time.Duration
+	delay  time.Duration
+	lostAt time.Time
+}
+
+func (r *resumeRetry) lost() {
+	r.lostAt = time.Now()
+	r.delay = resumeRetryMin
+	log.Warnf("Lost the connection to the workspace. Reconnecting, the session is kept.")
+}
+
+func (r *resumeRetry) wait(ctx context.Context) error {
+	if time.Since(r.lostAt) > r.giveUp {
+		log.Errorf("Could not reconnect to the workspace within %s.", r.giveUp)
+		return clierr.ErrConnectionLost
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(r.delay):
+	}
+	r.delay = min(r.delay*2, resumeRetryMax)
+	return nil
+}
+
+func (cmd *SSHCmd) resumeVerdict(ctx context.Context, err error) (done bool, result error) {
+	session := cmd.resume
+	started, legacy, gone := session.state()
+	switch {
+	case legacy || !started:
+		return true, err
+	case ctx.Err() != nil:
+		return true, ctx.Err()
+	case session.stream.Finished():
+		return true, session.outcome()
+	case gone || errors.Is(err, clierr.ErrWorkspaceNotRunning):
+		cmd.restoreLostTerminal()
+		log.Errorf("The session in the workspace has ended, so it cannot be resumed. " +
+			"Connect again to start a new one.")
+		return true, clierr.ErrConnectionLost
+	}
+	return false, nil
 }
 
 func (cmd *SSHCmd) resumeAttempt(
