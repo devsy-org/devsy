@@ -122,7 +122,7 @@ module.exports = function compare(args, out) {
     return out(
       'diff --git a/greet.py b/greet.py\n-    return "Hi"\n+    return "Hello"',
     )
-  if (verb === "cancel") comparison.cancel = true
+  if (verb === "stop") comparison.cancel = true
   if (verb === "keep")
     comparison.candidates = comparison.candidates.map((entry) =>
       entry.id === candidate
