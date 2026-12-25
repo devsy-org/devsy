@@ -1,0 +1,48 @@
+---
+title: WSL Containers Setup (Experimental)
+sidebar_label: WSL Containers (Experimental)
+---
+
+[WSL containers](https://learn.microsoft.com/en-us/windows/wsl/tutorials/wsl-containers) let Windows run Linux containers with the `wslc` command, without Docker or Podman. Devsy can use `wslc` through the Docker provider.
+
+This support is experimental. It was tested with `wslc` 3.0.5 on a Windows Server 2025 machine, not on a Windows 11 desktop or with the Devsy desktop app. If something does not work, please [open an issue](https://github.com/devsy-org/devsy/issues).
+
+## Install WSL containers
+
+In PowerShell, update WSL and check that `wslc` runs:
+
+```powershell
+wsl --update
+wslc --version
+```
+
+## Add the provider
+
+Add a Docker provider that runs `wslc`:
+
+```powershell
+devsy provider add docker --name wslc -o DOCKER_PATH=wslc
+```
+
+Then start a workspace:
+
+```powershell
+devsy workspace up C:\path\to\project
+```
+
+If Devsy cannot find `wslc`, set `DOCKER_PATH` to its full path, usually `C:\Program Files\WSL\wslc.exe`.
+
+## Limitations
+
+| Feature | With WSL containers |
+|---------|---------------------|
+| Docker Compose dev containers | Not supported. The workspace fails to start. |
+| `privileged`, and features that need it such as Docker-in-Docker | Not supported. The workspace fails to start. |
+| `securityOpt` and `init` | Ignored, with a warning. |
+| `build.cacheFrom` and `--cache-from` | Ignored, with a warning. |
+| Exporting a build cache | Not supported. The build fails. |
+| Building for another processor architecture | Not supported. |
+| `devsy snapshot create` | Not supported. |
+| GPU | Not detected. If `hostRequirements` asks for one, `--gpu-availability true` passes it to `wslc`. This is untested. |
+
+Use the [Docker](./docker-provider-via-wsl) or [Podman](./podman-provider-setup) provider if your project needs one of these.
