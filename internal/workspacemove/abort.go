@@ -93,7 +93,7 @@ func (e *Engine) removeTarget(ctx context.Context) []error {
 		}
 	}
 	for _, c := range j.Containers {
-		if j.Target.Exists(ctx, "image", c.MoveImage) {
+		if !j.KeepImages && j.Target.Exists(ctx, "image", c.MoveImage) {
 			_, err := j.Target.Run(ctx, "rmi", c.MoveImage)
 			errs = append(errs, err)
 		}
@@ -123,7 +123,7 @@ func (e *Engine) restoreSource(ctx context.Context) []error {
 		errs = append(errs, fmt.Errorf("the original did not come back healthy: %w", err))
 	}
 	for _, c := range j.Containers {
-		if j.Source.Exists(ctx, "image", c.MoveImage) {
+		if !j.KeepImages && j.Source.Exists(ctx, "image", c.MoveImage) {
 			_, err := j.Source.Run(ctx, "rmi", c.MoveImage)
 			errs = append(errs, err)
 		}
@@ -153,8 +153,10 @@ func (e *Engine) Finish(ctx context.Context) error {
 		errs = append(errs, err)
 	}
 	for _, c := range j.Containers {
-		_, err := j.Source.Run(ctx, "rmi", c.MoveImage)
-		errs = append(errs, err)
+		if !j.KeepImages {
+			_, err := j.Source.Run(ctx, "rmi", c.MoveImage)
+			errs = append(errs, err)
+		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		_ = j.Save()
