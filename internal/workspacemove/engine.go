@@ -82,6 +82,11 @@ func (e *Engine) Run(ctx context.Context) error {
 	if err := j.Save(); err != nil {
 		return err
 	}
+	for _, host := range []Host{j.Source, j.Target} {
+		if err := e.removeHelpers(ctx, host); err != nil {
+			return fmt.Errorf("clear leftovers of an earlier attempt: %w", err)
+		}
+	}
 	for _, s := range e.steps() {
 		step := j.step(s.name)
 		if step.Done {
@@ -198,7 +203,7 @@ func (e *Engine) preflight(ctx context.Context, _ *Step) error {
 func (e *Engine) checkSpace(ctx context.Context) error {
 	j := e.Journal
 	args := []string{"run", "--rm", "--network", "none"}
-	script := "du -sk"
+	script := "du -sk --apparent-size"
 	for i, v := range j.Volumes {
 		args = append(args, "-v", fmt.Sprintf("%s:/m/v%d:ro", v.Name, i))
 	}
@@ -279,45 +284,68 @@ func (e *Engine) copyImages(ctx context.Context, step *Step) error {
 	return nil
 }
 
-const manifestScript = `cd /v || exit 1
-find . -type f -print0 | xargs -0 -r sha256sum | sort | sha256sum | cut -d' ' -f1
-find . ! -type s ! -type l -print0 | xargs -0 -r stat -c '%n %a %u %g %F' | sort | sha256sum | cut -d' ' -f1
-find . -type f -print0 | xargs -0 -r stat -c '%n %s' | sort | sha256sum | cut -d' ' -f1
-find . -type l | sort | while IFS= read -r l; do printf '%s %s\n' "$l" "$(readlink "$l")"; done | sha256sum | cut -d' ' -f1
-find . ! -type s | wc -l`
+var tarCreate = []string{
+	"tar", "--create", "--file=-", "--directory=/v", "--format=posix",
+	"--pax-option=delete=atime,delete=ctime", "--sort=name", "--numeric-owner",
+	"--xattrs", "--xattrs-include=*", "--acls", ".",
+}
 
-func manifest(ctx context.Context, host Host, helper, source string) (string, error) {
-	out, err := host.Run(ctx, "run", "--rm", "--network", "none",
-		"-v", source+":/v:ro", helper, "sh", "-c", manifestScript)
-	if err != nil {
-		return "", err
+var tarExtract = []string{
+	"tar", "--extract", "--file=-", "--directory=/v", "--numeric-owner",
+	"--xattrs", "--xattrs-include=*", "--acls", "--same-owner", "--same-permissions",
+	"--delay-directory-restore",
+}
+
+func (e *Engine) helper() []string {
+	return []string{"run", "--rm", "--network", "none", "--label", LabelMoveHelper + "=" + e.Journal.ID}
+}
+
+func (e *Engine) removeHelpers(ctx context.Context, host Host) error {
+	filter := "label=" + LabelMoveHelper + "=" + e.Journal.ID
+	var last error
+	for range 20 {
+		ids, err := host.Run(ctx, "ps", "-a", "-q", "--filter", filter)
+		if err != nil {
+			return err
+		}
+		if ids == "" {
+			return nil
+		}
+		_, last = host.Run(ctx, append([]string{"rm", "-f"}, strings.Fields(ids)...)...)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
 	}
-	return strings.Join(strings.Fields(out), " "), nil
+	return fmt.Errorf("helper containers are still present on %s: %w", host.Name, last)
+}
+
+func (e *Engine) treeDigest(ctx context.Context, host Host, source string) (string, error) {
+	quoted := make([]string, 0, len(tarCreate))
+	for _, arg := range tarCreate {
+		quoted = append(quoted, "'"+arg+"'")
+	}
+	args := append(e.helper(), "-v", source+":/v:ro", e.Journal.HelperImage,
+		"sh", "-c", strings.Join(quoted, " ")+" | sha256sum | cut -d' ' -f1")
+	return host.Run(ctx, args...)
 }
 
 func (e *Engine) copyTree(ctx context.Context, name, source, target string, step *Step) error {
 	j := e.Journal
-	result, err := Stream(ctx,
-		j.Source, []string{"run", "--rm", "--network", "none", "-v", source + ":/v:ro",
-			j.HelperImage, "tar", "-C", "/v", "--numeric-owner", "-cf", "-", "."},
-		j.Target, []string{"run", "--rm", "-i", "--network", "none", "-v", target + ":/v",
-			j.HelperImage, "tar", "-C", "/v", "--numeric-owner", "-xf", "-"},
-		e.cut(name),
-	)
+	read := append(append(e.helper(), "-v", source+":/v:ro", j.HelperImage), tarCreate...)
+	write := append(append(e.helper(), "-i", "-v", target+":/v", j.HelperImage), tarExtract...)
+	result, err := Stream(ctx, j.Source, read, j.Target, write, e.cut(name))
 	if err != nil {
 		return err
 	}
 	step.Bytes, step.SHA256 = result.Bytes, result.SHA256
-	want, err := manifest(ctx, j.Source, j.HelperImage, source)
+	got, err := e.treeDigest(ctx, j.Target, target)
 	if err != nil {
 		return err
 	}
-	got, err := manifest(ctx, j.Target, j.HelperImage, target)
-	if err != nil {
-		return err
-	}
-	if got != want {
-		return fmt.Errorf("%s differs after the copy (source %s, target %s)", source, want, got)
+	if got != result.SHA256 {
+		return fmt.Errorf("%s differs after the copy (sent %s, arrived %s)", source, result.SHA256, got)
 	}
 	step.Proof = got
 	return nil
@@ -374,7 +402,16 @@ func (e *Engine) removeOwned(ctx context.Context, kind, name string) error {
 	if kind == "container" {
 		args = []string{"rm", "-f", name}
 	}
-	_, err = j.Target.Run(ctx, args...)
+	for range 10 {
+		if _, err = j.Target.Run(ctx, args...); err == nil || !j.Target.Exists(ctx, kind, name) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Second):
+		}
+	}
 	return err
 }
 

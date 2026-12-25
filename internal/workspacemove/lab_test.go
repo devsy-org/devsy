@@ -1,3 +1,5 @@
+//go:build linux
+
 package workspacemove
 
 import (
@@ -7,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -53,6 +56,8 @@ type lab struct {
 	srcBind string
 	dstBind string
 	moves   int
+
+	sharedFirewallLost bool
 }
 
 func newLab(t *testing.T) *lab {
@@ -89,6 +94,10 @@ func (l *lab) purge(host Host) {
 			rm = []string{"rm", "-f", "-v"}
 		}
 		_, _ = host.Run(l.ctx(), append(rm, strings.Fields(out)...)...)
+	}
+	if images, _ := host.Run(l.ctx(), "images", "--format", "{{.Repository}}:{{.Tag}}",
+		"--filter", "reference=devsy-move/*"); images != "" {
+		_, _ = host.Run(l.ctx(), append([]string{"rmi", "-f"}, strings.Fields(images)...)...)
 	}
 }
 
@@ -136,7 +145,15 @@ func (l *lab) seed() {
 		"ln /home/vscode/.agent-session /home/vscode/hard",
 		"ln -s .agent-session /home/vscode/soft",
 		"chmod 600 /home/vscode/.agent-session",
+		"mkdir -p '/home/vscode/odd dir' && printf x > \"/home/vscode/odd dir/$(printf 'two\\nlines')\"",
+		"mkfifo /home/vscode/pipe",
+		"truncate -s 3M /home/vscode/sparse",
+		"touch -d '2020-01-02 03:04:05' /home/vscode/hard",
 	}, " && "))
+	require.NoError(l.t, syscall.Setxattr(filepath.Join(l.srcBind, "app.txt"), "user.note", []byte("keep me"), 0))
+	require.NoError(l.t, syscall.Setxattr(
+		filepath.Join(l.volumePath(l.source, "devhome"), "hard"), "security.capability",
+		[]byte{1, 0, 0, 2, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 0))
 }
 
 func (l *lab) container(host Host, service string) string {
@@ -154,6 +171,28 @@ func (l *lab) exec(host Host, service string, args ...string) string {
 	out, err := host.Run(l.ctx(), append([]string{"exec", l.container(host, service)}, args...)...)
 	require.NoError(l.t, err)
 	return out
+}
+
+func (l *lab) volumePath(host Host, name string) string {
+	l.t.Helper()
+	out, err := host.Run(l.ctx(), "volume", "inspect", "--format", "{{.Mountpoint}}", labProject+"_"+name)
+	require.NoError(l.t, err)
+	return out
+}
+
+func (l *lab) bindPath(host Host) string {
+	if host.Name == l.target.Name {
+		return l.dstBind
+	}
+	return l.srcBind
+}
+
+func xattr(t *testing.T, path, name string) string {
+	t.Helper()
+	buf := make([]byte, 64)
+	n, err := syscall.Getxattr(path, name, buf)
+	require.NoError(t, err, "%s on %s", name, path)
+	return string(buf[:n])
 }
 
 func (l *lab) startedAt() string {
@@ -175,7 +214,14 @@ func (l *lab) requireWorkspace(host Host) {
 	require.Equal(l.t, "1000 600 2", l.exec(host, "dev", "stat", "-c", "%u %a %h", "/home/vscode/.agent-session"))
 	require.Equal(l.t, ".agent-session", l.exec(host, "dev", "readlink", "/home/vscode/soft"))
 	require.Equal(l.t, "lab-token", l.exec(host, "dev", "printenv", "API_TOKEN"))
-	l.exec(host, "dev", "nc", "-z", "-w", "3", "db", "5432")
+	require.Equal(l.t, "x", l.exec(host, "dev", "sh", "-c", `cat "/home/vscode/odd dir/$(printf 'two\nlines')"`))
+	require.Equal(l.t, "fifo 3145728 1577934245", l.exec(host, "dev", "sh", "-c",
+		"echo $(stat -c %F /home/vscode/pipe | cut -d' ' -f1) $(stat -c %s /home/vscode/sparse) $(stat -c %Y /home/vscode/hard)"))
+	require.Equal(l.t, "keep me", xattr(l.t, filepath.Join(l.bindPath(host), "app.txt"), "user.note"))
+	require.Len(l.t, xattr(l.t, filepath.Join(l.volumePath(host, "devhome"), "hard"), "security.capability"), 20)
+	if !l.sharedFirewallLost {
+		l.exec(host, "dev", "nc", "-z", "-w", "3", "db", "5432")
+	}
 	services, err := host.Run(l.ctx(), "compose", "-p", labProject, "ps", "--services", "--status", "running")
 	require.NoError(l.t, err)
 	require.ElementsMatch(l.t, []string{"db", "dev"}, strings.Fields(services))
@@ -203,7 +249,7 @@ func (l *lab) plan() *Journal {
 		Selector:    "com.docker.compose.project=" + labProject,
 		Source:      l.source,
 		Target:      l.target,
-		HelperImage: "busybox:1.36",
+		HelperImage: "debian:bookworm-slim",
 		PathMap:     map[string]string{filepath.Join(l.root, "laptop"): filepath.Join(l.root, "server")},
 		JournalPath: filepath.Join(l.root, "journals", fmt.Sprintf("move-%d.json", l.moves)),
 	})

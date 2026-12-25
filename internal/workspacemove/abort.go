@@ -32,7 +32,8 @@ func (e *Engine) Abort(ctx context.Context) error {
 		return fmt.Errorf("move %s is finished; the copy on %s is gone", j.ID, j.Source.Name)
 	}
 	var errs []error
-	errs = append(errs, e.removeTarget(ctx)...)
+	errs = append(errs, e.removeHelpers(ctx, j.Target), e.removeHelpers(ctx, j.Source))
+	errs = append(errs, e.removeTargetWithRetry(ctx))
 	if j.attempted("stop-source") {
 		errs = append(errs, e.restoreSource(ctx)...)
 	}
@@ -42,6 +43,24 @@ func (e *Engine) Abort(ctx context.Context) error {
 	}
 	j.State = StateAborted
 	return j.Save()
+}
+
+func (e *Engine) removeTargetWithRetry(ctx context.Context) error {
+	var err error
+	for range 10 {
+		if err = errors.Join(e.removeTarget(ctx)...); err == nil {
+			return nil
+		}
+		if _, unreachable := e.Journal.Target.Run(ctx, "version", "--format", "{{.Server.Version}}"); unreachable != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Second):
+		}
+	}
+	return err
 }
 
 func (e *Engine) removeTarget(ctx context.Context) []error {
