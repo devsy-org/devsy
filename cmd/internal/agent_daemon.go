@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/pkg/agent"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	agentconfig "github.com/devsy-org/devsy/pkg/config"
@@ -720,6 +721,7 @@ func evaluateWorkspaceInactivity(
 		)
 	}
 	activity := maxTime(stat.ModTime(), heartbeat)
+	activity = maxTime(activity, agenttask.WorkingSince(workspace.ContentFolder, now))
 	status.LastActivityAt = &activity
 	timeout, valid := workspaceTimeout(workspace)
 	if !valid {
