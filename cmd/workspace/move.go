@@ -56,7 +56,11 @@ func NewMoveCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 			rootCmd *cobra.Command, args []string, toComplete string,
 		) ([]string, cobra.ShellCompDirective) {
 			return completion.GetWorkspaceSuggestions(rootCmd, completion.SuggestionRequest{
-				Context: cmd.Context, Provider: cmd.Provider, Args: args, ToComplete: toComplete, Owner: cmd.Owner,
+				Context:    cmd.Context,
+				Provider:   cmd.Provider,
+				Args:       args,
+				ToComplete: toComplete,
+				Owner:      cmd.Owner,
 			})
 		},
 	}
@@ -67,8 +71,12 @@ func NewMoveCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		cliflags.Bool(&cmd.Resume, "resume", false, "Continue a move that was interrupted"),
 		cliflags.Bool(&cmd.Finish, "finish", false, "Delete the original after a completed move"),
 		cliflags.Bool(&cmd.Status, "status", false, "Show the state of the workspace's move"),
-		cliflags.Bool(&cmd.StopRunning, "stop-running", false,
-			"Move even though programs are running in the workspace; they are stopped and not moved"),
+		cliflags.Bool(
+			&cmd.StopRunning,
+			"stop-running",
+			false,
+			"Move even though programs are running in the workspace; they are stopped and not moved",
+		),
 	)
 	return moveCmd
 }
@@ -93,6 +101,14 @@ func (cmd *MoveCmd) Run(ctx context.Context, name string) error {
 		return err
 	}
 	target := &moveTarget{workspace: ws, dir: dir, journal: filepath.Join(dir, moveJournalFile)}
+	return cmd.dispatch(ctx, devsyConfig, target)
+}
+
+func (cmd *MoveCmd) dispatch(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	target *moveTarget,
+) error {
 	switch {
 	case cmd.Status:
 		return cmd.status(target)
@@ -110,7 +126,14 @@ func (cmd *MoveCmd) engine(journal *workspacemove.Journal) *workspacemove.Engine
 	return &workspacemove.Engine{Journal: journal, Logf: log.Infof}
 }
 
-func (cmd *MoveCmd) start(ctx context.Context, devsyConfig *config.Config, target *moveTarget) error {
+type moveEnds struct {
+	source  workspacemove.Host
+	target  workspacemove.Host
+	to      string
+	options map[string]config.OptionValue
+}
+
+func (cmd *MoveCmd) checkRequest(target *moveTarget) error {
 	ws := target.workspace
 	if cmd.To == "" {
 		return fmt.Errorf("say where to move %s with --to <provider>", ws.ID)
@@ -121,34 +144,62 @@ func (cmd *MoveCmd) start(ctx context.Context, devsyConfig *config.Config, targe
 		)
 	}
 	if ws.Machine.ID != "" {
-		return fmt.Errorf("%s runs on machine %s; only workspaces on a Docker host can move for now", ws.ID, ws.Machine.ID)
+		return fmt.Errorf(
+			"%s runs on machine %s; only workspaces on a Docker host can move for now",
+			ws.ID, ws.Machine.ID,
+		)
 	}
 	if cmd.To == ws.Provider.Name {
 		return fmt.Errorf("%s is already on provider %s", ws.ID, cmd.To)
 	}
-	sourceHost, err := dockerHostOf(devsyConfig, ws.Context, ws.Provider.Name, ws.Provider.Options)
-	if err != nil {
-		return err
-	}
-	targetOptions := devsyConfig.Current().ProviderOptions(cmd.To)
-	targetHost, err := dockerHostOf(devsyConfig, ws.Context, cmd.To, targetOptions)
-	if err != nil {
-		return err
-	}
-	if sourceHost.DockerHost == targetHost.DockerHost {
-		return fmt.Errorf("providers %s and %s use the same Docker host", ws.Provider.Name, cmd.To)
-	}
+	return nil
+}
 
+func (cmd *MoveCmd) ends(devsyConfig *config.Config, ws *provider.Workspace) (*moveEnds, error) {
+	source, err := dockerHostOf(devsyConfig, ws.Context, ws.Provider.Name, ws.Provider.Options)
+	if err != nil {
+		return nil, err
+	}
+	options := devsyConfig.Current().ProviderOptions(cmd.To)
+	target, err := dockerHostOf(devsyConfig, ws.Context, cmd.To, options)
+	if err != nil {
+		return nil, err
+	}
+	if source.DockerHost == target.DockerHost {
+		return nil, fmt.Errorf(
+			"providers %s and %s use the same Docker host", ws.Provider.Name, cmd.To,
+		)
+	}
+	return &moveEnds{source: source, target: target, to: cmd.To, options: options}, nil
+}
+
+func (cmd *MoveCmd) start(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	target *moveTarget,
+) error {
+	ws := target.workspace
+	if err := cmd.checkRequest(target); err != nil {
+		return err
+	}
+	ends, err := cmd.ends(devsyConfig, ws)
+	if err != nil {
+		return err
+	}
 	journal, err := workspacemove.BuildPlan(ctx, workspacemove.PlanOptions{
 		ID:          fmt.Sprintf("%s-%x", ws.ID, time.Now().Unix()),
 		Selector:    config.DevcontainerIDLabel + "=" + devcontainer.GetRunnerIDFromWorkspace(ws),
-		Source:      sourceHost,
-		Target:      targetHost,
+		Source:      ends.source,
+		Target:      ends.target,
 		HelperImage: moveHelperImage,
 		JournalPath: target.journal,
 	})
 	if err != nil {
-		return fmt.Errorf("%w; start the workspace once with `devsy workspace up %s` before moving it", err, ws.ID)
+		return fmt.Errorf(
+			"%w; start the workspace once with `devsy workspace up %s` before moving it",
+			err,
+			ws.ID,
+		)
 	}
 	if err := cmd.refuseUnsafe(journal); err != nil {
 		return err
@@ -160,14 +211,17 @@ func (cmd *MoveCmd) start(ctx context.Context, devsyConfig *config.Config, targe
 	if err := os.WriteFile(filepath.Join(target.dir, moveProviderFile), before, 0o600); err != nil {
 		return err
 	}
-	return cmd.run(ctx, target, journal, cmd.To, targetOptions)
+	return cmd.run(ctx, target, journal, ends)
 }
 
 func dockerHostOf(
 	devsyConfig *config.Config, contextName, name string, options map[string]config.OptionValue,
 ) (workspacemove.Host, error) {
 	if devsyConfig.Current().Providers[name] == nil {
-		return workspacemove.Host{}, fmt.Errorf("provider %s is not set up; add it with `devsy provider add`", name)
+		return workspacemove.Host{}, fmt.Errorf(
+			"provider %s is not set up; add it with `devsy provider add`",
+			name,
+		)
 	}
 	providerConfig, err := provider.LoadProviderConfig(contextName, name)
 	if err != nil {
@@ -188,7 +242,9 @@ func (cmd *MoveCmd) refuseUnsafe(journal *workspacemove.Journal) error {
 	var running []string
 	for _, c := range journal.Containers {
 		if c.Labels[composeLabel] != "" {
-			return fmt.Errorf("this is a Docker Compose workspace; only single-container workspaces can move for now")
+			return fmt.Errorf(
+				"this is a Docker Compose workspace; only single-container workspaces can move for now",
+			)
 		}
 		running = append(running, userProcesses(c.Processes)...)
 	}
@@ -211,7 +267,10 @@ func userProcesses(processes []string) []string {
 		}
 		command := strings.Join(fields[1:], " ")
 		if strings.Contains(command, "devsy") || strings.HasPrefix(command, "/sbin/docker-init") ||
-			strings.HasPrefix(command, "sleep ") || strings.HasPrefix(command, "/bin/sh -c echo Container started") {
+			strings.HasPrefix(
+				command,
+				"sleep ",
+			) || strings.HasPrefix(command, "/bin/sh -c echo Container started") {
 			continue
 		}
 		user = append(user, command)
@@ -223,9 +282,9 @@ func (cmd *MoveCmd) run(
 	ctx context.Context,
 	target *moveTarget,
 	journal *workspacemove.Journal,
-	to string,
-	options map[string]config.OptionValue,
+	ends *moveEnds,
 ) error {
+	to, options := ends.to, ends.options
 	if err := cmd.engine(journal).Run(ctx); err != nil {
 		if journal.State == workspacemove.StateAborted {
 			cmd.archive(target, "aborted")
@@ -235,11 +294,18 @@ func (cmd *MoveCmd) run(
 	ws := target.workspace
 	ws.Provider = provider.WorkspaceProviderConfig{Name: to, Options: options}
 	if err := provider.SaveWorkspaceConfig(ws); err != nil {
-		return fmt.Errorf("the copy runs on %s but the workspace record could not be updated: %w", to, err)
+		return fmt.Errorf(
+			"the copy runs on %s but the workspace record could not be updated: %w",
+			to,
+			err,
+		)
 	}
 	log.Infof(
 		"%s now runs on %s. The original is kept, stopped. Run `devsy workspace move %s --finish` to delete it "+
-			"or `--undo` to go back.", ws.ID, to, ws.ID,
+			"or `--undo` to go back.",
+		ws.ID,
+		to,
+		ws.ID,
 	)
 	printStopped(journal)
 	return nil
@@ -264,13 +330,18 @@ func (cmd *MoveCmd) load(target *moveTarget) (*workspacemove.Journal, error) {
 	return journal, err
 }
 
-func (cmd *MoveCmd) resume(ctx context.Context, devsyConfig *config.Config, target *moveTarget) error {
+func (cmd *MoveCmd) resume(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	target *moveTarget,
+) error {
 	journal, err := cmd.load(target)
 	if err != nil {
 		return err
 	}
 	to := journal.Target.Name
-	return cmd.run(ctx, target, journal, to, devsyConfig.Current().ProviderOptions(to))
+	ends := &moveEnds{to: to, options: devsyConfig.Current().ProviderOptions(to)}
+	return cmd.run(ctx, target, journal, ends)
 }
 
 func (cmd *MoveCmd) undo(ctx context.Context, target *moveTarget) error {
@@ -295,7 +366,12 @@ func (cmd *MoveCmd) undo(ctx context.Context, target *moveTarget) error {
 		return err
 	}
 	cmd.archive(target, "undone")
-	log.Infof("%s runs on %s again; the copy on %s is removed", ws.ID, ws.Provider.Name, journal.Target.Name)
+	log.Infof(
+		"%s runs on %s again; the copy on %s is removed",
+		ws.ID,
+		ws.Provider.Name,
+		journal.Target.Name,
+	)
 	return nil
 }
 
