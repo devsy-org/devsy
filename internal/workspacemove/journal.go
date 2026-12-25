@@ -17,7 +17,8 @@ const (
 )
 
 const (
-	LabelMoveID = "sh.devsy.move.id"
+	LabelMoveID     = "sh.devsy.move.id"
+	LabelMoveHelper = "sh.devsy.move.helper"
 )
 
 type Step struct {
