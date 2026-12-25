@@ -21,6 +21,8 @@ const retries = new Map<
   { attempt: number; timer: ReturnType<typeof setTimeout> }
 >()
 
+const latestRequest = new Map<string, symbol>()
+
 function keyOf(workspace: Workspace): string {
   return `${workspace.context ?? "default"}|${workspace.id}|${workspace.uid ?? ""}`
 }
@@ -62,6 +64,8 @@ export async function checkWorkspaceHealth(
   if (known?.key === key && now - known.checkedAt < REFRESH_MS) return
   if (pending.has(key)) return
   pending.add(key)
+  const request = Symbol(key)
+  latestRequest.set(workspace.id, request)
   const before = known
   try {
     const latest = await workspaceLogLatestHooks({
@@ -69,7 +73,8 @@ export async function checkWorkspaceHealth(
       workspaceId: workspace.id,
       workspaceUid: workspace.uid,
     })
-    if (!latest || get(entries)[workspace.id] !== before) return
+    if (!latest || latestRequest.get(workspace.id) !== request) return
+    if (get(entries)[workspace.id] !== before) return
     recordHookFailure(workspace, latest.failure)
     if (latest.settled) retries.delete(key)
     else retryLater(key)
@@ -100,6 +105,7 @@ export const setupFailures = derived(
 export function resetWorkspaceHealth(): void {
   entries.set({})
   pending.clear()
+  latestRequest.clear()
   for (const retry of retries.values()) clearTimeout(retry.timer)
   retries.clear()
 }

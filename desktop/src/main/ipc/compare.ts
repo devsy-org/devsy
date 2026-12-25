@@ -4,6 +4,7 @@ import { app, dialog, ipcMain } from "electron"
 import type { CompareStartRequest, Comparison } from "../../shared/compare.js"
 import { validateCompareName } from "../../shared/compare.js"
 import { trackEvent } from "../analytics.js"
+import { lastLogMessage } from "../cli.js"
 import type { IpcDependencies } from "./dependencies.js"
 
 function processAlive(pid: number | undefined): boolean {
@@ -45,6 +46,8 @@ export function compareRunArgs(request: CompareStartRequest): string[] {
   if (request.includeUncommitted) args.push("--include-uncommitted")
   return args
 }
+
+const LIST_TIMEOUT_MS = 30_000
 
 function alive(pid: number): boolean {
   try {
@@ -97,7 +100,9 @@ export function registerCompareIpc(deps: IpcDependencies): void {
   }
 
   ipcMain.handle("compare_list", async () => {
-    const all = await cli.run<Comparison[]>(["compare", "status"])
+    const all = await cli.run<Comparison[]>(["compare", "status"], {
+      signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
+    })
     return (all ?? []).map(withRunning)
   })
 

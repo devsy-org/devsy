@@ -1,3 +1,4 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock("electron", () => ({
@@ -119,5 +120,20 @@ describe("compare_start", () => {
       async () => 2 ** 30,
     )
     await expect(start()).rejects.toThrow("did not start")
+  })
+
+  it("shows the last thing a dead run logged", async () => {
+    const { start } = register(
+      async () => {
+        throw new Error("not found")
+      },
+      async () => {
+        mkdirSync("/tmp/comparisons", { recursive: true })
+        writeFileSync(`/tmp/comparisons/${request.name}.log`, "no such agent\n")
+        return 2 ** 30
+      },
+    )
+    await expect(start()).rejects.toThrow("no such agent")
+    rmSync(`/tmp/comparisons/${request.name}.log`)
   })
 })
