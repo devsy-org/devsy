@@ -76,6 +76,7 @@ func (s *matrixSuite) TestLinuxKindSuiteMapping() {
 
 	s.Equal(matrixEntry{
 		Name:              matrixProviderLabel,
+		Labels:            matrixProviderLabel,
 		Title:             "Test provider on ubuntu-latest",
 		Runner:            matrixUbuntuRunner,
 		OS:                osLinux,
@@ -102,6 +103,7 @@ func (s *matrixSuite) TestRootlessPodmanSuiteMapping() {
 
 	s.Equal(matrixEntry{
 		Name:              matrixProviderLabel,
+		Labels:            matrixProviderLabel,
 		Title:             "Test provider (rootless) on ubuntu-24.04",
 		Runner:            matrixPodmanRunner,
 		OS:                osLinux,
@@ -129,6 +131,7 @@ func (s *matrixSuite) TestWindowsKindSuiteMapping() {
 	// Windows runs Podman for any kind suite too (Docker API served by Podman).
 	s.Equal(matrixEntry{
 		Name:               matrixProviderLabel,
+		Labels:             matrixProviderLabel,
 		Title:              "Test provider on windows-latest",
 		Runner:             matrixWindowsRunner,
 		OS:                 osWindows,
@@ -157,6 +160,7 @@ func (s *matrixSuite) TestWindowsPodmanOnlySuiteMapping() {
 
 	s.Equal(matrixEntry{
 		Name:               matrixTaskCancel,
+		Labels:             matrixTaskCancel,
 		Title:              "Test task-cancel (rootful) on windows-latest",
 		Runner:             matrixWindowsRunner,
 		OS:                 osWindows,
@@ -185,6 +189,7 @@ func (s *matrixSuite) TestDockerWSLSuiteMapping() {
 
 	s.Equal(matrixEntry{
 		Name:              "docker-wsl-provider",
+		Labels:            "docker-wsl-provider",
 		Title:             "Test docker-wsl-provider on windows-latest",
 		Runner:            matrixWindowsRunner,
 		OS:                osWindows,
@@ -254,8 +259,7 @@ func (s *matrixSuite) TestGroupFlagPrintsOnlyThatGroup() {
 	m, err := LoadManifest()
 	s.Require().NoError(err)
 	entries := matrixIncludeOf[matrixEntry](s, stdout)
-	s.Require().Len(entries, len(m.SuitesIn(groupUnprivileged)))
-	s.Equal("context", entries[0].Name)
+	s.Len(jobLabels(entries), len(m.SuitesIn(groupUnprivileged)))
 }
 
 func (s *matrixSuite) TestNoGroupPrintsFiveLinesInOrder() {
@@ -356,7 +360,7 @@ func (s *matrixSuite) TestFullModeMatrices() {
 	s.Equal(allBuildEntries(), build)
 	for i, group := range []string{groupUnprivileged, groupIntegration, groupMicrosandbox} {
 		entries := matrixIncludeOf[matrixEntry](s, strings.TrimPrefix(lines[i+2], group+"="))
-		s.Len(entries, len(m.SuitesIn(group)))
+		s.Len(jobLabels(entries), len(m.SuitesIn(group)))
 	}
 }
 
@@ -379,14 +383,11 @@ func (s *matrixSuite) TestPRSelectionAndBuild() {
 		entries := matrixIncludeOf[matrixEntry](s, core[group])
 		for _, definition := range m.SuitesIn(group) {
 			if definition.PRSmoke {
-				s.Contains(entries, newMatrixEntry(definition))
+				s.Contains(jobLabels(entries), definition.Label)
 			}
 		}
 	}
-	var integrationNames []string
-	for _, entry := range matrixIncludeOf[matrixEntry](s, core[groupIntegration]) {
-		integrationNames = append(integrationNames, entry.Name)
-	}
+	integrationNames := jobLabels(matrixIncludeOf[matrixEntry](s, core[groupIntegration]))
 	s.Contains(integrationNames, "up-handle-errors")
 	s.Equal([]matrixBuildEntry{
 		{Runner: matrixUbuntuRunner, OS: osLinux, JobTimeoutMinutes: 45, BuildMicrosandbox: true},
@@ -502,4 +503,12 @@ func (s *matrixSuite) planChanges(changes string) map[string]string {
 		output[name] = value
 	}
 	return output
+}
+
+func jobLabels(entries []matrixEntry) []string {
+	var labels []string
+	for _, entry := range entries {
+		labels = append(labels, strings.Split(entry.Labels, suiteListSeparator)...)
+	}
+	return labels
 }

@@ -13,6 +13,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      suite:
+        description: run only this end-to-end suite label
+        type: string
+        required: false
   schedule:
     - cron: '23 3 * * *'
   pull_request:
@@ -154,6 +159,7 @@ jobs:
         env:
           SECRET_AVAILABLE: ${{ secrets.DEVSY_GITHUB_APP_ID != '' }}
           MATRIX_MODE: ${{ needs.changes.outputs.mode }}
+          ONLY_SUITE: ${{ inputs.suite }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -164,7 +170,7 @@ jobs:
             base="$(git rev-parse 'HEAD^1')"
             git diff --name-only -z --no-renames "$base" HEAD > "$RUNNER_TEMP/changed-files.txt"
           fi
-          go run ./hack/ci matrix --mode="$MATRIX_MODE" --changed-files="$RUNNER_TEMP/changed-files.txt" --event="$GITHUB_EVENT_NAME" --secret-available="$SECRET_AVAILABLE" --pr-number="$PR_NUMBER" --base-sha="$base" >> "$GITHUB_OUTPUT"
+          go run ./hack/ci matrix --mode="$MATRIX_MODE" --changed-files="$RUNNER_TEMP/changed-files.txt" --event="$GITHUB_EVENT_NAME" --secret-available="$SECRET_AVAILABLE" --pr-number="$PR_NUMBER" --base-sha="$base" --only="$ONLY_SUITE" >> "$GITHUB_OUTPUT"
 
   precommit:
     name: Pre-commit
@@ -913,7 +919,7 @@ jobs:
           export DEVSY_E2E_SENTINEL_FILE="${RUNNER_TEMP}/e2e-sentinels.jsonl"
           (umask 077; : > "$DEVSY_E2E_SENTINEL_FILE")
           set +e
-          "$CI_TOOL" e2e run --label "${{ matrix.name }}" --runner "${{ matrix.runner }}" --e2e-dir ./e2e 2>&1 | tee "${RUNNER_TEMP}/e2e-output.log"
+          "$CI_TOOL" e2e run --label "${{ matrix.labels }}" --runner "${{ matrix.runner }}" --e2e-dir ./e2e 2>&1 | tee "${RUNNER_TEMP}/e2e-output.log"
           status=("${PIPESTATUS[@]}")
           "$CI_TOOL" e2e sentinel-check "$DEVSY_E2E_SENTINEL_FILE" "${RUNNER_TEMP}/e2e-output.log"
           check=$?
@@ -1066,14 +1072,13 @@ jobs:
           GH_USERNAME: ${{ github.repository_owner }}
           GH_ACCESS_TOKEN: ${{ github.token }}
           GH_CREDENTIAL_USERNAME: x-access-token
-          TEST_TIMEOUT: ${{ matrix.test_timeout }}
           DEVSY_REQUIRE_MICROSANDBOX: "true"
           DEVSY_E2E_PROVIDER_DOWNLOAD_CACHE: ${{ runner.temp }}/microsandbox-provider/cache
         run: |
           export DEVSY_E2E_SENTINEL_FILE="${RUNNER_TEMP}/e2e-sentinels.jsonl"
           (umask 077; : > "$DEVSY_E2E_SENTINEL_FILE")
           set +e
-          "${RUNNER_TEMP}/devsy-ci-microsandbox" run --label "${{ matrix.name }}" --expected-count "${{ matrix.expected_spec_count }}" --provider-mode "${{ matrix.provider_mode }}" 2>&1 | tee "${RUNNER_TEMP}/e2e-output.log"
+          "$CI_TOOL" e2e run --label "${{ matrix.labels }}" --runner "${{ matrix.runner }}" --microsandbox-helper "${RUNNER_TEMP}/devsy-ci-microsandbox" 2>&1 | tee "${RUNNER_TEMP}/e2e-output.log"
           status=("${PIPESTATUS[@]}")
           "$CI_TOOL" e2e sentinel-check "$DEVSY_E2E_SENTINEL_FILE" "${RUNNER_TEMP}/e2e-output.log"
           check=$?
@@ -1085,8 +1090,8 @@ jobs:
         with:
           name: microsandbox-${{ matrix.name }}-evidence
           path: |
-            ${{ runner.temp }}/microsandbox-${{ matrix.name }}.json
-            ${{ runner.temp }}/microsandbox-${{ matrix.name }}.log
+            ${{ runner.temp }}/microsandbox-*.json
+            ${{ runner.temp }}/microsandbox-*.log
           if-no-files-found: warn
           retention-days: 14
 
@@ -1372,7 +1377,7 @@ jobs:
           export DEVSY_E2E_SENTINEL_FILE="${RUNNER_TEMP}/e2e-sentinels.jsonl"
           (umask 077; : > "$DEVSY_E2E_SENTINEL_FILE")
           set +e
-          "$CI_TOOL" e2e run --label "${{ matrix.name }}" --runner "${{ matrix.runner }}" --e2e-dir ./e2e 2>&1 | tee "${RUNNER_TEMP}/e2e-output.log"
+          "$CI_TOOL" e2e run --label "${{ matrix.labels }}" --runner "${{ matrix.runner }}" --e2e-dir ./e2e 2>&1 | tee "${RUNNER_TEMP}/e2e-output.log"
           status=("${PIPESTATUS[@]}")
           "$CI_TOOL" e2e sentinel-check "$DEVSY_E2E_SENTINEL_FILE" "${RUNNER_TEMP}/e2e-output.log"
           check=$?
@@ -1395,7 +1400,7 @@ jobs:
         with:
           name: e2e-diagnostics-${{ matrix.name }}
           path: |
-            e2e/${{ matrix.name }}-report.json
+            e2e/*-report.json
             ${{ runner.temp }}/devsy-ci/docker-wsl-diagnostics.log
             ${{ runner.temp }}/devsy-ci/podman-sentinel.log
           if-no-files-found: warn
