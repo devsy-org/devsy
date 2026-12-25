@@ -39,12 +39,18 @@ func hint(ws string, state *agenttask.State) string {
 		return fmt.Sprintf("sign in and run again: devsy agent resume %s %s NAME",
 			ws, names.Flag(names.PassEnv))
 	case agenttask.StatusDone:
-		if state.Files > 0 && !state.Discarded {
-			return "review with: devsy agent diff " + ws
-		}
+		return review(ws, state)
 	case agenttask.StatusRunning:
 	}
 	return ""
+}
+
+func review(ws string, state *agenttask.State) string {
+	if state.Files == 0 || state.Discarded || state.Kept {
+		return ""
+	}
+	return fmt.Sprintf("review with: devsy agent diff %s, then devsy agent keep %s "+
+		"or devsy agent discard %s", ws, ws, ws)
 }
 
 type taskView struct {
@@ -174,7 +180,11 @@ func changes(state *agenttask.State) string {
 	case state.Files == 0:
 		return "none"
 	}
-	return fmt.Sprintf("%d files +%d -%d", state.Files, state.Added, state.Removed)
+	text := fmt.Sprintf("%d files +%d -%d", state.Files, state.Added, state.Removed)
+	if state.Kept {
+		text += ", kept"
+	}
+	return text
 }
 
 func age(state *agenttask.State) string {

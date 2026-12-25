@@ -15,6 +15,11 @@ The work happens on the machine the workspace is on. A workspace on your own
 computer needs the computer to stay awake. A workspace on a remote machine does
 not, so you can close your laptop.
 
+While an agent works, the workspace's inactivity timeout does not stop it, and
+`devsy workspace prune --expired` skips the workspace until the agent is done.
+A cloud machine that shuts itself down when idle is not held yet: raise the
+provider's inactivity timeout for long tasks there.
+
 ## Start a task
 
 ```sh
@@ -65,8 +70,13 @@ you would expect them.
 ```sh
 devsy agent diff my-workspace --stat
 devsy agent diff my-workspace
+devsy agent keep my-workspace --branch agent/login-fix
 devsy agent discard my-workspace
 ```
+
+`keep` marks the result as kept and records it as one commit. With `--branch` it
+also makes a branch from that commit, without checking it out, so your folder
+stays as it is.
 
 `discard` returns the folder to how it was when the task started, including
 your own uncommitted work from that moment. The discarded result stays
