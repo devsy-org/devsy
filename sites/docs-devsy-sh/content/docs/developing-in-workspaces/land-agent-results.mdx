@@ -38,6 +38,10 @@ devsy land --onto team/checkout --result work/discount \
   --task discount --goal "Total after a percentage discount"
 ```
 
+The result of a [background agent task](./background-agents) becomes such a
+branch with `devsy agent keep <workspace> --branch <name>`, also when the
+workspace is on a remote machine.
+
 Add `--from main` on the first call to start the shared branch from `main`.
 `--task` and `--goal` are shown to other workers whose results meet this one.
 
