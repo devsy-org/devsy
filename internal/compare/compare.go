@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -125,7 +126,8 @@ func New(name string, opts Options) (*Comparison, error) {
 	seen := map[string]bool{}
 	for _, agent := range opts.Agents {
 		if seen[agent.Name] {
-			return nil, fmt.Errorf("agent %q is listed twice: use --tries for several tries", agent.Name)
+			return nil, fmt.Errorf(
+				"agent %q is listed twice: use --tries for several tries", agent.Name)
 		}
 		seen[agent.Name] = true
 		for try := 1; try <= opts.Tries; try++ {
@@ -140,30 +142,39 @@ func New(name string, opts Options) (*Comparison, error) {
 		}
 	}
 	if len(c.Candidates) > MaxCandidates {
-		return nil, fmt.Errorf("%d candidates asked for, at most %d", len(c.Candidates), MaxCandidates)
+		return nil, fmt.Errorf(
+			"%d candidates asked for, at most %d", len(c.Candidates), MaxCandidates)
 	}
 	return c, nil
 }
 
 func (o *Options) validate() error {
-	switch {
-	case strings.TrimSpace(o.Task) == "":
-		return fmt.Errorf("the task is empty")
-	case len(o.Task) > maxTaskBytes:
-		return fmt.Errorf("the task is larger than %d bytes", maxTaskBytes)
-	case len(o.Agents) == 0:
-		return fmt.Errorf("no agent given")
-	case o.Tries < 1 || o.Tries > MaxTries:
-		return fmt.Errorf("tries must be between 1 and %d", MaxTries)
-	case o.Parallel < 1 || o.Parallel > MaxParallel:
-		return fmt.Errorf("parallel must be between 1 and %d", MaxParallel)
-	case o.Timeout <= 0:
-		return fmt.Errorf("timeout must be positive")
+	checks := []struct {
+		bad     bool
+		message string
+	}{
+		{strings.TrimSpace(o.Task) == "", "the task is empty"},
+		{len(o.Task) > maxTaskBytes, "the task is larger than 256 KiB"},
+		{len(o.Agents) == 0, "no agent given"},
+		{o.Tries < 1 || o.Tries > MaxTries, "tries must be between 1 and 8"},
+		{o.Parallel < 1 || o.Parallel > MaxParallel, "parallel must be between 1 and 16"},
+		{o.Timeout <= 0, "timeout must be positive"},
 	}
+	for _, check := range checks {
+		if check.bad {
+			return errors.New(check.message)
+		}
+	}
+	return o.validateNames()
+}
+
+func (o *Options) validateNames() error {
 	for _, agent := range o.Agents {
 		if !agentRegex.MatchString(agent.Name) {
 			return fmt.Errorf(
-				"invalid agent name %q: use up to 20 lowercase letters, digits and dashes", agent.Name)
+				"invalid agent name %q: use up to 20 lowercase letters, digits and dashes",
+				agent.Name,
+			)
 		}
 		if strings.TrimSpace(agent.Command) == "" {
 			return fmt.Errorf("agent %q has no command", agent.Name)
@@ -187,15 +198,6 @@ func (c *Comparison) Candidate(id string) (*Candidate, error) {
 	}
 	return nil, fmt.Errorf("no candidate %q in %s: candidates are %s",
 		id, c.Name, strings.Join(ids, ", "))
-}
-
-func (c *Comparison) agent(name string) Agent {
-	for _, agent := range c.Options.Agents {
-		if agent.Name == name {
-			return agent
-		}
-	}
-	return Agent{Name: name}
 }
 
 func (c *Comparison) Unfinished() int {
@@ -232,6 +234,15 @@ func (c *Comparison) SameAs(candidate *Candidate) []string {
 		}
 	}
 	return same
+}
+
+func (c *Comparison) agent(name string) Agent {
+	for _, agent := range c.Options.Agents {
+		if agent.Name == name {
+			return agent
+		}
+	}
+	return Agent{Name: name}
 }
 
 func (cand *Candidate) needsRun(retryFailed bool) bool {

@@ -58,26 +58,33 @@ func (r *Runner) prepareSource(ctx context.Context, c *Comparison) error {
 		return fmt.Errorf("%s has no commit yet: %w", source, err)
 	}
 	branch, _ := gitOutput(ctx, bare, "symbolic-ref", "--short", "HEAD")
-	base, warning := head, ""
-	dirty, err := batch.GitOutput(ctx,
-		batch.GitCall{Dir: source, Env: []string{"GIT_OPTIONAL_LOCKS=0"}},
-		"status", "--porcelain")
+	base, warning, err := startingPoint(ctx, c, bare, head)
 	if err != nil {
 		return err
 	}
-	switch {
-	case dirty == "":
-	case c.Options.IncludeUncommitted:
-		base, err = snapshotWorkingTree(ctx, c, bare, head)
-		if err != nil {
-			return err
-		}
-	default:
-		warning = "uncommitted changes in " + source +
-			" are not included: agents start from the last commit"
-	}
 	c.Head, c.Base, c.BaseBranch, c.Warning = head, base, branch, warning
 	return nil
+}
+
+func startingPoint(
+	ctx context.Context, c *Comparison, bare, head string,
+) (base, warning string, err error) {
+	source := c.Options.Source
+	dirty, err := batch.GitOutput(ctx,
+		batch.GitCall{Dir: source, Env: []string{"GIT_OPTIONAL_LOCKS=0"}},
+		"status", "--porcelain")
+	switch {
+	case err != nil:
+		return "", "", err
+	case dirty == "":
+		return head, "", nil
+	case c.Options.IncludeUncommitted:
+		base, err = snapshotWorkingTree(ctx, c, bare, head)
+		return base, "", err
+	default:
+		return head, "uncommitted changes in " + source +
+			" are not included: agents start from the last commit", nil
+	}
 }
 
 func snapshotWorkingTree(ctx context.Context, c *Comparison, bare, head string) (string, error) {
@@ -100,13 +107,23 @@ func snapshotWorkingTree(ctx context.Context, c *Comparison, bare, head string) 
 	if err != nil {
 		return "", err
 	}
+	message := "Uncommitted work when devsy compare " + c.Name + " started"
 	return batch.GitOutput(ctx, batch.GitCall{Dir: bare, Env: env},
-		"commit-tree", tree, "-p", head, "-m", "Uncommitted work when devsy compare "+c.Name+" started")
+		"commit-tree", tree, "-p", head, "-m", message)
 }
 
 func (r *Runner) checkout(ctx context.Context, c *Comparison, p paths) error {
 	bare := r.Store.source(c.Name)
-	if err := git(ctx, "", "clone", "--quiet", "--no-hardlinks", "--", bare, p.checkout); err != nil {
+	if err := git(
+		ctx,
+		"",
+		"clone",
+		"--quiet",
+		"--no-hardlinks",
+		"--",
+		bare,
+		p.checkout,
+	); err != nil {
 		return err
 	}
 	if err := git(ctx, p.checkout, "checkout", "--quiet", "--detach", c.Base); err != nil {
@@ -178,28 +195,11 @@ func (s Store) Keep(ctx context.Context, c *Comparison, cand *Candidate, req Kee
 		return fmt.Errorf("candidate %s has no saved change to keep", cand.ID)
 	}
 	source, bare := c.Options.Source, s.source(c.Name)
-	branch := req.Branch
-	if branch == "" {
-		branch = "compare/" + c.Name + "-" + cand.ID
+	branch, err := newBranch(ctx, source, req.Branch, "compare/"+c.Name+"-"+cand.ID)
+	if err != nil {
+		return err
 	}
-	if _, err := gitOutput(ctx, source, "check-ref-format", "--branch", branch); err != nil {
-		return fmt.Errorf("invalid branch name %q", branch)
-	}
-	ref := "refs/heads/" + branch
-	if _, err := gitOutput(ctx, source, "rev-parse", "--verify", "--quiet", ref); err == nil {
-		return fmt.Errorf("branch %s already exists in %s: choose another with --branch", branch, source)
-	}
-	message := req.Message
-	if message == "" {
-		message = firstLine(c.Options.Task, 72) + "\n\nCandidate " + cand.ID +
-			" of devsy compare " + c.Name + ".\n\nTask:\n" + c.Options.Task
-	}
-	args := []string{"commit-tree", cand.Tree, "-p", c.Base, "-m", message}
-	if sign, _ := gitOutput(ctx, source, "config", "--bool", "commit.gpgsign"); sign == "true" {
-		args = append(args, "-S")
-	}
-	commit, err := batch.GitOutput(ctx,
-		batch.GitCall{Dir: bare, Env: identity(ctx, source)}, args...)
+	commit, err := s.commitCandidate(ctx, c, cand, req.Message)
 	if err != nil {
 		return err
 	}
@@ -209,12 +209,43 @@ func (s Store) Keep(ctx context.Context, c *Comparison, cand *Candidate, req Kee
 	}
 	err = batch.Git(ctx, batch.GitCall{Dir: source, Env: []string{"GIT_OPTIONAL_LOCKS=0"}},
 		"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
-		"--", bare, kept+":"+ref)
+		"--", bare, kept+":refs/heads/"+branch)
 	if err != nil {
 		return fmt.Errorf("create branch %s: %w", branch, err)
 	}
 	cand.Branch = branch
 	return s.Save(c)
+}
+
+func newBranch(ctx context.Context, source, asked, fallback string) (string, error) {
+	branch := asked
+	if branch == "" {
+		branch = fallback
+	}
+	if _, err := gitOutput(ctx, source, "check-ref-format", "--branch", branch); err != nil {
+		return "", fmt.Errorf("invalid branch name %q", branch)
+	}
+	_, err := gitOutput(ctx, source, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+	if err == nil {
+		return "", fmt.Errorf(
+			"branch %s already exists in %s: choose another with --branch", branch, source)
+	}
+	return branch, nil
+}
+
+func (s Store) commitCandidate(
+	ctx context.Context, c *Comparison, cand *Candidate, message string,
+) (string, error) {
+	source, bare := c.Options.Source, s.source(c.Name)
+	if message == "" {
+		message = firstLine(c.Options.Task, 72) + "\n\nCandidate " + cand.ID +
+			" of devsy compare " + c.Name + ".\n\nTask:\n" + c.Options.Task
+	}
+	args := []string{"commit-tree", cand.Tree, "-p", c.Base, "-m", message}
+	if sign, _ := gitOutput(ctx, source, "config", "--bool", "commit.gpgsign"); sign == "true" {
+		args = append(args, "-S")
+	}
+	return batch.GitOutput(ctx, batch.GitCall{Dir: bare, Env: identity(ctx, source)}, args...)
 }
 
 func firstLine(text string, limit int) string {

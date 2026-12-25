@@ -54,15 +54,19 @@ not finish run again, and finished ones are left alone.`,
 func (cmd *runCmd) registerTaskFlags(c *cobra.Command) {
 	cliflags.Add(c,
 		cliflags.String(&cmd.options.Task, names.Task, "", "The task every agent receives"),
-		cliflags.String(&cmd.taskFile, names.Task+"-file", "", "File holding the task"),
+		cliflags.String(&cmd.taskFile, names.TaskFile, "", "File holding the task"),
 		cliflags.StringArray(&cmd.agents, names.Agent, nil,
 			"Agent to run, as a built-in name or name=command (repeatable)"),
 		cliflags.Int(&cmd.options.Tries, names.Tries, 1, "Tries of each agent (1-8)"),
 		cliflags.String(&cmd.source, names.Source, ".", "Local git repository to work on"),
 		cliflags.Bool(&cmd.options.IncludeUncommitted, names.IncludeUncommitted, false,
 			"Start the agents from your working folder as it is, not from the last commit"),
-		cliflags.String(&cmd.options.SetupCommand, names.SetupCmd, "",
-			"Shell command run in each copy before the agent; what it writes is not part of the change"),
+		cliflags.String(
+			&cmd.options.SetupCommand,
+			names.SetupCmd,
+			"",
+			"Shell command run in each copy before the agent; its files are not part of the change",
+		),
 		cliflags.String(&cmd.options.TestCommand, names.TestCmd, "",
 			"Shell command that tests each candidate's change"),
 		cliflags.Int(&cmd.waitingExit, names.WaitingExit, 0,
@@ -130,7 +134,10 @@ func (cmd *runCmd) run(c *cobra.Command, name string) error {
 		return err
 	}
 	runner.RetryFailed = cmd.retryFailed
-	runErr := runner.Run(ctx, comparison)
+	return report(s, comparison, runner.Run(ctx, comparison))
+}
+
+func report(s *session, comparison *compare.Comparison, runErr error) error {
 	if err := s.print(os.Stdout, comparison); err != nil {
 		return errors.Join(runErr, err)
 	}
@@ -175,17 +182,36 @@ func (cmd *runCmd) load(
 
 func (cmd *runCmd) create(ctx context.Context, name string) (*compare.Comparison, error) {
 	options := cmd.options
-	if cmd.taskFile != "" {
-		if options.Task != "" {
-			return nil, fmt.Errorf("give %s or %s, not both",
-				names.Flag(names.Task), names.Flag(names.Task+"-file"))
-		}
-		data, err := os.ReadFile(cmd.taskFile)
-		if err != nil {
-			return nil, fmt.Errorf("read the task: %w", err)
-		}
-		options.Task = string(data)
+	var err error
+	if options.Task, err = cmd.task(); err != nil {
+		return nil, err
 	}
+	if options.Agents, err = cmd.parseAgents(); err != nil {
+		return nil, err
+	}
+	if options.Source, err = compare.ResolveSource(ctx, cmd.source); err != nil {
+		return nil, err
+	}
+	return compare.New(name, options)
+}
+
+func (cmd *runCmd) task() (string, error) {
+	if cmd.taskFile == "" {
+		return cmd.options.Task, nil
+	}
+	if cmd.options.Task != "" {
+		return "", fmt.Errorf("give %s or %s, not both",
+			names.Flag(names.Task), names.Flag(names.TaskFile))
+	}
+	data, err := os.ReadFile(cmd.taskFile)
+	if err != nil {
+		return "", fmt.Errorf("read the task: %w", err)
+	}
+	return string(data), nil
+}
+
+func (cmd *runCmd) parseAgents() ([]compare.Agent, error) {
+	agents := make([]compare.Agent, 0, len(cmd.agents))
 	for _, value := range cmd.agents {
 		agent, err := compare.ParseAgent(value)
 		if err != nil {
@@ -194,17 +220,16 @@ func (cmd *runCmd) create(ctx context.Context, name string) (*compare.Comparison
 		if strings.Contains(value, "=") {
 			agent.WaitingExit, agent.LoginExit = cmd.waitingExit, cmd.loginExit
 		}
-		if missing := compare.MissingLogin(agent, options.PassEnv); len(missing) > 0 {
-			_, _ = fmt.Fprintf(os.Stderr,
+		if missing := compare.MissingLogin(agent, cmd.options.PassEnv); len(missing) > 0 {
+			_, _ = fmt.Fprintf(
+				os.Stderr,
 				"Note: %s usually needs a login. Pass one of %s with %s if the workspace has none.\n",
-				agent.Name, strings.Join(missing, ", "), names.Flag(names.PassEnv))
+				agent.Name,
+				strings.Join(missing, ", "),
+				names.Flag(names.PassEnv),
+			)
 		}
-		options.Agents = append(options.Agents, agent)
+		agents = append(agents, agent)
 	}
-	source, err := compare.ResolveSource(ctx, cmd.source)
-	if err != nil {
-		return nil, err
-	}
-	options.Source = source
-	return compare.New(name, options)
+	return agents, nil
 }

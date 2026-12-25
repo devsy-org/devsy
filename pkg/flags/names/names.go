@@ -391,6 +391,7 @@ const (
 // Compare.
 const (
 	Task               = "task"
+	TaskFile           = "task-file"
 	Agent              = "agent"
 	Tries              = "tries"
 	SetupCmd           = "setup-cmd"
