@@ -100,6 +100,13 @@ func NewComposeHelper(dockerHelper *docker.DockerHelper) (*ComposeHelper, error)
 
 	type tryFunc func() (*ComposeHelper, error)
 
+	if dockerHelper.GetRuntime().Name() == docker.RuntimeWSLC {
+		return nil, errors.New(
+			"WSL containers do not support Docker Compose yet: " +
+				"use an image or Dockerfile dev container, or use Docker",
+		)
+	}
+
 	var detectors []tryFunc
 	if dockerHelper.GetRuntime().Name() == docker.RuntimePodman {
 		detectors = []tryFunc{

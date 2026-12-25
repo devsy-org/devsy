@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -93,11 +94,20 @@ func (b *runArgsBuilder) addEnv() error {
 }
 
 func (b *runArgsBuilder) addInit() error {
+	if b.helper.IsWSLC() {
+		if isSet(b.params.Options.Init) {
+			log.Warn("WSL containers do not support init, starting without it")
+		}
+		return nil
+	}
 	b.args = b.driver.addInitArgs(b.args, b.params.Options)
 	return nil
 }
 
 func (b *runArgsBuilder) addPrivileged() error {
+	if b.helper.IsWSLC() && isSet(b.params.Options.Privileged) {
+		return errWSLCPrivileged
+	}
 	b.args = b.driver.addPrivilegedArgs(b.args, b.params.Options)
 	return nil
 }
@@ -108,7 +118,17 @@ func (b *runArgsBuilder) addPodmanArgs() error {
 }
 
 func (b *runArgsBuilder) addCapabilities() error {
-	b.args = b.driver.addCapabilityArgs(b.args, b.params.Options)
+	options := b.params.Options
+	if b.helper.IsWSLC() && len(options.SecurityOpt) > 0 {
+		log.Warnf(
+			"WSL containers do not support securityOpt, starting without it: %s",
+			strings.Join(options.SecurityOpt, ", "),
+		)
+		withoutSecurityOpt := *options
+		withoutSecurityOpt.SecurityOpt = nil
+		options = &withoutSecurityOpt
+	}
+	b.args = b.driver.addCapabilityArgs(b.args, options)
 	return nil
 }
 
@@ -118,7 +138,13 @@ func (b *runArgsBuilder) addSELinux() error {
 }
 
 func (b *runArgsBuilder) addMounts() error {
+	start := len(b.args)
 	b.args = b.driver.addMountArgs(b.args, b.params.Options)
+	if b.helper.IsWSLC() {
+		for i := start; i < len(b.args); i++ {
+			b.args[i] = stripMountConsistency(b.args[i])
+		}
+	}
 	return nil
 }
 
@@ -152,6 +178,9 @@ func (b *runArgsBuilder) addRunPlatform() error {
 	if b.params.Options.Platform == "" {
 		return nil
 	}
+	if b.helper.IsWSLC() {
+		return requireNativePlatform(b.params.Options.Platform)
+	}
 	for _, a := range b.params.ParsedConfig.RunArgs {
 		if a == "--platform" || strings.HasPrefix(a, "--platform=") {
 			return nil // explicit config wins; avoid duplicate/conflict.
@@ -175,6 +204,21 @@ func (b *runArgsBuilder) addImage() error {
 	b.args = append(b.args, b.params.Options.Image)
 	b.args = append(b.args, b.params.Options.Cmd...)
 	return nil
+}
+
+var errWSLCPrivileged = errors.New(
+	"WSL containers do not support privileged containers: remove \"privileged\" " +
+		"and features that need it, such as Docker-in-Docker, or use Docker",
+)
+
+func isSet(value *bool) bool { return value != nil && *value }
+
+func requireNativePlatform(platform string) error {
+	native := osLinux + "/" + runtime.GOARCH
+	if platform == native {
+		return nil
+	}
+	return fmt.Errorf("WSL containers only support the %s platform, not %s", native, platform)
 }
 
 func (d *dockerDriver) addPortArgs(

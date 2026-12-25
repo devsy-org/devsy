@@ -15,6 +15,7 @@ type RuntimeName string
 const (
 	RuntimeDocker  RuntimeName = "docker"
 	RuntimePodman  RuntimeName = "podman"
+	RuntimeWSLC    RuntimeName = "wslc"
 	RuntimeNerdctl RuntimeName = "nerdctl"
 )
 
@@ -87,6 +88,20 @@ func (nerdctlRuntime) GPUAvailable(ctx context.Context, h *DockerHelper) (bool, 
 	return strings.Contains(string(out), "nvidia-container-runtime"), nil
 }
 
+type wslcRuntime struct{}
+
+func (wslcRuntime) Name() RuntimeName              { return RuntimeWSLC }
+func (wslcRuntime) SupportsInternalBuildKit() bool { return false }
+func (wslcRuntime) SupportsSignalProxy() bool      { return false }
+func (wslcRuntime) SupportsMountConsistency() bool { return false }
+func (wslcRuntime) NeedsUserNamespaceArgs() bool   { return false }
+
+func (wslcRuntime) EncodeBuildLabelValue(value string) string { return value }
+
+func (wslcRuntime) GPUAvailable(context.Context, *DockerHelper) (bool, error) {
+	return false, nil
+}
+
 // DetectRuntime probes the binary at dockerCommand to determine which runtime it is.
 // The result is cached per binary path.
 func DetectRuntime(dockerCommand string) ContainerRuntime {
@@ -104,6 +119,8 @@ func RuntimeFromName(name string) (ContainerRuntime, error) {
 		return podmanRuntime{}, nil
 	case RuntimeNerdctl:
 		return nerdctlRuntime{}, nil
+	case RuntimeWSLC:
+		return wslcRuntime{}, nil
 	default:
 		return nil, fmt.Errorf("unknown container runtime %q", name)
 	}
@@ -143,6 +160,9 @@ func detect(dockerCommand string) ContainerRuntime {
 		return dockerRuntime{}
 	}
 	lower := strings.ToLower(string(out))
+	if strings.Contains(lower, "wslc") {
+		return wslcRuntime{}
+	}
 	if strings.Contains(lower, "podman") {
 		return podmanRuntime{}
 	}
