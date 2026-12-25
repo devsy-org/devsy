@@ -426,7 +426,7 @@ e2e:
     # --- integration: Linux ---
     - { group: integration, label: docker-context, seconds: 35, test_timeout: 300s, job_timeout_minutes: 10, paths: ["e2e/tests/dockercontext/**", "pkg/docker/**", "pkg/driver/docker/**", "providers/docker/**"] }
     - { group: integration, label: ide, seconds: 190, paths: ["e2e/tests/ide/**", "cmd/ide/**", "cmd/workspace/set_ide.go", "cmd/internal/browser_tunnel.go", "pkg/ide/**", "pkg/ide/opener/**", "pkg/open/**"] }
-    - { group: integration, label: machine-provider, seconds: 190, paths: ["e2e/tests/machineprovider/**", "cmd/machine/**", "cmd/provider/**", "pkg/driver/custom/**"] }
+    - { group: integration, label: machine-provider, seconds: 190, paths: ["e2e/tests/machineprovider/**", "cmd/machine/**", "cmd/provider/**", "pkg/driver/custom/**", "cmd/workspace/up/**", "cmd/workspace/prune.go", "pkg/workspace/**"] }
     - { group: integration, label: integration, seconds: 45, paths: ["e2e/tests/integration/**", "cmd/workspace/**", "pkg/workspace/**"] }
     - { group: integration, label: tunnel, seconds: 75, flake_attempts: 2, paths: ["e2e/tests/tunnel/**", "cmd/workspace/**", "pkg/tunnel/**", "internal/port/**", "pkg/credentials/**"] }
     - { group: integration, label: mcp, seconds: 25, paths: ["e2e/tests/mcp/**", "cmd/mcp/**"] }
