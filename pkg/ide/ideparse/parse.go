@@ -341,7 +341,7 @@ func GetIDEOptions(ideName string) (ide.Options, error) {
 			allowedIDEArray = append(allowedIDEArray, string(a.Name))
 		}
 
-		return nil, fmt.Errorf("unrecognized ideName %q, use one of: %v", ideName, allowedIDEArray)
+		return nil, fmt.Errorf("unrecognized ide %q, use one of: %v", ideName, allowedIDEArray)
 	}
 
 	return match.Options, nil
