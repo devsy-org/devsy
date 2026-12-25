@@ -22,7 +22,7 @@ func ListenUnix(addr string, perm os.FileMode) (net.Listener, error) {
 			addr, len(addr), limit,
 		)
 	}
-	conn, err := net.Dial("unix", addr)
+	conn, err := (&net.Dialer{}).DialContext(context.Background(), "unix", addr)
 	if err == nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("%s: address already in use", addr)
