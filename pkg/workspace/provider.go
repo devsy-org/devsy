@@ -24,6 +24,7 @@ type ProviderWithOptions struct {
 	State      *config.ProviderConfig   `json:"state,omitempty"`
 	Status     provider.InitState       `json:"status,omitempty"`
 	Deprecated bool                     `json:"deprecated,omitempty"`
+	NeedsDevsy string                   `json:"needsDevsy,omitempty"`
 }
 
 type ProviderParams struct {
@@ -53,7 +54,29 @@ func LoadProviders(
 		)
 	}
 
-	return retProviders[defaultContext.DefaultProvider], retProviders, nil
+	defaultProvider := retProviders[defaultContext.DefaultProvider]
+	if defaultProvider.NeedsDevsy != "" {
+		log.Warnf(
+			"Provider %s %s needs Devsy %s, and this is Devsy %s. "+
+				"Update Devsy, or go back with 'devsy provider rollback %s'.",
+			defaultContext.DefaultProvider,
+			defaultProvider.Config.Version,
+			defaultProvider.NeedsDevsy,
+			strings.TrimPrefix(runningDevsyVersion(), "v"),
+			defaultContext.DefaultProvider,
+		)
+	}
+
+	return defaultProvider, retProviders, nil
+}
+
+func unmetRequirement(providerConfig *provider.ProviderConfig) string {
+	versionRange := providerConfig.Requires.DevsyRange()
+	ok, err := provider.SatisfiesDevsyRange(versionRange, runningDevsyVersion())
+	if err != nil || ok {
+		return ""
+	}
+	return versionRange
 }
 
 func LoadAllProviders(
@@ -72,6 +95,7 @@ func LoadAllProviders(
 			options := provider.ToOptions(nil, nil, devsyConfig.ProviderOptions(entry.Config.Name))
 			driver := resolver.ResolveDefaultValue(entry.Config.Agent.Driver, options)
 			entry.Deprecated = driver == provider.MicrosandboxDriver
+			entry.NeedsDevsy = unmetRequirement(entry.Config)
 		}
 		status, err := provider.ResolveInitState(devsyConfig.DefaultContext, name, entry.State)
 		if err != nil {
