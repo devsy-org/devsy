@@ -126,7 +126,7 @@ func (r engineRunner) exec(
 
 func execRequest(req request) provider.ExecRequest {
 	return provider.ExecRequest{
-		Argv: req.Agent.Argv, Env: req.Agent.Env, Stdin: req.Stdin,
+		Argv: req.Agent.Argv, Env: req.Agent.Env, Stdin: req.Stdin, Output: req.output,
 		MaxStdout: provider.MaxExecOutputCap, MaxStderr: provider.MaxExecOutputCap,
 	}
 }
@@ -266,7 +266,9 @@ func (s *runService) startRequestedRun(ctx context.Context, req request, h *hist
 		return invalidFrame("invalid agent command")
 	}
 	sendPatch := collectPatch(&req, h)
-	early := &earlyResult{history: h, sendPatch: sendPatch, exit: s.exit}
+	live := &liveOutput{history: h}
+	req.output = live.write
+	early := &earlyResult{history: h, sendPatch: sendPatch, exit: s.exit, live: live}
 	req.execDone = early.finished
 	adm, output, err := s.run.Run(ctx, req, early.observe(progressFrames(req.RequestID, h)))
 	if early.sent {
@@ -282,8 +284,7 @@ func (s *runService) startRequestedRun(ctx context.Context, req request, h *hist
 	if !hasEnded(adm.Session) {
 		return frame{Type: frameError, Code: "unavailable", Message: "session has not ended"}
 	}
-	h.output("stdout", output.Stdout)
-	h.output("stderr", output.Stderr)
+	live.finish(output)
 	sendPatch()
 	terminal := s.exit(adm.Session)
 	if stopped {

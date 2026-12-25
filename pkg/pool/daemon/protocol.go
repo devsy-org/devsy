@@ -31,6 +31,7 @@ type request struct {
 
 	patchDone func([]byte, error)
 	execDone  func(provider.ExecResult)
+	output    func(stream string, data []byte)
 }
 
 type agentCommand struct {
