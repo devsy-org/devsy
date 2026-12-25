@@ -222,10 +222,11 @@ func (d *dockerDriver) runLoggedDockerCommand(
 	tail := &outputTail{limit: outputTailBytes}
 	out := io.MultiWriter(writer, tail)
 	err := d.Docker.Run(ctx, args, docker.Streams{Stdout: out, Stderr: out})
-	if err != nil && ctx.Err() != nil {
-		return fmt.Errorf("docker %s: %w", subcommand, ctx.Err())
+	failure := describeDockerFailure(subcommand, err, tail.lastLine())
+	if failure != nil && ctx.Err() != nil {
+		return fmt.Errorf("%w: %w", ctx.Err(), failure)
 	}
-	return describeDockerFailure(subcommand, err, tail.lastLine())
+	return failure
 }
 
 const outputTailBytes = 2048
