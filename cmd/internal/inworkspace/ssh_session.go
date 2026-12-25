@@ -231,12 +231,22 @@ func (cmd *sshServerCmd) endAbandonedSession(
 ) {
 	ticker := time.NewTicker(sessionGraceInterval)
 	defer ticker.Stop()
+	evictions := make(chan os.Signal, 1)
+	notifyEviction(evictions)
+	defer signal.Stop(evictions)
 	for {
 		select {
 		case <-ctx.Done():
 			abandoned.Store(true)
 			stream.Fail(context.Cause(ctx))
 			return
+		case <-evictions:
+			if stream.DetachedFor() > 0 {
+				abandoned.Store(true)
+				stream.Fail(errSessionGrace)
+				return
+			}
+			continue
 		case <-ticker.C:
 		}
 		if stream.Finished() {
