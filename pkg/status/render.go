@@ -155,11 +155,6 @@ type HumanReporter struct {
 	PlainReporter
 }
 
-// NewHumanReporter creates an ASCII-safe human reporter.
-func NewHumanReporter(out io.Writer, prefix string, labels map[Phase]string) Reporter {
-	return newHumanReporter(reporterConfig{out: out, prefix: prefix, labels: labels})
-}
-
 type reporterConfig struct {
 	out                    io.Writer
 	prefix                 string
@@ -170,12 +165,6 @@ type reporterConfig struct {
 
 func newHumanReporter(config reporterConfig) Reporter {
 	return HumanReporter{PlainReporter: newPlainReporter(config)}
-}
-
-// NewPlainReporter creates a human-readable status reporter. labels may be
-// nil; in that case the phase name is used as-is.
-func NewPlainReporter(out io.Writer, prefix string, labels map[Phase]string) Reporter {
-	return newPlainReporter(reporterConfig{out: out, prefix: prefix, labels: labels})
 }
 
 func newPlainReporter(config reporterConfig) PlainReporter {

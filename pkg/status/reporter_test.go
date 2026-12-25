@@ -206,7 +206,7 @@ func TestNewReporter_RejectsUnknownFormat(t *testing.T) {
 
 func TestHumanAndLogReportersHaveExplicitContracts(t *testing.T) {
 	var out bytes.Buffer
-	human := NewHumanReporter(&out, "", nil)
+	human := newHumanReporter(reporterConfig{out: &out, prefix: "", labels: nil})
 	if _, ok := human.(HumanReporter); !ok {
 		t.Fatalf("human reporter has type %T, want status.HumanReporter", human)
 	}

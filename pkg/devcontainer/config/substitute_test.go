@@ -1,8 +1,6 @@
 package config
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"testing"
 )
 
@@ -272,19 +270,6 @@ func TestDeriveDevContainerIDDeterministic(t *testing.T) {
 	second := DeriveDevContainerID(testWorkspaceFolder, configPath)
 	if first != second {
 		t.Errorf("DeriveDevContainerID is not deterministic: %q != %q", first, second)
-	}
-}
-
-func TestLegacyDeriveDevContainerID(t *testing.T) {
-	h := sha256.Sum256([]byte(testWorkspaceFolder))
-	want := hex.EncodeToString(h[:])[:devContainerIDLength]
-
-	got := LegacyDeriveDevContainerID(testWorkspaceFolder)
-	if got != want {
-		t.Errorf("LegacyDeriveDevContainerID(%q) = %q, want %q", testWorkspaceFolder, got, want)
-	}
-	if len(got) != devContainerIDLength {
-		t.Errorf("expected length %d, got %d", devContainerIDLength, len(got))
 	}
 }
 

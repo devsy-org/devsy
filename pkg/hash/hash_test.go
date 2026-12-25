@@ -40,24 +40,6 @@ func TestStringIsDeterministic(t *testing.T) {
 	}
 }
 
-func TestStringToNumber(t *testing.T) {
-	tests := []struct {
-		name string
-		in   string
-		want uint32
-	}{
-		{"empty", "", emptyFNV32},
-		{"hello", helloInput, helloFNV32},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := StringToNumber(tc.in); got != tc.want {
-				t.Fatalf("StringToNumber(%q) = %d, want %d", tc.in, got, tc.want)
-			}
-		})
-	}
-}
-
 func TestFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "input.txt")

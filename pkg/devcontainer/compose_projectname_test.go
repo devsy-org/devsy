@@ -48,9 +48,8 @@ func resolveProject(t *testing.T, r *runner, configDir, composeFile string) (str
 	if envFile := filepath.Join(configDir, ".env"); fileExists(envFile) {
 		projFiles.envFiles = []string{envFile}
 	}
-	project, err := compose.LoadDockerComposeProject(
-		t.Context(), projFiles.composeFiles, projFiles.envFiles,
-	)
+	project, err := compose.LoadDockerComposeProjectWithEnv(
+		t.Context(), projFiles.composeFiles, projFiles.envFiles, nil)
 	if err != nil {
 		return "", err
 	}
@@ -165,7 +164,12 @@ func TestResolveComposeProjectName_MultiFileLastNameWins(t *testing.T) {
 
 	helper := &compose.ComposeHelper{Version: testComposeVersion}
 	projFiles := composeProjectFiles{composeFiles: []string{base, over}}
-	project, err := compose.LoadDockerComposeProject(t.Context(), projFiles.composeFiles, nil)
+	project, err := compose.LoadDockerComposeProjectWithEnv(
+		t.Context(),
+		projFiles.composeFiles,
+		nil,
+		nil,
+	)
 	if err != nil {
 		t.Fatalf("load project: %v", err)
 	}
