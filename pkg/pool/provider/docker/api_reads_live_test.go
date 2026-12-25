@@ -29,9 +29,9 @@ func TestAPIReadsMatchTheCLIOnALiveDaemon(t *testing.T) {
 		return string(fast), string(slow)
 	}
 	for _, kind := range [][]string{
-		{nounContainer, "ls", flagAll, "--quiet", flagNoTrunc},
-		{kindNetwork, "ls", "--quiet", flagNoTrunc},
-		{kindNetwork, "ls", "--quiet", flagNoTrunc, flagFilter, "driver=bridge"},
+		{nounContainer, "ls", flagAll, flagQuiet, flagNoTrunc},
+		{kindNetwork, "ls", flagQuiet, flagNoTrunc},
+		{kindNetwork, "ls", flagQuiet, flagNoTrunc, flagFilter, "driver=bridge"},
 	} {
 		fast, slow := both(kind...)
 		require.Equal(t, slow, fast, kind)
