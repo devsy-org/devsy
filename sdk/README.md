@@ -109,7 +109,7 @@ version is published by hand.
    cd sdk/typescript
    npm ci && npm run build
    npm login && npm publish --access public
-   git checkout package.json
+   git checkout package.json ../python/pyproject.toml
    ```
 
 5. On the package's Settings page, add a trusted publisher for GitHub Actions:

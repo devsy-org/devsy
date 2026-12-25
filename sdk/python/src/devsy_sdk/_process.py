@@ -92,6 +92,13 @@ class Stdout:
         self._rest = b""
         self.ended = False
 
+    def chunks(self) -> Iterator[bytes]:
+        if self._rest:
+            yield self._rest
+            self._rest = b""
+        yield from self._chunks
+        self.ended = True
+
     def read(self, size: int = -1) -> bytes:
         parts = []
         while size != 0:
