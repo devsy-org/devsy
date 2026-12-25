@@ -259,15 +259,3 @@ func decodeBase64Bytes(encoded, label string) ([]byte, error) {
 func ensureActivityFile(path string) error {
 	return sharedfile.EnsureMode(path, activityFileMode)
 }
-
-// touchActivityFile records discrete legacy activity (for example fleet-server).
-func touchActivityFile(path string) {
-	if err := ensureActivityFile(path); err != nil {
-		log.Errorf("touch activity file: ensure file: %v", err)
-		return
-	}
-	now := time.Now()
-	if err := os.Chtimes(path, now, now); err != nil {
-		log.Errorf("touch activity file: %v", err)
-	}
-}
