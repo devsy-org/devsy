@@ -227,7 +227,7 @@ func writeMarker(path, sha string) error {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if errors.Is(err, os.ErrExist) {
 		return fmt.Errorf(
-			"the files to check contain %s, which devsy land writes itself",
+			"the files to check contain %s, which devsy branch merge writes itself",
 			markerFile,
 		)
 	}
