@@ -1,15 +1,15 @@
 ---
-title: Use Devsy from Go
-sidebar_label: Go SDK
+title: Use Devsy from Go or TypeScript
+sidebar_label: Go and TypeScript SDKs
 ---
 
-The Go SDK creates workspaces, runs commands in them and deletes them from your own program. It runs the installed `devsy` command, so it sees the same providers and workspaces as your terminal.
+The SDKs create workspaces, runs commands in them and deletes them from your own program. They run the installed `devsy` command, so they see the same providers and workspaces as your terminal.
 
 <Callout type="warn" title="Experimental">
-The API can change between releases. The SDK needs Devsy 1.33.0 or later.
+The APIs can change between releases. The SDKs need Devsy 1.33.0 or later.
 </Callout>
 
-## Run a command in a new workspace
+## Run a command from Go
 
 Add a provider first, for example with `devsy provider add docker`. Then add the module to your program:
 
@@ -59,10 +59,27 @@ func main() {
 }
 ```
 
+## TypeScript
+
+The TypeScript SDK needs Node 22.18 or later. It is not on npm yet, so build it from a copy of the repository:
+
+```sh
+git clone https://github.com/devsy-org/devsy
+cd devsy/sdk/typescript
+npm ci && npm run build
+node examples/quickstart.ts https://github.com/microsoft/vscode-remote-try-go sdk-try
+```
+
+The [TypeScript README](https://github.com/devsy-org/devsy/tree/main/sdk/typescript) lists every call.
+
+## Compare coding agents
+
+With Devsy 1.34.0 or later, both SDKs can run and read a [comparison](./compare-coding-agents.mdx).
+
 ## Limits
 
 - By default the SDK does not share your Git or Docker logins, GitHub CLI token, GPG agent or signing key with the workspace. `ShareHostCredentials` turns that back on.
-- This is not protection from a repository you do not trust. A `devcontainer.json` can run commands on your computer and mount your folders.
+- The SDKs refuse a source that is not [trusted](./workspace-trust.mdx) and asks for access to your computer. `TrustSource`, or `trustSource` in TypeScript, allows it and remembers the source.
 - Do not put secrets in `Env`. The values are visible in the process list, and the values given at creation are saved as plain text.
 - Canceling the context stops the local `devsy` command. Work already started can continue, so check `Status` before you retry.
 
