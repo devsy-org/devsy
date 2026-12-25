@@ -20,7 +20,7 @@ const (
 	goreleaserFile     = ".goreleaser.yml"
 	releaseWorkflow    = ".github/workflows/release.yml"
 	nonHomebrewBinary  = "devsy-linux-amd64"
-	formulaGlobPattern = `Dir\["([^"]+)"\]`
+	formulaGlobPattern = `Dir\["([^"]+)-compressed\.gz"\]`
 )
 
 var (
@@ -153,7 +153,7 @@ func TestReleaseWorkflowBuildsStagesAndUploadsTheFormulaAssets(t *testing.T) {
 	upload := findStep(t, steps, func(s releaseStep) bool {
 		return strings.Contains(s.Uses, "action-gh-release")
 	})
-	require.True(t, strings.HasSuffix(fmt.Sprint(upload.With["files"]), "/"+glob))
+	require.True(t, strings.HasSuffix(fmt.Sprint(upload.With["files"]), "/"+glob+"*"))
 }
 
 func TestReleaseWorkflowChecksAnAssetTheFormulaServes(t *testing.T) {

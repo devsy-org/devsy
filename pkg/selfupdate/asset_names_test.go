@@ -119,6 +119,9 @@ func builtBinaryNames(t *testing.T) []string {
 
 func TestOnlyTheCLIIsTakenForTheCLI(t *testing.T) {
 	names := builtBinaryNames(t)
+	for _, name := range builtBinaryNames(t) {
+		names = append(names, name+pkgconfig.CompressedAssetSuffix)
+	}
 	require.Contains(t, names, pkgconfig.WorkspaceAgentFileName(amd64Arch))
 	require.Contains(t, names, pkgconfig.WorkspaceAgentFileName(arm64Arch))
 

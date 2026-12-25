@@ -189,6 +189,7 @@ jobs:
         run: |
           go run ./hack/release_artifacts populate-dist \
             --src-dir "${{ runner.temp }}/devsy-bin" --dst-dir dist
+          go run ./hack/release_artifacts compress --dir dist
 
       - name: configure Windows build tools
         if: runner.os == 'Windows'
@@ -511,6 +512,7 @@ jobs:
         run: |
           mkdir -p "${{ runner.temp }}/devsy-bin"
           find dist -type f -name 'devsy-*-homebrew' -exec cp {} "${{ runner.temp }}/devsy-bin/" \;
+          go run ./hack/release_artifacts compress --dir "${{ runner.temp }}/devsy-bin"
 
       - name: verify Homebrew-managed update guidance
         run: |
@@ -526,7 +528,7 @@ jobs:
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           draft: true
-          files: ${{ runner.temp }}/devsy-bin/devsy-*-homebrew
+          files: ${{ runner.temp }}/devsy-bin/devsy-*-homebrew*
 
       - name: download macOS dmg artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
