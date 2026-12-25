@@ -35,10 +35,10 @@ import { toasts } from "$lib/stores/toasts.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
 import {
   workspaceJobs,
-  workspaces,
   workspacesLoadError,
   workspacesLoading,
 } from "$lib/stores/workspaces.js"
+import { userWorkspaces as workspaces } from "$lib/stores/comparisons.js"
 import type { Workspace } from "$lib/types/index.js"
 import { timeAgo } from "$lib/utils/time.js"
 import {

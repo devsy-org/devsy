@@ -27,6 +27,7 @@ import {
 } from "$lib/ipc/commands.js"
 import { goto } from "$lib/router.js"
 import { toasts } from "$lib/stores/toasts.js"
+import { workspaces as allWorkspaces } from "$lib/stores/workspaces.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
 import {
   type CompareCandidate,
@@ -247,6 +248,12 @@ onDestroy(() => clearInterval(timer))
               <div><dt class="text-xs text-muted-foreground">Lines</dt><dd class="font-mono"><span class="text-emerald-700 dark:text-emerald-300">+{candidate.insertions ?? 0}</span> <span class="text-red-700 dark:text-red-300">-{candidate.deletions ?? 0}</span></dd></div>
               <div><dt class="text-xs text-muted-foreground">Tests</dt><dd class="font-medium {testsTone(candidate.tests)}">{candidate.tests || "Not run"}</dd></div>
             </dl>
+          {/if}
+          {#if candidate.workspace && $allWorkspaces.some((ws) => ws.id === candidate.workspace)}
+            <p class="text-xs text-muted-foreground">
+              Its workspace is kept out of the Workspaces list.
+              <a class="font-medium text-foreground underline underline-offset-2" href="#/workspaces/{candidate.workspace}">Open it</a>
+            </p>
           {/if}
           {#if candidate.agentSeconds}
             <p class="text-xs text-muted-foreground">Agent time {duration(candidate.agentSeconds)}</p>
