@@ -28,7 +28,7 @@ const (
 	envSSHSessionGrace = "DEVSY_SSH_SESSION_GRACE"
 
 	resumeBannerLimit    = 64
-	resumeReattachLimit  = 45 * time.Second
+	resumeReattachLimit  = 20 * time.Second
 	resumeTeardownLimit  = 5 * time.Second
 	resumeRetryMin       = time.Second
 	resumeRetryMax       = 5 * time.Second
