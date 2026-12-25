@@ -230,45 +230,64 @@ func (e *Engine) checkSpace(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for avail, needed := range perDisk {
-		if needed*2 > avail {
+	for _, disk := range perDisk {
+		if disk.needed*2 > disk.avail {
 			return fmt.Errorf(
 				"%s has %d MB free and the data is %d MB; the move keeps twice that free",
-				j.Target.Name, avail/1024, needed/1024,
+				j.Target.Name, disk.avail/1024, disk.needed/1024,
 			)
 		}
 	}
 	return nil
 }
 
+type diskSpace struct {
+	avail, needed int64
+}
+
+const freeSpace = "| awk 'NR==2{print $(NF-2), $1}'"
+
 func (e *Engine) neededPerDisk(
 	ctx context.Context,
 	need map[string]int64,
-) (map[int64]int64, error) {
+) (map[string]diskSpace, error) {
 	j := e.Journal
 	free := map[string][]string{}
 	for i := range j.Volumes {
 		free[fmt.Sprintf("v%d", i)] = []string{
 			argRun, argRemove, argNetwork, argNone, j.HelperImage,
-			"sh", "-c", "df -Pk / | awk 'NR==2{print $4}'",
+			"sh", "-c", "df -Pk /etc/hosts " + freeSpace,
 		}
 	}
 	for i, b := range j.Binds {
-		free[fmt.Sprintf("b%d", i)] = e.onParent(b.Target, "df -Pk /p | awk 'NR==2{print $4}'")
+		free[fmt.Sprintf("b%d", i)] = e.onParent(b.Target, "df -Pk /p "+freeSpace)
 	}
-	perDisk := map[int64]int64{}
+	perDisk := map[string]diskSpace{}
 	for _, name := range sortedKeys(free) {
 		raw, err := j.Target.Run(ctx, free[name]...)
 		if err != nil {
 			return nil, err
 		}
-		avail, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil {
-			return nil, fmt.Errorf("read the free space on %s: %q", j.Target.Name, raw)
+		if err := addDisk(perDisk, raw, need[name]); err != nil {
+			return nil, fmt.Errorf("read the free space on %s: %w", j.Target.Name, err)
 		}
-		perDisk[avail] += need[name]
 	}
 	return perDisk, nil
+}
+
+func addDisk(perDisk map[string]diskSpace, line string, needed int64) error {
+	free, device, found := strings.Cut(line, " ")
+	avail, err := strconv.ParseInt(free, 10, 64)
+	if err != nil || !found {
+		return fmt.Errorf("unexpected answer %q", line)
+	}
+	disk, seen := perDisk[device]
+	if !seen || avail < disk.avail {
+		disk.avail = avail
+	}
+	disk.needed += needed
+	perDisk[device] = disk
+	return nil
 }
 
 func (e *Engine) sizes(ctx context.Context) (map[string]int64, error) {
