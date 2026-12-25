@@ -101,14 +101,6 @@ func (cmd *StopCmd) runOperation(
 	})
 }
 
-func (cmd *StopCmd) run(
-	ctx context.Context,
-	devsyConfig *config.Config,
-	client client2.BaseWorkspaceClient,
-) error {
-	return core.StopWorkspace(ctx, devsyConfig, client, cmd.stopOptions())
-}
-
 func (cmd *StopCmd) stopOptions() core.StopOptions {
 	return core.StopOptions{
 		Owner:       cmd.Owner,

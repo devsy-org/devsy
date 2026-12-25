@@ -22,7 +22,7 @@ Open **Workspaces** and click **Create Workspace**. The wizard has five steps:
 1. **Provider.** Pick an initialized provider. You cannot change it later.
 2. **Source.** Pick a template or an image, or enter a Git URL, image, or local path. For Git and local sources, **Show advanced options** lets you set the folder to open, the `devcontainer.json` path, and a prebuild repository. Git sources also get a branch, commit, or PR, and a project subfolder.
 3. **IDE.** Optional. The default is none. With Devsy 1.32.0 or later, you can also pick [coding agents](#coding-agents) here.
-4. **Review.** Check the workspace name and configuration. If the image has no build for your architecture, you can turn on **Run under emulation**.
+4. **Review.** Check the workspace name and configuration. If the image has no build for your architecture, you can turn on **Run under emulation**. With Devsy 1.33.0 or later, you can also set **Expires after**, and **Machine size** if the provider has [machine profiles](../managing-providers/manage-providers.mdx#machine-profiles). See [Expire a workspace](./stop-and-delete-a-workspace.mdx#expire-a-workspace).
 5. **Launch.** Devsy creates the workspace and streams progress, then opens your IDE if you selected one.
 
 The desktop app runs `devsy workspace up` for you. Desktop launches run without a terminal, so if a `postStartCommand` needs input, create or start the workspace in an attached CLI terminal and open it from Desktop afterward.
@@ -91,11 +91,15 @@ Desktop also lists ready-made images. The **Review** step checks that the image 
 devsy workspace up my-workspace --source container:$CONTAINER_ID
 ```
 
-Only providers that use the Docker or Apple driver support this, such as `docker`, `podman`, and `apple`. The container needs a working directory other than `/`, or setup fails with `failed to chown workspace`. You cannot use `--recreate` on these workspaces. Deleting the workspace stops the container but does not remove it.
+Only providers that use the Docker or Apple driver support this, such as `docker`, `podman`, and `apple`. Before Devsy 1.33.0, the container needs a working directory other than `/`, or setup fails with `failed to chown workspace`. You cannot use `--recreate` on these workspaces. Deleting the workspace stops the container but does not remove it.
 
 <Callout title="Devsy home">
 Pass `--home=PATH` or set `DEVSY_HOME` to change where Devsy keeps its data. Use this on WSL if a workspace tries to mount a Windows path instead of a path inside WSL.
 </Callout>
+
+With Devsy 1.33.0 or later, Devsy asks before an unknown repository or folder gets access to your computer. See [Workspace trust](./workspace-trust.mdx).
+
+Also from 1.33.0, setup on Linux keeps the owner of your own files in a local folder or host mount. Earlier versions change their owner to the container user.
 
 ## Add features and coding agents
 

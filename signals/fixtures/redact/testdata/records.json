@@ -1,0 +1,276 @@
+[
+  {
+    "name": "JSON record between plain log lines",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "INFO starting\n{\"level\":\"info\",\"Authorization\":\"Bearer {{canary:rec}}\"}\nINFO done\n",
+    "must_not_contain": [
+      "{{canary:rec}}"
+    ],
+    "must_contain": [
+      "INFO starting\n",
+      "INFO done\n"
+    ]
+  },
+  {
+    "name": "pretty printed record between plain log lines",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "public head\n{\n  \"user\": \"ann\",\n  \"Cookie\": \"{{canary:rec}}\",\n  \"nested\": {\n    \"token\": \"{{canary:rec}}\"\n  }\n}\npublic tail\n",
+    "must_not_contain": [
+      "{{canary:rec}}"
+    ],
+    "must_contain": [
+      "public head\n",
+      "\"user\": \"ann\"",
+      "public tail\n"
+    ]
+  },
+  {
+    "name": "two JSON documents on separate lines",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "{\"a\":1}\n{\"Cookie\":\"{{canary:rec}}\"}\n",
+    "must_not_contain": [
+      "{{canary:rec}}"
+    ],
+    "must_contain": [
+      "{\"a\":1}"
+    ]
+  },
+  {
+    "name": "two JSON documents in one buffer without a separator",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "{\"a\":1}{\"Cookie\":\"{{canary:rec}}\"}\n",
+    "must_not_contain": [
+      "{{canary:rec}}"
+    ],
+    "must_contain": [
+      "{\"a\":1}"
+    ]
+  },
+  {
+    "name": "two JSON documents separated by a space",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "{\"a\":1} {\"Cookie\":\"{{canary:rec}}\"}\n",
+    "must_not_contain": [
+      "{{canary:rec}}"
+    ],
+    "must_contain": [
+      "{\"a\":1}"
+    ]
+  },
+  {
+    "name": "JSON document followed by text on the same line",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "{\"a\":1} trailing Authorization: Bearer {{canary:rec}}\npublic tail\n",
+    "must_not_contain": [
+      "{{canary:rec}}"
+    ],
+    "must_contain": [
+      "{\"a\":1}",
+      "public tail"
+    ]
+  },
+  {
+    "name": "array that starts with a scalar",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "public head\n[1,\n{\"Cookie\":\"{{canary:rec}}\"}]\npublic tail",
+    "must_not_contain": [
+      "{{canary:rec}}"
+    ],
+    "must_contain": [
+      "public head\n",
+      "public tail"
+    ],
+    "expect": "public head\n[1,\n{\"Cookie\":\"{{stars:3}}\"}]\npublic tail"
+  },
+  {
+    "name": "array of objects over several lines",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "[\n  {\"id\": 1},\n  {\"password\": \"{{canary:rec}}\"}\n]\n",
+    "must_not_contain": [
+      "{{canary:rec}}"
+    ],
+    "must_contain": [
+      "\"id\": 1"
+    ],
+    "expect": "[\n  {\"id\": 1},\n  {\"password\": \"{{stars:3}}\"}\n]\n"
+  },
+  {
+    "name": "JSON record with LF line ends",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "public head\n{\n  \"Cookie\": \"{{canary:rec}}\"\n}\npublic tail",
+    "must_not_contain": [
+      "{{canary:rec}}"
+    ],
+    "must_contain": [
+      "public head",
+      "public tail"
+    ]
+  },
+  {
+    "name": "JSON record with CR line ends",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "public head\r{\r  \"Cookie\": \"{{canary:rec}}\"\r}\rpublic tail",
+    "must_not_contain": [
+      "{{canary:rec}}"
+    ],
+    "must_contain": [
+      "public head",
+      "public tail"
+    ]
+  },
+  {
+    "name": "JSON record with CRLF line ends",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "public head\r\n{\r\n  \"Cookie\": \"{{canary:rec}}\"\r\n}\r\npublic tail",
+    "must_not_contain": [
+      "{{canary:rec}}"
+    ],
+    "must_contain": [
+      "public head",
+      "public tail"
+    ]
+  },
+  {
+    "name": "unterminated record at flush",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "public head\n{\n  \"Cookie\": \"{{canary:rec}}\"\n",
+    "must_not_contain": [
+      "{{canary:rec}}"
+    ],
+    "must_contain": [
+      "public head\n"
+    ]
+  },
+  {
+    "name": "malformed record is masked through its line only",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "{\"a\": {{canary:rec}}\npublic tail\n",
+    "must_not_contain": [
+      "{{canary:rec}}"
+    ],
+    "must_contain": [
+      "public tail\n"
+    ],
+    "expect": "\"{{stars:3}}\"\npublic tail\n"
+  },
+  {
+    "name": "record with an unterminated string is masked through its line only",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "{\"a\": \"{{canary:rec}}\npublic tail\n",
+    "must_not_contain": [
+      "{{canary:rec}}"
+    ],
+    "must_contain": [
+      "public tail\n"
+    ],
+    "expect": "\"{{stars:3}}\"\npublic tail\n"
+  },
+  {
+    "name": "invalid bracketed record is masked and the next line is kept",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "[1, 2 workers] ready\npublic tail\n",
+    "expect": "\"{{stars:3}}\"\npublic tail\n"
+  },
+  {
+    "name": "brace prose is kept",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "{not json} ready\npublic tail\n",
+    "expect": "{not json} ready\npublic tail\n"
+  },
+  {
+    "name": "level tag is kept",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "[INFO] ready\n[WARN] still fine\n",
+    "expect": "[INFO] ready\n[WARN] still fine\n"
+  },
+  {
+    "name": "unrecognized plain lines pass through unchanged",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "just some plain output 42 ok\n\tindented text; a=b, c: d\n\nlast line without newline",
+    "expect": "just some plain output 42 ok\n\tindented text; a=b, c: d\n\nlast line without newline"
+  },
+  {
+    "name": "unrecognized plain line in diagnostic mode",
+    "rule": "records",
+    "mode": "diagnostic",
+    "input": "just some plain output 42 ok",
+    "expect": "just some plain output 42 ok"
+  },
+  {
+    "name": "plain line with braces in the middle is kept",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "step 3 of {total} done [ok]\n",
+    "expect": "step 3 of {total} done [ok]\n"
+  },
+  {
+    "name": "valid JSON record keeps its other fields",
+    "rule": "records",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "{\"level\":\"info\",\"msg\":\"hello\",\"n\":3}\n",
+    "expect": "{\"level\":\"info\",\"msg\":\"hello\",\"n\":3}\n"
+  },
+  {
+    "name": "two JSON documents in one diagnostic string",
+    "rule": "records",
+    "mode": "diagnostic",
+    "input": "{\"a\":1}{\"Cookie\":\"{{canary:rec}}\"}",
+    "must_not_contain": [
+      "{{canary:rec}}"
+    ],
+    "must_contain": [
+      "{\"a\":1}"
+    ]
+  },
+  {
+    "name": "JSON record between plain lines in one diagnostic string",
+    "rule": "records",
+    "mode": "diagnostic",
+    "input": "public head\n{\n  \"Cookie\": \"{{canary:rec}}\"\n}\npublic tail",
+    "must_not_contain": [
+      "{{canary:rec}}"
+    ],
+    "must_contain": [
+      "public head\n",
+      "\npublic tail"
+    ]
+  }
+]

@@ -322,3 +322,12 @@ func (s *DockerDriverTestSuite) TestRunArgsBuilder_AdditionalMountReachesArgs() 
 		b.args,
 	)
 }
+
+func (s *DockerDriverTestSuite) TestNeedsKeepID() {
+	notRoot := os.Getuid() != 0
+	s.Equal(notRoot, needsKeepID("vscode"))
+	s.Equal(notRoot, needsKeepID("1000:1000"))
+	for _, user := range []string{"", "root", "0", "0:0", "root:root"} {
+		s.False(needsKeepID(user), user)
+	}
+}

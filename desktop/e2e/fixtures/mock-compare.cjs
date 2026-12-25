@@ -1,0 +1,131 @@
+"use strict"
+const fs = require("node:fs")
+const os = require("node:os")
+const path = require("node:path")
+
+const FILE = path.join(os.tmpdir(), "devsy-mock-compare.json")
+const POLL_MS = 100
+const LIMIT_MS = 90_000
+
+function load() {
+  try {
+    return JSON.parse(fs.readFileSync(FILE, "utf8"))
+  } catch {
+    return { comparisons: {}, release: false }
+  }
+}
+
+function save(state) {
+  const temp = `${FILE}.${process.pid}`
+  fs.writeFileSync(temp, JSON.stringify(state))
+  fs.renameSync(temp, FILE)
+}
+
+function values(args, flag) {
+  return args.flatMap((arg, index) => (arg === flag ? [args[index + 1]] : []))
+}
+
+function positionals(args) {
+  const found = []
+  for (let index = 0; index < args.length; index++) {
+    if (args[index] === "--force") continue
+    if (args[index].startsWith("--")) index++
+    else found.push(args[index])
+  }
+  return found
+}
+
+function fail(message) {
+  process.stderr.write(
+    `${JSON.stringify({ kind: "error", outcome: "error", code: "UNKNOWN", message })}\n`,
+  )
+  process.exit(1)
+}
+
+function finish(name, state) {
+  const current = load()
+  const comparison = current.comparisons[name]
+  if (!comparison) return
+  comparison.pid = 0
+  comparison.candidates = comparison.candidates.map((candidate) => ({
+    ...candidate,
+    state,
+    ...(state === "changed"
+      ? { files: 1, insertions: 1, deletions: 1, agentSeconds: 2 }
+      : {}),
+  }))
+  comparison.review =
+    state === "changed"
+      ? comparison.candidates.map((candidate) => ({
+          id: candidate.id,
+          files: [
+            { path: "greet.py", status: "modified", added: 1, removed: 1 },
+          ],
+        }))
+      : []
+  save(current)
+}
+
+function run(args, name) {
+  const state = load()
+  if (state.comparisons[name]) fail("comparison already exists")
+  const agents = values(args, "--agent").map((entry) => entry.split("=")[0])
+  state.comparisons[name] = {
+    name,
+    created: new Date().toISOString(),
+    pid: process.pid,
+    options: {
+      task: values(args, "--task")[0] ?? "",
+      source: values(args, "--source")[0] ?? "",
+      agents: agents.map((agent) => ({ name: agent, command: "" })),
+      tries: Number(values(args, "--tries")[0] ?? 1),
+    },
+    candidates: agents.map((agent) => ({
+      id: agent,
+      agent,
+      try: 1,
+      state: "running",
+      step: "running agent",
+    })),
+  }
+  state.release = false
+  save(state)
+  const started = Date.now()
+  const timer = setInterval(() => {
+    const current = load()
+    const comparison = current.comparisons[name]
+    const cancelled = comparison?.cancel
+    if (comparison && !cancelled && !current.release) {
+      if (Date.now() - started < LIMIT_MS) return
+    }
+    clearInterval(timer)
+    finish(name, cancelled ? "cancelled" : "changed")
+  }, POLL_MS)
+}
+
+module.exports = function compare(args, out) {
+  const [verb, name, candidate] = positionals(args)
+  const state = load()
+  if (verb === "run") return run(args, name)
+  if (verb === "status") {
+    if (!name) return out(JSON.stringify(Object.values(state.comparisons)))
+    if (!state.comparisons[name]) fail(`comparison ${name} not found`)
+    return out(JSON.stringify(state.comparisons[name]))
+  }
+  const comparison = state.comparisons[name]
+  if (!comparison) fail(`comparison ${name} not found`)
+  if (verb === "diff")
+    return out(
+      'diff --git a/greet.py b/greet.py\n-    return "Hi"\n+    return "Hello"',
+    )
+  if (verb === "cancel") comparison.cancel = true
+  if (verb === "keep")
+    comparison.candidates = comparison.candidates.map((entry) =>
+      entry.id === candidate
+        ? { ...entry, branch: `compare/${name}-${candidate}` }
+        : entry,
+    )
+  if (verb === "delete") delete state.comparisons[name]
+  save(state)
+  out("")
+}

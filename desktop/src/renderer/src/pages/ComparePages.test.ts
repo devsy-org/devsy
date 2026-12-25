@@ -14,6 +14,7 @@ import {
   compareStatus,
 } from "$lib/ipc/commands.js"
 import { goto } from "$lib/router.js"
+import { providers, providersLoading } from "$lib/stores/providers.js"
 import type { Comparison } from "$shared/compare.js"
 import CompareDetailPage from "./CompareDetailPage.svelte"
 import ComparePage from "./ComparePage.svelte"
@@ -155,5 +156,25 @@ describe("compare screens", () => {
     await waitFor(() =>
       expect(compareKeep).toHaveBeenCalledWith("tax", "quick"),
     )
+  })
+
+  it("asks for a provider before a comparison can start", async () => {
+    providers.set([])
+    providersLoading.set(false)
+    render(ComparePage)
+    const start = await screen.findByRole("button", {
+      name: "Start comparison",
+    })
+    expect((start as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole("link", { name: "Go to Providers" })).toBeTruthy()
+    providersLoading.set(true)
+  })
+
+  it("holds keep while the run is still going", async () => {
+    vi.mocked(compareStatus).mockResolvedValue({ ...finished, running: true })
+    render(CompareDetailPage, { params: { name: "tax" } })
+    const keep = await screen.findByRole("button", { name: "Keep this one" })
+    expect((keep as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(/once the other candidates finish/)).toBeTruthy()
   })
 })

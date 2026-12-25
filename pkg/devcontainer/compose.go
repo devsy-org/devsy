@@ -91,6 +91,7 @@ type composeUpParams struct {
 	overrideImageName    string
 	imageDetails         *config.ImageDetails
 	additionalLabels     map[string]string
+	userNamespace        string
 }
 
 func (r *runner) composeHelper() (*compose.ComposeHelper, error) {
@@ -1166,6 +1167,11 @@ func (r *runner) generateComposeUpOverride(
 		imageDetails:         imageDetails,
 		additionalLabels:     additionalLabels,
 		secretsMountRequired: len(start.options.SecretsMount) > 0,
+		userNamespace: driver.ComposeUserNamespace(
+			ctx,
+			r.driver,
+			composeContainerUser(meta.mergedConfig, params.composeService, imageDetails),
+		),
 	})
 	if err != nil {
 		return composeOverrideFile{}, fmt.Errorf("extend docker-compose up: %w", err)

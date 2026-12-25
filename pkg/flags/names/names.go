@@ -380,6 +380,7 @@ const (
 	Trust              = "trust"
 	RequireTrust       = "require-trust"
 	TrustRepositories  = "trust-repositories"
+	TrustRepository    = "trust-repository"
 	Yes                = "yes"
 	Merge              = "merge"
 	Method             = "method"
@@ -400,7 +401,6 @@ const (
 	WaitingExit        = "waiting-exit"
 	LoginExit          = "login-exit"
 	RetryFailed        = "retry-failed"
-	TrustRepository    = "trust-repository"
 	Branch             = "branch"
 	Message            = "message"
 )

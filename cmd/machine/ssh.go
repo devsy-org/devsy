@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"al.essio.dev/pkg/shellescape"
@@ -16,6 +17,7 @@ import (
 	"github.com/devsy-org/devsy/internal/pty"
 	devagent "github.com/devsy-org/devsy/pkg/agent"
 	"github.com/devsy-org/devsy/pkg/client"
+	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
 	"github.com/devsy-org/devsy/pkg/flags/names"
@@ -219,7 +221,8 @@ func StartSSHSession(ctx context.Context, options StartSSHSessionOptions) error 
 	if err != nil {
 		return err
 	}
-	return transport.RunManaged(transport.RunManagedOptions{
+	var outcome sessionOutcome
+	err = transport.RunManaged(transport.RunManagedOptions{
 		Parent:        ctx,
 		Conn:          conn,
 		TransportSide: transport.SideProvider,
@@ -233,14 +236,46 @@ func StartSSHSession(ctx context.Context, options StartSSHSessionOptions) error 
 			}
 			defer func() { _ = sshClient.Close() }()
 
-			return RunSSHSession(ctx, sshClient, RunSSHSessionOptions{
+			outcome.started.Store(true)
+			runErr := RunSSHSession(ctx, sshClient, RunSSHSessionOptions{
 				Command:         options.Command,
 				AgentForwarding: options.AgentForwarding,
 				SessionOptions:  options.SessionOptions,
 				Stderr:          options.Stderr,
 			})
+			outcome.result.Store(&runErr)
+			return runErr
 		},
 	})
+	return outcome.resolve(ctx, err)
+}
+
+type sessionOutcome struct {
+	started atomic.Bool
+	result  atomic.Pointer[error]
+}
+
+func (o *sessionOutcome) resolve(ctx context.Context, err error) error {
+	if !o.started.Load() {
+		return err
+	}
+	result := o.result.Load()
+	if result == nil {
+		return clierr.ErrConnectionLost
+	}
+	sessionErr := *result
+	if sessionErr == nil {
+		return nil
+	}
+	if _, exited := errors.AsType[*ssh.ExitError](sessionErr); exited {
+		return sessionErr
+	}
+	_, missing := errors.AsType[*ssh.ExitMissingError](sessionErr)
+	if missing || ctx.Err() != nil {
+		log.Debugf("session ended without an exit status: %v", sessionErr)
+		return clierr.ErrConnectionLost
+	}
+	return err
 }
 
 func RunSSHSession(ctx context.Context, sshClient *ssh.Client, options RunSSHSessionOptions) error {

@@ -1,0 +1,69 @@
+---
+title: Use Devsy from Go
+sidebar_label: Go SDK
+---
+
+The Go SDK creates workspaces, runs commands in them and deletes them from your own program. It runs the installed `devsy` command, so it sees the same providers and workspaces as your terminal.
+
+<Callout type="warn" title="Experimental">
+The API can change between releases. The SDK needs Devsy 1.33.0 or later.
+</Callout>
+
+## Run a command in a new workspace
+
+Add a provider first, for example with `devsy provider add docker`. Then add the module to your program:
+
+```sh
+go get github.com/devsy-org/devsy/sdk/go@main
+```
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+
+	devsy "github.com/devsy-org/devsy/sdk/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := devsy.New(devsy.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	workspace, err := client.Create(ctx, devsy.CreateOptions{
+		Name:   "task-42",
+		Source: "https://github.com/microsoft/vscode-remote-try-go",
+		Log:    os.Stderr,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer func() {
+		if err := client.Delete(ctx, workspace.Name, devsy.DeleteOptions{}); err != nil {
+			log.Print(err)
+		}
+	}()
+
+	err = client.Exec(ctx, workspace.Name, devsy.Command{
+		Args:   []string{"go", "version"},
+		Stdout: os.Stdout,
+		Stderr: os.Stderr,
+	})
+	if err != nil {
+		log.Print(err)
+	}
+}
+```
+
+## Limits
+
+- By default the SDK does not share your Git or Docker logins, GitHub CLI token, GPG agent or signing key with the workspace. `ShareHostCredentials` turns that back on.
+- This is not protection from a repository you do not trust. A `devcontainer.json` can run commands on your computer and mount your folders.
+- Do not put secrets in `Env`. The values are visible in the process list, and the values given at creation are saved as plain text.
+- Canceling the context stops the local `devsy` command. Work already started can continue, so check `Status` before you retry.
+
+The [SDK README](https://github.com/devsy-org/devsy/tree/main/sdk/go) lists every call, the error values and how to use the CLI from other languages.

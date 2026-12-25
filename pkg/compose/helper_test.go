@@ -2,7 +2,10 @@ package compose
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -301,4 +304,42 @@ func (s *HelperTestSuite) TestNewComposeHelperNonPodmanFallbackUsesPodman() {
 	}
 
 	s.Contains([]string{testDockerCmd, testPodmanCmd}, ch.Command)
+}
+
+func (s *HelperTestSuite) TestTeardownDropsProjectDirectoryForPodmanCompose() {
+	if runtime.GOOS == goosWindows {
+		s.T().Skip("needs a shell script")
+	}
+	const composeFile = "c.yml"
+	directory := s.T().TempDir()
+	for _, test := range []struct {
+		version  string
+		wantArgs []string
+		wantDir  string
+	}{
+		{
+			version:  "podman-compose version 1.5.0",
+			wantArgs: []string{projectNameFlag, "p", "-f", composeFile, "stop"},
+			wantDir:  directory,
+		},
+		{
+			version: "Docker Compose version v2.37.1",
+			wantArgs: []string{
+				projectNameFlag, "p", projectDirectoryFlag, directory, "-f", composeFile, "stop",
+			},
+		},
+	} {
+		command := filepath.Join(s.T().TempDir(), "compose")
+		script := "#!/bin/sh\necho '" + test.version + "'\n"
+		err := os.WriteFile(command, []byte(script), 0o700) //nolint:gosec // executable script
+		s.Require().NoError(err)
+		helper := &ComposeHelper{Command: command}
+		args := []string{projectDirectoryFlag, directory, "-f", composeFile}
+
+		cmd := helper.teardownCmd(context.Background(), "p", args, "stop")
+
+		s.Equal(test.wantArgs, cmd.Args[1:])
+		s.Equal(test.wantDir, cmd.Dir)
+		s.Equal(projectDirectoryFlag, args[0])
+	}
 }

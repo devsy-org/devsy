@@ -26,6 +26,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/random"
 	"github.com/devsy-org/devsy/pkg/status"
+	"github.com/devsy-org/devsy/pkg/trust"
 	"github.com/devsy-org/devsy/pkg/version"
 	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 )
@@ -228,6 +229,9 @@ func (r *runner) start(
 	}
 	options := r.config
 	options.RestrictHostAccess = !r.TrustRepository
+	if r.TrustRepository {
+		options.HostTrust = trust.Granted
+	}
 	options.WaitFor = string(setup.PhasePostCreate)
 	result, err := up.RunHeadless(ctx, workspaceClient, up.HeadlessOptions{
 		GlobalFlags: r.GlobalFlags,

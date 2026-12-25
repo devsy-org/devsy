@@ -145,3 +145,49 @@ func TestGenerateDockerComposeUpProjectWithoutWorkspaceConfig(t *testing.T) {
 		})
 	}
 }
+
+func generateComposeTestProject(userNamespace, serviceNamespace string) *composetypes.Project {
+	r := &runner{workspaceConfig: testWorkspaceInfo()}
+	r.workspaceConfig.CLIOptions.GPUAvailability = stringFalse
+	return r.generateDockerComposeUpProject(&composeUpParams{
+		parsedConfig: &config.SubstitutedConfig{Config: &config.DevContainerConfig{}},
+		composeService: &composetypes.ServiceConfig{
+			Name:       composeSecretTestServiceName,
+			UserNSMode: serviceNamespace,
+		},
+		imageDetails:  &config.ImageDetails{},
+		mergedConfig:  &config.MergedDevContainerConfig{},
+		userNamespace: userNamespace,
+	})
+}
+
+func TestGenerateDockerComposeUpProjectSetsUserNamespaceOutsideAPod(t *testing.T) {
+	project := generateComposeTestProject("keep-id", "")
+
+	require.Equal(t, "keep-id", project.Services[composeSecretTestServiceName].UserNSMode)
+	require.Equal(t, map[string]bool{"in_pod": false}, project.Extensions["x-podman"])
+}
+
+func TestGenerateDockerComposeUpProjectLeavesUserNamespaceAlone(t *testing.T) {
+	for _, project := range []*composetypes.Project{
+		generateComposeTestProject("", ""),
+		generateComposeTestProject("keep-id", "host"),
+	} {
+		require.Empty(t, project.Services[composeSecretTestServiceName].UserNSMode)
+		require.Empty(t, project.Extensions)
+	}
+}
+
+func TestComposeContainerUser(t *testing.T) {
+	image := &config.ImageDetails{}
+	image.Config.User = "image"
+	service := &composetypes.ServiceConfig{User: "service"}
+	merged := &config.MergedDevContainerConfig{}
+
+	require.Equal(t, "image", composeContainerUser(merged, &composetypes.ServiceConfig{}, image))
+	require.Equal(t, "service", composeContainerUser(merged, service, image))
+	merged.ContainerUser = "container"
+	require.Equal(t, "container", composeContainerUser(merged, service, image))
+	merged.RemoteUser = "remote"
+	require.Equal(t, "remote", composeContainerUser(merged, service, image))
+}

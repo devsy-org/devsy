@@ -1,0 +1,1062 @@
+[
+  {
+    "name": "bearer colon (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "upstream said bearer:{{canary:ft0}} retry",
+    "must_not_contain": [
+      "{{canary:ft0}}"
+    ],
+    "must_contain": [
+      "retry"
+    ],
+    "expect": "upstream said bearer:{{stars:3}} retry"
+  },
+  {
+    "name": "bearer colon (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "upstream said bearer:{{canary:ft0}} retry",
+    "must_not_contain": [
+      "{{canary:ft0}}"
+    ],
+    "must_contain": [
+      "retry"
+    ],
+    "expect": "upstream said bearer:{{stars:3}} retry"
+  },
+  {
+    "name": "Bearer space (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "upstream said Bearer {{canary:ft1}} retry",
+    "must_not_contain": [
+      "{{canary:ft1}}"
+    ],
+    "must_contain": [
+      "retry"
+    ],
+    "expect": "upstream said Bearer {{stars:3}} retry"
+  },
+  {
+    "name": "Bearer space (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "upstream said Bearer {{canary:ft1}} retry",
+    "must_not_contain": [
+      "{{canary:ft1}}"
+    ],
+    "must_contain": [
+      "retry"
+    ],
+    "expect": "upstream said Bearer {{stars:3}} retry"
+  },
+  {
+    "name": "password colon space (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "password: {{canary:ft2}} retry",
+    "must_not_contain": [
+      "{{canary:ft2}}"
+    ],
+    "must_contain": [
+      "retry"
+    ]
+  },
+  {
+    "name": "password colon space (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "password: {{canary:ft2}} retry",
+    "must_not_contain": [
+      "{{canary:ft2}}"
+    ],
+    "must_contain": [
+      "retry"
+    ]
+  },
+  {
+    "name": "password equals (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "password={{canary:ft3}} retry",
+    "must_not_contain": [
+      "{{canary:ft3}}"
+    ],
+    "must_contain": [
+      "retry"
+    ]
+  },
+  {
+    "name": "password equals (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "password={{canary:ft3}} retry",
+    "must_not_contain": [
+      "{{canary:ft3}}"
+    ],
+    "must_contain": [
+      "retry"
+    ]
+  },
+  {
+    "name": "token equals (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "token={{canary:ft4}} retry",
+    "must_not_contain": [
+      "{{canary:ft4}}"
+    ],
+    "must_contain": [
+      "retry"
+    ]
+  },
+  {
+    "name": "token equals (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "token={{canary:ft4}} retry",
+    "must_not_contain": [
+      "{{canary:ft4}}"
+    ],
+    "must_contain": [
+      "retry"
+    ]
+  },
+  {
+    "name": "secret equals (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "secret={{canary:ft5}} retry",
+    "must_not_contain": [
+      "{{canary:ft5}}"
+    ],
+    "must_contain": [
+      "retry"
+    ]
+  },
+  {
+    "name": "secret equals (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "secret={{canary:ft5}} retry",
+    "must_not_contain": [
+      "{{canary:ft5}}"
+    ],
+    "must_contain": [
+      "retry"
+    ]
+  },
+  {
+    "name": "api_key equals (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "api_key={{canary:ft6}} retry",
+    "must_not_contain": [
+      "{{canary:ft6}}"
+    ],
+    "must_contain": [
+      "retry"
+    ]
+  },
+  {
+    "name": "api_key equals (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "api_key={{canary:ft6}} retry",
+    "must_not_contain": [
+      "{{canary:ft6}}"
+    ],
+    "must_contain": [
+      "retry"
+    ]
+  },
+  {
+    "name": "Set-Cookie sid (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "Set-Cookie: sid={{canary:ft7}}; theme=dark",
+    "must_not_contain": [
+      "{{canary:ft7}}"
+    ]
+  },
+  {
+    "name": "Set-Cookie sid (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "Set-Cookie: sid={{canary:ft7}}; theme=dark",
+    "must_not_contain": [
+      "{{canary:ft7}}"
+    ]
+  },
+  {
+    "name": "access_token in a query (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "GET /cb?access_token={{canary:ft8}}&next=1 retry",
+    "must_not_contain": [
+      "{{canary:ft8}}"
+    ]
+  },
+  {
+    "name": "access_token in a query (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "GET /cb?access_token={{canary:ft8}}&next=1 retry",
+    "must_not_contain": [
+      "{{canary:ft8}}"
+    ]
+  },
+  {
+    "name": "X-Api-Key header text (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "X-Api-Key: {{canary:ft9}}",
+    "must_not_contain": [
+      "{{canary:ft9}}"
+    ]
+  },
+  {
+    "name": "X-Api-Key header text (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "X-Api-Key: {{canary:ft9}}",
+    "must_not_contain": [
+      "{{canary:ft9}}"
+    ]
+  },
+  {
+    "name": "quoted password with spaces (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "password: \"{{canary:ft10}} two words\" retry",
+    "must_not_contain": [
+      "{{canary:ft10}}"
+    ],
+    "must_contain": [
+      "retry"
+    ]
+  },
+  {
+    "name": "quoted password with spaces (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "password: \"{{canary:ft10}} two words\" retry",
+    "must_not_contain": [
+      "{{canary:ft10}}"
+    ],
+    "must_contain": [
+      "retry"
+    ]
+  },
+  {
+    "name": "single quoted libpq password (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "host=db user=app password='{{canary:ft11}} two' dbname=devsy",
+    "must_not_contain": [
+      "{{canary:ft11}}"
+    ],
+    "must_contain": [
+      "dbname=devsy"
+    ]
+  },
+  {
+    "name": "single quoted libpq password (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "host=db user=app password='{{canary:ft11}} two' dbname=devsy",
+    "must_not_contain": [
+      "{{canary:ft11}}"
+    ],
+    "must_contain": [
+      "dbname=devsy"
+    ]
+  },
+  {
+    "name": "password with backslash-escaped quote (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "host=db password='{{canary:ft12}}\\' tail-{{canary:ft12}}' user=app",
+    "must_not_contain": [
+      "{{canary:ft12}}"
+    ],
+    "must_contain": [
+      "user=app"
+    ]
+  },
+  {
+    "name": "password with backslash-escaped quote (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "host=db password='{{canary:ft12}}\\' tail-{{canary:ft12}}' user=app",
+    "must_not_contain": [
+      "{{canary:ft12}}"
+    ],
+    "must_contain": [
+      "user=app"
+    ]
+  },
+  {
+    "name": "query password (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "postgres://db.internal/devsy?sslmode=require&password={{canary:ft13}}&user=app",
+    "must_not_contain": [
+      "{{canary:ft13}}"
+    ],
+    "must_contain": [
+      "user=app"
+    ]
+  },
+  {
+    "name": "query password (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "postgres://db.internal/devsy?sslmode=require&password={{canary:ft13}}&user=app",
+    "must_not_contain": [
+      "{{canary:ft13}}"
+    ],
+    "must_contain": [
+      "user=app"
+    ]
+  },
+  {
+    "name": "sslpassword (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "bad sslpassword={{canary:ft14}}",
+    "must_not_contain": [
+      "{{canary:ft14}}"
+    ]
+  },
+  {
+    "name": "sslpassword (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "bad sslpassword={{canary:ft14}}",
+    "must_not_contain": [
+      "{{canary:ft14}}"
+    ]
+  },
+  {
+    "name": "Basic credential (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "upstream wants basic {{b64:foo:{{canary:ft15}}}}",
+    "must_not_contain": [
+      "{{canary:ft15}}",
+      "{{b64:foo:{{canary:ft15}}}}",
+      "{{b64raw:foo:{{canary:ft15}}}}"
+    ]
+  },
+  {
+    "name": "Basic credential (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "upstream wants basic {{b64:foo:{{canary:ft15}}}}",
+    "must_not_contain": [
+      "{{canary:ft15}}",
+      "{{b64:foo:{{canary:ft15}}}}",
+      "{{b64raw:foo:{{canary:ft15}}}}"
+    ]
+  },
+  {
+    "name": "Authorization Basic (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "sent Authorization: Basic {{b64:user:{{canary:ft16}}}}",
+    "must_not_contain": [
+      "{{canary:ft16}}",
+      "{{b64:user:{{canary:ft16}}}}"
+    ]
+  },
+  {
+    "name": "Authorization Basic (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "sent Authorization: Basic {{b64:user:{{canary:ft16}}}}",
+    "must_not_contain": [
+      "{{canary:ft16}}",
+      "{{b64:user:{{canary:ft16}}}}"
+    ]
+  },
+  {
+    "name": "dvsy API key shape (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "bad dvsy_AAAA1111_{{canary:ft17}} here",
+    "must_not_contain": [
+      "{{canary:ft17}}"
+    ],
+    "must_contain": [
+      "here"
+    ]
+  },
+  {
+    "name": "dvsy API key shape (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "bad dvsy_AAAA1111_{{canary:ft17}} here",
+    "must_not_contain": [
+      "{{canary:ft17}}"
+    ],
+    "must_contain": [
+      "here"
+    ]
+  },
+  {
+    "name": "session token shape (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "bad sess_{{canary:ft18}} here",
+    "must_not_contain": [
+      "{{canary:ft18}}"
+    ],
+    "must_contain": [
+      "here"
+    ]
+  },
+  {
+    "name": "session token shape (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "bad sess_{{canary:ft18}} here",
+    "must_not_contain": [
+      "{{canary:ft18}}"
+    ],
+    "must_contain": [
+      "here"
+    ]
+  },
+  {
+    "name": "truncated JSON body (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "{\"user\":\"ann\",\"password\":\"{{canary:ft19}}\",\"api_key\":\"x-{{canary:ft19}}",
+    "must_not_contain": [
+      "{{canary:ft19}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\""
+    ]
+  },
+  {
+    "name": "truncated JSON body (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "{\"user\":\"ann\",\"password\":\"{{canary:ft19}}\",\"api_key\":\"x-{{canary:ft19}}",
+    "must_not_contain": [
+      "{{canary:ft19}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\""
+    ]
+  },
+  {
+    "name": "JSON-ish text with unquoted value (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "body {\"token\": {{canary:ft20}}, \"ok\": true",
+    "must_not_contain": [
+      "{{canary:ft20}}"
+    ]
+  },
+  {
+    "name": "JSON-ish text with unquoted value (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "body {\"token\": {{canary:ft20}}, \"ok\": true",
+    "must_not_contain": [
+      "{{canary:ft20}}"
+    ]
+  },
+  {
+    "name": "path segment with pwd is kept",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "GET /reports/pwd=summary ok",
+    "expect": "GET /reports/pwd=summary ok"
+  },
+  {
+    "name": "basic in prose is kept",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "basic validation failed",
+    "expect": "basic validation failed"
+  },
+  {
+    "name": "ordinary key value pairs are kept",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "level=info user=app route=/v1/orgs status=200",
+    "expect": "level=info user=app route=/v1/orgs status=200"
+  },
+  {
+    "name": "double quoted value with spaces (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "login password=\"{{canary:qa}} {{canary:qb}}\" retry",
+    "must_not_contain": [
+      "{{canary:qa}}",
+      "{{canary:qb}}"
+    ],
+    "must_contain": [
+      "retry"
+    ]
+  },
+  {
+    "name": "single quoted value with escaped quote (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "login token='{{canary:qc}}\\'s {{canary:qd}}' retry",
+    "must_not_contain": [
+      "{{canary:qc}}",
+      "{{canary:qd}}"
+    ],
+    "must_contain": [
+      "retry"
+    ]
+  },
+  {
+    "name": "DSN before quoted password (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "postgres://app:{{canary:ro1}}@db.internal:5432/x password=\"{{canary:ro2}} {{canary:ro3}}\" tail",
+    "must_not_contain": [
+      "{{canary:ro1}}",
+      "{{canary:ro2}}",
+      "{{canary:ro3}}"
+    ],
+    "must_contain": [
+      "tail"
+    ]
+  },
+  {
+    "name": "quoted password before DSN (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "password=\"{{canary:ro2}} {{canary:ro3}}\" postgres://app:{{canary:ro1}}@db.internal:5432/x tail",
+    "must_not_contain": [
+      "{{canary:ro1}}",
+      "{{canary:ro2}}",
+      "{{canary:ro3}}"
+    ],
+    "must_contain": [
+      "tail"
+    ]
+  },
+  {
+    "name": "DSN then quoted password containing an at sign (redact)",
+    "rule": "free_text",
+    "mode": "redact",
+    "input": "postgres://app:{{canary:ro1}}@db.internal:5432/x password=\"{{canary:ro4}}@x {{canary:ro5}}\" tail",
+    "must_not_contain": [
+      "{{canary:ro1}}",
+      "{{canary:ro4}}",
+      "{{canary:ro5}}"
+    ],
+    "must_contain": [
+      "tail"
+    ]
+  },
+  {
+    "name": "double quoted value with spaces (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "login password=\"{{canary:qa}} {{canary:qb}}\" retry",
+    "must_not_contain": [
+      "{{canary:qa}}",
+      "{{canary:qb}}"
+    ],
+    "must_contain": [
+      "retry"
+    ]
+  },
+  {
+    "name": "single quoted value with escaped quote (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "login token='{{canary:qc}}\\'s {{canary:qd}}' retry",
+    "must_not_contain": [
+      "{{canary:qc}}",
+      "{{canary:qd}}"
+    ],
+    "must_contain": [
+      "retry"
+    ]
+  },
+  {
+    "name": "DSN before quoted password (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "postgres://app:{{canary:ro1}}@db.internal:5432/x password=\"{{canary:ro2}} {{canary:ro3}}\" tail",
+    "must_not_contain": [
+      "{{canary:ro1}}",
+      "{{canary:ro2}}",
+      "{{canary:ro3}}"
+    ],
+    "must_contain": [
+      "tail"
+    ]
+  },
+  {
+    "name": "quoted password before DSN (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "password=\"{{canary:ro2}} {{canary:ro3}}\" postgres://app:{{canary:ro1}}@db.internal:5432/x tail",
+    "must_not_contain": [
+      "{{canary:ro1}}",
+      "{{canary:ro2}}",
+      "{{canary:ro3}}"
+    ],
+    "must_contain": [
+      "tail"
+    ]
+  },
+  {
+    "name": "DSN then quoted password containing an at sign (diagnostic)",
+    "rule": "free_text",
+    "mode": "diagnostic",
+    "input": "postgres://app:{{canary:ro1}}@db.internal:5432/x password=\"{{canary:ro4}}@x {{canary:ro5}}\" tail",
+    "must_not_contain": [
+      "{{canary:ro1}}",
+      "{{canary:ro4}}",
+      "{{canary:ro5}}"
+    ],
+    "must_contain": [
+      "tail"
+    ]
+  },
+  {
+    "name": "SECRET_KEY equals (redact)",
+    "mode": "redact",
+    "input": "deploy SECRET_KEY={{canary:k1}} tail",
+    "must_not_contain": [
+      "{{canary:k1}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "SECRET_KEY equals (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "deploy SECRET_KEY={{canary:k1}} tail",
+    "must_not_contain": [
+      "{{canary:k1}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "camelCase key with colon (redact)",
+    "mode": "redact",
+    "input": "deploy secretKey: {{canary:k2}} tail",
+    "must_not_contain": [
+      "{{canary:k2}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "camelCase key with colon (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "deploy secretKey: {{canary:k2}} tail",
+    "must_not_contain": [
+      "{{canary:k2}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "session_cookie equals (redact)",
+    "mode": "redact",
+    "input": "deploy session_cookie={{canary:k3}} tail",
+    "must_not_contain": [
+      "{{canary:k3}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "session_cookie equals (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "deploy session_cookie={{canary:k3}} tail",
+    "must_not_contain": [
+      "{{canary:k3}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "flag with space (redact)",
+    "mode": "redact",
+    "input": "run --password {{canary:k4}} tail",
+    "must_not_contain": [
+      "{{canary:k4}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "flag with space (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "run --password {{canary:k4}} tail",
+    "must_not_contain": [
+      "{{canary:k4}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "flag with equals (redact)",
+    "mode": "redact",
+    "input": "run --password={{canary:k5}} tail",
+    "must_not_contain": [
+      "{{canary:k5}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "flag with equals (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "run --password={{canary:k5}} tail",
+    "must_not_contain": [
+      "{{canary:k5}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "go sql DSN without scheme (redact)",
+    "mode": "redact",
+    "input": "dial app:{{canary:k6}}@tcp(db.internal:3306)/app tail",
+    "must_not_contain": [
+      "{{canary:k6}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "go sql DSN without scheme (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "dial app:{{canary:k6}}@tcp(db.internal:3306)/app tail",
+    "must_not_contain": [
+      "{{canary:k6}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "flag with quoted value (redact)",
+    "mode": "redact",
+    "input": "run --password \"{{canary:k7}} {{canary:k8}}\" tail",
+    "must_not_contain": [
+      "{{canary:k7}}",
+      "{{canary:k8}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "flag with quoted value (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "run --password \"{{canary:k7}} {{canary:k8}}\" tail",
+    "must_not_contain": [
+      "{{canary:k7}}",
+      "{{canary:k8}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "DSN without scheme then key (redact)",
+    "mode": "redact",
+    "input": "app:{{canary:k9}}@tcp(db.internal:3306)/app password='{{canary:k10}} two' tail",
+    "must_not_contain": [
+      "{{canary:k9}}",
+      "{{canary:k10}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "DSN without scheme then key (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "app:{{canary:k9}}@tcp(db.internal:3306)/app password='{{canary:k10}} two' tail",
+    "must_not_contain": [
+      "{{canary:k9}}",
+      "{{canary:k10}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "key then DSN without scheme (redact)",
+    "mode": "redact",
+    "input": "password='{{canary:k11}} two' app:{{canary:k12}}@tcp(db.internal:3306)/app tail",
+    "must_not_contain": [
+      "{{canary:k11}}",
+      "{{canary:k12}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "key then DSN without scheme (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "password='{{canary:k11}} two' app:{{canary:k12}}@tcp(db.internal:3306)/app tail",
+    "must_not_contain": [
+      "{{canary:k11}}",
+      "{{canary:k12}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "failed colon password (redact)",
+    "mode": "redact",
+    "input": "login failed:password={{canary:k13}} tail",
+    "must_not_contain": [
+      "{{canary:k13}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "failed colon password (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "login failed:password={{canary:k13}} tail",
+    "must_not_contain": [
+      "{{canary:k13}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "dotted token key (redact)",
+    "mode": "redact",
+    "input": "cfg.token={{canary:k14}} tail",
+    "must_not_contain": [
+      "{{canary:k14}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "dotted token key (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "cfg.token={{canary:k14}} tail",
+    "must_not_contain": [
+      "{{canary:k14}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "bare cookie key (redact)",
+    "mode": "redact",
+    "input": "ctx cookie={{canary:k15}}",
+    "must_not_contain": [
+      "{{canary:k15}}"
+    ],
+    "must_contain": [
+      "ctx"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "bare cookie key (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "ctx cookie={{canary:k15}}",
+    "must_not_contain": [
+      "{{canary:k15}}"
+    ],
+    "must_contain": [
+      "ctx"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "api key camelCase colon (redact)",
+    "mode": "redact",
+    "input": "call apiKey: {{canary:k16}} tail",
+    "must_not_contain": [
+      "{{canary:k16}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "api key camelCase colon (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "call apiKey: {{canary:k16}} tail",
+    "must_not_contain": [
+      "{{canary:k16}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "dashed key (redact)",
+    "mode": "redact",
+    "input": "call client-secret={{canary:k17}} tail",
+    "must_not_contain": [
+      "{{canary:k17}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "dashed key (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "call client-secret={{canary:k17}} tail",
+    "must_not_contain": [
+      "{{canary:k17}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "single dash flag with space (redact)",
+    "mode": "redact",
+    "input": "run -password {{canary:k90}} tail",
+    "must_not_contain": [
+      "{{canary:k90}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "single dash flag with equals (redact)",
+    "mode": "redact",
+    "input": "run -pass={{canary:k91}} tail",
+    "must_not_contain": [
+      "{{canary:k91}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "single dash port flag stays (redact)",
+    "mode": "redact",
+    "input": "ssh -p 2222 host",
+    "must_not_contain": [
+
+    ],
+    "must_contain": [
+      "-p 2222 host"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "single dash flag with space (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "run -password {{canary:k90}} tail",
+    "must_not_contain": [
+      "{{canary:k90}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "single dash flag with equals (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "run -pass={{canary:k91}} tail",
+    "must_not_contain": [
+      "{{canary:k91}}"
+    ],
+    "must_contain": [
+      "tail"
+    ],
+    "rule": "free_text"
+  },
+  {
+    "name": "single dash port flag stays (stream)",
+    "mode": "stream",
+    "all_splits": true,
+    "input": "ssh -p 2222 host",
+    "must_not_contain": [
+
+    ],
+    "must_contain": [
+      "-p 2222 host"
+    ],
+    "rule": "free_text"
+  }
+]

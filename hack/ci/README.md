@@ -30,6 +30,21 @@ a directory that is gone. A shard with no discovered packages skips the step
 and runs no tests. Sharded jobs keep one Go cache per shard.
 `shards_without_race: M` uses M jobs instead on a run without the race detector.
 
+A pull request that changes Go code under `cmd`, `internal` or `pkg` that no
+suite lists in its `paths` runs the `pr_smoke` suites, as a `core_paths` change
+does.
+
+## Shared jobs
+
+Suites with the same runner setup share a job. Each suite has `seconds`, its
+measured test time, and `e2e.job_seconds` is how much of it one job takes. The
+longest jobs are listed first so they start first. A suite with `host_setup`
+keeps a job of its own.
+
+A shared job runs every suite even after one fails, names each failed suite in an
+error annotation, and lists them in the job summary. Run one suite alone with
+`gh workflow run pr-ci.yml --ref <branch> -f suite=<label>`.
+
 ## Change selection
 
 `components.yaml` says which non-e2e jobs a change needs. Each component lists

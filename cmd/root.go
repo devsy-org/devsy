@@ -144,6 +144,8 @@ func BuildRoot() (*cobra.Command, *flags.GlobalFlags) {
 	}
 
 	registerSubcommands(rootCmd, globalFlags)
+	rootCmd.InitDefaultCompletionCmd()
+	rejectUnknownSubcommands(rootCmd)
 
 	return rootCmd, globalFlags
 }

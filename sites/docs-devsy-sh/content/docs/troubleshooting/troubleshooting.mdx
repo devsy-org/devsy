@@ -3,7 +3,7 @@ title: Troubleshooting
 sidebar_label: Troubleshooting
 ---
 
-Start with the [error message](#reading-cli-errors) and the [logs](#find-the-right-log). Then check the known problems below. For Linux problems, see [Linux troubleshooting](./linux-troubleshooting.mdx).
+Start with the [error message](#reading-cli-errors) and the [logs](#find-the-right-log). Then check the known problems below. For Linux problems, see [Linux troubleshooting](./linux-troubleshooting.mdx). To collect logs for an issue, see [Report a bug](./report-a-bug.mdx).
 
 ### Reading CLI errors
 
@@ -26,11 +26,12 @@ For example, `devsy workspace ssh nope --log-format json` reports a workspace th
 | `RATE_LIMITED` | An upstream API rate-limited the request. Wait and retry, or authenticate. |
 | `BUILD_FAILED_RECOVERABLE` | The devcontainer build failed in a way that can be retried, for example with `--recovery`. |
 | `workspace_not_found` | No workspace matches the name or path. Devsy 1.31.0 or later. |
+| `workspace_untrusted` | The source is not trusted and the dev container asks for access to your computer. See [Workspace trust](../developing-in-workspaces/workspace-trust.mdx). Devsy 1.33.0 or later. |
 | `workspace_not_running` | The workspace is not running and `--no-start` was set on `devsy workspace ssh`. Devsy 1.29.0 or later. |
 | `docker_daemon_unreachable` | Docker is not running or not reachable. |
-| `ssh_unreachable` | An SSH host could not be reached. |
-| `ssh_auth_failed` | The SSH host refused the offered credentials. |
-| `ssh_host_key_rejected` | The SSH host key is unknown, changed or revoked. |
+| `ssh_unreachable` | An SSH host could not be reached. Devsy 1.33.0 or later. |
+| `ssh_auth_failed` | The SSH host refused the offered credentials. Devsy 1.33.0 or later. |
+| `ssh_host_key_rejected` | The SSH host key is unknown, changed or revoked. Devsy 1.33.0 or later. |
 | `canceled` | The operation was canceled. |
 | `deadline_exceeded` | The operation timed out. |
 | `unlock_required`, `unlock_failed` | The secrets store is locked, or unlocking it failed. |
@@ -56,20 +57,6 @@ Each kind of output has one flag, and each flag has an environment variable.
 `auto` picks text on a terminal and JSON when the output is piped or `DEVSY_UI=true`. `plain` is an alias for `text`.
 
 The verbosity flags `-v`, `-vv`, `-vvv`, `--verbose`, `-q`, `--quiet` and `--debug`, and `--json` on `devsy provider versions`, were removed. Using one fails with an error that names the replacement, for example `unknown flag: --debug (removed, use --log-level debug)`. At the root, `devsy -v` still prints the version. `DEVSY_DEBUG` is no longer read. `--log-output` is accepted as another name for `--log-format`, so older scripts keep working.
-
-### Report a bug
-
-To collect what a bug report needs, run:
-
-```sh
-devsy support bundle
-```
-
-The command lists the files, asks before it writes them to a zip file and sends nothing anywhere. The zip holds versions, your settings with provider option values hidden, a summary of your workspaces, recent operations and logs. Known secrets are removed, but logs contain output from your builds and commands, so read the files before you share them. Use `--dry-run` to only list them and `--yes` to skip the prompt.
-
-To see where a slow workspace start spent its time, run `devsy workspace events WORKSPACE_NAME --timings`.
-
-The CLI keeps its warnings and failed commands in `state/logs/cli.log` under the Devsy home directory, at most 2 MiB plus one older file.
 
 ### Find the right log
 

@@ -484,7 +484,10 @@ func shouldChownWorkspace(
 	isPodman, driverNeedsChown bool,
 	files workspaceFiles,
 ) bool {
-	return isPodman || driverNeedsChown || (goos == goosLinux && files == devsyFiles)
+	if goos == goosLinux {
+		return driverNeedsChown || files == devsyFiles
+	}
+	return isPodman || driverNeedsChown
 }
 
 var hostUID = os.Getuid

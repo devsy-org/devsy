@@ -222,15 +222,12 @@ func bridgeConnections(ctx context.Context, local net.Conn, remote io.ReadWriteC
 	var wg sync.WaitGroup
 	wg.Add(2)
 
-	// local -> remote: when local's read side hits EOF, close remote's write side
 	go func() {
 		defer wg.Done()
 		_, _ = io.Copy(remote, local)
-		// Signal the remote that no more data is coming
-		if tc, ok := remote.(*net.TCPConn); ok {
-			_ = tc.CloseWrite()
+		if cw, ok := remote.(interface{ CloseWrite() error }); ok {
+			_ = cw.CloseWrite()
 		} else {
-			// For non-TCP remote connections, close entirely to signal EOF
 			_ = remote.Close()
 		}
 	}()

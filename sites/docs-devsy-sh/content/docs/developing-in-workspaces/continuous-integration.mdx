@@ -9,12 +9,18 @@ sidebar_label: Continuous Integration
 If you omit the workspace argument and select an existing workspace interactively, Devsy can delete that workspace after the run, including its workspace data. Pass `--keep` when selecting a workspace interactively to prevent cleanup.
 </Callout>
 
+To change many repositories at once, see [Change many repositories](./change-many-repositories.mdx). To rerun the steps of a bug report, see [Reproduce a Bug](./reproduce-a-bug.mdx). Both need Devsy 1.33.0 or later.
+
+With Devsy 1.33.0 or later, `devsy ci` treats the repository it runs on as [trusted](./workspace-trust.mdx).
+
 ## How it works
 
 1. Devsy resolves a workspace from the given source. With no source, it prompts for a workspace in an interactive terminal.
 2. Devsy builds and starts the devcontainer like `devsy workspace up`, without IDE or SSH config changes.
 3. Devsy runs the command inside the container.
 4. Unless you pass `--keep`, Devsy attempts cleanup when its initial lookup finds no existing workspace, even when the command fails. This can delete an existing workspace selected interactively after that lookup.
+
+Before it runs your command, `devsy ci` waits for the lifecycle commands up to `postStartCommand`, and fails if one of them fails.
 
 `devsy ci` exits with the exit code of your command, so a failing command fails the CI job. Workspace setup or cleanup errors also cause `devsy ci` to fail.
 

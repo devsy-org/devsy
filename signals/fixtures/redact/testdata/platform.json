@@ -1,0 +1,869 @@
+[
+  {
+    "rule": "platform",
+    "name": "sensitive attribute key Authorization",
+    "mode": "attr",
+    "key": "Authorization",
+    "input": "{{canary:ak0}}",
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:ak0}}"
+    ],
+    "must_contain": [
+      "\"***\""
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "sensitive attribute key authorization",
+    "mode": "attr",
+    "key": "authorization",
+    "input": "{{canary:ak1}}",
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:ak1}}"
+    ],
+    "must_contain": [
+      "\"***\""
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "sensitive attribute key password",
+    "mode": "attr",
+    "key": "password",
+    "input": "{{canary:ak2}}",
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:ak2}}"
+    ],
+    "must_contain": [
+      "\"***\""
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "sensitive attribute key api_key_secret",
+    "mode": "attr",
+    "key": "api_key_secret",
+    "input": "{{canary:ak3}}",
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:ak3}}"
+    ],
+    "must_contain": [
+      "\"***\""
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "sensitive attribute key session_token",
+    "mode": "attr",
+    "key": "session_token",
+    "input": "{{canary:ak4}}",
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:ak4}}"
+    ],
+    "must_contain": [
+      "\"***\""
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "sensitive attribute key cookie",
+    "mode": "attr",
+    "key": "cookie",
+    "input": "{{canary:ak5}}",
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:ak5}}"
+    ],
+    "must_contain": [
+      "\"***\""
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "credential shapes in a string value",
+    "mode": "attr",
+    "key": "reason",
+    "input": "upstream said Bearer {{canary:sh0}} and dvsy_AAAA1111_{{canary:sh1}} and sess_{{canary:sh2}}",
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:sh0}}",
+      "{{canary:sh1}}",
+      "{{canary:sh2}}"
+    ],
+    "must_contain": [
+      "upstream said"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "credential shapes in an error value",
+    "mode": "attr",
+    "key": "err",
+    "input": "bad dvsy_AAAA1111_{{canary:sh3}} and sess_{{canary:sh4}}",
+    "value": {
+      "type": "error"
+    },
+    "must_not_contain": [
+      "{{canary:sh3}}",
+      "{{canary:sh4}}"
+    ],
+    "must_contain": [
+      "\"err\":\"[error *errors.errorString]\""
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "attribute under WithGroup",
+    "mode": "attr",
+    "groups": [
+      "req"
+    ],
+    "key": "password",
+    "input": "{{canary:gr0}}",
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:gr0}}"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "everything under a sensitive group",
+    "mode": "attr",
+    "groups": [
+      "authorization"
+    ],
+    "key": "value",
+    "input": "{{canary:gr1}}",
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:gr1}}"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "everything under a sensitive group with a token name",
+    "mode": "attr",
+    "groups": [
+      "session_token"
+    ],
+    "key": "raw",
+    "input": "{{canary:gr2}}",
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:gr2}}"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "nested groups hide a credential key",
+    "mode": "attr",
+    "groups": [
+      "a",
+      "b"
+    ],
+    "key": "detail",
+    "input": "x",
+    "value": {
+      "type": "map",
+      "json": {
+        "api_key": "{{canary:gr3}}",
+        "keep": "public"
+      }
+    },
+    "must_not_contain": [
+      "{{canary:gr3}}"
+    ],
+    "must_contain": [
+      "\"keep\":\"public\""
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "map with credential keys",
+    "mode": "value",
+    "value": {
+      "type": "map",
+      "json": {
+        "Authorization": "{{canary:st0}}",
+        "user": "ann",
+        "items": [
+          {
+            "api_key": "{{canary:st1}}"
+          }
+        ]
+      }
+    },
+    "must_not_contain": [
+      "{{canary:st0}}",
+      "{{canary:st1}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\""
+    ],
+    "valid_json": true
+  },
+  {
+    "rule": "platform",
+    "name": "string map with credential keys",
+    "mode": "value",
+    "value": {
+      "type": "string_map",
+      "json": {
+        "token": "{{canary:st2}}",
+        "route": "/v1"
+      }
+    },
+    "must_not_contain": [
+      "{{canary:st2}}"
+    ],
+    "must_contain": [
+      "\"route\":\"/v1\""
+    ],
+    "valid_json": true
+  },
+  {
+    "rule": "platform",
+    "name": "struct with password field and byte slice body",
+    "mode": "value",
+    "value": {
+      "type": "struct",
+      "json": {
+        "user": "ann",
+        "password": "{{canary:st3}}",
+        "note": "sent Bearer {{canary:st4}}"
+      },
+      "bytes": {
+        "body": "{\"api_key\":\"{{canary:st5}}\"}"
+      }
+    },
+    "must_not_contain": [
+      "{{canary:st3}}",
+      "{{canary:st4}}",
+      "{{canary:st5}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\""
+    ],
+    "valid_json": true
+  },
+  {
+    "rule": "platform",
+    "name": "http header value",
+    "mode": "attr",
+    "key": "headers",
+    "input": "x",
+    "value": {
+      "type": "http_header",
+      "json": {
+        "Authorization": [
+          "Bearer {{canary:st6}}"
+        ],
+        "Cookie": [
+          "sid={{canary:st7}}"
+        ],
+        "Accept": [
+          "application/json"
+        ]
+      }
+    },
+    "must_not_contain": [
+      "{{canary:st6}}",
+      "{{canary:st7}}"
+    ],
+    "must_contain": [
+      "application/json"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "slice of maps",
+    "mode": "value",
+    "value": {
+      "type": "slice",
+      "json": [
+        {
+          "id": 1
+        },
+        {
+          "password": "{{canary:st8}}"
+        },
+        "plain"
+      ]
+    },
+    "must_not_contain": [
+      "{{canary:st8}}"
+    ],
+    "must_contain": [
+      "\"id\":1",
+      "\"plain\""
+    ],
+    "valid_json": true
+  },
+  {
+    "rule": "platform",
+    "name": "nested integers keep their exact value",
+    "mode": "value",
+    "value": {
+      "type": "map",
+      "json": {
+        "ids": {
+          "big": 9007199254740993
+        }
+      }
+    },
+    "must_contain": [
+      "\"big\":9007199254740993"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "secret in a map key",
+    "mode": "value",
+    "registered": [
+      "{{canary:st9}}"
+    ],
+    "value": {
+      "type": "map",
+      "json": {
+        "k-{{canary:st9}}": "v",
+        "other": 1
+      }
+    },
+    "must_not_contain": [
+      "{{canary:st9}}"
+    ],
+    "must_contain": [
+      "\"other\":1"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "Basic credential in text",
+    "mode": "attr",
+    "key": "reason",
+    "input": "sent Authorization: Basic {{b64:user:{{canary:tx0}}}}",
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:tx0}}",
+      "{{b64:user:{{canary:tx0}}}}"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "Basic credential in an error",
+    "mode": "attr",
+    "key": "err",
+    "input": "upstream wants basic {{b64:foo:{{canary:tx1}}}}",
+    "value": {
+      "type": "error"
+    },
+    "must_not_contain": [
+      "{{canary:tx1}}",
+      "{{b64:foo:{{canary:tx1}}}}"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "URL password in text",
+    "mode": "value",
+    "input": "dsn postgres://app:{{canary:tx2}}@db.internal:5432/devsy?sslmode=require",
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:tx2}}"
+    ],
+    "must_contain": [
+      "@db.internal:5432/devsy"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "password parameters in text",
+    "mode": "value",
+    "input": "host=db user=app password='{{canary:tx3}} {{canary:tx4}}' dbname=devsy&password={{canary:tx5}}&next=1",
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:tx3}}",
+      "{{canary:tx4}}",
+      "{{canary:tx5}}"
+    ],
+    "must_contain": [
+      "user=app",
+      "dbname=devsy"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "message is redacted",
+    "mode": "attr",
+    "message": "sent Bearer {{canary:tx6}}",
+    "key": "route",
+    "input": "/v1/orgs",
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:tx6}}"
+    ],
+    "must_contain": [
+      "\"route\":\"/v1/orgs\""
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "ordinary attributes pass through",
+    "mode": "attr",
+    "key": "route",
+    "input": "/v1/orgs",
+    "value": {
+      "type": "string"
+    },
+    "must_contain": [
+      "\"route\":\"/v1/orgs\""
+    ],
+    "must_not_contain": [
+      "***"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "basic in prose is kept",
+    "mode": "value",
+    "input": "basic validation failed",
+    "value": {
+      "type": "string"
+    },
+    "expect": "\"basic validation failed\""
+  },
+  {
+    "rule": "platform",
+    "name": "JSON bytes body",
+    "mode": "value",
+    "input": "{\"user\":\"ann\",\"password\":\"{{canary:by0}}\"}",
+    "value": {
+      "type": "bytes"
+    },
+    "must_not_contain": [
+      "{{canary:by0}}"
+    ],
+    "must_contain": [
+      "\"user\":\"ann\""
+    ],
+    "valid_json": true
+  },
+  {
+    "rule": "platform",
+    "name": "text bytes body",
+    "mode": "value",
+    "input": "host=db password={{canary:by1}} user=app",
+    "value": {
+      "type": "bytes"
+    },
+    "must_not_contain": [
+      "{{canary:by1}}"
+    ],
+    "must_contain": [
+      "user=app"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "raw JSON message",
+    "mode": "value",
+    "input": "{\"token\":\"{{canary:by2}}\",\"ok\":true}",
+    "value": {
+      "type": "raw_json"
+    },
+    "must_not_contain": [
+      "{{canary:by2}}"
+    ],
+    "must_contain": [
+      "\"ok\":true"
+    ],
+    "valid_json": true
+  },
+  {
+    "rule": "platform",
+    "name": "malformed JSON body",
+    "mode": "value",
+    "input": "{\"user\":\"ann\",\"password\":\"{{canary:by3}}\",\"api_key\":\"j-\\\"{{canary:by4}}\"",
+    "value": {
+      "type": "bytes"
+    },
+    "must_not_contain": [
+      "{{canary:by3}}",
+      "{{canary:by4}}"
+    ],
+    "must_contain": [
+      "ann"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "truncated JSON body",
+    "mode": "value",
+    "input": "{\"token\":\"{{canary:by5}}",
+    "value": {
+      "type": "bytes"
+    },
+    "must_not_contain": [
+      "{{canary:by5}}"
+    ],
+    "expect": "\"{\\\"token\\\":{{stars:3}}\""
+  },
+  {
+    "rule": "platform",
+    "name": "nested byte slice body in a map",
+    "mode": "value",
+    "value": {
+      "type": "map",
+      "json": {
+        "id": 1
+      },
+      "bytes": {
+        "body": "{\"api_key\":\"{{canary:by6}}\"}"
+      }
+    },
+    "must_not_contain": [
+      "{{canary:by6}}"
+    ],
+    "must_contain": [
+      "\"id\":1"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "invalid UTF-8 bytes are normalized",
+    "mode": "value",
+    "input_b64": "/wAB",
+    "value": {
+      "type": "bytes"
+    },
+    "expect": "\"\ufffd\\u0000\\u0001\""
+  },
+  {
+    "rule": "platform",
+    "name": "ordinary base64 strings are kept",
+    "mode": "value",
+    "value": {
+      "type": "map",
+      "json": {
+        "id": "MTIz",
+        "quoted": "ImhlbGxvIg=="
+      }
+    },
+    "must_contain": [
+      "\"id\":\"MTIz\"",
+      "\"quoted\":\"ImhlbGxvIg==\""
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "bytes holding a registered value",
+    "mode": "value",
+    "registered": [
+      "{{canary:by7}}"
+    ],
+    "input_b64": "",
+    "input": "\u0001\u0002{{canary:by7}}",
+    "value": {
+      "type": "bytes"
+    },
+    "must_not_contain": [
+      "{{canary:by7}}"
+    ],
+    "expect": "\"\\u0001\\u0002{{stars:3}}\""
+  },
+  {
+    "rule": "platform",
+    "name": "typed nil error",
+    "mode": "value",
+    "value": {
+      "type": "typed_nil_error"
+    },
+    "expect": "\"[error *redact.nilError]\""
+  },
+  {
+    "rule": "platform",
+    "name": "typed nil error in an attribute",
+    "mode": "attr",
+    "key": "err",
+    "value": {
+      "type": "typed_nil_error"
+    },
+    "must_contain": [
+      "\"err\":\"[error *redact.nilError]\""
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "typed nil stringer",
+    "mode": "value",
+    "value": {
+      "type": "typed_nil_stringer"
+    },
+    "expect": "null"
+  },
+  {
+    "rule": "platform",
+    "name": "error whose Error method panics",
+    "mode": "value",
+    "value": {
+      "type": "error_panics"
+    },
+    "expect": "\"[error *redact.panicError]\""
+  },
+  {
+    "rule": "platform",
+    "name": "error whose Error method panics in an attribute",
+    "mode": "attr",
+    "key": "err",
+    "value": {
+      "type": "error_panics"
+    },
+    "must_contain": [
+      "\"err\":\"[error *redact.panicError]\""
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "stringer value",
+    "mode": "value",
+    "input": "token held {{canary:nl0}} here",
+    "value": {
+      "type": "stringer"
+    },
+    "registered": [
+      "{{canary:nl0}}"
+    ],
+    "must_not_contain": [
+      "{{canary:nl0}}"
+    ],
+    "must_contain": [
+      "here"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "registered value with HTML and non-ASCII in a nested map",
+    "mode": "value",
+    "registered": [
+      "{{canary:es0}}<&>\u00e9\"q\""
+    ],
+    "value": {
+      "type": "map",
+      "json": {
+        "msg": "{{canary:es0}}<&>\u00e9\"q\"",
+        "list": [
+          "{{canary:es0}}<&>\u00e9\"q\""
+        ]
+      }
+    },
+    "must_not_contain": [
+      "{{canary:es0}}<&>\u00e9\"q\"",
+      "{{canary:es0}}"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "registered value with HTML and non-ASCII as an attribute",
+    "mode": "attr",
+    "key": "msg",
+    "registered": [
+      "{{canary:es0}}<&>\u00e9\"q\""
+    ],
+    "input": "{{canary:es0}}<&>\u00e9\"q\"",
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:es0}}<&>\u00e9\"q\"",
+      "{{canary:es0}}"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "registered value as an attribute key",
+    "mode": "attr",
+    "key": "k-{{canary:es1}}",
+    "registered": [
+      "{{canary:es1}}"
+    ],
+    "input": "x",
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:es1}}"
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "long string value is cut and marked",
+    "mode": "value",
+    "generate": {
+      "prefix": "password={{canary:cp0}} ",
+      "pad": "x",
+      "bytes": 204800,
+      "suffix": ""
+    },
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:cp0}}"
+    ],
+    "must_contain": [
+      "[truncated "
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "long attribute value is cut and marked",
+    "mode": "attr",
+    "key": "text",
+    "generate": {
+      "prefix": "Bearer {{canary:cp1}} ",
+      "pad": "x",
+      "bytes": 204800,
+      "suffix": ""
+    },
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:cp1}}"
+    ],
+    "must_contain": [
+      "[truncated "
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "a credential straddling the cut is not left half exposed",
+    "mode": "value",
+    "registered": [
+      "{{canary:cp2}}"
+    ],
+    "generate": {
+      "prefix": "",
+      "pad": "x",
+      "bytes": 65528,
+      "suffix": "{{canary:cp2}} tail"
+    },
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "{{canary:cp2}}",
+      "{{head8:{{canary:cp2}}}}"
+    ],
+    "must_contain": [
+      "[truncated "
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "oversized map keeps nothing unredacted",
+    "mode": "value",
+    "value": {
+      "type": "map",
+      "json": {
+        "headers": {
+          "Cookie": "{{canary:cp3}}"
+        }
+      },
+      "bytes": {
+        "payload": "{\"password\":\"{{canary:cp4}}\"}"
+      },
+      "pad": {
+        "key": "pad",
+        "bytes": 65536
+      }
+    },
+    "must_not_contain": [
+      "{{canary:cp3}}",
+      "{{canary:cp4}}"
+    ],
+    "must_contain": [
+      "[truncated "
+    ]
+  },
+  {
+    "rule": "platform",
+    "name": "value exactly at the encoded bound is kept",
+    "mode": "value",
+    "generate": {
+      "prefix": "",
+      "pad": "y",
+      "bytes": 65534,
+      "suffix": ""
+    },
+    "value": {
+      "type": "string"
+    },
+    "must_not_contain": [
+      "[truncated"
+    ],
+    "must_contain": ["yyyy"],
+    "valid_json": true
+  },
+  {
+    "rule": "platform",
+    "name": "value one byte below the encoded bound is kept",
+    "mode": "value",
+    "generate": {"pad": "y", "bytes": 65533},
+    "value": {"type": "string"},
+    "must_not_contain": ["[truncated"],
+    "must_contain": ["yyyy"],
+    "valid_json": true
+  },
+  {
+    "rule": "platform",
+    "name": "value one byte above the encoded bound is marked",
+    "mode": "value",
+    "generate": {"pad": "y", "bytes": 65535},
+    "value": {"type": "string"},
+    "expect": "\"[truncated 65535 bytes]\"",
+    "valid_json": true
+  },
+  {
+    "rule": "platform",
+    "name": "value of exactly the input bound exceeds the encoded bound",
+    "mode": "value",
+    "generate": {"pad": "y", "bytes": 65536},
+    "value": {"type": "string"},
+    "expect": "\"[truncated 65536 bytes]\"",
+    "valid_json": true
+  }
+]

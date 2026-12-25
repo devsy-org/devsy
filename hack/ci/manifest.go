@@ -122,9 +122,10 @@ type Exclusion struct {
 
 // E2ETier describes the Ginkgo suites.
 type E2ETier struct {
-	Groups  map[string]Group `yaml:"groups"`
-	Ungated []Ungated        `yaml:"ungated"`
-	Suites  []Suite          `yaml:"suites"`
+	JobSeconds int              `yaml:"job_seconds"`
+	Groups     map[string]Group `yaml:"groups"`
+	Ungated    []Ungated        `yaml:"ungated"`
+	Suites     []Suite          `yaml:"suites"`
 }
 
 // Group holds the defaults inherited by its suites.
@@ -183,6 +184,7 @@ type Suite struct {
 
 	// Resolved is the effective privilege after group inheritance.
 	Resolved bool `yaml:"-"`
+	Seconds  int  `yaml:"seconds"`
 }
 
 // LoadManifest parses and validates the embedded manifest.

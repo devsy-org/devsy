@@ -368,6 +368,7 @@ func ListRefs(ctx context.Context, repository, workspaceID string) ([]*Ref, erro
 			continue
 		}
 		if ref.WorkspaceID == workspaceID {
+			ref.Reference = repository + ":" + tag
 			refs = append(refs, ref)
 		}
 	}

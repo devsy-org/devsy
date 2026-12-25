@@ -16,6 +16,12 @@ import (
 // It fails if another listener is already accepting connections on addr,
 // removes stale socket files, and creates missing parent directories.
 func ListenUnix(addr string, perm os.FileMode) (net.Listener, error) {
+	if limit := len(syscall.RawSockaddrUnix{}.Path) - 1; len(addr) > limit {
+		return nil, fmt.Errorf(
+			"%s: socket path is %d bytes and this system allows %d; use a shorter path",
+			addr, len(addr), limit,
+		)
+	}
 	conn, err := (&net.Dialer{}).DialContext(context.Background(), "unix", addr)
 	if err == nil {
 		_ = conn.Close()

@@ -131,11 +131,6 @@ func (s *Store) Contains(key string) (bool, error) {
 	return key != "" && slices.Contains(sources, key), err
 }
 
-func (s *Store) Blocked(key string) (bool, error) {
-	current, err := s.update(nil)
-	return slices.Contains(current.Blocked, key), err
-}
-
 func (s *Store) Add(key string) error {
 	if key == "" {
 		return errors.New("this source cannot be trusted by name")

@@ -259,6 +259,9 @@ func (s *successSuite) TestPerDomainSkipsRequireExactFalseOutput() {
 		{job: "provider-update-windows", field: "provider_update"},
 		{job: "pool-docker", field: "pool_docker"},
 		{job: "shared-logging", field: "shared_logging"},
+		{job: "signals", field: "signals"},
+		{job: "runtime-sdk", field: "runtime_sdk"},
+		{job: "runtime-sdk-checks", field: "runtime_sdk"},
 	}
 	for _, tt := range tests {
 		s.Run(tt.job, func() {

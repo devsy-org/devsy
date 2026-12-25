@@ -1,0 +1,32 @@
+---
+title: Report a bug
+sidebar_label: Report a bug
+---
+
+Devsy 1.33.0 and later can collect what a bug report needs into one zip file. Nothing is sent anywhere.
+
+## Make a support bundle
+
+```sh
+devsy support bundle
+```
+
+The command lists the files and asks before it writes them. Use `--dry` to only list them, `--yes` to skip the question, and `--output` to choose the path.
+
+The zip holds versions, your settings with provider option values hidden, a summary of your workspaces, recent operations and logs. Devsy removes the secrets it knows about, but logs contain output from your builds and commands. Read the files before you share them.
+
+Then [open an issue](https://github.com/devsy-org/devsy/issues) and attach the file.
+
+## See why a start was slow
+
+```sh
+devsy workspace events WORKSPACE_NAME --timings
+```
+
+This lists each step of the last start with its state and duration.
+
+## The CLI log
+
+The CLI keeps its warnings and failed commands in `state/logs/cli.log` under the Devsy home directory (`~/.devsy` by default), at most 2 MiB plus one older file.
+
+To run the failing steps of a project in a clean dev container, see [Reproduce a Bug](../developing-in-workspaces/reproduce-a-bug.mdx).

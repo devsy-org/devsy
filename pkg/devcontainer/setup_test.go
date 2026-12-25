@@ -234,8 +234,12 @@ func TestShouldChownWorkspace(t *testing.T) {
 			goos: goosWindows, isDockerDriver: true, isPodman: true, want: true,
 		},
 		{
-			name: "podman on linux chowns",
+			name: "podman on linux chowns files devsy placed there",
 			goos: goosLinux, isDockerDriver: true, isPodman: true, want: true,
+		},
+		{
+			name: "podman on linux keeps the owner of the user's own files",
+			goos: goosLinux, isDockerDriver: true, isPodman: true, files: userFiles, want: false,
 		},
 		{
 			// microsandbox shares the workspace over virtiofs root-owned, so a

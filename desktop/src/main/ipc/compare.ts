@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs"
+import { mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { app, dialog, ipcMain } from "electron"
 import type { CompareStartRequest, Comparison } from "../../shared/compare.js"
@@ -55,14 +55,19 @@ export function registerCompareIpc(deps: IpcDependencies): void {
     return join(dir, `${name}.log`)
   }
 
+  const saved = async (name: string): Promise<boolean> => {
+    try {
+      await cli.run<Comparison>(["compare", "status", name])
+      return true
+    } catch {
+      return false
+    }
+  }
+
   const untilSaved = async (name: string): Promise<void> => {
     for (let attempt = 0; attempt < 20; attempt++) {
-      try {
-        await cli.run<Comparison>(["compare", "status", name])
-        return
-      } catch {
-        await new Promise((resolve) => setTimeout(resolve, 500))
-      }
+      if (await saved(name)) return
+      await new Promise((resolve) => setTimeout(resolve, 500))
     }
   }
 
@@ -75,6 +80,15 @@ export function registerCompareIpc(deps: IpcDependencies): void {
     return withRunning(
       await cli.run<Comparison>(["compare", "status", id(args.name)]),
     )
+  })
+
+  ipcMain.handle("compare_log", (_event, args: { name: string }) => {
+    try {
+      return readFileSync(logPath(id(args.name)), "utf8").slice(-20_000)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return ""
+      throw error
+    }
   })
 
   ipcMain.handle(
@@ -98,11 +112,18 @@ export function registerCompareIpc(deps: IpcDependencies): void {
     async (_event, request: CompareStartRequest) => {
       const invalid = validateCompareName(request.name)
       if (invalid) throw new Error(invalid)
+      if (await saved(request.name))
+        throw new Error("A comparison with that name already exists.")
       trackEvent("compare_start", {
         agents: request.agents.length,
         tries: request.tries,
       })
-      await cli.startDetached(compareRunArgs(request), logPath(request.name))
+      try {
+        await cli.startDetached(compareRunArgs(request), logPath(request.name))
+      } catch (error) {
+        if (await saved(request.name)) return
+        throw error
+      }
       await untilSaved(request.name)
     },
   )

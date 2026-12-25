@@ -26,6 +26,8 @@ const (
 	minWidth     = 40
 )
 
+const GroupAnnotation = "devsy.sh/command-group"
+
 // Install applies this renderer to cmd and, since cobra propagates help and
 // usage functions to children, every command beneath it.
 func Install(cmd *cobra.Command) {
@@ -92,7 +94,7 @@ func writeIntro(b *strings.Builder, cmd *cobra.Command, width int) {
 
 func writeUsage(b *strings.Builder, cmd *cobra.Command) {
 	section(b, "USAGE")
-	if cmd.Runnable() {
+	if cmd.Runnable() && cmd.Annotations[GroupAnnotation] == "" {
 		b.WriteString(indent)
 		b.WriteString(cmd.UseLine())
 		b.WriteString("\n")

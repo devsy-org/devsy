@@ -7,7 +7,9 @@ vi.mock("electron", () => ({
 }))
 vi.mock("../analytics.js", () => ({ trackEvent: vi.fn() }))
 
-import { compareRunArgs } from "../ipc/compare.js"
+import { ipcMain } from "electron"
+import { compareRunArgs, registerCompareIpc } from "../ipc/compare.js"
+import type { IpcDependencies } from "../ipc/dependencies.js"
 
 describe("compareRunArgs", () => {
   it("builds the run command from the form", () => {
@@ -51,5 +53,61 @@ describe("compareRunArgs", () => {
     })
     expect(args).not.toContain("--test-cmd")
     expect(args).not.toContain("--include-uncommitted")
+  })
+})
+
+describe("compare_start", () => {
+  const request = {
+    name: "demo",
+    source: "/repo",
+    task: "do it",
+    agents: ["claude"],
+    tries: 1,
+  }
+
+  function register(run: () => Promise<unknown>, start: () => Promise<number>) {
+    vi.mocked(ipcMain.handle).mockClear()
+    const cli = { run: vi.fn(run), startDetached: vi.fn(start) }
+    registerCompareIpc({ cli } as unknown as IpcDependencies)
+    const handler = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([channel]) => channel === "compare_start")?.[1]
+    return { cli, start: () => handler?.({} as never, request) }
+  }
+
+  it("refuses a name that is already taken", async () => {
+    const { cli, start } = register(
+      async () => ({}),
+      async () => 1,
+    )
+    await expect(start()).rejects.toThrow("already exists")
+    expect(cli.startDetached).not.toHaveBeenCalled()
+  })
+
+  it("opens a saved comparison even if every candidate failed at once", async () => {
+    let saved = false
+    const { start } = register(
+      async () => {
+        if (!saved) throw new Error("not found")
+        return {}
+      },
+      async () => {
+        saved = true
+        throw new Error("1 of 1 candidates did not finish")
+      },
+    )
+    await expect(start()).resolves.toBeUndefined()
+  })
+
+  it("reports a run that never saved anything", async () => {
+    const { start } = register(
+      async () => {
+        throw new Error("not found")
+      },
+      async () => {
+        throw new Error("not a git repository")
+      },
+    )
+    await expect(start()).rejects.toThrow("not a git repository")
   })
 })

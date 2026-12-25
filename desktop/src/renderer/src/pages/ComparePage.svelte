@@ -13,7 +13,7 @@ import {
   compareStart,
 } from "$lib/ipc/commands.js"
 import { goto, querystring } from "$lib/router.js"
-import { toasts } from "$lib/stores/toasts.js"
+import { providers, providersLoading } from "$lib/stores/providers.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
 import { timeAgo } from "$lib/utils/time.js"
 import {
@@ -65,6 +65,9 @@ let agentEntries = $derived([
     .map((entry) => `${entry.name.trim()}=${entry.command.trim()}`),
 ])
 let candidateCount = $derived(agentEntries.length * tries)
+let needsProvider = $derived(
+  !$providersLoading && !$providers.some((p) => p.state?.initialized === true),
+)
 
 async function load() {
   try {
@@ -250,12 +253,16 @@ onDestroy(() => clearInterval(timer))
         </div>
       </div>
 
+      {#if needsProvider}
+        <p class="text-sm" data-slot="compare-needs-provider">Each candidate runs in its own workspace, so add a provider first. <a class="font-medium underline underline-offset-2" href="#/providers">Go to Providers</a></p>
+      {/if}
+
       {#if formError}
         <p class="text-sm font-medium text-destructive [overflow-wrap:anywhere]" role="alert">{formError}</p>
       {/if}
 
       <div class="flex items-center gap-2 border-t pt-4">
-        <Button type="submit" disabled={starting}>
+        <Button type="submit" disabled={starting || needsProvider}>
           {#if starting}<Spinner />{/if}
           Start comparison
         </Button>

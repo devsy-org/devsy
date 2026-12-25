@@ -13,6 +13,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      suite:
+        description: run only this end-to-end suite label
+        type: string
+        required: false
   schedule:
     - cron: '23 3 * * *'
   pull_request:
@@ -50,6 +55,8 @@ jobs:
       pool_docker: ${{ steps.components.outputs.pool_docker != 'false' }}
       shared_logging: ${{ steps.components.outputs.shared_logging != 'false' }}
       sdk: ${{ steps.components.outputs.sdk != 'false' }}
+      signals: ${{ steps.components.outputs.signals != 'false' }}
+      runtime_sdk: ${{ steps.components.outputs.runtime_sdk != 'false' }}
       mode: ${{ github.event_name == 'pull_request' && 'pr' || 'full' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -154,6 +161,7 @@ jobs:
         env:
           SECRET_AVAILABLE: ${{ secrets.DEVSY_GITHUB_APP_ID != '' }}
           MATRIX_MODE: ${{ needs.changes.outputs.mode }}
+          ONLY_SUITE: ${{ inputs.suite }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -164,7 +172,7 @@ jobs:
             base="$(git rev-parse 'HEAD^1')"
             git diff --name-only -z --no-renames "$base" HEAD > "$RUNNER_TEMP/changed-files.txt"
           fi
-          go run ./hack/ci matrix --mode="$MATRIX_MODE" --changed-files="$RUNNER_TEMP/changed-files.txt" --event="$GITHUB_EVENT_NAME" --secret-available="$SECRET_AVAILABLE" --pr-number="$PR_NUMBER" --base-sha="$base" >> "$GITHUB_OUTPUT"
+          go run ./hack/ci matrix --mode="$MATRIX_MODE" --changed-files="$RUNNER_TEMP/changed-files.txt" --event="$GITHUB_EVENT_NAME" --secret-available="$SECRET_AVAILABLE" --pr-number="$PR_NUMBER" --base-sha="$base" --only="$ONLY_SUITE" >> "$GITHUB_OUTPUT"
 
   precommit:
     name: Pre-commit
@@ -207,6 +215,10 @@ jobs:
           persist-credentials: false
 
       - uses: devsy-org/ci/mask-scan@1225bd8960ff7eac8e7d6eafbb55073551c853c7
+        with:
+          allow: |
+            runtime-sdk/LICENSE
+            signals/LICENSE
 
   agent-skill:
     name: Agent Skill
@@ -320,6 +332,113 @@ jobs:
           node-version: 26
       - name: Test shared Desktop masking
         run: node --test desktop/*.test.ts
+
+  signals:
+    name: Signals
+    needs: [changes]
+    if: needs.changes.outputs.signals == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: signals
+    env:
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: 1.26.x
+          cache-dependency-path: signals/tools/go.sum
+      - name: Test Go floor
+        run: go test ./... && go vet ./...
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: signals/tools/go.sum
+      - name: Test current Go
+        run: go test -race ./...
+      - name: Test tools module
+        run: cd tools && go test -race ./...
+      - name: Check published error codes are append-only
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          REQUIRE_BASE: ${{ github.event_name == 'pull_request' && '-require-base' || '' }}
+        run: cd tools && go run ./cmd/checkpublished ${REQUIRE_BASE:+"$REQUIRE_BASE"} -base "$BASE_SHA"
+      - name: Check generated files are current
+        run: |
+          cd tools && go run ./cmd/gencodes && go run ./cmd/genauditschema
+          go run ./cmd/gendepthschema
+          cd .. && { test -z "$(git status --porcelain .)" || { git status --porcelain .; git diff .; exit 1; }; }
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a
+        with:
+          version: v2.15.0
+          working-directory: signals
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a
+        with:
+          version: v2.15.0
+          working-directory: signals/tools
+      - name: Check Go formatting
+        run: golangci-lint fmt --diff && (cd tools && golangci-lint fmt --diff)
+
+  runtime-sdk:
+    name: Runtime SDK (${{ matrix.os }})
+    needs: [changes]
+    if: needs.changes.outputs.runtime_sdk == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'schedule' && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: runtime-sdk
+    env:
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: 1.26.x
+          cache-dependency-path: runtime-sdk/go.sum
+      - name: Test
+        run: go test -race ./... && go vet ./...
+
+  runtime-sdk-checks:
+    name: Runtime SDK Checks
+    needs: [changes]
+    if: needs.changes.outputs.runtime_sdk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: runtime-sdk
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db
+        with:
+          working_directory: runtime-sdk
+      - name: Check protocol schema and generated bindings
+        run: |
+          buf lint
+          buf format --diff --exit-code
+          go generate ./...
+          test -z "$(git status --porcelain .)" || { git status --porcelain .; git diff .; exit 1; }
+      - name: Lint
+        run: golangci-lint run && golangci-lint fmt --diff
 
   lint:
     name: Lint
@@ -939,7 +1058,7 @@ jobs:
           export DEVSY_E2E_SENTINEL_FILE="${RUNNER_TEMP}/e2e-sentinels.jsonl"
           (umask 077; : > "$DEVSY_E2E_SENTINEL_FILE")
           set +e
-          "$CI_TOOL" e2e run --label "${{ matrix.name }}" --runner "${{ matrix.runner }}" --e2e-dir ./e2e 2>&1 | tee "${RUNNER_TEMP}/e2e-output.log"
+          "$CI_TOOL" e2e run --label "${{ matrix.labels }}" --runner "${{ matrix.runner }}" --e2e-dir ./e2e 2>&1 | tee "${RUNNER_TEMP}/e2e-output.log"
           status=("${PIPESTATUS[@]}")
           "$CI_TOOL" e2e sentinel-check "$DEVSY_E2E_SENTINEL_FILE" "${RUNNER_TEMP}/e2e-output.log"
           check=$?
@@ -1092,14 +1211,13 @@ jobs:
           GH_USERNAME: ${{ github.repository_owner }}
           GH_ACCESS_TOKEN: ${{ github.token }}
           GH_CREDENTIAL_USERNAME: x-access-token
-          TEST_TIMEOUT: ${{ matrix.test_timeout }}
           DEVSY_REQUIRE_MICROSANDBOX: "true"
           DEVSY_E2E_PROVIDER_DOWNLOAD_CACHE: ${{ runner.temp }}/microsandbox-provider/cache
         run: |
           export DEVSY_E2E_SENTINEL_FILE="${RUNNER_TEMP}/e2e-sentinels.jsonl"
           (umask 077; : > "$DEVSY_E2E_SENTINEL_FILE")
           set +e
-          "${RUNNER_TEMP}/devsy-ci-microsandbox" run --label "${{ matrix.name }}" --expected-count "${{ matrix.expected_spec_count }}" --provider-mode "${{ matrix.provider_mode }}" 2>&1 | tee "${RUNNER_TEMP}/e2e-output.log"
+          "$CI_TOOL" e2e run --label "${{ matrix.labels }}" --runner "${{ matrix.runner }}" --microsandbox-helper "${RUNNER_TEMP}/devsy-ci-microsandbox" 2>&1 | tee "${RUNNER_TEMP}/e2e-output.log"
           status=("${PIPESTATUS[@]}")
           "$CI_TOOL" e2e sentinel-check "$DEVSY_E2E_SENTINEL_FILE" "${RUNNER_TEMP}/e2e-output.log"
           check=$?
@@ -1111,8 +1229,8 @@ jobs:
         with:
           name: microsandbox-${{ matrix.name }}-evidence
           path: |
-            ${{ runner.temp }}/microsandbox-${{ matrix.name }}.json
-            ${{ runner.temp }}/microsandbox-${{ matrix.name }}.log
+            ${{ runner.temp }}/microsandbox-*.json
+            ${{ runner.temp }}/microsandbox-*.log
           if-no-files-found: warn
           retention-days: 14
 
@@ -1398,7 +1516,7 @@ jobs:
           export DEVSY_E2E_SENTINEL_FILE="${RUNNER_TEMP}/e2e-sentinels.jsonl"
           (umask 077; : > "$DEVSY_E2E_SENTINEL_FILE")
           set +e
-          "$CI_TOOL" e2e run --label "${{ matrix.name }}" --runner "${{ matrix.runner }}" --e2e-dir ./e2e 2>&1 | tee "${RUNNER_TEMP}/e2e-output.log"
+          "$CI_TOOL" e2e run --label "${{ matrix.labels }}" --runner "${{ matrix.runner }}" --e2e-dir ./e2e 2>&1 | tee "${RUNNER_TEMP}/e2e-output.log"
           status=("${PIPESTATUS[@]}")
           "$CI_TOOL" e2e sentinel-check "$DEVSY_E2E_SENTINEL_FILE" "${RUNNER_TEMP}/e2e-output.log"
           check=$?
@@ -1421,7 +1539,7 @@ jobs:
         with:
           name: e2e-diagnostics-${{ matrix.name }}
           path: |
-            e2e/${{ matrix.name }}-report.json
+            e2e/*-report.json
             ${{ runner.temp }}/devsy-ci/docker-wsl-diagnostics.log
             ${{ runner.temp }}/devsy-ci/podman-sentinel.log
           if-no-files-found: warn
@@ -1443,6 +1561,9 @@ jobs:
       - shared-logging
       - sdk
       - sdk-typescript
+      - signals
+      - runtime-sdk
+      - runtime-sdk-checks
       - agent-skill
       - mask-scan
       - unit-tests

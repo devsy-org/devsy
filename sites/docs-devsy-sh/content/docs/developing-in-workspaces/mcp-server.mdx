@@ -45,7 +45,7 @@ If the client cannot find `devsy`, use its full path as the command.
 | `task_logs` | Read the newest output of a background task. |
 | `task_cancel` | Cancel a running background task. |
 | `workspace_setup_logs` | Get the result and output of each build and lifecycle step. |
-| `reproduce` | Run the steps of a bug report in a clean dev container and return the record. See [Reproduce a Bug](./reproduce-a-bug). |
+| `reproduce` | Run the steps of a bug report in a clean dev container and return the record. Devsy 1.33.0 or later. See [Reproduce a Bug](./reproduce-a-bug). |
 | `compare_start`, `compare_status`, `compare_diff` | Experimental. Give one task to several agents and read the results. See [Compare coding agents](./compare-coding-agents). There is no tool to keep a result. |
 | `provider_list` | List configured providers. |
 | `provider_profiles` | List the machine profiles of a provider. Devsy 1.32.0 or later. |
@@ -81,4 +81,4 @@ Add `-g` to install it for all projects. Add `--agent` to pick one agent.
 
 ## Security
 
-The MCP server has the same authority as your local Devsy CLI. A connected client can create and delete workspaces, run any command in them, and add or remove providers. Connect only clients you trust.
+The MCP server has the same authority as your local Devsy CLI. A connected client can create and delete workspaces, run any command in them, and add or remove providers. Connect only clients you trust. With Devsy 1.33.0 or later, the server does not start a workspace from a source you have not [trusted](./workspace-trust.mdx) if its dev container asks for access to your computer.

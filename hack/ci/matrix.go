@@ -33,6 +33,7 @@ var matrixGroupNames = []string{
 var (
 	errUnknownMatrixGroup = errors.New("unknown matrix group")
 	errUnknownMatrixMode  = errors.New("unknown matrix mode")
+	errUnknownSuite       = errors.New("unknown e2e suite")
 )
 
 // matrixDoc is the GitHub Actions matrix object.
@@ -100,6 +101,7 @@ func newBuildEntry(osName string, timeoutMinutes int, microsandbox bool) matrixB
 // matrixEntry is one e2e suite as a job of the workflow matrix.
 type matrixEntry struct {
 	Name               string `json:"name"`
+	Labels             string `json:"labels"`
 	Title              string `json:"title"`
 	Runner             string `json:"runner"`
 	OS                 string `json:"os"`
@@ -158,6 +160,7 @@ type matrixFlags struct {
 	group            string
 	mode             string
 	event            string
+	only             string
 	changedFilesPath string
 	secretAvailable  bool
 	pr               pullRequestRef
@@ -177,6 +180,7 @@ func newMatrixFlagSet(f *matrixFlags, stderr io.Writer) *flag.FlagSet {
 	)
 	fs.StringVar(&f.mode, "mode", selectionModeFull, "suite selection mode: full or pr")
 	fs.StringVar(&f.event, "event", "", "GitHub event that started the run")
+	fs.StringVar(&f.only, "only", "", "plan only the e2e suite with this label")
 	fs.StringVar(
 		&f.changedFilesPath,
 		"changed-files",
@@ -230,7 +234,12 @@ func parseMatrixOptions(args []string, stderr io.Writer) (string, selectionOptio
 		_, _ = fmt.Fprintf(stderr, "ci matrix: read changed files: %v\n", err)
 		return "", selectionOptions{}, 1
 	}
+	if f.only != "" && !knownSuite(f.only) {
+		_, _ = fmt.Fprintf(stderr, "ci matrix: %v: %q\n", errUnknownSuite, f.only)
+		return "", selectionOptions{}, 2
+	}
 	return f.group, selectionOptions{
+		only:            f.only,
 		secretAvailable: f.secretAvailable,
 		mode:            f.mode,
 		event:           f.event,
@@ -356,9 +365,15 @@ func unitMatrixEntries(m *Manifest, opts selectionOptions) []matrixUnitEntry {
 
 func e2eMatrixEntries(m *Manifest, group string, opts selectionOptions) []matrixEntry {
 	suites := selectSuites(m, group, opts)
-	entries := make([]matrixEntry, 0, len(suites))
-	for _, s := range suites {
-		entries = append(entries, newMatrixEntry(s))
+	if opts.only != "" {
+		suites = slices.DeleteFunc(slices.Clone(suites), func(s Suite) bool {
+			return s.Label != opts.only
+		})
+	}
+	jobs := packSuites(suites, m.E2E.JobSeconds)
+	entries := make([]matrixEntry, 0, len(jobs))
+	for _, job := range jobs {
+		entries = append(entries, newJobEntry(job))
 	}
 	return entries
 }
@@ -409,6 +424,7 @@ func newMatrixEntry(s Suite) matrixEntry {
 	setupPodmanWindows := windows && (s.InstallKind || hasPodman)
 	return matrixEntry{
 		Name:               s.Label,
+		Labels:             s.Label,
 		Title:              s.Title(),
 		Runner:             s.Runner,
 		OS:                 osName,
