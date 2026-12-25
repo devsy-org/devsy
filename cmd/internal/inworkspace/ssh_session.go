@@ -251,16 +251,25 @@ func (cmd *sshServerCmd) endAbandonedSession(
 			continue
 		case <-ticker.C:
 		}
-		if stream.Finished() {
-			return
-		}
-		waiting := stream.DetachedFor()
-		cmd.noteDetached(ctx, files, waiting)
-		if waiting > cmd.sessionGrace &&
-			stream.FailIfDetached(errSessionGrace, func() { abandoned.Store(true) }) {
+		if cmd.expireSession(ctx, stream, files, abandoned) {
 			return
 		}
 	}
+}
+
+func (cmd *sshServerCmd) expireSession(
+	ctx context.Context,
+	stream *resume.Stream,
+	files *sessionFiles,
+	abandoned *atomic.Bool,
+) bool {
+	if stream.Finished() {
+		return true
+	}
+	waiting := stream.DetachedFor()
+	cmd.noteDetached(ctx, files, waiting)
+	return waiting > cmd.sessionGrace &&
+		stream.FailIfDetached(errSessionGrace, func() { abandoned.Store(true) })
 }
 
 func (cmd *sshServerCmd) noteDetached(

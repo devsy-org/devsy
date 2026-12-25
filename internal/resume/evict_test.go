@@ -29,7 +29,7 @@ func TestFailIfDetachedSparesAnAttachedStream(t *testing.T) {
 	assert.False(t, stream.Finished())
 
 	_ = b.Close()
-	<-attached
+	require.Error(t, <-attached)
 }
 
 func TestFailIfDetachedRefusesLaterAttaches(t *testing.T) {
