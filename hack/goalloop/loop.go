@@ -19,6 +19,7 @@ const (
 	agentTimeout   = 30 * time.Minute
 	commandTimeout = 10 * time.Minute
 	checkTimeout   = 2 * time.Minute
+	maxNoise       = 0.02
 )
 
 type stop struct {
@@ -47,6 +48,8 @@ type loop struct {
 	checks   []Check
 	baseDir  string
 	baseURL  string
+	noise    map[string]float64
+	wrap     func(Target) Target
 }
 
 func (l *loop) evidence(paths ...string) []Evidence {
@@ -235,14 +238,32 @@ func (l *loop) baseline(ctx context.Context) error {
 		return ask("the base already has broken links: "+strings.Join(broken, ", "), "Fix the base first?")
 	}
 	var shots []string
+	l.noise = map[string]float64{}
 	for _, page := range l.contract.Pages {
 		out := l.shotPath(0, page)
 		if err := photograph(ctx, l.browser, address+page, out); err != nil {
 			return err
 		}
+		again := strings.TrimSuffix(out, ".png") + ".again.png"
+		if err := photograph(ctx, l.browser, address+page, again); err != nil {
+			return err
+		}
+		diff, err := comparePictures(out, again, strings.TrimSuffix(out, ".png")+".noise.png")
+		if err != nil {
+			return err
+		}
+		l.noise[page] = diff.Changed
 		shots = append(shots, out)
+		if diff.Changed > maxNoise {
+			l.gate(0, "page is steady enough to compare: "+page, CheckerHost, false,
+				fmt.Sprintf("two pictures of the unchanged page differ by %.2f%%", diff.Changed*100), out, again)
+			return ask(
+				fmt.Sprintf("the page %s looks different each time it loads, so a picture cannot show whether a change broke it", page),
+				"Drop "+page+" from the pictures, or make it steady (fixed dates, no animation)?",
+			)
+		}
 	}
-	l.gate(0, "before pictures taken", CheckerHost, true, fmt.Sprintf("%d pages", len(shots)), shots...)
+	l.gate(0, "before pictures taken", CheckerHost, true, fmt.Sprintf("%d pages, each taken twice to measure noise", len(shots)), shots...)
 	return nil
 }
 
@@ -488,11 +509,15 @@ func (l *loop) pictures(ctx context.Context, number int, address string, fail fu
 			l.gate(number, "page renders: "+page, CheckerHost, false, "the page is blank", before, after, diffPath)
 			fail("picture of "+page, "the page "+page+" renders blank in the running version")
 		case expected[page]:
-			if !l.gate(number, "page changed as the goal says: "+page, CheckerHost, diff.Changed > 0, detail, before, after, diffPath) {
+			if !l.gate(number, "page changed as the goal says: "+page, CheckerHost, diff.Changed > l.noise[page]*2, detail, before, after, diffPath) {
 				fail("picture of "+page, "the goal says "+page+" should look different, but its picture is identical to before")
 			}
 		default:
-			if !l.gate(number, "page looks the same as before: "+page, CheckerHost, diff.Changed == 0, detail, before, after, diffPath) {
+			allowed := l.noise[page] * 2
+			if allowed > 0 {
+				detail += fmt.Sprintf(" (up to %.2f%% is this page's own noise)", allowed*100)
+			}
+			if !l.gate(number, "page looks the same as before: "+page, CheckerHost, diff.Changed <= allowed, detail, before, after, diffPath) {
 				fail("picture of "+page, fmt.Sprintf(
 					"the page %s was not part of the goal but %s; only %s may change",
 					page, detail, strings.Join(l.task.Pages, ", ")))
@@ -653,6 +678,9 @@ func (l *loop) run(ctx context.Context) error {
 			return err
 		}
 		l.target = target
+	}
+	if l.wrap != nil {
+		l.target = l.wrap(l.target)
 	}
 	defer l.cleanup(context.WithoutCancel(ctx))
 	if err := l.baseline(ctx); err != nil {

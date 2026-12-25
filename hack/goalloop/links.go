@@ -34,11 +34,11 @@ func fetch(ctx context.Context, address string) (int, string, error) {
 }
 
 func crawl(ctx context.Context, base string, start []string) (int, []string) {
-	root, err := url.Parse(base)
-	if err != nil {
-		return 0, []string{err.Error()}
+	base = strings.TrimSuffix(base, "/")
+	queue := []string{base + "/"}
+	for _, page := range start {
+		queue = append(queue, base+page)
 	}
-	queue := append([]string{"/"}, start...)
 	seen := map[string]bool{}
 	var broken []string
 	for len(queue) > 0 && len(seen) < 500 {
@@ -48,29 +48,30 @@ func crawl(ctx context.Context, base string, start []string) (int, []string) {
 			continue
 		}
 		seen[current] = true
-		status, body, err := fetch(ctx, base+current)
+		shown := strings.TrimPrefix(current, base)
+		status, body, err := fetch(ctx, current)
 		if err != nil {
-			broken = append(broken, fmt.Sprintf("%s (%v)", current, err))
+			broken = append(broken, fmt.Sprintf("%s (%v)", shown, err))
 			continue
 		}
 		if status != http.StatusOK {
-			broken = append(broken, fmt.Sprintf("%s (HTTP %d)", current, status))
+			broken = append(broken, fmt.Sprintf("%s (HTTP %d)", shown, status))
 			continue
 		}
-		if !strings.HasSuffix(current, ".html") && !strings.HasSuffix(current, "/") {
-			continue
-		}
-		here, err := root.Parse(current)
-		if err != nil {
+		here, err := url.Parse(current)
+		if err != nil || (!strings.HasSuffix(here.Path, ".html") && !strings.HasSuffix(here.Path, "/")) {
 			continue
 		}
 		for _, match := range linkPattern.FindAllStringSubmatch(body, -1) {
 			next, err := here.Parse(strings.TrimSpace(match[1]))
-			if err != nil || next.Host != root.Host || !strings.HasPrefix(next.Scheme, "http") {
+			if err != nil {
 				continue
 			}
-			if !seen[next.Path] {
-				queue = append(queue, next.Path)
+			next.Fragment = ""
+			next.RawQuery = ""
+			address := next.String()
+			if strings.HasPrefix(address, base+"/") && !seen[address] {
+				queue = append(queue, address)
 			}
 		}
 	}

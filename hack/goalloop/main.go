@@ -31,7 +31,7 @@ func main() {
 
 func dispatch(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: goalloop run --file task.json | goalloop serve --target-dir DIR")
+		fmt.Fprintln(stderr, "usage: goalloop run --file task.json | goalloop verify DIR | goalloop serve --target-dir DIR")
 		return exitError
 	}
 	switch args[0] {
@@ -39,6 +39,8 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 		return runCommand(args[1:], stdout, stderr)
 	case "serve":
 		return serveCommand(args[1:], stderr)
+	case "verify":
+		return verifyCommand(args[1:], stdout, stderr)
 	}
 	fmt.Fprintf(stderr, "unknown command %q\n", args[0])
 	return exitError
@@ -100,7 +102,9 @@ func savedRecord(dir string, task Task, baseCommit string) *Record {
 	if json.Unmarshal(raw, &record) != nil {
 		return nil
 	}
-	if record.BaseCommit != baseCommit || record.Goal != task.Goal || record.Outcome == OutcomeNeedsPerson {
+	sameBase := record.BaseCommit == baseCommit
+	alreadyMerged := record.Outcome == OutcomeDelivered && task.Deliver == DeliverMerge && record.Commit == baseCommit
+	if (!sameBase && !alreadyMerged) || record.Goal != task.Goal || record.Outcome == OutcomeNeedsPerson {
 		return nil
 	}
 	return &record
@@ -124,7 +128,7 @@ func runCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	record, err := execute(ctx, task, *stateDir, *targetDir, *fresh, stderr)
+	record, err := execute(ctx, task, options{stateDir: *stateDir, targetDir: *targetDir, fresh: *fresh, progress: stderr})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitError
@@ -146,8 +150,17 @@ func runCommand(args []string, stdout, stderr io.Writer) int {
 	return exitNeedsPerson
 }
 
-func execute(ctx context.Context, task Task, stateDir, targetDir string, fresh bool, progress io.Writer) (*Record, error) {
-	stateDir, err := filepath.Abs(stateDir)
+type options struct {
+	stateDir  string
+	targetDir string
+	fresh     bool
+	progress  io.Writer
+	wrap      func(Target) Target
+}
+
+func execute(ctx context.Context, task Task, opts options) (*Record, error) {
+	progress, fresh, targetDir := opts.progress, opts.fresh, opts.targetDir
+	stateDir, err := filepath.Abs(opts.stateDir)
 	if err != nil {
 		return nil, err
 	}
@@ -165,6 +178,16 @@ func execute(ctx context.Context, task Task, stateDir, targetDir string, fresh b
 			return record, nil
 		}
 	}
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		return nil, err
+	}
+	lockPath := filepath.Join(stateDir, task.ID+".lock")
+	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("task %s is already running here (remove %s if it is not): %w", task.ID, lockPath, err)
+	}
+	_ = lock.Close()
+	defer os.Remove(lockPath)
 	if err := os.RemoveAll(dir); err != nil {
 		return nil, err
 	}
@@ -181,7 +204,7 @@ func execute(ctx context.Context, task Task, stateDir, targetDir string, fresh b
 	}
 	run := &loop{
 		task: task, stateDir: stateDir, dir: dir, work: filepath.Join(dir, "work"),
-		targetAt: targetDir, record: record, progress: progress, browser: browser,
+		targetAt: targetDir, record: record, progress: progress, browser: browser, wrap: opts.wrap,
 	}
 	record.Writer = run.writerName()
 	err = run.run(ctx)
@@ -247,4 +270,56 @@ func independence(record *Record) string {
 		}
 	}
 	return ""
+}
+
+func verifyCommand(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprintln(stderr, "usage: goalloop verify EVIDENCE_DIR")
+		return exitError
+	}
+	problems, err := verifyRecord(args[0])
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitError
+	}
+	if len(problems) == 0 {
+		fmt.Fprintln(stdout, "the record matches its evidence")
+		return 0
+	}
+	for _, problem := range problems {
+		fmt.Fprintln(stdout, problem)
+	}
+	return exitRejected
+}
+
+func verifyRecord(dir string) ([]string, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "record.json"))
+	if err != nil {
+		return nil, err
+	}
+	var record Record
+	if err := json.Unmarshal(raw, &record); err != nil {
+		return nil, err
+	}
+	var problems []string
+	for _, gate := range record.Gates {
+		for _, item := range gate.Evidence {
+			sum, err := hashFile(filepath.Join(dir, item.Path))
+			switch {
+			case err != nil:
+				problems = append(problems, fmt.Sprintf("%s: evidence %s is missing", gate.Name, item.Path))
+			case sum != item.SHA256:
+				problems = append(problems, fmt.Sprintf("%s: evidence %s was changed after the check", gate.Name, item.Path))
+			}
+		}
+	}
+	if record.Outcome == OutcomeDelivered {
+		if problem := independence(&record); problem != "" {
+			problems = append(problems, problem)
+		}
+		if record.Commit == "" {
+			problems = append(problems, "a delivered record names no commit")
+		}
+	}
+	return problems, nil
 }
