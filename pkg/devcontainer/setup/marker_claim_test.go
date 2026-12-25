@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -78,6 +79,9 @@ func (s *MarkerClaimSuite) TestRunningHookIsWaitedForAndNotRepeated() {
 }
 
 func (s *MarkerClaimSuite) TestLeftoverProcessIsWaitedFor() {
+	if runtime.GOOS != "linux" {
+		s.T().Skip("leftover processes are tracked through /proc, which only Linux containers have")
+	}
 	leftover := exec.Command("sleep", "0.6")
 	s.Require().NoError(leftover.Start())
 	exited := make(chan struct{})
