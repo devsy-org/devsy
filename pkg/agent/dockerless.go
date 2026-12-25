@@ -12,9 +12,9 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/devsy-org/devsy/pkg/copy"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/envfile"
+	"github.com/devsy-org/devsy/pkg/fscopy"
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -152,7 +152,7 @@ func prepareBuildDirectory(buildContext string) error {
 	buildInfoDir := filepath.Join(buildContext, config.DevsyContextFeatureFolder)
 
 	if _, err := os.Stat(buildInfoDir); os.IsNotExist(err) {
-		if err := copy.RenameDirectory(fallbackDir, buildInfoDir); err != nil {
+		if err := fscopy.RenameDirectory(fallbackDir, buildInfoDir); err != nil {
 			return fmt.Errorf("rename dir: %w", err)
 		}
 
@@ -213,7 +213,7 @@ func cleanupBuildDirectory(buildContext string) {
 	buildInfoDir := filepath.Join(buildContext, config.DevsyContextFeatureFolder)
 
 	_ = os.RemoveAll(fallbackDir)
-	if err := copy.RenameDirectory(buildInfoDir, fallbackDir); err != nil {
+	if err := fscopy.RenameDirectory(buildInfoDir, fallbackDir); err != nil {
 		log.Debugf("error renaming dir %s: %v", buildInfoDir, err)
 	}
 }

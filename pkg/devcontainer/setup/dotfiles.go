@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/pkg/command"
-	copy2 "github.com/devsy-org/devsy/pkg/copy"
+	copy2 "github.com/devsy-org/devsy/pkg/fscopy"
 	"github.com/devsy-org/devsy/pkg/git"
 	"github.com/devsy-org/devsy/pkg/log"
 )
