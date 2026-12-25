@@ -11,13 +11,13 @@ import (
 	"syscall"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/gpg"
+	"github.com/devsy-org/devsy/internal/ide/opener"
+	"github.com/devsy-org/devsy/internal/tunnel"
 	"github.com/devsy-org/devsy/pkg/config"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/ide/opener"
 	pkglog "github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/tunnel"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 )

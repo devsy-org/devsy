@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/agent/tunnel"
+	"github.com/devsy-org/devsy/internal/agent/tunnel"
 	devcontainerconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/stretchr/testify/require"
 )

@@ -1,7 +1,7 @@
 package config
 
 import (
-	"github.com/devsy-org/devsy/pkg/devcontainer/jsoncdepth"
+	"github.com/devsy-org/devsy/internal/devcontainer/jsoncdepth"
 	"github.com/tailscale/hujson"
 )
 

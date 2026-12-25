@@ -4,20 +4,20 @@ import (
 	"encoding/json"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/compress"
+	"github.com/devsy-org/devsy/internal/compress"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/ide/codeserver"
+	"github.com/devsy-org/devsy/internal/ide/openvscode"
+	"github.com/devsy-org/devsy/internal/ide/vscodeweb"
 	config2 "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/ide/codeserver"
-	"github.com/devsy-org/devsy/pkg/ide/openvscode"
-	"github.com/devsy-org/devsy/pkg/ide/vscodeweb"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/spf13/cobra"
 )
 
 // browserServer is the shared behavior of the in-container browser IDEs
-// (openvscode, code-server, VS Code Web). Each pkg/ide implementation already
+// (openvscode, code-server, VS Code Web). Each internal/ide implementation already
 // satisfies this, so the setup and async-extension flows can be written once.
 type browserServer interface {
 	Install() error
@@ -48,7 +48,7 @@ type browserIDE struct {
 }
 
 // browserIDEs is the registry driving both async-extension commands and the
-// setupBrowserIDE flow. Adding a browser IDE is one entry plus its pkg/ide
+// setupBrowserIDE flow. Adding a browser IDE is one entry plus its internal/ide
 // implementation.
 var browserIDEs = []browserIDE{
 	{

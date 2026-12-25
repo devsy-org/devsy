@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/log"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/types"
 )
 
 const (

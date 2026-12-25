@@ -6,8 +6,8 @@ import (
 	"syscall"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/daemon/local"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/daemon/local"
 	"github.com/spf13/cobra"
 )
 

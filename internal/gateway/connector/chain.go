@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/gateway"
+	"github.com/devsy-org/devsy/internal/transport"
+	"github.com/devsy-org/devsy/internal/tunnel"
 	devssh "github.com/devsy-org/devsy/pkg/ssh"
-	"github.com/devsy-org/devsy/pkg/transport"
-	"github.com/devsy-org/devsy/pkg/tunnel"
 	"golang.org/x/crypto/ssh"
 )
 

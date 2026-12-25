@@ -4,7 +4,7 @@ import (
 	"io"
 
 	"github.com/devsy-org/devsy/cmd/internal/clireporter"
-	"github.com/devsy-org/devsy/pkg/status"
+	"github.com/devsy-org/devsy/internal/status"
 )
 
 func newStatusReporter(out io.Writer, verbose bool, noStatus bool) (status.Reporter, error) {

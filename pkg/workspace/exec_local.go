@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/devsy-org/devsy/pkg/agent"
+	"github.com/devsy-org/devsy/internal/agent"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/provider"
 )

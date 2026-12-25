@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/clierr"
+	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/pkg/command"
 )
 

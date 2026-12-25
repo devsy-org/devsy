@@ -14,14 +14,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/exitcode"
 	"github.com/devsy-org/devsy/internal/resume"
+	"github.com/devsy-org/devsy/internal/tunnel"
 	client2 "github.com/devsy-org/devsy/pkg/client"
-	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/exitcode"
 	"github.com/devsy-org/devsy/pkg/log"
 	devssh "github.com/devsy-org/devsy/pkg/ssh"
-	"github.com/devsy-org/devsy/pkg/tunnel"
 	"golang.org/x/crypto/ssh"
 )
 

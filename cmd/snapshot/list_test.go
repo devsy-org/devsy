@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	snapshotpkg "github.com/devsy-org/devsy/pkg/snapshot"
+	snapshotpkg "github.com/devsy-org/devsy/internal/snapshot"
 	"github.com/stretchr/testify/require"
 )
 

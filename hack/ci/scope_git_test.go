@@ -51,7 +51,7 @@ func TestClassifyPushOnShallowCheckout(t *testing.T) {
 		light bool
 	}{
 		{"docs change", docsIndexPage, true},
-		{"go change", "pkg/shell/shell.go", false},
+		{"go change", "internal/shell/shell.go", false},
 		{"install script", installScript, false},
 	}
 	for _, tt := range tests {

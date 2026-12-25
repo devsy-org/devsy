@@ -13,11 +13,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/homedir"
+	"github.com/devsy-org/devsy/internal/scanner"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/scanner"
 )
 
 var (

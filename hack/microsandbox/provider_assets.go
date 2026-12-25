@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/hash"
+	"github.com/devsy-org/devsy/internal/hash"
 	"github.com/devsy-org/devsy/pkg/provider"
 )
 

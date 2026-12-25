@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/devsy-org/devsy/e2e/framework"
-	"github.com/devsy-org/devsy/pkg/agent/delivery"
+	"github.com/devsy-org/devsy/internal/agent/delivery"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/onsi/ginkgo/v2"

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/dockerfile"
+	"github.com/devsy-org/devsy/internal/dockerfile"
 	"github.com/stretchr/testify/require"
 )
 

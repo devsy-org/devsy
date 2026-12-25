@@ -6,8 +6,8 @@ import (
 	"os"
 	"sync"
 
-	"github.com/devsy-org/devsy/pkg/secrets"
-	"github.com/devsy-org/devsy/pkg/survey"
+	"github.com/devsy-org/devsy/internal/secrets"
+	"github.com/devsy-org/devsy/internal/survey"
 	"golang.org/x/term"
 )
 

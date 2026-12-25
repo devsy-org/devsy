@@ -12,8 +12,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/hash"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/hash"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 )

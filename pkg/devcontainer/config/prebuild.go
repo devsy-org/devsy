@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/hash"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/hash"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/moby/patternmatcher"
 	"github.com/moby/patternmatcher/ignorefile"

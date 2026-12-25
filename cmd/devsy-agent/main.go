@@ -8,9 +8,9 @@ import (
 	"github.com/devsy-org/devsy/cmd/container"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/internal/inworkspace"
-	"github.com/devsy-org/devsy/pkg/clihelp"
+	"github.com/devsy-org/devsy/internal/clihelp"
+	"github.com/devsy-org/devsy/internal/version"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/version"
 	"github.com/spf13/cobra"
 )
 

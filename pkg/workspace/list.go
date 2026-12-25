@@ -11,12 +11,12 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/devsy-org/devsy/internal/platform"
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/platform"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/types"
 )
 
 const lastActivityAnnotation = "sleepmode.devsy.sh/last-activity"

@@ -4,9 +4,9 @@ import (
 	"os"
 	"slices"
 
+	"github.com/devsy-org/devsy/internal/secretmask"
+	"github.com/devsy-org/devsy/internal/workspacelogs"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/secretmask"
-	"github.com/devsy-org/devsy/pkg/workspacelogs"
 )
 
 // startProviderRun joins the run the CLI options name, in the provider host's

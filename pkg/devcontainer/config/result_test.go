@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/clierr"
+	"github.com/devsy-org/devsy/internal/clierr"
 )
 
 const (

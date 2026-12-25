@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/stdio"
+	"github.com/devsy-org/devsy/internal/stdio"
 	"golang.org/x/crypto/ssh"
 )
 

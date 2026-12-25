@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/devcontainer/jsoncdepth"
+	"github.com/devsy-org/devsy/internal/devcontainer/jsoncdepth"
 	"github.com/google/go-containerregistry/pkg/registry"
 	"github.com/stretchr/testify/require"
 )
