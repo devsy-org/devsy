@@ -1,6 +1,7 @@
 package devcontainer
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,7 +33,10 @@ func TestImportExternalDevContainer_SelfContainedFolder(t *testing.T) {
 	ws := t.TempDir()
 	r := &runner{localWorkspaceFolder: ws}
 
-	cfg, err := r.importExternalDevContainer(filepath.Join(external, "devcontainer.json"))
+	cfg, err := r.importExternalDevContainerWithContext(
+		context.Background(),
+		filepath.Join(external, "devcontainer.json"),
+	)
 	require.NoError(t, err)
 
 	imported := importedProfilePath(ws)
@@ -57,7 +61,10 @@ func TestImportExternalDevContainer_ProjectRootCopiesOnlyConfig(t *testing.T) {
 	ws := t.TempDir()
 	r := &runner{localWorkspaceFolder: ws}
 
-	_, err := r.importExternalDevContainer(filepath.Join(external, "devcontainer.json"))
+	_, err := r.importExternalDevContainerWithContext(
+		context.Background(),
+		filepath.Join(external, "devcontainer.json"),
+	)
 	require.NoError(t, err)
 
 	imported := importedProfilePath(ws)
@@ -79,7 +86,10 @@ func TestImportExternalDevContainer_ProfileFolderIsSelfContained(t *testing.T) {
 	ws := t.TempDir()
 	r := &runner{localWorkspaceFolder: ws}
 
-	_, err := r.importExternalDevContainer(filepath.Join(external, "devcontainer.json"))
+	_, err := r.importExternalDevContainerWithContext(
+		context.Background(),
+		filepath.Join(external, "devcontainer.json"),
+	)
 	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(importedProfilePath(ws), "Dockerfile"))
 }
@@ -91,7 +101,10 @@ func TestImportExternalDevContainer_BareFile(t *testing.T) {
 	ws := t.TempDir()
 	r := &runner{localWorkspaceFolder: ws}
 
-	cfg, err := r.importExternalDevContainer(filepath.Join(external, "devcontainer.json"))
+	cfg, err := r.importExternalDevContainerWithContext(
+		context.Background(),
+		filepath.Join(external, "devcontainer.json"),
+	)
 	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(importedProfilePath(ws), "devcontainer.json"))
 	assert.Equal(t, alpine, cfg.Image)
@@ -104,7 +117,10 @@ func TestImportExternalDevContainer_WritesMarker(t *testing.T) {
 	ws := t.TempDir()
 	r := &runner{localWorkspaceFolder: ws}
 
-	_, err := r.importExternalDevContainer(filepath.Join(external, "devcontainer.json"))
+	_, err := r.importExternalDevContainerWithContext(
+		context.Background(),
+		filepath.Join(external, "devcontainer.json"),
+	)
 	require.NoError(t, err)
 	assert.True(t, isImportedProfileDir(importedProfilePath(ws)),
 		"imported profile must carry the marker file")
@@ -119,7 +135,10 @@ func TestImportExternalDevContainer_CollisionGetsSuffix(t *testing.T) {
 		`{"image":"project-owned"}`)
 	r := &runner{localWorkspaceFolder: ws}
 
-	cfg, err := r.importExternalDevContainer(filepath.Join(external, "devcontainer.json"))
+	cfg, err := r.importExternalDevContainerWithContext(
+		context.Background(),
+		filepath.Join(external, "devcontainer.json"),
+	)
 	require.NoError(t, err)
 
 	assert.Equal(t, alpine, cfg.Image)
@@ -135,9 +154,15 @@ func TestImportExternalDevContainer_ReusesOwnProfile(t *testing.T) {
 	ws := t.TempDir()
 	r := &runner{localWorkspaceFolder: ws}
 
-	first, err := r.importExternalDevContainer(filepath.Join(external, "devcontainer.json"))
+	first, err := r.importExternalDevContainerWithContext(
+		context.Background(),
+		filepath.Join(external, "devcontainer.json"),
+	)
 	require.NoError(t, err)
-	second, err := r.importExternalDevContainer(filepath.Join(external, "devcontainer.json"))
+	second, err := r.importExternalDevContainerWithContext(
+		context.Background(),
+		filepath.Join(external, "devcontainer.json"),
+	)
 	require.NoError(t, err)
 	assert.Equal(t, first.Origin, second.Origin)
 }
@@ -150,7 +175,10 @@ func TestImportExternalDevContainer_AddsGitExclude(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(ws, ".git", "info"), 0o750))
 	r := &runner{localWorkspaceFolder: ws}
 
-	_, err := r.importExternalDevContainer(filepath.Join(external, "devcontainer.json"))
+	_, err := r.importExternalDevContainerWithContext(
+		context.Background(),
+		filepath.Join(external, "devcontainer.json"),
+	)
 	require.NoError(t, err)
 
 	// #nosec G304 -- test path
@@ -182,7 +210,10 @@ func TestImportExternalDevContainer_NonGitRepoSkipsExclude(t *testing.T) {
 	ws := t.TempDir() // no .git
 	r := &runner{localWorkspaceFolder: ws}
 
-	_, err := r.importExternalDevContainer(filepath.Join(external, "devcontainer.json"))
+	_, err := r.importExternalDevContainerWithContext(
+		context.Background(),
+		filepath.Join(external, "devcontainer.json"),
+	)
 	require.NoError(t, err, "import must succeed even outside a git repo")
 }
 
@@ -194,7 +225,10 @@ func TestCleanupImportedDevContainers(t *testing.T) {
 	writeFile(t, filepath.Join(ws, ".devcontainer", "app", "devcontainer.json"), `{}`)
 
 	r := &runner{localWorkspaceFolder: ws}
-	_, err := r.importExternalDevContainer(filepath.Join(external, "devcontainer.json"))
+	_, err := r.importExternalDevContainerWithContext(
+		context.Background(),
+		filepath.Join(external, "devcontainer.json"),
+	)
 	require.NoError(t, err)
 	require.DirExists(t, importedProfilePath(ws))
 

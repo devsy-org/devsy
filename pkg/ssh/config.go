@@ -558,10 +558,6 @@ func managedBlockEnd(lines []string, start int, endMarker string) int {
 	return len(lines) - 1
 }
 
-func removeFromConfig(path, host string) (string, error) {
-	return removeFromConfigOwned(path, host, nil)
-}
-
 func transformHostSection(path, host string, transform func(line string) string) (string, error) {
 	var reader io.Reader
 	//nolint:gosec // path is the user ssh config

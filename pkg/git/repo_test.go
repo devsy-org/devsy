@@ -283,7 +283,7 @@ func TestRepoCloneFromInfoRecursiveSubmodulesAfterCheckout(t *testing.T) {
 					info,
 					"",
 					WithRecursiveSubmodules(),
-					WithSkipLFS(),
+					WithLFSMode(LFSSkip),
 				),
 			)
 			assert.DeepEqual(

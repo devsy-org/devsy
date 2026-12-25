@@ -40,17 +40,6 @@ func TestSecretOptionsTestSuite(t *testing.T) {
 	suite.Run(t, new(SecretOptionsTestSuite))
 }
 
-func (s *SecretOptionsTestSuite) TestSecretOptionDetected() {
-	cfg := &config.FeatureConfig{
-		Options: map[string]config.FeatureConfigOption{
-			"apiKey": {Type: optionTypeSecret},
-			"name":   {Type: optionTypeString},
-		},
-	}
-	s.True(IsSecretOption(cfg.Options["apiKey"]))
-	s.False(IsSecretOption(cfg.Options["name"]))
-}
-
 func (s *SecretOptionsTestSuite) TestSecretResolvedFromUserOptions() {
 	cfg := &config.FeatureConfig{
 		Options: map[string]config.FeatureConfigOption{

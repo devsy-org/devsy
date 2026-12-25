@@ -68,32 +68,6 @@ func ensureHostSettingsWithTimeout(flavor Flavor, value string) error {
 	})
 }
 
-// removeUserSetting removes a single key from the VS Code user settings file.
-// It is a no-op if the file does not exist or the key is not present.
-func removeUserSetting(path string, key string) {
-	existing, err := readSettingsFile(path)
-	if err != nil {
-		log.Debugf("cannot read settings file for removal: %v", err)
-		return
-	}
-
-	if _, ok := existing[key]; !ok {
-		return
-	}
-
-	delete(existing, key)
-
-	out, err := json.MarshalIndent(existing, "", "    ")
-	if err != nil {
-		log.Debugf("cannot marshal settings after removal: %v", err)
-		return
-	}
-
-	if err := os.WriteFile(path, out, 0o600); err != nil {
-		log.Debugf("cannot write settings after removal: %v", err)
-	}
-}
-
 func userSettingsPath(flavor Flavor) (string, error) {
 	dirName, ok := userSettingsDirNames[flavor]
 	if !ok {
