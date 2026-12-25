@@ -29,6 +29,7 @@ func (e *Engine) shutdown(ctx context.Context, retryDelay time.Duration) error {
 	if err := e.waitForSweep(ctx); err != nil {
 		return err
 	}
+	e.waitForUnlockedWork()
 	sessions, err := e.store.List()
 	if err != nil {
 		return err

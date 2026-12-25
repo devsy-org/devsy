@@ -243,7 +243,7 @@ func (s *EngineSuite) TestRunTTLReclaimsWhenEndTransitionPublishesThenFails() {
 	s.assertSingleEnd(reclaimed, EndTTL)
 }
 
-func (s *EngineSuite) TestTTLReclaimsAfterAnotherWorkspaceSpawns() {
+func (s *EngineSuite) TestTTLReclaimDoesNotWaitForAnotherWorkspaceSpawn() {
 	t := s.T()
 	f := s.setupRun()
 	eng := f.eng
@@ -282,16 +282,16 @@ func (s *EngineSuite) TestTTLReclaimsAfterAnotherWorkspaceSpawns() {
 	expire(errSessionTTL)
 	select {
 	case err := <-done:
-		t.Fatalf("TTL cleanup crossed the other workspace's Spawn: %v", err)
-	case <-time.After(125 * time.Millisecond):
+		require.ErrorIs(t, err, errSessionTTL)
+	case <-time.After(5 * time.Second):
+		t.Fatal("TTL cleanup waited for the other workspace's Spawn")
 	}
+	require.Equal(t, session.StateDeleted, s.load(first).State)
 	second, err := s.store.LookupKey("second-run")
 	require.NoError(t, err)
 	require.Equal(t, session.StateSpawning, second.State)
 	resume()
-	require.ErrorIs(t, <-done, errSessionTTL)
 	require.NoError(t, <-secondDone)
-	require.Equal(t, session.StateDeleted, s.load(first).State)
 }
 
 func waitTTLRunStarted[T any](t *testing.T, started <-chan T, done <-chan error) T {

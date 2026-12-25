@@ -65,7 +65,7 @@ func (s *EngineSuite) TestRunDoesNotEnterReclaimWhenStoppingDuringAttemptWrite()
 	s.Empty(f.provider.Snapshot())
 }
 
-func (s *EngineSuite) TestCanceledStartupCleanupSerializesSweep() {
+func (s *EngineSuite) TestSweepDoesNotWaitForAnotherSessionsStartupCleanup() {
 	f := s.setupRun()
 	f.eng.provider = s.fake
 	other := s.sessionIn(session.StateReady)
@@ -97,14 +97,15 @@ func (s *EngineSuite) TestCanceledStartupCleanupSerializesSweep() {
 	}()
 	select {
 	case err := <-sweepDone:
-		s.Require().FailNow("Sweep returned before startup cleanup finished", "%v", err)
-	case <-time.After(125 * time.Millisecond):
+		s.Require().NoError(err)
+	case <-time.After(5 * time.Second):
+		s.Require().FailNow("Sweep waited for another session's startup cleanup")
 	}
+	s.Equal(session.StateDeleted, s.load(other.ID).State)
+	s.Equal(session.StateReclaiming, s.load(id).State)
 	resume()
 	s.Require().ErrorIs(<-runDone, context.Canceled)
-	s.Require().NoError(<-sweepDone)
 	s.Equal(session.StateDeleted, s.load(id).State)
-	s.Equal(session.StateDeleted, s.load(other.ID).State)
 	s.Equal(2, s.reclaimCalls())
 	s.Empty(f.provider.Snapshot())
 }
