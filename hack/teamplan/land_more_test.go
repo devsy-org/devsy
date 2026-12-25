@@ -190,3 +190,87 @@ func TestHandInWithChecksInARealWorkspace(t *testing.T) {
 		t.Fatalf("tax after the redo: %s %s", again.Outcome, again.Reason)
 	}
 }
+
+func TestHandInStopsACheckThatNeverEnds(t *testing.T) {
+	s := newLandSample(t)
+	s.mustAdd(s.startWorker("price", "Give every item a price", "main"), "--from", "main")
+	csv := s.startWorker("csv", "Add a csv format", "team/shop")
+	if err := csv.work(""); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := git(s.repo, "rev-parse", "team/shop")
+	started := time.Now()
+	record, code, err := csv.handIn("--timeout", "1s", "--check", "hang=grep -q renderCSV store/format.go && sleep 611 || true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.Outcome != landFailsCombined || code != 2 || !strings.Contains(record.Output, "ran longer than 1s") {
+		t.Fatalf("expected the result to be sent back for a check that ran too long, got %s: %s", record.Outcome, record.Output)
+	}
+	if time.Since(started) > 30*time.Second {
+		t.Errorf("took %s", time.Since(started))
+	}
+	if after, _ := git(s.repo, "rev-parse", "team/shop"); after != before {
+		t.Error("the shared branch moved")
+	}
+	var left []byte
+	for range 20 {
+		if left, _ = exec.Command("pgrep", "-f", "sleep 611").Output(); len(left) == 0 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if len(left) > 0 {
+		t.Errorf("the check is still running: %s", left)
+	}
+}
+
+func TestHandInDoesNotBlameAResultForACheckThatFailsOnlySometimes(t *testing.T) {
+	s := newLandSample(t)
+	s.mustAdd(s.startWorker("price", "Give every item a price", "main"), "--from", "main")
+	csv := s.startWorker("csv", "Add a csv format", "team/shop")
+	if err := csv.work(""); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(s.root, "ran-once")
+	check := "sometimes=test -e " + marker + " || { touch " + marker + "; exit 1; }"
+	record, code, _ := csv.handIn("--check", check)
+	if record.Outcome != landUnstable || code != 3 || !strings.Contains(record.Reason, "passed when run again") {
+		t.Fatalf("expected checks_unstable, got %s: %s", record.Outcome, record.Reason)
+	}
+	if again, _, _ := csv.handIn("--check", check); again.Outcome != landAdded {
+		t.Fatalf("second hand-in: %s %s", again.Outcome, again.Reason)
+	}
+}
+
+func TestHandInStartsOverWhenSomeoneElseMovesTheBranch(t *testing.T) {
+	s := newLandSample(t)
+	s.mustAdd(s.startWorker("price", "Give every item a price", "main"), "--from", "main")
+	person := s.startWorker("person", "A change pushed by hand", "team/shop")
+	writeFile(t, filepath.Join(person.dir, "NOTES.md"), "pushed by hand\n")
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "notes"}} {
+		if _, err := git(person.dir, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	byHand, _ := git(person.dir, "rev-parse", "HEAD")
+	csv := s.startWorker("csv", "Add a csv format", "team/shop")
+	if err := csv.work(""); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(s.root, "moved-once")
+	check := "test=go test ./... && { test -e " + marker + " || { touch " + marker + "; git -C " + s.repo + " update-ref refs/heads/team/shop " + byHand + "; }; }"
+	record, code, err := csv.handIn("--check", check)
+	if err != nil || record.Outcome != landAdded || code != 0 {
+		t.Fatalf("expected added after starting over, got %s %s %v", record.Outcome, record.Reason, err)
+	}
+	if _, err := git(s.repo, "merge-base", "--is-ancestor", byHand, "team/shop"); err != nil {
+		t.Error("the change pushed by hand was lost")
+	}
+	if _, err := os.Stat(filepath.Join(s.repo, ".git", "devsy-land")); err != nil {
+		t.Error(err)
+	}
+	if record.Previous != byHand {
+		t.Errorf("checks did not run on top of the change pushed by hand: previous %s", record.Previous)
+	}
+}

@@ -39,6 +39,7 @@ type LandRequest struct {
 	AllowContract bool          `json:"allowContractChange,omitempty"`
 	Wait          time.Duration `json:"-"`
 	Turn          time.Duration `json:"-"`
+	Timeout       time.Duration `json:"-"`
 	Fresh         bool          `json:"-"`
 	Remove        bool          `json:"-"`
 }
@@ -88,6 +89,7 @@ type lander struct {
 	log     landLog
 	record  LandRecord
 	space   *devsyWorkspace
+	moved   bool
 }
 
 func Land(ctx context.Context, req LandRequest) (LandRecord, error) {
@@ -142,6 +144,11 @@ func Land(ctx context.Context, req LandRequest) (LandRecord, error) {
 		return l.answer(landRefused, "the kept workspace was removed; nothing was added", ""), nil
 	}
 	record, err := l.land(ctx)
+	if err == nil && l.moved {
+		l.moved = false
+		l.record = LandRecord{Onto: req.Onto, Task: req.Task}
+		record, err = l.land(ctx)
+	}
 	if err == nil {
 		l.keepTurn(record.Outcome)
 	}
@@ -451,14 +458,34 @@ func (l *lander) workspace(ctx context.Context) (*devsyWorkspace, error) {
 }
 
 func (l *lander) run(ctx context.Context, command, logFile string) (string, int, error) {
+	limit := l.req.Timeout
+	if limit <= 0 {
+		limit = 10 * time.Minute
+	}
+	var out string
+	var code int
+	var err error
 	if l.req.Devsy == "" {
-		return runShell(ctx, l.copy, command, nil, logFile)
+		limited, cancel := context.WithTimeout(ctx, limit)
+		defer cancel()
+		out, code, err = runShell(limited, l.copy, command, nil, logFile)
+	} else {
+		ws, wsErr := l.workspace(ctx)
+		if wsErr != nil {
+			return wsErr.Error(), -1, wsErr
+		}
+		limited, cancel := context.WithTimeout(ctx, limit)
+		defer cancel()
+		out, code, err = ws.run(limited, command, nil, logFile)
+		if err != nil && ctx.Err() == nil {
+			ws.remove()
+			l.space = nil
+		}
 	}
-	ws, err := l.workspace(ctx)
-	if err != nil {
-		return err.Error(), -1, err
+	if err != nil && ctx.Err() == nil {
+		return out + "\nstopped: the check ran longer than " + limit.String(), -1, nil
 	}
-	return ws.run(ctx, command, nil, logFile)
+	return out, code, err
 }
 
 func (l *lander) runChecks(ctx context.Context, checks []Check, label string) (Check, string, bool) {
@@ -476,6 +503,14 @@ func (l *lander) runChecks(ctx context.Context, checks []Check, label string) (C
 func (l *lander) failed(ctx context.Context, tip string, failed Check, out string) LandRecord {
 	l.record.Check = failed.Name
 	l.record.Output = tail(out, 20)
+	if _, _, ok := l.runChecks(ctx, []Check{failed}, "again-"+short(l.record.Result)); ok {
+		return l.answer(landUnstable,
+			fmt.Sprintf("%s failed once and passed when run again on the same code, so it does not give the same answer every time", failed.Name),
+			"Hand the result in again. If your result made the check unreliable, fix that first; otherwise a person should look at the check.")
+	}
+	if ctx.Err() != nil {
+		return l.answer(landRefused, "stopped while checking", "Hand the result in again.")
+	}
 	if l.log.Verified != tip || time.Since(l.log.VerifiedAt) > recheckValid {
 		if err := l.export(tip); err == nil {
 			if _, _, ok := l.runChecks(ctx, []Check{failed}, "recheck-"+short(tip)); !ok {
@@ -509,7 +544,8 @@ func (l *lander) publish(tip string) (LandRecord, error) {
 		return LandRecord{}, err
 	}
 	if _, err := git(l.req.Repo, "update-ref", "refs/heads/"+l.req.Onto, candidate, tip); err != nil {
-		return l.answer(landRefused, l.req.Onto+" moved while the checks ran", "Hand the result in again."), nil
+		l.moved = true
+		return l.answer(landRefused, l.req.Onto+" was moved by someone else while the checks ran, twice", "Hand the result in again."), nil
 	}
 	l.record.Previous = tip
 	l.record.Tip = candidate

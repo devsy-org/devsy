@@ -36,6 +36,7 @@ func cmdLand(args []string) error {
 	fs.BoolVar(&req.AllowContract, "allow-check-changes", false, "accept a result that changes .devsy/")
 	fs.DurationVar(&req.Wait, "wait", 10*time.Minute, "how long to wait for another result that is being added")
 	fs.DurationVar(&req.Turn, "turn", 10*time.Minute, "how long a named task that was sent back keeps the next turn; 0 turns this off")
+	fs.DurationVar(&req.Timeout, "timeout", 10*time.Minute, "how long one check may run")
 	fs.Var(&checks, "check", "name=command; repeat for more. Default: the test and checks of .devsy/delivery.json on the shared branch")
 	asJSON := fs.Bool("json", false, "print the answer as JSON")
 	if err := fs.Parse(args); err != nil {
