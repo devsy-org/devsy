@@ -153,15 +153,14 @@ func TestLifecycleCapacityPeerChild(t *testing.T) {
 	}()
 	groups, err := os.Getgroups()
 	require.NoError(t, err)
-	report := capacityPeerReport{lifecyclePeerIdentity: lifecyclePeerIdentity{
-		UID: os.Getuid(), GID: os.Getgid(), Groups: groups, PID: os.Getpid(),
-	}, Live: len(clients)}
+	report := capacityPeerReport{
+		UID: os.Getuid(), GID: os.Getgid(), Groups: groups, PID: os.Getpid(), Live: len(clients),
+	}
 	if mode == lifecyclePendingMode {
 		report.Live = countOpenPendingConnections(pending)
 	}
 	require.NoError(t, json.NewEncoder(os.Stdout).Encode(report))
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	if mode == "release" {
 		go chatterReleaseClients(ctx, clients)
 	}

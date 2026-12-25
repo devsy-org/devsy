@@ -100,11 +100,9 @@ func newSetupInfo(t *testing.T) *config.Result {
 			WorkspaceMount: "type=bind,src=" + workspaceFolder + ",dst=/workspaces/project",
 		},
 		MergedConfig: &config.MergedDevContainerConfig{
-			NonComposeBase: config.NonComposeBase{
-				Mounts: []*config.Mount{
-					{Type: testBindMountType, Source: otherFolder, Target: "/home/user/.other"},
-					{Type: "volume", Source: "cache", Target: "/cache"},
-				},
+			Mounts: []*config.Mount{
+				{Type: testBindMountType, Source: otherFolder, Target: "/home/user/.other"},
+				{Type: "volume", Source: "cache", Target: "/cache"},
 			},
 		},
 	}
