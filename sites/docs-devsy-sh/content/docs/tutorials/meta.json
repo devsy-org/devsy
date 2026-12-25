@@ -4,6 +4,7 @@
     "reduce-build-times-with-cache",
     "podman-provider-setup",
     "docker-provider-via-wsl",
+    "wsl-containers-setup",
     "minikube-vscode-browser"
   ]
 }

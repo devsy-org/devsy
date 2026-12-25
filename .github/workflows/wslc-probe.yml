@@ -7,7 +7,7 @@ permissions:
 jobs:
   e2e:
     runs-on: windows-2025
-    timeout-minutes: 35
+    timeout-minutes: 20
     env:
       WSL_UTF8: "1"
     steps:
@@ -47,7 +47,7 @@ jobs:
           t up 'devsy workspace up "C:\devsy\my port" --id port --ide none'
           t quoted 'devsy workspace exec port -- printenv QUOTED'
           $id = (wslc ps -q) | Select-Object -First 1
-          t serve 'wslc exec -d $id python -m http.server -d /workspaces/port 8000'
+          Start-Process wslc -ArgumentList "exec $id python -m http.server -d /workspaces/port 8000" -WindowStyle Hidden
           Start-Sleep 5
           t publish 'curl.exe -sf http://127.0.0.1:8000/hello.txt'
           t mounts 'wslc exec $id sh -c "ls /workspaces; ls /workspaces/*"'
