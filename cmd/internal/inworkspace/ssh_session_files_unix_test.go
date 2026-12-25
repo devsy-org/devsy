@@ -69,3 +69,8 @@ func TestSweepEndsTheOldestWaitingSessionBeyondTheLimit(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 }
+
+func TestStatSessionReadsTheSessionAfterTheCommandName(t *testing.T) {
+	require.Equal(t, 866, statSession("892 (sleep) x) S 1 892 866 0 -1"))
+	require.Equal(t, -1, statSession("garbage"))
+}

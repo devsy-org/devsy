@@ -22,3 +22,5 @@ func (f *sessionFiles) noteWaiting(_ time.Duration) {}
 func (f *sessionFiles) release() {}
 
 func sweepSessions(_ string, _ int) {}
+
+func hangUpSessionProcesses() {}
