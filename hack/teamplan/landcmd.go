@@ -39,6 +39,7 @@ func cmdLand(args []string) error {
 	fs.DurationVar(&req.Turn, "turn", 10*time.Minute, "how long a named task that was sent back keeps the next turn; 0 turns this off")
 	fs.DurationVar(&req.Timeout, "timeout", 10*time.Minute, "how long one check may run")
 	fs.Var(&checks, "check", "name=command; repeat for more. Default: the test and checks of .devsy/delivery.json on the shared branch")
+	batch := fs.String("batch", "", "file with several results to add in one call, as JSON [{\"result\",\"task\",\"goal\"}]; they are checked together, and apart only when that fails")
 	asJSON := fs.Bool("json", false, "print the answer as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -52,6 +53,9 @@ func cmdLand(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *batch != "" {
+		return landBatch(ctx, req, *batch, *asJSON)
+	}
 	record, err := Land(ctx, req)
 	if err != nil {
 		return err
@@ -63,6 +67,37 @@ func cmdLand(args []string) error {
 		printLand(record)
 	}
 	if code := landExit(record.Outcome); code != 0 {
+		os.Exit(code)
+	}
+	return nil
+}
+
+func landBatch(ctx context.Context, req LandRequest, file string, asJSON bool) error {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	var items []LandItem
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return fmt.Errorf("read %s: %w", file, err)
+	}
+	records, err := LandMany(ctx, req, items)
+	if err != nil {
+		return err
+	}
+	code := 0
+	for _, record := range records {
+		code = max(code, landExit(record.Outcome))
+		if !asJSON {
+			fmt.Printf("%s: ", record.Task)
+			printLand(record)
+		}
+	}
+	if asJSON {
+		out, _ := json.MarshalIndent(records, "", "  ")
+		fmt.Println(string(out))
+	}
+	if code != 0 {
 		os.Exit(code)
 	}
 	return nil

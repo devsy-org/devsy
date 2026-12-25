@@ -197,7 +197,7 @@ Shown with a stand-in coordinator and workers in their own git worktrees (`TestC
 
 - **The check workspace starts with restricted host access**, as `batch` and `compare` do, because it runs code that agents wrote. `--trust-project` turns that off. When a result changes `.devcontainer/`, the kept workspace is rebuilt first, so the result is checked in the container it asks for.
 
-What it does not do yet: test several results in one go (the plan runner does).
+- **Several results can be handed in with one call** (`--batch FILE`). They are merged in order and the checks run once on all of them. Only when that fails are they split in halves and, at the end, checked one at a time, where each gets the same answers as a single hand-in. Three good results cost one check run instead of three; a result that conflicts is taken out of the group and handed in by itself afterwards. This is for projects with slow checks, and the coordinator decides when to use it.
 
 ## Not built
 

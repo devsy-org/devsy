@@ -92,19 +92,191 @@ type lander struct {
 	record  LandRecord
 	space   *devsyWorkspace
 	moved   bool
+	lock    *flock.Flock
+}
+
+type LandItem struct {
+	Result string `json:"result"`
+	Task   string `json:"task,omitempty"`
+	Goal   string `json:"goal,omitempty"`
 }
 
 func Land(ctx context.Context, req LandRequest) (LandRecord, error) {
-	common, err := git(req.Repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	records, err := LandMany(ctx, req, []LandItem{{Result: req.Result, Task: req.Task, Goal: req.Goal}})
 	if err != nil {
 		return LandRecord{}, err
+	}
+	return records[0], nil
+}
+
+func LandMany(ctx context.Context, req LandRequest, items []LandItem) ([]LandRecord, error) {
+	if len(items) == 0 {
+		return nil, errors.New("no result to add")
+	}
+	if len(items) > 1 {
+		req.Task = ""
+	}
+	l, refused, err := acquire(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if l == nil {
+		records := make([]LandRecord, len(items))
+		for i, item := range items {
+			records[i] = refused
+			records[i].Task = item.Task
+		}
+		return records, nil
+	}
+	defer func() { _ = l.lock.Unlock() }()
+	defer l.close()
+	if req.Remove {
+		if req.Devsy != "" {
+			if ws, wsErr := l.workspace(ctx); wsErr == nil {
+				ws.remove()
+			}
+		}
+		return []LandRecord{l.answer(landRefused, "the kept workspace was removed; nothing was added", "")}, nil
+	}
+	return l.many(ctx, items)
+}
+
+func (l *lander) use(item LandItem) {
+	l.req.Result, l.req.Task, l.req.Goal = item.Result, item.Task, item.Goal
+	l.record = LandRecord{Onto: l.req.Onto, Task: item.Task}
+}
+
+func (l *lander) one(ctx context.Context, item LandItem) (LandRecord, error) {
+	l.use(item)
+	record, err := l.land(ctx)
+	if err == nil && l.moved {
+		l.moved = false
+		l.use(item)
+		record, err = l.land(ctx)
+	}
+	if err == nil {
+		l.keepTurn(record.Outcome)
+	}
+	return record, err
+}
+
+func (l *lander) many(ctx context.Context, items []LandItem) ([]LandRecord, error) {
+	if len(items) == 1 {
+		record, err := l.one(ctx, items[0])
+		return []LandRecord{record}, err
+	}
+	records, done, err := l.together(ctx, items)
+	if err != nil || done {
+		return records, err
+	}
+	half := len(items) / 2
+	first, err := l.many(ctx, items[:half])
+	if err != nil {
+		return nil, err
+	}
+	second, err := l.many(ctx, items[half:])
+	if err != nil {
+		return nil, err
+	}
+	return append(first, second...), nil
+}
+
+func (l *lander) checkedOut(ref string) bool {
+	worktrees, _ := git(l.req.Repo, "worktree", "list", "--porcelain")
+	return slices.Contains(strings.Split(worktrees, "\n"), "branch "+ref)
+}
+
+func (l *lander) fitsBatch(tip, commit string) bool {
+	base, err := git(l.req.Repo, "merge-base", tip, commit)
+	if err != nil || base == commit {
+		return false
+	}
+	changed, _ := git(l.req.Repo, "diff", "--name-only", base, commit)
+	touchesChecks := slices.ContainsFunc(strings.Split(changed, "\n"), func(f string) bool { return strings.HasPrefix(f, ".devsy/") })
+	return l.req.AllowContract || !touchesChecks
+}
+
+func (l *lander) together(ctx context.Context, items []LandItem) ([]LandRecord, bool, error) {
+	repo, ref := l.req.Repo, "refs/heads/"+l.req.Onto
+	tip, err := git(repo, "rev-parse", "--verify", "-q", ref)
+	if err != nil || l.checkedOut(ref) {
+		return nil, false, nil
+	}
+	checks, err := l.checks(tip)
+	if err != nil || len(checks) == 0 {
+		return nil, false, nil
+	}
+	commits := make([]string, len(items))
+	for i, item := range items {
+		if commits[i], err = git(repo, "rev-parse", "--verify", item.Result+"^{commit}"); err != nil {
+			return nil, false, nil
+		}
+	}
+	if err := l.prepare(tip, commits...); err != nil {
+		return nil, false, err
+	}
+	var merged, alone []int
+	for i, item := range items {
+		l.use(item)
+		if l.fitsBatch(tip, commits[i]) && len(l.merge(commits[i])) == 0 {
+			merged = append(merged, i)
+		} else {
+			alone = append(alone, i)
+		}
+	}
+	if len(merged) < 2 {
+		return nil, false, nil
+	}
+	if err := l.export("HEAD"); err != nil {
+		return nil, false, err
+	}
+	l.record = LandRecord{}
+	_, _, ok := l.runChecks(ctx, checks, fmt.Sprintf("together-%d", len(merged)))
+	if ctx.Err() != nil {
+		return nil, false, ctx.Err()
+	}
+	evidence := l.record.Evidence
+	if !ok {
+		return nil, false, nil
+	}
+	candidate, err := git(l.scratch, "rev-parse", "HEAD")
+	if err != nil {
+		return nil, false, err
+	}
+	if _, err := git(l.scratch, "push", "-q", "-f", "origin", candidate+":refs/devsy/land/candidate"); err != nil {
+		return nil, false, err
+	}
+	if _, err := git(repo, "update-ref", ref, candidate, tip); err != nil {
+		return nil, false, nil
+	}
+	records := make([]LandRecord, len(items))
+	for _, i := range merged {
+		l.use(items[i])
+		l.keepTurn(landAdded)
+		records[i] = LandRecord{
+			Outcome: landAdded, Onto: l.req.Onto, Tip: candidate, Previous: tip, Result: commits[i], Task: items[i].Task,
+			Advice: "Start further work from " + l.req.Onto + ".", Evidence: evidence,
+		}
+	}
+	for _, i := range alone {
+		if records[i], err = l.one(ctx, items[i]); err != nil {
+			return nil, false, err
+		}
+	}
+	return records, true, nil
+}
+
+func acquire(ctx context.Context, req LandRequest) (*lander, LandRecord, error) {
+	common, err := git(req.Repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return nil, LandRecord{}, err
 	}
 	l := &lander{req: req, record: LandRecord{Onto: req.Onto, Task: req.Task}}
 	l.dir = filepath.Join(common, "devsy-land", strings.ReplaceAll(req.Onto, "/", "__"))
 	l.scratch = filepath.Join(l.dir, "merge")
 	l.copy = filepath.Join(l.dir, "checks")
 	if err := os.MkdirAll(filepath.Join(l.dir, "logs"), 0o755); err != nil {
-		return LandRecord{}, err
+		return nil, LandRecord{}, err
 	}
 	lock := flock.New(filepath.Join(l.dir, "lock"))
 	deadline := time.Now().Add(max(req.Wait, time.Second))
@@ -113,7 +285,7 @@ func Land(ctx context.Context, req LandRequest) (LandRecord, error) {
 		locked, err := lock.TryLockContext(waitCtx, 100*time.Millisecond)
 		cancel()
 		if err != nil || !locked {
-			return l.answer(landRefused, "another result is being added to "+req.Onto+" and did not finish in time",
+			return nil, l.answer(landRefused, "another result is being added to "+req.Onto+" and did not finish in time",
 				"Hand the result in again."), nil
 		}
 		l.log = landLog{}
@@ -126,35 +298,17 @@ func Land(ctx context.Context, req LandRequest) (LandRecord, error) {
 		}
 		_ = lock.Unlock()
 		if time.Now().After(deadline) {
-			return l.answer(landRefused, ahead+" was sent back and has the next turn on "+req.Onto+", and did not come back in time",
+			return nil, l.answer(landRefused, ahead+" was sent back and has the next turn on "+req.Onto+", and did not come back in time",
 				"Hand the result in again."), nil
 		}
 		select {
 		case <-ctx.Done():
-			return LandRecord{}, ctx.Err()
+			return nil, LandRecord{}, ctx.Err()
 		case <-time.After(150 * time.Millisecond):
 		}
 	}
-	defer func() { _ = lock.Unlock() }()
-	defer l.close()
-	if req.Remove {
-		if req.Devsy != "" {
-			if ws, wsErr := l.workspace(ctx); wsErr == nil {
-				ws.remove()
-			}
-		}
-		return l.answer(landRefused, "the kept workspace was removed; nothing was added", ""), nil
-	}
-	record, err := l.land(ctx)
-	if err == nil && l.moved {
-		l.moved = false
-		l.record = LandRecord{Onto: req.Onto, Task: req.Task}
-		record, err = l.land(ctx)
-	}
-	if err == nil {
-		l.keepTurn(record.Outcome)
-	}
-	return record, err
+	l.lock = lock
+	return l, LandRecord{}, nil
 }
 
 func (l *lander) turnAhead() string {
@@ -213,8 +367,9 @@ func (l *lander) close() {
 	if l.space != nil && l.req.Fresh {
 		l.space.remove()
 	}
-	for _, name := range []string{"result", "tip", "candidate"} {
-		_, _ = git(l.req.Repo, "update-ref", "-d", "refs/devsy/land/"+name)
+	refs, _ := git(l.req.Repo, "for-each-ref", "--format=%(refname)", "refs/devsy/land/")
+	for _, name := range strings.Fields(refs) {
+		_, _ = git(l.req.Repo, "update-ref", "-d", name)
 	}
 }
 
@@ -246,7 +401,7 @@ func (l *lander) land(ctx context.Context) (LandRecord, error) {
 		}
 	}
 	l.record.Tip = tip
-	if worktrees, _ := git(req.Repo, "worktree", "list", "--porcelain"); slices.Contains(strings.Split(worktrees, "\n"), "branch "+ref) {
+	if l.checkedOut(ref) {
 		return l.answer(landRefused, "branch "+req.Onto+" is checked out in a working folder, and moving it would make that folder look changed",
 			"Use a shared branch that nobody has checked out."), nil
 	}
@@ -363,10 +518,12 @@ func (l *lander) whoTouched(files []string) string {
 	return " (by " + strings.Join(who, ", ") + ")"
 }
 
-func (l *lander) prepare(tip, result string) error {
+func (l *lander) prepare(tip string, results ...string) error {
 	repo := l.req.Repo
-	if _, err := git(repo, "update-ref", "refs/devsy/land/result", result); err != nil {
-		return err
+	for i, result := range results {
+		if _, err := git(repo, "update-ref", fmt.Sprintf("refs/devsy/land/result-%d", i), result); err != nil {
+			return err
+		}
 	}
 	if _, err := git(repo, "update-ref", "refs/devsy/land/tip", tip); err != nil {
 		return err

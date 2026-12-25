@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -298,5 +299,109 @@ func TestHandInStartsOverWhenSomeoneElseMovesTheBranch(t *testing.T) {
 	}
 	if record.Previous != byHand {
 		t.Errorf("checks did not run on top of the change pushed by hand: previous %s", record.Previous)
+	}
+}
+
+func (s *landSample) handInTogether(workers []*worker, extra ...string) ([]LandRecord, int) {
+	s.t.Helper()
+	items := make([]LandItem, 0, len(workers))
+	for _, w := range workers {
+		items = append(items, LandItem{Result: "work/" + w.task, Task: w.task, Goal: w.goal})
+	}
+	raw, _ := json.Marshal(items)
+	file := filepath.Join(s.root, "batch.json")
+	writeFile(s.t, file, string(raw))
+	args := append([]string{"land", "--repo", s.repo, "--onto", "team/shop", "--batch", file, "--json"}, extra...)
+	out, err := exec.Command(os.Getenv("TEAMPLAN"), args...).Output()
+	code := 0
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		code = exit.ExitCode()
+	}
+	var records []LandRecord
+	if err := json.Unmarshal(out, &records); err != nil {
+		s.t.Fatalf("no records: %s", out)
+	}
+	return records, code
+}
+
+func countRuns(t *testing.T, file string) int {
+	t.Helper()
+	raw, _ := os.ReadFile(file)
+	return strings.Count(string(raw), "run")
+}
+
+func TestSeveralResultsHandedInTogetherAreCheckedOnce(t *testing.T) {
+	s := newLandSample(t)
+	s.mustAdd(s.startWorker("price", "Give every item a price", "main"), "--from", "main")
+	workers := []*worker{
+		s.startWorker("csv", "Add a csv format", "team/shop"),
+		s.startWorker("discount", "Total after a percentage discount", "team/shop"),
+		s.startWorker("changelog", "Start a changelog", "team/shop"),
+	}
+	for _, w := range workers {
+		if err := w.work(""); err != nil {
+			t.Fatal(w.task, err)
+		}
+	}
+	runs := filepath.Join(s.root, "runs")
+	records, code := s.handInTogether(workers, "--check", "test=echo run >> "+runs+" && go vet ./... && go test ./...")
+	for _, record := range records {
+		if record.Outcome != landAdded {
+			t.Fatalf("%s: %s %s", record.Task, record.Outcome, record.Reason)
+		}
+	}
+	if code != 0 || countRuns(t, runs) != 1 {
+		t.Fatalf("exit %d, %d check runs for three results", code, countRuns(t, runs))
+	}
+	subjects, _ := git(s.repo, "log", "--first-parent", "--format=%s", "-3", "team/shop")
+	if subjects != "Add changelog\nAdd discount\nAdd csv" {
+		t.Errorf("history: %q", subjects)
+	}
+}
+
+func TestResultsHandedInTogetherAreToldApartWhenTheyFail(t *testing.T) {
+	s := newLandSample(t)
+	s.mustAdd(s.startWorker("price", "Give every item a price", "main"), "--from", "main")
+	workers := []*worker{
+		s.startWorker("csv", "Add a csv format", "team/shop"),
+		s.startWorker("discount", "Total after a percentage discount", "team/shop"),
+		s.startWorker("tax", "Total with sales tax added", "team/shop"),
+		s.startWorker("json", "Add a json format", "team/shop"),
+	}
+	for _, w := range workers {
+		if err := w.work(""); err != nil {
+			t.Fatal(w.task, err)
+		}
+	}
+	records, code := s.handInTogether(workers)
+	want := []string{landAdded, landAdded, landFailsCombined, landConflict}
+	for i, record := range records {
+		if record.Outcome != want[i] {
+			t.Errorf("%s: %s, expected %s (%s)", record.Task, record.Outcome, want[i], record.Reason)
+		}
+	}
+	if t.Failed() {
+		t.FailNow()
+	}
+	if code != 2 {
+		t.Errorf("exit %d", code)
+	}
+	if !strings.Contains(records[2].Reason, "discount") || !strings.Contains(records[3].Reason, "by csv") {
+		t.Errorf("the answers should name discount and csv: %q, %q", records[2].Reason, records[3].Reason)
+	}
+	for _, i := range []int{2, 3} {
+		if err := workers[i].redo(records[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again, _ := s.handInTogether(workers[2:])
+	for _, record := range again {
+		if record.Outcome != landAdded {
+			t.Fatalf("%s after the redo: %s %s", record.Task, record.Outcome, record.Reason)
+		}
+	}
+	if out, code, _ := runShell(context.Background(), s.root, "git clone -q -b team/shop project whole && cd whole && go test ./...", nil, ""); code != 0 {
+		t.Fatalf("the shared branch fails: %s", out)
 	}
 }
