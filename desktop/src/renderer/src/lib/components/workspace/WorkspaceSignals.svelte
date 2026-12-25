@@ -1,5 +1,7 @@
 <script lang="ts">
 import { AlertTriangle, Bot, Clock } from "@lucide/svelte"
+import StateBadge from "$lib/components/compare/StateBadge.svelte"
+import { agentTasks, latestAgentTasks } from "$lib/stores/agent-tasks.js"
 import { imageCatalog } from "$lib/stores/imageCatalog.js"
 import {
   checkWorkspaceHealth,
@@ -8,6 +10,7 @@ import {
 import type { Workspace } from "$lib/types/index.js"
 import { installedAgents } from "$lib/utils/agents.js"
 import { timeUntil } from "$lib/utils/time.js"
+import { needsReview, presentAgentTask } from "$shared/agent-tasks.js"
 
 let { workspace }: { workspace: Workspace } = $props()
 
@@ -19,6 +22,17 @@ let expiry = $derived(
     ? `${workspace.onExpiry === "delete" && !workspace.imported ? "Deletes" : "Stops"} ${timeUntil(workspace.expiresAt)}`
     : "",
 )
+let task = $derived($latestAgentTasks[workspace.id])
+let taskSignal = $derived.by(() => {
+  if (!task || task.discarded) return undefined
+  if (task.status === "stopped") return undefined
+  if (task.status === "done" && !needsReview(task)) return undefined
+  const shown = presentAgentTask(task)
+  return {
+    label: `Task: ${shown.label.toLowerCase()}`,
+    tone: shown.tone,
+  }
+})
 let setupFailure = $derived($setupFailures[workspace.id])
 
 $effect(() => {
@@ -35,6 +49,10 @@ $effect(() => {
     <AlertTriangle class="size-3" aria-hidden="true" />
     Setup failed
   </span>
+{/if}
+
+{#if taskSignal}
+  <StateBadge label={taskSignal.label} tone={taskSignal.tone} slot="workspace-task-signal" />
 {/if}
 
 {#if agents.length > 0}
