@@ -47,6 +47,10 @@ type sshServerCmd struct {
 	workdir          string
 	requireUID       int
 	requireGID       int
+	session          string
+	sessionNew       bool
+	sessionHost      bool
+	sessionGrace     time.Duration
 }
 
 // NewSSHServerCmd creates a new ssh command.
@@ -85,6 +89,7 @@ func NewSSHServerCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		"Refuse to start unless the process runs as this GID")
 	_ = f.MarkHidden(names.RequireUID)
 	_ = f.MarkHidden(names.RequireGID)
+	registerSessionFlags(f, cmd)
 	f.StringVar(&cmd.token, names.Token, "", "Base64 encoded token to use")
 	f.StringVar(&cmd.workdir, names.Workdir, "",
 		"Directory where commands will run on the host")
@@ -94,6 +99,9 @@ func NewSSHServerCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 func (cmd *sshServerCmd) run(ctx context.Context) error {
 	if err := cmd.preflight(); err != nil {
 		return err
+	}
+	if cmd.session != "" && !cmd.sessionHost {
+		return cmd.relaySession()
 	}
 
 	keys, hostKey, err := parseSSHToken(cmd.token)
@@ -121,12 +129,17 @@ func (cmd *sshServerCmd) run(ctx context.Context) error {
 		Keys:      keys,
 		Workdir:   cmd.workdir,
 		ReuseSock: cmd.reuseSSHAuthSock,
+
+		DisableKeepAlive: cmd.sessionHost,
 	})
 	if err != nil {
 		return fmt.Errorf("create ssh server: %w", err)
 	}
 	log.Debug("ssh server initialized")
 
+	if cmd.sessionHost {
+		return cmd.hostSession(ctx, server)
+	}
 	if cmd.stdio {
 		return cmd.serveStdio(ctx, server)
 	}
