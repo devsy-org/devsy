@@ -178,7 +178,10 @@ func (c *Client) CompareDiff(
 	if err := checkNames(names...); err != nil {
 		return "", err
 	}
-	out, err := c.run(ctx, invocation{args: append([]string{cmdAgent, cmdCompare, "diff"}, names...)})
+	out, err := c.run(
+		ctx,
+		invocation{args: append([]string{cmdAgent, cmdCompare, "diff"}, names...)},
+	)
 	return string(out), err
 }
 
