@@ -191,9 +191,14 @@ func TestRunReportsFailedWaitingAndUnchangedAgents(t *testing.T) {
 			WaitingExit: 3,
 		},
 		Agent{Name: "nologin", Command: "exit 4", LoginExit: 4},
+		Agent{
+			Name:      "notext",
+			Command:   "echo 'Not logged in'\nexit 1",
+			LoginText: []string{"Not logged in"},
+		},
 		Agent{Name: "noop", Command: "echo 'should I continue?'"},
 	)
-	opts.Parallel = 4
+	opts.Parallel = 5
 	c, err := New("mixed", opts)
 	require.NoError(t, err)
 
@@ -208,11 +213,12 @@ func TestRunReportsFailedWaitingAndUnchangedAgents(t *testing.T) {
 	assert.True(t, waiting.WorkspaceKept)
 	assert.Equal(t, "which way?", waiting.LastOutput)
 	assert.Equal(t, StateNoLogin, state(t, c, "nologin").State)
+	assert.Equal(t, StateNoLogin, state(t, c, "notext").State)
 	unchanged := state(t, c, "noop")
 	assert.Equal(t, StateUnchanged, unchanged.State)
 	assert.Equal(t, "should I continue?", unchanged.LastOutput)
-	assert.Equal(t, 3, c.Unfinished())
-	assert.NotContains(t, f.workspaces.deleted[4:], waiting.Workspace)
+	assert.Equal(t, 4, c.Unfinished())
+	assert.NotContains(t, f.workspaces.deleted[5:], waiting.Workspace)
 
 	require.NoError(t, f.runner.Answer(context.Background(), c, waiting, "left"))
 	assert.Equal(t, StateChanged, waiting.State, waiting.Error)

@@ -40,10 +40,11 @@ const (
 )
 
 type Agent struct {
-	Name        string `json:"name"`
-	Command     string `json:"command"`
-	WaitingExit int    `json:"waitingExit,omitempty"`
-	LoginExit   int    `json:"loginExit,omitempty"`
+	Name        string   `json:"name"`
+	Command     string   `json:"command"`
+	WaitingExit int      `json:"waitingExit,omitempty"`
+	LoginExit   int      `json:"loginExit,omitempty"`
+	LoginText   []string `json:"loginText,omitempty"`
 }
 
 type Options struct {
