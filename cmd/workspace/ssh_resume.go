@@ -463,6 +463,8 @@ func closeSessionOnSignal(stream *resume.Stream, restore func(), exit func(int))
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, sessionEndSignals()...)
 	done := make(chan struct{})
+	interrupted := make(chan struct{})
+	handled := make(chan struct{})
 	go func() {
 		var received os.Signal
 		select {
@@ -470,6 +472,8 @@ func closeSessionOnSignal(stream *resume.Stream, restore func(), exit func(int))
 			return
 		case received = <-signals:
 		}
+		close(interrupted)
+		defer close(handled)
 		_ = stream.Close()
 		deadline := time.Now().Add(resumeCloseLimit)
 		for !stream.RemoteClosed() && stream.DetachedFor() == 0 && time.Now().Before(deadline) {
@@ -481,6 +485,11 @@ func closeSessionOnSignal(stream *resume.Stream, restore func(), exit func(int))
 	return func() {
 		signal.Stop(signals)
 		close(done)
+		select {
+		case <-interrupted:
+			<-handled
+		default:
+		}
 	}
 }
 
