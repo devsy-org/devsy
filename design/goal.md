@@ -1,6 +1,6 @@
 # devsy goal: one goal in, one delivered change out, with the proof attached
 
-Experimental. A prototype of the whole loop is in `hack/goalloop` (18 tests, run on a sample website with a stand-in agent, a local deploy target and, on Docker, real Devsy workspaces through `devsy agent`). Nothing here has run with a real coding agent or a real hosting account.
+Experimental. A prototype of the whole loop is in `hack/goalloop` (19 tests, run on a sample website with a stand-in agent, a local deploy target and, on Docker, real Devsy workspaces through `devsy agent`). Nothing here has run with a real coding agent or a real hosting account.
 
 ## The idea
 
@@ -42,6 +42,7 @@ goal ─► contract ─► baseline ─► plan ─► [ write ─► capture �
 | writing | **every goal check fails on the base** | host | ask: a check that passes before the change proves nothing |
 | capturing | the agent finished and changed something | host | next attempt |
 | capturing | the change does not touch the contract, the tests it names, or other protected files | contract at base | ask, always |
+| capturing | the change touches no file listed under `askBefore`, and is within `maxChangedLines` | contract at base | ask |
 | capturing | the change stays inside the task's allowed paths | host | next attempt |
 | deploying | tests pass and it builds in a clean copy | host, clean workspace | next attempt |
 | checking | the preview answers | host | next attempt |
@@ -79,9 +80,9 @@ Most gates are plain programs. That is on purpose: a model checking a model shar
 
 ## When it stops and asks
 
-Built: no contract; the base is already broken; a page is not steady enough to photograph; no check could prove the goal; a goal check already passes; the change edits the files it is judged by; the agent asks a question; planner or reviewer is the writer; a live check on a project with nothing to deploy; a rollback that failed.
+Built: no contract; the base is already broken; a page is not steady enough to photograph; no check could prove the goal; a goal check already passes; the change edits the files it is judged by; the agent asks a question; planner or reviewer is the writer; a live check on a project with nothing to deploy; a rollback that failed; a run that was stopped while releasing; a change to a file the contract lists under `askBefore` (the person answers "approve <file>", and every other check still applies); a change longer than the contract's `maxChangedLines`.
 
-Not built, and needed before real use: steps that cannot be undone (database changes, deleting data, sending messages), spending money or creating cloud resources beyond a limit, changes to permissions, secrets or sign-in code, new dependencies, a change much larger than the goal suggests, and a total cost limit across attempts. Each is a rule in the contract ("ask before changes under `migrations/`"), checked by the host.
+Not built, and needed before real use: steps that cannot be undone and happen at run time (database changes, deleting data, sending messages), spending money or creating cloud resources beyond a limit, and a total cost limit across attempts. File-based cases (migrations, sign-in code, dependency files) are covered by `askBefore` today.
 
 The outcome is one of three, with exit codes 0, 2 and 3: `delivered`, `rejected` (nothing delivered), `needs_person` (a question, and the answer comes back on the next run).
 

@@ -49,6 +49,11 @@ outside-paths)
 	add_price
 	echo "updated" >>build.sh.notes
 	;;
+large)
+	add_price
+	sed -i 's|<p>Two months free.</p>|<p>Two months free. <a href="yearly-terms.html">Terms</a></p>|' src/pricing.html
+	sed 's|Pricing|Yearly terms|g' src/about.html >src/yearly-terms.html
+	;;
 lazy)
 	;;
 ask)

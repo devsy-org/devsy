@@ -45,7 +45,7 @@ func photograph(ctx context.Context, browser, url, out, viewport string) error {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, browser,
 		"--headless", "--no-sandbox", "--hide-scrollbars", "--disable-gpu",
-		"--disable-component-update", "--disable-background-networking", "--no-first-run",
+		"--virtual-time-budget=5000", "--disable-component-update", "--disable-background-networking", "--no-first-run",
 		"--force-device-scale-factor=1", "--window-size="+strings.Replace(viewport, "x", ",", 1),
 		"--user-data-dir="+profile, "--screenshot="+out, url)
 	if output, err := cmd.CombinedOutput(); err != nil {

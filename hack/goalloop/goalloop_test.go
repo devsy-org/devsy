@@ -597,3 +597,41 @@ func TestRunKilledWhileReleasingIsNotQuietlyRepeated(t *testing.T) {
 	}
 	wantOutcome(t, record, OutcomeDelivered)
 }
+
+func TestProjectRulesSendSomeChangesToAPerson(t *testing.T) {
+	f := newFixture(t)
+	f.change("project rules", func(dir string) {
+		path := filepath.Join(dir, ".devsy", "delivery.json")
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		edited := strings.Replace(string(raw), `"build"`, `"askBefore": ["src/style.css"], "maxChangedLines": 3, "build"`, 1)
+		if err := os.WriteFile(path, []byte(edited), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
+	before := f.main()
+	styled := f.task("styled", "always-broken")
+	record := f.run(styled, nil)
+	wantOutcome(t, record, OutcomeNeedsPerson)
+	if !strings.Contains(record.Reason, "wants a person to approve: src/style.css") || f.main() != before {
+		t.Fatalf("reason = %q", record.Reason)
+	}
+	styled.Answer = "approve src/style.css"
+	record = f.run(styled, nil)
+	wantOutcome(t, record, OutcomeRejected)
+	if failed := failedGates(record, 2); !strings.Contains(failed, "page looks the same as before") {
+		t.Fatalf("an approved file skipped the other checks: %q", failed)
+	}
+	wantOutcome(t, f.run(f.task("small", "good"), nil), OutcomeDelivered)
+	large := f.task("large", "good")
+	large.Goal = "Add a second yearly plan with a link to its terms"
+	large.Checks = []Check{{Name: "terms-linked", Run: `curl -fsS "$DEVSY_URL/pricing.html" | grep -q yearly-terms`}}
+	large.Agent = strings.Replace(large.Agent, "STANDIN_MODE=good", "STANDIN_MODE=large", 1)
+	record = f.run(large, nil)
+	wantOutcome(t, record, OutcomeNeedsPerson)
+	if !strings.Contains(record.Reason, "more than the 3 this project lets through") {
+		t.Fatalf("reason = %q", record.Reason)
+	}
+}

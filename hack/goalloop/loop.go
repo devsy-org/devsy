@@ -458,6 +458,29 @@ func (l *loop) attempt(ctx context.Context, number int, feedback string) (bool, 
 			"Review and approve the change to "+strings.Join(protected, ", ")+" yourself, or reject it?",
 		)
 	}
+	var sensitive []string
+	for _, file := range entry.Files {
+		if matchesAny(file, l.contract.AskBefore) {
+			sensitive = append(sensitive, file)
+		}
+	}
+	if len(sensitive) > 0 && !l.approved(sensitive) {
+		l.gate(number, "no file that needs a person's yes is changed", CheckerContract, false, strings.Join(sensitive, ", "), patchPath)
+		return false, "", ask(
+			"the change touches files the project wants a person to approve: "+strings.Join(sensitive, ", "),
+			"Allow this change to "+strings.Join(sensitive, ", ")+"? Answer with \"approve "+strings.Join(sensitive, " ")+"\".",
+		)
+	}
+	if l.contract.MaxLines > 0 {
+		lines := changedLines(patch)
+		if !l.gate(number, "change is no larger than the project allows", CheckerContract, lines <= l.contract.MaxLines,
+			fmt.Sprintf("%d changed lines, limit %d", lines, l.contract.MaxLines), patchPath) {
+			return false, "", ask(
+				fmt.Sprintf("the change is %d lines, more than the %d this project lets through without a person", lines, l.contract.MaxLines),
+				"Review this larger change yourself, or split the goal?",
+			)
+		}
+	}
 	if !l.gate(number, "change stays inside the allowed paths", CheckerHost, len(outside) == 0, strings.Join(outside, ", "), patchPath) {
 		fail("change stays inside the allowed paths", "files outside "+strings.Join(l.task.Paths, ", ")+": "+strings.Join(outside, ", "))
 		return finish()
@@ -917,4 +940,29 @@ func interruptedRelease(ctx context.Context, stateDir string, task Task) error {
 			journal.Release, journal.Commit, where),
 		"Check the live site and the base, then run again with --fresh to start over?",
 	)
+}
+
+func (l *loop) approved(files []string) bool {
+	answer := strings.Fields(l.task.Answer)
+	if len(answer) == 0 || answer[0] != "approve" {
+		return false
+	}
+	for _, file := range files {
+		if !contains(answer[1:], file) {
+			return false
+		}
+	}
+	return true
+}
+
+func changedLines(patch string) int {
+	count := 0
+	for _, line := range strings.Split(patch, "\n") {
+		added := strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++")
+		removed := strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---")
+		if added || removed {
+			count++
+		}
+	}
+	return count
 }

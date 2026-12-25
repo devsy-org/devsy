@@ -70,6 +70,8 @@ type Contract struct {
 	Pages     []string        `json:"pages,omitempty"`
 	Protected []string        `json:"protected,omitempty"`
 	Viewports []string        `json:"viewports,omitempty"`
+	AskBefore []string        `json:"askBefore,omitempty"`
+	MaxLines  int             `json:"maxChangedLines,omitempty"`
 	Deploy    *DeployCommands `json:"deploy,omitempty"`
 }
 
