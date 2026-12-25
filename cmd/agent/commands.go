@@ -122,32 +122,32 @@ func newDiscardCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 }
 
 func newKeepCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
-	var branch string
+	var branch, source string
 	c := &cobra.Command{
 		Use:   "keep <workspace> [task]",
 		Short: "Mark a task's result as kept and record it as a commit, optionally on a new branch",
-		Args:  cobra.RangeArgs(1, 2),
+		Long: `Mark a task's result as kept and record it as one commit.
+
+With --branch the commit also becomes a new branch. When the workspace does not
+work in your own folder (a remote machine, or a workspace made from a git URL),
+the branch is also brought to your local repository, where 'devsy land' can
+take it. Nothing is checked out and an existing branch is never changed.`,
+		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cobraCmd *cobra.Command, args []string) error {
 			c, err := newClient(globalFlags)
 			if err != nil {
 				return err
 			}
-			call := []string{"keep"}
-			if branch != "" {
-				call = append(call, "--branch", branch)
-			}
-			if name := taskArg(args); name != "" {
-				call = append(call, name)
-			}
-			reply, err := c.call(cobraCmd.Context(), args[0], "", call...)
-			if err != nil {
-				return err
-			}
-			return c.print(os.Stdout, []taskView{{Workspace: args[0], State: reply.State}})
+			return c.keep(cobraCmd.Context(), [2]string{args[0], taskArg(args)}, branch, source)
 		},
 	}
-	cliflags.Add(c, cliflags.String(&branch, names.Branch, "",
-		"Also make this branch in the workspace from the result; nothing is checked out"))
+	cliflags.Add(c,
+		cliflags.String(&branch, names.Branch, "",
+			"Also make this branch from the result, in the workspace and in your local repository"),
+		cliflags.String(&source, names.Source, "",
+			"Local git repository that receives the branch (default: the current folder, "+
+				"when it holds the commit the task started from)"),
+	)
 	return c
 }
 

@@ -25,6 +25,7 @@ func NewAgentTaskCmd() *cobra.Command {
 		agentTaskNamedCmd("stop", agenttask.Store.Stop),
 		agentTaskNamedCmd("discard", agenttask.Store.Discard),
 		agentTaskKeepCmd(),
+		agentTaskBundleCmd(),
 		agentTaskDiffCmd(),
 	)
 	return cmd
@@ -170,6 +171,27 @@ func agentTaskKeepCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&branch, "branch", "", "Also make this branch from the result")
+	return cmd
+}
+
+func agentTaskBundleCmd() *cobra.Command {
+	var have []string
+	cmd := &cobra.Command{
+		Use:  "bundle [name]",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			store, err := agentTaskStore(c.Context())
+			if err == nil {
+				err = store.Bundle(c.Context(), optionalName(args), have, os.Stdout)
+			}
+			if err != nil {
+				_, _ = os.Stderr.WriteString(err.Error() + "\n")
+				return errors.New("bundle failed")
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringArrayVar(&have, "have", nil, "Commit the receiving repository already has")
 	return cmd
 }
 

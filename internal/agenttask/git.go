@@ -9,11 +9,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
 
 const refPrefix = "refs/devsy/agent-tasks/"
+
+var commitPattern = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
 
 type repo struct {
 	dir string
@@ -226,11 +229,14 @@ func (s Store) Keep(ctx context.Context, name, branch string) (*State, error) {
 		return nil, err
 	}
 	r := repo{dir: state.Dir}
-	if err := r.freeBranch(ctx, branch); err != nil {
-		return nil, err
-	}
 	after, err := r.snapshot(ctx, s.taskDir(state.Name))
 	if err != nil {
+		return nil, err
+	}
+	if r.alreadyKept(ctx, state, branch, after) {
+		return state, nil
+	}
+	if err := r.freeBranch(ctx, branch); err != nil {
 		return nil, err
 	}
 	commit, err := r.record(ctx, state, after, saved{KeptRef(state.Name), "Result of agent task "})
@@ -240,8 +246,41 @@ func (s Store) Keep(ctx context.Context, name, branch string) (*State, error) {
 	if err != nil {
 		return nil, err
 	}
-	state.Kept, state.KeptBranch = true, branch
+	state.Kept, state.KeptBranch, state.KeptCommit = true, branch, commit
 	return state, s.save(state)
+}
+
+func (s Store) Bundle(ctx context.Context, name string, have []string, out io.Writer) error {
+	state, err := s.Resolve(name)
+	if err != nil {
+		return err
+	}
+	if !state.Kept || state.KeptCommit == "" {
+		return fmt.Errorf("task %s has no kept result to hand over; keep it first", state.Name)
+	}
+	r := repo{dir: state.Dir}
+	args := []string{"bundle", "create", "--quiet", "-", KeptRef(state.Name)}
+	for _, commit := range have {
+		if !commitPattern.MatchString(commit) || commit == state.KeptCommit {
+			continue
+		}
+		if r.run(ctx, nil, io.Discard, "cat-file", "-e", commit+"^{commit}") == nil {
+			args = append(args, "^"+commit)
+		}
+	}
+	return r.run(ctx, nil, out, args...)
+}
+
+func (r repo) alreadyKept(ctx context.Context, state *State, branch, tree string) bool {
+	if !state.Kept || branch == "" || state.KeptBranch != branch || state.KeptCommit == "" {
+		return false
+	}
+	tip, err := r.output(ctx, nil, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+	if err != nil || tip != state.KeptCommit {
+		return false
+	}
+	kept, err := r.output(ctx, nil, "rev-parse", "--verify", "--quiet", tip+"^{tree}")
+	return err == nil && kept == tree
 }
 
 func keepable(state *State) error {
