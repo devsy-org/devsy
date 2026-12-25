@@ -25,6 +25,8 @@ const (
 	DefaultReceiveBuffer = 1024 * 1024
 	DefaultPingInterval  = 5 * time.Second
 	DefaultSilenceLimit  = 20 * time.Second
+
+	closeWait = 2 * time.Second
 )
 
 var (
@@ -81,7 +83,10 @@ type Stream struct {
 	broken     uint64
 	detached   chan struct{}
 	attachedAt time.Time
-	detachedAt time.Time
+
+	closeSentAt    time.Time
+	remoteClosedAt time.Time
+	detachedAt     time.Time
 }
 
 func NewStream(opts Options) *Stream {
@@ -229,7 +234,9 @@ func (s *Stream) Attach(transport io.ReadWriteCloser) error {
 	go func() {
 		err := s.readLoop(transport, generation)
 		s.mu.Lock()
-		s.broken = generation
+		if err != nil {
+			s.broken = generation
+		}
 		s.cond.Broadcast()
 		s.mu.Unlock()
 		readErr <- err
@@ -314,9 +321,6 @@ func (s *Stream) nextWrite(generation uint64) (pendingWrite, bool) {
 		if s.generation != generation || s.broken == generation || s.failed != nil {
 			return pendingWrite{}, false
 		}
-		if s.remoteClosed {
-			return pendingWrite{}, false
-		}
 		if s.needPong {
 			s.needPong = false
 			return pendingWrite{kind: framePong}, true
@@ -325,19 +329,13 @@ func (s *Stream) nextWrite(generation uint64) (pendingWrite, bool) {
 			s.needAck = false
 			return pendingWrite{kind: frameAck, value: s.received}, true
 		}
-		end := s.outBase + uint64(len(s.out))
-		if s.sent < end {
-			start := s.sent - s.outBase
-			n := min(uint64(maxFrameData), end-s.sent)
-			data := make([]byte, n)
-			copy(data, s.out[start:start+n])
-			s.sent += n
-			return pendingWrite{kind: frameData, value: n, data: data}, true
+		if data, ok := s.nextDataLocked(); ok {
+			return data, true
 		}
 		if s.localClosed && !s.closeSent {
 			return pendingWrite{kind: frameClose, close: true}, true
 		}
-		if s.closeSent {
+		if s.closingDoneLocked() {
 			return pendingWrite{}, false
 		}
 		if s.opts.PingInterval > 0 && time.Since(s.lastPing) >= s.opts.PingInterval {
@@ -346,6 +344,31 @@ func (s *Stream) nextWrite(generation uint64) (pendingWrite, bool) {
 		}
 		s.cond.Wait()
 	}
+}
+
+func (s *Stream) nextDataLocked() (pendingWrite, bool) {
+	end := s.outBase + uint64(len(s.out))
+	if s.remoteClosed || s.sent >= end {
+		return pendingWrite{}, false
+	}
+	start := s.sent - s.outBase
+	n := min(uint64(maxFrameData), end-s.sent)
+	data := make([]byte, n)
+	copy(data, s.out[start:start+n])
+	s.sent += n
+	return pendingWrite{kind: frameData, value: n, data: data}, true
+}
+
+func (s *Stream) closingDoneLocked() bool {
+	switch {
+	case s.closeSent && s.remoteClosed:
+		return true
+	case s.closeSent:
+		return time.Since(s.closeSentAt) > closeWait
+	case s.remoteClosed:
+		return time.Since(s.remoteClosedAt) > closeWait
+	}
+	return false
 }
 
 func (s *Stream) writeLoop(transport io.Writer, generation uint64) error {
@@ -361,6 +384,7 @@ func (s *Stream) writeLoop(transport io.Writer, generation uint64) error {
 			s.mu.Lock()
 			if s.generation == generation {
 				s.closeSent = true
+				s.closeSentAt = time.Now()
 			}
 			s.cond.Broadcast()
 			s.mu.Unlock()
@@ -422,6 +446,7 @@ func (s *Stream) accept(generation uint64, kind byte, value uint64, data []byte)
 	case framePong:
 	case frameClose:
 		s.remoteClosed = true
+		s.remoteClosedAt = time.Now()
 		s.cond.Broadcast()
 		return true, nil
 	default:
