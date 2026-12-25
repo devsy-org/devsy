@@ -2,6 +2,7 @@ package compare
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -14,8 +15,11 @@ import (
 	"github.com/devsy-org/devsy/internal/batch"
 	"github.com/devsy-org/devsy/internal/restricted"
 	"github.com/devsy-org/devsy/pkg/devcontainer"
+	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 )
+
+const maxFailureReason = 1000
 
 type candidateRun struct {
 	runner *Runner
@@ -412,22 +416,36 @@ func (t *tailWriter) reset() {
 func (t *tailWriter) failureReason() string {
 	lines := strings.Split(t.text(), "\n")
 	for _, line := range slices.Backward(lines) {
-		if reason, found := strings.CutPrefix(strings.TrimSpace(line), "Error: "); found {
-			return note(reason)
+		if reason := errorMessage(strings.TrimSpace(line)); reason != "" {
+			return clip(reason, maxFailureReason)
 		}
 	}
 	return ""
 }
 
-func (t *tailWriter) last() string {
-	lines := strings.Split(strings.TrimSpace(t.text()), "\n")
-	return note(lines[len(lines)-1])
+func errorMessage(line string) string {
+	if reason, found := strings.CutPrefix(line, "Error: "); found {
+		return reason
+	}
+	if !strings.HasPrefix(line, "{") {
+		return ""
+	}
+	var envelope config.ErrorEnvelope
+	if json.Unmarshal([]byte(line), &envelope) != nil || envelope.Kind != config.KindError {
+		return ""
+	}
+	return envelope.Message
 }
 
-func note(text string) string {
+func (t *tailWriter) last() string {
+	lines := strings.Split(strings.TrimSpace(t.text()), "\n")
+	return clip(lines[len(lines)-1], maxOutputNote)
+}
+
+func clip(text string, limit int) string {
 	line := strings.ToValidUTF8(strings.TrimSpace(batch.Printable(text)), "")
-	if len(line) > maxOutputNote {
-		line = shorten(line, maxOutputNote) + "..."
+	if len(line) > limit {
+		line = shorten(line, limit) + "..."
 	}
 	return line
 }
