@@ -38,6 +38,7 @@ type options struct {
 	keep    bool
 	pathMap pairs
 	verify  pairs
+	labels  pairs
 }
 
 func main() {
@@ -45,7 +46,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: movelab move|resume|abort|finish|status [flags]")
 		os.Exit(2)
 	}
-	opts := options{pathMap: pairs{}, verify: pairs{}}
+	opts := options{pathMap: pairs{}, verify: pairs{}, labels: pairs{}}
 	flags := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
 	flags.StringVar(&opts.journal, "journal", "move.json", "journal file")
 	flags.StringVar(&opts.selects, "select", "", "label that selects the workspace's containers")
@@ -57,6 +58,7 @@ func main() {
 	flags.Int64Var(&opts.cutAt, "cut-after", 1<<20, "bytes after which --cut-step breaks the stream")
 	flags.BoolVar(&opts.keep, "keep-images", false, "send the original images and leave out changes made inside containers")
 	flags.Var(opts.pathMap, "map", "folder on the source=folder on the target (repeatable)")
+	flags.Var(opts.labels, "label", "with --keep-images: label=value to replace on containers that carry it (repeatable)")
 	flags.Var(opts.verify, "verify", "container=shell command that must pass on the target (repeatable)")
 	_ = flags.Parse(os.Args[2:])
 
@@ -127,6 +129,7 @@ func loadOrPlan(ctx context.Context, verb string, opts options) (*workspacemove.
 		PathMap:     opts.pathMap,
 		JournalPath: opts.journal,
 		KeepImages:  opts.keep,
+		Labels:      opts.labels,
 	})
 }
 

@@ -65,6 +65,7 @@ type PlanOptions struct {
 	PathMap     map[string]string
 	JournalPath string
 	KeepImages  bool
+	Labels      map[string]string
 }
 
 func BuildPlan(ctx context.Context, opts PlanOptions) (*Journal, error) {
@@ -92,6 +93,7 @@ func BuildPlan(ctx context.Context, opts PlanOptions) (*Journal, error) {
 		Target:      opts.Target,
 		HelperImage: opts.HelperImage,
 		KeepImages:  opts.KeepImages,
+		Labels:      opts.Labels,
 		State:       StatePlanned,
 		path:        opts.JournalPath,
 	}
