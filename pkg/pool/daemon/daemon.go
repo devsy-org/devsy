@@ -151,7 +151,7 @@ func (cfg runtimeConfig) shutdown(eng *engine.Engine, hub *channel.Hub) error {
 
 func newDocker(lock *session.Lock, hub *channel.Hub) Backend {
 	stateDir := filepath.Join(filepath.Dir(lock.Dir()), ".runtime")
-	return docker.New(docker.CLI{}, docker.WithPoolLock(lock),
+	return docker.New(docker.NewAPIReads(docker.CLI{}), docker.WithPoolLock(lock),
 		docker.WithStateDir(stateDir), docker.WithEgressReadiness(hub.Wait))
 }
 
