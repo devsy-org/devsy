@@ -145,6 +145,7 @@ func (cmd *startCmd) run(ctx context.Context, globalFlags *flags.GlobalFlags, ws
 	if err != nil {
 		return err
 	}
+	warnIdleShutdown(ctx, globalFlags, ws)
 	if cmd.follow {
 		return c.watch(ctx, ws, state.Name, os.Stdout)
 	}
