@@ -199,7 +199,7 @@ func (p *pruner) prune(ctx context.Context, entry *provider.Workspace) (string, 
 	if err != nil {
 		return "", "", err
 	}
-	if status == client2.StatusBusy {
+	if status == client2.StatusBusy || workspace2.StartInProgress(entry.Context, entry.ID) {
 		return pruneSkipped, "busy", nil
 	}
 	action := workspace2.ExpiryAction(entry)
