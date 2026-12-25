@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/provider"
@@ -20,7 +21,8 @@ func recordPreviousVersion(contextName string, replacement *provider.ProviderCon
 		return
 	}
 	installed, err := provider.LoadProviderConfig(contextName, replacement.Name)
-	if err != nil || installed == nil || installed.Source.Github == "" {
+	if err != nil || installed == nil ||
+		!strings.EqualFold(installed.Source.Github, replacement.Source.Github) {
 		return
 	}
 	previous := installedRef(installed)

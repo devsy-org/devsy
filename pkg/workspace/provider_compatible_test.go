@@ -131,3 +131,13 @@ func TestNoVersionFitsKeepsTheLatestSoTheErrorNamesIt(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(raw), "version: "+fallbackNewest)
 }
+
+func TestFallbackSkipsAReleaseWithAnInvalidManifest(t *testing.T) {
+	releases := newFallbackReleases()
+	releases.requires[fallbackMiddle] = "not-a-range"
+
+	_, source, err := releases.resolver("v1.34.2").run(context.Background(), fallbackSource)
+
+	require.NoError(t, err)
+	assert.Equal(t, fallbackOldest, source.ResolvedRef)
+}

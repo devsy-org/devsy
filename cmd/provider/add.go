@@ -196,7 +196,7 @@ func (cmd *AddCmd) resolveAddSource(
 	if sourceInput == provider.MicrosandboxDriver {
 		sourceInput = currentMicrosandboxSource
 	}
-	raw, source, err := provider.ResolveProvider(ctx, sourceInput)
+	raw, source, err := workspace.ResolveInstallableProvider(ctx, sourceInput)
 	if err != nil {
 		return resolvedAddSource{}, err
 	}

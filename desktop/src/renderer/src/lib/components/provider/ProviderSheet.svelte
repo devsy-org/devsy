@@ -369,12 +369,11 @@ async function runUpdate() {
   confirmUpdateOpen = false
   try {
     const latestVersion = $providerVersions.updates[name]?.latest
-    const newestIsBlocked = !!$providerVersions.updates[name]?.blocked
     const source = provider.source
     const isPinnedGithub =
       !!source?.github &&
       (source.github.includes("@") || source.raw?.includes("@"))
-    if ((isPinnedGithub || newestIsBlocked) && latestVersion) {
+    if (isPinnedGithub && latestVersion) {
       updateCommandId = await providerUpdateStreaming(name, latestVersion)
     } else {
       updateCommandId = await providerUpdateStreaming(name)
@@ -899,6 +898,7 @@ async function handleSaveOptions() {
   currentVersion={provider.version}
   latestVersion={$providerVersions.updates[provider.name]?.latest}
   workspaceCount={$workspaces.filter((workspace) => workspace.provider?.name === provider.name).length}
+  canRollBack={!!provider.source?.github}
   loading={updating}
   onconfirm={runUpdate}
 />

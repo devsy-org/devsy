@@ -38,7 +38,8 @@ func ToEnvironment(
 	keepInheritedForUnsetOptions(env, CombineOptions(workspace, machine, options))
 
 	// create environment variables for command
-	osEnviron := os.Environ()
+	osEnviron := append(os.Environ(),
+		config.EnvVersion+"="+strings.TrimPrefix(version.GetVersion(), "v"))
 	for k, v := range env {
 		osEnviron = append(osEnviron, k+"="+v)
 	}

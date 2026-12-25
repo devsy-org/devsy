@@ -32,6 +32,7 @@ type ProviderParams struct {
 	ProviderName string
 	Raw          []byte
 	Source       *provider.ProviderSource
+	KeepOptions  bool
 }
 
 // LoadProviders loads all known providers for the given context.
@@ -134,11 +135,8 @@ func AddProvider(
 	devsyConfig *config.Config,
 	providerName, providerSourceRaw string,
 ) (*provider.ProviderConfig, error) {
-	providerRaw, providerSource, err := resolveCompatibleProvider(ctx, providerSourceRaw)
+	providerRaw, providerSource, err := ResolveInstallableProvider(ctx, providerSourceRaw)
 	if err != nil {
-		return nil, err
-	}
-	if err := checkCatalogStatus(ctx, providerSourceRaw, providerSource); err != nil {
 		return nil, err
 	}
 
@@ -148,6 +146,20 @@ func AddProvider(
 		Source:       providerSource,
 		Raw:          providerRaw,
 	})
+}
+
+func ResolveInstallableProvider(
+	ctx context.Context,
+	providerSourceRaw string,
+) ([]byte, *provider.ProviderSource, error) {
+	raw, source, err := resolveCompatibleProvider(ctx, providerSourceRaw)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := checkCatalogStatus(ctx, providerSourceRaw, source); err != nil {
+		return nil, nil, err
+	}
+	return raw, source, nil
 }
 
 func AddProviderRaw(ctx context.Context, p ProviderParams) (*provider.ProviderConfig, error) {
@@ -179,6 +191,18 @@ func UpdateProvider(
 	devsyConfig *config.Config,
 	providerName, providerSourceRaw string,
 ) (*provider.ProviderConfig, error) {
+	return updateProviderFrom(ctx, ProviderParams{
+		DevsyConfig:  devsyConfig,
+		ProviderName: providerName,
+	}, providerSourceRaw)
+}
+
+func updateProviderFrom(
+	ctx context.Context,
+	p ProviderParams,
+	providerSourceRaw string,
+) (*provider.ProviderConfig, error) {
+	devsyConfig, providerName := p.DevsyConfig, p.ProviderName
 	if devsyConfig.Current().Providers[providerName] == nil {
 		return nil, fmt.Errorf("provider %s not found", providerName)
 	}
@@ -196,12 +220,8 @@ func UpdateProvider(
 		return nil, err
 	}
 
-	return updateProvider(ctx, ProviderParams{
-		DevsyConfig:  devsyConfig,
-		ProviderName: providerName,
-		Raw:          providerRaw,
-		Source:       providerSource,
-	})
+	p.Raw, p.Source = providerRaw, providerSource
+	return updateProvider(ctx, p)
 }
 
 func CloneProvider(
