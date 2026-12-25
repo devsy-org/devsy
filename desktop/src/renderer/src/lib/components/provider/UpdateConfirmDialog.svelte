@@ -6,6 +6,7 @@ let {
   currentVersion,
   latestVersion,
   workspaceCount = 0,
+  canRollBack = false,
   open = $bindable(false),
   loading = false,
   onconfirm,
@@ -14,6 +15,7 @@ let {
   currentVersion?: string
   latestVersion?: string
   workspaceCount?: number
+  canRollBack?: boolean
   open?: boolean
   loading?: boolean
   onconfirm: () => void
@@ -37,6 +39,7 @@ let affected = $derived.by(() => {
     workspaceCount === 1
       ? "1 workspace uses this provider. It is not changed, and uses the new version the next time Devsy starts, stops or connects to it."
       : `${workspaceCount} workspaces use this provider. They are not changed, and use the new version the next time Devsy starts, stops or connects to them.`
+  if (!canRollBack) return ` ${use}`
   return ` ${use} To go back, run 'devsy provider rollback ${providerName}'.`
 })
 

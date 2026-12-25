@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -1513,4 +1514,27 @@ func TestProviderUpdateEmptyBinaryKeyPreservesUnrelatedFamily(t *testing.T) {
 	require.ErrorContains(t, err, "unsafe provider update binary key")
 	f.assertFailedPreservation()
 	assertNoUpdateStaging(t, f)
+}
+
+func TestProviderVersionSwitchKeepsOptionsTheVersionLacks(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		t.Run(fmt.Sprintf("keep=%t", keep), func(t *testing.T) {
+			f := newPreservationFixture(t)
+			params, replacement := preparedUpdateParams(
+				t,
+				f,
+				map[string][]*provider.ProviderBinary{},
+			)
+			replacement.Options = map[string]*types.Option{}
+			raw, err := json.Marshal(replacement)
+			require.NoError(t, err)
+			params.Raw, params.KeepOptions = raw, keep
+
+			_, err = updateProvider(context.Background(), params)
+
+			require.NoError(t, err)
+			_, kept := f.assertAssociation().Options[updateKeptOption]
+			assert.Equal(t, keep, kept)
+		})
+	}
 }

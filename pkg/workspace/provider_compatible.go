@@ -11,8 +11,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/provider"
 )
 
-const maxCompatibleVersionAttempts = 8
-
 type compatibleResolver struct {
 	resolve      func(ctx context.Context, source string) ([]byte, *provider.ProviderSource, error)
 	listVersions func(source string) ([]provider.ProviderVersion, error)
@@ -57,7 +55,7 @@ func (r compatibleResolver) run(
 		return raw, source, nil
 	}
 
-	olderRaw, olderSource, tag := r.newestCompatible(ctx, source.Github)
+	olderRaw, olderSource, tag := r.newestCompatible(ctx, source)
 	if olderSource == nil {
 		return raw, source, nil
 	}
@@ -84,34 +82,40 @@ func (r compatibleResolver) incompatibility(raw []byte) *clierr.CLIError {
 
 func (r compatibleResolver) newestCompatible(
 	ctx context.Context,
-	repository string,
+	latest *provider.ProviderSource,
 ) (raw []byte, source *provider.ProviderSource, tag string) {
-	base := "github.com/" + strings.TrimPrefix(repository, "github.com/")
+	base := "github.com/" + strings.TrimPrefix(latest.Github, "github.com/")
 	versions, err := r.listVersions(base)
 	if err != nil {
 		log.Debugf("list versions of %s: %v", base, err)
 		return nil, nil, ""
 	}
 
-	attempts := 0
 	for _, candidate := range versions {
-		if candidate.Incompatible() {
-			continue
-		}
-		if attempts == maxCompatibleVersionAttempts || ctx.Err() != nil {
+		if ctx.Err() != nil {
 			break
 		}
-		attempts++
+		if candidate.Incompatible() || candidate.Tag == latest.ResolvedRef {
+			continue
+		}
 		candidateRaw, candidateSource, err := r.resolve(ctx, base+"@"+candidate.Tag)
 		if err != nil {
 			log.Debugf("resolve %s@%s: %v", base, candidate.Tag, err)
 			continue
 		}
-		if r.incompatibility(candidateRaw) == nil {
+		if r.installable(candidateRaw) {
 			return candidateRaw, candidateSource, candidate.Tag
 		}
 	}
 	return nil, nil, ""
+}
+
+func (r compatibleResolver) installable(raw []byte) bool {
+	if _, err := provider.ParseAuthorProvider(bytes.NewReader(raw)); err != nil {
+		log.Debugf("skip a release with an invalid provider.yaml: %v", err)
+		return false
+	}
+	return r.incompatibility(raw) == nil
 }
 
 func followsLatestRelease(providerSourceRaw string, source *provider.ProviderSource) bool {

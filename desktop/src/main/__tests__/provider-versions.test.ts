@@ -96,3 +96,18 @@ describe("checkProviderUpdates", () => {
     expect(result.aws?.blocked).toBe("v2.0.0")
   })
 })
+
+describe("a version newer than the latest release", () => {
+  it("is not offered an update to the older latest release", async () => {
+    const cli = {
+      run: vi.fn(async () => [
+        { tag: "v2.0.0-beta.1", current: true },
+        { tag: "v1.6.0", compatible: true },
+      ]),
+    }
+
+    const result = await checkProviderUpdates(cli as never, [{ name: "aws" }])
+
+    expect(result.aws?.updateAvailable).toBe(false)
+  })
+})

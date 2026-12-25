@@ -71,6 +71,10 @@ func SetProviderVersion(
 	if err != nil {
 		return err
 	}
-	_, err = UpdateProvider(ctx, devsyConfig, providerName, rewritten)
+	_, err = updateProviderFrom(ctx, ProviderParams{
+		DevsyConfig:  devsyConfig,
+		ProviderName: providerName,
+		KeepOptions:  true,
+	}, rewritten)
 	return err
 }

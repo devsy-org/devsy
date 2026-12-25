@@ -48,6 +48,17 @@ export async function listProviderVersions(
   }
 }
 
+function isNewer(
+  versions: ProviderVersion[],
+  candidate: string,
+  current: string,
+): boolean {
+  if (candidate === "" || candidate === current) return false
+  const installedAt = versions.findIndex((entry) => entry.tag === current)
+  if (installedAt < 0) return true
+  return versions.findIndex((entry) => entry.tag === candidate) < installedAt
+}
+
 function compareVersions(
   versions: ProviderVersion[],
   installed: string,
@@ -58,7 +69,7 @@ function compareVersions(
   const info: UpdateInfo = {
     current,
     latest,
-    updateAvailable: latest !== "" && latest !== current,
+    updateAvailable: isNewer(versions, latest, current),
     unsupported: false,
   }
   const newest = versions[0]

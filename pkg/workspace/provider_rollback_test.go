@@ -99,3 +99,16 @@ func TestAuthorCannotSetThePreviousVersion(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, parsed.Source.PreviousRef)
 }
+
+func TestAnotherRepositoryRecordsNothing(t *testing.T) {
+	setupTestPathManager(t)
+	require.NoError(
+		t,
+		provider.SaveProviderConfig(testDefaultContext, rollbackConfig(rollbackOlder, "")),
+	)
+
+	replacement := rollbackConfig(rollbackNewer, "")
+	replacement.Source.Github = "example/another-provider"
+	recordPreviousVersion(testDefaultContext, replacement)
+	assert.Empty(t, replacement.Source.PreviousRef)
+}
