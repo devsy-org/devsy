@@ -5,6 +5,8 @@ const UNSUPPORTED_CODE = "provider_version_listing_unsupported"
 export interface ProviderVersion {
   tag: string
   current?: boolean
+  requires?: string
+  compatible?: boolean
 }
 
 export interface ProviderVersions {
@@ -19,6 +21,8 @@ export type UpdateInfo = {
   updateAvailable: boolean
   unsupported: boolean
   error?: string
+  blocked?: string
+  blockedRequires?: string
 }
 
 export async function listProviderVersions(
@@ -44,6 +48,28 @@ export async function listProviderVersions(
   }
 }
 
+function compareVersions(
+  versions: ProviderVersion[],
+  installed: string,
+): UpdateInfo {
+  const fits = (entry: ProviderVersion) => entry.compatible !== false
+  const current = versions.find((entry) => entry.current)?.tag ?? installed
+  const latest = versions.find(fits)?.tag ?? ""
+  const info: UpdateInfo = {
+    current,
+    latest,
+    updateAvailable: latest !== "" && latest !== current,
+    unsupported: false,
+  }
+  const newest = versions[0]
+  if (newest === undefined || newest.tag === current || fits(newest)) {
+    return info
+  }
+  info.blocked = newest.tag
+  if (newest.requires !== undefined) info.blockedRequires = newest.requires
+  return info
+}
+
 export async function checkProviderUpdates(
   cli: CliRunner,
   providers: Array<{ name: string; version?: unknown }>,
@@ -64,15 +90,7 @@ export async function checkProviderUpdates(
         }
         return
       }
-      const current =
-        listed.versions.find((entry) => entry.current)?.tag ?? version
-      const latest = listed.versions[0]?.tag ?? ""
-      out[provider.name] = {
-        current,
-        latest,
-        updateAvailable: latest !== "" && latest !== current,
-        unsupported: false,
-      }
+      out[provider.name] = compareVersions(listed.versions, version)
     }),
   )
   return out

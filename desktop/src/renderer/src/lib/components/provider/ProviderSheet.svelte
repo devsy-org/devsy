@@ -362,11 +362,12 @@ async function runUpdate() {
   confirmUpdateOpen = false
   try {
     const latestVersion = $providerVersions.updates[name]?.latest
+    const newestIsBlocked = !!$providerVersions.updates[name]?.blocked
     const source = provider.source
     const isPinnedGithub =
       !!source?.github &&
       (source.github.includes("@") || source.raw?.includes("@"))
-    if (isPinnedGithub && latestVersion) {
+    if ((isPinnedGithub || newestIsBlocked) && latestVersion) {
       updateCommandId = await providerUpdateStreaming(name, latestVersion)
     } else {
       updateCommandId = await providerUpdateStreaming(name)
@@ -587,7 +588,11 @@ async function handleSaveOptions() {
             </Select.Trigger>
             <Select.Content>
               {#each versionEntry.versions as v (v.tag)}
-                <Select.Item value={v.tag} label={v.tag} />
+                <Select.Item
+                  value={v.tag}
+                  label={v.compatible === false ? `${v.tag} (needs Devsy ${v.requires ?? "update"})` : v.tag}
+                  disabled={v.compatible === false}
+                />
               {/each}
             </Select.Content>
           </Select.Root>
@@ -684,6 +689,13 @@ async function handleSaveOptions() {
           </Alert.Description>
         </Alert.Root>
       </div>
+    {/if}
+
+    {#if $providerVersions.updates[provider.name]?.blocked}
+      {@const blockedUpdate = $providerVersions.updates[provider.name]}
+      <p class="pb-2 text-xs text-muted-foreground" data-testid="provider-update-blocked">
+        {blockedUpdate.blocked} needs Devsy {blockedUpdate.blockedRequires ?? "to be updated"}. Update Devsy to install it.
+      </p>
     {/if}
 
     {#if initError}

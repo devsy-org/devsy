@@ -155,6 +155,8 @@ export interface ProviderVersion {
   publishedAt: string
   prerelease: boolean
   current: boolean
+  requires?: string
+  compatible?: boolean
 }
 
 export interface ProviderVersionCheckResult {
@@ -163,6 +165,8 @@ export interface ProviderVersionCheckResult {
   updateAvailable: boolean
   unsupported: boolean
   error?: string
+  blocked?: string
+  blockedRequires?: string
 }
 
 export type {
