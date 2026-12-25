@@ -258,7 +258,7 @@ func classifyDockerDaemonError(err error) *CLIError {
 	return &CLIError{
 		Code:    CodeDockerDaemonUnreachable,
 		Message: dockerDaemonUnavailableMessage,
-		Hint:    "Start the Docker daemon for the selected context and retry.",
+		Hint:    "Start Docker for the selected context, then try again.",
 		wrapped: err,
 	}
 }
