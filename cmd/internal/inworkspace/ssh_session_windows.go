@@ -3,8 +3,8 @@
 package inworkspace
 
 import (
-	"os"
 	"errors"
+	"os"
 	"time"
 )
 
