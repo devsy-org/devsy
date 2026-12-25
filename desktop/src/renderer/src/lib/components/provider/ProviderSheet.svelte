@@ -175,6 +175,12 @@ onDestroy(() => {
   unlistenProgress?.()
 })
 
+function devsyNeed(range: string | undefined): string {
+  if (!range) return "a newer version"
+  const minimum = /^>=\s*v?(\d+\.\d+\.\d+)$/.exec(range.trim())
+  return minimum ? `${minimum[1]} or newer` : range
+}
+
 function openVersionSwitch(tag: string) {
   targetTag = tag
   confirmSwitchOpen = true
@@ -591,7 +597,7 @@ async function handleSaveOptions() {
               {#each versionEntry.versions as v (v.tag)}
                 <Select.Item
                   value={v.tag}
-                  label={v.compatible === false ? `${v.tag} (needs Devsy ${v.requires ?? "update"})` : v.tag}
+                  label={v.compatible === false ? `${v.tag} (needs Devsy ${devsyNeed(v.requires)})` : v.tag}
                   disabled={v.compatible === false}
                 />
               {/each}
@@ -707,7 +713,7 @@ async function handleSaveOptions() {
     {#if provider.needsDevsy}
       <div class="pb-2">
         <Alert.Root class="border-amber-500/50 bg-amber-500/10" data-testid="provider-needs-devsy">
-          <Alert.Title>This version needs Devsy {provider.needsDevsy}</Alert.Title>
+          <Alert.Title>This version needs Devsy {devsyNeed(provider.needsDevsy)}</Alert.Title>
           <Alert.Description>
             Update Devsy, or pick an earlier version of this provider. Until then it may not work as expected.
           </Alert.Description>
@@ -718,7 +724,7 @@ async function handleSaveOptions() {
     {#if $providerVersions.updates[provider.name]?.blocked}
       {@const blockedUpdate = $providerVersions.updates[provider.name]}
       <p class="pb-2 text-xs text-muted-foreground" data-testid="provider-update-blocked">
-        {blockedUpdate.blocked} needs Devsy {blockedUpdate.blockedRequires ?? "to be updated"}. Update Devsy to install it.
+        {blockedUpdate.blocked} needs Devsy {devsyNeed(blockedUpdate.blockedRequires)}. Update Devsy to install it.
       </p>
     {/if}
 
