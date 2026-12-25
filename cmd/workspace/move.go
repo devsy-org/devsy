@@ -250,12 +250,15 @@ func (cmd *MoveCmd) plan(
 		JournalPath: target.journal,
 	}
 	journal, err := workspacemove.BuildPlan(ctx, opts)
-	if err != nil {
+	if errors.Is(err, workspacemove.ErrNoContainers) {
 		return nil, fmt.Errorf(
 			"%w; start the workspace once with `devsy workspace up %s` before moving it",
 			err,
 			ws.ID,
 		)
+	}
+	if err != nil {
+		return nil, err
 	}
 	project := composeProject(journal)
 	if project == "" {
