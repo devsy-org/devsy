@@ -119,6 +119,7 @@ func sourceRepo(t *testing.T) string {
 
 const (
 	noop         = "true"
+	writerAgent  = "writer"
 	runningAgent = "running agent"
 )
 
@@ -154,7 +155,7 @@ func state(t *testing.T, c *Comparison, id string) *Candidate {
 
 func TestRunComparesTriesAndKeepsOneAsBranch(t *testing.T) {
 	f := newFixture(t)
-	opts := f.options(Agent{Name: "writer", Command: `echo "try $DEVSY_TRY: $DEVSY_TASK" > out.txt
+	opts := f.options(Agent{Name: writerAgent, Command: `echo "try $DEVSY_TRY: $DEVSY_TASK" > out.txt
 git add -A && git commit --quiet -m agent`})
 	opts.Tries = 3
 	opts.TestCommand = `test "$DEVSY_TRY" != 2`

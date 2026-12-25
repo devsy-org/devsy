@@ -116,7 +116,7 @@ func TestChangeLostToAnOutageIsSavedWithoutRunningTheAgentAgain(t *testing.T) {
 
 	require.NoError(t, f.runner.Run(context.Background(), c))
 
-	cand := state(t, c, "writer")
+	cand := state(t, c, writerAgent)
 	assert.Equal(t, StateFailed, cand.State)
 	assert.True(t, cand.Unsaved)
 	assert.True(t, cand.WorkspaceKept)
@@ -126,18 +126,18 @@ func TestChangeLostToAnOutageIsSavedWithoutRunningTheAgentAgain(t *testing.T) {
 		f.runner.Store.Keep(context.Background(), c, cand, KeepRequest{}), "not saved")
 
 	require.NoError(t, f.runner.Run(context.Background(), c))
-	assert.True(t, state(t, c, "writer").Unsaved, "still down")
+	assert.True(t, state(t, c, writerAgent).Unsaved, "still down")
 
 	f.runner.RetryFailed = true
 	require.NoError(t, f.runner.Run(context.Background(), c))
-	assert.True(t, state(t, c, "writer").Unsaved, "retrying must not discard it while down")
+	assert.True(t, state(t, c, writerAgent).Unsaved, "retrying must not discard it while down")
 
 	f.workspaces.setUp()
 	f.runner.Progress = nil
 	f.runner.RetryFailed = false
 	require.NoError(t, f.runner.Run(context.Background(), c))
 
-	cand = state(t, c, "writer")
+	cand = state(t, c, writerAgent)
 	assert.Equal(t, StateChanged, cand.State, cand.Error)
 	assert.False(t, cand.Unsaved)
 	assert.False(t, cand.WorkspaceKept)
@@ -166,4 +166,38 @@ func TestStoredSecretsReachTheAgentAndAreNeverSaved(t *testing.T) {
 	assert.Equal(t, StateFailed, leaked.State)
 	assert.Zero(t, leaked.Files)
 	assert.Contains(t, leaked.Error, "RENAMED")
+}
+
+func TestMissingGitIdentityIsExplainedBeforeAnythingChanges(t *testing.T) {
+	f := newFixture(t)
+	c, err := New("who", f.options(Agent{Name: writerAgent, Command: "echo a > a.txt"}))
+	require.NoError(t, err)
+	require.NoError(t, f.runner.Run(context.Background(), c))
+
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	require.NoError(t, os.WriteFile(config, []byte("[user]\n\tuseConfigOnly = true\n"), 0o600))
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	for _, name := range []string{
+		"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL",
+	} {
+		t.Setenv(name, "")
+		require.NoError(t, os.Unsetenv(name))
+	}
+	runGit(t, f.source, "config", "--local", "core.abbrev", "12")
+	branches := runGit(t, f.source, "branch", "--list")
+
+	err = f.runner.Store.Keep(context.Background(), c, state(t, c, writerAgent), KeepRequest{})
+
+	require.ErrorContains(t, err, "git config --global user.name")
+	require.ErrorContains(t, err, "git config --global user.email")
+	assert.Equal(t, branches, runGit(t, f.source, "branch", "--list"))
+	assert.Empty(t, state(t, c, writerAgent).Branch)
+
+	require.NoError(t, os.WriteFile(filepath.Join(f.source, "dirty.txt"), []byte("x\n"), 0o600))
+	opts := f.options(Agent{Name: writerAgent, Command: noop})
+	opts.IncludeUncommitted = true
+	dirty, err := New("who-dirty", opts)
+	require.NoError(t, err)
+	assert.ErrorContains(t,
+		f.runner.Run(context.Background(), dirty), "git config --global user.name")
 }
