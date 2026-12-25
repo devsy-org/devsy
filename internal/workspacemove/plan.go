@@ -64,6 +64,7 @@ type PlanOptions struct {
 	HelperImage string
 	PathMap     map[string]string
 	JournalPath string
+	KeepImages  bool
 }
 
 func BuildPlan(ctx context.Context, opts PlanOptions) (*Journal, error) {
@@ -90,6 +91,7 @@ func BuildPlan(ctx context.Context, opts PlanOptions) (*Journal, error) {
 		Source:      opts.Source,
 		Target:      opts.Target,
 		HelperImage: opts.HelperImage,
+		KeepImages:  opts.KeepImages,
 		State:       StatePlanned,
 		path:        opts.JournalPath,
 	}
@@ -119,6 +121,9 @@ func (b *planBuilder) addContainer(ctx context.Context, c *inspectedContainer) e
 		HasHealth:   c.Config.Healthcheck != nil && len(c.Config.Healthcheck.Test) > 0 && c.Config.Healthcheck.Test[0] != "NONE",
 		Labels:      c.Config.Labels,
 		NetworkMode: c.HostConfig.NetworkMode,
+	}
+	if b.opts.KeepImages {
+		plan.MoveImage = c.Image
 	}
 	if strings.HasPrefix(plan.NetworkMode, "container:") {
 		return fmt.Errorf("container %s shares another container's network, which is not supported", name)

@@ -35,6 +35,7 @@ type options struct {
 	crash   string
 	cut     string
 	cutAt   int64
+	keep    bool
 	pathMap pairs
 	verify  pairs
 }
@@ -54,6 +55,7 @@ func main() {
 	flags.StringVar(&opts.crash, "crash-before", "", "exit hard before this step (testing)")
 	flags.StringVar(&opts.cut, "cut-step", "", "break the copy stream of this step (testing)")
 	flags.Int64Var(&opts.cutAt, "cut-after", 1<<20, "bytes after which --cut-step breaks the stream")
+	flags.BoolVar(&opts.keep, "keep-images", false, "send the original images and leave out changes made inside containers")
 	flags.Var(opts.pathMap, "map", "folder on the source=folder on the target (repeatable)")
 	flags.Var(opts.verify, "verify", "container=shell command that must pass on the target (repeatable)")
 	_ = flags.Parse(os.Args[2:])
@@ -124,6 +126,7 @@ func loadOrPlan(ctx context.Context, verb string, opts options) (*workspacemove.
 		HelperImage: opts.helper,
 		PathMap:     opts.pathMap,
 		JournalPath: opts.journal,
+		KeepImages:  opts.keep,
 	})
 }
 
