@@ -217,7 +217,8 @@ func (l *lander) checkOut(sha string) error {
 	if _, err := gitWith(l.scratch, index, "read-tree", sha); err != nil {
 		return err
 	}
-	_, err := gitWith(l.scratch, index, "checkout-index", "-a", "-f", "--prefix="+l.copy+"/")
+	_, err := gitWith(l.scratch, index,
+		"--work-tree="+l.copy, "checkout-index", "-a", "-f", "--prefix="+l.copy+"/")
 	return err
 }
 

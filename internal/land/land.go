@@ -240,7 +240,7 @@ func (l *lander) close(ctx context.Context) {
 	if l.req.Fresh {
 		l.dropWorkspace(context.WithoutCancel(ctx))
 	}
-	refs, _ := git(l.req.Repo, "for-each-ref", "--format=%(refname)", "refs/devsy/land/")
+	refs, _ := git(l.req.Repo, "for-each-ref", "--format=%(refname)", l.refSpace())
 	for name := range strings.FieldsSeq(refs) {
 		_, _ = git(l.req.Repo, "update-ref", "-d", name)
 	}
