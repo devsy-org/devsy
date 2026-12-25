@@ -16,6 +16,14 @@ func installedRef(providerConfig *provider.ProviderConfig) string {
 	return providerConfig.Version
 }
 
+func releaseRef(providerConfig *provider.ProviderConfig) string {
+	if providerConfig.Source.ResolvedRef != "" {
+		return providerConfig.Source.ResolvedRef
+	}
+	_, tag := provider.SplitSourceAndTag(providerConfig.Source.Raw)
+	return tag
+}
+
 func recordPreviousVersion(contextName string, replacement *provider.ProviderConfig) {
 	if replacement.Source.Github == "" {
 		return
@@ -25,8 +33,8 @@ func recordPreviousVersion(contextName string, replacement *provider.ProviderCon
 		!strings.EqualFold(installed.Source.Github, replacement.Source.Github) {
 		return
 	}
-	previous := installedRef(installed)
-	if previous == "" || previous == installedRef(replacement) {
+	previous := releaseRef(installed)
+	if previous == "" || previous == releaseRef(replacement) {
 		replacement.Source.PreviousRef = installed.Source.PreviousRef
 		return
 	}

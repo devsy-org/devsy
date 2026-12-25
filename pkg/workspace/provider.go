@@ -570,16 +570,58 @@ func clearInitialized(devsyConfig *config.Config, providerName string) {
 	}
 }
 
-func cleanupOldOptions(devsyConfig *config.Config, providerConfig *provider.ProviderConfig) {
+func cleanupOldOptions(
+	devsyConfig *config.Config,
+	providerConfig *provider.ProviderConfig,
+) {
 	providerState := devsyConfig.Current().Providers[providerConfig.Name]
-	if providerState == nil || providerState.Options == nil {
+	if providerState == nil {
 		return
 	}
 
+	restoreRetainedOptions(providerState, providerConfig)
 	for optionName := range providerState.Options {
 		if _, ok := providerConfig.Options[optionName]; !ok {
 			delete(providerState.Options, optionName)
 		}
+	}
+}
+
+func retainOldOptions(
+	devsyConfig *config.Config,
+	providerConfig *provider.ProviderConfig,
+) {
+	providerState := devsyConfig.Current().Providers[providerConfig.Name]
+	if providerState == nil {
+		return
+	}
+
+	for optionName, value := range providerState.Options {
+		if _, ok := providerConfig.Options[optionName]; ok {
+			continue
+		}
+		if providerState.RetainedOptions == nil {
+			providerState.RetainedOptions = map[string]config.OptionValue{}
+		}
+		providerState.RetainedOptions[optionName] = value
+	}
+}
+
+func restoreRetainedOptions(
+	providerState *config.ProviderConfig,
+	providerConfig *provider.ProviderConfig,
+) {
+	for optionName, value := range providerState.RetainedOptions {
+		if _, ok := providerConfig.Options[optionName]; !ok {
+			continue
+		}
+		if providerState.Options == nil {
+			providerState.Options = map[string]config.OptionValue{}
+		}
+		if _, set := providerState.Options[optionName]; !set {
+			providerState.Options[optionName] = value
+		}
+		delete(providerState.RetainedOptions, optionName)
 	}
 }
 

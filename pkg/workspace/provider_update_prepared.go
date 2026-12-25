@@ -613,9 +613,10 @@ func (p *preparedProviderReplacement) commit(
 		return p.recoverCommit(err, ops)
 	}
 	if err := ops.updateConfig(params.DevsyConfig.DefaultContext, "", func(c *config.Config) error {
-		if !params.KeepOptions {
-			cleanupOldOptions(c, replacement)
+		if params.KeepOptions {
+			retainOldOptions(c, replacement)
 		}
+		cleanupOldOptions(c, replacement)
 		clearInitialized(c, replacement.Name)
 		return nil
 	}); err != nil {
