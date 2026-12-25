@@ -103,6 +103,19 @@ saved` and Devsy keeps the copy. Start Docker again and run
 `devsy compare run fix-login`: it saves the change without running the agent
 again.
 
+## In the desktop app
+
+**Compare agents** in the sidebar lists every comparison in the current context, including ones started with `devsy compare` in a terminal.
+
+1. Select **New comparison**, choose the repository, describe the task, and pick the agents. **Own command** adds an agent as a name and a shell command.
+2. Select **Start comparison**. The comparison keeps running if you close the app, and is there when you open it again.
+3. Each candidate shows what it changed, its test result, and what to look at. **View change** shows its change, or the difference from another candidate.
+4. **Keep this one** adds the candidate's change to your repository as a branch. Nothing is checked out or merged.
+
+A workspace made from a local folder links to this screen from its coding agents card, with the folder filled in.
+
+The desktop app does not yet offer `--trust-repository`, `--pass-env`, secrets, or a time limit. Use the command line for those.
+
 ## Projects that pin a port or a name
 
 A project with a fixed host port, container name, or Compose project name cannot

@@ -20,6 +20,14 @@ function withRunning(comparison: Comparison): Comparison {
   return { ...comparison, running: processAlive(comparison.pid) }
 }
 
+const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/
+
+function id(value: unknown): string {
+  if (typeof value !== "string" || !ID_PATTERN.test(value))
+    throw new Error("That name is not valid.")
+  return value
+}
+
 export function compareRunArgs(request: CompareStartRequest): string[] {
   const args = [
     "compare",
@@ -65,7 +73,7 @@ export function registerCompareIpc(deps: IpcDependencies): void {
 
   ipcMain.handle("compare_status", async (_event, args: { name: string }) => {
     return withRunning(
-      await cli.run<Comparison>(["compare", "status", args.name]),
+      await cli.run<Comparison>(["compare", "status", id(args.name)]),
     )
   })
 
@@ -78,9 +86,9 @@ export function registerCompareIpc(deps: IpcDependencies): void {
       return cli.runRaw([
         "compare",
         "diff",
-        args.name,
-        args.candidate,
-        ...(args.other ? [args.other] : []),
+        id(args.name),
+        id(args.candidate),
+        ...(args.other ? [id(args.other)] : []),
       ])
     },
   )
@@ -106,10 +114,10 @@ export function registerCompareIpc(deps: IpcDependencies): void {
         [
           "compare",
           "run",
-          args.name,
+          id(args.name),
           ...(args.retryFailed ? ["--retry-failed"] : []),
         ],
-        logPath(args.name),
+        logPath(id(args.name)),
       )
     },
   )
@@ -118,7 +126,7 @@ export function registerCompareIpc(deps: IpcDependencies): void {
     "compare_keep",
     async (_event, args: { name: string; candidate: string }) => {
       trackEvent("compare_keep", {})
-      await cli.runRaw(["compare", "keep", args.name, args.candidate])
+      await cli.runRaw(["compare", "keep", id(args.name), id(args.candidate)])
     },
   )
 
@@ -126,14 +134,20 @@ export function registerCompareIpc(deps: IpcDependencies): void {
     "compare_answer",
     async (_event, args: { name: string; candidate: string; text: string }) => {
       await cli.startDetached(
-        ["compare", "answer", args.name, args.candidate, args.text],
-        logPath(args.name),
+        [
+          "compare",
+          "answer",
+          id(args.name),
+          id(args.candidate),
+          args.text.startsWith("-") ? ` ${args.text}` : args.text,
+        ],
+        logPath(id(args.name)),
       )
     },
   )
 
   ipcMain.handle("compare_cancel", async (_event, args: { name: string }) => {
-    await cli.runRaw(["compare", "cancel", args.name])
+    await cli.runRaw(["compare", "cancel", id(args.name)])
   })
 
   ipcMain.handle(
@@ -142,7 +156,7 @@ export function registerCompareIpc(deps: IpcDependencies): void {
       await cli.runRaw([
         "compare",
         "delete",
-        args.name,
+        id(args.name),
         ...(args.force ? ["--force"] : []),
       ])
     },
