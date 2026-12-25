@@ -13,6 +13,7 @@ vi.mock("$lib/ipc/commands.js", () => ({
   getHostPlatform: (...args: unknown[]) => getHostPlatform(...args),
   workspaceUp: (...args: unknown[]) => workspaceUp(...args),
   openDirectoryDialog: vi.fn(),
+  workspaceLogLatestHooks: vi.fn().mockResolvedValue({ settled: true }),
 }))
 vi.mock("$lib/ipc/events.js", () => ({
   onCommandProgress: vi.fn().mockResolvedValue(() => {}),
