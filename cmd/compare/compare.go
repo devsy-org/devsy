@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -137,9 +138,14 @@ func (s *session) print(w io.Writer, c *compare.Comparison) error {
 	if err != nil {
 		return err
 	}
+	reviews, _ := s.store.Review(context.Background(), c)
 	if isJSON {
-		return printJSON(w, c)
+		return printJSON(w, struct {
+			*compare.Comparison
+			Review []compare.Review `json:"review,omitempty"`
+		}{c, reviews})
 	}
+	defer printReview(w, c, reviews)
 	rows := make([][]string, 0, len(c.Candidates))
 	var hints []string
 	for _, candidate := range c.Candidates {
@@ -251,4 +257,51 @@ func loginHint(c *compare.Comparison, candidate *compare.Candidate) []string {
 	}
 	return []string{"set one of " + strings.Join(login, ", ") + " and add it with " +
 		names.Flag(names.PassEnv) + " to a new comparison"}
+}
+
+const shownFiles = 4
+
+func printReview(w io.Writer, c *compare.Comparison, reviews []compare.Review) {
+	for i, review := range reviews {
+		if len(review.Files) == 0 {
+			continue
+		}
+		candidate := c.Candidates[i]
+		_, _ = fmt.Fprintf(w, "\n%s (%s)\n", review.ID, verdict(candidate))
+		for j, file := range review.Files {
+			if j == shownFiles {
+				_, _ = fmt.Fprintf(w, "  ... and %d more files\n", len(review.Files)-shownFiles)
+				break
+			}
+			_, _ = fmt.Fprintln(w, "  "+batch.Printable(fileLine(file)))
+		}
+		if len(review.Watch) > 0 {
+			_, _ = fmt.Fprintln(w, "  look at: "+strings.Join(review.Watch, "; "))
+		}
+	}
+}
+
+func verdict(candidate *compare.Candidate) string {
+	text := string(candidate.State)
+	if candidate.Tests != "" {
+		text += ", tests " + candidate.Tests
+	}
+	return text
+}
+
+func fileLine(file compare.FileChange) string {
+	line := file.Path + " +" + strconv.Itoa(file.Added) + " -" + strconv.Itoa(file.Removed)
+	if file.Binary {
+		line = file.Path + " (binary)"
+	}
+	switch file.Status {
+	case "A":
+		line += " (new)"
+	case "D":
+		line += " (deleted)"
+	}
+	if file.Only {
+		line += ", only this candidate"
+	}
+	return line
 }
