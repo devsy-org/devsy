@@ -50,7 +50,7 @@ func main() {
 	flags.StringVar(&opts.selects, "select", "", "label that selects the workspace's containers")
 	flags.StringVar(&opts.source, "source", "", "DOCKER_HOST of the machine the workspace is on")
 	flags.StringVar(&opts.target, "target", "", "DOCKER_HOST of the machine it moves to")
-	flags.StringVar(&opts.helper, "helper-image", "busybox:1.36", "image used to copy and check files")
+	flags.StringVar(&opts.helper, "helper-image", "debian:bookworm-slim", "image used to copy and check files")
 	flags.StringVar(&opts.crash, "crash-before", "", "exit hard before this step (testing)")
 	flags.StringVar(&opts.cut, "cut-step", "", "break the copy stream of this step (testing)")
 	flags.Int64Var(&opts.cutAt, "cut-after", 1<<20, "bytes after which --cut-step breaks the stream")
