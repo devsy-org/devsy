@@ -439,3 +439,49 @@ func TestPlanInRealWorkspaces(t *testing.T) {
 		t.Errorf("expected a conflict and a combined failure, got %d and %d", state.count("conflict"), state.count("combined_failed"))
 	}
 }
+
+func TestPlanWithTheGoalLoopDoingEachTask(t *testing.T) {
+	goalloop := os.Getenv("TEAMPLAN_GOALLOOP")
+	if goalloop == "" {
+		t.Skip("set TEAMPLAN_GOALLOOP to a built hack/goalloop program")
+	}
+	s := newSample(t)
+	project := filepath.Join(s.root, "project")
+	contract := `{"build": "go build ./... && mkdir -p public && go doc -all ./store > public/index.html", "output": "public", "test": "go test ./...", "pages": ["/"]}`
+	if err := os.MkdirAll(filepath.Join(project, ".devsy"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, ".devsy", "delivery.json"), []byte(contract), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, ".gitignore"), []byte("public/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "delivery contract"}} {
+		if _, err := git(project, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.editPlan(func(p *Plan) {
+		for i := range p.Tasks {
+			if p.Tasks[i].ID != "docs" {
+				p.Tasks[i].Pages = []string{"/"}
+			}
+		}
+	})
+	e := s.engine()
+	e.Runner = &externalRunner{command: shQuote(goalloop) + " run", dir: s.dir}
+	state := s.mustComplete(s.run(e))
+	if len(state.Sequence) != 6 {
+		t.Fatalf("expected 6 tasks in the result, got %d", len(state.Sequence))
+	}
+}
+
+func mustJSON(t *testing.T, value any) []byte {
+	t.Helper()
+	raw, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}

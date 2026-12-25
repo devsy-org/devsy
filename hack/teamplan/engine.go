@@ -70,8 +70,12 @@ func (e *Engine) Run(ctx context.Context) (*State, error) {
 			e.OnLoop(e.state)
 		}
 		e.reloadPlan()
-		for len(e.state.Queue) > 0 && !e.crashed && ctx.Err() == nil && e.state.Unstable < maxUnstable {
-			e.integrate(ctx, e.state.Queue[0])
+		for !e.crashed && ctx.Err() == nil && e.state.Unstable < maxUnstable {
+			next := e.nextToAdd()
+			if next == "" {
+				break
+			}
+			e.integrate(ctx, next)
 		}
 		if e.crashed {
 			continue
@@ -82,7 +86,7 @@ func (e *Engine) Run(ctx context.Context) (*State, error) {
 			break
 		}
 		e.startRunnable(ctx)
-		if len(e.running) == 0 && len(e.state.Queue) == 0 {
+		if len(e.running) == 0 && e.nextToAdd() == "" {
 			break
 		}
 		select {
@@ -283,6 +287,7 @@ func (e *Engine) cancel(id string) {
 		delete(e.running, id)
 	}
 	e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q string) bool { return q == id })
+	e.state.Redo = slices.DeleteFunc(e.state.Redo, func(q string) bool { return q == id })
 }
 
 func (e *Engine) stopAll() {
@@ -293,6 +298,28 @@ func (e *Engine) stopAll() {
 	e.wg.Wait()
 }
 
+func (e *Engine) nextToAdd() string {
+	e.state.Redo = slices.DeleteFunc(e.state.Redo, func(id string) bool {
+		t := e.state.Tasks[id]
+		return t == nil || (t.Status != statusPending && t.Status != statusRunning && t.Status != statusReady)
+	})
+	if len(e.state.Redo) > 0 {
+		if slices.Contains(e.state.Queue, e.state.Redo[0]) {
+			return e.state.Redo[0]
+		}
+		return ""
+	}
+	if len(e.state.Queue) > 0 {
+		return e.state.Queue[0]
+	}
+	return ""
+}
+
+func (e *Engine) redoTurn(id string) (waits, first bool) {
+	index := slices.Index(e.state.Redo, id)
+	return index > 0, index == 0
+}
+
 func (e *Engine) startRunnable(ctx context.Context) {
 	for _, id := range e.state.Order {
 		if len(e.running) >= e.plan.Parallel {
@@ -300,7 +327,11 @@ func (e *Engine) startRunnable(ctx context.Context) {
 		}
 		t := e.state.Tasks[id]
 		spec := e.plan.Task(id)
-		if t.Status != statusPending || spec == nil || !e.needsMet(spec) || e.collides(spec) {
+		if t.Status != statusPending || spec == nil || !e.needsMet(spec) {
+			continue
+		}
+		waits, first := e.redoTurn(id)
+		if waits || e.collides(spec, !first) {
 			continue
 		}
 		e.start(ctx, t, spec)
@@ -316,12 +347,15 @@ func (e *Engine) needsMet(spec *TaskSpec) bool {
 	return true
 }
 
-func (e *Engine) collides(spec *TaskSpec) bool {
+func (e *Engine) collides(spec *TaskSpec, withWaiting bool) bool {
 	for id := range e.running {
 		other := e.plan.Task(id)
 		if other != nil && scopesOverlap(spec.Paths, other.Paths) {
 			return true
 		}
+	}
+	if !withWaiting {
+		return false
 	}
 	for _, id := range e.state.Queue {
 		other := e.plan.Task(id)
@@ -347,7 +381,7 @@ func (e *Engine) start(ctx context.Context, t *TaskState, spec *TaskSpec) {
 		runID = fmt.Sprintf("%s-a%d", spec.ID, t.Attempt)
 	}
 	file := TaskFile{
-		ID: runID, Goal: spec.Goal, Source: e.store, Base: t.Base, Checks: spec.Checks, Paths: spec.Paths,
+		ID: runID, Goal: spec.Goal, Source: e.store, Base: t.Base, Checks: spec.Checks, Paths: spec.Paths, Pages: spec.Pages,
 		Feedback: t.Feedback, Answer: t.Answer, Deliver: "branch", MaxAttempts: 1, Agent: e.plan.Agents[t.Agent],
 	}
 	e.tokens++
@@ -405,6 +439,13 @@ func (e *Engine) retry(t *TaskState, feedback string, reassign bool) {
 	t.Attempt++
 	t.Status = statusPending
 	t.Feedback = feedback
+	inRedo := slices.Contains(e.state.Redo, t.ID)
+	switch {
+	case reassign && inRedo:
+		e.state.Redo = slices.DeleteFunc(e.state.Redo, func(id string) bool { return id == t.ID })
+	case !reassign && !inRedo:
+		e.state.Redo = append(e.state.Redo, t.ID)
+	}
 	if spec := e.plan.Task(t.ID); reassign && spec != nil && len(e.plan.agentsFor(spec)) > 1 {
 		agents := e.plan.agentsFor(spec)
 		t.AgentIndex++
@@ -585,7 +626,7 @@ func (e *Engine) finish(ctx context.Context) {
 	for _, check := range e.plan.Checks {
 		logFile := filepath.Join(e.Dir, "integration", "final-"+check.Name+".log")
 		out, code, err := e.check(ctx, check.Run, logFile)
-		gate := Gate{Name: check.Name, Checker: "host", Passed: err == nil && code == 0, Evidence: []string{logFile}}
+		gate := Gate{Name: check.Name, Checker: "host", Passed: err == nil && code == 0, Evidence: []Evidence{{Path: logFile}}}
 		if !gate.Passed {
 			gate.Detail = tail(out, 15)
 			passed = false

@@ -63,6 +63,7 @@ type State struct {
 	Tasks       map[string]*TaskState `json:"tasks"`
 	Order       []string              `json:"order"`
 	Queue       []string              `json:"queue,omitempty"`
+	Redo        []string              `json:"redo,omitempty"`
 	Sequence    []Step                `json:"sequence,omitempty"`
 	Integrating *Pending              `json:"integrating,omitempty"`
 	Events      []Event               `json:"events"`

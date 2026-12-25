@@ -17,6 +17,7 @@ type Check struct {
 	Name  string `json:"name"`
 	Run   string `json:"run"`
 	Stage string `json:"stage,omitempty"`
+	Kind  string `json:"kind,omitempty"`
 }
 
 type TaskSpec struct {
@@ -24,6 +25,7 @@ type TaskSpec struct {
 	Goal   string   `json:"goal"`
 	Needs  []string `json:"needs,omitempty"`
 	Paths  []string `json:"paths,omitempty"`
+	Pages  []string `json:"pages,omitempty"`
 	Checks []Check  `json:"checks,omitempty"`
 	Agents []string `json:"agents,omitempty"`
 }

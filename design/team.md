@@ -61,6 +61,8 @@ Devsy does not write the plan. Splitting a goal well is the model's job and the 
 
 **What happens when two results conflict?** The second one to arrive does not apply to the new tip. Devsy does not try to merge it and no agent is asked to "resolve a conflict". The task runs again from the new tip, with a note saying which files collided, which task got there first and what that task was for. Redoing a small task on the new base is more reliable than untangling conflict markers, and it reuses the path every task already takes.
 
+A task that was sent back gets the next turn: nothing else joins the team branch until its redo comes back, so the base it works on cannot move and it cannot be sent back for the same reason twice. Other agents keep working meanwhile; their results wait in line. Without this rule a busy file starves the slowest task, which loses the race again and again until it runs out of attempts.
+
 **What if results pass alone but fail together?** The whole-project checks fail on "team branch plus this result". First the checks are run again on the team branch alone: if they fail there too, the checks or the environment are unstable, no task is blamed, and after three such failures the plan stops and says so. Otherwise the result being added is the one that must adapt: it runs again from the new tip with the failing output and a short description of each change that landed since it started. A study of exactly this failure (STALE, arXiv 2609.25396) found that a description of about 130 tokens of the other change removed 98% of the breakage in its synthetic cases, which is why the note is part of the design and not a nicety.
 
 **How is a failed or stuck task retried or reassigned?** A task that fails its own checks, changes nothing, goes outside its paths, exits badly or runs past the time limit is rejected with the reason. The next attempt goes to the next agent in the task's list, with the reason attached. After `maxAttempts` the task is blocked. Only the tasks that need it are held; everything else carries on, and the plan ends as a partial result that still passes its checks. A person unblocks a task by editing it in the plan (a new goal, another agent) or by answering its question.
@@ -84,7 +86,14 @@ Sample project: a small Go library. Six tasks: `price` first; `csv`, `json`, `di
 | `discount` and `tax` each add a function called `Total`, in different files | Both pass alone. The second fails `go vet` when added, gets the error and the description of the other change, renames its function, joins |
 | `docs` by agent alpha leaves out a format, so its own check fails | Rejected, reassigned to beta, joins |
 
-One run ends with all six tasks in one branch, the whole-project checks passing, and `keep` bringing that branch into the user's repository without touching their checkout. Thirteen tests also cover: killed between any two steps, killed with `kill -9` while an agent is working, killed between moving the branch and saving, the plan edited midway, a broken plan edit, a stuck agent, a task that never succeeds, a change outside its paths, checks that turn unstable, and a task that asks a question.
+One run ends with all six tasks in one branch, the whole-project checks passing, and `keep` bringing that branch into the user's repository without touching their checkout.
+
+The same plan also ran two other ways:
+
+- With `--devsy`, every task and the whole-project checks ran in their own Devsy workspace on Docker, built from the project's `devcontainer.json`: 78 seconds, seven workspaces, all removed at the end.
+- With `--runner`, the goal loop from "Turn a goal into delivered change" did every task in place of the built-in runner, with its own evidence for each. It refused the first version of the plan because the tasks' checks already passed before the change, which was correct: every task needs a check that describes its goal.
+
+Fourteen tests cover the rest: killed between any two steps, killed with `kill -9` while an agent is working, killed between moving the branch and saving, the plan edited midway, a broken plan edit, a stuck agent, a task that never succeeds, a change outside its paths, checks that turn unstable, and a task that asks a question. A randomized test runs 18 tasks that all insert at the same spot of three shared files, with random dependencies, agents that fail and up to eight random kills per run; in 13 runs it always ended complete, with each task in the result exactly once, after 6 to 14 conflicts.
 
 Timing with every stand-in agent taking 5 seconds:
 
@@ -114,7 +123,8 @@ Leave to the agent tools:
 
 ## Not built
 
-- Real workspaces and real agents: the prototype's own runner uses a host clone per task. The contract with the goal loop is implemented (`--runner`), not yet exercised against it.
+- Real agents. Every agent so far is a stand-in that makes fixed edits and reacts to the note it is given.
+- Safe transfer out of a workspace. With `--devsy` the host runs git in a checkout a container has written to; `compare` and `batch` take a patch instead, and a product must do the same. Workspaces also start with normal host access.
 - Batching. Results are added one at a time, so the whole-project checks run once per task. With a 20-minute suite that is the bottleneck; the fix is to test several results together and split the batch when it fails.
 - Blame beyond the newest result. If the earlier change is the wrong one, the later task still has to adapt, and gives up after `maxAttempts`.
 - A lock against two processes on one plan (`compare` and `batch` have one to reuse).

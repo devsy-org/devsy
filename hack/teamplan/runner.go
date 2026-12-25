@@ -17,6 +17,7 @@ type TaskFile struct {
 	Base        string   `json:"base"`
 	Checks      []Check  `json:"checks,omitempty"`
 	Paths       []string `json:"paths,omitempty"`
+	Pages       []string `json:"pages,omitempty"`
 	Feedback    string   `json:"feedback,omitempty"`
 	Answer      string   `json:"answer,omitempty"`
 	Deliver     string   `json:"deliver"`
@@ -24,12 +25,17 @@ type TaskFile struct {
 	Agent       string   `json:"agent"`
 }
 
+type Evidence struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256,omitempty"`
+}
+
 type Gate struct {
-	Name     string   `json:"name"`
-	Checker  string   `json:"checker"`
-	Passed   bool     `json:"passed"`
-	Evidence []string `json:"evidence,omitempty"`
-	Detail   string   `json:"detail,omitempty"`
+	Name     string     `json:"name"`
+	Checker  string     `json:"checker"`
+	Passed   bool       `json:"passed"`
+	Evidence []Evidence `json:"evidence,omitempty"`
+	Detail   string     `json:"detail,omitempty"`
 }
 
 type Record struct {
@@ -60,7 +66,8 @@ type externalRunner struct {
 	dir     string
 }
 
-func (r *externalRunner) Run(ctx context.Context, task TaskFile, _ string) Record {
+func (r *externalRunner) Run(ctx context.Context, task TaskFile, agentName string) Record {
+	task.Agent = fmt.Sprintf("export DEVSY_TASK_ID=%s DEVSY_AGENT=%s\n%s", shQuote(task.ID), shQuote(agentName), task.Agent)
 	evidence := filepath.Join(r.dir, "tasks", task.ID+"-"+short(task.Base))
 	if err := os.MkdirAll(evidence, 0o755); err != nil {
 		return rejected(task, err.Error())
@@ -70,7 +77,7 @@ func (r *externalRunner) Run(ctx context.Context, task TaskFile, _ string) Recor
 	if err := os.WriteFile(file, raw, 0o644); err != nil {
 		return rejected(task, err.Error())
 	}
-	out, code, err := runShell(ctx, evidence, r.command+" --file "+file+" --json", nil, filepath.Join(evidence, "runner.log"))
+	out, code, err := runShell(ctx, evidence, r.command+" --file "+shQuote(file)+" --state "+shQuote(filepath.Join(r.dir, "goals"))+" --json", nil, filepath.Join(evidence, "runner.log"))
 	if err != nil {
 		return rejected(task, "runner did not finish: "+err.Error())
 	}
@@ -133,7 +140,7 @@ func (r *standinRunner) Run(ctx context.Context, task TaskFile, agentName string
 		if err := ws.up(ctx); err != nil {
 			return finish(outcomeRejected, err.Error())
 		}
-		record.Gates = append(record.Gates, Gate{Name: "workspace", Checker: "host", Passed: true, Detail: ws.id, Evidence: []string{ws.log}})
+		record.Gates = append(record.Gates, Gate{Name: "workspace", Checker: "host", Passed: true, Detail: ws.id, Evidence: []Evidence{{Path: ws.log}}})
 		run = func(command string, env []string, logFile string, _ ...string) (string, int, error) {
 			return ws.run(ctx, command, env, logFile)
 		}
@@ -190,7 +197,7 @@ func (r *standinRunner) Run(ctx context.Context, task TaskFile, agentName string
 	for _, check := range task.Checks {
 		checkLog := filepath.Join(evidence, "check-"+check.Name+".log")
 		checkOut, checkCode, checkErr := run(check.Run, nil, checkLog)
-		gate := Gate{Name: check.Name, Checker: "host", Passed: checkErr == nil && checkCode == 0, Evidence: []string{checkLog}}
+		gate := Gate{Name: check.Name, Checker: "host", Passed: checkErr == nil && checkCode == 0, Evidence: []Evidence{{Path: checkLog}}}
 		if !gate.Passed {
 			gate.Detail = tail(checkOut, 12)
 		}
