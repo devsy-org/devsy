@@ -34,12 +34,16 @@ A pull request that changes Go code under `cmd`, `internal` or `pkg` that no
 suite lists in its `paths` runs the `pr_smoke` suites, as a `core_paths` change
 does.
 
-## Job order
+## Shared jobs
 
-`minutes` on a suite is its measured job time. The matrices list the longest
-suites first, so GitHub starts them first and a long suite does not begin when
-the others are finishing. Unlisted suites count as zero and keep their manifest
-order. Refresh the values when a suite's time changes a lot.
+Suites with the same runner setup share a job. Each suite has `seconds`, its
+measured test time, and `e2e.job_seconds` is how much of it one job takes. The
+longest jobs are listed first so they start first. A suite with `host_setup`
+keeps a job of its own.
+
+A shared job runs every suite even after one fails, names each failed suite in an
+error annotation, and lists them in the job summary. Run one suite alone with
+`gh workflow run pr-ci.yml --ref <branch> -f suite=<label>`.
 
 ## Change selection
 

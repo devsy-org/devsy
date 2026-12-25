@@ -95,7 +95,8 @@ func e2ePrepareCLI(args []string, stdout, stderr io.Writer) int {
 
 func e2eRunCLI(args []string, stdout, stderr io.Writer) int {
 	fl := newE2EFlagSet("ci e2e run", stderr)
-	label := fl.String("label", "", "Ginkgo label of the suite to run")
+	label := fl.String("label", "", "Ginkgo labels of the suites to run, comma separated")
+	helper := fl.String("microsandbox-helper", "", "devsy-ci-microsandbox binary, for its suites")
 	runnerName := fl.String("runner", "", "runner of the suite; needed when the label is ambiguous")
 	e2eDir := fl.String("e2e-dir", defaultE2EDir, "directory containing e2e.test and bin/")
 	if code, ok := parseE2EFlags(fl, args); !ok {
@@ -105,9 +106,17 @@ func e2eRunCLI(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "ci e2e run: --label is required")
 		return 2
 	}
-	suite, code := e2eLoadSuite(*label, *runnerName, stderr)
-	if code != 0 {
-		return code
+	var suites []Suite
+	for name := range strings.SplitSeq(*label, suiteListSeparator) {
+		suite, code := e2eLoadSuite(name, *runnerName, stderr)
+		if code != 0 {
+			return code
+		}
+		if suite.Group == groupMicrosandbox && *helper == "" {
+			_, _ = fmt.Fprintf(stderr, "ci e2e run: %v (label %q)\n", errMicrosandboxSuite, name)
+			return 2
+		}
+		suites = append(suites, suite)
 	}
 	r := e2eRunner{
 		runner:   execRunner{},
@@ -122,14 +131,27 @@ func e2eRunCLI(args []string, stdout, stderr io.Writer) int {
 			Stderr:  stderr,
 		},
 	}
-	if err := r.run(context.Background(), suite); err != nil {
-		_, _ = fmt.Fprintf(stderr, "ci e2e run %s: %v\n", *label, err)
+	job := e2eJob{stdout: stdout, run: func(ctx context.Context, s Suite) error {
+		if s.Group == groupMicrosandbox {
+			return r.runner.Run(ctx, microsandboxSpec(*helper, s, stdout, stderr))
+		}
+		return r.run(ctx, s)
+	}}
+	summary, err := openStepSummary(os.Getenv("GITHUB_STEP_SUMMARY"))
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "ci e2e run: step summary: %v\n", err)
+		job.summary = io.Discard
+	} else {
+		defer func() { _ = summary.Close() }()
+		job.summary = summary
+	}
+	if err := job.all(context.Background(), suites); err != nil {
+		_, _ = fmt.Fprintf(stderr, "ci e2e run: %v\n", err)
 		return 1
 	}
 	return 0
 }
 
-// e2eLoadSuite resolves the suite from the manifest and refuses the groups owned by other commands.
 func e2eLoadSuite(label, runnerName string, stderr io.Writer) (Suite, int) {
 	manifest, err := LoadManifest()
 	if err != nil {
@@ -139,10 +161,6 @@ func e2eLoadSuite(label, runnerName string, stderr io.Writer) (Suite, int) {
 	suite, err := manifest.FindSuite(label, runnerName)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "ci e2e run: %v\n", err)
-		return Suite{}, 2
-	}
-	if suite.Group == groupMicrosandbox {
-		_, _ = fmt.Fprintf(stderr, "ci e2e run: %v (label %q)\n", errMicrosandboxSuite, label)
 		return Suite{}, 2
 	}
 	return suite, 0

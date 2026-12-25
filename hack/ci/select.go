@@ -23,6 +23,7 @@ type selectionOptions struct {
 	editedSuites map[string]bool
 	pr           pullRequestRef
 	event        string
+	only         string
 }
 
 type globMatcher struct {
