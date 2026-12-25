@@ -15,7 +15,7 @@ const (
 		"a remembered credential, or run interactively."
 	rateLimitedMessage = "Rate limited by an upstream API. " +
 		"Wait and retry, or authenticate for a higher limit."
-	dockerDaemonHint = "Start the Docker daemon for the selected context and retry."
+	dockerDaemonHint = "Start Docker for the selected context, then try again."
 )
 
 func TestClassifyCategories(t *testing.T) {
