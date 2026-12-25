@@ -17,7 +17,6 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
-  ScrollText,
   Square,
   SquareTerminal,
   Trash2,
@@ -1032,13 +1031,6 @@ async function savePresentation() {
       </div>
       </div>
 
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-            <span>Provider <span class="font-medium text-foreground">{workspace.provider?.name ?? "Not configured"}</span></span>
-            {#if workspace.machine?.id}<span>Machine <span class="font-medium text-foreground [overflow-wrap:anywhere]">{workspace.machine.id}</span></span>{/if}
-            {#if workspace.context}<span>Context <span class="font-medium text-foreground">{workspace.context}</span></span>{/if}
-            {#if workspace.expiresAt}<span data-slot="workspace-expiry">{workspace.onExpiry === "delete" && !workspace.imported ? "Deletes" : "Stops"} after <span class="font-medium text-foreground">{formatTimestamp(workspace.expiresAt)}</span></span>{/if}
-          </div>
-
           {#if editingPresentation}
             <form
               class="w-full max-w-xl space-y-4 rounded-lg border bg-muted/30 p-4"
@@ -1111,10 +1103,7 @@ async function savePresentation() {
 
         {#if buildFailed}
           <div data-slot="workspace-notice" class="flex flex-col gap-2 border-l-2 border-destructive pl-3 sm:flex-row sm:items-center sm:justify-between">
-            <div class="min-w-0 text-sm">
-              <p class="flex items-center gap-2 font-medium text-destructive"><LifeBuoy class="h-4 w-4 shrink-0" aria-hidden="true" />Dev container build failed</p>
-              <p class="text-muted-foreground">Open a recovery container (features and lifecycle commands disabled) to repair devcontainer.json, or retry the build.</p>
-            </div>
+            <p class="min-w-0 text-sm text-muted-foreground">You can repair devcontainer.json in a recovery container, where features and lifecycle commands are off, or retry the build.</p>
             <div class="flex shrink-0 flex-wrap gap-2">
               {#if operationLabel !== "Recovery"}
                 <Button variant="default" size="sm" onclick={handleRecovery} disabled={operationRunning}>
@@ -1125,10 +1114,6 @@ async function savePresentation() {
               <Button variant="outline" size="sm" onclick={handleStart} disabled={operationRunning}>
                 <RefreshCw class="h-4 w-4" />
                 Retry
-              </Button>
-              <Button variant="outline" size="sm" onclick={() => (activeTab = "logs")}>
-                <ScrollText class="h-4 w-4" />
-                Show Log
               </Button>
             </div>
           </div>
@@ -1147,6 +1132,13 @@ async function savePresentation() {
 
         <FailedHookNotice context={logContext} workspaceId={id} workspaceUid={workspace.uid} busy={operationRunning} />
       </div>
+
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            <span>Provider <span class="font-medium text-foreground">{workspace.provider?.name ?? "Not configured"}</span></span>
+            {#if workspace.machine?.id}<span>Machine <span class="font-medium text-foreground [overflow-wrap:anywhere]">{workspace.machine.id}</span></span>{/if}
+            {#if workspace.context}<span>Context <span class="font-medium text-foreground">{workspace.context}</span></span>{/if}
+            {#if workspace.expiresAt}<span data-slot="workspace-expiry">{workspace.onExpiry === "delete" && !workspace.imported ? "Deletes" : "Stops"} after <span class="font-medium text-foreground">{formatTimestamp(workspace.expiresAt)}</span></span>{/if}
+          </div>
     </section>
 
     <Tabs.Root bind:value={activeTab} class="min-h-0 flex-1 overflow-hidden">

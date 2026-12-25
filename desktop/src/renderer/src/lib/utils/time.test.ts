@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { formatTimestamp, timeAgo, timeAgoMs } from "./time.js"
+import { formatTimestamp, timeAgo, timeAgoMs, timeUntil } from "./time.js"
 
 describe("timeAgo", () => {
   afterEach(() => {
@@ -206,5 +206,16 @@ describe("formatTimestamp", () => {
   it("handles empty string", () => {
     const result = formatTimestamp("")
     expect(typeof result).toBe("string")
+  })
+})
+
+describe("timeUntil", () => {
+  it("counts down in minutes, hours and days", () => {
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString()
+    expect(timeUntil(at(-1000))).toBe("now")
+    expect(timeUntil(at(10 * 60_000 - 5_000))).toBe("in 10m")
+    expect(timeUntil(at(5 * 3_600_000))).toBe("in 5h")
+    expect(timeUntil(at(72 * 3_600_000))).toBe("in 3d")
+    expect(timeUntil("nonsense")).toBe("")
   })
 })

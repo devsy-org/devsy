@@ -106,10 +106,13 @@ function validateForm(): string {
 async function start() {
   formError = validateForm()
   if (formError) return
+  const chosen = effectiveName
+  name = chosen
+  nameTouched = true
   starting = true
   try {
     await compareStart({
-      name: effectiveName,
+      name: chosen,
       source: source.trim(),
       task: task.trim(),
       agents: agentEntries,
@@ -117,7 +120,7 @@ async function start() {
       testCommand: testCommand.trim() || undefined,
       includeUncommitted,
     })
-    goto(`/compare/${effectiveName}`)
+    goto(`/compare/${chosen}`)
   } catch (error) {
     formError = extractErrorMessage(error)
   } finally {
