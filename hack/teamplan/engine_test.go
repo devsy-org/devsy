@@ -425,3 +425,17 @@ func TestPlanRejectsCyclesAndUnknownNeeds(t *testing.T) {
 		t.Error("an unknown need should be refused")
 	}
 }
+
+func TestPlanInRealWorkspaces(t *testing.T) {
+	devsy := os.Getenv("TEAMPLAN_DEVSY")
+	if devsy == "" {
+		t.Skip("set TEAMPLAN_DEVSY to a devsy program with Docker available")
+	}
+	s := newSample(t)
+	e := s.engine()
+	e.Devsy = devsy
+	state := s.mustComplete(s.run(e))
+	if state.count("conflict") == 0 || state.count("combined_failed") == 0 {
+		t.Errorf("expected a conflict and a combined failure, got %d and %d", state.count("conflict"), state.count("combined_failed"))
+	}
+}

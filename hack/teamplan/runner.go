@@ -86,8 +86,9 @@ func (r *externalRunner) Run(ctx context.Context, task TaskFile, _ string) Recor
 }
 
 type standinRunner struct {
-	dir    string
-	agents map[string]string
+	dir   string
+	devsy string
+	name  string
 }
 
 func (r *standinRunner) Run(ctx context.Context, task TaskFile, agentName string) Record {
@@ -114,6 +115,30 @@ func (r *standinRunner) Run(ctx context.Context, task TaskFile, agentName string
 	if _, err := git(work, "checkout", "-q", "--detach", task.Base); err != nil {
 		return finish(outcomeRejected, err.Error())
 	}
+	run := func(command string, env []string, logFile string, pidFile ...string) (string, int, error) {
+		return runShell(ctx, work, command, env, logFile, pidFile...)
+	}
+	var carried []string
+	if r.devsy != "" {
+		ws := &devsyWorkspace{
+			binary: r.devsy, home: filepath.Join(r.dir, "devsy-home"), dir: work,
+			id: strings.ToLower("team-" + r.name + "-" + task.ID), log: filepath.Join(evidence, "workspace.log"),
+		}
+		tools, err := carryTools(work, os.Getenv("TEAMPLAN_PLAN_DIR"))
+		if err != nil {
+			return finish(outcomeRejected, err.Error())
+		}
+		ws.remove()
+		defer ws.remove()
+		if err := ws.up(ctx); err != nil {
+			return finish(outcomeRejected, err.Error())
+		}
+		record.Gates = append(record.Gates, Gate{Name: "workspace", Checker: "host", Passed: true, Detail: ws.id, Evidence: []string{ws.log}})
+		run = func(command string, env []string, logFile string, _ ...string) (string, int, error) {
+			return ws.run(ctx, command, env, logFile)
+		}
+		carried = tools
+	}
 	env := []string{
 		"DEVSY_TASK=" + task.Goal,
 		"DEVSY_TASK_ID=" + task.ID,
@@ -124,7 +149,10 @@ func (r *standinRunner) Run(ctx context.Context, task TaskFile, agentName string
 	agentLog := filepath.Join(evidence, "agent.log")
 	pids := filepath.Join(r.dir, "pids")
 	_ = os.MkdirAll(pids, 0o755)
-	out, code, err := runShell(ctx, work, task.Agent, env, agentLog, filepath.Join(pids, task.ID+".pid"))
+	if len(carried) > 0 {
+		task.Agent = "export " + strings.Join(carried, " ") + "\n" + task.Agent
+	}
+	out, code, err := run(task.Agent, env, agentLog, filepath.Join(pids, task.ID+".pid"))
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return finish(outcomeRejected, "agent "+agentName+" was stuck and stopped at the time limit")
@@ -161,7 +189,7 @@ func (r *standinRunner) Run(ctx context.Context, task TaskFile, agentName string
 	}
 	for _, check := range task.Checks {
 		checkLog := filepath.Join(evidence, "check-"+check.Name+".log")
-		checkOut, checkCode, checkErr := runShell(ctx, work, check.Run, nil, checkLog)
+		checkOut, checkCode, checkErr := run(check.Run, nil, checkLog)
 		gate := Gate{Name: check.Name, Checker: "host", Passed: checkErr == nil && checkCode == 0, Evidence: []string{checkLog}}
 		if !gate.Passed {
 			gate.Detail = tail(checkOut, 12)

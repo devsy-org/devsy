@@ -19,6 +19,7 @@ func git(dir string, args ...string) (string, error) {
 		"-c", "user.name=teamplan",
 		"-c", "user.email=teamplan@localhost",
 		"-c", "advice.detachedHead=false",
+		"-c", "safe.directory=*",
 	}, args...)
 	cmd := exec.Command("git", full...)
 	cmd.Dir = dir

@@ -45,6 +45,7 @@ func cmdRun(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	planFile := fs.String("plan", "", "plan file")
 	dir := fs.String("dir", "", "directory for the plan's state")
+	devsy := fs.String("devsy", "", "devsy program; when set, every task and the whole-project checks run in their own workspace")
 	runner := fs.String("runner", "", "command that takes one task from goal to checked result")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -64,7 +65,7 @@ func cmdRun(args []string) error {
 		_ = os.Setenv("TEAMPLAN", self)
 	}
 	_ = os.Setenv("TEAMPLAN_PLAN_DIR", filepath.Dir(absPlan))
-	engine := &Engine{Dir: absDir, PlanFile: absPlan, Out: os.Stdout}
+	engine := &Engine{Dir: absDir, PlanFile: absPlan, Out: os.Stdout, Devsy: *devsy}
 	if *runner != "" {
 		engine.Runner = &externalRunner{command: *runner, dir: absDir}
 	}

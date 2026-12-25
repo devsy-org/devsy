@@ -33,6 +33,7 @@ type Engine struct {
 	PlanFile       string
 	Runner         Runner
 	Out            io.Writer
+	Devsy          string
 	CrashAfter     func(*State) bool
 	CrashAfterPush func(*State) bool
 	OnLoop         func(*State)
@@ -41,6 +42,7 @@ type Engine struct {
 	state       *State
 	store       string
 	integ       string
+	integSpace  *devsyWorkspace
 	results     chan result
 	running     map[string]*activeRun
 	wg          sync.WaitGroup
@@ -91,6 +93,7 @@ func (e *Engine) Run(ctx context.Context) (*State, error) {
 		}
 	}
 	e.finish(ctx)
+	e.closeWorkspace()
 	if e.crashed {
 		return e.state, errCrash
 	}
@@ -116,7 +119,16 @@ func (e *Engine) open() error {
 		e.Out = io.Discard
 	}
 	if e.Runner == nil {
-		e.Runner = &standinRunner{dir: e.Dir}
+		e.Runner = &standinRunner{dir: e.Dir, devsy: e.Devsy, name: plan.Name}
+	}
+	if e.Devsy != "" {
+		home := filepath.Join(e.Dir, "devsy-home")
+		if _, statErr := os.Stat(home); statErr != nil {
+			command := shQuote(e.Devsy) + " provider add docker"
+			if out, code, runErr := runShell(context.Background(), e.Dir, command, []string{"DEVSY_HOME=" + home}, ""); runErr != nil || code != 0 {
+				return fmt.Errorf("cannot prepare devsy: %s", tail(out, 5))
+			}
+		}
 	}
 	state, err := loadState(e.Dir)
 	if err != nil {
@@ -490,7 +502,7 @@ func (e *Engine) integrate(ctx context.Context, id string) {
 	}
 	for _, check := range e.plan.Checks {
 		logFile := filepath.Join(e.Dir, "integration", fmt.Sprintf("%02d-%s-%s.log", len(e.state.Sequence)+1, id, check.Name))
-		out, code, err := runShell(ctx, e.integ, check.Run, nil, logFile)
+		out, code, err := e.check(ctx, check.Run, logFile)
 		if ctx.Err() != nil {
 			return
 		}
@@ -542,7 +554,7 @@ func (e *Engine) baseUnstable(ctx context.Context, head string, check Check) boo
 	}
 	_, _ = git(e.integ, "clean", "-qfdx")
 	logFile := filepath.Join(e.Dir, "integration", "recheck-"+check.Name+".log")
-	_, code, err := runShell(ctx, e.integ, check.Run, nil, logFile)
+	_, code, err := e.check(ctx, check.Run, logFile)
 	if ctx.Err() != nil {
 		return true
 	}
@@ -572,7 +584,7 @@ func (e *Engine) finish(ctx context.Context) {
 	_, _ = git(e.integ, "clean", "-qfdx")
 	for _, check := range e.plan.Checks {
 		logFile := filepath.Join(e.Dir, "integration", "final-"+check.Name+".log")
-		out, code, err := runShell(ctx, e.integ, check.Run, nil, logFile)
+		out, code, err := e.check(ctx, check.Run, logFile)
 		gate := Gate{Name: check.Name, Checker: "host", Passed: err == nil && code == 0, Evidence: []string{logFile}}
 		if !gate.Passed {
 			gate.Detail = tail(out, 15)
@@ -599,6 +611,31 @@ func (e *Engine) finish(ctx context.Context) {
 	e.note("", "finished", fmt.Sprintf("%s: %d of %d tasks in the result, team branch at %s",
 		e.state.Outcome, len(e.state.Sequence), len(e.state.Sequence)+open, short(e.state.Head)))
 	e.save()
+}
+
+func (e *Engine) check(ctx context.Context, command, logFile string) (string, int, error) {
+	if e.Devsy == "" {
+		return runShell(ctx, e.integ, command, nil, logFile)
+	}
+	if e.integSpace == nil {
+		ws := &devsyWorkspace{
+			binary: e.Devsy, home: filepath.Join(e.Dir, "devsy-home"), dir: e.integ,
+			id: strings.ToLower("team-" + e.state.Name + "-whole"), log: filepath.Join(e.Dir, "integration", "workspace.log"),
+		}
+		ws.remove()
+		if err := ws.up(ctx); err != nil {
+			return err.Error(), -1, err
+		}
+		e.integSpace = ws
+	}
+	return e.integSpace.run(ctx, command, nil, logFile)
+}
+
+func (e *Engine) closeWorkspace() {
+	if e.integSpace != nil {
+		e.integSpace.remove()
+		e.integSpace = nil
+	}
 }
 
 func (e *Engine) note(task, kind, detail string) {
