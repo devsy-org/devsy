@@ -293,6 +293,9 @@ func (d *dockerDriver) CommitContainer(ctx context.Context, workspaceID, tag str
 		return fmt.Errorf("container not found: workspaceID=%s", workspaceID)
 	}
 
+	if d.Docker.IsWSLC() {
+		return errors.New("WSL containers do not support snapshots: they have no commit command")
+	}
 	args := []string{"commit", "--change", "LABEL " + snapshotImageLabel, container.ID, tag}
 	if err := d.runLoggedDockerCommand(ctx, "commit", args); err != nil {
 		return fmt.Errorf("commit container %s: %w", container.ID, err)

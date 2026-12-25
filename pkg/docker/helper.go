@@ -170,7 +170,10 @@ func dockerCommandDiagnostic(cmd *exec.Cmd, value string) string {
 	return diagnosticredact.RecordWithEnvironment(cmd.Environ(), value)
 }
 
-const envUnset = "<unset>"
+const (
+	envUnset      = "<unset>"
+	notApplicable = "<not applicable>"
+)
 
 // RuntimeDiagnostics resolves information about the effective docker runtime configuration.
 func (r *DockerHelper) RuntimeDiagnostics(ctx context.Context) map[string]string {
@@ -186,6 +189,11 @@ func (r *DockerHelper) RuntimeDiagnostics(ctx context.Context) map[string]string
 
 	if r.IsPodman() {
 		runtimeDiagnosticsPodman(r, diagnostics)
+		return diagnostics
+	}
+	if r.IsWSLC() {
+		diagnostics["context"] = notApplicable
+		diagnostics["endpoint"] = notApplicable
 		return diagnostics
 	}
 
@@ -207,13 +215,13 @@ func resolveEnvValue(env []string, key string) string {
 }
 
 func runtimeDiagnosticsPodman(r *DockerHelper, diag map[string]string) {
-	diag["context"] = "<not applicable>"
+	diag["context"] = notApplicable
 	if host := resolveEnvValue(r.Environment, "CONTAINER_HOST"); host != envUnset {
 		diag["endpoint"] = host
 	} else if host := resolveEnvValue(r.Environment, "DOCKER_HOST"); host != envUnset {
 		diag["endpoint"] = host
 	} else {
-		diag["endpoint"] = "<not applicable>"
+		diag["endpoint"] = notApplicable
 	}
 }
 
@@ -599,8 +607,11 @@ func runStreams(ctx context.Context, cmd *exec.Cmd, streams Streams) error {
 func (r *DockerHelper) StartContainer(ctx context.Context, containerId string) error {
 	_, err := r.combinedOutput(ctx, "start", containerId)
 	if err != nil {
-		stateErr := r.diagnosticOutput(ctx, "inspect", containerId, "--format",
-			"{{.State.Error}} (exit code: {{.State.ExitCode}})")
+		var stateErr string
+		if !r.IsWSLC() {
+			stateErr = r.diagnosticOutput(ctx, "inspect", containerId, "--format",
+				"{{.State.Error}} (exit code: {{.State.ExitCode}})")
+		}
 		logs := r.diagnosticOutput(ctx, "logs", containerId, "--tail", "50")
 		details := strings.TrimSpace(stateErr + "\n" + logs)
 		if details != "" {
@@ -703,6 +714,10 @@ func (r *DockerHelper) InspectContainers(
 
 func (r *DockerHelper) IsPodman() bool {
 	return r.GetRuntime().Name() == RuntimePodman
+}
+
+func (r *DockerHelper) IsWSLC() bool {
+	return r != nil && r.GetRuntime().Name() == RuntimeWSLC
 }
 
 func (r *DockerHelper) IsNerdctl() bool {
