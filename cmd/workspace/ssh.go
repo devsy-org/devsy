@@ -65,6 +65,11 @@ type SSHCmd struct {
 	Command string
 	User    string
 	WorkDir string
+
+	keepAliveIntervalSet bool
+	dropConnection       context.CancelCauseFunc
+	restoreTerminal      func()
+	exit                 func(int)
 }
 
 // NewSSHCmd creates a new ssh command.
@@ -76,6 +81,7 @@ func NewSSHCmd(f *flags.GlobalFlags) *cobra.Command {
 		Use:   "ssh [flags] [workspace-folder|workspace-name]",
 		Short: "Open an SSH session to a workspace",
 		RunE: func(cobraCmd *cobra.Command, args []string) error {
+			cmd.keepAliveIntervalSet = cobraCmd.Flags().Changed(names.SSHKeepAliveInterval)
 			return cmd.execute(cobraCmd.Context(), args)
 		},
 		ValidArgsFunction: completion.WorkspaceCompleter(cmd.GlobalFlags),
@@ -99,7 +105,7 @@ func sshUser(ws *provider.Workspace) (string, error) {
 }
 
 // Run runs the command logic.
-func (cmd *SSHCmd) Run(
+func (cmd *SSHCmd) run(
 	ctx context.Context,
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
@@ -411,6 +417,7 @@ func (cmd *SSHCmd) startTunnel(
 
 	// Traffic is coming in from the outside, we need to forward it to the container
 	if cmd.Stdio {
+		cmd.watchStdioConnection(ctx, containerClient)
 		return devssh.Run(ctx, devssh.RunOptions{
 			Client:  containerClient,
 			Command: command,
@@ -479,7 +486,12 @@ func (cmd *SSHCmd) runInteractiveTunnelSession(
 		},
 		Exec: func(ctx context.Context, stdin io.Reader, stdout io.Writer, _ io.Writer) error {
 			if cmd.SSHKeepAliveInterval != DisableSSHKeepAlive {
-				go startSSHKeepAlive(ctx, params.containerClient, cmd.SSHKeepAliveInterval)
+				go startSSHKeepAliveWithOptions(ctx, params.containerClient, sshKeepAliveOptions{
+					interval:     cmd.SSHKeepAliveInterval,
+					probeTimeout: sshKeepAliveProbeTimeout,
+					maxFailures:  sshKeepAliveMaxFailures,
+					onLost:       cmd.connectionLost,
+				})
 			}
 			return devssh.Run(ctx, devssh.RunOptions{
 				Client:  params.containerClient,
@@ -575,6 +587,7 @@ type sshKeepAliveOptions struct {
 	interval     time.Duration
 	probeTimeout time.Duration
 	maxFailures  int
+	onLost       func()
 }
 
 func startSSHKeepAlive(
@@ -631,6 +644,9 @@ func handleKeepAliveTick(
 		return failures, false
 	}
 	log.Errorf("SSH keepalive failed %d consecutive times; closing client", failures)
+	if opts.onLost != nil {
+		opts.onLost()
+	}
 	_ = client.Close()
 	return failures, true
 }
