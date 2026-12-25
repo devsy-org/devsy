@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-const testOSWindows = "windows"
-
 func TestCallbackConnEchoAndWait(t *testing.T) {
 	conn, err := OpenCallbackConn(
 		context.Background(),
@@ -76,7 +74,7 @@ func TestCallbackConnPreservesErrorAndUnblocksOnClose(t *testing.T) {
 func TestCallbackConnConcurrentClose(t *testing.T) {
 	conn, err := OpenCallbackConn(
 		context.Background(),
-		func(ctx context.Context, stdin io.Reader, stdout io.Writer) error {
+		func(ctx context.Context, _ io.Reader, _ io.Writer) error {
 			<-ctx.Done()
 			return ctx.Err()
 		},
