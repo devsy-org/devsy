@@ -96,7 +96,12 @@ func NewProviderRetired(name, replacedBy, reason, source string) *CLIError {
 }
 
 func NewWorkspaceNotFound(message string) *CLIError {
-	return &CLIError{Code: CodeWorkspaceNotFound, Message: message, Hint: workspaceNotFoundHint}
+	return &CLIError{
+		Code:    CodeWorkspaceNotFound,
+		Message: message,
+		Hint:    workspaceNotFoundHint,
+		wrapped: ErrWorkspaceNotFound,
+	}
 }
 
 func (e *CLIError) Error() string {
