@@ -61,7 +61,7 @@ func TestLoadRejectsBrokenConfiguredCatalog(t *testing.T) {
 func TestEmbeddedCatalog(t *testing.T) {
 	catalog, err := parse(embedded)
 	require.NoError(t, err)
-	assert.Len(t, catalog.Names(), 15)
+	assert.Len(t, catalog.Names(), 16)
 	for _, name := range catalog.Names() {
 		source, _ := catalog.Source(name)
 		assert.Equal(t, "devsy-org/devsy-provider-"+name, source)
