@@ -41,9 +41,9 @@ func SatisfiesDevsyRange(versionRange, devsyVersion string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	running, err := semver.Parse(strings.TrimPrefix(devsyVersion, "v"))
-	if err != nil {
-		return true, nil
+	running, parseErr := semver.Parse(strings.TrimPrefix(devsyVersion, "v"))
+	if parseErr != nil {
+		return true, nil //nolint:nilerr // a build without a readable version is not held back
 	}
 	running.Pre = nil
 	running.Build = nil
