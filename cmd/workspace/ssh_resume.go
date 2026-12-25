@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/devsy-org/devsy/cmd/machine"
 	"github.com/devsy-org/devsy/internal/resume"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/clierr"
@@ -44,6 +45,11 @@ type stdioResume struct {
 	stream *resume.Stream
 	stdin  io.Reader
 	stdout io.Writer
+
+	ctx    context.Context
+	start  func()
+	done   chan struct{}
+	result error
 
 	mu       sync.Mutex
 	started  bool
@@ -78,6 +84,7 @@ func newStdioResume(stdin io.Reader, stdout io.Writer) (*stdioResume, error) {
 		stream: resume.NewStream(resume.Options{
 			PingInterval: resume.DefaultPingInterval,
 		}),
+		done:   make(chan struct{}),
 		stdin:  stdin,
 		stdout: stdout,
 	}, nil
@@ -170,11 +177,92 @@ func (r *stdioResume) markAttached() {
 	attached := r.attached
 	r.mu.Unlock()
 	if first {
-		go r.pump()
+		go r.runStart()
 	} else {
 		log.Infof("Reconnected to the workspace")
 	}
 	close(attached)
+}
+
+func (r *stdioResume) runStart() {
+	defer close(r.done)
+	r.start()
+}
+
+func (r *stdioResume) setStart(start func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.start == nil {
+		r.start = start
+	}
+}
+
+func (r *stdioResume) outcome() error {
+	select {
+	case <-r.done:
+	case <-time.After(resumeTeardownLimit):
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.result
+}
+
+func (r *stdioResume) finish(err error) {
+	r.mu.Lock()
+	r.result = err
+	r.mu.Unlock()
+	_ = r.stream.Close()
+}
+
+func (cmd *SSHCmd) runInteractiveResumable(
+	ctx context.Context,
+	server tunnel.ServerCommandOptions,
+	params runInteractiveTunnelSessionParams,
+) error {
+	session := cmd.resume
+	session.setStart(func() {
+		session.finish(cmd.runInteractiveOverStream(session, params))
+	})
+	err := session.serve(ctx, devssh.RunOptions{
+		Client:  params.containerClient,
+		Command: tunnel.BuildSSHServerCommand(session.sessionOptions(server)),
+		Stderr:  params.writer,
+		EnvVars: params.envVars,
+	})
+	if !errors.Is(err, errResumeUnsupported) {
+		return err
+	}
+	log.Debugf("workspace agent does not resume sessions, using a plain connection")
+	session.markLegacy()
+	return cmd.runInteractiveTunnelSession(ctx, params)
+}
+
+func (cmd *SSHCmd) runInteractiveOverStream(
+	session *stdioResume,
+	params runInteractiveTunnelSessionParams,
+) error {
+	return machine.StartSSHSession(session.ctx, machine.StartSSHSessionOptions{
+		User:    cmd.User,
+		Command: cmd.Command,
+		AgentForwarding: cmd.AgentForwarding &&
+			params.devsyConfig.ContextOption(
+				config.ContextOptionSSHAgentForwarding,
+			) == config.BoolTrue,
+		SessionOptions: machine.SSHSessionOptions{
+			TermMode:        cmd.TermMode,
+			InstallTerminfo: cmd.InstallTerminfo,
+			EnvVars:         params.envVars,
+		},
+		Exec: func(_ context.Context, stdin io.Reader, stdout io.Writer, _ io.Writer) error {
+			go func() {
+				_, _ = io.Copy(session.stream, stdin)
+				_ = session.stream.Close()
+			}()
+			_, _ = io.Copy(stdout, session.stream)
+			return nil
+		},
+		Stderr: os.Stderr,
+	})
 }
 
 func (r *stdioResume) pump() {
@@ -241,9 +329,15 @@ func (cmd *SSHCmd) runResumable(
 	if err != nil {
 		return err
 	}
+	session.ctx = ctx
 	cmd.resume = session
-	stopSignals := closeSessionOnSignal(session.stream, cmd.exitFunc())
-	defer stopSignals()
+	if cmd.Stdio {
+		session.start = session.pump
+		stopSignals := closeSessionOnSignal(session.stream, cmd.exitFunc())
+		defer stopSignals()
+	}
+	stopFail := context.AfterFunc(ctx, func() { session.stream.Fail(context.Cause(ctx)) })
+	defer stopFail()
 	giveUp := resumeGiveUp()
 	delay := resumeRetryMin
 	var lostAt time.Time
@@ -253,11 +347,12 @@ func (cmd *SSHCmd) runResumable(
 		switch {
 		case legacy || !started:
 			return err
-		case session.stream.Finished():
-			return nil
+		case session.stream.Finished() && ctx.Err() == nil:
+			return session.outcome()
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case gone || errors.Is(err, clierr.ErrWorkspaceNotRunning):
+			cmd.restoreLostTerminal()
 			log.Errorf("The session in the workspace has ended, so it cannot be resumed. " +
 				"Connect again to start a new one.")
 			return clierr.ErrConnectionLost
@@ -268,6 +363,7 @@ func (cmd *SSHCmd) runResumable(
 			log.Warnf("Lost the connection to the workspace. Reconnecting, the session is kept.")
 		}
 		if time.Since(lostAt) > giveUp {
+			cmd.restoreLostTerminal()
 			log.Errorf("Could not reconnect to the workspace within %s.", giveUp)
 			return clierr.ErrConnectionLost
 		}
@@ -342,6 +438,12 @@ func waitAttempt(result <-chan error, fallback error) error {
 		return err
 	case <-time.After(resumeTeardownLimit):
 		return fallback
+	}
+}
+
+func (cmd *SSHCmd) restoreLostTerminal() {
+	if cmd.restoreTerminal != nil {
+		cmd.restoreTerminal()
 	}
 }
 
