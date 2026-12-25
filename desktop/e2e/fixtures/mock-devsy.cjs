@@ -515,7 +515,7 @@ function handleTask(args) {
   const handlers = {
     list: () => handleTaskList(),
     ls: () => handleTaskList(),
-    get: () => handleTaskGet(rest),
+    status: () => handleTaskGet(rest),
     describe: () => handleTaskGet(rest),
     show: () => handleTaskGet(rest),
     logs: () => handleTaskLogs(rest),
@@ -528,7 +528,7 @@ function handleTask(args) {
   }
   const handler = handlers[verb]
   if (!handler) {
-    process.stderr.write(`mock-devsy: unknown task subcommand '${verb}'\n`)
+    process.stderr.write(`mock-devsy: unknown operation subcommand '${verb}'\n`)
     process.exit(2)
     return
   }
@@ -696,7 +696,7 @@ const workspaceHandlers = {
   status: handleStatus,
   ssh: handleSsh,
   up: handleUp,
-  task: handleTask,
+  operation: handleTask,
   start: handleStart,
   stop: handleStop,
   delete: handleDelete,
