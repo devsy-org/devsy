@@ -182,11 +182,8 @@ func (e *Engine) preflight(ctx context.Context, _ *Step) error {
 	if err != nil {
 		return err
 	}
-	if srcArch != dstArch {
-		return fmt.Errorf(
-			"%s is %s and %s is %s: the container cannot move as it is and has to be rebuilt there",
-			j.Source.Name, srcArch, j.Target.Name, dstArch,
-		)
+	if err := samePlatform(j.Source.Name, srcArch, j.Target.Name, dstArch); err != nil {
+		return err
 	}
 	var taken []string
 	for _, c := range j.Containers {
@@ -573,4 +570,14 @@ func waitHealthy(ctx context.Context, host Host, containers []ContainerPlan, tim
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+}
+
+func samePlatform(source, sourcePlatform, target, targetPlatform string) error {
+	if sourcePlatform == targetPlatform {
+		return nil
+	}
+	return fmt.Errorf(
+		"%s is %s and %s is %s: the container cannot move as it is and has to be rebuilt there",
+		source, sourcePlatform, target, targetPlatform,
+	)
 }
