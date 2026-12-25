@@ -193,18 +193,19 @@ func (h Host) dial(ctx context.Context) (net.Conn, error) {
 		return commandconn.New(ctx, "env", append(append(slices.Clip(h.Env),
 			h.localDocker()), args...)...)
 	}
-	flags, err := dockerFlags(h.Env)
+	flags, err := dockerFlags(h.Env, h.DockerHost)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", h.Name, err)
 	}
 	return commandconn.New(ctx, h.localDocker(), append(flags, args...)...)
 }
 
-func dockerFlags(env []string) ([]string, error) {
+func dockerFlags(env []string, host string) ([]string, error) {
 	var flags []string
 	for _, entry := range env {
 		key, value, _ := strings.Cut(entry, "=")
 		switch {
+		case key == "DOCKER_HOST" && value == host:
 		case key == "DOCKER_CONTEXT":
 			flags = append(flags, "--context", value)
 		case key == "DOCKER_CONFIG":

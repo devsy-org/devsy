@@ -2,6 +2,7 @@ package land
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -105,7 +106,8 @@ func (l *lander) whoTouched(files []string) string {
 }
 
 func (l *lander) refSpace() string {
-	return "refs/devsy/land/" + hex.EncodeToString([]byte(l.req.Onto)) + "/"
+	digest := sha256.Sum256([]byte(l.req.Onto))
+	return "refs/devsy/land/" + hex.EncodeToString(digest[:16]) + "/"
 }
 
 func (l *lander) prepare(tip string, results ...string) error {
