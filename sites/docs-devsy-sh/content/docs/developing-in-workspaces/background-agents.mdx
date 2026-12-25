@@ -79,6 +79,21 @@ devsy agent discard my-workspace
 also makes a branch from that commit, without checking it out, so your folder
 stays as it is.
 
+When the workspace does not work in your own folder, because it is on a remote
+machine or was made from a Git URL, the branch is made inside the workspace and
+then brought to your local repository. Run `keep` in that repository, or name it
+with `--source`. Devsy only adds the new branch: it checks nothing out, and if a
+branch of that name already exists it stops and changes nothing. If the current
+folder does not hold the commit the task started from, nothing is brought over
+and Devsy says so.
+
+To add the branch to a shared branch only when the project's checks pass, hand
+it to [`devsy land`](./land-agent-results):
+
+```sh
+devsy land --onto team/release --result agent/login-fix
+```
+
 `discard` returns the folder to how it was when the task started, including
 your own uncommitted work from that moment. The discarded result stays
 recoverable inside the workspace under `refs/devsy/agent-tasks/<task>/discarded`.
