@@ -170,7 +170,7 @@ func (cmd *runCmd) load(
 	})
 	if len(changed) > 0 {
 		return nil, fmt.Errorf("comparison %s already exists: resume it without %v, "+
-			"or delete it with 'devsy compare delete %s'", name, changed, name)
+			"or delete it with 'devsy agent compare delete %s'", name, changed, name)
 	}
 	cmd.override(c, existing)
 	return existing, nil

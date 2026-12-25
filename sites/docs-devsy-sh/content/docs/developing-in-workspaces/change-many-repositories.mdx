@@ -3,7 +3,7 @@ title: Change many repositories at once
 sidebar_label: Change many repositories
 ---
 
-`devsy batch` applies one change to many repositories. Each repository gets its
+`devsy repos` applies one change to many repositories. Each repository gets its
 own workspace from its own `devcontainer.json`, so the change and the tests run
 with that project's tools. Nothing is pushed until you have seen the diffs and
 confirmed them.
@@ -36,7 +36,7 @@ git@github.com:acme/tools.git
 ## Run it
 
 ```sh
-devsy batch run bump-net --repos-file repos.txt --script bump.sh --parallel 4
+devsy repos run bump-net --repos-file repos.txt --script bump.sh --parallel 4
 ```
 
 `--test-cmd` sets a test command for every repository that has none of its own.
@@ -52,16 +52,16 @@ Each repository ends in one of these states:
 | `tests_failed` | There is a diff, but the tests failed |
 | `failed` | The repository could not be cloned or built, or the script failed |
 
-To retry what did not succeed, run `devsy batch run bump-net` again. It uses the
+To retry what did not succeed, run `devsy repos run bump-net` again. It uses the
 saved script and options, and leaves the other repositories alone. The note
-column of `devsy batch status bump-net` names the log file of each failure. Add
+column of `devsy repos status bump-net` names the log file of each failure. Add
 `--keep-failed` to keep a failed workspace so you can look inside it.
 
 ## Review and publish
 
 ```sh
-devsy batch diff bump-net
-devsy batch publish bump-net --title "Update golang.org/x/net"
+devsy repos diff bump-net
+devsy repos publish bump-net --title "Update golang.org/x/net"
 ```
 
 `publish` shows each diff and asks before it pushes the branch `devsy/bump-net`
@@ -75,19 +75,19 @@ Cloning and pushing use the Git credentials of your own machine.
 ## Follow the pull requests
 
 ```sh
-devsy batch follow bump-net
-devsy batch follow bump-net --wait --merge
+devsy repos follow bump-net
+devsy repos follow bump-net --wait --merge
 ```
 
 `--merge` asks before each merge. It merges only pull requests that have no
 failing or pending checks, need no review, and still point at the commit Devsy
-pushed. When you are done, `devsy batch delete bump-net` removes the batch.
+pushed. When you are done, `devsy repos delete bump-net` removes the batch.
 
 ## Use it from a coding agent
 
 Every command prints JSON when its output is not a terminal. Without a terminal,
 `publish` and `follow --merge` refuse to act unless `--yes` is given. Have the
-agent show you the output of `devsy batch diff` first, and allow `--yes` only
+agent show you the output of `devsy repos diff` first, and allow `--yes` only
 after you have agreed.
 
 ## Secrets

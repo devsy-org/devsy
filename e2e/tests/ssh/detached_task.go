@@ -18,7 +18,7 @@ import (
 	"github.com/onsi/gomega"
 )
 
-// detachedUpState mirrors the `workspace task list` JSON fields the detached
+// detachedUpState mirrors the `workspace operation list` JSON fields the detached
 // up specs poll on.
 type detachedUpState struct {
 	ID        string `json:"id"`

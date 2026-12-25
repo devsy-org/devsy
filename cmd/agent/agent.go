@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	comparecmd "github.com/devsy-org/devsy/cmd/compare"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/workspace/up"
 	"github.com/devsy-org/devsy/internal/agenttask"
@@ -79,6 +80,7 @@ func NewAgentCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		newDiffCmd(globalFlags),
 		newKeepCmd(globalFlags),
 		newDiscardCmd(globalFlags),
+		comparecmd.NewCompareCmd(globalFlags),
 	)
 	return agentCmd
 }

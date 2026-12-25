@@ -51,7 +51,7 @@ type ReproCmd struct {
 func NewReproCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd := &ReproCmd{GlobalFlags: globalFlags}
 	reproCmd := &cobra.Command{
-		Use:   "repro [recipe.yaml]",
+		Use:   "reproduce [recipe.yaml]",
 		Short: "Run the steps of a bug report in a clean dev container and record the result",
 		Long: `Run the steps of a bug report in a clean dev container and record the result.
 

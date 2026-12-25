@@ -95,7 +95,7 @@ export function registerWorkspaceIpc(
     const taskId = activeUpTasks.get(workspaceId)
     if (taskId) {
       // Retain the mapping until the cancel lands, and let a failure reject.
-      await cli.run(["workspace", "task", "cancel", taskId])
+      await cli.run(["workspace", "operation", "cancel", taskId])
       if (activeUpTasks.get(workspaceId) === taskId) {
         activeUpTasks.delete(workspaceId)
       }
@@ -591,7 +591,7 @@ export function registerWorkspaceIpc(
         }
         try {
           child = await cli.runStreaming(
-            ["workspace", "task", "logs", taskId, "--follow"],
+            ["workspace", "operation", "logs", taskId, "--follow"],
             (line, stream, meta) => {
               if (
                 signalledDone ||
@@ -806,8 +806,8 @@ export function registerWorkspaceIpc(
       try {
         const raw = await cli.runRaw([
           "workspace",
-          "task",
-          "get",
+          "operation",
+          "status",
           taskId,
           "--result-format",
           "json",
@@ -846,7 +846,7 @@ export function registerWorkspaceIpc(
               errorContext?: Record<string, string>
               runId?: string
             }>
-          >(["workspace", "task", "list"])
+          >(["workspace", "operation", "list"])
           const task = tasks.find((task) => task.id === taskId)
           if (
             task?.status === "failed" &&

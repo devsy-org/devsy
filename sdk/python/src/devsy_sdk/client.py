@@ -237,6 +237,7 @@ class Client:
             ("--timeout", _seconds(candidate_timeout)),
         )
         args = [
+            "agent",
             "compare",
             "run",
             name,
@@ -253,7 +254,9 @@ class Client:
 
     def compare_status(self, name: str, *, timeout: float | None = None) -> Comparison:
         _check_name(name)
-        return self._comparison(Invocation(["compare", "status", name], timeout))
+        return self._comparison(
+            Invocation(["agent", "compare", "status", name], timeout)
+        )
 
     def compare_answer(
         self,
@@ -265,7 +268,7 @@ class Client:
     ) -> Comparison:
         _check_name(name)
         _check_name(candidate)
-        args = ["compare", "answer", "--", name, candidate, answer]
+        args = ["agent", "compare", "answer", "--", name, candidate, answer]
         return self._comparison(Invocation(args, timeout))
 
     def compare_diff(
@@ -279,7 +282,7 @@ class Client:
         names = [name, candidate, *([other] if other else [])]
         for each in names:
             _check_name(each)
-        return self._call(["compare", "diff", *names], timeout).decode()
+        return self._call(["agent", "compare", "diff", *names], timeout).decode()
 
     def compare_keep(
         self,
@@ -292,14 +295,14 @@ class Client:
         _check_name(name)
         _check_name(candidate)
         flags = _flag("--branch", branch)
-        self._call(["compare", "keep", name, candidate, *flags], timeout)
+        self._call(["agent", "compare", "keep", name, candidate, *flags], timeout)
 
     def compare_delete(
         self, name: str, *, force: bool = False, timeout: float | None = None
     ) -> None:
         _check_name(name)
         flags = ["--force"] if force else []
-        self._call(["compare", "delete", name, *flags], timeout)
+        self._call(["agent", "compare", "delete", name, *flags], timeout)
 
     def exec(
         self,

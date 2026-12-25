@@ -11,7 +11,10 @@ import (
 	"time"
 )
 
-const cmdCompare = "compare"
+const (
+	cmdAgent   = "agent"
+	cmdCompare = "compare"
+)
 
 type CompareOptions struct {
 	Name               string
@@ -77,7 +80,7 @@ func (c *Client) Compare(ctx context.Context, opts CompareOptions) (*Comparison,
 	}
 	return c.comparison(ctx, invocation{
 		provider: opts.Provider,
-		args:     append([]string{cmdCompare, "run", opts.Name}, opts.flags()...),
+		args:     append([]string{cmdAgent, cmdCompare, "run", opts.Name}, opts.flags()...),
 		stderr:   opts.Log,
 	})
 }
@@ -151,7 +154,7 @@ func (c *Client) CompareStatus(ctx context.Context, name string) (*Comparison, e
 	if err := checkName(name); err != nil {
 		return nil, err
 	}
-	return c.comparison(ctx, invocation{args: []string{cmdCompare, "status", name}})
+	return c.comparison(ctx, invocation{args: []string{cmdAgent, cmdCompare, "status", name}})
 }
 
 func (c *Client) CompareAnswer(
@@ -161,7 +164,7 @@ func (c *Client) CompareAnswer(
 		return nil, err
 	}
 	return c.comparison(ctx, invocation{
-		args: []string{cmdCompare, "answer", "--", name, candidate, answer},
+		args: []string{cmdAgent, cmdCompare, "answer", "--", name, candidate, answer},
 	})
 }
 
@@ -175,7 +178,7 @@ func (c *Client) CompareDiff(
 	if err := checkNames(names...); err != nil {
 		return "", err
 	}
-	out, err := c.run(ctx, invocation{args: append([]string{cmdCompare, "diff"}, names...)})
+	out, err := c.run(ctx, invocation{args: append([]string{cmdAgent, cmdCompare, "diff"}, names...)})
 	return string(out), err
 }
 
@@ -183,7 +186,7 @@ func (c *Client) CompareKeep(ctx context.Context, name, candidate, branch string
 	if err := checkNames(name, candidate); err != nil {
 		return err
 	}
-	args := []string{cmdCompare, "keep", name, candidate}
+	args := []string{cmdAgent, cmdCompare, "keep", name, candidate}
 	if branch != "" {
 		args = append(args, "--branch="+branch)
 	}
@@ -195,7 +198,7 @@ func (c *Client) CompareDelete(ctx context.Context, name string, opts DeleteOpti
 	if err := checkName(name); err != nil {
 		return err
 	}
-	args := []string{cmdCompare, "delete", name}
+	args := []string{cmdAgent, cmdCompare, "delete", name}
 	if opts.Force {
 		args = append(args, "--force")
 	}

@@ -306,7 +306,7 @@ onDestroy(() => clearInterval(timer))
     <div class="flex flex-col items-center gap-3 rounded-xl border border-dashed p-10 text-center">
       <GitCompareArrows class="size-8 text-muted-foreground/60" aria-hidden="true" />
       <p class="font-medium">No comparisons yet</p>
-      <p class="max-w-md text-sm text-muted-foreground">Comparisons started here or with devsy compare in a terminal both show up on this page.</p>
+      <p class="max-w-md text-sm text-muted-foreground">Comparisons started here or with devsy agent compare in a terminal both show up on this page.</p>
       <Button onclick={() => openForm()}>New comparison</Button>
     </div>
   {:else}

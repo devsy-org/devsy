@@ -26,24 +26,24 @@ const long = `Apply one change to many repositories.
 
 Each repository gets its own workspace from its own devcontainer.json, runs the
 change script and its tests, and ends with a diff. Nothing is pushed until
-"devsy batch publish" has shown the diffs and you have confirmed them.`
+"devsy repos publish" has shown the diffs and you have confirmed them.`
 
 const example = `- Update a dependency in two repositories and test it:
 
-    $ devsy batch run bump-lib \
+    $ devsy repos run bump-lib \
         --repo https://github.com/acme/api \
         --repo https://github.com/acme/web \
         --script ./bump.sh --test-cmd "make test"
 
 - Review the diffs, then open pull requests and merge them once checks pass:
 
-    $ devsy batch diff bump-lib
-    $ devsy batch publish bump-lib --title "Update lib to 2.0"
-    $ devsy batch follow bump-lib --wait --merge`
+    $ devsy repos diff bump-lib
+    $ devsy repos publish bump-lib --title "Update lib to 2.0"
+    $ devsy repos follow bump-lib --wait --merge`
 
 func NewBatchCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	batchCmd := &cobra.Command{
-		Use:     "batch",
+		Use:     "repos",
 		Short:   "Apply one change to many repositories",
 		Long:    long,
 		Example: example,

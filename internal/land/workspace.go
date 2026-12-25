@@ -250,8 +250,8 @@ func gitWith(dir string, env []string, args ...string) (string, error) {
 	cmd := exec.CommandContext(context.Background(), "git", full...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),
-		"GIT_AUTHOR_NAME=devsy land", "GIT_AUTHOR_EMAIL=land@devsy.invalid",
-		"GIT_COMMITTER_NAME=devsy land", "GIT_COMMITTER_EMAIL=land@devsy.invalid")
+		"GIT_AUTHOR_NAME=devsy branch merge", "GIT_AUTHOR_EMAIL=land@devsy.invalid",
+		"GIT_COMMITTER_NAME=devsy branch merge", "GIT_COMMITTER_EMAIL=land@devsy.invalid")
 	cmd.Env = append(cmd.Env, env...)
 	var out bytes.Buffer
 	cmd.Stdout = &out

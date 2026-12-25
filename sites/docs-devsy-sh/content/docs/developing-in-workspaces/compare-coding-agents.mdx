@@ -3,7 +3,7 @@ title: Compare the work of several coding agents
 sidebar_label: Compare coding agents
 ---
 
-`devsy compare` gives one task to several coding agents, or several tries of one
+`devsy agent compare` gives one task to several coding agents, or several tries of one
 agent. Each works in its own copy of your repository, in its own workspace. When
 they finish you compare the changes and test results, and keep one as a new
 branch. Your working folder and branches are not touched until you merge.
@@ -33,7 +33,7 @@ pass only the built-in agents' sign-in variables this way.
 ## Run a comparison
 
 ```sh
-devsy compare run fix-login --task "Fix the login redirect" \
+devsy agent compare run fix-login --task "Fix the login redirect" \
   --agent claude --tries 3 --pass-env ANTHROPIC_API_KEY \
   --test-cmd "make test"
 ```
@@ -58,10 +58,10 @@ Ignored files, such as `.env` and `node_modules`, are not copied.
 ## Compare and keep
 
 ```sh
-devsy compare status fix-login
-devsy compare diff fix-login claude-2
-devsy compare diff fix-login claude-1 claude-2
-devsy compare keep fix-login claude-2
+devsy agent compare status fix-login
+devsy agent compare diff fix-login claude-2
+devsy agent compare diff fix-login claude-1 claude-2
+devsy agent compare keep fix-login claude-2
 ```
 
 `status` shows each candidate's state, size of change, test result, and time.
@@ -88,24 +88,24 @@ in, with an exit status of your choice: set `--waiting-exit` or `--login-exit`.
 Built-in agents don't report `waiting`.
 
 ```sh
-devsy compare answer fix-login mine "Use the second approach"
+devsy agent compare answer fix-login mine "Use the second approach"
 ```
 
 The command runs again in the same copy, with the answer on its input and in
 `DEVSY_ANSWER`.
 
-`devsy compare cancel fix-login` stops a run from another terminal. It does not
-work on Windows. After a cancel or a crash, `devsy compare run fix-login` runs
+`devsy agent compare stop fix-login` stops a run from another terminal. It does not
+work on Windows. After a cancel or a crash, `devsy agent compare run fix-login` runs
 the unfinished candidates again. Add `--retry-failed` to run failed ones too.
 
 If Docker or the workspace stops before a change is saved, `status` shows `not
 saved` and Devsy keeps the copy. Start Docker again and run
-`devsy compare run fix-login`: it saves the change without running the agent
+`devsy agent compare run fix-login`: it saves the change without running the agent
 again.
 
 ## In the desktop app
 
-From Devsy 1.33.0, **Compare agents** in the sidebar lists every comparison in the current context, including ones started with `devsy compare` in a terminal. It needs a provider, because each candidate runs in its own workspace.
+From Devsy 1.33.0, **Compare agents** in the sidebar lists every comparison in the current context, including ones started with `devsy agent compare` in a terminal. It needs a provider, because each candidate runs in its own workspace.
 
 <figure>
   <img src="/docs/media/desktop-compare.webp" alt="A finished comparison in the desktop app, with three candidates and one kept as a branch" />
@@ -132,7 +132,7 @@ run twice at once. Use `--parallel 1`.
 ## Trust
 
 By default the repository gets no access to your computer, as with
-[`devsy batch`](./change-many-repositories). `--trust-repository` lets it run host
+[`devsy repos`](./change-many-repositories). `--trust-repository` lets it run host
 commands, mount host folders, and use your credentials, as `devsy workspace up`
 would. Read [Workspace trust](./workspace-trust) first.
 
@@ -145,7 +145,7 @@ would. Read [Workspace trust](./workspace-trust) first.
 ## Remove a comparison
 
 ```sh
-devsy compare delete fix-login
+devsy agent compare delete fix-login
 ```
 
 This removes the copies, workspaces, and saved changes. It refuses if there are

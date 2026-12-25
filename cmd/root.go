@@ -7,9 +7,9 @@ import (
 
 	agentcmd "github.com/devsy-org/devsy/cmd/agent"
 	"github.com/devsy-org/devsy/cmd/batch"
+	"github.com/devsy-org/devsy/cmd/branch"
 	"github.com/devsy-org/devsy/cmd/ci"
 	"github.com/devsy-org/devsy/cmd/cliruntime"
-	"github.com/devsy-org/devsy/cmd/compare"
 	"github.com/devsy-org/devsy/cmd/completion"
 	cliconfig "github.com/devsy-org/devsy/cmd/config"
 	"github.com/devsy-org/devsy/cmd/container"
@@ -20,7 +20,6 @@ import (
 	gatewaycmd "github.com/devsy-org/devsy/cmd/gateway"
 	"github.com/devsy-org/devsy/cmd/ide"
 	cmdinternal "github.com/devsy-org/devsy/cmd/internal"
-	"github.com/devsy-org/devsy/cmd/land"
 	"github.com/devsy-org/devsy/cmd/login"
 	"github.com/devsy-org/devsy/cmd/logout"
 	"github.com/devsy-org/devsy/cmd/machine"
@@ -146,6 +145,7 @@ func BuildRoot() (*cobra.Command, *flags.GlobalFlags) {
 	}
 
 	registerSubcommands(rootCmd, globalFlags)
+	addRetiredCommands(rootCmd)
 	rootCmd.InitDefaultCompletionCmd()
 	rejectUnknownSubcommands(rootCmd)
 
@@ -156,8 +156,7 @@ func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags)
 	rootCmd.AddCommand(
 		agentcmd.NewAgentCmd(globalFlags),
 		batch.NewBatchCmd(globalFlags),
-		compare.NewCompareCmd(globalFlags),
-		land.NewLandCmd(globalFlags),
+		branch.NewBranchCmd(globalFlags),
 		ci.NewCICmd(globalFlags),
 		repro.NewReproCmd(globalFlags),
 		cliconfig.NewConfigCmd(globalFlags),
