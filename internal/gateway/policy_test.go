@@ -5,6 +5,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"errors"
 	"strings"
 	"testing"
 
@@ -173,7 +174,8 @@ func (s *PolicySuite) TestEmptyPolicyNeverOpen() {
 	p.SetEnabled(true)
 	signer, _ := newTestKey(s.T())
 	_, err := p.Authorize("g-"+strings.Repeat("a", 32), signer.PublicKey())
-	s.True(IsDenied(err))
+	_, denied := errors.AsType[*DenyError](err)
+	s.True(denied)
 }
 
 func (s *PolicySuite) TestWorkspaceDisableAndReenableRestoresOnlyValidGrants() {

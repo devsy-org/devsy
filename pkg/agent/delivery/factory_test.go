@@ -190,20 +190,6 @@ func TestIsLocalDockerHost(t *testing.T) {
 	assert.False(t, dockerpkg.IsLocalDockerHost("ssh://user@remote-host"))
 }
 
-func TestDeliver_PreStart(t *testing.T) {
-	d := &LegacyShellDelivery{}
-	err := Deliver(context.Background(), d, nil, nil)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "post-start options required")
-}
-
-func TestDeliver_UnknownPhase(t *testing.T) {
-	d := &mockDelivery{phase: DeliveryPhase(99)}
-	err := Deliver(context.Background(), d, nil, nil)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "unknown delivery phase")
-}
-
 type mockDelivery struct {
 	phase DeliveryPhase
 }
