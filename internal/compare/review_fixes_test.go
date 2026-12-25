@@ -97,3 +97,53 @@ func TestShortenedTextStaysValidUTF8(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, utf8.ValidString(tail.last()))
 }
+
+func TestChangeLostToAnOutageIsSavedWithoutRunningTheAgentAgain(t *testing.T) {
+	f := newFixture(t)
+	runs := filepath.Join(t.TempDir(), "runs")
+	opts := f.options(Agent{
+		Name:    "writer",
+		Command: "echo ran >> " + runs + "\necho done > done.txt",
+	})
+	opts.TestCommand = "test -f done.txt"
+	c, err := New("outage", opts)
+	require.NoError(t, err)
+	f.runner.Progress = func(_ Candidate, step string) {
+		if step == runningAgent {
+			f.workspaces.setDownAfterAgent()
+		}
+	}
+
+	require.NoError(t, f.runner.Run(context.Background(), c))
+
+	cand := state(t, c, "writer")
+	assert.Equal(t, StateFailed, cand.State)
+	assert.True(t, cand.Unsaved)
+	assert.True(t, cand.WorkspaceKept)
+	assert.Contains(t, cand.Error, "devsy compare run outage")
+	assert.Equal(t, 1, c.Unkept())
+	require.ErrorContains(t,
+		f.runner.Store.Keep(context.Background(), c, cand, KeepRequest{}), "not saved")
+
+	require.NoError(t, f.runner.Run(context.Background(), c))
+	assert.True(t, state(t, c, "writer").Unsaved, "still down")
+
+	f.runner.RetryFailed = true
+	require.NoError(t, f.runner.Run(context.Background(), c))
+	assert.True(t, state(t, c, "writer").Unsaved, "retrying must not discard it while down")
+
+	f.workspaces.setUp()
+	f.runner.Progress = nil
+	f.runner.RetryFailed = false
+	require.NoError(t, f.runner.Run(context.Background(), c))
+
+	cand = state(t, c, "writer")
+	assert.Equal(t, StateChanged, cand.State, cand.Error)
+	assert.False(t, cand.Unsaved)
+	assert.False(t, cand.WorkspaceKept)
+	assert.Equal(t, 1, cand.Files)
+	assert.Equal(t, TestsPassed, cand.Tests)
+	ran, err := os.ReadFile(runs) //nolint:gosec // written by this test
+	require.NoError(t, err)
+	assert.Equal(t, "ran\n", string(ran))
+}

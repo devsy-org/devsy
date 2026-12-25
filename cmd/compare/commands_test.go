@@ -35,8 +35,8 @@ func TestResumeRefusesFlagsThatDescribeTheTask(t *testing.T) {
 	err := execute(t, "run", "demo", "--task", "other", "--tries", "2", "--parallel", "1")
 
 	require.ErrorContains(t, err, "already exists")
-	assert.ErrorContains(t, err, "--task")
-	assert.ErrorContains(t, err, "--tries")
+	require.ErrorContains(t, err, "--task")
+	require.ErrorContains(t, err, "--tries")
 	assert.NotContains(t, err.Error(), "--parallel")
 }
 
@@ -67,6 +67,6 @@ func TestCancelWithoutARunSaysSo(t *testing.T) {
 func TestUnknownCandidateNamesTheOnesThatExist(t *testing.T) {
 	saved(t, &compare.Candidate{ID: "a"}, &compare.Candidate{ID: "b"})
 
-	assert.ErrorContains(t, execute(t, "diff", "demo", "z"), "a, b")
+	require.ErrorContains(t, execute(t, "diff", "demo", "z"), "a, b")
 	assert.ErrorContains(t, execute(t, "keep", "demo", "a"), "no saved change")
 }

@@ -95,6 +95,9 @@ type Candidate struct {
 	TestSeconds   float64 `json:"testSeconds,omitempty"`
 	WorkspaceKept bool    `json:"workspaceKept,omitempty"`
 	Branch        string  `json:"branch,omitempty"`
+	Unsaved       bool    `json:"unsaved,omitempty"`
+	Outcome       State   `json:"outcome,omitempty"`
+	OutcomeError  string  `json:"outcomeError,omitempty"`
 }
 
 type Comparison struct {
@@ -236,16 +239,20 @@ func (c *Comparison) Unfinished() int {
 }
 
 func (c *Comparison) Unkept() int {
-	count := 0
+	count, unsaved, kept := 0, 0, false
 	for _, candidate := range c.Candidates {
-		if candidate.Branch != "" {
-			return 0
-		}
-		if candidate.Files > 0 {
+		kept = kept || candidate.Branch != ""
+		switch {
+		case candidate.Unsaved:
+			unsaved++
+		case candidate.Files > 0:
 			count++
 		}
 	}
-	return count
+	if kept {
+		return unsaved
+	}
+	return count + unsaved
 }
 
 func (c *Comparison) SameAs(candidate *Candidate) []string {
@@ -271,6 +278,9 @@ func (c *Comparison) agent(name string) Agent {
 }
 
 func (cand *Candidate) needsRun(retryFailed bool) bool {
+	if cand.Unsaved {
+		return true
+	}
 	switch cand.State {
 	case StatePending, StateRunning, StateCancelled, StateNoLogin:
 		return true
