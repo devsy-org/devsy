@@ -254,6 +254,10 @@ func run(ctx context.Context, cfg settings, stdout, stderr io.Writer) error {
 	var rows []row
 	for _, item := range loaded.Goals {
 		if !strings.HasPrefix(item.ID, cfg.only) {
+			if old, ok := marks[item.ID]; ok {
+				old.Goal = item
+				rows = append(rows, old)
+			}
 			continue
 		}
 		p, ok := projects[item.Project]
@@ -339,9 +343,14 @@ func readMarks(path string) map[string]row {
 		if len(record) < columnsCount {
 			continue
 		}
+		attempts, _ := strconv.Atoi(record[4])
+		seconds, _ := strconv.Atoi(record[5])
 		marks[record[0]] = row{
 			Goal:    trialGoal{ID: record[0], Project: record[1], Kind: record[2]},
-			Outcome: record[3], Mark: strings.ToLower(strings.TrimSpace(record[6])), Note: record[7],
+			Outcome: record[3], Attempts: attempts, Seconds: seconds,
+			Mark: strings.ToLower(strings.TrimSpace(record[6])), Note: record[7],
+			Reason: strings.ReplaceAll(record[8], " | ", "\n"),
+			Report: filepath.Join("evidence", record[0], "report.html"),
 		}
 	}
 	return marks
