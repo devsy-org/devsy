@@ -14,6 +14,7 @@ var ErrCrash = errors.New("simulated crash")
 const (
 	stepPreflight  = "preflight"
 	stepStopSource = "stop-source"
+	stepPrepare    = "prepare-target"
 
 	undoTimeout    = 5 * time.Minute
 	defaultHealthy = 90 * time.Second
@@ -31,7 +32,15 @@ type Engine struct {
 	Logf           func(format string, args ...any)
 	VerifyCommands map[string]string
 	HealthTimeout  time.Duration
+	Relocation     Relocation
 }
+
+type Relocation interface {
+	Prepare(ctx context.Context, journal *Journal) error
+	Remove(ctx context.Context, journal *Journal) error
+}
+
+var errNoRelocation = errors.New("this move rewrites files on the target, which needs devsy")
 
 type stepFunc func(ctx context.Context, step *Step) error
 
@@ -42,10 +51,10 @@ type namedStep struct {
 
 func (e *Engine) Run(ctx context.Context) error {
 	j := e.Journal
-	if j.State != StatePlanned && j.State != StateInProgress {
-		return fmt.Errorf("move %s is %s and cannot be run", j.ID, j.State)
-	}
 	if err := os.MkdirAll(filepath.Dir(j.path), 0o700); err != nil {
+		return err
+	}
+	if err := e.runnable(); err != nil {
 		return err
 	}
 	unlock, err := j.Lock()
@@ -62,6 +71,17 @@ func (e *Engine) Run(ctx context.Context) error {
 	j.State = StateMoved
 	j.LastError = ""
 	return j.Save()
+}
+
+func (e *Engine) runnable() error {
+	j := e.Journal
+	if j.State != StatePlanned && j.State != StateInProgress {
+		return fmt.Errorf("move %s is %s and cannot be run", j.ID, j.State)
+	}
+	if j.Relocate && e.Relocation == nil {
+		return errNoRelocation
+	}
+	return nil
 }
 
 func (e *Engine) runSteps(ctx context.Context) error {
@@ -115,6 +135,9 @@ func (e *Engine) steps() []namedStep {
 		{stepStopSource, e.stopSource},
 	}
 	steps = append(steps, e.copySteps()...)
+	if e.Journal.Relocate {
+		steps = append(steps, namedStep{stepPrepare, e.prepareTarget})
+	}
 	steps = append(steps,
 		namedStep{"create-networks", e.createNetworks},
 		namedStep{"create-containers", e.createContainers},
@@ -124,6 +147,10 @@ func (e *Engine) steps() []namedStep {
 		namedStep{"start-target", e.startTarget},
 		namedStep{"check-target", e.checkTarget},
 	)
+}
+
+func (e *Engine) prepareTarget(ctx context.Context, _ *Step) error {
+	return e.Relocation.Prepare(ctx, e.Journal)
 }
 
 func (e *Engine) copySteps() []namedStep {

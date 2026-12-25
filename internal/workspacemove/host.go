@@ -12,6 +12,8 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path"
+	"path/filepath"
 	"strings"
 
 	"al.essio.dev/pkg/shellescape"
@@ -63,6 +65,54 @@ func (h Host) Shell(ctx context.Context, script string) (string, error) {
 		return "", fmt.Errorf("%s: %v: %s", h.Name, err, strings.TrimSpace(stderr.String()))
 	}
 	return strings.TrimSpace(stdout.String()), nil
+}
+
+func (h Host) ReadFile(ctx context.Context, file string) ([]byte, error) {
+	if !h.Remote {
+		return os.ReadFile(filepath.Clean(file))
+	}
+	if h.Exec == nil {
+		return nil, errNoChannel
+	}
+	var stdout, stderr bytes.Buffer
+	err := h.Exec(ctx, "cat -- "+quote(file), Pipes{Stdout: &stdout, Stderr: &stderr})
+	if err != nil {
+		return nil, fmt.Errorf("%s: read %s: %v: %s", h.Name, file, err, stderr.String())
+	}
+	return stdout.Bytes(), nil
+}
+
+func (h Host) WriteFile(ctx context.Context, file string, data []byte) error {
+	if !h.Remote {
+		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+			return err
+		}
+		return os.WriteFile(file, data, 0o600)
+	}
+	if h.Exec == nil {
+		return errNoChannel
+	}
+	script := fmt.Sprintf("umask 077 && mkdir -p -- %s && cat > %s",
+		quote(path.Dir(file)), quote(file))
+	var stderr bytes.Buffer
+	err := h.Exec(ctx, script,
+		Pipes{Stdin: bytes.NewReader(data), Stdout: io.Discard, Stderr: &stderr})
+	if err != nil {
+		return fmt.Errorf("%s: write %s: %v: %s", h.Name, file, err, stderr.String())
+	}
+	return nil
+}
+
+func (h Host) RemoveFile(ctx context.Context, file string) error {
+	if !h.Remote {
+		err := os.Remove(file)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	_, err := h.Shell(ctx, "rm -f -- "+quote(file))
+	return err
 }
 
 func (h Host) failure(args []string, err error, stderr string) error {

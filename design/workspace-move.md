@@ -91,3 +91,15 @@ Out, said plainly in the docs:
 A side of a move is either a Docker provider, reached through the local Docker CLI and its `DOCKER_HOST`, or a provider with a command channel (SSH and cloud machine providers). For the second, Docker commands run through the provider's `exec.command`, and the Docker API runs over `docker system dial-stdio` on the same channel, so providers need no change. The project folder maps to the folder `devsy up` uses on that machine, `~/.devsy/contexts/<context>/contents/<id>`.
 
 The workspace record holds the provider and machine. The record of both sides is kept in `move-record.json` next to the journal, so that resume, undo and finish can reconnect.
+
+## Compose projects whose folder path changes
+
+Compose keeps host paths in container labels and in the override file devsy generates. For a move to or from a provider with a command channel, the move:
+
+- copies the project folder, and with it every Compose and env file, which must be inside it;
+- writes the generated override files on the target, with paths rewritten;
+- rewrites `com.docker.compose.project.*`, `devsy.compose.invocation` and `devsy.overlay.structure` on the new containers. The overlay signature is recomputed only after it reproduces the original one, otherwise the move is refused;
+- asks Compose on the target for each service's config hash and records it, so that the next `devsy up` keeps the moved containers instead of recreating them;
+- keeps image names such as `postgres:16-alpine` on the target, for the same reason.
+
+The `devsy.compose.contract` check is unchanged.
