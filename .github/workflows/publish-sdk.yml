@@ -1,0 +1,192 @@
+name: Publish SDKs
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: SDK version, default the one in sdk/VERSION
+        required: false
+        type: string
+      go:
+        description: Tag the Go module
+        default: true
+        type: boolean
+      pypi:
+        description: Publish devsy-sdk to PyPI
+        default: true
+        type: boolean
+      npm:
+        description: Stage @devsy-org/sdk on npm
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-sdk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and install each package
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: write the version
+        id: version
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          version="$(go run ./hack/sdk_release --version "${REQUESTED}")"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      - name: test and pack the npm package
+        working-directory: sdk/typescript
+        run: |
+          npm ci
+          npm run check
+          npm test
+          npm run build
+          mkdir -p "${RUNNER_TEMP}/npm"
+          npm pack --pack-destination "${RUNNER_TEMP}/npm"
+
+      - name: test and build the Python package
+        working-directory: sdk/python
+        run: |
+          pipx install uv==0.11.32
+          uv sync
+          uv run pytest
+          uv build --out-dir "${RUNNER_TEMP}/pypi"
+
+      - name: test the Go module
+        working-directory: sdk/go
+        run: go test ./...
+
+      - name: install the npm package in an empty project
+        run: |
+          cd "$(mktemp -d)"
+          npm init --yes
+          npm install "${RUNNER_TEMP}"/npm/*.tgz
+          node --input-type=module --eval 'import { Client } from "@devsy-org/sdk"; new Client()'
+
+      - name: install the Python packages in empty environments
+        run: |
+          for package in "${RUNNER_TEMP}"/pypi/*.whl "${RUNNER_TEMP}"/pypi/*.tar.gz; do
+            environment="$(mktemp -d)"
+            python3 -m venv "${environment}"
+            "${environment}/bin/pip" install "${package}"
+            "${environment}/bin/python" -I -c 'from devsy_sdk import Client; Client()'
+          done
+
+      - name: install the Go module in an empty project
+        env:
+          GOWORK: "off"
+        run: |
+          cd "$(mktemp -d)"
+          go mod init example.test/install
+          go get "github.com/devsy-org/devsy/sdk/go@${GITHUB_SHA}"
+          go list github.com/devsy-org/devsy/sdk/go
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sdk-npm
+          path: ${{ runner.temp }}/npm/*.tgz
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sdk-pypi
+          path: |
+            ${{ runner.temp }}/pypi/*.whl
+            ${{ runner.temp }}/pypi/*.tar.gz
+          if-no-files-found: error
+
+  go:
+    name: Tag sdk/go
+    needs: build
+    if: inputs.go
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/sdk/go/v${VERSION}" --silent; then
+            echo "sdk/go/v${VERSION} exists; nothing to tag"
+          else
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+              -f "ref=refs/tags/sdk/go/v${VERSION}" -f "sha=${GITHUB_SHA}"
+          fi
+
+  pypi:
+    name: Publish to PyPI
+    needs: build
+    if: inputs.pypi
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/devsy-sdk/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sdk-pypi
+          path: dist
+
+      - uses: pypa/gh-action-pypi-publish@ed0c53931b1dc9bd32cbe73a98c7f6766f8a527e # v1.13.0
+        with:
+          skip-existing: true
+
+  npm:
+    name: Stage on npm
+    needs: build
+    if: inputs.npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@devsy-org/sdk
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+          registry-url: https://registry.npmjs.org
+
+      - run: npm install --global npm@11.21.3
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sdk-npm
+          path: dist
+
+      - env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if [ -n "$(npm view "@devsy-org/sdk@${VERSION}" version 2>/dev/null)" ]; then
+            echo "@devsy-org/sdk ${VERSION} is already published"
+          else
+            npm stage publish ./dist/*.tgz --access public
+          fi

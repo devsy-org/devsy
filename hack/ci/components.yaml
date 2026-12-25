@@ -26,7 +26,7 @@ components:
       - .golangci.yaml
       - hack/lint-clean-packages.txt
   sdk:
-    jobs: [sdk, sdk-typescript]
+    jobs: [sdk, sdk-typescript, sdk-python]
     paths: [sdk/**, .golangci.yaml]
   shared_logging:
     jobs: [shared-logging]

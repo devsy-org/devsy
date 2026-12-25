@@ -625,3 +625,19 @@ jobs:
             fi
             gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease=false --latest="$latest"
           fi
+
+  publish-sdk:
+    name: Publish SDKs
+    needs: [finalize]
+    if: >-
+      ${{ !cancelled() && needs.finalize.result == 'success' &&
+      vars.SDK_PUBLISH == 'true' && !contains(inputs.tag || github.ref_name, '-') }}
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: gh workflow run publish-sdk.yml --repo "${GITHUB_REPOSITORY}" --ref "$TAG"
