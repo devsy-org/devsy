@@ -85,6 +85,7 @@ export interface Invocation {
   stdin?: Input
   stderr?: Sink
   consume?: (stdout: Readable) => Promise<void>
+  received?: (stdout: string) => void
 }
 
 export async function run(invocation: Invocation): Promise<string> {
@@ -117,6 +118,7 @@ export async function run(invocation: Invocation): Promise<string> {
     signal?.throwIfAborted()
     if (failure !== undefined) throw failure
     const stdout = Buffer.concat(chunks).toString()
+    invocation.received?.(stdout)
     if (exitCode === 0) return stdout
     throw toError(
       reported ?? lastEnvelope(stdout, "error"),
