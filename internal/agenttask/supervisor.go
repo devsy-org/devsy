@@ -349,7 +349,9 @@ func (v Supervisor) Run(ctx context.Context, name string) error {
 	}
 
 	started := time.Now()
+	stopBeat := v.Store.beat(ctx, state.Name)
 	result := v.agent(ctx, state)
+	stopBeat()
 	state.AgentSeconds += time.Since(started).Seconds()
 	v.settle(state, result)
 	return v.Store.save(state)

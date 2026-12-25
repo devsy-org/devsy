@@ -262,3 +262,21 @@ func TestKeepRecordsTheResultAndCanMakeABranch(t *testing.T) {
 	_, err = store.Keep(t.Context(), "keep", "")
 	require.ErrorContains(t, err, "was discarded")
 }
+
+func TestMachineSeesAWorkingTaskUntilTheCeiling(t *testing.T) {
+	store := newRepo(t)
+	_, err := store.Start(t.Context(), Request{Name: "busy", Command: "sleep 3"})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		return !WorkingSince(store.Dir, time.Now()).IsZero()
+	}, 5*time.Second, 50*time.Millisecond)
+
+	later := time.Now().Add(MaxIdleHold + time.Minute)
+	assert.True(t, WorkingSince(store.Dir, later).IsZero())
+	assert.True(t, WorkingSince(store.Dir, time.Now().Add(2*heartbeatFresh)).IsZero())
+
+	require.Equal(t, StatusDone, finished(t, store, "busy").Status)
+	assert.True(t, WorkingSince(store.Dir, time.Now()).IsZero())
+	assert.True(t, WorkingSince("", time.Now()).IsZero())
+	assert.True(t, WorkingSince(t.TempDir(), time.Now()).IsZero())
+}

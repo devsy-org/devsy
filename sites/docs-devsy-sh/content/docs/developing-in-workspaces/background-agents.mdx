@@ -17,8 +17,9 @@ not, so you can close your laptop.
 
 While an agent works, the workspace's inactivity timeout does not stop it, and
 `devsy workspace prune --expired` skips the workspace until the agent is done.
-A cloud machine that shuts itself down when idle is not held yet: raise the
-provider's inactivity timeout for long tasks there.
+A cloud machine that shuts itself down when idle also waits for a working
+agent, for at most 12 hours, so a stuck agent cannot keep a paid machine running
+forever.
 
 ## Start a task
 
