@@ -831,7 +831,7 @@ func TestFlattenedAttributeKeysCannotRecreateRegisteredValues(t *testing.T) {
 }
 
 func jsonLinesValid(output string) bool {
-	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(output), "\n") {
 		if !json.Valid([]byte(line)) {
 			return false
 		}
