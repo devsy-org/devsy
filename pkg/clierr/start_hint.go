@@ -41,7 +41,7 @@ var startFailures = []startFailure{
 	},
 	{
 		code:     CodeLifecycleCommandFailed,
-		symptoms: []string{`command: command "`},
+		symptoms: []string{`command: command "`, `commands: command "`},
 		hint:     "Read the setup output, fix the command in devcontainer.json, then try again.",
 	},
 	{
