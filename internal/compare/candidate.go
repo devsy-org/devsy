@@ -238,6 +238,9 @@ func (run *candidateRun) agent(parent, timed context.Context, answer *string) (o
 
 	result := run.runner.classify(parent, timed, agentErr, agent)
 	result.seconds = seconds
+	if result.state == StateFailed && result.code != 0 && agent.notSignedIn(run.tail.text()) {
+		result.state, result.text = StateNoLogin, "the agent is not signed in"
+	}
 	if result.text != "" {
 		run.note("agent: " + result.text)
 	}
@@ -344,6 +347,12 @@ func (t *tailWriter) record(on bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.on = on
+}
+
+func (t *tailWriter) text() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return string(t.data)
 }
 
 func (t *tailWriter) last() string {

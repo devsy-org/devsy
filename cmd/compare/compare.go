@@ -225,6 +225,7 @@ func hint(store compare.Store, c *compare.Comparison, candidate *compare.Candida
 		parts = append(parts, "log: "+store.LogPath(c.Name, candidate))
 	}
 	parts = append(parts, startHint(c, candidate)...)
+	parts = append(parts, loginHint(c, candidate)...)
 	if candidate.WorkspaceKept {
 		parts = append(parts, "workspace "+candidate.Workspace+" is kept")
 	}
@@ -237,4 +238,17 @@ func startHint(c *compare.Comparison, candidate *compare.Candidate) []string {
 	}
 	return []string{"if the project fixes a port or a container name, run with " +
 		names.FlagValue(names.Parallel, "1")}
+}
+
+func loginHint(c *compare.Comparison, candidate *compare.Candidate) []string {
+	if candidate.State != compare.StateNoLogin {
+		return nil
+	}
+	login := compare.LoginVariables(candidate.Agent)
+	if len(login) == 0 {
+		return []string{"give it a login with " + names.Flag(names.PassEnv) + ", then run " +
+			c.Name + " again"}
+	}
+	return []string{"set one of " + strings.Join(login, ", ") + " and add it with " +
+		names.Flag(names.PassEnv) + " to a new comparison"}
 }
