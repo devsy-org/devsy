@@ -39,9 +39,10 @@ const example = `- Start a task and walk away:
     $ devsy agent logs my-workspace --follow
     $ devsy agent answer my-workspace "Use the second approach"
 
-- Review what it changed, then keep it (do nothing) or discard it:
+- Review what it changed, then keep it or discard it:
 
     $ devsy agent diff my-workspace
+    $ devsy agent keep my-workspace --branch agent/login-fix
     $ devsy agent discard my-workspace`
 
 const (
@@ -76,6 +77,7 @@ func NewAgentCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		newResumeCmd(globalFlags),
 		newStopCmd(globalFlags),
 		newDiffCmd(globalFlags),
+		newKeepCmd(globalFlags),
 		newDiscardCmd(globalFlags),
 	)
 	return agentCmd

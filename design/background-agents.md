@@ -28,6 +28,7 @@ sh -c "<agent command>"                          (own process group, output to o
 | `devsy agent resume WS` | Run a stopped, interrupted, failed or signed-out task again |
 | `devsy agent stop WS [TASK]` | End the agent's whole process group; edits stay |
 | `devsy agent diff WS [TASK] [--stat]` | What changed in the folder since the task started |
+| `devsy agent keep WS [TASK] [--branch B]` | Mark the result kept and record it as a commit; with `--branch`, also as a new branch |
 | `devsy agent discard WS [TASK]` | Put the folder back as it was at the start |
 
 Agents are compare's: `--agent claude` and the other built-in names, or `name=command`, with the same `--pass-env`, `--waiting-exit` and `--login-exit`. The task defaults to the latest one in the workspace.
@@ -65,10 +66,13 @@ It lives in the git directory because that is in the workspace's persistent stor
 - Lost connection while following: the transport was killed mid-wait; the client said so, retried with backoff, continued at the same byte and printed nothing twice.
 - Workspace stopped mid-task: status says the workspace is not running. After `workspace up` the task reads `interrupted`, its partial edits are in the folder, and `resume` finished it.
 - Older helper: a clear message to update the workspace; everything else in that workspace keeps working.
+- Another machine (SSH provider against a local SSH server): after `start` returned there was no client process and no SSH session left; 30 seconds later the task was done with its change in place.
+- Idle timer in the container: with `INACTIVITY_TIMEOUT=20s` on Docker, the timer's daemon was still there 35 seconds into a 50 second task and ended within 25 seconds after the task finished.
+- Expiry: `devsy workspace prune --expired` skipped an expired workspace set to delete while its agent worked ("agent task ... is working") and deleted it on the next run after the agent finished. The MCP server's check uses the same code.
 
 ## Review, keep, discard
 
-The agent works in the workspace's own folder, so keeping the result needs no step. Before the first turn the supervisor records the commit and a tree of the folder as it is, uncommitted work included, through a temporary index. `diff` compares that tree with the folder now. `discard` first saves the current folder as a commit under `refs/devsy/agent-tasks/<name>/discarded`, then returns the files and the branch to the recorded start. The index is reset to the commit, so what was staged before becomes unstaged; contents are the same. Ignored files are not touched.
+The agent works in the workspace's own folder, so the result is already there. `keep` marks the task as kept and records the folder as one commit on the starting commit, under `refs/devsy/agent-tasks/<name>/kept`; `--branch` also makes a branch from it. It never checks out or commits on the current branch, so the folder and the index stay as they are. For a local folder workspace the branch is in the user's own repository. Before the first turn the supervisor records the commit and a tree of the folder as it is, uncommitted work included, through a temporary index. `diff` compares that tree with the folder now. `discard` first saves the current folder as a commit under `refs/devsy/agent-tasks/<name>/discarded`, then returns the files and the branch to the recorded start. The index is reset to the commit, so what was staged before becomes unstaged; contents are the same. Ignored files are not touched.
 
 One task runs in a folder at a time. Several agents on one task is `devsy compare`.
 
@@ -81,7 +85,8 @@ One task runs in a folder at a time. Several agents on one task is `devsy compar
 
 ## Limits
 
-- The machine the workspace is on must stay awake. The idle timer is held through the same activity registration SSH sessions use; this was not observed stopping or not stopping a workspace, because Docker does not act on the timer.
+- The machine the workspace is on must stay awake.
+- Cloud machines that shut themselves down when idle are NOT covered. The supervisor holds the timer inside the container (Docker, Podman, Kubernetes, Apple, Microsandbox). A machine provider with a shutdown command runs a second timer on the machine, which reads the machine's own activity file and the workspace record. A task in the container does not reach it, so such a machine shuts down after its timeout (20 minutes by default) once no client is connected. The SSH provider defines no shutdown, so a server of your own is fine. Until this is closed, `agent start` should warn on such providers.
 - If the supervisor alone is killed, the agent can keep running unsupervised until the container stops. Status says `interrupted`.
 - Status across all workspaces runs `exec` in each. Docker refuses a stopped one without starting it; machine providers were not checked.
 - Real agents were not run: none can sign in on the build machine.

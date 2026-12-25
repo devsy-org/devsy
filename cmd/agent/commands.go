@@ -121,6 +121,36 @@ func newDiscardCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		"Return the folder to how it was when the task started; the result is kept under a git ref")
 }
 
+func newKeepCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
+	var branch string
+	c := &cobra.Command{
+		Use:   "keep <workspace> [task]",
+		Short: "Mark a task's result as kept and record it as a commit, optionally on a new branch",
+		Args:  cobra.RangeArgs(1, 2),
+		RunE: func(cobraCmd *cobra.Command, args []string) error {
+			c, err := newClient(globalFlags)
+			if err != nil {
+				return err
+			}
+			call := []string{"keep"}
+			if branch != "" {
+				call = append(call, "--branch", branch)
+			}
+			if name := taskArg(args); name != "" {
+				call = append(call, name)
+			}
+			reply, err := c.call(cobraCmd.Context(), args[0], "", call...)
+			if err != nil {
+				return err
+			}
+			return c.print(os.Stdout, []taskView{{Workspace: args[0], State: reply.State}})
+		},
+	}
+	cliflags.Add(c, cliflags.String(&branch, names.Branch, "",
+		"Also make this branch in the workspace from the result; nothing is checked out"))
+	return c
+}
+
 func namedCmd(globalFlags *flags.GlobalFlags, verb, short string) *cobra.Command {
 	return &cobra.Command{
 		Use:   verb + " <workspace> [task]",

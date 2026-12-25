@@ -92,6 +92,8 @@ type State struct {
 	Added          int        `json:"added"`
 	Removed        int        `json:"removed"`
 	Discarded      bool       `json:"discarded,omitempty"`
+	Kept           bool       `json:"kept,omitempty"`
+	KeptBranch     string     `json:"keptBranch,omitempty"`
 	KeepsAwake     bool       `json:"keepsAwake"`
 	WaitingExit    int        `json:"waitingExit,omitempty"`
 	LoginExit      int        `json:"loginExit,omitempty"`
