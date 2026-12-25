@@ -32,24 +32,28 @@ func (echoServer) Serve(listener net.Listener) error {
 func (echoServer) ListenAndServe() error            { return nil }
 func (echoServer) Shutdown(_ context.Context) error { return nil }
 
-func startTestSessionHost(t *testing.T, grace time.Duration) (string, <-chan error) {
+func startTestSessionHost(
+	t *testing.T,
+	grace time.Duration,
+) (path string, done <-chan error) {
 	t.Helper()
+	//nolint:usetesting // t.TempDir is too long for a unix socket path
 	dir, err := os.MkdirTemp("/tmp", "devsy-session-test")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	t.Setenv("TMPDIR", dir)
 
 	cmd := &sshServerCmd{session: testSessionID, sessionGrace: grace}
-	done := make(chan error, 1)
-	go func() { done <- cmd.hostSession(t.Context(), echoServer{}) }()
+	ended := make(chan error, 1)
+	go func() { ended <- cmd.hostSession(t.Context(), echoServer{}) }()
 
-	path, err := sessionSocketPath(testSessionID)
+	path, err = sessionSocketPath(testSessionID)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
 		_, statErr := os.Stat(path)
 		return statErr == nil
 	}, 5*time.Second, 10*time.Millisecond)
-	return path, done
+	return path, ended
 }
 
 func attachTestClient(t *testing.T, client *resume.Stream, path string) net.Conn {
@@ -110,6 +114,6 @@ func TestSessionSocketPathRejectsBadIDs(t *testing.T) {
 }
 
 func TestSessionHostArgsReplaceTheNewFlag(t *testing.T) {
-	got := sessionHostArgs([]string{"internal", "ssh-server", "--session", "x", "--session-new"})
-	require.Equal(t, []string{"internal", "ssh-server", "--session", "x", "--session-host"}, got)
+	got := sessionHostArgs([]string{"ssh-server", "--session", "x", "--session-new"})
+	require.Equal(t, []string{"ssh-server", "--session", "x", "--session-host"}, got)
 }
