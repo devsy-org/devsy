@@ -26,7 +26,7 @@ You need a local Git repository with a working `devcontainer.json`, and a file
 ```
 
 The checks run in a workspace built from a clean copy of the merged files, with
-[restricted host access](./workspace-trust.mdx). They never run on your
+[restricted host access](./workspace-trust). They never run on your
 machine, and never in a folder you work in.
 
 ## Hand in a result
@@ -98,7 +98,7 @@ They are checked together, and in smaller groups only if that fails.
 
 ## With an outside coordinator
 
-A coordinator such as [Orca](./use-with-orca.mdx) gives each worker its own
+A coordinator such as [Orca](./use-with-orca) gives each worker its own
 working folder and branch. Add this to what every worker is told:
 
 ```text
@@ -116,5 +116,5 @@ The coordinator creates the shared branch once with `--from`, and can forward
 `orca orchestration send`. When every task is added, the shared branch is the
 tested result: open a pull request from it or merge it.
 
-Agents that use the [MCP server](./mcp-server.mdx) can call the `land_results`
+Agents that use the [MCP server](./mcp-server) can call the `land_results`
 tool instead, which takes the same values and returns the same records.
