@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"sync"
@@ -25,6 +26,7 @@ type Runner struct {
 	Store       Store
 	Workspaces  batch.Workspaces
 	RetryFailed bool
+	Secret      SecretLookup
 	Progress    func(candidate Candidate, step string)
 
 	mu sync.Mutex
@@ -32,7 +34,7 @@ type Runner struct {
 }
 
 func (r *Runner) Run(ctx context.Context, c *Comparison) error {
-	env, err := batch.PassedEnv(c.Options.PassEnv)
+	env, err := r.environment(c)
 	if err != nil {
 		return err
 	}
@@ -57,7 +59,7 @@ func (r *Runner) Answer(ctx context.Context, c *Comparison, cand *Candidate, ans
 	if cand.State != StateWaiting || !cand.WorkspaceKept {
 		return fmt.Errorf("candidate %s is %s, not waiting for input", cand.ID, cand.State)
 	}
-	env, err := batch.PassedEnv(c.Options.PassEnv)
+	env, err := r.environment(c)
 	if err != nil {
 		return err
 	}
@@ -161,6 +163,12 @@ func (r *Runner) runCandidate(
 	ctx context.Context, cand *Candidate, env []string, release func(),
 ) error {
 	defer release()
+	if cand.Unsaved {
+		again, err := r.saveAgain(ctx, cand, env, release)
+		if err != nil || !again {
+			return err
+		}
+	}
 	err := r.update(cand, func(cand *Candidate) {
 		*cand = Candidate{
 			ID: cand.ID, Agent: cand.Agent, Try: cand.Try, Workspace: cand.Workspace,
@@ -186,6 +194,38 @@ func (r *Runner) runCandidate(
 		return run.startFailed(ctx, err)
 	}
 	return run.finish(ctx, timed, nil)
+}
+
+func (r *Runner) saveAgain(
+	ctx context.Context, cand *Candidate, env []string, release func(),
+) (runAgain bool, err error) {
+	p := r.Store.candidatePaths(r.c.Name, cand)
+	if _, err := os.Stat(p.checkout); errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	run, closeLog, err := r.open(cand, env, os.O_APPEND)
+	if err != nil {
+		return false, r.fail(cand, err)
+	}
+	defer closeLog()
+	timed, cancel := context.WithTimeout(ctx, r.c.Options.Timeout)
+	defer cancel()
+	if err := r.update(cand, func(cand *Candidate) {
+		cand.State, cand.Error = StateRunning, ""
+	}, "saving the earlier change"); err != nil {
+		return false, err
+	}
+	saveErr := run.up(timed)
+	release()
+	if saveErr == nil {
+		saveErr = run.save(ctx, timed)
+		if saveErr != nil && r.RetryFailed && ctx.Err() == nil {
+			run.note("discarding the unsaved change: " + saveErr.Error())
+			return true, nil
+		}
+	}
+	result := outcome{state: cand.Outcome, text: cand.OutcomeError, code: cand.ExitCode}
+	return false, run.complete(timed, result, saveErr)
 }
 
 func (r *Runner) fail(cand *Candidate, err error) error {

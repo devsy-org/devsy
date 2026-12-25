@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	comparecmd "github.com/devsy-org/devsy/cmd/compare"
@@ -103,7 +105,7 @@ func positive(value int) string {
 	return strconv.Itoa(value)
 }
 
-type startProcess func(args []string, logPath string) error
+type startProcess func(args []string, logPath string) (<-chan error, error)
 
 func (cmd *ServeCmd) compareStart(
 	in compareStartInput, start startProcess,
@@ -111,29 +113,96 @@ func (cmd *ServeCmd) compareStart(
 	if in.TrustRepository && !cmd.AllowTrustRepository {
 		return compareStartOutput{}, errTrustNotAllowed
 	}
-	if err := compare.ValidateName(in.Name); err != nil {
+	if err := errors.Join(
+		checkAgentSecrets(in.Secrets),
+		compare.ValidateName(in.Name),
+	); err != nil {
 		return compareStartOutput{}, err
 	}
 	store, err := comparecmd.OpenStore(cmd.GlobalFlags)
 	if err != nil {
 		return compareStartOutput{}, err
 	}
-	if _, err := store.Load(in.Name); !errors.Is(err, compare.ErrNotFound) {
-		return compareStartOutput{}, fmt.Errorf(
-			"comparison %s already exists: read it with compare_status or choose another name",
-			in.Name)
+	logPath, err := newRunLog(store, in.Name)
+	if err != nil {
+		return compareStartOutput{}, err
 	}
-	logPath := filepath.Join(store.Root, in.Name+".run.log")
-	if err := os.MkdirAll(store.Root, batch.DirPerm); err != nil {
-		return compareStartOutput{}, fmt.Errorf("create comparison directory: %w", err)
+	exited, err := start(append(cmd.globalArgs(), in.args()...), logPath)
+	if err != nil {
+		return compareStartOutput{}, err
 	}
-	if err := start(append(cmd.globalArgs(), in.args()...), logPath); err != nil {
+	if err := waitForComparison(store, in.Name, logPath, exited); err != nil {
 		return compareStartOutput{}, err
 	}
 	return compareStartOutput{
 		Name: in.Name, Log: logPath,
 		Next: "Started in the background. Poll compare_status until running is false.",
 	}, nil
+}
+
+func checkAgentSecrets(specs []string) error {
+	var allowed []string
+	for _, agent := range compare.PresetNames() {
+		allowed = append(allowed, compare.LoginVariables(agent)...)
+	}
+	for _, spec := range specs {
+		name, target, ok := compare.SecretTarget(spec)
+		if !ok || !slices.Contains(allowed, name) || !slices.Contains(allowed, target) {
+			return fmt.Errorf(
+				"secret %q is not an agent sign-in: this tool passes only %s. "+
+					"The person can pass others with devsy compare run",
+				spec, strings.Join(allowed, ", "))
+		}
+	}
+	return nil
+}
+
+func newRunLog(store compare.Store, name string) (string, error) {
+	if _, err := store.Load(name); !errors.Is(err, compare.ErrNotFound) {
+		return "", fmt.Errorf(
+			"comparison %s already exists: read it with compare_status or choose another name",
+			name)
+	}
+	if err := os.MkdirAll(store.Root, batch.DirPerm); err != nil {
+		return "", fmt.Errorf("create comparison directory: %w", err)
+	}
+	return filepath.Join(store.Root, name+".run.log"), nil
+}
+
+const (
+	compareStartWait = 10 * time.Second
+	compareStartPoll = 50 * time.Millisecond
+	maxStartLog      = 2 << 10
+)
+
+func waitForComparison(store compare.Store, name, logPath string, exited <-chan error) error {
+	timeout := time.After(compareStartWait)
+	for {
+		if _, err := store.Load(name); err == nil {
+			return nil
+		}
+		select {
+		case exit := <-exited:
+			if _, err := store.Load(name); err == nil {
+				return nil
+			}
+			return fmt.Errorf("the comparison did not start (%v): %s", exit, logTail(logPath))
+		case <-timeout:
+			return nil
+		case <-time.After(compareStartPoll):
+		}
+	}
+}
+
+func logTail(path string) string {
+	data, err := os.ReadFile(path) //nolint:gosec // built from the validated comparison name
+	if err != nil {
+		return err.Error()
+	}
+	if len(data) > maxStartLog {
+		data = data[len(data)-maxStartLog:]
+	}
+	return strings.ToValidUTF8(strings.TrimSpace(batch.Printable(string(data))), "")
 }
 
 func (cmd *ServeCmd) globalArgs() []string {
@@ -147,25 +216,26 @@ func (cmd *ServeCmd) globalArgs() []string {
 	return global
 }
 
-func startDetached(args []string, logPath string) error {
+func startDetached(args []string, logPath string) (<-chan error, error) {
 	binary, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("find the devsy program: %w", err)
+		return nil, fmt.Errorf("find the devsy program: %w", err)
 	}
 	//nolint:gosec // the path is built from the validated comparison name
 	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, batch.FilePerm)
 	if err != nil {
-		return fmt.Errorf("create log: %w", err)
+		return nil, fmt.Errorf("create log: %w", err)
 	}
 	defer func() { _ = log.Close() }()
 	child := exec.Command(binary, args...) //nolint:gosec,noctx // runs this program again, detached
 	child.Stdout, child.Stderr = log, log
 	detach(child)
 	if err := child.Start(); err != nil {
-		return fmt.Errorf("start the comparison: %w", err)
+		return nil, fmt.Errorf("start the comparison: %w", err)
 	}
-	go func() { _ = child.Wait() }()
-	return nil
+	exited := make(chan error, 1)
+	go func() { exited <- child.Wait() }()
+	return exited, nil
 }
 
 func (cmd *ServeCmd) compareStatus(ctx context.Context, name string) (compareStatusOutput, error) {
@@ -248,7 +318,8 @@ func registerCompareTools(s *sdkmcp.Server, cmd *ServeCmd) {
 			"source: path of a local git repository. agents: built-in names (claude, codex, " +
 			"gemini, copilot, opencode) or name=command; the command runs in the copy with " +
 			"DEVSY_TASK, DEVSY_CANDIDATE and DEVSY_TRY set and no input.\n" +
-			"secrets: names of stored Devsy secrets the agents need to sign in.\n" +
+			"secrets: stored Devsy secrets the agents sign in with; only the built-in " +
+			"agents' sign-in variables, such as ANTHROPIC_API_KEY.\n" +
 			"There is no tool to keep a result: choosing one is the person's decision.\n" +
 			"trust_repository: only works if the person allowed it when starting the server.",
 	}, safeHandler(func(

@@ -180,7 +180,12 @@ func (run *candidateRun) finish(parent, timed context.Context, answer *string) e
 	if err != nil {
 		return err
 	}
-	saveErr := run.save(parent, timed)
+	return run.complete(timed, result, run.save(parent, timed))
+}
+
+func (run *candidateRun) complete(timed context.Context, result outcome, saveErr error) error {
+	agentResult := result
+	unsaved := saveErr != nil && run.cand.Before != ""
 	result = run.settle(result, saveErr)
 	tests, testSeconds := "", 0.0
 	if result.state == StateChanged && run.runner.c.Options.TestCommand != "" {
@@ -190,8 +195,14 @@ func (run *candidateRun) finish(parent, timed context.Context, answer *string) e
 	last := run.tail.last()
 	return run.runner.update(run.cand, func(cand *Candidate) {
 		cand.State, cand.Error, cand.ExitCode = result.state, result.text, result.code
-		cand.LastOutput = last
+		if last != "" {
+			cand.LastOutput = last
+		}
 		cand.AgentSeconds += result.seconds
+		cand.Unsaved, cand.Outcome, cand.OutcomeError = unsaved, "", ""
+		if unsaved {
+			cand.Outcome, cand.OutcomeError = agentResult.state, agentResult.text
+		}
 		cand.Tests, cand.TestSeconds = tests, testSeconds
 		cand.WorkspaceKept = kept
 	}, string(result.state))
@@ -202,14 +213,23 @@ func (run *candidateRun) settle(result outcome, saveErr error) outcome {
 	case saveErr != nil && result.state != StateCancelled:
 		run.note("error: " + saveErr.Error())
 		result.state = StateFailed
-		result.text = "the changes were not saved, so the copy is kept (is the workspace " +
-			"still running?): " + saveErr.Error()
+		result.text = run.unsavedMessage(saveErr)
 	case saveErr != nil:
 		run.note("error: " + saveErr.Error())
+		result.text = run.unsavedMessage(saveErr)
+	case result.state == StateNoLogin && run.cand.Files > 0:
+		result.state = StateFailed
+		result.text = fmt.Sprintf("the agent exited with status %d", result.code)
 	case result.state == StateChanged && run.cand.Files == 0:
 		result.state = StateUnchanged
 	}
 	return result
+}
+
+func (run *candidateRun) unsavedMessage(cause error) string {
+	text, _, _ := strings.Cut(cause.Error(), "\n")
+	return "the change is not saved yet and exists only in the kept copy: run 'devsy compare run " +
+		run.runner.c.Name + "' to save it without running the agent again (" + text + ")"
 }
 
 func (run *candidateRun) release(state State, saveErr error) bool {
@@ -372,9 +392,9 @@ func (t *tailWriter) last() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	lines := strings.Split(strings.TrimSpace(string(t.data)), "\n")
-	line := strings.TrimSpace(batch.Printable(lines[len(lines)-1]))
+	line := strings.ToValidUTF8(strings.TrimSpace(batch.Printable(lines[len(lines)-1])), "")
 	if len(line) > maxOutputNote {
-		line = line[:maxOutputNote] + "..."
+		line = shorten(line, maxOutputNote) + "..."
 	}
 	return line
 }

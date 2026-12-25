@@ -1,0 +1,133 @@
+---
+title: Compare the work of several coding agents
+sidebar_label: Compare coding agents
+---
+
+`devsy compare` gives one task to several coding agents, or several tries of one
+agent. Each works in its own copy of your repository, in its own workspace. When
+they finish you compare the changes and test results, and keep one as a new
+branch. Your working folder and branches are not touched until you merge.
+
+This command is experimental. Its flags and output can change between releases.
+
+## Before you start
+
+You need a local Git repository with at least one commit, a working
+`devcontainer.json` in it, and the agents installed in the dev container. The
+built-in agent names are `claude`, `codex`, `copilot`, `gemini`, and
+`opencode`. Their command lines have not been tried with a signed-in account.
+
+Each agent needs a sign-in inside its workspace. Pass a variable from your
+computer with `--pass-env`, for example `--pass-env ANTHROPIC_API_KEY`. Devsy
+does not save the value, hides it in logs, and throws away a change that
+contains it. All candidates share that sign-in, so its usage limits apply to all
+of them together.
+
+You can also store the sign-in once with `devsy secret set ANTHROPIC_API_KEY
+--stdin` and pass `--secret ANTHROPIC_API_KEY`. Devsy gives a stored secret to
+the agent and tests and treats it like a `--pass-env` variable. The MCP tools
+pass only the built-in agents' sign-in variables this way.
+
+## Run a comparison
+
+```sh
+devsy compare run fix-login --task "Fix the login redirect" \
+  --agent claude --tries 3 --pass-env ANTHROPIC_API_KEY \
+  --test-cmd "make test"
+```
+
+To use another agent or your own script, write `--agent name=command`. The
+command runs in the copy with `DEVSY_TASK`, `DEVSY_CANDIDATE`, and `DEVSY_TRY`
+set, and with no input.
+
+| Flag | Effect |
+| --- | --- |
+| `--task-file` | Reads the task from a file |
+| `--source` | The repository to work on, if not the current folder |
+| `--include-uncommitted` | Starts from your working folder, not the last commit. Ignored files are left out |
+| `--setup-cmd` | Runs in each copy before the agent. Its files are not part of the change |
+| `--test-cmd` | Tests each change |
+| `--parallel` | Candidates that run at once, 3 by default, up to 16 |
+| `--timeout` | Time limit for each candidate, 1 hour by default |
+| `--keep-workspaces` | Keeps each workspace so you can look inside |
+
+Ignored files, such as `.env` and `node_modules`, are not copied.
+
+## Compare and keep
+
+```sh
+devsy compare status fix-login
+devsy compare diff fix-login claude-2
+devsy compare diff fix-login claude-1 claude-2
+devsy compare keep fix-login claude-2
+```
+
+`status` shows each candidate's state, size of change, test result, and time.
+Under the table it lists the files each one changed and what deserves a closer
+look, such as deleted tests or new dependencies. Devsy does not pick a winner.
+
+`keep` adds one commit on a new branch, `compare/fix-login-claude-2` by default.
+It does not check out or merge it. If you used `--include-uncommitted`, the
+branch also holds that uncommitted work, so commit or stash it before you merge.
+
+| State | Meaning |
+| --- | --- |
+| `changed` | The agent finished and changed files |
+| `unchanged` | The agent finished and changed nothing. An agent that ends with a question looks like this, so read its last output |
+| `waiting` | The agent stopped to ask for input |
+| `no_login` | The agent is not signed in |
+| `failed` | The agent or workspace failed. Changes made before that are kept |
+| `cancelled` | You interrupted the run |
+
+## Answer, resume, and stop
+
+A `name=command` agent can report that it needs input, or that it is not signed
+in, with an exit status of your choice: set `--waiting-exit` or `--login-exit`.
+Built-in agents don't report `waiting`.
+
+```sh
+devsy compare answer fix-login mine "Use the second approach"
+```
+
+The command runs again in the same copy, with the answer on its input and in
+`DEVSY_ANSWER`.
+
+`devsy compare cancel fix-login` stops a run from another terminal. It does not
+work on Windows. After a cancel or a crash, `devsy compare run fix-login` runs
+the unfinished candidates again. Add `--retry-failed` to run failed ones too.
+
+If Docker or the workspace stops before a change is saved, `status` shows `not
+saved` and Devsy keeps the copy. Start Docker again and run
+`devsy compare run fix-login`: it saves the change without running the agent
+again.
+
+## Projects that pin a port or a name
+
+A project with a fixed host port, container name, or Compose project name cannot
+run twice at once. Use `--parallel 1`.
+
+## Trust
+
+By default the repository gets no access to your computer, as with
+[`devsy batch`](./change-many-repositories). `--trust-repository` lets it run host
+commands, mount host folders, and use your credentials, as `devsy workspace up`
+would. Read [Workspace trust](./workspace-trust) first.
+
+## Limits
+
+- The repository must be on your computer.
+- Git submodules and Git LFS files are not fetched into the copies.
+- The agents' commits become one commit.
+
+## Remove a comparison
+
+```sh
+devsy compare delete fix-login
+```
+
+This removes the copies, workspaces, and saved changes. It refuses if there are
+changes and you kept none; add `--force` to discard them. Kept branches stay in
+your repository.
+
+From a coding agent, the [MCP server](./mcp-server) can start and read a
+comparison.

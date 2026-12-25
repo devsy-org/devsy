@@ -26,15 +26,21 @@ const (
 )
 
 type CreateOptions struct {
-	Name             string
-	Source           string
-	Provider         string
-	DevcontainerPath string
-	MachineProfile   string
-	Env              map[string]string
-	ExpiresAfter     time.Duration
-	DeleteOnExpiry   bool
-	Log              io.Writer
+	Name           string
+	Source         string
+	Provider       string
+	Devcontainer   string
+	MachineProfile string
+	Env            map[string]string
+	ExpiresAfter   time.Duration
+	DeleteOnExpiry bool
+	TrustSource    bool
+	Log            io.Writer
+}
+
+type StartOptions struct {
+	TrustSource bool
+	Log         io.Writer
 }
 
 type Workspace struct {
@@ -66,16 +72,24 @@ type DeleteOptions struct {
 	Force bool
 }
 
+var trustFlags = map[bool]string{true: "--trust", false: "--require-trust"}
+
 func (c *Client) Create(ctx context.Context, opts CreateOptions) (*Workspace, error) {
 	if err := c.checkCreate(ctx, opts); err != nil {
 		return nil, err
 	}
-	return c.up(ctx, upRequest{
+	workspace, err := c.up(ctx, upRequest{
 		name:     opts.Name,
 		provider: opts.Provider,
-		args:     append(opts.flags(), opts.sourceArgs()...),
-		log:      opts.Log,
+		args: append(
+			append(opts.flags(), trustFlags[opts.TrustSource]),
+			opts.sourceArgs()...),
+		log: opts.Log,
 	})
+	if errors.Is(err, ErrUntrusted) {
+		_ = c.Delete(ctx, opts.Name, DeleteOptions{Force: true})
+	}
+	return workspace, err
 }
 
 func (c *Client) checkCreate(ctx context.Context, opts CreateOptions) error {
@@ -110,8 +124,8 @@ func (opts CreateOptions) sourceArgs() []string {
 
 func (opts CreateOptions) flags() []string {
 	args := []string{"--id=" + opts.Name}
-	if opts.DevcontainerPath != "" {
-		args = append(args, "--devcontainer="+opts.DevcontainerPath)
+	if opts.Devcontainer != "" {
+		args = append(args, "--devcontainer="+opts.Devcontainer)
 	}
 	if opts.MachineProfile != "" {
 		args = append(args, "--machine-profile="+opts.MachineProfile)
@@ -128,11 +142,15 @@ func (opts CreateOptions) flags() []string {
 	return args
 }
 
-func (c *Client) Start(ctx context.Context, name string) (*Workspace, error) {
+func (c *Client) Start(ctx context.Context, name string, opts StartOptions) (*Workspace, error) {
 	if _, err := c.Status(ctx, name); err != nil {
 		return nil, err
 	}
-	return c.up(ctx, upRequest{name: name, args: []string{"--", name}})
+	return c.up(ctx, upRequest{
+		name: name,
+		args: []string{trustFlags[opts.TrustSource], "--", name},
+		log:  opts.Log,
+	})
 }
 
 type upRequest struct {

@@ -1,0 +1,70 @@
+# Devsy TypeScript SDK (experimental)
+
+Create devcontainer workspaces from Node, on any provider the Devsy CLI supports.
+The API may change between releases. The package is not published to npm yet.
+
+It needs Node 22.18 or later, and the `devsy` CLI, 1.33.0 or later, with a
+provider already added (`devsy provider add docker`).
+
+```sh
+npm ci && npm run build
+```
+
+```ts
+import { Client } from "@devsy-org/sdk"
+
+const client = new Client()
+const workspace = await client.create({
+  name: "task-42",
+  source: "https://github.com/devsy-org/devsy-provider-docker",
+})
+try {
+  const log = await client.output(workspace.name, ["git", "log", "--oneline", "-1"])
+} finally {
+  await client.delete(workspace.name)
+}
+```
+
+A runnable program is in [examples/quickstart.ts](examples/quickstart.ts):
+`node examples/quickstart.ts <source> <name>`.
+
+## What you can do
+
+| Call | Effect |
+| --- | --- |
+| `create` | Build a workspace from a repository URL, a folder or `image:<ref>`, and wait until it is ready |
+| `start`, `stop`, `delete` | Change an existing workspace |
+| `status`, `list` | Read state |
+| `exec`, `output` | Run a command, with separate stdin, stdout and stderr |
+| `copyTo`, `copyFrom` | Copy a file or folder in or out |
+| `terminal` | Get the command and arguments for an interactive shell |
+
+Errors from Devsy are `DevsyError` with a stable `code`; compare it with
+`ErrorCode`. A command that runs and fails is an `ExitError`. Every call that runs
+the CLI accepts an `AbortSignal` as `signal`. Aborting stops the local `devsy`
+process; work already started in the workspace can continue.
+
+`compare` runs several coding agents on one task, each in its own copy of a
+local Git repository (experimental). `compareStatus`, `compareAnswer`,
+`compareDiff`, `compareKeep`, and `compareDelete` work on the result. When a
+candidate does not finish, `compare` throws a `DevsyError` whose `comparison`
+holds the result.
+
+## Security
+
+The defaults and limits are the same as in the
+[Go SDK](../go/README.md#security): logins, the GPG agent and the signing key are
+not shared unless you set `shareHostCredentials`; only create workspaces from
+sources you trust; `env` values are visible in the process list; and `copyFrom`
+skips links and everything under `.git`.
+Set `trustSource` to let a source run commands on your computer.
+
+## Test
+
+```sh
+npm run check
+npm test
+DEVSY_SDK_E2E_BINARY=/path/to/devsy node --test test/e2e.test.ts
+```
+
+Both SDKs run the shared cases in [../conformance](../conformance/README.md).

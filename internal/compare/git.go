@@ -2,7 +2,9 @@ package compare
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -28,6 +30,9 @@ func ResolveSource(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s is not a git repository with a working folder: %w", abs, err)
 	}
+	if _, err := gitOutput(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+		return "", fmt.Errorf("%s has no commit yet: commit something first", top)
+	}
 	return top, nil
 }
 
@@ -42,6 +47,18 @@ func identity(ctx context.Context, source string) []string {
 		env = append(env, "GIT_AUTHOR_EMAIL="+email, "GIT_COMMITTER_EMAIL="+email)
 	}
 	return env
+}
+
+func requireIdentity(ctx context.Context, source, repository string) error {
+	call := batch.GitCall{Dir: repository, Env: identity(ctx, source)}
+	for _, variable := range []string{"GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"} {
+		if _, err := batch.GitOutput(ctx, call, "var", variable); err != nil {
+			return fmt.Errorf("git does not know who you are, and a commit needs that. " +
+				"Set it with 'git config --global user.name \"Your Name\"' and " +
+				"'git config --global user.email you@example.com', then try again")
+		}
+	}
+	return nil
 }
 
 func (r *Runner) prepareSource(ctx context.Context, c *Comparison) error {
@@ -88,12 +105,19 @@ func startingPoint(
 }
 
 func snapshotWorkingTree(ctx context.Context, c *Comparison, bare, head string) (string, error) {
+	if err := requireIdentity(ctx, c.Options.Source, bare); err != nil {
+		return "", err
+	}
 	index := filepath.Join(filepath.Dir(bare), "source.index")
 	defer func() { _ = os.Remove(index) }()
 	env := append(identity(ctx, c.Options.Source),
 		"GIT_INDEX_FILE="+index, "GIT_OPTIONAL_LOCKS=0")
 	call := batch.GitCall{Dir: c.Options.Source, Env: env}
-	prefix := []string{"--git-dir=" + bare, "--work-tree=" + c.Options.Source}
+	if err := copyExcludes(ctx, c.Options.Source, bare); err != nil {
+		return "", err
+	}
+	prefix := append(sourceSettings(ctx, c.Options.Source, "core.excludesFile", "core.autocrlf"),
+		"--git-dir="+bare, "--work-tree="+c.Options.Source)
 	run := func(args ...string) (string, error) {
 		return batch.GitOutput(ctx, call, append(append([]string{}, prefix...), args...)...)
 	}
@@ -110,6 +134,43 @@ func snapshotWorkingTree(ctx context.Context, c *Comparison, bare, head string) 
 	message := "Uncommitted work when devsy compare " + c.Name + " started"
 	return batch.GitOutput(ctx, batch.GitCall{Dir: bare, Env: env},
 		"commit-tree", tree, "-p", head, "-m", message)
+}
+
+func sourceSettings(ctx context.Context, source string, keys ...string) []string {
+	var args []string
+	for _, key := range keys {
+		value, err := gitOutput(ctx, source, "config", "--get", key)
+		if err == nil {
+			args = append(args, "-c", key+"="+value)
+		}
+	}
+	return args
+}
+
+func copyExcludes(ctx context.Context, source, bare string) error {
+	path, err := gitOutput(ctx, source, "rev-parse", "--git-path", "info/exclude")
+	if err != nil {
+		return err
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(source, path)
+	}
+	data, err := os.ReadFile(path) //nolint:gosec // the path git reports for this repository
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read the repository's exclude list: %w", err)
+	}
+	info := filepath.Join(bare, "info")
+	if err := os.MkdirAll(info, batch.DirPerm); err != nil {
+		return fmt.Errorf("copy the exclude list: %w", err)
+	}
+	//nolint:gosec // bare is the copy this run made
+	if err := os.WriteFile(filepath.Join(info, "exclude"), data, batch.FilePerm); err != nil {
+		return fmt.Errorf("copy the exclude list: %w", err)
+	}
+	return nil
 }
 
 func (r *Runner) checkout(ctx context.Context, c *Comparison, p paths) error {
@@ -191,13 +252,16 @@ type KeepRequest struct {
 }
 
 func (s Store) Keep(ctx context.Context, c *Comparison, cand *Candidate, req KeepRequest) error {
-	if cand.Tree == "" || cand.Files == 0 {
-		return fmt.Errorf("candidate %s has no saved change to keep", cand.ID)
+	if err := c.keepable(cand); err != nil {
+		return err
 	}
 	source, bare := c.Options.Source, s.source(c.Name)
 	if _, err := gitOutput(ctx, source, "rev-parse", "--git-dir"); err != nil {
 		return fmt.Errorf("the repository %s is no longer there or is not a git repository; "+
 			"the change is still saved, see 'devsy compare diff %s %s'", source, c.Name, cand.ID)
+	}
+	if err := requireIdentity(ctx, source, bare); err != nil {
+		return err
 	}
 	branch, err := newBranch(ctx, source, req.Branch, "compare/"+c.Name+"-"+cand.ID)
 	if err != nil {
@@ -219,6 +283,17 @@ func (s Store) Keep(ctx context.Context, c *Comparison, cand *Candidate, req Kee
 	}
 	cand.Branch = branch
 	return s.Save(c)
+}
+
+func (c *Comparison) keepable(cand *Candidate) error {
+	if cand.Unsaved {
+		return fmt.Errorf("the change of candidate %s is not saved yet: run "+
+			"'devsy compare run %s' first", cand.ID, c.Name)
+	}
+	if cand.Tree == "" || cand.Files == 0 {
+		return fmt.Errorf("candidate %s has no saved change to keep", cand.ID)
+	}
+	return nil
 }
 
 func newBranch(ctx context.Context, source, asked, fallback string) (string, error) {
@@ -245,7 +320,9 @@ func (s Store) commitCandidate(
 		message = firstLine(c.Options.Task, 72) + "\n\nCandidate " + cand.ID +
 			" of devsy compare " + c.Name + ".\n\nTask:\n" + c.Options.Task
 	}
-	args := []string{"commit-tree", cand.Tree, "-p", c.Base, "-m", message}
+	args := sourceSettings(ctx, source,
+		"user.signingKey", "gpg.format", "gpg.program", "gpg.ssh.program")
+	args = append(args, "commit-tree", cand.Tree, "-p", c.Base, "-m", message)
 	if sign, _ := gitOutput(ctx, source, "config", "--bool", "commit.gpgsign"); sign == "true" {
 		args = append(args, "-S")
 	}
@@ -254,8 +331,5 @@ func (s Store) commitCandidate(
 
 func firstLine(text string, limit int) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	if len(line) > limit {
-		line = strings.TrimSpace(line[:limit])
-	}
-	return line
+	return strings.TrimSpace(shorten(line, limit))
 }

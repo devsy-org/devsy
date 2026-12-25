@@ -18,6 +18,7 @@ const (
 	batchName    = "e2e-batch"
 	refusedBatch = "e2e-refused"
 	deleteSub    = "delete"
+	runSub       = "run"
 	runCmdArg    = "--run-cmd"
 	testImage    = "ghcr.io/devsy-org/test-images/base:ubuntu"
 	repoFlag     = "--repo"
@@ -54,7 +55,7 @@ var _ = ginkgo.Describe("devsy batch", ginkgo.Label("ci"), ginkgo.Ordered, func(
 			})
 
 			_, _, err = f.ExecCommandCapture(ctx, []string{
-				batchCommand, "run", batchName, repoFlag, remote,
+				batchCommand, runSub, batchName, repoFlag, remote,
 				runCmdArg, "echo changed > from-batch.txt",
 				"--test-cmd", "grep -q changed from-batch.txt",
 			})
@@ -99,7 +100,7 @@ var _ = ginkgo.Describe("devsy batch trust", ginkgo.Label("ci"), ginkgo.Ordered,
 			})
 
 			stdout, _, err := f.ExecCommandCapture(ctx, []string{
-				batchCommand, "run", refusedBatch, repoFlag, source, runCmdArg, "true",
+				batchCommand, runSub, refusedBatch, repoFlag, source, runCmdArg, "true",
 			})
 			gomega.Expect(err).To(gomega.HaveOccurred())
 			gomega.Expect(stdout).To(gomega.ContainSubstring(`"status": "failed"`))

@@ -1,12 +1,15 @@
 package compare
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/devsy-org/devsy/internal/batch"
 )
@@ -37,6 +40,9 @@ const (
 	DefaultTimeout  = time.Hour
 	maxTaskBytes    = 256 << 10
 	maxOutputNote   = 160
+
+	workspaceNameLength = 48
+	workspaceHashLength = 6
 )
 
 type Agent struct {
@@ -89,6 +95,9 @@ type Candidate struct {
 	TestSeconds   float64 `json:"testSeconds,omitempty"`
 	WorkspaceKept bool    `json:"workspaceKept,omitempty"`
 	Branch        string  `json:"branch,omitempty"`
+	Unsaved       bool    `json:"unsaved,omitempty"`
+	Outcome       State   `json:"outcome,omitempty"`
+	OutcomeError  string  `json:"outcomeError,omitempty"`
 }
 
 type Comparison struct {
@@ -138,7 +147,7 @@ func New(name string, opts Options) (*Comparison, error) {
 			}
 			c.Candidates = append(c.Candidates, &Candidate{
 				ID: id, Agent: agent.Name, Try: try,
-				Workspace: "cmp-" + name + "-" + id, State: StatePending,
+				Workspace: workspaceID(name, id), State: StatePending,
 			})
 		}
 	}
@@ -147,6 +156,24 @@ func New(name string, opts Options) (*Comparison, error) {
 			"%d candidates asked for, at most %d", len(c.Candidates), MaxCandidates)
 	}
 	return c, nil
+}
+
+func workspaceID(name, candidate string) string {
+	sum := sha256.Sum256([]byte(name + "\x00" + candidate))
+	suffix := "-" + hex.EncodeToString(sum[:])[:workspaceHashLength]
+	readable := "cmp-" + name + "-" + candidate
+	readable = readable[:min(len(readable), workspaceNameLength-len(suffix))]
+	return strings.TrimRight(readable, "-") + suffix
+}
+
+func shorten(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	for limit > 0 && !utf8.RuneStart(text[limit]) {
+		limit--
+	}
+	return text[:limit]
 }
 
 func (o *Options) validate() error {
@@ -212,16 +239,20 @@ func (c *Comparison) Unfinished() int {
 }
 
 func (c *Comparison) Unkept() int {
-	count := 0
+	count, unsaved, kept := 0, 0, false
 	for _, candidate := range c.Candidates {
-		if candidate.Branch != "" {
-			return 0
-		}
-		if candidate.Files > 0 {
+		kept = kept || candidate.Branch != ""
+		switch {
+		case candidate.Unsaved:
+			unsaved++
+		case candidate.Files > 0:
 			count++
 		}
 	}
-	return count
+	if kept {
+		return unsaved
+	}
+	return count + unsaved
 }
 
 func (c *Comparison) SameAs(candidate *Candidate) []string {
@@ -247,6 +278,9 @@ func (c *Comparison) agent(name string) Agent {
 }
 
 func (cand *Candidate) needsRun(retryFailed bool) bool {
+	if cand.Unsaved {
+		return true
+	}
 	switch cand.State {
 	case StatePending, StateRunning, StateCancelled, StateNoLogin:
 		return true

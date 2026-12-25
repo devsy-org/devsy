@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/cmd/internal/secretstore"
 	"github.com/devsy-org/devsy/internal/batch"
 	"github.com/devsy-org/devsy/internal/compare"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/output"
 	"github.com/devsy-org/devsy/pkg/provider"
+	"github.com/devsy-org/devsy/pkg/secrets"
 	"github.com/devsy-org/devsy/pkg/table"
 	"github.com/spf13/cobra"
 )
@@ -102,11 +104,24 @@ func (s *session) runner() (*compare.Runner, error) {
 	}
 	return &compare.Runner{
 		Store:      s.store,
+		Secret:     s.secret,
 		Workspaces: batch.CLIWorkspaces{Binary: binary, Global: global},
 		Progress: func(candidate compare.Candidate, step string) {
 			_, _ = fmt.Fprintf(os.Stderr, "%s: %s\n", candidate.ID, step)
 		},
 	}, nil
+}
+
+func (s *session) secret(name string) (string, error) {
+	devsyConfig, err := config.LoadConfig(s.flags.Context, s.flags.Provider)
+	if err != nil {
+		return "", err
+	}
+	store, err := secrets.NewSecretStoreForConfig(devsyConfig, secretstore.Options())
+	if err != nil {
+		return "", err
+	}
+	return store.Get(s.context, name)
 }
 
 func (s *session) open(name string) (*compare.Comparison, func(), error) {
@@ -115,6 +130,10 @@ func (s *session) open(name string) (*compare.Comparison, func(), error) {
 		return nil, nil, err
 	}
 	c, err := s.store.Load(name)
+	if err == nil && c.PID != 0 {
+		c.PID = 0
+		err = s.store.Save(c)
+	}
 	if err != nil {
 		unlock()
 		return nil, nil, err
@@ -171,6 +190,9 @@ func (s *session) print(w io.Writer, c *compare.Comparison) error {
 }
 
 func changes(candidate *compare.Candidate) string {
+	if candidate.Unsaved {
+		return "not saved"
+	}
 	if candidate.Files == 0 {
 		return ""
 	}
