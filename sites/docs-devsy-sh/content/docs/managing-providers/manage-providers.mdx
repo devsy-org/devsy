@@ -201,6 +201,10 @@ Provider aws v1.6.0 needs Devsy >=1.34.0, and this is Devsy 1.33.0.
 
 Update Devsy, or pick a version that fits. `devsy provider versions <name>` marks the versions that do not fit with `needs Devsy` and the range. In the desktop app those versions are greyed out in the version menu, and **Update** offers the newest version that fits. Versions of providers outside the provider list are only checked when you install them.
 
+### Retired providers
+
+The provider list can mark a provider as retired. A retired provider no longer appears in `devsy provider list --available`, and `devsy provider add <name>` stops with the code `provider_retired` and names the replacement when there is one. An installed copy keeps working. To install a retired provider anyway, add it by its full repository name.
+
 ### Go back after an update
 
 Devsy remembers the version a provider had before its last update. This works for providers installed from GitHub releases.

@@ -138,6 +138,9 @@ func AddProvider(
 	if err != nil {
 		return nil, err
 	}
+	if err := checkCatalogStatus(ctx, providerSourceRaw, providerSource); err != nil {
+		return nil, err
+	}
 
 	return AddProviderRaw(ctx, ProviderParams{
 		DevsyConfig:  devsyConfig,
