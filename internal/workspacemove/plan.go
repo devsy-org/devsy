@@ -299,7 +299,7 @@ func createArgs(c *inspectedContainer, plan *ContainerPlan, moveID string) []str
 		args = append(args, "--interactive")
 	}
 	args = append(args, hostConfigArgs(c)...)
-	for _, key := range sortedKeys(c.Config.Labels) {
+	for _, key := range carriedLabels(c.Config.Labels) {
 		args = append(args, "--label", key+"="+c.Config.Labels[key])
 	}
 	for _, m := range plan.Mounts {
@@ -377,5 +377,15 @@ func sortedKeys[V any](m map[string]V) []string {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
+	return keys
+}
+
+func carriedLabels(labels map[string]string) []string {
+	keys := make([]string, 0, len(labels))
+	for _, key := range sortedKeys(labels) {
+		if key != LabelMoveID && key != LabelMoveHelper {
+			keys = append(keys, key)
+		}
+	}
 	return keys
 }
