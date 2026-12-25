@@ -83,5 +83,17 @@ stays as it is.
 your own uncommitted work from that moment. The discarded result stays
 recoverable inside the workspace under `refs/devsy/agent-tasks/<task>/discarded`.
 
+## In the desktop app
+
+Open a running workspace and use **Background agents**. You can start a task,
+answer the agent's question, review the change and keep or discard it. The
+workspace list and the dashboard show which tasks are working, waiting or
+finished.
+
+The app shows a system notification when a task finishes or needs an answer
+while the app is in the background. Turn this off with the notification setting.
+Notifications stop when you quit the app, but the agent keeps working, and the
+app shows the result the next time you open it.
+
 To run several agents on the same task and pick the best result, use
 [`devsy compare`](./compare-coding-agents).

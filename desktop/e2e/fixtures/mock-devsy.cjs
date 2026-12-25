@@ -1280,6 +1280,11 @@ if (rawArgs[0] === "gateway") {
 const cmd = rawArgs[0] || ""
 emitDiagnostics(parseArgs(rawArgs).logLevel)
 
+if (cmd === "agent") {
+  require("./mock-agent.cjs")(rawArgs.slice(1), out)
+  return
+}
+
 if (cmd === "compare") {
   require("./mock-compare.cjs")(rawArgs.slice(1), out)
   return

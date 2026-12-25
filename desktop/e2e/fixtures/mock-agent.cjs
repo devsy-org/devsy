@@ -1,0 +1,77 @@
+"use strict"
+const fs = require("node:fs")
+const os = require("node:os")
+const path = require("node:path")
+
+const FILE = path.join(os.tmpdir(), "devsy-mock-agent.json")
+
+function load() {
+  try {
+    return JSON.parse(fs.readFileSync(FILE, "utf8"))
+  } catch {
+    return []
+  }
+}
+
+function save(tasks) {
+  const temp = `${FILE}.${process.pid}`
+  fs.writeFileSync(temp, JSON.stringify(tasks))
+  fs.renameSync(temp, FILE)
+}
+
+function flag(args, name) {
+  const found = args.find((arg) => arg.startsWith(`${name}=`))
+  return found ? found.slice(name.length + 1) : ""
+}
+
+function update(workspace, name, change) {
+  save(
+    load().map((task) =>
+      task.workspace === workspace && task.name === name
+        ? { ...task, ...change(task) }
+        : task,
+    ),
+  )
+}
+
+const finished = { status: "done", files: 1, added: 1, removed: 1 }
+
+module.exports = (args, out) => {
+  const [verb, workspace, ...rest] = args
+  if (verb === "status") {
+    out(load())
+  } else if (verb === "start") {
+    const agent = flag(args, "--agent")
+    save([
+      ...load(),
+      {
+        workspace,
+        name: flag(args, "--name"),
+        agent: agent.includes("=") ? "custom" : agent,
+        task: flag(args, "--task"),
+        status: "waiting",
+        question: "Which greeting should it use?",
+        turn: 1,
+        started: new Date().toISOString(),
+        files: 0,
+        added: 0,
+        removed: 0,
+      },
+    ])
+  } else if (verb === "answer") {
+    update(workspace, flag(args, "--name"), (task) => ({
+      ...finished,
+      question: "",
+      lastOutput: `Used ${rest[0]}`,
+      turn: task.turn + 1,
+    }))
+  } else if (verb === "diff") {
+    process.stdout.write(
+      "diff --git a/greet.py b/greet.py\n--- a/greet.py\n+++ b/greet.py\n@@ -1 +1 @@\n-Hi\n+Hello\n",
+    )
+  } else if (verb === "keep") {
+    update(workspace, rest[0], () => ({ kept: true }))
+  } else if (verb === "discard") {
+    update(workspace, rest[0], () => ({ discarded: true }))
+  }
+}

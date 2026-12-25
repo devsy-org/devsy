@@ -13,6 +13,7 @@ import {
   workspaceLogsRoute,
   workspaceRoute,
 } from "../shared/app-route.js"
+import { AgentTaskMonitor } from "./agent-tasks.js"
 import { initAnalytics, shutdownAnalytics, trackEvent } from "./analytics.js"
 import { isAppQuitting, markAppQuitting } from "./app-lifecycle.js"
 import { AppNavigationController } from "./app-navigation.js"
@@ -25,6 +26,7 @@ import {
 import { CliRunner } from "./cli.js"
 import { DaemonManager } from "./daemon-manager.js"
 import { createGatewayService } from "./gateway.js"
+import { registerAgentTaskIpc } from "./ipc/agents.js"
 import { registerIpcHandlers } from "./ipc.js"
 import {
   isAutomaticLoginLaunch,
@@ -42,6 +44,7 @@ import { MachineDiagnosticsStore } from "./machine-diagnostics-store.js"
 import { guardNavigation } from "./navigation-guard.js"
 import { ProviderJobs } from "./provider-jobs.js"
 import { PtyManager } from "./pty.js"
+import { sendRendererEvent } from "./renderer-events.js"
 import { SettingsService } from "./settings-service.js"
 import { DaemonState } from "./state.js"
 import {
@@ -66,6 +69,7 @@ let mainWindow: BrowserWindow | null = null
 const pendingDeepLinks: string[] = []
 let rendererReady = false
 let appTray: AppTray | null = null
+let stopAgentTasks: (() => void) | undefined
 let watcher: Watcher | null = null
 const state = new DaemonState()
 const appNavigation = new AppNavigationController({
@@ -266,6 +270,7 @@ app.whenReady().then(async () => {
     stopAutoUpdater()
     watcher?.stop()
     appTray?.destroy()
+    stopAgentTasks?.()
   })
 
   const providerJobs = new ProviderJobs()
@@ -326,6 +331,26 @@ app.whenReady().then(async () => {
     openUpdates: () => showDevsy(settingsRoute()),
   })
   workspaceJobs.onChange(() => notifier.onJobsChanged(workspaceJobs.snapshot()))
+  const agentTasks = new AgentTaskMonitor({
+    cli,
+    file: join(app.getPath("userData"), "agent-tasks.json"),
+    getLevel: () => appSettingsStore.get().trayNotifications,
+    isAppFocused: () => {
+      const win = mainWindow
+      return Boolean(win && !win.isDestroyed() && win.isFocused())
+    },
+    notify: (workspace, body) => {
+      if (!Notification.isSupported()) return
+      const notification = new Notification({ title: "Devsy", body })
+      notification.on("click", () => showDevsy(workspaceRoute(workspace)))
+      notification.show()
+    },
+    broadcast: (list) =>
+      sendRendererEvent(() => mainWindow, "agent-tasks-changed", list),
+  })
+  registerAgentTaskIpc(cli, agentTasks)
+  agentTasks.start()
+  stopAgentTasks = () => agentTasks.stop()
   onUpdateStatusChanged((status) => notifier.onUpdateStatus(status))
 
   // Register IPC handlers
