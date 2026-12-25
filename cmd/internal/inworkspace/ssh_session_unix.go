@@ -59,7 +59,6 @@ func hangUpSessionProcesses() {
 			continue
 		}
 		_ = syscall.Kill(pid, syscall.SIGHUP)
-		_ = syscall.Kill(pid, syscall.SIGTERM)
 	}
 }
 
