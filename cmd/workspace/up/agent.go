@@ -17,6 +17,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/devcontainer/sshtunnel"
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
+	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 )
 
 func (cmd *UpCmd) devsyUp(
@@ -40,6 +41,7 @@ func (cmd *UpCmd) lockedUp(
 		return nil, fmt.Errorf("lock workspace: %w", err)
 	}
 	defer client.Unlock()
+	defer workspace2.RemovePassedExpiry(context.WithoutCancel(ctx), client)
 
 	result, err := cmd.dispatchTrusted(ctx, devsyConfig, client)
 	if err != nil {
