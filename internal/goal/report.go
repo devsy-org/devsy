@@ -17,6 +17,8 @@ type reportPicture struct {
 }
 
 type reportAttempt struct {
+	Patch    string
+	Plan     string
 	Title    string
 	Attempt  *Attempt
 	Gates    []Gate
@@ -37,7 +39,8 @@ main{max-width:1100px;margin:0 auto;padding:32px 20px}
 h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:36px 0 8px}
 .outcome{display:inline-block;padding:3px 12px;border-radius:99px;font-weight:600;color:#fff}
 .delivered{background:#1f7a4d}.rejected{background:#b3261e}.needs_person{background:#9a6700}
-pre{white-space:pre-wrap;background:#fff;border:1px solid #dcd9d2;border-radius:8px;padding:12px}
+details{margin:10px 0}summary{cursor:pointer;font-weight:600}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;border:1px solid #dcd9d2;border-radius:8px;padding:12px}
 table{border-collapse:collapse;width:100%;background:#fff;border:1px solid #dcd9d2}
 td,th{padding:6px 10px;border-bottom:1px solid #eceae4;text-align:left;vertical-align:top}
 .pass{color:#1f7a4d;font-weight:600}.fail{color:#b3261e;font-weight:600}
@@ -59,6 +62,8 @@ Question: {{.Record.Question}}{{end}}</pre>
 <table><tr><th>Result</th><th>What had to be true</th><th>Checked by</th><th>Detail</th><th>Evidence</th></tr>
 {{range .Gates}}<tr><td class="{{if .Passed}}pass{{else}}fail{{end}}">{{if .Passed}}pass{{else}}FAIL{{end}}</td><td>{{.Name}}</td><td>{{.Checker}}</td><td>{{.Detail}}</td><td>{{range .Evidence}}<a href="{{.Path}}">{{.Path}}</a><br>{{end}}</td></tr>
 {{end}}</table>
+{{if .Plan}}<details open><summary>The checks the planner wrote for this goal</summary><pre>{{.Plan}}</pre></details>{{end}}
+{{if .Patch}}<details><summary>The change this attempt made</summary><pre>{{.Patch}}</pre></details>{{end}}
 {{range .Pictures}}
 <h3>{{.Page}} <small class="{{if .Gate.Passed}}pass{{else}}fail{{end}}">{{.Gate.Name}}: {{.Gate.Detail}}</small></h3>
 <div class="shots">
@@ -73,13 +78,14 @@ Question: {{.Record.Question}}{{end}}</pre>
 
 func writeReport(record *Record, dir string) error {
 	data := reportData{Record: record}
-	baseline := reportAttempt{Title: "Before the change"}
+	baseline := reportAttempt{Title: "Before the change", Plan: readText(filepath.Join(dir, "baseline", "plan.json"))}
 	byNumber := map[int]*reportAttempt{}
 	var order []*reportAttempt
 	for i := range record.AttemptLog {
 		entry := &reportAttempt{
 			Title:   "Attempt " + strconv.Itoa(record.AttemptLog[i].Number),
 			Attempt: &record.AttemptLog[i],
+			Patch:   readText(filepath.Join(dir, "attempt-"+strconv.Itoa(record.AttemptLog[i].Number), "change.patch")),
 		}
 		byNumber[record.AttemptLog[i].Number] = entry
 		order = append(order, entry)
@@ -109,4 +115,17 @@ func writeReport(record *Record, dir string) error {
 	}
 	defer f.Close()
 	return reportTemplate.Execute(f, data)
+}
+
+const reportTextLimit = 200 * 1024
+
+func readText(path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	if len(raw) > reportTextLimit {
+		return string(raw[:reportTextLimit]) + "\n... cut; the whole file is in the evidence folder"
+	}
+	return string(raw)
 }
