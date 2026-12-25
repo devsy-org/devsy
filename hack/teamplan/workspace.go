@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -46,7 +47,10 @@ func (w *devsyWorkspace) run(ctx context.Context, command string, env []string, 
 	script.WriteString(command)
 	wrapped := fmt.Sprintf("%s workspace exec %s --log-level error --no-status -- sh -c %s",
 		shQuote(w.binary), shQuote(w.id), shQuote(script.String()))
-	return runShell(ctx, w.dir, wrapped, w.env(), logFile)
+	out, code, err := runShell(ctx, w.dir, wrapped, w.env(), logFile)
+	lines := strings.Split(out, "\n")
+	lines = slices.DeleteFunc(lines, func(line string) bool { return strings.HasPrefix(line, `{"kind":`) })
+	return strings.Join(lines, "\n"), code, err
 }
 
 func (w *devsyWorkspace) remove() {

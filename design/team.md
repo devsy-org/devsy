@@ -110,7 +110,7 @@ The same plan also ran two other ways:
 - With `--devsy`, every task and the whole-project checks ran in their own Devsy workspace on Docker, built from the project's `devcontainer.json`: 78 seconds, seven workspaces, all removed at the end.
 - With `--runner`, the goal loop from "Turn a goal into delivered change" did every task in place of the built-in runner, with its own evidence for each. It refused the first version of the plan because the tasks' checks already passed before the change, which was correct: every task needs a check that describes its goal.
 
-Seventeen tests cover the rest: a second process on the same plan, results tested together and split, killed between any two steps, killed with `kill -9` while an agent is working, killed between moving the branch and saving, the plan edited midway, a broken plan edit, a stuck agent, a task that never succeeds, a change outside its paths, checks that turn unstable, and a task that asks a question. A randomized test runs 18 tasks that all insert at the same spot of three shared files, with random dependencies, agents that fail and up to eight random kills per run; in more than 20 runs, with one to five results tested together, it always ended complete, with each task in the result exactly once, after 6 to 14 conflicts.
+Seventeen tests of the plan runner cover the rest: a second process on the same plan, results tested together and split, killed between any two steps, killed with `kill -9` while an agent is working, killed between moving the branch and saving, the plan edited midway, a broken plan edit, a stuck agent, a task that never succeeds, a change outside its paths, checks that turn unstable, and a task that asks a question. A randomized test runs 18 tasks that all insert at the same spot of three shared files, with random dependencies, agents that fail and up to eight random kills per run; in more than 20 runs, with one to five results tested together, it always ended complete, with each task in the result exactly once, after 6 to 14 conflicts.
 
 Timing with every stand-in agent taking 5 seconds:
 
@@ -150,7 +150,48 @@ That gap is exactly the bottom half of this prototype. A coordinator like Orca's
 2. **One call to hand in a result**: "here is the commit for task T, made on base B". Devsy stacks it on the team branch, runs the whole-project checks in a clean workspace, and answers with one record: joined (and the new tip), does not apply (which files, which task got there first), fails combined (which check, the output, what landed meanwhile), or checks unstable. The coordinator forwards the note to the worker with `orca orchestration send --to dispatch:<id>` or retries with `--retry-of`.
 3. **The tip to start the next worker from**, so new work begins on what has already joined.
 
-Could the runner serve it? Half of it. The scheduling half (what may start, retries, reassignment, the plan file) would be unused, because Orca's Run and Tasks already do that. The adding half is what Orca lacks, and in the code it is already separate (`integrate.go`: stack, check, split, publish, with the state and the lock). Exposed as its own command, something like `devsy land`, it would serve Orca, Claude Code's teams, a person with three terminals, and this runner alike. That is the smallest piece of this work that is useful to people who already have an orchestrator, and it does not compete with any of them.
+Could the runner serve it? Half of it. The scheduling half (what may start, retries, reassignment, the plan file) would be unused, because Orca's Run and Tasks already do that. The adding half is what Orca lacks. It is now built as its own call, described next.
+
+## Handing in a result
+
+One call, no plan file, usable from any coordinator's workers:
+
+```
+teamplan land --onto team/shop [--result HEAD] [--task tax] [--goal "..."] [--from main] [--devsy /path/to/devsy] [--json]
+```
+
+It is run in the repository or in any working folder of it, which is where an Orca worker already is. The matching MCP tool is `land_result` (`teamplan mcp`), with the same answer.
+
+What it does, under a lock so that only one result is added at a time:
+
+1. Reads the checks from `.devsy/delivery.json` **as it is on the shared branch**, not as the result has it, so a result cannot loosen the checks it is judged by. A result that changes `.devsy/` is refused. (`--check name=command` overrides, for projects without the file.) This is the same file the goal loop uses.
+2. Merges the result onto the tip of the shared branch in a clean checkout of its own. Nobody's working folder is touched.
+3. Runs the checks there, on the host or with `--devsy` in a fresh workspace built from the project's devcontainer.
+4. If they pass, moves the shared branch to the merge, and only if the branch is still where it was.
+
+The answer is one record:
+
+| outcome | exit | meaning | what the worker does |
+| --- | --- | --- | --- |
+| `added` | 0 | the shared branch holds it; `tip` is the new commit | start further work from the branch |
+| `already_added` | 0 | nothing to do | |
+| `conflict` | 2 | `files` collided; `reason` names whose work got there first | merge the branch, keep what was added, hand in again |
+| `fails_combined` | 2 | the checks pass on the branch and fail with this result; `check` and `output` say how | merge the branch, make both work, hand in again |
+| `checks_unstable` | 3 | the branch fails by itself | nothing; a person looks |
+| `refused` | 3 | no such branch, branch checked out somewhere, no checks, checks changed, or timed out | see `reason` |
+
+For `conflict` and `fails_combined` the record carries `addedSinceYourBase` (each piece of work that joined after this one was started: its task, its goal, the files it changed) and `advice`, a sentence the coordinator can forward to the worker unchanged. That is the short description of the other change that the STALE study found to remove most combined failures.
+
+Design choices worth knowing:
+
+- **No side file holds the history.** Every addition is one merge commit on the shared branch, named after the task, with the goal as its body. "What joined since your base" is read from git, so it is right after a crash and right when someone else moved the branch.
+- **A task that was sent back has the next turn.** For ten minutes (`--turn`), other tasks' calls wait for it. Without this, eight workers on one file needed up to four hand-ins each; with it, never more than two. If the worker does not come back, the turn expires.
+- **The shared branch must not be checked out anywhere**, because moving it would make that folder look changed. The call refuses instead.
+- **Killed in the middle, nothing has happened.** The branch moves in one step at the very end.
+
+Shown with a stand-in coordinator and workers in their own git worktrees (`TestCoordinatorWithTwoWorkersWhoseResultsFailTogether`): `discount` and `tax` each add a function called `Total` and hand in at the same moment. One is added. The other gets `fails_combined` with the compiler's message and the description of the first, is told so by the coordinator, redoes its change and is added. The same was run by hand with the checks in real Devsy workspaces (`demo-hand-in.txt`, about 13 seconds a call).
+
+What it does not do yet: test several results in one go (the plan runner does), take the result out of a workspace as a patch, or restrict the workspace's host access.
 
 ## Not built
 
@@ -167,6 +208,6 @@ Could the runner serve it? Half of it. The scheduling half (what may start, retr
 
 **The strongest reason not to build it.** The hard part is splitting the goal, and that belongs to the model vendors, who are all building teams into their own tools and will keep improving them. Devsy's part is about a thousand lines that any of them can write, nobody has asked for it, and the one production user we know of already runs an orchestrator on top of Devsy and uses Devsy as the place where work runs. Being the best place for a task to run and be checked is the stronger position than being one more orchestrator.
 
-**After comparing with Orca.** The verdict stands and gets sharper. Orca already does planning, dispatch and messaging, with a model as coordinator, and does it for any agent. What neither it nor the agent tools' own teams have is the always-passing branch: a mechanical answer to "does this result join, and if not, why". If one thing from this prototype becomes a Devsy feature, it should be that call, not the scheduler.
+**After comparing with Orca.** The verdict stands and gets sharper. Orca already does planning, dispatch and messaging, with a model as coordinator, and does it for any agent. What neither it nor the agent tools' own teams have is the always-passing branch: a mechanical answer to "does this result join, and if not, why". If one thing from this prototype becomes a Devsy feature, it should be that call, not the scheduler. It is built here as `teamplan land` and holds up under two workers that clash, eight on one file, a kill in the middle and real workspaces, so it is the part I would move into Devsy proper first, as `devsy land` plus an MCP tool.
 
-**Recommendation.** Do not make this the headline of 1.34. Finish the goal loop and `devsy agent` first, because a team is worthless without a trustworthy single task. Then run this prototype once with real agents on a real repository at one and at four agents; if four is not clearly faster for an acceptable cost, keep only the plan runner at one task at a time.
+**Recommendation.** Do not build a Devsy coordinator, and do not make a team the headline of 1.34. Finish the goal loop and `devsy agent` first, because nothing built on a single task is worth more than that task. Then move the hand-in call into Devsy as `devsy land` with its MCP tool, and try it once under Orca with two real workers. Keep the plan runner as an experiment at one task at a time until real agents have run it.

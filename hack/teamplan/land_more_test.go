@@ -163,3 +163,27 @@ func TestManyWorkersHandInAtOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestHandInWithChecksInARealWorkspace(t *testing.T) {
+	devsy := os.Getenv("TEAMPLAN_DEVSY")
+	if devsy == "" {
+		t.Skip("set TEAMPLAN_DEVSY to a devsy program with Docker available")
+	}
+	s := newLandSample(t)
+	s.mustAdd(s.startWorker("price", "Give every item a price", "main"), "--from", "main", "--devsy", devsy)
+	s.mustAdd(s.startWorker("discount", "Total after a percentage discount", "team/shop"), "--devsy", devsy)
+	tax := s.startWorker("tax", "Total with sales tax added", "team/shop~1")
+	if err := tax.work(""); err != nil {
+		t.Fatal(err)
+	}
+	record, _, err := tax.handIn("--devsy", devsy)
+	if err != nil || record.Outcome != landFailsCombined || !strings.Contains(record.Output, "redeclared") {
+		t.Fatalf("tax: %s %v %s", record.Outcome, err, record.Output)
+	}
+	if err := tax.redo(record); err != nil {
+		t.Fatal(err)
+	}
+	if again, _, _ := tax.handIn("--devsy", devsy); again.Outcome != landAdded {
+		t.Fatalf("tax after the redo: %s %s", again.Outcome, again.Reason)
+	}
+}
