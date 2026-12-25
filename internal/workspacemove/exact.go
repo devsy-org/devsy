@@ -1,6 +1,8 @@
 package workspacemove
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -196,8 +198,42 @@ func (e *Engine) copyLayer(ctx context.Context, c ContainerPlan, step *Step) err
 		}
 		step.Bytes += counted.read
 	}
+	for _, dir := range changes.skipped {
+		if err := copyDirectoryEntry(ctx, source, target, c, dir); err != nil {
+			return err
+		}
+	}
 	step.SHA256 = hex.EncodeToString(hasher.Sum(nil))
 	return e.checkLayer(ctx, target, c, changes, step)
+}
+
+func copyDirectoryEntry(ctx context.Context, source, target *client.Client, c ContainerPlan, dir string) error {
+	if dir == "/" {
+		return nil
+	}
+	stream, _, err := source.CopyFromContainer(ctx, c.ID, dir)
+	if err != nil {
+		return fmt.Errorf("read %s from %s: %w", dir, c.Name, err)
+	}
+	header, err := tar.NewReader(stream).Next()
+	_ = stream.Close()
+	if err != nil {
+		return fmt.Errorf("read %s from %s: %w", dir, c.Name, err)
+	}
+	header.Name = path.Base(dir) + "/"
+	var entry bytes.Buffer
+	writer := tar.NewWriter(&entry)
+	if err := writer.WriteHeader(header); err != nil {
+		return err
+	}
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	err = target.CopyToContainer(ctx, c.Name, path.Dir(dir), &entry, container.CopyToContainerOptions{})
+	if err != nil {
+		return fmt.Errorf("set owner and mode of %s in %s: %w", dir, c.Name, err)
+	}
+	return nil
 }
 
 func (e *Engine) checkLayer(
