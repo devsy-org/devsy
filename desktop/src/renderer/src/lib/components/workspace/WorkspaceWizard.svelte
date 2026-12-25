@@ -29,6 +29,8 @@ import { badgeVariants } from "$lib/components/ui/badge/index.js"
 import LanguageIcon from "$lib/components/workspace/LanguageIcon.svelte"
 import ImagePicker from "$lib/components/workspace/ImagePicker.svelte"
 import AgentPicker from "$lib/components/workspace/AgentPicker.svelte"
+import AgentLauncher from "$lib/components/workspace/AgentLauncher.svelte"
+import { launchableAgents } from "$lib/utils/agents.js"
 import WorkspaceResources from "$lib/components/workspace/WorkspaceResources.svelte"
 import { agentFeatures, imageCatalog } from "$lib/stores/imageCatalog.js"
 import ConfirmDialog from "$lib/components/layout/ConfirmDialog.svelte"
@@ -1670,6 +1672,16 @@ function selectTemplate(t: { name: string; source: string }) {
 
       {:else if currentStep === "launch"}
         <div class="space-y-4">
+          {#if launchSuccess && launchedWorkspaceId && chosenAgents.length > 0}
+            <AgentLauncher
+              agents={launchableAgents(chosenAgents)}
+              onOpen={(agent) => {
+                const id = launchedWorkspaceId
+                open = false
+                if (id) goto(`/workspaces/${id}?agent=${agent.id}`)
+              }}
+            />
+          {/if}
           {#if launchSuccess && launchedWorkspaceId}
             {@const launched = $workspaces.find((ws) => ws.id === launchedWorkspaceId)}
             <FailedHookNotice
