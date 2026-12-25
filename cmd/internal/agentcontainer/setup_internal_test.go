@@ -27,11 +27,9 @@ import (
 func TestCompressSetupInfoPreservesSubstitutedValues(t *testing.T) {
 	info := &config.Result{
 		MergedConfig: &config.MergedDevContainerConfig{
-			DevContainerConfigBase: config.DevContainerConfigBase{
-				RemoteEnv: map[string]*string{
-					"PATH": new("/usr/local/bin:/usr/bin:/bin"),
-					"HOME": new("/home/testuser"),
-				},
+			RemoteEnv: map[string]*string{
+				"PATH": new("/usr/local/bin:/usr/bin:/bin"),
+				"HOME": new("/home/testuser"),
 			},
 		},
 		ContainerDetails: &config.ContainerDetails{
@@ -232,10 +230,8 @@ func TestSyncMounts_SnapshotMultiMountFailsLoudly(t *testing.T) {
 			WorkspaceMount: "type=bind,target=" + filepath.Join(dest, "workspaces/e2e"),
 		},
 		MergedConfig: &config.MergedDevContainerConfig{
-			NonComposeBase: config.NonComposeBase{
-				Mounts: []*config.Mount{
-					{Type: "bind", Source: "/host/extra", Target: filepath.Join(dest, "extra")},
-				},
+			Mounts: []*config.Mount{
+				{Type: "bind", Source: "/host/extra", Target: filepath.Join(dest, "extra")},
 			},
 		},
 	}

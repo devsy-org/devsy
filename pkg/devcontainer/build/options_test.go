@@ -21,10 +21,8 @@ func substitutedConfig(cfg *config.DevContainerConfig) *config.SubstitutedConfig
 func TestNewOptions_CacheFrom_ConfigOnly(t *testing.T) {
 	params := NewOptionsParams{
 		ParsedConfig: substitutedConfig(&config.DevContainerConfig{
-			DockerfileContainer: config.DockerfileContainer{
-				Build: &config.ConfigBuildOptions{
-					CacheFrom: types.StrArray{testCacheImage, testOtherCacheImage},
-				},
+			Build: &config.ConfigBuildOptions{
+				CacheFrom: types.StrArray{testCacheImage, testOtherCacheImage},
 			},
 		}),
 		Options: provider.BuildOptions{},
@@ -47,10 +45,8 @@ func TestNewOptions_CacheFrom_ConfigOnly(t *testing.T) {
 func TestNewOptions_CacheFrom_CLIAndConfig(t *testing.T) {
 	params := NewOptionsParams{
 		ParsedConfig: substitutedConfig(&config.DevContainerConfig{
-			DockerfileContainer: config.DockerfileContainer{
-				Build: &config.ConfigBuildOptions{
-					CacheFrom: types.StrArray{testCacheImage},
-				},
+			Build: &config.ConfigBuildOptions{
+				CacheFrom: types.StrArray{testCacheImage},
 			},
 		}),
 		Options: provider.BuildOptions{
@@ -99,10 +95,8 @@ func TestNewOptions_CacheFrom_CLIOnly(t *testing.T) {
 func TestNewOptions_CacheFrom_CLIOverridesConfig(t *testing.T) {
 	params := NewOptionsParams{
 		ParsedConfig: substitutedConfig(&config.DevContainerConfig{
-			DockerfileContainer: config.DockerfileContainer{
-				Build: &config.ConfigBuildOptions{
-					CacheFrom: types.StrArray{testCacheImage, testOtherCacheImage},
-				},
+			Build: &config.ConfigBuildOptions{
+				CacheFrom: types.StrArray{testCacheImage, testOtherCacheImage},
 			},
 		}),
 		Options: provider.BuildOptions{
@@ -130,10 +124,8 @@ func TestNewOptions_CacheFrom_CLIOverridesConfig(t *testing.T) {
 func TestNewOptions_CacheFrom_CLIOverridesConfigWithRegistryCache(t *testing.T) {
 	params := NewOptionsParams{
 		ParsedConfig: substitutedConfig(&config.DevContainerConfig{
-			DockerfileContainer: config.DockerfileContainer{
-				Build: &config.ConfigBuildOptions{
-					CacheFrom: types.StrArray{testCacheImage},
-				},
+			Build: &config.ConfigBuildOptions{
+				CacheFrom: types.StrArray{testCacheImage},
 			},
 		}),
 		Options: provider.BuildOptions{

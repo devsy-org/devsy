@@ -437,9 +437,7 @@ func (suite *ExtendTestSuite) TestFeatureOrder_TrueCircularDependencyStillDetect
 
 func (suite *ExtendTestSuite) TestComputeFeatureOrder_NoOverride() {
 	devContainer := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			OverrideFeatureInstallOrder: []string{},
-		},
+		OverrideFeatureInstallOrder: []string{},
 	}
 
 	features := []*config.FeatureSet{
@@ -475,9 +473,7 @@ func (suite *ExtendTestSuite) TestComputeFeatureOrder_NoOverride() {
 
 func (suite *ExtendTestSuite) TestComputeFeatureOrder_OverrideViolatesDependsOn() {
 	devContainer := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			OverrideFeatureInstallOrder: []string{testFeatureA, testFeatureB},
-		},
+		OverrideFeatureInstallOrder: []string{testFeatureA, testFeatureB},
 	}
 
 	features := []*config.FeatureSet{
@@ -498,9 +494,7 @@ func (suite *ExtendTestSuite) TestComputeFeatureOrder_OverrideViolatesDependsOn(
 
 func (suite *ExtendTestSuite) TestComputeFeatureOrder_ValidOverride() {
 	devContainer := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			OverrideFeatureInstallOrder: []string{testFeatureB, testFeatureA},
-		},
+		OverrideFeatureInstallOrder: []string{testFeatureB, testFeatureA},
 	}
 
 	features := []*config.FeatureSet{
@@ -522,9 +516,7 @@ func (suite *ExtendTestSuite) TestComputeFeatureOrder_ValidOverride() {
 
 func (suite *ExtendTestSuite) TestComputeFeatureOrder_PartialOverride() {
 	devContainer := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			OverrideFeatureInstallOrder: []string{testFeatureC},
-		},
+		OverrideFeatureInstallOrder: []string{testFeatureC},
 	}
 
 	features := []*config.FeatureSet{
@@ -566,9 +558,7 @@ func (suite *ExtendTestSuite) TestBuildOverridePriority() {
 
 func (suite *ExtendTestSuite) TestOverridePriorityAffectsSortOrder() {
 	devContainer := &config.DevContainerConfig{
-		DevContainerConfigBase: config.DevContainerConfigBase{
-			OverrideFeatureInstallOrder: []string{testFeatureC, testFeatureA},
-		},
+		OverrideFeatureInstallOrder: []string{testFeatureC, testFeatureA},
 	}
 
 	features := []*config.FeatureSet{
@@ -620,9 +610,7 @@ func (suite *ExtendTestSuite) TestContainsFeature() {
 func (suite *ExtendTestSuite) TestFindContainerUsersUsesMetadataAndImageUserFallbacks() {
 	effectiveMetadata := &config.ImageMetadataConfig{
 		Config: []*config.ImageMetadata{{
-			DevContainerConfigBase: config.DevContainerConfigBase{
-				RemoteUser: "vscode",
-			},
+			RemoteUser: "vscode",
 		}},
 	}
 
