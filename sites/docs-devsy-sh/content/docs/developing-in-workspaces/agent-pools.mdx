@@ -77,7 +77,7 @@ In a second terminal, as the same user:
 devsy pool run my-agents -f pool.yaml --agent test
 ```
 
-The command prints the job's output and exits with its exit code. If the pool refuses a job, the error carries a code such as `pool_full`, which `--log-format json` reports in the `code` field of the error it writes to stderr.
+The command prints the job's output when the job ends, and exits with its exit code. If you stop the pool while a job runs, the job is interrupted: `pool run` prints the output so far, says that the pool shut down, and exits with code 130. If the pool refuses a job, the error carries a code such as `pool_full`, which `--log-format json` reports in the `code` field of the error it writes to stderr.
 
 - `--prompt-file task.txt` sends a file to the agent on standard input.
 - `--patch changes.patch` writes the agent's file changes to a file. Apply it with `git apply changes.patch`. New files that `.gitignore` excludes are left out, and a patch is limited to 16 MiB. Review a patch before you apply it, as you would any change from someone you do not trust.
@@ -116,7 +116,23 @@ spec:
 
 The pool reads secrets when it starts. It supports `inject` credentials only.
 
-A route allows every path on its upstream, so a job can do anything the key can do there. Use a key with only the permissions the job needs, and an upstream you trust not to send request headers back in its responses.
+Without `allow`, a route forwards every request to its upstream, so a job can do anything the key can do there. To limit that, list the requests the job needs:
+
+```yaml
+      route:
+        name: anthropic
+        upstream: https://api.anthropic.com
+        header: x-api-key
+        allow:
+          - methods: [POST]
+            paths: [/v1/messages]
+          - methods: [GET]
+            paths: ["/v1/models/*"]
+```
+
+A request must match one rule, or the route answers `403` and the key is not sent. A path matches exactly, or everything below it when it ends in `/*`. Leave out `methods` to allow every method. With `allow` set, the route also refuses paths that contain `%` escapes, `..` or empty segments, because a service could read those differently than the rule does. Rules do not look at the query string or the request body.
+
+Still use a key with only the permissions the job needs, and an upstream you trust not to send request headers back in its responses.
 
 The agent's program must be part of the dev container, for example through a feature or a Dockerfile.
 
