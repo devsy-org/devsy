@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -32,6 +33,8 @@ import (
 const (
 	goosWindows     = "windows"
 	projectNameFlag = "--project-name"
+
+	projectDirectoryFlag = "--project-directory"
 )
 
 var (
@@ -325,11 +328,7 @@ func (h *ComposeHelper) RunWithOutput(
 }
 
 func (h *ComposeHelper) Stop(ctx context.Context, projectName string, args []string) error {
-	buildArgs := []string{projectNameFlag, projectName}
-	buildArgs = append(buildArgs, args...)
-	buildArgs = append(buildArgs, "stop")
-
-	_, err := runComposeCmd(h.buildCmd(ctx, buildArgs...))
+	_, err := runComposeCmd(h.teardownCmd(ctx, projectName, args, "stop"))
 	return err
 }
 
@@ -339,14 +338,12 @@ func (h *ComposeHelper) Remove(
 	args []string,
 	removeVolumes bool,
 ) error {
-	buildArgs := []string{projectNameFlag, projectName}
-	buildArgs = append(buildArgs, args...)
-	buildArgs = append(buildArgs, "down")
+	command := []string{"down"}
 	if removeVolumes {
-		buildArgs = append(buildArgs, "--volumes")
+		command = append(command, "--volumes")
 	}
 
-	_, err := runComposeCmd(h.buildCmd(ctx, buildArgs...))
+	_, err := runComposeCmd(h.teardownCmd(ctx, projectName, args, command...))
 	return err
 }
 
@@ -413,6 +410,32 @@ func (h *ComposeHelper) GetProjectName(runnerID string) string {
 // fallback for compose project names).
 func (h *ComposeHelper) SanitizeProjectName(name string) string {
 	return h.toProjectName(name)
+}
+
+func (h *ComposeHelper) teardownCmd(
+	ctx context.Context,
+	projectName string,
+	args []string,
+	command ...string,
+) *exec.Cmd {
+	args = slices.Clone(args)
+	directory := ""
+	if i := slices.Index(args, projectDirectoryFlag); i >= 0 && i+1 < len(args) &&
+		h.isPodmanCompose(ctx) {
+		directory = args[i+1]
+		args = slices.Delete(args, i, i+2)
+	}
+
+	cmd := h.buildCmd(ctx, slices.Concat([]string{projectNameFlag, projectName}, args, command)...)
+	if info, err := os.Stat(directory); err == nil && info.IsDir() {
+		cmd.Dir = directory
+	}
+	return cmd
+}
+
+func (h *ComposeHelper) isPodmanCompose(ctx context.Context) bool {
+	out, err := h.buildCmd(ctx, "version").CombinedOutput()
+	return err == nil && strings.Contains(string(out), "podman-compose")
 }
 
 func (h *ComposeHelper) toProjectName(projectName string) string {
