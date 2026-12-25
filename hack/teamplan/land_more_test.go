@@ -61,6 +61,31 @@ func TestHandInThroughTheMCPTool(t *testing.T) {
 	if record.Outcome != landFailsCombined || len(record.Since) != 1 || record.Since[0].Goal != discount.goal || record.Advice == "" {
 		t.Fatalf("tax: %+v", record)
 	}
+	if err := tax.redo(record); err != nil {
+		t.Fatal(err)
+	}
+	changelog := s.startWorker("changelog", "Start a changelog", "team/shop")
+	if err := changelog.work(""); err != nil {
+		t.Fatal(err)
+	}
+	result, err := session.CallTool(ctx, &sdkmcp.CallToolParams{Name: "land_results", Arguments: map[string]any{
+		"repo": s.repo, "onto": "team/shop", "results": []map[string]any{
+			{"result": "work/tax", "task": "tax", "goal": tax.goal},
+			{"result": "work/changelog", "task": "changelog", "goal": changelog.goal},
+		},
+	}})
+	if err != nil || result.IsError || len(result.Content) == 0 {
+		t.Fatalf("land_results failed: %v %+v", err, result)
+	}
+	var answer struct {
+		Results []LandRecord `json:"results"`
+	}
+	if err := json.Unmarshal([]byte(result.Content[0].(*sdkmcp.TextContent).Text), &answer); err != nil {
+		t.Fatal(err)
+	}
+	if len(answer.Results) != 2 || answer.Results[0].Outcome != landAdded || answer.Results[1].Outcome != landAdded || answer.Results[0].Tip != answer.Results[1].Tip {
+		t.Fatalf("together through the tool: %+v", answer.Results)
+	}
 }
 
 func TestHandInSurvivesBeingKilledWhileChecking(t *testing.T) {
