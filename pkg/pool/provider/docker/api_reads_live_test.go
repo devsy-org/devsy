@@ -28,6 +28,25 @@ func TestAPIReadsMatchTheCLIOnALiveDaemon(t *testing.T) {
 		require.NoError(t, err, args)
 		return string(fast), string(slow)
 	}
+	for _, daemon := range [][]string{
+		{verbVersion, flagFormat, formatServerVersion},
+		{verbInfo, flagFormat, formatOS},
+		{verbInfo, flagFormat, formatRuntime},
+	} {
+		fast, slow := both(daemon...)
+		require.Equal(t, slow, fast, daemon)
+	}
+	images, err := cli.Run(ctx, nounImage, "ls", flagQuiet, flagNoTrunc)
+	require.NoError(t, err)
+	for digest := range strings.FieldsSeq(string(images)) {
+		fastID, slowID := both(nounImage, verbImageInspect, flagFormat, formatImageID, "--", digest)
+		require.Equal(t, slowID, fastID)
+		config := []string{nounImage, verbImageInspect, flagFormat, formatImageConfig, "--", digest}
+		fastConfig, slowConfig := both(config...)
+		requireCovers(t, slowConfig, fastConfig)
+		fastArray, slowArray := both(nounImage, verbImageInspect, "--", digest)
+		requireCovers(t, slowArray, fastArray)
+	}
 	for _, kind := range [][]string{
 		{nounContainer, "ls", flagAll, flagQuiet, flagNoTrunc},
 		{kindNetwork, "ls", flagQuiet, flagNoTrunc},
@@ -49,7 +68,7 @@ func TestAPIReadsMatchTheCLIOnALiveDaemon(t *testing.T) {
 	}
 }
 
-var keysTheProviderNeverReads = []string{"Status", "Storage"}
+var keysTheProviderNeverReads = []string{"Status", "Storage", "Identity"}
 
 func requireCovers(t *testing.T, cli, api string) {
 	t.Helper()
