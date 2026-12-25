@@ -115,6 +115,10 @@ func (s *session) open(name string) (*compare.Comparison, func(), error) {
 		return nil, nil, err
 	}
 	c, err := s.store.Load(name)
+	if err == nil && c.PID != 0 {
+		c.PID = 0
+		err = s.store.Save(c)
+	}
 	if err != nil {
 		unlock()
 		return nil, nil, err

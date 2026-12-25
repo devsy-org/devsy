@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	comparecmd "github.com/devsy-org/devsy/cmd/compare"
@@ -103,7 +104,7 @@ func positive(value int) string {
 	return strconv.Itoa(value)
 }
 
-type startProcess func(args []string, logPath string) error
+type startProcess func(args []string, logPath string) (<-chan error, error)
 
 func (cmd *ServeCmd) compareStart(
 	in compareStartInput, start startProcess,
@@ -127,13 +128,53 @@ func (cmd *ServeCmd) compareStart(
 	if err := os.MkdirAll(store.Root, batch.DirPerm); err != nil {
 		return compareStartOutput{}, fmt.Errorf("create comparison directory: %w", err)
 	}
-	if err := start(append(cmd.globalArgs(), in.args()...), logPath); err != nil {
+	exited, err := start(append(cmd.globalArgs(), in.args()...), logPath)
+	if err != nil {
+		return compareStartOutput{}, err
+	}
+	if err := waitForComparison(store, in.Name, logPath, exited); err != nil {
 		return compareStartOutput{}, err
 	}
 	return compareStartOutput{
 		Name: in.Name, Log: logPath,
 		Next: "Started in the background. Poll compare_status until running is false.",
 	}, nil
+}
+
+const (
+	compareStartWait = 10 * time.Second
+	compareStartPoll = 50 * time.Millisecond
+	maxStartLog      = 2 << 10
+)
+
+func waitForComparison(store compare.Store, name, logPath string, exited <-chan error) error {
+	timeout := time.After(compareStartWait)
+	for {
+		if _, err := store.Load(name); err == nil {
+			return nil
+		}
+		select {
+		case <-exited:
+			if _, err := store.Load(name); err == nil {
+				return nil
+			}
+			return fmt.Errorf("the comparison did not start: %s", logTail(logPath))
+		case <-timeout:
+			return nil
+		case <-time.After(compareStartPoll):
+		}
+	}
+}
+
+func logTail(path string) string {
+	data, err := os.ReadFile(path) //nolint:gosec // built from the validated comparison name
+	if err != nil {
+		return err.Error()
+	}
+	if len(data) > maxStartLog {
+		data = data[len(data)-maxStartLog:]
+	}
+	return strings.ToValidUTF8(strings.TrimSpace(batch.Printable(string(data))), "")
 }
 
 func (cmd *ServeCmd) globalArgs() []string {
@@ -147,25 +188,26 @@ func (cmd *ServeCmd) globalArgs() []string {
 	return global
 }
 
-func startDetached(args []string, logPath string) error {
+func startDetached(args []string, logPath string) (<-chan error, error) {
 	binary, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("find the devsy program: %w", err)
+		return nil, fmt.Errorf("find the devsy program: %w", err)
 	}
 	//nolint:gosec // the path is built from the validated comparison name
 	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, batch.FilePerm)
 	if err != nil {
-		return fmt.Errorf("create log: %w", err)
+		return nil, fmt.Errorf("create log: %w", err)
 	}
 	defer func() { _ = log.Close() }()
 	child := exec.Command(binary, args...) //nolint:gosec,noctx // runs this program again, detached
 	child.Stdout, child.Stderr = log, log
 	detach(child)
 	if err := child.Start(); err != nil {
-		return fmt.Errorf("start the comparison: %w", err)
+		return nil, fmt.Errorf("start the comparison: %w", err)
 	}
-	go func() { _ = child.Wait() }()
-	return nil
+	exited := make(chan error, 1)
+	go func() { exited <- child.Wait() }()
+	return exited, nil
 }
 
 func (cmd *ServeCmd) compareStatus(ctx context.Context, name string) (compareStatusOutput, error) {
