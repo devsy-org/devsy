@@ -229,6 +229,8 @@ func withoutPasswords(
 		state := *entry.State
 		state.Options = provider2.MaskPasswordValues(state.Options, definitions)
 		state.DynamicOptions = provider2.MaskPasswordDefaults(state.DynamicOptions)
+		state.RetainedOptions = nil
+		state.RetainedSource = ""
 		entry.State = &state
 	}
 	return entry

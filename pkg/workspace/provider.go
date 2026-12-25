@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -579,6 +580,10 @@ func cleanupOldOptions(
 		return
 	}
 
+	if providerState.RetainedSource != optionSource(providerConfig) {
+		providerState.RetainedOptions = nil
+		providerState.RetainedSource = ""
+	}
 	restoreRetainedOptions(providerState, providerConfig)
 	for optionName := range providerState.Options {
 		if _, ok := providerConfig.Options[optionName]; !ok {
@@ -596,6 +601,10 @@ func retainOldOptions(
 		return
 	}
 
+	if source := optionSource(providerConfig); providerState.RetainedSource != source {
+		providerState.RetainedOptions = nil
+		providerState.RetainedSource = source
+	}
 	for optionName, value := range providerState.Options {
 		if _, ok := providerConfig.Options[optionName]; ok {
 			continue
@@ -605,6 +614,11 @@ func retainOldOptions(
 		}
 		providerState.RetainedOptions[optionName] = value
 	}
+}
+
+func optionSource(providerConfig *provider.ProviderConfig) string {
+	source := providerConfig.Source
+	return cmp.Or(source.Github, source.URL, source.File, source.Raw)
 }
 
 func restoreRetainedOptions(
