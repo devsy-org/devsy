@@ -45,6 +45,16 @@ func waitForPodCount(
 	return list
 }
 
+func kubectlValue(ctx context.Context, kind, path string) string {
+	//nolint:gosec // e2e harness command by design
+	out, err := exec.CommandContext(
+		ctx, "kubectl", "get", kind, "-n", "devsy", "-o", "jsonpath="+path,
+	).Output()
+	framework.ExpectNoError(err)
+
+	return string(out)
+}
+
 var _ = ginkgo.Describe(
 	"testing up command for kubernetes provider",
 	ginkgo.Label("up-provider-kubernetes"),
@@ -56,6 +66,49 @@ var _ = ginkgo.Describe(
 			initialDir, err = os.Getwd()
 			framework.ExpectNoError(err)
 		})
+
+		ginkgo.It("applies devcontainer settings to the pod", func(ctx context.Context) {
+			f := framework.NewDefaultFramework(initialDir + "/bin")
+			tempDir := framework.CopyTestdata("tests/up/testdata/kubernetes-settings", initialDir)
+
+			_ = f.DevsyProviderDelete(ctx, "kubernetes")
+			err := f.DevsyProviderAdd(ctx, "kubernetes", "-o", "KUBERNETES_NAMESPACE=devsy")
+			framework.ExpectNoError(err)
+			ginkgo.DeferCleanup(func(cleanupCtx context.Context) {
+				err := f.DevsyProviderDelete(cleanupCtx, "kubernetes")
+				framework.ExpectNoError(err)
+			})
+
+			err = f.DevsyUp(ctx, tempDir)
+			framework.ExpectNoError(err)
+			ginkgo.DeferCleanup(func(cleanupCtx context.Context) {
+				err := f.DevsyWorkspaceDelete(cleanupCtx, tempDir)
+				framework.ExpectNoError(err)
+			})
+
+			waitForPodCount(ctx, "devsy", 1, "Expect 1 pod")
+			framework.ExpectEqual(
+				kubectlValue(ctx, "pod", "{.items[0].spec.shareProcessNamespace}"), "true",
+			)
+			framework.ExpectEqual(
+				kubectlValue(ctx, "pod",
+					"{.items[0].spec.containers[0].securityContext.seccompProfile.type}"),
+				"Unconfined",
+			)
+			framework.ExpectEqual(
+				kubectlValue(ctx, "pod",
+					"{.items[0].spec.containers[0].resources.requests.cpu}"),
+				"1",
+			)
+			framework.ExpectEqual(
+				kubectlValue(ctx, "pod",
+					"{.items[0].spec.containers[0].resources.requests.memory}"),
+				"256Mi",
+			)
+			framework.ExpectEqual(
+				kubectlValue(ctx, "pvc", "{.items[0].spec.resources.requests.storage}"), "12Gi",
+			)
+		}, ginkgo.SpecTimeout(framework.TimeoutShort()))
 
 		ginkgo.It("runs devsy in Kubernetes", func(ctx context.Context) {
 			f := framework.NewDefaultFramework(initialDir + "/bin")

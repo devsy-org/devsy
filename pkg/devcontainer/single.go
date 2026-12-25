@@ -678,6 +678,10 @@ func (r *runner) validateImageRun(
 // returning warnings. Unmet requirements error unless SkipHostRequirements is
 // set, in which case the error is downgraded to a warning.
 func (r *runner) newContainerHostWarnings(p *resolveParams) ([]string, error) {
+	if _, ok := r.driver.(driver.HostRequirementsScheduler); ok {
+		return nil, nil
+	}
+
 	hostWarnings, hostErr := config.ValidateHostRequirements(
 		p.parsedConfig.Config.HostRequirements,
 		config.SystemHostInfo{},
@@ -1119,13 +1123,14 @@ func (r *runner) getDockerlessRunOptions(
 			metadata.ImageMetadataLabel + "=" + string(marshalled),
 			config.UserLabel + "=" + buildInfo.Dockerless.User,
 		},
-		Privileged:     mergedConfig.Privileged,
-		Init:           mergedConfig.Init,
-		WorkspaceMount: workspaceMountPtr,
-		Mounts:         mounts,
-		Userns:         substitutionContext.Userns,
-		UidMap:         substitutionContext.UidMap,
-		GidMap:         substitutionContext.GidMap,
+		Privileged:       mergedConfig.Privileged,
+		Init:             mergedConfig.Init,
+		HostRequirements: r.requestedHostRequirements(mergedConfig),
+		WorkspaceMount:   workspaceMountPtr,
+		Mounts:           mounts,
+		Userns:           substitutionContext.Userns,
+		UidMap:           substitutionContext.UidMap,
+		GidMap:           substitutionContext.GidMap,
 	}, nil
 }
 
@@ -1214,7 +1219,19 @@ func (r *runner) getRunOptions(
 		UidMap:          substitutionContext.UidMap,
 		GidMap:          substitutionContext.GidMap,
 		Platform:        r.workspaceConfig.CLIOptions.RunPlatform,
+
+		HostRequirements: r.requestedHostRequirements(mergedConfig),
 	}, nil
+}
+
+func (r *runner) requestedHostRequirements(
+	mergedConfig *config.MergedDevContainerConfig,
+) *config.HostRequirements {
+	if r.workspaceConfig != nil && r.workspaceConfig.CLIOptions.SkipHostRequirements {
+		return nil
+	}
+
+	return mergedConfig.HostRequirements
 }
 
 // resolveContainerEnv resolves ${containerEnv:VAR} references in containerEnv

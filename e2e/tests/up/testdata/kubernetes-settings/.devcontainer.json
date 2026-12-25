@@ -1,0 +1,11 @@
+{
+  "name": "Kubernetes settings",
+  "image": "ghcr.io/devsy-org/test-images/go:1",
+  "init": true,
+  "securityOpt": ["seccomp=unconfined"],
+  "hostRequirements": {
+    "cpus": 1,
+    "memory": "256mb",
+    "storage": "12gb"
+  }
+}
