@@ -3,6 +3,7 @@ package batch
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -34,6 +35,9 @@ func (g hostGit) run(ctx context.Context, call gitCall, args ...string) error {
 	cmd.Stdout = call.stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+			return fmt.Errorf("git %s: %s: %s", args[0], exit, strings.TrimSpace(stderr.String()))
+		}
 		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	return nil
