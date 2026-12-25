@@ -401,7 +401,6 @@ const (
 	WaitingExit        = "waiting-exit"
 	LoginExit          = "login-exit"
 	RetryFailed        = "retry-failed"
-	TrustRepository    = "trust-repository"
 	Branch             = "branch"
 	Message            = "message"
 )
