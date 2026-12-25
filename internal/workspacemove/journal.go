@@ -74,22 +74,23 @@ type BindPlan struct {
 }
 
 type Journal struct {
-	ID          string          `json:"id"`
-	Selector    string          `json:"selector"`
-	Source      Host            `json:"source"`
-	Target      Host            `json:"target"`
-	HelperImage string          `json:"helperImage"`
-	KeepImages  bool            `json:"keepImages,omitempty"`
-	State       string          `json:"state"`
-	StartedAt   time.Time       `json:"startedAt"`
-	UpdatedAt   time.Time       `json:"updatedAt"`
-	Containers  []ContainerPlan `json:"containers"`
-	Networks    []NetworkPlan   `json:"networks,omitempty"`
-	Volumes     []VolumePlan    `json:"volumes,omitempty"`
-	Binds       []BindPlan      `json:"binds,omitempty"`
-	NotMoved    []string        `json:"notMoved,omitempty"`
-	Steps       []Step          `json:"steps"`
-	LastError   string          `json:"lastError,omitempty"`
+	ID          string            `json:"id"`
+	Selector    string            `json:"selector"`
+	Source      Host              `json:"source"`
+	Target      Host              `json:"target"`
+	HelperImage string            `json:"helperImage"`
+	KeepImages  bool              `json:"keepImages,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
+	State       string            `json:"state"`
+	StartedAt   time.Time         `json:"startedAt"`
+	UpdatedAt   time.Time         `json:"updatedAt"`
+	Containers  []ContainerPlan   `json:"containers"`
+	Networks    []NetworkPlan     `json:"networks,omitempty"`
+	Volumes     []VolumePlan      `json:"volumes,omitempty"`
+	Binds       []BindPlan        `json:"binds,omitempty"`
+	NotMoved    []string          `json:"notMoved,omitempty"`
+	Steps       []Step            `json:"steps"`
+	LastError   string            `json:"lastError,omitempty"`
 
 	path string
 }
