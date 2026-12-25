@@ -175,6 +175,9 @@ func (e *Engine) recover() error {
 		}
 		e.state.Integrating = nil
 	}
+	if killed := killLeftovers(filepath.Join(e.Dir, "pids")); killed > 0 {
+		e.note("", "restart", fmt.Sprintf("stopped %d agents that an earlier run left behind", killed))
+	}
 	e.requeueRunning("restart")
 	return nil
 }
@@ -411,6 +414,22 @@ func (e *Engine) landedSince(base string) []string {
 	return ids
 }
 
+func (e *Engine) describeLanded(tasks []string) string {
+	var b strings.Builder
+	for _, step := range e.state.Sequence {
+		if !slices.Contains(tasks, step.Task) {
+			continue
+		}
+		goal := ""
+		if spec := e.plan.Task(step.Task); spec != nil {
+			goal = firstLine(spec.Goal)
+		}
+		files, _ := git(e.integ, "diff", "--name-only", step.Head+"^", step.Head)
+		fmt.Fprintf(&b, "Added since you started: %s (%s) changed %s\n", step.Task, goal, strings.ReplaceAll(files, "\n", ", "))
+	}
+	return b.String()
+}
+
 func (e *Engine) whoChanged(tasks, files []string) []string {
 	var touching []string
 	for _, step := range e.state.Sequence {
@@ -465,7 +484,7 @@ func (e *Engine) integrate(ctx context.Context, id string) {
 		pop()
 		e.note(id, "conflict", fmt.Sprintf("edits %s, which %s changed first", files, others))
 		e.retry(t, fmt.Sprintf("Your change no longer applies: %s also changed in tasks that finished first (%s). "+
-			"Make the change again on the new base and keep what they added.", files, others), false)
+			"Make the change again on the new base and keep what they added.\n%s", files, others, e.describeLanded(landed)), false)
 		e.save()
 		return
 	}
@@ -486,7 +505,7 @@ func (e *Engine) integrate(ctx context.Context, id string) {
 			}
 			e.note(id, "combined_failed", fmt.Sprintf("passes alone, but %s fails once it joins %s", check.Name, on))
 			e.retry(t, fmt.Sprintf("Your change passed its own checks, but the whole project's check %q fails when it is combined with %s:\n%s\n"+
-				"Make the change again on the new base so that both work together.", check.Name, on, tail(out, 15)), false)
+				"Make the change again on the new base so that both work together.\n%s", check.Name, on, tail(out, 15), e.describeLanded(landed)), false)
 			e.save()
 			return
 		}

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -39,7 +41,7 @@ func tail(text string, lines int) string {
 	return strings.Join(parts, "\n")
 }
 
-func runShell(ctx context.Context, dir, command string, env []string, logFile string) (string, int, error) {
+func runShell(ctx context.Context, dir, command string, env []string, logFile string, pidFile ...string) (string, int, error) {
 	cmd := exec.Command("sh", "-c", command)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
@@ -49,6 +51,10 @@ func runShell(ctx context.Context, dir, command string, env []string, logFile st
 	cmd.Stderr = &out
 	if err := cmd.Start(); err != nil {
 		return "", -1, err
+	}
+	for _, file := range pidFile {
+		_ = os.WriteFile(file, []byte(strconv.Itoa(cmd.Process.Pid)), 0o644)
+		defer os.Remove(file)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -79,4 +85,22 @@ func runShell(ctx context.Context, dir, command string, env []string, logFile st
 		}
 	}
 	return out.String(), code, err
+}
+
+func killLeftovers(dir string) int {
+	files, _ := filepath.Glob(filepath.Join(dir, "*.pid"))
+	killed := 0
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 1 {
+			if syscall.Kill(-pid, syscall.SIGKILL) == nil {
+				killed++
+			}
+		}
+		_ = os.Remove(file)
+	}
+	return killed
 }

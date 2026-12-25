@@ -98,6 +98,8 @@ func (r *standinRunner) Run(ctx context.Context, task TaskFile, agentName string
 	if err := os.MkdirAll(evidence, 0o755); err != nil {
 		return rejected(task, err.Error())
 	}
+	rawTask, _ := json.MarshalIndent(task, "", "  ")
+	_ = os.WriteFile(filepath.Join(evidence, "task.json"), rawTask, 0o644)
 	record := Record{ID: task.ID, BaseCommit: task.Base, Attempts: 1, EvidenceDir: evidence, Branch: "goal/" + task.ID}
 	finish := func(outcome, reason string) Record {
 		record.Outcome = outcome
@@ -120,7 +122,9 @@ func (r *standinRunner) Run(ctx context.Context, task TaskFile, agentName string
 		"DEVSY_ANSWER=" + task.Answer,
 	}
 	agentLog := filepath.Join(evidence, "agent.log")
-	out, code, err := runShell(ctx, work, task.Agent, env, agentLog)
+	pids := filepath.Join(r.dir, "pids")
+	_ = os.MkdirAll(pids, 0o755)
+	out, code, err := runShell(ctx, work, task.Agent, env, agentLog, filepath.Join(pids, task.ID+".pid"))
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return finish(outcomeRejected, "agent "+agentName+" was stuck and stopped at the time limit")

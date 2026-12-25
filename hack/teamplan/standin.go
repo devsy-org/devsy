@@ -57,6 +57,9 @@ func cmdStandin(args []string) error {
 	if err := json.Unmarshal(raw, &ops); err != nil {
 		return err
 	}
+	if work, err := time.ParseDuration(os.Getenv("TEAMPLAN_STANDIN_WORK")); err == nil {
+		time.Sleep(work)
+	}
 	for _, op := range ops {
 		if op.Agent != "" && op.Agent != *as {
 			continue

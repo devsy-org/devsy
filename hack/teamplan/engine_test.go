@@ -205,6 +205,29 @@ func TestRestartBetweenBranchUpdateAndSave(t *testing.T) {
 	}
 }
 
+func TestRestartStopsAgentsLeftBehind(t *testing.T) {
+	s := newSample(t)
+	marker := filepath.Join(s.root, "late-write")
+	s.editPlan(func(p *Plan) {
+		p.Agents["slow"] = "sleep 4; echo late > " + marker + "; echo late > docs.txt"
+		p.Tasks = append(p.Tasks, TaskSpec{ID: "slow", Goal: "Take a while.", Agents: []string{"slow"}})
+	})
+	cmd := exec.Command(os.Getenv("TEAMPLAN"), "run", "--plan", s.plan, "--dir", s.dir)
+	cmd.Env = append(os.Environ(), "TEAMPLAN_CRASH_AFTER_INTEGRATED=1")
+	if err := cmd.Run(); err == nil {
+		t.Fatal("expected the run to be killed")
+	}
+	s.editPlan(func(p *Plan) { p.Tasks = p.Tasks[:len(p.Tasks)-1] })
+	state := s.mustComplete(s.run(s.engine()))
+	if statusOf(state, "slow") != statusDropped {
+		t.Errorf("slow is %s", statusOf(state, "slow"))
+	}
+	time.Sleep(4 * time.Second)
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("an agent from the stopped run kept working after the restart")
+	}
+}
+
 func TestPlanChangesMidway(t *testing.T) {
 	s := newSample(t)
 	var docs TaskSpec
