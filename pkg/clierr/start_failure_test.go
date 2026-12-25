@@ -10,7 +10,7 @@ import (
 func TestClassifyNamesStartFailures(t *testing.T) {
 	cases := map[string]Code{
 		"write layer: no space left on device":                                  CodeDiskFull,
-		`postCreateCommand: command "make" failed: exit status 2`:               CodeLifecycleCommandFailed,
+		`onCreateCommands: command "make" failed: exit status 2`:                CodeLifecycleCommandFailed,
 		`exec: "docker": executable file not found in $PATH`:                    CodeDockerNotInstalled,
 		"permission denied while trying to connect to the Docker daemon socket": CodeDockerPermissionDenied,
 		"Bind for 0.0.0.0:3000 failed: port is already allocated":               CodePortInUse,
