@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,9 +39,20 @@ func (run *candidateRun) start(ctx context.Context, release func()) error {
 	if err := run.copy(ctx); err != nil {
 		return err
 	}
+	run.tail.record(true)
 	err := run.up(ctx)
 	release()
+	run.log.Flush()
+	run.tail.record(false)
+	reason := run.tail.failureReason()
+	run.tail.reset()
 	if err != nil {
+		if reason != "" {
+			return fmt.Errorf(
+				"start workspace: %s",
+				strings.TrimPrefix(reason, "start workspace: "),
+			)
+		}
 		return fmt.Errorf("start workspace: %w", err)
 	}
 	if err := run.setup(ctx); err != nil {
@@ -106,6 +118,9 @@ func upExtra(options Options) []string {
 	var extra []string
 	if options.Trusted {
 		extra = append(extra, names.Flag(names.Trust))
+	}
+	if options.Provider != "" {
+		extra = append(extra, names.FlagValue(names.Provider, options.Provider))
 	}
 	if options.PrebuildRepo != "" {
 		extra = append(extra, names.FlagValue(names.PrebuildRepo, options.PrebuildRepo))
@@ -388,11 +403,29 @@ func (t *tailWriter) text() string {
 	return string(t.data)
 }
 
-func (t *tailWriter) last() string {
+func (t *tailWriter) reset() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	lines := strings.Split(strings.TrimSpace(string(t.data)), "\n")
-	line := strings.ToValidUTF8(strings.TrimSpace(batch.Printable(lines[len(lines)-1])), "")
+	t.data = nil
+}
+
+func (t *tailWriter) failureReason() string {
+	lines := strings.Split(t.text(), "\n")
+	for _, line := range slices.Backward(lines) {
+		if reason, found := strings.CutPrefix(strings.TrimSpace(line), "Error: "); found {
+			return note(reason)
+		}
+	}
+	return ""
+}
+
+func (t *tailWriter) last() string {
+	lines := strings.Split(strings.TrimSpace(t.text()), "\n")
+	return note(lines[len(lines)-1])
+}
+
+func note(text string) string {
+	line := strings.ToValidUTF8(strings.TrimSpace(batch.Printable(text)), "")
 	if len(line) > maxOutputNote {
 		line = shorten(line, maxOutputNote) + "..."
 	}

@@ -172,17 +172,25 @@ func (cmd *runCmd) load(
 		return nil, fmt.Errorf("comparison %s already exists: resume it without %v, "+
 			"or delete it with 'devsy compare delete %s'", name, changed, name)
 	}
+	cmd.override(c, existing)
+	return existing, nil
+}
+
+func (cmd *runCmd) override(c *cobra.Command, existing *compare.Comparison) {
+	if cmd.global.Provider != "" {
+		existing.Options.Provider = cmd.global.Provider
+	}
 	if c.Flags().Changed(names.Parallel) {
 		existing.Options.Parallel = min(max(cmd.options.Parallel, 1), compare.MaxParallel)
 	}
 	if c.Flags().Changed(names.Timeout) {
 		existing.Options.Timeout = max(cmd.options.Timeout, time.Second)
 	}
-	return existing, nil
 }
 
 func (cmd *runCmd) create(ctx context.Context, name string) (*compare.Comparison, error) {
 	options := cmd.options
+	options.Provider = cmd.global.Provider
 	var err error
 	if options.Task, err = cmd.task(); err != nil {
 		return nil, err

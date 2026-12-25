@@ -77,6 +77,7 @@ export interface CompareStartRequest {
   task: string
   agents: string[]
   tries: number
+  provider?: string
   testCommand?: string
   includeUncommitted?: boolean
 }

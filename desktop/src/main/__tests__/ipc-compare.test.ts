@@ -44,6 +44,18 @@ describe("compareRunArgs", () => {
     ])
   })
 
+  it("names the chosen provider", () => {
+    const args = compareRunArgs({
+      name: "demo",
+      source: "/repo",
+      task: "do it",
+      agents: ["claude"],
+      tries: 1,
+      provider: "docker",
+    })
+    expect(args.join(" ")).toContain("--provider docker")
+  })
+
   it("leaves optional flags out", () => {
     const args = compareRunArgs({
       name: "demo",

@@ -65,8 +65,15 @@ let agentEntries = $derived([
     .map((entry) => `${entry.name.trim()}=${entry.command.trim()}`),
 ])
 let candidateCount = $derived(agentEntries.length * tries)
-let needsProvider = $derived(
-  !$providersLoading && !$providers.some((p) => p.state?.initialized === true),
+let readyProviders = $derived(
+  $providers.filter((p) => p.state?.initialized === true),
+)
+let needsProvider = $derived(!$providersLoading && readyProviders.length === 0)
+let chosenProvider = $state("")
+let provider = $derived(
+  readyProviders.find((p) => p.name === chosenProvider)?.name ??
+    readyProviders.find((p) => p.isDefault)?.name ??
+    (readyProviders.length === 1 ? readyProviders[0].name : ""),
 )
 
 async function load() {
@@ -103,6 +110,7 @@ function validateForm(): string {
   if (!source.trim()) return "Choose the repository to work on."
   if (!task.trim()) return "Describe the task."
   if (agentEntries.length === 0) return "Pick at least one agent."
+  if (!provider && readyProviders.length > 1) return "Choose a provider."
   return ""
 }
 
@@ -120,6 +128,7 @@ async function start() {
       task: task.trim(),
       agents: agentEntries,
       tries,
+      provider: provider || undefined,
       testCommand: testCommand.trim() || undefined,
       includeUncommitted,
     })
@@ -252,6 +261,24 @@ onDestroy(() => clearInterval(timer))
           </div>
         </div>
       </div>
+
+      {#if readyProviders.length > 1}
+        <fieldset class="space-y-2">
+          <legend class="text-sm font-medium">Provider</legend>
+          <div class="flex flex-wrap gap-2">
+            {#each readyProviders as option (option.name)}
+              <button
+                type="button"
+                aria-pressed={provider === option.name}
+                onclick={() => (chosenProvider = option.name)}
+                class="rounded-md border px-3 py-1.5 text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 {provider === option.name ? 'border-primary bg-primary text-primary-foreground' : 'bg-background hover:bg-muted'}"
+              >
+                {option.name}{option.isDefault ? " (default)" : ""}
+              </button>
+            {/each}
+          </div>
+        </fieldset>
+      {/if}
 
       {#if needsProvider}
         <p class="text-sm" data-slot="compare-needs-provider">Each candidate runs in its own workspace, so add a provider first. <a class="font-medium underline underline-offset-2" href="#/providers">Go to Providers</a></p>
