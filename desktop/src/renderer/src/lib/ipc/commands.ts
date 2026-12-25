@@ -20,6 +20,7 @@ import type {
   Workspace,
 } from "$lib/types/index.js"
 import type { AppNavigationAcknowledgment } from "$shared/app-route.js"
+import type { CompareStartRequest, Comparison } from "$shared/compare.js"
 import type { ExpiryChoice, ExpiryPrompt } from "$shared/expiry.js"
 import type {
   LinuxDesktopIntegrationResult,
@@ -734,4 +735,63 @@ export async function removeLinuxDesktopIntegration(): Promise<LinuxDesktopInteg
   return invoke<LinuxDesktopIntegrationResult>(
     "remove_linux_desktop_integration",
   )
+}
+
+export async function compareList(): Promise<Comparison[]> {
+  return invoke<Comparison[]>("compare_list")
+}
+
+export async function compareStatus(name: string): Promise<Comparison> {
+  return invoke<Comparison>("compare_status", { name })
+}
+
+export async function compareDiff(
+  name: string,
+  candidate: string,
+  other?: string,
+): Promise<string> {
+  return invoke<string>("compare_diff", { name, candidate, other })
+}
+
+export async function compareStart(
+  request: CompareStartRequest,
+): Promise<void> {
+  return invoke<void>("compare_start", { ...request })
+}
+
+export async function compareResume(
+  name: string,
+  retryFailed = false,
+): Promise<void> {
+  return invoke<void>("compare_resume", { name, retryFailed })
+}
+
+export async function compareKeep(
+  name: string,
+  candidate: string,
+): Promise<void> {
+  return invoke<void>("compare_keep", { name, candidate })
+}
+
+export async function compareAnswer(
+  name: string,
+  candidate: string,
+  text: string,
+): Promise<void> {
+  return invoke<void>("compare_answer", { name, candidate, text })
+}
+
+export async function compareCancel(name: string): Promise<void> {
+  return invoke<void>("compare_cancel", { name })
+}
+
+export async function compareDelete(
+  name: string,
+  force = false,
+): Promise<void> {
+  return invoke<void>("compare_delete", { name, force })
+}
+
+export async function comparePickRepository(): Promise<string | undefined> {
+  return invoke<string | undefined>("compare_pick_repository")
 }
