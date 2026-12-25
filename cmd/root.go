@@ -20,6 +20,7 @@ import (
 	gatewaycmd "github.com/devsy-org/devsy/cmd/gateway"
 	"github.com/devsy-org/devsy/cmd/ide"
 	cmdinternal "github.com/devsy-org/devsy/cmd/internal"
+	"github.com/devsy-org/devsy/cmd/land"
 	"github.com/devsy-org/devsy/cmd/login"
 	"github.com/devsy-org/devsy/cmd/logout"
 	"github.com/devsy-org/devsy/cmd/machine"
@@ -156,6 +157,7 @@ func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags)
 		agentcmd.NewAgentCmd(globalFlags),
 		batch.NewBatchCmd(globalFlags),
 		compare.NewCompareCmd(globalFlags),
+		land.NewLandCmd(globalFlags),
 		ci.NewCICmd(globalFlags),
 		repro.NewReproCmd(globalFlags),
 		cliconfig.NewConfigCmd(globalFlags),
