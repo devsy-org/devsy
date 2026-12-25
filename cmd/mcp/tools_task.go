@@ -31,22 +31,22 @@ const (
 )
 
 type taskIDInput struct {
-	TaskID string `json:"task_id" jsonschema:"required"`
+	TaskID string `json:"operation_id" jsonschema:"required"`
 }
 
 type taskLogsInput struct {
-	TaskID   string `json:"task_id"             jsonschema:"required"`
+	TaskID   string `json:"operation_id"        jsonschema:"required"`
 	MaxBytes int    `json:"max_bytes,omitempty"`
 }
 
 type taskSubmitted struct {
-	TaskID    string `json:"task_id"`
+	TaskID    string `json:"operation_id"`
 	RunID     string `json:"run_id,omitempty"`
 	Workspace string `json:"workspace,omitempty"`
 }
 
 type taskStatusOutput struct {
-	TaskID          string `json:"task_id"`
+	TaskID          string `json:"operation_id"`
 	Workspace       string `json:"workspace,omitempty"`
 	Status          string `json:"status"`
 	Done            bool   `json:"done"`
@@ -67,7 +67,7 @@ type taskLogsOutput struct {
 
 func registerTaskTools(s *sdkmcp.Server) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name:        "task_status",
+		Name:        "operation_status",
 		Annotations: readOnlyTool(),
 		Description: "Get the progress of a background task started by workspace_create " +
 			"or workspace_start with background=true. Poll until 'done' is true, then " +
@@ -83,7 +83,7 @@ func registerTaskTools(s *sdkmcp.Server) {
 	}))
 
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name:        "task_logs",
+		Name:        "operation_logs",
 		Annotations: readOnlyTool(),
 		Description: "Read the newest output of a background task while it runs. " +
 			"'max_bytes' defaults to 16384. For the result of each build and " +
@@ -99,7 +99,7 @@ func registerTaskTools(s *sdkmcp.Server) {
 	}))
 
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name:        "task_cancel",
+		Name:        "operation_cancel",
 		Annotations: changingTool(true),
 		Description: "Cancel a running background task.",
 	}, safeHandler(func(
@@ -110,7 +110,7 @@ func registerTaskTools(s *sdkmcp.Server) {
 }
 
 func openTaskState(taskID string) (*task.Store, *task.State, error) {
-	if err := requireField("task_id", taskID); err != nil {
+	if err := requireField("operation_id", taskID); err != nil {
 		return nil, nil, err
 	}
 	store, err := task.NewStore()

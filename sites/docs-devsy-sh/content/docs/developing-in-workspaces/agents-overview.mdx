@@ -1,5 +1,5 @@
 ---
-title: Workspaces, agent tasks, and check and land
+title: Workspaces, agent tasks, and check and merge
 sidebar_label: Overview
 ---
 
@@ -16,7 +16,7 @@ There are three things to use. Each works without the others.
 | --- | --- | --- |
 | A reproducible place for a person or an agent to work | A workspace | `devsy workspace up` |
 | An agent that carries on with a task while you are away | An agent task | `devsy agent` |
-| To add a finished result to a shared branch only if the checks pass | Check and land | `devsy land` |
+| To add a finished result to a shared branch only if the checks pass | Check and merge | `devsy branch merge` |
 
 ## A workspace
 
@@ -51,9 +51,9 @@ devsy agent diff my-workspace
 
 See [Background agents](./background-agents).
 
-## Check and land
+## Check and merge
 
-`devsy land` takes a branch, merges it onto a shared branch in a clean copy,
+`devsy branch merge` takes a branch, merges it onto a shared branch in a clean copy,
 runs the project's checks on that copy in a workspace, and moves the shared
 branch only if they pass. Results are added one at a time, so the shared branch
 always passes its checks. A result that is sent back comes with the reason in a
@@ -62,28 +62,28 @@ form an agent can act on.
 Use it when more than one piece of work, from agents or people, has to end up
 on the same branch. It does not matter where the result came from: an agent
 task, a coordinator's worker, or a commit you made by hand. See
-[Land agent results](./land-agent-results).
+[Merge agent results](./land-agent-results).
 
 ## From an agent task to a landed result
 
 `devsy agent keep --branch` records the task's result as one commit and brings
 it to your local repository as a new branch, wherever the workspace is. That
-branch is what `devsy land` takes.
+branch is what `devsy branch merge` takes.
 
 ```sh
 devsy agent start my-workspace --agent claude --task "Fix the failing login test"
 devsy agent wait my-workspace
 devsy agent keep my-workspace --branch agent/login-fix
-devsy land --onto team/release --result agent/login-fix --task login-fix
+devsy branch merge agent/login-fix --into team/release --task login-fix
 ```
 
-Run `keep` and `land` in the same local repository. Nothing is checked out, and
+Run `keep` and `branch merge` in the same local repository. Nothing is checked out, and
 neither command changes a branch that already exists, other than the shared
-branch that `land` moves forward.
+branch that `branch merge` moves forward.
 
 ## Several agents on the same task
 
-[`devsy compare`](./compare-coding-agents) gives one task to several agents,
+[`devsy agent compare`](./compare-coding-agents) gives one task to several agents,
 each in a workspace of its own, and lets you keep one result as a branch. It is
 a separate command for that one question, which agent or attempt did best. For
 everything else, use the three above.

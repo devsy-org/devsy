@@ -247,7 +247,7 @@ func (run *candidateRun) settle(result outcome, saveErr error) outcome {
 
 func (run *candidateRun) unsavedMessage(cause error) string {
 	text, _, _ := strings.Cut(cause.Error(), "\n")
-	return "the change is not saved yet and exists only in the kept copy: run 'devsy compare run " +
+	return "the change is not saved yet and exists only in the kept copy: run 'devsy agent compare run " +
 		run.runner.c.Name + "' to save it without running the agent again (" + text + ")"
 }
 

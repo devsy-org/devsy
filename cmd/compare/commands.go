@@ -212,12 +212,12 @@ they are.`,
 
 func newCancelCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	return &cobra.Command{
-		Use:   "cancel <name>",
+		Use:   "stop <name>",
 		Short: "Stop a running comparison from another terminal",
 		Long: `Stop a running comparison from another terminal.
 
 The run saves what each agent changed so far, removes the copies and ends.
-Resume it later with 'devsy compare run <name>'.`,
+Resume it later with 'devsy agent compare run <name>'.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			s, err := newSession(globalFlags)
@@ -263,7 +263,7 @@ func newDeleteCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		Long: `Remove a comparison's copies, workspaces and saved changes.
 
 Only the workspaces and folders this comparison made are removed. Branches made
-by 'devsy compare keep' stay in your repository.`,
+by 'devsy agent compare keep' stay in your repository.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			s, err := newSession(globalFlags)
@@ -277,7 +277,7 @@ by 'devsy compare keep' stay in your repository.`,
 			defer unlock()
 			if unkept := comparison.Unkept(); unkept > 0 && !force {
 				return fmt.Errorf("%d candidates have changes and none was kept: keep one with "+
-					"'devsy compare keep %s <candidate>', or pass %s to discard them",
+					"'devsy agent compare keep %s <candidate>', or pass %s to discard them",
 					unkept, args[0], names.Flag(names.Force))
 			}
 			runner, err := s.runner()

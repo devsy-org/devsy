@@ -225,7 +225,7 @@ describe("workspace lifecycle IPC", () => {
     })
     expect(ctx.cli.run).toHaveBeenCalledWith([
       "workspace",
-      "task",
+      "operation",
       "cancel",
       "task-1",
     ])
@@ -435,7 +435,7 @@ describe("workspace lifecycle IPC", () => {
         })
         expect(ctx.cli.run).not.toHaveBeenCalledWith([
           "workspace",
-          "task",
+          "operation",
           "cancel",
           "task-1",
         ])
@@ -516,7 +516,7 @@ describe("workspace lifecycle IPC", () => {
       })
       expect(ctx.cli.run).not.toHaveBeenCalledWith([
         "workspace",
-        "task",
+        "operation",
         "cancel",
         "task-1",
       ])
@@ -632,7 +632,7 @@ describe("workspace lifecycle IPC", () => {
         ])
         expect(ctx.cli.runStreaming.mock.calls[0][0]).toEqual([
           "workspace",
-          "task",
+          "operation",
           "logs",
           "task-9",
           "--follow",

@@ -369,7 +369,7 @@ function handleUp(args) {
   else complete()
 }
 
-// Handlers for `workspace task <verb>`, backing the up --detach flow above.
+// Handlers for `workspace operation <verb>`, backing the up --detach flow above.
 function handleTaskList() {
   out(Object.values(state.tasks))
 }
@@ -1280,13 +1280,13 @@ if (rawArgs[0] === "gateway") {
 const cmd = rawArgs[0] || ""
 emitDiagnostics(parseArgs(rawArgs).logLevel)
 
-if (cmd === "agent") {
-  require("./mock-agent.cjs")(rawArgs.slice(1), out)
+if (cmd === "agent" && rawArgs[1] === "compare") {
+  require("./mock-compare.cjs")(rawArgs.slice(2), out)
   return
 }
 
-if (cmd === "compare") {
-  require("./mock-compare.cjs")(rawArgs.slice(1), out)
+if (cmd === "agent") {
+  require("./mock-agent.cjs")(rawArgs.slice(1), out)
   return
 }
 

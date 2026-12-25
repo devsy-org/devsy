@@ -3,12 +3,12 @@ title: Reproduce a Bug
 sidebar_label: Reproduce a Bug
 ---
 
-`devsy repro` runs the steps of a bug report in a clean dev container and writes a record you can attach to the report. It clones the repository at the ref you name, builds its dev container, runs each step, and deletes the workspace.
+`devsy reproduce` runs the steps of a bug report in a clean dev container and writes a record you can attach to the report. It clones the repository at the ref you name, builds its dev container, runs each step, and deletes the workspace.
 
 This command is in Devsy 1.33.0 and later. It needs a provider that runs containers on your machine, such as `docker`.
 
 ```sh
-devsy repro --repo https://github.com/org/project --ref v1.4.0 \
+devsy reproduce --repo https://github.com/org/project --ref v1.4.0 \
   --run "npm ci" \
   --run "npm test" --expect-exit 1 --expect-output "TypeError" \
   --report repro.md
@@ -37,7 +37,7 @@ steps:
 ```
 
 ```sh
-devsy repro repro.yaml --report repro.md
+devsy reproduce repro.yaml --report repro.md
 ```
 
 `ref` accepts a branch, a tag, a commit, or `pull/<number>/head`. Without it, Devsy uses the default branch.
@@ -73,7 +73,7 @@ devsy mcp serve --allow-trust-repository
 
 Read every command before you run it. Devsy never takes commands from an issue: `--issue` only saves the link.
 
-`devsy repro` does not forward your Git, Docker, GitHub CLI, SSH or GPG credentials into the workspace, and does not install your dotfiles. It refuses a dev container that asks for access to your machine, including `initializeCommand`, `dockerComposeFile`, `runArgs`, bind mounts, privileged mode, `${localEnv:...}`, `appPort` values published beyond `127.0.0.1`, volumes whose name lacks `${devcontainerId}`, and `extends` references other than relative files in the repository. Pass `--trust-repository` to allow these settings for a repository you trust.
+`devsy reproduce` does not forward your Git, Docker, GitHub CLI, SSH or GPG credentials into the workspace, and does not install your dotfiles. It refuses a dev container that asks for access to your machine, including `initializeCommand`, `dockerComposeFile`, `runArgs`, bind mounts, privileged mode, `${localEnv:...}`, `appPort` values published beyond `127.0.0.1`, volumes whose name lacks `${devcontainerId}`, and `extends` references other than relative files in the repository. Pass `--trust-repository` to allow these settings for a repository you trust.
 
 This is not a sandbox for hostile code. The container shares your kernel and has network access.
 

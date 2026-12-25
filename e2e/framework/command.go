@@ -518,15 +518,15 @@ func (f *Framework) DevsyWorkspaceStop(ctx context.Context, extraArgs ...string)
 	return f.ExecCommandStdout(ctx, baseArgs)
 }
 
-// DevsyWorkspaceTaskCancel cancels a detached workspace task.
+// DevsyWorkspaceTaskCancel cancels a detached workspace operation.
 func (f *Framework) DevsyWorkspaceTaskCancel(ctx context.Context, taskID string) error {
-	return f.ExecCommandStdout(ctx, []string{cmdWorkspace, "task", cmdCancel, taskID})
+	return f.ExecCommandStdout(ctx, []string{cmdWorkspace, "operation", cmdCancel, taskID})
 }
 
-// DevsyWorkspaceTaskList returns the raw `workspace task list` JSON states.
+// DevsyWorkspaceTaskList returns the raw `workspace operation list` JSON states.
 func (f *Framework) DevsyWorkspaceTaskList(ctx context.Context) (string, error) {
 	return f.ExecCommandOutput(ctx,
-		[]string{cmdWorkspace, "task", cmdList, flagResultFormat, formatJSON})
+		[]string{cmdWorkspace, "operation", cmdList, flagResultFormat, formatJSON})
 }
 
 func (f *Framework) DevsyWorkspaceDelete(

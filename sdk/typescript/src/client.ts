@@ -240,7 +240,7 @@ export class Client {
     }
     return this.comparison(
       {
-        args: ["compare", "run", options.name, ...compareFlags(options)],
+        args: ["agent","compare", "run", options.name, ...compareFlags(options)],
         signal: options.signal,
         stderr: options.log,
       },
@@ -254,7 +254,7 @@ export class Client {
   ): Promise<Comparison> {
     checkName(name)
     return this.comparison({
-      args: ["compare", "status", name],
+      args: ["agent","compare", "status", name],
       signal: call.signal,
     })
   }
@@ -268,7 +268,7 @@ export class Client {
     checkName(name)
     checkName(candidate)
     return this.comparison({
-      args: ["compare", "answer", "--", name, candidate, answer],
+      args: ["agent","compare", "answer", "--", name, candidate, answer],
       signal: call.signal,
     })
   }
@@ -282,7 +282,7 @@ export class Client {
     const names = other ? [name, candidate, other] : [name, candidate]
     names.forEach(checkName)
     return this.invoke({
-      args: ["compare", "diff", ...names],
+      args: ["agent","compare", "diff", ...names],
       signal: call.signal,
     })
   }
@@ -297,7 +297,7 @@ export class Client {
     checkName(candidate)
     const flags = branch ? [`--branch=${branch}`] : []
     await this.invoke({
-      args: ["compare", "keep", name, candidate, ...flags],
+      args: ["agent","compare", "keep", name, candidate, ...flags],
       signal: call.signal,
     })
   }
@@ -309,7 +309,7 @@ export class Client {
     checkName(name)
     const force = options.force ? ["--force"] : []
     await this.invoke({
-      args: ["compare", "delete", name, ...force],
+      args: ["agent","compare", "delete", name, ...force],
       signal: options.signal,
     })
   }

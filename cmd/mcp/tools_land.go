@@ -18,7 +18,7 @@ const landWait = 10 * time.Minute
 
 type landInput struct {
 	Source  string      `json:"source"           jsonschema:"required"`
-	Onto    string      `json:"onto"             jsonschema:"required"`
+	Into    string      `json:"into"             jsonschema:"required"`
 	Results []land.Item `json:"results"          jsonschema:"required"`
 	From    string      `json:"from,omitempty"`
 	Checks  []string    `json:"checks,omitempty"`
@@ -50,8 +50,8 @@ func (cmd *ServeCmd) landWorkspaces() (batch.Workspaces, error) {
 }
 
 func (cmd *ServeCmd) land(ctx context.Context, in landInput) (landOutput, error) {
-	if in.Source == "" || in.Onto == "" || len(in.Results) == 0 {
-		return landOutput{}, errors.New("source, onto and at least one result are required")
+	if in.Source == "" || in.Into == "" || len(in.Results) == 0 {
+		return landOutput{}, errors.New("source, into and at least one result are required")
 	}
 	checks, err := land.ParseChecks(in.Checks)
 	if err != nil {
@@ -64,7 +64,7 @@ func (cmd *ServeCmd) land(ctx context.Context, in landInput) (landOutput, error)
 	first := in.Results[0]
 	request := land.Request{
 		Repo:       in.Source,
-		Onto:       in.Onto,
+		Onto:       in.Into,
 		From:       in.From,
 		Checks:     checks,
 		Wait:       landWait,
@@ -80,7 +80,7 @@ func (cmd *ServeCmd) land(ctx context.Context, in landInput) (landOutput, error)
 
 func registerLandTool(s *sdkmcp.Server, cmd *ServeCmd) {
 	sdkmcp.AddTool(s, &sdkmcp.Tool{
-		Name:        "land_results",
+		Name:        "branch_merge",
 		Annotations: changingTool(false),
 		Description: "Experimental. Hand in finished work to a shared branch. For each result Devsy " +
 			"merges it onto the shared branch in a clean copy, runs the project's checks on that " +
@@ -88,7 +88,7 @@ func registerLandTool(s *sdkmcp.Server, cmd *ServeCmd) {
 			"time and a second call waits, so the shared branch always passes its checks. The " +
 			"branch only moves forward, and never over work someone else put there.\n" +
 			"\n" +
-			"source: path of the local git repository or any working folder of it. onto: the " +
+			"source: path of the local git repository or any working folder of it. into: the " +
 			"shared branch, which must not be checked out anywhere. results: one or more of " +
 			"{result: branch or commit, task: short name, goal: one sentence}; several are checked " +
 			"together and apart only if that fails. from: commit to start the shared branch from " +

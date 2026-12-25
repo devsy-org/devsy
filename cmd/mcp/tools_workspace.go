@@ -189,7 +189,7 @@ func registerWorkspaceStartTool(s *sdkmcp.Server, g *flags.GlobalFlags, sem *opS
 		Description: "Start (or resume) an existing workspace by name. The name must " +
 			"match a workspace from workspace_list; use workspace_create to make a new one. " +
 			"May take a minute or more while the container starts. Set background=true " +
-			"to get a task_id back at once and poll task_status.",
+			"to get a operation_id back at once and poll operation_status.",
 	}, safeHandler(func(
 		ctx context.Context, req *sdkmcp.CallToolRequest, in startInput,
 	) (*sdkmcp.CallToolResult, any, error) {
@@ -257,8 +257,8 @@ func registerWorkspaceCreateTool(s *sdkmcp.Server, g *flags.GlobalFlags, sem *op
 			"first use (image pull, git clone, post-create commands); if the call " +
 			"times out client-side, the server-side operation likely continued - " +
 			"poll workspace_status to check. Prefer background=true for anything " +
-			"that builds or pulls: it returns a task_id at once; poll task_status " +
-			"and read task_logs.\n" +
+			"that builds or pulls: it returns a operation_id at once; poll operation_status " +
+			"and read operation_logs.\n" +
 			"\n" +
 			"source: a git URL (https://, git@host:repo, ssh://, or git:https://... " +
 			"as emitted by workspace_list), an absolute local path, or a container " +

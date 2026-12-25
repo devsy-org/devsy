@@ -13,7 +13,7 @@ import (
 	"github.com/onsi/gomega"
 )
 
-const reproCommand = "repro"
+const reproCommand = "reproduce"
 
 type reproStep struct {
 	ExitCode int    `json:"exitCode"`
@@ -49,7 +49,7 @@ func gitRepository(ctx context.Context, files map[string]string) string {
 	return "file://" + filepath.ToSlash(dir)
 }
 
-var _ = ginkgo.Describe("devsy repro test suite", ginkgo.Label("ci"), ginkgo.Ordered, func() {
+var _ = ginkgo.Describe("devsy reproduce test suite", ginkgo.Label("ci"), ginkgo.Ordered, func() {
 	var initialDir string
 
 	ginkgo.BeforeEach(func() {

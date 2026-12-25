@@ -1,4 +1,4 @@
-# devsy batch: one change across many repositories
+# devsy repos: one change across many repositories
 
 A person or a coding agent gives Devsy a list of repositories and a script.
 Each repository gets its own workspace from its own `devcontainer.json`, runs
@@ -9,12 +9,12 @@ the diffs have been shown and confirmed.
 
 | Command | What it does |
 | --- | --- |
-| `devsy batch run NAME` | Start a batch, or resume it |
-| `devsy batch status [NAME]` | Summary of all batches or one batch |
-| `devsy batch diff NAME` | The diff of each repository |
-| `devsy batch publish NAME` | Show the diffs, ask, push branches, open pull requests |
-| `devsy batch follow NAME` | Show pull request state, and merge after asking |
-| `devsy batch delete NAME` | Remove leftover workspaces and the batch directory |
+| `devsy repos run NAME` | Start a batch, or resume it |
+| `devsy repos status [NAME]` | Summary of all batches or one batch |
+| `devsy repos diff NAME` | The diff of each repository |
+| `devsy repos publish NAME` | Show the diffs, ask, push branches, open pull requests |
+| `devsy repos follow NAME` | Show pull request state, and merge after asking |
+| `devsy repos delete NAME` | Remove leftover workspaces and the batch directory |
 
 ## Per repository
 
@@ -43,7 +43,7 @@ workspace has its own process, log and signals.
 ## Resuming
 
 State is written after every step to
-`<context>/batches/NAME/batch.json`. Running `devsy batch run NAME` again reruns
+`<context>/batches/NAME/batch.json`. Running `devsy repos run NAME` again reruns
 only the repositories that failed, failed their tests or never finished, with
 the script and options saved by the first run. Publishing again skips pull
 requests that already exist. A lock file keeps two processes off one batch.
@@ -57,7 +57,7 @@ batch and repository, so a resumed run first deletes what a killed run left.
 ## Trust
 
 A batch runs unattended over many repositories, so each is untrusted by
-default, as in `devsy repro`: a devcontainer configuration that asks for access
+default, as in `devsy reproduce`: a devcontainer configuration that asks for access
 to the host is refused (`initializeCommand`, Compose, `runArgs`, extra
 privileges or mounts, host environment variables), and the workspace gets none
 of this machine's Git, GitHub, Docker, SSH or GPG credentials, nor dotfiles.

@@ -25,6 +25,7 @@ describe("compareRunArgs", () => {
         includeUncommitted: true,
       }),
     ).toEqual([
+      "agent",
       "compare",
       "run",
       "demo",
