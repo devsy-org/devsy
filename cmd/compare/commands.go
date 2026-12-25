@@ -224,7 +224,8 @@ Resume it later with 'devsy compare run <name>'.`,
 			if err != nil {
 				return fmt.Errorf("signal the run (process %d): %w", comparison.PID, err)
 			}
-			_, err = fmt.Fprintln(os.Stderr, "Asked the run to stop. It saves changes made so far first.")
+			_, err = fmt.Fprintln(os.Stderr,
+				"Asked the run to stop. It saves changes made so far first.")
 			return err
 		},
 	}

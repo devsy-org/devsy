@@ -141,16 +141,25 @@ func (s *session) print(w io.Writer, c *compare.Comparison) error {
 		return printJSON(w, c)
 	}
 	rows := make([][]string, 0, len(c.Candidates))
+	var hints []string
 	for _, candidate := range c.Candidates {
 		rows = append(rows, []string{
 			candidate.ID, string(candidate.State), changes(candidate), tests(candidate),
-			seconds(candidate.AgentSeconds), batch.Printable(note(s.store, c, candidate)),
+			seconds(candidate.AgentSeconds), batch.Printable(note(c, candidate)),
 		})
+		if hint := hint(s.store, c, candidate); hint != "" {
+			hints = append(hints, candidate.ID+": "+batch.Printable(hint))
+		}
 	}
-	_, err = fmt.Fprint(w, table.Render(
-		[]string{"Candidate", "State", "Changes", "Tests", "Agent time", "Note"}, rows))
-	if err == nil && c.Warning != "" {
-		_, err = fmt.Fprintln(w, "Note: "+c.Warning)
+	if c.Warning != "" {
+		hints = append(hints, "Note: "+c.Warning)
+	}
+	_, err = fmt.Fprintln(w, strings.TrimRight(table.Render(
+		[]string{"Candidate", "State", "Changes", "Tests", "Agent time", "Note"}, rows), "\n"))
+	for _, line := range hints {
+		if err == nil {
+			_, err = fmt.Fprintln(w, line)
+		}
 	}
 	return err
 }
@@ -181,7 +190,7 @@ func seconds(value float64) string {
 	return time.Duration(value * float64(time.Second)).Round(100 * time.Millisecond).String()
 }
 
-func note(store compare.Store, c *compare.Comparison, candidate *compare.Candidate) string {
+func note(c *compare.Comparison, candidate *compare.Candidate) string {
 	var parts []string
 	if candidate.Branch != "" {
 		parts = append(parts, "kept as branch "+candidate.Branch)
@@ -196,20 +205,27 @@ func note(store compare.Store, c *compare.Comparison, candidate *compare.Candida
 	if same := c.SameAs(candidate); len(same) > 0 {
 		parts = append(parts, "same result as "+strings.Join(same, ", "))
 	}
-	switch candidate.State {
-	case compare.StateWaiting:
-		parts = append(parts, "last output: "+candidate.LastOutput,
-			"answer with 'devsy compare answer "+c.Name+" "+candidate.ID+" \"...\"'")
-	case compare.StateUnchanged:
-		parts = append(parts, "last output: "+candidate.LastOutput)
-	case compare.StateFailed, compare.StateNoLogin:
-		parts = append(parts, "log: "+store.LogPath(c.Name, candidate))
-	}
 	if candidate.Warning != "" {
 		parts = append(parts, candidate.Warning)
 	}
+	return strings.Join(parts, "; ")
+}
+
+func hint(store compare.Store, c *compare.Comparison, candidate *compare.Candidate) string {
+	var parts []string
+	logged := candidate.State == compare.StateFailed || candidate.State == compare.StateNoLogin ||
+		candidate.State == compare.StateCancelled
+	switch {
+	case candidate.State == compare.StateWaiting:
+		parts = append(parts, "last output: "+candidate.LastOutput,
+			"answer with: devsy compare answer "+c.Name+" "+candidate.ID+" \"...\"")
+	case candidate.State == compare.StateUnchanged:
+		parts = append(parts, "last output: "+candidate.LastOutput)
+	case logged:
+		parts = append(parts, "log: "+store.LogPath(c.Name, candidate))
+	}
 	if candidate.WorkspaceKept {
-		parts = append(parts, "workspace "+candidate.Workspace+" kept")
+		parts = append(parts, "workspace "+candidate.Workspace+" is kept")
 	}
 	return strings.Join(parts, "; ")
 }
