@@ -82,7 +82,16 @@ export class WorkspaceJobs {
   setFailure(id: string, commandId: string, failure: ErrorFailure): void {
     const job = this.jobs.get(id)
     if (!job || job.commandId !== commandId || job.state !== "running") return
-    this.jobs.set(id, { ...job, failure })
+    const seen = job.status?.error
+    const same = seen && seen.code === failure.code
+    this.jobs.set(id, {
+      ...job,
+      failure: {
+        ...failure,
+        hint: failure.hint ?? (same ? seen.hint : undefined),
+        context: failure.context ?? (same ? seen.context : undefined),
+      },
+    })
   }
   /** Associates durable history with the job that still owns the command. */
   setRun(
