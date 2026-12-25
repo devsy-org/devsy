@@ -47,6 +47,8 @@ type ProviderConfig struct {
 
 	MachineProfiles map[string]*MachineProfile `json:"machineProfiles,omitempty"`
 
+	Requires *ProviderRequirements `json:"requires,omitempty"`
+
 	// Agent allows you to override agent configuration
 	Agent ProviderAgentConfig `json:"agent"`
 

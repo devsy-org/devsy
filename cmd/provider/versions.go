@@ -87,18 +87,30 @@ func completeProviderName(
 	}
 }
 
+func versionStatus(v provider.ProviderVersion) string {
+	status := ""
+	if v.Current {
+		status = "current"
+	} else if v.Prerelease {
+		status = "prerelease"
+	}
+	if !v.Incompatible() {
+		return status
+	}
+	needs := "needs Devsy " + v.Requires
+	if status == "" {
+		return needs
+	}
+	return status + ", " + needs
+}
+
 func renderVersionsTable(w io.Writer, versions []provider.ProviderVersion) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	if _, err := fmt.Fprintln(tw, "TAG\tPUBLISHED\tSTATUS"); err != nil {
 		return err
 	}
 	for _, v := range versions {
-		status := ""
-		if v.Current {
-			status = "current"
-		} else if v.Prerelease {
-			status = "prerelease"
-		}
+		status := versionStatus(v)
 		if _, err := fmt.Fprintf(
 			tw,
 			"%s\t%s\t%s\n",

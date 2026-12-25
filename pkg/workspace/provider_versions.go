@@ -4,10 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
+	"github.com/devsy-org/devsy/internal/providercatalog"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
+	"github.com/devsy-org/devsy/pkg/version"
 )
+
+const catalogTimeout = 5 * time.Second
+
+var runningDevsyVersion = version.GetVersion
 
 // ListProviderVersions returns available versions for the named provider, newest first.
 // Returns provider.ErrVersionListUnsupported when the source type can't be enumerated.
@@ -24,7 +33,29 @@ func ListProviderVersions(
 	if err != nil {
 		return nil, err
 	}
-	return provider.MarkCurrent(versions, source), nil
+	versions = provider.MarkCurrent(versions, source)
+	return provider.MarkCompatibility(
+		versions,
+		catalogRequirement(source),
+		runningDevsyVersion(),
+	), nil
+}
+
+func catalogRequirement(source string) provider.VersionRequirement {
+	base, _ := provider.SplitSourceAndTag(source)
+	if !strings.HasPrefix(base, "github.com/") {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), catalogTimeout)
+	defer cancel()
+	catalog, err := providercatalog.Load(ctx)
+	if err != nil {
+		log.Debugf("load provider catalog: %v", err)
+		return nil
+	}
+	return func(providerVersion string) string {
+		return catalog.DevsyRange(base, providerVersion)
+	}
 }
 
 // SetProviderVersion switches the provider to the given tag.

@@ -22,6 +22,8 @@ type ProviderVersion struct {
 	PublishedAt time.Time `json:"publishedAt"`
 	Prerelease  bool      `json:"prerelease"`
 	Current     bool      `json:"current"`
+	Requires    string    `json:"requires,omitempty"`
+	Compatible  *bool     `json:"compatible,omitempty"`
 }
 
 // ListVersionsOptions tunes the lister.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/version"
 )
 
 func combineOptions(
@@ -184,6 +185,7 @@ func GetBaseEnvironment(context, provider string) map[string]string {
 	providerFolder, _ := GetProviderDir(context, provider)
 	retVars[config.EnvProviderFolder] = filepath.ToSlash(providerFolder)
 	retVars[config.EnvLogLevel] = log.LevelString()
+	retVars[config.EnvVersion] = strings.TrimPrefix(version.GetVersion(), "v")
 	return retVars
 }
 
