@@ -600,6 +600,18 @@ async function handleSaveOptions() {
         {:else if provider.version}
           <span class={badgeVariants({ variant: "outline" })}>{provider.version}</span>
         {/if}
+        {#if provider.source?.previousRef && provider.source.previousRef !== provider.version}
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-7"
+            data-testid="provider-go-back"
+            disabled={updating || switching}
+            onclick={() => openVersionSwitch(provider.source?.previousRef ?? "")}
+          >
+            Go back to {provider.source.previousRef}
+          </Button>
+        {/if}
         {#if provider.isDefault}
           <span class="{badgeVariants({ variant: 'default' })} gap-1">
             <Star class="size-3" />
@@ -687,6 +699,17 @@ async function handleSaveOptions() {
             <Button size="sm" class="mt-2" onclick={handleUpdate}>
               Install update
             </Button>
+          </Alert.Description>
+        </Alert.Root>
+      </div>
+    {/if}
+
+    {#if provider.needsDevsy}
+      <div class="pb-2">
+        <Alert.Root class="border-amber-500/50 bg-amber-500/10" data-testid="provider-needs-devsy">
+          <Alert.Title>This version needs Devsy {provider.needsDevsy}</Alert.Title>
+          <Alert.Description>
+            Update Devsy, or pick an earlier version of this provider. Until then it may not work as expected.
           </Alert.Description>
         </Alert.Root>
       </div>
