@@ -186,11 +186,34 @@ func (h Host) dial(ctx context.Context) (net.Conn, error) {
 	if h.DockerHost != "" {
 		args = append([]string{"--host", h.DockerHost}, args...)
 	}
-	if len(h.Env) > 0 && runtime.GOOS != "windows" {
+	if len(h.Env) == 0 {
+		return commandconn.New(ctx, h.localDocker(), args...)
+	}
+	if runtime.GOOS != "windows" {
 		return commandconn.New(ctx, "env", append(append(slices.Clip(h.Env),
 			h.localDocker()), args...)...)
 	}
-	return commandconn.New(ctx, h.localDocker(), args...)
+	flags, err := dockerFlags(h.Env)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", h.Name, err)
+	}
+	return commandconn.New(ctx, h.localDocker(), append(flags, args...)...)
+}
+
+func dockerFlags(env []string) ([]string, error) {
+	var flags []string
+	for _, entry := range env {
+		key, value, _ := strings.Cut(entry, "=")
+		switch {
+		case key == "DOCKER_CONTEXT":
+			flags = append(flags, "--context", value)
+		case key == "DOCKER_CONFIG":
+			flags = append(flags, "--config", value)
+		case os.Getenv(key) != value:
+			return nil, fmt.Errorf("set %s in the environment to move on Windows", key)
+		}
+	}
+	return flags, nil
 }
 
 type StreamResult struct {

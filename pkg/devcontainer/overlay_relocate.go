@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"strings"
 
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 )
@@ -40,7 +41,10 @@ func relocatedSignature(opts RelocateOverlayOptions) (string, error) {
 	moved.Origin = filepath.Join(opts.To, filepath.FromSlash(opts.Last.Path))
 	files := append([]string(nil), moved.DockerComposeFile...)
 	for i, file := range files {
-		if filepath.IsAbs(file) {
+		declared := opts.Last.Config.DockerComposeFile[i]
+		movedBySubstitution := opts.Substitution != nil &&
+			strings.Contains(declared, "${localWorkspaceFolder")
+		if filepath.IsAbs(file) && !movedBySubstitution {
 			files[i] = opts.Rewrite(file)
 		}
 	}
