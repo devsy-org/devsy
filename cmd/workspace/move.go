@@ -206,10 +206,18 @@ func (cmd *MoveCmd) start(
 func dockerHostOf(
 	devsyConfig *config.Config, contextName, name string, options map[string]config.OptionValue,
 ) (workspacemove.Host, error) {
-	if devsyConfig.Current().Providers[name] == nil {
+	added := devsyConfig.Current().Providers[name]
+	if added == nil {
 		return workspacemove.Host{}, fmt.Errorf(
 			"provider %s is not set up; add it with `devsy provider add`",
 			name,
+		)
+	}
+	if !added.Initialized {
+		return workspacemove.Host{}, fmt.Errorf(
+			"provider %s was added but never set up; run `devsy provider use %s` once, "+
+				"or `devsy provider init %s`",
+			name, name, name,
 		)
 	}
 	providerConfig, err := provider.LoadProviderConfig(contextName, name)
