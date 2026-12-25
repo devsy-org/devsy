@@ -6,9 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/types"
+	"github.com/gofrs/flock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -134,4 +136,56 @@ func TestWriteExpiryKeepsTheCommittedWorkspace(t *testing.T) {
 	stale.UID = "two"
 	_, err = writeExpiry(context.Background(), stale, ExpiryRequest{After: time.Hour})
 	assert.ErrorContains(t, err, "was replaced")
+}
+
+func TestAnExpiryThatPassedDuringAStartIsRemoved(t *testing.T) {
+	t.Setenv(config.EnvHome, t.TempDir())
+	workspace := expiringWorkspace(-time.Minute, OnExpiryDelete)
+	workspace.UID, workspace.Context = "one", config.DefaultContext
+	require.NoError(t, providerpkg.SaveWorkspaceConfig(workspace))
+
+	removed, err := removePassedExpiry(context.Background(), workspace, expiryNow)
+	require.NoError(t, err)
+	require.True(t, removed)
+
+	saved, err := providerpkg.LoadWorkspaceConfig(config.DefaultContext, "ws")
+	require.NoError(t, err)
+	assert.Nil(t, saved.ExpiresAt)
+	assert.Empty(t, saved.OnExpiry)
+	assert.False(t, Expired(saved, expiryNow))
+}
+
+func TestAnExpiryStillAheadSurvivesAStart(t *testing.T) {
+	t.Setenv(config.EnvHome, t.TempDir())
+	workspace := expiringWorkspace(time.Hour, OnExpiryDelete)
+	workspace.UID, workspace.Context = "one", config.DefaultContext
+	require.NoError(t, providerpkg.SaveWorkspaceConfig(workspace))
+
+	removed, err := removePassedExpiry(context.Background(), workspace, expiryNow)
+	require.NoError(t, err)
+	assert.False(t, removed)
+
+	saved, err := providerpkg.LoadWorkspaceConfig(config.DefaultContext, "ws")
+	require.NoError(t, err)
+	require.NotNil(t, saved.ExpiresAt)
+	assert.Equal(t, OnExpiryDelete, saved.OnExpiry)
+}
+
+func TestStartInProgressFollowsTheWorkspaceLock(t *testing.T) {
+	t.Setenv(config.EnvHome, t.TempDir())
+	workspace := &providerpkg.Workspace{ID: "ws", UID: "one", Context: config.DefaultContext}
+	require.NoError(t, providerpkg.SaveWorkspaceConfig(workspace))
+	assert.False(t, StartInProgress(config.DefaultContext, "ws"))
+
+	unlock, err := lockWorkspaceLifecycle(context.Background(), workspace)
+	require.NoError(t, err)
+	path, err := clientimplementation.WorkspaceLockPath(config.DefaultContext, "ws")
+	require.NoError(t, err)
+	held, err := flock.New(path).TryLock()
+	require.NoError(t, err)
+	require.False(t, held)
+	assert.True(t, StartInProgress(config.DefaultContext, "ws"))
+
+	unlock()
+	assert.False(t, StartInProgress(config.DefaultContext, "ws"))
 }

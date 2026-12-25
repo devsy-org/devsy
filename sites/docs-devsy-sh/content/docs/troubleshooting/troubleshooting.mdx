@@ -29,6 +29,14 @@ For example, `devsy workspace ssh nope --log-format json` reports a workspace th
 | `workspace_untrusted` | The source is not trusted and the dev container asks for access to your computer. See [Workspace trust](../developing-in-workspaces/workspace-trust.mdx). Devsy 1.33.0 or later. |
 | `workspace_not_running` | The workspace is not running and `--no-start` was set on `devsy workspace ssh`. Devsy 1.29.0 or later. |
 | `docker_daemon_unreachable` | Docker is not running or not reachable. |
+| `docker_not_installed` | Devsy could not find Docker on the machine. Devsy 1.33.0 or later. |
+| `docker_permission_denied` | Your user may not use the Docker daemon. Devsy 1.33.0 or later. |
+| `port_in_use` | A port the workspace needs is already taken. Devsy 1.33.0 or later. |
+| `image_not_found` | The image or tag does not exist. Devsy 1.33.0 or later. |
+| `registry_auth_failed` | The registry refused access. Devsy 1.33.0 or later. |
+| `registry_unreachable` | The registry could not be reached. Devsy 1.33.0 or later. |
+| `disk_full` | There is no space left on the disk. Devsy 1.33.0 or later. |
+| `lifecycle_command_failed` | A dev container lifecycle command failed. Devsy 1.33.0 or later. |
 | `ssh_unreachable` | An SSH host could not be reached. Devsy 1.33.0 or later. |
 | `ssh_auth_failed` | The SSH host refused the offered credentials. Devsy 1.33.0 or later. |
 | `ssh_host_key_rejected` | The SSH host key is unknown, changed or revoked. Devsy 1.33.0 or later. |

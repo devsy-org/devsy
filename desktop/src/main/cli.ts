@@ -1,5 +1,6 @@
 import type { ChildProcess } from "node:child_process"
 import { execFile as execFileCb, spawn } from "node:child_process"
+import { closeSync, openSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { createInterface } from "node:readline"
 import type { Readable } from "node:stream"
@@ -198,6 +199,19 @@ function requestedResultFormat(args: string[]): string | undefined {
   if (index === -1) return undefined
   const arg = args[index]
   return arg.includes("=") ? arg.split("=", 2)[1] : args[index + 1]
+}
+
+function lastLogMessage(lines: string[]): string {
+  for (const line of [...lines].reverse()) {
+    try {
+      const parsed = JSON.parse(line) as { message?: string; msg?: string }
+      const message = parsed.message ?? parsed.msg
+      if (message) return message
+    } catch {
+      if (line.trim()) return line.trim()
+    }
+  }
+  return ""
 }
 
 export class CliRunner {
@@ -700,6 +714,34 @@ export class CliRunner {
     })
 
     return child
+  }
+
+  async startDetached(args: string[], logPath: string): Promise<number> {
+    const out = openSync(logPath, "w")
+    const child = spawn(this.execPath, this.argsWithProtocol(args), {
+      env: this.invocationEnv(args, {}),
+      detached: true,
+      windowsHide: true,
+      stdio: ["ignore", out, out],
+    })
+    closeSync(out)
+    const early = await new Promise<number | null | "running">((resolve) => {
+      const timer = setTimeout(() => resolve("running"), 1500)
+      child.once("error", () => {
+        clearTimeout(timer)
+        resolve(1)
+      })
+      child.once("exit", (code) => {
+        clearTimeout(timer)
+        resolve(code)
+      })
+    })
+    if (early !== "running" && early !== 0) {
+      const tail = readFileSync(logPath, "utf8").trim().split("\n").slice(-5)
+      throw new Error(lastLogMessage(tail) || "The command stopped.")
+    }
+    child.unref()
+    return child.pid ?? 0
   }
 
   killAll(): void {

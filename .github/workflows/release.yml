@@ -258,6 +258,8 @@ jobs:
             go run ./hack/release_artifacts verify \
               --file "$app/Contents/Resources/bin/devsy" \
               --goos darwin --goarch "$goarch"
+            go run ./hack/release_artifacts verify-mac-bundle \
+              --app "$app" --goarch "$goarch"
             go run hack/rewrite_manifest_urls/main.go desktop/release/ "$REPO" "$TAG"
             mkdir -p "desktop/release/metadata/$arch"
             find desktop/release -maxdepth 1 \( -name 'latest*.yml' -o -name 'beta*.yml' \) \

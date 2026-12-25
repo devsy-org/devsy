@@ -670,7 +670,7 @@ func (t *tunnelServer) resolveHostGitCredentials(
 		// This allows downstream credential helpers to figure out which passwords needs to be fetched
 		credentials.Path = path
 	} else {
-		log.Warn("workspace is not available for git credentials")
+		log.Debug("no git repository source; asking for git credentials without a path")
 	}
 
 	response, err := gitcredentials.GetCredentials(ctx, credentials)

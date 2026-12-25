@@ -3,12 +3,15 @@ import { Box, Plug, Server } from "@lucide/svelte"
 import LoadError from "$lib/components/LoadError.svelte"
 import { goto } from "$lib/router.js"
 import { Button } from "$lib/components/ui/button/index.js"
-import { badgeVariants } from "$lib/components/ui/badge/index.js"
 import {
-  workspaces,
   workspacesLoadError,
   workspacesLoading,
 } from "$lib/stores/workspaces.js"
+import {
+  comparisons,
+  refreshComparisons,
+  userWorkspaces as workspaces,
+} from "$lib/stores/comparisons.js"
 import {
   providers,
   providersLoadError,
@@ -17,7 +20,12 @@ import {
 import { machines, machinesLoading } from "$lib/stores/machines.js"
 import { Skeleton } from "$lib/components/ui/skeleton/index.js"
 import { activeContext } from "$lib/stores/contexts.js"
+import { onMount } from "svelte"
+import WorkspaceOperation from "$lib/components/workspace/WorkspaceOperation.svelte"
+import WorkspaceSignals from "$lib/components/workspace/WorkspaceSignals.svelte"
 import { workspaceStop } from "$lib/ipc/commands.js"
+import { setupFailures } from "$lib/stores/workspace-health.js"
+import { type Comparison, comparisonNeedsReview } from "$shared/compare.js"
 import { toasts } from "$lib/stores/toasts.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
 import { workspaceLabel } from "$lib/utils/workspaceLabel.js"
@@ -35,6 +43,85 @@ let failedWorkspaces = $derived(
 let runningMachines = $derived(
   $machines.filter((m) => m.status?.toLowerCase() === "running"),
 )
+
+const SOON_MS = 24 * 60 * 60 * 1000
+
+interface Attention {
+  key: string
+  title: string
+  detail: string
+  href: string
+  tone: "bad" | "warn"
+}
+
+function comparisonAttention(comparison: Comparison): Attention[] {
+  const href = `/compare/${comparison.name}`
+  const waiting = comparison.candidates.filter((c) => c.state === "waiting")
+  if (waiting.length > 0)
+    return [
+      {
+        key: `compare-wait-${comparison.name}`,
+        title: comparison.name,
+        detail: `${waiting[0].id} is waiting for your answer`,
+        href,
+        tone: "warn",
+      },
+    ]
+  if (!comparisonNeedsReview(comparison)) return []
+  return [
+    {
+      key: `compare-${comparison.name}`,
+      title: comparison.name,
+      detail: "Agents finished. Review the results and keep one",
+      href,
+      tone: "warn",
+    },
+  ]
+}
+
+let attention = $derived.by(() => {
+  const items: Attention[] = []
+  for (const ws of $workspaces) {
+    const href = `/workspaces/${ws.id}`
+    const title = workspaceLabel(ws)
+    if (ws.status?.toLowerCase() === "failed")
+      items.push({
+        key: `failed-${ws.id}`,
+        title,
+        detail: "The last start failed",
+        href,
+        tone: "bad",
+      })
+    const setup = $setupFailures[ws.id]
+    if (setup)
+      items.push({
+        key: `setup-${ws.id}`,
+        title,
+        detail: `${setup.hook} failed, so setup did not finish`,
+        href,
+        tone: "warn",
+      })
+    if (ws.expiresAt) {
+      const left = new Date(ws.expiresAt).getTime() - Date.now()
+      if (left < SOON_MS)
+        items.push({
+          key: `expiry-${ws.id}`,
+          title,
+          detail:
+            ws.onExpiry === "delete" && !ws.imported
+              ? "Will be deleted within a day"
+              : "Will be stopped within a day",
+          href,
+          tone: "warn",
+        })
+    }
+  }
+  return [...items, ...$comparisons.flatMap(comparisonAttention)]
+})
+
+onMount(() => {
+  void refreshComparisons()
+})
 
 let needsProvider = $derived(
   !($providersLoadError && $providers.length === 0) &&
@@ -161,6 +248,27 @@ async function quickStop(wsId: string) {
       </div>
     {/if}
 
+    {#if attention.length > 0}
+      <section aria-labelledby="dashboard-attention" class="space-y-3">
+        <h2 id="dashboard-attention" class="text-lg font-semibold">Needs attention</h2>
+        <ul class="divide-y rounded-lg border bg-card">
+          {#each attention as item (item.key)}
+            <li>
+              <a
+                href="#{item.href}"
+                data-slot="dashboard-attention-item"
+                class="flex items-center gap-3 px-4 py-3 text-sm outline-none transition-colors hover:bg-muted/40 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <span class="size-2 shrink-0 rounded-full {item.tone === 'bad' ? 'bg-destructive' : 'bg-amber-500'}" aria-hidden="true"></span>
+                <span class="min-w-0 font-medium [overflow-wrap:anywhere]">{item.title}</span>
+                <span class="min-w-0 text-muted-foreground">{item.detail}</span>
+              </a>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+
     {#if runningWorkspaces.length > 0}
       <div class="space-y-3">
         <h2 class="text-lg font-semibold">Active Workspaces</h2>
@@ -183,11 +291,12 @@ async function quickStop(wsId: string) {
                   </Button>
                 </div>
               </div>
-              <div class="flex items-center gap-2 mt-1">
+              <div class="mt-1 flex flex-wrap items-center gap-2">
                 {#if ws.provider?.name}
                   <span class="text-xs text-muted-foreground">{ws.provider.name}</span>
                 {/if}
-                <span class={badgeVariants({ variant: "default" })}>{ws.status}</span>
+                <WorkspaceOperation id={ws.id} status={ws.status} />
+                <WorkspaceSignals workspace={ws} />
               </div>
             </div>
           {/each}

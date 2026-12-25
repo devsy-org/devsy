@@ -1,0 +1,134 @@
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import type { ElectronApplication, Page } from "@playwright/test"
+import { expect, test } from "@playwright/test"
+import { launchApp, resetMockState } from "./electron-app.js"
+
+const STATE = join(tmpdir(), "devsy-mock-compare.json")
+
+interface MockState {
+  comparisons: Record<string, { pid: number }>
+  release: boolean
+}
+
+function mockState(): MockState {
+  return JSON.parse(readFileSync(STATE, "utf8")) as MockState
+}
+
+function release(): void {
+  writeFileSync(STATE, JSON.stringify({ ...mockState(), release: true }))
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function quit(running: ElectronApplication): Promise<void> {
+  const child = running.process()
+  const exited = new Promise<void>((resolve) => {
+    child.once("exit", () => resolve())
+  })
+  await running
+    .evaluate(({ app }) => {
+      app.quit()
+    })
+    .catch(() => {})
+  await exited
+}
+
+async function open(page: Page, route: string): Promise<void> {
+  await page.evaluate((hash) => {
+    location.hash = hash
+  }, route)
+}
+
+async function start(page: Page, task: string): Promise<void> {
+  await open(page, "/compare")
+  await page.getByRole("button", { name: "New comparison" }).first().click()
+  await page.locator("#compare-source").fill("/repo")
+  await page.locator("#compare-task").fill(task)
+  await page.getByRole("button", { name: "Claude Code" }).click()
+  await page.getByRole("button", { name: "Codex" }).click()
+  await page.getByRole("button", { name: "Start comparison" }).click()
+}
+
+test.describe("Compare agents", () => {
+  let app: ElectronApplication | undefined
+  let page: Page
+
+  test.beforeEach(async () => {
+    resetMockState()
+    try {
+      unlinkSync(STATE)
+    } catch {}
+    const launched = await launchApp()
+    app = launched.app
+    page = launched.page
+  })
+
+  test.afterEach(async () => {
+    await app?.close()
+    app = undefined
+  })
+
+  test("starts a comparison, shows the change and keeps one result", async () => {
+    await start(page, "Say hello")
+    await expect(page.locator('[data-slot="compare-summary"]')).toHaveText(
+      "0 of 2 finished",
+    )
+    release()
+    await expect(page.locator('[data-slot="compare-summary"]')).toHaveText(
+      "2 of 2 ready to review",
+    )
+    await expect(page.locator('[data-slot="diff-view"]')).toContainText("Hello")
+    await page
+      .locator('[data-candidate="claude"]')
+      .getByRole("button", { name: "Keep this one" })
+      .click()
+    const dialog = page.getByRole("dialog")
+    await dialog.getByRole("button", { name: "Keep", exact: true }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.locator('[data-slot="compare-kept"]')).toContainText(
+      "compare/say-hello-claude",
+    )
+  })
+
+  test("stops a running comparison", async () => {
+    await start(page, "Stop me")
+    await page.getByRole("button", { name: "Stop", exact: true }).click()
+    await expect(page.locator('[data-candidate="codex"]')).toContainText(
+      "Stopped",
+    )
+    await expect(page.getByRole("button", { name: "Delete" })).toBeEnabled()
+  })
+
+  test("keeps a run going when the app quits and shows it again", async () => {
+    await start(page, "Outlive the app")
+    await expect(page.locator('[data-slot="compare-summary"]')).toHaveText(
+      "0 of 2 finished",
+    )
+    const { pid } = mockState().comparisons["outlive-the-app"]
+
+    await quit(app as ElectronApplication)
+    app = undefined
+    expect(alive(pid)).toBe(true)
+
+    const relaunched = await launchApp()
+    app = relaunched.app
+    page = relaunched.page
+    await open(page, "/compare/outlive-the-app")
+    await expect(page.locator('[data-slot="compare-summary"]')).toHaveText(
+      "0 of 2 finished",
+    )
+    release()
+    await expect(page.locator('[data-slot="compare-summary"]')).toHaveText(
+      "2 of 2 ready to review",
+    )
+  })
+})

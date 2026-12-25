@@ -70,6 +70,7 @@ type SSHCmd struct {
 	dropConnection       context.CancelCauseFunc
 	restoreTerminal      func()
 	exit                 func(int)
+	resume               *stdioResume
 }
 
 // NewSSHCmd creates a new ssh command.
@@ -402,12 +403,13 @@ func (cmd *SSHCmd) startTunnel(
 	workdir := tunnel.ResolveWorkdir(cmd.WorkDir, workspaceClient)
 
 	log.Debugf("run outer container tunnel")
-	command := tunnel.BuildSSHServerCommand(tunnel.ServerCommandOptions{
+	server := tunnel.ServerCommandOptions{
 		Agent:            tunnel.ResolveAgentConfig(workspaceClient),
 		Workdir:          workdir,
 		User:             cmd.User,
 		ReuseSSHAuthSock: cmd.ReuseSSHAuthSock,
-	})
+	}
+	command := tunnel.BuildSSHServerCommand(server)
 
 	envVars, err := cmd.retrieveEnVars()
 	if err != nil {
@@ -415,26 +417,24 @@ func (cmd *SSHCmd) startTunnel(
 	}
 	maps.Copy(envVars, githubEnv)
 
-	// Traffic is coming in from the outside, we need to forward it to the container
 	if cmd.Stdio {
-		cmd.watchStdioConnection(ctx, containerClient)
-		return devssh.Run(ctx, devssh.RunOptions{
-			Client:  containerClient,
-			Command: command,
-			Stdin:   os.Stdin,
-			Stdout:  os.Stdout,
+		return cmd.runStdioTunnel(ctx, containerClient, server, devssh.RunOptions{
 			Stderr:  writer,
 			EnvVars: envVars,
 		})
 	}
 
-	return cmd.runInteractiveTunnelSession(ctx, runInteractiveTunnelSessionParams{
+	params := runInteractiveTunnelSessionParams{
 		devsyConfig:     devsyConfig,
 		containerClient: containerClient,
 		command:         command,
 		envVars:         envVars,
 		writer:          writer,
-	})
+	}
+	if cmd.resume != nil {
+		return cmd.runInteractiveResumable(ctx, server, params)
+	}
+	return cmd.runInteractiveTunnelSession(ctx, params)
 }
 
 // setupTunnelWriter wires up the JSON log pipe and GPG agent tunnel shared by

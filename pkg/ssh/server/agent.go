@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -23,6 +24,15 @@ const (
 	// creates inside the directory we pass it. Kept in sync so we can
 	// pre-validate the final socket path length.
 	agentListenFile = "listener.sock"
+
+	agentLockFilename = ".owner.lock"
+
+	shortSocketDirPattern = "devsy-auth-agent-*"
+)
+
+var (
+	shortSocketRoot = "/tmp"
+	lockAgentDir    = takeAgentDirLock
 )
 
 func setupAgentListener(reuseSock string) (net.Listener, string, error) {
@@ -41,11 +51,14 @@ func setupAgentListener(reuseSock string) (net.Listener, string, error) {
 	// Check if we should create a "shared" socket to be reused by clients
 	// used for browser tunnels such as openvscode, since the IDE itself doesn't create an SSH connection it uses a
 	// "backhaul" connection and uses the existing socket
-	dir := ""
+	dir, short := "", false
 	if reuseSock != "" {
 		dir = filepath.Join(runtimeDir, fmt.Sprintf("auth-agent-%s", reuseSock))
-		if err := checkAgentSocketPathLen(dir); err != nil {
-			return nil, "", err
+		if checkAgentSocketPathLen(dir) != nil {
+			if dir, err = shortAgentSocketDir(shortSocketDirPattern); err != nil {
+				return nil, "", err
+			}
+			short = true
 		}
 		// #nosec G301 -- TODO Consider using a more secure permission setting and ownership if needed.
 		err = os.MkdirAll(dir, 0o755)
@@ -56,6 +69,9 @@ func setupAgentListener(reuseSock string) (net.Listener, string, error) {
 
 	l, tmpDir, err := ssh.NewAgentListener(dir)
 	if err != nil {
+		if short {
+			cleanupAgentSocketDir(dir)
+		}
 		return nil, "", fmt.Errorf("new agent listener: %w", err)
 	}
 
@@ -79,8 +95,12 @@ func setupConnectionAgentListener(connID string) (net.Listener, string, error) {
 	}
 
 	dir := filepath.Join(runtimeDir, fmt.Sprintf("%s%s", agentSocketDirPrefix, connID))
-	if err := checkAgentSocketPathLen(dir); err != nil {
-		return nil, "", err
+	short := false
+	if checkAgentSocketPathLen(dir) != nil {
+		if dir, err = shortAgentSocketDir(agentSocketDirPrefix + connID + "-*"); err != nil {
+			return nil, "", err
+		}
+		short = true
 	}
 	// #nosec G301
 	err = os.MkdirAll(dir, 0o755)
@@ -96,7 +116,10 @@ func setupConnectionAgentListener(connID string) (net.Listener, string, error) {
 	// because the in-container helper is killed by signal, not via SSH
 	// disconnect. The startup janitor (SweepStaleAgentSockets) uses this
 	// lock to detect and remove orphaned directories.
-	if err := takeAgentDirLock(dir); err != nil {
+	if err := lockAgentDir(dir); err != nil {
+		if short {
+			cleanupAgentSocketDir(dir)
+		}
 		return nil, "", err
 	}
 
@@ -122,11 +145,16 @@ func setupConnectionAgentListener(connID string) (net.Listener, string, error) {
 // ConnectionClosingCallback). Subsequent helper invocations sweep what the
 // dying predecessor couldn't clean up.
 func SweepStaleAgentSockets() {
+	sweepAgentSocketDirs(shortSocketRoot, ownsLockedAgentDir)
 	runtimeDir, err := config.DefaultPathManager().RuntimeDir()
 	if err != nil {
 		return
 	}
-	entries, err := os.ReadDir(runtimeDir)
+	sweepAgentSocketDirs(runtimeDir, func(string) bool { return true })
+}
+
+func sweepAgentSocketDirs(root string, sweepable func(string) bool) {
+	entries, err := os.ReadDir(root)
 	if err != nil {
 		return
 	}
@@ -134,8 +162,8 @@ func SweepStaleAgentSockets() {
 		if !e.IsDir() || !strings.HasPrefix(e.Name(), agentSocketDirPrefix) {
 			continue
 		}
-		dirPath := filepath.Join(runtimeDir, e.Name())
-		if !agentDirIsStale(dirPath) {
+		dirPath := filepath.Join(root, e.Name())
+		if !sweepable(dirPath) || !agentDirIsStale(dirPath) {
 			continue
 		}
 		if err := os.RemoveAll(dirPath); err != nil {
@@ -144,6 +172,17 @@ func SweepStaleAgentSockets() {
 		}
 		log.Debugf("swept stale agent socket dir: %s", dirPath)
 	}
+}
+
+func shortAgentSocketDir(pattern string) (string, error) {
+	dir, err := os.MkdirTemp(shortSocketRoot, pattern)
+	if err != nil {
+		return "", fmt.Errorf("creating SSH_AUTH_SOCK dir: %w", err)
+	}
+	if err := checkAgentSocketPathLen(dir); err != nil {
+		return "", errors.Join(err, os.Remove(dir))
+	}
+	return dir, nil
 }
 
 // checkAgentSocketPathLen verifies the eventual unix socket path fits within

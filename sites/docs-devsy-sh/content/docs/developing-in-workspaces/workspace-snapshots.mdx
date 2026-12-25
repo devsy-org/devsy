@@ -60,7 +60,7 @@ You can also restore with `workspace up`. Leave out the source argument and `--s
 devsy workspace up --from-snapshot <snapshot-ref> --id my-restored-workspace
 ```
 
-A failed restore can leave the new workspace in `devsy workspace list`. Remove it with `devsy workspace delete` before you retry.
+With Devsy 1.33.0 or later, a failed `devsy snapshot restore` removes the workspace it created. In earlier versions, and after a failed `devsy workspace up --from-snapshot`, it can stay in `devsy workspace list`, so remove it with `devsy workspace delete` before you retry.
 
 ## Delete a snapshot
 

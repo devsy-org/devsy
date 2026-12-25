@@ -112,7 +112,8 @@ func (cmd *UpCmd) dispatchTrusted(
 		return result, err
 	}
 	if trustErr := cmd.askToTrust(ctx, client, result); trustErr != nil {
-		return nil, trustErr
+		cmd.trustRefused = true
+		return nil, errors.Join(trustErr, cmd.removeRefused(ctx, client))
 	}
 	return cmd.dispatchClient(ctx, devsyConfig, client)
 }
@@ -134,6 +135,14 @@ func (cmd *UpCmd) askBeforeDetach(devsyConfig *config.Config, args []string) err
 	cmd.workerRequiresTrust = true
 	cmd.TrustCheckOnly = true
 	defer func() { cmd.TrustCheckOnly = false }()
+	return cmd.checkTrustOnly(ctx, devsyConfig, client)
+}
+
+func (cmd *UpCmd) checkTrustOnly(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	client client2.BaseWorkspaceClient,
+) error {
 	if err := client.Lock(ctx); err != nil {
 		return fmt.Errorf("lock workspace: %w", err)
 	}
@@ -173,6 +182,16 @@ func blockUntrusted(client client2.BaseWorkspaceClient) error {
 		return err
 	}
 	return store.Block(key)
+}
+
+func (cmd *UpCmd) removeRefused(ctx context.Context, client client2.BaseWorkspaceClient) error {
+	if !cmd.trustRefused || !cmd.createdWorkspace {
+		return nil
+	}
+	if err := deleteAfterFailedUp(context.WithoutCancel(ctx), client); err != nil {
+		return fmt.Errorf("remove the workspace that was not trusted: %w", err)
+	}
+	return nil
 }
 
 func trustCommand(source string) string {
