@@ -43,6 +43,14 @@ type Task struct {
 	AgentName    string   `json:"agentName,omitempty"`
 	Reviewer     string   `json:"reviewer,omitempty"`
 	ReviewerName string   `json:"reviewerName,omitempty"`
+
+	Workspace *WorkspaceSpec `json:"workspace,omitempty"`
+}
+
+type WorkspaceSpec struct {
+	Devsy         string   `json:"devsy,omitempty"`
+	FallbackImage string   `json:"fallbackImage,omitempty"`
+	Tools         []string `json:"tools,omitempty"`
 }
 
 type DeployCommands struct {

@@ -462,3 +462,35 @@ func TestCommandLineExitCodes(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentRunsInADevsyWorkspace(t *testing.T) {
+	devsy := os.Getenv("GOALLOOP_DEVSY")
+	if devsy == "" {
+		t.Skip("set GOALLOOP_DEVSY to a devsy binary with `devsy agent` and a Docker provider")
+	}
+	script, err := filepath.Abs(filepath.Join("testdata", "standin-agent.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFixture(t)
+	task := f.task("in-workspace", "broken-then-fixed")
+	task.Agent = "STANDIN_MODE=broken-then-fixed sh " + toolsDir + "/standin-agent.sh"
+	task.Workspace = &WorkspaceSpec{
+		Devsy: devsy, FallbackImage: "mcr.microsoft.com/devcontainers/base:alpine", Tools: []string{script},
+	}
+	record := f.run(task, nil)
+	wantOutcome(t, record, OutcomeDelivered)
+	if record.Attempts != 2 || f.main() != record.Commit {
+		t.Fatalf("attempts = %d, main = %s, commit = %s", record.Attempts, f.main(), record.Commit)
+	}
+	asking := f.task("asks-in-workspace", "ask")
+	asking.Goal = "Add a second yearly plan"
+	asking.Checks = []Check{{Name: "two-yearly-plans", Run: `test "$(curl -fsS "$DEVSY_URL/pricing.html" | grep -c '90 a year')" = 2`}}
+	asking.Agent = "STANDIN_MODE=ask sh " + toolsDir + "/standin-agent.sh"
+	asking.Workspace = task.Workspace
+	record = f.run(asking, nil)
+	wantOutcome(t, record, OutcomeNeedsPerson)
+	if !strings.Contains(record.Question, "$90 or $99") {
+		t.Fatalf("question = %q", record.Question)
+	}
+}

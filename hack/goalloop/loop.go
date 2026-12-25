@@ -309,13 +309,13 @@ func (l *loop) attempt(ctx context.Context, number int, feedback string) (bool, 
 		"DEVSY_ALLOWED_PATHS=" + strings.Join(l.task.Paths, ":"),
 	}
 	agentLog := filepath.Join(logDir, "agent.log")
-	res, err := runShell(ctx, workDir, env, l.task.Agent, agentLog, agentTimeout)
+	res, err := l.runAgent(ctx, number, workDir, env, agentLog)
 	if err != nil {
 		return false, "", err
 	}
 	entry.AgentExit = res.Exit
-	entry.AgentSaid = res.lastLine()
-	if res.Exit == agentAskExit {
+	entry.AgentSaid = res.Said
+	if res.Asked {
 		return false, "", ask("the agent stopped to ask a question", entry.AgentSaid)
 	}
 	if !l.gate(number, "agent finished", CheckerHost, res.Exit == 0, fmt.Sprintf("exit %d", res.Exit), agentLog) {
@@ -366,21 +366,26 @@ func (l *loop) attempt(ctx context.Context, number int, feedback string) (bool, 
 		return finish()
 	}
 
-	tree, err := git(ctx, workDir, "write-tree")
+	verifyDir := filepath.Join(l.work, fmt.Sprintf("attempt-%d", number), "verify")
+	if err := l.checkout(ctx, l.task.Source, l.record.BaseCommit, verifyDir); err != nil {
+		return false, "", err
+	}
+	if _, err := git(ctx, verifyDir, "apply", "--index", "--binary", patchPath); err != nil {
+		return false, "", fmt.Errorf("apply the agent's change to a clean copy: %w", err)
+	}
+	tree, err := git(ctx, verifyDir, "write-tree")
 	if err != nil {
 		return false, "", err
 	}
 	message := fmt.Sprintf("goal(%s): %s", l.task.ID, l.task.Goal)
-	commit, err := git(ctx, workDir,
+	commit, err := git(ctx, verifyDir,
 		"-c", "user.name=Devsy goal", "-c", "user.email=goal@devsy.invalid",
 		"commit-tree", tree, "-p", l.record.BaseCommit, "-m", message)
 	if err != nil {
 		return false, "", err
 	}
 	entry.Commit = commit
-
-	verifyDir := filepath.Join(l.work, fmt.Sprintf("attempt-%d", number), "verify")
-	if err := l.checkout(ctx, workDir, commit, verifyDir); err != nil {
+	if _, err := git(ctx, verifyDir, "checkout", "-q", "--detach", commit); err != nil {
 		return false, "", err
 	}
 	if l.contract.Test != "" {
@@ -580,7 +585,7 @@ func (l *loop) review(
 func (l *loop) deliver(ctx context.Context, attempt Attempt) error {
 	number := attempt.Number
 	branch := "goal/" + l.task.ID
-	workDir := filepath.Join(l.work, fmt.Sprintf("attempt-%d", number), "checkout")
+	workDir := filepath.Join(l.work, fmt.Sprintf("attempt-%d", number), "verify")
 	if _, err := git(ctx, l.task.Source, "fetch", "-q", workDir, "+"+attempt.Commit+":refs/heads/"+branch); err != nil {
 		return fmt.Errorf("bring the change back as %s: %w", branch, err)
 	}
