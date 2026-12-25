@@ -12,9 +12,13 @@ import (
 	"sync"
 
 	hostdocker "github.com/devsy-org/devsy/pkg/docker"
+	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/network"
+	"github.com/docker/docker/api/types/system"
+	dockerclient "github.com/docker/docker/client"
 )
 
 const (
@@ -32,6 +36,11 @@ type readAPI interface {
 	NetworkInspectWithRaw(
 		context.Context, string, network.InspectOptions,
 	) (network.Inspect, []byte, error)
+	Info(context.Context) (system.Info, error)
+	ServerVersion(context.Context) (types.Version, error)
+	ImageInspect(
+		context.Context, string, ...dockerclient.ImageInspectOption,
+	) (image.InspectResponse, error)
 }
 
 type APIReads struct {
@@ -92,6 +101,23 @@ const (
 	readContainerArray
 	readContainerRunning
 	readNetworkJSON
+	readImageArray
+	readImageID
+	readImageConfig
+	readServerVersion
+	readOperatingSystem
+	readDefaultRuntime
+)
+
+const (
+	formatImageID       = "{{.Id}}"
+	formatImageConfig   = "{{json .Config}}"
+	formatServerVersion = "{{.Server.Version}}"
+	formatOS            = "{{.OperatingSystem}}"
+	formatRuntime       = "{{.DefaultRuntime}}"
+	imageDigestPrefix   = "sha256:"
+	verbVersion         = "version"
+	verbInfo            = "info"
 )
 
 type readCall struct {
@@ -114,9 +140,40 @@ func parseRead(args []string) (readCall, bool) {
 		return parseContainerInspect(rest)
 	case kindNetwork + " " + verbImageInspect:
 		return parseInspect(readNetworkJSON, rest, flagFormat, formatJSON)
+	case nounImage + " " + verbImageInspect:
+		return parseImageInspect(rest)
 	default:
-		return readCall{}, false
+		return parseDaemonRead(args)
 	}
+}
+
+func parseDaemonRead(args []string) (readCall, bool) {
+	for kind, shape := range map[readKind][]string{
+		readServerVersion:   {verbVersion, flagFormat, formatServerVersion},
+		readOperatingSystem: {verbInfo, flagFormat, formatOS},
+		readDefaultRuntime:  {verbInfo, flagFormat, formatRuntime},
+	} {
+		if slices.Equal(args, shape) {
+			return readCall{kind: kind}, true
+		}
+	}
+	return readCall{}, false
+}
+
+func parseImageInspect(rest []string) (readCall, bool) {
+	for kind, flags := range map[readKind][]string{
+		readImageArray:  {"--"},
+		readImageID:     {flagFormat, formatImageID, "--"},
+		readImageConfig: {flagFormat, formatImageConfig, "--"},
+	} {
+		refs, ok := cutPrefix(rest, flags)
+		if !ok || len(refs) != 1 {
+			continue
+		}
+		digest, ok := strings.CutPrefix(refs[0], imageDigestPrefix)
+		return readCall{kind: kind, ids: refs}, ok && validID(digest)
+	}
+	return readCall{}, false
 }
 
 func parseContainerInspect(rest []string) (readCall, bool) {
@@ -174,6 +231,10 @@ func (r *APIReads) read(ctx context.Context, call readCall) ([]byte, bool) {
 		err = listContainers(ctx, api, call.filters, &out)
 	case readNetworkList:
 		err = listNetworks(ctx, api, call.filters, &out)
+	case readImageArray, readImageID, readImageConfig:
+		err = inspectImage(ctx, api, call, &out)
+	case readServerVersion, readOperatingSystem, readDefaultRuntime:
+		err = readDaemon(ctx, api, call.kind, &out)
 	default:
 		err = inspectAll(ctx, api, call, &out)
 	}
@@ -239,6 +300,66 @@ func compact(raw []byte, err error) ([]byte, error) {
 	var out bytes.Buffer
 	err = json.Compact(&out, raw)
 	return out.Bytes(), err
+}
+
+func readDaemon(ctx context.Context, api readAPI, kind readKind, out *bytes.Buffer) error {
+	var value string
+	if kind == readServerVersion {
+		version, err := api.ServerVersion(ctx)
+		if err != nil {
+			return err
+		}
+		value = version.Version
+	} else {
+		info, err := api.Info(ctx)
+		if err != nil {
+			return err
+		}
+		value = info.OperatingSystem
+		if kind == readDefaultRuntime {
+			value = info.DefaultRuntime
+		}
+	}
+	out.WriteString(value + "\n")
+	return requireValue(value)
+}
+
+func inspectImage(ctx context.Context, api readAPI, call readCall, out *bytes.Buffer) error {
+	var raw bytes.Buffer
+	found, err := api.ImageInspect(ctx, call.ids[0], dockerclient.ImageInspectWithRawResponse(&raw))
+	if err != nil {
+		return err
+	}
+	line, err := imageAnswer(call.kind, found.ID, raw.Bytes())
+	out.Write(line)
+	out.WriteString("\n")
+	return err
+}
+
+func imageAnswer(kind readKind, id string, raw []byte) ([]byte, error) {
+	switch kind {
+	case readImageID:
+		return []byte(id), requireValue(id)
+	case readImageArray:
+		body, err := compact(raw, nil)
+		return slices.Concat([]byte("["), body, []byte("]")), err
+	default:
+		var fields struct {
+			Config json.RawMessage `json:"Config"`
+		}
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return nil, err
+		}
+		body, err := compact(fields.Config, nil)
+		return body, errors.Join(err, requireValue(string(fields.Config)))
+	}
+}
+
+func requireValue(value string) error {
+	if value == "" {
+		return errNoState
+	}
+	return nil
 }
 
 var errNoState = errors.New("docker API answer is not usable")
