@@ -1,0 +1,92 @@
+import { ipcMain } from "electron"
+import {
+  type AgentTaskStartRequest,
+  OWN_WAITING_EXIT,
+} from "../../shared/agent-tasks.js"
+import type { AgentTaskMonitor } from "../agent-tasks.js"
+import { trackEvent } from "../analytics.js"
+import type { CliRunner } from "../cli.js"
+
+const WORKSPACE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/
+const TASK = /^[a-z0-9][a-z0-9-]{0,39}$/
+
+function checked(value: unknown, pattern: RegExp): string {
+  if (typeof value !== "string" || !pattern.test(value))
+    throw new Error("That name is not valid.")
+  return value
+}
+
+interface Target {
+  workspace: string
+  name: string
+}
+
+export function registerAgentTaskIpc(
+  cli: CliRunner,
+  monitor: AgentTaskMonitor,
+): void {
+  const target = (args: Target): [string, string] => [
+    checked(args.workspace, WORKSPACE),
+    checked(args.name, TASK),
+  ]
+  const after = async (work: Promise<unknown>): Promise<void> => {
+    try {
+      await work
+    } finally {
+      await monitor.refresh()
+    }
+  }
+
+  ipcMain.handle("agent_task_list", () => monitor.snapshot())
+
+  ipcMain.handle("agent_task_refresh", () => monitor.refresh())
+
+  ipcMain.handle(
+    "agent_task_start",
+    async (_event, request: AgentTaskStartRequest) => {
+      const [workspace, name] = target(request)
+      trackEvent("agent_task_start", {})
+      await after(
+        cli.runRaw([
+          "agent",
+          "start",
+          workspace,
+          `--name=${name}`,
+          `--task=${request.task}`,
+          `--agent=${request.agent}`,
+          ...(request.agent.includes("=")
+            ? [`--waiting-exit=${OWN_WAITING_EXIT}`]
+            : []),
+        ]),
+      )
+    },
+  )
+
+  ipcMain.handle(
+    "agent_task_answer",
+    async (_event, args: Target & { text: string }) => {
+      const [workspace, name] = target(args)
+      const text = args.text.startsWith("-") ? ` ${args.text}` : args.text
+      await after(
+        cli.runRaw(["agent", "answer", workspace, text, `--name=${name}`]),
+      )
+    },
+  )
+
+  ipcMain.handle("agent_task_resume", async (_event, args: Target) => {
+    const [workspace, name] = target(args)
+    await after(cli.runRaw(["agent", "resume", workspace, `--name=${name}`]))
+  })
+
+  for (const verb of ["stop", "discard", "keep"] as const) {
+    ipcMain.handle(`agent_task_${verb}`, async (_event, args: Target) => {
+      const [workspace, name] = target(args)
+      await after(cli.runRaw(["agent", verb, workspace, name]))
+    })
+  }
+
+  ipcMain.handle("agent_task_diff", (_event, args: Target) => {
+    const [workspace, name] = target(args)
+    return cli.runRaw(["agent", "diff", workspace, name])
+  })
+}

@@ -59,6 +59,8 @@ import {
   terminalWrite,
 } from "$lib/ipc/terminal.js"
 import AgentLauncher from "$lib/components/workspace/AgentLauncher.svelte"
+import BackgroundAgents from "$lib/components/workspace/BackgroundAgents.svelte"
+import { agentTasks } from "$lib/stores/agent-tasks.js"
 import { imageCatalog, loadImageCatalog } from "$lib/stores/imageCatalog.js"
 import { installedAgents, type LaunchableAgent } from "$lib/utils/agents.js"
 import {
@@ -1149,6 +1151,11 @@ async function savePresentation() {
       </Tabs.List>
 
       <Tabs.Content value="overview" class="min-h-0 overflow-y-auto">
+        {#if isRunning || $agentTasks.tasks.some((task) => task.workspace === id)}
+          <div class="mt-4">
+            <BackgroundAgents workspaceId={id} running={isRunning} {agents} />
+          </div>
+        {/if}
         {#if isRunning && agents.length > 0}
           <div class="mt-4">
             <AgentLauncher {agents} disabled={connecting || operationRunning} onOpen={openAgent} compareSource={workspace.source?.localFolder ?? ""} />
