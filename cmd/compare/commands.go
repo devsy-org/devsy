@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
@@ -66,8 +67,8 @@ func (s *session) list() error {
 			c.Options.Source, c.Created.Local().Format(time.DateTime),
 		})
 	}
-	_, err = fmt.Fprint(os.Stdout, table.Render(
-		[]string{"Name", "Candidates", "Not finished", "Repository", "Created"}, rows))
+	_, err = fmt.Fprintln(os.Stdout, strings.TrimRight(table.Render(
+		[]string{"Name", "Candidates", "Not finished", "Repository", "Created"}, rows), "\n"))
 	return err
 }
 
