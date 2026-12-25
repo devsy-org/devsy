@@ -404,3 +404,17 @@ const (
 	Branch             = "branch"
 	Message            = "message"
 )
+
+// Land.
+const (
+	Onto              = "onto"
+	Result            = "result"
+	Goal              = "goal"
+	From              = "from"
+	ResultsFile       = "results-file"
+	Turn              = "turn"
+	Check             = "check"
+	AllowCheckChanges = "allow-check-changes"
+	FreshWorkspace    = "fresh-workspace"
+	RemoveWorkspace   = "remove-workspace"
+)
