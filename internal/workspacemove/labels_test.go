@@ -28,3 +28,22 @@ func TestSameDaemonIsRefused(t *testing.T) {
 	require.NoError(t, sameDaemon("laptop", "", "server", ""))
 	require.ErrorContains(t, sameDaemon("laptop", "aaa", "server", "aaa"), "same Docker host")
 }
+
+func TestPlanRefusesAMountedFolderThatIsGone(t *testing.T) {
+	builder := &planBuilder{journal: &Journal{}, opts: PlanOptions{Source: Host{Name: "laptop"}}}
+	mount := MountPlan{Source: "/home/me/project", Target: "/home/me/project"}
+
+	copied, err := builder.classifyBind("dev", mount, "missing")
+	require.ErrorContains(t, err, "no longer exists on laptop")
+	assert.False(t, copied)
+
+	copied, err = builder.classifyBind("dev", mount, "other")
+	require.NoError(t, err)
+	assert.False(t, copied)
+	assert.Len(t, builder.journal.NotMoved, 1)
+
+	copied, err = builder.classifyBind("dev", mount, "dir")
+	require.NoError(t, err)
+	assert.True(t, copied)
+	assert.Len(t, builder.journal.Binds, 1)
+}
