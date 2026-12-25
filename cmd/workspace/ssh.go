@@ -424,13 +424,17 @@ func (cmd *SSHCmd) startTunnel(
 		})
 	}
 
-	return cmd.runInteractiveTunnelSession(ctx, runInteractiveTunnelSessionParams{
+	params := runInteractiveTunnelSessionParams{
 		devsyConfig:     devsyConfig,
 		containerClient: containerClient,
 		command:         command,
 		envVars:         envVars,
 		writer:          writer,
-	})
+	}
+	if cmd.resume != nil {
+		return cmd.runInteractiveResumable(ctx, server, params)
+	}
+	return cmd.runInteractiveTunnelSession(ctx, params)
 }
 
 // setupTunnelWriter wires up the JSON log pipe and GPG agent tunnel shared by
