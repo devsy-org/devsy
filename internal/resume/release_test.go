@@ -27,7 +27,8 @@ func TestAttachReturnsWhenTheStreamFailsWithAFullReceiveBuffer(t *testing.T) {
 	receiver.Fail(errors.New("abandoned"))
 
 	select {
-	case <-attached:
+	case err := <-attached:
+		require.Error(t, err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("attach is stuck behind the full receive buffer")
 	}
