@@ -100,3 +100,31 @@ func TestAddRefusesProviderThatNeedsNewerDevsyAndLeavesNothing(t *testing.T) {
 	_, statErr := os.Stat(providerDir)
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 }
+
+func TestInstalledProviderThatNoLongerFitsIsFlagged(t *testing.T) {
+	setupTestPathManager(t)
+	installed := &provider.ProviderConfig{
+		Name:     compatibilityProvider,
+		Version:  "v1.6.0",
+		Requires: &provider.ProviderRequirements{Devsy: compatibilityRange},
+		Exec:     provider.ProviderCommands{Command: []string{updateNoopCommand}},
+	}
+	require.NoError(t, provider.SaveProviderConfig(testDefaultContext, installed))
+	devsyConfig := &config.Config{
+		DefaultContext: testDefaultContext,
+		Contexts: map[string]*config.ContextConfig{testDefaultContext: {
+			DefaultProvider: compatibilityProvider,
+			Providers:       map[string]*config.ProviderConfig{compatibilityProvider: {}},
+		}},
+	}
+
+	runAsDevsy(t, "v1.33.0")
+	found, _, err := LoadProviders(devsyConfig)
+	require.NoError(t, err)
+	require.Equal(t, compatibilityRange, found.NeedsDevsy)
+
+	runAsDevsy(t, "v1.34.0")
+	found, err = FindProvider(devsyConfig, compatibilityProvider)
+	require.NoError(t, err)
+	require.Empty(t, found.NeedsDevsy)
+}
