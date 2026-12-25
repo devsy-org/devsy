@@ -97,6 +97,10 @@ func BuildPlan(ctx context.Context, opts PlanOptions) (*Journal, error) {
 		State:       StatePlanned,
 		path:        opts.JournalPath,
 	}
+	journal.Fingerprint, err = Fingerprint(ctx, opts.Source, opts.Selector)
+	if err != nil {
+		return nil, err
+	}
 	builder := &planBuilder{journal: journal, opts: opts, seen: map[string]bool{}}
 	for i := range inspected {
 		if err := builder.addContainer(ctx, &inspected[i]); err != nil {
@@ -104,6 +108,24 @@ func BuildPlan(ctx context.Context, opts PlanOptions) (*Journal, error) {
 		}
 	}
 	return journal, nil
+}
+
+func Fingerprint(ctx context.Context, host Host, selector string) (string, error) {
+	ids, err := host.Run(ctx, "ps", "-a", "-q", "--no-trunc", "--filter", "label="+selector)
+	if err != nil || ids == "" {
+		return "", err
+	}
+	args := append([]string{
+		"inspect", "--format",
+		"{{.Id}} {{.Image}} {{range .Mounts}}{{.Type}}:{{.Source}}:{{.Destination}} {{end}}",
+	}, strings.Fields(ids)...)
+	out, err := host.Run(ctx, args...)
+	if err != nil {
+		return "", err
+	}
+	lines := strings.Split(out, "\n")
+	sort.Strings(lines)
+	return strings.Join(lines, "\n"), nil
 }
 
 type planBuilder struct {

@@ -164,6 +164,49 @@ func TestLabHardCases(t *testing.T) {
 	})
 }
 
+func TestLabGuards(t *testing.T) {
+	l := newLab(t)
+	l.requireWorkspace(l.source)
+
+	t.Run("a second command on the same move is refused", func(t *testing.T) {
+		l.t = t
+		journal := l.plan()
+		require.NoError(t, os.MkdirAll(filepath.Dir(journal.Path()), 0o700))
+		unlock, err := journal.Lock()
+		require.NoError(t, err)
+		started := l.startedAt()
+		require.ErrorContains(t, l.engine(journal, Hooks{}).Run(l.ctx()), "another command")
+		unlock()
+		require.Equal(t, started, l.startedAt())
+		l.requireTargetClean()
+	})
+
+	t.Run("a volume added after planning stops the move", func(t *testing.T) {
+		l.t = t
+		journal := l.plan()
+		journal.Fingerprint += " changed"
+		err := l.engine(journal, Hooks{}).Run(l.ctx())
+		require.ErrorContains(t, err, "changed after the move was planned")
+		require.ErrorContains(t, err, "the move was undone")
+		l.requireWorkspace(l.source)
+		l.requireTargetClean()
+	})
+
+	t.Run("finish refuses when the original was started again", func(t *testing.T) {
+		l.t = t
+		journal := l.plan()
+		require.NoError(t, l.engine(journal, Hooks{}).Run(l.ctx()))
+		_, err := l.source.Run(l.ctx(), "start", l.container(l.source, "db"))
+		require.NoError(t, err)
+		require.ErrorContains(t, l.reload(journal).Finish(l.ctx()), "started again")
+		_, err = l.source.Run(l.ctx(), "stop", l.container(l.source, "db"))
+		require.NoError(t, err)
+		require.NoError(t, l.reload(journal).Abort(l.ctx()))
+		l.requireWorkspace(l.source)
+		l.requireTargetClean()
+	})
+}
+
 func TestLabKeepImages(t *testing.T) {
 	l := newLab(t)
 	l.keep = true
