@@ -40,6 +40,7 @@ func ParseAuthorProvider(reader io.Reader) (*ProviderConfig, error) {
 	parsedConfig.IconRevision = ""
 	parsedConfig.Source.ResolvedRef = ""
 	parsedConfig.Source.ResolvedManifestURL = ""
+	parsedConfig.Source.PreviousRef = ""
 
 	return parsedConfig, nil
 }
