@@ -46,7 +46,7 @@ The agent is a shell command, run inside the copy with stdin closed, with `DEVSY
 | `failed` | any other exit, a timeout, or a start failure. Edits made before the failure are still saved and shown |
 | `cancelled` | interrupted. Edits so far are saved |
 
-Exit codes for waiting and no login are per agent (`--waiting-exit`, `--login-exit` for custom commands), because agents share no convention. `--timeout` bounds each candidate.
+The built-in agents report a missing sign-in through their real output: Claude Code, Codex, Gemini CLI and Copilot CLI each exit within four seconds with a recognisable message (checked without accounts on 2026-12-25), which is matched on a non-zero exit. Exit codes for waiting and no login are per agent (`--waiting-exit`, `--login-exit` for custom commands), because agents share no convention. `--timeout` bounds each candidate.
 
 Logins: `--pass-env NAME` takes a host variable, never stores the value, masks it in logs, and drops a diff that contains it (batch's rule). One login serves all candidates. A rate limit fails that candidate; running `compare run NAME` again retries only the ones that did not finish.
 
@@ -55,6 +55,8 @@ State is saved after every step in `<context>/comparisons/NAME/compare.json` und
 ## Comparing
 
 For each candidate the host stores the patch between the tree before the agent ran and the tree after (committed or not, tests excluded), applies it to the base in `source.git`, and keeps the resulting tree. So diffs come from host git, not from files a container wrote. Status shows files, lines added and removed, the test result (`--test-cmd`, run after the change is captured), agent time, and which candidates produced identical trees. `diff NAME A B` compares two candidates directly.
+
+Under the table, status lists for each candidate the files it changed (largest first), which files only that candidate touched, and a "look at" line: tests failed or not run, the agent did not finish, test files removed or rewritten, files deleted, binary files, dependency files, build or CI files, and a change much larger than the smallest one. These are pointers for the reader, not a score; Devsy does not pick a winner.
 
 Cost and tokens are not compared: only some agents report them.
 
@@ -65,3 +67,7 @@ Cost and tokens are not compared: only some agents report them.
 ## Cleaning up
 
 Workspaces and checkouts are removed as each candidate finishes, after its change is saved; `--keep-workspaces` keeps them for a look inside. If saving fails, the copy stays and status says so. `delete` removes only workspaces and folders recorded in this run, and asks for `--force` when candidates with changes exist and none was kept.
+
+## Tools for agents
+
+The MCP server has `compare_start` (starts `devsy compare run` as a detached process and returns), `compare_status` (state, review and whether it is still running) and `compare_diff`. There is no tool to keep a result: that stays the person's decision, and status tells the agent to suggest the command. `trust_repository` needs the server's `--allow-trust-repository`, as for `reproduce`. Host environment variables cannot be passed through these tools; agent logins come from stored Devsy secrets.
