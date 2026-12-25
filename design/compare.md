@@ -1,4 +1,4 @@
-# devsy compare: several agents, one task, keep the best
+# devsy agent compare: several agents, one task, keep the best
 
 Experimental. Local git repository as the source, any provider that `devsy workspace up <folder>` supports (tested on Docker).
 
@@ -6,13 +6,13 @@ Experimental. Local git repository as the source, any provider that `devsy works
 
 | Command | What it does |
 | --- | --- |
-| `devsy compare run NAME --task "..." --agent A [--agent B] [--tries N]` | Start, or resume with only the name |
-| `devsy compare status [NAME]` | Candidates side by side: state, changes, tests, time |
-| `devsy compare diff NAME CANDIDATE [OTHER]` | One candidate's change, or the difference between two |
-| `devsy compare answer NAME CANDIDATE "text"` | Continue a candidate that stopped to ask |
-| `devsy compare keep NAME CANDIDATE [--branch B]` | Bring one result back as a new branch |
-| `devsy compare cancel NAME` | Stop a run from another terminal |
-| `devsy compare delete NAME` | Remove the copies this run made |
+| `devsy agent compare run NAME --task "..." --agent A [--agent B] [--tries N]` | Start, or resume with only the name |
+| `devsy agent compare status [NAME]` | Candidates side by side: state, changes, tests, time |
+| `devsy agent compare diff NAME CANDIDATE [OTHER]` | One candidate's change, or the difference between two |
+| `devsy agent compare answer NAME CANDIDATE "text"` | Continue a candidate that stopped to ask |
+| `devsy agent compare keep NAME CANDIDATE [--branch B]` | Bring one result back as a new branch |
+| `devsy agent compare stop NAME` | Stop a run from another terminal |
+| `devsy agent compare delete NAME` | Remove the copies this run made |
 
 The name is `compare` because that is what the user does with the result. It is a sibling of `batch` (one change, many repositories); this is one repository, many changes. It is a separate command on the same parts, not a batch mode: batch keys everything by repository and ends in pull requests, while here the unit is a candidate and the end is one branch.
 
@@ -70,4 +70,4 @@ Workspaces and checkouts are removed as each candidate finishes, after its chang
 
 ## Tools for agents
 
-The MCP server has `compare_start` (starts `devsy compare run` as a detached process and returns), `compare_status` (state, review and whether it is still running) and `compare_diff`. There is no tool to keep a result: that stays the person's decision, and status tells the agent to suggest the command. `trust_repository` needs the server's `--allow-trust-repository`, as for `reproduce`. Host environment variables cannot be passed through these tools; agent logins come from stored Devsy secrets.
+The MCP server has `compare_start` (starts `devsy agent compare run` as a detached process and returns), `compare_status` (state, review and whether it is still running) and `compare_diff`. There is no tool to keep a result: that stays the person's decision, and status tells the agent to suggest the command. `trust_repository` needs the server's `--allow-trust-repository`, as for `reproduce`. Host environment variables cannot be passed through these tools; agent logins come from stored Devsy secrets.

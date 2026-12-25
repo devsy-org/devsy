@@ -33,20 +33,20 @@ branch.`
 
 const example = `- Three tries of one agent, tested with the project's tests:
 
-    $ devsy compare run fix-login --task "Fix the login redirect" \
+    $ devsy agent compare run fix-login --task "Fix the login redirect" \
         --agent claude --tries 3 --pass-env ANTHROPIC_API_KEY --test-cmd "make test"
 
 - Two agents, one of them a command of your own:
 
-    $ devsy compare run fix-login --task-file task.md \
+    $ devsy agent compare run fix-login --task-file task.md \
         --agent codex --agent mine='./tools/agent.sh "$DEVSY_TASK"'
 
 - Compare, then keep one as a branch and remove the copies:
 
-    $ devsy compare status fix-login
-    $ devsy compare diff fix-login claude-2
-    $ devsy compare keep fix-login claude-2
-    $ devsy compare delete fix-login`
+    $ devsy agent compare status fix-login
+    $ devsy agent compare diff fix-login claude-2
+    $ devsy agent compare keep fix-login claude-2
+    $ devsy agent compare delete fix-login`
 
 func NewCompareCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	compareCmd := &cobra.Command{
@@ -246,7 +246,7 @@ func hint(store compare.Store, c *compare.Comparison, candidate *compare.Candida
 	switch {
 	case candidate.State == compare.StateWaiting:
 		parts = append(parts, "last output: "+candidate.LastOutput,
-			"answer with: devsy compare answer "+c.Name+" "+candidate.ID+" \"...\"")
+			"answer with: devsy agent compare answer "+c.Name+" "+candidate.ID+" \"...\"")
 	case candidate.State == compare.StateUnchanged:
 		parts = append(parts, "last output: "+candidate.LastOutput)
 	case logged:

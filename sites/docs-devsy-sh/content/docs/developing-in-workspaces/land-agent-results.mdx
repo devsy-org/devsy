@@ -1,9 +1,9 @@
 ---
 title: Combine the work of several agents on one tested branch
-sidebar_label: Land agent results
+sidebar_label: Merge agent results
 ---
 
-`devsy land` adds a finished piece of work to a shared branch, but only if the
+`devsy branch merge` adds a finished piece of work to a shared branch, but only if the
 project's checks pass with it. Several agents can work on one project at once,
 each on its own branch, and hand their results in as they finish. The shared
 branch always passes its checks, because results are added one at a time and
@@ -34,7 +34,7 @@ machine, and never in a folder you work in.
 A worker that has committed its work on a branch runs:
 
 ```bash
-devsy land --onto team/checkout --result work/discount \
+devsy branch merge work/discount --into team/checkout \
   --task discount --goal "Total after a percentage discount"
 ```
 
@@ -88,7 +88,7 @@ building it. `--fresh-workspace` builds a new one for a call, and
 To pay for the checks once for several results, hand them in together:
 
 ```bash
-devsy land --onto team/checkout --results-file results.json --result-format json
+devsy branch merge --into team/checkout --results-file results.json --result-format json
 ```
 
 ```json
@@ -107,7 +107,7 @@ working folder and branch. Add this to what every worker is told:
 
 ```text
 When your change is committed, run:
-  devsy land --onto team/checkout --result HEAD --task <your task name> \
+  devsy branch merge HEAD --into team/checkout --task <your task name> \
     --goal "<one sentence on what you did>" --result-format json
 If outcome is added, report that you are done.
 If outcome is conflict or fails_combined, follow advice, read addedSinceYourBase,
@@ -120,5 +120,5 @@ The coordinator creates the shared branch once with `--from`, and can forward
 `orca orchestration send`. When every task is added, the shared branch is the
 tested result: open a pull request from it or merge it.
 
-Agents that use the [MCP server](./mcp-server) can call the `land_results`
+Agents that use the [MCP server](./mcp-server) can call the `branch_merge`
 tool instead, which takes the same values and returns the same records.

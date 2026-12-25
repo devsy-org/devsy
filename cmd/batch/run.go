@@ -163,7 +163,7 @@ func (cmd *runCmd) override(c *cobra.Command, b *batch.Batch) error {
 	}
 	if len(changed) > 0 {
 		return fmt.Errorf("batch %s already exists: resume it without %v, "+
-			"or delete it with 'devsy batch delete %s'", b.Name, changed, b.Name)
+			"or delete it with 'devsy repos delete %s'", b.Name, changed, b.Name)
 	}
 	for _, name := range resumeFlags {
 		if c.Flags().Changed(name) {

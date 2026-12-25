@@ -88,10 +88,10 @@ folder does not hold the commit the task started from, nothing is brought over
 and Devsy says so.
 
 To add the branch to a shared branch only when the project's checks pass, hand
-it to [`devsy land`](./land-agent-results):
+it to [`devsy branch merge`](./land-agent-results):
 
 ```sh
-devsy land --onto team/release --result agent/login-fix
+devsy branch merge agent/login-fix --into team/release
 ```
 
 `discard` returns the folder to how it was when the task started, including
@@ -111,4 +111,4 @@ Notifications stop when you quit the app, but the agent keeps working, and the
 app shows the result the next time you open it.
 
 To run several agents on the same task and pick the best result, use
-[`devsy compare`](./compare-coding-agents).
+[`devsy agent compare`](./compare-coding-agents).

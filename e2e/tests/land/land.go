@@ -74,66 +74,82 @@ func (p project) land(
 	extra ...string,
 ) record {
 	args := append([]string{
-		"land", "--source", p.dir, "--onto", sharedBranch, "--result", "work/" + task,
+		"branch", "merge", "work/" + task, "--source", p.dir, "--into", sharedBranch,
 		"--task", task, "--goal", "goal of " + task, "--turn", "0", "--result-format", "json",
 	}, extra...)
 	stdout, stderr, _ := f.ExecCommandCapture(ctx, args)
 	var answer record
 	framework.ExpectNoError(
 		json.Unmarshal([]byte(stdout), &answer),
-		"devsy land printed: %s %s",
+		"devsy branch merge printed: %s %s",
 		stdout,
 		stderr,
 	)
 	return answer
 }
 
-var _ = ginkgo.Describe("devsy land test suite", ginkgo.Label("land"), ginkgo.Ordered, func() {
-	var initialDir string
+var _ = ginkgo.Describe(
+	"devsy branch merge test suite",
+	ginkgo.Label("land"),
+	ginkgo.Ordered,
+	func() {
+		var initialDir string
 
-	ginkgo.BeforeEach(func() {
-		var err error
-		initialDir, err = os.Getwd()
-		framework.ExpectNoError(err)
-	})
-
-	ginkgo.It("adds results one at a time and sends back one that fails with the others",
-		ginkgo.SpecTimeout(framework.TimeoutLong()),
-		func(ctx context.Context) {
-			f := framework.NewDefaultFramework(initialDir + "/bin")
-			_ = f.DevsyProviderAddDocker(ctx, "docker")
-			framework.ExpectNoError(f.DevsyProviderUse(ctx, "docker"))
-
-			p := project{dir: ginkgo.GinkgoT().TempDir()}
-			p.git(ctx, "init", "-q", "-b", "main")
-			p.write(".devsy/delivery.json", checks)
-			p.write(".devcontainer/devcontainer.json", devcontainer)
-			p.commit(ctx, "start")
-			ginkgo.DeferCleanup(func(cleanupCtx context.Context) {
-				_, _, _ = f.ExecCommandCapture(cleanupCtx, []string{
-					"land", "--source", p.dir, "--onto", sharedBranch, "--remove-workspace",
-				})
-			})
-
-			p.work(ctx, "discount", "main", map[string]string{"discount.txt": "d\n"})
-			p.work(ctx, "tax", "main", map[string]string{"tax.txt": "t\n"})
-
-			first := p.land(ctx, f, "discount", "--from", "main")
-			gomega.Expect(first.Outcome).To(gomega.Equal("added"), first.Reason)
-			tip := p.git(ctx, "rev-parse", sharedBranch)
-
-			second := p.land(ctx, f, "tax")
-			gomega.Expect(second.Outcome).To(gomega.Equal("fails_combined"), second.Reason)
-			gomega.Expect(second.Check).To(gomega.Equal("test"))
-			gomega.Expect(second.Since).To(gomega.HaveLen(1))
-			gomega.Expect(second.Since[0].Task).To(gomega.Equal("discount"))
-			gomega.Expect(second.Advice).NotTo(gomega.BeEmpty())
-			gomega.Expect(p.git(ctx, "rev-parse", sharedBranch)).To(gomega.Equal(tip))
-
-			p.work(ctx, "tax", sharedBranch, map[string]string{"tax.txt": "t\n", "both.txt": "b\n"})
-			third := p.land(ctx, f, "tax")
-			gomega.Expect(third.Outcome).To(gomega.Equal("added"), third.Reason)
-			_ = p.git(ctx, "merge-base", "--is-ancestor", tip[:40], sharedBranch)
-			gomega.Expect(p.git(ctx, "status", "--porcelain")).To(gomega.BeEmpty())
+		ginkgo.BeforeEach(func() {
+			var err error
+			initialDir, err = os.Getwd()
+			framework.ExpectNoError(err)
 		})
-})
+
+		ginkgo.It("adds results one at a time and sends back one that fails with the others",
+			ginkgo.SpecTimeout(framework.TimeoutLong()),
+			func(ctx context.Context) {
+				f := framework.NewDefaultFramework(initialDir + "/bin")
+				_ = f.DevsyProviderAddDocker(ctx, "docker")
+				framework.ExpectNoError(f.DevsyProviderUse(ctx, "docker"))
+
+				p := project{dir: ginkgo.GinkgoT().TempDir()}
+				p.git(ctx, "init", "-q", "-b", "main")
+				p.write(".devsy/delivery.json", checks)
+				p.write(".devcontainer/devcontainer.json", devcontainer)
+				p.commit(ctx, "start")
+				ginkgo.DeferCleanup(func(cleanupCtx context.Context) {
+					_, _, _ = f.ExecCommandCapture(cleanupCtx, []string{
+						"branch",
+						"merge",
+						"--source",
+						p.dir,
+						"--into",
+						sharedBranch,
+						"--remove-workspace",
+					})
+				})
+
+				p.work(ctx, "discount", "main", map[string]string{"discount.txt": "d\n"})
+				p.work(ctx, "tax", "main", map[string]string{"tax.txt": "t\n"})
+
+				first := p.land(ctx, f, "discount", "--from", "main")
+				gomega.Expect(first.Outcome).To(gomega.Equal("added"), first.Reason)
+				tip := p.git(ctx, "rev-parse", sharedBranch)
+
+				second := p.land(ctx, f, "tax")
+				gomega.Expect(second.Outcome).To(gomega.Equal("fails_combined"), second.Reason)
+				gomega.Expect(second.Check).To(gomega.Equal("test"))
+				gomega.Expect(second.Since).To(gomega.HaveLen(1))
+				gomega.Expect(second.Since[0].Task).To(gomega.Equal("discount"))
+				gomega.Expect(second.Advice).NotTo(gomega.BeEmpty())
+				gomega.Expect(p.git(ctx, "rev-parse", sharedBranch)).To(gomega.Equal(tip))
+
+				p.work(
+					ctx,
+					"tax",
+					sharedBranch,
+					map[string]string{"tax.txt": "t\n", "both.txt": "b\n"},
+				)
+				third := p.land(ctx, f, "tax")
+				gomega.Expect(third.Outcome).To(gomega.Equal("added"), third.Reason)
+				_ = p.git(ctx, "merge-base", "--is-ancestor", tip[:40], sharedBranch)
+				gomega.Expect(p.git(ctx, "status", "--porcelain")).To(gomega.BeEmpty())
+			})
+	},
+)

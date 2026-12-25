@@ -45,16 +45,16 @@ checks_unstable.`
 
 const example = `- A worker hands in its branch:
 
-    $ devsy land --onto team/checkout --result work/discount \
+    $ devsy branch merge work/discount --into team/checkout \
         --task discount --goal "Total after a percentage discount"
 
 - Start the shared branch from main with the first result:
 
-    $ devsy land --onto team/checkout --from main --result work/price --task price
+    $ devsy branch merge work/price --into team/checkout --from main --task price
 
 - Several results at once, checked together and apart only if that fails:
 
-    $ devsy land --onto team/checkout --results-file results.json --result-format json`
+    $ devsy branch merge --into team/checkout --results-file results.json --result-format json`
 
 type landCmd struct {
 	global  *flags.GlobalFlags
@@ -65,15 +65,18 @@ type landCmd struct {
 	json    bool
 }
 
-func NewLandCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
+func NewMergeCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd := &landCmd{global: globalFlags}
 	cobraCommand := &cobra.Command{
-		Use:     "land",
-		Short:   "Add a result to a shared branch if the checks pass with it (experimental)",
+		Use:     "merge [branch]",
+		Short:   "Merge a branch into a shared branch if the checks pass with it (experimental)",
 		Long:    long,
 		Example: example,
-		Args:    cobra.NoArgs,
-		RunE: func(c *cobra.Command, _ []string) error {
+		Args:    cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			if err := cmd.pick(args); err != nil {
+				return err
+			}
 			return cmd.run(c.Context())
 		},
 	}
@@ -91,8 +94,7 @@ func (cmd *landCmd) registerResultFlags(c *cobra.Command) {
 			".",
 			"The git repository, or any working folder of it",
 		),
-		cliflags.String(&cmd.request.Onto, names.Onto, "", "The shared branch"),
-		cliflags.String(&cmd.request.Result, names.Result, "HEAD", "Branch or commit to add"),
+		cliflags.String(&cmd.request.Onto, names.Into, "", "The shared branch"),
 		cliflags.String(&cmd.request.Task, names.Task, "",
 			"Name of the piece of work, shown to others whose results meet it"),
 		cliflags.String(&cmd.request.Goal, names.Goal, "",
@@ -138,6 +140,18 @@ func (cmd *landCmd) registerCheckFlags(c *cobra.Command) {
 	)
 }
 
+func (cmd *landCmd) pick(args []string) error {
+	cmd.request.Result = "HEAD"
+	if len(args) == 0 {
+		return nil
+	}
+	if cmd.file != "" {
+		return fmt.Errorf("give a branch or --%s, not both", names.ResultsFile)
+	}
+	cmd.request.Result = args[0]
+	return nil
+}
+
 func (cmd *landCmd) workspaces() (batch.Workspaces, error) {
 	devsyConfig, err := config.LoadConfig(cmd.global.Context, cmd.global.Provider)
 	if err != nil {
@@ -173,7 +187,7 @@ func (cmd *landCmd) items() ([]land.Item, error) {
 
 func (cmd *landCmd) prepare() ([]land.Item, error) {
 	if cmd.request.Onto == "" {
-		return nil, errors.New("name the shared branch with --" + names.Onto)
+		return nil, errors.New("name the shared branch with --" + names.Into)
 	}
 	mode, err := output.ResolveMode(cmd.global.ResultFormat)
 	if err != nil {

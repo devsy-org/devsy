@@ -227,6 +227,6 @@ func (c *client) arrive(
 	}
 	_, _ = fmt.Fprintf(os.Stderr,
 		"Branch %s is in %s; nothing was checked out. To add it to a tested shared branch:\n"+
-			"  devsy land --onto <shared branch> --result %s\n", branch, repo, branch)
+			"  devsy branch merge %s --into <shared branch>\n", branch, repo, branch)
 	return repo, nil
 }

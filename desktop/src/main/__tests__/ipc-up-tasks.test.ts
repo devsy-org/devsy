@@ -178,7 +178,7 @@ describe("workspace_up detached task tracking", () => {
     await invokeStop("ws-1")
 
     const cancels = calls.filter((a) => a.includes("cancel"))
-    expect(cancels).toEqual([["workspace", "task", "cancel", "task-1"]])
+    expect(cancels).toEqual([["workspace", "operation", "cancel", "task-1"]])
   })
 
   it("redacts sensitive CLI output before forwarding it to Desktop", async () => {
@@ -298,8 +298,8 @@ describe("workspace_up detached task tracking", () => {
     await invokeStop("ws-1")
     const cancels = calls.filter((a) => a.includes("cancel"))
     expect(cancels).toEqual([
-      ["workspace", "task", "cancel", "task-1"],
-      ["workspace", "task", "cancel", "task-1"],
+      ["workspace", "operation", "cancel", "task-1"],
+      ["workspace", "operation", "cancel", "task-1"],
     ])
   })
 
@@ -415,7 +415,7 @@ describe("workspace_up detached task tracking", () => {
 
     await invokeStop("ws-1")
     expect(calls.filter((a) => a.includes("cancel"))).toEqual([
-      ["workspace", "task", "cancel", "task-1"],
+      ["workspace", "operation", "cancel", "task-1"],
     ])
   })
 
@@ -432,7 +432,7 @@ describe("workspace_up detached task tracking", () => {
     await invokeStop("ws-1")
 
     expect(calls.filter((a) => a.includes("cancel"))).toEqual([
-      ["workspace", "task", "cancel", "task-1"],
+      ["workspace", "operation", "cancel", "task-1"],
     ])
   })
 

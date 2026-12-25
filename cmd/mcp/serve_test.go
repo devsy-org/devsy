@@ -45,12 +45,27 @@ func TestServer_ListsAllTools(t *testing.T) {
 		t.Fatalf("list tools: %v", err)
 	}
 	wantNames := []string{
-		"workspace_list", "workspace_status", "workspace_start", "workspace_stop",
-		"workspace_delete", "workspace_create", workspaceExec,
-		"provider_list", "provider_add", "provider_delete", "provider_use",
+		"workspace_list",
+		"workspace_status",
+		"workspace_start",
+		"workspace_stop",
+		"workspace_delete",
+		"workspace_create",
+		workspaceExec,
+		"provider_list",
+		"provider_add",
+		"provider_delete",
+		"provider_use",
 		"provider_profiles",
-		"task_status", "task_logs", "task_cancel", "workspace_setup_logs", "reproduce",
-		"compare_start", "compare_status", "compare_diff", "land_results",
+		"operation_status",
+		"operation_logs",
+		"operation_cancel",
+		"workspace_setup_logs",
+		"reproduce",
+		"compare_start",
+		"compare_status",
+		"compare_diff",
+		"branch_merge",
 	}
 	have := map[string]bool{}
 	for _, tool := range tools.Tools {

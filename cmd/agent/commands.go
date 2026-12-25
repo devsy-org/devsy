@@ -130,7 +130,7 @@ func newKeepCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 
 With --branch the commit also becomes a new branch. When the workspace does not
 work in your own folder (a remote machine, or a workspace made from a git URL),
-the branch is also brought to your local repository, where 'devsy land' can
+the branch is also brought to your local repository, where 'devsy branch merge' can
 take it. Nothing is checked out and an existing branch is never changed.`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cobraCmd *cobra.Command, args []string) error {

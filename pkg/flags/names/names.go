@@ -407,8 +407,7 @@ const (
 
 // Land.
 const (
-	Onto              = "onto"
-	Result            = "result"
+	Into              = "into"
 	Goal              = "goal"
 	From              = "from"
 	ResultsFile       = "results-file"
