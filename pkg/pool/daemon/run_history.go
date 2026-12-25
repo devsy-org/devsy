@@ -49,20 +49,37 @@ func (h *history) output(kind string, data []byte) {
 }
 
 func (h *history) follow(ctx context.Context, send func(frame) error) {
-	for offset := 0; ; {
+	h.followFrom(ctx, 0, send)
+}
+
+func (h *history) followFrom(
+	ctx context.Context, offset int, send func(frame) error,
+) (next int, finished bool) {
+	for {
 		h.mu.Lock()
 		frames, changed := h.frames[offset:], h.changed
 		h.mu.Unlock()
 		for _, f := range frames {
 			if send(f) != nil || f.terminal() {
-				return
+				return offset, true
 			}
+			offset++
 		}
-		offset += len(frames)
 		select {
 		case <-ctx.Done():
-			return
+			return offset, false
 		case <-changed:
+		}
+	}
+}
+
+func (h *history) flush(offset int, send func(frame) error) {
+	h.mu.Lock()
+	frames := slices.Clone(h.frames[offset:])
+	h.mu.Unlock()
+	for _, f := range frames {
+		if send(f) != nil || f.terminal() {
+			return
 		}
 	}
 }
