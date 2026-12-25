@@ -212,19 +212,100 @@ func (r repo) restore(ctx context.Context, state *State) error {
 	return nil
 }
 
+func (s Store) Keep(ctx context.Context, name, branch string) (*State, error) {
+	unlock, err := s.lock()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	state, err := s.Resolve(name)
+	if err != nil {
+		return nil, err
+	}
+	if err := keepable(state); err != nil {
+		return nil, err
+	}
+	r := repo{dir: state.Dir}
+	if err := r.freeBranch(ctx, branch); err != nil {
+		return nil, err
+	}
+	after, err := r.snapshot(ctx, s.taskDir(state.Name))
+	if err != nil {
+		return nil, err
+	}
+	commit, err := r.record(ctx, state, after, saved{KeptRef(state.Name), "Result of agent task "})
+	if err == nil {
+		err = r.branch(ctx, branch, commit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	state.Kept, state.KeptBranch = true, branch
+	return state, s.save(state)
+}
+
+func keepable(state *State) error {
+	switch {
+	case state.Active():
+		return fmt.Errorf("task %s is still running; wait for it or stop it first", state.Name)
+	case state.BaseTree == "":
+		return errors.New(
+			"this task's folder is not a git repository; its changes are in the folder",
+		)
+	case state.Discarded:
+		return fmt.Errorf("task %s was discarded; its result is under %s",
+			state.Name, DiscardedRef(state.Name))
+	}
+	return nil
+}
+
+func (r repo) freeBranch(ctx context.Context, branch string) error {
+	if branch == "" {
+		return nil
+	}
+	if err := r.run(ctx, nil, io.Discard, "check-ref-format", "--branch", branch); err != nil {
+		return fmt.Errorf("invalid branch name %q", branch)
+	}
+	if _, err := r.output(ctx, nil, "rev-parse", "--verify", "--quiet",
+		"refs/heads/"+branch); err == nil {
+		return fmt.Errorf("branch %s already exists", branch)
+	}
+	return nil
+}
+
+func (r repo) branch(ctx context.Context, branch, commit string) error {
+	if branch == "" {
+		return nil
+	}
+	return r.run(ctx, nil, io.Discard, "branch", "--", branch, commit)
+}
+
 func (r repo) keepRef(ctx context.Context, state *State, tree string) error {
+	_, err := r.record(ctx, state, tree,
+		saved{DiscardedRef(state.Name), "Discarded result of agent task "})
+	return err
+}
+
+type saved struct {
+	ref     string
+	subject string
+}
+
+func (r repo) record(ctx context.Context, state *State, tree string, as saved) (string, error) {
 	args := []string{
 		"-c", "user.name=Devsy", "-c", "user.email=devsy@localhost",
-		"commit-tree", tree, "-m", "Discarded result of agent task " + state.Name,
+		"commit-tree", tree, "-m", as.subject + state.Name,
 	}
 	if state.BaseHead != "" {
 		args = append(args, "-p", state.BaseHead)
 	}
 	commit, err := r.output(ctx, nil, args...)
 	if err != nil {
-		return fmt.Errorf("save the discarded result: %w", err)
+		return "", fmt.Errorf("save the result: %w", err)
 	}
-	return r.run(ctx, nil, io.Discard, "update-ref", DiscardedRef(state.Name), commit)
+	return commit, r.run(ctx, nil, io.Discard, "update-ref", as.ref, commit)
 }
 
 func DiscardedRef(name string) string { return refPrefix + name + "/discarded" }
+
+func KeptRef(name string) string { return refPrefix + name + "/kept" }
