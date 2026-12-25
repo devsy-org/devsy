@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	agentcmd "github.com/devsy-org/devsy/cmd/agent"
 	"github.com/devsy-org/devsy/cmd/batch"
 	"github.com/devsy-org/devsy/cmd/ci"
 	"github.com/devsy-org/devsy/cmd/cliruntime"
@@ -152,6 +153,7 @@ func BuildRoot() (*cobra.Command, *flags.GlobalFlags) {
 
 func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags) {
 	rootCmd.AddCommand(
+		agentcmd.NewAgentCmd(globalFlags),
 		batch.NewBatchCmd(globalFlags),
 		compare.NewCompareCmd(globalFlags),
 		ci.NewCICmd(globalFlags),
