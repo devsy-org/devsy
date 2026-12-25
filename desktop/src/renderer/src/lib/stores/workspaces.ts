@@ -9,6 +9,7 @@ import type {
   WorkspaceStatus,
 } from "$lib/types/index.js"
 import { workspaceLogsRoute } from "$shared/app-route.js"
+import { friendlyError } from "$shared/friendly-error.js"
 import {
   workspaceConfirmedToast,
   workspaceFailedHeadline,
@@ -101,7 +102,7 @@ function apply(
     notified.add(job.commandId)
     if (job.state === "failed") {
       const toastId = toasts.error(
-        `${id}: ${workspaceFailedHeadline(job.activity)} - ${job.error ?? "Workspace operation failed"}`,
+        `${id}: ${workspaceFailedHeadline(job.activity)} - ${friendlyError(job.failure)?.summary ?? job.error ?? "Workspace operation failed"}`,
         {
           sticky: true,
           action: {

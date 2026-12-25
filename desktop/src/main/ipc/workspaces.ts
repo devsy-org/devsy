@@ -510,6 +510,8 @@ export function registerWorkspaceIpc(
         extra: Parameters<ProgressSink["done"]>[1],
         error?: string,
       ) => {
+        if (extra?.cliError)
+          workspaceJobs.setFailure(wsId, cmdId, redactCLIError(extra.cliError))
         const flushError = await sink.done(line, extra)
         await workspaceJobs.finish(wsId, generation, error, flushError)
       }
@@ -830,6 +832,7 @@ export function registerWorkspaceIpc(
               code: task.errorCode ?? "up_failed",
               message: task.error || "Workspace task failed",
             })
+            workspaceJobs.setFailure(wsId, commandId, safe)
             const flushError = await sink.done(
               formatLogLine(safe.message, "ERROR"),
               {
