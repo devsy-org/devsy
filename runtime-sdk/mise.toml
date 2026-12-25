@@ -7,8 +7,8 @@ lockfile_platforms = ["linux-x64", "macos-arm64", "windows-x64"]
 locked = true
 
 [tools]
-go = "1.26.8"
-golangci-lint = "2.13.2"
+go = "1.27.5"
+golangci-lint = "2.15.0"
 prek = "0.5.2"
 buf = "1.73.0"
 protoc = "36.1"
