@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"time"
 
@@ -16,6 +17,26 @@ type sweepAttempt struct {
 
 const sweepErrorDelay = 5 * time.Second
 
+const pruneInterval = time.Hour
+
+type recordPruner interface {
+	PruneKeys() (int, error)
+}
+
+func (e *Engine) pruneRecords(ctx context.Context) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	pruner, ok := e.store.(recordPruner)
+	now := e.now()
+	if !ok || (!e.pruned.IsZero() && now.Sub(e.pruned) < pruneInterval) {
+		return
+	}
+	e.pruned = now
+	if _, err := pruner.PruneKeys(); err != nil {
+		slog.WarnContext(ctx, "pool could not remove old session records", "error", err.Error())
+	}
+}
+
 // Sweep expires unowned sessions and recovers abandoned runs. It keeps
 // recorded end intent and skips live owners, whose run context enforces TTL.
 // A queued end moves to reclaiming for the next pass. Other ended sessions
@@ -23,6 +44,7 @@ const sweepErrorDelay = 5 * time.Second
 // retry time, or zero if none waits. Store failures back off bookkeeping.
 func (e *Engine) Sweep(ctx context.Context) (next time.Time, err error) {
 	defer recoverRunPanic(&err)
+	e.pruneRecords(ctx)
 	sessions, err := e.store.List()
 	if err != nil {
 		return time.Time{}, err
