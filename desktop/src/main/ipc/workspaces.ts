@@ -771,7 +771,7 @@ export function registerWorkspaceIpc(
           message: TRUST_DECLINED_MESSAGE,
         },
       })
-      workspaceJobs.clear(wsId)
+      if (workspaceJobs.owns(wsId, cmdId)) workspaceJobs.clear(wsId)
       return
     }
     await sink.close()

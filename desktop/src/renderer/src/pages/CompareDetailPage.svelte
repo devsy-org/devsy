@@ -34,6 +34,7 @@ import {
   type CompareCandidate,
   type Comparison,
   candidateFinished,
+  candidateResumable,
   comparisonSummary,
   presentCandidate,
 } from "$shared/compare.js"
@@ -64,6 +65,9 @@ let confirmKeepOpen = $state(false)
 let kept = $derived(comparison?.candidates.find((c) => c.branch))
 let unfinished = $derived(
   comparison?.candidates.filter((c) => !candidateFinished(c)).length ?? 0,
+)
+let resumable = $derived(
+  comparison?.candidates.some(candidateResumable) ?? false,
 )
 let hasChanges = $derived(
   comparison?.candidates.some((c) => c.state === "changed") ?? false,
@@ -223,7 +227,7 @@ onDestroy(() => clearInterval(timer))
               {#if stopping}<Spinner />{:else}<Square class="size-4" />{/if}
               {stopping ? "Stopping" : "Stop"}
             </Button>
-          {:else if unfinished > 0}
+          {:else if resumable}
             <Button size="sm" disabled={busy !== ""} onclick={() => act("resume", () => compareResume(name), "Running the unfinished candidates")}>
               {#if busy === "resume"}<Spinner />{:else}<Play class="size-4" />{/if}
               Finish the rest

@@ -124,6 +124,15 @@ export function candidateFinished(
   return candidate.state !== "pending" && candidate.state !== "running"
 }
 
+export function candidateResumable(
+  candidate: Pick<CompareCandidate, "state" | "unsaved">,
+): boolean {
+  if (candidate.unsaved) return true
+  return ["pending", "running", "cancelled", "no_login"].includes(
+    candidate.state,
+  )
+}
+
 export function comparisonSummary(comparison: Comparison): string {
   const total = comparison.candidates.length
   const kept = comparison.candidates.find((c) => c.branch)
@@ -174,7 +183,7 @@ export function suggestCompareName(task: string, taken: string[]): string {
   for (let n = 2; n < 100; n++) {
     if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`
   }
-  return `${base}-${Date.now()}`
+  return `${base.slice(0, 16)}-${Date.now()}`
 }
 
 export function parseAgentEntry(entry: string): CompareAgent {
