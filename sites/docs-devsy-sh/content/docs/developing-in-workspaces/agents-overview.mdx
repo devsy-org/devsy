@@ -1,0 +1,89 @@
+---
+title: Workspaces, agent tasks, and check and land
+sidebar_label: Overview
+---
+
+Devsy sits underneath the tools that run coding agents. It gives an agent a
+place to work, keeps the work going while nobody watches, and tests a result
+before it joins everyone else's. It does not plan work or decide which agent
+does what. A person, a script, or a coordinator such as
+[Orca](./use-with-orca) or [Paseo](./use-with-paseo) does that, and calls Devsy
+from the command line, the [MCP server](./mcp-server) or the SDKs.
+
+There are three things to use. Each works without the others.
+
+| You want | Use | Command |
+| --- | --- | --- |
+| A reproducible place for a person or an agent to work | A workspace | `devsy workspace up` |
+| An agent that carries on with a task while you are away | An agent task | `devsy agent` |
+| To add a finished result to a shared branch only if the checks pass | Check and land | `devsy land` |
+
+## A workspace
+
+A workspace is a dev container built from your repository's
+`devcontainer.json`, on your computer or on a remote machine. Use one whenever
+an agent should not run directly on your computer: it gets the project's tools,
+its own files, and, with [restricted host access](./workspace-trust), none of
+your credentials.
+
+A workspace is enough when the tool you use already runs the agent and only
+needs somewhere to run it. Most coordinators work this way: they create a
+workspace for each task, start their agent in it over SSH or
+`devsy workspace exec`, and delete it afterwards. See
+[Create a workspace](./create-a-workspace).
+
+## An agent task
+
+An agent task is one agent working on one instruction inside a workspace that
+already runs. Devsy starts it and returns. The agent keeps going after the
+terminal, the app, or the connection is gone, and the workspace is not stopped
+for inactivity while it works.
+
+Use an agent task when the work takes longer than you want to stay connected,
+or when the agent may stop to ask a question. Later you read its status and
+output, answer it, and look at the change. A workspace runs one task at a time.
+
+```sh
+devsy agent start my-workspace --agent claude --task "Fix the failing login test"
+devsy agent status
+devsy agent diff my-workspace
+```
+
+See [Background agents](./background-agents).
+
+## Check and land
+
+`devsy land` takes a branch, merges it onto a shared branch in a clean copy,
+runs the project's checks on that copy in a workspace, and moves the shared
+branch only if they pass. Results are added one at a time, so the shared branch
+always passes its checks. A result that is sent back comes with the reason in a
+form an agent can act on.
+
+Use it when more than one piece of work, from agents or people, has to end up
+on the same branch. It does not matter where the result came from: an agent
+task, a coordinator's worker, or a commit you made by hand. See
+[Land agent results](./land-agent-results).
+
+## From an agent task to a landed result
+
+`devsy agent keep --branch` records the task's result as one commit and brings
+it to your local repository as a new branch, wherever the workspace is. That
+branch is what `devsy land` takes.
+
+```sh
+devsy agent start my-workspace --agent claude --task "Fix the failing login test"
+devsy agent wait my-workspace
+devsy agent keep my-workspace --branch agent/login-fix
+devsy land --onto team/release --result agent/login-fix --task login-fix
+```
+
+Run `keep` and `land` in the same local repository. Nothing is checked out, and
+neither command changes a branch that already exists, other than the shared
+branch that `land` moves forward.
+
+## Several agents on the same task
+
+[`devsy compare`](./compare-coding-agents) gives one task to several agents,
+each in a workspace of its own, and lets you keep one result as a branch. It is
+a separate command for that one question, which agent or attempt did best. For
+everything else, use the three above.
