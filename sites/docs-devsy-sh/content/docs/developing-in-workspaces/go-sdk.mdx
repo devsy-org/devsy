@@ -1,9 +1,9 @@
 ---
-title: Use Devsy from Go or TypeScript
-sidebar_label: Go and TypeScript SDKs
+title: Use Devsy from Go, TypeScript or Python
+sidebar_label: Go, TypeScript and Python SDKs
 ---
 
-The SDKs create workspaces, runs commands in them and deletes them from your own program. They run the installed `devsy` command, so they see the same providers and workspaces as your terminal.
+The SDKs create workspaces, run commands in them and delete them from your own program. They run the installed `devsy` command, so they see the same providers and workspaces as your terminal.
 
 <Callout type="warn" title="Experimental">
 The APIs can change between releases. The SDKs need Devsy 1.33.0 or later.
@@ -72,15 +72,36 @@ node examples/quickstart.ts https://github.com/microsoft/vscode-remote-try-go sd
 
 The [TypeScript README](https://github.com/devsy-org/devsy/tree/main/sdk/typescript) lists every call.
 
+## Python
+
+The Python SDK needs Python 3.10 or later. It is not on PyPI yet, so install it from the repository:
+
+```sh
+pip install "devsy-sdk @ git+https://github.com/devsy-org/devsy#subdirectory=sdk/python"
+```
+
+```python
+from devsy_sdk import Client
+
+client = Client()
+workspace = client.create("task-42", "https://github.com/microsoft/vscode-remote-try-go")
+try:
+    print(client.output(workspace.name, ["go", "version"]).decode())
+finally:
+    client.delete(workspace.name)
+```
+
+The [Python README](https://github.com/devsy-org/devsy/tree/main/sdk/python) lists every call.
+
 ## Compare coding agents
 
-With Devsy 1.33.0 or later, both SDKs can run and read a [comparison](./compare-coding-agents.mdx).
+With Devsy 1.33.0 or later, all three SDKs can run and read a [comparison](./compare-coding-agents.mdx).
 
 ## Limits
 
-- By default the SDK does not share your Git or Docker logins, GitHub CLI token, GPG agent or signing key with the workspace. `ShareHostCredentials` turns that back on.
-- The SDKs refuse a source that is not [trusted](./workspace-trust.mdx) and asks for access to your computer. `TrustSource`, or `trustSource` in TypeScript, allows it and remembers the source.
+- By default the SDKs do not share your Git or Docker logins, GitHub CLI token, GPG agent or signing key with the workspace. `ShareHostCredentials` in Go, `shareHostCredentials` in TypeScript or `share_host_credentials` in Python turns that back on.
+- The SDKs refuse a source that is not [trusted](./workspace-trust.mdx) and asks for access to your computer. `TrustSource` in Go, `trustSource` in TypeScript or `trust_source` in Python allows it and remembers the source.
 - Do not put secrets in `Env`. The values are visible in the process list, and the values given at creation are saved as plain text.
-- Canceling the context stops the local `devsy` command. Work already started can continue, so check `Status` before you retry.
+- Canceling a call, or letting it time out, stops the local `devsy` command. Work already started can continue, so check `Status` before you retry.
 
 The [SDK README](https://github.com/devsy-org/devsy/tree/main/sdk/go) lists every call, the error values and how to use the CLI from other languages.
