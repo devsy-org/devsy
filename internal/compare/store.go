@@ -110,6 +110,7 @@ func (s Store) Remove(name string) error {
 	if err := os.RemoveAll(s.dir(name)); err != nil {
 		return fmt.Errorf("remove comparison %s: %w", name, err)
 	}
+	_ = os.Remove(filepath.Join(s.Root, name+".lock"))
 	return nil
 }
 

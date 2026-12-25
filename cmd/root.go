@@ -6,9 +6,9 @@ import (
 	"os"
 
 	"github.com/devsy-org/devsy/cmd/batch"
-	"github.com/devsy-org/devsy/cmd/compare"
 	"github.com/devsy-org/devsy/cmd/ci"
 	"github.com/devsy-org/devsy/cmd/cliruntime"
+	"github.com/devsy-org/devsy/cmd/compare"
 	"github.com/devsy-org/devsy/cmd/completion"
 	cliconfig "github.com/devsy-org/devsy/cmd/config"
 	"github.com/devsy-org/devsy/cmd/container"

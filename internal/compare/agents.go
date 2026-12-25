@@ -2,6 +2,7 @@ package compare
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -70,10 +71,8 @@ func MissingLogin(agent Agent, passEnv []string) []string {
 		return nil
 	}
 	for _, login := range preset.Login {
-		for _, passed := range passEnv {
-			if passed == login {
-				return nil
-			}
+		if slices.Contains(passEnv, login) {
+			return nil
 		}
 	}
 	return preset.Login
