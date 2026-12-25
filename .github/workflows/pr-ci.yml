@@ -56,6 +56,7 @@ jobs:
       shared_logging: ${{ steps.components.outputs.shared_logging != 'false' }}
       sdk: ${{ steps.components.outputs.sdk != 'false' }}
       signals: ${{ steps.components.outputs.signals != 'false' }}
+      runtime_sdk: ${{ steps.components.outputs.runtime_sdk != 'false' }}
       mode: ${{ github.event_name == 'pull_request' && 'pr' || 'full' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -380,6 +381,60 @@ jobs:
           working-directory: signals/tools
       - name: Check Go formatting
         run: golangci-lint fmt --diff && (cd tools && golangci-lint fmt --diff)
+
+  runtime-sdk:
+    name: Runtime SDK (${{ matrix.os }})
+    needs: [changes]
+    if: needs.changes.outputs.runtime_sdk == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'schedule' && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: runtime-sdk
+    env:
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: 1.26.x
+          cache-dependency-path: runtime-sdk/go.sum
+      - name: Test
+        run: go test -race ./... && go vet ./...
+
+  runtime-sdk-checks:
+    name: Runtime SDK Checks
+    needs: [changes]
+    if: needs.changes.outputs.runtime_sdk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: runtime-sdk
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db
+        with:
+          working_directory: runtime-sdk
+      - name: Check protocol schema and generated bindings
+        run: |
+          buf lint
+          buf format --diff --exit-code
+          go generate ./...
+          test -z "$(git status --porcelain .)" || { git status --porcelain .; git diff .; exit 1; }
+      - name: Lint
+        run: golangci-lint run && golangci-lint fmt --diff
 
   lint:
     name: Lint
@@ -1503,6 +1558,8 @@ jobs:
       - sdk
       - sdk-typescript
       - signals
+      - runtime-sdk
+      - runtime-sdk-checks
       - agent-skill
       - mask-scan
       - unit-tests
