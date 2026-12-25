@@ -186,8 +186,12 @@ func (cmd *sshServerCmd) hostSession(ctx context.Context, server sshserver.Serve
 		_ = os.Remove(path)
 	}()
 
-	stream := resume.NewStream(resume.Options{SilenceLimit: sessionSilenceLimit})
-	go acceptSessionTransports(listener, stream)
+	presence := &sessionPresence{files: files}
+	stream := resume.NewStream(resume.Options{
+		SilenceLimit: sessionSilenceLimit,
+		OnResume:     func(uint64) { presence.note(ctx) },
+	})
+	presence.detachedFor = stream.DetachedFor
 	var abandoned atomic.Bool
 	activity := &sessionActivity{
 		enabled: cmd.trackActivity,
@@ -201,8 +205,9 @@ func (cmd *sshServerCmd) hostSession(ctx context.Context, server sshserver.Serve
 		return err
 	}
 	defer activity.close()
-	cmd.activity = activity
-	go cmd.endAbandonedSession(ctx, stream, files, &abandoned)
+	presence.activity = activity
+	go acceptSessionTransports(listener, stream)
+	go cmd.endAbandonedSession(ctx, stream, presence, &abandoned)
 
 	_ = server.Serve(newSingleConnListener(resume.NewConn(stream, "session:"+cmd.session)))
 	_ = stream.Close()
@@ -230,7 +235,7 @@ func acceptSessionTransports(listener net.Listener, stream *resume.Stream) {
 func (cmd *sshServerCmd) endAbandonedSession(
 	ctx context.Context,
 	stream *resume.Stream,
-	files *sessionFiles,
+	presence *sessionPresence,
 	abandoned *atomic.Bool,
 ) {
 	ticker := time.NewTicker(sessionGraceInterval)
@@ -251,7 +256,7 @@ func (cmd *sshServerCmd) endAbandonedSession(
 			continue
 		case <-ticker.C:
 		}
-		if cmd.expireSession(ctx, stream, files, abandoned) {
+		if cmd.expireSession(ctx, stream, presence, abandoned) {
 			return
 		}
 	}
@@ -260,27 +265,15 @@ func (cmd *sshServerCmd) endAbandonedSession(
 func (cmd *sshServerCmd) expireSession(
 	ctx context.Context,
 	stream *resume.Stream,
-	files *sessionFiles,
+	presence *sessionPresence,
 	abandoned *atomic.Bool,
 ) bool {
 	if stream.Finished() {
 		return true
 	}
-	waiting := stream.DetachedFor()
-	cmd.noteDetached(ctx, files, waiting)
+	waiting := presence.note(ctx)
 	return waiting > cmd.sessionGrace &&
 		stream.FailIfDetached(errSessionGrace, func() { abandoned.Store(true) })
-}
-
-func (cmd *sshServerCmd) noteDetached(
-	ctx context.Context,
-	files *sessionFiles,
-	waiting time.Duration,
-) {
-	files.noteWaiting(waiting)
-	if err := cmd.activity.follow(ctx, waiting); err != nil {
-		log.Warnf("%v", err)
-	}
 }
 
 func waitSessionClose(stream *resume.Stream) {
