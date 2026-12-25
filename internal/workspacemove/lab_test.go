@@ -56,6 +56,7 @@ type lab struct {
 	srcBind string
 	dstBind string
 	moves   int
+	keep    bool
 
 	sharedFirewallLost bool
 }
@@ -74,6 +75,7 @@ func newLab(t *testing.T) *lab {
 		target:  Host{Name: "server", DockerHost: target},
 		srcBind: filepath.Join(root, "laptop", "shop", "src"),
 		dstBind: filepath.Join(root, "server", "shop", "src"),
+		keep:    os.Getenv("DEVSY_TEST_MOVE_KEEP_IMAGES") != "",
 	}
 	l.reset()
 	l.seed()
@@ -149,6 +151,8 @@ func (l *lab) seed() {
 		"mkfifo /home/vscode/pipe",
 		"truncate -s 3M /home/vscode/sparse",
 		"touch -d '2020-01-02 03:04:05' /home/vscode/hard",
+		"rm /etc/motd && echo 'export LAB=1' >> /etc/profile && mkdir -p /opt/lab/deep && echo nested > /opt/lab/deep/file",
+		"chown -R 1000:1000 /opt/lab && chmod 700 /opt/lab/deep",
 	}, " && "))
 	require.NoError(l.t, syscall.Setxattr(filepath.Join(l.srcBind, "app.txt"), "user.note", []byte("keep me"), 0))
 	require.NoError(l.t, syscall.Setxattr(
@@ -207,6 +211,8 @@ func (l *lab) requireWorkspace(host Host) {
 	require.Equal(l.t, "200000|20000100000",
 		l.exec(host, "db", "psql", "-U", "postgres", "-tAc", "select count(*), sum(id) from orders"))
 	require.Equal(l.t, "labtool ok", l.exec(host, "dev", "labtool"))
+	require.Equal(l.t, "gone export LAB=1 nested 1000 700", l.exec(host, "dev", "sh", "-c",
+		"echo $(test -e /etc/motd || echo gone) $(tail -1 /etc/profile) $(cat /opt/lab/deep/file) $(stat -c '%u %a' /opt/lab/deep)"))
 	require.Equal(l.t, "M app.txt\n?? new.txt",
 		l.exec(host, "dev", "git", "-c", "safe.directory=*", "-C", "/workspaces/shop", "status", "--porcelain"))
 	require.Equal(l.t, "version 2, not committed", l.exec(host, "dev", "cat", "/workspaces/shop/app.txt"))
@@ -252,6 +258,7 @@ func (l *lab) plan() *Journal {
 		HelperImage: "debian:bookworm-slim",
 		PathMap:     map[string]string{filepath.Join(l.root, "laptop"): filepath.Join(l.root, "server")},
 		JournalPath: filepath.Join(l.root, "journals", fmt.Sprintf("move-%d.json", l.moves)),
+		KeepImages:  l.keep,
 	})
 	require.NoError(l.t, err)
 	return journal

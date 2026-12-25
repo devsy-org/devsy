@@ -65,9 +65,19 @@ func (e *Engine) steps() []namedStep {
 			return e.copyBind(ctx, b, step)
 		}})
 	}
-	return append(steps,
+	steps = append(steps,
 		namedStep{"create-networks", e.createNetworks},
 		namedStep{"create-containers", e.createContainers},
+	)
+	for _, c := range j.Containers {
+		if !j.KeepImages {
+			break
+		}
+		steps = append(steps, namedStep{"copy-layer:" + c.Name, func(ctx context.Context, step *Step) error {
+			return e.copyLayer(ctx, c, step)
+		}})
+	}
+	return append(steps,
 		namedStep{"start-target", e.startTarget},
 		namedStep{"check-target", e.checkTarget},
 	)
@@ -448,6 +458,12 @@ func (e *Engine) createContainers(ctx context.Context, _ *Step) error {
 		if err := e.removeOwned(ctx, "container", c.Name); err != nil {
 			return err
 		}
+		if j.KeepImages {
+			if err := e.createExact(ctx, c); err != nil {
+				return err
+			}
+			continue
+		}
 		if _, err := j.Target.Run(ctx, c.CreateArgs...); err != nil {
 			return err
 		}
@@ -479,6 +495,11 @@ func (e *Engine) startTarget(ctx context.Context, _ *Step) error {
 	for _, c := range e.startOrder() {
 		if _, err := e.Journal.Target.Run(ctx, "start", c.Name); err != nil {
 			return err
+		}
+		if e.Journal.KeepImages {
+			if err := e.applyDeletes(ctx, c); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
