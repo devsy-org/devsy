@@ -69,6 +69,7 @@ export interface ProviderSource {
   file?: string
   url?: string
   raw?: string
+  previousRef?: string
 }
 
 export interface ProviderOptionGroup {
@@ -113,6 +114,7 @@ export interface Provider {
   optionGroups?: ProviderOptionGroup[]
   isDefault?: boolean
   deprecated?: boolean
+  needsDevsy?: string
   status?: ProviderStatus
   state?: {
     initialized?: boolean
