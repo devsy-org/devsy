@@ -60,6 +60,8 @@ type UpCmd struct {
 	RequireTrust bool
 
 	workerRequiresTrust bool
+	createdWorkspace    bool
+	trustRefused        bool
 
 	ConfigureSSH       bool
 	GPGAgentForwarding bool

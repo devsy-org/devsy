@@ -103,6 +103,7 @@ func (cmd *UpCmd) prepareClient(
 	// The early existence check can be stale: only a workspace this call created may be
 	// removed on failure, so anything resolved with another UID counts as existing.
 	existed = existed || !createdByUs(client, params.UID)
+	cmd.createdWorkspace = !existed
 	cmd.restoreFeatures(client.WorkspaceConfig())
 	if err := cmd.postResolveWorkspace(ctx, devsyConfig, client, existed); err != nil {
 		return nil, err
