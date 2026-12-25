@@ -36,6 +36,7 @@ type LandRequest struct {
 	Devsy         string        `json:"devsy,omitempty"`
 	AllowContract bool          `json:"allowContractChange,omitempty"`
 	Wait          time.Duration `json:"-"`
+	Turn          time.Duration `json:"-"`
 }
 
 type Landing struct {
@@ -64,10 +65,15 @@ type LandRecord struct {
 	Evidence []string  `json:"evidence,omitempty"`
 }
 
+type landTurn struct {
+	Task  string    `json:"task"`
+	Until time.Time `json:"until,omitempty"`
+}
+
 type landLog struct {
-	Landings   []Landing `json:"landings"`
-	Verified   string    `json:"verified,omitempty"`
-	VerifiedAt time.Time `json:"verifiedAt,omitempty"`
+	Verified   string     `json:"verified,omitempty"`
+	VerifiedAt time.Time  `json:"verifiedAt,omitempty"`
+	Turns      []landTurn `json:"turns,omitempty"`
 }
 
 type lander struct {
@@ -91,19 +97,86 @@ func Land(ctx context.Context, req LandRequest) (LandRecord, error) {
 		return LandRecord{}, err
 	}
 	lock := flock.New(filepath.Join(l.dir, "lock"))
-	waitCtx, cancel := context.WithTimeout(ctx, max(req.Wait, time.Second))
-	defer cancel()
-	locked, err := lock.TryLockContext(waitCtx, 100*time.Millisecond)
-	if err != nil || !locked {
-		return l.answer(landRefused, "another result is being added to "+req.Onto+" and did not finish in time",
-			"Hand the result in again."), nil
+	deadline := time.Now().Add(max(req.Wait, time.Second))
+	for {
+		waitCtx, cancel := context.WithDeadline(ctx, deadline)
+		locked, err := lock.TryLockContext(waitCtx, 100*time.Millisecond)
+		cancel()
+		if err != nil || !locked {
+			return l.answer(landRefused, "another result is being added to "+req.Onto+" and did not finish in time",
+				"Hand the result in again."), nil
+		}
+		l.log = landLog{}
+		if raw, readErr := os.ReadFile(filepath.Join(l.dir, "state.json")); readErr == nil {
+			_ = json.Unmarshal(raw, &l.log)
+		}
+		ahead := l.turnAhead()
+		if ahead == "" {
+			break
+		}
+		_ = lock.Unlock()
+		if time.Now().After(deadline) {
+			return l.answer(landRefused, ahead+" was sent back and has the next turn on "+req.Onto+", and did not come back in time",
+				"Hand the result in again."), nil
+		}
+		select {
+		case <-ctx.Done():
+			return LandRecord{}, ctx.Err()
+		case <-time.After(150 * time.Millisecond):
+		}
 	}
 	defer func() { _ = lock.Unlock() }()
-	if raw, readErr := os.ReadFile(filepath.Join(l.dir, "landings.json")); readErr == nil {
-		_ = json.Unmarshal(raw, &l.log)
-	}
 	defer l.close()
-	return l.land(ctx)
+	record, err := l.land(ctx)
+	if err == nil {
+		l.keepTurn(record.Outcome)
+	}
+	return record, err
+}
+
+func (l *lander) turnAhead() string {
+	changed := false
+	for len(l.log.Turns) > 0 {
+		head := &l.log.Turns[0]
+		if head.Until.IsZero() {
+			head.Until = time.Now().Add(l.req.Turn)
+			changed = true
+		}
+		if time.Now().Before(head.Until) {
+			break
+		}
+		l.log.Turns = l.log.Turns[1:]
+		changed = true
+	}
+	if changed {
+		_ = l.saveLog()
+	}
+	if len(l.log.Turns) == 0 || l.req.Task == "" || l.log.Turns[0].Task == l.req.Task {
+		return ""
+	}
+	if l.req.Turn <= 0 {
+		return ""
+	}
+	return l.log.Turns[0].Task
+}
+
+func (l *lander) keepTurn(outcome string) {
+	task := l.req.Task
+	if task == "" || l.req.Turn <= 0 {
+		return
+	}
+	has := slices.ContainsFunc(l.log.Turns, func(turn landTurn) bool { return turn.Task == task })
+	switch outcome {
+	case landConflict, landFailsCombined:
+		if !has {
+			l.log.Turns = append(l.log.Turns, landTurn{Task: task})
+		} else if l.log.Turns[0].Task == task {
+			l.log.Turns[0].Until = time.Now().Add(l.req.Turn)
+		}
+	default:
+		l.log.Turns = slices.DeleteFunc(l.log.Turns, func(turn landTurn) bool { return turn.Task == task })
+	}
+	_ = l.saveLog()
 }
 
 func (l *lander) answer(outcome, reason, advice string) LandRecord {
@@ -127,7 +200,7 @@ func (l *lander) saveLog() error {
 	if err != nil {
 		return err
 	}
-	file := filepath.Join(l.dir, "landings.json")
+	file := filepath.Join(l.dir, "state.json")
 	if err := os.WriteFile(file+".tmp", raw, 0o644); err != nil {
 		return err
 	}
@@ -167,7 +240,7 @@ func (l *lander) land(ctx context.Context) (LandRecord, error) {
 	if base == result {
 		return l.answer(landAlreadyAdded, "", ""), nil
 	}
-	l.record.Since = l.since(base)
+	l.record.Since = l.since(base, tip)
 	checks, err := l.checks(tip)
 	if err != nil || len(checks) == 0 {
 		return l.answer(landRefused, "the project names no checks", "Pass checks, or add .devsy/delivery.json with a test command to "+req.Onto+"."), nil
@@ -194,7 +267,7 @@ func (l *lander) land(ctx context.Context) (LandRecord, error) {
 	if !ok {
 		return l.failed(ctx, tip, failed, out), nil
 	}
-	return l.publish(tip, result, files)
+	return l.publish(tip)
 }
 
 func (l *lander) checks(tip string) ([]Check, error) {
@@ -224,12 +297,29 @@ func (l *lander) checks(tip string) ([]Check, error) {
 	return checks, nil
 }
 
-func (l *lander) since(base string) []Landing {
+func (l *lander) since(base, tip string) []Landing {
+	commits, err := git(l.req.Repo, "rev-list", "--first-parent", "--reverse", tip, "^"+base)
+	if err != nil || commits == "" {
+		return nil
+	}
 	var since []Landing
-	for _, landing := range l.log.Landings {
-		if _, err := git(l.req.Repo, "merge-base", "--is-ancestor", landing.Tip, base); err != nil {
-			since = append(since, landing)
+	for _, commit := range strings.Split(commits, "\n") {
+		landing := Landing{Tip: commit}
+		message, _ := git(l.req.Repo, "log", "-1", "--format=%B", commit)
+		subject, body, _ := strings.Cut(message, "\n")
+		landing.Task = strings.TrimPrefix(subject, "Add ")
+		landing.Goal = strings.TrimSpace(body)
+		if second, err := git(l.req.Repo, "rev-parse", "--verify", "-q", commit+"^2"); err == nil {
+			landing.Result = second
 		}
+		if when, err := git(l.req.Repo, "log", "-1", "--format=%cI", commit); err == nil {
+			landing.At, _ = time.Parse(time.RFC3339, when)
+		}
+		files, _ := git(l.req.Repo, "diff", "--name-only", commit+"^1", commit)
+		if files != "" {
+			landing.Files = strings.Split(files, "\n")
+		}
+		since = append(since, landing)
 	}
 	return since
 }
@@ -285,7 +375,7 @@ func (l *lander) merge(result string) []string {
 	if label == "" {
 		label = short(result)
 	}
-	if _, err := git(l.scratch, "merge", "-q", "--no-ff", "--no-edit", "-m", "Add "+label, result); err == nil {
+	if _, err := git(l.scratch, "merge", "-q", "--no-ff", "--no-edit", "-m", "Add "+label, "-m", l.req.Goal, result); err == nil {
 		return nil
 	}
 	files, _ := git(l.scratch, "diff", "--name-only", "--diff-filter=U")
@@ -357,7 +447,7 @@ func (l *lander) failed(ctx context.Context, tip string, failed Check, out strin
 		fmt.Sprintf("Merge %s into your work, change it so that %s passes together with what was added since your base, and hand the result in again.", l.req.Onto, failed.Name))
 }
 
-func (l *lander) publish(tip, result string, files []string) (LandRecord, error) {
+func (l *lander) publish(tip string) (LandRecord, error) {
 	candidate, err := git(l.scratch, "rev-parse", "HEAD")
 	if err != nil {
 		return LandRecord{}, err
@@ -367,12 +457,6 @@ func (l *lander) publish(tip, result string, files []string) (LandRecord, error)
 	}
 	if _, err := git(l.req.Repo, "update-ref", "refs/heads/"+l.req.Onto, candidate, tip); err != nil {
 		return l.answer(landRefused, l.req.Onto+" moved while the checks ran", "Hand the result in again."), nil
-	}
-	l.log.Landings = append(l.log.Landings, Landing{
-		Task: l.req.Task, Goal: l.req.Goal, Result: result, Tip: candidate, Files: files, At: time.Now().UTC(),
-	})
-	if err := l.saveLog(); err != nil {
-		return LandRecord{}, err
 	}
 	l.record.Previous = tip
 	l.record.Tip = candidate

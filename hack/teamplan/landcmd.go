@@ -33,6 +33,7 @@ func cmdLand(args []string) error {
 	fs.StringVar(&req.Devsy, "devsy", "", "devsy program; when set, the checks run in a fresh workspace")
 	fs.BoolVar(&req.AllowContract, "allow-check-changes", false, "accept a result that changes .devsy/")
 	fs.DurationVar(&req.Wait, "wait", 10*time.Minute, "how long to wait for another result that is being added")
+	fs.DurationVar(&req.Turn, "turn", 10*time.Minute, "how long a named task that was sent back keeps the next turn; 0 turns this off")
 	fs.Var(&checks, "check", "name=command; repeat for more. Default: the test and checks of .devsy/delivery.json on the shared branch")
 	asJSON := fs.Bool("json", false, "print the answer as JSON")
 	if err := fs.Parse(args); err != nil {
@@ -109,7 +110,8 @@ func cmdMCP(args []string) error {
 			"checks_unstable (the branch fails by itself; nothing is wrong with this result, tell a person), refused. " +
 			"For conflict and fails_combined, addedSinceYourBase lists the work that joined after this result was started, " +
 			"and advice says what the worker should do before handing in again. Only one result is added at a time; " +
-			"a second call waits.",
+			"a second call waits. A task that was sent back has the next turn for ten minutes: other calls wait for it, " +
+			"so give every piece of work its own task name and hand a sent-back result in again promptly.",
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, in landInput) (*sdkmcp.CallToolResult, any, error) {
 		checks, err := parseChecks(in.Checks)
 		if err != nil {
@@ -117,7 +119,7 @@ func cmdMCP(args []string) error {
 		}
 		record, err := Land(ctx, LandRequest{
 			Repo: in.Repo, Onto: in.Onto, Result: in.Result, Task: in.Task, Goal: in.Goal, From: in.From,
-			Checks: checks, Devsy: *devsy, Wait: 10 * time.Minute,
+			Checks: checks, Devsy: *devsy, Wait: 10 * time.Minute, Turn: 10 * time.Minute,
 		})
 		if err != nil {
 			return nil, nil, err

@@ -1,0 +1,165 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func TestHandInThroughTheMCPTool(t *testing.T) {
+	s := newLandSample(t)
+	price := s.startWorker("price", "Give every item a price", "main")
+	if err := price.work(""); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "stand-in coordinator", Version: "0"}, nil)
+	session, err := client.Connect(ctx, &sdkmcp.CommandTransport{Command: exec.Command(os.Getenv("TEAMPLAN"), "mcp")}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = session.Close() }()
+	call := func(arguments map[string]any) LandRecord {
+		t.Helper()
+		result, err := session.CallTool(ctx, &sdkmcp.CallToolParams{Name: "land_result", Arguments: arguments})
+		if err != nil || result.IsError || len(result.Content) == 0 {
+			t.Fatalf("tool call failed: %v %+v", err, result)
+		}
+		var record LandRecord
+		if err := json.Unmarshal([]byte(result.Content[0].(*sdkmcp.TextContent).Text), &record); err != nil {
+			t.Fatal(err)
+		}
+		return record
+	}
+	record := call(map[string]any{"repo": price.dir, "onto": "team/shop", "result": "HEAD", "task": "price", "from": "main"})
+	if record.Outcome != landAdded {
+		t.Fatalf("price: %s %s", record.Outcome, record.Reason)
+	}
+	discount := s.startWorker("discount", "Total after a percentage discount", "team/shop")
+	tax := s.startWorker("tax", "Total with sales tax added", "team/shop")
+	for _, w := range []*worker{discount, tax} {
+		if err := w.work(""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if record = call(map[string]any{"repo": discount.dir, "onto": "team/shop", "result": "HEAD", "task": "discount", "goal": discount.goal}); record.Outcome != landAdded {
+		t.Fatalf("discount: %s %s", record.Outcome, record.Reason)
+	}
+	record = call(map[string]any{"repo": tax.dir, "onto": "team/shop", "result": "work/tax", "task": "tax"})
+	if record.Outcome != landFailsCombined || len(record.Since) != 1 || record.Since[0].Goal != discount.goal || record.Advice == "" {
+		t.Fatalf("tax: %+v", record)
+	}
+}
+
+func TestHandInSurvivesBeingKilledWhileChecking(t *testing.T) {
+	s := newLandSample(t)
+	price := s.startWorker("price", "Give every item a price", "main")
+	if err := price.work(""); err != nil {
+		t.Fatal(err)
+	}
+	started := filepath.Join(s.root, "check-started")
+	slow := "slow=touch " + started + "; sleep 30"
+	cmd := exec.Command(os.Getenv("TEAMPLAN"), "land", "--repo", price.dir, "--onto", "team/shop", "--from", "main", "--task", "price", "--check", slow)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for range 100 {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	_ = cmd.Process.Signal(syscall.SIGKILL)
+	_ = cmd.Wait()
+	tip, _ := git(s.repo, "rev-parse", "team/shop")
+	mainTip, _ := git(s.repo, "rev-parse", "main")
+	if tip != mainTip {
+		t.Fatal("the shared branch moved although the call was killed before its checks finished")
+	}
+	record, code, err := price.handIn()
+	if err != nil || code != 0 || record.Outcome != landAdded {
+		t.Fatalf("after the kill: %s, exit %d, %v: %s", record.Outcome, code, err, record.Reason)
+	}
+}
+
+func TestManyWorkersHandInAtOnce(t *testing.T) {
+	const count = 8
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	root := t.TempDir()
+	repo := filepath.Join(root, "project")
+	writeFile(t, filepath.Join(repo, "registry.txt"), "# entries\n# end\n")
+	writeFile(t, filepath.Join(repo, ".devsy", "delivery.json"),
+		`{"test": "test -z \"$(grep -v '^#' registry.txt | sort | uniq -d)\" && test \"$(grep -c '^total ' registry.txt)\" -le 1"}`)
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"commit", "-q", "-m", "base"}} {
+		if _, err := git(repo, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := git(repo, "branch", "team/shop", "main"); err != nil {
+		t.Fatal(err)
+	}
+	s := &landSample{t: t, root: root, repo: repo}
+	for i := range count {
+		id := fmt.Sprintf("w%d", i)
+		writeFile(t, filepath.Join(root, "agents", id+".json"),
+			fmt.Sprintf(`[{"insertAfter": {"path": "registry.txt", "after": "# entries\n", "text": "%s\n"}}]`, id))
+	}
+	var wg sync.WaitGroup
+	attempts := make([]int, count)
+	for i := range count {
+		w := s.startWorker(fmt.Sprintf("w%d", i), "Register a worker", "team/shop")
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := w.work(""); err != nil {
+				t.Error(err)
+				return
+			}
+			for attempts[i] = 1; attempts[i] <= count+1; attempts[i]++ {
+				record, _, err := w.handIn()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if record.Outcome == landAdded {
+					return
+				}
+				if record.Outcome != landConflict {
+					t.Errorf("%s: %s %s", w.task, record.Outcome, record.Reason)
+					return
+				}
+				if err := w.redo(record); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+			t.Errorf("%s never joined", w.task)
+		}()
+	}
+	wg.Wait()
+	text, _ := git(repo, "show", "team/shop:registry.txt")
+	for i := range count {
+		if strings.Count(text, fmt.Sprintf("w%d\n", i)) != 1 {
+			t.Errorf("w%d is not in the result exactly once:\n%s", i, text)
+		}
+	}
+	t.Logf("hand-ins per worker: %v", attempts)
+	for i, n := range attempts {
+		if n > 2 {
+			t.Errorf("w%d needed %d hand-ins; a worker that was sent back should get the next turn", i, n)
+		}
+	}
+}
