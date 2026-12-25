@@ -186,18 +186,22 @@ func (cmd *sshServerCmd) hostSession(ctx context.Context, server sshserver.Serve
 		_ = os.Remove(path)
 	}()
 
-	if cmd.trackActivity {
-		workCtx, stop, err := agentd.StartActivityWriter(ctx, agentd.DefaultActivityInterval)
-		if err != nil {
-			return fmt.Errorf("register SSH activity: %w", err)
-		}
-		ctx = workCtx
-		defer stop()
-	}
-
 	stream := resume.NewStream(resume.Options{SilenceLimit: sessionSilenceLimit})
 	go acceptSessionTransports(listener, stream)
 	var abandoned atomic.Bool
+	activity := &sessionActivity{
+		enabled: cmd.trackActivity,
+		start:   agentd.StartActivityWriter,
+		lost: func(err error) {
+			abandoned.Store(true)
+			stream.Fail(err)
+		},
+	}
+	if err := activity.follow(ctx, 0); err != nil {
+		return err
+	}
+	defer activity.close()
+	cmd.activity = activity
 	go cmd.endAbandonedSession(ctx, stream, files, &abandoned)
 
 	_ = server.Serve(newSingleConnListener(resume.NewConn(stream, "session:"+cmd.session)))
@@ -253,12 +257,23 @@ func (cmd *sshServerCmd) endAbandonedSession(
 			return
 		}
 		waiting := stream.DetachedFor()
-		files.noteWaiting(waiting)
+		cmd.noteDetached(ctx, files, waiting)
 		if waiting > cmd.sessionGrace {
 			abandoned.Store(true)
 			stream.Fail(errSessionGrace)
 			return
 		}
+	}
+}
+
+func (cmd *sshServerCmd) noteDetached(
+	ctx context.Context,
+	files *sessionFiles,
+	waiting time.Duration,
+) {
+	files.noteWaiting(waiting)
+	if err := cmd.activity.follow(ctx, waiting); err != nil {
+		log.Warnf("%v", err)
 	}
 }
 

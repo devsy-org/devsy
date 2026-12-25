@@ -111,6 +111,9 @@ A session waits one hour for its client by default. After that, Devsy sends its 
 hangup signal. A workspace keeps at most eight waiting sessions and ends the oldest first.
 Commands started with `nohup` keep running.
 
+A waiting session does not keep the workspace running. If the workspace has an inactivity timeout
+shorter than the wait, the workspace stops on time and the session ends with it.
+
 If Devsy cannot resume a session, `devsy workspace ssh` exits with code `76` and the error code
 `connection_lost`.
 

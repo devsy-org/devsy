@@ -43,6 +43,7 @@ type sshServerCmd struct {
 	tcpListen        string
 	stdio            bool
 	trackActivity    bool
+	activity         *sessionActivity
 	reuseSSHAuthSock string
 	workdir          string
 	requireUID       int
