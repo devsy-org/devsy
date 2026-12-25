@@ -113,7 +113,7 @@ func (cmd *UpCmd) dispatchTrusted(
 	}
 	if trustErr := cmd.askToTrust(ctx, client, result); trustErr != nil {
 		cmd.trustRefused = true
-		return nil, trustErr
+		return nil, errors.Join(trustErr, cmd.removeRefused(ctx, client))
 	}
 	return cmd.dispatchClient(ctx, devsyConfig, client)
 }
@@ -135,7 +135,7 @@ func (cmd *UpCmd) askBeforeDetach(devsyConfig *config.Config, args []string) err
 	cmd.workerRequiresTrust = true
 	cmd.TrustCheckOnly = true
 	defer func() { cmd.TrustCheckOnly = false }()
-	return errors.Join(cmd.checkTrustOnly(ctx, devsyConfig, client), cmd.removeRefused(ctx, client))
+	return cmd.checkTrustOnly(ctx, devsyConfig, client)
 }
 
 func (cmd *UpCmd) checkTrustOnly(
