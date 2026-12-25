@@ -237,3 +237,28 @@ git -c user.name=a -c user.email=a@example.invalid commit -qam "agent commit"`,
 	assert.Equal(t, "?? draft.txt", git(t, store.Dir, "status", "--porcelain"))
 	assert.Equal(t, "new", git(t, store.Dir, "show", DiscardedRef("undo")+":new.txt"))
 }
+
+func TestKeepRecordsTheResultAndCanMakeABranch(t *testing.T) {
+	store := newRepo(t)
+	_, err := store.Start(t.Context(), Request{Name: "keep", Command: "echo kept > result.txt"})
+	require.NoError(t, err)
+	require.Equal(t, StatusDone, finished(t, store, "keep").Status)
+	head := git(t, store.Dir, "rev-parse", "HEAD")
+
+	state, err := store.Keep(t.Context(), "", "agent/keep")
+	require.NoError(t, err)
+	assert.True(t, state.Kept)
+	assert.Equal(t, "agent/keep", state.KeptBranch)
+	assert.Equal(t, "kept", git(t, store.Dir, "show", "agent/keep:result.txt"))
+	assert.Equal(t, "kept", git(t, store.Dir, "show", KeptRef("keep")+":result.txt"))
+	assert.Equal(t, head, git(t, store.Dir, "rev-parse", "agent/keep^"))
+	assert.Equal(t, head, git(t, store.Dir, "rev-parse", "HEAD"))
+	assert.FileExists(t, filepath.Join(store.Dir, "result.txt"))
+
+	_, err = store.Keep(t.Context(), "keep", "agent/keep")
+	require.ErrorContains(t, err, "already exists")
+	_, err = store.Discard(t.Context(), "keep")
+	require.NoError(t, err)
+	_, err = store.Keep(t.Context(), "keep", "")
+	require.ErrorContains(t, err, "was discarded")
+}

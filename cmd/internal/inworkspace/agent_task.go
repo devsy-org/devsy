@@ -24,6 +24,7 @@ func NewAgentTaskCmd() *cobra.Command {
 		agentTaskPollCmd(),
 		agentTaskNamedCmd("stop", agenttask.Store.Stop),
 		agentTaskNamedCmd("discard", agenttask.Store.Discard),
+		agentTaskKeepCmd(),
 		agentTaskDiffCmd(),
 	)
 	return cmd
@@ -151,6 +152,24 @@ func agentTaskPollCmd() *cobra.Command {
 	}
 	cmd.Flags().Int64Var(&offset, "offset", 0, "Output already read, in bytes")
 	cmd.Flags().DurationVar(&wait, "wait", 0, "How long to wait for new output")
+	return cmd
+}
+
+func agentTaskKeepCmd() *cobra.Command {
+	var branch string
+	cmd := &cobra.Command{
+		Use:  "keep [name]",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			store, err := agentTaskStore(c.Context())
+			if err != nil {
+				return agentTaskReply(agenttask.Reply{}, err)
+			}
+			state, err := store.Keep(c.Context(), optionalName(args), branch)
+			return agentTaskReply(agenttask.Reply{State: state}, err)
+		},
+	}
+	cmd.Flags().StringVar(&branch, "branch", "", "Also make this branch from the result")
 	return cmd
 }
 
