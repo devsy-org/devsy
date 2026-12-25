@@ -241,6 +241,8 @@ type outcome struct {
 	seconds float64
 }
 
+const exitCommandNotFound = 127
+
 func (r *Runner) classify(parent, timed context.Context, err error, agent Agent) outcome {
 	switch {
 	case parent.Err() != nil:
@@ -266,6 +268,9 @@ func (a Agent) exited(code int) outcome {
 		return outcome{state: StateWaiting, text: "the agent stopped to ask for input", code: code}
 	case a.LoginExit:
 		return outcome{state: StateNoLogin, text: "the agent is not signed in", code: code}
+	case exitCommandNotFound:
+		text := "agent not installed in this workspace (command not found)"
+		return outcome{state: StateFailed, text: text, code: code}
 	default:
 		text := fmt.Sprintf("the agent exited with status %d", code)
 		return outcome{state: StateFailed, text: text, code: code}
