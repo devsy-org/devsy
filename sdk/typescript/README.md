@@ -44,6 +44,12 @@ Errors from Devsy are `DevsyError` with a stable `code`; compare it with
 the CLI accepts an `AbortSignal` as `signal`. Aborting stops the local `devsy`
 process; work already started in the workspace can continue.
 
+`compare` runs several coding agents on one task, each in its own copy of a
+local Git repository (experimental). `compareStatus`, `compareAnswer`,
+`compareDiff`, `compareKeep`, and `compareDelete` work on the result. When a
+candidate does not finish, `compare` throws a `DevsyError` whose `comparison`
+holds the result.
+
 ## Security
 
 The defaults and limits are the same as in the
