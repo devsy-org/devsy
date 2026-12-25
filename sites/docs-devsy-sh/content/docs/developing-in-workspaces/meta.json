@@ -26,6 +26,7 @@
     "use-with-paseo",
     "use-with-orca",
     "compare-coding-agents",
+    "background-agents",
     "agent-pools"
   ]
 }
