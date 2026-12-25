@@ -2,6 +2,7 @@ package up
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -19,6 +20,18 @@ import (
 )
 
 func (cmd *UpCmd) devsyUp(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	client client2.BaseWorkspaceClient,
+) (*config2.Result, error) {
+	result, err := cmd.lockedUp(ctx, devsyConfig, client)
+	if removeErr := cmd.removeRefused(ctx, client); removeErr != nil {
+		return result, errors.Join(err, removeErr)
+	}
+	return result, err
+}
+
+func (cmd *UpCmd) lockedUp(
 	ctx context.Context,
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,

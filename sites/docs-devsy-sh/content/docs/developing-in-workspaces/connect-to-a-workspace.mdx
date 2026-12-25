@@ -100,6 +100,31 @@ When Devsy runs on a remote VM, a separate laptop or IDE client needs its own wo
 
 Docker Compose workspaces created before Devsy set `DEVSY_WORKSPACE_ID` in the service lack that variable, and `devsy container info` fails in them. Recreate the workspace to fix this.
 
+### Lost connections
+
+An SSH session survives a lost connection, such as a network change or a sleeping laptop.
+The command or shell keeps running in the workspace, and Devsy reconnects and sends the output
+you missed. This covers `devsy workspace ssh`, its `--command` flag, and OpenSSH clients that
+connect through the workspace's SSH host entry.
+
+A session waits one hour for its client by default. After that, Devsy sends its processes a
+hangup signal. A workspace keeps at most eight waiting sessions and ends the oldest first.
+Commands started with `nohup` keep running.
+
+If Devsy cannot resume a session, `devsy workspace ssh` exits with code `76` and the error code
+`connection_lost`.
+
+| Variable | Where to set it | Effect |
+| --- | --- | --- |
+| `DEVSY_SSH_RESUME=false` | Your computer | Turns recovery off. |
+| `DEVSY_SSH_SESSION_GRACE` | Your computer | How long to keep trying to reconnect, such as `30m`. |
+| `DEVSY_SSH_SESSION_GRACE` | The workspace (`containerEnv`) | How long a session waits for its client. |
+| `DEVSY_SSH_SESSION_MAX_WAITING` | The workspace (`containerEnv`) | How many sessions can wait at once. |
+
+A workspace needs a Devsy agent that supports recovery. A workspace with an older agent connects
+as before; run `devsy workspace up` to update it. Local and remote port forwarding (`-L`, `-R`)
+does not recover yet.
+
 ## IDE options
 
 Each IDE has options, such as the version. Read and set them with:

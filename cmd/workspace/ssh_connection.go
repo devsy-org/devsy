@@ -31,6 +31,9 @@ func (cmd *SSHCmd) Run(
 	cmd.dropConnection = drop
 	cmd.restoreTerminal = saveTerminal(os.Stdin)
 
+	if resumeEnabled() {
+		return connectionResult(runCtx, cmd.runResumable(runCtx, devsyConfig, client))
+	}
 	return connectionResult(runCtx, cmd.run(runCtx, devsyConfig, client))
 }
 

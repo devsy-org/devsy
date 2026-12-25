@@ -38,6 +38,7 @@ func AddInternalCommands(internalCmd *cobra.Command, globalFlags *flags.GlobalFl
 		NewDockerCredentialsHelperCmd(globalFlags),
 		NewWidenSharedFileCmd(globalFlags),
 		NewInstallGHWrapperCmd(),
+		NewAgentTaskCmd(),
 	} {
 		c.PersistentPreRunE = preRun
 		internalCmd.AddCommand(c)

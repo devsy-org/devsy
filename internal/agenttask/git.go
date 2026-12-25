@@ -1,0 +1,311 @@
+package agenttask
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+const refPrefix = "refs/devsy/agent-tasks/"
+
+type repo struct {
+	dir string
+}
+
+func (r repo) run(ctx context.Context, env []string, stdout io.Writer, args ...string) error {
+	//nolint:gosec // G204, G702: a fixed program with arguments this package builds
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = r.dir
+	cmd.Env = append(os.Environ(), env...)
+	var stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		text := strings.TrimSpace(stderr.String())
+		if text == "" {
+			text = err.Error()
+		}
+		return fmt.Errorf("git %s: %s", args[0], text)
+	}
+	return nil
+}
+
+func (r repo) output(ctx context.Context, env []string, args ...string) (string, error) {
+	var out bytes.Buffer
+	if err := r.run(ctx, env, &out, args...); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
+func (r repo) gitDir(ctx context.Context) (string, error) {
+	return r.output(ctx, nil, "rev-parse", "--absolute-git-dir")
+}
+
+func (r repo) head(ctx context.Context) string {
+	head, err := r.output(ctx, nil, "rev-parse", "--verify", "--quiet", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return head
+}
+
+func (r repo) snapshot(ctx context.Context, scratch string) (string, error) {
+	index := filepath.Join(scratch, "snapshot-index")
+	defer func() { _ = os.Remove(index) }()
+	if current, err := r.output(ctx, nil, "rev-parse", "--git-path", "index"); err == nil {
+		if !filepath.IsAbs(current) {
+			current = filepath.Join(r.dir, current)
+		}
+		_ = copyFile(current, index)
+	}
+	env := []string{"GIT_INDEX_FILE=" + index}
+	if err := r.run(ctx, env, io.Discard, "add", "-A", "."); err != nil {
+		return "", err
+	}
+	return r.output(ctx, env, "write-tree")
+}
+
+type change struct {
+	files   int
+	added   int
+	removed int
+}
+
+func (r repo) stat(ctx context.Context, before, after string) (change, error) {
+	total := change{}
+	out, err := r.output(ctx, nil, "diff", "--numstat", before, after)
+	if err != nil {
+		return total, err
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 3 {
+			continue
+		}
+		total.files++
+		if n, convErr := strconv.Atoi(fields[0]); convErr == nil {
+			total.added += n
+		}
+		if n, convErr := strconv.Atoi(fields[1]); convErr == nil {
+			total.removed += n
+		}
+	}
+	return total, nil
+}
+
+func copyFile(from, to string) error {
+	in, err := os.Open(from) // #nosec G304 -- the repository's own index
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	out, err := os.OpenFile(to, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, fileMode) // #nosec G304
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	return errors.Join(copyErr, out.Close())
+}
+
+func ResolveStore(ctx context.Context, dir string) (Store, error) {
+	if root := os.Getenv(RootVariable); root != "" {
+		return Store{Root: root, Dir: dir}, nil
+	}
+	if gitDir, err := (repo{dir: dir}).gitDir(ctx); err == nil {
+		return Store{Root: filepath.Join(gitDir, "devsy-agent-tasks"), Dir: dir}, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return Store{}, fmt.Errorf("find a place for agent tasks: %w", err)
+	}
+	return Store{Root: filepath.Join(home, ".devsy", "agent-tasks"), Dir: dir}, nil
+}
+
+func (s Store) Diff(ctx context.Context, name string, out io.Writer) error {
+	return s.diff(ctx, name, out, "diff", "--binary")
+}
+
+func (s Store) DiffStat(ctx context.Context, name string, out io.Writer) error {
+	return s.diff(ctx, name, out, "diff", "--stat")
+}
+
+func (s Store) Discard(ctx context.Context, name string) (*State, error) {
+	unlock, err := s.lock()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	state, err := s.Resolve(name)
+	if err != nil {
+		return nil, err
+	}
+	if err := discardable(state); err != nil || state.Discarded {
+		return state, err
+	}
+	r := repo{dir: state.Dir}
+	after, err := r.snapshot(ctx, s.taskDir(state.Name))
+	if err != nil {
+		return nil, err
+	}
+	if err := r.keepRef(ctx, state, after); err != nil {
+		return nil, err
+	}
+	if err := r.restore(ctx, state); err != nil {
+		return nil, fmt.Errorf("return the folder to its starting point: %w", err)
+	}
+	state.Discarded = true
+	state.Files, state.Added, state.Removed = 0, 0, 0
+	return state, s.save(state)
+}
+
+func (s Store) diff(ctx context.Context, name string, out io.Writer, args ...string) error {
+	state, err := s.Resolve(name)
+	if err != nil {
+		return err
+	}
+	if state.BaseTree == "" {
+		return errors.New(
+			"this task has no recorded starting point: the folder is not a git repository",
+		)
+	}
+	r := repo{dir: state.Dir}
+	after, err := r.snapshot(ctx, s.taskDir(state.Name))
+	if err != nil {
+		return err
+	}
+	return r.run(ctx, nil, out, append(args, state.BaseTree, after)...)
+}
+
+func discardable(state *State) error {
+	switch {
+	case state.Active():
+		return fmt.Errorf("task %s is still running; stop it first", state.Name)
+	case state.BaseTree == "":
+		return errors.New("this task has no recorded starting point to return to")
+	}
+	return nil
+}
+
+func (r repo) restore(ctx context.Context, state *State) error {
+	steps := [][]string{
+		{"add", "-A", "."},
+		{"read-tree", "-u", "--reset", state.BaseTree},
+	}
+	if state.BaseHead != "" {
+		if r.head(ctx) != state.BaseHead {
+			steps = append(steps, []string{"reset", "-q", "--soft", state.BaseHead})
+		}
+		steps = append(steps, []string{"reset", "-q"})
+	}
+	for _, step := range steps {
+		if err := r.run(ctx, nil, io.Discard, step...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s Store) Keep(ctx context.Context, name, branch string) (*State, error) {
+	unlock, err := s.lock()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	state, err := s.Resolve(name)
+	if err != nil {
+		return nil, err
+	}
+	if err := keepable(state); err != nil {
+		return nil, err
+	}
+	r := repo{dir: state.Dir}
+	if err := r.freeBranch(ctx, branch); err != nil {
+		return nil, err
+	}
+	after, err := r.snapshot(ctx, s.taskDir(state.Name))
+	if err != nil {
+		return nil, err
+	}
+	commit, err := r.record(ctx, state, after, saved{KeptRef(state.Name), "Result of agent task "})
+	if err == nil {
+		err = r.branch(ctx, branch, commit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	state.Kept, state.KeptBranch = true, branch
+	return state, s.save(state)
+}
+
+func keepable(state *State) error {
+	switch {
+	case state.Active():
+		return fmt.Errorf("task %s is still running; wait for it or stop it first", state.Name)
+	case state.BaseTree == "":
+		return errors.New(
+			"this task's folder is not a git repository; its changes are in the folder",
+		)
+	case state.Discarded:
+		return fmt.Errorf("task %s was discarded; its result is under %s",
+			state.Name, DiscardedRef(state.Name))
+	}
+	return nil
+}
+
+func (r repo) freeBranch(ctx context.Context, branch string) error {
+	if branch == "" {
+		return nil
+	}
+	if err := r.run(ctx, nil, io.Discard, "check-ref-format", "--branch", branch); err != nil {
+		return fmt.Errorf("invalid branch name %q", branch)
+	}
+	if _, err := r.output(ctx, nil, "rev-parse", "--verify", "--quiet",
+		"refs/heads/"+branch); err == nil {
+		return fmt.Errorf("branch %s already exists", branch)
+	}
+	return nil
+}
+
+func (r repo) branch(ctx context.Context, branch, commit string) error {
+	if branch == "" {
+		return nil
+	}
+	return r.run(ctx, nil, io.Discard, "branch", "--", branch, commit)
+}
+
+func (r repo) keepRef(ctx context.Context, state *State, tree string) error {
+	_, err := r.record(ctx, state, tree,
+		saved{DiscardedRef(state.Name), "Discarded result of agent task "})
+	return err
+}
+
+type saved struct {
+	ref     string
+	subject string
+}
+
+func (r repo) record(ctx context.Context, state *State, tree string, as saved) (string, error) {
+	args := []string{
+		"-c", "user.name=Devsy", "-c", "user.email=devsy@localhost",
+		"commit-tree", tree, "-m", as.subject + state.Name,
+	}
+	if state.BaseHead != "" {
+		args = append(args, "-p", state.BaseHead)
+	}
+	commit, err := r.output(ctx, nil, args...)
+	if err != nil {
+		return "", fmt.Errorf("save the result: %w", err)
+	}
+	return commit, r.run(ctx, nil, io.Discard, "update-ref", as.ref, commit)
+}
+
+func DiscardedRef(name string) string { return refPrefix + name + "/discarded" }
+
+func KeptRef(name string) string { return refPrefix + name + "/kept" }

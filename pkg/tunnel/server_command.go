@@ -27,7 +27,9 @@ type ServerCommandOptions struct {
 	ReuseSSHAuthSock string
 	// Require makes the server refuse to start unless its actual UID and GID
 	// match, so SFTP and forwarding run under the verified identity.
-	Require *RequiredIdentity
+	Require    *RequiredIdentity
+	Session    string
+	SessionNew bool
 }
 
 // BuildSSHServerCommand returns the quoted command line that starts the
@@ -57,6 +59,12 @@ func BuildSSHServerCommand(opts ServerCommandOptions) string {
 			names.FlagValue(names.RequireUID, itoa(opts.Require.UID)),
 			names.FlagValue(names.RequireGID, itoa(opts.Require.GID)),
 		)
+	}
+	if opts.Session != "" {
+		commandArgs = append(commandArgs, "--session", opts.Session)
+		if opts.SessionNew {
+			commandArgs = append(commandArgs, "--session-new")
+		}
 	}
 	commandArgs = append(commandArgs, log.ForwardFlagArgs()...)
 	command := shellescape.QuoteCommand(commandArgs)
