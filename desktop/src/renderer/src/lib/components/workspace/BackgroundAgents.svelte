@@ -76,8 +76,10 @@ let discardOpen = $state(false)
 
 let selected = $derived(choice || (choices[0]?.value ?? OWN))
 
+let shownWorkspace = $derived(workspaceId)
+
 $effect(() => {
-  workspaceId
+  shownWorkspace
   creating = false
   text = ""
   formError = ""
@@ -252,13 +254,13 @@ async function showDiff(task: AgentTask) {
                 Stop
               </Button>
             {:else}
-              {#if task.files > 0 && !task.discarded}
+              {#if index === 0 && task.files > 0 && !task.discarded}
                 <Button size="sm" variant="outline" aria-expanded={diffTask === task.name} disabled={busy !== "" || !running} onclick={() => showDiff(task)}>
                   {#if busy === `diff-${task.name}`}<Spinner />{/if}
                   {diffTask === task.name ? "Hide changes" : "Review changes"}
                 </Button>
               {/if}
-              {#if needsReview(task)}
+              {#if index === 0 && needsReview(task)}
                 <Button size="sm" disabled={busy !== "" || !running} onclick={() => act(`keep-${task.name}`, () => agentTaskKeep(workspaceId, task.name))}>Keep changes</Button>
               {/if}
               {#if index === 0 && ["interrupted", "stopped", "failed", "no_login"].includes(task.status) && !task.discarded}
