@@ -1,0 +1,215 @@
+package compare
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/batch"
+	"github.com/devsy-org/devsy/internal/compare"
+	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/pkg/output"
+	"github.com/devsy-org/devsy/pkg/provider"
+	"github.com/devsy-org/devsy/pkg/table"
+	"github.com/spf13/cobra"
+)
+
+const long = `Run several coding agents on one task and keep the best result (experimental).
+
+Each agent, or each try of one agent, works in its own copy of your repository
+in its own workspace. Your working folder and branches are not touched. When
+they finish you compare the changes and test results, and keep one as a new
+branch.`
+
+const example = `- Three tries of one agent, tested with the project's tests:
+
+    $ devsy compare run fix-login --task "Fix the login redirect" \
+        --agent claude --tries 3 --pass-env ANTHROPIC_API_KEY --test-cmd "make test"
+
+- Two agents, one of them a command of your own:
+
+    $ devsy compare run fix-login --task-file task.md \
+        --agent codex --agent mine='./tools/agent.sh "$DEVSY_TASK"'
+
+- Compare, then keep one as a branch and remove the copies:
+
+    $ devsy compare status fix-login
+    $ devsy compare diff fix-login claude-2
+    $ devsy compare keep fix-login claude-2
+    $ devsy compare delete fix-login`
+
+func NewCompareCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
+	compareCmd := &cobra.Command{
+		Use:     "compare",
+		Short:   "Run several agents on one task and keep the best result (experimental)",
+		Long:    long,
+		Example: example,
+	}
+	compareCmd.AddCommand(
+		newRunCmd(globalFlags),
+		newStatusCmd(globalFlags),
+		newDiffCmd(globalFlags),
+		newAnswerCmd(globalFlags),
+		newKeepCmd(globalFlags),
+		newCancelCmd(globalFlags),
+		newDeleteCmd(globalFlags),
+	)
+	return compareCmd
+}
+
+type session struct {
+	flags   *flags.GlobalFlags
+	context string
+	store   compare.Store
+}
+
+func newSession(globalFlags *flags.GlobalFlags) (*session, error) {
+	devsyConfig, err := config.LoadConfig(globalFlags.Context, globalFlags.Provider)
+	if err != nil {
+		return nil, err
+	}
+	workspaces, err := provider.GetWorkspacesDir(devsyConfig.DefaultContext)
+	if err != nil {
+		return nil, err
+	}
+	root, err := filepath.Abs(filepath.Join(filepath.Dir(workspaces), "comparisons"))
+	if err != nil {
+		return nil, fmt.Errorf("find the comparison directory: %w", err)
+	}
+	return &session{
+		flags:   globalFlags,
+		context: devsyConfig.DefaultContext,
+		store:   compare.Store{Root: root},
+	}, nil
+}
+
+func (s *session) runner() (*compare.Runner, error) {
+	binary, err := os.Executable()
+	if err != nil {
+		return nil, fmt.Errorf("find the devsy program: %w", err)
+	}
+	global := []string{names.FlagValue(names.Context, s.context)}
+	if s.flags.Provider != "" {
+		global = append(global, names.FlagValue(names.Provider, s.flags.Provider))
+	}
+	return &compare.Runner{
+		Store:      s.store,
+		Workspaces: batch.CLIWorkspaces{Binary: binary, Global: global},
+		Progress: func(candidate compare.Candidate, step string) {
+			_, _ = fmt.Fprintf(os.Stderr, "%s: %s\n", candidate.ID, step)
+		},
+	}, nil
+}
+
+func (s *session) open(name string) (*compare.Comparison, func(), error) {
+	unlock, err := s.store.Lock(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	c, err := s.store.Load(name)
+	if err != nil {
+		unlock()
+		return nil, nil, err
+	}
+	return c, unlock, nil
+}
+
+func (s *session) jsonMode() (bool, error) {
+	mode, err := output.ResolveMode(s.flags.ResultFormat)
+	return mode == output.ModeJSON, err
+}
+
+func printJSON(w io.Writer, value any) error {
+	encoder := json.NewEncoder(w)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(value)
+}
+
+func (s *session) print(w io.Writer, c *compare.Comparison) error {
+	isJSON, err := s.jsonMode()
+	if err != nil {
+		return err
+	}
+	if isJSON {
+		return printJSON(w, c)
+	}
+	rows := make([][]string, 0, len(c.Candidates))
+	for _, candidate := range c.Candidates {
+		rows = append(rows, []string{
+			candidate.ID, string(candidate.State), changes(candidate), tests(candidate),
+			seconds(candidate.AgentSeconds), batch.Printable(note(s.store, c, candidate)),
+		})
+	}
+	_, err = fmt.Fprint(w, table.Render(
+		[]string{"Candidate", "State", "Changes", "Tests", "Agent time", "Note"}, rows))
+	if err == nil && c.Warning != "" {
+		_, err = fmt.Fprintln(w, "Note: "+c.Warning)
+	}
+	return err
+}
+
+func changes(candidate *compare.Candidate) string {
+	if candidate.Files == 0 {
+		return ""
+	}
+	unit := " files +"
+	if candidate.Files == 1 {
+		unit = " file +"
+	}
+	return strconv.Itoa(candidate.Files) + unit + strconv.Itoa(candidate.Insertions) +
+		" -" + strconv.Itoa(candidate.Deletions)
+}
+
+func tests(candidate *compare.Candidate) string {
+	if candidate.Tests == "" {
+		return ""
+	}
+	return candidate.Tests + " in " + seconds(candidate.TestSeconds)
+}
+
+func seconds(value float64) string {
+	if value == 0 {
+		return ""
+	}
+	return time.Duration(value * float64(time.Second)).Round(100 * time.Millisecond).String()
+}
+
+func note(store compare.Store, c *compare.Comparison, candidate *compare.Candidate) string {
+	var parts []string
+	if candidate.Branch != "" {
+		parts = append(parts, "kept as branch "+candidate.Branch)
+	}
+	if candidate.State == compare.StateRunning && candidate.Step != "" {
+		parts = append(parts, candidate.Step)
+	}
+	if candidate.Error != "" {
+		first, _, _ := strings.Cut(candidate.Error, "\n")
+		parts = append(parts, first)
+	}
+	if same := c.SameAs(candidate); len(same) > 0 {
+		parts = append(parts, "same result as "+strings.Join(same, ", "))
+	}
+	switch candidate.State {
+	case compare.StateWaiting:
+		parts = append(parts, "last output: "+candidate.LastOutput,
+			"answer with 'devsy compare answer "+c.Name+" "+candidate.ID+" \"...\"'")
+	case compare.StateUnchanged:
+		parts = append(parts, "last output: "+candidate.LastOutput)
+	case compare.StateFailed, compare.StateNoLogin:
+		parts = append(parts, "log: "+store.LogPath(c.Name, candidate))
+	}
+	if candidate.Warning != "" {
+		parts = append(parts, candidate.Warning)
+	}
+	if candidate.WorkspaceKept {
+		parts = append(parts, "workspace "+candidate.Workspace+" kept")
+	}
+	return strings.Join(parts, "; ")
+}
