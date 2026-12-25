@@ -201,27 +201,28 @@ func renameDefaultContainerFolder(
 	oldName, newName string,
 ) bool {
 	sc := result.SubstitutionContext
-	if sc == nil || oldName == newName {
+	oldFolder := path.Join(defaultContainerWorkspaces, oldName)
+	if sc == nil || oldName == newName || sc.ContainerWorkspaceFolder != oldFolder {
 		return false
 	}
 	if result.MergedConfig != nil && result.MergedConfig.WorkspaceFolder != "" {
 		return false
 	}
-	oldFolder := path.Join(defaultContainerWorkspaces, oldName)
-	if sc.ContainerWorkspaceFolder != oldFolder {
-		return false
-	}
 	newFolder := path.Join(defaultContainerWorkspaces, newName)
 	sc.ContainerWorkspaceFolder = newFolder
-	parts := strings.Split(sc.WorkspaceMount, ",")
+	sc.WorkspaceMount = retargetMount(sc.WorkspaceMount, oldFolder, newFolder)
+	return true
+}
+
+func retargetMount(mount, oldFolder, newFolder string) string {
+	parts := strings.Split(mount, ",")
 	for i, part := range parts {
 		key, value, ok := strings.Cut(part, "=")
 		if ok && value == oldFolder && slices.Contains(mountTargetKeys, key) {
 			parts[i] = key + "=" + newFolder
 		}
 	}
-	sc.WorkspaceMount = strings.Join(parts, ",")
-	return true
+	return strings.Join(parts, ",")
 }
 
 func removeContainerForRename(
