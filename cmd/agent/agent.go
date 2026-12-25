@@ -1,0 +1,276 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/cmd/workspace/up"
+	"github.com/devsy-org/devsy/internal/agenttask"
+	"github.com/devsy-org/devsy/internal/batch"
+	"github.com/devsy-org/devsy/internal/compare"
+	cliflags "github.com/devsy-org/devsy/pkg/flags"
+	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/spf13/cobra"
+)
+
+const long = `Leave a coding agent working in a workspace (experimental).
+
+The agent runs inside the workspace, supervised by Devsy's helper there, so it
+keeps working after you close the terminal or lose the connection. Its output,
+state and questions are kept in the workspace; these commands only read them.
+The work happens on the machine the workspace is on: a workspace on your own
+computer needs it to stay awake, one on a remote machine does not.`
+
+const example = `- Start a task and walk away:
+
+    $ devsy agent start my-workspace --task "Fix the login redirect" \
+        --agent claude --pass-env ANTHROPIC_API_KEY
+
+- See how it is doing, read its output, answer a question:
+
+    $ devsy agent status
+    $ devsy agent logs my-workspace --follow
+    $ devsy agent answer my-workspace "Use the second approach"
+
+- Review what it changed, then keep it or discard it:
+
+    $ devsy agent diff my-workspace
+    $ devsy agent keep my-workspace --branch agent/login-fix
+    $ devsy agent discard my-workspace`
+
+const (
+	exitNotDone = 1
+	slugLength  = 24
+)
+
+var slugPattern = regexp.MustCompile(`[^a-z0-9]+`)
+
+type exitError struct {
+	code int
+	text string
+}
+
+func (e *exitError) Error() string { return e.text }
+
+func (e *exitError) ExitCode() int { return e.code }
+
+func NewAgentCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
+	agentCmd := &cobra.Command{
+		Use:     "agent",
+		Short:   "Leave a coding agent working in a workspace (experimental)",
+		Long:    long,
+		Example: example,
+	}
+	agentCmd.AddCommand(
+		newStartCmd(globalFlags),
+		newStatusCmd(globalFlags),
+		newLogsCmd(globalFlags),
+		newWaitCmd(globalFlags),
+		newAnswerCmd(globalFlags),
+		newResumeCmd(globalFlags),
+		newStopCmd(globalFlags),
+		newDiffCmd(globalFlags),
+		newKeepCmd(globalFlags),
+		newDiscardCmd(globalFlags),
+	)
+	return agentCmd
+}
+
+type startCmd struct {
+	task        string
+	taskFile    string
+	agent       string
+	name        string
+	passEnv     []string
+	waitingExit int
+	loginExit   int
+	timeout     time.Duration
+	replace     bool
+	follow      bool
+}
+
+func newStartCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
+	cmd := &startCmd{}
+	c := &cobra.Command{
+		Use:   "start <workspace>",
+		Short: "Start an agent on a task in a running workspace and return",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			return cmd.run(c.Context(), globalFlags, args[0])
+		},
+	}
+	cliflags.Add(
+		c,
+		cliflags.String(&cmd.task, names.Task, "", "What the agent should do"),
+		cliflags.String(&cmd.taskFile, names.TaskFile, "", "File holding the task"),
+		cliflags.String(&cmd.agent, names.Agent, "",
+			"Agent to run, as a built-in name or name=command"),
+		cliflags.String(&cmd.name, names.Name, "", "Name for this task (default: from the task)"),
+		cliflags.StringArray(&cmd.passEnv, names.PassEnv, nil,
+			"Host environment variable the agent receives; its value is not saved"),
+		cliflags.Int(&cmd.waitingExit, names.WaitingExit, 0,
+			"Exit status with which a name=command agent says it needs input"),
+		cliflags.Int(&cmd.loginExit, names.LoginExit, 0,
+			"Exit status with which a name=command agent says it is not signed in"),
+		cliflags.Duration(
+			&cmd.timeout,
+			names.Timeout,
+			0,
+			"Time limit for the agent (default: none)",
+		),
+		cliflags.Bool(&cmd.follow, names.Follow, false, "Stay and show the agent's output"),
+	)
+	c.Flags().BoolVar(&cmd.replace, "replace", false,
+		"Start over a finished task of the same name; its output is removed")
+	return c
+}
+
+func (cmd *startCmd) run(ctx context.Context, globalFlags *flags.GlobalFlags, ws string) error {
+	request, err := cmd.request()
+	if err != nil {
+		return err
+	}
+	c, err := newClient(globalFlags)
+	if err != nil {
+		return err
+	}
+	state, err := c.request(ctx, ws, "start", request)
+	if err != nil {
+		return err
+	}
+	warnIdleShutdown(ctx, globalFlags, ws)
+	if cmd.follow {
+		return c.watch(ctx, ws, state.Name, os.Stdout)
+	}
+	return c.started(ws, state)
+}
+
+func (cmd *startCmd) request() (agenttask.Request, error) {
+	request := agenttask.Request{
+		Name: cmd.name, TimeoutSeconds: int(cmd.timeout.Seconds()), Replace: cmd.replace,
+	}
+	task, err := readTask(cmd.task, cmd.taskFile)
+	if err != nil {
+		return request, err
+	}
+	agent, err := cmd.parseAgent()
+	if err != nil {
+		return request, err
+	}
+	env, err := batch.PassedEnv(cmd.passEnv)
+	if err != nil {
+		return request, err
+	}
+	if request.Name == "" {
+		request.Name = slug(task)
+	}
+	request.Task, request.Env = task, env
+	request.Agent, request.Command = agent.Name, agent.Command
+	request.WaitingExit, request.LoginExit = agent.WaitingExit, agent.LoginExit
+	request.LoginText = agent.LoginText
+	return request, agenttask.ValidName(request.Name)
+}
+
+func (cmd *startCmd) parseAgent() (compare.Agent, error) {
+	if cmd.agent == "" {
+		return compare.Agent{}, fmt.Errorf("choose an agent with %s: one of %s, or name=command",
+			names.Flag(names.Agent), strings.Join(compare.PresetNames(), ", "))
+	}
+	agent, err := compare.ParseAgent(cmd.agent)
+	if err != nil {
+		return agent, err
+	}
+	if missing := compare.MissingLogin(agent, cmd.passEnv); len(missing) > 0 {
+		_, _ = fmt.Fprintf(os.Stderr,
+			"devsy: %s usually needs a sign-in; pass one with %s %s\n",
+			agent.Name, names.Flag(names.PassEnv), strings.Join(missing, " or "))
+	}
+	if cmd.waitingExit != 0 {
+		agent.WaitingExit = cmd.waitingExit
+	}
+	if cmd.loginExit != 0 {
+		agent.LoginExit = cmd.loginExit
+	}
+	return agent, nil
+}
+
+func (c *client) started(ws string, state *agenttask.State) error {
+	isJSON, err := c.jsonMode()
+	if err != nil {
+		return err
+	}
+	if isJSON {
+		return printJSON(os.Stdout, taskView{Workspace: ws, State: state})
+	}
+	_, _ = fmt.Fprintf(os.Stderr,
+		"Task %s is running in %s. You can close this terminal.\n"+
+			"  devsy agent status %s\n  devsy agent logs %s --follow\n",
+		state.Name, ws, ws, ws)
+	if !state.KeepsAwake && state.Active() {
+		_, _ = fmt.Fprintln(os.Stderr,
+			"Note: the workspace's idle timer is not held; an inactivity timeout may stop it.")
+	}
+	return nil
+}
+
+func readTask(task, file string) (string, error) {
+	switch {
+	case task != "" && file != "":
+		return "", fmt.Errorf("use %s or %s, not both",
+			names.Flag(names.Task), names.Flag(names.TaskFile))
+	case task != "":
+		return task, nil
+	case file == "":
+		return "", fmt.Errorf("say what to do with %s or %s",
+			names.Flag(names.Task), names.Flag(names.TaskFile))
+	}
+	data, err := os.ReadFile(file) // #nosec G304 -- the file the user named
+	if err != nil {
+		return "", fmt.Errorf("read the task: %w", err)
+	}
+	return string(data), nil
+}
+
+func slug(task string) string {
+	value := strings.Trim(slugPattern.ReplaceAllString(strings.ToLower(task), "-"), "-")
+	if len(value) > slugLength {
+		value = strings.Trim(value[:slugLength], "-")
+	}
+	if value == "" {
+		return "task"
+	}
+	return value
+}
+
+func (c *client) watch(ctx context.Context, ws, name string, out io.Writer) error {
+	ctx, cancel := up.WithSignals(ctx)
+	defer cancel()
+	state, err := c.follow(ctx, [2]string{ws, name}, out, true)
+	if errors.Is(err, context.Canceled) {
+		_, _ = fmt.Fprintln(os.Stderr, "\nStopped watching. The agent keeps working.")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return outcome(ws, state)
+}
+
+func outcome(ws string, state *agenttask.State) error {
+	line := fmt.Sprintf("Task %s: %s", state.Name, describe(state))
+	if state.Status == agenttask.StatusDone {
+		_, _ = fmt.Fprintln(os.Stderr, line)
+		return nil
+	}
+	if hint := hint(ws, state); hint != "" {
+		line += "\n  " + hint
+	}
+	return &exitError{code: exitNotDone, text: line}
+}

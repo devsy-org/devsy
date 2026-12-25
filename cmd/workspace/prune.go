@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/agentprobe"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	cliflags "github.com/devsy-org/devsy/pkg/flags"
@@ -122,7 +123,10 @@ func PruneExpired(
 		return nil, err
 	}
 
-	run := &pruner{globalFlags: globalFlags, devsyConfig: devsyConfig, options: options}
+	run := &pruner{
+		globalFlags: globalFlags, devsyConfig: devsyConfig, options: options,
+		agents: agentprobe.Default(devsyConfig.DefaultContext),
+	}
 	results := []PruneResult{}
 	var failures []error
 	for _, entry := range workspaces {
@@ -149,6 +153,7 @@ type pruner struct {
 	globalFlags *flags.GlobalFlags
 	devsyConfig *config.Config
 	options     PruneOptions
+	agents      agentprobe.Executor
 }
 
 func (o PruneOptions) selects(workspaceID string) bool {
@@ -199,8 +204,8 @@ func (p *pruner) prune(ctx context.Context, entry *provider.Workspace) (string, 
 	if err != nil {
 		return "", "", err
 	}
-	if status == client2.StatusBusy {
-		return pruneSkipped, "busy", nil
+	if reason := p.busy(ctx, entry, status); reason != "" {
+		return pruneSkipped, reason, nil
 	}
 	action := workspace2.ExpiryAction(entry)
 	effective := action
@@ -224,6 +229,23 @@ func (p *pruner) prune(ctx context.Context, entry *provider.Workspace) (string, 
 		return "", "", err
 	}
 	return pruneStopped, "", nil
+}
+
+func (p *pruner) busy(
+	ctx context.Context,
+	entry *provider.Workspace,
+	current client2.Status,
+) string {
+	if current == client2.StatusBusy {
+		return "busy"
+	}
+	if current != client2.StatusRunning {
+		return ""
+	}
+	if task := agentprobe.Working(ctx, p.agents, entry.ID); task != "" {
+		return "agent task " + task + " is working"
+	}
+	return ""
 }
 
 func (p *pruner) delete(ctx context.Context, entry *provider.Workspace) (string, string, error) {

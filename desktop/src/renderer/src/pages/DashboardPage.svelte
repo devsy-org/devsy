@@ -1,4 +1,7 @@
 <script lang="ts">
+import type { Workspace } from "$lib/types/index.js"
+import { agentTasks, latestAgentTasks } from "$lib/stores/agent-tasks.js"
+import { type AgentTask, needsReview } from "$shared/agent-tasks.js"
 import { Box, Plug, Server } from "@lucide/svelte"
 import LoadError from "$lib/components/LoadError.svelte"
 import { goto } from "$lib/router.js"
@@ -79,6 +82,47 @@ function comparisonAttention(comparison: Comparison): Attention[] {
   ]
 }
 
+function taskAttention(
+  ws: Workspace,
+  task: AgentTask | undefined,
+): Attention[] {
+  if (!task || task.discarded) return []
+  let detail = ""
+  if (task.status === "waiting")
+    detail = `The agent needs an answer: ${task.question ?? task.name}`
+  else if (task.status === "failed" || task.status === "no_login")
+    detail = `The background task ${task.name} did not finish`
+  else if (needsReview(task))
+    detail = `The agent finished ${task.name}; review its changes`
+  if (!detail) return []
+  return [
+    {
+      key: `task-${ws.id}`,
+      title: workspaceLabel(ws),
+      detail,
+      href: `/workspaces/${ws.id}`,
+      tone: task.status === "failed" ? "bad" : "warn",
+    },
+  ]
+}
+
+function expiryAttention(ws: Workspace): Attention[] {
+  if (!ws.expiresAt) return []
+  if (new Date(ws.expiresAt).getTime() - Date.now() >= SOON_MS) return []
+  return [
+    {
+      key: `expiry-${ws.id}`,
+      title: workspaceLabel(ws),
+      detail:
+        ws.onExpiry === "delete" && !ws.imported
+          ? "Will be deleted within a day"
+          : "Will be stopped within a day",
+      href: `/workspaces/${ws.id}`,
+      tone: "warn",
+    },
+  ]
+}
+
 let attention = $derived.by(() => {
   const items: Attention[] = []
   for (const ws of $workspaces) {
@@ -92,6 +136,7 @@ let attention = $derived.by(() => {
         href,
         tone: "bad",
       })
+    items.push(...taskAttention(ws, $latestAgentTasks[ws.id]))
     const setup = $setupFailures[ws.id]
     if (setup)
       items.push({
@@ -101,20 +146,7 @@ let attention = $derived.by(() => {
         href,
         tone: "warn",
       })
-    if (ws.expiresAt) {
-      const left = new Date(ws.expiresAt).getTime() - Date.now()
-      if (left < SOON_MS)
-        items.push({
-          key: `expiry-${ws.id}`,
-          title,
-          detail:
-            ws.onExpiry === "delete" && !ws.imported
-              ? "Will be deleted within a day"
-              : "Will be stopped within a day",
-          href,
-          tone: "warn",
-        })
-    }
+    items.push(...expiryAttention(ws))
   }
   return [...items, ...$comparisons.flatMap(comparisonAttention)]
 })

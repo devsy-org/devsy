@@ -1,0 +1,200 @@
+package inworkspace
+
+import (
+	"context"
+	"errors"
+	"os"
+	"time"
+
+	"github.com/devsy-org/devsy/internal/agenttask"
+	agentd "github.com/devsy-org/devsy/pkg/daemon/agent"
+	"github.com/spf13/cobra"
+)
+
+func NewAgentTaskCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "agent-task",
+		Short: "Runs coding agents in the background of this workspace (experimental)",
+	}
+	cmd.AddCommand(
+		agentTaskRequestCmd("start", agenttask.Store.Start),
+		agentTaskRequestCmd("continue", agenttask.Store.Continue),
+		agentTaskSuperviseCmd(),
+		agentTaskStatusCmd(),
+		agentTaskPollCmd(),
+		agentTaskNamedCmd("stop", agenttask.Store.Stop),
+		agentTaskNamedCmd("discard", agenttask.Store.Discard),
+		agentTaskKeepCmd(),
+		agentTaskDiffCmd(),
+	)
+	return cmd
+}
+
+func agentTaskStore(ctx context.Context) (agenttask.Store, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return agenttask.Store{}, err
+	}
+	return agenttask.ResolveStore(ctx, dir)
+}
+
+func agentTaskReply(reply agenttask.Reply, err error) error {
+	if err != nil {
+		reply = agenttask.Reply{Error: err.Error()}
+	}
+	return agenttask.WriteReply(os.Stdout, reply)
+}
+
+func optionalName(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	return args[0]
+}
+
+func agentTaskRequestCmd(
+	use string,
+	run func(agenttask.Store, context.Context, agenttask.Request) (*agenttask.State, error),
+) *cobra.Command {
+	return &cobra.Command{
+		Use:  use,
+		Args: cobra.NoArgs,
+		RunE: func(c *cobra.Command, _ []string) error {
+			request, err := agenttask.DecodeRequest(os.Stdin)
+			if err != nil {
+				return agentTaskReply(agenttask.Reply{}, err)
+			}
+			store, err := agentTaskStore(c.Context())
+			if err != nil {
+				return agentTaskReply(agenttask.Reply{}, err)
+			}
+			state, err := run(store, c.Context(), request)
+			return agentTaskReply(agenttask.Reply{State: state}, err)
+		},
+	}
+}
+
+func agentTaskNamedCmd(
+	use string,
+	run func(agenttask.Store, context.Context, string) (*agenttask.State, error),
+) *cobra.Command {
+	return &cobra.Command{
+		Use:  use + " [name]",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			store, err := agentTaskStore(c.Context())
+			if err != nil {
+				return agentTaskReply(agenttask.Reply{}, err)
+			}
+			state, err := run(store, c.Context(), optionalName(args))
+			return agentTaskReply(agenttask.Reply{State: state}, err)
+		},
+	}
+}
+
+func agentTaskSuperviseCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:  "supervise <name>",
+		Args: cobra.ExactArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			store, err := agentTaskStore(c.Context())
+			if err != nil {
+				return err
+			}
+			return agenttask.Supervisor{
+				Store: store,
+				Log:   os.Stderr,
+				KeepAwake: func(ctx context.Context) (func(), error) {
+					_, release, err := agentd.StartActivityWriter(
+						ctx,
+						agentd.DefaultActivityInterval,
+					)
+					return release, err
+				},
+			}.Run(c.Context(), args[0])
+		},
+	}
+}
+
+func agentTaskStatusCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:  "status [name]",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			store, err := agentTaskStore(c.Context())
+			if err != nil {
+				return agentTaskReply(agenttask.Reply{}, err)
+			}
+			if len(args) == 0 {
+				tasks, err := store.List()
+				return agentTaskReply(agenttask.Reply{Tasks: tasks}, err)
+			}
+			state, err := store.Observe(args[0])
+			return agentTaskReply(agenttask.Reply{State: state}, err)
+		},
+	}
+}
+
+func agentTaskPollCmd() *cobra.Command {
+	var offset int64
+	var wait time.Duration
+	cmd := &cobra.Command{
+		Use:  "poll [name]",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			store, err := agentTaskStore(c.Context())
+			if err != nil {
+				return agentTaskReply(agenttask.Reply{}, err)
+			}
+			poll, err := store.Poll(c.Context(), optionalName(args), offset, wait)
+			return agentTaskReply(agenttask.Reply{Poll: poll}, err)
+		},
+	}
+	cmd.Flags().Int64Var(&offset, "offset", 0, "Output already read, in bytes")
+	cmd.Flags().DurationVar(&wait, "wait", 0, "How long to wait for new output")
+	return cmd
+}
+
+func agentTaskKeepCmd() *cobra.Command {
+	var branch string
+	cmd := &cobra.Command{
+		Use:  "keep [name]",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			store, err := agentTaskStore(c.Context())
+			if err != nil {
+				return agentTaskReply(agenttask.Reply{}, err)
+			}
+			state, err := store.Keep(c.Context(), optionalName(args), branch)
+			return agentTaskReply(agenttask.Reply{State: state}, err)
+		},
+	}
+	cmd.Flags().StringVar(&branch, "branch", "", "Also make this branch from the result")
+	return cmd
+}
+
+func agentTaskDiffCmd() *cobra.Command {
+	var stat bool
+	cmd := &cobra.Command{
+		Use:  "diff [name]",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(c *cobra.Command, args []string) error {
+			store, err := agentTaskStore(c.Context())
+			if err != nil {
+				return err
+			}
+			show := store.Diff
+			if stat {
+				show = store.DiffStat
+			}
+			err = show(c.Context(), optionalName(args), os.Stdout)
+			if err != nil {
+				_, _ = os.Stderr.WriteString(err.Error() + "\n")
+				return errors.New("diff failed")
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&stat, "stat", false, "Summarise the change per file")
+	return cmd
+}
