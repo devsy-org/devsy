@@ -79,6 +79,7 @@ type Journal struct {
 	Source      Host            `json:"source"`
 	Target      Host            `json:"target"`
 	HelperImage string          `json:"helperImage"`
+	KeepImages  bool            `json:"keepImages,omitempty"`
 	State       string          `json:"state"`
 	StartedAt   time.Time       `json:"startedAt"`
 	UpdatedAt   time.Time       `json:"updatedAt"`
