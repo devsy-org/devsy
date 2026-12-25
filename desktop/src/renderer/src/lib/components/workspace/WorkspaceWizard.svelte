@@ -62,6 +62,7 @@ import type {
 import { providers } from "$lib/stores/providers.js"
 import { workspaces } from "$lib/stores/workspaces.js"
 import { activeContext } from "$lib/stores/contexts.js"
+import { type ErrorFailure, friendlyError } from "$shared/friendly-error.js"
 import FailedHookNotice from "$lib/components/workspace/FailedHookNotice.svelte"
 import { workspaceLogsRoute } from "$shared/app-route.js"
 import { runIdentityFromContext } from "$shared/cli-error.js"
@@ -329,6 +330,7 @@ let commandId = $state<string | null>(null)
 let outputLines = $state<string[]>([])
 let launchRunning = $state(false)
 let launchError = $state("")
+let launchFailure = $state<ErrorFailure>()
 let launchBuildFailed = $state(false)
 let launchIsRecovery = $state(false)
 let lastAttemptedId = $state("")
@@ -791,6 +793,7 @@ function finishFailedLaunch(progress: CommandProgress) {
   clearWatchdog()
   stopLaunchTimer()
   const cliError = progress.cliError
+  launchFailure = cliError
   launchFailureContext = cliError?.context
   launchError = cliError?.message
     ? `${cliError.message}${cliError.hint ? ` Try: ${cliError.hint}` : ""}`
@@ -828,6 +831,7 @@ async function handleLaunch(recovery = false) {
   launchStatusRefreshError = null
   launchRefreshRetrying = false
   launchRunning = true
+  launchFailure = undefined
   launchTimeline = createWorkspaceLaunchTimeline()
   launchStartedAtMs = performance.now()
   launchElapsedMs = 0
@@ -1683,6 +1687,7 @@ function selectTemplate(t: { name: string; source: string }) {
             timeline={launchTimeline}
             running={launchRunning || launchConfirmationState === "confirming"}
             error={launchError || undefined}
+            friendly={launchError ? friendlyError(launchFailure) : undefined}
             confirmationState={launchConfirmationState}
             logError={launchLogError}
             refreshError={launchStatusRefreshError ?? undefined}
