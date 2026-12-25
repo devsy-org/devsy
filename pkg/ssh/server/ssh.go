@@ -167,10 +167,11 @@ type server struct {
 
 // ServerOptions configures NewServer.
 type ServerOptions struct {
-	HostKey   []byte
-	Keys      []ssh.PublicKey
-	Workdir   string
-	ReuseSock string
+	HostKey          []byte
+	Keys             []ssh.PublicKey
+	Workdir          string
+	ReuseSock        string
+	DisableKeepAlive bool
 }
 
 func NewServer(addr string, opts ServerOptions) (Server, error) {
@@ -190,6 +191,11 @@ func NewServer(addr string, opts ServerOptions) (Server, error) {
 		reuseSock:   opts.ReuseSock,
 		currentUser: currentUser.Username,
 		sshServer:   buildSSHServer(addr),
+	}
+
+	if opts.DisableKeepAlive {
+		server.sshServer.ClientAliveInterval = 0
+		server.sshServer.ClientAliveCountMax = 0
 	}
 
 	if len(opts.Keys) > 0 {
