@@ -120,10 +120,10 @@ var _ = ginkgo.Describe(
 						gomega.Expect(stdout+stderr).
 							NotTo(gomega.ContainSubstring(failure), "%s", phase)
 					}
-					if phase == "recreate" {
+					if phase == "reset" {
 						gomega.Expect(stdout+stderr).
 							To(gomega.ContainSubstring("cloning repository"),
-								"recreate must clone the private SSH source inside the pod")
+								"reset must clone the private SSH source inside the pod")
 					}
 				}
 				verifyCheckout := func() {
@@ -154,11 +154,22 @@ var _ = ginkgo.Describe(
 				gomega.Expect(samePod.UID).
 					To(gomega.Equal(firstPod.UID), "second up must keep the pod")
 				verifyCheckout()
+				sshRun := func(command string) {
+					commandCtx, cancel := context.WithTimeout(ctx, time.Minute)
+					defer cancel()
+					_, err := f.DevsySSHOnce(commandCtx, id, command)
+					framework.ExpectNoError(err)
+				}
+				sshRun("echo work > uncommitted.txt")
 				up("recreate", id, "--recreate")
 				recreated := fixtureWorkspacePod(ctx, namespace, selector)
 				gomega.Expect(recreated.UID).
 					NotTo(gomega.Equal(firstPod.UID), "recreate must replace the pod")
 				verifyCheckout()
+				sshRun("test -f uncommitted.txt")
+				up("reset", id, "--reset")
+				verifyCheckout()
+				sshRun("test ! -e uncommitted.txt")
 				verifyKindSSHAgentCleanup(ctx, f, id, pubKey)
 			},
 			ginkgo.SpecTimeout(framework.TimeoutLong()),

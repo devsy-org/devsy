@@ -8,6 +8,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/batch"
 	"github.com/devsy-org/devsy/cmd/ci"
 	"github.com/devsy-org/devsy/cmd/cliruntime"
+	"github.com/devsy-org/devsy/cmd/compare"
 	"github.com/devsy-org/devsy/cmd/completion"
 	cliconfig "github.com/devsy-org/devsy/cmd/config"
 	"github.com/devsy-org/devsy/cmd/container"
@@ -150,6 +151,7 @@ func BuildRoot() (*cobra.Command, *flags.GlobalFlags) {
 func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags) {
 	rootCmd.AddCommand(
 		batch.NewBatchCmd(globalFlags),
+		compare.NewCompareCmd(globalFlags),
 		ci.NewCICmd(globalFlags),
 		repro.NewReproCmd(globalFlags),
 		cliconfig.NewConfigCmd(globalFlags),

@@ -207,6 +207,7 @@ export function registerProviderIpc(
       providerJobs.start(args.name, "installing")
       try {
         await runProviderWithStatus(args.name, cliArgs)
+        void providerJobs.refreshList()
       } catch (error) {
         const cliError = (error as { cliError?: CLIError }).cliError
         await providerJobs.finish(
@@ -231,6 +232,7 @@ export function registerProviderIpc(
     providerIcons.invalidateProvider(args.name)
     // Drop any retained failure so a re-added provider starts clean.
     providerJobs.clear(args.name)
+    void providerJobs.refreshList()
   })
 
   // Releases a job the caller opened but will not finish - e.g. the wizard
