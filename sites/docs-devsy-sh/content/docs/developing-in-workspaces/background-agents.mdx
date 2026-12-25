@@ -1,0 +1,76 @@
+---
+title: Leave a coding agent working in a workspace
+sidebar_label: Background agents
+---
+
+`devsy agent` starts a coding agent on a task inside a workspace and returns.
+The agent keeps working after you close the terminal or lose the connection.
+Later you check on it, answer its questions, and review what it changed.
+
+<Callout type="warn" title="Experimental">
+This command comes after Devsy 1.33.0. Its flags and output can change between releases.
+</Callout>
+
+The work happens on the machine the workspace is on. A workspace on your own
+computer needs the computer to stay awake. A workspace on a remote machine does
+not, so you can close your laptop.
+
+## Start a task
+
+```sh
+devsy agent start my-workspace --task "Fix the login redirect" \
+  --agent claude --pass-env ANTHROPIC_API_KEY
+```
+
+`--agent` takes a built-in name (`claude`, `codex`, `copilot`, `gemini`,
+`opencode`) or `name=command` for any other command. The agent must be installed
+in the workspace. `--pass-env` hands a variable from your machine to the agent;
+its value is not saved and is masked in the output.
+
+## Check on it
+
+```sh
+devsy agent status                       # every running workspace
+devsy agent logs my-workspace --follow   # output, through lost connections
+devsy agent wait my-workspace            # returns when the agent stops
+```
+
+| State | Meaning |
+| --- | --- |
+| `running` | The agent is working |
+| `done` | The agent finished |
+| `waiting` | The agent asked a question |
+| `no_login` | The agent is not signed in |
+| `failed` | The agent ended with an error or ran out of time |
+| `stopped` | You stopped it |
+| `interrupted` | The workspace stopped or restarted while the agent worked |
+
+## Answer, continue, stop
+
+```sh
+devsy agent answer my-workspace "Use the second approach"
+devsy agent resume my-workspace
+devsy agent stop my-workspace
+```
+
+`answer` also gives a finished agent a follow-up instruction. `resume` runs an
+interrupted, stopped or failed task again in the same folder; edits made before
+the interruption are still there.
+
+## Review the change
+
+The agent works in the workspace's own folder, so its changes are already where
+you would expect them.
+
+```sh
+devsy agent diff my-workspace --stat
+devsy agent diff my-workspace
+devsy agent discard my-workspace
+```
+
+`discard` returns the folder to how it was when the task started, including
+your own uncommitted work from that moment. The discarded result stays
+recoverable inside the workspace under `refs/devsy/agent-tasks/<task>/discarded`.
+
+To run several agents on the same task and pick the best result, use
+[`devsy compare`](./compare-coding-agents).
