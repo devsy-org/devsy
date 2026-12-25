@@ -307,19 +307,23 @@ func ExitCodeForError(err error, machineMode MachineMode) int {
 	}
 
 	RenderCLIError(cliErr, machineMode)
+	return exitCodeForClassified(err, cliErr.Code)
+}
+
+func exitCodeForClassified(err error, code clierr.Code) int {
 	if errors.Is(err, clierr.ErrWorkspaceNotFound) {
 		return exitcode.Retryable
 	}
-	if cliErr.Code == clierr.CodeBuildFailedRecoverable {
+	switch code {
+	case clierr.CodeBuildFailedRecoverable:
 		return exitcode.BuildFailedRecoverable
-	}
-	if cliErr.Code == clierr.CodeWorkspaceNotRunning {
+	case clierr.CodeWorkspaceNotRunning:
 		return exitcode.WorkspaceNotRunning
-	}
-	if cliErr.Code == clierr.CodeConnectionLost {
+	case clierr.CodeConnectionLost:
 		return exitcode.ConnectionLost
+	default:
+		return exitcode.Failure
 	}
-	return exitcode.Failure
 }
 
 func unsafeOutputExitCode(err error) (int, bool) {
