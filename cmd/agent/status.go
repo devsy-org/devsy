@@ -57,6 +57,7 @@ type taskView struct {
 	Workspace string `json:"workspace"`
 	*agenttask.State
 	Unreachable string `json:"unreachable,omitempty"`
+	DeliveredTo string `json:"deliveredTo,omitempty"`
 }
 
 func newStatusCmd(globalFlags *flags.GlobalFlags) *cobra.Command {

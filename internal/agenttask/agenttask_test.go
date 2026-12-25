@@ -4,6 +4,7 @@ package agenttask
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -255,8 +256,10 @@ func TestKeepRecordsTheResultAndCanMakeABranch(t *testing.T) {
 	assert.Equal(t, head, git(t, store.Dir, "rev-parse", "HEAD"))
 	assert.FileExists(t, filepath.Join(store.Dir, "result.txt"))
 
-	_, err = store.Keep(t.Context(), "keep", "agent/keep")
+	git(t, store.Dir, "branch", "taken", head)
+	_, err = store.Keep(t.Context(), "keep", "taken")
 	require.ErrorContains(t, err, "already exists")
+	assert.Equal(t, head, git(t, store.Dir, "rev-parse", "taken"))
 	_, err = store.Discard(t.Context(), "keep")
 	require.NoError(t, err)
 	_, err = store.Keep(t.Context(), "keep", "")
@@ -279,4 +282,31 @@ func TestMachineSeesAWorkingTaskUntilTheCeiling(t *testing.T) {
 	assert.True(t, WorkingSince(store.Dir, time.Now()).IsZero())
 	assert.True(t, WorkingSince("", time.Now()).IsZero())
 	assert.True(t, WorkingSince(t.TempDir(), time.Now()).IsZero())
+}
+
+func TestKeptResultTravelsAsABundleAndKeepCanBeRepeated(t *testing.T) {
+	store := newRepo(t)
+	_, err := store.Start(t.Context(), Request{Name: "send", Command: "echo sent > sent.txt"})
+	require.NoError(t, err)
+	finished(t, store, "send")
+	require.Error(t, store.Bundle(t.Context(), "send", nil, io.Discard))
+
+	state, err := store.Keep(t.Context(), "send", "agent/send")
+	require.NoError(t, err)
+	again, err := store.Keep(t.Context(), "send", "agent/send")
+	require.NoError(t, err)
+	assert.Equal(t, state.KeptCommit, again.KeptCommit)
+
+	other := t.TempDir()
+	git(t, other, "clone", "-q", store.Dir, ".")
+	bundle := filepath.Join(t.TempDir(), "result.bundle")
+	file, err := os.Create(bundle) //nolint:gosec // G304: a file in the test's own folder
+	require.NoError(t, err)
+	require.NoError(t, store.Bundle(t.Context(), "send", []string{state.BaseHead, "junk"}, file))
+	require.NoError(t, file.Close())
+	git(t, other, "bundle", "unbundle", bundle)
+	assert.Equal(t, "sent", git(t, other, "show", state.KeptCommit+":sent.txt"))
+	info, err := os.Stat(bundle)
+	require.NoError(t, err)
+	assert.Less(t, info.Size(), int64(2000))
 }
