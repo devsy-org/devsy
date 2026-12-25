@@ -28,7 +28,9 @@ func (cmd *UpCmd) devsyUp(
 		return nil, fmt.Errorf("lock workspace: %w", err)
 	}
 	defer client.Unlock()
-	defer workspace2.RemovePassedExpiry(context.WithoutCancel(ctx), client)
+	if cmd.ExpiresAfter == 0 {
+		defer workspace2.RemovePassedExpiry(context.WithoutCancel(ctx), client)
+	}
 
 	result, err := cmd.dispatchTrusted(ctx, devsyConfig, client)
 	if err != nil {
