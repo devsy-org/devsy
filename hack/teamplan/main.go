@@ -19,7 +19,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: teamplan run|status|keep|standin")
+		fmt.Fprintln(os.Stderr, "usage: teamplan run|status|answer|keep|land|mcp|standin")
 		os.Exit(2)
 	}
 	var err error
@@ -30,6 +30,10 @@ func main() {
 		err = cmdStatus(os.Args[2:])
 	case "answer":
 		err = cmdAnswer(os.Args[2:])
+	case "land":
+		err = cmdLand(os.Args[2:])
+	case "mcp":
+		err = cmdMCP(os.Args[2:])
 	case "keep":
 		err = cmdKeep(os.Args[2:])
 	case "standin":
