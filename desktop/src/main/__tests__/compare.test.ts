@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   type Comparison,
+  candidateResumable,
   comparisonNeedsReview,
   comparisonSummary,
   parseAgentEntry,
@@ -68,5 +69,22 @@ describe("compare presentation", () => {
       name: "mine",
       command: "run --x=1",
     })
+  })
+})
+
+describe("recovering a comparison", () => {
+  it("offers to finish candidates the run would pick up again", () => {
+    for (const state of ["pending", "cancelled", "no_login"] as const)
+      expect(candidateResumable({ state })).toBe(true)
+    expect(candidateResumable({ state: "failed", unsaved: true })).toBe(true)
+    expect(candidateResumable({ state: "failed" })).toBe(false)
+    expect(candidateResumable({ state: "changed" })).toBe(false)
+  })
+
+  it("keeps the fallback name valid", () => {
+    const base = "abcdefghijklmnopqrstuvwx"
+    const taken = [base]
+    for (let n = 2; n < 100; n++) taken.push(`${base}-${n}`)
+    expect(validateCompareName(suggestCompareName(base, taken))).toBeUndefined()
   })
 })

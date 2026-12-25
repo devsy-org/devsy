@@ -11,6 +11,7 @@ import {
   comparisons,
   refreshComparisons,
   userWorkspaces as workspaces,
+  comparisonsReady,
 } from "$lib/stores/comparisons.js"
 import {
   providers,
@@ -31,7 +32,10 @@ import { extractErrorMessage } from "$lib/utils/error.js"
 import { workspaceLabel } from "$lib/utils/workspaceLabel.js"
 
 let loading = $derived(
-  $workspacesLoading || $providersLoading || $machinesLoading,
+  $workspacesLoading ||
+    $providersLoading ||
+    $machinesLoading ||
+    !$comparisonsReady,
 )
 
 let runningWorkspaces = $derived(

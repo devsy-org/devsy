@@ -110,4 +110,14 @@ describe("compare_start", () => {
     )
     await expect(start()).rejects.toThrow("not a git repository")
   })
+
+  it("reports a run that died before saving anything", async () => {
+    const { start } = register(
+      async () => {
+        throw new Error("not found")
+      },
+      async () => 2 ** 30,
+    )
+    await expect(start()).rejects.toThrow("did not start")
+  })
 })
