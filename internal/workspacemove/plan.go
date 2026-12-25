@@ -3,6 +3,7 @@ package workspacemove
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"sort"
@@ -74,7 +75,10 @@ func BuildPlan(ctx context.Context, opts PlanOptions) (*Journal, error) {
 		return nil, err
 	}
 	if ids == "" {
-		return nil, fmt.Errorf("no containers on %s match label %s", opts.Source.Name, opts.Selector)
+		return nil, fmt.Errorf(
+			"%w: no containers on %s match label %s",
+			ErrNoContainers, opts.Source.Name, opts.Selector,
+		)
 	}
 	raw, err := opts.Source.Run(ctx, append([]string{"inspect"}, strings.Fields(ids)...)...)
 	if err != nil {
@@ -187,7 +191,11 @@ func (b *planBuilder) addMounts(ctx context.Context, c *inspectedContainer, plan
 			if strings.HasSuffix(m.Source, ".sock") {
 				mount.Target = m.Source
 			}
-			if !b.addBind(ctx, plan.Name, mount) {
+			copied, err := b.addBind(ctx, plan.Name, mount)
+			if err != nil {
+				return err
+			}
+			if !copied {
 				continue
 			}
 		default:
@@ -219,26 +227,41 @@ func (b *planBuilder) addVolume(ctx context.Context, name string) error {
 	return nil
 }
 
-func (b *planBuilder) addBind(ctx context.Context, container string, mount MountPlan) bool {
+func (b *planBuilder) addBind(ctx context.Context, container string, mount MountPlan) (bool, error) {
 	if strings.HasSuffix(mount.Source, ".sock") {
 		b.journal.NotMoved = append(b.journal.NotMoved,
 			fmt.Sprintf("%s: socket %s is mounted from the target machine as is", container, mount.Source))
-		return true
+		return true, nil
 	}
 	if b.seen["bind:"+mount.Source] {
-		return true
+		return true, nil
 	}
 	b.seen["bind:"+mount.Source] = true
 	kind, err := b.opts.Source.Run(ctx, "run", "--rm", "--network", "none",
 		"-v", path.Dir(mount.Source)+":/p:ro", b.opts.HelperImage,
-		"sh", "-c", `if [ -d "/p/$0" ]; then echo dir; else echo other; fi`, path.Base(mount.Source))
-	if err != nil || kind != "dir" {
-		b.journal.NotMoved = append(b.journal.NotMoved,
-			fmt.Sprintf("%s: %s is not a directory and is not copied", container, mount.Source))
-		return false
+		"sh", "-c",
+		`if [ -d "/p/$0" ]; then echo dir; elif [ -e "/p/$0" ]; then echo other; else echo missing; fi`,
+		path.Base(mount.Source))
+	if err != nil {
+		return false, fmt.Errorf("look at %s on %s: %w", mount.Source, b.opts.Source.Name, err)
 	}
-	b.journal.Binds = append(b.journal.Binds, BindPlan{Source: mount.Source, Target: mount.Target})
-	return true
+	return b.classifyBind(container, mount, kind)
+}
+
+func (b *planBuilder) classifyBind(container string, mount MountPlan, kind string) (bool, error) {
+	switch kind {
+	case "dir":
+		b.journal.Binds = append(b.journal.Binds, BindPlan{Source: mount.Source, Target: mount.Target})
+		return true, nil
+	case "missing":
+		return false, fmt.Errorf(
+			"%s is mounted into %s but no longer exists on %s",
+			mount.Source, container, b.opts.Source.Name,
+		)
+	}
+	b.journal.NotMoved = append(b.journal.NotMoved,
+		fmt.Sprintf("%s: %s is not a directory and is not copied", container, mount.Source))
+	return false, nil
 }
 
 func (b *planBuilder) addNetworks(ctx context.Context, c *inspectedContainer, plan *ContainerPlan) error {
@@ -379,6 +402,8 @@ func sortedKeys[V any](m map[string]V) []string {
 	sort.Strings(keys)
 	return keys
 }
+
+var ErrNoContainers = errors.New("the workspace has no containers")
 
 func carriedLabels(labels map[string]string) []string {
 	keys := make([]string, 0, len(labels))
