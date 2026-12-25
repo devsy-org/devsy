@@ -31,7 +31,8 @@ func TestSameDaemonIsRefused(t *testing.T) {
 
 func TestPlanRefusesAMountedFolderThatIsGone(t *testing.T) {
 	builder := &planBuilder{journal: &Journal{}, opts: PlanOptions{Source: Host{Name: "laptop"}}}
-	mount := MountPlan{Source: "/home/me/project", Target: "/home/me/project"}
+	const project = "/home/me/project"
+	mount := MountPlan{Source: project, Target: project}
 
 	copied, err := builder.classifyBind("dev", mount, "missing")
 	require.ErrorContains(t, err, "no longer exists on laptop")
@@ -39,8 +40,8 @@ func TestPlanRefusesAMountedFolderThatIsGone(t *testing.T) {
 
 	copied, err = builder.classifyBind("dev", mount, "other")
 	require.NoError(t, err)
-	assert.False(t, copied)
-	assert.Len(t, builder.journal.NotMoved, 1)
+	assert.True(t, copied)
+	assert.Equal(t, []string{project}, builder.files)
 
 	copied, err = builder.classifyBind("dev", mount, "dir")
 	require.NoError(t, err)

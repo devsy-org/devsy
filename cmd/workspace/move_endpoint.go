@@ -9,10 +9,12 @@ import (
 	"path"
 	"strings"
 
+	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/internal/workspacemove"
 	devagent "github.com/devsy-org/devsy/pkg/agent"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
+	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/options"
 	"github.com/devsy-org/devsy/pkg/provider"
@@ -101,7 +103,7 @@ func (job *moveJob) endpoint(side moveSide) (*moveEndpoint, error) {
 }
 
 func (end *moveEndpoint) local() bool {
-	return !end.config.IsMachineProvider() && end.agent.Local == "true"
+	return !end.config.IsMachineProvider() && end.agent.Local == config.BoolTrue
 }
 
 func (end *moveEndpoint) newHost() (workspacemove.Host, error) {
@@ -220,21 +222,42 @@ func (end *moveEndpoint) findDocker(ctx context.Context) error {
 	if err == nil {
 		return nil
 	}
-	_, missing := end.host.Shell(ctx, "command -v "+end.dockerPath())
-	if missing == nil || end.dockerPath() != "docker" || end.agent.Docker.Install == "false" {
-		return fmt.Errorf("no usable Docker on %s: %w", end.host.Name, err)
+	found, shellErr := end.host.Shell(ctx,
+		"command -v "+shellescape.Quote(end.dockerPath())+" || true")
+	if shellErr != nil {
+		return fmt.Errorf("reach %s: %w", end.host.Name, shellErr)
+	}
+	if found != "" {
+		return end.silentDocker("Docker on %s does not answer", err)
+	}
+	if end.dockerPath() != "docker" || end.agent.Docker.Install == "false" {
+		return fmt.Errorf(
+			"%s has no Docker and provider %s does not install it; "+
+				"install Docker there and move again",
+			end.host.Name, end.side.Provider.Name,
+		)
 	}
 	if installErr := end.installDocker(ctx); installErr != nil {
-		return fmt.Errorf("install Docker on %s: %w", end.host.Name, installErr)
+		return fmt.Errorf("install Docker on %s, so nothing was moved: %w",
+			end.host.Name, installErr)
 	}
-	return end.tryDocker(ctx)
+	if err := end.tryDocker(ctx); err != nil {
+		return end.silentDocker("Docker was installed on %s but does not answer", err)
+	}
+	return nil
+}
+
+func (end *moveEndpoint) silentDocker(problem string, cause error) error {
+	log.Warnf("%s: %v", end.host.Name, cause)
+	return fmt.Errorf(problem+", so nothing was moved; start it there and move again",
+		end.host.Name)
 }
 
 func (end *moveEndpoint) installDocker(ctx context.Context) error {
 	log.Infof("installing Docker on %s", end.host.Name)
 	output := log.Writer(log.LevelInfo)
 	defer func() { _ = output.Close() }()
-	return devagent.InjectAgent(ctx, &devagent.InjectOptions{
+	err := devagent.InjectAgent(ctx, &devagent.InjectOptions{
 		Exec: func(
 			ctx context.Context, command string, stdin io.Reader, stdout, stderr io.Writer,
 		) error {
@@ -243,10 +266,16 @@ func (end *moveEndpoint) installDocker(ctx context.Context) error {
 		},
 		RemoteAgentPath: end.client.AgentPath(),
 		DownloadURL:     end.client.AgentURL(),
-		Command:         end.client.AgentPath() + " internal agent install-docker",
+		Command:         "true",
 		Stdout:          output,
 		Stderr:          output,
 	})
+	if err != nil {
+		return err
+	}
+	return end.exec(ctx,
+		shellescape.Quote(end.client.AgentPath())+" internal agent install-docker",
+		workspacemove.Pipes{Stdout: output, Stderr: output})
 }
 
 func (end *moveEndpoint) contentFolder(ctx context.Context) (string, error) {

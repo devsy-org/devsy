@@ -54,6 +54,7 @@ type ContainerPlan struct {
 	Networks    []NetworkAttachment `json:"networks,omitempty"`
 	NetworkMode string              `json:"networkMode,omitempty"`
 	CreateArgs  []string            `json:"createArgs,omitempty"`
+	Relabel     map[string]string   `json:"relabel,omitempty"`
 	Processes   []string            `json:"processes,omitempty"`
 }
 
@@ -80,6 +81,7 @@ type Journal struct {
 	Target      Host              `json:"target"`
 	HelperImage string            `json:"helperImage"`
 	KeepImages  bool              `json:"keepImages,omitempty"`
+	Relocate    bool              `json:"relocate,omitempty"`
 	SetAside    bool              `json:"setAside,omitempty"`
 	Labels      map[string]string `json:"labels,omitempty"`
 	Fingerprint string            `json:"fingerprint"`

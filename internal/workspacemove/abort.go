@@ -104,6 +104,9 @@ func (e *Engine) removeFolders(ctx context.Context) []error {
 		return nil
 	}
 	var errs []error
+	if j.attempted(stepPrepare) {
+		errs = append(errs, e.removeRelocated(ctx))
+	}
 	for _, b := range j.Binds {
 		if j.attempted(stepCopyBind + b.Source) {
 			errs = append(errs, e.removeBind(ctx, b))
@@ -113,6 +116,13 @@ func (e *Engine) removeFolders(ctx context.Context) []error {
 		}
 	}
 	return errs
+}
+
+func (e *Engine) removeRelocated(ctx context.Context) error {
+	if e.Relocation == nil {
+		return errNoRelocation
+	}
+	return e.Relocation.Remove(ctx, e.Journal)
 }
 
 func (e *Engine) removeMoveImages(ctx context.Context, host Host) []error {

@@ -17,9 +17,10 @@ type moveSide struct {
 }
 
 type moveRecord struct {
-	Before         moveSide `json:"before"`
-	After          moveSide `json:"after"`
-	CreatedMachine string   `json:"createdMachine,omitempty"`
+	Before         moveSide     `json:"before"`
+	After          moveSide     `json:"after"`
+	CreatedMachine string       `json:"createdMachine,omitempty"`
+	Compose        *composeMove `json:"compose,omitempty"`
 }
 
 func (r *moveRecord) save(dir string) error {

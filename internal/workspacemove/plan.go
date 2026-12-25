@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +28,7 @@ type inspectedState struct {
 
 type inspectedConfig struct {
 	Hostname    string               `json:"Hostname"`
+	Image       string               `json:"Image"`
 	Tty         bool                 `json:"Tty"`
 	OpenStdin   bool                 `json:"OpenStdin"`
 	Labels      map[string]string    `json:"Labels"`
@@ -88,6 +88,8 @@ type PlanOptions struct {
 	KeepImages  bool
 	SetAside    bool
 	Labels      map[string]string
+	Extra       []BindPlan
+	Relocate    bool
 }
 
 func BuildPlan(ctx context.Context, opts PlanOptions) (*Journal, error) {
@@ -128,6 +130,7 @@ func BuildPlan(ctx context.Context, opts PlanOptions) (*Journal, error) {
 		KeepImages:  opts.KeepImages,
 		SetAside:    opts.SetAside,
 		Labels:      opts.Labels,
+		Relocate:    opts.Relocate,
 		State:       StatePlanned,
 		path:        opts.JournalPath,
 	}
@@ -141,7 +144,16 @@ func BuildPlan(ctx context.Context, opts PlanOptions) (*Journal, error) {
 			return nil, err
 		}
 	}
+	builder.settleBinds()
+	setCreateArgs(journal, inspected)
 	return journal, nil
+}
+
+func setCreateArgs(journal *Journal, inspected []inspectedContainer) {
+	for i := range journal.Containers {
+		c := &journal.Containers[i]
+		c.CreateArgs = createArgs(&inspected[i], c, journal.ID)
+	}
 }
 
 func Fingerprint(ctx context.Context, host Host, selector string) (string, error) {
@@ -166,6 +178,7 @@ type planBuilder struct {
 	journal *Journal
 	opts    PlanOptions
 	seen    map[string]bool
+	files   []string
 }
 
 func (b *planBuilder) addContainer(ctx context.Context, c *inspectedContainer) error {
@@ -181,7 +194,9 @@ func (b *planBuilder) addContainer(ctx context.Context, c *inspectedContainer) e
 	if err := b.addNetworks(ctx, c, &plan); err != nil {
 		return err
 	}
-	plan.CreateArgs = createArgs(c, &plan, b.journal.ID)
+	if b.opts.KeepImages {
+		b.keepReference(ctx, c, &plan)
+	}
 	if c.State.Running {
 		plan.Processes = b.processes(ctx, c)
 	}
@@ -227,125 +242,6 @@ func withoutMain(top []string, main int) []string {
 	return processes
 }
 
-func (b *planBuilder) addMounts(
-	ctx context.Context,
-	c *inspectedContainer,
-	plan *ContainerPlan,
-) error {
-	for _, m := range c.Mounts {
-		if err := b.addMount(ctx, m, plan); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (b *planBuilder) addMount(ctx context.Context, m inspectedMount, plan *ContainerPlan) error {
-	mount := MountPlan{Type: m.Type, Destination: m.Destination, ReadOnly: !m.RW}
-	switch m.Type {
-	case kindVolume:
-		mount.Source, mount.Target = m.Name, m.Name
-		if err := b.addVolume(ctx, m.Name); err != nil {
-			return err
-		}
-	case "bind":
-		mount.Source = m.Source
-		mount.Target = mapPath(m.Source, b.opts.PathMap)
-		if strings.HasSuffix(m.Source, ".sock") {
-			mount.Target = m.Source
-		}
-		copied, err := b.addBind(ctx, plan.Name, mount)
-		if err != nil || !copied {
-			return err
-		}
-	default:
-		b.journal.NotMoved = append(b.journal.NotMoved,
-			fmt.Sprintf("%s: %s mount at %s", plan.Name, m.Type, m.Destination))
-		return nil
-	}
-	plan.Mounts = append(plan.Mounts, mount)
-	return nil
-}
-
-func (b *planBuilder) addVolume(ctx context.Context, name string) error {
-	if b.seen["volume:"+name] {
-		return nil
-	}
-	b.seen["volume:"+name] = true
-	raw, err := b.opts.Source.Run(ctx,
-		kindVolume, "inspect", "--format", "{{json .Labels}}|{{.Driver}}", name)
-	if err != nil {
-		return err
-	}
-	labelsJSON, driver, _ := strings.Cut(raw, "|")
-	if driver != "local" {
-		return fmt.Errorf("volume %s uses driver %s; only local volumes can move", name, driver)
-	}
-	labels := map[string]string{}
-	_ = json.Unmarshal([]byte(labelsJSON), &labels)
-	b.journal.Volumes = append(b.journal.Volumes, VolumePlan{Name: name, Labels: labels})
-	return nil
-}
-
-func (b *planBuilder) addBind(
-	ctx context.Context,
-	container string,
-	mount MountPlan,
-) (bool, error) {
-	if strings.HasSuffix(mount.Source, ".sock") {
-		b.journal.NotMoved = append(
-			b.journal.NotMoved,
-			fmt.Sprintf(
-				"%s: socket %s is mounted from the target machine as is",
-				container,
-				mount.Source,
-			),
-		)
-		return true, nil
-	}
-	if b.seen["bind:"+mount.Source] {
-		return true, nil
-	}
-	b.seen["bind:"+mount.Source] = true
-	kind, err := b.opts.Source.Run(
-		ctx,
-		argRun,
-		argRemove,
-		argNetwork,
-		argNone,
-		"-v",
-		path.Dir(mount.Source)+":/p:ro",
-		b.opts.HelperImage,
-		"sh",
-		"-c",
-		`if [ -d "/p/$0" ]; then echo dir; elif [ -e "/p/$0" ]; then echo other; else echo missing; fi`,
-		path.Base(mount.Source),
-	)
-	if err != nil {
-		return false, fmt.Errorf("look at %s on %s: %w", mount.Source, b.opts.Source.Name, err)
-	}
-	return b.classifyBind(container, mount, kind)
-}
-
-func (b *planBuilder) classifyBind(container string, mount MountPlan, kind string) (bool, error) {
-	switch kind {
-	case "dir":
-		b.journal.Binds = append(
-			b.journal.Binds,
-			BindPlan{Source: mount.Source, Target: mount.Target},
-		)
-		return true, nil
-	case "missing":
-		return false, fmt.Errorf(
-			"%s is mounted into %s but no longer exists on %s",
-			mount.Source, container, b.opts.Source.Name,
-		)
-	}
-	b.journal.NotMoved = append(b.journal.NotMoved,
-		fmt.Sprintf("%s: %s is not a directory and is not copied", container, mount.Source))
-	return false, nil
-}
-
 func (b *planBuilder) addNetworks(
 	ctx context.Context,
 	c *inspectedContainer,
@@ -385,20 +281,6 @@ func (b *planBuilder) addNetwork(ctx context.Context, name string) error {
 	b.journal.Networks = append(b.journal.Networks,
 		NetworkPlan{Name: name, Driver: driver, Labels: labels})
 	return nil
-}
-
-func mapPath(source string, pathMap map[string]string) string {
-	best := ""
-	for from := range pathMap {
-		if (source == from || strings.HasPrefix(source, strings.TrimSuffix(from, "/")+"/")) &&
-			len(from) > len(best) {
-			best = from
-		}
-	}
-	if best == "" {
-		return source
-	}
-	return pathMap[best] + strings.TrimPrefix(source, best)
 }
 
 func createArgs(c *inspectedContainer, plan *ContainerPlan, moveID string) []string {

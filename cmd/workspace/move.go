@@ -190,25 +190,28 @@ func (job *moveJob) prepare(
 	ctx context.Context,
 	source, target *moveEndpoint,
 ) (*workspacemove.Journal, error) {
-	journal, err := job.plan(ctx, source, target)
+	journal, compose, err := job.plan(ctx, source, target)
 	if err != nil {
 		return nil, err
 	}
 	if err := job.refuseUnsafe(journal); err != nil {
 		return nil, err
 	}
-	record := &moveRecord{Before: source.side, After: target.side, CreatedMachine: target.created}
+	record := &moveRecord{
+		Before: source.side, After: target.side,
+		CreatedMachine: target.created, Compose: compose,
+	}
 	return journal, record.save(job.dir)
 }
 
 func (job *moveJob) plan(
 	ctx context.Context,
 	source, target *moveEndpoint,
-) (*workspacemove.Journal, error) {
+) (*workspacemove.Journal, *composeMove, error) {
 	ws := job.workspace
 	if source.host.DockerHost == target.host.DockerHost && !source.host.Remote &&
 		!target.host.Remote {
-		return nil, fmt.Errorf("providers %s and %s use the same Docker host",
+		return nil, nil, fmt.Errorf("providers %s and %s use the same Docker host",
 			source.host.Name, target.host.Name)
 	}
 	opts := workspacemove.PlanOptions{
@@ -223,16 +226,17 @@ func (job *moveJob) plan(
 	}
 	journal, err := workspacemove.BuildPlan(ctx, opts)
 	if errors.Is(err, workspacemove.ErrNoContainers) {
-		return nil, fmt.Errorf(
+		return nil, nil, fmt.Errorf(
 			"%w; start the workspace once with `devsy workspace up %s` before moving it",
 			err,
 			ws.ID,
 		)
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return planCompose(ctx, opts, journal)
+	sides := &composeSides{source: source, target: target, journal: journal}
+	return job.planCompose(ctx, opts, sides)
 }
 
 func pathMap(from, to string) map[string]string {
@@ -242,23 +246,31 @@ func pathMap(from, to string) map[string]string {
 	return map[string]string{from: to}
 }
 
-func planCompose(
+func (job *moveJob) planCompose(
 	ctx context.Context,
 	opts workspacemove.PlanOptions,
-	journal *workspacemove.Journal,
-) (*workspacemove.Journal, error) {
-	project := composeProject(journal)
+	sides *composeSides,
+) (*workspacemove.Journal, *composeMove, error) {
+	project := composeProject(sides.journal)
 	if project == "" {
-		return journal, nil
-	}
-	if opts.Source.Remote || opts.Target.Remote {
-		return nil, fmt.Errorf(
-			"this is a Docker Compose workspace; for now it can move only between Docker providers",
-		)
+		return sides.journal, nil, nil
 	}
 	opts.Selector = composeLabel + "=" + project
 	opts.KeepImages = true
-	return workspacemove.BuildPlan(ctx, opts)
+	remote := opts.Source.Remote || opts.Target.Remote
+	if remote {
+		opts.Relocate = true
+		opts.Extra = []workspacemove.BindPlan{
+			{Source: sides.source.content, Target: sides.target.content},
+		}
+	}
+	journal, err := workspacemove.BuildPlan(ctx, opts)
+	if err != nil || !remote {
+		return journal, nil, err
+	}
+	sides.journal = journal
+	compose, err := job.relocateCompose(ctx, sides)
+	return journal, compose, err
 }
 
 func composeProject(journal *workspacemove.Journal) string {
@@ -281,7 +293,11 @@ func (job *moveJob) run(ctx context.Context, journal *workspacemove.Journal) err
 	if journal.State == workspacemove.StateMoved {
 		return job.switchProvider(journal)
 	}
-	if err := moveEngine(journal).Run(ctx); err != nil {
+	engine, err := job.engine(journal)
+	if err != nil {
+		return err
+	}
+	if err := engine.Run(ctx); err != nil {
 		if journal.State != workspacemove.StateAborted {
 			return err
 		}
@@ -320,8 +336,20 @@ func report(format string, args ...any) {
 	_, _ = fmt.Fprintf(os.Stdout, format+"\n", args...)
 }
 
-func moveEngine(journal *workspacemove.Journal) *workspacemove.Engine {
-	return &workspacemove.Engine{Journal: journal, Logf: log.Infof}
+func (job *moveJob) engine(journal *workspacemove.Journal) (*workspacemove.Engine, error) {
+	engine := &workspacemove.Engine{Journal: journal, Logf: log.Infof}
+	if !journal.Relocate {
+		return engine, nil
+	}
+	record, err := loadMoveRecord(job.dir)
+	if err != nil {
+		return nil, err
+	}
+	if record.Compose == nil {
+		return nil, fmt.Errorf("the record of the move has nothing about its Compose files")
+	}
+	engine.Relocation = record.Compose
+	return engine, nil
 }
 
 func printStopped(journal *workspacemove.Journal) {
@@ -400,7 +428,11 @@ func (job *moveJob) undo(ctx context.Context) error {
 				"pass --discard-copy as well to do that", journal.Target.Name,
 		)
 	}
-	if err := moveEngine(journal).Abort(ctx); err != nil {
+	engine, err := job.engine(journal)
+	if err != nil {
+		return err
+	}
+	if err := engine.Abort(ctx); err != nil {
 		return err
 	}
 	if err := job.apply(record.Before); err != nil {
@@ -420,7 +452,11 @@ func (job *moveJob) finish(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := moveEngine(journal).Finish(ctx); err != nil {
+	engine, err := job.engine(journal)
+	if err != nil {
+		return err
+	}
+	if err := engine.Finish(ctx); err != nil {
 		return err
 	}
 	job.archive("finished")

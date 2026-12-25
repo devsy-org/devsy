@@ -26,6 +26,7 @@ func (e *Engine) preflight(ctx context.Context, _ *Step) error {
 		e.checkPlatform,
 		e.differentDaemons,
 		e.checkNames,
+		e.checkTags,
 		e.sendHelperImage,
 		e.checkFolders,
 		e.checkSpace,
@@ -105,6 +106,33 @@ func (e *Engine) checkNames(ctx context.Context) error {
 	}
 	if len(taken) > 0 {
 		return fmt.Errorf("%s already has %s", j.Target.Name, strings.Join(taken, ", "))
+	}
+	return nil
+}
+
+func (e *Engine) checkTags(ctx context.Context) error {
+	j := e.Journal
+	if !j.KeepImages {
+		return nil
+	}
+	for _, c := range j.Containers {
+		if c.MoveImage == c.Image || !j.Target.Exists(ctx, kindImage, c.MoveImage) {
+			continue
+		}
+		want, err := imageLayers(ctx, j.Source, c.MoveImage)
+		if err != nil {
+			return err
+		}
+		got, err := imageLayers(ctx, j.Target, c.MoveImage)
+		if err != nil {
+			return err
+		}
+		if want != got {
+			return fmt.Errorf(
+				"%s has a different image called %s; remove that name there (`docker rmi %s`) "+
+					"and move again", j.Target.Name, c.MoveImage, c.MoveImage,
+			)
+		}
 	}
 	return nil
 }
