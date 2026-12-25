@@ -85,3 +85,9 @@ Out, said plainly in the docs:
 - `--undo` after the copy has been used throws away what was done there. It should ask.
 - How long the stopped original is kept before devsy reminds the user to finish.
 - Moving back (server to laptop) is the same operation at the Docker level; on a Mac the files pass through Docker Desktop's file sharing, where owners behave differently. Needs a real Mac.
+
+## Provider connections
+
+A side of a move is either a Docker provider, reached through the local Docker CLI and its `DOCKER_HOST`, or a provider with a command channel (SSH and cloud machine providers). For the second, Docker commands run through the provider's `exec.command`, and the Docker API runs over `docker system dial-stdio` on the same channel, so providers need no change. The project folder maps to the folder `devsy up` uses on that machine, `~/.devsy/contexts/<context>/contents/<id>`.
+
+The workspace record holds the provider and machine. The record of both sides is kept in `move-record.json` next to the journal, so that resume, undo and finish can reconnect.

@@ -80,6 +80,7 @@ type Journal struct {
 	Target      Host              `json:"target"`
 	HelperImage string            `json:"helperImage"`
 	KeepImages  bool              `json:"keepImages,omitempty"`
+	SetAside    bool              `json:"setAside,omitempty"`
 	Labels      map[string]string `json:"labels,omitempty"`
 	Fingerprint string            `json:"fingerprint"`
 	State       string            `json:"state"`
@@ -97,7 +98,7 @@ type Journal struct {
 }
 
 func LoadJournal(path string) (*Journal, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return nil, fmt.Errorf("read move journal: %w", err)
 	}
@@ -139,6 +140,14 @@ func (j *Journal) Save() error {
 	return os.Rename(tmp.Name(), j.path)
 }
 
+func (j *Journal) StepNames() []string {
+	names := make([]string, 0, len(j.Steps))
+	for _, step := range j.Steps {
+		names = append(names, step.Name)
+	}
+	return names
+}
+
 func (j *Journal) step(name string) *Step {
 	for i := range j.Steps {
 		if j.Steps[i].Name == name {
@@ -147,12 +156,4 @@ func (j *Journal) step(name string) *Step {
 	}
 	j.Steps = append(j.Steps, Step{Name: name})
 	return &j.Steps[len(j.Steps)-1]
-}
-
-func (j *Journal) StepNames() []string {
-	names := make([]string, 0, len(j.Steps))
-	for _, step := range j.Steps {
-		names = append(names, step.Name)
-	}
-	return names
 }

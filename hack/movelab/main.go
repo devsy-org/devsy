@@ -52,22 +52,39 @@ func main() {
 	flags.StringVar(&opts.selects, "select", "", "label that selects the workspace's containers")
 	flags.StringVar(&opts.source, "source", "", "DOCKER_HOST of the machine the workspace is on")
 	flags.StringVar(&opts.target, "target", "", "DOCKER_HOST of the machine it moves to")
-	flags.StringVar(&opts.helper, "helper-image", "debian:bookworm-slim", "image used to copy and check files")
+	flags.StringVar(&opts.helper, "helper-image", "debian:bookworm-slim",
+		"image used to copy and check files")
 	flags.StringVar(&opts.crash, "crash-before", "", "exit hard before this step (testing)")
 	flags.StringVar(&opts.cut, "cut-step", "", "break the copy stream of this step (testing)")
-	flags.Int64Var(&opts.cutAt, "cut-after", 1<<20, "bytes after which --cut-step breaks the stream")
-	flags.BoolVar(&opts.keep, "keep-images", false, "send the original images and leave out changes made inside containers")
+	flags.Int64Var(
+		&opts.cutAt,
+		"cut-after",
+		1<<20,
+		"bytes after which --cut-step breaks the stream",
+	)
+	flags.BoolVar(&opts.keep, "keep-images", false,
+		"send the original images and leave out changes made inside containers")
 	flags.Var(opts.pathMap, "map", "folder on the source=folder on the target (repeatable)")
-	flags.Var(opts.labels, "label", "with --keep-images: label=value to replace on containers that carry it (repeatable)")
-	flags.Var(opts.verify, "verify", "container=shell command that must pass on the target (repeatable)")
+	flags.Var(opts.labels, "label",
+		"with --keep-images: label=value to replace on containers that carry it (repeatable)")
+	flags.Var(
+		opts.verify,
+		"verify",
+		"container=shell command that must pass on the target (repeatable)",
+	)
 	_ = flags.Parse(os.Args[2:])
 
+	os.Exit(execute(os.Args[1], opts))
+}
+
+func execute(verb string, opts options) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err := run(ctx, os.Args[1], opts); err != nil {
+	if err := run(ctx, verb, opts); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 func run(ctx context.Context, verb string, opts options) error {
@@ -75,7 +92,32 @@ func run(ctx context.Context, verb string, opts options) error {
 	if err != nil {
 		return err
 	}
-	engine := &workspacemove.Engine{
+	err = apply(ctx, verb, newEngine(journal, opts))
+	if errors.Is(err, errUnknownVerb) {
+		return err
+	}
+	report(journal)
+	return err
+}
+
+var errUnknownVerb = errors.New("unknown command")
+
+func apply(ctx context.Context, verb string, engine *workspacemove.Engine) error {
+	switch verb {
+	case "move", "resume":
+		return engine.Run(ctx)
+	case "abort":
+		return engine.Abort(ctx)
+	case "finish":
+		return engine.Finish(ctx)
+	case "status":
+		return nil
+	}
+	return errUnknownVerb
+}
+
+func newEngine(journal *workspacemove.Journal, opts options) *workspacemove.Engine {
+	return &workspacemove.Engine{
 		Journal:        journal,
 		VerifyCommands: opts.verify,
 		Logf: func(format string, args ...any) {
@@ -96,19 +138,6 @@ func run(ctx context.Context, verb string, opts options) error {
 			},
 		},
 	}
-	switch verb {
-	case "move", "resume":
-		err = engine.Run(ctx)
-	case "abort":
-		err = engine.Abort(ctx)
-	case "finish":
-		err = engine.Finish(ctx)
-	case "status":
-	default:
-		return fmt.Errorf("unknown command %q", verb)
-	}
-	report(journal)
-	return err
 }
 
 func loadOrPlan(ctx context.Context, verb string, opts options) (*workspacemove.Journal, error) {

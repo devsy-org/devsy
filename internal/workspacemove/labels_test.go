@@ -47,3 +47,8 @@ func TestPlanRefusesAMountedFolderThatIsGone(t *testing.T) {
 	assert.True(t, copied)
 	assert.Len(t, builder.journal.Binds, 1)
 }
+
+func TestProcessesLeaveOutTheHeaderAndTheContainersMainProcess(t *testing.T) {
+	top := []string{"PID COMMAND", "40 node server.js", "41 sh -c sleep", "42 claude"}
+	require.Equal(t, []string{"40 node server.js", "42 claude"}, withoutMain(top, 41))
+}
