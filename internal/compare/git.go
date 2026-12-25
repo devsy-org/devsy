@@ -151,6 +151,7 @@ func copyExcludes(ctx context.Context, source, bare string) error {
 	if err := os.MkdirAll(info, batch.DirPerm); err != nil {
 		return fmt.Errorf("copy the exclude list: %w", err)
 	}
+	//nolint:gosec // bare is the copy this run made
 	if err := os.WriteFile(filepath.Join(info, "exclude"), data, batch.FilePerm); err != nil {
 		return fmt.Errorf("copy the exclude list: %w", err)
 	}
@@ -236,8 +237,8 @@ type KeepRequest struct {
 }
 
 func (s Store) Keep(ctx context.Context, c *Comparison, cand *Candidate, req KeepRequest) error {
-	if cand.Tree == "" || cand.Files == 0 {
-		return fmt.Errorf("candidate %s has no saved change to keep", cand.ID)
+	if err := c.keepable(cand); err != nil {
+		return err
 	}
 	source, bare := c.Options.Source, s.source(c.Name)
 	if _, err := gitOutput(ctx, source, "rev-parse", "--git-dir"); err != nil {
@@ -264,6 +265,17 @@ func (s Store) Keep(ctx context.Context, c *Comparison, cand *Candidate, req Kee
 	}
 	cand.Branch = branch
 	return s.Save(c)
+}
+
+func (c *Comparison) keepable(cand *Candidate) error {
+	if cand.Unsaved {
+		return fmt.Errorf("the change of candidate %s is not saved yet: run "+
+			"'devsy compare run %s' first", cand.ID, c.Name)
+	}
+	if cand.Tree == "" || cand.Files == 0 {
+		return fmt.Errorf("candidate %s has no saved change to keep", cand.ID)
+	}
+	return nil
 }
 
 func newBranch(ctx context.Context, source, asked, fallback string) (string, error) {

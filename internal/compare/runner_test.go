@@ -2,6 +2,7 @@ package compare
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -23,11 +24,18 @@ type localWorkspaces struct {
 	ups     int
 
 	slowSnapshots time.Duration
+	down          bool
+	dropping      bool
 }
+
+var errDown = errors.New("cannot connect to the Docker daemon")
 
 func (w *localWorkspaces) Up(_ context.Context, request batch.UpRequest) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.down {
+		return errDown
+	}
 	w.ups++
 	w.dirs[request.ID] = request.Dir
 	return nil
@@ -35,8 +43,14 @@ func (w *localWorkspaces) Up(_ context.Context, request batch.UpRequest) error {
 
 func (w *localWorkspaces) Exec(ctx context.Context, id string, streams batch.Streams) error {
 	w.mu.Lock()
-	dir := w.dirs[id]
+	dir, down := w.dirs[id], w.down
+	if w.dropping && streams.Script != batch.SnapshotScript {
+		w.down = true
+	}
 	w.mu.Unlock()
+	if down {
+		return errDown
+	}
 	if w.slowSnapshots > 0 && streams.Script == batch.SnapshotScript {
 		select {
 		case <-time.After(w.slowSnapshots):
@@ -55,8 +69,23 @@ func (w *localWorkspaces) Exec(ctx context.Context, id string, streams batch.Str
 func (w *localWorkspaces) Delete(_ context.Context, id string, _ io.Writer) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.down {
+		return errDown
+	}
 	w.deleted = append(w.deleted, id)
 	return nil
+}
+
+func (w *localWorkspaces) setDownAfterAgent() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.dropping = true
+}
+
+func (w *localWorkspaces) setUp() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.down, w.dropping = false, false
 }
 
 func runGit(t *testing.T, dir string, args ...string) string {
@@ -88,7 +117,10 @@ func sourceRepo(t *testing.T) string {
 	return resolved
 }
 
-const noop = "true"
+const (
+	noop         = "true"
+	runningAgent = "running agent"
+)
 
 type fixture struct {
 	runner     *Runner
@@ -275,7 +307,7 @@ func TestCancelSavesWhatTheAgentChanged(t *testing.T) {
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	f.runner.Progress = func(_ Candidate, step string) {
-		if step == "running agent" {
+		if step == runningAgent {
 			time.AfterFunc(300*time.Millisecond, cancel)
 		}
 	}
@@ -373,7 +405,7 @@ func TestCancelWhileSavingStillSavesTheChange(t *testing.T) {
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	f.runner.Progress = func(_ Candidate, step string) {
-		if step == "running agent" {
+		if step == runningAgent {
 			time.AfterFunc(150*time.Millisecond, cancel)
 		}
 	}
