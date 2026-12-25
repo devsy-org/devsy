@@ -279,12 +279,13 @@ func (k *KubernetesDriver) assemblePodSpec(pod *corev1.Pod, id string, in *podSp
 		Args:         in.options.Cmd,
 		EnvVars:      in.envVars,
 		VolumeMounts: in.volumeMounts,
-		Resources:    in.meta.resources,
+		Resources:    applyHostRequirements(in.meta.resources, in.options.HostRequirements),
 		Security: securityContextOptions{
 			Capabilities:         in.capabilities,
 			Privileged:           in.options.Privileged,
 			StrictSecurity:       k.options.StrictSecurity,
 			AgentSecurityContext: k.options.AgentSecurityContext,
+			SecurityOpt:          in.options.SecurityOpt,
 		},
 		DaemonConfigSecretName: in.daemonConfigSecretName,
 	})
@@ -296,6 +297,9 @@ func (k *KubernetesDriver) assemblePodSpec(pod *corev1.Pod, id string, in *podSp
 	pod.Spec.Volumes = append(
 		getVolumes(pod, id, in.daemonConfigSecretName),
 		in.tmpfsVolumes...)
+	if ptr.Deref(in.options.Init, false) && pod.Spec.ShareProcessNamespace == nil {
+		pod.Spec.ShareProcessNamespace = new(true)
+	}
 	k.finalizePodSpec(pod, id, in.pullSecretsCreated)
 	return nil
 }

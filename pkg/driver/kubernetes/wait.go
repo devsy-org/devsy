@@ -21,21 +21,21 @@ func (k *KubernetesDriver) waitPodRunning(ctx context.Context, id string) error 
 	}
 
 	started := time.Now()
-	var pod *corev1.Pod
+	var last *corev1.Pod
 	err = wait.PollUntilContextTimeout(
 		ctx,
 		podPollInterval,
 		timeoutDuration,
 		true,
 		func(ctx context.Context) (bool, error) {
-			var err error
-			pod, err = k.getPod(ctx, id)
+			pod, err := k.getPod(ctx, id)
 			if err != nil {
 				return false, err
 			} else if pod == nil {
 				return false, fmt.Errorf("pod %q disappeared while waiting for it to start", id)
 			}
 
+			last = pod
 			return k.evaluatePodStatus(pod, &podStatusParams{
 				id:              id,
 				started:         started,
@@ -43,6 +43,19 @@ func (k *KubernetesDriver) waitPodRunning(ctx context.Context, id string) error 
 			})
 		},
 	)
+
+	return withSchedulingReason(err, last)
+}
+
+func withSchedulingReason(err error, pod *corev1.Pod) error {
+	if err == nil || pod == nil {
+		return err
+	}
+	for _, cond := range pod.Status.Conditions {
+		if cond.Type == corev1.PodScheduled && cond.Status == corev1.ConditionFalse {
+			return fmt.Errorf("%w: pod %q was not scheduled: %s", err, pod.Name, cond.Message)
+		}
+	}
 
 	return err
 }

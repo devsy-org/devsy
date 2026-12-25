@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/yaml"
 )
 
@@ -211,6 +213,7 @@ type securityContextOptions struct {
 	Privileged           *bool
 	StrictSecurity       string
 	AgentSecurityContext string
+	SecurityOpt          []string
 }
 
 func (o securityContextOptions) resolve() (*corev1.SecurityContext, error) {
@@ -221,5 +224,14 @@ func (o securityContextOptions) resolve() (*corev1.SecurityContext, error) {
 		RunAsGroup:   new(int64),
 		RunAsNonRoot: new(bool),
 	}
+	applySecurityOpt(base, o.SecurityOpt, o.allowsNoNewPrivileges())
 	return resolveContainerSecurityContext(o.StrictSecurity, o.AgentSecurityContext, base)
+}
+
+func (o securityContextOptions) allowsNoNewPrivileges() bool {
+	if ptr.Deref(o.Privileged, false) {
+		return false
+	}
+
+	return o.Capabilities == nil || !slices.Contains(o.Capabilities.Add, "SYS_ADMIN")
 }

@@ -52,6 +52,10 @@ func (k *KubernetesDriver) buildPersistentVolumeClaim(
 		return nil, fmt.Errorf("parse persistent volume size %q: %w", size, err)
 	}
 
+	if storage, ok := requiredStorage(options); ok && storage.Cmp(quantity) > 0 {
+		quantity = storage
+	}
+
 	var storageClassName *string
 	if k.options.StorageClass != "" {
 		storageClassName = &k.options.StorageClass
