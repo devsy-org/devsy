@@ -26,6 +26,7 @@ type Runner struct {
 	Store       Store
 	Workspaces  batch.Workspaces
 	RetryFailed bool
+	Secret      SecretLookup
 	Progress    func(candidate Candidate, step string)
 
 	mu sync.Mutex
@@ -33,7 +34,7 @@ type Runner struct {
 }
 
 func (r *Runner) Run(ctx context.Context, c *Comparison) error {
-	env, err := batch.PassedEnv(c.Options.PassEnv)
+	env, err := r.environment(c)
 	if err != nil {
 		return err
 	}
@@ -58,7 +59,7 @@ func (r *Runner) Answer(ctx context.Context, c *Comparison, cand *Candidate, ans
 	if cand.State != StateWaiting || !cand.WorkspaceKept {
 		return fmt.Errorf("candidate %s is %s, not waiting for input", cand.ID, cand.State)
 	}
-	env, err := batch.PassedEnv(c.Options.PassEnv)
+	env, err := r.environment(c)
 	if err != nil {
 		return err
 	}

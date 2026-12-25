@@ -25,6 +25,7 @@
     "mcp-server",
     "use-with-paseo",
     "use-with-orca",
+    "compare-coding-agents",
     "agent-pools"
   ]
 }

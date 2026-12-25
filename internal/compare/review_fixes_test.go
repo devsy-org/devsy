@@ -147,3 +147,23 @@ func TestChangeLostToAnOutageIsSavedWithoutRunningTheAgentAgain(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "ran\n", string(ran))
 }
+
+func TestStoredSecretsReachTheAgentAndAreNeverSaved(t *testing.T) {
+	f := newFixture(t)
+	f.runner.Secret = func(name string) (string, error) { return "value-of-" + name, nil }
+	opts := f.options(
+		Agent{Name: "uses", Command: `test "$RENAMED" = value-of-TOKEN && echo yes > ok.txt`},
+		Agent{Name: "leaks", Command: `echo "$RENAMED" > leaked.txt`},
+	)
+	opts.Secrets = []string{"TOKEN,target=RENAMED", "mounted,type=mount"}
+	c, err := New("secrets", opts)
+	require.NoError(t, err)
+
+	require.NoError(t, f.runner.Run(context.Background(), c))
+
+	assert.Equal(t, StateChanged, state(t, c, "uses").State, state(t, c, "uses").Error)
+	leaked := state(t, c, "leaks")
+	assert.Equal(t, StateFailed, leaked.State)
+	assert.Zero(t, leaked.Files)
+	assert.Contains(t, leaked.Error, "RENAMED")
+}
