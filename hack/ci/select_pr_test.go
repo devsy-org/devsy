@@ -477,3 +477,19 @@ func plannerBaseManifest(t *testing.T, label string) string {
 	t.Fatalf("suite %s not found in suites.yaml", label)
 	return ""
 }
+
+func TestUnclaimedGoCodeRunsTheSmokeSuites(t *testing.T) {
+	t.Parallel()
+	m, err := LoadManifest()
+	require.NoError(t, err)
+
+	_, core := selectionOptions{
+		mode: selectionModePR, changedFiles: []string{"internal/core/anything.go"},
+	}.scope(m)
+	require.True(t, core)
+
+	for _, file := range []string{"internal/core/anything_test.go", "sites/docs/page.mdx"} {
+		_, core = selectionOptions{mode: selectionModePR, changedFiles: []string{file}}.scope(m)
+		require.False(t, core, file)
+	}
+}
