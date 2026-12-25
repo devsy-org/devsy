@@ -43,8 +43,8 @@ var startFailures = []startFailure{
 		code:     CodeLifecycleCommandFailed,
 		symptoms: []string{`command: command "`, `commands: command "`},
 		hint: "Read the setup output and fix the command in devcontainer.json. " +
-			"Then rebuild with `devsy workspace up <workspace> --recreate`: " +
-			"a plain retry runs the commands the container was created with.",
+			"An existing workspace keeps the old command until it is rebuilt: " +
+			"`devsy workspace up <workspace> --recreate`.",
 	},
 	{
 		code:     CodeDockerNotInstalled,
