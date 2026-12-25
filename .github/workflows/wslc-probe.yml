@@ -6,8 +6,12 @@ permissions:
   contents: read
 jobs:
   e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       WSL_UTF8: "1"
     steps:
@@ -43,24 +47,18 @@ jobs:
           }
           t provider 'devsy provider add docker --name wslc -o DOCKER_PATH=wslc'
           proj 'my port' '{"image":"public.ecr.aws/docker/library/python:3.13-alpine","appPort":[8000],"containerEnv":{"QUOTED":"say \"hi\" $x"}}'
-          t up 'devsy workspace up "C:\devsy\my port" --id port --ide none --log-level debug'
-          t quoted 'devsy workspace exec port -- printenv QUOTED'
-          $id = (wslc ps -q) | Select-Object -First 1
-          Start-Process wslc -ArgumentList "exec $id python -m http.server -d /workspaces/port 8000" -WindowStyle Hidden
-          Start-Sleep 5
-          t publish 'curl.exe -sf http://127.0.0.1:8000/hello.txt'
-          t mounts 'wslc exec $id sh -c "ls /workspaces; ls /workspaces/*"'
-          t label 'wslc inspect --type container $id'
-          t logs 'devsy workspace logs port'
-          t delete 'devsy workspace delete port'
-          proj copied '{"image":"mcr.microsoft.com/devcontainers/base:ubuntu","hostRequirements":{"gpu":"optional"},"build":{"cacheFrom":"example.invalid/cache"}}'
-          t path-up 'devsy provider set wslc -o "DOCKER_PATH=C:\Program Files\WSL\wslc.exe"'
-          t fullpath 'devsy workspace up C:\devsy\copied --ide none'
-          t fullpath-exec 'devsy workspace exec copied -- id'
-          t snapshot 'devsy snapshot create copied' 1
-          t fullpath-delete 'devsy workspace delete copied'
-          t left 'wslc ps -a'
-          t volumes 'wslc volume ls'
-          Write-Host "FAILED: $($script:failed -join ', ')"
-          if ($script:failed.Count) { exit 1 }
+          foreach ($i in 1..8) {
+            $p = Start-Process devsy.exe -ArgumentList 'workspace up "C:\devsy\my port" --id port --ide none --log-level debug' -RedirectStandardOutput "C:\devsy\up$i.out" -RedirectStandardError "C:\devsy\up$i.err" -PassThru -NoNewWindow
+            $null = $p.Handle
+            if (-not $p.WaitForExit(180000)) {
+              Write-Host "HUNG on attempt $i"
+              Get-Content "C:\devsy\up$i.err" -Tail 40
+              Get-Process wslc*, devsy* -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, StartTime | Out-String | Write-Host
+              Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'wslc|devsy' } | ForEach-Object { Write-Host "$($_.ProcessId) <- $($_.ParentProcessId) $($_.CommandLine)" }
+              exit 1
+            }
+            Write-Host "attempt $i exit $($p.ExitCode)"
+            if ($p.ExitCode -ne 0) { Get-Content "C:\devsy\up$i.err" -Tail 40; exit 1 }
+            t "delete$i" 'devsy workspace delete port'
+          }
           exit 0
