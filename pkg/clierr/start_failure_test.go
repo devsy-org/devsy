@@ -30,3 +30,10 @@ func TestRecoverableBuildFailureKeepsItsCodeAndNamesTheCause(t *testing.T) {
 	assert.Equal(t, CodeBuildFailedRecoverable, got.Code)
 	assert.Equal(t, string(CodeImageNotFound), got.Context["cause"])
 }
+
+func TestLifecycleFailureHintNamesTheRebuild(t *testing.T) {
+	got := Classify(errors.New(`onCreateCommands: command "make" failed: exit status 2`))
+	assert.Equal(t, CodeLifecycleCommandFailed, got.Code)
+	assert.Contains(t, got.Hint, "--recreate")
+	assert.NotContains(t, got.Hint, "then try again")
+}
