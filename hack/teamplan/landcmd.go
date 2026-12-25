@@ -32,6 +32,7 @@ func cmdLand(args []string) error {
 	fs.StringVar(&req.From, "from", "", "commit to start the shared branch from when it does not exist")
 	fs.StringVar(&req.Devsy, "devsy", "", "devsy program; when set, the checks run in a fresh workspace")
 	fs.BoolVar(&req.Fresh, "fresh-workspace", false, "with --devsy: build a new workspace for this call and remove it afterwards, instead of keeping one per shared branch")
+	fs.BoolVar(&req.Trust, "trust-project", false, "with --devsy: start the workspace with normal host access instead of restricted")
 	fs.BoolVar(&req.Remove, "remove-workspace", false, "with --devsy: remove the workspace kept for this shared branch and add nothing")
 	fs.BoolVar(&req.AllowContract, "allow-check-changes", false, "accept a result that changes .devsy/")
 	fs.DurationVar(&req.Wait, "wait", 10*time.Minute, "how long to wait for another result that is being added")

@@ -15,6 +15,7 @@ type devsyWorkspace struct {
 	id     string
 	dir    string
 	log    string
+	extra  string
 }
 
 func shQuote(text string) string {
@@ -26,8 +27,8 @@ func (w *devsyWorkspace) env() []string {
 }
 
 func (w *devsyWorkspace) up(ctx context.Context) error {
-	command := fmt.Sprintf("%s workspace up %s --id %s --ide none --ssh-configure=false --result-format plain --log-format plain",
-		shQuote(w.binary), shQuote(w.dir), shQuote(w.id))
+	command := fmt.Sprintf("%s workspace up %s --id %s --ide none --ssh-configure=false --result-format plain --log-format plain%s",
+		shQuote(w.binary), shQuote(w.dir), shQuote(w.id), w.extra)
 	out, code, err := runShell(ctx, w.dir, command, w.env(), w.log)
 	if err != nil {
 		return err

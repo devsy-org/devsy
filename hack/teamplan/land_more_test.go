@@ -189,6 +189,32 @@ func TestHandInWithChecksInARealWorkspace(t *testing.T) {
 	if again, _, _ := tax.handIn("--devsy", devsy); again.Outcome != landAdded {
 		t.Fatalf("tax after the redo: %s %s", again.Outcome, again.Reason)
 	}
+	setup := s.startWorker("setup", "Set a variable in the container", "team/shop")
+	writeFile(t, filepath.Join(setup.dir, ".devcontainer", "devcontainer.json"),
+		`{"image": "mcr.microsoft.com/devcontainers/go:1", "containerEnv": {"LAND_MARK": "set"}}`)
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "setup"}} {
+		if _, err := git(setup.dir, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record, _, err = setup.handIn("--devsy", devsy, "--check", `mark=test "$LAND_MARK" = set`)
+	if err != nil || record.Outcome != landAdded {
+		t.Fatalf("a result that changes the container setup was checked in the old container: %s %s %s", record.Outcome, record.Reason, record.Output)
+	}
+	docs := s.startWorker("csv", "Add a csv format", "team/shop")
+	if err := docs.work(""); err != nil {
+		t.Fatal(err)
+	}
+	record, _, err = docs.handIn("--devsy", devsy, "--timeout", "4s", "--check", "hang=test -e /tmp/second-run || { touch /tmp/second-run; sleep 611; }")
+	if err != nil || record.Outcome == landAdded {
+		t.Fatalf("a check that ran too long: %s %v", record.Outcome, err)
+	}
+	if left, _ := exec.Command("pgrep", "-f", "sleep 611").Output(); len(left) > 0 {
+		t.Errorf("the check is still running in the workspace: %s", left)
+	}
+	if again, _, _ := docs.handIn("--devsy", devsy); again.Outcome != landAdded {
+		t.Fatalf("csv after the workspace was replaced: %s %s", again.Outcome, again.Reason)
+	}
 }
 
 func TestHandInStopsACheckThatNeverEnds(t *testing.T) {

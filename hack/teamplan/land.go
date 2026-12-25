@@ -41,6 +41,7 @@ type LandRequest struct {
 	Turn          time.Duration `json:"-"`
 	Timeout       time.Duration `json:"-"`
 	Fresh         bool          `json:"-"`
+	Trust         bool          `json:"-"`
 	Remove        bool          `json:"-"`
 }
 
@@ -79,6 +80,7 @@ type landLog struct {
 	Verified   string     `json:"verified,omitempty"`
 	VerifiedAt time.Time  `json:"verifiedAt,omitempty"`
 	Turns      []landTurn `json:"turns,omitempty"`
+	Setup      string     `json:"setup,omitempty"`
 }
 
 type lander struct {
@@ -443,7 +445,15 @@ func (l *lander) workspace(ctx context.Context) (*devsyWorkspace, error) {
 		binary: l.req.Devsy, home: home, dir: l.copy,
 		id: "land-" + hex.EncodeToString(sum[:5]), log: filepath.Join(l.dir, "logs", "workspace.log"),
 	}
-	if !l.req.Fresh {
+	if !l.req.Trust {
+		ws.extra = " --restrict-host-access"
+	}
+	setup, _ := git(l.scratch, "rev-parse", "-q", "--verify", "HEAD:.devcontainer")
+	setup += ws.extra
+	same := l.log.Setup == setup
+	l.log.Setup = setup
+	_ = l.saveLog()
+	if !l.req.Fresh && same {
 		if _, code, err := ws.run(ctx, "true", nil, ""); err == nil && code == 0 {
 			l.space = ws
 			return ws, nil

@@ -195,12 +195,14 @@ Design choices worth knowing:
 
 Shown with a stand-in coordinator and workers in their own git worktrees (`TestCoordinatorWithTwoWorkersWhoseResultsFailTogether`): `discount` and `tax` each add a function called `Total` and hand in at the same moment. One is added. The other gets `fails_combined` with the compiler's message and the description of the first, is told so by the coordinator, redoes its change and is added. The same was run by hand with the checks in real Devsy workspaces (`demo-hand-in.txt`).
 
-What it does not do yet: test several results in one go (the plan runner does), or restrict the workspace's host access.
+- **The check workspace starts with restricted host access**, as `batch` and `compare` do, because it runs code that agents wrote. `--trust-project` turns that off. When a result changes `.devcontainer/`, the kept workspace is rebuilt first, so the result is checked in the container it asks for.
+
+What it does not do yet: test several results in one go (the plan runner does).
 
 ## Not built
 
 - Real agents. Every agent so far is a stand-in that makes fixed edits and reacts to the note it is given.
-- Safe transfer out of a workspace. With `--devsy` the host runs git in a checkout a container has written to; `compare` and `batch` take a patch instead, and a product must do the same. Workspaces also start with normal host access.
+- Safe transfer out of a workspace in the plan runner. With `--devsy` its host runs git in a checkout a container has written to, and its workspaces start with normal host access. The hand-in call has neither problem: its checks run on a copy without git data, in a workspace with restricted host access.
 - Blame beyond the newest result. If the earlier change is the wrong one, the later task still has to adapt, and gives up after `maxAttempts`.
 - Cost. Nothing counts tokens.
 
