@@ -36,6 +36,7 @@ type Plan struct {
 	Source      string            `json:"source"`
 	Base        string            `json:"base,omitempty"`
 	Parallel    int               `json:"parallel,omitempty"`
+	Batch       int               `json:"batch,omitempty"`
 	MaxAttempts int               `json:"maxAttempts,omitempty"`
 	Timeout     string            `json:"timeout,omitempty"`
 	Checks      []Check           `json:"checks"`
@@ -56,7 +57,10 @@ func LoadPlan(file string) (*Plan, string, error) {
 		p.Base = "HEAD"
 	}
 	if p.Parallel <= 0 {
-		p.Parallel = 3
+		p.Parallel = 1
+	}
+	if p.Batch <= 0 {
+		p.Batch = 1
 	}
 	if p.MaxAttempts <= 0 {
 		p.MaxAttempts = 3

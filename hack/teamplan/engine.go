@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/gofrs/flock"
 )
 
 const maxUnstable = 3
@@ -43,6 +45,9 @@ type Engine struct {
 	store       string
 	integ       string
 	integSpace  *devsyWorkspace
+	stack       []Step
+	unlock      func()
+	verified    string
 	results     chan result
 	running     map[string]*activeRun
 	wg          sync.WaitGroup
@@ -52,6 +57,11 @@ type Engine struct {
 }
 
 func (e *Engine) Run(ctx context.Context) (*State, error) {
+	defer func() {
+		if e.unlock != nil {
+			e.unlock()
+		}
+	}()
 	if err := e.open(); err != nil {
 		return nil, err
 	}
@@ -69,13 +79,14 @@ func (e *Engine) Run(ctx context.Context) (*State, error) {
 		if e.OnLoop != nil {
 			e.OnLoop(e.state)
 		}
+		e.drain()
 		e.reloadPlan()
 		for !e.crashed && ctx.Err() == nil && e.state.Unstable < maxUnstable {
 			next := e.nextToAdd()
-			if next == "" {
+			if len(next) == 0 {
 				break
 			}
-			e.integrate(ctx, next)
+			e.addResults(ctx, next)
 		}
 		if e.crashed {
 			continue
@@ -86,7 +97,7 @@ func (e *Engine) Run(ctx context.Context) (*State, error) {
 			break
 		}
 		e.startRunnable(ctx)
-		if len(e.running) == 0 && e.nextToAdd() == "" {
+		if len(e.running) == 0 && len(e.nextToAdd()) == 0 {
 			break
 		}
 		select {
@@ -115,6 +126,15 @@ func (e *Engine) open() error {
 	if err := os.MkdirAll(filepath.Join(e.Dir, "integration"), 0o755); err != nil {
 		return err
 	}
+	lock := flock.New(filepath.Join(e.Dir, "team.lock"))
+	locked, err := lock.TryLock()
+	if err != nil {
+		return fmt.Errorf("lock plan: %w", err)
+	}
+	if !locked {
+		return fmt.Errorf("another process is running the plan in %s", e.Dir)
+	}
+	e.unlock = func() { _ = lock.Unlock() }
 	e.store = filepath.Join(e.Dir, "team.git")
 	e.integ = filepath.Join(e.Dir, "integrate")
 	e.results = make(chan result, 64)
@@ -186,8 +206,10 @@ func (e *Engine) recover() error {
 			return err
 		}
 		if head == p.Candidate {
-			e.landed(p.Task, p.Candidate)
-			e.note(p.Task, "restart", "its result had reached the team branch before the stop, so it counts as added")
+			for _, step := range p.Batch {
+				e.landed(step.Task, step.Head)
+				e.note(step.Task, "restart", "its result had reached the team branch before the stop, so it counts as added")
+			}
 		}
 		e.state.Integrating = nil
 	}
@@ -298,21 +320,18 @@ func (e *Engine) stopAll() {
 	e.wg.Wait()
 }
 
-func (e *Engine) nextToAdd() string {
+func (e *Engine) nextToAdd() []string {
 	e.state.Redo = slices.DeleteFunc(e.state.Redo, func(id string) bool {
 		t := e.state.Tasks[id]
 		return t == nil || (t.Status != statusPending && t.Status != statusRunning && t.Status != statusReady)
 	})
 	if len(e.state.Redo) > 0 {
 		if slices.Contains(e.state.Queue, e.state.Redo[0]) {
-			return e.state.Redo[0]
+			return []string{e.state.Redo[0]}
 		}
-		return ""
+		return nil
 	}
-	if len(e.state.Queue) > 0 {
-		return e.state.Queue[0]
-	}
-	return ""
+	return slices.Clone(e.state.Queue[:min(len(e.state.Queue), e.plan.Batch)])
 }
 
 func (e *Engine) redoTurn(id string) (waits, first bool) {
@@ -401,6 +420,17 @@ func (e *Engine) start(ctx context.Context, t *TaskState, spec *TaskSpec) {
 	}()
 }
 
+func (e *Engine) drain() {
+	for {
+		select {
+		case r := <-e.results:
+			e.handle(r)
+		default:
+			return
+		}
+	}
+}
+
 func (e *Engine) handle(r result) {
 	run, ok := e.running[r.task]
 	if !ok || run.token != r.token {
@@ -455,13 +485,14 @@ func (e *Engine) retry(t *TaskState, feedback string, reassign bool) {
 
 func (e *Engine) landedSince(base string) []string {
 	start := 0
-	for i, step := range e.state.Sequence {
+	sequence := e.sequence()
+	for i, step := range sequence {
 		if step.Head == base {
 			start = i + 1
 		}
 	}
 	var ids []string
-	for _, step := range e.state.Sequence[start:] {
+	for _, step := range sequence[start:] {
 		ids = append(ids, step.Task)
 	}
 	return ids
@@ -469,7 +500,7 @@ func (e *Engine) landedSince(base string) []string {
 
 func (e *Engine) describeLanded(tasks []string) string {
 	var b strings.Builder
-	for _, step := range e.state.Sequence {
+	for _, step := range e.sequence() {
 		if !slices.Contains(tasks, step.Task) {
 			continue
 		}
@@ -485,7 +516,7 @@ func (e *Engine) describeLanded(tasks []string) string {
 
 func (e *Engine) whoChanged(tasks, files []string) []string {
 	var touching []string
-	for _, step := range e.state.Sequence {
+	for _, step := range e.sequence() {
 		if !slices.Contains(tasks, step.Task) {
 			continue
 		}
@@ -503,93 +534,10 @@ func (e *Engine) whoChanged(tasks, files []string) []string {
 	return touching
 }
 
-func (e *Engine) integrate(ctx context.Context, id string) {
-	t := e.state.Tasks[id]
-	pop := func() {
-		e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q string) bool { return q == id })
-	}
-	fail := func(err error) {
-		pop()
-		t.Status = statusBlocked
-		t.Reason = err.Error()
-		e.note(id, "blocked", "could not be added: "+firstLine(err.Error()))
-		e.save()
-	}
-	head := e.state.Head
-	if _, err := git(e.integ, "fetch", "-q", "origin", "+refs/heads/*:refs/remotes/origin/*"); err != nil {
-		fail(err)
-		return
-	}
-	if _, err := git(e.integ, "checkout", "-q", "-f", "--detach", head); err != nil {
-		fail(err)
-		return
-	}
-	_, _ = git(e.integ, "clean", "-qfdx")
-	landed := e.landedSince(t.Base)
-	others := strings.Join(landed, ", ")
-	if _, err := git(e.integ, "cherry-pick", "--keep-redundant-commits", t.Commit); err != nil {
-		files, _ := git(e.integ, "diff", "--name-only", "--diff-filter=U")
-		_, _ = git(e.integ, "cherry-pick", "--abort")
-		if touching := e.whoChanged(landed, strings.Split(files, "\n")); len(touching) > 0 {
-			others = strings.Join(touching, ", ")
-		}
-		files = strings.ReplaceAll(files, "\n", ", ")
-		pop()
-		e.note(id, "conflict", fmt.Sprintf("edits %s, which %s changed first", files, others))
-		e.retry(t, fmt.Sprintf("Your change no longer applies: %s also changed in tasks that finished first (%s). "+
-			"Make the change again on the new base and keep what they added.\n%s", files, others, e.describeLanded(landed)), false)
-		e.save()
-		return
-	}
-	for _, check := range e.plan.Checks {
-		logFile := filepath.Join(e.Dir, "integration", fmt.Sprintf("%02d-%s-%s.log", len(e.state.Sequence)+1, id, check.Name))
-		out, code, err := e.check(ctx, check.Run, logFile)
-		if ctx.Err() != nil {
-			return
-		}
-		if err != nil || code != 0 {
-			if e.baseUnstable(ctx, head, check) {
-				return
-			}
-			pop()
-			on := others
-			if on == "" {
-				on = "the base"
-			}
-			e.note(id, "combined_failed", fmt.Sprintf("passes alone, but %s fails once it joins %s", check.Name, on))
-			e.retry(t, fmt.Sprintf("Your change passed its own checks, but the whole project's check %q fails when it is combined with %s:\n%s\n"+
-				"Make the change again on the new base so that both work together.\n%s", check.Name, on, tail(out, 15), e.describeLanded(landed)), false)
-			e.save()
-			return
-		}
-	}
-	candidate, err := git(e.integ, "rev-parse", "HEAD")
-	if err != nil {
-		fail(err)
-		return
-	}
-	e.state.Integrating = &Pending{Task: id, Candidate: candidate}
-	e.save()
-	if e.crashed {
-		return
-	}
-	if _, err := git(e.integ, "push", "-q", "origin", candidate+":"+e.teamRef(e.state.Name)); err != nil {
-		e.state.Integrating = nil
-		fail(err)
-		return
-	}
-	if e.CrashAfterPush != nil && e.CrashAfterPush(e.state) {
-		e.crashed = true
-		return
-	}
-	e.landed(id, candidate)
-	e.state.Integrating = nil
-	e.state.Unstable = 0
-	e.note(id, "integrated", "whole-project checks pass with it; team branch is now "+short(candidate))
-	e.save()
-}
-
 func (e *Engine) baseUnstable(ctx context.Context, head string, check Check) bool {
+	if e.verified == head+" "+check.Name {
+		return false
+	}
 	if _, err := git(e.integ, "checkout", "-q", "-f", "--detach", head); err != nil {
 		return false
 	}
@@ -600,6 +548,7 @@ func (e *Engine) baseUnstable(ctx context.Context, head string, check Check) boo
 		return true
 	}
 	if err == nil && code == 0 {
+		e.verified = head + " " + check.Name
 		return false
 	}
 	e.state.Unstable++

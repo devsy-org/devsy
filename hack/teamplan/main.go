@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"text/tabwriter"
+
+	"github.com/gofrs/flock"
 )
 
 func main() {
@@ -218,6 +220,11 @@ func cmdAnswer(args []string) error {
 	if state == nil {
 		return errors.New("no plan has run in " + *dir)
 	}
+	lock := flock.New(filepath.Join(*dir, "team.lock"))
+	if locked, lockErr := lock.TryLock(); lockErr != nil || !locked {
+		return errors.New("the plan is running; stop it before answering")
+	}
+	defer func() { _ = lock.Unlock() }()
 	t := state.Tasks[*task]
 	if t == nil || t.Question == "" {
 		return fmt.Errorf("task %q is not waiting for an answer", *task)

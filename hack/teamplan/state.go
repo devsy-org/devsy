@@ -48,8 +48,8 @@ type Step struct {
 }
 
 type Pending struct {
-	Task      string `json:"task"`
 	Candidate string `json:"candidate"`
+	Batch     []Step `json:"batch"`
 }
 
 type State struct {

@@ -44,6 +44,8 @@ func TestManyTasksOnSharedFilesWithRandomKills(t *testing.T) {
 		Checks: []Check{{Name: "no-duplicates", Run: `test -z "$(cat registry/*.txt | grep -v '^#' | sort | uniq -d)"`}},
 		Agents: map[string]string{"alpha": agent("alpha"), "beta": agent("beta")},
 	}
+	plan.Batch = 1 + random.Intn(5)
+	t.Logf("results tested together: up to %d", plan.Batch)
 	for i := range tasks {
 		id := fmt.Sprintf("t%02d", i)
 		file := "registry/" + files[i%len(files)]
