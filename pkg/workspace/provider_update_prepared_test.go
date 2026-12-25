@@ -1525,16 +1525,22 @@ func TestProviderVersionSwitchKeepsOptionsTheVersionLacks(t *testing.T) {
 				f,
 				map[string][]*provider.ProviderBinary{},
 			)
-			replacement.Options = map[string]*types.Option{}
-			raw, err := json.Marshal(replacement)
-			require.NoError(t, err)
-			params.Raw, params.KeepOptions = raw, keep
+			declared := replacement.Options
+			install := func(options map[string]*types.Option) *config.ProviderConfig {
+				replacement.Options = options
+				raw, err := json.Marshal(replacement)
+				require.NoError(t, err)
+				params.Raw, params.KeepOptions = raw, keep
+				_, err = updateProvider(context.Background(), params)
+				require.NoError(t, err)
+				return f.assertAssociation()
+			}
 
-			_, err = updateProvider(context.Background(), params)
+			without := install(map[string]*types.Option{})
+			assert.NotContains(t, without.Options, updateKeptOption)
 
-			require.NoError(t, err)
-			_, kept := f.assertAssociation().Options[updateKeptOption]
-			assert.Equal(t, keep, kept)
+			_, restored := install(declared).Options[updateKeptOption]
+			assert.Equal(t, keep, restored)
 		})
 	}
 }

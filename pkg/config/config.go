@@ -104,6 +104,8 @@ type ProviderConfig struct {
 	// Options are the configured provider options
 	Options map[string]OptionValue `json:"options,omitempty"`
 
+	RetainedOptions map[string]OptionValue `json:"retainedOptions,omitempty"`
+
 	// DynamicOptions are the unresolved dynamic provider options
 	DynamicOptions OptionDefinitions `json:"dynamicOptions,omitempty"`
 
