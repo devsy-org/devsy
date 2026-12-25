@@ -733,6 +733,19 @@ export function registerWorkspaceIpc(
       await workspaceJobs.finish(wsId, generation, safe.message, flushError)
     })
   }
+  async function wasRemoved(wsId: string, cmdId: string): Promise<boolean> {
+    if (workspaceJobs.get(wsId)?.activity !== "creating") return false
+    try {
+      const list = await cli.run<{ id: string }[]>(["workspace", "list"])
+      return (
+        workspaceJobs.owns(wsId, cmdId) &&
+        !(list ?? []).some((workspace) => workspace.id === wsId)
+      )
+    } catch {
+      return false
+    }
+  }
+
   async function retryWhenTrusted(
     run: DetachedUpRun,
     prompt: MessageBoxOptions,
@@ -748,7 +761,19 @@ export function registerWorkspaceIpc(
       },
     )
     if (!workspaceJobs.owns(wsId, cmdId)) return sink.close()
-    if (!trusted) return fail(TRUST_DECLINED_MESSAGE)
+    if (!trusted) {
+      if (!(await wasRemoved(wsId, cmdId))) return fail(TRUST_DECLINED_MESSAGE)
+      await sink.done(formatLogLine(TRUST_DECLINED_MESSAGE, "ERROR"), {
+        level: "error",
+        success: false,
+        cliError: {
+          code: WORKSPACE_UNTRUSTED,
+          message: TRUST_DECLINED_MESSAGE,
+        },
+      })
+      workspaceJobs.clear(wsId)
+      return
+    }
     await sink.close()
     await runDetachedUp({
       ...run,
