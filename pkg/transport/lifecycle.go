@@ -84,8 +84,6 @@ func NewPersistentLifecycle(parent context.Context) (*PersistentLifecycle, conte
 	return lifecycle, ctx
 }
 
-func (l *PersistentLifecycle) Done() <-chan struct{} { return l.done }
-
 func (l *PersistentLifecycle) Close(info CloseInfo) {
 	l.once.Do(func() {
 		l.mu.Lock()

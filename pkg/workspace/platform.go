@@ -50,16 +50,3 @@ func ListPlatformInstances(
 		},
 	)
 }
-
-func FindProviderPlatformInstance(
-	platformInstances []*provider2.PlatformInstance,
-	providerName string,
-) (*provider2.PlatformInstance, bool) {
-	for _, instance := range platformInstances {
-		if instance.Provider == providerName {
-			return instance, true
-		}
-	}
-
-	return nil, false
-}
