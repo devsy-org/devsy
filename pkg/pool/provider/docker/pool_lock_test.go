@@ -12,7 +12,7 @@ import (
 
 func (s *ProviderSuite) TestProviderWithoutThePoolLockRefusesBeforeAnyDockerCall() {
 	ctx := s.T().Context()
-	bare := New(s.d)
+	bare := New(s.d, WithStateDir(filepath.Join(shortEgressDir(s.T()), "s")))
 	id := s.sessionID("a")
 	ws, _ := s.spawnLike("a", id)
 	listed := provider.Resource{Kind: kindWorkspace, UID: ws, Labels: labelsFor("a", id)}

@@ -148,6 +148,7 @@ func (s *ProviderSuite) TestAKeptLegacyBridgeStaysAfterReleaseAndReclaim() {
 
 func (s *ProviderSuite) TestAnotherRootsEgressFilesSurviveARefusedReclaimAndStart() {
 	ctx := s.T().Context()
+	s.p.stateDir = filepath.Join(shortEgressDir(s.T()), "s")
 	id, ws, _ := s.foreignSession()
 	sc := scope{pool: "a", session: id}
 	config := s.p.configPath(sc)

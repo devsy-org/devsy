@@ -31,6 +31,7 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/gateway"
+	"github.com/devsy-org/devsy/internal/shorttemp"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/gofrs/flock"
@@ -68,7 +69,7 @@ func TestMain(m *testing.M) {
 			os.Exit(0)
 		}
 	}
-	os.Exit(m.Run())
+	shorttemp.Run(m)
 }
 
 // runServeChild is the real `devsy gateway serve` command line.

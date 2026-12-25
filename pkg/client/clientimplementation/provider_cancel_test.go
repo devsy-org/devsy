@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/shorttemp"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/provider"
@@ -38,7 +39,7 @@ func TestMain(m *testing.M) {
 		_, _ = os.Stdout.WriteString("helper ran with " + os.Args[len(os.Args)-1])
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	shorttemp.Run(m)
 }
 
 func providerShellTestExecutablePaths(extra []string) map[string]string {

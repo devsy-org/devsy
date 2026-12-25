@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd"
+	"github.com/devsy-org/devsy/internal/shorttemp"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer"
 	containerconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -31,7 +32,7 @@ func TestMain(m *testing.M) {
 		cmd.Execute()
 		return
 	}
-	os.Exit(m.Run())
+	shorttemp.Run(m)
 }
 
 const (
