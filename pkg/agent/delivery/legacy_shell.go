@@ -3,7 +3,6 @@ package delivery
 import (
 	"context"
 	"fmt"
-	"io"
 	"time"
 
 	"github.com/devsy-org/devsy/internal/inject"
@@ -75,13 +74,4 @@ func (d *LegacyShellDelivery) remoteAgentPath() string {
 		return d.RemoteAgentPath
 	}
 	return pkgconfig.ContainerDevsyHelperLocation
-}
-
-func ExecFuncFromDriver(
-	cmdFn func(ctx context.Context, user, command string, stdin io.Reader, stdout io.Writer, stderr io.Writer) error,
-	user string,
-) inject.ExecFunc {
-	return func(ctx context.Context, command string, stdin io.Reader, stdout io.Writer, stderr io.Writer) error {
-		return cmdFn(ctx, user, command, stdin, stdout, stderr)
-	}
 }

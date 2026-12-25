@@ -302,7 +302,9 @@ func TestDiagnosticsWorkspaceStatuses(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(invalid), 0o750))
 	require.NoError(t, os.WriteFile(invalid, []byte("invalid"), 0o600))
 
-	statuses := diagnosticsWorkspaceStatuses([]string{active, notConfigured, invalid})
+	statuses := evaluateMachineInactivity(
+		[]string{active, notConfigured, invalid}, activityHeartbeat(), "", time.Now(),
+	).statuses
 	require.Len(t, statuses, 3)
 	assert.Equal(t, machinediagnostics.WorkspaceActive, statuses[0].State)
 	assert.Equal(t, machinediagnostics.WorkspaceNotConfigured, statuses[1].State)

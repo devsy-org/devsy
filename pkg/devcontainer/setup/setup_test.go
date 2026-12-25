@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -54,7 +55,11 @@ func TestSecretMountPath_RejectsEscapes(t *testing.T) {
 func TestWriteResultFileTo_ProducesWorldReadableFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "result.json")
 
-	if err := writeResultFileTo(path, []byte(`{"ok":true}`)); err != nil {
+	if err := writeResultFileToWithContext(
+		context.Background(),
+		path,
+		[]byte(`{"ok":true}`),
+	); err != nil {
 		t.Fatalf("writeResultFileTo: %v", err)
 	}
 
@@ -71,7 +76,7 @@ func TestWriteResultFileTo_SkipsWriteWhenContentUnchanged(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "result.json")
 	content := []byte(`{"ok":true}`)
 
-	if err := writeResultFileTo(path, content); err != nil {
+	if err := writeResultFileToWithContext(context.Background(), path, content); err != nil {
 		t.Fatalf("first write: %v", err)
 	}
 	first, err := os.Stat(path)
@@ -79,7 +84,7 @@ func TestWriteResultFileTo_SkipsWriteWhenContentUnchanged(t *testing.T) {
 		t.Fatalf("stat: %v", err)
 	}
 
-	if err := writeResultFileTo(path, content); err != nil {
+	if err := writeResultFileToWithContext(context.Background(), path, content); err != nil {
 		t.Fatalf("second write: %v", err)
 	}
 	second, err := os.Stat(path)
@@ -149,7 +154,11 @@ func TestWriteResultFileTo_WidensExistingRestrictiveMode(t *testing.T) {
 		t.Fatalf("seed file: %v", err)
 	}
 
-	if err := writeResultFileTo(path, []byte(`{"new":true}`)); err != nil {
+	if err := writeResultFileToWithContext(
+		context.Background(),
+		path,
+		[]byte(`{"new":true}`),
+	); err != nil {
 		t.Fatalf("writeResultFileTo: %v", err)
 	}
 
@@ -214,7 +223,7 @@ func TestWriteResultFileTo_WidensStaleModeEvenWhenContentUnchanged(t *testing.T)
 		t.Fatalf("seed file: %v", err)
 	}
 
-	if err := writeResultFileTo(path, content); err != nil {
+	if err := writeResultFileToWithContext(context.Background(), path, content); err != nil {
 		t.Fatalf("writeResultFileTo: %v", err)
 	}
 

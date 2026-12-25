@@ -3,6 +3,7 @@
 package setup
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -26,7 +27,11 @@ func TestWriteResultFileTo_RejectsSymlinkWithoutFollowing(t *testing.T) {
 		t.Fatalf("symlink: %v", err)
 	}
 
-	if err := writeResultFileTo(path, []byte(`{"ok":true}`)); err == nil {
+	if err := writeResultFileToWithContext(
+		context.Background(),
+		path,
+		[]byte(`{"ok":true}`),
+	); err == nil {
 		t.Fatal("expected writeResultFileTo to reject a symlinked path, got nil error")
 	}
 
@@ -51,7 +56,7 @@ func TestWriteResultFileTo_RejectsFIFOWithoutBlocking(t *testing.T) {
 	}
 
 	done := make(chan error, 1)
-	go func() { done <- writeResultFileTo(path, []byte(`{"ok":true}`)) }()
+	go func() { done <- writeResultFileToWithContext(context.Background(), path, []byte(`{"ok":true}`)) }()
 
 	select {
 	case err := <-done:
