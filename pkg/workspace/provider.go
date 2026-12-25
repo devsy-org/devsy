@@ -425,6 +425,7 @@ func parseAndValidateProvider(p ProviderParams) (*provider.ProviderConfig, error
 	if err := provider.CheckCompatibility(providerConfig, runningDevsyVersion()); err != nil {
 		return nil, err
 	}
+	recordPreviousVersion(p.DevsyConfig.DefaultContext, providerConfig)
 	if providerConfig.Options == nil {
 		providerConfig.Options = map[string]*types.Option{}
 	}

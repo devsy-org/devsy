@@ -201,6 +201,16 @@ Provider aws v1.6.0 needs Devsy >=1.34.0, and this is Devsy 1.33.0.
 
 Update Devsy, or pick a version that fits. `devsy provider versions <name>` marks the versions that do not fit with `needs Devsy` and the range. In the desktop app those versions are greyed out in the version menu, and **Update** offers the newest version that fits. Versions of providers outside the provider list are only checked when you install them.
 
+### Go back after an update
+
+Devsy remembers the version a provider had before its last update. This works for providers installed from GitHub releases.
+
+```sh
+devsy provider rollback <name>
+```
+
+The provider returns to that version and is pinned there, so a later update does not move it forward again. Workspaces and options are kept. Run the command again to return to the newer version, or `devsy provider set-source <name> <source>` without a version to follow new releases again.
+
 Workspaces reference a provider by name and do not pin its version. Devsy looks up the named provider when it loads a workspace.
 
 ## Provider icons

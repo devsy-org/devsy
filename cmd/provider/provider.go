@@ -24,5 +24,6 @@ func NewProviderCmd(flags *flags.GlobalFlags) *cobra.Command {
 	providerCmd.AddCommand(NewSetSourceCmd(flags))
 	providerCmd.AddCommand(NewUseCmd(flags))
 	providerCmd.AddCommand(NewVersionsCmd(flags))
+	providerCmd.AddCommand(NewRollbackCmd(flags))
 	return providerCmd
 }

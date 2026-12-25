@@ -93,6 +93,8 @@ type ProviderSource struct {
 	// ResolvedManifestURL is the logical manifest URL used as the base for
 	// source-relative assets. Query strings and credentials are never stored.
 	ResolvedManifestURL string `json:"resolvedManifestURL,omitempty"`
+
+	PreviousRef string `json:"previousRef,omitempty"`
 }
 
 type ProviderAgentConfig struct {
