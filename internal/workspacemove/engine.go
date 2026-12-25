@@ -395,7 +395,7 @@ func (e *Engine) copyVolume(ctx context.Context, v VolumePlan, step *Step) error
 		return err
 	}
 	args := []string{"volume", "create", "--label", LabelMoveID + "=" + j.ID}
-	for _, key := range sortedKeys(v.Labels) {
+	for _, key := range carriedLabels(v.Labels) {
 		args = append(args, "--label", key+"="+v.Labels[key])
 	}
 	if _, err := j.Target.Run(ctx, append(args, v.Name)...); err != nil {
@@ -460,7 +460,7 @@ func (e *Engine) createNetworks(ctx context.Context, _ *Step) error {
 			return err
 		}
 		args := []string{"network", "create", "--driver", n.Driver, "--label", LabelMoveID + "=" + j.ID}
-		for _, key := range sortedKeys(n.Labels) {
+		for _, key := range carriedLabels(n.Labels) {
 			args = append(args, "--label", key+"="+n.Labels[key])
 		}
 		if _, err := j.Target.Run(ctx, append(args, n.Name)...); err != nil {

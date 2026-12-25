@@ -36,7 +36,7 @@ func (h Host) Run(ctx context.Context, args ...string) (string, error) {
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		return stdout.String(), fmt.Errorf(
-			"%s: docker %s: %w: %s",
+			"%s: docker %s: %v: %s",
 			h.Name, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()),
 		)
 	}
@@ -123,12 +123,12 @@ func Stream(
 		return result, fmt.Errorf("copy %s to %s: %w", from.Name, to.Name, copyErr)
 	case srcWait != nil:
 		return result, fmt.Errorf(
-			"%s: docker %s: %w: %s",
+			"%s: docker %s: %v: %s",
 			from.Name, strings.Join(fromArgs, " "), srcWait, strings.TrimSpace(srcErr.String()),
 		)
 	case dstWait != nil:
 		return result, fmt.Errorf(
-			"%s: docker %s: %w: %s",
+			"%s: docker %s: %v: %s",
 			to.Name, strings.Join(toArgs, " "), dstWait, strings.TrimSpace(dstErr.String()),
 		)
 	}
