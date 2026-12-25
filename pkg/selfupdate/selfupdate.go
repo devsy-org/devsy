@@ -60,8 +60,12 @@ func Upgrade(ctx context.Context, opts Options) error {
 	}
 
 	log.Infof("downloading version %s", release.Version())
-	if err := updater.UpdateTo(ctx, release, cmdPath); err != nil {
-		return fmt.Errorf("update to version %s: %w", release.Version(), err)
+	compressedURL := release.AssetURL + config.CompressedAssetSuffix
+	if err := updateFromCompressed(ctx, compressedURL, cmdPath); err != nil {
+		log.Debugf("using the uncompressed download: %v", err)
+		if err := updater.UpdateTo(ctx, release, cmdPath); err != nil {
+			return fmt.Errorf("update to version %s: %w", release.Version(), err)
+		}
 	}
 
 	log.Infof("updated devsy to version %s", release.Version())
