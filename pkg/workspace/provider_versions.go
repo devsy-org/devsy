@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/devsy-org/devsy/pkg/config"
@@ -43,48 +42,4 @@ func SetProviderVersion(
 	}
 	_, err = UpdateProvider(ctx, devsyConfig, providerName, rewritten)
 	return err
-}
-
-// CheckAllProviderVersions queries the latest version for every installed provider whose
-// source supports version listing. Per-provider errors are recorded in the result map, not
-// returned as a fatal error. Bypasses the cache so callers always see the freshest data.
-func CheckAllProviderVersions(
-	devsyConfig *config.Config,
-) (map[string]provider.ProviderVersionCheckResult, error) {
-	providers, err := LoadAllProviders(devsyConfig)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]provider.ProviderVersionCheckResult{}
-	for name, p := range providers {
-		out[name] = checkOneProviderVersion(devsyConfig, name, p)
-	}
-	return out, nil
-}
-
-func checkOneProviderVersion(
-	devsyConfig *config.Config,
-	name string,
-	p *ProviderWithOptions,
-) provider.ProviderVersionCheckResult {
-	source, err := ResolveProviderSource(devsyConfig, name)
-	if err != nil {
-		return provider.ProviderVersionCheckResult{Error: err.Error()}
-	}
-	_, currentTag := provider.SplitSourceAndTag(source)
-	if currentTag == "" && p != nil && p.Config != nil {
-		currentTag = p.Config.Version
-	}
-	versions, err := ListProviderVersions(
-		devsyConfig,
-		name,
-		provider.ListVersionsOptions{UseCache: false},
-	)
-	if errors.Is(err, provider.ErrVersionListUnsupported) {
-		return provider.ProviderVersionCheckResult{Current: currentTag, Unsupported: true}
-	}
-	if err != nil {
-		return provider.ProviderVersionCheckResult{Current: currentTag, Error: err.Error()}
-	}
-	return provider.BuildVersionCheckResult(currentTag, versions)
 }

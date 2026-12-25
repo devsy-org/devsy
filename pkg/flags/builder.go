@@ -102,28 +102,6 @@ func (f *IntFlag) register(fs *flag.FlagSet) {
 	f.applyMeta(fs, f.name)
 }
 
-// Int64Flag defines an int64 flag.
-type Int64Flag struct {
-	dest  *int64
-	name  string
-	def   int64
-	usage string
-	options
-}
-
-// Int64 binds an int64 flag to dest.
-func Int64(dest *int64, name string, def int64, usage string) *Int64Flag {
-	return &Int64Flag{dest: dest, name: name, def: def, usage: usage}
-}
-
-// Hidden marks the flag hidden from help output.
-func (f *Int64Flag) Hidden() *Int64Flag { f.hidden = true; return f }
-
-func (f *Int64Flag) register(fs *flag.FlagSet) {
-	fs.Int64Var(f.dest, f.name, f.def, f.usage)
-	f.applyMeta(fs, f.name)
-}
-
 // StringSliceFlag defines a comma-separated / repeatable string slice flag.
 type StringSliceFlag struct {
 	dest  *[]string
