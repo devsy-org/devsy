@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/blang/semver/v4"
 	"github.com/devsy-org/devsy/pkg/config"
 	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -36,8 +37,14 @@ var (
 )
 
 type Entry struct {
-	Name   string `json:"name"`
-	Source string `json:"source"`
+	Name     string        `json:"name"`
+	Source   string        `json:"source"`
+	Requires []Requirement `json:"requires,omitempty"`
+}
+
+type Requirement struct {
+	From  string `json:"from"`
+	Devsy string `json:"devsy"`
 }
 
 type document struct {
@@ -95,6 +102,37 @@ func (c *Catalog) Source(name string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func (c *Catalog) DevsyRange(source, providerVersion string) string {
+	source = strings.TrimPrefix(source, "github.com/")
+	for _, entry := range c.entries {
+		if strings.EqualFold(entry.Source, source) {
+			return entry.devsyRange(providerVersion)
+		}
+	}
+	return ""
+}
+
+func (e Entry) devsyRange(providerVersion string) string {
+	wanted, err := semver.Parse(strings.TrimPrefix(providerVersion, "v"))
+	if err != nil {
+		return ""
+	}
+	found := false
+	var newest semver.Version
+	result := ""
+	for _, requirement := range e.Requires {
+		from, err := semver.Parse(strings.TrimPrefix(requirement.From, "v"))
+		if err != nil || from.GT(wanted) || (found && from.LT(newest)) {
+			continue
+		}
+		if _, err := semver.ParseRange(requirement.Devsy); err != nil {
+			continue
+		}
+		found, newest, result = true, from, requirement.Devsy
+	}
+	return result
 }
 
 func fetch(ctx context.Context, url string) (*Catalog, error) {

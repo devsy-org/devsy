@@ -35,6 +35,7 @@ const (
 	CodeWorkspaceUntrusted         Code = "workspace_untrusted"
 	CodeWorkspaceNotFound          Code = "workspace_not_found"
 	CodeVersionListUnsupported     Code = "provider_version_listing_unsupported"
+	CodeProviderIncompatible       Code = "provider_incompatible"
 )
 
 type CLIError struct {
@@ -51,6 +52,28 @@ func NewPanic(recovered any) *CLIError {
 		Code:    CodePanic,
 		Message: fmt.Sprintf("internal error: %v", recovered),
 		wrapped: fmt.Errorf("panic: %v", recovered),
+	}
+}
+
+func NewProviderIncompatible(name, providerVersion, requires, devsyVersion string) *CLIError {
+	subject := "Provider " + name
+	if providerVersion != "" {
+		subject += " " + providerVersion
+	}
+	return &CLIError{
+		Code: CodeProviderIncompatible,
+		Message: fmt.Sprintf(
+			"%s needs Devsy %s, and this is Devsy %s.",
+			subject, requires, devsyVersion,
+		),
+		Hint: "Update Devsy, or pick a provider version that fits: 'devsy provider versions " +
+			name + "' marks them.",
+		Context: map[string]string{
+			"provider":        name,
+			"providerVersion": providerVersion,
+			"requires":        requires,
+			"devsyVersion":    devsyVersion,
+		},
 	}
 }
 

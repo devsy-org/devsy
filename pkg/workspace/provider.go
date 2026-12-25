@@ -316,6 +316,9 @@ func installRawProvider(ctx context.Context, p ProviderParams) (*provider.Provid
 	if err != nil {
 		return nil, err
 	}
+	if err := provider.CheckCompatibility(providerConfig, runningDevsyVersion()); err != nil {
+		return nil, err
+	}
 	return installProvider(ctx, p, providerConfig)
 }
 
@@ -418,6 +421,9 @@ func parseAndValidateProvider(p ProviderParams) (*provider.ProviderConfig, error
 	providerConfig.Source = *p.Source
 	if p.ProviderName != "" {
 		providerConfig.Name = p.ProviderName
+	}
+	if err := provider.CheckCompatibility(providerConfig, runningDevsyVersion()); err != nil {
+		return nil, err
 	}
 	if providerConfig.Options == nil {
 		providerConfig.Options = map[string]*types.Option{}
