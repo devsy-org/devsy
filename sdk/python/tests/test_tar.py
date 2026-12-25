@@ -62,6 +62,18 @@ def test_refuses_to_write_through_a_local_link(tmp_path: Path) -> None:
     assert names(outside) == []
 
 
+@pytest.mark.skipif(os.name == "nt", reason="needs hard links")
+def test_replaces_a_hard_link_instead_of_writing_through_it(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.write_text("keep")
+    into = tmp_path / "into"
+    into.mkdir()
+    os.link(outside, into / "file")
+    unpack(archive(("file", tarfile.REGTYPE, "new")), str(into))
+    assert outside.read_text() == "keep"
+    assert (into / "file").read_text() == "new"
+
+
 def test_round_trip_with_long_names(tmp_path: Path) -> None:
     source = tmp_path / "source"
     deep = source / ("d" * 120)

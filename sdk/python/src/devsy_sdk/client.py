@@ -314,7 +314,7 @@ class Client:
         timeout: float | None = None,
     ) -> None:
         def consume(out: Stdout) -> None:
-            while chunk := out.read(64 * 1024):
+            for chunk in out.chunks():
                 if stdout:
                     stdout(chunk)
 

@@ -115,7 +115,8 @@ def _refuse_links(directory: str, parts: list[str]) -> None:
             info = os.lstat(path)
         except FileNotFoundError:
             return
-        if stat.S_ISLNK(info.st_mode):
+        junction = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) == junction:
             raise OSError(f'copy to "{path}": it is a link on this computer')
 
 
@@ -133,6 +134,9 @@ def _extract(archive: tarfile.TarFile, directory: str, member: tarfile.TarInfo) 
     os.makedirs(os.path.dirname(path), mode=0o750, exist_ok=True)
     contents = archive.extractfile(member)
     assert contents is not None
+    with contextlib.suppress(FileNotFoundError):
+        if os.lstat(path).st_nlink > 1:
+            os.unlink(path)
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _NOFOLLOW | _BINARY
     with os.fdopen(os.open(path, flags, mode), "wb") as out:
         if _copy(contents.read, out.write) != member.size:
