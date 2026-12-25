@@ -116,3 +116,29 @@ func TestDevsyRangeUsesTheNewestThresholdAtOrBelowTheVersion(t *testing.T) {
 		t.Errorf("provider outside the list: got %q", got)
 	}
 }
+
+func TestRetiredProvidersLeaveTheListButKeepTheirSource(t *testing.T) {
+	catalog, err := parse([]byte(`{"schemaVersion":1,"providers":[
+		{"name":"old","source":"devsy-org/devsy-provider-old","status":"retired",
+		 "replacedBy":"new","message":"The service closed."},
+		{"name":"new","source":"devsy-org/devsy-provider-new"},
+		{"name":"fading","source":"devsy-org/devsy-provider-fading","status":"deprecated",
+		 "replacedBy":"nowhere"},
+		{"name":"future","source":"devsy-org/devsy-provider-future","status":"something-new"}
+	]}`))
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"fading", "future", "new"}, catalog.Names())
+
+	source, ok := catalog.Source("old")
+	assert.True(t, ok)
+	assert.Equal(t, "devsy-org/devsy-provider-old", source)
+
+	old, ok := catalog.Entry("old")
+	require.True(t, ok)
+	assert.Equal(t, StatusRetired, old.Status)
+	assert.Equal(t, "new", old.ReplacedBy)
+
+	fading, _ := catalog.Entry("fading")
+	assert.Empty(t, fading.ReplacedBy, "a replacement outside the list is dropped")
+}

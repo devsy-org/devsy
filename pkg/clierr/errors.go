@@ -36,6 +36,7 @@ const (
 	CodeWorkspaceNotFound          Code = "workspace_not_found"
 	CodeVersionListUnsupported     Code = "provider_version_listing_unsupported"
 	CodeProviderIncompatible       Code = "provider_incompatible"
+	CodeProviderRetired            Code = "provider_retired"
 )
 
 type CLIError struct {
@@ -74,6 +75,23 @@ func NewProviderIncompatible(name, providerVersion, requires, devsyVersion strin
 			"requires":        requires,
 			"devsyVersion":    devsyVersion,
 		},
+	}
+}
+
+func NewProviderRetired(name, replacedBy, reason, source string) *CLIError {
+	message := "Provider " + name + " is retired and gets no more releases."
+	if reason != "" {
+		message += " " + reason
+	}
+	hint := "To install it anyway, run 'devsy provider add " + source + "'."
+	if replacedBy != "" {
+		hint = "Use its replacement: 'devsy provider add " + replacedBy + "'. " + hint
+	}
+	return &CLIError{
+		Code:    CodeProviderRetired,
+		Message: message,
+		Hint:    hint,
+		Context: map[string]string{"provider": name, "replacedBy": replacedBy},
 	}
 }
 
