@@ -101,26 +101,6 @@ func resolveMachine(
 	return machineClient, nil
 }
 
-// MachineExists checks if the given workspace already exists.
-func MachineExists(devsyConfig *config.Config, args []string) string {
-	if len(args) == 0 {
-		return ""
-	}
-
-	// check if workspace already exists
-	_, name := file.IsLocalDir(args[0])
-
-	// convert to id
-	machineID := ToID(name)
-
-	// already exists?
-	if !providerpkg.MachineExists(devsyConfig.DefaultContext, machineID) {
-		return ""
-	}
-
-	return machineID
-}
-
 // GetMachine creates a machine client.
 func GetMachine(
 	devsyConfig *config.Config,

@@ -31,18 +31,6 @@ func New(ctx context.Context, workspaceInfo *provider2.AgentWorkspaceInfo) (*Bun
 	return bundle, nil
 }
 
-// NewDriver retains the runtime-only constructor for existing callers.
-func NewDriver(
-	ctx context.Context,
-	workspaceInfo *provider2.AgentWorkspaceInfo,
-) (driver.Driver, error) {
-	bundle, err := New(ctx, workspaceInfo)
-	if err != nil {
-		return nil, err
-	}
-	return bundle.Runtime, nil
-}
-
 func newRuntime(
 	ctx context.Context,
 	workspaceInfo *provider2.AgentWorkspaceInfo,

@@ -86,19 +86,3 @@ func RewriteSourceTag(source, tag string) (string, error) {
 	base, _ := SplitSourceAndTag(source)
 	return base + "@" + tag, nil
 }
-
-// BuildVersionCheckResult constructs a ProviderVersionCheckResult from a current tag and list of versions.
-func BuildVersionCheckResult(
-	currentTag string,
-	versions []ProviderVersion,
-) ProviderVersionCheckResult {
-	latest := ""
-	if len(versions) > 0 {
-		latest = versions[0].Tag
-	}
-	return ProviderVersionCheckResult{
-		Current:         currentTag,
-		Latest:          latest,
-		UpdateAvailable: latest != "" && latest != currentTag,
-	}
-}

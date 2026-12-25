@@ -69,7 +69,6 @@
 ./internal/optionvalidate
 ./internal/pathutil
 ./internal/supportbundle
-./pkg/client/proxycmd
 ./pkg/clierr
 ./pkg/clihelp
 ./pkg/compress

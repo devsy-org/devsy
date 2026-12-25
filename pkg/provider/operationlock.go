@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -45,20 +44,6 @@ func lockProvider(contextName, providerName, errSuffix string) (func(), error) {
 		return nil, fmt.Errorf("acquire operation lock%s: %w", errSuffix, err)
 	}
 	return func() { _ = opLock.Unlock() }, nil
-}
-
-// GetPlatformInstanceOperationLock serializes creation of one Platform host without
-// sharing a lock file with provider rename or lifecycle operations.
-func GetPlatformInstanceOperationLock(contextName, host string) (*flock.Flock, error) {
-	if host == "" {
-		return nil, fmt.Errorf("platform instance host is empty")
-	}
-	locksDir, err := ensureOperationLocksDir(contextName)
-	if err != nil {
-		return nil, err
-	}
-	digest := sha256.Sum256([]byte(ToPlatformInstanceID(host)))
-	return flock.New(filepath.Join(locksDir, fmt.Sprintf("pro-instance-%x.lock", digest[:16]))), nil
 }
 
 func ensureOperationLocksDir(contextName string) (string, error) {
