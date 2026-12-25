@@ -1,0 +1,122 @@
+package workspace
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/devsy-org/devsy/pkg/clierr"
+	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/provider"
+)
+
+const maxCompatibleVersionAttempts = 8
+
+type compatibleResolver struct {
+	resolve      func(ctx context.Context, source string) ([]byte, *provider.ProviderSource, error)
+	listVersions func(source string) ([]provider.ProviderVersion, error)
+	devsyVersion func() string
+}
+
+func defaultCompatibleResolver() compatibleResolver {
+	return compatibleResolver{
+		resolve: provider.ResolveProvider,
+		listVersions: func(source string) ([]provider.ProviderVersion, error) {
+			versions, err := provider.ListVersionsForSource(source, provider.ListVersionsOptions{})
+			if err != nil {
+				return nil, err
+			}
+			return provider.MarkCompatibility(
+				versions,
+				catalogRequirement(source),
+				runningDevsyVersion(),
+			), nil
+		},
+		devsyVersion: runningDevsyVersion,
+	}
+}
+
+func resolveCompatibleProvider(
+	ctx context.Context,
+	providerSourceRaw string,
+) ([]byte, *provider.ProviderSource, error) {
+	return defaultCompatibleResolver().run(ctx, providerSourceRaw)
+}
+
+func (r compatibleResolver) run(
+	ctx context.Context,
+	providerSourceRaw string,
+) ([]byte, *provider.ProviderSource, error) {
+	raw, source, err := r.resolve(ctx, providerSourceRaw)
+	if err != nil {
+		return nil, nil, err
+	}
+	incompatible := r.incompatibility(raw)
+	if incompatible == nil || !followsLatestRelease(providerSourceRaw, source) {
+		return raw, source, nil
+	}
+
+	olderRaw, olderSource, tag := r.newestCompatible(ctx, source.Github)
+	if olderSource == nil {
+		return raw, source, nil
+	}
+	olderSource.Raw = providerSourceRaw
+	log.Warnf(
+		"%s Installing %s, the newest version that works with this Devsy.",
+		incompatible.Message, tag,
+	)
+	return olderRaw, olderSource, nil
+}
+
+func (r compatibleResolver) incompatibility(raw []byte) *clierr.CLIError {
+	providerConfig, parseErr := provider.ParseAuthorProvider(bytes.NewReader(raw))
+	if parseErr != nil {
+		providerConfig = nil
+	}
+	var cliErr *clierr.CLIError
+	err := provider.CheckCompatibility(providerConfig, r.devsyVersion())
+	if errors.As(err, &cliErr) && cliErr.Code == clierr.CodeProviderIncompatible {
+		return cliErr
+	}
+	return nil
+}
+
+func (r compatibleResolver) newestCompatible(
+	ctx context.Context,
+	repository string,
+) (raw []byte, source *provider.ProviderSource, tag string) {
+	base := "github.com/" + strings.TrimPrefix(repository, "github.com/")
+	versions, err := r.listVersions(base)
+	if err != nil {
+		log.Debugf("list versions of %s: %v", base, err)
+		return nil, nil, ""
+	}
+
+	attempts := 0
+	for _, candidate := range versions {
+		if candidate.Incompatible() {
+			continue
+		}
+		if attempts == maxCompatibleVersionAttempts || ctx.Err() != nil {
+			break
+		}
+		attempts++
+		candidateRaw, candidateSource, err := r.resolve(ctx, base+"@"+candidate.Tag)
+		if err != nil {
+			log.Debugf("resolve %s@%s: %v", base, candidate.Tag, err)
+			continue
+		}
+		if r.incompatibility(candidateRaw) == nil {
+			return candidateRaw, candidateSource, candidate.Tag
+		}
+	}
+	return nil, nil, ""
+}
+
+func followsLatestRelease(providerSourceRaw string, source *provider.ProviderSource) bool {
+	if source == nil || source.Github == "" || source.Internal {
+		return false
+	}
+	return !strings.Contains(providerSourceRaw, "@")
+}
