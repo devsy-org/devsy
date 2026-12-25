@@ -215,6 +215,10 @@ jobs:
           persist-credentials: false
 
       - uses: devsy-org/ci/mask-scan@1225bd8960ff7eac8e7d6eafbb55073551c853c7
+        with:
+          allow: |
+            runtime-sdk/LICENSE
+            signals/LICENSE
 
   agent-skill:
     name: Agent Skill
