@@ -66,7 +66,7 @@ describe("WorkspaceOperation", () => {
     const ui = render(WorkspaceOperation, {
       id: "ws",
       status: "Failed",
-      failureReason: "image not found",
+      lastFailure: { code: "UNKNOWN", message: "image not found" },
       density: "expanded",
     })
     expect(ui.getByText("The last start failed: image not found")).toBeTruthy()

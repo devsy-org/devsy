@@ -1,4 +1,5 @@
 import type { OperationStatus } from "./cli-error.js"
+import type { ErrorFailure } from "./friendly-error.js"
 
 export type WorkspaceActivity =
   | "creating"
@@ -14,6 +15,7 @@ export interface WorkspaceJob {
   phase: string
   status?: OperationStatus
   error?: string
+  failure?: ErrorFailure
   logError?: string
   refreshError?: string
   /** Durable history identity for this operation, when the CLI reported one. */
