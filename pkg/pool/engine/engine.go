@@ -121,6 +121,7 @@ type Engine struct {
 	sweeping      *sweepAttempt
 	unlocked      map[string]chan struct{}
 	removals      map[string]bool
+	pruned        time.Time
 	sweepRetries  map[string]time.Time
 	spawnSpec     func(session.Session) provider.Spec
 	spawnTimeout  time.Duration
