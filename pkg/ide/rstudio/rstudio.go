@@ -17,7 +17,7 @@ import (
 	"github.com/devsy-org/devsy/internal/diagnosticredact"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
-	copypkg "github.com/devsy-org/devsy/pkg/copy"
+	copypkg "github.com/devsy-org/devsy/pkg/fscopy"
 	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/ide"
 	"github.com/devsy-org/devsy/pkg/log"

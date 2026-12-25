@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/devsy-org/devsy/pkg/copy"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/metadata"
+	"github.com/devsy-org/devsy/pkg/fscopy"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/google/go-containerregistry/pkg/name"
 	"golang.org/x/sync/errgroup"
@@ -193,7 +193,7 @@ func copyFeaturesToDestination(features []*config.FeatureSet, targetDir string) 
 			return err
 		}
 
-		err = copy.Directory(feature.Folder, featureDir)
+		err = fscopy.Directory(feature.Folder, featureDir)
 		if err != nil {
 			return fmt.Errorf("copy feature %s: %w", feature.ConfigID, err)
 		}

@@ -1,6 +1,6 @@
 //go:build linux || darwin || unix
 
-package copy
+package fscopy
 
 import (
 	"errors"

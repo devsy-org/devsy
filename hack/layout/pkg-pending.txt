@@ -8,7 +8,6 @@ pkg/clierr
 pkg/clihelp
 pkg/compose
 pkg/compress
-pkg/copy
 pkg/credentials
 pkg/daemon/agent
 pkg/daemon/local
@@ -42,6 +41,7 @@ pkg/file
 pkg/flags
 pkg/flags/names
 pkg/flatpak
+pkg/fscopy
 pkg/git
 pkg/gitsshsigning
 pkg/hash

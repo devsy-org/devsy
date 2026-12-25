@@ -14,7 +14,7 @@ import (
 
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
-	copy2 "github.com/devsy-org/devsy/pkg/copy"
+	copy2 "github.com/devsy-org/devsy/pkg/fscopy"
 	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/ide"
 	"github.com/devsy-org/devsy/pkg/ide/internal/serverutil"
