@@ -358,13 +358,17 @@ func (s *server) handler(sess ssh.Session) {
 	}
 
 	if ssh.AgentRequested(sess) {
-		cleanup, exit, aErr := s.configureAgent(sess, cmd)
+		cleanup, aErr := s.configureAgent(sess, cmd)
+		if aErr != nil {
+			log.Warnf("continuing without SSH agent forwarding: %v", aErr)
+			_, _ = fmt.Fprintf(
+				sess.Stderr(),
+				"warning: continuing without SSH agent forwarding: %v\n",
+				aErr,
+			)
+		}
 		if cleanup != nil {
 			defer cleanup()
-		}
-		if exit {
-			exitWithError(sess, aErr)
-			return
 		}
 	}
 
@@ -450,13 +454,15 @@ func buildShellArgs(shellArgs []string, sess ssh.Session, isPty bool) []string {
 	return args
 }
 
-func (s *server) configureAgent(sess ssh.Session, cmd *exec.Cmd) (func(), bool, error) {
+func noCleanup() {}
+
+func (s *server) configureAgent(sess ssh.Session, cmd *exec.Cmd) (func(), error) {
 	if s.reuseSock != "" {
 		// openvscode backhaul / explicit shared-socket mode: keep the
 		// existing per-session listener behavior.
 		l, tmpDir, err := setupAgentListener(s.reuseSock)
 		if err != nil {
-			return nil, true, err
+			return nil, err
 		}
 
 		go ssh.ForwardAgentConnections(l, sess)
@@ -465,13 +471,13 @@ func (s *server) configureAgent(sess ssh.Session, cmd *exec.Cmd) (func(), bool, 
 		return func() {
 			_ = l.Close()
 			_ = os.RemoveAll(tmpDir)
-		}, false, nil
+		}, nil
 	}
 
 	intent, _ := sess.Context().Value(ctxKeyConnAgent).(*connAgentIntent)
 	if intent == nil {
 		log.Debugf("agent requested but no connection-scoped agent intent available")
-		return nil, false, nil
+		return noCleanup, nil
 	}
 
 	// Common interactive case: lazily allocate the connection-scoped
@@ -479,19 +485,13 @@ func (s *server) configureAgent(sess ssh.Session, cmd *exec.Cmd) (func(), bool, 
 	// session on the same connection. ForwardAgentConnections needs an
 	// ssh.Session to open the auth-agent channel, so it is bound to
 	// the first session that requests agent forwarding.
-	state, sErr := intent.ensureState()
-	if sErr != nil || state == nil {
-		log.Errorf("ssh agent forwarding setup failed (connID=%s): %v", intent.connID, sErr)
-		_, _ = fmt.Fprintf(
-			sess.Stderr(),
-			"warning: ssh agent forwarding unavailable: %v\n",
-			sErr,
-		)
-		return nil, true, sErr
+	state, err := intent.ensureState()
+	if err != nil || state == nil {
+		return nil, err
 	}
 	state.startForwarding(sess)
 	cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", "SSH_AUTH_SOCK", state.sockPath()))
-	return nil, false, nil
+	return noCleanup, nil
 }
 
 // connCallback is invoked once per inbound SSH connection. Outside the

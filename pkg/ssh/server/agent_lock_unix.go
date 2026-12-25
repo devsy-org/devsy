@@ -10,8 +10,6 @@ import (
 	"syscall"
 )
 
-const agentLockFilename = ".owner.lock"
-
 // agentLockFDs keeps the lockfile descriptors for each owned socket dir
 // alive for the lifetime of the process. The kernel auto-releases the
 // flock when the process dies for any reason (including SIGKILL), which is
@@ -58,6 +56,20 @@ func releaseAgentDirLock(dir string) {
 		agentLockFDs = append(agentLockFDs[:i], agentLockFDs[i+1:]...)
 		return
 	}
+}
+
+func ownsLockedAgentDir(dir string) bool {
+	for _, path := range []string{dir, filepath.Join(dir, agentLockFilename)} {
+		info, err := os.Lstat(path)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || int(stat.Uid) != os.Getuid() {
+			return false
+		}
+	}
+	return true
 }
 
 // agentDirIsStale reports whether the agent socket directory's owner is no
