@@ -43,14 +43,38 @@ func idleCommand(command string) bool {
 var devsySubcommands = []string{"internal", "helper"}
 
 func devsyCommand(fields []string) bool {
-	for i := 0; i+1 < len(fields); i++ {
-		name := path.Base(strings.Trim(fields[i], "'\""))
-		if strings.HasPrefix(name, "devsy") &&
-			slices.Contains(devsySubcommands, fields[i+1]) {
-			return true
+	i := executableIndex(fields)
+	return i+1 < len(fields) &&
+		strings.HasPrefix(commandName(fields[i]), "devsy") &&
+		slices.Contains(devsySubcommands, fields[i+1])
+}
+
+var commandWrappers = []string{
+	"sh", "bash", "dash", "zsh", "su", "sudo", "env", "nohup", "setsid", "exec",
+}
+
+func executableIndex(fields []string) int {
+	i := 0
+	for i < len(fields) {
+		name := commandName(fields[i])
+		switch {
+		case name == "su" && slices.Contains(fields[i:], "-c"):
+			i += slices.Index(fields[i:], "-c") + 1
+		case name == "-u":
+			i += 2
+		case slices.Contains(commandWrappers, name),
+			strings.HasPrefix(name, "-"),
+			strings.Contains(fields[i], "="):
+			i++
+		default:
+			return i
 		}
 	}
-	return false
+	return i
+}
+
+func commandName(field string) string {
+	return path.Base(strings.Trim(field, "'\""))
 }
 
 const agentSupervisor = " internal agent-task supervise "
