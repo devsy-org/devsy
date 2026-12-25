@@ -22,6 +22,7 @@
     "change-many-repositories",
     "reproduce-a-bug",
     "go-sdk",
+    "use-from-other-tools",
     "---Coding agents---",
     "agents-overview",
     "mcp-server",

@@ -424,6 +424,7 @@ e2e:
     - { group: unprivileged, label: upgrade, seconds: 10, paths: ["e2e/tests/upgrade/**", "cmd/feature/upgrade.go", "pkg/devcontainer/feature/**", "pkg/image/**"] }
 
     # --- integration: Linux ---
+    - { group: integration, label: tool-contract, seconds: 60, paths: ["e2e/tests/toolcontract/**", "internal/toolcontract/**", "cmd/workspace/**", "cmd/context/**", "cmd/provider/add.go", "cmd/cliruntime/**", "pkg/client/**", "pkg/clierr/**", "pkg/provider/**", "pkg/ssh/**", "pkg/status/**"] }
     - { group: integration, label: docker-context, seconds: 35, test_timeout: 300s, job_timeout_minutes: 10, paths: ["e2e/tests/dockercontext/**", "pkg/docker/**", "pkg/driver/docker/**", "providers/docker/**"] }
     - { group: integration, label: ide, seconds: 190, paths: ["e2e/tests/ide/**", "cmd/ide/**", "cmd/workspace/set_ide.go", "cmd/internal/browser_tunnel.go", "pkg/ide/**", "pkg/ide/opener/**", "pkg/open/**"] }
     - { group: integration, label: machine-provider, seconds: 190, paths: ["e2e/tests/machineprovider/**", "cmd/machine/**", "cmd/provider/**", "pkg/driver/custom/**", "cmd/workspace/up/**", "cmd/workspace/prune.go", "pkg/workspace/**"] }

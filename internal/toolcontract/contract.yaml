@@ -1,0 +1,150 @@
+since: v1.34.0
+
+globalFlags:
+  home: string ""
+  context: string ""
+  provider: string ""
+  result-format: string "auto"
+  log-format: string "auto"
+  log-output: string "auto"
+  log-level: string ""
+  no-status: bool "false"
+  no-host-credentials: bool "false"
+  uid: string ""
+
+commands:
+  context list: {}
+  context get: {}
+  provider add:
+    name: string ""
+    option: stringArray "[]"
+    use: bool "true"
+  provider list: {}
+  workspace up:
+    id: string ""
+    source: string ""
+    ide-launch: auto|headless|skip "auto"
+    git-clone-strategy: cloneStrategy ""
+    mount: stringArray "[]"
+    devcontainer: string ""
+    devcontainer-image: string ""
+    provider-option: stringArray "[]"
+    workspace-env: stringArray "[]"
+    machine-profile: string ""
+    expires-after: duration "0s"
+    on-expiry: string ""
+    trust: bool "false"
+    recreate: bool "false"
+    reset: bool "false"
+    ssh-configure: bool "true"
+    ssh-config: string ""
+    ssh-host-alias: string ""
+  workspace list:
+    skip-platform: bool "false"
+    skip-pro: bool "false"
+  workspace status:
+    container-status: bool "true"
+    timeout: string "30s"
+  workspace describe: {}
+  workspace ssh:
+    stdio: bool "false"
+    user: string ""
+    command: string ""
+    workdir: string ""
+    no-start: bool "false"
+    start-services: bool "true"
+    agent-forwarding: bool "true"
+    set-env: stringArray "[]"
+    send-env: stringArray "[]"
+    forward-ports: stringArray "[]"
+    reverse-forward-ports: stringArray "[]"
+  workspace exec:
+    workspace-folder: string ""
+    remote-env: stringSlice "[]"
+  workspace expire:
+    expires-after: duration "0s"
+    on-expiry: string ""
+  workspace stop: {}
+  workspace delete:
+    ignore-not-found: bool "false"
+    force: bool "false"
+
+exitCodes:
+  success: 0
+  failure: 1
+  workspaceNotRunning: 69
+  workspaceNotFound: 75
+  connectionLost: 76
+  buildFailedRecoverable: 79
+
+errorExitCodes:
+  workspace_not_found: 75
+  workspace_not_running: 69
+  connection_lost: 76
+  BUILD_FAILED_RECOVERABLE: 79
+
+errorCodes:
+  - UNKNOWN
+  - PANIC
+  - BUILD_FAILED_RECOVERABLE
+  - RATE_LIMITED
+  - docker_daemon_unreachable
+  - canceled
+  - deadline_exceeded
+  - unlock_required
+  - unlock_failed
+  - secret_backend_unavailable
+  - secret_store_corrupt
+  - secret_not_found
+  - workspace_not_running
+  - connection_lost
+  - workspace_untrusted
+  - workspace_not_found
+  - provider_version_listing_unsupported
+
+workspaceStates:
+  - Running
+  - Stopped
+  - Busy
+  - NotFound
+
+sshHostSuffix: .devsy
+
+outputs:
+  upResult:
+    kind: string
+    outcome: string
+    containerId: string
+    remoteUser: string
+    remoteWorkspaceFolder: string
+  statusLine:
+    kind: string
+    schemaVersion: number
+    phase: string
+    state: string
+  error:
+    kind: string
+    outcome: string
+    code: string
+    message: string
+    hint: string?
+  workspaceStatus:
+    id: string
+    context: string
+    provider: string
+    state: string
+  workspaceListEntry:
+    id: string
+    uid: string
+    context: string
+    provider.name: string
+    source: object
+    creationTimestamp: string
+    lastUsed: string
+    displayName: string
+    effectiveDisplayName: string
+    preferredSSHHost: string
+    canonicalSSHHost: string
+  contextListEntry:
+    name: string
+    default: bool

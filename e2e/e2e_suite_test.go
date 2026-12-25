@@ -39,6 +39,7 @@ import (
 	_ "github.com/devsy-org/devsy/e2e/tests/snapshot"
 	_ "github.com/devsy-org/devsy/e2e/tests/ssh"
 	_ "github.com/devsy-org/devsy/e2e/tests/template"
+	_ "github.com/devsy-org/devsy/e2e/tests/toolcontract"
 	_ "github.com/devsy-org/devsy/e2e/tests/tunnel"
 	_ "github.com/devsy-org/devsy/e2e/tests/up"
 	_ "github.com/devsy-org/devsy/e2e/tests/up-features"
