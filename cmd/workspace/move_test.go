@@ -28,6 +28,20 @@ func (s *MoveSuite) TestUserProcessesLeavesOutTheContainersOwn() {
 	s.Equal([]string{"node server.js", "claude --resume"}, userProcesses(processes))
 }
 
+func (s *MoveSuite) TestOnlyTheExecutableMakesAProcessDevsys() {
+	processes := []string{
+		"1 sh -c '/usr/local/bin/devsy' internal agent container daemon",
+		"2 su root -c /usr/local/bin/devsy helper ssh-server",
+		"3 sudo -E -u dev devsy internal agent container daemon",
+		"4 node server.js /workspaces/devsy internal",
+		"5 sh -c cat /usr/local/bin/devsy internal",
+	}
+	s.Equal([]string{
+		"node server.js /workspaces/devsy internal",
+		"sh -c cat /usr/local/bin/devsy internal",
+	}, userProcesses(processes))
+}
+
 func (s *MoveSuite) TestRefusesRunningProgramsUnlessAsked() {
 	journal := &workspacemove.Journal{Containers: []workspacemove.ContainerPlan{{
 		Name:      "devsy-x",
