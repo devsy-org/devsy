@@ -59,13 +59,14 @@ func TestSweepEndsTheOldestWaitingSessionBeyondTheLimit(t *testing.T) {
 	sweepSessions(dir, 1)
 
 	select {
-	case <-older:
+	case err := <-older:
+		require.Error(t, err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("the oldest waiting session was not ended")
 	}
 	select {
-	case <-newer:
-		t.Fatal("the newest waiting session was ended too")
+	case err := <-newer:
+		t.Fatalf("the newest waiting session was ended too: %v", err)
 	case <-time.After(300 * time.Millisecond):
 	}
 }
