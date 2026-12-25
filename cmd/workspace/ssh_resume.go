@@ -11,13 +11,14 @@ import (
 	"os/signal"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
-	"github.com/devsy-org/devsy/cmd/machine"
 	"github.com/devsy-org/devsy/internal/resume"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/exitcode"
 	"github.com/devsy-org/devsy/pkg/log"
 	devssh "github.com/devsy-org/devsy/pkg/ssh"
 	"github.com/devsy-org/devsy/pkg/tunnel"
@@ -31,11 +32,13 @@ const (
 	resumeBannerLimit    = 64
 	resumeReattachLimit  = 20 * time.Second
 	resumeTeardownLimit  = 5 * time.Second
+	resumeOutcomeLimit   = 15 * time.Second
 	resumeRetryMin       = time.Second
 	resumeRetryMax       = 5 * time.Second
 	resumeDefaultGiveUp  = time.Hour
 	resumeSessionIDBytes = 16
 	resumeCloseLimit     = 2 * time.Second
+	signalExitBase       = 128
 )
 
 var errResumeUnsupported = errors.New("the workspace agent cannot resume sessions")
@@ -51,12 +54,39 @@ type stdioResume struct {
 	done   chan struct{}
 	result error
 
-	mu       sync.Mutex
-	started  bool
-	legacy   bool
-	gone     bool
+	mu      sync.Mutex
+	started bool
+	legacy  bool
+	gone    bool
+}
+
+type attemptState struct {
 	attached chan struct{}
 	detached chan struct{}
+
+	attachedOnce sync.Once
+	detachedOnce sync.Once
+}
+
+func newAttemptState() *attemptState {
+	return &attemptState{attached: make(chan struct{}), detached: make(chan struct{})}
+}
+
+func (a *attemptState) markAttached() { a.attachedOnce.Do(func() { close(a.attached) }) }
+
+func (a *attemptState) markDetached() { a.detachedOnce.Do(func() { close(a.detached) }) }
+
+type attemptKey struct{}
+
+func withAttempt(ctx context.Context, attempt *attemptState) context.Context {
+	return context.WithValue(ctx, attemptKey{}, attempt)
+}
+
+func attemptFrom(ctx context.Context) *attemptState {
+	if attempt, ok := ctx.Value(attemptKey{}).(*attemptState); ok {
+		return attempt
+	}
+	return newAttemptState()
 }
 
 func resumeEnabled() bool {
@@ -90,14 +120,6 @@ func newStdioResume(stdin io.Reader, stdout io.Writer) (*stdioResume, error) {
 	}, nil
 }
 
-func (r *stdioResume) beginAttempt() (attached, detached chan struct{}) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.attached = make(chan struct{})
-	r.detached = make(chan struct{})
-	return r.attached, r.detached
-}
-
 func (r *stdioResume) state() (started, legacy, gone bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -124,10 +146,8 @@ func (t *resumeTransport) Close() error {
 }
 
 func (r *stdioResume) serve(ctx context.Context, run devssh.RunOptions) error {
-	r.mu.Lock()
-	detached := r.detached
-	r.mu.Unlock()
-	defer close(detached)
+	attempt := attemptFrom(ctx)
+	defer attempt.markDetached()
 
 	sessionCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -143,22 +163,24 @@ func (r *stdioResume) serve(ctx context.Context, run devssh.RunOptions) error {
 		_ = outWriter.Close()
 	}
 	defer closeAll()
+	stopClose := context.AfterFunc(ctx, closeAll)
+	defer stopClose()
 	go func() {
 		err := devssh.Run(sessionCtx, run)
 		_ = outWriter.CloseWithError(errors.Join(io.EOF, err))
 	}()
 
 	banner, err := readResumeBanner(outReader)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if err != nil {
 		return r.bannerFailed(err)
 	}
 	if banner != resume.BannerReady {
-		r.mu.Lock()
-		r.gone = true
-		r.mu.Unlock()
-		return clierr.ErrConnectionLost
+		return r.sessionGone()
 	}
-	r.markAttached()
+	r.markAttached(attempt)
 	return r.stream.Attach(&resumeTransport{Reader: outReader, Writer: inWriter, close: closeAll})
 }
 
@@ -170,18 +192,27 @@ func (r *stdioResume) bannerFailed(err error) error {
 	return errResumeUnsupported
 }
 
-func (r *stdioResume) markAttached() {
+func (r *stdioResume) sessionGone() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.started {
+		return errResumeUnsupported
+	}
+	r.gone = true
+	return clierr.ErrConnectionLost
+}
+
+func (r *stdioResume) markAttached(attempt *attemptState) {
 	r.mu.Lock()
 	first := !r.started
 	r.started = true
-	attached := r.attached
 	r.mu.Unlock()
 	if first {
 		go r.runStart()
 	} else {
 		log.Infof("Reconnected to the workspace")
 	}
-	close(attached)
+	attempt.markAttached()
 }
 
 func (r *stdioResume) runStart() {
@@ -200,7 +231,8 @@ func (r *stdioResume) setStart(start func()) {
 func (r *stdioResume) outcome() error {
 	select {
 	case <-r.done:
-	case <-time.After(resumeTeardownLimit):
+	case <-time.After(resumeOutcomeLimit):
+		return clierr.ErrConnectionLost
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -214,57 +246,6 @@ func (r *stdioResume) finish(err error) {
 	_ = r.stream.Close()
 }
 
-func (cmd *SSHCmd) runInteractiveResumable(
-	ctx context.Context,
-	server tunnel.ServerCommandOptions,
-	params runInteractiveTunnelSessionParams,
-) error {
-	session := cmd.resume
-	session.setStart(func() {
-		session.finish(cmd.runInteractiveOverStream(session, params))
-	})
-	err := session.serve(ctx, devssh.RunOptions{
-		Client:  params.containerClient,
-		Command: tunnel.BuildSSHServerCommand(session.sessionOptions(server)),
-		Stderr:  params.writer,
-		EnvVars: params.envVars,
-	})
-	if !errors.Is(err, errResumeUnsupported) {
-		return err
-	}
-	log.Debugf("workspace agent does not resume sessions, using a plain connection")
-	session.markLegacy()
-	return cmd.runInteractiveTunnelSession(ctx, params)
-}
-
-func (cmd *SSHCmd) runInteractiveOverStream(
-	session *stdioResume,
-	params runInteractiveTunnelSessionParams,
-) error {
-	return machine.StartSSHSession(session.base(), machine.StartSSHSessionOptions{
-		User:    cmd.User,
-		Command: cmd.Command,
-		AgentForwarding: cmd.AgentForwarding &&
-			params.devsyConfig.ContextOption(
-				config.ContextOptionSSHAgentForwarding,
-			) == config.BoolTrue,
-		SessionOptions: machine.SSHSessionOptions{
-			TermMode:        cmd.TermMode,
-			InstallTerminfo: cmd.InstallTerminfo,
-			EnvVars:         params.envVars,
-		},
-		Exec: func(_ context.Context, stdin io.Reader, stdout io.Writer, _ io.Writer) error {
-			go func() {
-				_, _ = io.Copy(session.stream, stdin)
-				_ = session.stream.Close()
-			}()
-			_, _ = io.Copy(stdout, session.stream)
-			return nil
-		},
-		Stderr: os.Stderr,
-	})
-}
-
 func (r *stdioResume) pump() {
 	go func() {
 		_, _ = io.Copy(r.stream, r.stdin)
@@ -273,12 +254,11 @@ func (r *stdioResume) pump() {
 	_, _ = io.Copy(r.stdout, r.stream)
 }
 
-func (r *stdioResume) markLegacy() {
+func (r *stdioResume) markLegacy(attempt *attemptState) {
 	r.mu.Lock()
 	r.legacy = true
-	attached := r.attached
 	r.mu.Unlock()
-	close(attached)
+	attempt.markAttached()
 }
 
 func readResumeBanner(reader io.Reader) (string, error) {
@@ -311,7 +291,7 @@ func (cmd *SSHCmd) runStdioTunnel(
 			return err
 		}
 		log.Debugf("workspace agent does not resume sessions, using a plain connection")
-		cmd.resume.markLegacy()
+		cmd.resume.markLegacy(attemptFrom(ctx))
 	}
 	cmd.watchStdioConnection(ctx, containerClient)
 	run.Command = tunnel.BuildSSHServerCommand(server)
@@ -333,9 +313,9 @@ func (cmd *SSHCmd) runResumable(
 	cmd.resume = session
 	if cmd.Stdio {
 		session.start = session.pump
-		stopSignals := closeSessionOnSignal(session.stream, cmd.exitFunc())
-		defer stopSignals()
 	}
+	stopSignals := closeSessionOnSignal(session.stream, cmd.restoreLostTerminal, cmd.exitFunc())
+	defer stopSignals()
 	stopFail := context.AfterFunc(ctx, func() { session.stream.Fail(context.Cause(ctx)) })
 	defer stopFail()
 	retry := resumeRetry{giveUp: resumeGiveUp(), delay: resumeRetryMin}
@@ -406,14 +386,16 @@ func (cmd *SSHCmd) resumeAttempt(
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
 ) (bool, error) {
-	attached, detached := cmd.resume.beginAttempt()
+	attempt := newAttemptState()
+	attached, detached := attempt.attached, attempt.detached
 	started, _, _ := cmd.resume.state()
 	attemptCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	cmd.dropConnection = cancel
+	own := *cmd
+	own.dropConnection = cancel
 
 	result := make(chan error, 1)
-	go func() { result <- cmd.run(attemptCtx, devsyConfig, client) }()
+	go func() { result <- own.run(withAttempt(attemptCtx, attempt), devsyConfig, client) }()
 
 	var limit <-chan time.Time
 	if started {
@@ -477,25 +459,34 @@ func (cmd *SSHCmd) exitFunc() func(int) {
 	return os.Exit
 }
 
-func closeSessionOnSignal(stream *resume.Stream, exit func(int)) func() {
+func closeSessionOnSignal(stream *resume.Stream, restore func(), exit func(int)) func() {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, sessionEndSignals()...)
 	done := make(chan struct{})
 	go func() {
+		var received os.Signal
 		select {
 		case <-done:
 			return
-		case <-signals:
+		case received = <-signals:
 		}
 		_ = stream.Close()
 		deadline := time.Now().Add(resumeCloseLimit)
 		for !stream.RemoteClosed() && stream.DetachedFor() == 0 && time.Now().Before(deadline) {
 			time.Sleep(20 * time.Millisecond)
 		}
-		exit(0)
+		restore()
+		exit(signalExitCode(received))
 	}()
 	return func() {
 		signal.Stop(signals)
 		close(done)
 	}
+}
+
+func signalExitCode(received os.Signal) int {
+	if number, ok := received.(syscall.Signal); ok {
+		return signalExitBase + int(number)
+	}
+	return exitcode.Failure
 }

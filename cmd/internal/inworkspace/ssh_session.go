@@ -198,7 +198,7 @@ func (cmd *sshServerCmd) hostSession(ctx context.Context, server sshserver.Serve
 	stream := resume.NewStream(resume.Options{SilenceLimit: sessionSilenceLimit})
 	go acceptSessionTransports(listener, stream)
 	var abandoned atomic.Bool
-	go func() { abandoned.Store(cmd.endAbandonedSession(ctx, stream, files)) }()
+	go cmd.endAbandonedSession(ctx, stream, files, &abandoned)
 
 	_ = server.Serve(newSingleConnListener(resume.NewConn(stream, "session:"+cmd.session)))
 	_ = stream.Close()
@@ -227,24 +227,27 @@ func (cmd *sshServerCmd) endAbandonedSession(
 	ctx context.Context,
 	stream *resume.Stream,
 	files *sessionFiles,
-) bool {
+	abandoned *atomic.Bool,
+) {
 	ticker := time.NewTicker(sessionGraceInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			abandoned.Store(true)
 			stream.Fail(context.Cause(ctx))
-			return true
+			return
 		case <-ticker.C:
 		}
 		if stream.Finished() {
-			return false
+			return
 		}
 		waiting := stream.DetachedFor()
 		files.noteWaiting(waiting)
 		if waiting > cmd.sessionGrace {
+			abandoned.Store(true)
 			stream.Fail(errSessionGrace)
-			return true
+			return
 		}
 	}
 }

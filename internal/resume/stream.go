@@ -237,7 +237,9 @@ func (s *Stream) Attach(transport io.ReadWriteCloser) error {
 	return fmt.Errorf("%w: %w", ErrTransportLost, errors.Join(writeErr, rerr))
 }
 
-func (s *Stream) handshake(transport io.ReadWriter) error {
+func (s *Stream) handshake(transport io.ReadWriteCloser) error {
+	stuck := time.AfterFunc(s.opts.SilenceLimit, func() { _ = transport.Close() })
+	defer stuck.Stop()
 	s.mu.Lock()
 	received := s.received
 	s.mu.Unlock()
