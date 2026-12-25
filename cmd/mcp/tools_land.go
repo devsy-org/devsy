@@ -28,6 +28,11 @@ type landOutput struct {
 	Results []land.Record `json:"results"`
 }
 
+type partialLanding struct {
+	ErrorPayload
+	Results []land.Record `json:"results"`
+}
+
 func (cmd *ServeCmd) landWorkspaces() (batch.Workspaces, error) {
 	devsyConfig, err := config.LoadConfig(cmd.Context, cmd.Provider)
 	if err != nil {
@@ -105,6 +110,10 @@ func registerLandTool(s *sdkmcp.Server, cmd *ServeCmd) {
 			failed := errorResult(err)
 			if len(out.Results) > 0 {
 				failed.Content = append(failed.Content, jsonText(out).Content...)
+				failed.StructuredContent = partialLanding{
+					ErrorPayload: ClassifyError(err),
+					Results:      out.Results,
+				}
 			}
 			return failed, nil, nil
 		}

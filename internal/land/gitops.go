@@ -2,6 +2,7 @@ package land
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 func (l *lander) checkedOut(ref string) bool {
@@ -102,19 +104,23 @@ func (l *lander) whoTouched(files []string) string {
 	return " (by " + strings.Join(who, ", ") + ")"
 }
 
+func (l *lander) refSpace() string {
+	return "refs/devsy/land/" + hex.EncodeToString([]byte(l.req.Onto)) + "/"
+}
+
 func (l *lander) prepare(tip string, results ...string) error {
 	repo := l.req.Repo
 	for i, result := range results {
 		if _, err := git(
 			repo,
 			"update-ref",
-			fmt.Sprintf("refs/devsy/land/result-%d", i),
+			fmt.Sprintf("%sresult-%d", l.refSpace(), i),
 			result,
 		); err != nil {
 			return err
 		}
 	}
-	if _, err := git(repo, "update-ref", "refs/devsy/land/tip", tip); err != nil {
+	if _, err := git(repo, "update-ref", l.refSpace()+"tip", tip); err != nil {
 		return err
 	}
 	if _, err := os.Stat(filepath.Join(l.scratch, ".git")); err != nil {
@@ -133,7 +139,7 @@ func (l *lander) prepare(tip string, results ...string) error {
 		"fetch",
 		"-q",
 		"origin",
-		"+refs/devsy/land/*:refs/devsy/land/*",
+		"+"+l.refSpace()+"*:"+l.refSpace()+"*",
 	); err != nil {
 		return err
 	}
@@ -185,7 +191,7 @@ func (l *lander) runChecks(
 			"%s-%s-%s.log",
 			time.Now().UTC().Format("150405.000"),
 			label,
-			check.Name,
+			fileSafe(check.Name),
 		)
 		logFile := filepath.Join(l.dir, "logs", name)
 		l.record.Evidence = append(l.record.Evidence, logFile)
@@ -195,6 +201,15 @@ func (l *lander) runChecks(
 		}
 	}
 	return Check{}, "", true
+}
+
+func fileSafe(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '-' || r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return '_'
+	}, name)
 }
 
 func (l *lander) advance(tip string) (candidate string, moved bool, err error) {
@@ -207,7 +222,7 @@ func (l *lander) advance(tip string) (candidate string, moved bool, err error) {
 		"-q",
 		"-f",
 		"origin",
-		candidate+":refs/devsy/land/candidate",
+		candidate+":"+l.refSpace()+"candidate",
 	); err != nil {
 		return "", false, err
 	}
