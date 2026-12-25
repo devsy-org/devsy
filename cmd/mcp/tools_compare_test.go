@@ -1,9 +1,12 @@
 package mcp
 
 import (
+	"os"
 	"testing"
 
+	comparecmd "github.com/devsy-org/devsy/cmd/compare"
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/compare"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -15,9 +18,11 @@ func TestCompareStartBuildsTheCommandAndNeedsPermissionForTrust(t *testing.T) {
 		Tries: 2, TestCommand: "make test", TimeoutSeconds: 90, TrustRepository: true,
 	}
 	var started []string
-	start := func(args []string, _ string) error {
+	start := func(args []string, _ string) (<-chan error, error) {
 		started = args
-		return nil
+		store, err := comparecmd.OpenStore(&flags.GlobalFlags{})
+		require.NoError(t, err)
+		return nil, store.Save(&compare.Comparison{Name: args[2]})
 	}
 
 	_, err := (&ServeCmd{GlobalFlags: &flags.GlobalFlags{}}).compareStart(in, start)
@@ -38,4 +43,19 @@ func TestCompareStartBuildsTheCommandAndNeedsPermissionForTrust(t *testing.T) {
 	require.Error(t, err)
 	_, err = cmd.compareStatus(t.Context(), "missing")
 	require.Error(t, err)
+}
+
+func TestCompareStartReportsARunThatExitsAtOnce(t *testing.T) {
+	t.Setenv("DEVSY_HOME", t.TempDir())
+	start := func(_ []string, logPath string) (<-chan error, error) {
+		require.NoError(t, os.WriteFile(logPath, []byte("unknown agent \"nope\""), 0o600))
+		exited := make(chan error, 1)
+		exited <- nil
+		return exited, nil
+	}
+
+	_, err := (&ServeCmd{GlobalFlags: &flags.GlobalFlags{}}).compareStart(
+		compareStartInput{Name: "bad", Source: "/repo", Task: "t", Agents: []string{"nope"}}, start)
+
+	assert.ErrorContains(t, err, "unknown agent")
 }

@@ -206,6 +206,9 @@ func (run *candidateRun) settle(result outcome, saveErr error) outcome {
 			"still running?): " + saveErr.Error()
 	case saveErr != nil:
 		run.note("error: " + saveErr.Error())
+	case result.state == StateNoLogin && run.cand.Files > 0:
+		result.state = StateFailed
+		result.text = fmt.Sprintf("the agent exited with status %d", result.code)
 	case result.state == StateChanged && run.cand.Files == 0:
 		result.state = StateUnchanged
 	}
@@ -372,9 +375,9 @@ func (t *tailWriter) last() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	lines := strings.Split(strings.TrimSpace(string(t.data)), "\n")
-	line := strings.TrimSpace(batch.Printable(lines[len(lines)-1]))
+	line := strings.ToValidUTF8(strings.TrimSpace(batch.Printable(lines[len(lines)-1])), "")
 	if len(line) > maxOutputNote {
-		line = line[:maxOutputNote] + "..."
+		line = shorten(line, maxOutputNote) + "..."
 	}
 	return line
 }

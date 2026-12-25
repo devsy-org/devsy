@@ -1,12 +1,15 @@
 package compare
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/devsy-org/devsy/internal/batch"
 )
@@ -37,6 +40,9 @@ const (
 	DefaultTimeout  = time.Hour
 	maxTaskBytes    = 256 << 10
 	maxOutputNote   = 160
+
+	workspaceNameLength = 48
+	workspaceHashLength = 6
 )
 
 type Agent struct {
@@ -138,7 +144,7 @@ func New(name string, opts Options) (*Comparison, error) {
 			}
 			c.Candidates = append(c.Candidates, &Candidate{
 				ID: id, Agent: agent.Name, Try: try,
-				Workspace: "cmp-" + name + "-" + id, State: StatePending,
+				Workspace: workspaceID(name, id), State: StatePending,
 			})
 		}
 	}
@@ -147,6 +153,24 @@ func New(name string, opts Options) (*Comparison, error) {
 			"%d candidates asked for, at most %d", len(c.Candidates), MaxCandidates)
 	}
 	return c, nil
+}
+
+func workspaceID(name, candidate string) string {
+	sum := sha256.Sum256([]byte(name + "\x00" + candidate))
+	suffix := "-" + hex.EncodeToString(sum[:])[:workspaceHashLength]
+	readable := "cmp-" + name + "-" + candidate
+	readable = readable[:min(len(readable), workspaceNameLength-len(suffix))]
+	return strings.TrimRight(readable, "-") + suffix
+}
+
+func shorten(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	for limit > 0 && !utf8.RuneStart(text[limit]) {
+		limit--
+	}
+	return text[:limit]
 }
 
 func (o *Options) validate() error {
