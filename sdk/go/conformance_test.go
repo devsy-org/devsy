@@ -102,6 +102,8 @@ func runCase(t *testing.T, c conformanceCase) {
 	}
 }
 
+const nameKey = "name"
+
 type operation func(context.Context, *Client, conformanceInput, *conformanceOutcome) error
 
 var operations = map[string]operation{
@@ -127,7 +129,7 @@ var operations = map[string]operation{
 		list, err := c.List(ctx)
 		names := []map[string]string{}
 		for _, entry := range list {
-			names = append(names, map[string]string{"name": entry.Name, "provider": entry.Provider})
+			names = append(names, map[string]string{nameKey: entry.Name, "provider": entry.Provider})
 		}
 		o.result = names
 		return err
@@ -203,7 +205,7 @@ func taskFields(task *AgentTask) any {
 		return nil
 	}
 	return map[string]string{
-		"name": task.Name, "status": task.Status,
+		nameKey: task.Name, "status": task.Status,
 		"branch": task.KeptBranch, "deliveredTo": task.DeliveredTo,
 	}
 }
@@ -271,7 +273,7 @@ func workspaceFields(w *Workspace) any {
 		return nil
 	}
 	return map[string]string{
-		"name": w.Name, "containerId": w.ContainerID, "user": w.User, "folder": w.Folder,
+		nameKey: w.Name, "containerId": w.ContainerID, "user": w.User, "folder": w.Folder,
 	}
 }
 
