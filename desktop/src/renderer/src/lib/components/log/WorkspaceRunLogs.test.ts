@@ -63,6 +63,23 @@ describe("WorkspaceRunLogs", () => {
     expect(ui.getByText(/exit code 1/)).toBeTruthy()
   })
 
+  it("updates the run list when the selected run finishes", async () => {
+    const answer = mockInvoke.getMockImplementation()
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      const result = await answer?.(cmd, args)
+      if (cmd !== "workspace_log_runs") return result
+      const listed = result as ReturnType<typeof mockLogRuns>
+      return {
+        ...listed,
+        runs: listed.runs.map((run) => ({ ...run, commandState: "running" })),
+      }
+    })
+    const ui = mount(base)
+    await waitFor(() => expect(ui.getByText("Command failed")).toBeTruthy())
+    const selected = ui.container.querySelector("option")
+    expect(selected?.textContent).toMatch(/- failed$/)
+  })
+
   it("shows a skipped step reason even with zero output", async () => {
     const ui = mount({
       ...base,
