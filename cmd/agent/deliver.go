@@ -183,9 +183,29 @@ func (c *client) receiver(
 }
 
 func (c *client) keep(ctx context.Context, target [2]string, branch, source string) error {
-	to, err := c.receiver(ctx, target, branch, source)
+	view, err := c.kept(ctx, target, branch, source)
 	if err != nil {
 		return err
+	}
+	isJSON, err := c.jsonMode()
+	if err != nil {
+		return err
+	}
+	if isJSON {
+		return printJSON(os.Stdout, view)
+	}
+	return c.print(os.Stdout, []View{view})
+}
+
+func (c *client) kept(
+	ctx context.Context,
+	target [2]string,
+	branch, source string,
+) (View, error) {
+	view := View{Workspace: target[0]}
+	to, err := c.receiver(ctx, target, branch, source)
+	if err != nil {
+		return view, err
 	}
 	request := []string{"keep"}
 	if branch != "" {
@@ -196,13 +216,11 @@ func (c *client) keep(ctx context.Context, target [2]string, branch, source stri
 	}
 	reply, err := c.call(ctx, target[0], "", request...)
 	if err != nil {
-		return err
+		return view, err
 	}
-	view := taskView{Workspace: target[0], State: reply.State}
-	if view.DeliveredTo, err = c.arrive(ctx, target[0], reply.State, to); err != nil {
-		return err
-	}
-	return c.print(os.Stdout, []taskView{view})
+	view.State = reply.State
+	view.DeliveredTo, err = c.arrive(ctx, target[0], reply.State, to)
+	return view, err
 }
 
 func (c *client) arrive(

@@ -212,7 +212,7 @@ func (c *client) started(ws string, state *agenttask.State) error {
 		return err
 	}
 	if isJSON {
-		return printJSON(os.Stdout, taskView{Workspace: ws, State: state})
+		return printJSON(os.Stdout, View{Workspace: ws, State: state})
 	}
 	_, _ = fmt.Fprintf(os.Stderr,
 		"Task %s is running in %s. You can close this terminal.\n"+
