@@ -50,6 +50,12 @@ local Git repository (experimental). `compare_status`, `compare_answer`,
 candidate does not finish, `compare` raises a `DevsyError` whose `comparison`
 holds the result.
 
+`agent_start` starts an agent that keeps working in a running workspace after the
+call returns (experimental). `agent_status` reads how it goes, `agent_answer`
+answers its question, `agent_diff` shows what it changed and `agent_keep` keeps the
+result, with `branch` also as a git branch in your local repository, ready for
+`devsy branch merge`.
+
 ## Security
 
 The defaults and limits are the same as in the

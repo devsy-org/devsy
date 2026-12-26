@@ -35,6 +35,26 @@ class Summary:
 
 
 @dataclass(frozen=True)
+class AgentTask:
+    workspace: str
+    name: str
+    status: str
+    agent: str = ""
+    task: str = ""
+    question: str = ""
+    last_output: str = ""
+    error: str = ""
+    files: int = 0
+    added: int = 0
+    removed: int = 0
+    kept: bool = False
+    kept_branch: str = ""
+    kept_commit: str = ""
+    delivered_to: str = ""
+    unreachable: str = ""
+
+
+@dataclass(frozen=True)
 class Candidate:
     id: str
     agent: str
@@ -81,6 +101,7 @@ class TerminalCommand:
 
 
 _Summaries = list[Summary]
+_AgentTasks = list[AgentTask]
 _Args = list[str]
 
 _WORKSPACE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -199,6 +220,94 @@ class Client:
         _check_name(name)
         flags = ["--force"] if force else []
         self._call(["workspace", "delete", name, *flags], timeout)
+
+    def agent_start(
+        self,
+        workspace: str,
+        task: str,
+        agent: str,
+        *,
+        name: str | None = None,
+        pass_env: Sequence[str] = (),
+        timeout_after: timedelta | None = None,
+        replace: bool = False,
+        waiting_exit: int | None = None,
+        login_exit: int | None = None,
+        log: Sink | None = None,
+        timeout: float | None = None,
+    ) -> AgentTask:
+        _check_task(workspace, name)
+        if not task or not agent:
+            raise ValueError("a task and an agent are required")
+        flags = [
+            f"--task={task}",
+            f"--agent={agent}",
+            *(f"--pass-env={each}" for each in pass_env),
+            *_flag("--name", name),
+            *_flag("--waiting-exit", str(waiting_exit) if waiting_exit else None),
+            *_flag("--login-exit", str(login_exit) if login_exit else None),
+            *_flag("--timeout", _duration(timeout_after)),
+            *(["--replace"] if replace else []),
+        ]
+        args = ["agent", "start", *flags, "--", workspace]
+        return self._agent_task(Invocation(args, timeout, stderr=log))
+
+    def agent_status(
+        self,
+        workspace: str | None = None,
+        name: str | None = None,
+        *,
+        timeout: float | None = None,
+    ) -> _AgentTasks:
+        target: list[str] = []
+        if workspace or name:
+            _check_task(workspace or "", name)
+            target = _task_target(workspace or "", name)
+        out = self._call(["agent", "status", *target], timeout)
+        return [_agent_task(item) for item in json.loads(out)]
+
+    def agent_answer(
+        self,
+        workspace: str,
+        answer: str,
+        *,
+        name: str | None = None,
+        pass_env: Sequence[str] = (),
+        timeout: float | None = None,
+    ) -> AgentTask:
+        _check_task(workspace, name)
+        if not answer:
+            raise ValueError("an answer is required")
+        flags = [*(f"--pass-env={each}" for each in pass_env), *_flag("--name", name)]
+        args = ["agent", "answer", *flags, "--", workspace, answer]
+        return self._agent_task(Invocation(args, timeout))
+
+    def agent_diff(
+        self, workspace: str, name: str | None = None, *, timeout: float | None = None
+    ) -> str:
+        _check_task(workspace, name)
+        args = ["agent", "diff", *_task_target(workspace, name)]
+        return self._call(args, timeout).decode()
+
+    def agent_keep(
+        self,
+        workspace: str,
+        *,
+        name: str | None = None,
+        branch: str | None = None,
+        source: str | None = None,
+        timeout: float | None = None,
+    ) -> AgentTask:
+        _check_task(workspace, name)
+        flags = [*_flag("--branch", branch), *_flag("--source", source)]
+        args = ["agent", "keep", *flags, *_task_target(workspace, name)]
+        return self._agent_task(Invocation(args, timeout))
+
+    def _agent_task(self, invocation: Invocation) -> AgentTask:
+        outcome = self._invoke(invocation)
+        if outcome.error:
+            raise outcome.error
+        return _agent_task(json.loads(outcome.stdout))
 
     def compare(
         self,
@@ -508,6 +617,37 @@ def _check_name(name: str) -> None:
         raise ValueError(
             f'invalid workspace name "{name}": use lowercase letters, digits and dashes'
         )
+
+
+def _check_task(workspace: str, name: str | None) -> None:
+    _check_name(workspace)
+    if name:
+        _check_name(name)
+
+
+def _task_target(workspace: str, name: str | None) -> list[str]:
+    return ["--", workspace, *([name] if name else [])]
+
+
+def _agent_task(item: Mapping[str, Any]) -> AgentTask:
+    return AgentTask(
+        workspace=item["workspace"],
+        name=item.get("name", ""),
+        status=item.get("status", ""),
+        agent=item.get("agent", ""),
+        task=item.get("task", ""),
+        question=item.get("question", ""),
+        last_output=item.get("lastOutput", ""),
+        error=item.get("error", ""),
+        files=item.get("files", 0),
+        added=item.get("added", 0),
+        removed=item.get("removed", 0),
+        kept=item.get("kept", False),
+        kept_branch=item.get("keptBranch", ""),
+        kept_commit=item.get("keptCommit", ""),
+        delivered_to=item.get("deliveredTo", ""),
+        unreachable=item.get("unreachable", ""),
+    )
 
 
 def _trust_flag(trusted: bool) -> str:
