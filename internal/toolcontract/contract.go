@@ -20,8 +20,15 @@ type Contract struct {
 	ErrorExitCodes  map[string]int               `json:"errorExitCodes"`
 	ErrorCodes      []string                     `json:"errorCodes"`
 	WorkspaceStates []string                     `json:"workspaceStates"`
+	AgentTaskStates []string                     `json:"agentTaskStates"`
+	MCPTools        map[string]ToolInput         `json:"mcpTools"`
 	SSHHostSuffix   string                       `json:"sshHostSuffix"`
 	Outputs         map[string]map[string]string `json:"outputs"`
+}
+
+type ToolInput struct {
+	Required []string `json:"required"`
+	Optional []string `json:"optional"`
 }
 
 type Flag struct {
