@@ -1026,3 +1026,14 @@ func TestTestFilesNamedByTheContractAreProtectedAndCheckedFilesStayPut(t *testin
 		t.Fatalf("failed on %q", failed)
 	}
 }
+
+func TestLinksFollowTheDocumentBase(t *testing.T) {
+	here, err := url.Parse("http://site.test/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := linksOn(here, `<base href="/docs/"><a href="topic">Topic</a>`, "http://site.test")
+	if !slices.Contains(got, "http://site.test/docs/topic") {
+		t.Fatalf("links = %v", got)
+	}
+}

@@ -111,12 +111,15 @@ func closing(cfg settings, stdout io.Writer) error {
 }
 
 func writeCSV(path string, lines [][]string) error {
-	file, err := os.Create(path)
+	file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".part-")
 	if err != nil {
 		return err
 	}
-	defer func() { _ = file.Close() }()
-	return csv.NewWriter(file).WriteAll(lines)
+	if err := errors.Join(csv.NewWriter(file).WriteAll(lines), file.Close()); err != nil {
+		_ = os.Remove(file.Name())
+		return err
+	}
+	return os.Rename(file.Name(), path)
 }
 
 func readCSV(path string) ([][]string, error) {

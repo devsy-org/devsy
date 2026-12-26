@@ -78,6 +78,8 @@ func (l *loop) photographOnce(ctx context.Context, url, out, viewport string) er
 		"--window-size="+strings.Replace(viewport, "x", ",", 1),
 		"--user-data-dir="+profile, "--screenshot="+out, url,
 	)
+	cmd.WaitDelay = killGrace
+	ownProcessGroup(cmd)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("screenshot of %s: %w: %s", url, err, lastBytes(output, failureTail/2))
 	}

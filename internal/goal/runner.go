@@ -85,6 +85,9 @@ func treeState(ctx context.Context, dir string) (string, error) {
 	_ = os.Remove(index.Name())
 	defer func() { _ = os.Remove(index.Name()) }()
 	env := []string{"GIT_INDEX_FILE=" + index.Name()}
+	if _, err := gitEnv(ctx, dir, env, "read-tree", "HEAD"); err != nil {
+		return "", err
+	}
 	if _, err := gitEnv(ctx, dir, env, "add", "-A", "."); err != nil {
 		return "", err
 	}
