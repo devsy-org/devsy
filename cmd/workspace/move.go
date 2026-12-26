@@ -13,6 +13,7 @@ import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/devcontainer"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/internal/workspacemove"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -97,7 +98,19 @@ func (cmd *MoveCmd) Run(ctx context.Context, name string) error {
 	case cmd.Resume:
 		return job.resume(ctx)
 	}
+	if err := job.refuseLimited(); err != nil {
+		return err
+	}
 	return job.start(ctx)
+}
+
+func (j *moveJob) refuseLimited() error {
+	state, err := netlimit.Load(j.workspace.Context, j.workspace.ID)
+	if err != nil || state == nil {
+		return err
+	}
+	return fmt.Errorf("a move would drop the limit of %s; remove it first with "+
+		"'devsy workspace limit %s --off'", j.workspace.ID, j.workspace.ID)
 }
 
 func (cmd *MoveCmd) job(name string) (*moveJob, error) {

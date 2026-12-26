@@ -53,6 +53,10 @@ func (t *Tasks) Start(ctx context.Context, in StartRequest) (View, error) {
 		passEnv: in.PassEnv, timeout: in.Timeout, replace: in.Replace,
 		waitingExit: in.WaitingExit, loginExit: in.LoginExit,
 	}
+	var err error
+	if cmd.provided, err = t.client.heldKeys(in.Workspace, in.PassEnv); err != nil {
+		return view, err
+	}
 	request, err := cmd.request()
 	if err != nil {
 		return view, err
@@ -83,6 +87,9 @@ func (t *Tasks) Answer(
 	passEnv []string,
 ) (View, error) {
 	view := View{Workspace: ref.Workspace}
+	if _, err := t.client.heldKeys(ref.Workspace, passEnv); err != nil {
+		return view, err
+	}
 	env, err := batch.PassedEnv(passEnv)
 	if err != nil {
 		return view, err

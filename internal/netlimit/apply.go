@@ -1,0 +1,387 @@
+package netlimit
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/devsy-org/devsy/internal/pool/egress"
+	"github.com/devsy-org/devsy/internal/pool/egress/sidecar"
+	"github.com/devsy-org/devsy/internal/pool/poolconfig"
+	"github.com/devsy-org/devsy/pkg/devcontainer/config"
+)
+
+const (
+	sidecarUser  = 65532
+	configName   = "egress.json"
+	routesName   = "routes.json"
+	profilePath  = "/etc/profile.d/zz-devsy-limit.sh"
+	blockStart   = "# devsy-limit-start"
+	blockEnd     = "# devsy-limit-end"
+	readyMessage = "egress proxy listening"
+	readyWait    = 30 * time.Second
+	readyPoll    = 200 * time.Millisecond
+	defaultNet   = "bridge"
+)
+
+var ErrNoProxy = errors.New(
+	"the workspace's network proxy is gone; run 'devsy workspace limit' again with your hosts and keys",
+)
+
+func (s *State) Network() string { return "devsy-limit-" + strings.ToLower(s.UID) }
+
+func (s *State) Sidecar() string { return s.Network() + "-proxy" }
+
+type Request struct {
+	State     *State
+	Container string
+	Image     string
+	Routes    []egress.Route
+}
+
+func Apply(ctx context.Context, d Docker, r Request) error {
+	if err := checkEngine(ctx, d); err != nil {
+		return err
+	}
+	found, err := inspect(ctx, d, r.Container)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(found.escapes(), found.holds(r.Routes)); err != nil {
+		return err
+	}
+	if err := readable(ctx, d, r.Container, r.Routes); err != nil {
+		return err
+	}
+	r.State.remember(found)
+	if err := startSidecar(ctx, d, r); err != nil {
+		_, _ = d.Run(context.WithoutCancel(ctx), nil, "rm", "--force", r.State.Sidecar())
+		return err
+	}
+	return confinement{docker: d, state: r.State, id: r.Container}.apply(ctx, found)
+}
+
+func Attach(ctx context.Context, d Docker, state *State, id string) error {
+	if _, err := d.Run(ctx, nil, "start", state.Sidecar()); err != nil {
+		return errors.Join(ErrNoProxy, err)
+	}
+	found, err := inspect(ctx, d, id)
+	if err != nil {
+		return err
+	}
+	if err := found.escapes(); err != nil {
+		return err
+	}
+	state.remember(found)
+	return confinement{docker: d, state: state, id: id}.apply(ctx, found)
+}
+
+func (s *State) remember(found *container) {
+	for name := range found.NetworkSettings.Networks {
+		if name != s.Network() && name != "none" && !slices.Contains(s.Open, name) {
+			s.Open = append(s.Open, name)
+		}
+	}
+	slices.Sort(s.Open)
+}
+
+type confinement struct {
+	docker Docker
+	state  *State
+	id     string
+}
+
+func (c confinement) apply(ctx context.Context, found *container) error {
+	workspace := rootShell{docker: c.docker, id: c.id}
+	if err := workspace.writeEnvironment(ctx, Environment(c.state.Keys)); err != nil {
+		return err
+	}
+	limited := c.state.Network()
+	if _, joined := found.NetworkSettings.Networks[limited]; !joined {
+		if _, err := c.docker.Run(ctx, nil, "network", "connect", limited, c.id); err != nil {
+			return err
+		}
+	}
+	for name := range found.NetworkSettings.Networks {
+		if name == limited {
+			continue
+		}
+		_, err := c.docker.Run(ctx, nil, "network", "disconnect", "--force", name, c.id)
+		if err != nil {
+			return fmt.Errorf("the workspace is not limited, it is still on network %s: %w",
+				name, err)
+		}
+	}
+	return nil
+}
+
+func ensureNetwork(ctx context.Context, d Docker, state *State) (string, error) {
+	subnet := []string{
+		"network", "inspect", "--format",
+		"{{.Internal}} {{range .IPAM.Config}}{{.Subnet}} {{end}}", state.Network(),
+	}
+	raw, err := d.Run(ctx, nil, subnet...)
+	if err != nil {
+		_, err = d.Run(ctx, nil, "network", "create", "--internal",
+			"--opt", "com.docker.network.bridge.gateway_mode_ipv4=isolated",
+			"--label", "sh.devsy.limit="+state.UID, state.Network())
+		if err != nil {
+			return "", err
+		}
+		if raw, err = d.Run(ctx, nil, subnet...); err != nil {
+			return "", err
+		}
+	}
+	fields := strings.Fields(string(raw))
+	if len(fields) != 2 || fields[0] != "true" {
+		return "", fmt.Errorf("network %s is not the internal network Devsy made", state.Network())
+	}
+	return fields[1], nil
+}
+
+func startSidecar(ctx context.Context, d Docker, r Request) error {
+	subnet, err := ensureNetwork(ctx, d, r.State)
+	if err != nil {
+		return err
+	}
+	files, err := sidecarFiles(r, subnet)
+	if err != nil {
+		return err
+	}
+	name := r.State.Sidecar()
+	_, _ = d.Run(ctx, nil, "rm", "--force", name)
+	_, err = d.Run(ctx, nil, "create", "--name", name,
+		"--label", "sh.devsy.limit="+r.State.UID,
+		"--network", r.State.Network(), "--network-alias", ProxyHost,
+		"--user", fmt.Sprintf("%d:%d", sidecarUser, sidecarUser),
+		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"--memory", "128m", "--pids-limit", "128", "--restart", "unless-stopped",
+		"--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=4m",
+		"--env", "HOME=/tmp", "--env", "DEVSY_DISABLE_TELEMETRY=true",
+		"--entrypoint", "/devsy", r.Image,
+		"internal", "egress-proxy", "--config", "/"+configName)
+	if err != nil {
+		return err
+	}
+	if _, err := d.Run(ctx, bytes.NewReader(files), "cp", "--archive", "-", name+":/"); err != nil {
+		return err
+	}
+	if _, err := d.Run(ctx, nil, "network", "connect", defaultNet, name); err != nil {
+		return err
+	}
+	if _, err := d.Run(ctx, nil, "start", name); err != nil {
+		return err
+	}
+	return waitReady(ctx, d, name)
+}
+
+func sidecarFiles(r Request, subnet string) ([]byte, error) {
+	settings := sidecar.Config{
+		Version: sidecar.ConfigVersion, SessionID: "workspace",
+		BindNetwork: subnet, BindPort: proxyPort, LogDecisions: true,
+		Egress:     poolconfig.Egress{Default: poolconfig.EgressDeny, Allow: r.State.Allow},
+		AlwaysDeny: []string{subnet},
+	}
+	contents := map[string]any{configName: &settings}
+	if len(r.Routes) > 0 {
+		settings.RoutesFile = "/" + routesName
+		contents[routesName] = r.Routes
+	}
+	var buffer bytes.Buffer
+	writer := tar.NewWriter(&buffer)
+	for _, name := range slices.Sorted(maps.Keys(contents)) {
+		data, err := json.Marshal(contents[name])
+		if err != nil {
+			return nil, err
+		}
+		header := &tar.Header{
+			Name: name, Mode: 0o400, Size: int64(len(data)),
+			Uid: sidecarUser, Gid: sidecarUser, Typeflag: tar.TypeReg,
+		}
+		if err := writer.WriteHeader(header); err != nil {
+			return nil, err
+		}
+		if _, err := writer.Write(data); err != nil {
+			return nil, err
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	return buffer.Bytes(), nil
+}
+
+func waitReady(ctx context.Context, d Docker, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, readyWait)
+	defer cancel()
+	for {
+		logs, err := d.Run(ctx, nil, "logs", name)
+		if err != nil {
+			return err
+		}
+		if bytes.Contains(logs, []byte(readyMessage)) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf(
+				"the network proxy did not start: %s",
+				strings.TrimSpace(string(logs)),
+			)
+		case <-time.After(readyPoll):
+		}
+	}
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+}
+
+type rootShell struct {
+	docker Docker
+	id     string
+}
+
+func (r rootShell) writeEnvironment(ctx context.Context, env map[string]string) error {
+	var profile, etc, plain strings.Builder
+	etc.WriteString(blockStart + "\n")
+	for _, name := range slices.Sorted(maps.Keys(env)) {
+		profile.WriteString("export " + name + "=" + shellQuote(env[name]) + "\n")
+		etc.WriteString(name + "=\"" + env[name] + "\"\n")
+		plain.WriteString(name + "=" + env[name] + "\n")
+	}
+	etc.WriteString(blockEnd + "\n")
+	if err := r.run(ctx,
+		"mkdir -p /etc/profile.d && cat > "+profilePath, profile.String()); err != nil {
+		return err
+	}
+	if err := r.run(ctx,
+		"mkdir -p /etc/devsy && cat > "+config.LimitEnvFile, plain.String()); err != nil {
+		return err
+	}
+	return r.run(ctx, clearBlock+" && cat >> /etc/environment", etc.String())
+}
+
+var clearBlock = "touch /etc/environment && sed '/^" + blockStart + "$/,/^" + blockEnd +
+	"$/d' /etc/environment > /tmp/.devsy-environment && " +
+	"cat /tmp/.devsy-environment > /etc/environment && rm /tmp/.devsy-environment"
+
+func (r rootShell) run(ctx context.Context, script, input string) error {
+	_, err := r.docker.Run(ctx, strings.NewReader(input),
+		"exec", "--interactive", "--user", "0", r.id, "sh", "-c", script)
+	if err != nil {
+		return fmt.Errorf("set the proxy variables in the workspace: %w", err)
+	}
+	return nil
+}
+
+func Lift(ctx context.Context, d Docker, state *State, id string) error {
+	if id != "" {
+		if err := reopen(ctx, confinement{docker: d, state: state, id: id}); err != nil {
+			return err
+		}
+	}
+	return Discard(ctx, d, state)
+}
+
+func reopen(ctx context.Context, c confinement) error {
+	found, err := inspect(ctx, c.docker, c.id)
+	if err != nil {
+		return err
+	}
+	open := c.state.Open
+	if len(open) == 0 {
+		open = []string{defaultNet}
+	}
+	for _, name := range open {
+		if _, joined := found.NetworkSettings.Networks[name]; joined {
+			continue
+		}
+		if _, err := c.docker.Run(ctx, nil, "network", "connect", name, c.id); err != nil {
+			return err
+		}
+	}
+	limited := c.state.Network()
+	if _, joined := found.NetworkSettings.Networks[limited]; !joined {
+		return nil
+	}
+	_, err = c.docker.Run(ctx, nil, "network", "disconnect", "--force", limited, c.id)
+	return err
+}
+
+func Unset(ctx context.Context, d Docker, id string) error {
+	return rootShell{docker: d, id: id}.run(ctx,
+		"rm -f "+profilePath+" "+config.LimitEnvFile+" && "+clearBlock, "")
+}
+
+func Discard(ctx context.Context, d Docker, state *State) error {
+	_, sidecarErr := d.Run(ctx, nil, "rm", "--force", state.Sidecar())
+	_, networkErr := d.Run(ctx, nil, "network", "rm", state.Network())
+	return errors.Join(ignoreMissing(sidecarErr), ignoreMissing(networkErr))
+}
+
+func ignoreMissing(err error) error {
+	if err != nil && (strings.Contains(err.Error(), "No such container") ||
+		strings.Contains(err.Error(), "not found")) {
+		return nil
+	}
+	return err
+}
+
+type Refusal struct {
+	Host   string `json:"host"`
+	Port   int    `json:"port"`
+	Reason string `json:"reason"`
+	Count  int    `json:"count"`
+}
+
+type Report struct {
+	Running bool      `json:"running"`
+	Refused []Refusal `json:"refused"`
+}
+
+func Inspect(ctx context.Context, d Docker, state *State) (Report, error) {
+	report := Report{Refused: []Refusal{}}
+	running, err := d.Run(ctx, nil,
+		"container", "inspect", "--format", "{{.State.Running}}", state.Sidecar())
+	if err != nil {
+		return report, ignoreMissing(err)
+	}
+	report.Running = strings.TrimSpace(string(running)) == "true"
+	logs, err := d.Run(ctx, nil, "logs", "--tail", "2000", state.Sidecar())
+	if err != nil {
+		return report, err
+	}
+	report.Refused = refusals(logs)
+	return report, nil
+}
+
+func refusals(logs []byte) []Refusal {
+	var found []Refusal
+	for line := range bytes.Lines(logs) {
+		var entry struct {
+			Message string `json:"msg"`
+			Refusal
+		}
+		if json.Unmarshal(line, &entry) != nil || entry.Message != sidecar.RefusedMessage {
+			continue
+		}
+		at := slices.IndexFunc(found, func(r Refusal) bool {
+			return r.Host == entry.Host && r.Port == entry.Port && r.Reason == entry.Reason
+		})
+		if at < 0 {
+			entry.Count = 1
+			found = append(found, entry.Refusal)
+			continue
+		}
+		found[at].Count++
+	}
+	return found
+}

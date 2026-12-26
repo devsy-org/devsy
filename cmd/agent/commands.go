@@ -91,6 +91,9 @@ func continueCmd(globalFlags *flags.GlobalFlags, use, short string, count int) *
 			if err != nil {
 				return err
 			}
+			if _, err := c.heldKeys(args[0], passEnv); err != nil {
+				return err
+			}
 			request := agenttask.Request{Name: name, Env: env}
 			if count > 1 {
 				request.Answer = args[1]

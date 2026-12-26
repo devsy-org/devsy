@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -89,6 +90,7 @@ func NewAgentCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 }
 
 type startCmd struct {
+	provided    []string
 	task        string
 	taskFile    string
 	agent       string
@@ -138,11 +140,14 @@ func newStartCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 }
 
 func (cmd *startCmd) run(ctx context.Context, globalFlags *flags.GlobalFlags, ws string) error {
-	request, err := cmd.request()
+	c, err := newClient(globalFlags)
 	if err != nil {
 		return err
 	}
-	c, err := newClient(globalFlags)
+	if cmd.provided, err = c.heldKeys(ws, cmd.passEnv); err != nil {
+		return err
+	}
+	request, err := cmd.request()
 	if err != nil {
 		return err
 	}
@@ -192,7 +197,8 @@ func (cmd *startCmd) parseAgent() (compare.Agent, error) {
 	if err != nil {
 		return agent, err
 	}
-	if missing := compare.MissingLogin(agent, cmd.passEnv); len(missing) > 0 {
+	signIns := slices.Concat(cmd.passEnv, cmd.provided)
+	if missing := compare.MissingLogin(agent, signIns); len(missing) > 0 {
 		_, _ = fmt.Fprintf(os.Stderr,
 			"devsy: %s usually needs a sign-in; pass one with %s %s\n",
 			agent.Name, names.Flag(names.PassEnv), strings.Join(missing, " or "))

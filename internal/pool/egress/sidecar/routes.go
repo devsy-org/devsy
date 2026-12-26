@@ -12,7 +12,6 @@ import (
 	"strconv"
 
 	"github.com/devsy-org/devsy/internal/pool/egress"
-	"github.com/devsy-org/devsy/internal/pool/egress/channel"
 )
 
 func loadRoutes(path string) ([]egress.Route, error) {
@@ -28,7 +27,7 @@ func loadRoutes(path string) ([]egress.Route, error) {
 }
 
 func startRoutes(
-	ctx context.Context, cfg Config, bind string, sender *channel.Sender,
+	ctx context.Context, cfg Config, bind string, sender decisions,
 ) (func() error, error) {
 	if cfg.RoutesFile == "" {
 		return func() error { return nil }, nil

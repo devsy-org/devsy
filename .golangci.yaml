@@ -133,6 +133,7 @@ linters:
             - "!$test"
             - "!**/cmd/**"
             - "!**/internal/pool/**"
+            - "!**/internal/netlimit/**"
           deny:
             - pkg: "github.com/devsy-org/devsy/internal/pool/"
               desc: only commands may depend on Pools

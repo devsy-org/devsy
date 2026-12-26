@@ -39,8 +39,9 @@ type Config struct {
 	Egress       poolconfig.Egress `json:"egress"`
 	// AlwaysDeny lists CIDR networks the proxy never dials, such as the pool
 	// networks and the host gateway, whatever the allow rules say.
-	AlwaysDeny []string `json:"alwaysDeny,omitempty"`
-	RoutesFile string   `json:"routesFile,omitempty"`
+	AlwaysDeny   []string `json:"alwaysDeny,omitempty"`
+	RoutesFile   string   `json:"routesFile,omitempty"`
+	LogDecisions bool     `json:"logDecisions,omitempty"`
 	// MaxConns, IdleSeconds and LifetimeSeconds override the proxy limits.
 	// Zero keeps the proxy default.
 	MaxConns        int `json:"maxConns,omitempty"`
@@ -108,7 +109,7 @@ func (c Config) validate() error {
 	switch {
 	case c.Version != ConfigVersion:
 		return fmt.Errorf("egress config version must be %d", ConfigVersion)
-	case !filepath.IsAbs(c.EventsSocket):
+	case !c.LogDecisions && !filepath.IsAbs(c.EventsSocket):
 		return errors.New("egress config eventsSocket must be an absolute path")
 	case len(c.AlwaysDeny) == 0:
 		return errors.New("egress config alwaysDeny must list the pool networks")

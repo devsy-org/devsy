@@ -31,7 +31,9 @@ A workspace is enough when the tool you use already runs the agent and only
 needs somewhere to run it. Most coordinators work this way: they create a
 workspace for each task, start their agent in it over SSH or
 `devsy workspace exec`, and delete it afterwards. See
-[Create a workspace](./create-a-workspace).
+[Create a workspace](./create-a-workspace). To give the agent a key it cannot
+read and only the hosts you allow, see
+[Limit what an agent can reach](./limit-a-workspace).
 
 ## An agent task
 

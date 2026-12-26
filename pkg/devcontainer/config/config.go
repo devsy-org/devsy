@@ -477,6 +477,8 @@ const SecretsMountDir = "/run/secrets"
 
 const SecretsEnvDir = "/run/devsy/secrets-env" // #nosec G101 -- this is a mount path, not a credential.
 
+const LimitEnvFile = "/etc/devsy/limit.env"
+
 const (
 	AutoForwardIgnore          = "ignore"
 	AutoForwardNotify          = "notify"
