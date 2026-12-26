@@ -23,6 +23,7 @@ import (
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
+	"github.com/devsy-org/devsy/pkg/provider"
 	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 )
@@ -78,14 +79,26 @@ func (cmd *LimitCmd) run(ctx context.Context, out io.Writer, args []string) erro
 	if err != nil {
 		return err
 	}
-	switch {
-	case cmd.off:
-		return cmd.remove(ctx, target)
-	case setting:
-		return cmd.apply(ctx, target)
-	default:
+	if !cmd.off && !setting {
 		return cmd.show(ctx, out, target)
 	}
+	return cmd.change(ctx, target)
+}
+
+func (cmd *LimitCmd) change(ctx context.Context, target limitTarget) error {
+	if err := target.client.Lock(ctx); err != nil {
+		return err
+	}
+	defer target.client.Unlock()
+	var err error
+	target.state, err = netlimit.Load(target.client.Context(), target.client.Workspace())
+	if err != nil {
+		return err
+	}
+	if cmd.off {
+		return cmd.remove(ctx, target)
+	}
+	return cmd.apply(ctx, target)
 }
 
 func (cmd *LimitCmd) load(ctx context.Context, args []string) (limitTarget, error) {
@@ -129,14 +142,48 @@ func (cmd *LimitCmd) wanted(target limitTarget) (*netlimit.State, []egress.Route
 	return state, routes, nil
 }
 
+func refuseMoving(target limitTarget) error {
+	dir, err := provider.GetWorkspaceDir(target.client.Context(), target.client.Workspace())
+	if err != nil {
+		return err
+	}
+	_, err = os.Stat(filepath.Join(dir, moveJournalFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("finish or undo the move of %s before limiting it", target.client.Workspace())
+}
+
+func limitable(ctx context.Context, target limitTarget) (workspace2.Limitable, error) {
+	found, err := workspace2.FindLimitable(ctx, target.client)
+	if err != nil || found.Running || found.Container == "" || target.state == nil {
+		return found, err
+	}
+	if _, err := found.Docker.Run(ctx, nil, "start", found.Container); err != nil {
+		return found, fmt.Errorf("start the workspace: %w", err)
+	}
+	found.Running = true
+	return found, nil
+}
+
 func (cmd *LimitCmd) apply(ctx context.Context, target limitTarget) error {
+	if err := refuseMoving(target); err != nil {
+		return err
+	}
 	state, routes, err := cmd.wanted(target)
 	if err != nil {
 		return err
 	}
-	found, err := workspace2.FindLimitable(ctx, target.config, target.client)
+	found, err := limitable(ctx, target)
 	if err != nil {
 		return err
+	}
+	if !found.Running {
+		return fmt.Errorf("start the workspace with 'devsy workspace up %s' first",
+			target.client.Workspace())
 	}
 	log.Info("preparing the network proxy")
 	image, err := proxyImage(ctx, found)
@@ -161,16 +208,27 @@ func enforce(
 	request netlimit.Request,
 ) error {
 	contextName, id := target.client.Context(), target.client.Workspace()
-	if err := request.State.Save(contextName, id); err != nil {
-		return err
-	}
-	if err := netlimit.Apply(ctx, docker, request); err != nil {
-		if target.state == nil {
-			return errors.Join(err, netlimit.Forget(contextName, id))
+	fresh := target.state == nil
+	if err := netlimit.Prepare(ctx, docker, request); err != nil {
+		if fresh {
+			err = errors.Join(err,
+				netlimit.Discard(context.WithoutCancel(ctx), docker, request.State))
 		}
 		return err
 	}
-	return request.State.Save(contextName, id)
+	if err := request.State.Save(contextName, id); err != nil {
+		return err
+	}
+	err := netlimit.Confine(ctx, docker, request.State, request.Container)
+	if err == nil || !fresh {
+		return err
+	}
+	if undoErr := netlimit.Undo(ctx, docker, request.State, request.Container); undoErr != nil {
+		return errors.Join(err, fmt.Errorf(
+			"the workspace is partly limited, run 'devsy workspace limit %s --off': %w",
+			id, undoErr))
+	}
+	return errors.Join(err, netlimit.Forget(contextName, id))
 }
 
 func describeLimit(state *netlimit.State) string {
@@ -261,21 +319,35 @@ func (cmd *LimitCmd) remove(ctx context.Context, target limitTarget) error {
 		log.Infof("workspace %s has no limit", id)
 		return nil
 	}
-	found, err := workspace2.FindLimitable(ctx, target.config, target.client)
-	if err != nil {
-		return fmt.Errorf("start the workspace to remove its limit: %w", err)
-	}
-	if err := netlimit.Unset(ctx, found.Docker, found.Container); err != nil {
-		return err
-	}
-	if err := netlimit.Lift(ctx, found.Docker, target.state, found.Container); err != nil {
+	if err := lift(ctx, target); err != nil {
 		return err
 	}
 	if err := netlimit.Forget(contextName, id); err != nil {
 		return err
 	}
+	docker := netlimit.CLI{Path: target.state.Docker}
+	if err := netlimit.RemoveNetwork(ctx, docker, target.state); err != nil {
+		log.Warnf("remove the network %s: %v", target.state.Network(), err)
+	}
 	log.Infof("workspace %s is no longer limited", id)
 	return nil
+}
+
+func lift(ctx context.Context, target limitTarget) error {
+	found, err := limitable(ctx, target)
+	if err != nil {
+		return err
+	}
+	if err := netlimit.RemoveProxy(ctx, found.Docker, target.state); err != nil {
+		return err
+	}
+	if found.Container == "" {
+		return nil
+	}
+	if err := netlimit.Unset(ctx, found.Docker, found.Container); err != nil {
+		return err
+	}
+	return netlimit.Reopen(ctx, found.Docker, target.state, found.Container)
 }
 
 type limitView struct {

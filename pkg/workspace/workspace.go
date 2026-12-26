@@ -983,6 +983,10 @@ func ensureWorkspaceID(args []string, workspaceID string) string {
 	return workspaceID
 }
 
+func ResolveID(arg string) string {
+	return ensureWorkspaceID([]string{arg}, "")
+}
+
 func findLocalWorkspace(
 	devsyConfig *config.Config,
 	args []string,

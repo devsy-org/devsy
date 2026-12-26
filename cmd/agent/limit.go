@@ -5,10 +5,11 @@ import (
 
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/netlimit"
+	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 )
 
 func (c *client) heldKeys(workspace string, passEnv []string) ([]string, error) {
-	state, err := netlimit.Load(c.context, workspace)
+	state, err := netlimit.Load(c.context, workspace2.ResolveID(workspace))
 	if err != nil || state == nil {
 		return nil, err
 	}

@@ -16,7 +16,8 @@ const (
 	devcontainer = `{"image": "mcr.microsoft.com/devcontainers/base:alpine"}`
 	workspace    = "limit-e2e"
 	secret       = "sk-ant-e2e-not-a-real-key" // #nosec G101
-	probe        = `echo "key=$ANTHROPIC_API_KEY"; ip route | grep -c default || true; ` +
+	probe        = `echo "key=$ANTHROPIC_API_KEY"; ` +
+		`command -v ip >/dev/null && ! ip route | grep -q default && echo no-default-route; ` +
 		`curl -sS -m 10 -o /dev/null https://github.com 2>&1 || true`
 )
 
@@ -64,6 +65,7 @@ var _ = ginkgo.Describe(
 				inside := run(ctx, "workspace", "exec", workspace, "--", "sh", "-c", probe)
 				gomega.Expect(inside).To(gomega.ContainSubstring("key=devsy-holds-this-key"))
 				gomega.Expect(inside).To(gomega.ContainSubstring("response 403"))
+				gomega.Expect(inside).To(gomega.ContainSubstring("no-default-route"))
 				gomega.Expect(inside).NotTo(gomega.ContainSubstring(secret))
 
 				var view limitView

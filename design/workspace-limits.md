@@ -35,14 +35,19 @@ to Devsy's records or to a file on the computer outside Docker's own storage.
 
 Setup (image build, features, create commands) runs before the limit is set, so
 it has the normal network. The limit survives stop and start, and `up` restores
-it after `up --recreate`. While a workspace is limited, Devsy forwards none of
+it after `up --recreate`. `up` starts the proxy before the workspace and fails
+if it is gone. `ssh` does not start a stopped limited workspace. While a workspace is limited, Devsy forwards none of
 the computer's git, Docker, SSH or GPG credentials into it, and `up` refuses a
 dev container that asks for access to the computer.
 
 `limit` refuses a workspace that could get around it: privileged, on the host or
 another container's network, with `NET_ADMIN` or similar, with a container
-runtime socket, made with Compose, or already holding one of the keys in its
-environment.
+runtime socket (or a folder that holds one), made with Compose, or already
+holding one of the keys in its environment or secret files. Restoring the limit
+repeats these checks against the keys held by the proxy. These checks catch
+mistakes; they do not search the whole file system.
+
+A new limit replaces the proxy only after the new one is ready.
 
 ## Why not something existing
 
