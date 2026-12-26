@@ -47,6 +47,8 @@ If the client cannot find `devsy`, use its full path as the command.
 | `workspace_setup_logs` | Get the result and output of each build and lifecycle step. |
 | `reproduce` | Run the steps of a bug report in a clean dev container and return the record. Devsy 1.33.0 or later. See [Reproduce a Bug](./reproduce-a-bug). |
 | `compare_start`, `compare_status`, `compare_diff` | Experimental. Give one task to several agents and read the results. See [Compare coding agents](./compare-coding-agents). There is no tool to keep a result. |
+| `agent_start`, `agent_status`, `agent_answer` | Experimental. Leave a coding agent working in a running workspace, check on it and answer its question. See [Background agents](./background-agents). The release after Devsy 1.34.0. |
+| `agent_review`, `agent_keep` | Experimental. Read what the agent changed and keep it, as a branch in your local repository if you pass `branch`. |
 | `branch_merge` | Experimental. Add finished work to a shared branch if the project's checks pass with it. See [Merge agent results](./land-agent-results). |
 | `provider_list` | List configured providers. |
 | `provider_profiles` | List the machine profiles of a provider. Devsy 1.32.0 or later. |

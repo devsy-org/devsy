@@ -9,7 +9,9 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd"
+	"github.com/devsy-org/devsy/cmd/agent"
 	"github.com/devsy-org/devsy/cmd/cliruntime"
+	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/exitcode"
 	"github.com/devsy-org/devsy/internal/toolcontract"
@@ -115,6 +117,18 @@ func (s *ContractSuite) TestWorkspaceStates() {
 	}, s.contract.WorkspaceStates, broken)
 }
 
+func (s *ContractSuite) TestAgentTaskStates() {
+	s.ElementsMatch([]agenttask.Status{
+		agenttask.StatusRunning,
+		agenttask.StatusWaiting,
+		agenttask.StatusDone,
+		agenttask.StatusFailed,
+		agenttask.StatusNoLogin,
+		agenttask.StatusStopped,
+		agenttask.StatusInterrupted,
+	}, statuses(s.contract.AgentTaskStates), broken)
+}
+
 func (s *ContractSuite) TestOutputTypesKeepTheirFields() {
 	outputs := map[string]any{
 		"upResult":        devcconfig.ResultEnvelope{},
@@ -125,10 +139,19 @@ func (s *ContractSuite) TestOutputTypesKeepTheirFields() {
 			CreationTimestamp: types.Now(),
 			LastUsedTimestamp: types.Now(),
 		}},
+		"agentTask": agent.View{State: &agenttask.State{}},
 	}
 	for name, value := range outputs {
 		s.NoError(s.contract.CheckOutput(name, s.filled(value)), broken)
 	}
+}
+
+func statuses(names []string) []agenttask.Status {
+	converted := make([]agenttask.Status, 0, len(names))
+	for _, name := range names {
+		converted = append(converted, agenttask.Status(name))
+	}
+	return converted
 }
 
 func (s *ContractSuite) checkFlags(command string, set *pflag.FlagSet, flags map[string]string) {

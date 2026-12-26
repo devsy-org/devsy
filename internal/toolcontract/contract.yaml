@@ -68,6 +68,24 @@ commands:
   workspace delete:
     ignore-not-found: bool "false"
     force: bool "false"
+  agent start:
+    task: string ""
+    agent: string ""
+    name: string ""
+    pass-env: stringArray "[]"
+    timeout: duration "0s"
+    replace: bool "false"
+    waiting-exit: int "0"
+    login-exit: int "0"
+  agent status: {}
+  agent answer:
+    name: string ""
+    pass-env: stringArray "[]"
+  agent diff:
+    stat: bool "false"
+  agent keep:
+    branch: string ""
+    source: string ""
 
 exitCodes:
   success: 0
@@ -107,6 +125,31 @@ workspaceStates:
   - Stopped
   - Busy
   - NotFound
+
+agentTaskStates:
+  - running
+  - waiting
+  - done
+  - failed
+  - no_login
+  - stopped
+  - interrupted
+
+mcpTools:
+  agent_start:
+    required: [workspace, task, agent]
+    optional: [name, pass_env, timeout_seconds, replace, waiting_exit, login_exit]
+  agent_status:
+    optional: [workspace, name]
+  agent_answer:
+    required: [workspace, answer]
+    optional: [name, pass_env]
+  agent_review:
+    required: [workspace]
+    optional: [name]
+  agent_keep:
+    required: [workspace]
+    optional: [name, branch, source]
 
 sshHostSuffix: .devsy
 
@@ -148,3 +191,20 @@ outputs:
   contextListEntry:
     name: string
     default: bool
+  agentTask:
+    workspace: string
+    name: string
+    agent: string?
+    status: string
+    task: string
+    question: string?
+    lastOutput: string?
+    error: string?
+    unreachable: string?
+    files: number
+    added: number
+    removed: number
+    kept: bool?
+    keptBranch: string?
+    keptCommit: string?
+    deliveredTo: string?

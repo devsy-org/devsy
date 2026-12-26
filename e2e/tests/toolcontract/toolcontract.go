@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/devsy-org/devsy/e2e/framework"
 	"github.com/devsy-org/devsy/internal/toolcontract"
@@ -61,6 +62,12 @@ var _ = ginkgo.Describe(
 			caller.connect(ctx)
 			caller.stopAndResume(ctx)
 			caller.delete(ctx)
+		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
+
+		ginkgo.It("runs an agent task", func(ctx context.Context) {
+			caller.create(ctx, project)
+			caller.startAgent(ctx)
+			caller.reviewAndKeep(ctx)
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 	},
 )
@@ -193,4 +200,33 @@ func (t *tool) delete(ctx context.Context) {
 		t.expectFailure(t.run(ctx, "workspace", verb, t.workspace), "workspace_not_found")
 	}
 	t.succeed(ctx, "workspace", "delete", t.workspace, "--ignore-not-found")
+}
+
+func (t *tool) startAgent(ctx context.Context) {
+	t.succeed(ctx, "workspace", "ssh", t.workspace, "--command",
+		"git init -q && git add -A && "+
+			"git -c user.name=e2e -c user.email=e2e@example.com commit -qm start")
+	started := decode[map[string]any](t.succeed(ctx, "agent", "start", t.workspace,
+		"--task", "write a file", "--name", "stand-in",
+		"--agent", "stand-in=echo done > result.txt"))
+	t.expectOutput("agentTask", started)
+	gomega.Eventually(func(g gomega.Gomega) {
+		task := t.agentTask(ctx)
+		g.Expect(task["status"]).To(gomega.Equal("done"), "%v", task)
+	}).WithContext(ctx).WithPolling(time.Second).WithTimeout(time.Minute).Should(gomega.Succeed())
+}
+
+func (t *tool) agentTask(ctx context.Context) map[string]any {
+	tasks := decode[[]map[string]any](t.succeed(ctx, "agent", "status", t.workspace, "stand-in"))
+	gomega.Expect(tasks).To(gomega.HaveLen(1))
+	t.expectOutput("agentTask", tasks[0])
+	return tasks[0]
+}
+
+func (t *tool) reviewAndKeep(ctx context.Context) {
+	gomega.Expect(t.succeed(ctx, "agent", "diff", t.workspace, "stand-in")).
+		To(gomega.ContainSubstring("result.txt"))
+	kept := decode[map[string]any](t.succeed(ctx, "agent", "keep", t.workspace, "stand-in"))
+	t.expectOutput("agentTask", kept)
+	gomega.Expect(kept["kept"]).To(gomega.BeTrue())
 }
