@@ -97,6 +97,10 @@ The [Python README](https://github.com/devsy-org/devsy/tree/main/sdk/python) lis
 
 With Devsy 1.33.0 or later, all three SDKs can run and read a [comparison](./compare-coding-agents.mdx).
 
+## Agent tasks
+
+With the release after Devsy 1.34.0, all three SDKs can start an [agent that keeps working in a workspace](./background-agents.mdx), read how it goes, answer its question, review its changes and keep them. In Go these are `AgentStart`, `AgentStatus`, `AgentAnswer`, `AgentDiff` and `AgentKeep`.
+
 ## Limits
 
 - By default the SDKs do not share your Git or Docker logins, GitHub CLI token, GPG agent or signing key with the workspace. `ShareHostCredentials` in Go, `shareHostCredentials` in TypeScript or `share_host_credentials` in Python turns that back on.

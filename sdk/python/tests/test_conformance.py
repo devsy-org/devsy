@@ -24,6 +24,15 @@ def states(comparison: Comparison) -> dict[str, str]:
     return {item.id: item.state for item in comparison.candidates}
 
 
+def fields(task: Any) -> dict[str, str]:
+    return {
+        "name": task.name,
+        "status": task.status,
+        "branch": task.kept_branch,
+        "deliveredTo": task.delivered_to,
+    }
+
+
 def create(client: Client, given: dict[str, Any], _: bytearray) -> Any:
     seconds = given.get("expiresAfterSeconds")
     return client.create(
@@ -56,6 +65,19 @@ OPERATIONS: dict[str, Operation] = {
         cwd=i.get("cwd"),
         env=i.get("env"),
         stderr=err.extend,
+    ),
+    "agentStart": lambda c, i, _: fields(
+        c.agent_start(i["name"], i.get("task", ""), i.get("agent", ""))
+    ),
+    "agentStatus": lambda c, i, _: {
+        each.name: each.status for each in c.agent_status(i["name"])
+    },
+    "agentAnswer": lambda c, i, _: fields(
+        c.agent_answer(i["name"], i.get("answer", ""))
+    ),
+    "agentDiff": lambda c, i, _: c.agent_diff(i["name"]),
+    "agentKeep": lambda c, i, _: fields(
+        c.agent_keep(i["name"], branch=i.get("branch"), source=i.get("source"))
     ),
     "compare": lambda c, i, _: states(
         c.compare(

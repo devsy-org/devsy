@@ -121,7 +121,7 @@ func TestFollowResumesAtTheSameByteAfterALostConnection(t *testing.T) {
 func TestStatusTableSaysWhatToDoNext(t *testing.T) {
 	c, _ := testClient()
 	var out bytes.Buffer
-	require.NoError(t, c.print(&out, []taskView{
+	require.NoError(t, c.print(&out, []View{
 		{Workspace: "ws", State: &agenttask.State{
 			Name: "ask", Status: agenttask.StatusWaiting, Question: "which way?",
 		}},

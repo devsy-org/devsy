@@ -76,15 +76,34 @@ Devsy has no flags that limit a workspace's CPU, memory or network access. No ba
 
 A tool that creates workspaces from local folders should pass `--trust` only when its user has agreed. See [workspace trust](./workspace-trust).
 
+## Run an agent task
+
+With the release after Devsy 1.34.0, a tool can [leave a coding agent working in a running workspace](./background-agents) and come back for the result. These commands are experimental as a feature, and the flags and JSON fields listed in `contract.yaml` follow the same rules as the rest of this page.
+
+```sh
+devsy --result-format json agent start <id> --name fix --agent claude --pass-env ANTHROPIC_API_KEY --task 'Fix the login redirect'
+devsy --result-format json agent status <id> fix
+devsy --result-format json agent answer <id> --name fix 'Use the second approach'
+devsy agent diff <id> fix
+devsy --result-format json agent keep <id> fix --branch agent/fix --source <local repository>
+```
+
+`start`, `answer` and `keep` print one task object. `status` prints a list of them. The `status` field of a task is `running`, `waiting`, `done`, `failed`, `no_login`, `stopped` or `interrupted`. A `waiting` task has a `question`.
+
+`keep --branch` brings the branch to your local repository, also from a remote machine or a workspace made from a Git URL, and `deliveredTo` says where. Then [`devsy branch merge`](./land-agent-results) can take it.
+
+The same calls are [MCP tools](./mcp-server) (`agent_start`, `agent_status`, `agent_answer`, `agent_review`, `agent_keep`) and methods of the [SDKs](./go-sdk#agent-tasks). The MCP tools pass only the built-in agents' sign-in variables to an agent.
+
 ## What can change
 
 These are breaking changes. A release that makes one says so in its release notes, and the change edits `contract.yaml`:
 
 - A listed command or flag is removed or renamed, or a flag changes its type or default.
 - A listed JSON field is removed, renamed or changes its type.
-- A listed exit code, error code or workspace state is removed or changes its meaning.
+- A listed MCP tool or input is removed or renamed, or a tool needs a new input.
+- A listed exit code, error code, workspace state or agent task state is removed or changes its meaning.
 - The `<id>.devsy` SSH host form changes.
 
 These are not breaking, so write your tool to accept them: new commands, flags, JSON fields, error codes and states.
 
-Not covered: human-readable output, log lines, message texts, progress phase names and anything not listed. `devsy agent` is new and can still change.
+Not covered: human-readable output, log lines, message texts, progress phase names and anything not listed. Other `devsy agent` commands can still change.

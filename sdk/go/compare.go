@@ -14,6 +14,7 @@ import (
 const (
 	cmdAgent   = "agent"
 	cmdCompare = "compare"
+	cmdStatus  = "status"
 )
 
 type CompareOptions struct {
@@ -154,7 +155,7 @@ func (c *Client) CompareStatus(ctx context.Context, name string) (*Comparison, e
 	if err := checkName(name); err != nil {
 		return nil, err
 	}
-	return c.comparison(ctx, invocation{args: []string{cmdAgent, cmdCompare, "status", name}})
+	return c.comparison(ctx, invocation{args: []string{cmdAgent, cmdCompare, cmdStatus, name}})
 }
 
 func (c *Client) CompareAnswer(

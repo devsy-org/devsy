@@ -1016,5 +1016,196 @@
         "--force"
       ]
     ]
+  },
+  {
+    "name": "agent start",
+    "operation": "agentStart",
+    "input": {
+      "name": "ws",
+      "task": "Fix it",
+      "agent": "claude"
+    },
+    "replies": [
+      {
+        "stdout": "{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"running\"}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "start",
+        "--task=Fix it",
+        "--agent=claude",
+        "--",
+        "ws"
+      ]
+    ],
+    "result": {
+      "name": "fix",
+      "status": "running",
+      "branch": "",
+      "deliveredTo": ""
+    }
+  },
+  {
+    "name": "agent start in a stopped workspace",
+    "operation": "agentStart",
+    "input": {
+      "name": "ws",
+      "task": "Fix it",
+      "agent": "claude"
+    },
+    "replies": [
+      {
+        "stderr": "{\"kind\":\"error\",\"outcome\":\"error\",\"code\":\"workspace_not_running\",\"message\":\"no connection: workspace is not running: ws\"}\n",
+        "exit": 69
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "start",
+        "--task=Fix it",
+        "--agent=claude",
+        "--",
+        "ws"
+      ]
+    ],
+    "error": {
+      "code": "workspace_not_running",
+      "exitCode": 69
+    }
+  },
+  {
+    "name": "agent status",
+    "operation": "agentStatus",
+    "input": {
+      "name": "ws"
+    },
+    "replies": [
+      {
+        "stdout": "[{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"waiting\", \"question\": \"Which?\"}]"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "status",
+        "--",
+        "ws"
+      ]
+    ],
+    "result": {
+      "fix": "waiting"
+    }
+  },
+  {
+    "name": "agent answer that starts with a dash",
+    "operation": "agentAnswer",
+    "input": {
+      "name": "ws",
+      "answer": "--yes"
+    },
+    "replies": [
+      {
+        "stdout": "{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"running\"}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "answer",
+        "--",
+        "ws",
+        "--yes"
+      ]
+    ],
+    "result": {
+      "name": "fix",
+      "status": "running",
+      "branch": "",
+      "deliveredTo": ""
+    }
+  },
+  {
+    "name": "agent diff",
+    "operation": "agentDiff",
+    "input": {
+      "name": "ws"
+    },
+    "replies": [
+      {
+        "stdout": "diff text\n"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "diff",
+        "--",
+        "ws"
+      ]
+    ],
+    "result": "diff text\n"
+  },
+  {
+    "name": "agent keep as a branch",
+    "operation": "agentKeep",
+    "input": {
+      "name": "ws",
+      "branch": "agent/fix",
+      "source": "/repo"
+    },
+    "replies": [
+      {
+        "stdout": "{\"workspace\": \"ws\", \"name\": \"fix\", \"status\": \"done\", \"kept\": true, \"keptBranch\": \"agent/fix\", \"deliveredTo\": \"/repo\"}"
+      }
+    ],
+    "calls": [
+      [
+        "--result-format=json",
+        "--no-status",
+        "--log-format=json",
+        "--log-level=error",
+        "--no-host-credentials=true",
+        "agent",
+        "keep",
+        "--branch=agent/fix",
+        "--source=/repo",
+        "--",
+        "ws"
+      ]
+    ],
+    "result": {
+      "name": "fix",
+      "status": "done",
+      "branch": "agent/fix",
+      "deliveredTo": "/repo"
+    }
   }
 ]
