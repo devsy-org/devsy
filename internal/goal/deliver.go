@@ -125,10 +125,10 @@ func (l *loop) afterFailedMove(ctx context.Context, attempt Attempt) error {
 	ctx, cancel := recovery(ctx)
 	defer cancel()
 	now, err := git(ctx, l.task.Source, "rev-parse", "--verify", headsPrefix+l.task.Base)
-	if err == nil && now != attempt.Commit {
+	if err == nil && now != attempt.Commit && !l.contains(ctx, now, attempt.Commit) {
 		return nil
 	}
-	if err == nil && l.restoreBase(ctx, attempt) == nil {
+	if err == nil && now == attempt.Commit && l.restoreBase(ctx, attempt) == nil {
 		return nil
 	}
 	l.unrecovered = true
@@ -136,6 +136,14 @@ func (l *loop) afterFailedMove(ctx context.Context, attempt Attempt) error {
 		"moving the base branch failed and it could not be confirmed that the base is where it was",
 		"Check where "+l.task.Base+" points, then run again with --fresh?",
 	)
+}
+
+func (l *loop) contains(ctx context.Context, tip, commit string) bool {
+	res, err := runShell(ctx, command{
+		dir: l.task.Source, timeout: checkTimeout,
+		run: "git merge-base --is-ancestor " + quote(commit) + " " + quote(tip),
+	})
+	return err != nil || res.Exit != 1
 }
 
 func (l *loop) restoreBase(ctx context.Context, attempt Attempt) error {
