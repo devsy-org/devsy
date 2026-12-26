@@ -6,6 +6,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -168,12 +169,18 @@ func mergeMacFiles(metadataDir, outputDir string) error {
 	return nil
 }
 
-func main() {
-	if len(os.Args) != 3 {
-		fmt.Fprintf(os.Stderr, "usage: %s <metadata_dir> <output_dir>\n", os.Args[0])
-		os.Exit(2)
+func run(args []string) error {
+	if len(args) == 3 && args[0] == "promote" {
+		return promoteToBeta(context.Background(), args[1], args[2])
 	}
-	if err := mergeMacFiles(os.Args[1], os.Args[2]); err != nil {
+	if len(args) == 2 {
+		return mergeMacFiles(args[0], args[1])
+	}
+	return fmt.Errorf("usage: <metadata_dir> <output_dir> | promote <output_dir> <feed_url>")
+}
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

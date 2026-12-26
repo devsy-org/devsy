@@ -378,7 +378,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p upload
-          go run hack/merge_mac_metadata/main.go metadata/ upload/
+          go run ./hack/merge_mac_metadata metadata/ upload/
           if [ "$IS_PRERELEASE" = "true" ]; then
             rm -f upload/latest*.yml
             find metadata/ \( -name 'beta.yml' -o -name 'beta-linux.yml' \) \
@@ -387,6 +387,7 @@ jobs:
             rm -f upload/beta*.yml
             find metadata/ \( -name 'latest.yml' -o -name 'latest-linux.yml' \) \
               -exec cp {} upload/ \;
+            go run ./hack/merge_mac_metadata promote upload/ https://dl.devsy.sh/desktop
           fi
           ls -la upload/
 
