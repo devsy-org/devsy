@@ -346,7 +346,8 @@ func (l *loop) basePair(ctx context.Context, page, viewport string, pair []strin
 	if err != nil {
 		return err
 	}
-	if len(kept) == len(pair) && copyFile(kept[0], pair[0]) == nil && copyFile(kept[1], pair[1]) == nil {
+	if len(kept) == len(pair) && copyFile(kept[0], pair[0]) == nil &&
+		copyFile(kept[1], pair[1]) == nil {
 		return nil
 	}
 	for index, path := range pair {
