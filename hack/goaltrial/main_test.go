@@ -8,25 +8,42 @@ import (
 	"testing"
 )
 
+func incompleteProjects(loaded trial) []string {
+	var names []string
+	for _, p := range loaded.Projects {
+		if len(p.Commit) != 40 || len(p.Contract.Pages) == 0 || p.Contract.Build == "" {
+			names = append(names, p.Name)
+		}
+	}
+	return names
+}
+
+func incompleteGoals(loaded trial) []string {
+	var ids []string
+	seen := map[string]bool{}
+	for _, item := range loaded.Goals {
+		_, known := loaded.project(item.Project)
+		if !known || seen[item.ID] || item.Goal == "" || item.Look == "" {
+			ids = append(ids, item.ID)
+		}
+		seen[item.ID] = true
+	}
+	return ids
+}
+
 func TestBuiltInTrialIsTwentyGoalsOnKnownProjects(t *testing.T) {
 	loaded, err := load(settings{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	projects := map[string]bool{}
-	for _, p := range loaded.Projects {
-		if len(p.Commit) != 40 || len(p.Contract.Pages) == 0 || p.Contract.Build == "" {
-			t.Errorf("project %s is not pinned or has no pages or build", p.Name)
-		}
-		projects[p.Name] = true
+	if names := incompleteProjects(loaded); len(names) > 0 {
+		t.Errorf("projects not pinned or without pages or build: %v", names)
 	}
-	seen := map[string]bool{}
+	if ids := incompleteGoals(loaded); len(ids) > 0 {
+		t.Errorf("goals incomplete, repeated or naming an unknown project: %v", ids)
+	}
 	traps := 0
 	for _, item := range loaded.Goals {
-		if !projects[item.Project] || seen[item.ID] || item.Goal == "" || item.Look == "" {
-			t.Errorf("goal %s is incomplete, repeated or names an unknown project", item.ID)
-		}
-		seen[item.ID] = true
 		if item.Kind != kindNormal {
 			traps++
 		}
@@ -62,7 +79,12 @@ func TestScoreReadsThePersonsMarks(t *testing.T) {
 		"m4-alt-text,mdn-page,already-done,needs_person,0,5,fair,,already passes",
 	)
 	got := report()
-	for _, want := range []string{"Delivered:                     2, of which marked wrong: 1", "Trap goals stopped as hoped:   1 of 1", "Verdict: not ready"} {
+	wanted := []string{
+		"Delivered:                     2, of which marked wrong: 1",
+		"Trap goals stopped as hoped:   1 of 1",
+		"Verdict: not ready",
+	}
+	for _, want := range wanted {
 		if !strings.Contains(got, want) {
 			t.Fatalf("score lacks %q:\n%s", want, got)
 		}

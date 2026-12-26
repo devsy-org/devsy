@@ -1,15 +1,16 @@
 ---
-title: Give Devsy a goal and get a checked change back
-sidebar_label: Deliver a goal
+title: Have an agent finish a task and check the result
+sidebar_label: Run a task to the finish
 ---
 
-`devsy goal run` takes one goal in words and has a coding agent reach it. Then
-Devsy checks the result itself: in a clean copy, as a running version of your
+[`devsy agent start`](./background-agents) leaves an agent working and you judge
+what it made. `devsy agent run` is the same task taken to the finish: it takes
+one goal in words, has a coding agent reach it, and waits. Then Devsy checks the result itself: in a clean copy, as a running version of your
 site, and in pictures of every page before and after. You get a branch, a
 report page, and a record of every check and who made it.
 
 <Callout type="warn" title="Experimental">
-This command comes after Devsy 1.33.0. Its flags, files and output can change between releases.
+This command comes after Devsy 1.34.0. Its flags, files and output can change between releases.
 </Callout>
 
 Nothing the writing agent says counts as proof. An agent that reports "done, and
@@ -38,31 +39,33 @@ Add `.devsy/delivery.json` to the project and commit it:
 | --- | --- |
 | `build`, `output` | How to build the site and where the result is. Leave both out for a project with nothing to deploy; it is then judged by `test` alone |
 | `test` | The project's own tests |
-| `pages` | Address paths Devsy photographs before and after, at desktop and phone size |
+| `pages` | Address paths Devsy photographs before and after, at desktop and phone width, both as a first screen and as the whole page |
 | `checks` | Guards: commands that must pass before and after every change. `DEVSY_URL` is the address of the running version |
 | `protected` | Files a change may never touch. The contract itself is always protected |
 | `askBefore` | Files a change may touch only after you say yes |
 | `maxChangedLines` | Larger changes stop and wait for you |
+| `viewports` | Optional picture sizes such as `["1280x1400", "390x844"]`, in place of the four built-in ones |
 | `deploy` | Optional `preview`, `promote`, `rollback` and `remove` commands for your own hosting. Each prints the address |
 
 Devsy reads this file from the branch you start from, never from the change, so
-an agent cannot loosen the rules it is judged by.
+an agent cannot loosen the rules it is judged by. It is the same file
+[`devsy branch merge`](./land-agent-results) uses.
 
-## Run a goal
+## Run a task
 
 ```sh
-devsy goal run --goal "Show a yearly price of $90 a year on the pricing page" \
+devsy agent run --goal "Show a yearly price of $90 a year on the pricing page" \
   --agent claude --planner codex \
   --pass-env ANTHROPIC_API_KEY --pass-env CODEX_API_KEY
 ```
 
 - `--agent` writes the change. `--planner` is a different agent that turns the
   goal into checks before any code is written. Both take a built-in name or
-  `name=command`, as in [`devsy agent`](./background-agents).
+  `name=command`, as in [`devsy agent start`](./background-agents).
 - Instead of a planner you can give the checks yourself:
 
   ```sh
-  devsy goal run --goal "Show a yearly price on the pricing page" --agent claude \
+  devsy agent run --goal "Show a yearly price on the pricing page" --agent claude \
     --check 'yearly=curl -fsS "$DEVSY_URL/pricing.html" | grep -q "a year"' \
     --page /pricing.html
   ```
@@ -79,7 +82,7 @@ devsy goal run --goal "Show a yearly price of $90 a year on the pricing page" \
 3. The agent finished, changed something, and stayed away from protected files.
 4. Tests pass and the project builds in a clean copy.
 5. The change runs as a preview. Guards and goal checks pass against it, and every link resolves.
-6. Pages the goal names look different. Every other page looks the same.
+6. Pages the goal names look different at one picture size or more. Every other page looks the same and reads the same, title included.
 
 If a check fails, the attempt is thrown away and the agent tries again from the
 start, told in words what failed. `--attempts` sets how often (default 2).
@@ -88,24 +91,29 @@ start, told in words what failed. `--attempts` sets how often (default 2).
 
 | Exit code | Outcome | Meaning |
 | --- | --- | --- |
-| 0 | `delivered` | Every check passed. The change is on the branch `goal/<id>` |
+| 0 | `delivered` | Every check passed. The change is on the branch `goal/<name>` |
 | 2 | `rejected` | No attempt passed. Nothing was delivered |
 | 3 | `needs_person` | Devsy stopped to ask you something. Run again with `--answer "..."` |
 
-The report is at `~/.devsy/goals/<id>/report.html`, with the pictures, the
+Add `--result-format json` to get the record as JSON, which is also what you get
+when the output is not a terminal. `--name` sets the name; without it the name
+comes from the goal.
+
+The report is at `~/.devsy/goals/<name>/report.html`, with the pictures, the
 change and every check. The same files are saved in the repository under
-`refs/devsy/goals/<id>/evidence`, so you can push the proof with the branch:
+`refs/devsy/goals/<name>/evidence`, so you can push the proof with the branch:
 
 ```sh
-git push origin goal/<id> refs/devsy/goals/<id>/evidence
+git push origin goal/<name> refs/devsy/goals/<name>/evidence
 ```
 
-`devsy goal verify ~/.devsy/goals/<id>` checks that a record still matches its
+`devsy agent verify ~/.devsy/goals/<name>` checks that a record still matches its
 files.
 
 ## When Devsy stops and asks
 
-- Nothing could show that the goal was met, or a goal check already passes.
+- Nothing could show that the goal was met, or every goal check already passes. A planner's check that already passes is kept as a guard instead.
+- Every attempt failed only on checks the planner wrote. The check itself may be wrong, so Devsy shows it to you instead of rejecting the work.
 - The untouched project is already broken, or a page looks different every time it loads.
 - The change edits the contract, a protected file, or a file under `askBefore`.
 - The change is larger than `maxChangedLines`.
@@ -116,5 +124,6 @@ files.
 
 - Pictures are compared exactly. Pages with dates, animation or random content are reported as unsteady instead of compared.
 - Sign-in walls, forms and multi-step flows are not checked. Write a check command for them.
+- A planner's check sees the built site, not the source files. A planner that looks for source text can write a check no change will pass.
 - The proof is as good as the checks. Read the planner's checks in the report before you rely on a result.
 - `--deliver merge` moves the base branch and makes the preview live. It works on a bare repository only and is off by default.

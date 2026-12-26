@@ -1,6 +1,6 @@
-# devsy goal: one goal in, one delivered change out, with the proof attached
+# devsy agent run: one goal in, one delivered change out, with the proof attached
 
-Experimental. The loop is in `internal/goal`, with the command in `cmd/goal` (19 tests, run on a sample website with a stand-in agent, a local deploy target and, on Docker, real Devsy workspaces through `devsy agent`). Nothing here has run with a real coding agent or a real hosting account.
+Experimental. The loop is in `internal/goal`, with the command in `cmd/goal` (19 tests, run on a sample website with a stand-in agent, a local deploy target and, on Docker, real Devsy workspaces through `devsy agent`). It is an option of an agent task, not a separate idea: `devsy agent start` leaves an agent working, `devsy agent run` waits and judges the result. A 20-goal trial with Claude Code on three real open-source sites (2026-12-25) delivered 10, all marked right by a person, and stopped the other 10. Nothing here has run with a real hosting account.
 
 ## The idea
 
@@ -47,12 +47,12 @@ goal ─► contract ─► baseline ─► plan ─► [ write ─► capture �
 | deploying | tests pass and it builds in a clean copy | host, clean workspace | next attempt |
 | checking | the preview answers | host | next attempt |
 | delivering | guards and goal checks pass on the preview, links resolve | host | next attempt |
-| delivering | pages the goal names look different; every other page looks the same, at desktop and phone size | host | next attempt |
+| delivering | pages the goal names look different; every other page looks the same and reads the same, at desktop and phone width, first screen and whole page | host | next attempt |
 | delivering | the reviewer approves | second agent | next attempt |
 | going live | the base has not moved since the checks ran | host (compare-and-swap on the ref) | reject; run again on the new base |
 | finishing | guards, goal checks and links pass on the live address | host | roll back site and base, reject |
 
-A record may say `delivered` only if every gate of the delivering attempt passed and none of them names the writer as its checker. `devsy goal verify` re-reads a record and its files (each has a SHA-256 in the record) and says whether they still match, so a caller does not have to trust the exit code.
+A record may say `delivered` only if every gate of the delivering attempt passed and none of them names the writer as its checker. `devsy agent verify` re-reads a record and its files (each has a SHA-256 in the record) and says whether they still match, so a caller does not have to trust the exit code.
 
 The two rules that do most of the work:
 
@@ -92,7 +92,7 @@ A target does four things: put a build somewhere with its own address, make one 
 
 ## One task, and the team above it
 
-"Coordinate a team of agents" splits a large goal into tasks and calls this loop once per task: `devsy goal run --file task.json --json` (it used the earlier `hack/goalloop` program, same task file and record), one JSON record back. In branch mode the loop never touches the base; the change is left as `goal/<id>`. The team thread has already run its six-task plan through this loop. Its record proves a task alone; the team reruns the checks after combining tasks.
+"Coordinate a team of agents" splits a large goal into tasks and calls this loop once per task: `devsy agent run --file task.json --result-format json` (it used the earlier `hack/goalloop` program, same task file and record), one JSON record back. In branch mode the loop never touches the base; the change is left as `goal/<id>`. The team thread has already run its six-task plan through this loop. Its record proves a task alone; the team reruns the checks after combining tasks.
 
 ## What the prototype is not
 

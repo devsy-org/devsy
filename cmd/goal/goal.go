@@ -31,9 +31,9 @@ describes how it is built and checked in .devsy/delivery.json, the same file
 "devsy branch merge" uses. It is read from the base commit and may not be
 changed by the agent.
 
-The result is a branch goal/<id>, a record of every check with who made it, and
+The result is a branch goal/<name>, a record of every check with who made it, and
 a report page. The same evidence is attached to the repository under
-refs/devsy/goals/<id>/evidence.
+refs/devsy/goals/<name>/evidence.
 
 Exit code 0 means delivered. 2 means rejected: no attempt passed every check,
 and nothing was delivered. 3 means Devsy stopped to ask you something; run
@@ -56,6 +56,7 @@ const example = `- A goal, a real agent, and a second agent that writes the chec
 const (
 	exitRejected    = 2
 	exitNeedsPerson = 3
+	defaultAttempts = 2
 	slugLength      = 40
 )
 
@@ -97,10 +98,16 @@ func NewRunCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 			return cmd.run(ctx, globalFlags, c.OutOrStdout(), c.ErrOrStderr())
 		},
 	}
+	cmd.goalFlags(c)
+	cmd.runFlags(c)
+	return c
+}
+
+func (cmd *runCmd) goalFlags(c *cobra.Command) {
 	f := c.Flags()
 	f.StringVar(&cmd.file, "file", "", "Task file (JSON) instead of the flags below")
 	f.StringVar(&cmd.goal, "goal", "", "What should be true when the work is done")
-	f.StringVar(&cmd.id, "id", "", "Name for this task (default: from the goal)")
+	f.StringVar(&cmd.id, "name", "", "Name for this task (default: from the goal)")
 	f.StringVar(&cmd.source, "source", ".", "Git repository to change")
 	f.StringVar(&cmd.base, "base", "", "Branch to start from (default: the current branch)")
 	f.StringVar(
@@ -110,18 +117,10 @@ func NewRunCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		"Agent that writes the change, as a built-in name or name=command",
 	)
 	f.StringVar(&cmd.planner, "planner", "", "A different agent that turns the goal into checks")
-	f.StringVar(
-		&cmd.reviewer,
-		"reviewer",
-		"",
-		"A different agent, as name=command, that approves or rejects the change",
-	)
-	f.StringArrayVar(
-		&cmd.checks,
-		"check",
-		nil,
-		"Goal check as name=command; it must fail before the change and pass after",
-	)
+	f.StringVar(&cmd.reviewer, "reviewer", "",
+		"A different agent, as name=command, that approves or rejects the change")
+	f.StringArrayVar(&cmd.checks, "check", nil,
+		"Goal check as name=command; it must fail before the change and pass after")
 	f.StringArrayVar(
 		&cmd.pages,
 		"page",
@@ -129,38 +128,25 @@ func NewRunCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		"Address path of a page that should look different afterwards",
 	)
 	f.StringArrayVar(&cmd.paths, "path", nil, "Path the change must stay inside")
-	f.StringArrayVar(
-		&cmd.passEnv,
-		"pass-env",
-		nil,
-		"Host environment variable the agents receive; its value is not saved",
-	)
-	f.StringVar(&cmd.answer, "answer", "", "Answer to the question an earlier run stopped on")
-	f.StringVar(
-		&cmd.deliver,
-		"deliver",
-		goal.DeliverBranch,
-		"branch leaves goal/<id>; merge also moves the base and makes the change live",
-	)
-	f.IntVar(&cmd.attempts, "attempts", 2, "How many times the agent may try")
-	f.StringVar(&cmd.state, "state", "", "Where evidence is kept (default: ~/.devsy/goals)")
-	f.StringVar(
-		&cmd.fallbackImage,
-		"fallback-image",
-		"",
-		"Image for the workspaces when the project has no dev container",
-	)
-	f.BoolVar(
-		&cmd.onThisMachine,
-		"on-this-machine",
-		false,
-		"Run the agent command and the project's commands here, not in workspaces",
-	)
-	f.BoolVar(&cmd.fresh, "fresh", false, "Ignore a saved result for this task")
-	return c
 }
 
-func splitAgent(value string) (string, string) {
+func (cmd *runCmd) runFlags(c *cobra.Command) {
+	f := c.Flags()
+	f.StringArrayVar(&cmd.passEnv, "pass-env", nil,
+		"Host environment variable the agents receive; its value is not saved")
+	f.StringVar(&cmd.answer, "answer", "", "Answer to the question an earlier run stopped on")
+	f.StringVar(&cmd.deliver, "deliver", goal.DeliverBranch,
+		"branch leaves goal/<name>; merge also moves the base and makes the change live")
+	f.IntVar(&cmd.attempts, "attempts", defaultAttempts, "How many times the agent may try")
+	f.StringVar(&cmd.state, "state", "", "Where evidence is kept (default: ~/.devsy/goals)")
+	f.StringVar(&cmd.fallbackImage, "fallback-image", "",
+		"Image for the workspaces when the project has no dev container")
+	f.BoolVar(&cmd.onThisMachine, "on-this-machine", false,
+		"Run the agent command and the project's commands here, not in workspaces")
+	f.BoolVar(&cmd.fresh, "fresh", false, "Ignore a saved result for this task")
+}
+
+func splitAgent(value string) (name, command string) {
 	name, command, found := strings.Cut(value, "=")
 	if !found || strings.ContainsAny(name, " \t/") {
 		return value, ""
@@ -176,16 +162,39 @@ func slug(text string) string {
 	return out
 }
 
+func currentBranch(ctx context.Context, source string) (string, error) {
+	//nolint:gosec // git with arguments built here
+	out, err := exec.CommandContext(ctx, "git", "-C", source, "symbolic-ref", "--short", "HEAD").
+		Output()
+	if err != nil {
+		return "", errors.New("name the branch to start from with --base")
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func parseChecks(entries []string) ([]goal.Check, error) {
+	var checks []goal.Check
+	for _, entry := range entries {
+		name, command, found := strings.Cut(entry, "=")
+		if !found || name == "" || command == "" {
+			return nil, fmt.Errorf("--check %q must be name=command", entry)
+		}
+		checks = append(checks, goal.Check{Name: name, Run: command})
+	}
+	return checks, nil
+}
+
+func (cmd *runCmd) fromFile() (goal.Task, error) {
+	task, err := goal.LoadTask(cmd.file)
+	if err == nil && cmd.answer != "" {
+		task.Answer = cmd.answer
+	}
+	return task, err
+}
+
 func (cmd *runCmd) task(ctx context.Context) (goal.Task, error) {
 	if cmd.file != "" {
-		task, err := goal.LoadTask(cmd.file)
-		if err != nil {
-			return task, err
-		}
-		if cmd.answer != "" {
-			task.Answer = cmd.answer
-		}
-		return task, nil
+		return cmd.fromFile()
 	}
 	task := goal.Task{
 		ID: cmd.id, Goal: cmd.goal, Base: cmd.base, Pages: cmd.pages, Paths: cmd.paths,
@@ -200,27 +209,42 @@ func (cmd *runCmd) task(ctx context.Context) (goal.Task, error) {
 		task.ID = slug(cmd.goal)
 	}
 	if task.Base == "" {
-		out, err := exec.CommandContext(ctx, "git", "-C", source, "symbolic-ref", "--short", "HEAD").
-			Output()
-		if err != nil {
-			return task, errors.New("name the branch to start from with --base")
+		if task.Base, err = currentBranch(ctx, source); err != nil {
+			return task, err
 		}
-		task.Base = strings.TrimSpace(string(out))
 	}
 	task.AgentName, task.Agent = splitAgent(cmd.agent)
 	task.PlannerName, task.Planner = splitAgent(cmd.planner)
 	task.ReviewerName, task.Reviewer = splitAgent(cmd.reviewer)
-	for _, entry := range cmd.checks {
-		name, command, found := strings.Cut(entry, "=")
-		if !found || name == "" || command == "" {
-			return task, fmt.Errorf("--check %q must be name=command", entry)
-		}
-		task.Checks = append(task.Checks, goal.Check{Name: name, Run: command})
+	if task.Checks, err = parseChecks(cmd.checks); err != nil {
+		return task, err
 	}
 	if !cmd.onThisMachine {
 		task.Workspace = &goal.WorkspaceSpec{FallbackImage: cmd.fallbackImage}
 	}
 	return task, nil
+}
+
+func (cmd *runCmd) stateDir() (string, error) {
+	if cmd.state != "" {
+		return cmd.state, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".devsy", "goals"), nil
+}
+
+func useGlobalFlags(task *goal.Task, globalFlags *flags.GlobalFlags) error {
+	if task.Workspace == nil {
+		return nil
+	}
+	task.Workspace.Provider = globalFlags.Provider
+	if globalFlags.DevsyHome == "" {
+		return nil
+	}
+	return os.Setenv("DEVSY_HOME", globalFlags.DevsyHome)
 }
 
 func (cmd *runCmd) run(
@@ -232,21 +256,16 @@ func (cmd *runCmd) run(
 	if err != nil {
 		return err
 	}
-	if task.Workspace != nil {
-		task.Workspace.Provider = globalFlags.Provider
-		if globalFlags.DevsyHome != "" {
-			if err := os.Setenv("DEVSY_HOME", globalFlags.DevsyHome); err != nil {
-				return err
-			}
-		}
+	if err := useGlobalFlags(&task, globalFlags); err != nil {
+		return err
 	}
-	state := cmd.state
-	if state == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return err
-		}
-		state = filepath.Join(home, ".devsy", "goals")
+	state, err := cmd.stateDir()
+	if err != nil {
+		return err
+	}
+	mode, err := output.ResolveMode(globalFlags.ResultFormat)
+	if err != nil {
+		return err
 	}
 	record, err := goal.Run(
 		ctx,
@@ -256,20 +275,24 @@ func (cmd *runCmd) run(
 	if err != nil {
 		return err
 	}
-	mode, err := output.ResolveMode(globalFlags.ResultFormat)
-	if err != nil {
+	if err := show(stdout, record, mode); err != nil {
 		return err
 	}
-	if mode == output.ModeJSON {
-		encoder := json.NewEncoder(stdout)
-		encoder.SetIndent("", "  ")
-		if err := encoder.Encode(record); err != nil {
-			return err
-		}
-	} else {
+	return exitFor(record.Outcome)
+}
+
+func show(stdout io.Writer, record *goal.Record, mode string) error {
+	if mode != output.ModeJSON {
 		printRecord(stdout, record)
+		return nil
 	}
-	switch record.Outcome {
+	encoder := json.NewEncoder(stdout)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(record)
+}
+
+func exitFor(outcome string) error {
+	switch outcome {
 	case goal.OutcomeDelivered:
 		return nil
 	case goal.OutcomeRejected:
