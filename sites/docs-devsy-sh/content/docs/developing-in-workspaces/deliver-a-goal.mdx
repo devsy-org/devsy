@@ -41,7 +41,7 @@ Add `.devsy/delivery.json` to the project and commit it:
 | `test` | The project's own tests |
 | `pages` | Address paths Devsy photographs before and after, at desktop and phone width, both as a first screen and as the whole page |
 | `checks` | Guards: commands that must pass before and after every change. `DEVSY_URL` is the address of the running version. A check has a `stage`, `live` (against the running version, the default here) or `test` (in the project folder), and its own name |
-| `protected` | Files a change may never touch. The contract itself is always protected |
+| `protected` | Files a change may never touch without your yes. The contract itself and files named in the `test` and `build` commands (such as `test.sh` in `sh test.sh`) are always protected. List here what those commands load, such as a tests folder |
 | `askBefore` | Files a change may touch only after you say yes |
 | `maxChangedLines` | Larger changes stop and wait for you |
 | `viewports` | Optional picture sizes such as `["1280x1400", "390x844"]`, in place of the four built-in ones |
@@ -75,7 +75,7 @@ devsy agent run --goal 'Show a yearly price of $90 a year on the pricing page' \
   ```
 
 - `--page` names a page that should look different afterwards. Every other page
-  in the contract must look exactly the same.
+  in the contract must look the same.
 - The agent works in its own workspace. Build and tests run in a second, clean
   workspace the agent never saw.
 
@@ -128,7 +128,9 @@ repository for that.
 
 ## Limits
 
-- Pictures are compared exactly. Pages with dates, animation or random content are reported as unsteady instead of compared.
+- Each page is photographed twice before the change to measure how much it differs by itself. Up to 2% is accepted as that page's own noise, and a change may differ by twice the measured noise. A page that differs more by itself is reported as unsteady instead of compared.
+- Workspaces must be on a provider that keeps the project folder on your computer, such as Docker. With a remote provider the build output and the plan stay on the remote machine, and the run fails.
+- Run one task name at a time. Two runs with the same name and different `--state` folders share workspace names and can delete each other's workspace.
 - Sign-in walls, forms and multi-step flows are not checked. Write a check command for them.
 - A planner's check sees the built site, not the source files. A planner that looks for source text can write a check no change will pass.
 - The proof is as good as the checks. Read the planner's checks in the report before you rely on a result.

@@ -47,14 +47,15 @@ func agentsNeedCommands(task Task) string {
 		return ""
 	case task.Agent == "":
 		return "a built-in agent name needs a workspace; give a command to run on this machine"
-	case task.Workspace != nil && task.PlannerName != "" && task.Planner == "":
+	case task.Plan == nil && task.PlannerName != "" && task.Planner == "":
 		return "a built-in planner name needs a workspace; give a command to run on this machine"
 	}
 	return ""
 }
 
 func reservedID(id string) bool {
-	return id == "target" || strings.HasSuffix(id, ".lock") || strings.HasSuffix(id, ".json")
+	return id == "target" || strings.HasSuffix(id, ".lock") || strings.HasSuffix(id, ".json") ||
+		strings.Contains(id, "..") || strings.HasSuffix(id, ".")
 }
 
 func reservedName(task Task) string {
@@ -72,7 +73,7 @@ func nameProblem(task Task) string {
 	case !idPattern.MatchString(task.ID):
 		return "id must be lower-case letters, digits, dots, dashes or underscores"
 	case reservedID(task.ID):
-		return "id may not be target, or end in .lock or .json"
+		return "id may not be target, hold two dots in a row, or end in a dot, .lock or .json"
 	}
 	if name := reservedName(task); name != "" {
 		return fmt.Sprintf(
@@ -149,18 +150,18 @@ type Options struct {
 	Wrap      func(Target) Target
 
 	beforeRelease func() error
+	pictureCache  string
 }
 
 func refuseCheckedOutMerge(ctx context.Context, task Task) error {
 	if task.Deliver != DeliverMerge {
 		return nil
 	}
-	bare, _ := git(ctx, task.Source, "rev-parse", "--is-bare-repository")
-	head, _ := git(ctx, task.Source, "symbolic-ref", "--short", "HEAD")
-	if bare != "true" && head == task.Base {
+	worktrees, _ := git(ctx, task.Source, "worktree", "list", "--porcelain")
+	if slices.Contains(strings.Split(worktrees, "\n"), "branch "+headsPrefix+task.Base) {
 		return errors.New(
 			"deliver merge would move the branch that is checked out in " + task.Source +
-				"; use deliver branch there, or point source at a bare repository",
+				" or one of its worktrees; use deliver branch there, or point source at a bare repository",
 		)
 	}
 	return nil
@@ -222,6 +223,9 @@ func prepare(ctx context.Context, task Task, opts Options) (prepared, error) {
 	}
 	stateDir, err := filepath.Abs(opts.StateDir)
 	if err != nil {
+		return prepared{}, err
+	}
+	if task.Source, err = filepath.Abs(task.Source); err != nil {
 		return prepared{}, err
 	}
 	if opts.TargetDir == "" {
@@ -294,6 +298,7 @@ func (p prepared) work(ctx context.Context) (*Record, error) {
 		task: p.task, stateDir: p.stateDir, dir: p.dir, work: filepath.Join(p.dir, "work"),
 		targetAt: p.opts.TargetDir, record: record, progress: p.opts.Progress, browser: browser,
 		wrap: p.opts.Wrap, beforeRelease: p.opts.beforeRelease, workspaces: map[string]string{},
+		pictureCache: p.opts.pictureCache,
 	}
 	record.Writer = run.writerName()
 	if p.opts.Fresh {

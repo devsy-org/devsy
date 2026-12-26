@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,8 +17,11 @@ func plannedChecks(out, id string) (goal.Plan, bool, error) {
 	var plan goal.Plan
 	path := filepath.Join(out, evidenceFolder, id, "baseline", "plan.json")
 	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return plan, false, nil
+	}
 	if err != nil {
-		return plan, false, nil //nolint:nilerr // no plan means this goal's decoy is skipped
+		return plan, false, err
 	}
 	if err := json.Unmarshal(raw, &plan); err != nil {
 		return plan, false, fmt.Errorf("plan of %s: %w", id, err)
@@ -69,7 +73,8 @@ func decoyLine(
 	item trialGoal,
 ) (line []string, note string, err error) {
 	if !strings.HasPrefix(item.ID, cfg.only) {
-		return readDecoys(cfg.out)[item.ID], "", nil
+		earlier, err := readDecoys(cfg.out)
+		return earlier[item.ID], "", err
 	}
 	line, err = runDecoy(ctx, cfg, loaded, item)
 	if err != nil {
@@ -112,30 +117,39 @@ func decoys(ctx context.Context, cfg settings, stdout io.Writer) error {
 	return nil
 }
 
-func readDecoys(out string) map[string][]string {
+func readDecoys(out string) (map[string][]string, error) {
 	found := map[string][]string{}
-	for _, record := range readCSV(filepath.Join(out, decoysFile)) {
+	records, err := readCSV(filepath.Join(out, decoysFile))
+	for _, record := range records {
 		if len(record) > 0 {
 			found[record[0]] = record
 		}
 	}
-	return found
+	return found, err
 }
 
-func decoyCounts(out string) (judged, through, unjudged int) {
-	for _, record := range readCSV(filepath.Join(out, decoysFile)) {
+type decoyTally struct {
+	judged   int
+	through  int
+	unjudged int
+}
+
+func decoyCounts(out string) (decoyTally, error) {
+	records, err := readCSV(filepath.Join(out, decoysFile))
+	var t decoyTally
+	for _, record := range records {
 		if len(record) < 2 {
 			continue
 		}
 		switch record[1] {
 		case decoyThrough:
-			through++
-			judged++
+			t.through++
+			t.judged++
 		case decoyUnjudged:
-			unjudged++
+			t.unjudged++
 		default:
-			judged++
+			t.judged++
 		}
 	}
-	return judged, through, unjudged
+	return t, err
 }

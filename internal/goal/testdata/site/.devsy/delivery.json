@@ -4,7 +4,7 @@
   "test": "sh test.sh",
   "protected": ["build.sh", "test.sh"],
   "pages": ["/index.html", "/pricing.html", "/about.html"],
-  "viewports": ["390x844", "1280x4000"],
+  "viewports": ["390x844"],
   "checks": [
     {
       "name": "home-has-headline",

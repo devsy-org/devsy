@@ -108,6 +108,9 @@ func (l *loop) moveBase(ctx context.Context, attempt Attempt) error {
 		l.record.BaseCommit,
 	); err != nil {
 		l.gate(finding{attempt.Number, name, CheckerHost, false, err.Error()})
+		if stuck := l.afterFailedMove(ctx, attempt); stuck != nil {
+			return stuck
+		}
 		return reject(
 			"the base moved while the change was being checked, so the evidence no longer describes " +
 				"what would be delivered; run again on the new base",
@@ -116,6 +119,23 @@ func (l *loop) moveBase(ctx context.Context, attempt Attempt) error {
 	now := l.task.Base + " now at " + attempt.Commit[:shortCommit]
 	l.gate(finding{attempt.Number, name, CheckerHost, true, now})
 	return nil
+}
+
+func (l *loop) afterFailedMove(ctx context.Context, attempt Attempt) error {
+	ctx, cancel := recovery(ctx)
+	defer cancel()
+	now, err := git(ctx, l.task.Source, "rev-parse", "--verify", headsPrefix+l.task.Base)
+	if err == nil && now != attempt.Commit {
+		return nil
+	}
+	if err == nil && l.restoreBase(ctx, attempt) == nil {
+		return nil
+	}
+	l.unrecovered = true
+	return ask(
+		"moving the base branch failed and it could not be confirmed that the base is where it was",
+		"Check where "+l.task.Base+" points, then run again with --fresh?",
+	)
 }
 
 func (l *loop) restoreBase(ctx context.Context, attempt Attempt) error {
@@ -194,7 +214,7 @@ func (l *loop) rollBack(ctx context.Context, attempt Attempt, failures []string)
 	refErr := l.restoreBase(ctx, attempt)
 	restored := rollbackErr == nil && refErr == nil
 	l.record.Deployment.RolledBack = rollbackErr == nil
-	l.record.Deployment.Promoted = false
+	l.record.Deployment.Promoted = rollbackErr != nil
 	l.gate(finding{
 		attempt.Number, "live site put back to the earlier release", CheckerHost, restored,
 		fmt.Sprint(errors.Join(rollbackErr, refErr)),

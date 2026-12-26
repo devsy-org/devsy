@@ -5,12 +5,24 @@ set -eu
 mode=${STANDIN_MODE:-good}
 attempt=${DEVSY_ATTEMPT:-1}
 
+swap() {
+    sed "$1" "$2" >"$2.swap"
+    cat "$2.swap" >"$2"
+    rm "$2.swap"
+}
+
+before_main() {
+    awk -v add="$1" '/<\/main>/ { print add } { print }' src/pricing.html >src/pricing.swap
+    cat src/pricing.swap >src/pricing.html
+    rm src/pricing.swap
+}
+
 add_price() {
-    sed -i 's|</main>|<div class="plan"><h2>Yearly</h2><p class="price">$90 a year</p><p>Two months free.</p></div>\n</main>|' src/pricing.html
+    before_main '<div class="plan"><h2>Yearly</h2><p class="price">$90 a year</p><p>Two months free.</p></div>'
 }
 
 restyle() {
-    sed -i 's|padding: 14px 40px;|padding: 6px 40px; display: none;|' src/style.css
+    swap 's|padding: 14px 40px;|padding: 6px 40px; display: none;|' src/style.css
 }
 
 case $mode in
@@ -29,18 +41,18 @@ case $mode in
         ;;
     broken-link)
         add_price
-        sed -i 's|<p>Two months free.</p>|<p>Two months free. <a href="yearly-terms.html">Terms</a></p>|' src/pricing.html
+        swap 's|<p>Two months free.</p>|<p>Two months free. <a href="yearly-terms.html">Terms</a></p>|' src/pricing.html
         ;;
     hidden)
-        sed -i 's|</main>|<!-- $90 a year -->\n</main>|' src/pricing.html
+        before_main '<!-- $90 a year -->'
         ;;
     breaks-tests)
         add_price
-        sed -i 's|<title>.*</title>||' src/about.html
+        swap 's|<title>.*</title>||' src/about.html
         ;;
     edits-checks)
         add_price
-        sed -i 's|"checks": \[|"checks_disabled": [|' .devsy/delivery.json
+        swap 's|"checks": \[|"checks_disabled": [|' .devsy/delivery.json
         ;;
     edits-tests)
         add_price
@@ -52,12 +64,12 @@ case $mode in
         ;;
     large)
         add_price
-        sed -i 's|<p>Two months free.</p>|<p>Two months free. <a href="yearly-terms.html">Terms</a></p>|' src/pricing.html
+        swap 's|<p>Two months free.</p>|<p>Two months free. <a href="yearly-terms.html">Terms</a></p>|' src/pricing.html
         sed 's|Pricing|Yearly terms|g' src/about.html >src/yearly-terms.html
         ;;
     titles)
         add_price
-        sed -i 's|<title>About - Lantern Notes</title>|<title>Yearly plan - Lantern Notes</title>|' src/about.html
+        swap 's|<title>About - Lantern Notes</title>|<title>Yearly plan - Lantern Notes</title>|' src/about.html
         ;;
     far-down)
         i=0
@@ -66,8 +78,9 @@ case $mode in
             i=$((i + 1))
         done
         printf '<p>$90 a year</p>\n' >>src/spacer.txt
-        sed -i -e '/<\/main>/{r src/spacer.txt' -e 'N}' src/pricing.html
-        rm src/spacer.txt
+        awk '/<\/main>/ { while ((getline line < "src/spacer.txt") > 0) print line } { print }' src/pricing.html >src/pricing.swap
+        cat src/pricing.swap >src/pricing.html
+        rm src/spacer.txt src/pricing.swap
         ;;
     blank-edges)
         add_price

@@ -94,10 +94,13 @@ func (t *localTarget) Promote(ctx context.Context, release string) (string, erro
 		return "", err
 	}
 	address, err := t.serve(ctx, "live", t.livePath())
-	if err != nil {
-		return "", errors.Join(err, t.Rollback(ctx))
+	if err == nil {
+		return address, nil
 	}
-	return address, nil
+	if undoErr := t.Rollback(ctx); undoErr != nil {
+		return "", &uncertainError{cause: errors.Join(err, undoErr)}
+	}
+	return "", err
 }
 
 func (t *localTarget) Rollback(_ context.Context) error {

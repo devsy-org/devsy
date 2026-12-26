@@ -58,7 +58,10 @@ func run(ctx context.Context, cfg settings, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	marks := readMarks(filepath.Join(cfg.out, resultsFile))
+	marks, err := readMarks(filepath.Join(cfg.out, resultsFile))
+	if err != nil {
+		return err
+	}
 	for _, item := range loaded.Goals {
 		if !strings.HasPrefix(item.ID, cfg.only) {
 			continue
@@ -79,7 +82,7 @@ func run(ctx context.Context, cfg settings, stdout io.Writer) error {
 
 func (entry row) marked(old row) row {
 	if entry.Saved {
-		entry.Mark, entry.Note = old.Mark, old.Note
+		entry.Mark, entry.Note, entry.Seconds = old.Mark, old.Note, old.Seconds
 	}
 	return entry
 }
@@ -116,17 +119,27 @@ func writeCSV(path string, lines [][]string) error {
 	return csv.NewWriter(file).WriteAll(lines)
 }
 
-func readCSV(path string) [][]string {
+func readCSV(path string) ([][]string, error) {
 	file, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer func() { _ = file.Close() }()
 	records, err := csv.NewReader(file).ReadAll()
-	if err != nil || len(records) == 0 {
-		return nil
+	if err != nil {
+		return nil, fmt.Errorf(
+			"%s cannot be read, fix or move it before running again: %w",
+			path,
+			err,
+		)
 	}
-	return records[1:]
+	if len(records) == 0 {
+		return nil, nil
+	}
+	return records[1:], nil
 }
 
 func save(out string, rows []row) error {
@@ -153,9 +166,13 @@ func save(out string, rows []row) error {
 	return indexTemplate.Execute(page, rows)
 }
 
-func readMarks(path string) map[string]row {
+func readMarks(path string) (map[string]row, error) {
 	marks := map[string]row{}
-	for _, record := range readCSV(path) {
+	records, err := readCSV(path)
+	if err != nil {
+		return nil, err
+	}
+	for _, record := range records {
 		if len(record) < columnsCount {
 			continue
 		}
@@ -169,7 +186,7 @@ func readMarks(path string) map[string]row {
 			Report: reportPath(record[0]),
 		}
 	}
-	return marks
+	return marks, nil
 }
 
 var indexTemplate = template.Must(template.New("index").Parse(`<!doctype html>

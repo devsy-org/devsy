@@ -23,6 +23,8 @@ type fetched struct {
 	status int
 	body   string
 	isHTML bool
+	cut    bool
+	final  *url.URL
 }
 
 func fetchPage(ctx context.Context, address string) (fetched, error) {
@@ -41,8 +43,10 @@ func fetchPage(ctx context.Context, address string) (fetched, error) {
 		status: resp.StatusCode,
 		isHTML: strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/html"),
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, fetchLimit))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, fetchLimit+1))
+	page.cut = len(raw) > fetchLimit
 	page.body = string(raw)
+	page.final = resp.Request.URL
 	return page, err
 }
 
@@ -78,7 +82,6 @@ func linksOn(here *url.URL, body, base string) []string {
 			continue
 		}
 		next.Fragment = ""
-		next.RawQuery = ""
 		if address := next.String(); strings.HasPrefix(address, base+"/") {
 			found = append(found, address)
 		}
@@ -95,11 +98,17 @@ func visit(ctx context.Context, current, base string) (links []string, problem s
 	if page.status != http.StatusOK {
 		return nil, fmt.Sprintf("%s (HTTP %d)", shown, page.status)
 	}
-	here, err := url.Parse(current)
-	if err != nil || !page.isHTML {
+	if !page.isHTML {
 		return nil, ""
 	}
-	return linksOn(here, page.body, base), ""
+	if page.cut {
+		problem = fmt.Sprintf(
+			"%s (larger than %d MiB, so its links were not all checked)",
+			shown,
+			fetchLimit>>20,
+		)
+	}
+	return linksOn(page.final, page.body, base), problem
 }
 
 func crawl(ctx context.Context, base string, start []string) (visited int, broken []string) {

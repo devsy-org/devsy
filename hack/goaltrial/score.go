@@ -85,7 +85,10 @@ func score(cfg settings, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	marks := readMarks(filepath.Join(cfg.out, resultsFile))
+	marks, err := readMarks(filepath.Join(cfg.out, resultsFile))
+	if err != nil {
+		return err
+	}
 	if len(marks) == 0 {
 		return fmt.Errorf("no results in %s yet", filepath.Join(cfg.out, resultsFile))
 	}
@@ -110,10 +113,14 @@ func score(cfg settings, stdout io.Writer) error {
 	)
 	say(stdout, "Trap goals stopped as hoped:   %d of %d\n", t.trapsCaught, t.traps)
 	say(stdout, "Runs that broke:               %d\n", t.errored)
-	if judged, through, unjudged := decoyCounts(cfg.out); judged+unjudged > 0 {
+	decoys, err := decoyCounts(cfg.out)
+	if err != nil {
+		return err
+	}
+	if decoys.judged+decoys.unjudged > 0 {
 		say(stdout, "Wrong decoy changes let through: %d of %d judged "+
 			"(each one means the planner's checks were too weak); %d stopped before the change was tried\n",
-			through, judged, unjudged)
+			decoys.through, decoys.judged, decoys.unjudged)
 	}
 	say(stdout, "\n%s\n", t.verdict(loaded.WrongLimit))
 	return nil

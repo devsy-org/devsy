@@ -21,6 +21,8 @@ const (
 
 var changedMark = color.RGBA{R: 220, G: 30, B: 60, A: 255}
 
+const photographTries = 3
+
 func Browser() (string, error) { return findBrowser() }
 
 func findBrowser() (string, error) {
@@ -50,6 +52,14 @@ func findBrowser() (string, error) {
 }
 
 func (l *loop) photograph(ctx context.Context, url, out, viewport string) error {
+	err := l.photographOnce(ctx, url, out, viewport)
+	for try := 1; err != nil && ctx.Err() == nil && try < photographTries; try++ {
+		err = l.photographOnce(ctx, url, out, viewport)
+	}
+	return err
+}
+
+func (l *loop) photographOnce(ctx context.Context, url, out, viewport string) error {
 	if err := os.MkdirAll(filepath.Dir(out), 0o750); err != nil {
 		return err
 	}

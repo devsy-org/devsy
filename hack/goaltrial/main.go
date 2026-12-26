@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"regexp"
 	"strings"
 	"syscall"
 
@@ -202,6 +203,21 @@ func load(cfg settings) (trial, error) {
 			return loaded, err
 		}
 	}
-	err := json.Unmarshal(raw, &loaded)
-	return loaded, err
+	if err := json.Unmarshal(raw, &loaded); err != nil {
+		return loaded, err
+	}
+	for _, p := range loaded.Projects {
+		if !projectName.MatchString(p.Name) {
+			return loaded, fmt.Errorf(
+				"project name %q must be letters, digits, dashes or underscores",
+				p.Name,
+			)
+		}
+		if len(p.Contract.Pages) == 0 {
+			return loaded, fmt.Errorf("project %s lists no pages in its contract", p.Name)
+		}
+	}
+	return loaded, nil
 }
+
+var projectName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)

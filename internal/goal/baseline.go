@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -306,13 +307,64 @@ func (l *loop) rememberText(ctx context.Context, page string) {
 	}
 }
 
+func copyFile(from, to string) error {
+	data, err := os.ReadFile(from) //nolint:gosec // a picture this package took
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o750); err != nil {
+		return err
+	}
+	part, err := os.CreateTemp(filepath.Dir(to), "part-")
+	if err != nil {
+		return err
+	}
+	_ = part.Close()
+	if err := writeEvidence(part.Name(), data); err != nil {
+		return err
+	}
+	return os.Rename(part.Name(), to)
+}
+
+func (l *loop) keptPair(ctx context.Context, viewport string, pair []string) ([]string, error) {
+	if l.pictureCache == "" {
+		return nil, nil
+	}
+	tree, err := git(ctx, l.task.Source, "rev-parse", l.record.BaseCommit+"^{tree}")
+	if err != nil {
+		return nil, err
+	}
+	var kept []string
+	for _, path := range pair {
+		kept = append(kept, filepath.Join(l.pictureCache, tree, viewport, filepath.Base(path)))
+	}
+	return kept, nil
+}
+
+func (l *loop) basePair(ctx context.Context, page, viewport string, pair []string) error {
+	kept, err := l.keptPair(ctx, viewport, pair)
+	if err != nil {
+		return err
+	}
+	if len(kept) == len(pair) && copyFile(kept[0], pair[0]) == nil && copyFile(kept[1], pair[1]) == nil {
+		return nil
+	}
+	for index, path := range pair {
+		if err := l.photograph(ctx, l.baseURL+page, path, viewport); err != nil {
+			return err
+		}
+		if index < len(kept) {
+			_ = copyFile(path, kept[index])
+		}
+	}
+	return nil
+}
+
 func (l *loop) basePicture(ctx context.Context, page, viewport string) (string, error) {
 	out := l.shotPath(0, page, viewport)
 	again := strings.TrimSuffix(out, ".png") + ".again.png"
-	for _, path := range []string{out, again} {
-		if err := l.photograph(ctx, l.baseURL+page, path, viewport); err != nil {
-			return "", err
-		}
+	if err := l.basePair(ctx, page, viewport, []string{out, again}); err != nil {
+		return "", err
 	}
 	diff, err := comparePictures(out, again, strings.TrimSuffix(out, ".png")+".noise.png")
 	if err != nil {

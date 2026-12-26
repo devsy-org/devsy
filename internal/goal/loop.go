@@ -66,6 +66,7 @@ type loop struct {
 	planned       map[string]bool
 	workspaces    map[string]string
 	beforeRelease func() error
+	pictureCache  string
 	wrap          func(Target) Target
 }
 
@@ -189,7 +190,7 @@ func (l *loop) checkProblem() string {
 func (l *loop) pageProblem() string {
 	shots := map[string]string{}
 	for _, page := range l.allPages() {
-		name := shotName(page)
+		name := strings.ToLower(shotName(page))
 		if other, taken := shots[name]; taken {
 			return fmt.Sprintf(
 				"the pages %s and %s would share one picture name; drop one of them",

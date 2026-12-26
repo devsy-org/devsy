@@ -100,5 +100,5 @@ A target does four things: put a build somewhere with its own address, make one 
 - The planner and reviewer are scripts, so nothing here shows how good a model's checks are.
 - Checks that run against an address run on the host. They come from the base and the task, not from the change, but they are still project code.
 - An interrupted run starts over from the beginning. A run killed while it was releasing is noticed by the next run, which asks a person instead of releasing again; it does not repair anything itself.
-- Pictures are compared exactly. That works for static pages and fails for anything with dates, animation or A/B tests; the loop notices and asks instead of guessing.
+- Pictures are compared within each page's own measured noise (two pictures of the unchanged page, at most 2%; a change may differ by twice that). That works for static pages and fails for anything with dates, animation or A/B tests; the loop notices and asks instead of guessing.
 - Sign-in walls, forms and multi-step flows are not covered. Those need scripted browser checks, which fit as another kind of check.

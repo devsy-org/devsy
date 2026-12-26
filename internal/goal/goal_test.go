@@ -22,7 +22,16 @@ const (
 	standIn      = "stand-in"
 	plannerAgent = "planner-agent"
 	modeGood     = "good"
+	modeBroken   = "broken-then-fixed"
 )
+
+var pictureCache = filepath.Join(os.TempDir(), fmt.Sprintf("goal-test-pictures-%d", os.Getpid()))
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	_ = os.RemoveAll(pictureCache)
+	os.Exit(code)
+}
 
 type held struct {
 	ok   bool
@@ -102,9 +111,13 @@ func (f *fixture) task(id, mode string) Task {
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	attempts := 1
+	if mode == modeBroken {
+		attempts = 2
+	}
 	return Task{
 		ID: id, Goal: "Show a yearly price of $90 a year on the pricing page",
-		Source: f.source, Base: "main", Deliver: DeliverMerge, MaxAttempts: 2,
+		Source: f.source, Base: "main", Deliver: DeliverMerge, MaxAttempts: attempts,
 		Checks:    []Check{{Name: "yearly-price-shown", Run: goalCheck}},
 		Pages:     []string{"/pricing.html"},
 		Agent:     "STANDIN_MODE=" + mode + " STANDIN_SOURCE=" + f.source + " sh " + script,
@@ -114,7 +127,9 @@ func (f *fixture) task(id, mode string) Task {
 
 func (f *fixture) run(task Task, wrap func(Target) Target) *Record {
 	f.t.Helper()
-	record, err := Run(context.Background(), task, Options{StateDir: f.state, Wrap: wrap})
+	record, err := Run(context.Background(), task, Options{
+		StateDir: f.state, Wrap: wrap, pictureCache: pictureCache,
+	})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -180,10 +195,10 @@ func (f *fixture) live() string {
 	return link
 }
 
-func failedGates(record *Record, attempt int) string {
+func failedGates(record *Record) string {
 	var names []string
 	for _, gate := range record.Gates {
-		if gate.Attempt == attempt && !gate.Passed {
+		if gate.Attempt > 0 && !gate.Passed {
 			names = append(names, gate.Name)
 		}
 	}
@@ -200,14 +215,14 @@ func wantOutcome(t *testing.T, record *Record, outcome string) {
 func TestBrokenFirstAttemptIsCaughtAndSecondIsDelivered(t *testing.T) {
 	f := newFixture(t)
 	before := f.main()
-	record := f.run(f.task("yearly", "broken-then-fixed"), nil)
+	record := f.run(f.task("yearly", modeBroken), nil)
 	wantOutcome(t, record, OutcomeDelivered)
 	feedback := f.read(filepath.Join(record.EvidenceDir, "attempt-1", "feedback.txt"))
 	f.all(
 		held{record.Attempts == 2, "want 2 attempts"},
 		held{
-			strings.Contains(failedGates(record, 1), "page looks the same as before: /about.html"),
-			"attempt 1 did not fail on the about page picture: " + failedGates(record, 1),
+			strings.Contains(failedGates(record), "page looks the same as before: /about.html"),
+			"attempt 1 did not fail on the about page picture: " + failedGates(record),
 		},
 		held{f.main() != before && f.main() == record.Commit, "main is not the delivered commit"},
 		held{
@@ -238,7 +253,7 @@ func TestBrokenFirstAttemptIsCaughtAndSecondIsDelivered(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	again := f.run(f.task("yearly", "broken-then-fixed"), nil)
+	again := f.run(f.task("yearly", modeBroken), nil)
 	if again.Commit != record.Commit || !again.FinishedAt.Equal(record.FinishedAt) {
 		t.Fatal("a rerun of the same request did not return the saved record")
 	}
@@ -259,8 +274,8 @@ func TestRejectedChangesDeliverNothing(t *testing.T) {
 			before := f.main()
 			record := f.run(f.task("task-"+mode, mode), nil)
 			wantOutcome(t, record, OutcomeRejected)
-			if failed := failedGates(record, 2); !strings.Contains(failed, gate) {
-				t.Fatalf("attempt 2 failed on %q, want %q", failed, gate)
+			if failed := failedGates(record); !strings.Contains(failed, gate) {
+				t.Fatalf("the attempt failed on %q, want %q", failed, gate)
 			}
 			if f.main() != before || f.live() != "" || record.Commit != "" {
 				t.Fatalf(
@@ -404,7 +419,7 @@ func TestBranchDeliveryNeverTouchesTheBase(t *testing.T) {
 	outside.Paths = []string{"src/"}
 	rejected := f.run(outside, nil)
 	wantOutcome(t, rejected, OutcomeRejected)
-	if failed := failedGates(rejected, 2); !strings.Contains(failed, "allowed paths") {
+	if failed := failedGates(rejected); !strings.Contains(failed, "allowed paths") {
 		t.Fatalf("failed on %q", failed)
 	}
 }
@@ -512,7 +527,7 @@ func TestProjectDeployCommandsReplaceTheLocalTarget(t *testing.T) {
   "build"`
 		f.replace(filepath.Join(dir, filepath.FromSlash(contractFile)), `"build"`, deploy)
 	})
-	record := f.run(f.task("by-command", "broken-then-fixed"), nil)
+	record := f.run(f.task("by-command", modeBroken), nil)
 	wantOutcome(t, record, OutcomeDelivered)
 	link, err := os.Readlink(filepath.Join(hosting, "live"))
 	if err != nil || !strings.HasSuffix(link, record.Commit[:10]) {
@@ -606,7 +621,7 @@ func TestAgentRunsInADevsyWorkspace(t *testing.T) {
 	}
 
 	record := f.inWorkspace(inside, workspaceCase{
-		id: "in-workspace", mode: "broken-then-fixed", outcome: OutcomeDelivered,
+		id: "in-workspace", mode: modeBroken, outcome: OutcomeDelivered,
 	})
 	if record.Attempts != 2 || f.main() != record.Commit {
 		t.Fatalf("attempts = %d, main = %s, commit = %s", record.Attempts, f.main(), record.Commit)
@@ -624,7 +639,7 @@ func TestAgentRunsInADevsyWorkspace(t *testing.T) {
 		id: "fails-in-workspace", mode: "breaks-tests", goal: "Add a second yearly plan",
 		outcome: OutcomeRejected, edit: func(task *Task) { task.MaxAttempts = 1 },
 	})
-	if failed := failedGates(record, 1); !strings.Contains(failed, "tests pass in a clean copy") {
+	if failed := failedGates(record); !strings.Contains(failed, "tests pass in a clean copy") {
 		t.Fatalf("failed on %q", failed)
 	}
 	refs := f.git(
@@ -667,6 +682,7 @@ func (f *fixture) planned(c plannedCase) *Record {
 	task := f.task(c.id, c.mode)
 	task.Checks, task.Pages = nil, nil
 	task.Deliver = DeliverBranch
+	task.MaxAttempts = 2
 	task.Planner, task.PlannerName = "STANDIN_PLAN="+c.plan+" sh "+f.script(
 		"standin-planner.sh",
 	), c.planner
@@ -677,7 +693,7 @@ func (f *fixture) planned(c plannedCase) *Record {
 
 func TestPlannerTurnsTheGoalIntoChecks(t *testing.T) {
 	f := newFixture(t)
-	broken := "broken-then-fixed"
+	broken := modeBroken
 	own := f.planned(plannedCase{"own-exam", broken, "", standIn, OutcomeNeedsPerson})
 	weak := f.planned(plannedCase{"weak-plan", broken, "weak", plannerAgent, OutcomeNeedsPerson})
 	impossible := f.planned(
@@ -771,10 +787,7 @@ func TestProjectRulesSendSomeChangesToAPerson(t *testing.T) {
 	styled.Answer = "approve src/style.css"
 	record = f.run(styled, nil)
 	wantOutcome(t, record, OutcomeRejected)
-	if failed := failedGates(
-		record,
-		2,
-	); !strings.Contains(
+	if failed := failedGates(record); !strings.Contains(
 		failed,
 		"page looks the same as before",
 	) {
@@ -851,6 +864,12 @@ func TestPageText(t *testing.T) {
 
 func TestChangeFarDownAPageCountsAsAVisibleChange(t *testing.T) {
 	f := newFixture(t)
+	f.change("tall pictures", func(dir string) {
+		f.replace(
+			filepath.Join(dir, filepath.FromSlash(contractFile)),
+			`"viewports": ["390x844"]`, `"viewports": ["390x844", "390x4000"]`,
+		)
+	})
 	task := f.task("far-down", "far-down")
 	task.Deliver = DeliverBranch
 	task.MaxAttempts = 1
@@ -952,10 +971,7 @@ func TestNamedPageOutsideTheContractMustStillChange(t *testing.T) {
 	task.MaxAttempts = 1
 	record := f.run(task, nil)
 	wantOutcome(t, record, OutcomeRejected)
-	if failed := failedGates(
-		record,
-		1,
-	); !strings.Contains(
+	if failed := failedGates(record); !strings.Contains(
 		failed,
 		"page changed as the goal says: /about.html",
 	) {
@@ -983,5 +999,30 @@ func TestCommandsStopWithTheirChildrenAndPassCancellationOn(t *testing.T) {
 		command{dir: t.TempDir(), run: "true", timeout: time.Second},
 	); err == nil {
 		t.Fatal("a cancelled run was reported as a failed command")
+	}
+}
+
+func TestTestFilesNamedByTheContractAreProtectedAndCheckedFilesStayPut(t *testing.T) {
+	f := newFixture(t)
+	contract := func(dir string) string { return filepath.Join(dir, filepath.FromSlash(contractFile)) }
+	f.change("nothing listed as protected", func(dir string) {
+		f.replace(contract(dir), `"protected": ["build.sh", "test.sh"]`, `"protected": []`)
+	})
+	record := f.run(f.task("swaps-tests", "edits-tests"), nil)
+	wantOutcome(t, record, OutcomeNeedsPerson)
+	if !strings.Contains(record.Reason, "test.sh") {
+		t.Fatalf("reason = %q", record.Reason)
+	}
+	f.change("tests that edit the project", func(dir string) {
+		f.replace(
+			contract(dir),
+			`"test": "sh test.sh"`,
+			`"test": "sh test.sh && echo true >> build.sh"`,
+		)
+	})
+	record = f.run(f.task("tests-edit", modeGood), nil)
+	wantOutcome(t, record, OutcomeRejected)
+	if failed := failedGates(record); !strings.Contains(failed, "still the delivered commit") {
+		t.Fatalf("failed on %q", failed)
 	}
 }

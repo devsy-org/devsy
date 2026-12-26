@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"unicode"
 )
 
 type try struct {
@@ -57,6 +59,7 @@ func (l *loop) attempt(
 	defer func() { l.record.AttemptLog = append(l.record.AttemptLog, t.entry) }()
 	steps := []func(context.Context) error{
 		t.write, t.diff, t.rules, t.cleanCopy, t.tests, t.buildCopy, t.runningVersion, t.review,
+		t.intact,
 	}
 	for _, step := range steps {
 		if err := step(ctx); err != nil {
@@ -162,13 +165,59 @@ func (t *try) matching(patterns []string) []string {
 	return found
 }
 
+func (l *loop) namedInCommands() []string {
+	var named []string
+	commands := l.contract.Test + " " + l.contract.Build
+	for _, word := range strings.FieldsFunc(commands, func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune(`"'=;&|()<>`, r)
+	}) {
+		named = append(named, strings.TrimPrefix(word, "./"))
+	}
+	return named
+}
+
+func (t *try) judgedBy() []string {
+	found := t.matching(t.l.contract.Protected)
+	named := t.l.namedInCommands()
+	for _, file := range t.entry.Files {
+		if slices.Contains(named, file) && !slices.Contains(found, file) {
+			found = append(found, file)
+		}
+	}
+	return found
+}
+
+func (t *try) intact(ctx context.Context) error {
+	if t.entry.Commit == "" || len(t.failures) > 0 {
+		return nil
+	}
+	head, err := git(ctx, t.verifyDir, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	changed, err := git(ctx, t.verifyDir, "status", "--porcelain", "--untracked-files=no")
+	if err != nil {
+		return err
+	}
+	const name = "the checked files are still the delivered commit"
+	same := head == t.entry.Commit && changed == ""
+	if !t.l.gate(t.host(name, same, changed)) {
+		t.fail(
+			name,
+			"a test, build or review command changed tracked files while checking, so the "+
+				"checks no longer describe the commit: "+changed,
+		)
+	}
+	return nil
+}
+
 func (t *try) contract(name string, passed bool, detail string) bool {
 	return t.l.gate(finding{t.number, name, CheckerContract, passed, detail}, t.patchPath)
 }
 
 func (t *try) rules(_ context.Context) error {
 	l := t.l
-	protected := strings.Join(t.matching(l.contract.Protected), ", ")
+	protected := strings.Join(t.judgedBy(), ", ")
 	if !t.contract("the checks themselves are untouched", protected == "", protected) {
 		return ask(
 			"the change edits files it is judged by: "+protected,

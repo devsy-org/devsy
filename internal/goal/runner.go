@@ -69,17 +69,27 @@ func (l *loop) agentsOnHost() bool {
 }
 
 func (l *loop) projectState(ctx context.Context) (string, error) {
-	var parts []string
-	for _, args := range [][]string{
-		{"rev-parse", "HEAD"}, {"status", "--porcelain"}, {"diff", "HEAD", "--binary"},
-	} {
-		out, err := git(ctx, l.baseDir, args...)
-		if err != nil {
-			return "", err
-		}
-		parts = append(parts, out)
+	return treeState(ctx, l.baseDir)
+}
+
+func treeState(ctx context.Context, dir string) (string, error) {
+	head, err := git(ctx, dir, "rev-parse", "HEAD")
+	if err != nil {
+		return "", err
 	}
-	return strings.Join(parts, "\x00"), nil
+	index, err := os.CreateTemp("", "goal-state-index-")
+	if err != nil {
+		return "", err
+	}
+	_ = index.Close()
+	_ = os.Remove(index.Name())
+	defer func() { _ = os.Remove(index.Name()) }()
+	env := []string{"GIT_INDEX_FILE=" + index.Name()}
+	if _, err := gitEnv(ctx, dir, env, "add", "-A", "."); err != nil {
+		return "", err
+	}
+	tree, err := gitEnv(ctx, dir, env, "write-tree")
+	return head + " " + tree, err
 }
 
 func (l *loop) untouched(ctx context.Context, before string) (string, error) {
@@ -94,19 +104,30 @@ func (l *loop) untouched(ctx context.Context, before string) (string, error) {
 	return "", nil
 }
 
-func (l *loop) planOnHost(ctx context.Context, env []string, logPath string) (result, error) {
-	if l.task.Workspace == nil {
-		return runShell(ctx, command{
-			dir:     l.neutralDir(),
-			env:     env,
-			run:     l.task.Planner,
-			logPath: logPath,
-			timeout: agentTimeout,
-		})
+func (l *loop) planBesideProject(
+	ctx context.Context,
+	env []string,
+	logPath, before string,
+) (result, error) {
+	res, err := runShell(ctx, command{
+		dir: l.neutralDir(), env: env, run: l.task.Planner, logPath: logPath, timeout: agentTimeout,
+	})
+	if err != nil {
+		return result{}, err
 	}
+	if problem, err := l.untouched(ctx, before); err != nil || problem != "" {
+		return result{Exit: 1, Output: problem}, err
+	}
+	return res, nil
+}
+
+func (l *loop) planOnHost(ctx context.Context, env []string, logPath string) (result, error) {
 	before, err := l.projectState(ctx)
 	if err != nil {
 		return result{}, err
+	}
+	if l.task.Workspace == nil {
+		return l.planBesideProject(ctx, env, logPath, before)
 	}
 	planPath := filepath.Join(l.baseDir, hostPlanFile)
 	env = append(env, "DEVSY_PLAN_FILE="+hostPlanFile, "DEVSY_TASK="+l.plannerPrompt(hostPlanFile))
@@ -237,7 +258,7 @@ func (l *loop) runInWorkspace(ctx context.Context, run agentRun) (agentResult, e
 }
 
 func (s session) follow(ctx context.Context, name, logPath string) (result, error) {
-	if _, err := s.step(
+	waited, err := s.step(
 		ctx,
 		"wait",
 		agentTimeout+time.Minute,
@@ -245,12 +266,16 @@ func (s session) follow(ctx context.Context, name, logPath string) (result, erro
 		"wait",
 		s.workspace,
 		name,
-	); err != nil {
+	)
+	if err != nil {
 		return result{}, err
 	}
 	logs, err := s.step(ctx, "logs", commandTimeout, agentCommand, "logs", s.workspace, name)
 	if err != nil {
 		return result{}, err
+	}
+	if waited.Exit != 0 {
+		logs.Exit = waited.Exit
 	}
 	return logs, writeEvidence(logPath, []byte(logs.Output))
 }
@@ -389,7 +414,7 @@ func (l *loop) workspacePlan(ctx context.Context, before string, logs result) (r
 	if errors.Is(readErr, os.ErrNotExist) {
 		return result{Exit: 1, Output: "the planner wrote no plan: " + logs.lastLine()}, nil
 	}
-	return result{Output: string(raw)}, readErr
+	return result{Exit: logs.Exit, Output: string(raw)}, readErr
 }
 
 func (l *loop) devsyCommand(args ...string) string {
