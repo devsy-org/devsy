@@ -63,6 +63,8 @@ devsy workspace limit my-app --off
 
 ## What changes while a workspace is limited
 
+- `devsy workspace ssh` does not start it when it is stopped. Run
+  `devsy workspace up`, which restores the limit.
 - Your git, Docker, SSH and GPG credentials are not forwarded into it.
 - `devsy workspace up` refuses dev container settings that reach your computer,
   as [restricted host access](./workspace-trust) does.

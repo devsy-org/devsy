@@ -9,6 +9,7 @@ import (
 	"github.com/devsy-org/devsy/internal/netlimit"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
+	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/provider"
 )
 
@@ -19,12 +20,12 @@ var errNotLocalDocker = errors.New(
 type Limitable struct {
 	Docker      netlimit.CLI
 	Container   string
+	Running     bool
 	DownloadURL string
 }
 
 func FindLimitable(
 	ctx context.Context,
-	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
 ) (Limitable, error) {
 	var found Limitable
@@ -41,17 +42,18 @@ func FindLimitable(
 	}
 	found.Docker = netlimit.CLI{Path: info.Agent.Docker.Path}
 	found.DownloadURL = info.Agent.DownloadURL
-	runtime, err := NewWorkspaceRuntime(devsyConfig, client, "")
-	if err != nil {
-		return found, err
-	}
-	details, err := runtime.FindRunning(
-		ctx, devcontainer.GetRunnerIDFromWorkspace(client.WorkspaceConfig()),
-		nil,
+	runtime := NewDockerRuntime(client.WorkspaceConfig(), "")
+	runtime.localAgentDataPath = &info.Agent.DataPath
+	details, err := runtime.helper.FindDevContainer(
+		ctx, []string{config.DevcontainerIDLabel + "=" +
+			devcontainer.GetRunnerIDFromWorkspace(client.WorkspaceConfig())},
 	)
 	if err != nil {
-		return found, fmt.Errorf("find the running workspace: %w", err)
+		return found, fmt.Errorf("find the workspace container: %w", err)
 	}
-	found.Container = details.ID
+	if details != nil {
+		found.Container = details.ID
+		found.Running = details.State.Status == devcconfig.ContainerStatusRunning
+	}
 	return found, nil
 }

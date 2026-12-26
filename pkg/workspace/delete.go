@@ -105,6 +105,9 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 		// The record can be gone while content cleanup failed. The UID would
 		// match again on a re-import, so the access is revoked either way.
 		revokeIfRecordRemoved(ctx, client)
+		if recordRemoved(client.Context(), client.Workspace()) {
+			discardLimits(ctx, limits)
+		}
 		return id, err
 	}
 	revokeGatewayAccess(ctx, client)
@@ -163,11 +166,13 @@ func deleteImportedLocal(
 	client client2.BaseWorkspaceClient,
 	opts DeleteOptions,
 ) (string, error) {
+	limits := limitsOf(client)
 	id, err := removeImportedLocalWorkspace(ctx, client, opts)
 	if err != nil {
 		return id, err
 	}
 	revokeGatewayAccess(ctx, client)
+	discardLimits(ctx, limits)
 
 	return id, nil
 }

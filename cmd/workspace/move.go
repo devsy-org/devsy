@@ -90,6 +90,11 @@ func (cmd *MoveCmd) Run(ctx context.Context, name string) error {
 		return err
 	}
 	defer unlock()
+	if !cmd.Finish {
+		if err := job.refuseLimited(); err != nil {
+			return err
+		}
+	}
 	switch {
 	case cmd.Undo:
 		return job.undo(ctx)
@@ -97,9 +102,6 @@ func (cmd *MoveCmd) Run(ctx context.Context, name string) error {
 		return job.finish(ctx)
 	case cmd.Resume:
 		return job.resume(ctx)
-	}
-	if err := job.refuseLimited(); err != nil {
-		return err
 	}
 	return job.start(ctx)
 }

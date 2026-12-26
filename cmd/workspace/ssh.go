@@ -73,6 +73,8 @@ type SSHCmd struct {
 	restoreTerminal      func()
 	exit                 func(int)
 	resume               *stdioResume
+
+	limited bool
 }
 
 // NewSSHCmd creates a new ssh command.
@@ -292,6 +294,7 @@ func (cmd *SSHCmd) withholdFromLimited(
 	}
 	restricted.WithholdCredentials(devsyConfig)
 	cmd.AgentForwarding, cmd.GPGAgentForwarding, cmd.ReuseSSHAuthSock = false, false, ""
+	cmd.NoStart, cmd.limited = true, true
 	return nil
 }
 
@@ -352,6 +355,12 @@ func (cmd *SSHCmd) checkRunning(ctx context.Context, client client2.BaseWorkspac
 	state, err := client.Status(ctx, client2.StatusOptions{ContainerStatus: true})
 	if err != nil {
 		return fmt.Errorf("check workspace status: %w", err)
+	}
+	if state != client2.StatusRunning && cmd.limited {
+		return fmt.Errorf(
+			"%w: %q is limited, start it with 'devsy workspace up %s' so its limit is restored",
+			clierr.ErrWorkspaceNotRunning, client.Workspace(), client.Workspace(),
+		)
 	}
 	if state != client2.StatusRunning {
 		return fmt.Errorf(

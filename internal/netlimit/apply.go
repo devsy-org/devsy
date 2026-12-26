@@ -46,7 +46,7 @@ type Request struct {
 	Routes    []egress.Route
 }
 
-func Apply(ctx context.Context, d Docker, r Request) error {
+func Prepare(ctx context.Context, d Docker, r Request) error {
 	if err := checkEngine(ctx, d); err != nil {
 		return err
 	}
@@ -61,26 +61,77 @@ func Apply(ctx context.Context, d Docker, r Request) error {
 		return err
 	}
 	r.State.remember(found)
-	if err := startSidecar(ctx, d, r); err != nil {
-		_, _ = d.Run(context.WithoutCancel(ctx), nil, "rm", "--force", r.State.Sidecar())
+	return replaceSidecar(ctx, d, r)
+}
+
+func Confine(ctx context.Context, d Docker, state *State, id string) error {
+	found, err := inspect(ctx, d, id)
+	if err != nil {
 		return err
 	}
-	return confinement{docker: d, state: r.State, id: r.Container}.apply(ctx, found)
+	return confinement{docker: d, state: state, id: id}.apply(ctx, found)
+}
+
+func Undo(ctx context.Context, d Docker, state *State, id string) error {
+	ctx = context.WithoutCancel(ctx)
+	if err := errors.Join(Unset(ctx, d, id), Reopen(ctx, d, state, id)); err != nil {
+		return err
+	}
+	return Discard(ctx, d, state)
+}
+
+func StartProxy(ctx context.Context, d Docker, state *State) error {
+	if _, err := d.Run(ctx, nil, "start", state.Sidecar()); err != nil {
+		return fmt.Errorf("%w (%s)", ErrNoProxy, err.Error())
+	}
+	return nil
 }
 
 func Attach(ctx context.Context, d Docker, state *State, id string) error {
-	if _, err := d.Run(ctx, nil, "start", state.Sidecar()); err != nil {
-		return errors.Join(ErrNoProxy, err)
+	if err := StartProxy(ctx, d, state); err != nil {
+		return err
 	}
 	found, err := inspect(ctx, d, id)
 	if err != nil {
 		return err
 	}
-	if err := found.escapes(); err != nil {
+	routes, err := proxyRoutes(ctx, d, state)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(found.escapes(), found.holds(routes)); err != nil {
+		return err
+	}
+	if err := readable(ctx, d, id, routes); err != nil {
 		return err
 	}
 	state.remember(found)
 	return confinement{docker: d, state: state, id: id}.apply(ctx, found)
+}
+
+func proxyRoutes(ctx context.Context, d Docker, state *State) ([]egress.Route, error) {
+	if len(state.Keys) == 0 {
+		return nil, nil
+	}
+	archive, err := d.Run(ctx, nil, "cp", state.Sidecar()+":/"+routesName, "-")
+	if err != nil {
+		return nil, errors.Join(ErrNoProxy, err)
+	}
+	reader := tar.NewReader(bytes.NewReader(archive))
+	for {
+		header, err := reader.Next()
+		if err != nil {
+			return nil, ErrNoProxy
+		}
+		if header.Name == routesName {
+			break
+		}
+	}
+	var routes []egress.Route
+	if err := json.NewDecoder(reader).Decode(&routes); err != nil {
+		return nil, ErrNoProxy
+	}
+	return routes, nil
 }
 
 func (s *State) remember(found *container) {
@@ -146,7 +197,7 @@ func ensureNetwork(ctx context.Context, d Docker, state *State) (string, error) 
 	return fields[1], nil
 }
 
-func startSidecar(ctx context.Context, d Docker, r Request) error {
+func replaceSidecar(ctx context.Context, d Docker, r Request) error {
 	subnet, err := ensureNetwork(ctx, d, r.State)
 	if err != nil {
 		return err
@@ -156,8 +207,29 @@ func startSidecar(ctx context.Context, d Docker, r Request) error {
 		return err
 	}
 	name := r.State.Sidecar()
-	_, _ = d.Run(ctx, nil, "rm", "--force", name)
-	_, err = d.Run(ctx, nil, "create", "--name", name,
+	next := name + "-next"
+	_, _ = d.Run(ctx, nil, "rm", "--force", next)
+	if err := (sidecarSpec{Request: r, name: next, files: files}).start(ctx, d); err != nil {
+		_, _ = d.Run(context.WithoutCancel(ctx), nil, "rm", "--force", next)
+		return err
+	}
+	if err := RemoveProxy(ctx, d, r.State); err != nil {
+		return err
+	}
+	_, err = d.Run(ctx, nil, "rename", next, name)
+	return err
+}
+
+type sidecarSpec struct {
+	Request
+
+	name  string
+	files []byte
+}
+
+func (r sidecarSpec) start(ctx context.Context, d Docker) error {
+	name, files := r.name, r.files
+	_, err := d.Run(ctx, nil, "create", "--name", name,
 		"--label", "sh.devsy.limit="+r.State.UID,
 		"--network", r.State.Network(), "--network-alias", ProxyHost,
 		"--user", fmt.Sprintf("%d:%d", sidecarUser, sidecarUser),
@@ -282,21 +354,12 @@ func (r rootShell) run(ctx context.Context, script, input string) error {
 	return nil
 }
 
-func Lift(ctx context.Context, d Docker, state *State, id string) error {
-	if id != "" {
-		if err := reopen(ctx, confinement{docker: d, state: state, id: id}); err != nil {
-			return err
-		}
-	}
-	return Discard(ctx, d, state)
-}
-
-func reopen(ctx context.Context, c confinement) error {
-	found, err := inspect(ctx, c.docker, c.id)
+func Reopen(ctx context.Context, d Docker, state *State, id string) error {
+	found, err := inspect(ctx, d, id)
 	if err != nil {
 		return err
 	}
-	open := c.state.Open
+	open := state.Open
 	if len(open) == 0 {
 		open = []string{defaultNet}
 	}
@@ -304,15 +367,15 @@ func reopen(ctx context.Context, c confinement) error {
 		if _, joined := found.NetworkSettings.Networks[name]; joined {
 			continue
 		}
-		if _, err := c.docker.Run(ctx, nil, "network", "connect", name, c.id); err != nil {
+		if _, err := d.Run(ctx, nil, "network", "connect", name, id); err != nil {
 			return err
 		}
 	}
-	limited := c.state.Network()
+	limited := state.Network()
 	if _, joined := found.NetworkSettings.Networks[limited]; !joined {
 		return nil
 	}
-	_, err = c.docker.Run(ctx, nil, "network", "disconnect", "--force", limited, c.id)
+	_, err = d.Run(ctx, nil, "network", "disconnect", "--force", limited, id)
 	return err
 }
 
@@ -322,9 +385,17 @@ func Unset(ctx context.Context, d Docker, id string) error {
 }
 
 func Discard(ctx context.Context, d Docker, state *State) error {
-	_, sidecarErr := d.Run(ctx, nil, "rm", "--force", state.Sidecar())
-	_, networkErr := d.Run(ctx, nil, "network", "rm", state.Network())
-	return errors.Join(ignoreMissing(sidecarErr), ignoreMissing(networkErr))
+	return errors.Join(RemoveProxy(ctx, d, state), RemoveNetwork(ctx, d, state))
+}
+
+func RemoveProxy(ctx context.Context, d Docker, state *State) error {
+	_, err := d.Run(ctx, nil, "rm", "--force", state.Sidecar())
+	return ignoreMissing(err)
+}
+
+func RemoveNetwork(ctx context.Context, d Docker, state *State) error {
+	_, err := d.Run(ctx, nil, "network", "rm", state.Network())
+	return ignoreMissing(err)
 }
 
 func ignoreMissing(err error) error {
@@ -364,7 +435,7 @@ func Inspect(ctx context.Context, d Docker, state *State) (Report, error) {
 }
 
 func refusals(logs []byte) []Refusal {
-	var found []Refusal
+	found := []Refusal{}
 	for line := range bytes.Lines(logs) {
 		var entry struct {
 			Message string `json:"msg"`

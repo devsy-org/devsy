@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/devsy-org/devsy/internal/pool/egress"
 )
@@ -100,16 +104,52 @@ func (h hostConfig) permissions() []string {
 
 func (c *container) sockets() []string {
 	for _, m := range c.Mounts {
-		if isRuntimeSocket(m.Source) || isRuntimeSocket(m.Destination) {
+		if exposesSocket(m.Source) || isRuntimeSocket(m.Destination) {
 			return []string{"it can control Docker through " + m.Destination}
 		}
 	}
 	return nil
 }
 
-func isRuntimeSocket(path string) bool {
-	return strings.HasSuffix(path, "docker.sock") || strings.HasSuffix(path, "containerd.sock") ||
-		strings.HasSuffix(path, "podman.sock") || path == "/var/run" || path == "/run"
+func isRuntimeSocket(name string) bool {
+	return strings.HasSuffix(name, "docker.sock") || strings.HasSuffix(name, "containerd.sock") ||
+		strings.HasSuffix(name, "podman.sock") || name == "/var/run" || name == "/run"
+}
+
+func exposesSocket(source string) bool {
+	if source == "" {
+		return false
+	}
+	clean := path.Clean(filepath.ToSlash(source))
+	if isRuntimeSocket(clean) {
+		return true
+	}
+	if parent := path.Dir(clean); parent == "/run/user" || parent == "/var/run/user" {
+		return true
+	}
+	prefix := strings.TrimSuffix(clean, "/") + "/"
+	return slices.ContainsFunc(runtimeSockets(), func(socket string) bool {
+		return strings.HasPrefix(socket, prefix)
+	})
+}
+
+func runtimeSockets() []string {
+	sockets := []string{
+		"/var/run/docker.sock", "/run/docker.sock", "/run/user/0/docker.sock",
+		"/var/run/user/0/docker.sock", "/run/containerd/containerd.sock",
+		"/var/run/containerd/containerd.sock", "/run/podman/podman.sock",
+		"/var/run/podman/podman.sock",
+	}
+	if host, found := strings.CutPrefix(os.Getenv("DOCKER_HOST"), "unix://"); found {
+		sockets = append(sockets, path.Clean(host))
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		home = filepath.ToSlash(home)
+		sockets = append(sockets,
+			path.Join(home, ".docker/run/docker.sock"),
+			path.Join(home, ".docker/desktop/docker.sock"))
+	}
+	return sockets
 }
 
 func (c *container) holds(routes []egress.Route) error {
@@ -127,15 +167,27 @@ func (c *container) holds(routes []egress.Route) error {
 	return nil
 }
 
-const readEnvironments = "cat /etc/environment /run/devsy/secrets-env/* 2>/dev/null; true"
+const (
+	readLimit   = 1 << 20
+	readTimeout = 30 * time.Second
+)
+
+var readEnvironments = "command -v find >/dev/null && command -v head >/dev/null || exit 127; " +
+	"find -L /etc/environment /run/secrets /run/devsy/secrets-env -type f -exec cat {} + " +
+	"2>/dev/null | head -c " + strconv.Itoa(readLimit+1) + "; true"
 
 func readable(ctx context.Context, d Docker, id string, routes []egress.Route) error {
 	if len(routes) == 0 {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
 	found, err := d.Run(ctx, nil, "exec", "--user", "0", id, "sh", "-c", readEnvironments)
 	if err != nil {
 		return fmt.Errorf("look for keys the workspace already has: %w", err)
+	}
+	if len(found) > readLimit {
+		return errors.New("the workspace has too much in its secret files to check for keys")
 	}
 	for _, route := range routes {
 		if strings.Contains(string(found), route.Value) {

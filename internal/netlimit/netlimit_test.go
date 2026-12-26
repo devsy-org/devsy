@@ -31,6 +31,7 @@ const (
 type fakeDocker struct {
 	inspect string
 	environ string
+	archive []byte
 	version string
 	failOn  string
 	calls   []string
@@ -59,11 +60,19 @@ func (f *fakeDocker) answer(call string, stdin io.Reader) ([]byte, error) {
 	case "network":
 		return f.network(call)
 	case "cp":
-		f.copied, _ = io.ReadAll(stdin)
+		return f.cp(stdin), nil
 	case "logs":
 		return []byte(`{"msg":"` + readyMessage + `"}`), nil
 	}
 	return nil, nil
+}
+
+func (f *fakeDocker) cp(stdin io.Reader) []byte {
+	if stdin == nil {
+		return f.archive
+	}
+	f.copied, _ = io.ReadAll(stdin)
+	return nil
 }
 
 func (f *fakeDocker) network(call string) ([]byte, error) {
@@ -92,13 +101,20 @@ func request(t *testing.T) Request {
 	}
 }
 
+func apply(ctx context.Context, d Docker, r Request) error {
+	if err := Prepare(ctx, d, r); err != nil {
+		return err
+	}
+	return Confine(ctx, d, r.State, r.Container)
+}
+
 func TestApplyConfinesTheWorkspaceAfterTheProxyIsReady(t *testing.T) {
 	d := &fakeDocker{inspect: openContainer, version: "29.1.0\n"}
 	r := request(t)
 
-	require.NoError(t, Apply(t.Context(), d, r))
+	require.NoError(t, apply(t.Context(), d, r))
 
-	ready := d.index("logs devsy-limit-default-ab-123-proxy")
+	ready := d.index("logs devsy-limit-default-ab-123-proxy-next")
 	joined := d.index("network connect devsy-limit-default-ab-123 " + testContainer)
 	left := d.index("network disconnect --force bridge " + testContainer)
 	require.True(t, ready >= 0 && joined > ready && left > joined, d.calls)
@@ -112,7 +128,7 @@ func TestApplyConfinesTheWorkspaceAfterTheProxyIsReady(t *testing.T) {
 func TestApplyKeepsTheKeyInTheProxyOnly(t *testing.T) {
 	d := &fakeDocker{inspect: openContainer, version: engine}
 
-	require.NoError(t, Apply(t.Context(), d, request(t)))
+	require.NoError(t, apply(t.Context(), d, request(t)))
 
 	files := map[string]string{}
 	reader := tar.NewReader(bytes.NewReader(d.copied))
@@ -145,7 +161,7 @@ func TestApplyRefusesAWorkspaceThatCouldGetOut(t *testing.T) {
 	for reason, settings := range cases {
 		d := &fakeDocker{inspect: "[{" + settings + "}]", version: engine}
 
-		err := Apply(t.Context(), d, request(t))
+		err := apply(t.Context(), d, request(t))
 
 		require.ErrorContains(t, err, reason)
 		assert.NotContains(t, err.Error(), testValue)
@@ -156,16 +172,17 @@ func TestApplyRefusesAWorkspaceThatCouldGetOut(t *testing.T) {
 func TestApplyNeedsARecentEngine(t *testing.T) {
 	d := &fakeDocker{inspect: openContainer, version: "27.5.0"}
 
-	assert.ErrorContains(t, Apply(t.Context(), d, request(t)), "28 or newer")
+	assert.ErrorContains(t, apply(t.Context(), d, request(t)), "28 or newer")
 }
 
 func TestApplyRemovesTheProxyWhenItCannotStart(t *testing.T) {
 	d := &fakeDocker{inspect: openContainer, version: "29.0.0", failOn: "start "}
 
-	require.Error(t, Apply(t.Context(), d, request(t)))
+	require.Error(t, apply(t.Context(), d, request(t)))
 
-	assert.Equal(t, "rm --force devsy-limit-default-ab-123-proxy", d.calls[len(d.calls)-1])
+	assert.Equal(t, "rm --force devsy-limit-default-ab-123-proxy-next", d.calls[len(d.calls)-1])
 	assert.Negative(t, d.index("network disconnect"))
+	assert.NotContains(t, d.calls, "rm --force devsy-limit-default-ab-123-proxy")
 }
 
 func TestAttachNeedsTheProxy(t *testing.T) {
@@ -237,7 +254,7 @@ func TestStateCoversItsKeyVariables(t *testing.T) {
 func TestApplyRefusesAKeyTheWorkspaceCanAlreadyRead(t *testing.T) {
 	d := &fakeDocker{inspect: openContainer, version: engine, environ: "K=" + testValue}
 
-	err := Apply(t.Context(), d, request(t))
+	err := apply(t.Context(), d, request(t))
 
 	require.ErrorContains(t, err, "as a secret")
 	assert.NotContains(t, err.Error(), testValue)
@@ -245,4 +262,31 @@ func TestApplyRefusesAKeyTheWorkspaceCanAlreadyRead(t *testing.T) {
 		assert.NotContains(t, call, testValue)
 	}
 	assert.Negative(t, d.index("create"))
+}
+
+func TestAttachRefusesAHeldKeyTheWorkspaceCanRead(t *testing.T) {
+	r := request(t)
+	d := &fakeDocker{inspect: openContainer, version: engine}
+	require.NoError(t, apply(t.Context(), d, r))
+
+	recreated := &fakeDocker{
+		inspect: `[{"Config":{"Env":["K=` + testValue + `"]}}]`, archive: d.copied,
+	}
+	err := Attach(t.Context(), recreated, r.State, testContainer)
+
+	require.ErrorContains(t, err, "already has")
+	assert.NotContains(t, err.Error(), testValue)
+	assert.Negative(t, recreated.index("network connect"))
+}
+
+func TestMountsThatExposeARuntimeSocket(t *testing.T) {
+	for _, source := range []string{
+		"/", "/var", "/var/run", "/run", "/run/containerd", "/run/user/1000",
+		"/var/run/docker.sock",
+	} {
+		assert.True(t, exposesSocket(source), source)
+	}
+	for _, source := range []string{"", "/var/lib/docker/volumes/a/_data", "/srv/project"} {
+		assert.False(t, exposesSocket(source), source)
+	}
 }
