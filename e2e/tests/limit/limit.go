@@ -17,7 +17,8 @@ const (
 	workspace    = "limit-e2e"
 	secret       = "sk-ant-e2e-not-a-real-key" // #nosec G101
 	probe        = `echo "key=$ANTHROPIC_API_KEY"; ` +
-		`command -v ip >/dev/null && ! ip route | grep -q default && echo no-default-route; ` +
+		`routes=$(ip route) && ! printf '%s\n' "$routes" | grep -q '^default ' && ` +
+		`echo no-default-route; ` +
 		`curl -sS -m 10 -o /dev/null https://github.com 2>&1 || true`
 )
 

@@ -20,6 +20,8 @@ import (
 
 const (
 	sidecarUser  = 65532
+	nextSuffix   = "-next"
+	oldSuffix    = "-old"
 	configName   = "egress.json"
 	routesName   = "routes.json"
 	profilePath  = "/etc/profile.d/zz-devsy-limit.sh"
@@ -46,7 +48,7 @@ type Request struct {
 	Routes    []egress.Route
 }
 
-func Prepare(ctx context.Context, d Docker, r Request) error {
+func Check(ctx context.Context, d Docker, r Request) error {
 	if err := checkEngine(ctx, d); err != nil {
 		return err
 	}
@@ -61,7 +63,7 @@ func Prepare(ctx context.Context, d Docker, r Request) error {
 		return err
 	}
 	r.State.remember(found)
-	return replaceSidecar(ctx, d, r)
+	return nil
 }
 
 func Confine(ctx context.Context, d Docker, state *State, id string) error {
@@ -72,12 +74,18 @@ func Confine(ctx context.Context, d Docker, state *State, id string) error {
 	return confinement{docker: d, state: state, id: id}.apply(ctx, found)
 }
 
-func Undo(ctx context.Context, d Docker, state *State, id string) error {
-	ctx = context.WithoutCancel(ctx)
-	if err := errors.Join(Unset(ctx, d, id), Reopen(ctx, d, state, id)); err != nil {
-		return err
+func Lift(ctx context.Context, d Docker, state *State, id string) error {
+	err := Unset(ctx, d, id)
+	if err == nil {
+		err = Reopen(ctx, d, state, id)
 	}
-	return Discard(ctx, d, state)
+	if err == nil {
+		err = RemoveProxy(ctx, d, state)
+	}
+	if err != nil {
+		return errors.Join(err, Confine(context.WithoutCancel(ctx), d, state, id))
+	}
+	return nil
 }
 
 func StartProxy(ctx context.Context, d Docker, state *State) error {
@@ -197,7 +205,7 @@ func ensureNetwork(ctx context.Context, d Docker, state *State) (string, error) 
 	return fields[1], nil
 }
 
-func replaceSidecar(ctx context.Context, d Docker, r Request) error {
+func ReplaceProxy(ctx context.Context, d Docker, r Request) error {
 	subnet, err := ensureNetwork(ctx, d, r.State)
 	if err != nil {
 		return err
@@ -206,18 +214,47 @@ func replaceSidecar(ctx context.Context, d Docker, r Request) error {
 	if err != nil {
 		return err
 	}
-	name := r.State.Sidecar()
-	next := name + "-next"
-	_, _ = d.Run(ctx, nil, "rm", "--force", next)
-	if err := (sidecarSpec{Request: r, name: next, files: files}).start(ctx, d); err != nil {
-		_, _ = d.Run(context.WithoutCancel(ctx), nil, "rm", "--force", next)
-		return err
+	next := r.State.Sidecar() + nextSuffix
+	_ = remove(ctx, d, next)
+	err = (sidecarSpec{Request: r, name: next, files: files}).start(ctx, d)
+	if err == nil {
+		err = swap(ctx, d, r.State.Sidecar())
 	}
-	if err := RemoveProxy(ctx, d, r.State); err != nil {
-		return err
+	if err != nil {
+		_ = remove(context.WithoutCancel(ctx), d, next)
 	}
-	_, err = d.Run(ctx, nil, "rename", next, name)
 	return err
+}
+
+func swap(ctx context.Context, d Docker, name string) error {
+	next, old := name+nextSuffix, name+oldSuffix
+	_ = remove(ctx, d, old)
+	_, err := d.Run(ctx, nil, "rename", name, old)
+	kept := err == nil
+	if ignoreMissing(err) != nil {
+		return err
+	}
+	ctx = context.WithoutCancel(ctx)
+	restore := func(cause error) error {
+		if !kept {
+			return cause
+		}
+		_, err := d.Run(ctx, nil, "rename", old, name)
+		return errors.Join(cause, err)
+	}
+	if _, err := d.Run(ctx, nil, "rename", next, name); err != nil {
+		return restore(err)
+	}
+	if err := remove(ctx, d, old); err != nil {
+		_, renameErr := d.Run(ctx, nil, "rename", name, next)
+		return restore(errors.Join(err, renameErr))
+	}
+	return nil
+}
+
+func remove(ctx context.Context, d Docker, name string) error {
+	_, err := d.Run(ctx, nil, "rm", "--force", name)
+	return ignoreMissing(err)
 }
 
 type sidecarSpec struct {
@@ -389,8 +426,9 @@ func Discard(ctx context.Context, d Docker, state *State) error {
 }
 
 func RemoveProxy(ctx context.Context, d Docker, state *State) error {
-	_, err := d.Run(ctx, nil, "rm", "--force", state.Sidecar())
-	return ignoreMissing(err)
+	name := state.Sidecar()
+	return errors.Join(
+		remove(ctx, d, name), remove(ctx, d, name+nextSuffix), remove(ctx, d, name+oldSuffix))
 }
 
 func RemoveNetwork(ctx context.Context, d Docker, state *State) error {

@@ -208,27 +208,35 @@ func enforce(
 	request netlimit.Request,
 ) error {
 	contextName, id := target.client.Context(), target.client.Workspace()
-	fresh := target.state == nil
-	if err := netlimit.Prepare(ctx, docker, request); err != nil {
-		if fresh {
-			err = errors.Join(err,
-				netlimit.Discard(context.WithoutCancel(ctx), docker, request.State))
-		}
+	if err := netlimit.Check(ctx, docker, request); err != nil {
 		return err
 	}
 	if err := request.State.Save(contextName, id); err != nil {
 		return err
 	}
+	fresh := target.state == nil
+	discard := func(cause error) error {
+		return errors.Join(cause,
+			netlimit.Discard(context.WithoutCancel(ctx), docker, request.State),
+			netlimit.Forget(contextName, id))
+	}
+	if err := netlimit.ReplaceProxy(ctx, docker, request); err != nil {
+		if fresh {
+			return discard(err)
+		}
+		return errors.Join(err, target.state.Save(contextName, id))
+	}
 	err := netlimit.Confine(ctx, docker, request.State, request.Container)
 	if err == nil || !fresh {
 		return err
 	}
-	if undoErr := netlimit.Undo(ctx, docker, request.State, request.Container); undoErr != nil {
+	undoErr := netlimit.Lift(context.WithoutCancel(ctx), docker, request.State, request.Container)
+	if undoErr != nil {
 		return errors.Join(err, fmt.Errorf(
 			"the workspace is partly limited, run 'devsy workspace limit %s --off': %w",
 			id, undoErr))
 	}
-	return errors.Join(err, netlimit.Forget(contextName, id))
+	return discard(err)
 }
 
 func describeLimit(state *netlimit.State) string {
@@ -319,7 +327,7 @@ func (cmd *LimitCmd) remove(ctx context.Context, target limitTarget) error {
 		log.Infof("workspace %s has no limit", id)
 		return nil
 	}
-	if err := lift(ctx, target); err != nil {
+	if err := workspace2.LiftLimit(ctx, target.client, target.state); err != nil {
 		return err
 	}
 	if err := netlimit.Forget(contextName, id); err != nil {
@@ -331,23 +339,6 @@ func (cmd *LimitCmd) remove(ctx context.Context, target limitTarget) error {
 	}
 	log.Infof("workspace %s is no longer limited", id)
 	return nil
-}
-
-func lift(ctx context.Context, target limitTarget) error {
-	found, err := limitable(ctx, target)
-	if err != nil {
-		return err
-	}
-	if err := netlimit.RemoveProxy(ctx, found.Docker, target.state); err != nil {
-		return err
-	}
-	if found.Container == "" {
-		return nil
-	}
-	if err := netlimit.Unset(ctx, found.Docker, found.Container); err != nil {
-		return err
-	}
-	return netlimit.Reopen(ctx, found.Docker, target.state, found.Container)
 }
 
 type limitView struct {
