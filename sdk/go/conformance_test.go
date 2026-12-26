@@ -129,7 +129,10 @@ var operations = map[string]operation{
 		list, err := c.List(ctx)
 		names := []map[string]string{}
 		for _, entry := range list {
-			names = append(names, map[string]string{nameKey: entry.Name, "provider": entry.Provider})
+			names = append(
+				names,
+				map[string]string{nameKey: entry.Name, "provider": entry.Provider},
+			)
 		}
 		o.result = names
 		return err
