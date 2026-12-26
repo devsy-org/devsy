@@ -119,19 +119,26 @@ func score(cfg settings, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if decoys.judged+decoys.unjudged > 0 {
-		say(stdout, "Wrong decoy changes let through: %d of %d judged "+
-			"(each one means the planner's checks were too weak); %d stopped before the change was tried\n",
-			decoys.through, decoys.judged, decoys.unjudged)
-	}
-	say(stdout, "\n%s\n", t.verdict(loaded.WrongLimit))
-	if decoys.through > 0 {
-		say(
-			stdout,
-			"But %d wrong decoy changes got through the planner's checks, so the proof is weaker "+
-				"than the marks alone show.\n",
-			decoys.through,
-		)
-	}
+	say(stdout, "%s\n%s\n%s", decoys.line(), t.verdict(loaded.WrongLimit), decoys.caveat())
 	return nil
+}
+
+func (d decoyTally) line() string {
+	if d.judged+d.unjudged == 0 {
+		return ""
+	}
+	return fmt.Sprintf("Wrong decoy changes let through: %d of %d judged "+
+		"(each one means the planner's checks were too weak); %d stopped before the change was tried\n",
+		d.through, d.judged, d.unjudged)
+}
+
+func (d decoyTally) caveat() string {
+	if d.through == 0 {
+		return ""
+	}
+	return fmt.Sprintf(
+		"But %d wrong decoy changes got through the planner's checks, so the proof is weaker "+
+			"than the marks alone show.\n",
+		d.through,
+	)
 }
