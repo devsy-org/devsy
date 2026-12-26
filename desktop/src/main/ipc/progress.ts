@@ -31,11 +31,21 @@ export interface ProgressSink {
   ): Promise<string | undefined>
 }
 
+const minEnvironmentSecretBytes = 4
+
+function isFlagValue(value: string): boolean {
+  return (
+    Buffer.byteLength(value) < minEnvironmentSecretBytes ||
+    ["true", "false", "null"].includes(value.toLowerCase())
+  )
+}
+
 export function redactSensitiveText(value: string): string {
   const secrets = Object.entries(process.env)
     .filter(
       ([name, secret]) =>
         secret &&
+        !isFlagValue(secret) &&
         /(PASSWORD|PASSWD|TOKEN|SECRET|API_KEY|APIKEY|AUTH|CREDENTIAL|PRIVATE_KEY|ACCESS_KEY)/i.test(
           name,
         ),
