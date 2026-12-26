@@ -1,0 +1,179 @@
+package devsy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+)
+
+type AgentTask struct {
+	Workspace   string `json:"workspace"`
+	Name        string `json:"name"`
+	Agent       string `json:"agent"`
+	Status      string `json:"status"`
+	Task        string `json:"task"`
+	Question    string `json:"question"`
+	LastOutput  string `json:"lastOutput"`
+	Error       string `json:"error"`
+	Files       int    `json:"files"`
+	Added       int    `json:"added"`
+	Removed     int    `json:"removed"`
+	Kept        bool   `json:"kept"`
+	KeptBranch  string `json:"keptBranch"`
+	KeptCommit  string `json:"keptCommit"`
+	DeliveredTo string `json:"deliveredTo"`
+	Unreachable string `json:"unreachable"`
+}
+
+type AgentStartOptions struct {
+	Workspace   string
+	Task        string
+	Agent       string
+	Name        string
+	PassEnv     []string
+	Timeout     time.Duration
+	Replace     bool
+	WaitingExit int
+	LoginExit   int
+	Log         io.Writer
+}
+
+type AgentAnswerOptions struct {
+	Name    string
+	PassEnv []string
+}
+
+type AgentKeepOptions struct {
+	Name   string
+	Branch string
+	Source string
+}
+
+func (c *Client) AgentStart(ctx context.Context, opts AgentStartOptions) (*AgentTask, error) {
+	if err := checkTask(opts.Workspace, opts.Name); err != nil {
+		return nil, err
+	}
+	if opts.Task == "" || opts.Agent == "" {
+		return nil, errors.New("a task and an agent are required")
+	}
+	args := append([]string{cmdAgent, "start"}, opts.flags()...)
+	return c.agentTask(ctx, invocation{
+		args:   append(args, "--", opts.Workspace),
+		stderr: opts.Log,
+	})
+}
+
+func (opts AgentStartOptions) flags() []string {
+	args := []string{"--task=" + opts.Task, "--agent=" + opts.Agent}
+	for _, name := range opts.PassEnv {
+		args = append(args, "--pass-env="+name)
+	}
+	for _, option := range []struct{ flag, value string }{
+		{"--name=", opts.Name},
+		{"--waiting-exit=", positive(opts.WaitingExit)},
+		{"--login-exit=", positive(opts.LoginExit)},
+		{"--timeout=", duration(opts.Timeout)},
+	} {
+		if option.value != "" {
+			args = append(args, option.flag+option.value)
+		}
+	}
+	if opts.Replace {
+		args = append(args, "--replace")
+	}
+	return args
+}
+
+func (c *Client) AgentStatus(ctx context.Context, workspace, name string) ([]AgentTask, error) {
+	args := []string{cmdAgent, cmdStatus}
+	if workspace != "" || name != "" {
+		if err := checkTask(workspace, name); err != nil {
+			return nil, err
+		}
+		args = append(args, target(workspace, name)...)
+	}
+	out, err := c.run(ctx, invocation{args: args})
+	if err != nil {
+		return nil, err
+	}
+	var tasks []AgentTask
+	if err := json.Unmarshal(out, &tasks); err != nil {
+		return nil, fmt.Errorf("devsy: read the agent tasks: %w", err)
+	}
+	return tasks, nil
+}
+
+func (c *Client) AgentAnswer(
+	ctx context.Context, workspace, answer string, opts AgentAnswerOptions,
+) (*AgentTask, error) {
+	if err := checkTask(workspace, opts.Name); err != nil {
+		return nil, err
+	}
+	if answer == "" {
+		return nil, errors.New("an answer is required")
+	}
+	args := []string{cmdAgent, "answer"}
+	for _, name := range opts.PassEnv {
+		args = append(args, "--pass-env="+name)
+	}
+	if opts.Name != "" {
+		args = append(args, "--name="+opts.Name)
+	}
+	return c.agentTask(ctx, invocation{args: append(args, "--", workspace, answer)})
+}
+
+func (c *Client) AgentDiff(ctx context.Context, workspace, name string) (string, error) {
+	if err := checkTask(workspace, name); err != nil {
+		return "", err
+	}
+	out, err := c.run(
+		ctx,
+		invocation{args: append([]string{cmdAgent, "diff"}, target(workspace, name)...)},
+	)
+	return string(out), err
+}
+
+func (c *Client) AgentKeep(
+	ctx context.Context, workspace string, opts AgentKeepOptions,
+) (*AgentTask, error) {
+	if err := checkTask(workspace, opts.Name); err != nil {
+		return nil, err
+	}
+	args := []string{cmdAgent, "keep"}
+	if opts.Branch != "" {
+		args = append(args, "--branch="+opts.Branch)
+	}
+	if opts.Source != "" {
+		args = append(args, "--source="+opts.Source)
+	}
+	return c.agentTask(ctx, invocation{args: append(args, target(workspace, opts.Name)...)})
+}
+
+func (c *Client) agentTask(ctx context.Context, inv invocation) (*AgentTask, error) {
+	out, err := c.run(ctx, inv)
+	if err != nil {
+		return nil, err
+	}
+	var task AgentTask
+	if err := json.Unmarshal(out, &task); err != nil || task.Name == "" {
+		return nil, fmt.Errorf("devsy: read the agent task: unexpected output %q", out)
+	}
+	return &task, nil
+}
+
+func checkTask(workspace, name string) error {
+	if name == "" {
+		return checkName(workspace)
+	}
+	return checkNames(workspace, name)
+}
+
+func target(workspace, name string) []string {
+	if name == "" {
+		return []string{"--", workspace}
+	}
+	return []string{"--", workspace, name}
+}

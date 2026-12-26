@@ -45,6 +45,8 @@ type conformanceInput struct {
 	Candidate           string            `json:"candidate"`
 	Other               string            `json:"other"`
 	Branch              string            `json:"branch"`
+	Agent               string            `json:"agent"`
+	Answer              string            `json:"answer"`
 }
 
 type conformanceClient struct {
@@ -136,7 +138,16 @@ var operations = map[string]operation{
 	"delete": func(ctx context.Context, c *Client, in conformanceInput, _ *conformanceOutcome) error {
 		return c.Delete(ctx, in.Name, DeleteOptions{Force: in.Force})
 	},
-	"create": createOperation,
+	"create":      createOperation,
+	"agentStart":  agentStartOperation,
+	"agentStatus": agentStatusOperation,
+	"agentAnswer": agentAnswerOperation,
+	"agentDiff": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
+		diff, err := c.AgentDiff(ctx, in.Name, "")
+		o.result = diff
+		return err
+	},
+	"agentKeep": agentKeepOperation,
 	"start": func(ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome) error {
 		workspace, err := c.Start(ctx, in.Name, StartOptions{TrustSource: in.TrustSource})
 		o.result = workspaceFields(workspace)
@@ -147,6 +158,54 @@ var operations = map[string]operation{
 			Args: in.Args, Dir: in.Cwd, Env: in.Env, Stderr: &o.stderr,
 		})
 	},
+}
+
+func agentStartOperation(
+	ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome,
+) error {
+	task, err := c.AgentStart(ctx, AgentStartOptions{
+		Workspace: in.Name, Task: in.Task, Agent: in.Agent,
+	})
+	o.result = taskFields(task)
+	return err
+}
+
+func agentStatusOperation(
+	ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome,
+) error {
+	tasks, err := c.AgentStatus(ctx, in.Name, "")
+	states := map[string]string{}
+	for _, task := range tasks {
+		states[task.Name] = task.Status
+	}
+	o.result = states
+	return err
+}
+
+func agentAnswerOperation(
+	ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome,
+) error {
+	task, err := c.AgentAnswer(ctx, in.Name, in.Answer, AgentAnswerOptions{})
+	o.result = taskFields(task)
+	return err
+}
+
+func agentKeepOperation(
+	ctx context.Context, c *Client, in conformanceInput, o *conformanceOutcome,
+) error {
+	task, err := c.AgentKeep(ctx, in.Name, AgentKeepOptions{Branch: in.Branch, Source: in.Source})
+	o.result = taskFields(task)
+	return err
+}
+
+func taskFields(task *AgentTask) any {
+	if task == nil {
+		return nil
+	}
+	return map[string]string{
+		"name": task.Name, "status": task.Status,
+		"branch": task.KeptBranch, "deliveredTo": task.DeliveredTo,
+	}
 }
 
 func compareOperation(

@@ -53,6 +53,12 @@ local Git repository (experimental). `CompareStatus`, `CompareAnswer`,
 `CompareDiff`, `CompareKeep`, and `CompareDelete` work on the result. When a
 candidate does not finish, `Compare` returns the comparison and an error.
 
+`AgentStart` starts an agent that keeps working in a running workspace after the
+call returns (experimental). `AgentStatus` reads how it goes, `AgentAnswer`
+answers its question, `AgentDiff` shows what it changed and `AgentKeep` keeps the
+result, with `Branch` also as a git branch in your local repository, ready for
+`devsy branch merge`.
+
 ## Security
 
 By default the SDK asks the CLI not to share your git or registry logins, GitHub

@@ -186,7 +186,7 @@ func (c *Client) Status(ctx context.Context, name string) (State, error) {
 	if err := checkName(name); err != nil {
 		return "", err
 	}
-	out, err := c.run(ctx, invocation{args: []string{cmdWorkspace, "status", name}})
+	out, err := c.run(ctx, invocation{args: []string{cmdWorkspace, cmdStatus, name}})
 	if err != nil {
 		return "", err
 	}
