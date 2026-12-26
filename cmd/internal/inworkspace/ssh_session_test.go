@@ -58,8 +58,12 @@ func startTestSessionHost(
 
 func attachTestClient(t *testing.T, client *resume.Stream, path string) net.Conn {
 	t.Helper()
-	conn, err := dialSession(path)
-	require.NoError(t, err)
+	var conn net.Conn
+	require.Eventually(t, func() bool {
+		var err error
+		conn, err = dialSession(path)
+		return err == nil
+	}, 5*time.Second, 10*time.Millisecond)
 	go func() { _ = client.Attach(conn) }()
 	return conn
 }
