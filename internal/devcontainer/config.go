@@ -283,7 +283,7 @@ func (r *runner) rawConfigFromFilesystemWithContext(
 // (https://containers.dev/implementors/json_reference/). devsy still applies a
 // sensible default for the missing one, so this is a warning, not an error.
 func workspaceMountFolderWarning(conf *config.DevContainerConfig) string {
-	if conf == nil {
+	if conf == nil || len(conf.DockerComposeFile) > 0 {
 		return ""
 	}
 	// A present workspaceMount satisfies the pairing even when it is the empty
