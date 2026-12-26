@@ -57,3 +57,26 @@ func FindLimitable(
 	}
 	return found, nil
 }
+
+func LiftLimit(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+	state *netlimit.State,
+) error {
+	found, err := FindLimitable(ctx, client)
+	if err != nil {
+		return err
+	}
+	if found.Container == "" {
+		return netlimit.RemoveProxy(ctx, found.Docker, state)
+	}
+	if !found.Running {
+		if _, err := found.Docker.Run(ctx, nil, "start", found.Container); err != nil {
+			return fmt.Errorf("start the workspace: %w", err)
+		}
+		defer func() {
+			_, _ = found.Docker.Run(context.WithoutCancel(ctx), nil, "stop", found.Container)
+		}()
+	}
+	return netlimit.Lift(ctx, found.Docker, state, found.Container)
+}

@@ -166,7 +166,10 @@ func deleteImportedLocal(
 	client client2.BaseWorkspaceClient,
 	opts DeleteOptions,
 ) (string, error) {
-	limits := limitsOf(client)
+	limits, err := liftImportedLimits(ctx, client, opts)
+	if err != nil {
+		return "", err
+	}
 	id, err := removeImportedLocalWorkspace(ctx, client, opts)
 	if err != nil {
 		return id, err
@@ -175,6 +178,28 @@ func deleteImportedLocal(
 	discardLimits(ctx, limits)
 
 	return id, nil
+}
+
+func liftImportedLimits(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+	opts DeleteOptions,
+) (*netlimit.State, error) {
+	limits := limitsOf(client)
+	if limits == nil {
+		return nil, nil //nolint:nilnil // no state means there is nothing to remove
+	}
+	if err := client.Lock(ctx); err != nil {
+		return nil, err
+	}
+	defer client.Unlock()
+	if err := LiftLimit(ctx, client, limits); err != nil {
+		if !opts.Force {
+			return nil, fmt.Errorf("remove the workspace's limit: %w", err)
+		}
+		log.Warnf("remove the workspace's limit: %v", err)
+	}
+	return limits, nil
 }
 
 func removeImportedLocalWorkspace(

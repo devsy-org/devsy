@@ -102,7 +102,10 @@ func request(t *testing.T) Request {
 }
 
 func apply(ctx context.Context, d Docker, r Request) error {
-	if err := Prepare(ctx, d, r); err != nil {
+	if err := Check(ctx, d, r); err != nil {
+		return err
+	}
+	if err := ReplaceProxy(ctx, d, r); err != nil {
 		return err
 	}
 	return Confine(ctx, d, r.State, r.Container)
@@ -289,4 +292,25 @@ func TestMountsThatExposeARuntimeSocket(t *testing.T) {
 	for _, source := range []string{"", "/var/lib/docker/volumes/a/_data", "/srv/project"} {
 		assert.False(t, exposesSocket(source), source)
 	}
+}
+
+func TestReplaceKeepsTheOldProxyWhenTheSwapFails(t *testing.T) {
+	name := "devsy-limit-default-ab-123-proxy"
+	for _, failOn := range []string{"rename " + name + "-next", "rm --force " + name + "-old"} {
+		d := &fakeDocker{version: engine, failOn: failOn}
+
+		require.Error(t, ReplaceProxy(t.Context(), d, request(t)), failOn)
+
+		assert.GreaterOrEqual(t, d.index("rename "+name+"-old "+name), 0, failOn)
+		assert.Equal(t, "rm --force "+name+"-next", d.calls[len(d.calls)-1], failOn)
+	}
+}
+
+func TestLiftRestoresTheLimitWhenItFails(t *testing.T) {
+	state := &State{UID: "a", Open: []string{defaultNet}}
+	d := &fakeDocker{inspect: openContainer, failOn: "rm --force devsy-limit-a-proxy"}
+
+	require.Error(t, Lift(t.Context(), d, state, testContainer))
+
+	assert.GreaterOrEqual(t, d.index("network connect devsy-limit-a "+testContainer), 0)
 }
