@@ -446,26 +446,63 @@ func forwardConfigPorts(ctx context.Context, p portForwardParams, result *config
 			continue
 		}
 
-		// Forward port asynchronously to avoid blocking
-		go func(port string) {
-			log.Debugf("forward port %s", port)
-			if err := devssh.PortForward(
-				ctx,
-				p.containerClient,
-				devssh.PortForwardOpts{
-					LocalNetwork:  tcp,
-					LocalAddr:     fmt.Sprintf("localhost:%d", portNumber),
-					RemoteNetwork: tcp,
-					RemoteAddr:    fmt.Sprintf("%s:%d", host, portNumber),
-				},
-			); err != nil {
-				log.Errorf("error port forwarding %s: %v", port, err)
-			}
-		}(port)
+		forward := configPort{
+			spec:  port,
+			local: strconv.FormatInt(portNumber, 10),
+			attr:  configPortAttribute(result.MergedConfig, port, int(portNumber)),
+		}
+		forward.remote = fmt.Sprintf("%s:%d", host, portNumber)
+		if err := ensureLocalPortAvailable(
+			forward.local, "localhost:"+forward.local, forward.attr,
+		); err != nil {
+			continue
+		}
+		warnIfElevationNeeded(forward.local, forward.attr)
+		logStartForwarding(forward.local, forward.attr)
+		startConfigPortForward(ctx, p.containerClient, forward)
 
 		forwardedPorts = append(forwardedPorts, port)
 	}
 	return forwardedPorts
+}
+
+type configPort struct {
+	spec   string
+	local  string
+	remote string
+	attr   config2.PortAttribute
+}
+
+func configPortAttribute(
+	mc *config2.MergedDevContainerConfig,
+	spec string,
+	port int,
+) config2.PortAttribute {
+	if attr, ok := mc.PortsAttributes[spec]; ok {
+		return attr
+	}
+	return config2.ResolvePortAttribute(port, mc.PortsAttributes, mc.OtherPortsAttributes)
+}
+
+func startConfigPortForward(ctx context.Context, client *ssh.Client, port configPort) {
+	log.Debugf("forward port %s", port.spec)
+	listener, err := (&net.ListenConfig{}).Listen(ctx, tcp, "localhost:"+port.local)
+	if err != nil {
+		log.Errorf("error port forwarding %s: %v", port.spec, err)
+		return
+	}
+	go func() {
+		if err := devssh.PortForwardWithListener(ctx, client, devssh.ForwardOpts{
+			Listener:   listener,
+			RemoteAddr: port.remote,
+		}); err != nil {
+			log.Errorf("error port forwarding %s: %v", port.spec, err)
+		}
+	}()
+
+	if port.attr.IsOpenBrowserAction() {
+		go openPortInBrowser(ctx, port.local, port.attr)
+	}
 }
 
 // singlePortForwardParams contains parameters for forwarding a single port.

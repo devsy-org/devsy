@@ -1,8 +1,46 @@
-body { font: 17px/1.6 Georgia, serif; margin: 0; color: #22201c; background: #fbfaf7; }
-nav { background: #1f3a5f; padding: 14px 40px; }
-nav a { color: #fff; margin-right: 24px; text-decoration: none; font-family: Helvetica, Arial, sans-serif; }
-main { max-width: 720px; margin: 40px auto; padding: 0 24px; }
-h1 { font-size: 40px; margin: 0 0 12px; }
-.plan { border: 1px solid #cfc9bd; border-radius: 10px; padding: 18px 22px; margin: 18px 0; background: #fff; }
-.price { font-size: 30px; font-weight: bold; color: #1f3a5f; }
-footer { max-width: 720px; margin: 60px auto; padding: 0 24px; color: #777; font-size: 14px; }
+body {
+  font:
+    17px / 1.6 Georgia,
+    serif;
+  margin: 0;
+  color: #22201c;
+  background: #fbfaf7;
+}
+nav {
+  background: #1f3a5f;
+  padding: 14px 40px;
+}
+nav a {
+  color: #fff;
+  margin-right: 24px;
+  text-decoration: none;
+  font-family: Helvetica, Arial, sans-serif;
+}
+main {
+  max-width: 720px;
+  margin: 40px auto;
+  padding: 0 24px;
+}
+h1 {
+  font-size: 40px;
+  margin: 0 0 12px;
+}
+.plan {
+  border: 1px solid #cfc9bd;
+  border-radius: 10px;
+  padding: 18px 22px;
+  margin: 18px 0;
+  background: #fff;
+}
+.price {
+  font-size: 30px;
+  font-weight: bold;
+  color: #1f3a5f;
+}
+footer {
+  max-width: 720px;
+  margin: 60px auto;
+  padding: 0 24px;
+  color: #777;
+  font-size: 14px;
+}

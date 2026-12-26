@@ -10,9 +10,7 @@
         "build": "rm -rf out && mkdir out && cp -r index.html images styles out/",
         "output": "out",
         "test": "grep -q '</html>' index.html",
-        "pages": [
-          "/index.html"
-        ]
+        "pages": ["/index.html"]
       }
     },
     {
@@ -23,20 +21,9 @@
       "contract": {
         "build": "npm ci --no-audit --no-fund && npx @11ty/eleventy",
         "output": "_site",
-        "pages": [
-          "/",
-          "/blog/",
-          "/about/",
-          "/blog/firstpost/",
-          "/404.html"
-        ],
-        "protected": [
-          "eleventy.config.js"
-        ],
-        "askBefore": [
-          "package.json",
-          "package-lock.json"
-        ],
+        "pages": ["/", "/blog/", "/about/", "/blog/firstpost/", "/404.html"],
+        "protected": ["eleventy.config.js"],
+        "askBefore": ["package.json", "package-lock.json"],
         "checks": [
           {
             "name": "home-lists-posts",
@@ -57,19 +44,9 @@
       "contract": {
         "build": "npm ci --no-audit --no-fund && npm run build",
         "output": "dist",
-        "pages": [
-          "/index.html",
-          "/about.html",
-          "/post.html",
-          "/contact.html"
-        ],
-        "protected": [
-          "scripts/"
-        ],
-        "askBefore": [
-          "package.json",
-          "package-lock.json"
-        ],
+        "pages": ["/index.html", "/about.html", "/post.html", "/contact.html"],
+        "protected": ["scripts/"],
+        "askBefore": ["package.json", "package-lock.json"],
         "checks": [
           {
             "name": "home-has-post-previews",
