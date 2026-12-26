@@ -12,6 +12,7 @@ import (
 
 	comparecmd "github.com/devsy-org/devsy/cmd/compare"
 	"github.com/devsy-org/devsy/cmd/flags"
+	goalcmd "github.com/devsy-org/devsy/cmd/goal"
 	"github.com/devsy-org/devsy/cmd/workspace/up"
 	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/batch"
@@ -81,6 +82,8 @@ func NewAgentCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		newKeepCmd(globalFlags),
 		newDiscardCmd(globalFlags),
 		comparecmd.NewCompareCmd(globalFlags),
+		goalcmd.NewRunCmd(globalFlags),
+		goalcmd.NewVerifyCmd(),
 	)
 	return agentCmd
 }

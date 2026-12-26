@@ -453,6 +453,7 @@ e2e:
     - { group: integration, label: down, seconds: 70, paths: ["e2e/tests/down/**", "cmd/workspace/stop.go", "cmd/workspace/delete.go", "pkg/workspace/**"] }
     - { group: integration, label: rename, seconds: 85, paths: ["e2e/tests/rename/**", "cmd/workspace/rename.go", "pkg/workspace/**", "pkg/ssh/**", "internal/ide/vscode/**"] }
     - { group: integration, label: delivery, seconds: 10, paths: ["e2e/tests/delivery/**", "cmd/workspace/up/up.go", "cmd/workspace/up/**", "internal/devcontainer/**", "pkg/devcontainer/config/**", "internal/driver/docker/**"] }
+    - { group: integration, label: goal, seconds: 30, paths: ["e2e/tests/goal/**", "cmd/goal/**", "internal/goal/**", "cmd/agent/**", "internal/agenttask/**"] }
     - { group: integration, label: land, seconds: 60, paths: ["e2e/tests/land/**", "cmd/land/**", "internal/land/**", "internal/batch/workspace.go"] }
     - { group: integration, label: logs, seconds: 85, paths: ["e2e/tests/logs/**", "cmd/workspace/logs.go", "cmd/workspace/setup_logs.go", "cmd/internal/logs_daemon.go", "cmd/internal/runusercommands.go", "internal/devcontainer/setup/**"] }
     - { group: integration, label: templates, seconds: 10, paths: ["e2e/tests/template/**", "cmd/template/**", "internal/inject/fill*.go"] }
