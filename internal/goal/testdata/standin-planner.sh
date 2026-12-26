@@ -18,6 +18,12 @@ if [ "${STANDIN_PLAN:-good}" = mixed ]; then
 JSON
 	exit 0
 fi
+if [ "${STANDIN_PLAN:-good}" = impossible ]; then
+	cat <<'JSON'
+{"checks": [{"name": "source-link-kept", "run": "curl -fsS \"$DEVSY_URL/pricing.html\" | grep -q 'pricing.njk'"}], "pages": ["/pricing.html"]}
+JSON
+	exit 0
+fi
 if [ "${STANDIN_PLAN:-good}" = second ]; then
 	cat <<'JSON'
 {"checks": [{"name": "two-yearly-plans", "run": "test \"$(curl -fsS \"$DEVSY_URL/pricing.html\" | grep -c '90 a year')\" = 2"}], "pages": ["/pricing.html"]}

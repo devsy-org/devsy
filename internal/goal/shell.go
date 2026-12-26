@@ -15,6 +15,8 @@ import (
 	"time"
 )
 
+const killGrace = 5 * time.Second
+
 type result struct {
 	Exit   int
 	Output string
@@ -25,41 +27,46 @@ func (r result) lastLine() string {
 	return strings.TrimSpace(lines[len(lines)-1])
 }
 
-func runShell(
-	ctx context.Context,
-	dir string,
-	env []string,
-	command string,
-	logPath string,
-	timeout time.Duration,
-) (result, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+type command struct {
+	dir     string
+	env     []string
+	run     string
+	logPath string
+	timeout time.Duration
+}
+
+func writeLog(path, header string, output []byte) error {
+	if path == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return err
+	}
+	return writeEvidence(path, append([]byte(header), output...))
+}
+
+func runShell(ctx context.Context, c command) (result, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", "-c", command)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), env...)
-	cmd.WaitDelay = 5 * time.Second
+	//nolint:gosec // running project and agent commands is the job
+	cmd := exec.CommandContext(ctx, "sh", "-c", c.run)
+	cmd.Dir = c.dir
+	cmd.Env = append(os.Environ(), c.env...)
+	cmd.WaitDelay = killGrace
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
 	err := cmd.Run()
 	res := result{Output: buf.String()}
-	if logPath != "" {
-		if mkErr := os.MkdirAll(filepath.Dir(logPath), 0o755); mkErr != nil {
-			return res, mkErr
-		}
-		header := fmt.Sprintf("$ %s\n", command)
-		if wErr := os.WriteFile(logPath, append([]byte(header), buf.Bytes()...), 0o644); wErr != nil {
-			return res, wErr
-		}
+	if logErr := writeLog(c.logPath, fmt.Sprintf("$ %s\n", c.run), buf.Bytes()); logErr != nil {
+		return res, logErr
 	}
 	if ctx.Err() != nil {
 		res.Exit = -1
-		res.Output += "\ntimed out after " + timeout.String()
+		res.Output += "\ntimed out after " + c.timeout.String()
 		return res, nil
 	}
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		res.Exit = exitErr.ExitCode()
 		return res, nil
 	}
@@ -71,25 +78,35 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 }
 
 func gitEnv(ctx context.Context, dir string, env []string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // git with arguments built here
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0=*")
+	cmd.Env = append(
+		os.Environ(),
+		"GIT_CONFIG_COUNT=1",
+		"GIT_CONFIG_KEY_0=safe.directory",
+		"GIT_CONFIG_VALUE_0=*",
+	)
 	cmd.Env = append(cmd.Env, env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		return "", fmt.Errorf(
+			"git %s: %w: %s",
+			strings.Join(args, " "),
+			err,
+			strings.TrimSpace(stderr.String()),
+		)
 	}
 	return strings.TrimSpace(stdout.String()), nil
 }
 
 func hashFile(path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) //nolint:gosec // an evidence file named by the loop
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
 		return "", err
@@ -108,16 +125,16 @@ func copyTree(src, dst string) error {
 		}
 		target := filepath.Join(dst, rel)
 		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
+			return os.MkdirAll(target, 0o750)
 		}
 		if !d.Type().IsRegular() {
 			return nil
 		}
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(path) //nolint:gosec // a file of the build output being copied
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(target, data, 0o644)
+		return writeEvidence(target, data)
 	})
 }
 

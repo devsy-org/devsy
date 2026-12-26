@@ -103,19 +103,59 @@ func NewRunCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	f.StringVar(&cmd.id, "id", "", "Name for this task (default: from the goal)")
 	f.StringVar(&cmd.source, "source", ".", "Git repository to change")
 	f.StringVar(&cmd.base, "base", "", "Branch to start from (default: the current branch)")
-	f.StringVar(&cmd.agent, "agent", "", "Agent that writes the change, as a built-in name or name=command")
+	f.StringVar(
+		&cmd.agent,
+		"agent",
+		"",
+		"Agent that writes the change, as a built-in name or name=command",
+	)
 	f.StringVar(&cmd.planner, "planner", "", "A different agent that turns the goal into checks")
-	f.StringVar(&cmd.reviewer, "reviewer", "", "A different agent, as name=command, that approves or rejects the change")
-	f.StringArrayVar(&cmd.checks, "check", nil, "Goal check as name=command; it must fail before the change and pass after")
-	f.StringArrayVar(&cmd.pages, "page", nil, "Address path of a page that should look different afterwards")
+	f.StringVar(
+		&cmd.reviewer,
+		"reviewer",
+		"",
+		"A different agent, as name=command, that approves or rejects the change",
+	)
+	f.StringArrayVar(
+		&cmd.checks,
+		"check",
+		nil,
+		"Goal check as name=command; it must fail before the change and pass after",
+	)
+	f.StringArrayVar(
+		&cmd.pages,
+		"page",
+		nil,
+		"Address path of a page that should look different afterwards",
+	)
 	f.StringArrayVar(&cmd.paths, "path", nil, "Path the change must stay inside")
-	f.StringArrayVar(&cmd.passEnv, "pass-env", nil, "Host environment variable the agents receive; its value is not saved")
+	f.StringArrayVar(
+		&cmd.passEnv,
+		"pass-env",
+		nil,
+		"Host environment variable the agents receive; its value is not saved",
+	)
 	f.StringVar(&cmd.answer, "answer", "", "Answer to the question an earlier run stopped on")
-	f.StringVar(&cmd.deliver, "deliver", goal.DeliverBranch, "branch leaves goal/<id>; merge also moves the base and makes the change live")
+	f.StringVar(
+		&cmd.deliver,
+		"deliver",
+		goal.DeliverBranch,
+		"branch leaves goal/<id>; merge also moves the base and makes the change live",
+	)
 	f.IntVar(&cmd.attempts, "attempts", 2, "How many times the agent may try")
 	f.StringVar(&cmd.state, "state", "", "Where evidence is kept (default: ~/.devsy/goals)")
-	f.StringVar(&cmd.fallbackImage, "fallback-image", "", "Image for the workspaces when the project has no dev container")
-	f.BoolVar(&cmd.onThisMachine, "on-this-machine", false, "Run the agent command and the project's commands here, not in workspaces")
+	f.StringVar(
+		&cmd.fallbackImage,
+		"fallback-image",
+		"",
+		"Image for the workspaces when the project has no dev container",
+	)
+	f.BoolVar(
+		&cmd.onThisMachine,
+		"on-this-machine",
+		false,
+		"Run the agent command and the project's commands here, not in workspaces",
+	)
 	f.BoolVar(&cmd.fresh, "fresh", false, "Ignore a saved result for this task")
 	return c
 }
@@ -160,7 +200,8 @@ func (cmd *runCmd) task(ctx context.Context) (goal.Task, error) {
 		task.ID = slug(cmd.goal)
 	}
 	if task.Base == "" {
-		out, err := exec.CommandContext(ctx, "git", "-C", source, "symbolic-ref", "--short", "HEAD").Output()
+		out, err := exec.CommandContext(ctx, "git", "-C", source, "symbolic-ref", "--short", "HEAD").
+			Output()
 		if err != nil {
 			return task, errors.New("name the branch to start from with --base")
 		}
@@ -182,7 +223,11 @@ func (cmd *runCmd) task(ctx context.Context) (goal.Task, error) {
 	return task, nil
 }
 
-func (cmd *runCmd) run(ctx context.Context, globalFlags *flags.GlobalFlags, stdout, stderr io.Writer) error {
+func (cmd *runCmd) run(
+	ctx context.Context,
+	globalFlags *flags.GlobalFlags,
+	stdout, stderr io.Writer,
+) error {
 	task, err := cmd.task(ctx)
 	if err != nil {
 		return err
@@ -203,7 +248,11 @@ func (cmd *runCmd) run(ctx context.Context, globalFlags *flags.GlobalFlags, stdo
 		}
 		state = filepath.Join(home, ".devsy", "goals")
 	}
-	record, err := goal.Run(ctx, task, goal.Options{StateDir: state, Fresh: cmd.fresh, Progress: stderr})
+	record, err := goal.Run(
+		ctx,
+		task,
+		goal.Options{StateDir: state, Fresh: cmd.fresh, Progress: stderr},
+	)
 	if err != nil {
 		return err
 	}

@@ -51,18 +51,26 @@ small{color:#5d5b55}
 </style></head><body><main>
 <h1>{{.Record.Goal}}</h1>
 <p><span class="outcome {{.Record.Outcome}}">{{.Record.Outcome}}</span>
-<small>task {{.Record.ID}} · written by {{.Record.Writer}} · {{.Record.Attempts}} attempt(s) · base {{printf "%.10s" .Record.BaseCommit}}{{if .Record.Commit}} · commit {{printf "%.10s" .Record.Commit}} on {{.Record.Branch}}{{end}}</small></p>
+<small>task {{.Record.ID}} · written by {{.Record.Writer}} · {{.Record.Attempts}} attempt(s)
+· base {{printf "%.10s" .Record.BaseCommit}}{{if .Record.Commit}}
+· commit {{printf "%.10s" .Record.Commit}} on {{.Record.Branch}}{{end}}</small></p>
 <pre>{{.Record.Reason}}{{if .Record.Question}}
 
 Question: {{.Record.Question}}{{end}}</pre>
-{{if .Record.Deployment}}<p>Deploy target: {{.Record.Deployment.Target}}, release {{.Record.Deployment.Release}}{{if .Record.Deployment.Promoted}}, live{{end}}{{if .Record.Deployment.RolledBack}}, rolled back{{end}}</p>{{end}}
+{{with .Record.Deployment}}<p>Deploy target: {{.Target}}, release {{.Release}}{{if .Promoted}}, live{{end}}
+{{- if .RolledBack}}, rolled back{{end}}</p>{{end}}
 {{range .Attempts}}
 <h2>{{.Title}}</h2>
-{{if .Attempt}}<p><small>The agent exited {{.Attempt.AgentExit}} and said: {{.Attempt.AgentSaid}}. This is a claim, not evidence.{{if .Attempt.Files}} Files changed: {{range .Attempt.Files}}{{.}} {{end}}{{end}}</small></p>{{end}}
+{{with .Attempt}}<p><small>The agent exited {{.AgentExit}} and said: {{.AgentSaid}}.
+This is a claim, not evidence.{{if .Files}} Files changed: {{range .Files}}{{.}} {{end}}{{end}}</small></p>{{end}}
 <table><tr><th>Result</th><th>What had to be true</th><th>Checked by</th><th>Detail</th><th>Evidence</th></tr>
-{{range .Gates}}<tr><td class="{{if .Passed}}pass{{else}}fail{{end}}">{{if .Passed}}pass{{else}}FAIL{{end}}</td><td>{{.Name}}</td><td>{{.Checker}}</td><td>{{.Detail}}</td><td>{{range .Evidence}}<a href="{{.Path}}">{{.Path}}</a><br>{{end}}</td></tr>
+{{range .Gates}}<tr>
+<td class="{{if .Passed}}pass{{else}}fail{{end}}">{{if .Passed}}pass{{else}}FAIL{{end}}</td>
+<td>{{.Name}}</td><td>{{.Checker}}</td><td>{{.Detail}}</td>
+<td>{{range .Evidence}}<a href="{{.Path}}">{{.Path}}</a><br>{{end}}</td></tr>
 {{end}}</table>
-{{if .Plan}}<details open><summary>The checks the planner wrote for this goal</summary><pre>{{.Plan}}</pre></details>{{end}}
+{{if .Plan}}<details open><summary>The checks the planner wrote for this goal</summary>
+<pre>{{.Plan}}</pre></details>{{end}}
 {{if .Patch}}<details><summary>The change this attempt made</summary><pre>{{.Patch}}</pre></details>{{end}}
 {{range .Pictures}}
 <h3>{{.Page}} <small class="{{if .Gate.Passed}}pass{{else}}fail{{end}}">{{.Gate.Name}}: {{.Gate.Detail}}</small></h3>
@@ -78,14 +86,23 @@ Question: {{.Record.Question}}{{end}}</pre>
 
 func writeReport(record *Record, dir string) error {
 	data := reportData{Record: record}
-	baseline := reportAttempt{Title: "Before the change", Plan: readText(filepath.Join(dir, "baseline", "plan.json"))}
+	baseline := reportAttempt{
+		Title: "Before the change",
+		Plan:  readText(filepath.Join(dir, "baseline", "plan.json")),
+	}
 	byNumber := map[int]*reportAttempt{}
 	var order []*reportAttempt
 	for i := range record.AttemptLog {
 		entry := &reportAttempt{
 			Title:   "Attempt " + strconv.Itoa(record.AttemptLog[i].Number),
 			Attempt: &record.AttemptLog[i],
-			Patch:   readText(filepath.Join(dir, "attempt-"+strconv.Itoa(record.AttemptLog[i].Number), "change.patch")),
+			Patch: readText(
+				filepath.Join(
+					dir,
+					"attempt-"+strconv.Itoa(record.AttemptLog[i].Number),
+					"change.patch",
+				),
+			),
 		}
 		byNumber[record.AttemptLog[i].Number] = entry
 		order = append(order, entry)
@@ -97,30 +114,51 @@ func writeReport(record *Record, dir string) error {
 			continue
 		}
 		entry.Gates = append(entry.Gates, gate)
-		if len(gate.Evidence) == 3 && strings.HasSuffix(gate.Evidence[2].Path, ".diff.png") {
-			page := gate.Name[strings.LastIndex(gate.Name, ": ")+2:]
-			entry.Pictures = append(entry.Pictures, reportPicture{
-				Page: page, Before: gate.Evidence[0].Path, After: gate.Evidence[1].Path,
-				Diff: gate.Evidence[2].Path, Gate: gate,
-			})
-		}
+		entry.Pictures = append(entry.Pictures, gatePictures(gate)...)
 	}
 	data.Attempts = append(data.Attempts, baseline)
 	for _, entry := range order {
 		data.Attempts = append(data.Attempts, *entry)
 	}
+	//nolint:gosec // the report in the evidence folder
 	f, err := os.Create(filepath.Join(dir, "report.html"))
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	return reportTemplate.Execute(f, data)
 }
 
-const reportTextLimit = 200 * 1024
+func gatePictures(gate Gate) []reportPicture {
+	var pictures []reportPicture
+	page := gate.Name[strings.LastIndex(gate.Name, ": ")+2:]
+	for at := 0; at+pictureSet <= len(gate.Evidence); at += pictureSet {
+		before, after, diff := gate.Evidence[at], gate.Evidence[at+1], gate.Evidence[at+2]
+		if !strings.HasSuffix(diff.Path, ".diff.png") {
+			return nil
+		}
+		label := page
+		if parts := strings.Split(
+			filepath.Base(after.Path),
+			".",
+		); len(parts) > 2 &&
+			!strings.Contains(page, " at ") {
+			label += " at " + parts[len(parts)-2]
+		}
+		pictures = append(pictures, reportPicture{
+			Page: label, Before: before.Path, After: after.Path, Diff: diff.Path, Gate: gate,
+		})
+	}
+	return pictures
+}
+
+const (
+	reportTextLimit = 200 * 1024
+	pictureSet      = 3
+)
 
 func readText(path string) string {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) //nolint:gosec // a text file in the evidence folder
 	if err != nil {
 		return ""
 	}

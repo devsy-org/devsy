@@ -34,7 +34,12 @@ func newFixture(t *testing.T) *fixture {
 	if err := copyTree(site, seed); err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{t: t, root: root, source: filepath.Join(root, "site.git"), state: filepath.Join(root, "state")}
+	f := &fixture{
+		t:      t,
+		root:   root,
+		source: filepath.Join(root, "site.git"),
+		state:  filepath.Join(root, "state"),
+	}
 	f.git(seed, "init", "-q", "-b", "main")
 	f.commit(seed, "sample site")
 	f.git(root, "clone", "-q", "--bare", seed, f.source)
@@ -53,7 +58,17 @@ func (f *fixture) git(dir string, args ...string) string {
 func (f *fixture) commit(dir, message string) {
 	f.t.Helper()
 	f.git(dir, "add", "-A")
-	f.git(dir, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", message)
+	f.git(
+		dir,
+		"-c",
+		"user.name=test",
+		"-c",
+		"user.email=test@example.invalid",
+		"commit",
+		"-q",
+		"-m",
+		message,
+	)
 }
 
 func (f *fixture) change(message string, edit func(dir string)) {
@@ -144,7 +159,14 @@ func TestBrokenFirstAttemptIsCaughtAndSecondIsDelivered(t *testing.T) {
 	if parent := f.git(f.source, "rev-parse", record.EvidenceRef+"^"); parent != record.Commit {
 		t.Fatalf("the evidence commit sits on %s, want the delivered commit", parent)
 	}
-	if shown := f.git(f.source, "show", record.EvidenceRef+":record.json"); !strings.Contains(shown, `"outcome": "delivered"`) {
+	if shown := f.git(
+		f.source,
+		"show",
+		record.EvidenceRef+":record.json",
+	); !strings.Contains(
+		shown,
+		`"outcome": "delivered"`,
+	) {
 		t.Fatal("the evidence ref does not hold the record")
 	}
 	for _, name := range []string{"report.html", "attempt-2/pictures/pricing.html.390x844.diff.png", "attempt-2/change.patch"} {
@@ -177,7 +199,12 @@ func TestRejectedChangesDeliverNothing(t *testing.T) {
 				t.Fatalf("attempt 2 failed on %q, want %q", failed, gate)
 			}
 			if f.main() != before || f.live() != "" || record.Commit != "" {
-				t.Fatalf("something was delivered: main %s live %q commit %q", f.main(), f.live(), record.Commit)
+				t.Fatalf(
+					"something was delivered: main %s live %q commit %q",
+					f.main(),
+					f.live(),
+					record.Commit,
+				)
 			}
 			if branches := f.git(f.source, "branch", "--list", "goal/*"); branches != "" {
 				t.Fatalf("a rejected change left the branch %s", branches)
@@ -206,7 +233,12 @@ func TestStopsAndAsks(t *testing.T) {
 				t.Fatalf("reason = %q, question = %q", record.Reason, record.Question)
 			}
 			if record.Attempts != 1 || f.main() != before || f.live() != "" {
-				t.Fatalf("attempts %d, main moved %v, live %q", record.Attempts, f.main() != before, f.live())
+				t.Fatalf(
+					"attempts %d, main moved %v, live %q",
+					record.Attempts,
+					f.main() != before,
+					f.live(),
+				)
 			}
 		})
 	}
@@ -225,7 +257,8 @@ func TestGoalThatCannotBeProvenIsNotStarted(t *testing.T) {
 	wantOutcome(t, f.run(f.task("first", "good"), nil), OutcomeDelivered)
 	record := f.run(f.task("second", "good"), nil)
 	wantOutcome(t, record, OutcomeNeedsPerson)
-	if !strings.Contains(record.Reason, "already passes before any change") || record.Attempts != 0 {
+	if !strings.Contains(record.Reason, "already passes before any change") ||
+		record.Attempts != 0 {
 		t.Fatalf("reason = %q, attempts = %d", record.Reason, record.Attempts)
 	}
 	task := f.task("third", "good")
@@ -259,8 +292,12 @@ func TestPageThatNeverLooksTheSameIsNotCompared(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		noisy := strings.Replace(string(raw), "</main>",
-			`<script>document.write('<div style="height:'+(100+Math.random()*900)+'px;background:#c33"></div>')</script></main>`, 1)
+		noisy := strings.Replace(
+			string(raw),
+			"</main>",
+			`<script>document.write('<div style="height:'+(100+Math.random()*900)+'px;background:#c33"></div>')</script></main>`,
+			1,
+		)
 		if err := os.WriteFile(page, []byte(noisy), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -279,7 +316,15 @@ func TestBaseThatMovesDuringTheRunStopsDelivery(t *testing.T) {
 	if !strings.Contains(record.Reason, "the base moved") || f.live() != "" {
 		t.Fatalf("reason = %q, live = %q", record.Reason, f.live())
 	}
-	if log := f.git(f.source, "log", "--format=%s", "main"); !strings.HasPrefix(log, "another change lands") {
+	if log := f.git(
+		f.source,
+		"log",
+		"--format=%s",
+		"main",
+	); !strings.HasPrefix(
+		log,
+		"another change lands",
+	) {
 		t.Fatalf("main = %q, want the other person's commit on top", log)
 	}
 }
@@ -374,8 +419,16 @@ func TestLiveSiteThatFailsAfterReleaseIsRolledBack(t *testing.T) {
 
 	second := f.task("monthly-heading", "good")
 	second.Goal = "Never reaches visitors because the live site serves an old copy"
-	second.Checks = []Check{{Name: "two-yearly-plans", Run: `test "$(curl -fsS "$DEVSY_URL/pricing.html" | grep -c '90 a year')" = 2`}}
-	record := f.run(second, func(inner Target) Target { return &staleTarget{Target: inner, stale: stale.URL} })
+	second.Checks = []Check{
+		{
+			Name: "two-yearly-plans",
+			Run:  `test "$(curl -fsS "$DEVSY_URL/pricing.html" | grep -c '90 a year')" = 2`,
+		},
+	}
+	record := f.run(
+		second,
+		func(inner Target) Target { return &staleTarget{Target: inner, stale: stale.URL} },
+	)
 	wantOutcome(t, record, OutcomeRejected)
 	if !strings.Contains(record.Reason, "failed on the live site, so it was rolled back") {
 		t.Fatalf("reason = %q", record.Reason)
@@ -432,7 +485,8 @@ func TestEditedEvidenceIsNoticed(t *testing.T) {
 		t.Fatal(err)
 	}
 	problems, err := Verify(record.EvidenceDir)
-	if err != nil || len(problems) != 1 || !strings.Contains(problems[0], "was changed after the check") {
+	if err != nil || len(problems) != 1 ||
+		!strings.Contains(problems[0], "was changed after the check") {
 		t.Fatalf("problems = %v, %v", problems, err)
 	}
 }
@@ -475,7 +529,9 @@ func TestAgentRunsInADevsyWorkspace(t *testing.T) {
 	task := f.task("in-workspace", "broken-then-fixed")
 	task.Agent = "STANDIN_MODE=broken-then-fixed sh " + toolsDir + "/standin-agent.sh"
 	task.Workspace = &WorkspaceSpec{
-		Devsy: devsy, FallbackImage: "mcr.microsoft.com/devcontainers/base:alpine", Tools: []string{script},
+		Devsy:         devsy,
+		FallbackImage: "mcr.microsoft.com/devcontainers/base:alpine",
+		Tools:         []string{script},
 	}
 	record := f.run(task, nil)
 	wantOutcome(t, record, OutcomeDelivered)
@@ -484,7 +540,12 @@ func TestAgentRunsInADevsyWorkspace(t *testing.T) {
 	}
 	asking := f.task("asks-in-workspace", "ask")
 	asking.Goal = "Add a second yearly plan"
-	asking.Checks = []Check{{Name: "two-yearly-plans", Run: `test "$(curl -fsS "$DEVSY_URL/pricing.html" | grep -c '90 a year')" = 2`}}
+	asking.Checks = []Check{
+		{
+			Name: "two-yearly-plans",
+			Run:  `test "$(curl -fsS "$DEVSY_URL/pricing.html" | grep -c '90 a year')" = 2`,
+		},
+	}
 	asking.Agent = "STANDIN_MODE=ask sh " + toolsDir + "/standin-agent.sh"
 	asking.Workspace = task.Workspace
 	record = f.run(asking, nil)
@@ -503,7 +564,12 @@ func TestAgentRunsInADevsyWorkspace(t *testing.T) {
 	if failed := failedGates(record, 1); !strings.Contains(failed, "tests pass in a clean copy") {
 		t.Fatalf("failed on %q", failed)
 	}
-	refs := f.git(f.source, "for-each-ref", "--format=%(refname)", "refs/devsy/goals/fails-in-workspace")
+	refs := f.git(
+		f.source,
+		"for-each-ref",
+		"--format=%(refname)",
+		"refs/devsy/goals/fails-in-workspace",
+	)
 	if refs != "refs/devsy/goals/fails-in-workspace/evidence" {
 		t.Fatalf("refs = %q, want only the evidence", refs)
 	}
@@ -517,7 +583,11 @@ func TestAgentRunsInADevsyWorkspace(t *testing.T) {
 	planned.Deliver = DeliverBranch
 	planned.Agent = "STANDIN_MODE=good sh " + toolsDir + "/standin-agent.sh"
 	planned.Planner, planned.PlannerName = "STANDIN_PLAN=second sh "+toolsDir+"/standin-planner.sh", "planner-agent"
-	planned.Workspace = &WorkspaceSpec{Devsy: devsy, FallbackImage: task.Workspace.FallbackImage, Tools: []string{script, planner}}
+	planned.Workspace = &WorkspaceSpec{
+		Devsy:         devsy,
+		FallbackImage: task.Workspace.FallbackImage,
+		Tools:         []string{script, planner},
+	}
 	record = f.run(planned, nil)
 	wantOutcome(t, record, OutcomeDelivered)
 	report := f.git(f.source, "show", record.EvidenceRef+":baseline/plan.json")
@@ -531,7 +601,11 @@ func TestAgentRunsInADevsyWorkspace(t *testing.T) {
 	onHost.Deliver = DeliverBranch
 	onHost.Agent = "test -n \"$DEVSY_TASK\" && STANDIN_MODE=good sh " + script
 	onHost.Planner, onHost.PlannerName = "test -n \"$DEVSY_TASK\" && STANDIN_PLAN=second sh "+planner, "planner-agent"
-	onHost.Workspace = &WorkspaceSpec{Devsy: devsy, FallbackImage: task.Workspace.FallbackImage, AgentsOnHost: true}
+	onHost.Workspace = &WorkspaceSpec{
+		Devsy:         devsy,
+		FallbackImage: task.Workspace.FallbackImage,
+		AgentsOnHost:  true,
+	}
 	record = f.run(onHost, nil)
 	wantOutcome(t, record, OutcomeDelivered)
 
@@ -565,8 +639,20 @@ func TestPlannerTurnsTheGoalIntoChecks(t *testing.T) {
 	weak.Planner, weak.PlannerName = "STANDIN_PLAN=weak sh "+planner, "planner-agent"
 	record = f.run(weak, nil)
 	wantOutcome(t, record, OutcomeNeedsPerson)
-	if !strings.Contains(record.Reason, `already passes before any change (for example "pricing-page-loads")`) || record.Attempts != 0 {
+	if !strings.Contains(
+		record.Reason,
+		`already passes before any change (for example "pricing-page-loads")`,
+	) ||
+		record.Attempts != 0 {
 		t.Fatalf("reason = %q", record.Reason)
+	}
+	impossible := bare("impossible-plan")
+	impossible.Agent = strings.Replace(impossible.Agent, "broken-then-fixed", "good", 1)
+	impossible.Planner, impossible.PlannerName = "STANDIN_PLAN=impossible sh "+planner, "planner-agent"
+	record = f.run(impossible, nil)
+	wantOutcome(t, record, OutcomeNeedsPerson)
+	if !strings.Contains(record.Reason, "the check itself may be wrong") || record.Attempts != 2 {
+		t.Fatalf("reason = %q, attempts = %d", record.Reason, record.Attempts)
 	}
 	mixed := bare("mixed-plan")
 	mixed.Planner, mixed.PlannerName = "STANDIN_PLAN=mixed sh "+planner, "planner-agent"
@@ -577,7 +663,10 @@ func TestPlannerTurnsTheGoalIntoChecks(t *testing.T) {
 	record = f.run(planned, nil)
 	wantOutcome(t, record, OutcomeDelivered)
 	if record.Attempts != 2 {
-		t.Fatalf("attempts = %d, want the broken first attempt caught by the planner's pages", record.Attempts)
+		t.Fatalf(
+			"attempts = %d, want the broken first attempt caught by the planner's pages",
+			record.Attempts,
+		)
 	}
 	if _, err := os.Stat(filepath.Join(record.EvidenceDir, "baseline", "plan.json")); err != nil {
 		t.Fatal(err)
@@ -588,13 +677,19 @@ func TestProjectWithNothingToDeployIsJudgedByItsTests(t *testing.T) {
 	f := newFixture(t)
 	f.change("library contract", func(dir string) {
 		contract := `{"test": "sh test.sh", "protected": ["test.sh"]}` + "\n"
-		if err := os.WriteFile(filepath.Join(dir, ".devsy", "delivery.json"), []byte(contract), 0o644); err != nil {
+		if err := os.WriteFile(
+			filepath.Join(dir, ".devsy", "delivery.json"),
+			[]byte(contract),
+			0o644,
+		); err != nil {
 			t.Fatal(err)
 		}
 	})
 	task := f.task("library", "good")
 	task.Pages = nil
-	task.Checks = []Check{{Name: "yearly-in-source", Run: "grep -q '90 a year' src/pricing.html", Stage: StageTest}}
+	task.Checks = []Check{
+		{Name: "yearly-in-source", Run: "grep -q '90 a year' src/pricing.html", Stage: StageTest},
+	}
 	record := f.run(task, nil)
 	wantOutcome(t, record, OutcomeDelivered)
 	if f.main() != record.Commit || record.Deployment != nil || f.live() != "" {
@@ -619,7 +714,11 @@ func TestRunKilledWhileReleasingIsNotQuietlyRepeated(t *testing.T) {
 	if !errors.Is(err, died) {
 		t.Fatalf("err = %v", err)
 	}
-	if err := os.WriteFile(journalPath(f.state, task.ID), []byte(`{"base":"main","commit":"abc","release":"killed-abc"}`), 0o644); err != nil {
+	if err := os.WriteFile(
+		journalPath(f.state, task.ID),
+		[]byte(`{"base":"main","commit":"abc","release":"killed-abc"}`),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 	record := f.run(task, nil)
@@ -642,7 +741,12 @@ func TestProjectRulesSendSomeChangesToAPerson(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		edited := strings.Replace(string(raw), `"build"`, `"askBefore": ["src/style.css"], "maxChangedLines": 3, "build"`, 1)
+		edited := strings.Replace(
+			string(raw),
+			`"build"`,
+			`"askBefore": ["src/style.css"], "maxChangedLines": 3, "build"`,
+			1,
+		)
 		if err := os.WriteFile(path, []byte(edited), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -651,19 +755,28 @@ func TestProjectRulesSendSomeChangesToAPerson(t *testing.T) {
 	styled := f.task("styled", "always-broken")
 	record := f.run(styled, nil)
 	wantOutcome(t, record, OutcomeNeedsPerson)
-	if !strings.Contains(record.Reason, "wants a person to approve: src/style.css") || f.main() != before {
+	if !strings.Contains(record.Reason, "wants a person to approve: src/style.css") ||
+		f.main() != before {
 		t.Fatalf("reason = %q", record.Reason)
 	}
 	styled.Answer = "approve src/style.css"
 	record = f.run(styled, nil)
 	wantOutcome(t, record, OutcomeRejected)
-	if failed := failedGates(record, 2); !strings.Contains(failed, "page looks the same as before") {
+	if failed := failedGates(
+		record,
+		2,
+	); !strings.Contains(
+		failed,
+		"page looks the same as before",
+	) {
 		t.Fatalf("an approved file skipped the other checks: %q", failed)
 	}
 	wantOutcome(t, f.run(f.task("small", "good"), nil), OutcomeDelivered)
 	large := f.task("large", "good")
 	large.Goal = "Add a second yearly plan with a link to its terms"
-	large.Checks = []Check{{Name: "terms-linked", Run: `curl -fsS "$DEVSY_URL/pricing.html" | grep -q yearly-terms`}}
+	large.Checks = []Check{
+		{Name: "terms-linked", Run: `curl -fsS "$DEVSY_URL/pricing.html" | grep -q yearly-terms`},
+	}
 	large.Agent = strings.Replace(large.Agent, "STANDIN_MODE=good", "STANDIN_MODE=large", 1)
 	record = f.run(large, nil)
 	wantOutcome(t, record, OutcomeNeedsPerson)
@@ -680,10 +793,21 @@ func TestChangeEndingInBlankLinesOrWithoutANewlineIsCarriedOverExactly(t *testin
 	task.MaxAttempts = 1
 	record := f.run(task, nil)
 	wantOutcome(t, record, OutcomeDelivered)
-	if got := f.git(f.source, "show", record.Commit+":src/extra.css"); got != "body { margin: 0; }" {
+	if got := f.git(
+		f.source,
+		"show",
+		record.Commit+":src/extra.css",
+	); got != "body { margin: 0; }" {
 		t.Fatalf("extra.css = %q", got)
 	}
-	about, err := gitEnv(context.Background(), f.source, nil, "cat-file", "-p", record.Commit+":src/about.html")
+	about, err := gitEnv(
+		context.Background(),
+		f.source,
+		nil,
+		"cat-file",
+		"-p",
+		record.Commit+":src/about.html",
+	)
 	if err != nil || !strings.Contains(about, "<p>trailing</p>") {
 		t.Fatalf("about.html = %q, %v", about, err)
 	}
@@ -702,7 +826,9 @@ func TestTitleOfAnotherPageMayNotChange(t *testing.T) {
 }
 
 func TestPageText(t *testing.T) {
-	got := pageText("<html><head><title>A &amp; B</title><style>p{}</style></head><body><!-- x --><p>One\n two</p><script>var a = 1</script></body></html>")
+	got := pageText(
+		"<html><head><title>A &amp; B</title><style>p{}</style></head><body><!-- x --><p>One\n two</p><script>var a = 1</script></body></html>",
+	)
 	if got != "A & B One two" {
 		t.Fatalf("pageText = %q", got)
 	}

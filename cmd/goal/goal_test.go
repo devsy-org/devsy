@@ -29,14 +29,23 @@ func TestSlugFitsATaskID(t *testing.T) {
 
 func TestTaskFromFlags(t *testing.T) {
 	cmd := &runCmd{
-		goal: "Add a footer link", source: t.TempDir(), base: "main", agent: "claude", planner: "codex",
-		checks: []string{"footer=curl -fsS \"$DEVSY_URL/\" | grep -q a=b"}, attempts: 3, deliver: "branch",
+		goal:    "Add a footer link",
+		source:  t.TempDir(),
+		base:    "main",
+		agent:   "claude",
+		planner: "codex",
+		checks: []string{
+			"footer=curl -fsS \"$DEVSY_URL/\" | grep -q a=b",
+		},
+		attempts: 3,
+		deliver:  "branch",
 	}
 	task, err := cmd.task(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if task.ID != "add-a-footer-link" || task.AgentName != "claude" || task.Agent != "" || task.PlannerName != "codex" {
+	if task.ID != "add-a-footer-link" || task.AgentName != "claude" || task.Agent != "" ||
+		task.PlannerName != "codex" {
 		t.Fatalf("task = %+v", task)
 	}
 	if task.Workspace == nil || len(task.Checks) != 1 || task.Checks[0].Name != "footer" {

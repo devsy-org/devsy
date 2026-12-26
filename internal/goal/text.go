@@ -7,8 +7,10 @@ import (
 )
 
 var (
-	hiddenBlocks = regexp.MustCompile(`(?is)<(script|style|noscript|template)\b.*?</(script|style|noscript|template)\s*>|<!--.*?-->`)
-	anyTag       = regexp.MustCompile(`(?s)<[^>]*>`)
+	hiddenBlocks = regexp.MustCompile(
+		`(?is)<(script|style|noscript|template)\b.*?</(script|style|noscript|template)\s*>|<!--.*?-->`,
+	)
+	anyTag = regexp.MustCompile(`(?s)<[^>]*>`)
 )
 
 func pageText(body string) string {

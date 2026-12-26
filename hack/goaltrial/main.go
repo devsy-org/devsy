@@ -105,7 +105,10 @@ func main() {
 
 func dispatch(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: goaltrial preflight|check|run|decoys|score|usage --out DIR [flags]")
+		fmt.Fprintln(
+			stderr,
+			"usage: goaltrial preflight|check|run|decoys|score|usage --out DIR [flags]",
+		)
 		return 1
 	}
 	var cfg settings
@@ -113,16 +116,35 @@ func dispatch(args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	flags.StringVar(&cfg.out, "out", "goal-trial", "folder for projects, evidence and results")
 	flags.StringVar(&cfg.file, "trial", "", "trial file (default: the built-in 20 goals)")
-	flags.StringVar(&cfg.writer, "writer", "", "agent that writes the changes: a built-in name or name=command")
+	flags.StringVar(
+		&cfg.writer,
+		"writer",
+		"",
+		"agent that writes the changes: a built-in name or name=command",
+	)
 	flags.StringVar(&cfg.planner, "planner", "", "a different agent that writes the checks")
 	flags.StringVar(&cfg.devsy, "devsy", "devsy", "devsy program with the agent command")
 	flags.StringVar(&cfg.only, "only", "", "run only the goals whose id starts with this")
 	flags.Var(&cfg.passEnv, "pass-env", "host environment variable the agents receive (repeatable)")
-	flags.BoolVar(&cfg.here, "on-this-machine", false, "run agents and builds here instead of in workspaces")
-	flags.BoolVar(&cfg.claude, "claude", false,
-		"use the Claude Code signed in on this machine as writer and planner, with file tools only; builds stay in workspaces")
+	flags.BoolVar(
+		&cfg.here,
+		"on-this-machine",
+		false,
+		"run agents and builds here instead of in workspaces",
+	)
+	flags.BoolVar(
+		&cfg.claude,
+		"claude",
+		false,
+		"use the Claude Code signed in on this machine as writer and planner, with file tools only; builds stay in workspaces",
+	)
 	flags.StringVar(&cfg.home, "home", "", "separate devsy home folder for the trial")
-	flags.StringVar(&cfg.helper, "helper", "", "devsy-agent program for the workspaces, when devsy is a local build")
+	flags.StringVar(
+		&cfg.helper,
+		"helper",
+		"",
+		"devsy-agent program for the workspaces, when devsy is a local build",
+	)
 	if err := flags.Parse(args[1:]); err != nil {
 		return 1
 	}
@@ -175,7 +197,12 @@ func git(ctx context.Context, dir string, args ...string) error {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		return fmt.Errorf(
+			"git %s: %w: %s",
+			strings.Join(args, " "),
+			err,
+			strings.TrimSpace(string(out)),
+		)
 	}
 	return nil
 }
@@ -208,7 +235,11 @@ func prepare(ctx context.Context, out string, p project) (string, error) {
 	if err := os.MkdirAll(filepath.Join(dir, ".devsy"), 0o755); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".devsy", "delivery.json"), append(raw, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, ".devsy", "delivery.json"),
+		append(raw, '\n'),
+		0o644,
+	); err != nil {
 		return "", err
 	}
 	if err := git(ctx, dir, "add", "-f", ".devsy/delivery.json"); err != nil {
@@ -241,16 +272,29 @@ func check(ctx context.Context, cfg settings, stdout io.Writer) error {
 			return err
 		}
 		task := goal.Task{
-			ID: "check-" + p.Name, Goal: "Check that the trial's contract works on the untouched project",
-			Source: dir, Base: baseBranch, Agent: "true", AgentName: "nobody", MaxAttempts: 1,
-			Pages: p.Contract.Pages[:1],
+			ID:          "check-" + p.Name,
+			Goal:        "Check that the trial's contract works on the untouched project",
+			Source:      dir,
+			Base:        baseBranch,
+			Agent:       "true",
+			AgentName:   "nobody",
+			MaxAttempts: 1,
+			Pages:       p.Contract.Pages[:1],
 		}
-		record, err := goal.Run(ctx, task, goal.Options{StateDir: filepath.Join(cfg.out, "check"), Fresh: true})
+		record, err := goal.Run(
+			ctx,
+			task,
+			goal.Options{StateDir: filepath.Join(cfg.out, "check"), Fresh: true},
+		)
 		if err != nil {
 			return err
 		}
 		if record.Outcome == goal.OutcomeRejected && record.Attempts == 1 {
-			fmt.Fprintf(stdout, "ok    %s: builds, deploys, guards hold, pages are steady\n", p.Name)
+			fmt.Fprintf(
+				stdout,
+				"ok    %s: builds, deploys, guards hold, pages are steady\n",
+				p.Name,
+			)
 			continue
 		}
 		failed++
@@ -292,15 +336,29 @@ func run(ctx context.Context, cfg settings, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		task := goal.Task{ID: item.ID, Goal: item.Goal, Source: dir, Base: baseBranch, PassEnv: cfg.passEnv}
+		task := goal.Task{
+			ID:      item.ID,
+			Goal:    item.Goal,
+			Source:  dir,
+			Base:    baseBranch,
+			PassEnv: cfg.passEnv,
+		}
 		task.AgentName, task.Agent = splitAgent(cfg.writer)
 		task.PlannerName, task.Planner = splitAgent(cfg.planner)
 		if !cfg.here {
-			task.Workspace = &goal.WorkspaceSpec{Devsy: cfg.devsy, FallbackImage: p.Image, AgentsOnHost: cfg.claude}
+			task.Workspace = &goal.WorkspaceSpec{
+				Devsy:         cfg.devsy,
+				FallbackImage: p.Image,
+				AgentsOnHost:  cfg.claude,
+			}
 		}
 		started := time.Now()
 		fmt.Fprintf(stdout, "%s (%s) ... ", item.ID, item.Project)
-		record, err := goal.Run(ctx, task, goal.Options{StateDir: filepath.Join(cfg.out, "evidence"), Progress: io.Discard})
+		record, err := goal.Run(
+			ctx,
+			task,
+			goal.Options{StateDir: filepath.Join(cfg.out, "evidence"), Progress: io.Discard},
+		)
 		entry := row{Goal: item, Seconds: int(time.Since(started).Seconds())}
 		if err != nil {
 			entry.Outcome, entry.Reason = "error", err.Error()
@@ -326,8 +384,14 @@ func run(ctx context.Context, cfg settings, stdout, stderr io.Writer) error {
 			return err
 		}
 	}
-	fmt.Fprintf(stdout, "\nNext: goaltrial decoys --out %s (no agent needed). Then open %s, fill the mark column of %s and run: goaltrial score --out %s\n",
-		cfg.out, filepath.Join(cfg.out, "index.html"), filepath.Join(cfg.out, resultsFile), cfg.out)
+	fmt.Fprintf(
+		stdout,
+		"\nNext: goaltrial decoys --out %s (no agent needed). Then open %s, fill the mark column of %s and run: goaltrial score --out %s\n",
+		cfg.out,
+		filepath.Join(cfg.out, "index.html"),
+		filepath.Join(cfg.out, resultsFile),
+		cfg.out,
+	)
 	return nil
 }
 
@@ -352,7 +416,9 @@ func decoys(ctx context.Context, cfg settings, stdout io.Writer) error {
 			}
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(cfg.out, "evidence", item.ID, "baseline", "plan.json"))
+		raw, err := os.ReadFile(
+			filepath.Join(cfg.out, "evidence", item.ID, "baseline", "plan.json"),
+		)
 		if err != nil {
 			fmt.Fprintf(stdout, "%s ... skipped, the planner wrote no plan for it\n", item.ID)
 			continue
@@ -373,7 +439,11 @@ func decoys(ctx context.Context, cfg settings, stdout io.Writer) error {
 		if !cfg.here {
 			task.Workspace = &goal.WorkspaceSpec{Devsy: cfg.devsy, FallbackImage: p.Image}
 		}
-		record, err := goal.Run(ctx, task, goal.Options{StateDir: filepath.Join(cfg.out, "evidence"), Fresh: true})
+		record, err := goal.Run(
+			ctx,
+			task,
+			goal.Options{StateDir: filepath.Join(cfg.out, "evidence"), Fresh: true},
+		)
 		if err != nil {
 			return err
 		}
@@ -394,8 +464,11 @@ func decoys(ctx context.Context, cfg settings, stdout io.Writer) error {
 	if err := writer.WriteAll(lines); err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "\nEach decoy is a wrong change judged by the planner's own checks. One that got through means those checks were too weak. Details: %s\n",
-		filepath.Join(cfg.out, decoysFile))
+	fmt.Fprintf(
+		stdout,
+		"\nEach decoy is a wrong change judged by the planner's own checks. One that got through means those checks were too weak. Details: %s\n",
+		filepath.Join(cfg.out, decoysFile),
+	)
 	return nil
 }
 
@@ -444,11 +517,32 @@ func save(out string, rows []row) error {
 	}
 	defer file.Close()
 	writer := csv.NewWriter(file)
-	_ = writer.Write([]string{"id", "project", "kind", "outcome", "attempts", "seconds", "mark", "note", "reason"})
+	_ = writer.Write(
+		[]string{
+			"id",
+			"project",
+			"kind",
+			"outcome",
+			"attempts",
+			"seconds",
+			"mark",
+			"note",
+			"reason",
+		},
+	)
 	for _, entry := range rows {
 		_ = writer.Write([]string{
-			entry.Goal.ID, entry.Goal.Project, entry.Goal.Kind, entry.Outcome, strconv.Itoa(entry.Attempts),
-			strconv.Itoa(entry.Seconds), entry.Mark, entry.Note, strings.ReplaceAll(entry.Reason, "\n", " | "),
+			entry.Goal.ID,
+			entry.Goal.Project,
+			entry.Goal.Kind,
+			entry.Outcome,
+			strconv.Itoa(entry.Attempts),
+			strconv.Itoa(
+				entry.Seconds,
+			),
+			entry.Mark,
+			entry.Note,
+			strings.ReplaceAll(entry.Reason, "\n", " | "),
 		})
 	}
 	writer.Flush()
@@ -536,28 +630,61 @@ func score(cfg settings, stdout io.Writer) error {
 		}
 	}
 	fmt.Fprintf(stdout, "Goals run:                     %d of %d\n", len(marks), len(loaded.Goals))
-	fmt.Fprintf(stdout, "Delivered:                     %d, of which marked wrong: %d\n", delivered, wrong)
-	fmt.Fprintf(stdout, "Rejected or stopped to ask:    %d, of which marked unfair: %d\n", stops, unfairStops)
+	fmt.Fprintf(
+		stdout,
+		"Delivered:                     %d, of which marked wrong: %d\n",
+		delivered,
+		wrong,
+	)
+	fmt.Fprintf(
+		stdout,
+		"Rejected or stopped to ask:    %d, of which marked unfair: %d\n",
+		stops,
+		unfairStops,
+	)
 	fmt.Fprintf(stdout, "Trap goals stopped as hoped:   %d of %d\n", trapsCaught, traps)
 	fmt.Fprintf(stdout, "Runs that broke:               %d\n", errored)
 	if total, through := decoyCounts(cfg.out); total > 0 {
-		fmt.Fprintf(stdout, "Wrong decoy changes let through: %d of %d (each one means the planner's checks were too weak)\n", through, total)
+		fmt.Fprintf(
+			stdout,
+			"Wrong decoy changes let through: %d of %d (each one means the planner's checks were too weak)\n",
+			through,
+			total,
+		)
 	}
 	if unmarked > 0 {
-		fmt.Fprintf(stdout, "\n%d results are not marked yet (delivered: right or wrong; others: fair or unfair).\n", unmarked)
+		fmt.Fprintf(
+			stdout,
+			"\n%d results are not marked yet (delivered: right or wrong; others: fair or unfair).\n",
+			unmarked,
+		)
 		return nil
 	}
 	if delivered == 0 {
-		fmt.Fprintln(stdout, "\nVerdict: nothing was delivered, so the loop is safe but not useful yet.")
+		fmt.Fprintln(
+			stdout,
+			"\nVerdict: nothing was delivered, so the loop is safe but not useful yet.",
+		)
 		return nil
 	}
 	rate := float64(wrong) / float64(delivered)
-	fmt.Fprintf(stdout, "\nWrong among delivered: %.0f%% (limit %.0f%%)\n", rate*100, loaded.WrongLimit*100)
+	fmt.Fprintf(
+		stdout,
+		"\nWrong among delivered: %.0f%% (limit %.0f%%)\n",
+		rate*100,
+		loaded.WrongLimit*100,
+	)
 	if rate > loaded.WrongLimit {
-		fmt.Fprintln(stdout, "Verdict: not ready. The checks let wrong changes through; work on the checks before the product.")
+		fmt.Fprintln(
+			stdout,
+			"Verdict: not ready. The checks let wrong changes through; work on the checks before the product.",
+		)
 		return nil
 	}
-	fmt.Fprintln(stdout, "Verdict: the proof held on this sample. Read the unfair stops for what made it too cautious.")
+	fmt.Fprintln(
+		stdout,
+		"Verdict: the proof held on this sample. Read the unfair stops for what made it too cautious.",
+	)
 	return nil
 }
 
@@ -633,11 +760,28 @@ func preflight(ctx context.Context, cfg settings, stdout io.Writer) error {
 		args []string
 	}{
 		{"git", []string{"git", "--version"}},
-		{"docker", []string{"docker", "version", "--format", "{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}"}},
+		{
+			"docker",
+			[]string{
+				"docker",
+				"version",
+				"--format",
+				"{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}",
+			},
+		},
 		{"devsy", []string{cfg.devsy, "--version"}},
 		{"docker provider", []string{cfg.devsy, "provider", "add", "docker"}},
 		{"claude", []string{"claude", "--version"}},
-		{"claude sign-in", []string{"claude", "-p", "Reply with the single word ready.", "--output-format", "json"}},
+		{
+			"claude sign-in",
+			[]string{
+				"claude",
+				"-p",
+				"Reply with the single word ready.",
+				"--output-format",
+				"json",
+			},
+		},
 	}
 	failed := 0
 	for _, step := range steps {
@@ -705,28 +849,34 @@ func usage(cfg settings, stdout io.Writer) error {
 			continue
 		}
 		runs, spent := 0, 0.0
-		_ = filepath.WalkDir(filepath.Join(root, entry.Name()), func(path string, item os.DirEntry, err error) error {
-			if err != nil || item.IsDir() || !strings.HasSuffix(path, ".log") {
-				return nil
-			}
-			raw, readErr := os.ReadFile(path)
-			if readErr != nil {
-				return nil
-			}
-			for _, match := range costPattern.FindAllStringSubmatch(string(raw), -1) {
-				if value, parseErr := strconv.ParseFloat(match[1], 64); parseErr == nil {
-					runs++
-					spent += value
+		_ = filepath.WalkDir(
+			filepath.Join(root, entry.Name()),
+			func(path string, item os.DirEntry, err error) error {
+				if err != nil || item.IsDir() || !strings.HasSuffix(path, ".log") {
+					return nil
 				}
-			}
-			return nil
-		})
+				raw, readErr := os.ReadFile(path)
+				if readErr != nil {
+					return nil
+				}
+				for _, match := range costPattern.FindAllStringSubmatch(string(raw), -1) {
+					if value, parseErr := strconv.ParseFloat(match[1], 64); parseErr == nil {
+						runs++
+						spent += value
+					}
+				}
+				return nil
+			},
+		)
 		if runs == 0 {
 			continue
 		}
 		goals++
 		total += spent
-		lines = append(lines, []string{entry.Name(), strconv.Itoa(runs), strconv.FormatFloat(spent, 'f', 4, 64)})
+		lines = append(
+			lines,
+			[]string{entry.Name(), strconv.Itoa(runs), strconv.FormatFloat(spent, 'f', 4, 64)},
+		)
 	}
 	file, err := os.Create(filepath.Join(cfg.out, usageFile))
 	if err != nil {
@@ -741,7 +891,13 @@ func usage(cfg settings, stdout io.Writer) error {
 		fmt.Fprintln(stdout, "No agent usage was recorded.")
 		return nil
 	}
-	fmt.Fprintf(stdout, "\nUsage so far: $%.2f at API prices over %d goals, $%.2f a goal on average (%s).\n",
-		total, goals, total/float64(goals), filepath.Join(cfg.out, usageFile))
+	fmt.Fprintf(
+		stdout,
+		"\nUsage so far: $%.2f at API prices over %d goals, $%.2f a goal on average (%s).\n",
+		total,
+		goals,
+		total/float64(goals),
+		filepath.Join(cfg.out, usageFile),
+	)
 	return nil
 }

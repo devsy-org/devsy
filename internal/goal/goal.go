@@ -12,11 +12,16 @@ import (
 	"time"
 )
 
+const (
+	defaultAttempts = 2
+	recordFile      = "record.json"
+)
+
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
 func LoadTask(path string) (Task, error) {
 	var task Task
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) //nolint:gosec // the task file the caller named
 	if err != nil {
 		return task, err
 	}
@@ -26,16 +31,35 @@ func LoadTask(path string) (Task, error) {
 	return task, nil
 }
 
-func Normalize(task Task) (Task, error) {
+func missingField(task Task) bool {
+	return task.Goal == "" || task.Source == "" || task.Base == "" ||
+		(task.Agent == "" && task.AgentName == "")
+}
+
+func agentsNeedCommands(task Task) string {
+	onHost := task.Workspace == nil || task.Workspace.AgentsOnHost
 	switch {
-	case !idPattern.MatchString(task.ID):
-		return task, errors.New("id must be lower-case letters, digits, dots, dashes or underscores")
-	case task.Goal == "" || task.Source == "" || task.Base == "" || (task.Agent == "" && task.AgentName == ""):
+	case !onHost:
+		return ""
+	case task.Agent == "":
+		return "a built-in agent name needs a workspace; give a command to run on this machine"
+	case task.Workspace != nil && task.PlannerName != "" && task.Planner == "":
+		return "a built-in planner name needs a workspace; give a command to run on this machine"
+	}
+	return ""
+}
+
+func Normalize(task Task) (Task, error) {
+	if !idPattern.MatchString(task.ID) {
+		return task, errors.New(
+			"id must be lower-case letters, digits, dots, dashes or underscores",
+		)
+	}
+	if missingField(task) {
 		return task, errors.New("goal, source, base and agent are required")
-	case task.Agent == "" && (task.Workspace == nil || task.Workspace.AgentsOnHost):
-		return task, errors.New("a built-in agent name needs a workspace; give a command to run on this machine")
-	case task.Workspace != nil && task.Workspace.AgentsOnHost && task.PlannerName != "" && task.Planner == "":
-		return task, errors.New("a built-in planner name needs a workspace; give a command to run on this machine")
+	}
+	if problem := agentsNeedCommands(task); problem != "" {
+		return task, errors.New(problem)
 	}
 	if task.Deliver == "" {
 		task.Deliver = DeliverBranch
@@ -44,26 +68,35 @@ func Normalize(task Task) (Task, error) {
 		return task, errors.New("deliver must be branch or merge")
 	}
 	if task.MaxAttempts <= 0 {
-		task.MaxAttempts = 2
+		task.MaxAttempts = defaultAttempts
 	}
 	return task, nil
 }
 
-func savedRecord(dir string, task Task, baseCommit string) *Record {
-	raw, err := os.ReadFile(filepath.Join(dir, "record.json"))
+func readRecord(dir string) (*Record, error) {
+	path := filepath.Join(dir, recordFile)
+	raw, err := os.ReadFile(path) //nolint:gosec // the record in the state folder
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var record Record
-	if json.Unmarshal(raw, &record) != nil {
+	if err := json.Unmarshal(raw, &record); err != nil {
+		return nil, err
+	}
+	return &record, nil
+}
+
+func savedRecord(dir string, task Task, baseCommit string) *Record {
+	record, err := readRecord(dir)
+	if err != nil || record.Goal != task.Goal || record.Outcome == OutcomeNeedsPerson {
 		return nil
 	}
-	sameBase := record.BaseCommit == baseCommit
-	alreadyMerged := record.Outcome == OutcomeDelivered && task.Deliver == DeliverMerge && record.Commit == baseCommit
-	if (!sameBase && !alreadyMerged) || record.Goal != task.Goal || record.Outcome == OutcomeNeedsPerson {
+	alreadyMerged := record.Outcome == OutcomeDelivered && task.Deliver == DeliverMerge &&
+		record.Commit == baseCommit
+	if record.BaseCommit != baseCommit && !alreadyMerged {
 		return nil
 	}
-	return &record
+	return record
 }
 
 type Options struct {
@@ -76,119 +109,197 @@ type Options struct {
 	beforeRelease func() error
 }
 
-func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
+func refuseCheckedOutMerge(ctx context.Context, task Task) error {
+	if task.Deliver != DeliverMerge {
+		return nil
+	}
+	bare, _ := git(ctx, task.Source, "rev-parse", "--is-bare-repository")
+	head, _ := git(ctx, task.Source, "symbolic-ref", "--short", "HEAD")
+	if bare != "true" && head == task.Base {
+		return errors.New(
+			"deliver merge would move the branch that is checked out in " + task.Source +
+				"; use deliver branch there, or point source at a bare repository",
+		)
+	}
+	return nil
+}
+
+func claim(stateDir, dir, id string) (func(), error) {
+	if err := os.MkdirAll(stateDir, 0o750); err != nil {
+		return nil, err
+	}
+	lockPath := filepath.Join(stateDir, id+".lock")
+	//nolint:gosec // the lock file sits in the state folder under a checked id
+	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"task %s is already running here (remove %s if it is not): %w",
+			id,
+			lockPath,
+			err,
+		)
+	}
+	_ = lock.Close()
+	release := func() { _ = os.Remove(lockPath) }
+	if err := os.RemoveAll(dir); err != nil {
+		release()
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
+type prepared struct {
+	task       Task
+	opts       Options
+	stateDir   string
+	dir        string
+	baseCommit string
+}
+
+func prepare(ctx context.Context, task Task, opts Options) (prepared, error) {
 	task, err := Normalize(task)
 	if err != nil {
-		return nil, err
+		return prepared{}, err
 	}
 	if opts.Progress == nil {
 		opts.Progress = io.Discard
 	}
-	progress, fresh, targetDir := opts.Progress, opts.Fresh, opts.TargetDir
 	stateDir, err := filepath.Abs(opts.StateDir)
 	if err != nil {
-		return nil, err
+		return prepared{}, err
 	}
-	if targetDir == "" {
-		targetDir = filepath.Join(stateDir, "target")
+	if opts.TargetDir == "" {
+		opts.TargetDir = filepath.Join(stateDir, "target")
 	}
 	baseCommit, err := git(ctx, task.Source, "rev-parse", "--verify", task.Base+"^{commit}")
 	if err != nil {
-		return nil, err
+		return prepared{}, err
 	}
-	if task.Deliver == DeliverMerge {
-		bare, _ := git(ctx, task.Source, "rev-parse", "--is-bare-repository")
-		head, _ := git(ctx, task.Source, "symbolic-ref", "--short", "HEAD")
-		if bare != "true" && head == task.Base {
-			return nil, errors.New("deliver merge would move the branch that is checked out in " + task.Source +
-				"; use deliver branch there, or point source at a bare repository")
-		}
+	if err := refuseCheckedOutMerge(ctx, task); err != nil {
+		return prepared{}, err
 	}
-	dir := filepath.Join(stateDir, task.ID)
-	if !fresh {
-		if record := savedRecord(dir, task, baseCommit); record != nil {
-			fmt.Fprintf(progress, "returning the saved record for %s on %s\n", task.ID, baseCommit[:10])
-			return record, nil
-		}
-	}
-	if err := os.MkdirAll(stateDir, 0o755); err != nil {
-		return nil, err
-	}
-	lockPath := filepath.Join(stateDir, task.ID+".lock")
-	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	return prepared{
+		task: task, opts: opts, stateDir: stateDir,
+		dir: filepath.Join(stateDir, task.ID), baseCommit: baseCommit,
+	}, nil
+}
+
+func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
+	p, err := prepare(ctx, task, opts)
 	if err != nil {
-		return nil, fmt.Errorf("task %s is already running here (remove %s if it is not): %w", task.ID, lockPath, err)
-	}
-	_ = lock.Close()
-	defer os.Remove(lockPath)
-	if err := os.RemoveAll(dir); err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if record := savedRecord(p.dir, p.task, p.baseCommit); record != nil && !p.opts.Fresh {
+		_, _ = fmt.Fprintf(
+			p.opts.Progress,
+			"returning the saved record for %s on %s\n",
+			p.task.ID,
+			p.baseCommit[:10],
+		)
+		return record, nil
+	}
+	release, err := claim(p.stateDir, p.dir, p.task.ID)
+	if err != nil {
 		return nil, err
 	}
+	defer release()
+	record, err := p.work(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := saveRecord(record, p.dir); err != nil {
+		return nil, err
+	}
+	if err := attachEvidence(context.WithoutCancel(ctx), p.task.Source, p.dir, record); err != nil {
+		_, _ = fmt.Fprintf(
+			p.opts.Progress,
+			"the evidence could not be attached to the repository: %v\n",
+			err,
+		)
+	}
+	return record, nil
+}
+
+func (p prepared) work(ctx context.Context) (*Record, error) {
 	browser, err := findBrowser()
 	if err != nil {
 		return nil, err
 	}
 	record := &Record{
-		ID: task.ID, Goal: task.Goal, BaseCommit: baseCommit, EvidenceDir: dir,
+		ID: p.task.ID, Goal: p.task.Goal, BaseCommit: p.baseCommit, EvidenceDir: p.dir,
 		StartedAt: time.Now().UTC(), Gates: []Gate{},
 	}
 	run := &loop{
-		task: task, stateDir: stateDir, dir: dir, work: filepath.Join(dir, "work"),
-		targetAt: targetDir, record: record, progress: progress, browser: browser, wrap: opts.Wrap, beforeRelease: opts.beforeRelease,
-		workspaces: map[string]string{},
+		task: p.task, stateDir: p.stateDir, dir: p.dir, work: filepath.Join(p.dir, "work"),
+		targetAt: p.opts.TargetDir, record: record, progress: p.opts.Progress, browser: browser,
+		wrap: p.opts.Wrap, beforeRelease: p.opts.beforeRelease, workspaces: map[string]string{},
 	}
 	record.Writer = run.writerName()
-	if fresh {
-		_ = os.Remove(journalPath(stateDir, task.ID))
+	if p.opts.Fresh {
+		_ = os.Remove(journalPath(p.stateDir, p.task.ID))
 	}
-	err = interruptedRelease(ctx, stateDir, task)
+	err = interruptedRelease(ctx, p.stateDir, p.task)
 	if err == nil {
 		err = run.run(ctx)
 	}
-	var stopped *stop
+	if err := settle(record, err); err != nil {
+		return nil, err
+	}
+	withdraw(ctx, p.task, record)
+	return record, nil
+}
+
+func settle(record *Record, err error) error {
+	stopped, isStop := errors.AsType[*stop](err)
 	switch {
 	case err == nil:
 		record.Outcome = OutcomeDelivered
 		record.Reason = verdict(record)
-	case errors.As(err, &stopped):
+	case isStop:
 		record.Outcome = stopped.outcome
 		record.Reason = stopped.reason
 		record.Question = stopped.question
 	default:
-		return nil, err
+		return err
 	}
-	if record.Outcome != OutcomeDelivered {
-		record.Commit = ""
-		if record.Branch != "" && task.Deliver == DeliverMerge {
-			_, _ = git(ctx, task.Source, "update-ref", "-d", "refs/heads/"+record.Branch)
-			record.Branch = ""
-		}
-	}
-	if record.Outcome == OutcomeDelivered {
-		if problem := independence(record); problem != "" {
-			record.Outcome = OutcomeNeedsPerson
-			record.Reason = problem
-		}
+	if problem := independence(record); record.Outcome == OutcomeDelivered && problem != "" {
+		record.Outcome = OutcomeNeedsPerson
+		record.Reason = problem
 	}
 	record.FinishedAt = time.Now().UTC()
-	record.EvidenceRef = "refs/devsy/goals/" + task.ID + "/evidence"
+	record.EvidenceRef = "refs/devsy/goals/" + record.ID + "/evidence"
+	return nil
+}
+
+func withdraw(ctx context.Context, task Task, record *Record) {
+	if record.Outcome == OutcomeDelivered {
+		return
+	}
+	record.Commit = ""
+	if record.Branch != "" && task.Deliver == DeliverMerge {
+		_, _ = git(ctx, task.Source, "update-ref", "-d", "refs/heads/"+record.Branch)
+		record.Branch = ""
+	}
+}
+
+func saveRecord(record *Record, dir string) error {
 	raw, err := json.MarshalIndent(record, "", "  ")
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "record.json"), append(raw, '\n'), 0o644); err != nil {
-		return nil, err
+	if err := writeEvidence(filepath.Join(dir, recordFile), append(raw, '\n')); err != nil {
+		return err
 	}
-	if err := writeReport(record, dir); err != nil {
-		return nil, err
-	}
-	if err := attachEvidence(context.WithoutCancel(ctx), task.Source, dir, record); err != nil {
-		fmt.Fprintf(progress, "the evidence could not be attached to the repository: %v\n", err)
-	}
-	return record, nil
+	return writeReport(record, dir)
+}
+
+func writeEvidence(path string, content []byte) error {
+	//nolint:gosec // evidence is meant to be read by the person and by git
+	return os.WriteFile(path, content, 0o644)
 }
 
 func verdict(record *Record) string {
@@ -198,7 +309,9 @@ func verdict(record *Record) string {
 			passed++
 		}
 	}
-	return fmt.Sprintf("attempt %d passed all %d checks, none of them made by the agent that wrote the change", record.Attempts, passed)
+	return fmt.Sprintf(
+		"attempt %d passed all %d checks, none of them made by the agent that wrote the change",
+		record.Attempts, passed)
 }
 
 func independence(record *Record) string {
@@ -216,34 +329,46 @@ func independence(record *Record) string {
 	return ""
 }
 
-func Verify(dir string) ([]string, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, "record.json"))
-	if err != nil {
-		return nil, err
-	}
-	var record Record
-	if err := json.Unmarshal(raw, &record); err != nil {
-		return nil, err
-	}
+func evidenceProblems(dir string, record *Record) []string {
 	var problems []string
 	for _, gate := range record.Gates {
 		for _, item := range gate.Evidence {
 			sum, err := hashFile(filepath.Join(dir, item.Path))
 			switch {
 			case err != nil:
-				problems = append(problems, fmt.Sprintf("%s: evidence %s is missing", gate.Name, item.Path))
+				problems = append(
+					problems,
+					fmt.Sprintf("%s: evidence %s is missing", gate.Name, item.Path),
+				)
 			case sum != item.SHA256:
-				problems = append(problems, fmt.Sprintf("%s: evidence %s was changed after the check", gate.Name, item.Path))
+				problems = append(
+					problems,
+					fmt.Sprintf(
+						"%s: evidence %s was changed after the check",
+						gate.Name,
+						item.Path,
+					),
+				)
 			}
 		}
 	}
-	if record.Outcome == OutcomeDelivered {
-		if problem := independence(&record); problem != "" {
-			problems = append(problems, problem)
-		}
-		if record.Commit == "" {
-			problems = append(problems, "a delivered record names no commit")
-		}
+	return problems
+}
+
+func Verify(dir string) ([]string, error) {
+	record, err := readRecord(dir)
+	if err != nil {
+		return nil, err
+	}
+	problems := evidenceProblems(dir, record)
+	if record.Outcome != OutcomeDelivered {
+		return problems, nil
+	}
+	if problem := independence(record); problem != "" {
+		problems = append(problems, problem)
+	}
+	if record.Commit == "" {
+		problems = append(problems, "a delivered record names no commit")
 	}
 	return problems, nil
 }
@@ -259,7 +384,7 @@ func attachEvidence(ctx context.Context, source, dir string, record *Record) err
 	}
 	_ = index.Close()
 	_ = os.Remove(index.Name())
-	defer os.Remove(index.Name())
+	defer func() { _ = os.Remove(index.Name()) }()
 	env := []string{"GIT_INDEX_FILE=" + index.Name(), "GIT_DIR=" + gitDir, "GIT_WORK_TREE=" + dir}
 	if _, err := gitEnv(ctx, dir, env, "add", "-A", "--force", "."); err != nil {
 		return err
@@ -269,7 +394,10 @@ func attachEvidence(ctx context.Context, source, dir string, record *Record) err
 		return err
 	}
 	message := fmt.Sprintf("evidence for goal %s: %s", record.ID, record.Outcome)
-	args := []string{"-c", "user.name=Devsy goal", "-c", "user.email=goal@devsy.invalid", "commit-tree", tree, "-m", message}
+	args := []string{
+		"-c", "user.name=Devsy goal", "-c", "user.email=goal@devsy.invalid",
+		"commit-tree", tree, "-m", message,
+	}
 	if record.Commit != "" {
 		args = append(args, "-p", record.Commit)
 	}

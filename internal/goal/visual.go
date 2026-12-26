@@ -14,6 +14,13 @@ import (
 	"time"
 )
 
+const (
+	failureTail = 600
+	sampleStep  = 4
+)
+
+var changedMark = color.RGBA{R: 220, G: 30, B: 60, A: 255}
+
 func Browser() (string, error) { return findBrowser() }
 
 func findBrowser() (string, error) {
@@ -34,6 +41,7 @@ func findBrowser() (string, error) {
 		if candidate == "" {
 			continue
 		}
+		//nolint:gosec // a browser path from a fixed list or the person's own setting
 		if _, err := os.Stat(candidate); err == nil {
 			return candidate, nil
 		}
@@ -41,24 +49,27 @@ func findBrowser() (string, error) {
 	return "", errors.New("no Chromium browser found; set DEVSY_BROWSER")
 }
 
-func photograph(ctx context.Context, browser, url, out, viewport string) error {
-	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+func (l *loop) photograph(ctx context.Context, url, out, viewport string) error {
+	if err := os.MkdirAll(filepath.Dir(out), 0o750); err != nil {
 		return err
 	}
 	profile, err := os.MkdirTemp("", "goalloop-browser-")
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(profile)
+	defer func() { _ = os.RemoveAll(profile) }()
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, browser,
+	//nolint:gosec // the browser found on this machine, photographing the preview address
+	cmd := exec.CommandContext(ctx, l.browser,
 		"--headless", "--no-sandbox", "--hide-scrollbars", "--disable-gpu",
-		"--virtual-time-budget=5000", "--disable-component-update", "--disable-background-networking", "--no-first-run",
-		"--force-device-scale-factor=1", "--window-size="+strings.Replace(viewport, "x", ",", 1),
-		"--user-data-dir="+profile, "--screenshot="+out, url)
+		"--virtual-time-budget=5000", "--disable-component-update",
+		"--disable-background-networking", "--no-first-run", "--force-device-scale-factor=1",
+		"--window-size="+strings.Replace(viewport, "x", ",", 1),
+		"--user-data-dir="+profile, "--screenshot="+out, url,
+	)
 	if output, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("screenshot of %s: %w: %s", url, err, lastBytes(output, 300))
+		return fmt.Errorf("screenshot of %s: %w: %s", url, err, lastBytes(output, failureTail/2))
 	}
 	if _, err := os.Stat(out); err != nil {
 		return fmt.Errorf("screenshot of %s was not written", url)
@@ -74,17 +85,38 @@ func lastBytes(data []byte, n int) string {
 }
 
 func loadPNG(path string) (image.Image, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) //nolint:gosec // a picture this run took
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	return png.Decode(f)
 }
 
 type pictureDiff struct {
 	Changed float64
 	Blank   bool
+}
+
+func marked(before, after image.Image) (out *image.RGBA, different int, blank bool) {
+	bounds := after.Bounds()
+	out = image.NewRGBA(bounds)
+	first := after.At(bounds.Min.X, bounds.Min.Y)
+	blank = true
+	sameSize := before.Bounds() == bounds
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			pixel := after.At(x, y)
+			blank = blank && sameColor(pixel, first)
+			if sameSize && sameColor(pixel, before.At(x, y)) {
+				out.Set(x, y, fade(pixel))
+				continue
+			}
+			different++
+			out.Set(x, y, changedMark)
+		}
+	}
+	return out, different, blank
 }
 
 func comparePictures(beforePath, afterPath, diffPath string) (pictureDiff, error) {
@@ -96,35 +128,16 @@ func comparePictures(beforePath, afterPath, diffPath string) (pictureDiff, error
 	if err != nil {
 		return pictureDiff{}, err
 	}
-	bounds := after.Bounds()
-	out := image.NewRGBA(bounds)
-	first := after.At(bounds.Min.X, bounds.Min.Y)
-	blank := true
-	different := 0
-	sameSize := before.Bounds() == bounds
-	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
-		for x := bounds.Min.X; x < bounds.Max.X; x++ {
-			pixel := after.At(x, y)
-			if blank && !sameColor(pixel, first) {
-				blank = false
-			}
-			if !sameSize || !sameColor(pixel, before.At(x, y)) {
-				different++
-				out.Set(x, y, color.RGBA{R: 220, G: 30, B: 60, A: 255})
-				continue
-			}
-			out.Set(x, y, fade(pixel))
-		}
-	}
-	f, err := os.Create(diffPath)
+	out, different, blank := marked(before, after)
+	f, err := os.Create(diffPath) //nolint:gosec // a picture in the evidence folder
 	if err != nil {
 		return pictureDiff{}, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if err := png.Encode(f, out); err != nil {
 		return pictureDiff{}, err
 	}
-	total := bounds.Dx() * bounds.Dy()
+	total := after.Bounds().Dx() * after.Bounds().Dy()
 	return pictureDiff{Changed: float64(different) / float64(total), Blank: blank}, nil
 }
 
@@ -136,6 +149,6 @@ func sameColor(a, b color.Color) bool {
 
 func fade(c color.Color) color.Color {
 	r, g, b, _ := c.RGBA()
-	mix := func(v uint32) uint8 { return uint8((v>>8)/3 + 170) }
+	mix := func(v uint32) uint8 { return uint8(min((v>>8)/3+170, 255)) }
 	return color.RGBA{R: mix(r), G: mix(g), B: mix(b), A: 255}
 }
