@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,8 @@ import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/batch"
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/exitcode"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/output"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -104,14 +107,21 @@ func (c *client) raw(ctx context.Context, request call, stdout io.Writer) error 
 func explain(workspace, text string, err error) error {
 	missing := strings.Contains(text, "not available inside a workspace") ||
 		strings.Contains(text, "unknown command")
+	code := exitcode.Success
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		code = exit.ExitCode()
+	}
 	switch {
+	case code == exitcode.Retryable:
+		return fmt.Errorf("%w: %s", clierr.ErrWorkspaceNotFound, workspace)
 	case missing && strings.Contains(text, "agent-task"):
 		return fmt.Errorf("%w; run 'devsy workspace up %s' to update it", errOldHelper, workspace)
 	case strings.Contains(text, "is not running"):
 		return fmt.Errorf(
-			"%w: workspace %s is not running; start it with 'devsy workspace up %s'. "+
+			"%w: %w: %s; start it with 'devsy workspace up %s'. "+
 				"A task that was working when it stopped can then be resumed",
 			errUnreachable,
+			clierr.ErrWorkspaceNotRunning,
 			workspace,
 			workspace,
 		)

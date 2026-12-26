@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/devsy-org/devsy/cmd/flags"
@@ -170,7 +172,7 @@ func namedCmd(globalFlags *flags.GlobalFlags, verb, short string) *cobra.Command
 					"The discarded result can be recovered inside the workspace from %s\n",
 					agenttask.DiscardedRef(state.Name))
 			}
-			return c.print(os.Stdout, []taskView{{Workspace: args[0], State: state}})
+			return c.print(os.Stdout, []View{{Workspace: args[0], State: state}})
 		},
 	}
 }
@@ -186,16 +188,24 @@ func newDiffCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			diff := call{workspace: args[0], args: []string{"diff"}}
+			var options []string
 			if stat {
-				diff.args = append(diff.args, "--stat")
+				options = []string{"--stat"}
 			}
-			if name := taskArg(args); name != "" {
-				diff.args = append(diff.args, name)
-			}
-			return c.raw(cobraCmd.Context(), diff, os.Stdout)
+			target := [2]string{args[0], taskArg(args)}
+			return c.diff(cobraCmd.Context(), target, os.Stdout, options...)
 		},
 	}
 	c.Flags().BoolVar(&stat, "stat", false, "Summarise the change per file")
 	return c
+}
+
+func (c *client) diff(
+	ctx context.Context, target [2]string, out io.Writer, options ...string,
+) error {
+	diff := call{workspace: target[0], args: append([]string{"diff"}, options...)}
+	if target[1] != "" {
+		diff.args = append(diff.args, target[1])
+	}
+	return c.raw(ctx, diff, out)
 }

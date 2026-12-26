@@ -14,24 +14,14 @@ const (
 	workspaceExec = "workspace_exec"
 )
 
-func TestServer_ListsAllTools(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("DEVSY_HOME", home)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
+func connectServer(ctx context.Context, t *testing.T) *sdkmcp.ClientSession {
+	t.Helper()
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "devsy-test", Version: "test"}, nil)
-	g := &flags.GlobalFlags{}
-	serveCmd := &ServeCmd{GlobalFlags: g, ExecOutputCap: 1024}
+	serveCmd := &ServeCmd{GlobalFlags: &flags.GlobalFlags{}, ExecOutputCap: 1024}
 	serveCmd.registerTools(server, newOpSemaphore(8))
 
 	clientTransport, serverTransport := sdkmcp.NewInMemoryTransports()
-
-	serverErr := make(chan error, 1)
-	go func() {
-		serverErr <- server.Run(ctx, serverTransport)
-	}()
+	go func() { _ = server.Run(ctx, serverTransport) }()
 
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test-client", Version: "0"}, nil)
 	session, err := client.Connect(ctx, clientTransport, nil)
@@ -39,6 +29,17 @@ func TestServer_ListsAllTools(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(func() { _ = session.Close() })
+	return session
+}
+
+func TestServer_ListsAllTools(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("DEVSY_HOME", home)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	session := connectServer(ctx, t)
 
 	tools, err := session.ListTools(ctx, nil)
 	if err != nil {
@@ -66,6 +67,11 @@ func TestServer_ListsAllTools(t *testing.T) {
 		"compare_status",
 		"compare_diff",
 		"branch_merge",
+		"agent_start",
+		"agent_status",
+		"agent_answer",
+		"agent_review",
+		"agent_keep",
 	}
 	have := map[string]bool{}
 	for _, tool := range tools.Tools {

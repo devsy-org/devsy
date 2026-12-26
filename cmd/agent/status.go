@@ -53,7 +53,7 @@ func review(ws string, state *agenttask.State) string {
 		"or devsy agent discard %s", ws, ws, ws)
 }
 
-type taskView struct {
+type View struct {
 	Workspace string `json:"workspace"`
 	*agenttask.State
 	Unreachable string `json:"unreachable,omitempty"`
@@ -80,7 +80,7 @@ func newStatusCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	}
 }
 
-func (c *client) views(ctx context.Context, args []string) ([]taskView, error) {
+func (c *client) views(ctx context.Context, args []string) ([]View, error) {
 	switch len(args) {
 	case 0:
 		return c.everywhere(ctx)
@@ -92,43 +92,43 @@ func (c *client) views(ctx context.Context, args []string) ([]taskView, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []taskView{{Workspace: args[0], State: state}}, nil
+	return []View{{Workspace: args[0], State: state}}, nil
 }
 
-func (c *client) everywhere(ctx context.Context) ([]taskView, error) {
+func (c *client) everywhere(ctx context.Context) ([]View, error) {
 	all, err := workspace.ListLocalWorkspaces(c.context, false)
 	if err != nil {
 		return nil, err
 	}
-	results := make([][]taskView, len(all))
+	results := make([][]View, len(all))
 	var wg sync.WaitGroup
 	for i, ws := range all {
 		wg.Go(func() {
 			states, err := c.list(ctx, ws.ID)
 			if err != nil {
-				results[i] = []taskView{{Workspace: ws.ID, Unreachable: err.Error()}}
+				results[i] = []View{{Workspace: ws.ID, Unreachable: err.Error()}}
 				return
 			}
 			results[i] = wrap(ws.ID, states)
 		})
 	}
 	wg.Wait()
-	views := []taskView{}
+	views := []View{}
 	for _, result := range results {
 		views = append(views, result...)
 	}
 	return views, nil
 }
 
-func wrap(ws string, states []*agenttask.State) []taskView {
-	views := make([]taskView, 0, len(states))
+func wrap(ws string, states []*agenttask.State) []View {
+	views := make([]View, 0, len(states))
 	for _, state := range states {
-		views = append(views, taskView{Workspace: ws, State: state})
+		views = append(views, View{Workspace: ws, State: state})
 	}
 	return views
 }
 
-func (c *client) print(w io.Writer, views []taskView) error {
+func (c *client) print(w io.Writer, views []View) error {
 	isJSON, err := c.jsonMode()
 	if err != nil {
 		return err
@@ -147,7 +147,7 @@ func (c *client) print(w io.Writer, views []taskView) error {
 	return err
 }
 
-func summarise(views []taskView) (rows [][]string, notes []string) {
+func summarise(views []View) (rows [][]string, notes []string) {
 	var skipped []string
 	latest := map[string]bool{}
 	for _, view := range views {
