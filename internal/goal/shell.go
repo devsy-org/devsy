@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -45,14 +46,31 @@ func writeLog(path, header string, output []byte) error {
 	return writeEvidence(path, append([]byte(header), output...))
 }
 
-func runShell(ctx context.Context, c command) (result, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+var gitLocation = []string{
+	"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX",
+}
+
+func CleanEnv() []string {
+	var kept []string
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if !slices.Contains(gitLocation, name) {
+			kept = append(kept, entry)
+		}
+	}
+	return kept
+}
+
+func runShell(parent context.Context, c command) (result, error) {
+	ctx, cancel := context.WithTimeout(parent, c.timeout)
 	defer cancel()
 	//nolint:gosec // running project and agent commands is the job
 	cmd := exec.CommandContext(ctx, "sh", "-c", c.run)
 	cmd.Dir = c.dir
-	cmd.Env = append(os.Environ(), c.env...)
+	cmd.Env = append(CleanEnv(), c.env...)
 	cmd.WaitDelay = killGrace
+	ownProcessGroup(cmd)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
@@ -60,6 +78,9 @@ func runShell(ctx context.Context, c command) (result, error) {
 	res := result{Output: buf.String()}
 	if logErr := writeLog(c.logPath, fmt.Sprintf("$ %s\n", c.run), buf.Bytes()); logErr != nil {
 		return res, logErr
+	}
+	if parentErr := parent.Err(); parentErr != nil {
+		return res, parentErr
 	}
 	if ctx.Err() != nil {
 		res.Exit = -1
@@ -78,10 +99,15 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 }
 
 func gitEnv(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+	out, err := gitRaw(ctx, dir, env, args...)
+	return strings.TrimSpace(out), err
+}
+
+func gitRaw(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // git with arguments built here
 	cmd.Dir = dir
 	cmd.Env = append(
-		os.Environ(),
+		CleanEnv(),
 		"GIT_CONFIG_COUNT=1",
 		"GIT_CONFIG_KEY_0=safe.directory",
 		"GIT_CONFIG_VALUE_0=*",
@@ -98,7 +124,7 @@ func gitEnv(ctx context.Context, dir string, env []string, args ...string) (stri
 			strings.TrimSpace(stderr.String()),
 		)
 	}
-	return strings.TrimSpace(stdout.String()), nil
+	return stdout.String(), nil
 }
 
 func hashFile(path string) (string, error) {

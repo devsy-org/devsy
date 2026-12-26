@@ -31,6 +31,7 @@ const (
 	evidenceFolder = "evidence"
 	decoyCaught    = "caught"
 	decoyThrough   = "LET THROUGH"
+	decoyUnjudged  = "not tried"
 	columnsCount   = 9
 	percent        = 100
 )
@@ -78,6 +79,7 @@ type row struct {
 	Report   string
 	Mark     string
 	Note     string
+	Saved    bool
 }
 
 type settings struct {

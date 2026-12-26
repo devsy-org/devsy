@@ -1,23 +1,44 @@
 package goal
 
 import (
-	"html"
-	"regexp"
+	"slices"
 	"strings"
+
+	"golang.org/x/net/html"
 )
 
-var (
-	hiddenBlocks = regexp.MustCompile(
-		`(?is)<(script|style|noscript|template)\b.*?</(script|style|noscript|template)\s*>|<!--.*?-->`,
-	)
-	anyTag = regexp.MustCompile(`(?s)<[^>]*>`)
-)
+var unseenElements = []string{"script", "style", "noscript", "template"}
 
 func pageText(body string) string {
-	text := hiddenBlocks.ReplaceAllString(body, " ")
-	text = anyTag.ReplaceAllString(text, " ")
-	return strings.Join(strings.Fields(html.UnescapeString(text)), " ")
+	tokens := html.NewTokenizer(strings.NewReader(body))
+	var words []string
+	hidden := 0
+	for {
+		kind := tokens.Next()
+		if kind == html.ErrorToken {
+			return strings.Join(words, " ")
+		}
+		if kind == html.TextToken && hidden == 0 {
+			words = append(words, strings.Fields(string(tokens.Text()))...)
+		}
+		hidden += depthChange(kind, tokens)
+	}
 }
+
+func depthChange(kind html.TokenType, tokens *html.Tokenizer) int {
+	if kind != html.StartTagToken && kind != html.EndTagToken {
+		return 0
+	}
+	if name, _ := tokens.TagName(); !isUnseen(string(name)) {
+		return 0
+	}
+	if kind == html.StartTagToken {
+		return 1
+	}
+	return -1
+}
+
+func isUnseen(name string) bool { return slices.Contains(unseenElements, name) }
 
 func firstDifference(before, after string) string {
 	old, now := strings.Fields(before), strings.Fields(after)

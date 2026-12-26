@@ -58,6 +58,7 @@ type loop struct {
 	progress      io.Writer
 	browser       string
 	checks        []Check
+	unrecovered   bool
 	baseDir       string
 	baseURL       string
 	noise         map[string]float64
@@ -162,6 +163,70 @@ func (l *loop) mergeChecks() {
 	}
 }
 
+func (l *loop) checkProblem() string {
+	names := map[string]bool{}
+	for _, check := range l.checks {
+		switch {
+		case check.Stage != StageTest && check.Stage != StageLive:
+			return fmt.Sprintf(
+				"the check %q has the stage %q; a stage is test or live",
+				check.Name,
+				check.Stage,
+			)
+		case check.Name == "" || strings.ContainsAny(check.Name, `/\`):
+			return fmt.Sprintf("the check name %q is empty or holds a slash", check.Name)
+		case names[check.Name]:
+			return fmt.Sprintf(
+				"two checks are named %q; every check needs its own name",
+				check.Name,
+			)
+		}
+		names[check.Name] = true
+	}
+	return ""
+}
+
+func (l *loop) pageProblem() string {
+	shots := map[string]string{}
+	for _, page := range l.allPages() {
+		name := shotName(page)
+		if other, taken := shots[name]; taken {
+			return fmt.Sprintf(
+				"the pages %s and %s would share one picture name; drop one of them",
+				other,
+				page,
+			)
+		}
+		shots[name] = page
+	}
+	return ""
+}
+
+func (l *loop) validate() error {
+	problem := l.checkProblem()
+	if problem == "" {
+		problem = l.pageProblem()
+	}
+	if problem == "" {
+		return nil
+	}
+	return ask(
+		problem,
+		"Fix the checks or pages in the contract, the task or the plan, then run again?",
+	)
+}
+
+func (l *loop) allPages() []string {
+	pages := slices.Clone(l.contract.Pages)
+	for _, page := range l.task.Pages {
+		if !slices.Contains(pages, page) {
+			pages = append(pages, page)
+		}
+	}
+	slices.Sort(pages)
+	return pages
+}
+
 func (l *loop) hasGoalCheck() bool {
 	return slices.ContainsFunc(l.checks, func(check Check) bool { return check.Kind == KindGoal })
 }
@@ -237,12 +302,21 @@ func attemptFolder(number int) string {
 	return fmt.Sprintf("attempt-%d", number)
 }
 
-func (l *loop) shotPath(attempt int, page, viewport string) string {
+func shotName(page string) string {
 	name := strings.Trim(strings.ReplaceAll(page, "/", "_"), "_")
 	if name == "" {
-		name = "home"
+		return "home"
 	}
-	return filepath.Join(l.dir, attemptFolder(attempt), "pictures", name+"."+viewport+".png")
+	return name
+}
+
+func (l *loop) shotPath(attempt int, page, viewport string) string {
+	return filepath.Join(
+		l.dir,
+		attemptFolder(attempt),
+		"pictures",
+		shotName(page)+"."+viewport+".png",
+	)
 }
 
 func (l *loop) viewports() []string {
@@ -262,7 +336,8 @@ func (l *loop) writerName() string {
 }
 
 func (l *loop) hasPlanner() bool {
-	return l.task.Planner != "" || (l.task.PlannerName != "" && l.task.Workspace != nil)
+	return l.task.Plan != nil || l.task.Planner != "" ||
+		(l.task.PlannerName != "" && l.task.Workspace != nil)
 }
 
 func (l *loop) unprovable() error {
@@ -284,7 +359,8 @@ func (l *loop) agentsDiffer() error {
 			"Name a different agent as reviewer, or run without one?",
 		)
 	}
-	if l.hasPlanner() && (l.task.PlannerName == "" || l.task.PlannerName == writer) {
+	if l.task.Plan == nil && l.hasPlanner() &&
+		(l.task.PlannerName == "" || l.task.PlannerName == writer) {
 		return ask(
 			"the planner is the same agent that writes the change, so it would be writing its own exam",
 			"Name a different agent as planner, or give the checks yourself?",
@@ -326,7 +402,7 @@ func (l *loop) readContract(ctx context.Context) error {
 	if !l.hasGoalCheck() && len(l.task.Pages) == 0 && !l.hasPlanner() {
 		return l.unprovable()
 	}
-	return nil
+	return l.validate()
 }
 
 func (l *loop) run(ctx context.Context) error {
@@ -434,10 +510,14 @@ func (l *loop) approved(files []string) bool {
 
 func changedLines(patch string) int {
 	count := 0
+	inHunk := false
 	for line := range strings.SplitSeq(patch, "\n") {
-		added := strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++")
-		removed := strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---")
-		if added || removed {
+		switch {
+		case strings.HasPrefix(line, "@@"):
+			inHunk = true
+		case strings.HasPrefix(line, "diff --git "):
+			inHunk = false
+		case inHunk && (strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-")):
 			count++
 		}
 	}

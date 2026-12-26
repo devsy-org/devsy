@@ -28,6 +28,7 @@ type localTarget struct {
 	servers  map[string]*http.Server
 	previous string
 	hadLive  bool
+	promoted string
 }
 
 func newLocalTarget(root string) (*localTarget, error) {
@@ -87,13 +88,29 @@ func (t *localTarget) Promote(ctx context.Context, release string) (string, erro
 	previous, err := os.Readlink(t.livePath())
 	t.hadLive = err == nil
 	t.previous = previous
-	if err := t.point(filepath.Join("releases", release)); err != nil {
+	t.promoted = filepath.Join("releases", release)
+	if err := t.point(t.promoted); err != nil {
+		t.promoted = ""
 		return "", err
 	}
-	return t.serve(ctx, "live", t.livePath())
+	address, err := t.serve(ctx, "live", t.livePath())
+	if err != nil {
+		return "", errors.Join(err, t.Rollback(ctx))
+	}
+	return address, nil
 }
 
 func (t *localTarget) Rollback(_ context.Context) error {
+	if t.promoted == "" {
+		return nil
+	}
+	if live, _ := os.Readlink(t.livePath()); live != t.promoted {
+		return fmt.Errorf(
+			"another run made %s live since, so the earlier release was not put back",
+			live,
+		)
+	}
+	t.promoted = ""
 	if !t.hadLive {
 		return os.Remove(t.livePath())
 	}
@@ -169,8 +186,21 @@ func (t *commandTarget) Preview(ctx context.Context, release, dir string) (strin
 	)
 }
 
+type uncertainError struct{ cause error }
+
+func (e *uncertainError) Error() string { return e.cause.Error() }
+
+func (e *uncertainError) Unwrap() error { return e.cause }
+
 func (t *commandTarget) Promote(ctx context.Context, release string) (string, error) {
-	return t.run(ctx, deployStep{name: "promote", run: t.commands.Promote, release: release})
+	address, err := t.run(
+		ctx,
+		deployStep{name: "promote", run: t.commands.Promote, release: release},
+	)
+	if err != nil {
+		return "", &uncertainError{cause: err}
+	}
+	return address, nil
 }
 
 func (t *commandTarget) Rollback(ctx context.Context) error {

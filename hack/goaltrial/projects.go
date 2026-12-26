@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -41,9 +43,16 @@ func writeContract(dir string, p project) error {
 	return os.WriteFile(path, append(raw, '\n'), 0o600)
 }
 
+func (p project) key() string {
+	contract, _ := json.Marshal(p.Contract)
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\n%s\n%s", p.Repository, p.Commit, contract))
+	return hex.EncodeToString(sum[:])
+}
+
 func prepare(ctx context.Context, out string, p project) (string, error) {
 	dir := filepath.Join(out, "projects", p.Name)
-	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(contractPath))); err == nil {
+	keyPath := filepath.Join(dir, ".git", "goaltrial-key")
+	if key, err := os.ReadFile(keyPath); err == nil && string(key) == p.key() {
 		return dir, nil
 	}
 	if err := os.RemoveAll(dir); err != nil {
@@ -70,7 +79,10 @@ func prepare(ctx context.Context, out string, p project) (string, error) {
 	if err := writeContract(dir, p); err != nil {
 		return "", err
 	}
-	return dir, gitSteps(ctx, dir, commit)
+	if err := gitSteps(ctx, dir, commit); err != nil {
+		return "", err
+	}
+	return dir, os.WriteFile(keyPath, []byte(p.key()), 0o600)
 }
 
 func gitSteps(ctx context.Context, dir string, steps [][]string) error {
@@ -106,7 +118,7 @@ func checkProject(ctx context.Context, cfg settings, p project) (*goal.Record, e
 		ID:     "check-" + p.Name,
 		Goal:   "Check that the trial's contract works on the untouched project",
 		Source: dir, Base: baseBranch, Agent: "true", AgentName: "nobody",
-		MaxAttempts: 1, Pages: p.Contract.Pages[:1],
+		MaxAttempts: 1, Pages: p.Contract.Pages[:1], Workspace: cfg.workspace(p, true),
 	}
 	return goal.Run(ctx, task, goal.Options{StateDir: filepath.Join(cfg.out, "check"), Fresh: true})
 }

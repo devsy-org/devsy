@@ -62,7 +62,9 @@ func (l *loop) deliver(ctx context.Context, attempt Attempt) error {
 	}
 	l.record.Branch = branch
 	l.record.Commit = attempt.Commit
-	l.record.Deployment = &Deployment{Target: l.target.Name(), Release: attempt.Preview}
+	if attempt.Preview != "" {
+		l.record.Deployment = &Deployment{Target: l.target.Name(), Release: attempt.Preview}
+	}
 	saved := finding{
 		attempt.Number,
 		"change saved as branch " + branch,
@@ -128,8 +130,41 @@ func (l *loop) restoreBase(ctx context.Context, attempt Attempt) error {
 	return err
 }
 
+func recovery(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), commandTimeout)
+}
+
+func (l *loop) failedPromotion(ctx context.Context, attempt Attempt, cause error) error {
+	ctx, cancel := recovery(ctx)
+	defer cancel()
+	refErr := l.restoreBase(ctx, attempt)
+	_, unsure := errors.AsType[*uncertainError](cause)
+	if refErr == nil && !unsure {
+		return reject(
+			"the release could not be made live, and the base was put back: " + cause.Error(),
+		)
+	}
+	l.unrecovered = true
+	base := "the base was put back"
+	if refErr != nil {
+		base = "the base could not be put back: " + refErr.Error()
+	}
+	return ask(
+		fmt.Sprintf(
+			"making the release live failed (%v) and may have changed the live site; %s",
+			cause,
+			base,
+		),
+		"Check the live site and the base branch by hand, then run again with --fresh?",
+	)
+}
+
 func (l *loop) release(ctx context.Context, attempt Attempt) error {
-	defer func() { _ = os.Remove(journalPath(l.stateDir, l.task.ID)) }()
+	defer func() {
+		if !l.unrecovered {
+			_ = os.Remove(journalPath(l.stateDir, l.task.ID))
+		}
+	}()
 	if err := l.moveBase(ctx, attempt); err != nil {
 		return err
 	}
@@ -139,10 +174,7 @@ func (l *loop) release(ctx context.Context, attempt Attempt) error {
 	}
 	address, err := l.target.Promote(ctx, attempt.Preview)
 	if err != nil {
-		_ = l.restoreBase(ctx, attempt)
-		return reject(
-			"the release could not be made live, and the base was put back: " + err.Error(),
-		)
+		return l.failedPromotion(ctx, attempt, err)
 	}
 	l.record.Deployment.URL = address
 	l.record.Deployment.Promoted = true
@@ -156,6 +188,8 @@ func (l *loop) release(ctx context.Context, attempt Attempt) error {
 }
 
 func (l *loop) rollBack(ctx context.Context, attempt Attempt, failures []string) error {
+	ctx, cancel := recovery(ctx)
+	defer cancel()
 	rollbackErr := l.target.Rollback(ctx)
 	refErr := l.restoreBase(ctx, attempt)
 	restored := rollbackErr == nil && refErr == nil
@@ -166,6 +200,7 @@ func (l *loop) rollBack(ctx context.Context, attempt Attempt, failures []string)
 		fmt.Sprint(errors.Join(rollbackErr, refErr)),
 	})
 	if !restored {
+		l.unrecovered = true
 		return ask(
 			"the live site failed its checks after release and could not be put back automatically",
 			"The live site may be broken: check it and roll back by hand?",

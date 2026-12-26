@@ -48,12 +48,14 @@ type Task struct {
 	PlannerName  string   `json:"plannerName,omitempty"`
 
 	Workspace *WorkspaceSpec `json:"workspace,omitempty"`
+	Plan      *Plan          `json:"plan,omitempty"`
 }
 
 type WorkspaceSpec struct {
 	Devsy         string   `json:"devsy,omitempty"`
 	FallbackImage string   `json:"fallbackImage,omitempty"`
 	Provider      string   `json:"provider,omitempty"`
+	Context       string   `json:"context,omitempty"`
 	Tools         []string `json:"tools,omitempty"`
 	AgentsOnHost  bool     `json:"agentsOnHost,omitempty"`
 }
@@ -126,6 +128,7 @@ type Record struct {
 	Deployment  *Deployment `json:"deployment,omitempty"`
 	EvidenceDir string      `json:"evidenceDir"`
 	EvidenceRef string      `json:"evidenceRef,omitempty"`
+	Request     string      `json:"request,omitempty"`
 	StartedAt   time.Time   `json:"startedAt"`
 	FinishedAt  time.Time   `json:"finishedAt"`
 }

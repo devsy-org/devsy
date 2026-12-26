@@ -2,6 +2,8 @@ package goal
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -49,11 +53,39 @@ func agentsNeedCommands(task Task) string {
 	return ""
 }
 
-func Normalize(task Task) (Task, error) {
-	if !idPattern.MatchString(task.ID) {
-		return task, errors.New(
-			"id must be lower-case letters, digits, dots, dashes or underscores",
+func reservedID(id string) bool {
+	return id == "target" || strings.HasSuffix(id, ".lock") || strings.HasSuffix(id, ".json")
+}
+
+func reservedName(task Task) string {
+	for _, name := range []string{task.AgentName, task.PlannerName, task.ReviewerName} {
+		lower := strings.ToLower(name)
+		if lower == CheckerHost || lower == "contract" || strings.ContainsAny(name, " \t") {
+			return name
+		}
+	}
+	return ""
+}
+
+func nameProblem(task Task) string {
+	switch {
+	case !idPattern.MatchString(task.ID):
+		return "id must be lower-case letters, digits, dots, dashes or underscores"
+	case reservedID(task.ID):
+		return "id may not be target, or end in .lock or .json"
+	}
+	if name := reservedName(task); name != "" {
+		return fmt.Sprintf(
+			"the agent name %q is taken by Devsy's own checkers or holds a space",
+			name,
 		)
+	}
+	return ""
+}
+
+func Normalize(task Task) (Task, error) {
+	if problem := nameProblem(task); problem != "" {
+		return task, errors.New(problem)
 	}
 	if missingField(task) {
 		return task, errors.New("goal, source, base and agent are required")
@@ -86,9 +118,19 @@ func readRecord(dir string) (*Record, error) {
 	return &record, nil
 }
 
+func requestOf(task Task) string {
+	task.Answer = ""
+	raw, err := json.Marshal(task)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
 func savedRecord(dir string, task Task, baseCommit string) *Record {
 	record, err := readRecord(dir)
-	if err != nil || record.Goal != task.Goal || record.Outcome == OutcomeNeedsPerson {
+	if err != nil || record.Request != requestOf(task) || record.Outcome == OutcomeNeedsPerson {
 		return nil
 	}
 	alreadyMerged := record.Outcome == OutcomeDelivered && task.Deliver == DeliverMerge &&
@@ -122,6 +164,16 @@ func refuseCheckedOutMerge(ctx context.Context, task Task) error {
 		)
 	}
 	return nil
+}
+
+func refuseCheckedOutResult(ctx context.Context, task Task) error {
+	branch := "goal/" + task.ID
+	worktrees, _ := git(ctx, task.Source, "worktree", "list", "--porcelain")
+	if !slices.Contains(strings.Split(worktrees, "\n"), "branch "+headsPrefix+branch) {
+		return nil
+	}
+	return errors.New("the result branch " + branch + " is checked out in " + task.Source +
+		" or one of its worktrees; check out another branch there first")
 }
 
 func claim(stateDir, dir, id string) (func(), error) {
@@ -179,7 +231,9 @@ func prepare(ctx context.Context, task Task, opts Options) (prepared, error) {
 	if err != nil {
 		return prepared{}, err
 	}
-	if err := refuseCheckedOutMerge(ctx, task); err != nil {
+	if err := errors.Join(
+		refuseCheckedOutMerge(ctx, task), refuseCheckedOutResult(ctx, task),
+	); err != nil {
 		return prepared{}, err
 	}
 	return prepared{
@@ -220,6 +274,8 @@ func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
 			"the evidence could not be attached to the repository: %v\n",
 			err,
 		)
+		record.EvidenceRef = ""
+		return record, saveRecord(record, p.dir)
 	}
 	return record, nil
 }
@@ -231,6 +287,7 @@ func (p prepared) work(ctx context.Context) (*Record, error) {
 	}
 	record := &Record{
 		ID: p.task.ID, Goal: p.task.Goal, BaseCommit: p.baseCommit, EvidenceDir: p.dir,
+		Request:   requestOf(p.task),
 		StartedAt: time.Now().UTC(), Gates: []Gate{},
 	}
 	run := &loop{
@@ -369,6 +426,14 @@ func Verify(dir string) ([]string, error) {
 	}
 	if record.Commit == "" {
 		problems = append(problems, "a delivered record names no commit")
+	}
+	if !slices.ContainsFunc(record.Gates, func(gate Gate) bool {
+		return gate.Attempt == record.Attempts && len(gate.Evidence) > 0
+	}) {
+		problems = append(
+			problems,
+			"a delivered record lists no check with evidence for the delivered attempt",
+		)
 	}
 	return problems, nil
 }

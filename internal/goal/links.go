@@ -6,10 +6,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"golang.org/x/net/html"
 )
 
 const (
@@ -18,35 +19,61 @@ const (
 	crawlLimit   = 500
 )
 
-var linkPattern = regexp.MustCompile(`(?i)(?:href|src)\s*=\s*["']([^"'#]+)`)
+type fetched struct {
+	status int
+	body   string
+	isHTML bool
+}
 
-func fetch(ctx context.Context, address string) (status int, body string, err error) {
+func fetchPage(ctx context.Context, address string) (fetched, error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
 	if err != nil {
-		return 0, "", err
+		return fetched{}, err
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return 0, "", err
+		return fetched{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, fetchLimit))
-	if err != nil {
-		return resp.StatusCode, "", err
+	page := fetched{
+		status: resp.StatusCode,
+		isHTML: strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/html"),
 	}
-	return resp.StatusCode, string(raw), nil
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, fetchLimit))
+	page.body = string(raw)
+	return page, err
 }
 
-func isPage(address *url.URL) bool {
-	return strings.HasSuffix(address.Path, ".html") || strings.HasSuffix(address.Path, "/")
+func fetch(ctx context.Context, address string) (status int, body string, err error) {
+	page, err := fetchPage(ctx, address)
+	return page.status, page.body, err
+}
+
+func references(body string) []string {
+	tokens := html.NewTokenizer(strings.NewReader(body))
+	var found []string
+	for {
+		kind := tokens.Next()
+		if kind == html.ErrorToken {
+			return found
+		}
+		if kind != html.StartTagToken && kind != html.SelfClosingTagToken {
+			continue
+		}
+		for _, attribute := range tokens.Token().Attr {
+			if attribute.Key == "href" || attribute.Key == "src" {
+				found = append(found, attribute.Val)
+			}
+		}
+	}
 }
 
 func linksOn(here *url.URL, body, base string) []string {
 	var found []string
-	for _, match := range linkPattern.FindAllStringSubmatch(body, -1) {
-		next, err := here.Parse(strings.TrimSpace(match[1]))
+	for _, reference := range references(body) {
+		next, err := here.Parse(strings.TrimSpace(reference))
 		if err != nil {
 			continue
 		}
@@ -61,18 +88,18 @@ func linksOn(here *url.URL, body, base string) []string {
 
 func visit(ctx context.Context, current, base string) (links []string, problem string) {
 	shown := strings.TrimPrefix(current, base)
-	status, body, err := fetch(ctx, current)
+	page, err := fetchPage(ctx, current)
 	if err != nil {
 		return nil, fmt.Sprintf("%s (%v)", shown, err)
 	}
-	if status != http.StatusOK {
-		return nil, fmt.Sprintf("%s (HTTP %d)", shown, status)
+	if page.status != http.StatusOK {
+		return nil, fmt.Sprintf("%s (HTTP %d)", shown, page.status)
 	}
 	here, err := url.Parse(current)
-	if err != nil || !isPage(here) {
+	if err != nil || !page.isHTML {
 		return nil, ""
 	}
-	return linksOn(here, body, base), ""
+	return linksOn(here, page.body, base), ""
 }
 
 func crawl(ctx context.Context, base string, start []string) (visited int, broken []string) {
@@ -96,5 +123,22 @@ func crawl(ctx context.Context, base string, start []string) (visited int, broke
 		queue = append(queue, links...)
 	}
 	sort.Strings(broken)
+	if left := unseen(queue, seen); left > 0 {
+		broken = append(broken, fmt.Sprintf(
+			"%d more addresses were not checked, because only the first %d are followed",
+			left,
+			crawlLimit,
+		))
+	}
 	return len(seen), broken
+}
+
+func unseen(queue []string, seen map[string]bool) int {
+	left := map[string]bool{}
+	for _, address := range queue {
+		if !seen[address] {
+			left[address] = true
+		}
+	}
+	return len(left)
 }

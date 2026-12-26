@@ -68,13 +68,28 @@ func (l *loop) agentsOnHost() bool {
 	return l.task.Workspace == nil || l.task.Workspace.AgentsOnHost
 }
 
+func (l *loop) projectState(ctx context.Context) (string, error) {
+	var parts []string
+	for _, args := range [][]string{
+		{"rev-parse", "HEAD"}, {"status", "--porcelain"}, {"diff", "HEAD", "--binary"},
+	} {
+		out, err := git(ctx, l.baseDir, args...)
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, out)
+	}
+	return strings.Join(parts, "\x00"), nil
+}
+
 func (l *loop) untouched(ctx context.Context, before string) (string, error) {
-	after, err := git(ctx, l.baseDir, "status", "--porcelain")
+	after, err := l.projectState(ctx)
 	if err != nil {
 		return "", err
 	}
 	if after != before {
-		return "the planner changed project files, which it may not do: " + after, nil
+		status, _ := git(ctx, l.baseDir, "status", "--porcelain")
+		return "the planner changed or committed project files, which it may not do: " + status, nil
 	}
 	return "", nil
 }
@@ -89,7 +104,7 @@ func (l *loop) planOnHost(ctx context.Context, env []string, logPath string) (re
 			timeout: agentTimeout,
 		})
 	}
-	before, err := git(ctx, l.baseDir, "status", "--porcelain")
+	before, err := l.projectState(ctx)
 	if err != nil {
 		return result{}, err
 	}
@@ -113,7 +128,7 @@ func (l *loop) planOnHost(ctx context.Context, env []string, logPath string) (re
 	if problem != "" {
 		return result{Exit: 1, Output: problem}, nil
 	}
-	return result{Output: string(raw)}, nil
+	return result{Exit: res.Exit, Output: string(raw)}, nil
 }
 
 func (l *loop) prepareTools(dir string, env []string) error {
@@ -279,14 +294,10 @@ func (l *loop) taskResult(task devsyTask) agentResult {
 
 func (l *loop) workspaceName(suffix string) string {
 	id := strings.NewReplacer(".", "-", "_", "-").Replace(l.task.ID)
-	if len(id) > workspaceIDLength {
+	if id != l.task.ID || len(id) > workspaceIDLength {
 		sum := sha256.Sum256([]byte(l.task.ID))
-		id = strings.Trim(
-			id[:workspaceIDLength-hashSuffixLength],
-			"-",
-		) + "-" + hex.EncodeToString(
-			sum[:3],
-		)
+		kept := min(len(id), workspaceIDLength-hashSuffixLength)
+		id = strings.Trim(id[:kept], "-") + "-" + hex.EncodeToString(sum[:3])
 	}
 	return "goal-" + id + "-" + suffix
 }
@@ -328,7 +339,7 @@ func (l *loop) agentStart(workspace string, spec agentSpec) []string {
 
 func (l *loop) planInWorkspace(ctx context.Context, logPath string) (result, error) {
 	logDir := filepath.Dir(logPath)
-	before, err := git(ctx, l.baseDir, "status", "--porcelain")
+	before, err := l.projectState(ctx)
 	if err != nil {
 		return result{}, err
 	}
@@ -383,6 +394,9 @@ func (l *loop) workspacePlan(ctx context.Context, before string, logs result) (r
 
 func (l *loop) devsyCommand(args ...string) string {
 	quoted := []string{quote(l.devsyBinary())}
+	if l.task.Workspace.Context != "" {
+		quoted = append(quoted, "--context", quote(l.task.Workspace.Context))
+	}
 	for _, arg := range args {
 		quoted = append(quoted, quote(arg))
 	}

@@ -127,12 +127,22 @@ func (t *try) diff(ctx context.Context) error {
 		return err
 	}
 	t.patch = string(raw)
-	names, err := git(ctx, t.workDir, "diff", "--cached", "--name-only", base)
+	names, err := gitRaw(
+		ctx,
+		t.workDir,
+		nil,
+		"diff",
+		"--cached",
+		"--name-only",
+		"--no-renames",
+		"-z",
+		base,
+	)
 	if err != nil {
 		return err
 	}
-	if names != "" {
-		t.entry.Files = strings.Split(names, "\n")
+	if names = strings.TrimSuffix(names, "\x00"); names != "" {
+		t.entry.Files = strings.Split(names, "\x00")
 	}
 	const name = "a change exists"
 	count := len(t.entry.Files)
@@ -306,13 +316,13 @@ func (t *try) runningVersion(ctx context.Context) error {
 	}
 	const name = "deploys as a running version"
 	release := fmt.Sprintf("%s-%s", l.task.ID, t.entry.Commit[:shortCommit])
+	t.entry.Preview = release
 	address, err := l.target.Preview(ctx, release, filepath.Join(t.verifyDir, l.contract.Output))
 	if err != nil {
 		l.gate(t.host(name, false, err.Error()))
 		t.halt(name, err.Error())
 		return nil
 	}
-	t.entry.Preview = release
 	status, _, err := fetch(ctx, address+"/")
 	healthy := err == nil && status == http.StatusOK
 	if !l.gate(t.host(name, healthy, fmt.Sprintf("%s answered HTTP %d", address, status))) {
@@ -346,7 +356,7 @@ func (t *try) liveChecks(ctx context.Context, where string) {
 			)
 		}
 	}
-	pages, broken := crawl(ctx, t.address, l.contract.Pages)
+	pages, broken := crawl(ctx, t.address, l.allPages())
 	if !l.gate(t.host("links resolve on the "+where, len(broken) == 0, linkDetail(pages, broken))) {
 		t.fail("links resolve", "broken links on the "+where+": "+strings.Join(broken, ", "))
 	}

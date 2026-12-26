@@ -45,6 +45,7 @@ func runGoal(ctx context.Context, cfg settings, loaded trial, item trialGoal) (r
 		return entry, nil //nolint:nilerr // one broken run is a result of the trial, not the end of it
 	}
 	entry.Outcome, entry.Reason, entry.Attempts = record.Outcome, record.Reason, record.Attempts
+	entry.Saved = record.FinishedAt.Before(started)
 	entry.Report = reportPath(item.ID)
 	return entry, nil
 }
@@ -58,34 +59,40 @@ func run(ctx context.Context, cfg settings, stdout io.Writer) error {
 		return err
 	}
 	marks := readMarks(filepath.Join(cfg.out, resultsFile))
-	var rows []row
 	for _, item := range loaded.Goals {
-		old, known := marks[item.ID]
-		old.Goal = item
-		if strings.HasPrefix(item.ID, cfg.only) {
-			say(stdout, "%s (%s) ... ", item.ID, item.Project)
-			entry, err := runGoal(ctx, cfg, loaded, item)
-			if err != nil {
-				return err
-			}
-			say(stdout, "%s\n", entry.Outcome)
-			old, known = entry.keeping(old), true
+		if !strings.HasPrefix(item.ID, cfg.only) {
+			continue
 		}
-		if known {
-			rows = append(rows, old)
+		say(stdout, "%s (%s) ... ", item.ID, item.Project)
+		entry, err := runGoal(ctx, cfg, loaded, item)
+		if err != nil {
+			return err
 		}
-		if err := errors.Join(save(cfg.out, rows), ctx.Err()); err != nil {
+		say(stdout, "%s\n", entry.Outcome)
+		marks[item.ID] = entry.marked(marks[item.ID])
+		if err := errors.Join(save(cfg.out, ordered(loaded, marks)), ctx.Err()); err != nil {
 			return err
 		}
 	}
 	return closing(cfg, stdout)
 }
 
-func (entry row) keeping(old row) row {
-	if old.Outcome == entry.Outcome {
+func (entry row) marked(old row) row {
+	if entry.Saved {
 		entry.Mark, entry.Note = old.Mark, old.Note
 	}
 	return entry
+}
+
+func ordered(loaded trial, marks map[string]row) []row {
+	var rows []row
+	for _, item := range loaded.Goals {
+		if entry, known := marks[item.ID]; known {
+			entry.Goal = item
+			rows = append(rows, entry)
+		}
+	}
+	return rows
 }
 
 func closing(cfg settings, stdout io.Writer) error {

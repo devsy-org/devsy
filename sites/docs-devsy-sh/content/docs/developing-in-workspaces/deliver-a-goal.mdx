@@ -27,7 +27,7 @@ Add `.devsy/delivery.json` to the project and commit it:
   "test": "npm test",
   "pages": ["/index.html", "/pricing.html", "/about.html"],
   "checks": [
-    {"name": "home-loads", "run": "curl -fsS \"$DEVSY_URL/index.html\" | grep -q 'Welcome'"}
+    {"name": "home-loads", "stage": "live", "run": "curl -fsS \"$DEVSY_URL/index.html\" | grep -q 'Welcome'"}
   ],
   "protected": ["scripts/"],
   "askBefore": ["package.json", "migrations/"],
@@ -40,7 +40,7 @@ Add `.devsy/delivery.json` to the project and commit it:
 | `build`, `output` | How to build the site and where the result is. Leave both out for a project with nothing to deploy; it is then judged by `test` alone |
 | `test` | The project's own tests |
 | `pages` | Address paths Devsy photographs before and after, at desktop and phone width, both as a first screen and as the whole page |
-| `checks` | Guards: commands that must pass before and after every change. `DEVSY_URL` is the address of the running version |
+| `checks` | Guards: commands that must pass before and after every change. `DEVSY_URL` is the address of the running version. A check has a `stage`, `live` (against the running version, the default here) or `test` (in the project folder), and its own name |
 | `protected` | Files a change may never touch. The contract itself is always protected |
 | `askBefore` | Files a change may touch only after you say yes |
 | `maxChangedLines` | Larger changes stop and wait for you |
@@ -53,8 +53,12 @@ an agent cannot loosen the rules it is judged by. It is the same file
 
 ## Run a task
 
+`devsy agent run` takes its pictures with a Chromium browser on your computer.
+Install Chromium or Google Chrome, or set `DEVSY_BROWSER` to the browser's
+program. For now it is needed even for a project with nothing to deploy.
+
 ```sh
-devsy agent run --goal "Show a yearly price of $90 a year on the pricing page" \
+devsy agent run --goal 'Show a yearly price of $90 a year on the pricing page' \
   --agent claude --planner codex \
   --pass-env ANTHROPIC_API_KEY --pass-env CODEX_API_KEY
 ```
@@ -107,8 +111,10 @@ change and every check. The same files are saved in the repository under
 git push origin goal/<name> refs/devsy/goals/<name>/evidence
 ```
 
-`devsy agent verify ~/.devsy/goals/<name>` checks that a record still matches its
-files.
+`devsy agent verify ~/.devsy/goals/<name>` checks that every file the record
+lists is still the file that was checked. It cannot tell whether a check and its
+file were both removed from the record; compare with the evidence saved in the
+repository for that.
 
 ## When Devsy stops and asks
 

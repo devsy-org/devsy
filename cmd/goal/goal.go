@@ -164,8 +164,9 @@ func slug(text string) string {
 
 func currentBranch(ctx context.Context, source string) (string, error) {
 	//nolint:gosec // git with arguments built here
-	out, err := exec.CommandContext(ctx, "git", "-C", source, "symbolic-ref", "--short", "HEAD").
-		Output()
+	cmd := exec.CommandContext(ctx, "git", "-C", source, "symbolic-ref", "--short", "HEAD")
+	cmd.Env = goal.CleanEnv()
+	out, err := cmd.Output()
 	if err != nil {
 		return "", errors.New("name the branch to start from with --base")
 	}
@@ -240,7 +241,12 @@ func useGlobalFlags(task *goal.Task, globalFlags *flags.GlobalFlags) error {
 	if task.Workspace == nil {
 		return nil
 	}
-	task.Workspace.Provider = globalFlags.Provider
+	if globalFlags.Provider != "" {
+		task.Workspace.Provider = globalFlags.Provider
+	}
+	if globalFlags.Context != "" {
+		task.Workspace.Context = globalFlags.Context
+	}
 	if globalFlags.DevsyHome == "" {
 		return nil
 	}

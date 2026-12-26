@@ -4,11 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -33,6 +38,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	t.Parallel()
 	if _, err := findBrowser(); err != nil {
 		t.Skip(err)
 	}
@@ -232,9 +238,9 @@ func TestBrokenFirstAttemptIsCaughtAndSecondIsDelivered(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	again := f.run(f.task("yearly", "always-broken"), nil)
-	if again.Commit != record.Commit || again.Outcome != OutcomeDelivered {
-		t.Fatal("a rerun on the same base did not return the saved record")
+	again := f.run(f.task("yearly", "broken-then-fixed"), nil)
+	if again.Commit != record.Commit || !again.FinishedAt.Equal(record.FinishedAt) {
+		t.Fatal("a rerun of the same request did not return the saved record")
 	}
 }
 
@@ -345,8 +351,8 @@ func TestBrokenBaseIsNotBlamedOnTheChange(t *testing.T) {
 func TestPageThatNeverLooksTheSameIsNotCompared(t *testing.T) {
 	f := newFixture(t)
 	f.change("add noise", func(dir string) {
-		noise := `<script>document.write('<div style="height:'+(100+Math.random()*900)+` +
-			`'px;background:#c33"></div>')</script></main>`
+		noise := `<script>document.write('<div style="height:900px;background:#'+` +
+			`Math.floor(Math.random()*16777215).toString(16).padStart(6,'0')+'"></div>')</script></main>`
 		f.replace(filepath.Join(dir, "src", "about.html"), "</main>", noise)
 	})
 	record := f.run(f.task("noisy", modeGood), nil)
@@ -796,23 +802,25 @@ func TestChangeEndingInBlankLinesOrWithoutANewlineIsCarriedOverExactly(t *testin
 	task.MaxAttempts = 1
 	record := f.run(task, nil)
 	wantOutcome(t, record, OutcomeDelivered)
-	if got := f.git(
-		f.source,
-		"show",
-		record.Commit+":src/extra.css",
-	); got != "body { margin: 0; }" {
+	raw := func(file string) string {
+		out, err := gitRaw(
+			context.Background(),
+			f.source,
+			nil,
+			"cat-file",
+			"-p",
+			record.Commit+":"+file,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if got := raw("src/extra.css"); got != "body { margin: 0; }" {
 		t.Fatalf("extra.css = %q", got)
 	}
-	about, err := gitEnv(
-		context.Background(),
-		f.source,
-		nil,
-		"cat-file",
-		"-p",
-		record.Commit+":src/about.html",
-	)
-	if err != nil || !strings.Contains(about, "<p>trailing</p>") {
-		t.Fatalf("about.html = %q, %v", about, err)
+	if got := raw("src/about.html"); !strings.HasSuffix(got, "\n<p>trailing</p>\n\n \n") {
+		t.Fatalf("about.html ends in %q", got[max(len(got)-40, 0):])
 	}
 }
 
@@ -848,4 +856,132 @@ func TestChangeFarDownAPageCountsAsAVisibleChange(t *testing.T) {
 	task.MaxAttempts = 1
 	record := f.run(task, nil)
 	wantOutcome(t, record, OutcomeDelivered)
+}
+
+func TestChangedLinesCountsOnlyHunkLines(t *testing.T) {
+	patch := "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n same\n---old\n+++new\n"
+	if got := changedLines(patch); got != 2 {
+		t.Fatalf("changed lines = %d, want 2", got)
+	}
+}
+
+func TestLinksAreReadFromAnyHTMLAttributeForm(t *testing.T) {
+	here, err := url.Parse("http://site.test/docs/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `<a href=/missing.html>a</a><img src="pic.png"><a data-x="href='/no'" href='/b#top'>b</a>`
+	got := strings.Join(linksOn(here, body, "http://site.test"), " ")
+	want := "http://site.test/missing.html http://site.test/docs/pic.png http://site.test/b"
+	if got != want {
+		t.Fatalf("links = %q, want %q", got, want)
+	}
+	if text := pageText(`<div data-note="x > old">Same</div>`); text != "Same" {
+		t.Fatalf("text = %q", text)
+	}
+}
+
+func TestCrawlFollowsPagesWithoutAnExtensionAndSaysWhenItStopsEarly(t *testing.T) {
+	mux := http.NewServeMux()
+	page := func(body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(body))
+		}
+	}
+	var many strings.Builder
+	for i := range crawlLimit + 5 {
+		fmt.Fprintf(&many, `<a href="/n/%d">n</a>`, i)
+	}
+	mux.HandleFunc("/{$}", page(`<a href="/about">about</a>`))
+	mux.HandleFunc("/about", page(`<a href="/missing.html">gone</a>`))
+	mux.HandleFunc("/many", page(many.String()))
+	mux.HandleFunc("/n/", page("ok"))
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	_, broken := crawl(context.Background(), server.URL, nil)
+	if len(broken) != 1 || !strings.Contains(broken[0], "/missing.html") {
+		t.Fatalf("broken = %v, want the link found on /about", broken)
+	}
+	_, broken = crawl(context.Background(), server.URL, []string{"/many"})
+	if !slices.ContainsFunc(
+		broken,
+		func(line string) bool { return strings.Contains(line, "were not checked") },
+	) {
+		t.Fatalf("broken = %v, want a note that the crawl stopped early", broken)
+	}
+}
+
+func TestTaskNamesAndChecksAreValidated(t *testing.T) {
+	f := newFixture(t)
+	for _, id := range []string{"target", "a.lock", "b.json"} {
+		task := f.task(id, modeGood)
+		if _, err := Normalize(task); err == nil {
+			t.Fatalf("the id %s was accepted", id)
+		}
+	}
+	named := f.task("host-agent", modeGood)
+	named.AgentName = CheckerHost
+	if _, err := Normalize(named); err == nil {
+		t.Fatal("an agent named like Devsy's own checker was accepted")
+	}
+	staged := f.task("bad-stage", modeGood)
+	staged.Checks = []Check{{Name: "yearly", Run: "false", Stage: "tests"}}
+	record := f.run(staged, nil)
+	wantOutcome(t, record, OutcomeNeedsPerson)
+	twice := f.task("same-name", modeGood)
+	twice.Checks = []Check{{Name: "home-has-headline", Run: goalCheck}}
+	record = f.run(twice, nil)
+	wantOutcome(t, record, OutcomeNeedsPerson)
+	if !strings.Contains(record.Reason, "two checks are named") {
+		t.Fatalf("reason = %q", record.Reason)
+	}
+}
+
+func TestNamedPageOutsideTheContractMustStillChange(t *testing.T) {
+	f := newFixture(t)
+	f.change("fewer contract pages", func(dir string) {
+		f.replace(
+			filepath.Join(dir, filepath.FromSlash(contractFile)),
+			`"pages": ["/index.html", "/pricing.html", "/about.html"]`, `"pages": ["/index.html"]`,
+		)
+	})
+	task := f.task("about-only", modeGood)
+	task.Checks = nil
+	task.Pages = []string{"/about.html"}
+	task.MaxAttempts = 1
+	record := f.run(task, nil)
+	wantOutcome(t, record, OutcomeRejected)
+	if failed := failedGates(
+		record,
+		1,
+	); !strings.Contains(
+		failed,
+		"page changed as the goal says: /about.html",
+	) {
+		t.Fatalf("failed on %q", failed)
+	}
+}
+
+func TestCommandsStopWithTheirChildrenAndPassCancellationOn(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "marker")
+	res, err := runShell(context.Background(), command{
+		dir: t.TempDir(), timeout: 200 * time.Millisecond,
+		run: "(sleep 2; echo late > " + marker + ") & wait",
+	})
+	if err != nil || res.Exit != -1 {
+		t.Fatalf("timed out command gave %+v, %v", res, err)
+	}
+	time.Sleep(2500 * time.Millisecond)
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("a child of the timed out command kept running")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := runShell(
+		ctx,
+		command{dir: t.TempDir(), run: "true", timeout: time.Second},
+	); err == nil {
+		t.Fatal("a cancelled run was reported as a failed command")
+	}
 }

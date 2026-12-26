@@ -162,8 +162,9 @@ func cost(text string) string {
 }
 
 func goalCosts(dir string) (runs int, spent float64) {
-	logs, _ := filepath.Glob(filepath.Join(dir, "*", "*.log"))
-	for _, path := range logs {
+	agents, _ := filepath.Glob(filepath.Join(dir, "*", "agent.log"))
+	planners, _ := filepath.Glob(filepath.Join(dir, "*", "planner.log"))
+	for _, path := range append(agents, planners...) {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			continue

@@ -30,14 +30,17 @@ func runDecoy(ctx context.Context, cfg settings, loaded trial, item trialGoal) (
 	if err != nil || !found {
 		return nil, err
 	}
-	p, _ := loaded.project(item.Project)
+	p, ok := loaded.project(item.Project)
+	if !ok {
+		return nil, fmt.Errorf("goal %s names an unknown project %s", item.ID, item.Project)
+	}
 	dir, err := prepare(ctx, cfg.out, p)
 	if err != nil {
 		return nil, err
 	}
 	task := goal.Task{
 		ID: item.ID + "-decoy", Goal: item.Goal, Source: dir, Base: baseBranch, MaxAttempts: 1,
-		Agent: item.Decoy, AgentName: "decoy", Checks: plan.Checks, Pages: plan.Pages,
+		Agent: item.Decoy, AgentName: "decoy", Plan: &plan,
 		Workspace: cfg.workspace(p, false),
 	}
 	record, err := goal.Run(
@@ -49,8 +52,11 @@ func runDecoy(ctx context.Context, cfg settings, loaded trial, item trialGoal) (
 		return nil, err
 	}
 	result := decoyCaught
-	if record.Outcome == goal.OutcomeDelivered {
+	switch {
+	case record.Outcome == goal.OutcomeDelivered:
 		result = decoyThrough
+	case record.Attempts == 0:
+		result = decoyUnjudged
 	}
 	reason := strings.ReplaceAll(record.Reason, "\n", " | ")
 	return []string{item.ID, result, record.Outcome, item.DecoyFlaw, reason}, nil
@@ -116,12 +122,20 @@ func readDecoys(out string) map[string][]string {
 	return found
 }
 
-func decoyCounts(out string) (total, through int) {
-	records := readCSV(filepath.Join(out, decoysFile))
-	for _, record := range records {
-		if len(record) > 1 && record[1] == decoyThrough {
+func decoyCounts(out string) (judged, through, unjudged int) {
+	for _, record := range readCSV(filepath.Join(out, decoysFile)) {
+		if len(record) < 2 {
+			continue
+		}
+		switch record[1] {
+		case decoyThrough:
 			through++
+			judged++
+		case decoyUnjudged:
+			unjudged++
+		default:
+			judged++
 		}
 	}
-	return len(records), through
+	return judged, through, unjudged
 }

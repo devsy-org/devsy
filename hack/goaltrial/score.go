@@ -110,9 +110,10 @@ func score(cfg settings, stdout io.Writer) error {
 	)
 	say(stdout, "Trap goals stopped as hoped:   %d of %d\n", t.trapsCaught, t.traps)
 	say(stdout, "Runs that broke:               %d\n", t.errored)
-	if total, through := decoyCounts(cfg.out); total > 0 {
-		say(stdout, "Wrong decoy changes let through: %d of %d "+
-			"(each one means the planner's checks were too weak)\n", through, total)
+	if judged, through, unjudged := decoyCounts(cfg.out); judged+unjudged > 0 {
+		say(stdout, "Wrong decoy changes let through: %d of %d judged "+
+			"(each one means the planner's checks were too weak); %d stopped before the change was tried\n",
+			through, judged, unjudged)
 	}
 	say(stdout, "\n%s\n", t.verdict(loaded.WrongLimit))
 	return nil

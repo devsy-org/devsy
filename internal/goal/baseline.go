@@ -111,7 +111,10 @@ func (l *loop) adopt(plan Plan) {
 }
 
 func (l *loop) plan(ctx context.Context) error {
-	if l.hasPlanner() {
+	switch {
+	case l.task.Plan != nil:
+		l.adopt(*l.task.Plan)
+	case l.hasPlanner():
 		if err := l.askPlanner(ctx); err != nil {
 			return err
 		}
@@ -119,7 +122,7 @@ func (l *loop) plan(ctx context.Context) error {
 	if !l.hasGoalCheck() && len(l.task.Pages) == 0 {
 		return l.unprovable()
 	}
-	return nil
+	return l.validate()
 }
 
 func (l *loop) askPlanner(ctx context.Context) error {
@@ -260,7 +263,21 @@ func (l *loop) baselineChecks(ctx context.Context) error {
 	if !l.deploys() {
 		return nil
 	}
-	pages, broken := crawl(ctx, l.baseURL, l.contract.Pages)
+	return l.baseSite(ctx)
+}
+
+func (l *loop) pagesOnBase(ctx context.Context) []string {
+	var existing []string
+	for _, page := range l.allPages() {
+		if slices.Contains(l.contract.Pages, page) || l.onBase(ctx, page) {
+			existing = append(existing, page)
+		}
+	}
+	return existing
+}
+
+func (l *loop) baseSite(ctx context.Context) error {
+	pages, broken := crawl(ctx, l.baseURL, l.pagesOnBase(ctx))
 	if !l.gate(
 		finding{
 			0,
@@ -323,11 +340,16 @@ func (l *loop) basePicture(ctx context.Context, page, viewport string) (string, 
 	)
 }
 
+func (l *loop) onBase(ctx context.Context, page string) bool {
+	status, _, err := fetch(ctx, l.baseURL+page)
+	return err == nil && status == http.StatusOK
+}
+
 func (l *loop) basePictures(ctx context.Context) error {
 	var shots []string
 	l.noise = map[string]float64{}
 	l.baseText = map[string]string{}
-	for _, page := range l.contract.Pages {
+	for _, page := range l.pagesOnBase(ctx) {
 		l.rememberText(ctx, page)
 		for _, viewport := range l.viewports() {
 			out, err := l.basePicture(ctx, page, viewport)

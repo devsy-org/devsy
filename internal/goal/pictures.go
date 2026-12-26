@@ -15,14 +15,7 @@ func (t *try) expected(page string) bool {
 
 func (t *try) pictures(ctx context.Context) error {
 	l := t.l
-	pages := slices.Clone(l.contract.Pages)
-	for _, page := range l.task.Pages {
-		if !slices.Contains(pages, page) {
-			pages = append(pages, page)
-		}
-	}
-	slices.Sort(pages)
-	for _, page := range pages {
+	for _, page := range l.allPages() {
 		if err := t.page(ctx, page); err != nil {
 			return err
 		}
