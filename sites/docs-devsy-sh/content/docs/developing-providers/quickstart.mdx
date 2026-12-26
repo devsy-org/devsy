@@ -120,6 +120,21 @@ exec:
     ssh -oStrictHostKeyChecking=no -p ${PORT} ${EXTRA_FLAGS} "${HOST}" "${COMMAND}"
 ```
 
+## State which Devsy versions the provider works with
+
+If a release needs something only newer Devsy versions have, say so in `provider.yaml`:
+
+```yaml
+requires:
+  devsy: ">=1.34.0"
+```
+
+The value is a version range. Separate two limits with a space, such as `">=1.34.0 <2.0.0"`. Devsy 1.34.0 and later refuse to add or update to a version whose range leaves them out, and tell the user which Devsy is needed. A pre-release of Devsy counts as its final version. A range Devsy cannot read makes the whole file invalid, so test the file with `devsy provider add ./provider.yaml`.
+
+Devsy versions before 1.34.0 ignore the field and install the release anyway. To reach those users too, check the `DEVSY_VERSION` environment variable in your commands. Devsy 1.34.0 and later set it to their own version, without a leading `v`. It is missing on older versions. Print what the user has to do and exit with an error.
+
+Leave `requires` out when the provider works with every Devsy version.
+
 ## Icons
 
 A provider can ship its own logo. Set `icon` and, optionally, `iconDark` in `provider.yaml`:

@@ -11,14 +11,14 @@ import (
 
 	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/agent"
+	"github.com/devsy-org/devsy/internal/agent"
+	"github.com/devsy-org/devsy/internal/devcontainer"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/workspacelogs"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/devcontainer"
 	"github.com/devsy-org/devsy/pkg/driver"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/workspacelogs"
 	"github.com/spf13/cobra"
 )
 

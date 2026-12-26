@@ -1,4 +1,5 @@
 <script lang="ts">
+import WorkspaceSignals from "$lib/components/workspace/WorkspaceSignals.svelte"
 import WorkspaceOperation from "$lib/components/workspace/WorkspaceOperation.svelte"
 import {
   workspaceJobBusy,
@@ -34,10 +35,13 @@ import { toasts } from "$lib/stores/toasts.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
 import {
   workspaceJobs,
-  workspaces,
   workspacesLoadError,
   workspacesLoading,
 } from "$lib/stores/workspaces.js"
+import {
+  comparisonsReady,
+  userWorkspaces as workspaces,
+} from "$lib/stores/comparisons.js"
 import type { Workspace } from "$lib/types/index.js"
 import { timeAgo } from "$lib/utils/time.js"
 import {
@@ -187,7 +191,7 @@ async function handleDelete() {
     <LoadError title="Could not refresh workspaces. This list may be out of date." message={$workspacesLoadError} />
   {/if}
 
-  {#if $workspacesLoading}
+  {#if $workspacesLoading || !$comparisonsReady}
     <TableSkeleton rows={5} columns={6} />
   {:else if $workspacesLoadError && $workspaces.length === 0}
     <LoadError title="Could not load workspaces" message={$workspacesLoadError} />
@@ -248,7 +252,10 @@ async function handleDelete() {
                 {/if}
               </Table.Cell>
               <Table.Cell>
-                <WorkspaceOperation id={ws.id} status={ws.status} density="compact" />
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <WorkspaceOperation id={ws.id} status={ws.status} density="compact" />
+                  <WorkspaceSignals workspace={ws} />
+                </div>
               </Table.Cell>
               <Table.Cell class="text-sm text-muted-foreground">{timeAgo(ws.lastUsed)}</Table.Cell>
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

@@ -8,6 +8,7 @@ import type {
   WorkspaceJob,
   WorkspaceStatus,
 } from "$lib/types/index.js"
+import type { AgentTaskList } from "$shared/agent-tasks.js"
 import type { AppNavigationRequest } from "$shared/app-route.js"
 import type { ExpiryPrompt } from "$shared/expiry.js"
 import { listen } from "./bridge.js"
@@ -215,5 +216,13 @@ export function onAppSettingsChanged(
     (event) => {
       callback(event.payload)
     },
+  )
+}
+
+export async function onAgentTasksChanged(
+  callback: (list: AgentTaskList) => void,
+): Promise<UnlistenFn> {
+  return listen<AgentTaskList>("agent-tasks-changed", (event) =>
+    callback(event.payload),
   )
 }

@@ -63,16 +63,13 @@ func TestOpenChannelSetConcurrentAccess(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for _, ch := range channels {
-		ch := ch
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := 0; i < 100; i++ {
+		wg.Go(func() {
+			for range 100 {
 				set.add(ch)
 				_ = set.any()
 				set.remove(ch)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 

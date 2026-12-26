@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	agentd "github.com/devsy-org/devsy/pkg/daemon/agent"
+	agentd "github.com/devsy-org/devsy/internal/daemon/agent"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/assert"

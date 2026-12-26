@@ -365,8 +365,8 @@ describe("CliRunner", () => {
           "--context",
           "secret",
           "workspace",
-          "task",
-          "get",
+          "operation",
+          "status",
           "old-task",
         ]),
       ).rejects.toMatchObject({
@@ -745,7 +745,7 @@ describe("CliRunner", () => {
         const onLine = vi.fn()
         const onExit = vi.fn()
         await cli.runStreaming(
-          ["workspace", "task", operation, "old-task"],
+          ["workspace", "operation", operation, "old-task"],
           onLine,
           onExit,
         )

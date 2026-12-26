@@ -1,0 +1,615 @@
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import re
+import stat
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from functools import partial
+from typing import IO, Any, Literal
+
+from ._process import Input, Invocation, Outcome, Sink, Stdout, last_envelope, run
+from ._tar import Received, pack
+from .errors import DevsyError, ErrorCode, ExitError
+
+State = Literal["Running", "Stopped", "Busy", "NotFound", "Provisioning", "Failed"]
+
+
+@dataclass(frozen=True)
+class Workspace:
+    name: str
+    container_id: str
+    user: str
+    folder: str
+
+
+@dataclass(frozen=True)
+class Summary:
+    name: str
+    provider: str
+    created: datetime
+    last_used: datetime
+
+
+@dataclass(frozen=True)
+class Candidate:
+    id: str
+    agent: str
+    state: str
+    tests: str | None = None
+    error: str | None = None
+    last_output: str | None = None
+    branch: str | None = None
+    files: int | None = None
+    insertions: int | None = None
+    deletions: int | None = None
+    unsaved: bool | None = None
+
+
+@dataclass(frozen=True)
+class FileChange:
+    path: str
+    status: str
+    added: int = 0
+    removed: int = 0
+    binary: bool = False
+    only: bool = False
+
+
+@dataclass(frozen=True)
+class CandidateReview:
+    id: str
+    files: list[FileChange] = field(default_factory=list)
+    watch: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Comparison:
+    name: str
+    candidates: list[Candidate]
+    review: list[CandidateReview] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class TerminalCommand:
+    command: str
+    args: list[str]
+    env: dict[str, str] | None = None
+
+
+_Summaries = list[Summary]
+_Args = list[str]
+
+_WORKSPACE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_TYPED_SOURCE = re.compile(r"(git|image|local|container|snapshot):")
+
+_PUT_FILE = 'mkdir -p -- "$(dirname -- "$1")" && cat > "$1" && chmod "$2" "$1"'
+_PUT_DIR = 'mkdir -p -- "$1" && tar -xf - -C "$1"'
+_GET_PATH = (
+    'if [ -d "$1" ]; then printf d && tar -cf - -C "$1" .; '
+    'else printf f && cat -- "$1"; fi'
+)
+
+
+class Client:
+    def __init__(
+        self,
+        *,
+        binary: str = "devsy",
+        home: str | None = None,
+        context: str | None = None,
+        env: Mapping[str, str] | None = None,
+        share_host_credentials: bool = False,
+    ) -> None:
+        self._binary = binary
+        self._home = home
+        self._context = context
+        self._env = None if env is None else dict(env)
+        self._share = share_host_credentials
+
+    def version(self, *, timeout: float | None = None) -> str:
+        outcome = run(self._binary, self._env, Invocation(["--version"], timeout))
+        if outcome.error:
+            raise outcome.error
+        return outcome.stdout.decode().strip()
+
+    def create(
+        self,
+        name: str,
+        source: str,
+        *,
+        provider: str | None = None,
+        devcontainer: str | None = None,
+        machine_profile: str | None = None,
+        env: Mapping[str, str] | None = None,
+        expires_after: timedelta | None = None,
+        delete_on_expiry: bool = False,
+        trust_source: bool = False,
+        log: Sink | None = None,
+        timeout: float | None = None,
+    ) -> Workspace:
+        _check_name(name)
+        if not source:
+            raise ValueError(
+                "a source is required: a repository URL, a folder or image:<ref>"
+            )
+        args = [
+            f"--id={name}",
+            *_flag("--devcontainer", devcontainer),
+            *_flag("--machine-profile", machine_profile),
+            *(
+                f"--workspace-env={key}={value}"
+                for key, value in sorted((env or {}).items())
+            ),
+            *_flag("--expires-after", _duration(expires_after)),
+            *(["--on-expiry=delete"] if delete_on_expiry else []),
+            _trust_flag(trust_source),
+            *_source_args(source),
+        ]
+        self._check_absent(name, timeout)
+        try:
+            return self._up(name, args, log, timeout, provider)
+        except DevsyError as error:
+            if error.code == ErrorCode.WORKSPACE_UNTRUSTED:
+                with contextlib.suppress(Exception):
+                    self.delete(name, force=True)
+            raise
+
+    def start(
+        self,
+        name: str,
+        *,
+        trust_source: bool = False,
+        log: Sink | None = None,
+        timeout: float | None = None,
+    ) -> Workspace:
+        self.status(name, timeout=timeout)
+        args = [_trust_flag(trust_source), "--", name]
+        return self._up(name, args, log, timeout)
+
+    def status(self, name: str, *, timeout: float | None = None) -> State:
+        _check_name(name)
+        out = self._call(["workspace", "status", name], timeout)
+        state: State = json.loads(out)["state"]
+        return state
+
+    def list(self, *, timeout: float | None = None) -> _Summaries:
+        out = self._call(["workspace", "list", "--skip-platform"], timeout)
+        return [
+            Summary(
+                name=entry["id"],
+                provider=entry["provider"]["name"],
+                created=_time(entry["creationTimestamp"]),
+                last_used=_time(entry["lastUsed"]),
+            )
+            for entry in json.loads(out)
+        ]
+
+    def stop(self, name: str, *, timeout: float | None = None) -> None:
+        _check_name(name)
+        self._call(["workspace", "stop", name], timeout)
+
+    def delete(
+        self, name: str, *, force: bool = False, timeout: float | None = None
+    ) -> None:
+        _check_name(name)
+        flags = ["--force"] if force else []
+        self._call(["workspace", "delete", name, *flags], timeout)
+
+    def compare(
+        self,
+        name: str,
+        source: str,
+        task: str,
+        agents: Sequence[str],
+        *,
+        tries: int | None = None,
+        waiting_exit: int | None = None,
+        login_exit: int | None = None,
+        test_command: str | None = None,
+        setup_command: str | None = None,
+        pass_env: Sequence[str] = (),
+        secrets: Sequence[str] = (),
+        parallel: int | None = None,
+        candidate_timeout: timedelta | None = None,
+        include_uncommitted: bool = False,
+        trust_source: bool = False,
+        provider: str | None = None,
+        log: Sink | None = None,
+        timeout: float | None = None,
+    ) -> Comparison:
+        _check_name(name)
+        if not source or not task or not agents:
+            raise ValueError(
+                "a source folder, a task and at least one agent are required"
+            )
+        optional = (
+            ("--tries", tries),
+            ("--waiting-exit", waiting_exit),
+            ("--login-exit", login_exit),
+            ("--test-cmd", test_command),
+            ("--setup-cmd", setup_command),
+            ("--parallel", parallel),
+            ("--timeout", _seconds(candidate_timeout)),
+        )
+        args = [
+            "agent",
+            "compare",
+            "run",
+            name,
+            f"--source={source}",
+            f"--task={task}",
+            *(f"--agent={value}" for value in agents),
+            *(f"--pass-env={value}" for value in pass_env),
+            *(f"--secret={value}" for value in secrets),
+            *(f"{flag}={value}" for flag, value in optional if value),
+            *(["--include-uncommitted"] if include_uncommitted else []),
+            *(["--trust-repository"] if trust_source else []),
+        ]
+        return self._comparison(Invocation(args, timeout, stderr=log), provider)
+
+    def compare_status(self, name: str, *, timeout: float | None = None) -> Comparison:
+        _check_name(name)
+        return self._comparison(
+            Invocation(["agent", "compare", "status", name], timeout)
+        )
+
+    def compare_answer(
+        self,
+        name: str,
+        candidate: str,
+        answer: str,
+        *,
+        timeout: float | None = None,
+    ) -> Comparison:
+        _check_name(name)
+        _check_name(candidate)
+        args = ["agent", "compare", "answer", "--", name, candidate, answer]
+        return self._comparison(Invocation(args, timeout))
+
+    def compare_diff(
+        self,
+        name: str,
+        candidate: str,
+        other: str | None = None,
+        *,
+        timeout: float | None = None,
+    ) -> str:
+        names = [name, candidate, *([other] if other else [])]
+        for each in names:
+            _check_name(each)
+        return self._call(["agent", "compare", "diff", *names], timeout).decode()
+
+    def compare_keep(
+        self,
+        name: str,
+        candidate: str,
+        branch: str | None = None,
+        *,
+        timeout: float | None = None,
+    ) -> None:
+        _check_name(name)
+        _check_name(candidate)
+        flags = _flag("--branch", branch)
+        self._call(["agent", "compare", "keep", name, candidate, *flags], timeout)
+
+    def compare_delete(
+        self, name: str, *, force: bool = False, timeout: float | None = None
+    ) -> None:
+        _check_name(name)
+        flags = ["--force"] if force else []
+        self._call(["agent", "compare", "delete", name, *flags], timeout)
+
+    def exec(
+        self,
+        name: str,
+        command: Sequence[str],
+        *,
+        cwd: str | None = None,
+        env: Mapping[str, str] | None = None,
+        stdin: bytes | str | IO[bytes] | None = None,
+        stdout: Sink | None = None,
+        stderr: Sink | None = None,
+        timeout: float | None = None,
+    ) -> None:
+        def consume(out: Stdout) -> None:
+            for chunk in out.chunks():
+                if stdout:
+                    stdout(chunk)
+
+        script = _shell_script(command, cwd, env)
+        self._ssh(name, script, consume, stdin, stderr, timeout)
+
+    def output(
+        self,
+        name: str,
+        command: Sequence[str],
+        *,
+        cwd: str | None = None,
+        env: Mapping[str, str] | None = None,
+        stdin: bytes | str | IO[bytes] | None = None,
+        timeout: float | None = None,
+    ) -> bytes:
+        out, err = bytearray(), bytearray()
+        try:
+            self.exec(
+                name,
+                command,
+                cwd=cwd,
+                env=env,
+                stdin=stdin,
+                stdout=out.extend,
+                stderr=err.extend,
+                timeout=timeout,
+            )
+        except ExitError as error:
+            detail = err.decode(errors="replace").strip()
+            raise ExitError(error.code, detail) from None
+        return bytes(out)
+
+    def terminal(self, name: str) -> TerminalCommand:
+        _check_name(name)
+        args = [self._credentials_flag()]
+        if self._context:
+            args.insert(0, f"--context={self._context}")
+        if self._home:
+            args.insert(0, f"--home={self._home}")
+        env = None if self._env is None else dict(self._env)
+        return TerminalCommand(self._binary, [*args, *self._ssh_args(name)], env)
+
+    def copy_to(
+        self,
+        name: str,
+        host_path: str | os.PathLike[str],
+        workspace_path: str,
+        *,
+        timeout: float | None = None,
+    ) -> None:
+        path = os.fspath(host_path)
+        info = os.stat(path)
+        if stat.S_ISDIR(info.st_mode):
+            command = ["sh", "-c", _PUT_DIR, "sh", workspace_path]
+            script = _shell_script(command)
+            self._ssh(name, script, None, partial(pack, path), None, timeout)
+            return
+        mode = format(stat.S_IMODE(info.st_mode) & 0o777, "o")
+        command = ["sh", "-c", _PUT_FILE, "sh", workspace_path, mode]
+        with open(path, "rb") as source:
+            self._ssh(name, _shell_script(command), None, source, None, timeout)
+
+    def copy_from(
+        self,
+        name: str,
+        workspace_path: str,
+        host_path: str | os.PathLike[str],
+        *,
+        timeout: float | None = None,
+    ) -> None:
+        script = _shell_script(["sh", "-c", _GET_PATH, "sh", workspace_path])
+        received = Received()
+        consume = partial(received.receive, host_path=os.fspath(host_path))
+        try:
+            self._ssh(name, script, consume, None, None, timeout)
+            received.commit()
+        finally:
+            received.discard()
+
+    def _ssh(
+        self,
+        name: str,
+        script: str,
+        consume: Callable[[Stdout], None] | None,
+        stdin: Input | None,
+        stderr: Sink | None,
+        timeout: float | None,
+    ) -> None:
+        _check_name(name)
+        invocation = Invocation(
+            self._ssh_args(name, f"--command={script}"),
+            timeout,
+            stdin=stdin,
+            stderr=stderr or _ignore,
+            consume=consume,
+        )
+        outcome = self._invoke(invocation)
+        if outcome.error:
+            raise outcome.error
+
+    def _ssh_args(self, name: str, *extra: str) -> _Args:
+        isolation = (
+            []
+            if self._share
+            else ["--agent-forwarding=false", "--start-services=false"]
+        )
+        return ["workspace", "ssh", name, "--no-start", *isolation, *extra]
+
+    def _check_absent(self, name: str, timeout: float | None) -> None:
+        try:
+            self.status(name, timeout=timeout)
+        except DevsyError as error:
+            if error.code == ErrorCode.WORKSPACE_NOT_FOUND:
+                return
+            raise
+        raise DevsyError(
+            ErrorCode.WORKSPACE_EXISTS,
+            f'workspace "{name}" already exists',
+            "use start, or delete it first",
+        )
+
+    def _up(
+        self,
+        name: str,
+        args: Sequence[str],
+        log: Sink | None,
+        timeout: float | None,
+        provider: str | None = None,
+    ) -> Workspace:
+        up = ["workspace", "up", "--ide=none", "--ssh-configure=false", *args]
+        outcome = self._invoke(Invocation(up, timeout, stderr=log), provider)
+        if outcome.error:
+            raise outcome.error
+        result = last_envelope(outcome.stdout, "result")
+        if not result:
+            raise RuntimeError("devsy: workspace up returned no result")
+        return Workspace(
+            name=name,
+            container_id=result.get("containerId", ""),
+            user=result.get("remoteUser", ""),
+            folder=result.get("remoteWorkspaceFolder", ""),
+        )
+
+    def _comparison(
+        self, invocation: Invocation, provider: str | None = None
+    ) -> Comparison:
+        outcome = self._invoke(invocation, provider)
+        comparison = _parse_comparison(outcome.stdout)
+        if outcome.error:
+            if isinstance(outcome.error, DevsyError):
+                outcome.error.comparison = comparison
+            raise outcome.error
+        if not comparison:
+            raise RuntimeError("devsy: compare returned no result")
+        return comparison
+
+    def _call(self, args: Sequence[str], timeout: float | None) -> bytes:
+        outcome = self._invoke(Invocation(args, timeout))
+        if outcome.error:
+            raise outcome.error
+        return outcome.stdout
+
+    def _invoke(self, invocation: Invocation, provider: str | None = None) -> Outcome:
+        args = ["--result-format=json", "--no-status", "--log-format=json"]
+        if not invocation.stderr:
+            args.append("--log-level=error")
+        if self._context:
+            args.append(f"--context={self._context}")
+        if self._home:
+            args.append(f"--home={self._home}")
+        if provider:
+            args.append(f"--provider={provider}")
+        args.append(self._credentials_flag())
+        invocation.args = [*args, *invocation.args]
+        return run(self._binary, self._env, invocation)
+
+    def _credentials_flag(self) -> str:
+        return f"--no-host-credentials={'false' if self._share else 'true'}"
+
+
+def _ignore(_: bytes) -> None:
+    return None
+
+
+def _check_name(name: str) -> None:
+    if not _WORKSPACE_NAME.fullmatch(name):
+        raise ValueError(
+            f'invalid workspace name "{name}": use lowercase letters, digits and dashes'
+        )
+
+
+def _trust_flag(trusted: bool) -> str:
+    return "--trust" if trusted else "--require-trust"
+
+
+def _source_args(source: str) -> list[str]:
+    if _TYPED_SOURCE.match(source):
+        return [f"--source={source}"]
+    return ["--", source]
+
+
+def _flag(name: str, value: str | None) -> list[str]:
+    return [f"{name}={value}"] if value else []
+
+
+def _seconds(value: timedelta | None) -> str | None:
+    return f"{int(value.total_seconds())}s" if value else None
+
+
+def _duration(value: timedelta | None) -> str | None:
+    if value is None or value <= timedelta(0):
+        return None
+    if value.microseconds:
+        raise ValueError("expires_after must be a whole number of seconds")
+    hours, rest = divmod(int(value.total_seconds()), 3600)
+    minutes, seconds = divmod(rest, 60)
+    if hours:
+        return f"{hours}h{minutes}m{seconds}s"
+    return f"{minutes}m{seconds}s" if minutes else f"{seconds}s"
+
+
+def _quote(arg: str) -> str:
+    return "'" + arg.replace("'", "'\\''") + "'"
+
+
+def _shell_script(
+    command: Sequence[str],
+    cwd: str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> str:
+    if isinstance(command, str):
+        raise TypeError("command must be a list of arguments, not a string")
+    if not command:
+        raise ValueError("a command is required")
+    pairs = sorted((env or {}).items())
+    for key, _ in pairs:
+        if not _ENV_NAME.fullmatch(key):
+            raise ValueError(f'invalid environment variable name "{key}"')
+    return " ".join(
+        [
+            *([f"cd -- {_quote(cwd)} &&"] if cwd else []),
+            "exec",
+            *(["env"] if pairs else []),
+            *(_quote(f"{key}={value}") for key, value in pairs),
+            *map(_quote, command),
+        ]
+    )
+
+
+def _time(value: str) -> datetime:
+    value = re.sub(r"(\.\d{6})\d+", r"\1", value.replace("Z", "+00:00"))
+    value = re.sub(r"\.(\d{1,5})(?=[+-])", lambda m: f".{m[1]:0<6}", value)
+    return datetime.fromisoformat(value)
+
+
+def _parse_comparison(out: bytes) -> Comparison | None:
+    try:
+        parsed = json.loads(out)
+        if not parsed["name"]:
+            return None
+        return Comparison(
+            name=parsed["name"],
+            candidates=[
+                Candidate(
+                    id=item["id"],
+                    agent=item.get("agent", ""),
+                    state=item.get("state", ""),
+                    tests=item.get("tests"),
+                    error=item.get("error"),
+                    last_output=item.get("lastOutput"),
+                    branch=item.get("branch"),
+                    files=item.get("files"),
+                    insertions=item.get("insertions"),
+                    deletions=item.get("deletions"),
+                    unsaved=item.get("unsaved"),
+                )
+                for item in parsed.get("candidates") or []
+            ],
+            review=[
+                CandidateReview(
+                    id=item["id"],
+                    files=[FileChange(**_change(each)) for each in item["files"] or []],
+                    watch=item.get("watch") or [],
+                )
+                for item in parsed.get("review") or []
+            ],
+        )
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def _change(item: Mapping[str, Any]) -> dict[str, Any]:
+    keys = ("path", "status", "added", "removed", "binary", "only")
+    return {key: item[key] for key in keys if key in item}

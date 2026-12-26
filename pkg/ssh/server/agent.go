@@ -30,7 +30,10 @@ const (
 	shortSocketDirPattern = "devsy-auth-agent-*"
 )
 
-var shortSocketRoot = "/tmp"
+var (
+	shortSocketRoot = "/tmp"
+	lockAgentDir    = takeAgentDirLock
+)
 
 func setupAgentListener(reuseSock string) (net.Listener, string, error) {
 	runtimeDir, err := config.DefaultPathManager().RuntimeDir()
@@ -48,13 +51,14 @@ func setupAgentListener(reuseSock string) (net.Listener, string, error) {
 	// Check if we should create a "shared" socket to be reused by clients
 	// used for browser tunnels such as openvscode, since the IDE itself doesn't create an SSH connection it uses a
 	// "backhaul" connection and uses the existing socket
-	dir := ""
+	dir, short := "", false
 	if reuseSock != "" {
 		dir = filepath.Join(runtimeDir, fmt.Sprintf("auth-agent-%s", reuseSock))
 		if checkAgentSocketPathLen(dir) != nil {
 			if dir, err = shortAgentSocketDir(shortSocketDirPattern); err != nil {
 				return nil, "", err
 			}
+			short = true
 		}
 		// #nosec G301 -- TODO Consider using a more secure permission setting and ownership if needed.
 		err = os.MkdirAll(dir, 0o755)
@@ -65,6 +69,9 @@ func setupAgentListener(reuseSock string) (net.Listener, string, error) {
 
 	l, tmpDir, err := ssh.NewAgentListener(dir)
 	if err != nil {
+		if short {
+			cleanupAgentSocketDir(dir)
+		}
 		return nil, "", fmt.Errorf("new agent listener: %w", err)
 	}
 
@@ -88,10 +95,12 @@ func setupConnectionAgentListener(connID string) (net.Listener, string, error) {
 	}
 
 	dir := filepath.Join(runtimeDir, fmt.Sprintf("%s%s", agentSocketDirPrefix, connID))
+	short := false
 	if checkAgentSocketPathLen(dir) != nil {
 		if dir, err = shortAgentSocketDir(agentSocketDirPrefix + connID + "-*"); err != nil {
 			return nil, "", err
 		}
+		short = true
 	}
 	// #nosec G301
 	err = os.MkdirAll(dir, 0o755)
@@ -107,7 +116,10 @@ func setupConnectionAgentListener(connID string) (net.Listener, string, error) {
 	// because the in-container helper is killed by signal, not via SSH
 	// disconnect. The startup janitor (SweepStaleAgentSockets) uses this
 	// lock to detect and remove orphaned directories.
-	if err := takeAgentDirLock(dir); err != nil {
+	if err := lockAgentDir(dir); err != nil {
+		if short {
+			cleanupAgentSocketDir(dir)
+		}
 		return nil, "", err
 	}
 

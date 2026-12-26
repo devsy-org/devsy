@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -20,9 +21,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -1513,4 +1514,33 @@ func TestProviderUpdateEmptyBinaryKeyPreservesUnrelatedFamily(t *testing.T) {
 	require.ErrorContains(t, err, "unsafe provider update binary key")
 	f.assertFailedPreservation()
 	assertNoUpdateStaging(t, f)
+}
+
+func TestProviderVersionSwitchKeepsOptionsTheVersionLacks(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		t.Run(fmt.Sprintf("keep=%t", keep), func(t *testing.T) {
+			f := newPreservationFixture(t)
+			params, replacement := preparedUpdateParams(
+				t,
+				f,
+				map[string][]*provider.ProviderBinary{},
+			)
+			declared := replacement.Options
+			install := func(options map[string]*types.Option) *config.ProviderConfig {
+				replacement.Options = options
+				raw, err := json.Marshal(replacement)
+				require.NoError(t, err)
+				params.Raw, params.KeepOptions = raw, keep
+				_, err = updateProvider(context.Background(), params)
+				require.NoError(t, err)
+				return f.assertAssociation()
+			}
+
+			without := install(map[string]*types.Option{})
+			assert.NotContains(t, without.Options, updateKeptOption)
+
+			_, restored := install(declared).Options[updateKeptOption]
+			assert.Equal(t, keep, restored)
+		})
+	}
 }

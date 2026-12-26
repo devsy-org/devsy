@@ -131,7 +131,7 @@ func snapshotWorkingTree(ctx context.Context, c *Comparison, bare, head string) 
 	if err != nil {
 		return "", err
 	}
-	message := "Uncommitted work when devsy compare " + c.Name + " started"
+	message := "Uncommitted work when devsy agent compare " + c.Name + " started"
 	return batch.GitOutput(ctx, batch.GitCall{Dir: bare, Env: env},
 		"commit-tree", tree, "-p", head, "-m", message)
 }
@@ -258,7 +258,7 @@ func (s Store) Keep(ctx context.Context, c *Comparison, cand *Candidate, req Kee
 	source, bare := c.Options.Source, s.source(c.Name)
 	if _, err := gitOutput(ctx, source, "rev-parse", "--git-dir"); err != nil {
 		return fmt.Errorf("the repository %s is no longer there or is not a git repository; "+
-			"the change is still saved, see 'devsy compare diff %s %s'", source, c.Name, cand.ID)
+			"the change is still saved, see 'devsy agent compare diff %s %s'", source, c.Name, cand.ID)
 	}
 	if err := requireIdentity(ctx, source, bare); err != nil {
 		return err
@@ -288,7 +288,7 @@ func (s Store) Keep(ctx context.Context, c *Comparison, cand *Candidate, req Kee
 func (c *Comparison) keepable(cand *Candidate) error {
 	if cand.Unsaved {
 		return fmt.Errorf("the change of candidate %s is not saved yet: run "+
-			"'devsy compare run %s' first", cand.ID, c.Name)
+			"'devsy agent compare run %s' first", cand.ID, c.Name)
 	}
 	if cand.Tree == "" || cand.Files == 0 {
 		return fmt.Errorf("candidate %s has no saved change to keep", cand.ID)
@@ -318,7 +318,7 @@ func (s Store) commitCandidate(
 	source, bare := c.Options.Source, s.source(c.Name)
 	if message == "" {
 		message = firstLine(c.Options.Task, 72) + "\n\nCandidate " + cand.ID +
-			" of devsy compare " + c.Name + ".\n\nTask:\n" + c.Options.Task
+			" of devsy agent compare " + c.Name + ".\n\nTask:\n" + c.Options.Task
 	}
 	args := sourceSettings(ctx, source,
 		"user.signingKey", "gpg.format", "gpg.program", "gpg.ssh.program")

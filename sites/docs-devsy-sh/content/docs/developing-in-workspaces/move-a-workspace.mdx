@@ -1,0 +1,69 @@
+---
+title: Move a Workspace to Another Machine
+sidebar_label: Move a Workspace
+---
+
+`devsy workspace move` takes a workspace you are working in to another machine: the project files with uncommitted and untracked changes, volumes, tools you installed inside the container, and the container's settings. It is experimental.
+
+The workspace can move to a Docker provider, an SSH provider or a cloud machine provider, and back:
+
+```bash
+devsy workspace move my-project --to my-ssh-server      # an SSH provider you added
+devsy workspace move my-project --to aws                # creates a machine for it
+devsy workspace move my-project --machine big-box       # a machine you already have
+devsy workspace move my-project --to docker             # back to this computer
+```
+
+A second Docker host works too:
+
+```bash
+devsy provider add docker --name vps -o DOCKER_HOST=ssh://me@vps.example.com
+devsy workspace move my-project --to vps
+```
+
+## What a move does
+
+1. Checks that the move can work: both machines have the same processor type, the other machine has none of the workspace's names and enough disk, and its project folder is empty. A refusal here leaves the workspace running. If the other machine has no Docker, Devsy installs it when the provider allows that, as `devsy workspace up` does. Otherwise the move is refused and you install Docker there first.
+2. Stops the workspace.
+3. Copies the image, volumes and project folder, and compares what arrived with what was sent.
+4. Creates the container on the other machine, starts it and waits until it is running and healthy.
+5. Points the workspace at the new provider. `devsy workspace ssh` and `devsy workspace up` now use the copy.
+
+The original stays where it was, stopped, until you delete it:
+
+```bash
+devsy workspace move my-project --finish                # delete the original
+devsy workspace move my-project --undo --discard-copy   # remove the copy and start the original again
+devsy workspace move my-project --status
+```
+
+Undoing a completed move deletes the copy and anything you did in it, so it asks for `--discard-copy`. If the move created a machine, undoing it deletes that machine. `--finish` never deletes a machine; it tells you which one is left over.
+
+Finish or undo a move before you delete the workspace. Deleting it first leaves the original behind.
+
+## Moving back
+
+The machine you moved away from still has the old project folder, and a move will not write over it. Pass `--replace-folder` to rename that folder to `<folder>.before-move-<id>` and put the current files in its place. Nothing in it is deleted, and undoing the move puts it back.
+
+If a step fails, Devsy removes the copy and starts the original again. If the command itself is interrupted, the workspace stays stopped and nothing is lost: continue with `--resume` or go back with `--undo`.
+
+## What does not move
+
+- **Running programs.** A move stops the workspace, so terminals, servers and coding agents in it stop too. Devsy refuses when it sees programs running and lists them, and names the task when an agent started with `devsy agent` is working. Let it finish, or pass `--stop-running` and start it again afterwards.
+- The original project folder. `--finish` leaves it in place.
+- Sockets and single files mounted from the machine.
+
+## Limits
+
+- A Docker Compose workspace moving to or from an SSH or machine provider needs:
+  - `docker compose` on the other machine.
+  - Every Compose and env file inside the project folder.
+  - Variables the Compose file requires to be set on the other machine too. If one is missing, the move is undone.
+  - No different image under the same name on the other machine.
+- Compose workspaces cannot make such a move from Windows yet.
+- Kubernetes and other providers that do not run workspaces with Docker cannot take part.
+- The same processor type on both machines. A move from an Apple Silicon Mac to an x86 server is refused.
+- Data travels through your computer, and the workspace is down while it is copied.
+- Between two Docker providers the project folder is created at the same path on the other machine.
+- Files keep their numeric owner. If your user has a different number on the other machine, you may need `sudo` to edit them there.
+- Secrets in the container's environment and in files move with the workspace. Anyone who administers the other machine can read them.

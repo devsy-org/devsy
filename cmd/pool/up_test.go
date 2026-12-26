@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/pool/daemon"
-	"github.com/devsy-org/devsy/pkg/pool/egress/channel"
-	"github.com/devsy-org/devsy/pkg/pool/provider/providertest"
-	"github.com/devsy-org/devsy/pkg/pool/session"
+	"github.com/devsy-org/devsy/internal/pool/daemon"
+	"github.com/devsy-org/devsy/internal/pool/egress/channel"
+	"github.com/devsy-org/devsy/internal/pool/provider/providertest"
+	"github.com/devsy-org/devsy/internal/pool/session"
 	"github.com/stretchr/testify/require"
 )
 

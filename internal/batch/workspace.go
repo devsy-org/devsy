@@ -7,8 +7,8 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/devcontainer/setup"
-	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/internal/devcontainer/setup"
+	"github.com/devsy-org/devsy/internal/flags/names"
 )
 
 const interruptGrace = 15 * time.Second

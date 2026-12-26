@@ -283,12 +283,12 @@ func (s *SSHAliasTestSuite) TestReplaceHostAliasesMissingFileVerifyAndCommitHold
 		}
 	}
 
-	updated, err := ReplaceHostAliasesWithCommit(AliasReplacement{
+	updated, err := replaceHostAliases(AliasReplacement{
 		ConfigPath:    s.cfgPath,
 		CanonicalHost: aliasCanonicalHost,
 		PreferredHost: aliasPreferredHost,
 		Verify:        probe("verify"),
-	}, probe("commit"))
+	}, nil, probe("commit"))
 	s.Require().NoError(err)
 	s.False(updated)
 	s.True(heldDuring["verify"])
@@ -368,7 +368,7 @@ func (s *SSHAliasTestSuite) TestRemoveFromConfigHonorsCommentedEndMarker() {
 		"\n" + MarkerEndPrefix + aliasCanonicalHost + " # note"
 	s.write(s.cfgPath, other+"\n"+own+"\nHost keep\n")
 
-	result, err := removeFromConfig(s.cfgPath, aliasCanonicalHost)
+	result, err := removeFromConfigOwned(s.cfgPath, aliasCanonicalHost, nil)
 	s.Require().NoError(err)
 	s.Equal(other+"\nHost keep", result)
 }
@@ -504,12 +504,12 @@ func (s *SSHAliasTestSuite) TestReplaceHostAliasesVerifyFailureSkipsWriteAndComm
 	verifyErr := errors.New("conflict appeared")
 	called := 0
 
-	updated, err := ReplaceHostAliasesWithCommit(AliasReplacement{
+	updated, err := replaceHostAliases(AliasReplacement{
 		ConfigPath:    s.cfgPath,
 		CanonicalHost: aliasCanonicalHost,
 		PreferredHost: aliasPreferredHost,
 		Verify:        func() error { return verifyErr },
-	}, countingCommit(&called))
+	}, nil, countingCommit(&called))
 	s.Require().ErrorIs(err, verifyErr)
 	s.False(updated)
 	s.Zero(called)
@@ -540,12 +540,12 @@ func (s *SSHAliasTestSuite) TestReplaceHostAliasesVerifyDetectsConflictAddedBefo
 	)
 	called := 0
 
-	updated, err := ReplaceHostAliasesWithCommit(AliasReplacement{
+	updated, err := replaceHostAliases(AliasReplacement{
 		ConfigPath:    s.cfgPath,
 		CanonicalHost: aliasCanonicalHost,
 		PreferredHost: aliasPreferredHost,
 		Verify:        verify,
-	}, countingCommit(&called))
+	}, nil, countingCommit(&called))
 	s.Require().Error(err)
 	s.False(updated)
 	s.Zero(called)
@@ -557,12 +557,12 @@ func (s *SSHAliasTestSuite) TestReplaceHostAliasesVerifyRunsWhenConfigMissing() 
 	verifyErr := errors.New("conflict appeared")
 	called := 0
 
-	_, err := ReplaceHostAliasesWithCommit(AliasReplacement{
+	_, err := replaceHostAliases(AliasReplacement{
 		ConfigPath:    s.cfgPath,
 		CanonicalHost: aliasCanonicalHost,
 		PreferredHost: aliasPreferredHost,
 		Verify:        func() error { return verifyErr },
-	}, countingCommit(&called))
+	}, nil, countingCommit(&called))
 	s.Require().ErrorIs(err, verifyErr)
 	s.Zero(called)
 }
@@ -570,12 +570,12 @@ func (s *SSHAliasTestSuite) TestReplaceHostAliasesVerifyRunsWhenConfigMissing() 
 func (s *SSHAliasTestSuite) TestReplaceHostAliasesVerifyPassRewrites() {
 	s.write(s.cfgPath, s.managedBlock(aliasCanonicalHost)+"\n")
 
-	updated, err := ReplaceHostAliasesWithCommit(AliasReplacement{
+	updated, err := replaceHostAliases(AliasReplacement{
 		ConfigPath:    s.cfgPath,
 		CanonicalHost: aliasCanonicalHost,
 		PreferredHost: aliasPreferredHost,
 		Verify:        func() error { return nil },
-	}, nil)
+	}, nil, nil)
 	s.Require().NoError(err)
 	s.True(updated)
 	s.Contains(s.read(s.cfgPath), "Host "+aliasPreferredHost+" "+aliasCanonicalHost)
@@ -644,12 +644,12 @@ func (s *SSHAliasTestSuite) replace(
 	includePath, preferredHost string,
 	commit func() error,
 ) (bool, error) {
-	return ReplaceHostAliasesWithCommit(AliasReplacement{
+	return replaceHostAliases(AliasReplacement{
 		ConfigPath:    s.cfgPath,
 		IncludePath:   includePath,
 		CanonicalHost: aliasCanonicalHost,
 		PreferredHost: preferredHost,
-	}, commit)
+	}, nil, commit)
 }
 
 func (s *SSHAliasTestSuite) rewriteUnchecked(content string) (string, bool) {

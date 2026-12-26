@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/version"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 )
@@ -37,7 +38,8 @@ func ToEnvironment(
 	keepInheritedForUnsetOptions(env, CombineOptions(workspace, machine, options))
 
 	// create environment variables for command
-	osEnviron := os.Environ()
+	osEnviron := append(os.Environ(),
+		config.EnvVersion+"="+strings.TrimPrefix(version.GetVersion(), "v"))
 	for k, v := range env {
 		osEnviron = append(osEnviron, k+"="+v)
 	}
@@ -184,6 +186,7 @@ func GetBaseEnvironment(context, provider string) map[string]string {
 	providerFolder, _ := GetProviderDir(context, provider)
 	retVars[config.EnvProviderFolder] = filepath.ToSlash(providerFolder)
 	retVars[config.EnvLogLevel] = log.LevelString()
+	retVars[config.EnvVersion] = strings.TrimPrefix(version.GetVersion(), "v")
 	return retVars
 }
 

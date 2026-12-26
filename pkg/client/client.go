@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/status"
+	"github.com/devsy-org/devsy/internal/transport"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/status"
-	"github.com/devsy-org/devsy/pkg/transport"
 	"golang.org/x/crypto/ssh"
 )
 

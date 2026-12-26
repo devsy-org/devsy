@@ -189,6 +189,7 @@ jobs:
         run: |
           go run ./hack/release_artifacts populate-dist \
             --src-dir "${{ runner.temp }}/devsy-bin" --dst-dir dist
+          go run ./hack/release_artifacts compress --dir dist
 
       - name: configure Windows build tools
         if: runner.os == 'Windows'
@@ -258,6 +259,8 @@ jobs:
             go run ./hack/release_artifacts verify \
               --file "$app/Contents/Resources/bin/devsy" \
               --goos darwin --goarch "$goarch"
+            go run ./hack/release_artifacts verify-mac-bundle \
+              --app "$app" --goarch "$goarch"
             go run hack/rewrite_manifest_urls/main.go desktop/release/ "$REPO" "$TAG"
             mkdir -p "desktop/release/metadata/$arch"
             find desktop/release -maxdepth 1 \( -name 'latest*.yml' -o -name 'beta*.yml' \) \
@@ -509,6 +512,7 @@ jobs:
         run: |
           mkdir -p "${{ runner.temp }}/devsy-bin"
           find dist -type f -name 'devsy-*-homebrew' -exec cp {} "${{ runner.temp }}/devsy-bin/" \;
+          go run ./hack/release_artifacts compress --dir "${{ runner.temp }}/devsy-bin"
 
       - name: verify Homebrew-managed update guidance
         run: |
@@ -524,7 +528,7 @@ jobs:
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           draft: true
-          files: ${{ runner.temp }}/devsy-bin/devsy-*-homebrew
+          files: ${{ runner.temp }}/devsy-bin/devsy-*-homebrew*
 
       - name: download macOS dmg artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -623,3 +627,19 @@ jobs:
             fi
             gh release edit "$TAG" --repo "$REPO" --draft=false --prerelease=false --latest="$latest"
           fi
+
+  publish-sdk:
+    name: Publish SDKs
+    needs: [finalize]
+    if: >-
+      ${{ !cancelled() && needs.finalize.result == 'success' &&
+      vars.SDK_PUBLISH == 'true' && !contains(inputs.tag || github.ref_name, '-') }}
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: gh workflow run publish-sdk.yml --repo "${GITHUB_REPOSITORY}" --ref "$TAG"

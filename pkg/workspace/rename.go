@@ -6,17 +6,19 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/devcontainer"
+	"github.com/devsy-org/devsy/internal/docker"
+	"github.com/devsy-org/devsy/internal/options"
+	"github.com/devsy-org/devsy/internal/platform"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/devcontainer"
 	devcontainerconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/options"
-	"github.com/devsy-org/devsy/pkg/platform"
 	"github.com/devsy-org/devsy/pkg/provider"
 	devssh "github.com/devsy-org/devsy/pkg/ssh"
 )
@@ -112,6 +114,10 @@ func stopWorkspaceIfRunning(
 	return nil
 }
 
+const defaultContainerWorkspaces = "/workspaces"
+
+var mountTargetKeys = []string{"target", "dst", "destination"}
+
 type pathReplacer struct {
 	pairs   [][2]string
 	changed bool
@@ -156,9 +162,7 @@ func (r *pathReplacer) applyToMergedConfig(mc *devcontainerconfig.MergedDevConta
 }
 
 // updateWorkspaceResult rewrites workspace_result.json to replace host-side
-// references to the old workspace name with the new one. Only LocalWorkspaceFolder
-// and WorkspaceMount are updated - ContainerWorkspaceFolder is an in-container
-// path that does not change when the host workspace is renamed.
+// references to the old workspace name with the new one.
 func updateWorkspaceResult(devsyConfig *config.Config, oldName, newName string) {
 	context := devsyConfig.DefaultContext
 	result, err := provider.LoadWorkspaceResult(context, newName)
@@ -178,6 +182,9 @@ func updateWorkspaceResult(devsyConfig *config.Config, oldName, newName string) 
 		sc.WorkspaceMount = r.replace(sc.WorkspaceMount)
 	}
 	r.applyToMergedConfig(result.MergedConfig)
+	if renameDefaultContainerFolder(result, oldName, newName) {
+		r.changed = true
+	}
 
 	if !r.changed {
 		return
@@ -187,6 +194,46 @@ func updateWorkspaceResult(devsyConfig *config.Config, oldName, newName string) 
 	if err := provider.SaveWorkspaceResult(ws, result); err != nil {
 		log.Warnf("failed to update workspace result after rename: %v", err)
 	}
+}
+
+func renameDefaultContainerFolder(
+	result *devcontainerconfig.Result,
+	oldName, newName string,
+) bool {
+	sc := result.SubstitutionContext
+	oldFolder := path.Join(defaultContainerWorkspaces, oldName)
+	if sc == nil || oldName == newName || sc.ContainerWorkspaceFolder != oldFolder {
+		return false
+	}
+	if result.MergedConfig != nil && result.MergedConfig.WorkspaceFolder != "" {
+		return false
+	}
+	if hasExplicitWorkspaceMount(result) {
+		return false
+	}
+	newFolder := path.Join(defaultContainerWorkspaces, newName)
+	sc.ContainerWorkspaceFolder = newFolder
+	sc.WorkspaceMount = retargetMount(sc.WorkspaceMount, oldFolder, newFolder)
+	return true
+}
+
+func hasExplicitWorkspaceMount(result *devcontainerconfig.Result) bool {
+	raw := result.DevContainerConfigWithPath
+	if raw == nil || raw.Config == nil || raw.Config.WorkspaceMount == nil {
+		return false
+	}
+	return *raw.Config.WorkspaceMount != ""
+}
+
+func retargetMount(mount, oldFolder, newFolder string) string {
+	parts := strings.Split(mount, ",")
+	for i, part := range parts {
+		key, value, ok := strings.Cut(part, "=")
+		if ok && value == oldFolder && slices.Contains(mountTargetKeys, key) {
+			parts[i] = key + "=" + newFolder
+		}
+	}
+	return strings.Join(parts, ",")
 }
 
 func removeContainerForRename(

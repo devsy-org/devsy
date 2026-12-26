@@ -4,9 +4,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/secrets"
-	"github.com/devsy-org/devsy/pkg/secrets/secretstest"
-	"github.com/devsy-org/devsy/pkg/secrets/sopsdecrypt"
+	"github.com/devsy-org/devsy/internal/secrets"
+	"github.com/devsy-org/devsy/internal/secrets/secretstest"
+	"github.com/devsy-org/devsy/internal/secrets/sopsdecrypt"
 )
 
 func TestMain(m *testing.M) {

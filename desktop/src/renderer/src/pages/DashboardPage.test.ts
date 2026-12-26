@@ -2,15 +2,21 @@ import { cleanup, render, screen } from "@testing-library/svelte"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("$lib/router.js", () => ({ goto: vi.fn() }))
-vi.mock("$lib/ipc/commands.js", () => ({ workspaceStop: vi.fn() }))
+vi.mock("$lib/ipc/commands.js", () => ({
+  workspaceStop: vi.fn(),
+  compareList: vi.fn(async () => []),
+  workspaceLogLatestHooks: vi.fn(async () => null),
+}))
 
+import { compareList } from "$lib/ipc/commands.js"
+import { comparisons } from "$lib/stores/comparisons.js"
 import { machinesLoading } from "$lib/stores/machines.js"
 import {
   providers,
   providersLoadError,
   providersLoading,
 } from "$lib/stores/providers.js"
-import { workspacesLoading } from "$lib/stores/workspaces.js"
+import { workspaces, workspacesLoading } from "$lib/stores/workspaces.js"
 import DashboardPage from "./DashboardPage.svelte"
 
 function show(list: Parameters<typeof providers.set>[0]) {
@@ -23,6 +29,9 @@ function show(list: Parameters<typeof providers.set>[0]) {
 
 afterEach(() => {
   cleanup()
+  workspaces.set([])
+  comparisons.set([])
+  vi.mocked(compareList).mockResolvedValue([])
   providersLoadError.set(undefined)
 })
 
@@ -49,5 +58,47 @@ describe("DashboardPage first run", () => {
     show([])
     expect(screen.getByText("Could not load providers")).toBeTruthy()
     expect(screen.queryByText("Add a provider to get started")).toBeNull()
+  })
+})
+
+describe("DashboardPage needs attention", () => {
+  it("lists failed starts, near expiry and comparisons to review", async () => {
+    workspaces.set([
+      { id: "payments", status: "Failed" },
+      {
+        id: "api",
+        status: "Running",
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        onExpiry: "delete",
+      },
+      { id: "fine", status: "Running" },
+    ] as Parameters<typeof workspaces.set>[0])
+    vi.mocked(compareList).mockResolvedValue([
+      {
+        name: "tax",
+        created: "2026-01-01T00:00:00Z",
+        options: { task: "t", agents: [], tries: 1, source: "/repo" },
+        candidates: [{ id: "a", agent: "a", try: 1, state: "changed" }],
+      },
+    ])
+    show([{ name: "docker", state: { initialized: true } }])
+    expect(screen.getByText("The last start failed")).toBeTruthy()
+    expect(screen.getByText("Will be deleted within a day")).toBeTruthy()
+    expect(
+      await screen.findByText(
+        "Agents finished. Review the results and keep one",
+      ),
+    ).toBeTruthy()
+    expect(
+      document.querySelectorAll('[data-slot="dashboard-attention-item"]'),
+    ).toHaveLength(3)
+  })
+
+  it("stays out of the way when nothing is wrong", () => {
+    workspaces.set([{ id: "fine", status: "Running" }] as Parameters<
+      typeof workspaces.set
+    >[0])
+    show([{ name: "docker", state: { initialized: true } }])
+    expect(screen.queryByText("Needs attention")).toBeNull()
   })
 })

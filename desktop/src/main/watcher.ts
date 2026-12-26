@@ -47,6 +47,7 @@ export interface ProviderEntry {
   status?: string
   default?: boolean
   deprecated?: boolean
+  needsDevsy?: string
 }
 
 export function isIgnoredWatchPath(
@@ -84,6 +85,7 @@ export function parseProviderEntries(raw: Record<string, ProviderEntry>) {
     optionGroups: entry.config.optionGroups ?? [],
     isDefault: entry.default ?? false,
     deprecated: entry.deprecated ?? false,
+    ...(entry.needsDevsy ? { needsDevsy: entry.needsDevsy } : {}),
     status: entry.status ?? "not_initialized",
     state: {
       initialized: entry.state?.initialized ?? false,

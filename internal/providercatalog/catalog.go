@@ -14,8 +14,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/blang/semver/v4"
+	devsyhttp "github.com/devsy-org/devsy/internal/http"
 	"github.com/devsy-org/devsy/pkg/config"
-	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/log"
 )
 
@@ -36,8 +37,23 @@ var (
 )
 
 type Entry struct {
-	Name   string `json:"name"`
-	Source string `json:"source"`
+	Name     string        `json:"name"`
+	Source   string        `json:"source"`
+	Requires []Requirement `json:"requires,omitempty"`
+
+	Status     string `json:"status,omitempty"`
+	ReplacedBy string `json:"replacedBy,omitempty"`
+	Message    string `json:"message,omitempty"`
+}
+
+const (
+	StatusDeprecated = "deprecated"
+	StatusRetired    = "retired"
+)
+
+type Requirement struct {
+	From  string `json:"from"`
+	Devsy string `json:"devsy"`
 }
 
 type document struct {
@@ -83,9 +99,21 @@ func EmbeddedNames() []string {
 func (c *Catalog) Names() []string {
 	names := make([]string, 0, len(c.entries))
 	for _, entry := range c.entries {
+		if entry.Status == StatusRetired {
+			continue
+		}
 		names = append(names, entry.Name)
 	}
 	return names
+}
+
+func (c *Catalog) Entry(name string) (Entry, bool) {
+	for _, entry := range c.entries {
+		if entry.Name == name {
+			return entry, true
+		}
+	}
+	return Entry{}, false
 }
 
 func (c *Catalog) Source(name string) (string, bool) {
@@ -95,6 +123,37 @@ func (c *Catalog) Source(name string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func (c *Catalog) DevsyRange(source, providerVersion string) string {
+	source = strings.TrimPrefix(source, "github.com/")
+	for _, entry := range c.entries {
+		if strings.EqualFold(entry.Source, source) {
+			return entry.devsyRange(providerVersion)
+		}
+	}
+	return ""
+}
+
+func (e Entry) devsyRange(providerVersion string) string {
+	wanted, err := semver.Parse(strings.TrimPrefix(providerVersion, "v"))
+	if err != nil {
+		return ""
+	}
+	found := false
+	var newest semver.Version
+	result := ""
+	for _, requirement := range e.Requires {
+		from, err := semver.Parse(strings.TrimPrefix(requirement.From, "v"))
+		if err != nil || from.GT(wanted) || (found && from.LT(newest)) {
+			continue
+		}
+		if _, err := semver.ParseRange(requirement.Devsy); err != nil {
+			continue
+		}
+		found, newest, result = true, from, requirement.Devsy
+	}
+	return result
 }
 
 func fetch(ctx context.Context, url string) (*Catalog, error) {
@@ -145,6 +204,11 @@ func parse(data []byte) (*Catalog, error) {
 	}
 	if len(entries) == 0 {
 		return nil, errors.New("provider catalog has no usable entries")
+	}
+	for i := range entries {
+		if entries[i].ReplacedBy == entries[i].Name || !seen[entries[i].ReplacedBy] {
+			entries[i].ReplacedBy = ""
+		}
 	}
 	slices.SortFunc(entries, func(a, b Entry) int { return strings.Compare(a.Name, b.Name) })
 	return &Catalog{entries: entries}, nil

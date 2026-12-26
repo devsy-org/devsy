@@ -33,6 +33,7 @@ import {
   type WorkspacePresentationReply,
   type WorkspacePresentationRequest,
 } from "$shared/workspace-presentation.js"
+import { compareMockCommands } from "./compare-mock.js"
 import { gatewayMockHandlers } from "./gateway-mock-fixtures.js"
 
 // ── Sample data ──────────────────────────────────────────────────────
@@ -631,6 +632,9 @@ function mockWorkspaceEdit(
 type Handler = (args: Record<string, unknown>) => unknown
 
 const COMMANDS: Record<string, Handler> = {
+  agent_task_list: () => ({ tasks: [] }),
+  agent_task_refresh: () => undefined,
+  ...compareMockCommands,
   // Workspaces
   workspace_list: () => WORKSPACES,
   workspace_snapshot: () => ({ revision: 0, workspaces: WORKSPACES, jobs: {} }),

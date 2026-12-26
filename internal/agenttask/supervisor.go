@@ -177,7 +177,7 @@ func (s Store) resume(request Request) (*State, error) {
 	state.Status, state.Turn = StatusRunning, state.Turn+1
 	state.Answer, state.Question, state.Error = request.Answer, "", ""
 	state.ExitCode, state.Finished, state.Discarded = nil, nil, false
-	state.Kept, state.KeptBranch = false, ""
+	state.Kept, state.KeptBranch, state.KeptCommit = false, "", ""
 	state.SupervisorPID, state.SupervisorTick = 0, ""
 	state.Started = time.Now().UTC()
 	return state, s.save(state)
@@ -199,7 +199,7 @@ func (s Store) spawn(ctx context.Context, state *State, env []string) (*State, e
 	if err := cmd.Start(); err != nil {
 		return nil, s.failStart(state, err)
 	}
-	_ = cmd.Process.Release()
+	go func() { _ = cmd.Wait() }()
 	return s.awaitSupervisor(state)
 }
 

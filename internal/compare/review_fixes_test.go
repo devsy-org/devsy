@@ -120,7 +120,7 @@ func TestChangeLostToAnOutageIsSavedWithoutRunningTheAgentAgain(t *testing.T) {
 	assert.Equal(t, StateFailed, cand.State)
 	assert.True(t, cand.Unsaved)
 	assert.True(t, cand.WorkspaceKept)
-	assert.Contains(t, cand.Error, "devsy compare run outage")
+	assert.Contains(t, cand.Error, "devsy agent compare run outage")
 	assert.Equal(t, 1, c.Unkept())
 	require.ErrorContains(t,
 		f.runner.Store.Keep(context.Background(), c, cand, KeepRequest{}), "not saved")

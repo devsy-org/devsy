@@ -4,8 +4,8 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/types"
 )
 
 var MaskedOptionValue = strings.Repeat("*", 8)

@@ -2,19 +2,24 @@ package compare
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/devsy-org/devsy/internal/batch"
+	"github.com/devsy-org/devsy/internal/devcontainer"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/restricted"
-	"github.com/devsy-org/devsy/pkg/devcontainer"
-	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 )
+
+const maxFailureReason = 1000
 
 type candidateRun struct {
 	runner *Runner
@@ -38,9 +43,20 @@ func (run *candidateRun) start(ctx context.Context, release func()) error {
 	if err := run.copy(ctx); err != nil {
 		return err
 	}
+	run.tail.record(true)
 	err := run.up(ctx)
 	release()
+	run.log.Flush()
+	run.tail.record(false)
+	reason := run.tail.failureReason()
+	run.tail.reset()
 	if err != nil {
+		if reason != "" {
+			return fmt.Errorf(
+				"start workspace: %s",
+				strings.TrimPrefix(reason, "start workspace: "),
+			)
+		}
 		return fmt.Errorf("start workspace: %w", err)
 	}
 	if err := run.setup(ctx); err != nil {
@@ -106,6 +122,9 @@ func upExtra(options Options) []string {
 	var extra []string
 	if options.Trusted {
 		extra = append(extra, names.Flag(names.Trust))
+	}
+	if options.Provider != "" {
+		extra = append(extra, names.FlagValue(names.Provider, options.Provider))
 	}
 	if options.PrebuildRepo != "" {
 		extra = append(extra, names.FlagValue(names.PrebuildRepo, options.PrebuildRepo))
@@ -228,7 +247,7 @@ func (run *candidateRun) settle(result outcome, saveErr error) outcome {
 
 func (run *candidateRun) unsavedMessage(cause error) string {
 	text, _, _ := strings.Cut(cause.Error(), "\n")
-	return "the change is not saved yet and exists only in the kept copy: run 'devsy compare run " +
+	return "the change is not saved yet and exists only in the kept copy: run 'devsy agent compare run " +
 		run.runner.c.Name + "' to save it without running the agent again (" + text + ")"
 }
 
@@ -388,13 +407,45 @@ func (t *tailWriter) text() string {
 	return string(t.data)
 }
 
-func (t *tailWriter) last() string {
+func (t *tailWriter) reset() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	lines := strings.Split(strings.TrimSpace(string(t.data)), "\n")
-	line := strings.ToValidUTF8(strings.TrimSpace(batch.Printable(lines[len(lines)-1])), "")
-	if len(line) > maxOutputNote {
-		line = shorten(line, maxOutputNote) + "..."
+	t.data = nil
+}
+
+func (t *tailWriter) failureReason() string {
+	lines := strings.Split(t.text(), "\n")
+	for _, line := range slices.Backward(lines) {
+		if reason := errorMessage(strings.TrimSpace(line)); reason != "" {
+			return clip(reason, maxFailureReason)
+		}
+	}
+	return ""
+}
+
+func errorMessage(line string) string {
+	if reason, found := strings.CutPrefix(line, "Error: "); found {
+		return reason
+	}
+	if !strings.HasPrefix(line, "{") {
+		return ""
+	}
+	var envelope config.ErrorEnvelope
+	if json.Unmarshal([]byte(line), &envelope) != nil || envelope.Kind != config.KindError {
+		return ""
+	}
+	return envelope.Message
+}
+
+func (t *tailWriter) last() string {
+	lines := strings.Split(strings.TrimSpace(t.text()), "\n")
+	return clip(lines[len(lines)-1], maxOutputNote)
+}
+
+func clip(text string, limit int) string {
+	line := strings.ToValidUTF8(strings.TrimSpace(batch.Printable(text)), "")
+	if len(line) > limit {
+		line = shorten(line, limit) + "..."
 	}
 	return line
 }

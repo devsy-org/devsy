@@ -6,16 +6,16 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/devsy-org/devsy/internal/file"
+	"github.com/devsy-org/devsy/internal/survey"
+	"github.com/devsy-org/devsy/internal/terminal"
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/encoding"
-	"github.com/devsy-org/devsy/pkg/file"
 	"github.com/devsy-org/devsy/pkg/log"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/survey"
-	"github.com/devsy-org/devsy/pkg/terminal"
-	"github.com/devsy-org/devsy/pkg/types"
 )
 
 // ListMachines returns all machines configured in the given Devsy context.
@@ -99,26 +99,6 @@ func resolveMachine(
 	}
 
 	return machineClient, nil
-}
-
-// MachineExists checks if the given workspace already exists.
-func MachineExists(devsyConfig *config.Config, args []string) string {
-	if len(args) == 0 {
-		return ""
-	}
-
-	// check if workspace already exists
-	_, name := file.IsLocalDir(args[0])
-
-	// convert to id
-	machineID := ToID(name)
-
-	// already exists?
-	if !providerpkg.MachineExists(devsyConfig.DefaultContext, machineID) {
-		return ""
-	}
-
-	return machineID
 }
 
 // GetMachine creates a machine client.

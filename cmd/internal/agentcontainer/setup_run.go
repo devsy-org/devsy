@@ -7,14 +7,14 @@ import (
 	"encoding/json"
 	"os"
 
-	"github.com/devsy-org/devsy/pkg/agent/tunnel"
-	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
+	"github.com/devsy-org/devsy/internal/agent/tunnel"
+	"github.com/devsy-org/devsy/internal/agent/tunnelserver"
+	"github.com/devsy-org/devsy/internal/devcontainer/setup"
+	"github.com/devsy-org/devsy/internal/secretmask"
+	"github.com/devsy-org/devsy/internal/workspacelogs"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/devcontainer/setup"
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/secretmask"
-	"github.com/devsy-org/devsy/pkg/workspacelogs"
 )
 
 // setupRunRef is the non-secret reference a background worker uses to join the

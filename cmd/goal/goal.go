@@ -14,18 +14,22 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/workspace/up"
+	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/goal"
-	"github.com/devsy-org/devsy/pkg/clierr"
+	"github.com/devsy-org/devsy/internal/output"
 	"github.com/spf13/cobra"
 )
 
-const long = `Turn one goal into a delivered change, with the proof attached (experimental).
+const long = `Run an agent task to the finish: give a goal, get a checked branch (experimental).
 
-Devsy has an agent write the change in its own workspace, then checks the result
+Where "devsy agent start" leaves an agent working and you judge the result,
+"devsy agent run" waits and judges it for you. Devsy has an agent write the
+change in its own workspace, then checks the result
 itself: in a clean copy, as a running version, and in pictures of every page
 before and after. Nothing the writing agent says counts as proof. The project
-describes how it is built and checked in .devsy/delivery.json, which is read
-from the base commit and may not be changed by the agent.
+describes how it is built and checked in .devsy/delivery.json, the same file
+"devsy branch merge" uses. It is read from the base commit and may not be
+changed by the agent.
 
 The result is a branch goal/<id>, a record of every check with who made it, and
 a report page. The same evidence is attached to the repository under
@@ -37,17 +41,17 @@ again with --answer.`
 
 const example = `- A goal, a real agent, and a second agent that writes the checks:
 
-    $ devsy goal run --goal "Show a yearly price on the pricing page" \
+    $ devsy agent run --goal "Show a yearly price on the pricing page" \
         --agent claude --planner codex --pass-env ANTHROPIC_API_KEY --pass-env CODEX_API_KEY
 
 - Your own checks instead of a planner:
 
-    $ devsy goal run --goal "Show a yearly price on the pricing page" --agent claude \
+    $ devsy agent run --goal "Show a yearly price on the pricing page" --agent claude \
         --check 'yearly=curl -fsS "$DEVSY_URL/pricing.html" | grep -q "a year"' --page /pricing.html
 
 - Check that a record still matches its evidence:
 
-    $ devsy goal verify ~/.devsy/goals/show-a-yearly-price`
+    $ devsy agent verify ~/.devsy/goals/show-a-yearly-price`
 
 const (
 	exitRejected    = 2
@@ -56,17 +60,6 @@ const (
 )
 
 var slugPattern = regexp.MustCompile(`[^a-z0-9]+`)
-
-func NewGoalCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
-	goalCmd := &cobra.Command{
-		Use:     "goal",
-		Short:   "Turn one goal into a delivered change with proof (experimental)",
-		Long:    long,
-		Example: example,
-	}
-	goalCmd.AddCommand(newRunCmd(globalFlags), newVerifyCmd())
-	return goalCmd
-}
 
 type runCmd struct {
 	file          string
@@ -88,15 +81,16 @@ type runCmd struct {
 	fallbackImage string
 	onThisMachine bool
 	fresh         bool
-	asJSON        bool
 }
 
-func newRunCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
+func NewRunCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd := &runCmd{}
 	c := &cobra.Command{
-		Use:   "run",
-		Short: "Have an agent reach a goal and check the result independently",
-		Args:  cobra.NoArgs,
+		Use:     "run",
+		Short:   "Have an agent reach a goal, wait, and check the result independently",
+		Long:    long,
+		Example: example,
+		Args:    cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			ctx, cancel := up.WithSignals(c.Context())
 			defer cancel()
@@ -123,7 +117,6 @@ func newRunCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	f.StringVar(&cmd.fallbackImage, "fallback-image", "", "Image for the workspaces when the project has no dev container")
 	f.BoolVar(&cmd.onThisMachine, "on-this-machine", false, "Run the agent command and the project's commands here, not in workspaces")
 	f.BoolVar(&cmd.fresh, "fresh", false, "Ignore a saved result for this task")
-	f.BoolVar(&cmd.asJSON, "json", false, "Print the record as JSON")
 	return c
 }
 
@@ -214,7 +207,11 @@ func (cmd *runCmd) run(ctx context.Context, globalFlags *flags.GlobalFlags, stdo
 	if err != nil {
 		return err
 	}
-	if cmd.asJSON {
+	mode, err := output.ResolveMode(globalFlags.ResultFormat)
+	if err != nil {
+		return err
+	}
+	if mode == output.ModeJSON {
 		encoder := json.NewEncoder(stdout)
 		encoder.SetIndent("", "  ")
 		if err := encoder.Encode(record); err != nil {
@@ -244,10 +241,10 @@ func printRecord(out io.Writer, record *goal.Record) {
 	_, _ = fmt.Fprintf(out, "Evidence: %s in the repository\n", record.EvidenceRef)
 }
 
-func newVerifyCmd() *cobra.Command {
+func NewVerifyCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "verify <evidence folder>",
-		Short: "Check that a goal's record still matches its evidence",
+		Short: "Check that the record of an agent run still matches its evidence",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {
 			problems, err := goal.Verify(args[0])

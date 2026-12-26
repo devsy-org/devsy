@@ -11,8 +11,8 @@ import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/workspace/up"
 	"github.com/devsy-org/devsy/internal/compare"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/spf13/cobra"
 )
 
@@ -170,7 +170,15 @@ func (cmd *runCmd) load(
 	})
 	if len(changed) > 0 {
 		return nil, fmt.Errorf("comparison %s already exists: resume it without %v, "+
-			"or delete it with 'devsy compare delete %s'", name, changed, name)
+			"or delete it with 'devsy agent compare delete %s'", name, changed, name)
+	}
+	cmd.override(c, existing)
+	return existing, nil
+}
+
+func (cmd *runCmd) override(c *cobra.Command, existing *compare.Comparison) {
+	if cmd.global.Provider != "" {
+		existing.Options.Provider = cmd.global.Provider
 	}
 	if c.Flags().Changed(names.Parallel) {
 		existing.Options.Parallel = min(max(cmd.options.Parallel, 1), compare.MaxParallel)
@@ -178,11 +186,11 @@ func (cmd *runCmd) load(
 	if c.Flags().Changed(names.Timeout) {
 		existing.Options.Timeout = max(cmd.options.Timeout, time.Second)
 	}
-	return existing, nil
 }
 
 func (cmd *runCmd) create(ctx context.Context, name string) (*compare.Comparison, error) {
 	options := cmd.options
+	options.Provider = cmd.global.Provider
 	var err error
 	if options.Task, err = cmd.task(); err != nil {
 		return nil, err

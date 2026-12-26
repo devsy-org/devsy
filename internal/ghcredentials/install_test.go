@@ -194,7 +194,10 @@ func TestInstallWrapperPreservesOriginalAndUpdates(t *testing.T) {
 			case testRelativeLink:
 				require.NoError(t, os.Symlink(testOriginalName, path))
 			}
-			require.NoError(t, installWrapper(path, "/devsy first", 12049))
+			require.NoError(
+				t,
+				installWrapperContext(context.Background(), path, "/devsy first", 12049),
+			)
 			backup := path + backupSuffix
 			original, err := readFile(backup)
 			require.NoError(t, err)
@@ -208,7 +211,10 @@ func TestInstallWrapperPreservesOriginalAndUpdates(t *testing.T) {
 					require.Equal(t, target, link)
 				}
 			}
-			require.NoError(t, installWrapper(path, "/devsy second", 12050))
+			require.NoError(
+				t,
+				installWrapperContext(context.Background(), path, "/devsy second", 12050),
+			)
 			original, err = readFile(backup)
 			require.NoError(t, err)
 			require.Equal(t, first, original)
@@ -219,7 +225,10 @@ func TestInstallWrapperPreservesOriginalAndUpdates(t *testing.T) {
 			require.NoError(t, os.Remove(path))
 			second := []byte("#!/bin/sh\nprintf second")
 			writeTestExecutable(t, path, second)
-			require.NoError(t, installWrapper(path, testInstallBinary, 12049))
+			require.NoError(
+				t,
+				installWrapperContext(context.Background(), path, testInstallBinary, 12049),
+			)
 			original, err = readFile(backup)
 			require.NoError(t, err)
 			require.Equal(t, second, original)
@@ -229,13 +238,13 @@ func TestInstallWrapperPreservesOriginalAndUpdates(t *testing.T) {
 
 func TestInstallWrapperWithoutOriginalAndInterruptedMove(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "gh")
-	require.NoError(t, installWrapper(path, testInstallBinary, 12049))
+	require.NoError(t, installWrapperContext(context.Background(), path, testInstallBinary, 12049))
 	_, err := os.Lstat(path + backupSuffix)
 	require.ErrorIs(t, err, os.ErrNotExist)
 	require.NoError(t, os.Remove(path))
 	original := []byte("#!/bin/sh\nprintf preserved")
 	writeTestExecutable(t, path+backupSuffix, original)
-	require.NoError(t, installWrapper(path, testInstallBinary, 12049))
+	require.NoError(t, installWrapperContext(context.Background(), path, testInstallBinary, 12049))
 	got, err := readFile(path + backupSuffix)
 	require.NoError(t, err)
 	require.Equal(t, original, got)
@@ -248,7 +257,9 @@ func TestInstallWrapperConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan error, 8)
 	for range 8 {
-		wg.Go(func() { errs <- installWrapper(path, testInstallBinary, 12049) })
+		wg.Go(
+			func() { errs <- installWrapperContext(context.Background(), path, testInstallBinary, 12049) },
+		)
 	}
 	wg.Wait()
 	close(errs)
@@ -266,7 +277,7 @@ func TestInstallWrapperFailurePreservesOriginal(t *testing.T) {
 	original := []byte("#!/bin/sh\nprintf original")
 	writeTestExecutable(t, path, original)
 	require.NoError(t, os.Mkdir(path+backupSuffix, 0o700))
-	require.Error(t, installWrapper(path, testInstallBinary, 12049))
+	require.Error(t, installWrapperContext(context.Background(), path, testInstallBinary, 12049))
 	got, err := readFile(path)
 	require.NoError(t, err)
 	require.Equal(t, original, got)
@@ -285,7 +296,10 @@ func TestRealBinaryRespectsPATHAndBackup(t *testing.T) {
 		require.NoError(t, os.Mkdir(dir, 0o700))
 	}
 	wrapper := filepath.Join(standard, "gh")
-	require.NoError(t, installWrapper(wrapper, testInstallBinary, 12049))
+	require.NoError(
+		t,
+		installWrapperContext(context.Background(), wrapper, testInstallBinary, 12049),
+	)
 	later := filepath.Join(late, "gh")
 	writeTestExecutable(t, later, []byte(testExitScript))
 	t.Setenv("PATH", standard+string(os.PathListSeparator)+late)
@@ -318,7 +332,10 @@ func TestRealBinaryRespectsPATHAndBackup(t *testing.T) {
 func TestRealBinaryUsesBackupOutsidePATH(t *testing.T) {
 	dir := t.TempDir()
 	wrapper := filepath.Join(dir, "gh")
-	require.NoError(t, installWrapper(wrapper, testInstallBinary, 12049))
+	require.NoError(
+		t,
+		installWrapperContext(context.Background(), wrapper, testInstallBinary, 12049),
+	)
 	t.Setenv("PATH", t.TempDir())
 	_, err := realBinary(wrapper)
 	require.ErrorIs(t, err, exec.ErrNotFound)

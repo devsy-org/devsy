@@ -2,7 +2,7 @@ package container
 
 import (
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/envfile"
+	"github.com/devsy-org/devsy/internal/envfile"
 	"github.com/spf13/cobra"
 )
 

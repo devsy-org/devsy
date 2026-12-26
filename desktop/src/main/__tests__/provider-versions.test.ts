@@ -57,4 +57,57 @@ describe("checkProviderUpdates", () => {
       "--no-cache",
     ])
   })
+
+  it("offers the newest version that fits and names the one held back", async () => {
+    const cli = {
+      run: vi.fn(async () => [
+        { tag: "v2.0.0", requires: ">=1.34.0", compatible: false },
+        { tag: "v1.6.0", compatible: true },
+        { tag: "v1.5.0", current: true },
+      ]),
+    }
+
+    await expect(
+      checkProviderUpdates(cli as never, [{ name: "aws" }]),
+    ).resolves.toEqual({
+      aws: {
+        current: "v1.5.0",
+        latest: "v1.6.0",
+        updateAvailable: true,
+        unsupported: false,
+        blocked: "v2.0.0",
+        blockedRequires: ">=1.34.0",
+      },
+    })
+  })
+
+  it("offers no update when only versions that do not fit are newer", async () => {
+    const cli = {
+      run: vi.fn(async () => [
+        { tag: "v2.0.0", requires: ">=1.34.0", compatible: false },
+        { tag: "v1.5.0", current: true },
+      ]),
+    }
+
+    const result = await checkProviderUpdates(cli as never, [{ name: "aws" }])
+
+    expect(result.aws?.updateAvailable).toBe(false)
+    expect(result.aws?.latest).toBe("v1.5.0")
+    expect(result.aws?.blocked).toBe("v2.0.0")
+  })
+})
+
+describe("a version newer than the latest release", () => {
+  it("is not offered an update to the older latest release", async () => {
+    const cli = {
+      run: vi.fn(async () => [
+        { tag: "v2.0.0-beta.1", current: true },
+        { tag: "v1.6.0", compatible: true },
+      ]),
+    }
+
+    const result = await checkProviderUpdates(cli as never, [{ name: "aws" }])
+
+    expect(result.aws?.updateAvailable).toBe(false)
+  })
 })

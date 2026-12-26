@@ -150,6 +150,8 @@ const (
 
 	EnvProviderCatalogURL = EnvPrefix + "CATALOG_URL"
 
+	EnvVersion = EnvPrefix + "VERSION"
+
 	// EnvProviderWorkspaceID is the workspace identifier passed to providers.
 	EnvProviderWorkspaceID = "WORKSPACE_ID"
 

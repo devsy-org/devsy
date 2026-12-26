@@ -10,15 +10,15 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	agentd "github.com/devsy-org/devsy/internal/daemon/agent"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/port"
+	"github.com/devsy-org/devsy/internal/sharedfile"
 	"github.com/devsy-org/devsy/internal/ssh"
-	agentd "github.com/devsy-org/devsy/pkg/daemon/agent"
-	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/internal/stdio"
+	"github.com/devsy-org/devsy/internal/token"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/sharedfile"
 	sshserver "github.com/devsy-org/devsy/pkg/ssh/server"
-	"github.com/devsy-org/devsy/pkg/stdio"
-	"github.com/devsy-org/devsy/pkg/token"
 	"github.com/spf13/cobra"
 )
 
@@ -271,16 +271,4 @@ func decodeBase64Bytes(encoded, label string) ([]byte, error) {
 
 func ensureActivityFile(path string) error {
 	return sharedfile.EnsureMode(path, activityFileMode)
-}
-
-// touchActivityFile records discrete legacy activity (for example fleet-server).
-func touchActivityFile(path string) {
-	if err := ensureActivityFile(path); err != nil {
-		log.Errorf("touch activity file: ensure file: %v", err)
-		return
-	}
-	now := time.Now()
-	if err := os.Chtimes(path, now, now); err != nil {
-		log.Errorf("touch activity file: %v", err)
-	}
 }

@@ -485,9 +485,9 @@ func TestApplicationCodeUsesManagedSSHDialer(t *testing.T) {
 	managedCallSites := []string{
 		"cmd/machine/ssh.go",
 		"cmd/workspace/ssh.go",
-		"pkg/devcontainer/sshtunnel/sshtunnel.go",
-		"pkg/tunnel/container.go",
-		"pkg/tunnel/direct.go",
+		"internal/devcontainer/sshtunnel/sshtunnel.go",
+		"internal/tunnel/container.go",
+		"internal/tunnel/direct.go",
 	}
 	for _, callSite := range managedCallSites {
 		path := filepath.Join(root, callSite)

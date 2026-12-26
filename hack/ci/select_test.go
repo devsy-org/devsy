@@ -75,7 +75,7 @@ func (s *selectionSuite) TestGlobBoundaries() {
 		{"duplicate slash", "cmd//mcp/**", "cmd/mcp//serve.go", true},
 		{"character class", "pkg/[ab]/*.go", "pkg/a/file.go", true},
 		{"character class boundary", "pkg/[ab]/*.go", "pkg/c/file.go", false},
-		{"invalid pattern", "pkg/[", "pkg/file.go", false},
+		{"invalid pattern", "pkg/[", "internal/file.go", false},
 		{"empty changed path", selectionGlobstar, "", false},
 		{"absolute changed path", selectionGlobstar, "/cmd/mcp/serve.go", false},
 		{"parent changed path", selectionGlobstar, "../cmd/mcp/serve.go", false},
@@ -233,7 +233,7 @@ func (s *selectionSuite) TestInactivityImplementationSelectsLongRunningSuite() {
 	s.Require().NoError(err)
 	for _, file := range []string{
 		"cmd/internal/agentcontainer/daemon.go",
-		"pkg/daemon/agent/lifecycle_monitor.go",
+		"internal/daemon/agent/lifecycle_monitor.go",
 	} {
 		opts := selectionOptions{
 			secretAvailable: true,

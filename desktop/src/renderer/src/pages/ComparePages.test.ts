@@ -1,0 +1,208 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/svelte"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  compareDiff,
+  compareKeep,
+  compareList,
+  compareStart,
+  compareStatus,
+} from "$lib/ipc/commands.js"
+import { goto } from "$lib/router.js"
+import { providers, providersLoading } from "$lib/stores/providers.js"
+import type { Comparison } from "$shared/compare.js"
+import CompareDetailPage from "./CompareDetailPage.svelte"
+import ComparePage from "./ComparePage.svelte"
+
+vi.mock("$lib/ipc/commands.js", () => ({
+  compareList: vi.fn(),
+  compareStatus: vi.fn(),
+  compareDiff: vi.fn(),
+  compareStart: vi.fn(),
+  compareKeep: vi.fn(),
+  compareResume: vi.fn(),
+  compareAnswer: vi.fn(),
+  compareCancel: vi.fn(),
+  compareDelete: vi.fn(),
+  comparePickRepository: vi.fn(),
+}))
+vi.mock("$lib/router.js", async () => {
+  const { readable } = await import("svelte/store")
+  return { goto: vi.fn(), querystring: readable("source=%2Frepo") }
+})
+vi.mock("$lib/stores/toasts.js", () => ({
+  toasts: { success: vi.fn(), error: vi.fn() },
+}))
+
+const finished: Comparison = {
+  name: "tax",
+  created: "2026-01-01T00:00:00Z",
+  baseBranch: "main",
+  options: {
+    task: "Add tax",
+    agents: [],
+    tries: 1,
+    source: "/repo",
+  },
+  candidates: [
+    {
+      id: "quick",
+      agent: "quick",
+      try: 1,
+      state: "changed",
+      files: 1,
+      insertions: 2,
+      deletions: 1,
+      tests: "failed",
+    },
+    { id: "slow", agent: "slow", try: 1, state: "no_login" },
+  ],
+  review: [
+    {
+      id: "quick",
+      files: [{ path: "a.py", status: "modified", added: 2, removed: 1 }],
+      watch: ["tests failed"],
+    },
+  ],
+}
+
+describe("compare screens", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(compareList).mockResolvedValue([finished])
+    vi.mocked(compareStatus).mockResolvedValue(finished)
+    vi.mocked(compareDiff).mockResolvedValue("+added line\n")
+  })
+  afterEach(cleanup)
+
+  it("lists comparisons with their state", async () => {
+    render(ComparePage)
+    expect(await screen.findByText("tax")).toBeTruthy()
+    expect(screen.getByText("Ready to review")).toBeTruthy()
+    expect(screen.getByText("Not signed in")).toBeTruthy()
+  })
+
+  it("opens the form for a repository passed in the address and checks it", async () => {
+    render(ComparePage)
+    const source = (await screen.findByLabelText(
+      "Repository",
+    )) as HTMLInputElement
+    expect(source.value).toBe("/repo")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start comparison" }),
+    )
+    expect(await screen.findByRole("alert")).toBeTruthy()
+    expect(compareStart).not.toHaveBeenCalled()
+  })
+
+  it("starts a comparison and opens it", async () => {
+    vi.mocked(compareStart).mockImplementation(async () => {
+      vi.mocked(compareList).mockResolvedValue([
+        finished,
+        { ...finished, name: "add-sales-tax" },
+      ])
+    })
+    render(ComparePage)
+    await fireEvent.input(await screen.findByLabelText("Task"), {
+      target: { value: "Add sales tax" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start comparison" }),
+    )
+    await waitFor(() =>
+      expect(compareStart).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "add-sales-tax",
+          source: "/repo",
+          task: "Add sales tax",
+          agents: ["codex"],
+          tries: 1,
+        }),
+      ),
+    )
+    await waitFor(() =>
+      expect(goto).toHaveBeenCalledWith("/compare/add-sales-tax"),
+    )
+  })
+
+  it("shows each candidate, its warnings and its change", async () => {
+    render(CompareDetailPage, { params: { name: "tax" } })
+    expect(await screen.findByText("Made a change")).toBeTruthy()
+    expect(screen.getByText("tests failed")).toBeTruthy()
+    expect(screen.getByText("Not signed in")).toBeTruthy()
+    await waitFor(() =>
+      expect(compareDiff).toHaveBeenCalledWith("tax", "quick", undefined),
+    )
+    expect(await screen.findByText("+added line")).toBeTruthy()
+    expect(
+      screen.getAllByRole("button", { name: "Keep this one" }),
+    ).toHaveLength(1)
+  })
+
+  it("keeps a candidate only after confirming", async () => {
+    vi.mocked(compareKeep).mockResolvedValue()
+    render(CompareDetailPage, { params: { name: "tax" } })
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Keep this one" }),
+    )
+    expect(compareKeep).not.toHaveBeenCalled()
+    await fireEvent.click(await screen.findByRole("button", { name: "Keep" }))
+    await waitFor(() =>
+      expect(compareKeep).toHaveBeenCalledWith("tax", "quick"),
+    )
+  })
+
+  it("lets the person choose when no provider is the default", async () => {
+    providers.set([
+      { name: "docker", state: { initialized: true } },
+      { name: "kubernetes", state: { initialized: true } },
+    ] as never)
+    providersLoading.set(false)
+    render(ComparePage)
+    await fireEvent.input(await screen.findByLabelText("Task"), {
+      target: { value: "Add sales tax" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+    const submit = screen.getByRole("button", { name: "Start comparison" })
+    await fireEvent.click(submit)
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Choose a provider",
+    )
+    expect(compareStart).not.toHaveBeenCalled()
+    await fireEvent.click(screen.getByRole("button", { name: "kubernetes" }))
+    await fireEvent.click(submit)
+    await waitFor(() =>
+      expect(compareStart).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: "kubernetes" }),
+      ),
+    )
+    providers.set([])
+    providersLoading.set(true)
+  })
+
+  it("asks for a provider before a comparison can start", async () => {
+    providers.set([])
+    providersLoading.set(false)
+    render(ComparePage)
+    const start = await screen.findByRole("button", {
+      name: "Start comparison",
+    })
+    expect((start as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole("link", { name: "Go to Providers" })).toBeTruthy()
+    providersLoading.set(true)
+  })
+
+  it("holds keep while the run is still going", async () => {
+    vi.mocked(compareStatus).mockResolvedValue({ ...finished, running: true })
+    render(CompareDetailPage, { params: { name: "tax" } })
+    const keep = await screen.findByRole("button", { name: "Keep this one" })
+    expect((keep as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(/once the other candidates finish/)).toBeTruthy()
+  })
+})

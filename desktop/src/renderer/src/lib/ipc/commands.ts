@@ -19,7 +19,12 @@ import type {
   SshKeyInfo,
   Workspace,
 } from "$lib/types/index.js"
+import type {
+  AgentTaskList,
+  AgentTaskStartRequest,
+} from "$shared/agent-tasks.js"
 import type { AppNavigationAcknowledgment } from "$shared/app-route.js"
+import type { CompareStartRequest, Comparison } from "$shared/compare.js"
 import type { ExpiryChoice, ExpiryPrompt } from "$shared/expiry.js"
 import type {
   LinuxDesktopIntegrationResult,
@@ -734,4 +739,124 @@ export async function removeLinuxDesktopIntegration(): Promise<LinuxDesktopInteg
   return invoke<LinuxDesktopIntegrationResult>(
     "remove_linux_desktop_integration",
   )
+}
+
+export async function compareList(): Promise<Comparison[]> {
+  return invoke<Comparison[]>("compare_list")
+}
+
+export async function compareStatus(name: string): Promise<Comparison> {
+  return invoke<Comparison>("compare_status", { name })
+}
+
+export async function compareDiff(
+  name: string,
+  candidate: string,
+  other?: string,
+): Promise<string> {
+  return invoke<string>("compare_diff", { name, candidate, other })
+}
+
+export async function compareLog(name: string): Promise<string> {
+  return invoke<string>("compare_log", { name })
+}
+
+export async function compareStart(
+  request: CompareStartRequest,
+): Promise<void> {
+  return invoke<void>("compare_start", { ...request })
+}
+
+export async function compareResume(
+  name: string,
+  retryFailed = false,
+): Promise<void> {
+  return invoke<void>("compare_resume", { name, retryFailed })
+}
+
+export async function compareKeep(
+  name: string,
+  candidate: string,
+): Promise<void> {
+  return invoke<void>("compare_keep", { name, candidate })
+}
+
+export async function compareAnswer(
+  name: string,
+  candidate: string,
+  text: string,
+): Promise<void> {
+  return invoke<void>("compare_answer", { name, candidate, text })
+}
+
+export async function compareCancel(name: string): Promise<void> {
+  return invoke<void>("compare_cancel", { name })
+}
+
+export async function compareDelete(
+  name: string,
+  force = false,
+): Promise<void> {
+  return invoke<void>("compare_delete", { name, force })
+}
+
+export async function comparePickRepository(): Promise<string | undefined> {
+  return invoke<string | undefined>("compare_pick_repository")
+}
+
+export async function agentTaskList(): Promise<AgentTaskList> {
+  return invoke<AgentTaskList>("agent_task_list")
+}
+
+export async function agentTaskRefresh(): Promise<void> {
+  return invoke<void>("agent_task_refresh")
+}
+
+export async function agentTaskStart(
+  request: AgentTaskStartRequest,
+): Promise<void> {
+  return invoke<void>("agent_task_start", { ...request })
+}
+
+export async function agentTaskAnswer(
+  workspace: string,
+  name: string,
+  text: string,
+): Promise<void> {
+  return invoke<void>("agent_task_answer", { workspace, name, text })
+}
+
+export async function agentTaskResume(
+  workspace: string,
+  name: string,
+): Promise<void> {
+  return invoke<void>("agent_task_resume", { workspace, name })
+}
+
+export async function agentTaskStop(
+  workspace: string,
+  name: string,
+): Promise<void> {
+  return invoke<void>("agent_task_stop", { workspace, name })
+}
+
+export async function agentTaskDiscard(
+  workspace: string,
+  name: string,
+): Promise<void> {
+  return invoke<void>("agent_task_discard", { workspace, name })
+}
+
+export async function agentTaskKeep(
+  workspace: string,
+  name: string,
+): Promise<void> {
+  return invoke<void>("agent_task_keep", { workspace, name })
+}
+
+export async function agentTaskDiff(
+  workspace: string,
+  name: string,
+): Promise<string> {
+  return invoke<string>("agent_task_diff", { workspace, name })
 }

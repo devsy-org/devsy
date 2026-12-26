@@ -38,7 +38,7 @@ function defaultState() {
           ],
         },
         state: { initialized: true },
-        default: true,
+        default: !process.env.MOCK_NO_DEFAULT_PROVIDER,
       },
       kubernetes: {
         config: {
@@ -369,7 +369,7 @@ function handleUp(args) {
   else complete()
 }
 
-// Handlers for `workspace task <verb>`, backing the up --detach flow above.
+// Handlers for `workspace operation <verb>`, backing the up --detach flow above.
 function handleTaskList() {
   out(Object.values(state.tasks))
 }
@@ -515,7 +515,7 @@ function handleTask(args) {
   const handlers = {
     list: () => handleTaskList(),
     ls: () => handleTaskList(),
-    get: () => handleTaskGet(rest),
+    status: () => handleTaskGet(rest),
     describe: () => handleTaskGet(rest),
     show: () => handleTaskGet(rest),
     logs: () => handleTaskLogs(rest),
@@ -528,7 +528,7 @@ function handleTask(args) {
   }
   const handler = handlers[verb]
   if (!handler) {
-    process.stderr.write(`mock-devsy: unknown task subcommand '${verb}'\n`)
+    process.stderr.write(`mock-devsy: unknown operation subcommand '${verb}'\n`)
     process.exit(2)
     return
   }
@@ -696,7 +696,7 @@ const workspaceHandlers = {
   status: handleStatus,
   ssh: handleSsh,
   up: handleUp,
-  task: handleTask,
+  operation: handleTask,
   start: handleStart,
   stop: handleStop,
   delete: handleDelete,
@@ -1279,6 +1279,16 @@ if (rawArgs[0] === "gateway") {
 
 const cmd = rawArgs[0] || ""
 emitDiagnostics(parseArgs(rawArgs).logLevel)
+
+if (cmd === "agent" && rawArgs[1] === "compare") {
+  require("./mock-compare.cjs")(rawArgs.slice(2), out)
+  return
+}
+
+if (cmd === "agent") {
+  require("./mock-agent.cjs")(rawArgs.slice(1), out)
+  return
+}
 
 // Canonical form: `devsy feature <verb> ...`
 if (cmd === "feature") {

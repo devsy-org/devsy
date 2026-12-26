@@ -17,7 +17,6 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
-  ScrollText,
   Square,
   SquareTerminal,
   Trash2,
@@ -26,7 +25,6 @@ import * as Tooltip from "$lib/components/ui/tooltip/index.js"
 import { Spinner } from "$lib/components/ui/spinner/index.js"
 import { Button } from "$lib/components/ui/button/index.js"
 import { Input } from "$lib/components/ui/input/index.js"
-import * as ButtonGroup from "$lib/components/ui/button-group/index.js"
 import { badgeVariants } from "$lib/components/ui/badge/index.js"
 import * as Command from "$lib/components/ui/command/index.js"
 import * as Popover from "$lib/components/ui/popover/index.js"
@@ -61,6 +59,8 @@ import {
   terminalWrite,
 } from "$lib/ipc/terminal.js"
 import AgentLauncher from "$lib/components/workspace/AgentLauncher.svelte"
+import BackgroundAgents from "$lib/components/workspace/BackgroundAgents.svelte"
+import { agentTasks } from "$lib/stores/agent-tasks.js"
 import { imageCatalog, loadImageCatalog } from "$lib/stores/imageCatalog.js"
 import { installedAgents, type LaunchableAgent } from "$lib/utils/agents.js"
 import {
@@ -940,9 +940,9 @@ async function savePresentation() {
       <Button variant="outline" size="sm" onclick={() => goto("/workspaces")}>Show all workspaces</Button>
     </div>
   {:else}
-    <section aria-label="Workspace status and actions" class="rounded-xl border bg-card p-5 sm:p-6">
-      <div class="flex flex-wrap items-start justify-between gap-4">
-        <div class="w-full min-w-0 space-y-3">
+    <section aria-label="Workspace status and actions" class="space-y-4 rounded-xl border bg-card p-5">
+      <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        <div class="min-w-0 space-y-1">
           <div class="flex flex-wrap items-center gap-3">
             <div class="flex min-w-0 max-w-full items-center gap-2">
             <h1 class="min-w-0 text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{workspaceDisplayLabel}</h1>
@@ -963,6 +963,75 @@ async function savePresentation() {
           {#if workspace.displayName || workspaceDisplayLabel !== id}
             <p class="text-sm text-muted-foreground [overflow-wrap:anywhere]">ID <span class="select-text font-mono text-foreground" data-slot="workspace-id-caption">{id}</span></p>
           {/if}
+        </div>
+      <div data-slot="workspace-actions" class="flex shrink-0 flex-wrap items-center gap-2">
+        <Button
+          variant={isRunning ? "outline" : "default"}
+          size="sm"
+          onclick={handleStart}
+          disabled={operationRunning || connecting || isRunning || isBusy || !isStopped}
+        >
+          {#if operationRunning && operationLabel === "Start"}<Spinner />{:else}<Play class="h-4 w-4" />{/if}
+          Start
+        </Button>
+
+        <Button variant={isRunning && currentIde !== "none" ? "default" : "outline"} size="sm" onclick={handleOpenIde} disabled={!isRunning || operationRunning || currentIde === "none"}>
+          {#if operationRunning && operationLabel === "Open IDE"}<Spinner />{:else}<Monitor class="h-4 w-4" />{/if}
+          Open IDE
+        </Button>
+        {#if sshSessionId && !sshExited}
+          <Button variant="secondary" size="sm" onclick={handleDisconnect}>
+            <SquareTerminal class="h-4 w-4" />
+            Disconnect
+          </Button>
+        {:else}
+          <Button variant={isRunning && currentIde === "none" ? "default" : "outline"} size="sm" onclick={async () => { if (sshSessionId) await handleDisconnect(); handleConnect() }} disabled={!isRunning || connecting}>
+            {#if connecting}<Spinner />{:else}<SquareTerminal class="h-4 w-4" />{/if}
+            Terminal
+          </Button>
+        {/if}
+
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={handleStop}
+          disabled={!workspaceJobInterruptible($workspaceJobs[id]) && (operationRunning || (!isRunning && !isBusy))}
+        >
+          {#if operationRunning && operationLabel === "Stop"}<Spinner />{:else}<Square class="h-4 w-4" />{/if}
+          Stop
+        </Button>
+
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger>
+            {#snippet child({ props })}
+              <Button {...props} variant="outline" size="icon-sm">
+                <Ellipsis class="h-4 w-4" />
+                <span class="sr-only">More actions</span>
+              </Button>
+            {/snippet}
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end">
+            <DropdownMenu.Item onclick={() => (confirmRebuildOpen = true)} disabled={operationRunning}>
+              <RotateCcw class="mr-2 h-4 w-4" />
+              Rebuild
+            </DropdownMenu.Item>
+            <DropdownMenu.Item onclick={() => (confirmResetOpen = true)} disabled={operationRunning}>
+              <RefreshCw class="mr-2 h-4 w-4" />
+              Reset
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item
+              class="text-destructive data-[highlighted]:text-destructive"
+              onclick={() => (confirmDeleteOpen = true)}
+              disabled={operationRunning && !workspaceJobInterruptible($workspaceJobs[id])}
+            >
+              <Trash2 class="mr-2 h-4 w-4" />
+              Delete
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+      </div>
+      </div>
 
           {#if editingPresentation}
             <form
@@ -1031,7 +1100,40 @@ async function savePresentation() {
             </form>
           {/if}
 
+      <div data-slot="workspace-state" class="space-y-3">
           <WorkspaceOperation {id} status={workspace.status} lastFailure={lastFailure?.id === id ? lastFailure.failure : undefined} density="expanded" onViewLogs={() => { viewLogsPinned = true; activeTab = "logs" }} />
+
+        {#if buildFailed}
+          <div data-slot="workspace-notice" class="flex flex-col gap-2 border-l-2 border-destructive pl-3 sm:flex-row sm:items-center sm:justify-between">
+            <p class="min-w-0 text-sm text-muted-foreground">You can repair devcontainer.json in a recovery container, where features and lifecycle commands are off, or retry the build.</p>
+            <div class="flex shrink-0 flex-wrap gap-2">
+              {#if operationLabel !== "Recovery"}
+                <Button variant="default" size="sm" onclick={handleRecovery} disabled={operationRunning}>
+                  <LifeBuoy class="h-4 w-4" />
+                  Reopen in Recovery Container
+                </Button>
+              {/if}
+              <Button variant="outline" size="sm" onclick={handleStart} disabled={operationRunning}>
+                <RefreshCw class="h-4 w-4" />
+                Retry
+              </Button>
+            </div>
+          </div>
+        {:else if inRecovery}
+          <div data-slot="workspace-notice" class="flex flex-col gap-2 border-l-2 border-amber-500 pl-3 sm:flex-row sm:items-center sm:justify-between">
+            <div class="min-w-0 text-sm">
+              <p class="flex items-center gap-2 font-medium text-amber-700 dark:text-amber-400"><LifeBuoy class="h-4 w-4 shrink-0" aria-hidden="true" />Running in recovery mode</p>
+              <p class="text-muted-foreground">Features and lifecycle commands are disabled. Fix devcontainer.json, then rebuild the full container.</p>
+            </div>
+            <Button variant="default" size="sm" class="shrink-0" onclick={handleRebuild} disabled={operationRunning}>
+              {#if operationRunning && operationLabel === "Rebuild"}<Spinner />{:else}<RotateCcw class="h-4 w-4" />{/if}
+              Rebuild full container
+            </Button>
+          </div>
+        {/if}
+
+        <FailedHookNotice context={logContext} workspaceId={id} workspaceUid={workspace.uid} busy={operationRunning} />
+      </div>
 
           <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
             <span>Provider <span class="font-medium text-foreground">{workspace.provider?.name ?? "Not configured"}</span></span>
@@ -1039,122 +1141,7 @@ async function savePresentation() {
             {#if workspace.context}<span>Context <span class="font-medium text-foreground">{workspace.context}</span></span>{/if}
             {#if workspace.expiresAt}<span data-slot="workspace-expiry">{workspace.onExpiry === "delete" && !workspace.imported ? "Deletes" : "Stops"} after <span class="font-medium text-foreground">{formatTimestamp(workspace.expiresAt)}</span></span>{/if}
           </div>
-
-        </div>
-
-        <div class="flex w-full flex-wrap items-center gap-2 border-t pt-4">
-          <Button
-            variant={isRunning ? "outline" : "default"}
-            size="sm"
-            onclick={handleStart}
-            disabled={operationRunning || connecting || isRunning || isBusy || !isStopped}
-          >
-            {#if operationRunning && operationLabel === "Start"}<Spinner />{:else}<Play class="h-4 w-4" />{/if}
-            Start
-          </Button>
-
-          <Button variant={isRunning && currentIde !== "none" ? "default" : "outline"} size="sm" onclick={handleOpenIde} disabled={!isRunning || operationRunning || currentIde === "none"}>
-            {#if operationRunning && operationLabel === "Open IDE"}<Spinner />{:else}<Monitor class="h-4 w-4" />{/if}
-            Open IDE
-          </Button>
-          {#if sshSessionId && !sshExited}
-            <Button variant="secondary" size="sm" onclick={handleDisconnect}>
-              <SquareTerminal class="h-4 w-4" />
-              Disconnect
-            </Button>
-          {:else}
-            <Button variant={isRunning && currentIde === "none" ? "default" : "outline"} size="sm" onclick={async () => { if (sshSessionId) await handleDisconnect(); handleConnect() }} disabled={!isRunning || connecting}>
-              {#if connecting}<Spinner />{:else}<SquareTerminal class="h-4 w-4" />{/if}
-              SSH Terminal
-            </Button>
-          {/if}
-
-          <Button
-            variant="outline"
-            size="sm"
-            onclick={handleStop}
-            disabled={!workspaceJobInterruptible($workspaceJobs[id]) && (operationRunning || (!isRunning && !isBusy))}
-          >
-            {#if operationRunning && operationLabel === "Stop"}<Spinner />{:else}<Square class="h-4 w-4" />{/if}
-            Stop
-          </Button>
-
-          <DropdownMenu.Root>
-            <DropdownMenu.Trigger>
-              {#snippet child({ props })}
-                <Button {...props} variant="outline" size="icon-sm">
-                  <Ellipsis class="h-4 w-4" />
-                  <span class="sr-only">More actions</span>
-                </Button>
-              {/snippet}
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Content align="end">
-              <DropdownMenu.Item onclick={() => (confirmRebuildOpen = true)} disabled={operationRunning}>
-                <RotateCcw class="mr-2 h-4 w-4" />
-                Rebuild
-              </DropdownMenu.Item>
-              <DropdownMenu.Item onclick={() => (confirmResetOpen = true)} disabled={operationRunning}>
-                <RefreshCw class="mr-2 h-4 w-4" />
-                Reset
-              </DropdownMenu.Item>
-              <DropdownMenu.Separator />
-              <DropdownMenu.Item
-                class="text-destructive data-[highlighted]:text-destructive"
-                onclick={() => (confirmDeleteOpen = true)}
-                disabled={operationRunning && !workspaceJobInterruptible($workspaceJobs[id])}
-              >
-                <Trash2 class="mr-2 h-4 w-4" />
-                Delete
-              </DropdownMenu.Item>
-            </DropdownMenu.Content>
-          </DropdownMenu.Root>
-        </div>
-      </div>
     </section>
-
-    {#if buildFailed}
-      <div class="flex flex-col gap-3 rounded-lg border border-destructive/30 bg-destructive/10 p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div class="flex items-start gap-2 text-sm">
-          <LifeBuoy class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-          <div>
-            <p class="font-medium text-destructive">Dev container build failed</p>
-            <p class="text-muted-foreground">Open a recovery container (features and lifecycle commands disabled) to repair devcontainer.json, or retry the build.</p>
-          </div>
-        </div>
-        <ButtonGroup.Root class="shrink-0">
-          {#if operationLabel !== "Recovery"}
-            <Button variant="default" size="sm" onclick={handleRecovery} disabled={operationRunning}>
-              <LifeBuoy class="h-4 w-4" />
-              Reopen in Recovery Container
-            </Button>
-          {/if}
-          <Button variant="outline" size="sm" onclick={handleStart} disabled={operationRunning}>
-            <RefreshCw class="h-4 w-4" />
-            Retry
-          </Button>
-          <Button variant="outline" size="sm" onclick={() => (activeTab = "logs")}>
-            <ScrollText class="h-4 w-4" />
-            Show Log
-          </Button>
-        </ButtonGroup.Root>
-      </div>
-    {:else if inRecovery}
-      <div class="flex flex-col gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div class="flex items-start gap-2 text-sm">
-          <LifeBuoy class="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
-          <div>
-            <p class="font-medium text-amber-700 dark:text-amber-400">Running in recovery mode</p>
-            <p class="text-muted-foreground">Features and lifecycle commands are disabled. Fix devcontainer.json, then rebuild the full container.</p>
-          </div>
-        </div>
-        <Button variant="default" size="sm" onclick={handleRebuild} disabled={operationRunning}>
-          {#if operationRunning && operationLabel === "Rebuild"}<Spinner />{:else}<RotateCcw class="h-4 w-4" />{/if}
-          Rebuild full container
-        </Button>
-      </div>
-    {/if}
-
-    <FailedHookNotice context={logContext} workspaceId={id} workspaceUid={workspace.uid} busy={operationRunning} />
 
     <Tabs.Root bind:value={activeTab} class="min-h-0 flex-1 overflow-hidden">
       <Tabs.List class="h-9 w-fit">
@@ -1164,9 +1151,14 @@ async function savePresentation() {
       </Tabs.List>
 
       <Tabs.Content value="overview" class="min-h-0 overflow-y-auto">
+        {#if isRunning || $agentTasks.tasks.some((task) => task.workspace === id)}
+          <div class="mt-4">
+            <BackgroundAgents workspaceId={id} running={isRunning} {agents} />
+          </div>
+        {/if}
         {#if isRunning && agents.length > 0}
           <div class="mt-4">
-            <AgentLauncher {agents} disabled={connecting || operationRunning} onOpen={openAgent} />
+            <AgentLauncher {agents} disabled={connecting || operationRunning} onOpen={openAgent} compareSource={workspace.source?.localFolder ?? ""} />
           </div>
         {/if}
         <div class="mt-4 grid gap-5 lg:grid-cols-2">

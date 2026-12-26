@@ -91,7 +91,7 @@ func stopTree(cfg configuration, tree *processTree, exited <-chan error) error {
 	if err := tree.Kill(); err != nil {
 		return err
 	}
-	<-exited
+	<-exited //nolint:errcheck
 	return nil
 }
 

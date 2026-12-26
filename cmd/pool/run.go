@@ -13,9 +13,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/clierr"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/pool/session"
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/pool/session"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 )
@@ -219,6 +219,9 @@ func (o runOutput) readFrames(r io.Reader) error {
 			return errors.New("invalid pool run frame")
 		}
 		if frame.Type == "exit" {
+			if frame.Message != "" {
+				_, _ = fmt.Fprintln(o.stderr, "pool run: "+frame.Message)
+			}
 			return frame.exit()
 		}
 		if err := o.writeFrame(frame); err != nil {

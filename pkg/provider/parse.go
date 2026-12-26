@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/blang/semver/v4"
-	"github.com/devsy-org/devsy/pkg/types"
+	"github.com/devsy-org/devsy/internal/types"
 	"sigs.k8s.io/yaml"
 )
 
@@ -40,6 +40,7 @@ func ParseAuthorProvider(reader io.Reader) (*ProviderConfig, error) {
 	parsedConfig.IconRevision = ""
 	parsedConfig.Source.ResolvedRef = ""
 	parsedConfig.Source.ResolvedManifestURL = ""
+	parsedConfig.Source.PreviousRef = ""
 
 	return parsedConfig, nil
 }
@@ -70,6 +71,10 @@ func validate(config *ProviderConfig) error {
 	}
 
 	if err := validateProviderVersion(config.Version); err != nil {
+		return err
+	}
+
+	if err := validateRequirements(config.Requires); err != nil {
 		return err
 	}
 

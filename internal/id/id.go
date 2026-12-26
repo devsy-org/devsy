@@ -9,10 +9,6 @@ import (
 
 var dockerImageNameRegEx = regexp.MustCompile(`[^a-z0-9\-_]+`)
 
-func SafeConcatName(name ...string) string {
-	return SafeConcatNameMax(name, 63)
-}
-
 func SafeConcatNameMax(name []string, maxLen int) string {
 	fullPath := strings.Join(name, "-")
 	if len(fullPath) > maxLen {

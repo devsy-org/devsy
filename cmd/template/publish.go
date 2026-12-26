@@ -2,11 +2,10 @@ package template
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/internal/ocipublish"
-	"github.com/devsy-org/devsy/pkg/image"
+	"github.com/devsy-org/devsy/internal/image"
 	"github.com/spf13/cobra"
 )
 
@@ -14,10 +13,6 @@ type PublishFlags = ocipublish.Flags
 
 func NewPublishCmd(_ *flags.GlobalFlags) *cobra.Command {
 	return ocipublish.NewCmd(templatePublishSpec())
-}
-
-func runPublish(f *PublishFlags) error {
-	return ocipublish.Run(f, templatePublishSpec(), os.Stdout)
 }
 
 func templatePublishSpec() ocipublish.Spec {

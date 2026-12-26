@@ -9,9 +9,9 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/e2e/framework"
+	docker "github.com/devsy-org/devsy/internal/docker"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	docker "github.com/devsy-org/devsy/pkg/docker"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 )

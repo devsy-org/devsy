@@ -9,8 +9,8 @@ import (
 	"sort"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	secrets2 "github.com/devsy-org/devsy/internal/secrets"
 	"github.com/devsy-org/devsy/pkg/config"
-	secrets2 "github.com/devsy-org/devsy/pkg/secrets"
 	"github.com/spf13/cobra"
 )
 

@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/e2e/framework"
+	docker "github.com/devsy-org/devsy/internal/docker"
+	"github.com/devsy-org/devsy/internal/scanner"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
-	docker "github.com/devsy-org/devsy/pkg/docker"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/scanner"
 	"github.com/onsi/ginkgo/v2"
 )
 

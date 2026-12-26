@@ -17,7 +17,10 @@ import { initProviders, destroyProviders } from "$lib/stores/providers.js"
 import { initMachines, destroyMachines } from "$lib/stores/machines.js"
 import { initContexts, destroyContexts } from "$lib/stores/contexts.js"
 import { initSecrets } from "$lib/stores/secrets.js"
+import { destroyAgentTasks, initAgentTasks } from "$lib/stores/agent-tasks.js"
+import { destroyComparisons, initComparisons } from "$lib/stores/comparisons.js"
 import { initEnv } from "$lib/stores/env.js"
+import { loadImageCatalog } from "$lib/stores/imageCatalog.js"
 import {
   initDesktopSettingsListener,
   initSettings,
@@ -59,6 +62,8 @@ import VariablesPage from "./pages/VariablesPage.svelte"
 import SettingsPage from "./pages/SettingsPage.svelte"
 import SshKeysPage from "./pages/SshKeysPage.svelte"
 import TerminalsPage from "./pages/TerminalsPage.svelte"
+import ComparePage from "./pages/ComparePage.svelte"
+import CompareDetailPage from "./pages/CompareDetailPage.svelte"
 import NotFoundPage from "./pages/NotFoundPage.svelte"
 
 const routes = {
@@ -78,6 +83,8 @@ const routes = {
   "/settings": SettingsPage,
   "/ssh-keys": SshKeysPage,
   "/terminals": TerminalsPage,
+  "/compare": ComparePage,
+  "/compare/:name": CompareDetailPage,
   "*": NotFoundPage,
 }
 
@@ -127,6 +134,7 @@ function normalizeAnalyticsPath(path: string): string {
   if (path !== "/providers/add" && /^\/providers\/[^/]+$/.test(path))
     return "/providers/:id"
   if (/^\/machines\/[^/]+$/.test(path)) return "/machines/:id"
+  if (/^\/compare\/[^/]+$/.test(path)) return "/compare/:name"
   return path
 }
 
@@ -148,6 +156,8 @@ function screenName(path: string): string {
     "/settings": "settings",
     "/ssh-keys": "ssh_keys",
     "/terminals": "terminals",
+    "/compare": "compare",
+    "/compare/:name": "compare_detail",
   }
   return names[path] ?? path
 }
@@ -159,6 +169,9 @@ onMount(async () => {
   initContexts()
   initSecrets()
   initEnv()
+  void loadImageCatalog()
+  initComparisons()
+  void initAgentTasks()
   destroySettings = initSettings()
 
   stopSessionTracking = initSessionTracking()
@@ -204,6 +217,8 @@ onDestroy(() => {
   stopSessionTracking?.()
   unsubLocation?.()
   unsubNavigate?.()
+  destroyComparisons()
+  destroyAgentTasks()
   destroyWorkspaces()
   destroyProviders()
   destroyMachines()

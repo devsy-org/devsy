@@ -41,6 +41,7 @@ const ICON_MAP: Record<string, string> = {
   digitalocean: "./icons/providers/digitalocean.svg",
   ssh: "./icons/providers/ssh.svg",
   civo: "./icons/providers/civo.svg",
+  hetzner: "./icons/providers/hetzner.svg",
   terraform: "./icons/providers/terraform.svg",
 }
 const PLACEHOLDER = "./icons/providers/provider_placeholder.svg"

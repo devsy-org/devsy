@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/docker"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/pkg/client"
-	"github.com/devsy-org/devsy/pkg/docker"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/workspace"
 )
@@ -518,15 +518,15 @@ func (f *Framework) DevsyWorkspaceStop(ctx context.Context, extraArgs ...string)
 	return f.ExecCommandStdout(ctx, baseArgs)
 }
 
-// DevsyWorkspaceTaskCancel cancels a detached workspace task.
+// DevsyWorkspaceTaskCancel cancels a detached workspace operation.
 func (f *Framework) DevsyWorkspaceTaskCancel(ctx context.Context, taskID string) error {
-	return f.ExecCommandStdout(ctx, []string{cmdWorkspace, "task", cmdCancel, taskID})
+	return f.ExecCommandStdout(ctx, []string{cmdWorkspace, "operation", cmdCancel, taskID})
 }
 
-// DevsyWorkspaceTaskList returns the raw `workspace task list` JSON states.
+// DevsyWorkspaceTaskList returns the raw `workspace operation list` JSON states.
 func (f *Framework) DevsyWorkspaceTaskList(ctx context.Context) (string, error) {
 	return f.ExecCommandOutput(ctx,
-		[]string{cmdWorkspace, "task", cmdList, flagResultFormat, formatJSON})
+		[]string{cmdWorkspace, "operation", cmdList, flagResultFormat, formatJSON})
 }
 
 func (f *Framework) DevsyWorkspaceDelete(

@@ -10,11 +10,12 @@ import {
   Server,
   Settings,
   SquareTerminal,
+  GitCompareArrows,
 } from "@lucide/svelte"
 import AppLogo from "$lib/components/layout/AppLogo.svelte"
 import { location } from "$lib/router.js"
 import * as Sidebar from "$lib/components/ui/sidebar/index.js"
-import { workspaces } from "$lib/stores/workspaces.js"
+import { userWorkspaces as workspaces } from "$lib/stores/comparisons.js"
 import { providers } from "$lib/stores/providers.js"
 import { machines } from "$lib/stores/machines.js"
 import { contexts } from "$lib/stores/contexts.js"
@@ -66,6 +67,21 @@ let mainNav: NavItem[] = $derived([
     shortcut: SHORTCUT_BY_HREF["/workspaces"],
   },
   {
+    href: "/compare",
+    label: "Compare agents",
+    icon: GitCompareArrows,
+  },
+  {
+    href: "/terminals",
+    label: "Terminals",
+    icon: SquareTerminal,
+    badge: terminalCount,
+    shortcut: SHORTCUT_BY_HREF["/terminals"],
+  },
+])
+
+let setupNav: NavItem[] = $derived([
+  {
     href: "/providers",
     label: "Providers",
     icon: Plug,
@@ -80,13 +96,6 @@ let mainNav: NavItem[] = $derived([
     shortcut: SHORTCUT_BY_HREF["/machines"],
   },
   {
-    href: "/contexts",
-    label: "Contexts",
-    icon: Layers,
-    badge: $contexts.length,
-    shortcut: SHORTCUT_BY_HREF["/contexts"],
-  },
-  {
     href: "/variables",
     label: "Variables",
     icon: Braces,
@@ -94,11 +103,11 @@ let mainNav: NavItem[] = $derived([
     shortcut: SHORTCUT_BY_HREF["/variables"],
   },
   {
-    href: "/terminals",
-    label: "Terminals",
-    icon: SquareTerminal,
-    badge: terminalCount,
-    shortcut: SHORTCUT_BY_HREF["/terminals"],
+    href: "/contexts",
+    label: "Contexts",
+    icon: Layers,
+    badge: $contexts.length,
+    shortcut: SHORTCUT_BY_HREF["/contexts"],
   },
   {
     href: "/ssh-keys",
@@ -106,6 +115,11 @@ let mainNav: NavItem[] = $derived([
     icon: KeyRound,
     shortcut: SHORTCUT_BY_HREF["/ssh-keys"],
   },
+])
+
+let navGroups = $derived([
+  { label: "Work", items: mainNav },
+  { label: "Setup", items: setupNav },
 ])
 
 function isActive(href: string): boolean {
@@ -131,11 +145,12 @@ function isActive(href: string): boolean {
   </Sidebar.Header>
 
   <Sidebar.Content>
+    {#each navGroups as group (group.label)}
     <Sidebar.Group>
-      <Sidebar.GroupLabel>Navigation</Sidebar.GroupLabel>
+      <Sidebar.GroupLabel>{group.label}</Sidebar.GroupLabel>
       <Sidebar.GroupContent>
         <Sidebar.Menu>
-          {#each mainNav as item (item.href)}
+          {#each group.items as item (item.href)}
             {@const Icon = item.icon}
             <Sidebar.MenuItem>
               <Sidebar.MenuButton isActive={isActive(item.href)} tooltipContent={item.label}>
@@ -157,6 +172,7 @@ function isActive(href: string): boolean {
         </Sidebar.Menu>
       </Sidebar.GroupContent>
     </Sidebar.Group>
+    {/each}
   </Sidebar.Content>
 
   <Sidebar.Footer>

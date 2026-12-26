@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/clierr"
+	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 )
 
@@ -22,6 +22,8 @@ type ProviderVersion struct {
 	PublishedAt time.Time `json:"publishedAt"`
 	Prerelease  bool      `json:"prerelease"`
 	Current     bool      `json:"current"`
+	Requires    string    `json:"requires,omitempty"`
+	Compatible  *bool     `json:"compatible,omitempty"`
 }
 
 // ListVersionsOptions tunes the lister.

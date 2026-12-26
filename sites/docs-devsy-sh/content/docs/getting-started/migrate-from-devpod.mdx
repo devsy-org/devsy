@@ -75,6 +75,7 @@ The following Devsy providers cover common targets. This table identifies Devsy 
 | Azure | `devsy provider add azure` |
 | DigitalOcean | `devsy provider add digitalocean` |
 | Google Cloud | `devsy provider add gcloud` |
+| Hetzner | `devsy provider add hetzner` |
 | Kubernetes | `devsy provider add devsy-org/devsy-provider-kubernetes` |
 | SSH | `devsy provider add ssh -o HOST=user@host` |
 
@@ -82,19 +83,11 @@ See [Provider compatibility](../managing-providers/provider-compatibility.mdx) a
 
 ## Hetzner
 
-Devsy has no Hetzner provider of its own. The community DevPod provider [mrsimonemms/devpod-provider-hetzner](https://github.com/mrsimonemms/devpod-provider-hetzner) v1.0.1 installs unchanged:
-
 ```bash
-devsy provider add https://github.com/mrsimonemms/devpod-provider-hetzner/releases/download/v1.0.1/provider.yaml \
-  -o TOKEN=<your Hetzner API token> \
-  -o DISK_SIZE=30 \
-  -o DISK_IMAGE=docker-ce \
-  -o MACHINE_TYPE=cx33
+devsy provider add hetzner
 ```
 
-Give all four options. Without the last three the provider fails while initializing, and its default machine type is not in its own list.
-
-With these options, creating, stopping, starting and deleting a workspace worked against a local stand-in for the Hetzner API and server. It has not been tested on a real Hetzner account.
+Devsy's [Hetzner provider](https://github.com/devsy-org/devsy-provider-hetzner) is best effort and has not yet been tried on a real Hetzner account. It does not adopt servers made by the DevPod Hetzner provider, so save your work and delete those with the tool that made them.
 
 ## Relocate the data directory
 

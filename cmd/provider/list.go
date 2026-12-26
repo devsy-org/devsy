@@ -9,15 +9,15 @@ import (
 	"strconv"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/output"
 	"github.com/devsy-org/devsy/internal/providercatalog"
+	"github.com/devsy-org/devsy/internal/table"
+	"github.com/devsy-org/devsy/internal/telemetry"
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/config"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/output"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/table"
-	"github.com/devsy-org/devsy/pkg/telemetry"
-	"github.com/devsy-org/devsy/pkg/types"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 )
@@ -229,6 +229,8 @@ func withoutPasswords(
 		state := *entry.State
 		state.Options = provider2.MaskPasswordValues(state.Options, definitions)
 		state.DynamicOptions = provider2.MaskPasswordDefaults(state.DynamicOptions)
+		state.RetainedOptions = nil
+		state.RetainedSource = ""
 		entry.State = &state
 	}
 	return entry

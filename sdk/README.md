@@ -1,0 +1,131 @@
+# Devsy SDKs (experimental)
+
+| Language | Package | Install once published |
+| --- | --- | --- |
+| [Go](go/README.md) | `github.com/devsy-org/devsy/sdk/go` | `go get github.com/devsy-org/devsy/sdk/go` |
+| [TypeScript](typescript/README.md) | `@devsy-org/sdk` | `npm install @devsy-org/sdk` |
+| [Python](python/README.md) | `devsy-sdk` | `pip install devsy-sdk` |
+
+All three drive the installed `devsy` CLI and share the cases in
+[conformance](conformance/README.md).
+
+## Install from this repository
+
+The packages are not on npm or PyPI yet. Until then, use them from the repository.
+
+Go:
+
+```sh
+go get github.com/devsy-org/devsy/sdk/go@main
+```
+
+TypeScript (Node 22.18 or later):
+
+```sh
+git clone https://github.com/devsy-org/devsy
+cd devsy/sdk/typescript && npm ci && npm run build
+```
+
+Then, in your project:
+
+```sh
+npm install /path/to/devsy/sdk/typescript
+```
+
+Python (3.10 or later):
+
+```sh
+pip install "devsy-sdk @ git+https://github.com/devsy-org/devsy#subdirectory=sdk/python"
+```
+
+## Versions
+
+The SDKs have their own version number, the same for all three, separate from the
+CLI's. It stays at 0.x while the API can change.
+
+Every SDK needs `devsy` 1.33.0 or later, and `compare` needs a CLI that has
+`devsy agent compare`. With an older CLI, calls fail with the code `cli_too_old` and ask
+you to update.
+
+## Release
+
+The version to release is in [VERSION](VERSION). Change it in a pull request when
+the SDKs have changes to publish.
+
+Each stable Devsy release starts the
+[Publish SDKs](../.github/workflows/publish-sdk.yml) workflow from the release tag
+once the repository variable `SDK_PUBLISH` is `true`. Until then the release skips
+this step. A version that is already published is left alone, and a failure in
+this workflow does not fail the Devsy release. You can also run the workflow by
+hand from `main`.
+
+The workflow tests and packs each SDK, installs each package in an empty project,
+then:
+
+- tags the Go module as `sdk/go/vX.Y.Z`
+- publishes to PyPI with trusted publishing and attestations
+- stages the package on npm with trusted publishing and provenance, for a
+  maintainer to approve on npmjs.com
+
+No registry token is stored in the repository.
+
+## One-time setup
+
+Do this after `devsy` 1.33.0 is released.
+
+### GitHub
+
+In the repository's Settings, Environments, create `pypi` and `npm`. Add yourself
+as a required reviewer, and limit both to the `main` branch and `v*` tags.
+
+### PyPI
+
+1. Sign in at <https://pypi.org> and turn on two-factor authentication.
+2. Open <https://pypi.org/manage/account/publishing/> and add a pending publisher
+   for GitHub:
+   - PyPI project name: `devsy-sdk`
+   - Owner: `devsy-org`
+   - Repository name: `devsy`
+   - Workflow name: `publish-sdk.yml`
+   - Environment name: `pypi`
+
+A pending publisher does not reserve the name. It is yours after the first publish.
+
+### npm
+
+A package must exist before npm accepts a trusted publisher for it, so the first
+version is published by hand.
+
+1. Sign in at <https://www.npmjs.com> and turn on two-factor authentication.
+2. Create a free organization named `devsy-org` at
+   <https://www.npmjs.com/org/create>.
+3. Remove the `"private": true` line from `sdk/typescript/package.json` and merge
+   that change.
+4. In a clean checkout of `main`, publish a first version, then discard the
+   version change:
+
+   ```sh
+   go run ./hack/sdk_release --version 0.0.1
+   cd sdk/typescript
+   npm ci && npm run build
+   npm login && npm publish --access public
+   git checkout package.json ../python/pyproject.toml
+   ```
+
+5. On the package's Settings page, add a trusted publisher for GitHub Actions:
+   organization `devsy-org`, repository `devsy`, workflow `publish-sdk.yml`,
+   environment `npm`, allowing `npm stage publish` only.
+6. Within two days, run the workflow from `main`, which publishes `0.1.0`. npm drops a trusted publisher
+   that is not used in that time. Then approve the staged version on npmjs.com.
+7. Under Publishing access, choose to require two-factor authentication and
+   disallow tokens.
+
+### Turn on publishing with releases
+
+In Settings, Secrets and variables, Actions, Variables, set `SDK_PUBLISH` to
+`true`.
+
+### After the first release
+
+Remove "not on PyPI yet" and "not published to npm yet" from the READMEs, and use
+`go get github.com/devsy-org/devsy/sdk/go` in the Go README.

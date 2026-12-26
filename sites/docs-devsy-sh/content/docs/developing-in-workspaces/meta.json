@@ -15,19 +15,22 @@
     "---Build and share---",
     "prebuild-a-workspace",
     "workspace-snapshots",
+    "move-a-workspace",
     "share-a-workspace-over-ssh",
     "---Automate---",
     "continuous-integration",
     "change-many-repositories",
     "reproduce-a-bug",
     "go-sdk",
+    "use-from-other-tools",
     "---Coding agents---",
+    "agents-overview",
     "mcp-server",
     "use-with-paseo",
     "use-with-orca",
     "compare-coding-agents",
     "background-agents",
-    "deliver-a-goal",
+    "land-agent-results",
     "agent-pools"
   ]
 }

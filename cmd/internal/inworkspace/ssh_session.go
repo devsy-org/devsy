@@ -16,8 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	agentd "github.com/devsy-org/devsy/internal/daemon/agent"
 	"github.com/devsy-org/devsy/internal/resume"
-	agentd "github.com/devsy-org/devsy/pkg/daemon/agent"
 	"github.com/devsy-org/devsy/pkg/log"
 	sshserver "github.com/devsy-org/devsy/pkg/ssh/server"
 	"github.com/spf13/pflag"
@@ -186,19 +186,28 @@ func (cmd *sshServerCmd) hostSession(ctx context.Context, server sshserver.Serve
 		_ = os.Remove(path)
 	}()
 
-	if cmd.trackActivity {
-		workCtx, stop, err := agentd.StartActivityWriter(ctx, agentd.DefaultActivityInterval)
-		if err != nil {
-			return fmt.Errorf("register SSH activity: %w", err)
-		}
-		ctx = workCtx
-		defer stop()
-	}
-
-	stream := resume.NewStream(resume.Options{SilenceLimit: sessionSilenceLimit})
-	go acceptSessionTransports(listener, stream)
+	presence := &sessionPresence{files: files}
+	stream := resume.NewStream(resume.Options{
+		SilenceLimit: sessionSilenceLimit,
+		OnResume:     func(uint64) { presence.note(ctx) },
+	})
+	presence.detachedFor = stream.DetachedFor
 	var abandoned atomic.Bool
-	go cmd.endAbandonedSession(ctx, stream, files, &abandoned)
+	activity := &sessionActivity{
+		enabled: cmd.trackActivity,
+		start:   agentd.StartActivityWriter,
+		lost: func(err error) {
+			abandoned.Store(true)
+			stream.Fail(err)
+		},
+	}
+	if err := activity.follow(ctx, 0); err != nil {
+		return err
+	}
+	defer activity.close()
+	presence.activity = activity
+	go acceptSessionTransports(listener, stream)
+	go cmd.endAbandonedSession(ctx, stream, presence, &abandoned)
 
 	_ = server.Serve(newSingleConnListener(resume.NewConn(stream, "session:"+cmd.session)))
 	_ = stream.Close()
@@ -226,7 +235,7 @@ func acceptSessionTransports(listener net.Listener, stream *resume.Stream) {
 func (cmd *sshServerCmd) endAbandonedSession(
 	ctx context.Context,
 	stream *resume.Stream,
-	files *sessionFiles,
+	presence *sessionPresence,
 	abandoned *atomic.Bool,
 ) {
 	ticker := time.NewTicker(sessionGraceInterval)
@@ -241,25 +250,30 @@ func (cmd *sshServerCmd) endAbandonedSession(
 			stream.Fail(context.Cause(ctx))
 			return
 		case <-evictions:
-			if stream.DetachedFor() > 0 {
-				abandoned.Store(true)
-				stream.Fail(errSessionGrace)
+			if stream.FailIfDetached(errSessionGrace, func() { abandoned.Store(true) }) {
 				return
 			}
 			continue
 		case <-ticker.C:
 		}
-		if stream.Finished() {
-			return
-		}
-		waiting := stream.DetachedFor()
-		files.noteWaiting(waiting)
-		if waiting > cmd.sessionGrace {
-			abandoned.Store(true)
-			stream.Fail(errSessionGrace)
+		if cmd.expireSession(ctx, stream, presence, abandoned) {
 			return
 		}
 	}
+}
+
+func (cmd *sshServerCmd) expireSession(
+	ctx context.Context,
+	stream *resume.Stream,
+	presence *sessionPresence,
+	abandoned *atomic.Bool,
+) bool {
+	if stream.Finished() {
+		return true
+	}
+	waiting := presence.note(ctx)
+	return waiting > cmd.sessionGrace &&
+		stream.FailIfDetached(errSessionGrace, func() { abandoned.Store(true) })
 }
 
 func waitSessionClose(stream *resume.Stream) {

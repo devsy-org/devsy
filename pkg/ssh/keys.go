@@ -13,7 +13,6 @@ import (
 	"sync"
 
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/provider"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -70,62 +69,6 @@ func makeSSHKeyPair() (string, string, error) {
 	}
 
 	return pubKey, privKey, err
-}
-
-func GetPrivateKeyRaw(context, workspaceID string) ([]byte, error) {
-	workspaceDir, err := provider.GetWorkspaceDir(context, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-
-	return GetPrivateKeyRawBase(workspaceDir)
-}
-
-func GetDevsyKeysDir() (string, error) {
-	dir, err := config.DefaultPathManager().SSHKeysDir()
-	if err != nil {
-		return "", fmt.Errorf("ssh keys dir: %w", err)
-	}
-
-	// #nosec G301 -- TODO Consider using a more secure permission setting and ownership if needed.
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", fmt.Errorf("create ssh keys dir: %w", err)
-	}
-
-	return dir, nil
-}
-
-func GetDevsyHostKey() (string, error) {
-	dir, err := GetDevsyKeysDir()
-	if err != nil {
-		return "", err
-	}
-	return GetHostKeyBase(dir)
-}
-
-func GetDevsyPublicKey() (string, error) {
-	dir, err := GetDevsyKeysDir()
-	if err != nil {
-		return "", err
-	}
-	return GetPublicKeyBase(dir)
-}
-
-func GetDevsyPrivateKeyRaw() ([]byte, error) {
-	dir, err := GetDevsyKeysDir()
-	if err != nil {
-		return nil, err
-	}
-	return GetPrivateKeyRawBase(dir)
-}
-
-func GetHostKey(context, workspaceID string) (string, error) {
-	workspaceDir, err := provider.GetWorkspaceDir(context, workspaceID)
-	if err != nil {
-		return "", err
-	}
-
-	return GetHostKeyBase(workspaceDir)
 }
 
 func prepareSSHKeyPair(dir string) (string, string, error) {
@@ -231,13 +174,4 @@ func GetPublicKeyBase(dir string) (string, error) {
 	}
 
 	return base64.StdEncoding.EncodeToString(out), nil
-}
-
-func GetPublicKey(context, workspaceID string) (string, error) {
-	workspaceDir, err := provider.GetWorkspaceDir(context, workspaceID)
-	if err != nil {
-		return "", err
-	}
-
-	return GetPublicKeyBase(workspaceDir)
 }

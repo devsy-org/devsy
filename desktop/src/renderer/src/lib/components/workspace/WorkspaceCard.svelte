@@ -1,4 +1,5 @@
 <script lang="ts">
+import WorkspaceSignals from "./WorkspaceSignals.svelte"
 import WorkspaceOperation from "./WorkspaceOperation.svelte"
 import { workspaceJobs } from "$lib/stores/workspaces.js"
 import {
@@ -106,6 +107,7 @@ async function handleDelete() {
       </span>
     {/if}
     <WorkspaceOperation id={workspace.id} status={workspace.status} />
+    <WorkspaceSignals {workspace} />
   </div>
 
   <div class="mt-4 flex items-center gap-2">

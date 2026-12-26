@@ -2,36 +2,24 @@ package up
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 
 	"al.essio.dev/pkg/shellescape"
-	"github.com/devsy-org/devsy/pkg/agent"
-	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
+	"github.com/devsy-org/devsy/internal/agent"
+	"github.com/devsy-org/devsy/internal/agent/tunnelserver"
+	"github.com/devsy-org/devsy/internal/devcontainer/sshtunnel"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/devcontainer/sshtunnel"
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
+	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 )
 
 func (cmd *UpCmd) devsyUp(
-	ctx context.Context,
-	devsyConfig *config.Config,
-	client client2.BaseWorkspaceClient,
-) (*config2.Result, error) {
-	result, err := cmd.lockedUp(ctx, devsyConfig, client)
-	if removeErr := cmd.removeRefused(ctx, client); removeErr != nil {
-		return result, errors.Join(err, removeErr)
-	}
-	return result, err
-}
-
-func (cmd *UpCmd) lockedUp(
 	ctx context.Context,
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
@@ -40,6 +28,9 @@ func (cmd *UpCmd) lockedUp(
 		return nil, fmt.Errorf("lock workspace: %w", err)
 	}
 	defer client.Unlock()
+	if cmd.ExpiresAfter == 0 {
+		defer workspace2.RemovePassedExpiry(context.WithoutCancel(ctx), client)
+	}
 
 	result, err := cmd.dispatchTrusted(ctx, devsyConfig, client)
 	if err != nil {

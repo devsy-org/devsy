@@ -15,12 +15,12 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/pool/daemon"
+	"github.com/devsy-org/devsy/internal/pool/egress"
+	"github.com/devsy-org/devsy/internal/pool/poolconfig"
+	"github.com/devsy-org/devsy/internal/pool/provider/docker"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/pool/daemon"
-	"github.com/devsy-org/devsy/pkg/pool/egress"
-	"github.com/devsy-org/devsy/pkg/pool/poolconfig"
-	"github.com/devsy-org/devsy/pkg/pool/provider/docker"
 	"github.com/spf13/cobra"
 )
 

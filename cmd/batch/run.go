@@ -10,8 +10,8 @@ import (
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/workspace/up"
 	"github.com/devsy-org/devsy/internal/batch"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/spf13/cobra"
 )
 
@@ -163,7 +163,7 @@ func (cmd *runCmd) override(c *cobra.Command, b *batch.Batch) error {
 	}
 	if len(changed) > 0 {
 		return fmt.Errorf("batch %s already exists: resume it without %v, "+
-			"or delete it with 'devsy batch delete %s'", b.Name, changed, b.Name)
+			"or delete it with 'devsy repos delete %s'", b.Name, changed, b.Name)
 	}
 	for _, name := range resumeFlags {
 		if c.Flags().Changed(name) {

@@ -64,11 +64,11 @@ Use these when the user asks or the task needs them. Check `--help` for flags.
 | `devsy workspace set-ide <name> <ide>` | Change the configured IDE. |
 | `devsy workspace export <name>` | Hidden command. Exports configuration JSON, not a data backup. |
 | `devsy workspace import --data '<exported-json>'` | Hidden command. Imports configuration. Check identities and provider references first. |
-| `devsy workspace task list` | List background tasks, such as `up --detach` work. |
-| `devsy workspace task get <task-id>` | Show a task's status. |
-| `devsy workspace task logs <task-id> --follow` | Follow a detached operation. Bound the wait on the host. |
-| `devsy workspace task cancel <task-id>` | Cancel a task process. Confirm intent first. |
-| `devsy workspace task rm <task-id>` | Delete finished task state, not the workspace. |
+| `devsy workspace operation list` | List background tasks, such as `up --detach` work. |
+| `devsy workspace operation status <task-id>` | Show a task's status. |
+| `devsy workspace operation logs <task-id> --follow` | Follow a detached operation. Bound the wait on the host. |
+| `devsy workspace operation cancel <task-id>` | Cancel a task process. Confirm intent first. |
+| `devsy workspace operation delete <task-id>` | Delete finished task state, not the workspace. |
 | `devsy workspace ssh <name>` | Interactive SSH session. For one-shot automation, use MCP exec or CLI exec. |
 | `devsy workspace ssh <name> --command 'command'` | Run a non-interactive SSH command. |
 

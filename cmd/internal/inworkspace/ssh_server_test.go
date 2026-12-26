@@ -17,8 +17,8 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/ssh"
+	"github.com/devsy-org/devsy/internal/token"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/token"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	cryptossh "golang.org/x/crypto/ssh"
@@ -309,30 +309,4 @@ func TestEnsureActivityFile_NoOpsWhenFileAlreadyExists(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o666), info.Mode().Perm(),
 		"a stale restrictive mode left by an existing file must still get widened")
-}
-
-func TestTouchActivityFile_CreatesFileAndUpdatesMtime(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "devsy.activity")
-
-	touchActivityFile(path)
-
-	info, err := os.Stat(path)
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o666), info.Mode().Perm())
-	assert.WithinDuration(t, time.Now(), info.ModTime(), 2*time.Second)
-}
-
-func TestTouchActivityFile_UpdatesMtimeOfExistingFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "devsy.activity")
-	old := time.Now().Add(-time.Hour)
-	//nolint:gosec // test fixture, intentional
-	require.NoError(t, os.WriteFile(path, nil, 0o666))
-	require.NoError(t, os.Chtimes(path, old, old))
-
-	touchActivityFile(path)
-
-	info, err := os.Stat(path)
-	require.NoError(t, err)
-	assert.WithinDuration(t, time.Now(), info.ModTime(), 2*time.Second,
-		"touchActivityFile must advance mtime on an already-existing file")
 }

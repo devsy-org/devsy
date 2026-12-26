@@ -225,7 +225,7 @@ describe("workspace lifecycle IPC", () => {
     })
     expect(ctx.cli.run).toHaveBeenCalledWith([
       "workspace",
-      "task",
+      "operation",
       "cancel",
       "task-1",
     ])
@@ -435,7 +435,7 @@ describe("workspace lifecycle IPC", () => {
         })
         expect(ctx.cli.run).not.toHaveBeenCalledWith([
           "workspace",
-          "task",
+          "operation",
           "cancel",
           "task-1",
         ])
@@ -516,7 +516,7 @@ describe("workspace lifecycle IPC", () => {
       })
       expect(ctx.cli.run).not.toHaveBeenCalledWith([
         "workspace",
-        "task",
+        "operation",
         "cancel",
         "task-1",
       ])
@@ -632,7 +632,7 @@ describe("workspace lifecycle IPC", () => {
         ])
         expect(ctx.cli.runStreaming.mock.calls[0][0]).toEqual([
           "workspace",
-          "task",
+          "operation",
           "logs",
           "task-9",
           "--follow",
@@ -763,6 +763,24 @@ describe("workspace lifecycle IPC", () => {
           "Devsy did not start the workspace because you did not trust its source.",
       })
     })
+
+    it.each([
+      ["drops", [], undefined],
+      ["keeps", [{ id: "ws" }], "failed"],
+    ])(
+      "%s a declined new workspace depending on whether the CLI kept it",
+      async (_name, listed, state) => {
+        const ctx = setup()
+        answer(0)
+        ctx.cli.run.mockImplementation(async (args: string[]) =>
+          args[1] === "list" ? listed : { kind: "task", id: "t" },
+        )
+        invoke("workspace_up", { source: "/repo", workspaceId: "ws" })
+        await flush()
+        ctx.line(untrusted)
+        await vi.waitFor(() => expect(ctx.jobs.get("ws")?.state).toBe(state))
+      },
+    )
 
     it("does not show the CLI refusal as a failed step while it asks", async () => {
       const ctx = setup()
