@@ -143,7 +143,7 @@ func interfaceIP(addr net.Addr) netip.Addr {
 // interruptAfterStop gives decisions in flight the grace to reach the pool
 // once ctx ends, then interrupts the sender so a pool that stopped answering
 // cannot hold the shutdown. The returned func ends the watch.
-func interruptAfterStop(ctx context.Context, grace time.Duration, s *channel.Sender) func() {
+func interruptAfterStop(ctx context.Context, grace time.Duration, s decisions) func() {
 	done := make(chan struct{})
 	go func() {
 		select {
@@ -159,15 +159,30 @@ func interruptAfterStop(ctx context.Context, grace time.Duration, s *channel.Sen
 	return func() { close(done) }
 }
 
-func assemble(cfg Config, opts Options, bind string) (*egress.Proxy, *channel.Sender, error) {
+type decisions interface {
+	egress.Recorder
+	Healthy() bool
+	Run(ctx context.Context) error
+	Interrupt()
+}
+
+func newDecisions(cfg Config, logger *slog.Logger) (decisions, error) {
+	if cfg.LogDecisions {
+		return logDecisions{logger: logger}, nil
+	}
+	sender, err := channel.NewSender(channel.SenderConfig{Path: cfg.EventsSocket, Logger: logger})
+	if err != nil {
+		return nil, err
+	}
+	return sender, nil
+}
+
+func assemble(cfg Config, opts Options, bind string) (*egress.Proxy, decisions, error) {
 	policy, err := cfg.policy()
 	if err != nil {
 		return nil, nil, err
 	}
-	sender, err := channel.NewSender(channel.SenderConfig{
-		Path:   cfg.EventsSocket,
-		Logger: opts.Logger,
-	})
+	sender, err := newDecisions(cfg, opts.Logger)
 	if err != nil {
 		return nil, nil, err
 	}

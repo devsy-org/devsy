@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/cmd/egressproxy"
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/pool/egress/channel"
 	"github.com/devsy-org/devsy/internal/pool/egress/sidecar"
@@ -69,8 +70,13 @@ func (s *EgressProxyCmdSuite) TestTheConfigFlagIsRequiredAndArgsAreRefused() {
 
 func (s *EgressProxyCmdSuite) TestAWildcardBindFailsBeforeAnythingStarts() {
 	path := s.writeConfig("0.0.0.0/0", 3128)
-	s.ErrorContains(runEgressProxy(context.Background(), path), "bindNetwork")
-	s.Error(runEgressProxy(context.Background(), filepath.Join(filepath.Dir(path), "missing.json")))
+	s.Require().ErrorContains(egressproxy.RunFile(context.Background(), path), "bindNetwork")
+	s.Error(
+		egressproxy.RunFile(
+			context.Background(),
+			filepath.Join(filepath.Dir(path), "missing.json"),
+		),
+	)
 }
 
 func (s *EgressProxyCmdSuite) TestTheCommandFailsWithoutAMatchingInterface() {
@@ -119,7 +125,7 @@ func (s *EgressProxyCmdSuite) TestSIGTERMStopsTheProxyAndReturnsNil() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- runEgressProxy(ctx, path) }()
+	go func() { done <- egressproxy.RunFile(ctx, path) }()
 	s.waitForProxy(events)
 	s.Require().NoError(syscall.Kill(os.Getpid(), syscall.SIGTERM))
 	select {

@@ -399,7 +399,11 @@ func (s *server) getCommand(sess ssh.Session, isPty bool) (*exec.Cmd, error) {
 	if err != nil {
 		return nil, fmt.Errorf("prepare session secret environment: %w", err)
 	}
-	return s.getCommandWithSecretEnvironment(sess, isPty, secretEnv)
+	limitEnv, err := readEnvironmentFile(config.LimitEnvFile)
+	if err != nil {
+		return nil, fmt.Errorf("prepare the workspace limit environment: %w", err)
+	}
+	return s.getCommandWithSecretEnvironment(sess, isPty, append(secretEnv, limitEnv...))
 }
 
 func (s *server) getCommandWithSecretEnvironment(

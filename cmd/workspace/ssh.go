@@ -16,6 +16,8 @@ import (
 	"github.com/devsy-org/devsy/internal/credentials"
 	cliflags "github.com/devsy-org/devsy/internal/flags"
 	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/netlimit"
+	"github.com/devsy-org/devsy/internal/restricted"
 	"github.com/devsy-org/devsy/internal/transport"
 	"github.com/devsy-org/devsy/internal/tunnel"
 	client2 "github.com/devsy-org/devsy/pkg/client"
@@ -274,7 +276,23 @@ func (cmd *SSHCmd) execute(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := cmd.withholdFromLimited(devsyConfig, client); err != nil {
+		return err
+	}
 	return cmd.Run(ctx, devsyConfig, client)
+}
+
+func (cmd *SSHCmd) withholdFromLimited(
+	devsyConfig *config.Config,
+	client client2.BaseWorkspaceClient,
+) error {
+	state, err := netlimit.Load(client.Context(), client.Workspace())
+	if err != nil || state == nil {
+		return err
+	}
+	restricted.WithholdCredentials(devsyConfig)
+	cmd.AgentForwarding, cmd.GPGAgentForwarding, cmd.ReuseSSHAuthSock = false, false, ""
+	return nil
 }
 
 func (cmd *SSHCmd) startProxyTunnel(

@@ -53,6 +53,17 @@ func setEnvironmentAssignment(
 	values[name] = value
 }
 
+func readEnvironmentFile(path string) ([]string, error) {
+	data, err := os.ReadFile(filepath.Clean(path))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(string(data)), nil
+}
+
 func readSessionSecretEnvironment(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {

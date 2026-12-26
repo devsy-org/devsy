@@ -1,0 +1,84 @@
+---
+title: Limit what an agent can reach
+sidebar_label: Limit a workspace
+---
+
+`devsy workspace limit` lets a coding agent use your API key without being able
+to read it, and lets the workspace reach only the hosts you allow.
+
+<Callout type="warn" title="Experimental">
+This command comes after Devsy 1.34.0. It works for workspaces that run in
+Docker on your computer, with Docker Engine 28 or newer.
+</Callout>
+
+## Set a limit
+
+Start the workspace first, so its setup has the normal network. Then limit it:
+
+```sh
+devsy workspace up ./my-app
+devsy workspace limit my-app --key anthropic --allow-host registry.npmjs.org
+devsy agent start my-app --agent claude --task "Fix the failing login test"
+```
+
+You do not pass the key with `--pass-env`. The workspace already has it, in a
+form the agent cannot read.
+
+`--key` takes one of these. Devsy reads the value from the variable on your
+computer, or else from the [Devsy secret](./secrets) of the same name. To use a
+secret with another name, write `--key anthropic=work-key`.
+
+| Key | Value taken from | For |
+| --- | --- | --- |
+| `claude` | `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code with a subscription token |
+| `anthropic` | `ANTHROPIC_API_KEY` | Claude Code and the Anthropic SDKs |
+| `openai` | `OPENAI_API_KEY` | Tools that read `OPENAI_BASE_URL`, such as the OpenAI SDKs |
+
+The Codex and Gemini command lines do not work with a held key yet.
+
+Inside the workspace the variable holds `devsy-holds-this-key`, and the matching
+base URL points at a proxy outside the workspace that adds the real key.
+
+`--allow-host` takes a host name, `*.` and a domain for its subdomains, or
+`name:port`. The port is 443 unless you give one. Addresses on private networks
+cannot be allowed. Only TLS connections pass, and only for programs that follow
+the `HTTPS_PROXY` variable.
+
+Run the command again to replace the limit. Give every host and key each time.
+
+## See what was refused
+
+```sh
+devsy workspace limit my-app
+```
+
+This lists the allowed hosts, the keys, and the hosts the workspace tried to
+reach without permission.
+
+## Remove the limit
+
+```sh
+devsy workspace limit my-app --off
+```
+
+## What changes while a workspace is limited
+
+- Your git, Docker, SSH and GPG credentials are not forwarded into it.
+- `devsy workspace up` refuses dev container settings that reach your computer,
+  as [restricted host access](./workspace-trust) does.
+- Ports that the dev container publishes with `appPort` stop working. Forwarded
+  ports keep working.
+- `up --recreate` builds and sets up the new container with the normal network,
+  then limits it again.
+- A limited workspace cannot be moved to another machine.
+
+## What it does not protect
+
+The agent can send anything it can read to a host you allow, and can use a held
+key for anything that API accepts. It can also change the files in the
+workspace, including the dev container that the next recreate builds with the
+normal network. Review its changes as you would without a limit. A key already
+saved in a file in the workspace stays readable.
+
+Devsy refuses to limit a workspace that could get around the limit, such as a
+privileged one, one with access to Docker, or one made with Docker Compose.
