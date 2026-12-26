@@ -414,6 +414,14 @@ func TestWorkspaceMountFolderWarning(t *testing.T) {
 			wantMsg: true,
 		},
 		{
+			name: "compose sets only the folder",
+			conf: &config.DevContainerConfig{
+				DockerComposeFile: []string{structuralComposeFile},
+				WorkspaceFolder:   testWorkspaceFolder,
+			},
+			wantMsg: false,
+		},
+		{
 			name: "empty-string mount satisfies the pairing",
 			conf: &config.DevContainerConfig{
 				WorkspaceFolder: testWorkspaceFolder,

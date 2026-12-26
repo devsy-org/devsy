@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
@@ -111,6 +113,9 @@ func runApply(f *ApplyFlags) error {
 	}
 
 	templateVars := parseTemplateArgs(f.TemplateArgs, metadata)
+	if err := validateTemplateArgs(templateVars, metadata); err != nil {
+		return err
+	}
 
 	if err := applyTemplateSubstitution(tempDir, templateVars); err != nil {
 		return err
@@ -236,6 +241,29 @@ func parseTemplateArgs(args []string, metadata *TemplateMetadata) map[string]str
 	}
 
 	return vars
+}
+
+func validateTemplateArgs(vars map[string]string, metadata *TemplateMetadata) error {
+	for _, key := range slices.Sorted(maps.Keys(metadata.Options)) {
+		option := metadata.Options[key]
+		value, set := vars[key]
+		if !set || len(option.Enum) == 0 {
+			continue
+		}
+
+		allowed := make([]string, 0, len(option.Enum))
+		for _, entry := range option.Enum {
+			allowed = append(allowed, fmt.Sprintf("%v", entry))
+		}
+		if !slices.Contains(allowed, value) {
+			return fmt.Errorf(
+				"template option %q does not accept %q, use one of: %s",
+				key, value, strings.Join(allowed, ", "),
+			)
+		}
+	}
+
+	return nil
 }
 
 func applyTemplateSubstitution(templateDir string, vars map[string]string) error {
