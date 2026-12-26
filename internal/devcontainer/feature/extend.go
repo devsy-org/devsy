@@ -564,6 +564,10 @@ func (p *featureProcessor) processFeature(
 		featureConfig.Annotations = annotations
 	}
 
+	if featureConfig.Deprecated {
+		log.Warnf("Feature %s is deprecated and will not receive further updates", featureID)
+	}
+
 	if err := ValidateFeatureOptions(featureID, featureConfig, featureOptions); err != nil {
 		return nil, err
 	}
