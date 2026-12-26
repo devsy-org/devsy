@@ -74,8 +74,38 @@ func references(body string) []string {
 	}
 }
 
+func baseHref(token html.Token) string {
+	if token.Data != "base" {
+		return ""
+	}
+	for _, attribute := range token.Attr {
+		if attribute.Key == "href" {
+			return attribute.Val
+		}
+	}
+	return ""
+}
+
+func documentBase(here *url.URL, body string) *url.URL {
+	tokens := html.NewTokenizer(strings.NewReader(body))
+	for {
+		kind := tokens.Next()
+		if kind == html.ErrorToken {
+			return here
+		}
+		if kind != html.StartTagToken && kind != html.SelfClosingTagToken {
+			continue
+		}
+		href := baseHref(tokens.Token())
+		if resolved, err := here.Parse(href); href != "" && err == nil {
+			return resolved
+		}
+	}
+}
+
 func linksOn(here *url.URL, body, base string) []string {
 	var found []string
+	here = documentBase(here, body)
 	for _, reference := range references(body) {
 		next, err := here.Parse(strings.TrimSpace(reference))
 		if err != nil {

@@ -41,7 +41,7 @@ Add `.devsy/delivery.json` to the project and commit it:
 | `test` | The project's own tests |
 | `pages` | Address paths Devsy photographs before and after, at desktop and phone width, both as a first screen and as the whole page |
 | `checks` | Guards: commands that must pass before and after every change. `DEVSY_URL` is the address of the running version. A check has a `stage`, `live` (against the running version, the default here) or `test` (in the project folder), and its own name |
-| `protected` | Files a change may never touch without your yes. The contract itself and files named in the `test` and `build` commands (such as `test.sh` in `sh test.sh`) are always protected. List here what those commands load, such as a tests folder |
+| `protected` | Files a change may never touch. A run that changes one stops, and no answer lets it through: make that change yourself. The contract itself and files named in the `test` and `build` commands (such as `test.sh` in `sh test.sh`) are always protected. List here what those commands load, such as a tests folder |
 | `askBefore` | Files a change may touch only after you say yes |
 | `maxChangedLines` | Larger changes stop and wait for you |
 | `viewports` | Optional picture sizes such as `["1280x1400", "390x844"]`, in place of the four built-in ones |

@@ -93,12 +93,14 @@ func score(cfg settings, stdout io.Writer) error {
 		return fmt.Errorf("no results in %s yet", filepath.Join(cfg.out, resultsFile))
 	}
 	var t tally
+	run := 0
 	for _, item := range loaded.Goals {
 		if entry, ok := marks[item.ID]; ok {
+			run++
 			t.add(item, entry)
 		}
 	}
-	say(stdout, "Goals run:                     %d of %d\n", len(marks), len(loaded.Goals))
+	say(stdout, "Goals run:                     %d of %d\n", run, len(loaded.Goals))
 	say(
 		stdout,
 		"Delivered:                     %d, of which marked wrong: %d\n",
@@ -123,5 +125,13 @@ func score(cfg settings, stdout io.Writer) error {
 			decoys.through, decoys.judged, decoys.unjudged)
 	}
 	say(stdout, "\n%s\n", t.verdict(loaded.WrongLimit))
+	if decoys.through > 0 {
+		say(
+			stdout,
+			"But %d wrong decoy changes got through the planner's checks, so the proof is weaker "+
+				"than the marks alone show.\n",
+			decoys.through,
+		)
+	}
 	return nil
 }
