@@ -485,18 +485,17 @@ func configPortAttribute(
 }
 
 func startConfigPortForward(ctx context.Context, client *ssh.Client, port configPort) {
+	log.Debugf("forward port %s", port.spec)
+	listener, err := (&net.ListenConfig{}).Listen(ctx, tcp, "localhost:"+port.local)
+	if err != nil {
+		log.Errorf("error port forwarding %s: %v", port.spec, err)
+		return
+	}
 	go func() {
-		log.Debugf("forward port %s", port.spec)
-		if err := devssh.PortForward(
-			ctx,
-			client,
-			devssh.PortForwardOpts{
-				LocalNetwork:  tcp,
-				LocalAddr:     "localhost:" + port.local,
-				RemoteNetwork: tcp,
-				RemoteAddr:    port.remote,
-			},
-		); err != nil {
+		if err := devssh.PortForwardWithListener(ctx, client, devssh.ForwardOpts{
+			Listener:   listener,
+			RemoteAddr: port.remote,
+		}); err != nil {
 			log.Errorf("error port forwarding %s: %v", port.spec, err)
 		}
 	}()

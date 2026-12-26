@@ -3,6 +3,7 @@ package feature
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -543,6 +544,18 @@ func (p *featureProcessor) resolveOCIFeature(id string) (*featureResolution, err
 	}, nil
 }
 
+func loggableFeatureID(id string) string {
+	if !strings.HasPrefix(id, "http://") && !strings.HasPrefix(id, "https://") {
+		return id
+	}
+	parsed, err := url.Parse(id)
+	if err != nil {
+		return "(unreadable URL)"
+	}
+	parsed.User, parsed.RawQuery, parsed.Fragment = nil, "", ""
+	return parsed.String()
+}
+
 func (p *featureProcessor) processFeature(
 	ctx context.Context,
 	featureID string,
@@ -565,7 +578,10 @@ func (p *featureProcessor) processFeature(
 	}
 
 	if featureConfig.Deprecated {
-		log.Warnf("Feature %s is deprecated and will not receive further updates", featureID)
+		log.Warnf(
+			"Feature %s is deprecated and will not receive further updates",
+			loggableFeatureID(featureID),
+		)
 	}
 
 	if err := ValidateFeatureOptions(featureID, featureConfig, featureOptions); err != nil {
