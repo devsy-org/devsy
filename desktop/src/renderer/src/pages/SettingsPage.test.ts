@@ -55,7 +55,7 @@ describe("SettingsPage layout", () => {
   it("highlights the setting that search pointed at", () => {
     show("network", "setting-no-proxy")
 
-    const marked = document.querySelectorAll("[data-highlighted]")
+    const marked = document.querySelectorAll("[data-setting-highlight]")
     expect(marked).toHaveLength(1)
     expect(marked[0].querySelector("#setting-no-proxy")).not.toBeNull()
   })
