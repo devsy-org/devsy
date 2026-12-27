@@ -9,7 +9,7 @@ export function highlightSetting(root: HTMLElement, id: string): () => void {
     if (!target) return
     observer.disconnect()
     marked = target
-    marked.dataset.highlighted = ""
+    marked.dataset.settingHighlight = ""
     marked.scrollIntoView?.({ block: "center" })
   }
 
@@ -18,6 +18,6 @@ export function highlightSetting(root: HTMLElement, id: string): () => void {
 
   return () => {
     observer.disconnect()
-    delete marked?.dataset.highlighted
+    delete marked?.dataset.settingHighlight
   }
 }

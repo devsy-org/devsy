@@ -151,10 +151,19 @@ export function isSettingsPath(path: string): boolean {
 </script>
 
 <script lang="ts">
+import { onMount } from "svelte"
 import { Input } from "$lib/components/ui/input/index.js"
 import { location, querystring } from "$lib/router.js"
+import {
+  integrationStatus,
+  refreshIntegrationStatus,
+} from "$lib/stores/linux-desktop-integration.js"
 
 let search = $state("")
+
+onMount(() => {
+  void refreshIntegrationStatus()
+})
 
 let section = $derived(
   new URLSearchParams($querystring ?? "").get("section") ?? "general",
@@ -165,8 +174,10 @@ let groups = $derived.by(() => {
     ...group,
     items: group.items.flatMap((item) => {
       const found = needle
-        ? (item.settings ?? []).filter((entry) =>
-            matches(`${entry.label} ${entry.keywords}`, needle),
+        ? (item.settings ?? []).filter(
+            (entry) =>
+              available(entry.id) &&
+              matches(`${entry.label} ${entry.keywords}`, needle),
           )
         : []
       return found.length || matches(`${item.label} ${item.keywords}`, needle)
@@ -175,6 +186,10 @@ let groups = $derived.by(() => {
     }),
   })).filter((group) => group.items.length > 0)
 })
+
+function available(id: string): boolean {
+  return id !== "desktop-launcher" || !!$integrationStatus?.supported
+}
 
 function matches(text: string, needle: string): boolean {
   return text.toLowerCase().includes(needle)
