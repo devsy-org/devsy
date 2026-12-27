@@ -677,7 +677,7 @@ func runSingleHookCommand(
 		inv.record(workspacelogs.InvocationSkipped, reasonNoCommand)
 		return nil
 	}
-	args := buildCommandArgs(c, commandUser{
+	args := buildCommandArgs(ctx, c, commandUser{
 		name: p.env.remoteUser, current: currentUser.Username, path: p.env.remoteEnv["PATH"],
 	})
 
@@ -774,7 +774,7 @@ type commandUser struct {
 	name, current, path string
 }
 
-func buildCommandArgs(c []string, run commandUser) []string {
+func buildCommandArgs(ctx context.Context, c []string, run commandUser) []string {
 	if run.name == run.current {
 		if len(c) == 1 {
 			return []string{"sh", "-c", c[0]}
@@ -785,7 +785,14 @@ func buildCommandArgs(c []string, run commandUser) []string {
 	if len(c) > 1 {
 		script = shellescape.QuoteCommand(c)
 	}
-	return []string{"su", run.name, "-c", withPATH(script, run.path)}
+	script = withPATH(script, run.path)
+	shell, _ := loginShell(ctx, run.name)
+	switch filepath.Base(shell) {
+	case "csh", "tcsh":
+		return []string{"su", "-s", "/bin/sh", run.name, "-c", script}
+	default:
+		return []string{"su", run.name, "-c", script}
+	}
 }
 
 func withPATH(script, path string) string {
