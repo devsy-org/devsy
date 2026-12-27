@@ -96,7 +96,7 @@ func (t *try) write(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	l.countAgentRun(agentLog)
+	l.countAgentRun(agentLog, l.task.Agent)
 	t.entry.AgentExit = res.Exit
 	t.entry.AgentSaid = res.Said
 	if res.Asked {
@@ -417,6 +417,9 @@ func (t *try) review(ctx context.Context) error {
 	if len(t.failures) > 0 || l.task.Reviewer == "" {
 		return nil
 	}
+	if err := l.withinLimits(); err != nil {
+		return err
+	}
 	env := []string{
 		"DEVSY_GOAL=" + l.task.Goal,
 		"DEVSY_PATCH=" + t.patchPath,
@@ -430,7 +433,7 @@ func (t *try) review(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	l.countAgentRun(logPath)
+	l.countAgentRun(logPath, l.task.Reviewer)
 	agreed := finding{
 		t.number, "a second agent agrees the goal is met", "reviewer " + l.task.ReviewerName,
 		res.Exit == 0, res.lastLine(),
