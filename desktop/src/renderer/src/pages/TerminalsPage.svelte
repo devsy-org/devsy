@@ -48,7 +48,7 @@ function commitRename() {
 
 onMount(() => {
   if (!activeSessionId && $terminals.length > 0) {
-    activeSessionId = $terminals[0].id
+    activeSessionId = $terminals.at(-1)?.id
   }
 })
 
@@ -98,7 +98,11 @@ async function closeSession(id: string) {
   }
 }
 
-function handleExit() {
+function handleExit(exitCode?: number) {
+  if (exitCode === -1)
+    toasts.error(
+      "The connection failed. The workspace may not be running or its SSH server is not available.",
+    )
   if (activeSessionId) {
     const idx = $terminals.findIndex((t) => t.id === activeSessionId)
     destroyTerminalInstance(activeSessionId)
@@ -205,7 +209,7 @@ function handleExit() {
     <div class="relative min-h-0 flex-1 m-2 rounded-lg border border-border overflow-hidden">
       {#each $terminals as session (session.id)}
         <div class="absolute inset-0" class:hidden={session.id !== activeSessionId}>
-          <TerminalComponent sessionId={session.id} active={session.id === activeSessionId} onExit={handleExit} />
+          <TerminalComponent sessionId={session.id} active={session.id === activeSessionId} onExit={handleExit} onGpgForwardFailed={(reason) => toasts.error(`GPG agent forwarding is unavailable for ${session.label}: ${reason}. The terminal will continue without GPG signing.`)} />
         </div>
       {/each}
     </div>
