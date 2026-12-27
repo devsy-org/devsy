@@ -178,6 +178,9 @@ func (r *runner) Up(
 		reporter = status.Nop()
 	}
 	r.reporter = reporter
+	if err := r.checkExtendsScope(options); err != nil {
+		return nil, err
+	}
 	if err := r.prepareWSLg(ctx, options.CLIOptions); err != nil {
 		return nil, err
 	}

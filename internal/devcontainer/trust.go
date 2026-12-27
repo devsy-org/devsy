@@ -1,6 +1,9 @@
 package devcontainer
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -30,6 +33,31 @@ func (r *runner) checkTrust(mode string, settings []string) error {
 		)
 	}
 	return nil
+}
+
+func scopedExtends(options UpOptions) bool {
+	return options.RestrictHostAccess ||
+		slices.Contains([]string{trust.Ask, trust.Warn}, options.HostTrust)
+}
+
+func (r *runner) checkExtendsScope(options UpOptions) error {
+	if !scopedExtends(options) {
+		return nil
+	}
+	selection := r.effectiveDevContainerSelection(options.CLIOptions)
+	err := restricted.CheckExtends(r.localWorkspaceFolder, selection.path)
+	switch {
+	case err == nil || errors.Is(err, fs.ErrNotExist):
+		return nil
+	case !errors.Is(err, config.ErrExtendsOutside):
+		return err
+	case options.RestrictHostAccess:
+		return fmt.Errorf("%w: %w", restricted.ErrHostAccess, err)
+	default:
+		return &trust.UntrustedError{
+			Settings: []string{"read a file or image outside the repository through extends"},
+		}
+	}
 }
 
 func (r *runner) hostSettings(
