@@ -43,13 +43,19 @@ func (cmd *UpCmd) runLimited(
 	state *netlimit.State,
 ) (*devcconfig.Result, error) {
 	if cmd.LimitedComposeProject != "" {
-		if devcontainer.LimitedComposeChange(cmd.CLIOptions) {
-			return nil, netlimit.ErrLimitedComposeChange
+		if devcontainer.ChangesLimitedWorkspace(cmd.CLIOptions) {
+			return nil, netlimit.ErrLimitedChange
 		}
 		return cmd.dispatchTrusted(ctx, devsyConfig, client)
 	}
-	if cmd.TrustCheckOnly || cmd.Prebuild {
+	if devcontainer.ChangesLimitedWorkspace(cmd.CLIOptions) {
+		return nil, netlimit.ErrLimitedChange
+	}
+	if cmd.TrustCheckOnly {
 		return cmd.dispatchTrusted(ctx, devsyConfig, client)
+	}
+	if err := requireLimitedContainer(ctx, client); err != nil {
+		return nil, err
 	}
 	if err := netlimit.StartProxy(ctx, netlimit.CLI{Path: state.Docker}, state); err != nil {
 		return nil, err
@@ -57,6 +63,19 @@ func (cmd *UpCmd) runLimited(
 	result, upErr := cmd.dispatchTrusted(ctx, devsyConfig, client)
 	limitErr := restoreLimit(context.WithoutCancel(ctx), client, state)
 	return result, errors.Join(upErr, limitErr)
+}
+
+func requireLimitedContainer(ctx context.Context, client client2.BaseWorkspaceClient) error {
+	found, err := workspace2.FindLimitable(ctx, client)
+	if err != nil {
+		return fmt.Errorf("find the limited workspace: %w", err)
+	}
+	if found.Container == "" {
+		return errors.New(
+			"the limited workspace has no dev container to start; remove the limit first",
+		)
+	}
+	return nil
 }
 
 func (cmd *UpCmd) detectComposeLimit(
@@ -68,8 +87,15 @@ func (cmd *UpCmd) detectComposeLimit(
 		return err
 	}
 	cmd.LimitedComposeProject = project
-	if project != "" && devcontainer.LimitedComposeChange(cmd.CLIOptions) {
-		return netlimit.ErrLimitedComposeChange
+	if !devcontainer.ChangesLimitedWorkspace(cmd.CLIOptions) {
+		return nil
+	}
+	state, err := netlimit.Load(client.Context(), client.Workspace())
+	if err != nil {
+		return err
+	}
+	if project != "" || state != nil {
+		return netlimit.ErrLimitedChange
 	}
 	return nil
 }

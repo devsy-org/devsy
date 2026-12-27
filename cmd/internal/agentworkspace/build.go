@@ -138,7 +138,7 @@ func refuseLimitedComposeBuild(ctx context.Context, info *provider2.AgentWorkspa
 		return err
 	}
 	if project != "" {
-		return netlimit.ErrLimitedComposeChange
+		return netlimit.ErrLimitedChange
 	}
 	return nil
 }
@@ -152,7 +152,7 @@ func deleteWorkspace(
 		return err
 	}
 	if project != "" {
-		return netlimit.ErrLimitedComposeChange
+		return netlimit.ErrLimitedChange
 	}
 	err = removeContainer(ctx, replaced, false)
 	if err != nil {

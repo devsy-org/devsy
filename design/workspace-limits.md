@@ -34,8 +34,9 @@ The key is copied into the proxy container. It is not written to the workspace,
 to Devsy's records or to a file on the computer outside Docker's own storage.
 
 Setup (image build, features, create commands) runs before the limit is set, so
-it has the normal network. The limit survives stop and start. For single
-containers, `up` reapplies it after `up --recreate`. `up` starts the proxy
+it has the normal network. The limit survives stop and start. `up --recreate`,
+`up --reset`, prebuild and build are refused until the limit is removed, because
+they run files the workspace can edit with the normal network. `up` starts the proxy
 before the workspace and fails if it is gone. `ssh` does not start a stopped
 limited workspace. While a workspace is limited, Devsy forwards none of the
 computer's git, Docker, SSH or GPG credentials into it.
@@ -100,4 +101,4 @@ ports do not work on the internal network. Devsy warns when it finds them.
 The agent can send anything it can read to an allowed host, and can use a held
 key for any request that API accepts. It can edit the workspace's files,
 including `devcontainer.json` and build files that run with the normal network
-at the next recreate. Review its changes as before.
+at the next recreate after the limit is removed. Review its changes first.

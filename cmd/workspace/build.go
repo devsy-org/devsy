@@ -184,6 +184,14 @@ func (cmd *BuildCmd) execute(ctx context.Context, args []string) error {
 		return fmt.Errorf("building is currently not supported for proxy providers")
 	}
 
+	state, err := netlimit.Load(workspaceClient.Context(), workspaceClient.Workspace())
+	if err != nil {
+		return err
+	}
+	if state != nil {
+		return netlimit.ErrLimitedChange
+	}
+
 	return cmd.Run(ctx, workspaceClient)
 }
 
@@ -288,7 +296,7 @@ func checkComposeBuildLimit(ctx context.Context, workspaceClient client.Workspac
 		return err
 	}
 	if project != "" {
-		return netlimit.ErrLimitedComposeChange
+		return netlimit.ErrLimitedChange
 	}
 	return nil
 }
