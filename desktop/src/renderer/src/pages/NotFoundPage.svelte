@@ -11,7 +11,7 @@ import { Button } from "$lib/components/ui/button/index.js"
     <p class="text-muted-foreground">Page not found</p>
     <div class="flex gap-2">
       <Button variant="outline" onclick={() => history.back()}>Go Back</Button>
-      <Button onclick={() => goto("/")}>Dashboard</Button>
+      <Button onclick={() => goto("/")}>Inbox</Button>
     </div>
   </div>
 </div>

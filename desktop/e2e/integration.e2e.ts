@@ -1,6 +1,10 @@
 import type { ElectronApplication, Page } from "@playwright/test"
 import { expect, test } from "@playwright/test"
-import { launchApp, resetMockState } from "./electron-app.js"
+import {
+  launchApp,
+  openSettingsSection,
+  resetMockState,
+} from "./electron-app.js"
 
 test.describe
   .serial("Provider CRUD", () => {
@@ -17,7 +21,7 @@ test.describe
     })
 
     test("should show default providers", async () => {
-      await page.click('[data-sidebar="sidebar"] a[href="#/providers"]')
+      await openSettingsSection(page, "#/providers")
       await page
         .locator('[data-slot="sidebar-inset"] h1')
         .first()
