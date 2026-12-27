@@ -5,51 +5,113 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/devsy-org/devsy/internal/devcontainer"
 	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/internal/restricted"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
+	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 )
 
-func (cmd *UpCmd) executeLimitedUp(
+func (cmd *UpCmd) dispatchLimited(
 	ctx context.Context,
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
-) (*workspaceContext, error) {
+) (*devcconfig.Result, error) {
 	state, err := netlimit.Load(client.Context(), client.Workspace())
 	if err != nil {
 		return nil, err
 	}
-	if state == nil {
-		return cmd.executeDevsyUp(ctx, devsyConfig, client)
+	if state != nil && state.ComposeProject() != "" {
+		cmd.LimitedComposeProject = state.ComposeProject()
+	}
+	if state == nil && cmd.LimitedComposeProject == "" {
+		return cmd.dispatchTrusted(ctx, devsyConfig, client)
+	}
+	restricted.WithholdCredentials(devsyConfig)
+	previous := cmd.RestrictHostAccess
+	cmd.restrictForLimit()
+	defer func() { cmd.RestrictHostAccess = previous }()
+	return cmd.runLimited(ctx, devsyConfig, client, state)
+}
+
+func (cmd *UpCmd) runLimited(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	client client2.BaseWorkspaceClient,
+	state *netlimit.State,
+) (*devcconfig.Result, error) {
+	if cmd.LimitedComposeProject != "" {
+		if devcontainer.ChangesLimitedWorkspace(cmd.CLIOptions) {
+			return nil, netlimit.ErrLimitedChange
+		}
+		return cmd.dispatchTrusted(ctx, devsyConfig, client)
+	}
+	if devcontainer.ChangesLimitedWorkspace(cmd.CLIOptions) {
+		return nil, netlimit.ErrLimitedChange
+	}
+	if cmd.TrustCheckOnly {
+		return cmd.dispatchTrusted(ctx, devsyConfig, client)
+	}
+	if err := requireLimitedContainer(ctx, client); err != nil {
+		return nil, err
 	}
 	if err := netlimit.StartProxy(ctx, netlimit.CLI{Path: state.Docker}, state); err != nil {
 		return nil, err
 	}
-	restricted.WithholdCredentials(devsyConfig)
-	cmd.RestrictHostAccess = true
-
-	wctx, upErr := cmd.executeDevsyUp(ctx, devsyConfig, client)
-	if upErr == nil && (wctx == nil || cmd.Prebuild) {
-		return wctx, nil
-	}
-	limitErr := restoreLimit(context.WithoutCancel(ctx), client)
-	if upErr != nil {
-		return nil, errors.Join(upErr, limitErr)
-	}
-	return wctx, limitErr
+	result, upErr := cmd.dispatchTrusted(ctx, devsyConfig, client)
+	limitErr := restoreLimit(context.WithoutCancel(ctx), client, state)
+	return result, errors.Join(upErr, limitErr)
 }
 
-func restoreLimit(ctx context.Context, client client2.BaseWorkspaceClient) error {
-	if err := client.Lock(ctx); err != nil {
+func requireLimitedContainer(ctx context.Context, client client2.BaseWorkspaceClient) error {
+	found, err := workspace2.FindLimitable(ctx, client)
+	if err != nil {
+		return fmt.Errorf("find the limited workspace: %w", err)
+	}
+	if found.Container == "" {
+		return errors.New(
+			"the limited workspace has no dev container to start; remove the limit first",
+		)
+	}
+	return nil
+}
+
+func (cmd *UpCmd) detectComposeLimit(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+) error {
+	project, err := workspace2.DetectComposeLimit(ctx, client)
+	if err != nil {
 		return err
 	}
-	defer client.Unlock()
+	cmd.LimitedComposeProject = project
+	if !devcontainer.ChangesLimitedWorkspace(cmd.CLIOptions) {
+		return nil
+	}
 	state, err := netlimit.Load(client.Context(), client.Workspace())
-	if err != nil || state == nil {
+	if err != nil {
 		return err
 	}
+	if project != "" || state != nil {
+		return netlimit.ErrLimitedChange
+	}
+	return nil
+}
+
+func (cmd *UpCmd) restrictForLimit() {
+	cmd.GPGAgentForwarding = false
+	cmd.SSHAuthSockID = ""
+	cmd.GitSSHSigningKey = ""
+	cmd.RestrictHostAccess = true
+}
+
+func restoreLimit(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+	state *netlimit.State,
+) error {
 	found, err := workspace2.FindLimitable(ctx, client)
 	if err != nil {
 		return fmt.Errorf("limit the workspace again: %w", err)

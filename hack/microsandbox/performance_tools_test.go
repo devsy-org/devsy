@@ -66,20 +66,20 @@ func TestBuildPerformanceToolsRejectsUnpinnedModuleBeforeInstall(t *testing.T) {
 	}{
 		{
 			name:       "missing version",
-			moduleJSON: `{"Path":"github.com/devsy-org/devsy-runtime-sdk"}`,
+			moduleJSON: `{"Path":"github.com/devsy-org/devsy/runtime-sdk"}`,
 		},
 		{
 			name:       "invalid version",
-			moduleJSON: `{"Path":"github.com/devsy-org/devsy-runtime-sdk","Version":"vnot-semver"}`,
+			moduleJSON: `{"Path":"github.com/devsy-org/devsy/runtime-sdk","Version":"vnot-semver"}`,
 		},
 		{
 			name:       "incomplete semantic version",
-			moduleJSON: `{"Path":"github.com/devsy-org/devsy-runtime-sdk","Version":"v1"}`,
+			moduleJSON: `{"Path":"github.com/devsy-org/devsy/runtime-sdk","Version":"v1"}`,
 		},
 		{
 			name: "replacement",
 			moduleJSON: strings.Join([]string{
-				`{"Path":"github.com/devsy-org/devsy-runtime-sdk",`,
+				`{"Path":"github.com/devsy-org/devsy/runtime-sdk",`,
 				`"Version":"v1.6.0","Replace":{"Path":"../runtime-sdk"}}`,
 			}, ""),
 		},
@@ -152,8 +152,8 @@ func TestBuildPerformanceToolsUsesPinnedToolsAndWritesVersionLast(t *testing.T) 
 func assertPinnedToolInstalls(t *testing.T, runner *performanceToolsRunner, dir, path string) {
 	t.Helper()
 	wantPackages := []string{
-		"github.com/devsy-org/devsy-runtime-sdk/cmd/devsy-runtime-spawn-probe@v1.6.0",
-		"github.com/devsy-org/devsy-runtime-sdk/cmd/devsy-runtime-supervisor@v1.6.0",
+		"github.com/devsy-org/devsy/runtime-sdk/cmd/devsy-runtime-spawn-probe@v1.6.0",
+		"github.com/devsy-org/devsy/runtime-sdk/cmd/devsy-runtime-supervisor@v1.6.0",
 	}
 	if got := countPerformanceToolInstalls(runner.commands); got != len(wantPackages) {
 		t.Fatalf("install count = %d, want %d", got, len(wantPackages))
@@ -179,7 +179,7 @@ func TestBuildPerformanceToolsRejectsRelativeOutputDirectory(t *testing.T) {
 	}
 }
 
-const pinnedSDKModuleJSON = `{"Path":"github.com/devsy-org/devsy-runtime-sdk","Version":"v1.6.0"}`
+const pinnedSDKModuleJSON = `{"Path":"github.com/devsy-org/devsy/runtime-sdk","Version":"v1.6.0"}`
 
 func countPerformanceToolInstalls(commands [][]string) int {
 	count := 0

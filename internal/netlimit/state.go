@@ -7,20 +7,39 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/devsy-org/devsy/internal/atomicfile"
 	"github.com/devsy-org/devsy/internal/pool/poolconfig"
+	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 )
 
 const stateFile = "limit.json"
 
 type State struct {
-	UID    string                 `json:"uid"`
-	Docker string                 `json:"docker,omitempty"`
-	Allow  []poolconfig.AllowRule `json:"allow,omitempty"`
-	Keys   []Key                  `json:"keys,omitempty"`
-	Open   []string               `json:"openNetworks,omitempty"`
+	UID     string                 `json:"uid"`
+	Docker  string                 `json:"docker,omitempty"`
+	Allow   []poolconfig.AllowRule `json:"allow,omitempty"`
+	Keys    []Key                  `json:"keys,omitempty"`
+	Open    []string               `json:"openNetworks,omitempty"`
+	Compose *composeState          `json:"compose,omitempty"`
+}
+
+func (s *State) ComposeProject() string {
+	if s.Compose == nil {
+		return ""
+	}
+	return s.Compose.Project
+}
+
+func (s *State) Environment() map[string]string {
+	env := Environment(s.Keys)
+	if s.Compose != nil && len(s.Compose.Direct) != 0 {
+		direct := env["NO_PROXY"] + "," + strings.Join(s.Compose.Direct, ",")
+		env["NO_PROXY"], env["no_proxy"] = direct, direct
+	}
+	return env
 }
 
 func statePath(context, workspaceID string) (string, error) {
@@ -59,7 +78,12 @@ func (s *State) Save(context, workspaceID string) error {
 	if err != nil {
 		return err
 	}
-	return atomicfile.Write(path, data, 0o600)
+	err = atomicfile.Write(path, data, 0o600)
+	if syncErr, ok := errors.AsType[*atomicfile.PostCommitError](err); ok {
+		log.Warnf("workspace limits were saved but could not be synced: %v", syncErr)
+		return nil
+	}
+	return err
 }
 
 func Forget(context, workspaceID string) error {

@@ -12,8 +12,10 @@ import (
 
 	"github.com/devsy-org/devsy/internal/docker"
 	"github.com/devsy-org/devsy/internal/driver/runargs"
+	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/internal/secretmask"
 	"github.com/devsy-org/devsy/internal/subprocess"
+	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -92,9 +94,45 @@ func (d *dockerDriver) ensureContainerRunning(
 	container *config.ContainerDetails,
 ) error {
 	status := container.State.Status
-	switch status {
-	case config.ContainerStatusRunning:
+	if status == config.ContainerStatusRunning {
 		return nil
+	}
+	limited, err := d.hasLifecycleLimit(ctx, container)
+	if err != nil {
+		return err
+	}
+	if limited {
+		return fmt.Errorf(
+			"%w: run 'devsy workspace up' to start the limited workspace",
+			driver.ErrNotRunning,
+		)
+	}
+	return d.resumeContainer(ctx, container, status)
+}
+
+func (d *dockerDriver) hasLifecycleLimit(
+	ctx context.Context,
+	details *config.ContainerDetails,
+) (bool, error) {
+	if netlimit.HasLimitNetwork(details) {
+		return true, nil
+	}
+	project := details.Config.Labels[pkgconfig.ComposeProjectLabel]
+	if project == "" {
+		return false, nil
+	}
+	current, err := (netlimit.Compose{Docker: netlimit.HelperDocker{Helper: d.Docker}, Project: project}).Containers(
+		ctx,
+	)
+	return current.Limited(), err
+}
+
+func (d *dockerDriver) resumeContainer(
+	ctx context.Context,
+	container *config.ContainerDetails,
+	status config.ContainerStatus,
+) error {
+	switch status {
 	case config.ContainerStatusDead, config.ContainerStatusRemoving:
 		return fmt.Errorf(
 			"%w: container %s is %q",
@@ -293,6 +331,9 @@ func (d *dockerDriver) CommitContainer(ctx context.Context, workspaceID, tag str
 		return fmt.Errorf("container not found: workspaceID=%s", workspaceID)
 	}
 
+	if err := d.checkSnapshotLimit(ctx, container); err != nil {
+		return err
+	}
 	if d.Docker.IsWSLC() {
 		return errors.New("WSL containers do not support snapshots: they have no commit command")
 	}
@@ -301,6 +342,20 @@ func (d *dockerDriver) CommitContainer(ctx context.Context, workspaceID, tag str
 		return fmt.Errorf("commit container %s: %w", container.ID, err)
 	}
 
+	return nil
+}
+
+func (d *dockerDriver) checkSnapshotLimit(
+	ctx context.Context,
+	details *config.ContainerDetails,
+) error {
+	limited, err := d.hasLifecycleLimit(ctx, details)
+	if err != nil {
+		return err
+	}
+	if limited {
+		return errors.New("remove the workspace limit before creating a snapshot")
+	}
 	return nil
 }
 
@@ -329,6 +384,15 @@ func (d *dockerDriver) StartDevContainer(ctx context.Context, workspaceId string
 		return err
 	}
 
+	if netlimit.HasLimitNetwork(container) {
+		if err := netlimit.CheckStart(
+			ctx,
+			netlimit.HelperDocker{Helper: d.Docker},
+			container.ID,
+		); err != nil {
+			return err
+		}
+	}
 	return d.Docker.StartContainer(ctx, container.ID)
 }
 

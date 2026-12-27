@@ -9,6 +9,7 @@ import (
 	"github.com/devsy-org/devsy/internal/agent"
 	"github.com/devsy-org/devsy/internal/agent/tunnelserver"
 	"github.com/devsy-org/devsy/internal/devcontainer"
+	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/internal/workspacelogs"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -42,6 +43,10 @@ func (cmd *BuildCmd) Run(ctx context.Context) error {
 		return err
 	} else if shouldExit {
 		return nil
+	}
+
+	if err := refuseLimitedComposeBuild(ctx, workspaceInfo); err != nil {
+		return err
 	}
 
 	// make sure daemon does shut us down while we are doing things
@@ -127,11 +132,29 @@ func buildAndPushImages(
 	return nil
 }
 
+func refuseLimitedComposeBuild(ctx context.Context, info *provider2.AgentWorkspaceInfo) error {
+	project, err := existingComposeLimit(ctx, info)
+	if err != nil {
+		return err
+	}
+	if project != "" {
+		return netlimit.ErrLimitedChange
+	}
+	return nil
+}
+
 func deleteWorkspace(
 	ctx context.Context,
 	replaced, replacement *provider2.AgentWorkspaceInfo,
 ) error {
-	err := removeContainer(ctx, replaced, false)
+	project, err := devcontainer.DetectLocalComposeLimit(ctx, replaced)
+	if err != nil {
+		return err
+	}
+	if project != "" {
+		return netlimit.ErrLimitedChange
+	}
+	err = removeContainer(ctx, replaced, false)
 	if err != nil {
 		log.Errorf("Removing container: %v", err)
 	}

@@ -16,7 +16,7 @@ import (
 	"github.com/blang/semver/v4"
 )
 
-const runtimeSDKModulePath = "github.com/devsy-org/devsy-runtime-sdk"
+const runtimeSDKModulePath = "github.com/devsy-org/devsy/runtime-sdk"
 
 var runtimeSDKTools = []string{
 	"devsy-runtime-spawn-probe",

@@ -1,7 +1,7 @@
 <script lang="ts">
 import WorkspaceLaunchProgress from "./WorkspaceLaunchProgress.svelte"
 import { workspaceJobs } from "$lib/stores/workspaces.js"
-import { onMount, onDestroy } from "svelte"
+import { onMount, onDestroy, untrack } from "svelte"
 import { MediaQuery } from "svelte/reactivity"
 import { goto } from "$lib/router.js"
 import {
@@ -633,6 +633,23 @@ $effect(() => {
   }
 })
 
+$effect(() => {
+  if (imageRef.trim() === checkedRef) return
+  untrack(() => {
+    imagePlatforms = []
+    compatChecked = false
+    compatLookupFailed = false
+    emulationEnabled = false
+  })
+})
+
+$effect(() => {
+  void selectedProvider
+  untrack(() => {
+    machineProfile = ""
+  })
+})
+
 function checkPlatforms(ref: string) {
   checkedRef = ref
   compatLoading = true
@@ -642,18 +659,20 @@ function checkPlatforms(ref: string) {
   emulationEnabled = false
   getImagePlatforms(ref)
     .then((p) => {
+      if (imageRef.trim() !== ref) return
       imagePlatforms = p
     })
     .catch((err) => {
       // Advisory only: a failed lookup never blocks launch. Log so a genuine
       // renderer defect isn't silently masked as "image compatible".
       console.warn(`Image platform lookup failed for ${ref}:`, err)
-      imagePlatforms = []
+      if (imageRef.trim() !== ref) return
       compatLookupFailed = true
     })
     .finally(() => {
       compatLoading = false
-      compatChecked = true
+      compatChecked = imageRef.trim() === ref
+      if (!compatChecked) checkedRef = ""
     })
 }
 

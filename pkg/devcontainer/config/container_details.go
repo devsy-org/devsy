@@ -42,6 +42,11 @@ type ContainerDetails struct {
 	State                   ContainerDetailsState  `json:"State"`
 	Config                  ContainerDetailsConfig `json:"Config"`
 	Mounts                  []ContainerMount       `json:"Mounts,omitempty"`
+	NetworkSettings         *ContainerNetworks     `json:"NetworkSettings,omitempty"`
+}
+
+type ContainerNetworks struct {
+	Networks map[string]struct{}
 }
 
 // ContainerMount represents a mount point on a container as returned by

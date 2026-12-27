@@ -25,21 +25,22 @@ var canAskForTrust = func() bool {
 	return terminal.IsTerminalIn && terminal.IsTerminal(os.Stderr)
 }
 
-func (cmd *UpCmd) prepareTrust(
-	devsyConfig *config.Config,
-	client client2.BaseWorkspaceClient,
-) error {
-	if cmd.Trust {
-		return trustSource(client)
-	}
-	if cmd.HostTrust != "" {
+func (cmd *UpCmd) applyExplicitTrust(client client2.BaseWorkspaceClient) error {
+	if !cmd.Trust {
 		return nil
 	}
-	always := devsyConfig.ContextOption(config.ContextOptionWorkspaceTrust) == trust.Always
-	if cmd.RequireTrust || (!always && canAskForTrust()) {
-		cmd.HostTrust = trust.Ask
+	local, ok := client.(client2.WorkspaceClient)
+	if !ok || !local.AgentLocal() {
+		return nil
 	}
-	return nil
+	return trustSource(client)
+}
+
+func (cmd *UpCmd) requestedHostTrust() string {
+	if cmd.RequireTrust && cmd.HostTrust == "" {
+		return trust.Ask
+	}
+	return cmd.HostTrust
 }
 
 func blockSource(key string) error {
@@ -68,9 +69,6 @@ func (cmd *UpCmd) askToTrust(
 	result *config2.Result,
 ) error {
 	source := trust.Key(client.WorkspaceConfig().Source)
-	if err := blockSource(source); err != nil {
-		return fmt.Errorf("record that the source is not trusted: %w", err)
-	}
 	if cmd.RequireTrust {
 		return untrustedError(
 			source,
@@ -90,10 +88,13 @@ func (cmd *UpCmd) askToTrust(
 	if err != nil {
 		return err
 	}
-	if !trusted {
-		return untrustedError(source, result, hint)
+	if trusted {
+		return trustSource(client)
 	}
-	return trustSource(client)
+	if err := blockSource(source); err != nil {
+		return fmt.Errorf("record that the source is not trusted: %w", err)
+	}
+	return untrustedError(source, result, hint)
 }
 
 func (cmd *UpCmd) dispatchTrusted(
@@ -101,7 +102,7 @@ func (cmd *UpCmd) dispatchTrusted(
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
 ) (*config2.Result, error) {
-	if err := cmd.prepareTrust(devsyConfig, client); err != nil {
+	if err := cmd.applyExplicitTrust(client); err != nil {
 		return nil, err
 	}
 	result, err := cmd.dispatchClient(ctx, devsyConfig, client)
@@ -128,11 +129,9 @@ func (cmd *UpCmd) askBeforeDetach(devsyConfig *config.Config, args []string) err
 	if err != nil {
 		return fmt.Errorf("prepare workspace client: %w", err)
 	}
-	needed, err := cmd.needsTrustCheck(devsyConfig, client)
-	if err != nil || !needed {
-		return err
+	if !cmd.needsTrustCheck(devsyConfig, client) {
+		return nil
 	}
-	cmd.workerRequiresTrust = true
 	cmd.TrustCheckOnly = true
 	defer func() { cmd.TrustCheckOnly = false }()
 	return cmd.checkTrustOnly(ctx, devsyConfig, client)
@@ -147,23 +146,21 @@ func (cmd *UpCmd) checkTrustOnly(
 		return fmt.Errorf("lock workspace: %w", err)
 	}
 	defer client.Unlock()
-	result, err := cmd.dispatchTrusted(ctx, devsyConfig, client)
+	result, err := cmd.dispatchLimited(ctx, devsyConfig, client)
 	return validateUpResult(result, err)
 }
 
 func (cmd *UpCmd) needsTrustCheck(
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
-) (bool, error) {
+) bool {
 	local, ok := client.(client2.WorkspaceClient)
 	if !ok || !local.AgentLocal() {
-		return false, nil
-	}
-	if err := cmd.prepareTrust(devsyConfig, client); err != nil {
-		return false, err
+		return false
 	}
 	setting := devsyConfig.ContextOption(config.ContextOptionWorkspaceTrust)
-	return trust.Mode(cmd.HostTrust, setting, client.WorkspaceConfig().Source) != "", nil
+	source := client.WorkspaceConfig().Source
+	return trust.Mode(cmd.requestedHostTrust(), setting, source) == trust.Ask
 }
 
 func (cmd *UpCmd) refusedHostAccess(result *config2.Result) bool {

@@ -433,7 +433,12 @@ export class CliRunner {
       const { stdout } = await execFile(
         this.execPath,
         this.argsWithProtocol(args),
-        { env: this.invocationEnv(args, options) },
+        {
+          env: this.invocationEnv(args, options),
+          ...(options.maxBuffer === undefined
+            ? {}
+            : { maxBuffer: options.maxBuffer }),
+        },
       )
       return stdout
     } catch (error: unknown) {

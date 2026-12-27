@@ -6,8 +6,8 @@ import (
 	"errors"
 	"io"
 
-	"github.com/devsy-org/devsy-runtime-sdk/runtimev1"
 	"github.com/devsy-org/devsy/pkg/driver"
+	"github.com/devsy-org/devsy/runtime-sdk/runtimev1"
 )
 
 func sendExecInput(

@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/devsy-org/devsy-signals/envelope"
+	"github.com/devsy-org/devsy/signals/envelope"
 )
 
 // WriterConfig sets the envelope fields shared by every event.

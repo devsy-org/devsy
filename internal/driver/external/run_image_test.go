@@ -4,9 +4,9 @@ import (
 	"math"
 	"testing"
 
-	"github.com/devsy-org/devsy-runtime-sdk/runtimev1"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
+	"github.com/devsy-org/devsy/runtime-sdk/runtimev1"
 	"github.com/stretchr/testify/suite"
 	"google.golang.org/protobuf/proto"
 )

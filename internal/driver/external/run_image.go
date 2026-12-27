@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/devsy-org/devsy-runtime-sdk/runtimev1"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
+	"github.com/devsy-org/devsy/runtime-sdk/runtimev1"
 )
 
 func (h *Host) ValidateRunImageDevContainer(params *driver.RunImageDevContainerParams) error {
