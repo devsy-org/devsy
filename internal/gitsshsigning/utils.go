@@ -13,6 +13,7 @@ import (
 const (
 	GPGFormatConfigKey       = "gpg.format"
 	UsersSigningKeyConfigKey = "user.signingkey"
+	SSHProgramConfigKey      = "gpg.ssh.program"
 	GPGFormatSSH             = "ssh"
 )
 

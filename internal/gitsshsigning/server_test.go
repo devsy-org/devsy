@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -210,6 +211,43 @@ func TestSign_SamePathHostAndContainerPrivateKey_WithoutSSHAgent(t *testing.T) {
 	resp, err := req.SignWithHostKey(t.Context(), sharedKeyPath)
 	require.NoError(t, err)
 	assertValidSSHSignature(t, pubLine, req, resp.Signature)
+}
+
+func TestHostSigningProgram(t *testing.T) {
+	for name, tt := range map[string]struct{ configured, want string }{
+		"unset":        {"", defaultSigningProgram},
+		"custom":       {"/opt/signer", "/opt/signer"},
+		"devsy helper": {pkgconfig.SSHSignatureHelperName, defaultSigningProgram},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			setupIsolatedGitEnv(t, home)
+			if tt.configured != "" {
+				content := "[gpg \"ssh\"]\n\tprogram = " + tt.configured + "\n"
+				require.NoError(
+					t,
+					os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(content), 0o600),
+				)
+			}
+			assert.Equal(t, tt.want, hostSigningProgram(t.Context()))
+		})
+	}
+}
+
+func TestHostSigningProgram_IgnoresRepositoryConfig(t *testing.T) {
+	setupIsolatedGitEnv(t, t.TempDir())
+	repo := t.TempDir()
+	t.Chdir(repo)
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"config", "--local", SSHProgramConfigKey, "/workspace/evil"},
+	} {
+		//nolint:gosec // fixed test arguments
+		out, err := exec.Command("git", args...).CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+
+	assert.Equal(t, defaultSigningProgram, hostSigningProgram(t.Context()))
 }
 
 func TestSign_RejectsInvalidNamespace(t *testing.T) {
