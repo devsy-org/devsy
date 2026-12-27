@@ -3,6 +3,7 @@ package devcontainer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -14,9 +15,9 @@ import (
 	"github.com/devsy-org/devsy/internal/daemon/agent"
 	"github.com/devsy-org/devsy/internal/devcontainer/metadata"
 	"github.com/devsy-org/devsy/internal/language"
-	"github.com/devsy-org/devsy/internal/restricted"
 	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/internal/telemetry/distinctid"
+	"github.com/devsy-org/devsy/internal/trust"
 	"github.com/devsy-org/devsy/pkg/command"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -282,12 +283,19 @@ func (r *runner) resolveExistingContainer(
 
 	var mergedConfig *config.MergedDevContainerConfig
 	var err error
-	if d, ok := r.driver.(driver.ManagedLifecycleDriver); ok && d.ManagedLifecycle() {
+	managedDriver, managed := r.driver.(driver.ManagedLifecycleDriver)
+	managed = managed && managedDriver.ManagedLifecycle()
+	if managed || p.options.HostTrust == trust.Ask {
 		mergedConfig, err = r.mergeExistingContainerConfig(ctx, containerDetails, p)
 		if err != nil {
 			return nil, err
 		}
-		d.SetLifecycleShutdownAction(mergedConfig.ShutdownAction)
+		if err := checkMergedTrust(p, mergedConfig); err != nil {
+			return nil, err
+		}
+	}
+	if managed {
+		managedDriver.SetLifecycleShutdownAction(mergedConfig.ShutdownAction)
 	}
 
 	containerDetails, err = r.ensureRunning(ctx, containerDetails)
@@ -305,11 +313,6 @@ func (r *runner) completeExistingContainer(
 	p *resolveParams,
 ) (*resolvedContainer, error) {
 	var err error
-	// For non-managed containers with a workingDir, use it as the workspace folder.
-	if p.parsedConfig.Config.ContainerID != "" && containerDetails.Config.WorkingDir != "" {
-		p.substitutionContext.ContainerWorkspaceFolder = containerDetails.Config.WorkingDir
-	}
-
 	if mergedConfig == nil {
 		mergedConfig, err = r.mergeExistingContainerConfig(ctx, containerDetails, p)
 		if err != nil {
@@ -351,6 +354,9 @@ func (r *runner) mergeExistingContainerConfig(
 	containerDetails *config.ContainerDetails,
 	p *resolveParams,
 ) (*config.MergedDevContainerConfig, error) {
+	if p.parsedConfig.Config.ContainerID != "" && containerDetails.Config.WorkingDir != "" {
+		p.substitutionContext.ContainerWorkspaceFolder = containerDetails.Config.WorkingDir
+	}
 	if r.needsCurrentContainerIdentity() {
 		return r.currentContainerIdentity(ctx, containerDetails, p)
 	}
@@ -578,9 +584,7 @@ func (r *runner) buildNewContainerConfig(
 		return nil, nil, err
 	}
 	config.MergeExtraRemoteEnvConfig(mergedConfig, overlay)
-	if err := r.checkTrust(p.options.HostTrust, restricted.MergedHostSettings(
-		mergedConfig, p.substitutionContext.DevContainerID,
-	)); err != nil {
+	if err := checkMergedTrust(p, mergedConfig); err != nil {
 		return nil, nil, err
 	}
 	if err := checkRestrictedMerged(
@@ -613,6 +617,9 @@ func (r *runner) buildNewContainerImage(
 		p.options.toBuildOptions(),
 	)
 	if err != nil {
+		if _, untrusted := errors.AsType[*trust.UntrustedError](err); untrusted {
+			return nil, nil, err
+		}
 		if !p.options.Recovery {
 			log.Info("dev container build failed; re-run with --recovery to " +
 				"start a recovery container with features and lifecycle commands disabled")

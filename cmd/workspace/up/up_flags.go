@@ -319,8 +319,12 @@ func (cmd *UpCmd) registerWorkspaceRuntimeFlags(upCmd *cobra.Command) {
 				"A later waitFor in devcontainer.json still applies"),
 		flags.Bool(&cmd.Trust, names.Trust, false,
 			"Trust this source to run commands and use files on this computer, and remember it"),
-		flags.Bool(&cmd.RequireTrust, names.RequireTrust, false,
-			"Internal: stop instead of warning when the source is not trusted").Hidden(),
+		flags.Bool(
+			&cmd.RequireTrust,
+			names.RequireTrust,
+			false,
+			"Internal: require explicit trust without prompting or using WORKSPACE_TRUST=always",
+		).Hidden(),
 		flags.Bool(
 			&cmd.RestrictHostAccess,
 			names.RestrictHostAccess,

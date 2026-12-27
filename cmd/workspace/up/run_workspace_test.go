@@ -16,6 +16,7 @@ import (
 	"github.com/devsy-org/devsy/internal/output"
 	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/internal/task"
+	"github.com/devsy-org/devsy/internal/trust"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -122,6 +123,22 @@ func newRunWorkspaceCmd(t *testing.T) (*UpCmd, *task.Store) {
 	cmd.workerTask = workerTask
 	t.Cleanup(func() { _ = workerTask.ReleaseWorkerLock() })
 	return cmd, store
+}
+
+func TestPlatformUpDoesNotRequireLocalTrust(t *testing.T) {
+	isolateDevsyHome(t)
+	client := newRunClient(t)
+	client.workspace.Source = provider.WorkspaceSource{GitRepository: "https://github.com/acme/app"}
+	cmd := &UpCmd{RequireTrust: true}
+	cmd.HostTrust = trust.Ask
+	cfg := testConfig()
+
+	result, err := cmd.dispatchTrusted(t.Context(), cfg, client)
+
+	require.NoError(t, err)
+	require.Equal(t, client.result, result)
+	require.Len(t, client.upOptions, 1)
+	require.Empty(t, client.upOptions[0].HostTrust)
 }
 
 func TestValidateInteractiveRouteMessages(t *testing.T) {

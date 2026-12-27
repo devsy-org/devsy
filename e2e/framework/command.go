@@ -28,6 +28,7 @@ var (
 	flagIDE          = names.Flag(names.IDE)
 	flagDebug        = "--log-level=debug"
 	flagCommand      = names.Flag(names.Command)
+	flagTrust        = names.Flag(names.Trust)
 )
 
 var errProviderInUse = errors.New("provider is in use by a workspace")
@@ -92,7 +93,7 @@ func (f *Framework) DevsyUpStreams(
 	workspace string,
 	additionalArgs ...string,
 ) (string, string, error) {
-	upArgs := []string{cmdWorkspace, "up", flagDebug, flagIDE, ideNone, workspace}
+	upArgs := []string{cmdWorkspace, "up", flagTrust, flagDebug, flagIDE, ideNone, workspace}
 	upArgs = append(upArgs, additionalArgs...)
 
 	stdout, stderr, err := execWithDockerRetry(
@@ -115,7 +116,7 @@ func (f *Framework) DevsyUpStreamsRaw(
 	workspace string,
 	additionalArgs ...string,
 ) (string, string, error) {
-	upArgs := []string{cmdWorkspace, "up", workspace}
+	upArgs := []string{cmdWorkspace, "up", flagTrust, workspace}
 	upArgs = append(upArgs, additionalArgs...)
 
 	stdout, stderr, err := execWithDockerRetry(
@@ -133,7 +134,7 @@ func (f *Framework) DevsyUpStreamsRaw(
 
 // DevsyUp executes the `devsy up` command in the test framework.
 func (f *Framework) DevsyUpWithIDE(ctx context.Context, additionalArgs ...string) error {
-	upArgs := []string{cmdWorkspace, "up", flagDebug}
+	upArgs := []string{cmdWorkspace, "up", flagTrust, flagDebug}
 	upArgs = append(upArgs, additionalArgs...)
 
 	_, _, err := execWithDockerRetry(ctx, func(ctx context.Context) (string, string, error) {
@@ -157,7 +158,7 @@ func (f *Framework) DevsyBuild(ctx context.Context, additionalArgs ...string) er
 }
 
 func (f *Framework) DevsyUp(ctx context.Context, additionalArgs ...string) error {
-	upArgs := []string{cmdWorkspace, "up", flagDebug, flagIDE, ideNone}
+	upArgs := []string{cmdWorkspace, "up", flagTrust, flagDebug, flagIDE, ideNone}
 	upArgs = append(upArgs, additionalArgs...)
 
 	_, _, err := execWithDockerRetry(ctx, func(ctx context.Context) (string, string, error) {
@@ -173,6 +174,7 @@ func (f *Framework) DevsyUpRecreate(ctx context.Context, additionalArgs ...strin
 	upArgs := []string{
 		cmdWorkspace,
 		"up",
+		flagTrust,
 		names.Flag(names.Recreate),
 		flagDebug,
 		flagIDE,
@@ -193,6 +195,7 @@ func (f *Framework) DevsyUpReset(ctx context.Context, additionalArgs ...string) 
 	upArgs := []string{
 		cmdWorkspace,
 		"up",
+		flagTrust,
 		names.Flag(names.Reset),
 		flagDebug,
 		flagIDE,
