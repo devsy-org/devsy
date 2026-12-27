@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"slices"
 
 	"github.com/devsy-org/devsy/internal/devcontainer/metadata"
 	"github.com/devsy-org/devsy/internal/restricted"
 	"github.com/devsy-org/devsy/internal/trust"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 )
 
@@ -92,7 +94,7 @@ func (r *runner) checkExtendsScope(options UpOptions) error {
 	if ignoresProjectConfig(selection.source) {
 		return nil
 	}
-	err := restricted.CheckExtends(r.localWorkspaceFolder, selection.path)
+	err := r.checkSelectedExtends(selection)
 	switch {
 	case err == nil || errors.Is(err, fs.ErrNotExist):
 		return nil
@@ -105,6 +107,33 @@ func (r *runner) checkExtendsScope(options UpOptions) error {
 			Settings: []string{"read a file or image outside the repository through extends"},
 		}
 	}
+}
+
+func (r *runner) checkSelectedExtends(selection devContainerSelection) error {
+	if selection.source != "" {
+		return restricted.CheckExtends(r.localWorkspaceFolder, selection.path)
+	}
+	path := r.selectedConfigPath(selection)
+	if path == "" {
+		return nil
+	}
+	relative, err := filepath.Rel(r.localWorkspaceFolder, path)
+	if err != nil {
+		return err
+	}
+	return config.CheckExtendsContained(r.localWorkspaceFolder, relative)
+}
+
+func (r *runner) selectedConfigPath(selection devContainerSelection) string {
+	folder := r.workspaceFolder()
+	path, err := config.ResolveDevContainerPath(
+		folder, selection.path, selectionParseOptions(folder, selection),
+	)
+	if err != nil {
+		log.Debugf("no devcontainer.json to check: %v", err)
+		return ""
+	}
+	return path
 }
 
 func (r *runner) hostSettings(
