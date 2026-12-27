@@ -23,7 +23,7 @@ detect_os() {
         Linux) printf 'linux' ;;
         Darwin) printf 'darwin' ;;
         MINGW* | MSYS* | CYGWIN*)
-            fatal "this script supports macOS and Linux; for Windows see https://devsy.sh/docs/getting-started/install#install-devsy-cli"
+            fatal "this script supports macOS and Linux; for Windows see https://devsy.sh/docs/start-here/install#install-devsy-cli"
             ;;
         *) fatal "unsupported operating system: $(uname -s)" ;;
     esac
@@ -132,7 +132,7 @@ main() {
     if "$install_dir/devsy" --version >/dev/null 2>&1; then
         info "$("$install_dir/devsy" --version)"
     fi
-    info "Next steps: https://devsy.sh/docs/getting-started/quickstart"
+    info "Next steps: https://devsy.sh/docs/start-here/quickstart"
 }
 
 main "$@"

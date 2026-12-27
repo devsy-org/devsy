@@ -1,9 +1,0 @@
-{
-  "title": "Tutorials",
-  "pages": [
-    "reduce-build-times-with-cache",
-    "podman-provider-setup",
-    "docker-provider-via-wsl",
-    "minikube-vscode-browser"
-  ]
-}

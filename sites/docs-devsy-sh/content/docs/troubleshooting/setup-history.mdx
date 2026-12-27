@@ -1,6 +1,6 @@
 ---
-title: Setup history
-sidebar_label: Setup history
+title: "Setup history"
+sidebar_label: "Setup history"
 ---
 
 Read the latest build and lifecycle output for a workspace:
@@ -9,7 +9,7 @@ Read the latest build and lifecycle output for a workspace:
 devsy workspace logs WORKSPACE_NAME --source setup --result-format=plain
 ```
 
-You can also open the workspace in Devsy Desktop and choose **Logs**. Devsy saves this history on your machine with known secrets masked.
+In Devsy 1.36.0 and later, you can also open the workspace in Desktop and choose **Output**. Devsy saves this history on your machine with known secrets masked.
 
 ## Read setup output
 
@@ -72,7 +72,7 @@ That live output is not redacted. A secret the hook prints is visible on screen.
 
 ## Desktop
 
-Open the workspace and choose **Logs**.
+Open the workspace and choose **Output > Setup and build history**. You can also open a run from **Activity > History** with **View output**.
 
 The run selector opens the latest run. If you pick an older one, it stays selected when a new operation starts. Each build and lifecycle step shows its name, duration, and outcome:
 
@@ -80,7 +80,7 @@ The run selector opens the latest run. If you pick an older one, it stays select
 
 You also see the reason and exit code when Devsy knows them. A step with no output looks different from a step whose output was not captured. A workspace can be Running while a hook has failed, so check the steps.
 
-- **View logs** on a failure notification or the workspace operation view opens the failed run, at the failing step when Devsy can identify it. The creation wizard has **View setup output**.
+- **View logs** on a failure notification or the workspace operation opens the failed run, at the failing step when Devsy can identify it. During workspace creation, use **View setup output** when it appears.
 - **View output** on a step shows that step.
 - Output is plain text with whitespace, blank lines, and stream labels kept. Scroll up to pause auto-scroll.
 - A link to a run still works after a failed creation or a deletion removes the workspace. The view is read-only.

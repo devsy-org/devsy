@@ -1,0 +1,13 @@
+{
+  "title": "Automate and build",
+  "pages": [
+    "continuous-integration",
+    "prebuild-a-workspace",
+    "reduce-build-times-with-cache",
+    "change-many-repositories",
+    "reproduce-a-bug",
+    "use-from-other-tools",
+    "mcp-server",
+    "go-sdk"
+  ]
+}
