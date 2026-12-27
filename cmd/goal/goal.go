@@ -159,9 +159,11 @@ func (cmd *runCmd) runFlags(c *cobra.Command) {
 	f.StringArrayVar(&cmd.passEnv, "pass-env", nil,
 		"Host environment variable the agents receive; its value is not saved")
 	f.StringArrayVar(&cmd.keys, "key", nil,
-		"API key the agents may use but not read, as in devsy workspace limit (experimental)")
+		"API key the writer and planner may use but not read, as in devsy workspace limit "+
+			"(experimental); build and test workspaces are not limited")
 	f.StringArrayVar(&cmd.allowHosts, "allow-host", nil,
-		"Host the agents may reach; with this or --key, their workspaces reach nothing else")
+		"Host the writer and planner may reach. With this or --key, only their workspaces are "+
+			"limited; build and test workspaces hold no key but have normal network access")
 	f.StringVar(&cmd.answer, "answer", "", "Answer to the question an earlier run stopped on")
 	f.StringVar(&cmd.deliver, "deliver", goal.DeliverBranch,
 		"branch leaves goal/<name>; merge also moves the base and makes the change live")
