@@ -143,7 +143,10 @@ async function start() {
 onMount(() => {
   const params = new URLSearchParams($querystring)
   const prefill = params.get("source")
-  if (prefill) openForm(prefill)
+  if (prefill) {
+    openForm(prefill)
+    task = params.get("task") ?? ""
+  }
   load()
   timer = setInterval(load, 4000)
 })

@@ -381,13 +381,14 @@ test.describe
           browserWindow.setBounds({ width: 1000, height: 700 }),
         )
         const create = dialog.getByRole("button", { name: /^Create$/ })
-        await create.focus()
-        expect(
-          await create.evaluate((element) => {
-            const rect = element.getBoundingClientRect()
-            return rect.top >= 0 && rect.bottom <= innerHeight
-          }),
-        ).toBe(true)
+        await expect
+          .poll(() =>
+            create.evaluate((element) => {
+              const rect = element.getBoundingClientRect()
+              return rect.top >= 0 && rect.bottom <= innerHeight
+            }),
+          )
+          .toBe(true)
       } finally {
         await window.evaluate(
           (browserWindow, previousBounds) =>

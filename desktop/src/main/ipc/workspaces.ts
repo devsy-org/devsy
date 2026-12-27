@@ -268,6 +268,23 @@ export function registerWorkspaceIpc(
   )
 
   ipcMain.handle(
+    "workspace_expire",
+    async (
+      _event,
+      args: { workspaceId: string; hours: number; onExpiry?: string },
+    ) => {
+      await cli.runRaw([
+        "workspace",
+        "expire",
+        args.workspaceId,
+        "--expires-after",
+        `${args.hours}h`,
+        ...(args.onExpiry ? ["--on-expiry", args.onExpiry] : []),
+      ])
+    },
+  )
+
+  ipcMain.handle(
     "workspace_edit",
     async (
       _event,

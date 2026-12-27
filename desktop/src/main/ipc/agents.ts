@@ -85,6 +85,11 @@ export function registerAgentTaskIpc(
     })
   }
 
+  ipcMain.handle("agent_task_output", (_event, args: Target) => {
+    const [workspace, name] = target(args)
+    return cli.runRaw(["agent", "logs", workspace, name])
+  })
+
   ipcMain.handle("agent_task_diff", (_event, args: Target) => {
     const [workspace, name] = target(args)
     return cli.runRaw(["agent", "diff", workspace, name])
