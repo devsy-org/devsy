@@ -1,0 +1,19 @@
+---
+title: Where workspaces run
+sidebar_label: Where workspaces run
+---
+
+Choose a provider for the environment where you want to run your workspace:
+
+- Docker runs containers using a Docker engine. Use it for a local workspace or an existing Docker endpoint.
+- Podman runs containers using Podman. Choose it if you use Podman instead of Docker.
+- SSH connects to an existing remote Linux host. The host needs passwordless login and a user that is root or in the `docker` group.
+- Kubernetes runs workspaces on a Kubernetes cluster. Choose it when you have a cluster available.
+
+Docker, Podman, and Kubernetes are built into Devsy. SSH is a separate provider. See [Manage providers](../managing-providers/manage-providers.mdx) to add and configure one, and [Provider compatibility](../managing-providers/provider-compatibility.mdx) for requirements.
+
+## Providers and machines
+
+A provider tells Devsy where to run workspaces and how to access that environment. Each provider has a `provider.yaml` file declaring its options, binaries, and commands. You can also [develop a provider](../developing-providers/quickstart.mdx).
+
+Some providers create and manage a VM, called a machine, to host the workspace. AWS is an example. Docker, Podman, Kubernetes, and SSH run workspaces on their target without creating Devsy machines. See [What are machines?](../managing-machines/what-are-machines.mdx) for more about machine providers.

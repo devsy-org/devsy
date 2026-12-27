@@ -8,6 +8,7 @@
 /docs/how-it-works/deploy-k8s                    /docs/how-it-works/deploying-workspaces#connecting-to-kubernetes  301!
 /docs/how-it-works/building-workspaces           /docs/how-it-works/deploying-workspaces#building-workspaces      301!
 
+/docs/managing-providers/what-are-providers      /docs/getting-started/where-workspaces-run                    301!
 /docs/managing-providers/add-provider            /docs/managing-providers/manage-providers#add-a-provider      301!
 /docs/managing-providers/set-source               /docs/managing-providers/manage-providers#update-a-provider  301!
 /docs/managing-providers/remove-provider          /docs/managing-providers/manage-providers#remove-a-provider    301!
