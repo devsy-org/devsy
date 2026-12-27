@@ -107,6 +107,16 @@ func TestReplaceGeneratedBuildFiles(t *testing.T) {
 		requireNoStaging(t, params.buildContext)
 	})
 
+	t.Run("creates a missing build context", func(t *testing.T) {
+		params, client := setup(t)
+		params.buildContext = filepath.Join(params.mount.Target, "new", "context")
+		writeMountFile(t, "new", client.source, "new", "context", generated, dockerfile)
+
+		require.NoError(t, replaceGeneratedBuildFiles(t.Context(), params))
+
+		requireMountFile(t, "new", params.buildContext, generated, dockerfile)
+	})
+
 	t.Run("keeps the files when the transfer fails", func(t *testing.T) {
 		params, client := setup(t)
 		client.truncate = true

@@ -90,6 +90,11 @@ func replaceGeneratedBuildFiles(
 	if err != nil || !filepath.IsLocal(relative) {
 		return nil
 	}
+	// The build context may have changed to a folder the workspace doesn't have.
+	// #nosec G301 -- workspace folder, same permissions as an extracted one.
+	if err := os.MkdirAll(params.buildContext, 0o755); err != nil {
+		return fmt.Errorf("create build context: %w", err)
+	}
 	// Staged so that the transfer can't touch the user's files, and in the build
 	// context so that a rename can't leave a partial copy.
 	staging, err := os.MkdirTemp(params.buildContext, ".devsy-generated-*")
