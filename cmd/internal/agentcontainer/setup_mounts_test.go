@@ -74,70 +74,87 @@ func requireNoStaging(t *testing.T, buildContext string) {
 	require.Empty(t, staged)
 }
 
+const (
+	generatedFolder     = config.DevsyContextFeatureFolder
+	generatedDockerfile = "Dockerfile-without-features"
+)
+
+func setupGeneratedBuildFiles(
+	t *testing.T,
+) (replaceGeneratedBuildFilesParams, *mountStreamClient) {
+	t.Helper()
+	workspace := t.TempDir()
+	writeMountFile(t, "mine", workspace, "context", "main.go")
+	writeMountFile(t, "old", workspace, "context", generatedFolder, generatedDockerfile)
+	writeMountFile(t, "old", workspace, "context", generatedFolder, "removed-feature")
+	client := &mountStreamClient{source: t.TempDir()}
+	return replaceGeneratedBuildFilesParams{
+		mount:        &config.Mount{Type: "bind", Source: client.source, Target: workspace},
+		buildContext: filepath.Join(workspace, "context"),
+		tunnelClient: client,
+	}, client
+}
+
 func TestReplaceGeneratedBuildFiles(t *testing.T) {
-	const dockerfile = "Dockerfile-without-features"
-	generated := config.DevsyContextFeatureFolder
-
-	setup := func(t *testing.T) (replaceGeneratedBuildFilesParams, *mountStreamClient) {
-		t.Helper()
-		workspace := t.TempDir()
-		writeMountFile(t, "mine", workspace, "context", "main.go")
-		writeMountFile(t, "old", workspace, "context", generated, dockerfile)
-		writeMountFile(t, "old", workspace, "context", generated, "removed-feature")
-		client := &mountStreamClient{source: t.TempDir()}
-		return replaceGeneratedBuildFilesParams{
-			mount:        &config.Mount{Type: "bind", Source: client.source, Target: workspace},
-			buildContext: filepath.Join(workspace, "context"),
-			tunnelClient: client,
-		}, client
-	}
-
 	t.Run("replaces only the generated files", func(t *testing.T) {
-		params, client := setup(t)
-		writeMountFile(t, "new", client.source, "context", generated, dockerfile)
+		params, client := setupGeneratedBuildFiles(t)
+		writeMountFile(t, "new", client.source, "context", generatedFolder, generatedDockerfile)
 		writeMountFile(t, "host", client.source, "context", "main.go")
 
 		require.NoError(t, replaceGeneratedBuildFiles(t.Context(), params))
 
 		require.True(t, client.request.GeneratedOnly)
 		require.Equal(t, params.mount.String(), client.request.Mount)
-		requireMountFile(t, "new", params.buildContext, generated, dockerfile)
-		require.NoFileExists(t, filepath.Join(params.buildContext, generated, "removed-feature"))
+		requireMountFile(t, "new", params.buildContext, generatedFolder, generatedDockerfile)
+		require.NoFileExists(
+			t,
+			filepath.Join(params.buildContext, generatedFolder, "removed-feature"),
+		)
 		requireMountFile(t, "mine", params.buildContext, "main.go")
 		requireNoStaging(t, params.buildContext)
 	})
 
 	t.Run("creates a missing build context", func(t *testing.T) {
-		params, client := setup(t)
+		params, client := setupGeneratedBuildFiles(t)
 		params.buildContext = filepath.Join(params.mount.Target, "new", "context")
-		writeMountFile(t, "new", client.source, "new", "context", generated, dockerfile)
+		writeMountFile(
+			t,
+			"new",
+			client.source,
+			"new",
+			"context",
+			generatedFolder,
+			generatedDockerfile,
+		)
 
 		require.NoError(t, replaceGeneratedBuildFiles(t.Context(), params))
 
-		requireMountFile(t, "new", params.buildContext, generated, dockerfile)
+		requireMountFile(t, "new", params.buildContext, generatedFolder, generatedDockerfile)
 	})
+}
 
-	t.Run("keeps the files when the transfer fails", func(t *testing.T) {
-		params, client := setup(t)
+func TestReplaceGeneratedBuildFiles_KeepsFiles(t *testing.T) {
+	t.Run("transfer fails", func(t *testing.T) {
+		params, client := setupGeneratedBuildFiles(t)
 		client.truncate = true
-		writeMountFile(t, "new", client.source, "context", generated, dockerfile)
-		writeMountFile(t, "new", client.source, "context", generated, "feature")
+		writeMountFile(t, "new", client.source, "context", generatedFolder, generatedDockerfile)
+		writeMountFile(t, "new", client.source, "context", generatedFolder, "feature")
 
 		require.Error(t, replaceGeneratedBuildFiles(t.Context(), params))
 
-		requireMountFile(t, "old", params.buildContext, generated, dockerfile)
-		requireMountFile(t, "old", params.buildContext, generated, "removed-feature")
+		requireMountFile(t, "old", params.buildContext, generatedFolder, generatedDockerfile)
+		requireMountFile(t, "old", params.buildContext, generatedFolder, "removed-feature")
 		requireNoStaging(t, params.buildContext)
 	})
 
-	t.Run("keeps the files when nothing was generated", func(t *testing.T) {
-		params, _ := setup(t)
+	t.Run("nothing was generated", func(t *testing.T) {
+		params, _ := setupGeneratedBuildFiles(t)
 		require.NoError(t, replaceGeneratedBuildFiles(t.Context(), params))
-		requireMountFile(t, "old", params.buildContext, generated, dockerfile)
+		requireMountFile(t, "old", params.buildContext, generatedFolder, generatedDockerfile)
 	})
 
-	t.Run("ignores a mount without the build context", func(t *testing.T) {
-		params, client := setup(t)
+	t.Run("mount without the build context", func(t *testing.T) {
+		params, client := setupGeneratedBuildFiles(t)
 		params.buildContext = t.TempDir()
 		require.NoError(t, replaceGeneratedBuildFiles(t.Context(), params))
 		require.Nil(t, client.request)
