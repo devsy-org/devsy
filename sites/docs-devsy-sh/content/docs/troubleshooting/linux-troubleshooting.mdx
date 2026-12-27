@@ -80,7 +80,7 @@ If you decline, the AppImage still works, but GNOME Wayland can show a generic i
 
 If you move the AppImage, launch it once from the new path to update the launcher. Settings also offers **Update launcher** and **Remove**. A path containing `=` cannot be used in a desktop launcher, so move the AppImage elsewhere.
 
-If you edit a launcher that Devsy created, Devsy leaves the file unchanged, including during updates and removal, and Settings reports the conflict. Manage that launcher yourself, or move it aside, before you use **Add to applications** again. Devsy never deletes a customized, shared or existing icon.
+If you edit a launcher that Devsy created, Devsy leaves the file unchanged, including during updates and removal, and Settings reports the conflict. Manage that launcher yourself, or move it aside, before you use **Add to applications** again. Devsy never deletes a customized, shared or existing icon. It leaves another package's default `devsy://` handler alone.
 
 For manual setup, install both the desktop entry and a persistent icon file. Do not reference an icon in `/tmp/.mount_*`, which disappears when the AppImage exits. Use the package icon name above, or copy an icon to the user's icon-theme directory and reference that name.
 
