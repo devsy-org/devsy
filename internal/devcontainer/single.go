@@ -27,9 +27,11 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 )
 
-var dockerlessImage = "ghcr.io/devsy-org/dockerless:0.2.0"
+// dockerlessImage must be a debug variant of kaniko, the agent needs its shell.
+var dockerlessImage = "ghcr.io/osscontainertools/kaniko:v1.29.4-debug" +
+	"@sha256:7530b84d61662a85932d563bfc100cfa81918ec50d3ec6c779b87c30caa660df"
 
-const dockerlessShellPath = "/.dockerless/bin/sh"
+const dockerlessShellPath = "/busybox/sh"
 
 // dockerlessEntrypoint waits until the agent has built the image, then lets the agent start it.
 var dockerlessEntrypoint = joinShellStatements(
@@ -1093,6 +1095,8 @@ func (r *runner) dockerlessEnv(
 		"DOCKERLESS_CONTEXT":    buildInfo.Dockerless.Context,
 		"DOCKERLESS_DOCKERFILE": buildInfo.Dockerless.Dockerfile,
 		"GODEBUG":               "http2client=0", // https://github.com/GoogleContainerTools/kaniko/issues/875
+		// The builder image sets this, but it would also apply to the workspace.
+		"DOCKER_CONFIG": "",
 	}
 	maps.Copy(env, mergedConfig.ContainerEnv)
 	if buildInfo.Dockerless.Target != "" {

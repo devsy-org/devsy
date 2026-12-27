@@ -23,11 +23,25 @@ import (
 const (
 	DockerlessEnvVar          = "DOCKERLESS"
 	DockerlessContextEnvVar   = "DOCKERLESS_CONTEXT"
-	DefaultImageConfigPath    = "/.dockerless/image.json"
-	DockerlessCredentialsPath = "/.dockerless/.docker" // #nosec G101 -- not a credential
+	DockerlessDockerfileEnv   = "DOCKERLESS_DOCKERFILE"
+	DockerlessTargetEnvVar    = "DOCKERLESS_TARGET"
+	DockerlessBuildArgsEnvVar = "DOCKERLESS_BUILD_ARGS"
+	DefaultImageConfigPath    = "/kaniko/image.json"
+	DockerlessCredentialsPath = "/kaniko/.docker" // #nosec G101 -- not a credential
+	kanikoExecutor            = "/kaniko/executor"
+	kanikoImageLayout         = "/kaniko/image-layout"
 	ldconfigPath              = "/sbin/ldconfig"
 	trueValue                 = "true"
 )
+
+// dockerlessIgnorePaths are the paths a build must neither delete nor overwrite.
+var dockerlessIgnorePaths = []string{
+	"/busybox",
+	"/workspaces",
+	"/etc/envfile.json",
+	"/etc/resolv.conf",
+	"/product_uuid",
+}
 
 type ConfigureCredentialsFunc func(context.Context) (string, error)
 
@@ -62,8 +76,23 @@ func DockerlessBuild(opts DockerlessBuildOptions) error {
 	if !shouldBuild(opts) {
 		return nil
 	}
+	if err := checkBuilder(kanikoExecutor); err != nil {
+		return err
+	}
 
 	return executeBuild(opts)
+}
+
+// checkBuilder fails for workspaces that were created with the previous builder image.
+func checkBuilder(executor string) error {
+	if _, err := os.Stat(executor); err != nil {
+		return fmt.Errorf(
+			"the workspace's builder image has no kaniko, recreate the workspace with "+
+				"`devsy workspace up --recreate`: %w",
+			err,
+		)
+	}
+	return nil
 }
 
 func executeBuild(opts DockerlessBuildOptions) error {
@@ -80,12 +109,15 @@ func executeBuild(opts DockerlessBuildOptions) error {
 
 	cleanup := setupDockerCredentials(opts)
 	return buildAndApplyContainerEnv(cleanup, func() error {
-		args := buildDockerlessArgs(binaryPath, opts)
+		args, err := buildDockerlessArgs(binaryPath, opts)
+		if err != nil {
+			return err
+		}
 		if err := runDockerlessBuild(opts.Context, args, opts.Debug); err != nil {
 			return err
 		}
 		refreshLinkerCache(opts.Context, ldconfigPath)
-		return nil
+		return saveImageConfig(kanikoImageLayout, opts.ImageConfigOutput)
 	}, func() error {
 		return applyContainerEnv(opts.ImageConfigOutput)
 	})
@@ -223,8 +255,33 @@ func cleanupBuildDirectory(buildContext string) {
 	}
 }
 
-func buildDockerlessArgs(binaryPath string, opts DockerlessBuildOptions) []string {
-	args := []string{"build", "--ignore-path", binaryPath}
+func buildDockerlessArgs(binaryPath string, opts DockerlessBuildOptions) ([]string, error) {
+	args := []string{
+		"--force", // kaniko does not recognize every container runtime
+		"--dockerfile", os.Getenv(DockerlessDockerfileEnv),
+		"--context", GetDockerlessBuildContext(),
+		"--no-push",
+		"--oci-layout-path", kanikoImageLayout,
+		// The container keeps running on the result.
+		"--pre-cleanup",
+		"--materialize",
+		"--single-snapshot",
+		"--snapshot-mode", "redo",
+		"--use-new-run",
+		"--image-fs-extract-retry", "3",
+		"--ignore-path", binaryPath,
+	}
+	for _, path := range dockerlessIgnorePaths {
+		args = append(args, "--ignore-path", path)
+	}
+	if target := os.Getenv(DockerlessTargetEnvVar); target != "" {
+		args = append(args, "--target", target)
+	}
+	imageBuildArgs, err := parseDockerlessBuildArgs(os.Getenv(DockerlessBuildArgsEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, imageBuildArgs...)
 	args = append(args, parseIgnorePaths(opts.DockerlessOptions.IgnorePaths)...)
 	args = append(args, "--build-arg", "TARGETOS="+runtime.GOOS)
 	args = append(args, "--build-arg", "TARGETARCH="+runtime.GOARCH)
@@ -234,25 +291,50 @@ func buildDockerlessArgs(binaryPath string, opts DockerlessBuildOptions) []strin
 			"appending registry cache to dockerless build arguments: %v",
 			opts.DockerlessOptions.RegistryCache,
 		)
-		args = append(args, "--registry-cache", opts.DockerlessOptions.RegistryCache)
+		args = append(
+			args,
+			"--cache",
+			"--cache-copy-layers",
+			"--no-push-cache",
+			"--cache-repo", opts.DockerlessOptions.RegistryCache,
+		)
 	}
 
-	if opts.SetupInfo.SubstitutionContext.ContainerWorkspaceFolder != "" {
+	return append(args, workspaceIgnorePaths(opts.SetupInfo)...), nil
+}
+
+func workspaceIgnorePaths(setupInfo *config.Result) []string {
+	var args []string
+	if setupInfo.SubstitutionContext.ContainerWorkspaceFolder != "" {
 		args = append(
 			args,
 			"--ignore-path",
-			opts.SetupInfo.SubstitutionContext.ContainerWorkspaceFolder,
+			setupInfo.SubstitutionContext.ContainerWorkspaceFolder,
 		)
 	}
-	for _, m := range opts.SetupInfo.MergedConfig.Mounts {
+	for _, m := range setupInfo.MergedConfig.Mounts {
 		if m.Target != "" {
 			if files, err := os.ReadDir(m.Target); err == nil && len(files) > 0 {
 				args = append(args, "--ignore-path", m.Target)
 			}
 		}
 	}
-
 	return args
+}
+
+func parseDockerlessBuildArgs(raw string) ([]string, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var buildArgs []string
+	if err := json.Unmarshal([]byte(raw), &buildArgs); err != nil {
+		return nil, fmt.Errorf("parse build args: %w", err)
+	}
+	args := make([]string, 0, 2*len(buildArgs))
+	for _, arg := range buildArgs {
+		args = append(args, "--build-arg", arg)
+	}
+	return args, nil
 }
 
 func parseIgnorePaths(ignorePaths string) []string {
@@ -280,7 +362,7 @@ func runDockerlessBuild(ctx context.Context, args []string, debug bool) error {
 	stderrWriter := io.MultiWriter(errWriter, &stderrBuf)
 
 	//nolint:gosec // command is built from the agent configuration by design
-	cmd := exec.CommandContext(ctx, "/.dockerless/dockerless", args...)
+	cmd := exec.CommandContext(ctx, kanikoExecutor, args...)
 	if debug {
 		debugWriter := log.Writer(log.LevelDebug)
 		defer func() { _ = debugWriter.Close() }()
@@ -292,7 +374,7 @@ func runDockerlessBuild(ctx context.Context, args []string, debug bool) error {
 
 	log.Debugf(
 		"starting dockerless build: %s %s",
-		"/.dockerless/dockerless",
+		kanikoExecutor,
 		strings.Join(args, " "),
 	)
 	if err := cmd.Run(); err != nil {

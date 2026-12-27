@@ -89,7 +89,7 @@ options:
     description: The labels to use for the workspace pod, e.g. devsy.sh/example=value,devsy.sh/example2=value2
     global: true
   DOCKERLESS_IMAGE:
-    description: The dockerless image to use.
+    description: The image that builds images within Kubernetes. It must be a debug variant of kaniko, because Devsy needs its shell.
     global: true
   DOCKERLESS_DISABLED:
     description: If dockerless should be disabled. Dockerless is the way Devsy uses to build images directly within Kubernetes. If dockerless is disabled and no image is specified, Devsy will fail instead.
