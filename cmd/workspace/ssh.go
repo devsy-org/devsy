@@ -278,19 +278,26 @@ func (cmd *SSHCmd) execute(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := cmd.withholdFromLimited(devsyConfig, client); err != nil {
+	if err := cmd.withholdFromLimited(ctx, devsyConfig, client); err != nil {
 		return err
 	}
 	return cmd.Run(ctx, devsyConfig, client)
 }
 
 func (cmd *SSHCmd) withholdFromLimited(
+	ctx context.Context,
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
 ) error {
 	state, err := netlimit.Load(client.Context(), client.Workspace())
-	if err != nil || state == nil {
+	if err != nil {
 		return err
+	}
+	if state == nil {
+		project, err := workspace2.DetectComposeLimit(ctx, client)
+		if err != nil || project == "" {
+			return err
+		}
 	}
 	restricted.WithholdCredentials(devsyConfig)
 	cmd.AgentForwarding, cmd.GPGAgentForwarding, cmd.ReuseSSHAuthSock = false, false, ""

@@ -328,15 +328,28 @@ func checkBeforeDelete(
 		return nil, "", err
 	}
 
-	ignoreNotFound := opts.IgnoreNotFound || opts.ClientDelete.IgnoreNotFound
-	if status == client2.StatusNotFound && !ignoreNotFound {
+	if err := checkDeleteStatus(ctx, client, status, opts); err != nil {
 		unlock()
-		return nil, "", fmt.Errorf(
-			"workspace not found, use --force to delete anyway",
-		)
+		return nil, "", err
 	}
 
 	return unlock, status, nil
+}
+
+func checkDeleteStatus(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+	state client2.Status,
+	opts DeleteOptions,
+) error {
+	if state != client2.StatusNotFound || opts.IgnoreNotFound || opts.ClientDelete.IgnoreNotFound {
+		return nil
+	}
+	project, err := DetectComposeLimit(ctx, client)
+	if err != nil || project != "" {
+		return err
+	}
+	return fmt.Errorf("workspace not found, use --force to delete anyway")
 }
 
 func lockWorkspace(
