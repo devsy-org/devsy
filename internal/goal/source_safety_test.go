@@ -74,7 +74,7 @@ func testHostCommands(t *testing.T, deploy bool) {
 		StateDir:        f.state,
 		SourceWorkspace: WorkspaceAccess{Context: "remote", Exec: localWorkspace(t, workspace)},
 	})
-	require.ErrorContains(t, err, "devsy trust add")
+	require.ErrorContains(t, err, "could not tell whether you trust it")
 	assert.NoFileExists(t, seen)
 
 	record, err := Run(t.Context(), task, Options{StateDir: f.state})
@@ -202,6 +202,7 @@ func TestSuccessfulRemoteWriterCannotDeliverOverCost(t *testing.T) {
 	record := f.run(task, nil)
 	wantOutcome(t, record, OutcomeNeedsPerson)
 	assert.Contains(t, record.Reason, "the limit for this run is $0.40")
+	assert.Contains(t, gateNames(record), "agent finished")
 	assert.Empty(t, record.Branch)
 	assert.Empty(t, record.Awaiting)
 	assert.Equal(t, base, f.main())
@@ -263,4 +264,12 @@ func TestDefaultStateKeepsLegacyHomeAndHonorsDevsyHome(t *testing.T) {
 	state, err = StateDir()
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(override, "goals"), state)
+}
+
+func gateNames(record *Record) []string {
+	names := make([]string, 0, len(record.Gates))
+	for _, gate := range record.Gates {
+		names = append(names, gate.Name)
+	}
+	return names
 }

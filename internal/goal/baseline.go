@@ -135,9 +135,7 @@ func (l *loop) askPlanner(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := l.countAgentRun(logPath, l.task.Planner); err != nil {
-		return err
-	}
+	limit := l.countAgentRun(logPath, l.task.Planner)
 	checker := "planner " + l.task.PlannerName
 	plan, ok := parsePlan(res)
 	if !ok {
@@ -159,7 +157,10 @@ func (l *loop) askPlanner(ctx context.Context) error {
 	if err := l.requireHostTrust(liveCommands(plan.Checks)); err != nil {
 		return err
 	}
-	return l.savePlan(plan, checker)
+	if err := l.savePlan(plan, checker); err != nil {
+		return err
+	}
+	return limit
 }
 
 func (l *loop) savePlan(plan Plan, checker string) error {

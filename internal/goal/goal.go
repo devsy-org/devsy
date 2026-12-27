@@ -214,6 +214,7 @@ type prepared struct {
 	origin      string
 	remote      *remoteBase
 	trustSource string
+	trustErr    error
 	previous    *Record
 	recovering  bool
 	startedAt   time.Time
@@ -382,7 +383,7 @@ func (p prepared) work(ctx context.Context) (*Record, error) {
 		targetAt: p.opts.TargetDir, record: record, progress: p.opts.Progress,
 		wrap: p.opts.Wrap, beforeRelease: p.opts.beforeRelease, workspaces: map[string]string{},
 		pictureCache: p.opts.pictureCache, remote: p.remote, origin: p.origin,
-		trustSource: p.trustSource, previous: p.previous,
+		trustSource: p.trustSource, trustErr: p.trustErr, previous: p.previous,
 	}
 	record.Writer = run.writerName()
 	if p.opts.Fresh {
