@@ -10,10 +10,16 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/internal/diagnosticredact"
+	"github.com/devsy-org/devsy/internal/git"
+	pkgconfig "github.com/devsy-org/devsy/pkg/config"
+	"github.com/devsy-org/devsy/pkg/log"
 	"golang.org/x/crypto/ssh"
 )
 
-const defaultSigningNamespace = "git"
+const (
+	defaultSigningNamespace = "git"
+	defaultSigningProgram   = "ssh-keygen"
+)
 
 // GitSSHSignatureRequest describes an SSH signature request forwarded from a workspace container.
 type GitSSHSignatureRequest struct {
@@ -43,10 +49,10 @@ func (req *GitSSHSignatureRequest) SignWithHostKey(
 		return nil, fmt.Errorf("resolve signing key: %w", err)
 	}
 	defer cleanup()
-	//nolint:gosec // keyFile is a controlled temp path or validated signing key path
+	//nolint:gosec // program is the user's own git config, keyFile is a temp path or validated signing key path
 	cmd := exec.CommandContext(
 		ctx,
-		"ssh-keygen",
+		hostSigningProgram(ctx),
 		"-Y",
 		"sign",
 		"-f",
@@ -55,6 +61,20 @@ func (req *GitSSHSignatureRequest) SignWithHostKey(
 		namespace,
 	)
 	return runSigningCommand(cmd, req.Content)
+}
+
+// hostSigningProgram returns the host's gpg.ssh.program, or ssh-keygen when it isn't set.
+// It only reads the global config, because a workspace can write to the config of a mounted repository.
+func hostSigningProgram(ctx context.Context) string {
+	program, err := git.At("").Config().Get(ctx, SSHProgramConfigKey, git.ScopeGlobal)
+	if err != nil {
+		log.Debugf("failed to read %s: %v", SSHProgramConfigKey, err)
+	}
+	// Devsy's own helper is set when the host is itself a workspace, and it can't sign from stdin.
+	if err != nil || program == "" || program == pkgconfig.SSHSignatureHelperName {
+		return defaultSigningProgram
+	}
+	return program
 }
 
 func runSigningCommand(cmd *exec.Cmd, content string) (*GitSSHSignatureResponse, error) {

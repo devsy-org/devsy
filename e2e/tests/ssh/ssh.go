@@ -517,6 +517,9 @@ var _ = ginkgo.Describe("devsy ssh test suite", ginkgo.Label("ssh"), ginkgo.Orde
 				gomega.Equal(2),
 				"both signed commits should verify with Good \"git\" signature",
 			)
+			gomega.Expect(filepath.Join(os.Getenv("HOME"), "signer.used")).To(
+				gomega.BeAnExistingFile(), "the host's gpg.ssh.program should sign the commits",
+			)
 		},
 	)
 
@@ -688,10 +691,21 @@ func writeTildeSigningKeyAndGitConfig(hostHome string) (keyPath, configPath stri
 	).Run()
 	framework.ExpectNoError(err)
 
+	signer := filepath.Join(hostHome, "signer")
+	// #nosec G306 -- the signing program has to be executable
+	err = os.WriteFile(
+		signer,
+		[]byte("#!/bin/sh\ntouch \"$0.used\"\nexec ssh-keygen \"$@\"\n"),
+		0o700,
+	)
+	framework.ExpectNoError(err)
+
 	gitConfig := "[user]\n" +
 		"\tsigningkey = ~/.ssh/git_signing_ed25519\n" +
 		"[gpg]\n" +
 		"\tformat = ssh\n" +
+		"[gpg \"ssh\"]\n" +
+		"\tprogram = " + signer + "\n" +
 		"[commit]\n" +
 		"\tgpgsign = true\n"
 	err = os.WriteFile(filepath.Join(hostHome, ".gitconfig"), []byte(gitConfig), 0o600)
