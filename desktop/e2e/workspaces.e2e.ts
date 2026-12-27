@@ -180,6 +180,7 @@ test.describe("Workspace detail flow", () => {
       .first()
       .click()
     const main = page.locator('[data-slot="sidebar-inset"] main')
+    await main.getByRole("tab", { name: "Details", exact: true }).click()
     await expect(
       main.getByRole("heading", { name: "Project", exact: true }),
     ).toBeVisible()

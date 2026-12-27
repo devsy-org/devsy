@@ -146,6 +146,8 @@ function lifecycleStatusView(lifecycle?: string): WorkspaceStatusView {
   }
   const state = lifecycle?.toLowerCase()
   if (state === "running") return { ...view, tone: "default" }
+  if (state === "notfound")
+    return { ...view, headline: "Not created", announce: "Not created" }
   if (state !== "failed") return view
   return {
     ...view,

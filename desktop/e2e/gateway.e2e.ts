@@ -229,7 +229,7 @@ async function goSettings(page: Page) {
 
 async function goWorkspace(page: Page, id: string) {
   await page.evaluate((target) => {
-    window.location.hash = `#/workspaces/${target}`
+    window.location.hash = `#/workspaces/${target}?tab=details`
   }, id)
   await expect(page.getByTestId("expose-remotely")).toBeVisible()
 }
