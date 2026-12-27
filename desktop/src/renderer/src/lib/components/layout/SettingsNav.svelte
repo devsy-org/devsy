@@ -100,7 +100,7 @@ import { location, querystring } from "$lib/router.js"
 let search = $state("")
 
 let section = $derived(
-  new URLSearchParams($querystring ?? "").get("section") ?? "",
+  new URLSearchParams($querystring ?? "").get("section") ?? "general",
 )
 let groups = $derived.by(() => {
   const needle = search.trim().toLowerCase()
@@ -116,7 +116,7 @@ function active(href: string): boolean {
   const [path, query] = href.split("?")
   if (path === "/variables" && ALIASES.includes($location)) return true
   if (path !== "/settings") return under($location, path)
-  const wanted = new URLSearchParams(query).get("section") ?? ""
+  const wanted = new URLSearchParams(query).get("section") ?? "general"
   return $location === path && section === wanted
 }
 </script>

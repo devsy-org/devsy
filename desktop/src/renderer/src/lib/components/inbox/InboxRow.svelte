@@ -62,7 +62,6 @@ async function act(label: string, work: () => Promise<unknown>) {
 }
 
 const OUTPUT_REFRESH_MS = 3000
-const OUTPUT_LINES = 200
 const WEEK_HOURS = 7 * 24
 
 $effect(() => {
@@ -73,8 +72,7 @@ $effect(() => {
   const read = async () => {
     try {
       const text = await agentTaskOutput(current.workspace, current.name)
-      if (live)
-        output = text.trimEnd().split("\n").slice(-OUTPUT_LINES).join("\n")
+      if (live) output = text
     } catch (error) {
       if (live) output = extractErrorMessage(error)
     }
