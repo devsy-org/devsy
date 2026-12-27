@@ -3,25 +3,15 @@ title: Leave a coding agent working in a workspace
 sidebar_label: Background agents
 ---
 
-`devsy agent` starts a coding agent on a task inside a workspace and returns.
-The agent keeps working after you close the terminal or lose the connection.
-Later you check on it, answer its questions, and review what it changed.
+Start a coding agent in a running workspace and return later to check its
+progress. The agent keeps working after you close the terminal or lose the
+connection.
 
 <Callout type="warn" title="Experimental">
-This command comes after Devsy 1.33.0. From the release after 1.34.0, other tools can depend on
-`start`, `status`, `answer`, `diff` and `keep` as listed in
+These commands are experimental. Other tools can depend on `start`, `status`,
+`answer`, `diff` and `keep` as listed in
 [Use Devsy from another tool](./use-from-other-tools). The rest can change between releases.
 </Callout>
-
-The work happens on the machine the workspace is on. A workspace on your own
-computer needs the computer to stay awake. A workspace on a remote machine does
-not, so you can close your laptop.
-
-While an agent works, the workspace's inactivity timeout does not stop it, and
-`devsy workspace prune --expired` skips the workspace until the agent is done.
-A cloud machine that shuts itself down when idle also waits for a working
-agent, for at most 12 hours, so a stuck agent cannot keep a paid machine running
-forever.
 
 ## Start a task
 
@@ -37,6 +27,14 @@ its value is not saved and is masked in the output.
 
 To keep the key out of the workspace and restrict what the agent can reach, see
 [Limit what an agent can reach](./limit-a-workspace).
+
+The work happens on the machine that hosts the workspace. Your computer must
+stay awake for a local workspace. A remote workspace can keep working when you
+close your laptop.
+
+While an agent works, the workspace's inactivity timeout does not stop it, and
+`devsy workspace prune --expired` skips it. A cloud machine that shuts itself
+down when idle also waits for a working agent, for at most 12 hours.
 
 ## Check on it
 

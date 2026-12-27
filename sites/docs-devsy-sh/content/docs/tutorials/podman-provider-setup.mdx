@@ -3,7 +3,7 @@ title: Podman Provider Setup
 sidebar_label: Podman Provider Setup
 ---
 
-Podman is a built-in Devsy provider. It runs containers without a background daemon, and most `devcontainer.json` files work unchanged. See [known differences](#known-differences) for exceptions.
+Use the built-in Podman provider to run a Devsy workspace. Install and start Podman, then add the provider and start your workspace. See [known differences](#known-differences) for Dockerfile and Compose limitations.
 
 ## Install Podman
 
@@ -51,6 +51,15 @@ Set `PODMAN_HOST` to the Windows named pipe from `podman machine inspect`, as de
 devsy provider add podman
 ```
 
+## Start a workspace
+
+```bash
+devsy workspace up --provider podman --id my-workspace https://github.com/my-org/my-repo
+devsy workspace ssh my-workspace
+```
+
+If the Podman machine is stopped, Devsy starts it. To get an error instead, pass `--no-auto-start` or set `DEVSY_NO_AUTOSTART=true`.
+
 ## Options
 
 | Option | Default | Description |
@@ -58,7 +67,7 @@ devsy provider add podman
 | `PODMAN_PATH` | `podman` | Path to the `podman` binary, if it is not on `PATH`. |
 | `PODMAN_HOST` | unset | Podman API endpoint. On Windows, use the machine named pipe in `npipe:////./pipe/<pipe-name>` form, not a Unix socket inside WSL. On Linux and macOS, use `unix://` followed by the socket path. |
 | `PODMAN_ELEVATION` | `none` | Run `podman` through `pkexec`, `sudo` or `doas` to reach a rootful socket the current user cannot access. Leave it as `none` for rootless Podman. `pkexec` needs a desktop session with a polkit agent, so use `sudo` or `doas` on headless hosts. |
-| `INACTIVITY_TIMEOUT` | unset | Stop the container after this idle time, for example `10m` or `1h`. |
+| `INACTIVITY_TIMEOUT` | unset | Inactivity period, for example `10m` or `1h`. This option does not stop the container on this provider yet. |
 
 To update an existing provider:
 
@@ -106,15 +115,6 @@ After switching modes, run `podman machine inspect <machine-name>` for the machi
 
 Run `podman system connection list`, then select the connection for the same machine and mode with `podman system connection default <connection-name>`. `PODMAN_HOST` selects the Docker-compatible API, and the native Podman CLI uses its own default connection. Keep `PODMAN_ELEVATION` as `none`: the machine connection is already authenticated.
 </Callout>
-
-## Start a workspace
-
-```bash
-devsy workspace up --provider podman --id my-workspace https://github.com/my-org/my-repo
-devsy workspace ssh my-workspace
-```
-
-If the Podman machine is stopped, Devsy starts it. To get an error instead, pass `--no-auto-start` or set `DEVSY_NO_AUTOSTART=true`.
 
 ## Troubleshooting
 

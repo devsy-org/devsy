@@ -15,26 +15,6 @@ options:
 
 Devsy validates the option definitions when the provider is added. It resolves their values and passes them to provider commands as environment variables. The `agent` section can also reference these values. Use `init` for checks that need to contact the service, such as verifying a token. Devsy runs `init` when options change.
 
-## Attributes
-
-- `displayName`: name shown in tools such as the Desktop app, instead of the option name.
-- `description`: shown by `devsy provider get` and in the Desktop app.
-- `default`: default value, as a string. It can reference other options, for example `${OTHER}-suffix`. Devsy resolves them in order. Cannot be combined with `command`.
-- `required`: the value must be non-empty. The CLI prompts for it, and the Desktop app asks for it.
-- `password`: treat the value as a secret. The Desktop app shows a password field.
-- `type`: `string` (default), `multiline`, `duration`, `number` or `boolean`. Devsy validates the value against it. `number` accepts integers, not decimals; `duration` accepts Go durations such as `30s` or `10m`.
-- `enum`: the only allowed values. Devsy rejects anything else.
-- `suggestions`: values offered as autocomplete in the Desktop app. Not enforced, and not shown in the CLI.
-- `validationPattern`: regex the value must match.
-- `validationMessage`: error shown when the pattern does not match. A generic message is used if empty.
-- `command`: command that fills the value. It can reference other options. On Windows it runs in an emulated shell.
-- `subOptionsCommand`: command that prints more `options`, in the same YAML shape, based on other option values.
-- `local`: fill the option separately for each machine or workspace.
-- `global`: reuse the option for every machine or workspace. Cannot be combined with `cache` or `mutable`.
-- `cache`: re-run `command` after this duration, for example `5m`. Use it for expiring values, such as tokens. Requires `command`.
-- `hidden`: hide the option in the Desktop app and `devsy provider get`. Use it for internal values.
-- `mutable`: allow changing the value on an existing machine or workspace. Cannot be combined with `global`.
-
 ## Examples
 
 Pass a variable from the user's machine:
@@ -59,6 +39,26 @@ options:
 ```
 
 The second example assumes the provider declares a helper binary named `AWS_PROVIDER` with a `token` command.
+
+## Attributes
+
+- `displayName`: name shown in tools such as the Desktop app, instead of the option name.
+- `description`: shown by `devsy provider get` and in the Desktop app.
+- `default`: default value, as a string. It can reference other options, for example `${OTHER}-suffix`. Devsy resolves them in order. Cannot be combined with `command`.
+- `required`: the value must be non-empty. The CLI prompts for it, and the Desktop app asks for it.
+- `password`: treat the value as a secret. The Desktop app shows a password field.
+- `type`: `string` (default), `multiline`, `duration`, `number` or `boolean`. Devsy validates the value against it. `number` accepts integers, not decimals; `duration` accepts Go durations such as `30s` or `10m`.
+- `enum`: the only allowed values. Devsy rejects anything else.
+- `suggestions`: values offered as autocomplete in the Desktop app. Not enforced, and not shown in the CLI.
+- `validationPattern`: regex the value must match.
+- `validationMessage`: error shown when the pattern does not match. A generic message is used if empty.
+- `command`: command that fills the value. It can reference other options. On Windows it runs in an emulated shell.
+- `subOptionsCommand`: command that prints more `options`, in the same YAML shape, based on other option values.
+- `local`: fill the option separately for each machine or workspace.
+- `global`: reuse the option for every machine or workspace. Cannot be combined with `cache` or `mutable`.
+- `cache`: re-run `command` after this duration, for example `5m`. Use it for expiring values, such as tokens. Requires `command`.
+- `hidden`: hide the option in the Desktop app and `devsy provider get`. Use it for internal values.
+- `mutable`: allow changing the value on an existing machine or workspace. Cannot be combined with `global`.
 
 ## Built-in options
 

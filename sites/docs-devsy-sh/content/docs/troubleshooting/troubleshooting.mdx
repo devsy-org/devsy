@@ -3,7 +3,13 @@ title: Troubleshooting
 sidebar_label: Troubleshooting
 ---
 
-Start with the [error message](#reading-cli-errors) and the [logs](#find-the-right-log). Then check the known problems below. For Linux problems, see [Linux troubleshooting](./linux-troubleshooting.mdx). To collect logs for an issue, see [Report a bug](./report-a-bug.mdx).
+Check the workspace logs for the error:
+
+```sh
+devsy workspace logs WORKSPACE_NAME
+```
+
+For build and lifecycle output, use `devsy workspace logs WORKSPACE_NAME --source setup`. See [Find the right log](#find-the-right-log) for other sources, or check the known problems below. For Linux problems, see [Linux troubleshooting](./linux-troubleshooting.mdx). To collect logs for an issue, see [Report a bug](./report-a-bug.mdx).
 
 ### Reading CLI errors
 
@@ -50,21 +56,6 @@ For example, `devsy workspace ssh nope --log-format json` reports a workspace th
 | `UNKNOWN` | The error was not classified. The original text is in `message`. |
 
 Run with `--log-level debug` to see the full error chain.
-
-### Output flags
-
-Each kind of output has one flag, and each flag has an environment variable.
-
-| Output | Flag | Environment variable | Values | Default |
-| --- | --- | --- | --- | --- |
-| Log level (stderr) | `--log-level` | `DEVSY_LOG_LEVEL` | `error`, `warn`, `info`, `debug`, `trace` | `warn` |
-| Log format (stderr) | `--log-format` | `DEVSY_LOG_FORMAT` | `auto`, `text`, `plain`, `json`, `logfmt` | `auto` |
-| Result format (stdout) | `--result-format` | `DEVSY_RESULT_FORMAT` | `auto`, `text`, `plain`, `json` | `auto` |
-| Live progress (stdout) | `--no-status` | `DEVSY_NO_STATUS` | `true`, `false` | `false` |
-
-`auto` picks text on a terminal and JSON when the output is piped or `DEVSY_UI=true`. `plain` is an alias for `text`.
-
-The verbosity flags `-v`, `-vv`, `-vvv`, `--verbose`, `-q`, `--quiet` and `--debug`, and `--json` on `devsy provider versions`, were removed. Using one fails with an error that names the replacement, for example `unknown flag: --debug (removed, use --log-level debug)`. At the root, `devsy -v` still prints the version. `DEVSY_DEBUG` is no longer read. `--log-output` is accepted as another name for `--log-format`, so older scripts keep working.
 
 ### Find the right log
 
@@ -135,6 +126,21 @@ devsy workspace logs my-workspace --source setup --run RUN_ID --limit 200 --afte
 Use `--result-format=json` for machine-readable output. Each invocation prints one JSON response, and with `--follow` one response per line.
 
 A failed hook is still a successful read. The command exits zero and returns the hook's exit status in the output. Invalid selectors, invalid cursors and unreadable local storage are command errors. See [Setup history](./setup-history.mdx) for limits, redaction and when history is unavailable.
+
+### Output flags
+
+Use these flags or their environment variables to control output.
+
+| Output | Flag | Environment variable | Values | Default |
+| --- | --- | --- | --- | --- |
+| Log level (stderr) | `--log-level` | `DEVSY_LOG_LEVEL` | `error`, `warn`, `info`, `debug`, `trace` | `warn` |
+| Log format (stderr) | `--log-format` | `DEVSY_LOG_FORMAT` | `auto`, `text`, `plain`, `json`, `logfmt` | `auto` |
+| Result format (stdout) | `--result-format` | `DEVSY_RESULT_FORMAT` | `auto`, `text`, `plain`, `json` | `auto` |
+| Live progress (stdout) | `--no-status` | `DEVSY_NO_STATUS` | `true`, `false` | `false` |
+
+`auto` picks text on a terminal and JSON when the output is piped or `DEVSY_UI=true`. `plain` is an alias for `text`.
+
+The verbosity flags `-v`, `-vv`, `-vvv`, `--verbose`, `-q`, `--quiet` and `--debug`, and `--json` on `devsy provider versions`, were removed. Using one fails with an error that names the replacement, for example `unknown flag: --debug (removed, use --log-level debug)`. At the root, `devsy -v` still prints the version. `DEVSY_DEBUG` is no longer read. `--log-output` is accepted as another name for `--log-format`, so older scripts keep working.
 
 ### Hide live progress while keeping diagnostics
 

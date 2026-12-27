@@ -1,12 +1,14 @@
 ---
-title: Agent Pools
-sidebar_label: Agent Pools
+title: Agent pools
+sidebar_label: Agent pools
 ---
 
-A pool runs coding agents, or any command, in disposable containers built from your repository's dev container. Each job gets a fresh workspace with its own copy of the checkout, reaches only the hosts you allow, and can return its file changes as a patch.
+Use a pool to run coding agents or other commands in disposable containers.
+Each job gets a fresh workspace built from your repository's dev container. You
+can restrict network access and save the job's changes as a patch.
 
 <Callout type="warn" title="Experimental">
-Pools are experimental and run on one Linux host. Commands and the pool file format can change between releases. There is no support for several hosts or Kubernetes. Pools need Devsy 1.30.0 or later.
+Pools are experimental and run on one Linux host. Commands and the pool file format can change between releases. There is no support for several hosts or Kubernetes.
 </Callout>
 
 ## Requirements
@@ -57,15 +59,15 @@ devsy pool validate -f pool.yaml
 
 ## Start the pool
 
+<Callout type="warn">
+Image builds, features and create commands run with normal network access. Start a pool only on commits you trust. The egress rules apply to jobs.
+</Callout>
+
 ```sh
 devsy pool up -f pool.yaml
 ```
 
 The pool clones `spec.source.repo` at `spec.source.ref`, builds its dev container and copies the checkout into the workspace image. It then serves jobs until you press Ctrl+C. Restart it to pick up new commits or a changed pool file.
-
-<Callout type="warn">
-Image builds, features and create commands run with normal network access. Start a pool only on commits you trust. The egress rules apply to jobs.
-</Callout>
 
 To build from a repository on this machine, add `--local-checkout /path/to/repo`. The pool reads `spec.source.ref` from that repository, so `main` means its local `main` branch. Uncommitted changes are not included.
 

@@ -3,18 +3,24 @@ title: Have an agent finish a task and check the result
 sidebar_label: Run a task to the finish
 ---
 
-[`devsy agent start`](./background-agents) leaves an agent working and you judge
-what it made. `devsy agent run` is the same task taken to the finish: it takes
-one goal in words, has a coding agent reach it, and waits. Then Devsy checks the result itself: in a clean copy, as a running version of your
-site, and in pictures of every page before and after. You get a branch, a
-report page, and a record of every check and who made it.
+Use `devsy agent run` to give a coding agent a goal and wait for a checked
+result. Devsy checks the change in a clean copy and returns a branch and a
+report.
+
+```sh
+devsy agent run --goal 'Show a yearly price of $90 a year on the pricing page' \
+  --agent claude --planner codex \
+  --pass-env ANTHROPIC_API_KEY --pass-env CODEX_API_KEY
+```
 
 <Callout type="warn" title="Experimental">
-This command comes after Devsy 1.34.0. Its flags, files and output can change between releases.
+This command is experimental. Its flags, files and output can change between releases.
 </Callout>
 
-Nothing the writing agent says counts as proof. An agent that reports "done, and
-I tested it" has made a claim. Devsy records the claim and then looks for itself.
+The project needs a committed `.devsy/delivery.json` file that describes its
+checks. Install Chromium or Google Chrome on your computer, or set
+`DEVSY_BROWSER` to the browser's program. Devsy needs a browser even for a
+project with nothing to deploy.
 
 ## Describe how your project is checked
 
@@ -57,15 +63,7 @@ an agent cannot loosen the rules it is judged by. It is the same file
 
 ## Run a task
 
-`devsy agent run` takes its pictures with a Chromium browser on your computer.
-Install Chromium or Google Chrome, or set `DEVSY_BROWSER` to the browser's
-program. For now it is needed even for a project with nothing to deploy.
-
-```sh
-devsy agent run --goal 'Show a yearly price of $90 a year on the pricing page' \
-  --agent claude --planner codex \
-  --pass-env ANTHROPIC_API_KEY --pass-env CODEX_API_KEY
-```
+In the command above:
 
 - `--agent` writes the change. `--planner` is a different agent that turns the
   goal into checks before any code is written. Both take a built-in name or

@@ -3,13 +3,13 @@ title: Machine Diagnostics
 sidebar_label: Machine Diagnostics
 ---
 
-Run diagnostics when a machine did not stop when you expected. They report on the inactivity daemon on the machine. To find the machine name, run `devsy machine list`.
+If a machine did not stop when you expected, check its inactivity daemon:
 
 ```sh
 devsy machine diagnostics <machine-name>
 ```
 
-The output shows the provider's machine state and the daemon's health separately, then the last patrol and each workspace. Add `--result-format json` for scripts.
+To find the machine name, run `devsy machine list`. The output shows the provider's machine state and the daemon's health separately, then the last patrol and each workspace. Add `--result-format json` for scripts. Diagnostics never start a stopped machine. If the data is stale or unavailable, check the provider state and connection first.
 
 ## When a machine stops
 
@@ -39,5 +39,3 @@ devsy machine logs <machine-name>
 The output lists recent daemon events: starts and stops, workspace discovery, inactivity deadlines, and shutdown results. Add `--follow` to keep polling for new events. Old events are rotated out. The output reports any gap it detects.
 
 `shutdown.succeeded` means the stop command returned successfully. Check the provider state to confirm the machine stopped. A missing completion event can mean the machine shut down before Devsy could write it.
-
-Diagnostics never start a stopped machine. If the data is stale or unavailable, check the provider state and connection first.

@@ -3,16 +3,23 @@ title: Compare the work of several coding agents
 sidebar_label: Compare coding agents
 ---
 
-`devsy agent compare` gives one task to several coding agents, or several tries of one
-agent. Each works in its own copy of your repository, in its own workspace. When
-they finish you compare the changes and test results, and keep one as a new
-branch. Your working folder and branches are not touched until you merge.
+Run the same task with several coding agents, or several tries of one agent.
+Then compare their changes and test results and keep one result as a branch.
+Each candidate works in its own workspace and copy of your repository.
 
 <Callout type="warn" title="Experimental">
-This command needs Devsy 1.33.0 or later. Its flags and output can change between releases.
+This command is experimental. Its flags and output can change between releases.
 </Callout>
 
 ## Before you start
+
+Run a comparison from a local Git repository:
+
+```sh
+devsy agent compare run fix-login --task "Fix the login redirect" \
+  --agent claude --tries 3 --pass-env ANTHROPIC_API_KEY \
+  --test-cmd "make test"
+```
 
 You need a local Git repository with at least one commit, a working
 `devcontainer.json` in it, and the agents installed in the dev container. The
@@ -31,12 +38,6 @@ the agent and tests and treats it like a `--pass-env` variable. The MCP tools
 pass only the built-in agents' sign-in variables this way.
 
 ## Run a comparison
-
-```sh
-devsy agent compare run fix-login --task "Fix the login redirect" \
-  --agent claude --tries 3 --pass-env ANTHROPIC_API_KEY \
-  --test-cmd "make test"
-```
 
 To use another agent or your own script, write `--agent name=command`. The
 command runs in the copy with `DEVSY_TASK`, `DEVSY_CANDIDATE`, and `DEVSY_TRY`
@@ -105,7 +106,9 @@ again.
 
 ## In the desktop app
 
-From Devsy 1.33.0, **Compare agents** in the sidebar lists every comparison in the current context, including ones started with `devsy agent compare` in a terminal. It needs a provider, because each candidate runs in its own workspace.
+**Compare agents** in the sidebar lists every comparison in the current context,
+including ones started with `devsy agent compare` in a terminal. It needs a
+provider because each candidate runs in its own workspace.
 
 <figure>
   <img src="/docs/media/desktop-compare.webp" alt="A finished comparison in the desktop app, with three candidates and one kept as a branch" />

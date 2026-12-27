@@ -3,10 +3,9 @@ title: Change many repositories at once
 sidebar_label: Change many repositories
 ---
 
-`devsy repos` applies one change to many repositories. Each repository gets its
-own workspace from its own `devcontainer.json`, so the change and the tests run
-with that project's tools. Nothing is pushed until you have seen the diffs and
-confirmed them.
+Use `devsy repos` to apply a change to many repositories, review the diffs and
+publish the results. Each repository gets its own workspace and uses its own
+`devcontainer.json` to run the change and tests.
 
 This command is in Devsy 1.33.0 and later.
 
@@ -64,8 +63,8 @@ devsy repos diff bump-net
 devsy repos publish bump-net --title "Update golang.org/x/net"
 ```
 
-`publish` shows each diff and asks before it pushes the branch `devsy/bump-net`
-and opens a pull request. Pull requests are opened with the
+In a terminal, `publish` shows each diff and asks before it pushes the branch
+`devsy/bump-net` and opens a pull request. Pull requests are opened with the
 [GitHub CLI](https://cli.github.com), so sign in with `gh auth login` first. For
 repositories on other hosts the branch is pushed and you open the pull request
 yourself.

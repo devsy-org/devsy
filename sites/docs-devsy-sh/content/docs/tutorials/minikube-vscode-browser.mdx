@@ -3,7 +3,7 @@ title: Kubernetes Provider with Minikube and VS Code Browser
 sidebar_label: Kubernetes Provider with Minikube
 ---
 
-This tutorial runs a small Kubernetes cluster on your machine with minikube. Then it starts a Devsy workspace in that cluster and opens VS Code in your browser. Use it to try the Kubernetes provider before you point it at a real cluster.
+Try the Kubernetes provider on your own machine. Start a minikube cluster, add it to Devsy, and open a workspace in VS Code in your browser.
 
 ## Before you start
 
@@ -46,17 +46,7 @@ After a reboot, run `minikube start` again.
 devsy provider add kubernetes -o KUBERNETES_CONTEXT=minikube
 ```
 
-The provider reads `KUBECONFIG` or `~/.kube/config`. To use another file, set `KUBERNETES_CONFIG` to its path.
-
-| Option | Default | Description |
-|---|---|---|
-| `KUBERNETES_NAMESPACE` | `devsy` | Namespace for workspaces. Devsy creates it if it is missing. |
-| `DISK_SIZE` | `10Gi` | Size of each workspace volume. |
-| `STORAGE_CLASS` | unset | Storage class for the volume. Unset uses the cluster default, which minikube provides. |
-
-You do not need to create a persistent volume by hand.
-
-In Devsy Desktop, add the Kubernetes provider from **Providers** > **Add Provider** instead, with the same options.
+In Devsy Desktop, add the Kubernetes provider from **Providers** > **Add Provider** instead, with the same context.
 
 ## Start a workspace
 
@@ -72,12 +62,26 @@ In Devsy Desktop, select **Create Workspace**, enter the repository URL and choo
 
 ## Clean up
 
+Delete the workspace, then stop minikube:
+
 ```sh
 devsy workspace delete try-node
 minikube stop
 ```
 
 `minikube delete` removes the whole cluster and its volumes.
+
+## Provider options
+
+The provider reads `KUBECONFIG` or `~/.kube/config`. To use another file, set `KUBERNETES_CONFIG` to its path.
+
+| Option | Default | Description |
+|---|---|---|
+| `KUBERNETES_NAMESPACE` | `devsy` | Namespace for workspaces. Devsy creates it if it is missing. |
+| `DISK_SIZE` | `10Gi` | Size of each workspace volume. |
+| `STORAGE_CLASS` | unset | Storage class for the volume. Unset uses the cluster default, which minikube provides. |
+
+You do not need to create a persistent volume by hand.
 
 ## Next steps
 
