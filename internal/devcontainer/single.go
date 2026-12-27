@@ -290,7 +290,7 @@ func (r *runner) resolveExistingContainer(
 		if err != nil {
 			return nil, err
 		}
-		if err := checkMergedTrust(p, mergedConfig); err != nil {
+		if err := r.checkMergedTrust(p, mergedConfig); err != nil {
 			return nil, err
 		}
 	}
@@ -584,7 +584,7 @@ func (r *runner) buildNewContainerConfig(
 		return nil, nil, err
 	}
 	config.MergeExtraRemoteEnvConfig(mergedConfig, overlay)
-	if err := checkMergedTrust(p, mergedConfig); err != nil {
+	if err := r.checkMergedTrust(p, mergedConfig); err != nil {
 		return nil, nil, err
 	}
 	if err := checkRestrictedMerged(

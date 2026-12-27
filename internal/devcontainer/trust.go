@@ -47,8 +47,12 @@ func checkBuildTrust(ctx context.Context, params *buildImageParams) error {
 	)
 }
 
-func checkMergedTrust(p *resolveParams, merged *config.MergedDevContainerConfig) error {
-	if p.options.HostTrust != trust.Ask {
+func (r *runner) checkMergedTrust(
+	p *resolveParams,
+	merged *config.MergedDevContainerConfig,
+) error {
+	if p.options.HostTrust != trust.Ask ||
+		r.workspaceConfig.Agent.Driver == provider.KubernetesDriver {
 		return nil
 	}
 	return rejectHostSettings(
