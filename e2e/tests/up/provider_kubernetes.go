@@ -125,6 +125,7 @@ var _ = ginkgo.Describe(
 			// run up
 			err = f.DevsyUp(ctx, tempDir)
 			framework.ExpectNoError(err)
+			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, tempDir)
 
 			// check pod is there
 			list := waitForPodCount(ctx, "devsy", 1, "Expect 1 pod")
@@ -139,6 +140,14 @@ var _ = ginkgo.Describe(
 			err = f.DevsySSHEchoTestString(ctx, tempDir)
 			framework.ExpectNoError(err)
 
+			// check if exec works
+			stdout, _, err := f.ExecCommandCapture(ctx, []string{
+				cmdWorkspace, compatibilityExecCommand, "--workspace-folder", tempDir,
+				"--", "cat", "test_file.txt",
+			})
+			framework.ExpectNoError(err)
+			gomega.Expect(stdout).To(gomega.Equal("test\n"))
+
 			// stop workspace
 			err = f.DevsyWorkspaceStop(ctx, tempDir)
 			framework.ExpectNoError(err)
@@ -149,7 +158,6 @@ var _ = ginkgo.Describe(
 			// run up
 			err = f.DevsyUp(ctx, tempDir)
 			framework.ExpectNoError(err)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, tempDir)
 
 			// check pod is there
 			waitForPodCount(ctx, "devsy", 1, "Expect 1 pod")

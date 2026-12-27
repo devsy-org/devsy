@@ -652,6 +652,11 @@ func findWorkspaceContainer(
 	extraLabels []string,
 ) (*devcconfig.ContainerDetails, error) {
 	runnerID := devcontainer.GetRunnerIDFromWorkspace(workspaceConfig)
+	if _, ok := runtime.(*tunnelRuntime); ok {
+		// The tunnel matches the workspace by ID, and not every driver records
+		// the runner label on its containers.
+		return runtime.FindRunning(ctx, runnerID, extraLabels)
+	}
 	labels := append(devcconfig.GetDockerLabelForID(runnerID), extraLabels...)
 	return runtime.FindRunning(ctx, runnerID, labels)
 }

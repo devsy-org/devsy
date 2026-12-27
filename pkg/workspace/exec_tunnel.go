@@ -32,16 +32,20 @@ func NewWorkspaceRuntime(
 		if err != nil {
 			return nil, err
 		}
+		kubernetes := info.Agent.Driver == provider.KubernetesDriver
 		boundDocker := info.Machine != nil && info.Agent.IsDockerDriver() && info.Agent.Local == ""
 		switch {
 		case boundDocker,
+			kubernetes,
 			info.Agent.Driver == provider.ExternalDriver,
 			info.Agent.Driver == provider.MicrosandboxDriver,
 			info.Agent.Driver == provider.DockerDriver && info.Agent.Local == "false":
 			if override != "" {
 				return nil, errors.New("--docker-path cannot override an agent-side runtime")
 			}
-			return &tunnelRuntime{client: full, config: cfg, requireExisting: boundDocker}, nil
+			return &tunnelRuntime{
+				client: full, config: cfg, requireExisting: boundDocker, requireRunning: kubernetes,
+			}, nil
 		case info.Agent.IsDockerDriver() && info.Agent.Local == config.BoolTrue:
 			runtime := NewDockerRuntime(workspaceClient.WorkspaceConfig(), override)
 			runtime.localAgentDataPath = &info.Agent.DataPath
@@ -55,6 +59,7 @@ type tunnelRuntime struct {
 	client          client.WorkspaceClient
 	config          *config.Config
 	requireExisting bool
+	requireRunning  bool
 }
 
 func (r *tunnelRuntime) FindRunning(
@@ -128,6 +133,9 @@ func (r *tunnelRuntime) Exec(ctx context.Context, req ExecRequest) (int, error) 
 	containerTunnel := tunnel.NewContainerTunnel(r.client).AsUser(sshUser)
 	if r.requireExisting {
 		containerTunnel = containerTunnel.RequireExisting()
+	}
+	if r.requireRunning {
+		containerTunnel = containerTunnel.RequireRunning()
 	}
 	err = containerTunnel.Run(ctx, func(ctx context.Context, conn *ssh.Client) error {
 		return runTunnelExec(ctx, conn, req, command)
