@@ -235,6 +235,9 @@ func (r *runner) up(
 	timeout time.Duration,
 	reporter status.Reporter,
 ) (*config.Result, error) {
+	if err := r.checkExtendsScope(options); err != nil {
+		return nil, err
+	}
 	if err := r.prepareWSLg(ctx, options.CLIOptions); err != nil {
 		return nil, err
 	}

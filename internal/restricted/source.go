@@ -10,7 +10,7 @@ import (
 )
 
 func CheckSource(source, devContainerPath, devContainerID string) error {
-	if err := checkExtends(source, devContainerPath); err != nil {
+	if err := CheckExtends(source, devContainerPath); err != nil {
 		return err
 	}
 	_, found, err := secrets.LoadProjectConfigFromRootWithOptions(
@@ -25,7 +25,7 @@ func CheckSource(source, devContainerPath, devContainerID string) error {
 	return nil
 }
 
-func checkExtends(source, chosen string) error {
+func CheckExtends(source, chosen string) error {
 	profiles, err := filepath.Glob(filepath.Join(source, ".devcontainer", "*", "devcontainer.json"))
 	if err != nil {
 		return err

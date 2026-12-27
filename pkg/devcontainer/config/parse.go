@@ -134,7 +134,11 @@ func resolveExtends(
 
 	replacer := extendsVarReplacer(declaringDir)
 	for i, ref := range devContainer.Extends {
-		devContainer.Extends[i] = ResolveString(ref, replacer)
+		resolved := ResolveString(ref, replacer)
+		if readsEnvironment(ref) && (isOCIRef(ref) || isOCIRef(resolved)) {
+			return nil, fmt.Errorf("extends: %q: %w", ref, ErrExtendsEnvironment)
+		}
+		devContainer.Extends[i] = resolved
 	}
 
 	parent, err := resolveExtendsArray(ctx, devContainer.Extends, declaringDir, visited)
@@ -142,6 +146,11 @@ func resolveExtends(
 		return nil, err
 	}
 	return mergeExtendsConfigs(parent, devContainer), nil
+}
+
+func readsEnvironment(ref string) bool {
+	lower := strings.ToLower(ref)
+	return strings.Contains(lower, "${localenv:") || strings.Contains(lower, "${env:")
 }
 
 // extendsVarReplacer returns a ReplaceFunction that resolves only local-scope
