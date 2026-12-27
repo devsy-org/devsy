@@ -58,3 +58,9 @@
     "Geist Mono Variable", ui-monospace, "SFMono-Regular", Menlo, Consolas,
     monospace;
 }
+
+[data-highlighted] {
+  outline: 2px solid var(--ring);
+  outline-offset: 4px;
+  border-radius: 0.375rem;
+}

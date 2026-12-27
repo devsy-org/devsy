@@ -1,4 +1,5 @@
 <script lang="ts">
+import { highlightSetting } from "$lib/utils/highlight-setting.js"
 import { querystring } from "$lib/router.js"
 import SecretSecuritySheet from "$lib/components/variables/SecretSecuritySheet.svelte"
 import {
@@ -192,12 +193,19 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
 let section = $derived(
   new URLSearchParams($querystring ?? "").get("section") ?? "general",
 )
+let focus = $derived(new URLSearchParams($querystring ?? "").get("focus"))
+let content = $state<HTMLElement>()
+
+$effect(() => {
+  if (!content || !focus) return
+  return highlightSetting(content, focus)
+})
 </script>
 
 <div class="space-y-6">
   <h1 class="text-2xl font-bold">Settings</h1>
 
-  <div class="min-w-0 max-w-3xl space-y-6">
+  <div bind:this={content} class="min-w-0 max-w-3xl space-y-6">
       {#if section === "general"}
       <section id="general" aria-labelledby="general-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
         <h2 id="general-heading" class="text-lg font-semibold">General</h2>
@@ -270,7 +278,7 @@ let section = $derived(
         <Separator />
 
         <div class="space-y-2">
-          <h2 class="text-lg font-semibold">Keyboard Shortcuts</h2>
+          <h2 id="setting-shortcuts" class="text-lg font-semibold">Keyboard Shortcuts</h2>
           <div class="rounded-md border divide-y">
             {#each shortcuts as shortcut}
               <div class="flex items-center justify-between px-4 py-2 text-sm">
@@ -397,7 +405,7 @@ let section = $derived(
         <h2 id="appearance-heading" class="text-lg font-semibold">Appearance</h2>
         <div class="mt-4 space-y-6">
         <div class="space-y-2">
-          <h2 class="text-lg font-semibold">Theme</h2>
+          <h2 id="setting-theme" class="text-lg font-semibold">Theme</h2>
           <div class="flex flex-wrap gap-2">
             {#each THEMES as t (t.value)}
               <Button
@@ -414,7 +422,7 @@ let section = $derived(
 
 
         <div class="space-y-2">
-          <h2 class="text-lg font-semibold">UI Scale</h2>
+          <h2 id="setting-ui-scale" class="text-lg font-semibold">UI Scale</h2>
           <p class="text-xs text-muted-foreground">Adjust the overall size of text and interface elements</p>
           <div class="flex flex-wrap gap-2">
             {#each UI_SCALES as s (s.value)}
