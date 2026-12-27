@@ -301,7 +301,7 @@ func (p *prepared) workspaceSource(ctx context.Context, name string) error {
 		name,
 	)
 	p.task.Source, p.task.Base, p.baseCommit, p.origin = repo, "HEAD", commit, origin
-	p.trustSource = ws.trustKey(name)
+	p.trustSource, p.trustErr = ws.trustKey(name)
 	_, err = git(ctx, repo, gitUpdateRef, p.baseRef(), commit)
 	return err
 }
@@ -334,6 +334,10 @@ func liveCommands(checks []Check) string {
 func (l *loop) requireHostTrust(commands string) error {
 	if l.origin == "" || commands == "" {
 		return nil
+	}
+	if l.trustErr != nil {
+		return fmt.Errorf("this source has %s that run on the host, and Devsy could not "+
+			"tell whether you trust it: %w", commands, l.trustErr)
 	}
 	store, err := trust.Open()
 	if err != nil {

@@ -55,16 +55,20 @@ func (w WorkspaceAccess) contextName() (string, error) {
 	return cfg.DefaultContext, nil
 }
 
-func (w WorkspaceAccess) trustKey(name string) string {
+func (w WorkspaceAccess) trustKey(name string) (string, error) {
 	contextName, err := w.contextName()
 	if err != nil {
-		return ""
+		return "", err
 	}
 	workspace, err := provider.LoadWorkspaceConfig(contextName, name)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("load workspace %s: %w", name, err)
 	}
-	return trust.Key(workspace.Source)
+	key := trust.Key(workspace.Source)
+	if key == "" {
+		return "", fmt.Errorf("workspace %s has no source that can be trusted", name)
+	}
+	return key, nil
 }
 
 func (w WorkspaceAccess) head(ctx context.Context, repo, name string) (string, error) {

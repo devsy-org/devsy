@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -12,6 +13,22 @@ const (
 	gitConfigCountPrefix = "GIT_CONFIG_COUNT="
 	gitConfigKeyPrefix   = "GIT_CONFIG_KEY_"
 )
+
+var locationVariables = []string{
+	"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX",
+}
+
+func WithoutLocationEnv(env []string) []string {
+	var kept []string
+	for _, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		if !slices.Contains(locationVariables, name) {
+			kept = append(kept, entry)
+		}
+	}
+	return kept
+}
 
 func HTTPBasicEnv(env []string, address, username, password string) []string {
 	key, value := HTTPBasicConfig(address, username, password)

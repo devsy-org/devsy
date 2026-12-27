@@ -98,9 +98,7 @@ func (t *try) write(ctx context.Context) error {
 	}
 	t.entry.AgentExit = res.Exit
 	t.entry.AgentSaid = res.Said
-	if err := l.countAgentRun(agentLog, l.task.Agent); err != nil {
-		return err
-	}
+	limit := l.countAgentRun(agentLog, l.task.Agent)
 	if res.Asked {
 		return ask("the agent stopped to ask a question", res.Said)
 	}
@@ -108,7 +106,7 @@ func (t *try) write(ctx context.Context) error {
 	if !l.gate(t.host(name, res.Exit == 0, fmt.Sprintf("exit %d", res.Exit)), agentLog) {
 		t.halt(name, fmt.Sprintf("the agent exited %d: %s", res.Exit, res.Said))
 	}
-	return nil
+	return limit
 }
 
 func (t *try) diff(ctx context.Context) error {
@@ -456,9 +454,7 @@ func (t *try) review(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := l.countAgentRun(logPath, l.task.Reviewer); err != nil {
-		return err
-	}
+	limit := l.countAgentRun(logPath, l.task.Reviewer)
 	agreed := finding{
 		t.number, "a second agent agrees the goal is met", "reviewer " + l.task.ReviewerName,
 		res.Exit == 0, res.lastLine(),
@@ -466,5 +462,5 @@ func (t *try) review(ctx context.Context) error {
 	if !l.gate(agreed, logPath) {
 		t.fail("review", "the reviewer rejected the change: "+res.lastLine())
 	}
-	return nil
+	return limit
 }

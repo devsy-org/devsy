@@ -258,11 +258,16 @@ func (p prepared) resume(ctx context.Context, record *Record) (*Record, error) {
 		targetAt: p.opts.TargetDir, record: record, progress: p.opts.Progress, browser: browser,
 		wrap: p.opts.Wrap, beforeRelease: p.opts.beforeRelease, workspaces: map[string]string{},
 		resumedAt: p.startedAt, remote: p.remote, origin: p.origin, trustSource: p.trustSource,
+		trustErr: p.trustErr,
 	}
 	if record.Spent != nil {
 		run.previousTime = time.Duration(record.Spent.Seconds) * time.Second
 	}
-	if err := settle(record, run.resumeRelease(ctx, p.baseCommit)); err != nil {
+	released := run.resumeRelease(ctx, p.baseCommit)
+	if record.Spent != nil {
+		record.Spent.Seconds = int(run.elapsed().Seconds())
+	}
+	if err := settle(record, released); err != nil {
 		return nil, err
 	}
 	withdraw(ctx, p.task, record)

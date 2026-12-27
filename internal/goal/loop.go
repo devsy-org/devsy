@@ -75,6 +75,7 @@ type loop struct {
 	remote         *remoteBase
 	origin         string
 	trustSource    string
+	trustErr       error
 	previous       *Record
 	captureRepo    string
 }

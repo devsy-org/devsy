@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	gitenv "github.com/devsy-org/devsy/internal/git"
 )
 
 const killGrace = 5 * time.Second
@@ -47,21 +49,7 @@ func writeLog(path, header string, output []byte) error {
 	return writeEvidence(path, append([]byte(header), output...))
 }
 
-var gitLocation = []string{
-	"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX",
-}
-
-func cleanEnv() []string {
-	var kept []string
-	for _, entry := range os.Environ() {
-		name, _, _ := strings.Cut(entry, "=")
-		if !slices.Contains(gitLocation, name) {
-			kept = append(kept, entry)
-		}
-	}
-	return kept
-}
+func cleanEnv() []string { return gitenv.WithoutLocationEnv(os.Environ()) }
 
 func runShell(parent context.Context, c command) (result, error) {
 	ctx, cancel := context.WithTimeout(parent, c.timeout)
