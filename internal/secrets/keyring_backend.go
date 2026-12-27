@@ -3,6 +3,7 @@ package secrets
 import (
 	"errors"
 
+	"github.com/devsy-org/devsy/internal/oskeyring"
 	keyring "github.com/zalando/go-keyring"
 )
 
@@ -11,7 +12,7 @@ const keyringService = "sh.devsy.secrets"
 type keyringBackend struct{}
 
 func (keyringBackend) set(key, value string) error {
-	if err := keyring.Set(keyringService, key, value); err != nil {
+	if err := oskeyring.Set(keyringService, key, value); err != nil {
 		return &BackendUnavailableError{Backend: BackendKeyring, Cause: err}
 	}
 
@@ -47,7 +48,7 @@ func (keyringBackend) remove(key string) error {
 // present but unusable (e.g. no D-Bus session on headless Linux).
 func keyringAvailable() bool {
 	const probeKey = "__devsy_probe__"
-	if err := keyring.Set(keyringService, probeKey, "1"); err != nil {
+	if err := oskeyring.Set(keyringService, probeKey, "1"); err != nil {
 		return false
 	}
 	_ = keyring.Delete(keyringService, probeKey)

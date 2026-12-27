@@ -3,6 +3,7 @@ package credstore
 import (
 	"errors"
 
+	"github.com/devsy-org/devsy/internal/oskeyring"
 	keyring "github.com/zalando/go-keyring"
 )
 
@@ -17,7 +18,7 @@ type keychain interface {
 type systemKeychain struct{}
 
 func (systemKeychain) Set(value string) error {
-	return keyring.Set(Service, account, value)
+	return oskeyring.Set(Service, account, value)
 }
 
 func (systemKeychain) Get() (string, error) {
