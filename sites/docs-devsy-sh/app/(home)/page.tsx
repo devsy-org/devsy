@@ -86,7 +86,7 @@ function HomeHeader() {
             <a href="#services" onClick={closeMenu}>
               Services
             </a>
-            <a href="/docs/what-is-devsy" onClick={closeMenu}>
+            <a href="/docs/start-here/what-is-devsy" onClick={closeMenu}>
               Docs
             </a>
           </nav>
@@ -129,7 +129,7 @@ function HomeHeader() {
                 </svg>
               )}
             </button>
-            <a className="btn btn-primary" href="/docs/getting-started/install" onClick={closeMenu}>
+            <a className="btn btn-primary" href="/docs/start-here/install" onClick={closeMenu}>
               Get Started
             </a>
           </div>
@@ -154,10 +154,10 @@ function Hero() {
             and connect with your editor.
           </p>
           <div className="hero-cta">
-            <a className="btn btn-primary" href="/docs/getting-started/install">
+            <a className="btn btn-primary" href="/docs/start-here/install">
               Get Started
             </a>
-            <a className="btn btn-ghost" href="/docs/what-is-devsy">
+            <a className="btn btn-ghost" href="/docs/start-here/what-is-devsy">
               Read the docs
             </a>
           </div>
@@ -246,7 +246,7 @@ function Agents() {
               Choose which credentials to forward and review the workspace configuration.
               Code inside a workspace can use the access you grant it.
             </p>
-            <a className="text-link" href="/docs/developing-in-workspaces/credentials">Credential controls</a>
+            <a className="text-link" href="/docs/workspaces/credentials">Credential controls</a>
           </article>
           <article className="card">
             <h3>Manage the lifecycle</h3>
@@ -263,7 +263,7 @@ function Agents() {
               The built-in MCP server lets an agent create workspaces and run commands in them.
               It has the same authority as your CLI, so connect only clients you trust.
             </p>
-            <a className="text-link" href="/docs/developing-in-workspaces/mcp-server">MCP setup and tools</a>
+            <a className="text-link" href="/docs/automate-and-build/mcp-server">MCP setup and tools</a>
           </div>
           <CopyCommand label="Add it to Claude Code" command="claude mcp add devsy -- devsy mcp serve" />
         </div>
@@ -377,7 +377,7 @@ function HowItWorks() {
           <p>Try the Node.js devcontainer example with local Docker and VS Code:</p>
           <pre><code>{`devsy provider add docker
 devsy workspace up github.com/microsoft/vscode-remote-try-node --ide vscode`}</code></pre>
-          <a className="text-link" href="/docs/getting-started/quickstart">Follow the quickstart</a>
+          <a className="text-link" href="/docs/start-here/quickstart">Follow the quickstart</a>
         </div>
       </div>
     </section>
@@ -510,7 +510,7 @@ function Download() {
           <h2>Scale your engineering, not your setup.</h2>
           <p>Get Devsy as a desktop app or a command-line tool and launch your first standardized workspace.</p>
           <div className="hero-cta">
-            <a className="btn btn-primary" href="/docs/getting-started/install">
+            <a className="btn btn-primary" href="/docs/start-here/install">
               Download and install
             </a>
             <a className="btn btn-ghost" href="https://github.com/devsy-org/devsy">
@@ -532,8 +532,8 @@ function HomeFooter() {
           devsy
         </a>
         <nav className="foot-links" aria-label="Footer navigation">
-          <a href="/docs/what-is-devsy">Documentation</a>
-          <a href="/docs/getting-started/install">Install</a>
+          <a href="/docs/start-here/what-is-devsy">Documentation</a>
+          <a href="/docs/start-here/install">Install</a>
           <a href="#services">Services</a>
           <a href="https://github.com/devsy-org/devsy">GitHub</a>
         </nav>

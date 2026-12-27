@@ -1,0 +1,230 @@
+---
+title: "Create a workspace"
+sidebar_label: "Create a workspace"
+---
+
+Create a workspace from a Git repository, a local folder, or a container image. First [install the CLI](../start-here/install.mdx#install-devsy-cli) and add a [provider](../start-here/where-workspaces-run.mdx). For Docker, run:
+
+```sh
+devsy provider add docker
+```
+
+Start a workspace from a repository:
+
+```sh
+devsy workspace up github.com/microsoft/vscode-remote-try-node
+```
+
+Or use a local folder or an image:
+
+```sh
+devsy workspace up ./path/to/my-folder
+devsy workspace up ghcr.io/my-org/my-repo:latest
+```
+
+A workspace is a containerized development environment with a project's source and its tools. See [Devsy CLI](#devsy-cli) for source options, or use [Devsy Desktop](#devsy-desktop).
+
+Devsy uses the [devcontainer.json](https://containers.dev/) format, which VS Code dev containers and GitHub Codespaces also use. A project with a `devcontainer.json` needs no extra setup. Without one, Devsy detects the project's language and picks a default image.
+
+While it runs, a workspace accepts SSH connections at `WORKSPACE_NAME.devsy`. Devsy can open it in an IDE. See [Connect to a workspace](./connect-to-a-workspace.mdx).
+
+To limit how long a workspace lives, see [Expire a workspace](./stop-and-delete-a-workspace.mdx#expire-a-workspace). To pick a machine size from a saved set of options, see [Manage providers](../where-workspaces-run/manage-providers.mdx) (`--machine-profile`, Devsy 1.32.0 or later).
+
+## Create a workspace
+
+The source can be a Git repository, a local folder, or an image such as `golang:latest`.
+
+### Devsy Desktop
+
+In Devsy 1.36.0 and later, select **New Workspace** in **Inbox** or **Create Workspace** in **Workspaces**. Fill in the workspace on one screen.
+
+1. Choose **Git Repo**, **Local Directory** or **Image**. Enter the source or pick a template under **Git Repo** or a ready-made image under **Image**. For Git and local sources, **Show advanced options** lets you set the folder to open, the dev container configuration and a prebuild repository. For Git, you can also choose a branch, commit or pull request and a project subfolder.
+2. If you have more than one initialized provider, choose one under **Runs on**. You cannot change it after creation. If Devsy finds that the image has no build for your architecture, you can select **Run under emulation** for the architecture it offers.
+3. Open **Editor and agents** to choose an **IDE (optional)** or install [coding agents](#coding-agents). The IDE defaults to **None**.
+4. Open **Name and resources** if you want to set the **Workspace ID** or **Expires after**. **Machine size** appears if the provider has [machine profiles](../where-workspaces-run/manage-providers.mdx#machine-profiles). See [Expire a workspace](./stop-and-delete-a-workspace.mdx#expire-a-workspace).
+5. Select **Create**. Devsy shows setup progress and opens the editor if you chose one. Select **Open Workspace** when setup finishes to see the workspace page.
+
+The desktop app runs `devsy workspace up` for you. Desktop launches run without a terminal, so if a `postStartCommand` needs input, create or start the workspace in an attached CLI terminal and open it from Desktop afterward.
+
+### Workspace IDs
+
+The workspace name is its ID. Use lowercase ASCII letters (`a-z`), digits (`0-9`), and hyphens (`-`), with a maximum of 48 characters.
+
+Desktop suggests a valid ID from your source. A local folder named `Backend` gets the suggestion `backend`. The source path keeps its original case. If you enter a name yourself, it must follow the same rules:
+
+```sh
+devsy workspace up ./Projects/Backend --id backend
+```
+
+<Callout title="Uppercase IDs">
+Devsy rejects an uppercase ID before creation starts. In Desktop, correct the **Workspace ID** before selecting **Create**.
+</Callout>
+
+### Devsy CLI
+
+[Install the CLI](../start-here/install.mdx#install-devsy-cli), then add a provider. This example uses Docker:
+
+```sh
+devsy provider add docker
+```
+
+**Git repository**
+
+```sh
+devsy workspace up github.com/microsoft/vscode-remote-try-node
+```
+
+Without `--ide`, Devsy opens VS Code if the `code` command is on your `PATH`, and VS Code in the browser otherwise. See [Choose an IDE](./connect-to-a-workspace.mdx#choose-an-ide). Add `--ide none` to open nothing.
+
+Add `@` and a ref to pick a branch, commit, or pull request:
+
+```sh
+devsy workspace up github.com/microsoft/vscode-remote-try-node@main
+devsy workspace up github.com/microsoft/vscode-remote-try-node@sha256:15ba80171af11374143288fd3d54898860107323
+devsy workspace up github.com/microsoft/vscode-remote-try-node@pull/108/head # GitHub only
+```
+
+Devsy forwards your Git credentials, so private repositories work. Use `--id` to name the workspace and create several from one repository.
+
+**Local folder**
+
+```sh
+devsy workspace up ./path/to/my-folder
+```
+
+Devsy builds from the folder's `devcontainer.json`. Docker and Podman on your machine use the folder in place. Machine and remote providers get a copy. See [.devsyignore](#devsyignore) to exclude files.
+
+**Image**
+
+```sh
+devsy workspace up ghcr.io/my-org/my-repo:latest
+```
+
+Devsy generates a `devcontainer.json` that names the image. To run an image built for another architecture, add `--platform linux/amd64`. Emulation is slower, so prefer multi-arch images.
+
+Desktop checks image compatibility in the creation form after you choose an image.
+
+**Existing container**
+
+```sh
+devsy workspace up my-workspace --source container:$CONTAINER_ID
+```
+
+Only providers that use the Docker or Apple driver support this, such as `docker`, `podman`, and `apple`. Before Devsy 1.33.0, the container needs a working directory other than `/`, or setup fails with `failed to chown workspace`. You cannot use `--recreate` on these workspaces. Deleting the workspace stops the container but does not remove it.
+
+<Callout title="Devsy home">
+Pass `--home=PATH` or set `DEVSY_HOME` to change where Devsy keeps its data. Use this on WSL if a workspace tries to mount a Windows path instead of a path inside WSL.
+</Callout>
+
+With Devsy 1.33.0 or later, Devsy asks before an unknown repository or folder gets access to your computer. See [Workspace trust](./workspace-trust.mdx).
+
+Also from 1.33.0, setup on Linux keeps the owner of your own files in a local folder or host mount. Earlier versions change their owner to the container user.
+
+## Add features and coding agents
+
+`--features` adds [Dev Container Features](https://containers.dev/features) without editing your `devcontainer.json`. It takes the same JSON as the `features` section:
+
+```sh
+devsy workspace up ./project --features '{"ghcr.io/devcontainers/features/git-lfs:1":{}}'
+```
+
+To add features to a workspace that already exists, also pass `--recreate`.
+
+With Devsy 1.32.0 or later, Devsy saves the value with the workspace and applies it again on later `up`, `--recreate` and `--reset` runs. A new value replaces the whole saved set. It is saved even if the build fails. To remove the saved features, run:
+
+```sh
+devsy workspace up my-workspace --recreate --features '{}'
+```
+
+In earlier versions, the value applies only to the run that passes it.
+
+### Coding agents
+
+In Devsy 1.36.0 and later, open **Editor and agents** on the creation form. Under **Coding agents (optional)**, choose from Claude Code, GitHub Copilot CLI, Codex, Gemini CLI and OpenCode. Devsy installs the agents you select as dev container features. The **Community** label marks features from community maintainers. You sign in inside the workspace. For a walkthrough, see [Run your first agent](../coding-agents/run-your-first-agent).
+
+From the CLI, pass the features yourself. This installs Claude Code, which needs Node.js:
+
+```sh
+devsy workspace up ./project --features '{"ghcr.io/devcontainers/features/node:1":{},"ghcr.io/anthropics/devcontainer-features/claude-code:1":{}}'
+```
+
+## Inspect a workspace
+
+```sh
+devsy workspace describe my-workspace
+```
+
+This prints the configuration and live state. Add `--result-format json` for scripts. Related commands:
+
+- `devsy workspace status <name>` shows whether it is running or stopped.
+- `devsy workspace logs <name>` shows the container logs.
+- `devsy workspace troubleshoot <name>` prints diagnostics for an issue report.
+
+## Recreate a workspace
+
+Recreating applies changes to `devcontainer.json` or its Dockerfile. If a prebuild repository is configured, Devsy looks there for the new image first.
+
+<Callout type="warn">
+Recreating keeps only the project folder and mounted volumes. Anything else in the container is lost.
+</Callout>
+
+```sh
+devsy workspace up my-workspace --recreate
+```
+
+Devsy saves the values you pass with `--workspace-env` and `--workspace-env-file`, and applies them again on later `up` and recreate runs. A new value for the same name replaces the saved one. To stop saving a variable, pass it with an empty value, such as `--workspace-env NAME=`. The values are saved as plain text in an owner-only file in the workspace directory on your machine. Deleting the workspace removes the file, and `workspace export` leaves it out. Use `--secret` for sensitive values.
+
+## Reset a workspace
+
+A reset recreates the container and prepares the source again. For a Git workspace, Devsy removes the existing project folder and clones the configured ref again. For a local-folder workspace, Devsy re-seeds its managed named volumes from the local folder. Bind mounts and unmanaged volumes stay.
+
+<Callout type="warn">
+Back up changes in the workspace before resetting. Removing a Git workspace's project folder deletes uncommitted work and other files in that folder. Resetting managed named volumes deletes their existing contents.
+</Callout>
+
+```sh
+devsy workspace up my-workspace --reset
+```
+
+## Read setup output
+
+For build and lifecycle output, see [Setup history](../troubleshooting/setup-history.mdx).
+
+## .devsyignore
+
+Put a `.devsyignore` file in the root of a local workspace folder to leave files out of the upload when Devsy uploads the folder to the provider, as it does for Kubernetes. The file uses [Docker ignore syntax](https://docs.docker.com/build/concepts/context/#dockerignore-files). Paths are relative to the folder. The last matching rule wins.
+
+```text
+big/
+**/node_modules/
+docs/*.tgz
+build/
+!build/keep.txt
+```
+
+- A missing or empty file uploads everything.
+- An unreadable file or invalid pattern stops the upload with an error naming the file.
+- The file filters only the workspace folder upload. Extra bind mounts, local Docker bind mounts, and image builds follow their own rules. After a Git clone, Devsy deletes the paths the file lists as literal paths. A negated rule such as `!build/keep.txt` cannot restore a file deleted with `build/` after a Git clone. Devsy does not read `.gitignore` or `.dockerignore`.
+
+## Answer prompts in postStartCommand
+
+Some `postStartCommand` hooks ask for input, such as a name or a token. Add `--interactive-post-start` to connect your terminal to that hook:
+
+```sh
+devsy workspace up ./project --interactive-post-start --ide none
+```
+
+This `devcontainer.json` asks for a name when the workspace starts:
+
+```json
+{
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
+  "postStartCommand": "read -r -p 'Name: ' NAME && echo \"Hello, $NAME\""
+}
+```
+
+`read -p` works only in Bash. If the hook runs under `sh`, use `printf 'Name: '` and then `read -r NAME`.
+
+The prompt appears as soon as the hook asks for it. Type your answer in the terminal.
+
+Devsy waits for `postStartCommand` to finish on that run. The option needs an attached terminal and plain output. See [Interactive postStartCommand limits](../troubleshooting/troubleshooting.mdx#interactive-poststartcommand-limits) for the behavior and restrictions.

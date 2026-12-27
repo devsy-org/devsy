@@ -25,6 +25,10 @@ const docs = defineDocs({
 export const source = loader({
   baseUrl: docsRoute,
   source: docs.toFumadocsSource(),
+  // The runtime pin check reads the MicroSandbox guide at its source path.
+  slugs: (file, fallback) => file.path === 'managing-providers/microsandbox.mdx'
+    ? ['where-workspaces-run', 'microsandbox']
+    : fallback(),
   plugins: [],
 });
 

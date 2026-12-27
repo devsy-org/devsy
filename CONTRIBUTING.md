@@ -231,7 +231,7 @@ See [the docs](https://devsy.sh/docs/developing-providers/quickstart) to learn h
 
 ### Publishing your provider
 
-When your provider is ready, document it in `sites/docs-devsy-sh/content/docs/managing-providers/manage-providers.mdx`.
+When your provider is ready, document it in `sites/docs-devsy-sh/content/docs/where-workspaces-run/manage-providers.mdx`.
 
 The source of the devsy-org providers is in [devsy-org/providers](https://github.com/devsy-org/providers). Each one publishes its releases to its own `devsy-provider-<name>` repository.
 

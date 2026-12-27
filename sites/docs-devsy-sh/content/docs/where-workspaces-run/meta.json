@@ -1,0 +1,16 @@
+{
+  "title": "Where workspaces run",
+  "pages": [
+    "manage-providers",
+    "docker-provider-via-wsl",
+    "podman-provider-setup",
+    "wsl-containers-setup",
+    "minikube-vscode-browser",
+    "kubernetes-registry-access",
+    "docker-sandbox",
+    "../managing-providers/microsandbox",
+    "manage-machines",
+    "what-are-machines",
+    "provider-compatibility"
+  ]
+}

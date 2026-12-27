@@ -1,4 +1,0 @@
-{
-  "title": "Managing your Providers",
-  "pages": ["manage-providers", "provider-compatibility", "docker-sandbox", "microsandbox", "kubernetes-registry-access"]
-}
