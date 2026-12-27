@@ -86,9 +86,9 @@ func RemoveHelper(userName string) error {
 }
 
 func createHelperScript() error {
-	// we do it this way instead of os.Create because we need sudo
-	cmd := exec.Command( //nolint:gosec // signing program comes from git config by design
-		"sudo",
+	// we do it this way instead of os.Create because we may need sudo
+	cmd := rootCommand(
+		os.Geteuid(),
 		"bash",
 		"-c",
 		fmt.Sprintf("echo '%s' > %s", HelperScript, pkgconfig.SSHSignatureHelperPath),
@@ -100,8 +100,17 @@ func createHelperScript() error {
 }
 
 func makeScriptExecutable() error {
-	cmd := exec.Command("sudo", "chmod", "+x", pkgconfig.SSHSignatureHelperPath) // #nosec G204
+	cmd := rootCommand(os.Geteuid(), "chmod", "+x", pkgconfig.SSHSignatureHelperPath)
 	return cmd.Run()
+}
+
+// rootCommand only uses sudo when euid isn't root, because images that run as root often don't have it.
+func rootCommand(euid int, args ...string) *exec.Cmd {
+	if euid != 0 {
+		args = append([]string{"sudo"}, args...)
+	}
+	//nolint:gosec,noctx // short local setup commands with internal args
+	return exec.Command(args[0], args[1:]...)
 }
 
 func getGitConfigPath(userName string) (string, error) {
