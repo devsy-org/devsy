@@ -1,4 +1,11 @@
 {
   "title": "Troubleshooting",
-  "pages": ["troubleshooting", "report-a-bug", "setup-history", "linux-troubleshooting", "pool-records"]
+  "pages": [
+    "troubleshooting",
+    "setup-history",
+    "linux-troubleshooting",
+    "machine-diagnostics",
+    "pool-records",
+    "report-a-bug"
+  ]
 }

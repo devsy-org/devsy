@@ -1,0 +1,15 @@
+{
+  "title": "Coding agents",
+  "pages": [
+    "agents-overview",
+    "run-your-first-agent",
+    "background-agents",
+    "limit-a-workspace",
+    "compare-coding-agents",
+    "deliver-a-goal",
+    "land-agent-results",
+    "agent-pools",
+    "use-with-paseo",
+    "use-with-orca"
+  ]
+}

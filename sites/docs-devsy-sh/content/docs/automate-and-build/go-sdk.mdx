@@ -1,0 +1,111 @@
+---
+title: "Go, TypeScript, and Python SDKs"
+sidebar_label: "Go, TypeScript, and Python SDKs"
+---
+
+Use the Go, TypeScript or Python SDK to create a workspace, run commands in it and delete it from your program. Each SDK runs the installed `devsy` command and uses the same providers and workspaces as your terminal.
+
+<Callout type="warn" title="Experimental">
+The APIs can change between releases. The SDKs need Devsy 1.33.0 or later.
+</Callout>
+
+## Run a command from Go
+
+Add a provider first, for example with `devsy provider add docker`. Then add the module to your program:
+
+```sh
+go get github.com/devsy-org/devsy/sdk/go@main
+```
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+
+	devsy "github.com/devsy-org/devsy/sdk/go"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := devsy.New(devsy.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	workspace, err := client.Create(ctx, devsy.CreateOptions{
+		Name:   "task-42",
+		Source: "https://github.com/microsoft/vscode-remote-try-go",
+		Log:    os.Stderr,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer func() {
+		if err := client.Delete(ctx, workspace.Name, devsy.DeleteOptions{}); err != nil {
+			log.Print(err)
+		}
+	}()
+
+	err = client.Exec(ctx, workspace.Name, devsy.Command{
+		Args:   []string{"go", "version"},
+		Stdout: os.Stdout,
+		Stderr: os.Stderr,
+	})
+	if err != nil {
+		log.Print(err)
+	}
+}
+```
+
+## TypeScript
+
+The TypeScript SDK needs Node 22.18 or later. It is not on npm yet, so build it from a copy of the repository:
+
+```sh
+git clone https://github.com/devsy-org/devsy
+cd devsy/sdk/typescript
+npm ci && npm run build
+node examples/quickstart.ts https://github.com/microsoft/vscode-remote-try-go sdk-try
+```
+
+The [TypeScript README](https://github.com/devsy-org/devsy/tree/main/sdk/typescript) lists every call.
+
+## Python
+
+The Python SDK needs Python 3.10 or later. It is not on PyPI yet, so install it from the repository:
+
+```sh
+pip install "devsy-sdk @ git+https://github.com/devsy-org/devsy#subdirectory=sdk/python"
+```
+
+```python
+from devsy_sdk import Client
+
+client = Client()
+workspace = client.create("task-42", "https://github.com/microsoft/vscode-remote-try-go")
+try:
+    print(client.output(workspace.name, ["go", "version"]).decode())
+finally:
+    client.delete(workspace.name)
+```
+
+The [Python README](https://github.com/devsy-org/devsy/tree/main/sdk/python) lists every call.
+
+## Compare coding agents
+
+With Devsy 1.33.0 or later, all three SDKs can run and read a [comparison](../coding-agents/compare-coding-agents.mdx).
+
+## Agent tasks
+
+With Devsy 1.35.0 or later, all three SDKs can start an [agent that keeps working in a workspace](../coding-agents/background-agents.mdx). You can check its progress, answer its question, review its changes and keep them. In Go these are `AgentStart`, `AgentStatus`, `AgentAnswer`, `AgentDiff` and `AgentKeep`.
+
+## Limits
+
+- By default the SDKs do not share your Git or Docker logins, GitHub CLI token, GPG agent or signing key with the workspace. `ShareHostCredentials` in Go, `shareHostCredentials` in TypeScript or `share_host_credentials` in Python turns that back on.
+- The SDKs refuse a source that is not [trusted](../workspaces/workspace-trust.mdx) and asks for access to your computer. `TrustSource` in Go, `trustSource` in TypeScript or `trust_source` in Python allows it and remembers the source.
+- Do not put secrets in `Env`. The values are visible in the process list, and the values given at creation are saved as plain text.
+- Canceling a call, or letting it time out, stops the local `devsy` command. Work already started can continue, so check `Status` before you retry.
+
+The [SDK README](https://github.com/devsy-org/devsy/tree/main/sdk/go) lists every call, the error values and how to use the CLI from other languages.
