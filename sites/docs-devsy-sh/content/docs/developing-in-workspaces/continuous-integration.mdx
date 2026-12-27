@@ -131,7 +131,7 @@ devsy workspace logs --source setup --run RUN_ID --context CONTEXT --result-form
 
 Retention is limited. See [Setup history](../troubleshooting/setup-history.mdx). The history covers the build and lifecycle hooks. The stdout and stderr of your command after `--` stay on their normal streams.
 
-Devsy does not wait for hooks still running when the command ends. Do not rely on `postStartCommand` having finished before your command starts. A hook can appear as `pending` or `deferred`. After cleanup, the CLI can also report the history as incomplete with `unavailable: no_workspace`.
+Devsy does not wait for hooks still running when the command ends. Do not rely on `postAttachCommand` having finished before your command starts. A hook can appear as `pending` or `deferred`. After cleanup, the CLI can also report the history as incomplete with `unavailable: no_workspace`.
 
 ## Hooks cannot ask for input
 
