@@ -1,6 +1,6 @@
 ---
-title: Linux Troubleshooting
-sidebar_label: Linux Troubleshooting
+title: "Linux troubleshooting"
+sidebar_label: "Linux troubleshooting"
 ---
 
 Known issues and fixes on Linux.
@@ -72,7 +72,7 @@ With SELinux, a mounted volume can fail with "Permission denied" even when owner
 
 ### Generic application icon on GNOME
 
-If GNOME shows a generic icon when you run the AppImage, choose **Add to applications** in the first-launch prompt, or open **Settings > Applications menu**. Running the AppImage directly does not install its desktop entry.
+If GNOME shows a generic icon when you run the AppImage, choose **Add to applications** in the first-launch prompt. In Devsy 1.36.0 and later, you can also find **Applications menu** under **Settings > General**. Running the AppImage directly does not install its desktop entry.
 
 Devsy writes `$XDG_DATA_HOME/applications/sh.devsy.app.desktop` and copies the 128-pixel icon to `$XDG_DATA_HOME/icons/hicolor/128x128/apps/sh.devsy.app.png` (default data home: `~/.local/share`). The launcher uses the permanent AppImage path, not its temporary mount.
 

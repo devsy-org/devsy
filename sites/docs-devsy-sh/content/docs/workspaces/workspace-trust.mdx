@@ -1,0 +1,52 @@
+---
+title: "Trust and host access"
+sidebar_label: "Trust and host access"
+---
+
+<Callout type="info">
+Workspace trust is in Devsy 1.33.0 and later.
+</Callout>
+
+Run `devsy workspace up` as usual. If Devsy asks you to trust the source, read the list of settings in the prompt. Answer yes only if you trust the authors with access to your computer.
+
+Devsy remembers a yes for that source. That includes new workspaces from the same source and later changes to its configuration. Trusting a repository does not also trust its pull requests. Each pull request source needs its own approval.
+
+## When Devsy asks
+
+By default, Devsy asks about an untrusted source when the workspace runs on your computer and its dev container does any of the following:
+
+- Runs `initializeCommand` directly on your computer.
+- Uses Docker Compose, passes its own Docker run arguments, or sets its own image build options.
+- Runs in privileged mode, requests extra system permissions, or changes container security settings. Some settings, such as `SYS_PTRACE`, do not require approval.
+- Chooses what to share as the workspace folder or mounts host folders or volumes that are not isolated to this workspace.
+- Asks to read secrets from your environment or uses build files outside the repository.
+
+There is no prompt for a dev container that only chooses an image or a Dockerfile and runs commands inside the container. With Kubernetes, only `initializeCommand` triggers the check. Workspaces on remote machines or on the platform do not ask.
+
+When you upgrade from a version without workspace trust, Devsy trusts sources of workspaces you already started successfully. A refusal or removal of trust still takes precedence.
+
+## Manage trusted sources
+
+```sh
+devsy trust list
+devsy trust add github.com/acme/app
+devsy trust remove github.com/acme/app
+```
+
+Devsy remembers a no, and removing trust has the same effect. If that source still asks for access to your computer, a later `devsy workspace up`, `devsy workspace ssh` or editor start asks again or stops until you trust it.
+
+If Devsy stops for lack of trust, it removes the workspace it was creating and leaves your source folder alone. Existing workspaces stay.
+
+If you have already reviewed the source, you can approve it and remember that approval with `devsy workspace up <source> --trust`.
+
+When you use `--detach` from a terminal, Devsy checks whether it needs approval before sending setup to the background. If the background task finds other settings that need approval, it stops and reports the error in the task.
+
+## Scripts, CI and agents
+
+In Devsy 1.36.0 and later, if there is no terminal for the prompt, `devsy workspace up` stops with `workspace_untrusted` and lists the settings that need approval. This does not record a refusal. If you trust the source, retry with `--trust` or run `devsy trust add <source>` before retrying.
+
+To allow unknown sources in the `default` context without prompting, run `devsy context set default -o WORKSPACE_TRUST=always`. This does not allow sources you previously declined or removed.
+
+`devsy ci` treats the repository it runs on as trusted. `devsy reproduce --trust-repository` grants trust for that run only.
+
+Devsy Desktop and the [MCP server](../automate-and-build/mcp-server.mdx) require explicit trust for a source that asks for host access, even with `WORKSPACE_TRUST=always`. Run `devsy trust add <source>` before retrying.

@@ -1,0 +1,20 @@
+---
+title: "Use Devsy with Orca"
+sidebar_label: "Use Devsy with Orca"
+---
+
+[Orca](https://github.com/stablyai/orca) runs coding agents in parallel and can create a separate environment for each task from a recipe in your repository. [orca-env-devsy](https://github.com/atty303/orca-env-devsy) is a community adapter that runs those environments as Devsy workspaces, on any Devsy provider.
+
+The adapter is maintained outside the Devsy project. Follow its [quick start](https://github.com/atty303/orca-env-devsy#quick-start-docker) to install it and set up Orca.
+
+## Before you start
+
+- Set up the [provider](../start-here/where-workspaces-run.mdx) you want the environments to run on.
+- Push your dev container and recipe files. The container is built from the remote repository, so local changes aren't included.
+- In Orca, turn on **Settings**, then **Experimental**, then **Cloud VM**.
+
+The adapter's README also covers the recipe for `orca.yaml`, provider profiles and recovery.
+
+## Devsy versions
+
+Adapter 0.10.15 passes the `--log-output` flag, which Devsy 1.28.0 to 1.30.x don't accept. Use Devsy 1.31.0 or later.

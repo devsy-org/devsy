@@ -1,0 +1,13 @@
+{
+  "title": "Reference and development",
+  "pages": [
+    "overview",
+    "deploying-workspaces",
+    "telemetry",
+    "quickstart",
+    "options",
+    "binaries",
+    "agent",
+    "driver"
+  ]
+}

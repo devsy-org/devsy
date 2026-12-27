@@ -1,13 +1,11 @@
 {
   "pages": [
-    "what-is-devsy",
-    "getting-started",
-    "developing-in-workspaces",
-    "managing-providers",
-    "managing-machines",
-    "tutorials",
-    "how-it-works",
-    "developing-providers",
-    "troubleshooting"
+    "start-here",
+    "workspaces",
+    "where-workspaces-run",
+    "coding-agents",
+    "automate-and-build",
+    "troubleshooting",
+    "reference-and-development"
   ]
 }

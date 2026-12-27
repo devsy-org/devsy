@@ -110,7 +110,7 @@ export function PoolsSection() {
             their own infrastructure, and the security teams that must sign off on them.
           </p>
           <div className="pools-links">
-            <a className="text-link" href="/docs/developing-in-workspaces/agent-pools">
+            <a className="text-link" href="/docs/coding-agents/agent-pools">
               Read the docs
             </a>
             {interestMode() === 'on' ? (

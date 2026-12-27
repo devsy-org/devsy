@@ -1,0 +1,86 @@
+---
+title: "Limit what an agent can reach"
+sidebar_label: "Limit what an agent can reach"
+---
+
+Use `devsy workspace limit` to let an agent reach only the hosts you approve. You can also let the agent use a supported API key without giving it the key itself.
+
+<Callout type="warn" title="Experimental">
+Workspace limits need Devsy 1.35.0 or later and Docker Engine 28 or later. The workspace must run in Docker on your computer. Docker Compose support needs Devsy 1.36.0 and later.
+</Callout>
+
+## Set a limit
+
+Start the workspace first. Setup runs with its normal network. This example assumes Claude Code is already installed in the workspace. See [Add features and coding agents](../workspaces/create-a-workspace#coding-agents) if you need to install it first.
+
+```sh
+devsy workspace up ./my-app
+devsy workspace limit my-app --key anthropic --allow-host registry.npmjs.org
+devsy agent start my-app --agent claude --task "Fix the failing login test"
+```
+
+Keep the API key on your computer. Do not send it with `--pass-env` or save it in the workspace. A key already saved in a workspace file is still readable.
+
+With `--key`, Devsy reads the value from the matching environment variable on your computer. If it is unset or empty, Devsy looks for a [Devsy secret](../workspaces/secrets) with the same name. Use `--key anthropic=work-key` to read a secret with a different name.
+
+| Key | Environment variable | Works with |
+| --- | --- | --- |
+| `claude` | `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code with a subscription token |
+| `anthropic` | `ANTHROPIC_API_KEY` | Claude Code and the Anthropic SDKs |
+| `openai` | `OPENAI_API_KEY` | Tools that read `OPENAI_BASE_URL`, such as the OpenAI SDKs |
+
+You can use either `claude` or `anthropic`, since they use the same base URL. The Codex and Gemini CLIs do not support held keys. Inside the workspace, the variable contains `devsy-holds-this-key`. The matching base URL points to a proxy outside the workspace that adds the real key to requests.
+
+Use `--allow-host` with a hostname, a wildcard such as `*.example.com` for subdomains, or `name:port`. The default port is 443. You cannot allow addresses on private networks. For the hosts you allow, only TLS connections from programs that use `HTTPS_PROXY` pass.
+
+Run the command again to replace the limit. Specify every host and key you still want to allow.
+
+## See what was refused
+
+Run the command without flags to see the allowed hosts, the keys in use, and which hosts the workspace tried to reach without permission.
+
+```sh
+devsy workspace limit my-app
+```
+
+## What changes while a workspace is limited
+
+In Devsy 1.36.0 and later, both single-container workspaces and Compose projects refuse these operations until you remove the limit:
+
+| Operation | Where you run it |
+| --- | --- |
+| Recreate | `devsy workspace up my-app --recreate` |
+| Reset | `devsy workspace up my-app --reset` or **More actions > Reset** in Desktop |
+| Rebuild | **More actions > Rebuild** in Desktop runs `devsy workspace up my-app --recreate` |
+| Build an image | `devsy workspace build my-app` |
+| Prebuild | `devsy workspace up my-app --prebuild` or `devsy workspace build my-app` with a prebuild repository |
+
+In Devsy 1.35.0, recreating a limited workspace builds and sets up the new container with its normal network.
+
+- To start a stopped workspace under the same limit, run `devsy workspace up my-app`. `devsy workspace ssh` does not start it while the limit is on.
+- Devsy does not forward Git, Docker, GitHub CLI, SSH or GPG credentials to a limited workspace.
+- For a single-container workspace, `devsy workspace up` refuses [settings that reach your computer](../workspaces/workspace-trust#when-devsy-asks).
+- Ports the dev container publishes with `appPort` stop working. Forwarded ports still work.
+- Remove the limit before moving the workspace or taking a snapshot.
+
+## Docker Compose workspaces
+
+In Devsy 1.36.0 and later, Devsy limits and checks every running service in the Compose project. If a check fails, the error names the service. Services can still reach each other by service name or network alias. Devsy refuses the limit if different services share an alias across different networks. Replicas of the same service can share an alias.
+
+The limit survives stopping and starting the project. `up` uses the saved dev container configuration. It starts only existing services attached to the limit network and ignores changes to Compose files and `.env`. Stop and delete do not run hooks from the Compose files. Published Compose ports do not work under the limit.
+
+Remove the limit before adding services or changing secret mounts. Removing it restores the services' original networks and aliases, even if a service is stopped.
+
+## Remove the limit
+
+Review the agent's changes before removing the limit. Check the dev container configuration and any Compose files before you run `up` again. The agent can change those files, and setup can use the normal network once the limit is off.
+
+```sh
+devsy workspace limit my-app --off
+```
+
+## What it does not protect
+
+The agent can send anything it can read to a host you allow. It can use a held key for any request that API accepts. The limit does not stop it from editing files it can reach or hide keys that are already in those files.
+
+Devsy refuses to limit a workspace if its settings let it bypass the limit. For example, it refuses a privileged container or one with access to Docker. It also refuses a bind mount whose source is a symlink or is inside another writable bind mount from the same workspace.
