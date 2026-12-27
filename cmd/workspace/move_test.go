@@ -3,6 +3,7 @@ package workspace
 import (
 	"testing"
 
+	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/workspacemove"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/provider"
@@ -15,6 +16,16 @@ type MoveSuite struct {
 
 func TestMoveSuite(t *testing.T) {
 	suite.Run(t, new(MoveSuite))
+}
+
+func (s *MoveSuite) TestRejectsUndoWithFinish() {
+	s.T().Setenv("DEVSY_HOME", s.T().TempDir())
+	config.ResetPathManager()
+	s.T().Cleanup(config.ResetPathManager)
+	cmd := NewMoveCmd(&flags.GlobalFlags{})
+	cmd.SetArgs([]string{"project", "--undo", "--finish"})
+
+	s.ErrorContains(cmd.ExecuteContext(s.T().Context()), "flags in the group [undo finish]")
 }
 
 func (s *MoveSuite) TestUserProcessesLeavesOutTheContainersOwn() {

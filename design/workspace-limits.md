@@ -40,14 +40,34 @@ if it is gone. `ssh` does not start a stopped limited workspace. While a workspa
 the computer's git, Docker, SSH or GPG credentials into it, and `up` refuses a
 dev container that asks for access to the computer.
 
-`limit` refuses a workspace that could get around it: privileged, on the host or
-another container's network, with `NET_ADMIN` or similar, with a container
-runtime socket (or a folder that holds one), made with Compose, or already
-holding one of the keys in its environment or secret files. Restoring the limit
-repeats these checks against the keys held by the proxy. These checks catch
-mistakes; they do not search the whole file system.
+`limit` refuses a workspace that could get around it: privileged, sharing the
+host or another container's network or processes, with host devices, with
+`NET_ADMIN` or similar, with a container runtime socket (or a folder that holds
+one), or already holding one of the keys in its environment or secret files.
+Restoring the limit repeats these checks against the keys held by the proxy.
+These checks catch mistakes; they do not search the whole file system.
 
 A new limit replaces the proxy only after the new one is ready.
+
+## Docker Compose projects
+
+All running services in the project join the same internal network and leave
+their other networks. A service cannot reach the internet through a sibling.
+Service names and network aliases still resolve on the internal network. If
+different services have the same alias on different networks, Devsy refuses the
+project and names the alias and services. Replicas of a service can share names.
+
+Devsy checks every running service and names the service if it refuses. It
+records each container's original networks and aliases before changing them.
+Docker keeps the internal network across stop and start. `up` starts newly
+added services and reapplies the limit. `up --recreate` records the networks
+of replacement containers before moving them to the internal network.
+`--off` restores the original networks and aliases, including for services that
+were stopped after they were limited.
+
+A failed change restores the original networks or keeps the limit in place.
+If Devsy cannot finish restoring a limit, it stops the project. Published
+ports do not work on the internal network. Devsy warns when it finds them.
 
 ## Why not something existing
 
@@ -58,7 +78,7 @@ A new limit replaces the proxy only after the new one is ready.
 
 ## Not in this version
 
-- Remote machines, Kubernetes, Compose, microsandbox and Apple containers.
+- Remote machines, Kubernetes, microsandbox and Apple containers.
 - Git over HTTPS or SSH with a held key.
 - Keys for Codex and Gemini: neither takes its API address from a variable alone.
 - Setting the limit from the app, the MCP server or the SDKs. An agent that can

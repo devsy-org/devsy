@@ -39,7 +39,7 @@ func (c CLI) Run(ctx context.Context, stdin io.Reader, args ...string) ([]byte, 
 	cmd := exec.CommandContext(ctx, cmp.Or(c.Path, "docker"), args...) // #nosec G204
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		return stdout.Bytes(), fmt.Errorf("docker %s: %w: %s",
+		return stdout.Bytes(), fmt.Errorf("docker %s: %v: %s",
 			args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	if args[0] == "logs" {

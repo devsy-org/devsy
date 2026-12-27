@@ -159,7 +159,8 @@ func refuseMoving(target limitTarget) error {
 
 func limitable(ctx context.Context, target limitTarget) (workspace2.Limitable, error) {
 	found, err := workspace2.FindLimitable(ctx, target.client)
-	if err != nil || found.Running || found.Container == "" || target.state == nil {
+	if err != nil || found.Running || found.Container == "" || found.Project != "" ||
+		target.state == nil {
 		return found, err
 	}
 	if _, err := found.Docker.Run(ctx, nil, "start", found.Container); err != nil {
@@ -194,11 +195,27 @@ func (cmd *LimitCmd) apply(ctx context.Context, target limitTarget) error {
 	request := netlimit.Request{
 		State: state, Container: found.Container, Image: image, Routes: routes,
 	}
-	if err := enforce(ctx, target, found.Docker, request); err != nil {
+	if err := applyLimit(ctx, target, found, request); err != nil {
 		return err
 	}
 	log.Infof("workspace %s is limited to %s", target.client.Workspace(), describeLimit(state))
 	return nil
+}
+
+func applyLimit(
+	ctx context.Context,
+	target limitTarget,
+	found workspace2.Limitable,
+	request netlimit.Request,
+) error {
+	if target.state != nil && target.state.ComposeProject() != found.Project {
+		return errors.New("remove the previous workspace limit before changing Compose projects")
+	}
+	if found.Project != "" {
+		compose := workspace2.ComposeLimit(target.client, found.Docker, found.Project)
+		return compose.Apply(ctx, request, target.state)
+	}
+	return enforce(ctx, target, found.Docker, request)
 }
 
 func enforce(
@@ -322,7 +339,7 @@ func proxyImage(ctx context.Context, found workspace2.Limitable) (string, error)
 }
 
 func (cmd *LimitCmd) remove(ctx context.Context, target limitTarget) error {
-	contextName, id := target.client.Context(), target.client.Workspace()
+	id := target.client.Workspace()
 	if target.state == nil {
 		log.Infof("workspace %s has no limit", id)
 		return nil
@@ -330,14 +347,23 @@ func (cmd *LimitCmd) remove(ctx context.Context, target limitTarget) error {
 	if err := workspace2.LiftLimit(ctx, target.client, target.state); err != nil {
 		return err
 	}
-	if err := netlimit.Forget(contextName, id); err != nil {
+	if target.state.ComposeProject() == "" {
+		if err := forgetSingleLimit(ctx, target); err != nil {
+			return err
+		}
+	}
+	log.Infof("workspace %s is no longer limited", id)
+	return nil
+}
+
+func forgetSingleLimit(ctx context.Context, target limitTarget) error {
+	if err := netlimit.Forget(target.client.Context(), target.client.Workspace()); err != nil {
 		return err
 	}
 	docker := netlimit.CLI{Path: target.state.Docker}
 	if err := netlimit.RemoveNetwork(ctx, docker, target.state); err != nil {
 		log.Warnf("remove the network %s: %v", target.state.Network(), err)
 	}
-	log.Infof("workspace %s is no longer limited", id)
 	return nil
 }
 
