@@ -6,9 +6,15 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --context=*) context=${1#*=} ;;
         --provider=*) provider=${1#*=} ;;
-        --context) context=$2; shift ;;
-        --provider) provider=$2; shift ;;
-        --result-format=*|--log-format=*) ;;
+        --context)
+            context=$2
+            shift
+            ;;
+        --provider)
+            provider=$2
+            shift
+            ;;
+        --result-format=* | --log-format=*) ;;
         *) break ;;
     esac
     shift
@@ -28,7 +34,10 @@ case "$operation" in
     'workspace up')
         case " $* " in
             *' --restrict-host-access '*) ;;
-            *) echo 'the generated workspace must refuse host access'; exit 1 ;;
+            *)
+                echo 'the generated workspace must refuse host access'
+                exit 1
+                ;;
         esac
         if [ -f .devcontainer/devcontainer.json ]; then
             echo 'dev container asks for access to the host: initializeCommand runs on the host'
@@ -44,8 +53,8 @@ case "$operation" in
     'agent start')
         while [ "$1" != --agent ]; do shift; done
         code=0
-        sh -c "${2#*=}" > "$state/stand-in.log" 2>&1 || code=$?
-        printf '%s\n' "$code" > "$state/stand-in.exit"
+        sh -c "${2#*=}" >"$state/stand-in.log" 2>&1 || code=$?
+        printf '%s\n' "$code" >"$state/stand-in.exit"
         ;;
     'agent wait') exit "$(cat "$state/stand-in.exit")" ;;
     'agent logs') cat "$state/stand-in.log" ;;
