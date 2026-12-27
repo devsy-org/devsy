@@ -9,15 +9,20 @@ Use Claude Code to make one small change in a workspace. You'll install and sign
 Background agent tasks are experimental. The Desktop steps apply to Devsy 1.36.0 and later.
 </Callout>
 
-[Install Devsy Desktop and the CLI](../start-here/install.mdx). [Add and initialize a local Docker provider](../where-workspaces-run/manage-providers.mdx#add-a-provider). Use a clean local Git checkout with a README and at least one commit. Pick a checkout you can practice on. With local Docker, the agent edits that folder directly.
+[Install Devsy Desktop and the CLI](../start-here/install.mdx). [Add and initialize a local Docker provider](../where-workspaces-run/manage-providers.mdx#add-a-provider). Use a clean local Git checkout with a README, at least one commit, and no dev container configuration. Pick a checkout you can practice on. With local Docker, the agent edits that folder directly.
 
-1. **Install Claude Code.** In **Inbox**, select **New Workspace**. Choose **Local Directory** and select your checkout. If **Runs on** appears, select your Docker provider. Open **Editor and agents** and select **Claude Code** under **Coding agents (optional)**. Under **Name and resources**, set **Workspace ID** to `first-agent`. Select **Create**.
-2. **Sign in.** When setup finishes, select **Open Workspace**. On the **Activity** tab, select **Open Claude Code** under **Coding agents**. Open the sign-in link Claude Code prints, sign in, and paste the code back into the workspace terminal. Once you're signed in, leave the workspace running and use a terminal on your computer for the rest of the steps.
+1. **Install Claude Code.** In **Inbox**, select **New Workspace**. Choose **Local Directory** and use **Browse...** to select your checkout. If **Runs on** appears, select your Docker provider. Open **Editor and agents** and select **Claude Code** under **Coding agents (optional)**. Under **Name and resources**, set **Workspace ID** to `first-agent`. Select **Create**.
+
+   Installing Claude Code this way writes `.devcontainer-lock.json` in your checkout.
+
+2. **Sign in.** When setup finishes, select **Open Workspace**. On the **Activity** tab, select **Open Claude Code** under **Coding agents**. Open the sign-in link Claude Code prints, sign in, and paste the code back into the workspace terminal. Leave the workspace running and use a terminal on your computer for the remaining steps.
 3. **Start a task.** Devsy uses the Claude Code sign-in inside the workspace. You do not need to pass an API key from your computer.
 
    ```sh
    devsy agent start first-agent --agent claude --task "Fix a typo in the README. Edit only the README."
    ```
+
+   If you see `claude usually needs a sign-in; pass one with --pass-env ...`, you can ignore it when you have already signed in inside the workspace.
 
 4. **Review the result.** Follow the output until the agent stops. Check the task status and read the diff. Make sure the task finished and changed only what you asked for.
 
@@ -27,11 +32,13 @@ Background agent tasks are experimental. The Desktop steps apply to Devsy 1.36.0
    devsy agent diff first-agent
    ```
 
-5. **Keep or discard the changes.** To keep them, record the result as a commit on a new branch. Devsy does not check out or merge the branch.
+5. **Keep or discard the changes.** To keep them, save the result as a commit on a new branch.
 
    ```sh
    devsy agent keep first-agent --branch agent/readme-fix
    ```
+
+   Your README edit is committed on the new branch and still uncommitted in your checkout. Devsy does not check out or merge the branch. The new branch can also include the lockfile if it was untracked when you started the task.
 
    To throw the result away instead, run the command below. It restores the folder to how it was when the task began, including undoing any edits you made after it started.
 
