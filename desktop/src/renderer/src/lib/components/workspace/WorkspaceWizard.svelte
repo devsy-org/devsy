@@ -636,6 +636,7 @@ $effect(() => {
 $effect(() => {
   if (imageRef.trim() === checkedRef) return
   untrack(() => {
+    checkedRef = ""
     imagePlatforms = []
     compatChecked = false
     compatLookupFailed = false
