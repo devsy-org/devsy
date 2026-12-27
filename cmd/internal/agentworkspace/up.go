@@ -574,8 +574,8 @@ func (w *workspaceInitializer) prepareWorkspaceLimit(ctx context.Context) error 
 	if err != nil || project == "" {
 		return err
 	}
-	if devcontainer.LimitedComposeChange(w.workspaceInfo.CLIOptions) {
-		return netlimit.ErrLimitedComposeChange
+	if devcontainer.ChangesLimitedWorkspace(w.workspaceInfo.CLIOptions) {
+		return netlimit.ErrLimitedChange
 	}
 	w.workspaceInfo.CLIOptions.LimitedComposeProject = project
 	w.workspaceInfo.CLIOptions.RestrictHostAccess = true

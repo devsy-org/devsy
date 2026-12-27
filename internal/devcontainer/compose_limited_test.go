@@ -235,7 +235,7 @@ func TestLimitedComposeRefusesUpThatWouldReplaceTheContainer(t *testing.T) {
 			r, d := newLimitedComposeFixture(t, config.ContainerStatusExited)
 			writeEditedCompose(t, r.localWorkspaceFolder)
 			_, err := r.Up(t.Context(), UpOptions{CLIOptions: options}, time.Second, nil)
-			require.ErrorIs(t, err, netlimit.ErrLimitedComposeChange)
+			require.ErrorIs(t, err, netlimit.ErrLimitedChange)
 			assert.Equal(t, composeDiscoveryCalls(), d.dockerCalls(t))
 		})
 	}
@@ -245,7 +245,7 @@ func TestLimitedComposeRefusesStandaloneBuild(t *testing.T) {
 	r, d := newLimitedComposeFixture(t, config.ContainerStatusExited)
 	writeEditedCompose(t, r.localWorkspaceFolder)
 	_, err := r.Build(t.Context(), provider.BuildOptions{})
-	require.ErrorIs(t, err, netlimit.ErrLimitedComposeChange)
+	require.ErrorIs(t, err, netlimit.ErrLimitedChange)
 	assert.Equal(t, composeDiscoveryCalls(), d.dockerCalls(t))
 }
 

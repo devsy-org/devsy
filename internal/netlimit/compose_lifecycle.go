@@ -9,8 +9,8 @@ import (
 	"github.com/devsy-org/devsy/pkg/config"
 )
 
-var ErrLimitedComposeChange = errors.New(
-	"remove the limit on the Compose workspace before rebuilding, recreating, resetting," +
+var ErrLimitedChange = errors.New(
+	"remove the limit on the workspace before rebuilding, recreating, resetting," +
 		" building, prebuilding or migrating secret mounts",
 )
 

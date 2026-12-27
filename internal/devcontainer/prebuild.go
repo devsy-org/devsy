@@ -19,7 +19,7 @@ func (r *runner) Build(ctx context.Context, options provider.BuildOptions) (stri
 		return "", err
 	}
 	if limited.Name() != "" {
-		return "", netlimit.ErrLimitedComposeChange
+		return "", netlimit.ErrLimitedChange
 	}
 	return r.buildStandalone(ctx, options)
 }

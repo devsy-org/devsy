@@ -192,6 +192,9 @@ func (r *runner) Up(
 		)
 	}
 	if details != nil && netlimit.HasLimitNetwork(details) {
+		if ChangesLimitedWorkspace(options.CLIOptions) {
+			return nil, netlimit.ErrLimitedChange
+		}
 		options.RestrictHostAccess = true
 	}
 	return r.up(ctx, options, timeout, reporter)
