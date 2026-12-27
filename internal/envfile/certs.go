@@ -8,6 +8,9 @@ const certDirEnvVar = "SSL_CERT_DIR"
 // container that was built in it.
 var builderCertDir = "/kaniko/ssl/certs"
 
+// previousBuilderCertDir is the same for containers built in the previous builder image.
+const previousBuilderCertDir = "/.dockerless/ssl/certs"
+
 var systemCertFiles = []string{
 	"/etc/ssl/certs/ca-certificates.crt", // Debian, Alpine, Arch
 	"/etc/pki/tls/certs/ca-bundle.crt",   // Fedora, RHEL
@@ -19,7 +22,7 @@ var systemCertFiles = []string{
 // can't read the builder's, because the directory has no hashed names. Without
 // any in the image, the agent still needs the builder's for its own downloads.
 func unsetBuilderCertDir() {
-	if os.Getenv(certDirEnvVar) != builderCertDir {
+	if dir := os.Getenv(certDirEnvVar); dir != builderCertDir && dir != previousBuilderCertDir {
 		return
 	}
 	for _, name := range systemCertFiles {

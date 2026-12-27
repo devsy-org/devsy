@@ -28,6 +28,7 @@ const (
 	DockerlessBuildArgsEnvVar = "DOCKERLESS_BUILD_ARGS"
 	DefaultImageConfigPath    = "/kaniko/image.json"
 	DockerlessCredentialsPath = "/kaniko/.docker" // #nosec G101 -- not a credential
+	previousImageConfigPath   = config.PreviousDockerlessDir + "/image.json"
 	kanikoExecutor            = "/kaniko/executor"
 	kanikoImageLayout         = "/kaniko/image-layout"
 	ldconfigPath              = "/sbin/ldconfig"
@@ -66,6 +67,12 @@ func ImageConfigExists(path string) bool {
 	//nolint:gosec // paths come from the internal agent layout
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+// DockerlessImageBuilt reports whether this or the previous builder image has built the
+// container already.
+func DockerlessImageBuilt(imageConfigPath string) bool {
+	return ImageConfigExists(imageConfigPath) || ImageConfigExists(previousImageConfigPath)
 }
 
 func DockerlessBuild(opts DockerlessBuildOptions) error {
@@ -167,7 +174,7 @@ func shouldBuild(opts DockerlessBuildOptions) bool {
 		return false
 	}
 
-	if ImageConfigExists(opts.ImageConfigOutput) {
+	if DockerlessImageBuilt(opts.ImageConfigOutput) {
 		log.Debugf("skip dockerless build, because container was built already")
 		return false
 	}

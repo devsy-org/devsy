@@ -38,6 +38,7 @@ type ContainerDetails struct {
 	Created                 string                 `json:"Created,omitempty"`
 	Dockerless              bool                   `json:"Dockerless,omitempty"`
 	ImageEntrypoint         bool                   `json:"ImageEntrypoint,omitempty"`
+	OutdatedBuilder         bool                   `json:"OutdatedBuilder,omitempty"`
 	LifecycleTopologyError  string                 `json:"LifecycleTopologyError,omitempty"`
 	State                   ContainerDetailsState  `json:"State"`
 	Config                  ContainerDetailsConfig `json:"Config"`

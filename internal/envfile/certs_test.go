@@ -20,6 +20,7 @@ func TestBuilderCertDir(t *testing.T) {
 		wantSet   bool
 	}{
 		{name: "dropped when the image has certificates", value: builderCertDir, certs: "ca"},
+		{name: "dropped for the previous builder", value: previousBuilderCertDir, certs: "ca"},
 		{
 			name: "kept when the image has none", value: builderCertDir,
 			wantValue: builderCertDir, wantSet: true,

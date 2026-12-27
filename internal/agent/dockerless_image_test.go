@@ -3,6 +3,7 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
@@ -65,6 +66,7 @@ func TestBuildDockerlessArgs(t *testing.T) {
 	args, err := buildDockerlessArgs("/usr/local/bin/devsy", opts)
 	require.NoError(t, err)
 	require.Contains(t, args, "--materialize")
+	lines := strings.Join(args, "\n") + "\n"
 	for _, pair := range [][]string{
 		{"--context", "/workspaces/app"},
 		{"--dockerfile", "/workspaces/app/Dockerfile"},
@@ -74,7 +76,7 @@ func TestBuildDockerlessArgs(t *testing.T) {
 		{"--ignore-path", "/busybox"},
 		{"--cache-repo", "registry.example/cache"},
 	} {
-		require.Subset(t, args, pair)
+		require.Contains(t, lines, strings.Join(pair, "\n")+"\n")
 	}
 
 	options.RegistryCache = ""

@@ -1328,3 +1328,44 @@ func TestImageConfigPreservesClusterPullCredentials(t *testing.T) {
 	assert.Zero(t, reads)
 	assert.NoFileExists(t, marker)
 }
+
+func TestOutdatedBuilderOnlyWhenPodIsGone(t *testing.T) {
+	c := newFakeCluster(t)
+	previous := &driver.RunOptions{Dockerless: true, Entrypoint: "/.dockerless/dockerless"}
+
+	assert.True(t, outdatedBuilder(nil, previous))
+	assert.True(t, outdatedBuilder(c.pod(t, podSpec{phase: corev1.PodFailed}), previous))
+	assert.True(t, outdatedBuilder(
+		c.pod(t, podSpec{phase: corev1.PodRunning, deleting: true}), previous,
+	))
+	assert.False(t, outdatedBuilder(c.pod(t, podSpec{phase: corev1.PodRunning}), previous))
+	assert.False(t, outdatedBuilder(c.pod(t, podSpec{phase: corev1.PodPending}), previous))
+
+	assert.False(t, outdatedBuilder(nil, nil))
+	assert.False(t, outdatedBuilder(
+		nil,
+		&driver.RunOptions{Dockerless: true, Entrypoint: "/busybox/sh"},
+	))
+	assert.False(t, outdatedBuilder(nil, &driver.RunOptions{Entrypoint: "/.dockerless/sh"}))
+}
+
+func TestOutdatedBuilderIgnoresPodsNotOwnedByDevsy(t *testing.T) {
+	for _, foreign := range []bool{false, true} {
+		pvc := workspacePVC(t)
+		raw, err := json.Marshal(&DevContainerInfo{WorkspaceID: "ws", Options: &driver.RunOptions{
+			UID: testWorkspace, Dockerless: true, Entrypoint: "/.dockerless/dockerless",
+		}})
+		require.NoError(t, err)
+		pvc.Annotations[DevsyInfoAnnotation] = string(raw)
+		c := newFakeCluster(t, pvc)
+		pod := c.pod(t, podSpec{uid: "u1", phase: corev1.PodFailed, foreign: foreign})
+		pod.Annotations[DevsyDockerlessAnnotation] = pkgconfig.BoolTrue
+		pod.Annotations[DevsyImageEntrypointAnnotation] = pkgconfig.BoolFalse
+		c.putPod(t, pod)
+
+		details, err := c.k.FindDevContainer(t.Context(), "ws")
+
+		require.NoError(t, err)
+		assert.Equal(t, !foreign, details.OutdatedBuilder)
+	}
+}
