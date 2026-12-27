@@ -533,6 +533,13 @@ jobs:
           go vet -tags integration ./internal/agent/delivery/...
           go vet -tags profile ./cmd/...
 
+      - name: go vet (macOS)
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          CGO_ENABLED: "0"
+        run: go vet ./...
+
       # golangci-lint runs dupl per package and per build tag. Running standalone
       # dupl across all non-test, non-generated Go files catches cross-package and
       # cross-platform duplicates as well.
