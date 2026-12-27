@@ -217,6 +217,12 @@ func (fixture *dockerlessPathFixture) verifyEnvironment(
 	expectFixtureOutput(
 		!strings.Contains(out, "/.dockerless"), out, phase+" SSH output omits the build path")
 
+	out, err = fixture.framework.DevsySSHOnce(commandCtx, fixture.id,
+		`test -s /etc/ssl/certs/ca-certificates.crt && echo "certs=${SSL_CERT_DIR-}"`)
+	gomega.Expect(err).NotTo(gomega.HaveOccurred(), "%s SSH certificates", phase)
+	expectFixtureOutput(
+		strings.TrimSpace(out) == "certs=", out, phase+" SSH uses the image's certificates")
+
 	// Raw kubectl exec reads files without treating the pod's original builder
 	// environment as the post-setup agent/SSH environment.
 	execInPod := func(args ...string) string {
