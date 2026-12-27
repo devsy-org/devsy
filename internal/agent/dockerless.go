@@ -25,6 +25,7 @@ const (
 	DockerlessContextEnvVar   = "DOCKERLESS_CONTEXT"
 	DefaultImageConfigPath    = "/.dockerless/image.json"
 	DockerlessCredentialsPath = "/.dockerless/.docker" // #nosec G101 -- not a credential
+	ldconfigPath              = "/sbin/ldconfig"
 	trueValue                 = "true"
 )
 
@@ -80,7 +81,11 @@ func executeBuild(opts DockerlessBuildOptions) error {
 	cleanup := setupDockerCredentials(opts)
 	return buildAndApplyContainerEnv(cleanup, func() error {
 		args := buildDockerlessArgs(binaryPath, opts)
-		return runDockerlessBuild(opts.Context, args, opts.Debug)
+		if err := runDockerlessBuild(opts.Context, args, opts.Debug); err != nil {
+			return err
+		}
+		refreshLinkerCache(opts.Context, ldconfigPath)
+		return nil
 	}, func() error {
 		return applyContainerEnv(opts.ImageConfigOutput)
 	})
@@ -297,6 +302,18 @@ func runDockerlessBuild(ctx context.Context, args []string, debug bool) error {
 
 	log.Debugf("dockerless build completed")
 	return nil
+}
+
+// refreshLinkerCache makes libraries loadable that the container runtime mounted before the
+// build, such as the NVIDIA driver. The build deleted their links and cache entries.
+func refreshLinkerCache(ctx context.Context, ldconfig string) {
+	if _, err := os.Stat(ldconfig); err != nil {
+		return
+	}
+	// #nosec G204 -- ldconfig is a fixed path
+	if out, err := exec.CommandContext(ctx, ldconfig).CombinedOutput(); err != nil {
+		log.Warnf("refresh linker cache: %v: %s", err, out)
+	}
 }
 
 func applyContainerEnv(imageConfigPath string) error {
