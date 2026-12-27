@@ -8,7 +8,7 @@ PREFER_DOWNLOAD={{ .PreferDownload }}
 CHMOD_PATH={{ .ChmodPath }}
 INSTALLER_MODE=direct
 INSTALLER_SHELL=/bin/sh
-DOCKERLESS_SHELL=/.dockerless/bin/sh
+DOCKERLESS_SHELL=/busybox/sh
 temp_file=
 
 command_exists() {

@@ -172,7 +172,7 @@ func buildHelperContent(binaryPath, shebang string, port int) []byte {
 }
 
 func ConfigureCredentialsDockerless(targetFolder string, port int) (string, error) {
-	return configureCredentialsInDir(targetFolder, port, "#!/.dockerless/bin/sh")
+	return configureCredentialsInDir(targetFolder, port, "#!/busybox/sh")
 }
 
 func ConfigureCredentialsMachine(targetFolder string, port int) (string, error) {

@@ -1206,8 +1206,8 @@ func topologyRunOptions(t *testing.T, dockerless bool) *driver.RunOptions {
 	options.Dockerless = dockerless
 	if dockerless {
 		options.Image = "example/dockerless:1"
-		options.Entrypoint = "/.dockerless/dockerless"
-		options.Cmd = []string{"start", "--wait"}
+		options.Entrypoint = "/busybox/sh"
+		options.Cmd = []string{"-c", "sleep 1"}
 		options.Env = daemonOptions(t, agentd.DaemonConfig{
 			ShutdownAction: config.ShutdownActionStopContainer,
 		}).Env

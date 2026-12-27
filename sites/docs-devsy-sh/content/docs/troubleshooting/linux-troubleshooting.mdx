@@ -19,7 +19,7 @@ Some configurations change the folder's ownership so the container user can writ
 
 The SSH provider supports Bash, Zsh and Fish login shells on Linux. Devsy installs the agent through the host's executable `/bin/sh`. Interactive terminals and environment probing use the account's configured shell. The workspace container's shell is configured separately.
 
-In Dockerless containers, Devsy installs the agent before the image filesystem exists. When `DOCKERLESS=true` and `/bin/sh` is not executable, Devsy uses the bundled `/.dockerless/bin/sh` if it is executable. `/bin/sh` is preferred when it exists. The SSH host still needs `/bin/sh`.
+In Dockerless containers, Devsy installs the agent before the image filesystem exists. When `DOCKERLESS=true` and `/bin/sh` is not executable, Devsy uses the bundled `/busybox/sh` if it is executable. `/bin/sh` is preferred when it exists. The SSH host still needs `/bin/sh`.
 
 The host needs standard bootstrap tools, including `mkdir`, `mktemp`, `head` with `-c`, `wc`, `chmod`, `mv` and `rm`. A download uses `curl` or `wget`. When neither is available, Devsy transfers the agent over the SSH connection. The agent directory must permit execution and either be writable by the account or allow noninteractive privilege escalation.
 
