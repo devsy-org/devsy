@@ -34,5 +34,10 @@ func TestExtendsOutsideTheRepositoryNeedsTrust(t *testing.T) {
 		)
 		require.ErrorIs(t, err, restricted.ErrHostAccess, ref)
 		require.NoError(t, r.checkExtendsScope(UpOptions{}), ref)
+		for _, source := range []string{"none", "image:alpine"} {
+			options := UpOptions{}
+			options.DevContainerSource, options.HostTrust = source, trust.Ask
+			require.NoError(t, r.checkExtendsScope(options), source)
+		}
 	}
 }
