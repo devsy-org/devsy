@@ -7,6 +7,21 @@ Devsy saves the build and lifecycle output of your workspace runs on your machin
 
 Runs made with a Devsy version that did not record history have none.
 
+## Read setup output
+
+List retained runs and read one by ID:
+
+```sh
+devsy workspace logs WORKSPACE_NAME --source setup --list
+devsy workspace logs WORKSPACE_NAME --source setup --run RUN_ID --result-format=plain
+```
+
+The run ID appears in the result of `devsy workspace up` and in the output of a detached creation task. Use `--list` to find IDs for earlier runs.
+
+For a detached creation, Devsy waits up to 30 seconds for the background worker to register. Workspace setup continues after the command returns. If the worker cannot register within that time, the launch fails and Devsy cleans it up.
+
+Hooks after `waitFor` can finish after `up` returns. The default `waitFor` is `updateContentCommand`. Their output joins the same run. Add `--follow` to watch them. `postAttachCommand` runs on every attach, and Devsy records each run.
+
 ## Retention and limits
 
 | Bound | Value |
