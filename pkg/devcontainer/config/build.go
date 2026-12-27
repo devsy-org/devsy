@@ -13,6 +13,9 @@ const (
 	DockerfileDefaultTarget        = "dev_container_auto_added_stage_label"
 	DevsyContextFeatureFolder      = pkgconfig.ConfigDirName + "-internal"
 	DevsyDockerlessBuildInfoFolder = "/workspaces/.dockerless"
+
+	// PreviousDockerlessDir is where the builder image before kaniko kept its files.
+	PreviousDockerlessDir = "/.dockerless"
 )
 
 func GetDockerLabelForID(id string) []string {

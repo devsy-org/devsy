@@ -65,7 +65,7 @@ func refreshDockerlessBuildFiles(
 ) error {
 	buildContext := agent.GetDockerlessBuildContext()
 	if !agent.IsDockerlessEnabled() || buildContext == "" ||
-		agent.ImageConfigExists(agent.DefaultImageConfigPath) {
+		agent.DockerlessImageBuilt(agent.DefaultImageConfigPath) {
 		return nil
 	}
 	return replaceGeneratedBuildFiles(ctx, replaceGeneratedBuildFilesParams{

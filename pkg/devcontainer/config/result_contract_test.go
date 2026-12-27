@@ -39,6 +39,7 @@ func TestSavedResultContract(t *testing.T) {
 			"Created",
 			"Dockerless",
 			"ImageEntrypoint",
+			"OutdatedBuilder",
 			"LifecycleTopologyError",
 			"State",
 			"Config",
