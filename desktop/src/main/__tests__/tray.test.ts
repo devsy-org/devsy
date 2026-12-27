@@ -206,7 +206,7 @@ describe("buildTrayMenuTemplate", () => {
     }))
     const actions = makeActions()
     const items = buildTrayMenuTemplate(model({ workspaces }), actions)
-    const rows = items.filter((item) => item.label?.startsWith("○"))
+    const rows = items.filter((item) => item.label?.endsWith("(Stopped)"))
     expect(rows).toHaveLength(5)
     const overflow = items.find((item) =>
       item.label?.includes("View All 7 Workspaces in Devsy"),
@@ -231,7 +231,7 @@ describe("buildTrayMenuTemplate", () => {
       model({ workspaces: [{ id: "api", status: "running" }] }),
       actions,
     )
-    const row = items.find((item) => item.label === "● api - Running")
+    const row = items.find((item) => item.label === "api (Running)")
     expect(row).toBeDefined()
     const submenu = row?.submenu as Electron.MenuItemConstructorOptions[]
     const stop = submenu.find((item) => item.label === "Stop Workspace")
@@ -247,7 +247,7 @@ describe("buildTrayMenuTemplate", () => {
       model({ workspaces: [{ id: "api", status: "stopped" }] }),
       actions,
     )
-    const row = items.find((item) => item.label === "○ api - Stopped")
+    const row = items.find((item) => item.label === "api (Stopped)")
     const submenu = row?.submenu as Electron.MenuItemConstructorOptions[]
     const start = submenu.find((item) => item.label === "Start Workspace")
     expect(start).toBeDefined()
@@ -334,7 +334,7 @@ describe("buildTrayMenuTemplate", () => {
     const submenu = (name: string) =>
       row(name)?.submenu as Electron.MenuItemConstructorOptions[]
 
-    expect(row("stop-failed")?.label).toBe("✖ stop-failed - Stop failed")
+    expect(row("stop-failed")?.label).toBe("stop-failed (Stop failed)")
     const stop = submenu("stop-failed").find(
       (item) => item.label === "Stop Workspace",
     )
@@ -404,7 +404,7 @@ describe("buildTrayMenuTemplate", () => {
     ).toBe(true)
   })
 
-  it("marks failed rows with a failed glyph and text", () => {
+  it("marks failed rows with a failed state text", () => {
     const items = buildTrayMenuTemplate(
       model({
         workspaces: [{ id: "api", status: "stopped" }],
@@ -420,9 +420,7 @@ describe("buildTrayMenuTemplate", () => {
       }),
       makeActions(),
     )
-    expect(items.some((item) => item.label === "✖ api - Stop failed")).toBe(
-      true,
-    )
+    expect(items.some((item) => item.label === "api (Stop failed)")).toBe(true)
   })
 
   it("disables Stop while a stop is pending", () => {
@@ -447,7 +445,7 @@ describe("buildTrayMenuTemplate", () => {
       }),
       makeActions(),
     )
-    const row = items.find((item) => item.label === "○ api - Stopped")
+    const row = items.find((item) => item.label === "api (Stopped)")
     const submenu = row?.submenu as Electron.MenuItemConstructorOptions[]
     const start = submenu.find((item) => item.label?.includes("Start"))
     expect(start?.enabled).toBe(false)

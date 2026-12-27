@@ -887,7 +887,7 @@ export function registerWorkspaceIpc(
         workspaceJobs.phase(
           wsId,
           commandId,
-          "Progress unavailable · Checking task",
+          "Progress unavailable, checking task",
         )
       }
       await new Promise((resolve) => setTimeout(resolve, 3000))
