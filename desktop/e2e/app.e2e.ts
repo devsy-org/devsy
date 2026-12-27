@@ -42,7 +42,7 @@ test.describe("App Launch", () => {
     await expect(workspaceBadge).toContainText("2", { timeout: 10000 })
   })
 
-  test("should load the bundled Inter font without CSP errors", async () => {
+  test("should load the bundled Geist fonts without CSP errors", async () => {
     const violations: string[] = []
     page.on("console", (msg) => {
       if (/Content Security Policy|Refused to/i.test(msg.text())) {
@@ -55,7 +55,7 @@ test.describe("App Launch", () => {
     const loaded = await page.evaluate(async () => {
       await document.fonts.ready
       return [...document.fonts]
-        .filter((face) => face.family.includes("Inter Variable"))
+        .filter((face) => face.family.includes("Geist Variable"))
         .filter((face) => face.status === "loaded").length
     })
     expect(loaded).toBeGreaterThan(0)

@@ -16,13 +16,13 @@ describe("statusHeadline", () => {
   it("announces up-to-date with version", () => {
     expect(
       statusHeadline({ state: "up-to-date", currentVersion: "1.2.3" }, "1.2.3"),
-    ).toBe("Devsy is up to date · v1.2.3")
+    ).toBe("Devsy is up to date on v1.2.3")
     expect(
       statusHeadline(
         { state: "not-available", currentVersion: "1.2.3" },
         "1.2.3",
       ),
-    ).toBe("Devsy is up to date · v1.2.3")
+    ).toBe("Devsy is up to date on v1.2.3")
   })
 
   it("announces an available version", () => {
@@ -54,7 +54,7 @@ describe("statusHeadline", () => {
         },
         "1.2.3",
       ),
-    ).toBe("Downloading v2.0.0 · 42%")
+    ).toBe("Downloading v2.0.0, 42%")
   })
 
   it("announces ready-to-install", () => {

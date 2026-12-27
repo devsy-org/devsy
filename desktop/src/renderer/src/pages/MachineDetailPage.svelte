@@ -315,7 +315,7 @@ async function handleDelete(force = false) {
 				<p class="text-muted-foreground">Diagnostic detail: {diagnostics.response.source.message}</p>
 			  {/if}
 			  {#if diagnostics.response.daemon?.lastError}
-				<p class="text-muted-foreground">Last recorded daemon error ({formatTimestamp(diagnostics.response.daemon.lastError.timestamp)}): {diagnostics.response.daemon.lastError.message} · {diagnostics.response.daemon.lastError.code}</p>
+				<p class="text-muted-foreground">Last recorded daemon error ({formatTimestamp(diagnostics.response.daemon.lastError.timestamp)}): {diagnostics.response.daemon.lastError.message} (code {diagnostics.response.daemon.lastError.code})</p>
 			  {/if}
 			  {#if diagnostics.response.daemon?.shutdownCandidate}
 				<p class="text-muted-foreground">Shutdown candidate: {diagnostics.response.daemon.shutdownCandidate.workspaceId} {diagnostics.response.daemon.shutdownCandidate.eligibleAt ? `(eligible ${formatTimestamp(diagnostics.response.daemon.shutdownCandidate.eligibleAt)})` : "(eligible now)"}</p>
@@ -347,7 +347,8 @@ async function handleDelete(force = false) {
                   <div class="divide-y">
                     {#each diagnostics.events as event (`${event.sessionId}:${event.sequence}`)}
                       <div class="px-4 py-3">
-                        <span class="font-medium" class:text-destructive={event.level === "error"}>{event.level.toUpperCase()} · {event.type}</span>
+                        <span class="font-medium" class:text-destructive={event.level === "error"}>{event.level.toUpperCase()}</span>
+                        <span class="ml-2 font-mono text-xs text-muted-foreground">{event.type}</span>
                         {#if event.workspaceId}<span class="text-muted-foreground"> {event.workspaceId}</span>{/if}
                         <div class="text-muted-foreground">{event.message}</div>
                         {#if event.errorCode}<div class="text-xs">Error code: {event.errorCode}</div>{/if}

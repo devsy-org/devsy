@@ -14,7 +14,7 @@ let {
 	bind:this={ref}
 	data-slot="table-head"
 	class={cn(
-		"text-foreground h-10 bg-clip-padding px-2 text-start align-middle font-medium whitespace-nowrap [&:has([role=checkbox])]:pe-0",
+		"text-muted-foreground font-mono text-[11px] uppercase tracking-wider h-9 bg-clip-padding px-2 text-start align-middle font-normal whitespace-nowrap [&:has([role=checkbox])]:pe-0",
 		className
 	)}
 	{...restProps}

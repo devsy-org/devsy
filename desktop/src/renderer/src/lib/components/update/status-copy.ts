@@ -22,7 +22,7 @@ export function statusHeadline(
     case "available":
       return `Version ${s.availableVersion} is available`
     case "downloading":
-      return `Downloading v${s.availableVersion} · ${(s.progress?.percent ?? 0).toFixed(0)}%`
+      return `Downloading v${s.availableVersion}, ${(s.progress?.percent ?? 0).toFixed(0)}%`
     case "downloaded":
       return `Version ${s.availableVersion} is ready to install`
     case "error":
@@ -35,7 +35,7 @@ export function statusHeadline(
         return "A newer update is not available for this device yet"
       const current = s.currentVersion || currentVersion
       return current
-        ? `Devsy is up to date · v${current}`
+        ? `Devsy is up to date on v${current}`
         : "Devsy is up to date"
     }
     default:
