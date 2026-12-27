@@ -64,16 +64,37 @@ func runDockerlessPathFixture(ctx ginkgo.SpecContext, appendRemotePath bool) {
 	repeatedPod := fixture.verify(ctx, "repeat")
 	gomega.Expect(repeatedPod.UID).
 		To(gomega.Equal(firstPod.UID), "repeat up must keep the pod")
+	fixture.changeDockerfile()
 	fixture.up(ctx, "recreate", true, fixture.id, "--recreate")
 	recreatedPod := fixture.verify(ctx, "recreate")
+	fixture.verifyChangedDockerfile(ctx, "recreate")
 	gomega.Expect(recreatedPod.UID).
 		NotTo(gomega.Equal(firstPod.UID), "recreate must replace the pod")
 	framework.ExpectNoError(fixture.framework.DevsyWorkspaceStop(ctx, fixture.id))
 	waitForPodCount(ctx, fixture.id, 0, "stop must remove the workspace pod")
 	fixture.up(ctx, "restart", false, fixture.id)
 	restartedPod := fixture.verify(ctx, "restart")
+	fixture.verifyChangedDockerfile(ctx, "restart")
 	gomega.Expect(restartedPod.UID).
 		NotTo(gomega.Equal(recreatedPod.UID), "restart must create a new pod")
+}
+
+func (fixture *dockerlessPathFixture) changeDockerfile() {
+	name := filepath.Join(fixture.dir, ".devcontainer", "Dockerfile")
+	// #nosec G304 -- fixed filename in a test-owned temporary fixture directory.
+	raw, err := os.ReadFile(name)
+	framework.ExpectNoError(err)
+	raw = append(raw, "\nRUN echo changed > "+dockerlessPathRoot+"/changed\n"...)
+	// #nosec G703 -- same test-owned file.
+	framework.ExpectNoError(os.WriteFile(name, raw, 0o600))
+}
+
+func (fixture *dockerlessPathFixture) verifyChangedDockerfile(ctx context.Context, phase string) {
+	out, err := fixture.framework.DevsySSHOnce(
+		ctx, fixture.id, "cat "+dockerlessPathRoot+"/changed",
+	)
+	gomega.Expect(err).NotTo(gomega.HaveOccurred(), "%s uses the changed Dockerfile", phase)
+	expectFixtureOutput(strings.TrimSpace(out) == "changed", out, phase+" changed Dockerfile")
 }
 
 func newDockerlessPathFixture(ctx context.Context, appendRemotePath bool) *dockerlessPathFixture {
