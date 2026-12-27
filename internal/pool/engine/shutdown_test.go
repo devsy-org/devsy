@@ -10,10 +10,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/devsy-org/devsy-signals/attrkey"
-	"github.com/devsy-org/devsy-signals/envelope"
 	"github.com/devsy-org/devsy/internal/pool/provider/providertest"
 	"github.com/devsy-org/devsy/internal/pool/session"
+	"github.com/devsy-org/devsy/signals/attrkey"
+	"github.com/devsy-org/devsy/signals/envelope"
 	"github.com/stretchr/testify/require"
 )
 

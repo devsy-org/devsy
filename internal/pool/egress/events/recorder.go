@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/devsy-org/devsy-signals/attrkey"
-	"github.com/devsy-org/devsy-signals/envelope"
 	"github.com/devsy-org/devsy/internal/pool/audit"
 	"github.com/devsy-org/devsy/internal/pool/egress"
+	"github.com/devsy-org/devsy/signals/attrkey"
+	"github.com/devsy-org/devsy/signals/envelope"
 )
 
 const (
@@ -51,7 +51,7 @@ type Config struct {
 	MaxKeys int
 	// ShowAddress says whether a host name or IP literal may appear in an
 	// audit event. Nil means never, so every event carries
-	// devsy.egress.address_redacted. Set it to the devsy-signals token scan
+	// devsy.egress.address_redacted. Set it to the signals token scan
 	// once that exists. The audit writer refuses some hosts, such as a name
 	// shaped like a credential, and a refused event is lost, so the filter
 	// must be at least as strict as the writer.

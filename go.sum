@@ -373,12 +373,12 @@ github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc h1:U9qPSI2PIWSS1
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davidmz/go-pageant v1.0.2 h1:bPblRCh5jGU+Uptpz6LgMZGD5hJoOt7otgT454WvHn0=
 github.com/davidmz/go-pageant v1.0.2/go.mod h1:P2EDDnMqIwG5Rrp05dTRITj9z2zpGcD9efWSkTNKLIE=
-github.com/devsy-org/devsy-runtime-sdk v1.6.0 h1:iEV4Y0Sc3LJNkTLadJSKcWcAf/oCXvC/AkHilrg/KyM=
-github.com/devsy-org/devsy-runtime-sdk v1.6.0/go.mod h1:MiBP/fiY83DAS0TueEiJZSHYZ1vq85UR4KJTMfHIM+E=
-github.com/devsy-org/devsy-signals v0.1.0-rc.2 h1:0TU/a85qKlRHNc0Bi33n1lHleSa1323IqipRdRdGFzY=
-github.com/devsy-org/devsy-signals v0.1.0-rc.2/go.mod h1:0ABcpLu5ulYlD0ufqfCzTeFIrV5Cm0bEovUUqtnCcQs=
 github.com/devsy-org/devsy/logging v0.0.0-20261224063040-3a33b7c78ab6 h1:59s5+IFHwQwiyEAbleAkBalu3GljdPGrZCFURr54+0w=
 github.com/devsy-org/devsy/logging v0.0.0-20261224063040-3a33b7c78ab6/go.mod h1:kpwoMhSdrhnJfTJ014ht04BLw0DS7FyF33RqIIe8CKs=
+github.com/devsy-org/devsy/runtime-sdk v0.0.0-20261227051000-2c7ea950bc82 h1:zvxIIWr1PRkKK4yWhuxQBM7R2KdcOpYTEXxS21+kavQ=
+github.com/devsy-org/devsy/runtime-sdk v0.0.0-20261227051000-2c7ea950bc82/go.mod h1:O7NUlSo+OX/10AaaTTYDckAXV3vazjhJVkhBpeBiWjM=
+github.com/devsy-org/devsy/signals v0.0.0-20261227051000-2c7ea950bc82 h1:WZJqhXwjBRduH83QQ2mHdTcwwYMjz1PGREerHh8OGHQ=
+github.com/devsy-org/devsy/signals v0.0.0-20261227051000-2c7ea950bc82/go.mod h1:b8NW0pgFe219xiY0LSjyfahzvD8yw2Q98xzRs+TEszA=
 github.com/dghubble/go-twitter v0.0.0-20211115160449-93a8679adecb h1:7ENzkH+O3juL+yj2undESLTaAeRllHwCs/b8z6aWSfc=
 github.com/dghubble/go-twitter v0.0.0-20211115160449-93a8679adecb/go.mod h1:qhZBgV9e4WyB1JNjHpcXVkUe3knWUwYuAPB1hITdm50=
 github.com/dghubble/oauth1 v0.7.3 h1:EkEM/zMDMp3zOsX2DC/ZQ2vnEX3ELK0/l9kb+vs4ptE=

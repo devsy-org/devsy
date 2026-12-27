@@ -84,7 +84,7 @@ func (s spec) document() (node, error) {
 	}
 	return node{
 		"$schema":  "https://json-schema.org/draft/2020-12/schema",
-		"$id":      "https://github.com/devsy-org/devsy-signals/schema/audit-data.schema.json",
+		"$id":      "https://github.com/devsy-org/devsy/signals/schema/audit-data.schema.json",
 		"$comment": "Generated from audit-allowlist.json. Do not edit.",
 		"$defs":    defs,
 		"allOf":    cases,

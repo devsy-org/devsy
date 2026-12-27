@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy-signals/envelope"
+	"github.com/devsy-org/devsy/signals/envelope"
 )
 
 // The benchmarks compare the full scan, which is what the writer did before
