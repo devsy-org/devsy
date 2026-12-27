@@ -3,11 +3,30 @@ title: Create a Workspace
 sidebar_label: Create a Workspace
 ---
 
-A workspace is a containerized development environment with a project's source and its tools. A [provider](../getting-started/where-workspaces-run.mdx) creates the environment.
+Create a workspace from a Git repository, a local folder, or a container image. First [install the CLI](../getting-started/install.mdx#install-devsy-cli) and add a [provider](../getting-started/where-workspaces-run.mdx). For Docker, run:
+
+```sh
+devsy provider add docker
+```
+
+Start a workspace from a repository:
+
+```sh
+devsy workspace up github.com/microsoft/vscode-remote-try-node
+```
+
+Or use a local folder or an image:
+
+```sh
+devsy workspace up ./path/to/my-folder
+devsy workspace up ghcr.io/my-org/my-repo:latest
+```
+
+A workspace is a containerized development environment with a project's source and its tools. See [Devsy CLI](#devsy-cli) for source options, or use [Devsy Desktop](#devsy-desktop).
 
 Devsy uses the [devcontainer.json](https://containers.dev/) format, which VS Code dev containers and GitHub Codespaces also use. A project with a `devcontainer.json` needs no extra setup. Without one, Devsy detects the project's language and picks a default image.
 
-A workspace keeps its state when you stop and restart it. While it runs, it accepts SSH connections at `WORKSPACE_NAME.devsy`. Devsy opens it in a local IDE if you select one.
+While it runs, a workspace accepts SSH connections at `WORKSPACE_NAME.devsy`. Devsy can open it in an IDE. See [Connect to a workspace](./connect-to-a-workspace.mdx).
 
 To limit how long a workspace lives, see [Expire a workspace](./stop-and-delete-a-workspace.mdx#expire-a-workspace). To pick a machine size from a saved set of options, see [Manage providers](../managing-providers/manage-providers.mdx) (`--machine-profile`, Devsy 1.32.0 or later).
 
@@ -169,22 +188,7 @@ devsy workspace up my-workspace --reset
 
 ## Read setup output
 
-Devsy keeps the output of the build and each lifecycle hook, such as `postCreateCommand`, after `devsy workspace up` finishes. To read it:
-
-```sh
-devsy workspace logs WORKSPACE_NAME --source setup --list
-devsy workspace logs WORKSPACE_NAME --source setup --run RUN_ID --result-format=plain
-```
-
-The run ID appears in the result of `devsy workspace up` and in the output of a detached creation task. Use `--list` to find IDs for earlier runs.
-
-For a detached creation, Devsy waits up to 30 seconds for the background worker to register. Workspace setup continues after the command returns. If the worker cannot register within that time, the launch fails and Devsy cleans it up.
-
-- Hooks that run after `waitFor` (default `updateContentCommand`) can finish after `up` returns. Their output joins the same run. Add `--follow` to watch them.
-- Devsy skips a hook that an earlier attempt already marked, with the reason `already_attempted`. Check that earlier run, because the hook may have failed.
-- `postAttachCommand` runs on every attach, and Devsy records each run.
-
-See [Troubleshooting](../troubleshooting/troubleshooting.mdx#find-the-right-log) for all options and [Setup history](../troubleshooting/setup-history.mdx) for limits and redaction.
+For build and lifecycle output, see [Setup history](../troubleshooting/setup-history.mdx).
 
 ## .devsyignore
 
@@ -223,14 +227,4 @@ This `devcontainer.json` asks for a name when the workspace starts:
 
 The prompt appears as soon as the hook asks for it. Type your answer in the terminal.
 
-For that run, `devsy workspace up` waits for `postStartCommand` to finish before it returns, even if your project sets an earlier `waitFor`. Hooks before `postStartCommand` still run in their usual order. Devsy does not change `waitFor` in your project, and a later `waitFor` value still applies. Only `postStartCommand` gets input. `postAttachCommand` and the other hooks still run without input.
-
-`postStartCommand` can be a string, an array of arguments, or an object with one named command. An object with two or more named commands fails before any post-start command runs. The error gives the object's position, for example `postStartCommand merged index 0 has multiple nonempty named commands`. Without the option, the named commands in one object still run in parallel.
-
-Running `devsy workspace up` on a workspace that has already started does not run `postStartCommand` again, with or without the option. No prompt appears and the start finishes as usual. Devsy records the skip reason in [Setup history](../troubleshooting/setup-history.mdx). Stopping and starting the workspace runs `postStartCommand` again. Start it with the option to answer the prompt:
-
-```sh
-devsy workspace up my-workspace --interactive-post-start
-```
-
-The option needs an attached terminal for stdin and stdout, and plain output. Devsy rejects it before it starts the workspace when you combine it with `--detach`, `--prebuild`, `--recovery`, `--skip-post-start`, or `--skip-non-blocking-commands`. It also rejects it for JSON output, for a script or pipe without a terminal, for Devsy Desktop launches, and for platform, proxy, and daemon workspaces. [Troubleshooting](../troubleshooting/troubleshooting.mdx#interactive-poststartcommand-errors) lists each error message.
+Devsy waits for `postStartCommand` to finish on that run. The option needs an attached terminal and plain output. See [Interactive postStartCommand limits](../troubleshooting/troubleshooting.mdx#interactive-poststartcommand-limits) for the behavior and restrictions.

@@ -180,6 +180,12 @@ Port forwarding needs an open SSH session. With `--ide none`, keep one open with
 
 ### Interactive postStartCommand limits
 
+For an interactive run, `devsy workspace up` waits for `postStartCommand`, even when `waitFor` names an earlier hook. A later `waitFor` still applies. The option does not change the configuration. Only `postStartCommand` receives input.
+
+`postStartCommand` can be a string, an argument array, or an object with one named command. With this option, an object with two or more named commands fails before any post-start command runs. Without it, the named commands in one object run in parallel.
+
+Running `devsy workspace up` on an already started workspace does not rerun `postStartCommand`. Stop and start the workspace with the option to answer the prompt.
+
 - A background job started without `nohup` receives SIGHUP when the hook exits. Start it with `nohup` and redirect its output, for example `nohup ./server > server.log 2>&1 &`.
 - A host helper that reads `/dev/tty` while the hook runs, such as some credential helpers, can compete with the hook for input.
 - Hook output appears only in the terminal. See [Setup history](./setup-history.mdx#interactive-hooks).

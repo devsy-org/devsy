@@ -3,7 +3,21 @@ title: Connect to a Workspace
 sidebar_label: Connect to a Workspace
 ---
 
-After a workspace is created, it accepts SSH connections at `WORKSPACE_NAME.devsy`. If you chose an IDE, Devsy opens it after the workspace starts.
+Start a workspace in your editor:
+
+```sh
+devsy workspace up my-workspace --ide vscode
+```
+
+For VS Code, install the [Remote - SSH extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-ssh) and the [code CLI](https://code.visualstudio.com/docs/editor/command-line). For other editors, see [Choose an IDE](#choose-an-ide).
+
+To connect in a terminal, run:
+
+```sh
+devsy workspace ssh my-workspace
+```
+
+With SSH configuration enabled, you can also use `ssh WORKSPACE_NAME.devsy`. See [SSH](#ssh) for details.
 
 ## Choose an IDE
 
