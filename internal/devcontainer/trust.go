@@ -2,12 +2,17 @@ package devcontainer
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
 	"slices"
 
 	"github.com/devsy-org/devsy/internal/devcontainer/metadata"
 	"github.com/devsy-org/devsy/internal/restricted"
 	"github.com/devsy-org/devsy/internal/trust"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 )
 
@@ -69,6 +74,66 @@ func (r *runner) checkConfigTrust(
 		return nil
 	}
 	return rejectHostSettings(r.hostSettings(substituted, devContainerID))
+}
+
+func scopedExtends(options UpOptions) bool {
+	return options.RestrictHostAccess ||
+		options.HostTrust == trust.Ask
+}
+
+func ignoresProjectConfig(source string) bool {
+	spec, err := ParseSourceSpec(source)
+	return err == nil && spec != nil && (spec.Kind == SourceImage || spec.Kind == SourceNone)
+}
+
+func (r *runner) checkExtendsScope(options UpOptions) error {
+	if !scopedExtends(options) {
+		return nil
+	}
+	selection := r.effectiveDevContainerSelection(options.CLIOptions)
+	if ignoresProjectConfig(selection.source) {
+		return nil
+	}
+	err := r.checkSelectedExtends(selection)
+	switch {
+	case err == nil || errors.Is(err, fs.ErrNotExist):
+		return nil
+	case !errors.Is(err, config.ErrExtendsOutside):
+		return err
+	case options.RestrictHostAccess:
+		return fmt.Errorf("%w: %w", restricted.ErrHostAccess, err)
+	default:
+		return &trust.UntrustedError{
+			Settings: []string{"read a file or image outside the repository through extends"},
+		}
+	}
+}
+
+func (r *runner) checkSelectedExtends(selection devContainerSelection) error {
+	if selection.source != "" {
+		return restricted.CheckExtends(r.localWorkspaceFolder, selection.path)
+	}
+	path := r.selectedConfigPath(selection)
+	if path == "" {
+		return nil
+	}
+	relative, err := filepath.Rel(r.localWorkspaceFolder, path)
+	if err != nil {
+		return err
+	}
+	return config.CheckExtendsContained(r.localWorkspaceFolder, relative)
+}
+
+func (r *runner) selectedConfigPath(selection devContainerSelection) string {
+	folder := r.workspaceFolder()
+	path, err := config.ResolveDevContainerPath(
+		folder, selection.path, selectionParseOptions(folder, selection),
+	)
+	if err != nil {
+		log.Debugf("no devcontainer.json to check: %v", err)
+		return ""
+	}
+	return path
 }
 
 func (r *runner) hostSettings(

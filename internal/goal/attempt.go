@@ -96,9 +96,9 @@ func (t *try) write(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	l.countAgentRun(agentLog, l.task.Agent)
 	t.entry.AgentExit = res.Exit
 	t.entry.AgentSaid = res.Said
+	limit := l.countAgentRun(agentLog, l.task.Agent)
 	if res.Asked {
 		return ask("the agent stopped to ask a question", res.Said)
 	}
@@ -106,16 +106,16 @@ func (t *try) write(ctx context.Context) error {
 	if !l.gate(t.host(name, res.Exit == 0, fmt.Sprintf("exit %d", res.Exit)), agentLog) {
 		t.halt(name, fmt.Sprintf("the agent exited %d: %s", res.Exit, res.Said))
 	}
-	return nil
+	return limit
 }
 
 func (t *try) diff(ctx context.Context) error {
 	base := t.l.record.BaseCommit
-	if _, err := git(ctx, t.workDir, "add", "-A"); err != nil {
+	if err := t.l.stageCheckout(ctx, t.workDir, base, "-A"); err != nil {
 		return err
 	}
 	t.patchPath = filepath.Join(t.logDir, "change.patch")
-	if _, err := git(
+	if _, err := t.l.captureGit(
 		ctx,
 		t.workDir,
 		"diff",
@@ -131,10 +131,9 @@ func (t *try) diff(ctx context.Context) error {
 		return err
 	}
 	t.patch = string(raw)
-	names, err := gitRaw(
+	names, err := t.l.captureGit(
 		ctx,
 		t.workDir,
-		nil,
 		"diff",
 		"--cached",
 		"--name-only",
@@ -192,17 +191,17 @@ func (t *try) intact(ctx context.Context) error {
 	if t.entry.Commit == "" || len(t.failures) > 0 {
 		return nil
 	}
-	head, err := git(ctx, t.verifyDir, "rev-parse", "HEAD")
-	if err != nil {
+	if err := t.l.stageCheckout(ctx, t.verifyDir, t.entry.Commit, "-u"); err != nil {
 		return err
 	}
-	changed, err := git(ctx, t.verifyDir, "status", "--porcelain", "--untracked-files=no")
+	changed, err := t.l.captureGit(
+		ctx, t.verifyDir, "diff", "--cached", "--name-only", t.entry.Commit,
+	)
 	if err != nil {
 		return err
 	}
 	const name = "the checked files are still the delivered commit"
-	same := head == t.entry.Commit && changed == ""
-	if !t.l.gate(t.host(name, same, changed)) {
+	if !t.l.gate(t.host(name, changed == "", strings.TrimSpace(changed))) {
 		t.fail(
 			name,
 			"a test, build or review command changed tracked files while checking, so the "+
@@ -264,17 +263,18 @@ func (t *try) size() error {
 }
 
 func (t *try) insidePaths() {
-	allowed := t.l.task.Paths
+	task := t.l.task
 	var outside []string
 	for _, file := range t.entry.Files {
-		if len(allowed) > 0 && !matchesAny(file, allowed) {
+		if !strings.HasPrefix(file, task.subpath) ||
+			(len(task.Paths) > 0 && !matchesAny(file, task.Paths)) {
 			outside = append(outside, file)
 		}
 	}
 	const name = "change stays inside the allowed paths"
 	listed := strings.Join(outside, ", ")
 	if !t.l.gate(t.host(name, len(outside) == 0, listed), t.patchPath) {
-		t.halt(name, "files outside "+strings.Join(allowed, ", ")+": "+listed)
+		t.halt(name, "files outside the allowed paths: "+listed)
 	}
 }
 
@@ -284,25 +284,42 @@ func (t *try) cleanCopy(ctx context.Context) error {
 	if err := l.checkout(ctx, base, t.verifyDir); err != nil {
 		return err
 	}
-	if _, err := git(ctx, t.verifyDir, "apply", "--index", "--binary", t.patchPath); err != nil {
+	if _, err := isolatedGit(
+		ctx,
+		t.verifyDir,
+		nil,
+		"apply",
+		"--index",
+		"--binary",
+		t.patchPath,
+	); err != nil {
 		return fmt.Errorf("apply the agent's change to a clean copy: %w", err)
 	}
-	tree, err := git(ctx, t.verifyDir, "write-tree")
+	tree, err := isolatedGit(ctx, t.verifyDir, nil, "write-tree")
 	if err != nil {
 		return err
 	}
 	message := fmt.Sprintf("goal(%s): %s", l.task.ID, l.task.Goal)
-	commit, err := git(ctx, t.verifyDir,
+	commit, err := isolatedGit(ctx, t.verifyDir, nil,
 		"-c", gitIdentity, "-c", gitEmail, "commit-tree", tree, "-p", base, "-m", message)
 	if err != nil {
 		return err
 	}
 	t.entry.Commit = commit
-	if _, err := git(ctx, t.verifyDir, "checkout", "-q", "--detach", commit); err != nil {
+	if _, err := isolatedGit(
+		ctx,
+		t.verifyDir,
+		nil,
+		"checkout",
+		"-q",
+		"--detach",
+		commit,
+	); err != nil {
 		return err
 	}
 	ref := "+" + commit + ":" + l.attemptRef(t.number)
-	if _, err := git(ctx, l.task.Source, "fetch", "-q", t.verifyDir, ref); err != nil {
+	if _, err := isolatedGit(ctx, l.task.Source, nil, "fetch", "-q", "--no-tags",
+		"--no-recurse-submodules", "--", t.verifyDir, ref); err != nil {
 		return fmt.Errorf("save the change beside the source: %w", err)
 	}
 	return nil
@@ -367,7 +384,7 @@ func (t *try) runningVersion(ctx context.Context) error {
 	const name = "deploys as a running version"
 	release := fmt.Sprintf("%s-%s", l.task.ID, t.entry.Commit[:shortCommit])
 	t.entry.Preview = release
-	address, err := l.target.Preview(ctx, release, filepath.Join(t.verifyDir, l.contract.Output))
+	address, err := l.target.Preview(ctx, release, l.output(t.verifyDir))
 	if err != nil {
 		l.gate(t.host(name, false, err.Error()))
 		t.halt(name, err.Error())
@@ -427,13 +444,17 @@ func (t *try) review(ctx context.Context) error {
 		fmt.Sprintf("DEVSY_ATTEMPT=%d", t.number),
 	}
 	logPath := filepath.Join(t.logDir, "review.log")
+	dir := t.verifyDir
+	if l.origin != "" {
+		dir = l.neutralDir()
+	}
 	res, err := runShell(ctx, command{
-		dir: t.verifyDir, env: env, run: l.task.Reviewer, logPath: logPath, timeout: l.agentTime(),
+		dir: dir, env: env, run: l.task.Reviewer, logPath: logPath, timeout: l.agentTime(),
 	})
 	if err != nil {
 		return err
 	}
-	l.countAgentRun(logPath, l.task.Reviewer)
+	limit := l.countAgentRun(logPath, l.task.Reviewer)
 	agreed := finding{
 		t.number, "a second agent agrees the goal is met", "reviewer " + l.task.ReviewerName,
 		res.Exit == 0, res.lastLine(),
@@ -441,5 +462,5 @@ func (t *try) review(ctx context.Context) error {
 	if !l.gate(agreed, logPath) {
 		t.fail("review", "the reviewer rejected the change: "+res.lastLine())
 	}
-	return nil
+	return limit
 }

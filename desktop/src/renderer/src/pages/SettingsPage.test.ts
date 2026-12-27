@@ -12,8 +12,9 @@ vi.mock("$lib/router.js", () => ({
   },
 }))
 
-function show(section = "") {
+function show(section = "", focus = "") {
   route.query = section ? `section=${section}` : ""
+  if (focus) route.query += `&focus=${focus}`
   return render(SettingsPage)
 }
 
@@ -49,6 +50,14 @@ describe("SettingsPage layout", () => {
     await vi.waitFor(() => {
       expect(openToTray.hasAttribute("disabled")).toBe(true)
     })
+  })
+
+  it("highlights the setting that search pointed at", () => {
+    show("network", "setting-no-proxy")
+
+    const marked = document.querySelectorAll("[data-highlighted]")
+    expect(marked).toHaveLength(1)
+    expect(marked[0].querySelector("#setting-no-proxy")).not.toBeNull()
   })
 
   it("renders the notification level select", () => {

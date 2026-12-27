@@ -53,7 +53,7 @@ func newAddCmd() *cobra.Command {
 				return err
 			}
 			key := trust.KeyFor(args[0])
-			if err := store.Add(key); err != nil {
+			if err := store.AddExplicit(key); err != nil {
 				return err
 			}
 			_, _ = fmt.Fprintf(os.Stderr, "Trusted %s\n", key)

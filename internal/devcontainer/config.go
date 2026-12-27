@@ -246,21 +246,11 @@ func (r *runner) rawConfigFromFilesystemWithContext(
 ) (*config.DevContainerConfig, error) {
 	localWorkspaceFolder := r.workspaceFolder()
 
-	opts := config.ParseOptions{Selector: config.SelectSingle(localWorkspaceFolder)}
-	if selection.id != "" {
-		// An explicit id must not be shadowed by a root config, and a mismatch
-		// must error rather than silently fall back.
-		opts = config.ParseOptions{
-			Selector:    config.SelectByID(selection.id),
-			ForceSelect: true,
-		}
-	}
-
 	rawConfig, err := config.ParseDevContainerJSONWithOptions(
 		ctx,
 		localWorkspaceFolder,
 		selection.path,
-		opts,
+		selectionParseOptions(localWorkspaceFolder, selection),
 	)
 	// A missing devcontainer.json is not an error: fall back to auto-detection.
 	if err != nil && !os.IsNotExist(err) {
@@ -275,6 +265,16 @@ func (r *runner) rawConfigFromFilesystemWithContext(
 		log.Warnf("%s", msg)
 	}
 	return rawConfig, nil
+}
+
+func selectionParseOptions(folder string, selection devContainerSelection) config.ParseOptions {
+	if selection.id != "" {
+		return config.ParseOptions{
+			Selector:    config.SelectByID(selection.id),
+			ForceSelect: true,
+		}
+	}
+	return config.ParseOptions{Selector: config.SelectSingle(folder)}
 }
 
 // workspaceMountFolderWarning returns a warning when only one of

@@ -148,10 +148,10 @@ take it. Nothing is checked out and an existing branch is never changed.`,
 	}
 	cliflags.Add(c,
 		cliflags.String(&branch, names.Branch, "",
-			"Also make this branch from the result, in the workspace and in your local repository"),
+			"Keep the result as this branch in the workspace and bring a copy to this machine"),
 		cliflags.String(&source, names.Source, "",
-			"Local git repository that receives the branch (default: the current folder, "+
-				"when it holds the commit the task started from)"),
+			"Local Git repository that receives the branch (default: the current repository if it "+
+				"holds the start commit, otherwise Devsy's repository for the workspace origin)"),
 	)
 	return c
 }

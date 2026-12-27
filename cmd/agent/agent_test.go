@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -213,19 +214,27 @@ func TestKeepBringsTheBranchToTheLocalRepositoryWithoutOverwriting(t *testing.T)
 	assert.Equal(t, base, hostGit(t, local, "rev-parse", "mine"))
 }
 
-func TestKeepLeavesAnUnrelatedCurrentFolderAlone(t *testing.T) {
+func TestKeepBringsTheBranchFromAnUnrelatedFolder(t *testing.T) {
+	t.Setenv("DEVSY_HOME", t.TempDir())
 	local, base := hostRepo(t)
-	state, _ := keptElsewhere(t, local, base)
-	unrelated, _ := hostRepo(t)
+	state, bundle := keptElsewhere(t, local, base)
+	unrelated := t.TempDir()
+	hostGit(t, unrelated, "init", "-q", "-b", "main")
 	hostGit(t, unrelated, "-c", "user.name=t", "-c", "user.email=t@example.com",
-		"commit", "-q", "--amend", "--allow-empty", "-m", "another start",
-		"--date", "2001-01-01T00:00:00Z")
+		"commit", "-q", "--allow-empty", "-m", "another start")
 	t.Chdir(unrelated)
-	c, fake := testClient(
-		reply(agenttask.Reply{State: &agenttask.State{Name: fixName, BaseHead: base}}),
-		reply(agenttask.Reply{State: state}),
+	c, _ := testClient(
+		reply(agenttask.Reply{Tasks: []*agenttask.State{{Name: fixName, BaseHead: base}}}),
+		func(streams batch.Streams) error {
+			_, err := fmt.Fprintln(streams.Stdout, "file://"+filepath.ToSlash(local))
+			return err
+		},
+		reply(agenttask.Reply{State: state}), bundle,
 	)
-	require.NoError(t, c.keep(t.Context(), [2]string{"ws", fixName}, "agent/fix", ""))
-	assert.Len(t, fake.scripts, 2)
+	view, err := c.kept(t.Context(), [2]string{"ws", ""}, "agent/fix", "")
+	require.NoError(t, err)
+	require.DirExists(t, view.DeliveredTo)
+	assert.Equal(t, state.KeptCommit, hostGit(t, view.DeliveredTo, "rev-parse", "agent/fix"))
+	assert.Equal(t, base, hostGit(t, view.DeliveredTo, "rev-parse", "agent/fix^"))
 	assert.Empty(t, hostGit(t, unrelated, "branch", "--list", "agent/fix"))
 }

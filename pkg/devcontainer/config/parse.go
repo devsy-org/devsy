@@ -134,7 +134,11 @@ func resolveExtends(
 
 	replacer := extendsVarReplacer(declaringDir)
 	for i, ref := range devContainer.Extends {
-		devContainer.Extends[i] = ResolveString(ref, replacer)
+		resolved := ResolveString(ref, replacer)
+		if readsEnvironment(ref) && isOCIRef(resolved) {
+			return nil, fmt.Errorf("extends: %q: %w", ref, ErrExtendsEnvironment)
+		}
+		devContainer.Extends[i] = resolved
 	}
 
 	parent, err := resolveExtendsArray(ctx, devContainer.Extends, declaringDir, visited)
@@ -142,6 +146,11 @@ func resolveExtends(
 		return nil, err
 	}
 	return mergeExtendsConfigs(parent, devContainer), nil
+}
+
+func readsEnvironment(ref string) bool {
+	lower := strings.ToLower(ref)
+	return strings.Contains(lower, "${localenv:") || strings.Contains(lower, "${env:")
 }
 
 // extendsVarReplacer returns a ReplaceFunction that resolves only local-scope
@@ -180,6 +189,10 @@ func ParseDevContainerJSON(
 	return ParseDevContainerJSONWithOptions(ctx, folder, relativePath, ParseOptions{})
 }
 
+func ResolveDevContainerPath(folder, relativePath string, opts ParseOptions) (string, error) {
+	return resolveDevContainerPath(folder, relativePath, opts.Selector, opts.ForceSelect)
+}
+
 // ParseDevContainerJSONWithOptions discovers and parses the devcontainer.json for
 // a folder using the given options to control selection. It returns (nil, nil)
 // when no config is found.
@@ -188,7 +201,7 @@ func ParseDevContainerJSONWithOptions(
 	folder, relativePath string,
 	opts ParseOptions,
 ) (*DevContainerConfig, error) {
-	path, err := resolveDevContainerPath(folder, relativePath, opts.Selector, opts.ForceSelect)
+	path, err := ResolveDevContainerPath(folder, relativePath, opts)
 	if err != nil {
 		return nil, err
 	}

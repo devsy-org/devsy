@@ -48,28 +48,36 @@ func reject(reason string) error {
 }
 
 type loop struct {
-	task          Task
-	contract      Contract
-	stateDir      string
-	dir           string
-	work          string
-	target        Target
-	targetAt      string
-	record        *Record
-	progress      io.Writer
-	browser       string
-	checks        []Check
-	unrecovered   bool
-	baseDir       string
-	baseURL       string
-	noise         map[string]float64
-	baseText      map[string]string
-	planned       map[string]bool
-	workspaces    map[string]string
-	beforeRelease func() error
-	releasing     bool
-	pictureCache  string
-	wrap          func(Target) Target
+	task           Task
+	contract       Contract
+	stateDir       string
+	dir            string
+	work           string
+	target         Target
+	targetAt       string
+	record         *Record
+	progress       io.Writer
+	browser        string
+	checks         []Check
+	unrecovered    bool
+	journalWritten bool
+	baseDir        string
+	baseURL        string
+	noise          map[string]float64
+	baseText       map[string]string
+	planned        map[string]bool
+	workspaces     map[string]string
+	beforeRelease  func() error
+	resumedAt      time.Time
+	previousTime   time.Duration
+	pictureCache   string
+	wrap           func(Target) Target
+	remote         *remoteBase
+	origin         string
+	trustSource    string
+	trustErr       error
+	previous       *Record
+	captureRepo    string
 }
 
 type finding struct {
@@ -238,10 +246,11 @@ func (l *loop) checkout(ctx context.Context, commit, dir string) error {
 	if err := os.RemoveAll(dir); err != nil {
 		return err
 	}
-	if _, err := git(ctx, "", "clone", "-q", "--no-hardlinks", l.task.Source, dir); err != nil {
+	if _, err := isolatedGit(ctx, "", nil, "clone", "-q", "--no-hardlinks", "--template=",
+		"--no-checkout", "--", l.task.Source, dir); err != nil {
 		return err
 	}
-	_, err := git(ctx, dir, "checkout", "-q", "--detach", commit)
+	_, err := isolatedGit(ctx, dir, nil, "checkout", "-q", "--detach", commit)
 	return err
 }
 
@@ -292,9 +301,7 @@ func (l *loop) build(ctx context.Context, dir, logPath string) (ok bool, detail 
 	if res.Exit != 0 {
 		return false, fmt.Sprintf("build exited %d: %s", res.Exit, res.lastLine()), nil
 	}
-	if _, statErr := os.Stat(filepath.Join(dir, l.contract.Output)); statErr != nil {
-		detail = "the build left no " + l.contract.Output + " folder"
-	}
+	detail = l.output(dir).problem()
 	return detail == "", detail, nil
 }
 
@@ -375,9 +382,10 @@ func (l *loop) agentsDiffer() error {
 func (l *loop) openTarget() error {
 	if l.contract.Deploy != nil {
 		l.target = &commandTarget{
-			commands: *l.contract.Deploy,
-			workDir:  l.dir,
-			logDir:   filepath.Join(l.dir, "deploy"),
+			commands:  *l.contract.Deploy,
+			workDir:   l.dir,
+			outputDir: l.work,
+			logDir:    filepath.Join(l.dir, "deploy"),
 		}
 	} else {
 		target, err := newLocalTarget(l.targetAt)
@@ -398,6 +406,9 @@ func (l *loop) readContract(ctx context.Context) error {
 	}
 	contract, err := loadContract(ctx, l.task.Source, l.record.BaseCommit)
 	if err != nil {
+		return err
+	}
+	if err := l.requireHostTrust(hostCommands(contract)); err != nil {
 		return err
 	}
 	l.contract = contract

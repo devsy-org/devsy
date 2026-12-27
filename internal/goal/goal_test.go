@@ -57,7 +57,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := copyTree(site, seed); err != nil {
+	if err := (buildOutput{checkout: site, folder: "."}).copyTo(seed); err != nil {
 		t.Fatal(err)
 	}
 	f := &fixture{
@@ -477,7 +477,7 @@ func TestLiveSiteThatFailsAfterReleaseIsRolledBack(t *testing.T) {
 
 	oldSite := t.TempDir()
 	seedDist := filepath.Join(f.root, "seed", "src")
-	if err := copyTree(seedDist, oldSite); err != nil {
+	if err := (buildOutput{checkout: seedDist, folder: "."}).copyTo(oldSite); err != nil {
 		t.Fatal(err)
 	}
 	stale := httptest.NewServer(liveHandler(oldSite))
@@ -713,6 +713,34 @@ func TestAgentRunsInADevsyWorkspace(t *testing.T) {
 		id: "planner-edits-project", mode: modeGood, outcome: OutcomeNeedsPerson, edit: hostAgents,
 		planner: "echo changed >> src/index.html; STANDIN_PLAN=second sh " + planner,
 	})
+}
+
+func TestLimitedAgentsAreRefusedWhereTheLimitCannotHold(t *testing.T) {
+	base := Task{ID: "limited", Goal: "g", Source: ".", Agent: "true"}
+	for name, tc := range map[string]struct {
+		edit func(*Task)
+		want string
+	}{
+		"on this machine": {
+			func(task *Task) { task.Workspace.AgentsOnHost = true },
+			"agents on this machine",
+		},
+		"held key passed": {
+			func(task *Task) { task.PassEnv = []string{"ANTHROPIC_API_KEY"} },
+			"already holds that key",
+		},
+		"unknown key": {
+			func(task *Task) { task.Workspace.Keys = []string{"nobody"} },
+			"unknown key",
+		},
+	} {
+		task := base
+		task.Workspace = &WorkspaceSpec{Keys: []string{"anthropic"}}
+		tc.edit(&task)
+		if _, err := Normalize(task); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: err = %v, want %q", name, err, tc.want)
+		}
+	}
 }
 
 type plannedCase struct {

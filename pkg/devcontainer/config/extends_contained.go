@@ -12,6 +12,10 @@ import (
 
 var ErrExtendsOutside = errors.New("extends must stay inside the repository")
 
+var ErrExtendsEnvironment = errors.New(
+	"an image reference cannot use variables from this computer",
+)
+
 const maxContainedExtends = 32
 
 func CheckExtendsContained(root, relativePath string) error {

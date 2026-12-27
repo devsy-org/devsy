@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+
+	gitenv "github.com/devsy-org/devsy/internal/git"
 )
 
 type hostGit struct{}
@@ -26,7 +28,7 @@ func (g hostGit) run(ctx context.Context, call gitCall, args ...string) error {
 		base = append(base, "-C", call.dir)
 	}
 	cmd := exec.CommandContext(ctx, "git", append(base, args...)...) //nolint:gosec // fixed binary
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(gitenv.WithoutLocationEnv(os.Environ()),
 		"GIT_ALLOW_PROTOCOL=file:git:http:https:ssh",
 		"GIT_TERMINAL_PROMPT=0",
 	)

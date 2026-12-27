@@ -10,6 +10,9 @@ func (l *loop) writerPrompt(env []string) string {
 		"Do not edit these files, they are used to judge the change: " +
 			strings.Join(l.contract.Protected, ", ") + ".",
 	}
+	if l.task.subpath != "" {
+		lines = append(lines, "Work only inside "+l.task.subpath+".")
+	}
 	if len(l.task.Paths) > 0 {
 		lines = append(lines, "Stay inside: "+strings.Join(l.task.Paths, ", ")+".")
 	}

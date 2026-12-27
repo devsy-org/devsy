@@ -107,6 +107,7 @@ type contents struct {
 	Sources          []string `json:"sources"`
 	Blocked          []string `json:"blocked,omitempty"`
 	ImportedExisting bool     `json:"importedExisting,omitempty"`
+	Explicit         []string `json:"explicit,omitempty"`
 }
 
 type Store struct {
@@ -142,9 +143,28 @@ func (s *Store) Add(key string) error {
 	return err
 }
 
+func (s *Store) ContainsExplicit(key string) (bool, error) {
+	current, err := s.read()
+	return key != "" && slices.Contains(current.Sources, key) &&
+		slices.Contains(current.Explicit, key), err
+}
+
+func (s *Store) AddExplicit(key string) error {
+	if key == "" {
+		return errors.New("this source cannot be trusted by name")
+	}
+	_, err := s.update(func(current *contents) {
+		current.Sources = append(current.Sources, key)
+		current.Explicit = append(current.Explicit, key)
+		current.Blocked = without(current.Blocked, key)
+	})
+	return err
+}
+
 func (s *Store) Block(key string) error {
 	_, err := s.update(func(current *contents) {
 		current.Sources = without(current.Sources, key)
+		current.Explicit = without(current.Explicit, key)
 		current.Blocked = append(current.Blocked, key)
 	})
 	return err
@@ -155,6 +175,7 @@ func (s *Store) Remove(key string) (bool, error) {
 	_, err := s.update(func(current *contents) {
 		if removed = slices.Contains(current.Sources, key); removed {
 			current.Sources = without(current.Sources, key)
+			current.Explicit = without(current.Explicit, key)
 			current.Blocked = append(current.Blocked, key)
 		}
 	})
@@ -183,6 +204,7 @@ func (s *Store) update(change func(*contents)) (contents, error) {
 		Sources:          slices.Clone(current.Sources),
 		Blocked:          slices.Clone(current.Blocked),
 		ImportedExisting: current.ImportedExisting,
+		Explicit:         slices.Clone(current.Explicit),
 	}
 	current.importExisting()
 	if change != nil {
@@ -190,6 +212,7 @@ func (s *Store) update(change func(*contents)) (contents, error) {
 	}
 	current.Sources = sortedSet(current.Sources)
 	current.Blocked = sortedSet(current.Blocked)
+	current.Explicit = sortedSet(current.Explicit)
 	if same(before, current) {
 		return current, nil
 	}
@@ -210,7 +233,8 @@ func (c *contents) importExisting() {
 
 func same(a, b contents) bool {
 	return a.ImportedExisting == b.ImportedExisting &&
-		slices.Equal(a.Sources, b.Sources) && slices.Equal(a.Blocked, b.Blocked)
+		slices.Equal(a.Sources, b.Sources) && slices.Equal(a.Blocked, b.Blocked) &&
+		slices.Equal(a.Explicit, b.Explicit)
 }
 
 func sortedSet(list []string) []string {

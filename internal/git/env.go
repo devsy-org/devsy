@@ -1,8 +1,10 @@
 package git
 
 import (
+	"encoding/base64"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -11,6 +13,32 @@ const (
 	gitConfigCountPrefix = "GIT_CONFIG_COUNT="
 	gitConfigKeyPrefix   = "GIT_CONFIG_KEY_"
 )
+
+var locationVariables = []string{
+	"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX",
+}
+
+func WithoutLocationEnv(env []string) []string {
+	var kept []string
+	for _, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		if !slices.Contains(locationVariables, name) {
+			kept = append(kept, entry)
+		}
+	}
+	return kept
+}
+
+func HTTPBasicEnv(env []string, address, username, password string) []string {
+	key, value := HTTPBasicConfig(address, username, password)
+	return AppendGitConfig(env, key, value)
+}
+
+func HTTPBasicConfig(address, username, password string) (key, value string) {
+	credential := base64.StdEncoding.EncodeToString([]byte(username + ":" + password))
+	return "http." + address + ".extraHeader", "Authorization: Basic " + credential
+}
 
 // AppendGitConfig adds a Git configuration key/value pair to baseEnv using the
 // GIT_CONFIG_COUNT, GIT_CONFIG_KEY_<n>, and GIT_CONFIG_VALUE_<n> environment variables.

@@ -673,7 +673,7 @@ function checkPlatforms(ref: string) {
     .finally(() => {
       compatLoading = false
       compatChecked = imageRef.trim() === ref
-      if (!compatChecked) checkedRef = ""
+      checkedRef = compatChecked ? ref : ""
     })
 }
 
