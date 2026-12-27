@@ -64,6 +64,8 @@ type WorkspaceSpec struct {
 	Context       string   `json:"context,omitempty"`
 	Tools         []string `json:"tools,omitempty"`
 	AgentsOnHost  bool     `json:"agentsOnHost,omitempty"`
+	Keys          []string `json:"keys,omitempty"`
+	AllowHosts    []string `json:"allowHosts,omitempty"`
 }
 
 type DeployCommands struct {

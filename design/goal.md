@@ -116,6 +116,8 @@ Built: no contract; the base is already broken; a page is not steady enough to p
 
 Built for v1.36.0: a time limit and a cost limit across attempts (`maxMinutes`, `maxCostUsd`, read from the agents' own reported cost and checked between agent runs), and a stop before the release: with merge delivery on a project with its own deploy commands, the run saves the checked branch, asks, and `--answer release` releases that exact commit without running the agent again.
 
+Built for v1.36.0: `--key` and `--allow-host` put a workspace limit on the writer and planner workspaces after they start and before the agent does. Check workspaces are not limited.
+
 Not built: catching steps that cannot be undone inside the project's own build, test and check commands (database changes, deleting data, sending messages), limiting cloud resources, and a cost limit for agents that report no cost. File-based cases (migrations, sign-in code, dependency files) are covered by `askBefore` today.
 
 The outcome is one of three, with exit codes 0, 2 and 3: `delivered`, `rejected` (nothing delivered), `needs_person` (a question, and the answer comes back on the next run).

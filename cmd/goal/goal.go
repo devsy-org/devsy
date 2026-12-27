@@ -3,6 +3,7 @@ package goal
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -53,6 +54,12 @@ const example = `- A goal, a real agent, and a second agent that writes the chec
     $ devsy agent run --goal "Show a yearly price on the pricing page" \
         --agent claude --planner codex --pass-env ANTHROPIC_API_KEY --pass-env CODEX_API_KEY
 
+- An agent that uses your key without reading it, and reaches one other host:
+
+    $ devsy agent run --goal "Show a yearly price on the pricing page" --agent claude \
+        --key anthropic --allow-host registry.npmjs.org \
+        --check 'yearly=curl -fsS "$DEVSY_URL/pricing.html" | grep -q "a year"' --page /pricing.html
+
 - Your own checks instead of a planner:
 
     $ devsy agent run --goal "Show a yearly price on the pricing page" --agent claude \
@@ -84,6 +91,8 @@ type runCmd struct {
 	pages             []string
 	paths             []string
 	passEnv           []string
+	keys              []string
+	allowHosts        []string
 	answer            string
 	deliver           string
 	attempts          int
@@ -149,6 +158,10 @@ func (cmd *runCmd) runFlags(c *cobra.Command) {
 	f := c.Flags()
 	f.StringArrayVar(&cmd.passEnv, "pass-env", nil,
 		"Host environment variable the agents receive; its value is not saved")
+	f.StringArrayVar(&cmd.keys, "key", nil,
+		"API key the agents may use but not read, as in devsy workspace limit (experimental)")
+	f.StringArrayVar(&cmd.allowHosts, "allow-host", nil,
+		"Host the agents may reach; with this or --key, their workspaces reach nothing else")
 	f.StringVar(&cmd.answer, "answer", "", "Answer to the question an earlier run stopped on")
 	f.StringVar(&cmd.deliver, "deliver", goal.DeliverBranch,
 		"branch leaves goal/<name>; merge also moves the base and makes the change live")
@@ -241,7 +254,11 @@ func (cmd *runCmd) task() (goal.Task, error) {
 		return task, err
 	}
 	if !cmd.onThisMachine {
-		task.Workspace = &goal.WorkspaceSpec{FallbackImage: cmd.fallbackImage}
+		task.Workspace = &goal.WorkspaceSpec{
+			FallbackImage: cmd.fallbackImage, Keys: cmd.keys, AllowHosts: cmd.allowHosts,
+		}
+	} else if len(cmd.keys)+len(cmd.allowHosts) > 0 {
+		return task, errors.New("--key and --allow-host cannot be used with --on-this-machine")
 	}
 	return task, nil
 }

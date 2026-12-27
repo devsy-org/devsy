@@ -98,6 +98,9 @@ func Normalize(task Task) (Task, error) {
 	if problem := agentsNeedCommands(task); problem != "" {
 		return task, errors.New(problem)
 	}
+	if problem := limitProblem(task); problem != "" {
+		return task, errors.New(problem)
+	}
 	if task.Deliver == "" {
 		task.Deliver = DeliverBranch
 	}
