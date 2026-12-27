@@ -14,7 +14,7 @@ devsy agent run --goal 'Show a yearly price of $90 a year on the pricing page' \
 ```
 
 <Callout type="warn" title="Experimental">
-This command is experimental. Its flags, files and output can change between releases.
+This command is experimental. Its flags, files and output can change between releases. These steps apply to Devsy 1.36.0 and later.
 </Callout>
 
 The project needs a committed `.devsy/delivery.json` file that describes its
@@ -83,30 +83,33 @@ In the command above:
 
 ## Use a Git address or an existing workspace
 
-In Devsy 1.36.0 and later, `--source` accepts a local Git folder, a Git address
-such as `https://git.example.com/team/site.git@main`, or a running Devsy
-workspace name. A workspace can be on another machine. Devsy takes the
-checked-out commit; uncommitted changes are left behind. Use `--context` and
-`--provider` to select the source workspace. Use `--workspace-context` and
-`--workspace-provider` for the workspaces Devsy starts to write and check the
-change. In task files, set `workspace.context` and `workspace.provider` for
-these generated workspaces.
+In Devsy 1.36.0 and later, add `--source https://git.example.com/team/site.git@main`
+to run the task against a Git address, or `--source my-workspace` to use a
+running workspace. You can also pass a local Git folder. If you omit
+`--source`, Devsy uses the current folder.
 
-Devsy fetches the current base from a Git address on every run. Use `--base`
-to choose a branch, or append `@branch` to the address. Without either,
-Devsy uses the remote's default branch. You can pin a commit with
-`@sha256:<commit>` for branch delivery. Append `@subpath:<folder>` to limit
-the writer's changes to a folder. The contract and checks still run from
-the repository root.
+For a Git address, Devsy fetches the base when you run the command.
+`--base` overrides `@branch`. If you use neither, Devsy uses the remote's
+default branch. For branch delivery, you can use `@sha256:<full-commit-id>`
+or a pull request ref such as `@pull/42/head` instead of a branch. Append
+`@subpath:<folder>` to limit the writer's changes to that folder. The contract
+and checks still use the repository root.
 
-Devsy keeps the branch in its own repository under `--state` (by default
-`~/.devsy/goals`, or `$DEVSY_HOME/goals` when set). Branch delivery never pushes.
-The result prints the repository path and a `devsy branch merge` command;
-JSON records include `repository` and `mergeCommand`. The command starts a
-shared branch at the checked base unless that shared branch already exists.
-You can change `--into` to name your own shared branch. If the current folder
-is a clone of the origin, Devsy also copies the result branch there when the
-name is free.
+A source workspace can run on another machine. Devsy takes its checked-out
+commit and leaves uncommitted changes behind. Omit `--base` for a workspace.
+It supports only branch delivery. Use `--context` and `--provider` to find
+the source workspace.
+
+For either source, use `--workspace-context` and `--workspace-provider`
+for the workspaces Devsy starts to write and check the change. In a task file,
+use `workspace.context` and `workspace.provider`. These workspaces refuse host
+access. You cannot use `--on-this-machine` with either source.
+
+Review any deploy commands or live checks from the project or planner.
+Devsy runs those commands on your computer and requires explicit trust for
+the source. To approve it, use
+[`devsy trust add <source>`](../workspaces/workspace-trust#manage-trusted-sources).
+For a workspace, use the source it was created from.
 
 ## What Devsy checks
 
@@ -132,9 +135,24 @@ Add `--result-format json` to get the record as JSON, which is also what you get
 when the output is not a terminal. `--name` sets the name; without it the name
 comes from the goal.
 
-The report is at `~/.devsy/goals/<name>/report.html`, with the pictures, the
-change and every check. The same files are saved in the repository under
-`refs/devsy/goals/<name>/evidence`, so you can push the proof with the branch:
+Open `<state>/<name>/report.html` for the pictures, the change and every check.
+The state directory is `~/.devsy/goals` by default, or `$DEVSY_HOME/goals` if
+you set `DEVSY_HOME`. Use `--state` to set a different directory.
+
+For a Git address or workspace source, Devsy saves the result in its own
+repository under the state directory. Branch delivery never pushes. If the
+current folder is a clone of the same origin and the branch name is free,
+Devsy also copies the result branch there.
+
+Devsy prints the result repository's path and a `devsy branch merge` command.
+JSON records include `repository` and `mergeCommand`. The command starts
+a shared branch at the checked base if that branch does not already exist
+in the result repository. Change `--into` to use a different shared branch.
+
+Devsy also saves the report files in the result repository under
+`refs/devsy/goals/<name>/evidence`. From that repository, you can push the
+evidence with the branch. Replace `origin` with your Git address if the
+repository has no remote named `origin`:
 
 ```sh
 git push origin goal/<name> refs/devsy/goals/<name>/evidence
@@ -159,58 +177,51 @@ repository for that.
 
 ## Limits on time and money
 
-`--max-minutes` stops a run that takes too long, and no agent is given more time
-than is left. `--max-cost` stops it when the agents report having spent that
-many US dollars. Devsy reads the cost from the agent's own output
-(`total_cost_usd` or `cost_usd`, as Claude Code prints with
-`--output-format json`), and checks after agent runs and before delivery. One
-agent run can go over, but the change will not be delivered. An agent that
-reports no cost is not limited by `--max-cost`; the
-report says how many runs reported nothing. The record lists what was spent
-under `spent`.
+`--max-minutes` sets a time limit. Devsy gives each agent at most the time left.
+`--max-cost` sets a limit in US dollars. Devsy reads `total_cost_usd` or
+`cost_usd` from agent output and checks the limit after each agent run and
+before delivery. An agent can go over the limit in one run. If it does, Devsy
+stops without delivering the change. The limit only counts reported costs.
+The report says how many runs reported no cost. The record lists what was
+spent under `spent`.
 
 ## Before anything goes live
 
-A branch can always be deleted. A release cannot be taken back by Devsy alone,
-because your hosting commands may do more than Devsy can see. So with
-`--deliver merge` on a project with its own `deploy` commands (or with
-`confirmRelease`), Devsy stops when every check has passed: the change is saved
-as `goal/<name>`, the base branch has not moved, and nothing is live. Look at
-the report, then:
+With `--deliver merge`, Devsy waits for your approval if you use a Git address,
+your project has its own `deploy` commands, or you set `confirmRelease`.
+When every check passes, Devsy saves the change as `goal/<name>` and stops
+before moving the base branch or making the change live. Read the report,
+then run:
 
 ```sh
 devsy agent run ... --answer release
 ```
 
 with the same flags as before. The agent does not run again. With different
-flags, or `--fresh`, it is a new run that stops and asks again, and running the
-same command without the answer shows the waiting result and changes nothing. Devsy builds the
-approved commit, puts it up, moves the base branch, makes it live, checks the
-live site and rolls back if a check fails. If the base branch or `goal/<name>`
-changed in between, start over on the new base. `--release-without-asking`
-skips the stop for local sources only.
+flags, or with `--fresh`, Devsy starts a new run and asks again. If you rerun
+the same command without the answer, Devsy shows the waiting result and
+changes nothing. Devsy builds the approved commit, moves the base branch,
+makes it live, checks the live site and rolls back if a check fails. If the
+base branch or `goal/<name>` changed in between, start over on the new base.
 
-For a Git address, merge delivery always waits for `--answer release`, even
-without project deploy commands. Pass the answer on the command line. An
-answer in a task file cannot approve the release. The release pushes only the
-base branch, and only if the remote still points to the commit Devsy checked.
-A rollback also checks the remote branch before putting it back. If the push
-outcome is uncertain, rollback fails, or the release is interrupted, check the
-remote branch and live site before using `--fresh`. Existing workspace sources
-do not support merge delivery.
+For a Git address, pass `--answer release` on the command line. An answer
+in a task file cannot approve the release. Devsy pushes only the base branch,
+and only if it still points to the commit Devsy checked. A rollback moves the
+branch back only if it still points to the released commit. If the push
+outcome is uncertain, rollback fails, or the release is interrupted, check
+the remote branch and live site before using `--fresh`.
+`--release-without-asking` works with local Git folders only.
 
-For Git address and workspace sources, generated workspaces refuse host
-access. Builds and tests run in these workspaces. Devsy refuses contracts
-with host deploy or live check commands unless you run `devsy trust add`
-for the source. Keep steps that cannot be undone, such as changing a
-production database, out of build and test commands and in `deploy.promote`.
+Devsy cannot undo everything your hosting commands do. Keep steps such as
+changing a production database out of build and test commands and in
+`deploy.promote`.
 
 ## Limits
 
 - Each page is photographed twice before the change to measure how much it differs by itself. Up to 2% is accepted as that page's own noise, and a change may differ by twice the measured noise. A page that differs more by itself is reported as unsteady instead of compared.
-- The workspaces Devsy starts for writing and checking must use a provider that keeps the project folder on your computer, such as Docker. This does not limit where an existing `--source` workspace can run.
+- The workspaces Devsy starts to write and check a change must use a provider that keeps the project folder on your computer, such as local Docker. An existing source workspace can use a remote provider.
 - Run one task name at a time. Two runs with the same name and different `--state` folders share workspace names and can delete each other's workspace.
 - Sign-in walls, forms and multi-step flows are not checked. Write a check command for them.
 - A planner's check sees the built site, not the source files. A planner that looks for source text can write a check no change will pass.
 - The proof is as good as the checks. Read the planner's checks in the report before you rely on a result.
-- For a local `--source`, `--deliver merge` requires that the base is not checked out in any worktree. Merge delivery is off by default.
+- For a local Git folder, `--deliver merge` requires that no worktree has the base branch checked out. Merge delivery is off by default.
