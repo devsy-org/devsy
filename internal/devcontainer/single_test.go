@@ -539,6 +539,11 @@ func TestRunOptionsSeparateDeveloperIdentity(t *testing.T) {
 	require.Equal(t, containerRootUser, options.User)
 	require.Equal(t, vscode, options.RemoteUser)
 	require.True(t, options.Dockerless)
+	require.Equal(t, []string{
+		"-c", dockerlessEntrypoint, "-",
+		"--user", nodeValue,
+		"--", dockerlessShellPath, "-c", GetStartScript(cfg), "-",
+	}, options.Cmd)
 }
 
 func TestMigrationUsesCurrentDeveloperIdentity(t *testing.T) {

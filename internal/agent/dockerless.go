@@ -316,16 +316,24 @@ func refreshLinkerCache(ctx context.Context, ldconfig string) {
 	}
 }
 
-func applyContainerEnv(imageConfigPath string) error {
-	// #nosec G304 -- imageConfigPath is controlled by the application, not user input
+func readImageConfig(imageConfigPath string) (*v1.ConfigFile, error) {
+	// #nosec G304 G703 -- imageConfigPath is controlled by the application, not user input
 	rawConfig, err := os.ReadFile(imageConfigPath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	configFile := &v1.ConfigFile{}
 	if err := json.Unmarshal(rawConfig, configFile); err != nil {
-		return fmt.Errorf("parse container config: %w", err)
+		return nil, fmt.Errorf("parse container config: %w", err)
+	}
+	return configFile, nil
+}
+
+func applyContainerEnv(imageConfigPath string) error {
+	configFile, err := readImageConfig(imageConfigPath)
+	if err != nil {
+		return err
 	}
 
 	envfile.MergeAndApply(config.ListToObject(configFile.Config.Env))
