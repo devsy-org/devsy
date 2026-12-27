@@ -125,6 +125,7 @@ var _ = ginkgo.Describe(
 			// run up
 			err = f.DevsyUp(ctx, tempDir)
 			framework.ExpectNoError(err)
+			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, tempDir)
 
 			// check pod is there
 			list := waitForPodCount(ctx, "devsy", 1, "Expect 1 pod")
@@ -157,7 +158,6 @@ var _ = ginkgo.Describe(
 			// run up
 			err = f.DevsyUp(ctx, tempDir)
 			framework.ExpectNoError(err)
-			ginkgo.DeferCleanup(f.DevsyWorkspaceDelete, tempDir)
 
 			// check pod is there
 			waitForPodCount(ctx, "devsy", 1, "Expect 1 pod")

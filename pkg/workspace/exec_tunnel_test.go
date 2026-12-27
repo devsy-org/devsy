@@ -75,7 +75,8 @@ func (s *tunnelExecSuite) TestRoutesAgentRuntimesWithoutLocalExecutable() {
 			}
 			resolved, err := NewWorkspaceRuntime(&config.Config{}, c, "")
 			s.Require().NoError(err)
-			s.IsType(&tunnelRuntime{}, resolved)
+			s.Require().IsType(&tunnelRuntime{}, resolved)
+			s.Equal(driver == provider.KubernetesDriver, resolved.(*tunnelRuntime).requireRunning)
 			_, err = NewWorkspaceRuntime(&config.Config{}, c, "docker")
 			s.ErrorContains(err, "cannot override")
 		})
@@ -116,8 +117,12 @@ func (s *tunnelExecSuite) TestFindRequiresRunningOwnedWorkspaceAndMetadata() {
 	found, err = findWorkspaceContainer(s.T().Context(), r, ws, []string{"team=owned"})
 	s.Require().NoError(err)
 	s.Equal(details, found)
-	_, err = findWorkspaceContainer(s.T().Context(), r, ws, []string{"team=other"})
-	s.Require().ErrorContains(err, "does not match label")
+	for _, label := range append(
+		devcconfig.GetDockerLabelForID(devcontainer.GetRunnerIDFromWorkspace(ws)), "team=other",
+	) {
+		_, err = findWorkspaceContainer(s.T().Context(), r, ws, []string{label})
+		s.Require().ErrorContains(err, "does not match label")
+	}
 	_, err = r.FindRunning(s.T().Context(), ws.ID, []string{"team=other"})
 	s.ErrorContains(err, "does not match label")
 	_, err = r.FindRunning(s.T().Context(), ws.ID, []string{"missing="})
