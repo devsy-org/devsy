@@ -47,7 +47,9 @@ func (c CLIWorkspaces) Up(ctx context.Context, request UpRequest) error {
 		names.Flag(names.WaitFor), string(setup.PhasePostCreate),
 		names.FlagFalse(names.SSHConfigure),
 	}
-	if !opts.Trusted {
+	if opts.Trusted {
+		args = append(args, names.Flag(names.Trust))
+	} else {
 		args = append(args, names.Flag(names.RestrictHostAccess))
 	}
 	args = appendValue(args, names.DevContainer, opts.Devcontainer)

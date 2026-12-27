@@ -142,6 +142,7 @@ func (cmd *UpCmd) runProxyUpCommand(
 	stdout *os.File,
 ) error {
 	baseOptions := cmd.buildWorkspaceOptions(client.WorkspaceConfig())
+	baseOptions.HostTrust = ""
 
 	err := client.Up(ctx, client2.UpOptions{
 		CLIOptions: baseOptions,
@@ -203,7 +204,9 @@ func (cmd *UpCmd) devsyUpMachineSSH(
 	if owner != nil {
 		defer owner.Close()
 	}
-	workspaceInfo, wInfo, err := client.AgentInfo(withoutSecretValues(cmd.CLIOptions))
+	cliOptions := withoutSecretValues(cmd.CLIOptions)
+	cliOptions.HostTrust = cmd.requestedHostTrust()
+	workspaceInfo, wInfo, err := client.AgentInfo(cliOptions)
 	if err != nil {
 		return nil, fmt.Errorf("get agent info: %w", err)
 	}

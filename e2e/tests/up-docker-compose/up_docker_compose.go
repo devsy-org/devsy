@@ -1215,9 +1215,7 @@ var _ = ginkgo.Describe(
 				tc.initialDir, tc.f,
 			)
 			framework.ExpectNoError(err)
-			_, stderr, err := tc.f.ExecCommandCapture(ctx, []string{
-				cmdWorkspace, "up", flagDebug, flagIDE, ideNone, tempDir,
-			})
+			_, stderr, err := tc.f.DevsyUpStreams(ctx, tempDir)
 			gomega.Expect(err).To(gomega.HaveOccurred())
 			gomega.Expect(stderr).To(gomega.ContainSubstring("nonexistent-service"))
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))

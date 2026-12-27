@@ -75,7 +75,7 @@ func TestMode(t *testing.T) {
 		source                   provider.WorkspaceSource
 		want                     string
 	}{
-		{name: "default", source: other, want: Warn},
+		{name: "default", source: other, want: Ask},
 		{name: "setting ask", setting: Ask, source: other, want: Ask},
 		{name: "setting always", setting: Always, source: other, want: ""},
 		{name: "requested ask", requested: Ask, source: other, want: Ask},
@@ -89,28 +89,42 @@ func TestMode(t *testing.T) {
 
 func TestStartedWorkspacesAreTrustedOnUpgrade(t *testing.T) {
 	isolate(t)
-	for id, started := range map[string]bool{"old": true, "never": false} {
+	store, err := Open()
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(
+		store.path,
+		[]byte(
+			`{"sources":["https://github.com/acme/known"],"blocked":["https://github.com/acme/blocked"]}`,
+		),
+		0o600,
+	))
+	for id, result := range map[string]*config2.Result{
+		"old": {}, "blocked": {}, "never": nil, "failed": {Error: "start failed"},
+	} {
 		workspace := &provider.Workspace{
 			ID:      id,
 			Context: "default",
 			Source:  provider.WorkspaceSource{GitRepository: "https://github.com/acme/" + id},
 		}
 		require.NoError(t, provider.SaveWorkspaceConfig(workspace))
-		if started {
-			require.NoError(t, saveResult(workspace))
+		if result != nil {
+			require.NoError(t, provider.SaveWorkspaceResult(workspace, result))
 		}
 	}
 
-	store, err := Open()
-	require.NoError(t, err)
 	sources, err := store.List()
 	require.NoError(t, err)
+	assert.Equal(
+		t,
+		[]string{"https://github.com/acme/known", "https://github.com/acme/old"},
+		sources,
+	)
 
-	assert.Equal(t, []string{"https://github.com/acme/old"}, sources)
-}
-
-func saveResult(workspace *provider.Workspace) error {
-	return provider.SaveWorkspaceResult(workspace, &config2.Result{})
+	key := "https://github.com/acme/old"
+	removed, err := store.Remove(key)
+	require.NoError(t, err)
+	require.True(t, removed)
+	assert.Equal(t, Ask, Mode("", "", provider.WorkspaceSource{GitRepository: key}))
 }
 
 func TestEverySourceKindCanBeTrustedByName(t *testing.T) {
@@ -147,7 +161,7 @@ func TestDeclinedSourceStaysDeclined(t *testing.T) {
 	assert.Equal(t, Ask, Mode("", "", source))
 }
 
-func TestUnreadableListNeverOnlyWarns(t *testing.T) {
+func TestUnreadableListStops(t *testing.T) {
 	isolate(t)
 	store, err := Open()
 	require.NoError(t, err)

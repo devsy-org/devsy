@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/trust"
 	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -25,6 +26,38 @@ import (
 const (
 	binSh = "/bin/sh"
 )
+
+func TestWorkspaceTrustInAgentInfo(t *testing.T) {
+	t.Setenv(config.EnvHome, t.TempDir())
+	cfg, err := config.LoadConfig("", "")
+	require.NoError(t, err)
+	for _, tt := range []struct {
+		name, requested, want string
+		local                 types.StrBool
+	}{
+		{name: "local default stops", local: config.BoolTrue, want: trust.Ask},
+		{name: "local grant continues", local: config.BoolTrue, requested: trust.Granted},
+		{name: "remote default continues", local: config.BoolFalse},
+		{name: "remote never asks", local: config.BoolFalse, requested: trust.Ask},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := &workspaceClient{
+				devsyConfig: cfg,
+				providerConfig: &provider.ProviderConfig{
+					Agent: provider.ProviderAgentConfig{Local: tt.local},
+				},
+				providerWorkspace: &provider.Workspace{
+					ID:      "app",
+					Context: cfg.DefaultContext,
+					Source:  provider.WorkspaceSource{GitRepository: "https://github.com/acme/app"},
+				},
+			}
+			_, info, err := s.AgentInfo(provider.CLIOptions{HostTrust: tt.requested})
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, info.CLIOptions.HostTrust)
+		})
+	}
+}
 
 func TestHandleForceError(t *testing.T) {
 	sentinel := errors.New("boom")

@@ -19,7 +19,6 @@ import (
 
 const (
 	Ask     = "ask"
-	Warn    = "warn"
 	Granted = "granted"
 	Always  = "always"
 )
@@ -105,8 +104,9 @@ func repositoryKey(repository string) string {
 }
 
 type contents struct {
-	Sources []string `json:"sources"`
-	Blocked []string `json:"blocked,omitempty"`
+	Sources          []string `json:"sources"`
+	Blocked          []string `json:"blocked,omitempty"`
+	ImportedExisting bool     `json:"importedExisting,omitempty"`
 }
 
 type Store struct {
@@ -175,30 +175,42 @@ func (s *Store) update(change func(*contents)) (contents, error) {
 	}
 	defer func() { _ = lock.Unlock() }()
 
-	current, exists, err := s.read()
+	current, err := s.read()
 	if err != nil {
 		return contents{}, err
 	}
-	if !exists {
-		current.Sources = startedSources()
-	}
 	before := contents{
-		Sources: slices.Clone(current.Sources),
-		Blocked: slices.Clone(current.Blocked),
+		Sources:          slices.Clone(current.Sources),
+		Blocked:          slices.Clone(current.Blocked),
+		ImportedExisting: current.ImportedExisting,
 	}
+	current.importExisting()
 	if change != nil {
 		change(&current)
 	}
 	current.Sources = sortedSet(current.Sources)
 	current.Blocked = sortedSet(current.Blocked)
-	if exists && same(before, current) {
+	if same(before, current) {
 		return current, nil
 	}
 	return current, s.write(current)
 }
 
+func (c *contents) importExisting() {
+	if c.ImportedExisting {
+		return
+	}
+	for _, key := range startedSources() {
+		if !slices.Contains(c.Blocked, key) {
+			c.Sources = append(c.Sources, key)
+		}
+	}
+	c.ImportedExisting = true
+}
+
 func same(a, b contents) bool {
-	return slices.Equal(a.Sources, b.Sources) && slices.Equal(a.Blocked, b.Blocked)
+	return a.ImportedExisting == b.ImportedExisting &&
+		slices.Equal(a.Sources, b.Sources) && slices.Equal(a.Blocked, b.Blocked)
 }
 
 func sortedSet(list []string) []string {
@@ -206,18 +218,19 @@ func sortedSet(list []string) []string {
 	return slices.Compact(list)
 }
 
-func (s *Store) read() (current contents, exists bool, err error) {
+func (s *Store) read() (contents, error) {
 	data, err := os.ReadFile(s.path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return current, false, nil
+		return contents{}, nil
 	}
 	if err != nil {
-		return current, false, fmt.Errorf("read trusted sources: %w", err)
+		return contents{}, fmt.Errorf("read trusted sources: %w", err)
 	}
+	var current contents
 	if err := json.Unmarshal(data, &current); err != nil {
-		return current, false, fmt.Errorf("parse %s: %w", s.path, err)
+		return contents{}, fmt.Errorf("parse %s: %w", s.path, err)
 	}
-	return current, true, nil
+	return current, nil
 }
 
 func (s *Store) write(current contents) error {
@@ -256,7 +269,7 @@ func startedSourcesIn(contextName string) []string {
 	var sources []string
 	for _, entry := range entries {
 		result, err := provider.LoadWorkspaceResult(contextName, entry.Name())
-		if err != nil || result == nil {
+		if err != nil || result == nil || result.Err() != nil {
 			continue
 		}
 		workspace, err := provider.LoadWorkspaceConfig(contextName, entry.Name())
@@ -278,12 +291,10 @@ func Mode(requested, setting string, source provider.WorkspaceSource) string {
 	switch {
 	case trusted:
 		return ""
-	case blocked || requested == Ask || setting == Ask:
-		return Ask
-	case setting == Always:
+	case !blocked && requested != Ask && setting == Always:
 		return ""
 	default:
-		return Warn
+		return Ask
 	}
 }
 

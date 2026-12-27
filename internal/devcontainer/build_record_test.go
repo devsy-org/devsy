@@ -11,6 +11,7 @@ import (
 
 	"github.com/devsy-org/devsy/internal/compose"
 	"github.com/devsy-org/devsy/internal/devcontainer/feature"
+	"github.com/devsy-org/devsy/internal/trust"
 	"github.com/devsy-org/devsy/internal/workspacelogs"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -159,6 +160,27 @@ func TestRunComposeBuildWithoutRecorderLogsOnly(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, logs.All(), 1)
 	assert.Equal(t, "plain", logs.All()[0].Message)
+}
+
+func TestBuildImageStopsBeforeBuildForUntrustedMetadata(t *testing.T) {
+	entry := &config.ImageMetadata{}
+	entry.Privileged = new(true)
+	_, err := (&runner{}).buildImage(t.Context(), &buildImageParams{
+		parsedConfig:        &config.SubstitutedConfig{Config: &config.DevContainerConfig{}},
+		substitutionContext: &config.SubstitutionContext{},
+		extendedBuildInfo: &feature.ExtendedBuildInfo{
+			MetadataConfig: &config.ImageMetadataConfig{Config: []*config.ImageMetadata{entry}},
+		},
+		options: provider.BuildOptions{CLIOptions: provider.CLIOptions{HostTrust: trust.Ask}},
+	})
+
+	var untrusted *trust.UntrustedError
+	require.ErrorAs(t, err, &untrusted)
+	assert.Contains(
+		t,
+		untrusted.Settings,
+		"run the container with full access to this computer (privileged)",
+	)
 }
 
 func TestBuildImageRecordsPrebuildReuseWithoutOutput(t *testing.T) {

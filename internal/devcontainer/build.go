@@ -503,6 +503,9 @@ func (r *runner) buildImage(
 	parsedConfig := params.parsedConfig
 	options := params.options
 
+	if err := checkBuildTrust(ctx, params); err != nil {
+		return nil, err
+	}
 	targetArch, err := r.driver.TargetArchitecture(ctx, r.id)
 	if err != nil {
 		return nil, err
