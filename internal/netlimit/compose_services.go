@@ -36,21 +36,26 @@ type composeMember struct {
 
 func (c Compose) plan(ctx context.Context, state *State) (composePlan, error) {
 	p := composePlan{Compose: c, state: state}
+	current, err := c.Containers(ctx)
+	p.addMembers(current.found)
+	return p, err
+}
+
+func (c Compose) Containers(ctx context.Context) (ComposeContainers, error) {
+	current := ComposeContainers{project: c}
 	ids, err := c.serviceIDs(ctx, "--all")
 	if err != nil || len(ids) == 0 {
-		return p, err
+		return current, err
 	}
 	args := append([]string{"container", "inspect"}, ids...)
 	raw, err := c.Docker.Run(ctx, nil, args...)
 	if err != nil {
-		return p, err
+		return current, err
 	}
-	var containers []container
-	if err := json.Unmarshal(raw, &containers); err != nil {
-		return p, fmt.Errorf("read services of Compose project %s: %w", c.Project, err)
+	if err := json.Unmarshal(raw, &current.found); err != nil {
+		return current, fmt.Errorf("read services of Compose project %s: %w", c.Project, err)
 	}
-	p.addMembers(containers)
-	return p, nil
+	return current, nil
 }
 
 func (c Compose) serviceIDs(ctx context.Context, options ...string) ([]string, error) {
@@ -60,8 +65,6 @@ func (c Compose) serviceIDs(ctx context.Context, options ...string) ([]string, e
 		"--no-trunc",
 		"--filter",
 		"label=" + config.ComposeProjectLabel + "=" + c.Project,
-		"--filter",
-		"label=" + config.ComposeServiceLabel,
 	}
 	raw, err := c.Docker.Run(ctx, nil, append(args, options...)...)
 	if err != nil {
@@ -85,6 +88,9 @@ func (p *composePlan) addMembers(containers []container) {
 }
 
 func (p *composePlan) prepare(ctx context.Context, routes []egress.Route) error {
+	if err := p.checkBindSources(); err != nil {
+		return err
+	}
 	for i := range p.members {
 		m := &p.members[i]
 		if err := m.check(ctx, p.Docker, routes); err != nil {
@@ -95,6 +101,20 @@ func (p *composePlan) prepare(ctx context.Context, routes []egress.Route) error 
 		}
 	}
 	return p.remember()
+}
+
+func (p *composePlan) checkBindSources() error {
+	writable := make(map[string]string)
+	for i := range p.members {
+		writableBindSources(writable, &p.members[i].container)
+	}
+	for i := range p.members {
+		m := &p.members[i]
+		if err := m.checkBindSources(writable); err != nil {
+			return m.wrap(err)
+		}
+	}
+	return nil
 }
 
 func (m *composeMember) service() string {
@@ -117,12 +137,6 @@ func (m *composeMember) check(ctx context.Context, d Docker, routes []egress.Rou
 	if err := errors.Join(m.escapes(), m.holds(routes)); err != nil {
 		return err
 	}
-	if strings.HasPrefix(m.HostConfig.PidMode, "container:") {
-		return errors.New("it shares another container's processes")
-	}
-	if len(m.HostConfig.DeviceRequests)+len(m.HostConfig.DeviceCgroupRules) != 0 {
-		return errors.New("it has devices from this computer")
-	}
 	if m.State.Running {
 		return readable(ctx, d, m.ID, routes)
 	}
@@ -131,7 +145,7 @@ func (m *composeMember) check(ctx context.Context, d Docker, routes []egress.Rou
 
 func (m *composeMember) capture(limited string) error {
 	for name := range m.NetworkSettings.Networks {
-		if name != limited && strings.HasPrefix(name, limitNetworkPrefix) {
+		if name != limited && IsLimitNetwork(name) {
 			return fmt.Errorf(
 				"it already belongs to a different workspace limit on network %s",
 				name,

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/devsy-org/devsy/pkg/log"
 )
 
@@ -37,6 +39,31 @@ func (t *teardownPlan) execute(ctx context.Context) error {
 		errs = append(errs, fmt.Errorf("%s: %w", step.name, err))
 	}
 	return errors.Join(errs...)
+}
+
+func (r *runner) deletePlan(
+	ctx context.Context,
+	details *config.ContainerDetails,
+	options DeleteOptions,
+) (*teardownPlan, error) {
+	if d, ok := r.driver.(driver.DockerHelperProvider); ok && !r.isImportedWorkspace() {
+		limited, err := r.limitedCompose(ctx, details, "", d)
+		if err != nil {
+			return nil, err
+		}
+		if limited.Name() != "" {
+			plan := &teardownPlan{}
+			plan.add("limited Compose project", true, func(ctx context.Context) error {
+				return limited.Delete(
+					ctx,
+					netlimit.ComposeDeleteOptions{RemoveVolumes: options.RemoveVolumes},
+				)
+			})
+			r.addDeliveryTeardown(plan)
+			return plan, nil
+		}
+	}
+	return r.buildTeardownPlan(details, options), nil
 }
 
 func (r *runner) buildTeardownPlan(
@@ -80,10 +107,14 @@ func (r *runner) addContainerTeardown(
 	})
 }
 
-func (r *runner) addLeftoverTeardown(plan *teardownPlan) {
+func (r *runner) addDeliveryTeardown(plan *teardownPlan) {
 	plan.add("delivery volume cleanup", false, func(ctx context.Context) error {
 		return r.newAgentDelivery().Cleanup(ctx, r.id)
 	})
+}
+
+func (r *runner) addLeftoverTeardown(plan *teardownPlan) {
+	r.addDeliveryTeardown(plan)
 	plan.add("imported devcontainer cleanup", false, func(ctx context.Context) error {
 		return r.cleanupImportedDevContainer()
 	})

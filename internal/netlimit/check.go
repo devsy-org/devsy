@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/pool/egress"
+	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 )
 
 const minEngine = 28
@@ -51,8 +52,10 @@ type containerConfig struct {
 }
 
 type mount struct {
+	Type        string
 	Source      string
 	Destination string
+	RW          bool
 }
 
 type networkSettings struct {
@@ -60,6 +63,38 @@ type networkSettings struct {
 }
 
 var escapeCapabilities = []string{"ALL", "NET_ADMIN", "SYS_ADMIN", "SYS_MODULE", "SYS_RAWIO", "BPF"}
+
+func IsLimitNetwork(name string) bool {
+	return strings.HasPrefix(name, limitNetworkPrefix)
+}
+
+func HasLimitNetwork(details *config.ContainerDetails) bool {
+	if details.NetworkSettings != nil {
+		for name := range details.NetworkSettings.Networks {
+			if IsLimitNetwork(name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *container) limitNetwork() string {
+	for name := range c.NetworkSettings.Networks {
+		if IsLimitNetwork(name) {
+			return name
+		}
+	}
+	return ""
+}
+
+func CheckStart(ctx context.Context, d Docker, id string) error {
+	found, err := inspect(ctx, d, id)
+	if err != nil {
+		return err
+	}
+	return errors.Join(found.escapes(), found.checkOwnBinds())
+}
 
 func inspect(ctx context.Context, d Docker, id string) (*container, error) {
 	raw, err := d.Run(ctx, nil, "container", "inspect", id)
@@ -94,7 +129,10 @@ func (h hostConfig) sharing() []string {
 	if h.PidMode == "host" {
 		reasons = append(reasons, "it shares this computer's processes")
 	}
-	if len(h.Devices) > 0 {
+	if strings.HasPrefix(h.PidMode, "container:") {
+		reasons = append(reasons, "it shares another container's processes")
+	}
+	if len(h.Devices)+len(h.DeviceRequests)+len(h.DeviceCgroupRules) > 0 {
 		reasons = append(reasons, "it has devices from this computer")
 	}
 	return reasons

@@ -200,15 +200,6 @@ func (r *runner) runDockerCompose(
 	if err != nil {
 		return nil, err
 	}
-	if limited := runParams.options.LimitedComposeProject; limited != "" &&
-		limited != project.Name {
-		return nil, fmt.Errorf(
-			"remove the limit on Compose project %s before changing its name to %s",
-			limited,
-			project.Name,
-		)
-	}
-
 	containerDetails, err := r.ensureComposeContainer(ctx, &composeContainerParams{
 		runParams:         runParams,
 		composeHelper:     composeHelper,
@@ -403,9 +394,7 @@ func (r *runner) reuseExistingCompose(
 	if containerDetails == nil {
 		return nil, false
 	}
-	reuseRunning := options.LimitedComposeProject == "" || options.RequireExisting
-	if reuseRunning && !options.Recreate &&
-		containerDetails.State.Status == config.ContainerStatusRunning {
+	if !options.Recreate && containerDetails.State.Status == config.ContainerStatusRunning {
 		return containerDetails, true
 	}
 	return r.tryStartExistingProject(ctx, &existingProjectParams{
@@ -414,7 +403,6 @@ func (r *runner) reuseExistingCompose(
 		project:       params.project,
 		container:     containerDetails,
 		recreate:      options.Recreate,
-		limited:       options.LimitedComposeProject,
 	})
 }
 
@@ -515,9 +503,11 @@ func (r *runner) finalizeComposeContainer(
 		return nil, err
 	}
 
-	resolvedConfig := withResolvedUser(parsedConfig.Config, mergedConfig)
-	if err := r.updateContainerUserUID(ctx, resolvedConfig); err != nil {
-		return nil, err
+	if options.LimitedComposeProject == "" {
+		resolvedConfig := withResolvedUser(parsedConfig.Config, mergedConfig)
+		if err := r.updateContainerUserUID(ctx, resolvedConfig); err != nil {
+			return nil, err
+		}
 	}
 
 	exposeComposeProjectName(mergedConfig, project.Name)
@@ -619,7 +609,6 @@ type existingProjectParams struct {
 	project       *composetypes.Project
 	container     *config.ContainerDetails
 	recreate      bool
-	limited       string
 }
 
 // tryStartExistingProject attempts to bring up the dev container from project
@@ -674,9 +663,6 @@ func (r *runner) composeUpExistingProject(
 		upArgs = append(upArgs, "-f", projectFile)
 	}
 	upArgs = append(upArgs, "up", "-d")
-	if params.limited != "" {
-		upArgs = append(upArgs, "--no-recreate")
-	}
 	upArgs = r.onlyRunServices(upArgs, params.parsedConfig)
 
 	writer := log.Writer(log.LevelInfo)

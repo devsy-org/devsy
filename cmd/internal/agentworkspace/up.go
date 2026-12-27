@@ -26,6 +26,7 @@ import (
 	cliflags "github.com/devsy-org/devsy/internal/flags"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/homedir"
+	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/internal/trust"
 	"github.com/devsy-org/devsy/internal/workspacelogs"
@@ -364,8 +365,13 @@ func (w *workspaceInitializer) initialize(ctx context.Context) error {
 		return err
 	}
 
-	if err := w.setupCredentials(ctx); err != nil {
-		log.Warnf("failed to set up docker/git credentials (continuing without them): %v", err)
+	if err := w.prepareWorkspaceLimit(ctx); err != nil {
+		return err
+	}
+	if w.workspaceInfo.CLIOptions.LimitedComposeProject == "" {
+		if err := w.setupCredentials(ctx); err != nil {
+			log.Warnf("failed to set up docker/git credentials (continuing without them): %v", err)
+		}
 	}
 
 	dockerErrChan := w.installDockerAsync(ctx)
@@ -563,7 +569,24 @@ func (w *workspaceInitializer) isDockerInstallDisabled() bool {
 	return err == nil && !install
 }
 
+func (w *workspaceInitializer) prepareWorkspaceLimit(ctx context.Context) error {
+	project, err := existingComposeLimit(ctx, w.workspaceInfo)
+	if err != nil || project == "" {
+		return err
+	}
+	if devcontainer.LimitedComposeChange(w.workspaceInfo.CLIOptions) {
+		return netlimit.ErrLimitedComposeChange
+	}
+	w.workspaceInfo.CLIOptions.LimitedComposeProject = project
+	w.workspaceInfo.CLIOptions.RestrictHostAccess = true
+	w.workspaceInfo.CLIOptions.DisableSSHAgentForwarding = true
+	return nil
+}
+
 func (w *workspaceInitializer) prepareWorkspaceContent(ctx context.Context) error {
+	if w.workspaceInfo.CLIOptions.LimitedComposeProject != "" {
+		return nil
+	}
 	return prepareWorkspace(ctx, prepareWorkspaceParams{
 		workspaceInfo: w.workspaceInfo,
 		client:        w.tunnelClient,
@@ -571,6 +594,13 @@ func (w *workspaceInitializer) prepareWorkspaceContent(ctx context.Context) erro
 		logger:        w.logger,
 		reporter:      tunnelserver.NewTunnelStatusReporter(ctx, w.tunnelClient),
 	})
+}
+
+func existingComposeLimit(ctx context.Context, info *provider.AgentWorkspaceInfo) (string, error) {
+	if !info.WorkspaceWasExisting && info.CLIOptions.LimitedComposeProject == "" {
+		return "", nil
+	}
+	return devcontainer.DetectLocalComposeLimit(ctx, info)
 }
 
 // waitForDocker waits for Docker discovery or installation to complete.

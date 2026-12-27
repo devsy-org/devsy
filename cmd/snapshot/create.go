@@ -18,6 +18,7 @@ import (
 	cliflags "github.com/devsy-org/devsy/internal/flags"
 	"github.com/devsy-org/devsy/internal/hash"
 	"github.com/devsy-org/devsy/internal/image"
+	"github.com/devsy-org/devsy/internal/netlimit"
 	snapshotpkg "github.com/devsy-org/devsy/internal/snapshot"
 	clientpkg "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
@@ -164,6 +165,9 @@ func (cmd *CreateCmd) resolveTarget(
 	if err := checkLocalWorkspace(workspaceConfig); err != nil {
 		return nil, err
 	}
+	if err := checkSnapshotLimit(ctx, wsClient); err != nil {
+		return nil, err
+	}
 
 	repository, err := resolveRegistry(cmd.Registry, devsyConfig)
 	if err != nil {
@@ -175,6 +179,20 @@ func (cmd *CreateCmd) resolveTarget(
 		Workspace:  workspaceConfig,
 		Repository: repository,
 	}, nil
+}
+
+func checkSnapshotLimit(ctx context.Context, client clientpkg.WorkspaceClient) error {
+	state, err := netlimit.Load(client.Context(), client.Workspace())
+	if err != nil {
+		return err
+	}
+	if state == nil {
+		project, err := workspace.DetectComposeLimit(ctx, client)
+		if err != nil || project == "" {
+			return err
+		}
+	}
+	return fmt.Errorf("remove the workspace limit before creating a snapshot")
 }
 
 // pushedImage describes a successfully committed and pushed container image.
