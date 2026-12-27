@@ -84,14 +84,6 @@ function trayActionState(
   return state
 }
 
-const STATE_GLYPHS: Record<TrayWorkspaceState, string> = {
-  running: "●",
-  stopped: "○",
-  failed: "✖",
-  busy: "◐",
-  unknown: "◌",
-}
-
 const STATE_TEXT: Record<TrayWorkspaceState, string> = {
   running: "Running",
   stopped: "Stopped",
@@ -193,7 +185,7 @@ export function buildTrayMenuTemplate(
         })
       }
       return {
-        label: `${STATE_GLYPHS[state]} ${workspaceLabel(workspace)} - ${jobLabel && (state === "busy" || state === "failed") ? jobLabel : STATE_TEXT[state]}`,
+        label: `${workspaceLabel(workspace)} (${jobLabel && (state === "busy" || state === "failed") ? jobLabel : STATE_TEXT[state]})`,
         submenu,
       }
     },

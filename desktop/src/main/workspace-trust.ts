@@ -22,9 +22,9 @@ export function trustPrompt(error: CLIError): MessageBoxOptions | null {
     .filter(Boolean)
   if (!source || settings.length === 0) return null
 
-  const listed = settings.slice(0, MAX_SETTINGS).map((line) => `• ${line}`)
+  const listed = settings.slice(0, MAX_SETTINGS).map((line) => `  ${line}`)
   const hidden = settings.length - listed.length
-  if (hidden > 0) listed.push(`• …and ${hidden} more`)
+  if (hidden > 0) listed.push(`  …and ${hidden} more`)
 
   return {
     type: "warning",

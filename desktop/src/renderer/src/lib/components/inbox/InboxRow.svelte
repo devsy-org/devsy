@@ -24,15 +24,12 @@ import { extractErrorMessage } from "$lib/utils/error.js"
 
 let { item }: { item: InboxItem } = $props()
 
-const ICONS: Record<InboxKind, { icon: typeof Clock; tone: string }> = {
-  question: {
-    icon: MessageCircleQuestion,
-    tone: "text-amber-600 dark:text-amber-400",
-  },
-  problem: { icon: TriangleAlert, tone: "text-destructive" },
-  changes: { icon: FileDiff, tone: "text-emerald-700 dark:text-emerald-400" },
-  working: { icon: LoaderCircle, tone: "text-blue-700 dark:text-blue-400" },
-  expiry: { icon: Clock, tone: "text-muted-foreground" },
+const ICONS: Record<InboxKind, typeof Clock> = {
+  question: MessageCircleQuestion,
+  problem: TriangleAlert,
+  changes: FileDiff,
+  working: LoaderCircle,
+  expiry: Clock,
 }
 
 let answer = $state("")
@@ -40,7 +37,10 @@ let busy = $state("")
 let diff = $state<string>()
 let discardOpen = $state(false)
 
-let Icon = $derived(ICONS[item.kind].icon)
+let Icon = $derived(ICONS[item.kind])
+let tone = $derived(
+  item.group === "waiting" ? "text-warning" : "text-muted-foreground",
+)
 let task = $derived(item.task)
 let stopped = $derived(item.workspace?.status?.toLowerCase() !== "running")
 let blocked = $derived(busy !== "" || stopped)
@@ -81,7 +81,7 @@ function review() {
 
 <li data-slot="inbox-item" class="space-y-3 py-3">
   <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-    <Icon class="size-4 shrink-0 {ICONS[item.kind].tone}" aria-hidden="true" />
+    <Icon class="size-4 shrink-0 {tone}" aria-hidden="true" />
     <a href="#{item.href}" class="w-36 shrink-0 truncate text-sm font-medium underline-offset-4 hover:underline">{item.title}</a>
     <div class="min-w-48 flex-1 text-sm [overflow-wrap:anywhere]">
       <p>{item.detail}</p>
