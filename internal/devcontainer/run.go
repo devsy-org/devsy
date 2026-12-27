@@ -106,7 +106,6 @@ type runner struct {
 	agentPath        string
 	agentDownloadURL string
 
-	warnedSettings          []string
 	localWorkspaceFolder    string
 	generatedBuildArtifacts []config.GeneratedBuildArtifact
 	generatedBuildContext   string
@@ -198,14 +197,11 @@ func (r *runner) Up(
 	}
 	defer cleanupBuildInformation(substitutedConfig.Config)
 	defaultSelection := overlayConfigKind(substitutedConfig.Config) == overlayDefaultSelection
-	if err := r.checkRestrictedConfig(
-		substitutedConfig, options, substitutionContext.DevContainerID,
-	); err != nil {
+	devContainerID := substitutionContext.DevContainerID
+	if err := r.checkRestrictedConfig(substitutedConfig, options, devContainerID); err != nil {
 		return nil, err
 	}
-	if err := r.checkTrust(options.HostTrust, r.hostSettings(
-		substitutedConfig, substitutionContext.DevContainerID,
-	)); err != nil {
+	if err := r.checkConfigTrust(options.HostTrust, substitutedConfig, devContainerID); err != nil {
 		return nil, err
 	}
 	if options.TrustCheckOnly {

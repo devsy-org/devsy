@@ -30,7 +30,7 @@ func (r *runner) Build(ctx context.Context, options provider.BuildOptions) (stri
 
 	defer config.RemoveBuildArtifacts(config.GetContextPath(substitutedConfig.Config))
 
-	// check if we need to build container
+	options.HostTrust = ""
 	buildInfo, err := r.build(ctx, substitutedConfig, substitutionContext, options)
 	if err != nil {
 		return "", fmt.Errorf("build image: %w", err)

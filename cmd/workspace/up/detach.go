@@ -55,11 +55,7 @@ func (cmd *UpCmd) runDetached(args []string, cfg *config.Config) error {
 	}
 	linkRunToTask(runID, t.ID(), nil)
 
-	var extraArgs []string
-	if cmd.workerRequiresTrust {
-		extraArgs = append(extraArgs, names.Flag(names.RequireTrust))
-	}
-	if err := launchDetached(t, cmd.detachedInvocationEnvironment(), extraArgs...); err != nil {
+	if err := launchDetached(t, cmd.detachedInvocationEnvironment()); err != nil {
 		linkRunToTask(runID, t.ID(), err)
 		return errors.Join(fmt.Errorf("launch detached up: %w", err), t.FailLaunch(err))
 	}
@@ -127,14 +123,13 @@ func (cmd *UpCmd) prepareDetached(cfg *config.Config) error {
 	return cmd.preflightLocalValues(cfg)
 }
 
-func launchDetached(t *task.Task, invocationEnv []string, extraArgs ...string) error {
+func launchDetached(t *task.Task, invocationEnv []string) error {
 	execPath, err := os.Executable()
 	if err != nil {
 		return err
 	}
 
-	args := append(detachedArgs(os.Args[1:]), extraArgs...)
-	args = append(args, names.Flag(names.TaskID), t.ID())
+	args := append(detachedArgs(os.Args[1:]), names.Flag(names.TaskID), t.ID())
 	return command.StartSupervisedBackground(command.SupervisedStartOptions{
 		Name:            task.WorkerProcessName(t.ID()),
 		Lease:           t.LaunchLease(),
