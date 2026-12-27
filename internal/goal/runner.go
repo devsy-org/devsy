@@ -238,6 +238,9 @@ func (l *loop) runInWorkspace(ctx context.Context, run agentRun) (agentResult, e
 	if res.Exit != 0 {
 		return agentResult{}, fmt.Errorf("the agent's workspace did not start: %s", res.lastLine())
 	}
+	if err := s.limit(ctx); err != nil {
+		return agentResult{}, err
+	}
 	start := l.agentStart(s.workspace, agentSpec{
 		name: name, command: l.task.Agent, agent: l.writerName(), prompt: l.writerPrompt(run.env),
 	})
@@ -378,21 +381,27 @@ func (l *loop) planInWorkspace(ctx context.Context, logPath string) (result, err
 	if err := l.prepareTools(l.baseDir, env); err != nil {
 		return result{}, err
 	}
-	res, err := l.projectShell(ctx, command{
-		dir:     l.baseDir,
-		run:     "true",
-		logPath: filepath.Join(logDir, "planner-workspace.log"),
-		timeout: commandTimeout,
-	})
-	if err != nil || res.Exit != 0 {
-		return res, err
-	}
-	s := session{
-		l:         l,
-		dir:       l.baseDir,
-		logDir:    logDir,
-		prefix:    "planner-",
-		workspace: l.workspaces[l.baseDir],
+	s := session{l: l, dir: l.baseDir, logDir: logDir, prefix: "planner-"}
+	if l.task.Workspace.limited() {
+		s.workspace = l.workspaceName("p")
+		defer func() {
+			_, _ = s.step(context.WithoutCancel(ctx), "delete", commandTimeout,
+				workspaceCommand, "delete", s.workspace, forceFlag)
+		}()
+		if err := s.startLimited(ctx); err != nil {
+			return result{}, err
+		}
+	} else {
+		res, err := l.projectShell(ctx, command{
+			dir:     l.baseDir,
+			run:     "true",
+			logPath: filepath.Join(logDir, "planner-workspace.log"),
+			timeout: commandTimeout,
+		})
+		if err != nil || res.Exit != 0 {
+			return res, err
+		}
+		s.workspace = l.workspaces[l.baseDir]
 	}
 	start := l.agentStart(s.workspace, agentSpec{
 		name: planTaskName, command: l.task.Planner, agent: l.task.PlannerName,

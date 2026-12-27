@@ -715,6 +715,22 @@ func TestAgentRunsInADevsyWorkspace(t *testing.T) {
 	})
 }
 
+func TestLimitedAgentsAreRefusedWhereTheLimitCannotHold(t *testing.T) {
+	base := Task{Goal: "g", Source: ".", Agent: "true"}
+	for name, edit := range map[string]func(*Task){
+		"on this machine": func(task *Task) { task.Workspace.AgentsOnHost = true },
+		"held key passed": func(task *Task) { task.PassEnv = []string{"ANTHROPIC_API_KEY"} },
+		"unknown key":     func(task *Task) { task.Workspace.Keys = []string{"nobody"} },
+	} {
+		task := base
+		task.Workspace = &WorkspaceSpec{Keys: []string{"anthropic"}}
+		edit(&task)
+		if _, err := Normalize(task); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+	}
+}
+
 type plannedCase struct {
 	id      string
 	mode    string
