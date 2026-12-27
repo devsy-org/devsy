@@ -75,45 +75,24 @@ async function flushAsync() {
   await tick()
 }
 
-function getActiveContinue(): HTMLButtonElement {
+function getCreate(): HTMLButtonElement {
   return Array.from(document.querySelectorAll("button")).find(
-    (b) =>
-      b.textContent?.trim() === "Continue" &&
-      !(b as HTMLButtonElement).disabled,
+    (b) => b.textContent?.trim() === "Create",
   ) as HTMLButtonElement
 }
 
-function getLaunch(): HTMLButtonElement {
-  return Array.from(document.querySelectorAll("button")).find(
-    (b) => b.textContent?.trim() === "Launch",
-  ) as HTMLButtonElement
-}
-
-// Drive the wizard from the provider step to the review step with a custom
-// image reference, which is the only path that exercises the platform check.
 async function gotoReviewWithImage(
   getByText: (t: string) => HTMLElement,
   imageRef: string,
 ) {
-  // provider step
-  await fireEvent.click(getByText("docker"))
   await flushAsync()
-  await fireEvent.click(getActiveContinue())
-  await flushAsync()
-
-  // source step: switch to the Image tab and enter a custom ref
   await fireEvent.click(getByText("Image"))
   await flushAsync()
   const customImageInput = document.querySelector(
     'input[placeholder*="registry/image:tag"]',
   ) as HTMLInputElement
   await fireEvent.input(customImageInput, { target: { value: imageRef } })
-  await flushAsync()
-  await fireEvent.click(getActiveContinue())
-  await flushAsync()
-
-  // ide step
-  await fireEvent.click(getActiveContinue())
+  await new Promise((r) => setTimeout(r, 350))
   await flushAsync()
 }
 
@@ -154,7 +133,7 @@ describe("WorkspaceWizard platform compatibility", () => {
     await fireEvent.click(checkbox)
     await flushAsync()
 
-    await fireEvent.click(getLaunch())
+    await fireEvent.click(getCreate())
     await flushAsync()
 
     expect(workspaceUp).toHaveBeenCalledWith(
@@ -184,7 +163,7 @@ describe("WorkspaceWizard platform compatibility", () => {
     await fireEvent.click(checkbox)
     await flushAsync()
 
-    await fireEvent.click(getLaunch())
+    await fireEvent.click(getCreate())
     await flushAsync()
 
     expect(workspaceUp).toHaveBeenCalledWith(
@@ -239,7 +218,7 @@ describe("WorkspaceWizard platform compatibility", () => {
     expect(queryByText(/no build for your machine/i)).toBeNull()
     expect(document.querySelector('input[type="checkbox"]')).toBeNull()
 
-    await fireEvent.click(getLaunch())
+    await fireEvent.click(getCreate())
     await flushAsync()
 
     expect(workspaceUp).toHaveBeenCalled()
