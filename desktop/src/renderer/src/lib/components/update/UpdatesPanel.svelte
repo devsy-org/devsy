@@ -230,7 +230,7 @@ onMount(async () => {
   <Separator />
 
   <section class="space-y-3">
-    <Label>Release channel</Label>
+    <Label id="setting-release-channel">Release channel</Label>
     <div class="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Release channel">
       {#each CHANNELS as c (c.value)}
         <button
