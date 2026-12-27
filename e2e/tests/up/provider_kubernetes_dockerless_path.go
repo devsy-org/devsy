@@ -164,7 +164,7 @@ func (fixture *dockerlessPathFixture) up(
 		phase+" keeps docker credentials enabled")
 	helperPattern := regexp.MustCompile(
 		`Wrote docker credentials helper to ` +
-			`(/\.dockerless/\.docker/docker-credentials-[a-zA-Z0-9]{12})/`,
+			`(/kaniko/\.docker/docker-credentials-[a-zA-Z0-9]{12})/`,
 	)
 	helpers := helperPattern.FindAllStringSubmatch(output, -1)
 	for _, helper := range helpers {
@@ -236,7 +236,7 @@ func (fixture *dockerlessPathFixture) verifyEnvironment(
 	expectFixtureOutput(
 		strings.TrimSpace(out) == expectedOutput, out, phase+" SSH environment")
 	expectFixtureOutput(
-		!strings.Contains(out, "/.dockerless"), out, phase+" SSH output omits the build path")
+		!strings.Contains(out, "/kaniko"), out, phase+" SSH output omits the build path")
 
 	out, err = fixture.framework.DevsySSHOnce(commandCtx, fixture.id,
 		`test -s /etc/ssl/certs/ca-certificates.crt && echo "certs=${SSL_CERT_DIR-}"`)
@@ -256,7 +256,7 @@ func (fixture *dockerlessPathFixture) verifyEnvironment(
 	gomega.Expect(strings.TrimSpace(readFile(dockerlessPathRoot+"/post-start.env"))).
 		To(gomega.Equal(expectedOutput), "%s postStartCommand environment", phase)
 	var image v1.ConfigFile
-	framework.ExpectNoError(json.Unmarshal([]byte(readFile("/.dockerless/image.json")), &image))
+	framework.ExpectNoError(json.Unmarshal([]byte(readFile("/kaniko/image.json")), &image))
 	gomega.Expect(image.Config.Env).To(gomega.ContainElement("PATH=" + dockerlessImagePath))
 	gomega.Expect(image.Config.Env).
 		To(gomega.ContainElement("DOCKER_CONFIG=" + dockerlessImageDockerConfig))
@@ -272,5 +272,5 @@ func (fixture *dockerlessPathFixture) verifyEnvironment(
 		execInPod("/bin/test", "!", "-e", credentialsDir)
 	}
 	execInPod("/bin/sh", "-c",
-		`for dir in /.dockerless/.docker/docker-credentials-*; do test ! -e "$dir" || exit 1; done`)
+		`for dir in /kaniko/.docker/docker-credentials-*; do test ! -e "$dir" || exit 1; done`)
 }

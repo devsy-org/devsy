@@ -95,7 +95,7 @@ func installerShellFixture(t *testing.T, script, root string, tc installerShellC
 		available        bool
 	}{
 		{"INSTALLER_SHELL=/bin/sh", standardInterpreter, tc.standard},
-		{"DOCKERLESS_SHELL=/.dockerless/bin/sh", bundledInterpreter, tc.bundled},
+		{"DOCKERLESS_SHELL=/busybox/sh", bundledInterpreter, tc.bundled},
 	} {
 		fixture := filepath.Join(root, interpreter.name+" shell '")
 		if interpreter.available {

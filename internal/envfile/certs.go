@@ -4,9 +4,9 @@ import "os"
 
 const certDirEnvVar = "SSL_CERT_DIR"
 
-// builderCertDir is set by the dockerless image, and so in every process of a
+// builderCertDir is set by the kaniko image, and so in every process of a
 // container that was built in it.
-var builderCertDir = "/.dockerless/ssl/certs"
+var builderCertDir = "/kaniko/ssl/certs"
 
 var systemCertFiles = []string{
 	"/etc/ssl/certs/ca-certificates.crt", // Debian, Alpine, Arch

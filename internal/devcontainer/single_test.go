@@ -544,6 +544,8 @@ func TestRunOptionsSeparateDeveloperIdentity(t *testing.T) {
 		"--user", nodeValue,
 		"--", dockerlessShellPath, "-c", GetStartScript(cfg), "-",
 	}, options.Cmd)
+	require.Contains(t, options.Env, "DOCKER_CONFIG")
+	require.Empty(t, options.Env["DOCKER_CONFIG"], "hides the builder image's value")
 }
 
 func TestMigrationUsesCurrentDeveloperIdentity(t *testing.T) {
