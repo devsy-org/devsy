@@ -68,7 +68,9 @@ func NormalizeRepository(str string) *GitInfo {
 // through workspace list -> up becomes "https://git:https://...") and upgrades
 // bare host[/path] inputs to https://.
 func canonicalizeURL(str string) string {
-	str = strings.TrimPrefix(str, "git:")
+	if !strings.HasPrefix(str, "git://") {
+		str = strings.TrimPrefix(str, "git:")
+	}
 	for _, s := range recognizedSchemes {
 		if strings.HasPrefix(str, s) {
 			return str
