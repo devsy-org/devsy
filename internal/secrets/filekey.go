@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"filippo.io/age"
+	"github.com/devsy-org/devsy/internal/oskeyring"
 	"github.com/devsy-org/devsy/internal/secrets/internal/scryptcost"
 	keyring "github.com/zalando/go-keyring"
 )
@@ -124,7 +125,7 @@ func (keyringKeyStore) load() (string, error) {
 }
 
 func (keyringKeyStore) save(value string) error {
-	if err := keyring.Set(keyringService, keyringKeyUser, value); err != nil {
+	if err := oskeyring.Set(keyringService, keyringKeyUser, value); err != nil {
 		return fmt.Errorf("write secrets key to keyring: %w", err)
 	}
 

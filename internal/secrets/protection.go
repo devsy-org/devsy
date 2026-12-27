@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 
+	"github.com/devsy-org/devsy/internal/oskeyring"
 	keyring "github.com/zalando/go-keyring"
 )
 
@@ -60,7 +61,7 @@ func NewProtectionManager(dir string, resolver UnlockMaterialResolver) *Protecti
 	return &ProtectionManager{
 		dir: dir, resolver: resolver, readRemembered: ReadRememberedPassphrase,
 		saveRemembered: func(value string) error {
-			if keyring.Set(keyringService, rememberedPassphraseUser, value) != nil {
+			if oskeyring.Set(keyringService, rememberedPassphraseUser, value) != nil {
 				return fmt.Errorf(
 					"remember requires an OS credential service; supply unlock input through "+
 						"environment or a passphrase file instead: %w",
