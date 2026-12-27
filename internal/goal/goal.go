@@ -130,9 +130,13 @@ func requestOf(task Task) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func (r *Record) unsettled() bool {
+	return r.Outcome == OutcomeNeedsPerson || r.Awaiting != ""
+}
+
 func savedRecord(dir string, task Task, baseCommit string) *Record {
 	record, err := readRecord(dir)
-	if err != nil || record.Request != requestOf(task) || record.Outcome == OutcomeNeedsPerson {
+	if err != nil || record.Request != requestOf(task) || record.unsettled() {
 		return nil
 	}
 	alreadyMerged := record.Outcome == OutcomeDelivered && task.Deliver == DeliverMerge &&
@@ -178,7 +182,7 @@ func refuseCheckedOutResult(ctx context.Context, task Task) error {
 		" or one of its worktrees; check out another branch there first")
 }
 
-func claim(stateDir, dir, id string, pending *Record) (func(), error) {
+func claim(stateDir, id string) (func(), error) {
 	if err := os.MkdirAll(stateDir, 0o750); err != nil {
 		return nil, err
 	}
@@ -194,19 +198,7 @@ func claim(stateDir, dir, id string, pending *Record) (func(), error) {
 		)
 	}
 	_ = lock.Close()
-	release := func() { _ = os.Remove(lockPath) }
-	if pending != nil {
-		return release, nil
-	}
-	if err := os.RemoveAll(dir); err != nil {
-		release()
-		return nil, err
-	}
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		release()
-		return nil, err
-	}
-	return release, nil
+	return func() { _ = os.Remove(lockPath) }, nil
 }
 
 type prepared struct {
@@ -250,6 +242,22 @@ func prepare(ctx context.Context, task Task, opts Options) (prepared, error) {
 	}, nil
 }
 
+func claimed(ctx context.Context, p *prepared) (kept, pending *Record, err error) {
+	if p.baseCommit, err = git(
+		ctx, p.task.Source, "rev-parse", "--verify", p.task.Base+"^{commit}",
+	); err != nil {
+		return nil, nil, err
+	}
+	pending = pendingRelease(*p)
+	if kept = p.kept(pending); kept != nil || pending != nil {
+		return kept, pending, nil
+	}
+	if err := os.RemoveAll(p.dir); err != nil {
+		return nil, nil, err
+	}
+	return nil, nil, os.MkdirAll(p.dir, 0o750)
+}
+
 func (p prepared) kept(pending *Record) *Record {
 	if record := savedRecord(p.dir, p.task, p.baseCommit); record != nil && !p.opts.Fresh {
 		_, _ = fmt.Fprintf(
@@ -277,15 +285,15 @@ func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	pending := pendingRelease(p)
-	if kept := p.kept(pending); kept != nil {
-		return kept, nil
-	}
-	release, err := claim(p.stateDir, p.dir, p.task.ID, pending)
+	release, err := claim(p.stateDir, p.task.ID)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
+	kept, pending, err := claimed(ctx, &p)
+	if err != nil || kept != nil {
+		return kept, err
+	}
 	record, err := p.finish(ctx, pending)
 	if err != nil {
 		return nil, err
