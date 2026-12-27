@@ -135,7 +135,7 @@ func (l *loop) askPlanner(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	l.countAgentRun(logPath)
+	l.countAgentRun(logPath, l.task.Planner)
 	const name = "the goal is turned into checks"
 	checker := "planner " + l.task.PlannerName
 	plan, ok := parsePlan(res)

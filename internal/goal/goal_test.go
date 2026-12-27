@@ -510,6 +510,28 @@ func TestLiveSiteThatFailsAfterReleaseIsRolledBack(t *testing.T) {
 	}
 }
 
+func (f *fixture) keepsWaiting(task Task, record *Record, before string) {
+	f.t.Helper()
+	branch := "refs/heads/" + record.Branch
+	task.Answer = ""
+	again := f.run(task, nil)
+	task.Answer = AnswerRelease
+	f.git(f.source, "update-ref", branch, before)
+	moved := f.run(task, nil)
+	f.all(
+		held{
+			again.Awaiting == awaitingRelease && again.Spent.AgentRuns == record.Spent.AgentRuns,
+			"a rerun without the answer did not return the waiting record",
+		},
+		held{
+			moved.Outcome == OutcomeNeedsPerson && moved.Awaiting == awaitingRelease &&
+				f.git(f.source, "rev-parse", branch) == before && f.main() == before,
+			"a branch that changed after the checks was released or removed: " + moved.Reason,
+		},
+	)
+	f.git(f.source, "update-ref", branch, record.Commit)
+}
+
 func TestProjectDeployCommandsReplaceTheLocalTarget(t *testing.T) {
 	f := newFixture(t)
 	hosting := t.TempDir()
@@ -548,6 +570,7 @@ func TestProjectDeployCommandsReplaceTheLocalTarget(t *testing.T) {
 	)
 	agentRuns := record.Spent.AgentRuns
 	task.Answer = AnswerRelease
+	f.keepsWaiting(task, record, before)
 	record = f.run(task, nil)
 	wantOutcome(t, record, OutcomeDelivered)
 	f.all(
@@ -555,13 +578,11 @@ func TestProjectDeployCommandsReplaceTheLocalTarget(t *testing.T) {
 		held{f.main() == record.Commit, "the base is not the approved commit"},
 	)
 	link, err := os.Readlink(filepath.Join(hosting, "live"))
-	if err != nil || !strings.HasSuffix(link, record.Commit[:10]) {
-		t.Fatalf("live = %q, %v", link, err)
-	}
 	entries, _ := os.ReadDir(hosting)
-	if len(entries) != 3 {
-		t.Fatalf("hosting holds %d entries, want live, previous and one release", len(entries))
-	}
+	f.all(
+		held{err == nil && strings.HasSuffix(link, record.Commit[:10]), "live = " + link},
+		held{len(entries) == 3, "hosting does not hold live, previous and one release"},
+	)
 }
 
 func TestEditedEvidenceIsNoticed(t *testing.T) {
