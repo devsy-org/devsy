@@ -81,6 +81,30 @@ In the command above:
 - The agent works in its own workspace. Build and tests run in a second, clean
   workspace the agent never saw.
 
+## Keep your key out of the agent's reach
+
+`--key` and `--allow-host` put the writer's and planner's workspaces under a
+[workspace limit](./limit-a-workspace) before the agent starts:
+
+```sh
+devsy agent run --goal 'Show a yearly price on the pricing page' --agent claude \
+  --key anthropic --allow-host registry.npmjs.org \
+  --check 'yearly=curl -fsS "$DEVSY_URL/pricing.html" | grep -q "a year"' \
+  --page /pricing.html
+```
+
+The writer and planner use the key through a proxy and cannot read it. They
+reach that key's API and the hosts you allow. Leave out `--pass-env` for that
+key. In a task file, set `workspace.keys` and `workspace.allowHosts`.
+
+The limit covers the writer's and planner's workspaces only. The workspaces
+that build and test the change hold no key, but they have normal network
+access and they run code the agent wrote. A reviewer runs on your computer and
+is not limited.
+
+The limit starts after a workspace is built. It needs a local Docker provider
+and is not available with `--on-this-machine`.
+
 ## Use a Git address or an existing workspace
 
 In Devsy 1.36.0 and later, add `--source https://git.example.com/team/site.git@main`
