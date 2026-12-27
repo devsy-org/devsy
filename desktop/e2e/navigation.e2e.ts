@@ -1,6 +1,6 @@
 import type { ElectronApplication, Page } from "@playwright/test"
 import { expect, test } from "@playwright/test"
-import { launchApp } from "./electron-app.js"
+import { launchApp, openSettingsSection } from "./electron-app.js"
 
 let app: ElectronApplication
 let page: Page
@@ -21,19 +21,19 @@ test.describe("Sidebar Navigation", () => {
   })
 
   test("should navigate to Providers page", async () => {
-    await page.click('[data-sidebar="sidebar"] a[href="#/providers"]')
+    await openSettingsSection(page, "#/providers")
     const heading = page.locator('[data-slot="sidebar-inset"] h1').first()
     await expect(heading).toContainText(/providers/i, { timeout: 5000 })
   })
 
   test("should navigate to Machines page", async () => {
-    await page.click('[data-sidebar="sidebar"] a[href="#/machines"]')
+    await openSettingsSection(page, "#/machines")
     const heading = page.locator('[data-slot="sidebar-inset"] h1').first()
     await expect(heading).toContainText(/machines/i, { timeout: 5000 })
   })
 
   test("should navigate to Contexts page", async () => {
-    await page.click('[data-sidebar="sidebar"] a[href="#/contexts"]')
+    await openSettingsSection(page, "#/contexts")
     const heading = page.locator('[data-slot="sidebar-inset"] h1').first()
     await expect(heading).toContainText(/contexts/i, { timeout: 5000 })
   })
@@ -48,7 +48,7 @@ test.describe("Sidebar Navigation", () => {
   })
 
   test("should navigate to SSH Keys page", async () => {
-    await page.click('[data-sidebar="sidebar"] a[href="#/ssh-keys"]')
+    await openSettingsSection(page, "#/ssh-keys")
     const heading = page.locator('[data-slot="sidebar-inset"] h1').first()
     await expect(heading).toContainText(/ssh keys/i, { timeout: 5000 })
   })
@@ -59,9 +59,9 @@ test.describe("Sidebar Navigation", () => {
     await expect(heading).toContainText(/settings/i, { timeout: 5000 })
   })
 
-  test("should navigate back to Dashboard", async () => {
+  test("should navigate back to the Inbox", async () => {
     await page.click('[data-sidebar="sidebar"] a[href="#/"]')
     const heading = page.locator('[data-slot="sidebar-inset"] h1').first()
-    await expect(heading).toContainText(/dashboard/i, { timeout: 5000 })
+    await expect(heading).toContainText(/inbox/i, { timeout: 5000 })
   })
 })

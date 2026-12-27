@@ -1,0 +1,204 @@
+import { derived } from "svelte/store"
+import type { Workspace } from "$lib/types/index.js"
+import { workspaceLabel } from "$lib/utils/workspaceLabel.js"
+import { type AgentTask, needsReview } from "$shared/agent-tasks.js"
+import { workspaceLogsRoute } from "$shared/app-route.js"
+import { type Comparison, comparisonNeedsReview } from "$shared/compare.js"
+import { latestAgentTasks } from "./agent-tasks.js"
+import { comparisons, userWorkspaces } from "./comparisons.js"
+import { setupFailures } from "./workspace-health.js"
+
+export type InboxGroup = "waiting" | "review" | "working" | "upcoming"
+
+export type InboxKind =
+  | "question"
+  | "problem"
+  | "changes"
+  | "working"
+  | "expiry"
+
+export interface InboxItem {
+  key: string
+  group: InboxGroup
+  kind: InboxKind
+  title: string
+  detail: string
+  note?: string
+  href: string
+  action: string
+  task?: AgentTask
+  workspace?: Workspace
+}
+
+const UPCOMING_MS = 7 * 24 * 60 * 60 * 1000
+
+function comparisonItems(comparison: Comparison): InboxItem[] {
+  const base = {
+    key: `compare-${comparison.name}`,
+    title: comparison.name,
+    note: "Comparing agents",
+    href: `/compare/${comparison.name}`,
+    action: "Open",
+  }
+  const waiting = comparison.candidates.find((c) => c.state === "waiting")
+  if (waiting)
+    return [
+      {
+        ...base,
+        group: "waiting",
+        kind: "question",
+        detail: `${waiting.id} is waiting for your answer`,
+      },
+    ]
+  if (comparison.running)
+    return [
+      {
+        ...base,
+        group: "working",
+        kind: "working",
+        detail: comparison.options.task,
+      },
+    ]
+  if (!comparisonNeedsReview(comparison)) return []
+  return [
+    {
+      ...base,
+      group: "review",
+      kind: "changes",
+      detail: "Agents finished. Review the results and keep one",
+    },
+  ]
+}
+
+function filesChanged(task: AgentTask): string {
+  const files = task.files === 1 ? "1 file" : `${task.files} files`
+  return `${files} changed, +${task.added} -${task.removed}`
+}
+
+function taskContent(
+  task: AgentTask,
+): Pick<InboxItem, "group" | "kind" | "detail" | "note"> | undefined {
+  if (task.status === "waiting")
+    return {
+      group: "waiting",
+      kind: "question",
+      detail: task.question ?? "The agent needs an answer",
+      note: task.task,
+    }
+  if (["failed", "no_login", "interrupted"].includes(task.status))
+    return {
+      group: "waiting",
+      kind: "problem",
+      detail:
+        task.status === "no_login"
+          ? "The agent is not signed in"
+          : (task.error ?? "The task did not finish"),
+      note: task.task,
+    }
+  if (task.status === "running")
+    return { group: "working", kind: "working", detail: task.task }
+  if (!needsReview(task)) return undefined
+  return {
+    group: "review",
+    kind: "changes",
+    detail: task.task,
+    note: filesChanged(task),
+  }
+}
+
+function taskItems(ws: Workspace, task: AgentTask | undefined): InboxItem[] {
+  if (!task || task.discarded) return []
+  const content = taskContent(task)
+  if (!content) return []
+  return [
+    {
+      ...content,
+      key: `task-${ws.id}`,
+      title: workspaceLabel(ws),
+      href: `/workspaces/${ws.id}`,
+      action: "Open",
+      task,
+      workspace: ws,
+    },
+  ]
+}
+
+function failedStartItems(ws: Workspace): InboxItem[] {
+  if (ws.status?.toLowerCase() !== "failed") return []
+  return [
+    {
+      key: `failed-${ws.id}`,
+      group: "waiting",
+      kind: "problem",
+      title: workspaceLabel(ws),
+      detail: "The last start failed",
+      href: `/workspaces/${ws.id}`,
+      action: "Open",
+      workspace: ws,
+    },
+  ]
+}
+
+function expiryItems(ws: Workspace, now: number): InboxItem[] {
+  if (!ws.expiresAt) return []
+  const left = new Date(ws.expiresAt).getTime() - now
+  if (!(left < UPCOMING_MS)) return []
+  const verb = ws.onExpiry === "delete" && !ws.imported ? "deleted" : "stopped"
+  const days = Math.max(1, Math.ceil(left / (24 * 60 * 60 * 1000)))
+  return [
+    {
+      key: `expiry-${ws.id}`,
+      group: "upcoming",
+      kind: "expiry",
+      title: workspaceLabel(ws),
+      detail:
+        days === 1
+          ? `Will be ${verb} within a day`
+          : `Will be ${verb} in ${days} days`,
+      href: `/workspaces/${ws.id}`,
+      action: "Open",
+      workspace: ws,
+    },
+  ]
+}
+
+export const inboxItems = derived(
+  [userWorkspaces, latestAgentTasks, setupFailures, comparisons],
+  ([$workspaces, $tasks, $setup, $comparisons]) => {
+    const now = Date.now()
+    const items = $workspaces.flatMap((ws) => {
+      const failure = $setup[ws.id]
+      const setup: InboxItem[] = failure
+        ? [
+            {
+              key: `setup-${ws.id}`,
+              group: "waiting",
+              kind: "problem",
+              title: workspaceLabel(ws),
+              detail: `${failure.hook} failed, so setup did not finish`,
+              href: workspaceLogsRoute(ws.id, {
+                context: ws.context ?? "default",
+                runId: failure.runId,
+                invocationId: failure.invocationId,
+              }),
+              action: "View output",
+              workspace: ws,
+            },
+          ]
+        : []
+      return [
+        ...failedStartItems(ws),
+        ...taskItems(ws, $tasks[ws.id]),
+        ...setup,
+        ...expiryItems(ws, now),
+      ]
+    })
+    return [...items, ...$comparisons.flatMap(comparisonItems)]
+  },
+)
+
+export const inboxCount = derived(
+  inboxItems,
+  ($items) =>
+    $items.filter((i) => i.group === "waiting" || i.group === "review").length,
+)

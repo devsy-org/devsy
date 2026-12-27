@@ -1,6 +1,10 @@
 import type { ElectronApplication, Page } from "@playwright/test"
 import { expect, test } from "@playwright/test"
-import { launchApp, resetMockState } from "./electron-app.js"
+import {
+  launchApp,
+  openSettingsSection,
+  resetMockState,
+} from "./electron-app.js"
 
 let app: ElectronApplication
 let page: Page
@@ -54,7 +58,7 @@ test("shares lifecycle progress across actions, navigation and window reload", a
   await finished()
   await invoke("workspace_delete", { workspaceId: id })
   await expect(row()).toContainText("Deleting")
-  await page.click('[data-sidebar="sidebar"] a[href="#/machines"]')
+  await openSettingsSection(page, "#/machines")
   await page.click('[data-sidebar="sidebar"] a[href="#/workspaces"]')
   await expect(row()).toContainText("Deleting")
   await page.reload()

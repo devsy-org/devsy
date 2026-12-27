@@ -17,14 +17,14 @@ import {
   providersLoading,
 } from "$lib/stores/providers.js"
 import { workspaces, workspacesLoading } from "$lib/stores/workspaces.js"
-import DashboardPage from "./DashboardPage.svelte"
+import InboxPage from "./InboxPage.svelte"
 
 function show(list: Parameters<typeof providers.set>[0]) {
   providers.set(list)
   providersLoading.set(false)
   workspacesLoading.set(false)
   machinesLoading.set(false)
-  render(DashboardPage)
+  render(InboxPage)
 }
 
 afterEach(() => {
@@ -35,7 +35,7 @@ afterEach(() => {
   providersLoadError.set(undefined)
 })
 
-describe("DashboardPage first run", () => {
+describe("InboxPage first run", () => {
   it("asks for a provider when there are none", () => {
     show([])
     expect(screen.getByText("Add a provider to get started")).toBeTruthy()
@@ -61,7 +61,7 @@ describe("DashboardPage first run", () => {
   })
 })
 
-describe("DashboardPage needs attention", () => {
+describe("InboxPage items", () => {
   it("lists failed starts, near expiry and comparisons to review", async () => {
     workspaces.set([
       { id: "payments", status: "Failed" },
@@ -89,9 +89,9 @@ describe("DashboardPage needs attention", () => {
         "Agents finished. Review the results and keep one",
       ),
     ).toBeTruthy()
-    expect(
-      document.querySelectorAll('[data-slot="dashboard-attention-item"]'),
-    ).toHaveLength(3)
+    expect(document.querySelectorAll('[data-slot="inbox-item"]')).toHaveLength(
+      3,
+    )
   })
 
   it("stays out of the way when nothing is wrong", () => {
@@ -99,6 +99,6 @@ describe("DashboardPage needs attention", () => {
       typeof workspaces.set
     >[0])
     show([{ name: "docker", state: { initialized: true } }])
-    expect(screen.queryByText("Needs attention")).toBeNull()
+    expect(screen.queryByText("Waiting on you")).toBeNull()
   })
 })
