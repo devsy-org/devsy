@@ -44,6 +44,14 @@ export async function launchApp(): Promise<{
   return { app, page }
 }
 
+export async function openSettingsSection(
+  page: Page,
+  href: string,
+): Promise<void> {
+  await page.click('[data-sidebar="sidebar"] a[href="#/settings"]')
+  await page.click(`nav[aria-label="Settings"] a[href="${href}"]`)
+}
+
 export function resetMockState(): void {
   try {
     unlinkSync(join(tmpdir(), "devsy-mock-state.json"))

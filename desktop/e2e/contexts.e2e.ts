@@ -3,7 +3,11 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { ElectronApplication, Page } from "@playwright/test"
 import { expect, test } from "@playwright/test"
-import { launchApp, resetMockState } from "./electron-app.js"
+import {
+  launchApp,
+  openSettingsSection,
+  resetMockState,
+} from "./electron-app.js"
 
 let app: ElectronApplication
 let page: Page
@@ -11,7 +15,7 @@ let page: Page
 test.beforeAll(async () => {
   resetMockState()
   ;({ app, page } = await launchApp())
-  await page.click('[data-sidebar="sidebar"] a[href="#/contexts"]')
+  await openSettingsSection(page, "#/contexts")
   await page
     .locator('[data-slot="sidebar-inset"] h1')
     .first()

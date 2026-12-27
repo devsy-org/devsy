@@ -1,5 +1,6 @@
 <script lang="ts">
 import {
+  GitCompareArrows,
   LayoutDashboard,
   Box,
   Plug,
@@ -46,6 +47,7 @@ const NAV_ICONS: Record<string, typeof LayoutDashboard> = {
   "nav-env": Braces,
   "nav-terminals": SquareTerminal,
   "nav-ssh-keys": KeyRound,
+  "nav-compare": GitCompareArrows,
   "nav-settings": Settings,
 }
 
@@ -54,8 +56,8 @@ let allItems = $derived.by(() => {
   const items: PaletteItem[] = [
     {
       id: "nav-dashboard",
-      label: "Dashboard",
-      description: "Go to dashboard",
+      label: "Inbox",
+      description: "What needs you",
       category: "Navigation",
       href: "/",
     },
@@ -121,6 +123,13 @@ let allItems = $derived.by(() => {
       description: "Terminal sessions",
       category: "Navigation",
       href: "/terminals",
+    },
+    {
+      id: "nav-compare",
+      label: "Compare agents",
+      description: "Run several agents on one task",
+      category: "Navigation",
+      href: "/compare",
     },
     {
       id: "nav-ssh-keys",

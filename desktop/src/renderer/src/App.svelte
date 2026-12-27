@@ -5,6 +5,9 @@ import { onMount, onDestroy } from "svelte"
 import AppImageIntegrationPrompt from "$lib/components/layout/AppImageIntegrationPrompt.svelte"
 import SecretUnlockDialog from "$lib/components/layout/SecretUnlockDialog.svelte"
 import ExpiryDialog from "$lib/components/layout/ExpiryDialog.svelte"
+import SettingsNav, {
+  isSettingsPath,
+} from "$lib/components/layout/SettingsNav.svelte"
 import Sidebar from "$lib/components/layout/Sidebar.svelte"
 import ThemeSwitcher from "$lib/components/layout/ThemeSwitcher.svelte"
 import NotificationHistory from "$lib/components/layout/NotificationHistory.svelte"
@@ -48,7 +51,7 @@ import {
   bindDialogOpener,
 } from "$lib/components/update/update-toasts.js"
 
-import DashboardPage from "./pages/DashboardPage.svelte"
+import InboxPage from "./pages/InboxPage.svelte"
 import WorkspacesPage from "./pages/WorkspacesPage.svelte"
 import WorkspaceDetailPage from "./pages/WorkspaceDetailPage.svelte"
 import ProvidersPage from "./pages/ProvidersPage.svelte"
@@ -67,7 +70,7 @@ import CompareDetailPage from "./pages/CompareDetailPage.svelte"
 import NotFoundPage from "./pages/NotFoundPage.svelte"
 
 const routes = {
-  "/": DashboardPage,
+  "/": InboxPage,
   "/workspaces": WorkspacesPage,
   "/workspace/new": WorkspacesPage,
   "/workspaces/:id": WorkspaceDetailPage,
@@ -97,13 +100,7 @@ let unsubscribeToasts: (() => void) | null = null
 const NAV_KEYS: Record<string, string> = {
   1: "/",
   2: "/workspaces",
-  3: "/providers",
-  4: "/machines",
-  5: "/contexts",
-  6: "/variables?tab=secrets",
-  7: "/variables?tab=env",
-  8: "/terminals",
-  9: "/ssh-keys",
+  3: "/terminals",
   0: "/settings",
 }
 
@@ -246,7 +243,14 @@ onDestroy(() => {
     </header>
 
     <main class="flex min-h-0 flex-1 flex-col overflow-hidden p-6">
-      <Router {routes} />
+      <div class="flex min-h-0 flex-1 gap-8">
+        {#if isSettingsPath($location)}
+          <SettingsNav />
+        {/if}
+        <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <Router {routes} />
+        </div>
+      </div>
     </main>
   </SidebarUI.Inset>
 
