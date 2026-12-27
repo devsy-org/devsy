@@ -16,10 +16,9 @@ jobs:
       matrix:
         include:
           - runner: ubuntu-latest
-          - runner: macos-latest
           - runner: windows-latest
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ matrix.runner == 'ubuntu-latest' && 20 || 40 }}
+    timeout-minutes: ${{ matrix.runner == 'ubuntu-latest' && 30 || 40 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/host-features
@@ -35,9 +34,6 @@ jobs:
         shell: bash
         run: |
           OS=$(echo "${{ runner.os }}" | tr '[:upper:]' '[:lower:]')
-          if [ "$OS" == "macos" ]; then
-            OS="darwin"
-          fi
           echo "runner_os=$OS" >> "$GITHUB_OUTPUT"
 
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
@@ -46,10 +42,93 @@ jobs:
           version: "~> v2"
           args: >-
             build --id devsy-${{ steps.os.outputs.runner_os }} --snapshot
-            ${{ runner.os == 'Linux' && '--id devsy-agent' || '' }}
+            ${{ runner.os == 'Linux' && '--id devsy-darwin --id devsy-agent' || '' }}
         env:
           DEVSY_CLI_VERSION: ${{ inputs.tag || github.ref_name }}
           DEVSY_ANALYTICS_KEY: ${{ secrets.DEVSY_POSTHOG_API_KEY }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: devsy-${{ steps.os.outputs.runner_os }}
+          path: |
+            dist/devsy-${{ steps.os.outputs.runner_os }}_*/devsy-${{ steps.os.outputs.runner_os }}-*
+            dist/devsy-agent_*/devsy-agent-*
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: runner.os == 'Linux'
+        with:
+          name: unsigned-darwin-cli
+          path: dist/devsy-darwin_*/devsy-darwin-*
+          if-no-files-found: error
+
+  build-desktop:
+    name: Build Desktop App (${{ matrix.name }})
+    needs: build-cli
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            os: ubuntu-latest
+            go-os: linux
+            go-arch: amd64
+            builder-args: --linux
+          - name: macos
+            os: macos-latest
+            go-os: darwin
+            builder-args: --mac
+          - name: windows-x64
+            os: windows-2022
+            go-os: windows
+            go-arch: amd64
+            builder-args: --win
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.go-os == 'darwin' && 110 || 45 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: ./.github/actions/relocate-tmp
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+
+      - name: get operating system lowercase
+        id: os
+        shell: bash
+        run: |
+          OS=$(echo "${{ runner.os }}" | tr '[:upper:]' '[:lower:]')
+          if [ "$OS" == "macos" ]; then
+            OS="darwin"
+          fi
+          echo "runner_os=$OS" >> "$GITHUB_OUTPUT"
+
+      - name: download CLI artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: devsy-*
+          path: ${{ runner.temp }}/devsy-bin/
+          merge-multiple: true
+
+      - name: download unsigned macOS CLI binaries
+        if: runner.os == 'macOS'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: unsigned-darwin-cli
+          path: ${{ runner.temp }}/devsy-bin/
+
+      - name: inventory and flatten CLI artifacts
+        shell: bash
+        run: |
+          go run ./hack/release_artifacts inventory --dir "${{ runner.temp }}/devsy-bin" --flatten
 
       - name: sign and notarize macOS CLI binaries
         if: runner.os == 'macOS'
@@ -87,7 +166,7 @@ jobs:
           fi
 
           mkdir "$work/notarize"
-          for binary in dist/devsy-darwin_*/devsy-darwin-*; do
+          for binary in "$RUNNER_TEMP"/devsy-bin/devsy-darwin-{amd64,arm64}; do
             codesign --force --options runtime --timestamp --identifier sh.devsy.cli \
               --keychain "$keychain" --sign "$identity" "$binary"
             codesign --verify --strict --verbose=2 "$binary"
@@ -105,74 +184,22 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: devsy-${{ steps.os.outputs.runner_os }}
-          path: |
-            dist/devsy-${{ steps.os.outputs.runner_os }}_*/devsy-${{ steps.os.outputs.runner_os }}-*
-            dist/devsy-agent_*/devsy-agent-*
-
-  build-desktop:
-    name: Build Desktop App (${{ matrix.name }})
-    needs: build-cli
-    permissions:
-      contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: linux-x64
-            os: ubuntu-latest
-            go-os: linux
-            go-arch: amd64
-            builder-args: --linux
-          - name: macos
-            os: macos-latest
-            go-os: darwin
-            builder-args: --mac
-          - name: windows-x64
-            os: windows-2022
-            go-os: windows
-            go-arch: amd64
-            builder-args: --win
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.go-os == 'darwin' && 80 || 45 }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - uses: ./.github/actions/relocate-tmp
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: 26
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version-file: go.mod
-
-      - name: get operating system lowercase
-        id: os
+      - name: collect signed macOS CLI release assets
+        if: runner.os == 'macOS'
         shell: bash
         run: |
-          OS=$(echo "${{ runner.os }}" | tr '[:upper:]' '[:lower:]')
-          if [ "$OS" == "macos" ]; then
-            OS="darwin"
-          fi
-          echo "runner_os=$OS" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/darwin-cli"
+          cp "$RUNNER_TEMP"/devsy-bin/devsy-darwin-{amd64,arm64} "$RUNNER_TEMP/darwin-cli/"
+          go run ./hack/release_artifacts compress --dir "$RUNNER_TEMP/darwin-cli"
 
-      - name: download CLI artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - name: upload signed macOS CLI release assets
+        if: runner.os == 'macOS'
+        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
         with:
-          pattern: devsy-*
-          path: ${{ runner.temp }}/devsy-bin/
-          merge-multiple: true
-
-      - name: inventory and flatten CLI artifacts
-        shell: bash
-        run: |
-          go run ./hack/release_artifacts inventory --dir "${{ runner.temp }}/devsy-bin" --flatten
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          draft: true
+          files: ${{ runner.temp }}/darwin-cli/*
 
       - name: stage embedded CLI binary
         if: runner.os != 'macOS'
