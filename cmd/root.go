@@ -7,9 +7,9 @@ import (
 
 	agentcmd "github.com/devsy-org/devsy/cmd/agent"
 	"github.com/devsy-org/devsy/cmd/batch"
+	"github.com/devsy-org/devsy/cmd/branch"
 	"github.com/devsy-org/devsy/cmd/ci"
 	"github.com/devsy-org/devsy/cmd/cliruntime"
-	"github.com/devsy-org/devsy/cmd/compare"
 	"github.com/devsy-org/devsy/cmd/completion"
 	cliconfig "github.com/devsy-org/devsy/cmd/config"
 	"github.com/devsy-org/devsy/cmd/container"
@@ -35,13 +35,13 @@ import (
 	trustcmd "github.com/devsy-org/devsy/cmd/trust"
 	"github.com/devsy-org/devsy/cmd/update"
 	wsCmdPkg "github.com/devsy-org/devsy/cmd/workspace"
-	"github.com/devsy-org/devsy/pkg/clihelp"
+	"github.com/devsy-org/devsy/internal/clihelp"
+	"github.com/devsy-org/devsy/internal/exitcode"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/flatpak"
+	"github.com/devsy-org/devsy/internal/pool/probe"
+	"github.com/devsy-org/devsy/internal/version"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/exitcode"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/flatpak"
-	"github.com/devsy-org/devsy/pkg/pool/probe"
-	"github.com/devsy-org/devsy/pkg/version"
 	"github.com/spf13/cobra"
 )
 
@@ -145,6 +145,7 @@ func BuildRoot() (*cobra.Command, *flags.GlobalFlags) {
 	}
 
 	registerSubcommands(rootCmd, globalFlags)
+	addRetiredCommands(rootCmd)
 	rootCmd.InitDefaultCompletionCmd()
 	rejectUnknownSubcommands(rootCmd)
 
@@ -155,7 +156,7 @@ func registerSubcommands(rootCmd *cobra.Command, globalFlags *flags.GlobalFlags)
 	rootCmd.AddCommand(
 		agentcmd.NewAgentCmd(globalFlags),
 		batch.NewBatchCmd(globalFlags),
-		compare.NewCompareCmd(globalFlags),
+		branch.NewBranchCmd(globalFlags),
 		ci.NewCICmd(globalFlags),
 		repro.NewReproCmd(globalFlags),
 		cliconfig.NewConfigCmd(globalFlags),

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/devsy-org/devsy/pkg/types"
+	"github.com/devsy-org/devsy/internal/types"
 )
 
 func objectKeyOrder(data []byte, field string) ([]string, error) {

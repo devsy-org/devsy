@@ -8,10 +8,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/agent/tunnel"
+	"github.com/devsy-org/devsy/internal/agent/tunnel"
+	"github.com/devsy-org/devsy/internal/terminal"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/ssh"
-	"github.com/devsy-org/devsy/pkg/terminal"
 	"golang.org/x/term"
 )
 

@@ -3,9 +3,9 @@ package machine
 import (
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/types"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/types"
 )
 
 func TestMaskMachineOptions_RedactsPasswordAndRemovesHidden(t *testing.T) {

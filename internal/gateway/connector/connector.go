@@ -9,9 +9,9 @@ import (
 	"fmt"
 
 	"github.com/devsy-org/devsy/internal/gateway"
+	"github.com/devsy-org/devsy/internal/tunnel"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/tunnel"
 	"github.com/devsy-org/devsy/pkg/workspace"
 )
 

@@ -3,13 +3,11 @@ title: Devsy analytics
 sidebar_label: Devsy analytics
 ---
 
-Devsy analytics is on by default. The Devsy CLI and the desktop app send usage data to an outside analytics service. It shows which commands, providers and IDEs people use and which errors they hit. Each event carries an ID that links events from the same installation, and the service can estimate a location from the IP address of the request.
-
-Devsy analytics does not send workspace names, paths, hostnames, source URLs, command arguments, secrets or error messages. A provider that you named yourself is reported as `custom`.
+Devsy analytics is on by default. To turn it off in the desktop app, open **Settings > Privacy** and turn off **Send usage data**. This covers the app and the CLI commands it starts, but not the CLI in your terminal.
 
 ### Turn Devsy analytics off
 
-Set one of these in the environment of the CLI:
+To turn it off in your terminal, set one of these in the environment of the CLI:
 
 ```sh
 export DO_NOT_TRACK=1
@@ -32,7 +30,13 @@ The CLI also sends nothing in these cases:
 - A well-known CI variable is set: `CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `CIRCLECI`, `TRAVIS`, `TEAMCITY_VERSION` or `BITBUCKET_BUILD_NUMBER`. This does not apply to a command that the desktop app or a platform runner starts.
 - The binary is a development build.
 
-In the desktop app of Devsy 1.33.0 or later, turn off **Send usage data** under **Settings > Privacy**. This covers the app and the CLI commands it starts, but not the CLI in your terminal. The app also sends nothing when the current context has `TELEMETRY=false`, or when `DO_NOT_TRACK` or `DEVSY_DISABLE_TELEMETRY` is set as above.
+The desktop app also sends nothing when the current context has `TELEMETRY=false`, or when `DO_NOT_TRACK` or `DEVSY_DISABLE_TELEMETRY` is set as above.
+
+### What Devsy collects
+
+The Devsy CLI and the desktop app send usage data to an outside analytics service. It shows which commands, providers and IDEs people use and which errors they hit. Each event carries an ID that links events from the same installation, and the service can estimate a location from the IP address of the request.
+
+Devsy analytics does not send workspace names, paths, hostnames, source URLs, command arguments, secrets or error messages. A provider that you named yourself is reported as `custom`.
 
 ### Workspaces
 

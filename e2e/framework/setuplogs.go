@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/workspacelogs"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/workspacelogs"
 )
 
 // DevsySetupLogs runs `workspace logs --source setup` and returns stdout and stderr.

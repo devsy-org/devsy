@@ -29,6 +29,9 @@ mac:
   category: public.app-category.developer-tools
   icon: resources/icon.icns
   artifactName: Devsy_${os}_${arch}.${ext}
+  files:
+    - "!node_modules/node-pty/bin/**"
+    - "!node_modules/node-pty/prebuilds/!(darwin-${arch})/**"
   # Architecture is selected by the CLI flag (--arm64 / --x64) at the
   # invocation in .github/workflows/release.yml so each matrix entry
   # produces exactly one .dmg + .zip pair for its arch.

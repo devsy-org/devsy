@@ -9,15 +9,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/options"
+	"github.com/devsy-org/devsy/internal/secretmask"
+	"github.com/devsy-org/devsy/internal/transport"
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/logging/redact"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/options"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/secretmask"
-	"github.com/devsy-org/devsy/pkg/transport"
-	"github.com/devsy-org/devsy/pkg/types"
 )
 
 func NewMachineClient(

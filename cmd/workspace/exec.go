@@ -5,19 +5,22 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/devsy-org/devsy/cmd/completion"
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/devcontainer"
+	"github.com/devsy-org/devsy/internal/docker"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/netlimit"
+	"github.com/devsy-org/devsy/internal/output"
+	"github.com/devsy-org/devsy/internal/status"
+	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/devcontainer"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/docker"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/output"
-	"github.com/devsy-org/devsy/pkg/status"
 	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -217,6 +220,9 @@ func (cmd *ExecCmd) runWithWorkspace(ctx context.Context, args []string) error {
 	}
 	probedEnv := runtime.ProbeEnv(ctx, target, userEnvProbe)
 	envMap := workspace2.BuildExecEnv(result, cmd.RemoteEnv, probedEnv)
+	if err := addLimitEnv(client, envMap, cmd.RemoteEnv); err != nil {
+		return err
+	}
 
 	return cmd.execAndReport(ctx, execOpts{
 		runtime: runtime,
@@ -228,6 +234,25 @@ func (cmd *ExecCmd) runWithWorkspace(ctx context.Context, args []string) error {
 		RemoteUser:            user,
 		RemoteWorkspaceFolder: workdir,
 	})
+}
+
+func addLimitEnv(
+	client client2.BaseWorkspaceClient,
+	env map[string]string,
+	given []string,
+) error {
+	state, err := netlimit.Load(client.Context(), client.Workspace())
+	if err != nil || state == nil {
+		return err
+	}
+	for name, value := range netlimit.Environment(state.Keys) {
+		if !slices.ContainsFunc(given, func(a string) bool {
+			return strings.HasPrefix(a, name+"=")
+		}) {
+			env[name] = value
+		}
+	}
+	return nil
 }
 
 func (cmd *ExecCmd) execAndReport(

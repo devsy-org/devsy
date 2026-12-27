@@ -262,9 +262,7 @@ func TestUpdateWorkspaceResult_NilMergedConfig(t *testing.T) {
 
 	got := loadWorkspaceResult(t, newName)
 
-	// Container path unchanged
-	assert.Equal(t, testContainerWSFolder, got.SubstitutionContext.ContainerWorkspaceFolder)
-	// Host-side path updated
+	assert.Equal(t, "/workspaces/ws-new", got.SubstitutionContext.ContainerWorkspaceFolder)
 	assert.Equal(t, "/home/user/ws-new", got.SubstitutionContext.LocalWorkspaceFolder)
 	assert.Contains(t, got.SubstitutionContext.WorkspaceMount, "/home/user/ws-new")
 }
@@ -390,4 +388,71 @@ func TestUpdateWorkspaceResult_RawJSON(t *testing.T) {
 	assert.Contains(t, got.SubstitutionContext.WorkspaceMount, "/home/user/new-ws")
 	require.NotNil(t, got.MergedConfig.WorkspaceMount)
 	assert.Contains(t, *got.MergedConfig.WorkspaceMount, "/home/user/new-ws")
+}
+
+func TestUpdateWorkspaceResult_DefaultContainerFolderFollowsTheName(t *testing.T) {
+	setupTestPathManager(t)
+
+	oldName := "t1"
+	newName := "renamed"
+
+	writeWorkspaceResult(t, newName, &devcontainerconfig.Result{
+		SubstitutionContext: &devcontainerconfig.SubstitutionContext{
+			ContainerWorkspaceFolder: "/workspaces/t1",
+			LocalWorkspaceFolder:     "/home/user/project",
+			WorkspaceMount:           "type=bind,source=/home/user/project,target=/workspaces/t1",
+		},
+		MergedConfig: &devcontainerconfig.MergedDevContainerConfig{},
+	})
+
+	updateWorkspaceResult(&config.Config{DefaultContext: testDefaultContext}, oldName, newName)
+
+	got := loadWorkspaceResult(t, newName)
+	assert.Equal(t, "/workspaces/renamed", got.WorkspaceFolder())
+	assert.Equal(t, "/workspaces/renamed", ResolveExecWorkdir(got, newName))
+	assert.Equal(t,
+		"type=bind,source=/home/user/project,target=/workspaces/renamed",
+		got.SubstitutionContext.WorkspaceMount,
+	)
+	assert.Equal(t, "/home/user/project", got.SubstitutionContext.LocalWorkspaceFolder)
+}
+
+func TestUpdateWorkspaceResult_ConfiguredMountTargetIsKept(t *testing.T) {
+	setupTestPathManager(t)
+
+	mount := "type=bind,source=/home/user/project,target=/workspaces/t1"
+	raw := &devcontainerconfig.DevContainerConfig{}
+	raw.WorkspaceMount = &mount
+	writeWorkspaceResult(t, "renamed", &devcontainerconfig.Result{
+		DevContainerConfigWithPath: &devcontainerconfig.DevContainerConfigWithPath{Config: raw},
+		SubstitutionContext: &devcontainerconfig.SubstitutionContext{
+			ContainerWorkspaceFolder: "/workspaces/t1",
+			LocalWorkspaceFolder:     testProjectPath,
+			WorkspaceMount:           mount,
+		},
+		MergedConfig: &devcontainerconfig.MergedDevContainerConfig{},
+	})
+
+	updateWorkspaceResult(&config.Config{DefaultContext: testDefaultContext}, "t1", "renamed")
+
+	got := loadWorkspaceResult(t, "renamed")
+	assert.Equal(t, "/workspaces/t1", got.SubstitutionContext.ContainerWorkspaceFolder)
+	assert.Equal(t, mount, got.SubstitutionContext.WorkspaceMount)
+}
+
+func TestUpdateWorkspaceResult_LongerNameWithSamePrefixKeepsItsFolder(t *testing.T) {
+	setupTestPathManager(t)
+
+	writeWorkspaceResult(t, "renamed", &devcontainerconfig.Result{
+		SubstitutionContext: &devcontainerconfig.SubstitutionContext{
+			ContainerWorkspaceFolder: "/workspaces/t10",
+			LocalWorkspaceFolder:     "/home/user/project",
+			WorkspaceMount:           "type=bind,source=/home/user/project,target=/workspaces/t10",
+		},
+	})
+
+	updateWorkspaceResult(&config.Config{DefaultContext: testDefaultContext}, "t1", "renamed")
+
+	got := loadWorkspaceResult(t, "renamed")
+	assert.Equal(t, "/workspaces/t10", got.SubstitutionContext.ContainerWorkspaceFolder)
 }

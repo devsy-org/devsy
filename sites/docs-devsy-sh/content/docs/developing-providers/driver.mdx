@@ -9,7 +9,7 @@ Built-in drivers: `docker`, `kubernetes`, `apple`, `microsandbox` and `custom`. 
 
 ## Docker driver
 
-The Docker driver is the default. Devsy runs the container defined in a [devcontainer.json](../developing-in-workspaces/devcontainer-json.mdx) through Docker inside the provider environment. For [machine providers](../managing-providers/what-are-providers.mdx), that environment is a VM.
+The Docker driver is the default. Devsy runs the container defined in a [devcontainer.json](../developing-in-workspaces/devcontainer-json.mdx) through Docker inside the provider environment. For [machine providers](../getting-started/where-workspaces-run.mdx#providers-and-machines), that environment is a VM.
 
 Optional settings:
 
@@ -38,7 +38,28 @@ agent:
 
 The Kubernetes driver deploys the workspace to a Kubernetes cluster. A provider can start a remote cluster or namespace, connect to it, and create the workspace there. Devsy also ships a default Kubernetes provider that uses the local Kubernetes config file.
 
-Options for the Kubernetes driver:
+### Example Kubernetes provider
+
+Save this provider as `simple-kubernetes.yaml` to run a workspace in the current kube context:
+
+```yaml
+name: simple-kubernetes
+version: v0.0.1
+agent:
+  containerInactivityTimeout: 10m
+  local: true
+  driver: kubernetes
+  kubernetes:
+    diskSize: 20Gi
+    createNamespace: true
+exec:
+  command: |-
+    "${DEVSY}" internal sh -c "${COMMAND}"
+```
+
+Add the provider with `devsy provider add ./simple-kubernetes.yaml`.
+
+### Kubernetes options
 - **kubernetesContext**: kube context to use. If empty, Devsy uses the current context.
 - **kubernetesConfig**: path to the kube config file. If empty, Devsy uses the default config or `$KUBECONFIG`.
 - **kubernetesNamespace**: namespace to use. If empty, Devsy uses the current namespace or the `default` namespace.
@@ -77,27 +98,6 @@ Devsy builds images in Kubernetes without Docker through the `dockerless` build 
 For a prebuilt `image` in `devcontainer.json`, the Kubernetes driver can read the image configuration from a local file instead of requesting it from the registry. See [Kubernetes registry access](../managing-providers/kubernetes-registry-access.mdx) for the file format, setup, and limitations.
 
 A driver that supports supplied image details implements the `ImageDetails` capability method. It takes an `ImageDetailsRequest` with `ImageName` and `UnsupportedReason` and returns validated `ImageDetails` or an error. It returns `nil, nil` only when the option is unset. Validate the configured input for the requested image before use. Unsupported combinations and invalid files return errors and must not fall back to registry inspection.
-
-### Example Kubernetes provider
-
-Example provider that runs a workspace in the current kube context:
-
-```yaml
-name: simple-kubernetes
-version: v0.0.1
-agent:
-  containerInactivityTimeout: 10m
-  local: true
-  driver: kubernetes
-  kubernetes:
-    diskSize: 20Gi
-    createNamespace: true
-exec:
-  command: |-
-    "${DEVSY}" internal sh -c "${COMMAND}"
-```
-
-Add the provider with `devsy provider add ./simple-kubernetes.yaml`.
 
 ## Apple driver
 

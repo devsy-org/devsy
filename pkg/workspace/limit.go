@@ -1,0 +1,82 @@
+package workspace
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/devsy-org/devsy/internal/devcontainer"
+	"github.com/devsy-org/devsy/internal/netlimit"
+	client2 "github.com/devsy-org/devsy/pkg/client"
+	"github.com/devsy-org/devsy/pkg/config"
+	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/provider"
+)
+
+var errNotLocalDocker = errors.New(
+	"only workspaces that run in Docker on this computer can be limited for now",
+)
+
+type Limitable struct {
+	Docker      netlimit.CLI
+	Container   string
+	Running     bool
+	DownloadURL string
+}
+
+func FindLimitable(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+) (Limitable, error) {
+	var found Limitable
+	full, ok := client.(client2.WorkspaceClient)
+	if !ok {
+		return found, errNotLocalDocker
+	}
+	_, info, err := full.AgentInfo(provider.CLIOptions{})
+	if err != nil {
+		return found, err
+	}
+	if !info.Agent.IsDockerDriver() || info.Agent.Local != config.BoolTrue {
+		return found, errNotLocalDocker
+	}
+	found.Docker = netlimit.CLI{Path: info.Agent.Docker.Path}
+	found.DownloadURL = info.Agent.DownloadURL
+	runtime := NewDockerRuntime(client.WorkspaceConfig(), "")
+	runtime.localAgentDataPath = &info.Agent.DataPath
+	details, err := runtime.helper.FindDevContainer(
+		ctx, []string{config.DevcontainerIDLabel + "=" +
+			devcontainer.GetRunnerIDFromWorkspace(client.WorkspaceConfig())},
+	)
+	if err != nil {
+		return found, fmt.Errorf("find the workspace container: %w", err)
+	}
+	if details != nil {
+		found.Container = details.ID
+		found.Running = details.State.Status == devcconfig.ContainerStatusRunning
+	}
+	return found, nil
+}
+
+func LiftLimit(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+	state *netlimit.State,
+) error {
+	found, err := FindLimitable(ctx, client)
+	if err != nil {
+		return err
+	}
+	if found.Container == "" {
+		return netlimit.RemoveProxy(ctx, found.Docker, state)
+	}
+	if !found.Running {
+		if _, err := found.Docker.Run(ctx, nil, "start", found.Container); err != nil {
+			return fmt.Errorf("start the workspace: %w", err)
+		}
+		defer func() {
+			_, _ = found.Docker.Run(context.WithoutCancel(ctx), nil, "stop", found.Container)
+		}()
+	}
+	return netlimit.Lift(ctx, found.Docker, state, found.Container)
+}

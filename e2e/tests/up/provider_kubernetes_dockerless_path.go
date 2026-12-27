@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/e2e/framework"
-	"github.com/devsy-org/devsy/pkg/driver/kubernetes"
-	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/internal/driver/kubernetes"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"

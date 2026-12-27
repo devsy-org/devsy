@@ -6,9 +6,9 @@ import (
 	"os"
 
 	"github.com/devsy-org/devsy/internal/dotfiles"
+	"github.com/devsy-org/devsy/internal/ide/opener"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/ide/opener"
 	"github.com/devsy-org/devsy/pkg/log"
 	devssh "github.com/devsy-org/devsy/pkg/ssh"
 	workspace2 "github.com/devsy-org/devsy/pkg/workspace"

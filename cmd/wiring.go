@@ -3,10 +3,10 @@ package cmd
 import (
 	"sync"
 
-	"github.com/devsy-org/devsy/pkg/image"
-	"github.com/devsy-org/devsy/pkg/image/cloudauth"
-	"github.com/devsy-org/devsy/pkg/secrets"
-	"github.com/devsy-org/devsy/pkg/secrets/sopsdecrypt"
+	"github.com/devsy-org/devsy/internal/image"
+	"github.com/devsy-org/devsy/internal/image/cloudauth"
+	"github.com/devsy-org/devsy/internal/secrets"
+	"github.com/devsy-org/devsy/internal/secrets/sopsdecrypt"
 )
 
 var wireHostLibraries = sync.OnceFunc(func() {

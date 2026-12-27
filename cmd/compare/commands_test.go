@@ -61,7 +61,7 @@ func TestRunRejectsATaskGivenTwice(t *testing.T) {
 func TestCancelWithoutARunSaysSo(t *testing.T) {
 	saved(t)
 
-	assert.NoError(t, execute(t, "cancel", "demo"))
+	assert.NoError(t, execute(t, "stop", "demo"))
 }
 
 func TestUnknownCandidateNamesTheOnesThatExist(t *testing.T) {

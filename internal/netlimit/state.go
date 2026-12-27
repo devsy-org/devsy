@@ -1,0 +1,81 @@
+package netlimit
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/devsy-org/devsy/internal/atomicfile"
+	"github.com/devsy-org/devsy/internal/pool/poolconfig"
+	"github.com/devsy-org/devsy/pkg/provider"
+)
+
+const stateFile = "limit.json"
+
+type State struct {
+	UID    string                 `json:"uid"`
+	Docker string                 `json:"docker,omitempty"`
+	Allow  []poolconfig.AllowRule `json:"allow,omitempty"`
+	Keys   []Key                  `json:"keys,omitempty"`
+	Open   []string               `json:"openNetworks,omitempty"`
+}
+
+func statePath(context, workspaceID string) (string, error) {
+	dir, err := provider.GetWorkspaceDir(context, workspaceID)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, stateFile), nil
+}
+
+func Load(context, workspaceID string) (*State, error) {
+	path, err := statePath(context, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(filepath.Clean(path))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil //nolint:nilnil // no state means the workspace has no limit
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read workspace limits: %w", err)
+	}
+	state := &State{}
+	if err := json.Unmarshal(data, state); err != nil {
+		return nil, fmt.Errorf("read workspace limits from %s: %w", path, err)
+	}
+	return state, nil
+}
+
+func (s *State) Save(context, workspaceID string) error {
+	path, err := statePath(context, workspaceID)
+	if err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(path, data, 0o600)
+}
+
+func Forget(context, workspaceID string) error {
+	path, err := statePath(context, workspaceID)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func (s *State) Covers(variable string) bool {
+	return slices.ContainsFunc(s.Keys, func(k Key) bool {
+		return slices.Contains(presets[k.Provider].keyNames, variable) ||
+			presets[k.Provider].baseURL == variable
+	})
+}

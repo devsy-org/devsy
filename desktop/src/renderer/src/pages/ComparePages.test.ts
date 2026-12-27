@@ -158,6 +158,34 @@ describe("compare screens", () => {
     )
   })
 
+  it("lets the person choose when no provider is the default", async () => {
+    providers.set([
+      { name: "docker", state: { initialized: true } },
+      { name: "kubernetes", state: { initialized: true } },
+    ] as never)
+    providersLoading.set(false)
+    render(ComparePage)
+    await fireEvent.input(await screen.findByLabelText("Task"), {
+      target: { value: "Add sales tax" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+    const submit = screen.getByRole("button", { name: "Start comparison" })
+    await fireEvent.click(submit)
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Choose a provider",
+    )
+    expect(compareStart).not.toHaveBeenCalled()
+    await fireEvent.click(screen.getByRole("button", { name: "kubernetes" }))
+    await fireEvent.click(submit)
+    await waitFor(() =>
+      expect(compareStart).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: "kubernetes" }),
+      ),
+    )
+    providers.set([])
+    providersLoading.set(true)
+  })
+
   it("asks for a provider before a comparison can start", async () => {
     providers.set([])
     providersLoading.set(false)

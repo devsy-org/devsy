@@ -3,9 +3,30 @@ title: Setup history
 sidebar_label: Setup history
 ---
 
-Devsy saves the build and lifecycle output of your workspace runs on your machine, with secrets masked. Read it with `devsy workspace logs --source setup` or in the **Logs** tab of Devsy Desktop. For the commands, see [Troubleshooting](./troubleshooting.mdx#find-the-right-log).
+Read the latest build and lifecycle output for a workspace:
+
+```sh
+devsy workspace logs WORKSPACE_NAME --source setup --result-format=plain
+```
+
+You can also open the workspace in Devsy Desktop and choose **Logs**. Devsy saves this history on your machine with known secrets masked.
+
+## Read setup output
+
+List retained runs and read one by ID:
+
+```sh
+devsy workspace logs WORKSPACE_NAME --source setup --list
+devsy workspace logs WORKSPACE_NAME --source setup --run RUN_ID --result-format=plain
+```
+
+The run ID appears in the result of `devsy workspace up` and in the output of a detached creation task. Use `--list` to find IDs for earlier runs. See [Troubleshooting](./troubleshooting.mdx#read-setup-history) for more ways to read history.
 
 Runs made with a Devsy version that did not record history have none.
+
+For a detached creation, Devsy waits up to 30 seconds for the background worker to register. Workspace setup continues after the command returns. If the worker cannot register within that time, the launch fails and Devsy cleans it up.
+
+Hooks after `waitFor` can finish after `up` returns. The default `waitFor` is `updateContentCommand`. Their output joins the same run. Add `--follow` to watch them. `postAttachCommand` runs on every attach, and Devsy records each run.
 
 ## Retention and limits
 

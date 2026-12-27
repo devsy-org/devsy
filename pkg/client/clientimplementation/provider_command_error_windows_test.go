@@ -8,7 +8,7 @@ import (
 	"os/exec"
 	"syscall"
 
-	"github.com/devsy-org/devsy/pkg/shell"
+	"github.com/devsy-org/devsy/internal/shell"
 	"golang.org/x/sys/windows"
 )
 

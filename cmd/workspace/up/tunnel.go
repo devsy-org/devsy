@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/devsy-org/devsy/internal/tunnel"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/tunnel"
 )
 
 // workspaceTunnelHealth must stay observational; dialing SSH can revive a

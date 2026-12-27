@@ -10,25 +10,6 @@ const (
 	barVal = "bar"
 )
 
-func TestSafeConcatName(t *testing.T) {
-	tests := []struct {
-		name string
-		in   []string
-		want string
-	}{
-		{"single", []string{fooVal}, fooVal},
-		{"multiple", []string{fooVal, barVal, "baz"}, "foo-bar-baz"},
-		{"empty parts joined", []string{"", barVal}, "-bar"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := SafeConcatName(tc.in...); got != tc.want {
-				t.Fatalf("SafeConcatName(%v) = %q, want %q", tc.in, got, tc.want)
-			}
-		})
-	}
-}
-
 func TestSafeConcatNameMaxUnderLimit(t *testing.T) {
 	got := SafeConcatNameMax([]string{fooVal, barVal}, 63)
 	if got != "foo-bar" {

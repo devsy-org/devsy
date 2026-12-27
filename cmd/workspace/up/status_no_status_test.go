@@ -7,10 +7,10 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/internal/task"
+	"github.com/devsy-org/devsy/internal/workspacejournal"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/status"
-	"github.com/devsy-org/devsy/pkg/workspacejournal"
 	"github.com/stretchr/testify/require"
 )
 

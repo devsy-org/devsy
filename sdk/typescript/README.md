@@ -6,8 +6,16 @@ The API may change between releases. The package is not published to npm yet.
 It needs Node 22.18 or later, and the `devsy` CLI, 1.33.0 or later, with a
 provider already added (`devsy provider add docker`).
 
+Build it from a checkout of this repository, then install the folder in your
+project:
+
 ```sh
-npm ci && npm run build
+git clone https://github.com/devsy-org/devsy
+cd devsy/sdk/typescript && npm ci && npm run build
+```
+
+```sh
+npm install /path/to/devsy/sdk/typescript
 ```
 
 ```ts
@@ -50,6 +58,12 @@ local Git repository (experimental). `compareStatus`, `compareAnswer`,
 candidate does not finish, `compare` throws a `DevsyError` whose `comparison`
 holds the result.
 
+`agentStart` starts an agent that keeps working in a running workspace after the
+call returns (experimental). `agentStatus` reads how it goes, `agentAnswer`
+answers its question, `agentDiff` shows what it changed and `agentKeep` keeps the
+result, with `branch` also as a git branch in your local repository, ready for
+`devsy branch merge`.
+
 ## Security
 
 The defaults and limits are the same as in the
@@ -67,4 +81,4 @@ npm test
 DEVSY_SDK_E2E_BINARY=/path/to/devsy node --test test/e2e.test.ts
 ```
 
-Both SDKs run the shared cases in [../conformance](../conformance/README.md).
+All SDKs run the shared cases in [../conformance](../conformance/README.md).

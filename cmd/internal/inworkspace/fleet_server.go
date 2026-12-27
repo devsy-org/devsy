@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	agentd "github.com/devsy-org/devsy/pkg/daemon/agent"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
+	agentd "github.com/devsy-org/devsy/internal/daemon/agent"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/spf13/cobra"
 )

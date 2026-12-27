@@ -73,6 +73,49 @@ export type State =
   | "Provisioning"
   | "Failed"
 
+export interface AgentTask {
+  workspace: string
+  name: string
+  agent?: string
+  status: string
+  task?: string
+  question?: string
+  lastOutput?: string
+  error?: string
+  files?: number
+  added?: number
+  removed?: number
+  kept?: boolean
+  keptBranch?: string
+  keptCommit?: string
+  deliveredTo?: string
+  unreachable?: string
+}
+
+export interface AgentStartOptions extends CallOptions {
+  workspace: string
+  task: string
+  agent: string
+  name?: string
+  passEnv?: string[]
+  timeoutSeconds?: number
+  replace?: boolean
+  waitingExit?: number
+  loginExit?: number
+  log?: Sink
+}
+
+export interface AgentAnswerOptions extends CallOptions {
+  name?: string
+  passEnv?: string[]
+}
+
+export interface AgentKeepOptions extends CallOptions {
+  name?: string
+  branch?: string
+  source?: string
+}
+
 export interface CompareOptions extends CallOptions {
   name: string
   source: string
@@ -231,6 +274,101 @@ export class Client {
     })
   }
 
+  async agentStart(options: AgentStartOptions): Promise<AgentTask> {
+    checkTask(options.workspace, options.name)
+    if (!options.task || !options.agent) {
+      throw new Error("a task and an agent are required")
+    }
+    return this.agentTask({
+      args: [
+        "agent",
+        "start",
+        ...agentStartFlags(options),
+        "--",
+        options.workspace,
+      ],
+      signal: options.signal,
+      stderr: options.log,
+    })
+  }
+
+  async agentStatus(
+    workspace?: string,
+    name?: string,
+    call: CallOptions = {},
+  ): Promise<AgentTask[]> {
+    let target: string[] = []
+    if (workspace || name) {
+      checkTask(workspace ?? "", name)
+      target = taskTarget(workspace ?? "", name)
+    }
+    const out = await this.invoke({
+      args: ["agent", "status", ...target],
+      signal: call.signal,
+    })
+    return JSON.parse(out) as AgentTask[]
+  }
+
+  async agentAnswer(
+    workspace: string,
+    answer: string,
+    options: AgentAnswerOptions = {},
+  ): Promise<AgentTask> {
+    checkTask(workspace, options.name)
+    if (!answer) throw new Error("an answer is required")
+    const passed = (options.passEnv ?? []).map((v) => `--pass-env=${v}`)
+    return this.agentTask({
+      args: [
+        "agent",
+        "answer",
+        ...passed,
+        ...flag("--name", options.name),
+        "--",
+        workspace,
+        answer,
+      ],
+      signal: options.signal,
+    })
+  }
+
+  async agentDiff(
+    workspace: string,
+    name?: string,
+    call: CallOptions = {},
+  ): Promise<string> {
+    checkTask(workspace, name)
+    return this.invoke({
+      args: ["agent", "diff", ...taskTarget(workspace, name)],
+      signal: call.signal,
+    })
+  }
+
+  async agentKeep(
+    workspace: string,
+    options: AgentKeepOptions = {},
+  ): Promise<AgentTask> {
+    checkTask(workspace, options.name)
+    return this.agentTask({
+      args: [
+        "agent",
+        "keep",
+        ...flag("--branch", options.branch),
+        ...flag("--source", options.source),
+        ...taskTarget(workspace, options.name),
+      ],
+      signal: options.signal,
+    })
+  }
+
+  private async agentTask(
+    invocation: Omit<Invocation, "binary" | "env">,
+  ): Promise<AgentTask> {
+    const out = await this.invoke(invocation)
+    const task = JSON.parse(out) as AgentTask
+    if (!task.name) throw new Error("devsy: agent returned no task")
+    return task
+  }
+
   async compare(options: CompareOptions): Promise<Comparison> {
     checkName(options.name)
     if (!options.source || !options.task || options.agents.length === 0) {
@@ -240,7 +378,13 @@ export class Client {
     }
     return this.comparison(
       {
-        args: ["compare", "run", options.name, ...compareFlags(options)],
+        args: [
+          "agent",
+          "compare",
+          "run",
+          options.name,
+          ...compareFlags(options),
+        ],
         signal: options.signal,
         stderr: options.log,
       },
@@ -254,7 +398,7 @@ export class Client {
   ): Promise<Comparison> {
     checkName(name)
     return this.comparison({
-      args: ["compare", "status", name],
+      args: ["agent", "compare", "status", name],
       signal: call.signal,
     })
   }
@@ -268,7 +412,7 @@ export class Client {
     checkName(name)
     checkName(candidate)
     return this.comparison({
-      args: ["compare", "answer", "--", name, candidate, answer],
+      args: ["agent", "compare", "answer", "--", name, candidate, answer],
       signal: call.signal,
     })
   }
@@ -282,7 +426,7 @@ export class Client {
     const names = other ? [name, candidate, other] : [name, candidate]
     names.forEach(checkName)
     return this.invoke({
-      args: ["compare", "diff", ...names],
+      args: ["agent", "compare", "diff", ...names],
       signal: call.signal,
     })
   }
@@ -297,7 +441,7 @@ export class Client {
     checkName(candidate)
     const flags = branch ? [`--branch=${branch}`] : []
     await this.invoke({
-      args: ["compare", "keep", name, candidate, ...flags],
+      args: ["agent", "compare", "keep", name, candidate, ...flags],
       signal: call.signal,
     })
   }
@@ -309,7 +453,7 @@ export class Client {
     checkName(name)
     const force = options.force ? ["--force"] : []
     await this.invoke({
-      args: ["compare", "delete", name, ...force],
+      args: ["agent", "compare", "delete", name, ...force],
       signal: options.signal,
     })
   }
@@ -552,6 +696,33 @@ function checkName(name: string): void {
       `invalid workspace name "${name}": use lowercase letters, digits and dashes`,
     )
   }
+}
+
+function checkTask(workspace: string, name: string | undefined): void {
+  checkName(workspace)
+  if (name) checkName(name)
+}
+
+function taskTarget(workspace: string, name: string | undefined): string[] {
+  return name ? ["--", workspace, name] : ["--", workspace]
+}
+
+function agentStartFlags(options: AgentStartOptions): string[] {
+  const optional = [
+    ["--name", options.name],
+    ["--waiting-exit", options.waitingExit],
+    ["--login-exit", options.loginExit],
+    ["--timeout", options.timeoutSeconds && `${options.timeoutSeconds}s`],
+  ]
+    .filter(([, value]) => value)
+    .map(([name, value]) => `${name}=${value}`)
+  return [
+    `--task=${options.task}`,
+    `--agent=${options.agent}`,
+    ...(options.passEnv ?? []).map((value) => `--pass-env=${value}`),
+    ...optional,
+    ...(options.replace ? ["--replace"] : []),
+  ]
 }
 
 function compareFlags(options: CompareOptions): string[] {

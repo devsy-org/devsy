@@ -13,6 +13,7 @@ import (
 
 const (
 	compareCommand = "compare"
+	agentCommand   = "agent"
 	agentFlag      = "--agent"
 	compareName    = "e2e-compare"
 	standIn        = "stand-in-agent.sh"
@@ -28,7 +29,7 @@ type comparedCandidate struct {
 
 func compared(ctx context.Context, f *framework.Framework) map[string]comparedCandidate {
 	stdout, _, err := f.ExecCommandCapture(ctx, []string{
-		compareCommand, "status", compareName, "--result-format=json",
+		agentCommand, compareCommand, "status", compareName, "--result-format=json",
 	})
 	framework.ExpectNoError(err)
 	var state struct {
@@ -42,7 +43,7 @@ func compared(ctx context.Context, f *framework.Framework) map[string]comparedCa
 	return byID
 }
 
-var _ = ginkgo.Describe("devsy compare", ginkgo.Label("ci"), ginkgo.Ordered, func() {
+var _ = ginkgo.Describe("devsy agent compare", ginkgo.Label("ci"), ginkgo.Ordered, func() {
 	ginkgo.It("should run stand-in agents in their own copies and keep one as a branch",
 		func(ctx context.Context) {
 			initialDir, err := os.Getwd()
@@ -65,12 +66,12 @@ var _ = ginkgo.Describe("devsy compare", ginkgo.Label("ci"), ginkgo.Ordered, fun
 			}
 			ginkgo.DeferCleanup(func(ctx context.Context) {
 				_, _, _ = f.ExecCommandCapture(ctx, []string{
-					compareCommand, deleteSub, compareName, "--force",
+					agentCommand, compareCommand, deleteSub, compareName, "--force",
 				})
 			})
 
 			_, _, err = f.ExecCommandCapture(ctx, []string{
-				compareCommand, runSub, compareName,
+				agentCommand, compareCommand, runSub, compareName,
 				"--source", source,
 				"--task", "add notes",
 				agentFlag, `good=sh stand-in-agent.sh "$DEVSY_TASK"`,
@@ -90,19 +91,19 @@ var _ = ginkgo.Describe("devsy compare", ginkgo.Label("ci"), ginkgo.Ordered, fun
 			gomega.Expect(candidates["asks"].WorkspaceKept).To(gomega.BeTrue())
 
 			_, _, err = f.ExecCommandCapture(ctx, []string{
-				compareCommand, "answer", compareName, "asks", "the first one",
+				agentCommand, compareCommand, "answer", compareName, "asks", "the first one",
 			})
 			framework.ExpectNoError(err)
 			gomega.Expect(compared(ctx, f)["asks"].State).To(gomega.Equal("changed"))
 
 			diff, _, err := f.ExecCommandCapture(ctx, []string{
-				compareCommand, "diff", compareName, "good", resultFormatPlainFlag,
+				agentCommand, compareCommand, "diff", compareName, "good", resultFormatPlainFlag,
 			})
 			framework.ExpectNoError(err)
 			gomega.Expect(diff).To(gomega.ContainSubstring("+add notes"))
 
 			_, _, err = f.ExecCommandCapture(ctx, []string{
-				compareCommand, "keep", compareName, "good",
+				agentCommand, compareCommand, "keep", compareName, "good",
 			})
 			framework.ExpectNoError(err)
 			branch := "compare/" + compareName + "-good"
@@ -112,7 +113,7 @@ var _ = ginkgo.Describe("devsy compare", ginkgo.Label("ci"), ginkgo.Ordered, fun
 			gomega.Expect(gitIn(ctx, source, "status", "--porcelain")).To(gomega.BeEmpty())
 
 			_, _, err = f.ExecCommandCapture(ctx, []string{
-				compareCommand, deleteSub, compareName,
+				agentCommand, compareCommand, deleteSub, compareName,
 			})
 			framework.ExpectNoError(err)
 		}, ginkgo.SpecTimeout(framework.TimeoutModerate()))

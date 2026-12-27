@@ -7,13 +7,13 @@ Known issues and fixes on Linux.
 
 ### Files owned by an unknown user after using a local folder
 
-When you start a workspace from a local folder and `devcontainer.json` sets `remoteUser` or `containerUser`, Devsy changes the folder's ownership to that user so the container can write to it. On the host the owner then shows as an unknown user. After the workspace stops, restore it:
+If files in a local workspace folder have an unknown owner, stop the workspace and change to that folder. Then restore ownership to your user and group. This command changes ownership recursively, so check your current directory before running it:
 
 ```sh
 sudo chown -R $(id -un):$(id -gn) .
 ```
 
-Use a local folder for early work. After the devcontainer works, push it to a Git repository and use that instead.
+Some configurations change the folder's ownership so the container user can write to it. You can push the project to a Git repository and use that instead of a local folder.
 
 ### SSH host login shells
 
@@ -39,11 +39,11 @@ Then run `devsy workspace up` again. The setting applies to all Remote - SSH hos
 
 ### Workspace waits for the Devsy agent
 
-If container logs repeatedly report `waiting for devsy agent to be available`, check whether the container's `DEVSY_AGENT_PATH` exists and whether its agent volume is mounted. A container created without the agent mount must be recreated after you update Devsy. Restarting it cannot change its mounts.
+If container logs repeatedly report `waiting for devsy agent to be available`, check whether the container's `DEVSY_AGENT_PATH` exists and whether its agent volume is mounted.
+
+A container created without the agent mount must be recreated after you update Devsy. Restarting it cannot change its mounts. Recreating a container discards changes in its writable layer. Back up any data outside persistent workspace mounts before recreating it.
 
 If a configured mount uses `/opt/devsy` or a path inside it, Devsy preserves that mount and installs the agent after the container starts. Docker mount flags in `runArgs` also use post-start installation.
-
-Recreating a container discards changes in its writable layer. Back up any data outside persistent workspace mounts before recreating it.
 
 ### Fish startup configuration
 
@@ -72,15 +72,17 @@ With SELinux, a mounted volume can fail with "Permission denied" even when owner
 
 ### Generic application icon on GNOME
 
-GNOME on Wayland links a running app to its installed desktop entry. Devsy uses the desktop file name `sh.devsy.app.desktop` and the window identity `sh.devsy.app`. The Flatpak package exports a theme icon named `sh.devsy.app`. The DEB and RPM packages use the icon name `devsy-desktop`. The icon name must match the package's desktop entry.
+If GNOME shows a generic icon when you run the AppImage, choose **Add to applications** in the first-launch prompt, or open **Settings > Applications menu**. Running the AppImage directly does not install its desktop entry.
 
-Running an AppImage directly does not install its desktop entry. Choose **Add to applications** in the first-launch prompt, or open **Settings > Applications menu**. Devsy writes `$XDG_DATA_HOME/applications/sh.devsy.app.desktop` and copies the 128-pixel icon to `$XDG_DATA_HOME/icons/hicolor/128x128/apps/sh.devsy.app.png` (default data home: `~/.local/share`). The launcher uses the permanent AppImage path, not its temporary mount.
+Devsy writes `$XDG_DATA_HOME/applications/sh.devsy.app.desktop` and copies the 128-pixel icon to `$XDG_DATA_HOME/icons/hicolor/128x128/apps/sh.devsy.app.png` (default data home: `~/.local/share`). The launcher uses the permanent AppImage path, not its temporary mount.
+
+GNOME on Wayland links a running app to its installed desktop entry. Devsy uses the desktop file name `sh.devsy.app.desktop` and the window identity `sh.devsy.app`. The Flatpak package exports a theme icon named `sh.devsy.app`. The DEB and RPM packages use the icon name `devsy-desktop`. The icon name must match the package's desktop entry.
 
 If you decline, the AppImage still works, but GNOME Wayland can show a generic icon. Devsy does not create a launcher when a third-party integrator already manages the AppImage, or when a system or Flatpak Devsy launcher exists. Remove the conflicting installation or manage its launcher yourself, then retry.
 
 If you move the AppImage, launch it once from the new path to update the launcher. Settings also offers **Update launcher** and **Remove**. A path containing `=` cannot be used in a desktop launcher, so move the AppImage elsewhere.
 
-If you edit a launcher that Devsy created, Devsy leaves the file unchanged, including during updates and removal, and Settings reports the conflict. Manage that launcher yourself, or move it aside, before you use **Add to applications** again. Devsy never deletes a customized, shared or existing icon.
+If you edit a launcher that Devsy created, Devsy leaves the file unchanged, including during updates and removal, and Settings reports the conflict. Manage that launcher yourself, or move it aside, before you use **Add to applications** again. Devsy never deletes a customized, shared or existing icon. It leaves another package's default `devsy://` handler alone.
 
 For manual setup, install both the desktop entry and a persistent icon file. Do not reference an icon in `/tmp/.mount_*`, which disappears when the AppImage exits. Use the package icon name above, or copy an icon to the user's icon-theme directory and reference that name.
 

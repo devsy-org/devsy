@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	pkgfeature "github.com/devsy-org/devsy/pkg/devcontainer/feature"
+	pkgfeature "github.com/devsy-org/devsy/internal/devcontainer/feature"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

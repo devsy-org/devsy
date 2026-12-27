@@ -11,11 +11,11 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/download"
 	"github.com/devsy-org/devsy/internal/gitcredentials"
+	devsyhttp "github.com/devsy-org/devsy/internal/http"
 	"github.com/devsy-org/devsy/internal/providercatalog"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/download"
-	devsyhttp "github.com/devsy-org/devsy/pkg/http"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/providers"
 )

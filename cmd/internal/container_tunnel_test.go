@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/clierr"
-	"github.com/devsy-org/devsy/pkg/devcontainer"
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/devcontainer"
+	"github.com/devsy-org/devsy/internal/docker"
+	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/docker"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/status"
 )
 
 func TestContainerRuntimeHealthCheck(t *testing.T) {

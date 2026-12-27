@@ -4,7 +4,7 @@ import (
 	"io"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/envstore"
+	"github.com/devsy-org/devsy/internal/envstore"
 	"github.com/stretchr/testify/require"
 )
 

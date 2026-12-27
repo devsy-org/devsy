@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/types"
 )
 
 func HostSettings(conf *config.DevContainerConfig, scope Scope) []string {

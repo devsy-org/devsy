@@ -3,7 +3,7 @@ package log
 import (
 	"io"
 
-	"github.com/devsy-org/devsy/pkg/scanner"
+	"github.com/devsy-org/devsy/internal/scanner"
 )
 
 func PipeJSONStream() (io.WriteCloser, chan struct{}) {

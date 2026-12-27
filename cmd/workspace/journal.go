@@ -3,10 +3,10 @@ package workspace
 import (
 	"context"
 
+	"github.com/devsy-org/devsy/internal/platform"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/platform"
 	"github.com/devsy-org/devsy/pkg/workspace"
 )
 

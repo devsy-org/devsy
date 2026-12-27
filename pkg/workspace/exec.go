@@ -13,14 +13,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/clierr"
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/devcontainer"
+	"github.com/devsy-org/devsy/internal/docker"
+	"github.com/devsy-org/devsy/internal/envfile"
+	"github.com/devsy-org/devsy/internal/platform"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/devcontainer"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/docker"
-	"github.com/devsy-org/devsy/pkg/envfile"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/platform"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 )
 

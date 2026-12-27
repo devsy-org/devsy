@@ -1,8 +1,6 @@
 package gateway
 
 import (
-	"errors"
-
 	"golang.org/x/crypto/ssh"
 )
 
@@ -26,13 +24,6 @@ const (
 type DenyError struct{ Reason DenyReason }
 
 func (e *DenyError) Error() string { return "access denied: " + string(e.Reason) }
-
-// IsDenied reports whether err is a policy denial.
-func IsDenied(err error) bool {
-	_, ok := errors.AsType[*DenyError](err)
-
-	return ok
-}
 
 // Decision pins the policy state a connection was admitted under.
 type Decision struct {

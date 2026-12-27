@@ -3,23 +3,15 @@ title: Leave a coding agent working in a workspace
 sidebar_label: Background agents
 ---
 
-`devsy agent` starts a coding agent on a task inside a workspace and returns.
-The agent keeps working after you close the terminal or lose the connection.
-Later you check on it, answer its questions, and review what it changed.
+Start a coding agent in a running workspace and return later to check its
+progress. The agent keeps working after you close the terminal or lose the
+connection.
 
 <Callout type="warn" title="Experimental">
-This command comes after Devsy 1.33.0. Its flags and output can change between releases.
+These commands are experimental. Other tools can depend on `start`, `status`,
+`answer`, `diff` and `keep` as listed in
+[Use Devsy from another tool](./use-from-other-tools). The rest can change between releases.
 </Callout>
-
-The work happens on the machine the workspace is on. A workspace on your own
-computer needs the computer to stay awake. A workspace on a remote machine does
-not, so you can close your laptop.
-
-While an agent works, the workspace's inactivity timeout does not stop it, and
-`devsy workspace prune --expired` skips the workspace until the agent is done.
-A cloud machine that shuts itself down when idle also waits for a working
-agent, for at most 12 hours, so a stuck agent cannot keep a paid machine running
-forever.
 
 ## Start a task
 
@@ -32,6 +24,17 @@ devsy agent start my-workspace --task "Fix the login redirect" \
 `opencode`) or `name=command` for any other command. The agent must be installed
 in the workspace. `--pass-env` hands a variable from your machine to the agent;
 its value is not saved and is masked in the output.
+
+To keep the key out of the workspace and restrict what the agent can reach, see
+[Limit what an agent can reach](./limit-a-workspace).
+
+The work happens on the machine that hosts the workspace. Your computer must
+stay awake for a local workspace. A remote workspace can keep working when you
+close your laptop.
+
+While an agent works, the workspace's inactivity timeout does not stop it, and
+`devsy workspace prune --expired` skips it. A cloud machine that shuts itself
+down when idle also waits for a working agent, for at most 12 hours.
 
 ## Check on it
 
@@ -79,6 +82,21 @@ devsy agent discard my-workspace
 also makes a branch from that commit, without checking it out, so your folder
 stays as it is.
 
+When the workspace does not work in your own folder, because it is on a remote
+machine or was made from a Git URL, the branch is made inside the workspace and
+then brought to your local repository. Run `keep` in that repository, or name it
+with `--source`. Devsy only adds the new branch: it checks nothing out, and if a
+branch of that name already exists it stops and changes nothing. If the current
+folder does not hold the commit the task started from, nothing is brought over
+and Devsy says so.
+
+To add the branch to a shared branch only when the project's checks pass, hand
+it to [`devsy branch merge`](./land-agent-results):
+
+```sh
+devsy branch merge agent/login-fix --into team/release
+```
+
 `discard` returns the folder to how it was when the task started, including
 your own uncommitted work from that moment. The discarded result stays
 recoverable inside the workspace under `refs/devsy/agent-tasks/<task>/discarded`.
@@ -96,4 +114,4 @@ Notifications stop when you quit the app, but the agent keeps working, and the
 app shows the result the next time you open it.
 
 To run several agents on the same task and pick the best result, use
-[`devsy compare`](./compare-coding-agents).
+[`devsy agent compare`](./compare-coding-agents).

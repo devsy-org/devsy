@@ -12,3 +12,7 @@ func releaseAgentDirLock(string) {}
 
 // agentDirIsStale is a no-op on Windows; see takeAgentDirLock.
 func agentDirIsStale(string) bool { return false }
+
+func ownsLockedAgentDir(string) bool {
+	return false
+}

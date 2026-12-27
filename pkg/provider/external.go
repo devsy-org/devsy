@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/devsy-org/devsy/pkg/hash"
+	"github.com/devsy-org/devsy/internal/hash"
 )
 
 // ValidateExternalDriverConfig checks declarations without accessing the filesystem.

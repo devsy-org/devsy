@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 
 	"github.com/devsy-org/devsy/e2e/framework"
+	docker "github.com/devsy-org/devsy/internal/docker"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
-	docker "github.com/devsy-org/devsy/pkg/docker"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 )

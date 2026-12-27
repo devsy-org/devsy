@@ -3,7 +3,13 @@ title: Troubleshooting
 sidebar_label: Troubleshooting
 ---
 
-Start with the [error message](#reading-cli-errors) and the [logs](#find-the-right-log). Then check the known problems below. For Linux problems, see [Linux troubleshooting](./linux-troubleshooting.mdx). To collect logs for an issue, see [Report a bug](./report-a-bug.mdx).
+Check the workspace logs for the error:
+
+```sh
+devsy workspace logs WORKSPACE_NAME
+```
+
+For build and lifecycle output, use `devsy workspace logs WORKSPACE_NAME --source setup`. See [Find the right log](#find-the-right-log) for other sources, or check the known problems below. For Linux problems, see [Linux troubleshooting](./linux-troubleshooting.mdx). To collect logs for an issue, see [Report a bug](./report-a-bug.mdx).
 
 ### Reading CLI errors
 
@@ -29,6 +35,14 @@ For example, `devsy workspace ssh nope --log-format json` reports a workspace th
 | `workspace_untrusted` | The source is not trusted and the dev container asks for access to your computer. See [Workspace trust](../developing-in-workspaces/workspace-trust.mdx). Devsy 1.33.0 or later. |
 | `workspace_not_running` | The workspace is not running and `--no-start` was set on `devsy workspace ssh`. Devsy 1.29.0 or later. |
 | `docker_daemon_unreachable` | Docker is not running or not reachable. |
+| `docker_not_installed` | Devsy could not find Docker on the machine. Devsy 1.33.0 or later. |
+| `docker_permission_denied` | Your user may not use the Docker daemon. Devsy 1.33.0 or later. |
+| `port_in_use` | A port the workspace needs is already taken. Devsy 1.33.0 or later. |
+| `image_not_found` | The image or tag does not exist. Devsy 1.33.0 or later. |
+| `registry_auth_failed` | The registry refused access. Devsy 1.33.0 or later. |
+| `registry_unreachable` | The registry could not be reached. Devsy 1.33.0 or later. |
+| `disk_full` | There is no space left on the disk. Devsy 1.33.0 or later. |
+| `lifecycle_command_failed` | A dev container lifecycle command failed. Devsy 1.33.0 or later. |
 | `ssh_unreachable` | An SSH host could not be reached. Devsy 1.33.0 or later. |
 | `ssh_auth_failed` | The SSH host refused the offered credentials. Devsy 1.33.0 or later. |
 | `ssh_host_key_rejected` | The SSH host key is unknown, changed or revoked. Devsy 1.33.0 or later. |
@@ -43,21 +57,6 @@ For example, `devsy workspace ssh nope --log-format json` reports a workspace th
 
 Run with `--log-level debug` to see the full error chain.
 
-### Output flags
-
-Each kind of output has one flag, and each flag has an environment variable.
-
-| Output | Flag | Environment variable | Values | Default |
-| --- | --- | --- | --- | --- |
-| Log level (stderr) | `--log-level` | `DEVSY_LOG_LEVEL` | `error`, `warn`, `info`, `debug`, `trace` | `warn` |
-| Log format (stderr) | `--log-format` | `DEVSY_LOG_FORMAT` | `auto`, `text`, `plain`, `json`, `logfmt` | `auto` |
-| Result format (stdout) | `--result-format` | `DEVSY_RESULT_FORMAT` | `auto`, `text`, `plain`, `json` | `auto` |
-| Live progress (stdout) | `--no-status` | `DEVSY_NO_STATUS` | `true`, `false` | `false` |
-
-`auto` picks text on a terminal and JSON when the output is piped or `DEVSY_UI=true`. `plain` is an alias for `text`.
-
-The verbosity flags `-v`, `-vv`, `-vvv`, `--verbose`, `-q`, `--quiet` and `--debug`, and `--json` on `devsy provider versions`, were removed. Using one fails with an error that names the replacement, for example `unknown flag: --debug (removed, use --log-level debug)`. At the root, `devsy -v` still prints the version. `DEVSY_DEBUG` is no longer read. `--log-output` is accepted as another name for `--log-format`, so older scripts keep working.
-
 ### Find the right log
 
 Devsy keeps four kinds of logs. Pick one by the question you have.
@@ -67,9 +66,9 @@ Devsy keeps four kinds of logs. Pick one by the question you have.
 | What is the container or runtime printing now? | Container and runtime logs | `devsy workspace logs WORKSPACE_NAME` |
 | What did the build and each lifecycle hook print, and how did each end? | Retained setup history | `devsy workspace logs WORKSPACE_NAME --source setup` |
 | What state changes did the workspace go through? | Status events | `devsy workspace events` |
-| How is a background task doing? | Task status | `devsy workspace task logs TASK_ID` |
+| How is a background task doing? | Task status | `devsy workspace operation logs TASK_ID` |
 
-A background task is one you start with `devsy workspace up --detach`. List task IDs with `devsy workspace task list`.
+A background task is one you start with `devsy workspace up --detach`. List task IDs with `devsy workspace operation list`.
 
 Reading logs never reruns lifecycle commands or starts, unpauses, rebuilds or installs anything. Stored history shows without a running workspace.
 
@@ -128,6 +127,21 @@ Use `--result-format=json` for machine-readable output. Each invocation prints o
 
 A failed hook is still a successful read. The command exits zero and returns the hook's exit status in the output. Invalid selectors, invalid cursors and unreadable local storage are command errors. See [Setup history](./setup-history.mdx) for limits, redaction and when history is unavailable.
 
+### Output flags
+
+Use these flags or their environment variables to control output.
+
+| Output | Flag | Environment variable | Values | Default |
+| --- | --- | --- | --- | --- |
+| Log level (stderr) | `--log-level` | `DEVSY_LOG_LEVEL` | `error`, `warn`, `info`, `debug`, `trace` | `warn` |
+| Log format (stderr) | `--log-format` | `DEVSY_LOG_FORMAT` | `auto`, `text`, `plain`, `json`, `logfmt` | `auto` |
+| Result format (stdout) | `--result-format` | `DEVSY_RESULT_FORMAT` | `auto`, `text`, `plain`, `json` | `auto` |
+| Live progress (stdout) | `--no-status` | `DEVSY_NO_STATUS` | `true`, `false` | `false` |
+
+`auto` picks text on a terminal and JSON when the output is piped or `DEVSY_UI=true`. `plain` is an alias for `text`.
+
+The verbosity flags `-v`, `-vv`, `-vvv`, `--verbose`, `-q`, `--quiet` and `--debug`, and `--json` on `devsy provider versions`, were removed. Using one fails with an error that names the replacement, for example `unknown flag: --debug (removed, use --log-level debug)`. At the root, `devsy -v` still prints the version. `DEVSY_DEBUG` is no longer read. `--log-output` is accepted as another name for `--log-format`, so older scripts keep working.
+
 ### Hide live progress while keeping diagnostics
 
 Pass `--no-status` to hide live progress messages. Diagnostics still follow `--log-level` and `--log-format`. A command's stdout and stderr stay on their original streams, and event and task recording continue. The flag does not turn off capture or history. `--log-level error` also leaves capture on, and setup history stays readable with both flags.
@@ -138,7 +152,7 @@ Pass `--no-status` to hide live progress messages. Diagnostics still follow `--l
 
 ### VS Code editor launch diagnostics
 
-For VS Code, VSCodium and related editors, a failed CLI launch records the `flavor`, `operation`, `route`, failed `stage` and failure `class`, such as `exit status 1` or `permission denied`. A successful URI-handler fallback does not erase that CLI warning. With `--log-level debug`, the logs also record executable resolution, extension enumeration and installation, and dispatch stages. Use the `operation` value to match records in the workspace task's logs.
+For VS Code, VSCodium and related editors, a failed CLI launch records the `flavor`, `operation`, `route`, failed `stage` and failure `class`, such as `exit status 1` or `permission denied`. A successful URI-handler fallback does not erase that CLI warning. With `--log-level debug`, the logs also record executable resolution, extension enumeration and installation, and dispatch stages. Use the `operation` value to match records in the workspace operation's logs.
 
 Diagnostics omit executable paths, command arguments, folder URIs, editor output and error text, because these can contain private paths, host names or credentials. Failure classes and stage names remain. The `cli_kind` value names an executable or batch wrapper. It does not show that a Windows wrapper ran.
 
@@ -171,6 +185,12 @@ Port forwarding needs an open SSH session. With `--ide none`, keep one open with
 | `postStartCommand merged index N has multiple nonempty named commands` | Keep one named command in object `N`, or run without the option so they run in parallel. |
 
 ### Interactive postStartCommand limits
+
+For an interactive run, `devsy workspace up` waits for `postStartCommand`, even when `waitFor` names an earlier hook. A later `waitFor` still applies. The option does not change the configuration. Only `postStartCommand` receives input.
+
+`postStartCommand` can be a string, an argument array, or an object with one named command. With this option, an object with two or more named commands fails before any post-start command runs. Without it, the named commands in one object run in parallel.
+
+Running `devsy workspace up` on an already started workspace does not rerun `postStartCommand`. Stop and start the workspace with the option to answer the prompt.
 
 - A background job started without `nohup` receives SIGHUP when the hook exits. Start it with `nohup` and redirect its output, for example `nohup ./server > server.log 2>&1 &`.
 - A host helper that reads `/dev/tty` while the hook runs, such as some credential helpers, can compete with the hook for input.

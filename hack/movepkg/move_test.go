@@ -20,7 +20,8 @@ func (s *MoveSuite) SetupTest() {
 		"pkg/port/port.go",
 		"pkg/devcontainer/run.go",
 		"pkg/devcontainer/config/config.go",
-	}, []string{"pkg/port", "pkg/devcontainer/"})
+		"pkg/pool/audit/audit.go",
+	}, []string{"pkg/port", "pkg/devcontainer/", "pkg/pool/audit"})
 	s.Require().NoError(err)
 	s.moved = moved
 	s.moved.packages["pkg/devcontainer/config"] = false
@@ -28,6 +29,8 @@ func (s *MoveSuite) SetupTest() {
 
 func (s *MoveSuite) TestRewritesReferencesToMovedPackages() {
 	for before, after := range map[string]string{
+		"!**/pkg/pool/**":                           "!**/internal/pool/**",
+		`"github.com/devsy-org/devsy/pkg/pool/"`:    `"github.com/devsy-org/devsy/internal/pool/"`,
 		`"github.com/devsy-org/devsy/pkg/port"`:     `"github.com/devsy-org/devsy/internal/port"`,
 		"- 'pkg/port/**'":                           "- 'internal/port/**'",
 		"go test ./pkg/port":                        "go test ./internal/port",

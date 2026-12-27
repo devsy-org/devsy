@@ -1,8 +1,9 @@
 module github.com/devsy-org/devsy/runtime-sdk
 
-go 1.26.0
+go 1.27.0
 
 require (
+	github.com/devsy-org/devsy/logging v0.0.0-20261121002232-42213a6fbc3f
 	github.com/hashicorp/go-hclog v1.6.3
 	github.com/hashicorp/go-plugin v1.8.0
 	golang.org/x/sys v0.47.0
@@ -11,7 +12,6 @@ require (
 )
 
 require (
-	github.com/devsy-org/devsy/logging v0.0.0-20261121002232-42213a6fbc3f
 	github.com/fatih/color v1.13.0 // indirect
 	github.com/golang/protobuf v1.5.4 // indirect
 	github.com/hashicorp/yamux v0.1.2 // indirect

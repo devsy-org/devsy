@@ -5,7 +5,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/devsy-org/devsy/pkg/clierr"
+	"github.com/devsy-org/devsy/internal/clierr"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 )
 

@@ -5,28 +5,19 @@ sidebar_label: Workspace Snapshots
 
 A snapshot saves your container filesystem, with its installed packages and config changes, and your host bind-mounted workspace, with its uncommitted code. Devsy stores it as OCI artifacts in a registry you control. You can restore it later or move the workspace to another provider.
 
-<Callout title="Registry required">
-You need push and pull access to an OCI registry. Devsy keeps the committed container image on your machine after the push, but the snapshot manifest and workspace files live in the registry.
-
-On restore, the workspace files are downloaded from inside the new container. The registry address must work there too, so a registry on your machine's `localhost` is not enough.
-</Callout>
-
-## Limitations
-
-- The workspace folder must be a host bind mount, and the only one. Creation fails if you add another bind mount.
-- Do not use a snapshot to back up a named workspace volume. Devsy can fail on it or capture an unrelated host directory.
-- A snapshot leaves out all other named volumes. Back them up yourself.
-- You can snapshot only workspaces on a local Docker or Podman provider. Machine, proxy, and Kubernetes workspaces do not work.
-
 ## Create a snapshot
 
+You need push and pull access to an OCI registry. The registry address must also work inside the restored container. A registry on your machine's `localhost` is not enough.
+
 Start the workspace, then stop any application that writes to the container or the workspace folder. Devsy captures the two one after the other while the workspace runs, so a write during capture can leave the snapshot inconsistent.
+
+Do not use a snapshot to back up a named workspace volume. Devsy can fail on it or capture an unrelated host directory. A snapshot leaves out all other named volumes. Back them up yourself.
 
 ```sh
 devsy snapshot create my-workspace --registry ghcr.io/my-org/snapshots
 ```
 
-Save the snapshot reference that the command prints. You need it to restore. Add `--message` to describe the snapshot.
+Save the snapshot reference that the command prints. You need it to restore. Add `--message` to describe the snapshot. Devsy keeps the committed container image on your machine after the push, but the snapshot manifest and workspace files live in the registry.
 
 To leave out `--registry`, set a default for the context:
 
@@ -60,7 +51,7 @@ You can also restore with `workspace up`. Leave out the source argument and `--s
 devsy workspace up --from-snapshot <snapshot-ref> --id my-restored-workspace
 ```
 
-A failed restore can leave the new workspace in `devsy workspace list`. Remove it with `devsy workspace delete` before you retry.
+With Devsy 1.33.0 or later, a failed `devsy snapshot restore` removes the workspace it created. In earlier versions, and after a failed `devsy workspace up --from-snapshot`, it can stay in `devsy workspace list`, so remove it with `devsy workspace delete` before you retry.
 
 ## Delete a snapshot
 
@@ -69,6 +60,13 @@ devsy snapshot delete <snapshot-ref>
 ```
 
 This removes the snapshot manifest. The registry must allow manifest deletion. Your workspace files stay in the registry until its garbage collection runs. The container image stays in your registry under the snapshot tag with `-fs` on the end. Delete that tag with your registry's tools to free the space.
+
+## Limitations
+
+- The workspace folder must be a host bind mount, and the only one. Creation fails if you add another bind mount.
+- Do not use a snapshot to back up a named workspace volume. Devsy can fail on it or capture an unrelated host directory.
+- A snapshot leaves out all other named volumes. Back them up yourself.
+- You can snapshot only workspaces on a local Docker or Podman provider. Machine, proxy, and Kubernetes workspaces do not work.
 
 ## Export and import
 

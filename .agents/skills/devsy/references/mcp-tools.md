@@ -45,15 +45,15 @@ imported workspaces.
 
 ## Background tasks
 
-With `background: true`, create and start return `{task_id, run_id, workspace}`
+With `background: true`, create and start return `{operation_id, run_id, workspace}`
 at once. Use this for builds, large pulls, and slow lifecycle commands. If
-`task_status` is not in the tool list, the binary is older: omit `background`.
+`operation_status` is not in the tool list, the binary is older: omit `background`.
 
 | Tool | Required inputs | Result |
 | --- | --- | --- |
-| `task_status` | `task_id` | `status` (`pending`, `running`, `succeeded`, `failed`), `done`, `phase`, `elapsed_seconds`, and on failure `error`, `error_code`, `error_hint`. |
-| `task_logs` | `task_id` | `logs`, the newest output, and `truncated`. Optional `max_bytes`, default 16384, at most 262144. |
-| `task_cancel` | `task_id` | Stops a running task. |
+| `operation_status` | `operation_id` | `status` (`pending`, `running`, `succeeded`, `failed`), `done`, `phase`, `elapsed_seconds`, and on failure `error`, `error_code`, `error_hint`. |
+| `operation_logs` | `operation_id` | `logs`, the newest output, and `truncated`. Optional `max_bytes`, default 16384, at most 262144. |
+| `operation_cancel` | `operation_id` | Stops a running task. |
 
 Poll with a pause between calls. Do not submit a second create while a task is
 not `done`.

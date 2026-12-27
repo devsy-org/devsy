@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/e2e/framework"
-	"github.com/devsy-org/devsy/pkg/docker"
+	"github.com/devsy-org/devsy/internal/docker"
 	"k8s.io/apimachinery/pkg/util/wait"
 )
 
@@ -41,7 +41,7 @@ const (
 // This also requires two things outside this file:
 //   - snapshot.go's BeforeEach sets DEVSY_INSECURE_DOCKER_INTERNAL=true on
 //     this process, inherited by the devsy CLI subprocesses it spawns, so
-//     pkg/snapshot's reference parsing marks host.docker.internal refs as
+//     internal/snapshot's reference parsing marks host.docker.internal refs as
 //     name.Insecure (plain HTTP instead of HTTPS) for this suite only -
 //     off by default everywhere else, since a hostname alone isn't proof a
 //     registry is actually local.

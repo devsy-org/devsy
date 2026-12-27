@@ -11,20 +11,20 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/agent/tunnel"
-	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
+	"github.com/devsy-org/devsy/internal/agent/tunnel"
+	"github.com/devsy-org/devsy/internal/agent/tunnelserver"
+	"github.com/devsy-org/devsy/internal/devcontainer"
+	"github.com/devsy-org/devsy/internal/driver/drivercreate"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/hash"
+	"github.com/devsy-org/devsy/internal/image"
+	snapshotpkg "github.com/devsy-org/devsy/internal/snapshot"
 	clientpkg "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/devcontainer"
 	devcontainerconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
-	"github.com/devsy-org/devsy/pkg/driver/drivercreate"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/hash"
-	"github.com/devsy-org/devsy/pkg/image"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
-	snapshotpkg "github.com/devsy-org/devsy/pkg/snapshot"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/spf13/cobra"
@@ -211,8 +211,8 @@ func (cmd *CreateCmd) commitAndPushImage(
 	// Deliberately not removing the local fsTag-tagged image after push:
 	// `up --from-snapshot`/`snapshot restore` commonly run against this same
 	// tag right after create, and would otherwise have to re-fetch it
-	// remotely (pkg/image.GetImage), which doesn't honor this package's
-	// dockerInternalHost insecure-registry override the way pkg/snapshot's
+	// remotely (internal/image.GetImage), which doesn't honor this package's
+	// dockerInternalHost insecure-registry override the way internal/snapshot's
 	// own parseReference does - breaking against any plain-HTTP registry
 	// (e.g. the e2e registry:2 fixture). Leaving the local image in place
 	// avoids that remote round-trip entirely for the common case.
@@ -250,7 +250,7 @@ func checkNoStoredHostEnv(result *devcontainerconfig.Result) error {
 }
 
 // checkSingleMount requires exactly one mount: RestoreVolumes
-// (pkg/agent/snapshot/restore.go) only supports a single mount, since the
+// (internal/agent/snapshot/restore.go) only supports a single mount, since the
 // combined volumes tar has no way to disambiguate which entries belong to
 // which mount when there is more than one, and the manifest's MountPrefix
 // is derived from that one mount's target. Without this check, create would
@@ -388,7 +388,7 @@ var credentialKeyPattern = regexp.MustCompile(
 // plain devcontainer.json settings, so replaying them on restore (via the
 // manifest's sh.devsy.snapshot.container-env annotation) can't leak a
 // credential into a shared registry. EnvWorkspaceDaemonConfig in particular
-// is injected by injectDaemonEntrypoint (pkg/devcontainer/single.go) and
+// is injected by injectDaemonEntrypoint (internal/devcontainer/single.go) and
 // carries the platform access key for platform-managed workspaces; the
 // restored container gets its own copy of this at container-start time
 // regardless, so dropping it here does not change restore's behavior.

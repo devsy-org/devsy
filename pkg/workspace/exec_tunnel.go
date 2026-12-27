@@ -9,13 +9,13 @@ import (
 	"strings"
 
 	"al.essio.dev/pkg/shellescape"
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/devcontainer"
+	"github.com/devsy-org/devsy/internal/tunnel"
 	"github.com/devsy-org/devsy/pkg/client"
-	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/devcontainer"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/tunnel"
 	"golang.org/x/crypto/ssh"
 )
 

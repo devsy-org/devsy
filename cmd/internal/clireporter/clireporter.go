@@ -4,8 +4,8 @@ import (
 	"io"
 	"maps"
 
+	"github.com/devsy-org/devsy/internal/status"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/status"
 )
 
 // Options configures a CLI status reporter that writes JSON status envelopes

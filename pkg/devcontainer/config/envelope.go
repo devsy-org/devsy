@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/clierr"
-	"github.com/devsy-org/devsy/pkg/secretmask"
-	"github.com/devsy-org/devsy/pkg/status"
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/secretmask"
+	"github.com/devsy-org/devsy/internal/status"
 )
 
 const (
@@ -63,11 +63,6 @@ type TaskEnvelope struct {
 	ID   string `json:"id"`
 	// RunID names the retained setup history of the submitted run.
 	RunID string `json:"runId,omitempty"`
-}
-
-// WriteTaskJSON serializes a submitted task's ID as an NDJSON line to w.
-func WriteTaskJSON(w io.Writer, id string) error {
-	return WriteTaskRunJSON(w, id, "")
 }
 
 // WriteTaskRunJSON is WriteTaskJSON with the run that records the task's

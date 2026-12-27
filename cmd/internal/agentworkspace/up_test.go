@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/agent/tunnel"
-	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
+	"github.com/devsy-org/devsy/internal/agent/tunnel"
+	"github.com/devsy-org/devsy/internal/agent/tunnelserver"
+	"github.com/devsy-org/devsy/internal/status"
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/status"
-	"github.com/devsy-org/devsy/pkg/types"
 	"github.com/stretchr/testify/assert"
 )
 

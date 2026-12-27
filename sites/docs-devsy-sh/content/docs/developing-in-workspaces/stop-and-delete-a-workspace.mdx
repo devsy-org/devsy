@@ -21,7 +21,21 @@ devsy workspace up my-workspace
 
 Some providers stop idle workspaces on their own. See [Auto-inactivity timeout](./inactivity-timeout.mdx).
 
-Stopping or deleting a workspace first cancels its running `devsy workspace up --detach` task. To cancel a task yourself, run `devsy workspace task cancel <task-id>`.
+## Delete a workspace
+
+Deleting removes the workspace and its local workspace data. Depending on the provider, Devsy removes the container or deletes the VM.
+
+<Callout type="warn">
+Back up or push your work before deleting the workspace. Deletion can remove unpushed work.
+</Callout>
+
+In Devsy Desktop, open the workspace actions menu, choose **Delete**, and confirm. From the CLI, run:
+
+```sh
+devsy workspace delete my-workspace
+```
+
+For aliases, Compose volumes, and a failed delete, see [Delete options](#delete-options).
 
 ## Expire a workspace
 
@@ -69,17 +83,11 @@ Devsy Desktop also enforces expiry while it is open. It warns you 30 minutes bef
 
 `devsy workspace up` on an expired workspace starts it and removes the expiry. Platform workspaces from a proxy provider cannot have an expiry. Imported workspaces are stopped but never deleted.
 
-## Delete a workspace
+## Delete options
 
-Deleting removes the workspace and its local workspace data. Depending on the provider, Devsy removes the container or deletes the VM. Build and lifecycle output in [setup history](../troubleshooting/setup-history.mdx) stays in the local store until retention prunes it.
+Build and lifecycle output in [setup history](../troubleshooting/setup-history.mdx) stays in the local store until retention prunes it. If deletion fails in Desktop, the workspace detail page shows the error and links to the logs.
 
-In Devsy Desktop, open the workspace actions menu, choose **Delete**, and confirm. If the delete fails, the workspace detail page shows the error and links to the logs.
-
-From the CLI, run:
-
-```sh
-devsy workspace delete my-workspace
-```
+Stopping or deleting a workspace first cancels its running `devsy workspace up --detach` task. To cancel a task yourself, run `devsy workspace operation cancel <task-id>`.
 
 `devsy workspace down` and `devsy workspace rm` are aliases for the same command. Scripts can add `--ignore-not-found` so that a missing workspace counts as success. For Docker Compose workspaces, add `--remove-volumes` to remove named volumes too.
 

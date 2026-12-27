@@ -27,8 +27,8 @@ export function formatTimestamp(ts: string): string {
   }
 }
 
-export function timeUntil(timestamp: string): string {
-  const diff = new Date(timestamp).getTime() - Date.now()
+export function timeUntil(timestamp: string, now = Date.now()): string {
+  const diff = new Date(timestamp).getTime() - now
   if (Number.isNaN(diff)) return ""
   if (diff <= 0) return "now"
   const minutes = Math.ceil(diff / 60000)

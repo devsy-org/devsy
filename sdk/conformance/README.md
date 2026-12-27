@@ -1,8 +1,8 @@
 # SDK conformance cases
 
 `cases.json` is the shared description of how the SDKs drive the `devsy` CLI.
-The Go and TypeScript test suites run every case against a fake CLI, so a change
-to one SDK's behavior fails until the case and the other SDK match it.
+The Go, TypeScript and Python test suites run every case against a fake CLI, so a change
+to one SDK's behavior fails until the case and the other SDKs match it.
 
 | Field | Meaning |
 | --- | --- |

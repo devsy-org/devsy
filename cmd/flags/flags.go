@@ -1,9 +1,9 @@
 package flags
 
 import (
-	pkgflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/platform"
+	pkgflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/platform"
 	flag "github.com/spf13/pflag"
 )
 

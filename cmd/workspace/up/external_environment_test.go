@@ -6,11 +6,11 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/agent"
+	"github.com/devsy-org/devsy/internal/agent"
+	"github.com/devsy-org/devsy/internal/hash"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/hash"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/suite"
 )

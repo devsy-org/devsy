@@ -1,0 +1,18 @@
+{
+  "build": "sh build.sh",
+  "output": "dist",
+  "test": "sh test.sh",
+  "protected": ["build.sh", "test.sh"],
+  "pages": ["/index.html", "/pricing.html", "/about.html"],
+  "viewports": ["390x844"],
+  "checks": [
+    {
+      "name": "home-has-headline",
+      "run": "curl -fsS \"$DEVSY_URL/index.html\" | grep -q 'Notes that find you'"
+    },
+    {
+      "name": "monthly-price-still-shown",
+      "run": "curl -fsS \"$DEVSY_URL/pricing.html\" | grep -q '9 a month'"
+    }
+  ]
+}

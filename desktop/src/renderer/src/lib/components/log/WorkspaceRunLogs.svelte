@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onDestroy } from "svelte"
+import { onDestroy, untrack } from "svelte"
 import { Button } from "$lib/components/ui/button/index.js"
 import { badgeVariants } from "$lib/components/ui/badge/index.js"
 import LogTable from "$lib/components/log/LogTable.svelte"
@@ -103,6 +103,17 @@ $effect(() => {
   void operationRunId
   runsLoaded = false
   void loadRuns()
+})
+
+$effect(() => {
+  const live = reader.run
+  if (!live) return
+  untrack(() => {
+    const index = runs.findIndex((run) => run.runId === live.runId)
+    if (index >= 0 && runs[index].commandState !== live.commandState) {
+      runs[index] = { ...runs[index], commandState: live.commandState }
+    }
+  })
 })
 
 // A deep link wins on entry, then the latest run. An explicit pick is kept.

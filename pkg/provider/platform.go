@@ -1,6 +1,6 @@
 package provider
 
-import "github.com/devsy-org/devsy/pkg/types"
+import "github.com/devsy-org/devsy/internal/types"
 
 type PlatformInstance struct {
 	// Provider is the provider name this platform instance belongs to

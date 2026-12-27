@@ -3,11 +3,11 @@ package core
 import (
 	"context"
 
+	"github.com/devsy-org/devsy/internal/platform"
+	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/platform"
-	"github.com/devsy-org/devsy/pkg/status"
 	"github.com/devsy-org/devsy/pkg/workspace"
 )
 

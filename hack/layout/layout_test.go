@@ -30,7 +30,6 @@ var publicPackages = []string{
 	"pkg/random",
 	"pkg/ssh",
 	"pkg/ssh/server",
-	"pkg/version",
 	"pkg/workspace",
 }
 

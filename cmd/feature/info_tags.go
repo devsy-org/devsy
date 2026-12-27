@@ -5,8 +5,8 @@ import (
 	"os"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/output"
-	"github.com/devsy-org/devsy/pkg/table"
+	"github.com/devsy-org/devsy/internal/output"
+	"github.com/devsy-org/devsy/internal/table"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/spf13/cobra"
 )

@@ -2,19 +2,20 @@ package workspace
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/options/resolver"
+	"github.com/devsy-org/devsy/internal/platform"
+	"github.com/devsy-org/devsy/internal/types"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/options/resolver"
-	"github.com/devsy-org/devsy/pkg/platform"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/types"
 )
 
 var ErrNoWorkspaceFound = errors.New("no workspace found")
@@ -24,6 +25,7 @@ type ProviderWithOptions struct {
 	State      *config.ProviderConfig   `json:"state,omitempty"`
 	Status     provider.InitState       `json:"status,omitempty"`
 	Deprecated bool                     `json:"deprecated,omitempty"`
+	NeedsDevsy string                   `json:"needsDevsy,omitempty"`
 }
 
 type ProviderParams struct {
@@ -31,6 +33,7 @@ type ProviderParams struct {
 	ProviderName string
 	Raw          []byte
 	Source       *provider.ProviderSource
+	KeepOptions  bool
 }
 
 // LoadProviders loads all known providers for the given context.
@@ -53,7 +56,29 @@ func LoadProviders(
 		)
 	}
 
-	return retProviders[defaultContext.DefaultProvider], retProviders, nil
+	defaultProvider := retProviders[defaultContext.DefaultProvider]
+	if defaultProvider.NeedsDevsy != "" {
+		log.Warnf(
+			"Provider %s %s needs Devsy %s, and this is Devsy %s. "+
+				"Update Devsy, or go back with 'devsy provider rollback %s'.",
+			defaultContext.DefaultProvider,
+			defaultProvider.Config.Version,
+			defaultProvider.NeedsDevsy,
+			strings.TrimPrefix(runningDevsyVersion(), "v"),
+			defaultContext.DefaultProvider,
+		)
+	}
+
+	return defaultProvider, retProviders, nil
+}
+
+func unmetRequirement(providerConfig *provider.ProviderConfig) string {
+	versionRange := providerConfig.Requires.DevsyRange()
+	ok, err := provider.SatisfiesDevsyRange(versionRange, runningDevsyVersion())
+	if err != nil || ok {
+		return ""
+	}
+	return versionRange
 }
 
 func LoadAllProviders(
@@ -72,6 +97,7 @@ func LoadAllProviders(
 			options := provider.ToOptions(nil, nil, devsyConfig.ProviderOptions(entry.Config.Name))
 			driver := resolver.ResolveDefaultValue(entry.Config.Agent.Driver, options)
 			entry.Deprecated = driver == provider.MicrosandboxDriver
+			entry.NeedsDevsy = unmetRequirement(entry.Config)
 		}
 		status, err := provider.ResolveInitState(devsyConfig.DefaultContext, name, entry.State)
 		if err != nil {
@@ -105,36 +131,12 @@ func FindProvider(
 	return retProviders[name], nil
 }
 
-func ProviderFromHost(
-	ctx context.Context,
-	devsyConfig *config.Config,
-	platformHost string,
-) (*provider.ProviderConfig, error) {
-	platformInstanceConfig, err := provider.LoadPlatformInstanceConfig(
-		devsyConfig.DefaultContext,
-		platformHost,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("load platform instance %s: %w", platformHost, err)
-	}
-
-	foundProvider, err := FindProvider(devsyConfig, platformInstanceConfig.Provider)
-	if err != nil {
-		return nil, fmt.Errorf("find provider: %w", err)
-	}
-	if !foundProvider.Config.IsProxyProvider() && !foundProvider.Config.IsDaemonProvider() {
-		return nil, fmt.Errorf("provider is not a platform provider")
-	}
-
-	return foundProvider.Config, nil
-}
-
 func AddProvider(
 	ctx context.Context,
 	devsyConfig *config.Config,
 	providerName, providerSourceRaw string,
 ) (*provider.ProviderConfig, error) {
-	providerRaw, providerSource, err := provider.ResolveProvider(ctx, providerSourceRaw)
+	providerRaw, providerSource, err := ResolveInstallableProvider(ctx, providerSourceRaw)
 	if err != nil {
 		return nil, err
 	}
@@ -145,6 +147,20 @@ func AddProvider(
 		Source:       providerSource,
 		Raw:          providerRaw,
 	})
+}
+
+func ResolveInstallableProvider(
+	ctx context.Context,
+	providerSourceRaw string,
+) ([]byte, *provider.ProviderSource, error) {
+	raw, source, err := resolveCompatibleProvider(ctx, providerSourceRaw)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := checkCatalogStatus(ctx, providerSourceRaw, source); err != nil {
+		return nil, nil, err
+	}
+	return raw, source, nil
 }
 
 func AddProviderRaw(ctx context.Context, p ProviderParams) (*provider.ProviderConfig, error) {
@@ -176,6 +192,18 @@ func UpdateProvider(
 	devsyConfig *config.Config,
 	providerName, providerSourceRaw string,
 ) (*provider.ProviderConfig, error) {
+	return updateProviderFrom(ctx, ProviderParams{
+		DevsyConfig:  devsyConfig,
+		ProviderName: providerName,
+	}, providerSourceRaw)
+}
+
+func updateProviderFrom(
+	ctx context.Context,
+	p ProviderParams,
+	providerSourceRaw string,
+) (*provider.ProviderConfig, error) {
+	devsyConfig, providerName := p.DevsyConfig, p.ProviderName
 	if devsyConfig.Current().Providers[providerName] == nil {
 		return nil, fmt.Errorf("provider %s not found", providerName)
 	}
@@ -188,17 +216,13 @@ func UpdateProvider(
 		providerSourceRaw = s
 	}
 
-	providerRaw, providerSource, err := provider.ResolveProvider(ctx, providerSourceRaw)
+	providerRaw, providerSource, err := resolveCompatibleProvider(ctx, providerSourceRaw)
 	if err != nil {
 		return nil, err
 	}
 
-	return updateProvider(ctx, ProviderParams{
-		DevsyConfig:  devsyConfig,
-		ProviderName: providerName,
-		Raw:          providerRaw,
-		Source:       providerSource,
-	})
+	p.Raw, p.Source = providerRaw, providerSource
+	return updateProvider(ctx, p)
 }
 
 func CloneProvider(
@@ -340,6 +364,9 @@ func installRawProvider(ctx context.Context, p ProviderParams) (*provider.Provid
 	if err != nil {
 		return nil, err
 	}
+	if err := provider.CheckCompatibility(providerConfig, runningDevsyVersion()); err != nil {
+		return nil, err
+	}
 	return installProvider(ctx, p, providerConfig)
 }
 
@@ -443,6 +470,10 @@ func parseAndValidateProvider(p ProviderParams) (*provider.ProviderConfig, error
 	if p.ProviderName != "" {
 		providerConfig.Name = p.ProviderName
 	}
+	if err := provider.CheckCompatibility(providerConfig, runningDevsyVersion()); err != nil {
+		return nil, err
+	}
+	recordPreviousVersion(p.DevsyConfig.DefaultContext, providerConfig)
 	if providerConfig.Options == nil {
 		providerConfig.Options = map[string]*types.Option{}
 	}
@@ -540,16 +571,71 @@ func clearInitialized(devsyConfig *config.Config, providerName string) {
 	}
 }
 
-func cleanupOldOptions(devsyConfig *config.Config, providerConfig *provider.ProviderConfig) {
+func cleanupOldOptions(
+	devsyConfig *config.Config,
+	providerConfig *provider.ProviderConfig,
+) {
 	providerState := devsyConfig.Current().Providers[providerConfig.Name]
-	if providerState == nil || providerState.Options == nil {
+	if providerState == nil {
 		return
 	}
 
+	if providerState.RetainedSource != optionSource(providerConfig) {
+		providerState.RetainedOptions = nil
+		providerState.RetainedSource = ""
+	}
+	restoreRetainedOptions(providerState, providerConfig)
 	for optionName := range providerState.Options {
 		if _, ok := providerConfig.Options[optionName]; !ok {
 			delete(providerState.Options, optionName)
 		}
+	}
+}
+
+func retainOldOptions(
+	devsyConfig *config.Config,
+	providerConfig *provider.ProviderConfig,
+) {
+	providerState := devsyConfig.Current().Providers[providerConfig.Name]
+	if providerState == nil {
+		return
+	}
+
+	if source := optionSource(providerConfig); providerState.RetainedSource != source {
+		providerState.RetainedOptions = nil
+		providerState.RetainedSource = source
+	}
+	for optionName, value := range providerState.Options {
+		if _, ok := providerConfig.Options[optionName]; ok {
+			continue
+		}
+		if providerState.RetainedOptions == nil {
+			providerState.RetainedOptions = map[string]config.OptionValue{}
+		}
+		providerState.RetainedOptions[optionName] = value
+	}
+}
+
+func optionSource(providerConfig *provider.ProviderConfig) string {
+	source := providerConfig.Source
+	return cmp.Or(source.Github, source.URL, source.File, source.Raw)
+}
+
+func restoreRetainedOptions(
+	providerState *config.ProviderConfig,
+	providerConfig *provider.ProviderConfig,
+) {
+	for optionName, value := range providerState.RetainedOptions {
+		if _, ok := providerConfig.Options[optionName]; !ok {
+			continue
+		}
+		if providerState.Options == nil {
+			providerState.Options = map[string]config.OptionValue{}
+		}
+		if _, set := providerState.Options[optionName]; !set {
+			providerState.Options[optionName] = value
+		}
+		delete(providerState.RetainedOptions, optionName)
 	}
 }
 

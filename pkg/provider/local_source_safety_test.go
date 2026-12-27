@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/hash"
+	"github.com/devsy-org/devsy/internal/hash"
 	"github.com/stretchr/testify/suite"
 )
 

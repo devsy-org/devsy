@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/e2e/framework"
+	"github.com/devsy-org/devsy/internal/devcontainer"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/devcontainer"
 	"github.com/devsy-org/devsy/pkg/encoding"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/onsi/ginkgo/v2"

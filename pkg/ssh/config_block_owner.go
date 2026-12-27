@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 )
 
 const (

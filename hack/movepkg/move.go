@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-var reference = regexp.MustCompile(`(devsy/|(?:\.\.?/)+|^|[^\w./-])pkg(/[\w./*-]*[\w*])`)
+var reference = regexp.MustCompile(`(devsy/|\*\*/|(?:\.\.?/)+|^|[^\w./-])pkg(/[\w./*-]*[\w*])`)
 
 var untouched = []string{"go.mod", "go.sum", "package-lock.json", "THIRD_PARTY_LICENSES.md"}
 
@@ -37,12 +37,29 @@ func newMove(tracked, args []string) (move, error) {
 }
 
 func (m move) includes(name string) bool {
-	for ; name != "." && name != "pkg"; name = path.Dir(name) {
-		if selected, ok := m.packages[name]; ok {
+	for dir := name; dir != "." && dir != "pkg"; dir = path.Dir(dir) {
+		if selected, ok := m.packages[dir]; ok {
 			return selected
+		}
+		if dir == name && m.includesAllUnder(dir) {
+			return true
 		}
 	}
 	return false
+}
+
+func (m move) includesAllUnder(dir string) bool {
+	found := false
+	for name, selected := range m.packages {
+		if !strings.HasPrefix(name, dir+"/") {
+			continue
+		}
+		if !selected {
+			return false
+		}
+		found = true
+	}
+	return found
 }
 
 func destination(name string) string {
@@ -64,11 +81,11 @@ func (m move) files(ctx context.Context, tracked []string) error {
 func (m move) rewrite(content string) string {
 	return reference.ReplaceAllStringFunc(content, func(match string) string {
 		parts := reference.FindStringSubmatch(match)
-		name := "pkg" + parts[2]
+		name := strings.TrimRight("pkg"+parts[2], "/*")
 		if !m.includes(name) && !m.includes(strings.TrimSuffix(name, path.Ext(name))) {
 			return match
 		}
-		return parts[1] + destination(name)
+		return parts[1] + destination("pkg"+parts[2])
 	})
 }
 

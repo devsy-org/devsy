@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/shell"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/shell"
 )
 
 type UserEnvProbe string

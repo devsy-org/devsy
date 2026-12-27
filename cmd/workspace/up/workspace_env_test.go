@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	secretspkg "github.com/devsy-org/devsy/pkg/secrets"
+	secretspkg "github.com/devsy-org/devsy/internal/secrets"
 	"github.com/stretchr/testify/suite"
 )
 

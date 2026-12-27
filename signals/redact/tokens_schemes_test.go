@@ -10,7 +10,7 @@ type schemeScanner struct {
 }
 
 func scanTokensWithSchemes(text string) []matchSpan {
-	scan := schemeScanner{tokenScanner: tokenScanner{text: text}}
+	scan := schemeScanner{text: text}
 	var spans []matchSpan
 	for i := 0; i < len(text); {
 		span, next := scan.at(i)

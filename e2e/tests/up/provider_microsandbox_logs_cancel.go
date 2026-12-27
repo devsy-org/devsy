@@ -16,10 +16,10 @@ import (
 
 	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/e2e/framework"
-	"github.com/devsy-org/devsy/pkg/agent"
+	"github.com/devsy-org/devsy/internal/agent"
+	"github.com/devsy-org/devsy/internal/driver/drivercreate"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/driver"
-	"github.com/devsy-org/devsy/pkg/driver/drivercreate"
 	"github.com/devsy-org/devsy/pkg/encoding"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/onsi/ginkgo/v2"

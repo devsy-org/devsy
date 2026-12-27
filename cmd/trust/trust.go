@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/devsy-org/devsy/pkg/trust"
+	"github.com/devsy-org/devsy/internal/trust"
 	"github.com/spf13/cobra"
 )
 

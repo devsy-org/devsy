@@ -3,8 +3,8 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/devsy-org/devsy/pkg/clierr"
-	"github.com/devsy-org/devsy/pkg/clihelp"
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/clihelp"
 	"github.com/spf13/cobra"
 )
 

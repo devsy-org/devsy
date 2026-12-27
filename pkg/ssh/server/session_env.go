@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/internal/secrets"
 )
 
 func mergeSessionEnvironment(
@@ -51,6 +51,17 @@ func setEnvironmentAssignment(
 	}
 	*order = append(*order, name)
 	values[name] = value
+}
+
+func readEnvironmentFile(path string) ([]string, error) {
+	data, err := os.ReadFile(filepath.Clean(path))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(string(data)), nil
 }
 
 func readSessionSecretEnvironment(dir string) ([]string, error) {

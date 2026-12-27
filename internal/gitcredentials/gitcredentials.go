@@ -10,10 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/file"
+	"github.com/devsy-org/devsy/internal/git"
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/file"
-	"github.com/devsy-org/devsy/pkg/git"
 )
 
 // GitCredentials is the git credential-helper record. Its wire form is git's

@@ -7,8 +7,8 @@ import (
 	"time"
 
 	reprocmd "github.com/devsy-org/devsy/cmd/repro"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/repro"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

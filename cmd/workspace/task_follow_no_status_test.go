@@ -11,11 +11,11 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/internal/task"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/status"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 )
@@ -91,7 +91,7 @@ func runTaskCommand(t *testing.T, args ...string) taskCommandRun {
 	t.Helper()
 	root := &cobra.Command{Use: "devsy", SilenceErrors: true, SilenceUsage: true}
 	root.AddCommand(NewTaskCmd(flags.SetGlobalFlags(root.PersistentFlags())))
-	root.SetArgs(append([]string{"task"}, args...))
+	root.SetArgs(append([]string{"operation"}, args...))
 
 	readStdout := redirectStdFile(t, &os.Stdout)
 	readStderr := redirectStdFile(t, &os.Stderr)
@@ -227,7 +227,7 @@ func TestTaskSnapshotIgnoresNoStatus(t *testing.T) {
 	id := seedFollowTask(t, followRunning)
 	for _, args := range [][]string{
 		{"logs", id},
-		{"get", id},
+		{"status", id},
 	} {
 		t.Run(args[0], func(t *testing.T) {
 			run := runTaskCommand(t,

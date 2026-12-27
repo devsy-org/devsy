@@ -1,0 +1,9 @@
+{
+  "image": "ghcr.io/devsy-org/test-images/go:1",
+  "secrets": {
+    "SPEC_SECRET": {
+      "description": "Declared by the dev container specification"
+    }
+  },
+  "postCreateCommand": "printf '%s' \"$SPEC_SECRET\" > /tmp/spec-secret-check.out"
+}

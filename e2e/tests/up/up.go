@@ -9,12 +9,12 @@ import (
 	"path/filepath"
 
 	"github.com/devsy-org/devsy/e2e/framework"
+	docker "github.com/devsy-org/devsy/internal/docker"
+	"github.com/devsy-org/devsy/internal/language"
+	"github.com/devsy-org/devsy/internal/output"
+	"github.com/devsy-org/devsy/internal/status"
+	"github.com/devsy-org/devsy/internal/workspacejournal"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
-	docker "github.com/devsy-org/devsy/pkg/docker"
-	"github.com/devsy-org/devsy/pkg/language"
-	"github.com/devsy-org/devsy/pkg/output"
-	"github.com/devsy-org/devsy/pkg/status"
-	"github.com/devsy-org/devsy/pkg/workspacejournal"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 )

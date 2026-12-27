@@ -11,11 +11,11 @@ import (
 
 	"al.essio.dev/pkg/shellescape"
 	dockerconfig "github.com/containers/image/v5/pkg/docker/config"
+	"github.com/devsy-org/devsy/internal/docker"
+	"github.com/devsy-org/devsy/internal/file"
+	"github.com/devsy-org/devsy/internal/fscopy"
 	"github.com/devsy-org/devsy/pkg/command"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/copy"
-	"github.com/devsy-org/devsy/pkg/docker"
-	"github.com/devsy-org/devsy/pkg/file"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/random"
 	"github.com/docker/cli/cli/config"
@@ -242,7 +242,7 @@ func preserveConfigFile(srcDir, dockerConfigDir string) error {
 	srcConfigFile := filepath.Join(srcDir, config.ConfigFileName)
 	if _, err := os.Stat(srcConfigFile); err == nil {
 		destConfigFile := filepath.Join(dockerConfigDir, config.ConfigFileName)
-		if err := copy.File(srcConfigFile, destConfigFile, 0o600); err != nil {
+		if err := fscopy.File(srcConfigFile, destConfigFile, 0o600); err != nil {
 			return fmt.Errorf("copy config.json: %w", err)
 		}
 	} else if !os.IsNotExist(err) {
@@ -255,7 +255,7 @@ func preserveContexts(srcDir, dockerConfigDir string) error {
 	srcContextsDir := filepath.Join(srcDir, "contexts")
 	if _, err := os.Stat(srcContextsDir); err == nil {
 		destContextsDir := filepath.Join(dockerConfigDir, "contexts")
-		if err := copy.Directory(srcContextsDir, destContextsDir); err != nil {
+		if err := fscopy.Directory(srcContextsDir, destContextsDir); err != nil {
 			return fmt.Errorf("copy contexts: %w", err)
 		}
 	} else if !os.IsNotExist(err) {

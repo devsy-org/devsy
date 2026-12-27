@@ -7,8 +7,8 @@ import (
 	"os/exec"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/flags/names"
 	client2 "github.com/devsy-org/devsy/pkg/client"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
 	devssh "github.com/devsy-org/devsy/pkg/ssh"
 )

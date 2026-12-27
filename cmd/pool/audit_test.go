@@ -13,7 +13,7 @@ import (
 
 	"github.com/devsy-org/devsy-signals/envelope"
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/pool/audit"
+	"github.com/devsy-org/devsy/internal/pool/audit"
 	"github.com/stretchr/testify/suite"
 )
 

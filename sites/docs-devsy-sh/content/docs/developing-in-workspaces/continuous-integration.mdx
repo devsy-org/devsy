@@ -5,6 +5,29 @@ sidebar_label: Continuous Integration
 
 `devsy ci` starts a devcontainer workspace and runs a command in it. Use it to run tests inside the container and check the build of a newly created workspace.
 
+## GitHub Actions
+
+Use [Setup Devsy](https://github.com/devsy-org/setup-devsy) to run your tests in the project's dev container:
+
+```yaml
+name: Devcontainer CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  devcontainer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: devsy-org/setup-devsy@v1
+        with:
+          run: make test
+```
+
+The action installs Devsy, sets up the Docker provider, and runs `devsy ci`. Leave out `run` to only install Devsy. To pin a version or pass `devsy ci` flags, see the [action's inputs](https://github.com/devsy-org/setup-devsy#inputs).
+
 <Callout type="warn">
 If you omit the workspace argument and select an existing workspace interactively, Devsy can delete that workspace after the run, including its workspace data. Pass `--keep` when selecting a workspace interactively to prevent cleanup.
 </Callout>
@@ -20,35 +43,9 @@ With Devsy 1.33.0 or later, `devsy ci` treats the repository it runs on as [trus
 3. Devsy runs the command inside the container.
 4. Unless you pass `--keep`, Devsy attempts cleanup when its initial lookup finds no existing workspace, even when the command fails. This can delete an existing workspace selected interactively after that lookup.
 
-Before it runs your command, `devsy ci` waits for the lifecycle commands up to `postStartCommand`, and fails if one of them fails.
+With Devsy 1.33.0 or later, before it runs your command, `devsy ci` waits for the lifecycle commands up to `postStartCommand`, and fails if one of them fails.
 
 `devsy ci` exits with the exit code of your command, so a failing command fails the CI job. Workspace setup or cleanup errors also cause `devsy ci` to fail.
-
-## GitHub Actions
-
-The workflow installs the CLI, sets up the Docker provider, and runs `devsy ci`:
-
-```yaml
-name: Devcontainer CI
-on:
-  push:
-    branches: [main]
-  pull_request:
-
-jobs:
-  devcontainer:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install Devsy
-        run: |
-          sudo curl -fsSL https://github.com/devsy-org/devsy/releases/latest/download/devsy-linux-amd64 -o /usr/local/bin/devsy
-          sudo chmod +x /usr/local/bin/devsy
-      - name: Run CI in devcontainer
-        run: |
-          devsy provider add docker && devsy provider use docker
-          devsy ci . -- make test
-```
 
 ## Usage
 

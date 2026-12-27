@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/devsy-org/devsy/internal/secrets"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/secrets"
 )
 
 type BindingKind uint8

@@ -34,7 +34,7 @@ func TestCompareStartBuildsTheCommandAndNeedsPermissionForTrust(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "fix", out.Name)
 	assert.Equal(t, []string{
-		"compare", "run", "fix", "--task=Fix it", "--source=/repo",
+		"agent", "compare", "run", "fix", "--task=Fix it", "--source=/repo",
 		"--agent=claude", "--agent=mine=./a.sh", "--tries=2", "--test-cmd=make test",
 		"--timeout=1m30s", "--trust-repository",
 	}, started)

@@ -19,7 +19,7 @@ import (
 const stoppedHoldWindow = 100 * time.Second
 
 var _ = ginkgo.Describe(
-	"devsy workspace task cancel",
+	"devsy workspace operation cancel",
 	ginkgo.Label("task-cancel"),
 	ginkgo.Ordered,
 	func() {
@@ -90,7 +90,7 @@ var _ = ginkgo.Describe(
 				gomega.Expect(canceled.Error).To(gomega.Equal("canceled"))
 
 				followOut, _, followErr := f.ExecCommandCapture(ctx, []string{
-					"workspace", "task", "logs", taskID, "--follow", "--result-format=json",
+					"workspace", "operation", "logs", taskID, "--follow", "--result-format=json",
 				})
 				gomega.Expect(followErr).To(gomega.HaveOccurred())
 				expectNestedWorkerCompletion(followOut)

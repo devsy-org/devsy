@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	batchCommand = "batch"
+	batchCommand = "repos"
 	batchName    = "e2e-batch"
 	refusedBatch = "e2e-refused"
 	deleteSub    = "delete"
@@ -33,7 +33,7 @@ func gitIn(ctx context.Context, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-var _ = ginkgo.Describe("devsy batch", ginkgo.Label("ci"), ginkgo.Ordered, func() {
+var _ = ginkgo.Describe("devsy repos", ginkgo.Label("ci"), ginkgo.Ordered, func() {
 	ginkgo.It("should change a repository in its own workspace and push after --yes",
 		func(ctx context.Context) {
 			initialDir, err := os.Getwd()
@@ -77,7 +77,7 @@ var _ = ginkgo.Describe("devsy batch", ginkgo.Label("ci"), ginkgo.Ordered, func(
 		}, ginkgo.SpecTimeout(framework.TimeoutModerate()))
 })
 
-var _ = ginkgo.Describe("devsy batch trust", ginkgo.Label("ci"), ginkgo.Ordered, func() {
+var _ = ginkgo.Describe("devsy repos trust", ginkgo.Label("ci"), ginkgo.Ordered, func() {
 	ginkgo.It("should refuse a repository that wants to run commands on the host",
 		func(ctx context.Context) {
 			initialDir, err := os.Getwd()

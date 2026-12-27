@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/clierr"
+	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 )

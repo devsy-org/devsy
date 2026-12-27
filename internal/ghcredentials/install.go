@@ -163,12 +163,6 @@ func installWithSudo(ctx context.Context, binary string, port int) error {
 	return boundary("install.sudo", err)
 }
 
-func installWrapper(path, binary string, port int) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	return installWrapperContext(ctx, path, binary, port)
-}
-
 func installWrapperContext(ctx context.Context, path, binary string, port int) error {
 	if err := ctx.Err(); err != nil {
 		return err

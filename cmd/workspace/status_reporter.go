@@ -4,7 +4,7 @@ import (
 	"io"
 
 	"github.com/devsy-org/devsy/cmd/internal/clireporter"
-	"github.com/devsy-org/devsy/pkg/status"
+	"github.com/devsy-org/devsy/internal/status"
 )
 
 const workspaceStatusPrefix = "workspace"

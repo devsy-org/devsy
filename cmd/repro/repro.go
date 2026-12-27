@@ -15,11 +15,11 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/cmd/workspace/up"
+	"github.com/devsy-org/devsy/internal/clierr"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/repro"
 	"github.com/devsy-org/devsy/internal/tailbuffer"
-	"github.com/devsy-org/devsy/pkg/clierr"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/spf13/cobra"
 )
@@ -51,7 +51,7 @@ type ReproCmd struct {
 func NewReproCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd := &ReproCmd{GlobalFlags: globalFlags}
 	reproCmd := &cobra.Command{
-		Use:   "repro [recipe.yaml]",
+		Use:   "reproduce [recipe.yaml]",
 		Short: "Run the steps of a bug report in a clean dev container and record the result",
 		Long: `Run the steps of a bug report in a clean dev container and record the result.
 

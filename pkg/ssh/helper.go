@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/stdio"
+	"github.com/devsy-org/devsy/internal/stdio"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -68,10 +68,6 @@ func NewSSHClient(user, addr string, keyBytes []byte) (*ssh.Client, error) {
 	}
 
 	return client, nil
-}
-
-func StdioClient(reader io.Reader, writer io.WriteCloser) (*ssh.Client, error) {
-	return StdioClientFromKeyBytesWithUser(nil, reader, writer, "")
 }
 
 func StdioClientWithUser(

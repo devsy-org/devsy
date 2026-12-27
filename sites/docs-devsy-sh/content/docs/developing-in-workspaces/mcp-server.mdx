@@ -3,19 +3,21 @@ title: Agent Control via MCP
 sidebar_label: Agent Control (MCP)
 ---
 
-`devsy mcp serve` runs a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. MCP clients can use it to list, create, and run commands in workspaces.
+Connect an [MCP](https://modelcontextprotocol.io) client to Devsy to create workspaces and run commands in them. The client starts `devsy mcp serve` over stdio.
 
 ## Connect a client
 
 First set up a provider. See [Manage providers](../managing-providers/manage-providers.mdx).
 
-Your MCP client starts the server itself. Configure it to run `devsy mcp serve`. In Claude Code, this adds the server for the current project. Add `--scope user` for all projects:
+Connect only clients you trust. The server has the same authority as your local Devsy CLI. A client can run commands in workspaces, delete them and change providers.
+
+In Claude Code, add the server for the current project:
 
 ```sh
 claude mcp add devsy -- devsy mcp serve
 ```
 
-Other clients, such as Cursor and Claude Desktop, read a JSON config like this one:
+Add `--scope user` for all projects. Other clients, such as Cursor and Claude Desktop, read a JSON config like this one:
 
 ```json
 {
@@ -41,12 +43,15 @@ If the client cannot find `devsy`, use its full path as the command.
 | `workspace_stop` | Stop a running workspace. |
 | `workspace_delete` | Delete a workspace. Accepts `force=true`. |
 | `workspace_exec` | Run a one-shot command in a running workspace. `command` is a list of arguments, not a shell string. `stdin` is passed to the command. |
-| `task_status` | Get the progress of a background create or start. |
-| `task_logs` | Read the newest output of a background task. |
-| `task_cancel` | Cancel a running background task. |
+| `operation_status` | Get the progress of a background create or start. |
+| `operation_logs` | Read the newest output of a background task. |
+| `operation_cancel` | Cancel a running background task. |
 | `workspace_setup_logs` | Get the result and output of each build and lifecycle step. |
 | `reproduce` | Run the steps of a bug report in a clean dev container and return the record. Devsy 1.33.0 or later. See [Reproduce a Bug](./reproduce-a-bug). |
 | `compare_start`, `compare_status`, `compare_diff` | Experimental. Give one task to several agents and read the results. See [Compare coding agents](./compare-coding-agents). There is no tool to keep a result. |
+| `agent_start`, `agent_status`, `agent_answer` | Experimental. Leave a coding agent working in a running workspace, check on it and answer its question. See [Background agents](./background-agents). Devsy 1.35.0 or later. |
+| `agent_review`, `agent_keep` | Experimental. Read what the agent changed and keep it, as a branch in your local repository if you pass `branch`. |
+| `branch_merge` | Experimental. Add finished work to a shared branch if the project's checks pass with it. See [Merge agent results](./land-agent-results). |
 | `provider_list` | List configured providers. |
 | `provider_profiles` | List the machine profiles of a provider. Devsy 1.32.0 or later. |
 | `provider_add` | Add a provider from a registry name, GitHub URL, or local path. |
@@ -59,7 +64,7 @@ These flags on `devsy mcp serve` limit `workspace_exec`: `--exec-timeout-default
 
 Background tasks, `workspace_setup_logs`, and `stdin` for `workspace_exec` need Devsy 1.31.0 or later.
 
-Image builds and lifecycle commands can take longer than an MCP client waits for one call. Pass `background=true` to `workspace_create` or `workspace_start` to get a `task_id` back at once. Poll `task_status` until `done` is true, and read `task_logs` to see what the build is doing. These are the same tasks that `devsy workspace task list` shows.
+Image builds and lifecycle commands can take longer than an MCP client waits for one call. Pass `background=true` to `workspace_create` or `workspace_start` to get a `operation_id` back at once. Poll `operation_status` until `done` is true, and read `operation_logs` to see what the build is doing. These are the same tasks that `devsy workspace operation list` shows.
 
 ## Hooks that finish later
 

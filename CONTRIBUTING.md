@@ -180,7 +180,7 @@ Run affected packages with `go test -race -short -count=1`, then run
 `mise run cli:lint:ci`. Resource cleanup changes need coverage of failure paths
 as well as successful calls.
 
-The browser tunnel regression in `pkg/ide/opener` injects a failing `/dev/null`
+The browser tunnel regression in `internal/ide/opener` injects a failing `/dev/null`
 open on Linux and macOS. It checks that a failed helper launch releases its
 reserved port.
 

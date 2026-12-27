@@ -1,6 +1,10 @@
 import type { ElectronApplication, Page } from "@playwright/test"
 import { expect, test } from "@playwright/test"
-import { launchApp, resetMockState } from "./electron-app.js"
+import {
+  launchApp,
+  openSettingsSection,
+  resetMockState,
+} from "./electron-app.js"
 
 let app: ElectronApplication
 let page: Page
@@ -8,7 +12,7 @@ let page: Page
 test.beforeAll(async () => {
   resetMockState()
   ;({ app, page } = await launchApp())
-  await page.click('[data-sidebar="sidebar"] a[href="#/providers"]')
+  await openSettingsSection(page, "#/providers")
   await page
     .locator('[data-slot="sidebar-inset"] h1')
     .first()
@@ -228,8 +232,11 @@ test.describe("Provider lifecycle badges", () => {
         wizard.getByRole("heading", { name: `Configure ${name}` }),
       ).toBeVisible()
 
-      await page.keyboard.press("Control+3")
+      await page.keyboard.press(
+        process.platform === "darwin" ? "Meta+3" : "Control+3",
+      )
       await expect(wizard).toBeHidden()
+      await openSettingsSection(page, "#/providers")
       const card = page
         .locator('[data-slot="sidebar-inset"] main')
         .getByRole("button", { name: new RegExp(name) })

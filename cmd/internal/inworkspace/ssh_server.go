@@ -10,15 +10,15 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	agentd "github.com/devsy-org/devsy/internal/daemon/agent"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/port"
+	"github.com/devsy-org/devsy/internal/sharedfile"
 	"github.com/devsy-org/devsy/internal/ssh"
-	agentd "github.com/devsy-org/devsy/pkg/daemon/agent"
-	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/internal/stdio"
+	"github.com/devsy-org/devsy/internal/token"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/sharedfile"
 	sshserver "github.com/devsy-org/devsy/pkg/ssh/server"
-	"github.com/devsy-org/devsy/pkg/stdio"
-	"github.com/devsy-org/devsy/pkg/token"
 	"github.com/spf13/cobra"
 )
 
@@ -47,6 +47,10 @@ type sshServerCmd struct {
 	workdir          string
 	requireUID       int
 	requireGID       int
+	session          string
+	sessionNew       bool
+	sessionHost      bool
+	sessionGrace     time.Duration
 }
 
 // NewSSHServerCmd creates a new ssh command.
@@ -85,6 +89,7 @@ func NewSSHServerCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		"Refuse to start unless the process runs as this GID")
 	_ = f.MarkHidden(names.RequireUID)
 	_ = f.MarkHidden(names.RequireGID)
+	registerSessionFlags(f, cmd)
 	f.StringVar(&cmd.token, names.Token, "", "Base64 encoded token to use")
 	f.StringVar(&cmd.workdir, names.Workdir, "",
 		"Directory where commands will run on the host")
@@ -94,6 +99,9 @@ func NewSSHServerCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 func (cmd *sshServerCmd) run(ctx context.Context) error {
 	if err := cmd.preflight(); err != nil {
 		return err
+	}
+	if cmd.session != "" && !cmd.sessionHost {
+		return cmd.relaySession()
 	}
 
 	keys, hostKey, err := parseSSHToken(cmd.token)
@@ -121,12 +129,17 @@ func (cmd *sshServerCmd) run(ctx context.Context) error {
 		Keys:      keys,
 		Workdir:   cmd.workdir,
 		ReuseSock: cmd.reuseSSHAuthSock,
+
+		DisableKeepAlive: cmd.sessionHost,
 	})
 	if err != nil {
 		return fmt.Errorf("create ssh server: %w", err)
 	}
 	log.Debug("ssh server initialized")
 
+	if cmd.sessionHost {
+		return cmd.hostSession(ctx, server)
+	}
 	if cmd.stdio {
 		return cmd.serveStdio(ctx, server)
 	}
@@ -258,16 +271,4 @@ func decodeBase64Bytes(encoded, label string) ([]byte, error) {
 
 func ensureActivityFile(path string) error {
 	return sharedfile.EnsureMode(path, activityFileMode)
-}
-
-// touchActivityFile records discrete legacy activity (for example fleet-server).
-func touchActivityFile(path string) {
-	if err := ensureActivityFile(path); err != nil {
-		log.Errorf("touch activity file: ensure file: %v", err)
-		return
-	}
-	now := time.Now()
-	if err := os.Chtimes(path, now, now); err != nil {
-		log.Errorf("touch activity file: %v", err)
-	}
 }

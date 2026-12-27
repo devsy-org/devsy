@@ -1,6 +1,6 @@
 # Shared logging
 
-This module provides structured logging and credential masking for Go producers. It uses only the standard library and supports Go 1.23. It can be used independently of the Core and Runtime SDK modules. Use an approved merged commit or published submodule version when adding a dependency. Do not depend on an unpublished local checkout.
+This module provides structured logging and credential masking for Go producers. It uses only the standard library and requires Go 1.27 or newer. It can be used independently of the Core and Runtime SDK modules. Use an approved merged commit or published submodule version when adding a dependency. Do not depend on an unpublished local checkout.
 
 ## Configure a producer
 

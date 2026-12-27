@@ -10,9 +10,9 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	devsygit "github.com/devsy-org/devsy/pkg/git"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	devsygit "github.com/devsy-org/devsy/internal/git"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/spf13/cobra"
 )

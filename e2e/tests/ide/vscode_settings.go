@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/devsy-org/devsy/e2e/framework"
-	"github.com/devsy-org/devsy/pkg/ide/vscode"
+	"github.com/devsy-org/devsy/internal/ide/vscode"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 )

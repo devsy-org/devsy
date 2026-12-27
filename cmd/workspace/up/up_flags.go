@@ -1,9 +1,9 @@
 package up
 
 import (
-	"github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/ide/opener"
+	"github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/ide/opener"
 	"github.com/spf13/cobra"
 )
 

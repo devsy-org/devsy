@@ -10,7 +10,7 @@ import (
 	"unicode"
 
 	"github.com/devsy-org/devsy/internal/homedir"
-	"github.com/devsy-org/devsy/pkg/scanner"
+	"github.com/devsy-org/devsy/internal/scanner"
 )
 
 const (

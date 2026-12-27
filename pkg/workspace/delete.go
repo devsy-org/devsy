@@ -9,15 +9,16 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/ide/opener"
+	"github.com/devsy-org/devsy/internal/netlimit"
+	"github.com/devsy-org/devsy/internal/platform"
+	progress "github.com/devsy-org/devsy/internal/status"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/client/clientimplementation"
-	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/ide/opener"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/platform"
 	providerpkg "github.com/devsy-org/devsy/pkg/provider"
-	progress "github.com/devsy-org/devsy/pkg/status"
 )
 
 // DeleteOptions holds the parameters for deleting a workspace.
@@ -98,20 +99,42 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 
 	stopIfRunning(ctx, client, status)
 
+	limits := limitsOf(client)
 	id, err := removeWorkspaceResources(ctx, client, opts)
 	if err != nil {
 		// The record can be gone while content cleanup failed. The UID would
 		// match again on a re-import, so the access is revoked either way.
 		revokeIfRecordRemoved(ctx, client)
+		if recordRemoved(client.Context(), client.Workspace()) {
+			discardLimits(ctx, limits)
+		}
 		return id, err
 	}
 	revokeGatewayAccess(ctx, client)
+	discardLimits(ctx, limits)
 	// Rename takes the presentation lock and then this workspace lock. The sweep
 	// below takes the presentation lock, so holding the workspace lock across it
 	// is an AB-BA deadlock. The record is gone and the sweep only touches
 	// orphan dirs, so the workspace lock is not needed.
 	unlock()
 	return id, cleanupDeletedWorkspaceFiles(ctx, opts)
+}
+
+func limitsOf(client client2.BaseWorkspaceClient) *netlimit.State {
+	limits, err := netlimit.Load(client.Context(), client.Workspace())
+	if err != nil {
+		log.Warnf("read workspace limits: %v", err)
+	}
+	return limits
+}
+
+func discardLimits(ctx context.Context, limits *netlimit.State) {
+	if limits == nil {
+		return
+	}
+	if err := netlimit.Discard(ctx, netlimit.CLI{Path: limits.Docker}, limits); err != nil {
+		log.Warnf("remove the workspace's network proxy: %v", err)
+	}
 }
 
 func loadDeleteClient(
@@ -143,13 +166,40 @@ func deleteImportedLocal(
 	client client2.BaseWorkspaceClient,
 	opts DeleteOptions,
 ) (string, error) {
+	limits, err := liftImportedLimits(ctx, client, opts)
+	if err != nil {
+		return "", err
+	}
 	id, err := removeImportedLocalWorkspace(ctx, client, opts)
 	if err != nil {
 		return id, err
 	}
 	revokeGatewayAccess(ctx, client)
+	discardLimits(ctx, limits)
 
 	return id, nil
+}
+
+func liftImportedLimits(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+	opts DeleteOptions,
+) (*netlimit.State, error) {
+	limits := limitsOf(client)
+	if limits == nil {
+		return nil, nil //nolint:nilnil // no state means there is nothing to remove
+	}
+	if err := client.Lock(ctx); err != nil {
+		return nil, err
+	}
+	defer client.Unlock()
+	if err := LiftLimit(ctx, client, limits); err != nil {
+		if !opts.Force {
+			return nil, fmt.Errorf("remove the workspace's limit: %w", err)
+		}
+		log.Warnf("remove the workspace's limit: %v", err)
+	}
+	return limits, nil
 }
 
 func removeImportedLocalWorkspace(

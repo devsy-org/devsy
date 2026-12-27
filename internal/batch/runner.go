@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/devcontainer"
 	"github.com/devsy-org/devsy/internal/restricted"
-	"github.com/devsy-org/devsy/pkg/devcontainer"
 	"golang.org/x/sync/errgroup"
 )
 

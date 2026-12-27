@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "devsy-sdk"
+version = "0.0.0"
+description = "Create and use Devsy devcontainer workspaces from Python (experimental)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MPL-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Devsy" }]
+keywords = ["devsy", "devcontainer", "workspace"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://devsy.sh"
+Source = "https://github.com/devsy-org/devsy/tree/main/sdk/python"
+Issues = "https://github.com/devsy-org/devsy/issues"
+
+[dependency-groups]
+dev = ["mypy==1.18.2", "pytest==8.4.2", "ruff==0.14.0"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "README.md", "LICENSE", "pyproject.toml"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/devsy_sdk"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests", "examples"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]

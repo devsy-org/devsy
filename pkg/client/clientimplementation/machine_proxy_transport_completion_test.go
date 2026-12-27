@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/transport"
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/transport"
-	"github.com/devsy-org/devsy/pkg/types"
 	"github.com/stretchr/testify/require"
 )
 

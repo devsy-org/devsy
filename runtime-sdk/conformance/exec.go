@@ -40,7 +40,7 @@ func (s *session) exec(
 	defer func() {
 		cancel()
 		if !joined {
-			<-done
+			<-done //nolint:errcheck
 		}
 	}()
 	if err := receiveOutput(stream, expected); err != nil {

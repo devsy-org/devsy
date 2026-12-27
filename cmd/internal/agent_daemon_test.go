@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/agent"
-	agentdaemon "github.com/devsy-org/devsy/pkg/daemon/agent"
+	"github.com/devsy-org/devsy/internal/agent"
+	agentdaemon "github.com/devsy-org/devsy/internal/daemon/agent"
+	"github.com/devsy-org/devsy/internal/machinediagnostics"
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/machinediagnostics"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -302,7 +302,9 @@ func TestDiagnosticsWorkspaceStatuses(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(invalid), 0o750))
 	require.NoError(t, os.WriteFile(invalid, []byte("invalid"), 0o600))
 
-	statuses := diagnosticsWorkspaceStatuses([]string{active, notConfigured, invalid})
+	statuses := evaluateMachineInactivity(
+		[]string{active, notConfigured, invalid}, activityHeartbeat(), "", time.Now(),
+	).statuses
 	require.Len(t, statuses, 3)
 	assert.Equal(t, machinediagnostics.WorkspaceActive, statuses[0].State)
 	assert.Equal(t, machinediagnostics.WorkspaceNotConfigured, statuses[1].State)

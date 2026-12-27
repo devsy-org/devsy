@@ -15,24 +15,24 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/agent/tunnel"
+	"github.com/devsy-org/devsy/internal/agent/tunnelserver"
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/ide"
+	"github.com/devsy-org/devsy/internal/ide/opener"
+	"github.com/devsy-org/devsy/internal/output"
 	"github.com/devsy-org/devsy/internal/restricted"
+	"github.com/devsy-org/devsy/internal/secrets"
+	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/internal/task"
-	"github.com/devsy-org/devsy/pkg/agent/tunnel"
-	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
+	"github.com/devsy-org/devsy/internal/telemetry"
+	"github.com/devsy-org/devsy/internal/terminal"
 	client2 "github.com/devsy-org/devsy/pkg/client"
-	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/ide"
-	"github.com/devsy-org/devsy/pkg/ide/opener"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/output"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/secrets"
-	"github.com/devsy-org/devsy/pkg/status"
-	"github.com/devsy-org/devsy/pkg/telemetry"
-	"github.com/devsy-org/devsy/pkg/terminal"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 )
@@ -60,6 +60,8 @@ type UpCmd struct {
 	RequireTrust bool
 
 	workerRequiresTrust bool
+	createdWorkspace    bool
+	trustRefused        bool
 
 	ConfigureSSH       bool
 	GPGAgentForwarding bool
@@ -167,24 +169,13 @@ func RunHeadless(
 	if err := cmd.validate(); err != nil {
 		return nil, err
 	}
-	project, err := cmd.headlessProjectSecrets(ctx, opts.DevsyConfig, client)
-	if err != nil {
-		return nil, err
-	}
-	saveWorkspaceEnv, err := cmd.restoreWorkspaceEnv(client)
-	if err != nil {
-		return nil, err
-	}
-	if err := cmd.prepareSecretsWithProject(ctx, opts.DevsyConfig, project); err != nil {
-		return nil, err
-	}
-	if err := saveWorkspaceEnv(); err != nil {
+	if err := cmd.prepareHeadlessSecrets(ctx, opts.DevsyConfig, client); err != nil {
 		return nil, err
 	}
 	cmd.prepareWorkspace(client)
 	cmd.statusReporter = opts.Reporter
 
-	wctx, err := cmd.executeDevsyUp(ctx, opts.DevsyConfig, client)
+	wctx, err := cmd.executeLimitedUp(ctx, opts.DevsyConfig, client)
 	if err != nil {
 		return nil, err
 	}
@@ -213,20 +204,7 @@ func RunFromOptions(ctx context.Context, g *flags.GlobalFlags, opts Options) err
 			cmd.Context)
 	}
 
-	args := []string{opts.Source}
-	client, err := cmd.prepareClient(ctx, devsyConfig, args)
-	if err != nil {
-		return fmt.Errorf("prepare workspace client: %w", err)
-	}
-	if err := cmd.checkExtraDevContainerProvider(client); err != nil {
-		return err
-	}
-	telemetry.FromContext(ctx).SetClient(client)
-	if err := cmd.Run(ctx, devsyConfig, client, args); err != nil {
-		return err
-	}
-	recordWorkspaceGauge(ctx, devsyConfig)
-	return nil
+	return cmd.resolveAndRun(ctx, devsyConfig, []string{opts.Source})
 }
 
 func recordWorkspaceGauge(ctx context.Context, devsyConfig *config.Config) {
@@ -318,21 +296,47 @@ func (cmd *UpCmd) Run(
 	return cmd.runWorkspace(ctx, devsyConfig, client)
 }
 
-func (cmd *UpCmd) headlessProjectSecrets(
+func (cmd *UpCmd) resolveAndRun(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	args []string,
+) error {
+	client, err := cmd.prepareClient(ctx, devsyConfig, args)
+	if err != nil {
+		return fmt.Errorf("prepare workspace client: %w", err)
+	}
+	if err := cmd.checkExtraDevContainerProvider(client); err != nil {
+		return err
+	}
+	telemetry.FromContext(ctx).SetClient(client)
+	if err := cmd.Run(ctx, devsyConfig, client, args); err != nil {
+		return err
+	}
+	recordWorkspaceGauge(ctx, devsyConfig)
+	return nil
+}
+
+func (cmd *UpCmd) prepareHeadlessSecrets(
 	ctx context.Context,
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
-) (*projectSecretContext, error) {
+) error {
+	if err := cmd.prepareBootstrapForHeadless(ctx, devsyConfig, client); err != nil {
+		return err
+	}
+	return cmd.prepareResolvedWorkspaceSecrets(ctx, devsyConfig, client)
+}
+
+func (cmd *UpCmd) prepareBootstrapForHeadless(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	client client2.BaseWorkspaceClient,
+) error {
 	cfg := client.WorkspaceConfig()
 	if cfg == nil {
-		return nil, nil
+		return nil
 	}
-	// Bootstrap credentials must be resolved before repository-owned
-	// secret sources are discovered
-	if err := cmd.prepareBootstrapGitToken(ctx, devsyConfig, &cfg.Source); err != nil {
-		return nil, err
-	}
-	return cmd.discoverProjectSecrets(ctx, &cfg.Source)
+	return cmd.prepareBootstrapGitToken(ctx, devsyConfig, &cfg.Source)
 }
 
 func (cmd *UpCmd) runWorkspace(
@@ -359,7 +363,7 @@ func (cmd *UpCmd) runWorkspace(
 		return err
 	}
 
-	wctx, err := cmd.executeDevsyUp(ctx, devsyConfig, client)
+	wctx, err := cmd.executeLimitedUp(ctx, devsyConfig, client)
 	if err != nil {
 		return reportErr(err, emitJSON, out)
 	}
@@ -675,20 +679,7 @@ func (cmd *UpCmd) executeUp(cobraCmd *cobra.Command, args []string) error {
 	ctx, cancel := WithSignals(cobraCmd.Context())
 	defer cancel()
 
-	client, err := cmd.prepareClient(ctx, devsyConfig, args)
-	if err != nil {
-		return fmt.Errorf("prepare workspace client: %w", err)
-	}
-	if err := cmd.checkExtraDevContainerProvider(client); err != nil {
-		return err
-	}
-
-	telemetry.FromContext(cobraCmd.Context()).SetClient(client)
-	if err := cmd.Run(ctx, devsyConfig, client, args); err != nil {
-		return err
-	}
-	recordWorkspaceGauge(ctx, devsyConfig)
-	return nil
+	return cmd.resolveAndRun(ctx, devsyConfig, args)
 }
 
 // workspaceContext holds the result of workspace preparation.

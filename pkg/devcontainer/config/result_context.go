@@ -22,7 +22,10 @@ func buildPathEnv(env map[string]string, raw *DevContainerConfig) map[string]str
 		return kept
 	}
 
-	for _, field := range []string{raw.GetContext(), raw.GetDockerfile()} {
+	fields := []string{raw.GetContext(), raw.GetDockerfile(), raw.Image, raw.Service}
+	fields = append(fields, raw.DockerComposeFile...)
+	fields = append(fields, raw.RunServices...)
+	for _, field := range fields {
 		for _, match := range snapshotLocalEnv.FindAllStringSubmatch(field, -1) {
 			for name, value := range env {
 				if strings.EqualFold(name, match[1]) {

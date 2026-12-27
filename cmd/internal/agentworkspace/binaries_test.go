@@ -18,9 +18,9 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/agent"
-	"github.com/devsy-org/devsy/pkg/agent/tunnel"
-	"github.com/devsy-org/devsy/pkg/compress"
+	"github.com/devsy-org/devsy/internal/agent"
+	"github.com/devsy-org/devsy/internal/agent/tunnel"
+	"github.com/devsy-org/devsy/internal/compress"
 	"github.com/devsy-org/devsy/pkg/config"
 	devcontainerconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/provider"

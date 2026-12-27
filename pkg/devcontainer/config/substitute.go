@@ -2,7 +2,6 @@ package config
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"maps"
 	"math/big"
@@ -366,10 +365,4 @@ func DefaultIDLabels(localWorkspaceFolder, configFilePath string) map[string]str
 // DeriveDevContainerID computes the spec-compliant devcontainerId from workspace and config paths.
 func DeriveDevContainerID(localWorkspaceFolder, configFilePath string) string {
 	return ComputeDevContainerID(DefaultIDLabels(localWorkspaceFolder, configFilePath))
-}
-
-// LegacyDeriveDevContainerID is the old derivation (SHA-256 hex prefix of folder path).
-func LegacyDeriveDevContainerID(localWorkspaceFolder string) string {
-	h := sha256.Sum256([]byte(localWorkspaceFolder))
-	return hex.EncodeToString(h[:])[:devContainerIDLength]
 }

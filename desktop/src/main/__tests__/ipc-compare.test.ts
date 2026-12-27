@@ -1,3 +1,4 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock("electron", () => ({
@@ -24,6 +25,7 @@ describe("compareRunArgs", () => {
         includeUncommitted: true,
       }),
     ).toEqual([
+      "agent",
       "compare",
       "run",
       "demo",
@@ -41,6 +43,18 @@ describe("compareRunArgs", () => {
       "npm test",
       "--include-uncommitted",
     ])
+  })
+
+  it("names the chosen provider", () => {
+    const args = compareRunArgs({
+      name: "demo",
+      source: "/repo",
+      task: "do it",
+      agents: ["claude"],
+      tries: 1,
+      provider: "docker",
+    })
+    expect(args.join(" ")).toContain("--provider docker")
   })
 
   it("leaves optional flags out", () => {
@@ -109,5 +123,33 @@ describe("compare_start", () => {
       },
     )
     await expect(start()).rejects.toThrow("not a git repository")
+  })
+
+  it("reports a run that died before saving anything", async () => {
+    const { start } = register(
+      async () => {
+        throw new Error("not found")
+      },
+      async () => 2 ** 30,
+    )
+    await expect(start()).rejects.toThrow("did not start")
+  })
+
+  it("shows the last thing a dead run logged", async () => {
+    const { start } = register(
+      async () => {
+        throw new Error("not found")
+      },
+      async () => {
+        mkdirSync("/tmp/comparisons", { recursive: true })
+        writeFileSync(`/tmp/comparisons/${request.name}.log`, "no such agent\n")
+        return 2 ** 30
+      },
+    )
+    try {
+      await expect(start()).rejects.toThrow("no such agent")
+    } finally {
+      rmSync(`/tmp/comparisons/${request.name}.log`, { force: true })
+    }
   })
 })

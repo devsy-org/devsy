@@ -3,9 +3,7 @@ title: Provider Binaries
 sidebar_label: Provider Binaries
 ---
 
-The `binaries` section lists helper binaries Devsy downloads for a provider, such as a cloud CLI.
-
-Each entry has a name and one item per platform:
+Add helper binaries, such as a cloud CLI, to the `binaries` section of `provider.yaml`. Give each binary a name and an entry for each platform:
 
 ```yaml
 binaries:
@@ -30,28 +28,6 @@ See the official providers, such as [devsy-provider-aws](https://github.com/devs
 <Callout>
 Not every provider needs `binaries`. Built-in providers that wrap a CLI the user already has, such as `docker`, expose an option like `DOCKER_PATH` instead of downloading one.
 </Callout>
-
-## Archives
-
-Devsy extracts archives only when `path` is an `http://` or `https://` URL, and picks the format from the `path` extension, not from `archivePath`. `archivePath` is required when `path` is an archive. On a direct binary URL, `archivePath` makes Devsy try to extract the binary and fail with `unrecognized archive format`.
-
-```yaml
-binaries:
-  MY_BINARY:
-    - os: linux
-      arch: amd64
-      path: https://example.com/my-binary-linux-amd64.tar.gz
-      archivePath: bin/my-binary
-      checksum: <sha256 of bin/my-binary after extraction>
-```
-
-Devsy extracts the whole archive into a folder for the binary and keeps its layout, then runs the file at `archivePath`. Devsy ignores `name` for HTTP(S) archives.
-
-## Checksum
-
-`checksum` is optional, except for the `agent.binaries` entry selected by `agent.external.binary`, which needs one for every platform. See [External Driver](./driver.mdx#external-driver).
-
-When set, Devsy computes the SHA-256 of the executable and compares it case-insensitively. For an HTTP(S) archive, it checks the extracted file at `archivePath`, not the archive. A downloaded file with a checksum mismatch is removed, and the download fails without retrying. A local source file with a mismatch is left in place. Verify the binary against a trusted source before changing its checksum. Update the manifest checksum only for an intentional, verified binary change; otherwise, restore the expected file before trying again.
 
 ## Use a binary
 
@@ -85,3 +61,25 @@ agent:
   exec:
     shutdown: ${MY_BINARY} stop
 ```
+
+## Archives
+
+Devsy extracts archives only when `path` is an `http://` or `https://` URL, and picks the format from the `path` extension, not from `archivePath`. `archivePath` is required when `path` is an archive. On a direct binary URL, `archivePath` makes Devsy try to extract the binary and fail with `unrecognized archive format`.
+
+```yaml
+binaries:
+  MY_BINARY:
+    - os: linux
+      arch: amd64
+      path: https://example.com/my-binary-linux-amd64.tar.gz
+      archivePath: bin/my-binary
+      checksum: <sha256 of bin/my-binary after extraction>
+```
+
+Devsy extracts the whole archive into a folder for the binary and keeps its layout, then runs the file at `archivePath`. Devsy ignores `name` for HTTP(S) archives.
+
+## Checksum
+
+`checksum` is optional, except for the `agent.binaries` entry selected by `agent.external.binary`, which needs one for every platform. See [External Driver](./driver.mdx#external-driver).
+
+When set, Devsy computes the SHA-256 of the executable and compares it case-insensitively. For an HTTP(S) archive, it checks the extracted file at `archivePath`, not the archive. A downloaded file with a checksum mismatch is removed, and the download fails without retrying. A local source file with a mismatch is left in place. Verify the binary against a trusted source before changing its checksum. Update the manifest checksum only for an intentional, verified binary change; otherwise, restore the expected file before trying again.

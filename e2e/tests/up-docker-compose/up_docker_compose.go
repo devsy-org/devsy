@@ -15,9 +15,9 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/e2e/framework"
-	"github.com/devsy-org/devsy/pkg/compose"
+	"github.com/devsy-org/devsy/internal/compose"
+	docker "github.com/devsy-org/devsy/internal/docker"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
-	docker "github.com/devsy-org/devsy/pkg/docker"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/mount"
 	"github.com/onsi/ginkgo/v2"

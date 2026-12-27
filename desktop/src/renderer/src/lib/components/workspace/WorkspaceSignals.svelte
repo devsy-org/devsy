@@ -1,5 +1,6 @@
 <script lang="ts">
 import { AlertTriangle, Bot, Clock } from "@lucide/svelte"
+import { clock } from "$lib/stores/clock.js"
 import StateBadge from "$lib/components/compare/StateBadge.svelte"
 import { agentTasks, latestAgentTasks } from "$lib/stores/agent-tasks.js"
 import { imageCatalog } from "$lib/stores/imageCatalog.js"
@@ -19,7 +20,7 @@ let agents = $derived(
 )
 let expiry = $derived(
   workspace.expiresAt
-    ? `${workspace.onExpiry === "delete" && !workspace.imported ? "Deletes" : "Stops"} ${timeUntil(workspace.expiresAt)}`
+    ? `${workspace.onExpiry === "delete" && !workspace.imported ? "Deletes" : "Stops"} ${timeUntil(workspace.expiresAt, $clock)}`
     : "",
 )
 let task = $derived($latestAgentTasks[workspace.id])

@@ -10,16 +10,16 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/agent/tunnel"
+	"github.com/devsy-org/devsy/internal/agent/tunnelserver"
+	"github.com/devsy-org/devsy/internal/ide/opener"
+	"github.com/devsy-org/devsy/internal/output"
+	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/internal/task"
-	"github.com/devsy-org/devsy/pkg/agent/tunnel"
-	"github.com/devsy-org/devsy/pkg/agent/tunnelserver"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/ide/opener"
-	"github.com/devsy-org/devsy/pkg/output"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/status"
 	"github.com/stretchr/testify/require"
 )
 
@@ -241,21 +241,20 @@ func TestRunWorkspaceReturnsInvalidResultFormatError(t *testing.T) {
 	require.NotEqual(t, task.StatusSucceeded, state.Status)
 }
 
-func TestHeadlessProjectSecretsSkipsMissingWorkspaceConfig(t *testing.T) {
+func TestHeadlessBootstrapSkipsMissingWorkspaceConfig(t *testing.T) {
 	cmd := &UpCmd{}
 	cmd.GitTokenSecret = "env:BOOTSTRAP_TOKEN"
 
-	project, err := cmd.headlessProjectSecrets(
+	err := cmd.prepareBootstrapForHeadless(
 		context.Background(),
 		testConfig(),
 		&fakeWorkspaceClient{},
 	)
 
 	require.NoError(t, err)
-	require.Nil(t, project)
 }
 
-func TestHeadlessProjectSecretsResolvesBootstrapTokenBeforeDiscovery(t *testing.T) {
+func TestHeadlessSecretsResolveBootstrapTokenBeforeDiscovery(t *testing.T) {
 	isolateDevsyHome(t)
 	client := newFailingProjectWorkspace(t)
 	require.NoError(t, os.WriteFile(
@@ -268,7 +267,7 @@ func TestHeadlessProjectSecretsResolvesBootstrapTokenBeforeDiscovery(t *testing.
 	cmd := &UpCmd{}
 	cmd.GitTokenSecret = "sops:p/TOKEN"
 
-	_, err := cmd.headlessProjectSecrets(context.Background(), testConfig(), client)
+	err := cmd.prepareHeadlessSecrets(context.Background(), testConfig(), client)
 
 	require.ErrorContains(t, err, "cannot resolve bootstrap secret")
 	require.NotContains(t, err.Error(), "load project secret source")

@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/compress"
+	"github.com/devsy-org/devsy/internal/compress"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/ide/vscode"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/ide/vscode"
 	"github.com/spf13/cobra"
 )
 

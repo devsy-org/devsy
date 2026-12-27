@@ -10,7 +10,7 @@ import (
 
 	"al.essio.dev/pkg/shellescape"
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/clierr"
+	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/stretchr/testify/require"
 )

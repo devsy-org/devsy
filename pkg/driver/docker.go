@@ -3,11 +3,11 @@ package driver
 import (
 	"context"
 
-	"github.com/devsy-org/devsy/pkg/compose"
+	"github.com/devsy-org/devsy/internal/compose"
+	"github.com/devsy-org/devsy/internal/devcontainer/feature"
+	"github.com/devsy-org/devsy/internal/docker"
 	config2 "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/devcontainer/feature"
-	"github.com/devsy-org/devsy/pkg/docker"
 	"github.com/devsy-org/devsy/pkg/provider"
 )
 

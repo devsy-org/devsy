@@ -4,7 +4,7 @@ import (
 	"io"
 	"sync"
 
-	"github.com/devsy-org/devsy/pkg/secretmask"
+	"github.com/devsy-org/devsy/internal/secretmask"
 )
 
 type maskedWriter struct {

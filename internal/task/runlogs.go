@@ -1,6 +1,6 @@
 package task
 
-import "github.com/devsy-org/devsy/pkg/workspacelogs"
+import "github.com/devsy-org/devsy/internal/workspacelogs"
 
 // runFailureContext returns the run identity to attach to a failed task's
 // error context. Lookup problems are not task failures, so they yield whatever

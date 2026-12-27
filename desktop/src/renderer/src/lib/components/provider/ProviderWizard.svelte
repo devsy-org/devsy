@@ -90,6 +90,7 @@ const PRESETS: ProviderPreset[] = [
     description: "DigitalOcean Droplets",
     category: "Cloud",
   },
+  { name: "hetzner", description: "Hetzner Cloud servers", category: "Cloud" },
 ]
 
 type Step = "select" | "configure" | "initialize" | "complete"

@@ -37,6 +37,7 @@ import {
   refreshUpdates,
 } from "$lib/stores/providerVersions.js"
 import { toasts } from "$lib/stores/toasts.js"
+import { workspaces } from "$lib/stores/workspaces.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
 import {
   initialProviderOptionValue,
@@ -173,6 +174,12 @@ onMount(async () => {
 onDestroy(() => {
   unlistenProgress?.()
 })
+
+function devsyNeed(range: string | undefined): string {
+  if (!range) return "a newer version"
+  const minimum = /^>=\s*v?(\d+\.\d+\.\d+)$/.exec(range.trim())
+  return minimum ? `${minimum[1]} or newer` : range
+}
 
 function openVersionSwitch(tag: string) {
   targetTag = tag
@@ -587,12 +594,28 @@ async function handleSaveOptions() {
             </Select.Trigger>
             <Select.Content>
               {#each versionEntry.versions as v (v.tag)}
-                <Select.Item value={v.tag} label={v.tag} />
+                <Select.Item
+                  value={v.tag}
+                  label={v.compatible === false ? `${v.tag} (needs Devsy ${devsyNeed(v.requires)})` : v.tag}
+                  disabled={v.compatible === false}
+                />
               {/each}
             </Select.Content>
           </Select.Root>
         {:else if provider.version}
           <span class={badgeVariants({ variant: "outline" })}>{provider.version}</span>
+        {/if}
+        {#if provider.source?.previousRef && provider.source.previousRef !== provider.version}
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-7"
+            data-testid="provider-go-back"
+            disabled={updating || switching}
+            onclick={() => openVersionSwitch(provider.source?.previousRef ?? "")}
+          >
+            Go back to {provider.source.previousRef}
+          </Button>
         {/if}
         {#if provider.isDefault}
           <span class="{badgeVariants({ variant: 'default' })} gap-1">
@@ -684,6 +707,24 @@ async function handleSaveOptions() {
           </Alert.Description>
         </Alert.Root>
       </div>
+    {/if}
+
+    {#if provider.needsDevsy}
+      <div class="pb-2">
+        <Alert.Root class="border-amber-500/50 bg-amber-500/10" data-testid="provider-needs-devsy">
+          <Alert.Title>This version needs Devsy {devsyNeed(provider.needsDevsy)}</Alert.Title>
+          <Alert.Description>
+            Update Devsy, or pick an earlier version of this provider. Until then it may not work as expected.
+          </Alert.Description>
+        </Alert.Root>
+      </div>
+    {/if}
+
+    {#if $providerVersions.updates[provider.name]?.blocked}
+      {@const blockedUpdate = $providerVersions.updates[provider.name]}
+      <p class="pb-2 text-xs text-muted-foreground" data-testid="provider-update-blocked">
+        {blockedUpdate.blocked} needs Devsy {devsyNeed(blockedUpdate.blockedRequires)}. Update Devsy to install it.
+      </p>
     {/if}
 
     {#if initError}
@@ -856,6 +897,8 @@ async function handleSaveOptions() {
   providerName={provider.name}
   currentVersion={provider.version}
   latestVersion={$providerVersions.updates[provider.name]?.latest}
+  workspaceCount={$workspaces.filter((workspace) => workspace.provider?.name === provider.name).length}
+  canRollBack={!!provider.source?.github}
   loading={updating}
   onconfirm={runUpdate}
 />

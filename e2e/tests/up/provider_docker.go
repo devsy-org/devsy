@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/e2e/framework"
+	docker "github.com/devsy-org/devsy/internal/docker"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	devsyconfig "github.com/devsy-org/devsy/pkg/config"
-	docker "github.com/devsy-org/devsy/pkg/docker"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/mount"

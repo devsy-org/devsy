@@ -1,7 +1,7 @@
 package log
 
 import (
-	"github.com/devsy-org/devsy/pkg/survey"
+	"github.com/devsy-org/devsy/internal/survey"
 )
 
 // QuestionDefault asks a question using the default survey implementation.

@@ -13,11 +13,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/homedir"
+	"github.com/devsy-org/devsy/internal/scanner"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/scanner"
 )
 
 var (
@@ -556,10 +556,6 @@ func managedBlockEnd(lines []string, start int, endMarker string) int {
 	}
 
 	return len(lines) - 1
-}
-
-func removeFromConfig(path, host string) (string, error) {
-	return removeFromConfigOwned(path, host, nil)
 }
 
 func transformHostSection(path, host string, transform func(line string) string) (string, error) {

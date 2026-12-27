@@ -16,7 +16,8 @@ Toolchain is managed by mise. Install mise using `curl https://mise.run | sh`. I
 
 - Keep `main.go` as the entry point that calls `cmd.Execute()`. Keep Cobra commands in `cmd/` focused on parsing flags, calling packages, and presenting results.
 - Put new library code in `internal/` unless another repository needs to import it. Use `pkg/` for shared packages that need a public import path. `go test ./hack/layout` enforces this; `hack/layout/pkg-pending.txt` lists the packages still to move and only shrinks. Move one with `go run ./hack/movepkg pkg/name`.
-- Preserve these import paths and their exported APIs: `cmd`, `e2e/framework`, `logging`, `logging/redact`, `pkg/client`, `pkg/client/clientimplementation`, `pkg/command`, `pkg/config`, `pkg/devcontainer/config`, `pkg/driver`, `pkg/encoding`, `pkg/log`, `pkg/provider`, `pkg/random`, `pkg/ssh`, `pkg/ssh/server`, `pkg/version`, and `pkg/workspace`. Keep `logging/` as a separate Go module.
+- devsy-org/providers imports `cmd`, `e2e/framework`, `logging`, `logging/redact`, `pkg/client`, `pkg/client/clientimplementation`, `pkg/command`, `pkg/config`, `pkg/devcontainer/config`, `pkg/driver`, `pkg/encoding`, `pkg/log`, `pkg/provider`, `pkg/random`, `pkg/ssh`, `pkg/ssh/server`, and `pkg/workspace`. Keep those import paths. `hack/apicontract/contract_test.go` lists every package-level name it uses from them: keep those names and their signatures, and search devsy-org/providers before removing a method or field of a listed type. Everything else in those packages may change or go. Regenerate the list with `go run ./hack/apicontract -providers ../providers` when the providers start using a new name. Keep `logging/` as a separate Go module.
+- Other tools drive the CLI. `internal/toolcontract/contract.yaml` lists the commands, flags, output fields, exit codes and error codes they depend on, and `go test ./internal/toolcontract` and the `tool-contract` e2e suite check it. Removing or changing an entry is a breaking change: say so in the commit and update `sites/docs-devsy-sh/content/docs/developing-in-workspaces/use-from-other-tools.mdx`.
 - Keep imports pointing from commands to libraries. Production code in `pkg/` and `internal/` must not import `cmd/`; production code in `cmd/`, `pkg/`, and `internal/` must not import tooling in `hack/` or suites in `e2e/`.
 - Put test fixtures in `testdata/` and shared test helpers in `internal/`. Keep CI, release, and license tooling in `hack/`.
 - Do not commit built binaries or build output. Keep generated build artifacts in ignored directories such as `dist/`.
@@ -53,9 +54,9 @@ The host looks for the workspace agent in this order: `DEVSY_AGENT_BINARY`, a `d
 
 `DEVSY_AGENT_URL` overrides the URL the host downloads the agent binary from. By default the host fetches the agent binary from the published GitHub release; for local development testing, point it at a locally served binary instead.
 
-Resolution order (`pkg/options/resolve.go`): the `DEVSY_AGENT_URL` environment variable, then the `AGENT_URL` context option, then the GitHub release default.
+Resolution order (`internal/options/resolve.go`): the `DEVSY_AGENT_URL` environment variable, then the `AGENT_URL` context option, then the GitHub release default.
 
-Setting `DEVSY_AGENT_URL` has two side effects in `pkg/agent/inject.go`: the host downloads the agent binary from the override URL (`PreferDownloadFromRemoteUrl = true`) and skips the remote version check (`SkipVersionCheck = true`), so a locally built development binary works without a matching released version.
+Setting `DEVSY_AGENT_URL` has two side effects in `internal/agent/inject.go`: the host downloads the agent binary from the override URL (`PreferDownloadFromRemoteUrl = true`) and skips the remote version check (`SkipVersionCheck = true`), so a locally built development binary works without a matching released version.
 
 Local setup:
 
@@ -129,7 +130,7 @@ Run the real VM specs on Linux with KVM before claiming parity.
 - **Linter**: `golangci-lint` via `mise run cli:lint` (or `mise run cli:lint:fix`). Run `mise run cli:lint:ci` before pushing changes.
 - **New and changed code must pass every rule in `.golangci.yaml`.** CI reports only changed lines, so `mise run cli:lint` also lists older findings. Fix the older findings in code you are already changing when the fix stays small. Packages listed in `hack/lint-clean-packages.txt` must have no findings at all; add a package to the list when you clear its last one.
 - **Design limits**: keep functions within cognitive complexity 15 and cyclomatic complexity 8, at most 4 parameters, 3 results, 3 levels of nesting and 500 lines of code per non-test file. Split by responsibility instead of passing boolean control flags.
-- **Dependency direction** (`depguard`): only `cmd/` may import `pkg/pool`; Cobra stays in `cmd/`, `pkg/clihelp`, `pkg/flags` and `pkg/telemetry` among production code; `pkg/config` and `pkg/types` import no other Devsy package except `pkg/types` and `pkg/version`.
+- **Dependency direction** (`depguard`): only `cmd/` may import `internal/pool`; Cobra stays in `cmd/`, `internal/clihelp`, `internal/flags` and `internal/telemetry` among production code; `pkg/config` and `internal/types` import no other Devsy package except `internal/types` and `internal/version`.
 
 ### TypeScript / Svelte Code Style
 

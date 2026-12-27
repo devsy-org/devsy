@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/status"
+	"github.com/devsy-org/devsy/internal/status"
 )
 
 const (

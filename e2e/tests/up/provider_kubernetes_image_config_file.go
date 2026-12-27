@@ -16,9 +16,9 @@ import (
 
 	"github.com/devsy-org/devsy/e2e/framework"
 	"github.com/devsy-org/devsy/e2e/framework/runenv"
-	"github.com/devsy-org/devsy/pkg/driver/kubernetes"
+	"github.com/devsy-org/devsy/internal/driver/kubernetes"
+	"github.com/devsy-org/devsy/internal/image"
 	devsyencoding "github.com/devsy-org/devsy/pkg/encoding"
-	"github.com/devsy-org/devsy/pkg/image"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"

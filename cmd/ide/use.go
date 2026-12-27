@@ -6,13 +6,13 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/ide"
+	"github.com/devsy-org/devsy/internal/ide/ideparse"
+	options2 "github.com/devsy-org/devsy/internal/options"
 	"github.com/devsy-org/devsy/pkg/config"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/ide"
-	"github.com/devsy-org/devsy/pkg/ide/ideparse"
 	"github.com/devsy-org/devsy/pkg/log"
-	options2 "github.com/devsy-org/devsy/pkg/options"
 	"github.com/spf13/cobra"
 )
 

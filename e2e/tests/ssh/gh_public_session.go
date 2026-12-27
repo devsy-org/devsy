@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/docker"
+	"github.com/devsy-org/devsy/internal/docker"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/stretchr/testify/require"
 )

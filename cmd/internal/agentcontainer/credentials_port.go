@@ -6,7 +6,7 @@ import (
 	"net"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/credentials"
+	"github.com/devsy-org/devsy/internal/credentials"
 )
 
 func (cmd *CredentialsServerCmd) claimPort(ctx context.Context, port int) (net.Listener, error) {

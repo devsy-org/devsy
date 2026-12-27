@@ -7,12 +7,12 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/ide/opener"
+	snapshotpkg "github.com/devsy-org/devsy/internal/snapshot"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/ide/opener"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
-	snapshotpkg "github.com/devsy-org/devsy/pkg/snapshot"
 	"github.com/google/go-containerregistry/pkg/registry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -392,7 +392,7 @@ func TestUpCmd_FromSnapshotSetsSource(t *testing.T) {
 func TestUpCmd_FromSnapshotSetsDevContainerSource(t *testing.T) {
 	// Parity check: --from-snapshot must compose the exact same
 	// DevContainerSource override that `devsy snapshot restore` uses
-	// (pkg/snapshot.RestoreComposition), so both entry points restore
+	// (internal/snapshot.RestoreComposition), so both entry points restore
 	// identically.
 	cmd := &UpCmd{FromSnapshot: testSnapshotRef}
 	_, err := cmd.resolveExplicitSource()

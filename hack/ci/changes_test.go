@@ -29,7 +29,7 @@ func (s *changesSuite) SetupSuite() {
 func (s *changesSuite) TestImportsSelectComponents() {
 	selected := s.selected(changeSet{
 		event: pullRequestEvent,
-		files: []string{"pkg/pool/engine/x.go"},
+		files: []string{"internal/pool/engine/x.go"},
 	})
 
 	s.True(selected["pool_docker"])

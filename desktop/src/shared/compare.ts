@@ -77,6 +77,7 @@ export interface CompareStartRequest {
   task: string
   agents: string[]
   tries: number
+  provider?: string
   testCommand?: string
   includeUncommitted?: boolean
 }
@@ -122,6 +123,15 @@ export function candidateFinished(
   candidate: Pick<CompareCandidate, "state">,
 ): boolean {
   return candidate.state !== "pending" && candidate.state !== "running"
+}
+
+export function candidateResumable(
+  candidate: Pick<CompareCandidate, "state" | "unsaved">,
+): boolean {
+  if (candidate.unsaved) return true
+  return ["pending", "running", "cancelled", "no_login"].includes(
+    candidate.state,
+  )
 }
 
 export function comparisonSummary(comparison: Comparison): string {
@@ -174,7 +184,7 @@ export function suggestCompareName(task: string, taken: string[]): string {
   for (let n = 2; n < 100; n++) {
     if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`
   }
-  return `${base}-${Date.now()}`
+  return `${base.slice(0, 16)}-${Date.now()}`
 }
 
 export function parseAgentEntry(entry: string): CompareAgent {

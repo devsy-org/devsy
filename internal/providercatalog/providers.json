@@ -16,6 +16,7 @@
     { "name": "ecs", "source": "devsy-org/devsy-provider-ecs" },
     { "name": "gcloud", "source": "devsy-org/devsy-provider-gcloud" },
     { "name": "harvester", "source": "devsy-org/devsy-provider-harvester" },
+    { "name": "hetzner", "source": "devsy-org/devsy-provider-hetzner" },
     { "name": "kubernetes", "source": "devsy-org/devsy-provider-kubernetes" },
     { "name": "lima", "source": "devsy-org/devsy-provider-lima" },
     {

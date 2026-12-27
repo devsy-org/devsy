@@ -218,6 +218,8 @@ jobs:
         with:
           allow: |
             runtime-sdk/LICENSE
+            sdk/python/LICENSE
+            sdk/typescript/LICENSE
             signals/LICENSE
 
   agent-skill:
@@ -294,6 +296,38 @@ jobs:
 
       - run: npm run build
 
+  sdk-python:
+    name: Python SDK
+    needs: [changes]
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.14"]
+    defaults:
+      run:
+        working-directory: sdk/python
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - run: pipx install uv==0.11.32
+
+      - run: uv sync --locked
+
+      - run: uv run ruff check .
+
+      - run: uv run ruff format --check .
+
+      - run: uv run mypy
+
+      - run: uv run pytest
+
+      - run: uv build
+
   shared-logging:
     name: Shared Logging
     needs: [changes]
@@ -312,14 +346,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
-          go-version: 1.23.x
-          cache-dependency-path: logging/go.mod
-      - name: Test Go floor
-        run: go test -race ./... && go vet ./... && test -z "$(gofmt -l .)"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
-        with:
           go-version-file: go.mod
           cache-dependency-path: logging/go.mod
+      - name: Test
+        run: go test -race ./... && go vet ./... && test -z "$(gofmt -l .)"
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a
         with:
           version: v2.15.0
@@ -353,16 +383,10 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
-          go-version: 1.26.x
-          cache-dependency-path: signals/tools/go.sum
-      - name: Test Go floor
-        run: go test ./... && go vet ./...
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
-        with:
           go-version-file: go.mod
           cache-dependency-path: signals/tools/go.sum
-      - name: Test current Go
-        run: go test -race ./...
+      - name: Test
+        run: go test -race ./... && go vet ./...
       - name: Test tools module
         run: cd tools && go test -race ./...
       - name: Check published error codes are append-only
@@ -408,7 +432,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
-          go-version: 1.26.x
+          go-version-file: go.mod
           cache-dependency-path: runtime-sdk/go.sum
       - name: Test
         run: go test -race ./... && go vet ./...
@@ -505,8 +529,8 @@ jobs:
       # reach main unnoticed.
       - name: go vet (build-tagged files)
         run: |
-          go vet -tags microsandbox_integration ./pkg/driver/microsandbox/...
-          go vet -tags integration ./pkg/agent/delivery/...
+          go vet -tags microsandbox_integration ./internal/driver/microsandbox/...
+          go vet -tags integration ./internal/agent/delivery/...
           go vet -tags profile ./cmd/...
 
       # golangci-lint runs dupl per package and per build tag. Running standalone
@@ -584,7 +608,7 @@ jobs:
         run: go test -race -count=1 -v ./e2e/framework/ghfixture
       - name: test native credential service boundaries
         run: >-
-          go test -race -count=1 -v -timeout 2m ./pkg/tunnel ./pkg/credentials
+          go test -race -count=1 -v -timeout 2m ./internal/tunnel ./internal/credentials
           -run '^(TestCredentials.*Host.*|TestOptionalGitHubService.*|TestServicesStartup.*)$'
 
   # Unit tier: every Go test that needs no running workspace. The steps per
@@ -685,7 +709,7 @@ jobs:
         if: ${{ !cancelled() && steps.gocache.outcome == 'success' && env.NATIVE_CREDENTIAL_TESTS == 'true' }}
         timeout-minutes: 5
         run: >-
-          go test -race -count=1 -v -timeout 2m ./pkg/tunnel ./pkg/credentials
+          go test -race -count=1 -v -timeout 2m ./internal/tunnel ./internal/credentials
           -run '^(TestCredentials.*Host.*|TestOptionalGitHubService.*|TestServicesStartup.*)$'
 
       - name: save Go caches
@@ -733,7 +757,7 @@ jobs:
       - name: Start DNS packet capture
         run: go run ./hack/ci pool-dns start
       - name: Test Docker isolation and CONNECT
-        run: go test ./pkg/pool/provider/docker ./pkg/pool/imagebuild -run 'TestRealInternalGatewayIsolation|TestRealEgress|TestRealWorkspaceImage' -count=1 -v
+        run: go test ./internal/pool/provider/docker ./internal/pool/imagebuild -run 'TestRealInternalGatewayIsolation|TestRealEgress|TestRealWorkspaceImage' -count=1 -v
       - name: Verify DNS packet capture
         if: always()
         run: go run ./hack/ci pool-dns verify
@@ -1561,6 +1585,7 @@ jobs:
       - shared-logging
       - sdk
       - sdk-typescript
+      - sdk-python
       - signals
       - runtime-sdk
       - runtime-sdk-checks

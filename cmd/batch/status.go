@@ -8,7 +8,7 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	"github.com/devsy-org/devsy/internal/batch"
-	"github.com/devsy-org/devsy/pkg/table"
+	"github.com/devsy-org/devsy/internal/table"
 	"github.com/spf13/cobra"
 )
 

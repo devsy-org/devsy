@@ -94,12 +94,12 @@ var _ = ginkgo.Describe("devsy mcp serve", ginkgo.Label("mcp"), ginkgo.Ordered, 
 			submitted := call("workspace_create", map[string]any{
 				argSource: tempDir, argName: name, "background": true,
 			})
-			task := map[string]any{"task_id": submitted["task_id"]}
+			task := map[string]any{"operation_id": submitted["operation_id"]}
 			gomega.Eventually(ctx, func() any {
-				return call("task_status", task)["done"]
+				return call("operation_status", task)["done"]
 			}).WithPolling(time.Second).WithTimeout(framework.TimeoutShort()).
 				Should(gomega.BeTrue())
-			gomega.Expect(call("task_status", task)["status"]).To(gomega.Equal("succeeded"))
+			gomega.Expect(call("operation_status", task)["status"]).To(gomega.Equal("succeeded"))
 			gomega.Expect(state()).To(gomega.Equal("Running"))
 			call("workspace_delete", map[string]any{argName: name})
 		}, ginkgo.SpecTimeout(framework.TimeoutModerate()))

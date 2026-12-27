@@ -6,9 +6,9 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/cmd/cliruntime"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/pool/probe"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/pool/probe"
 	"github.com/stretchr/testify/suite"
 )
 

@@ -10,11 +10,11 @@ import (
 
 	"github.com/devsy-org/devsy/cmd/flags"
 	providercmd "github.com/devsy-org/devsy/cmd/provider"
+	"github.com/devsy-org/devsy/internal/devpodimport"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/output"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/devpodimport"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/output"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/spf13/cobra"
 )

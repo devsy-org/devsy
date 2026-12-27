@@ -64,6 +64,7 @@ type Options struct {
 	Devcontainer       string        `json:"devcontainer,omitempty"`
 	MachineProfile     string        `json:"machineProfile,omitempty"`
 	PrebuildRepo       string        `json:"prebuildRepo,omitempty"`
+	Provider           string        `json:"provider,omitempty"`
 	ProviderOptions    []string      `json:"providerOptions,omitempty"`
 	Secrets            []string      `json:"secrets,omitempty"`
 	Env                []string      `json:"env,omitempty"`

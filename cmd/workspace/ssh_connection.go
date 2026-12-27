@@ -6,10 +6,10 @@ import (
 	"os"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/clierr"
+	"github.com/devsy-org/devsy/internal/exitcode"
 	client2 "github.com/devsy-org/devsy/pkg/client"
-	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/exitcode"
 	"github.com/devsy-org/devsy/pkg/log"
 	"golang.org/x/term"
 )
@@ -31,6 +31,9 @@ func (cmd *SSHCmd) Run(
 	cmd.dropConnection = drop
 	cmd.restoreTerminal = saveTerminal(os.Stdin)
 
+	if resumeEnabled() {
+		return connectionResult(runCtx, cmd.runResumable(runCtx, devsyConfig, client))
+	}
 	return connectionResult(runCtx, cmd.run(runCtx, devsyConfig, client))
 }
 

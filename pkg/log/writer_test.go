@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/secretmask"
+	"github.com/devsy-org/devsy/internal/secretmask"
 )
 
 const (

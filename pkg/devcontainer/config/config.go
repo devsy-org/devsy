@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/devsy-org/devsy/pkg/secrets"
-	"github.com/devsy-org/devsy/pkg/types"
+	"github.com/devsy-org/devsy/internal/secrets"
+	"github.com/devsy-org/devsy/internal/types"
 )
 
 type MergedDevContainerConfig struct {
@@ -476,6 +476,8 @@ const (
 const SecretsMountDir = "/run/secrets"
 
 const SecretsEnvDir = "/run/devsy/secrets-env" // #nosec G101 -- this is a mount path, not a credential.
+
+const LimitEnvFile = "/etc/devsy/limit.env"
 
 const (
 	AutoForwardIgnore          = "ignore"

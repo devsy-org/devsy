@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/e2e/framework"
-	"github.com/devsy-org/devsy/pkg/devcontainer"
+	"github.com/devsy-org/devsy/internal/devcontainer"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"

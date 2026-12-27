@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/extract"
+	"github.com/devsy-org/devsy/internal/extract"
 	"github.com/stretchr/testify/require"
 )
 

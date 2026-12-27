@@ -6,9 +6,9 @@ import (
 	"os"
 	"path/filepath"
 
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
-	"github.com/devsy-org/devsy/pkg/image"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/image"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/spf13/cobra"
 )
@@ -84,19 +84,17 @@ func Run(f *Flags, spec Spec, out io.Writer) error {
 
 	version := image.ResolvePublishVersion(meta.Version)
 
-	ref, err := image.ParsePublishReference(f.Registry, f.Namespace, meta.ID, version)
+	log.Infof("publishing %s %q", spec.Kind, meta.ID)
+
+	ref, err := image.Publish(image.Artifact{
+		Kind:      spec.Kind,
+		Registry:  f.Registry,
+		Namespace: f.Namespace,
+		ID:        meta.ID,
+		Version:   meta.Version,
+		SourceDir: target,
+	})
 	if err != nil {
-		return err
-	}
-
-	log.Infof("publishing %s %q to %s", spec.Kind, meta.ID, ref.String())
-
-	img, err := image.BuildPublishImage(spec.Kind, target)
-	if err != nil {
-		return err
-	}
-
-	if err := image.PushPublishImage(spec.Kind, ref, img); err != nil {
 		return err
 	}
 

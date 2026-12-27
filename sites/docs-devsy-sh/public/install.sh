@@ -97,12 +97,19 @@ main() {
     trap 'rm -rf "$tmpdir"' EXIT
 
     info "Downloading devsy ${version:-latest} for $os/$arch..."
-    if ! curl -fSL --connect-timeout 15 -o "$tmpdir/$asset" "$download_base/$asset"; then
+    download="$asset"
+    if command -v gzip >/dev/null 2>&1 &&
+        curl -fsSL --connect-timeout 15 -o "$tmpdir/$asset-compressed.gz" "$download_base/$asset-compressed.gz" 2>/dev/null; then
+        download="$asset-compressed.gz"
+    elif ! curl -fSL --connect-timeout 15 -o "$tmpdir/$asset" "$download_base/$asset"; then
         fatal "download failed: $download_base/$asset (check that the release exists and your network is up)"
     fi
 
     curl -fsSL -o "$tmpdir/checksums.txt" "$download_base/checksums.txt" 2>/dev/null || true
-    maybe_verify_checksum "$tmpdir/$asset" "$asset" "$tmpdir/checksums.txt"
+    maybe_verify_checksum "$tmpdir/$download" "$download" "$tmpdir/checksums.txt"
+    if [ "$download" != "$asset" ]; then
+        gzip -dc "$tmpdir/$download" >"$tmpdir/$asset" || fatal "could not decompress $download"
+    fi
 
     install_dir=$(choose_install_dir)
     if [ ! -w "$install_dir" ] && command -v sudo >/dev/null 2>&1; then

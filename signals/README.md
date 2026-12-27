@@ -6,7 +6,7 @@ Shared observability contract for Devsy: the record envelope, error codes, attri
 
 | Path | Content |
 |---|---|
-| `.` | Go module `github.com/devsy-org/devsy/signals` (stdlib only, Go 1.26 or newer); `doc.go` only |
+| `.` | Go module `github.com/devsy-org/devsy/signals` (stdlib only, Go 1.27 or newer); `doc.go` only |
 | `envelope/` | Record envelope Go types, decoding and validation |
 | `codes/` | Registered error codes, generated from `schema/errors.yaml` |
 | `attrkey/` | Shared slog attribute keys |
@@ -14,10 +14,10 @@ Shared observability contract for Devsy: the record envelope, error codes, attri
 | `redact/` | Redaction rules shared by every Devsy sink |
 | `schema/` | Envelope and audit data JSON Schemas, `errors.yaml`, `errors.published.yaml` |
 | `fixtures/` | Envelope and redaction fixtures, run by the Go tests |
-| `tools/` | Separate Go module (Go 1.26 or newer): generators, the append-only registry check and schema tests |
+| `tools/` | Separate Go module (Go 1.27 or newer): generators, the append-only registry check and schema tests |
 | `ts/` | `src/codes.ts`, generated from `schema/errors.yaml`; the planned TypeScript package for Desktop, with no `package.json` yet |
 
-Use Go 1.27 for development. CI also tests the root module on Go 1.26.
+Use Go 1.27 for development.
 
 ## Error registry
 

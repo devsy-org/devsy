@@ -137,7 +137,7 @@ func TestStreamCRLFDoesNotCreatePhantomJSONRecord(t *testing.T) {
 	input := `{"item":"tail"}` + "\r\n" + `{"head":"value"}` + "\r\n"
 	want := "\"***\"\r\n\"***\"\r\n"
 	assertAllStreamCuts(t, r, input, want)
-	for _, line := range strings.Split(strings.TrimSpace(want), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(want), "\n") {
 		if !json.Valid([]byte(line)) {
 			t.Fatal("output line is invalid JSON")
 		}

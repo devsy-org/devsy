@@ -1,7 +1,6 @@
 package ssh
 
 import (
-
 	gossh "golang.org/x/crypto/ssh"
 )
 

@@ -3,8 +3,8 @@ package restricted
 import (
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/types"
 	"github.com/stretchr/testify/assert"
 )
 

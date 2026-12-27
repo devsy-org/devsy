@@ -3,6 +3,7 @@
   "pages": [
     "install",
     "quickstart",
+    "where-workspaces-run",
     "update",
     "migrate-from-devpod"
   ]

@@ -6,7 +6,7 @@ import (
 	"strconv"
 
 	"github.com/devsy-org/devsy/cmd/flags"
-	"github.com/devsy-org/devsy/pkg/sharedfile"
+	"github.com/devsy-org/devsy/internal/sharedfile"
 	"github.com/spf13/cobra"
 )
 

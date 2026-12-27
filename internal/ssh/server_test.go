@@ -587,7 +587,7 @@ func TestConnectionKeepAlivePrunesClosedChannels(t *testing.T) {
 	// considers the session "handled" and our top-level Handler runs.
 	var chReqWg [3]chan struct{}
 	channels := make([]gossh.Channel, 0, 3)
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		ch, chReqs, err := sshConn.OpenChannel("session", nil)
 		if err != nil {
 			t.Fatalf("OpenChannel[%d]: %v", i, err)
@@ -630,7 +630,7 @@ func TestConnectionKeepAlivePrunesClosedChannels(t *testing.T) {
 	for _, ch := range channels {
 		_ = ch.Close()
 	}
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		<-chReqWg[i]
 	}
 

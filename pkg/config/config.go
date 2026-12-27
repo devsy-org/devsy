@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/types"
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/gofrs/flock"
 	"sigs.k8s.io/yaml"
 )
@@ -103,6 +103,9 @@ type ProviderConfig struct {
 
 	// Options are the configured provider options
 	Options map[string]OptionValue `json:"options,omitempty"`
+
+	RetainedOptions map[string]OptionValue `json:"retainedOptions,omitempty"`
+	RetainedSource  string                 `json:"retainedSource,omitempty"`
 
 	// DynamicOptions are the unresolved dynamic provider options
 	DynamicOptions OptionDefinitions `json:"dynamicOptions,omitempty"`

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy/pkg/git"
+	"github.com/devsy-org/devsy/internal/git"
 	"github.com/stretchr/testify/require"
 )
 

@@ -4,8 +4,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/devsy-org/devsy/pkg/envstore"
-	"github.com/devsy-org/devsy/pkg/secrets"
+	"github.com/devsy-org/devsy/internal/envstore"
+	"github.com/devsy-org/devsy/internal/secrets"
 )
 
 type secretSetTarget struct {

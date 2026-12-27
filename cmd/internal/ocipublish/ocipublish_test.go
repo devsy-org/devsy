@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/stretchr/testify/suite"
 )
 

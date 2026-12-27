@@ -22,5 +22,6 @@ func NewAgentCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	agentCmd.AddCommand(NewDaemonCmd(globalFlags))
 	agentCmd.AddCommand(NewDaemonDiagnosticsCmd(globalFlags))
 	agentCmd.AddCommand(NewContainerTunnelCmd(globalFlags))
+	agentCmd.AddCommand(NewInstallDockerCmd())
 	return agentCmd
 }

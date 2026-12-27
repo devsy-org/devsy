@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/devsy-org/devsy/internal/secretmask"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/secretmask"
 )
 
 type Verdict string

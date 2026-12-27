@@ -17,11 +17,6 @@ type AliasReplacement struct {
 	Verify        func() error
 }
 
-// ReplaceHostAliasesWithCommit rewrites the canonical host block without checking ownership.
-func ReplaceHostAliasesWithCommit(r AliasReplacement, commit func() error) (bool, error) {
-	return replaceHostAliases(r, nil, commit)
-}
-
 // ReplaceHostAliasesForOwner rewrites the canonical host block only when owner owns it.
 func ReplaceHostAliasesForOwner(
 	r AliasReplacement,

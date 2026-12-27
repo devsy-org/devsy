@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/status"
+	"github.com/devsy-org/devsy/internal/status"
 	"github.com/stretchr/testify/require"
 )
 

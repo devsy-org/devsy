@@ -286,6 +286,12 @@ type RunOptions struct {
 	// ImageBuilt is true if the image was built locally and is not expected to be
 	// pullable from a registry. False for a devcontainer.json "image:" reference.
 	ImageBuilt bool `json:"imageBuilt,omitempty"`
+
+	HostRequirements *config.HostRequirements `json:"hostRequirements,omitempty"`
+}
+
+type HostRequirementsScheduler interface {
+	SchedulesHostRequirements()
 }
 
 // RecreateRequiredDriver detects incompatible creation-time container contracts.

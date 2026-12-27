@@ -1,0 +1,45 @@
+name: Verify Homebrew Install
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: expected version, e.g. v1.0.0; empty accepts the version in the tap
+        type: string
+        default: ""
+  pull_request:
+    paths:
+      - .github/workflows/verify-homebrew.yml
+
+permissions: {}
+
+jobs:
+  install:
+    name: Install from the tap on ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      DEVSY_DISABLE_TELEMETRY: "true"
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: install, test and run devsy
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then
+            eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          fi
+          brew install --formula devsy-org/tap/devsy
+          brew test devsy-org/tap/devsy
+          installed=$("$(brew --prefix)/bin/devsy" --version)
+          expected=${TAG:-v$(brew list --formula --versions devsy | awk '{print $2}')}
+          echo "installed $installed, expected $expected"
+          test "$installed" = "$expected"

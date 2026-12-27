@@ -38,7 +38,10 @@ import {
   workspacesLoadError,
   workspacesLoading,
 } from "$lib/stores/workspaces.js"
-import { userWorkspaces as workspaces } from "$lib/stores/comparisons.js"
+import {
+  comparisonsReady,
+  userWorkspaces as workspaces,
+} from "$lib/stores/comparisons.js"
 import type { Workspace } from "$lib/types/index.js"
 import { timeAgo } from "$lib/utils/time.js"
 import {
@@ -188,7 +191,7 @@ async function handleDelete() {
     <LoadError title="Could not refresh workspaces. This list may be out of date." message={$workspacesLoadError} />
   {/if}
 
-  {#if $workspacesLoading}
+  {#if $workspacesLoading || !$comparisonsReady}
     <TableSkeleton rows={5} columns={6} />
   {:else if $workspacesLoadError && $workspaces.length === 0}
     <LoadError title="Could not load workspaces" message={$workspacesLoadError} />

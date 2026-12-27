@@ -3,10 +3,10 @@ package up
 import (
 	"os"
 
+	"github.com/devsy-org/devsy/internal/secretmask"
+	"github.com/devsy-org/devsy/internal/workspacelogs"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/secretmask"
-	"github.com/devsy-org/devsy/pkg/workspacelogs"
 )
 
 // startSetupRun starts or joins the run that retains this invocation's build

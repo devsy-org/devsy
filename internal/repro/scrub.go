@@ -3,7 +3,7 @@ package repro
 import (
 	"strings"
 
-	"github.com/devsy-org/devsy/pkg/secretmask"
+	"github.com/devsy-org/devsy/internal/secretmask"
 )
 
 const mask = "***"

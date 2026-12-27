@@ -15,6 +15,8 @@ type ProviderVersionCheckResult struct {
 	UpdateAvailable bool   `json:"updateAvailable"`
 	Unsupported     bool   `json:"unsupported"`
 	Error           string `json:"error,omitempty"`
+	Blocked         string `json:"blocked,omitempty"`
+	BlockedRequires string `json:"blockedRequires,omitempty"`
 }
 
 type sourceKind int
@@ -92,13 +94,26 @@ func BuildVersionCheckResult(
 	currentTag string,
 	versions []ProviderVersion,
 ) ProviderVersionCheckResult {
-	latest := ""
-	if len(versions) > 0 {
-		latest = versions[0].Tag
+	result := ProviderVersionCheckResult{Current: currentTag}
+	for _, candidate := range versions {
+		if candidate.Tag == currentTag {
+			break
+		}
+		if !candidate.Incompatible() {
+			break
+		}
+		if result.Blocked == "" {
+			result.Blocked = candidate.Tag
+			result.BlockedRequires = candidate.Requires
+		}
 	}
-	return ProviderVersionCheckResult{
-		Current:         currentTag,
-		Latest:          latest,
-		UpdateAvailable: latest != "" && latest != currentTag,
+	for _, candidate := range versions {
+		if candidate.Incompatible() {
+			continue
+		}
+		result.Latest = candidate.Tag
+		break
 	}
+	result.UpdateAvailable = result.Latest != "" && result.Latest != currentTag
+	return result
 }

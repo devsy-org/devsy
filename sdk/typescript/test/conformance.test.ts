@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import {
+  type AgentTask,
   Client,
   type ClientOptions,
   type Comparison,
@@ -32,6 +33,8 @@ interface Input {
   candidate?: string
   other?: string
   branch?: string
+  agent?: string
+  answer?: string
 }
 
 interface Expected {
@@ -59,6 +62,15 @@ type Operation = (
   stderr: Buffer[],
 ) => Promise<unknown>
 
+function fields(task: AgentTask) {
+  return {
+    name: task.name,
+    status: task.status,
+    branch: task.keptBranch ?? "",
+    deliveredTo: task.deliveredTo ?? "",
+  }
+}
+
 function states(comparison: Comparison) {
   return Object.fromEntries(
     comparison.candidates.map(({ id, state }) => [id, state]),
@@ -80,6 +92,17 @@ const operations = {
       env,
       stderr: (chunk) => stderr.push(chunk),
     }),
+  agentStart: async (client, { name, task = "", agent = "" }) =>
+    fields(await client.agentStart({ workspace: name, task, agent })),
+  agentStatus: async (client, { name }) =>
+    Object.fromEntries(
+      (await client.agentStatus(name)).map((t) => [t.name, t.status]),
+    ),
+  agentAnswer: async (client, { name, answer = "" }) =>
+    fields(await client.agentAnswer(name, answer)),
+  agentDiff: (client, { name }) => client.agentDiff(name),
+  agentKeep: async (client, { name, branch, source }) =>
+    fields(await client.agentKeep(name, { branch, source })),
   compare: async (client, { source = "", task = "", agents = [], ...input }) =>
     states(await client.compare({ ...input, source, task, agents })),
   compareStatus: async (client, { name }) =>

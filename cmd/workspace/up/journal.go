@@ -4,9 +4,9 @@ import (
 	"context"
 	"sync"
 
+	"github.com/devsy-org/devsy/internal/status"
+	"github.com/devsy-org/devsy/internal/workspacejournal"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/status"
-	"github.com/devsy-org/devsy/pkg/workspacejournal"
 )
 
 func withJournal(reporter status.Reporter, workspaceID string) status.Reporter {

@@ -3,12 +3,15 @@ package server
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -153,4 +156,65 @@ func TestNewConnAgentState_LifecycleAndSockPath(t *testing.T) {
 	// close on a nil receiver must be safe.
 	var nilState *connAgentState
 	nilState.close()
+}
+
+func useShortSocketRoot(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == osWindows {
+		t.Skip("unix sockets and /tmp are not available on Windows")
+	}
+	short, err := os.MkdirTemp("/tmp", "s") //nolint:usetesting // macOS socket paths are short
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(short) })
+	previous := shortSocketRoot
+	shortSocketRoot = short
+	t.Cleanup(func() { shortSocketRoot = previous })
+	return short
+}
+
+func useLongHome(t *testing.T) {
+	t.Helper()
+	home := filepath.Join(t.TempDir(), strings.Repeat("long-home-", 10))
+	require.NoError(t, os.MkdirAll(home, 0o700))
+	t.Setenv(config.EnvHome, home)
+}
+
+func TestLongHomeFallsBackToShortAgentSocket(t *testing.T) {
+	short := useShortSocketRoot(t)
+	useLongHome(t)
+
+	for name, listen := range map[string]func() (net.Listener, string, error){
+		"connection": func() (net.Listener, string, error) {
+			return setupConnectionAgentListener(uniqueConnID(t))
+		},
+		"reused": func() (net.Listener, string, error) { return setupAgentListener("reuse") },
+	} {
+		listener, dir, err := listen()
+		require.NoError(t, err, name)
+		assert.Equal(t, short, filepath.Dir(dir), name)
+		assert.Less(t, len(listener.Addr().String()), maxAgentSocketPath, name)
+		require.NoError(t, listener.Close())
+		releaseAgentDirLock(dir)
+	}
+
+	SweepStaleAgentSockets()
+
+	left, err := filepath.Glob(filepath.Join(short, agentSocketDirPrefix+"*"))
+	require.NoError(t, err)
+	assert.Empty(t, left)
+}
+
+func TestFailedLockLeavesNoShortSocketDir(t *testing.T) {
+	short := useShortSocketRoot(t)
+	useLongHome(t)
+	previous := lockAgentDir
+	lockAgentDir = func(string) error { return errors.New("no lock") }
+	t.Cleanup(func() { lockAgentDir = previous })
+
+	_, _, err := setupConnectionAgentListener(uniqueConnID(t))
+	require.Error(t, err)
+
+	left, err := os.ReadDir(short)
+	require.NoError(t, err)
+	assert.Empty(t, left)
 }

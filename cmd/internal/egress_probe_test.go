@@ -7,9 +7,9 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/pool/probe"
-	"github.com/devsy-org/devsy/pkg/pool/provider"
-	"github.com/devsy-org/devsy/pkg/telemetry"
+	"github.com/devsy-org/devsy/internal/pool/probe"
+	"github.com/devsy-org/devsy/internal/pool/provider"
+	"github.com/devsy-org/devsy/internal/telemetry"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/suite"
 )

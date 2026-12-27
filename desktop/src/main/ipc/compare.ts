@@ -4,6 +4,7 @@ import { app, dialog, ipcMain } from "electron"
 import type { CompareStartRequest, Comparison } from "../../shared/compare.js"
 import { validateCompareName } from "../../shared/compare.js"
 import { trackEvent } from "../analytics.js"
+import { lastLogMessage } from "../cli.js"
 import type { IpcDependencies } from "./dependencies.js"
 
 function processAlive(pid: number | undefined): boolean {
@@ -30,6 +31,7 @@ function id(value: unknown): string {
 
 export function compareRunArgs(request: CompareStartRequest): string[] {
   const args = [
+    "agent",
     "compare",
     "run",
     request.name,
@@ -40,10 +42,31 @@ export function compareRunArgs(request: CompareStartRequest): string[] {
     "--tries",
     String(request.tries),
   ]
+  if (request.provider) args.push("--provider", request.provider)
   for (const agent of request.agents) args.push("--agent", agent)
   if (request.testCommand) args.push("--test-cmd", request.testCommand)
   if (request.includeUncommitted) args.push("--include-uncommitted")
   return args
+}
+
+const LIST_TIMEOUT_MS = 30_000
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function failure(log: string): string {
+  try {
+    const tail = readFileSync(log, "utf8").trim().split("\n").slice(-5)
+    return lastLogMessage(tail) || "The comparison did not start."
+  } catch {
+    return "The comparison did not start."
+  }
 }
 
 export function registerCompareIpc(deps: IpcDependencies): void {
@@ -57,28 +80,37 @@ export function registerCompareIpc(deps: IpcDependencies): void {
 
   const saved = async (name: string): Promise<boolean> => {
     try {
-      await cli.run<Comparison>(["compare", "status", name])
+      await cli.run<Comparison>(["agent", "compare", "status", name])
       return true
     } catch {
       return false
     }
   }
 
-  const untilSaved = async (name: string): Promise<void> => {
-    for (let attempt = 0; attempt < 20; attempt++) {
+  const untilSaved = async (name: string, pid: number): Promise<void> => {
+    for (let attempt = 0; attempt < 120; attempt++) {
       if (await saved(name)) return
+      if (!alive(pid)) {
+        if (await saved(name)) return
+        throw new Error(failure(logPath(name)))
+      }
       await new Promise((resolve) => setTimeout(resolve, 500))
     }
+    throw new Error(
+      "The comparison has not started yet. Check the list in a moment.",
+    )
   }
 
   ipcMain.handle("compare_list", async () => {
-    const all = await cli.run<Comparison[]>(["compare", "status"])
+    const all = await cli.run<Comparison[]>(["agent", "compare", "status"], {
+      signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
+    })
     return (all ?? []).map(withRunning)
   })
 
   ipcMain.handle("compare_status", async (_event, args: { name: string }) => {
     return withRunning(
-      await cli.run<Comparison>(["compare", "status", id(args.name)]),
+      await cli.run<Comparison>(["agent", "compare", "status", id(args.name)]),
     )
   })
 
@@ -98,6 +130,7 @@ export function registerCompareIpc(deps: IpcDependencies): void {
       args: { name: string; candidate: string; other?: string },
     ) => {
       return cli.runRaw([
+        "agent",
         "compare",
         "diff",
         id(args.name),
@@ -118,13 +151,17 @@ export function registerCompareIpc(deps: IpcDependencies): void {
         agents: request.agents.length,
         tries: request.tries,
       })
+      let pid: number
       try {
-        await cli.startDetached(compareRunArgs(request), logPath(request.name))
+        pid = await cli.startDetached(
+          compareRunArgs(request),
+          logPath(request.name),
+        )
       } catch (error) {
         if (await saved(request.name)) return
         throw error
       }
-      await untilSaved(request.name)
+      await untilSaved(request.name, pid)
     },
   )
 
@@ -133,6 +170,7 @@ export function registerCompareIpc(deps: IpcDependencies): void {
     async (_event, args: { name: string; retryFailed?: boolean }) => {
       await cli.startDetached(
         [
+          "agent",
           "compare",
           "run",
           id(args.name),
@@ -147,7 +185,13 @@ export function registerCompareIpc(deps: IpcDependencies): void {
     "compare_keep",
     async (_event, args: { name: string; candidate: string }) => {
       trackEvent("compare_keep", {})
-      await cli.runRaw(["compare", "keep", id(args.name), id(args.candidate)])
+      await cli.runRaw([
+        "agent",
+        "compare",
+        "keep",
+        id(args.name),
+        id(args.candidate),
+      ])
     },
   )
 
@@ -156,6 +200,7 @@ export function registerCompareIpc(deps: IpcDependencies): void {
     async (_event, args: { name: string; candidate: string; text: string }) => {
       await cli.startDetached(
         [
+          "agent",
           "compare",
           "answer",
           id(args.name),
@@ -168,13 +213,14 @@ export function registerCompareIpc(deps: IpcDependencies): void {
   )
 
   ipcMain.handle("compare_cancel", async (_event, args: { name: string }) => {
-    await cli.runRaw(["compare", "cancel", id(args.name)])
+    await cli.runRaw(["agent", "compare", "stop", id(args.name)])
   })
 
   ipcMain.handle(
     "compare_delete",
     async (_event, args: { name: string; force?: boolean }) => {
       await cli.runRaw([
+        "agent",
         "compare",
         "delete",
         id(args.name),

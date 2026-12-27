@@ -12,8 +12,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/devsy-org/devsy/internal/hash"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/hash"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
 )
@@ -613,6 +613,9 @@ func (p *preparedProviderReplacement) commit(
 		return p.recoverCommit(err, ops)
 	}
 	if err := ops.updateConfig(params.DevsyConfig.DefaultContext, "", func(c *config.Config) error {
+		if params.KeepOptions {
+			retainOldOptions(c, replacement)
+		}
 		cleanupOldOptions(c, replacement)
 		clearInitialized(c, replacement.Name)
 		return nil

@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/e2e/framework"
+	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 )
@@ -21,6 +23,8 @@ const (
 	fileFeatureJSON  = "devcontainer-feature.json"
 	fileInstallShell = "install.sh"
 )
+
+const featuresNamespace = "test/features"
 
 var _ = ginkgo.Describe("feature publish", ginkgo.Label("feature"), func() {
 	var initialDir string
@@ -45,7 +49,7 @@ var _ = ginkgo.Describe("feature publish", ginkgo.Label("feature"), func() {
 			cmdFeatures, cmdPublish,
 			flagTarget, featureDir,
 			flagRegistry, regHost,
-			flagNamespace, "test/features",
+			flagNamespace, featuresNamespace,
 		})
 		framework.ExpectNoError(err)
 
@@ -54,7 +58,35 @@ var _ = ginkgo.Describe("feature publish", ginkgo.Label("feature"), func() {
 		gomega.Expect(result["id"]).To(gomega.Equal("go"))
 		gomega.Expect(result["version"]).To(gomega.Equal("1.0.0"))
 		gomega.Expect(result["ref"]).
-			To(gomega.ContainSubstring(regHost + "/test/features/go:1.0.0"))
+			To(gomega.ContainSubstring(regHost + "/" + featuresNamespace + "/go:1.0.0"))
+	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
+
+	ginkgo.It("tags a version and lists it in the collection", func(ctx context.Context) {
+		f := framework.NewDefaultFramework(initialDir + "/bin")
+
+		srv := httptest.NewServer(registry.New())
+		ginkgo.DeferCleanup(func() { srv.Close() })
+
+		regHost := strings.TrimPrefix(srv.URL, "http://")
+
+		_, _, err := f.ExecCommandCapture(ctx, []string{
+			cmdFeatures, cmdPublish,
+			flagTarget, createFeatureDir("go", "1.2.3", "Go"),
+			flagRegistry, regHost,
+			flagNamespace, featuresNamespace,
+		})
+		framework.ExpectNoError(err)
+
+		repository, err := name.NewRepository(regHost + "/" + featuresNamespace + "/go")
+		framework.ExpectNoError(err)
+		tags, err := remote.List(repository, remote.WithContext(ctx))
+		framework.ExpectNoError(err)
+		gomega.Expect(tags).To(gomega.ConsistOf("1", "1.2", "1.2.3", "latest"))
+
+		collection, err := name.ParseReference(regHost + "/" + featuresNamespace + ":latest")
+		framework.ExpectNoError(err)
+		_, err = remote.Head(collection, remote.WithContext(ctx))
+		framework.ExpectNoError(err)
 	}, ginkgo.SpecTimeout(framework.TimeoutShort()))
 
 	ginkgo.It("publishes without namespace", func(ctx context.Context) {
@@ -102,7 +134,7 @@ var _ = ginkgo.Describe("feature publish", ginkgo.Label("feature"), func() {
 			cmdFeatures, cmdPublish,
 			flagTarget, featureDir,
 			flagRegistry, regHost,
-			flagNamespace, "test/features",
+			flagNamespace, featuresNamespace,
 		})
 		framework.ExpectNoError(err)
 

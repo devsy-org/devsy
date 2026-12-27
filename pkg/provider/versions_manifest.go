@@ -9,7 +9,7 @@ import (
 	"sort"
 	"time"
 
-	devsyhttp "github.com/devsy-org/devsy/pkg/http"
+	devsyhttp "github.com/devsy-org/devsy/internal/http"
 )
 
 type versionsManifestEntry struct {

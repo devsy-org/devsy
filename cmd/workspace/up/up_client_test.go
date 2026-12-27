@@ -19,7 +19,7 @@ const testSnapshotImage = "ghcr.io/acme/snapshots:my-ws-20260731150405-abcxyz"
 func TestEnsureArgsForFromSnapshot_SynthesizesPlaceholderWhenArgsEmpty(t *testing.T) {
 	cmd := &UpCmd{}
 	cmd.FromSnapshot = testSnapshotImage
-	args := cmd.ensureArgsForFromSnapshot(nil)
+	args := cmd.ensureArgs(nil)
 
 	if len(args) != 1 || args[0] != cmd.FromSnapshot {
 		t.Errorf(
@@ -33,7 +33,7 @@ func TestEnsureArgsForFromSnapshot_SynthesizesPlaceholderWhenArgsEmpty(t *testin
 func TestEnsureArgsForFromSnapshot_LeavesNonEmptyArgsUntouched(t *testing.T) {
 	cmd := &UpCmd{}
 	cmd.FromSnapshot = testSnapshotImage
-	args := cmd.ensureArgsForFromSnapshot([]string{"already-set"})
+	args := cmd.ensureArgs([]string{"already-set"})
 
 	if len(args) != 1 || args[0] != "already-set" {
 		t.Errorf("args = %v, want unchanged [already-set]", args)
@@ -43,7 +43,7 @@ func TestEnsureArgsForFromSnapshot_LeavesNonEmptyArgsUntouched(t *testing.T) {
 func TestEnsureArgsForFromSnapshot_NoOpWithoutFromSnapshot(t *testing.T) {
 	cmd := &UpCmd{}
 
-	args := cmd.ensureArgsForFromSnapshot(nil)
+	args := cmd.ensureArgs(nil)
 
 	if args != nil {
 		t.Errorf("args = %v, want nil (no --from-snapshot, nothing to synthesize)", args)

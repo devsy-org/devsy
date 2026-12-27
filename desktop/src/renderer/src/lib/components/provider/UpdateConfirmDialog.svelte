@@ -5,6 +5,8 @@ let {
   providerName,
   currentVersion,
   latestVersion,
+  workspaceCount = 0,
+  canRollBack = false,
   open = $bindable(false),
   loading = false,
   onconfirm,
@@ -12,6 +14,8 @@ let {
   providerName: string
   currentVersion?: string
   latestVersion?: string
+  workspaceCount?: number
+  canRollBack?: boolean
   open?: boolean
   loading?: boolean
   onconfirm: () => void
@@ -29,7 +33,17 @@ let title = $derived.by(() => {
   return `Update '${providerName}'?`
 })
 
-let description = $derived.by(() => {
+let affected = $derived.by(() => {
+  if (alreadyLatest || workspaceCount === 0) return ""
+  const use =
+    workspaceCount === 1
+      ? "1 workspace uses this provider. It is not changed, and uses the new version the next time Devsy starts, stops or connects to it."
+      : `${workspaceCount} workspaces use this provider. They are not changed, and use the new version the next time Devsy starts, stops or connects to them.`
+  if (!canRollBack) return ` ${use}`
+  return ` ${use} To go back, run 'devsy provider rollback ${providerName}'.`
+})
+
+let summary = $derived.by(() => {
   if (alreadyLatest) {
     return `${providerName} is already on ${currentVersion}. Updating will re-fetch and re-initialize the same version.`
   }
@@ -41,6 +55,8 @@ let description = $derived.by(() => {
   }
   return "Re-fetch the configured source and re-initialize the provider."
 })
+
+let description = $derived(summary + affected)
 </script>
 
 <ConfirmDialog

@@ -12,7 +12,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/devsy-org/devsy/pkg/git"
+	"github.com/devsy-org/devsy/internal/git"
 )
 
 type RepoSpec struct {

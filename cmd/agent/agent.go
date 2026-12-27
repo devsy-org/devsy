@@ -7,16 +7,19 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	comparecmd "github.com/devsy-org/devsy/cmd/compare"
 	"github.com/devsy-org/devsy/cmd/flags"
+	goalcmd "github.com/devsy-org/devsy/cmd/goal"
 	"github.com/devsy-org/devsy/cmd/workspace/up"
 	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/batch"
 	"github.com/devsy-org/devsy/internal/compare"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/spf13/cobra"
 )
 
@@ -79,11 +82,15 @@ func NewAgentCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		newDiffCmd(globalFlags),
 		newKeepCmd(globalFlags),
 		newDiscardCmd(globalFlags),
+		comparecmd.NewCompareCmd(globalFlags),
+		goalcmd.NewRunCmd(globalFlags),
+		goalcmd.NewVerifyCmd(),
 	)
 	return agentCmd
 }
 
 type startCmd struct {
+	provided    []string
 	task        string
 	taskFile    string
 	agent       string
@@ -133,11 +140,14 @@ func newStartCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 }
 
 func (cmd *startCmd) run(ctx context.Context, globalFlags *flags.GlobalFlags, ws string) error {
-	request, err := cmd.request()
+	c, err := newClient(globalFlags)
 	if err != nil {
 		return err
 	}
-	c, err := newClient(globalFlags)
+	if cmd.provided, err = c.heldKeys(ws, cmd.passEnv); err != nil {
+		return err
+	}
+	request, err := cmd.request()
 	if err != nil {
 		return err
 	}
@@ -187,7 +197,8 @@ func (cmd *startCmd) parseAgent() (compare.Agent, error) {
 	if err != nil {
 		return agent, err
 	}
-	if missing := compare.MissingLogin(agent, cmd.passEnv); len(missing) > 0 {
+	signIns := slices.Concat(cmd.passEnv, cmd.provided)
+	if missing := compare.MissingLogin(agent, signIns); len(missing) > 0 {
 		_, _ = fmt.Fprintf(os.Stderr,
 			"devsy: %s usually needs a sign-in; pass one with %s %s\n",
 			agent.Name, names.Flag(names.PassEnv), strings.Join(missing, " or "))
@@ -207,7 +218,7 @@ func (c *client) started(ws string, state *agenttask.State) error {
 		return err
 	}
 	if isJSON {
-		return printJSON(os.Stdout, taskView{Workspace: ws, State: state})
+		return printJSON(os.Stdout, View{Workspace: ws, State: state})
 	}
 	_, _ = fmt.Fprintf(os.Stderr,
 		"Task %s is running in %s. You can close this terminal.\n"+

@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/devsy-org/devsy/internal/dependencytest"
+	"github.com/devsy-org/devsy/internal/hash"
+	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/hash"
-	"github.com/devsy-org/devsy/pkg/types"
 	"github.com/stretchr/testify/suite"
 	"sigs.k8s.io/yaml"
 )

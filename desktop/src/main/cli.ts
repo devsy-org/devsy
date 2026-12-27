@@ -201,7 +201,7 @@ function requestedResultFormat(args: string[]): string | undefined {
   return arg.includes("=") ? arg.split("=", 2)[1] : args[index + 1]
 }
 
-function lastLogMessage(lines: string[]): string {
+export function lastLogMessage(lines: string[]): string {
   for (const line of [...lines].reverse()) {
     try {
       const parsed = JSON.parse(line) as { message?: string; msg?: string }

@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/devsy-org/devsy/pkg/docker"
+	"github.com/devsy-org/devsy/internal/docker"
 	"github.com/stretchr/testify/require"
 )
 

@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/devsy-org/devsy/pkg/shell"
+	"github.com/devsy-org/devsy/internal/shell"
 	"github.com/spf13/cobra"
 	"mvdan.cc/sh/v3/interp"
 )

@@ -31,7 +31,7 @@ unit:
     - name: windows-transport
       description: windows only
       os: [windows]
-      packages: [./pkg/docker]
+      packages: [./internal/docker]
       args: [-count=1]
     - name: shared
       description: every OS

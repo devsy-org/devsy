@@ -44,7 +44,7 @@ func (r Record) Markdown() (string, error) {
 		return "", fmt.Errorf("encode recipe: %w", err)
 	}
 	b.WriteString("## Run it again\n\n")
-	b.WriteString("Save this as `repro.yaml` and run `devsy repro repro.yaml`.\n\n")
+	b.WriteString("Save this as `repro.yaml` and run `devsy reproduce repro.yaml`.\n\n")
 	writeFenced(&b, "yaml", string(data))
 	return b.String(), nil
 }

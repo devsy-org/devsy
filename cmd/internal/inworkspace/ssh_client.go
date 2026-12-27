@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"os"
 
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	command2 "github.com/devsy-org/devsy/pkg/command"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
 )

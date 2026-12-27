@@ -4,8 +4,8 @@ import (
 	"context"
 	"slices"
 
+	"github.com/devsy-org/devsy/internal/platform"
 	"github.com/devsy-org/devsy/pkg/config"
-	"github.com/devsy-org/devsy/pkg/platform"
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/workspace"
 )

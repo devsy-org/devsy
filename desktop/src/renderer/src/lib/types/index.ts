@@ -69,6 +69,7 @@ export interface ProviderSource {
   file?: string
   url?: string
   raw?: string
+  previousRef?: string
 }
 
 export interface ProviderOptionGroup {
@@ -113,6 +114,7 @@ export interface Provider {
   optionGroups?: ProviderOptionGroup[]
   isDefault?: boolean
   deprecated?: boolean
+  needsDevsy?: string
   status?: ProviderStatus
   state?: {
     initialized?: boolean
@@ -155,6 +157,8 @@ export interface ProviderVersion {
   publishedAt: string
   prerelease: boolean
   current: boolean
+  requires?: string
+  compatible?: boolean
 }
 
 export interface ProviderVersionCheckResult {
@@ -163,6 +167,8 @@ export interface ProviderVersionCheckResult {
   updateAvailable: boolean
   unsupported: boolean
   error?: string
+  blocked?: string
+  blockedRequires?: string
 }
 
 export type {

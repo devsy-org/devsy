@@ -10,10 +10,10 @@ import (
 	"strings"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	pkgfeature "github.com/devsy-org/devsy/internal/devcontainer/feature"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	devconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	pkgfeature "github.com/devsy-org/devsy/pkg/devcontainer/feature"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/spf13/cobra"
 )

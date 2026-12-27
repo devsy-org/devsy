@@ -8,24 +8,24 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/cmd/flags"
+	"github.com/devsy-org/devsy/internal/clierr"
+	cliflags "github.com/devsy-org/devsy/internal/flags"
+	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/output"
+	"github.com/devsy-org/devsy/internal/status"
+	"github.com/devsy-org/devsy/internal/table"
 	"github.com/devsy-org/devsy/internal/task"
-	"github.com/devsy-org/devsy/pkg/clierr"
 	"github.com/devsy-org/devsy/pkg/config"
 	config2 "github.com/devsy-org/devsy/pkg/devcontainer/config"
-	cliflags "github.com/devsy-org/devsy/pkg/flags"
-	"github.com/devsy-org/devsy/pkg/flags/names"
 	"github.com/devsy-org/devsy/pkg/log"
-	"github.com/devsy-org/devsy/pkg/output"
-	"github.com/devsy-org/devsy/pkg/status"
-	"github.com/devsy-org/devsy/pkg/table"
 	"github.com/spf13/cobra"
 )
 
 // NewTaskCmd builds the workspace task parent command.
 func NewTaskCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	taskCmd := &cobra.Command{
-		Use:   "task",
-		Short: "Manage background tasks",
+		Use:   "operation",
+		Short: "Manage background operations",
 	}
 	taskCmd.AddCommand(newTaskListCmd(globalFlags))
 	taskCmd.AddCommand(newTaskGetCmd(globalFlags))
@@ -44,7 +44,7 @@ func newTaskListCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	return &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
-		Short:   "List background tasks",
+		Short:   "List background operations",
 		Args:    cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			return cmd.run()
@@ -91,9 +91,9 @@ type taskGetCmd struct {
 func newTaskGetCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd := &taskGetCmd{GlobalFlags: globalFlags}
 	return &cobra.Command{
-		Use:     "get <task-id>",
+		Use:     "status <task-id>",
 		Aliases: []string{"describe", "show"},
-		Short:   "Show a task's current status",
+		Short:   "Show an operation's current status",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return cmd.run(args[0])
@@ -356,9 +356,9 @@ type taskRmCmd struct {
 func newTaskRmCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 	cmd := &taskRmCmd{GlobalFlags: globalFlags}
 	rmCmd := &cobra.Command{
-		Use:     "rm <task-id>",
-		Aliases: []string{"delete", "remove"},
-		Short:   "Delete a finished task's state",
+		Use:     "delete <task-id>",
+		Aliases: []string{"rm", "remove"},
+		Short:   "Delete a finished operation's state",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return cmd.run(args[0])

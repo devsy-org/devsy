@@ -16,7 +16,7 @@ import (
 	comparecmd "github.com/devsy-org/devsy/cmd/compare"
 	"github.com/devsy-org/devsy/internal/batch"
 	"github.com/devsy-org/devsy/internal/compare"
-	"github.com/devsy-org/devsy/pkg/flags/names"
+	"github.com/devsy-org/devsy/internal/flags/names"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -62,7 +62,7 @@ type compareDiffInput struct {
 
 func (in compareStartInput) args() []string {
 	args := []string{
-		"compare", "run", in.Name,
+		"agent", "compare", "run", in.Name,
 		names.FlagValue(names.Task, in.Task),
 		names.FlagValue(names.Source, in.Source),
 	}
@@ -150,7 +150,7 @@ func checkAgentSecrets(specs []string) error {
 		if !ok || !slices.Contains(allowed, name) || !slices.Contains(allowed, target) {
 			return fmt.Errorf(
 				"secret %q is not an agent sign-in: this tool passes only %s. "+
-					"The person can pass others with devsy compare run",
+					"The person can pass others with devsy agent compare run",
 				spec, strings.Join(allowed, ", "))
 		}
 	}
@@ -257,7 +257,7 @@ func (cmd *ServeCmd) compareStatus(ctx context.Context, name string) (compareSta
 	return compareStatusOutput{
 		Comparison: c, Running: running, Review: reviews,
 		Keep: "Keeping a result is the person's decision. Show them the candidates and " +
-			"suggest: devsy compare keep " + name + " <candidate>",
+			"suggest: devsy agent compare keep " + name + " <candidate>",
 	}, nil
 }
 
@@ -335,7 +335,7 @@ func registerCompareTools(s *sdkmcp.Server, cmd *ServeCmd) {
 		Name:        "compare_status",
 		Annotations: readOnlyTool(),
 		Description: "Experimental. State of a comparison started with compare_start or " +
-			"'devsy compare run': each candidate's state, size of change, test result and " +
+			"'devsy agent compare run': each candidate's state, size of change, test result and " +
 			"time, the files it changed, and what deserves a closer look.",
 	}, safeHandler(func(
 		ctx context.Context, _ *sdkmcp.CallToolRequest, in compareNameInput,

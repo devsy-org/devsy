@@ -122,12 +122,6 @@ func (StoreUpTaskQuiescer) Quiesce(ctx context.Context, workspaceID string) erro
 	return QuiesceUpTasksContext(ctx, store, workspaceID)
 }
 
-// QuiesceUpTasksForWorkspace quiesces the workspace's active up tasks
-// against the default task store.
-func QuiesceUpTasksForWorkspace(workspaceID string) error {
-	return StoreUpTaskQuiescer{}.Quiesce(context.Background(), workspaceID)
-}
-
 // needsQuiesce reports whether a task still holds resources that a later
 // operation could collide with. A terminal task is skipped once its worker
 // and launch cleanup are done.

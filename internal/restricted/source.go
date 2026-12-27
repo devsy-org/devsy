@@ -4,9 +4,9 @@ import (
 	"errors"
 	"path/filepath"
 
+	"github.com/devsy-org/devsy/internal/secrets"
 	pkgconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
-	"github.com/devsy-org/devsy/pkg/secrets"
 )
 
 func CheckSource(source, devContainerPath, devContainerID string) error {

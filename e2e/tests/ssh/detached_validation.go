@@ -46,7 +46,7 @@ var _ = ginkgo.Describe("detached workspace input validation", ginkgo.Label("tas
 				expectSSHSubstring(out, "workspace name", "validation names the workspace", true)
 				expectSSHSubstring(out, `"kind":"task"`, "validation emits no task envelope", false)
 			}
-			out, err := cli.command(ctx, cmdWorkspace, "task", "list")
+			out, err := cli.command(ctx, cmdWorkspace, "operation", "list")
 			framework.ExpectNoError(err)
 			var states []detachedUpState
 			framework.ExpectNoError(json.Unmarshal([]byte(out), &states))
@@ -101,7 +101,7 @@ var _ = ginkgo.Describe("detached workspace input validation", ginkgo.Label("tas
 				Error       string `json:"error"`
 			}
 			gomega.Eventually(func() string {
-				out, err := cli.command(ctx, cmdWorkspace, "task", "list")
+				out, err := cli.command(ctx, cmdWorkspace, "operation", "list")
 				if err != nil {
 					return err.Error()
 				}
@@ -322,7 +322,7 @@ func (cli detachedValidationCLI) expectFailureEnvelope(ctx context.Context, id, 
 	defer cancel()
 	out, err := cli.command(followCtx,
 		cmdWorkspace,
-		"task",
+		"operation",
 		"logs",
 		id,
 		"--follow",

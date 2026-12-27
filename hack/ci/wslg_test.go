@@ -21,8 +21,10 @@ func TestWSLgBuild(t *testing.T) {
 	require.Equal(t, []commandSpec{
 		{Name: "go", Args: []string{"mod", "download"}, Stdout: io.Discard, Stderr: io.Discard},
 		{
-			Name: cmdGo, Args: []string{unitGoTest, "-c", "-o", dir, "./pkg/wslg", "./pkg/compose"},
-			Stdout: io.Discard, Stderr: io.Discard,
+			Name:   cmdGo,
+			Args:   []string{unitGoTest, "-c", "-o", dir, "./internal/wslg", "./internal/compose"},
+			Stdout: io.Discard,
+			Stderr: io.Discard,
 		},
 	}, runner.specs)
 }
@@ -49,7 +51,7 @@ func TestWSLgTestRunsBothBinariesEvenAfterFailure(t *testing.T) {
 		},
 		{
 			Name: wslgBinary,
-			Dir:  filepath.FromSlash("pkg/wslg"),
+			Dir:  filepath.FromSlash("internal/wslg"),
 			Args: []string{
 				"-test.count=1",
 				focusedTestV,
@@ -62,7 +64,7 @@ func TestWSLgTestRunsBothBinariesEvenAfterFailure(t *testing.T) {
 		},
 		{
 			Name: composeBinary,
-			Dir:  filepath.FromSlash("pkg/compose"),
+			Dir:  filepath.FromSlash("internal/compose"),
 			Args: []string{
 				"-test.count=1",
 				focusedTestV,

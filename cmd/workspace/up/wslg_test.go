@@ -5,9 +5,9 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/devsy-org/devsy/internal/wslg"
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/provider"
-	"github.com/devsy-org/devsy/pkg/wslg"
 	"github.com/stretchr/testify/require"
 )
 
