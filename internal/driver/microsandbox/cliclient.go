@@ -159,7 +159,7 @@ func (cliClient) Remove(ctx context.Context, sandbox string) error {
 func (cliClient) Exec(ctx context.Context, sandbox string, req execRequest) error {
 	args := []string{"exec", "--stream"}
 	if req.User != "" {
-		args = append(args, names.Flag(names.User), req.User)
+		args = append(args, names.Flag(names.User), guestUser(req.User))
 	}
 	args = append(args, sandbox, "--")
 	if len(req.Argv) > 0 {
@@ -246,7 +246,7 @@ func runArgs(sandbox string, spec sandboxSpec) []string {
 func runtimeArgs(spec sandboxSpec) []string {
 	var args []string
 	if spec.User != "" {
-		args = append(args, "--user", spec.User)
+		args = append(args, "--user", guestUser(spec.User))
 	}
 	for k, v := range spec.Env {
 		args = append(args, names.Flag(names.Env), k+"="+v)
