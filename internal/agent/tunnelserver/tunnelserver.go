@@ -29,6 +29,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
+	"github.com/moby/patternmatcher"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/reflection"
@@ -550,6 +551,13 @@ func (t *tunnelServer) StreamMount(
 	}
 
 	defer closeTransferPolicy(closePolicy)
+	if message.GeneratedOnly {
+		// Generated files bypass exclusions.
+		opts.Matcher, err = patternmatcher.New([]string{"**"})
+		if err != nil {
+			return err
+		}
+	}
 	buf := bufio.NewWriterSize(NewStreamWriter(stream), 10*1024)
 	err = extract.WriteTarWithOptions(buf, mount.Source, opts)
 	if err != nil {

@@ -131,8 +131,10 @@ func (SetupLogResult) EnumDescriptor() ([]byte, []int) {
 }
 
 type StreamMountRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Mount         string                 `protobuf:"bytes,1,opt,name=mount,proto3" json:"mount,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Mount string                 `protobuf:"bytes,1,opt,name=mount,proto3" json:"mount,omitempty"`
+	// Only send the files Devsy generated for the image build.
+	GeneratedOnly bool `protobuf:"varint,2,opt,name=generatedOnly,proto3" json:"generatedOnly,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -172,6 +174,13 @@ func (x *StreamMountRequest) GetMount() string {
 		return x.Mount
 	}
 	return ""
+}
+
+func (x *StreamMountRequest) GetGeneratedOnly() bool {
+	if x != nil {
+		return x.GeneratedOnly
+	}
+	return false
 }
 
 type StopForwardPortRequest struct {
@@ -1855,9 +1864,10 @@ var File_tunnel_proto protoreflect.FileDescriptor
 
 const file_tunnel_proto_rawDesc = "" +
 	"\n" +
-	"\ftunnel.proto\x12\x06tunnel\"*\n" +
+	"\ftunnel.proto\x12\x06tunnel\"P\n" +
 	"\x12StreamMountRequest\x12\x14\n" +
-	"\x05mount\x18\x01 \x01(\tR\x05mount\",\n" +
+	"\x05mount\x18\x01 \x01(\tR\x05mount\x12$\n" +
+	"\rgeneratedOnly\x18\x02 \x01(\bR\rgeneratedOnly\",\n" +
 	"\x16StopForwardPortRequest\x12\x12\n" +
 	"\x04port\x18\x01 \x01(\tR\x04port\"\x19\n" +
 	"\x17StopForwardPortResponse\"(\n" +
@@ -2000,7 +2010,7 @@ const file_tunnel_proto_rawDesc = "" +
 	"\x0fStreamWorkspace\x12\r.tunnel.Empty\x1a\r.tunnel.Chunk\"\x000\x01\x12<\n" +
 	"\vStreamMount\x12\x1a.tunnel.StreamMountRequest\x1a\r.tunnel.Chunk\"\x000\x01\x129\n" +
 	"\x15StreamSnapshotVolumes\x12\r.tunnel.Empty\x1a\r.tunnel.Chunk\"\x000\x01\x12^\n" +
-	"\x11LifecycleTerminal\x12 .tunnel.LifecycleTerminalRequest\x1a!.tunnel.LifecycleTerminalResponse\"\x00(\x010\x01B-Z+github.com/devsy-org/devsy/internal/agent/tunnelb\x06proto3"
+	"\x11LifecycleTerminal\x12 .tunnel.LifecycleTerminalRequest\x1a!.tunnel.LifecycleTerminalResponse\"\x00(\x010\x01B2Z0github.com/devsy-org/devsy/internal/agent/tunnelb\x06proto3"
 
 var (
 	file_tunnel_proto_rawDescOnce sync.Once

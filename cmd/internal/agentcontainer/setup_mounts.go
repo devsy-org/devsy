@@ -6,12 +6,15 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 
+	"github.com/devsy-org/devsy/internal/agent"
 	agentsnapshot "github.com/devsy-org/devsy/internal/agent/snapshot"
 	"github.com/devsy-org/devsy/internal/agent/tunnel"
 	"github.com/devsy-org/devsy/internal/agent/tunnelserver"
 	"github.com/devsy-org/devsy/internal/devcontainer/setup"
 	"github.com/devsy-org/devsy/internal/extract"
+	"github.com/devsy-org/devsy/internal/fscopy"
 	config2 "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -34,6 +37,9 @@ func (cmd *SetupContainerCmd) syncMounts(ctx context.Context, state *containerSt
 			files, err := os.ReadDir(m.Target)
 			if err == nil && len(files) > 0 {
 				log.Debugf("skip stream mount %s because it is not empty", m.Target)
+				if err := refreshDockerlessBuildFiles(ctx, m, state.tunnelClient); err != nil {
+					return err
+				}
 				continue
 			}
 		}
@@ -48,6 +54,78 @@ func (cmd *SetupContainerCmd) syncMounts(ctx context.Context, state *containerSt
 		}
 	}
 
+	return nil
+}
+
+// refreshDockerlessBuildFiles fetches the generated build files for a pending
+// build, so that a recreate doesn't build from the ones saved by an earlier build.
+func refreshDockerlessBuildFiles(
+	ctx context.Context,
+	m *config.Mount,
+	tunnelClient tunnel.TunnelClient,
+) error {
+	buildContext := agent.GetDockerlessBuildContext()
+	if !agent.IsDockerlessEnabled() || buildContext == "" ||
+		agent.ImageConfigExists(agent.DefaultImageConfigPath) {
+		return nil
+	}
+	return replaceGeneratedBuildFiles(ctx, replaceGeneratedBuildFilesParams{
+		mount:        m,
+		buildContext: buildContext,
+		stagingRoot:  config.DevsyDockerlessBuildInfoFolder,
+		tunnelClient: tunnelClient,
+	})
+}
+
+type replaceGeneratedBuildFilesParams struct {
+	mount        *config.Mount
+	buildContext string
+	stagingRoot  string
+	tunnelClient tunnel.TunnelClient
+}
+
+// replaceGeneratedBuildFiles keeps the existing files if nothing was generated.
+func replaceGeneratedBuildFiles(
+	ctx context.Context,
+	params replaceGeneratedBuildFilesParams,
+) error {
+	relative, err := filepath.Rel(params.mount.Target, params.buildContext)
+	if err != nil || !filepath.IsLocal(relative) {
+		return nil
+	}
+	// #nosec G301 -- same permissions as the saved build files.
+	if err := os.MkdirAll(params.stagingRoot, 0o755); err != nil {
+		return fmt.Errorf("create build files staging: %w", err)
+	}
+	// Staged so that the transfer can't touch the user's files.
+	staging, err := os.MkdirTemp(params.stagingRoot, "generated-*")
+	if err != nil {
+		return fmt.Errorf("create build files staging: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(staging) }()
+
+	request := &tunnel.StreamMountRequest{Mount: params.mount.String(), GeneratedOnly: true}
+	if err := extractMountStream(ctx, request, staging, params.tunnelClient); err != nil {
+		return err
+	}
+	return moveGeneratedBuildFiles(
+		filepath.Join(staging, relative, config.DevsyContextFeatureFolder),
+		filepath.Join(params.buildContext, config.DevsyContextFeatureFolder),
+	)
+}
+
+func moveGeneratedBuildFiles(generated, target string) error {
+	if _, err := os.Stat(generated); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("find generated build files: %w", err)
+	}
+	if err := os.RemoveAll(target); err != nil {
+		return fmt.Errorf("remove old build files: %w", err)
+	}
+	if err := fscopy.RenameDirectory(generated, target); err != nil {
+		return fmt.Errorf("replace build files: %w", err)
+	}
 	return nil
 }
 
@@ -124,13 +202,23 @@ func streamMountFromTunnel(
 	tunnelClient tunnel.TunnelClient,
 ) error {
 	log.Infof("Copy %s into DevContainer %s", m.Source, m.Target)
-	stream, err := tunnelClient.StreamMount(ctx, &tunnel.StreamMountRequest{Mount: m.String()})
+	request := &tunnel.StreamMountRequest{Mount: m.String()}
+	return extractMountStream(ctx, request, m.Target, tunnelClient)
+}
+
+func extractMountStream(
+	ctx context.Context,
+	request *tunnel.StreamMountRequest,
+	target string,
+	tunnelClient tunnel.TunnelClient,
+) error {
+	stream, err := tunnelClient.StreamMount(ctx, request)
 	if err != nil {
-		return fmt.Errorf("init stream mount %s: %w", m.String(), err)
+		return fmt.Errorf("init stream mount %s: %w", request.Mount, err)
 	}
 
-	if err := extract.Extract(tunnelserver.NewStreamReader(stream), m.Target); err != nil {
-		return fmt.Errorf("stream mount %s: %w", m.String(), err)
+	if err := extract.Extract(tunnelserver.NewStreamReader(stream), target); err != nil {
+		return fmt.Errorf("stream mount %s: %w", request.Mount, err)
 	}
 
 	return nil
