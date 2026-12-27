@@ -79,11 +79,19 @@ func scopedExtends(options UpOptions) bool {
 		options.HostTrust == trust.Ask
 }
 
+func ignoresProjectConfig(source string) bool {
+	spec, err := ParseSourceSpec(source)
+	return err == nil && spec != nil && (spec.Kind == SourceImage || spec.Kind == SourceNone)
+}
+
 func (r *runner) checkExtendsScope(options UpOptions) error {
 	if !scopedExtends(options) {
 		return nil
 	}
 	selection := r.effectiveDevContainerSelection(options.CLIOptions)
+	if ignoresProjectConfig(selection.source) {
+		return nil
+	}
 	err := restricted.CheckExtends(r.localWorkspaceFolder, selection.path)
 	switch {
 	case err == nil || errors.Is(err, fs.ErrNotExist):

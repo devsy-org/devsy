@@ -135,7 +135,7 @@ func resolveExtends(
 	replacer := extendsVarReplacer(declaringDir)
 	for i, ref := range devContainer.Extends {
 		resolved := ResolveString(ref, replacer)
-		if readsEnvironment(ref) && (isOCIRef(ref) || isOCIRef(resolved)) {
+		if readsEnvironment(ref) && isOCIRef(resolved) {
 			return nil, fmt.Errorf("extends: %q: %w", ref, ErrExtendsEnvironment)
 		}
 		devContainer.Extends[i] = resolved
