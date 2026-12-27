@@ -238,9 +238,6 @@ test.describe
       const dialog = page.locator('[role="dialog"]').first()
       await dialog.waitFor({ timeout: 5000 })
 
-      await dialog.locator("button", { hasText: "docker" }).first().click()
-      await dialog.getByRole("button", { name: /^continue$/i }).click()
-
       // Scope to the Git panel because the image catalog also has a Node.js card.
       await dialog
         .getByTestId("source-panel")
@@ -251,11 +248,7 @@ test.describe
         "https://github.com/microsoft/vscode-remote-try-node",
         { timeout: 5000 },
       )
-      await dialog.getByRole("button", { name: /^continue$/i }).click()
-
-      await dialog.getByRole("button", { name: /^continue$/i }).click()
-
-      await dialog.getByRole("button", { name: /^launch$/i }).click()
+      await dialog.getByRole("button", { name: /^create$/i }).click()
 
       await expect(dialog).toContainText(/resolving|pulling|starting|ready/i, {
         timeout: 15000,
@@ -359,9 +352,6 @@ test.describe
       const dialog = page.locator('[role="dialog"]').first()
       await dialog.waitFor({ timeout: 5000 })
 
-      await dialog.locator("button", { hasText: "docker" }).first().click()
-      await dialog.getByRole("button", { name: /^continue$/i }).click()
-
       // Scope to the Git panel because the image catalog also has a Python card.
       await dialog
         .getByTestId("source-panel")
@@ -372,11 +362,7 @@ test.describe
         "https://github.com/microsoft/vscode-remote-try-python",
         { timeout: 5000 },
       )
-      await dialog.getByRole("button", { name: /^continue$/i }).click()
-
-      await dialog.getByRole("button", { name: /^continue$/i }).click()
-
-      await dialog.getByRole("button", { name: /^launch$/i }).click()
+      await dialog.getByRole("button", { name: /^create$/i }).click()
 
       await dialog
         .getByRole("button", { name: /open workspace/i })

@@ -102,44 +102,25 @@ async function flushAsync() {
 let progressCallback: ((progress: CommandProgress) => void) | null = null
 let statusCallback: ((status: WorkspaceStatus) => void) | null = null
 
-async function advanceToReview(getByText: (t: string) => HTMLElement) {
-  // provider
-  await fireEvent.click(getByText("docker"))
-  await flushAsync()
-  await fireEvent.click(getAllContinue()[0])
-  await flushAsync()
-  // source: choose template (sets source)
-  await fireEvent.click(getByText("Python"))
-  await flushAsync()
-  await fireEvent.click(getActiveContinue(getByText))
-  await flushAsync()
-  // ide
-  await fireEvent.click(getActiveContinue(getByText))
-  await flushAsync()
-}
-
-// Helpers
-function getAllContinue(): HTMLElement[] {
-  // Multiple "Continue" buttons can exist (advanced toggle text differs);
-  // return a list and pick the first enabled non-disabled one.
-  const all = Array.from(document.querySelectorAll("button")).filter(
-    (b) => b.textContent?.trim() === "Continue",
-  ) as HTMLElement[]
-  return all
-}
-
-function getActiveContinue(_: (t: string) => HTMLElement): HTMLElement {
-  const candidates = Array.from(document.querySelectorAll("button")).filter(
+async function openSection(label: string) {
+  const toggle = Array.from(document.querySelectorAll("button")).find(
     (b) =>
-      b.textContent?.trim() === "Continue" &&
-      !(b as HTMLButtonElement).disabled,
-  ) as HTMLElement[]
-  return candidates[0]
+      b.textContent?.trim().startsWith(label) &&
+      b.getAttribute("aria-expanded") === "false",
+  )
+  if (toggle) await fireEvent.click(toggle)
+  await flushAsync()
 }
 
-function getLaunchButton(): HTMLButtonElement {
+async function advanceToReview(getByText: (t: string) => HTMLElement) {
+  await flushAsync()
+  await fireEvent.click(getByText("Python"))
+  await openSection("Name and resources")
+}
+
+function getCreateButton(): HTMLButtonElement {
   return Array.from(document.querySelectorAll("button")).find(
-    (button) => button.textContent?.trim() === "Launch",
+    (button) => button.textContent?.trim() === "Create",
   ) as HTMLButtonElement
 }
 
@@ -183,24 +164,17 @@ describe("WorkspaceWizard", () => {
     document.body.innerHTML = ""
   })
 
-  it("renders the provider step by default", async () => {
+  it("shows one form and picks the only provider without asking", async () => {
     providers.set([makeProvider("docker")])
-    const { getByText, getByRole, unmount } = render(WorkspaceWizard, {
-      props: { open: true },
-    })
+    const { getByRole, getByLabelText, queryByText, unmount } = render(
+      WorkspaceWizard,
+      { props: { open: true } },
+    )
     await flushAsync()
-    expect(getByText("Choose a Provider")).toBeTruthy()
     expect(getByRole("heading", { name: "Create Workspace" })).toBeTruthy()
-    expect(getByRole("list", { name: "Workspace creation steps" })).toBeTruthy()
-    expect(
-      getByRole("progressbar", { name: "Step 1 of 5: Provider" }),
-    ).toBeTruthy()
-    expect(
-      document.querySelector('[aria-current="step"]')?.textContent,
-    ).toContain("Provider")
-    expect(
-      getByRole("button", { name: "docker" }).getAttribute("aria-pressed"),
-    ).toBe("false")
+    expect(getByLabelText("Repository URL *")).toBeTruthy()
+    expect(queryByText("Runs on")).toBeNull()
+    expect(getCreateButton().disabled).toBe(true)
     unmount()
   })
 
@@ -211,8 +185,6 @@ describe("WorkspaceWizard", () => {
       { props: { open: true } },
     )
     await flushAsync()
-    await fireEvent.click(getByText("docker"))
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
 
     expect(getByLabelText("Repository URL *")).toBeTruthy()
@@ -234,57 +206,22 @@ describe("WorkspaceWizard", () => {
     unmount()
   })
 
-  it("lets the user edit reviewed provider and source without launching", async () => {
+  it("asks where to run only when there is a choice", async () => {
     providers.set([makeProvider("docker"), makeProvider("ssh")])
-    const { getByText, getByLabelText, getByRole, unmount } = render(
-      WorkspaceWizard,
-      {
-        props: { open: true },
-      },
-    )
-    await flushAsync()
-    await fireEvent.click(getByRole("button", { name: "docker" }))
-    await flushAsync()
-    await fireEvent.click(getByText("Continue", { exact: true }))
-    await flushAsync()
-    const sourceInput = getByLabelText("Repository URL *") as HTMLInputElement
-    const longSource = `https://example.test/team/${"workspace-path-segment/".repeat(8)}application`
-    await fireEvent.input(sourceInput, {
-      target: { value: longSource },
+    const { getByText, getByRole, unmount } = render(WorkspaceWizard, {
+      props: { open: true },
     })
-    await fireEvent.click(getByText("Continue", { exact: true }))
     await flushAsync()
-    await fireEvent.click(getByText("Continue", { exact: true }))
+    await fireEvent.click(getByText("Python"))
     await flushAsync()
+    expect(getCreateButton().disabled).toBe(true)
 
-    expect(getByText(longSource)).toBeTruthy()
-    expect(workspaceUp).not.toHaveBeenCalled()
-
-    await fireEvent.click(getByRole("button", { name: "Edit source" }))
-    await flushAsync()
-    expect((getByLabelText("Repository URL *") as HTMLInputElement).value).toBe(
-      longSource,
-    )
-
-    await fireEvent.click(getByText("Continue", { exact: true }))
-    await flushAsync()
-    await fireEvent.click(getByText("Continue", { exact: true }))
-    await flushAsync()
-    await fireEvent.click(getByRole("button", { name: "Edit provider" }))
-    await flushAsync()
     await fireEvent.click(getByRole("button", { name: "ssh" }))
     await flushAsync()
     expect(
       getByRole("button", { name: "ssh" }).getAttribute("aria-pressed"),
     ).toBe("true")
-    await fireEvent.click(getByText("Continue", { exact: true }))
-    await flushAsync()
-    await fireEvent.click(getByText("Continue", { exact: true }))
-    await flushAsync()
-    await fireEvent.click(getByText("Continue", { exact: true }))
-    await flushAsync()
-
-    expect(getByText("ssh")).toBeTruthy()
+    expect(getCreateButton().disabled).toBe(false)
     expect(workspaceUp).not.toHaveBeenCalled()
     unmount()
   })
@@ -298,16 +235,16 @@ describe("WorkspaceWizard", () => {
     expect(
       getByText(/At least one initialized provider is required/i),
     ).toBeTruthy()
-    const continueBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Continue",
-    ) as HTMLButtonElement
-    expect(continueBtn).toBeTruthy()
-    expect(continueBtn.disabled).toBe(true)
+    expect(getCreateButton().disabled).toBe(true)
     unmount()
   })
 
-  it("only shows initialized providers on the provider step", async () => {
-    providers.set([makeProvider("docker", true), makeProvider("ssh", false)])
+  it("only offers initialized providers", async () => {
+    providers.set([
+      makeProvider("docker", true),
+      makeProvider("kube", true),
+      makeProvider("ssh", false),
+    ])
     const { queryByText, unmount } = render(WorkspaceWizard, {
       props: { open: true },
     })
@@ -317,58 +254,25 @@ describe("WorkspaceWizard", () => {
     unmount()
   })
 
-  it("advances from provider to source after selecting and continuing", async () => {
-    providers.set([makeProvider("docker")])
-    const { getByText, unmount } = render(WorkspaceWizard, {
-      props: { open: true },
-    })
-    await flushAsync()
-    await fireEvent.click(getByText("docker"))
-    await flushAsync()
-    await fireEvent.click(getActiveContinue(getByText))
-    await flushAsync()
-    expect(getByText("Choose a Source")).toBeTruthy()
-    unmount()
-  })
-
-  it("source step requires a non-empty source to continue", async () => {
-    providers.set([makeProvider("docker")])
-    const { getByText, unmount } = render(WorkspaceWizard, {
-      props: { open: true },
-    })
-    await flushAsync()
-    await fireEvent.click(getByText("docker"))
-    await flushAsync()
-    await fireEvent.click(getActiveContinue(getByText))
-    await flushAsync()
-
-    // On source step, with empty source, no Continue should be enabled
-    const enabled = getActiveContinue(getByText)
-    expect(enabled).toBeUndefined()
-    unmount()
-  })
-
   it("rejects a repository URL with spaces and continues on Enter", async () => {
     providers.set([makeProvider("docker")])
-    const { getByText, getByPlaceholderText, queryByText, unmount } = render(
+    const { getByText, getByPlaceholderText, unmount } = render(
       WorkspaceWizard,
       { props: { open: true } },
     )
     await flushAsync()
-    await fireEvent.click(getByText("docker"))
-    await fireEvent.click(getAllContinue()[0])
     await flushAsync()
     const url = getByPlaceholderText("github.com/org/repo")
 
     await fireEvent.input(url, { target: { value: "not a url" } })
     expect(getByText("A repository URL cannot contain spaces.")).toBeTruthy()
     await fireEvent.keyDown(url, { key: "Enter" })
-    expect(queryByText("Choose an IDE")).toBeNull()
+    expect(workspaceUp).not.toHaveBeenCalled()
 
     await fireEvent.input(url, { target: { value: "github.com/org/repo" } })
     await fireEvent.keyDown(url, { key: "Enter" })
     await flushAsync()
-    expect(getByText("Choose an IDE")).toBeTruthy()
+    expect(workspaceUp).toHaveBeenCalled()
     unmount()
   })
 
@@ -378,9 +282,7 @@ describe("WorkspaceWizard", () => {
       props: { open: true },
     })
     await flushAsync()
-    await fireEvent.click(getByText("docker"))
     await flushAsync()
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
 
     await fireEvent.click(getByText("Python"))
@@ -399,12 +301,8 @@ describe("WorkspaceWizard", () => {
       props: { open: true },
     })
     await flushAsync()
-    await fireEvent.click(getByText("docker"))
     await flushAsync()
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
-
-    expect(getByText("Choose a Source")).toBeTruthy()
 
     const repoInput = document.querySelector(
       'input[placeholder*="github.com/org/repo"]',
@@ -415,10 +313,10 @@ describe("WorkspaceWizard", () => {
     })
     await flushAsync()
 
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
 
-    expect(getByText("Choose an IDE")).toBeTruthy()
+    await openSection("Editor and agents")
+
     expect(getByLabelText("IDE (optional)")).toBeTruthy()
     expect(getByText(/select “None” to open the workspace later/i)).toBeTruthy()
     unmount()
@@ -435,22 +333,19 @@ describe("WorkspaceWizard", () => {
         props: { open: true },
       })
       await flushAsync()
-      await fireEvent.click(getByText("docker"))
-      await fireEvent.click(getActiveContinue(getByText))
       await flushAsync()
       if (tab === "Local Directory")
         await fireEvent.click(getByText("Local Directory"))
       await fireEvent.input(getByLabelText(label), {
         target: { value: source },
       })
-      await fireEvent.click(getActiveContinue(getByText))
       await flushAsync()
-      await fireEvent.click(getActiveContinue(getByText))
       await flushAsync()
+      await openSection("Name and resources")
       expect(
         (document.querySelector("#workspace-name") as HTMLInputElement).value,
       ).toBe("backend")
-      await fireEvent.click(getLaunchButton())
+      await fireEvent.click(getCreateButton())
       await flushAsync()
       expect(workspaceUp).toHaveBeenCalledWith(
         expect.objectContaining({ workspaceId: "backend", source }),
@@ -465,9 +360,7 @@ describe("WorkspaceWizard", () => {
       props: { open: true },
     })
     await flushAsync()
-    await fireEvent.click(getByText("docker"))
     await flushAsync()
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
 
     await fireEvent.click(getByText("Image"))
@@ -489,9 +382,6 @@ describe("WorkspaceWizard", () => {
     await flushAsync()
     await advanceToReview(getByText)
 
-    const heading = document.querySelector("h2")
-    expect(heading?.textContent).toBe("Review")
-
     // Conflicting derived name ("python") should have been replaced with a
     // generated unique name, not surface the "already exists" warning.
     expect(queryByText(/already exists/i)).toBeNull()
@@ -503,7 +393,7 @@ describe("WorkspaceWizard", () => {
     expect(nameInput.value).not.toBe("python")
 
     const launchBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Launch",
+      (b) => b.textContent?.trim() === "Create",
     ) as HTMLButtonElement
     expect(launchBtn.disabled).toBe(false)
     unmount()
@@ -529,7 +419,7 @@ describe("WorkspaceWizard", () => {
         "workspace-name-invalid",
       )
       expect(getByText(/1-48 lowercase letters/)).toBeTruthy()
-      expect(getLaunchButton().disabled).toBe(true)
+      expect(getCreateButton().disabled).toBe(true)
       expect(workspaceUp).not.toHaveBeenCalled()
       unmount()
     },
@@ -552,7 +442,7 @@ describe("WorkspaceWizard", () => {
 
     expect(getByText(/already exists/i)).toBeTruthy()
     const launchBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Launch",
+      (b) => b.textContent?.trim() === "Create",
     ) as HTMLButtonElement
     expect(launchBtn.disabled).toBe(true)
     unmount()
@@ -574,7 +464,7 @@ describe("WorkspaceWizard", () => {
       const { unmount } = await reviewStep()
       expect(field("workspace-display-label").value).toBe("python")
       expect(field("workspace-ssh-alias").value).toBe("python")
-      await fireEvent.click(getLaunchButton())
+      await fireEvent.click(getCreateButton())
       await flushAsync()
       expect(workspaceUp).toHaveBeenCalledOnce()
       const args = workspaceUp.mock.calls[0][0]
@@ -614,7 +504,7 @@ describe("WorkspaceWizard", () => {
         target: { value: "pybox" },
       })
       await flushAsync()
-      await fireEvent.click(getLaunchButton())
+      await fireEvent.click(getCreateButton())
       await flushAsync()
       expect(workspaceUp).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -641,7 +531,7 @@ describe("WorkspaceWizard", () => {
       expect(
         document.querySelector("#workspace-display-label-error")?.textContent,
       ).toContain("other")
-      expect(getLaunchButton().disabled).toBe(true)
+      expect(getCreateButton().disabled).toBe(true)
       unmount()
     })
 
@@ -654,14 +544,14 @@ describe("WorkspaceWizard", () => {
         document.querySelector("#workspace-display-label-error")?.textContent ??
           "",
       ).toContain('already used by workspace "other"')
-      expect(getLaunchButton().disabled).toBe(true)
+      expect(getCreateButton().disabled).toBe(true)
 
       await fireEvent.input(field("workspace-display-label"), {
         target: { value: "Python Box" },
       })
       await flushAsync()
-      expect(getLaunchButton().disabled).toBe(false)
-      await fireEvent.click(getLaunchButton())
+      expect(getCreateButton().disabled).toBe(false)
+      await fireEvent.click(getCreateButton())
       await flushAsync()
       expect(workspaceUp).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -682,7 +572,7 @@ describe("WorkspaceWizard", () => {
       expect(
         document.querySelector("#workspace-ssh-alias-error")?.textContent,
       ).toContain("already used")
-      expect(getLaunchButton().disabled).toBe(true)
+      expect(getCreateButton().disabled).toBe(true)
       await fireEvent.input(field("workspace-ssh-alias"), {
         target: { value: "Bad.Alias" },
       })
@@ -690,12 +580,12 @@ describe("WorkspaceWizard", () => {
       expect(field("workspace-ssh-alias").getAttribute("aria-invalid")).toBe(
         "true",
       )
-      expect(getLaunchButton().disabled).toBe(true)
+      expect(getCreateButton().disabled).toBe(true)
       await fireEvent.input(field("workspace-ssh-alias"), {
         target: { value: "fresh" },
       })
       await flushAsync()
-      expect(getLaunchButton().disabled).toBe(false)
+      expect(getCreateButton().disabled).toBe(false)
       unmount()
     })
 
@@ -707,13 +597,13 @@ describe("WorkspaceWizard", () => {
         document.querySelector("#workspace-name-host-conflict")?.textContent,
       ).toContain('already used by workspace "other"')
       expect(field("workspace-name").getAttribute("aria-invalid")).toBe("true")
-      expect(getLaunchButton().disabled).toBe(true)
+      expect(getCreateButton().disabled).toBe(true)
       await fireEvent.input(field("workspace-name"), {
         target: { value: "fresh-id" },
       })
       await flushAsync()
       expect(document.querySelector("#workspace-name-host-conflict")).toBeNull()
-      expect(getLaunchButton().disabled).toBe(false)
+      expect(getCreateButton().disabled).toBe(false)
       unmount()
     })
 
@@ -725,7 +615,7 @@ describe("WorkspaceWizard", () => {
       expect(
         document.querySelector("#workspace-name-host-conflict"),
       ).not.toBeNull()
-      expect(getLaunchButton().disabled).toBe(true)
+      expect(getCreateButton().disabled).toBe(true)
       unmount()
     })
   })
@@ -748,7 +638,7 @@ describe("WorkspaceWizard", () => {
     await advanceToReview(getByText)
 
     const launchBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Launch",
+      (b) => b.textContent?.trim() === "Create",
     ) as HTMLButtonElement
     await fireEvent.click(launchBtn)
     await flushAsync()
@@ -767,7 +657,7 @@ describe("WorkspaceWizard", () => {
     await advanceToReview(getByText)
 
     const launchBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Launch",
+      (b) => b.textContent?.trim() === "Create",
     ) as HTMLButtonElement
     await fireEvent.click(launchBtn)
     await flushAsync()
@@ -794,7 +684,7 @@ describe("WorkspaceWizard", () => {
     await advanceToReview(getByText)
 
     const launchBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Launch",
+      (b) => b.textContent?.trim() === "Create",
     ) as HTMLButtonElement
     await fireEvent.click(launchBtn)
     await flushAsync()
@@ -848,7 +738,7 @@ describe("WorkspaceWizard", () => {
     await advanceToReview(getByText)
 
     const launchBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Launch",
+      (b) => b.textContent?.trim() === "Create",
     ) as HTMLButtonElement
     await fireEvent.click(launchBtn)
     await flushAsync()
@@ -888,7 +778,7 @@ describe("WorkspaceWizard", () => {
     await advanceToReview(getByText)
 
     const launchBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Launch",
+      (b) => b.textContent?.trim() === "Create",
     ) as HTMLButtonElement
     await fireEvent.click(launchBtn)
     await flushAsync()
@@ -915,7 +805,7 @@ describe("WorkspaceWizard", () => {
     })
     await flushAsync()
     await advanceToReview(getByText)
-    await fireEvent.click(getLaunchButton())
+    await fireEvent.click(getCreateButton())
     await flushAsync()
 
     ;(workspaceJobs as { set: (v: unknown) => void }).set({
@@ -942,7 +832,7 @@ describe("WorkspaceWizard", () => {
     )
     await flushAsync()
     await advanceToReview(getByText)
-    await fireEvent.click(getLaunchButton())
+    await fireEvent.click(getCreateButton())
     await flushAsync()
 
     ;(workspaceJobs as { set: (v: unknown) => void }).set({
@@ -968,7 +858,7 @@ describe("WorkspaceWizard", () => {
     const ui = render(WorkspaceWizard, { props: { open: true, oncomplete } })
     await flushAsync()
     await advanceToReview(ui.getByText)
-    await fireEvent.click(getLaunchButton())
+    await fireEvent.click(getCreateButton())
     await flushAsync()
     ;(workspaceJobs as { set: (v: unknown) => void }).set({
       python: {
@@ -1000,7 +890,7 @@ describe("WorkspaceWizard", () => {
     )
     await flushAsync()
     await advanceToReview(getByText)
-    await fireEvent.click(getLaunchButton())
+    await fireEvent.click(getCreateButton())
     await flushAsync()
 
     progressCallback?.({
@@ -1078,7 +968,7 @@ describe("WorkspaceWizard", () => {
     })
     await flushAsync()
     await advanceToReview(getByText)
-    await fireEvent.click(getLaunchButton())
+    await fireEvent.click(getCreateButton())
     await flushAsync()
 
     ;(workspaceJobs as { set: (v: unknown) => void }).set({
@@ -1105,7 +995,7 @@ describe("WorkspaceWizard", () => {
     await advanceToReview(getByText)
 
     const launchBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Launch",
+      (b) => b.textContent?.trim() === "Create",
     ) as HTMLButtonElement
     await fireEvent.click(launchBtn)
     await flushAsync()
@@ -1138,7 +1028,7 @@ describe("WorkspaceWizard", () => {
     await advanceToReview(getByText)
 
     const launchBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Launch",
+      (b) => b.textContent?.trim() === "Create",
     ) as HTMLButtonElement
     await fireEvent.click(launchBtn)
     await flushAsync()
@@ -1163,7 +1053,7 @@ describe("WorkspaceWizard", () => {
     await advanceToReview(getByText)
 
     const launchBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Launch",
+      (b) => b.textContent?.trim() === "Create",
     ) as HTMLButtonElement
     await fireEvent.click(launchBtn)
     await flushAsync()
@@ -1189,13 +1079,11 @@ describe("WorkspaceWizard", () => {
 
   it("forwards assembled source plus workspaceFolder and build flags to workspaceUp", async () => {
     providers.set([makeProvider("docker")])
-    const { getByText, unmount } = render(WorkspaceWizard, {
+    const { unmount } = render(WorkspaceWizard, {
       props: { open: true },
     })
     await flushAsync()
-    await fireEvent.click(getByText("docker"))
     await flushAsync()
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
 
     const repoInput = document.querySelector(
@@ -1230,13 +1118,11 @@ describe("WorkspaceWizard", () => {
     })
     await flushAsync()
 
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
 
     const launchBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Launch",
+      (b) => b.textContent?.trim() === "Create",
     ) as HTMLButtonElement
     await fireEvent.click(launchBtn)
     await flushAsync()
@@ -1261,22 +1147,19 @@ describe("WorkspaceWizard", () => {
       props: { open: true },
     })
     await flushAsync()
-    await fireEvent.click(getByText("docker"))
     await flushAsync()
-    await fireEvent.click(getAllContinue()[0])
     await flushAsync()
     await fireEvent.click(getByText("Python"))
     await flushAsync()
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
+    await openSection("Name and resources")
     await fireEvent.click(getByText("large"))
     await fireEvent.click(getByText("1 day"))
     await flushAsync()
     await fireEvent.click(getByText("Delete it"))
     await flushAsync()
-    await fireEvent.click(getLaunchButton())
+    await fireEvent.click(getCreateButton())
     await flushAsync()
 
     expect(workspaceUp.mock.calls[0][0]).toMatchObject({
@@ -1293,18 +1176,15 @@ describe("WorkspaceWizard", () => {
       props: { open: true },
     })
     await flushAsync()
-    await fireEvent.click(getByText("docker"))
     await flushAsync()
-    await fireEvent.click(getAllContinue()[0])
     await flushAsync()
     await fireEvent.click(getByText("Python"))
     await flushAsync()
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
+    await openSection("Editor and agents")
     await fireEvent.click(getByRole("checkbox", { name: /Claude Code/ }))
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
-    await fireEvent.click(getLaunchButton())
+    await fireEvent.click(getCreateButton())
     await flushAsync()
 
     expect(workspaceUp.mock.calls[0][0].features).toBe(
@@ -1319,9 +1199,7 @@ describe("WorkspaceWizard", () => {
       props: { open: true },
     })
     await flushAsync()
-    await fireEvent.click(getByText("docker"))
     await flushAsync()
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
 
     // Set a workspace folder via the git tab's advanced section; this state
@@ -1350,13 +1228,11 @@ describe("WorkspaceWizard", () => {
     })
     await flushAsync()
 
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
 
     const launchBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Launch",
+      (b) => b.textContent?.trim() === "Create",
     ) as HTMLButtonElement
     await fireEvent.click(launchBtn)
     await flushAsync()
@@ -1378,9 +1254,7 @@ describe("WorkspaceWizard", () => {
       props: { open: true },
     })
     await flushAsync()
-    await fireEvent.click(getByText("docker"))
     await flushAsync()
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
 
     await fireEvent.click(getByText("Image"))
@@ -1393,20 +1267,19 @@ describe("WorkspaceWizard", () => {
     })
     await flushAsync()
 
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
-    await fireEvent.click(getActiveContinue(getByText))
     await flushAsync()
 
     // The colon in the tag is sanitized, so the derived name is valid and
     // Launch is enabled without manual correction.
+    await openSection("Name and resources")
     const nameInput = document.querySelector(
       'input[placeholder*="derived from source"]',
     ) as HTMLInputElement
     expect(nameInput.value).toBe("ubuntu-22-04")
 
     const launchBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Launch",
+      (b) => b.textContent?.trim() === "Create",
     ) as HTMLButtonElement
     expect(launchBtn.disabled).toBe(false)
     unmount()
@@ -1430,7 +1303,7 @@ describe("WorkspaceWizard", () => {
     await advanceToReview(getByText)
 
     const launchBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Launch",
+      (b) => b.textContent?.trim() === "Create",
     ) as HTMLButtonElement
     await fireEvent.click(launchBtn)
     await flushAsync()
@@ -1487,7 +1360,7 @@ describe("launch watchdog", () => {
     await advanceToReview(getByText)
 
     const launchBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Launch",
+      (b) => b.textContent?.trim() === "Create",
     ) as HTMLButtonElement
     await fireEvent.click(launchBtn)
     await flushAsync()
@@ -1511,7 +1384,7 @@ describe("launch watchdog", () => {
     await advanceToReview(getByText)
 
     const launchBtn = Array.from(document.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Launch",
+      (b) => b.textContent?.trim() === "Create",
     ) as HTMLButtonElement
     await fireEvent.click(launchBtn)
     await flushAsync()

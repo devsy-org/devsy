@@ -326,45 +326,17 @@ test.describe
       return dialog
     }
 
-    test("should open the wizard and show step 1 (provider)", async () => {
+    test("should open one form with the source first", async () => {
       const dialog = await openCreateWorkspaceWizard(page)
 
-      for (const label of ["Provider", "Source", "IDE", "Review", "Launch"]) {
-        await expect(dialog).toContainText(label)
-      }
-
-      // Provider step heading visible
       await expect(
-        dialog.getByRole("heading", { name: /choose a provider/i }),
+        dialog.getByRole("textbox", { name: "Repository URL *", exact: true }),
       ).toBeVisible()
-
-      // Mock CLI exposes "docker" as the only initialized provider; ensure it is listed
-      await expect(dialog.locator("button", { hasText: "docker" })).toBeVisible(
-        {
-          timeout: 10000,
-        },
-      )
-
-      // The default provider is pre-selected, so Continue is enabled
-      const continueBtn = dialog.getByRole("button", { name: /^continue$/i })
-      await expect(continueBtn).toBeEnabled()
-    })
-
-    test("should advance to source step with templates", async () => {
-      const dialog = page.locator('[role="dialog"]').first()
-      // Default provider (docker) is already pre-selected; just continue
-      const continueBtn = dialog.getByRole("button", { name: /^continue$/i })
-      await expect(continueBtn).toBeEnabled()
-      await continueBtn.click()
-
       await expect(
-        dialog.getByRole("heading", { name: /choose a source/i }),
-      ).toBeVisible()
-
-      // Quick Start Templates section + 5 core templates. Scope to the active
-      // source panel (Git) so the template buttons don't collide with the Image
-      // source's catalog entries (e.g. "Python 3.12"), which share language names.
+        dialog.getByRole("button", { name: /^create$/i }),
+      ).toBeDisabled()
       await expect(dialog).toContainText("Quick Start Templates")
+
       const gitPanel = dialog.getByTestId("source-panel")
       for (const lang of ["Python", "Node.js", "Go", "Rust", "Java"]) {
         await expect(
@@ -372,10 +344,7 @@ test.describe
         ).toBeVisible()
       }
 
-      // Language icons render
-      const icons = gitPanel.locator("button img")
-      expect(await icons.count()).toBeGreaterThan(0)
-      const firstIcon = icons.first()
+      const firstIcon = gitPanel.locator("button img").first()
       await expect(firstIcon).toBeVisible()
       await expect
         .poll(
@@ -385,145 +354,41 @@ test.describe
         .toBeGreaterThan(0)
     })
 
-    test("should select a template and populate the source field", async () => {
+    test("should fill the form from a template", async () => {
       const dialog = page.locator('[role="dialog"]').first()
       await dialog
         .getByTestId("source-panel")
         .locator("button", { hasText: "Python" })
         .click()
 
-      const sourceInput = dialog.locator('input[placeholder*="github"]')
-      await expect(sourceInput).toHaveValue(
+      await expect(dialog.locator('input[placeholder*="github"]')).toHaveValue(
         "https://github.com/microsoft/vscode-remote-try-python",
       )
+      await dialog.getByRole("button", { name: /^Name and resources/ }).click()
+      await expect(
+        dialog.locator('input[placeholder*="derived from source"]'),
+      ).toHaveValue("python")
     })
 
-    test("should walk through IDE step", async () => {
+    test("should keep the form usable in a small window", async () => {
       const dialog = page.locator('[role="dialog"]').first()
-      // Continue from source -> IDE
-      const continueBtn = dialog.getByRole("button", { name: /^continue$/i })
-      await expect(continueBtn).toBeEnabled()
-      await continueBtn.click()
-
-      await expect(
-        dialog.getByRole("heading", { name: /choose an ide/i }),
-      ).toBeVisible()
-
-      // IDE combobox trigger (the popover button) defaults to "Select an IDE..." or "None"
-      // Since the default state has selectedIde = "none", the label should be "None".
-      await expect(dialog).toContainText("None")
-
-      // Continue is always enabled here (IDE is optional); advance to Review
-      await dialog.getByRole("button", { name: /^continue$/i }).click()
-    })
-
-    test("should show review summary", async () => {
-      const dialog = page.locator('[role="dialog"]').first()
-      await expect(
-        dialog.getByRole("heading", { name: /^review$/i }),
-      ).toBeVisible()
-
-      // Summary card shows chosen provider, source, ide label, workspace id
-      await expect(dialog).toContainText("docker")
-      await expect(dialog).toContainText(
-        "https://github.com/microsoft/vscode-remote-try-python",
-      )
-      await expect(dialog).toContainText("None")
-
-      // Workspace name was populated by selectTemplate("Python") -> "python"
-      const nameInput = dialog.locator(
-        'input[placeholder*="derived from source"]',
-      )
-      await expect(nameInput).toHaveValue("python")
-
       const window = await app.browserWindow(page)
       const bounds = await window.evaluate((browserWindow) =>
         browserWindow.getBounds(),
       )
-      const originalSource =
-        "https://github.com/microsoft/vscode-remote-try-python"
-      const longSource = `https://example.test/team/${"long-repository-name-".repeat(12)}project`
       try {
         await window.evaluate((browserWindow) =>
           browserWindow.setBounds({ width: 1000, height: 700 }),
         )
-        await dialog
-          .getByRole("button", { name: "Edit source", exact: true })
-          .click()
-        const advanced = dialog.getByRole("button", {
-          name: "Show advanced options",
-          exact: true,
-        })
-        await advanced.focus()
-        const advancedBottom = await advanced.evaluate(
-          (element) => element.getBoundingClientRect().bottom,
-        )
-        const footerTop = await dialog
-          .getByRole("button", { name: /^Continue$/ })
-          .evaluate(
-            (element) =>
-              element.parentElement?.getBoundingClientRect().top ?? -1,
-          )
-        expect(advancedBottom).toBeLessThanOrEqual(footerTop + 1)
+        const create = dialog.getByRole("button", { name: /^Create$/ })
+        await create.focus()
         expect(
-          await advanced.evaluate((element) => {
+          await create.evaluate((element) => {
             const rect = element.getBoundingClientRect()
-            const hit = document.elementFromPoint(
-              rect.x + rect.width / 2,
-              rect.y + rect.height / 2,
-            )
-            return (
-              rect.top >= 0 &&
-              rect.bottom <= innerHeight &&
-              (hit === element || element.contains(hit))
-            )
-          }),
-        ).toBe(true)
-        await dialog
-          .getByRole("textbox", { name: "Repository URL *", exact: true })
-          .fill(longSource)
-        await dialog.getByRole("button", { name: /^Continue$/ }).click()
-        await dialog.getByRole("button", { name: /^Continue$/ }).click()
-        const fullSource = dialog.getByText(longSource, { exact: true })
-        await expect(fullSource).toBeVisible()
-        const sourceFits = await fullSource.evaluate((element) => {
-          const rect = element.getBoundingClientRect()
-          const parentDialog = element.closest('[role="dialog"]')
-          if (!parentDialog) return false
-          const dialogRect = parentDialog.getBoundingClientRect()
-          return (
-            element.scrollWidth <= element.clientWidth + 1 &&
-            rect.right <= dialogRect.right
-          )
-        })
-        expect(sourceFits).toBe(true)
-        const launch = dialog.getByRole("button", { name: /^Launch$/ })
-        await launch.focus()
-        expect(
-          await launch.evaluate((element) => {
-            const rect = element.getBoundingClientRect()
-            const hit = document.elementFromPoint(
-              rect.x + rect.width / 2,
-              rect.y + rect.height / 2,
-            )
-            return (
-              rect.top >= 0 &&
-              rect.bottom <= innerHeight &&
-              (hit === element || element.contains(hit))
-            )
+            return rect.top >= 0 && rect.bottom <= innerHeight
           }),
         ).toBe(true)
       } finally {
-        const editSource = dialog.getByRole("button", {
-          name: "Edit source",
-          exact: true,
-        })
-        if (await editSource.isVisible()) await editSource.click()
-        await dialog
-          .getByRole("textbox", { name: "Repository URL *", exact: true })
-          .fill(originalSource)
-        await dialog.getByRole("button", { name: /^Continue$/ }).click()
-        await dialog.getByRole("button", { name: /^Continue$/ }).click()
         await window.evaluate(
           (browserWindow, previousBounds) =>
             browserWindow.setBounds(previousBounds),
@@ -543,8 +408,7 @@ test.describe
           target.workspaceStatusEvents.push(payload as CapturedWorkspaceStatus),
         )
       })
-      // The review step's primary button is labeled "Launch"
-      await dialog.getByRole("button", { name: /^launch$/i }).click()
+      await dialog.getByRole("button", { name: /^create$/i }).click()
 
       await expect
         .poll(
@@ -573,7 +437,6 @@ test.describe
         "preparing_devcontainer",
       )
       await expect(dialog).toContainText("Preparing dev container")
-      await expect(dialog.getByText("Review", { exact: true })).toHaveCount(0)
 
       // On success the "Open Workspace" button appears
       await expect(
@@ -591,19 +454,10 @@ test.describe
     test("shows the structured failure message and hint", async () => {
       const dialog = await openCreateWorkspaceWizard(page)
 
-      await dialog.getByRole("button", { name: /^continue$/i }).click()
-      await expect(
-        dialog.getByRole("heading", { name: /choose a source/i }),
-      ).toBeVisible()
-
-      const sourceInput = dialog.locator('input[placeholder*="github"]')
-      await sourceInput.fill("https://example.com/fail.git")
-      await dialog.getByRole("button", { name: /^continue$/i }).click()
-      await dialog.getByRole("button", { name: /^continue$/i }).click()
-      await expect(
-        dialog.getByRole("heading", { name: /^review$/i }),
-      ).toBeVisible()
-      await dialog.getByRole("button", { name: /^launch$/i }).click()
+      await dialog
+        .locator('input[placeholder*="github"]')
+        .fill("https://example.com/fail.git")
+      await dialog.getByRole("button", { name: /^create$/i }).click()
 
       await expect(dialog).toContainText("Workspace creation failed", {
         timeout: 15000,

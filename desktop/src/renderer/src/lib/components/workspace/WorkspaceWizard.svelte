@@ -6,6 +6,7 @@ import { MediaQuery } from "svelte/reactivity"
 import { goto } from "$lib/router.js"
 import {
   Check,
+  ChevronDown,
   ChevronsUpDown,
   AlertCircle,
   TriangleAlert,
@@ -24,7 +25,6 @@ import * as Dialog from "$lib/components/ui/dialog/index.js"
 import * as Alert from "$lib/components/ui/alert/index.js"
 import * as ToggleGroup from "$lib/components/ui/toggle-group/index.js"
 import * as Select from "$lib/components/ui/select/index.js"
-import { Progress } from "$lib/components/ui/progress/index.js"
 import { badgeVariants } from "$lib/components/ui/badge/index.js"
 import LanguageIcon from "$lib/components/workspace/LanguageIcon.svelte"
 import ImagePicker from "$lib/components/workspace/ImagePicker.svelte"
@@ -96,16 +96,7 @@ import {
   validateSshAlias,
 } from "$shared/workspace-presentation.js"
 
-type Step = "provider" | "source" | "ide" | "review" | "launch"
-type StepState = "pending" | "active" | "complete" | "error"
-
-const STEPS: { id: Step; label: string }[] = [
-  { id: "provider", label: "Provider" },
-  { id: "source", label: "Source" },
-  { id: "ide", label: "IDE" },
-  { id: "review", label: "Review" },
-  { id: "launch", label: "Launch" },
-]
+type Step = "form" | "launch"
 
 const darkMode = new MediaQuery("(prefers-color-scheme: dark)")
 
@@ -249,6 +240,7 @@ const SOURCE_TYPES: {
 ]
 
 const LAUNCH_TIMEOUT_MS = 10 * 60 * 1000
+const LOOKUP_DELAY_MS = 300
 
 let {
   open = $bindable(false),
@@ -258,7 +250,9 @@ let {
   oncomplete?: (workspaceId: string) => void
 } = $props()
 
-let currentStep = $state<Step>("provider")
+let currentStep = $state<Step>("form")
+let editorOpen = $state(false)
+let namesOpen = $state(false)
 
 // Form state
 let selectedProvider = $state(
@@ -285,6 +279,7 @@ let chosenAgents = $derived(
   $imageCatalog.agents.filter((agent) => selectedAgents.includes(agent.id)),
 )
 let workspaceName = $state("")
+let workspaceNameTouched = $state(false)
 let displayLabel = $state("")
 let displayLabelTouched = $state(false)
 let sshAlias = $state("")
@@ -424,7 +419,10 @@ let filteredIdes = $derived(
 )
 
 let resolvedId = $derived(
-  workspaceName || deriveWorkspaceNameFromSource(assembled.source),
+  workspaceName ||
+    (primarySourceValue
+      ? uniquifyName(deriveWorkspaceNameFromSource(assembled.source))
+      : ""),
 )
 
 let resolvedIdInvalid = $derived(!isValidWorkspaceId(resolvedId))
@@ -512,28 +510,33 @@ let compatUnknown = $derived(
     (compatLookupFailed || imagePlatforms.length === 0 || hostPlatform === ""),
 )
 
-let stepStates = $derived.by(() => {
-  const states: Record<Step, StepState> = {
-    provider: "pending",
-    source: "pending",
-    ide: "pending",
-    review: "pending",
-    launch: "pending",
-  }
-  const order: Step[] = ["provider", "source", "ide", "review", "launch"]
-  const idx = order.indexOf(currentStep)
-  for (let i = 0; i < order.length; i++) {
-    if (i < idx) states[order[i]] = "complete"
-    else if (i === idx) states[order[i]] = "active"
-  }
-  if (launchError) states.launch = "error"
-  else if (launchSuccess) states.launch = "complete"
-  return states
-})
-
-let progressValue = $derived(
-  (STEPS.findIndex((s) => s.id === currentStep) / (STEPS.length - 1)) * 100,
+let namesInvalid = $derived(
+  primarySourceValue !== "" &&
+    (resolvedIdInvalid || nameConflict || presentationInvalid),
 )
+let namesShown = $derived(namesOpen || namesInvalid)
+let editorSummary = $derived(
+  [
+    selectedIde === "none" ? "No editor" : ideLabel,
+    chosenAgents.map((agent) => agent.name).join(", "),
+  ]
+    .filter(Boolean)
+    .join(", "),
+)
+let canCreate = $derived(
+  !!selectedProvider &&
+    initializedProviders.length > 0 &&
+    primarySourceValue !== "" &&
+    !sourceHasSpaces &&
+    !resolvedIdInvalid &&
+    !nameConflict &&
+    !presentationInvalid,
+)
+
+$effect(() => {
+  if (open && !selectedProvider && initializedProviders.length === 1)
+    selectedProvider = initializedProviders[0].name
+})
 
 function clearWatchdog() {
   if (watchdog) {
@@ -543,7 +546,9 @@ function clearWatchdog() {
 }
 
 function reset() {
-  currentStep = "provider"
+  currentStep = "form"
+  editorOpen = false
+  namesOpen = false
   selectedProvider =
     $providers.find((p) => p.isDefault && p.state?.initialized)?.name ?? ""
   sourceType = "git"
@@ -564,6 +569,7 @@ function reset() {
   expiresAfter = ""
   onExpiry = "stop"
   workspaceName = ""
+  workspaceNameTouched = false
   displayLabel = ""
   displayLabelTouched = false
   sshAlias = ""
@@ -615,36 +621,41 @@ $effect(() => {
 
 $effect(() => {
   if (
-    currentStep === "review" &&
+    currentStep === "form" &&
     sourceType === "image" &&
     imageRef.trim() &&
     imageRef.trim() !== checkedRef &&
     !compatLoading
   ) {
     const ref = imageRef.trim()
-    checkedRef = ref
-    compatLoading = true
-    compatChecked = false
-    compatLookupFailed = false
-    imagePlatforms = []
-    emulationEnabled = false
-    getImagePlatforms(ref)
-      .then((p) => {
-        imagePlatforms = p
-      })
-      .catch((err) => {
-        // Advisory only: a failed lookup never blocks launch. Log so a genuine
-        // renderer defect isn't silently masked as "image compatible".
-        console.warn(`Image platform lookup failed for ${ref}:`, err)
-        imagePlatforms = []
-        compatLookupFailed = true
-      })
-      .finally(() => {
-        compatLoading = false
-        compatChecked = true
-      })
+    const timer = setTimeout(() => checkPlatforms(ref), LOOKUP_DELAY_MS)
+    return () => clearTimeout(timer)
   }
 })
+
+function checkPlatforms(ref: string) {
+  checkedRef = ref
+  compatLoading = true
+  compatChecked = false
+  compatLookupFailed = false
+  imagePlatforms = []
+  emulationEnabled = false
+  getImagePlatforms(ref)
+    .then((p) => {
+      imagePlatforms = p
+    })
+    .catch((err) => {
+      // Advisory only: a failed lookup never blocks launch. Log so a genuine
+      // renderer defect isn't silently masked as "image compatible".
+      console.warn(`Image platform lookup failed for ${ref}:`, err)
+      imagePlatforms = []
+      compatLookupFailed = true
+    })
+    .finally(() => {
+      compatLoading = false
+      compatChecked = true
+    })
+}
 
 onMount(() => {
   // Listener is registered at handleLaunch time (race-safe pattern).
@@ -980,10 +991,6 @@ function handleOpenChange(newOpen: boolean) {
   open = newOpen
 }
 
-function goToStep(step: Step) {
-  currentStep = step
-}
-
 function deriveWorkspaceNameFromSource(source: string): string {
   return deriveWorkspaceId(source)
 }
@@ -995,20 +1002,6 @@ function uniquifyName(base: string): string {
   )
 }
 
-function continueFromProvider() {
-  if (!selectedProvider) return
-  currentStep = "source"
-}
-
-function continueFromSource() {
-  if (!primarySourceValue) return
-  if (!workspaceName.trim()) {
-    const derived = deriveWorkspaceNameFromSource(assembled.source)
-    if (derived) workspaceName = uniquifyName(derived)
-  }
-  currentStep = "ide"
-}
-
 async function handleBrowse() {
   try {
     const picked = await openDirectoryDialog()
@@ -1018,19 +1011,16 @@ async function handleBrowse() {
   }
 }
 
-function continueOnEnter(event: KeyboardEvent) {
+function createOnEnter(event: KeyboardEvent) {
   if (event.key !== "Enter" || event.isComposing) return
-  if (!primarySourceValue || sourceHasSpaces) return
+  if (!canCreate) return
   event.preventDefault()
-  continueFromSource()
+  create()
 }
 
-function continueFromIde() {
-  currentStep = "review"
-}
-
-function continueFromReview() {
-  if (resolvedIdInvalid || nameConflict) return
+function create() {
+  if (!canCreate) return
+  workspaceName = resolvedId
   currentStep = "launch"
   handleLaunch()
 }
@@ -1185,107 +1175,14 @@ function selectTemplate(t: { name: string; source: string }) {
     <Dialog.Header class="border-b px-6 pt-5 pb-3 text-left">
       <Dialog.Title class="text-xl font-semibold tracking-tight">Create Workspace</Dialog.Title>
       <Dialog.Description class="mt-1 text-sm text-muted-foreground">
-        Choose where it runs, what to open, then review before launch.
+        Point at a repository, folder or image.
       </Dialog.Description>
     </Dialog.Header>
 
-    {#if currentStep !== "launch"}
-      <div class="px-6 pt-3">
-        <Progress value={progressValue} max={100} aria-label={`Step ${STEPS.findIndex((step) => step.id === currentStep) + 1} of ${STEPS.length}: ${STEPS.find((step) => step.id === currentStep)?.label}`} class="h-1" />
-      </div>
-    {/if}
-
-    <!-- Step indicator -->
-    {#if currentStep !== "launch"}
-    <ol aria-label="Workspace creation steps" class="flex items-center justify-between px-6 pt-4 pb-2">
-      {#each STEPS as step, i (step.id)}
-        <li aria-current={step.id === currentStep ? "step" : undefined} class="flex min-w-0 flex-1 items-center gap-1.5">
-          <div
-            class="flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium
-              {stepStates[step.id] === 'complete' ? 'bg-primary text-primary-foreground' : ''}
-              {stepStates[step.id] === 'active' ? 'bg-primary text-primary-foreground' : ''}
-              {stepStates[step.id] === 'error' ? 'bg-destructive text-destructive-foreground' : ''}
-              {stepStates[step.id] === 'pending' ? 'bg-muted text-muted-foreground' : ''}"
-          >
-            {#if stepStates[step.id] === "complete"}
-              <Check class="h-3.5 w-3.5" />
-            {:else if stepStates[step.id] === "error"}
-              <AlertCircle class="h-3.5 w-3.5" />
-            {:else}
-              {i + 1}
-            {/if}
-          </div>
-          <span class="sr-only text-xs font-medium sm:not-sr-only {stepStates[step.id] === 'active' ? 'text-foreground' : 'text-muted-foreground'}">
-            {step.label}
-          </span>
-          {#if i < STEPS.length - 1}
-            <div aria-hidden="true" class="mx-1 h-px flex-1 bg-border"></div>
-          {/if}
-        </li>
-      {/each}
-    </ol>
-    {/if}
-
     <!-- Step content -->
-    <div class="flex-1 overflow-y-auto px-6 pb-6 {currentStep === 'launch' ? 'pt-6' : 'pt-2'}">
-      {#if currentStep === "provider"}
-        <div class="space-y-4">
-          <div>
-            <h2 class="text-lg font-semibold">Choose a Provider</h2>
-            <p class="text-sm text-muted-foreground">Select an initialized provider to host your workspace.</p>
-          </div>
-
-          {#if initializedProviders.length === 0}
-            <Alert.Root variant="destructive">
-              <AlertCircle class="h-4 w-4" />
-              <Alert.Description>
-                At least one initialized provider is required to create a workspace.
-              </Alert.Description>
-            </Alert.Root>
-            <Button
-              variant="outline"
-              onclick={() => { goto('/providers/add'); open = false }}
-            >
-              Add Provider
-            </Button>
-          {:else}
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {#each initializedProviders as p (p.name)}
-                <button
-                  type="button"
-                  aria-pressed={selectedProvider === p.name}
-                  class="flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors hover:bg-accent/50
-                    {selectedProvider === p.name ? 'border-primary ring-1 ring-primary' : ''}"
-                  onclick={() => { selectedProvider = p.name }}
-                >
-                  <Check class="h-4 w-4 {selectedProvider === p.name ? 'opacity-100 text-primary' : 'opacity-0'}" />
-                  <div class="flex-1">
-                    <div class="flex items-center gap-2">
-                      <div class="text-sm font-medium">{p.name}</div>
-                      {#if p.isDefault}
-                        <span class={badgeVariants({ variant: "default" })}>Default</span>
-                      {/if}
-                    </div>
-                    {#if p.description}
-                      <div class="text-xs text-muted-foreground">{p.description}</div>
-                    {/if}
-                  </div>
-                </button>
-              {/each}
-            </div>
-          {/if}
-
-        </div>
-
-      {:else if currentStep === "source"}
-        <div class="space-y-4">
-          <div>
-            <h2 class="text-lg font-semibold">Choose a Source</h2>
-            <p class="text-sm text-muted-foreground">
-              Start from a Git repository, a local directory, or a container image.
-            </p>
-          </div>
-
+    <div class="flex-1 overflow-y-auto px-6 pb-6 {currentStep === 'launch' ? 'pt-6' : 'pt-4'}">
+      {#if currentStep === "form"}
+        <div class="space-y-5">
           <ToggleGroup.Root
             type="single"
             variant="outline"
@@ -1317,7 +1214,7 @@ function selectTemplate(t: { name: string; source: string }) {
                   placeholder="github.com/org/repo"
                   value={repoUrl}
                   oninput={(e) => (repoUrl = e.currentTarget.value)}
-                  onkeydown={continueOnEnter}
+                  onkeydown={createOnEnter}
                   aria-invalid={sourceHasSpaces}
                 />
                 {#if sourceHasSpaces}
@@ -1358,7 +1255,7 @@ function selectTemplate(t: { name: string; source: string }) {
                     placeholder="/path/to/project"
                     value={localPath}
                     oninput={(e) => (localPath = e.currentTarget.value)}
-                    onkeydown={continueOnEnter}
+                    onkeydown={createOnEnter}
                   />
                   <Button variant="outline" onclick={handleBrowse}>Browse...</Button>
                 </div>
@@ -1376,241 +1273,6 @@ function selectTemplate(t: { name: string; source: string }) {
               <ImagePicker bind:value={imageRef} />
             </div>
           {/if}
-
-        </div>
-
-      {:else if currentStep === "ide"}
-        <div class="space-y-4">
-          <div>
-            <h2 class="text-lg font-semibold">Choose an IDE</h2>
-            <p class="text-sm text-muted-foreground">Pick an IDE to open the workspace with. (Optional)</p>
-          </div>
-
-          <div class="space-y-1.5">
-            <Label for="workspace-ide-picker" class="text-sm">IDE (optional)</Label>
-            <Popover.Root bind:open={ideComboOpen}>
-              <Popover.Trigger id="workspace-ide-picker" class="w-full">
-                {#snippet child({ props })}
-                  <Button {...props} variant="outline" class="h-9 w-full justify-between">
-                    <span class="flex items-center gap-2 flex-1 truncate text-left">
-                      {#if ideIconSrc}
-                        <img src={ideIconSrc} alt="" class="h-4 w-4 shrink-0" />
-                      {/if}
-                      <span class="truncate">{ideLabel}</span>
-                    </span>
-                    <ChevronsUpDown class="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                  </Button>
-                {/snippet}
-              </Popover.Trigger>
-              <Popover.Content class="w-[var(--bits-popover-anchor-width)] p-0" align="start">
-                <Command.Root shouldFilter={false}>
-                  <Command.Input placeholder="Search IDEs..." bind:value={ideSearch} />
-                  <Command.List class="max-h-60">
-                    <Command.Empty>No IDE found.</Command.Empty>
-                    <Command.Group>
-                      {#each filteredIdes as ide (ide.value)}
-                        <Command.Item
-                          value={ide.value}
-                          class="justify-start"
-                          onSelect={() => { selectedIde = ide.value; ideComboOpen = false; ideSearch = "" }}
-                        >
-                          <Check class="mr-2 h-4 w-4 {selectedIde === ide.value ? 'opacity-100' : 'opacity-0'}" />
-                          <img src={ideIcon(ide.iconName)} alt="" class="mr-2 h-4 w-4 shrink-0" />
-                          {ide.label}
-                        </Command.Item>
-                      {/each}
-                    </Command.Group>
-                  </Command.List>
-                </Command.Root>
-              </Popover.Content>
-            </Popover.Root>
-            <p class="text-xs text-muted-foreground">Choose an IDE to open after setup, or select “None” to open the workspace later.</p>
-          </div>
-
-          <AgentPicker bind:selected={selectedAgents} />
-
-        </div>
-
-      {:else if currentStep === "review"}
-        <div class="space-y-4">
-          <div>
-            <h2 class="text-lg font-semibold">Review</h2>
-            <p class="text-sm text-muted-foreground">Confirm your workspace configuration before launching.</p>
-          </div>
-
-          {#if resolvedIdInvalid}
-            <Alert.Root>
-              <TriangleAlert class="h-4 w-4 text-amber-600" />
-              <Alert.Description class="text-amber-700 dark:text-amber-400">
-                <span id="workspace-name-invalid">{workspaceIdRule} Try "{deriveWorkspaceId(resolvedId)}".</span>
-              </Alert.Description>
-            </Alert.Root>
-          {/if}
-
-          {#if nameConflict}
-            <Alert.Root>
-              <TriangleAlert class="h-4 w-4 text-amber-600" />
-              <Alert.Description class="text-amber-700 dark:text-amber-400">
-                <span id="workspace-name-conflict">A workspace named "{resolvedId}" already exists. Choose a different name.</span>
-              </Alert.Description>
-            </Alert.Root>
-          {/if}
-
-          {#if idHostConflict}
-            <Alert.Root>
-              <TriangleAlert class="h-4 w-4 text-amber-600" />
-              <Alert.Description class="text-amber-700 dark:text-amber-400">
-                <span id="workspace-name-host-conflict">SSH host {resolvedId}{SSH_HOST_SUFFIX} is already used by workspace "{idHostConflict.id}". Choose a different workspace ID.</span>
-              </Alert.Description>
-            </Alert.Root>
-          {/if}
-
-          <dl class="space-y-3 rounded-lg border bg-card p-4 text-sm">
-            <div class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-3">
-              <dt class="text-muted-foreground">Provider</dt>
-              <dd class="flex min-w-0 items-start gap-2 text-left font-medium">
-                <span class="[overflow-wrap:anywhere]">{selectedProvider}</span>
-                <Button type="button" aria-label="Edit provider" variant="ghost" size="sm" class="h-7 shrink-0 px-2" onclick={() => goToStep("provider")}>Edit</Button>
-              </dd>
-            </div>
-            <div class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-3">
-              <dt class="text-muted-foreground">Source type</dt>
-              <dd class="text-left font-medium capitalize">{sourceType}</dd>
-            </div>
-            <div class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-3">
-              <dt class="text-muted-foreground">Source</dt>
-              <dd class="flex min-w-0 items-start gap-2 text-left font-medium">
-                <span class="min-w-0 font-mono [overflow-wrap:anywhere]">{assembled.source}</span>
-                <Button type="button" aria-label="Edit source" variant="ghost" size="sm" class="h-7 shrink-0 px-2" onclick={() => goToStep("source")}>Edit</Button>
-              </dd>
-            </div>
-            {#if sourceType === "git" && refValue.trim()}
-              <div class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-3">
-                <dt class="text-muted-foreground">
-                  {refType === "branch" ? "Branch" : refType === "commit" ? "Commit" : "Pull / Merge request"}
-                </dt>
-                <dd class="text-left font-medium [overflow-wrap:anywhere]">{refValue}</dd>
-              </div>
-            {/if}
-            {#if sourceType === "git" && subPath.trim()}
-              <div class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-3">
-                <dt class="text-muted-foreground">Project subfolder</dt>
-                <dd class="text-left font-medium [overflow-wrap:anywhere]">{subPath}</dd>
-              </div>
-            {/if}
-            {#if assembled.devcontainer}
-              <div class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-3">
-                <dt class="text-muted-foreground">Dev container source</dt>
-                <dd class="text-left font-medium [overflow-wrap:anywhere]">{assembled.devcontainer}</dd>
-              </div>
-            {/if}
-            {#if assembled.prebuildRepository}
-              <div class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-3">
-                <dt class="text-muted-foreground">Prebuild repo</dt>
-                <dd class="text-left font-medium [overflow-wrap:anywhere]">{assembled.prebuildRepository}</dd>
-              </div>
-            {/if}
-            {#if workspaceFolder}
-              <div class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-3">
-                <dt class="text-muted-foreground">Open folder in container</dt>
-                <dd class="text-left font-medium [overflow-wrap:anywhere]">{workspaceFolder}</dd>
-              </div>
-            {/if}
-            <div class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-3">
-              <dt class="text-muted-foreground">IDE</dt>
-              <dd class="flex min-w-0 items-center gap-2 text-left font-medium">
-                {#if ideIconSrc}
-                  <img src={ideIconSrc} alt="" class="h-4 w-4 shrink-0" />
-                {/if}
-                <span>{ideLabel}</span>
-                <Button type="button" aria-label="Edit IDE" variant="ghost" size="sm" class="h-7 shrink-0 px-2" onclick={() => goToStep("ide")}>Edit</Button>
-              </dd>
-            </div>
-            {#if chosenAgents.length > 0}
-              <div class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-3">
-                <dt class="text-muted-foreground">Coding agents</dt>
-                <dd class="text-left font-medium [overflow-wrap:anywhere]">{chosenAgents.map((agent) => agent.name).join(", ")}</dd>
-              </div>
-            {/if}
-            {#if launchLabel}
-              <div class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-3">
-                <dt class="text-muted-foreground">Display label</dt>
-                <dd class="text-left font-medium [overflow-wrap:anywhere]">{launchLabel}</dd>
-              </div>
-            {/if}
-            {#if launchAlias}
-              <div class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-3">
-                <dt class="text-muted-foreground">SSH host</dt>
-                <dd class="text-left font-medium font-mono [overflow-wrap:anywhere]">{launchAlias}{SSH_HOST_SUFFIX}</dd>
-              </div>
-            {/if}
-            <div class="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-3">
-              <dt class="text-muted-foreground">Workspace ID</dt>
-              <dd class="text-left font-medium font-mono [overflow-wrap:anywhere]">{resolvedId}</dd>
-            </div>
-          </dl>
-
-          <div class="space-y-1.5">
-            <Label for="workspace-display-label" class="text-sm">Display label</Label>
-            <Input
-              id="workspace-display-label"
-              aria-invalid={!!(labelError || labelConflict)}
-              aria-describedby={labelError || labelConflict ? "workspace-display-label-help workspace-display-label-error" : "workspace-display-label-help"}
-              autocomplete="off"
-              value={displayLabelValue}
-              oninput={(e) => { displayLabel = e.currentTarget.value; displayLabelTouched = true }}
-            />
-            <p id="workspace-display-label-help" class="text-xs text-muted-foreground">How this workspace is shown in Devsy. Does not change the ID or SSH host.</p>
-            {#if labelError || labelConflict}
-              <p id="workspace-display-label-error" class="text-xs font-medium text-destructive" role="alert">
-                {labelError ?? `Display label is already used by workspace "${labelConflict?.id}".`}
-              </p>
-            {/if}
-          </div>
-
-          <div class="space-y-1.5">
-            <Label for="workspace-ssh-alias" class="text-sm">SSH alias</Label>
-            <div class="flex items-center gap-2">
-              <Input
-                id="workspace-ssh-alias"
-                class="font-mono"
-                aria-invalid={!!(aliasError || aliasConflict)}
-                aria-describedby={aliasError || aliasConflict ? "workspace-ssh-alias-help workspace-ssh-alias-error" : "workspace-ssh-alias-help"}
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck={false}
-                value={sshAliasValue}
-                oninput={(e) => { sshAlias = e.currentTarget.value; sshAliasTouched = true }}
-              />
-              <span class="font-mono text-sm text-muted-foreground">{SSH_HOST_SUFFIX}</span>
-            </div>
-            <p id="workspace-ssh-alias-help" class="text-xs text-muted-foreground">Preferred SSH host. The workspace stays reachable as {resolvedId}{SSH_HOST_SUFFIX}.</p>
-            {#if aliasError || aliasConflict}
-              <p id="workspace-ssh-alias-error" class="text-xs font-medium text-destructive" role="alert">
-                {aliasError ?? `SSH host ${launchAlias}${SSH_HOST_SUFFIX} is already used by workspace "${aliasConflict?.id}".`}
-              </p>
-            {/if}
-          </div>
-
-          <div class="space-y-1.5">
-            <Label for="workspace-name" class="text-sm">Workspace ID</Label>
-            <Input
-              id="workspace-name"
-              aria-invalid={resolvedIdInvalid || nameConflict || !!idHostConflict}
-              aria-describedby={resolvedIdInvalid ? "workspace-name-invalid" : nameConflict ? "workspace-name-conflict" : idHostConflict ? "workspace-name-host-conflict" : "workspace-name-help"}
-              placeholder="Optional - derived from source if empty"
-              value={workspaceName}
-              oninput={(e) => (workspaceName = e.currentTarget.value)}
-            />
-            <p id="workspace-name-help" class="text-xs text-muted-foreground">Permanent internal identifier and canonical SSH host name. Leave blank to derive it from the source.</p>
-          </div>
-
-          <WorkspaceResources
-            provider={selectedProvider}
-            bind:machineProfile
-            bind:expiresAfter
-            bind:onExpiry
-          />
 
           {#if sourceType === "image" && compatLoading}
             <p class="flex items-center gap-2 text-sm text-muted-foreground">
@@ -1668,6 +1330,207 @@ function selectTemplate(t: { name: string; source: string }) {
             </label>
           {/if}
 
+          {#if initializedProviders.length !== 1}
+            <section aria-labelledby="workspace-provider-title" class="space-y-2">
+              <h2 id="workspace-provider-title" class="font-mono text-xs uppercase tracking-wider text-muted-foreground">Runs on</h2>
+          {#if initializedProviders.length === 0}
+            <Alert.Root variant="destructive">
+              <AlertCircle class="h-4 w-4" />
+              <Alert.Description>
+                At least one initialized provider is required to create a workspace.
+              </Alert.Description>
+            </Alert.Root>
+            <Button
+              variant="outline"
+              onclick={() => { goto('/providers/add'); open = false }}
+            >
+              Add Provider
+            </Button>
+          {:else}
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {#each initializedProviders as p (p.name)}
+                <button
+                  type="button"
+                  aria-pressed={selectedProvider === p.name}
+                  class="flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors hover:bg-accent/50
+                    {selectedProvider === p.name ? 'border-primary ring-1 ring-primary' : ''}"
+                  onclick={() => { selectedProvider = p.name }}
+                >
+                  <Check class="h-4 w-4 {selectedProvider === p.name ? 'opacity-100 text-primary' : 'opacity-0'}" />
+                  <div class="flex-1">
+                    <div class="flex items-center gap-2">
+                      <div class="text-sm font-medium">{p.name}</div>
+                      {#if p.isDefault}
+                        <span class={badgeVariants({ variant: "default" })}>Default</span>
+                      {/if}
+                    </div>
+                    {#if p.description}
+                      <div class="text-xs text-muted-foreground">{p.description}</div>
+                    {/if}
+                  </div>
+                </button>
+              {/each}
+            </div>
+          {/if}
+
+            </section>
+          {/if}
+
+          {#if primarySourceValue && resolvedIdInvalid}
+            <Alert.Root>
+              <TriangleAlert class="h-4 w-4 text-amber-600" />
+              <Alert.Description class="text-amber-700 dark:text-amber-400">
+                <span id="workspace-name-invalid">{workspaceIdRule} Try "{deriveWorkspaceId(resolvedId)}".</span>
+              </Alert.Description>
+            </Alert.Root>
+          {/if}
+
+          {#if primarySourceValue && nameConflict}
+            <Alert.Root>
+              <TriangleAlert class="h-4 w-4 text-amber-600" />
+              <Alert.Description class="text-amber-700 dark:text-amber-400">
+                <span id="workspace-name-conflict">A workspace named "{resolvedId}" already exists. Choose a different name.</span>
+              </Alert.Description>
+            </Alert.Root>
+          {/if}
+
+          {#if idHostConflict}
+            <Alert.Root>
+              <TriangleAlert class="h-4 w-4 text-amber-600" />
+              <Alert.Description class="text-amber-700 dark:text-amber-400">
+                <span id="workspace-name-host-conflict">SSH host {resolvedId}{SSH_HOST_SUFFIX} is already used by workspace "{idHostConflict.id}". Choose a different workspace ID.</span>
+              </Alert.Description>
+            </Alert.Root>
+          {/if}
+
+          <div class="divide-y border-y">
+            <div>
+              <button type="button" class="flex w-full items-center justify-between gap-3 py-3 text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-expanded={editorOpen} onclick={() => (editorOpen = !editorOpen)}>
+                <span class="font-medium">Editor and agents</span>
+                <span class="flex items-center gap-2 text-muted-foreground">{editorSummary}<ChevronDown class="size-4 {editorOpen ? 'rotate-180' : ''}" aria-hidden="true" /></span>
+              </button>
+              {#if editorOpen}
+                <div class="space-y-4 pb-4">
+          <div class="space-y-1.5">
+            <Label for="workspace-ide-picker" class="text-sm">IDE (optional)</Label>
+            <Popover.Root bind:open={ideComboOpen}>
+              <Popover.Trigger id="workspace-ide-picker" class="w-full">
+                {#snippet child({ props })}
+                  <Button {...props} variant="outline" class="h-9 w-full justify-between">
+                    <span class="flex items-center gap-2 flex-1 truncate text-left">
+                      {#if ideIconSrc}
+                        <img src={ideIconSrc} alt="" class="h-4 w-4 shrink-0" />
+                      {/if}
+                      <span class="truncate">{ideLabel}</span>
+                    </span>
+                    <ChevronsUpDown class="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                  </Button>
+                {/snippet}
+              </Popover.Trigger>
+              <Popover.Content class="w-[var(--bits-popover-anchor-width)] p-0" align="start">
+                <Command.Root shouldFilter={false}>
+                  <Command.Input placeholder="Search IDEs..." bind:value={ideSearch} />
+                  <Command.List class="max-h-60">
+                    <Command.Empty>No IDE found.</Command.Empty>
+                    <Command.Group>
+                      {#each filteredIdes as ide (ide.value)}
+                        <Command.Item
+                          value={ide.value}
+                          class="justify-start"
+                          onSelect={() => { selectedIde = ide.value; ideComboOpen = false; ideSearch = "" }}
+                        >
+                          <Check class="mr-2 h-4 w-4 {selectedIde === ide.value ? 'opacity-100' : 'opacity-0'}" />
+                          <img src={ideIcon(ide.iconName)} alt="" class="mr-2 h-4 w-4 shrink-0" />
+                          {ide.label}
+                        </Command.Item>
+                      {/each}
+                    </Command.Group>
+                  </Command.List>
+                </Command.Root>
+              </Popover.Content>
+            </Popover.Root>
+            <p class="text-xs text-muted-foreground">Choose an IDE to open after setup, or select “None” to open the workspace later.</p>
+          </div>
+
+          <AgentPicker bind:selected={selectedAgents} />
+
+                </div>
+              {/if}
+            </div>
+            <div>
+              <button type="button" class="flex w-full items-center justify-between gap-3 py-3 text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-expanded={namesShown} onclick={() => (namesOpen = !namesOpen)}>
+                <span class="font-medium">Name and resources</span>
+                <span class="flex min-w-0 items-center gap-2 text-muted-foreground"><span class="truncate font-mono">{primarySourceValue ? resolvedId : ""}</span><ChevronDown class="size-4 shrink-0 {namesShown ? 'rotate-180' : ''}" aria-hidden="true" /></span>
+              </button>
+              {#if namesShown}
+                <div class="space-y-4 pb-4">
+          <div class="space-y-1.5">
+            <Label for="workspace-display-label" class="text-sm">Display label</Label>
+            <Input
+              id="workspace-display-label"
+              aria-invalid={!!(labelError || labelConflict)}
+              aria-describedby={labelError || labelConflict ? "workspace-display-label-help workspace-display-label-error" : "workspace-display-label-help"}
+              autocomplete="off"
+              value={displayLabelValue}
+              oninput={(e) => { displayLabel = e.currentTarget.value; displayLabelTouched = true }}
+            />
+            <p id="workspace-display-label-help" class="text-xs text-muted-foreground">How this workspace is shown in Devsy. Does not change the ID or SSH host.</p>
+            {#if labelError || labelConflict}
+              <p id="workspace-display-label-error" class="text-xs font-medium text-destructive" role="alert">
+                {labelError ?? `Display label is already used by workspace "${labelConflict?.id}".`}
+              </p>
+            {/if}
+          </div>
+
+          <div class="space-y-1.5">
+            <Label for="workspace-ssh-alias" class="text-sm">SSH alias</Label>
+            <div class="flex items-center gap-2">
+              <Input
+                id="workspace-ssh-alias"
+                class="font-mono"
+                aria-invalid={!!(aliasError || aliasConflict)}
+                aria-describedby={aliasError || aliasConflict ? "workspace-ssh-alias-help workspace-ssh-alias-error" : "workspace-ssh-alias-help"}
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck={false}
+                value={sshAliasValue}
+                oninput={(e) => { sshAlias = e.currentTarget.value; sshAliasTouched = true }}
+              />
+              <span class="font-mono text-sm text-muted-foreground">{SSH_HOST_SUFFIX}</span>
+            </div>
+            <p id="workspace-ssh-alias-help" class="text-xs text-muted-foreground">Preferred SSH host. The workspace stays reachable as {resolvedId}{SSH_HOST_SUFFIX}.</p>
+            {#if aliasError || aliasConflict}
+              <p id="workspace-ssh-alias-error" class="text-xs font-medium text-destructive" role="alert">
+                {aliasError ?? `SSH host ${launchAlias}${SSH_HOST_SUFFIX} is already used by workspace "${aliasConflict?.id}".`}
+              </p>
+            {/if}
+          </div>
+
+          <div class="space-y-1.5">
+            <Label for="workspace-name" class="text-sm">Workspace ID</Label>
+            <Input
+              id="workspace-name"
+              aria-invalid={resolvedIdInvalid || nameConflict || !!idHostConflict}
+              aria-describedby={resolvedIdInvalid ? "workspace-name-invalid" : nameConflict ? "workspace-name-conflict" : idHostConflict ? "workspace-name-host-conflict" : "workspace-name-help"}
+              placeholder="Optional - derived from source if empty"
+              value={workspaceNameTouched ? workspaceName : resolvedId}
+              oninput={(e) => { workspaceName = e.currentTarget.value; workspaceNameTouched = true }}
+            />
+            <p id="workspace-name-help" class="text-xs text-muted-foreground">Permanent internal identifier and canonical SSH host name. Leave blank to derive it from the source.</p>
+          </div>
+
+          <WorkspaceResources
+            provider={selectedProvider}
+            bind:machineProfile
+            bind:expiresAfter
+            bind:onExpiry
+          />
+
+
+                </div>
+              {/if}
+            </div>
+          </div>
         </div>
 
       {:else if currentStep === "launch"}
@@ -1772,26 +1635,8 @@ function selectTemplate(t: { name: string; source: string }) {
         aria-label="Workspace creation actions"
         class="flex shrink-0 justify-between gap-2 border-t bg-popover px-6 py-4"
       >
-        {#if currentStep === "provider"}
-          <span aria-hidden="true"></span>
-          <Button
-            disabled={!selectedProvider || initializedProviders.length === 0}
-            onclick={continueFromProvider}
-          >
-            Continue
-          </Button>
-        {:else if currentStep === "source"}
-          <Button variant="outline" onclick={() => goToStep("provider")}>Back</Button>
-          <Button disabled={!primarySourceValue || sourceHasSpaces} onclick={continueFromSource}>Continue</Button>
-        {:else if currentStep === "ide"}
-          <Button variant="outline" onclick={() => goToStep("source")}>Back</Button>
-          <Button onclick={continueFromIde}>Continue</Button>
-        {:else if currentStep === "review"}
-          <Button variant="outline" onclick={() => goToStep("ide")}>Back</Button>
-          <Button disabled={resolvedIdInvalid || nameConflict || presentationInvalid} onclick={continueFromReview}>
-            Launch
-          </Button>
-        {/if}
+        <Button variant="outline" onclick={() => handleOpenChange(false)}>Cancel</Button>
+        <Button disabled={!canCreate} onclick={create}>Create</Button>
       </footer>
     {/if}
   </Dialog.Content>
