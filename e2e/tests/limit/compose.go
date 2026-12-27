@@ -109,7 +109,7 @@ func newComposeFixture(ctx context.Context) composeFixture {
 	ginkgo.DeferCleanup(func(ctx context.Context) {
 		framework.ExpectNoError(f.framework.DevsyWorkspaceDelete(ctx, f.project, "--force"))
 	}, ginkgo.NodeTimeout(time.Minute))
-	f.devsy(ctx, "workspace", "up", f.dir, "--id", f.project, "--ide", "none")
+	f.devsy(ctx, "workspace", "up", f.dir, "--id", f.project, "--ide", "none", "--trust")
 	return f
 }
 
@@ -138,7 +138,7 @@ func (f composeFixture) restartWithEditedProject(ctx context.Context, network st
 	ginkgo.By("ignoring an added privileged service when the workspace is running or stopped")
 	app := f.service(ctx, composeApp)
 	f.writeCompose(composeExtra)
-	f.devsy(ctx, "workspace", "up", f.project, "--ide", "none")
+	f.devsy(ctx, "workspace", "up", f.project, "--ide", "none", "--trust")
 	f.expectNoAddedService(ctx)
 
 	f.docker(ctx, "stop", "--time", "1", app)
@@ -146,7 +146,7 @@ func (f composeFixture) restartWithEditedProject(ctx context.Context, network st
 	peer := f.service(ctx, composePeer)
 	gomega.Expect(f.docker(ctx, "inspect", "--format", "{{.State.Running}}", peer)).
 		To(gomega.Equal("false"))
-	f.devsy(ctx, "workspace", "up", f.project, "--ide", "none")
+	f.devsy(ctx, "workspace", "up", f.project, "--ide", "none", "--trust")
 	f.expectNoAddedService(ctx)
 	gomega.Expect(f.service(ctx, composeApp)).To(gomega.Equal(app))
 	gomega.Expect(f.expectLimited(ctx, composeApp)).To(gomega.Equal(network))
