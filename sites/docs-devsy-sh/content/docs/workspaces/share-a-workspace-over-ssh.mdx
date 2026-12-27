@@ -9,13 +9,13 @@ A guest has every privilege of the container account in the grant, including acc
 
 ### Share from Desktop
 
-1. Open **Settings** and find **Remote access**. Enter the listener address and, for other machines, the host name clients use. The default `127.0.0.1:22022` only works from your computer. Pick **Save**. Nothing changes until you save. Changing the address while the gateway runs can interrupt acceptance and disconnect sessions, and Devsy warns you first.
-2. Pick **Start**. The badge shows what the worker reports: disabled, starting, listening, bind failed, stopped or unreachable. It does not show a saved setting as running. A port that is in use shows as bind failed with the error. Devsy does not pick another port. When the gateway has a host key, its fingerprint shows here.
-3. In Devsy 1.36.0 and later, open the workspace and select **Details > Expose remotely**. It starts off. It stays off, with the reason shown, until a listener is configured and the workspace has a valid key.
-4. Under **Key access**, add a name, paste the client's public key or choose a `.pub` file, and name the container user. The user must exist and must not be root. Devsy never asks for a private key. If the key is wrong, the error shows next to the form and your entries stay.
-5. Turn **Expose remotely** on. Use **Show SSH config** on a key to copy the `~/.ssh/config` block, the known-hosts line and the host key fingerprint for the guest.
+1. Open **Settings > Remote access**. Set **Listener address** and, for other machines, set **Advertised host** to the name or IP clients use. The default `127.0.0.1:22022` only works from your computer. Select **Save** to apply the changes. Devsy warns you if changing the address can interrupt new connections and disconnect active sessions.
+2. Select **Start**. The badge shows what the worker reports: **Disabled**, **Starting**, **Listening**, **Bind failed**, **Stopped** or **Unreachable**. A port that is in use shows **Bind failed** with the error. Devsy does not pick another port. When the gateway has a host key, its fingerprint shows here.
+3. In Devsy 1.36.0 and later, open the workspace and select the **Details** tab. The **Expose remotely** switch starts off. It stays off, with the reason shown, until you configure a listener and add a valid key for the workspace.
+4. Under **Key access**, enter a **Key name** and paste the client's **Public key** or use **Choose key file** to select a `.pub` file. Set **Container user** to an existing user other than root, then select **Add key access**. Devsy never asks for a private key. If the key is wrong, the error shows next to the form and your entries stay.
+5. Turn on **Expose remotely**. Select **Show SSH config** on a key to find the `~/.ssh/config` block, the known hosts line and the host key fingerprint for the guest.
 
-The workspace section also lists live connections. **Disconnect** closes one connection, and the same key can connect again. **Revoke key access** closes every connection of that key and cannot be undone. Turning **Expose remotely** off closes active access to that workspace and keeps its keys.
+The workspace section also lists live connections. **Disconnect** closes one connection, and the same key can connect again. To close every connection using a key, select **Revoke key access**, then **Revoke**. You cannot undo this. Turning **Expose remotely** off closes active access to that workspace and keeps its keys.
 
 Closing Devsy does not stop the gateway. Open it again and the section shows the worker's current state. Use **Stop** in Settings to turn the gateway off.
 
