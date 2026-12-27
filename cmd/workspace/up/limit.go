@@ -9,46 +9,57 @@ import (
 	"github.com/devsy-org/devsy/internal/restricted"
 	client2 "github.com/devsy-org/devsy/pkg/client"
 	"github.com/devsy-org/devsy/pkg/config"
+	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 )
 
-func (cmd *UpCmd) executeLimitedUp(
+func (cmd *UpCmd) dispatchLimited(
 	ctx context.Context,
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
-) (*workspaceContext, error) {
+) (*devcconfig.Result, error) {
 	state, err := netlimit.Load(client.Context(), client.Workspace())
 	if err != nil {
 		return nil, err
 	}
 	if state == nil {
-		return cmd.executeDevsyUp(ctx, devsyConfig, client)
+		return cmd.dispatchTrusted(ctx, devsyConfig, client)
+	}
+	restricted.WithholdCredentials(devsyConfig)
+	restoreOptions := cmd.restrictForLimit(state)
+	defer restoreOptions()
+
+	if cmd.TrustCheckOnly || cmd.Prebuild {
+		return cmd.dispatchTrusted(ctx, devsyConfig, client)
 	}
 	if err := netlimit.StartProxy(ctx, netlimit.CLI{Path: state.Docker}, state); err != nil {
 		return nil, err
 	}
-	restricted.WithholdCredentials(devsyConfig)
-	cmd.RestrictHostAccess = true
-
-	wctx, upErr := cmd.executeDevsyUp(ctx, devsyConfig, client)
-	if upErr == nil && (wctx == nil || cmd.Prebuild) {
-		return wctx, nil
-	}
-	limitErr := restoreLimit(context.WithoutCancel(ctx), client)
-	if upErr != nil {
-		return nil, errors.Join(upErr, limitErr)
-	}
-	return wctx, limitErr
+	result, upErr := cmd.dispatchTrusted(ctx, devsyConfig, client)
+	limitErr := restoreLimit(context.WithoutCancel(ctx), client, state)
+	return result, errors.Join(upErr, limitErr)
 }
 
-func restoreLimit(ctx context.Context, client client2.BaseWorkspaceClient) error {
-	if err := client.Lock(ctx); err != nil {
-		return err
+func (cmd *UpCmd) restrictForLimit(state *netlimit.State) func() {
+	previous, project := cmd.RestrictHostAccess, cmd.LimitedComposeProject
+	if !previous {
+		cmd.LimitedComposeProject = state.ComposeProject()
 	}
-	defer client.Unlock()
-	state, err := netlimit.Load(client.Context(), client.Workspace())
-	if err != nil || state == nil {
-		return err
+	cmd.RestrictHostAccess = true
+	return func() {
+		cmd.RestrictHostAccess = previous
+		cmd.LimitedComposeProject = project
+	}
+}
+
+func restoreLimit(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+	state *netlimit.State,
+) error {
+	if project := state.ComposeProject(); project != "" {
+		compose := workspace2.ComposeLimit(client, netlimit.CLI{Path: state.Docker}, project)
+		return compose.Restore(ctx, state)
 	}
 	found, err := workspace2.FindLimitable(ctx, client)
 	if err != nil {

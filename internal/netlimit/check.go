@@ -19,6 +19,9 @@ import (
 const minEngine = 28
 
 type container struct {
+	ID              string
+	Name            string
+	State           containerState
 	HostConfig      hostConfig
 	Config          containerConfig
 	Mounts          []mount
@@ -26,16 +29,25 @@ type container struct {
 }
 
 type hostConfig struct {
-	Privileged  bool
-	NetworkMode string
-	PidMode     string
-	CapAdd      []string
-	Devices     []any
+	Privileged        bool
+	NetworkMode       string
+	PidMode           string
+	CapAdd            []string
+	Devices           []any
+	DeviceRequests    []any
+	DeviceCgroupRules []string
+	PortBindings      map[string][]json.RawMessage
+	PublishAllPorts   bool
+}
+
+type containerState struct {
+	Running bool
 }
 
 type containerConfig struct {
-	Env    []string
-	Labels map[string]string
+	Env      []string
+	Labels   map[string]string
+	Hostname string
 }
 
 type mount struct {
@@ -44,7 +56,7 @@ type mount struct {
 }
 
 type networkSettings struct {
-	Networks map[string]any
+	Networks endpoints
 }
 
 var escapeCapabilities = []string{"ALL", "NET_ADMIN", "SYS_ADMIN", "SYS_MODULE", "SYS_RAWIO", "BPF"}
@@ -62,9 +74,6 @@ func inspect(ctx context.Context, d Docker, id string) (*container, error) {
 }
 
 func (c *container) escapes() error {
-	if c.Config.Labels["com.docker.compose.project"] != "" {
-		return errors.New("Docker Compose workspaces cannot be limited yet")
-	}
 	reasons := slices.Concat(
 		c.HostConfig.sharing(), c.HostConfig.permissions(), c.sockets())
 	if len(reasons) == 0 {
@@ -124,13 +133,19 @@ func exposesSocket(source string) bool {
 	if isRuntimeSocket(clean) {
 		return true
 	}
-	if parent := path.Dir(clean); parent == "/run/user" || parent == "/var/run/user" {
+	parent := path.Dir(clean)
+	if isUserRuntimeRoot(parent) ||
+		(path.Base(clean) == "podman" && isUserRuntimeRoot(path.Dir(parent))) {
 		return true
 	}
 	prefix := strings.TrimSuffix(clean, "/") + "/"
 	return slices.ContainsFunc(runtimeSockets(), func(socket string) bool {
 		return strings.HasPrefix(socket, prefix)
 	})
+}
+
+func isUserRuntimeRoot(name string) bool {
+	return name == "/run/user" || name == "/var/run/user"
 }
 
 func runtimeSockets() []string {

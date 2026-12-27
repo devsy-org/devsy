@@ -245,7 +245,7 @@ func addLimitEnv(
 	if err != nil || state == nil {
 		return err
 	}
-	for name, value := range netlimit.Environment(state.Keys) {
+	for name, value := range state.Environment() {
 		if !slices.ContainsFunc(given, func(a string) bool {
 			return strings.HasPrefix(a, name+"=")
 		}) {
