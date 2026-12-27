@@ -18,9 +18,6 @@ for (const [kind, source] of [
         .getByRole("button", { name: "Create Workspace", exact: true })
         .click()
       const dialog = page.getByRole("dialog")
-      await dialog
-        .getByRole("button", { name: "Continue", exact: true })
-        .click()
       if (kind === "local")
         await dialog.getByText("Local Directory", { exact: true }).click()
       await dialog
@@ -29,15 +26,9 @@ for (const [kind, source] of [
           { exact: true },
         )
         .fill(source)
-      await dialog
-        .getByRole("button", { name: "Continue", exact: true })
-        .click()
-      await dialog
-        .getByRole("button", { name: "Continue", exact: true })
-        .click()
+      await dialog.getByRole("button", { name: /^Name and resources/ }).click()
       const name = dialog.getByLabel("Workspace ID", { exact: true })
       await expect(name).toHaveValue("backend")
-      await expect(dialog.getByText(source, { exact: true })).toBeVisible()
       await name.fill("Backend")
       await expect(name).toHaveValue("Backend")
       await expect(name).toHaveAttribute("aria-invalid", "true")
@@ -48,11 +39,11 @@ for (const [kind, source] of [
       await expect(dialog.locator("#workspace-name-invalid")).toContainText(
         'Try "backend"',
       )
-      const launch = dialog.getByRole("button", { name: "Launch", exact: true })
-      await expect(launch).toBeDisabled()
+      const create = dialog.getByRole("button", { name: "Create", exact: true })
+      await expect(create).toBeDisabled()
       await name.fill("backend")
-      await expect(launch).toBeEnabled()
-      await launch.click()
+      await expect(create).toBeEnabled()
+      await create.click()
       await expect
         .poll(async () =>
           page.evaluate(async () => {
