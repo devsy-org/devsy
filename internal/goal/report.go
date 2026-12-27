@@ -57,6 +57,9 @@ small{color:#5d5b55}
 <pre>{{.Record.Reason}}{{if .Record.Question}}
 
 Question: {{.Record.Question}}{{end}}</pre>
+{{with .Record.Spent}}<p>Spent: {{.Seconds}} s, {{.AgentRuns}} agent runs,
+${{printf "%.2f" .USD}} reported{{if .Unreported}} ({{.Unreported}} runs reported no cost){{end}}</p>{{end}}
+{{if .Record.Awaiting}}<p>Waiting for a person before: {{.Record.Awaiting}}</p>{{end}}
 {{with .Record.Deployment}}<p>Deploy target: {{.Target}}, release {{.Release}}{{if .Promoted}}, live{{end}}
 {{- if .RolledBack}}, rolled back{{end}}</p>{{end}}
 {{range .Attempts}}

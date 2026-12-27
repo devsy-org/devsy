@@ -14,20 +14,21 @@ import (
 )
 
 const (
-	agentAskExit   = 10
-	agentTimeout   = 30 * time.Minute
-	commandTimeout = 10 * time.Minute
-	checkTimeout   = 2 * time.Minute
-	maxNoise       = 0.02
-	percent        = 100
-	shortCommit    = 10
-	baselineFolder = "baseline"
-	checksFolder   = "checks"
-	contractFile   = ".devsy/delivery.json"
-	gitIdentity    = "user.name=Devsy goal"
-	gitEmail       = "user.email=goal@devsy.invalid"
-	gitUpdateRef   = "update-ref"
-	headsPrefix    = "refs/heads/"
+	agentAskExit     = 10
+	agentTimeout     = 30 * time.Minute
+	commandTimeout   = 10 * time.Minute
+	checkTimeout     = 2 * time.Minute
+	maxNoise         = 0.02
+	percent          = 100
+	secondsPerMinute = 60
+	shortCommit      = 10
+	baselineFolder   = "baseline"
+	checksFolder     = "checks"
+	contractFile     = ".devsy/delivery.json"
+	gitIdentity      = "user.name=Devsy goal"
+	gitEmail         = "user.email=goal@devsy.invalid"
+	gitUpdateRef     = "update-ref"
+	headsPrefix      = "refs/heads/"
 )
 
 type stop struct {
@@ -400,6 +401,7 @@ func (l *loop) readContract(ctx context.Context) error {
 	}
 	l.contract = contract
 	l.mergeChecks()
+	l.setLimits()
 	if !l.hasGoalCheck() && len(l.task.Pages) == 0 && !l.hasPlanner() {
 		return l.unprovable()
 	}
@@ -425,6 +427,9 @@ func (l *loop) run(ctx context.Context) error {
 func (l *loop) attempts(ctx context.Context) error {
 	feedback := l.task.Feedback
 	for number := 1; number <= l.task.MaxAttempts; number++ {
+		if err := l.withinLimits(); err != nil {
+			return err
+		}
 		l.record.Attempts = number
 		ok, failures, err := l.attempt(ctx, number, feedback)
 		if err != nil {

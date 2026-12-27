@@ -63,25 +63,28 @@ const (
 var slugPattern = regexp.MustCompile(`[^a-z0-9]+`)
 
 type runCmd struct {
-	file          string
-	goal          string
-	id            string
-	source        string
-	base          string
-	agent         string
-	planner       string
-	reviewer      string
-	checks        []string
-	pages         []string
-	paths         []string
-	passEnv       []string
-	answer        string
-	deliver       string
-	attempts      int
-	state         string
-	fallbackImage string
-	onThisMachine bool
-	fresh         bool
+	file           string
+	goal           string
+	id             string
+	source         string
+	base           string
+	agent          string
+	planner        string
+	reviewer       string
+	checks         []string
+	pages          []string
+	paths          []string
+	passEnv        []string
+	answer         string
+	deliver        string
+	attempts       int
+	state          string
+	fallbackImage  string
+	onThisMachine  bool
+	fresh          bool
+	maxMinutes     int
+	maxCost        float64
+	releaseUnasked bool
 }
 
 func NewRunCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
@@ -144,6 +147,11 @@ func (cmd *runCmd) runFlags(c *cobra.Command) {
 	f.BoolVar(&cmd.onThisMachine, "on-this-machine", false,
 		"Run the agent command and the project's commands here, not in workspaces")
 	f.BoolVar(&cmd.fresh, "fresh", false, "Ignore a saved result for this task")
+	f.IntVar(&cmd.maxMinutes, "max-minutes", 0, "Stop and ask when the run has taken this long")
+	f.Float64Var(&cmd.maxCost, "max-cost", 0,
+		"Stop and ask when the agents report having spent this many US dollars")
+	f.BoolVar(&cmd.releaseUnasked, "release-without-asking", false,
+		"With --deliver merge, go live without waiting for --answer release")
 }
 
 func splitAgent(value string) (name, command string) {
@@ -200,6 +208,7 @@ func (cmd *runCmd) task(ctx context.Context) (goal.Task, error) {
 	task := goal.Task{
 		ID: cmd.id, Goal: cmd.goal, Base: cmd.base, Pages: cmd.pages, Paths: cmd.paths,
 		PassEnv: cmd.passEnv, Answer: cmd.answer, Deliver: cmd.deliver, MaxAttempts: cmd.attempts,
+		MaxMinutes: cmd.maxMinutes, MaxCostUSD: cmd.maxCost, ReleaseUnasked: cmd.releaseUnasked,
 	}
 	source, err := filepath.Abs(cmd.source)
 	if err != nil {

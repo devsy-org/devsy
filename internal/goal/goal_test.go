@@ -527,8 +527,33 @@ func TestProjectDeployCommandsReplaceTheLocalTarget(t *testing.T) {
   "build"`
 		f.replace(filepath.Join(dir, filepath.FromSlash(contractFile)), `"build"`, deploy)
 	})
-	record := f.run(f.task("by-command", modeBroken), nil)
+	before := f.main()
+	task := f.task("by-command", modeBroken)
+	record := f.run(task, nil)
+	wantOutcome(t, record, OutcomeNeedsPerson)
+	_, liveErr := os.Readlink(filepath.Join(hosting, "live"))
+	f.all(
+		held{
+			record.Awaiting == awaitingRelease,
+			"the run did not wait for a yes: " + record.Reason,
+		},
+		held{
+			f.main() == before && liveErr != nil,
+			"the base moved or the site went live before a yes",
+		},
+		held{
+			f.git(f.source, "rev-parse", "goal/by-command") == record.Commit,
+			"the checked change was not kept",
+		},
+	)
+	agentRuns := record.Spent.AgentRuns
+	task.Answer = AnswerRelease
+	record = f.run(task, nil)
 	wantOutcome(t, record, OutcomeDelivered)
+	f.all(
+		held{record.Spent.AgentRuns == agentRuns, "the agent ran again after the yes"},
+		held{f.main() == record.Commit, "the base is not the approved commit"},
+	)
 	link, err := os.Readlink(filepath.Join(hosting, "live"))
 	if err != nil || !strings.HasSuffix(link, record.Commit[:10]) {
 		t.Fatalf("live = %q, %v", link, err)
@@ -1035,5 +1060,36 @@ func TestLinksFollowTheDocumentBase(t *testing.T) {
 	got := linksOn(here, `<base href="/docs/"><a href="topic">Topic</a>`, "http://site.test")
 	if !slices.Contains(got, "http://site.test/docs/topic") {
 		t.Fatalf("links = %v", got)
+	}
+}
+
+func TestRunStopsAtItsCostLimit(t *testing.T) {
+	f := newFixture(t)
+	task := f.task("costly", "always-broken")
+	task.Agent = "STANDIN_COST=0.40 " + task.Agent
+	task.MaxAttempts = 3
+	task.MaxCostUSD = 0.5
+	record := f.run(task, nil)
+	wantOutcome(t, record, OutcomeNeedsPerson)
+	if record.Attempts != 2 || record.Spent.USD < 0.79 ||
+		!strings.Contains(record.Reason, "limit for this run is $0.50") {
+		t.Fatalf("attempts %d, spent %+v, reason %q", record.Attempts, record.Spent, record.Reason)
+	}
+}
+
+func TestRunStopsAtItsTimeLimit(t *testing.T) {
+	l := &loop{
+		task:     Task{MaxMinutes: 30},
+		contract: Contract{MaxMinutes: 5},
+		record:   &Record{StartedAt: time.Now().Add(-10 * time.Minute)},
+	}
+	l.setLimits()
+	stopped, isStop := errors.AsType[*stop](l.withinLimits())
+	if !isStop || stopped.outcome != OutcomeNeedsPerson || l.record.Spent.LimitMinute != 5 {
+		t.Fatalf("limits = %+v, stop = %+v", l.record.Spent, stopped)
+	}
+	l.record.StartedAt = time.Now()
+	if err := l.withinLimits(); err != nil || l.agentTime() > 5*time.Minute {
+		t.Fatalf("a fresh run was stopped (%v) or its agent may run %s", err, l.agentTime())
 	}
 }
