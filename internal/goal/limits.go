@@ -48,11 +48,16 @@ func (l *loop) setLimits() {
 	)
 }
 
-func (l *loop) elapsed() time.Duration { return time.Since(l.record.StartedAt) }
+func (l *loop) elapsed() time.Duration {
+	if !l.resumedAt.IsZero() {
+		return l.previousTime + time.Since(l.resumedAt)
+	}
+	return time.Since(l.record.StartedAt)
+}
 
 func (l *loop) timeLeft() time.Duration {
 	limit := time.Duration(l.record.Spent.LimitMinute) * time.Minute
-	if limit <= 0 || l.releasing {
+	if limit <= 0 {
 		return agentTimeout
 	}
 	return min(agentTimeout, limit-l.elapsed())
@@ -60,10 +65,9 @@ func (l *loop) timeLeft() time.Duration {
 
 func (l *loop) agentTime() time.Duration { return max(l.timeLeft(), time.Second) }
 
-func (l *loop) countAgentRun(logPath, command string) {
+func (l *loop) countAgentRun(logPath, command string) error {
 	spent := l.record.Spent
 	spent.AgentRuns++
-	spent.Seconds = int(l.elapsed().Seconds())
 	raw, _ := os.ReadFile(logPath) //nolint:gosec // the log of the agent this run started
 	if command != "" {
 		raw = bytes.Replace(raw, []byte(command), nil, 1)
@@ -71,13 +75,13 @@ func (l *loop) countAgentRun(logPath, command string) {
 	matches := costPattern.FindAllSubmatch(raw, -1)
 	if len(matches) == 0 {
 		spent.Unreported++
-		return
 	}
 	for _, match := range matches {
 		if value, err := strconv.ParseFloat(string(match[1]), 64); err == nil {
 			spent.USD += value
 		}
 	}
+	return l.withinLimits()
 }
 
 func (l *loop) withinLimits() error {
@@ -101,6 +105,9 @@ func (l *loop) withinLimits() error {
 }
 
 func (l *loop) releaseNeedsYes() bool {
+	if l.remote != nil {
+		return true
+	}
 	if l.task.Deliver != DeliverMerge || l.task.ReleaseUnasked {
 		return false
 	}
@@ -120,7 +127,7 @@ func (l *loop) waitForYes(attempt Attempt) error {
 	)
 }
 
-func pendingRelease(p prepared) *Record {
+func pendingRelease(p *prepared) *Record {
 	record, err := readRecord(p.dir)
 	waiting := err == nil && record.Awaiting == awaitingRelease &&
 		record.Request == requestOf(p.task)
@@ -130,23 +137,35 @@ func pendingRelease(p prepared) *Record {
 	return record
 }
 
-func (l *loop) readopt() {
+func (l *loop) readopt() error {
 	if l.task.Plan != nil {
 		l.adopt(*l.task.Plan)
-		return
+		return nil
 	}
 	raw, err := os.ReadFile(filepath.Join(l.dir, baselineFolder, "plan.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
-		return
+		return err
 	}
 	var plan Plan
-	if json.Unmarshal(raw, &plan) == nil {
-		l.adopt(plan)
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		return err
 	}
+	if err := l.requireHostTrust(liveCommands(plan.Checks)); err != nil {
+		return err
+	}
+	l.adopt(plan)
+	return nil
 }
 
 func (l *loop) stillAsChecked(ctx context.Context, baseCommit string) error {
 	branch, _ := git(ctx, l.task.Source, "rev-parse", "--verify", headsPrefix+l.record.Branch)
+	if baseCommit != l.record.BaseCommit && l.remote != nil {
+		l.record.Awaiting = ""
+		return remoteMoved()
+	}
 	if branch == l.record.Commit && baseCommit == l.record.BaseCommit {
 		return nil
 	}
@@ -177,7 +196,7 @@ func (l *loop) previewAgain(ctx context.Context, attempt *Attempt) error {
 	if _, err := l.target.Preview(
 		ctx,
 		attempt.Preview,
-		filepath.Join(dir, l.contract.Output),
+		l.output(dir),
 	); err != nil {
 		return reject("the approved release could not be put up again: " + err.Error())
 	}
@@ -186,13 +205,22 @@ func (l *loop) previewAgain(ctx context.Context, attempt *Attempt) error {
 }
 
 func (l *loop) resumeRelease(ctx context.Context, baseCommit string) error {
-	if err := l.readContract(ctx); err != nil {
-		return err
-	}
-	l.readopt()
 	if err := l.stillAsChecked(ctx, baseCommit); err != nil {
 		return err
 	}
+	if err := l.readContract(ctx); err != nil {
+		return err
+	}
+	if err := l.readopt(); err != nil {
+		return err
+	}
+	if err := l.withinLimits(); err != nil {
+		return err
+	}
+	return l.releaseApproved(ctx)
+}
+
+func (l *loop) releaseApproved(ctx context.Context) error {
 	if err := l.openTarget(); err != nil {
 		return err
 	}
@@ -202,6 +230,9 @@ func (l *loop) resumeRelease(ctx context.Context, baseCommit string) error {
 		if err := l.previewAgain(ctx, &attempt); err != nil {
 			return err
 		}
+	}
+	if err := l.withinLimits(); err != nil {
+		return err
 	}
 	l.record.Awaiting, l.record.Question = "", ""
 	l.gate(finding{
@@ -226,7 +257,10 @@ func (p prepared) resume(ctx context.Context, record *Record) (*Record, error) {
 		task: p.task, stateDir: p.stateDir, dir: p.dir, work: filepath.Join(p.dir, "work"),
 		targetAt: p.opts.TargetDir, record: record, progress: p.opts.Progress, browser: browser,
 		wrap: p.opts.Wrap, beforeRelease: p.opts.beforeRelease, workspaces: map[string]string{},
-		releasing: true,
+		resumedAt: p.startedAt, remote: p.remote, origin: p.origin, trustSource: p.trustSource,
+	}
+	if record.Spent != nil {
+		run.previousTime = time.Duration(record.Spent.Seconds) * time.Second
 	}
 	if err := settle(record, run.resumeRelease(ctx, p.baseCommit)); err != nil {
 		return nil, err
