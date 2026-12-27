@@ -521,6 +521,33 @@ var _ = ginkgo.Describe("devsy ssh test suite", ginkgo.Label("ssh"), ginkgo.Orde
 	)
 
 	ginkgo.It(
+		"should sign commits as root in an image without sudo",
+		ginkgo.SpecTimeout(framework.TimeoutLong()),
+		func(ctx ginkgo.SpecContext) {
+			if runtime.GOOS == osWindows {
+				ginkgo.Skip("skipping on windows")
+			}
+
+			privKeyBase64, pubKey := setupIsolatedTildeSigningHome()
+			f, tempDir := setupSSHWorkspace(
+				ctx, initialDir, "tests/ssh/testdata/ssh-signing-no-sudo",
+			)
+			framework.ExpectNoError(f.DevsyUp(ctx, tempDir))
+
+			stdout, stderr, err := f.ExecCommandDiagnosticCapture(ctx, []string{
+				cmdWorkspace,
+				cmdSSH,
+				names.Flag(names.StartServices),
+				tempDir,
+				names.Flag(names.Command),
+				"! command -v sudo && " + buildTildeSigningScript(privKeyBase64, pubKey),
+			})
+			reportSSHCommandOutput("signing without sudo", stdout, stderr)
+			framework.ExpectNoError(err)
+		},
+	)
+
+	ginkgo.It(
 		"should start a new workspace with a docker provider (default) and forward a port into it",
 		ginkgo.SpecTimeout(framework.TimeoutShort()),
 		func(ctx context.Context) {
