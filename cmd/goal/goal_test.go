@@ -181,3 +181,15 @@ func runGoalCmd(t *testing.T, args ...string) (goal.Record, error) {
 	}
 	return record, err
 }
+
+func TestLimitFlagsAreNotIgnoredWithATaskFile(t *testing.T) {
+	for _, cmd := range []*runCmd{
+		{file: "task.json", keys: []string{"anthropic"}},
+		{file: "task.json", allowHosts: []string{"registry.npmjs.org"}},
+	} {
+		_, err := cmd.task()
+		if err == nil || !strings.Contains(err.Error(), "cannot be used with --file") {
+			t.Fatalf("err = %v", err)
+		}
+	}
+}

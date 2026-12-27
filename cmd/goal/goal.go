@@ -228,6 +228,10 @@ func (cmd *runCmd) fromFile() (goal.Task, error) {
 
 func (cmd *runCmd) task() (goal.Task, error) {
 	if cmd.file != "" {
+		if len(cmd.keys)+len(cmd.allowHosts) > 0 {
+			return goal.Task{}, errors.New("--key and --allow-host cannot be used with --file; " +
+				"set workspace.keys and workspace.allowHosts in the task file")
+		}
 		return cmd.fromFile()
 	}
 	task := goal.Task{

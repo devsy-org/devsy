@@ -716,17 +716,29 @@ func TestAgentRunsInADevsyWorkspace(t *testing.T) {
 }
 
 func TestLimitedAgentsAreRefusedWhereTheLimitCannotHold(t *testing.T) {
-	base := Task{Goal: "g", Source: ".", Agent: "true"}
-	for name, edit := range map[string]func(*Task){
-		"on this machine": func(task *Task) { task.Workspace.AgentsOnHost = true },
-		"held key passed": func(task *Task) { task.PassEnv = []string{"ANTHROPIC_API_KEY"} },
-		"unknown key":     func(task *Task) { task.Workspace.Keys = []string{"nobody"} },
+	base := Task{ID: "limited", Goal: "g", Source: ".", Agent: "true"}
+	for name, tc := range map[string]struct {
+		edit func(*Task)
+		want string
+	}{
+		"on this machine": {
+			func(task *Task) { task.Workspace.AgentsOnHost = true },
+			"agents on this machine",
+		},
+		"held key passed": {
+			func(task *Task) { task.PassEnv = []string{"ANTHROPIC_API_KEY"} },
+			"already holds that key",
+		},
+		"unknown key": {
+			func(task *Task) { task.Workspace.Keys = []string{"nobody"} },
+			"unknown key",
+		},
 	} {
 		task := base
 		task.Workspace = &WorkspaceSpec{Keys: []string{"anthropic"}}
-		edit(&task)
-		if _, err := Normalize(task); err == nil {
-			t.Fatalf("%s: accepted", name)
+		tc.edit(&task)
+		if _, err := Normalize(task); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: err = %v, want %q", name, err, tc.want)
 		}
 	}
 }
