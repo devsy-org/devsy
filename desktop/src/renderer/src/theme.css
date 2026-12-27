@@ -59,7 +59,7 @@
     monospace;
 }
 
-[data-highlighted] {
+[data-setting-highlight] {
   outline: 2px solid var(--ring);
   outline-offset: 4px;
   border-radius: 0.375rem;
