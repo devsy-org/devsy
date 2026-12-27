@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/devsy-org/devsy/internal/devcontainer"
 	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/internal/restricted"
 	client2 "github.com/devsy-org/devsy/pkg/client"
@@ -22,13 +23,31 @@ func (cmd *UpCmd) dispatchLimited(
 	if err != nil {
 		return nil, err
 	}
-	if state == nil {
+	if state != nil && state.ComposeProject() != "" {
+		cmd.LimitedComposeProject = state.ComposeProject()
+	}
+	if state == nil && cmd.LimitedComposeProject == "" {
 		return cmd.dispatchTrusted(ctx, devsyConfig, client)
 	}
 	restricted.WithholdCredentials(devsyConfig)
-	restoreOptions := cmd.restrictForLimit(state)
-	defer restoreOptions()
+	previous := cmd.RestrictHostAccess
+	cmd.restrictForLimit()
+	defer func() { cmd.RestrictHostAccess = previous }()
+	return cmd.runLimited(ctx, devsyConfig, client, state)
+}
 
+func (cmd *UpCmd) runLimited(
+	ctx context.Context,
+	devsyConfig *config.Config,
+	client client2.BaseWorkspaceClient,
+	state *netlimit.State,
+) (*devcconfig.Result, error) {
+	if cmd.LimitedComposeProject != "" {
+		if devcontainer.LimitedComposeChange(cmd.CLIOptions) {
+			return nil, netlimit.ErrLimitedComposeChange
+		}
+		return cmd.dispatchTrusted(ctx, devsyConfig, client)
+	}
 	if cmd.TrustCheckOnly || cmd.Prebuild {
 		return cmd.dispatchTrusted(ctx, devsyConfig, client)
 	}
@@ -40,16 +59,26 @@ func (cmd *UpCmd) dispatchLimited(
 	return result, errors.Join(upErr, limitErr)
 }
 
-func (cmd *UpCmd) restrictForLimit(state *netlimit.State) func() {
-	previous, project := cmd.RestrictHostAccess, cmd.LimitedComposeProject
-	if !previous {
-		cmd.LimitedComposeProject = state.ComposeProject()
+func (cmd *UpCmd) detectComposeLimit(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+) error {
+	project, err := workspace2.DetectComposeLimit(ctx, client)
+	if err != nil {
+		return err
 	}
+	cmd.LimitedComposeProject = project
+	if project != "" && devcontainer.LimitedComposeChange(cmd.CLIOptions) {
+		return netlimit.ErrLimitedComposeChange
+	}
+	return nil
+}
+
+func (cmd *UpCmd) restrictForLimit() {
+	cmd.GPGAgentForwarding = false
+	cmd.SSHAuthSockID = ""
+	cmd.GitSSHSigningKey = ""
 	cmd.RestrictHostAccess = true
-	return func() {
-		cmd.RestrictHostAccess = previous
-		cmd.LimitedComposeProject = project
-	}
 }
 
 func restoreLimit(
@@ -57,10 +86,6 @@ func restoreLimit(
 	client client2.BaseWorkspaceClient,
 	state *netlimit.State,
 ) error {
-	if project := state.ComposeProject(); project != "" {
-		compose := workspace2.ComposeLimit(client, netlimit.CLI{Path: state.Docker}, project)
-		return compose.Restore(ctx, state)
-	}
 	found, err := workspace2.FindLimitable(ctx, client)
 	if err != nil {
 		return fmt.Errorf("limit the workspace again: %w", err)

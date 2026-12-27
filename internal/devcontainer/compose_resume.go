@@ -59,11 +59,6 @@ func (r *runner) composeResumeTarget(
 			"workspace container has no saved compose identity; rerun workspace up explicitly before connecting",
 		)
 	}
-	if limited := runParams.options.LimitedComposeProject; limited != "" && limited != project {
-		return nil, nil, fmt.Errorf(
-			"workspace container belongs to Compose project %s, not %s", project, limited,
-		)
-	}
 	// Current Compose files may name a different project. Locate the instance
 	// by workspace ID, then carry its saved identity through start and setup.
 	parsed := *runParams.parsedConfig

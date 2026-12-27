@@ -63,18 +63,6 @@ func (p *composePlan) undoApply(ctx context.Context, failed error, previous *Sta
 	return errors.Join(failed, p.clearEnvironments(ctx), p.discard(ctx))
 }
 
-func (c Compose) Restore(ctx context.Context, state *State) error {
-	p, err := c.plan(ctx, state)
-	if err == nil {
-		err = p.restore(ctx)
-	}
-	if err != nil {
-		return p.stopAfterFailure(context.WithoutCancel(ctx), err)
-	}
-	p.warnPorts()
-	return nil
-}
-
 func (p *composePlan) restore(ctx context.Context) error {
 	routes, err := proxyRoutes(ctx, p.Docker, p.state)
 	if err != nil {
@@ -92,6 +80,9 @@ func (p *composePlan) restore(ctx context.Context) error {
 func (c Compose) Lift(ctx context.Context, state *State) error {
 	p, err := c.plan(ctx, state)
 	if err != nil {
+		return err
+	}
+	if err := p.checkBindSources(); err != nil {
 		return err
 	}
 	if err := p.openAndForget(ctx); err != nil {

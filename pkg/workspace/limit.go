@@ -60,6 +60,18 @@ func FindLimitable(
 	return found, nil
 }
 
+func DetectComposeLimit(ctx context.Context, client client2.BaseWorkspaceClient) (string, error) {
+	full, ok := client.(client2.WorkspaceClient)
+	if !ok || full.WorkspaceConfig() == nil {
+		return "", nil
+	}
+	_, info, err := full.AgentInfo(provider.CLIOptions{})
+	if err != nil || info == nil {
+		return "", err
+	}
+	return devcontainer.DetectLocalComposeLimit(ctx, info)
+}
+
 func ComposeLimit(
 	client client2.BaseWorkspaceClient,
 	docker netlimit.CLI,
@@ -88,13 +100,21 @@ func LiftLimit(
 	if found.Container == "" {
 		return netlimit.RemoveProxy(ctx, found.Docker, state)
 	}
-	if !found.Running {
-		if _, err := found.Docker.Run(ctx, nil, "start", found.Container); err != nil {
-			return fmt.Errorf("start the workspace: %w", err)
-		}
-		defer func() {
-			_, _ = found.Docker.Run(context.WithoutCancel(ctx), nil, "stop", found.Container)
-		}()
+	if found.Running {
+		return netlimit.Lift(ctx, found.Docker, state, found.Container)
 	}
+	return liftStoppedLimit(ctx, found, state)
+}
+
+func liftStoppedLimit(ctx context.Context, found Limitable, state *netlimit.State) error {
+	if err := netlimit.CheckStart(ctx, found.Docker, found.Container); err != nil {
+		return err
+	}
+	if _, err := found.Docker.Run(ctx, nil, "start", found.Container); err != nil {
+		return fmt.Errorf("start the workspace: %w", err)
+	}
+	defer func() {
+		_, _ = found.Docker.Run(context.WithoutCancel(ctx), nil, "stop", found.Container)
+	}()
 	return netlimit.Lift(ctx, found.Docker, state, found.Container)
 }

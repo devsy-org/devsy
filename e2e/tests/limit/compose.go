@@ -38,6 +38,8 @@ const (
 	composeExtra = `  extra:
     image: mcr.microsoft.com/devcontainers/base:ubuntu
     command: [sleep, infinity]
+    privileged: true
+    volumes: ["/:/host:ro"]
     networks: [common]
 `
 	composeNetworks = `networks:
@@ -116,7 +118,7 @@ func verifyComposeLimit(ctx context.Context, f composeFixture) {
 	gomega.Expect(originalApp).To(gomega.HaveLen(2))
 	gomega.Expect(originalPeer).To(gomega.HaveLen(2))
 	network := f.applyLimit(ctx)
-	f.restartAndRecreate(ctx, network)
+	f.restartWithEditedProject(ctx, network)
 	f.liftLimit(ctx, originalApp, originalPeer)
 }
 
@@ -132,29 +134,31 @@ func (f composeFixture) applyLimit(ctx context.Context) string {
 	return appNetwork
 }
 
-func (f composeFixture) restartAndRecreate(ctx context.Context, network string) {
-	ginkgo.By("stopping and starting the project with the limit on")
-	f.devsy(ctx, "workspace", "stop", f.project)
+func (f composeFixture) restartWithEditedProject(ctx context.Context, network string) {
+	ginkgo.By("ignoring an added privileged service when the workspace is running or stopped")
+	app := f.service(ctx, composeApp)
+	f.writeCompose(composeExtra)
 	f.devsy(ctx, "workspace", "up", f.project, "--ide", "none")
+	f.expectNoAddedService(ctx)
+
+	f.docker(ctx, "stop", "--time", "1", app)
+	f.devsy(ctx, "workspace", "stop", f.project)
+	peer := f.service(ctx, composePeer)
+	gomega.Expect(f.docker(ctx, "inspect", "--format", "{{.State.Running}}", peer)).
+		To(gomega.Equal("false"))
+	f.devsy(ctx, "workspace", "up", f.project, "--ide", "none")
+	f.expectNoAddedService(ctx)
+	gomega.Expect(f.service(ctx, composeApp)).To(gomega.Equal(app))
 	gomega.Expect(f.expectLimited(ctx, composeApp)).To(gomega.Equal(network))
 	gomega.Expect(f.expectLimited(ctx, composePeer)).To(gomega.Equal(network))
 	f.probePeers(ctx)
+	f.writeCompose("")
+}
 
-	ginkgo.By("starting an additional service without recreating the workspace")
-	f.writeCompose(composeExtra)
-	app := f.service(ctx, composeApp)
-	f.devsy(ctx, "workspace", "up", f.project, "--ide", "none")
-	gomega.Expect(f.service(ctx, composeApp)).To(gomega.Equal(app))
-	gomega.Expect(f.expectLimited(ctx, composeAdded)).To(gomega.Equal(network))
-
-	ginkgo.By("recreating the project with the limit on")
-	f.devsy(ctx, "workspace", "up", f.project, "--recreate", "--ide", "none")
-	gomega.Expect(f.service(ctx, composeApp)).NotTo(gomega.Equal(app))
-	for _, service := range []string{composeApp, composePeer, composeAdded} {
-		gomega.Expect(f.expectLimited(ctx, service)).To(gomega.Equal(network))
-	}
-	f.probeEgress(ctx, composeAdded)
-	f.probePeers(ctx)
+func (f composeFixture) expectNoAddedService(ctx context.Context) {
+	ids := f.docker(ctx, "ps", "-aq", "--filter", "label=com.docker.compose.project="+f.project,
+		"--filter", "label=com.docker.compose.service="+composeAdded)
+	gomega.Expect(ids).To(gomega.BeEmpty())
 }
 
 func (f composeFixture) liftLimit(
@@ -167,9 +171,6 @@ func (f composeFixture) liftLimit(
 	f.devsy(ctx, "workspace", "limit", f.project, "--off")
 	gomega.Expect(f.networks(ctx, composeApp)).To(gomega.Equal(originalApp))
 	gomega.Expect(f.networks(ctx, composePeer)).To(gomega.Equal(originalPeer))
-	addedNetworks := f.networks(ctx, composeAdded)
-	gomega.Expect(addedNetworks).To(gomega.HaveLen(1))
-	gomega.Expect(addedNetworks).To(gomega.HaveKey(f.project + "_common"))
 	gomega.Expect(f.docker(ctx, "inspect", "--format", "{{.State.Running}}", peer)).
 		To(gomega.Equal("false"))
 	f.docker(ctx, "exec", f.service(ctx, composeApp), "curl", "--noproxy", "*",

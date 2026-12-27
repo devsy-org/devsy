@@ -11,6 +11,7 @@ import (
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/driver/drivercreate"
 	"github.com/devsy-org/devsy/internal/language"
+	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/internal/workspacelogs"
 	"github.com/devsy-org/devsy/internal/wslg"
@@ -178,71 +179,22 @@ func (r *runner) Up(
 		reporter = status.Nop()
 	}
 	r.reporter = reporter
-	if err := r.prepareWSLg(ctx, options.CLIOptions); err != nil {
-		return nil, err
-	}
-	defer func() { r.wslgSnapshot = nil }()
-	selectionWarning := r.compatibilitySelectionWarning(
-		r.effectiveDevContainerSelection(options.CLIOptions),
-	)
-
-	log.Debugf(
-		"Up devcontainer for workspace %q with timeout %s",
-		r.workspaceConfig.Workspace.ID,
-		timeout,
-	)
-
-	substitutedConfig, substitutionContext, err := r.resolveUpConfig(ctx, reporter, options)
+	details, limited, err := r.findLimitedCompose(ctx, options.LimitedComposeProject)
 	if err != nil {
 		return nil, err
 	}
-	defer cleanupBuildInformation(substitutedConfig.Config)
-	defaultSelection := overlayConfigKind(substitutedConfig.Config) == overlayDefaultSelection
-	if err := r.checkRestrictedConfig(
-		substitutedConfig, options, substitutionContext.DevContainerID,
-	); err != nil {
-		return nil, err
+	if limited.Name() != "" {
+		return r.runLimitedCompose(
+			ctx,
+			&runContainerParams{options: options, timeout: timeout},
+			details,
+			limited,
+		)
 	}
-	if err := r.checkTrust(options.HostTrust, r.hostSettings(
-		substitutedConfig, substitutionContext.DevContainerID,
-	)); err != nil {
-		return nil, err
+	if details != nil && netlimit.HasLimitNetwork(details) {
+		options.RestrictHostAccess = true
 	}
-	if options.TrustCheckOnly {
-		return &config.Result{}, nil
-	}
-	if err := r.checkSelectionBeforeInitialize(
-		ctx,
-		substitutedConfig,
-		options,
-		defaultSelection,
-	); err != nil {
-		return nil, err
-	}
-	if err := r.runInitializePhase(ctx, reporter, substitutedConfig, options); err != nil {
-		return nil, err
-	}
-	if err := r.afterInitialize(ctx, substitutedConfig, options, defaultSelection); err != nil {
-		return nil, err
-	}
-	params := &runContainerParams{
-		parsedConfig:        substitutedConfig,
-		substitutionContext: substitutionContext,
-		options:             options,
-		timeout:             timeout,
-	}
-	return r.runContainerWithStatus(ctx, params, selectionWarning)
-}
-
-func validateUpRequest(r *runner, options UpOptions) error {
-	if err := pkgconfig.ValidateUserLabels(r.workspaceConfig.CLIOptions.IDLabels); err != nil {
-		return err
-	}
-	if r.workspaceConfig.CLIOptions.LifecycleTerminal != nil &&
-		options.LifecycleTerminalClient == nil {
-		return fmt.Errorf("lifecycle terminal request requires a lifecycle terminal client")
-	}
-	return nil
+	return r.up(ctx, options, timeout, reporter)
 }
 
 func (r *runner) Command(ctx context.Context, params CommandParams) error {
@@ -267,11 +219,95 @@ func (r *runner) Find(ctx context.Context) (*config.ContainerDetails, error) {
 	if err != nil {
 		return nil, fmt.Errorf("find dev container: %w", err)
 	}
+
 	return containerDetails, nil
 }
 
 func (r *runner) Logs(ctx context.Context, writer io.Writer) error {
 	return r.driver.GetDevContainerLogs(ctx, r.id, writer, writer)
+}
+
+func (r *runner) up(
+	ctx context.Context,
+	options UpOptions,
+	timeout time.Duration,
+	reporter status.Reporter,
+) (*config.Result, error) {
+	if err := r.prepareWSLg(ctx, options.CLIOptions); err != nil {
+		return nil, err
+	}
+	defer func() { r.wslgSnapshot = nil }()
+	selectionWarning := r.compatibilitySelectionWarning(
+		r.effectiveDevContainerSelection(options.CLIOptions),
+	)
+
+	log.Debugf(
+		"Up devcontainer for workspace %q with timeout %s",
+		r.workspaceConfig.Workspace.ID,
+		timeout,
+	)
+
+	substitutedConfig, substitutionContext, err := r.resolveUpConfig(ctx, reporter, options)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanupBuildInformation(substitutedConfig.Config)
+	params := &runContainerParams{
+		parsedConfig:        substitutedConfig,
+		substitutionContext: substitutionContext,
+		options:             options,
+		timeout:             timeout,
+	}
+	return r.upResolved(ctx, params, selectionWarning)
+}
+
+func (r *runner) upResolved(
+	ctx context.Context,
+	params *runContainerParams,
+	selectionWarning string,
+) (*config.Result, error) {
+	options := params.options
+	substitutedConfig, substitutionContext := params.parsedConfig, params.substitutionContext
+	defaultSelection := overlayConfigKind(substitutedConfig.Config) == overlayDefaultSelection
+	if err := r.checkRestrictedConfig(
+		substitutedConfig, options, substitutionContext.DevContainerID,
+	); err != nil {
+		return nil, err
+	}
+	if err := r.checkTrust(options.HostTrust, r.hostSettings(
+		substitutedConfig, substitutionContext.DevContainerID,
+	)); err != nil {
+		return nil, err
+	}
+	if options.TrustCheckOnly {
+		return &config.Result{}, nil
+	}
+	if err := r.checkSelectionBeforeInitialize(
+		ctx,
+		substitutedConfig,
+		options,
+		defaultSelection,
+	); err != nil {
+		return nil, err
+	}
+	if err := r.runInitializePhase(ctx, r.reporter, substitutedConfig, options); err != nil {
+		return nil, err
+	}
+	if err := r.afterInitialize(ctx, substitutedConfig, options, defaultSelection); err != nil {
+		return nil, err
+	}
+	return r.runContainerWithStatus(ctx, params, selectionWarning)
+}
+
+func validateUpRequest(r *runner, options UpOptions) error {
+	if err := pkgconfig.ValidateUserLabels(r.workspaceConfig.CLIOptions.IDLabels); err != nil {
+		return err
+	}
+	if r.workspaceConfig.CLIOptions.LifecycleTerminal != nil &&
+		options.LifecycleTerminalClient == nil {
+		return fmt.Errorf("lifecycle terminal request requires a lifecycle terminal client")
+	}
+	return nil
 }
 
 func (r *runner) runContainerWithStatus(
