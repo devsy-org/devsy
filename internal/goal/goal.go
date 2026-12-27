@@ -250,11 +250,7 @@ func prepare(ctx context.Context, task Task, opts Options) (prepared, error) {
 	}, nil
 }
 
-func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
-	p, err := prepare(ctx, task, opts)
-	if err != nil {
-		return nil, err
-	}
+func (p prepared) kept(pending *Record) *Record {
 	if record := savedRecord(p.dir, p.task, p.baseCommit); record != nil && !p.opts.Fresh {
 		_, _ = fmt.Fprintf(
 			p.opts.Progress,
@@ -262,9 +258,29 @@ func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
 			p.task.ID,
 			p.baseCommit[:10],
 		)
-		return record, nil
+		return record
+	}
+	if pending != nil && p.task.Answer != AnswerRelease {
+		_, _ = fmt.Fprintf(
+			p.opts.Progress,
+			"%s still waits for --answer %s\n",
+			p.task.ID,
+			AnswerRelease,
+		)
+		return pending
+	}
+	return nil
+}
+
+func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
+	p, err := prepare(ctx, task, opts)
+	if err != nil {
+		return nil, err
 	}
 	pending := pendingRelease(p)
+	if kept := p.kept(pending); kept != nil {
+		return kept, nil
+	}
 	release, err := claim(p.stateDir, p.dir, p.task.ID, pending)
 	if err != nil {
 		return nil, err
@@ -353,11 +369,15 @@ func withdraw(ctx context.Context, task Task, record *Record) {
 	if record.Outcome == OutcomeDelivered || record.Awaiting != "" {
 		return
 	}
-	record.Commit = ""
 	if record.Branch != "" && task.Deliver == DeliverMerge {
-		_, _ = git(ctx, task.Source, "update-ref", "-d", "refs/heads/"+record.Branch)
+		remove := []string{"update-ref", "-d", "refs/heads/" + record.Branch}
+		if record.Commit != "" {
+			remove = append(remove, record.Commit)
+		}
+		_, _ = git(ctx, task.Source, remove...)
 		record.Branch = ""
 	}
+	record.Commit = ""
 }
 
 func saveRecord(record *Record, dir string) error {

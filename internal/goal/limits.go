@@ -1,6 +1,7 @@
 package goal
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -51,7 +52,7 @@ func (l *loop) elapsed() time.Duration { return time.Since(l.record.StartedAt) }
 
 func (l *loop) timeLeft() time.Duration {
 	limit := time.Duration(l.record.Spent.LimitMinute) * time.Minute
-	if limit <= 0 {
+	if limit <= 0 || l.releasing {
 		return agentTimeout
 	}
 	return min(agentTimeout, limit-l.elapsed())
@@ -59,11 +60,14 @@ func (l *loop) timeLeft() time.Duration {
 
 func (l *loop) agentTime() time.Duration { return max(l.timeLeft(), time.Second) }
 
-func (l *loop) countAgentRun(logPath string) {
+func (l *loop) countAgentRun(logPath, command string) {
 	spent := l.record.Spent
 	spent.AgentRuns++
 	spent.Seconds = int(l.elapsed().Seconds())
 	raw, _ := os.ReadFile(logPath) //nolint:gosec // the log of the agent this run started
+	if command != "" {
+		raw = bytes.ReplaceAll(raw, []byte(command), nil)
+	}
 	matches := costPattern.FindAllSubmatch(raw, -1)
 	if len(matches) == 0 {
 		spent.Unreported++
@@ -97,7 +101,7 @@ func (l *loop) withinLimits() error {
 }
 
 func (l *loop) releaseNeedsYes() bool {
-	if l.task.Deliver != DeliverMerge || l.task.ReleaseUnasked || l.task.Answer == AnswerRelease {
+	if l.task.Deliver != DeliverMerge || l.task.ReleaseUnasked {
 		return false
 	}
 	return l.contract.Deploy != nil || l.contract.ConfirmRelease
@@ -120,13 +124,17 @@ func pendingRelease(p prepared) *Record {
 	record, err := readRecord(p.dir)
 	waiting := err == nil && record.Awaiting == awaitingRelease &&
 		record.Request == requestOf(p.task)
-	if !waiting || p.task.Answer != AnswerRelease || p.opts.Fresh {
+	if !waiting || p.opts.Fresh {
 		return nil
 	}
 	return record
 }
 
 func (l *loop) readopt() {
+	if l.task.Plan != nil {
+		l.adopt(*l.task.Plan)
+		return
+	}
 	raw, err := os.ReadFile(filepath.Join(l.dir, baselineFolder, "plan.json"))
 	if err != nil {
 		return
@@ -185,6 +193,7 @@ func (l *loop) resumeRelease(ctx context.Context, baseCommit string) error {
 	if err := l.stillAsChecked(ctx, baseCommit); err != nil {
 		return err
 	}
+	l.record.Awaiting, l.record.Question = "", ""
 	if err := l.openTarget(); err != nil {
 		return err
 	}
@@ -213,11 +222,11 @@ func (p prepared) resume(ctx context.Context, record *Record) (*Record, error) {
 	if record.Deployment == nil && record.Commit == "" {
 		return nil, errors.New("the saved record names nothing to release; run again with --fresh")
 	}
-	record.Awaiting, record.Question = "", ""
 	run := &loop{
 		task: p.task, stateDir: p.stateDir, dir: p.dir, work: filepath.Join(p.dir, "work"),
 		targetAt: p.opts.TargetDir, record: record, progress: p.opts.Progress, browser: browser,
 		wrap: p.opts.Wrap, beforeRelease: p.opts.beforeRelease, workspaces: map[string]string{},
+		releasing: true,
 	}
 	if err := settle(record, run.resumeRelease(ctx, p.baseCommit)); err != nil {
 		return nil, err

@@ -156,7 +156,9 @@ the report, then:
 devsy agent run ... --answer release
 ```
 
-with the same flags as before. The agent does not run again. Devsy builds the
+with the same flags as before. The agent does not run again. With different
+flags, or `--fresh`, it is a new run that stops and asks again, and running the
+same command without the answer shows the waiting result and changes nothing. Devsy builds the
 approved commit, puts it up, moves the base branch, makes it live, checks the
 live site and rolls back if a check fails. If the base branch or `goal/<name>`
 changed in between, it asks you to start over. `--release-without-asking` skips

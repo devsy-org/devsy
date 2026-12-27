@@ -67,6 +67,7 @@ type loop struct {
 	planned       map[string]bool
 	workspaces    map[string]string
 	beforeRelease func() error
+	releasing     bool
 	pictureCache  string
 	wrap          func(Target) Target
 }
