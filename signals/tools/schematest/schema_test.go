@@ -17,7 +17,7 @@ import (
 
 const (
 	root      = "../.."
-	schemaURL = "https://github.com/devsy-org/devsy-signals/schema/envelope.schema.json"
+	schemaURL = "https://github.com/devsy-org/devsy/signals/schema/envelope.schema.json"
 	goOnlyDir = "go_only"
 )
 
@@ -33,7 +33,7 @@ func compile(t *testing.T) *jsonschema.Schema {
 		require.NoError(t, err)
 		require.NoError(
 			t,
-			c.AddResource("https://github.com/devsy-org/devsy-signals/schema/"+name, doc),
+			c.AddResource("https://github.com/devsy-org/devsy/signals/schema/"+name, doc),
 		)
 	}
 	s, err := c.Compile(schemaURL)

@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devsy-org/devsy-runtime-sdk/runtimev1"
 	"github.com/devsy-org/devsy/internal/agent"
 	"github.com/devsy-org/devsy/internal/secretmask"
 	"github.com/devsy-org/devsy/pkg/provider"
+	"github.com/devsy-org/devsy/runtime-sdk/runtimev1"
 	"google.golang.org/protobuf/proto"
 )
 

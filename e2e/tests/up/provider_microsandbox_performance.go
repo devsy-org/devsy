@@ -31,7 +31,7 @@ const (
 	revisionEnv         = "DEVSY_TEST_RUNTIME_REVISION"
 	sdkVersionEnv       = "DEVSY_TEST_RUNTIME_SDK_VERSION"
 	performanceFile     = "provider-performance.json"
-	runtimeSDKModule    = "github.com/devsy-org/devsy-runtime-sdk"
+	runtimeSDKModule    = "github.com/devsy-org/devsy/runtime-sdk"
 	probeModeDirect     = "direct"
 	probeModeSupervised = "supervised"
 	performanceUpFresh  = "fresh"

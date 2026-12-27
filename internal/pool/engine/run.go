@@ -7,10 +7,10 @@ import (
 	"math"
 	"time"
 
-	"github.com/devsy-org/devsy-signals/attrkey"
-	"github.com/devsy-org/devsy-signals/envelope"
 	"github.com/devsy-org/devsy/internal/pool/provider"
 	"github.com/devsy-org/devsy/internal/pool/session"
+	"github.com/devsy-org/devsy/signals/attrkey"
+	"github.com/devsy-org/devsy/signals/envelope"
 )
 
 // ErrSpawnTimeout reports that the workspace did not start before its deadline.

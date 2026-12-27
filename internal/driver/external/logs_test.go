@@ -5,7 +5,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/devsy-org/devsy-runtime-sdk/conformance/fake"
+	"github.com/devsy-org/devsy/runtime-sdk/conformance/fake"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

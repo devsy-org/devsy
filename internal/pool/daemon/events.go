@@ -6,11 +6,11 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/devsy-org/devsy-signals/envelope"
 	"github.com/devsy-org/devsy/internal/pool/egress/channel"
 	"github.com/devsy-org/devsy/internal/pool/egress/events"
 	"github.com/devsy-org/devsy/internal/pool/engine"
 	"github.com/devsy-org/devsy/internal/pool/session"
+	"github.com/devsy-org/devsy/signals/envelope"
 )
 
 type eventChannels struct {

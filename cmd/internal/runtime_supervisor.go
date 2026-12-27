@@ -1,7 +1,7 @@
 package cmdinternal
 
 import (
-	"github.com/devsy-org/devsy-runtime-sdk/supervisor"
+	"github.com/devsy-org/devsy/runtime-sdk/supervisor"
 	"github.com/spf13/cobra"
 )
 

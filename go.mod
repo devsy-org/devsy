@@ -21,9 +21,9 @@ require (
 	github.com/containers/image/v5 v5.36.2
 	github.com/creack/pty v1.1.24
 	github.com/creativeprojects/go-selfupdate v1.6.0
-	github.com/devsy-org/devsy-runtime-sdk v1.6.0
-	github.com/devsy-org/devsy-signals v0.1.0-rc.2
 	github.com/devsy-org/devsy/logging v0.0.0-20261224063040-3a33b7c78ab6
+	github.com/devsy-org/devsy/runtime-sdk v0.0.0-20261227051000-2c7ea950bc82
+	github.com/devsy-org/devsy/signals v0.0.0-20261227051000-2c7ea950bc82
 	github.com/distribution/reference v0.6.0
 	github.com/docker/cli v29.8.2+incompatible
 	github.com/docker/docker v28.5.2+incompatible
@@ -35,7 +35,6 @@ require (
 	github.com/go-logr/zapr v1.3.0
 	github.com/gofrs/flock v0.13.1
 	github.com/golang-jwt/jwt/v5 v5.3.1
-	github.com/google/go-cmp v0.7.0
 	github.com/google/go-containerregistry v0.22.1
 	github.com/google/go-containerregistry/pkg/authn/kubernetes v0.0.0-20260731170845-2ea098f4b134
 	github.com/google/go-github/v92 v92.0.0
@@ -278,6 +277,7 @@ require (
 	github.com/golang/protobuf v1.5.4 // indirect
 	github.com/google/certificate-transparency-go v1.3.3 // indirect
 	github.com/google/gnostic-models v0.7.1 // indirect
+	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/go-github/v86 v86.0.0 // indirect
 	github.com/google/go-github/v89 v89.0.0 // indirect
 	github.com/google/go-querystring v1.2.0 // indirect
