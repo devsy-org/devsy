@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	devsyagent "github.com/devsy-org/devsy/internal/agent"
 	"github.com/devsy-org/devsy/internal/agent/delivery"
 	"github.com/devsy-org/devsy/internal/clierr"
 	"github.com/devsy-org/devsy/internal/daemon/agent"
@@ -27,6 +28,20 @@ import (
 )
 
 var dockerlessImage = "ghcr.io/devsy-org/dockerless:0.2.0"
+
+const dockerlessShellPath = "/.dockerless/bin/sh"
+
+// dockerlessEntrypoint waits until the agent has built the image, then lets the agent start it.
+var dockerlessEntrypoint = joinShellStatements(
+	startScriptTrapStatement,
+	"while [ ! -f "+devsyagent.DefaultImageConfigPath+" ]",
+	"do sleep 1",
+	"done",
+	fmt.Sprintf(
+		`exec "${%s:-/usr/local/bin/devsy}" internal agent container dockerless-start "$@"`,
+		pkgconfig.EnvAgentPath,
+	),
+)
 
 var defaultRecoveryImage = language.MapConfig[language.None].Image
 
@@ -1129,14 +1144,11 @@ func (r *runner) getDockerlessRunOptions(
 		User:       containerRootUser,
 		RemoteUser: effectiveRemoteUser(mergedConfig, buildInfo.Dockerless.User),
 		Dockerless: true,
-		Entrypoint: "/.dockerless/dockerless",
+		Entrypoint: dockerlessShellPath,
 		Cmd: []string{
-			"start",
-			"--wait",
-			"--entrypoint", "/.dockerless/bin/sh",
-			"--cmd", "-c",
-			"--cmd", GetStartScript(mergedConfig),
+			"-c", dockerlessEntrypoint, "-",
 			"--user", buildInfo.Dockerless.User,
+			"--", dockerlessShellPath, "-c", GetStartScript(mergedConfig), "-",
 		},
 		Env:         env,
 		CapAdd:      mergedConfig.CapAdd,
