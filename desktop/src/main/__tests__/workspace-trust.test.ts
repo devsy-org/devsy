@@ -20,8 +20,8 @@ describe("trustPrompt", () => {
     )
 
     expect(prompt?.message).toBe("Do you trust github.com/acme/api?")
-    expect(prompt?.detail).toContain("• run commands on this computer")
-    expect(prompt?.detail).toContain("• use your files")
+    expect(prompt?.detail).toContain("  run commands on this computer")
+    expect(prompt?.detail).toContain("  use your files")
     expect(prompt?.buttons).toEqual(["Cancel", "Trust and remember"])
     expect(prompt?.defaultId).toBe(0)
     expect(prompt?.cancelId).toBe(0)
@@ -33,7 +33,7 @@ describe("trustPrompt", () => {
     )
 
     expect(prompt?.message).toBe("Do you trust a b?")
-    expect(prompt?.detail).toContain("• run [2J this")
+    expect(prompt?.detail).toContain("  run [2J this")
   })
 
   it("says how many settings are not shown", () => {
