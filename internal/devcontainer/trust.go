@@ -2,6 +2,9 @@ package devcontainer
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io/fs"
 	"slices"
 
 	"github.com/devsy-org/devsy/internal/devcontainer/metadata"
@@ -69,6 +72,31 @@ func (r *runner) checkConfigTrust(
 		return nil
 	}
 	return rejectHostSettings(r.hostSettings(substituted, devContainerID))
+}
+
+func scopedExtends(options UpOptions) bool {
+	return options.RestrictHostAccess ||
+		options.HostTrust == trust.Ask
+}
+
+func (r *runner) checkExtendsScope(options UpOptions) error {
+	if !scopedExtends(options) {
+		return nil
+	}
+	selection := r.effectiveDevContainerSelection(options.CLIOptions)
+	err := restricted.CheckExtends(r.localWorkspaceFolder, selection.path)
+	switch {
+	case err == nil || errors.Is(err, fs.ErrNotExist):
+		return nil
+	case !errors.Is(err, config.ErrExtendsOutside):
+		return err
+	case options.RestrictHostAccess:
+		return fmt.Errorf("%w: %w", restricted.ErrHostAccess, err)
+	default:
+		return &trust.UntrustedError{
+			Settings: []string{"read a file or image outside the repository through extends"},
+		}
+	}
 }
 
 func (r *runner) hostSettings(
