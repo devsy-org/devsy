@@ -51,6 +51,7 @@ import {
 import LoadError from "$lib/components/LoadError.svelte"
 import { addTerminal } from "$lib/stores/terminals.js"
 import {
+  onTerminalExit,
   onTerminalOutput,
   terminalCreateSsh,
   terminalWrite,
@@ -556,6 +557,11 @@ async function openAgent(agent: LaunchableAgent) {
     ready.add(sessionId)
     prompted(sessionId)
   })
+  const exited = new Set<string>()
+  const stopExit = await onTerminalExit((sessionId) => {
+    exited.add(sessionId)
+    prompted(sessionId)
+  })
   try {
     const session = await handleConnect()
     if (!session) return
@@ -566,11 +572,17 @@ async function openAgent(agent: LaunchableAgent) {
       }
       setTimeout(resolve, SHELL_WAIT_MS)
     })
+    if (exited.has(session)) return
     await terminalWrite(
       session,
       Array.from(new TextEncoder().encode(`${agent.command}\r`)),
-    )
+    ).catch((error) => {
+      toasts.error(
+        `Could not start ${agent.name}: ${extractErrorMessage(error)}`,
+      )
+    })
   } finally {
+    stopExit()
     stop()
   }
 }
@@ -1103,6 +1115,7 @@ async function savePresentation() {
               workspaceId={id}
               workspaceUid={workspace.uid}
               operationRunId={$workspaceJobs[id]?.runId}
+              operationState={$workspaceJobs[id]?.state}
             />
           </div>
         {/if}

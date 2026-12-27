@@ -281,6 +281,9 @@ export function registerWorkspaceIpc(
         `${args.hours}h`,
         ...(args.onExpiry ? ["--on-expiry", args.onExpiry] : []),
       ])
+      await deps.refreshWorkspaces?.().catch((error) => {
+        mainLog.warn("[workspace-expire] workspace refresh failed", error)
+      })
     },
   )
 

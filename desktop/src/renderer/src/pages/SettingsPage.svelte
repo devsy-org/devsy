@@ -551,7 +551,7 @@ let section = $derived(
           </Select.Root>
         </div>
         <p class="text-xs text-muted-foreground">Direct terminal CLI commands use their own context default, which is Warn unless overridden.</p>
-        <p class="text-xs text-muted-foreground">These levels only affect diagnostic files. Build and lifecycle output is retained separately and shown under Logs > Setup and build history, whatever level is set here.</p>
+        <p class="text-xs text-muted-foreground">These levels only affect diagnostic files. Build and lifecycle output is retained separately and shown under Output > Setup and build history, whatever level is set here.</p>
         </div>
       </section>
       {/if}
