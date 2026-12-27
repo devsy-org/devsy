@@ -1,43 +1,129 @@
 <script lang="ts" module>
-const GROUPS = [
-  { label: "App", items: [{ href: "/settings", label: "General" }] },
+interface Entry {
+  href: string
+  label: string
+  keywords: string
+}
+
+const GROUPS: { label: string; items: Entry[] }[] = [
+  {
+    label: "App",
+    items: [
+      {
+        href: "/settings",
+        label: "General",
+        keywords:
+          "startup login build failure signing shortcuts keyboard launcher",
+      },
+      {
+        href: "/settings?section=appearance",
+        label: "Appearance",
+        keywords: "theme dark light scale zoom",
+      },
+      {
+        href: "/settings?section=notifications",
+        label: "Notifications",
+        keywords: "alerts tray",
+      },
+      {
+        href: "/settings?section=updates",
+        label: "Updates",
+        keywords: "version release channel beta what's new",
+      },
+    ],
+  },
   {
     label: "Workspaces",
     items: [
-      { href: "/providers", label: "Providers" },
-      { href: "/machines", label: "Machines" },
-      { href: "/variables", label: "Secrets and variables" },
-      { href: "/ssh-keys", label: "SSH keys" },
+      { href: "/providers", label: "Providers", keywords: "docker cloud" },
+      { href: "/machines", label: "Machines", keywords: "servers" },
+      {
+        href: "/variables",
+        label: "Secrets and variables",
+        keywords: "environment tokens passwords",
+      },
+      { href: "/ssh-keys", label: "SSH keys", keywords: "public private" },
+      {
+        href: "/settings?section=remote-access",
+        label: "Remote access",
+        keywords: "expose gateway",
+      },
     ],
   },
-  { label: "Advanced", items: [{ href: "/contexts", label: "Contexts" }] },
+  {
+    label: "Advanced",
+    items: [
+      { href: "/contexts", label: "Contexts", keywords: "profiles" },
+      {
+        href: "/settings?section=network",
+        label: "Network and proxy",
+        keywords: "http https no proxy",
+      },
+      {
+        href: "/settings?section=diagnostics",
+        label: "Diagnostics",
+        keywords: "logging log level",
+      },
+      {
+        href: "/settings?section=privacy",
+        label: "Privacy",
+        keywords: "usage data analytics secret security encryption",
+      },
+    ],
+  },
 ]
 
 const ALIASES = ["/secrets", "/env"]
+const PAGES = [
+  "/settings",
+  "/providers",
+  "/machines",
+  "/variables",
+  "/ssh-keys",
+  "/contexts",
+  ...ALIASES,
+]
 
 function under(path: string, href: string): boolean {
   return path === href || path.startsWith(`${href}/`)
 }
 
 export function isSettingsPath(path: string): boolean {
-  return [
-    ...GROUPS.flatMap((group) => group.items.map((item) => item.href)),
-    ...ALIASES,
-  ].some((href) => under(path, href))
+  return PAGES.some((page) => under(path, page))
 }
 </script>
 
 <script lang="ts">
-import { location } from "$lib/router.js"
+import { Input } from "$lib/components/ui/input/index.js"
+import { location, querystring } from "$lib/router.js"
+
+let search = $state("")
+
+let section = $derived(
+  new URLSearchParams($querystring ?? "").get("section") ?? "",
+)
+let groups = $derived.by(() => {
+  const needle = search.trim().toLowerCase()
+  return GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) =>
+      `${item.label} ${item.keywords}`.toLowerCase().includes(needle),
+    ),
+  })).filter((group) => group.items.length > 0)
+})
 
 function active(href: string): boolean {
-  if (href === "/variables" && ALIASES.includes($location)) return true
-  return under($location, href)
+  const [path, query] = href.split("?")
+  if (path === "/variables" && ALIASES.includes($location)) return true
+  if (path !== "/settings") return under($location, path)
+  const wanted = new URLSearchParams(query).get("section") ?? ""
+  return $location === path && section === wanted
 }
 </script>
 
-<nav aria-label="Settings" class="w-44 shrink-0 space-y-4 overflow-y-auto">
-  {#each GROUPS as group (group.label)}
+<nav aria-label="Settings" class="w-48 shrink-0 space-y-4 overflow-y-auto p-0.5">
+  <Input type="search" aria-label="Search settings" placeholder="Search settings" bind:value={search} class="h-8 text-sm" />
+  {#each groups as group (group.label)}
     <div class="space-y-0.5">
       <p class="px-2 pb-1 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">{group.label}</p>
       {#each group.items as item (item.href)}
@@ -50,5 +136,7 @@ function active(href: string): boolean {
         </a>
       {/each}
     </div>
+  {:else}
+    <p class="px-2 text-sm text-muted-foreground">No settings match.</p>
   {/each}
 </nav>
