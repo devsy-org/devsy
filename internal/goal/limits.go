@@ -66,7 +66,7 @@ func (l *loop) countAgentRun(logPath, command string) {
 	spent.Seconds = int(l.elapsed().Seconds())
 	raw, _ := os.ReadFile(logPath) //nolint:gosec // the log of the agent this run started
 	if command != "" {
-		raw = bytes.ReplaceAll(raw, []byte(command), nil)
+		raw = bytes.Replace(raw, []byte(command), nil, 1)
 	}
 	matches := costPattern.FindAllSubmatch(raw, -1)
 	if len(matches) == 0 {
@@ -193,7 +193,6 @@ func (l *loop) resumeRelease(ctx context.Context, baseCommit string) error {
 	if err := l.stillAsChecked(ctx, baseCommit); err != nil {
 		return err
 	}
-	l.record.Awaiting, l.record.Question = "", ""
 	if err := l.openTarget(); err != nil {
 		return err
 	}
@@ -204,6 +203,7 @@ func (l *loop) resumeRelease(ctx context.Context, baseCommit string) error {
 			return err
 		}
 	}
+	l.record.Awaiting, l.record.Question = "", ""
 	l.gate(finding{
 		attempt.Number,
 		"a person said yes to the release",

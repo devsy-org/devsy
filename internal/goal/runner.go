@@ -51,6 +51,9 @@ func quote(value string) string {
 }
 
 func (l *loop) runAgent(ctx context.Context, run agentRun) (agentResult, error) {
+	if err := l.withinLimits(); err != nil {
+		return agentResult{}, err
+	}
 	if !l.agentsOnHost() {
 		return l.runInWorkspace(ctx, run)
 	}
