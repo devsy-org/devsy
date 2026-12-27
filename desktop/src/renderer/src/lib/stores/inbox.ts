@@ -124,14 +124,18 @@ function taskItems(ws: Workspace, task: AgentTask | undefined): InboxItem[] {
 }
 
 function failedStartItems(ws: Workspace): InboxItem[] {
-  if (ws.status?.toLowerCase() !== "failed") return []
+  const status = ws.status?.toLowerCase()
+  if (status !== "failed" && status !== "notfound") return []
   return [
     {
       key: `failed-${ws.id}`,
       group: "waiting",
       kind: "problem",
       title: workspaceLabel(ws),
-      detail: "The last start failed",
+      detail:
+        status === "failed"
+          ? "The last start failed"
+          : "It has no container. Start it to create one",
       href: `/workspaces/${ws.id}`,
       action: "Open",
       workspace: ws,

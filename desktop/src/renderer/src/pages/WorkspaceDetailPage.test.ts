@@ -31,6 +31,7 @@ vi.mock("$lib/ipc/commands.js", async (importOriginal) => {
       jobs: {},
     })),
     workspaceLogsList: vi.fn(async () => []),
+    workspaceLogRuns: vi.fn(async () => null),
     workspaceLogRead: vi.fn(async () => ""),
     workspaceLogDelete: vi.fn(),
   }
@@ -165,6 +166,7 @@ describe("workspace detail presentation editing", () => {
 
   it("shows Expose remotely off and disabled for a workspace with no key access", async () => {
     render(WorkspaceDetailPage, { params: { id: "api" } })
+    await fireEvent.click(screen.getByRole("tab", { name: "Details" }))
     expect(
       screen.getByRole("heading", { name: "Expose remotely", level: 2 }),
     ).toBeTruthy()
