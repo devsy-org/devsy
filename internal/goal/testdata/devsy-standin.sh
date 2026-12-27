@@ -51,7 +51,7 @@ case "$operation" in
     'agent logs') cat "$state/stand-in.log" ;;
     'agent status')
         code=$(cat "$state/stand-in.exit")
-        status=done
+        status="done"
         if [ "$code" -eq 10 ]; then status=waiting; elif [ "$code" -ne 0 ]; then status=failed; fi
         printf '[{"name":"attempt-1","status":"%s","exitCode":%s}]\n' "$status" "$code"
         ;;
