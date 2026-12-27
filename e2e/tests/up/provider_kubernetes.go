@@ -139,6 +139,14 @@ var _ = ginkgo.Describe(
 			err = f.DevsySSHEchoTestString(ctx, tempDir)
 			framework.ExpectNoError(err)
 
+			// check if exec works
+			stdout, _, err := f.ExecCommandCapture(ctx, []string{
+				cmdWorkspace, compatibilityExecCommand, "--workspace-folder", tempDir,
+				"--", "cat", "test_file.txt",
+			})
+			framework.ExpectNoError(err)
+			gomega.Expect(stdout).To(gomega.Equal("test\n"))
+
 			// stop workspace
 			err = f.DevsyWorkspaceStop(ctx, tempDir)
 			framework.ExpectNoError(err)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 
@@ -37,6 +38,7 @@ func NewWorkspaceRuntime(
 		case boundDocker,
 			info.Agent.Driver == provider.ExternalDriver,
 			info.Agent.Driver == provider.MicrosandboxDriver,
+			info.Agent.Driver == provider.KubernetesDriver,
 			info.Agent.Driver == provider.DockerDriver && info.Agent.Local == "false":
 			if override != "" {
 				return nil, errors.New("--docker-path cannot override an agent-side runtime")
@@ -80,6 +82,12 @@ func (r *tunnelRuntime) FindRunning(
 	if err != nil {
 		return nil, err
 	}
+	// The workspace is already matched by ID, and not every driver records the
+	// runner label on its containers.
+	runnerLabels := devcconfig.GetDockerLabelForID(workspaceID)
+	idLabels = slices.DeleteFunc(slices.Clone(idLabels), func(label string) bool {
+		return slices.Contains(runnerLabels, label)
+	})
 	return validateTunnelExecResult(result, idLabels)
 }
 
