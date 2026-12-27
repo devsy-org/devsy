@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/devsy-org/devsy/internal/flags/names"
 )
 
 const (
@@ -59,7 +61,8 @@ func (l *loop) runAgent(ctx context.Context, run agentRun) (agentResult, error) 
 	}
 	env := slices.Concat(run.env, []string{"DEVSY_TASK=" + l.writerPrompt(run.env)})
 	res, err := runShell(ctx, command{
-		dir: run.dir, env: env, run: l.task.Agent, logPath: run.logPath, timeout: l.agentTime(),
+		dir: filepath.Join(run.dir, l.task.subpath), env: env, run: l.task.Agent,
+		logPath: run.logPath, timeout: l.agentTime(),
 	})
 	if err != nil {
 		return agentResult{}, err
@@ -72,30 +75,10 @@ func (l *loop) agentsOnHost() bool {
 }
 
 func (l *loop) projectState(ctx context.Context) (string, error) {
-	return treeState(ctx, l.baseDir)
-}
-
-func treeState(ctx context.Context, dir string) (string, error) {
-	head, err := git(ctx, dir, "rev-parse", "HEAD")
-	if err != nil {
+	if err := l.stageCheckout(ctx, l.baseDir, l.record.BaseCommit, "-A"); err != nil {
 		return "", err
 	}
-	index, err := os.CreateTemp("", "goal-state-index-")
-	if err != nil {
-		return "", err
-	}
-	_ = index.Close()
-	_ = os.Remove(index.Name())
-	defer func() { _ = os.Remove(index.Name()) }()
-	env := []string{"GIT_INDEX_FILE=" + index.Name()}
-	if _, err := gitEnv(ctx, dir, env, "read-tree", "HEAD"); err != nil {
-		return "", err
-	}
-	if _, err := gitEnv(ctx, dir, env, "add", "-A", "."); err != nil {
-		return "", err
-	}
-	tree, err := gitEnv(ctx, dir, env, "write-tree")
-	return head + " " + tree, err
+	return l.captureGit(ctx, l.baseDir, "write-tree")
 }
 
 func (l *loop) untouched(ctx context.Context, before string) (string, error) {
@@ -104,8 +87,7 @@ func (l *loop) untouched(ctx context.Context, before string) (string, error) {
 		return "", err
 	}
 	if after != before {
-		status, _ := git(ctx, l.baseDir, "status", "--porcelain")
-		return "the planner changed or committed project files, which it may not do: " + status, nil
+		return "the planner changed project files, which it may not do", nil
 	}
 	return "", nil
 }
@@ -163,12 +145,17 @@ func (l *loop) planOnHost(ctx context.Context, env []string, logPath string) (re
 }
 
 func (l *loop) prepareTools(dir string, env []string) error {
-	tools := filepath.Join(dir, filepath.FromSlash(toolsDir))
-	if err := os.MkdirAll(tools, 0o750); err != nil {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	tools := filepath.FromSlash(toolsDir)
+	if err := root.MkdirAll(tools, 0o750); err != nil {
 		return err
 	}
 	//nolint:gosec // the workspace's own user must be able to write the plan here
-	if err := os.Chmod(tools, 0o777); err != nil {
+	if err := root.Chmod(tools, 0o777); err != nil {
 		return err
 	}
 	var lines []string
@@ -176,9 +163,10 @@ func (l *loop) prepareTools(dir string, env []string) error {
 		name, value, _ := strings.Cut(entry, "=")
 		lines = append(lines, "export "+name+"="+quote(value))
 	}
-	if err := writeEvidence(
+	if err := root.WriteFile(
 		filepath.Join(tools, "task.env"),
 		[]byte(strings.Join(lines, "\n")+"\n"),
+		0o644,
 	); err != nil {
 		return err
 	}
@@ -188,7 +176,11 @@ func (l *loop) prepareTools(dir string, env []string) error {
 			return err
 		}
 		//nolint:gosec // the workspace's own user must be able to run it
-		if err := os.WriteFile(filepath.Join(tools, filepath.Base(tool)), raw, 0o755); err != nil {
+		if err := root.WriteFile(
+			filepath.Join(tools, filepath.Base(tool)),
+			raw,
+			0o755,
+		); err != nil {
 			return err
 		}
 	}
@@ -220,8 +212,8 @@ func (l *loop) upArgs(dir, workspace string) []string {
 	if l.task.Workspace.FallbackImage != "" {
 		up = append(up, "--fallback-image", l.task.Workspace.FallbackImage)
 	}
-	if l.task.Workspace.Provider != "" {
-		up = append(up, "--provider", l.task.Workspace.Provider)
+	if l.origin != "" {
+		up = append(up, names.Flag(names.RestrictHostAccess))
 	}
 	return up
 }
@@ -362,8 +354,12 @@ func (l *loop) agentStart(workspace string, spec agentSpec) []string {
 	if spec.command == "" {
 		args = append(args, "--agent", spec.agent)
 	} else {
+		command := ". " + toolsDir + "/task.env; "
+		if l.task.subpath != "" && spec.name != planTaskName {
+			command += "cd " + quote(l.task.subpath) + " || exit; "
+		}
 		args = append(args,
-			"--agent", spec.agent+"=. "+toolsDir+"/task.env; "+spec.command,
+			"--agent", spec.agent+"="+command+spec.command,
 			"--waiting-exit", fmt.Sprint(agentAskExit))
 	}
 	for _, variable := range l.task.PassEnv {
@@ -420,7 +416,12 @@ func (l *loop) workspacePlan(ctx context.Context, before string, logs result) (r
 	if problem != "" {
 		return result{Exit: 1, Output: problem}, nil
 	}
-	raw, readErr := os.ReadFile(filepath.Join(l.baseDir, filepath.FromSlash(workspacePlanFile)))
+	root, err := os.OpenRoot(l.baseDir)
+	if err != nil {
+		return result{}, err
+	}
+	defer func() { _ = root.Close() }()
+	raw, readErr := root.ReadFile(filepath.FromSlash(workspacePlanFile))
 	if errors.Is(readErr, os.ErrNotExist) {
 		return result{Exit: 1, Output: "the planner wrote no plan: " + logs.lastLine()}, nil
 	}
@@ -428,9 +429,12 @@ func (l *loop) workspacePlan(ctx context.Context, before string, logs result) (r
 }
 
 func (l *loop) devsyCommand(args ...string) string {
-	quoted := []string{quote(l.devsyBinary())}
+	quoted := []string{"DEVSY_CONTEXT=", "DEVSY_PROVIDER=", quote(l.devsyBinary())}
 	if l.task.Workspace.Context != "" {
 		quoted = append(quoted, "--context", quote(l.task.Workspace.Context))
+	}
+	if l.task.Workspace.Provider != "" {
+		quoted = append(quoted, "--provider", quote(l.task.Workspace.Provider))
 	}
 	for _, arg := range args {
 		quoted = append(quoted, quote(arg))

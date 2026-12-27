@@ -2,7 +2,6 @@ package up
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -200,9 +199,7 @@ func (cmd *UpCmd) gitInspectionEnv() []string {
 	if username == "" {
 		username = gitTokenUsernameForHost(host)
 	}
-	credential := base64.StdEncoding.EncodeToString([]byte(username + ":" + cmd.GitToken.Token))
-	key := "http.https://" + host + "/.extraHeader"
-	return gitpkg.AppendGitConfig(env, key, "Authorization: Basic "+credential)
+	return gitpkg.HTTPBasicEnv(env, "https://"+host+"/", username, cmd.GitToken.Token)
 }
 
 func validateBootstrapSecretReference(

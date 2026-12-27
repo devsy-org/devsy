@@ -8,9 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/devsy-org/devsy/internal/atomicfile"
 )
 
 type releaseJournal struct {
+	Repository string `json:"repository,omitempty"`
+	Remote     bool   `json:"remote,omitempty"`
 	Base       string `json:"base"`
 	BaseCommit string `json:"baseCommit"`
 	Commit     string `json:"commit"`
@@ -21,26 +25,12 @@ func journalPath(stateDir, id string) string {
 	return filepath.Join(stateDir, id+".releasing.json")
 }
 
-func interruptedRelease(ctx context.Context, stateDir string, task Task) error {
-	raw, err := os.ReadFile(journalPath(stateDir, task.ID))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+func (p prepared) interruptedRelease(ctx context.Context) error {
+	journal, err := p.readJournal()
 	if err != nil {
 		return err
 	}
-	var journal releaseJournal
-	if err := json.Unmarshal(raw, &journal); err != nil {
-		return fmt.Errorf("read %s: %w", journalPath(stateDir, task.ID), err)
-	}
-	now, _ := git(ctx, task.Source, "rev-parse", "--verify", headsPrefix+journal.Base)
-	where := "the base is somewhere else (" + now + ")"
-	switch now {
-	case journal.Commit:
-		where = "the base already points at the change"
-	case journal.BaseCommit:
-		where = "the base still points at the commit before the change"
-	}
+	where := p.releaseLocation(ctx, journal)
 	return ask(
 		fmt.Sprintf(
 			"an earlier run of this task was stopped while it was releasing %s (commit %s); %s, "+
@@ -49,15 +39,61 @@ func interruptedRelease(ctx context.Context, stateDir string, task Task) error {
 	)
 }
 
+func (p prepared) readJournal() (releaseJournal, error) {
+	var journal releaseJournal
+	root, err := os.OpenRoot(p.stateDir)
+	if err != nil {
+		return journal, err
+	}
+	defer func() { _ = root.Close() }()
+	path := journalPath(p.stateDir, p.task.ID)
+	raw, err := root.ReadFile(filepath.Base(path))
+	if err != nil {
+		return journal, err
+	}
+	if err := json.Unmarshal(raw, &journal); err != nil {
+		return journal, fmt.Errorf("read %s: %w", path, err)
+	}
+	return journal, nil
+}
+
+func (p prepared) releaseLocation(ctx context.Context, journal releaseJournal) string {
+	switch now, ok := p.journalTip(ctx, journal); {
+	case !ok:
+		return "the base could not be confirmed"
+	case now != "" && now == journal.Commit:
+		return "the base already points at the change"
+	case now != "" && now == journal.BaseCommit:
+		return "the base still points at the commit before the change"
+	default:
+		return "the base no longer points at either commit"
+	}
+}
+
+func (p prepared) journalTip(ctx context.Context, journal releaseJournal) (string, bool) {
+	if journal.Repository != "" && journal.Repository != p.task.Source {
+		return "", false
+	}
+	ref := headsPrefix + journal.Base
+	if journal.Remote {
+		if p.remote == nil {
+			return "", false
+		}
+		ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+		defer cancel()
+		now, err := p.remote.tip(ctx, ref)
+		return now, err == nil
+	}
+	now, err := git(ctx, p.task.Source, "rev-parse", "--verify", ref)
+	return now, err == nil
+}
+
 func (l *loop) deliver(ctx context.Context, attempt Attempt) error {
+	if err := l.withinLimits(); err != nil {
+		return err
+	}
 	branch := "goal/" + l.task.ID
-	if _, err := git(
-		ctx,
-		l.task.Source,
-		gitUpdateRef,
-		headsPrefix+branch,
-		attempt.Commit,
-	); err != nil {
+	if err := l.saveBranch(ctx, branch, attempt.Commit); err != nil {
 		return fmt.Errorf("bring the change back as %s: %w", branch, err)
 	}
 	l.record.Branch = branch
@@ -77,6 +113,9 @@ func (l *loop) deliver(ctx context.Context, attempt Attempt) error {
 		return nil
 	}
 	if l.releaseNeedsYes() {
+		if err := l.withinLimits(); err != nil {
+			return err
+		}
 		return l.waitForYes(attempt)
 	}
 	return l.release(ctx, attempt)
@@ -84,6 +123,8 @@ func (l *loop) deliver(ctx context.Context, attempt Attempt) error {
 
 func (l *loop) moveBase(ctx context.Context, attempt Attempt) error {
 	journal, err := json.Marshal(releaseJournal{
+		Repository: l.task.Source,
+		Remote:     l.remote != nil,
 		Base:       l.task.Base,
 		BaseCommit: l.record.BaseCommit,
 		Commit:     attempt.Commit,
@@ -92,36 +133,54 @@ func (l *loop) moveBase(ctx context.Context, attempt Attempt) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(journalPath(l.stateDir, l.task.ID), journal, 0o600); err != nil {
+	if err := atomicfile.Write(journalPath(l.stateDir, l.task.ID), journal, 0o600); err != nil {
 		return err
 	}
+	l.journalWritten = true
 	if l.beforeRelease != nil {
 		if err := l.beforeRelease(); err != nil {
+			l.unrecovered = true
 			return err
 		}
 	}
 	const name = "base has not moved since the checks ran"
-	ref := headsPrefix + l.task.Base
-	if _, err := git(
-		ctx,
-		l.task.Source,
-		gitUpdateRef,
-		ref,
-		attempt.Commit,
-		l.record.BaseCommit,
-	); err != nil {
+	if err := l.changeBase(ctx, attempt.Commit, l.record.BaseCommit); err != nil {
 		l.gate(finding{attempt.Number, name, CheckerHost, false, err.Error()})
+		if l.remote != nil {
+			return l.afterFailedPush(ctx, attempt, err)
+		}
 		if stuck := l.afterFailedMove(ctx, attempt); stuck != nil {
 			return stuck
 		}
-		return reject(
-			"the base moved while the change was being checked, so the evidence no longer describes " +
-				"what would be delivered; run again on the new base",
-		)
+		return remoteMoved()
 	}
 	now := l.task.Base + " now at " + attempt.Commit[:shortCommit]
 	l.gate(finding{attempt.Number, name, CheckerHost, true, now})
 	return nil
+}
+
+func remoteMoved() error {
+	return reject(
+		"the base moved while the change was being checked, so the evidence no longer describes " +
+			"what would be delivered; run again on the new base",
+	)
+}
+
+func (l *loop) afterFailedPush(ctx context.Context, attempt Attempt, cause error) error {
+	if errors.Is(cause, errRemoteMoved) {
+		return remoteMoved()
+	}
+	ctx, cancel := recovery(ctx)
+	defer cancel()
+	tip, err := l.remote.tip(ctx, l.remote.ref)
+	if err == nil && tip == attempt.Commit && l.restoreBase(ctx, attempt) == nil {
+		return reject("the push failed and the base was put back: " + cause.Error())
+	}
+	l.unrecovered = true
+	return ask(
+		"the push outcome is uncertain; the remote may still finish processing it",
+		"Check where "+l.task.Base+" points, then run again with --fresh?",
+	)
 }
 
 func (l *loop) afterFailedMove(ctx context.Context, attempt Attempt) error {
@@ -150,14 +209,16 @@ func (l *loop) contains(ctx context.Context, tip, commit string) bool {
 }
 
 func (l *loop) restoreBase(ctx context.Context, attempt Attempt) error {
-	_, err := git(
-		ctx,
-		l.task.Source,
-		gitUpdateRef,
-		headsPrefix+l.task.Base,
-		l.record.BaseCommit,
-		attempt.Commit,
-	)
+	return l.changeBase(ctx, l.record.BaseCommit, attempt.Commit)
+}
+
+func (l *loop) changeBase(ctx context.Context, to, from string) error {
+	if l.remote != nil {
+		pushCtx, cancel := context.WithTimeout(ctx, commandTimeout)
+		defer cancel()
+		return l.remote.move(pushCtx, to, from)
+	}
+	_, err := git(ctx, l.task.Source, gitUpdateRef, headsPrefix+l.task.Base, to, from)
 	return err
 }
 
@@ -191,11 +252,10 @@ func (l *loop) failedPromotion(ctx context.Context, attempt Attempt, cause error
 }
 
 func (l *loop) release(ctx context.Context, attempt Attempt) error {
-	defer func() {
-		if !l.unrecovered {
-			_ = os.Remove(journalPath(l.stateDir, l.task.ID))
-		}
-	}()
+	if err := l.withinLimits(); err != nil {
+		return err
+	}
+	defer func() { l.record.releaseSettled = l.journalWritten && !l.unrecovered }()
 	if err := l.moveBase(ctx, attempt); err != nil {
 		return err
 	}

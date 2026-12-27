@@ -14,6 +14,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/devsy-org/devsy/internal/atomicfile"
+	"github.com/gofrs/flock"
 )
 
 const (
@@ -36,7 +39,7 @@ func LoadTask(path string) (Task, error) {
 }
 
 func missingField(task Task) bool {
-	return task.Goal == "" || task.Source == "" || task.Base == "" ||
+	return task.Goal == "" || task.Source == "" ||
 		(task.Agent == "" && task.AgentName == "")
 }
 
@@ -90,7 +93,7 @@ func Normalize(task Task) (Task, error) {
 		return task, errors.New(problem)
 	}
 	if missingField(task) {
-		return task, errors.New("goal, source, base and agent are required")
+		return task, errors.New("goal, source and agent are required")
 	}
 	if problem := agentsNeedCommands(task); problem != "" {
 		return task, errors.New(problem)
@@ -126,6 +129,9 @@ func requestOf(task Task) string {
 	if err != nil {
 		return ""
 	}
+	if task.subpath != "" {
+		raw = append(append(raw, 0), task.subpath...)
+	}
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
@@ -148,11 +154,13 @@ func savedRecord(dir string, task Task, baseCommit string) *Record {
 }
 
 type Options struct {
-	StateDir  string
-	TargetDir string
-	Fresh     bool
-	Progress  io.Writer
-	Wrap      func(Target) Target
+	StateDir        string
+	TargetDir       string
+	Fresh           bool
+	Progress        io.Writer
+	Wrap            func(Target) Target
+	SourceWorkspace WorkspaceAccess
+	ReleaseApproved bool
 
 	beforeRelease func() error
 	pictureCache  string
@@ -186,30 +194,32 @@ func claim(stateDir, id string) (func(), error) {
 	if err := os.MkdirAll(stateDir, 0o750); err != nil {
 		return nil, err
 	}
-	lockPath := filepath.Join(stateDir, id+".lock")
-	//nolint:gosec // the lock file sits in the state folder under a checked id
-	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	lock := flock.New(filepath.Join(stateDir, id+".lock"))
+	locked, err := lock.TryLock()
 	if err != nil {
-		return nil, fmt.Errorf(
-			"task %s is already running here (remove %s if it is not): %w",
-			id,
-			lockPath,
-			err,
-		)
+		return nil, err
 	}
-	_ = lock.Close()
-	return func() { _ = os.Remove(lockPath) }, nil
+	if !locked {
+		return nil, fmt.Errorf("task %s is already running here", id)
+	}
+	return func() { _ = lock.Unlock() }, nil
 }
 
 type prepared struct {
-	task       Task
-	opts       Options
-	stateDir   string
-	dir        string
-	baseCommit string
+	task        Task
+	opts        Options
+	stateDir    string
+	dir         string
+	baseCommit  string
+	origin      string
+	remote      *remoteBase
+	trustSource string
+	previous    *Record
+	recovering  bool
+	startedAt   time.Time
 }
 
-func prepare(ctx context.Context, task Task, opts Options) (prepared, error) {
+func prepare(task Task, opts Options) (prepared, error) {
 	task, err := Normalize(task)
 	if err != nil {
 		return prepared{}, err
@@ -221,45 +231,44 @@ func prepare(ctx context.Context, task Task, opts Options) (prepared, error) {
 	if err != nil {
 		return prepared{}, err
 	}
-	if task.Source, err = filepath.Abs(task.Source); err != nil {
-		return prepared{}, err
-	}
 	if opts.TargetDir == "" {
 		opts.TargetDir = filepath.Join(stateDir, "target")
 	}
-	baseCommit, err := git(ctx, task.Source, "rev-parse", "--verify", task.Base+"^{commit}")
-	if err != nil {
-		return prepared{}, err
-	}
-	if err := errors.Join(
-		refuseCheckedOutMerge(ctx, task), refuseCheckedOutResult(ctx, task),
-	); err != nil {
-		return prepared{}, err
-	}
 	return prepared{
-		task: task, opts: opts, stateDir: stateDir,
-		dir: filepath.Join(stateDir, task.ID), baseCommit: baseCommit,
+		task: task, opts: opts, stateDir: stateDir, dir: filepath.Join(stateDir, task.ID),
+		startedAt: time.Now().UTC(),
 	}, nil
 }
 
-func claimed(ctx context.Context, p *prepared) (kept, pending *Record, err error) {
-	if p.baseCommit, err = git(
-		ctx, p.task.Source, "rev-parse", "--verify", p.task.Base+"^{commit}",
-	); err != nil {
-		return nil, nil, err
+func (p *prepared) claimSource(ctx context.Context) error {
+	_, err := os.Stat(journalPath(p.stateDir, p.task.ID))
+	p.recovering = !p.opts.Fresh && !errors.Is(err, os.ErrNotExist)
+	if err := p.loadSource(ctx); err != nil {
+		return err
 	}
-	pending = pendingRelease(*p)
-	if kept = p.kept(pending); kept != nil || pending != nil {
-		return kept, pending, nil
+	if p.recovering {
+		return nil
 	}
-	if err := os.RemoveAll(p.dir); err != nil {
-		return nil, nil, err
+	return errors.Join(refuseCheckedOutMerge(ctx, p.task), refuseCheckedOutResult(ctx, p.task))
+}
+
+func (p *prepared) startRecord(ctx context.Context) (kept, pending *Record, err error) {
+	if !p.recovering {
+		p.previous, _ = readRecord(p.dir)
+		pending = pendingRelease(p)
+		if kept = p.kept(ctx, pending); kept != nil || pending != nil {
+			return kept, pending, nil
+		}
+		if err := os.RemoveAll(p.dir); err != nil {
+			return nil, nil, err
+		}
 	}
 	return nil, nil, os.MkdirAll(p.dir, 0o750)
 }
 
-func (p prepared) kept(pending *Record) *Record {
-	if record := savedRecord(p.dir, p.task, p.baseCommit); record != nil && !p.opts.Fresh {
+func (p prepared) kept(ctx context.Context, pending *Record) *Record {
+	if record := savedRecord(p.dir, p.task, p.baseCommit); record != nil && !p.opts.Fresh &&
+		p.branchStillExists(ctx, record) {
 		_, _ = fmt.Fprintf(
 			p.opts.Progress,
 			"returning the saved record for %s on %s\n",
@@ -268,7 +277,7 @@ func (p prepared) kept(pending *Record) *Record {
 		)
 		return record
 	}
-	if pending != nil && p.task.Answer != AnswerRelease {
+	if pending != nil && !p.releaseApproved() {
 		_, _ = fmt.Fprintf(
 			p.opts.Progress,
 			"%s still waits for --answer %s\n",
@@ -280,8 +289,15 @@ func (p prepared) kept(pending *Record) *Record {
 	return nil
 }
 
+func (p prepared) releaseApproved() bool {
+	if p.remote != nil {
+		return p.opts.ReleaseApproved
+	}
+	return p.task.Answer == AnswerRelease
+}
+
 func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
-	p, err := prepare(ctx, task, opts)
+	p, err := prepare(task, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +306,22 @@ func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
 		return nil, err
 	}
 	defer release()
-	kept, pending, err := claimed(ctx, &p)
+	defer func() {
+		if p.remote != nil {
+			p.remote.close()
+		}
+	}()
+	if err := p.claimSource(ctx); err != nil {
+		return nil, err
+	}
+	return p.run(ctx)
+}
+
+func (p prepared) run(ctx context.Context) (*Record, error) {
+	kept, pending, err := p.startRecord(ctx)
+	if kept != nil {
+		p.describeBranch(ctx, kept)
+	}
 	if err != nil || kept != nil {
 		return kept, err
 	}
@@ -298,8 +329,16 @@ func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := saveRecord(record, p.dir); err != nil {
+	p.describeBranch(ctx, record)
+	if err := p.persist(ctx, record); err != nil {
 		return nil, err
+	}
+	return record, nil
+}
+
+func (p prepared) persist(ctx context.Context, record *Record) error {
+	if err := saveRecord(record, p.dir); err != nil {
+		return err
 	}
 	if err := attachEvidence(context.WithoutCancel(ctx), p.task.Source, p.dir, record); err != nil {
 		_, _ = fmt.Fprintf(
@@ -308,12 +347,24 @@ func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
 			err,
 		)
 		record.EvidenceRef = ""
-		return record, saveRecord(record, p.dir)
+		if err := saveRecord(record, p.dir); err != nil {
+			return err
+		}
 	}
-	return record, nil
+	if record.releaseSettled {
+		if err := os.Remove(journalPath(p.stateDir, p.task.ID)); !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (p prepared) finish(ctx context.Context, pending *Record) (*Record, error) {
+	if p.recovering {
+		if record, err := readRecord(p.dir); err == nil {
+			return record, settle(record, p.interruptedRelease(ctx))
+		}
+	}
 	if pending != nil {
 		return p.resume(ctx, pending)
 	}
@@ -321,34 +372,39 @@ func (p prepared) finish(ctx context.Context, pending *Record) (*Record, error) 
 }
 
 func (p prepared) work(ctx context.Context) (*Record, error) {
-	browser, err := findBrowser()
-	if err != nil {
-		return nil, err
-	}
 	record := &Record{
 		ID: p.task.ID, Goal: p.task.Goal, BaseCommit: p.baseCommit, EvidenceDir: p.dir,
 		Request:   requestOf(p.task),
-		StartedAt: time.Now().UTC(), Gates: []Gate{},
+		StartedAt: p.startedAt, Gates: []Gate{},
 	}
 	run := &loop{
 		task: p.task, stateDir: p.stateDir, dir: p.dir, work: filepath.Join(p.dir, "work"),
-		targetAt: p.opts.TargetDir, record: record, progress: p.opts.Progress, browser: browser,
+		targetAt: p.opts.TargetDir, record: record, progress: p.opts.Progress,
 		wrap: p.opts.Wrap, beforeRelease: p.opts.beforeRelease, workspaces: map[string]string{},
-		pictureCache: p.opts.pictureCache,
+		pictureCache: p.opts.pictureCache, remote: p.remote, origin: p.origin,
+		trustSource: p.trustSource, previous: p.previous,
 	}
 	record.Writer = run.writerName()
 	if p.opts.Fresh {
 		_ = os.Remove(journalPath(p.stateDir, p.task.ID))
 	}
-	err = interruptedRelease(ctx, p.stateDir, p.task)
-	if err == nil {
-		err = run.run(ctx)
-	}
-	if err := settle(record, err); err != nil {
+	if err := settle(record, p.checkAndRun(ctx, run)); err != nil {
 		return nil, err
 	}
 	withdraw(ctx, p.task, record)
 	return record, nil
+}
+
+func (p prepared) checkAndRun(ctx context.Context, run *loop) error {
+	if p.recovering {
+		return p.interruptedRelease(ctx)
+	}
+	browser, err := findBrowser()
+	if err != nil {
+		return err
+	}
+	run.browser = browser
+	return run.run(ctx)
 }
 
 func settle(record *Record, err error) error {
@@ -383,7 +439,7 @@ func withdraw(ctx context.Context, task Task, record *Record) {
 			remove = append(remove, record.Commit)
 		}
 		_, _ = git(ctx, task.Source, remove...)
-		record.Branch = ""
+		record.Branch, record.Repository, record.MergeCommand = "", "", ""
 	}
 	record.Commit = ""
 }
@@ -393,10 +449,10 @@ func saveRecord(record *Record, dir string) error {
 	if err != nil {
 		return err
 	}
-	if err := writeEvidence(filepath.Join(dir, recordFile), append(raw, '\n')); err != nil {
+	if err := writeReport(record, dir); err != nil {
 		return err
 	}
-	return writeReport(record, dir)
+	return atomicfile.Write(filepath.Join(dir, recordFile), append(raw, '\n'), 0o644)
 }
 
 func writeEvidence(path string, content []byte) error {

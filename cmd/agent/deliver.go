@@ -2,30 +2,25 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/devsy-org/devsy/internal/agenttask"
 	"github.com/devsy-org/devsy/internal/batch"
 	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/goal"
 )
 
 const (
-	maxBundleBytes = 2 << 30
-	bundleTimeout  = 15 * time.Minute
-	branchRefs     = "refs/heads/"
+	bundleTimeout = 15 * time.Minute
+	branchRefs    = "refs/heads/"
 )
 
-var errBundleTooLarge = errors.New("the result is larger than 2 GiB and was not brought over")
-
 type receiver struct {
-	repo     string
-	explicit bool
+	repo string
 }
 
 func findReceiver(ctx context.Context, source string) (*receiver, error) {
@@ -33,9 +28,16 @@ func findReceiver(ctx context.Context, source string) (*receiver, error) {
 	if !explicit {
 		source = "."
 	}
-	top, err := batch.GitOutput(ctx, batch.GitCall{Dir: source}, "rev-parse", "--show-toplevel")
-	if err == nil {
-		return &receiver{repo: strings.TrimSpace(top), explicit: explicit}, nil
+	repo := batch.GitCall{Dir: source}
+	if top, err := batch.GitOutput(ctx, repo, "rev-parse", "--show-toplevel"); err == nil {
+		return &receiver{repo: top}, nil
+	}
+	if bare, _ := batch.GitOutput(ctx, repo, "rev-parse", "--is-bare-repository"); bare == "true" {
+		dir, err := batch.GitOutput(ctx, repo, "rev-parse", "--absolute-git-dir")
+		if err != nil {
+			return nil, err
+		}
+		return &receiver{repo: dir}, nil
 	}
 	if explicit {
 		return nil, fmt.Errorf("%s is not a git repository", source)
@@ -60,8 +62,8 @@ func (r *receiver) reaches(ctx context.Context, commit string) bool {
 	if commit == "" {
 		return false
 	}
-	refs, err := r.git(ctx, "for-each-ref", "--count=1", "--contains", commit)
-	return err == nil && refs != ""
+	_, err := r.git(ctx, "cat-file", "-e", commit+"^{commit}")
+	return err == nil
 }
 
 func (r *receiver) free(ctx context.Context, branch string, state *agenttask.State) error {
@@ -79,33 +81,13 @@ func (r *receiver) free(ctx context.Context, branch string, state *agenttask.Sta
 	)
 }
 
-type limitedWriter struct {
-	out  io.Writer
-	left int64
-}
-
-func (w *limitedWriter) Write(p []byte) (int, error) {
-	if int64(len(p)) > w.left {
-		return 0, errBundleTooLarge
-	}
-	w.left -= int64(len(p))
-	return w.out.Write(p)
-}
-
-func (c *client) bundle(ctx context.Context, target [2]string, have, path string) error {
-	file, err := os.OpenFile( //nolint:gosec // G304: our own temporary file
-		path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600,
-	)
-	if err != nil {
-		return err
-	}
+func (c *client) bundle(ctx context.Context, target [2]string, have string, out io.Writer) error {
 	request := call{workspace: target[0], args: []string{"bundle"}}
 	if have != "" {
 		request.args = append(request.args, "--have", have)
 	}
 	request.args = append(request.args, target[1])
-	err = c.raw(ctx, request, &limitedWriter{out: file, left: maxBundleBytes})
-	return errors.Join(err, file.Close())
+	return c.raw(ctx, request, out)
 }
 
 func (c *client) deliver(
@@ -118,18 +100,10 @@ func (c *client) deliver(
 	if to.tip(ctx, branch) == state.KeptCommit {
 		return to.repo, nil
 	}
-	related := to.reaches(ctx, state.BaseHead)
-	if !related && !to.explicit {
-		_, _ = fmt.Fprintf(os.Stderr,
-			"Branch %s is inside workspace %s. %s does not hold the commit the task started from, "+
-				"so nothing was brought here; name the repository with %s.\n",
-			branch, ws, to.repo, names.Flag(names.Source))
-		return "", nil
-	}
 	ctx, cancel := context.WithTimeout(ctx, bundleTimeout)
 	defer cancel()
 	haves := []string{""}
-	if related {
+	if to.reaches(ctx, state.BaseHead) {
 		haves = []string{state.BaseHead, ""}
 	}
 	if err := c.fetch(ctx, [2]string{ws, state.Name}, haves, to); err != nil {
@@ -146,17 +120,11 @@ func (c *client) deliver(
 }
 
 func (c *client) fetch(ctx context.Context, target [2]string, haves []string, to *receiver) error {
-	dir, err := os.MkdirTemp("", "devsy-agent-result-")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	path := filepath.Join(dir, "result.bundle")
+	var err error
 	for _, have := range haves {
-		if err = c.bundle(ctx, target, have, path); err != nil {
-			continue
-		}
-		if _, err = to.git(ctx, "bundle", "unbundle", path); err == nil {
+		if _, err = goal.ReceiveBundle(ctx, to.repo, func(out io.Writer) error {
+			return c.bundle(ctx, target, have, out)
+		}); err == nil {
 			return nil
 		}
 	}
@@ -165,21 +133,56 @@ func (c *client) fetch(ctx context.Context, target [2]string, haves []string, to
 
 func (c *client) receiver(
 	ctx context.Context,
-	target [2]string,
+	target *[2]string,
 	branch, source string,
 ) (*receiver, error) {
 	if branch == "" {
 		return nil, nil //nolint:nilnil // without a branch nothing is brought over
 	}
-	to, err := findReceiver(ctx, source)
-	if err != nil || to == nil {
+	current, err := c.keepTask(ctx, *target)
+	if err != nil {
 		return nil, err
 	}
-	current, _ := c.named(ctx, target[0], "status", target[1])
+	target[1] = current.Name
+	to, err := c.destination(ctx, target[0], source, current.BaseHead)
+	if err != nil {
+		return nil, err
+	}
 	if err := to.free(ctx, branch, current); err != nil {
 		return nil, err
 	}
 	return to, nil
+}
+
+func (c *client) keepTask(ctx context.Context, target [2]string) (*agenttask.State, error) {
+	if target[1] != "" {
+		return c.named(ctx, target[0], "status", target[1])
+	}
+	tasks, err := c.list(ctx, target[0])
+	if err != nil {
+		return nil, err
+	}
+	if len(tasks) == 0 {
+		return nil, fmt.Errorf("%w: none was started in this workspace", agenttask.ErrNotFound)
+	}
+	return tasks[0], nil
+}
+
+func (c *client) destination(ctx context.Context, ws, source, base string) (*receiver, error) {
+	to, err := findReceiver(ctx, source)
+	if err != nil || source != "" || (to != nil && to.reaches(ctx, base)) {
+		return to, err
+	}
+	state, err := goal.StateDir()
+	if err != nil {
+		return nil, err
+	}
+	access := goal.WorkspaceAccess{Context: c.context, Exec: c.workspaces.Exec}
+	repo, _, err := access.Repository(ctx, state, ws)
+	if err != nil {
+		return nil, err
+	}
+	return &receiver{repo: repo}, nil
 }
 
 func (c *client) keep(ctx context.Context, target [2]string, branch, source string) error {
@@ -203,7 +206,7 @@ func (c *client) kept(
 	branch, source string,
 ) (View, error) {
 	view := View{Workspace: target[0]}
-	to, err := c.receiver(ctx, target, branch, source)
+	to, err := c.receiver(ctx, &target, branch, source)
 	if err != nil {
 		return view, err
 	}
@@ -230,21 +233,17 @@ func (c *client) arrive(
 	to *receiver,
 ) (string, error) {
 	branch := state.KeptBranch
-	if branch == "" {
-		return "", nil
-	}
-	if to == nil {
-		_, _ = fmt.Fprintf(os.Stderr,
-			"Branch %s is in the workspace's repository. This folder is not a git repository, "+
-				"so nothing was brought here; name yours with %s.\n", branch, names.Flag(names.Source))
+	if branch == "" || to == nil {
 		return "", nil
 	}
 	repo, err := c.deliver(ctx, ws, state, to)
 	if err != nil || repo == "" {
 		return "", err
 	}
-	_, _ = fmt.Fprintf(os.Stderr,
-		"Branch %s is in %s; nothing was checked out. To add it to a tested shared branch:\n"+
-			"  devsy branch merge %s --into <shared branch>\n", branch, repo, branch)
+	_, _ = fmt.Fprintf(os.Stderr, "Branch %s is in %s; nothing was checked out.\n", branch, repo)
+	if state.BaseHead != "" {
+		_, _ = fmt.Fprintln(os.Stderr, "To add it to a tested shared branch:")
+		_, _ = fmt.Fprintln(os.Stderr, "  "+goal.MergeCommand(repo, branch, state.BaseHead))
+	}
 	return repo, nil
 }

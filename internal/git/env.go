@@ -1,6 +1,7 @@
 package git
 
 import (
+	"encoding/base64"
 	"fmt"
 	"os"
 	"strconv"
@@ -11,6 +12,16 @@ const (
 	gitConfigCountPrefix = "GIT_CONFIG_COUNT="
 	gitConfigKeyPrefix   = "GIT_CONFIG_KEY_"
 )
+
+func HTTPBasicEnv(env []string, address, username, password string) []string {
+	key, value := HTTPBasicConfig(address, username, password)
+	return AppendGitConfig(env, key, value)
+}
+
+func HTTPBasicConfig(address, username, password string) (key, value string) {
+	credential := base64.StdEncoding.EncodeToString([]byte(username + ":" + password))
+	return "http." + address + ".extraHeader", "Authorization: Basic " + credential
+}
 
 // AppendGitConfig adds a Git configuration key/value pair to baseEnv using the
 // GIT_CONFIG_COUNT, GIT_CONFIG_KEY_<n>, and GIT_CONFIG_VALUE_<n> environment variables.
