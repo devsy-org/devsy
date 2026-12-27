@@ -72,7 +72,7 @@ async function onInstall() {
 				<p class="text-sm font-medium">Downloading v{s.availableVersion}...</p>
 				<Progress value={s.progress.percent} max={100} />
 				<p class="text-xs text-muted-foreground">
-					{s.progress.percent.toFixed(0)}% at {fmtMBps(s.progress.bytesPerSecond)}
+					{s.progress.percent.toFixed(0)}%{s.progress.bytesPerSecond ? ` at ${fmtMBps(s.progress.bytesPerSecond)}` : ""}
 				</p>
 			</div>
 		{:else if s.state === "downloaded"}

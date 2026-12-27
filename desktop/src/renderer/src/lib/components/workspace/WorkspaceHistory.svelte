@@ -12,7 +12,9 @@ let {
   workspaceId,
   workspaceUid = undefined,
   operationRunId = undefined,
+  operationState = undefined,
 }: {
+  operationState?: string
   context: string
   workspaceId: string
   workspaceUid?: string
@@ -39,7 +41,13 @@ let failure = $state("")
 let generation = 0
 
 let request = $derived(
-  JSON.stringify([context, workspaceId, workspaceUid, operationRunId]),
+  JSON.stringify([
+    context,
+    workspaceId,
+    workspaceUid,
+    operationRunId,
+    operationState,
+  ]),
 )
 
 async function load() {
