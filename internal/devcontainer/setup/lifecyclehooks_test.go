@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 	"go.uber.org/zap/zapcore"
 )
@@ -37,7 +39,7 @@ func (s *LifecycleHookTestSuite) TestStringCommandWithQuotes() {
 	s.Require().NoError(err)
 
 	c := []string{`echo "hello world"`}
-	args := buildCommandArgs(c, sameUser(currentUser.Username))
+	args := buildCommandArgs(s.T().Context(), c, sameUser(currentUser.Username))
 	assert.Equal(s.T(), []string{"sh", "-c", `echo "hello world"`}, args)
 }
 
@@ -46,7 +48,7 @@ func (s *LifecycleHookTestSuite) TestArrayCommand() {
 	s.Require().NoError(err)
 
 	c := []string{testEchoCmd, hello, "world"}
-	args := buildCommandArgs(c, sameUser(currentUser.Username))
+	args := buildCommandArgs(s.T().Context(), c, sameUser(currentUser.Username))
 	assert.Equal(s.T(), []string{testEchoCmd, hello, "world"}, args)
 }
 
@@ -55,26 +57,8 @@ func (s *LifecycleHookTestSuite) TestArrayCommandWithShellWrapper() {
 	s.Require().NoError(err)
 
 	c := []string{"sh", "-c", `echo "test"`}
-	args := buildCommandArgs(c, sameUser(currentUser.Username))
+	args := buildCommandArgs(s.T().Context(), c, sameUser(currentUser.Username))
 	assert.Equal(s.T(), []string{"sh", "-c", `echo "test"`}, args)
-}
-
-func (s *LifecycleHookTestSuite) TestStringCommandWithUserSwitch() {
-	currentUser, err := user.Current()
-	s.Require().NoError(err)
-
-	c := []string{`echo "hello"`}
-	args := buildCommandArgs(c, commandUser{name: otherUser, current: currentUser.Username})
-	s.Equal([]string{"su", otherUser, "-c", `echo "hello"`}, args)
-}
-
-func (s *LifecycleHookTestSuite) TestArrayCommandWithUserSwitch() {
-	currentUser, err := user.Current()
-	s.Require().NoError(err)
-
-	c := []string{testEchoCmd, hello}
-	args := buildCommandArgs(c, commandUser{name: otherUser, current: currentUser.Username})
-	s.Equal([]string{"su", otherUser, "-c", "echo hello"}, args)
 }
 
 func (s *LifecycleHookTestSuite) TestSymlinkWithQuotes() {
@@ -790,30 +774,59 @@ func TestLifecycleHookTestSuite(t *testing.T) {
 	suite.Run(t, new(LifecycleHookTestSuite))
 }
 
-const otherUser = "otheruser"
-
 func sameUser(name string) commandUser {
 	return commandUser{name: name, current: name}
 }
 
-func TestBuildCommandArgsKeepsPATHWhenSwitchingUsers(t *testing.T) {
-	const name = "vscode"
-	run := commandUser{name: name, current: "root", path: "/opt/tool/bin:/usr/bin"}
+func TestBuildCommandArgsLoginShell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("getent fixture requires /bin/sh")
+	}
+	dir := t.TempDir()
+	getent := filepath.Join(dir, "getent")
+	require.NoError(t, os.WriteFile(getent, []byte(`#!/bin/sh
+test "$1" = passwd && test -n "$DEVSY_TEST_LOGIN_SHELL" || exit 1
+printf '%s:x:1234:1234::/home/fixture:%s\n' "$2" "$DEVSY_TEST_LOGIN_SHELL"
+`), 0o600))
+	require.NoError(t, os.Chmod(getent, 0o700)) //nolint:gosec
+	t.Setenv("PATH", dir)
 
-	assert.Equal(
-		t,
-		[]string{"su", name, "-c", "export PATH=/opt/tool/bin:/usr/bin; pnpm -v"},
-		buildCommandArgs([]string{"pnpm -v"}, run),
+	const (
+		name = "devsy-lifecycle-shell-fixture"
+		path = "/opt/my tool/bin:/usr/bin"
 	)
-	assert.Equal(
-		t,
-		[]string{"su", name, "-c", "export PATH=/opt/tool/bin:/usr/bin; pnpm install"},
-		buildCommandArgs([]string{"pnpm", "install"}, run),
-	)
-	run.path = "/opt/my tool/bin"
-	assert.Equal(
-		t,
-		"export PATH='/opt/my tool/bin'; pnpm -v",
-		buildCommandArgs([]string{"pnpm -v"}, run)[3],
-	)
+	command := []string{"pnpm", "run", "my script"}
+	script := "export PATH='/opt/my tool/bin:/usr/bin'; pnpm run 'my script'"
+	original := []string{"su", name, "-c", script}
+	override := []string{"su", "-s", "/bin/sh", name, "-c", script}
+	for _, tt := range []struct {
+		name, shell, current string
+		want                 []string
+	}{
+		{"sh", "/bin/sh", rootUser, original},
+		{"bash", "/bin/bash", rootUser, original},
+		{"fish", "/usr/bin/fish", rootUser, original},
+		{"csh", "/bin/csh", rootUser, override},
+		{"tcsh", "/usr/bin/tcsh", rootUser, override},
+		{"unknown shell", "/opt/bin/custom-shell", rootUser, original},
+		{"lookup failed", "", rootUser, original},
+		{"same user", "/bin/csh", name, command},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DEVSY_TEST_LOGIN_SHELL", tt.shell)
+			run := commandUser{name: name, current: tt.current, path: path}
+			assert.Equal(t, tt.want, buildCommandArgs(t.Context(), command, run))
+		})
+	}
+
+	t.Run("string command without PATH", func(t *testing.T) {
+		t.Setenv("DEVSY_TEST_LOGIN_SHELL", "/bin/sh")
+		const script = `echo "hello"`
+		run := commandUser{name: name, current: rootUser}
+		assert.Equal(
+			t,
+			[]string{"su", name, "-c", script},
+			buildCommandArgs(t.Context(), []string{script}, run),
+		)
+	})
 }
