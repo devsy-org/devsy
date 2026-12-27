@@ -15,6 +15,7 @@ import (
 	"github.com/devsy-org/devsy/internal/daemon/agent"
 	"github.com/devsy-org/devsy/internal/devcontainer/metadata"
 	"github.com/devsy-org/devsy/internal/language"
+	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/internal/status"
 	"github.com/devsy-org/devsy/internal/telemetry/distinctid"
 	"github.com/devsy-org/devsy/internal/trust"
@@ -706,6 +707,9 @@ func (r *runner) newContainerHostWarnings(p *resolveParams) ([]string, error) {
 // deleteForRecreate removes the existing container before recreating it.
 // The runtime policy selects deletion or stopping.
 func (r *runner) deleteForRecreate(ctx context.Context) error {
+	if err := r.refuseLimitedRecreate(ctx); err != nil {
+		return err
+	}
 	if r.overlayExisting != nil {
 		if err := r.teardownOverlayExisting(ctx); err != nil {
 			return err
@@ -714,6 +718,17 @@ func (r *runner) deleteForRecreate(ctx context.Context) error {
 		return nil
 	}
 	return r.recreateByMode(ctx)
+}
+
+func (r *runner) refuseLimitedRecreate(ctx context.Context) error {
+	details, err := r.driver.FindDevContainer(ctx, r.id)
+	if err != nil {
+		return fmt.Errorf("find dev container: %w", err)
+	}
+	if details != nil && netlimit.HasLimitNetwork(details) {
+		return netlimit.ErrLimitedChange
+	}
+	return nil
 }
 
 func (r *runner) recreateByMode(ctx context.Context) error {

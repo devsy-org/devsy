@@ -88,16 +88,17 @@ devsy workspace limit my-app --off
   that reach your computer, as [restricted host access](./workspace-trust) does.
 - Ports that the dev container publishes with `appPort` stop working. Forwarded
   ports keep working.
-- For single containers, `up --recreate` builds and sets up the new container
-  with the normal network, then limits it again.
+- In Devsy 1.36.0 and later, remove the limit before using `up --recreate` or
+  `up --reset`, building or prebuilding. In 1.35.0, a recreate builds and sets
+  up the new container with the normal network.
 - Remove the limit before moving a workspace or creating a snapshot.
 
 ## What it does not protect
 
 The agent can send anything it can read to a host you allow, and can use a held
 key for anything that API accepts. It can also change the files in the
-workspace, including the dev container that the next recreate builds with the
-normal network. Review its changes as you would without a limit. A key already
+workspace, including the dev container that you build with the normal network
+after removing the limit. Review its changes first. A key already
 saved in a file in the workspace stays readable.
 
 Devsy refuses to limit a workspace that could get around the limit, such as a

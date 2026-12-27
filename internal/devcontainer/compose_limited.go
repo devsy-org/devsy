@@ -148,15 +148,15 @@ func (r *runner) runLimitedCompose(
 	current netlimit.ComposeContainers,
 ) (*config.Result, error) {
 	options := params.options
-	if LimitedComposeChange(options.CLIOptions) {
-		return nil, netlimit.ErrLimitedComposeChange
+	if ChangesLimitedWorkspace(options.CLIOptions) {
+		return nil, netlimit.ErrLimitedChange
 	}
 	if details == nil || details.Config.Labels[pkgconfig.ComposeProjectLabel] != current.Name() {
 		return nil, netlimit.ErrLimitedComposeContainer
 	}
 	if r.needsTerminalSecretEnvironmentMigration(details) ||
 		needsSecretFileMountMigration(details, options.SecretsMount) {
-		return nil, netlimit.ErrLimitedComposeChange
+		return nil, netlimit.ErrLimitedChange
 	}
 	if options.TrustCheckOnly {
 		return &config.Result{}, nil
@@ -164,7 +164,7 @@ func (r *runner) runLimitedCompose(
 	return r.resumeLimitedCompose(ctx, params, details, current)
 }
 
-func LimitedComposeChange(options provider.CLIOptions) bool {
+func ChangesLimitedWorkspace(options provider.CLIOptions) bool {
 	return options.Recreate || options.Reset || options.Prebuild
 }
 
