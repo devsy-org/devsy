@@ -118,6 +118,10 @@ exec:
     ssh -oStrictHostKeyChecking=no -p ${PORT} ${EXTRA_FLAGS} "${HOST}" "${COMMAND}"
 ```
 
+## Add a provider to the Devsy repository
+
+The providers Devsy publishes share one repository, [devsy-org/providers](https://github.com/devsy-org/providers). It has a template for a new provider and shared code for the manifest, the command line and the machine lifecycle. To add one, follow [its contributing guide](https://github.com/devsy-org/providers/blob/main/CONTRIBUTING.md#adding-a-provider).
+
 ## State which Devsy versions the provider works with
 
 If a release needs something only newer Devsy versions have, say so in `provider.yaml`:
