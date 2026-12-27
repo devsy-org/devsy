@@ -10,6 +10,38 @@ What makes that safe is not a better agent. It is one rule: **nothing the writin
 
 Devsy is the right place for this because independent checking needs a clean copy that the writer never touched, and making clean, repeatable copies of a project is what Devsy does.
 
+## Source and delivery
+
+In Devsy 1.36.0 and later, `--source` accepts a local Git folder, a Git address,
+or an existing Devsy workspace. For an address or workspace, Devsy keeps one
+bare repository per origin under the goal state directory. The checking loop
+still uses local copies of the selected commit.
+
+1. A Git address fetches the selected branch on every run. `--base` takes
+   precedence over `@branch`; otherwise Devsy uses the remote default branch.
+   A pinned commit or pull request can deliver a branch. `@subpath:` limits the
+   writer's changes while the contract and checks still run at the repository root.
+2. A workspace sends a Git bundle of its checked-out commit, even when it is
+   on another machine. Uncommitted files are not included. A workspace source
+   only supports branch delivery.
+3. Branch delivery saves `goal/<name>` in Devsy's repository and never pushes
+   it. The record gives the repository and a `devsy branch merge` command.
+   A clone of the same origin in the current folder also gets the branch if
+   the name is free. `agent keep --branch` uses Devsy's repository for the
+   origin when the current folder lacks the task's start commit.
+4. Merge delivery to a Git address always waits for `--answer release` on
+   the current command line. The push names the checked base commit in its
+   lease. Rollback uses a lease on the released commit. If the push outcome
+   is uncertain, rollback fails, or a release is interrupted, Devsy asks a
+   person to check the remote branch and live site.
+
+Git credentials from an address are only used for the Git connection. Devsy
+does not store them in the repository or its evidence. Source workspace
+lookup uses `--context` and `--provider`. Use `--workspace-context` and
+`--workspace-provider` for the generated workspaces. For a Git address or
+workspace source, generated workspaces refuse host access. Deploy and live
+check commands from the repository require `devsy trust add` for the source.
+
 ## The loop
 
 ```
@@ -100,7 +132,7 @@ A target does four things: put a build somewhere with its own address, make one 
 
 - The agent is a script. No real agent has been through it.
 - The planner and reviewer are scripts, so nothing here shows how good a model's checks are.
-- Checks that run against an address run on the host. They come from the base and the task, not from the change, but they are still project code.
+- Checks that run against an address run on the host. For Git address and workspace sources, Devsy refuses these checks from the contract or a generated plan unless the source is explicitly trusted.
 - An interrupted run starts over from the beginning. A run killed while it was releasing is noticed by the next run, which asks a person instead of releasing again; it does not repair anything itself.
 - Pictures are compared within each page's own measured noise (two pictures of the unchanged page, at most 2%; a change may differ by twice that). That works for static pages and fails for anything with dates, animation or A/B tests; the loop notices and asks instead of guessing.
 - Sign-in walls, forms and multi-step flows are not covered. Those need scripted browser checks, which fit as another kind of check.

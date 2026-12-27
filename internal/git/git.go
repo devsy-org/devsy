@@ -32,7 +32,7 @@ var (
 // recognizedSchemes are the prefixes NormalizeRepository accepts without
 // rewriting; anything else is treated as a bare host[/path] and prefixed
 // with https://.
-var recognizedSchemes = []string{"ssh://", "git@", "http://", "https://", "file://"}
+var recognizedSchemes = []string{"ssh://", "git@", "http://", "https://", "git://", "file://"}
 
 // NormalizeRepository parses a repository reference into its structured parts.
 // Accepts plain URLs, the "git:<url>" workspace-source scheme, and references

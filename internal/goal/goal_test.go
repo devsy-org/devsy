@@ -57,7 +57,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := copyTree(site, seed); err != nil {
+	if err := (buildOutput{checkout: site, folder: "."}).copyTo(seed); err != nil {
 		t.Fatal(err)
 	}
 	f := &fixture{
@@ -477,7 +477,7 @@ func TestLiveSiteThatFailsAfterReleaseIsRolledBack(t *testing.T) {
 
 	oldSite := t.TempDir()
 	seedDist := filepath.Join(f.root, "seed", "src")
-	if err := copyTree(seedDist, oldSite); err != nil {
+	if err := (buildOutput{checkout: seedDist, folder: "."}).copyTo(oldSite); err != nil {
 		t.Fatal(err)
 	}
 	stale := httptest.NewServer(liveHandler(oldSite))
