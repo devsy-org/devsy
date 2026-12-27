@@ -41,6 +41,8 @@ let diff = $state<string>()
 let discardOpen = $state(false)
 let output = $state<string>()
 let watching = $state(false)
+let outputElement = $state<HTMLPreElement>()
+let following = true
 
 let Icon = $derived(ICONS[item.kind])
 let tone = $derived(
@@ -62,6 +64,7 @@ async function act(label: string, work: () => Promise<unknown>) {
 }
 
 const OUTPUT_REFRESH_MS = 3000
+const FOLLOW_SLACK_PX = 8
 const WEEK_HOURS = 7 * 24
 
 $effect(() => {
@@ -85,7 +88,20 @@ $effect(() => {
   }
 })
 
+$effect(() => {
+  if (outputElement && output !== undefined && following)
+    outputElement.scrollTop = outputElement.scrollHeight
+})
+
+function trackFollowing(event: Event) {
+  const element = event.currentTarget as HTMLElement
+  following =
+    element.scrollHeight - element.scrollTop - element.clientHeight <
+    FOLLOW_SLACK_PX
+}
+
 function toggleOutput() {
+  following = true
   watching = !watching
   output = undefined
 }
@@ -169,7 +185,7 @@ function review() {
     <p class="text-xs text-muted-foreground">Start the workspace to answer or review.</p>
   {/if}
   {#if watching}
-    <pre aria-label="Output of {item.title}" class="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap">{output === undefined ? "Loading output..." : output || "No output yet."}</pre>
+    <pre bind:this={outputElement} onscroll={trackFollowing} aria-label="Output of {item.title}" class="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap">{output === undefined ? "Loading output..." : output || "No output yet."}</pre>
   {/if}
   {#if diff !== undefined}
     {#if diff.trim()}<DiffView {diff} />{:else}<p class="text-sm text-muted-foreground">No difference from where the task started.</p>{/if}
