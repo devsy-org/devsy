@@ -203,6 +203,9 @@ func (r *runner) prepareContainerRecreation(
 	if err := r.applyDriverRecreateRequirement(ctx, details, params); err != nil {
 		return err
 	}
+	if err := r.applyBuilderRecreateRequirement(details, params); err != nil {
+		return err
+	}
 	if err := r.applyTerminalSecretRecreateRequirement(details, params); err != nil {
 		return err
 	}
@@ -213,6 +216,19 @@ func (r *runner) prepareContainerRecreation(
 		return fmt.Errorf("cannot recreate container not created by Devsy")
 	}
 	return r.provisioningPreflightForRecreate(ctx, params.options)
+}
+
+func (r *runner) applyBuilderRecreateRequirement(
+	details *config.ContainerDetails,
+	params *resolveParams,
+) error {
+	if details == nil || params.options.Recreate || !details.OutdatedBuilder {
+		return nil
+	}
+	return r.scheduleContainerRecreation(
+		params,
+		"it is stopped and was created with an outdated builder image",
+	)
 }
 
 func (r *runner) applyTerminalSecretRecreateRequirement(
