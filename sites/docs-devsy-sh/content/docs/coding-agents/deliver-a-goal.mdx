@@ -102,8 +102,9 @@ The limit covers the writer's and planner's workspaces only:
 - The workspaces that build and test the change hold no key, but they have
   normal network access and they run code the agent wrote.
 - A workspace's setup runs before its limit starts, with normal network access
-  and no key. From the second attempt on, setup in the writer's workspace can
-  run code the agent wrote in an earlier attempt.
+  and no key. Each attempt starts from a fresh copy of the base. From the second
+  attempt on, setup can run code the agent wrote earlier only if the project
+  keeps something between workspaces, such as a named volume.
 - The reviewer command runs on your own computer, outside the limit.
 
 The limit needs a local Docker provider and is not available with
