@@ -61,7 +61,8 @@ func reservedID(id string) bool {
 func reservedName(task Task) string {
 	for _, name := range []string{task.AgentName, task.PlannerName, task.ReviewerName} {
 		lower := strings.ToLower(name)
-		if lower == CheckerHost || lower == "contract" || strings.ContainsAny(name, " \t") {
+		if lower == CheckerHost || lower == "contract" || lower == "person" ||
+			strings.ContainsAny(name, " \t") {
 			return name
 		}
 	}
@@ -177,7 +178,7 @@ func refuseCheckedOutResult(ctx context.Context, task Task) error {
 		" or one of its worktrees; check out another branch there first")
 }
 
-func claim(stateDir, dir, id string) (func(), error) {
+func claim(stateDir, dir, id string, pending *Record) (func(), error) {
 	if err := os.MkdirAll(stateDir, 0o750); err != nil {
 		return nil, err
 	}
@@ -194,6 +195,9 @@ func claim(stateDir, dir, id string) (func(), error) {
 	}
 	_ = lock.Close()
 	release := func() { _ = os.Remove(lockPath) }
+	if pending != nil {
+		return release, nil
+	}
 	if err := os.RemoveAll(dir); err != nil {
 		release()
 		return nil, err
@@ -260,12 +264,13 @@ func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
 		)
 		return record, nil
 	}
-	release, err := claim(p.stateDir, p.dir, p.task.ID)
+	pending := pendingRelease(p)
+	release, err := claim(p.stateDir, p.dir, p.task.ID, pending)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	record, err := p.work(ctx)
+	record, err := p.finish(ctx, pending)
 	if err != nil {
 		return nil, err
 	}
@@ -282,6 +287,13 @@ func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
 		return record, saveRecord(record, p.dir)
 	}
 	return record, nil
+}
+
+func (p prepared) finish(ctx context.Context, pending *Record) (*Record, error) {
+	if pending != nil {
+		return p.resume(ctx, pending)
+	}
+	return p.work(ctx)
 }
 
 func (p prepared) work(ctx context.Context) (*Record, error) {
@@ -338,7 +350,7 @@ func settle(record *Record, err error) error {
 }
 
 func withdraw(ctx context.Context, task Task, record *Record) {
-	if record.Outcome == OutcomeDelivered {
+	if record.Outcome == OutcomeDelivered || record.Awaiting != "" {
 		return
 	}
 	record.Commit = ""

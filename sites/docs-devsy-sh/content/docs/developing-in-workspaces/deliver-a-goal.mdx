@@ -31,7 +31,9 @@ Add `.devsy/delivery.json` to the project and commit it:
   ],
   "protected": ["scripts/"],
   "askBefore": ["package.json", "migrations/"],
-  "maxChangedLines": 400
+  "maxChangedLines": 400,
+  "maxMinutes": 60,
+  "maxCostUsd": 5
 }
 ```
 
@@ -44,6 +46,8 @@ Add `.devsy/delivery.json` to the project and commit it:
 | `protected` | Files a change may never touch. A run that changes one stops, and no answer lets it through: make that change yourself. The contract itself and files named in the `test` and `build` commands (such as `test.sh` in `sh test.sh`) are always protected. List here what those commands load, such as a tests folder |
 | `askBefore` | Files a change may touch only after you say yes |
 | `maxChangedLines` | Larger changes stop and wait for you |
+| `maxMinutes`, `maxCostUsd` | The most a run on this project may take or spend. `--max-minutes` and `--max-cost` set the same for one run; the lower value counts |
+| `confirmRelease` | With `--deliver merge`, always wait for your yes before going live. This is already the rule when the project has its own `deploy` commands |
 | `viewports` | Optional picture sizes such as `["1280x1400", "390x844"]`, in place of the four built-in ones |
 | `deploy` | Optional `preview`, `promote`, `rollback` and `remove` commands for your own hosting. Each prints the address |
 
@@ -123,8 +127,44 @@ repository for that.
 - The untouched project is already broken, or a page looks different every time it loads.
 - The change edits the contract, a protected file, or a file under `askBefore`.
 - The change is larger than `maxChangedLines`.
+- The run reached its time or cost limit. Nothing more is started; run again with a higher limit.
+- Every check passed and the next step is going live (see below).
 - The agent asked a question, or is not signed in.
 - The planner or reviewer is the same agent as the writer.
+
+## Limits on time and money
+
+`--max-minutes` stops a run that takes too long, and no agent is given more time
+than is left. `--max-cost` stops it when the agents report having spent that
+many US dollars. Devsy reads the cost from the agent's own output
+(`total_cost_usd` or `cost_usd`, as Claude Code prints with
+`--output-format json`), and checks between agent runs, so one run of an agent
+can go over. An agent that reports no cost is not limited by `--max-cost`; the
+report says how many runs reported nothing. The record lists what was spent
+under `spent`.
+
+## Before anything goes live
+
+A branch can always be deleted. A release cannot be taken back by Devsy alone,
+because your hosting commands may do more than Devsy can see. So with
+`--deliver merge` on a project with its own `deploy` commands (or with
+`confirmRelease`), Devsy stops when every check has passed: the change is saved
+as `goal/<name>`, the base branch has not moved, and nothing is live. Look at
+the report, then:
+
+```sh
+devsy agent run ... --answer release
+```
+
+with the same flags as before. The agent does not run again. Devsy builds the
+approved commit, puts it up, moves the base branch, makes it live, checks the
+live site and rolls back if a check fails. If the base branch or `goal/<name>`
+changed in between, it asks you to start over. `--release-without-asking` skips
+the stop.
+
+Commands in the contract (`build`, `test`, checks) run on every attempt without
+asking. Keep steps that cannot be undone, such as changing a production
+database, out of them and in `deploy.promote`.
 
 ## Limits
 

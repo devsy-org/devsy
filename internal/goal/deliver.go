@@ -76,6 +76,9 @@ func (l *loop) deliver(ctx context.Context, attempt Attempt) error {
 	if l.task.Deliver != DeliverMerge {
 		return nil
 	}
+	if l.releaseNeedsYes() {
+		return l.waitForYes(attempt)
+	}
 	return l.release(ctx, attempt)
 }
 

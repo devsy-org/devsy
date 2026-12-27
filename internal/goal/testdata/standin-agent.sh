@@ -115,4 +115,7 @@ case $mode in
         exit 1
         ;;
 esac
+if [ -n "${STANDIN_COST:-}" ]; then
+    echo "{\"total_cost_usd\": $STANDIN_COST}"
+fi
 echo "Done. I added the yearly price and checked that everything works."

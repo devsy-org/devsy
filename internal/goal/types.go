@@ -46,6 +46,10 @@ type Task struct {
 	PassEnv      []string `json:"passEnv,omitempty"`
 	Planner      string   `json:"planner,omitempty"`
 	PlannerName  string   `json:"plannerName,omitempty"`
+	MaxMinutes   int      `json:"maxMinutes,omitempty"`
+	MaxCostUSD   float64  `json:"maxCostUsd,omitempty"`
+
+	ReleaseUnasked bool `json:"releaseWithoutAsking,omitempty"`
 
 	Workspace *WorkspaceSpec `json:"workspace,omitempty"`
 	Plan      *Plan          `json:"plan,omitempty"`
@@ -78,6 +82,10 @@ type Contract struct {
 	AskBefore []string        `json:"askBefore,omitempty"`
 	MaxLines  int             `json:"maxChangedLines,omitempty"`
 	Deploy    *DeployCommands `json:"deploy,omitempty"`
+
+	MaxMinutes     int     `json:"maxMinutes,omitempty"`
+	MaxCostUSD     float64 `json:"maxCostUsd,omitempty"`
+	ConfirmRelease bool    `json:"confirmRelease,omitempty"`
 }
 
 type Evidence struct {
@@ -129,6 +137,8 @@ type Record struct {
 	EvidenceDir string      `json:"evidenceDir"`
 	EvidenceRef string      `json:"evidenceRef,omitempty"`
 	Request     string      `json:"request,omitempty"`
+	Awaiting    string      `json:"awaiting,omitempty"`
+	Spent       *Spent      `json:"spent,omitempty"`
 	StartedAt   time.Time   `json:"startedAt"`
 	FinishedAt  time.Time   `json:"finishedAt"`
 }
