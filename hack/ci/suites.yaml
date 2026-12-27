@@ -185,6 +185,7 @@ unit:
         - internal/ide/zed/*.go
         - internal/machineid/*.go
         - internal/open/*.go
+        - internal/oskeyring/*.go
         - internal/pool/audit/*.go
         - internal/pool/daemon/*.go
         - pkg/provider/*.go
