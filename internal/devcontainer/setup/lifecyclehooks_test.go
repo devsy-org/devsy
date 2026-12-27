@@ -788,7 +788,7 @@ func TestBuildCommandArgsLoginShell(t *testing.T) {
 test "$1" = passwd && test -n "$DEVSY_TEST_LOGIN_SHELL" || exit 1
 printf '%s:x:1234:1234::/home/fixture:%s\n' "$2" "$DEVSY_TEST_LOGIN_SHELL"
 `), 0o600))
-	require.NoError(t, os.Chmod(getent, 0o700)) //nolint:gosec
+	require.NoError(t, os.Chmod(getent, 0o700)) //nolint:gosec // the fixture must be executable
 	t.Setenv("PATH", dir)
 
 	const (
