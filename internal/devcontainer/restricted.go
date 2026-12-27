@@ -14,8 +14,9 @@ func (r *runner) checkRestrictedConfig(
 		return nil
 	}
 	return restricted.CheckConfig(substituted, restricted.Scope{
-		WorkspaceFolder: r.localWorkspaceFolder,
-		DevContainerID:  devContainerID,
+		WorkspaceFolder:       r.localWorkspaceFolder,
+		DevContainerID:        devContainerID,
+		LimitedComposeProject: options.LimitedComposeProject,
 	})
 }
 

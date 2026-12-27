@@ -33,8 +33,9 @@ func refuseHostAccess(setting string) error {
 }
 
 type Scope struct {
-	WorkspaceFolder string
-	DevContainerID  string
+	WorkspaceFolder       string
+	DevContainerID        string
+	LimitedComposeProject string
 }
 
 func CheckConfig(substituted *config.SubstitutedConfig, scope Scope) error {
@@ -54,7 +55,7 @@ func readsHostEnvironment(value any) bool {
 }
 
 func checkSettings(conf *config.DevContainerConfig, scope Scope) error {
-	if err := checkHostSettings(conf); err != nil {
+	if err := checkHostSettings(conf, scope); err != nil {
 		return err
 	}
 	if err := checkRuntime(runtimeSettings{
@@ -69,12 +70,14 @@ func checkSettings(conf *config.DevContainerConfig, scope Scope) error {
 	return checkPaths(conf, scope.WorkspaceFolder)
 }
 
-func checkHostSettings(conf *config.DevContainerConfig) error {
+func checkHostSettings(conf *config.DevContainerConfig, scope Scope) error {
 	switch {
 	case len(conf.InitializeCommand) > 0:
 		return refuseHostAccess("initializeCommand runs on the host")
-	case len(conf.DockerComposeFile) > 0:
+	case len(conf.DockerComposeFile) > 0 && scope.LimitedComposeProject == "":
 		return refuseHostAccess("dockerComposeFile")
+	case len(conf.DockerComposeFile) == 0 && scope.LimitedComposeProject != "":
+		return errors.New("remove the Compose project's limit before switching workspace runtimes")
 	case len(conf.RunArgs) > 0:
 		return refuseHostAccess("runArgs")
 	case conf.WorkspaceMount != nil && *conf.WorkspaceMount != "":

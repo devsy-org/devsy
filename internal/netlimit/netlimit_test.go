@@ -158,7 +158,6 @@ func TestApplyRefusesAWorkspaceThatCouldGetOut(t *testing.T) {
 		"another network": `"HostConfig":{"NetworkMode":"host"}`,
 		"NET_ADMIN":       `"HostConfig":{"CapAdd":["CAP_NET_ADMIN"]}`,
 		"control Docker":  `"Mounts":[{"Destination":"/var/run/docker.sock"}]`,
-		"Compose":         `"Config":{"Labels":{"com.docker.compose.project":"x"}}`,
 		"already has":     `"Config":{"Env":["OTHER=` + testValue + `"]}`,
 	}
 	for reason, settings := range cases {
@@ -169,6 +168,39 @@ func TestApplyRefusesAWorkspaceThatCouldGetOut(t *testing.T) {
 		require.ErrorContains(t, err, reason)
 		assert.NotContains(t, err.Error(), testValue)
 		assert.Negative(t, d.index("create"), reason)
+	}
+}
+
+func TestCheckRefusesRootlessPodmanMounts(t *testing.T) {
+	t.Setenv("DOCKER_HOST", "")
+	for _, source := range []string{"/run/user/1000/podman", "/var/run/user/1000/podman"} {
+		d := &fakeDocker{
+			inspect: `[{"Mounts":[{"Source":"` + source + `","Destination":"/engine"}]}]`,
+			version: engine,
+		}
+
+		err := Check(t.Context(), d, request(t))
+		require.ErrorContains(t, err, "it can control Docker through /engine")
+	}
+}
+
+func TestLiftLeavesWorkspaceOpenIfProxyCleanupFails(t *testing.T) {
+	for _, suffix := range []string{nextSuffix, oldSuffix} {
+		t.Run(suffix, func(t *testing.T) {
+			state := &State{UID: "shop"}
+			d := &fakeDocker{
+				inspect: `[{"NetworkSettings":{"Networks":{"` + state.Network() + `":{}}}}]`,
+				failOn:  "rm --force " + state.Sidecar() + suffix,
+			}
+
+			require.NoError(t, Lift(t.Context(), d, state, testContainer))
+
+			assert.Contains(t, d.calls, "network connect bridge "+testContainer)
+			disconnect := "network disconnect --force " + state.Network()
+			assert.Contains(t, d.calls, disconnect+" "+testContainer)
+			assert.Contains(t, d.calls, "rm --force "+state.Sidecar())
+			assert.Negative(t, d.index("network connect "+state.Network()))
+		})
 	}
 }
 

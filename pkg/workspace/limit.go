@@ -20,6 +20,7 @@ var errNotLocalDocker = errors.New(
 type Limitable struct {
 	Docker      netlimit.CLI
 	Container   string
+	Project     string
 	Running     bool
 	DownloadURL string
 }
@@ -53,9 +54,22 @@ func FindLimitable(
 	}
 	if details != nil {
 		found.Container = details.ID
+		found.Project = details.Config.Labels[config.ComposeProjectLabel]
 		found.Running = details.State.Status == devcconfig.ContainerStatusRunning
 	}
 	return found, nil
+}
+
+func ComposeLimit(
+	client client2.BaseWorkspaceClient,
+	docker netlimit.CLI,
+	project string,
+) netlimit.Compose {
+	return netlimit.Compose{
+		Docker:  docker,
+		Project: project,
+		Record:  netlimit.Record{Context: client.Context(), Workspace: client.Workspace()},
+	}
 }
 
 func LiftLimit(
@@ -63,6 +77,10 @@ func LiftLimit(
 	client client2.BaseWorkspaceClient,
 	state *netlimit.State,
 ) error {
+	if project := state.ComposeProject(); project != "" {
+		compose := ComposeLimit(client, netlimit.CLI{Path: state.Docker}, project)
+		return compose.Lift(ctx, state)
+	}
 	found, err := FindLimitable(ctx, client)
 	if err != nil {
 		return err

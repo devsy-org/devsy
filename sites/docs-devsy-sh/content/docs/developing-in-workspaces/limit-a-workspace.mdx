@@ -46,6 +46,19 @@ the `HTTPS_PROXY` variable.
 
 Run the command again to replace the limit. Give every host and key each time.
 
+## Docker Compose workspaces
+
+In Devsy 1.36.0 and later, the limit applies to every running service in the project. Services can still
+reach each other by service name or network alias. Devsy refuses the project
+if different services use the same alias on different networks. Replicas of
+the same service can share an alias.
+
+Devsy checks every running service and names the service if a check fails.
+The limit survives stop and start. Both `up` and `up --recreate` reapply it,
+including to new services. `--off` restores each service's original networks
+and aliases, even if the service has stopped. Published Compose ports do not
+work while the limit is on.
+
 ## See what was refused
 
 ```sh
@@ -83,4 +96,6 @@ normal network. Review its changes as you would without a limit. A key already
 saved in a file in the workspace stays readable.
 
 Devsy refuses to limit a workspace that could get around the limit, such as a
-privileged one, one with access to Docker, or one made with Docker Compose.
+privileged one or one with access to Docker. When you recreate a Compose
+workspace, review its Compose files too. Setup still runs with the normal
+network.
