@@ -66,6 +66,7 @@ func NewMoveCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		},
 	}
 	cmd.addFlags(moveCmd)
+	moveCmd.MarkFlagsMutuallyExclusive("undo", "finish")
 	return moveCmd
 }
 

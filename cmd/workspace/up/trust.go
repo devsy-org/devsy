@@ -147,7 +147,7 @@ func (cmd *UpCmd) checkTrustOnly(
 		return fmt.Errorf("lock workspace: %w", err)
 	}
 	defer client.Unlock()
-	result, err := cmd.dispatchTrusted(ctx, devsyConfig, client)
+	result, err := cmd.dispatchLimited(ctx, devsyConfig, client)
 	return validateUpResult(result, err)
 }
 

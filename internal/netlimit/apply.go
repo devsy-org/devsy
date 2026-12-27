@@ -16,28 +16,30 @@ import (
 	"github.com/devsy-org/devsy/internal/pool/egress/sidecar"
 	"github.com/devsy-org/devsy/internal/pool/poolconfig"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
+	"github.com/devsy-org/devsy/pkg/log"
 )
 
 const (
-	sidecarUser  = 65532
-	nextSuffix   = "-next"
-	oldSuffix    = "-old"
-	configName   = "egress.json"
-	routesName   = "routes.json"
-	profilePath  = "/etc/profile.d/zz-devsy-limit.sh"
-	blockStart   = "# devsy-limit-start"
-	blockEnd     = "# devsy-limit-end"
-	readyMessage = "egress proxy listening"
-	readyWait    = 30 * time.Second
-	readyPoll    = 200 * time.Millisecond
-	defaultNet   = "bridge"
+	sidecarUser        = 65532
+	nextSuffix         = "-next"
+	oldSuffix          = "-old"
+	configName         = "egress.json"
+	routesName         = "routes.json"
+	profilePath        = "/etc/profile.d/zz-devsy-limit.sh"
+	blockStart         = "# devsy-limit-start"
+	blockEnd           = "# devsy-limit-end"
+	readyMessage       = "egress proxy listening"
+	readyWait          = 30 * time.Second
+	readyPoll          = 200 * time.Millisecond
+	defaultNet         = "bridge"
+	limitNetworkPrefix = "devsy-limit-"
 )
 
 var ErrNoProxy = errors.New(
 	"the workspace's network proxy is gone; run 'devsy workspace limit' again with your hosts and keys",
 )
 
-func (s *State) Network() string { return "devsy-limit-" + strings.ToLower(s.UID) }
+func (s *State) Network() string { return limitNetworkPrefix + strings.ToLower(s.UID) }
 
 func (s *State) Sidecar() string { return s.Network() + "-proxy" }
 
@@ -80,10 +82,14 @@ func Lift(ctx context.Context, d Docker, state *State, id string) error {
 		err = Reopen(ctx, d, state, id)
 	}
 	if err == nil {
-		err = RemoveProxy(ctx, d, state)
+		err = remove(ctx, d, state.Sidecar())
 	}
+	ctx = context.WithoutCancel(ctx)
 	if err != nil {
-		return errors.Join(err, Confine(context.WithoutCancel(ctx), d, state, id))
+		return errors.Join(err, Confine(ctx, d, state, id))
+	}
+	if err := removeProxyLeftovers(ctx, d, state.Sidecar()); err != nil {
+		log.Warnf("remove leftover network proxies: %v", err)
 	}
 	return nil
 }
@@ -427,8 +433,11 @@ func Discard(ctx context.Context, d Docker, state *State) error {
 
 func RemoveProxy(ctx context.Context, d Docker, state *State) error {
 	name := state.Sidecar()
-	return errors.Join(
-		remove(ctx, d, name), remove(ctx, d, name+nextSuffix), remove(ctx, d, name+oldSuffix))
+	return errors.Join(remove(ctx, d, name), removeProxyLeftovers(ctx, d, name))
+}
+
+func removeProxyLeftovers(ctx context.Context, d Docker, name string) error {
+	return errors.Join(remove(ctx, d, name+nextSuffix), remove(ctx, d, name+oldSuffix))
 }
 
 func RemoveNetwork(ctx context.Context, d Docker, state *State) error {

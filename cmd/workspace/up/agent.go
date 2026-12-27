@@ -32,7 +32,7 @@ func (cmd *UpCmd) devsyUp(
 		defer workspace2.RemovePassedExpiry(context.WithoutCancel(ctx), client)
 	}
 
-	result, err := cmd.dispatchTrusted(ctx, devsyConfig, client)
+	result, err := cmd.dispatchLimited(ctx, devsyConfig, client)
 	if err != nil {
 		// Preserve a structured error envelope the agent may have forwarded
 		// over the tunnel before exiting non-zero (e.g. host requirements
