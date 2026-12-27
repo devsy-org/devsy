@@ -3,18 +3,9 @@ title: Share a Workspace over SSH
 sidebar_label: Share over SSH
 ---
 
-Devsy lets other machines reach existing workspaces through one SSH port on your computer. Each person gets a named public key grant for one workspace and one container user. Clients use plain `ssh`, `sftp` or a remote SSH IDE. They do not need Devsy or your provider credentials. You manage it from Devsy Desktop or with `devsy gateway`.
+Share an existing workspace through an SSH port on your computer. Give each guest a public key grant for one workspace and one container user. Guests can use `ssh`, `sftp` or a remote SSH IDE without Devsy or your provider credentials. You can manage access from Devsy Desktop or with `devsy gateway`.
 
-### What this is, and is not
-
-This is connection access control. It is not a sandbox. A guest has every privilege of the container account in the grant: sudo, a mounted Docker socket and shared secrets all stay reachable if that account can reach them. Pick an account with only the access you want to share.
-
-- Key grants only. There are no passwords.
-- A grant names an existing non-root container user. Devsy does not create accounts or change sudo rules.
-- The gateway runs only on your computer. It installs no login service, firewall rule or router mapping.
-- A connection starts the workspace's existing container if it is stopped. It never creates a workspace, builds an image or rebuilds one.
-- Guests get none of your credentials: no git or Docker credential helpers, no commit signing, no GPG relay and no SSH agent.
-- Workspaces managed by a platform cannot be shared.
+A guest has every privilege of the container account in the grant, including access to sudo, a mounted Docker socket or shared secrets if that account can reach them. Pick an account with only the access you want to share. The gateway is not a sandbox.
 
 ### Share from Desktop
 
@@ -79,6 +70,15 @@ The `devsy gateway` commands print JSON when their output is piped. Add `--resul
    ```
 
 The SSH user name is the grant ID. It selects the workspace and is not a secret. The key must match the grant. One key can have separate grants for several workspaces on the same port.
+
+### What this is, and is not
+
+- Key grants only. There are no passwords.
+- A grant names an existing non-root container user. Devsy does not create accounts or change sudo rules.
+- The gateway runs only on your computer. It installs no login service, firewall rule or router mapping.
+- A connection starts the workspace's existing container if it is stopped. It never creates a workspace, builds an image or rebuilds one.
+- Guests get none of your credentials: no git or Docker credential helpers, no commit signing, no GPG relay and no SSH agent.
+- Workspaces managed by a platform cannot be shared.
 
 ### What clients can do
 

@@ -3,17 +3,18 @@ title: Combine the work of several agents on one tested branch
 sidebar_label: Merge agent results
 ---
 
-`devsy branch merge` adds a finished piece of work to a shared branch, but only if the
-project's checks pass with it. Several agents can work on one project at once,
-each on its own branch, and hand their results in as they finish. The shared
-branch always passes its checks, because results are added one at a time and
-each is tested together with everything added before it.
+Add a finished branch to a shared branch after the project's checks pass:
 
-It does not plan the work or run the agents. A coordinator does that: Orca,
-an agent tool's own team feature, a script, or you.
+```bash
+devsy branch merge work/discount --into team/checkout \
+  --task discount --goal "Total after a percentage discount"
+```
+
+Several agents or people can hand in results as they finish. Devsy checks each
+result against the shared branch before moving it.
 
 <Callout type="warn" title="Experimental">
-This command is planned for the release after Devsy 1.33.1. Its flags and output can change between releases. It has been run with stand-in workers, not yet with real agents.
+This command is experimental. Its flags and output can change between releases.
 </Callout>
 
 ## Before you start
@@ -26,19 +27,13 @@ You need a local Git repository with a working `devcontainer.json`, and a file
 ```
 
 The checks run in a workspace built from a clean copy of the merged files, with
-[restricted host access](./workspace-trust). They never run on your
-machine, and never in a folder you work in.
+[restricted host access](./workspace-trust). They do not run in your working
+folder.
 
 ## Hand in a result
 
-A worker that has committed its work on a branch runs:
-
-```bash
-devsy branch merge work/discount --into team/checkout \
-  --task discount --goal "Total after a percentage discount"
-```
-
-The result of a [background agent task](./background-agents) becomes such a
+Commit the work on a branch before running the command above. The result of a
+[background agent task](./background-agents) becomes such a
 branch with `devsy agent keep <workspace> --branch <name>`, also when the
 workspace is on a remote machine.
 
@@ -85,8 +80,8 @@ piece of work its own `--task` name, and hand a sent-back result in again soon.
 ## Slow checks
 
 One workspace is kept per shared branch, so only the first call pays for
-building it. `--fresh-workspace` builds a new one for a call, and
-`--remove-workspace` removes the kept one when the work is finished.
+building it. `--fresh-workspace` builds a new one for a call.
+`--remove-workspace` removes the kept workspace without adding a result.
 
 To pay for the checks once for several results, hand them in together:
 

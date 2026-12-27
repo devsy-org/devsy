@@ -3,14 +3,8 @@ title: Workspaces, agent tasks, and check and merge
 sidebar_label: Overview
 ---
 
-Devsy sits underneath the tools that run coding agents. It gives an agent a
-place to work, keeps the work going while nobody watches, and tests a result
-before it joins everyone else's. It does not plan work or decide which agent
-does what. A person, a script, or a coordinator such as
-[Orca](./use-with-orca) or [Paseo](./use-with-paseo) does that, and calls Devsy
-from the command line, the [MCP server](./mcp-server) or the SDKs.
-
-There are three things to use. Each works without the others.
+Use Devsy to give coding agents a workspace, leave them working on a task, or
+check their results before adding them to a shared branch.
 
 | You want | Use | Command |
 | --- | --- | --- |
@@ -18,6 +12,10 @@ There are three things to use. Each works without the others.
 | An agent that carries on with a task while you are away | An agent task | `devsy agent` |
 | The same task taken to the finish and checked for you (experimental) | An agent task | [`devsy agent run`](./deliver-a-goal) |
 | To add a finished result to a shared branch only if the checks pass | Check and merge | `devsy branch merge` |
+
+You, a script, or a coordinator such as [Orca](./use-with-orca) or
+[Paseo](./use-with-paseo) decides what work to run. You can call Devsy from the
+command line, the [MCP server](./mcp-server), or the SDKs.
 
 ## A workspace
 
@@ -58,9 +56,8 @@ See [Background agents](./background-agents).
 
 `devsy branch merge` takes a branch, merges it onto a shared branch in a clean copy,
 runs the project's checks on that copy in a workspace, and moves the shared
-branch only if they pass. Results are added one at a time, so the shared branch
-always passes its checks. A result that is sent back comes with the reason in a
-form an agent can act on.
+branch only if they pass. Results are added one at a time. A result that is
+sent back comes with a reason an agent can act on.
 
 Use it when more than one piece of work, from agents or people, has to end up
 on the same branch. It does not matter where the result came from: an agent
@@ -87,6 +84,4 @@ branch that `branch merge` moves forward.
 ## Several agents on the same task
 
 [`devsy agent compare`](./compare-coding-agents) gives one task to several agents,
-each in a workspace of its own, and lets you keep one result as a branch. It is
-a separate command for that one question, which agent or attempt did best. For
-everything else, use the three above.
+each in a workspace of its own, and lets you keep one result as a branch.
