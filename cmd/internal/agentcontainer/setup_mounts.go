@@ -14,7 +14,6 @@ import (
 	"github.com/devsy-org/devsy/internal/agent/tunnelserver"
 	"github.com/devsy-org/devsy/internal/devcontainer/setup"
 	"github.com/devsy-org/devsy/internal/extract"
-	"github.com/devsy-org/devsy/internal/fscopy"
 	config2 "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/log"
@@ -72,7 +71,6 @@ func refreshDockerlessBuildFiles(
 	return replaceGeneratedBuildFiles(ctx, replaceGeneratedBuildFilesParams{
 		mount:        m,
 		buildContext: buildContext,
-		stagingRoot:  config.DevsyDockerlessBuildInfoFolder,
 		tunnelClient: tunnelClient,
 	})
 }
@@ -80,7 +78,6 @@ func refreshDockerlessBuildFiles(
 type replaceGeneratedBuildFilesParams struct {
 	mount        *config.Mount
 	buildContext string
-	stagingRoot  string
 	tunnelClient tunnel.TunnelClient
 }
 
@@ -93,12 +90,9 @@ func replaceGeneratedBuildFiles(
 	if err != nil || !filepath.IsLocal(relative) {
 		return nil
 	}
-	// #nosec G301 -- same permissions as the saved build files.
-	if err := os.MkdirAll(params.stagingRoot, 0o755); err != nil {
-		return fmt.Errorf("create build files staging: %w", err)
-	}
-	// Staged so that the transfer can't touch the user's files.
-	staging, err := os.MkdirTemp(params.stagingRoot, "generated-*")
+	// Staged so that the transfer can't touch the user's files, and in the build
+	// context so that a rename can't leave a partial copy.
+	staging, err := os.MkdirTemp(params.buildContext, ".devsy-generated-*")
 	if err != nil {
 		return fmt.Errorf("create build files staging: %w", err)
 	}
@@ -123,7 +117,7 @@ func moveGeneratedBuildFiles(generated, target string) error {
 	if err := os.RemoveAll(target); err != nil {
 		return fmt.Errorf("remove old build files: %w", err)
 	}
-	if err := fscopy.RenameDirectory(generated, target); err != nil {
+	if err := os.Rename(generated, target); err != nil {
 		return fmt.Errorf("replace build files: %w", err)
 	}
 	return nil
