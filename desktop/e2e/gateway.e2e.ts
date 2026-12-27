@@ -224,6 +224,9 @@ function publicKey(comment: string): { line: string; fingerprint: string } {
 
 async function goSettings(page: Page) {
   await page.click('[data-sidebar="sidebar"] a[href="#/settings"]')
+  await page.click(
+    'nav[aria-label="Settings"] a[href="#/settings?section=remote-access"]',
+  )
   await expect(page.locator("#remote-access")).toBeVisible()
 }
 

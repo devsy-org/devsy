@@ -860,3 +860,18 @@ export async function agentTaskDiff(
 ): Promise<string> {
   return invoke<string>("agent_task_diff", { workspace, name })
 }
+
+export async function agentTaskOutput(
+  workspace: string,
+  name: string,
+): Promise<string> {
+  return invoke<string>("agent_task_output", { workspace, name })
+}
+
+export async function workspaceExpire(
+  workspaceId: string,
+  hours: number,
+  onExpiry?: string,
+): Promise<void> {
+  return invoke<void>("workspace_expire", { workspaceId, hours, onExpiry })
+}

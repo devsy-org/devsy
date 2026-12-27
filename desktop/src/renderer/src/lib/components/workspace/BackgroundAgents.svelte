@@ -33,7 +33,9 @@ let {
   workspaceId,
   running,
   agents,
+  compareSource = "",
 }: {
+  compareSource?: string
   workspaceId: string
   running: boolean
   agents: LaunchableAgent[]
@@ -208,6 +210,9 @@ async function showDiff(task: AgentTask) {
           Start task
         </Button>
         <Button type="button" size="sm" variant="ghost" disabled={busy === "start"} onclick={() => (creating = false)}>Cancel</Button>
+        {#if compareSource}
+          <Button variant="link" size="sm" class="ml-auto" href="#/compare?{new URLSearchParams({ source: compareSource, task: text.trim() })}">Use more than one agent</Button>
+        {/if}
       </div>
     </form>
   {/if}
