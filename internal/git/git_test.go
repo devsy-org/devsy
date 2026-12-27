@@ -261,3 +261,15 @@ func TestNormalizeRepository(t *testing.T) {
 		assert.Check(t, cmp.Equal(testCase.expectedSubpath, got.SubPath))
 	}
 }
+
+func TestNormalizeRepositoryKeepsTheGitTransport(t *testing.T) {
+	for in, want := range map[string]string{
+		"git://example.com/team/site.git":     "git://example.com/team/site.git",
+		"git:git://example.com/team/site.git": "git://example.com/team/site.git",
+		"git:https://example.com/team/site":   "https://example.com/team/site",
+	} {
+		if got := NormalizeRepository(in).Repository; got != want {
+			t.Errorf("NormalizeRepository(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
