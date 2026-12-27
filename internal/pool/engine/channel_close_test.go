@@ -7,10 +7,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/devsy-org/devsy-signals/attrkey"
 	"github.com/devsy-org/devsy/internal/pool/egress"
 	"github.com/devsy-org/devsy/internal/pool/egress/channel"
 	"github.com/devsy-org/devsy/internal/pool/session"
+	"github.com/devsy-org/devsy/signals/attrkey"
 )
 
 type closeTestChannels struct {

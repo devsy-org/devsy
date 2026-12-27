@@ -111,9 +111,9 @@ To regenerate this file after changing dependencies, run `mise run cli:licenses`
 | [github.com/danieljoos/wincred](https://github.com/danieljoos/wincred) | `v1.2.3` | MIT |
 | [github.com/davecgh/go-spew](https://github.com/davecgh/go-spew) | `v1.1.2-0.20180830191138-d8f796af33cc` | ISC |
 | [github.com/davidmz/go-pageant](https://github.com/davidmz/go-pageant) | `v1.0.2` | MIT |
-| [github.com/devsy-org/devsy-runtime-sdk](https://github.com/devsy-org/devsy-runtime-sdk) | `v1.6.0` | MPL-2.0 |
-| [github.com/devsy-org/devsy-signals](https://github.com/devsy-org/devsy-signals) | `v0.1.0-rc.2` | MPL-2.0 |
 | [github.com/devsy-org/devsy/logging](https://github.com/devsy-org/devsy) | `v0.0.0-20261224063040-3a33b7c78ab6` | MPL-2.0 |
+| [github.com/devsy-org/devsy/runtime-sdk](https://github.com/devsy-org/devsy) | `v0.0.0-20261227051000-2c7ea950bc82` | MPL-2.0 |
+| [github.com/devsy-org/devsy/signals](https://github.com/devsy-org/devsy) | `v0.0.0-20261227051000-2c7ea950bc82` | MPL-2.0 |
 | [github.com/distribution/reference](https://github.com/distribution/reference) | `v0.6.0` | Apache-2.0 |
 | [github.com/docker/cli](https://github.com/docker/cli) | `v29.8.2+incompatible` | Apache-2.0 |
 | [github.com/docker/docker](https://github.com/docker/docker) | `v28.5.2+incompatible` | Apache-2.0 |
@@ -202,7 +202,7 @@ To regenerate this file after changing dependencies, run `mise run cli:licenses`
 | [github.com/lucasb-eyer/go-colorful](https://github.com/lucasb-eyer/go-colorful) | `v1.4.1` | MIT |
 | [github.com/mattn/go-colorable](https://github.com/mattn/go-colorable) | `v0.1.15` | MIT |
 | [github.com/mattn/go-isatty](https://github.com/mattn/go-isatty) | `v0.0.23` | MIT |
-| [github.com/mattn/go-runewidth](https://github.com/mattn/go-runewidth) | `v0.0.27` | MIT |
+| [github.com/mattn/go-runewidth](https://github.com/mattn/go-runewidth) | `v0.0.34` | MIT |
 | [github.com/mattn/go-shellwords](https://github.com/mattn/go-shellwords) | `v1.0.12` | MIT |
 | [github.com/mgutz/ansi](https://github.com/mgutz/ansi) | `v0.0.0-20200706080929-d51e80ef957d` | MIT |
 | [github.com/mitchellh/go-homedir](https://github.com/mitchellh/go-homedir) | `v1.1.0` | MIT |

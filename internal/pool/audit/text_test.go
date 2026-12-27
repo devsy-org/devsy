@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/devsy-org/devsy-signals/envelope"
+	"github.com/devsy-org/devsy/signals/envelope"
 	"github.com/stretchr/testify/suite"
 )
 

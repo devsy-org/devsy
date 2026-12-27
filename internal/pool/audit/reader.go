@@ -13,7 +13,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/devsy-org/devsy-signals/envelope"
+	"github.com/devsy-org/devsy/signals/envelope"
 )
 
 var (

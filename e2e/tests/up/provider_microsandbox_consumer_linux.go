@@ -21,7 +21,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devsy-org/devsy-runtime-sdk/runtimev1"
 	"github.com/devsy-org/devsy/e2e/framework"
 	"github.com/devsy-org/devsy/e2e/framework/registryfixture"
 	"github.com/devsy-org/devsy/internal/driver/external"
@@ -29,6 +28,7 @@ import (
 	devsyconfig "github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/devsy-org/devsy/pkg/provider"
+	"github.com/devsy-org/devsy/runtime-sdk/runtimev1"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
