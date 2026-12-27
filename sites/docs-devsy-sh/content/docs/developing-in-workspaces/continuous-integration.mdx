@@ -3,30 +3,17 @@ title: Continuous Integration
 sidebar_label: Continuous Integration
 ---
 
-`devsy ci` starts a devcontainer workspace and runs a command in it. Use it to run tests inside the container and check the build of a newly created workspace.
+Run tests in a new devcontainer workspace with `devsy ci`:
 
-<Callout type="warn">
-If you omit the workspace argument and select an existing workspace interactively, Devsy can delete that workspace after the run, including its workspace data. Pass `--keep` when selecting a workspace interactively to prevent cleanup.
-</Callout>
+```sh
+devsy ci . -- make test
+```
 
-To change many repositories at once, see [Change many repositories](./change-many-repositories.mdx). To rerun the steps of a bug report, see [Reproduce a Bug](./reproduce-a-bug.mdx). Both need Devsy 1.33.0 or later.
-
-With Devsy 1.33.0 or later, `devsy ci` treats the repository it runs on as [trusted](./workspace-trust.mdx).
-
-## How it works
-
-1. Devsy resolves a workspace from the given source. With no source, it prompts for a workspace in an interactive terminal.
-2. Devsy builds and starts the devcontainer like `devsy workspace up`, without IDE or SSH config changes.
-3. Devsy runs the command inside the container.
-4. Unless you pass `--keep`, Devsy attempts cleanup when its initial lookup finds no existing workspace, even when the command fails. This can delete an existing workspace selected interactively after that lookup.
-
-With Devsy 1.33.0 or later, before it runs your command, `devsy ci` waits for the lifecycle commands up to `postStartCommand`, and fails if one of them fails.
-
-`devsy ci` exits with the exit code of your command, so a failing command fails the CI job. Workspace setup or cleanup errors also cause `devsy ci` to fail.
+The command starts the workspace, runs your test command inside it, and checks the build of the new workspace. You need a provider first. See [Manage providers](../managing-providers/manage-providers.mdx).
 
 ## GitHub Actions
 
-The workflow installs the CLI, sets up the Docker provider, and runs `devsy ci`:
+Use [Setup Devsy](https://github.com/devsy-org/setup-devsy) to run tests in your project's dev container:
 
 ```yaml
 name: Devcontainer CI
@@ -40,19 +27,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install Devsy
-        run: |
-          sudo curl -fsSL https://github.com/devsy-org/devsy/releases/latest/download/devsy-linux-amd64 -o /usr/local/bin/devsy
-          sudo chmod +x /usr/local/bin/devsy
-      - name: Run CI in devcontainer
-        run: |
-          devsy provider add docker && devsy provider use docker
-          devsy ci . -- make test
+      - uses: devsy-org/setup-devsy@v1
+        with:
+          run: make test
 ```
 
-## Usage
+The action installs Devsy, sets up the Docker provider, and runs `devsy ci`. Leave out `run` to install Devsy without running a command. To pin a version or pass `devsy ci` flags, see the [action's inputs](https://github.com/devsy-org/setup-devsy#inputs).
 
-You need a provider first. See [Manage providers](../managing-providers/manage-providers.mdx).
+<Callout type="warn">
+If you omit the workspace argument and select an existing workspace interactively, Devsy can delete that workspace and its data after the run. Pass `--keep` to prevent cleanup when you select a workspace interactively.
+</Callout>
+
+To change many repositories at once, see [Change many repositories](./change-many-repositories.mdx). To rerun the steps of a bug report, see [Reproduce a Bug](./reproduce-a-bug.mdx). Both need Devsy 1.33.0 or later.
+
+In Devsy 1.33.0 and later, `devsy ci` treats the repository it runs on as [trusted](./workspace-trust.mdx).
+
+## How it works
+
+1. Devsy resolves a workspace from the source you give it. If you give no source, it prompts you to select a workspace in an interactive terminal.
+2. Devsy builds and starts the devcontainer as `devsy workspace up` does, without changing your IDE or SSH config.
+3. Devsy runs your command inside the container.
+4. Unless you pass `--keep`, Devsy attempts cleanup if its initial lookup finds no existing workspace, even if your command fails. Cleanup can delete an existing workspace you selected interactively after that lookup.
+
+In Devsy 1.33.0 and later, `devsy ci` waits for lifecycle commands up to `postStartCommand` before it runs your command. It fails if a lifecycle command fails.
+
+`devsy ci` exits with your command's exit code, so a failing command fails the CI job. Workspace setup or cleanup errors also make `devsy ci` fail.
+
+## Usage
 
 ```sh
 devsy ci [flags] [workspace-path|workspace-name] -- <cmd> [args...]
@@ -64,7 +65,7 @@ Run the test suite inside the devcontainer for the current project:
 devsy ci . -- make test
 ```
 
-Target a specific project folder and pass environment variables:
+Target a project folder or pass environment variables:
 
 ```sh
 devsy ci ./service -- npm test
@@ -77,7 +78,7 @@ Select a named config, such as a `.devcontainer/<name>` profile:
 devsy ci --devcontainer id:ci . -- make test
 ```
 
-Keep the workspace after the run, for debugging:
+Keep the workspace after the run so you can debug it:
 
 ```sh
 devsy ci --keep . -- ./run-integration-tests.sh
@@ -85,10 +86,10 @@ devsy ci --keep . -- ./run-integration-tests.sh
 
 ### Common flags
 
-Run `devsy ci --help` for the full list. Common flags:
+Run `devsy ci --help` for the full list. These flags are common:
 
 - `--keep` keeps the workspace after the run, whether the command succeeds or fails.
-- `--remote-env KEY=VALUE` sets an environment variable in the container at run time. Repeatable.
+- `--remote-env KEY=VALUE` sets an environment variable in the container at run time. You can repeat it.
 - `--devcontainer` picks the config: `none`, `image:<ref>`, `id:<name>`, or a path to a `devcontainer.json`.
 - `--cache-from` and `--no-cache` control the image build cache.
 - `--platform` runs the container under another platform, such as `linux/amd64`.
@@ -96,8 +97,7 @@ Run `devsy ci --help` for the full list. Common flags:
 
 ### Control progress output
 
-`--no-status` hides Devsy's live progress messages. It does not filter
-diagnostics or the command's own output.
+`--no-status` hides Devsy's live progress messages. It does not filter diagnostics or your command's output.
 
 | Output | Effect of `--no-status` |
 | --- | --- |
@@ -118,24 +118,24 @@ To show only errors, use `--log-level=error` instead. It suppresses warnings too
 devsy ci --no-status --result-format=text --log-level=error . -- bash .tools/test.sh
 ```
 
-When stdout is redirected, use `--result-format=text` to keep the success
-result JSON off stderr. Use `--result-format=json` when the caller needs the
-structured result.
+When you redirect stdout, use `--result-format=text` to keep the success result JSON off stderr. Use `--result-format=json` when the caller needs the structured result.
 
 ## Setup history after cleanup
 
-Devsy keeps the build and lifecycle hook history in the local store after workspace cleanup. Read it by run ID after the job ends, or from an artifact step on the same machine:
+Devsy keeps build and lifecycle hook history in the local store after workspace cleanup. Read it by run ID after the job ends, or in an artifact step on the same machine:
 
 ```sh
 devsy workspace logs --source setup --list
 devsy workspace logs --source setup --run RUN_ID --context CONTEXT --result-format=plain
 ```
 
-Retention is limited. See [Setup history](../troubleshooting/setup-history.mdx). The history covers the build and lifecycle hooks. The stdout and stderr of your command after `--` stay on their normal streams. Devsy does not wait for hooks still running when the command ends, so do not rely on `postStartCommand` having finished before your command starts. Such a step can show as `pending` or `deferred`. After cleanup, the CLI can also report the history as incomplete with `unavailable: no_workspace`.
+Retention is limited. See [Setup history](../troubleshooting/setup-history.mdx). The history covers the build and lifecycle hooks. The stdout and stderr of your command after `--` stay on their normal streams.
+
+Devsy does not wait for hooks still running when the command ends. Do not rely on `postAttachCommand` having finished before your command starts. A hook can appear as `pending` or `deferred`. After cleanup, the CLI can also report the history as incomplete with `unavailable: no_workspace`.
 
 ## Hooks cannot ask for input
 
-CI jobs have no terminal to answer a prompt. `devsy ci` has no `--interactive-post-start` option. Write hooks that take their values from the job instead.
+CI jobs have no terminal to answer a prompt, and `devsy ci` has no `--interactive-post-start` option. Write hooks that take their values from the job instead.
 
 Desktop launches, `--detach`, JSON output, and management or platform tasks also stay noninteractive. If you pass `--interactive-post-start` to `devsy workspace up` in one of these runs, Devsy rejects it with an error. It does not wait for input that nobody can see.
 

@@ -3,7 +3,21 @@ title: devcontainer.json
 sidebar_label: devcontainer.json
 ---
 
-Devsy uses the [open `devcontainer.json` standard](https://containers.dev/) to define a project's development container. VS Code and GitHub Codespaces use the same format, so existing configurations work in Devsy.
+Add `.devcontainer/devcontainer.json` to your project to define its development container. For example, to use the Ubuntu base image:
+
+```json
+{
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu"
+}
+```
+
+Then create the workspace:
+
+```sh
+devsy workspace up ./my-project
+```
+
+Devsy uses the [open `devcontainer.json` standard](https://containers.dev/). VS Code and GitHub Codespaces use the same format.
 
 If a project has no configuration, Devsy detects the language and uses a default.
 
@@ -23,7 +37,7 @@ To use a specific file, pass its path:
 devsy workspace up github.com/my-org/my-repo --devcontainer ./path/to/devcontainer.json
 ```
 
-Use `extends` to inherit from other files. It takes a path or a list of paths. Keep the files a configuration depends on inside its folder.
+Use `extends` to inherit from other configurations. Keep local files a configuration depends on inside its folder.
 
 ### Existing workspaces
 

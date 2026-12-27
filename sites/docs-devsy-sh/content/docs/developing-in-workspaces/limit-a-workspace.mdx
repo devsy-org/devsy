@@ -46,6 +46,24 @@ the `HTTPS_PROXY` variable.
 
 Run the command again to replace the limit. Give every host and key each time.
 
+## Docker Compose workspaces
+
+In Devsy 1.36.0 and later, the limit applies to every running service in the project. Services can still
+reach each other by service name or network alias. Devsy refuses the project
+if different services use the same alias on different networks. Replicas of
+the same service can share an alias.
+
+Devsy checks every running service and names the service if a check fails.
+The limit survives stop and start. While it is on, `up` starts only existing
+services attached to the limit network, using the saved dev container
+configuration. It ignores changes to Compose files and `.env`. Stop and delete
+do not run hooks from Compose files. Remove the limit before adding services,
+building, prebuilding, using `up --recreate` or `up --reset`, or changing
+secret mounts.
+
+`--off` restores each service's original networks and aliases, even if the
+service has stopped. Published Compose ports do not work while the limit is on.
+
 ## See what was refused
 
 ```sh
@@ -66,21 +84,25 @@ devsy workspace limit my-app --off
 - `devsy workspace ssh` does not start it when it is stopped. Run
   `devsy workspace up`, which restores the limit.
 - Your git, Docker, SSH and GPG credentials are not forwarded into it.
-- `devsy workspace up` refuses dev container settings that reach your computer,
-  as [restricted host access](./workspace-trust) does.
+- For single containers, `devsy workspace up` refuses dev container settings
+  that reach your computer, as [restricted host access](./workspace-trust) does.
 - Ports that the dev container publishes with `appPort` stop working. Forwarded
   ports keep working.
-- `up --recreate` builds and sets up the new container with the normal network,
-  then limits it again.
-- A limited workspace cannot be moved to another machine.
+- In Devsy 1.36.0 and later, remove the limit before using `up --recreate` or
+  `up --reset`, building or prebuilding. In 1.35.0, a recreate builds and sets
+  up the new container with the normal network.
+- Remove the limit before moving a workspace or creating a snapshot.
 
 ## What it does not protect
 
 The agent can send anything it can read to a host you allow, and can use a held
 key for anything that API accepts. It can also change the files in the
-workspace, including the dev container that the next recreate builds with the
-normal network. Review its changes as you would without a limit. A key already
+workspace, including the dev container that you build with the normal network
+after removing the limit. Review its changes first. A key already
 saved in a file in the workspace stays readable.
 
 Devsy refuses to limit a workspace that could get around the limit, such as a
-privileged one, one with access to Docker, or one made with Docker Compose.
+privileged one or one with access to Docker. Devsy also refuses symlinked bind
+sources and bind sources inside another writable bind from the same workspace.
+When you remove a Compose limit, review its Compose files before running `up`
+again. Setup still runs with the normal network.

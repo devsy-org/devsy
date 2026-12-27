@@ -30,11 +30,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/devsy-org/devsy-signals/envelope"
 	"github.com/devsy-org/devsy/internal/pool/audit"
 	"github.com/devsy-org/devsy/internal/pool/poolconfig"
 	"github.com/devsy-org/devsy/internal/pool/provider"
 	"github.com/devsy-org/devsy/internal/pool/session"
+	"github.com/devsy-org/devsy/signals/envelope"
 )
 
 const actorID = "pool"

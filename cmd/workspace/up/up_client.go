@@ -13,6 +13,7 @@ import (
 
 	"github.com/devsy-org/devsy/internal/file"
 	"github.com/devsy-org/devsy/internal/flags/names"
+	"github.com/devsy-org/devsy/internal/netlimit"
 	options2 "github.com/devsy-org/devsy/internal/options"
 	"github.com/devsy-org/devsy/internal/secrets"
 	snapshotpkg "github.com/devsy-org/devsy/internal/snapshot"
@@ -282,6 +283,11 @@ func (cmd *UpCmd) postResolveWorkspace(
 		}
 		return err
 	}
+	if existed {
+		if err := cmd.detectComposeLimit(ctx, client); err != nil {
+			return err
+		}
+	}
 	if err := cmd.preflightWSLgClient(devsyConfig, client); err != nil {
 		return cleanupOnFailure(err)
 	}
@@ -419,11 +425,7 @@ func (cmd *UpCmd) prepareResolvedWorkspaceSecrets(
 	devsyConfig *config.Config,
 	client client2.BaseWorkspaceClient,
 ) error {
-	var source *provider2.WorkspaceSource
-	if cfg := client.WorkspaceConfig(); cfg != nil {
-		source = &cfg.Source
-	}
-	projectSecrets, err := cmd.discoverProjectSecrets(ctx, source)
+	projectSecrets, err := cmd.discoverWorkspaceProjectSecrets(ctx, client)
 	if err != nil {
 		return err
 	}
@@ -435,6 +437,23 @@ func (cmd *UpCmd) prepareResolvedWorkspaceSecrets(
 		return err
 	}
 	return saveWorkspaceEnv()
+}
+
+func (cmd *UpCmd) discoverWorkspaceProjectSecrets(
+	ctx context.Context,
+	client client2.BaseWorkspaceClient,
+) (*projectSecretContext, error) {
+	var source *provider2.WorkspaceSource
+	if cmd.LimitedComposeProject == "" {
+		state, err := netlimit.Load(client.Context(), client.Workspace())
+		if err != nil {
+			return nil, err
+		}
+		if cfg := client.WorkspaceConfig(); state == nil && cfg != nil {
+			source = &cfg.Source
+		}
+	}
+	return cmd.discoverProjectSecrets(ctx, source)
 }
 
 // ensureArgs returns args unchanged unless either --from-snapshot or --source is

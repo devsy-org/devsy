@@ -18,6 +18,7 @@ import (
 	"github.com/devsy-org/devsy/pkg/config"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/devsy-org/devsy/pkg/provider"
+	workspace2 "github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/spf13/cobra"
 )
 
@@ -66,6 +67,7 @@ func NewMoveCmd(globalFlags *flags.GlobalFlags) *cobra.Command {
 		},
 	}
 	cmd.addFlags(moveCmd)
+	moveCmd.MarkFlagsMutuallyExclusive("undo", "finish")
 	return moveCmd
 }
 
@@ -91,7 +93,7 @@ func (cmd *MoveCmd) Run(ctx context.Context, name string) error {
 	}
 	defer unlock()
 	if !cmd.Finish {
-		if err := job.refuseLimited(); err != nil {
+		if err := job.refuseLimited(ctx); err != nil {
 			return err
 		}
 	}
@@ -106,13 +108,30 @@ func (cmd *MoveCmd) Run(ctx context.Context, name string) error {
 	return job.start(ctx)
 }
 
-func (j *moveJob) refuseLimited() error {
+func (j *moveJob) refuseLimited(ctx context.Context) error {
 	state, err := netlimit.Load(j.workspace.Context, j.workspace.ID)
-	if err != nil || state == nil {
+	if err != nil {
 		return err
+	}
+	if state == nil {
+		project, err := j.attachedComposeLimit(ctx)
+		if err != nil || project == "" {
+			return err
+		}
 	}
 	return fmt.Errorf("a move would drop the limit of %s; remove it first with "+
 		"'devsy workspace limit %s --off'", j.workspace.ID, j.workspace.ID)
+}
+
+func (j *moveJob) attachedComposeLimit(ctx context.Context) (string, error) {
+	if j.workspace.Machine.ID != "" {
+		return "", nil
+	}
+	source, err := j.endpoint(moveSide{Provider: j.workspace.Provider})
+	if err != nil {
+		return "", err
+	}
+	return workspace2.DetectComposeLimit(ctx, source.client)
 }
 
 func (cmd *MoveCmd) job(name string) (*moveJob, error) {

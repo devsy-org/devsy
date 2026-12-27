@@ -1,26 +1,11 @@
 <script lang="ts">
-import {
-  Box,
-  Braces,
-  Layers,
-  LayoutDashboard,
-  KeyRound,
-  Plug,
-  Search,
-  Server,
-  Settings,
-  SquareTerminal,
-  GitCompareArrows,
-} from "@lucide/svelte"
+import { Box, Inbox, Search, Settings, SquareTerminal } from "@lucide/svelte"
 import AppLogo from "$lib/components/layout/AppLogo.svelte"
 import { location } from "$lib/router.js"
 import * as Sidebar from "$lib/components/ui/sidebar/index.js"
 import { userWorkspaces as workspaces } from "$lib/stores/comparisons.js"
-import { providers } from "$lib/stores/providers.js"
-import { machines } from "$lib/stores/machines.js"
-import { contexts } from "$lib/stores/contexts.js"
-import { secrets } from "$lib/stores/secrets.js"
-import { envVars } from "$lib/stores/env.js"
+import { inboxCount } from "$lib/stores/inbox.js"
+import { isSettingsPath } from "$lib/components/layout/SettingsNav.svelte"
 import { togglePalette } from "$lib/stores/command-palette.js"
 import type { Component } from "svelte"
 
@@ -30,12 +15,7 @@ let { terminalCount = 0 }: { terminalCount?: number } = $props()
 const SHORTCUT_BY_HREF: Record<string, string> = {
   "/": "1",
   "/workspaces": "2",
-  "/providers": "3",
-  "/machines": "4",
-  "/contexts": "5",
-  "/variables": "6",
-  "/terminals": "8",
-  "/ssh-keys": "9",
+  "/terminals": "3",
   "/settings": "0",
 }
 
@@ -52,11 +32,12 @@ interface NavItem {
   shortcut?: string
 }
 
-let mainNav: NavItem[] = $derived([
+let nav: NavItem[] = $derived([
   {
     href: "/",
-    label: "Dashboard",
-    icon: LayoutDashboard,
+    label: "Inbox",
+    icon: Inbox,
+    badge: $inboxCount,
     shortcut: SHORTCUT_BY_HREF["/"],
   },
   {
@@ -67,59 +48,12 @@ let mainNav: NavItem[] = $derived([
     shortcut: SHORTCUT_BY_HREF["/workspaces"],
   },
   {
-    href: "/compare",
-    label: "Compare agents",
-    icon: GitCompareArrows,
-  },
-  {
     href: "/terminals",
     label: "Terminals",
     icon: SquareTerminal,
     badge: terminalCount,
     shortcut: SHORTCUT_BY_HREF["/terminals"],
   },
-])
-
-let setupNav: NavItem[] = $derived([
-  {
-    href: "/providers",
-    label: "Providers",
-    icon: Plug,
-    badge: $providers.length,
-    shortcut: SHORTCUT_BY_HREF["/providers"],
-  },
-  {
-    href: "/machines",
-    label: "Machines",
-    icon: Server,
-    badge: $machines.length,
-    shortcut: SHORTCUT_BY_HREF["/machines"],
-  },
-  {
-    href: "/variables",
-    label: "Variables",
-    icon: Braces,
-    badge: $secrets.length + $envVars.length,
-    shortcut: SHORTCUT_BY_HREF["/variables"],
-  },
-  {
-    href: "/contexts",
-    label: "Contexts",
-    icon: Layers,
-    badge: $contexts.length,
-    shortcut: SHORTCUT_BY_HREF["/contexts"],
-  },
-  {
-    href: "/ssh-keys",
-    label: "SSH Keys",
-    icon: KeyRound,
-    shortcut: SHORTCUT_BY_HREF["/ssh-keys"],
-  },
-])
-
-let navGroups = $derived([
-  { label: "Work", items: mainNav },
-  { label: "Setup", items: setupNav },
 ])
 
 function isActive(href: string): boolean {
@@ -145,12 +79,10 @@ function isActive(href: string): boolean {
   </Sidebar.Header>
 
   <Sidebar.Content>
-    {#each navGroups as group (group.label)}
     <Sidebar.Group>
-      <Sidebar.GroupLabel>{group.label}</Sidebar.GroupLabel>
       <Sidebar.GroupContent>
         <Sidebar.Menu>
-          {#each group.items as item (item.href)}
+          {#each nav as item (item.href)}
             {@const Icon = item.icon}
             <Sidebar.MenuItem>
               <Sidebar.MenuButton isActive={isActive(item.href)} tooltipContent={item.label}>
@@ -172,13 +104,12 @@ function isActive(href: string): boolean {
         </Sidebar.Menu>
       </Sidebar.GroupContent>
     </Sidebar.Group>
-    {/each}
   </Sidebar.Content>
 
   <Sidebar.Footer>
     <Sidebar.Menu>
       <Sidebar.MenuItem>
-        <Sidebar.MenuButton isActive={isActive("/settings")} tooltipContent="Settings">
+        <Sidebar.MenuButton isActive={isSettingsPath($location)} tooltipContent="Settings">
           {#snippet child({ props })}
             <a href="#/settings" {...props}>
               <Settings />

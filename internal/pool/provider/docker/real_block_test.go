@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/devsy-org/devsy-signals/attrkey"
-	"github.com/devsy-org/devsy-signals/envelope"
 	"github.com/devsy-org/devsy/internal/pool/audit"
 	"github.com/devsy-org/devsy/internal/pool/egress"
 	"github.com/devsy-org/devsy/internal/pool/egress/events"
 	"github.com/devsy-org/devsy/internal/pool/provider"
+	"github.com/devsy-org/devsy/signals/attrkey"
+	"github.com/devsy-org/devsy/signals/envelope"
 	"github.com/stretchr/testify/require"
 )
 

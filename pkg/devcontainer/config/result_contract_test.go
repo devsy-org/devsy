@@ -43,6 +43,7 @@ func TestSavedResultContract(t *testing.T) {
 			"State",
 			"Config",
 			"Mounts",
+			"NetworkSettings",
 		},
 	} {
 		require.ElementsMatch(t, fields, savedFields(typ),

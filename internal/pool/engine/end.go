@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"crypto/sha256"
 
-	"github.com/devsy-org/devsy-signals/attrkey"
-	"github.com/devsy-org/devsy-signals/envelope"
 	"github.com/devsy-org/devsy/internal/pool/audit"
 	"github.com/devsy-org/devsy/internal/pool/session"
+	"github.com/devsy-org/devsy/signals/attrkey"
+	"github.com/devsy-org/devsy/signals/envelope"
 	"github.com/oklog/ulid/v2"
 )
 

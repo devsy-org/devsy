@@ -51,12 +51,15 @@ func quote(value string) string {
 }
 
 func (l *loop) runAgent(ctx context.Context, run agentRun) (agentResult, error) {
+	if err := l.withinLimits(); err != nil {
+		return agentResult{}, err
+	}
 	if !l.agentsOnHost() {
 		return l.runInWorkspace(ctx, run)
 	}
 	env := slices.Concat(run.env, []string{"DEVSY_TASK=" + l.writerPrompt(run.env)})
 	res, err := runShell(ctx, command{
-		dir: run.dir, env: env, run: l.task.Agent, logPath: run.logPath, timeout: agentTimeout,
+		dir: run.dir, env: env, run: l.task.Agent, logPath: run.logPath, timeout: l.agentTime(),
 	})
 	if err != nil {
 		return agentResult{}, err
@@ -113,7 +116,11 @@ func (l *loop) planBesideProject(
 	logPath, before string,
 ) (result, error) {
 	res, err := runShell(ctx, command{
-		dir: l.neutralDir(), env: env, run: l.task.Planner, logPath: logPath, timeout: agentTimeout,
+		dir:     l.neutralDir(),
+		env:     env,
+		run:     l.task.Planner,
+		logPath: logPath,
+		timeout: l.agentTime(),
 	})
 	if err != nil {
 		return result{}, err
@@ -135,7 +142,7 @@ func (l *loop) planOnHost(ctx context.Context, env []string, logPath string) (re
 	planPath := filepath.Join(l.baseDir, hostPlanFile)
 	env = append(env, "DEVSY_PLAN_FILE="+hostPlanFile, "DEVSY_TASK="+l.plannerPrompt(hostPlanFile))
 	res, err := runShell(ctx, command{
-		dir: l.baseDir, env: env, run: l.task.Planner, logPath: logPath, timeout: agentTimeout,
+		dir: l.baseDir, env: env, run: l.task.Planner, logPath: logPath, timeout: l.agentTime(),
 	})
 	if err != nil {
 		return result{}, err
@@ -264,7 +271,7 @@ func (s session) follow(ctx context.Context, name, logPath string) (result, erro
 	waited, err := s.step(
 		ctx,
 		"wait",
-		agentTimeout+time.Minute,
+		s.l.agentTime()+time.Minute,
 		agentCommand,
 		"wait",
 		s.workspace,
@@ -350,7 +357,7 @@ type agentSpec struct {
 func (l *loop) agentStart(workspace string, spec agentSpec) []string {
 	args := []string{
 		agentCommand, "start", workspace, "--name", spec.name, "--task", spec.prompt,
-		"--timeout", agentTimeout.String(),
+		"--timeout", l.agentTime().String(),
 	}
 	if spec.command == "" {
 		args = append(args, "--agent", spec.agent)
@@ -453,7 +460,7 @@ func (l *loop) checkWorkspace(ctx context.Context, c command) (string, error) {
 			filepath.Dir(c.logPath),
 			"workspace-check-up.log",
 		),
-		timeout: agentTimeout,
+		timeout: l.agentTime(),
 	})
 	if err != nil {
 		return "", err

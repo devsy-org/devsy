@@ -21,15 +21,7 @@ devsy provider add docker --name vps -o DOCKER_HOST=ssh://me@vps.example.com
 devsy workspace move my-project --to vps
 ```
 
-## What a move does
-
-1. Checks that the move can work: both machines have the same processor type, the other machine has none of the workspace's names and enough disk, and its project folder is empty. A refusal here leaves the workspace running. If the other machine has no Docker, Devsy installs it when the provider allows that, as `devsy workspace up` does. Otherwise the move is refused and you install Docker there first.
-2. Stops the workspace.
-3. Copies the image, volumes and project folder, and compares what arrived with what was sent.
-4. Creates the container on the other machine, starts it and waits until it is running and healthy.
-5. Points the workspace at the new provider. `devsy workspace ssh` and `devsy workspace up` now use the copy.
-
-The original stays where it was, stopped, until you delete it:
+After the move, the original stays where it was, stopped. Check the new workspace, then finish the move to delete the original:
 
 ```bash
 devsy workspace move my-project --finish                # delete the original
@@ -40,6 +32,14 @@ devsy workspace move my-project --status
 Undoing a completed move deletes the copy and anything you did in it, so it asks for `--discard-copy`. If the move created a machine, undoing it deletes that machine. `--finish` never deletes a machine; it tells you which one is left over.
 
 Finish or undo a move before you delete the workspace. Deleting it first leaves the original behind.
+
+## What a move does
+
+1. Checks that the move can work: both machines have the same processor type, the other machine has none of the workspace's names and enough disk, and its project folder is empty. A refusal here leaves the workspace running. If the other machine has no Docker, Devsy installs it when the provider allows that, as `devsy workspace up` does. Otherwise the move is refused and you install Docker there first.
+2. Stops the workspace.
+3. Copies the image, volumes and project folder, and compares what arrived with what was sent.
+4. Creates the container on the other machine, starts it and waits until it is running and healthy.
+5. Points the workspace at the new provider. `devsy workspace ssh` and `devsy workspace up` now use the copy.
 
 ## Moving back
 

@@ -3,13 +3,11 @@ title: Use Devsy from Another Tool
 sidebar_label: Other tools
 ---
 
-An orchestrator, an editor or a script can use Devsy to create a workspace, connect to it, stop it and delete it. This page lists what such a tool can depend on, from Devsy 1.34.0.
-
-The full list of commands, flags, JSON fields, error codes and exit codes is in [`contract.yaml`](https://github.com/devsy-org/devsy/blob/main/internal/toolcontract/contract.yaml). Devsy's CI fails when a change breaks it.
+Use the Devsy CLI from a script, editor or orchestrator to create a workspace, run commands in it and delete it. The interfaces on this page are supported from Devsy 1.34.0.
 
 ## Run commands
 
-Pass `--result-format json`, and `--no-status` to leave progress lines out of standard output. Results are on standard output. Errors and logs are on standard error.
+Pass `--result-format json` to read results from standard output. Add `--no-status` to leave progress lines out. Errors and logs go to standard error.
 
 ```sh
 devsy --result-format json --no-status workspace up <source> --id <id> --ide-launch skip
@@ -78,7 +76,7 @@ A tool that creates workspaces from local folders should pass `--trust` only whe
 
 ## Run an agent task
 
-With the release after Devsy 1.34.0, a tool can [leave a coding agent working in a running workspace](./background-agents) and come back for the result. These commands are experimental as a feature, and the flags and JSON fields listed in `contract.yaml` follow the same rules as the rest of this page.
+With Devsy 1.35.0 or later, a tool can [leave a coding agent working in a running workspace](./background-agents) and come back for the result. Agent tasks are experimental. The flags and JSON fields listed in `contract.yaml` follow the same rules as the rest of this page.
 
 ```sh
 devsy --result-format json agent start <id> --name fix --agent claude --pass-env ANTHROPIC_API_KEY --task 'Fix the login redirect'
@@ -95,6 +93,8 @@ devsy --result-format json agent keep <id> fix --branch agent/fix --source <loca
 The same calls are [MCP tools](./mcp-server) (`agent_start`, `agent_status`, `agent_answer`, `agent_review`, `agent_keep`) and methods of the [SDKs](./go-sdk#agent-tasks). The MCP tools pass only the built-in agents' sign-in variables to an agent.
 
 ## What can change
+
+The full list of supported commands, flags, JSON fields, error codes and exit codes is in [`contract.yaml`](https://github.com/devsy-org/devsy/blob/main/internal/toolcontract/contract.yaml). Devsy's CI checks the contract.
 
 These are breaking changes. A release that makes one says so in its release notes, and the change edits `contract.yaml`:
 

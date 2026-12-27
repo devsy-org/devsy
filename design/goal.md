@@ -82,7 +82,9 @@ Most gates are plain programs. That is on purpose: a model checking a model shar
 
 Built: no contract; the base is already broken; a page is not steady enough to photograph; no check could prove the goal; a goal check already passes; the change edits the files it is judged by; the agent asks a question; planner or reviewer is the writer; a live check on a project with nothing to deploy; a rollback that failed; a run that was stopped while releasing; a change to a file the contract lists under `askBefore` (the person answers "approve <file>", and every other check still applies); a change longer than the contract's `maxChangedLines`.
 
-Not built, and needed before real use: steps that cannot be undone and happen at run time (database changes, deleting data, sending messages), spending money or creating cloud resources beyond a limit, and a total cost limit across attempts. File-based cases (migrations, sign-in code, dependency files) are covered by `askBefore` today.
+Built for v1.36.0: a time limit and a cost limit across attempts (`maxMinutes`, `maxCostUsd`, read from the agents' own reported cost and checked between agent runs), and a stop before the release: with merge delivery on a project with its own deploy commands, the run saves the checked branch, asks, and `--answer release` releases that exact commit without running the agent again.
+
+Not built: catching steps that cannot be undone inside the project's own build, test and check commands (database changes, deleting data, sending messages), limiting cloud resources, and a cost limit for agents that report no cost. File-based cases (migrations, sign-in code, dependency files) are covered by `askBefore` today.
 
 The outcome is one of three, with exit codes 0, 2 and 3: `delivered`, `rejected` (nothing delivered), `needs_person` (a question, and the answer comes back on the next run).
 

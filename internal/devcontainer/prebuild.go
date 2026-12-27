@@ -7,12 +7,27 @@ import (
 
 	"github.com/devsy-org/devsy/internal/devcontainer/build"
 	"github.com/devsy-org/devsy/internal/image"
+	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/driver"
 	"github.com/devsy-org/devsy/pkg/provider"
 )
 
 func (r *runner) Build(ctx context.Context, options provider.BuildOptions) (string, error) {
+	_, limited, err := r.findLimitedCompose(ctx, options.LimitedComposeProject)
+	if err != nil {
+		return "", err
+	}
+	if limited.Name() != "" {
+		return "", netlimit.ErrLimitedChange
+	}
+	return r.buildStandalone(ctx, options)
+}
+
+func (r *runner) buildStandalone(
+	ctx context.Context,
+	options provider.BuildOptions,
+) (string, error) {
 	if err := r.prepareWSLg(ctx, options.CLIOptions); err != nil {
 		return "", err
 	}
@@ -30,7 +45,7 @@ func (r *runner) Build(ctx context.Context, options provider.BuildOptions) (stri
 
 	defer config.RemoveBuildArtifacts(config.GetContextPath(substitutedConfig.Config))
 
-	// check if we need to build container
+	options.HostTrust = ""
 	buildInfo, err := r.build(ctx, substitutedConfig, substitutionContext, options)
 	if err != nil {
 		return "", fmt.Errorf("build image: %w", err)

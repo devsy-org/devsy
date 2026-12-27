@@ -14,11 +14,15 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/pool/egress"
+	"github.com/devsy-org/devsy/pkg/devcontainer/config"
 )
 
 const minEngine = 28
 
 type container struct {
+	ID              string
+	Name            string
+	State           containerState
 	HostConfig      hostConfig
 	Config          containerConfig
 	Mounts          []mount
@@ -26,28 +30,71 @@ type container struct {
 }
 
 type hostConfig struct {
-	Privileged  bool
-	NetworkMode string
-	PidMode     string
-	CapAdd      []string
-	Devices     []any
+	Privileged        bool
+	NetworkMode       string
+	PidMode           string
+	CapAdd            []string
+	Devices           []any
+	DeviceRequests    []any
+	DeviceCgroupRules []string
+	PortBindings      map[string][]json.RawMessage
+	PublishAllPorts   bool
+}
+
+type containerState struct {
+	Running bool
 }
 
 type containerConfig struct {
-	Env    []string
-	Labels map[string]string
+	Env      []string
+	Labels   map[string]string
+	Hostname string
 }
 
 type mount struct {
+	Type        string
 	Source      string
 	Destination string
+	RW          bool
 }
 
 type networkSettings struct {
-	Networks map[string]any
+	Networks endpoints
 }
 
 var escapeCapabilities = []string{"ALL", "NET_ADMIN", "SYS_ADMIN", "SYS_MODULE", "SYS_RAWIO", "BPF"}
+
+func IsLimitNetwork(name string) bool {
+	return strings.HasPrefix(name, limitNetworkPrefix)
+}
+
+func HasLimitNetwork(details *config.ContainerDetails) bool {
+	if details.NetworkSettings != nil {
+		for name := range details.NetworkSettings.Networks {
+			if IsLimitNetwork(name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *container) limitNetwork() string {
+	for name := range c.NetworkSettings.Networks {
+		if IsLimitNetwork(name) {
+			return name
+		}
+	}
+	return ""
+}
+
+func CheckStart(ctx context.Context, d Docker, id string) error {
+	found, err := inspect(ctx, d, id)
+	if err != nil {
+		return err
+	}
+	return errors.Join(found.escapes(), found.checkOwnBinds())
+}
 
 func inspect(ctx context.Context, d Docker, id string) (*container, error) {
 	raw, err := d.Run(ctx, nil, "container", "inspect", id)
@@ -62,9 +109,6 @@ func inspect(ctx context.Context, d Docker, id string) (*container, error) {
 }
 
 func (c *container) escapes() error {
-	if c.Config.Labels["com.docker.compose.project"] != "" {
-		return errors.New("Docker Compose workspaces cannot be limited yet")
-	}
 	reasons := slices.Concat(
 		c.HostConfig.sharing(), c.HostConfig.permissions(), c.sockets())
 	if len(reasons) == 0 {
@@ -85,7 +129,10 @@ func (h hostConfig) sharing() []string {
 	if h.PidMode == "host" {
 		reasons = append(reasons, "it shares this computer's processes")
 	}
-	if len(h.Devices) > 0 {
+	if strings.HasPrefix(h.PidMode, "container:") {
+		reasons = append(reasons, "it shares another container's processes")
+	}
+	if len(h.Devices)+len(h.DeviceRequests)+len(h.DeviceCgroupRules) > 0 {
 		reasons = append(reasons, "it has devices from this computer")
 	}
 	return reasons
@@ -124,13 +171,19 @@ func exposesSocket(source string) bool {
 	if isRuntimeSocket(clean) {
 		return true
 	}
-	if parent := path.Dir(clean); parent == "/run/user" || parent == "/var/run/user" {
+	parent := path.Dir(clean)
+	if isUserRuntimeRoot(parent) ||
+		(path.Base(clean) == "podman" && isUserRuntimeRoot(path.Dir(parent))) {
 		return true
 	}
 	prefix := strings.TrimSuffix(clean, "/") + "/"
 	return slices.ContainsFunc(runtimeSockets(), func(socket string) bool {
 		return strings.HasPrefix(socket, prefix)
 	})
+}
+
+func isUserRuntimeRoot(name string) bool {
+	return name == "/run/user" || name == "/var/run/user"
 }
 
 func runtimeSockets() []string {

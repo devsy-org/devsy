@@ -3,19 +3,23 @@ title: Reduce build times with remote caching
 sidebar_label: Reduce build times
 ---
 
-Devsy can use a container registry as a remote build cache. Later builds reuse the cached layers.
+Use a container registry as a remote build cache so later builds can reuse cached layers.
 
 ## Set up
 
-You need a registry that you can push to. Log in to it first with `docker login`.
-
-Point Devsy at a repository in that registry, in the form `domain/project/repo`:
+Log in to a registry you can push to with `docker login`. Then point Devsy at a repository in that registry, in the form `domain/project/repo`:
 
 ```
 devsy context set -o REGISTRY_CACHE=gcr.io/my-project/my-dev-env
 ```
 
-The Docker provider needs the containerd image store in the Docker daemon. New installs of Docker Engine 29 or later use it by default. To enable it, add this to your existing `/etc/docker/daemon.json`, or use **Settings > Docker Engine** in Docker Desktop. Keep the other settings in the file:
+The Docker provider needs the containerd image store in the Docker daemon. New installs of Docker Engine 29 or later use it by default.
+
+<Callout type="warn">
+Switching the storage backend keeps images and containers. Items stored under the old backend are hidden while the new one is active.
+</Callout>
+
+To enable the containerd image store, add this to your existing `/etc/docker/daemon.json`, or use **Settings > Docker Engine** in Docker Desktop. Keep the other settings in the file:
 
 ```json
 {
@@ -30,10 +34,6 @@ Restart Docker, then check that the containerd image store is active. The output
 ```
 docker info --format '{{.DriverStatus}}'
 ```
-
-<Callout type="warn">
-Switching the storage backend keeps images and containers. Items stored under the old backend are hidden while the new one is active.
-</Callout>
 
 ## Populate the cache
 

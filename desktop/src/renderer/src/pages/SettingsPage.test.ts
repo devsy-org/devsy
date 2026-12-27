@@ -1,6 +1,22 @@
 import { render, screen } from "@testing-library/svelte"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+const route = vi.hoisted(() => ({ query: "" }))
+
+vi.mock("$lib/router.js", () => ({
+  querystring: {
+    subscribe: (run: (value: string) => void) => {
+      run(route.query)
+      return () => {}
+    },
+  },
+}))
+
+function show(section = "") {
+  route.query = section ? `section=${section}` : ""
+  return render(SettingsPage)
+}
+
 vi.mock("$lib/components/update/UpdatesPanel.svelte", () => ({
   default: vi.fn(),
 }))
@@ -22,7 +38,7 @@ describe("SettingsPage layout", () => {
   })
 
   it("renders the startup toggles with the dependent open-to-tray switch disabled", async () => {
-    render(SettingsPage)
+    show()
 
     const section = document.querySelector("#startup")
     if (!section) throw new Error("Startup section was not rendered")
@@ -36,39 +52,31 @@ describe("SettingsPage layout", () => {
   })
 
   it("renders the notification level select", () => {
-    render(SettingsPage)
+    show("notifications")
 
     expect(screen.getByText("Workspace Notifications")).toBeTruthy()
     expect(screen.getByText("Failures only")).toBeTruthy()
   })
 
-  it("renders supported settings sections as one page without section navigation links", () => {
-    render(SettingsPage)
+  it.each([
+    ["", ["General", "Keyboard Shortcuts", "Startup"]],
+    ["appearance", ["Appearance", "Theme", "UI Scale"]],
+    ["updates", ["Updates"]],
+    ["network", ["Network and proxy"]],
+    ["diagnostics", ["Diagnostics"]],
+    ["privacy", ["Secret security", "Privacy"]],
+  ])("shows one group of settings for %s", (section, headings) => {
+    show(section)
 
     expect(
-      screen.queryByRole("navigation", { name: "Settings sections" }),
-    ).toBeNull()
-    expect(document.querySelectorAll('a[href^="#"]')).toHaveLength(0)
-
-    expect(
-      screen.getByRole("button", { name: "Manage secret security" }),
-    ).toBeTruthy()
-    expect(document.querySelectorAll('input[type="password"]')).toHaveLength(0)
-
-    for (const name of [
-      "General",
-      "Startup",
-      "Notifications",
-      "Appearance",
-      "Updates",
-      "Secret security",
-    ]) {
-      expect(screen.getByRole("heading", { name, level: 2 })).toBeTruthy()
-    }
+      screen
+        .getAllByRole("heading", { level: 2 })
+        .map((heading) => heading.textContent),
+    ).toEqual(headings)
   })
 
   it("renders Remote access as disabled until the worker reports otherwise", async () => {
-    render(SettingsPage)
+    show("remote-access")
 
     expect(
       screen.getByRole("heading", { name: "Remote access", level: 2 }),
@@ -81,7 +89,7 @@ describe("SettingsPage layout", () => {
   })
 
   it("omits legacy Advanced controls that have no runtime consumers", () => {
-    render(SettingsPage)
+    show()
 
     expect(screen.queryByRole("heading", { name: "Advanced" })).toBeNull()
     expect(document.querySelector("#advanced")).toBeNull()

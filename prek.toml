@@ -6,7 +6,7 @@ default_install_hook_types = ["pre-commit", "commit-msg"]
 repo = "https://github.com/pre-commit/pre-commit-hooks"
 rev = "v6.0.0"
 hooks = [
-  { id = "trailing-whitespace" },
+  { id = "trailing-whitespace", exclude = "^desktop/resources/THIRD_PARTY_NOTICES\\.txt$" },
   { id = "end-of-file-fixer" },
   {
     id = "check-yaml",

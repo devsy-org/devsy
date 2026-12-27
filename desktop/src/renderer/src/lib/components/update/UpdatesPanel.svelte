@@ -140,7 +140,7 @@ onMount(async () => {
             <p class="text-sm font-medium">Downloading Devsy {s.availableVersion}</p>
             <Progress value={s.progress.percent} max={100} />
             <p class="text-xs text-muted-foreground">
-              {s.progress.percent.toFixed(0)}% · {fmtMBps(s.progress.bytesPerSecond)}
+              {s.progress.percent.toFixed(0)}%{s.progress.bytesPerSecond ? ` at ${fmtMBps(s.progress.bytesPerSecond)}` : ""}
             </p>
           {:else if s.state === "downloaded"}
             <p class="text-sm font-medium">Devsy {s.availableVersion} is ready</p>

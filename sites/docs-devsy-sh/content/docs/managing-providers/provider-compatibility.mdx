@@ -3,11 +3,11 @@ title: Provider compatibility
 sidebar_label: Provider compatibility
 ---
 
-This page lists the providers in the [devsy-org](https://github.com/devsy-org) GitHub organization. Their source is in [devsy-org/providers](https://github.com/devsy-org/providers), one directory each. Releases are published to the per-provider repositories linked below. Status and versions come from each provider's README and GitHub releases, checked on 2026-12-23. "Not documented" means the README states nothing on that point.
+Choose a provider for your host or platform, then run its install command below. To list the provider names your Devsy knows, run `devsy provider list --available`. See [Manage providers](./manage-providers.mdx#find-a-provider) for more ways to add one.
 
-The docker, podman, kubernetes and apple providers are built into Devsy and are not in this table. `devsy provider add kubernetes` adds the built-in one. Use the full repository name, as below, for the separate Kubernetes provider. See [Find a provider](./manage-providers.mdx#find-a-provider) to list the names your Devsy knows.
+Docker, Podman, Kubernetes and Apple are built into Devsy and are not in the table. `devsy provider add kubernetes` adds the built-in provider. Use the full repository name in the table for the separate Kubernetes provider.
 
-None of the 16 repositories is archived. Each has at least one non-prerelease release.
+The table lists providers in the [devsy-org](https://github.com/devsy-org) GitHub organization. Status and versions come from their READMEs and GitHub releases, checked on 2026-12-23. "Not documented" means the README states nothing on that point.
 
 | Provider | Install | Latest release | Minimum Devsy | Host or platform notes |
 | --- | --- | --- | --- | --- |
@@ -30,6 +30,7 @@ None of the 16 repositories is archived. Each has at least one non-prerelease re
 
 ## Notes
 
+- Provider source is in [devsy-org/providers](https://github.com/devsy-org/providers), one directory per provider. Releases are published to the linked provider repositories. None of the 16 repositories was archived on the check date, and each had a non-prerelease release.
 - Latest release is the newest non-prerelease on GitHub on the check date. docker-sandbox v0.1.1 is a prerelease and is not counted.
 - The `docker-sandbox` and `microsandbox` pages in this section describe the same providers in more detail. Where they differ from the table, the provider README and release notes are the source.
 - The harvester README says it was originally created by Josh Yorko in a separate repository.

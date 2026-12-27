@@ -129,9 +129,8 @@ function elapsed(value: number): string {
       <span class="break-all font-medium">{label ?? workspaceId}</span>
       {#if label}<span class="break-all font-mono text-xs text-muted-foreground">{workspaceId}</span>{/if}
       {#if provider || ideLabel}
-        <span class="inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
+        <span class="inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
           {#if provider}<span class="break-all">{provider}</span>{/if}
-          {#if provider && ideLabel}<span aria-hidden="true">·</span>{/if}
           {#if ideLabel}<span class="break-all">{ideLabel}</span>{/if}
         </span>
       {/if}
@@ -212,7 +211,7 @@ function elapsed(value: number): string {
                       aria-live={child.state === "running" ? "polite" : undefined}
                     >
                       {#if child.state === "failed"}Failed: {:else if child.state === "skipped"}Skipped: {:else if child.state === "succeeded"}Completed: {/if}
-                      {humanPhase(child.phase) ?? child.phase}{child.step ? ` · ${child.step}` : child.state === "running" ? "…" : ""}
+                      {humanPhase(child.phase) ?? child.phase}{child.step ? `: ${child.step}` : child.state === "running" ? "…" : ""}
                     </p>
                     {#if child.state === "failed" && child.key === presentation.detail?.key && presentation.errorMessage}
                       <p class="break-words text-sm text-destructive" aria-live="assertive">{presentation.errorMessage}</p>

@@ -61,7 +61,8 @@ func reservedID(id string) bool {
 func reservedName(task Task) string {
 	for _, name := range []string{task.AgentName, task.PlannerName, task.ReviewerName} {
 		lower := strings.ToLower(name)
-		if lower == CheckerHost || lower == "contract" || strings.ContainsAny(name, " \t") {
+		if lower == CheckerHost || lower == "contract" || lower == "person" ||
+			strings.ContainsAny(name, " \t") {
 			return name
 		}
 	}
@@ -129,9 +130,13 @@ func requestOf(task Task) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func (r *Record) unsettled() bool {
+	return r.Outcome == OutcomeNeedsPerson || r.Awaiting != ""
+}
+
 func savedRecord(dir string, task Task, baseCommit string) *Record {
 	record, err := readRecord(dir)
-	if err != nil || record.Request != requestOf(task) || record.Outcome == OutcomeNeedsPerson {
+	if err != nil || record.Request != requestOf(task) || record.unsettled() {
 		return nil
 	}
 	alreadyMerged := record.Outcome == OutcomeDelivered && task.Deliver == DeliverMerge &&
@@ -177,7 +182,7 @@ func refuseCheckedOutResult(ctx context.Context, task Task) error {
 		" or one of its worktrees; check out another branch there first")
 }
 
-func claim(stateDir, dir, id string) (func(), error) {
+func claim(stateDir, id string) (func(), error) {
 	if err := os.MkdirAll(stateDir, 0o750); err != nil {
 		return nil, err
 	}
@@ -193,16 +198,7 @@ func claim(stateDir, dir, id string) (func(), error) {
 		)
 	}
 	_ = lock.Close()
-	release := func() { _ = os.Remove(lockPath) }
-	if err := os.RemoveAll(dir); err != nil {
-		release()
-		return nil, err
-	}
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		release()
-		return nil, err
-	}
-	return release, nil
+	return func() { _ = os.Remove(lockPath) }, nil
 }
 
 type prepared struct {
@@ -246,11 +242,23 @@ func prepare(ctx context.Context, task Task, opts Options) (prepared, error) {
 	}, nil
 }
 
-func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
-	p, err := prepare(ctx, task, opts)
-	if err != nil {
-		return nil, err
+func claimed(ctx context.Context, p *prepared) (kept, pending *Record, err error) {
+	if p.baseCommit, err = git(
+		ctx, p.task.Source, "rev-parse", "--verify", p.task.Base+"^{commit}",
+	); err != nil {
+		return nil, nil, err
 	}
+	pending = pendingRelease(*p)
+	if kept = p.kept(pending); kept != nil || pending != nil {
+		return kept, pending, nil
+	}
+	if err := os.RemoveAll(p.dir); err != nil {
+		return nil, nil, err
+	}
+	return nil, nil, os.MkdirAll(p.dir, 0o750)
+}
+
+func (p prepared) kept(pending *Record) *Record {
 	if record := savedRecord(p.dir, p.task, p.baseCommit); record != nil && !p.opts.Fresh {
 		_, _ = fmt.Fprintf(
 			p.opts.Progress,
@@ -258,14 +266,35 @@ func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
 			p.task.ID,
 			p.baseCommit[:10],
 		)
-		return record, nil
+		return record
 	}
-	release, err := claim(p.stateDir, p.dir, p.task.ID)
+	if pending != nil && p.task.Answer != AnswerRelease {
+		_, _ = fmt.Fprintf(
+			p.opts.Progress,
+			"%s still waits for --answer %s\n",
+			p.task.ID,
+			AnswerRelease,
+		)
+		return pending
+	}
+	return nil
+}
+
+func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
+	p, err := prepare(ctx, task, opts)
+	if err != nil {
+		return nil, err
+	}
+	release, err := claim(p.stateDir, p.task.ID)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	record, err := p.work(ctx)
+	kept, pending, err := claimed(ctx, &p)
+	if err != nil || kept != nil {
+		return kept, err
+	}
+	record, err := p.finish(ctx, pending)
 	if err != nil {
 		return nil, err
 	}
@@ -282,6 +311,13 @@ func Run(ctx context.Context, task Task, opts Options) (*Record, error) {
 		return record, saveRecord(record, p.dir)
 	}
 	return record, nil
+}
+
+func (p prepared) finish(ctx context.Context, pending *Record) (*Record, error) {
+	if pending != nil {
+		return p.resume(ctx, pending)
+	}
+	return p.work(ctx)
 }
 
 func (p prepared) work(ctx context.Context) (*Record, error) {
@@ -338,14 +374,18 @@ func settle(record *Record, err error) error {
 }
 
 func withdraw(ctx context.Context, task Task, record *Record) {
-	if record.Outcome == OutcomeDelivered {
+	if record.Outcome == OutcomeDelivered || record.Awaiting != "" {
 		return
 	}
-	record.Commit = ""
 	if record.Branch != "" && task.Deliver == DeliverMerge {
-		_, _ = git(ctx, task.Source, "update-ref", "-d", "refs/heads/"+record.Branch)
+		remove := []string{"update-ref", "-d", "refs/heads/" + record.Branch}
+		if record.Commit != "" {
+			remove = append(remove, record.Commit)
+		}
+		_, _ = git(ctx, task.Source, remove...)
 		record.Branch = ""
 	}
+	record.Commit = ""
 }
 
 func saveRecord(record *Record, dir string) error {

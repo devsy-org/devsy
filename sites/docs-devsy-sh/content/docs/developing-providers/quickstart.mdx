@@ -3,15 +3,11 @@ title: Build a provider
 sidebar_label: Quickstart
 ---
 
-A provider is a program described by a `provider.yaml` file. Devsy reads the manifest and calls the commands it defines to create and reach an environment.
-
-<Callout title="Recommended reading">
-Read [What are providers](../managing-providers/what-are-providers.mdx) and [Manage providers](../managing-providers/manage-providers.mdx) first.
-</Callout>
+Create a `provider.yaml` file to tell Devsy how to create and reach an environment. This minimal provider runs workspaces through Docker on your machine.
 
 ## A minimal provider
 
-This provider runs workspaces through Docker on your machine. Install Docker and start its daemon before trying it.
+Install Docker and start its daemon. Save this file as `provider.yaml`:
 
 ```yaml
 name: my-first-provider
@@ -24,7 +20,7 @@ exec:
     "${DEVSY}" internal sh -c "${COMMAND}"
 ```
 
-Save it as `provider.yaml`. From the same folder, add the provider:
+From the same folder, add the provider:
 
 ```sh
 devsy provider add ./provider.yaml
@@ -56,6 +52,8 @@ When you are done, delete the workspace first, then the provider. Devsy refuses 
 devsy workspace delete vscode-remote-try-go
 devsy provider delete my-first-provider
 ```
+
+For more about providers and workspaces, see [Where workspaces run](../getting-started/where-workspaces-run.mdx) and [Manage providers](../managing-providers/manage-providers.mdx).
 
 ## Sections of provider.yaml
 

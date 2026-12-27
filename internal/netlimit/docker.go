@@ -9,6 +9,8 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+
+	"github.com/devsy-org/devsy/internal/docker"
 )
 
 type Docker interface {
@@ -16,6 +18,14 @@ type Docker interface {
 }
 
 type CLI struct{ Path string }
+
+type HelperDocker struct{ Helper *docker.DockerHelper }
+
+func (d HelperDocker) Run(ctx context.Context, stdin io.Reader, args ...string) ([]byte, error) {
+	out := &cappedBuffer{limit: outputLimit}
+	err := d.Helper.Run(ctx, args, docker.Streams{Stdin: stdin, Stdout: out})
+	return out.Bytes(), err
+}
 
 const outputLimit = 32 << 20
 
@@ -39,7 +49,7 @@ func (c CLI) Run(ctx context.Context, stdin io.Reader, args ...string) ([]byte, 
 	cmd := exec.CommandContext(ctx, cmp.Or(c.Path, "docker"), args...) // #nosec G204
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		return stdout.Bytes(), fmt.Errorf("docker %s: %w: %s",
+		return stdout.Bytes(), fmt.Errorf("docker %s: %v: %s",
 			args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	if args[0] == "logs" {

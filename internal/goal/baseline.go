@@ -128,10 +128,14 @@ func (l *loop) plan(ctx context.Context) error {
 
 func (l *loop) askPlanner(ctx context.Context) error {
 	logPath := filepath.Join(l.dir, baselineFolder, "planner.log")
+	if err := l.withinLimits(); err != nil {
+		return err
+	}
 	res, err := l.runPlanner(ctx, logPath)
 	if err != nil {
 		return err
 	}
+	l.countAgentRun(logPath, l.task.Planner)
 	const name = "the goal is turned into checks"
 	checker := "planner " + l.task.PlannerName
 	plan, ok := parsePlan(res)

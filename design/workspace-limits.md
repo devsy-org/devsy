@@ -34,20 +34,51 @@ The key is copied into the proxy container. It is not written to the workspace,
 to Devsy's records or to a file on the computer outside Docker's own storage.
 
 Setup (image build, features, create commands) runs before the limit is set, so
-it has the normal network. The limit survives stop and start, and `up` restores
-it after `up --recreate`. `up` starts the proxy before the workspace and fails
-if it is gone. `ssh` does not start a stopped limited workspace. While a workspace is limited, Devsy forwards none of
-the computer's git, Docker, SSH or GPG credentials into it, and `up` refuses a
-dev container that asks for access to the computer.
+it has the normal network. The limit survives stop and start. `up --recreate`,
+`up --reset`, prebuild and build are refused until the limit is removed, because
+they run files the workspace can edit with the normal network. `up` starts the proxy
+before the workspace and fails if it is gone. `ssh` does not start a stopped
+limited workspace. While a workspace is limited, Devsy forwards none of the
+computer's git, Docker, SSH or GPG credentials into it.
 
-`limit` refuses a workspace that could get around it: privileged, on the host or
-another container's network, with `NET_ADMIN` or similar, with a container
-runtime socket (or a folder that holds one), made with Compose, or already
-holding one of the keys in its environment or secret files. Restoring the limit
-repeats these checks against the keys held by the proxy. These checks catch
-mistakes; they do not search the whole file system.
+`limit` refuses a workspace that could get around it: privileged, sharing the
+host or another container's network or processes, with host devices, with
+`NET_ADMIN` or similar, with a container runtime socket (or a folder that holds
+one), or already holding one of the keys in its environment or secret files.
+A bind source cannot be inside a writable bind source of the same workspace
+or another Compose service that is being limited. Otherwise a container
+could replace the nested source before Docker starts it again. Devsy also
+refuses bind sources that resolve through symlinks. These checks do not search
+the whole file system.
 
 A new limit replaces the proxy only after the new one is ready.
+
+## Docker Compose projects
+
+All running services in the project join the same internal network and leave
+their other networks. A service cannot reach the internet through a sibling.
+Service names and network aliases still resolve on the internal network. If
+different services have the same alias on different networks, Devsy refuses the
+project and names the alias and services. Replicas of a service can share names.
+
+Devsy checks every running service and names the service if it refuses. It
+records each container's original networks and aliases before changing them.
+Docker keeps the internal network across stop and start. While the limit is
+on, `up` uses the saved dev container configuration and starts only existing
+project containers attached to the limit network. Devsy checks their bind
+sources and runtime settings before starting them. It never reads the current
+Compose files or `.env` on this path, and never runs Compose start or stop
+hooks. `up --recreate`, `up --reset`, prebuild, build, and changes that need new
+secret mounts require removing the limit first.
+
+Stop and delete act on the project's labelled Docker containers. Delete also
+removes project-labelled networks, and removes project-labelled volumes only
+when requested. `--off` restores the original networks and aliases, including
+for services that were stopped after they were limited.
+
+A failed change restores the original networks or keeps the limit in place.
+If Devsy cannot finish restoring a limit, it stops the project. Published
+ports do not work on the internal network. Devsy warns when it finds them.
 
 ## Why not something existing
 
@@ -58,7 +89,7 @@ A new limit replaces the proxy only after the new one is ready.
 
 ## Not in this version
 
-- Remote machines, Kubernetes, Compose, microsandbox and Apple containers.
+- Remote machines, Kubernetes, microsandbox and Apple containers.
 - Git over HTTPS or SSH with a held key.
 - Keys for Codex and Gemini: neither takes its API address from a variable alone.
 - Setting the limit from the app, the MCP server or the SDKs. An agent that can
@@ -70,4 +101,4 @@ A new limit replaces the proxy only after the new one is ready.
 The agent can send anything it can read to an allowed host, and can use a held
 key for any request that API accepts. It can edit the workspace's files,
 including `devcontainer.json` and build files that run with the normal network
-at the next recreate. Review its changes as before.
+at the next recreate after the limit is removed. Review its changes first.

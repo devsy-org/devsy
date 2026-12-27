@@ -7,9 +7,9 @@ import (
 	"io"
 	"sync"
 
-	"github.com/devsy-org/devsy-runtime-sdk/runtimev1"
 	"github.com/devsy-org/devsy/internal/subprocess"
 	"github.com/devsy-org/devsy/pkg/driver"
+	"github.com/devsy-org/devsy/runtime-sdk/runtimev1"
 )
 
 var (

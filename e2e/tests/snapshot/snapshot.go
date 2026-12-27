@@ -33,6 +33,7 @@ var _ = ginkgo.Describe("devsy snapshot", ginkgo.Label("snapshot"), func() {
 	)
 
 	ginkgo.BeforeEach(func(ctx context.Context) {
+		ginkgo.GinkgoT().Setenv(pkgconfig.EnvHome, ginkgo.GinkgoT().TempDir())
 		// The registry fixture is deliberately reachable via plain HTTP (see
 		// startLocalRegistry); opt the spawned devsy CLI subprocesses into
 		// treating host.docker.internal refs as insecure for this suite only.
@@ -51,6 +52,9 @@ var _ = ginkgo.Describe("devsy snapshot", ginkgo.Label("snapshot"), func() {
 		framework.ExpectNoError(err)
 		f, err = framework.SetupDockerProvider(filepath.Join(initialDir, "bin"), "docker")
 		framework.ExpectNoError(err)
+		framework.ExpectNoError(f.ExecCommandStdout(ctx, []string{
+			"context", "set", "default", "-o", "WORKSPACE_TRUST=always",
+		}))
 	})
 
 	ginkgo.It("creates, mutates, and restores a snapshot", func(ctx context.Context) {

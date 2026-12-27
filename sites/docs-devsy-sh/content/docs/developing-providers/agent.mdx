@@ -3,17 +3,9 @@ title: Provider Agent
 sidebar_label: Provider Agent
 ---
 
-Devsy runs a copy of its CLI as an agent in the provider environment. For a remote provider, it places the binary on the remote machine. A local provider uses the host's binary. The agent deploys the workspace, forwards credentials, runs the SSH server, and manages inactivity shutdown.
-
-## The agent inside the workspace
-
-In Devsy 1.32.0 or later, the workspace container gets a smaller Linux program, `devsy-agent`, instead of the whole CLI. It exists for `amd64` and `arm64`. It is installed at the same path, `/usr/local/bin/devsy` by default, and contains only the commands that run inside a workspace. Other commands fail there with `is not available inside a workspace; run it on the machine where Devsy is installed`.
-
-Devsy falls back to the full CLI when it cannot get the small agent. If you serve binaries from your own mirror with `downloadURL` or `DEVSY_AGENT_URL`, publish `devsy-agent-linux-amd64.bin` and `devsy-agent-linux-arm64.bin` next to `devsy-linux-amd64` and `devsy-linux-arm64`. `DEVSY_AGENT_BINARY`, a local file path, overrides both.
+Configure the agent in `provider.yaml` to deploy workspaces in your provider environment. This example uses a local Docker daemon:
 
 ## The agent section
-
-Configure the agent in the `agent` section of `provider.yaml`. This example uses a local Docker daemon:
 
 ```yaml
 agent:
@@ -21,7 +13,9 @@ agent:
   driver: docker
 ```
 
-This section can use option values.
+Devsy runs a copy of its CLI as the agent. For a remote provider, it places the binary on the remote machine. A local provider uses the host's binary. The agent deploys the workspace, forwards credentials, runs the SSH server, and manages inactivity shutdown.
+
+The `agent` section can use option values.
 
 - **path**: path to the agent binary in the provider environment. If omitted, a local agent uses the current executable; a remote agent uses Devsy's default install path.
 - **dataPath**: where the agent stores its data in the provider environment.
@@ -33,6 +27,12 @@ This section can use option values.
 - **injectGitCredentials**, **injectDockerCredentials**: whether to forward those credentials into the environment. Forwarding is off when either the provider value or the context's credential-forwarding setting is `false` (Devsy 1.31.1 or later). See [Credentials](../developing-in-workspaces/credentials.mdx).
 - **exec.shutdown**: the command that stops the machine once it is idle. Option values are available in it.
 - **binaries**: helper binaries for `exec.shutdown`. Declare them under `agent.binaries`, using the format in [Provider binaries](./binaries.mdx).
+
+## The agent inside the workspace
+
+In Devsy 1.32.0 or later, the workspace container gets a smaller Linux program, `devsy-agent`, instead of the whole CLI. It exists for `amd64` and `arm64`. It is installed at the same path, `/usr/local/bin/devsy` by default, and contains only the commands that run inside a workspace. Other commands fail there with `is not available inside a workspace; run it on the machine where Devsy is installed`.
+
+Devsy falls back to the full CLI when it cannot get the small agent. If you serve binaries from your own mirror with `downloadURL` or `DEVSY_AGENT_URL`, publish `devsy-agent-linux-amd64.bin` and `devsy-agent-linux-arm64.bin` next to `devsy-linux-amd64` and `devsy-linux-arm64`. `DEVSY_AGENT_BINARY`, a local file path, overrides both.
 
 ## Docker management policy
 

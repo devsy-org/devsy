@@ -224,12 +224,15 @@ function publicKey(comment: string): { line: string; fingerprint: string } {
 
 async function goSettings(page: Page) {
   await page.click('[data-sidebar="sidebar"] a[href="#/settings"]')
+  await page.click(
+    'nav[aria-label="Settings"] a[href="#/settings?section=remote-access"]',
+  )
   await expect(page.locator("#remote-access")).toBeVisible()
 }
 
 async function goWorkspace(page: Page, id: string) {
   await page.evaluate((target) => {
-    window.location.hash = `#/workspaces/${target}`
+    window.location.hash = `#/workspaces/${target}?tab=details`
   }, id)
   await expect(page.getByTestId("expose-remotely")).toBeVisible()
 }

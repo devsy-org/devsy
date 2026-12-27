@@ -122,10 +122,14 @@ func (s *stopper) checkRunning(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if state != client.StatusRunning {
-		return fmt.Errorf("cannot stop workspace because it is %q", state)
+	if state == client.StatusRunning {
+		return nil
 	}
-	return nil
+	project, err := workspace.DetectComposeLimit(ctx, s.client)
+	if err != nil || project != "" {
+		return err
+	}
+	return fmt.Errorf("cannot stop workspace because it is %q", state)
 }
 
 func (s *stopper) stopSingleMachine(ctx context.Context) (bool, error) {

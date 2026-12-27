@@ -3,18 +3,24 @@ title: Have an agent finish a task and check the result
 sidebar_label: Run a task to the finish
 ---
 
-[`devsy agent start`](./background-agents) leaves an agent working and you judge
-what it made. `devsy agent run` is the same task taken to the finish: it takes
-one goal in words, has a coding agent reach it, and waits. Then Devsy checks the result itself: in a clean copy, as a running version of your
-site, and in pictures of every page before and after. You get a branch, a
-report page, and a record of every check and who made it.
+Use `devsy agent run` to give a coding agent a goal and wait for a checked
+result. Devsy checks the change in a clean copy and returns a branch and a
+report.
+
+```sh
+devsy agent run --goal 'Show a yearly price of $90 a year on the pricing page' \
+  --agent claude --planner codex \
+  --pass-env ANTHROPIC_API_KEY --pass-env CODEX_API_KEY
+```
 
 <Callout type="warn" title="Experimental">
-This command comes after Devsy 1.34.0. Its flags, files and output can change between releases.
+This command is experimental. Its flags, files and output can change between releases.
 </Callout>
 
-Nothing the writing agent says counts as proof. An agent that reports "done, and
-I tested it" has made a claim. Devsy records the claim and then looks for itself.
+The project needs a committed `.devsy/delivery.json` file that describes its
+checks. Install Chromium or Google Chrome on your computer, or set
+`DEVSY_BROWSER` to the browser's program. Devsy needs a browser even for a
+project with nothing to deploy.
 
 ## Describe how your project is checked
 
@@ -31,7 +37,9 @@ Add `.devsy/delivery.json` to the project and commit it:
   ],
   "protected": ["scripts/"],
   "askBefore": ["package.json", "migrations/"],
-  "maxChangedLines": 400
+  "maxChangedLines": 400,
+  "maxMinutes": 60,
+  "maxCostUsd": 5
 }
 ```
 
@@ -44,6 +52,8 @@ Add `.devsy/delivery.json` to the project and commit it:
 | `protected` | Files a change may never touch. A run that changes one stops, and no answer lets it through: make that change yourself. The contract itself and files named in the `test` and `build` commands (such as `test.sh` in `sh test.sh`) are always protected. List here what those commands load, such as a tests folder |
 | `askBefore` | Files a change may touch only after you say yes |
 | `maxChangedLines` | Larger changes stop and wait for you |
+| `maxMinutes`, `maxCostUsd` | The most a run on this project may take or spend. `--max-minutes` and `--max-cost` set the same for one run; the lower value counts |
+| `confirmRelease` | With `--deliver merge`, always wait for your yes before going live. This is already the rule when the project has its own `deploy` commands |
 | `viewports` | Optional picture sizes such as `["1280x1400", "390x844"]`, in place of the four built-in ones |
 | `deploy` | Optional `preview`, `promote`, `rollback` and `remove` commands for your own hosting. Each prints the address |
 
@@ -53,15 +63,7 @@ an agent cannot loosen the rules it is judged by. It is the same file
 
 ## Run a task
 
-`devsy agent run` takes its pictures with a Chromium browser on your computer.
-Install Chromium or Google Chrome, or set `DEVSY_BROWSER` to the browser's
-program. For now it is needed even for a project with nothing to deploy.
-
-```sh
-devsy agent run --goal 'Show a yearly price of $90 a year on the pricing page' \
-  --agent claude --planner codex \
-  --pass-env ANTHROPIC_API_KEY --pass-env CODEX_API_KEY
-```
+In the command above:
 
 - `--agent` writes the change. `--planner` is a different agent that turns the
   goal into checks before any code is written. Both take a built-in name or
@@ -123,8 +125,46 @@ repository for that.
 - The untouched project is already broken, or a page looks different every time it loads.
 - The change edits the contract, a protected file, or a file under `askBefore`.
 - The change is larger than `maxChangedLines`.
+- The run reached its time or cost limit. Nothing more is started; run again with a higher limit.
+- Every check passed and the next step is going live (see below).
 - The agent asked a question, or is not signed in.
 - The planner or reviewer is the same agent as the writer.
+
+## Limits on time and money
+
+`--max-minutes` stops a run that takes too long, and no agent is given more time
+than is left. `--max-cost` stops it when the agents report having spent that
+many US dollars. Devsy reads the cost from the agent's own output
+(`total_cost_usd` or `cost_usd`, as Claude Code prints with
+`--output-format json`), and checks between agent runs, so one run of an agent
+can go over. An agent that reports no cost is not limited by `--max-cost`; the
+report says how many runs reported nothing. The record lists what was spent
+under `spent`.
+
+## Before anything goes live
+
+A branch can always be deleted. A release cannot be taken back by Devsy alone,
+because your hosting commands may do more than Devsy can see. So with
+`--deliver merge` on a project with its own `deploy` commands (or with
+`confirmRelease`), Devsy stops when every check has passed: the change is saved
+as `goal/<name>`, the base branch has not moved, and nothing is live. Look at
+the report, then:
+
+```sh
+devsy agent run ... --answer release
+```
+
+with the same flags as before. The agent does not run again. With different
+flags, or `--fresh`, it is a new run that stops and asks again, and running the
+same command without the answer shows the waiting result and changes nothing. Devsy builds the
+approved commit, puts it up, moves the base branch, makes it live, checks the
+live site and rolls back if a check fails. If the base branch or `goal/<name>`
+changed in between, it asks you to start over. `--release-without-asking` skips
+the stop.
+
+Commands in the contract (`build`, `test`, checks) run on every attempt without
+asking. Keep steps that cannot be undone, such as changing a production
+database, out of them and in `deploy.promote`.
 
 ## Limits
 

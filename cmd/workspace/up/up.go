@@ -59,9 +59,8 @@ type UpCmd struct {
 	Trust        bool
 	RequireTrust bool
 
-	workerRequiresTrust bool
-	createdWorkspace    bool
-	trustRefused        bool
+	createdWorkspace bool
+	trustRefused     bool
 
 	ConfigureSSH       bool
 	GPGAgentForwarding bool
@@ -175,7 +174,7 @@ func RunHeadless(
 	cmd.prepareWorkspace(client)
 	cmd.statusReporter = opts.Reporter
 
-	wctx, err := cmd.executeLimitedUp(ctx, opts.DevsyConfig, client)
+	wctx, err := cmd.executeDevsyUp(ctx, opts.DevsyConfig, client)
 	if err != nil {
 		return nil, err
 	}
@@ -363,7 +362,7 @@ func (cmd *UpCmd) runWorkspace(
 		return err
 	}
 
-	wctx, err := cmd.executeLimitedUp(ctx, devsyConfig, client)
+	wctx, err := cmd.executeDevsyUp(ctx, devsyConfig, client)
 	if err != nil {
 		return reportErr(err, emitJSON, out)
 	}

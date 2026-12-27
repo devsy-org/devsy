@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/devsy-org/devsy-signals/envelope"
 	"github.com/devsy-org/devsy/internal/pool/poolconfig"
 	"github.com/devsy-org/devsy/internal/pool/session"
+	"github.com/devsy-org/devsy/signals/envelope"
 	"github.com/stretchr/testify/require"
 )
 

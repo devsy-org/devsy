@@ -77,10 +77,7 @@ var _ = ginkgo.Describe(
 			)
 			framework.ExpectNoError(err)
 
-			devsyUpOutput, _, err := tc.f.ExecCommandCapture(
-				ctx,
-				[]string{cmdWorkspace, "up", flagDebug, flagIDE, ideNone, tempDir},
-			)
+			devsyUpOutput, _, err := tc.f.DevsyUpStreams(ctx, tempDir)
 			framework.ExpectNoError(err)
 
 			workspace, err := tc.f.FindWorkspace(ctx, tempDir)
@@ -177,9 +174,7 @@ var _ = ginkgo.Describe(
 }`), 0o600)
 				framework.ExpectNoError(err)
 
-				stdout, _, err := tc.f.ExecCommandCapture(ctx, []string{
-					cmdWorkspace, "up", flagDebug, flagIDE, ideNone, tempDir,
-				})
+				stdout, _, err := tc.f.DevsyUpStreams(ctx, tempDir)
 				framework.ExpectNoError(err)
 				gomega.Expect(stdout).To(
 					gomega.ContainSubstring(

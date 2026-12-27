@@ -34,7 +34,6 @@ import * as Tabs from "$lib/components/ui/tabs/index.js"
 import ConfirmDialog from "$lib/components/layout/ConfirmDialog.svelte"
 import LogTable from "$lib/components/log/LogTable.svelte"
 import WorkspaceRunLogs from "$lib/components/log/WorkspaceRunLogs.svelte"
-import TerminalComponent from "$lib/components/terminal/Terminal.svelte"
 import FailedHookNotice from "$lib/components/workspace/FailedHookNotice.svelte"
 import WorkspaceOperation from "$lib/components/workspace/WorkspaceOperation.svelte"
 import ExposeRemotely from "$lib/components/gateway/ExposeRemotely.svelte"
@@ -50,16 +49,16 @@ import {
   workspacesLoading,
 } from "$lib/stores/workspaces.js"
 import LoadError from "$lib/components/LoadError.svelte"
-import { addTerminal, removeTerminal } from "$lib/stores/terminals.js"
-import { destroyTerminalInstance } from "$lib/stores/terminal-instances.js"
+import { addTerminal } from "$lib/stores/terminals.js"
 import {
-  terminalClose,
+  onTerminalExit,
   onTerminalOutput,
   terminalCreateSsh,
   terminalWrite,
 } from "$lib/ipc/terminal.js"
 import AgentLauncher from "$lib/components/workspace/AgentLauncher.svelte"
 import BackgroundAgents from "$lib/components/workspace/BackgroundAgents.svelte"
+import WorkspaceHistory from "$lib/components/workspace/WorkspaceHistory.svelte"
 import { agentTasks } from "$lib/stores/agent-tasks.js"
 import { imageCatalog, loadImageCatalog } from "$lib/stores/imageCatalog.js"
 import { installedAgents, type LaunchableAgent } from "$lib/utils/agents.js"
@@ -119,10 +118,9 @@ import { Skeleton } from "$lib/components/ui/skeleton/index.js"
 
 let { params = {} }: { params?: Record<string, string> } = $props()
 
-// Segmented pill tabs: the active tab reads as a raised solid pill (elevated
-// background, primary text, semibold) against the muted track.
 const tabTriggerClass =
-  "px-4 text-muted-foreground data-active:text-primary data-active:font-semibold"
+  "rounded-none border-0 border-b-2 border-transparent px-1 text-muted-foreground shadow-none data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-none"
+const TABS = ["activity", "logs", "details"]
 
 const IDE_OPTIONS = [
   { value: "none", label: "None" },
@@ -185,11 +183,10 @@ let isBusy = $derived.by(() => {
 
 const BUILD_OPS = new Set(["Start", "Open IDE", "Recovery", "Rebuild", "Reset"])
 
-let activeTab = $state("overview")
+let activeTab = $state("activity")
 $effect(() => {
   const tab = new URLSearchParams($querystring ?? "").get("tab")
-  if (tab === "overview" || tab === "logs" || tab === "terminal")
-    activeTab = tab
+  if (tab && TABS.includes(tab)) activeTab = tab
 })
 // A run link (notification, toast, wizard) pins the history view to one run
 // and, when known, one invocation.
@@ -367,9 +364,6 @@ let hasContainer = $derived.by(() => {
   return Boolean(status) && status !== "notfound"
 })
 
-let sshSessionId = $state<string | null>(null)
-let sshExited = $state(false)
-let sshConnectionFailed = $state(false)
 let connecting = $state(false)
 let ideComboOpen = $state(false)
 let ideSearch = $state("")
@@ -469,10 +463,6 @@ onMount(async () => {
   void loadImageCatalog()
 
   const qs = new URLSearchParams($querystring ?? "")
-  const tab = qs.get("tab")
-  if (tab === "logs" || tab === "terminal" || tab === "overview") {
-    activeTab = tab
-  }
   requestedAgent = qs.get("agent")
   const action = qs.get("action")
   if (requestedAgent || action === "open-ide" || action === "start") {
@@ -495,14 +485,6 @@ onDestroy(() => {
   if (flushHandle !== null) {
     cancelAnimationFrame(flushHandle)
     flushHandle = null
-  }
-  // Clean up SSH session if navigating away
-  if (sshSessionId) {
-    if (!sshExited) {
-      terminalClose(sshSessionId).catch(() => {})
-    }
-    destroyTerminalInstance(sshSessionId)
-    removeTerminal(sshSessionId)
   }
 })
 
@@ -540,23 +522,20 @@ async function deleteLog(entry: LogEntry) {
   }
 }
 
-async function handleConnect() {
+async function handleConnect(): Promise<string | undefined> {
   connecting = true
-  sshSessionId = null
-  sshExited = false
-  sshConnectionFailed = false
   try {
     const sessionId = await terminalCreateSsh(id, 80, 24)
-    sshSessionId = sessionId
     addTerminal({
       id: sessionId,
-      label: `SSH: ${id}`,
+      label: `SSH: ${workspaceDisplayLabel}`,
       type: "ssh",
       workspaceId: id,
     })
     trackEngagement("terminal_open", { type: "ssh" })
-    activeTab = "terminal"
     toasts.success(`Connected to ${id}`)
+    goto("/terminals")
+    return sessionId
   } catch (err) {
     toasts.error(`Failed to connect: ${extractErrorMessage(err)}`)
   } finally {
@@ -569,22 +548,23 @@ let agents = $derived(
 )
 let requestedAgent = $state<string | null>(null)
 
-let openedAgent = $state<LaunchableAgent>()
 const SHELL_WAIT_MS = 10_000
 
 async function openAgent(agent: LaunchableAgent) {
-  if (sshSessionId) await handleDisconnect()
   let prompted: (sessionId: string) => void = () => {}
   const ready = new Set<string>()
   const stop = await onTerminalOutput((sessionId) => {
     ready.add(sessionId)
     prompted(sessionId)
   })
+  const exited = new Set<string>()
+  const stopExit = await onTerminalExit((sessionId) => {
+    exited.add(sessionId)
+    prompted(sessionId)
+  })
   try {
-    await handleConnect()
-    const session = sshSessionId
+    const session = await handleConnect()
     if (!session) return
-    openedAgent = agent
     await new Promise<void>((resolve) => {
       if (ready.has(session)) return resolve()
       prompted = (sessionId) => {
@@ -592,12 +572,17 @@ async function openAgent(agent: LaunchableAgent) {
       }
       setTimeout(resolve, SHELL_WAIT_MS)
     })
-    if (sshSessionId !== session || sshExited) return
+    if (exited.has(session)) return
     await terminalWrite(
       session,
       Array.from(new TextEncoder().encode(`${agent.command}\r`)),
-    )
+    ).catch((error) => {
+      toasts.error(
+        `Could not start ${agent.name}: ${extractErrorMessage(error)}`,
+      )
+    })
   } finally {
+    stopExit()
     stop()
   }
 }
@@ -609,38 +594,6 @@ $effect(() => {
   requestedAgent = null
   void openAgent(agent)
 })
-
-async function handleDisconnect() {
-  if (!sshSessionId) return
-  if (!sshExited) {
-    try {
-      await terminalClose(sshSessionId)
-    } catch {
-      // session may already be gone
-    }
-  }
-  destroyTerminalInstance(sshSessionId)
-  removeTerminal(sshSessionId)
-  sshSessionId = null
-  sshExited = false
-  sshConnectionFailed = false
-  openedAgent = undefined
-}
-
-function handleSshExit(exitCode?: number, _signal?: number) {
-  if (sshSessionId) {
-    sshExited = true
-    if (exitCode === -1) {
-      sshConnectionFailed = true
-    }
-  }
-}
-
-function handleGpgForwardFailed(reason: string) {
-  toasts.error(
-    `GPG agent forwarding is unavailable for ${id}: ${reason}. The terminal will continue without GPG signing.`,
-  )
-}
 
 function startStreamingOp(label: string): string {
   const newCmdId = crypto.randomUUID()
@@ -940,7 +893,7 @@ async function savePresentation() {
       <Button variant="outline" size="sm" onclick={() => goto("/workspaces")}>Show all workspaces</Button>
     </div>
   {:else}
-    <section aria-label="Workspace status and actions" class="space-y-4 rounded-xl border bg-card p-5">
+    <section aria-label="Workspace status and actions" class="space-y-4">
       <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div class="min-w-0 space-y-1">
           <div class="flex flex-wrap items-center gap-3">
@@ -965,6 +918,12 @@ async function savePresentation() {
           {/if}
         </div>
       <div data-slot="workspace-actions" class="flex shrink-0 flex-wrap items-center gap-2">
+        {#if isRunning && currentIde !== "none"}
+          <Button size="sm" onclick={handleOpenIde} disabled={operationRunning}>
+            {#if operationRunning && operationLabel === "Open IDE"}<Spinner />{:else}<Monitor class="h-4 w-4" />{/if}
+            Open in editor
+          </Button>
+        {/if}
         <Button
           variant={isRunning ? "outline" : "default"}
           size="sm"
@@ -974,22 +933,10 @@ async function savePresentation() {
           {#if operationRunning && operationLabel === "Start"}<Spinner />{:else}<Play class="h-4 w-4" />{/if}
           Start
         </Button>
-
-        <Button variant={isRunning && currentIde !== "none" ? "default" : "outline"} size="sm" onclick={handleOpenIde} disabled={!isRunning || operationRunning || currentIde === "none"}>
-          {#if operationRunning && operationLabel === "Open IDE"}<Spinner />{:else}<Monitor class="h-4 w-4" />{/if}
-          Open IDE
+        <Button variant="outline" size="sm" onclick={handleConnect} disabled={!isRunning || connecting}>
+          {#if connecting}<Spinner />{:else}<SquareTerminal class="h-4 w-4" />{/if}
+          Terminal
         </Button>
-        {#if sshSessionId && !sshExited}
-          <Button variant="secondary" size="sm" onclick={handleDisconnect}>
-            <SquareTerminal class="h-4 w-4" />
-            Disconnect
-          </Button>
-        {:else}
-          <Button variant={isRunning && currentIde === "none" ? "default" : "outline"} size="sm" onclick={async () => { if (sshSessionId) await handleDisconnect(); handleConnect() }} disabled={!isRunning || connecting}>
-            {#if connecting}<Spinner />{:else}<SquareTerminal class="h-4 w-4" />{/if}
-            Terminal
-          </Button>
-        {/if}
 
         <Button
           variant="outline"
@@ -1144,16 +1091,16 @@ async function savePresentation() {
     </section>
 
     <Tabs.Root bind:value={activeTab} class="min-h-0 flex-1 overflow-hidden">
-      <Tabs.List class="h-9 w-fit">
-        <Tabs.Trigger value="overview" class={tabTriggerClass}>Overview</Tabs.Trigger>
-        <Tabs.Trigger value="logs" class={tabTriggerClass}>Logs</Tabs.Trigger>
-        <Tabs.Trigger value="terminal" class={tabTriggerClass}>Terminal</Tabs.Trigger>
+      <Tabs.List class="h-9 w-full justify-start gap-5 rounded-none border-b bg-transparent p-0">
+        <Tabs.Trigger value="activity" class="flex-none {tabTriggerClass}">Activity</Tabs.Trigger>
+        <Tabs.Trigger value="logs" class="flex-none {tabTriggerClass}">Output</Tabs.Trigger>
+        <Tabs.Trigger value="details" class="flex-none {tabTriggerClass}">Details</Tabs.Trigger>
       </Tabs.List>
 
-      <Tabs.Content value="overview" class="min-h-0 overflow-y-auto">
+      <Tabs.Content value="activity" class="min-h-0 overflow-y-auto">
         {#if isRunning || $agentTasks.tasks.some((task) => task.workspace === id)}
           <div class="mt-4">
-            <BackgroundAgents workspaceId={id} running={isRunning} {agents} />
+            <BackgroundAgents workspaceId={id} running={isRunning} {agents} compareSource={workspace.source?.localFolder ?? ""} />
           </div>
         {/if}
         {#if isRunning && agents.length > 0}
@@ -1161,6 +1108,20 @@ async function savePresentation() {
             <AgentLauncher {agents} disabled={connecting || operationRunning} onOpen={openAgent} compareSource={workspace.source?.localFolder ?? ""} />
           </div>
         {/if}
+        {#if activeTab === "activity"}
+          <div class="mt-5">
+            <WorkspaceHistory
+              context={workspace.context ?? "default"}
+              workspaceId={id}
+              workspaceUid={workspace.uid}
+              operationRunId={$workspaceJobs[id]?.runId}
+              operationState={$workspaceJobs[id]?.state}
+            />
+          </div>
+        {/if}
+      </Tabs.Content>
+
+      <Tabs.Content value="details" class="min-h-0 overflow-y-auto">
         <div class="mt-4 grid gap-5 lg:grid-cols-2">
           <section aria-labelledby="workspace-project-title" class="min-w-0 rounded-xl border bg-card p-5">
             <div class="mb-5 flex items-center gap-2">
@@ -1253,7 +1214,7 @@ async function savePresentation() {
                     </Command.Root>
                   </Popover.Content>
                 </Popover.Root>
-                <p class="text-xs leading-5 text-muted-foreground">Choose the editor used by Open IDE.</p>
+                <p class="text-xs leading-5 text-muted-foreground">Choose the editor used by Open in editor.</p>
               </div>
               <div class="space-y-2 border-t pt-5">
                 <h3 class="font-medium">Workspace folder</h3>
@@ -1342,6 +1303,7 @@ async function savePresentation() {
         <div class="mt-4 flex min-h-0 flex-1 flex-col h-full overflow-y-auto">
           <div class="mb-3">
             <h3 class="mb-2 text-sm font-medium">Setup and build history</h3>
+            {#if activeTab === "logs"}
             <WorkspaceRunLogs
               context={logContext}
               workspaceId={id}
@@ -1350,6 +1312,7 @@ async function savePresentation() {
               pinnedInvocationId={pin?.invocationId}
               operationRunId={$workspaceJobs[id]?.runId}
             />
+            {/if}
           </div>
           <Accordion.Root type="multiple" value={["live-output"]} class="w-full overflow-hidden">
             <Accordion.Item value="live-output">
@@ -1468,51 +1431,6 @@ async function savePresentation() {
               </Accordion.Content>
             </Accordion.Item>
           </Accordion.Root>
-        </div>
-      </Tabs.Content>
-
-      <Tabs.Content value="terminal" class="relative min-h-80 flex-1 overflow-hidden">
-        <div class="absolute inset-0 mt-4 flex flex-col">
-          {#if sshSessionId}
-            {#if openedAgent}
-              <p class="mb-2 shrink-0 text-xs text-muted-foreground">{openedAgent.name}. {openedAgent.signIn}</p>
-            {/if}
-            <div class="min-h-0 flex-1 rounded-md border overflow-hidden">
-              {#if sshConnectionFailed}
-                <div class="flex h-full items-center justify-center bg-muted/50">
-                  <div class="text-center">
-                    <SquareTerminal class="mx-auto h-8 w-8 text-muted-foreground/50" />
-                    <p class="mt-2 text-sm font-medium">SSH connection failed</p>
-                    <p class="mt-1 text-xs text-muted-foreground">The workspace may not be running or the SSH server is not available.</p>
-                  </div>
-                </div>
-              {:else}
-                <TerminalComponent
-                  sessionId={sshSessionId}
-                  onExit={handleSshExit}
-                  onGpgForwardFailed={handleGpgForwardFailed}
-                />
-              {/if}
-            </div>
-            {#if sshExited}
-              <div class="mt-2 flex items-center justify-end gap-2 shrink-0">
-                <span class="text-sm text-muted-foreground">{sshConnectionFailed ? "Connection failed" : "Session ended"}</span>
-                <Button variant="outline" size="sm" onclick={handleDisconnect}>Close</Button>
-                <Button size="sm" onclick={async () => { await handleDisconnect(); handleConnect() }} disabled={connecting}>
-                  {connecting ? "Reconnecting..." : "Reconnect"}
-                </Button>
-              </div>
-            {/if}
-          {:else}
-            <div class="flex min-h-0 flex-1 items-center justify-center rounded-md border bg-muted/50">
-              <div class="text-center">
-                <p class="text-muted-foreground">{isStopped ? "Start the workspace to open a terminal." : "No active terminal session."}</p>
-                <Button size="sm" class="mt-3" onclick={handleConnect} disabled={connecting || isStopped}>
-                  {connecting ? "Connecting..." : "Connect to workspace"}
-                </Button>
-              </div>
-            </div>
-          {/if}
         </div>
       </Tabs.Content>
 

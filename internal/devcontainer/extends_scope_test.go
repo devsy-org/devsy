@@ -26,7 +26,7 @@ func TestExtendsOutsideTheRepositoryNeedsTrust(t *testing.T) {
 			filepath.Join(repo, ".devcontainer", "devcontainer.json"),
 			[]byte(`{"image":"alpine","extends":"`+ref+`"}`), 0o600,
 		))
-		for _, mode := range []string{trust.Ask, trust.Warn} {
+		for _, mode := range []string{trust.Ask} {
 			var untrusted *trust.UntrustedError
 			err := r.checkExtendsScope(UpOptions{HostTrust: mode})
 			require.ErrorAs(t, err, &untrusted, ref)

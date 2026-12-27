@@ -11,6 +11,7 @@ import (
 	cliflags "github.com/devsy-org/devsy/internal/flags"
 	"github.com/devsy-org/devsy/internal/flags/names"
 	"github.com/devsy-org/devsy/internal/image"
+	"github.com/devsy-org/devsy/internal/netlimit"
 	"github.com/devsy-org/devsy/internal/output"
 	"github.com/devsy-org/devsy/internal/secretmask"
 	"github.com/devsy-org/devsy/internal/status"
@@ -183,6 +184,14 @@ func (cmd *BuildCmd) execute(ctx context.Context, args []string) error {
 		return fmt.Errorf("building is currently not supported for proxy providers")
 	}
 
+	state, err := netlimit.Load(workspaceClient.Context(), workspaceClient.Workspace())
+	if err != nil {
+		return err
+	}
+	if state != nil {
+		return netlimit.ErrLimitedChange
+	}
+
 	return cmd.Run(ctx, workspaceClient)
 }
 
@@ -260,7 +269,6 @@ func (cmd *BuildCmd) build(
 	if err != nil {
 		return err
 	}
-	emitJSON := mode == output.ModeJSON
 	reporter, err := newWorkspaceStatusReporter(
 		cmd.ResultFormat,
 		os.Stdout,
@@ -276,7 +284,30 @@ func (cmd *BuildCmd) build(
 	}
 	defer workspaceClient.Unlock()
 
-	if err = clientimplementation.StartWait(ctx, workspaceClient, true); err != nil {
+	if err := checkComposeBuildLimit(ctx, workspaceClient); err != nil {
+		return err
+	}
+	return cmd.buildOnClient(ctx, workspaceClient, reporter, mode)
+}
+
+func checkComposeBuildLimit(ctx context.Context, workspaceClient client.WorkspaceClient) error {
+	project, err := workspace2.DetectComposeLimit(ctx, workspaceClient)
+	if err != nil {
+		return err
+	}
+	if project != "" {
+		return netlimit.ErrLimitedChange
+	}
+	return nil
+}
+
+func (cmd *BuildCmd) buildOnClient(
+	ctx context.Context,
+	workspaceClient client.WorkspaceClient,
+	reporter status.Reporter,
+	mode string,
+) error {
+	if err := clientimplementation.StartWait(ctx, workspaceClient, true); err != nil {
 		return err
 	}
 
@@ -296,7 +327,7 @@ func (cmd *BuildCmd) build(
 		return clierr.WithContext(err, run.FailureContext())
 	}
 
-	if !emitJSON {
+	if mode != output.ModeJSON {
 		return nil
 	}
 

@@ -268,6 +268,26 @@ export function registerWorkspaceIpc(
   )
 
   ipcMain.handle(
+    "workspace_expire",
+    async (
+      _event,
+      args: { workspaceId: string; hours: number; onExpiry?: string },
+    ) => {
+      await cli.runRaw([
+        "workspace",
+        "expire",
+        args.workspaceId,
+        "--expires-after",
+        `${args.hours}h`,
+        ...(args.onExpiry ? ["--on-expiry", args.onExpiry] : []),
+      ])
+      await deps.refreshWorkspaces?.().catch((error) => {
+        mainLog.warn("[workspace-expire] workspace refresh failed", error)
+      })
+    },
+  )
+
+  ipcMain.handle(
     "workspace_edit",
     async (
       _event,
@@ -887,7 +907,7 @@ export function registerWorkspaceIpc(
         workspaceJobs.phase(
           wsId,
           commandId,
-          "Progress unavailable · Checking task",
+          "Progress unavailable, checking task",
         )
       }
       await new Promise((resolve) => setTimeout(resolve, 3000))

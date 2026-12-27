@@ -3,7 +3,9 @@ title: Docker provider via WSL
 sidebar_label: Docker provider via WSL
 ---
 
-This tutorial runs Docker Engine in WSL2 and connects Devsy on Windows to it over SSH. Devsy and the editor run on Windows. Keep project files on the `C:` drive so Devsy can translate their mount paths into WSL paths. If you use Docker Desktop, you do not need this tutorial: add the `docker` provider and start a workspace.
+Run a Devsy workspace on Windows using Docker Engine in WSL2. Install Docker and an SSH server in WSL, connect the Windows Docker CLI, then add the Docker provider in Devsy. Keep project files on the `C:` drive so Devsy can translate their mount paths into WSL paths.
+
+If you use Docker Desktop, add the `docker` provider and start a workspace instead.
 
 ## Install Docker in WSL
 
@@ -95,7 +97,13 @@ The tunnel uses your local SSH keys and agent. If the editor log shows `write EP
 
 ## Experimental WSLg display discovery
 
-Devsy on Windows can read display values from a WSL2 distribution and non-root user that you select. You opt in. It needs a local Docker provider (the built-in `docker` provider or a named copy) with Docker Engine in that distribution, as configured above. It does not support Docker Desktop, Podman, remote providers, or Devsy running inside WSL. The Docker endpoint must reach the same distribution.
+To use WSLg display values in a workspace, enable discovery in the Devsy context your workspace uses. Replace the distribution and non-root username with your own:
+
+```powershell
+devsy context set -o WSLG_ENABLED=true -o WSLG_DISTRO=Ubuntu-24.04 -o WSLG_USER=alice
+```
+
+This experimental feature needs Devsy on Windows and a local Docker provider (the built-in `docker` provider or a named copy). Docker Engine must run in the selected WSL2 distribution, as configured above. Docker Desktop, Podman, remote providers, and Devsy running inside WSL are not supported.
 
 Check that a GUI application runs in your distribution and that these PowerShell commands return its display values. Replace the distribution and username:
 
@@ -106,12 +114,6 @@ wsl.exe --distribution Ubuntu-24.04 --user alice --exec /usr/bin/printenv XDG_RU
 ```
 
 Devsy runs the same noninteractive probe with a 30-second limit. It does not start a login shell or read shell profiles. If these commands cannot read the values your GUI application uses, discovery cannot support your setup.
-
-Enable discovery in the Devsy context your workspace uses:
-
-```powershell
-devsy context set -o WSLG_ENABLED=true -o WSLG_DISTRO=Ubuntu-24.04 -o WSLG_USER=alice
-```
 
 Devsy exposes these values:
 

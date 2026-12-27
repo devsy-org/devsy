@@ -35,13 +35,16 @@ devsy machine ssh <name>
 ```sh
 devsy machine stop <name>
 devsy machine start <name>
+```
+
+<Callout type="warn">
+Deleting a machine cannot be undone. You lose all workspace containers and data on it.
+</Callout>
+
+```sh
 devsy machine delete <name>
 ```
 
 ## When a command fails
 
 In Devsy 1.31.0 or later, a failed machine create, start, stop or delete ends its error with the last lines the provider printed, under `provider output:`. Devsy masks password values in those lines. Check them first for quota, permission or sign-in errors.
-
-<Callout type="warn">
-Deleting a machine cannot be undone. You lose all workspace containers and data on it.
-</Callout>

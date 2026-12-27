@@ -23,7 +23,7 @@ A dev container that only picks an image or a Dockerfile and runs commands insid
 
 The question lists what the repository wants to do. If you answer yes, Devsy remembers the source and does not ask again, including for new workspaces from the same source and for later changes to it. A pull request source is trusted separately from its repository.
 
-Sources of workspaces you already started before upgrading are trusted automatically.
+Sources of workspaces you already started before upgrading are trusted automatically, unless you previously declined them or removed their trust.
 
 ## Manage trusted sources
 
@@ -33,20 +33,18 @@ devsy trust add github.com/acme/app
 devsy trust remove github.com/acme/app
 ```
 
-If you answer no, or Devsy stops because it cannot ask, the source stays blocked. A workspace that was being created is removed, and your folder is left alone. An existing workspace stays. A later `devsy workspace up`, `devsy workspace ssh` or editor start asks again or stops, even without a terminal, until you trust the source. `devsy trust remove` blocks a source the same way.
+If you answer no, Devsy remembers the refusal. A later `devsy workspace up`, `devsy workspace ssh` or editor start asks again or stops until you trust the source. `devsy trust remove` blocks a source the same way.
 
-With `--detach`, Devsy asks before the work moves to the background.
+If Devsy stops for lack of trust, it removes the workspace it was creating and leaves your folder alone. Existing workspaces stay.
+
+With `--detach`, Devsy checks the dev container configuration before moving work to the background if a terminal is available. If the background task finds more settings that require trust, it stops and reports the error in the task.
 
 To trust a source while creating the workspace, run `devsy workspace up <source> --trust`.
 
 ## Scripts, CI and agents
 
-When there is no terminal to ask in and you have not declined the source, Devsy 1.33.0 continues and prints a warning. A later release will stop instead. To stop now, set:
+In Devsy 1.36.0 and later, when there is no terminal to ask in, Devsy stops with `workspace_untrusted` if an untrusted source asks for access to your computer. The error lists the settings that need approval. If you trust the source, retry with `--trust` or run `devsy trust add <source>` before retrying. A script that stops this way does not record a refusal.
 
-```sh
-devsy context set default -o WORKSPACE_TRUST=ask
-```
+To allow unknown sources in a context without asking, run `devsy context set default -o WORKSPACE_TRUST=always`. This does not allow sources you previously declined or removed.
 
-To never ask, set `WORKSPACE_TRUST=always`.
-
-`devsy ci` treats the repository it runs on as trusted. The [MCP server](./mcp-server.mdx) always stops for an untrusted source, and tells the agent to ask you to run `devsy trust add`.
+`devsy ci` treats the repository it runs on as trusted. `devsy repro --trust-repository` grants trust for that run. The desktop app and the [MCP server](./mcp-server.mdx) require explicit trust even if the context uses `WORKSPACE_TRUST=always`. Run `devsy trust add <source>` before retrying in either one.

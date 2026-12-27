@@ -22,7 +22,7 @@ type fakeWorkspaceClient struct {
 }
 
 func (f *fakeWorkspaceClient) Provider() string { return "" }
-func (f *fakeWorkspaceClient) Context() string  { return "" }
+func (f *fakeWorkspaceClient) Context() string  { return defaultValue }
 func (f *fakeWorkspaceClient) RefreshOptions(context.Context, []string, bool) error {
 	return nil
 }
@@ -39,7 +39,12 @@ func (f *fakeWorkspaceClient) Delete(context.Context, client2.DeleteOptions) err
 	return nil
 }
 
-func (f *fakeWorkspaceClient) Workspace() string { return "" }
+func (f *fakeWorkspaceClient) Workspace() string {
+	if f.config == nil {
+		return ""
+	}
+	return f.config.ID
+}
 
 func (f *fakeWorkspaceClient) WorkspaceConfig() *provider.Workspace { return f.config }
 func (f *fakeWorkspaceClient) Lock(context.Context) error           { return nil }
@@ -87,7 +92,10 @@ func newTestProjectWorkspace(t *testing.T) *fakeWorkspaceClient {
 	))
 
 	return &fakeWorkspaceClient{
-		config: &provider.Workspace{Source: provider.WorkspaceSource{LocalFolder: root}},
+		config: &provider.Workspace{
+			ID:     "project-secrets",
+			Source: provider.WorkspaceSource{LocalFolder: root},
+		},
 	}
 }
 

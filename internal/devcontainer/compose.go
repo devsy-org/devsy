@@ -200,7 +200,6 @@ func (r *runner) runDockerCompose(
 	if err != nil {
 		return nil, err
 	}
-
 	containerDetails, err := r.ensureComposeContainer(ctx, &composeContainerParams{
 		runParams:         runParams,
 		composeHelper:     composeHelper,
@@ -395,7 +394,7 @@ func (r *runner) reuseExistingCompose(
 	if containerDetails == nil {
 		return nil, false
 	}
-	if containerDetails.State.Status == config.ContainerStatusRunning && !options.Recreate {
+	if !options.Recreate && containerDetails.State.Status == config.ContainerStatusRunning {
 		return containerDetails, true
 	}
 	return r.tryStartExistingProject(ctx, &existingProjectParams{
@@ -504,9 +503,11 @@ func (r *runner) finalizeComposeContainer(
 		return nil, err
 	}
 
-	resolvedConfig := withResolvedUser(parsedConfig.Config, mergedConfig)
-	if err := r.updateContainerUserUID(ctx, resolvedConfig); err != nil {
-		return nil, err
+	if options.LimitedComposeProject == "" {
+		resolvedConfig := withResolvedUser(parsedConfig.Config, mergedConfig)
+		if err := r.updateContainerUserUID(ctx, resolvedConfig); err != nil {
+			return nil, err
+		}
 	}
 
 	exposeComposeProjectName(mergedConfig, project.Name)

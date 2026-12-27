@@ -1,67 +1,48 @@
 ---
-title: Quick Start
-sidebar_label: Quick Start
+title: Start your first workspace
+sidebar_label: Start your first workspace
 ---
 
-import AddProvider from '../fragments/add-provider.mdx'
+Start a workspace with Docker and open it in VS Code in your browser. First [install the Devsy CLI](./install.mdx#install-devsy-cli) and install and start Docker. You need a browser and an internet connection to download the example repository and its container image.
 
-Add a provider, start a workspace, and open it in your editor. First, [install Devsy](./install.mdx). This guide uses the Docker provider, so Docker must be installed and running.
+## 1. Add Docker
 
-Run `devsy ide list` to see every supported editor. VS Code Browser (`openvscode`) and `none` (SSH only) need nothing installed locally. For any other editor, install it first. JetBrains IDEs also need [JetBrains Gateway](https://www.jetbrains.com/remote-development/gateway/).
-
-## Devsy CLI
-
-### 1. Add a provider
-
-A provider decides where workspaces run. To add local Docker:
-
-```
+```sh
 devsy provider add docker
 ```
 
-For other backends, see [Add a Devsy Provider](../managing-providers/manage-providers.mdx).
+A provider tells Devsy where to run a workspace. See [Where workspaces run](./where-workspaces-run.mdx) for other choices.
 
-### 2. Start a workspace
+## 2. Start the workspace
 
-Point Devsy at a repository and choose an editor with `--ide`:
-
-```
-devsy workspace up github.com/microsoft/vscode-remote-try-node --ide vscode
+```sh
+devsy workspace up github.com/microsoft/vscode-remote-try-node --ide openvscode
 ```
 
-Devsy builds the dev container and opens the editor connected to it. The workspace takes its name from the repository, here `vscode-remote-try-node`. You can also connect over SSH:
+Devsy clones the repository, builds its dev container, and opens VS Code in your browser. Its workspace name is `vscode-remote-try-node`. If Devsy asks you to trust the source, review the prompt before accepting. A devcontainer configuration can run commands and use files on your computer. See [Workspace trust](../developing-in-workspaces/workspace-trust.mdx).
 
-```
-ssh vscode-remote-try-node.devsy
-```
+For your own project, Devsy uses its `devcontainer.json` when present. Without one, Devsy detects the project's language and selects a default image. See [Create a workspace](../developing-in-workspaces/create-a-workspace.mdx) for local folders and other sources.
 
-Use `--ide none` if you only want SSH.
+## 3. Stop and reopen
 
-### 3. Stop or delete the workspace
+Stop the workspace when you are done for now:
 
-```
+```sh
 devsy workspace stop vscode-remote-try-node
+```
+
+Stopping keeps the workspace data with the Docker provider. To start it and reopen the browser editor:
+
+```sh
+devsy workspace up vscode-remote-try-node --ide openvscode
+```
+
+## 4. Delete the workspace
+
+Deleting removes the workspace and its data. Push or back up any work you want to keep first.
+
+```sh
 devsy workspace delete vscode-remote-try-node
 ```
 
-`stop` keeps your work for later. `delete` removes it. See [Stop or delete a workspace](../developing-in-workspaces/stop-and-delete-a-workspace.mdx).
-
-## Devsy Desktop
-
-### 1. Add a provider
-
-<AddProvider />
-
-### 2. Start a workspace
-
-Open **Workspaces**, click **Create Workspace** and follow the wizard: provider, source (a repository URL, image, local path, or template), editor, review. When the workspace is ready, the editor opens connected to it.
-
-<Callout title="JetBrains Gateway">
-For a JetBrains IDE, Gateway opens with a prefilled form. Select **Check Connection and Continue** to start the IDE inside the workspace.
-</Callout>
-
-If you chose **None**, connect over SSH as shown above.
-
-<Callout title="Environment variables">
-To use environment variables in `devcontainer.json`, see [Environment variables in devcontainer.json](../developing-in-workspaces/devcontainer-json.mdx#environment-variables-in-devcontainerjson).
-</Callout>
+See [Stop or delete a workspace](../developing-in-workspaces/stop-and-delete-a-workspace.mdx) for details.

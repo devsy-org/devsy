@@ -5,7 +5,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/devsy-org/devsy-runtime-sdk/runtimev1"
+	"github.com/devsy-org/devsy/runtime-sdk/runtimev1"
 	"google.golang.org/grpc/codes"
 )
 
