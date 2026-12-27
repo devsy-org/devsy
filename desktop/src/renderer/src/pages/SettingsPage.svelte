@@ -1,4 +1,5 @@
 <script lang="ts">
+import { querystring } from "$lib/router.js"
 import SecretSecuritySheet from "$lib/components/variables/SecretSecuritySheet.svelte"
 import {
   initSecretProtection,
@@ -187,12 +188,17 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
   ;(local as unknown as Record<string, string | boolean>)[key] = value
   trackEngagement("settings_changed", { setting: key })
 }
+
+let section = $derived(
+  new URLSearchParams($querystring ?? "").get("section") ?? "general",
+)
 </script>
 
 <div class="space-y-6">
   <h1 class="text-2xl font-bold">Settings</h1>
 
   <div class="min-w-0 max-w-3xl space-y-6">
+      {#if section === "general"}
       <section id="general" aria-labelledby="general-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
         <h2 id="general-heading" class="text-lg font-semibold">General</h2>
       {#if loading}
@@ -223,38 +229,6 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
         </div>
       {:else}
       <div class="mt-4 space-y-6">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <Label for="setting-desktop-application-logging">Desktop Application Logging</Label>
-            <p class="text-xs text-muted-foreground">Controls diagnostic detail emitted by the desktop application</p>
-          </div>
-          <Select.Root
-            type="single"
-            value={$desktopLogLevel}
-            onValueChange={(v) => { if (v) updateDesktopSettings({ desktopLogLevel: v as LogLevel }) }}
-          >
-            <Select.Trigger id="setting-desktop-application-logging" class="h-9 w-full sm:w-[280px]"><span>{LOG_LEVEL_OPTIONS.find((o) => o.value === $desktopLogLevel)?.label ?? "Info"}</span></Select.Trigger>
-            <Select.Content>
-              {#each LOG_LEVEL_OPTIONS as o (o.value)}
-                <Select.Item value={o.value} label={o.label} />
-              {/each}
-            </Select.Content>
-          </Select.Root>
-        </div>
-
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <Label for="setting-cli-capture-logging">CLI Capture Logging</Label>
-            <p class="text-xs text-muted-foreground">Controls diagnostic detail captured from CLI commands launched by the desktop</p>
-          </div>
-          <Select.Root type="single" value={$cliCaptureLogLevel} onValueChange={(v) => { if (v) updateDesktopSettings({ cliCaptureLogLevel: v as LogLevel }) }}>
-            <Select.Trigger id="setting-cli-capture-logging" class="h-9 w-full sm:w-[280px]"><span>{LOG_LEVEL_OPTIONS.find((o) => o.value === $cliCaptureLogLevel)?.label ?? "Info"}</span></Select.Trigger>
-            <Select.Content>{#each LOG_LEVEL_OPTIONS as o (o.value)}<Select.Item value={o.value} label={o.label} />{/each}</Select.Content>
-          </Select.Root>
-        </div>
-        <p class="text-xs text-muted-foreground">Direct terminal CLI commands use their own context default, which is Warn unless overridden.</p>
-        <p class="text-xs text-muted-foreground">These levels only affect diagnostic files. Build and lifecycle output is retained separately and shown under Logs > Setup and build history, whatever level is set here.</p>
-
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <Label for="setting-on-build-failure">On Build Failure</Label>
@@ -291,42 +265,6 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
             onblur={() => saveLocal("sshKeyPath", local.sshKeyPath)}
             disabled={loading || saving}
           />
-        </div>
-
-        <Separator />
-
-        <div class="space-y-4">
-          <h2 class="text-lg font-semibold">Proxy Configuration</h2>
-          <div class="space-y-2">
-            <Label for="setting-http-proxy">HTTP Proxy</Label>
-            <Input id="setting-http-proxy"
-              value={local.httpProxy}
-              placeholder="http://proxy:8080"
-              oninput={(e) => (local.httpProxy = e.currentTarget.value)}
-              onblur={() => saveLocal("httpProxy", local.httpProxy)}
-              disabled={loading || saving}
-            />
-          </div>
-          <div class="space-y-2">
-            <Label for="setting-https-proxy">HTTPS Proxy</Label>
-            <Input id="setting-https-proxy"
-              value={local.httpsProxy}
-              placeholder="https://proxy:8443"
-              oninput={(e) => (local.httpsProxy = e.currentTarget.value)}
-              onblur={() => saveLocal("httpsProxy", local.httpsProxy)}
-              disabled={loading || saving}
-            />
-          </div>
-          <div class="space-y-2">
-            <Label for="setting-no-proxy">No Proxy</Label>
-            <Input id="setting-no-proxy"
-              value={local.noProxy}
-              placeholder="localhost,127.0.0.1,.internal"
-              oninput={(e) => (local.noProxy = e.currentTarget.value)}
-              onblur={() => saveLocal("noProxy", local.noProxy)}
-              disabled={loading || saving}
-            />
-          </div>
         </div>
 
         <Separator />
@@ -418,7 +356,9 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
           </div>
         </section>
       {/if}
+      {/if}
 
+      {#if section === "notifications"}
       <section id="notifications" aria-labelledby="notifications-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
         <h2 id="notifications-heading" class="text-lg font-semibold">Notifications</h2>
         <div class="mt-4 space-y-6">
@@ -446,9 +386,13 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
           </div>
         </div>
       </section>
+      {/if}
 
+      {#if section === "remote-access"}
       <RemoteAccessSettings />
+      {/if}
 
+      {#if section === "appearance"}
       <section id="appearance" aria-labelledby="appearance-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
         <h2 id="appearance-heading" class="text-lg font-semibold">Appearance</h2>
         <div class="mt-4 space-y-6">
@@ -486,7 +430,9 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
 
       </div>
       </section>
+      {/if}
 
+      {#if section === "privacy"}
       <section id="secret-security" aria-labelledby="secret-security-heading" class="space-y-3 rounded-lg border p-4 sm:p-6">
         <h2 id="secret-security-heading" class="text-lg font-semibold">Secret security</h2>
         <p class="text-sm text-muted-foreground">Control file-backed secret encryption and device access.</p>
@@ -497,8 +443,11 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
         {#if $secretProtectionError}<p class="text-sm text-muted-foreground">Security status could not be loaded. Open security to retry.</p>{/if}
         <Button variant="outline" onclick={() => (securityOpen = true)}>Manage secret security</Button>
       </section>
+      {/if}
+
       <SecretSecuritySheet bind:open={securityOpen} />
 
+      {#if section === "privacy"}
       <section id="privacy" aria-labelledby="privacy-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
         <h2 id="privacy-heading" class="text-lg font-semibold">Privacy</h2>
         <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -519,12 +468,92 @@ function saveLocal(key: keyof LocalOptions, value: string | boolean) {
           />
         </div>
       </section>
+      {/if}
 
+      {#if section === "updates"}
       <section id="updates" aria-labelledby="updates-heading" class="scroll-mt-6 rounded-lg border p-4 sm:p-6">
         <h2 id="updates-heading" class="text-lg font-semibold">Updates</h2>
         <div class="mt-4">
           <UpdatesPanel />
         </div>
       </section>
+      {/if}
+      {#if section === "network"}
+      <section id="network" aria-labelledby="network-heading" class="rounded-lg border p-4 sm:p-6">
+        <h2 id="network-heading" class="text-lg font-semibold">Network and proxy</h2>
+        <div class="mt-4 space-y-6">
+        <div class="space-y-4">
+          <div class="space-y-2">
+            <Label for="setting-http-proxy">HTTP Proxy</Label>
+            <Input id="setting-http-proxy"
+              value={local.httpProxy}
+              placeholder="http://proxy:8080"
+              oninput={(e) => (local.httpProxy = e.currentTarget.value)}
+              onblur={() => saveLocal("httpProxy", local.httpProxy)}
+              disabled={loading || saving}
+            />
+          </div>
+          <div class="space-y-2">
+            <Label for="setting-https-proxy">HTTPS Proxy</Label>
+            <Input id="setting-https-proxy"
+              value={local.httpsProxy}
+              placeholder="https://proxy:8443"
+              oninput={(e) => (local.httpsProxy = e.currentTarget.value)}
+              onblur={() => saveLocal("httpsProxy", local.httpsProxy)}
+              disabled={loading || saving}
+            />
+          </div>
+          <div class="space-y-2">
+            <Label for="setting-no-proxy">No Proxy</Label>
+            <Input id="setting-no-proxy"
+              value={local.noProxy}
+              placeholder="localhost,127.0.0.1,.internal"
+              oninput={(e) => (local.noProxy = e.currentTarget.value)}
+              onblur={() => saveLocal("noProxy", local.noProxy)}
+              disabled={loading || saving}
+            />
+          </div>
+        </div>
+        </div>
+      </section>
+      {/if}
+      {#if section === "diagnostics"}
+      <section id="diagnostics" aria-labelledby="diagnostics-heading" class="rounded-lg border p-4 sm:p-6">
+        <h2 id="diagnostics-heading" class="text-lg font-semibold">Diagnostics</h2>
+        <div class="mt-4 space-y-6">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <Label for="setting-desktop-application-logging">Desktop Application Logging</Label>
+            <p class="text-xs text-muted-foreground">Controls diagnostic detail emitted by the desktop application</p>
+          </div>
+          <Select.Root
+            type="single"
+            value={$desktopLogLevel}
+            onValueChange={(v) => { if (v) updateDesktopSettings({ desktopLogLevel: v as LogLevel }) }}
+          >
+            <Select.Trigger id="setting-desktop-application-logging" class="h-9 w-full sm:w-[280px]"><span>{LOG_LEVEL_OPTIONS.find((o) => o.value === $desktopLogLevel)?.label ?? "Info"}</span></Select.Trigger>
+            <Select.Content>
+              {#each LOG_LEVEL_OPTIONS as o (o.value)}
+                <Select.Item value={o.value} label={o.label} />
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
+
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <Label for="setting-cli-capture-logging">CLI Capture Logging</Label>
+            <p class="text-xs text-muted-foreground">Controls diagnostic detail captured from CLI commands launched by the desktop</p>
+          </div>
+          <Select.Root type="single" value={$cliCaptureLogLevel} onValueChange={(v) => { if (v) updateDesktopSettings({ cliCaptureLogLevel: v as LogLevel }) }}>
+            <Select.Trigger id="setting-cli-capture-logging" class="h-9 w-full sm:w-[280px]"><span>{LOG_LEVEL_OPTIONS.find((o) => o.value === $cliCaptureLogLevel)?.label ?? "Info"}</span></Select.Trigger>
+            <Select.Content>{#each LOG_LEVEL_OPTIONS as o (o.value)}<Select.Item value={o.value} label={o.label} />{/each}</Select.Content>
+          </Select.Root>
+        </div>
+        <p class="text-xs text-muted-foreground">Direct terminal CLI commands use their own context default, which is Warn unless overridden.</p>
+        <p class="text-xs text-muted-foreground">These levels only affect diagnostic files. Build and lifecycle output is retained separately and shown under Logs > Setup and build history, whatever level is set here.</p>
+        </div>
+      </section>
+      {/if}
   </div>
 </div>

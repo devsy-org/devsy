@@ -4,11 +4,12 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 vi.mock("$lib/router.js", () => ({ goto: vi.fn() }))
 vi.mock("$lib/ipc/commands.js", () => ({
   workspaceStop: vi.fn(),
+  workspaceExpire: vi.fn(async () => {}),
   compareList: vi.fn(async () => []),
   workspaceLogLatestHooks: vi.fn(async () => null),
 }))
 
-import { compareList } from "$lib/ipc/commands.js"
+import { compareList, workspaceExpire } from "$lib/ipc/commands.js"
 import { comparisons } from "$lib/stores/comparisons.js"
 import { machinesLoading } from "$lib/stores/machines.js"
 import {
@@ -92,6 +93,24 @@ describe("InboxPage items", () => {
     expect(document.querySelectorAll('[data-slot="inbox-item"]')).toHaveLength(
       3,
     )
+  })
+
+  it("keeps an expiring workspace a week longer without changing what happens then", async () => {
+    workspaces.set([
+      {
+        id: "api",
+        status: "Running",
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        onExpiry: "delete",
+      },
+    ] as Parameters<typeof workspaces.set>[0])
+    show([{ name: "docker", state: { initialized: true } }])
+
+    screen.getByRole("button", { name: "Keep a week longer" }).click()
+
+    await vi.waitFor(() => {
+      expect(workspaceExpire).toHaveBeenCalledWith("api", 169, "delete")
+    })
   })
 
   it("stays out of the way when nothing is wrong", () => {

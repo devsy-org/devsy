@@ -16,10 +16,13 @@ import {
   agentTaskDiff,
   agentTaskDiscard,
   agentTaskKeep,
+  agentTaskOutput,
   agentTaskStop,
+  workspaceExpire,
 } from "$lib/ipc/commands.js"
 import type { InboxItem, InboxKind } from "$lib/stores/inbox.js"
 import { toasts } from "$lib/stores/toasts.js"
+import { reloadWorkspaces } from "$lib/stores/workspaces.js"
 import { extractErrorMessage } from "$lib/utils/error.js"
 
 let { item }: { item: InboxItem } = $props()
@@ -36,6 +39,8 @@ let answer = $state("")
 let busy = $state("")
 let diff = $state<string>()
 let discardOpen = $state(false)
+let output = $state<string>()
+let watching = $state(false)
 
 let Icon = $derived(ICONS[item.kind])
 let tone = $derived(
@@ -54,6 +59,48 @@ async function act(label: string, work: () => Promise<unknown>) {
   } finally {
     busy = ""
   }
+}
+
+const OUTPUT_REFRESH_MS = 3000
+const OUTPUT_LINES = 200
+const WEEK_HOURS = 7 * 24
+
+$effect(() => {
+  const current = task
+  if (!watching || !current) return
+  let live = true
+  let timer: ReturnType<typeof setTimeout>
+  const read = async () => {
+    try {
+      const text = await agentTaskOutput(current.workspace, current.name)
+      if (live)
+        output = text.trimEnd().split("\n").slice(-OUTPUT_LINES).join("\n")
+    } catch (error) {
+      if (live) output = extractErrorMessage(error)
+    }
+    if (live) timer = setTimeout(read, OUTPUT_REFRESH_MS)
+  }
+  void read()
+  return () => {
+    live = false
+    clearTimeout(timer)
+  }
+})
+
+function toggleOutput() {
+  watching = !watching
+  output = undefined
+}
+
+function keepLonger() {
+  const workspace = item.workspace
+  if (!workspace?.expiresAt) return
+  const left = new Date(workspace.expiresAt).getTime() - Date.now()
+  const hours = Math.ceil(Math.max(left, 0) / 3_600_000) + WEEK_HOURS
+  act("extend", async () => {
+    await workspaceExpire(workspace.id, hours, workspace.onExpiry)
+    await reloadWorkspaces()
+  })
 }
 
 function send(event: SubmitEvent) {
@@ -104,7 +151,16 @@ function review() {
         <Button size="sm" disabled={blocked} onclick={() => act("keep", () => agentTaskKeep(task.workspace, task.name))}>Keep</Button>
         <Button variant="ghost" size="sm" disabled={blocked} onclick={() => (discardOpen = true)}>Discard</Button>
       {:else}
+        {#if item.kind === "expiry"}
+          <Button size="sm" disabled={busy !== ""} onclick={keepLonger}>
+            {#if busy === "extend"}<Spinner />{/if}
+            Keep a week longer
+          </Button>
+        {/if}
         {#if task && item.kind === "working"}
+          <Button variant="outline" size="sm" aria-expanded={watching} disabled={stopped} onclick={toggleOutput}>
+            {watching ? "Hide output" : "Watch output"}
+          </Button>
           <Button variant="ghost" size="sm" disabled={blocked} onclick={() => act("stop", () => agentTaskStop(task.workspace, task.name))}>Stop</Button>
         {/if}
         <Button variant="outline" size="sm" href="#{item.href}">{item.action}</Button>
@@ -113,6 +169,9 @@ function review() {
   </div>
   {#if task && stopped && (item.kind === "question" || item.kind === "changes")}
     <p class="text-xs text-muted-foreground">Start the workspace to answer or review.</p>
+  {/if}
+  {#if watching}
+    <pre aria-label="Output of {item.title}" class="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap">{output === undefined ? "Loading output..." : output || "No output yet."}</pre>
   {/if}
   {#if diff !== undefined}
     {#if diff.trim()}<DiffView {diff} />{:else}<p class="text-sm text-muted-foreground">No difference from where the task started.</p>{/if}
