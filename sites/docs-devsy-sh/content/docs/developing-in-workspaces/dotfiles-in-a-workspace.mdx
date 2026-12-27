@@ -1,17 +1,15 @@
 ---
-title: Dotfiles in a Workspace
-sidebar_label: Dotfiles in a Workspace
+title: Dotfiles in a workspace
+sidebar_label: Dotfiles
 ---
 
-Devsy clones your dotfiles repository into a workspace and installs it, so your shell and tool settings are there every time.
-
-Pass the repository with `--dotfiles`:
+Use your shell and tool settings in a workspace by passing your dotfiles repository to `workspace up`:
 
 ```sh
 devsy workspace up https://github.com/example/repo --dotfiles https://github.com/my-user/my-dotfiles-repo
 ```
 
-Devsy looks in the repository for these install scripts and runs the first one that succeeds. If a script fails, Devsy tries the next one:
+Devsy clones the repository into the workspace. It looks for these install scripts in order and runs the first one that succeeds. If a script fails, Devsy tries the next one:
 
 - `install.sh`, `install`
 - `bootstrap.sh`, `bootstrap`, `script/bootstrap`
@@ -19,7 +17,7 @@ Devsy looks in the repository for these install scripts and runs the first one t
 
 If no script succeeds, Devsy links files whose names start with `.` into the container's `$HOME`. It skips directories, so a `.config/` directory needs an install script.
 
-To run a different script, pass its path:
+To run a specific script instead of searching this list, pass its path relative to the dotfiles repository:
 
 ```sh
 devsy workspace up https://github.com/example/repo --dotfiles https://github.com/my-user/my-dotfiles-repo --dotfiles-script custom/location/install.sh
@@ -29,7 +27,7 @@ To pass variables to the install script, use `--dotfiles-script-env KEY=VALUE`, 
 
 ## Set defaults for all workspaces
 
-Set the options on the context so that you don't have to pass the flags each time:
+Set the options on the active context to use the repository and script for your workspaces:
 
 ```sh
 devsy context set -o DOTFILES_URL=https://github.com/my-user/my-dotfiles-repo -o DOTFILES_SCRIPT=bin/install.sh
