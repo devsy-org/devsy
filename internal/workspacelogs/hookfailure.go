@@ -22,7 +22,8 @@ func (s *Store) LatestHookFailures(contextName string, uids []string) map[string
 	failures := map[string]HookFailure{}
 	for _, run := range s.loadRuns() {
 		m := run.manifest
-		if m.Context != contextName || m.WorkspaceUID == nil || !wanted[*m.WorkspaceUID] {
+		if m.Command == "build" || m.Context != contextName || m.WorkspaceUID == nil ||
+			!wanted[*m.WorkspaceUID] {
 			continue
 		}
 		wanted[*m.WorkspaceUID] = false
