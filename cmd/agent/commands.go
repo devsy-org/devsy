@@ -61,7 +61,7 @@ func (c *client) logs(ctx context.Context, target [2]string, options logsOptions
 		_, err := c.follow(ctx, target, os.Stdout, false)
 		return err
 	}
-	f, err := c.tail(ctx, target, options.tail, os.Stdout)
+	f, err := c.tail(ctx, target, options, os.Stdout)
 	if err != nil || !options.follow {
 		return err
 	}
