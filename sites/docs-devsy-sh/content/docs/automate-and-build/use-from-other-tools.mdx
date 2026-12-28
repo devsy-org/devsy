@@ -105,7 +105,7 @@ devsy agent diff <id> fix
 devsy --result-format json agent keep <id> fix --branch agent/fix --source <local repository>
 ```
 
-`start`, `answer` and `keep` print one task object. `status` prints a list of them. The `status` field of a task is `running`, `waiting`, `done`, `failed`, `no_login`, `stopped` or `interrupted`. A `waiting` task has a `question`.
+`start`, `answer` and `keep` print one task object. `status` prints a list of them. The `status` field of a task is `running`, `waiting`, `done`, `failed`, `no_login`, `stopped` or `interrupted`. A `waiting` task has a `question` and a `questionId`, and may list `options`. Pass the ID to `agent answer --question-id` (`question_id` in MCP) to have a reply to an older question refused.
 
 `keep --branch` brings the branch to your local repository, also from a remote machine or a workspace made from a Git URL, and `deliveredTo` says where. Then [`devsy branch merge`](../coding-agents/land-agent-results) can take it.
 

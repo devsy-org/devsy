@@ -20,6 +20,8 @@ export interface AgentTask {
   status: AgentTaskStatus
   turn: number
   question?: string
+  questionId?: string
+  options?: string[]
   lastOutput?: string
   error?: string
   started: string

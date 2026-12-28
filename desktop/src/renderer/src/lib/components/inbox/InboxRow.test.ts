@@ -2,9 +2,12 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("$lib/router.js", () => ({ goto: vi.fn() }))
-vi.mock("$lib/ipc/commands.js", () => ({ agentTaskOutput: vi.fn() }))
+vi.mock("$lib/ipc/commands.js", () => ({
+  agentTaskAnswer: vi.fn(),
+  agentTaskOutput: vi.fn(),
+}))
 
-import { agentTaskOutput } from "$lib/ipc/commands.js"
+import { agentTaskAnswer, agentTaskOutput } from "$lib/ipc/commands.js"
 import type { InboxItem } from "$lib/stores/inbox.js"
 import InboxRow from "./InboxRow.svelte"
 
@@ -55,5 +58,37 @@ describe("InboxRow output", () => {
     height = 700
     await vi.advanceTimersByTimeAsync(3000)
     expect(output.scrollTop).toBe(700)
+  })
+})
+
+describe("InboxRow question", () => {
+  afterEach(cleanup)
+
+  it("replies with the chosen option to the question shown", async () => {
+    render(InboxRow, {
+      item: {
+        ...item,
+        group: "waiting",
+        kind: "question",
+        detail: "Keep the old format?",
+        workspace: { status: "Running" },
+        task: {
+          workspace: "api",
+          name: "health",
+          status: "waiting",
+          questionId: "health-1",
+          options: ["Keep it", "Drop it"],
+        },
+      } as InboxItem,
+    })
+
+    await fireEvent.click(screen.getByRole("button", { name: "Drop it" }))
+
+    expect(agentTaskAnswer).toHaveBeenCalledWith(
+      "api",
+      "health",
+      "Drop it",
+      "health-1",
+    )
   })
 })

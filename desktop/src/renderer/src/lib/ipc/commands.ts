@@ -822,8 +822,14 @@ export async function agentTaskAnswer(
   workspace: string,
   name: string,
   text: string,
+  questionId?: string,
 ): Promise<void> {
-  return invoke<void>("agent_task_answer", { workspace, name, text })
+  return invoke<void>("agent_task_answer", {
+    workspace,
+    name,
+    text,
+    questionId,
+  })
 }
 
 export async function agentTaskResume(

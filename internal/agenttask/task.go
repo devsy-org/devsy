@@ -65,6 +65,7 @@ type Request struct {
 	LoginText      []string `json:"loginText,omitempty"`
 	TimeoutSeconds int      `json:"timeoutSeconds,omitempty"`
 	Answer         string   `json:"answer,omitempty"`
+	QuestionID     string   `json:"questionId,omitempty"`
 	Replace        bool     `json:"replace,omitempty"`
 }
 
@@ -83,6 +84,10 @@ type State struct {
 	Turn           int        `json:"turn"`
 	Answer         string     `json:"answer,omitempty"`
 	Question       string     `json:"question,omitempty"`
+	QuestionID     string     `json:"questionId,omitempty"`
+	Options        []string   `json:"options,omitempty"`
+	Asked          string     `json:"asked,omitempty"`
+	Message        string     `json:"message,omitempty"`
 	LastOutput     string     `json:"lastOutput,omitempty"`
 	Error          string     `json:"error,omitempty"`
 	ExitCode       *int       `json:"exitCode,omitempty"`
@@ -205,6 +210,9 @@ func (s Store) observe(state *State) {
 	}
 	state.LastOutput = lastLine(s.OutputPath(state.Name))
 	if state.Status != StatusRunning {
+		if state.Message != "" {
+			state.LastOutput = state.Message
+		}
 		return
 	}
 	if state.SupervisorPID == 0 {

@@ -55,6 +55,18 @@ devsy agent wait my-workspace            # returns when the agent stops
 | `stopped` | You stopped it |
 | `interrupted` | The workspace stopped or restarted while the agent worked |
 
+## Questions
+
+A built-in agent is told that nobody can answer while it works, and that it may
+stop and ask when it cannot continue without your decision. When it does, the
+task reads `waiting`, with the question and sometimes a few choices. Reply with
+one of them or in your own words. The app shows them in the **Inbox**.
+
+This depends on the model following that instruction. An agent that asks in
+ordinary words instead shows as `done`, and your reply still continues its
+session. Your own command asks by exiting with the status you give as
+`--waiting-exit`, and its last output line is the question.
+
 ## Answer, continue, stop
 
 ```sh
@@ -114,7 +126,7 @@ recoverable inside the workspace under `refs/devsy/agent-tasks/<task>/discarded`
 
 In Devsy 1.36.0 and later, open a running workspace and select **Activity**. Under **Background agents**, select **New task**, choose an agent that is already signed in inside the workspace, enter the task and select **Start task**.
 
-**Inbox** lists active tasks under **Working**, questions under **Waiting on you**, and changes you can review under **Ready to review**. You can use **Watch output** for a running task. To reply to a question, enter your answer and select **Send**.
+**Inbox** lists active tasks under **Working**, questions under **Waiting on you**, and changes you can review under **Ready to review**. You can use **Watch output** for a running task. To reply to a question, select one of its choices, or enter your answer and select **Send**.
 
 Use **Review changes** before you choose **Keep** or **Discard** in **Inbox**. On the workspace's **Activity** tab the keep button is **Keep changes**. Discarding also undoes edits you made in the workspace folder after the task started.
 

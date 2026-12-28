@@ -175,11 +175,16 @@ func (s Store) resume(request Request) (*State, error) {
 	if state.Active() {
 		return nil, fmt.Errorf("task %s is still running", state.Name)
 	}
+	if request.QuestionID != "" && request.QuestionID != state.QuestionID {
+		return nil, fmt.Errorf(
+			"task %s is no longer asking question %s", state.Name, request.QuestionID)
+	}
 	if state.Status == StatusNoLogin && state.SessionID == "" {
 		state.SessionOffset = state.OutputBytes
 	}
 	state.Status, state.Turn = StatusRunning, state.Turn+1
-	state.Answer, state.Question, state.Error = request.Answer, "", ""
+	state.Answer, state.Error, state.Message = request.Answer, "", ""
+	state.Asked, state.Question, state.QuestionID, state.Options = state.Question, "", "", nil
 	state.ExitCode, state.Finished, state.Discarded = nil, nil, false
 	state.Kept, state.KeptBranch, state.KeptCommit = false, "", ""
 	state.SupervisorPID, state.SupervisorTick = 0, ""
@@ -407,6 +412,7 @@ type agentResult struct {
 	timedOut bool
 	last     string
 	tail     string
+	message  string
 }
 
 func (v Supervisor) agent(ctx context.Context, state *State) agentResult {
@@ -418,7 +424,12 @@ func (v Supervisor) agent(ctx context.Context, state *State) agentResult {
 	defer func() { _ = out.Close() }()
 	writer := newLineWriter(out, maskedValues())
 
-	cmd := agentCommand(ctx, state, v.plan(state, writer), writer)
+	next := v.plan(state, writer)
+	offset := int64(0)
+	if info, err := out.Stat(); err == nil {
+		offset = info.Size()
+	}
+	cmd := agentCommand(ctx, state, next, writer)
 	if err := cmd.Start(); err != nil {
 		return agentResult{err: err}
 	}
@@ -428,6 +439,7 @@ func (v Supervisor) agent(ctx context.Context, state *State) agentResult {
 	result := agentResult{}
 	waitErr := result.await(ctx, state, cmd.Process.Pid, done)
 	writer.Flush()
+	result.message = v.finalMessage(state, offset)
 	result.last, result.tail = writer.last, string(writer.tail)
 	if exit, ok := errors.AsType[*exec.ExitError](waitErr); ok {
 		result.code = exit.ExitCode()
@@ -501,9 +513,7 @@ func (v Supervisor) settle(state *State, result agentResult) {
 	if state.ResumeCommand != "" && state.Status != StatusNoLogin {
 		state.SessionID = v.session(state)
 	}
-	if state.Status == StatusWaiting {
-		state.Question = result.last
-	}
+	v.ask(state, result)
 	if state.BaseTree == "" {
 		return
 	}
@@ -521,6 +531,24 @@ func (v Supervisor) settle(state *State, result agentResult) {
 		return
 	}
 	state.Files, state.Added, state.Removed = total.files, total.added, total.removed
+}
+
+func (v Supervisor) ask(state *State, result agentResult) {
+	state.Message = ""
+	if result.message != "" {
+		state.Message = lastMessageLine(result.message)
+	}
+	found, asked := parseQuestion(result.message)
+	switch {
+	case asked && state.Status == StatusDone:
+		state.Status, state.Message = StatusWaiting, found.Text
+		state.Question, state.Options = found.Text, found.Options
+	case state.Status == StatusWaiting:
+		state.Question = result.last
+	default:
+		return
+	}
+	state.QuestionID = questionID(state)
 }
 
 func classify(state *State, result agentResult) (status Status, text string) {

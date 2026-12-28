@@ -376,6 +376,7 @@ const (
 	Parallel   = "parallel"
 	KeepFailed = "keep-failed"
 	PassEnv    = "pass-env"
+	QuestionID = "question-id"
 	WaitFor    = "wait-for"
 
 	RestrictHostAccess = "restrict-host-access"
