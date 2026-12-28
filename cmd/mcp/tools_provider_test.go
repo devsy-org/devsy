@@ -30,7 +30,10 @@ func TestProviderAddWithoutUsePreservesDefault(t *testing.T) {
 	}
 	require.NoError(t, config.SaveConfig(initial))
 	source := filepath.Join(t.TempDir(), "provider.yaml")
-	require.NoError(t, os.WriteFile(source, []byte("name: added\nexec:\n  command: ['true']\n"), 0o600))
+	require.NoError(
+		t,
+		os.WriteFile(source, []byte("name: added\nexec:\n  command: ['true']\n"), 0o600),
+	)
 
 	require.NoError(t, runProviderAdd(context.Background(), &flags.GlobalFlags{}, providerAddInput{
 		Source: source,
