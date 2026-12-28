@@ -749,6 +749,18 @@ export class CliRunner {
     return child.pid ?? 0
   }
 
+  stream(args: string[]): ChildProcess {
+    const child = spawn(this.execPath, this.argsWithProtocol(args, true), {
+      env: this.invocationEnv(args, {}),
+      windowsHide: true,
+    })
+    this.activeChildren.add(child)
+    const forget = () => this.activeChildren.delete(child)
+    child.once("error", forget)
+    child.once("close", forget)
+    return child
+  }
+
   killAll(): void {
     for (const child of this.activeChildren) {
       child.kill("SIGTERM")

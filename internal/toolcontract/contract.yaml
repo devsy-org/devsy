@@ -46,6 +46,8 @@ commands:
     container-status: bool "true"
     timeout: string "30s"
   workspace describe: {}
+  workspace watch:
+    exit-with-stdin: bool "false"
   workspace ssh:
     stdio: bool "false"
     user: string ""
@@ -188,6 +190,12 @@ outputs:
     effectiveDisplayName: string
     preferredSSHHost: string
     canonicalSSHHost: string
+  watchedWorkspace:
+    id: string
+    context: string
+    provider: string
+    state: string?
+    statusError: string?
   contextListEntry:
     name: string
     default: bool

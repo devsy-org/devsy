@@ -16,6 +16,7 @@ import (
 	"github.com/devsy-org/devsy/internal/exitcode"
 	"github.com/devsy-org/devsy/internal/toolcontract"
 	"github.com/devsy-org/devsy/internal/types"
+	"github.com/devsy-org/devsy/internal/workspacewatch"
 	"github.com/devsy-org/devsy/pkg/client"
 	devcconfig "github.com/devsy-org/devsy/pkg/devcontainer/config"
 	"github.com/devsy-org/devsy/pkg/provider"
@@ -139,7 +140,8 @@ func (s *ContractSuite) TestOutputTypesKeepTheirFields() {
 			CreationTimestamp: types.Now(),
 			LastUsedTimestamp: types.Now(),
 		}},
-		"agentTask": agent.View{State: &agenttask.State{}},
+		"agentTask":        agent.View{State: &agenttask.State{}},
+		"watchedWorkspace": workspacewatch.Status{},
 	}
 	for name, value := range outputs {
 		s.NoError(s.contract.CheckOutput(name, s.filled(value)), broken)
