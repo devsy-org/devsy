@@ -91,9 +91,10 @@ export const setupFailures = derived(
     const failures: Record<string, LatestHookFailure> = {}
     for (const workspace of $workspaces) {
       const entry = $entries[workspace.id]
-      const checked =
-        entry?.key === keyOf(workspace) ? entry.failure : undefined
-      const failure = checked ?? workspace.setupFailure
+      const failure =
+        entry?.key === keyOf(workspace)
+          ? entry.failure
+          : workspace.setupFailure
       if (failure && isRunning(workspace)) failures[workspace.id] = failure
     }
     return failures

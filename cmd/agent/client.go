@@ -204,6 +204,7 @@ type follower struct {
 	name      string
 	out       io.Writer
 	untilDone bool
+	retry     bool
 	offset    int64
 	delay     time.Duration
 	warned    bool
@@ -269,7 +270,7 @@ func (f *follower) step(ctx context.Context) (*agenttask.State, error) {
 }
 
 func (f *follower) lost(ctx context.Context, err error) error {
-	if !f.untilDone || !retryable(err) {
+	if (!f.untilDone && !f.retry) || !retryable(err) {
 		return err
 	}
 	if !f.warned {

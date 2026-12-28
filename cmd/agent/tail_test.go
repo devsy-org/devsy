@@ -6,9 +6,24 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestLastOutputKeepsTheLastLines(t *testing.T) {
-	assert.Equal(t, "two\nthree\n", lastOutput("one\ntwo\nthree\n", 2))
-	assert.Equal(t, "three", lastOutput("one\ntwo\nthree", 1))
-	assert.Equal(t, "one\n", lastOutput("one\n", 5))
-	assert.Empty(t, lastOutput("", 5))
+func TestLineTailKeepsTheLastLines(t *testing.T) {
+	for _, tc := range []struct {
+		writes  []string
+		lines   int
+		want    string
+		dropped bool
+	}{
+		{[]string{"one\ntwo\nthree\n"}, 2, "two\nthree\n", true},
+		{[]string{"one\ntw", "o\nthree"}, 1, "three", true},
+		{[]string{"one\n"}, 5, "one\n", false},
+		{[]string{"one\ntwo\n"}, 2, "one\ntwo\n", false},
+		{[]string{""}, 5, "", false},
+	} {
+		recent := &lineTail{lines: tc.lines}
+		for _, text := range tc.writes {
+			_, _ = recent.Write([]byte(text))
+		}
+		assert.Equal(t, tc.want, string(recent.data))
+		assert.Equal(t, tc.dropped, recent.dropped)
+	}
 }
