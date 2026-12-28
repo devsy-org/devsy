@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/devsy-org/devsy/internal/options"
+	"github.com/devsy-org/devsy/internal/telemetry"
 	"github.com/devsy-org/devsy/internal/terminal"
 	"github.com/devsy-org/devsy/internal/transport"
 	"github.com/devsy-org/devsy/internal/types"
@@ -59,10 +60,19 @@ type execParams struct {
 	stdout           io.Writer
 	stderr           io.Writer
 	rawStdout        bool
+	operation        string
 }
 
 // execute runs a proxy command with common settings.
 func (e *proxyExecutor) execute(ctx context.Context, params execParams) error {
+	started := time.Now()
+	defer func() {
+		telemetry.RecordProviderOperation(
+			telemetry.ProviderKindProxy,
+			params.operation,
+			time.Since(started),
+		)
+	}()
 	return RunCommandWithBinaries(ctx, WorkspaceCommandConfig{
 		Command:              params.command,
 		WorkspaceContextName: e.client.workspace.Context,
@@ -178,10 +188,11 @@ func (s *proxyClient) Create(
 	stderr io.Writer,
 ) error {
 	err := s.executor.execute(ctx, execParams{
-		command: s.config.Exec.Proxy.Create.Workspace,
-		stdin:   stdin,
-		stdout:  stdout,
-		stderr:  stderr,
+		command:   s.config.Exec.Proxy.Create.Workspace,
+		operation: "create",
+		stdin:     stdin,
+		stdout:    stdout,
+		stderr:    stderr,
 	})
 	if err != nil {
 		return fmt.Errorf("create remote workspace : %w", err)
@@ -192,6 +203,7 @@ func (s *proxyClient) Create(
 func (s *proxyClient) Ssh(ctx context.Context, opt client.SshOptions) error {
 	return s.executor.executeWithJSONLog(ctx, execParams{
 		command:   s.config.Exec.Proxy.Ssh,
+		operation: "ssh",
 		extraEnv:  EncodeOptions(opt, config.EnvFlagsSSH),
 		stdin:     opt.Stdin,
 		stdout:    opt.Stdout,
@@ -207,7 +219,8 @@ func (s *proxyClient) OpenSSHTransport(
 		ctx,
 		func(ctx context.Context, stdin io.Reader, stdout io.Writer) error {
 			return s.executor.executeWithJSONLog(ctx, execParams{
-				command: s.config.Exec.Proxy.Ssh,
+				command:   s.config.Exec.Proxy.Ssh,
+				operation: "ssh",
 				extraEnv: EncodeOptions(
 					client.SshOptions{User: opt.User},
 					config.EnvFlagsSSH,
@@ -230,8 +243,9 @@ func (s *proxyClient) Stop(ctx context.Context, opt client.StopOptions) error {
 	defer s.m.Unlock()
 
 	return s.executor.executeWithJSONLog(ctx, execParams{
-		command: s.config.Exec.Proxy.Stop,
-		stdout:  io.Discard,
+		command:   s.config.Exec.Proxy.Stop,
+		operation: "stop",
+		stdout:    io.Discard,
 	})
 }
 
@@ -243,6 +257,7 @@ func (s *proxyClient) Up(ctx context.Context, opt client.UpOptions) error {
 
 	return s.executor.executeWithJSONLog(ctx, execParams{
 		command:   s.config.Exec.Proxy.Up,
+		operation: "up",
 		extraEnv:  opts,
 		stdin:     opt.Stdin,
 		stdout:    opt.Stdout,
@@ -263,9 +278,10 @@ func (s *proxyClient) Delete(ctx context.Context, opt client.DeleteOptions) erro
 	}
 
 	err := s.executor.executeWithJSONLog(ctx, execParams{
-		command:  s.config.Exec.Proxy.Delete,
-		extraEnv: EncodeOptions(opt, config.EnvFlagsDelete),
-		stdout:   io.Discard,
+		command:   s.config.Exec.Proxy.Delete,
+		operation: "delete",
+		extraEnv:  EncodeOptions(opt, config.EnvFlagsDelete),
+		stdout:    io.Discard,
 	})
 	if err != nil && !opt.Force {
 		return fmt.Errorf("error deleting workspace: %w", err)
@@ -291,6 +307,7 @@ func (s *proxyClient) Status(
 
 	stdout := &bytes.Buffer{}
 	buf := &bytes.Buffer{}
+	started := time.Now()
 	err := RunCommandWithBinaries(ctx, WorkspaceCommandConfig{
 		Command:              s.config.Exec.Proxy.Status,
 		WorkspaceContextName: s.workspace.Context,
@@ -303,6 +320,7 @@ func (s *proxyClient) Status(
 		Stdout:               io.MultiWriter(stdout, buf),
 		Stderr:               buf,
 	})
+	telemetry.RecordProviderOperation(telemetry.ProviderKindProxy, "status", time.Since(started))
 	if err != nil {
 		return client.StatusNotFound, fmt.Errorf(
 			"error retrieving container status: %s%w",
@@ -339,10 +357,11 @@ func (s *proxyClient) updateInstance(ctx context.Context) error {
 	}
 
 	return s.executor.execute(ctx, execParams{
-		command: s.config.Exec.Proxy.Update.Workspace,
-		stdin:   os.Stdin,
-		stdout:  os.Stdout,
-		stderr:  os.Stderr,
+		command:   s.config.Exec.Proxy.Update.Workspace,
+		operation: "update",
+		stdin:     os.Stdin,
+		stdout:    os.Stdout,
+		stderr:    os.Stderr,
 	})
 }
 

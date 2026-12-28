@@ -11,6 +11,7 @@ import (
 
 	"github.com/devsy-org/devsy/internal/options"
 	"github.com/devsy-org/devsy/internal/secretmask"
+	"github.com/devsy-org/devsy/internal/telemetry"
 	"github.com/devsy-org/devsy/internal/transport"
 	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/logging/redact"
@@ -81,6 +82,15 @@ func (e *machineExecutor) execute(ctx context.Context, cfg execConfig) error {
 	if cfg.startMsg != "" {
 		log.Infof(cfg.startMsg)
 	}
+
+	started := time.Now()
+	defer func() {
+		telemetry.RecordProviderOperation(
+			telemetry.ProviderKindMachine,
+			cfg.name,
+			time.Since(started),
+		)
+	}()
 
 	err := RunCommandWithBinaries(ctx, WorkspaceCommandConfig{
 		Command:              cfg.command,

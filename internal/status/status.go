@@ -273,6 +273,23 @@ func (p pipelineReporter) Report(e Event) {
 	p.next.Report(e)
 }
 
+var observer atomic.Pointer[Reporter]
+
+func Observe(r Reporter) {
+	if r == nil {
+		observer.Store(nil)
+		return
+	}
+	observer.Store(&r)
+}
+
+func observed(r Reporter) Reporter {
+	if o := observer.Load(); o != nil {
+		return Tee(r, *o)
+	}
+	return r
+}
+
 type nopReporter struct{}
 
 func (nopReporter) Report(Event) {}

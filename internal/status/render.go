@@ -75,7 +75,7 @@ func NewCLIReporter(o CLIOptions) (Reporter, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ForPipeline(r, o.Pipeline), nil
+	return ForPipeline(observed(r), o.Pipeline), nil
 }
 
 func resolveFormat(opts ReporterOptions) string {

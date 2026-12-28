@@ -64,6 +64,10 @@ When recorded, the command event is `devsy_cli`, or `devsy_cli_runner` on a plat
 | `is_interactive` | Whether standard input is a terminal. It is always false for commands the desktop app starts. |
 | `provider`, `source_type`, `ide` | The provider name (`custom` for a provider you named yourself), the kind of source and the IDE of the workspace. |
 | `error_code` | A short error class when the command failed, never the error text. |
+| `duration_ms` | How long the command ran. |
+| `step_durations_ms` | How long each progress step took. The steps are a fixed list, such as `building_image`. |
+| `failed_step` | The step that failed, from the same list, when the command failed. |
+| `provider_operations` | For each kind of provider operation, such as `start`, how often it ran and how long it took in total. |
 | `in_container`, `workspace_id` | Set inside a workspace container. `workspace_id` is a keyed hash of the workspace ID. |
 
 The `machine_id` is normally a keyed hash of the machine ID and your home directory. A `devsy_workspace_count` event carries `count`, `version` and `desktop`, and the two container fields when it runs in a workspace. Every event also carries `os_name`, `os_arch` and `timezone` of the machine.
