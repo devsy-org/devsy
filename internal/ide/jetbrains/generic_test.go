@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,7 +19,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap/zapcore"
 )
 
 const (
@@ -291,7 +291,7 @@ func TestPluginInstallerMasksSuccessfulDiagnosticOutput(t *testing.T) {
 		Args: []string{executable, "-test.run=^TestPluginInstallerOutputFixture$"},
 		Env:  append(os.Environ(), "DEVSY_JETBRAINS_DIAGNOSTIC_FIXTURE=1"),
 	}
-	observed := log.InitTestObserved(t, zapcore.DebugLevel)
+	observed := log.InitTestObserved(t, slog.LevelDebug)
 	require.NoError(t, runPluginInstaller(cmd, []string{"example.plugin"}))
 	require.Positive(t, observed.FilterMessageSnippet("public plugin diagnostic").Len())
 	require.Zero(t, observed.FilterMessageSnippet("synthetic-plugin-value").Len())

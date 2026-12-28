@@ -4,12 +4,12 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"os"
 	"strings"
 	"sync"
 
 	"github.com/devsy-org/devsy/internal/secretmask"
-	"go.uber.org/zap/zapcore"
 )
 
 // StreamerOptions configures a JSON-aware subprocess log streamer.
@@ -38,7 +38,7 @@ type JSONLogStreamer struct {
 	pw   *io.PipeWriter
 	done chan struct{}
 
-	fallbackLevel           zapcore.Level
+	fallbackLevel           slog.Level
 	detectLevelPrefixes     bool
 	treatUnknownJSONAsDebug bool
 	captureLines            int
@@ -60,7 +60,7 @@ func NewJSONLogStreamer(options StreamerOptions) *JSONLogStreamer {
 	streamer := &JSONLogStreamer{
 		pw:                      pw,
 		done:                    make(chan struct{}),
-		fallbackLevel:           verbosityConstToZapLevel(options.FallbackLevel),
+		fallbackLevel:           verbosityConstToLevel(options.FallbackLevel),
 		detectLevelPrefixes:     options.DetectLevelPrefixes,
 		treatUnknownJSONAsDebug: options.TreatUnknownJSONAsDebug,
 		captureLines:            options.CaptureLines,
@@ -110,7 +110,7 @@ func (s *JSONLogStreamer) LogLine(line string) {
 		return
 	}
 	if decoded, ok := s.decodeEnvelope(normalized); ok {
-		logAtZapLevel(
+		logAtLevel(
 			decoded.level,
 			s.redactor.Redact(decoded.text),
 			s.masker.keysAndValues(decoded.fields),
@@ -129,7 +129,7 @@ func (s *JSONLogStreamer) logPlainLine(line string) {
 	if detected, ok := s.routePrefix(line); ok {
 		level = detected
 	}
-	logAtZapLevel(level, line, nil)
+	logAtLevel(level, line, nil)
 }
 
 func (s *JSONLogStreamer) decodeEnvelope(line string) (decodedJSONLogLine, bool) {
@@ -140,7 +140,7 @@ func (s *JSONLogStreamer) decodeEnvelope(line string) (decodedJSONLogLine, bool)
 	return decoded, true
 }
 
-func (s *JSONLogStreamer) routePrefix(line string) (zapcore.Level, bool) {
+func (s *JSONLogStreamer) routePrefix(line string) (slog.Level, bool) {
 	if !s.detectLevelPrefixes {
 		return 0, false
 	}
@@ -243,7 +243,7 @@ func PlainText(line string) string {
 
 type decodedJSONLogLine struct {
 	text       string
-	level      zapcore.Level
+	level      slog.Level
 	recognized bool
 	fields     map[string]any
 }
@@ -253,7 +253,7 @@ func decodeJSONLogLine(line []byte) (decodedJSONLogLine, bool) {
 	if err := json.Unmarshal(line, &obj); err != nil || obj.text() == "" {
 		return decodedJSONLogLine{}, false
 	}
-	level, recognized := normalizeZapLevel(obj.Level)
+	level, recognized := normalizeLevel(obj.Level)
 	return decodedJSONLogLine{
 		text:       obj.text(),
 		level:      level,
@@ -264,43 +264,34 @@ func decodeJSONLogLine(line []byte) (decodedJSONLogLine, bool) {
 
 const infoLevelName = "info"
 
-func normalizeZapLevel(raw string) (zapcore.Level, bool) {
+func normalizeLevel(raw string) (slog.Level, bool) {
 	switch strings.ToLower(raw) {
 	case LevelTraceName, LevelDebugName:
-		return zapcore.DebugLevel, true
+		return slog.LevelDebug, true
 	case infoLevelName:
-		return zapcore.InfoLevel, true
+		return slog.LevelInfo, true
 	case "warning", "warn":
-		return zapcore.WarnLevel, true
+		return slog.LevelWarn, true
 	case "error", "panic", "fatal":
-		return zapcore.ErrorLevel, true
+		return slog.LevelError, true
 	default:
-		return zapcore.DebugLevel, false
+		return slog.LevelDebug, false
 	}
 }
 
-func extractLevelPrefix(line string) (bool, zapcore.Level) {
+func extractLevelPrefix(line string) (bool, slog.Level) {
 	parts := strings.Fields(line)
 	if len(parts) < 2 || !strings.Contains(parts[0], ":") {
 		return false, 0
 	}
 
-	level, recognized := normalizeZapLevel(parts[1])
+	level, recognized := normalizeLevel(parts[1])
 	if !recognized {
 		return false, 0
 	}
 	return true, level
 }
 
-func logAtZapLevel(level zapcore.Level, message string, keysAndValues []any) {
-	switch level {
-	case zapcore.InfoLevel:
-		Infow(message, keysAndValues...)
-	case zapcore.WarnLevel:
-		Warnw(message, keysAndValues...)
-	case zapcore.ErrorLevel:
-		Errorw(message, keysAndValues...)
-	default:
-		Debugw(message, keysAndValues...)
-	}
+func logAtLevel(level slog.Level, message string, keysAndValues []any) {
+	logw(level, message, keysAndValues)
 }

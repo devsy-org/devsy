@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"os/user"
 	"strings"
@@ -18,8 +19,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/log"
 	sshserver "github.com/devsy-org/devsy/pkg/ssh/server"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 	gossh "golang.org/x/crypto/ssh"
 )
 
@@ -117,7 +116,7 @@ func (c *keepAliveTestClient) awaitStop(t *testing.T, done <-chan struct{}) {
 }
 
 func TestSSHKeepAliveClosesAtFailureLimit(t *testing.T) {
-	logs := log.InitTestObserved(t, zapcore.ErrorLevel)
+	logs := log.InitTestObserved(t, slog.LevelError)
 	opts := keepAliveTestOptions
 	client := newKeepAliveTestClient(t)
 	_, done := runKeepAliveTest(t, client, opts)
@@ -156,7 +155,7 @@ func TestSSHKeepAliveSuccessResetsFailures(t *testing.T) {
 	require.EqualValues(t, 1, client.closes.Load())
 }
 
-func keepAliveErrorMessages(logs *observer.ObservedLogs) []string {
+func keepAliveErrorMessages(logs *log.ObservedLogs) []string {
 	var messages []string
 	for _, entry := range logs.All() {
 		if strings.HasPrefix(entry.Message, "failed to send keepalive") ||
@@ -168,7 +167,7 @@ func keepAliveErrorMessages(logs *observer.ObservedLogs) []string {
 }
 
 func TestSSHKeepAliveCanceledProbeIsSilent(t *testing.T) {
-	logs := log.InitTestObserved(t, zapcore.ErrorLevel)
+	logs := log.InitTestObserved(t, slog.LevelError)
 
 	client := newKeepAliveTestClient(t)
 	opts := keepAliveTestOptions

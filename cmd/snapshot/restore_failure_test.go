@@ -3,6 +3,7 @@ package snapshot
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 
 	"github.com/devsy-org/devsy/pkg/config"
@@ -11,7 +12,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap/zapcore"
 )
 
 func TestFailedRestoreRemovesTheIncompleteWorkspace(t *testing.T) {
@@ -23,7 +23,7 @@ func TestFailedRestoreRemovesTheIncompleteWorkspace(t *testing.T) {
 	}
 	t.Cleanup(func() { deleteWorkspace = previous })
 	cause := errors.New("pull failed")
-	logs := log.InitTestObserved(t, zapcore.WarnLevel)
+	logs := log.InitTestObserved(t, slog.LevelWarn)
 
 	err := removeFailedRestore(context.Background(), &config.Config{},
 		&provider.Workspace{

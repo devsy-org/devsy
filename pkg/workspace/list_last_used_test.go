@@ -2,14 +2,13 @@ package workspace
 
 import (
 	"encoding/json"
+	"log/slog"
 	"math"
 	"testing"
 
 	"github.com/devsy-org/devsy/internal/types"
 	"github.com/devsy-org/devsy/pkg/log"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 const (
@@ -67,7 +66,7 @@ var lastUsedCases = []struct {
 func TestPlatformWorkspaceLastUsed(t *testing.T) {
 	for _, tt := range lastUsedCases {
 		t.Run(tt.name, func(t *testing.T) {
-			logs := log.InitTestObserved(t, zapcore.WarnLevel)
+			logs := log.InitTestObserved(t, slog.LevelWarn)
 			instance := proxyInstance{
 				Name:        lastUsedInstanceName,
 				Annotations: tt.annotations,
@@ -116,14 +115,14 @@ func TestProxyInstanceWireFormat(t *testing.T) {
 	require.Equal(t, int64(1767323045), got.CreationTimestamp.Unix())
 }
 
-func requireLastUsedWarning(t *testing.T, logs *observer.ObservedLogs, warning bool) {
+func requireLastUsedWarning(t *testing.T, logs *log.ObservedLogs, warning bool) {
 	t.Helper()
 	if !warning {
 		require.Equal(t, 0, logs.Len())
 		return
 	}
 	require.Equal(t, 1, logs.Len())
-	require.Equal(t, zapcore.WarnLevel, logs.All()[0].Level)
+	require.Equal(t, slog.LevelWarn, logs.All()[0].Level)
 	require.Contains(t, logs.All()[0].Message, activityKey)
 	require.Contains(t, logs.All()[0].Message, lastUsedInstanceName)
 }

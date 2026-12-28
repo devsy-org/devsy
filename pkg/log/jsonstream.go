@@ -65,7 +65,7 @@ func readJSONStreamWithFallback(reader io.Reader, fallback io.Writer) {
 			writeFallbackLine(fallback, line)
 			continue
 		}
-		logAtZapLevel(
+		logAtLevel(
 			decoded.level,
 			decoded.text,
 			masker.keysAndValues(decoded.fields),

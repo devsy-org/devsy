@@ -3,11 +3,11 @@ package log
 import (
 	"bytes"
 	"io"
+	"log/slog"
 	"os"
 	"sync"
 
 	"github.com/devsy-org/devsy/internal/secretmask"
-	"go.uber.org/zap/zapcore"
 )
 
 // maxPendingLine bounds how much unterminated output levelWriter buffers
@@ -16,7 +16,7 @@ import (
 const maxPendingLine = 64 * 1024
 
 func Writer(level int) io.WriteCloser {
-	return &levelWriter{level: verbosityConstToZapLevel(level)}
+	return &levelWriter{level: verbosityConstToLevel(level)}
 }
 
 // PassthroughWriter writes bytes exactly as received, with no level
@@ -67,21 +67,21 @@ func (w *passthroughWriter) Close() error {
 	return nil
 }
 
-func verbosityConstToZapLevel(level int) zapcore.Level {
+func verbosityConstToLevel(level int) slog.Level {
 	switch level {
 	case LevelDebug:
-		return zapcore.DebugLevel
+		return slog.LevelDebug
 	case LevelInfo: // LevelWarn has the same value
-		return zapcore.InfoLevel
+		return slog.LevelInfo
 	case LevelError:
-		return zapcore.ErrorLevel
+		return slog.LevelError
 	default:
-		return zapcore.InfoLevel
+		return slog.LevelInfo
 	}
 }
 
 type levelWriter struct {
-	level zapcore.Level
+	level slog.Level
 
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -91,7 +91,7 @@ func (w *levelWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	if !sugar.Load().Desugar().Core().Enabled(w.level) {
+	if !enabled(w.level) {
 		return len(p), nil // discard if below current level
 	}
 
@@ -126,9 +126,9 @@ func (w *levelWriter) Close() error {
 
 func (w *levelWriter) logLine(line string) {
 	switch w.level {
-	case zapcore.DebugLevel:
+	case slog.LevelDebug:
 		Debug(line)
-	case zapcore.ErrorLevel:
+	case slog.LevelError:
 		Error(line)
 	default:
 		Info(line)

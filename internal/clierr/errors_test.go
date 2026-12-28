@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	stderrs "errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/devsy-org/devsy/pkg/command"
 	"github.com/stretchr/testify/assert"
-	"go.uber.org/zap/zapcore"
 )
 
 func TestClassifyCancellation(t *testing.T) {
@@ -169,19 +170,13 @@ func TestCLIError_MarshalJSONIncludesHintAndContext(t *testing.T) {
 }
 
 func TestCLIError_LogObjectShape(t *testing.T) {
-	enc := zapcore.NewMapObjectEncoder()
+	var out strings.Builder
 	e := &CLIError{Code: CodeRateLimited, Message: testRateLimited}
-	if err := e.MarshalLogObject(enc); err != nil {
-		t.Fatalf("MarshalLogObject: %v", err)
-	}
-	if len(enc.Fields) != 2 {
-		t.Fatalf("wire object must be exactly {code, message}, got %v", enc.Fields)
-	}
-	if enc.Fields["code"] != string(CodeRateLimited) {
-		t.Fatalf("code = %v, want %q", enc.Fields["code"], CodeRateLimited)
-	}
-	if enc.Fields["message"] != testRateLimited {
-		t.Fatalf("message = %v", enc.Fields["message"])
+	slog.New(slog.NewJSONHandler(&out, nil)).Info("failed", "error", e)
+
+	want := `"error":{"code":"RATE_LIMITED","message":"rate limited"}`
+	if !strings.Contains(out.String(), want) {
+		t.Fatalf("log record %q lacks %s", out.String(), want)
 	}
 }
 

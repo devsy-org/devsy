@@ -3,6 +3,7 @@ package up
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -14,7 +15,6 @@ import (
 	"github.com/devsy-org/devsy/pkg/provider"
 	"github.com/devsy-org/devsy/pkg/workspace"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap/zapcore"
 )
 
 // A concurrent up creates the workspace after prepareClient's early existence
@@ -106,7 +106,7 @@ func newWSLgFailingConfig() *config.Config {
 }
 
 func TestPostResolveWorkspace_CleanupTriesGracefulDeleteBeforeForce(t *testing.T) {
-	logs := log.InitTestObserved(t, zapcore.WarnLevel)
+	logs := log.InitTestObserved(t, slog.LevelWarn)
 	client := &orderedDeleteClient{gracefulErr: errors.New("provider unreachable")}
 	client.config = &provider.Workspace{
 		ID:      "ws-1",
@@ -121,14 +121,14 @@ func TestPostResolveWorkspace_CleanupTriesGracefulDeleteBeforeForce(t *testing.T
 	require.Len(t, client.calls, 2)
 	require.False(t, client.calls[0].Force, "first delete must be graceful")
 	require.True(t, client.calls[1].Force, "force is only the fallback")
-	warnings := logs.FilterLevelExact(zapcore.WarnLevel).All()
+	warnings := logs.FilterLevelExact(slog.LevelWarn).All()
 	require.Len(t, warnings, 1, "unconfirmed delete must warn")
 	require.Contains(t, warnings[0].Message, "machine-1")
 	require.Contains(t, warnings[0].Message, "ws-1")
 }
 
 func TestPostResolveWorkspace_CleanupStopsAfterGracefulDeleteSucceeds(t *testing.T) {
-	logs := log.InitTestObserved(t, zapcore.WarnLevel)
+	logs := log.InitTestObserved(t, slog.LevelWarn)
 	client := &orderedDeleteClient{}
 	client.config = &provider.Workspace{ID: "ws-1"}
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"reflect"
 	"runtime"
@@ -24,7 +25,6 @@ import (
 	provider2 "github.com/devsy-org/devsy/pkg/provider"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap/zapcore"
 )
 
 const (
@@ -585,7 +585,7 @@ func setupSSHArgvRunner(d driver.Driver) *runner {
 
 func TestBuildSSHTunnelArgvPreservesLiteralArguments(t *testing.T) {
 	setHostOptOut(t, "", "")
-	for _, level := range []zapcore.Level{zapcore.InfoLevel, zapcore.DebugLevel} {
+	for _, level := range []slog.Level{slog.LevelInfo, slog.LevelDebug} {
 		log.InitTestObserved(t, level)
 		r := setupSSHArgvRunner(&mockDriver{})
 		want := []string{
