@@ -70,6 +70,7 @@ vi.mock("$lib/stores/workspaces.js", async () => {
   return {
     workspaces: writable<{ id: string }[]>([]),
     workspaceJobs: writable({}),
+    watchedLaunch: writable<string | undefined>(undefined),
   }
 })
 

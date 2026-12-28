@@ -21,6 +21,7 @@ export const workspaces = writable<Workspace[]>([])
 export const workspacesLoading = writable(true)
 export const workspacesLoadError = writable<string | undefined>(undefined)
 export const workspaceJobs = writable<Record<string, WorkspaceJob>>({})
+export const watchedLaunch = writable<string | undefined>(undefined)
 export const workspaceStatuses = derived(workspaceJobs, ($jobs) => {
   const statuses: Record<string, WorkspaceStatus> = {}
   for (const [id, job] of Object.entries($jobs)) {
@@ -93,6 +94,14 @@ function apply(
   workspaces.set(listed)
   workspaceJobs.set(jobs)
   dismissStaleFailures(listed, jobs)
+  notifyFinishedJobs(updated, jobs, shouldNotify)
+}
+
+function notifyFinishedJobs(
+  updated: Workspace[],
+  jobs: Record<string, WorkspaceJob>,
+  shouldNotify: boolean,
+) {
   for (const [id, job] of Object.entries(jobs)) {
     if (job.state === "running" || job.state === "reconciling") continue
     if (!shouldNotify || notified.has(job.commandId)) {
@@ -101,6 +110,7 @@ function apply(
     }
     notified.add(job.commandId)
     if (job.state === "failed") {
+      if (get(watchedLaunch) === id) continue
       const toastId = toasts.error(
         `${id}: ${workspaceFailedHeadline(job.activity)} - ${friendlyError(job.failure)?.summary ?? job.error ?? "Workspace operation failed"}`,
         {

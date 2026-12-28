@@ -20,6 +20,7 @@ interface Props {
   running: boolean
   error?: string
   friendly?: FriendlyError
+  hint?: string
   confirmationState: LaunchConfirmationState
   logError?: string
   refreshError?: string
@@ -42,6 +43,7 @@ let {
   running,
   error,
   friendly,
+  hint,
   confirmationState,
   logError,
   refreshError,
@@ -240,6 +242,9 @@ function elapsed(value: number): string {
     <div role="alert"><ErrorSummary error={friendly} /></div>
   {:else if error && !visibleFailure && visibleOperations.length > 0}
     <p class="break-words text-sm text-destructive" aria-live="assertive">{error}</p>
+  {/if}
+  {#if !friendly && hint && visibleFailure}
+    <p class="break-words text-sm">{hint}</p>
   {/if}
 
   {#if onViewOutput}

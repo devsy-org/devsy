@@ -1,6 +1,6 @@
 <script lang="ts">
 import WorkspaceLaunchProgress from "./WorkspaceLaunchProgress.svelte"
-import { workspaceJobs } from "$lib/stores/workspaces.js"
+import { workspaceJobs, watchedLaunch } from "$lib/stores/workspaces.js"
 import { onMount, onDestroy, untrack } from "svelte"
 import { MediaQuery } from "svelte/reactivity"
 import { goto } from "$lib/router.js"
@@ -394,6 +394,11 @@ let launchConfirmationState: LaunchConfirmationState = $derived(
 )
 $effect(() => {
   if (launchError) showLogs = true
+})
+$effect(() => {
+  if (!open || currentStep !== "launch" || !lastAttemptedId) return
+  watchedLaunch.set(lastAttemptedId)
+  return () => watchedLaunch.set(undefined)
 })
 $effect(() => {
   const job = launchJob
@@ -1659,6 +1664,7 @@ function focusSource(event: Event) {
             running={launchRunning || launchConfirmationState === "confirming"}
             error={launchError || undefined}
             friendly={launchError ? friendlyError((jobMatchesAttempt ? launchJob?.failure : undefined) ?? launchFailure) : undefined}
+            hint={(jobMatchesAttempt ? launchJob?.failure?.hint : undefined) ?? launchFailure?.hint}
             confirmationState={launchConfirmationState}
             logError={launchLogError}
             refreshError={launchStatusRefreshError ?? undefined}
