@@ -164,6 +164,9 @@ func (s Store) Discard(ctx context.Context, name string) (*State, error) {
 		return nil, fmt.Errorf("return the folder to its starting point: %w", err)
 	}
 	state.Discarded = true
+	if state.Status == StatusWaiting {
+		withdrawQuestion(state)
+	}
 	state.Files, state.Added, state.Removed = 0, 0, 0
 	return state, s.save(state)
 }

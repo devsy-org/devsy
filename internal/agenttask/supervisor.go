@@ -76,7 +76,7 @@ func (s Store) Stop(ctx context.Context, name string) (*State, error) {
 			return nil, err
 		}
 		name = state.Name
-		if state.Status == StatusInterrupted {
+		if state.Status == StatusInterrupted || state.Status == StatusWaiting {
 			return s.markStopped(name)
 		}
 		if !state.Active() {
@@ -140,10 +140,7 @@ func (s Store) begin(request Request) (*State, error) {
 	for _, other := range all {
 		switch {
 		case other.Active():
-			return nil, fmt.Errorf(
-				"task %s is still working in this folder; wait for it or stop it first",
-				other.Name,
-			)
+			return nil, stillWorking(other.Name)
 		case other.Name == request.Name && !request.Replace:
 			return nil, fmt.Errorf(
 				"task %s already exists (%s); pick another name or replace it",
@@ -171,12 +168,8 @@ func (s Store) resume(request Request) (*State, error) {
 	if err != nil {
 		return nil, err
 	}
-	if state.Active() {
-		return nil, fmt.Errorf("task %s is still running", state.Name)
-	}
-	if request.QuestionID != "" && request.QuestionID != state.QuestionID {
-		return nil, fmt.Errorf(
-			"task %s is no longer asking question %s", state.Name, request.QuestionID)
+	if err := s.resumable(state, request); err != nil {
+		return nil, err
 	}
 	if state.Status == StatusNoLogin && state.SessionID == "" {
 		state.SessionOffset = state.OutputBytes
@@ -189,6 +182,36 @@ func (s Store) resume(request Request) (*State, error) {
 	state.SupervisorPID, state.SupervisorTick = 0, ""
 	state.Started = time.Now().UTC()
 	return state, s.save(state)
+}
+
+func (s Store) resumable(state *State, request Request) error {
+	switch {
+	case state.Active():
+		return fmt.Errorf("task %s is still running", state.Name)
+	case request.QuestionID != "" && request.QuestionID != state.QuestionID:
+		return fmt.Errorf(
+			"task %s is no longer asking question %s", state.Name, request.QuestionID)
+	case state.Status == StatusWaiting && strings.TrimSpace(request.Answer) == "":
+		return fmt.Errorf("task %s is waiting for your answer; answer it or stop it", state.Name)
+	}
+	return s.folderFree()
+}
+
+func (s Store) folderFree() error {
+	all, err := s.List()
+	if err != nil {
+		return err
+	}
+	for _, other := range all {
+		if other.Active() {
+			return stillWorking(other.Name)
+		}
+	}
+	return nil
+}
+
+func stillWorking(name string) error {
+	return fmt.Errorf("task %s is still working in this folder; wait for it or stop it first", name)
 }
 
 func (s Store) spawn(ctx context.Context, state *State, env []string) (*State, error) {
@@ -264,11 +287,18 @@ func (s Store) markStopped(name string) (*State, error) {
 	}
 	defer unlock()
 	state, err := s.Observe(name)
-	if err != nil || state.Status != StatusInterrupted {
-		return state, err
+	if err != nil {
+		return nil, err
 	}
-	now := time.Now().UTC()
-	state.Status, state.Finished = StatusStopped, &now
+	switch state.Status {
+	case StatusInterrupted:
+		now := time.Now().UTC()
+		state.Status, state.Finished = StatusStopped, &now
+	case StatusWaiting:
+		withdrawQuestion(state)
+	default:
+		return state, nil
+	}
 	return state, s.save(state)
 }
 

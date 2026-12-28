@@ -89,6 +89,9 @@ func (t *Tasks) Status(ctx context.Context, ref TaskRef) ([]View, error) {
 
 func (t *Tasks) Answer(ctx context.Context, in AnswerRequest) (View, error) {
 	view := View{Workspace: in.Workspace}
+	if err := checkAnswer(in.Answer); err != nil {
+		return view, err
+	}
 	if _, err := t.client.heldKeys(in.Workspace, in.PassEnv); err != nil {
 		return view, err
 	}
