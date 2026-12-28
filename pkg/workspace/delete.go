@@ -80,7 +80,7 @@ func Delete(ctx context.Context, opts DeleteOptions) (string, error) {
 	}
 
 	if isImportedLocalDelete(opts, client) {
-		return deleteImportedLocal(ctx, client, opts)
+		return deleteImportedLocal(ctx, client, opts, quiesceIfWanted)
 	}
 
 	unlock, status, err := checkBeforeDelete(ctx, client, opts)
@@ -165,7 +165,17 @@ func deleteImportedLocal(
 	ctx context.Context,
 	client client2.BaseWorkspaceClient,
 	opts DeleteOptions,
+	quiesce func() error,
 ) (string, error) {
+	unlock, err := lockWorkspace(ctx, client)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	if err := quiesce(); err != nil {
+		return "", err
+	}
+
 	limits, err := liftImportedLimits(ctx, client, opts)
 	if err != nil {
 		return "", err
@@ -189,10 +199,6 @@ func liftImportedLimits(
 	if limits == nil {
 		return nil, nil //nolint:nilnil // no state means there is nothing to remove
 	}
-	if err := client.Lock(ctx); err != nil {
-		return nil, err
-	}
-	defer client.Unlock()
 	if err := LiftLimit(ctx, client, limits); err != nil {
 		if !opts.Force {
 			return nil, fmt.Errorf("remove the workspace's limit: %w", err)
