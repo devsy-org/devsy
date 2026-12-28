@@ -183,6 +183,7 @@ func (cmd *startCmd) request() (agenttask.Request, error) {
 	}
 	request.Task, request.Env = task, env
 	request.Agent, request.Command = agent.Name, agent.Command
+	request.ResumeCommand, request.SessionFormat = agent.Resume, agent.Session
 	request.WaitingExit, request.LoginExit = agent.WaitingExit, agent.LoginExit
 	request.LoginText = agent.LoginText
 	return request, agenttask.ValidName(request.Name)

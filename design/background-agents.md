@@ -57,7 +57,7 @@ It lives in the git directory because that is in the workspace's persistent stor
 | `stopped` | `devsy agent stop` |
 | `interrupted` | The state says running but the supervisor is gone: the workspace stopped or restarted, or the supervisor was killed. Derived when read, never stored |
 
-`answer` and `resume` are one operation: run the command again in the same folder with the turn number raised, the answer in `DEVSY_ANSWER` and on standard input. A waiting task holds no process, so it survives a restart. Nothing resumes by itself after a restart; the person decides.
+`answer` and `resume` are one operation: run the command again in the same folder with the turn number raised, the answer in `DEVSY_ANSWER` and on standard input. A built-in agent is given its own resume command instead: the session ID is read from its JSON output, and the reply is the new prompt. If the home folder that held the session is gone, the first command runs again with the task and the reply. A waiting task holds no process, so it survives a restart. Nothing resumes by itself after a restart; the person decides.
 
 ## What it survives (measured on Docker, 2026-12-25)
 

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/devsy-org/devsy/internal/agenttask"
 )
 
 const (
@@ -16,6 +18,8 @@ const (
 
 type Preset struct {
 	Command   string
+	Resume    string
+	Session   string
 	Login     []string
 	LoginExit int
 	LoginText []string
@@ -24,6 +28,9 @@ type Preset struct {
 var presets = map[string]Preset{
 	"claude": {
 		Command: `claude -p "$DEVSY_TASK" --output-format stream-json --verbose --permission-mode auto`,
+		Resume: `claude -p --resume "$DEVSY_SESSION" --output-format stream-json --verbose ` +
+			`--permission-mode auto -- "$DEVSY_PROMPT"`,
+		Session: agenttask.SessionClaude,
 		Login:   []string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"},
 		LoginText: []string{
 			`"api_error":"no_credential"`,
@@ -32,23 +39,33 @@ var presets = map[string]Preset{
 		},
 	},
 	"codex": {
-		Command:   `codex exec --json --sandbox workspace-write --skip-git-repo-check "$DEVSY_TASK"`,
+		Command: `codex exec --json --sandbox workspace-write --skip-git-repo-check "$DEVSY_TASK"`,
+		Resume: `codex exec --json --sandbox workspace-write --skip-git-repo-check ` +
+			`resume "$DEVSY_SESSION" -- "$DEVSY_PROMPT"`,
+		Session:   agenttask.SessionCodex,
 		Login:     []string{"CODEX_API_KEY"},
 		LoginText: []string{"Not logged in"},
 	},
 	"gemini": {
 		Command:   `gemini -p "$DEVSY_TASK" --output-format stream-json`,
+		Resume:    `gemini --resume "$DEVSY_SESSION" --output-format stream-json --prompt="$DEVSY_PROMPT"`,
+		Session:   agenttask.SessionGemini,
 		Login:     []string{"GEMINI_API_KEY"},
 		LoginExit: 41,
 		LoginText: []string{"Please set an Auth method"},
 	},
 	"copilot": {
-		Command:   `copilot -p "$DEVSY_TASK" --no-ask-user --allow-all-tools --output-format=json`,
+		Command: `copilot -p "$DEVSY_TASK" --no-ask-user --allow-all-tools --output-format=json`,
+		Resume: `copilot --session-id="$DEVSY_SESSION" --no-ask-user --allow-all-tools ` +
+			`--output-format=json --prompt="$DEVSY_PROMPT"`,
+		Session:   agenttask.SessionCopilot,
 		Login:     []string{"COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"},
 		LoginText: []string{"No authentication information found"},
 	},
 	"opencode": {
 		Command: `opencode run --format json --auto "$DEVSY_TASK"`,
+		Resume:  `opencode run --format json --auto --session "$DEVSY_SESSION" -- "$DEVSY_PROMPT"`,
+		Session: agenttask.SessionOpenCode,
 	},
 }
 
@@ -75,6 +92,7 @@ func ParseAgent(value string) (Agent, error) {
 	}
 	return Agent{
 		Name: name, Command: preset.Command,
+		Resume: preset.Resume, Session: preset.Session,
 		LoginExit: preset.LoginExit, LoginText: preset.LoginText,
 	}, nil
 }

@@ -3,6 +3,7 @@ package toolcontract
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
@@ -68,6 +69,12 @@ var _ = ginkgo.Describe(
 			caller.create(ctx, project)
 			caller.startAgent(ctx)
 			caller.reviewAndKeep(ctx)
+		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
+
+		ginkgo.It("replies to a built-in agent in its own session", func(ctx context.Context) {
+			caller.create(ctx, project)
+			caller.startBuiltInAgent(ctx)
+			caller.replyToBuiltInAgent(ctx)
 		}, ginkgo.SpecTimeout(framework.TimeoutLong()))
 	},
 )
@@ -210,14 +217,41 @@ func (t *tool) startAgent(ctx context.Context) {
 		"--task", "write a file", "--name", "stand-in",
 		"--agent", "stand-in=echo done > result.txt"))
 	t.expectOutput("agentTask", started)
+	t.expectDone(ctx, "stand-in")
+}
+
+const claudeStandIn = `#!/bin/sh
+printf '{"type":"system","subtype":"init","session_id":"stand-in-session"}\n'
+printf '%s\n' "$*" >> calls.txt
+`
+
+func (t *tool) startBuiltInAgent(ctx context.Context) {
+	install := "echo " + base64.StdEncoding.EncodeToString([]byte(claudeStandIn)) +
+		" | base64 -d > /tmp/claude && chmod +x /tmp/claude && " +
+		"$(command -v sudo) mv /tmp/claude /usr/local/bin/claude"
+	t.succeed(ctx, "workspace", "ssh", t.workspace, "--command", install)
+	t.succeed(ctx, "agent", "start", t.workspace,
+		"--task", "write a file", "--name", "built-in", "--agent", "claude")
+	t.expectDone(ctx, "built-in")
+}
+
+func (t *tool) replyToBuiltInAgent(ctx context.Context) {
+	t.succeed(ctx, "agent", "answer", t.workspace, "now the tests", "--name", "built-in")
+	t.expectDone(ctx, "built-in")
+	calls := t.succeed(ctx, "workspace", "ssh", t.workspace, "--command", "cat calls.txt")
+	gomega.Expect(calls).To(gomega.ContainSubstring("--resume stand-in-session"))
+	gomega.Expect(calls).To(gomega.ContainSubstring("-- now the tests"))
+}
+
+func (t *tool) expectDone(ctx context.Context, name string) {
 	gomega.Eventually(func(g gomega.Gomega) {
-		task := t.agentTask(ctx)
+		task := t.agentTask(ctx, name)
 		g.Expect(task["status"]).To(gomega.Equal("done"), "%v", task)
 	}).WithContext(ctx).WithPolling(time.Second).WithTimeout(time.Minute).Should(gomega.Succeed())
 }
 
-func (t *tool) agentTask(ctx context.Context) map[string]any {
-	tasks := decode[[]map[string]any](t.succeed(ctx, "agent", "status", t.workspace, "stand-in"))
+func (t *tool) agentTask(ctx context.Context, name string) map[string]any {
+	tasks := decode[[]map[string]any](t.succeed(ctx, "agent", "status", t.workspace, name))
 	gomega.Expect(tasks).To(gomega.HaveLen(1))
 	t.expectOutput("agentTask", tasks[0])
 	return tasks[0]
