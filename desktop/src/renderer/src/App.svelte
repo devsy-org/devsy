@@ -230,11 +230,19 @@ onDestroy(() => {
   destroyContexts()
   destroySettings?.()
 })
+let mainContent: HTMLElement | undefined = $state()
 </script>
 
 <svelte:window onkeydown={handleKeydown} onpointerdown={() => window.focus()} />
 
 <SidebarUI.Provider class="h-svh overflow-hidden" bind:open={sidebarOpen} onOpenChange={rememberSidebar}>
+  <button
+    type="button"
+    class="sr-only rounded-lg border bg-popover text-sm font-medium text-popover-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus-visible:ring-3 focus-visible:ring-ring"
+    onclick={() => mainContent?.focus()}
+  >
+    Skip to content
+  </button>
   <Sidebar terminalCount={$terminalCount} />
 
   <SidebarUI.Inset class="min-h-0 min-w-0 overflow-hidden">
@@ -250,7 +258,7 @@ onDestroy(() => {
       </div>
     </header>
 
-    <main class="flex min-h-0 flex-1 flex-col overflow-hidden p-4 md:p-6">
+    <main bind:this={mainContent} tabindex="-1" class="flex min-h-0 flex-1 flex-col overflow-hidden p-4 outline-none md:p-6">
       <div class="flex min-h-0 flex-1 gap-4 md:gap-8">
         {#if isSettingsPath($location)}
           <SettingsNav />

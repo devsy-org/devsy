@@ -429,6 +429,7 @@ app.whenReady().then(async () => {
     },
     workspaceSnapshot: () => watcher?.workspaceSnapshot(),
     refreshWorkspaces: () => watcher?.refreshWorkspaces() ?? Promise.resolve(),
+    reloadState: () => watcher?.reload() ?? Promise.resolve(),
     appNavigation,
     settingsService,
     linuxDesktopIntegration,

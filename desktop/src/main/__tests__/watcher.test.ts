@@ -850,3 +850,38 @@ describe("workspace status stream", () => {
     watcher.stop()
   })
 })
+
+describe("Watcher.reload", () => {
+  it("reports machine and context failures, then clears them on recovery", async () => {
+    const send = vi.fn()
+    let broken = true
+    const cli = {
+      run: vi.fn(async (args: string[]) => {
+        if (broken && (args[0] === "machine" || args[0] === "context"))
+          throw new Error("spawn devsy ENOENT")
+        return args[0] === "provider" ? {} : []
+      }),
+    }
+    const watcher = new Watcher({
+      cli: cli as never,
+      state: new DaemonState(),
+      getMainWindow: (() => ({
+        isDestroyed: () => false,
+        webContents: { send },
+      })) as never,
+      providerJobs: { snapshot: () => ({}) } as never,
+      workspaceJobs: new WorkspaceJobs(),
+    })
+    const last = (channel: string) =>
+      send.mock.calls.filter(([name]) => name === channel).at(-1)?.[1]
+
+    await watcher.reload()
+    for (const channel of ["machines-changed", "contexts-changed"])
+      expect(last(channel).loadError).toContain("could not be started")
+
+    broken = false
+    await watcher.reload()
+    for (const channel of ["machines-changed", "contexts-changed"])
+      expect(last(channel).loadError).toBeUndefined()
+  })
+})

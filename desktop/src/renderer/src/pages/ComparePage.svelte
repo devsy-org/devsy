@@ -304,7 +304,7 @@ onDestroy(() => clearInterval(timer))
   {#if loading}
     <p class="text-sm text-muted-foreground" role="status">Loading comparisons...</p>
   {:else if loadError && comparisons.length === 0}
-    <LoadError title="Could not load comparisons" message={loadError} />
+    <LoadError title="Could not load comparisons" message={loadError} onRetry={load} />
   {:else if comparisons.length === 0 && !creating}
     <div class="flex flex-col items-center gap-3 rounded-xl border border-dashed p-10 text-center">
       <GitCompareArrows class="size-8 text-muted-foreground/60" aria-hidden="true" />
@@ -328,7 +328,7 @@ onDestroy(() => clearInterval(timer))
                   {#if comparison.running}
                     <span class="inline-flex items-center gap-1.5 rounded-md border border-blue-500/40 bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-700 dark:text-blue-300"><Spinner class="size-3" />Running</span>
                   {:else if comparisonNeedsReview(comparison)}
-                    <span class="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">Ready to review</span>
+                    <span class="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-300">Ready to review</span>
                   {/if}
                 </p>
                 <p class="line-clamp-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">{comparison.options.task}</p>

@@ -44,7 +44,7 @@ $effect(() => {
 {#if setupFailure}
   <span
     data-slot="workspace-setup-signal"
-    class="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+    class="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-300"
     title="{setupFailure.hook} failed"
   >
     <AlertTriangle class="size-3" aria-hidden="true" />
@@ -69,7 +69,7 @@ $effect(() => {
 {#if expiry}
   <span
     data-slot="workspace-expiry-signal"
-    class="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+    class="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-300"
   >
     <Clock class="size-3" aria-hidden="true" />
     {expiry}

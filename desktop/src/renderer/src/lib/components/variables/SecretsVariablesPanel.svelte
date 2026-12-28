@@ -122,8 +122,8 @@ async function remove() {
   </div>
   {#if $secretsLoading}<TableSkeleton columns={6} />
   {:else if $secretsError}<div class="rounded-md border p-4 space-y-3" role="alert"><p>Unable to load secrets.</p><Button variant="outline" onclick={() => refreshSecrets()}>Retry</Button></div>
-  {:else if $secrets.length === 0}<div class="rounded-md border p-6 text-center"><p>No secrets stored.</p></div>
-  {:else if filtered.length === 0}<p class="p-4 text-sm text-muted-foreground">No secrets match "{search}"</p>
+  {:else if $secrets.length === 0}<div class="flex flex-col items-center gap-3 rounded-md border p-6 text-center"><p>No secrets stored.</p><p class="text-sm text-muted-foreground">Secrets keep credentials out of your project files and can be injected into workspaces.</p><Button onclick={() => { addOpen = true }}>Add your first secret</Button></div>
+  {:else if filtered.length === 0}<div class="flex flex-wrap items-center gap-3 p-4"><p class="text-sm text-muted-foreground">No secrets match "{search}"</p><Button variant="outline" size="sm" onclick={() => { search = "" }}>Clear search</Button></div>
   {:else}
     <div class="overflow-x-auto rounded-md border"><Table.Root>
       <Table.Header><Table.Row>

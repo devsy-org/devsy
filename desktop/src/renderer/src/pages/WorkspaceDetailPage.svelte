@@ -911,7 +911,7 @@ async function savePresentation() {
             {/if}
             </div>
             {#if inRecovery}
-              <span class="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400">
+              <span class="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-400">
                 <LifeBuoy class="h-3 w-3" />
                 Recovery mode
               </span>
@@ -1392,7 +1392,7 @@ async function savePresentation() {
                                   {#snippet child({ props })}
                                     <button
                                       type="button"
-                                      class="rounded p-1.5 opacity-0 transition-opacity hover:bg-muted group-hover/log:opacity-60 hover:!opacity-100"
+                                      class="rounded p-1.5 opacity-0 transition-opacity hover:bg-muted group-hover/log:opacity-60 hover:!opacity-100 focus-visible:!opacity-100"
                                       {...props}
                                       onclick={() => copyToClipboard(logContent)}
                                     >
@@ -1409,7 +1409,7 @@ async function savePresentation() {
                                 {#snippet child({ props })}
                                   <button
                                     type="button"
-                                    class="rounded p-1.5 opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover/log:opacity-60 hover:!opacity-100"
+                                    class="rounded p-1.5 opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover/log:opacity-60 hover:!opacity-100 focus-visible:!opacity-100"
                                     {...props}
                                     onclick={() => deleteLog(entry)}
                                   >

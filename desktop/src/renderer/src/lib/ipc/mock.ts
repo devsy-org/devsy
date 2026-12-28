@@ -668,6 +668,9 @@ const COMMANDS: Record<string, Handler> = {
   provider_set_options: () => undefined,
   provider_release_job: () => undefined,
 
+  state_reload: () => undefined,
+  logs_open: () => undefined,
+
   // Machines
   machine_list: () => MACHINES,
   machine_create: () => undefined,
