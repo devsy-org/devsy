@@ -157,7 +157,7 @@ func (s *JSONLogStreamer) process(reader io.Reader) {
 	for scanner.Scan() {
 		line := scanner.Text()
 		s.LogLine(line)
-		s.capture(s.redactor.Redact(line))
+		s.capture(s.masker.capturedLine(line))
 	}
 	if err := scanner.Err(); err != nil {
 		Debugf("error reading subprocess output: %v", err)

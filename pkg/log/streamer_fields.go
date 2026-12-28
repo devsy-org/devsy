@@ -17,16 +17,14 @@ import (
 var envelopeKeys = []string{"ts", "time", "level", "msg", "message", "caller", "stacktrace"}
 
 func extraFields(line []byte, envelope jsonLine) map[string]any {
-	var fields map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(line))
-	decoder.UseNumber()
-	if err := decoder.Decode(&fields); err != nil {
+	fields, ok := decodeObject(line)
+	if !ok {
 		return nil
 	}
 	for _, key := range envelopeKeys {
 		delete(fields, key)
 	}
-	if _, ok := envelope.Error.(string); ok {
+	if _, isText := envelope.Error.(string); isText {
 		delete(fields, "error")
 	}
 	return fields
@@ -47,21 +45,7 @@ func newFieldMasker(known *secretmask.Redactor) fieldMasker {
 }
 
 func (m fieldMasker) keysAndValues(fields map[string]any) []any {
-	if len(fields) == 0 {
-		return nil
-	}
-	data, err := json.Marshal(fields)
-	if err != nil {
-		return nil
-	}
-	redacted := m.known.Redact(m.environment().RedactDiagnostic(string(data)))
-	var safe map[string]any
-	decoder := json.NewDecoder(bytes.NewReader([]byte(redacted)))
-	decoder.UseNumber()
-	if err := decoder.Decode(&safe); err != nil {
-		return nil
-	}
-	masked, ok := m.maskDecoded(safe).(map[string]any)
+	masked, ok := m.mask(fields)
 	if !ok {
 		return nil
 	}
@@ -70,6 +54,50 @@ func (m fieldMasker) keysAndValues(fields map[string]any) []any {
 		keysAndValues = append(keysAndValues, key, plainValue(masked[key]))
 	}
 	return keysAndValues
+}
+
+func (m fieldMasker) mask(fields map[string]any) (map[string]any, bool) {
+	if len(fields) == 0 {
+		return nil, false
+	}
+	data, err := json.Marshal(fields)
+	if err != nil {
+		return nil, false
+	}
+	redacted := m.known.Redact(m.environment().RedactDiagnostic(string(data)))
+	safe, ok := decodeObject([]byte(redacted))
+	if !ok {
+		return nil, false
+	}
+	masked, ok := m.maskDecoded(safe).(map[string]any)
+	return masked, ok
+}
+
+func (m fieldMasker) capturedLine(line string) string {
+	fields, ok := decodeObject([]byte(line))
+	if !ok {
+		return m.known.Redact(line)
+	}
+	original, originalErr := json.Marshal(fields)
+	masked, ok := m.mask(fields)
+	if !ok {
+		return m.known.Redact(line)
+	}
+	safe, err := json.Marshal(masked)
+	if originalErr != nil || err != nil || bytes.Equal(original, safe) {
+		return m.known.Redact(line)
+	}
+	return string(safe)
+}
+
+func decodeObject(data []byte) (map[string]any, bool) {
+	var object map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&object); err != nil {
+		return nil, false
+	}
+	return object, true
 }
 
 func (m fieldMasker) maskDecoded(value any) any {
