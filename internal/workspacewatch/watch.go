@@ -6,6 +6,8 @@ import (
 	"io"
 	"reflect"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/devsy-org/devsy/internal/status"
@@ -30,7 +32,14 @@ type Workspace struct {
 	LastOperation *client.OperationSummary
 	Stamp         string
 	Containers    string
+	RunnerID      string
+	Container     string
+	Local         bool
 }
+
+type workspaceKey struct{ context, id string }
+
+func (w Workspace) key() workspaceKey { return workspaceKey{w.Context, w.ID} }
 
 type Status struct {
 	ID            string                   `json:"id"`
@@ -48,8 +57,8 @@ type Tasks struct {
 
 type Source interface {
 	Workspaces(ctx context.Context) ([]Workspace, error)
-	State(ctx context.Context, id string) (string, error)
-	Tasks(ctx context.Context, id string) Tasks
+	State(ctx context.Context, workspace Workspace) (string, error)
+	Tasks(ctx context.Context, workspace Workspace) Tasks
 	Stopped(id string) Tasks
 	Interval(workspace Workspace) time.Duration
 }
@@ -87,21 +96,19 @@ type entry struct {
 	tasksDue   time.Time
 	tasksBusy  bool
 	tasksStale bool
-	generation int
+	checkAgain bool
+	tasksAgain bool
 }
 
-type result struct {
-	entry      *entry
-	generation int
-	apply      func(now time.Time) error
-}
+type result func(now time.Time) error
 
 type watcher struct {
 	source  Source
 	options Options
 	out     *json.Encoder
-	entries map[string]*entry
+	entries map[workspaceKey]*entry
 	results chan result
+	workers sync.WaitGroup
 	running int
 	listed  bool
 	synced  bool
@@ -109,7 +116,7 @@ type watcher struct {
 
 type Stream struct {
 	Source  Source
-	Changed <-chan string
+	Changed <-chan ContainerEvent
 	Out     io.Writer
 	Options Options
 }
@@ -119,11 +126,14 @@ func (s Stream) Run(ctx context.Context) error {
 		source:  s.Source,
 		options: s.Options,
 		out:     json.NewEncoder(s.Out),
-		entries: map[string]*entry{},
+		entries: map[workspaceKey]*entry{},
 		results: make(chan result),
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	defer func() {
+		cancel()
+		w.workers.Wait()
+	}()
 	ticker := time.NewTicker(s.Options.Tick)
 	defer ticker.Stop()
 	if err := w.scan(ctx); err != nil {
@@ -140,12 +150,16 @@ func (s Stream) Run(ctx context.Context) error {
 	}
 }
 
-func (w *watcher) wait(ctx context.Context, tick <-chan time.Time, changed <-chan string) error {
+func (w *watcher) wait(
+	ctx context.Context,
+	tick <-chan time.Time,
+	changed <-chan ContainerEvent,
+) error {
 	select {
 	case <-tick:
 		return w.scan(ctx)
-	case containers := <-changed:
-		w.recheck(containers)
+	case event := <-changed:
+		w.recheck(event)
 	case done := <-w.results:
 		return w.finish(done)
 	case <-ctx.Done():
@@ -162,40 +176,51 @@ func (w *watcher) scan(ctx context.Context) error {
 		return err
 	}
 	w.listed = true
-	seen := map[string]bool{}
+	seen := make(map[workspaceKey]bool, len(workspaces))
 	for _, workspace := range workspaces {
-		seen[workspace.ID] = true
-		known := w.entries[workspace.ID]
-		if known == nil {
-			w.entries[workspace.ID] = &entry{workspace: workspace}
-			continue
-		}
-		if known.workspace.Stamp == workspace.Stamp {
-			continue
-		}
-		known.workspace = workspace
-		known.invalidate()
-		if !inProgress(workspace.LastOperation) {
-			continue
-		}
-		if err := w.publish(known); err != nil {
+		key := workspace.key()
+		seen[key] = true
+		if err := w.update(key, workspace); err != nil {
 			return err
 		}
 	}
 	return w.removeMissing(seen)
 }
 
+func (w *watcher) update(key workspaceKey, workspace Workspace) error {
+	known := w.entries[key]
+	if known == nil {
+		w.entries[key] = &entry{workspace: workspace}
+		return nil
+	}
+	previous := known.workspace
+	known.workspace = workspace
+	if previous.Stamp != workspace.Stamp || previous.Containers != workspace.Containers ||
+		previous.Local != workspace.Local {
+		known.invalidate()
+	}
+	if !reflect.DeepEqual(previous.LastOperation, workspace.LastOperation) {
+		known.refresh()
+		if inProgress(workspace.LastOperation) {
+			return w.publish(known)
+		}
+	}
+	return nil
+}
+
 func inProgress(operation *client.OperationSummary) bool {
 	return operation != nil && operation.State == string(status.StateStarted)
 }
 
-func (w *watcher) removeMissing(seen map[string]bool) error {
-	for id := range w.entries {
-		if seen[id] {
+func (w *watcher) removeMissing(seen map[workspaceKey]bool) error {
+	for key := range w.entries {
+		if seen[key] {
 			continue
 		}
-		delete(w.entries, id)
-		if err := w.write(map[string]any{keyKind: KindWorkspaceRemoved, "id": id}); err != nil {
+		delete(w.entries, key)
+		if err := w.write(map[string]any{
+			keyKind: KindWorkspaceRemoved, "id": key.id, "context": key.context,
+		}); err != nil {
 			return err
 		}
 	}
@@ -203,39 +228,59 @@ func (w *watcher) removeMissing(seen map[string]bool) error {
 }
 
 func (e *entry) invalidate() {
-	e.generation++
-	e.due, e.tasksDue = time.Time{}, time.Time{}
-	e.failures = 0
+	e.refresh()
 	e.stale = e.checking
 	e.tasksStale = e.tasksBusy
 }
 
-func (w *watcher) recheck(containers string) {
+func (e *entry) refresh() {
+	e.due, e.tasksDue = time.Time{}, time.Time{}
+	e.failures = 0
+	e.checkAgain, e.tasksAgain = e.checking, e.tasksBusy
+}
+
+func (w *watcher) recheck(event ContainerEvent) {
 	for _, known := range w.entries {
-		if known.workspace.Containers == containers {
-			known.invalidate()
+		if event.matches(known.workspace) {
+			known.refresh()
 		}
 	}
 }
 
-func (w *watcher) ids() []string {
-	ids := make([]string, 0, len(w.entries))
-	for id := range w.entries {
-		ids = append(ids, id)
+func (e ContainerEvent) matches(workspace Workspace) bool {
+	if workspace.Containers != e.Runtime {
+		return false
 	}
-	slices.Sort(ids)
-	return ids
+	if workspace.Container != "" {
+		return workspace.Container == e.Name ||
+			(e.ID != "" && strings.HasPrefix(e.ID, workspace.Container))
+	}
+	return e.RunnerID != "" && workspace.RunnerID == e.RunnerID
+}
+
+func (w *watcher) keys() []workspaceKey {
+	keys := make([]workspaceKey, 0, len(w.entries))
+	for key := range w.entries {
+		keys = append(keys, key)
+	}
+	slices.SortFunc(keys, func(a, b workspaceKey) int {
+		if order := strings.Compare(a.context, b.context); order != 0 {
+			return order
+		}
+		return strings.Compare(a.id, b.id)
+	})
+	return keys
 }
 
 func (w *watcher) schedule(ctx context.Context, now time.Time) {
-	ids := w.ids()
-	for _, id := range ids {
-		if known := w.entries[id]; w.free() && known.statusDue(now) {
+	keys := w.keys()
+	for _, key := range keys {
+		if known := w.entries[key]; w.free() && known.statusDue(now) {
 			w.check(ctx, known)
 		}
 	}
-	for _, id := range ids {
-		if known := w.entries[id]; w.free() && known.taskCheckDue(now) {
+	for _, key := range keys {
+		if known := w.entries[key]; w.free() && known.taskCheckDue(now) {
 			w.checkTasks(ctx, known)
 		}
 	}
@@ -253,36 +298,33 @@ func (e *entry) taskCheckDue(now time.Time) bool {
 	return e.checked && !e.tasksBusy && !now.Before(e.tasksDue)
 }
 
-type job func(context.Context) func(time.Time) error
-
-func (w *watcher) start(ctx context.Context, known *entry, work job) {
+func (w *watcher) start(ctx context.Context, work func(context.Context) result) {
 	w.running++
-	generation := known.generation
-	go func() {
+	w.workers.Go(func() {
 		limited, cancel := context.WithTimeout(ctx, w.options.Timeout)
 		defer cancel()
-		done := result{entry: known, generation: generation, apply: work(limited)}
+		done := work(limited)
 		select {
 		case w.results <- done:
 		case <-ctx.Done():
 		}
-	}()
+	})
 }
 
 func (w *watcher) finish(done result) error {
 	w.running--
-	return done.apply(time.Now())
+	return done(time.Now())
 }
 
 func (w *watcher) current(known *entry) bool {
-	return w.entries[known.workspace.ID] == known
+	return w.entries[known.workspace.key()] == known
 }
 
 func (w *watcher) check(ctx context.Context, known *entry) {
-	known.checking, known.stale = true, false
-	id := known.workspace.ID
-	w.start(ctx, known, func(limited context.Context) func(time.Time) error {
-		state, err := w.source.State(limited, id)
+	known.checking, known.stale, known.checkAgain = true, false, false
+	workspace := known.workspace
+	w.start(ctx, func(limited context.Context) result {
+		state, err := w.source.State(limited, workspace)
 		return func(now time.Time) error {
 			known.checking = false
 			if !w.current(known) || known.stale {
@@ -305,10 +347,13 @@ func (w *watcher) record(known *entry, state string, failure error, now time.Tim
 		if known.state != state {
 			known.state = state
 			known.tasksDue = time.Time{}
+			known.tasksStale = known.tasksBusy
 		}
 	}
 	known.checked = true
-	known.due = now.Add(interval)
+	if !known.checkAgain {
+		known.due = now.Add(interval)
+	}
 	return w.send(known, message)
 }
 
@@ -336,14 +381,14 @@ func (w *watcher) send(known *entry, message string) error {
 }
 
 func (w *watcher) checkTasks(ctx context.Context, known *entry) {
-	known.tasksBusy, known.tasksStale = true, false
-	id, running := known.workspace.ID, known.state == string(client.StatusRunning)
-	w.start(ctx, known, func(limited context.Context) func(time.Time) error {
+	known.tasksBusy, known.tasksStale, known.tasksAgain = true, false, false
+	workspace, running := known.workspace, known.state == string(client.StatusRunning)
+	w.start(ctx, func(limited context.Context) result {
 		var tasks Tasks
 		if running {
-			tasks = w.source.Tasks(limited, id)
+			tasks = w.source.Tasks(limited, workspace)
 		} else {
-			tasks = w.source.Stopped(id)
+			tasks = w.source.Stopped(workspace.ID)
 		}
 		return func(now time.Time) error {
 			known.tasksBusy = false
@@ -360,7 +405,9 @@ func (w *watcher) recordTasks(known *entry, tasks Tasks, now time.Time) error {
 	if tasks.Active {
 		interval = w.options.TaskBusy
 	}
-	known.tasksDue = now.Add(interval)
+	if !known.tasksAgain {
+		known.tasksDue = now.Add(interval)
+	}
 	items := tasks.Items
 	if items == nil {
 		items = []any{}
@@ -376,6 +423,7 @@ func (w *watcher) recordTasks(known *entry, tasks Tasks, now time.Time) error {
 	return w.write(map[string]any{
 		keyKind:     KindAgentTasks,
 		"workspace": known.workspace.ID,
+		"context":   known.workspace.Context,
 		"tasks":     json.RawMessage(encoded),
 	})
 }

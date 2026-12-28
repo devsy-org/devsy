@@ -69,15 +69,15 @@ export function registerAgentTaskIpc(
     "agent_task_answer",
     async (_event, args: Target & { text: string; questionId?: string }) => {
       const [workspace, name] = target(args)
-      const text = args.text.startsWith("-") ? ` ${args.text}` : args.text
       await after(
         cli.runRaw([
           "agent",
           "answer",
-          workspace,
-          text,
           `--name=${name}`,
           ...(args.questionId ? [`--question-id=${args.questionId}`] : []),
+          "--",
+          workspace,
+          args.text,
         ]),
       )
     },

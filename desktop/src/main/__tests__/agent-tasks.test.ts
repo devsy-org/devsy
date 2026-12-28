@@ -82,16 +82,80 @@ describe("agent task list", () => {
         broadcast: vi.fn(),
       })
     const first = monitor([task()])
-    await first.refresh()
     first.stop()
+    first.setContext("default")
+    await first.refresh()
     const second = monitor([task({ status: "done" })])
-    await second.refresh()
     second.stop()
+    second.setContext("default")
+    await second.refresh()
     expect(notify).toHaveBeenCalledOnce()
   })
 })
 
 describe("streamed agent tasks", () => {
+  it("does not retain or accept another context's tasks under the same workspace ID", async () => {
+    let finishPoll!: (tasks: AgentTask[]) => void
+    const monitor = new AgentTaskMonitor({
+      cli: {
+        run: () =>
+          new Promise<AgentTask[]>((resolve) => {
+            finishPoll = resolve
+          }),
+      } as never,
+      file: join(mkdtempSync(join(tmpdir(), "tasks-")), "tasks.json"),
+      getLevel: () => "off",
+      isAppFocused: () => false,
+      notify: vi.fn(),
+      broadcast: vi.fn(),
+    })
+    monitor.stop()
+    monitor.setContext("a")
+    monitor.apply("a", "shop", [task({ task: "Private to A" })])
+    const polling = monitor.refresh()
+
+    monitor.setContext("b")
+    monitor.retain("b", ["shop"])
+    monitor.apply("b", "shop", [
+      { workspace: "shop", unreachable: "offline" } as never,
+    ])
+    monitor.apply("a", "shop", [task({ task: "Still private to A" })])
+    finishPoll([task({ task: "Old poll from A" })])
+    await polling
+    expect(monitor.snapshot()).toEqual({ context: "b", tasks: [] })
+  })
+
+  it("keeps a newer stream result when an older poll finishes", async () => {
+    let finishPoll!: (tasks: AgentTask[]) => void
+    const run = vi.fn(
+      () =>
+        new Promise<AgentTask[]>((resolve) => {
+          finishPoll = resolve
+        }),
+    )
+    const monitor = new AgentTaskMonitor({
+      cli: { run } as never,
+      file: join(mkdtempSync(join(tmpdir(), "tasks-")), "tasks.json"),
+      getLevel: () => "off",
+      isAppFocused: () => false,
+      notify: vi.fn(),
+      broadcast: vi.fn(),
+    })
+    monitor.stop()
+    monitor.setContext("default")
+    monitor.follow(true)
+    const polling = monitor.refresh()
+    monitor.apply("default", "shop", [task({ status: "done" })])
+    const other = task({ workspace: "docs" })
+    finishPoll([task(), other])
+    await polling
+    expect(latestTasks(monitor.snapshot().tasks)).toEqual({
+      shop: task({ status: "done" }),
+      docs: other,
+    })
+    monitor.stop()
+  })
+
   it("applies one workspace at a time and stops asking on a timer", async () => {
     vi.useFakeTimers()
     const run = vi.fn(async () => [] as AgentTask[])
@@ -104,27 +168,30 @@ describe("streamed agent tasks", () => {
       notify,
       broadcast: vi.fn(),
     })
+    monitor.stop()
+    monitor.setContext("default")
     monitor.follow(true)
-    monitor.apply("shop", [task()])
-    monitor.apply("docs", [task({ workspace: "docs" })])
-    monitor.apply("shop", [task({ status: "waiting" })])
+    monitor.apply("default", "shop", [task()])
+    monitor.apply("default", "docs", [task({ workspace: "docs" })])
+    monitor.apply("default", "shop", [task({ status: "waiting" })])
     expect(notify).toHaveBeenCalledOnce()
     expect(monitor.snapshot().tasks).toHaveLength(2)
 
-    monitor.apply("shop", [
+    monitor.apply("default", "shop", [
       { workspace: "shop", unreachable: "stopped" } as never,
     ])
     expect(
       monitor.snapshot().tasks.find((entry) => entry.workspace === "shop"),
     ).toMatchObject({ status: "waiting", stale: true })
 
-    monitor.retain(["docs"])
-    monitor.forget("docs")
+    monitor.retain("default", ["docs"])
+    monitor.forget("default", "docs")
     expect(monitor.snapshot().tasks).toEqual([])
 
     await vi.advanceTimersByTimeAsync(120_000)
     expect(run).not.toHaveBeenCalled()
     monitor.follow(false)
+    monitor.start()
     await vi.advanceTimersByTimeAsync(0)
     expect(run).toHaveBeenCalledOnce()
     monitor.stop()

@@ -3,6 +3,7 @@ package agenttask
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -45,20 +46,11 @@ func parseQuestion(message string) (question, bool) {
 	if json.Unmarshal([]byte(body), &found) != nil {
 		found = question{Text: body}
 	}
-	found.Text = clip(strings.Join(strings.Fields(found.Text), " "))
-	found.Options = choices(found.Options)
-	return found, found.Text != ""
-}
-
-func choices(options []string) []string {
-	var kept []string
-	for _, option := range options {
-		option = clip(strings.Join(strings.Fields(option), " "))
-		if option != "" && len(kept) < maxOptions {
-			kept = append(kept, option)
-		}
-	}
-	return kept
+	found.Options = slices.DeleteFunc(found.Options, func(option string) bool {
+		return strings.TrimSpace(option) == ""
+	})
+	found.Options = found.Options[:min(len(found.Options), maxOptions)]
+	return found, strings.TrimSpace(found.Text) != ""
 }
 
 func questionID(state *State) string {
@@ -72,6 +64,6 @@ func withdrawQuestion(state *State) {
 }
 
 func lastMessageLine(message string) string {
-	lines := strings.Split(strings.TrimSpace(message), "\n")
-	return clip(strings.TrimSpace(lines[len(lines)-1]))
+	message = strings.TrimSpace(message)
+	return clip(strings.TrimSpace(message[strings.LastIndexByte(message, '\n')+1:]))
 }

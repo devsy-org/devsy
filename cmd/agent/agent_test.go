@@ -69,6 +69,30 @@ func TestRequestTravelsOnStdinNotInArguments(t *testing.T) {
 	assert.NotContains(t, script, "secret-value")
 }
 
+func TestGuardedAnswerDoesNotFallBackToLegacyContinue(t *testing.T) {
+	c, fake := testClient()
+	delivered := false
+	fake.answers = []func(batch.Streams) error{
+		func(streams batch.Streams) error {
+			if strings.Contains(streams.Script, "'continue'") {
+				delivered = true
+				return reply(agenttask.Reply{State: &agenttask.State{Name: fixName}})(streams)
+			}
+			return failing(
+				`unknown command "continue-guarded" for "devsy internal agent-task"`,
+			)(
+				streams,
+			)
+		},
+	}
+	_, err := c.request(t.Context(), "ws", "continue", agenttask.Request{
+		Name: fixName, Answer: "Yes", QuestionID: "obsolete",
+	})
+	require.ErrorIs(t, err, errOldHelper)
+	assert.False(t, delivered)
+	assert.Len(t, fake.scripts, 1)
+}
+
 func TestOlderHelperAndStoppedWorkspaceAreExplained(t *testing.T) {
 	c, _ := testClient(
 		failing(

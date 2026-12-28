@@ -51,6 +51,13 @@ func (s Store) Start(ctx context.Context, request Request) (*State, error) {
 	return s.spawn(ctx, state, request.Env)
 }
 
+func (s Store) ContinueGuarded(ctx context.Context, request Request) (*State, error) {
+	if request.QuestionID == "" {
+		return nil, errors.New("a question ID is required")
+	}
+	return s.Continue(ctx, request)
+}
+
 func (s Store) Continue(ctx context.Context, request Request) (*State, error) {
 	if len(request.Answer) > maxAnswerSize {
 		return nil, errors.New("the answer is too long")
@@ -174,14 +181,24 @@ func (s Store) resume(request Request) (*State, error) {
 	if state.Status == StatusNoLogin && state.SessionID == "" {
 		state.SessionOffset = state.OutputBytes
 	}
+	state.prepareAnswer(request.Answer)
 	state.Status, state.Turn = StatusRunning, state.Turn+1
-	state.Answer, state.Error, state.Message = request.Answer, "", ""
-	state.Asked, state.Question, state.QuestionID, state.Options = state.Question, "", "", nil
+	state.Error, state.Message = "", ""
 	state.ExitCode, state.Finished, state.Discarded = nil, nil, false
 	state.Kept, state.KeptBranch, state.KeptCommit = false, "", ""
 	state.SupervisorPID, state.SupervisorTick = 0, ""
 	state.Started = time.Now().UTC()
 	return state, s.save(state)
+}
+
+func (s *State) prepareAnswer(answer string) {
+	if s.Status == StatusWaiting || s.Status == StatusDone {
+		s.Asked, s.Answer = s.Question, ""
+	}
+	if answer != "" {
+		s.Answer = answer
+	}
+	s.Question, s.QuestionID, s.Options = "", "", nil
 }
 
 func (s Store) resumable(state *State, request Request) error {

@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/svelte"
+import { cleanup, render, screen, within } from "@testing-library/svelte"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("$lib/router.js", () => ({ goto: vi.fn() }))
@@ -19,6 +19,7 @@ import {
   providersLoading,
 } from "$lib/stores/providers.js"
 import { workspaces, workspacesLoading } from "$lib/stores/workspaces.js"
+import type { AgentTask } from "$shared/agent-tasks.js"
 import InboxPage from "./InboxPage.svelte"
 
 function show(list: Parameters<typeof providers.set>[0]) {
@@ -65,6 +66,70 @@ describe("InboxPage first run", () => {
 })
 
 describe("InboxPage items", () => {
+  it("keeps older questions visible and enables replies once the other task stops", async () => {
+    workspaces.set([{ id: "api", status: "Running" }] as Parameters<
+      typeof workspaces.set
+    >[0])
+    const first: AgentTask = {
+      workspace: "api",
+      name: "first",
+      task: "Add an endpoint",
+      status: "waiting",
+      turn: 1,
+      started: "2026-01-01T00:00:00Z",
+      question: "Which endpoint?",
+      options: ["Health", "Metrics"],
+      files: 0,
+      added: 0,
+      removed: 0,
+    }
+    const second: AgentTask = {
+      ...first,
+      name: "second",
+      question: "Which framework?",
+      started: "2026-01-02T00:00:00Z",
+    }
+    const ignored: AgentTask = {
+      ...first,
+      name: "ignored",
+      question: "Ignore me?",
+      discarded: true,
+    }
+    const newer: AgentTask = {
+      ...first,
+      name: "newer",
+      task: "Update dependencies",
+      status: "running",
+      started: "2026-01-03T00:00:00Z",
+    }
+    agentTasks.set({ tasks: [first, second, ignored, newer] })
+    show([{ name: "docker", state: { initialized: true } }])
+
+    expect(await screen.findByText("Which endpoint?")).toBeTruthy()
+    const waiting = within(
+      screen.getByRole("region", { name: "Waiting on you" }),
+    )
+    expect(waiting.getByText("Which framework?")).toBeTruthy()
+    expect(waiting.queryByText("Ignore me?")).toBeNull()
+    for (const button of waiting.getAllByRole<HTMLButtonElement>("button", {
+      name: /^(Health|Send)$/,
+    }))
+      expect(button.disabled).toBe(true)
+
+    agentTasks.set({
+      tasks: [first, second, ignored, { ...newer, status: "done" }],
+    })
+
+    await vi.waitFor(() => {
+      expect(waiting.getByText("Which endpoint?")).toBeTruthy()
+      expect(waiting.getByText("Which framework?")).toBeTruthy()
+      for (const button of waiting.getAllByRole<HTMLButtonElement>("button", {
+        name: /^(Health|Send)$/,
+      }))
+        expect(button.disabled).toBe(false)
+    })
+  })
+
   it("lists failed starts, near expiry and comparisons to review", async () => {
     workspaces.set([
       { id: "payments", status: "Failed" },

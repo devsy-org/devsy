@@ -106,7 +106,7 @@ async function handleDelete() {
         {workspace.ide.name}
       </span>
     {/if}
-    <WorkspaceOperation id={workspace.id} status={workspace.status} />
+    <WorkspaceOperation id={workspace.id} status={workspace.status} statusError={workspace.statusError} />
     <WorkspaceSignals {workspace} />
   </div>
 

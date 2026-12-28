@@ -345,44 +345,66 @@ func Read(dir, workspaceID string, limit int) ([]Event, error) {
 	return recentEvents(events, limit), nil
 }
 
-func readSegments(paths []string, workspaceID string) ([]Event, error) {
-	var events []Event
-	for _, path := range paths {
-		segmentEvents, err := readSegment(path, workspaceID)
-		if errors.Is(err, os.ErrNotExist) {
-			// A concurrent prune removed the segment after listing.
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		events = append(events, segmentEvents...)
+func LatestByWorkspace(dir string) (map[string]Event, error) {
+	paths, err := segmentPaths(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]Event{}, nil
 	}
-	return events, nil
-}
-
-func readSegment(path, workspaceID string) ([]Event, error) {
-	// #nosec G304 -- Segment paths come from the private journal directory listing.
-	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
+	latest := make(map[string]Event)
+	err = visitSegments(paths, "", func(event Event) {
+		if event.WorkspaceID != "" {
+			latest[event.WorkspaceID] = event
+		}
+	})
+	return latest, err
+}
+
+func readSegments(paths []string, workspaceID string) ([]Event, error) {
+	var events []Event
+	err := visitSegments(paths, workspaceID, func(event Event) {
+		events = append(events, event)
+	})
+	return events, err
+}
+
+func visitSegments(paths []string, workspaceID string, visit func(Event)) error {
+	for _, path := range paths {
+		if err := readSegment(
+			path,
+			workspaceID,
+			visit,
+		); err != nil &&
+			!errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func readSegment(path, workspaceID string, visit func(Event)) error {
+	// #nosec G304 -- Segment paths come from the private journal directory listing.
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
 	defer func() { _ = file.Close() }()
 
-	var events []Event
 	reader := bufio.NewReaderSize(file, maxRecordBytes)
 	for {
 		line, readErr := readRecord(reader)
 		if len(line) > 0 {
 			if event, ok := decodeEvent(line, workspaceID); ok {
-				events = append(events, event)
+				visit(event)
 			}
 		}
 		if errors.Is(readErr, io.EOF) {
-			return events, nil
+			return nil
 		}
 		if readErr != nil {
-			return nil, readErr
+			return readErr
 		}
 	}
 }

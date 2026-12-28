@@ -24,6 +24,21 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 describe("WorkspaceOperation", () => {
+  it.each([
+    ["Running", "Last known: Running"],
+    [undefined, "Status unavailable"],
+  ])(
+    "labels an unsuccessful status check with previous state %s",
+    (status, label) => {
+      const ui = render(WorkspaceOperation, {
+        id: "ws",
+        status,
+        statusError: "runtime offline",
+      })
+      expect(ui.getByText(label).getAttribute("title")).toBe("runtime offline")
+    },
+  )
+
   it.each(["reconciling", "failed"] as const)(
     "shows persistent log warning for %s without a spinner",
     (state) => {
