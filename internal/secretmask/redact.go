@@ -15,6 +15,7 @@ const (
 
 var (
 	credentialURLPattern = regexp.MustCompile(`(?i)(https?://)[^\s/@]+@`)
+	partialURL           = regexp.MustCompile(`(?i)https?://[^\s/@]*$`)
 	authorizationPattern = regexp.MustCompile(
 		`(?i)(authorization\s*[:=]\s*(?:bearer|basic)\s+)[^\s,]+`,
 	)
@@ -175,11 +176,8 @@ func (r *StreamingRedactor) RedactChunk(chunk string) string {
 			}
 		}
 	}
-	if formatStart := incompleteCredentialURLStart(combined); formatStart >= 0 {
-		cut = min(cut, formatStart)
-	}
 	cut = r.base.completeSecretBoundary(combined, cut)
-	r.pending = combined[cut:]
+	cut = r.retainURL(combined, cut)
 	return r.auth.write(r.base.redactValuesAndURLs(combined[:cut]))
 }
 
@@ -217,35 +215,16 @@ func (r *Redactor) secretMatchLength(value string) int {
 // still contain unredacted userinfo. Waiting for the terminating '@' prevents
 // a password from escaping when the URL is split across writes.
 func incompleteCredentialURLStart(value string) int {
-	lower := strings.ToLower(value)
-	if start := credentialURLStart(value, lower); start >= 0 {
-		return start
+	if match := partialURL.FindStringIndex(value); match != nil {
+		return match[0]
 	}
-	return splitSchemeStart(value, lower)
-}
-
-func credentialURLStart(value, lower string) int {
-	start := max(strings.LastIndex(lower, "http://"), strings.LastIndex(lower, "https://"))
-	if start < 0 {
-		return -1
-	}
-	suffix := value[start:]
-	if len(suffix) <= 512 && !strings.ContainsAny(suffix, " \t\r\n") &&
-		!strings.Contains(suffix, "@") {
-		return start
-	}
-	return -1
-}
-
-func splitSchemeStart(value, lower string) int {
 	for _, scheme := range []string{"http://", "https://"} {
-		for i := 1; i < len(scheme); i++ {
-			if strings.HasSuffix(lower, scheme[:i]) {
+		for i := min(len(value), len(scheme)-1); i > 0; i-- {
+			if strings.EqualFold(value[len(value)-i:], scheme[:i]) {
 				return len(value) - i
 			}
 		}
 	}
-
 	return -1
 }
 
@@ -265,4 +244,21 @@ func (r *StreamingRedactor) Flush() string {
 	out += r.auth.prefix
 	r.auth = authorizationStream{}
 	return out
+}
+
+func (r *StreamingRedactor) retainURL(text string, ready int) int {
+	const maxAuthority = 512
+	start := incompleteCredentialURLStart(text[:ready])
+	if start < 0 {
+		r.pending = text[ready:]
+		return ready
+	}
+	cut := r.base.completeSecretBoundary(text[:ready], start)
+	if cut == start && ready-start > maxAuthority {
+		scheme, _, _ := strings.Cut(text[start:ready], "://")
+		r.pending = scheme + "://" + redactMask + text[ready:]
+	} else {
+		r.pending = text[cut:]
+	}
+	return cut
 }
