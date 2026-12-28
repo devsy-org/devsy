@@ -339,6 +339,34 @@ func (s *OpenSuite) TestMacAppPathIsCandidateOnlyOnDarwin() {
 	s.Equal([]string{"codium", config.macAppPath}, looked)
 }
 
+func (s *OpenSuite) TestMacBundledEditorLaunchers() {
+	cases := []struct {
+		flavor Flavor
+		path   string
+	}{
+		{FlavorCodium, "/Applications/VSCodium.app/Contents/Resources/app/bin/codium"},
+		{
+			FlavorInsiders,
+			"/Applications/Visual Studio Code - Insiders.app/Contents/Resources/app/bin/code",
+		},
+	}
+	for _, tc := range cases {
+		s.Run(string(tc.flavor), func() {
+			s.launcher.goos = "darwin"
+			s.launcher.lookPath = func(file string) (string, error) {
+				if file == tc.path {
+					return file, nil
+				}
+				return "", errors.New("not found")
+			}
+			path, err := s.launcher.resolveCLI(openConfigs[tc.flavor], nil)
+			s.Require().NoError(err)
+			s.Equal(tc.path, path)
+			s.True(validHostCLI(path))
+		})
+	}
+}
+
 func (s *OpenSuite) TestHostCLIRejectsUntrustedCommands() {
 	sh, err := exec.LookPath("sh")
 	if err != nil {
