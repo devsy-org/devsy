@@ -251,6 +251,14 @@ func TestParseKeys(t *testing.T) {
 	assert.ErrorContains(t, err, "only one")
 }
 
+func TestParseKeysRejectsMissingSecretName(t *testing.T) {
+	for _, value := range []string{openai + "=", anthropic + "=  "} {
+		keys, err := ParseKeys([]string{value})
+		require.ErrorContains(t, err, "secret name")
+		assert.Empty(t, keys)
+	}
+}
+
 func TestEnvironmentHoldsNoKey(t *testing.T) {
 	env := Environment([]Key{{Provider: openai}})
 
