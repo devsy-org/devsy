@@ -181,6 +181,38 @@ func (s *LifecycleHookTestSuite) TestRunWithWaitForPostCreate() {
 	assert.Equal(t, PhasePostStart, deferred[0].phase)
 }
 
+func (s *LifecycleHookTestSuite) TestSkipPostCreatePreservesWaitForBoundary() {
+	t := s.T()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell")
+	}
+	dir := t.TempDir()
+	result := &config.Result{
+		MergedConfig: &config.MergedDevContainerConfig{
+			PostCreateCommands: []types.LifecycleHook{{"": {"exit 1"}}},
+			PostStartCommands:  []types.LifecycleHook{{"": {"printf ready > started"}}},
+		},
+		ContainerDetails: &config.ContainerDetails{},
+		SubstitutionContext: &config.SubstitutionContext{
+			ContainerWorkspaceFolder: dir,
+		},
+	}
+	currentUser, err := user.Current()
+	s.Require().NoError(err)
+	result.MergedConfig.RemoteUser = currentUser.Username
+	result.MergedConfig.WaitFor = string(PhasePostCreate)
+	result.MergedConfig.UserEnvProbe = "none"
+
+	deferred, err := RunPreAttachHooks(t.Context(), result, PreAttachOptions{
+		Skip: SkipPhases{PostCreate: true},
+	})
+	s.Require().NoError(err)
+	marker := filepath.Join(dir, "started")
+	s.Require().NoFileExists(marker)
+	s.Require().NoError(deferred.Run())
+	s.Require().FileExists(marker)
+}
+
 func (s *LifecycleHookTestSuite) TestRunWithWaitForPostStart() {
 	t := s.T()
 	all := makeTestPhaseHooks()
