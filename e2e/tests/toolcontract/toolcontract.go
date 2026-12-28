@@ -225,10 +225,19 @@ func (t *tool) startAgent(ctx context.Context) {
 	t.expectDone(ctx, "stand-in")
 }
 
-const claudeStandIn = `#!/bin/sh
+const (
+	claudeStandIn = `#!/bin/sh
 printf '{"type":"system","subtype":"init","session_id":"stand-in-session"}\n'
 printf '%s\n' "$*" >> calls.txt
+case "$*" in
+*--resume*) reply='done' ;;
+*) reply='` + claudeQuestion + `' ;;
+esac
+printf '{"type":"result","result":"%s"}\n' "$reply"
 `
+	claudeQuestion = `<devsy-question>{\"question\":\"Which?\",` +
+		`\"options\":[\"a\",\"b\"]}</devsy-question>`
+)
 
 func (t *tool) startBuiltInAgent(ctx context.Context) {
 	install := "echo " + base64.StdEncoding.EncodeToString([]byte(claudeStandIn)) +
@@ -237,11 +246,18 @@ func (t *tool) startBuiltInAgent(ctx context.Context) {
 	t.succeed(ctx, "workspace", "ssh", t.workspace, "--command", install)
 	t.succeed(ctx, "agent", "start", t.workspace,
 		"--task", "write a file", "--name", "built-in", "--agent", "claude")
-	t.expectDone(ctx, "built-in")
+	gomega.Eventually(func(g gomega.Gomega) {
+		task := t.agentTask(ctx, "built-in")
+		g.Expect(task["status"]).To(gomega.Equal("waiting"), "%v", task)
+		g.Expect(task["question"]).To(gomega.Equal("Which?"))
+		g.Expect(task["questionId"]).To(gomega.Equal("built-in-1"))
+		g.Expect(task["options"]).To(gomega.Equal([]any{"a", "b"}))
+	}).WithContext(ctx).WithPolling(time.Second).WithTimeout(time.Minute).Should(gomega.Succeed())
 }
 
 func (t *tool) replyToBuiltInAgent(ctx context.Context) {
-	t.succeed(ctx, "agent", "answer", t.workspace, "now the tests", "--name", "built-in")
+	t.succeed(ctx, "agent", "answer", t.workspace, "now the tests",
+		"--name", "built-in", "--question-id", "built-in-1")
 	t.expectDone(ctx, "built-in")
 	calls := t.succeed(ctx, "workspace", "ssh", t.workspace, "--command", "cat calls.txt")
 	gomega.Expect(calls).To(gomega.ContainSubstring("--resume stand-in-session"))
