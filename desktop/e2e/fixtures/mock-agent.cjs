@@ -69,6 +69,13 @@ module.exports = (args, out) => {
       lastOutput: `Used ${rest[0]}`,
       turn: task.turn + 1,
     }))
+  } else if (verb === "stop") {
+    update(workspace, rest[0], () => ({
+      status: "stopped",
+      question: "",
+      questionId: "",
+      options: [],
+    }))
   } else if (verb === "diff") {
     process.stdout.write(
       "diff --git a/greet.py b/greet.py\n--- a/greet.py\n+++ b/greet.py\n@@ -1 +1 @@\n-Hi\n+Hello\n",
