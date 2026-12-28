@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/devsy-org/devsy/pkg/log"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -33,12 +34,12 @@ func streamLogsToSession(
 		for {
 			text, err := buffered.ReadString('\n')
 			line := strings.TrimRight(text, "\r\n")
-			if line != "" {
+			for _, chunk := range splitLogLine(line) {
 				//nolint:staticcheck // SA1019: deprecated per SEP-2577; no replacement in go-sdk v1.7.0
 				_ = session.Log(ctx, &sdkmcp.LoggingMessageParams{
 					Level:  "info",
 					Logger: "devsy",
-					Data:   line,
+					Data:   chunk,
 				})
 			}
 			if err != nil {
@@ -54,4 +55,25 @@ func streamLogsToSession(
 	<-done
 	_ = reader.Close()
 	return err
+}
+
+const maxLogNotificationBytes = 1 << 20
+
+func splitLogLine(line string) []string {
+	var chunks []string
+	for len(line) > maxLogNotificationBytes {
+		end := maxLogNotificationBytes
+		for end > 0 && !utf8.RuneStart(line[end]) {
+			end--
+		}
+		if end == 0 {
+			end = maxLogNotificationBytes
+		}
+		chunks = append(chunks, line[:end])
+		line = line[end:]
+	}
+	if line != "" {
+		chunks = append(chunks, line)
+	}
+	return chunks
 }

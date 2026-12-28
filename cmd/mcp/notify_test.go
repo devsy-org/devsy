@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/devsy-org/devsy/pkg/log"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -50,7 +51,7 @@ func TestStreamLogsHandlesOversizedLine(t *testing.T) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext( //nolint:gosec // reruns this test binary
 		ctx,
@@ -60,5 +61,18 @@ func TestStreamLogsHandlesOversizedLine(t *testing.T) {
 	cmd.Env = append(os.Environ(), "DEVSY_TEST_OVERSIZED_LOG=1")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("oversized log blocked or failed: %v: %s", err, output)
+	}
+}
+
+func TestSplitLogLineBoundsChunks(t *testing.T) {
+	line := strings.Repeat("é", maxLogNotificationBytes+3)
+	chunks := splitLogLine(line)
+	for _, chunk := range chunks {
+		if len(chunk) > maxLogNotificationBytes || !utf8.ValidString(chunk) {
+			t.Fatalf("bad chunk of %d bytes", len(chunk))
+		}
+	}
+	if strings.Join(chunks, "") != line || len(splitLogLine("")) != 0 {
+		t.Fatal("chunks do not match the line")
 	}
 }

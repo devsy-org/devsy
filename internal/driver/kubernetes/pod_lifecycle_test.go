@@ -971,6 +971,34 @@ func TestWorkspaceStopDoesNotDeleteReplacementPod(t *testing.T) {
 	assert.True(t, c.podExists(t))
 }
 
+func TestDeleteKeepsResourcesWhenThePodIsReplaced(t *testing.T) {
+	c := newFakeCluster(t)
+	c.putPod(t, c.pod(t, podSpec{uid: "old", phase: corev1.PodRunning}))
+	replacement := c.pod(t, podSpec{uid: "new", phase: corev1.PodRunning})
+	c.cs.PrependReactor(
+		"delete",
+		podResourceName,
+		func(clienttesting.Action) (bool, runtime.Object, error) {
+			return true, nil, c.cs.Tracker().
+				Update(podsResource.WithVersion("v1"), replacement, replacement.Namespace)
+		},
+	)
+	var cleaned atomic.Bool
+	c.cs.PrependReactor(
+		"delete",
+		"persistentvolumeclaims",
+		func(clienttesting.Action) (bool, runtime.Object, error) {
+			cleaned.Store(true)
+			return false, nil, nil
+		},
+	)
+
+	err := c.k.DeleteDevContainer(t.Context(), "ws")
+
+	require.ErrorIs(t, err, errPodChanged)
+	assert.False(t, cleaned.Load())
+}
+
 func TestWaitPodDeletedIgnoresAlreadyAbsentPod(t *testing.T) {
 	c := newFakeCluster(t)
 

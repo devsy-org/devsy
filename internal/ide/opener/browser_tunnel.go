@@ -428,10 +428,21 @@ func openTunnelLogFile(contextName, workspaceID string) (*os.File, string) {
 	return logFile, logPath
 }
 
+func runWithin(ctx context.Context, run func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- run() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func openBrowser(ctx context.Context, url string) {
 	tctx, cancel := context.WithTimeout(ctx, browserProbeBudget)
 	defer cancel()
-	if err := open.Open(tctx, url); err != nil {
+	if err := runWithin(tctx, func() error { return open.Open(tctx, url) }); err != nil {
 		pkglog.Warnf(
 			"could not open browser automatically (%v); open this URL manually: %s",
 			err,
