@@ -30,6 +30,18 @@ test.afterAll(async () => {
 })
 
 test.describe("Workspaces Page", () => {
+  test("should open the list without renderer errors", async () => {
+    const errors: string[] = []
+    const record = (error: Error) => errors.push(error.message)
+    page.on("pageerror", record)
+    await page.click('[data-sidebar="sidebar"] a[href="#/"]')
+    await page.click('[data-sidebar="sidebar"] a[href="#/workspaces"]')
+    await page.locator("table").waitFor({ timeout: 10000 })
+    await page.waitForTimeout(500)
+    page.off("pageerror", record)
+    expect(errors).toEqual([])
+  })
+
   test("should list workspaces from CLI with correct names", async () => {
     const table = page.locator("table")
     await expect(table).toBeVisible()
