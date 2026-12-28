@@ -6,8 +6,11 @@ import { workspaceLogsRoute } from "$shared/app-route.js"
 import { type Comparison, comparisonNeedsReview } from "$shared/compare.js"
 import { friendlyError } from "$shared/friendly-error.js"
 import {
+  humanPhase,
   type WorkspaceJob,
   workspaceFailedHeadline,
+  workspaceJobBusy,
+  workspaceJobLabel,
 } from "$shared/workspace-operation.js"
 import { agentTasks, latestAgentTasks } from "./agent-tasks.js"
 import { comparisons, userWorkspaces } from "./comparisons.js"
@@ -158,6 +161,24 @@ function failedJobItem(ws: Workspace, job: WorkspaceJob): InboxItem {
   }
 }
 
+function runningJobItems(ws: Workspace, job?: WorkspaceJob): InboxItem[] {
+  if (!job || !workspaceJobBusy(job)) return []
+  const label = workspaceJobLabel(job) ?? "Working"
+  const phase = humanPhase(job.phase)
+  return [
+    {
+      key: `job-${ws.id}-${job.commandId}`,
+      group: "working",
+      kind: "working",
+      title: workspaceLabel(ws),
+      detail: phase ? `${label}: ${phase}` : label,
+      href: `/workspaces/${ws.id}`,
+      action: "Open",
+      workspace: ws,
+    },
+  ]
+}
+
 function failedStartItems(ws: Workspace, job?: WorkspaceJob): InboxItem[] {
   if (job?.state === "failed") return [failedJobItem(ws, job)]
   const status = ws.status?.toLowerCase()
@@ -235,6 +256,7 @@ export const inboxItems = derived(
         : []
       return [
         ...failedStartItems(ws, $jobs[ws.id]),
+        ...runningJobItems(ws, $jobs[ws.id]),
         ...workspaceTasks(ws.id, $all.tasks, $latest[ws.id]).flatMap((task) =>
           taskItems(ws, task),
         ),

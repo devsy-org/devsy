@@ -921,7 +921,9 @@ async function savePresentation() {
             {#if workspace.displayName || workspaceDisplayLabel !== id}
               <span>ID <span class="select-text font-mono text-foreground" data-slot="workspace-id-caption">{id}</span></span>
             {/if}
-            <span>Provider <span class="font-medium text-foreground">{workspace.provider?.name ?? "Not configured"}</span></span>
+            {#if workspace.provider?.name || !workspaceJobBusy($workspaceJobs[id])}
+              <span>Provider <span class="font-medium text-foreground">{workspace.provider?.name ?? "Not configured"}</span></span>
+            {/if}
             {#if workspace.machine?.id}<span>Machine <span class="font-medium text-foreground [overflow-wrap:anywhere]">{workspace.machine.id}</span></span>{/if}
             {#if workspace.context && workspace.context !== "default"}<span>Context <span class="font-medium text-foreground">{workspace.context}</span></span>{/if}
             {#if workspace.expiresAt}<span data-slot="workspace-expiry">{workspace.onExpiry === "delete" && !workspace.imported ? "Deletes" : "Stops"} after <span class="font-medium text-foreground">{formatTimestamp(workspace.expiresAt)}</span></span>{/if}
@@ -1059,6 +1061,10 @@ async function savePresentation() {
 
       <div data-slot="workspace-state" class="space-y-3">
           <WorkspaceOperation {id} status={workspace.status} statusError={workspace.statusError} lastFailure={lastFailure?.id === id ? lastFailure.failure : undefined} density="expanded" onViewLogs={() => { viewLogsPinned = true; activeTab = "logs" }} />
+
+        {#if operationRunning && activeTab !== "logs"}
+          <Button variant="outline" size="sm" onclick={() => (activeTab = "logs")}>Watch output</Button>
+        {/if}
 
         {#if buildFailed}
           <div data-slot="workspace-notice" class="flex flex-col gap-2 border-l-2 border-destructive pl-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1317,7 +1323,7 @@ async function savePresentation() {
             />
             {/if}
           </div>
-          <Accordion.Root type="multiple" value={["live-output"]} class="w-full overflow-hidden">
+          <Accordion.Root type="multiple" value={["live-output"]} class="w-full shrink-0 overflow-hidden {operationRunning ? 'order-first mb-3' : ''}">
             {#if outputLines.length > 0 || operationRunning}
               <Accordion.Item value="live-output">
                 <Accordion.Trigger>

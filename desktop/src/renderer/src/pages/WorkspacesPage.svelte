@@ -50,13 +50,14 @@ import {
 } from "$lib/stores/comparisons.js"
 import type { Workspace } from "$lib/types/index.js"
 import { timeAgo } from "$lib/utils/time.js"
+import { workspaceView } from "$lib/stores/workspace-view.js"
 import {
   workspaceLabel,
   workspaceMatchesQuery,
 } from "$lib/utils/workspaceLabel.js"
 
 let createSheetOpen = $state(false)
-let search = $state("")
+let search = $state($workspaceView.search)
 
 $effect(() => {
   const params = new URLSearchParams($querystring ?? "")
@@ -66,7 +67,16 @@ $effect(() => {
   const query = provider ? `?${new URLSearchParams({ provider })}` : ""
   void replace(`/workspaces${query}`)
 })
-let sortBy = $state<"recent" | "name">("recent")
+let sortBy = $state($workspaceView.sortBy)
+let runningOnly = $state($workspaceView.runningOnly)
+$effect(() => {
+  workspaceView.set({ search, sortBy, runningOnly })
+})
+let runningCount = $derived($workspaces.filter(isRunning).length)
+
+function isRunning(ws: Workspace): boolean {
+  return ws.status?.toLowerCase() === "running"
+}
 
 let actingOn = $state<string | null>(null)
 let confirmDeleteId = $state<string | null>(null)
@@ -80,10 +90,12 @@ let deleting = $state(false)
 let filtered = $derived.by(() => {
   const q = search.toLowerCase()
   let list = $workspaces.filter((ws) => {
+    if (runningOnly && !isRunning(ws)) return false
     if (!q) return true
     return (
       workspaceMatchesQuery(ws, q) ||
       (ws.source?.gitRepository ?? "").toLowerCase().includes(q) ||
+      (ws.source?.gitBranch ?? "").toLowerCase().includes(q) ||
       (ws.source?.localFolder ?? "").toLowerCase().includes(q) ||
       (ws.source?.image ?? "").toLowerCase().includes(q) ||
       (ws.provider?.name ?? "").toLowerCase().includes(q) ||
@@ -145,11 +157,18 @@ async function handleDelete() {
 
   <div class="flex gap-2">
     <Input
-      placeholder="Search by name, source, provider, IDE"
+      placeholder="Search by name, source, branch, provider, IDE"
       value={search}
       oninput={(e) => (search = e.currentTarget.value)}
       class="flex-1"
     />
+    <Button
+      variant={runningOnly ? "secondary" : "outline"}
+      aria-pressed={runningOnly}
+      onclick={() => (runningOnly = !runningOnly)}
+    >
+      Running ({runningCount})
+    </Button>
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}
@@ -189,6 +208,10 @@ async function handleDelete() {
       {#if search}
         <SearchX class="h-10 w-10 text-muted-foreground" />
         <p class="text-muted-foreground">No workspaces match your search.</p>
+      {:else if runningOnly && $workspaces.length > 0}
+        <Box class="h-10 w-10 text-muted-foreground" />
+        <p class="text-muted-foreground">No workspaces are running.</p>
+        <Button variant="outline" onclick={() => (runningOnly = false)}>Show all workspaces</Button>
       {:else}
         <Box class="h-10 w-10 text-muted-foreground" />
         <p class="text-muted-foreground">No workspaces yet.</p>

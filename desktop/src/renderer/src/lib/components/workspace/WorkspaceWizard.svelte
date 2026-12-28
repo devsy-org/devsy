@@ -1,7 +1,7 @@
 <script lang="ts">
 import WorkspaceLaunchProgress from "./WorkspaceLaunchProgress.svelte"
 import { workspaceJobs, watchedLaunch } from "$lib/stores/workspaces.js"
-import { onMount, onDestroy, untrack } from "svelte"
+import { onMount, onDestroy, tick, untrack } from "svelte"
 import { MediaQuery } from "svelte/reactivity"
 import { goto } from "$lib/router.js"
 import {
@@ -365,6 +365,14 @@ let launchSuccess = $state(false)
 let launchStatusRefreshError = $state<string | null>(null)
 let launchRefreshRetrying = $state(false)
 let showLogs = $state(false)
+let logsElement = $state<HTMLDivElement>()
+
+async function toggleLogs() {
+  showLogs = !showLogs
+  if (!showLogs) return
+  await tick()
+  logsElement?.scrollIntoView?.({ block: "nearest" })
+}
 let launchedWorkspaceId = $state<string | null>(null)
 let launchTimeline = $state(createWorkspaceLaunchTimeline())
 let launchElapsedMs = $state(0)
@@ -1673,14 +1681,14 @@ function focusSource(event: Event) {
             elapsedMs={launchElapsedMs}
             logsAvailable={outputLines.length > 0}
             logsOpen={showLogs}
-            onToggleLogs={() => (showLogs = !showLogs)}
+            onToggleLogs={toggleLogs}
             onViewOutput={launchRunIdentity.runId ? viewLaunchOutput : undefined}
           />
 
           {#if outputLines.length > 0}
             <div class="space-y-2">
               {#if showLogs}
-                <div class="space-y-2">
+                <div bind:this={logsElement} class="space-y-2">
                   <div class="flex justify-end">
                     <Button
                       variant="outline"
@@ -1747,7 +1755,8 @@ function focusSource(event: Event) {
 <ConfirmDialog
   bind:open={confirmCancelOpen}
   title="Close workspace creation?"
-  description="Workspace creation will continue in the background. You can monitor it from Task Monitor."
+  description="Creation keeps running in the background. Follow it from the workspace list."
+  variant="default"
   confirmLabel="Close"
   onconfirm={() => {
     open = false
